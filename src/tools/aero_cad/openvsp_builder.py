@@ -43,6 +43,7 @@ from src.tools.aero_cad.stability import (
     VspaeroCases,
     derive_stability,
 )
+from src.tools.sizing.aero_model import surface_drag_factor, with_surface_drag_factor
 from src.tools.sizing.topology import surface_laminar_fraction
 
 logger = logging.getLogger(__name__)
@@ -347,9 +348,21 @@ def run_vspaero(model: VspModel, cond: FlightCondition, work_dir: Path) -> tuple
     return cases, ref
 
 
-def parasite_cd0(model: VspModel, cond: FlightCondition) -> float:
+def _surface_component_cd0(rid: str, model: VspModel) -> dict[str, float]:
+    """CD0 of each lifting-surface component (wing and tails) in a ParasiteDrag result, by component name."""
+    names: list[str] = list(vsp.GetStringResults(rid, "Comp_Name"))
+    values: list[float] = [float(v) for v in vsp.GetDoubleResults(rid, "Comp_CD")]
+    wanted: list[str] = [vsp.GetGeomName(model.wing), *(name for _, name in model.tail_controls)]
+    missing: list[str] = [n for n in wanted if n not in names]
+    if missing or len(values) != len(names):
+        raise AeroAnalysisError(f"OpenVSP ParasiteDrag has no per-component CD0 for {missing or 'its components'}")
+    return {n: values[names.index(n)] for n in wanted}
+
+
+def parasite_cd0(model: VspModel, cond: FlightCondition, wing_material: str = "built_up") -> float:
     """Component build-up zero-lift drag of the OML set, referenced to the wing area (with the laminar fraction the
-    model was built with)."""
+    model was built with). The wing and tail components carry the bare-foam factor of `wing_material` (EPP), the
+    sizing's `EPP_SURFACE_DRAG_FACTOR`: ParasiteDrag has no profile-drag multiplier, so it is applied here."""
     pd = "ParasiteDrag"
     vsp.SetAnalysisInputDefaults(pd)
     for key, value in (("GeomSet", OML_SET), ("RefFlag", vsp.COMPONENT_REF), ("LengthUnit", vsp.LEN_M),
@@ -365,7 +378,11 @@ def parasite_cd0(model: VspModel, cond: FlightCondition) -> float:
     cd0: float = float(vsp.GetDoubleResults(rid, "Total_CD_Total")[0])
     if not 0.0 < cd0 < MAX_PLAUSIBLE_CD0:
         raise AeroAnalysisError(f"OpenVSP ParasiteDrag returned non-physical CD0 = {cd0:.4g}")
-    return cd0
+    factor: float = surface_drag_factor(wing_material)
+    if factor == 1.0:
+        return cd0
+    components: dict[str, float] = _surface_component_cd0(rid, model)
+    return with_surface_drag_factor(cd0, components, list(components), factor)
 
 
 def analyse_layout(layout: AircraftLayout, sizing: SizingOutput, cruise_altitude_m: float,
@@ -377,7 +394,7 @@ def analyse_layout(layout: AircraftLayout, sizing: SizingOutput, cruise_altitude
     vsp3, step = export_oml(out_dir)
     cond: FlightCondition = flight_condition(layout, sizing, cruise_altitude_m, temperature_offset_c)
     cases, ref = run_vspaero(model, cond, out_dir / "vspaero")
-    cd0: float = parasite_cd0(model, cond)
+    cd0: float = parasite_cd0(model, cond, sizing.wing_material)
     if sizing.cl_cruise is None:
         raise AeroAnalysisError("the sizing record predates the same-CL L/D check; re-run the sizing")
     return derive_stability(cases, ref, layout, cd0, sizing.cl_cruise), vsp3, step  # L/D at the sizing CL

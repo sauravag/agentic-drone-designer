@@ -90,9 +90,9 @@ def test_sizing_carries_the_launch_and_material_for_downstream_tools() -> None:
 
 
 def test_sitl_throw_speed_follows_the_stall_cap() -> None:
-    from src.tools.flight_control.flight_model import throw_speed_ms
-    assert throw_speed_ms(None) == HAND_LAUNCH_SPEED_MS  # legacy records
-    assert throw_speed_ms(HAND_LAUNCH_STALL_MARGIN * 7.0) == pytest.approx(8.4)
+    from src.tools.flight_control.flight_model import recorded_throw_speed_ms
+    assert recorded_throw_speed_ms(None) == HAND_LAUNCH_SPEED_MS  # legacy records
+    assert recorded_throw_speed_ms(HAND_LAUNCH_STALL_MARGIN * 7.0) == pytest.approx(8.4)
     assert hand_launch_limits(_hand(hand_launch_max_stall_speed_ms=7.0)).throw_speed_ms == pytest.approx(8.4)
 
 

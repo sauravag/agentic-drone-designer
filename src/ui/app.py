@@ -24,9 +24,8 @@ import streamlit as st  # noqa: E402
 from src import pipeline  # noqa: E402
 from src.agent.providers import LLMConfigError  # noqa: E402
 from src.agent.report import defang, inline  # noqa: E402
-from src.schemas.requirements import (ARK_JETSON_PAB, ENABLED_LAYOUTS, EPP_LAYOUTS, LAYOUT_LABELS,
-                                      WING_MATERIAL_LABELS,  # noqa: E402
-                                      OperationalRequirements)
+from src.schemas.requirements import (  # noqa: E402
+    ARK_JETSON_PAB, ENABLED_LAYOUTS, EPP_LAYOUTS, LAYOUT_LABELS, WING_MATERIAL_LABELS, OperationalRequirements)
 from src.tools.database.seed_data import DEFAULT_DB_PATH  # noqa: E402
 from src.schemas.assumptions import DesignAssumptions  # noqa: E402
 from src.schemas.fabrication import FabricationSettings  # noqa: E402
@@ -115,10 +114,11 @@ def _description_form() -> bool:
         return st.form_submit_button("Design from description", type="primary", key="submit_prompt", disabled=problem is not None)
 
 
-def _number_inputs(title: str, disabled: bool = False) -> None:
+def _number_inputs(title: str, disabled: bool = False, helps: Optional[dict[str, str]] = None) -> None:
+    """The number boxes of one form group; `helps` maps a field key to its tooltip."""
     for key, lo, hi, step, fmt in presenters.NUMBER_FIELDS[title]:
         st.number_input(presenters.FIELD_LABELS[key], min_value=lo, max_value=hi, step=step, format=fmt, key=key,
-                        disabled=disabled)
+                        disabled=disabled, help=(helps or {}).get(key))
 
 
 def _fill_payload() -> None:
@@ -157,6 +157,12 @@ def _configuration_inputs() -> None:
     _hand_launch_inputs()
 
 
+HAND_LAUNCH_HELP: Final[dict[str, str]] = {
+    "hand_launch_max_stall_speed_ms": "Only takes effect when it is below the mission's max stall speed: the design "
+                                      "is sized to the lower of the two.",
+}
+
+
 def _hand_launch_inputs() -> None:
     """Wing material and the hand-launch limits. They stay on screen but grey out unless the launch is by hand (an
     EPP wing also needs a layout with kit parts); a greyed Wing material select is reset to built-up."""
@@ -171,7 +177,7 @@ def _hand_launch_inputs() -> None:
                        help="EPP foam: a foam wing and tail on a carbon spar. Only for a hand-launched fixed-wing "
                             "on a layout with kit parts (pod-and-boom tractor, single-boom V-tail pusher).")
     with limits:
-        _number_inputs("Hand launch", disabled=not is_hand)
+        _number_inputs("Hand launch", disabled=not is_hand, helps=HAND_LAUNCH_HELP)
 
 
 def _store_companion() -> None:

@@ -15,7 +15,10 @@ GROUP1_UPPER_KG: Final[float] = 9.07  # 20 lb
 GROUP2_UPPER_KG: Final[float] = 24.95  # 55 lb
 GROUP3_UPPER_KG: Final[float] = 599.0  # 1,320 lb
 
-HAND_LAUNCH_MAX_MTOW_KG: Final[float] = GROUP1_UPPER_KG  # a thrown aircraft is Group 1
+# The documented public default for the hand-launch mass ceiling (a thrown aircraft is Group 1). Sizing reads the
+# requirement's ceiling through `hand_launch_limits`, which defaults to `requirements.HAND_LAUNCH_MTOW_CEILING_KG`
+# (the same value); this name stays for callers and tests.
+HAND_LAUNCH_MAX_MTOW_KG: Final[float] = GROUP1_UPPER_KG
 HAND_LAUNCH_SPEED_MS: Final[float] = HAND_LAUNCH_THROW_SPEED_MS  # throw speed along the body x axis
 HAND_LAUNCH_HEIGHT_M: Final[float] = 2.0  # release height above the ground
 HAND_LAUNCH_PITCH_DEG: Final[float] = 10.0  # nose-up attitude at release
@@ -79,10 +82,11 @@ class HandLaunchLimits:
 def hand_launch_limits(req: OperationalRequirements) -> HandLaunchLimits:
     """The hand-launch limits for `req`: its edited values, else the defaults (the Group 1 mass ceiling and the
     stall cap that keeps the 10 m/s throw HAND_LAUNCH_STALL_MARGIN above the stall speed)."""
-    cap: float = req.hand_launch_max_stall_speed_ms or DEFAULT_HAND_LAUNCH_STALL_CAP_MS
-    return HandLaunchLimits(
-        max_mtow_kg=req.hand_launch_max_mtow_kg or HAND_LAUNCH_MTOW_CEILING_KG, max_stall_speed_ms=cap,
-        throw_speed_ms=HAND_LAUNCH_STALL_MARGIN * cap)
+    cap: float = (DEFAULT_HAND_LAUNCH_STALL_CAP_MS if req.hand_launch_max_stall_speed_ms is None
+                  else req.hand_launch_max_stall_speed_ms)
+    ceiling: float = (HAND_LAUNCH_MTOW_CEILING_KG if req.hand_launch_max_mtow_kg is None
+                      else req.hand_launch_max_mtow_kg)
+    return HandLaunchLimits(max_mtow_kg=ceiling, max_stall_speed_ms=cap, throw_speed_ms=HAND_LAUNCH_STALL_MARGIN * cap)
 
 
 def effective_max_stall_speed_ms(req: OperationalRequirements) -> float:

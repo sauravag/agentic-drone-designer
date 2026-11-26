@@ -15,6 +15,7 @@ from src.schemas.assumptions import Chemistry
 from src.schemas.state import SizingOutput, TailSurface
 from src.tools.gear import GearGeometry, GearInputs, PropellerDisc, gear_mass_kg, landing_gear
 from src.tools.sizing.aero_model import FUSELAGE_WETTED_FACTOR
+from src.tools.sizing.epp_mass import EppFoam, epp_block_mass_kg, epp_spar_allowance_kg, epp_surface_mass_kg
 from src.tools.sizing.layouts import (
     DEFAULT_WING_STATION,
     HTAIL_ASPECT_RATIO,
@@ -262,18 +263,34 @@ def as_built_gear(sizing: SizingOutput, x_cg_m: float, propeller: PropellerDisc)
                                    sizing.mean_chord_m, sizing.wingspan_m, x_cg_m, propeller))
 
 
-def _structure_mass(mtow_kg: float, geom: Geometry, booms: Sequence[BoomSet]) -> dict[str, float]:
+def _epp_structure_mass(mtow_kg: float, geom: Geometry, epp: EppFoam) -> dict[str, float]:
+    """Foam wing and tail (+ the spar tube on the wing) and the foam blocks: replaces the built-up wing and tail."""
+    tail_foam: float = sum(
+        epp_surface_mass_kg(t.area_m2, t.area_m2 / t.span_m, epp.thickness_ratio, epp.panel_density_kg_m3)
+        for t in geom.tail_surfaces)
+    wing_foam: float = epp_surface_mass_kg(geom.wing_area_m2, geom.mean_chord_m, epp.thickness_ratio,
+                                           epp.panel_density_kg_m3)
+    return {
+        "wing": wing_foam + epp_spar_allowance_kg(geom.wingspan_m, mtow_kg),
+        "tail": tail_foam,
+        "foam_blocks": epp_block_mass_kg(geom.fuselage_length_m, geom.fuselage_diameter_m, epp.block_density_kg_m3),
+    }
+
+
+def _structure_mass(mtow_kg: float, geom: Geometry, booms: Sequence[BoomSet],
+                    epp: Optional[EppFoam] = None) -> dict[str, float]:
     wing_loading: float = mtow_kg * G0 / geom.wing_area_m2
     sigma_wing: float = (WING_AREAL_DENSITY_BASE + WING_AREAL_DENSITY_PER_LOADING * wing_loading) * (
         geom.aspect_ratio / WING_AR_REFERENCE
     ) ** WING_AR_EXPONENT
     fus_wetted: float = math.pi * geom.fuselage_diameter_m * geom.fuselage_length_m * FUSELAGE_WETTED_FACTOR
-    return {
+    built_up: dict[str, float] = {
         "wing": sigma_wing * geom.wing_area_m2,
         "tail": TAIL_DENSITY_FACTOR * sigma_wing * geom.tail_area_m2,
         "fuselage": (FUSELAGE_AREAL_DENSITY_BASE + FUSELAGE_AREAL_DENSITY_PER_KG * mtow_kg) * fus_wetted,
         **{boom.name: boom_mass_kg(boom) for boom in booms},
     }
+    return built_up if epp is None else {**built_up, **_epp_structure_mass(mtow_kg, geom, epp)}
 
 
 def _propulsion_mass(loads: PropulsionLoads) -> dict[str, float]:
@@ -307,12 +324,13 @@ def airframe_mass_kg(mtow_kg: float, empty_mass_kg: float, loads: PropulsionLoad
 
 def empty_mass_breakdown(
     mtow_kg: float, geom: Geometry, airframe: Airframe, loads: PropulsionLoads, avionics_mass_kg: float,
-    booms: Sequence[BoomSet], gear: GearGeometry,
+    booms: Sequence[BoomSet], gear: GearGeometry, epp: Optional[EppFoam] = None,
 ) -> dict[str, float]:
     """Itemised empty mass [kg]. `avionics_mass_kg` comes from DesignAssumptions.avionics_mass_kg; `booms` from
-    `sizing_booms` (booked under their names, e.g. "tail_boom" and "lift_booms"); `gear` from `sizing_gear`."""
+    `sizing_booms` (booked under their names, e.g. "tail_boom" and "lift_booms"); `gear` from `sizing_gear`.
+    `epp` (EPP wing and tail, `epp_mass`) swaps the wing and tail items for foam + spar and adds "foam_blocks"."""
     return {
-        **_structure_mass(mtow_kg, geom, booms),
+        **_structure_mass(mtow_kg, geom, booms, epp),
         **_propulsion_mass(loads),
         "landing_gear": gear_mass_kg(gear, airframe, mtow_kg),
         "avionics": avionics_mass_kg,

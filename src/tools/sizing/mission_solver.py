@@ -19,6 +19,7 @@ from src.schemas.knobs import OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import CUSTOM_PAYLOAD, OperationalRequirements
 from src.schemas.state import SizingOutput
+from src.tools.sizing.epp_mass import EppFoam, airfoil_thickness_ratio
 from src.tools.sizing.aero_model import (
     AirfoilPolar,
     air_properties,
@@ -30,6 +31,7 @@ from src.tools.sizing.aero_model import (
     parasite_drag_coefficient,
     reynolds_number,
     select_airfoil,
+    surface_drag_factor,
 )
 from src.tools.gear import GearGeometry
 from src.tools.propulsion.match_types import MatchContext, PropulsionMatchError
@@ -194,12 +196,21 @@ def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[B
     laminar = surface_laminar_fraction(resolved_launch_method(req))
     profile_cd: float = (design.cruise_polar.cd_min if laminar is None
                          else profile_drag_cd(design.cruise_polar.name, design.cruise_polar.reynolds, laminar))
+    profile_cd *= surface_drag_factor(req.wing_material)  # bare foam (EPP) vs film-covered built-up
     cd0: float = parasite_drag_coefficient(
         geom.wing_area_m2, geom.tail_area_m2, profile_cd, geom.fuselage_length_m,
         geom.fuselage_diameter_m, reynolds_number(rho_c, req.cruise_speed_ms, geom.fuselage_length_m, mu_c),
         booms, VTOL_ROTOR_COUNT if is_quad else 0, rotor_d,
     )
     return AeroState(geom, cd0, induced_drag_factor(p["aspect_ratio"]), rho_to, rho_c, disk), mu_c, booms
+
+
+def _epp_foam(design: _Design) -> Optional[EppFoam]:
+    """The EPP foam inputs of the mass build-up; None for a built-up wing."""
+    if design.req.wing_material != "epp":
+        return None
+    return EppFoam(design.assumptions.epp_panel_density_kg_m3, design.assumptions.epp_block_density_kg_m3,
+                   airfoil_thickness_ratio(design.cruise_polar.name))
 
 
 def _evaluate(mtow: float, design: _Design) -> _Evaluation:
@@ -223,7 +234,8 @@ def _evaluate(mtow: float, design: _Design) -> _Evaluation:
     avionics: float = assumptions.avionics_mass_kg(mtow, req.flight_controller, req.companion_computer)
     gear: GearGeometry = sizing_gear(
         aero.geom, layout_spec(req.airframe_layout), resolved_launch_method(req), _propeller_diameter_m(design))
-    breakdown: dict[str, float] = empty_mass_breakdown(mtow, aero.geom, design.airframe, loads, avionics, booms, gear)
+    breakdown: dict[str, float] = empty_mass_breakdown(mtow, aero.geom, design.airframe, loads, avionics, booms, gear,
+                                                       _epp_foam(design))
     empty: float = sum(breakdown.values())
     return _Evaluation(
         mtow_in=mtow, mtow_out=empty + req.payload_mass_kg + storage.battery_mass_kg + storage.fuel_mass_kg,

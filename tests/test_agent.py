@@ -69,6 +69,16 @@ def test_parse_hand_launch_phrase(db: Path) -> None:
     assert "hand-launched" in PARSER_SYSTEM and "thrown" in PARSER_SYSTEM
 
 
+def test_epp_wing_without_a_hand_launch_is_a_readable_parse_error(db: Path) -> None:
+    """A draft that sets only "EPP wing" (no hand launch) must come back as a revise-it message, not a crash."""
+    draft = SRS_DRAFT.model_copy(update={"wing_material": "epp", "launch_method": None})
+    outcome = to_requirements(draft, db)
+    assert outcome.requirements is None
+    assert outcome.clarification is not None
+    assert "EPP wings are for hand-launched Group 1 fixed-wings" in outcome.clarification
+    assert "Please revise" in outcome.clarification
+
+
 def test_hand_launch_with_a_stated_runway_keeps_it(db: Path) -> None:
     draft = SRS_DRAFT.model_copy(update={"launch_method": "hand", "runway_available": True, "vtol_required": None})
     requirements = to_requirements(draft, db).requirements

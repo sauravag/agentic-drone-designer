@@ -353,14 +353,16 @@ def build_flight_model(req: OperationalRequirements, sizing: SizingOutput, bom: 
         cruise_motor_lag_s=motor_lag_s(bom.cruise_propeller.diameter_m),
         lift_rotors=_lift_rotors(sizing, bom, aero, cad, lift_max_n), lift_propulsor=lift,
         lift_motor_lag_s=motor_lag_s(bom.vtol_propeller.diameter_m) if bom.vtol_propeller else 0.0,
-        gear=gear, launch=sizing.launch_method, throw_speed_ms=throw_speed_ms(sizing.hand_launch_throw_speed_ms), wing_tip_z_m=_wing_tip_z_m(sizing), surfaces=_model_surfaces(aero),
+        gear=gear, launch=sizing.launch_method,
+        throw_speed_ms=recorded_throw_speed_ms(sizing.hand_launch_throw_speed_ms),
+        wing_tip_z_m=_wing_tip_z_m(sizing), surfaces=_model_surfaces(aero),
         propeller_x_m=propeller.x_m, propeller_z_m=propeller.z_m,
     )
     _check_flyable(model)
     return model
 
 
-def throw_speed_ms(recorded_ms: Optional[float]) -> float:
+def recorded_throw_speed_ms(recorded_ms: Optional[float]) -> float:
     """The simulated throw speed: the sized design's, or the default for a record that predates editable limits."""
     return HAND_LAUNCH_SPEED_MS if recorded_ms is None else recorded_ms
 

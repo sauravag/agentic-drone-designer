@@ -2,7 +2,7 @@
 via AeroSandbox, plus a component drag build-up (Raymer-style). All SI."""
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Final, Optional
@@ -32,6 +32,10 @@ VNE_TO_CRUISE: Final[float] = 1.4  # design dive speed / cruise (CS-23 style mar
 STOPPED_ROTOR_DRAG_COEFF: Final[float] = 0.00481
 MISC_DRAG_FACTOR: Final[float] = 1.15  # gimbal, antennas, cooling, interference
 FUSELAGE_WETTED_FACTOR: Final[float] = 0.75  # tapered pod vs. full cylinder
+# Bare EPP foam is rougher than film-covered built-up skin: it multiplies the wing and tail profile drag, on top of
+# the hand-launch laminar-fraction assumption, in sizing AND the VSPAERO parasite build-up (so the L/D gate compares
+# like with like). An unverified estimate (spec 6.4), listed in the report's assumptions.
+EPP_SURFACE_DRAG_FACTOR: Final[float] = 1.15
 
 
 @dataclass(frozen=True)
@@ -61,6 +65,19 @@ def airfoil_polar(name: str, reynolds: float) -> AirfoilPolar:
     aero: dict = asb.Airfoil(name).get_aero_from_neuralfoil(alpha=ALPHA_SWEEP_DEG, Re=reynolds, mach=POLAR_MACH)
     return AirfoilPolar(name=name, reynolds=reynolds,
                         cl_max_2d=float(np.max(aero["CL"])), cd_min=float(np.min(aero["CD"])))
+
+
+def surface_drag_factor(wing_material: str) -> float:
+    """Profile-drag multiplier of the wing and tail surface finish: bare foam for "epp", 1.0 otherwise."""
+    return EPP_SURFACE_DRAG_FACTOR if wing_material == "epp" else 1.0
+
+
+def with_surface_drag_factor(total_cd0: float, component_cd0: Mapping[str, float], surfaces: Sequence[str],
+                             factor: float) -> float:
+    """A parasite build-up's total CD0 with the named lifting-surface components' CD0 multiplied by `factor` (the
+    VSPAERO counterpart of the factor on sizing's profile drag: wing and tail only, never the pod or booms)."""
+    surface_cd0: float = sum(component_cd0[name] for name in surfaces)
+    return total_cd0 + (factor - 1.0) * surface_cd0
 
 
 @lru_cache(maxsize=64)
