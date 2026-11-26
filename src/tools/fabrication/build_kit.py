@@ -52,6 +52,7 @@ from src.tools.aero_cad.layout import (
     fuselage_radius_at,
 )
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
+from src.tools.fabrication import epp_kit
 from src.tools.fabrication.boom_parts import lift_boom_keep_out, tail_root_blocks
 from src.tools.fabrication.fittings import (
     CRUISE_MOTOR_NAME,
@@ -432,6 +433,8 @@ def stiffened_spar_plan(sizing: SizingOutput, layout: AircraftLayout, airfoil: A
         raise KitUnavailable("the design has no cruise speed (it predates the wing stiffness checks); "
                              "re-run it to build a kit")
     v_cruise_ms = sizing.v_cruise_ms
+    if epp_kit.is_epp(sizing):  # foam wing: the shared spar sizing booked, never the D-box (spec 6.5)
+        return epp_kit.epp_spar_plan(sizing, layout, settings)
 
     def check(spar: SparPlan, with_dbox: bool) -> WingStiffness:
         return wing_stiffness(spar, airfoil, with_dbox, sizing.mtow_kg, layout.wing.semi_span_m,

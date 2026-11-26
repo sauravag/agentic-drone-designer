@@ -1,0 +1,202 @@
+"""EPP spar: the shared selection fits the foam depth (stepping down where a uniform tube does not fit), passes
+R43/R44 with the tube alone, and the kit's EPP spar is exactly what sizing booked. The built-up path is unchanged."""
+
+import re
+from typing import Any
+
+import pytest
+
+from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.schemas.requirements import EPP_WING, OperationalRequirements
+from src.tools.aero_cad.airfoil_geometry import load_airfoil
+from src.tools.aero_cad.layout import layout_from_sizing
+from src.tools.fabrication import build_kit, epp_kit
+from src.tools.fabrication.build_kit import stiffened_spar_plan
+from src.tools.fabrication.tubes import (FIT_EPS_M, FOAM_CHANNEL_WALL_M, KitUnavailable, foam_channel_depth_m,
+                                         load_cases, tube_ratio)
+from src.tools.fabrication.wing_stiffness import stiffen_spar, wing_stiffness
+from src.tools.sizing.epp_mass import airfoil_thickness_ratio, epp_surface_mass_kg, wing_spar_inputs
+from src.tools.sizing.mission_solver import size_aircraft
+from src.tools.structures.spar_tube import (SparTubeError, TailPanelInputs, WingSparInputs, epp_tail_spar,
+                                            epp_wing_spar, foam_depth_at, spar_station_thickness_ratio)
+from src.ui.examples import G1_ELECTRIC_FW, G1_HAND_LAUNCH
+
+SETTINGS = DEFAULT_FABRICATION
+# The EPP example mission (user decision 2026-11-26; Task 7 names it): the G1 hand launch with 0.5 kg for 1 h.
+LIGHT = {"payload_mass_kg": 0.5, "endurance_hours": 1.0}
+
+
+def _g1_class_wing(airfoil: str = "sd7037", span: float = 4.25, area: float = 1.5) -> WingSparInputs:
+    """The reviewer's worked example: 7.1 kg, 4.25 m, taper 0.5 (tip chord ~0.235 m, ~21 mm thick at the tip)."""
+    return wing_spar_inputs(7.1, area, span, span * span / area, 0.114, 18.0, airfoil, v_stall_ms=8.3,
+                            v_loiter_ms=12.0)
+
+
+def _depth(wing: WingSparInputs):
+    return foam_depth_at(wing.spar_thickness_ratio, wing.chord_at, SETTINGS)
+
+
+def _assert_fits_the_foam(segments: tuple, depth) -> None:
+    for seg in segments:  # depth falls outboard: the outboard end of each member is its tightest station
+        assert seg.tube.od_m <= depth(seg.y_end_m) + FIT_EPS_M, (seg, depth(seg.y_end_m))
+
+
+def test_foam_channel_depth_reserves_two_foam_walls_and_the_fit_clearance() -> None:
+    assert foam_channel_depth_m(0.020, SETTINGS) == pytest.approx(
+        0.020 - 2.0 * FOAM_CHANNEL_WALL_M - SETTINGS.fit_clearance_m)
+
+
+def test_spar_station_thickness_is_the_airfoil_thickness_at_the_quarter_chord() -> None:
+    assert spar_station_thickness_ratio("naca0010") == pytest.approx(0.099, abs=0.002)
+    assert spar_station_thickness_ratio("sd7037") <= airfoil_thickness_ratio("sd7037") + 1e-9
+
+
+def test_epp_wing_spar_steps_down_where_a_uniform_tube_does_not_fit_the_foam() -> None:
+    wing = _g1_class_wing()
+    spar = epp_wing_spar(wing, SETTINGS)
+    segments = spar.plan.segments
+    assert len(segments) > 1  # 24/20 to the tip no longer fits the ~21 mm outer panel
+    _assert_fits_the_foam(segments, _depth(wing))
+    for inner, outer in zip(segments, segments[1:]):  # telescoping: each member slides inside the one inboard
+        assert outer.tube.od_m <= inner.tube.id_m + FIT_EPS_M
+        assert outer.y_start_m == pytest.approx(inner.y_end_m)
+    report = wing_stiffness(spar.plan, None, False, wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.aspect_ratio,
+                            wing.v_cruise_ms, SETTINGS)  # the stepped spar, tube alone
+    assert report.passes and spar.stiffness == report and not spar.plan.dbox
+
+
+def test_epp_wing_spar_root_carries_bending_and_torsion() -> None:
+    wing = _g1_class_wing()
+    spar = epp_wing_spar(wing, SETTINGS)
+    root = spar.plan.segments[0].tube
+    cases = load_cases(wing.mtow_kg, wing.semi_span_m, wing.joint_y_m, None, None, SETTINGS)
+    assert tube_ratio(root, cases, SETTINGS) <= 1.0
+    assert spar.root_torque_nm > 0.0  # the aero torque (R30) is in the strength case and sizes the kit's pin
+
+
+def test_epp_wing_spar_keeps_a_uniform_tube_when_it_fits() -> None:
+    wing = _g1_class_wing(airfoil="naca4415")  # 15 % thick: ~35 mm at the tip
+    spar = epp_wing_spar(wing, SETTINGS)
+    assert len(spar.plan.segments) == 1
+    _assert_fits_the_foam(spar.plan.segments, _depth(wing))
+
+
+def test_epp_wing_spar_mass_counts_the_cut_tubes_and_the_socket() -> None:
+    wing = _g1_class_wing()
+    spar = epp_wing_spar(wing, SETTINGS)
+    segs, rho = spar.plan.segments, SETTINGS.carbon_density_kg_m3
+    root = segs[0].tube.area_m2 * segs[0].y_end_m  # from the centreline, inside the socket
+    outer = sum(s.tube.area_m2 * (s.y_end_m - s.y_start_m + SETTINGS.min_insertion_diameters * s.tube.od_m)
+                for s in segs[1:])  # R18 overlap into the member inboard
+    socket = spar.plan.socket.area_m2 * wing.joint_y_m
+    assert spar.mass_kg(SETTINGS) == pytest.approx(2.0 * (root + outer + socket) * rho)
+
+
+def test_epp_wing_spar_refuses_naming_the_check_when_nothing_fits_and_passes() -> None:
+    with pytest.raises(SparTubeError, match="too flexible.*(aileron reversal|tip deflection)"):
+        epp_wing_spar(_g1_class_wing(span=8.0, area=5.3), SETTINGS)
+
+
+def test_epp_wing_spar_refuses_when_the_foam_is_too_thin_for_any_tube() -> None:
+    thin = wing_spar_inputs(7.1, 0.05, 0.6, 7.2, 0.114, 18.0, "naca0010", v_stall_ms=8.3, v_loiter_ms=12.0)
+    with pytest.raises(SparTubeError, match="foam depth"):
+        epp_wing_spar(thin, SETTINGS)
+
+
+def _tail(load_n: float, semi: float = 0.36, root: float = 0.21) -> TailPanelInputs:
+    return TailPanelInputs(load_n=load_n, semi_span_m=semi, root_chord_m=root, taper_ratio=0.6,
+                           spar_thickness_ratio=spar_station_thickness_ratio("naca0010"))
+
+
+def test_epp_tail_spar_fits_the_thin_tail_tip() -> None:
+    panel = _tail(60.0)
+    segments = epp_tail_spar(panel, SETTINGS)
+    _assert_fits_the_foam(segments, foam_depth_at(panel.spar_thickness_ratio, panel.chord_at, SETTINGS))
+    assert segments[0].y_start_m == 0.0 and segments[-1].y_end_m == pytest.approx(panel.semi_span_m)
+
+
+def test_epp_tail_spar_refuses_readably_when_no_stock_fits_and_carries() -> None:
+    with pytest.raises(SparTubeError, match="tail panel"):
+        epp_tail_spar(_tail(1e6), SETTINGS)
+
+
+# --------------------------------------------------------------------------------------------- kit ---
+def _sized(material: str) -> Any:
+    return size_aircraft(OperationalRequirements.model_validate(
+        {**G1_HAND_LAUNCH.model_dump(), "wing_material": material, **LIGHT}))
+
+
+@pytest.fixture(scope="module")
+def epp_sizing() -> Any:
+    return _sized(EPP_WING)
+
+
+@pytest.fixture(scope="module")
+def epp_layout(epp_sizing: Any) -> Any:
+    return layout_from_sizing(epp_sizing)
+
+
+def _kit_plan(sizing: Any, layout: Any):
+    return stiffened_spar_plan(sizing, layout, load_airfoil(layout.airfoil), SETTINGS)
+
+
+def test_kit_epp_spar_is_what_sizing_booked(epp_sizing: Any, epp_layout: Any) -> None:
+    kit = _kit_plan(epp_sizing, epp_layout)
+    booked = epp_wing_spar(epp_kit.kit_wing_spar_inputs(epp_sizing, SETTINGS), SETTINGS)
+    assert kit.segments == booked.plan.segments and kit.socket == booked.plan.socket  # same tubes, same steps
+    foam = epp_surface_mass_kg(epp_sizing.wing_area_m2, epp_sizing.mean_chord_m,
+                               airfoil_thickness_ratio(epp_sizing.airfoil), epp_sizing.epp_panel_density_kg_m3)
+    assert epp_sizing.empty_mass_breakdown["wing"] - foam == pytest.approx(epp_kit.spar_mass_kg(kit, SETTINGS),
+                                                                           rel=1e-6)
+    assert kit.joint_y_m == pytest.approx(epp_kit.layout_joint_y_m(epp_layout), abs=1e-6)  # the layout's real joint
+
+
+def test_kit_epp_spar_passes_stiffness_with_the_tube_alone(epp_sizing: Any, epp_layout: Any) -> None:
+    kit = _kit_plan(epp_sizing, epp_layout)
+    assert kit.stiffness is not None and kit.stiffness.passes
+    assert not kit.dbox and not kit.stiffness.dbox
+    assert kit.rib_stations_m == (kit.joint_y_m,)  # only the plywood root rib (spec 6.5)
+
+
+def test_kit_epp_never_uses_the_dbox(epp_sizing: Any, epp_layout: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_dbox(*_: Any, **__: Any) -> None:
+        raise AssertionError("the EPP kit must not reach the D-box fallback")
+
+    monkeypatch.setattr(build_kit, "stiffen_spar", no_dbox)
+    assert not _kit_plan(epp_sizing, epp_layout).dbox
+
+
+def test_kit_epp_largest_tube_failing_is_a_readable_no_kit(epp_sizing: Any, epp_layout: Any) -> None:
+    heavy = epp_sizing.model_copy(update={"mtow_kg": 60.0})
+    with pytest.raises(KitUnavailable, match="EPP wing: .*(too flexible|carries|foam depth)"):
+        _kit_plan(heavy, epp_layout)
+
+
+def _built_up_plan(sizing: Any, layout: Any, airfoil: Any) -> Any:
+    """The built-up path as it was: strength plan, then the stiffness checks with the D-box fallback."""
+    def check(spar: Any, with_dbox: bool) -> Any:
+        return wing_stiffness(spar, airfoil, with_dbox, sizing.mtow_kg, layout.wing.semi_span_m, layout.wing.chord_at,
+                              sizing.aspect_ratio, sizing.v_cruise_ms, SETTINGS)
+
+    return stiffen_spar(build_kit.kit_spar_plan(sizing, layout, airfoil, SETTINGS), check, SETTINGS)
+
+
+@pytest.mark.parametrize("example", [G1_HAND_LAUNCH, G1_ELECTRIC_FW], ids=["g1_hand", "g1_electric"])
+def test_built_up_spar_plan_unchanged(example: OperationalRequirements, monkeypatch: pytest.MonkeyPatch) -> None:
+    sizing = size_aircraft(example)
+    layout = layout_from_sizing(sizing)
+    airfoil = load_airfoil(layout.airfoil)
+
+    def not_epp(*_: Any, **__: Any) -> None:
+        raise AssertionError("a built-up wing must not take the EPP spar path")
+
+    monkeypatch.setattr(epp_kit, "epp_spar_plan", not_epp)
+    try:
+        expected = _built_up_plan(sizing, layout, airfoil)
+    except KitUnavailable as exc:  # the same refusal (the built-up G1 hand launch: reversal with the D-box)
+        with pytest.raises(KitUnavailable, match=re.escape(str(exc))):
+            stiffened_spar_plan(sizing, layout, airfoil, SETTINGS)
+        return
+    plan = stiffened_spar_plan(sizing, layout, airfoil, SETTINGS)
+    assert (plan.segments, plan.socket, plan.dbox, plan.stiffness) == (expected.segments, expected.socket,
+                                                                       expected.dbox, expected.stiffness)
