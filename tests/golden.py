@@ -32,8 +32,9 @@ SIG_DIGITS: Final[int] = 12  # `canonical` default
 SNAPSHOT_DIGITS: Final[int] = 9  # snapshots: the last digits of a float differ between macOS and Linux libm/BLAS
 KIT_DECIMALS: Final[int] = 6  # micron: the CAD kernel differs from the 12th digit between macOS and Linux
 # SizingOutput keys added after the stored snapshots were taken (left out of the comparison until the next deliberate
-# re-baseline). Empty since the 2026-11-25 re-baseline stored every key.
-NEW_SIZING_KEYS: Final[frozenset[str]] = frozenset()
+# re-baseline). The EPP wing fields (2026-11-26) are left out: every golden design is built-up and hand-free.
+NEW_SIZING_KEYS: Final[frozenset[str]] = frozenset({
+    "wing_material", "hand_launch_throw_speed_ms", "epp_panel_density_kg_m3", "epp_block_density_kg_m3"})
 SIZING_CASES: Final[tuple[str, ...]] = ("g1", "g2", "g3")
 DESIGN_CASES: Final[tuple[str, ...]] = ("g1", "g2")  # the cases with a saved flight-control design
 KIT_CASES: Final[tuple[str, ...]] = ("g1_kit",)  # kit-only snapshots of designs outside the reference set

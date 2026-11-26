@@ -40,7 +40,7 @@ def test_form_bounds_sit_inside_the_schema_and_fit_every_preset() -> None:
             s_lo, s_hi = _schema_limits(name)
             assert s_lo <= lo < hi <= s_hi, name
             for preset in EXAMPLE_MISSIONS.values():
-                assert lo <= getattr(preset, name) <= hi, (name, preset.mission_name)
+                assert lo <= presenters.form_defaults(preset)[name] <= hi, (name, preset.mission_name)
 
 
 def test_parse_form_accepts_valid_values() -> None:
@@ -334,11 +334,19 @@ def test_assumptions_apply_to_the_structured_form_too(tmp_path: Path, monkeypatc
     assert seen and seen[0].bsfc_kg_per_kwh == pytest.approx(0.4)
 
 
-SELECT_FIELDS = ("airframe_topology", "airframe_layout", "launch_method", "propulsion_type", "group_constraint")
+SELECT_FIELDS = ("airframe_topology", "airframe_layout", "launch_method", "propulsion_type", "group_constraint",
+                 "wing_material")
 NO_LLM_PROBLEM = "no LLM in this test"
 
 
+HAND_ONLY_FIELDS = ("wing_material", "hand_launch_max_mtow_kg", "hand_launch_max_stall_speed_ms")
+
+
 def _fill_form_widget(at: Any, key: str, value: object) -> None:
+    if key in HAND_ONLY_FIELDS:  # greyed out unless hand-launched: a user cannot touch them, so neither can the test
+        widget = at.selectbox(key=key) if key == "wing_material" else at.number_input(key=key)
+        if widget.disabled:
+            return
     if key in ("flight_controller", "payload_model"):  # these redraw (Jetson box) or refill (mass, power) others
         at.selectbox(key=key).set_value(value)
         at.run()

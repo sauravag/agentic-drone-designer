@@ -29,6 +29,7 @@ from src.tools.flight_control.control_channels import ControlChannel, jsbsim_ste
 from src.tools.flight_control.flight_model import ROTOR_TORQUE_PER_THRUST_DIAMETER, SERVO_TIME_CONSTANT_S, FlightModel
 from src.tools.flight_control.param_generator import MOTOR_SPIN_MAX, MOTOR_SPIN_MIN
 from src.tools.gear import GearContact
+from src.tools.sizing.topology import HAND_LAUNCH_SPEED_MS
 
 N_TO_LBF: Final[float] = 0.224809
 M_TO_FT: Final[float] = 3.28084
@@ -59,6 +60,7 @@ class JSBSimModel:
     lift_motor_numbers: tuple[int, ...]
     channels: tuple[ControlChannel, ...]  # the surfaces the bridge drives, one servo each
     launch: Literal["runway", "hand", "vertical"] = "runway"  # how the SITL flight starts
+    throw_speed_ms: float = HAND_LAUNCH_SPEED_MS  # hand launch: forward speed at release
 
 
 def _sub(parent: ET.Element, tag: str, text: object = None, **attrs: str) -> ET.Element:
@@ -320,4 +322,5 @@ def export_jsbsim(model: FlightModel, root_dir: Path, name: str = "isr_forge") -
     return JSBSimModel(root_dir=root_dir, name=name, xml_path=xml_path,
                        rest_height_m=-min(c.z_m for c in contacts),
                        lift_motor_numbers=tuple(r.motor_number for r in model.lift_rotors),
-                       channels=model.channels, launch=model.launch)
+                       channels=model.channels, launch=model.launch,
+                       throw_speed_ms=model.throw_speed_ms)

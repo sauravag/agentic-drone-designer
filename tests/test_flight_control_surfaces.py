@@ -514,3 +514,19 @@ def test_reference_tractors_keep_d_equal_to_p_times_servo_lag(case: str) -> None
     params = pg.fixed_wing_gains(model)
     assert params["RLL_RATE_D"] == pytest.approx(params["RLL_RATE_P"] * SERVO_TIME_CONSTANT_S, rel=1e-12)
     assert _d_loop_gain(params, "RLL_RATE", l_da, throw) < pg.D_LOOP_GAIN_MAX
+
+
+def test_hand_launch_throw_speed_follows_the_sized_stall_cap(tmp_path: Path) -> None:
+    """The simulated throw is the model's throw speed (1.2 x the hand-launch stall cap), not a constant."""
+    import dataclasses
+
+    jsbsim = pytest.importorskip("jsbsim")
+    model = dataclasses.replace(build_flight_model(*_hand_design()), throw_speed_ms=8.4)
+    jsb = export_jsbsim(model, tmp_path)
+    assert jsb.throw_speed_ms == pytest.approx(8.4)
+    bridge = sitl_bridge.JsonPhysicsBridge(jsb, sitl_bridge.Home(), port=0)
+    fdm = jsbsim.FGFDMExec(str(tmp_path), None)
+    fdm.set_debug_level(0)
+    assert fdm.load_model(jsb.name)
+    bridge._initialise(fdm)
+    assert fdm["velocities/u-fps"] * 0.3048 == pytest.approx(8.4, rel=1e-3)

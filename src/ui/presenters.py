@@ -16,7 +16,8 @@ from src.schemas.fabrication import FabricationSettings
 from src.schemas.propulsion import OperatingPoint, PropulsionMatch
 from src.schemas.kit_files import KIT_DOWNLOADS, KIT_SUBDIR, SHEET_GLOB, SHEETS_DIR, stock_slug
 from src.schemas.payload_catalog import payload_display_name
-from src.schemas.requirements import ARK_JETSON_PAB, CUBE_ORANGE_PLUS, LAYOUT_LABELS, OperationalRequirements
+from src.schemas.requirements import (ARK_JETSON_PAB, CUBE_ORANGE_PLUS, HAND_LAUNCH_DEFAULTS, LAYOUT_LABELS,
+                                      OperationalRequirements)
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, PlantCaseResult, SizingOutput
 from src.tools.flight_control.runtime import MAX_OVERSHOOT, MAX_SETTLING_S, MAX_TRANSITION_ALT_LOSS_M
 from src.units import WH_TO_J
@@ -39,6 +40,9 @@ FIELD_LABELS: Final[dict[str, str]] = {
     "takeoff_altitude_m": "Take-off altitude (m)",
     "isa_temperature_offset_c": "ISA temperature offset (°C)",
     "runway_available": "Runway available", "launch_method": "Launch",
+    "wing_material": "Wing material",
+    "hand_launch_max_mtow_kg": "Max take-off mass for a hand launch (kg)",
+    "hand_launch_max_stall_speed_ms": "Max stall speed for a hand launch (m/s)",
     "flight_controller": "Flight controller",
     "companion_computer": "Jetson companion computer",
 }
@@ -60,7 +64,11 @@ NUMBER_FIELDS: Final[dict[str, tuple[tuple[str, float, float, float, str], ...]]
     "Envelope": (("service_ceiling_m", 150.0, 10000.0, 100.0, "%.0f"), ("max_stall_speed_ms", 5.5, 45.0, 0.5, "%.1f"),
                  ("takeoff_altitude_m", 0.0, 5000.0, 100.0, "%.0f"),
                  ("isa_temperature_offset_c", -40.0, 40.0, 1.0, "%.0f")),
+    # Hand-launch limits: the form always holds a number; one equal to the default is stored as "unedited" (None).
+    "Hand launch": (("hand_launch_max_mtow_kg", 0.5, 9.07, 0.1, "%.2f"),
+                    ("hand_launch_max_stall_speed_ms", 4.0, 15.0, 0.1, "%.2f")),
 }
+HAND_LIMIT_FORM_TOLERANCE: Final[float] = 0.005  # a typed 8.33 is the default 8.3333 (the box shows two decimals)
 DOWNLOAD_SUFFIXES: Final[frozenset[str]] = frozenset({".json", ".step", ".vsp3", ".param", ".md", ".pdf", ".xml"})
 SHEET_STEM_NUMBER: Final[re.Pattern[str]] = re.compile(r"-\d+$")
 SECONDS_PER_MINUTE: Final[float] = 60.0
@@ -76,6 +84,10 @@ def parse_form(values: dict[str, Any]) -> tuple[Optional[OperationalRequirements
     cleaned: dict[str, Any] = dict(values)
     if cleaned.get("group_constraint") == AUTO:
         cleaned["group_constraint"] = None
+    for name, default in HAND_LAUNCH_DEFAULTS.items():  # unedited limits stay None, so other designs are unchanged
+        value = cleaned.get(name)
+        if value is not None and abs(value - default) < HAND_LIMIT_FORM_TOLERANCE:
+            cleaned[name] = None
     try:
         return OperationalRequirements(**cleaned), []
     except ValidationError as exc:
@@ -90,6 +102,9 @@ def form_defaults(req: OperationalRequirements) -> dict[str, Any]:
     """Widget values for a preset (None group -> 'auto')."""
     values: dict[str, Any] = req.model_dump()
     values["group_constraint"] = AUTO if req.group_constraint is None else req.group_constraint
+    for name, default in HAND_LAUNCH_DEFAULTS.items():  # the form's boxes always hold a number
+        if values[name] is None:
+            values[name] = default
     return values
 
 

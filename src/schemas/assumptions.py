@@ -70,6 +70,14 @@ class DesignAssumptions(BaseModel):
         description="Pusher installation loss on the cruise propeller efficiency (fraction; pusher layouts only).",
     )
 
+    # --- EPP foam wing (research estimates, flagged: spec 6.3; sizing and the kit both read them)
+    epp_panel_density_kg_m3: float = Field(
+        45.0, ge=15.0, le=120.0, description="EPP foam density for wing and tail panels (kg/m³)."
+    )
+    epp_block_density_kg_m3: float = Field(
+        60.0, ge=15.0, le=120.0, description="EPP foam density for nose and belly blocks (kg/m³)."
+    )
+
     # --- avionics (defaults researched 2026-11-18; docs/superpowers/specs/2026-11-18-companion-computer-design.md)
     avionics_base_mass_kg: float = Field(
         0.227, ge=0.0, le=5.0, description="Shared avionics allowance: GPS, radios, power module, wiring (kg)."

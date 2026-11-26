@@ -130,3 +130,41 @@ def test_vtail_preset_sets_the_layout_and_the_form_runs_it(tmp_path: Path, monke
     assert not at.exception
     tables = [t.value for t in (*at.table, *at.dataframe)]
     assert any("Single-boom V-tail pusher" in table.to_string() for table in tables)
+
+
+def _set(at: Any, key: str, value: Any) -> None:
+    widget = at.selectbox(key=key) if key in {s.key for s in at.selectbox} else at.number_input(key=key)
+    widget.set_value(value)
+    at.run()
+    assert not at.exception
+
+
+def test_wing_material_select_disabled_unless_hand_and_built_layout(tmp_path: Path,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _app(tmp_path, monkeypatch)
+    assert at.selectbox(key="wing_material").disabled  # the first example is a runway fixed-wing
+    assert all(box.disabled for box in (at.number_input(key="hand_launch_max_mtow_kg"),
+                                        at.number_input(key="hand_launch_max_stall_speed_ms")))
+    at.selectbox(key="preset").set_value("G1 hand-launched fixed-wing (reference)")
+    at.run()
+    assert not at.exception
+    assert not at.selectbox(key="wing_material").disabled
+    assert not at.number_input(key="hand_launch_max_mtow_kg").disabled
+    _set(at, "wing_material", "epp")
+    assert at.selectbox(key="wing_material").value == "epp"
+    _set(at, "launch_method", "runway")  # leaving the hand launch greys the select and resets it
+    assert at.selectbox(key="wing_material").disabled and at.selectbox(key="wing_material").value == "built_up"
+
+
+def test_hand_limit_boxes_show_the_defaults_and_form_keeps_them_unedited(tmp_path: Path,
+                                                                         monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui import presenters
+
+    at = _app(tmp_path, monkeypatch)
+    assert at.number_input(key="hand_launch_max_mtow_kg").value == pytest.approx(9.07)
+    assert at.number_input(key="hand_launch_max_stall_speed_ms").value == pytest.approx(8.33, abs=0.005)
+    values = presenters.form_defaults(next(iter(EXAMPLE_MISSIONS.values())))
+    req, errors = presenters.parse_form(values)
+    assert errors == [] and req is not None and req.hand_launch_max_mtow_kg is None
+    edited, _ = presenters.parse_form({**values, "hand_launch_max_stall_speed_ms": 7.0})
+    assert edited is not None and edited.hand_launch_max_stall_speed_ms == 7.0

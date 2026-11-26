@@ -11,8 +11,9 @@ from typing import Any, Final, Literal, Mapping, Optional
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.schemas.assumptions import DesignAssumptions, drop_legacy_efficiency_keys
-from src.schemas.requirements import (ARK_JETSON_PAB, CUSTOM_PAYLOAD, LAYOUT_LABELS, AirframeLayout, FlightControllerId,
-                                      LaunchChoice, OperationalRequirements)
+from src.schemas.requirements import (ARK_JETSON_PAB, CUSTOM_PAYLOAD, HAND_LAUNCH_DEFAULTS, LAYOUT_LABELS, WING_MATERIAL_LABELS,
+                                      AirframeLayout, FlightControllerId, LaunchChoice, OperationalRequirements,
+                                      WingMaterial)
 from src.schemas.knobs import OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
 from src.schemas.payload_catalog import CUSTOM_LABEL, payload_spec
 
@@ -22,6 +23,8 @@ FIELD_LABELS: Final[dict[str, str]] = {
     # requirements
     "propulsion_type": "Propulsion", "airframe_topology": "Airframe", "airframe_layout": "Airframe layout",
     "runway_available": "Runway available", "launch_method": "Launch",
+    "wing_material": "Wing material", "hand_launch_max_mtow_kg": "Hand-launch max mass (kg)",
+    "hand_launch_max_stall_speed_ms": "Hand-launch max stall speed (m/s)",
     "group_constraint": "Group limit", "payload_mass_kg": "Payload mass (kg)", "payload_power_w": "Payload power (W)",
     "endurance_hours": "Endurance (h)", "combat_radius_km": "Combat radius (km)",
     "cruise_speed_ms": "Cruise speed (m/s)", "service_ceiling_m": "Service ceiling (m)",
@@ -58,6 +61,9 @@ class RequirementChanges(BaseModel):
     airframe_layout: Optional[AirframeLayout] = None
     runway_available: Optional[bool] = None
     launch_method: Optional[LaunchChoice] = None
+    wing_material: Optional[WingMaterial] = None
+    hand_launch_max_mtow_kg: Optional[float] = None
+    hand_launch_max_stall_speed_ms: Optional[float] = None
     group_constraint: Optional[Literal[1, 2, 3]] = None
     payload_mass_kg: Optional[float] = None
     payload_power_w: Optional[float] = None
@@ -159,6 +165,10 @@ def _format_requirement(name: str, value: object) -> str:
         return CUSTOM_LABEL
     if name == "airframe_layout":
         return LAYOUT_LABELS.get(str(value), str(value))
+    if value is None and name in HAND_LAUNCH_DEFAULTS:  # an unedited hand-launch limit is the default constant
+        return _format(round(HAND_LAUNCH_DEFAULTS[name], 2))
+    if name == "wing_material":
+        return WING_MATERIAL_LABELS.get(str(value), str(value))
     return _format(value)
 
 

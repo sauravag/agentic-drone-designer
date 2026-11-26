@@ -1,9 +1,11 @@
 """DoD group classification and airframe / powertrain selection rules (SRS §4.1.1)."""
 
 import math
+from dataclasses import dataclass
 from typing import Final, Literal, Optional
 
-from src.schemas.requirements import OperationalRequirements
+from src.schemas.requirements import (DEFAULT_HAND_LAUNCH_STALL_CAP_MS, HAND_LAUNCH_MTOW_CEILING_KG,
+                                      HAND_LAUNCH_STALL_MARGIN, HAND_LAUNCH_THROW_SPEED_MS, OperationalRequirements)
 
 Airframe = Literal["fixed_wing", "quadplane_vtol"]
 Propulsion = Literal["electric", "series_hybrid"]
@@ -14,10 +16,9 @@ GROUP2_UPPER_KG: Final[float] = 24.95  # 55 lb
 GROUP3_UPPER_KG: Final[float] = 599.0  # 1,320 lb
 
 HAND_LAUNCH_MAX_MTOW_KG: Final[float] = GROUP1_UPPER_KG  # a thrown aircraft is Group 1
-HAND_LAUNCH_SPEED_MS: Final[float] = 10.0  # throw speed along the body x axis
+HAND_LAUNCH_SPEED_MS: Final[float] = HAND_LAUNCH_THROW_SPEED_MS  # throw speed along the body x axis
 HAND_LAUNCH_HEIGHT_M: Final[float] = 2.0  # release height above the ground
 HAND_LAUNCH_PITCH_DEG: Final[float] = 10.0  # nose-up attitude at release
-HAND_LAUNCH_STALL_MARGIN: Final[float] = 1.2  # take-off safety convention: throw speed >= 1.2 x stall speed
 # Laminar share of the wing and tail boundary layers a hand-launched design is drag-sized for (the user's ruling,
 # 2026-11-24): sizing trips NeuralFoil at this chord fraction and VSPAERO's ParasiteDrag runs this laminar fraction,
 # so both models describe the same aircraft. Runway and VTOL designs keep their models' defaults.
@@ -66,11 +67,29 @@ def select_propulsion(req: OperationalRequirements, estimated_mtow_kg: float) ->
     return "electric" if is_small and is_short else "series_hybrid"
 
 
+@dataclass(frozen=True)
+class HandLaunchLimits:
+    """The limits a hand-launched design is sized and flown to."""
+
+    max_mtow_kg: float  # Group 1 ceiling by default; the designer may lower it
+    max_stall_speed_ms: float  # the stall-speed cap a thrown aircraft must meet
+    throw_speed_ms: float  # the simulated throw: HAND_LAUNCH_STALL_MARGIN x the stall cap
+
+
+def hand_launch_limits(req: OperationalRequirements) -> HandLaunchLimits:
+    """The hand-launch limits for `req`: its edited values, else the defaults (the Group 1 mass ceiling and the
+    stall cap that keeps the 10 m/s throw HAND_LAUNCH_STALL_MARGIN above the stall speed)."""
+    cap: float = req.hand_launch_max_stall_speed_ms or DEFAULT_HAND_LAUNCH_STALL_CAP_MS
+    return HandLaunchLimits(
+        max_mtow_kg=req.hand_launch_max_mtow_kg or HAND_LAUNCH_MTOW_CEILING_KG, max_stall_speed_ms=cap,
+        throw_speed_ms=HAND_LAUNCH_STALL_MARGIN * cap)
+
+
 def effective_max_stall_speed_ms(req: OperationalRequirements) -> float:
     """The stall-speed limit sizing designs to at the take-off site: the requirement, or for a hand launch no more
-    than the throw speed over HAND_LAUNCH_STALL_MARGIN (a thrown aircraft must fly away from its release speed)."""
+    than the hand-launch stall cap (a thrown aircraft must fly away from its release speed)."""
     if resolved_launch_method(req) == "hand":
-        return min(req.max_stall_speed_ms, HAND_LAUNCH_SPEED_MS / HAND_LAUNCH_STALL_MARGIN)
+        return min(req.max_stall_speed_ms, hand_launch_limits(req).max_stall_speed_ms)
     return req.max_stall_speed_ms
 
 

@@ -29,7 +29,7 @@ import jsbsim
 
 from src.tools.flight_control.control_channels import THROTTLE_SERVO, ControlChannel, jsbsim_stem
 from src.tools.flight_control.jsbsim_exporter import JSBSimModel
-from src.tools.sizing.topology import HAND_LAUNCH_HEIGHT_M, HAND_LAUNCH_PITCH_DEG, HAND_LAUNCH_SPEED_MS
+from src.tools.sizing.topology import HAND_LAUNCH_HEIGHT_M, HAND_LAUNCH_PITCH_DEG
 
 logger = logging.getLogger(__name__)
 
@@ -188,7 +188,7 @@ class JsonPhysicsBridge:
         fdm["ic/psi-true-deg"] = h.heading_deg
         fdm["ic/theta-deg"] = HAND_LAUNCH_PITCH_DEG if hand else 0.0
         for axis in "uvw":  # a thrown aircraft leaves the hand along its body x axis
-            fdm[f"ic/{axis}-fps"] = HAND_LAUNCH_SPEED_MS / FT_TO_M if hand and axis == "u" else 0.0
+            fdm[f"ic/{axis}-fps"] = self._model.throw_speed_ms / FT_TO_M if hand and axis == "u" else 0.0
         if not fdm.run_ic():
             raise RuntimeError("JSBSim rejected the initial conditions")
 

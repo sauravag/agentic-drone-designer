@@ -26,6 +26,22 @@ ENABLED_LAYOUTS: Final[frozenset[tuple[str, str]]] = frozenset({
     ("pod_boom_tractor", "fixed_wing"), ("pod_boom_tractor", "quadplane_vtol"),
     ("single_boom_vtail_pusher", "fixed_wing"), ("single_boom_vtail_pusher", "quadplane_vtol"),
 })
+# Layouts whose laser-cut kit parts exist, so the only ones an EPP wing can be built for (build_kit.py's
+# BUILT_LAYOUT_PARTS holds the same two; requirements cannot import it).
+EPP_LAYOUTS: Final[tuple[str, ...]] = ("pod_boom_tractor", "single_boom_vtail_pusher")
+WingMaterial = Literal["built_up", "epp"]
+WING_MATERIAL_LABELS: Final[dict[str, str]] = {"built_up": "Built-up (balsa and film)", "epp": "EPP foam"}
+EPP_NEEDS_HAND_LAUNCH: Final[str] = "EPP wings are for hand-launched Group 1 fixed-wings"
+# Hand-launch limits (None on the requirement = these defaults). The mass ceiling is the Group 1 limit (20 lb), so
+# a hand-launched design can never leave Group 1; the stall cap is the throw speed (10 m/s) over the 1.2 margin.
+HAND_LAUNCH_MTOW_CEILING_KG: Final[float] = 9.07
+HAND_LAUNCH_THROW_SPEED_MS: Final[float] = 10.0
+HAND_LAUNCH_STALL_MARGIN: Final[float] = 1.2  # take-off safety convention: throw speed >= 1.2 x stall speed
+DEFAULT_HAND_LAUNCH_STALL_CAP_MS: Final[float] = HAND_LAUNCH_THROW_SPEED_MS / HAND_LAUNCH_STALL_MARGIN
+MAX_HAND_LAUNCH_STALL_CAP_MS: Final[float] = 20.0
+HAND_LAUNCH_DEFAULTS: Final[dict[str, float]] = {  # what a None hand-launch limit means, by field
+    "hand_launch_max_mtow_kg": HAND_LAUNCH_MTOW_CEILING_KG,
+    "hand_launch_max_stall_speed_ms": DEFAULT_HAND_LAUNCH_STALL_CAP_MS}
 PAYLOAD_EDIT_TOLERANCE: Final[float] = 1e-6  # kg and W: typed back to the datasheet value counts as unedited
 
 
@@ -57,6 +73,11 @@ class OperationalRequirements(BaseModel):
     # How the aircraft gets airborne. auto: a runway fixed-wing if there is a runway, else a VTOL quadplane.
     # hand: a hand-launched fixed-wing (no runway, no VTOL; Group 1 only).
     launch_method: LaunchChoice = "auto"
+    # The wing's construction. epp: a hand-launched fixed-wing with a foam (EPP) wing and tail on a carbon spar.
+    wing_material: WingMaterial = "built_up"
+    # Hand-launch limits, read only when the launch resolves to hand; None keeps the defaults above.
+    hand_launch_max_mtow_kg: Optional[float] = Field(default=None, gt=0.0, le=HAND_LAUNCH_MTOW_CEILING_KG)
+    hand_launch_max_stall_speed_ms: Optional[float] = Field(default=None, gt=0.0, le=MAX_HAND_LAUNCH_STALL_CAP_MS)
     # Defaults (Cube, no Jetson) keep requirements written before the avionics choice existed unchanged.
     flight_controller: FlightControllerId = CUBE_ORANGE_PLUS
     companion_computer: bool = False  # separate Jetson on its own carrier; only meaningful with the Cube
@@ -90,7 +111,19 @@ class OperationalRequirements(BaseModel):
                              f"{self.service_ceiling_m} m (both above mean sea level)")
         self._check_launch()
         self._check_layout_enabled()
+        self._check_wing_material()
         return self
+
+    def _check_wing_material(self) -> None:
+        """An EPP wing needs a hand-launched fixed-wing (quadplanes force launch_method='auto') on a layout with
+        kit parts. Group 1 follows from the hand-launch mass limit, which never exceeds the Group 1 ceiling."""
+        if self.wing_material != "epp":
+            return
+        if self.launch_method != "hand":
+            raise ValueError(f"{EPP_NEEDS_HAND_LAUNCH}: set launch_method='hand' (no runway, no VTOL)")
+        if self.airframe_layout not in EPP_LAYOUTS:
+            raise ValueError(f"an EPP wing is not available yet for airframe layout {self.airframe_layout!r}; "
+                             f"available: {', '.join(EPP_LAYOUTS)}")
 
     def _check_launch(self) -> None:
         """The launch method, the topology and the runway must agree (see `resolved_launch_method`)."""

@@ -65,9 +65,9 @@ from src.tools.sizing.mission_profile import (
 )
 from src.tools.sizing.propulsion_loop import MatchedSizing, flight_points, match_context, matched_hardware, \
     size_with_matching
-from src.tools.sizing.topology import (HAND_LAUNCH_MAX_MTOW_KG, Airframe, LaunchMethod, Propulsion, classify_group,
-                                       effective_max_stall_speed_ms, resolved_launch_method, select_airframe,
-                                       select_propulsion, surface_laminar_fraction)
+from src.tools.sizing.topology import (Airframe, HandLaunchLimits, LaunchMethod, Propulsion, classify_group,
+                                       effective_max_stall_speed_ms, hand_launch_limits, resolved_launch_method,
+                                       select_airframe, select_propulsion, surface_laminar_fraction)
 from src.units import G0, KWH_TO_J
 
 logger = logging.getLogger(__name__)
@@ -382,9 +382,10 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
     except ValueError as exc:
         raise SizingDivergenceError(str(exc)) from exc
     launch: LaunchMethod = resolved_launch_method(req)
-    if launch == "hand" and mtow > HAND_LAUNCH_MAX_MTOW_KG:
-        raise SizingDivergenceError(f"hand launch needs MTOW <= {HAND_LAUNCH_MAX_MTOW_KG:g} kg (Group 1); "
-                                    f"this design sizes to {mtow:.1f} kg")
+    hand_limits: Optional[HandLaunchLimits] = hand_launch_limits(req) if launch == "hand" else None
+    if hand_limits is not None and mtow > hand_limits.max_mtow_kg:
+        raise SizingDivergenceError(f"hand launch needs MTOW <= {hand_limits.max_mtow_kg:g} kg (the hand-launch "
+                                    f"mass limit, at most the Group 1 ceiling); this design sizes to {mtow:.1f} kg")
     weight: float = mtow * G0
     cl_max: float = design.stall_polar.cl_max_3d
     v_loiter: float = loiter_speed(weight, aero, design.cruise_polar.cl_max_3d)
@@ -420,7 +421,18 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
         avionics_mass_kg=design.assumptions.avionics_mass_kg(mtow, req.flight_controller, req.companion_computer),
         avionics_power_w=design.assumptions.avionics_power_w(mtow, req.jetson_fitted),
         propulsion_match=design.match,
+        wing_material=req.wing_material,
+        hand_launch_throw_speed_ms=None if hand_limits is None else hand_limits.throw_speed_ms,
+        **_foam_densities(req, design.assumptions),
     )
+
+
+def _foam_densities(req: OperationalRequirements, assumptions: DesignAssumptions) -> dict[str, Optional[float]]:
+    """The foam densities sizing used, carried on the output so the kit builds with the same ones (EPP only)."""
+    if req.wing_material != "epp":
+        return {"epp_panel_density_kg_m3": None, "epp_block_density_kg_m3": None}
+    return {"epp_panel_density_kg_m3": assumptions.epp_panel_density_kg_m3,
+            "epp_block_density_kg_m3": assumptions.epp_block_density_kg_m3}
 
 
 def size_aircraft(

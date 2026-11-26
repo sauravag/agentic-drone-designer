@@ -91,6 +91,8 @@ class RequirementsDraft(BaseModel):
     launch_method: Optional[Literal["runway", "hand"]] = Field(
         default=None, description="hand if the user says hand-launched, hand launch or thrown; runway if they say "
                                   "a runway or conventional take-off; otherwise null")
+    wing_material: Optional[Literal["built_up", "epp"]] = Field(
+        default=None, description="epp if the user asks for an EPP, foam or foam-core wing; otherwise null")
     airframe_layout: Optional[AirframeLayout] = Field(
         default=None, description="Only if the user names an airframe layout: pod_boom_tractor (conventional pod "
         "and boom), single_boom_vtail_pusher ('V-tail pusher', 'V tail pusher'), twin_boom_htail_pusher, "

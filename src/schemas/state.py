@@ -117,6 +117,13 @@ class SizingOutput(_Frozen):
     avionics_power_w: Positive  # whole-flight avionics draw incl. a fitted Jetson (excludes payload)
     # The matched propulsion set the design was sized with (spec 6.5); None in records that predate matching.
     propulsion_match: Optional[PropulsionMatch] = None
+    # The wing's construction and what the kit, VSPAERO and SITL need from the requirements (they see only this
+    # record). Defaults load records that predate the EPP wing; throw speed is set for a hand launch only, and the
+    # foam densities for an EPP wing only (the values sizing used).
+    wing_material: Literal["built_up", "epp"] = "built_up"
+    hand_launch_throw_speed_ms: Optional[Positive] = None
+    epp_panel_density_kg_m3: Optional[Positive] = None
+    epp_block_density_kg_m3: Optional[Positive] = None
 
     @model_validator(mode="after")
     def _mass_closure(self) -> "SizingOutput":

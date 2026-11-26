@@ -136,7 +136,8 @@ def _speed_ms(draft: RequirementsDraft, notes: list[str]) -> float:
 
 def _airframe_fields(draft: RequirementsDraft, notes: list[str]) -> dict[str, object]:
     layout: dict[str, object] = {} if draft.airframe_layout is None else {"airframe_layout": draft.airframe_layout}
-    return {**layout, **_topology_fields(draft, notes)}
+    wing: dict[str, object] = {} if draft.wing_material is None else {"wing_material": draft.wing_material}
+    return {**layout, **wing, **_topology_fields(draft, notes)}
 
 
 def _topology_fields(draft: RequirementsDraft, notes: list[str]) -> dict[str, object]:
@@ -257,4 +258,6 @@ def _parsed_echo(draft: RequirementsDraft) -> str:
         stated.append(f"airframe layout {LAYOUT_LABELS[draft.airframe_layout]}")
     if draft.launch_method is not None:
         stated.append(f"{draft.launch_method} launch")
+    if draft.wing_material == "epp":
+        stated.append("EPP wing")
     return "Read from the request: " + (", ".join(stated) or "no quantities") + "."

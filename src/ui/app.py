@@ -24,7 +24,8 @@ import streamlit as st  # noqa: E402
 from src import pipeline  # noqa: E402
 from src.agent.providers import LLMConfigError  # noqa: E402
 from src.agent.report import defang, inline  # noqa: E402
-from src.schemas.requirements import (ARK_JETSON_PAB, ENABLED_LAYOUTS, LAYOUT_LABELS,  # noqa: E402
+from src.schemas.requirements import (ARK_JETSON_PAB, ENABLED_LAYOUTS, EPP_LAYOUTS, LAYOUT_LABELS,
+                                      WING_MATERIAL_LABELS,  # noqa: E402
                                       OperationalRequirements)
 from src.tools.database.seed_data import DEFAULT_DB_PATH  # noqa: E402
 from src.schemas.assumptions import DesignAssumptions  # noqa: E402
@@ -114,9 +115,10 @@ def _description_form() -> bool:
         return st.form_submit_button("Design from description", type="primary", key="submit_prompt", disabled=problem is not None)
 
 
-def _number_inputs(title: str) -> None:
+def _number_inputs(title: str, disabled: bool = False) -> None:
     for key, lo, hi, step, fmt in presenters.NUMBER_FIELDS[title]:
-        st.number_input(presenters.FIELD_LABELS[key], min_value=lo, max_value=hi, step=step, format=fmt, key=key)
+        st.number_input(presenters.FIELD_LABELS[key], min_value=lo, max_value=hi, step=step, format=fmt, key=key,
+                        disabled=disabled)
 
 
 def _fill_payload() -> None:
@@ -152,6 +154,24 @@ def _configuration_inputs() -> None:
     g.selectbox(presenters.FIELD_LABELS["group_constraint"], GROUPS, key="group_constraint",
                 format_func=lambda v: "auto" if v == "auto" else f"Group {v}")
     r.checkbox(presenters.FIELD_LABELS["runway_available"], key="runway_available")
+    _hand_launch_inputs()
+
+
+def _hand_launch_inputs() -> None:
+    """Wing material and the hand-launch limits. They stay on screen but grey out unless the launch is by hand (an
+    EPP wing also needs a layout with kit parts); a greyed Wing material select is reset to built-up."""
+    is_hand: bool = (st.session_state["launch_method"] == "hand"
+                     and st.session_state["airframe_topology"] != "quadplane_vtol")
+    can_be_epp: bool = is_hand and st.session_state["airframe_layout"] in EPP_LAYOUTS
+    if not can_be_epp:
+        st.session_state["wing_material"] = "built_up"
+    material, limits, _ = st.columns((1, 2, 3))
+    material.selectbox(presenters.FIELD_LABELS["wing_material"], tuple(WING_MATERIAL_LABELS), key="wing_material",
+                       format_func=WING_MATERIAL_LABELS.get, disabled=not can_be_epp,
+                       help="EPP foam: a foam wing and tail on a carbon spar. Only for a hand-launched fixed-wing "
+                            "on a layout with kit parts (pod-and-boom tractor, single-boom V-tail pusher).")
+    with limits:
+        _number_inputs("Hand launch", disabled=not is_hand)
 
 
 def _store_companion() -> None:
