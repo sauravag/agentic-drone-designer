@@ -439,12 +439,20 @@ def _built_up_surfaces(sizing: SizingOutput, layout: AircraftLayout, airfoil: Ai
                      _covering(layout, airfoil, spar, settings))
 
 
+def _root_member(members: Sequence[SparSegment], start_m: float, surface: str) -> TubeStock:
+    """The first tail spar member reaching past the panel's root station (the one the root block is drilled for)."""
+    member = next((m.tube for m in members if m.y_end_m > start_m + FIT_EPS_M), None)
+    if member is None:
+        raise KitUnavailable(f"EPP tail ({surface}): its spar ends inboard of the panel root at {start_m:.3f} m")
+    return member
+
+
 def _foam_surfaces(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, tail: AirfoilShape,
                    spar: SparPlan, settings: FabricationSettings) -> _Surfaces:
     """EPP (spec 6.5): the root rib and the fin mount only, sizing's tail spars, no LE/TE stock, film or D-box (the
     foam itself is added once the kit's tubes and parts are known, `epp_kit.epp_foam`)."""
     members = epp_kit.epp_tail_spars(sizing, settings)
-    roots = {t.name: next(m.tube for m in members[t.name] if m.y_end_m > panel_start_m(layout, t, settings) + FIT_EPS_M)
+    roots = {t.name: _root_member(members[t.name], panel_start_m(layout, t, settings), t.name)
              for t in layout.tail_surfaces}
     parts = (*epp_kit.root_rib_parts(wing_ribs(layout, airfoil, spar, settings)), *fin_mounts(layout))
     return _Surfaces(parts, roots, tuple(_epp_tail_spars(layout, tail, members, settings)), (),
