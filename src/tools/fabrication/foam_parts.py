@@ -1,0 +1,439 @@
+"""EPP foam parts of the kit (spec 6.5; frame and `FoamPart`: see `kit.py`).
+
+Panels: one foam core per wing half and per tail panel, from its root station to the tip, split into equal segments
+no longer than `epp_max_panel_length_m` (`panel_spans`), slid on the continuous spar and glued. A wing core starts at
+the plywood root rib's outboard face (the rib stays at the fuselage joint, bonded to the foam root face); a tail core
+at its panel's root station (`wing_parts.panel_start_m`: the tail root, the fin start or the V-tail root block's
+face). Each segment is its airfoil lofted (ruled) between its end sections, each section placed as a rib at that
+station would be, then relieved for every kit tube that runs through it (spar members, tail spars, the R31 pin), each
+channel the tube's OD plus the fit clearance (the clearance `tubes.foam_channel_depth_m` reserves; channels follow
+the actual, stepped tubes and run out through the root face), and for the root rib's nut plate and pin boss.
+Control surfaces (ailerons over AILERON_ETA; elevator, rudder or ruddervators over TAIL_CONTROL_ETA) are cut from the
+same core at the hinge line and bevelled underneath by HINGE_BEVEL_DEG, for a tape hinge on top; each segment's piece
+is its own part. Each wing half has a servo pocket through the panel at the middle of the aileron span, the built-up
+kit's servo cut-out (a 9 g servo is about as tall as the foam is thick; control hardware sizing is a later feature).
+Left panels are exact y-mirrors of the right ones.
+
+Blocks (block density), from the gimbal bay (the placed payload):
+- Nose block, ahead of the bay for `epp_nose_block_length_m` and reaching down to the belly pad's line, relieved for
+  the pod and the cruise motor: a pusher's is a disc over the pod nose; a tractor's a chin bumper under the motor
+  mount, half the pod's diameter wide, from the axis down.
+- Belly pad, `epp_belly_pad_thickness_m` thick and conformal to the pod skin, half the pod's diameter wide, from the
+  bay's aft end to the wing root's trailing edge.
+
+Labels: panels `FP-<panel><k>` (`FP-WR1`, `FP-WL2`, `FP-HR1`, `FP-V1`, `FP-VR1`), the control surface cut from that
+segment `FC-<panel><k>`, blocks `FB-NOSE` and `FB-BELLY`.
+"""
+
+import math
+from dataclasses import dataclass, replace
+from typing import Callable, Final, Mapping, Optional, Sequence
+
+import build123d as bd
+import numpy as np
+
+from src.schemas.fabrication import FabricationSettings
+from src.tools.aero_cad.airfoil_geometry import AirfoilShape
+from src.tools.aero_cad.components import PlacedComponent
+from src.tools.aero_cad.layout import (
+    AILERON_ETA,
+    FUSELAGE_PROFILE,
+    TAIL_CONTROL_ETA,
+    AircraftLayout,
+    PlacedTailSurface,
+    SurfacePlanform,
+    fuselage_radius_at,
+)
+from src.tools.fabrication.kit import FoamKind, FoamPart, KitPart, KitUnavailable, TubePart, part_solid
+from src.tools.fabrication.rib_outline import airfoil_face
+from src.tools.fabrication.tubes import FIT_EPS_M, SparPlan, SparSegment, spar_member_at
+from src.tools.fabrication.wing_parts import (
+    AILERON_HINGE_FRACTION,
+    FLAT_ROTATION_DEG,
+    RIB_ROTATION_DEG,
+    ROOT_PIN_BOSS_LABEL,
+    SERVO_CHORD_FRACTION,
+    SERVO_CUTOUT_CHORD_M,
+    SERVO_CUTOUT_SPAN_M,
+    TAIL_HINGE_FRACTION,
+    has_root_block,
+    panel_planform,
+    panel_point,
+    panel_start_m,
+    tail_panels,
+)
+from src.tools.fabrication.wing_retention import NUT_PLATE_LABELS
+
+__all__ = ["FoamPart", "channel_diameter_m", "foam_blocks", "foam_panels", "panel_spans"]
+
+HINGE_BEVEL_DEG: Final[float] = 45.0  # control-surface underside bevel from the hinge line (deflection room)
+CUT_MARGIN_M: Final[float] = 0.010  # cutting solids reach this far past the faces they must cut through
+SPLIT_EPS: Final[float] = 1e-9  # a half exactly n x the panel limit splits into n segments, not n + 1
+PIECE_EPS_M3: Final[float] = 1e-9  # a boolean sliver below this volume is not a second piece of foam
+PLANE_TOL_M: Final[float] = 1e-7  # an end face lies on its section plane to this tolerance
+CHANNEL_ROLES: Final[frozenset[str]] = frozenset({"spar", "pin", "tail_spar"})  # tubes that run through the foam
+ROOT_FITTING_LABELS: Final[frozenset[str]] = frozenset({ROOT_PIN_BOSS_LABEL, "WL-PD", *NUT_PLATE_LABELS.values()})
+POD_WIDTH_FRACTION: Final[float] = 0.5  # belly pad and chin bumper width, of the pod diameter (sizing's allowance)
+PAYLOAD_NAME: Final[str] = "payload"
+NOSE_LABEL: Final[str] = "FB-NOSE"
+BELLY_LABEL: Final[str] = "FB-BELLY"
+FULL_TURN_DEG: Final[float] = 360.0
+
+SectionAt = Callable[[float], bd.Location]  # section plane at a panel station: local x aft, local y thickness
+Outline = Callable[[float], Sequence[tuple[float, float]]]  # a closed polygon in a section's local XY
+
+
+def panel_spans(start_m: float, end_m: float, max_length_m: float) -> tuple[tuple[float, float], ...]:
+    """Equal segments from `start_m` to `end_m`, as few as keep each no longer than `max_length_m`."""
+    if end_m <= start_m + FIT_EPS_M:
+        raise KitUnavailable(f"EPP foam: no panel left between stations {start_m:.3f} and {end_m:.3f} m")
+    count = max(1, math.ceil((end_m - start_m) / max_length_m - SPLIT_EPS))
+    step = (end_m - start_m) / count
+    return tuple((start_m + k * step, start_m + (k + 1) * step) for k in range(count))
+
+
+def channel_diameter_m(od_m: float, settings: FabricationSettings) -> float:
+    """Spar channel cut in the foam: the tube OD plus the glue (fit) clearance the foam depth rule reserves."""
+    return od_m + settings.fit_clearance_m
+
+
+# ------------------------------------------------------------------------------------------ panels ---
+@dataclass(frozen=True)
+class _Panel:
+    """One right (or single) foam panel: its planform in its own frame, where its sections lie, and its control
+    surface. `mirror_name` names the left panel built as its y-mirror (None for a fin)."""
+
+    name: str
+    mirror_name: Optional[str]
+    plan: SurfacePlanform
+    airfoil: AirfoilShape
+    start_m: float
+    section: SectionAt
+    member_od_at: Callable[[float], float]
+    hinge_fraction: float
+    control_eta: tuple[float, float]
+    has_servo: bool = False
+
+
+@dataclass(frozen=True)
+class _Relief:
+    """Kit parts the foam is cut around: the tubes running through it and the root rib's fittings."""
+
+    tubes: tuple[TubePart, ...]
+    fittings: tuple[bd.Solid, ...]
+
+
+def _flat_section(plan: SurfacePlanform) -> SectionAt:
+    """Wing and flat horizontal tail: sections at y = s, thickness up (as their ribs)."""
+    def at(s_m: float) -> bd.Location:
+        return bd.Location((plan.x_le_root_m, s_m, plan.z_at(s_m)), RIB_ROTATION_DEG)
+    return at
+
+
+def _tail_section(surface: PlacedTailSurface) -> SectionAt:
+    """A fin's sections stand at height s (thickness along y); a V-tail panel's square to its span (as its ribs)."""
+    plan = panel_planform(surface)
+    if not plan.is_symmetric:
+        def fin(s_m: float) -> bd.Location:
+            return bd.Location((plan.x_le_root_m, 0.0, plan.z_root_m + s_m), FLAT_ROTATION_DEG)
+        return fin
+    if not has_root_block(surface):
+        return _flat_section(plan)
+    tilt = (RIB_ROTATION_DEG[0] + surface.planform.dihedral_deg, RIB_ROTATION_DEG[1], RIB_ROTATION_DEG[2])
+
+    def vee(s_m: float) -> bd.Location:
+        return bd.Location(panel_point(surface, 1.0, s_m, plan.x_le_root_m, 0.0), tilt)
+    return vee
+
+
+def _polygon(points: Sequence[tuple[float, float]]) -> bd.Wire:
+    return bd.Wire.make_polygon([(x, y, 0.0) for x, y in points], close=True)
+
+
+def _prism(panel: _Panel, span: tuple[float, float], outline: Outline) -> bd.Solid:
+    """Ruled solid between the outline's polygons on the sections at the span's two stations."""
+    return bd.Solid.make_loft([_polygon(outline(s)).moved(panel.section(s)) for s in span], ruled=True)
+
+
+def _core(panel: _Panel, s0: float, s1: float) -> bd.Solid:
+    wires = [airfoil_face(panel.airfoil, panel.plan.chord_at(s)).outer_wire().moved(panel.section(s))
+             for s in (s0, s1)]
+    return bd.Solid.make_loft(wires, ruled=True)
+
+
+def _reach(ends: tuple[float, float], lo: float, hi: float) -> tuple[float, float]:
+    """Cutter span for [lo, hi] inside the segment `ends`: where it reaches a segment end it runs CUT_MARGIN_M past
+    it, so no cutter face coincides with the segment's own end faces."""
+    s0, s1 = ends
+    return (lo if lo > s0 + FIT_EPS_M else s0 - CUT_MARGIN_M), (hi if hi < s1 - FIT_EPS_M else s1 + CUT_MARGIN_M)
+
+
+def _control_range(panel: _Panel, ends: tuple[float, float]) -> Optional[tuple[float, float]]:
+    """The control surface's span inside the segment, or None."""
+    lo, hi = (eta * panel.plan.semi_span_m for eta in panel.control_eta)
+    s0, s1 = ends
+    if hi <= s0 + FIT_EPS_M or lo >= s1 - FIT_EPS_M:
+        return None
+    return max(lo, s0), min(hi, s1)
+
+
+def _upper_surface(airfoil: AirfoilShape, x_over_c: float) -> float:
+    """Upper-surface height z/c at chord fraction x/c (Selig order: trailing edge over the top to the nose)."""
+    nose = min(range(len(airfoil.coordinates)), key=lambda i: airfoil.coordinates[i][0])
+    xs, zs = zip(*sorted(airfoil.coordinates[: nose + 1]))
+    return float(np.interp(x_over_c, xs, zs))
+
+
+def _control_region(panel: _Panel) -> Outline:
+    """Everything aft of the hinge line (a straight line: the chord is linear in span)."""
+    reach = panel.plan.root_chord_m
+
+    def outline(s: float) -> Sequence[tuple[float, float]]:
+        chord = panel.plan.chord_at(s)
+        hinge = panel.hinge_fraction * chord
+        return ((hinge, -reach), (chord + CUT_MARGIN_M, -reach), (chord + CUT_MARGIN_M, reach), (hinge, reach))
+    return outline
+
+
+def _bevel(panel: _Panel) -> Outline:
+    """The underside bevel: a wedge from the hinge line's top-surface point, HINGE_BEVEL_DEG aft of vertical."""
+    reach, slope = panel.plan.root_chord_m, math.tan(math.radians(HINGE_BEVEL_DEG))
+    top = _upper_surface(panel.airfoil, panel.hinge_fraction)
+
+    def outline(s: float) -> Sequence[tuple[float, float]]:
+        chord = panel.plan.chord_at(s)
+        hinge, apex = panel.hinge_fraction * chord, top * chord
+        return ((hinge, apex), (hinge, apex - reach), (hinge + reach * slope, apex - reach))
+    return outline
+
+
+def _servo_pocket(panel: _Panel, ends: tuple[float, float]) -> Optional[bd.Solid]:
+    """Through-pocket for the aileron servo at the middle of the aileron span, in the segment that holds it."""
+    centre = 0.5 * sum(panel.control_eta) * panel.plan.semi_span_m
+    if not panel.has_servo or not ends[0] <= centre <= ends[1]:
+        return None
+    reach, half = panel.plan.root_chord_m, SERVO_CUTOUT_CHORD_M / 2.0
+
+    def outline(s: float) -> Sequence[tuple[float, float]]:
+        x = SERVO_CHORD_FRACTION * panel.plan.chord_at(s)
+        return ((x - half, -reach), (x + half, -reach), (x + half, reach), (x - half, reach))
+    span = _reach(ends, centre - SERVO_CUTOUT_SPAN_M / 2.0, centre + SERVO_CUTOUT_SPAN_M / 2.0)
+    return _prism(panel, span, outline)
+
+
+def _boxes_overlap(a: bd.Shape, b: bd.Shape) -> bool:
+    ba, bb = a.bounding_box(), b.bounding_box()
+    return all(lo_a < hi_b and lo_b < hi_a for lo_a, hi_a, lo_b, hi_b in zip(ba.min, ba.max, bb.min, bb.max))
+
+
+def _channel(tube: TubePart, settings: FabricationSettings) -> bd.Solid:
+    """The tube's channel (OD + clearance), reaching CUT_MARGIN_M back past its start so it opens the root face."""
+    start = tuple(p - CUT_MARGIN_M * a for p, a in zip(tube.start_m, tube.axis))
+    radius = channel_diameter_m(tube.tube.od_m, settings) / 2.0
+    return bd.Solid.make_cylinder(radius, tube.length_m + CUT_MARGIN_M, bd.Plane(origin=start, z_dir=tube.axis))
+
+
+def _reliefs(core: bd.Solid, relief: _Relief, settings: FabricationSettings) -> list[bd.Solid]:
+    """Channels for the tubes and the root fittings that reach into this core."""
+    channels = [_channel(t, settings) for t in relief.tubes]
+    return [s for s in (*channels, *relief.fittings) if _boxes_overlap(core, s)]
+
+
+def _solids(shape: Optional[bd.Shape | list]) -> list[bd.Solid]:
+    if shape is None:
+        return []
+    return list(bd.Compound(shape).solids() if isinstance(shape, list) else shape.solids())
+
+
+def _one_solid(shape: Optional[bd.Shape | list], label: str) -> bd.Solid:
+    """The single solid a boolean left (slivers below PIECE_EPS_M3 dropped); refused when none or several."""
+    pieces = sorted(_solids(shape), key=lambda s: s.volume, reverse=True)
+    if not pieces:
+        raise KitUnavailable(f"EPP foam part {label}: nothing left after its cuts")
+    if sum(p.volume for p in pieces[1:]) > PIECE_EPS_M3:
+        raise KitUnavailable(f"EPP foam part {label}: the cuts split it into {len(pieces)} pieces")
+    return pieces[0]
+
+
+def _end_profile(solid: bd.Solid, at: bd.Location, label: str) -> bd.Face:
+    """The part's end face on the section plane `at`, in that section's local XY."""
+    local = solid.moved(at.inverse())
+    faces = [f for f in local.faces() if f.geom_type == bd.GeomType.PLANE and abs(f.center().Z) < PLANE_TOL_M
+             and abs(abs(f.normal_at().Z) - 1.0) < PLANE_TOL_M]
+    if not faces:
+        raise KitUnavailable(f"EPP foam part {label}: no end face at its section")
+    return max(faces, key=lambda f: f.area)
+
+
+@dataclass(frozen=True)
+class _Cut:
+    """A piece cut from a segment: what it is, its solid, where it ends and its channel and hinge."""
+
+    label: str
+    kind: FoamKind
+    solid: bd.Solid
+    ends: tuple[float, float]
+    channel_od_m: float
+    hinge: Optional[float]
+
+
+def _foam_part(panel: _Panel, cut: _Cut, density_kg_m3: float) -> FoamPart:
+    s0, s1 = cut.ends
+    return FoamPart(label=cut.label, kind=cut.kind, solid=cut.solid, density_kg_m3=density_kg_m3,
+                    root_profile=_end_profile(cut.solid, panel.section(s0), cut.label),
+                    tip_profile=_end_profile(cut.solid, panel.section(s1), cut.label), span_m=s1 - s0,
+                    root_chord_m=panel.plan.chord_at(s0), tip_chord_m=panel.plan.chord_at(s1),
+                    channel_od_m=cut.channel_od_m, hinge_fraction=cut.hinge)
+
+
+def _segment_cuts(panel: _Panel, k: int, ends: tuple[float, float], relief: _Relief,
+                  settings: FabricationSettings) -> list[_Cut]:
+    """Segment k's core (relieved and pocketed) and the control surface cut from it at the hinge, bevelled."""
+    base = _core(panel, *ends)
+    control = _control_range(panel, ends)
+    region = None if control is None else _prism(panel, _reach(ends, *control), _control_region(panel))
+    pocket = _servo_pocket(panel, ends)
+    cutters = [c for c in (region, pocket) if c is not None] + _reliefs(base, relief, settings)
+    label, hinge = f"FP-{panel.name}{k + 1}", None if control is None else panel.hinge_fraction
+    channel = channel_diameter_m(panel.member_od_at(ends[0] + FIT_EPS_M), settings)
+    cuts = [_Cut(label, "panel", _one_solid(base.cut(*cutters), label), ends, channel, hinge)]
+    if region is not None and control is not None:
+        surface = f"FC-{panel.name}{k + 1}"
+        bevel = _prism(panel, _reach(ends, *control), _bevel(panel))
+        piece = _one_solid(_one_solid(base.intersect(region), surface).cut(bevel), surface)
+        cuts.append(_Cut(surface, "control_surface", piece, control, 0.0, hinge))
+    return cuts
+
+
+def _mirrored(part: FoamPart, name: str, mirror_name: str) -> FoamPart:
+    """The left panel's part: the y-mirror of the right one (the same end profiles, read from its own side)."""
+    return replace(part, label=part.label.replace(name, mirror_name, 1), solid=part.solid.mirror(bd.Plane.XZ))
+
+
+def _panel_parts(panel: _Panel, relief: _Relief, density_kg_m3: float,
+                 settings: FabricationSettings) -> list[FoamPart]:
+    spans = panel_spans(panel.start_m, panel.plan.semi_span_m, settings.epp_max_panel_length_m)
+    right = [_foam_part(panel, cut, density_kg_m3)
+             for k, ends in enumerate(spans) for cut in _segment_cuts(panel, k, ends, relief, settings)]
+    if panel.mirror_name is None:
+        return right
+    return right + [_mirrored(p, panel.name, panel.mirror_name) for p in right]
+
+
+def _wing_panel(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan,
+                settings: FabricationSettings) -> _Panel:
+    root_face = spar.joint_y_m + settings.sheet_for("doubler").thickness_m  # the root rib's outboard face
+
+    def member_od(y_m: float) -> float:
+        return spar_member_at(spar, y_m).od_m
+    return _Panel("WR", "WL", layout.wing, airfoil, root_face, _flat_section(layout.wing), member_od,
+                  AILERON_HINGE_FRACTION, AILERON_ETA, has_servo=True)
+
+
+def _segments_od(segments: Sequence[SparSegment]) -> Callable[[float], float]:
+    def member_od(s_m: float) -> float:
+        return next((seg.tube.od_m for seg in segments if seg.y_end_m > s_m), segments[-1].tube.od_m)
+    return member_od
+
+
+def _tail_panel(layout: AircraftLayout, surface: PlacedTailSurface, airfoil: AirfoilShape,
+                segments: Sequence[SparSegment], settings: FabricationSettings) -> _Panel:
+    names = [name for _, name in tail_panels(surface)]
+    mirror = names[1] if len(names) > 1 else None
+    return _Panel(names[0], mirror, panel_planform(surface), airfoil, panel_start_m(layout, surface, settings),
+                  _tail_section(surface), _segments_od(segments), TAIL_HINGE_FRACTION, TAIL_CONTROL_ETA)
+
+
+def _relief(parts: Sequence[KitPart], tubes: Sequence[TubePart], settings: FabricationSettings) -> _Relief:
+    fittings = tuple(part_solid(p, settings) for p in parts if p.label in ROOT_FITTING_LABELS)
+    return _Relief(tuple(t for t in tubes if t.role in CHANNEL_ROLES), fittings)
+
+
+def foam_panels(layout: AircraftLayout, wing_airfoil: AirfoilShape, tail_airfoil: AirfoilShape, spar: SparPlan,
+                tail_spars: Mapping[str, Sequence[SparSegment]], parts: Sequence[KitPart],
+                tubes: Sequence[TubePart], density_kg_m3: float, settings: FabricationSettings) -> tuple[FoamPart, ...]:
+    """Wing panels (right then left), then each tail surface's panels, each with its control surfaces (module
+    docstring). `tail_spars` are each tail surface's spar members (by surface name, stations from its root line);
+    `parts` and `tubes` are the kit's, which the foam is relieved for."""
+    relief = _relief(parts, tubes, settings)
+    panels = [_wing_panel(layout, wing_airfoil, spar, settings),
+              *(_tail_panel(layout, t, tail_airfoil, tail_spars[t.name], settings) for t in layout.tail_surfaces)]
+    return tuple(p for panel in panels for p in _panel_parts(panel, relief, density_kg_m3, settings))
+
+
+# ------------------------------------------------------------------------------------------ blocks ---
+def _box(lo: tuple[float, float, float], hi: tuple[float, float, float]) -> bd.Solid:
+    return bd.Solid.make_box(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], bd.Plane(origin=lo))
+
+
+def _profile_stations(layout: AircraftLayout, x0: float, x1: float) -> list[float]:
+    """x0, the pod profile's breakpoints between, and x1 (the skin is piecewise linear between them)."""
+    length = layout.fuselage_length_m
+    return [x0, *(f * length for f, _ in FUSELAGE_PROFILE if x0 < f * length < x1), x1]
+
+
+def _revolved(points: Sequence[tuple[float, float]]) -> bd.Solid:
+    """The closed (x, r) polygon, drawn in the XZ plane, revolved a full turn about the x axis."""
+    face = bd.Face(bd.Wire.make_polygon([(x, 0.0, r) for x, r in points], close=True))
+    return bd.Solid.revolve(face, FULL_TURN_DEG, bd.Axis.X)
+
+
+def _pod_solid(layout: AircraftLayout) -> bd.Solid:
+    xs = _profile_stations(layout, 0.0, layout.fuselage_length_m)
+    return _revolved([(xs[0], 0.0), *((x, fuselage_radius_at(layout, x)) for x in xs[1:-1]), (xs[-1], 0.0)])
+
+
+def _gimbal(components: Sequence[PlacedComponent]) -> PlacedComponent:
+    gimbal = next((c for c in components if c.name == PAYLOAD_NAME), None)
+    if gimbal is None:
+        raise KitUnavailable("EPP foam blocks: no gimbal payload placed to fit the nose block and belly pad to")
+    return gimbal
+
+
+def _block(label: str, kind: FoamKind, solid: bd.Solid, density_kg_m3: float) -> FoamPart:
+    box = solid.bounding_box()
+    return FoamPart(label=label, kind=kind, solid=solid, density_kg_m3=density_kg_m3, root_profile=None,
+                    tip_profile=None, span_m=box.size.X, root_chord_m=box.size.Y, tip_chord_m=box.size.Y,
+                    channel_od_m=0.0)
+
+
+def _nose_envelope(layout: AircraftLayout, x0: float, x1: float, settings: FabricationSettings) -> bd.Solid:
+    """A pusher's disc over the pod nose, a tractor's chin bumper under the motor mount (module docstring), both
+    reaching down to the belly pad's line."""
+    low = layout.fuselage_diameter_m / 2.0 + settings.epp_belly_pad_thickness_m
+    if layout.propeller.is_pusher:
+        return bd.Solid.make_cylinder(low, x1 - x0, bd.Plane(origin=(x0, 0.0, 0.0), z_dir=(1.0, 0.0, 0.0)))
+    half = POD_WIDTH_FRACTION * layout.fuselage_diameter_m / 2.0
+    return _box((x0, -half, -low), (x1, half, 0.0))
+
+
+def _nose_block(layout: AircraftLayout, gimbal: PlacedComponent, components: Sequence[PlacedComponent],
+                pod: bd.Solid, density_kg_m3: float, settings: FabricationSettings) -> FoamPart:
+    x1 = gimbal.x_min
+    envelope = _nose_envelope(layout, x1 - settings.epp_nose_block_length_m, x1, settings)
+    others = [c.solid() for c in components if c is not gimbal]
+    cutters = [pod, *(s for s in others if _boxes_overlap(envelope, s))]
+    return _block(NOSE_LABEL, "nose_block", _one_solid(envelope.cut(*cutters), NOSE_LABEL), density_kg_m3)
+
+
+def _belly_pad(layout: AircraftLayout, gimbal: PlacedComponent, density_kg_m3: float,
+               settings: FabricationSettings) -> FoamPart:
+    x0, x1 = gimbal.x_max, layout.wing.x_le_root_m + layout.wing.root_chord_m
+    if x1 <= x0 + FIT_EPS_M:
+        raise KitUnavailable(f"EPP belly pad: the gimbal bay (to x = {x0:.3f} m) reaches past the wing root's "
+                             f"trailing edge (x = {x1:.3f} m)")
+    xs, t = _profile_stations(layout, x0, x1), settings.epp_belly_pad_thickness_m
+    skin = [(x, fuselage_radius_at(layout, x)) for x in xs]
+    ring = _revolved([*skin, *((x, r + t) for x, r in reversed(skin))])
+    half, low = POD_WIDTH_FRACTION * layout.fuselage_diameter_m / 2.0, layout.fuselage_diameter_m / 2.0 + t
+    keep = _box((x0 - CUT_MARGIN_M, -half, -low - CUT_MARGIN_M), (x1 + CUT_MARGIN_M, half, 0.0))
+    return _block(BELLY_LABEL, "belly_pad", _one_solid(ring.intersect(keep), BELLY_LABEL), density_kg_m3)
+
+
+def foam_blocks(layout: AircraftLayout, components: Sequence[PlacedComponent], density_kg_m3: float,
+                settings: FabricationSettings) -> tuple[FoamPart, FoamPart]:
+    """The nose block and the belly pad (module docstring), fitted to the placed gimbal payload."""
+    gimbal = _gimbal(components)
+    pod = _pod_solid(layout)
+    return (_nose_block(layout, gimbal, components, pod, density_kg_m3, settings),
+            _belly_pad(layout, gimbal, density_kg_m3, settings))

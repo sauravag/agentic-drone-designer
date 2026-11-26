@@ -16,6 +16,9 @@ Frame convention (Tasks 3-9 rely on it):
   Fin ribs (`V-…`) and flat plates are unrotated: they extrude upward (+z) from their origin.
 - Pieces of one split rib (e.g. `WR-07` and its aileron part `WR-07A`) share the same location, so the
   pieces sit side by side exactly as cut from the full rib.
+- `FoamPart.solid` (EPP wing and tail panels, control surfaces, nose block, belly pad) is already in the aircraft
+  frame. Its section profiles (`root_profile`, `tip_profile`) are planar faces in the section's own XY: local x aft
+  along the chord from the leading edge, local y the thickness direction, as a rib at that station would be cut.
 - A V-tail panel's ribs (`VR-…`, `VL-…`) stand square to the panel's span direction (0, +-cos G, sin G): the right
   panel's are turned 90 + G deg about x (local +Z points inboard along the panel), the left panel's 90 - G deg (local
   +Z points outboard), so the left solids are exact y-mirrors of the right ones.
@@ -23,7 +26,7 @@ Frame convention (Tasks 3-9 rely on it):
 
 import dataclasses
 from dataclasses import dataclass
-from typing import Final, Literal
+from typing import Final, Literal, Optional
 
 import build123d as bd
 
@@ -31,9 +34,9 @@ from src.schemas.fabrication import FabricationSettings, PartFamily, TubeStock
 from src.tools.fabrication.tubes import KitUnavailable, Overwrap, SparPlan
 from src.tools.fabrication.wing_retention import WingBolt
 
-__all__ = ["BOOM_MOTOR_WIRING_NOTE", "Box2", "CoverSurface", "FOLDING_PROP_NOTE", "Kit", "KitPart", "KitUnavailable",
-           "LinearStock", "OVERWRAP_LABEL", "Overwrap", "TAIL_CONE_SLOT_NOTE", "TubePart", "Vec3", "WingBolt",
-           "part_solid", "tube_solid", "with_clearance_notes"]
+__all__ = ["BOOM_MOTOR_WIRING_NOTE", "Box2", "CoverSurface", "FOLDING_PROP_NOTE", "FoamKind", "FoamPart", "Kit",
+           "KitPart", "KitUnavailable", "LinearStock", "OVERWRAP_LABEL", "Overwrap", "TAIL_CONE_SLOT_NOTE", "TubePart",
+           "Vec3", "WingBolt", "part_solid", "tube_solid", "with_clearance_notes"]
 
 Vec3 = tuple[float, float, float]
 Box2 = tuple[float, float, float, float]  # (x0, y0, x1, y1) in a part's local XY
@@ -41,6 +44,7 @@ TubeRole = Literal["spar", "socket", "tail_boom", "tail_spar", "lift_boom", "pin
 OVERWRAP_LABEL: Final[str] = "OW-1"
 LinearKind = Literal["stringer", "le", "te"]
 CoverKind = Literal["film", "fuselage", "dbox"]
+FoamKind = Literal["panel", "control_surface", "nose_block", "belly_pad"]
 BOOM_MOTOR_WIRING_NOTE: Final[str] = "Motor wiring runs along the tail boom to the boom-end motor"
 FOLDING_PROP_NOTE: Final[str] = "Folding propeller required (belly landing)"
 TAIL_CONE_SLOT_NOTE: Final[str] = ("Slot the tail-cone covering for the V-tail panels: the root block VR-1 sits "
@@ -110,6 +114,36 @@ class CoverSurface:
 
 
 @dataclass(frozen=True)
+class FoamPart:
+    """One EPP foam part (spec 6.5), aircraft frame. Panels and control surfaces: `span_m` along the panel,
+    `root_chord_m` / `tip_chord_m` the chords of the sections it is cut from at its two ends, `root_profile` /
+    `tip_profile` its end faces (with the spar channel), `channel_od_m` the spar channel's diameter at the root end
+    (0 for a control surface), `hinge_fraction` the chord fraction of its control surface's hinge line (None when the
+    part has none). Blocks: `span_m` their length along x, the chords their width, no profiles or channel."""
+
+    label: str
+    kind: FoamKind
+    solid: bd.Solid
+    density_kg_m3: float
+    root_profile: Optional[bd.Face]
+    tip_profile: Optional[bd.Face]
+    span_m: float
+    root_chord_m: float
+    tip_chord_m: float
+    channel_od_m: float
+    hinge_fraction: Optional[float] = None
+
+    @property
+    def volume_m3(self) -> float:
+        return self.solid.volume
+
+    @property
+    def mass_kg(self) -> float:
+        """Solid volume x foam density (spec 6.7)."""
+        return self.volume_m3 * self.density_kg_m3
+
+
+@dataclass(frozen=True)
 class Kit:
     parts: tuple[KitPart, ...]
     tubes: tuple[TubePart, ...]
@@ -120,6 +154,7 @@ class Kit:
     overwrap: Overwrap  # carbon cloth over the centreline socket mitre (R24)
     wing_bolt: WingBolt  # R36 wing retention: each side's bolt, for the build sheet
     notes: tuple[str, ...] = ()  # build-sheet notes (boom-end motor wiring, folding propeller)
+    foam: tuple[FoamPart, ...] = ()  # EPP foam panels, control surfaces and blocks (none on a built-up airframe)
 
     def overwrap_halves(self) -> tuple[TubePart, ...]:
         """The overwrap as one tube per socket (wrapped OD over the socket OD), each lapping its socket from the

@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Final
 
 import aerosandbox as asb
 
-from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
+from src.schemas.fabrication import (DEFAULT_EPP_BELLY_PAD_THICKNESS_M, DEFAULT_EPP_NOSE_BLOCK_LENGTH_M,
+                                     DEFAULT_FABRICATION, FabricationSettings)
 from src.schemas.state import TailSurface
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME, WING_TAPER_RATIO, WING_Z_FRACTION, trapezoid_root_chord_m
@@ -29,10 +30,10 @@ FOAM_VOLUME_FACTOR: Final[float] = 0.68  # airfoil section area / (t x c)
 # Block sizes, matching the fabrication defaults (`epp_belly_pad_thickness_m` 15 mm, `epp_nose_block_length_m`
 # 40 mm); sizing cannot see FabricationSettings. The pad runs under the pod from the gimbal bay to the wing
 # trailing edge (about half its length) at half its diameter wide; the nose block is the pod's frontal disc.
-BELLY_PAD_THICKNESS_M: Final[float] = 0.015
+BELLY_PAD_THICKNESS_M: Final[float] = DEFAULT_EPP_BELLY_PAD_THICKNESS_M
 BELLY_PAD_LENGTH_FRACTION: Final[float] = 0.5  # of the fuselage length
 BELLY_PAD_WIDTH_FRACTION: Final[float] = 0.5  # of the fuselage diameter
-NOSE_BLOCK_LENGTH_M: Final[float] = 0.040
+NOSE_BLOCK_LENGTH_M: Final[float] = DEFAULT_EPP_NOSE_BLOCK_LENGTH_M
 POD_WIDEST_RADIUS_FRACTION: Final[float] = 0.5  # the wing station sits on the pod's constant section: r = D / 2
 TAIL_PANELS_MIRRORED: Final[int] = 2  # an H-tail or V-tail has two panels, a fin one
 

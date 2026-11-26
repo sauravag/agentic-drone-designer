@@ -33,7 +33,8 @@ labels are unique.
 import dataclasses
 import math
 from collections import Counter
-from typing import Callable, Final, Optional, Sequence
+from dataclasses import dataclass
+from typing import Callable, Final, Mapping, Optional, Sequence
 
 import build123d as bd
 
@@ -94,6 +95,7 @@ from src.tools.fabrication.tubes import (
     BoomTipMass,
     PlateLoads,
     SparPlan,
+    SparSegment,
     SparTorsion,
     aero_torque_nm,
     boom_tube,
@@ -119,6 +121,7 @@ from src.tools.fabrication.wing_parts import (
     tail_spar_hole,
     tail_spar_tubes,
     clear_rib_stations,
+    fin_mounts,
     panel_rib_stations,
     wing_rib_stations,
     spar_member_at,
@@ -285,6 +288,28 @@ def _tail_spars(layout: AircraftLayout, airfoil: AirfoilShape, tails: TailSpars,
     return spars
 
 
+def _epp_tail_members(label: str, line: Line, root: float, members: Sequence[SparSegment],
+                      settings: FabricationSettings) -> list[TubePart]:
+    """One EPP tail panel's spar members as sizing booked them (`epp_kit.epp_tail_spars`, stations from the panel's
+    root line), from just off its root surface (rim clear) to the tip: `TS-<panel>`, then each next member
+    `TS-<panel><k>` reaching its R18 overlap into the member inboard."""
+    reaching = [m for m in members if m.y_end_m > root + FIT_EPS_M]
+    first = reaching[0]
+    start = root + _rim_clearance(line, root, first.y_end_m, first.tube.od_m / 2.0)
+    tubes = [_tube_on(label, "tail_spar", first.tube, line, start, first.y_end_m)]
+    tubes += [_tube_on(f"{label}{k + 1}", "tail_spar", m.tube, line, m.y_start_m, m.y_end_m,
+                       settings.min_insertion_diameters * m.tube.od_m) for k, m in enumerate(reaching) if k > 0]
+    return tubes
+
+
+def _epp_tail_spars(layout: AircraftLayout, airfoil: AirfoilShape, members: Mapping[str, Sequence[SparSegment]],
+                    settings: FabricationSettings) -> list[TubePart]:
+    """`TS-<panel>…` per EPP tail panel (`_epp_tail_members`): no ribs, so nothing stops a member short of its end."""
+    return [tube for surface in layout.tail_surfaces for side, name in tail_panels(surface)
+            for tube in _epp_tail_members(f"TS-{name}", _tail_line(surface, airfoil, side, SPAR_CHORD_STATION),
+                                          panel_start_m(layout, surface, settings), members[surface.name], settings)]
+
+
 # ------------------------------------------------------------------------------------------ linear ---
 def _strip(label: str, kind: LinearKind, section_m2: float, line: Line, s0: float, s1: float,
            settings: FabricationSettings) -> LinearStock:
@@ -390,6 +415,46 @@ def _covering(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, set
     covering = (_film("film_wing", wing), *(_tail_film(layout, t, settings) for t in layout.tail_surfaces),
                 _fuselage_cover(layout))
     return (*covering, _dbox(layout, airfoil, spar, settings)) if spar.dbox else covering
+
+
+# ----------------------------------------------------------------------------------- surfaces ---
+@dataclass(frozen=True)
+class _Surfaces:
+    """The lifting surfaces' structure: their ply parts, each tail surface's root spar tube (the V-tail root block's
+    holes), the tail spar tubes, the LE/TE strips and the covering."""
+
+    parts: tuple[KitPart, ...]
+    tail_roots: TailSpars
+    tail_tubes: tuple[TubePart, ...]
+    edges: tuple[LinearStock, ...]
+    covering: tuple[CoverSurface, ...]
+
+
+def _built_up_surfaces(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, tail: AirfoilShape,
+                       spar: SparPlan, settings: FabricationSettings) -> _Surfaces:
+    tails = tail_spar_tubes(sizing, layout, tail, settings)
+    ribs = (*wing_ribs(layout, airfoil, spar, settings), *tail_ribs(layout, tail, tails, settings))
+    return _Surfaces(ribs, tails, tuple(_tail_spars(layout, tail, tails, settings)),
+                     tuple(_edge_strips(layout, spar, airfoil, tail, settings)),
+                     _covering(layout, airfoil, spar, settings))
+
+
+def _foam_surfaces(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, tail: AirfoilShape,
+                   spar: SparPlan, settings: FabricationSettings) -> _Surfaces:
+    """EPP (spec 6.5): the root rib and the fin mount only, sizing's tail spars, no LE/TE stock, film or D-box (the
+    foam itself is added once the kit's tubes and parts are known, `epp_kit.epp_foam`)."""
+    members = epp_kit.epp_tail_spars(sizing, settings)
+    roots = {t.name: next(m.tube for m in members[t.name] if m.y_end_m > panel_start_m(layout, t, settings) + FIT_EPS_M)
+             for t in layout.tail_surfaces}
+    parts = (*epp_kit.root_rib_parts(wing_ribs(layout, airfoil, spar, settings)), *fin_mounts(layout))
+    return _Surfaces(parts, roots, tuple(_epp_tail_spars(layout, tail, members, settings)), (),
+                     (_fuselage_cover(layout),))
+
+
+def _surfaces(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, tail: AirfoilShape,
+              spar: SparPlan, settings: FabricationSettings) -> _Surfaces:
+    surfaces = _foam_surfaces if epp_kit.is_epp(sizing) else _built_up_surfaces
+    return surfaces(sizing, layout, airfoil, tail, spar, settings)
 
 
 # -------------------------------------------------------------------------------------------- API ---
@@ -549,17 +614,17 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     spar = stiffened_spar_plan(sizing, layout, airfoil, settings)
     _check_tail_boom(sizing, layout, components, boom_end, settings)
     tail = load_airfoil(TAIL_AIRFOIL_NAME)
-    tails = tail_spar_tubes(sizing, layout, tail, settings)
-    ribs = (*wing_ribs(layout, airfoil, spar, settings), *tail_ribs(layout, tail, tails, settings))
+    surfaces = _surfaces(sizing, layout, airfoil, tail, spar, settings)
+    ribs = surfaces.parts
     loads = plate_loads(sizing, settings)
     fuselage = fuselage_parts(layout, spar, components, settings, loads=loads)
     overwrap = _overwrap(layout, spar, loads, settings)
     trays = component_plates(components, layout, settings, spar=spar)
     booms, boom_tubes = boom_parts(layout, spar, settings, components=components,
                                    lift_thrust_n=sizing.vtol_thrust_per_motor_n)
-    blocks = tail_root_blocks(layout, tails, settings)
+    blocks = tail_root_blocks(layout, surfaces.tail_roots, settings)
     in_pod = _root_block_in_pod(layout, blocks)
-    tail_tubes = _tail_spars(layout, tail, tails, settings)
+    tail_tubes = surfaces.tail_tubes
     if blocks:
         _check_tail_root_clear(_tail_root_items(layout, (*ribs, *blocks), tail_tubes, settings), fuselage, settings)
     booms = (*booms, *blocks)
@@ -568,9 +633,11 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     tubes = (*spar_tubes(layout, spar, settings), *_socket_and_pins(layout, spar, fuselage, settings),
              *boom_tubes, *tail_tubes)
     stations = former_stations(layout, spar, settings, components)
-    linear = (*_stringers(layout, stations, settings), *_edge_strips(layout, spar, airfoil, tail, settings))
+    linear = (*_stringers(layout, stations, settings), *surfaces.edges)
     assert_unique_labels(parts, tubes)
     notes = (*((BOOM_MOTOR_WIRING_NOTE,) if boom_end else ()), *((TAIL_CONE_SLOT_NOTE,) if in_pod else ()))
-    return Kit(parts=parts, tubes=tubes, linear=linear, covering=_covering(layout, airfoil, spar, settings), spar=spar,
+    foam = (epp_kit.epp_foam(sizing, layout, airfoil, tail, spar, parts, tubes, components, settings)
+            if epp_kit.is_epp(sizing) else ())
+    return Kit(parts=parts, tubes=tubes, linear=linear, covering=surfaces.covering, spar=spar,
                joins=join_notes(parts), overwrap=overwrap, wing_bolt=_wing_bolt(layout, spar, fuselage, settings),
-               notes=notes)
+               notes=notes, foam=foam)

@@ -121,6 +121,13 @@ DEFAULT_OVERWRAP_DENSITY_KG_M3: Final[float] = 1500.0
 DEFAULT_OVERWRAP_MAX_LAYERS: Final[int] = 12
 DEFAULT_EPOXY_LAP_SHEAR_PA: Final[float] = 15e6
 DEFAULT_CRUTCH_RAIL_MIN_M: Final[float] = 0.008
+# EPP foam wing (research estimates, flagged: spec 6.3; the foam densities live in DesignAssumptions, ruling P1)
+DEFAULT_EPP_MAX_PANEL_LENGTH_M: Final[float] = 1.0
+DEFAULT_EPP_BELLY_PAD_THICKNESS_M: Final[float] = 0.015
+DEFAULT_EPP_NOSE_BLOCK_LENGTH_M: Final[float] = 0.040
+DEFAULT_EPP_PANEL_CRUSH_ALLOW_PA: Final[float] = 0.21e6
+DEFAULT_EPP_BLOCK_CRUSH_ALLOW_PA: Final[float] = 0.30e6
+DEFAULT_EPP_BOND_SHEAR_ALLOW_PA: Final[float] = 0.30e6
 MARGIN_SIDES: Final[float] = 2.0  # the margin is kept on both edges of each bed side
 
 
@@ -236,6 +243,25 @@ class FabricationSettings(BaseModel):
     )
     crutch_rail_min_m: float = Field(
         DEFAULT_CRUTCH_RAIL_MIN_M, gt=0.0, description="Minimum crutch side-rail width beside a component opening (m)."
+    )
+    epp_max_panel_length_m: float = Field(
+        DEFAULT_EPP_MAX_PANEL_LENGTH_M, gt=0.0,
+        description="Longest EPP foam panel segment; each wing or tail half is split into equal segments (m).",
+    )
+    epp_belly_pad_thickness_m: float = Field(
+        DEFAULT_EPP_BELLY_PAD_THICKNESS_M, gt=0.0, description="EPP belly pad thickness under the pod (m).",
+    )
+    epp_nose_block_length_m: float = Field(
+        DEFAULT_EPP_NOSE_BLOCK_LENGTH_M, gt=0.0, description="EPP nose block length ahead of the gimbal bay (m).",
+    )
+    epp_panel_crush_allow_pa: float = Field(
+        DEFAULT_EPP_PANEL_CRUSH_ALLOW_PA, gt=0.0, description="Allowable crush stress of the EPP panel foam (Pa).",
+    )
+    epp_block_crush_allow_pa: float = Field(
+        DEFAULT_EPP_BLOCK_CRUSH_ALLOW_PA, gt=0.0, description="Allowable crush stress of the EPP block foam (Pa).",
+    )
+    epp_bond_shear_allow_pa: float = Field(
+        DEFAULT_EPP_BOND_SHEAR_ALLOW_PA, gt=0.0, description="Allowable shear of the EPP foam-to-spar bond (Pa).",
     )
 
     @model_validator(mode="after")

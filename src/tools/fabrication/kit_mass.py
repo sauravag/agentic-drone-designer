@@ -7,10 +7,12 @@
 - Each `TubePart`: a hollow cylinder (annulus area x length x carbon density) along its own axis.
 - Each `LinearStock`: a slender rod (section x length x density).
 - Each `CoverSurface`: a uniform shell over its surface carrying areal density x covered area.
+- Each `FoamPart` (EPP): its solid's exact volume properties at its foam density (spec 6.7).
 - `OW-1`: the centreline overwrap (its own mass, not carbon density), one hollow cylinder per socket half.
 - `glue_hardware`: glue_fraction x the structure (parts, tubes, linear stock and the glued balsa D-box; not film or
-  fuselage cover, nor the wet-laid overwrap, which is its own resin), distributed like the structure (its CG, and
-  the same fraction of its inertia).
+  fuselage cover, nor the wet-laid overwrap, which is its own resin, nor the EPP foam: the foam-to-spar and
+  panel-to-panel bonds are thin glue lines, not the built-up kit's fillets; the spar tubes and ply parts inside it keep
+  their share), distributed like the structure (its CG, and the same fraction of its inertia).
 """
 
 from typing import Final, Sequence
@@ -22,7 +24,8 @@ from src.schemas.fabrication import FabricationSettings
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad import mass_properties as mp
 from src.tools.aero_cad.layout import AircraftLayout
-from src.tools.fabrication.kit import OVERWRAP_LABEL, CoverKind, CoverSurface, Kit, KitPart, LinearStock, TubePart
+from src.tools.fabrication.kit import (OVERWRAP_LABEL, CoverKind, CoverSurface, FoamPart, Kit, KitPart, LinearStock,
+                                       TubePart)
 from src.tools.gear import GearGeometry, gear_mass_kg
 
 GLUE_NAME: Final[str] = "glue_hardware"
@@ -109,6 +112,11 @@ def overwrap_item(kit: Kit) -> mp.MassItem:
     return mp.MassItem(OVERWRAP_LABEL, whole.mass_kg, whole.cg_m, whole.inertia_kgm2)
 
 
+def foam_item(part: FoamPart) -> mp.MassItem:
+    """A foam part: its solid at its foam density (volume x density, with the solid's CG and inertia)."""
+    return mp.solid_item(part.label, part.solid, part.density_kg_m3)
+
+
 def _glue(structure: Sequence[mp.MassItem], settings: FabricationSettings) -> mp.MassItem:
     whole = mp.combine(structure)
     f = settings.glue_fraction
@@ -116,13 +124,14 @@ def _glue(structure: Sequence[mp.MassItem], settings: FabricationSettings) -> mp
 
 
 def kit_mass_items(kit: Kit, settings: FabricationSettings) -> list[mp.MassItem]:
-    """Parts, tubes, linear stock, the overwrap, covering, then glue/hardware (module docstring)."""
+    """Parts, tubes, linear stock, the overwrap, covering, foam, then glue/hardware (module docstring)."""
     structure = [part_item(p, settings) for p in kit.parts]
     structure += [_tube(t, settings) for t in kit.tubes]
     structure += [_strip(s) for s in kit.linear]
     covering = [_cover(c, settings) for c in kit.covering]
     glued_wood = [item for cover, item in zip(kit.covering, covering) if cover.kind == "dbox"]  # glued, not ironed on
-    return structure + [overwrap_item(kit)] + covering + [_glue(structure + glued_wood, settings)]
+    foam = [foam_item(part) for part in kit.foam]
+    return structure + [overwrap_item(kit)] + covering + foam + [_glue(structure + glued_wood, settings)]
 
 
 def kit_mass_kg(kit: Kit, settings: FabricationSettings) -> float:

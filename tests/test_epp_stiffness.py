@@ -1,6 +1,7 @@
 """EPP spar: the shared selection fits the foam depth (stepping down where a uniform tube does not fit), passes
 R43/R44 with the tube alone, and the kit's EPP spar is exactly what sizing booked. The built-up path is unchanged."""
 
+import dataclasses
 import re
 from typing import Any
 
@@ -12,10 +13,11 @@ from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import layout_from_sizing
 from src.tools.fabrication import build_kit, epp_kit
 from src.tools.fabrication.build_kit import stiffened_spar_plan
-from src.tools.fabrication.tubes import (FIT_EPS_M, FOAM_CHANNEL_WALL_M, KitUnavailable, foam_channel_depth_m,
-                                         load_cases, tube_ratio)
+from src.tools.fabrication.tubes import (FIT_EPS_M, FOAM_CHANNEL_WALL_M, KitUnavailable, SparTorsion,
+                                         aero_torque_nm, foam_channel_depth_m, load_cases, tube_ratio)
 from src.tools.fabrication.wing_stiffness import stiffen_spar, wing_stiffness
 from src.tools.sizing.epp_mass import airfoil_thickness_ratio, epp_surface_mass_kg, wing_spar_inputs
+from src.tools.sizing import mass_model
 from src.tools.sizing.mission_solver import size_aircraft
 from src.tools.structures.spar_tube import (SparTubeError, TailPanelInputs, WingSparInputs, epp_tail_spar,
                                             epp_wing_spar, foam_depth_at, spar_station_thickness_ratio)
@@ -69,7 +71,13 @@ def test_epp_wing_spar_root_carries_bending_and_torsion() -> None:
     wing = _g1_class_wing()
     spar = epp_wing_spar(wing, SETTINGS)
     root = spar.plan.segments[0].tube
-    cases = load_cases(wing.mtow_kg, wing.semi_span_m, wing.joint_y_m, None, None, SETTINGS)
+
+    def flight(y_m: float) -> float:
+        return aero_torque_nm(wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.flight_q_pa, y_m, SETTINGS)
+
+    torsion = SparTorsion(flight, hover_torque_nm=0.0, hover_thrust_n=0.0)  # the wing's aerodynamic torque (R30)
+    cases = load_cases(wing.mtow_kg, wing.semi_span_m, wing.joint_y_m, None, torsion, SETTINGS)
+    assert any(torque > 0.0 for _, torque in cases)
     assert tube_ratio(root, cases, SETTINGS) <= 1.0
     assert spar.root_torque_nm > 0.0  # the aero torque (R30) is in the strength case and sizes the kit's pin
 
@@ -138,6 +146,50 @@ def epp_layout(epp_sizing: Any) -> Any:
 
 def _kit_plan(sizing: Any, layout: Any):
     return stiffened_spar_plan(sizing, layout, load_airfoil(layout.airfoil), SETTINGS)
+
+
+def _booked_spar_inputs(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, list[WingSparInputs]]:
+    """Size the EPP example, recording the wing spar inputs sizing's mass build-up selected the spar with."""
+    calls: list[WingSparInputs] = []
+    booked = mass_model.epp_wing_spar_mass_kg
+
+    def record(wing: WingSparInputs, *args: Any, **kwargs: Any) -> float:
+        calls.append(wing)
+        return booked(wing, *args, **kwargs)
+
+    monkeypatch.setattr(mass_model, "epp_wing_spar_mass_kg", record)
+    return _sized(EPP_WING), calls
+
+
+def test_kit_builds_the_spar_inputs_sizing_built(monkeypatch: pytest.MonkeyPatch) -> None:
+    sizing, calls = _booked_spar_inputs(monkeypatch)
+    final = min(calls, key=lambda w: abs(w.mtow_kg - sizing.mtow_kg))  # the converged evaluation's
+    kit = epp_kit.kit_wing_spar_inputs(sizing, SETTINGS)
+    # sizing evaluates at its converged MTOW input, the output carries the MTOW out: equal to the solver's 1e-9
+    for name in WingSparInputs.__dataclass_fields__:
+        assert getattr(kit, name) == pytest.approx(getattr(final, name), rel=1e-6), name
+    ours, theirs = epp_wing_spar(kit, SETTINGS).plan, epp_wing_spar(final, SETTINGS).plan
+    assert (ours.segments, ours.socket) == (theirs.segments, theirs.socket)  # the same tubes, stepped at the same y
+
+
+def test_sizing_spar_chord_is_the_layout_wing_chord(epp_sizing: Any, epp_layout: Any) -> None:
+    wing = epp_kit.kit_wing_spar_inputs(epp_sizing, SETTINGS)
+    for fraction in (0.0, 0.25, 0.5, 0.75, 1.0):
+        y = fraction * epp_layout.wing.semi_span_m
+        assert wing.chord_at(y) == pytest.approx(epp_layout.wing.chord_at(y), rel=1e-12)
+
+
+def test_kit_epp_spar_runs_at_the_widened_pods_joint(epp_sizing: Any) -> None:
+    """The kit widens the pod past sizing's diameter when the components need it: the spar is the same selection at
+    the pod's own joint (where the spar meets its skin), not a refusal."""
+    wide = layout_from_sizing(epp_sizing, 0.30, 1.4 * epp_sizing.fuselage_diameter_m)
+    plan = _kit_plan(epp_sizing, wide)
+    joint = epp_kit.layout_joint_y_m(wide)
+    assert joint > epp_kit.kit_wing_spar_inputs(epp_sizing, SETTINGS).joint_y_m
+    expected = epp_wing_spar(dataclasses.replace(epp_kit.kit_wing_spar_inputs(epp_sizing, SETTINGS), joint_y_m=joint),
+                             SETTINGS)
+    assert plan.joint_y_m == pytest.approx(joint) and plan.segments == expected.plan.segments
+    assert plan.socket == expected.plan.socket
 
 
 def test_kit_epp_spar_is_what_sizing_booked(epp_sizing: Any, epp_layout: Any) -> None:

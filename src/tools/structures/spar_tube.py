@@ -138,6 +138,7 @@ def _telescoping_spars(roots: Sequence[TubeStock], root_m: float, semi_span_m: f
                        cases: CasesAt, settings: FabricationSettings) -> Iterator[tuple[SparSegment, ...]]:
     """Each root tube's telescoping spar to the tip, skipping roots that cannot step down to fit the foam."""
     for root in roots:
+        # a later (larger) root may find no nesting stock that fits the thin outer foam and carries its load: skip it
         try:
             yield telescoping_members(root, root_m, semi_span_m, depth, cases, settings)
         except KitUnavailable:

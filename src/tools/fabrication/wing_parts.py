@@ -89,6 +89,7 @@ SERVO_PLATE_SPAN_M: Final[float] = 0.050
 SERVO_CUTOUT_CHORD_M: Final[float] = 0.013  # 9 g micro servo body, lying spanwise
 SERVO_CUTOUT_SPAN_M: Final[float] = 0.024
 SERVO_CHORD_FRACTION: Final[float] = 0.45  # plate centre, ahead of the hinge
+SERVO_PLATE_LABELS: Final[tuple[str, str]] = ("WR-SV", "WL-SV")  # right, left (`wing_ribs` mirrors the right)
 TAIL_MOUNT_MIN_WIDTH_M: Final[float] = 0.020
 RIB_ROTATION_DEG: Final[tuple[float, float, float]] = (90.0, 0.0, 0.0)  # local y -> up, local z -> -y
 FLAT_ROTATION_DEG: Final[tuple[float, float, float]] = (0.0, 0.0, 0.0)
@@ -399,7 +400,7 @@ def _servo_plate(wing: SurfacePlanform, y: float) -> KitPart:
     cut_c, cut_s = SERVO_CUTOUT_CHORD_M / 2.0, SERVO_CUTOUT_SPAN_M / 2.0
     outline = rect_face(-half_c, -half_s, half_c, half_s).cut(rect_face(-cut_c, -cut_s, cut_c, cut_s)).faces()[0]
     x = wing.x_le_root_m + SERVO_CHORD_FRACTION * wing.chord_at(y)
-    return KitPart("WR-SV", "plate", outline, bd.Location((x, y, wing.z_at(y)), FLAT_ROTATION_DEG))
+    return KitPart(SERVO_PLATE_LABELS[0], "plate", outline, bd.Location((x, y, wing.z_at(y)), FLAT_ROTATION_DEG))
 
 
 def wing_ribs(
@@ -653,6 +654,12 @@ def _surface_ribs(layout: AircraftLayout, surface: PlacedTailSurface, airfoil: A
     return [*right, *left]
 
 
+def fin_mounts(layout: AircraftLayout) -> tuple[KitPart, ...]:
+    """The fin mount `TM-1` of each fin whose root the boom limits (R20); an EPP fin is bonded to it too."""
+    fins = (t.planform for t in layout.tail_surfaces if not t.planform.is_symmetric)
+    return tuple(m for fin in fins for m in _fin_mount(layout, fin))
+
+
 def tail_ribs(layout: AircraftLayout, airfoil: AirfoilShape, spars: TailSpars,
               settings: FabricationSettings) -> tuple[KitPart, ...]:
     """Each tail surface's ribs in layout order (horizontal tail `HR-…`/`HL-…`, fin `V-…`, V-tail `VR-…`/`VL-…`,
@@ -663,5 +670,4 @@ def tail_ribs(layout: AircraftLayout, airfoil: AirfoilShape, spars: TailSpars,
     the mount plate, or on the fuselage skin; V-tail panels start at the root block's faces (or the skin).
     """
     ribs = [p for t in layout.tail_surfaces for p in _surface_ribs(layout, t, airfoil, spars[t.name], settings)]
-    mounts = [m for t in layout.tail_surfaces if not t.planform.is_symmetric for m in _fin_mount(layout, t.planform)]
-    return (*ribs, *mounts)
+    return (*ribs, *fin_mounts(layout))
