@@ -24,13 +24,10 @@ from src.tools.fabrication.tubes import (
     smallest_passing, tube_ratio,
 )
 from src.tools.fabrication.wing_stiffness import WingStiffness, failures_text, wing_stiffness
+from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import WING_TAPER_RATIO
 
 UNBOUNDED_DEPTH_M: Final[float] = math.inf  # sizing does not know the rib depth: any stock OD may be chosen
-
-
-class SparTubeError(Exception):
-    """No stock tube gives a passing EPP spar; the message names the failing check (user-facing)."""
 
 
 @dataclass(frozen=True)

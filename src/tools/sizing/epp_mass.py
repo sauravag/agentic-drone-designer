@@ -12,17 +12,17 @@ as-built vs sizing gate, `pipeline.MASS_CONVERGENCE_TOLERANCE`).
 import math
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 import aerosandbox as asb
 
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.state import TailSurface
-from src.tools.fabrication.tubes import joint_y_m
+from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import WING_TAPER_RATIO, WING_Z_FRACTION, trapezoid_root_chord_m
-from src.tools.structures.spar_tube import (
-    SparTubeError, WingSparInputs, epp_tail_spar_tube, epp_wing_spar, socket_mass_kg, tail_panel_load_n,
-)
+
+if TYPE_CHECKING:  # the spar selection imports the kit's tube checks (and so the CAD stack): loaded lazily below
+    from src.tools.structures.spar_tube import WingSparInputs
 
 FOAM_VOLUME_FACTOR: Final[float] = 0.68  # airfoil section area / (t x c)
 
@@ -71,9 +71,12 @@ def epp_block_mass_kg(fuselage_length_m: float, fuselage_diameter_m: float, dens
 
 
 def wing_spar_inputs(mtow_kg: float, wing_area_m2: float, wingspan_m: float, aspect_ratio: float,
-                     fuselage_diameter_m: float, v_cruise_ms: float) -> WingSparInputs:
+                     fuselage_diameter_m: float, v_cruise_ms: float) -> "WingSparInputs":
     """The wing's spar-selection inputs from sizing geometry: the CAD wing's taper and root chord, and the joint
     where the spar meets a pod of this diameter at wing height (`tubes.joint_y_m`)."""
+    from src.tools.fabrication.tubes import joint_y_m  # noqa: PLC0415 (lazy: the CAD stack is optional for sizing)
+    from src.tools.structures.spar_tube import WingSparInputs  # noqa: PLC0415
+
     radius = POD_WIDEST_RADIUS_FRACTION * fuselage_diameter_m
     return WingSparInputs(
         mtow_kg=mtow_kg, semi_span_m=wingspan_m / 2.0, joint_y_m=joint_y_m(radius, WING_Z_FRACTION * fuselage_diameter_m),
@@ -81,8 +84,10 @@ def wing_spar_inputs(mtow_kg: float, wing_area_m2: float, wingspan_m: float, asp
         v_cruise_ms=v_cruise_ms)
 
 
-def epp_wing_spar_mass_kg(wing: WingSparInputs, settings: FabricationSettings = DEFAULT_FABRICATION) -> float:
+def epp_wing_spar_mass_kg(wing: "WingSparInputs", settings: FabricationSettings = DEFAULT_FABRICATION) -> float:
     """Both wing spar tubes plus the fuselage socket [kg], from the shared selection."""
+    from src.tools.structures.spar_tube import epp_wing_spar, socket_mass_kg  # noqa: PLC0415 (lazy, see above)
+
     spar = epp_wing_spar(wing, settings)
     return spar.tube_mass_kg(settings) + socket_mass_kg(wing, spar.tube, settings)
 
@@ -91,6 +96,8 @@ def epp_tail_spar_mass_kg(surface: TailSurface, foam: EppFoam,
                           settings: FabricationSettings = DEFAULT_FABRICATION) -> float:
     """Spar tubes of one tail surface [kg]: one tube per panel (two for a mirrored surface, one for a fin), each
     strength-sized for its panel load and running the whole panel from the axis."""
+    from src.tools.structures.spar_tube import epp_tail_spar_tube, tail_panel_load_n  # noqa: PLC0415 (lazy)
+
     panels = 2 if surface.is_symmetric else 1
     semi_span = surface.span_m / 2.0 if surface.is_symmetric else surface.span_m
     load = tail_panel_load_n(surface.area_m2 / panels, foam.v_stall_ms, foam.v_loiter_ms, settings)
