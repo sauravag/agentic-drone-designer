@@ -13,17 +13,19 @@ from typing import Final, Optional
 import numpy as np
 
 from src.schemas.state import SizingOutput, TailSurface
-from src.tools.sizing.layouts import (  # noqa: F401  (MIN_BOOM_DIAMETER_M re-exported for the kit's tubes)
+from src.tools.sizing.layouts import (  # noqa: F401  (re-exported for the kit)
     DEFAULT_WING_STATION,
     HTAIL_ASPECT_RATIO,
     HTAIL_TAPER_RATIO,
     MIN_BOOM_DIAMETER_M,
     QUARTER_CHORD,
     ROTOR_CLEARANCE_FRACTION,
+    TAIL_AIRFOIL_NAME,
     TAIL_BOOM_START_FRACTION,
     VTAIL_ASPECT_RATIO,
     VTAIL_TAPER_RATIO,
     WING_TAPER_RATIO,
+    WING_Z_FRACTION,
     LayoutSpec,
     has_tail_boom,
     layout_spec,
@@ -37,7 +39,6 @@ from src.tools.sizing.layouts import (  # noqa: F401  (MIN_BOOM_DIAMETER_M re-ex
 )
 
 WING_DIHEDRAL_DEG: Final[float] = 3.0
-WING_Z_FRACTION: Final[float] = 0.25  # wing root height above fuselage axis, fraction of diameter
 WING_STATION_BOUNDS: Final[tuple[float, float]] = (0.10, 0.70)
 WING_STATION_SCAN: Final[tuple[float, ...]] = (0.15, 0.20, 0.25, 0.35, 0.40, 0.45, 0.50, 0.55)  # balance search
 VERTICAL_DIHEDRAL_DEG: Final[float] = 90.0  # a tail surface at this dihedral is a fin
@@ -52,7 +53,6 @@ AILERON_ETA: Final[tuple[float, float]] = (0.55, 0.95)
 AILERON_CHORD_FRACTION: Final[float] = 0.25
 TAIL_CONTROL_ETA: Final[tuple[float, float]] = (0.05, 0.95)
 TAIL_CONTROL_CHORD_FRACTION: Final[float] = 0.35
-TAIL_AIRFOIL_NAME: Final[str] = "naca0010"  # OpenVSP's default WING section, used by the tail surfaces
 
 
 @dataclass(frozen=True)

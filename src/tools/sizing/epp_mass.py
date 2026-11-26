@@ -1,10 +1,12 @@
 """EPP foam wing and tail structure mass for sizing (spec 6.4).
 
-A foam surface is its foam volume times the panel density, plus one carbon spar tube; there is no film, rib,
+A foam surface is its foam volume times the panel density, plus its carbon spar tube(s); there is no film, rib,
 stringer or D-box share. Foam volume per unit planform area is `FOAM_VOLUME_FACTOR` x t/c x mean chord (research
-6.1: the section area of a thin cambered airfoil is about 0.68 of the t x c rectangle). The belly pad and nose
-block (60 kg/m^3 blocks) are small, and are booked as one `foam_blocks` item so the kit's as-built mass can
-agree with the sizing mass (the as-built vs sizing gate, `pipeline.MASS_CONVERGENCE_TOLERANCE`).
+6.1: the section area of a thin cambered airfoil is about 0.68 of the t x c rectangle). The spar tubes come from the
+SAME selection the kit uses (`structures.spar_tube`: strength + tube-alone stiffness for the wing, strength for the
+tails), with the fabrication default stock and carbon properties. The belly pad and nose block (60 kg/m^3 blocks)
+are small and booked as one `foam_blocks` item, so the kit's as-built mass can agree with the sizing mass (the
+as-built vs sizing gate, `pipeline.MASS_CONVERGENCE_TOLERANCE`).
 """
 
 import math
@@ -14,14 +16,15 @@ from typing import Final
 
 import aerosandbox as asb
 
-FOAM_VOLUME_FACTOR: Final[float] = 0.68  # airfoil section area / (t x c)
+from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
+from src.schemas.state import TailSurface
+from src.tools.fabrication.tubes import joint_y_m
+from src.tools.sizing.layouts import WING_TAPER_RATIO, WING_Z_FRACTION, trapezoid_root_chord_m
+from src.tools.structures.spar_tube import (
+    SparTubeError, WingSparInputs, epp_tail_spar_tube, epp_wing_spar, socket_mass_kg, tail_panel_load_n,
+)
 
-# Carbon spar tube allowance [kg per kg of MTOW per m of wingspan]. Bending moment scales with MTOW x span and
-# the stiffness-sized tube (EPP gets no foam credit, spec 6.5) grows with it. 0.005 gives ~0.12 kg for a 7 kg,
-# 3.5 m hand-launched wing (~0.035 kg/m averaged over the span, a 12/10 mm carbon tube). It is the largest round
-# value at which the G1 hand-launch EPP design still closes (0.006 does not: foam wing + tail mass grows ~MTOW^1.5
-# and the mass spiral has no root); a stiffness-stepped kit tube heavier than this needs a ruling (Task 4).
-SPAR_ALLOWANCE_KG_PER_KG_M: Final[float] = 0.005
+FOAM_VOLUME_FACTOR: Final[float] = 0.68  # airfoil section area / (t x c)
 
 # Block sizes, matching the fabrication defaults (`epp_belly_pad_thickness_m` 15 mm, `epp_nose_block_length_m`
 # 40 mm); sizing cannot see FabricationSettings. The pad runs under the pod from the gimbal bay to the wing
@@ -30,16 +33,22 @@ BELLY_PAD_THICKNESS_M: Final[float] = 0.015
 BELLY_PAD_LENGTH_FRACTION: Final[float] = 0.5  # of the fuselage length
 BELLY_PAD_WIDTH_FRACTION: Final[float] = 0.5  # of the fuselage diameter
 NOSE_BLOCK_LENGTH_M: Final[float] = 0.040
+POD_WIDEST_RADIUS_FRACTION: Final[float] = 0.5  # the wing station sits on the pod's constant section: r = D / 2
 
 
 @dataclass(frozen=True)
 class EppFoam:
-    """What sizing needs to mass an EPP airframe: both foam densities [kg/m^3] and the wing airfoil's t/c (the
-    tail shares the wing's section)."""
+    """What sizing needs to mass an EPP airframe: both foam densities [kg/m^3], the wing and tail airfoils' t/c, and
+    the speeds the spar tubes are selected at ([m/s]: cruise for the reversal check, the design stall and the
+    loiter speed for the tail load)."""
 
     panel_density_kg_m3: float
     block_density_kg_m3: float
     thickness_ratio: float
+    tail_thickness_ratio: float
+    v_cruise_ms: float
+    v_stall_ms: float
+    v_loiter_ms: float
 
 
 @lru_cache(maxsize=64)
@@ -53,14 +62,41 @@ def epp_surface_mass_kg(area_m2: float, mean_chord_m: float, thickness_ratio: fl
     return FOAM_VOLUME_FACTOR * thickness_ratio * mean_chord_m * area_m2 * density_kg_m3
 
 
-def epp_spar_allowance_kg(span_m: float, mtow_kg: float) -> float:
-    """Carbon spar tube allowance [kg] of the wing: `SPAR_ALLOWANCE_KG_PER_KG_M` x MTOW x span."""
-    return SPAR_ALLOWANCE_KG_PER_KG_M * mtow_kg * span_m
-
-
 def epp_block_mass_kg(fuselage_length_m: float, fuselage_diameter_m: float, density_kg_m3: float) -> float:
     """Belly pad plus nose block mass [kg] on a pod of this size."""
     pad: float = (BELLY_PAD_LENGTH_FRACTION * fuselage_length_m * BELLY_PAD_WIDTH_FRACTION * fuselage_diameter_m
                   * BELLY_PAD_THICKNESS_M)
     nose: float = math.pi / 4.0 * fuselage_diameter_m**2 * NOSE_BLOCK_LENGTH_M
     return (pad + nose) * density_kg_m3
+
+
+def wing_spar_inputs(mtow_kg: float, wing_area_m2: float, wingspan_m: float, aspect_ratio: float,
+                     fuselage_diameter_m: float, v_cruise_ms: float) -> WingSparInputs:
+    """The wing's spar-selection inputs from sizing geometry: the CAD wing's taper and root chord, and the joint
+    where the spar meets a pod of this diameter at wing height (`tubes.joint_y_m`)."""
+    radius = POD_WIDEST_RADIUS_FRACTION * fuselage_diameter_m
+    return WingSparInputs(
+        mtow_kg=mtow_kg, semi_span_m=wingspan_m / 2.0, joint_y_m=joint_y_m(radius, WING_Z_FRACTION * fuselage_diameter_m),
+        root_chord_m=trapezoid_root_chord_m(wing_area_m2, wingspan_m, WING_TAPER_RATIO), aspect_ratio=aspect_ratio,
+        v_cruise_ms=v_cruise_ms)
+
+
+def epp_wing_spar_mass_kg(wing: WingSparInputs, settings: FabricationSettings = DEFAULT_FABRICATION) -> float:
+    """Both wing spar tubes plus the fuselage socket [kg], from the shared selection."""
+    spar = epp_wing_spar(wing, settings)
+    return spar.tube_mass_kg(settings) + socket_mass_kg(wing, spar.tube, settings)
+
+
+def epp_tail_spar_mass_kg(surface: TailSurface, foam: EppFoam,
+                          settings: FabricationSettings = DEFAULT_FABRICATION) -> float:
+    """Spar tubes of one tail surface [kg]: one tube per panel (two for a mirrored surface, one for a fin), each
+    strength-sized for its panel load and running the whole panel from the axis."""
+    panels = 2 if surface.is_symmetric else 1
+    semi_span = surface.span_m / 2.0 if surface.is_symmetric else surface.span_m
+    load = tail_panel_load_n(surface.area_m2 / panels, foam.v_stall_ms, foam.v_loiter_ms, settings)
+    tube = epp_tail_spar_tube(load, semi_span, settings)
+    return panels * tube.area_m2 * semi_span * settings.carbon_density_kg_m3
+
+
+__all__ = ["EppFoam", "SparTubeError", "airfoil_thickness_ratio", "epp_block_mass_kg", "epp_surface_mass_kg",
+           "epp_tail_spar_mass_kg", "epp_wing_spar_mass_kg", "wing_spar_inputs"]

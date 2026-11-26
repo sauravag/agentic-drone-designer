@@ -17,9 +17,8 @@ from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, Chemistry, DesignAssump
 from src.schemas.components import ComponentNeeds
 from src.schemas.knobs import OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
 from src.schemas.propulsion import PropulsionMatch
-from src.schemas.requirements import CUSTOM_PAYLOAD, OperationalRequirements
+from src.schemas.requirements import CUSTOM_PAYLOAD, EPP_WING, OperationalRequirements
 from src.schemas.state import SizingOutput
-from src.tools.sizing.epp_mass import EppFoam, airfoil_thickness_ratio
 from src.tools.sizing.aero_model import (
     AirfoilPolar,
     air_properties,
@@ -35,8 +34,9 @@ from src.tools.sizing.aero_model import (
 )
 from src.tools.gear import GearGeometry
 from src.tools.propulsion.match_types import MatchContext, PropulsionMatchError
+from src.tools.sizing.epp_mass import EppFoam, SparTubeError, airfoil_thickness_ratio
 from src.tools.sizing.errors import SizingDivergenceError  # re-exported: callers import it from here
-from src.tools.sizing.layouts import BoomSet, layout_spec
+from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME, BoomSet, layout_spec
 from src.tools.sizing.mass_model import (
     MatchedHardware,
     PropulsionLoads,
@@ -205,12 +205,18 @@ def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[B
     return AeroState(geom, cd0, induced_drag_factor(p["aspect_ratio"]), rho_to, rho_c, disk), mu_c, booms
 
 
-def _epp_foam(design: _Design) -> Optional[EppFoam]:
-    """The EPP foam inputs of the mass build-up; None for a built-up wing."""
-    if design.req.wing_material != "epp":
+def _epp_foam(design: _Design, mtow: float, aero: AeroState) -> Optional[EppFoam]:
+    """The EPP foam inputs of the mass build-up (densities, wing and tail t/c, and the speeds the spar tubes are
+    selected at); None for a built-up wing."""
+    if design.req.wing_material != EPP_WING:
         return None
-    return EppFoam(design.assumptions.epp_panel_density_kg_m3, design.assumptions.epp_block_density_kg_m3,
-                   airfoil_thickness_ratio(design.cruise_polar.name))
+    weight: float = mtow * G0
+    v_stall: float = math.sqrt(2.0 * weight / (RHO_SEA_LEVEL * aero.geom.wing_area_m2 * design.stall_polar.cl_max_3d))
+    return EppFoam(
+        design.assumptions.epp_panel_density_kg_m3, design.assumptions.epp_block_density_kg_m3,
+        airfoil_thickness_ratio(design.cruise_polar.name), airfoil_thickness_ratio(TAIL_AIRFOIL_NAME),
+        v_cruise_ms=design.req.cruise_speed_ms, v_stall_ms=v_stall,
+        v_loiter_ms=loiter_speed(weight, aero, design.cruise_polar.cl_max_3d))
 
 
 def _evaluate(mtow: float, design: _Design) -> _Evaluation:
@@ -234,8 +240,13 @@ def _evaluate(mtow: float, design: _Design) -> _Evaluation:
     avionics: float = assumptions.avionics_mass_kg(mtow, req.flight_controller, req.companion_computer)
     gear: GearGeometry = sizing_gear(
         aero.geom, layout_spec(req.airframe_layout), resolved_launch_method(req), _propeller_diameter_m(design))
-    breakdown: dict[str, float] = empty_mass_breakdown(mtow, aero.geom, design.airframe, loads, avionics, booms, gear,
-                                                       _epp_foam(design))
+    try:
+        breakdown: dict[str, float] = empty_mass_breakdown(mtow, aero.geom, design.airframe, loads, avionics, booms,
+                                                           gear, _epp_foam(design, mtow, aero))
+    except SparTubeError as exc:  # no stock tube gives a passing foam-wing spar: the design cannot be built
+        raise SizingDivergenceError(
+            f"EPP foam wing does not close: at {mtow:.1f} kg no stock spar tube works ({exc}); the foam wing, tail "
+            f"and carbon spar grow faster with MTOW than the lift they add") from exc
     empty: float = sum(breakdown.values())
     return _Evaluation(
         mtow_in=mtow, mtow_out=empty + req.payload_mass_kg + storage.battery_mass_kg + storage.fuel_mass_kg,
@@ -441,7 +452,7 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
 
 def _foam_densities(req: OperationalRequirements, assumptions: DesignAssumptions) -> dict[str, Optional[float]]:
     """The foam densities sizing used, carried on the output so the kit builds with the same ones (EPP only)."""
-    if req.wing_material != "epp":
+    if req.wing_material != EPP_WING:
         return {"epp_panel_density_kg_m3": None, "epp_block_density_kg_m3": None}
     return {"epp_panel_density_kg_m3": assumptions.epp_panel_density_kg_m3,
             "epp_block_density_kg_m3": assumptions.epp_block_density_kg_m3}

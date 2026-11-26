@@ -57,6 +57,10 @@ PUSHER_MOTOR_MOUNT_FRACTION: Final[float] = 0.15
 # Shared by the sizing boom estimate and the CAD layout (aero_cad.layout re-imports them).
 WING_TAPER_RATIO: Final[float] = 0.5
 QUARTER_CHORD: Final[float] = 0.25
+WING_Z_FRACTION: Final[float] = 0.25  # wing root height above fuselage axis, fraction of diameter
+# The tail surfaces' section (OpenVSP's default WING section, NACA 0010: t/c 0.100); sizing's foam tail mass and the
+# kit's tail ribs both use it.
+TAIL_AIRFOIL_NAME: Final[str] = "naca0010"
 DEFAULT_WING_STATION: Final[float] = 0.30  # wing-root LE position, fraction of fuselage length
 TAIL_BOOM_START_FRACTION: Final[float] = 0.9  # boom root buried in the tail cone
 TAIL_BOOM_DIAMETER_FRACTION: Final[float] = 0.25  # of fuselage diameter

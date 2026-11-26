@@ -226,6 +226,9 @@ def _failures(report: WingStiffness) -> str:
     return "; ".join(found)
 
 
+failures_text = _failures  # public name for the shared EPP spar selection (`structures.spar_tube`)
+
+
 def stiffen_spar(spar: SparPlan, check: Callable[[SparPlan, bool], WingStiffness],
                  settings: FabricationSettings) -> SparPlan:
     """Spar with its stiffness report: the bare tube when it passes, else with the balsa D-box (R45) when that

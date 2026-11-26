@@ -30,6 +30,7 @@ ENABLED_LAYOUTS: Final[frozenset[tuple[str, str]]] = frozenset({
 # BUILT_LAYOUT_PARTS holds the same two; requirements cannot import it).
 EPP_LAYOUTS: Final[tuple[str, ...]] = ("pod_boom_tractor", "single_boom_vtail_pusher")
 WingMaterial = Literal["built_up", "epp"]
+EPP_WING: Final[WingMaterial] = "epp"  # the foam wing choice (compare `wing_material` with this, not a literal)
 WING_MATERIAL_LABELS: Final[dict[str, str]] = {"built_up": "Built-up (balsa and film)", "epp": "EPP foam"}
 EPP_NEEDS_HAND_LAUNCH: Final[str] = "EPP wings are for hand-launched Group 1 fixed-wings"
 # Hand-launch limits (None on the requirement = these defaults). The mass ceiling is the Group 1 limit (20 lb), so
@@ -117,7 +118,7 @@ class OperationalRequirements(BaseModel):
     def _check_wing_material(self) -> None:
         """An EPP wing needs a hand-launched fixed-wing (quadplanes force launch_method='auto') on a layout with
         kit parts. Group 1 follows from the hand-launch mass limit, which never exceeds the Group 1 ceiling."""
-        if self.wing_material != "epp":
+        if self.wing_material != EPP_WING:
             return
         if self.launch_method != "hand":
             raise ValueError(f"{EPP_NEEDS_HAND_LAUNCH}: set launch_method='hand' (no runway, no VTOL)")

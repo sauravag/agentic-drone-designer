@@ -10,6 +10,7 @@ from typing import Final, Optional
 import aerosandbox as asb
 import numpy as np
 
+from src.schemas.requirements import EPP_WING
 from src.tools.sizing.layouts import BoomSet
 
 RE_LOW_MAX: Final[float] = 3e5  # below: SD7037
@@ -68,8 +69,8 @@ def airfoil_polar(name: str, reynolds: float) -> AirfoilPolar:
 
 
 def surface_drag_factor(wing_material: str) -> float:
-    """Profile-drag multiplier of the wing and tail surface finish: bare foam for "epp", 1.0 otherwise."""
-    return EPP_SURFACE_DRAG_FACTOR if wing_material == "epp" else 1.0
+    """Profile-drag multiplier of the wing and tail surface finish: bare foam for EPP_WING, 1.0 otherwise."""
+    return EPP_SURFACE_DRAG_FACTOR if wing_material == EPP_WING else 1.0
 
 
 def with_surface_drag_factor(total_cd0: float, component_cd0: Mapping[str, float], surfaces: Sequence[str],

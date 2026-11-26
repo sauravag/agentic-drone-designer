@@ -60,6 +60,7 @@ DEFAULT_GAIN: Final[float] = 1.0  # OpenVSP's auto-grouped gain, restored after 
 
 ROTOR_AXIS_ROTATION_DEG: Final[float] = -90.0  # PROP disc normal from +x to +z (lift rotor)
 MAX_PLAUSIBLE_CD0: Final[float] = 0.2
+COMPONENT_SUM_TOLERANCE: Final[float] = 0.01  # ParasiteDrag component CD0 must add up to the total within 1 %
 PERCENT: Final[float] = 100.0  # OpenVSP's PercLam is a percentage
 
 LIFT_SET: Final[int] = vsp.SET_FIRST_USER
@@ -80,6 +81,7 @@ SUPPORTED_TAIL_CONTROLS: Final[tuple[frozenset[str], ...]] = (frozenset({"elevat
 class VspModel:
     wing: str
     tail_controls: tuple[tuple[str, str], ...]  # (control kind, OpenVSP component name) of each tail surface
+    tail_ids: tuple[str, ...] = ()  # OpenVSP geom ID of each tail surface (ParasiteDrag rows are keyed by ID)
 
     def tail_named(self, control: str) -> str:
         """The OpenVSP component carrying `control`."""
@@ -211,7 +213,7 @@ def build_model(layout: AircraftLayout, out_dir: Path, laminar_fraction: Optiona
     vsp.Update()
     vsp.AutoGroupVSPAEROControlSurfaces()
     return VspModel(wing=wing, tail_controls=tuple((t.control, VSP_TAIL_NAMES.get(t.name, t.name))
-                                                   for t in layout.tail_surfaces))
+                                                   for t in layout.tail_surfaces), tail_ids=tuple(tail.values()))
 
 
 def export_oml(out_dir: Path) -> tuple[Path, Path]:
@@ -348,15 +350,20 @@ def run_vspaero(model: VspModel, cond: FlightCondition, work_dir: Path) -> tuple
     return cases, ref
 
 
-def _surface_component_cd0(rid: str, model: VspModel) -> dict[str, float]:
-    """CD0 of each lifting-surface component (wing and tails) in a ParasiteDrag result, by component name."""
-    names: list[str] = list(vsp.GetStringResults(rid, "Comp_Name"))
-    values: list[float] = [float(v) for v in vsp.GetDoubleResults(rid, "Comp_CD")]
-    wanted: list[str] = [vsp.GetGeomName(model.wing), *(name for _, name in model.tail_controls)]
-    missing: list[str] = [n for n in wanted if n not in names]
-    if missing or len(values) != len(names):
-        raise AeroAnalysisError(f"OpenVSP ParasiteDrag has no per-component CD0 for {missing or 'its components'}")
-    return {n: values[names.index(n)] for n in wanted}
+def _surface_component_cd0(rid: str, model: VspModel, total_cd0: float) -> dict[str, float]:
+    """CD0 of the wing and each tail surface from a ParasiteDrag result, by OpenVSP geom ID. The result has one row
+    per OML component (`Comp_ID`, `Comp_CD`: verified in Docker on the G1 model: Fuselage, Wing, HTail, VTail,
+    TailBoom), whose CD0 sum to `Total_CD_Total` (checked, so a different row layout is refused, not mis-summed)."""
+    ids: list[str] = list(vsp.GetStringResults(rid, "Comp_ID"))
+    cds: list[float] = [float(v) for v in vsp.GetDoubleResults(rid, "Comp_CD")]
+    if len(ids) != len(cds) or abs(sum(cds) - total_cd0) > COMPONENT_SUM_TOLERANCE * total_cd0:
+        raise AeroAnalysisError(f"OpenVSP ParasiteDrag component CD0 ({sum(cds):.5f} over {len(ids)} rows) does not "
+                                f"add up to its total ({total_cd0:.5f})")
+    wanted: list[str] = [model.wing, *model.tail_ids]
+    missing: list[str] = [g for g in wanted if g not in ids]
+    if missing:
+        raise AeroAnalysisError(f"OpenVSP ParasiteDrag has no CD0 row for the lifting surface(s) {missing}")
+    return {g: cds[ids.index(g)] for g in wanted}
 
 
 def parasite_cd0(model: VspModel, cond: FlightCondition, wing_material: str = "built_up") -> float:
@@ -381,7 +388,7 @@ def parasite_cd0(model: VspModel, cond: FlightCondition, wing_material: str = "b
     factor: float = surface_drag_factor(wing_material)
     if factor == 1.0:
         return cd0
-    components: dict[str, float] = _surface_component_cd0(rid, model)
+    components: dict[str, float] = _surface_component_cd0(rid, model, cd0)
     return with_surface_drag_factor(cd0, components, list(components), factor)
 
 
