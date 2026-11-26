@@ -14,8 +14,9 @@ from src.tools.aero_cad.belly_landing import BELLY_ATTITUDE_DEG, BellyContact
 from src.tools.database.matcher import select_bom
 from src.tools.fabrication import epp_kit, foam_checks
 from src.tools.fabrication.foam_checks import (BELLY_SINK_MS, NOSE_STROKE_FRACTION, PAD_STROKE_FRACTION, FoamCheck,
-                                               PanelLoad, belly_pad_energy_check, bond_length_check, nose_block_energy_check,
-                                               panel_crush_check, require, require_belly_contact)
+                                               PanelLoad, belly_pad_energy_check, bond_length_check,
+                                               nose_block_energy_check, panel_crush_check, require,
+                                               require_belly_contact)
 from src.tools.fabrication.foam_parts import channel_diameter_m
 from src.tools.fabrication.kit import KitUnavailable
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
