@@ -30,6 +30,7 @@ from scipy.optimize import minimize_scalar
 
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
+from src.schemas.requirements import EPP_WING
 from src.schemas.state import NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, SizingOutput
 from src.tools.aero_cad import components as parts
 from src.tools.aero_cad import mass_properties as mp
@@ -451,7 +452,8 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
     components = (*fixed, *placed)
     mass_items, gear = _final_mass(sizing, layout, final, components)
     mass = mp.combine(list(mass_items))
-    clearance: PropClearance = prop_clearance(layout, gear, sizing.launch_method)
+    clearance: PropClearance = prop_clearance(layout, gear, sizing.launch_method,
+                                              epp_wing=sizing.wing_material == EPP_WING)
     strikes: int = 1 if clearance.strikes else 0
     log_strike(clearance, logging.DEBUG)  # every balance evaluation; the chosen design is warned about once
     result = PackingResult(

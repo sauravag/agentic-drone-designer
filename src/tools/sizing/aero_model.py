@@ -68,6 +68,16 @@ def airfoil_polar(name: str, reynolds: float) -> AirfoilPolar:
                         cl_max_2d=float(np.max(aero["CL"])), cd_min=float(np.min(aero["CD"])))
 
 
+@lru_cache(maxsize=64)
+def airfoil_cm0(name: str, reynolds: float) -> float:
+    """Zero-lift pitching moment about the quarter chord from the same NeuralFoil sweep: C_m interpolated at C_L = 0
+    over the attached range (the sweep up to C_L max, where C_L rises with alpha)."""
+    aero: dict = asb.Airfoil(name).get_aero_from_neuralfoil(alpha=ALPHA_SWEEP_DEG, Re=reynolds, mach=POLAR_MACH)
+    cl, cm = np.asarray(aero["CL"], dtype=float), np.asarray(aero["CM"], dtype=float)
+    attached = int(np.argmax(cl)) + 1
+    return float(np.interp(0.0, cl[:attached], cm[:attached]))
+
+
 def surface_drag_factor(wing_material: str) -> float:
     """Profile-drag multiplier of the wing and tail surface finish: bare foam for EPP_WING, 1.0 otherwise."""
     return EPP_SURFACE_DRAG_FACTOR if wing_material == EPP_WING else 1.0

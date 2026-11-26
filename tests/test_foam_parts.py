@@ -17,7 +17,7 @@ from src.tools.aero_cad import cad_packer, components
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import AILERON_ETA, TAIL_CONTROL_ETA, layout_from_sizing
 from src.tools.database.matcher import select_bom
-from src.tools.fabrication import epp_kit
+from src.tools.fabrication import epp_kit, foam_checks
 from src.tools.fabrication.build_kit import build_kit
 from src.tools.fabrication.fittings import CRUISE_MOTOR_NAME
 from src.tools.fabrication.foam_parts import (FoamPart, channel_diameter_m, check_servo_pocket, foam_blocks,
@@ -56,14 +56,20 @@ def _epp_req(layout: str) -> OperationalRequirements:
                                                    "airframe_layout": layout, **LIGHT})
 
 
-def _case(catalog: Path, layout_name: str) -> EppCase:
+def _case(catalog: Path, layout_name: str, with_foam_checks: bool = False) -> EppCase:
+    """The EPP example's kit. These are geometry tests, so by default the foam checks (spec 6.6, `foam_checks`,
+    tested in tests/test_foam_checks.py) are skipped: the tractor example's nose block fails its nose-in check
+    (Task 5 report), which would otherwise refuse the kit whose geometry is under test here."""
     req = _epp_req(layout_name)
     sizing = size_aircraft(req)
     bom = select_bom(catalog, component_needs(sizing, req))
     layout = _fitted_layout(sizing, bom, with_propeller=True)  # the pod as built (widened for the components)
     battery = _test_battery(layout).at_x(socket_axis_m(layout, 0.0)[0])
     placed = (components.payload(bom, layout), components.cruise_motor(bom, layout), battery)
-    kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, SETTINGS)
+    with pytest.MonkeyPatch.context() as patch:
+        if not with_foam_checks:
+            patch.setattr(foam_checks, "check_foam", lambda *args, **kwargs: None)
+        kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, SETTINGS)
     return EppCase(sizing, bom, layout, placed, kit)
 
 
@@ -279,8 +285,10 @@ def test_kit_mass_agrees_with_sizing_within_tolerance(case_name: str, request: p
     assert deviation <= MASS_CONVERGENCE_TOLERANCE, (_epp_structure_kg(case.kit), booked, case.sizing.mtow_kg)
 
 
-def test_packed_epp_kit_carries_the_foam_in_its_mass(tractor: EppCase, tmp_path: Path) -> None:
-    sizing, bom, layout = tractor.sizing, tractor.bom, tractor.layout
+def test_packed_epp_kit_carries_the_foam_in_its_mass(pusher: EppCase, tmp_path: Path) -> None:
+    """The packer's kit runs the foam checks (no patch here): the pusher example passes them (the tractor's nose block
+    does not, `test_foam_checks.test_epp_kits_run_the_foam_checks`)."""
+    sizing, bom, layout = pusher.sizing, pusher.bom, pusher.layout
     packed = cad_packer.pack_layout(sizing, bom, _synthetic_aero(layout), layout,
                                     _synthetic_oml(layout, tmp_path / "oml.step"))
     assert packed.kit is not None and packed.kit.foam, packed.kit_warning

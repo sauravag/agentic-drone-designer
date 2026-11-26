@@ -968,6 +968,12 @@ def test_belly_line_is_taken_at_the_landing_pitch(designs: dict) -> None:
     assert clearance.belly_m > PROP_TIP_CLEARANCE_FRACTION * 0.01 and not clearance.needs_folding_prop
 
 
+def test_epp_hand_launched_tractor_always_folds(designs: dict) -> None:
+    """Spec 6.1: an EPP tractor carries the folding-propeller requirement even when its tip clears the belly."""
+    lay = layout_from_sizing(designs["g1"][0], propeller_diameter_m=0.02)
+    assert prop_clearance(lay, GearGeometry("none", (), 0.0), "hand", epp_wing=True).needs_folding_prop
+
+
 def test_prop_disc_into_tail_is_a_collision(vtail_g1, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                             no_kit: None) -> None:
     monkeypatch.setattr(sizing_layouts, "PUSHER_TAIL_GAP_FRACTION", -0.5)  # disc pulled into the V-tail
@@ -1052,8 +1058,8 @@ def test_packed_kit_notes_the_folding_prop_when_the_clearance_needs_one(vtail_g1
                                                                         monkeypatch: pytest.MonkeyPatch) -> None:
     real = cad_packer.prop_clearance
 
-    def folding(layout, gear, launch):
-        return _replace(real(layout, gear, launch), needs_folding_prop=True)
+    def folding(layout, gear, launch, **kwargs):
+        return _replace(real(layout, gear, launch, **kwargs), needs_folding_prop=True)
 
     monkeypatch.setattr(cad_packer, "prop_clearance", folding)
     sizing, bom = vtail_g1

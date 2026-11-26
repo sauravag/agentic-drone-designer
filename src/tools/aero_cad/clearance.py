@@ -3,7 +3,7 @@
 Three checks: the disc against the tail (axial), the disc tip against the ground on the landing gear (at the take-off
 rotation angle for a runway launch, level for a vertical one), and, for a gearless hand-launched aircraft, the disc tip
 against the belly line it lands on. A tail or ground strike is a collision-class failure (the packer counts it);
-a tip below the belly line only calls for a folding propeller.
+a tip below the belly line only calls for a folding propeller (as does every hand-launched pusher and EPP design).
 """
 
 import math
@@ -14,6 +14,7 @@ from src.tools.aero_cad.layout import FUSELAGE_PROFILE, AircraftLayout, Propelle
 from src.tools.gear import PROP_TIP_CLEARANCE_FRACTION, ROTATION_ANGLE_DEG, GearContact, GearGeometry
 
 BELLY_LANDING_PITCH_DEG: Final[float] = 5.0  # nose-up attitude of a gearless aircraft touching down on its belly
+HAND_LAUNCH: Final[str] = "hand"
 
 
 @dataclass(frozen=True)
@@ -73,7 +74,7 @@ def _ground_m(prop: PropellerStation, gear: GearGeometry, launch: str) -> Option
     return (tip_z - main.z_m) * math.cos(theta) - (prop.x_m - main.x_m) * math.sin(theta)
 
 
-def _pitched_height_m(x_m: float, z_m: float, pitch_rad: float) -> float:
+def pitched_height_m(x_m: float, z_m: float, pitch_rad: float) -> float:
     """Height of a body point with the aircraft pitched nose-up by `pitch_rad` (aft points drop)."""
     return z_m * math.cos(pitch_rad) - x_m * math.sin(pitch_rad)
 
@@ -88,18 +89,24 @@ def _belly_m(layout: AircraftLayout) -> float:
     for boom in layout.tail_booms:
         bottom: float = boom.z_m - boom.diameter_m / 2
         hull += [(boom.x_start_m, bottom), (boom.x_end_m, bottom)]
-    lowest: float = min(_pitched_height_m(x, z, pitch) for x, z in hull)
+    lowest: float = min(pitched_height_m(x, z, pitch) for x, z in hull)
     prop: PropellerStation = layout.propeller
-    return _pitched_height_m(prop.x_m, prop.z_m - prop.diameter_m / 2, pitch) - lowest
+    return pitched_height_m(prop.x_m, prop.z_m - prop.diameter_m / 2, pitch) - lowest
 
 
-def prop_clearance(layout: AircraftLayout, gear: GearGeometry, launch: str) -> PropClearance:
+def always_folds_propeller(propeller: PropellerStation, launch: str, epp_wing: bool) -> bool:
+    """A hand-launched pusher always folds its propeller (phase 2), and so does a hand-launched EPP tractor (spec
+    6.1: an EPP design always carries the folding-propeller requirement, whatever its belly clearance)."""
+    return launch == HAND_LAUNCH and (propeller.is_pusher or epp_wing)
+
+
+def prop_clearance(layout: AircraftLayout, gear: GearGeometry, launch: str, epp_wing: bool = False) -> PropClearance:
     """Clearances of the layout's propeller with `gear` (built at the as-built CG: its main-wheel contacts carry
-    it). A hand-launched pusher always folds its propeller; any propeller folds when its tip is within
+    it). A propeller folds when `always_folds_propeller` says so, or when its tip is within
     PROP_TIP_CLEARANCE_FRACTION x radius of the belly line."""
     belly: Optional[float] = _belly_m(layout) if gear.kind == "none" else None
     radius: float = layout.propeller.diameter_m / 2
-    folds: bool = (launch == "hand" and layout.propeller.is_pusher) or (
+    folds: bool = always_folds_propeller(layout.propeller, launch, epp_wing) or (
         belly is not None and belly < PROP_TIP_CLEARANCE_FRACTION * radius)
     return PropClearance(tail_gap_m=_tail_gap_m(layout), ground_m=_ground_m(layout.propeller, gear, launch),
                          belly_m=belly, needs_folding_prop=folds)

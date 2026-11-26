@@ -32,10 +32,10 @@ from src.tools.fabrication.tubes import (
 from src.tools.fabrication.wing_stiffness import WingStiffness, failures_text, wing_stiffness
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import WING_TAPER_RATIO
+from src.units import MM_PER_M
 
 DepthAt = Callable[[float], float]
 CasesAt = Callable[[float], tuple[LoadCase, ...]]
-MM_PER_M: Final[float] = 1e3
 PANELS: Final[int] = 2  # a wing has two panels, each with its own spar members and socket tube
 
 

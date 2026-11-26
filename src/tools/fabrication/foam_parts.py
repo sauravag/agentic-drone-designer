@@ -45,9 +45,9 @@ from src.tools.aero_cad.layout import (
     SurfacePlanform,
     fuselage_radius_at,
 )
+from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.kit import FoamKind, FoamPart, KitPart, KitUnavailable, TubePart, part_solid, tube_solid
 from src.tools.fabrication.rib_outline import airfoil_face
-from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.tubes import FIT_EPS_M, FOAM_CHANNEL_WALL_M, SparPlan, SparSegment, spar_member_at
 from src.tools.fabrication.wing_parts import (
     AILERON_HINGE_FRACTION,
@@ -65,9 +65,10 @@ from src.tools.fabrication.wing_parts import (
     tail_panels,
 )
 from src.tools.fabrication.wing_retention import NUT_PLATE_LABELS
+from src.units import MM_PER_M
 
-__all__ = ["FoamPart", "channel_diameter_m", "check_servo_pocket", "foam_blocks", "foam_panels", "panel_spans",
-           "servo_pocket_web_m"]
+__all__ = ["FoamPart", "channel_diameter_m", "check_servo_pocket", "foam_blocks", "foam_panels", "member_od_along",
+           "panel_spans", "profile_stations", "servo_pocket_web_m", "wing_panel_start_m"]
 
 HINGE_BEVEL_DEG: Final[float] = 45.0  # control-surface underside bevel from the hinge line (deflection room)
 CUT_MARGIN_M: Final[float] = 0.010  # cutting solids reach this far past the faces they must cut through
@@ -79,9 +80,10 @@ ROOT_FITTING_LABELS: Final[frozenset[str]] = frozenset({ROOT_PIN_BOSS_LABEL, "WL
 POD_WIDTH_FRACTION: Final[float] = 0.5  # belly pad and chin bumper width, of the pod diameter (sizing's allowance)
 PAYLOAD_NAME: Final[str] = "payload"
 NOSE_LABEL: Final[str] = "FB-NOSE"
+WING_PANEL_NAME: Final[str] = "WR"  # the right wing panel (its mirror is "WL")
+WING_MIRROR_NAME: Final[str] = "WL"
 BELLY_LABEL: Final[str] = "FB-BELLY"
 FULL_TURN_DEG: Final[float] = 360.0
-MM_PER_M: Final[float] = 1e3
 
 SectionAt = Callable[[float], bd.Location]  # section plane at a panel station: local x aft, local y thickness
 Outline = Callable[[float], Sequence[tuple[float, float]]]  # a closed polygon in a section's local XY
@@ -345,15 +347,21 @@ def _panel_parts(panel: _Panel, relief: _Relief, density_kg_m3: float,
 
 def _wing_panel(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan,
                 settings: FabricationSettings) -> _Panel:
-    root_face = spar.joint_y_m + settings.sheet_for("doubler").thickness_m  # the root rib's outboard face
+    root_face = wing_panel_start_m(spar, settings)
 
     def member_od(y_m: float) -> float:
         return spar_member_at(spar, y_m).od_m
-    return _Panel("WR", "WL", layout.wing, airfoil, root_face, _flat_section(layout.wing), member_od,
-                  AILERON_HINGE_FRACTION, AILERON_ETA, has_servo=True)
+    return _Panel(WING_PANEL_NAME, WING_MIRROR_NAME, layout.wing, airfoil, root_face, _flat_section(layout.wing),
+                  member_od, AILERON_HINGE_FRACTION, AILERON_ETA, has_servo=True)
 
 
-def _segments_od(segments: Sequence[SparSegment]) -> Callable[[float], float]:
+def wing_panel_start_m(spar: SparPlan, settings: FabricationSettings) -> float:
+    """Where a wing foam core starts: the plywood root rib's outboard face."""
+    return spar.joint_y_m + settings.sheet_for("doubler").thickness_m
+
+
+def member_od_along(segments: Sequence[SparSegment]) -> Callable[[float], float]:
+    """The OD of the spar member at a panel station (stations as the segments')."""
     def member_od(s_m: float) -> float:
         return next((seg.tube.od_m for seg in segments if seg.y_end_m > s_m), segments[-1].tube.od_m)
     return member_od
@@ -364,7 +372,7 @@ def _tail_panel(layout: AircraftLayout, surface: PlacedTailSurface, airfoil: Air
     names = [name for _, name in tail_panels(surface)]
     mirror = names[1] if len(names) > 1 else None
     return _Panel(names[0], mirror, panel_planform(surface), airfoil, panel_start_m(layout, surface, settings),
-                  _tail_section(surface), _segments_od(segments), TAIL_HINGE_FRACTION, TAIL_CONTROL_ETA)
+                  _tail_section(surface), member_od_along(segments), TAIL_HINGE_FRACTION, TAIL_CONTROL_ETA)
 
 
 def _relief(parts: Sequence[KitPart], tubes: Sequence[TubePart], settings: FabricationSettings) -> _Relief:
@@ -389,7 +397,7 @@ def _box(lo: tuple[float, float, float], hi: tuple[float, float, float]) -> bd.S
     return bd.Solid.make_box(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], bd.Plane(origin=lo))
 
 
-def _profile_stations(layout: AircraftLayout, x0: float, x1: float) -> list[float]:
+def profile_stations(layout: AircraftLayout, x0: float, x1: float) -> list[float]:
     """x0, the pod profile's breakpoints between, and x1 (the skin is piecewise linear between them)."""
     length = layout.fuselage_length_m
     return [x0, *(f * length for f, _ in FUSELAGE_PROFILE if x0 < f * length < x1), x1]
@@ -402,7 +410,7 @@ def _revolved(points: Sequence[tuple[float, float]]) -> bd.Solid:
 
 
 def _pod_solid(layout: AircraftLayout) -> bd.Solid:
-    xs = _profile_stations(layout, 0.0, layout.fuselage_length_m)
+    xs = profile_stations(layout, 0.0, layout.fuselage_length_m)
     return _revolved([(xs[0], 0.0), *((x, fuselage_radius_at(layout, x)) for x in xs[1:-1]), (xs[-1], 0.0)])
 
 
@@ -446,7 +454,7 @@ def _belly_pad(layout: AircraftLayout, gimbal: PlacedComponent, obstacles: Seque
     if x1 <= x0 + FIT_EPS_M:
         raise KitUnavailable(f"EPP belly pad: the gimbal bay (to x = {x0:.3f} m) reaches past the wing root's "
                              f"trailing edge (x = {x1:.3f} m)")
-    xs, t = _profile_stations(layout, x0, x1), settings.epp_belly_pad_thickness_m
+    xs, t = profile_stations(layout, x0, x1), settings.epp_belly_pad_thickness_m
     skin = [(x, fuselage_radius_at(layout, x)) for x in xs]
     ring = _revolved([*skin, *((x, r + t) for x, r in reversed(skin))])
     half, low = POD_WIDTH_FRACTION * layout.fuselage_diameter_m / 2.0, layout.fuselage_diameter_m / 2.0 + t

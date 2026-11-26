@@ -84,6 +84,7 @@ def test_folding_prop_reaches_the_artifacts_without_a_kit(vtail_g1: tuple[Sizing
                                                           monkeypatch: pytest.MonkeyPatch) -> None:
     real = cad_packer.prop_clearance
     monkeypatch.setattr(cad_packer, "prop_clearance",
-                        lambda layout, gear, launch: replace(real(layout, gear, launch), needs_folding_prop=True))
+                        lambda layout, gear, launch, **kwargs: replace(real(layout, gear, launch, **kwargs),
+                                                                       needs_folding_prop=True))
     cad = _pack_and_export(vtail_g1, tmp_path)
     assert cad.kit_dir is None and cad.needs_folding_prop and cad.prop_strike is None
