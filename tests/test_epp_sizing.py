@@ -51,9 +51,14 @@ def test_epp_wing_mass_is_foam_volume_times_density() -> None:
 
 
 def test_epp_block_mass_is_pad_plus_nose_block() -> None:
-    mass = epp_block_mass_kg(0.8, 0.114, 60.0)
-    assert 0.0 < mass < 0.2
-    assert epp_block_mass_kg(0.8, 0.114, 120.0) == pytest.approx(2.0 * mass)
+    """The blocks are sized by the kit's impact rules (`foam_impact`) and massed at the block density; a heavier
+    aircraft needs at least as much foam."""
+    foam = EppFoam(45.0, 60.0, 0.09, 0.10, 18.0, 8.3, 12.0, wing_airfoil="sd7037", v_stall_takeoff_ms=8.3)
+    mass = epp_block_mass_kg(2.0, 0.8, 0.114, 0.55, foam)
+    assert 0.0 < mass < 0.3
+    assert epp_block_mass_kg(2.0, 0.8, 0.114, 0.55, replace(foam, block_density_kg_m3=120.0)) == pytest.approx(
+        2.0 * mass)
+    assert epp_block_mass_kg(4.0, 0.8, 0.114, 0.55, foam) >= mass
 
 
 def _wing_inputs(mtow: float = 7.1, span: float = 4.25, area: float = 1.5, v_cruise: float = 18.0,

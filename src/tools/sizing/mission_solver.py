@@ -36,7 +36,7 @@ from src.tools.gear import GearGeometry
 from src.tools.propulsion.match_types import MatchContext, PropulsionMatchError
 from src.tools.sizing.epp_mass import EppFoam, SparTubeError, airfoil_thickness_ratio
 from src.tools.sizing.errors import SizingDivergenceError  # re-exported: callers import it from here
-from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME, BoomSet, layout_spec
+from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME, TRACTOR_PROPELLER, BoomSet, layout_spec
 from src.tools.sizing.mass_model import (
     MatchedHardware,
     PropulsionLoads,
@@ -216,7 +216,10 @@ def _epp_foam(design: _Design, mtow: float, aero: AeroState) -> Optional[EppFoam
         design.assumptions.epp_panel_density_kg_m3, design.assumptions.epp_block_density_kg_m3,
         airfoil_thickness_ratio(design.cruise_polar.name), airfoil_thickness_ratio(TAIL_AIRFOIL_NAME),
         v_cruise_ms=design.req.cruise_speed_ms, v_stall_ms=v_stall,
-        v_loiter_ms=loiter_speed(weight, aero, design.cruise_polar.cl_max_3d), wing_airfoil=design.cruise_polar.name)
+        v_loiter_ms=loiter_speed(weight, aero, design.cruise_polar.cl_max_3d), wing_airfoil=design.cruise_polar.name,
+        v_stall_takeoff_ms=math.sqrt(2.0 * weight / (aero.rho_takeoff * aero.geom.wing_area_m2
+                                                     * design.stall_polar.cl_max_3d)),
+        is_pusher=layout_spec(design.req.airframe_layout).propeller != TRACTOR_PROPELLER)
 
 
 def _epp_spar_failure(req: OperationalRequirements, mtow: float, exc: SparTubeError) -> SizingDivergenceError:

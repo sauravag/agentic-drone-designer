@@ -16,14 +16,18 @@ Per foam panel segment (the right-hand panels; the left ones are their mirrors):
   airfoil polar's (`aero_model.airfoil_cm0`), Cm_delta thin-airfoil flap theory on the section (2 pi lift slope,
   `wing_stiffness.flap_derivatives`), the deflections the flight model's surface limits (`control_channels`).
 
-Blocks (block density; controller's calls, flagged estimates), the energy method: the kinetic energy 1/2 m v^2 must
-be absorbed within the stroke over the contact area without exceeding `epp_block_crush_allow_pa`, i.e. the mean
-crush stress E / (A x stroke) is at most the allowable:
-- Belly pad: sink BELLY_SINK_MS at the MTOW, stroke PAD_STROKE_FRACTION of the pad thickness, the area the pad
-  width x the pad length within that stroke at the belly-landing attitude (`belly_landing.pad_contact_length_m`).
-- Nose block: nose-in at the stall speed, stroke NOSE_STROKE_FRACTION of the block's length, over its frontal area
-  (taken as the block's mean section, volume / length: its cuts for the pod and the parts above it are in it).
-Then the belly-landing clearance (`belly_landing.belly_landing_clearance`): the pad touches first.
+Blocks (block density; controller's calls, flagged estimates) by the energy method of `structures.foam_impact`,
+which sizing books with too: the impact energy must be absorbed by crushing foam at no more than
+`epp_block_crush_allow_pa`, so the mean crush stress E / V_crushed (V_crushed the integral of the contact area over
+the stroke) is checked against it. The settings' pad thickness and nose length are minimums, stepped up until these
+pass (to named caps; nothing passing is a readable no-kit naming the block, the cap and the limiting check):
+- Belly pad (`pad_thickness_m`, analytic: its bottom line is the pod profile offset by the thickness): sink
+  BELLY_SINK_MS at the MTOW, stroke PAD_STROKE_FRACTION of the thickness over the round pad's real contact patch at
+  the belly-landing attitude; and the belly-landing clearances taken with the pad crushed by that stroke (the pad
+  touches first; the turret, the propeller tip unless it folds, the tail, the booms and the pod skin aft clear).
+- Nose block (`nose_failure`, run on each built block by `foam_parts.foam_blocks`): nose-in at the stall speed as a
+  true airspeed at the take-off site (`foam_impact.nose_speed_ms`), stroke NOSE_STROKE_FRACTION of the length
+  built, V_crushed the block's own foam in that first stroke (`foam_parts.front_slice_volume_m3`).
 """
 
 import math
@@ -32,17 +36,16 @@ from typing import Callable, Final, Iterable, Mapping, Optional, Sequence
 
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.state import SizingOutput
-from src.tools.aero_cad.belly_landing import (BellyContact, BellyGeometry, Point, belly_landing_clearance,
-                                              pad_contact_length_m)
+from src.tools.aero_cad.belly_landing import BellyContact, BellyGeometry, Point, belly_landing_clearance
 from src.tools.aero_cad.clearance import always_folds_propeller
 from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import (AILERON_CHORD_FRACTION, AILERON_ETA, FUSELAGE_PROFILE, TAIL_AIRFOIL_NAME,
                                        TAIL_CONTROL_CHORD_FRACTION, TAIL_CONTROL_ETA, AircraftLayout,
                                        PlacedTailSurface, fuselage_radius_at)
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
-from src.tools.fabrication.foam_parts import (BELLY_LABEL, NOSE_LABEL, PAYLOAD_NAME, WING_PANEL_NAME,
-                                              channel_diameter_m, member_od_along, panel_spans, profile_stations,
-                                              wing_panel_start_m)
+from src.tools.fabrication.foam_parts import (BELLY_LABEL, NOSE_LABEL, WING_PANEL_NAME, NoseFailure, belly_pad_span_m,
+                                              channel_diameter_m, front_slice_volume_m3, gimbal_of, member_od_along,
+                                              panel_spans, profile_stations, wing_panel_start_m)
 from src.tools.fabrication.kit import FoamPart, KitUnavailable
 from src.tools.fabrication.tubes import (AC_CHORD_FRACTION, ELLIPTIC_LIFT_FACTOR, HALF_WING_FRACTION, SparPlan,
                                          SparSegment, spar_member_at)
@@ -51,21 +54,19 @@ from src.tools.fabrication.wing_stiffness import flap_derivatives
 from src.tools.flight_control.control_channels import (AILERON_MAX_RAD, ELEVATOR_MAX_RAD, RUDDER_MAX_RAD,
                                                        RUDDERVATOR_MAX_RAD)
 from src.tools.sizing.aero_model import air_properties, airfoil_cm0, reynolds_number
+from src.tools.structures.foam_impact import (  # noqa: F401 (BELLY_SINK_MS re-exported for the checks' readers)
+    BELLY_SINK_MS, BLOCK_WIDTH_FRACTION, NOSE_STROKE_FRACTION, PAD_MAX_THICKNESS_M, PAD_STROKE_FRACTION,
+    PAD_THICKNESS_STEP_M, crush_stress_pa, impact_energy_j, nose_speed_ms, pad_crush_stress_pa, stepped_size)
 from src.tools.structures.spar_tube import flight_q_pa, tail_panel_load_n
 from src.units import G0, MM_PER_M
 
-BELLY_SINK_MS: Final[float] = 1.5  # belly-landing sink speed at the MTOW (controller's call, flagged)
-PAD_STROKE_FRACTION: Final[float] = 0.5  # belly pad crush stroke, of its thickness
-NOSE_STROKE_FRACTION: Final[float] = 0.5  # nose block crush stroke, of its length
 SECTION_LIFT_SLOPE_PER_RAD: Final[float] = 2.0 * math.pi  # thin-airfoil section slope for the flap moment
 TAIL_MAX_DEFLECTION_RAD: Final[dict[str, float]] = {"elevator": ELEVATOR_MAX_RAD, "rudder": RUDDER_MAX_RAD,
                                                     "ruddervator": RUDDERVATOR_MAX_RAD}
 DEFAULT_TAIL_DEFLECTION_RAD: Final[float] = max(TAIL_MAX_DEFLECTION_RAD.values())  # an unlisted control: the largest
 STATION_SAMPLES: Final[int] = 200  # crush: stations sampled per segment (ends included); bond: midpoint strips
 PA_PER_MPA: Final[float] = 1e6
-CM2_PER_M2: Final[float] = 1e4
-SEA_LEVEL_M: Final[float] = 0.0
-HALF: Final[float] = 0.5
+CM3_PER_M3: Final[float] = 1e6
 
 SpanFunction = Callable[[float], float]
 
@@ -105,8 +106,12 @@ class PanelLoad:
 
 @dataclass(frozen=True)
 class FoamCheckReport:
+    """Every check, the belly-landing contact with the pad crushed by its stroke, and the block sizes chosen."""
+
     checks: tuple[FoamCheck, ...]
     belly: BellyContact
+    pad_thickness_m: float
+    nose_length_m: float
 
 
 def require(checks: Iterable[FoamCheck]) -> None:
@@ -137,12 +142,12 @@ def bond_length_check(panel: PanelLoad, settings: FabricationSettings) -> FoamCh
     step = (s1 - s0) / STATION_SAMPLES
     lift = torque = area = polar = 0.0
     for k in range(STATION_SAMPLES):
-        s = s0 + (k + HALF) * step
+        s = s0 + (k + 0.5) * step
         d_ch = channel_diameter_m(panel.member_od(s), settings)
         lift += panel.lift_per_span(s) * step
         torque += panel.torque_per_span(s) * step
         area += math.pi * d_ch * step
-        polar += math.pi * d_ch * HALF * d_ch * step
+        polar += math.pi * d_ch * d_ch / 2.0 * step
     value = settings.safety_factor * (lift / area + torque / polar)
     return FoamCheck(panel.part, "bond shear over the bonded length (lift and pitching moment)", value,
                      settings.epp_bond_shear_allow_pa, f" over {s1 - s0:.2f} m of channel")
@@ -156,7 +161,7 @@ def elliptic_lift(total_n: float, semi_span_m: float) -> SpanFunction:
 
 
 def _cm0(airfoil: str, speed_ms: float, chord_m: float) -> float:
-    rho, mu = air_properties(SEA_LEVEL_M)
+    rho, mu = air_properties(0.0)  # sea level
     return airfoil_cm0(airfoil, reynolds_number(rho, speed_ms, chord_m, mu))
 
 
@@ -215,7 +220,7 @@ def _tail_surface_loads(sizing: SizingOutput, layout: AircraftLayout, surface: P
     lift = elliptic_lift(tail_panel_load_n(plan.area_m2 / len(panels), sizing.v_stall_ms, sizing.v_loiter_ms,
                                            settings), plan.semi_span_m)
     q = flight_q_pa(sizing.v_stall_ms, sizing.v_loiter_ms, settings)
-    cm0 = _cm0(TAIL_AIRFOIL_NAME, _speed_ms(sizing), HALF * (plan.root_chord_m + plan.tip_chord_m))
+    cm0 = _cm0(TAIL_AIRFOIL_NAME, _speed_ms(sizing), (plan.root_chord_m + plan.tip_chord_m) / 2.0)
     deflection = TAIL_MAX_DEFLECTION_RAD.get(surface.control, DEFAULT_TAIL_DEFLECTION_RAD)
     control = (TAIL_CONTROL_ETA[0] * plan.semi_span_m, TAIL_CONTROL_ETA[1] * plan.semi_span_m)
     moment = _section_moment(q, plan.chord_at, cm0, TAIL_CONTROL_CHORD_FRACTION, deflection, control)
@@ -234,31 +239,118 @@ def tail_panel_loads(sizing: SizingOutput, layout: AircraftLayout, tail_members:
 
 
 # ------------------------------------------------------------------------------------------ blocks ---
-def _energy_stress_pa(mass_kg: float, speed_ms: float, area_m2: float, stroke_m: float) -> float:
-    return HALF * mass_kg * speed_ms**2 / (area_m2 * stroke_m)
+def _energy_where(stroke_m: float, crushed_m3: float) -> str:
+    return f" over a {stroke_m * MM_PER_M:.1f} mm stroke, {crushed_m3 * CM3_PER_M3:.0f} cm³ crushed"
 
 
-def _energy_where(area_m2: float, stroke_m: float) -> str:
-    return f" over {area_m2 * CM2_PER_M2:.0f} cm² and a {stroke_m * MM_PER_M:.1f} mm stroke"
-
-
-def belly_pad_energy_check(mass_kg: float, pad_line: Sequence[Point], pad_width_m: float, thickness_m: float,
+def belly_pad_energy_check(mass_kg: float, line: Sequence[Point], pad_width_m: float, thickness_m: float,
                            settings: FabricationSettings) -> FoamCheck:
-    """1/2 m BELLY_SINK_MS^2 over the contact patch within the stroke, at the belly-landing attitude."""
-    stroke = PAD_STROKE_FRACTION * thickness_m
-    area = pad_width_m * pad_contact_length_m(pad_line, stroke)
-    return FoamCheck(f"EPP belly pad {BELLY_LABEL}", "belly-landing crush",
-                     _energy_stress_pa(mass_kg, BELLY_SINK_MS, area, stroke), settings.epp_block_crush_allow_pa,
-                     _energy_where(area, stroke))
+    """1/2 m BELLY_SINK_MS^2 over the round pad's crushed volume within the stroke, at the belly-landing attitude."""
+    stress = pad_crush_stress_pa(mass_kg, line, pad_width_m, thickness_m)
+    energy = impact_energy_j(mass_kg, BELLY_SINK_MS)
+    return FoamCheck(f"EPP belly pad {BELLY_LABEL}", "belly-landing crush", stress, settings.epp_block_crush_allow_pa,
+                     _energy_where(PAD_STROKE_FRACTION * thickness_m, energy / stress))
 
 
-def nose_block_energy_check(mass_kg: float, stall_speed_ms: float, frontal_area_m2: float, length_m: float,
+def nose_block_energy_check(mass_kg: float, speed_ms: float, crushed_volume_m3: float, length_m: float,
                             settings: FabricationSettings) -> FoamCheck:
-    """1/2 m V_stall^2 over the frontal area within NOSE_STROKE_FRACTION of the block's length."""
-    stroke = NOSE_STROKE_FRACTION * length_m
+    """1/2 m V^2 over the foam crushed in the first NOSE_STROKE_FRACTION of the block's length."""
     return FoamCheck(f"EPP nose block {NOSE_LABEL}", "nose-in crush at the stall speed",
-                     _energy_stress_pa(mass_kg, stall_speed_ms, frontal_area_m2, stroke),
-                     settings.epp_block_crush_allow_pa, _energy_where(frontal_area_m2, stroke))
+                     crush_stress_pa(impact_energy_j(mass_kg, speed_ms), crushed_volume_m3),
+                     settings.epp_block_crush_allow_pa, _energy_where(NOSE_STROKE_FRACTION * length_m,
+                                                                      crushed_volume_m3))
+
+
+def built_nose_check(sizing: SizingOutput, nose: FoamPart, settings: FabricationSettings) -> FoamCheck:
+    """The nose-in check of a built block: its length as built, its own foam in the first stroke."""
+    length = nose.solid.bounding_box().size.X
+    crushed = front_slice_volume_m3(nose, NOSE_STROKE_FRACTION * length)
+    return nose_block_energy_check(sizing.mtow_kg, nose_speed_ms(sizing.v_stall_takeoff_ms, sizing.v_stall_ms),
+                                   crushed, length, settings)
+
+
+def nose_failure(sizing: SizingOutput, settings: FabricationSettings) -> NoseFailure:
+    """`foam_parts.foam_blocks`'s nose check: the failure message of a built block, None when it holds."""
+    def failure(nose: FoamPart) -> Optional[str]:
+        check = built_nose_check(sizing, nose, settings)
+        return None if check.passes else check.message
+    return failure
+
+
+def pad_line(layout: AircraftLayout, span_m: tuple[float, float], thickness_m: float) -> tuple[Point, ...]:
+    """The belly pad's bottom line (side view): the pod skin's bottom offset by the thickness, fore to aft (the
+    bottom is the pad's outer skin, which the cuts for the components and parts never reach)."""
+    xs = profile_stations(layout, *span_m)
+    return tuple((x, -(fuselage_radius_at(layout, x) + thickness_m)) for x in xs)
+
+
+def _tail_points(surface: PlacedTailSurface) -> list[Point]:
+    """Root and tip, leading and trailing edge, of a tail surface. `dihedral_deg` is the true dihedral (90 for a
+    fin), so a fin's tip is its height above the root, a V-tail's tip rises with sin G and a flat tail's stays."""
+    plan = surface.planform
+    z_tip = plan.z_root_m + plan.semi_span_m * math.sin(math.radians(surface.dihedral_deg))
+    x_tip = plan.x_le_root_m + plan.semi_span_m * math.tan(math.radians(plan.sweep_deg))
+    return [(plan.x_le_root_m, plan.z_root_m), (plan.x_le_root_m + plan.root_chord_m, plan.z_root_m),
+            (x_tip, z_tip), (x_tip + plan.tip_chord_m, z_tip)]
+
+
+def _turret(gimbal: PlacedComponent) -> tuple[Point, ...]:
+    low = gimbal.center_m[2] - gimbal.size_m[2] / 2.0
+    return ((gimbal.x_min, low), (gimbal.x_max, low))
+
+
+def belly_geometry(sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
+                   line: tuple[Point, ...]) -> BellyGeometry:
+    """The side-view strike candidates of the layout (`belly_landing.BellyGeometry`) around the pad line."""
+    length, radius, pad_end = layout.fuselage_length_m, layout.fuselage_diameter_m / 2.0, line[-1][0]
+    pod = [(f * length, -d * radius) for f, d in FUSELAGE_PROFILE if f * length > pad_end] + [(length, 0.0)]
+    booms = [(x, b.z_m - b.diameter_m / 2.0) for b in layout.tail_booms for x in (b.x_start_m, b.x_end_m)]
+    prop = layout.propeller
+    tip: Optional[Point] = (prop.x_m, prop.z_m - prop.diameter_m / 2.0) if prop.diameter_m > 0.0 else None
+    return BellyGeometry(pad=line, turret=_turret(gimbal_of(components)),
+                         tail=tuple(p for s in layout.tail_surfaces for p in _tail_points(s)),
+                         tail_booms=tuple(booms), pod=tuple(pod), prop_tip=tip,
+                         prop_folds=always_folds_propeller(prop, sizing.launch_method, epp_wing=True))
+
+
+@dataclass(frozen=True)
+class PadResult:
+    """The belly pad at one thickness: its line, energy check and crushed-pad contact."""
+
+    thickness_m: float
+    line: tuple[Point, ...]
+    energy: FoamCheck
+    contact: BellyContact
+
+    @property
+    def failure(self) -> Optional[str]:
+        if not self.energy.passes:
+            return self.energy.message
+        return None if self.contact.strike_message is None else f"EPP belly landing: {self.contact.strike_message}"
+
+
+def pad_result(sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
+               thickness_m: float, settings: FabricationSettings) -> PadResult:
+    line = pad_line(layout, belly_pad_span_m(layout, gimbal_of(components)), thickness_m)
+    width = BLOCK_WIDTH_FRACTION * layout.fuselage_diameter_m
+    contact = belly_landing_clearance(belly_geometry(sizing, layout, components, line),
+                                      crush_m=PAD_STROKE_FRACTION * thickness_m)
+    return PadResult(thickness_m, line, belly_pad_energy_check(sizing.mtow_kg, line, width, thickness_m, settings),
+                     contact)
+
+
+def pad_thickness_m(sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
+                    settings: FabricationSettings) -> float:
+    """The thinnest belly pad (stepped from `epp_belly_pad_thickness_m` to PAD_MAX_THICKNESS_M) whose energy check
+    and crushed clearances pass; a readable no-kit naming the limiting check at the cap otherwise."""
+    def passes(t: float) -> bool:
+        return pad_result(sizing, layout, components, t, settings).failure is None
+    thickness = stepped_size(settings.epp_belly_pad_thickness_m, PAD_THICKNESS_STEP_M, PAD_MAX_THICKNESS_M, passes)
+    if thickness is not None:
+        return thickness
+    cap = max(PAD_MAX_THICKNESS_M, settings.epp_belly_pad_thickness_m)
+    failure = pad_result(sizing, layout, components, cap, settings).failure
+    raise KitUnavailable(f"{failure}; no belly pad {BELLY_LABEL} up to the {cap * MM_PER_M:.1f} mm cap passes")
 
 
 def _foam_part(foam: Sequence[FoamPart], label: str) -> FoamPart:
@@ -268,66 +360,27 @@ def _foam_part(foam: Sequence[FoamPart], label: str) -> FoamPart:
     return part
 
 
-def pad_line(layout: AircraftLayout, pad: FoamPart, thickness_m: float) -> tuple[Point, ...]:
-    """The belly pad's bottom line (side view): the pod skin's bottom offset by the pad thickness, fore to aft."""
-    box = pad.solid.bounding_box()
-    xs = profile_stations(layout, box.min.X, box.max.X)
-    return tuple((x, -(fuselage_radius_at(layout, x) + thickness_m)) for x in xs)
-
-
-def _tail_points(surface: PlacedTailSurface) -> list[Point]:
-    """Root and tip, leading and trailing edge, of a tail surface (a fin's tip is above its root)."""
-    plan = surface.planform
-    z_tip = plan.z_root_m + plan.semi_span_m * math.sin(math.radians(surface.dihedral_deg))
-    x_tip = plan.x_le_root_m + plan.semi_span_m * math.tan(math.radians(plan.sweep_deg))
-    return [(plan.x_le_root_m, plan.z_root_m), (plan.x_le_root_m + plan.root_chord_m, plan.z_root_m),
-            (x_tip, z_tip), (x_tip + plan.tip_chord_m, z_tip)]
-
-
-def _turret(components: Sequence[PlacedComponent]) -> tuple[Point, ...]:
-    gimbal = next((c for c in components if c.name == PAYLOAD_NAME), None)
-    if gimbal is None:
-        raise KitUnavailable("EPP belly landing: no gimbal payload placed")
-    low = gimbal.center_m[2] - HALF * gimbal.size_m[2]
-    return ((gimbal.x_min, low), (gimbal.x_max, low))
-
-
-def belly_geometry(sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
-                   line: tuple[Point, ...]) -> BellyGeometry:
-    """The side-view strike candidates of the layout (`belly_landing.BellyGeometry`) around the pad line."""
-    length, radius, pad_end = layout.fuselage_length_m, HALF * layout.fuselage_diameter_m, line[-1][0]
-    pod = [(f * length, -d * radius) for f, d in FUSELAGE_PROFILE if f * length > pad_end] + [(length, 0.0)]
-    booms = [(x, b.z_m - HALF * b.diameter_m) for b in layout.tail_booms for x in (b.x_start_m, b.x_end_m)]
-    prop = layout.propeller
-    tip: Optional[Point] = (prop.x_m, prop.z_m - HALF * prop.diameter_m) if prop.diameter_m > 0.0 else None
-    return BellyGeometry(pad=line, turret=_turret(components),
-                         tail=tuple(p for s in layout.tail_surfaces for p in _tail_points(s)),
-                         tail_booms=tuple(booms), pod=tuple(pod), prop_tip=tip,
-                         prop_folds=always_folds_propeller(prop, sizing.launch_method, epp_wing=True))
-
-
 def foam_check_report(sizing: SizingOutput, layout: AircraftLayout, spar: SparPlan,
                       tail_members: Mapping[str, Sequence[SparSegment]], foam: Sequence[FoamPart],
-                      components: Sequence[PlacedComponent], settings: FabricationSettings) -> FoamCheckReport:
-    """Every foam check of an EPP kit and its belly-landing contact (module docstring)."""
+                      components: Sequence[PlacedComponent], pad_thickness: float,
+                      settings: FabricationSettings) -> FoamCheckReport:
+    """Every foam check of an EPP kit at its pad thickness, and the crushed-pad belly contact (module docstring)."""
     panels = [*wing_panel_loads(sizing, layout, spar, settings),
               *tail_panel_loads(sizing, layout, tail_members, settings)]
-    pad, nose = _foam_part(foam, BELLY_LABEL), _foam_part(foam, NOSE_LABEL)
-    thickness = settings.epp_belly_pad_thickness_m
-    line = pad_line(layout, pad, thickness)
-    nose_length = nose.solid.bounding_box().size.X
+    pad = pad_result(sizing, layout, components, pad_thickness, settings)
+    nose = _foam_part(foam, NOSE_LABEL)
+    _foam_part(foam, BELLY_LABEL)
     checks = (*(panel_crush_check(p, settings) for p in panels), *(bond_length_check(p, settings) for p in panels),
-              belly_pad_energy_check(sizing.mtow_kg, line, pad.root_chord_m, thickness, settings),
-              nose_block_energy_check(sizing.mtow_kg, sizing.v_stall_ms, nose.solid.volume / nose_length, nose_length,
-                                      settings))
-    return FoamCheckReport(checks, belly_landing_clearance(belly_geometry(sizing, layout, components, line)))
+              pad.energy, built_nose_check(sizing, nose, settings))
+    return FoamCheckReport(checks, pad.contact, pad_thickness, nose.solid.bounding_box().size.X)
 
 
 def check_foam(sizing: SizingOutput, layout: AircraftLayout, spar: SparPlan,
                tail_members: Mapping[str, Sequence[SparSegment]], foam: Sequence[FoamPart],
-               components: Sequence[PlacedComponent], settings: FabricationSettings) -> FoamCheckReport:
+               components: Sequence[PlacedComponent], pad_thickness: float,
+               settings: FabricationSettings) -> FoamCheckReport:
     """`foam_check_report`, refused readably (`KitUnavailable`) at the first failing check or belly strike."""
-    report = foam_check_report(sizing, layout, spar, tail_members, foam, components, settings)
+    report = foam_check_report(sizing, layout, spar, tail_members, foam, components, pad_thickness, settings)
     require(report.checks)
     require_belly_contact(report.belly)
     return report

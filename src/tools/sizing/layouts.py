@@ -51,6 +51,7 @@ VTAIL_TAPER_RATIO: Final[float] = 0.6
 VTAIL_PAIR_ASPECT_RATIO: Final[float] = 4.0  # V-tail: tip-to-tip span^2 / total area of both panels (spec band 3-6)
 # Boom-end pusher: axial gap from the tail trailing edge to the boom end, and boom end to propeller hub (motor plus
 # its mount), as fractions of the propeller diameter. The mount length covers every catalog outrunner (<= 0.12 D).
+TRACTOR_PROPELLER: Final[str] = "tractor_nose"  # LayoutSpec.propeller of a nose tractor
 PUSHER_TAIL_GAP_FRACTION: Final[float] = 0.10
 PUSHER_MOTOR_MOUNT_FRACTION: Final[float] = 0.15
 

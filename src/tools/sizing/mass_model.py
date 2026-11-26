@@ -16,7 +16,8 @@ from src.schemas.state import SizingOutput, TailSurface
 from src.tools.gear import GearGeometry, GearInputs, PropellerDisc, gear_mass_kg, landing_gear
 from src.tools.sizing.aero_model import FUSELAGE_WETTED_FACTOR
 from src.tools.sizing.epp_mass import (
-    EppFoam, epp_block_mass_kg, epp_surface_mass_kg, epp_tail_spar_mass_kg, epp_wing_spar_mass_kg, wing_spar_inputs,
+    EppFoam, epp_block_mass_kg, epp_surface_mass_kg, epp_tail_spar_mass_kg, epp_wing_spar_mass_kg, sizing_pad_end_m,
+    wing_spar_inputs,
 )
 from src.tools.sizing.layouts import (
     DEFAULT_WING_STATION,
@@ -280,7 +281,9 @@ def _epp_structure_mass(mtow_kg: float, geom: Geometry, epp: EppFoam) -> dict[st
     return {
         "wing": wing_foam + wing_spar,
         "tail": tail_foam + sum(epp_tail_spar_mass_kg(t, epp) for t in tails),
-        "foam_blocks": epp_block_mass_kg(geom.fuselage_length_m, geom.fuselage_diameter_m, epp.block_density_kg_m3),
+        "foam_blocks": epp_block_mass_kg(
+            mtow_kg, geom.fuselage_length_m, geom.fuselage_diameter_m,
+            sizing_pad_end_m(geom.fuselage_length_m, geom.wing_area_m2, geom.wingspan_m), epp),
     }
 
 

@@ -70,12 +70,15 @@ def airfoil_polar(name: str, reynolds: float) -> AirfoilPolar:
 
 @lru_cache(maxsize=64)
 def airfoil_cm0(name: str, reynolds: float) -> float:
-    """Zero-lift pitching moment about the quarter chord from the same NeuralFoil sweep: C_m interpolated at C_L = 0
-    over the attached range (the sweep up to C_L max, where C_L rises with alpha)."""
+    """Zero-lift pitching moment about the quarter chord from the same NeuralFoil sweep: C_m interpolated linearly
+    across the first sign change of C_L (rising with alpha); a sweep whose C_L never crosses zero is refused."""
     aero: dict = asb.Airfoil(name).get_aero_from_neuralfoil(alpha=ALPHA_SWEEP_DEG, Re=reynolds, mach=POLAR_MACH)
     cl, cm = np.asarray(aero["CL"], dtype=float), np.asarray(aero["CM"], dtype=float)
-    attached = int(np.argmax(cl)) + 1
-    return float(np.interp(0.0, cl[:attached], cm[:attached]))
+    crossing = next((k for k in range(len(cl) - 1) if cl[k] <= 0.0 < cl[k + 1]), None)
+    if crossing is None:
+        raise ValueError(f"the {name} polar at Re {reynolds:.0f} has no zero-lift crossing in its alpha sweep")
+    fraction = -cl[crossing] / (cl[crossing + 1] - cl[crossing])
+    return float(cm[crossing] + fraction * (cm[crossing + 1] - cm[crossing]))
 
 
 def surface_drag_factor(wing_material: str) -> float:

@@ -14,12 +14,17 @@ is its own part. Each wing half has a servo pocket through the panel at the midd
 kit's servo cut-out (a 9 g servo is about as tall as the foam is thick; control hardware sizing is a later feature).
 Left panels are exact y-mirrors of the right ones.
 
-Blocks (block density), from the gimbal bay (the placed payload):
-- Nose block, ahead of the bay for `epp_nose_block_length_m` (at least to the pod's nose tip) and reaching down to
-  the belly pad's line, relieved for the pod: a pusher's is a disc over the pod nose; a tractor's a chin bumper under
-  the motor mount, half the pod's diameter wide, from the axis down.
-- Belly pad, `epp_belly_pad_thickness_m` thick and conformal to the pod skin, half the pod's diameter wide, from the
-  bay's aft end to the wing root's trailing edge.
+Blocks (block density), from the gimbal bay (the placed payload), sized by the impact rules
+(`structures.foam_impact`; the settings' sizes are minimums):
+- Belly pad, `pad_thickness_m` thick (`foam_checks.pad_thickness_m` steps it up from `epp_belly_pad_thickness_m`)
+  and conformal to the pod skin, half the pod's diameter wide, from the bay's aft end to the wing root's trailing
+  edge.
+- Nose block, ahead of the bay (at least to the pod's nose tip) and reaching down to the belly pad's line, relieved
+  for the pod: a pusher's is a disc over the pod nose; a tractor's a chin bumper under the motor mount, half the
+  pod's diameter wide, from the axis down. Its length steps up from `epp_nose_block_length_m` by NOSE_LENGTH_STEP_M,
+  the block rebuilt at each step, until the nose-in check the caller passes holds; the cap is NOSE_MAX_LENGTH_M, and
+  for a tractor also the room under the motor mount (its front no farther forward than the cruise motor's front
+  face: the propeller is ahead of it). None passing is a readable no-kit naming the block and the cap.
 Both blocks are cut clear of the placed components and of every kit part and tube they reach.
 
 Labels: panels `FP-<panel><k>` (`FP-WR1`, `FP-WL2`, `FP-HR1`, `FP-V1`, `FP-VR1`), the control surface cut from that
@@ -46,6 +51,7 @@ from src.tools.aero_cad.layout import (
     fuselage_radius_at,
 )
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
+from src.tools.fabrication.fittings import CRUISE_MOTOR_NAME
 from src.tools.fabrication.kit import FoamKind, FoamPart, KitPart, KitUnavailable, TubePart, part_solid, tube_solid
 from src.tools.fabrication.rib_outline import airfoil_face
 from src.tools.fabrication.tubes import FIT_EPS_M, FOAM_CHANNEL_WALL_M, SparPlan, SparSegment, spar_member_at
@@ -65,10 +71,13 @@ from src.tools.fabrication.wing_parts import (
     tail_panels,
 )
 from src.tools.fabrication.wing_retention import NUT_PLATE_LABELS
+from src.tools.structures.foam_impact import (BLOCK_WIDTH_FRACTION, NOSE_LENGTH_STEP_M, NOSE_MAX_LENGTH_M,
+                                              stepped_size)
 from src.units import MM_PER_M
 
 __all__ = ["FoamPart", "channel_diameter_m", "check_servo_pocket", "foam_blocks", "foam_panels", "member_od_along",
-           "panel_spans", "profile_stations", "servo_pocket_web_m", "wing_panel_start_m"]
+           "panel_spans", "profile_stations", "servo_pocket_web_m", "wing_panel_start_m", "belly_pad_span_m",
+           "front_slice_volume_m3", "gimbal_of", "nose_length_cap_m"]
 
 HINGE_BEVEL_DEG: Final[float] = 45.0  # control-surface underside bevel from the hinge line (deflection room)
 CUT_MARGIN_M: Final[float] = 0.010  # cutting solids reach this far past the faces they must cut through
@@ -77,7 +86,6 @@ PIECE_EPS_M3: Final[float] = 1e-9  # a boolean sliver below this volume is not a
 PLANE_TOL_M: Final[float] = 1e-7  # an end face lies on its section plane to this tolerance
 CHANNEL_ROLES: Final[frozenset[str]] = frozenset({"spar", "pin", "tail_spar"})  # tubes that run through the foam
 ROOT_FITTING_LABELS: Final[frozenset[str]] = frozenset({ROOT_PIN_BOSS_LABEL, "WL-PD", *NUT_PLATE_LABELS.values()})
-POD_WIDTH_FRACTION: Final[float] = 0.5  # belly pad and chin bumper width, of the pod diameter (sizing's allowance)
 PAYLOAD_NAME: Final[str] = "payload"
 NOSE_LABEL: Final[str] = "FB-NOSE"
 WING_PANEL_NAME: Final[str] = "WR"  # the right wing panel (its mirror is "WL")
@@ -414,7 +422,7 @@ def _pod_solid(layout: AircraftLayout) -> bd.Solid:
     return _revolved([(xs[0], 0.0), *((x, fuselage_radius_at(layout, x)) for x in xs[1:-1]), (xs[-1], 0.0)])
 
 
-def _gimbal(components: Sequence[PlacedComponent]) -> PlacedComponent:
+def gimbal_of(components: Sequence[PlacedComponent]) -> PlacedComponent:
     gimbal = next((c for c in components if c.name == PAYLOAD_NAME), None)
     if gimbal is None:
         raise KitUnavailable("EPP foam blocks: no gimbal payload placed to fit the nose block and belly pad to")
@@ -428,58 +436,111 @@ def _block(label: str, kind: FoamKind, solid: bd.Solid, density_kg_m3: float) ->
                     channel_od_m=0.0)
 
 
-def _nose_envelope(layout: AircraftLayout, x0: float, x1: float, settings: FabricationSettings) -> bd.Solid:
+NoseFailure = Callable[[FoamPart], Optional[str]]  # a built nose block's check: the failure message, None if it holds
+
+
+def _nose_envelope(layout: AircraftLayout, x0: float, x1: float, pad_thickness_m: float) -> bd.Solid:
     """A pusher's disc over the pod nose, a tractor's chin bumper under the motor mount (module docstring), both
     reaching down to the belly pad's line."""
-    low = layout.fuselage_diameter_m / 2.0 + settings.epp_belly_pad_thickness_m
+    low = layout.fuselage_diameter_m / 2.0 + pad_thickness_m
     if layout.propeller.is_pusher:
         return bd.Solid.make_cylinder(low, x1 - x0, bd.Plane(origin=(x0, 0.0, 0.0), z_dir=(1.0, 0.0, 0.0)))
-    half = POD_WIDTH_FRACTION * layout.fuselage_diameter_m / 2.0
+    half = BLOCK_WIDTH_FRACTION * layout.fuselage_diameter_m / 2.0
     return _box((x0, -half, -low), (x1, half, 0.0))
 
 
-def _nose_block(layout: AircraftLayout, gimbal: PlacedComponent, obstacles: Sequence[bd.Solid], pod: bd.Solid,
-                density_kg_m3: float, settings: FabricationSettings) -> FoamPart:
-    """From `epp_nose_block_length_m` ahead of the gimbal bay (or the pod's nose tip, x = 0, when that is farther
-    forward: a long pod's bay starts well aft of the tip, which the block must still cover) to the bay."""
-    x1 = gimbal.x_min
-    envelope = _nose_envelope(layout, min(x1 - settings.epp_nose_block_length_m, 0.0), x1, settings)
-    cutters = [pod, *(s for s in obstacles if _boxes_overlap(envelope, s))]
+@dataclass(frozen=True)
+class _BlockSite:
+    """What the blocks are fitted to and cut clear of."""
+
+    gimbal: PlacedComponent
+    obstacles: tuple[bd.Solid, ...]
+    pod: bd.Solid
+
+
+def _nose_block(layout: AircraftLayout, site: _BlockSite, length_m: float, pad_thickness_m: float,
+                density_kg_m3: float) -> FoamPart:
+    """From `length_m` ahead of the gimbal bay (or the pod's nose tip, x = 0, when that is farther forward: a long
+    pod's bay starts well aft of the tip, which the block must still cover) to the bay."""
+    x1 = site.gimbal.x_min
+    envelope = _nose_envelope(layout, min(x1 - length_m, 0.0), x1, pad_thickness_m)
+    cutters = [site.pod, *(s for s in site.obstacles if _boxes_overlap(envelope, s))]
     return _block(NOSE_LABEL, "nose_block", _one_solid(envelope.cut(*cutters), NOSE_LABEL), density_kg_m3)
 
 
-def _belly_pad(layout: AircraftLayout, gimbal: PlacedComponent, obstacles: Sequence[bd.Solid], density_kg_m3: float,
-               settings: FabricationSettings) -> FoamPart:
+def nose_length_cap_m(layout: AircraftLayout, gimbal: PlacedComponent,
+                      components: Sequence[PlacedComponent]) -> float:
+    """The longest nose block: NOSE_MAX_LENGTH_M, and for a tractor no farther forward than the cruise motor's front
+    face (the chin bumper sits under the motor mount; the propeller is ahead of the motor)."""
+    motor = next((c for c in components if c.name == CRUISE_MOTOR_NAME), None)
+    if layout.propeller.is_pusher or motor is None:
+        return NOSE_MAX_LENGTH_M
+    return min(NOSE_MAX_LENGTH_M, gimbal.x_min - motor.x_min)
+
+
+def _sized_nose_block(layout: AircraftLayout, components: Sequence[PlacedComponent], site: _BlockSite,
+                      pad_thickness_m: float, density_kg_m3: float, nose_failure: NoseFailure,
+                      settings: FabricationSettings) -> FoamPart:
+    """The shortest nose block (stepped from the settings' minimum to the cap) whose nose-in check holds."""
+    cap = nose_length_cap_m(layout, site.gimbal, components)
+    built: dict[float, FoamPart] = {}
+
+    def holds(length_m: float) -> bool:
+        built[length_m] = _nose_block(layout, site, length_m, pad_thickness_m, density_kg_m3)
+        return nose_failure(built[length_m]) is None
+    length = stepped_size(settings.epp_nose_block_length_m, NOSE_LENGTH_STEP_M, cap, holds)
+    if length is not None:
+        return built[length]
+    longest = built[max(built)]
+    raise KitUnavailable(f"{nose_failure(longest)}; no nose block up to the {cap * MM_PER_M:.0f} mm cap holds "
+                         f"(built {longest.span_m * MM_PER_M:.0f} mm long)")
+
+
+def front_slice_volume_m3(block: FoamPart, depth_m: float) -> float:
+    """Foam in the block's first `depth_m` from its front face (what a nose-in crush of that depth crushes)."""
+    box = block.solid.bounding_box()
+    slab = _box((box.min.X, box.min.Y - CUT_MARGIN_M, box.min.Z - CUT_MARGIN_M),
+                (box.min.X + depth_m, box.max.Y + CUT_MARGIN_M, box.max.Z + CUT_MARGIN_M))
+    return sum(s.volume for s in _solids(block.solid.intersect(slab)))
+
+
+def belly_pad_span_m(layout: AircraftLayout, gimbal: PlacedComponent) -> tuple[float, float]:
+    """The pad's x range: the gimbal bay's aft end to the wing root's trailing edge."""
     x0, x1 = gimbal.x_max, layout.wing.x_le_root_m + layout.wing.root_chord_m
     if x1 <= x0 + FIT_EPS_M:
         raise KitUnavailable(f"EPP belly pad: the gimbal bay (to x = {x0:.3f} m) reaches past the wing root's "
                              f"trailing edge (x = {x1:.3f} m)")
-    xs, t = profile_stations(layout, x0, x1), settings.epp_belly_pad_thickness_m
+    return x0, x1
+
+
+def _belly_pad(layout: AircraftLayout, site: _BlockSite, pad_thickness_m: float, density_kg_m3: float) -> FoamPart:
+    x0, x1 = belly_pad_span_m(layout, site.gimbal)
+    xs, t = profile_stations(layout, x0, x1), pad_thickness_m
     skin = [(x, fuselage_radius_at(layout, x)) for x in xs]
     ring = _revolved([*skin, *((x, r + t) for x, r in reversed(skin))])
-    half, low = POD_WIDTH_FRACTION * layout.fuselage_diameter_m / 2.0, layout.fuselage_diameter_m / 2.0 + t
+    half, low = BLOCK_WIDTH_FRACTION * layout.fuselage_diameter_m / 2.0, layout.fuselage_diameter_m / 2.0 + t
     keep = _box((x0 - CUT_MARGIN_M, -half, -low - CUT_MARGIN_M), (x1 + CUT_MARGIN_M, half, 0.0))
     pad = _one_solid(ring.intersect(keep), BELLY_LABEL)
-    cutters = [s for s in obstacles if _boxes_overlap(pad, s)]
+    cutters = [s for s in site.obstacles if _boxes_overlap(pad, s)]
     return _block(BELLY_LABEL, "belly_pad", _one_solid(pad.cut(*cutters), BELLY_LABEL) if cutters else pad,
                   density_kg_m3)
 
 
 def _obstacles(components: Sequence[PlacedComponent], parts: Sequence[KitPart], tubes: Sequence[TubePart],
-               gimbal: PlacedComponent, settings: FabricationSettings) -> list[bd.Solid]:
+               gimbal: PlacedComponent, settings: FabricationSettings) -> tuple[bd.Solid, ...]:
     """Every solid a block must keep out of: the placed components (bar the gimbal it is fitted to) and the kit's ply
     parts and tubes (a tractor's motor plate sits right above the chin bumper)."""
-    return [*(c.solid() for c in components if c is not gimbal), *(part_solid(p, settings) for p in parts),
-            *(tube_solid(t) for t in tubes)]
+    return (*(c.solid() for c in components if c is not gimbal), *(part_solid(p, settings) for p in parts),
+            *(tube_solid(t) for t in tubes))
 
 
 def foam_blocks(layout: AircraftLayout, components: Sequence[PlacedComponent], parts: Sequence[KitPart],
-                tubes: Sequence[TubePart], density_kg_m3: float,
-                settings: FabricationSettings) -> tuple[FoamPart, FoamPart]:
+                tubes: Sequence[TubePart], density_kg_m3: float, settings: FabricationSettings,
+                pad_thickness_m: float, nose_failure: NoseFailure) -> tuple[FoamPart, FoamPart]:
     """The nose block and the belly pad (module docstring), fitted to the placed gimbal payload and cut clear of the
-    components and the kit's parts and tubes."""
-    gimbal = _gimbal(components)
-    obstacles = _obstacles(components, parts, tubes, gimbal, settings)
-    pod = _pod_solid(layout)
-    return (_nose_block(layout, gimbal, obstacles, pod, density_kg_m3, settings),
-            _belly_pad(layout, gimbal, obstacles, density_kg_m3, settings))
+    components and the kit's parts and tubes: the pad at `pad_thickness_m`, the nose block the shortest whose
+    `nose_failure` check holds."""
+    gimbal = gimbal_of(components)
+    site = _BlockSite(gimbal, _obstacles(components, parts, tubes, gimbal, settings), _pod_solid(layout))
+    return (_sized_nose_block(layout, components, site, pad_thickness_m, density_kg_m3, nose_failure, settings),
+            _belly_pad(layout, site, pad_thickness_m, density_kg_m3))

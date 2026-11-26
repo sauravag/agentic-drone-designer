@@ -15,6 +15,8 @@ from src.tools.gear import PROP_TIP_CLEARANCE_FRACTION, ROTATION_ANGLE_DEG, Gear
 
 BELLY_LANDING_PITCH_DEG: Final[float] = 5.0  # nose-up attitude of a gearless aircraft touching down on its belly
 HAND_LAUNCH: Final[str] = "hand"
+VERTICAL_LAUNCH: Final[str] = "vertical"
+RUNWAY_LAUNCH: Final[str] = "runway"
 
 
 @dataclass(frozen=True)
@@ -66,9 +68,9 @@ def _ground_m(prop: PropellerStation, gear: GearGeometry, launch: str) -> Option
         return None
     main: GearContact = _main_contact(gear)
     tip_z: float = prop.z_m - prop.diameter_m / 2
-    if launch == "vertical":
+    if launch == VERTICAL_LAUNCH:
         return tip_z - main.z_m
-    if launch != "runway":
+    if launch != RUNWAY_LAUNCH:
         raise ValueError(f"no ground-clearance rule for a {launch!r} launch with a {gear.kind!r} gear")
     theta: float = math.radians(ROTATION_ANGLE_DEG)
     return (tip_z - main.z_m) * math.cos(theta) - (prop.x_m - main.x_m) * math.sin(theta)

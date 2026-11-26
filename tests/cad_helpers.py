@@ -1,7 +1,8 @@
 """Plain helpers shared by the CAD and fabrication tests (no fixtures here; those live in conftest.py)."""
 
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable, Optional
 
 import build123d as bd
 
@@ -71,3 +72,53 @@ def tube_solid(tube: TubePart) -> bd.Solid:
     if tube.tube.id_m <= 0.0:
         return outer
     return outer.cut(bd.Solid.make_cylinder(tube.tube.id_m / 2.0, tube.length_m, plane)).solids()[0]
+
+
+# ------------------------------------------------------------------------------------- EPP examples ---
+# The EPP example mission (user decision 2026-11-26; Task 7 names it): the G1 hand launch with 0.5 kg for 1 h.
+EPP_LIGHT_MISSION = {"payload_mass_kg": 0.5, "endurance_hours": 1.0}
+
+
+@dataclass(frozen=True)
+class EppCase:
+    """An EPP example built as the kit builds it, foam checks live: `kit` is None and `refusal` says why when the kit
+    is refused (the tractor example's nose block, Task 5)."""
+
+    sizing: Any
+    bom: Any
+    layout: Any
+    placed: tuple
+    kit: Optional[Any]
+    refusal: Optional[str] = None
+
+
+def epp_requirements(layout_name: str, **overrides: Any) -> Any:
+    from src.schemas.requirements import EPP_WING, OperationalRequirements  # noqa: PLC0415
+    from src.ui.examples import G1_HAND_LAUNCH  # noqa: PLC0415
+
+    return OperationalRequirements.model_validate({**G1_HAND_LAUNCH.model_dump(), "wing_material": EPP_WING,
+                                                   "airframe_layout": layout_name, **EPP_LIGHT_MISSION, **overrides})
+
+
+def epp_case(catalog: Path, layout_name: str, settings: FabricationSettings) -> EppCase:
+    """The EPP example on `layout_name`: sized, its BOM, the pod as built, the payload, motor and a test battery
+    placed, and its kit (or the kit's refusal)."""
+    from src.tools.aero_cad.airfoil_geometry import load_airfoil  # noqa: PLC0415
+    from src.tools.database.matcher import select_bom  # noqa: PLC0415
+    from src.tools.fabrication.build_kit import build_kit  # noqa: PLC0415
+    from src.tools.fabrication.fuselage_parts import socket_axis_m  # noqa: PLC0415
+    from src.tools.fabrication.kit import KitUnavailable  # noqa: PLC0415
+    from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: PLC0415
+    from tests.test_fabrication_fuselage import _test_battery  # noqa: PLC0415 (that module imports this one)
+
+    req = epp_requirements(layout_name)
+    sizing = size_aircraft(req)
+    bom = select_bom(catalog, component_needs(sizing, req))
+    layout = _fitted_layout(sizing, bom, with_propeller=True)  # the pod as built (widened for the components)
+    battery = _test_battery(layout).at_x(socket_axis_m(layout, 0.0)[0])
+    placed = (components.payload(bom, layout), components.cruise_motor(bom, layout), battery)
+    try:
+        return EppCase(sizing, bom, layout, placed, build_kit(sizing, layout, load_airfoil(layout.airfoil), placed,
+                                                              settings))
+    except KitUnavailable as exc:
+        return EppCase(sizing, bom, layout, placed, None, str(exc))

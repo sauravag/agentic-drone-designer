@@ -7,8 +7,15 @@ imports nothing from `fabrication` (ruling E1: the kit calls it). The attitude i
 unless it folds, the tail surfaces, the tail booms and the pod skin outside the pad) must sit at or above the pad's
 lowest point. A folded propeller counts as clear (spec 6.1, controller's call).
 
-The contact patch: the length of the pad's bottom line (projected on x) lying within the crush stroke of its lowest
-point at that attitude. The line is piecewise linear, so the length is exact per segment.
+The clearances are taken with the pad crushed by `crush_m` (its assumed stroke): the ground plane then sits that much
+above the pad's first contact, so a part that only clears the uncrushed pad strikes.
+
+The contact patch: the length of the pad's bottom line (along body x) lying within the crush of its lowest point at
+that attitude (exact per segment: the line is piecewise linear), and its area with the pad's round section: the pad
+is conformal to the pod, so at each station its bottom is a circle of radius R = -z (the line's depth below the
+axis), and a crush p there flattens a chord 2 sqrt(R^2 - (R - p')^2) wide (p' = p / cos(attitude), the crush
+normal to the section), capped at the pad's own width. The pad's bottom is its outer skin: the internal cuts for the
+components and kit parts do not reach it, so the line is the pod profile offset by the thickness.
 """
 
 import math
@@ -62,8 +69,8 @@ class BellyContact:
         if self.struck is None:
             return None
         depth = -dict(self.clearances)[self.struck]
-        return (f"{self.struck} strikes before the belly pad ({depth * MM_PER_M:.0f} mm below the pad's first contact "
-                f"at {self.attitude_deg:.0f}° nose-up)")
+        return (f"{self.struck} strikes before the belly pad ({depth * MM_PER_M:.1f} mm below the crushed pad's "
+                f"contact at {self.attitude_deg:.0f}° nose-up)")
 
 
 def _heights(points: Sequence[Point], pitch_rad: float) -> list[float]:
@@ -77,12 +84,14 @@ def _candidates(geometry: BellyGeometry) -> tuple[tuple[str, tuple[Point, ...]],
     return tuple((name, points) for name, points in named if points)
 
 
-def belly_landing_clearance(geometry: BellyGeometry, attitude_deg: float = BELLY_ATTITUDE_DEG) -> BellyContact:
-    """Which part touches down first at `attitude_deg` nose-up: the pad (struck None) or the lowest other part."""
+def belly_landing_clearance(geometry: BellyGeometry, crush_m: float = 0.0,
+                            attitude_deg: float = BELLY_ATTITUDE_DEG) -> BellyContact:
+    """Which part touches down first at `attitude_deg` nose-up with the pad crushed by `crush_m`: the pad (struck
+    None) or the lowest other part. Clearances are above the crushed pad's contact plane."""
     if not geometry.pad:
         raise ValueError("a belly landing needs the belly pad's bottom line")
     pitch = math.radians(attitude_deg)
-    pad_low = min(_heights(geometry.pad, pitch))
+    pad_low = min(_heights(geometry.pad, pitch)) + crush_m
     clearances = tuple((name, min(_heights(points, pitch)) - pad_low) for name, points in _candidates(geometry))
     strikes = [(gap, name) for name, gap in clearances if gap < 0.0]
     return BellyContact(pad_lowest_m=pad_low, clearances=clearances, struck=min(strikes)[1] if strikes else None,
@@ -108,3 +117,39 @@ def pad_contact_length_m(pad: Sequence[Point], stroke_m: float, attitude_deg: fl
     heights = _heights(pad, pitch)
     limit = min(heights) + stroke_m
     return sum(_within(pad[k][0], heights[k], pad[k + 1][0], heights[k + 1], limit) for k in range(len(pad) - 1))
+
+
+PATCH_SAMPLES_PER_SEGMENT: Final[int] = 40  # midpoint strips along each segment of the pad line
+CRUSH_SAMPLES: Final[int] = 40  # midpoint steps of the crush integral
+
+
+def _chord_width_m(radius_m: float, crush_m: float, max_width_m: float) -> float:
+    """Width of a circle of `radius_m` flattened by `crush_m`, capped at `max_width_m`."""
+    if crush_m <= 0.0:
+        return 0.0
+    depth = min(crush_m, radius_m)
+    return min(2.0 * math.sqrt(radius_m**2 - (radius_m - depth) ** 2), max_width_m)
+
+
+def pad_patch_area_m2(pad: Sequence[Point], width_m: float, crush_m: float,
+                      attitude_deg: float = BELLY_ATTITUDE_DEG) -> float:
+    """Contact area of the round-section pad crushed by `crush_m` (module docstring), capped at `width_m`."""
+    pitch = math.radians(attitude_deg)
+    limit = min(_heights(pad, pitch)) + crush_m
+    area = 0.0
+    for (x0, z0), (x1, z1) in zip(pad[:-1], pad[1:]):
+        dx = (x1 - x0) / PATCH_SAMPLES_PER_SEGMENT
+        for k in range(PATCH_SAMPLES_PER_SEGMENT):
+            f = (k + 0.5) / PATCH_SAMPLES_PER_SEGMENT
+            x, z = x0 + f * (x1 - x0), z0 + f * (z1 - z0)
+            normal = (limit - pitched_height_m(x, z, pitch)) / math.cos(pitch)
+            area += _chord_width_m(-z, normal, width_m) * dx
+    return area
+
+
+def pad_crushed_volume_m3(pad: Sequence[Point], width_m: float, stroke_m: float,
+                          attitude_deg: float = BELLY_ATTITUDE_DEG) -> float:
+    """Integral of the contact area over the crush from 0 to `stroke_m`: the foam volume crushed (the energy the pad
+    absorbs at a crush stress sigma is sigma times this)."""
+    step = stroke_m / CRUSH_SAMPLES
+    return sum(pad_patch_area_m2(pad, width_m, (k + 0.5) * step, attitude_deg) for k in range(CRUSH_SAMPLES)) * step

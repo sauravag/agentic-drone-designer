@@ -37,6 +37,7 @@ from src.tools.fabrication.tubes import (KitUnavailable, SparPlan, SparSegment, 
 from src.tools.fabrication.wing_parts import PIN_CHORD_FRACTION, SERVO_PLATE_LABELS, socket_axis_m
 from src.tools.sizing.epp_mass import EppFoam, airfoil_thickness_ratio, tail_panel_inputs, wing_spar_inputs
 from src.tools.sizing.errors import SparTubeError
+from src.tools.sizing.layouts import TRACTOR_PROPELLER, layout_spec
 from src.tools.structures.spar_tube import WingSparInputs, epp_tail_spar, epp_wing_spar, wing_spar_mass_kg
 from src.units import MM_PER_M
 
@@ -108,7 +109,8 @@ def kit_epp_foam(sizing: SizingOutput) -> EppFoam:
                              f"{RERUN_HINT}")
     return EppFoam(panel, block, airfoil_thickness_ratio(sizing.airfoil), airfoil_thickness_ratio(TAIL_AIRFOIL_NAME),
                    v_cruise_ms=sizing.v_cruise_ms, v_stall_ms=sizing.v_stall_ms, v_loiter_ms=sizing.v_loiter_ms,
-                   wing_airfoil=sizing.airfoil)
+                   wing_airfoil=sizing.airfoil, v_stall_takeoff_ms=sizing.v_stall_takeoff_ms,
+                   is_pusher=layout_spec(sizing.airframe_layout).propeller != TRACTOR_PROPELLER)
 
 
 def epp_tail_spars(sizing: SizingOutput, settings: FabricationSettings) -> TailSparMembers:
@@ -135,11 +137,16 @@ def epp_foam(sizing: SizingOutput, layout: AircraftLayout, airfoils: tuple[Airfo
              tubes: Sequence[TubePart], components: Sequence[PlacedComponent],
              settings: FabricationSettings) -> tuple[FoamPart, ...]:
     """The foam parts of an EPP kit: panels and control surfaces at the panel density, nose block and belly pad at
-    the block density (the densities sizing used). `airfoils` are the wing's and the tail's; `tail_members` the tail
-    spars `epp_tail_spars` gave (the ones the kit placed). The foam checks (spec 6.6: channel crush, bonded length,
+    the block density (the densities sizing used), the pad thickness and nose length stepped up from the settings'
+    minimums until their impact checks pass (`foam_checks.pad_thickness_m`, `foam_checks.nose_failure`). `airfoils`
+    are the wing's and the tail's; `tail_members` the tail spars `epp_tail_spars` gave (the ones the kit placed). The
+    foam checks (spec 6.6: channel crush, bonded length,
     belly pad and nose block energy, belly-landing clearance) run on them: the first failure is a readable no-kit."""
     foam = kit_epp_foam(sizing)
     panels = foam_panels(layout, *airfoils, spar, tail_members, parts, tubes, foam.panel_density_kg_m3, settings)
-    parts_out = (*panels, *foam_blocks(layout, components, parts, tubes, foam.block_density_kg_m3, settings))
-    foam_checks.check_foam(sizing, layout, spar, tail_members, parts_out, components, settings)
+    thickness = foam_checks.pad_thickness_m(sizing, layout, components, settings)
+    blocks = foam_blocks(layout, components, parts, tubes, foam.block_density_kg_m3, settings, thickness,
+                         foam_checks.nose_failure(sizing, settings))
+    parts_out = (*panels, *blocks)
+    foam_checks.check_foam(sizing, layout, spar, tail_members, parts_out, components, thickness, settings)
     return parts_out

@@ -5,35 +5,38 @@ stringer or D-box share. Foam volume per unit planform area is `FOAM_VOLUME_FACT
 6.1: the section area of a thin cambered airfoil is about 0.68 of the t x c rectangle). The spar tubes come from the
 SAME selection the kit uses (`structures.spar_tube`: strength + tube-alone stiffness for the wing, strength for the
 tails), with the fabrication default stock and carbon properties. The belly pad and nose block (60 kg/m^3 blocks)
-are small and booked as one `foam_blocks` item, so the kit's as-built mass can agree with the sizing mass (the
-as-built vs sizing gate, `pipeline.MASS_CONVERGENCE_TOLERANCE`).
+are booked as one `foam_blocks` item, sized with the kit's own impact rules (`structures.foam_impact`: the default
+pad thickness and nose length are minimums, stepped up until the belly-landing and nose-in checks pass) on sizing's
+analytic pod, so the kit's as-built mass can agree with the sizing mass (the as-built vs sizing gate,
+`pipeline.MASS_CONVERGENCE_TOLERANCE`).
 """
 
-import math
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Optional
 
 import aerosandbox as asb
 
-from src.schemas.fabrication import (DEFAULT_EPP_BELLY_PAD_THICKNESS_M, DEFAULT_EPP_NOSE_BLOCK_LENGTH_M,
-                                     DEFAULT_FABRICATION, FabricationSettings)
+from src.schemas.fabrication import (DEFAULT_EPP_BELLY_PAD_THICKNESS_M, DEFAULT_EPP_BLOCK_CRUSH_ALLOW_PA,
+                                     DEFAULT_EPP_NOSE_BLOCK_LENGTH_M, DEFAULT_FABRICATION, FabricationSettings)
 from src.schemas.state import TailSurface
 from src.tools.sizing.errors import SparTubeError
-from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME, WING_TAPER_RATIO, WING_Z_FRACTION, trapezoid_root_chord_m
+from src.tools.sizing.layouts import (DEFAULT_WING_STATION, TAIL_AIRFOIL_NAME, WING_TAPER_RATIO, WING_Z_FRACTION,
+                                      trapezoid_root_chord_m)
+from src.tools.structures.foam_impact import (BELLY_PAD_LENGTH_FRACTION, BLOCK_WIDTH_FRACTION, nose_frontal_area_m2,
+                                              nose_speed_ms, sizing_nose_length_m, sizing_pad_thickness_m)
 
 if TYPE_CHECKING:  # the spar selection imports the kit's tube checks (and so the CAD stack): loaded lazily below
     from src.tools.structures.spar_tube import TailPanelInputs, WingSparInputs
 
 FOAM_VOLUME_FACTOR: Final[float] = 0.68  # airfoil section area / (t x c)
 
-# Block sizes, matching the fabrication defaults (`epp_belly_pad_thickness_m` 15 mm, `epp_nose_block_length_m`
-# 40 mm); sizing cannot see FabricationSettings. The pad runs under the pod from the gimbal bay to the wing
-# trailing edge (about half its length) at half its diameter wide; the nose block is the pod's frontal disc.
-BELLY_PAD_THICKNESS_M: Final[float] = DEFAULT_EPP_BELLY_PAD_THICKNESS_M
-BELLY_PAD_LENGTH_FRACTION: Final[float] = 0.5  # of the fuselage length
-BELLY_PAD_WIDTH_FRACTION: Final[float] = 0.5  # of the fuselage diameter
-NOSE_BLOCK_LENGTH_M: Final[float] = DEFAULT_EPP_NOSE_BLOCK_LENGTH_M
+# Block minimums and allowable, the fabrication defaults (sizing cannot see FabricationSettings): pad 15 mm, nose
+# 40 mm, block crush 0.30 MPa. The pad runs under the pod to the wing root's trailing edge (estimated at the default
+# wing station) for about half the pod, BLOCK_WIDTH_FRACTION of its diameter wide.
+BELLY_PAD_MIN_THICKNESS_M: Final[float] = DEFAULT_EPP_BELLY_PAD_THICKNESS_M
+NOSE_BLOCK_MIN_LENGTH_M: Final[float] = DEFAULT_EPP_NOSE_BLOCK_LENGTH_M
+BLOCK_CRUSH_ALLOW_PA: Final[float] = DEFAULT_EPP_BLOCK_CRUSH_ALLOW_PA
 POD_WIDEST_RADIUS_FRACTION: Final[float] = 0.5  # the wing station sits on the pod's constant section: r = D / 2
 TAIL_PANELS_MIRRORED: Final[int] = 2  # an H-tail or V-tail has two panels, a fin one
 
@@ -53,6 +56,8 @@ class EppFoam:
     v_loiter_ms: float
     wing_airfoil: str
     tail_airfoil: str = TAIL_AIRFOIL_NAME
+    v_stall_takeoff_ms: Optional[float] = None  # the stall true airspeed at the take-off site (the nose-in speed)
+    is_pusher: bool = False  # the nose block's shape: a pusher's nose cap, a tractor's chin bumper
 
 
 @lru_cache(maxsize=64)
@@ -66,12 +71,38 @@ def epp_surface_mass_kg(area_m2: float, mean_chord_m: float, thickness_ratio: fl
     return FOAM_VOLUME_FACTOR * thickness_ratio * mean_chord_m * area_m2 * density_kg_m3
 
 
-def epp_block_mass_kg(fuselage_length_m: float, fuselage_diameter_m: float, density_kg_m3: float) -> float:
-    """Belly pad plus nose block mass [kg] on a pod of this size."""
-    pad: float = (BELLY_PAD_LENGTH_FRACTION * fuselage_length_m * BELLY_PAD_WIDTH_FRACTION * fuselage_diameter_m
-                  * BELLY_PAD_THICKNESS_M)
-    nose: float = math.pi / 4.0 * fuselage_diameter_m**2 * NOSE_BLOCK_LENGTH_M
-    return (pad + nose) * density_kg_m3
+@dataclass(frozen=True)
+class BlockSizes:
+    pad_thickness_m: float
+    nose_length_m: float
+
+
+def sizing_pad_end_m(fuselage_length_m: float, wing_area_m2: float, wingspan_m: float) -> float:
+    """Where sizing puts the belly pad's aft end: the wing root's trailing edge at the default wing station."""
+    return DEFAULT_WING_STATION * fuselage_length_m + trapezoid_root_chord_m(wing_area_m2, wingspan_m,
+                                                                             WING_TAPER_RATIO)
+
+
+def epp_block_sizes(mtow_kg: float, fuselage_length_m: float, fuselage_diameter_m: float, pad_end_m: float,
+                    foam: EppFoam) -> BlockSizes:
+    """Belly pad thickness, then nose block length (it reaches down to the pad line), by the kit's impact rules."""
+    thickness = sizing_pad_thickness_m(mtow_kg, fuselage_length_m, fuselage_diameter_m, pad_end_m,
+                                       BELLY_PAD_MIN_THICKNESS_M, BLOCK_CRUSH_ALLOW_PA)
+    speed = nose_speed_ms(foam.v_stall_takeoff_ms, foam.v_stall_ms)
+    nose = sizing_nose_length_m(mtow_kg, speed, fuselage_diameter_m, thickness, foam.is_pusher,
+                                NOSE_BLOCK_MIN_LENGTH_M, BLOCK_CRUSH_ALLOW_PA)
+    return BlockSizes(thickness, nose)
+
+
+def epp_block_mass_kg(mtow_kg: float, fuselage_length_m: float, fuselage_diameter_m: float, pad_end_m: float,
+                      foam: EppFoam) -> float:
+    """Belly pad plus nose block mass [kg] on a pod of this size, the blocks sized by `epp_block_sizes`."""
+    sizes = epp_block_sizes(mtow_kg, fuselage_length_m, fuselage_diameter_m, pad_end_m, foam)
+    pad: float = (BELLY_PAD_LENGTH_FRACTION * fuselage_length_m * BLOCK_WIDTH_FRACTION * fuselage_diameter_m
+                  * sizes.pad_thickness_m)
+    nose: float = (nose_frontal_area_m2(fuselage_diameter_m, sizes.pad_thickness_m, foam.is_pusher)
+                   * sizes.nose_length_m)
+    return (pad + nose) * foam.block_density_kg_m3
 
 
 def wing_spar_inputs(mtow_kg: float, wing_area_m2: float, wingspan_m: float, aspect_ratio: float,
@@ -126,5 +157,6 @@ def epp_tail_spar_mass_kg(surface: TailSurface, foam: EppFoam,
     return panels * tail_spar_mass_kg(epp_tail_spar(tail_panel_inputs(surface, foam, settings), settings), settings)
 
 
-__all__ = ["EppFoam", "SparTubeError", "airfoil_thickness_ratio", "epp_block_mass_kg", "epp_surface_mass_kg",
+__all__ = ["BlockSizes", "EppFoam", "SparTubeError", "airfoil_thickness_ratio", "epp_block_mass_kg", "epp_block_sizes",
+           "epp_surface_mass_kg", "sizing_pad_end_m",
            "epp_tail_spar_mass_kg", "epp_wing_spar_mass_kg", "tail_panel_inputs", "wing_spar_inputs"]

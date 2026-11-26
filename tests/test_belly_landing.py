@@ -8,7 +8,7 @@ from dataclasses import replace
 import pytest
 
 from src.tools.aero_cad.belly_landing import (BELLY_ATTITUDE_DEG, BellyGeometry, belly_landing_clearance,
-                                              pad_contact_length_m)
+                                              pad_contact_length_m, pad_patch_area_m2)
 from src.tools.aero_cad.clearance import BELLY_LANDING_PITCH_DEG, always_folds_propeller
 from src.tools.aero_cad.layout import PropellerStation
 
@@ -78,3 +78,22 @@ def test_contact_length_within_the_stroke_on_a_flat_pad() -> None:
     expected = stroke / math.sin(math.radians(BELLY_ATTITUDE_DEG))  # aft end first; pad length along body x
     assert pad_contact_length_m(pad, stroke) == pytest.approx(expected)
     assert pad_contact_length_m(pad, 1.0) == pytest.approx(0.38)  # capped by the pad's own length
+
+
+def test_clearances_are_taken_with_the_pad_crushed() -> None:
+    """A part that only just clears the uncrushed pad strikes once the pad crushes by its stroke."""
+    geometry = replace(_geometry(0.015), pod=((0.65, POD_BOTTOM_M),))
+    uncrushed = belly_landing_clearance(geometry)
+    gap = dict(uncrushed.clearances)["pod skin aft of the belly pad"]
+    assert uncrushed.pad_touches_first and gap > 0.0
+    crushed = belly_landing_clearance(geometry, crush_m=gap + 1e-3)
+    assert crushed.struck == "pod skin aft of the belly pad"
+    assert dict(crushed.clearances)["pod skin aft of the belly pad"] == pytest.approx(-1e-3)
+
+
+def test_round_pad_patch_is_a_chord_of_its_section() -> None:
+    """On a level pad (attitude 0) every station crushes by the same depth: the patch is the chord width x length."""
+    pad, radius, crush = ((0.0, -0.1), (0.4, -0.1)), 0.1, 0.004
+    chord = 2.0 * math.sqrt(radius**2 - (radius - crush) ** 2)
+    assert pad_patch_area_m2(pad, 1.0, crush, attitude_deg=0.0) == pytest.approx(chord * 0.4, rel=1e-6)
+    assert pad_patch_area_m2(pad, 0.02, crush, attitude_deg=0.0) == pytest.approx(0.02 * 0.4)  # width cap
