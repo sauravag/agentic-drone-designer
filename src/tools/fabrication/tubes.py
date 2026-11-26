@@ -34,6 +34,9 @@ if TYPE_CHECKING:  # wing_stiffness imports this module
     from src.tools.fabrication.wing_stiffness import WingStiffness
 
 MIN_WEB_M: Final[float] = 0.002  # wood left above and below the spar tube
+# EPP left above and below a foam core's spar channel (estimate, flagged: the wood web's 2 mm; the foam faces are
+# taped over, and no bending or torsion is credited to the foam either way).
+FOAM_CHANNEL_WALL_M: Final[float] = 0.002
 FIT_EPS_M: Final[float] = 1e-9  # float tolerance on diameter comparisons
 RATIO_EPS: Final[float] = 1e-9  # float tolerance on the interaction ratio's limit of 1
 HALF_WING_FRACTION: Final[float] = 0.5  # one wing carries half the weight
@@ -478,6 +481,12 @@ def usable_depth_m(local_thickness_m: float, settings: FabricationSettings) -> f
     return local_thickness_m - 2.0 * MIN_WEB_M - settings.fit_clearance_m
 
 
+def foam_channel_depth_m(local_thickness_m: float, settings: FabricationSettings) -> float:
+    """Room for a spar tube in a foam core's channel (EPP): the foam walls above and below and the fit clearance
+    reserved. No rib, so no wood web and no oblique-hole growth."""
+    return local_thickness_m - 2.0 * FOAM_CHANNEL_WALL_M - settings.fit_clearance_m
+
+
 def _unavailable_at(y_m: float) -> KitUnavailable:
     return KitUnavailable(f"no stock tube fits the wing at y = {y_m:.3f} m")
 
@@ -501,7 +510,7 @@ def _step_down(
     return None
 
 
-def _pick_socket(root: TubeStock, moment_nm: float, settings: FabricationSettings) -> TubeStock:
+def pick_socket(root: TubeStock, moment_nm: float, settings: FabricationSettings) -> TubeStock:
     """The lightest stock tube that sleeves the root member and carries the centreline moment."""
     for tube in settings.tubes:
         sleeves = tube.id_m >= root.od_m - FIT_EPS_M and tube.id_m - root.od_m <= settings.fit_clearance_m + FIT_EPS_M
@@ -513,7 +522,7 @@ def _pick_socket(root: TubeStock, moment_nm: float, settings: FabricationSetting
     )
 
 
-def _check_insertion(insertion_m: float, root: TubeStock, settings: FabricationSettings) -> None:
+def check_insertion(insertion_m: float, root: TubeStock, settings: FabricationSettings) -> None:
     """The spar root must reach far enough into the socket (skin to centreline) to carry its moment."""
     needed = settings.min_insertion_diameters * root.od_m
     if insertion_m < needed - FIT_EPS_M:
@@ -535,8 +544,9 @@ def depth_limit_m(depth_at: Callable[[float], float], od_m: float, inboard_m: fl
     return lo
 
 
-def _members(root: TubeStock, joint_m: float, semi_span_m: float, depth_at: Callable[[float], float],
-             cases: Callable[[float], tuple[LoadCase, ...]], settings: FabricationSettings) -> tuple[SparSegment, ...]:
+def telescoping_members(root: TubeStock, joint_m: float, semi_span_m: float, depth_at: Callable[[float], float],
+                        cases: Callable[[float], tuple[LoadCase, ...]],
+                        settings: FabricationSettings) -> tuple[SparSegment, ...]:
     """Telescoping members from the joint to the tip: step down wherever the depth stops admitting the current tube,
     to the tube that passes the load cases at the step."""
     segments: list[SparSegment] = []
@@ -588,10 +598,10 @@ def plan_spar(
     if root is None:
         raise _unavailable_at(joint_m)
 
-    segments = _members(root, joint_m, semi_span_m, depth_at, cases, settings)
+    segments = telescoping_members(root, joint_m, semi_span_m, depth_at, cases, settings)
     # The socket carries the bending moment "as above" (flight vs the balanced hover reaction) at the centreline.
     centre_moment = max(m for m, _ in load_cases(mtow_kg, semi_span_m, ROOT_SPAN_M, boom_y_m, None, settings))
-    socket = _pick_socket(root, centre_moment, settings)
-    _check_insertion(joint_m, root, settings)
+    socket = pick_socket(root, centre_moment, settings)
+    check_insertion(joint_m, root, settings)
     # The socket spans the fuselage only; each spar root plugs in from the skin to the centreline.
     return SparPlan(segments, socket, joint_m, joint_m, centre_moment, pin)

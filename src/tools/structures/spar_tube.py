@@ -1,39 +1,75 @@
-"""The EPP spar tube: ONE selection shared by sizing (mass) and the laser-cut/foam kit.
+"""The EPP spar: ONE selection shared by sizing (mass) and the foam kit, so both use the same tubes by construction.
 
-Foam carries no bending or torsion (spec 6.5), so the carbon tube alone must pass strength, tip deflection (R44) and
-aileron reversal (R43). The wing tube is the smallest stock tube, from the strength-sized pick upward (stock sorted
-by OD, then lighter), that passes all three; tail spars are strength-sized as the kit does (R35).
+Foam carries no bending or torsion (spec 6.5), so the carbon spar alone must pass strength (R24/R25: flight bending
+and the aerodynamic torque, R30), tip deflection (R44) and aileron reversal (R43); there is no D-box. The spar must
+also fit the foam: at every station its OD is at most the foam channel depth (`tubes.foam_channel_depth_m` of the
+airfoil's thickness at the spar station). Where a uniform tube does not fit the thinning outer panel, the spar
+telescopes down (the kit's own `tubes.telescoping_members` rule: step where the depth stops admitting the member, to
+the largest nesting tube that carries the loads there), and the stiffness checks run on the stepped spar. The wing
+spar is the first such spar, by root tube from the smallest stock up, that passes them all. Tail spars are
+strength-sized (R35) with the same depth bound.
 
-The formulas are the kit's own (`fabrication.tubes` strength checks, `fabrication.wing_stiffness` R43/R44); this
-module only drives them over the stock, so it sits beside sizing and fabrication and both import it.
+The formulas are the kit's own (`fabrication.tubes`, `fabrication.wing_stiffness`); this module only drives them,
+so it sits beside sizing and fabrication and both import it. Signatures take plain numbers, not a `SizingOutput` or
+a layout, because sizing calls them inside its MTOW loop.
 
-Signatures take plain numbers, not a `SizingOutput` or a layout, because sizing calls them inside its MTOW loop.
-Simplifications (Task 3 may refine them when it wires the kit): the wing tube is uniform from the joint to the tip
-(no step-down) and its strength case is flight bending only (no aero torque, no lift booms: EPP is hand-launched
-fixed-wing); the socket is one stock tube over the fuselage width; tail spars run the whole panel from the
-fuselage axis.
+Simplifications: no lift booms (EPP is hand-launched fixed-wing); the socket is one stock tube over the fuselage
+width; tail spars run each panel from its root line (the fuselage axis in sizing).
 """
-import math
-from dataclasses import dataclass
-from typing import Final
+from dataclasses import dataclass, replace
+from functools import lru_cache
+from typing import Callable, Final, Iterator, Optional, Sequence
+
+import aerosandbox as asb
 
 from src.schemas.fabrication import FabricationSettings, TubeStock
+from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.tubes import (
     DYNAMIC_PRESSURE_FACTOR, FIT_EPS_M, NOMINAL_PIN, RATIO_EPS, ROOT_SPAN_M, SEA_LEVEL_DENSITY_KG_M3, TAIL_CL_MAX,
-    KitUnavailable, SparPlan, SparSegment, elliptic_root_moment_nm, load_cases, manoeuvre_dynamic_pressure_pa,
-    smallest_passing, tube_ratio,
+    KitUnavailable, LoadCase, SparPlan, SparSegment, SparTorsion, aero_torque_nm, elliptic_root_moment_nm,
+    foam_channel_depth_m, load_cases, manoeuvre_dynamic_pressure_pa, pick_socket, telescoping_members, tube_ratio,
 )
 from src.tools.fabrication.wing_stiffness import WingStiffness, failures_text, wing_stiffness
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import WING_TAPER_RATIO
 
-UNBOUNDED_DEPTH_M: Final[float] = math.inf  # sizing does not know the rib depth: any stock OD may be chosen
+DepthAt = Callable[[float], float]
+CasesAt = Callable[[float], tuple[LoadCase, ...]]
+MM_PER_M: Final[float] = 1e3
+PANELS: Final[int] = 2  # a wing has two panels, each with its own spar members and socket tube
+
+
+@lru_cache(maxsize=64)
+def spar_station_thickness_ratio(airfoil_name: str) -> float:
+    """The airfoil's thickness at the spar's chord station, over the chord: the foam the spar channel is cut in."""
+    return float(asb.Airfoil(airfoil_name).local_thickness(SPAR_CHORD_STATION))
+
+
+def flight_q_pa(v_stall_ms: float, v_loiter_ms: float, settings: FabricationSettings) -> float:
+    """q_max for flight torsion and tail loads (`tubes.flight_dynamic_pressure_pa`, without a SizingOutput): the
+    manoeuvre pressure at V_A = V_stall sqrt(n_limit) or the loiter pressure, whichever is larger (R30)."""
+    loiter = DYNAMIC_PRESSURE_FACTOR * SEA_LEVEL_DENSITY_KG_M3 * v_loiter_ms**2
+    return max(manoeuvre_dynamic_pressure_pa(v_stall_ms, settings), loiter)
+
+
+def foam_depth_at(thickness_ratio: float, chord_at: DepthAt, settings: FabricationSettings) -> DepthAt:
+    """Foam channel depth at a span station: `foam_channel_depth_m` of thickness ratio x local chord."""
+    def depth(y_m: float) -> float:
+        return foam_channel_depth_m(thickness_ratio * chord_at(y_m), settings)
+    return depth
+
+
+def _taper_chord(root_chord_m: float, taper_ratio: float, semi_span_m: float, y_m: float) -> float:
+    frac = min(abs(y_m) / semi_span_m, 1.0)
+    return root_chord_m * (1.0 + (taper_ratio - 1.0) * frac)
 
 
 @dataclass(frozen=True)
 class WingSparInputs:
-    """The wing facts the tube selection needs (all SI): `joint_y_m` is where the spar meets the fuselage skin,
-    `aspect_ratio` and `v_cruise_ms` feed the reversal check. The planform is a straight taper of `taper_ratio`."""
+    """The wing facts the spar selection needs (all SI): `joint_y_m` is where the spar meets the fuselage skin,
+    `aspect_ratio` and `v_cruise_ms` feed the reversal check, `spar_thickness_ratio` (airfoil thickness at the spar
+    station / chord) bounds the tube by the foam, `flight_q_pa` sets the aerodynamic torque (R30). The planform is a
+    straight taper of `taper_ratio`."""
 
     mtow_kg: float
     semi_span_m: float
@@ -41,92 +77,180 @@ class WingSparInputs:
     root_chord_m: float
     aspect_ratio: float
     v_cruise_ms: float
+    spar_thickness_ratio: float
+    flight_q_pa: float
     taper_ratio: float = WING_TAPER_RATIO
 
     def chord_at(self, y_m: float) -> float:
-        frac = min(abs(y_m) / self.semi_span_m, 1.0)
-        return self.root_chord_m * (1.0 + (self.taper_ratio - 1.0) * frac)
+        return _taper_chord(self.root_chord_m, self.taper_ratio, self.semi_span_m, y_m)
+
+
+def panel_tube_volume_m3(segments: Sequence[SparSegment], root_start_m: float, settings: FabricationSettings) -> float:
+    """Carbon volume of one panel's spar members as the kit cuts them: the root member from `root_start_m` (the
+    centreline for a wing, inside its socket) to its step, each outer member over its segment plus its R18 overlap
+    of min_insertion_diameters x OD into the member inboard."""
+    root, *outer = segments
+    volume = root.tube.area_m2 * (root.y_end_m - root_start_m)
+    for seg in outer:
+        volume += seg.tube.area_m2 * (seg.y_end_m - seg.y_start_m + settings.min_insertion_diameters * seg.tube.od_m)
+    return volume
+
+
+def wing_spar_mass_kg(plan: SparPlan, settings: FabricationSettings) -> float:
+    """Both panels' spar members (from the centreline) plus both socket tubes (centreline to the skin joint)."""
+    per_panel = (panel_tube_volume_m3(plan.segments, ROOT_SPAN_M, settings)
+                 + plan.socket.area_m2 * (plan.joint_y_m - ROOT_SPAN_M))
+    return PANELS * per_panel * settings.carbon_density_kg_m3
 
 
 @dataclass(frozen=True)
 class WingSpar:
-    """The chosen wing tube with its stiffness report (tube alone, no D-box)."""
+    """The chosen wing spar (`plan`: members, socket, the tube-alone stiffness report, no D-box; the pin is nominal,
+    the kit sizes it from `root_torque_nm` at its own arm, R31)."""
 
-    tube: TubeStock
-    stiffness: WingStiffness
-    panel_length_m: float  # one panel, joint to tip
+    plan: SparPlan
+    root_torque_nm: float
 
-    def tube_mass_kg(self, settings: FabricationSettings) -> float:
-        """Both panels' tubes (the socket is separate)."""
-        return 2.0 * self.tube.area_m2 * self.panel_length_m * settings.carbon_density_kg_m3
+    @property
+    def stiffness(self) -> WingStiffness:
+        if self.plan.stiffness is None:
+            raise ValueError("an EPP wing spar always carries its stiffness report")
+        return self.plan.stiffness
 
-
-def _single_member(tube: TubeStock, wing: WingSparInputs) -> SparPlan:
-    """The kit's spar plan type carrying one uniform tube (what `wing_stiffness` reads)."""
-    return SparPlan((SparSegment(tube, wing.joint_y_m, wing.semi_span_m),), tube, wing.joint_y_m, wing.joint_y_m,
-                    0.0, NOMINAL_PIN)
+    def mass_kg(self, settings: FabricationSettings) -> float:
+        return wing_spar_mass_kg(self.plan, settings)
 
 
-def _stock(settings: FabricationSettings) -> list[TubeStock]:
-    return sorted(settings.tubes, key=lambda t: (t.od_m, t.area_m2))
+def _stock(settings: FabricationSettings, with_rods: bool = False) -> list[TubeStock]:
+    rods = tuple(TubeStock(od_m=r, id_m=0.0) for r in settings.rods_m) if with_rods else ()
+    return sorted((*settings.tubes, *rods), key=lambda t: (t.od_m, t.area_m2))
+
+
+def _roots(stock: Sequence[TubeStock], root_m: float, depth: DepthAt, cases: CasesAt,
+           settings: FabricationSettings) -> list[TubeStock]:
+    """Stock tubes that fit the root depth and carry the root load cases, smallest first."""
+    root_depth, root_cases = depth(root_m), cases(root_m)
+    return [t for t in stock if t.od_m <= root_depth + FIT_EPS_M
+            and tube_ratio(t, root_cases, settings) <= 1.0 + RATIO_EPS]
+
+
+def _telescoping_spars(roots: Sequence[TubeStock], root_m: float, semi_span_m: float, depth: DepthAt,
+                       cases: CasesAt, settings: FabricationSettings) -> Iterator[tuple[SparSegment, ...]]:
+    """Each root tube's telescoping spar to the tip, skipping roots that cannot step down to fit the foam."""
+    for root in roots:
+        try:
+            yield telescoping_members(root, root_m, semi_span_m, depth, cases, settings)
+        except KitUnavailable:
+            continue
+
+
+def _wing_torsion(wing: WingSparInputs, settings: FabricationSettings) -> SparTorsion:
+    def flight(y_m: float) -> float:
+        return aero_torque_nm(wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.flight_q_pa, y_m, settings)
+    return SparTorsion(flight, hover_torque_nm=0.0, hover_thrust_n=0.0)
+
+
+def _checked_plan(segments: tuple[SparSegment, ...], wing: WingSparInputs) -> SparPlan:
+    """A plan `wing_stiffness` can read (it uses the members and the joint only; the socket is set afterwards)."""
+    return SparPlan(segments, segments[0].tube, wing.joint_y_m, wing.joint_y_m, 0.0, NOMINAL_PIN)
+
+
+def _stiffness(plan: SparPlan, wing: WingSparInputs, settings: FabricationSettings) -> WingStiffness:
+    return wing_stiffness(plan, None, False, wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.aspect_ratio,
+                          wing.v_cruise_ms, settings)
+
+
+def _wing_failure(roots: Sequence[TubeStock], last: Optional[WingStiffness], wing: WingSparInputs,
+                  depth: DepthAt) -> str:
+    """Why no wing spar works, naming the check (strength in the foam, the depth to the tip, or stiffness)."""
+    if not roots:
+        return (f"no stock tube carries the wing bending and torsion (R24/R25) within the "
+                f"{depth(wing.joint_y_m) * MM_PER_M:.1f} mm foam depth at the wing root")
+    if last is None:
+        return (f"no telescoping stock spar steps down to fit the {depth(wing.semi_span_m) * MM_PER_M:.1f} mm foam "
+                f"depth at the wing tip")
+    return f"even the largest stock spar that fits the foam is too flexible: {failures_text(last)}"
+
+
+def _centre_moment_nm(wing: WingSparInputs, settings: FabricationSettings) -> float:
+    return max(m for m, _ in load_cases(wing.mtow_kg, wing.semi_span_m, ROOT_SPAN_M, None, None, settings))
 
 
 def epp_wing_spar(wing: WingSparInputs, settings: FabricationSettings) -> WingSpar:
-    """Smallest stock tube whose strength (R24/R25 flight bending at the joint) AND tube-alone stiffness (R44 tip
-    deflection <= 5 % of the semi-span at 1 g, R43 reversal > 1.15 x V_NE) pass. Raises `SparTubeError` naming the
-    failing check of the largest tube when none does."""
+    """The first spar, by root tube from the smallest stock up (OD, then lighter), that fits the foam depth to the
+    tip (telescoping down where needed), carries the flight bending and torque at every member's root (R24/R25) and
+    passes R44 (tip deflection <= 5 % semi-span at 1 g) and R43 (reversal > 1.15 V_NE) with the tubes alone. Raises
+    `SparTubeError` naming the failing check when none does."""
     if wing.semi_span_m <= wing.joint_y_m + FIT_EPS_M:
         raise SparTubeError(f"the wing's semi-span ({wing.semi_span_m:.3f} m) does not reach past the fuselage "
                             f"joint (y = {wing.joint_y_m:.3f} m)")
-    cases = load_cases(wing.mtow_kg, wing.semi_span_m, wing.joint_y_m, None, None, settings)
-    last_report: WingStiffness | None = None
-    strong_enough = False
-    for tube in _stock(settings):
-        if tube_ratio(tube, cases, settings) > 1.0 + RATIO_EPS:
-            continue
-        strong_enough = True
-        report = wing_stiffness(_single_member(tube, wing), None, False, wing.mtow_kg, wing.semi_span_m,
-                                wing.chord_at, wing.aspect_ratio, wing.v_cruise_ms, settings)
-        last_report = report
-        if report.passes:
-            return WingSpar(tube, report, wing.semi_span_m - wing.joint_y_m)
-    if not strong_enough:
-        raise SparTubeError("no stock tube carries the wing bending load (R24/R25)")
-    assert last_report is not None
-    raise SparTubeError(f"even the largest stock tube is too flexible for the foam wing: {failures_text(last_report)}")
+    torsion = _wing_torsion(wing, settings)
+
+    def cases(y_m: float) -> tuple[LoadCase, ...]:
+        return load_cases(wing.mtow_kg, wing.semi_span_m, y_m, None, torsion, settings)
+
+    depth = foam_depth_at(wing.spar_thickness_ratio, wing.chord_at, settings)
+    roots = _roots(_stock(settings), wing.joint_y_m, depth, cases, settings)
+    last: Optional[WingStiffness] = None
+    for segments in _telescoping_spars(roots, wing.joint_y_m, wing.semi_span_m, depth, cases, settings):
+        plan = _checked_plan(segments, wing)
+        last = _stiffness(plan, wing, settings)
+        if last.passes:
+            socket = socket_tube(wing, segments[0].tube, settings)
+            return WingSpar(replace(plan, socket=socket, centre_moment_nm=_centre_moment_nm(wing, settings),
+                                    stiffness=last, dbox=False), torsion.flight_torque_at(wing.joint_y_m))
+    raise SparTubeError(_wing_failure(roots, last, wing, depth))
 
 
 def socket_tube(wing: WingSparInputs, spar_tube: TubeStock, settings: FabricationSettings) -> TubeStock:
-    """The fuselage socket: the lightest stock tube sleeving the spar tube (`tubes._pick_socket`'s rule) and carrying
-    the centreline flight moment."""
-    from src.tools.fabrication.tubes import _pick_socket  # noqa: PLC0415 (the kit's own rule, kept in one place)
-
-    centre = max(m for m, _ in load_cases(wing.mtow_kg, wing.semi_span_m, ROOT_SPAN_M, None, None, settings))
+    """The fuselage socket: the lightest stock tube sleeving the root spar tube and carrying the centreline flight
+    moment (`tubes.pick_socket`, the kit's own rule)."""
     try:
-        return _pick_socket(spar_tube, centre, settings)
+        return pick_socket(spar_tube, _centre_moment_nm(wing, settings), settings)
     except KitUnavailable as exc:
         raise SparTubeError(str(exc)) from exc
 
 
-def socket_mass_kg(wing: WingSparInputs, spar_tube: TubeStock, settings: FabricationSettings) -> float:
-    """Socket tube mass: it spans the fuselage between the two joints (length 2 x joint y)."""
-    socket = socket_tube(wing, spar_tube, settings)
-    return socket.area_m2 * 2.0 * wing.joint_y_m * settings.carbon_density_kg_m3
-
-
 def tail_panel_load_n(panel_area_m2: float, v_stall_ms: float, v_loiter_ms: float,
                       settings: FabricationSettings) -> float:
-    """R35 load of one tail panel: q_max x S_panel x CL_max, q_max the larger of the manoeuvre pressure at
-    V_A = V_stall sqrt(n_limit) and the loiter pressure (`tubes.flight_dynamic_pressure_pa`, without a SizingOutput)."""
-    loiter = DYNAMIC_PRESSURE_FACTOR * SEA_LEVEL_DENSITY_KG_M3 * v_loiter_ms**2
-    return max(manoeuvre_dynamic_pressure_pa(v_stall_ms, settings), loiter) * panel_area_m2 * TAIL_CL_MAX
+    """R35 load of one tail panel: q_max x S_panel x CL_max (`flight_q_pa`)."""
+    return flight_q_pa(v_stall_ms, v_loiter_ms, settings) * panel_area_m2 * TAIL_CL_MAX
 
 
-def epp_tail_spar_tube(panel_load_n: float, panel_semi_span_m: float, settings: FabricationSettings) -> TubeStock:
-    """R35: the smallest stock tube or rod carrying one tail panel's limit load `panel_load_n` (q_max S_panel CL_max,
-    elliptic over `panel_semi_span_m`) at the panel root, as `wing_parts.tail_spar_tubes` sizes it."""
-    moment = elliptic_root_moment_nm(panel_load_n, panel_semi_span_m, 0.0)
-    tube = smallest_passing(((moment, 0.0),), UNBOUNDED_DEPTH_M, settings)
-    if tube is None:
-        raise SparTubeError(f"no stock tube or rod carries the tail panel load ({moment:.1f} N·m)")
-    return tube
+@dataclass(frozen=True)
+class TailPanelInputs:
+    """One tail panel (SI): its R35 limit load (elliptic over the panel), length from its root line, root chord,
+    taper and the tail airfoil's thickness at the spar station / chord."""
+
+    load_n: float
+    semi_span_m: float
+    root_chord_m: float
+    taper_ratio: float
+    spar_thickness_ratio: float
+
+    def chord_at(self, s_m: float) -> float:
+        return _taper_chord(self.root_chord_m, self.taper_ratio, self.semi_span_m, s_m)
+
+
+def epp_tail_spar(panel: TailPanelInputs, settings: FabricationSettings) -> tuple[SparSegment, ...]:
+    """R35 with the foam bound: the smallest stock tube or rod carrying the panel's elliptic root moment that fits
+    the foam at the root and telescopes down to fit it to the tip, each member carrying the moment at its root."""
+    def cases(s_m: float) -> tuple[LoadCase, ...]:
+        return ((elliptic_root_moment_nm(panel.load_n, panel.semi_span_m, s_m), 0.0),)
+
+    depth = foam_depth_at(panel.spar_thickness_ratio, panel.chord_at, settings)
+    roots = _roots(_stock(settings, with_rods=True), 0.0, depth, cases, settings)
+    spar = next(_telescoping_spars(roots, 0.0, panel.semi_span_m, depth, cases, settings), None)
+    if spar is not None:
+        return spar
+    moment = cases(0.0)[0][0]
+    if not roots:
+        raise SparTubeError(f"no stock tube or rod carries the tail panel load ({moment:.1f} N·m) within the "
+                            f"{depth(0.0) * MM_PER_M:.1f} mm foam depth at the tail root")
+    raise SparTubeError(f"no telescoping stock tail spar steps down to fit the "
+                        f"{depth(panel.semi_span_m) * MM_PER_M:.1f} mm foam depth at the tail panel tip")
+
+
+def tail_spar_mass_kg(segments: Sequence[SparSegment], settings: FabricationSettings) -> float:
+    """One tail panel's spar members as cut (`panel_tube_volume_m3` from the panel root)."""
+    return panel_tube_volume_m3(segments, segments[0].y_start_m, settings) * settings.carbon_density_kg_m3

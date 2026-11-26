@@ -216,7 +216,19 @@ def _epp_foam(design: _Design, mtow: float, aero: AeroState) -> Optional[EppFoam
         design.assumptions.epp_panel_density_kg_m3, design.assumptions.epp_block_density_kg_m3,
         airfoil_thickness_ratio(design.cruise_polar.name), airfoil_thickness_ratio(TAIL_AIRFOIL_NAME),
         v_cruise_ms=design.req.cruise_speed_ms, v_stall_ms=v_stall,
-        v_loiter_ms=loiter_speed(weight, aero, design.cruise_polar.cl_max_3d))
+        v_loiter_ms=loiter_speed(weight, aero, design.cruise_polar.cl_max_3d), wing_airfoil=design.cruise_polar.name)
+
+
+def _epp_spar_failure(req: OperationalRequirements, mtow: float, exc: SparTubeError) -> SizingDivergenceError:
+    """No stock spar works at the MTOW the search reached. For a hand launch above its mass limit, say that the
+    design does not close within the limit (the search only went past it looking for a root)."""
+    limits: Optional[HandLaunchLimits] = hand_launch_limits(req) if resolved_launch_method(req) == "hand" else None
+    if limits is not None and mtow > limits.max_mtow_kg:
+        return SizingDivergenceError(
+            f"EPP foam wing does not close within the {limits.max_mtow_kg:g} kg hand-launch limit: the foam wing, "
+            f"tail and carbon spar grow faster with MTOW than the lift they add, and the mass search climbed to "
+            f"{mtow:.1f} kg, where no stock spar works either ({exc})")
+    return SizingDivergenceError(f"EPP foam wing does not close: at {mtow:.1f} kg no stock spar works ({exc})")
 
 
 def _evaluate(mtow: float, design: _Design) -> _Evaluation:
@@ -244,9 +256,7 @@ def _evaluate(mtow: float, design: _Design) -> _Evaluation:
         breakdown: dict[str, float] = empty_mass_breakdown(mtow, aero.geom, design.airframe, loads, avionics, booms,
                                                            gear, _epp_foam(design, mtow, aero))
     except SparTubeError as exc:  # no stock tube gives a passing foam-wing spar: the design cannot be built
-        raise SizingDivergenceError(
-            f"EPP foam wing does not close: at {mtow:.1f} kg no stock spar tube works ({exc}); the foam wing, tail "
-            f"and carbon spar grow faster with MTOW than the lift they add") from exc
+        raise _epp_spar_failure(req, mtow, exc) from exc
     empty: float = sum(breakdown.values())
     return _Evaluation(
         mtow_in=mtow, mtow_out=empty + req.payload_mass_kg + storage.battery_mass_kg + storage.fuel_mass_kg,

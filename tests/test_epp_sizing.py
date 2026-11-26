@@ -3,6 +3,7 @@
 import importlib.util
 import math
 import sys
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -14,14 +15,14 @@ from src.tools.fabrication.wing_stiffness import wing_stiffness
 from src.tools.sizing import aero_model
 from src.tools.sizing.aero_model import (EPP_SURFACE_DRAG_FACTOR, MISC_DRAG_FACTOR, parasite_drag_coefficient,
                                          surface_drag_factor, with_surface_drag_factor)
-from src.tools.sizing.epp_mass import (FOAM_VOLUME_FACTOR, airfoil_thickness_ratio, epp_block_mass_kg,
+from src.tools.sizing.epp_mass import (FOAM_VOLUME_FACTOR, EppFoam, airfoil_thickness_ratio, epp_block_mass_kg,
                                        epp_surface_mass_kg, epp_tail_spar_mass_kg, epp_wing_spar_mass_kg,
-                                       wing_spar_inputs)
+                                       tail_panel_inputs, wing_spar_inputs)
 from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME
 from src.tools.sizing.mission_solver import size_aircraft
-from src.tools.structures.spar_tube import (SparTubeError, _single_member, epp_tail_spar_tube, epp_wing_spar,
-                                            socket_mass_kg)
+from src.tools.structures.spar_tube import (SparTubeError, TailPanelInputs, epp_tail_spar, epp_wing_spar,
+                                            spar_station_thickness_ratio, tail_spar_mass_kg)
 from src.ui.examples import G1_ELECTRIC_FW, G1_HAND_LAUNCH
 
 SETTINGS = DEFAULT_FABRICATION
@@ -55,29 +56,37 @@ def test_epp_block_mass_is_pad_plus_nose_block() -> None:
     assert epp_block_mass_kg(0.8, 0.114, 120.0) == pytest.approx(2.0 * mass)
 
 
-def _wing_inputs(mtow: float = 7.1, span: float = 4.25, area: float = 1.5, v_cruise: float = 18.0):
-    return wing_spar_inputs(mtow, area, span, span * span / area, 0.114, v_cruise)
+def _wing_inputs(mtow: float = 7.1, span: float = 4.25, area: float = 1.5, v_cruise: float = 18.0,
+                 airfoil: str = "naca4415"):
+    """A G1-class wing; the 15 % section leaves room for a uniform tube to the tip (thin sections step down:
+    tests/test_epp_stiffness.py)."""
+    return wing_spar_inputs(mtow, area, span, span * span / area, 0.114, v_cruise, airfoil, v_stall_ms=8.3,
+                            v_loiter_ms=12.0)
 
 
 def test_wing_spar_is_the_smallest_stock_tube_passing_strength_and_stiffness() -> None:
     wing = _wing_inputs()
     spar = epp_wing_spar(wing, SETTINGS)
     assert spar.stiffness.passes and not spar.stiffness.dbox
-    for tube in (t for t in SETTINGS.tubes if (t.od_m, t.area_m2) < (spar.tube.od_m, spar.tube.area_m2)):
-        report = wing_stiffness(_single_member(tube, wing), None, False, wing.mtow_kg, wing.semi_span_m,
-                                wing.chord_at, wing.aspect_ratio, wing.v_cruise_ms, SETTINGS)
+    (member,) = spar.plan.segments  # a uniform tube fits this thick wing
+    for tube in (t for t in SETTINGS.tubes if (t.od_m, t.area_m2) < (member.tube.od_m, member.tube.area_m2)):
+        plan = replace(spar.plan, segments=(replace(member, tube=tube),))
+        report = wing_stiffness(plan, None, False, wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.aspect_ratio,
+                                wing.v_cruise_ms, SETTINGS)
         weak = tube_ratio(tube, load_cases(wing.mtow_kg, wing.semi_span_m, wing.joint_y_m, None, None, SETTINGS),
                           SETTINGS) > 1.0
         assert weak or not report.passes  # every smaller tube fails strength or a stiffness check
-    assert (round(spar.tube.od_m * 1e3), round(spar.tube.id_m * 1e3)) == (24, 20)  # the reviewer's catalogue pick
+    assert (round(member.tube.od_m * 1e3), round(member.tube.id_m * 1e3)) == (24, 20)  # the reviewer's pick
 
 
-def test_wing_spar_mass_includes_both_panels_and_the_socket() -> None:
+def test_wing_spar_mass_is_the_shared_selection_as_cut() -> None:
     wing = _wing_inputs()
     spar = epp_wing_spar(wing, SETTINGS)
-    both = 2.0 * spar.tube.area_m2 * (wing.semi_span_m - wing.joint_y_m) * SETTINGS.carbon_density_kg_m3
-    assert epp_wing_spar_mass_kg(wing, SETTINGS) == pytest.approx(both + socket_mass_kg(wing, spar.tube, SETTINGS))
+    assert epp_wing_spar_mass_kg(wing, SETTINGS) == pytest.approx(spar.mass_kg(SETTINGS))
+    (member,) = spar.plan.segments
+    both = 2.0 * member.tube.area_m2 * wing.semi_span_m * SETTINGS.carbon_density_kg_m3  # centreline to tip
     assert 0.8 < both < 1.1  # about 0.9 kg for the 7 kg, 4.25 m wing (the reviewer's kit selection: 0.91 kg)
+    assert spar.mass_kg(SETTINGS) > both  # plus the sockets
 
 
 def test_wing_spar_refuses_when_no_stock_tube_is_stiff_enough() -> None:
@@ -85,12 +94,17 @@ def test_wing_spar_refuses_when_no_stock_tube_is_stiff_enough() -> None:
         epp_wing_spar(_wing_inputs(mtow=7.0, span=8.0, area=5.3), SETTINGS)
 
 
+def _tail_panel(load_n: float) -> TailPanelInputs:
+    return TailPanelInputs(load_n, 0.4, 0.2, 0.6, spar_station_thickness_ratio(TAIL_AIRFOIL_NAME))
+
+
 def test_tail_spar_is_strength_sized_per_panel() -> None:
-    light = epp_tail_spar_tube(5.0, 0.4, SETTINGS)
-    heavy = epp_tail_spar_tube(200.0, 0.4, SETTINGS)
-    assert heavy.area_m2 >= light.area_m2
+    light = epp_tail_spar(_tail_panel(5.0), SETTINGS)
+    heavy = epp_tail_spar(_tail_panel(100.0), SETTINGS)
+    assert heavy[0].tube.area_m2 >= light[0].tube.area_m2
+    assert tail_spar_mass_kg(heavy, SETTINGS) >= tail_spar_mass_kg(light, SETTINGS)
     with pytest.raises(SparTubeError, match="tail panel load"):
-        epp_tail_spar_tube(1e6, 0.4, SETTINGS)
+        epp_tail_spar(_tail_panel(1e6), SETTINGS)
 
 
 def test_epp_sizing_books_foam_wing_and_tail_with_their_spars(epp: Any) -> None:
@@ -98,7 +112,8 @@ def test_epp_sizing_books_foam_wing_and_tail_with_their_spars(epp: Any) -> None:
     wing_t = airfoil_thickness_ratio(epp.airfoil)
     foam = FOAM_VOLUME_FACTOR * wing_t * epp.mean_chord_m * epp.wing_area_m2 * epp.epp_panel_density_kg_m3
     spar = epp_wing_spar_mass_kg(wing_spar_inputs(epp.mtow_kg, epp.wing_area_m2, epp.wingspan_m, epp.aspect_ratio,
-                                                  epp.fuselage_diameter_m, epp.v_cruise_ms), SETTINGS)
+                                                  epp.fuselage_diameter_m, epp.v_cruise_ms, epp.airfoil,
+                                                  v_stall_ms=epp.v_stall_ms, v_loiter_ms=epp.v_loiter_ms), SETTINGS)
     assert breakdown["wing"] == pytest.approx(foam + spar, rel=1e-6)
     tail_t = airfoil_thickness_ratio(TAIL_AIRFOIL_NAME)
     assert tail_t == pytest.approx(0.100, abs=0.002)  # the tail section is NACA 0010, not the wing's airfoil
@@ -108,9 +123,18 @@ def test_epp_sizing_books_foam_wing_and_tail_with_their_spars(epp: Any) -> None:
 
 
 def test_epp_tail_spar_mass_is_positive_per_surface(epp: Any) -> None:
-    from src.tools.sizing.epp_mass import EppFoam
-    foam = EppFoam(45.0, 60.0, 0.09, 0.10, 18.0, 8.3, 12.0)
+    foam = EppFoam(45.0, 60.0, 0.09, 0.10, 18.0, 8.3, 12.0, wing_airfoil="sd7037")
     assert all(epp_tail_spar_mass_kg(t, foam, SETTINGS) > 0.0 for t in epp.tail_surfaces)
+
+
+def test_epp_tail_panel_inputs_follow_the_cad_tail_planform(epp: Any) -> None:
+    foam = EppFoam(45.0, 60.0, 0.09, 0.10, 18.0, 8.3, 12.0, wing_airfoil="sd7037")
+    for surface in epp.tail_surfaces:
+        panel = tail_panel_inputs(surface, foam, SETTINGS)
+        panels = 2 if surface.is_symmetric else 1
+        mean = 0.5 * (panel.root_chord_m + panel.chord_at(panel.semi_span_m))
+        assert mean * panel.semi_span_m * panels == pytest.approx(surface.area_m2)  # trapezoid of the right area
+        assert panel.spar_thickness_ratio == pytest.approx(spar_station_thickness_ratio(TAIL_AIRFOIL_NAME))
 
 
 def test_epp_mass_breakdown_has_no_film_rib_or_dbox_share(epp: Any, built_up: Any) -> None:
@@ -130,10 +154,9 @@ def test_built_up_sizing_unchanged(built_up: Any) -> None:
 def test_reference_hand_launch_with_a_foam_wing_does_not_close_and_says_why() -> None:
     """The grounded spar (strength + stiffness + socket) leaves the 1 kg / 2 h G1 hand-launch mission with no MTOW
     root: a readable sizing error, not a crash and not a tuned coefficient."""
-    with pytest.raises(Exception) as caught:
+    with pytest.raises(SizingDivergenceError, match=r"EPP foam wing does not close within the 9\.07 kg "
+                                                    r"hand-launch limit.*no stock spar works"):
         size_aircraft(_req(EPP_WING))
-    assert "EPP foam wing does not close" in str(caught.value)
-    assert isinstance(caught.value.__cause__, SizingDivergenceError) or "EPP foam wing" in str(caught.value)
 
 
 def test_drag_factor_multiplies_wing_and_tail_profile_drag_in_sizing(monkeypatch: pytest.MonkeyPatch) -> None:
