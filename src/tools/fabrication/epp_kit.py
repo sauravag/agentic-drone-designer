@@ -18,7 +18,7 @@ the root rib, its pin boss and nut plates (the servo sits in a foam pocket, not 
 mount and the V-tail root block.
 """
 import dataclasses
-from typing import Final, Sequence
+from typing import Final, Mapping, Sequence
 
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.requirements import EPP_WING
@@ -34,10 +34,12 @@ from src.tools.fabrication.tubes import (KitUnavailable, SparPlan, SparSegment, 
 from src.tools.fabrication.wing_parts import PIN_CHORD_FRACTION, SERVO_PLATE_LABELS, socket_axis_m
 from src.tools.sizing.epp_mass import EppFoam, airfoil_thickness_ratio, tail_panel_inputs, wing_spar_inputs
 from src.tools.sizing.errors import SparTubeError
-from src.tools.structures.spar_tube import WingSparInputs, epp_tail_spar, epp_wing_spar, wing_spar_mass_kg
+from src.tools.structures.spar_tube import MM_PER_M, WingSparInputs, epp_tail_spar, epp_wing_spar, wing_spar_mass_kg
 
 TailSparMembers = dict[str, tuple[SparSegment, ...]]  # each tail surface's panel spar members, by surface name
 RERUN_HINT: Final[str] = "re-run it to build a kit"
+JOINT_MATCH_TOL_M: Final[float] = 1e-6  # the kit's spar joint is sizing's within this
+G_PER_KG: Final[float] = 1e3
 
 
 def is_epp(sizing: SizingOutput) -> bool:
@@ -76,9 +78,22 @@ def epp_spar_plan(sizing: SizingOutput, layout: AircraftLayout, settings: Fabric
 
 
 def spar_mass_kg(spar: SparPlan, settings: FabricationSettings) -> float:
-    """Carbon mass of the EPP wing spar as cut (both panels' members and sockets): what sizing books, at sizing's own
-    pod joint."""
+    """Carbon mass of the kit's EPP wing spar plan as cut (both panels' members and sockets). It equals what sizing
+    booked when the kit's pod joint is sizing's; a widened pod moves the joint (`spar_note`)."""
     return wing_spar_mass_kg(spar, settings)
+
+
+def spar_note(sizing: SizingOutput, spar: SparPlan, settings: FabricationSettings) -> tuple[str, ...]:
+    """A build-sheet note when the kit's spar is not the one sizing booked: the kit widened the pod, so the spar joint
+    (and the selection run there) moved. None when the joints agree."""
+    booked = kit_wing_spar_inputs(sizing, settings)
+    if abs(spar.joint_y_m - booked.joint_y_m) <= JOINT_MATCH_TOL_M:
+        return ()
+    booked_kg = epp_wing_spar(booked, settings).mass_kg(settings)
+    delta_g = (spar_mass_kg(spar, settings) - booked_kg) * G_PER_KG
+    return (f"EPP wing spar built at the kit pod's joint (y = {spar.joint_y_m * MM_PER_M:.1f} mm), not sizing's "
+            f"(y = {booked.joint_y_m * MM_PER_M:.1f} mm): the pod was widened for the components; the spar as cut is "
+            f"{delta_g:+.0f} g against what sizing booked",)
 
 
 def kit_epp_foam(sizing: SizingOutput) -> EppFoam:
@@ -111,12 +126,13 @@ def root_rib_parts(wing_parts: Sequence[KitPart]) -> tuple[KitPart, ...]:
     return tuple(p for p in wing_parts if p.label not in SERVO_PLATE_LABELS)
 
 
-def epp_foam(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, tail: AirfoilShape,
-             spar: SparPlan, parts: Sequence[KitPart], tubes: Sequence[TubePart],
-             components: Sequence[PlacedComponent], settings: FabricationSettings) -> tuple[FoamPart, ...]:
+def epp_foam(sizing: SizingOutput, layout: AircraftLayout, airfoils: tuple[AirfoilShape, AirfoilShape],
+             spar: SparPlan, tail_members: Mapping[str, Sequence[SparSegment]], parts: Sequence[KitPart],
+             tubes: Sequence[TubePart], components: Sequence[PlacedComponent],
+             settings: FabricationSettings) -> tuple[FoamPart, ...]:
     """The foam parts of an EPP kit: panels and control surfaces at the panel density, nose block and belly pad at
-    the block density (the densities sizing used)."""
+    the block density (the densities sizing used). `airfoils` are the wing's and the tail's; `tail_members` the tail
+    spars `epp_tail_spars` gave (the ones the kit placed)."""
     foam = kit_epp_foam(sizing)
-    panels = foam_panels(layout, airfoil, tail, spar, epp_tail_spars(sizing, settings), parts, tubes,
-                         foam.panel_density_kg_m3, settings)
-    return (*panels, *foam_blocks(layout, components, foam.block_density_kg_m3, settings))
+    panels = foam_panels(layout, *airfoils, spar, tail_members, parts, tubes, foam.panel_density_kg_m3, settings)
+    return (*panels, *foam_blocks(layout, components, parts, tubes, foam.block_density_kg_m3, settings))

@@ -428,6 +428,7 @@ class _Surfaces:
     tail_tubes: tuple[TubePart, ...]
     edges: tuple[LinearStock, ...]
     covering: tuple[CoverSurface, ...]
+    tail_members: Mapping[str, tuple[SparSegment, ...]] = dataclasses.field(default_factory=dict)  # EPP tail spars
 
 
 def _built_up_surfaces(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, tail: AirfoilShape,
@@ -456,7 +457,7 @@ def _foam_surfaces(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airfoi
              for t in layout.tail_surfaces}
     parts = (*epp_kit.root_rib_parts(wing_ribs(layout, airfoil, spar, settings)), *fin_mounts(layout))
     return _Surfaces(parts, roots, tuple(_epp_tail_spars(layout, tail, members, settings)), (),
-                     (_fuselage_cover(layout),))
+                     (_fuselage_cover(layout),), members)
 
 
 def _surfaces(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, tail: AirfoilShape,
@@ -644,8 +645,12 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     linear = (*_stringers(layout, stations, settings), *surfaces.edges)
     assert_unique_labels(parts, tubes)
     notes = (*((BOOM_MOTOR_WIRING_NOTE,) if boom_end else ()), *((TAIL_CONE_SLOT_NOTE,) if in_pod else ()))
-    foam = (epp_kit.epp_foam(sizing, layout, airfoil, tail, spar, parts, tubes, components, settings)
-            if epp_kit.is_epp(sizing) else ())
+    if epp_kit.is_epp(sizing):  # the foam needs the final parts and tubes; a moved spar joint gets a note
+        notes = (*notes, *epp_kit.spar_note(sizing, spar, settings))
+        foam = epp_kit.epp_foam(sizing, layout, (airfoil, tail), spar, surfaces.tail_members, parts, tubes,
+                                components, settings)
+    else:
+        foam = ()
     return Kit(parts=parts, tubes=tubes, linear=linear, covering=surfaces.covering, spar=spar,
                joins=join_notes(parts), overwrap=overwrap, wing_bolt=_wing_bolt(layout, spar, fuselage, settings),
                notes=notes, foam=foam)

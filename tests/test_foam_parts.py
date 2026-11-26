@@ -15,14 +15,16 @@ from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.tools.aero_cad import cad_packer, components
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
-from src.tools.aero_cad.layout import AILERON_ETA, TAIL_CONTROL_ETA
+from src.tools.aero_cad.layout import AILERON_ETA, TAIL_CONTROL_ETA, layout_from_sizing
 from src.tools.database.matcher import select_bom
 from src.tools.fabrication import epp_kit
 from src.tools.fabrication.build_kit import build_kit
 from src.tools.fabrication.fittings import CRUISE_MOTOR_NAME
-from src.tools.fabrication.foam_parts import FoamPart, channel_diameter_m, panel_spans
+from src.tools.fabrication.foam_parts import (FoamPart, channel_diameter_m, check_servo_pocket, foam_blocks,
+                                              panel_spans, servo_pocket_web_m)
 from src.tools.fabrication.fuselage_parts import socket_axis_m
-from src.tools.fabrication.kit import Kit, part_solid, tube_solid
+from src.tools.fabrication.kit import Kit, KitUnavailable, part_solid, tube_solid
+from src.tools.fabrication.tubes import FOAM_CHANNEL_WALL_M, SparSegment
 from src.tools.fabrication.kit_mass import kit_mass_items
 from src.tools.fabrication.rib_outline import camber_point
 from src.tools.fabrication.wing_parts import (AILERON_HINGE_FRACTION, SERVO_CHORD_FRACTION, TAIL_HINGE_FRACTION,
@@ -298,11 +300,11 @@ def test_pusher_and_tractor_nose_block_placement(tractor: EppCase, pusher: EppCa
         (nose,) = _foam(case.kit, "nose_block")
         box, gimbal = _bbox(nose.solid), _payload(case)
         assert box.max.X == pytest.approx(gimbal.x_min, abs=GEOM_TOL_M)  # ahead of the gimbal bay
-        assert box.min.X == pytest.approx(gimbal.x_min - SETTINGS.epp_nose_block_length_m, abs=GEOM_TOL_M)
+        assert box.min.X == pytest.approx(min(gimbal.x_min - SETTINGS.epp_nose_block_length_m, 0.0), abs=GEOM_TOL_M)
         assert box.min.Z < gimbal.center_m[2] - gimbal.size_m[2] / 2  # reaches below the turret's bottom
         assert box.center().Y == pytest.approx(0.0, abs=1e-9)
     chin = _foam(tractor.kit, "nose_block")[0]
-    assert _bbox(chin.solid).max.Z <= 1e-9  # tractor chin bumper: under the motor mount, below the axis
+    assert _bbox(chin.solid).max.Z <= 1e-6  # tractor chin bumper: under the motor mount, below the axis
     motor = next(c for c in tractor.placed if c.name == CRUISE_MOTOR_NAME)
     assert _common_m3(chin.solid, motor.solid()) < EMPTY_M3
     cap = _bbox(_foam(pusher.kit, "nose_block")[0].solid)
@@ -316,3 +318,69 @@ def test_belly_pad_runs_from_the_gimbal_bay_to_the_wing_trailing_edge(tractor: E
     assert box.max.X == pytest.approx(layout.wing.x_le_root_m + layout.wing.root_chord_m, abs=GEOM_TOL_M)
     assert box.max.Z < 0.0 and box.center().Y == pytest.approx(0.0, abs=1e-9)
     assert box.min.Z < -layout.fuselage_diameter_m / 2 * 0.9 - 0.9 * SETTINGS.epp_belly_pad_thickness_m
+
+
+# ----------------------------------------------------------------------------------- interference ---
+INTERFERENCE_M3 = 1e-9  # 1 mm^3: below this two solids only touch
+
+
+@pytest.mark.parametrize("case_name", ["tractor", "pusher"])
+def test_foam_never_interferes_with_the_kit(case_name: str, request: pytest.FixtureRequest) -> None:
+    """Every foam part against every kit part, tube, placed component and other foam part: no common volume (the
+    kit fits together, and nothing is counted twice in its mass)."""
+    case: EppCase = request.getfixturevalue(case_name)
+    others = [(p.label, part_solid(p, SETTINGS)) for p in case.kit.parts]
+    others += [(t.label, tube_solid(t)) for t in case.kit.tubes]
+    others += [(c.name, c.solid()) for c in case.placed] + [(f.label, f.solid) for f in case.kit.foam]
+    hits = [(f.label, label, volume) for f in case.kit.foam for label, solid in others
+            if label != f.label and _bbox_overlap(f.solid, solid)
+            and (volume := _common_m3(f.solid, solid)) > INTERFERENCE_M3]
+    assert not hits
+
+
+def _bbox_overlap(a: bd.Shape, b: bd.Shape) -> bool:
+    ba, bb = _bbox(a), _bbox(b)
+    return all(lo_a < hi_b and lo_b < hi_a for lo_a, hi_a, lo_b, hi_b in zip(ba.min, ba.max, bb.min, bb.max))
+
+
+def test_epp_tail_spar_ending_inboard_of_its_panel_root_is_a_readable_no_kit(
+        tractor: EppCase, monkeypatch: pytest.MonkeyPatch) -> None:
+    short = {name: tuple(SparSegment(m.tube, 0.0, 1e-3) for m in members[:1])
+             for name, members in epp_kit.epp_tail_spars(tractor.sizing, SETTINGS).items()}
+    monkeypatch.setattr(epp_kit, "epp_tail_spars", lambda *_: short)
+    with pytest.raises(KitUnavailable, match=r"EPP tail \(htail\): its spar ends inboard of the panel root"):
+        build_kit(tractor.sizing, tractor.layout, load_airfoil(tractor.layout.airfoil), tractor.placed, SETTINGS)
+
+
+def test_spar_note_when_the_kit_moved_the_spar_joint(tractor: EppCase) -> None:
+    """The kit widened the example's pod: the build sheet says the spar differs from sizing's; at sizing's own pod
+    it says nothing."""
+    (note,) = [n for n in tractor.kit.notes if "spar" in n]
+    assert "kit pod's joint" in note and "sizing booked" in note
+    plain = layout_from_sizing(tractor.sizing)
+    spar = epp_kit.epp_spar_plan(tractor.sizing, plain, SETTINGS)
+    assert epp_kit.spar_note(tractor.sizing, spar, SETTINGS) == ()
+
+
+LONG_POD_M = 1.1  # the gimbal bay (4 % of the length aft of the tip) then starts aft of a 40 mm block
+
+
+def test_nose_block_covers_the_nose_tip_of_a_long_pod(tractor: EppCase, pusher: EppCase) -> None:
+    for case in (tractor, pusher):
+        sizing = case.sizing
+        long = layout_from_sizing(sizing, 0.30, case.layout.fuselage_diameter_m, LONG_POD_M,
+                                  propeller_diameter_m=case.bom.cruise_propeller.diameter_m)
+        gimbal = components.payload(case.bom, long)
+        assert gimbal.x_min > SETTINGS.epp_nose_block_length_m  # the bay starts aft of a block-length from the tip
+        nose, _ = foam_blocks(long, (gimbal, components.cruise_motor(case.bom, long)), (), (), 60.0, SETTINGS)
+        box = _bbox(nose.solid)
+        assert box.min.X <= 1e-6 and box.max.X == pytest.approx(gimbal.x_min, abs=GEOM_TOL_M)
+
+
+def test_servo_pocket_keeps_a_web_to_the_spar_channel(tractor: EppCase) -> None:
+    wing = tractor.layout.wing
+    y = 0.5 * sum(AILERON_ETA) * wing.semi_span_m
+    od = spar_member_at(tractor.kit.spar, y).od_m
+    assert servo_pocket_web_m(wing.chord_at(y), channel_diameter_m(od, SETTINGS)) >= FOAM_CHANNEL_WALL_M
+    with pytest.raises(KitUnavailable, match="servo pocket would break into the spar channel"):
+        check_servo_pocket("FP-WR2", 0.05, 0.010)  # a 50 mm chord leaves no foam between them

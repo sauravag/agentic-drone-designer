@@ -15,11 +15,12 @@ kit's servo cut-out (a 9 g servo is about as tall as the foam is thick; control 
 Left panels are exact y-mirrors of the right ones.
 
 Blocks (block density), from the gimbal bay (the placed payload):
-- Nose block, ahead of the bay for `epp_nose_block_length_m` and reaching down to the belly pad's line, relieved for
-  the pod and the cruise motor: a pusher's is a disc over the pod nose; a tractor's a chin bumper under the motor
-  mount, half the pod's diameter wide, from the axis down.
+- Nose block, ahead of the bay for `epp_nose_block_length_m` (at least to the pod's nose tip) and reaching down to
+  the belly pad's line, relieved for the pod: a pusher's is a disc over the pod nose; a tractor's a chin bumper under
+  the motor mount, half the pod's diameter wide, from the axis down.
 - Belly pad, `epp_belly_pad_thickness_m` thick and conformal to the pod skin, half the pod's diameter wide, from the
   bay's aft end to the wing root's trailing edge.
+Both blocks are cut clear of the placed components and of every kit part and tube they reach.
 
 Labels: panels `FP-<panel><k>` (`FP-WR1`, `FP-WL2`, `FP-HR1`, `FP-V1`, `FP-VR1`), the control surface cut from that
 segment `FC-<panel><k>`, blocks `FB-NOSE` and `FB-BELLY`.
@@ -44,9 +45,10 @@ from src.tools.aero_cad.layout import (
     SurfacePlanform,
     fuselage_radius_at,
 )
-from src.tools.fabrication.kit import FoamKind, FoamPart, KitPart, KitUnavailable, TubePart, part_solid
+from src.tools.fabrication.kit import FoamKind, FoamPart, KitPart, KitUnavailable, TubePart, part_solid, tube_solid
 from src.tools.fabrication.rib_outline import airfoil_face
-from src.tools.fabrication.tubes import FIT_EPS_M, SparPlan, SparSegment, spar_member_at
+from src.tools.aero_cad.structure import SPAR_CHORD_STATION
+from src.tools.fabrication.tubes import FIT_EPS_M, FOAM_CHANNEL_WALL_M, SparPlan, SparSegment, spar_member_at
 from src.tools.fabrication.wing_parts import (
     AILERON_HINGE_FRACTION,
     FLAT_ROTATION_DEG,
@@ -64,7 +66,8 @@ from src.tools.fabrication.wing_parts import (
 )
 from src.tools.fabrication.wing_retention import NUT_PLATE_LABELS
 
-__all__ = ["FoamPart", "channel_diameter_m", "foam_blocks", "foam_panels", "panel_spans"]
+__all__ = ["FoamPart", "channel_diameter_m", "check_servo_pocket", "foam_blocks", "foam_panels", "panel_spans",
+           "servo_pocket_web_m"]
 
 HINGE_BEVEL_DEG: Final[float] = 45.0  # control-surface underside bevel from the hinge line (deflection room)
 CUT_MARGIN_M: Final[float] = 0.010  # cutting solids reach this far past the faces they must cut through
@@ -78,6 +81,7 @@ PAYLOAD_NAME: Final[str] = "payload"
 NOSE_LABEL: Final[str] = "FB-NOSE"
 BELLY_LABEL: Final[str] = "FB-BELLY"
 FULL_TURN_DEG: Final[float] = 360.0
+MM_PER_M: Final[float] = 1e3
 
 SectionAt = Callable[[float], bd.Location]  # section plane at a panel station: local x aft, local y thickness
 Outline = Callable[[float], Sequence[tuple[float, float]]]  # a closed polygon in a section's local XY
@@ -207,11 +211,30 @@ def _bevel(panel: _Panel) -> Outline:
     return outline
 
 
-def _servo_pocket(panel: _Panel, ends: tuple[float, float]) -> Optional[bd.Solid]:
-    """Through-pocket for the aileron servo at the middle of the aileron span, in the segment that holds it."""
+def servo_pocket_web_m(chord_m: float, channel_diameter: float) -> float:
+    """Foam left between the spar channel (on the SPAR_CHORD_STATION line) and the servo pocket's fore edge."""
+    pocket_fore = SERVO_CHORD_FRACTION * chord_m - SERVO_CUTOUT_CHORD_M / 2.0
+    return pocket_fore - (SPAR_CHORD_STATION * chord_m + channel_diameter / 2.0)
+
+
+def check_servo_pocket(label: str, chord_m: float, channel_diameter: float) -> None:
+    """Refuse (readably) a servo pocket that would leave less than a FOAM_CHANNEL_WALL_M web to the spar channel."""
+    web = servo_pocket_web_m(chord_m, channel_diameter)
+    if web < FOAM_CHANNEL_WALL_M - FIT_EPS_M:
+        raise KitUnavailable(f"EPP foam part {label}: the aileron servo pocket would break into the spar channel "
+                             f"({web * MM_PER_M:.1f} mm of foam between them, {FOAM_CHANNEL_WALL_M * MM_PER_M:.0f} mm "
+                             f"needed)")
+
+
+def _servo_pocket(panel: _Panel, ends: tuple[float, float], label: str,
+                  settings: FabricationSettings) -> Optional[bd.Solid]:
+    """Through-pocket for the aileron servo at the middle of the aileron span, in the segment that holds it, clear
+    of the spar channel (`check_servo_pocket` at both pocket ends; the chord, so the room, shrinks outboard)."""
     centre = 0.5 * sum(panel.control_eta) * panel.plan.semi_span_m
     if not panel.has_servo or not ends[0] <= centre <= ends[1]:
         return None
+    for s in (centre - SERVO_CUTOUT_SPAN_M / 2.0, centre + SERVO_CUTOUT_SPAN_M / 2.0):
+        check_servo_pocket(label, panel.plan.chord_at(s), channel_diameter_m(panel.member_od_at(s), settings))
     reach, half = panel.plan.root_chord_m, SERVO_CUTOUT_CHORD_M / 2.0
 
     def outline(s: float) -> Sequence[tuple[float, float]]:
@@ -292,9 +315,9 @@ def _segment_cuts(panel: _Panel, k: int, ends: tuple[float, float], relief: _Rel
     base = _core(panel, *ends)
     control = _control_range(panel, ends)
     region = None if control is None else _prism(panel, _reach(ends, *control), _control_region(panel))
-    pocket = _servo_pocket(panel, ends)
-    cutters = [c for c in (region, pocket) if c is not None] + _reliefs(base, relief, settings)
     label, hinge = f"FP-{panel.name}{k + 1}", None if control is None else panel.hinge_fraction
+    pocket = _servo_pocket(panel, ends, label, settings)
+    cutters = [c for c in (region, pocket) if c is not None] + _reliefs(base, relief, settings)
     channel = channel_diameter_m(panel.member_od_at(ends[0] + FIT_EPS_M), settings)
     cuts = [_Cut(label, "panel", _one_solid(base.cut(*cutters), label), ends, channel, hinge)]
     if region is not None and control is not None:
@@ -407,16 +430,17 @@ def _nose_envelope(layout: AircraftLayout, x0: float, x1: float, settings: Fabri
     return _box((x0, -half, -low), (x1, half, 0.0))
 
 
-def _nose_block(layout: AircraftLayout, gimbal: PlacedComponent, components: Sequence[PlacedComponent],
-                pod: bd.Solid, density_kg_m3: float, settings: FabricationSettings) -> FoamPart:
+def _nose_block(layout: AircraftLayout, gimbal: PlacedComponent, obstacles: Sequence[bd.Solid], pod: bd.Solid,
+                density_kg_m3: float, settings: FabricationSettings) -> FoamPart:
+    """From `epp_nose_block_length_m` ahead of the gimbal bay (or the pod's nose tip, x = 0, when that is farther
+    forward: a long pod's bay starts well aft of the tip, which the block must still cover) to the bay."""
     x1 = gimbal.x_min
-    envelope = _nose_envelope(layout, x1 - settings.epp_nose_block_length_m, x1, settings)
-    others = [c.solid() for c in components if c is not gimbal]
-    cutters = [pod, *(s for s in others if _boxes_overlap(envelope, s))]
+    envelope = _nose_envelope(layout, min(x1 - settings.epp_nose_block_length_m, 0.0), x1, settings)
+    cutters = [pod, *(s for s in obstacles if _boxes_overlap(envelope, s))]
     return _block(NOSE_LABEL, "nose_block", _one_solid(envelope.cut(*cutters), NOSE_LABEL), density_kg_m3)
 
 
-def _belly_pad(layout: AircraftLayout, gimbal: PlacedComponent, density_kg_m3: float,
+def _belly_pad(layout: AircraftLayout, gimbal: PlacedComponent, obstacles: Sequence[bd.Solid], density_kg_m3: float,
                settings: FabricationSettings) -> FoamPart:
     x0, x1 = gimbal.x_max, layout.wing.x_le_root_m + layout.wing.root_chord_m
     if x1 <= x0 + FIT_EPS_M:
@@ -427,13 +451,27 @@ def _belly_pad(layout: AircraftLayout, gimbal: PlacedComponent, density_kg_m3: f
     ring = _revolved([*skin, *((x, r + t) for x, r in reversed(skin))])
     half, low = POD_WIDTH_FRACTION * layout.fuselage_diameter_m / 2.0, layout.fuselage_diameter_m / 2.0 + t
     keep = _box((x0 - CUT_MARGIN_M, -half, -low - CUT_MARGIN_M), (x1 + CUT_MARGIN_M, half, 0.0))
-    return _block(BELLY_LABEL, "belly_pad", _one_solid(ring.intersect(keep), BELLY_LABEL), density_kg_m3)
+    pad = _one_solid(ring.intersect(keep), BELLY_LABEL)
+    cutters = [s for s in obstacles if _boxes_overlap(pad, s)]
+    return _block(BELLY_LABEL, "belly_pad", _one_solid(pad.cut(*cutters), BELLY_LABEL) if cutters else pad,
+                  density_kg_m3)
 
 
-def foam_blocks(layout: AircraftLayout, components: Sequence[PlacedComponent], density_kg_m3: float,
+def _obstacles(components: Sequence[PlacedComponent], parts: Sequence[KitPart], tubes: Sequence[TubePart],
+               gimbal: PlacedComponent, settings: FabricationSettings) -> list[bd.Solid]:
+    """Every solid a block must keep out of: the placed components (bar the gimbal it is fitted to) and the kit's ply
+    parts and tubes (a tractor's motor plate sits right above the chin bumper)."""
+    return [*(c.solid() for c in components if c is not gimbal), *(part_solid(p, settings) for p in parts),
+            *(tube_solid(t) for t in tubes)]
+
+
+def foam_blocks(layout: AircraftLayout, components: Sequence[PlacedComponent], parts: Sequence[KitPart],
+                tubes: Sequence[TubePart], density_kg_m3: float,
                 settings: FabricationSettings) -> tuple[FoamPart, FoamPart]:
-    """The nose block and the belly pad (module docstring), fitted to the placed gimbal payload."""
+    """The nose block and the belly pad (module docstring), fitted to the placed gimbal payload and cut clear of the
+    components and the kit's parts and tubes."""
     gimbal = _gimbal(components)
+    obstacles = _obstacles(components, parts, tubes, gimbal, settings)
     pod = _pod_solid(layout)
-    return (_nose_block(layout, gimbal, components, pod, density_kg_m3, settings),
-            _belly_pad(layout, gimbal, density_kg_m3, settings))
+    return (_nose_block(layout, gimbal, obstacles, pod, density_kg_m3, settings),
+            _belly_pad(layout, gimbal, obstacles, density_kg_m3, settings))
