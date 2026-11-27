@@ -110,7 +110,8 @@ def test_assembly_steps_cover_tail_roots_and_servo_only_with_ailerons(pusher: Ep
     text = build_sheet_text(pusher.kit, SETTINGS, nest(pusher.kit.parts, SETTINGS))
     assert "each tail panel to its clamp plate or root block" in text and "carries the wing pin and bolt" in text
     assert "aileron servo" in text and "positions shown in the 3D viewer" in text
-    tail_only = dataclasses.replace(pusher.kit, foam=tuple(p for p in pusher.kit.foam if not p.label.startswith("FC-W")))
+    tail_foam = tuple(p for p in pusher.kit.foam if not p.label.startswith("FC-W"))
+    tail_only = dataclasses.replace(pusher.kit, foam=tail_foam)
     assert "aileron servo" not in build_sheet_text(tail_only, SETTINGS, nest(pusher.kit.parts, SETTINGS))
 
 

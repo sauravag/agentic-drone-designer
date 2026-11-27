@@ -11,9 +11,9 @@ from typing import Any, Final, Literal, Mapping, Optional
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.schemas.assumptions import DesignAssumptions, drop_legacy_efficiency_keys
-from src.schemas.requirements import (ARK_JETSON_PAB, CUSTOM_PAYLOAD, HAND_LAUNCH_DEFAULTS, LAYOUT_LABELS, WING_MATERIAL_LABELS,
-                                      AirframeLayout, FlightControllerId, LaunchChoice, OperationalRequirements,
-                                      WingMaterial)
+from src.schemas.requirements import (ARK_JETSON_PAB, CUSTOM_PAYLOAD, HAND_LAUNCH_DEFAULTS, LAYOUT_LABELS,
+                                      WING_MATERIAL_LABELS, AirframeLayout, FlightControllerId, LaunchChoice,
+                                      OperationalRequirements, WingMaterial)
 from src.schemas.knobs import OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
 from src.schemas.payload_catalog import CUSTOM_LABEL, payload_spec
 

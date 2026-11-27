@@ -399,7 +399,8 @@ def _write_parts_csv(kit: Kit, settings: FabricationSettings, placements: Mappin
 
 
 def remove_kit_files(out_dir: Path) -> None:
-    """Delete an earlier run's build sheet, parts list, sheet DXFs and foam files, so a failed or kit-less run leaves none."""
+    """Delete an earlier run's build sheet, parts list, sheet DXFs and foam files, so a failed or kit-less run leaves
+    none."""
     kit_dir = out_dir / KIT_SUBDIR
     stale_sheets = sorted(out_dir.joinpath(*SHEETS_SUBDIR).glob(SHEET_GLOB))
     for path in (kit_dir / BUILD_SHEET_FILE, kit_dir / PARTS_CSV_FILE, *stale_sheets):

@@ -178,7 +178,8 @@ def test_drag_factor_multiplies_wing_and_tail_profile_drag_in_sizing(monkeypatch
     built_up_cd = seen[-1]
     seen.clear()
     size_aircraft(_req(EPP_WING, **LIGHT))
-    assert seen[-1] == pytest.approx(EPP_SURFACE_DRAG_FACTOR * built_up_cd, rel=0.02)  # same airfoil and Re (+-rounding)
+    # same airfoil and Re (+-rounding)
+    assert seen[-1] == pytest.approx(EPP_SURFACE_DRAG_FACTOR * built_up_cd, rel=0.02)
 
 
 def test_surface_drag_factor_values() -> None:
@@ -241,7 +242,8 @@ def _builder(monkeypatch: pytest.MonkeyPatch, fake: _FakeVsp):
     from src.tools.aero_cad import openvsp_builder as builder
 
     monkeypatch.setattr(builder, "vsp", fake)
-    model = builder.VspModel(wing="W1", tail_controls=(("elevator", "HTail"), ("rudder", "VTail")), tail_ids=("H1", "V1"))
+    model = builder.VspModel(wing="W1", tail_controls=(("elevator", "HTail"), ("rudder", "VTail")),
+                             tail_ids=("H1", "V1"))
     return builder, model, builder.FlightCondition(0.0, 20.0, 1.2, 0.06, 5e5, 0.0, 0.0)
 
 

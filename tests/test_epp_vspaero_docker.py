@@ -32,7 +32,8 @@ def _latest_rows(model) -> dict[str, float]:
     rid = vsp.FindLatestResultsID("Parasite_Drag")
     assert {"Comp_ID", "Comp_CD", "Total_CD_Total"} <= set(vsp.GetAllDataNames(rid))
     rows = dict(zip(vsp.GetStringResults(rid, "Comp_ID"), vsp.GetDoubleResults(rid, "Comp_CD")))
-    assert sum(rows.values()) == pytest.approx(vsp.GetDoubleResults(rid, "Total_CD_Total")[0], rel=ob.COMPONENT_SUM_TOLERANCE)
+    total = vsp.GetDoubleResults(rid, "Total_CD_Total")[0]
+    assert sum(rows.values()) == pytest.approx(total, rel=ob.COMPONENT_SUM_TOLERANCE)
     return rows
 
 

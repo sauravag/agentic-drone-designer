@@ -118,7 +118,8 @@ def wing_spar_inputs(mtow_kg: float, wing_area_m2: float, wingspan_m: float, asp
 
     radius = POD_WIDEST_RADIUS_FRACTION * fuselage_diameter_m
     return WingSparInputs(
-        mtow_kg=mtow_kg, semi_span_m=wingspan_m / 2.0, joint_y_m=joint_y_m(radius, WING_Z_FRACTION * fuselage_diameter_m),
+        mtow_kg=mtow_kg, semi_span_m=wingspan_m / 2.0,
+        joint_y_m=joint_y_m(radius, WING_Z_FRACTION * fuselage_diameter_m),
         root_chord_m=trapezoid_root_chord_m(wing_area_m2, wingspan_m, WING_TAPER_RATIO), aspect_ratio=aspect_ratio,
         v_cruise_ms=v_cruise_ms, spar_thickness_ratio=spar_station_thickness_ratio(airfoil_name),
         flight_q_pa=flight_q_pa(v_stall_ms, v_loiter_ms, settings))

@@ -2,10 +2,10 @@
 
 Per foam part `kit/foam/<label>.step` (the solid in the aircraft frame, metres, channel and pockets included, as in
 `assembly.step`); per panel and control surface also `<label>-root.dxf` and `<label>-tip.dxf`, the section at each end
-in millimetres as `kit_export`'s cut sheets are (same writer helpers, `kit_dxf`, R2010): the outline on CUT_OUTER, the spar
-channel (and any other hole) on CUT_INNER, the hinge line on HINGE where the part has one, and a chord reference line
-(leading to trailing edge of the section it was cut from, x = 0 at the leading edge: a profile is in its section's own
-frame, `FoamPart`) on CHORD_REF. A kit with no foam writes none of this.
+in millimetres as `kit_export`'s cut sheets are (same writer helpers, `kit_dxf`, R2010): the outline on CUT_OUTER, the
+spar channel (and any other hole) on CUT_INNER, the hinge line on HINGE where the part has one, and a chord reference
+line (leading to trailing edge of the section it was cut from, x = 0 at the leading edge: a profile is in its section's
+own frame, `FoamPart`) on CHORD_REF. A kit with no foam writes none of this.
 
 The build sheet gets three extra sections after the plywood ones: the foam-parts table, the assembly steps and the
 flagged assumptions (`foam_assumptions`).
