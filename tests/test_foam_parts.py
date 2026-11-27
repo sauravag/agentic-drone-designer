@@ -8,8 +8,10 @@ is refused at its nose block (Task 5: no chin bumper that fits under the motor m
 speed, `test_foam_checks.test_epp_kits_run_the_foam_checks`), so the tractor's blocks are tested through
 `foam_blocks` itself and its kit-level geometry through the pusher's (the same panel code)."""
 
+import re
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional, Sequence
 
 import build123d as bd
 import pytest
@@ -18,18 +20,19 @@ from src.pipeline import MASS_CONVERGENCE_TOLERANCE
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.aero_cad import cad_packer, components
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
-from src.tools.aero_cad.layout import AILERON_ETA, layout_from_sizing
+from src.tools.aero_cad.layout import AILERON_ETA, TAIL_AIRFOIL_NAME, TAIL_CONTROL_ETA, layout_from_sizing
+from src.tools.fabrication import build_kit as build_kit_module
 from src.tools.fabrication import epp_kit
 from src.tools.fabrication.build_kit import build_kit
 from src.tools.fabrication.fittings import CRUISE_MOTOR_NAME
 from src.tools.fabrication.foam_parts import (FoamPart, channel_diameter_m, check_servo_pocket, foam_blocks,
-                                              nose_length_cap_m, panel_spans, servo_pocket_web_m)
+                                              foam_panels, nose_length_cap_m, panel_spans, servo_pocket_web_m)
 from src.tools.fabrication.kit import Kit, KitUnavailable, part_solid, tube_solid
 from src.tools.fabrication.tubes import FOAM_CHANNEL_WALL_M, SparSegment
 from src.tools.fabrication.kit_mass import kit_mass_items
 from src.tools.fabrication.rib_outline import camber_point
 from src.tools.fabrication.wing_parts import (AILERON_HINGE_FRACTION, SERVO_CHORD_FRACTION, TAIL_HINGE_FRACTION,
-                                              panel_start_m, spar_member_at)
+                                              panel_planform, panel_start_m, spar_member_at)
 from tests.cad_helpers import EppCase, _synthetic_aero, _synthetic_oml, epp_case
 
 SETTINGS = DEFAULT_FABRICATION
@@ -49,6 +52,31 @@ def pusher(catalog: Path) -> EppCase:
     case = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS)
     assert case.kit is not None, case.refusal
     return case
+
+
+@dataclass(frozen=True)
+class TractorSurfaces:
+    """The tractor's EPP surfaces without a kit (its kit is refused at the nose block): the spar plan, the surface
+    parts and tail spar tubes `build_kit` plans, and the foam panels cut from them (no kit parts or tubes to relieve
+    them for: the cutting at the hinge line, the panel split and the mirrors do not depend on them)."""
+
+    spar: Any
+    parts: tuple
+    tail_tubes: tuple
+    edges: tuple
+    covering: tuple
+    panels: tuple
+
+
+@pytest.fixture(scope="module")
+def tractor_surfaces(tractor: EppCase) -> TractorSurfaces:
+    sizing, layout = tractor.sizing, tractor.layout
+    airfoil, tail = load_airfoil(layout.airfoil), load_airfoil(TAIL_AIRFOIL_NAME)
+    spar = epp_kit.epp_spar_plan(sizing, layout, SETTINGS)
+    surfaces = build_kit_module._surfaces(sizing, layout, airfoil, tail, spar, SETTINGS)
+    panels = foam_panels(layout, airfoil, tail, spar, surfaces.tail_members, (), (), sizing.epp_panel_density_kg_m3,
+                         SETTINGS)
+    return TractorSurfaces(spar, surfaces.parts, surfaces.tail_tubes, surfaces.edges, surfaces.covering, panels)
 
 
 def _accept(nose: FoamPart) -> Optional[str]:
@@ -164,6 +192,31 @@ def test_control_surfaces_cut_at_hinge_line(pusher: EppCase) -> None:
     assert ruddervators and {f.hinge_fraction for f in ruddervators} == {TAIL_HINGE_FRACTION}
 
 
+def test_tractor_tail_control_surfaces_cut_at_hinge_line(tractor: EppCase, tractor_surfaces: TractorSurfaces) -> None:
+    htail = tractor.layout.htail
+    controls = [f for f in tractor_surfaces.panels if f.kind == "control_surface"]
+    elevator = next(f for f in controls if f.label.startswith("FC-HR"))
+    assert elevator.hinge_fraction == TAIL_HINGE_FRACTION
+    s = 0.5 * htail.semi_span_m
+    assert _bbox(_slice(elevator, s)).min.X == pytest.approx(
+        htail.x_le_root_m + TAIL_HINGE_FRACTION * htail.chord_at(s), abs=GEOM_TOL_M)
+    assert _bbox(elevator.solid).max.Y == pytest.approx(TAIL_CONTROL_ETA[1] * htail.semi_span_m, abs=GEOM_TOL_M)
+    assert any(f.label.startswith("FC-V") for f in controls)  # the rudder
+
+
+def test_pusher_ruddervator_cut_at_hinge_line(pusher: EppCase) -> None:
+    """The hinge line runs at TAIL_HINGE_FRACTION of the local chord; the chord shrinks outboard on a straight leading
+    edge, so the ruddervator's most forward point is the hinge at the outboard end of its span."""
+    (surface,) = pusher.layout.tail_surfaces
+    plan = panel_planform(surface)
+    ruddervator = _by_label(pusher.kit)["FC-VR1"]
+    outboard = TAIL_CONTROL_ETA[1] * plan.semi_span_m
+    assert _bbox(ruddervator.solid).min.X == pytest.approx(
+        plan.x_le_root_m + TAIL_HINGE_FRACTION * plan.chord_at(outboard), abs=GEOM_TOL_M)
+    core = _by_label(pusher.kit)["FP-VR1"]
+    assert _common_m3(core.solid, ruddervator.solid) < EMPTY_M3  # cut from the core, not overlapping it
+
+
 def test_servo_pocket_is_cut_in_the_aileron_panel(pusher: EppCase) -> None:
     wing = pusher.layout.wing
     servo_y = 0.5 * sum(AILERON_ETA) * wing.semi_span_m
@@ -176,6 +229,19 @@ def test_servo_pocket_is_cut_in_the_aileron_panel(pusher: EppCase) -> None:
 
 
 # --------------------------------------------------------------------------------- what is not there ---
+def test_tractor_surfaces_have_no_ribs_edges_film_or_dbox(tractor_surfaces: TractorSurfaces) -> None:
+    labels = {p.label for p in tractor_surfaces.parts}
+    ribs = {label for label in labels if label.startswith(("WR-", "WL-", "HR-", "HL-", "V-"))}
+    assert ribs <= {"WR-01", "WL-01", "WR-PD", "WL-PD"}, ribs
+    assert not {"WR-SV", "WL-SV"} & labels
+    assert tractor_surfaces.edges == ()
+    assert [c.kind for c in tractor_surfaces.covering] == ["fuselage"]
+    assert not tractor_surfaces.spar.dbox
+    parts = {p.label: p for p in tractor_surfaces.parts}
+    assert parts["WR-01"].family == "doubler" and parts["WL-01"].family == "doubler"  # the root rib kept
+    assert {"NP-R", "NP-L"} <= set(parts)  # R36 wing bolt nut plates on the root rib
+
+
 def test_no_ribs_stringers_film_or_dbox_on_epp_surfaces(pusher: EppCase) -> None:
     for case in (pusher,):
         labels = {p.label for p in case.kit.parts}
@@ -203,20 +269,22 @@ def test_root_rib_and_vtail_root_block_kept(pusher: EppCase) -> None:
     assert {"TS-VR", "TS-VL"} <= {t.label for t in pusher.kit.tubes}
 
 
-def _placed_members(kit: Kit, panel: str) -> list:
+def _placed_members(tubes: Sequence, panel: str) -> list:
     """The tail spar members of one panel (`TS-<panel>`, then `TS-<panel>2`…) in order."""
     names = [f"TS-{panel}", *(f"TS-{panel}{k}" for k in range(2, 10))]
-    tubes = {t.label: t for t in kit.tubes if t.role == "tail_spar"}
-    return [tubes[n] for n in names if n in tubes]
+    by_label = {t.label: t for t in tubes if t.role == "tail_spar"}
+    return [by_label[n] for n in names if n in by_label]
 
 
-def test_epp_tail_spars_are_what_sizing_booked(pusher: EppCase) -> None:
-    for case, panels in ((pusher, {"vtail_pair": "VR"}),):
+def test_epp_tail_spars_are_what_sizing_booked(tractor: EppCase, tractor_surfaces: TractorSurfaces,
+                                              pusher: EppCase) -> None:
+    for case, tubes, panels in ((tractor, tractor_surfaces.tail_tubes, {"htail": "HR", "vtail": "V"}),
+                                (pusher, pusher.kit.tubes, {"vtail_pair": "VR"})):
         booked = epp_kit.epp_tail_spars(case.sizing, SETTINGS)
         for surface in case.layout.tail_surfaces:
             start = panel_start_m(case.layout, surface, SETTINGS)
             reaching = [m.tube for m in booked[surface.name] if m.y_end_m > start]
-            assert [t.tube for t in _placed_members(case.kit, panels[surface.name])] == reaching
+            assert [t.tube for t in _placed_members(tubes, panels[surface.name])] == reaching
 
 
 # -------------------------------------------------------------------------------------------- mass ---
@@ -334,6 +402,13 @@ def test_epp_tail_spar_ending_inboard_of_its_panel_root_is_a_readable_no_kit(
     monkeypatch.setattr(epp_kit, "epp_tail_spars", lambda *_: short)
     with pytest.raises(KitUnavailable, match=r"EPP tail \(htail\): its spar ends inboard of the panel root"):
         build_kit(tractor.sizing, tractor.layout, load_airfoil(tractor.layout.airfoil), tractor.placed, SETTINGS)
+
+
+def test_build_sheet_notes_the_tightest_belly_landing_margin(pusher: EppCase) -> None:
+    (note,) = [n for n in pusher.kit.notes if n.startswith("EPP belly pad FB-BELLY")]
+    assert re.fullmatch(r"EPP belly pad FB-BELLY [\d.]+ mm thick: the pod skin aft of the belly pad clears by "
+                        r"[\d.]+ mm with the pad crushed by its [\d.]+ mm stroke at 5° nose-up \(the tightest "
+                        r"belly-landing margin\)", note), note
 
 
 def test_spar_note_when_the_kit_moved_the_spar_joint(pusher: EppCase) -> None:

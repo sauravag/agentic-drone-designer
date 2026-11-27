@@ -647,8 +647,9 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     notes = (*((BOOM_MOTOR_WIRING_NOTE,) if boom_end else ()), *((TAIL_CONE_SLOT_NOTE,) if in_pod else ()))
     if epp_kit.is_epp(sizing):  # the foam needs the final parts and tubes; a moved spar joint gets a note
         notes = (*notes, *epp_kit.spar_note(sizing, spar, settings))
-        foam = epp_kit.epp_foam(sizing, layout, (airfoil, tail), spar, surfaces.tail_members, parts, tubes,
-                                components, settings)
+        foam, foam_notes = epp_kit.epp_foam(sizing, layout, (airfoil, tail), spar, surfaces.tail_members, parts,
+                                            tubes, components, settings)
+        notes = (*notes, *foam_notes)
     else:
         foam = ()
     return Kit(parts=parts, tubes=tubes, linear=linear, covering=surfaces.covering, spar=spar,

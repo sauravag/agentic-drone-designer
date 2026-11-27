@@ -135,18 +135,19 @@ def root_rib_parts(wing_parts: Sequence[KitPart]) -> tuple[KitPart, ...]:
 def epp_foam(sizing: SizingOutput, layout: AircraftLayout, airfoils: tuple[AirfoilShape, AirfoilShape],
              spar: SparPlan, tail_members: Mapping[str, Sequence[SparSegment]], parts: Sequence[KitPart],
              tubes: Sequence[TubePart], components: Sequence[PlacedComponent],
-             settings: FabricationSettings) -> tuple[FoamPart, ...]:
+             settings: FabricationSettings) -> tuple[tuple[FoamPart, ...], tuple[str, ...]]:
     """The foam parts of an EPP kit: panels and control surfaces at the panel density, nose block and belly pad at
     the block density (the densities sizing used), the pad thickness and nose length stepped up from the settings'
     minimums until their impact checks pass (`foam_checks.pad_thickness_m`, `foam_checks.nose_failure`). `airfoils`
     are the wing's and the tail's; `tail_members` the tail spars `epp_tail_spars` gave (the ones the kit placed). The
-    foam checks (spec 6.6: channel crush, bonded length,
-    belly pad and nose block energy, belly-landing clearance) run on them: the first failure is a readable no-kit."""
+    foam checks (spec 6.6: channel crush, bonded length, belly pad and nose block energy, belly-landing clearance)
+    run on them: the first failure is a readable no-kit. Returns the parts and the build-sheet notes (the tightest
+    belly-landing margin, `foam_checks.belly_margin_note`)."""
     foam = kit_epp_foam(sizing)
     panels = foam_panels(layout, *airfoils, spar, tail_members, parts, tubes, foam.panel_density_kg_m3, settings)
     thickness = foam_checks.pad_thickness_m(sizing, layout, components, settings)
     blocks = foam_blocks(layout, components, parts, tubes, foam.block_density_kg_m3, settings, thickness,
                          foam_checks.nose_failure(sizing, settings))
     parts_out = (*panels, *blocks)
-    foam_checks.check_foam(sizing, layout, spar, tail_members, parts_out, components, thickness, settings)
-    return parts_out
+    report = foam_checks.check_foam(sizing, layout, spar, tail_members, parts_out, components, thickness, settings)
+    return parts_out, (foam_checks.belly_margin_note(report),)

@@ -51,10 +51,13 @@ def nose_speed_ms(v_stall_takeoff_ms: Optional[float], v_stall_ms: float) -> flo
 
 
 def stepped_size(minimum_m: float, step_m: float, cap_m: float, passes: Callable[[float], bool]) -> Optional[float]:
-    """The first size from `minimum_m` up in `step_m` steps, no larger than `cap_m` (the minimum is always tried),
-    that `passes`; None when none does."""
+    """The first size that `passes` among `minimum_m`, then `step_m` steps up to `cap_m`, then `cap_m` itself when it
+    is not a whole number of steps (the minimum is always tried, even above the cap); None when none does."""
     count = max(0, math.floor((cap_m - minimum_m) / step_m + STEP_EPS_M))
-    return next((size for size in (minimum_m + k * step_m for k in range(count + 1)) if passes(size)), None)
+    sizes = [minimum_m + k * step_m for k in range(count + 1)]
+    if cap_m > sizes[-1] + STEP_EPS_M:
+        sizes.append(cap_m)
+    return next((size for size in sizes if passes(size)), None)
 
 
 def nose_frontal_area_m2(diameter_m: float, pad_thickness_m: float, is_pusher: bool) -> float:

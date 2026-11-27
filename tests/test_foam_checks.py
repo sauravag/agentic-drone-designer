@@ -152,6 +152,7 @@ def test_stepped_size_starts_at_the_minimum_and_stops_at_the_cap() -> None:
     assert foam_impact.stepped_size(0.040, 0.005, 0.150, lambda x: x >= 0.0625) == pytest.approx(0.065)
     assert foam_impact.stepped_size(0.040, 0.005, 0.068, lambda x: x >= 0.07) is None
     assert foam_impact.stepped_size(0.040, 0.005, 0.030, lambda x: True) == 0.040  # the minimum is always tried
+    assert foam_impact.stepped_size(0.040, 0.005, 0.068, lambda x: x >= 0.067) == 0.068  # the cap itself is tried
 
 
 def test_pad_thickness_steps_up_until_the_crushed_pad_touches_first(tractor: Design, catalog: Path) -> None:
@@ -168,6 +169,11 @@ def test_pad_thickness_steps_up_until_the_crushed_pad_touches_first(tractor: Des
     step = foam_impact.PAD_THICKNESS_STEP_M
     thinner = foam_checks.pad_result(case.sizing, case.layout, case.placed, thickness - step, SETTINGS)
     assert thinner.failure is not None
+    sizing = case.sizing  # sizing books the same pad (R-D)
+    booked = epp_block_sizes(sizing.mtow_kg, sizing.fuselage_length_m, sizing.fuselage_diameter_m,
+                             sizing_pad_end_m(sizing.fuselage_length_m, sizing.wing_area_m2, sizing.wingspan_m),
+                             epp_kit.kit_epp_foam(sizing))
+    assert booked.pad_thickness_m == pytest.approx(thickness)
     capped = SETTINGS.model_copy(update={"epp_block_crush_allow_pa": 1e3})
     with pytest.raises(KitUnavailable, match=r"^EPP belly pad FB-BELLY: belly-landing crush exceeds .*; no belly pad "
                                              r"FB-BELLY up to the 40\.0 mm cap passes$"):
@@ -216,6 +222,11 @@ def test_epp_kits_run_the_foam_checks(catalog: Path) -> None:
     assert all(c.passes for c in report.checks) and report.belly.pad_touches_first
     assert report.pad_thickness_m >= SETTINGS.epp_belly_pad_thickness_m
     assert report.nose_length_m >= SETTINGS.epp_nose_block_length_m
+    booked = epp_block_sizes(sizing.mtow_kg, sizing.fuselage_length_m, sizing.fuselage_diameter_m,
+                             sizing_pad_end_m(sizing.fuselage_length_m, sizing.wing_area_m2, sizing.wingspan_m),
+                             epp_kit.kit_epp_foam(sizing))
+    assert (booked.pad_thickness_m, booked.nose_length_m) == pytest.approx((report.pad_thickness_m,
+                                                                            report.nose_length_m))
     tractor = epp_case(catalog, "pod_boom_tractor", SETTINGS)
     assert tractor.kit is None
     assert re.fullmatch(r"EPP nose block FB-NOSE: nose-in crush at the stall speed exceeds 0\.3 MPa \(0\.\d+ MPa over "

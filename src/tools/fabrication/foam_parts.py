@@ -475,6 +475,8 @@ def nose_length_cap_m(layout: AircraftLayout, gimbal: PlacedComponent,
     motor = next((c for c in components if c.name == CRUISE_MOTOR_NAME), None)
     if layout.propeller.is_pusher or motor is None:
         return NOSE_MAX_LENGTH_M
+    # If this cap is ever relaxed past the motor's front face, the folded propeller blades' envelope (they lie back
+    # along the pod from the hub) must be added to the obstacles the chin bumper is cut clear of.
     return min(NOSE_MAX_LENGTH_M, gimbal.x_min - motor.x_min)
 
 

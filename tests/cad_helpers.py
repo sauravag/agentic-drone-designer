@@ -10,9 +10,11 @@ from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.state import AeroStabilityOutput, SizingOutput
 from src.tools.aero_cad import components
+from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
 from src.tools.fabrication.kit import KitPart, TubePart
 from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
+from src.tools.fabrication.wing_parts import PIN_CHORD_FRACTION
 
 
 def _synthetic_aero(layout: AircraftLayout, np_offset_mac: float = 0.25) -> AeroStabilityOutput:
@@ -74,6 +76,15 @@ def tube_solid(tube: TubePart) -> bd.Solid:
     return outer.cut(bd.Solid.make_cylinder(tube.tube.id_m / 2.0, tube.length_m, plane)).solids()[0]
 
 
+def _test_battery(layout, length_m: float = 0.10, width_frac: float = 0.5) -> PlacedComponent:
+    """A battery on the axis just aft of the wing-mount plates (clear of the socket, pin and tail boom)."""
+    wing = layout.wing
+    x_min = wing.x_le_root_m + PIN_CHORD_FRACTION * wing.root_chord_m + 0.02
+    size = (length_m, width_frac * layout.fuselage_diameter_m, 0.35 * layout.fuselage_diameter_m)
+    return PlacedComponent("battery", "box", 0.5, size, (x_min + length_m / 2, 0.0, 0.0))
+
+
+
 # ------------------------------------------------------------------------------------- EPP examples ---
 # The EPP example mission (user decision 2026-11-26; Task 7 names it): the G1 hand launch with 0.5 kg for 1 h.
 EPP_LIGHT_MISSION = {"payload_mass_kg": 0.5, "endurance_hours": 1.0}
@@ -109,7 +120,6 @@ def epp_case(catalog: Path, layout_name: str, settings: FabricationSettings) -> 
     from src.tools.fabrication.fuselage_parts import socket_axis_m  # noqa: PLC0415
     from src.tools.fabrication.kit import KitUnavailable  # noqa: PLC0415
     from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: PLC0415
-    from tests.test_fabrication_fuselage import _test_battery  # noqa: PLC0415 (that module imports this one)
 
     req = epp_requirements(layout_name)
     sizing = size_aircraft(req)

@@ -36,7 +36,8 @@ from src.tools.fabrication.wing_stiffness import dbox_material_m2, dbox_web_x_m
 from src.tools.gear import GEAR_FRACTION, GearGeometry
 from tests.sizing_helpers import sizing_output_gear
 from tests.cad_helpers import _fitted_layout, hole_diameters, part_solid, tube_solid
-from tests.test_fabrication_fuselage import _assert_no_intersections, _real_components, _test_battery
+from tests.cad_helpers import _test_battery
+from tests.test_fabrication_fuselage import _assert_no_intersections, _real_components
 
 SETTINGS = DEFAULT_FABRICATION
 MASS_REL = 1e-6

@@ -25,7 +25,7 @@ from src.tools.fabrication.rib_outline import rect_face
 from src.tools.fabrication.skin import min_skin_radius_m, profile_corners
 from src.tools.fabrication.tubes import MIN_WEB_M, NO_PLATE_LOADS, boom_tube
 from src.tools.fabrication.wing_parts import PIN_CHORD_FRACTION
-from tests.cad_helpers import hole_centre, hole_diameters, part_solid, ribs_by_label
+from tests.cad_helpers import _test_battery, hole_centre, hole_diameters, part_solid, ribs_by_label
 
 TOL_M = 1e-6
 COVER_M = 0.0015
@@ -44,14 +44,6 @@ def _common_volume(a: bd.Solid, b: bd.Solid) -> float:
 # the G1 pod length (no longer after the 2026-11-23 boom re-baseline); it stays the default because the kit golden
 # snapshot places it.
 CROSSING_BATTERY_LENGTH_M = 1.5 * FORMER_PITCH_M
-
-
-def _test_battery(layout, length_m: float = 0.10, width_frac: float = 0.5) -> PlacedComponent:
-    """A battery on the axis just aft of the wing-mount plates (clear of the socket, pin and tail boom)."""
-    wing = layout.wing
-    x_min = wing.x_le_root_m + PIN_CHORD_FRACTION * wing.root_chord_m + 0.02
-    size = (length_m, width_frac * layout.fuselage_diameter_m, 0.35 * layout.fuselage_diameter_m)
-    return PlacedComponent("battery", "box", 0.5, size, (x_min + length_m / 2, 0.0, 0.0))
 
 
 def _fuselage(inputs, components=None):

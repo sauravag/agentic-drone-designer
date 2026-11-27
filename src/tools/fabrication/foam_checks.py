@@ -375,6 +375,15 @@ def foam_check_report(sizing: SizingOutput, layout: AircraftLayout, spar: SparPl
     return FoamCheckReport(checks, pad.contact, pad_thickness, nose.solid.bounding_box().size.X)
 
 
+def belly_margin_note(report: FoamCheckReport) -> str:
+    """The build-sheet note on the binding belly-landing clearance (the margin left with the pad crushed)."""
+    name, gap = min(report.belly.clearances, key=lambda item: item[1])
+    stroke = PAD_STROKE_FRACTION * report.pad_thickness_m
+    return (f"EPP belly pad {BELLY_LABEL} {report.pad_thickness_m * MM_PER_M:.1f} mm thick: the {name} clears by "
+            f"{gap * MM_PER_M:.1f} mm with the pad crushed by its {stroke * MM_PER_M:.1f} mm stroke at "
+            f"{report.belly.attitude_deg:.0f}° nose-up (the tightest belly-landing margin)")
+
+
 def check_foam(sizing: SizingOutput, layout: AircraftLayout, spar: SparPlan,
                tail_members: Mapping[str, Sequence[SparSegment]], foam: Sequence[FoamPart],
                components: Sequence[PlacedComponent], pad_thickness: float,
