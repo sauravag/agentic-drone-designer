@@ -22,7 +22,7 @@ mount and the V-tail root block.
 import dataclasses
 from typing import Final, Mapping, Sequence
 
-from src.schemas.fabrication import FabricationSettings
+from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.requirements import EPP_WING
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape
@@ -35,7 +35,8 @@ from src.tools.fabrication.kit import FoamPart, KitPart, TubePart
 from src.tools.fabrication.tubes import (KitUnavailable, SparPlan, SparSegment, check_insertion, joint_y_m,
                                          pin_for_load)
 from src.tools.fabrication.wing_parts import PIN_CHORD_FRACTION, SERVO_PLATE_LABELS, socket_axis_m
-from src.tools.sizing.epp_mass import EppFoam, airfoil_thickness_ratio, tail_panel_inputs, wing_spar_inputs
+from src.tools.sizing.epp_mass import (BlockSizes, EppFoam, airfoil_thickness_ratio, epp_block_sizes, sizing_pad_end_m,
+                                      tail_panel_inputs, wing_spar_inputs)
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import TRACTOR_PROPELLER, layout_spec
 from src.tools.structures.spar_tube import WingSparInputs, epp_tail_spar, epp_wing_spar, wing_spar_mass_kg
@@ -45,6 +46,7 @@ TailSparMembers = dict[str, tuple[SparSegment, ...]]  # each tail surface's pane
 RERUN_HINT: Final[str] = "re-run it to build a kit"
 JOINT_MATCH_TOL_M: Final[float] = 1e-6  # the kit's spar joint is sizing's within this
 G_PER_KG: Final[float] = 1e3
+BLOCK_MATCH_TOL_M: Final[float] = 1e-6  # a built block size is sizing's within this
 
 
 def is_epp(sizing: SizingOutput) -> bool:
@@ -88,17 +90,57 @@ def spar_mass_kg(spar: SparPlan, settings: FabricationSettings) -> float:
     return wing_spar_mass_kg(spar, settings)
 
 
+def _stock_of(plan: SparPlan) -> tuple[object, ...]:
+    """The tubes a spar plan cuts: its members, then its socket."""
+    return (*(segment.tube for segment in plan.segments), plan.socket)
+
+
 def spar_note(sizing: SizingOutput, spar: SparPlan, settings: FabricationSettings) -> tuple[str, ...]:
-    """A build-sheet note when the kit's spar is not the one sizing booked: the kit widened the pod, so the spar joint
-    (and the selection run there) moved. None when the joints agree."""
-    booked = kit_wing_spar_inputs(sizing, settings)
-    if abs(spar.joint_y_m - booked.joint_y_m) <= JOINT_MATCH_TOL_M:
+    """A build-sheet note when the kit's spar is not the one sizing booked (sizing selects it with
+    DEFAULT_FABRICATION at its own pod's joint): the kit widened the pod, so the joint (and the selection run there)
+    moved, or the kit's fabrication settings (stock, carbon, loads) select other tubes at the joint. None when
+    neither."""
+    booked_wing = kit_wing_spar_inputs(sizing, DEFAULT_FABRICATION)
+    moved = abs(spar.joint_y_m - booked_wing.joint_y_m) > JOINT_MATCH_TOL_M
+    at_joint = epp_wing_spar(dataclasses.replace(booked_wing, joint_y_m=spar.joint_y_m), DEFAULT_FABRICATION)
+    reselected = _stock_of(spar) != _stock_of(at_joint.plan)
+    if not moved and not reselected:
         return ()
-    booked_kg = epp_wing_spar(booked, settings).mass_kg(settings)
+    causes = []
+    if moved:
+        causes.append(f"built at the kit pod's joint (y = {spar.joint_y_m * MM_PER_M:.1f} mm), not sizing's "
+                      f"(y = {booked_wing.joint_y_m * MM_PER_M:.1f} mm): the pod was widened for the components")
+    if reselected:
+        causes.append("selected with the kit's fabrication settings, not the defaults sizing booked it with")
+    booked_kg = epp_wing_spar(booked_wing, DEFAULT_FABRICATION).mass_kg(DEFAULT_FABRICATION)
     delta_g = (spar_mass_kg(spar, settings) - booked_kg) * G_PER_KG
-    return (f"EPP wing spar built at the kit pod's joint (y = {spar.joint_y_m * MM_PER_M:.1f} mm), not sizing's "
-            f"(y = {booked.joint_y_m * MM_PER_M:.1f} mm): the pod was widened for the components; the spar as cut is "
-            f"{delta_g:+.0f} g against what sizing booked",)
+    return (f"EPP wing spar {'; '.join(causes)}; the spar as cut is {delta_g:+.0f} g against what sizing booked",)
+
+
+def booked_block_sizes(sizing: SizingOutput) -> BlockSizes:
+    """The belly pad and nose block sizing booked (its analytic pod, the default block settings)."""
+    pad_end = sizing_pad_end_m(sizing.fuselage_length_m, sizing.wing_area_m2, sizing.wingspan_m)
+    return epp_block_sizes(sizing.mtow_kg, sizing.fuselage_length_m, sizing.fuselage_diameter_m, pad_end,
+                           kit_epp_foam(sizing))
+
+
+def _block_settings(settings: FabricationSettings) -> tuple[float, float, float]:
+    return settings.epp_belly_pad_thickness_m, settings.epp_nose_block_length_m, settings.epp_block_crush_allow_pa
+
+
+def block_note(sizing: SizingOutput, pad_m: float, nose_m: float, settings: FabricationSettings) -> tuple[str, ...]:
+    """A build-sheet note when the blocks as built (`pad_m` thick, `nose_m` long) are not the sizes sizing booked:
+    by the kit's block settings (minimums, crush allowable) when they are not the defaults, else by the kit pod's
+    own geometry. None when both agree."""
+    booked = booked_block_sizes(sizing)
+    if (abs(pad_m - booked.pad_thickness_m) <= BLOCK_MATCH_TOL_M
+            and abs(nose_m - booked.nose_length_m) <= BLOCK_MATCH_TOL_M):
+        return ()
+    by_settings = _block_settings(settings) != _block_settings(DEFAULT_FABRICATION)
+    cause = "the kit's block settings" if by_settings else "the kit pod's own geometry"
+    return (f"EPP foam blocks sized with {cause}: belly pad {pad_m * MM_PER_M:.1f} mm, nose block "
+            f"{nose_m * MM_PER_M:.0f} mm as built, against {booked.pad_thickness_m * MM_PER_M:.1f} mm and "
+            f"{booked.nose_length_m * MM_PER_M:.0f} mm in the foam_blocks mass sizing booked",)
 
 
 def kit_epp_foam(sizing: SizingOutput) -> EppFoam:
@@ -142,7 +184,7 @@ def epp_foam(sizing: SizingOutput, layout: AircraftLayout, airfoils: tuple[Airfo
     are the wing's and the tail's; `tail_members` the tail spars `epp_tail_spars` gave (the ones the kit placed). The
     foam checks (spec 6.6: channel crush, bonded length, belly pad and nose block energy, belly-landing clearance)
     run on them: the first failure is a readable no-kit. Returns the parts and the build-sheet notes (the tightest
-    belly-landing margin, `foam_checks.belly_margin_note`)."""
+    belly-landing margin, `foam_checks.belly_margin_note`, and `block_note`)."""
     foam = kit_epp_foam(sizing)
     panels = foam_panels(layout, *airfoils, spar, tail_members, parts, tubes, foam.panel_density_kg_m3, settings)
     thickness = foam_checks.pad_thickness_m(sizing, layout, components, settings)
@@ -150,4 +192,6 @@ def epp_foam(sizing: SizingOutput, layout: AircraftLayout, airfoils: tuple[Airfo
                          foam_checks.nose_failure(sizing, settings))
     parts_out = (*panels, *blocks)
     report = foam_checks.check_foam(sizing, layout, spar, tail_members, parts_out, components, thickness, settings)
-    return parts_out, (foam_checks.belly_margin_note(report),)
+    notes = (foam_checks.belly_margin_note(report),
+             *block_note(sizing, report.pad_thickness_m, report.nose_length_m, settings))
+    return parts_out, notes

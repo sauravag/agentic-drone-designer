@@ -17,7 +17,7 @@ import build123d as bd
 import pytest
 
 from src.pipeline import MASS_CONVERGENCE_TOLERANCE
-from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.schemas.fabrication import DEFAULT_FABRICATION, TubeStock
 from src.tools.aero_cad import cad_packer, components
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import AILERON_ETA, TAIL_AIRFOIL_NAME, TAIL_CONTROL_ETA, layout_from_sizing
@@ -419,6 +419,38 @@ def test_spar_note_when_the_kit_moved_the_spar_joint(pusher: EppCase) -> None:
     plain = layout_from_sizing(pusher.sizing)
     spar = epp_kit.epp_spar_plan(pusher.sizing, plain, SETTINGS)
     assert epp_kit.spar_note(pusher.sizing, spar, SETTINGS) == ()
+
+
+HEAVY_TIP_TUBE = TubeStock(od_m=0.008, id_m=0.005)  # a thicker wall than the default 8 mm stock's
+
+
+def _heavier_tip_stock() -> Any:
+    """Fabrication settings whose 8 mm tube (the spar's tip member) is heavier than the default stock's."""
+    tubes = tuple(HEAVY_TIP_TUBE if (t.od_m, t.id_m) == (0.008, 0.006) else t for t in SETTINGS.tubes)
+    return SETTINGS.model_copy(update={"tubes": tubes})
+
+
+def test_spar_note_when_the_kit_settings_reselect_the_spar(pusher: EppCase) -> None:
+    """Sizing books the spar with the default fabrication settings: at sizing's own pod (the same joint) a kit built
+    with other stock still gets a note naming the settings and the mass against what sizing booked."""
+    settings = _heavier_tip_stock()
+    plain = layout_from_sizing(pusher.sizing)
+    spar = epp_kit.epp_spar_plan(pusher.sizing, plain, settings)
+    assert spar.segments[-1].tube == HEAVY_TIP_TUBE
+    (note,) = epp_kit.spar_note(pusher.sizing, spar, settings)
+    assert "kit's fabrication settings" in note and "kit pod's joint" not in note
+    assert re.search(r"the spar as cut is \+\d+ g against what sizing booked", note), note
+
+
+def test_block_note_when_the_built_blocks_differ_from_what_sizing_booked(pusher: EppCase) -> None:
+    """The kit's blocks as built equal sizing's booked ones for the example (no note); a kit whose settings step the
+    belly pad up names both sizes and the settings."""
+    booked = epp_kit.booked_block_sizes(pusher.sizing)
+    assert epp_kit.block_note(pusher.sizing, booked.pad_thickness_m, booked.nose_length_m, SETTINGS) == ()
+    thick = SETTINGS.model_copy(update={"epp_belly_pad_thickness_m": 0.030})
+    (note,) = epp_kit.block_note(pusher.sizing, 0.030, booked.nose_length_m, thick)
+    assert "kit's block settings" in note and "30.0 mm" in note and "sizing booked" in note
+    assert not [n for n in pusher.kit.notes if n.startswith("EPP foam blocks")]
 
 
 LONG_POD_M = 1.1  # the gimbal bay (4 % of the length aft of the tip) then starts aft of a 40 mm block
