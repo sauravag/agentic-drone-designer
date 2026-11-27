@@ -34,7 +34,7 @@ boom, the other had the overwrap 1 mm longer than the gap between the wing-box p
 | Wing (foam panels and surfaces + spar, sockets, pins, root rib) | 0.577 kg | in the EPP total below |
 | Tail (V-tail foam + tail spars + root block) | 0.247 kg | in the EPP total below |
 | Foam blocks (nose + belly) | 0.072 kg | 0.111 kg (67.5 + 43.7 g) |
-| EPP items together (wing + tail + foam blocks) | 0.897 kg | 0.912 kg (0.49 % of MTOW; spec 6.4 gate holds) |
+| EPP items together (wing + tail + foam blocks) | 0.897 kg | 0.912 kg (built exceeds sized by 0.015 kg = 0.49 % of MTOW; spec 6.4 gate holds) |
 | Foam parts in total | | 0.643 kg |
 | Kit (sheet, tubes, foam, cover, glue) | | 1.624 kg |
 | Battery | 0.827 kg | |
@@ -124,6 +124,12 @@ hand-launch stall cap). The record is the Docker run's `sitl_report.json`.
 - **Foam wall around the spar channel 2 mm** (estimate). At 3 mm (rechecked on this example with the constant
   patched) the largest tube that fits the foam is too flexible: aileron reversal 25.7 m/s against the required
   29.0 m/s. Sizing then refuses the mission ("EPP foam wing does not close"). Today's margin is 29.6 vs 29.0 m/s.
+- **Payload mass under-booked on real hardware (flagged).** The Raptor's datasheet mass is 0.64 kg; the design
+  carries the designer's 0.5 kg, so a real Raptor is ~0.14 kg heavier than booked. Re-sized with 0.64 kg (same
+  mission otherwise; host sizing, kit not rebuilt): MTOW 3.08 -> 3.68 kg (+0.60 kg, +19 %), span 2.69 -> 2.94 m,
+  battery 0.83 -> 0.95 kg, still Group 1. The wing spar steps one stock size up along its length: root 16 x 14 ->
+  18 x 16 mm, tip member 8 x 6 -> 10 x 8 mm, socket 18 -> 20 mm; spar 0.197 -> 0.247 kg, wing 0.577 -> 0.742 kg.
+  The hand-launch stall cap makes the design grow fast with payload: fly the real Raptor only on a re-sized design.
 - **Crushed pod clearance.** With the Custom 0.5 kg payload (matched to the 0.8 kg generic gimbal) used before this
   task, the pod skin aft of the pad cleared by only ~1 mm crushed, with a 20 mm pad. On the Raptor reference the pad
   is 15 mm and the pod skin clears by 36.9 mm. The tightest margin is now the tail boom at 16.4 mm. The clearance
