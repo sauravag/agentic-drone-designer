@@ -419,7 +419,7 @@ def _covering(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, set
 
 # ----------------------------------------------------------------------------------- surfaces ---
 @dataclass(frozen=True)
-class _Surfaces:
+class KitSurfaces:
     """The lifting surfaces' structure: their ply parts, each tail surface's root spar tube (the V-tail root block's
     holes), the tail spar tubes, the LE/TE strips and the covering."""
 
@@ -432,10 +432,10 @@ class _Surfaces:
 
 
 def _built_up_surfaces(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, tail: AirfoilShape,
-                       spar: SparPlan, settings: FabricationSettings) -> _Surfaces:
+                       spar: SparPlan, settings: FabricationSettings) -> KitSurfaces:
     tails = tail_spar_tubes(sizing, layout, tail, settings)
     ribs = (*wing_ribs(layout, airfoil, spar, settings), *tail_ribs(layout, tail, tails, settings))
-    return _Surfaces(ribs, tails, tuple(_tail_spars(layout, tail, tails, settings)),
+    return KitSurfaces(ribs, tails, tuple(_tail_spars(layout, tail, tails, settings)),
                      tuple(_edge_strips(layout, spar, airfoil, tail, settings)),
                      _covering(layout, airfoil, spar, settings))
 
@@ -449,19 +449,20 @@ def _root_member(members: Sequence[SparSegment], start_m: float, surface: str) -
 
 
 def _foam_surfaces(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, tail: AirfoilShape,
-                   spar: SparPlan, settings: FabricationSettings) -> _Surfaces:
+                   spar: SparPlan, settings: FabricationSettings) -> KitSurfaces:
     """EPP (spec 6.5): the root rib and the fin mount only, sizing's tail spars, no LE/TE stock, film or D-box (the
     foam itself is added once the kit's tubes and parts are known, `epp_kit.epp_foam`)."""
     members = epp_kit.epp_tail_spars(sizing, settings)
     roots = {t.name: _root_member(members[t.name], panel_start_m(layout, t, settings), t.name)
              for t in layout.tail_surfaces}
     parts = (*epp_kit.root_rib_parts(wing_ribs(layout, airfoil, spar, settings)), *fin_mounts(layout))
-    return _Surfaces(parts, roots, tuple(_epp_tail_spars(layout, tail, members, settings)), (),
+    return KitSurfaces(parts, roots, tuple(_epp_tail_spars(layout, tail, members, settings)), (),
                      (_fuselage_cover(layout),), members)
 
 
-def _surfaces(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, tail: AirfoilShape,
-              spar: SparPlan, settings: FabricationSettings) -> _Surfaces:
+def kit_surfaces(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, tail: AirfoilShape,
+                 spar: SparPlan, settings: FabricationSettings) -> KitSurfaces:
+    """The lifting surfaces' structure `build_kit` plans on `spar`: foam surfaces for an EPP wing, else built-up."""
     surfaces = _foam_surfaces if epp_kit.is_epp(sizing) else _built_up_surfaces
     return surfaces(sizing, layout, airfoil, tail, spar, settings)
 
@@ -623,7 +624,7 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     spar = stiffened_spar_plan(sizing, layout, airfoil, settings)
     _check_tail_boom(sizing, layout, components, boom_end, settings)
     tail = load_airfoil(TAIL_AIRFOIL_NAME)
-    surfaces = _surfaces(sizing, layout, airfoil, tail, spar, settings)
+    surfaces = kit_surfaces(sizing, layout, airfoil, tail, spar, settings)
     ribs = surfaces.parts
     loads = plate_loads(sizing, settings)
     fuselage = fuselage_parts(layout, spar, components, settings, loads=loads)

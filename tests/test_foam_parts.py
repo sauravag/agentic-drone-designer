@@ -73,7 +73,7 @@ def tractor_surfaces(tractor: EppCase) -> TractorSurfaces:
     sizing, layout = tractor.sizing, tractor.layout
     airfoil, tail = load_airfoil(layout.airfoil), load_airfoil(TAIL_AIRFOIL_NAME)
     spar = epp_kit.epp_spar_plan(sizing, layout, SETTINGS)
-    surfaces = build_kit_module._surfaces(sizing, layout, airfoil, tail, spar, SETTINGS)
+    surfaces = build_kit_module.kit_surfaces(sizing, layout, airfoil, tail, spar, SETTINGS)
     panels = foam_panels(layout, airfoil, tail, spar, surfaces.tail_members, (), (), sizing.epp_panel_density_kg_m3,
                          SETTINGS)
     return TractorSurfaces(spar, surfaces.parts, surfaces.tail_tubes, surfaces.edges, surfaces.covering, panels)
