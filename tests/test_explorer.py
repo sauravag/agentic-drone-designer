@@ -1,17 +1,25 @@
+import math
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Final
 
 import pytest
 
 from src.agent.critic import PROPULSION_STAGE, RESERVE_MIN
 from src.agent.evaluator import evaluate
-from src.agent.explorer import (CRUISE_MAX_MS, CRUISE_MIN_MS, OUT_OF_RANGE_REASON, explore_closure,
+from src.agent.explorer import (CRUISE_MAX_MS, CRUISE_MIN_MS, OUT_OF_RANGE_REASON, TIME_BUDGET_REASON,
+                                explore_closure,
                                 explore_improvement, explorer_mode, unchanged_closes, unchanged_closes_note)
 from src.agent.graph import initial_state
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.changes import apply_changes
 from src.schemas.requirements import OperationalRequirements
 from tests.reference_designs import G1_ELECTRIC_FW, G3_HYBRID_VTOL, REQ_FAILED
+
+
+# Correctness tests search without a clock (the production CLOSURE_BUDGET_S is wall time: a slow or loaded
+# machine would cut the search short); the budget itself is tested with a zero budget.
+NO_BUDGET: Final[float] = math.inf
 
 
 @pytest.fixture(scope="module")
@@ -25,7 +33,7 @@ def db(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="module")
 def closure_options(db: Path) -> list:
-    return explore_closure(REQ_FAILED, DEFAULT_ASSUMPTIONS, db)
+    return explore_closure(REQ_FAILED, DEFAULT_ASSUMPTIONS, db, time_budget_s=NO_BUDGET)
 
 
 def test_closure_options_for_the_failed_run(db: Path, closure_options: list) -> None:
@@ -68,13 +76,13 @@ def test_options_serialise_to_json(closure_options: list) -> None:
 
 def test_time_budget_marks_unevaluated_levers(db: Path) -> None:
     options = explore_closure(REQ_FAILED, DEFAULT_ASSUMPTIONS, db, time_budget_s=0.0)
-    assert options and all(not o.closes and "time budget" in o.result.reason for o in options)
+    assert options and all(not o.closes and o.result.reason == TIME_BUDGET_REASON for o in options)
 
 
 def test_closure_explorer_offers_nothing_when_the_unchanged_design_closes(db: Path) -> None:
     assert unchanged_closes(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db)
     assert not unchanged_closes(REQ_FAILED, DEFAULT_ASSUMPTIONS, db)
-    assert explore_closure(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db) == []
+    assert explore_closure(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db, time_budget_s=NO_BUDGET) == []
 
 
 def test_unchanged_closes_note_names_the_propulsion_step_in_words() -> None:
@@ -90,7 +98,7 @@ def test_cruise_scan_limits_come_from_the_requirements_schema() -> None:
 
 
 def test_improvement_mode_reports_savings(db: Path) -> None:
-    options = explore_improvement(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db)
+    options = explore_improvement(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db, time_budget_s=NO_BUDGET)
     assert any(o.mtow_saved_kg and o.mtow_saved_kg > 0 for o in options)
     by_lever = {o.lever: o for o in options}
     assert by_lever["endurance"].change.requirements.endurance_hours == G1_ELECTRIC_FW.endurance_hours - 1.0
@@ -115,7 +123,8 @@ def test_explorer_mode(update: dict, mode: str) -> None:
 
 def test_endurance_bisects_to_the_closing_value_nearest_the_request(db: Path) -> None:
     req = REQ_FAILED.model_copy(update={"combat_radius_km": 20.0})  # short transit: endurance can close it
-    endurance = {o.lever: o for o in explore_closure(req, DEFAULT_ASSUMPTIONS, db)}["endurance"]
+    options = explore_closure(req, DEFAULT_ASSUMPTIONS, db, time_budget_s=NO_BUDGET)
+    endurance = {o.lever: o for o in options}["endurance"]
     value = endurance.change.requirements.endurance_hours
     assert endurance.closes and 0.5 <= value < req.endurance_hours
     assert endurance.relative_change == pytest.approx((req.endurance_hours - value) / req.endurance_hours)
@@ -125,14 +134,15 @@ def test_endurance_bisects_to_the_closing_value_nearest_the_request(db: Path) ->
 
 def test_group_lever_names_the_group_the_design_closes_in(db: Path) -> None:
     req = REQ_FAILED.model_copy(update={"propulsion_type": "series_hybrid", "group_constraint": 1})
-    group = {o.lever: o for o in explore_closure(req, DEFAULT_ASSUMPTIONS, db)}["group"]
+    group = {o.lever: o for o in explore_closure(req, DEFAULT_ASSUMPTIONS, db, time_budget_s=NO_BUDGET)}["group"]
     assert group.closes and group.change.requirements.group_constraint == 2
     new_req, a, knobs = apply_changes(req, DEFAULT_ASSUMPTIONS, group.change)
     assert evaluate(new_req, a, knobs, db).closes
 
 
 def test_improvement_compares_against_the_evaluated_unchanged_design(db: Path) -> None:
-    by_lever = {o.lever: o for o in explore_improvement(G3_HYBRID_VTOL, DEFAULT_ASSUMPTIONS, db)}
+    options = explore_improvement(G3_HYBRID_VTOL, DEFAULT_ASSUMPTIONS, db, time_budget_s=NO_BUDGET)
+    by_lever = {o.lever: o for o in options}
     shorter = G3_HYBRID_VTOL.model_copy(update={"endurance_hours": G3_HYBRID_VTOL.endurance_hours - 1.0})
     expected = (evaluate(G3_HYBRID_VTOL, DEFAULT_ASSUMPTIONS, {}, db).mtow_kg
                 - evaluate(shorter, DEFAULT_ASSUMPTIONS, {}, db).mtow_kg)
@@ -142,12 +152,13 @@ def test_improvement_compares_against_the_evaluated_unchanged_design(db: Path) -
 
 
 def test_a_no_op_step_saves_nothing(db: Path) -> None:
-    c_rate = {o.lever: o for o in explore_improvement(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db)}["liion_max_c_rate"]
+    options = explore_improvement(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db, time_budget_s=NO_BUDGET)
+    c_rate = {o.lever: o for o in options}["liion_max_c_rate"]
     assert abs(c_rate.mtow_saved_kg) < 0.01
 
 
 def test_explorers_never_touch_avionics(db: Path, closure_options: list) -> None:
-    improved = explore_improvement(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db)
+    improved = explore_improvement(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db, time_budget_s=NO_BUDGET)
     for option in [*closure_options, *improved]:
         assert option.change.requirements.flight_controller is None
         assert option.change.requirements.companion_computer is None
