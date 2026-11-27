@@ -17,7 +17,6 @@ __all__ = ["epp_estimates", "hand_launch_estimates"]
 
 PA_PER_MPA: Final[float] = 1e6
 PERCENT: Final[float] = 100.0
-REVERSAL_FAIL_CHANNEL_WALL_MM: Final[float] = 3.0  # the wall at which the reference example fails the reversal check
 
 
 def _density_line(panel: Optional[float], block: Optional[float]) -> tuple[str, ...]:
@@ -45,8 +44,8 @@ def epp_estimates(panel_density_kg_m3: Optional[float], block_density_kg_m3: Opt
         f"pad crushing {PAD_STROKE_FRACTION * PERCENT:.0f} % of its thickness.",
         f"Nose-in landing: at the stall speed (true airspeed at the launch site), nose block crushing "
         f"{NOSE_STROKE_FRACTION * PERCENT:.0f} % of its length.",
-        f"Foam wall around the spar channel: {FOAM_CHANNEL_WALL_M * MM_PER_M:g} mm (an estimate; at "
-        f"{REVERSAL_FAIL_CHANNEL_WALL_MM:g} mm the reference example fails the aileron reversal check).",
+        f"Foam wall around the spar channel: {FOAM_CHANNEL_WALL_M * MM_PER_M:g} mm (an estimate, and a sensitive one: "
+        "a thicker wall leaves less foam depth for the spar, so a stiff enough tube may no longer fit).",
         "The foam gives no bending or torsion stiffness: the carbon spar carries all of it.",
     )
 

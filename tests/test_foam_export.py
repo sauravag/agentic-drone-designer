@@ -133,8 +133,9 @@ def test_rerun_removes_stale_foam_files(pusher: EppCase, tmp_path: Path) -> None
 def test_epp_estimates_match_the_model_constants() -> None:
     text = " ".join(epp_estimates(45.0, 60.0, SETTINGS))
     for expected in ("45 kg/m³", "60 kg/m³", "0.21 MPa", "0.3 MPa", "1.15", "1.5 m/s", "5° nose-up", "50 %",
-                     "true airspeed", f"{FOAM_CHANNEL_WALL_M * MM_PER_M:g} mm", "3 mm"):
+                     "true airspeed", f"{FOAM_CHANNEL_WALL_M * MM_PER_M:g} mm", "sensitive"):
         assert expected in text, expected
+    assert "reference example" not in text  # a property of one design belongs in its results, not every report
 
 
 def test_a_built_up_run_has_no_foam_files(tmp_path: Path) -> None:
