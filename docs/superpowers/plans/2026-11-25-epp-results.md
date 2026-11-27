@@ -95,7 +95,12 @@ of the crush allowable and 21 % or less of the bond allowable.
 ## Belly and nose blocks; crushed clearances
 
 - Belly pad 15.0 mm thick (the `epp_belly_pad_thickness_m` minimum passed, no step-up). Nose block 40.0 mm long (the
-  `epp_nose_block_length_m` default).
+  `epp_nose_block_length_m` default). Sizing books a 20 mm pad (its analytic pod: the pad estimate ends at the wing
+  root's trailing edge and runs forward half the pod). The kit's pod as built, widened for the components, passes
+  at 15 mm, and the build sheet notes this ("EPP foam blocks sized with the kit pod's own geometry: belly pad
+  15.0 mm ... against 20.0 mm ... sizing booked"; re-checked in Docker on 2026-11-27 after the review fixes). The test
+  fixture `tests/cad_helpers.epp_case` is a different packing (a test battery, its own fitted pod). Its kit builds a
+  20 mm pad equal to sizing's, so it carries no block note, and its pod skin clears by only 1.1 mm.
 - Clearances with the pad crushed by its 7.5 mm stroke at 5° nose-up: gimbal turret 53.0 mm, tail 38.5 mm,
   **tail boom 16.4 mm (the tightest)**, pod skin aft of the pad 36.9 mm. Folding propeller required and carried by the
   BOM.
@@ -131,8 +136,9 @@ hand-launch stall cap). The record is the Docker run's `sitl_report.json`.
   18 x 16 mm, tip member 8 x 6 -> 10 x 8 mm, socket 18 -> 20 mm; spar 0.197 -> 0.247 kg, wing 0.577 -> 0.742 kg.
   The hand-launch stall cap makes the design grow fast with payload: fly the real Raptor only on a re-sized design.
 - **Crushed pod clearance.** With the Custom 0.5 kg payload (matched to the 0.8 kg generic gimbal) used before this
-  task, the pod skin aft of the pad cleared by only ~1 mm crushed, with a 20 mm pad. On the Raptor reference the pad
-  is 15 mm and the pod skin clears by 36.9 mm. The tightest margin is now the tail boom at 16.4 mm. The clearance
+  task, the pod skin aft of the pad cleared by only ~1 mm crushed, with a 20 mm pad. On the Raptor reference
+  (pipeline run) the kit's pad is 15 mm and the pod skin clears by 36.9 mm. Sizing books 20 mm, and the test-fixture
+  packing still builds 20 mm with 1.1 mm clearance. The tightest margin is now the tail boom at 16.4 mm. The clearance
   depends strongly on the payload and its pod.
 - Foam densities 45 / 60 kg/m³, crush 0.21 / 0.30 MPa, bond 0.30 MPa: typical EPP values, not a supplier datasheet.
 - Belly landing at 1.5 m/s sink, 5° nose-up, 50 % pad stroke. Nose-in at the stall speed with 50 % block stroke. These
