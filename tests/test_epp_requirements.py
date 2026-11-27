@@ -168,3 +168,12 @@ def test_legacy_record_re_runs_unchanged_through_sizing_and_the_bom(tmp_path: Pa
 def test_foam_densities_are_bounded_assumptions() -> None:
     with pytest.raises(ValidationError):
         DesignAssumptions(epp_panel_density_kg_m3=0.0)
+
+
+def test_ui_hand_launch_bounds_read_the_schema_limits() -> None:
+    from src.schemas.requirements import HAND_LAUNCH_MTOW_CEILING_KG, MAX_HAND_LAUNCH_STALL_CAP_MS  # noqa: PLC0415
+    from src.ui.presenters import NUMBER_FIELDS  # noqa: PLC0415
+
+    upper = {name: high for name, _, high, *_ in NUMBER_FIELDS["Hand launch"]}
+    assert upper == {"hand_launch_max_mtow_kg": HAND_LAUNCH_MTOW_CEILING_KG,
+                     "hand_launch_max_stall_speed_ms": MAX_HAND_LAUNCH_STALL_CAP_MS}
