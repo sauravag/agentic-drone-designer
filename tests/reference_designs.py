@@ -6,7 +6,7 @@ from pathlib import Path
 from src.schemas.components import SelectedBOM
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import SizingOutput
-from src.ui.examples import (G1_ELECTRIC_FW, G1_HAND_LAUNCH, G1_VTAIL_PUSHER_FW, G2_ELECTRIC_VTOL,
+from src.ui.examples import (G1_ELECTRIC_FW, G1_EPP_HAND, G1_HAND_LAUNCH, G1_VTAIL_PUSHER_FW, G2_ELECTRIC_VTOL,
                              G2_VTAIL_PUSHER_VTOL, G3_HYBRID_VTOL)
 
 # Electric quadplane VTOL that fails to close at defaults (copy of the failing g1 run's requirements).
@@ -19,6 +19,7 @@ REQ_FAILED: OperationalRequirements = OperationalRequirements(
 CASES: dict[str, OperationalRequirements] = {
     "g1": G1_ELECTRIC_FW, "g2": G2_ELECTRIC_VTOL, "g3": G3_HYBRID_VTOL,
     "g1_vtail": G1_VTAIL_PUSHER_FW, "g2_vtail": G2_VTAIL_PUSHER_VTOL, "g1_hand": G1_HAND_LAUNCH,
+    "g1_epp_hand": G1_EPP_HAND,
 }
 
 # Lighter variants that still build a laser-cut kit, so the kit code stays under test while the reference designs'
@@ -49,4 +50,4 @@ def saved_kit_design(case: str) -> tuple[OperationalRequirements, SizingOutput, 
 
 __all__ = ["CASES", "KIT_VARIANTS", "KIT_DESIGN_CASES", "KIT_DESIGN_DIR", "saved_kit_design", "REQ_FAILED",
            "G1_ELECTRIC_FW", "G2_ELECTRIC_VTOL", "G3_HYBRID_VTOL", "G1_VTAIL_PUSHER_FW", "G2_VTAIL_PUSHER_VTOL",
-           "G1_HAND_LAUNCH"]
+           "G1_HAND_LAUNCH", "G1_EPP_HAND"]

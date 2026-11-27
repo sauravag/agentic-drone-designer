@@ -67,6 +67,11 @@ def g1_hand() -> SizingOutput:
     return size_aircraft(CASES["g1_hand"])
 
 
+@pytest.fixture(scope="module")
+def g1_epp_hand() -> SizingOutput:
+    return size_aircraft(CASES["g1_epp_hand"])
+
+
 # -------------------------------------------------------------- topology ---
 
 

@@ -85,8 +85,6 @@ def _test_battery(layout, length_m: float = 0.10, width_frac: float = 0.5) -> Pl
 
 
 # ------------------------------------------------------------------------------------- EPP examples ---
-# The EPP example mission (user decision 2026-11-26; Task 7 names it): the G1 hand launch with 0.5 kg for 1 h.
-EPP_LIGHT_MISSION = {"payload_mass_kg": 0.5, "endurance_hours": 1.0}
 
 
 @dataclass(frozen=True)
@@ -103,11 +101,12 @@ class EppCase:
 
 
 def epp_requirements(layout_name: str, **overrides: Any) -> Any:
-    from src.schemas.requirements import EPP_WING, OperationalRequirements  # noqa: PLC0415
-    from src.ui.examples import G1_HAND_LAUNCH  # noqa: PLC0415
+    """The EPP reference example (src.ui.examples.G1_EPP_HAND) on `layout_name`, with `overrides`."""
+    from src.schemas.requirements import OperationalRequirements  # noqa: PLC0415
+    from src.ui.examples import G1_EPP_HAND  # noqa: PLC0415
 
-    return OperationalRequirements.model_validate({**G1_HAND_LAUNCH.model_dump(), "wing_material": EPP_WING,
-                                                   "airframe_layout": layout_name, **EPP_LIGHT_MISSION, **overrides})
+    return OperationalRequirements.model_validate({**G1_EPP_HAND.model_dump(), "airframe_layout": layout_name,
+                                                   **overrides})
 
 
 def epp_case(catalog: Path, layout_name: str, settings: FabricationSettings) -> EppCase:

@@ -1,14 +1,15 @@
 """EPP route-neutral outputs (spec 6.7): per-part STEP, root and tip DXFs, the build-sheet foam table, the report's
 EPP estimates and hand-launch limits, stale-file cleanup, the viewer's foam group."""
 
+import dataclasses
 from pathlib import Path
+from types import SimpleNamespace
 
 import ezdxf
 import pytest
 from ezdxf import bbox as dxf_bbox
 
 from src.schemas.fabrication import DEFAULT_FABRICATION
-from types import SimpleNamespace
 
 from src.tools.aero_cad.mesh_export import FOAM_STRUCTURE_NAME, _kit_parts
 from src.tools.fabrication.foam_assumptions import epp_estimates
@@ -106,8 +107,6 @@ def test_profiles_have_the_leading_edge_at_x_zero(pusher: EppCase) -> None:
 
 
 def test_assembly_steps_cover_tail_roots_and_servo_only_with_ailerons(pusher: EppCase) -> None:
-    import dataclasses  # noqa: PLC0415
-
     text = build_sheet_text(pusher.kit, SETTINGS, nest(pusher.kit.parts, SETTINGS))
     assert "each tail panel to its clamp plate or root block" in text and "carries the wing pin and bolt" in text
     assert "aileron servo" in text and "positions shown in the 3D viewer" in text

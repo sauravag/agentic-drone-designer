@@ -39,6 +39,16 @@ G2_VTAIL_PUSHER_VTOL: Final = _variant(G2_ELECTRIC_VTOL, mission_name="G2 V-tail
 # wing is larger than the runway G1's.
 G1_HAND_LAUNCH: Final = _variant(G1_ELECTRIC_FW, mission_name="G1 hand-launched fixed-wing", runway_available=False,
                                  launch_method="hand")
+# The hand launch with an EPP foam wing and tail on a carbon spar (spec 6.8). User decisions: the V-tail pusher (a
+# tractor's chin bumper cannot pass the nose-in check with the motor at the nose) and a lighter mission, 0.5 kg for
+# 1 h (the 1 kg / 2 h mission does not close with an honestly sized spar). The payload is a named catalogue EO/IR
+# gimbal (NextVision Raptor, 0.64 kg datasheet, 85 mm wide): a named model carries the designer's 0.5 kg into the BOM,
+# where a Custom 0.5 kg would be matched up to the next heavier generic sensor class (0.8 kg). The closer-mass SIYI
+# UniPod MT11 (141.5 mm wide) is refused by the crutch side-rail check (R28) in this pod.
+EPP_PAYLOAD_MODEL: Final[str] = "NextVision Raptor"
+G1_EPP_HAND: Final = _variant(G1_HAND_LAUNCH, mission_name="G1 hand-launched EPP fixed-wing", wing_material="epp",
+                              airframe_layout=VTAIL_PUSHER, payload_model=EPP_PAYLOAD_MODEL, payload_mass_kg=0.5,
+                              endurance_hours=1.0)
 
 EXAMPLE_MISSIONS: Final[dict[str, OperationalRequirements]] = {
     "G1 electric fixed-wing (reference)": G1_ELECTRIC_FW,
@@ -47,4 +57,5 @@ EXAMPLE_MISSIONS: Final[dict[str, OperationalRequirements]] = {
     "G1 V-tail pusher fixed-wing (reference)": G1_VTAIL_PUSHER_FW,
     "G2 V-tail pusher quadplane (reference)": G2_VTAIL_PUSHER_VTOL,
     "G1 hand-launched fixed-wing (reference)": G1_HAND_LAUNCH,
+    "G1 hand-launched EPP fixed-wing (reference)": G1_EPP_HAND,
 }
