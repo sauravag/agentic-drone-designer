@@ -23,6 +23,8 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable, Final, Optional, Sequence
 
+import numpy as np
+
 from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import MIN_BOOM_DIAMETER_M, QUARTER_CHORD, AircraftLayout, PlacedTailSurface
@@ -210,23 +212,24 @@ def flight_dynamic_pressure_pa(sizing: SizingOutput, settings: FabricationSettin
     return max(manoeuvre_dynamic_pressure_pa(sizing.v_stall_ms, settings), loiter)
 
 
+ChordsAt = Callable[[np.ndarray], np.ndarray]  # a planform's chord at an array of span stations
+
+
 def aero_torque_nm(mtow_kg: float, semi_span_m: float, chord_at: Callable[[float], float], q_pa: float, y_m: float,
                    settings: FabricationSettings, cm0: float = AIRFOIL_CM0_DEFAULT,
-                   spar_fraction: float = SPAR_CHORD_STATION) -> float:
+                   spar_fraction: float = SPAR_CHORD_STATION, chords_at: Optional[ChordsAt] = None) -> float:
     """Wing torque about the spar at station y, integrated from the tip inboard: q c^2 |Cm0| per unit span plus the
     limit lift's offset from the spar, n L'(s) |x_spar - x_ac| c (elliptic L'). The two are added as magnitudes
-    (conservative: their signs depend on the section and the spar station)."""
+    (conservative: their signs depend on the section and the spar station). `chords_at`, when given, is `chord_at`
+    over an array of stations (the same values, evaluated at once: sizing calls this inside its MTOW loop)."""
     if y_m >= semi_span_m:
         return 0.0
     half_lift = settings.n_limit * mtow_kg * G0 * HALF_WING_FRACTION
     offset, step = abs(spar_fraction - AC_CHORD_FRACTION), (semi_span_m - y_m) / TORQUE_INTEGRATION_STEPS
-    total = 0.0
-    for k in range(TORQUE_INTEGRATION_STEPS):
-        s = y_m + (k + 0.5) * step
-        c = chord_at(s)
-        lift = ELLIPTIC_LIFT_FACTOR * half_lift / semi_span_m * math.sqrt(max(1.0 - (s / semi_span_m) ** 2, 0.0))
-        total += (q_pa * c * c * abs(cm0) + lift * offset * c) * step
-    return total
+    s = y_m + (np.arange(TORQUE_INTEGRATION_STEPS) + 0.5) * step  # midpoint strips, station to tip
+    c = chords_at(s) if chords_at is not None else np.fromiter(map(chord_at, s.tolist()), float, s.size)
+    lift = ELLIPTIC_LIFT_FACTOR * half_lift / semi_span_m * np.sqrt(np.maximum(1.0 - (s / semi_span_m) ** 2, 0.0))
+    return float(np.sum((q_pa * c * c * abs(cm0) + lift * offset * c) * step))
 
 
 def load_cases(mtow_kg: float, semi_span_m: float, y_m: float, boom_y_m: Optional[float],

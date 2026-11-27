@@ -21,12 +21,13 @@ from functools import lru_cache
 from typing import Callable, Final, Iterator, Optional, Sequence
 
 import aerosandbox as asb
+import numpy as np
 
 from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.tubes import (
     DYNAMIC_PRESSURE_FACTOR, FIT_EPS_M, NOMINAL_PIN, RATIO_EPS, ROOT_SPAN_M, SEA_LEVEL_DENSITY_KG_M3, TAIL_CL_MAX,
-    KitUnavailable, LoadCase, SparPlan, SparSegment, SparTorsion, aero_torque_nm, elliptic_root_moment_nm,
+    ChordsAt, KitUnavailable, LoadCase, SparPlan, SparSegment, SparTorsion, aero_torque_nm, elliptic_root_moment_nm,
     foam_channel_depth_m, load_cases, manoeuvre_dynamic_pressure_pa, pick_socket, telescoping_members, tube_ratio,
 )
 from src.tools.fabrication.wing_stiffness import WingStiffness, failures_text, wing_stiffness
@@ -37,6 +38,9 @@ from src.units import MM_PER_M
 DepthAt = Callable[[float], float]
 CasesAt = Callable[[float], tuple[LoadCase, ...]]
 PANELS: Final[int] = 2  # a wing has two panels, each with its own spar members and socket tube
+# Memoised wing spar selections: sizing re-evaluates the same MTOW (and so the same frozen inputs) across its
+# airfoil and matching passes; one sizing run sees a few hundred distinct wings.
+WING_SPAR_CACHE_SIZE: Final[int] = 1024
 
 
 @lru_cache(maxsize=64)
@@ -64,6 +68,12 @@ def _taper_chord(root_chord_m: float, taper_ratio: float, semi_span_m: float, y_
     return root_chord_m * (1.0 + (taper_ratio - 1.0) * frac)
 
 
+def _taper_chords(root_chord_m: float, taper_ratio: float, semi_span_m: float, y_m: np.ndarray) -> np.ndarray:
+    """`_taper_chord` over an array of stations (the same arithmetic, element by element)."""
+    frac = np.minimum(np.abs(y_m) / semi_span_m, 1.0)
+    return root_chord_m * (1.0 + (taper_ratio - 1.0) * frac)
+
+
 @dataclass(frozen=True)
 class WingSparInputs:
     """The wing facts the spar selection needs (all SI): `joint_y_m` is where the spar meets the fuselage skin,
@@ -83,6 +93,9 @@ class WingSparInputs:
 
     def chord_at(self, y_m: float) -> float:
         return _taper_chord(self.root_chord_m, self.taper_ratio, self.semi_span_m, y_m)
+
+    def chords_at(self, y_m: np.ndarray) -> np.ndarray:
+        return _taper_chords(self.root_chord_m, self.taper_ratio, self.semi_span_m, y_m)
 
 
 def panel_tube_volume_m3(segments: Sequence[SparSegment], root_start_m: float, settings: FabricationSettings) -> float:
@@ -146,8 +159,14 @@ def _telescoping_spars(roots: Sequence[TubeStock], root_m: float, semi_span_m: f
 
 
 def _wing_torsion(wing: WingSparInputs, settings: FabricationSettings) -> SparTorsion:
+    """The wing's flight torque (R30), each station integrated once: the root-tube candidates query the same
+    stations (the joint, the steps where the foam stops admitting a member)."""
+    chords: ChordsAt = wing.chords_at
+
+    @lru_cache(maxsize=None)
     def flight(y_m: float) -> float:
-        return aero_torque_nm(wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.flight_q_pa, y_m, settings)
+        return aero_torque_nm(wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.flight_q_pa, y_m, settings,
+                              chords_at=chords)
     return SparTorsion(flight, hover_torque_nm=0.0, hover_thrust_n=0.0)
 
 
@@ -177,11 +196,13 @@ def _centre_moment_nm(wing: WingSparInputs, settings: FabricationSettings) -> fl
     return max(m for m, _ in load_cases(wing.mtow_kg, wing.semi_span_m, ROOT_SPAN_M, None, None, settings))
 
 
+@lru_cache(maxsize=WING_SPAR_CACHE_SIZE)
 def epp_wing_spar(wing: WingSparInputs, settings: FabricationSettings) -> WingSpar:
     """The first spar, by root tube from the smallest stock up (OD, then lighter), that fits the foam depth to the
     tip (telescoping down where needed), carries the flight bending and torque at every member's root (R24/R25) and
     passes R44 (tip deflection <= 5 % semi-span at 1 g) and R43 (reversal > 1.15 V_NE) with the tubes alone. Raises
-    `SparTubeError` naming the failing check when none does."""
+    `SparTubeError` naming the failing check when none does. Memoised on the frozen inputs (the result is
+    immutable)."""
     if wing.semi_span_m <= wing.joint_y_m + FIT_EPS_M:
         raise SparTubeError(f"the wing's semi-span ({wing.semi_span_m:.3f} m) does not reach past the fuselage "
                             f"joint (y = {wing.joint_y_m:.3f} m)")

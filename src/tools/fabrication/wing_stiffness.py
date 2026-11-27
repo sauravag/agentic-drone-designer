@@ -16,6 +16,7 @@ Limitations (not modelled):
 """
 import math
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from typing import Callable, Final
 
 import numpy as np
@@ -25,8 +26,8 @@ from src.tools.aero_cad.airfoil_geometry import AirfoilShape
 from src.tools.aero_cad.layout import AILERON_CHORD_FRACTION, AILERON_ETA
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.tubes import (
-    DYNAMIC_PRESSURE_FACTOR, MIN_WEB_M, SEA_LEVEL_DENSITY_KG_M3, KitUnavailable, SparPlan, elliptic_moment_nm,
-    spar_member_at,
+    DYNAMIC_PRESSURE_FACTOR, FIT_EPS_M, MIN_WEB_M, SEA_LEVEL_DENSITY_KG_M3, KitUnavailable, SparPlan,
+    elliptic_moment_nm, spar_member_at,
 )
 from src.tools.sizing.aero_model import VNE_TO_CRUISE
 
@@ -36,6 +37,8 @@ TIP_DEFLECTION_LOAD_FACTOR: Final[float] = 1.0  # R44: evaluated at 1 g
 DBOX_HOLE_ALLOWANCE_M: Final[float] = 0.0005  # oblique-hole growth, so the rib keeps MIN_WEB_M round the real hole
 STIFFNESS_INTEGRATION_STEPS: Final[int] = 400  # midpoint rule, joint to tip
 HALF: Final[float] = 0.5
+# Memoised 1 g moment strips: the EPP spar selection checks several root tubes on the same wing
+MOMENT_STRIP_CACHE_SIZE: Final[int] = 1024
 BREDT_FACTOR: Final[float] = 4.0  # GJ = 4 A_m^2 G t / p
 HELMBOLD_SQUARE_OFFSET: Final[float] = 4.0  # a = 2 pi AR / (2 + sqrt(AR^2 + 4))
 HELMBOLD_DENOMINATOR_OFFSET: Final[float] = 2.0
@@ -117,8 +120,23 @@ def tip_deflection_m(ei_at: Callable[[float], float], moment_at: Callable[[float
                      root_m: float, semi_span_m: float) -> float:
     """delta = integral_root^s M(y) (s - y) / EI(y) dy for a wing clamped at root_m."""
     y, dy = _strips(root_m, semi_span_m)
-    integrand = [moment_at(v) * (semi_span_m - v) / ei_at(v) for v in y]
-    return float(np.sum(integrand) * dy)
+    moments = np.array([moment_at(v) for v in y])
+    return _deflection_from_strips(y, dy, moments, np.array([ei_at(v) for v in y]), semi_span_m)
+
+
+def _deflection_from_strips(y: np.ndarray, dy: float, moments: np.ndarray, ei: np.ndarray,
+                            semi_span_m: float) -> float:
+    """`tip_deflection_m` on the strips' moments and bending stiffnesses."""
+    return float(np.sum(moments * (semi_span_m - y) / ei) * dy)
+
+
+@lru_cache(maxsize=MOMENT_STRIP_CACHE_SIZE)
+def strip_moments_nm(mtow_kg: float, semi_span_m: float, root_m: float) -> np.ndarray:
+    """The 1 g elliptic bending moment at each strip from `root_m` to the tip (read-only: it is shared)."""
+    y, _ = _strips(root_m, semi_span_m)
+    moments = np.array([elliptic_moment_nm(mtow_kg, TIP_DEFLECTION_LOAD_FACTOR, semi_span_m, v) for v in y])
+    moments.flags.writeable = False
+    return moments
 
 
 def lift_slope_per_rad(aspect_ratio: float) -> float:
@@ -143,7 +161,13 @@ def reversal_speed_ms(gj_at: Callable[[float], float], chord_at: Callable[[float
     Arms y are from the aircraft centreline; theta per unit q is the cumulative midpoint sum of T / GJ."""
     y, dy = _strips(root_m, semi_span_m)
     chord = np.array([chord_at(v) for v in y])
-    gj = np.array([gj_at(v) for v in y])
+    return _reversal_from_strips(y, dy, chord, np.array([gj_at(v) for v in y]), aileron_m, lift_slope, cl_delta,
+                                 cm_delta)
+
+
+def _reversal_from_strips(y: np.ndarray, dy: float, chord: np.ndarray, gj: np.ndarray, aileron_m: tuple[float, float],
+                          lift_slope: float, cl_delta: float, cm_delta: float) -> float:
+    """`reversal_speed_ms` on the strips' chords and torsional stiffnesses."""
     # fraction of each strip inside the aileron span (strips straddling an aileron edge count partially)
     overlap = np.clip(np.minimum(y + HALF * dy, aileron_m[1]) - np.maximum(y - HALF * dy, aileron_m[0]), 0.0, dy)
     weight = overlap / dy
@@ -182,32 +206,42 @@ class WingStiffness:
         return self.deflection_ok and self.reversal_ok
 
 
+def _member_index(spar: SparPlan, y: np.ndarray) -> np.ndarray:
+    """Index of `spar_member_at` at each station: the first (inboard) segment whose span holds it."""
+    starts = np.array([s.y_start_m for s in spar.segments])[:, None] - FIT_EPS_M
+    ends = np.array([s.y_end_m for s in spar.segments])[:, None] + FIT_EPS_M
+    inside = (starts <= y[None, :]) & (y[None, :] <= ends)
+    if not inside.any(axis=0).all():
+        raise ValueError("a stiffness strip lies outside the spar's members")
+    return np.argmax(inside, axis=0)
+
+
+def _dbox_gj_at(airfoil: AirfoilShape, chord_at: Callable[[float], float], od_m: float, y_m: float,
+                settings: FabricationSettings) -> float:
+    chord = chord_at(y_m)
+    return dbox_gj_nm2(dbox_cell_at(airfoil, chord, od_m, y_m, settings), chord, settings)
+
+
 def wing_stiffness(spar: SparPlan, airfoil: AirfoilShape, with_dbox: bool, mtow_kg: float, semi_span_m: float,
                    chord_at: Callable[[float], float], aspect_ratio: float, v_cruise_ms: float,
                    settings: FabricationSettings) -> WingStiffness:
     """Tip deflection at 1 g and aileron reversal of the wing built on `spar`, with or without the D-box."""
-    def ei_at(y_m: float) -> float:
-        return settings.carbon_modulus_pa * spar_member_at(spar, y_m).second_moment_m4
-
-    def gj_at(y_m: float) -> float:
-        tube = spar_member_at(spar, y_m)
-        gj = settings.carbon_shear_modulus_pa * tube.polar_moment_m4
-        if not with_dbox:
-            return gj
-        chord = chord_at(y_m)
-        return gj + dbox_gj_nm2(dbox_cell_at(airfoil, chord, tube.od_m, y_m, settings), chord, settings)
-
-    def moment_at(y_m: float) -> float:
-        return elliptic_moment_nm(mtow_kg, TIP_DEFLECTION_LOAD_FACTOR, semi_span_m, y_m)
-
+    y, dy = _strips(spar.joint_y_m, semi_span_m)
+    member = _member_index(spar, y)
+    tubes = [segment.tube for segment in spar.segments]
+    ei = settings.carbon_modulus_pa * np.array([tube.second_moment_m4 for tube in tubes])[member]
+    gj = settings.carbon_shear_modulus_pa * np.array([tube.polar_moment_m4 for tube in tubes])[member]
+    if with_dbox:
+        gj = gj + np.array([_dbox_gj_at(airfoil, chord_at, tubes[k].od_m, v, settings) for v, k in zip(y, member)])
+    chord = np.array([chord_at(v) for v in y])
     lift_slope = lift_slope_per_rad(aspect_ratio)
     cl_delta, cm_delta = flap_derivatives(AILERON_CHORD_FRACTION, lift_slope)
     aileron = (AILERON_ETA[0] * semi_span_m, AILERON_ETA[1] * semi_span_m)
     return WingStiffness(
-        tip_deflection_m=tip_deflection_m(ei_at, moment_at, spar.joint_y_m, semi_span_m),
+        tip_deflection_m=_deflection_from_strips(y, dy, strip_moments_nm(mtow_kg, semi_span_m, spar.joint_y_m), ei,
+                                                 semi_span_m),
         tip_deflection_limit_m=TIP_DEFLECTION_FRACTION * semi_span_m,
-        reversal_speed_ms=reversal_speed_ms(gj_at, chord_at, spar.joint_y_m, semi_span_m, aileron, lift_slope,
-                                            cl_delta, cm_delta),
+        reversal_speed_ms=_reversal_from_strips(y, dy, chord, gj, aileron, lift_slope, cl_delta, cm_delta),
         reversal_required_ms=REVERSAL_MARGIN * VNE_TO_CRUISE * v_cruise_ms,
         dbox=with_dbox,
     )

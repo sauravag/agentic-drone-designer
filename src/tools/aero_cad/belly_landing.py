@@ -22,6 +22,8 @@ import math
 from dataclasses import dataclass
 from typing import Final, Optional, Sequence
 
+import numpy as np
+
 from src.tools.aero_cad.clearance import BELLY_LANDING_PITCH_DEG, pitched_height_m
 from src.units import MM_PER_M
 
@@ -121,35 +123,44 @@ def pad_contact_length_m(pad: Sequence[Point], stroke_m: float, attitude_deg: fl
 
 PATCH_SAMPLES_PER_SEGMENT: Final[int] = 40  # midpoint strips along each segment of the pad line
 CRUSH_SAMPLES: Final[int] = 40  # midpoint steps of the crush integral
+HALF_STRIP: Final[float] = 0.5  # a midpoint sits half a strip in
 
 
-def _chord_width_m(radius_m: float, crush_m: float, max_width_m: float) -> float:
-    """Width of a circle of `radius_m` flattened by `crush_m`, capped at `max_width_m`."""
-    if crush_m <= 0.0:
-        return 0.0
-    depth = min(crush_m, radius_m)
-    return min(2.0 * math.sqrt(radius_m**2 - (radius_m - depth) ** 2), max_width_m)
+def _pad_strips(pad: Sequence[Point], pitch_rad: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The patch integral's midpoint strips over every segment of the pad line: each strip's section radius (-z),
+    its pitched height and its x-width."""
+    f = (np.arange(PATCH_SAMPLES_PER_SEGMENT) + HALF_STRIP) / PATCH_SAMPLES_PER_SEGMENT
+    (x0, z0), (x1, z1) = (np.array(pad[:-1], dtype=float).T, np.array(pad[1:], dtype=float).T)
+    x = x0[:, None] + f[None, :] * (x1 - x0)[:, None]
+    z = z0[:, None] + f[None, :] * (z1 - z0)[:, None]
+    dx = np.broadcast_to(((x1 - x0) / PATCH_SAMPLES_PER_SEGMENT)[:, None], x.shape)
+    heights = z * math.cos(pitch_rad) - x * math.sin(pitch_rad)  # `pitched_height_m`, element by element
+    return -z.ravel(), heights.ravel(), dx.ravel()
+
+
+def _patch_areas_m2(pad: Sequence[Point], width_m: float, crushes_m: np.ndarray, attitude_deg: float) -> np.ndarray:
+    """The pad's contact area at each crush in `crushes_m` (module docstring): each strip's flattened chord
+    (a circle of the strip's radius flattened by the crush, capped at the pad's width) times its width, summed."""
+    pitch = math.radians(attitude_deg)
+    radius, heights, dx = _pad_strips(pad, pitch)
+    limits = min(_heights(pad, pitch)) + crushes_m
+    normal = (limits[:, None] - heights[None, :]) / math.cos(pitch)
+    depth = np.minimum(normal, radius[None, :])
+    chord = np.sqrt(np.maximum(radius[None, :] ** 2 - (radius[None, :] - depth) ** 2, 0.0))
+    widths = np.where(normal > 0.0, np.minimum(2.0 * chord, width_m), 0.0)
+    return np.sum(widths * dx[None, :], axis=1)
 
 
 def pad_patch_area_m2(pad: Sequence[Point], width_m: float, crush_m: float,
                       attitude_deg: float = BELLY_ATTITUDE_DEG) -> float:
     """Contact area of the round-section pad crushed by `crush_m` (module docstring), capped at `width_m`."""
-    pitch = math.radians(attitude_deg)
-    limit = min(_heights(pad, pitch)) + crush_m
-    area = 0.0
-    for (x0, z0), (x1, z1) in zip(pad[:-1], pad[1:]):
-        dx = (x1 - x0) / PATCH_SAMPLES_PER_SEGMENT
-        for k in range(PATCH_SAMPLES_PER_SEGMENT):
-            f = (k + 0.5) / PATCH_SAMPLES_PER_SEGMENT
-            x, z = x0 + f * (x1 - x0), z0 + f * (z1 - z0)
-            normal = (limit - pitched_height_m(x, z, pitch)) / math.cos(pitch)
-            area += _chord_width_m(-z, normal, width_m) * dx
-    return area
+    return float(_patch_areas_m2(pad, width_m, np.array([crush_m]), attitude_deg)[0])
 
 
 def pad_crushed_volume_m3(pad: Sequence[Point], width_m: float, stroke_m: float,
                           attitude_deg: float = BELLY_ATTITUDE_DEG) -> float:
     """Integral of the contact area over the crush from 0 to `stroke_m`: the foam volume crushed (the energy the pad
-    absorbs at a crush stress sigma is sigma times this)."""
+    absorbs at a crush stress sigma is sigma times this). Midpoint steps of the crush, every step's patch at once."""
     step = stroke_m / CRUSH_SAMPLES
-    return sum(pad_patch_area_m2(pad, width_m, (k + 0.5) * step, attitude_deg) for k in range(CRUSH_SAMPLES)) * step
+    crushes = (np.arange(CRUSH_SAMPLES) + HALF_STRIP) * step
+    return float(np.sum(_patch_areas_m2(pad, width_m, crushes, attitude_deg)) * step)

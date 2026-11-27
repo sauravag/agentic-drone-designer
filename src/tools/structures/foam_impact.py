@@ -15,6 +15,7 @@ Sizing and the kit size the blocks with these same rules: sizing on its analytic
 """
 
 import math
+from functools import lru_cache
 from typing import Callable, Final, Optional, Sequence
 
 from src.tools.aero_cad.belly_landing import BellyGeometry, Point, belly_landing_clearance, pad_crushed_volume_m3
@@ -33,6 +34,7 @@ STEP_EPS_M: Final[float] = 1e-9  # a cap that is a whole number of steps from th
 # Sizing's pod estimate (it has no placed gimbal): the pad ends at the wing root trailing edge and runs forward for
 # BELLY_PAD_LENGTH_FRACTION of the pod (the kit's runs from the gimbal bay, about the same).
 BELLY_PAD_LENGTH_FRACTION: Final[float] = 0.5
+PAD_SIZING_CACHE_SIZE: Final[int] = 1024  # memoised sizing pads: sizing revisits the same MTOW across its passes
 
 
 def impact_energy_j(mass_kg: float, speed_ms: float) -> float:
@@ -105,9 +107,11 @@ def _sizing_pad_passes(mass_kg: float, length_m: float, diameter_m: float, pad_e
     return belly_landing_clearance(geometry, crush_m=PAD_STROKE_FRACTION * thickness_m).pad_touches_first
 
 
+@lru_cache(maxsize=PAD_SIZING_CACHE_SIZE)
 def sizing_pad_thickness_m(mass_kg: float, length_m: float, diameter_m: float, pad_end_m: float, minimum_m: float,
                            allow_pa: float) -> float:
-    """Sizing's belly pad thickness: the stepped rule on its estimated pad; the cap when nothing passes."""
+    """Sizing's belly pad thickness: the stepped rule on its estimated pad; the cap when nothing passes (memoised:
+    plain numbers in, a number out)."""
     size = stepped_size(minimum_m, PAD_THICKNESS_STEP_M, PAD_MAX_THICKNESS_M,
                         lambda t: _sizing_pad_passes(mass_kg, length_m, diameter_m, pad_end_m, t, allow_pa))
     return PAD_MAX_THICKNESS_M if size is None else size
