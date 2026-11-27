@@ -29,11 +29,7 @@ from pathlib import Path
 from typing import Final, Mapping, Optional, Sequence
 
 import build123d as bd
-import ezdxf
-import numpy as np
-from ezdxf import colors, units
 from ezdxf.document import Drawing
-from ezdxf.layouts import Modelspace
 
 from src.schemas.fabrication import G_PER_KG, FabricationSettings
 from src.schemas.kit_files import (
@@ -45,7 +41,9 @@ from src.schemas.kit_files import (
     sheet_file_name,
 )
 from src.tools.fabrication.kit import OVERWRAP_LABEL, Kit, KitPart, KitUnavailable, LinearKind, TubePart, part_solid, tube_solid
-from src.tools.fabrication.kit_labels import CURVE_SAMPLES, label_layout, label_strokes, ordered_edges
+from src.tools.fabrication.foam_export import foam_sections, remove_foam_files, write_foam_files
+from src.tools.fabrication.kit_dxf import LAYER_CUT_INNER, LAYER_CUT_OUTER, LAYER_ENGRAVE, add_wire, new_cut_document
+from src.tools.fabrication.kit_labels import label_layout, label_strokes
 from src.tools.aero_cad import mass_properties as mp
 from src.tools.fabrication.kit_mass import GLUE_NAME, areal_density_kg_m2, kit_mass_items
 from src.tools.fabrication.nesting import MM_PER_M, Placement, kerfed_part, nest, place_kerfed
@@ -59,13 +57,6 @@ __all__ = ["BUILD_SHEET_SECTIONS", "KitFiles", "KitSolids", "PARTS_CSV_COLUMNS",
 
 logger = logging.getLogger(__name__)
 
-LAYER_CUT_OUTER: Final[str] = "CUT_OUTER"
-LAYER_CUT_INNER: Final[str] = "CUT_INNER"
-LAYER_ENGRAVE: Final[str] = "ENGRAVE"
-LAYER_COLOURS: Final[dict[str, int]] = {LAYER_CUT_OUTER: colors.RED, LAYER_CUT_INNER: colors.BLUE,
-                                        LAYER_ENGRAVE: colors.BLACK}
-DXF_VERSION: Final[str] = "R2010"
-METRIC_MEASUREMENT: Final[int] = 1  # $MEASUREMENT: 1 = metric
 BUILD_SHEET_SECTIONS: Final[tuple[str, ...]] = ("Summary", "Parts", "Tubes", "Linear stock", "Joins",
                                                 "Centreline joint", "Covering", "Wing stiffness", "Hardware")
 PARTS_CSV_COLUMNS: Final[tuple[str, ...]] = ("label", "family", "stock", "thickness_mm", "quantity", "area_mm2",
@@ -107,45 +98,6 @@ DBOX_NOTE: Final[str] = (
 LINEAR_KINDS: Final[tuple[LinearKind, ...]] = ("stringer", "le", "te")
 
 
-def _mm(v: bd.Vector) -> tuple[float, float]:
-    return v.X * MM_PER_M, v.Y * MM_PER_M
-
-
-def _xy(v: bd.Vector) -> tuple[float, float]:
-    return v.X, v.Y
-
-
-def _is_circle(edges: Sequence[bd.Edge]) -> bool:
-    return len(edges) == 1 and edges[0].geom_type == bd.GeomType.CIRCLE
-
-
-def _bulge(edge: bd.Edge) -> float:
-    """DXF bulge (tan of a quarter of the signed sweep; + is counter-clockwise) of a circular arc edge."""
-    start, mid, end = (np.array(_xy(edge.position_at(t))) for t in (0.0, 0.5, 1.0))
-    chord = end - start
-    cross = chord[0] * (mid - start)[1] - chord[1] * (mid - start)[0]
-    sagitta = abs(cross) / np.linalg.norm(chord)
-    return float(-np.sign(cross) * 2.0 * sagitta / np.linalg.norm(chord))
-
-
-def _edge_points(edge: bd.Edge) -> list[tuple[bd.Vector, float]]:
-    """(point, bulge) vertices from the edge's start up to (not including) its end."""
-    if edge.geom_type == bd.GeomType.LINE:
-        return [(edge.position_at(0.0), 0.0)]
-    if edge.geom_type == bd.GeomType.CIRCLE:
-        return [(edge.position_at(0.0), _bulge(edge))]
-    return [(edge.position_at(t), 0.0) for t in np.linspace(0.0, 1.0, CURVE_SAMPLES, endpoint=False)]
-
-
-def _add_wire(msp: Modelspace, wire: bd.Wire, layer: str) -> None:
-    edges = ordered_edges(wire)
-    if _is_circle(edges):
-        msp.add_circle(_mm(edges[0].arc_center), edges[0].radius * MM_PER_M, dxfattribs={"layer": layer})
-        return
-    points = [(*_mm(p), bulge) for edge in edges for p, bulge in _edge_points(edge)]
-    msp.add_lwpolyline(points, format="xyb", close=True, dxfattribs={"layer": layer})
-
-
 def _add_label(doc: Drawing, face: bd.Face, text: str) -> None:
     """The label as open single-stroke polylines on ENGRAVE, gathered in one DXF group described by the label."""
     msp = doc.modelspace()
@@ -158,18 +110,14 @@ def _add_label(doc: Drawing, face: bd.Face, text: str) -> None:
 def _add_part(doc: Drawing, placement: Placement, kerfed: bd.Face) -> None:
     msp = doc.modelspace()
     face = place_kerfed(kerfed, placement)
-    _add_wire(msp, face.outer_wire(), LAYER_CUT_OUTER)
+    add_wire(msp, face.outer_wire(), LAYER_CUT_OUTER)
     for wire in face.inner_wires():
-        _add_wire(msp, wire, LAYER_CUT_INNER)
+        add_wire(msp, wire, LAYER_CUT_INNER)
     _add_label(doc, face, placement.part.label)
 
 
 def _write_sheet(placements: Sequence[Placement], kerfed: Mapping[str, bd.Face], path: Path) -> Path:
-    doc = ezdxf.new(DXF_VERSION)
-    doc.units = units.MM
-    doc.header["$MEASUREMENT"] = METRIC_MEASUREMENT
-    for name, colour in LAYER_COLOURS.items():
-        doc.layers.add(name, color=colour)
+    doc = new_cut_document()
     for placement in placements:
         _add_part(doc, placement, kerfed[placement.part.label])
     doc.saveas(path)
@@ -232,15 +180,17 @@ class KitSolids:
 
     ply: tuple[bd.Solid, ...]
     carbon: tuple[bd.Solid, ...]
+    foam: tuple[bd.Solid, ...] = ()  # EPP foam parts (none on a built-up kit)
 
     @property
     def all(self) -> list[bd.Solid]:
-        return [*self.ply, *self.carbon]
+        return [*self.ply, *self.carbon, *self.foam]
 
 
 def kit_solid_sets(kit: Kit, settings: FabricationSettings) -> KitSolids:
-    """`ply_solids` and `carbon_solids`, kept apart (the viewer shows them as two parts)."""
-    return KitSolids(ply=tuple(ply_solids(kit, settings)), carbon=tuple(carbon_solids(kit)))
+    """`ply_solids`, `carbon_solids` and the foam parts' solids, kept apart (the viewer shows each as its own part)."""
+    return KitSolids(ply=tuple(ply_solids(kit, settings)), carbon=tuple(carbon_solids(kit)),
+                     foam=tuple(part.solid for part in kit.foam))
 
 
 def kit_solids(kit: Kit, settings: FabricationSettings) -> list[bd.Solid]:
@@ -255,6 +205,7 @@ class KitFiles:
     build_sheet: Path
     parts_csv: Path
     sheets: tuple[Path, ...]
+    foam: tuple[Path, ...] = ()  # kit/foam STEP and profile DXF files (EPP kits only)
 
 
 def _to_mm(m: float) -> float:
@@ -289,6 +240,7 @@ def _mass_breakdown_kg(kit: Kit, items: Mapping[str, mp.MassItem]) -> list[tuple
     """The kit's mass items summed by kind; the rows add up to `kit_mass_kg`."""
     kinds = {**{p.label: "Sheet parts" for p in kit.parts}, **{t.label: "Tubes and rods" for t in kit.tubes},
              **{s.label: "Linear stock" for s in kit.linear}, **{c.label: "Covering" for c in kit.covering},
+             **{f.label: "Foam parts" for f in kit.foam},
              OVERWRAP_LABEL: "Centreline overwrap", GLUE_NAME: "Glue and hardware allowance"}
     totals: dict[str, float] = {}
     for item in items.values():
@@ -425,6 +377,8 @@ def build_sheet_text(kit: Kit, settings: FabricationSettings, placements: Mappin
     lines = ["# Laser-cut kit build sheet", ""]
     for heading, body in zip(BUILD_SHEET_SECTIONS, bodies, strict=True):
         lines += [f"## {heading}", "", *body, ""]
+    for heading, body in foam_sections(kit, settings):
+        lines += [f"## {heading}", "", *body, ""]
     return "\n".join(lines)
 
 
@@ -445,11 +399,12 @@ def _write_parts_csv(kit: Kit, settings: FabricationSettings, placements: Mappin
 
 
 def remove_kit_files(out_dir: Path) -> None:
-    """Delete an earlier run's build sheet, parts list and sheet DXFs, so a failed or kit-less run leaves none."""
+    """Delete an earlier run's build sheet, parts list, sheet DXFs and foam files, so a failed or kit-less run leaves none."""
     kit_dir = out_dir / KIT_SUBDIR
     stale_sheets = sorted(out_dir.joinpath(*SHEETS_SUBDIR).glob(SHEET_GLOB))
     for path in (kit_dir / BUILD_SHEET_FILE, kit_dir / PARTS_CSV_FILE, *stale_sheets):
         path.unlink(missing_ok=True)
+    remove_foam_files(out_dir)
 
 
 def export_kit(kit: Kit, settings: FabricationSettings, out_dir: Path,
@@ -474,7 +429,7 @@ def _write_kit_files(kit: Kit, settings: FabricationSettings, out_dir: Path,
     build_sheet = kit_dir / BUILD_SHEET_FILE
     build_sheet.write_text(build_sheet_text(kit, settings, placements, tuple(items.values())), encoding="utf-8")
     parts_csv = _write_parts_csv(kit, settings, placements, items, kit_dir / PARTS_CSV_FILE)
-    return KitFiles(kit_dir, build_sheet, parts_csv, sheets)
+    return KitFiles(kit_dir, build_sheet, parts_csv, sheets, write_foam_files(kit.foam, out_dir))
 
 
 def _discard_partial_files(out_dir: Path) -> None:

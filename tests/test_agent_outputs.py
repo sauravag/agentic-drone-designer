@@ -189,3 +189,34 @@ def test_run_design_writes_and_threads_the_settings(tmp_path: Path, db: Path) ->
                               settings=CUSTOM_FABRICATION)
     written = (run.out_dir / "fabrication.json").read_text()
     assert FabricationSettings.model_validate_json(written) == CUSTOM_FABRICATION
+
+
+# ------------------------------------------------------------ EPP and hand-launch report sections ---
+def _epp_inputs(tmp_path: Path, wing_material: str, launch_method: str):
+    from src.schemas.requirements import EPP_WING  # noqa: PLC0415
+    from src.tools.sizing.mission_solver import size_aircraft  # noqa: PLC0415
+    from tests.cad_helpers import epp_requirements  # noqa: PLC0415
+
+    req = epp_requirements("single_boom_vtail_pusher")
+    sizing = size_aircraft(req)
+    assert sizing.wing_material == EPP_WING
+    return report.ReportInputs(run_id="r", out_dir=tmp_path, requirements=req, sizing=sizing, bom=None, aero=None,
+                               cad=None, fcs=None, converged=True, iterations=0)
+
+
+def test_report_lists_epp_estimates_and_hand_launch_limits(tmp_path: Path) -> None:
+    text = "\n".join(report._sections(_epp_inputs(tmp_path, "epp", "hand")))
+    assert "### EPP foam wing estimates" in text and "### Hand-launch limits" in text
+    for expected in ("45 kg/m³", "60 kg/m³", "0.21 MPa", "1.15", "1.5 m/s", "5° nose-up", "true airspeed",
+                     "2 mm", "at most 9.07 kg", "8.33 m/s"):
+        assert expected in text, expected
+
+
+def test_a_built_up_hand_launch_lists_limits_but_no_epp_estimates(tmp_path: Path) -> None:
+    from src.ui.examples import G1_HAND_LAUNCH  # noqa: PLC0415
+
+    inputs = replace(_epp_inputs(tmp_path, "epp", "hand"), requirements=G1_HAND_LAUNCH, sizing=None)
+    text = "\n".join(report._sections(inputs))
+    assert "### Hand-launch limits" in text and "EPP foam wing estimates" not in text
+    runway = replace(inputs, requirements=G1_ELECTRIC_FW)
+    assert "Hand-launch limits" not in "\n".join(report._sections(runway))

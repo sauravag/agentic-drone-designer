@@ -84,7 +84,6 @@ def _test_battery(layout, length_m: float = 0.10, width_frac: float = 0.5) -> Pl
     return PlacedComponent("battery", "box", 0.5, size, (x_min + length_m / 2, 0.0, 0.0))
 
 
-
 # ------------------------------------------------------------------------------------- EPP examples ---
 # The EPP example mission (user decision 2026-11-26; Task 7 names it): the G1 hand launch with 0.5 kg for 1 h.
 EPP_LIGHT_MISSION = {"payload_mass_kg": 0.5, "endurance_hours": 1.0}

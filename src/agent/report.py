@@ -14,10 +14,13 @@ from typing import Any, Final, Optional, Sequence
 
 from src.agent.agent_schemas import OptionsExplanation, ReportNarrative
 from src.agent.explorer import ExploreOption
+from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM
-from src.schemas.requirements import OperationalRequirements
+from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, RunLineage, SizingOutput
+from src.tools.fabrication.foam_assumptions import epp_estimates, hand_launch_estimates
+from src.tools.sizing.topology import hand_launch_limits, resolved_launch_method
 from src.ui import presenters
 from src.viewer.build import VIEWER_FILE
 
@@ -170,6 +173,24 @@ def propulsion_section(sizing: SizingOutput) -> list[str]:
             "### Propulsion estimates\n", "\n".join(f"- {estimate}" for estimate in PROPULSION_ESTIMATES) + "\n"]
 
 
+def epp_section(sizing: SizingOutput) -> list[str]:
+    """The EPP foam wing's flagged estimates, for an EPP design only (the fabrication settings' defaults: the report
+    does not carry a run's edited ones)."""
+    panel, block = sizing.epp_panel_density_kg_m3, sizing.epp_block_density_kg_m3
+    if sizing.wing_material != EPP_WING or panel is None or block is None:
+        return []
+    estimates = epp_estimates(panel, block, DEFAULT_FABRICATION)
+    return ["### EPP foam wing estimates\n", "\n".join(f"- {estimate}" for estimate in estimates) + "\n"]
+
+
+def hand_launch_section(requirements: OperationalRequirements) -> list[str]:
+    """The hand-launch limits of every hand-launched design (spec 6.2: listed in the report's assumptions)."""
+    if resolved_launch_method(requirements) != "hand":
+        return []
+    estimates = hand_launch_estimates(hand_launch_limits(requirements))
+    return ["### Hand-launch limits\n", "\n".join(f"- {estimate}" for estimate in estimates) + "\n"]
+
+
 def facts(inputs: ReportInputs) -> str:
     """Compact JSON of the computed results, given to the LLM as the only source of numbers."""
     data: dict[str, Any] = {"requirements": inputs.requirements.to_context_json(),
@@ -253,6 +274,8 @@ def _sections(inputs: ReportInputs) -> list[str]:
         s += [f"## {SECTION_SIZING}\n", pairs(presenters.sizing_summary(inputs.sizing))]
         s += [f"## {SECTION_ENERGY}\n", table(presenters.phase_rows(inputs.sizing))]
         s += propulsion_section(inputs.sizing)
+        s += epp_section(inputs.sizing)
+    s += hand_launch_section(inputs.requirements)
     if inputs.bom:
         s += ["## Bill of materials\n", table(presenters.bom_rows(inputs.bom))]
     if inputs.aero and inputs.sizing:

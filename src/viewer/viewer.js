@@ -8,7 +8,7 @@ const PALETTE = ['#e6194b', '#3cb44b', '#4363d8', '#f58231', '#911eb4', '#42d4f4
   '#469990', '#9a6324', '#800000', '#808000', '#000075', '#fabed4', '#ffd8b1', '#aaffc3'];
 const SKIN_COLOR = '#9fb3c8';
 const STRUCTURE_COLOR = '#8a8f96';  // shell-model ribs and spars
-const KIT_STRUCTURE_COLORS = Object.freeze({ 'structure (ply)': '#c9a66b', 'structure (carbon)': '#2e3238' });
+const KIT_STRUCTURE_COLORS = Object.freeze({ 'structure (ply)': '#c9a66b', 'structure (carbon)': '#2e3238', 'structure (foam)': '#e8e4d8' });
 const TRAIL_COLOR = '#f59e0b';
 const SCALE_BAR_COLOR = '#f97316';
 const XRAY_SKIN_OPACITY = 0.2;

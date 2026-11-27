@@ -3,6 +3,7 @@ build123d) and the UI (`presenters`, which must run on a sizing-only host). No d
 library: must not import from `src.tools`.
 
 Layout under a run folder: `kit/build_sheet.md`, `kit/parts.csv` and `kit/sheets/<stock-slug>-<n>.dxf`.
+An EPP kit adds `kit/foam/<label>.step` per foam part and `kit/foam/<label>-root.dxf` / `-tip.dxf` per panel.
 """
 
 import re
@@ -11,6 +12,8 @@ from typing import Final
 KIT_SUBDIR: Final[str] = "kit"
 SHEETS_DIR: Final[str] = "sheets"
 SHEETS_SUBDIR: Final[tuple[str, str]] = (KIT_SUBDIR, SHEETS_DIR)
+FOAM_DIR: Final[str] = "foam"
+FOAM_SUBDIR: Final[tuple[str, str]] = (KIT_SUBDIR, FOAM_DIR)
 BUILD_SHEET_FILE: Final[str] = "build_sheet.md"
 PARTS_CSV_FILE: Final[str] = "parts.csv"
 KIT_DOWNLOADS: Final[tuple[str, ...]] = (BUILD_SHEET_FILE, PARTS_CSV_FILE)

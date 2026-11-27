@@ -32,6 +32,7 @@ POSITION_DECIMALS: Final[int] = 4  # 0.1 mm
 SHELL_STRUCTURE_NAME: Final[str] = "structure"
 PLY_STRUCTURE_NAME: Final[str] = "structure (ply)"  # every laser-cut sheet part
 CARBON_STRUCTURE_NAME: Final[str] = "structure (carbon)"  # every stock tube and rod, plus the centreline overwrap
+FOAM_STRUCTURE_NAME: Final[str] = "structure (foam)"  # every EPP foam part of an EPP kit
 
 PartGroup = Literal["skin", "structure", "component"]
 
@@ -84,12 +85,13 @@ def _unique_names(names: Sequence[str]) -> tuple[str, ...]:
 
 
 def _kit_parts(result: "PackingResult", solids: KitSolids) -> tuple[MeshPart, ...]:
-    """The laser-cut kit as two structure parts, ply then carbon, each carrying its kit mass (overwrap in carbon),
-    from the packing's mass items; a group with no solids (they could not be built) is left out."""
+    """The kit as structure parts, ply, carbon then foam, each carrying its kit mass (overwrap in carbon), from the
+    packing's mass items; a group with no solids (none, or they could not be built) is left out."""
     kit = result.kit
     masses = {item.name: item.mass_kg for item in result.kit_items}
     groups = ((solids.ply, PLY_STRUCTURE_NAME, sum(masses[p.label] for p in kit.parts)),
-              (solids.carbon, CARBON_STRUCTURE_NAME, sum(masses[t.label] for t in kit.tubes) + kit.overwrap.mass_kg))
+              (solids.carbon, CARBON_STRUCTURE_NAME, sum(masses[t.label] for t in kit.tubes) + kit.overwrap.mass_kg),
+              (solids.foam, FOAM_STRUCTURE_NAME, sum(masses[f.label] for f in kit.foam)))
     return tuple(tessellate(bd.Compound(list(group)), name, "structure", kg) for group, name, kg in groups if group)
 
 
