@@ -150,7 +150,9 @@ Each failure takes the existing readable "no kit" path, naming the part and the 
 - Mass properties: foam parts enter the kit mass from their solids x density.
 
 ### 6.8 Reference design and gate
-- New example `G1_EPP_HAND` (hand-launched G1, EPP, tractor with folding prop; user 2026-11-26: a smaller EPP
+- New example `G1_EPP_HAND` (hand-launched G1, EPP; user 2026-11-27: the single-boom V-tail **pusher**, because a
+  tractor's chin bumper cannot pass the nose-in check with the motor at the nose — EPP tractors stay allowed and get a
+  readable no-kit; user 2026-11-26: a smaller EPP
   mission, 0.5 kg payload and 1 h endurance, because the 1 kg / 2 h G1 hand-launch mission does not close with an
   honestly sized spar) in `EXAMPLE_MISSIONS` and
   `tests.reference_designs.CASES`.
