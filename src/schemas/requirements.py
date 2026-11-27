@@ -30,8 +30,9 @@ ENABLED_LAYOUTS: Final[frozenset[tuple[str, str]]] = frozenset({
 # BUILT_LAYOUT_PARTS holds the same two; requirements cannot import it).
 EPP_LAYOUTS: Final[tuple[str, ...]] = ("pod_boom_tractor", "single_boom_vtail_pusher")
 WingMaterial = Literal["built_up", "epp"]
+BUILT_UP_WING: Final[WingMaterial] = "built_up"  # the balsa-and-film wing, the default
 EPP_WING: Final[WingMaterial] = "epp"  # the foam wing choice (compare `wing_material` with this, not a literal)
-WING_MATERIAL_LABELS: Final[dict[str, str]] = {"built_up": "Built-up (balsa and film)", "epp": "EPP foam"}
+WING_MATERIAL_LABELS: Final[dict[str, str]] = {BUILT_UP_WING: "Built-up (balsa and film)", EPP_WING: "EPP foam"}
 EPP_NEEDS_HAND_LAUNCH: Final[str] = "EPP wings are for hand-launched Group 1 fixed-wings"
 # Hand-launch limits (None on the requirement = these defaults). The mass ceiling is the Group 1 limit (20 lb), so
 # a hand-launched design can never leave Group 1; the stall cap is the throw speed (10 m/s) over the 1.2 margin.
@@ -75,7 +76,7 @@ class OperationalRequirements(BaseModel):
     # hand: a hand-launched fixed-wing (no runway, no VTOL; Group 1 only).
     launch_method: LaunchChoice = "auto"
     # The wing's construction. epp: a hand-launched fixed-wing with a foam (EPP) wing and tail on a carbon spar.
-    wing_material: WingMaterial = "built_up"
+    wing_material: WingMaterial = BUILT_UP_WING
     # Hand-launch limits, read only when the launch resolves to hand; None keeps the defaults above.
     hand_launch_max_mtow_kg: Optional[float] = Field(default=None, gt=0.0, le=HAND_LAUNCH_MTOW_CEILING_KG)
     hand_launch_max_stall_speed_ms: Optional[float] = Field(default=None, gt=0.0, le=MAX_HAND_LAUNCH_STALL_CAP_MS)

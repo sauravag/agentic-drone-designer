@@ -24,6 +24,7 @@ from typing import Final, Optional
 import aerosandbox as asb
 import openvsp as vsp
 
+from src.schemas.requirements import BUILT_UP_WING
 from src.schemas.state import AeroStabilityOutput, SizingOutput
 from src.tools.aero_cad.airfoil_geometry import load_airfoil, write_selig_dat
 from src.tools.aero_cad.layout import (
@@ -366,7 +367,7 @@ def _surface_component_cd0(rid: str, model: VspModel, total_cd0: float) -> dict[
     return {g: cds[ids.index(g)] for g in wanted}
 
 
-def parasite_cd0(model: VspModel, cond: FlightCondition, wing_material: str = "built_up") -> float:
+def parasite_cd0(model: VspModel, cond: FlightCondition, wing_material: str = BUILT_UP_WING) -> float:
     """Component build-up zero-lift drag of the OML set, referenced to the wing area (with the laminar fraction the
     model was built with). The wing and tail components carry the bare-foam factor of `wing_material` (EPP), the
     sizing's `EPP_SURFACE_DRAG_FACTOR`: ParasiteDrag has no profile-drag multiplier, so it is applied here."""

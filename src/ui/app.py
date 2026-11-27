@@ -25,7 +25,8 @@ from src import pipeline  # noqa: E402
 from src.agent.providers import LLMConfigError  # noqa: E402
 from src.agent.report import defang, inline  # noqa: E402
 from src.schemas.requirements import (  # noqa: E402
-    ARK_JETSON_PAB, ENABLED_LAYOUTS, EPP_LAYOUTS, LAYOUT_LABELS, WING_MATERIAL_LABELS, OperationalRequirements)
+    ARK_JETSON_PAB, BUILT_UP_WING, ENABLED_LAYOUTS, EPP_LAYOUTS, LAYOUT_LABELS, WING_MATERIAL_LABELS,
+    OperationalRequirements)
 from src.tools.database.seed_data import DEFAULT_DB_PATH  # noqa: E402
 from src.schemas.assumptions import DesignAssumptions  # noqa: E402
 from src.schemas.fabrication import FabricationSettings  # noqa: E402
@@ -170,7 +171,7 @@ def _hand_launch_inputs() -> None:
                      and st.session_state["airframe_topology"] != "quadplane_vtol")
     can_be_epp: bool = is_hand and st.session_state["airframe_layout"] in EPP_LAYOUTS
     if not can_be_epp:
-        st.session_state["wing_material"] = "built_up"
+        st.session_state["wing_material"] = BUILT_UP_WING
     material, limits, _ = st.columns((1, 2, 3))
     material.selectbox(presenters.FIELD_LABELS["wing_material"], tuple(WING_MATERIAL_LABELS), key="wing_material",
                        format_func=WING_MATERIAL_LABELS.get, disabled=not can_be_epp,
