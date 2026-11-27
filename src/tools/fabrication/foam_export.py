@@ -4,14 +4,15 @@ Per foam part `kit/foam/<label>.step` (the solid in the aircraft frame, metres, 
 `assembly.step`); per panel and control surface also `<label>-root.dxf` and `<label>-tip.dxf`, the section at each end
 in millimetres as `kit_export`'s cut sheets are (same writer helpers, `kit_dxf`, R2010): the outline on CUT_OUTER, the spar
 channel (and any other hole) on CUT_INNER, the hinge line on HINGE where the part has one, and a chord reference line
-(leading to trailing edge of the section it was cut from) on CHORD_REF. A kit with no foam writes none of this.
+(leading to trailing edge of the section it was cut from, x = 0 at the leading edge: a profile is in its section's own
+frame, `FoamPart`) on CHORD_REF. A kit with no foam writes none of this.
 
 The build sheet gets three extra sections after the plywood ones: the foam-parts table, the assembly steps and the
 flagged assumptions (`foam_assumptions`).
 """
 
 from pathlib import Path
-from typing import Final, Sequence
+from typing import Final, Optional, Sequence
 
 import build123d as bd
 import ezdxf
@@ -38,16 +39,21 @@ FOAM_SECTIONS: Final[tuple[str, ...]] = ("Foam parts", "Foam assembly", "Foam as
 CM3_PER_M3: Final[float] = 1e6
 G_PER_KG: Final[float] = 1e3
 PANEL_KINDS: Final[tuple[str, ...]] = ("panel", "control_surface")
+BLOCK_KINDS: Final[tuple[str, ...]] = ("nose_block", "belly_pad")
 ASSEMBLY_STEPS: Final[tuple[str, ...]] = (
     "Check each panel's spar channel is clear and that the carbon spar slides through every segment of the panel.",
     "Slide the segments of each wing half and tail panel onto its spar, root to tip, in label order "
     "(`FP-WR1`, `FP-WR2`, ...), and glue the faces where they meet with foam-safe glue.",
-    "Glue the plywood root rib to the root face of each wing half. It stays at the fuselage joint.",
+    "Glue the root face of each wing half to its plywood root rib, and the root face of each tail panel to its clamp "
+    "plate or root block, as built. The wing root rib stays on the fuselage side and carries the wing pin and bolt.",
     "Hinge each control surface (`FC-...`) to its panel on top with tape along the hinge line; the lower edges are "
     "bevelled {bevel:g}° so the surface can move.",
     "Fit each aileron servo in its pocket in the wing half.",
-    "Glue the belly pad `FB-BELLY` and the nose block `FB-NOSE` to the fuselage pod, at the places the model shows.",
+    "Glue the belly pad `FB-BELLY` and the nose block `FB-NOSE` to the fuselage pod, at the positions shown in the "
+    "3D viewer.",
 )
+SERVO_STEP_INDEX: Final[int] = 4  # the servo step in ASSEMBLY_STEPS, left out when no wing half has a servo pocket
+AILERON_LABEL_PREFIX: Final[str] = "FC-W"  # a wing control surface: its half carries the servo pocket
 
 
 def foam_dir(out_dir: Path) -> Path:
@@ -133,17 +139,20 @@ def _foam_table(foam: Sequence[FoamPart]) -> list[str]:
             *lines, "", f"Foam mass: **{total:.1f} g**."]
 
 
-def _assembly() -> list[str]:
-    return [f"{n}. {step.format(bevel=HINGE_BEVEL_DEG)}" for n, step in enumerate(ASSEMBLY_STEPS, 1)]
+def _assembly(foam: Sequence[FoamPart]) -> list[str]:
+    """The numbered steps; the servo step only when the wing has ailerons (the servo pocket goes with them)."""
+    has_servo = any(p.label.startswith(AILERON_LABEL_PREFIX) for p in foam)
+    steps = [s for i, s in enumerate(ASSEMBLY_STEPS) if has_servo or i != SERVO_STEP_INDEX]
+    return [f"{n}. {step.format(bevel=HINGE_BEVEL_DEG)}" for n, step in enumerate(steps, 1)]
 
 
-def _density(foam: Sequence[FoamPart], kinds: Sequence[str], fallback: float) -> float:
-    return next((p.density_kg_m3 for p in foam if p.kind in kinds), fallback)
+def _density(foam: Sequence[FoamPart], kinds: Sequence[str]) -> Optional[float]:
+    return next((p.density_kg_m3 for p in foam if p.kind in kinds), None)
 
 
 def _assumptions(foam: Sequence[FoamPart], settings: FabricationSettings) -> list[str]:
-    panel = _density(foam, PANEL_KINDS, 0.0)
-    block = _density(foam, ("nose_block", "belly_pad"), panel)
+    """The flagged estimates with the densities the kit used; a density with no part of its kind is left out."""
+    panel, block = _density(foam, PANEL_KINDS), _density(foam, BLOCK_KINDS)
     return [f"- {estimate}" for estimate in epp_estimates(panel, block, settings)]
 
 
@@ -151,5 +160,5 @@ def foam_sections(kit: Kit, settings: FabricationSettings) -> list[tuple[str, li
     """The extra build-sheet sections of an EPP kit, (heading, body lines) in FOAM_SECTIONS order; none otherwise."""
     if not kit.foam:
         return []
-    bodies = (_foam_table(kit.foam), _assembly(), _assumptions(kit.foam, settings))
+    bodies = (_foam_table(kit.foam), _assembly(kit.foam), _assumptions(kit.foam, settings))
     return list(zip(FOAM_SECTIONS, bodies, strict=True))

@@ -2,7 +2,7 @@
 estimate is listed as an assumption). One source for the build sheet and the design report, each number read from the
 constant the design uses, so the text cannot drift from the model."""
 
-from typing import Final
+from typing import Final, Optional
 
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.requirements import HAND_LAUNCH_STALL_MARGIN
@@ -20,15 +20,22 @@ PERCENT: Final[float] = 100.0
 REVERSAL_FAIL_CHANNEL_WALL_MM: Final[float] = 3.0  # the wall at which the reference example fails the reversal check
 
 
-def epp_estimates(panel_density_kg_m3: float, block_density_kg_m3: float,
+def _density_line(panel: Optional[float], block: Optional[float]) -> tuple[str, ...]:
+    uses = ((panel, "wing and tail panels"), (block, "the nose and belly blocks"))
+    parts = [f"{density:g} kg/m³ for {what}" for density, what in uses if density is not None]
+    if not parts:
+        return ()
+    return (f"Foam density: {', '.join(parts)}. These are typical EPP values, not a supplier's datasheet.",)
+
+
+def epp_estimates(panel_density_kg_m3: Optional[float], block_density_kg_m3: Optional[float],
                   settings: FabricationSettings) -> tuple[str, ...]:
-    """Every estimate behind an EPP foam wing, one sentence each."""
+    """Every estimate behind an EPP foam wing, one sentence each (a density with no part of its kind is left out)."""
     panel_crush = settings.epp_panel_crush_allow_pa / PA_PER_MPA
     block_crush = settings.epp_block_crush_allow_pa / PA_PER_MPA
     bond = settings.epp_bond_shear_allow_pa / PA_PER_MPA
     return (
-        f"Foam density: {panel_density_kg_m3:g} kg/m³ for wing and tail panels, {block_density_kg_m3:g} kg/m³ for "
-        "the nose and belly blocks. These are typical EPP values, not a supplier's datasheet.",
+        *_density_line(panel_density_kg_m3, block_density_kg_m3),
         f"Foam crush allowables: {panel_crush:g} MPa for panels, {block_crush:g} MPa for the blocks. The spar "
         "channel and the glued length are checked against them with a safety factor of 1.5.",
         f"Foam bond (shear) allowable: {bond:g} MPa for the glue line between foam and spar.",

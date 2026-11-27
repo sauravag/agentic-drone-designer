@@ -5,6 +5,7 @@ Table builders are shared with the web form (src/ui/presenters.py) so both show 
 """
 
 import json
+import logging
 import math
 import re
 from dataclasses import dataclass, field, replace
@@ -14,7 +15,7 @@ from typing import Any, Final, Optional, Sequence
 
 from src.agent.agent_schemas import OptionsExplanation, ReportNarrative
 from src.agent.explorer import ExploreOption
-from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM
 from src.schemas.requirements import EPP_WING, OperationalRequirements
@@ -24,6 +25,8 @@ from src.tools.sizing.topology import hand_launch_limits, resolved_launch_method
 from src.ui import presenters
 from src.viewer.build import VIEWER_FILE
 
+logger = logging.getLogger(__name__)
+FABRICATION_FILE: Final[str] = "fabrication.json"  # written by both pipelines
 POLAR_ALPHAS_DEG: Final[tuple[float, ...]] = (-4.0, 0.0, 4.0, 8.0, 12.0)  # SRS VSPAERO sweep
 NUMBER_PATTERN: Final[re.Pattern[str]] = re.compile(r"\d+(?:\.\d+)?")
 TRIVIAL_NUMBERS: Final[frozenset[str]] = frozenset({"0", "1", "2", "3", "4", "5"})  # counts, list items, "Group 2"
@@ -173,13 +176,23 @@ def propulsion_section(sizing: SizingOutput) -> list[str]:
             "### Propulsion estimates\n", "\n".join(f"- {estimate}" for estimate in PROPULSION_ESTIMATES) + "\n"]
 
 
-def epp_section(sizing: SizingOutput) -> list[str]:
-    """The EPP foam wing's flagged estimates, for an EPP design only (the fabrication settings' defaults: the report
-    does not carry a run's edited ones)."""
+def run_fabrication_settings(out_dir: Path) -> FabricationSettings:
+    """The fabrication settings the run used (`fabrication.json` in its folder); the defaults, logged, when the file is
+    missing or unreadable."""
+    path = out_dir / FABRICATION_FILE
+    try:
+        return FabricationSettings.model_validate_json(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:  # ValueError covers a pydantic ValidationError
+        logger.warning("no usable %s (%s); the report shows the default fabrication settings", path, exc)
+        return DEFAULT_FABRICATION
+
+
+def epp_section(sizing: SizingOutput, settings: FabricationSettings) -> list[str]:
+    """The EPP foam wing's flagged estimates, for an EPP design only, with the run's fabrication settings."""
     panel, block = sizing.epp_panel_density_kg_m3, sizing.epp_block_density_kg_m3
     if sizing.wing_material != EPP_WING or panel is None or block is None:
         return []
-    estimates = epp_estimates(panel, block, DEFAULT_FABRICATION)
+    estimates = epp_estimates(panel, block, settings)
     return ["### EPP foam wing estimates\n", "\n".join(f"- {estimate}" for estimate in estimates) + "\n"]
 
 
@@ -274,7 +287,7 @@ def _sections(inputs: ReportInputs) -> list[str]:
         s += [f"## {SECTION_SIZING}\n", pairs(presenters.sizing_summary(inputs.sizing))]
         s += [f"## {SECTION_ENERGY}\n", table(presenters.phase_rows(inputs.sizing))]
         s += propulsion_section(inputs.sizing)
-        s += epp_section(inputs.sizing)
+        s += epp_section(inputs.sizing, run_fabrication_settings(inputs.out_dir))
     s += hand_launch_section(inputs.requirements)
     if inputs.bom:
         s += ["## Bill of materials\n", table(presenters.bom_rows(inputs.bom))]

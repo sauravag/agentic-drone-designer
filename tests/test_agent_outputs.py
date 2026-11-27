@@ -220,3 +220,18 @@ def test_a_built_up_hand_launch_lists_limits_but_no_epp_estimates(tmp_path: Path
     assert "### Hand-launch limits" in text and "EPP foam wing estimates" not in text
     runway = replace(inputs, requirements=G1_ELECTRIC_FW)
     assert "Hand-launch limits" not in "\n".join(report._sections(runway))
+
+
+def test_report_shows_the_run_fabrication_settings_not_the_defaults(tmp_path: Path) -> None:
+    inputs = _epp_inputs(tmp_path, "epp", "hand")
+    custom = FabricationSettings(epp_panel_crush_allow_pa=0.17e6)
+    (tmp_path / "fabrication.json").write_text(custom.model_dump_json())
+    text = "\n".join(report._sections(inputs))
+    assert "0.17 MPa for panels" in text and "0.21 MPa" not in text
+
+
+@pytest.mark.parametrize("content", [None, "{not json", '{"bed_width_m": -1}'], ids=["missing", "bad_json", "invalid"])
+def test_report_falls_back_to_default_fabrication_settings(tmp_path: Path, content: Optional[str]) -> None:
+    if content is not None:
+        (tmp_path / "fabrication.json").write_text(content)
+    assert "0.21 MPa for panels" in "\n".join(report._sections(_epp_inputs(tmp_path, "epp", "hand")))

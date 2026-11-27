@@ -7,11 +7,13 @@ import ezdxf
 import pytest
 from ezdxf import bbox as dxf_bbox
 
-from src.agent import report
 from src.schemas.fabrication import DEFAULT_FABRICATION
-from src.tools.aero_cad.mesh_export import FOAM_STRUCTURE_NAME
+from types import SimpleNamespace
+
+from src.tools.aero_cad.mesh_export import FOAM_STRUCTURE_NAME, _kit_parts
 from src.tools.fabrication.foam_assumptions import epp_estimates
 from src.tools.fabrication.foam_parts import HINGE_BEVEL_DEG
+from src.tools.fabrication.kit_mass import kit_mass_items
 from src.tools.fabrication.kit_export import build_sheet_text, export_kit, kit_solid_sets, remove_kit_files
 from src.tools.fabrication.nesting import MM_PER_M, nest
 from src.tools.fabrication.tubes import FOAM_CHANNEL_WALL_M
@@ -87,7 +89,30 @@ def test_build_sheet_foam_table_columns(pusher: EppCase) -> None:
 def test_foam_parts_are_in_the_kit_solids_and_viewer_group(pusher: EppCase) -> None:
     solids = kit_solid_sets(pusher.kit, SETTINGS)
     assert len(solids.foam) == len(pusher.kit.foam) and set(solids.foam) <= set(solids.all)
-    assert FOAM_STRUCTURE_NAME == "structure (foam)"
+    result = SimpleNamespace(kit=pusher.kit, kit_items=tuple(kit_mass_items(pusher.kit, SETTINGS)))
+    meshes = {m.name: m for m in _kit_parts(result, solids)}
+    foam = meshes[FOAM_STRUCTURE_NAME]
+    assert foam.group == "structure" and foam.positions and foam.indices
+    assert abs(foam.mass_kg - sum(p.mass_kg for p in pusher.kit.foam)) < 1e-9
+
+
+def test_profiles_have_the_leading_edge_at_x_zero(pusher: EppCase) -> None:
+    """A profile is in its section's own frame (leading edge at the origin), so the chord line from (0, 0) is right:
+    a panel's section starts at the leading edge, a control surface's at its hinge line."""
+    for part in (p for p in pusher.kit.foam if p.root_profile is not None):
+        for face, chord in ((part.root_profile, part.root_chord_m), (part.tip_profile, part.tip_chord_m)):
+            expected = 0.0 if part.hinge_fraction is None or part.kind == "panel" else part.hinge_fraction * chord
+            assert abs(face.bounding_box().min.X - expected) < 1e-3, part.label
+
+
+def test_assembly_steps_cover_tail_roots_and_servo_only_with_ailerons(pusher: EppCase) -> None:
+    import dataclasses  # noqa: PLC0415
+
+    text = build_sheet_text(pusher.kit, SETTINGS, nest(pusher.kit.parts, SETTINGS))
+    assert "each tail panel to its clamp plate or root block" in text and "carries the wing pin and bolt" in text
+    assert "aileron servo" in text and "positions shown in the 3D viewer" in text
+    tail_only = dataclasses.replace(pusher.kit, foam=tuple(p for p in pusher.kit.foam if not p.label.startswith("FC-W")))
+    assert "aileron servo" not in build_sheet_text(tail_only, SETTINGS, nest(pusher.kit.parts, SETTINGS))
 
 
 def test_rerun_removes_stale_foam_files(pusher: EppCase, tmp_path: Path) -> None:
@@ -110,7 +135,6 @@ def test_epp_estimates_match_the_model_constants() -> None:
     for expected in ("45 kg/m³", "60 kg/m³", "0.21 MPa", "0.3 MPa", "1.15", "1.5 m/s", "5° nose-up", "50 %",
                      "true airspeed", f"{FOAM_CHANNEL_WALL_M * MM_PER_M:g} mm", "3 mm"):
         assert expected in text, expected
-    assert report.epp_section is not None
 
 
 def test_a_built_up_run_has_no_foam_files(tmp_path: Path) -> None:
