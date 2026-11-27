@@ -1,6 +1,8 @@
 """Local web form: form parsing, result presenters, and a headless Streamlit smoke test."""
 
 import json
+import math
+from functools import partial
 from pathlib import Path
 from typing import Any, Final, Optional
 
@@ -428,6 +430,11 @@ def test_reopening_a_run_shows_its_own_assumptions(tmp_path: Path, monkeypatch: 
 
 
 def test_converged_design_can_explore_improvements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.agent.explorer import explore_improvement
+    from src.ui import agent_service
+
+    # search without a wall-clock budget: the assertions read searched results (a slow machine would cut it short)
+    monkeypatch.setattr(agent_service, "explore_improvement", partial(explore_improvement, time_budget_s=math.inf))
     at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
     run_id = at.session_state["last_run"].run_id
     at.button(key="explore_alternatives").click()
