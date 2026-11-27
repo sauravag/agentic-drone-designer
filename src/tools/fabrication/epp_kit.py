@@ -20,7 +20,7 @@ the root rib, its pin boss and nut plates (the servo sits in a foam pocket, not 
 mount and the V-tail root block.
 """
 import dataclasses
-from typing import Final, Mapping, Sequence
+from typing import Final, Mapping, Optional, Sequence
 
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.requirements import EPP_WING
@@ -95,6 +95,18 @@ def _stock_of(plan: SparPlan) -> tuple[object, ...]:
     return (*(segment.tube for segment in plan.segments), plan.socket)
 
 
+def _default_reselection(booked_wing: WingSparInputs, spar: SparPlan) -> Optional[str]:
+    """Why the kit's settings select other tubes than the defaults would at the kit's joint; None when they agree.
+    The default stock may build no spar there at all (custom stock at a widened pod's joint)."""
+    try:
+        at_joint = epp_wing_spar(dataclasses.replace(booked_wing, joint_y_m=spar.joint_y_m), DEFAULT_FABRICATION)
+    except SparTubeError:
+        return "selected with the kit's fabrication settings: the default stock builds no spar at this joint"
+    if _stock_of(spar) == _stock_of(at_joint.plan):
+        return None
+    return "selected with the kit's fabrication settings, not the defaults sizing booked it with"
+
+
 def spar_note(sizing: SizingOutput, spar: SparPlan, settings: FabricationSettings) -> tuple[str, ...]:
     """A build-sheet note when the kit's spar is not the one sizing booked (sizing selects it with
     DEFAULT_FABRICATION at its own pod's joint): the kit widened the pod, so the joint (and the selection run there)
@@ -102,16 +114,15 @@ def spar_note(sizing: SizingOutput, spar: SparPlan, settings: FabricationSetting
     neither."""
     booked_wing = kit_wing_spar_inputs(sizing, DEFAULT_FABRICATION)
     moved = abs(spar.joint_y_m - booked_wing.joint_y_m) > JOINT_MATCH_TOL_M
-    at_joint = epp_wing_spar(dataclasses.replace(booked_wing, joint_y_m=spar.joint_y_m), DEFAULT_FABRICATION)
-    reselected = _stock_of(spar) != _stock_of(at_joint.plan)
-    if not moved and not reselected:
+    reselection = _default_reselection(booked_wing, spar)
+    if not moved and reselection is None:
         return ()
     causes = []
     if moved:
         causes.append(f"built at the kit pod's joint (y = {spar.joint_y_m * MM_PER_M:.1f} mm), not sizing's "
                       f"(y = {booked_wing.joint_y_m * MM_PER_M:.1f} mm): the pod was widened for the components")
-    if reselected:
-        causes.append("selected with the kit's fabrication settings, not the defaults sizing booked it with")
+    if reselection is not None:
+        causes.append(reselection)
     booked_kg = epp_wing_spar(booked_wing, DEFAULT_FABRICATION).mass_kg(DEFAULT_FABRICATION)
     delta_g = (spar_mass_kg(spar, settings) - booked_kg) * G_PER_KG
     return (f"EPP wing spar {'; '.join(causes)}; the spar as cut is {delta_g:+.0f} g against what sizing booked",)

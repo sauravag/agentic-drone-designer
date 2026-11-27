@@ -31,6 +31,7 @@ from src.tools.fabrication.kit import Kit, KitUnavailable, part_solid, tube_soli
 from src.tools.fabrication.tubes import FOAM_CHANNEL_WALL_M, SparSegment
 from src.tools.fabrication.kit_mass import kit_mass_items
 from src.tools.fabrication.rib_outline import camber_point
+from src.tools.sizing.errors import SparTubeError
 from src.tools.fabrication.wing_parts import (AILERON_HINGE_FRACTION, SERVO_CHORD_FRACTION, TAIL_HINGE_FRACTION,
                                               panel_planform, panel_start_m, spar_member_at)
 from tests.cad_helpers import EppCase, _synthetic_aero, _synthetic_oml, epp_case
@@ -440,6 +441,23 @@ def test_spar_note_when_the_kit_settings_reselect_the_spar(pusher: EppCase) -> N
     (note,) = epp_kit.spar_note(pusher.sizing, spar, settings)
     assert "kit's fabrication settings" in note and "kit pod's joint" not in note
     assert re.search(r"the spar as cut is \+\d+ g against what sizing booked", note), note
+
+
+def test_spar_note_when_the_default_stock_cannot_build_a_spar_at_the_kit_joint(
+        pusher: EppCase, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Custom stock may build a spar at a widened pod's joint where the default stock cannot: the note says so
+    instead of the selection's error escaping `build_kit`."""
+    spar = pusher.kit.spar
+    real = epp_kit.epp_wing_spar
+
+    def no_default_spar_at_the_kit_joint(wing: Any, settings: Any) -> Any:
+        if settings == DEFAULT_FABRICATION and abs(wing.joint_y_m - spar.joint_y_m) < 1e-9:
+            raise SparTubeError("no stock tube fits")
+        return real(wing, settings)
+
+    monkeypatch.setattr(epp_kit, "epp_wing_spar", no_default_spar_at_the_kit_joint)
+    (note,) = epp_kit.spar_note(pusher.sizing, spar, SETTINGS)
+    assert "the default stock builds no spar at this joint" in note and "sizing booked" in note
 
 
 def test_block_note_when_the_built_blocks_differ_from_what_sizing_booked(pusher: EppCase) -> None:
