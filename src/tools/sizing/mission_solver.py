@@ -9,7 +9,7 @@ Every number is deterministic physics; no LLM estimates (SRS rule 2).
 import logging
 import math
 from dataclasses import dataclass, replace
-from typing import Final, Optional
+from typing import Final, Literal, Optional
 
 from scipy.optimize import brentq
 
@@ -413,15 +413,9 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
     req, design, aero, storage = ev.design.req, ev.design, ev.aero, ev.storage
     geom = aero.geom
     mtow: float = ev.mtow_out
-    try:
-        group = classify_group(mtow)
-    except ValueError as exc:
-        raise SizingDivergenceError(str(exc)) from exc
+    group = _group(mtow)
     launch: LaunchMethod = resolved_launch_method(req)
-    hand_limits: Optional[HandLaunchLimits] = hand_launch_limits(req) if launch == "hand" else None
-    if hand_limits is not None and mtow > hand_limits.max_mtow_kg:
-        raise SizingDivergenceError(f"hand launch needs MTOW <= {hand_limits.max_mtow_kg:g} kg (the hand-launch "
-                                    f"mass limit, at most the Group 1 ceiling); this design sizes to {mtow:.1f} kg")
+    material_and_launch = _material_and_launch_fields(req, design.assumptions, launch, mtow)
     weight: float = mtow * G0
     cl_max: float = design.stall_polar.cl_max_3d
     v_loiter: float = loiter_speed(weight, aero, design.cruise_polar.cl_max_3d)
@@ -457,10 +451,28 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
         avionics_mass_kg=design.assumptions.avionics_mass_kg(mtow, req.flight_controller, req.companion_computer),
         avionics_power_w=design.assumptions.avionics_power_w(mtow, req.jetson_fitted),
         propulsion_match=design.match,
-        wing_material=req.wing_material,
-        hand_launch_throw_speed_ms=None if hand_limits is None else hand_limits.throw_speed_ms,
-        **_foam_densities(req, design.assumptions),
+        **material_and_launch,
     )
+
+
+def _group(mtow_kg: float) -> Literal[1, 2, 3]:
+    try:
+        return classify_group(mtow_kg)
+    except ValueError as exc:
+        raise SizingDivergenceError(str(exc)) from exc
+
+
+def _material_and_launch_fields(req: OperationalRequirements, assumptions: DesignAssumptions, launch: LaunchMethod,
+                                mtow_kg: float) -> dict[str, object]:
+    """The wing material with the foam densities it was sized with (EPP only), and the hand-launch throw speed
+    (hand launch only; a design over the hand-launch mass limit diverges)."""
+    hand_limits: Optional[HandLaunchLimits] = hand_launch_limits(req) if launch == "hand" else None
+    if hand_limits is not None and mtow_kg > hand_limits.max_mtow_kg:
+        raise SizingDivergenceError(f"hand launch needs MTOW <= {hand_limits.max_mtow_kg:g} kg (the hand-launch "
+                                    f"mass limit, at most the Group 1 ceiling); this design sizes to {mtow_kg:.1f} kg")
+    return {"wing_material": req.wing_material,
+            "hand_launch_throw_speed_ms": None if hand_limits is None else hand_limits.throw_speed_ms,
+            **_foam_densities(req, assumptions)}
 
 
 def _foam_densities(req: OperationalRequirements, assumptions: DesignAssumptions) -> dict[str, Optional[float]]:
