@@ -42,8 +42,12 @@ def test_epp_allowed_on_the_two_kit_layouts_only() -> None:
 
 
 def test_epp_layouts_match_what_the_kit_builds() -> None:
-    from src.schemas.requirements import ENABLED_LAYOUTS
-    assert {layout for layout, _ in ENABLED_LAYOUTS} == set(EPP_LAYOUTS)
+    """Each EPP layout is one the laser-cut kit has parts for, and every layout part set the kit builds is offered."""
+    from src.tools.fabrication.build_kit import BUILT_LAYOUT_PARTS  # noqa: PLC0415 (the CAD stack)
+    from src.tools.sizing.layouts import layout_spec  # noqa: PLC0415
+
+    specs = {name: layout_spec(name) for name in EPP_LAYOUTS}
+    assert {(s.tail, s.propeller, s.booms) for s in specs.values()} == BUILT_LAYOUT_PARTS
 
 
 def test_hand_launch_mtow_limit_bounds() -> None:
@@ -121,6 +125,44 @@ def test_legacy_records_without_new_fields_load() -> None:
     assert sizing.epp_panel_density_kg_m3 is None and sizing.epp_block_density_kg_m3 is None
     assumptions = DesignAssumptions.model_validate({})
     assert (assumptions.epp_panel_density_kg_m3, assumptions.epp_block_density_kg_m3) == (45.0, 60.0)
+
+
+EPP_FABRICATION_FIELDS = frozenset({"epp_max_panel_length_m", "epp_belly_pad_thickness_m", "epp_nose_block_length_m",
+                                    "epp_panel_crush_allow_pa", "epp_block_crush_allow_pa", "epp_bond_shear_allow_pa"})
+# The legacy G1 record re-run on master (e544ea0, before the EPP wing): MTOW, empty and battery mass, and the BOM
+LEGACY_MASTER_MTOW_KG = 4.445994940587642
+LEGACY_MASTER_EMPTY_KG = 1.930356781717974
+LEGACY_MASTER_BATTERY_KG = 1.5156381588696681
+LEGACY_MASTER_BOM = {
+    "battery": ("Li-ion 18650 energy 3.5Ah 2S13P", 1.639), "cruise_esc": ("ESC 60A 2S", 0.0226),
+    "cruise_motor": ("Outrunner 2212-1713KV", 0.056), "cruise_propeller": ("Carbon cruise prop 10x8in", 0.02),
+    "flight_controller": ("CubePilot Cube Orange+ (ADS-B carrier)", 0.073), "payload": ("LiDAR mapping unit", 1.2),
+}
+
+
+def test_legacy_fabrication_settings_without_the_epp_fields_load_with_the_defaults() -> None:
+    from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings  # noqa: PLC0415
+
+    saved = DEFAULT_FABRICATION.model_dump(mode="json")
+    assert EPP_FABRICATION_FIELDS <= saved.keys()
+    legacy = json.dumps({k: v for k, v in saved.items() if k not in EPP_FABRICATION_FIELDS})
+    loaded = FabricationSettings.model_validate_json(legacy)
+    assert loaded == DEFAULT_FABRICATION
+
+
+def test_legacy_record_re_runs_unchanged_through_sizing_and_the_bom(tmp_path: Path) -> None:
+    from src.tools.database.matcher import select_bom  # noqa: PLC0415
+    from src.tools.database.seed_data import seed_database  # noqa: PLC0415
+    from src.tools.sizing.mission_solver import component_needs  # noqa: PLC0415
+
+    req = OperationalRequirements.model_validate(json.loads((LEGACY_DIR / "requirements.json").read_text()))
+    sizing = size_aircraft(req)
+    assert sizing.wing_material == "built_up"
+    assert (sizing.mtow_kg, sizing.empty_mass_kg, sizing.battery_mass_kg) == pytest.approx(
+        (LEGACY_MASTER_MTOW_KG, LEGACY_MASTER_EMPTY_KG, LEGACY_MASTER_BATTERY_KG), rel=1e-9)
+    bom = select_bom(seed_database(tmp_path / "catalog.db"), component_needs(sizing, req))
+    parts = {name: (part.name, part.mass_kg) for name in LEGACY_MASTER_BOM if (part := getattr(bom, name)) is not None}
+    assert parts == LEGACY_MASTER_BOM
 
 
 def test_foam_densities_are_bounded_assumptions() -> None:
