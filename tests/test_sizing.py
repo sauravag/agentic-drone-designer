@@ -281,6 +281,17 @@ def test_catalog_can_supply_every_reference_design(case: str, request: pytest.Fi
     assert (bom.ice_generator is not None) == (s.propulsion_type == "series_hybrid")
 
 
+EPP_REFERENCE_PAYLOAD_KG = 0.5  # the designer's mass for the NextVision Raptor (datasheet 0.64 kg, results doc)
+
+
+def test_epp_reference_design_sizes_and_carries_the_raptor_at_the_designers_mass(g1_epp_hand: SizingOutput,
+                                                                                  tmp_path: Path) -> None:
+    assert g1_epp_hand.wing_material == "epp" and g1_epp_hand.launch_method == "hand"
+    assert g1_epp_hand.payload_mass_kg == EPP_REFERENCE_PAYLOAD_KG
+    bom = select_bom(seed_database(tmp_path / "catalog.db"), component_needs(g1_epp_hand, CASES["g1_epp_hand"]))
+    assert bom.payload.mass_kg == EPP_REFERENCE_PAYLOAD_KG and "Raptor" in bom.payload.name
+
+
 def test_reserve_fraction_override_resizes_the_energy_store() -> None:
     """Critic knob (M5): a larger reserve means more fuel (hybrid) or battery (electric), and is reported."""
     from tests.reference_designs import G1_ELECTRIC_FW, G3_HYBRID_VTOL
