@@ -367,7 +367,9 @@ def test_genuine_spirals_still_raise() -> None:
 # --- synthetic maps exercising the damping and root-find fallback in isolation ---
 
 def _fake_design() -> SimpleNamespace:
-    return SimpleNamespace(req=SimpleNamespace(payload_mass_kg=1.0), propulsion="electric", airframe="fixed_wing")
+    # avionics mass 0: the seed (4 x (payload + avionics) + 1) stays 5 kg, as these maps were written for
+    return SimpleNamespace(req=SimpleNamespace(payload_mass_kg=1.0), avionics=SimpleNamespace(mass_kg=0.0),
+                           propulsion="electric", airframe="fixed_wing")
 
 
 def _patch_map(monkeypatch: pytest.MonkeyPatch, f: Callable[[float], float]) -> None:
