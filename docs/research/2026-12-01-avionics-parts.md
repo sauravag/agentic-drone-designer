@@ -62,40 +62,43 @@ The GetFPV ES900RX page ($15.99) and RadioMaster RP1 pages refused fetching, so 
 One `power_w` basis for every link: the maximum draw the sources publish, stated per row in `power_basis`.
 | Product | Mass | power_w (basis) | Rated range | Size | Price | Source |
 |---|---|---|---|---|---|---|
-| Doodle Labs Nano2 Mesh Rider | 41 g | 8 W (peak; 5 W average) | 50+ km typical | 46.9x35x20.7 mm | quote only (contact sales) | https://doodlelabs.com/product/nano-mesh-rider-radio |
-| Doodle Labs OEM Mesh Rider | 102 g | 14 W (peak; 5 W receive) | 50+ km typical | 57x86x13 mm | quote only | https://doodlelabs.com/product/oem/ |
+| Doodle Labs Nano2 Mesh Rider | 41 g | 8 W (peak; 5 W average) | 50+ km typical ("HD video streaming"; no antenna or other conditions) | 46.9x35x20.7 mm | quote only (contact sales) | https://doodlelabs.com/product/nano-mesh-rider-radio |
+| Doodle Labs OEM Mesh Rider | 102 g | 14 W (peak; 5 W receive) | 50+ km typical (the Doodle pages say "HD video streaming"; no antenna or other conditions) | 57x86x13 mm | quote only | https://doodlelabs.com/product/oem/ |
 | DTC BluSDR-30 (clamshell core) | 110 g | 18 W (RMS at 100% data occupancy; 12 W at 25%; 10 A inrush excluded) | up to 30 km | 95x60x15 mm | price not found | https://inertiallabs.com/wp-content/uploads/2025/12/BluSDR-30-2W-BluSDR-Radio-Module.pdf (text read from the PDF); https://www.dtccodan.com/products/the-blusdr-family |
-| DTC BluSDR-90-UL | 210 g module (heatsink assembly 300 g, 132x60x40 mm) | 120 W (peak inrush; 30-55 W typical at 5 MHz, 25-90% occupancy) | over 90 km line of sight | 130x60x15 mm | price not found | https://www.dtccodan.com/products/blusdr-90-ul |
+| DTC BluSDR-90-UL | row mass 210 g = the module only; the datasheet says "External heatsink or fan required" and lists the heatsink assembly (132x60x40 mm) at another 300 g, NOT in the row mass | 120 W (peak inrush; 30-55 W typical at 5 MHz, 25-90% occupancy) | datasheet: "typically up to 90 km line of sight", footnote "Depending on environment" | 130x60x15 mm (module) | price not found | https://www.dtccodan.com/products/blusdr-90-ul ; https://www.dtccodan.com/wp-content/uploads/2026/11/BluSDR-90-UL-10W-BluSDR-Ultra-Light-Radio-Module.pdf |
 | DTC BluSDR-200 | 5 kg (IP66 box) | 200 W (peak; 120 W typical) | up to 200 km | 254x210x71 mm | price not found | https://www.dtccodan.com/products/blusdr-200 (mass, size, range, power, 12-32 V supply) |
 
-Corrected in fix round 2: the DTC family page table misaligned the BluSDR-90-UL range (150 km belongs to the 90-R); the 90-UL product page says over 90 km, so the row uses 90 km. The BluSDR-90-UL and BluSDR-200 product pages were read in full on 2026-12-01 (the everythingrf and defenseadvancement search-result text is no longer used). Doodle Mini OEM and Helix were left out (no power figure on a readable page). The ground
+Range wording: the DTC family page header says "Over 150 km LOS" for the BluSDR-90-UL and -90-R, but the product pages and the datasheets (text read with macOS PDFKit) say "typically up to 90 km line of sight" with the footnote "Depending on environment"; the datasheets win, so those rows use 90 km. The 90-UL and BluSDR-200 product pages were read in full on 2026-12-01. Doodle Helix has no readable spec page and is left out; the Doodle Mini is catalogued (8 W peak read on its page). The ground
 unit is another radio of the same model; its mass is not documented (`ground_mass_kg` None). The `serial_protocol` of 2
 (MAVLink2) is supported by the BluSDR-30 datasheet ("SBUS and MAVLink protocols"); for the others it is assumed.
 
-## Mid-range links (100-200 km class; added after the 72-80 km gap was reported)
-Pages and PDFs read 2026-12-01. Range conditions are recorded as the page states them.
-| Product | Mass | power_w (basis) | Rated range and its stated conditions | Size | Price | Source |
+## Mid-range links (added after the 72-80 km gap was reported)
+Pages and PDFs read 2026-12-01 (PDF text extracted with macOS PDFKit). Range conditions as the page states them.
+| Product | Mass | power_w (basis) | Rated range and stated conditions | Size | Price | Source |
 |---|---|---|---|---|---|---|
-| Doodle Labs Mini Mesh Rider | 34 g | 8 W (peak; 5 W average); max Tx 1.6 W | 50+ km typical; antenna gain and other conditions not stated | 46x51x6.5 mm | quote only (contact sales) | https://doodlelabs.com/product/mini-oem-smart-radio |
-| Doodle Labs Mini Mesh Rider + Boost S-Band | 394 g = 34 + 360 | 40 W = radio 8 W peak + Boost 32 W peak (Tx at 4 W; 16 W average at 50% Tx/Rx) | 100 km "operating range" of the Boost (4 W RF); the page states no antenna, altitude or terrain assumption and no LOS wording | not combined (Boost S-Band 85.6x74.6x23.1 mm) | quote only | https://doodlelabs.com/product/boost/ ; https://doodlelabs.com/product/mini-oem-smart-radio |
-| Doodle Labs OEM Mesh Rider + Boost C-Band | 252 g = 102 + 150 | 46 W = radio 14 W peak + Boost 32 W peak | same 100 km Boost figure, conditions not stated | not combined (Boost C-Band 58.5x53.4x21.2 mm) | quote only | https://doodlelabs.com/product/boost/ ; https://doodlelabs.com/product/oem/ |
-| DTC BluSDR-90-R | 1.45 kg | 120 W (peak inrush; 30-55 W typical at 5 MHz, 25-90% occupancy; 10 W RF) | "typically up to 90 km in line of sight", "depending on environment" (the datasheet footnote); antenna not stated | 200x160x36 mm incl. connectors | price not found | https://www.dtccodan.com/products/blusdr-90-r ; https://www.dtccodan.com/wp-content/uploads/2026/11/BluSDR-90-R-10W-BluSDR-Robust-Radio.pdf |
+| Doodle Labs Mini Mesh Rider | 34 g | 8 W (peak; 5 W average); max Tx 1.6 W | 50+ km typical ("HD video streaming" on the Doodle pages); antenna and other conditions not stated | 46x51x6.5 mm | quote only (contact sales) | https://doodlelabs.com/product/mini-oem-smart-radio |
+| Doodle Labs Mini Mesh Rider + Boost S-Band (assumed pair) | 394 g = 34 + 360 | 40 W, "sum of the two maximum published draws" (radio 8 W peak + Boost 32 W peak; the peaks may not coincide and no combined figure is published) | 100 km, INFERRED (range_inferred=True): the Boost spec-table "operating range"; no radio+Boost range is published; antenna, LOS and ground end unstated | not combined (Boost S-Band 85.6x74.6x23.1 mm) | quote only | https://doodlelabs.com/product/boost/ ; https://doodlelabs.com/product/mini-oem-smart-radio |
+| Doodle Labs OEM Mesh Rider + Boost C-Band (assumed pair) | 252 g = 102 + 150 | 46 W, same sum rule (radio 14 W peak + Boost 32 W peak) | 100 km, INFERRED, same conditions unstated | not combined (Boost C-Band 58.5x53.4x21.2 mm) | quote only | https://doodlelabs.com/product/boost/ ; https://doodlelabs.com/product/oem/ |
+| DTC BluSDR-90-R | 1.45 kg | 120 W (peak inrush; 30-55 W typical; 10 W RF) | "typically up to 90 km line of sight", "Depending on environment"; antenna not stated | 200x160x36 mm incl. connectors | price not found | https://www.dtccodan.com/products/blusdr-90-r ; https://www.dtccodan.com/wp-content/uploads/2026/11/BluSDR-90-R-10W-BluSDR-Robust-Radio.pdf |
+| DTC BluSDR-6 (boxed) | 62 g boxed, 56x54x11 mm (2.4 GHz boxed 60 g, 50x54x11 mm; core PCB 26 g, 56x48x7.7 mm). The boxed unit is used as the aircraft part (the protected variant) | 4 W (2x200 mW), 3 W (2x100 mW): typical, no peak published; DC 6-18 V | "short range applications up to 6 km"; conditions not stated | see mass | price not found | https://www.dtccodan.com/wp-content/uploads/2026/11/BluSDR-6-BluSDR-Radio-Module.pdf |
 Notes:
-- The family-page "150 km" was a misaligned table cell. The BluSDR-90-R page and datasheet (read) say 90 km, so it does not
-  bridge the gap and is dominated by the 210 g BluSDR-90-UL (same 90 km); it is catalogued because it was asked for.
-- The Boost pairs are the only sourced links of 1 kg or less that reach 100 km (covers 1.25 x 80 km exactly). The page names no
-  radio and no range conditions; the pairing is by frequency band only (Mini: M1-M6 hex bands; OEM: lists NATO-C). Confirm the
-  pairing with Doodle Labs before a bill of materials is final. The ground unit is a radio of the same model; the ground
-  antenna is not stated.
+- Boost pairs (user decision: selectable, flagged). The Boost page names no compatible radio, and the Mini and OEM pages
+  mention Boost only as a navigation link; the pairing is by band only (Mini: M1-M6; OEM: the multiband option lists NATO-C,
+  while its single-band option is 5.8 GHz; compatibility with the Boost MMCX input and Tx-gain range is not stated anywhere).
+  The 100 km is the Boost spec-table figure; the pairs carry `range_inferred=True` and a `range_note`. The ground unit is
+  ASSUMED to need a Boost too (ground unit = radio + Boost, ground mass = the sum); the pages are silent on the ground end.
+  The 80 km Group 2 demo (needs 100 km) is covered only by these inferred rows; it is not covered by any published result.
+- BluSDR-90-R is dominated by the BluSDR-90-UL (same 90 km, lighter), kept because it was asked for.
+- BluSDR-6: the IO list has two USB ports (RNDIS Ethernet over USB) and GPIO, no serial port; "SBUS and MAVLink" support is
+  therefore carried over USB/RNDIS, and `serial_protocol` 2 means MAVLink2 on that link (as for the other radios).
 - Excluded because no read page gave a range in km: Silvus StreamCaster SC4200EP / SL4200 (datasheets read: 425 g / 295 g,
   5-48 W / 4.8-17 W, up to 10 W RF, no range figure; https://silvustechnologies.com/wp-content/uploads/2026/03/StreamCaster-4200-SC4200EP-Enhanced-Plus-Datasheet.pdf ,
   https://silvustechnologies.com/wp-content/uploads/2021/04/StreamCaster-Lite-4200-SL4200-Datasheet-1.pdf), Microhard pMDDL2450 and
   pDDL1800 (brochure and pages read: 7 g, 1 W RF, no power or range in km; https://arkelectron.com/wp-content/uploads/2021/02/pMDDL2450.Brochure.Rev_.1.2.0.pdf ,
-  https://microhardcorp.com/pDDL1800.php), Doodle Labs Helix (no spec page readable: no mass, power or range). Range was not
-  derived from link budgets (that would be an invented figure).
+  https://microhardcorp.com/pDDL1800.php), Doodle Labs Helix (no spec page readable). Range was not derived from link budgets.
 
 ## Gaps and honest limits
-1. **190 km link / mid-range:** between 90 km and 200 km, only the Doodle Boost pairs (100 km, 252-394 g) are sourced, so radii up to 80 km are served by a light link; radii from 80 km to 160 km still need the 5 kg BluSDR-200. Only the BluSDR-200 reaches 1.25 x 150 km = 187.5 km. BluSDR-90-UL (90 km) covers radii up to 72 km; the Nano2 and OEM (50 km) up to 40 km; BluSDR-30 up to 24 km. Task 2 must refuse a radius beyond 160 km (200 km / 1.25).
+1. **190 km link / mid-range:** between 90 km and 200 km, only the assumed Doodle Boost pairs (100 km, inferred, 252-394 g) reach 100 km with a light link, so radii up to 80 km are served by a light link only on that inference; radii from 80 km to 160 km still need the 5 kg BluSDR-200. Only the BluSDR-200 reaches 1.25 x 150 km = 187.5 km. BluSDR-90-UL (90 km) covers radii up to 72 km; the Nano2 and OEM (50 km) up to 40 km; BluSDR-30 up to 24 km. Task 2 must refuse a radius beyond 160 km (200 km / 1.25).
 2. **HV power modules:** the highest COTS module found is 14S (58.8 V). The catalogue can build buses up to 613 V
    (146S Li-ion, from the motor voltage ratings); no module covers the 24S/48S/96S classes. No figure was invented.
 3. Supply power is None for GPS, receivers and power modules, and for four airspeed sensors; Task 2/3 need a rule for it.

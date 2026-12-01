@@ -134,11 +134,17 @@ RC_RECEIVERS: Final[tuple[RcReceiver, ...]] = (
 # Mass is the radio module; the ground unit is another radio of the same model (its mass is not documented).
 # Nano2 https://doodlelabs.com/product/nano-mesh-rider-radio; OEM https://doodlelabs.com/product/oem/;
 # BluSDR-30 https://inertiallabs.com/wp-content/uploads/2025/12/BluSDR-30-2W-BluSDR-Radio-Module.pdf (clamshell core);
-# BluSDR-90-UL https://www.dtccodan.com/products/blusdr-90-ul (210 g module, 130 x 60 x 15 mm, over 90 km line of
-#   sight, 120 W peak inrush, 30-55 W typical, 10-32 V);
+# BluSDR-90-UL https://www.dtccodan.com/products/blusdr-90-ul and datasheet
+#   https://www.dtccodan.com/wp-content/uploads/2026/11/BluSDR-90-UL-10W-BluSDR-Ultra-Light-Radio-Module.pdf ("typically up
+#   to 90 km line of sight", footnote "Depending on environment"; 120 W peak inrush, 30-55 W typical, 10-32 V). The row
+#   mass is the 210 g MODULE; the datasheet says "External heatsink or fan required", and the heatsink assembly
+#   (132 x 60 x 40 mm) is another 300 g that is NOT in the row mass. The family page header's "Over 150 km LOS" for the
+#   90-UL / 90-R is wrong against the datasheets, which win.
 # BluSDR-200 https://www.dtccodan.com/products/blusdr-200 (about 5 kg, 254 x 210 x 71 mm, up to 200 km, 120 W typical,
 #   200 W peak, 12-32 V). Both product pages were read on 2026-12-01.
 _DTC_BAND: Final[str] = "band not stated on the DTC family page"
+_PAIR_RANGE_NOTE: Final[str] = ("Doodle Labs publishes no radio+Boost range; 100 km is the Boost spec-table figure, "
+                                "conditions (antenna, LOS, ground end) unstated")
 _MAX_DRAW: Final[str] = "maximum published draw: "
 TELEMETRY_LINKS: Final[tuple[TelemetryLink, ...]] = (
     TelemetryLink(name="Doodle Labs Nano2 Mesh Rider", vendor="Doodle Labs", mass_kg=41.0 * G_TO_KG, power_w=8.0,
@@ -154,20 +160,35 @@ TELEMETRY_LINKS: Final[tuple[TelemetryLink, ...]] = (
                   power_basis=_MAX_DRAW + "8 W peak (5 W average)", **_mm(46, 51, 6.5), reference_price_usd=QUOTE_ONLY,
                   rated_range_km=50.0, band="multiband M1-M6 (1625-2500 MHz) and others, by variant",
                   ground_unit_name="Doodle Labs Mini Mesh Rider", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
-    # Radio + Boost amplifier pairs: https://doodlelabs.com/product/boost/ lists Boost S-Band (1625-2500 MHz, 360 g,
-    # 4 W RF, 100 km operating range, 16 W average / 32 W peak) and Boost C-Band (4400-6400 MHz, 150 g, same range and
-    # power). The page names no radio and no antenna conditions for the 100 km; the pairs below are matched by
-    # frequency band only (Mini M1-M6; OEM lists NATO-C). Mass and power are the sums of the two units.
-    TelemetryLink(name="Doodle Labs Mini Mesh Rider + Boost S-Band", vendor="Doodle Labs",
+    # ASSUMED radio + Boost pairs. https://doodlelabs.com/product/boost/ lists Boost S-Band (1625-2500 MHz, 360 g, 4 W
+    # RF, "100 km" operating range, 16 W average / 32 W peak) and Boost C-Band (4400-6400 MHz, 150 g, same range and
+    # power). Doodle Labs publishes no radio+Boost range: 100 km is the Boost spec-table figure, with the antenna, LOS
+    # and ground end unstated, and the page names no compatible radio, so the pairs are matched by band only and flagged
+    # `range_inferred`. The ground unit is assumed to need a Boost too (mass and power are sums of the two units).
+    TelemetryLink(name="Doodle Labs Mini Mesh Rider + Boost S-Band (assumed pair)", vendor="Doodle Labs",
                   mass_kg=(34.0 + 360.0) * G_TO_KG, power_w=8.0 + 32.0,
-                  power_basis=_MAX_DRAW + "radio 8 W peak + Boost 32 W peak (Tx at 4 W)",
+                  power_basis=_MAX_DRAW + "sum of the two maximum published draws (radio 8 W peak + Boost 32 W peak)",
                   reference_price_usd=QUOTE_ONLY, rated_range_km=100.0, band="1625-2500 MHz (M1-M6 hex bands)",
-                  ground_unit_name="Doodle Labs Mini Mesh Rider", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
-    TelemetryLink(name="Doodle Labs OEM Mesh Rider + Boost C-Band", vendor="Doodle Labs",
+                  range_inferred=True, range_note=_PAIR_RANGE_NOTE,
+                  ground_unit_name="Doodle Labs Mini Mesh Rider + Boost S-Band (assumed ground pair)",
+                  ground_mass_kg=(34.0 + 360.0) * G_TO_KG, serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
+    TelemetryLink(name="Doodle Labs OEM Mesh Rider + Boost C-Band (assumed pair)", vendor="Doodle Labs",
                   mass_kg=(102.0 + 150.0) * G_TO_KG, power_w=14.0 + 32.0,
-                  power_basis=_MAX_DRAW + "radio 14 W peak + Boost 32 W peak (Tx at 4 W)",
+                  power_basis=_MAX_DRAW + "sum of the two maximum published draws (radio 14 W peak + Boost 32 W peak)",
                   reference_price_usd=QUOTE_ONLY, rated_range_km=100.0, band="4400-6400 MHz (NATO-C, Federal, ISM)",
-                  ground_unit_name="Doodle Labs OEM Mesh Rider", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
+                  range_inferred=True, range_note=_PAIR_RANGE_NOTE,
+                  ground_unit_name="Doodle Labs OEM Mesh Rider + Boost C-Band (assumed ground pair)",
+                  ground_mass_kg=(102.0 + 150.0) * G_TO_KG, serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
+    # BluSDR-6 datasheet https://www.dtccodan.com/wp-content/uploads/2026/11/BluSDR-6-BluSDR-Radio-Module.pdf (text read with
+    # PDFKit): BOXED variant 62 g, 56 x 54 x 11 mm (the 2.4 GHz boxed unit is 60 g, 50 x 54 x 11 mm; the core PCB is 26 g,
+    # 56 x 48 x 7.7 mm: the boxed unit is used as the aircraft part). 4 W typical (2x200 mW), 3 W typical (2x100 mW);
+    # no peak is published. DC 6-18 V. "Short range applications up to 6 km", conditions not stated. Interfaces are two
+    # USB ports (RNDIS Ethernet over USB) and GPIO, no serial port: "SBUS and MAVLink" is carried over USB/RNDIS.
+    TelemetryLink(name="DTC BluSDR-6", vendor="DTC Codan", mass_kg=62.0 * G_TO_KG, power_w=4.0,
+                  power_basis="typical (no peak published): 4 W (2x200 mW), 3 W (2x100 mW)", **_mm(56, 54, 11),
+                  reference_price_usd=PRICE_NOT_FOUND, rated_range_km=6.0,
+                  band="1.20-1.70, 1.67-2.35, 2.10-2.50 or 4.20-5.20 GHz (by variant)",
+                  ground_unit_name="DTC BluSDR-6", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
     TelemetryLink(name="DTC BluSDR-30", vendor="DTC Codan", mass_kg=110.0 * G_TO_KG, power_w=18.0,
                   power_basis=_MAX_DRAW + "18 W RMS at 100% data occupancy (12 W at 25%; 10 A inrush excluded)",
                   **_mm(95, 60, 15), reference_price_usd=PRICE_NOT_FOUND, rated_range_km=30.0,
@@ -178,7 +199,8 @@ TELEMETRY_LINKS: Final[tuple[TelemetryLink, ...]] = (
                   **_mm(130, 60, 15), reference_price_usd=PRICE_NOT_FOUND, rated_range_km=90.0, band=_DTC_BAND,
                   ground_unit_name="DTC BluSDR-90-UL", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
     # https://www.dtccodan.com/products/blusdr-90-r and its datasheet (read): 1.45 kg, 200 x 160 x 36 mm incl. connectors,
-    # over 90 km line of sight "depending on environment", 120 W peak inrush (30-55 W typical), 10-32 V.
+    # "typically up to 90 km line of sight" with the footnote "Depending on environment", 120 W peak inrush
+    # (30-55 W typical), 10-32 V. Dominated by the lighter 90-UL (same 90 km).
     TelemetryLink(name="DTC BluSDR-90-R", vendor="DTC Codan", mass_kg=1.45, power_w=120.0,
                   power_basis=_MAX_DRAW + "120 W peak inrush (30-55 W typical at 5 MHz, 25-90% occupancy)",
                   **_mm(200, 160, 36), reference_price_usd=PRICE_NOT_FOUND, rated_range_km=90.0,

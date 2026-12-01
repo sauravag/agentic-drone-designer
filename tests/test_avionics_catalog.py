@@ -76,11 +76,29 @@ def test_blusdr_90_ul_is_rated_for_its_product_page_range() -> None:
     assert link.rated_range_km == 90.0  # "over 90 km" (the 150 km on the family page belongs to the 90-R)
 
 
-def test_a_light_link_covers_the_80_km_group_2_demo() -> None:
+def test_80_km_light_link_depends_on_an_inferred_pair() -> None:
     needed_km = LINK_RANGE_MARGIN * 80.0
     light = [l for l in _rows("telemetry_links") if l.mass_kg <= 1.0 and l.rated_range_km >= needed_km]
     assert light, "no link of 1 kg or less is rated for 1.25 x 80 km"
-    assert min(l.mass_kg for l in light) < 0.5  # a radio plus Boost amplifier, not the 5 kg BluSDR-200
+    # the only such links are the assumed Doodle radio + Boost pairs: their range is inferred, not published
+    assert all(l.range_inferred and "(assumed pair)" in l.name for l in light)
+    assert [l for l in _rows("telemetry_links") if l.mass_kg <= 1.0 and not l.range_inferred and l.rated_range_km >= needed_km] == []
+
+
+def test_inferred_pairs_are_flagged_with_their_ground_end() -> None:
+    inferred = [l for l in _rows("telemetry_links") if l.range_inferred]
+    assert len(inferred) == 2
+    for link in inferred:
+        assert link.range_note and "unstated" in link.range_note
+        assert link.power_basis and "sum of the two maximum published draws" in link.power_basis
+        assert "Boost" in link.ground_unit_name and link.ground_mass_kg == pytest.approx(link.mass_kg)
+    assert not any(l.range_inferred for l in _rows("telemetry_links") if "Boost" not in l.name)
+
+
+def test_blusdr_6_is_the_boxed_variant_with_a_typical_power() -> None:
+    link = next(l for l in _rows("telemetry_links") if l.name == "DTC BluSDR-6")
+    assert (link.mass_kg, link.power_w, link.rated_range_km) == (pytest.approx(0.062), 4.0, 6.0)
+    assert "no peak published" in link.power_basis
 
 
 def test_blusdr_and_doodle_labs_links_are_catalogued() -> None:

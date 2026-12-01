@@ -226,6 +226,8 @@ class TelemetryLink(_CataloguePart):
     ground_mass_kg: Optional[float] = Field(default=None, gt=0, le=200.0)  # None: not documented separately
     serial_protocol: int = Field(..., ge=-1, le=100)  # SERIALn_PROTOCOL (2 = MAVLink 2)
     power_basis: Optional[str] = Field(default=None, min_length=1, max_length=160)  # which published figure `power_w` is
+    range_inferred: bool = False  # True: `rated_range_km` is not a published result for this exact unit/pair
+    range_note: Optional[str] = Field(default=None, min_length=1, max_length=300)  # why, and what is unstated
 
 
 class ComponentNeeds(BaseModel):
