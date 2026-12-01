@@ -3,7 +3,8 @@
 Arrangement (pod-and-boom): cruise motor at its propeller station (nose bulkhead for a tractor, tail-boom end for
 a boom-end pusher), EO/IR gimbal in the chin bay
 just aft (external turret, deliberately protruding), fuel tank centred on the neutral point,
-generator directly aft of the tank, battery and avionics tray solved by the packer. Lift motors sit
+generator directly aft of the tank, battery and avionics bay solved by the packer (the named avionics:
+`src.tools.electrical.placement`). Lift motors sit
 on the VTOL booms. Booms are zero-mass obstacles (their mass is in the airframe shell).
 """
 
@@ -12,22 +13,17 @@ from dataclasses import dataclass, replace
 from typing import Final, Literal, Sequence
 
 import build123d as bd
-import numpy as np
 
 from src.schemas.components import SelectedBOM
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad import mass_properties as mp
 from src.tools.aero_cad.layout import CONSTANT_SECTION_FRACTION, AircraftLayout, fuselage_radius_at
-from src.tools.sizing.mass_model import (
-    FUEL_SYSTEM_FRACTION,
-    booked_systems_kg,
-    lift_unit_mass_kg,
-)
+from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION, lift_unit_mass_kg
 
 FUEL_DENSITY_KG_M3: Final[float] = 720.0  # gasoline / avgas
 TANK_ULLAGE_FACTOR: Final[float] = 1.10
 TANK_DIAMETER_FRACTION: Final[float] = 0.80  # conformal tank, of fuselage diameter
-AVIONICS_TRAY_DENSITY_KG_M3: Final[float] = 400.0
+AVIONICS_TRAY_DENSITY_KG_M3: Final[float] = 400.0  # the lumped tray of a pre-avionics BOM (placement.legacy_tray)
 AVIONICS_TRAY_ASPECT: Final[tuple[float, float, float]] = (2.0, 1.5, 1.0)  # lx : ly : lz
 NOSE_BAY_START_FRACTION: Final[float] = 0.04  # gimbal bay starts this far aft of the nose
 COMPONENT_GAP_M: Final[float] = 0.01
@@ -167,14 +163,13 @@ def vtol_motors(bom: SelectedBOM, layout: AircraftLayout) -> list[PlacedComponen
 
 
 def sliders(sizing: SizingOutput, bom: SelectedBOM) -> tuple[PlacedComponent, PlacedComponent]:
-    """Battery and avionics tray on the fuselage axis; the packer solves their x positions."""
+    """Battery and the avionics bay's envelope on the fuselage axis (`placement.avionics_bay`: the named boxes, or a
+    pre-avionics BOM's lumped tray); the packer solves their x positions."""
+    from src.tools.electrical.placement import avionics_bay  # deferred: placement builds on this module
+
     b = bom.battery
     battery = PlacedComponent("battery", "box", b.mass_kg, (b.length_m, b.width_m, b.height_m), (0.0, 0.0, 0.0))
-    # the avionics, systems and wiring sizing booked
-    tray_mass: float = sizing.avionics_mass_kg + booked_systems_kg(sizing.empty_mass_breakdown, sizing.mtow_kg)
-    unit: float = (tray_mass / AVIONICS_TRAY_DENSITY_KG_M3 / float(np.prod(AVIONICS_TRAY_ASPECT))) ** (1 / 3)
-    lx, ly, lz = (a * unit for a in AVIONICS_TRAY_ASPECT)
-    return battery, PlacedComponent("avionics_tray", "box", tray_mass, (lx, ly, lz), (0.0, 0.0, 0.0))
+    return battery, avionics_bay(sizing, bom).envelope
 
 
 def boom_obstacles(layout: AircraftLayout) -> list[PlacedComponent]:

@@ -20,6 +20,7 @@ from src.schemas.state import NO_KIT_PREFIX  # noqa: E402
 from src.tools.aero_cad import build, cad_packer, components, mass_properties, stability, structure  # noqa: E402
 from src.tools.aero_cad.airfoil_geometry import camber_at, load_airfoil, write_selig_dat  # noqa: E402
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
+from src.tools.electrical.placement import SYSTEMS_ITEM, airspeed_allowance_kg  # noqa: E402
 from src.tools.fabrication import kit_export  # noqa: E402
 from src.tools.fabrication.kit import (BOOM_MOTOR_WIRING_NOTE, FOLDING_PROP_NOTE, TAIL_CONE_SLOT_NOTE,  # noqa: E402
                                        KitUnavailable)
@@ -29,7 +30,7 @@ from src.tools.sizing.layouts import TAILED_BAND  # noqa: E402
 from tests.sizing_helpers import sizing_output_gear  # noqa: E402
 from src.tools.sizing.topology import surface_laminar_fraction  # noqa: E402
 from tests.cad_helpers import _fitted_layout, _synthetic_aero, _synthetic_oml, part_solid, tube_solid  # noqa: E402
-from tests.reference_designs import CASES  # noqa: E402
+from tests.reference_designs import CASES, saved_kit_design  # noqa: E402
 
 DEG: float = math.pi / 180.0
 
@@ -267,7 +268,9 @@ def test_balancing_hits_static_margin_without_collisions(case: str, kit_designs:
     assert TAILED_BAND.minimum <= result.static_margin <= TAILED_BAND.maximum
     assert result.collision_count == 0
     names = {c.name for c in result.components}
-    assert {"payload", "battery", "avionics_tray", "cruise_motor"} <= names
+    assert {"payload", "battery", "cruise_motor"} <= names
+    named = {"flight_controller", "power_module", "rc_receiver", "telemetry", "gps"}  # Task 4: the tray, itemised
+    assert ("avionics_tray" in names) if bom.gps is None else (named <= names and "avionics_tray" not in names)
     assert (result.kit is not None) == (case in ("g1", "g2")), result.kit_warning  # R23: no shell fallback
     assert ("fuel_tank" in names) == (sizing.propulsion_type == "series_hybrid")
 
@@ -321,7 +324,10 @@ def test_as_built_mass_counts_every_part(designs: dict, tmp_path: Path, no_kit: 
     lay = _fitted_layout(sizing, bom)
     result = cad_packer.pack_layout(sizing, bom, _synthetic_aero(lay), lay, _synthetic_oml(lay, tmp_path / "o.step"))
     airframe: float = cad_packer.sized_airframe_mass_kg(sizing)
-    assert result.mass.mass_kg == pytest.approx(airframe + sum(c.mass_kg for c in result.components), rel=1e-9)
+    unplaced: float = sum(i.mass_kg for i in result.mass_items if i.name == SYSTEMS_ITEM)  # systems + wiring at the bay
+    assert unplaced > 0
+    assert result.mass.mass_kg == pytest.approx(airframe + sum(c.mass_kg for c in result.components) + unplaced,
+                                                rel=1e-9)
     vtol = [c for c in result.components if c.name.startswith("vtol_motor")]
     assert vtol and all(c.mass_kg > bom.vtol_motor.mass_kg + bom.vtol_propeller.mass_kg for c in vtol)  # ESC/mounts
     assert result.shell_areal_density_kg_m2 > 0
@@ -648,12 +654,20 @@ def test_e2e_balanced_collision_free_and_inertia(built) -> None:
 
 
 def test_tray_mass_follows_sized_avionics(designs: dict) -> None:
+    """The bay slider carries what sizing booked: the named bay parts plus systems and wiring (Task 4); a
+    pre-avionics BOM's lumped tray follows the sized avionics mass."""
     sizing, bom = designs["g1"]
-    tray = components.sliders(sizing, bom)[1]
+    bay = components.sliders(sizing, bom)[1]
     wiring: float = sizing.empty_mass_breakdown.get("wiring", 0.0)  # the avionics, systems and wiring sizing booked
-    assert tray.mass_kg == pytest.approx(sizing.avionics_mass_kg + mm_systems_fraction() * sizing.mtow_kg + wiring)
-    heavier = sizing.model_copy(update={"avionics_mass_kg": sizing.avionics_mass_kg + 1.0})
-    assert components.sliders(heavier, bom)[1].mass_kg == pytest.approx(tray.mass_kg + 1.0)
+    sensor = bom.airspeed_sensor
+    external: float = bom.gps.mass_kg + sensor.mass_kg + airspeed_allowance_kg(sensor)  # GPS and pitot sit outside
+    assert bay.mass_kg + external == pytest.approx(
+        sizing.avionics_mass_kg + mm_systems_fraction() * sizing.mtow_kg + wiring)
+    _, saved, legacy_bom = saved_kit_design("g1")
+    tray = components.sliders(saved, legacy_bom)[1]
+    heavier = saved.model_copy(update={"avionics_mass_kg": saved.avionics_mass_kg + 1.0})
+    assert components.sliders(heavier, legacy_bom)[1].mass_kg == pytest.approx(tray.mass_kg + 1.0)
+
 
 
 def mm_systems_fraction() -> float:

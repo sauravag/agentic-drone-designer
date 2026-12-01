@@ -1,7 +1,7 @@
 """Module C orchestration: OML + VSPAERO -> structure + packing, iterating the wing station until the
 static margin lands inside the layout's static-margin band (the `build_aero_cad` tool node of SRS 5).
 
-Static margin has two levers. The packer slides the battery and avionics tray (moves the CG). When
+Static margin has two levers. The packer slides the battery and avionics bay (moves the CG). When
 the fuselage runs out of room for that, this loop slides the wing+tail group (moves the neutral
 point, and with it the fuel tank) with a discontinuity-aware scan + bracketed secant on wing station. The aero analyser is injected so the loop is
 testable without OpenVSP.
@@ -25,6 +25,7 @@ from src.tools.aero_cad.cad_packer import (
 )
 from src.tools.aero_cad.components import required_fuselage_length_m
 from src.tools.aero_cad.layout import DEFAULT_WING_STATION, WING_STATION_SCAN, AircraftLayout, layout_from_sizing
+from src.tools.electrical.placement import AvionicsPlacementError
 from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
 from src.tools.sizing.layouts import PusherBoomClearanceError
 
@@ -107,7 +108,7 @@ class _Search:
         analysis = self.analyse(layout)
         try:
             packing = pack_layout(self.sizing, self.bom, analysis.aero, layout, analysis.step_path, self.settings)
-        except PackingSlotError as exc:
+        except (PackingSlotError, AvionicsPlacementError) as exc:  # the wing station decides both
             return self._infeasible(n, station, exc)
         logger.info("[Tool] build_aero_cad evaluation %d: wing station %.3f -> SM %.3f, %d interferences",
                     n, station, packing.static_margin, packing.interference_count)
@@ -191,10 +192,13 @@ def _scan(search: _Search, wing_station: float) -> None:
 
 
 def _infeasibility(search: _Search) -> str:
-    """Why every station failed: no free battery/tray slot, and/or the pusher boom ending ahead of its root."""
+    """Why every station failed: no free battery/avionics-bay slot, no place for a named avionics part (GPS mast, pitot),
+    and/or the pusher boom ending ahead of its root."""
     causes: list[str] = []
     if PackingSlotError.__name__ in search.reasons:
-        causes.append("no free battery/tray slot")
+        causes.append("no free battery/avionics-bay slot")
+    if AvionicsPlacementError.__name__ in search.reasons:
+        causes.append(f"avionics placement ({search.reasons[AvionicsPlacementError.__name__]})")
     if PusherBoomClearanceError.__name__ in search.reasons:
         causes.append(f"pusher boom clearance ({search.reasons[PusherBoomClearanceError.__name__]})")
     return "; ".join(causes) or "no station evaluated"

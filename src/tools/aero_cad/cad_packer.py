@@ -1,7 +1,8 @@
 """Collision-free internal packaging solved for static margin, plus full-aircraft inertia (SRS 4.3).
 
 Fixed stations come from `components` (tractor motor, chin gimbal, tank on the neutral point so fuel
-burn causes no CG shift, generator aft of the tank). The battery and avionics tray slide along x
+burn causes no CG shift, generator aft of the tank; the external avionics - GPS mast, pitot - from `electrical.placement`). The battery and
+avionics bay (the named avionics boxes; a pre-avionics BOM's lumped tray) slide along x
 independently - tray scanned, battery solved with scipy `minimize_scalar` inside each free interval -
 until SM = (X_np - X_cg) / MAC is centred in the layout's static-margin band. A slot is free only if the part
 clears every other part and boom and fits the local skin radius; the final OML-solid containment check counts any
@@ -44,6 +45,7 @@ from src.tools.aero_cad.components import (  # noqa: F401  (re-exported for call
 from src.tools.aero_cad.clearance import PropClearance, prop_clearance
 from src.tools.aero_cad.layout import AircraftLayout, PropellerStation
 from src.tools.aero_cad.mesh_export import export_viewer_model
+from src.tools.electrical import placement
 from src.tools.aero_cad.structure import COMPOSITE_DENSITY_KG_M3, WingStructure, build_wing_structure
 from src.tools.fabrication.build_kit import MAX_DOD_GROUP, build_kit
 from src.tools.fabrication.kit import Kit, KitPart, KitUnavailable, TubePart, with_clearance_notes
@@ -77,7 +79,7 @@ class CADPackingError(RuntimeError):
 
 
 class PackingSlotError(CADPackingError):
-    """No collision-free, skin-contained fuselage slot for the battery or avionics tray."""
+    """No collision-free, skin-contained fuselage slot for the battery or avionics bay."""
 
 
 @dataclass(frozen=True)
@@ -222,7 +224,7 @@ def _solve_battery_and_tray(battery: PlacedComponent, tray: PlacedComponent, obs
         if best is None or error < best[0]:
             best = (error, battery.at_x(x_bat), placed_tray)
     if best is None:
-        raise PackingSlotError("no free fuselage slots for the battery and avionics tray")
+        raise PackingSlotError(f"no free fuselage slots for the battery and {tray.name.replace('_', ' ')}")
     return best[1], best[2]
 
 
@@ -351,7 +353,8 @@ def _airframe(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
 # ------------------------------------------------------------------------------------- packing ---
 def _sliders(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout,
              kit: Optional[_KitRules]) -> tuple[PlacedComponent, PlacedComponent]:
-    """Battery and tray on the axis, or seated as low as their former openings allow when the airframe is a kit."""
+    """Battery and avionics bay on the axis, or seated as low as their former openings allow when the airframe is a
+    kit."""
     battery, tray = parts.sliders(sizing, bom)
     if kit is None:
         return battery, tray
@@ -362,12 +365,14 @@ def _sliders(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout,
 def _place_sliders(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutput, layout: AircraftLayout,
                    fixed: Sequence[PlacedComponent], airframe: _Airframe, settings: FabricationSettings,
                    band: StaticMarginBand) -> tuple[PlacedComponent, PlacedComponent]:
-    """Solve battery + tray for static margin against `airframe`'s mass, under its rules (kit or shell)."""
+    """Solve battery + bay for static margin against `airframe`'s mass, under its rules (kit or shell). Only fixed
+    parts reaching into the pod's cross-section are slot obstacles (a GPS on its mast above the skin is not)."""
     static_items = [*airframe.items, *(c.mass_item() for c in fixed)]
     balance = _Balance(sum(i.mass_kg for i in static_items), sum(i.mass_kg * i.cg_m[0] for i in static_items),
                        aero.x_np_m, layout.wing.mac_m, band.target)
     booms = parts.boom_obstacles(layout)
-    on_axis = [c for c in (*fixed, *booms) if abs(c.center_m[1]) < layout.fuselage_diameter_m / 2]
+    half: float = layout.fuselage_diameter_m / 2
+    on_axis = [c for c in (*fixed, *booms) if abs(c.center_m[1]) < half and c.center_m[2] - c.size_m[2] / 2 < half]
     rules = None if airframe.kit is None else _KitRules(airframe.boxes, settings)
     return _solve_battery_and_tray(*_sliders(sizing, bom, layout, rules), on_axis, balance, layout, rules)
 
@@ -409,15 +414,17 @@ def _propeller_disc(layout: AircraftLayout) -> PropellerDisc:
     return PropellerDisc(p.x_m, p.z_m, p.diameter_m)
 
 
-def _final_mass(sizing: SizingOutput, layout: AircraftLayout, final: _Airframe,
-                components: Sequence[PlacedComponent]) -> tuple[tuple[mp.MassItem, ...], GearGeometry]:
+def _final_mass(sizing: SizingOutput, layout: AircraftLayout, final: _Airframe, components: Sequence[PlacedComponent],
+                extra: Sequence[mp.MassItem] = ()) -> tuple[tuple[mp.MassItem, ...], GearGeometry]:
     """Mass items with the real gear: built at the packed CG (the sliders solved for the target-CG gear), whose
-    residual mass replaces the estimate's in a kit. The shell model's gear stays inside the sized airframe mass."""
-    estimate = (*final.items, *(c.mass_item() for c in components))
+    residual mass replaces the estimate's in a kit. The shell model's gear stays inside the sized airframe mass.
+    `extra`: mass carried without a solid (the systems and wiring booked at the avionics bay)."""
+    placed = (*(c.mass_item() for c in components), *extra)
+    estimate = (*final.items, *placed)
     gear: GearGeometry = as_built_gear(sizing, mp.combine(list(estimate)).cg_m[0], _propeller_disc(layout))
     if final.kit is None:
         return estimate, gear
-    return (*final.kit_items, *_gear_items(sizing, layout, gear), *(c.mass_item() for c in components)), gear
+    return (*final.kit_items, *_gear_items(sizing, layout, gear), *placed), gear
 
 
 def _noted_kit(kit: Optional[Kit], clearance: PropClearance) -> Optional[Kit]:
@@ -425,9 +432,46 @@ def _noted_kit(kit: Optional[Kit], clearance: PropClearance) -> Optional[Kit]:
     return None if kit is None else with_clearance_notes(kit, clearance.needs_folding_prop)
 
 
+@dataclass(frozen=True)
+class _Packed:
+    """The airframe the parts were finally placed against, every placed solid, and mass carried without a solid."""
+
+    airframe: _Airframe
+    components: tuple[PlacedComponent, ...]
+    extra: tuple[mp.MassItem, ...]  # the systems and wiring booked at the avionics bay
+
+
+def _expanded(bay: placement.AvionicsBay,
+              sliders: tuple[PlacedComponent, PlacedComponent]) -> tuple[tuple[PlacedComponent, ...],
+                                                                         tuple[mp.MassItem, ...]]:
+    """The placed battery and the bay's members where its envelope was placed, and the mass booked at the bay."""
+    battery, envelope = sliders
+    return (battery, *bay.placed(envelope.center_m)), bay.systems_items(envelope.center_m)
+
+
+def _pack_parts(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutput, layout: AircraftLayout,
+                shape: tuple[bd.Shape, AirfoilShape, GearGeometry], settings: FabricationSettings,
+                band: StaticMarginBand) -> _Packed:
+    """Fixed parts (incl. the external avionics), then battery + avionics bay solved against the pass-1 airframe;
+    pass 2 rebuilds a kit around every placed part, and the sliders are re-solved if it falls back to the shell.
+    `shape` = (OML, airfoil, the residual gear at the target CG)."""
+    oml, airfoil, target_gear = shape
+    fixed = [parts.cruise_motor(bom, layout), parts.payload(bom, layout),
+             *parts.hybrid_parts(sizing, bom, layout, aero.x_np_m), *parts.vtol_motors(bom, layout),
+             *placement.external_avionics(bom, layout)]
+    bay = placement.avionics_bay(sizing, bom)
+    estimate: _Airframe = _airframe(sizing, layout, airfoil, oml, fixed, settings, target_gear)
+    sliders, extra = _expanded(bay, _place_sliders(sizing, bom, aero, layout, fixed, estimate, settings, band))
+    final = (estimate if estimate.kit is None
+             else _airframe(sizing, layout, airfoil, oml, (*fixed, *sliders), settings, target_gear))
+    if estimate.kit is not None and final.kit is None:
+        sliders, extra = _expanded(bay, _place_sliders(sizing, bom, aero, layout, fixed, final, settings, band))
+    return _Packed(final, (*fixed, *sliders), extra)
+
+
 def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutput, layout: AircraftLayout,
                 oml_step: Path, settings: FabricationSettings = DEFAULT_FABRICATION) -> PackingResult:
-    """Place every part, slide battery + tray for static margin, build the mass properties.
+    """Place every part, slide battery + avionics bay for static margin, build the mass properties.
 
     Pass 1 builds the kit around the fixed parts (mass estimate + structure obstacles) and solves the sliders;
     pass 2 rebuilds it around every placed part for exact openings and the final mass. If that rebuild fails, the
@@ -442,16 +486,9 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
     airfoil: AirfoilShape = load_airfoil(layout.airfoil)
     target_gear: GearGeometry = as_built_gear(sizing, aero.x_np_m - band.target * layout.wing.mac_m,
                                               _propeller_disc(layout))
-    fixed = [parts.cruise_motor(bom, layout), parts.payload(bom, layout),
-             *parts.hybrid_parts(sizing, bom, layout, aero.x_np_m), *parts.vtol_motors(bom, layout)]
-    estimate: _Airframe = _airframe(sizing, layout, airfoil, oml, fixed, settings, target_gear)
-    placed = _place_sliders(sizing, bom, aero, layout, fixed, estimate, settings, band)
-    final = (estimate if estimate.kit is None
-             else _airframe(sizing, layout, airfoil, oml, (*fixed, *placed), settings, target_gear))
-    if estimate.kit is not None and final.kit is None:
-        placed = _place_sliders(sizing, bom, aero, layout, fixed, final, settings, band)
-    components = (*fixed, *placed)
-    mass_items, gear = _final_mass(sizing, layout, final, components)
+    packed = _pack_parts(sizing, bom, aero, layout, (oml, airfoil, target_gear), settings, band)
+    final, components = packed.airframe, packed.components
+    mass_items, gear = _final_mass(sizing, layout, final, components, packed.extra)
     mass = mp.combine(list(mass_items))
     clearance: PropClearance = prop_clearance(layout, gear, sizing.launch_method,
                                               epp_wing=sizing.wing_material == EPP_WING)
