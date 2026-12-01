@@ -40,7 +40,12 @@ logger = logging.getLogger(__name__)
 STRUCTURE_CLEARANCE_M: Final[float] = COMPONENT_GAP_M / 2.0  # = the kit's opening allowance round a component
 POD_GROWTH_STEP: Final[float] = 0.02  # fractional diameter step while looking for a pod the battery fits under
 MAX_POD_GROWTH: Final[float] = 1.5  # never widen a pod by more than half for the kit
-NUMBER_PATTERN: Final[re.Pattern[str]] = re.compile(r"\d+(?:\.\d+)?")  # numbers in a kit refusal
+# A standalone signed value in a kit refusal ("-0.012", "48", "1.5e-3", "47mm"), not part of an identifier: no
+# letter, digit, "_" or "." right before it, nor a letter-hyphen ("BM-1", "F-03U" stay as they are).
+NUMBER_PATTERN: Final[re.Pattern[str]] = re.compile(
+    r"(?<![\w.])(?<![A-Za-z]-)"  # not inside an identifier
+    r"[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?"  # the signed value
+    r"[A-Za-z%]*(?![\w.])")  # with an attached unit ("47mm"), if any
 POD_DIAMETER_TOLERANCE_M: Final[float] = 0.5e-3  # bisection stops once the bracket is this narrow
 SIZING_STATIONS: Final[tuple[float, ...]] = (DEFAULT_WING_STATION, *WING_STATION_SCAN)  # every station balancing tries
 
@@ -159,8 +164,9 @@ def _bisect(passes: Callable[[float], bool], lo: float, hi: float) -> float:
 
 
 def refusal_kind(refusal: str) -> str:
-    """The refusing check with its numbers blanked ("spar insertion # mm ... the # mm needed ..."), so the same check
-    refusing with other pod-dependent numbers counts as the same refusal, whatever the message's shape."""
+    """The refusing check with its standalone values blanked ("spar insertion # mm ... the # mm needed ..."), so the
+    same check refusing with other pod-dependent numbers (or signs) counts as the same refusal, whatever the message's
+    shape; identifiers such as "BM-1" or "F-03U" are kept, so different parts stay different refusals."""
     return NUMBER_PATTERN.sub("#", refusal)
 
 

@@ -26,6 +26,15 @@ def test_refusal_kind_blanks_the_numbers() -> None:
     assert kit_pod.refusal_kind(a) != kit_pod.refusal_kind("spar insertion 47 mm is shorter than the 48 mm needed")
 
 
+def test_identifiers_stay_distinct_and_signs_do_not_split_a_check() -> None:
+    assert (kit_pod.refusal_kind("VR-1: the V-tail root runs into BM-1")
+            != kit_pod.refusal_kind("VR-1: the V-tail root runs into BM-2"))  # different parts, different refusals
+    assert kit_pod.refusal_kind("F-03U: web 1.2 mm") == "F-03U: web # mm"
+    assert (kit_pod.refusal_kind("tray offset -0.012 m beyond the rail")
+            == kit_pod.refusal_kind("tray offset 0.012 m beyond the rail"))
+    assert kit_pod.refusal_kind("moment 1.5e-3 N·m at 47mm") == kit_pod.refusal_kind("moment 2e-2 N·m at 51mm")
+
+
 def test_number_first_refusal_settles_the_pod_where_only_it_remains(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(kit_pod, "kit_refusal", _fake_refusal)
     d = kit_pod._kit_gate_diameter_m(None, None, START_M, CAP_M, DEFAULT_FABRICATION)  # type: ignore[arg-type]
