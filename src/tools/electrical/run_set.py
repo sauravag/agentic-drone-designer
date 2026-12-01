@@ -82,6 +82,8 @@ PM_FC_HV_NOTE: Final[str] = "controller supply and LV-bus sense (pack sensing bu
 PM_FC_SENSOR_NOTE: Final[str] = ("controller supply and battery voltage sense (battery current: the builder-supplied "
                                  "sensor, T5-12)")
 MODULE_FEED_NOTE: Final[str] = "avionics and payload supply through the power module (within its rating, T5-12)"
+BYPASS_NOTE: Final[str] = ("fed straight from the {source}, bypassing the power module: through it the supply would "
+                           "exceed its {rating:g} A rating (as T5-12/T3-8)")
 ESC_SIGNAL_NOTE: Final[str] = "ESC signal lead: signal only (the ESC is powered from its DC feed)"
 SERVO_NOTE: Final[str] = "servo not yet named (control-hardware phase)"
 DATA_NOTE: Final[str] = "data only (fed from the bus)"
@@ -271,20 +273,46 @@ def _feed(start: str, part: str, watts: float, volts: float, basis_v: float, not
                 "class", note)
 
 
+def _module_split(fed: Sequence[tuple[str, float]], total_w: float, volts: float,
+                  rating_a: float) -> tuple[list[tuple[str, float]], list[tuple[str, float]]]:
+    """(through the module, bypassing it): the bus-fed loads leave the module's supply, largest first, until the
+    current it carries (`total_w` less the bypassed loads, at `volts`) is within its rating."""
+    through, bypass = list(fed), []
+    for part, watts in sorted(fed, key=lambda item: -item[1]):
+        if (total_w - sum(w for _, w in bypass)) / volts <= rating_a:
+            break
+        through.remove((part, watts))
+        bypass.append((part, watts))
+    return through, bypass
+
+
+def _supplied_feeds(source: str, fed: Sequence[tuple[str, float]], total_w: float, volts: float, basis_v: float,
+                    rating_a: float, note: str = "") -> list[Load]:
+    """The module's supply from `source` and its bus-fed loads; any load that would carry the module past its
+    current rating is fed straight from `source` instead (review round 4, as T5-12/T3-8), noted."""
+    through, bypass = _module_split(fed, total_w, volts, rating_a)
+    module_w: float = total_w - sum(w for _, w in bypass)
+    bypass_note: str = BYPASS_NOTE.format(source=source, rating=rating_a)
+    return [_feed(source, POWER_MODULE, module_w, volts, basis_v, note or MODULE_FEED_NOTE),
+            *(_feed(POWER_MODULE, part, w, volts, basis_v, note) for part, w in through),
+            *(_feed(source, part, w, volts, basis_v, "; ".join(n for n in (note, bypass_note) if n))
+              for part, w in bypass)]
+
+
 def _feed_loads(inputs: RunInputs, pack: Bus, node: str, draw: Mapping[str, float]) -> list[Load]:
-    """The bus-fed loads: from the in-line module at the pack voltage, or (HV) through the DC-DC and the module on
-    the LV avionics bus."""
+    """The bus-fed loads: taps of the in-line module (its current is the battery lead's, held to its rating by
+    T5-12), or through the module from the current-sensor node (T5-12) or (above its voltage) from the DC-DC's LV
+    avionics bus; a load that would carry the module past its current rating bypasses it."""
     fed = _bus_fed(inputs, draw)
-    module_feeds = [_feed(POWER_MODULE, part, w, pack.charged_v, pack.loaded_v) for part, w in fed]
     lv_w: float = inputs.avionics.power_w + inputs.payload_power_w
+    rating: float = inputs.avionics.power_module.max_current_a
     if node == POWER_MODULE:
-        return module_feeds
-    if node == CURRENT_SENSOR:  # the module carries only the avionics and payload supply (T5-12)
-        return [_feed(node, POWER_MODULE, lv_w, pack.charged_v, pack.loaded_v, MODULE_FEED_NOTE), *module_feeds]
+        return [_feed(POWER_MODULE, part, w, pack.charged_v, pack.loaded_v) for part, w in fed]
+    if node == CURRENT_SENSOR:
+        return _supplied_feeds(node, fed, lv_w, pack.charged_v, pack.loaded_v, rating)
     lv_v, lv_note = LV_AVIONICS_BUS_V, LV_BUS_NOTE.format(voltage=LV_AVIONICS_BUS_V)
     return [_feed(node, DC_DC, lv_w, pack.charged_v, pack.loaded_v, DC_DC_NOTE.format(voltage=pack.charged_v)),
-            _feed(DC_DC, POWER_MODULE, lv_w, lv_v, lv_v, lv_note),
-            *(_feed(POWER_MODULE, part, w, lv_v, lv_v, lv_note) for part, w in fed)]
+            *_supplied_feeds(DC_DC, fed, lv_w, lv_v, lv_v, rating, lv_note)]
 
 
 def _signal_loads(inputs: RunInputs, node: str, draw: Mapping[str, float]) -> list[Load]:

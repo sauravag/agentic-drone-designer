@@ -362,10 +362,15 @@ def _with_module(aset, **update: float):
     return aset.model_copy(update={"power_module": aset.power_module.model_copy(update=update)})
 
 
-def _estimate_runs(sizing: SizingOutput, aset) -> tuple[run_set.WireRun, ...]:
+def _estimate_runs(sizing: SizingOutput, aset, payload_w: float = 5.0) -> tuple[run_set.WireRun, ...]:
     from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_runs  # noqa: PLC0415
 
-    return estimated_runs(WiringGeometry(1.0, 1.0, 0.8, 0.5, 0.0, 0), sizing.propulsion_match, aset, 5.0)
+    return estimated_runs(WiringGeometry(1.0, 1.0, 0.8, 0.5, 0.0, 0), sizing.propulsion_match, aset, payload_w)
+
+
+def _module_rows(runs: tuple[run_set.WireRun, ...]) -> list[run_set.WireRun]:
+    return [r for r in runs if run_set.POWER_MODULE in (r.from_part, r.to_part) and r.current_a is not None
+            and r.from_part != "battery"]
 
 
 def test_low_voltage_pack_over_the_module_rating_is_not_labelled_hv(wired: dict[str, Design]) -> None:
@@ -405,3 +410,25 @@ def test_resolve_cap_without_convergence_is_warned(wired: dict[str, Design], tmp
         cad_packer.pack_layout(sizing, bom, _synthetic_aero(layout), layout,
                                _synthetic_oml(layout, tmp_path / "o.step"))
     assert any("without converging" in r.getMessage() for r in caplog.records)
+
+
+def test_a_large_payload_bypasses_a_module_it_would_overload(wired: dict[str, Design]) -> None:
+    """Review round 4: no row through the power module exceeds its current rating; a load that would is fed straight
+    from the node (current sensor, or the DC-DC's LV bus), noted."""
+    sizing, _ = wired["g1"]
+    small = _with_module(sizing.avionics_set, max_current_a=5.0)  # the current-sensor topology (T5-12)
+    runs = _estimate_runs(sizing, small, payload_w=400.0)
+    assert all(r.current_a <= 5.0 for r in _module_rows(runs))
+    payload = next(r for r in runs if r.to_part == "payload" and r.kind == "feed")
+    assert payload.from_part == run_set.CURRENT_SENSOR and "bypassing the power module" in payload.note
+    assert "5 A rating" in payload.note
+    pack = run_set.bus(sizing.propulsion_match)
+    over_voltage = _with_module(sizing.avionics_set, max_voltage_v=pack.charged_v / 2, max_current_a=20.0)
+    lv_runs = _estimate_runs(sizing, over_voltage, payload_w=2_000.0)  # the DC-DC's LV-bus topology
+    assert all(r.current_a <= 20.0 for r in _module_rows(lv_runs))
+    lv_payload = next(r for r in lv_runs if r.to_part == "payload" and r.kind == "feed")
+    assert lv_payload.from_part == run_set.DC_DC and "bypassing the power module" in lv_payload.note
+    for case in ("g1", "g2", "g3"):  # the references stay within their modules without any bypass
+        aset = wired[case][0].avionics_set
+        rows = _module_rows(_estimate_runs(wired[case][0], aset))
+        assert all(r.current_a <= aset.power_module.max_current_a for r in rows), case
