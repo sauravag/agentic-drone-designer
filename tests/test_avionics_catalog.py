@@ -71,6 +71,11 @@ def test_every_table_has_a_part_for_each_group() -> None:
     assert all(m.max_current_a >= 30.0 for m in _rows("power_modules"))
 
 
+def test_blusdr_90_ul_is_rated_for_its_product_page_range() -> None:
+    link = next(t for t in _rows("telemetry_links") if t.name == "DTC BluSDR-90-UL")
+    assert link.rated_range_km == 90.0  # "over 90 km" (the 150 km on the family page belongs to the 90-R)
+
+
 def test_blusdr_and_doodle_labs_links_are_catalogued() -> None:
     names = {link.name for link in _rows("telemetry_links")}
     assert any(n.startswith("Doodle Labs") for n in names)

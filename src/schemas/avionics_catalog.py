@@ -134,9 +134,10 @@ RC_RECEIVERS: Final[tuple[RcReceiver, ...]] = (
 # Mass is the radio module; the ground unit is another radio of the same model (its mass is not documented).
 # Nano2 https://doodlelabs.com/product/nano-mesh-rider-radio; OEM https://doodlelabs.com/product/oem/;
 # BluSDR-30 https://inertiallabs.com/wp-content/uploads/2025/12/BluSDR-30-2W-BluSDR-Radio-Module.pdf (clamshell core);
-# BluSDR-90-UL and -200 https://www.dtccodan.com/products/the-blusdr-family (range, power) with mass and size from
-#   https://www.everythingrf.com/products/software-defined-radios/domo-tactical-communications/957-2333-blusdr-90-ul and
-#   .../957-2333-blusdr-200 (search-result text; those pages refuse automated fetches; the 90-UL 210 g is also on the DTC page).
+# BluSDR-90-UL https://www.dtccodan.com/products/blusdr-90-ul (210 g module, 130 x 60 x 15 mm, over 90 km line of
+#   sight, 120 W peak inrush, 30-55 W typical, 10-32 V);
+# BluSDR-200 https://www.dtccodan.com/products/blusdr-200 (about 5 kg, 254 x 210 x 71 mm, up to 200 km, 120 W typical,
+#   200 W peak, 12-32 V). Both product pages were read on 2026-12-01.
 _DTC_BAND: Final[str] = "band not stated on the DTC family page"
 _MAX_DRAW: Final[str] = "maximum published draw: "
 TELEMETRY_LINKS: Final[tuple[TelemetryLink, ...]] = (
@@ -155,8 +156,8 @@ TELEMETRY_LINKS: Final[tuple[TelemetryLink, ...]] = (
                   band="1.20-1.70, 1.78-2.29, 1.98-2.70, 4.40-5.00 or 5.50-6.00 GHz (by variant)",
                   ground_unit_name="DTC BluSDR-30", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
     TelemetryLink(name="DTC BluSDR-90-UL", vendor="DTC Codan", mass_kg=210.0 * G_TO_KG, power_w=120.0,
-                  power_basis=_MAX_DRAW + "120 W peak inrush (the only published figure; sustained draw not found)",
-                  **_mm(130, 60, 15), reference_price_usd=PRICE_NOT_FOUND, rated_range_km=150.0, band=_DTC_BAND,
+                  power_basis=_MAX_DRAW + "120 W peak inrush (30-55 W typical at 5 MHz, 25-90% occupancy)",
+                  **_mm(130, 60, 15), reference_price_usd=PRICE_NOT_FOUND, rated_range_km=90.0, band=_DTC_BAND,
                   ground_unit_name="DTC BluSDR-90-UL", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
     TelemetryLink(name="DTC BluSDR-200", vendor="DTC Codan", mass_kg=5.0, power_w=200.0,
                   power_basis=_MAX_DRAW + "200 W peak (120 W typical)", **_mm(254, 210, 71),

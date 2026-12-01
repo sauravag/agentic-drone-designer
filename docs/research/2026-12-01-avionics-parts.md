@@ -65,20 +65,17 @@ One `power_w` basis for every link: the maximum draw the sources publish, stated
 | Doodle Labs Nano2 Mesh Rider | 41 g | 8 W (peak; 5 W average) | 50+ km typical | 46.9x35x20.7 mm | quote only (contact sales) | https://doodlelabs.com/product/nano-mesh-rider-radio |
 | Doodle Labs OEM Mesh Rider | 102 g | 14 W (peak; 5 W receive) | 50+ km typical | 57x86x13 mm | quote only | https://doodlelabs.com/product/oem/ |
 | DTC BluSDR-30 (clamshell core) | 110 g | 18 W (RMS at 100% data occupancy; 12 W at 25%; 10 A inrush excluded) | up to 30 km | 95x60x15 mm | price not found | https://inertiallabs.com/wp-content/uploads/2025/12/BluSDR-30-2W-BluSDR-Radio-Module.pdf (text read from the PDF); https://www.dtccodan.com/products/the-blusdr-family |
-| DTC BluSDR-90-UL | 210 g | 120 W (peak inrush: the only published figure) | over 150 km line of sight | 130x60x15 mm | price not found | https://www.dtccodan.com/products/the-blusdr-family (210 g, range, 120 W) ; https://defenseadvancement.com/news/low-swap-sdr-module-for-unmanned-military-platforms-released (size) |
-| DTC BluSDR-200 | 5 kg (IP66 box) | 200 W (peak; 120 W typical) | up to 200 km | 254x210x71 mm | price not found | https://www.dtccodan.com/products/the-blusdr-family (range, power); https://everythingrf.com/products/software-defined-radios/domo-tactical-communications/957-2333-blusdr-200 (mass, size, 12-32 V supply) |
+| DTC BluSDR-90-UL | 210 g module (heatsink assembly 300 g, 132x60x40 mm) | 120 W (peak inrush; 30-55 W typical at 5 MHz, 25-90% occupancy) | over 90 km line of sight | 130x60x15 mm | price not found | https://www.dtccodan.com/products/blusdr-90-ul |
+| DTC BluSDR-200 | 5 kg (IP66 box) | 200 W (peak; 120 W typical) | up to 200 km | 254x210x71 mm | price not found | https://www.dtccodan.com/products/blusdr-200 (mass, size, range, power, 12-32 V supply) |
 
-Caveat: the BluSDR-90-UL size is search-result text (the defenseadvancement and everythingrf pages were not fetched). everythingrf.com refuses automated fetches (Cloudflare), so the BluSDR-200 5 kg and size come from its search-result
-text, and a second search could not confirm the 5 kg. They are kept because this is the only link that reaches 190 km;
-treat the mass as unconfirmed. Doodle Mini OEM and Helix were left out (no power figure on a readable page). The ground
+Corrected in fix round 2: the DTC family page table misaligned the BluSDR-90-UL range (150 km belongs to the 90-R); the 90-UL product page says over 90 km, so the row uses 90 km. The BluSDR-90-UL and BluSDR-200 product pages were read in full on 2026-12-01 (the everythingrf and defenseadvancement search-result text is no longer used). Doodle Mini OEM and Helix were left out (no power figure on a readable page). The ground
 unit is another radio of the same model; its mass is not documented (`ground_mass_kg` None). The `serial_protocol` of 2
 (MAVLink2) is supported by the BluSDR-30 datasheet ("SBUS and MAVLink protocols"); for the others it is assumed.
 
 ## Gaps and honest limits
-1. **190 km link:** only the BluSDR-200 reaches 1.25 x 150 km = 187.5 km. BluSDR-90-UL (150 km) covers radii up to 120 km.
-   Task 2 must refuse a radius beyond 160 km (200 km / 1.25).
+1. **190 km link:** only the BluSDR-200 reaches 1.25 x 150 km = 187.5 km. BluSDR-90-UL (90 km) covers radii up to 72 km; the Nano2 and OEM (50 km) up to 40 km; BluSDR-30 up to 24 km. Task 2 must refuse a radius beyond 160 km (200 km / 1.25).
 2. **HV power modules:** the highest COTS module found is 14S (58.8 V). The catalogue can build buses up to 613 V
    (146S Li-ion, from the motor voltage ratings); no module covers the 24S/48S/96S classes. No figure was invented.
-3. Supply power is None for GPS, receivers and power modules, and for three airspeed sensors; Task 2/3 need a rule for it.
+3. Supply power is None for GPS, receivers and power modules, and for four airspeed sensors; Task 2/3 need a rule for it.
 4. No heated pitot product found; MS5525 data not read.
 5. Several retailer and vendor pages refused fetching (403/429); figures that rested only on search summaries were dropped.
