@@ -21,6 +21,7 @@ from src.schemas.fabrication import DEFAULT_FABRICATION, TubeStock
 from src.tools.aero_cad import cad_packer, components
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import AILERON_ETA, TAIL_AIRFOIL_NAME, TAIL_CONTROL_ETA, layout_from_sizing
+from src.tools.electrical.placement import SYSTEMS_ITEM, WIRING_ITEM  # noqa: E402
 from src.tools.fabrication import build_kit as build_kit_module
 from src.tools.fabrication import epp_kit
 from src.tools.fabrication.build_kit import build_kit
@@ -337,7 +338,9 @@ def test_packed_epp_kit_carries_the_foam_in_its_mass(pusher: EppCase, tmp_path: 
     assert packed.kit is not None and packed.kit.foam, packed.kit_warning
     names = {i.name for i in packed.mass_items}
     assert {f.label for f in packed.kit.foam} <= names
-    expected = sum(i.mass_kg for i in kit_mass_items(packed.kit, SETTINGS)) + sum(c.mass_kg for c in packed.components)
+    at_bay = sum(i.mass_kg for i in packed.mass_items if i.name in (SYSTEMS_ITEM, WIRING_ITEM))  # no solids (Task 4)
+    expected = (sum(i.mass_kg for i in kit_mass_items(packed.kit, SETTINGS)) + sum(c.mass_kg for c in packed.components)
+                + at_bay)
     assert packed.mass.mass_kg == pytest.approx(expected, rel=1e-9)  # hand launch: no gear
 
 

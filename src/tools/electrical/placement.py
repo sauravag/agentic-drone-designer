@@ -6,38 +6,46 @@ sizing chose (SelectedBOM, taken from SizingOutput.avionics_set), each a solid w
   bay within the battery's cross-section (a short bay leaves the battery room to balance), else end to end. The
   packer slides the bay's envelope (with the battery) for static margin, so the pod is sized from the named boxes.
 - GPS (external): on a mast of GPS_MAST_HEIGHT_M on the pod top, in the constant section, clear of the wing root,
-  the tail roots, the payload and the propeller disc (PROP_CLEARANCE_M), as near the wing trailing edge as allowed.
+  the tail roots, the payload and the propeller disc (`gps_prop_clearance_m`), as near the wing trailing edge as
+  allowed.
 - Pitot (external, only when an airspeed sensor is fitted): ahead of the nose on the axis for a pusher; for a
-  tractor ahead of the leading edge of the right wing, outboard of the propeller wash and of any lift-rotor disc.
-  The sensor board mounts at the pitot base, so the sensor, pitot and tubing mass is booked there.
-- Systems and wiring (servos, miscellaneous, the geometric wiring estimate) are not solids: their booked mass rides
-  at the bay centre as the old tray carried it, until the routed wiring (Task 5) books the wiring where it runs.
+  tractor on a mount from the leading edge of the right wing with its tip PITOT_LE_STANDOFF_CHORDS local chords
+  ahead (out of the wing's upwash), outboard of the propeller wash and of any lift-rotor disc. The sensor board
+  mounts at the pitot base, so the sensor, pitot and tubing mass is booked there.
+- Servos/miscellaneous (`SYSTEMS_ITEM`) and the geometric wiring estimate (`WIRING_ITEM`) are not solids: their
+  booked masses ride at the bay centre as the old tray carried them, as two items so the routed wiring (Task 5)
+  replaces only the wiring.
+- The external parts are also checked against the OML solid (wing, tails, pod) by overlap volume
+  (`external_interference`), on top of the rule-based bands.
 
 A dimension the vendor does not publish (None in the catalogue) takes the role's ENVELOPE_M estimate, labelled as
 such; the flight controller and companion rows carry no dimensions at all. A BOM written before named avionics
-(no GPS/power module/receiver/datalink) keeps the lumped tray (`legacy_tray`), so saved records still pack.
+(none of GPS, power module, receiver, datalink) keeps the lumped tray (`legacy_tray`), so saved records still pack;
+a BOM with only some of them is refused readably (`IncompleteAvionicsError`).
 """
 
 import math
 from dataclasses import dataclass, replace
-from typing import Final, Optional, Sequence
+from typing import Final, Optional, Protocol, Sequence
 
+import build123d as bd
 import numpy as np
 
 from src.schemas.components import SelectedBOM
 from src.schemas.requirements import ARK_JETSON_PAB
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad import mass_properties as mp
-from src.tools.aero_cad.components import (AVIONICS_TRAY_ASPECT, AVIONICS_TRAY_DENSITY_KG_M3, COMPONENT_GAP_M,
-                                           PlacedComponent, payload)
 from src.tools.aero_cad.layout import FUSELAGE_PROFILE, AircraftLayout
+from src.tools.aero_cad.placed import COMPONENT_GAP_M, PlacedComponent, overlap_volume_m3, payload
 from src.tools.database.matcher import AVIONICS_REFERENCE
 from src.tools.electrical.avionics_set import airspeed_allowance_kg
-from src.tools.sizing.mass_model import booked_systems_kg
-
-__all__ = ["airspeed_allowance_kg"]  # re-exported: the pitot books the sensor's like-for-like allowance
+from src.tools.sizing.mass_model import SYSTEMS_FRACTION, booked_systems_kg
 
 Size3 = tuple[float, float, float]
+Box = tuple[str, float, Size3]  # (name, mass kg, (length, width, height))
+
+AVIONICS_TRAY_DENSITY_KG_M3: Final[float] = 400.0  # the lumped tray of a pre-avionics BOM (`legacy_tray`)
+AVIONICS_TRAY_ASPECT: Final[Size3] = (2.0, 1.5, 1.0)  # lx : ly : lz
 
 # Envelope estimates for a role whose row gives no size (labelled ENVELOPE_LABEL; never written to the catalogue).
 ENVELOPE_LABEL: Final[str] = "estimate — vendor gives no size"
@@ -55,14 +63,21 @@ BAY_ROLES: Final[tuple[str, ...]] = ("flight_controller", "companion_computer", 
                                      "telemetry")
 BAY_NAME: Final[str] = "avionics_bay"
 LEGACY_TRAY_NAME: Final[str] = "avionics_tray"
-SYSTEMS_ITEM: Final[str] = "systems_and_wiring"
+SYSTEMS_ITEM: Final[str] = "systems"  # servos and miscellaneous (SYSTEMS_FRACTION), booked at the bay
+WIRING_ITEM: Final[str] = "wiring"  # sizing's geometric wiring estimate, booked at the bay until it is routed
+EXTERNAL_NAMES: Final[tuple[str, ...]] = ("gps_mast", "gps", "pitot")
+EXTERNAL_OVERLAP_TOL_FRACTION: Final[float] = 0.01  # of an external part's volume inside the OML (boolean noise)
 
 GPS_MAST_HEIGHT_M: Final[float] = 0.10  # estimate: a typical fixed GNSS mast, puck 100 mm above the pod top
 GPS_MAST_SIDE_M: Final[float] = 0.012  # square envelope of the mast tube (estimate); its mass is in systems (mounts)
 # The mast foot's mount pad: the kit cuts former openings round a part's box grown by half the gap, so a foot this
 # far above the skin keeps the mast's openings outside the formers (no notch in the rim).
 GPS_MAST_FOOT_M: Final[float] = COMPONENT_GAP_M / 2.0
-PROP_CLEARANCE_M: Final[float] = 0.05  # GPS kept this far from the propeller disc (fore/aft, or above its tip)
+# GPS kept clear of the propeller disc (fore/aft of its plane, or above its tip) by a quarter of the diameter, at
+# least 0.10 m (estimate): outside the blade-passage pressure field and tip vortices, and away from the motor's
+# magnetic field for the GPS unit's compass.
+GPS_PROP_CLEARANCE_DIAMETERS: Final[float] = 0.25
+GPS_PROP_CLEARANCE_MIN_M: Final[float] = 0.10
 GPS_SCAN_POINTS: Final[int] = 400
 CONSTANT_SECTION_M: Final[tuple[float, float]] = (FUSELAGE_PROFILE[1][0], FUSELAGE_PROFILE[2][0])  # of the length
 
@@ -73,6 +88,27 @@ PROP_WASH_RADIUS_FACTOR: Final[float] = 1.0  # slipstream radius as a fraction o
 PITOT_WASH_MARGIN_M: Final[float] = 0.05
 PITOT_ROTOR_MARGIN_M: Final[float] = 0.05  # outside every lift-rotor disc by this
 PITOT_TIP_MARGIN_M: Final[float] = 0.05  # inboard of the wing tip by this
+# A tractor's pitot tip this many local chords ahead of the leading edge (estimate): the wing's bound-vortex upwash,
+# about C_L c / (4 pi r) rad at r ahead of the quarter chord, is then under ~4 deg up to C_L 1 - a probe at the leading
+# edge would sit in the stagnation/upwash field. The mount tube between LE and pitot is in the systems mass.
+PITOT_LE_STANDOFF_CHORDS: Final[float] = 1.0
+
+
+class IncompleteAvionicsError(ValueError):
+    """A BOM with some, but not all, of the named avionics: neither a pre-avionics record nor a complete set."""
+
+
+class _Sized(Protocol):
+    """A catalogue row with optional published dimensions."""
+
+    @property
+    def length_m(self) -> Optional[float]: ...
+
+    @property
+    def width_m(self) -> Optional[float]: ...
+
+    @property
+    def height_m(self) -> Optional[float]: ...
 
 
 class AvionicsPlacementError(ValueError):
@@ -81,22 +117,30 @@ class AvionicsPlacementError(ValueError):
 
 @dataclass(frozen=True)
 class AvionicsBay:
-    """The bay's envelope (the packer's slider; its mass includes `systems_kg`) and its members, positioned about the
-    envelope centre at the origin."""
+    """The bay's envelope (the packer's slider; its mass includes `systems_kg` and `wiring_kg`) and its members,
+    positioned about the envelope centre at the origin."""
 
     envelope: PlacedComponent
     members: tuple[PlacedComponent, ...]
-    systems_kg: float
+    systems_kg: float = 0.0
+    wiring_kg: float = 0.0
+
+    @property
+    def cg_offset_m(self) -> float:
+        """x of the bay's composite CG (members at their own x, systems and wiring at the centre) from its centre:
+        the packer books the envelope's mass there (review M4)."""
+        mass: float = self.envelope.mass_kg
+        return 0.0 if mass <= 0.0 else sum(m.mass_kg * m.center_m[0] for m in self.members) / mass
 
     def placed(self, center_m: Sequence[float]) -> tuple[PlacedComponent, ...]:
         """The members with the envelope centred on `center_m`."""
         return tuple(replace(m, center_m=_add(m.center_m, center_m)) for m in self.members)
 
     def systems_items(self, center_m: Sequence[float]) -> tuple[mp.MassItem, ...]:
-        """The systems and wiring mass booked at the bay (none for the lumped tray, which carries it)."""
-        if self.systems_kg <= 0.0:
-            return ()
-        return (mp.box_item(SYSTEMS_ITEM, self.systems_kg, tuple(center_m), self.envelope.size_m),)
+        """The servo/miscellaneous and wiring masses booked at the bay (none for the lumped tray, which carries
+        them)."""
+        booked = ((SYSTEMS_ITEM, self.systems_kg), (WIRING_ITEM, self.wiring_kg))
+        return tuple(mp.box_item(name, kg, tuple(center_m), self.envelope.size_m) for name, kg in booked if kg > 0.0)
 
 
 def _add(a: Sequence[float], b: Sequence[float]) -> Size3:
@@ -104,25 +148,44 @@ def _add(a: Sequence[float], b: Sequence[float]) -> Size3:
 
 
 def has_named_avionics(bom: SelectedBOM) -> bool:
-    """The BOM carries the named avionics (a bom.json written before them does not)."""
-    return all(p is not None for p in (bom.flight_controller, bom.gps, bom.power_module, bom.rc_receiver,
-                                       bom.telemetry_link))
+    """True for a complete named set, False for a bom.json written before named avionics (none of them); a partial
+    set raises IncompleteAvionicsError (review M10)."""
+    named = {"flight_controller": bom.flight_controller, "gps": bom.gps, "power_module": bom.power_module,
+             "rc_receiver": bom.rc_receiver, "telemetry_link": bom.telemetry_link}
+    catalogue = ("gps", "power_module", "rc_receiver", "telemetry_link")
+    if all(named[k] is None for k in catalogue):
+        return False
+    missing = [k for k, part in named.items() if part is None]
+    if missing:
+        raise IncompleteAvionicsError(f"the BOM names only some of its avionics (missing: {', '.join(missing)}); "
+                                      "re-run the selection to name all of them")
+    return True
 
 
-def _dims(part: object, role: str) -> Size3:
-    """(length, width, height): the row's own figures, a missing one from the role's envelope estimate."""
+def _dims(part: Optional[_Sized], role: str) -> Size3:
+    """(length, width, height): the row's own figures, a missing one (or a row with no dimensions) from the role's
+    envelope estimate."""
     envelope: Size3 = ENVELOPE_M[role]
-    given = (getattr(part, "length_m", None), getattr(part, "width_m", None), getattr(part, "height_m", None))
-    return tuple(g if g is not None else e for g, e in zip(given, envelope))  # type: ignore[return-value]
+    if part is None:
+        return envelope
+    given = (part.length_m, part.width_m, part.height_m)
+    return (given[0] or envelope[0], given[1] or envelope[1], given[2] or envelope[2])
 
 
-def _bay_parts(bom: SelectedBOM) -> list[tuple[str, object, str]]:
-    """(name, part, envelope role) of each bay member present, fore to aft."""
-    fc = bom.flight_controller
+def _bay_boxes(bom: SelectedBOM) -> list[Box]:
+    """(name, mass, size) of each bay member present, fore to aft. The flight controller and companion rows carry
+    no dimensions (envelope estimates)."""
+    fc, companion = bom.flight_controller, bom.companion_computer
     fc_role = ARK_STACK_ROLE if fc is not None and fc.name == AVIONICS_REFERENCE[ARK_JETSON_PAB][0] else BAY_ROLES[0]
-    parts = (fc, bom.companion_computer, bom.power_module, bom.rc_receiver, bom.telemetry_link)
-    roles = (fc_role, *BAY_ROLES[1:])
-    return [(name, part, role) for name, part, role in zip(BAY_ROLES, parts, roles) if part is not None]
+    boxes: list[Box] = []
+    if fc is not None:
+        boxes.append((BAY_ROLES[0], fc.mass_kg, _dims(None, fc_role)))
+    if companion is not None:
+        boxes.append((BAY_ROLES[1], companion.mass_kg, _dims(None, BAY_ROLES[1])))
+    for name, part in zip(BAY_ROLES[2:], (bom.power_module, bom.rc_receiver, bom.telemetry_link)):
+        if part is not None:
+            boxes.append((name, part.mass_kg, _dims(part, name)))
+    return boxes
 
 
 def legacy_tray(sizing: SizingOutput) -> PlacedComponent:
@@ -133,8 +196,6 @@ def legacy_tray(sizing: SizingOutput) -> PlacedComponent:
     lx, ly, lz = (a * unit for a in AVIONICS_TRAY_ASPECT)
     return PlacedComponent(LEGACY_TRAY_NAME, "box", mass, (lx, ly, lz), (0.0, 0.0, 0.0))
 
-
-Box = tuple[str, float, Size3]  # (name, mass kg, (length, width, height))
 
 
 def _lanes(boxes: Sequence[Box]) -> list[list[Box]]:
@@ -175,17 +236,19 @@ def avionics_bay(sizing: SizingOutput, bom: SelectedBOM) -> AvionicsBay:
     end; plus the booked systems and wiring mass. A pre-avionics BOM gets its lumped tray as the only member."""
     if not has_named_avionics(bom):
         tray = legacy_tray(sizing)
-        return AvionicsBay(tray, (tray,), 0.0)
-    boxes: list[Box] = [(name, part.mass_kg, _dims(part, role))  # type: ignore[attr-defined]
-                        for name, part, role in _bay_parts(bom)]
+        return AvionicsBay(tray, (tray,))
+    boxes: list[Box] = _bay_boxes(bom)
     single = _arrange([boxes])
     double = _arrange(_lanes(boxes))
     b = bom.battery
     allowed: float = max(_radial((b.length_m, b.width_m, b.height_m)), _radial(single[1]))
     members, size = double if _radial(double[1]) <= allowed and double[1][0] < single[1][0] else single
-    systems: float = booked_systems_kg(sizing.empty_mass_breakdown, sizing.mtow_kg)
-    envelope = PlacedComponent(BAY_NAME, "box", sum(m.mass_kg for m in members) + systems, size, (0.0, 0.0, 0.0))
-    return AvionicsBay(envelope, members, systems)
+    breakdown = sizing.empty_mass_breakdown
+    systems: float = breakdown.get("systems", SYSTEMS_FRACTION * sizing.mtow_kg)
+    wiring: float = booked_systems_kg(breakdown, sizing.mtow_kg) - systems
+    envelope = PlacedComponent(BAY_NAME, "box", sum(m.mass_kg for m in members) + systems + wiring, size,
+                               (0.0, 0.0, 0.0))
+    return AvionicsBay(envelope, members, systems, wiring)
 
 
 # ------------------------------------------------------------------------------------------- GPS ---
@@ -198,22 +261,31 @@ def _blocked_bands(bom: SelectedBOM, layout: AircraftLayout, base_z_m: float) ->
     bands += [(f"{t.name} root", t.planform.x_le_root_m, t.planform.x_le_root_m + t.planform.root_chord_m)
               for t in layout.tail_surfaces]
     prop = layout.propeller
-    if base_z_m - prop.z_m < prop.diameter_m / 2.0 + PROP_CLEARANCE_M:  # the disc reaches up to the mast
-        bands.append(("propeller disc", prop.x_m - PROP_CLEARANCE_M + COMPONENT_GAP_M,
-                      prop.x_m + PROP_CLEARANCE_M - COMPONENT_GAP_M))
+    clearance: float = gps_prop_clearance_m(prop.diameter_m)
+    if base_z_m - prop.z_m < prop.diameter_m / 2.0 + clearance:  # the disc reaches up to the mast
+        bands.append(("propeller disc", prop.x_m - clearance + COMPONENT_GAP_M, prop.x_m + clearance - COMPONENT_GAP_M))
     return bands
+
+
+def gps_prop_clearance_m(propeller_diameter_m: float) -> float:
+    """How far the GPS keeps from the propeller disc: GPS_PROP_CLEARANCE_DIAMETERS of it, at least the minimum."""
+    return max(GPS_PROP_CLEARANCE_DIAMETERS * propeller_diameter_m, GPS_PROP_CLEARANCE_MIN_M)
 
 
 def _gps_x(bom: SelectedBOM, layout: AircraftLayout, half_m: float, base_z_m: float) -> float:
     """Mast centre x in the constant section clear of every blocked band, nearest the wing trailing edge."""
     length = layout.fuselage_length_m
     lo, hi = CONSTANT_SECTION_M[0] * length + half_m, CONSTANT_SECTION_M[1] * length - half_m
+    if hi < lo:
+        raise AvionicsPlacementError(
+            f"no room on the pod top for the GPS mast: the constant section ({hi - lo + 2 * half_m:.3f} m) is shorter "
+            f"than the {2 * half_m:.3f} m GPS footprint")
     bands = _blocked_bands(bom, layout, base_z_m)
     wing = layout.wing
     preferred: float = wing.x_le_root_m + wing.root_chord_m + COMPONENT_GAP_M + half_m
     gap = COMPONENT_GAP_M
-    free = [float(x) for x in np.linspace(lo, hi, GPS_SCAN_POINTS) if hi >= lo
-            and all(x + half_m + gap <= b0 or x - half_m >= b1 + gap for _, b0, b1 in bands)]
+    free = [float(x) for x in np.linspace(lo, hi, GPS_SCAN_POINTS)
+            if all(x + half_m + gap <= b0 or x - half_m >= b1 + gap for _, b0, b1 in bands)]
     if not free:
         names = ", ".join(f"{what} {b0:.3f}-{b1:.3f} m" for what, b0, b1 in bands)
         raise AvionicsPlacementError(
@@ -269,8 +341,16 @@ def pitot(bom: SelectedBOM, layout: AircraftLayout) -> Optional[PlacedComponent]
         return PlacedComponent("pitot", "cylinder", mass, size, (-length / 2.0, 0.0, 0.0), False)
     wing = layout.wing
     y: float = _pitot_span_y(layout)
-    x_le: float = wing.x_le_root_m + y * math.tan(math.radians(wing.sweep_deg))
-    return PlacedComponent("pitot", "cylinder", mass, size, (x_le - length / 2.0, y, wing.z_at(y)), False)
+    reach: float = max(length, PITOT_LE_STANDOFF_CHORDS * wing.chord_at(y))  # LE to the probe tip
+    x_le: float = leading_edge_x_m(layout, y)
+    return PlacedComponent("pitot", "cylinder", mass, (reach, diameter, diameter), (x_le - reach / 2.0, y,
+                                                                                   wing.z_at(y)), False)
+
+
+def leading_edge_x_m(layout: AircraftLayout, y_m: float) -> float:
+    """The main wing's leading edge at span station y (straight, swept leading edge)."""
+    wing = layout.wing
+    return wing.x_le_root_m + abs(y_m) * math.tan(math.radians(wing.sweep_deg))
 
 
 # ------------------------------------------------------------------------------------------ all ---
@@ -280,6 +360,17 @@ def external_avionics(bom: SelectedBOM, layout: AircraftLayout) -> tuple[PlacedC
         return ()
     probe = pitot(bom, layout)
     return (*gps_parts(bom, layout), *(() if probe is None else (probe,)))
+
+
+def external_interference(components: Sequence[PlacedComponent], oml: bd.Shape) -> int:
+    """External avionics (mast, GPS, pitot) with more than EXTERNAL_OVERLAP_TOL_FRACTION of their volume inside the
+    OML solid (the pod, wing and tails): a solid check on top of the placement bands (review M9)."""
+    count: int = 0
+    for c in (c for c in components if c.name in EXTERNAL_NAMES):
+        solid = c.solid()
+        if overlap_volume_m3(solid, oml) > EXTERNAL_OVERLAP_TOL_FRACTION * solid.volume:
+            count += 1
+    return count
 
 
 def default_bay_center_m(layout: AircraftLayout) -> Size3:

@@ -88,7 +88,7 @@ class PackingResult:
     mass: mp.MassProperties
     static_margin: float
     band: StaticMarginBand  # the layout's band the margin is judged against
-    collision_count: int  # part-part and part-boom overlaps, plus one for a propeller tail or ground strike
+    collision_count: int  # part-part and part-boom overlaps, external avionics in the OML, one for a prop strike
     containment_violations: int  # internal parts poking through the OML
     shell_areal_density_kg_m2: float  # 0.0 with a kit
     oml: bd.Shape
@@ -206,16 +206,17 @@ def _solve_slider(item: PlacedComponent, obstacles: Sequence[PlacedComponent], b
 
 
 def _solve_battery_and_tray(battery: PlacedComponent, tray: PlacedComponent, obstacles: Sequence[PlacedComponent],
-                            balance: _Balance, layout: AircraftLayout,
-                            kit: Optional[_KitRules] = None) -> tuple[PlacedComponent, PlacedComponent]:
-    """Slide both independently: scan tray positions and, for each, solve the battery position."""
+                            balance: _Balance, layout: AircraftLayout, kit: Optional[_KitRules] = None,
+                            tray_cg_offset_m: float = 0.0) -> tuple[PlacedComponent, PlacedComponent]:
+    """Slide both independently: scan tray positions and, for each, solve the battery position. The tray's mass acts
+    `tray_cg_offset_m` aft of its centre (the avionics bay's composite CG)."""
     lo, hi = _center_bounds(tray, layout)
     best: Optional[tuple[float, PlacedComponent, PlacedComponent]] = None
     for x_tray in np.linspace(lo, hi, TRAY_SCAN_POINTS):
         placed_tray = tray.at_x(float(x_tray))
         if not _is_clear(placed_tray, obstacles, layout, kit):
             continue
-        extra = (tray.mass_kg, tray.mass_kg * float(x_tray))
+        extra = (tray.mass_kg, tray.mass_kg * (float(x_tray) + tray_cg_offset_m))
         try:
             x_bat: float = _solve_slider(battery, [*obstacles, placed_tray], balance, layout, extra, kit)
         except PackingSlotError:
@@ -374,7 +375,8 @@ def _place_sliders(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOu
     half: float = layout.fuselage_diameter_m / 2
     on_axis = [c for c in (*fixed, *booms) if abs(c.center_m[1]) < half and c.center_m[2] - c.size_m[2] / 2 < half]
     rules = None if airframe.kit is None else _KitRules(airframe.boxes, settings)
-    return _solve_battery_and_tray(*_sliders(sizing, bom, layout, rules), on_axis, balance, layout, rules)
+    offset: float = placement.avionics_bay(sizing, bom).cg_offset_m  # members at their own x (review M4)
+    return _solve_battery_and_tray(*_sliders(sizing, bom, layout, rules), on_axis, balance, layout, rules, offset)
 
 
 def _with_bom_propeller(layout: AircraftLayout, bom: SelectedBOM) -> AircraftLayout:
@@ -496,7 +498,8 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
     log_strike(clearance, logging.DEBUG)  # every balance evaluation; the chosen design is warned about once
     result = PackingResult(
         components=components, mass=mass, static_margin=(aero.x_np_m - mass.cg_m[0]) / layout.wing.mac_m, band=band,
-        collision_count=count_collisions(components, parts.boom_obstacles(layout)) + strikes,
+        collision_count=(count_collisions(components, parts.boom_obstacles(layout)) + strikes
+                         + placement.external_interference(components, oml)),
         containment_violations=parts.containment_violations(components, oml),
         shell_areal_density_kg_m2=final.shell_areal_density_kg_m2, oml=oml, structure=final.structure,
         propeller=layout.propeller, gear=gear, clearance=clearance,

@@ -33,6 +33,9 @@ from src.tools.sizing.layouts import PusherBoomClearanceError
 logger = logging.getLogger(__name__)
 
 MAX_BALANCE_ITERATIONS: Final[int] = 12
+# A kit-eligible design balanced at a station whose kit is refused looks at most this many more stations for a
+# balanced one that builds its kit (ruling T4-2); each look is an OpenVSP run plus two kit builds.
+MAX_KIT_HUNT_EVALUATIONS: Final[int] = 4
 SCAN_STATIONS: Final[tuple[float, ...]] = WING_STATION_SCAN
 STATION_TOLERANCE: Final[float] = 1e-4
 STATION_DECIMALS: Final[int] = 6  # evaluated stations are keyed rounded to this
@@ -57,9 +60,14 @@ class BalancedDesign:
     iterations: int  # evaluation that produced this (best) design
     total_iterations: int
 
-    def score(self) -> tuple[int, float]:
-        """Lexicographic: fewest interferences first, then smallest static-margin error."""
-        return self.packing.interference_count, abs(self.packing.static_margin - self.packing.band.target)
+    def score(self, kit_first: bool = False) -> tuple[float, ...]:
+        """Lexicographic: fewest interferences first, then smallest static-margin error. With `kit_first` (a
+        kit-eligible design, ruling T4-2) a balanced design ranks before an unbalanced one and, among those, one whose
+        kit builds before one whose kit is refused."""
+        error: float = abs(self.packing.static_margin - self.packing.band.target)
+        if not kit_first:
+            return self.packing.interference_count, error
+        return (self.packing.interference_count, not self.packing.is_balanced, self.packing.kit is None, error)
 
     def signature(self) -> tuple[str, ...]:
         """Packing configuration: internal parts in fore-to-aft order. SM(station) is continuous
@@ -80,6 +88,9 @@ class _Search:
         self.min_length: float = required_fuselage_length_m(sizing, bom, max(self.min_diameter, sizing.fuselage_diameter_m))
         self.evaluated: dict[float, BalancedDesign | None] = {}
         self.best: BalancedDesign | None = None
+        self.kit_eligible: bool = sizing.dod_group <= MAX_DOD_GROUP
+        self.first_balanced: BalancedDesign | None = None  # kept apart from `best` (ruling T4-2)
+        self.first_balanced_at: int = 0  # evaluations made when it was found
         self.reasons: dict[str, str] = {}  # last infeasibility message per exception type
 
     @property
@@ -88,12 +99,21 @@ class _Search:
 
     @property
     def done(self) -> bool:
-        """A balanced best design, with its kit when the design is kit-eligible (Group 1-2): a balanced station whose
-        kit is refused keeps the scan going (within the budget) for a balanced station that builds one; the score
-        still picks the best design found."""
+        """A balanced best design; for a kit-eligible design (Group 1-2) also one that builds its kit, or
+        MAX_KIT_HUNT_EVALUATIONS spent looking for one since the first balanced station (ruling T4-2)."""
         if self.best is None or not self.best.packing.is_balanced:
             return False
-        return self.best.packing.kit is not None or self.sizing.dod_group > MAX_DOD_GROUP
+        if not self.kit_eligible or self.best.packing.kit is not None:
+            return True
+        return len(self.evaluated) - self.first_balanced_at >= MAX_KIT_HUNT_EVALUATIONS
+
+    def result(self) -> BalancedDesign | None:
+        """The best design; for a kit-eligible design whose balanced stations all refuse the kit, the first balanced
+        station (the answer before the kit hunt), so a kitless design keeps its station."""
+        best = self.best
+        if best is None or not self.kit_eligible or best.packing.kit is not None or self.first_balanced is None:
+            return best
+        return self.first_balanced
 
     def _infeasible(self, n: int, station: float, exc: Exception) -> None:
         """Book `station` as infeasible (no packing slot, or no pusher boom clearance) and keep its reason."""
@@ -120,7 +140,9 @@ class _Search:
                     n, station, packing.static_margin, packing.interference_count)
         design = BalancedDesign(layout, analysis, packing, n, n)
         self.evaluated[station] = design
-        if self.best is None or design.score() < self.best.score():
+        if packing.is_balanced and self.first_balanced is None:
+            self.first_balanced, self.first_balanced_at = design, n
+        if self.best is None or design.score(self.kit_eligible) < self.best.score(self.kit_eligible):
             self.best = design
         return design
 
@@ -220,18 +242,19 @@ def balance_design(sizing: SizingOutput, bom: SelectedBOM, analyse: Analyser,
     station range nearest-first, and refine inside brackets whose two ends share a packing
     configuration; only after the scan, bisect (a capped number of times) across a jump that straddles the
     target. Returns the best attempt (fewest interferences, then smallest SM error) even if
-    unbalanced, so the critic can act on it. The pod is floored so the internal COTS parts fit."""
+    unbalanced, so the critic can act on it. A Group 1-2 design prefers a balanced station that builds its kit
+    (`_Search.done`/`result`, ruling T4-2). The pod is floored so the internal COTS parts fit."""
     search = _Search(sizing, bom, analyse, settings)
     _scan(search, wing_station)
-    if search.best is None:
+    best = search.result()
+    if best is None:
         raise CADPackingError(f"no wing station produced a packable layout: {_infeasibility(search)}")
     total: int = len(search.evaluated)
-    log_strike(search.best.packing.clearance, logging.WARNING)
-    if not search.best.packing.is_balanced:
+    log_strike(best.packing.clearance, logging.WARNING)
+    if not best.packing.is_balanced:
         logger.warning("design not balanced after %d evaluation(s): SM %.3f, %d interferences at wing station %.3f",
-                       total, search.best.packing.static_margin, search.best.packing.interference_count,
-                       search.best.layout.wing_station)
-    return replace(search.best, total_iterations=total)
+                       total, best.packing.static_margin, best.packing.interference_count, best.layout.wing_station)
+    return replace(best, total_iterations=total)
 
 
 def build_aero_cad(sizing: SizingOutput, bom: SelectedBOM, cruise_altitude_m: float, out_dir: Path,

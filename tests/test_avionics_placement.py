@@ -15,6 +15,7 @@ from src.tools.aero_cad import cad_packer, components  # noqa: E402
 from src.tools.aero_cad.layout import AircraftLayout, fuselage_radius_at  # noqa: E402
 from src.tools.database.matcher import select_bom  # noqa: E402
 from src.tools.database.seed_data import catalog_rows  # noqa: E402
+from src.tools.electrical.avionics_set import airspeed_allowance_kg  # noqa: E402
 from src.tools.electrical import placement  # noqa: E402
 from src.tools.fabrication.kit import KitUnavailable  # noqa: E402
 from src.tools.sizing.mass_model import booked_systems_kg  # noqa: E402
@@ -76,8 +77,10 @@ def test_gps_mast_on_pod_top_clear_of_prop_and_payload(case: str, placed_designs
     wing = layout.wing
     assert _x_clear(gps, wing.x_le_root_m, wing.x_le_root_m + wing.root_chord_m)
     prop = layout.propeller
-    clear_in_x = abs(gps.center_m[0] - prop.x_m) - gps.size_m[0] / 2 >= placement.PROP_CLEARANCE_M
-    clear_above = mast.center_m[2] - mast.size_m[2] / 2 - prop.z_m >= prop.diameter_m / 2 + placement.PROP_CLEARANCE_M
+    clearance = placement.gps_prop_clearance_m(prop.diameter_m)
+    assert clearance >= placement.GPS_PROP_CLEARANCE_MIN_M
+    clear_in_x = abs(gps.center_m[0] - prop.x_m) - gps.size_m[0] / 2 >= clearance
+    clear_above = mast.center_m[2] - mast.size_m[2] / 2 - prop.z_m >= prop.diameter_m / 2 + clearance
     assert clear_in_x or clear_above
 
 
@@ -87,7 +90,7 @@ def test_pitot_nose_for_pusher_wing_for_tractor(placed_designs: dict[str, Design
     assert layout.propeller.is_pusher
     pitot = _by_name(placement.avionics_components(sizing, bom, layout))["pitot"]
     assert pitot.x_max <= 0.0 and pitot.center_m[1:] == (0.0, 0.0)  # ahead of the nose, on the axis
-    expected = bom.airspeed_sensor.mass_kg + placement.airspeed_allowance_kg(bom.airspeed_sensor)
+    expected = bom.airspeed_sensor.mass_kg + airspeed_allowance_kg(bom.airspeed_sensor)
     assert pitot.mass_kg == pytest.approx(expected)
 
     sizing, bom = placed_designs[TRACTOR]
@@ -97,7 +100,13 @@ def test_pitot_nose_for_pusher_wing_for_tractor(placed_designs: dict[str, Design
     y = pitot.center_m[1]
     wash = layout.propeller.diameter_m / 2 * placement.PROP_WASH_RADIUS_FACTOR
     assert wash + placement.PITOT_WASH_MARGIN_M <= y <= layout.wing.semi_span_m  # out of the wash, on the wing
-    assert pitot.x_max == pytest.approx(layout.wing.x_le_root_m)  # ahead of the leading edge
+    assert pitot.x_max == pytest.approx(placement.leading_edge_x_m(layout, y))  # from the LE at its station
+    standoff = placement.PITOT_LE_STANDOFF_CHORDS * layout.wing.chord_at(y)  # the tip out of the wing's upwash
+    assert pitot.x_min <= placement.leading_edge_x_m(layout, y) - standoff + 1e-12
+    swept = dataclasses.replace(layout, wing=dataclasses.replace(layout.wing, sweep_deg=10.0))
+    swept_pitot = _by_name(placement.avionics_components(sizing, bom, swept))["pitot"]
+    assert swept_pitot.x_max == pytest.approx(placement.leading_edge_x_m(swept, swept_pitot.center_m[1]))
+    assert swept_pitot.x_max > pitot.x_max  # the swept leading edge is further aft at the pitot's station
     assert pitot.center_m[2] == pytest.approx(layout.wing.z_at(y))
     assert not pitot.is_internal
 
@@ -154,7 +163,8 @@ def test_balance_includes_named_parts(placed_designs: dict[str, Design], tmp_pat
                                     _synthetic_oml(layout, tmp_path / "o.step"))
     items = _by_name(result.mass_items)
     assert all(items[name].mass_kg > 0 for name in NAMED_PARTS)
-    systems = items[placement.SYSTEMS_ITEM].mass_kg
+    systems = items[placement.SYSTEMS_ITEM].mass_kg + items[placement.WIRING_ITEM].mass_kg  # servos apart from wiring
+    assert items[placement.WIRING_ITEM].mass_kg == pytest.approx(sizing.empty_mass_breakdown["wiring"])
     assert systems == pytest.approx(booked_systems_kg(sizing.empty_mass_breakdown, sizing.mtow_kg))
     assert sum(items[n].mass_kg for n in NAMED_PARTS) == pytest.approx(sizing.avionics_mass_kg)  # nothing lumped
     total = cad_packer.sized_airframe_mass_kg(sizing) + sum(c.mass_kg for c in result.components) + systems
@@ -166,7 +176,67 @@ def test_balance_includes_named_parts(placed_designs: dict[str, Design], tmp_pat
 def test_legacy_bom_keeps_the_lumped_tray() -> None:
     _, sizing, bom = saved_kit_design("g1")  # bom.json written before named avionics
     bay = placement.avionics_bay(sizing, bom)
-    assert [m.name for m in bay.members] == ["avionics_tray"] and bay.systems_kg == 0.0
+    assert [m.name for m in bay.members] == ["avionics_tray"] and bay.systems_kg == bay.wiring_kg == 0.0
     assert bay.envelope.mass_kg == pytest.approx(
         sizing.avionics_mass_kg + booked_systems_kg(sizing.empty_mass_breakdown, sizing.mtow_kg))
     assert [p.name for p in placement.avionics_components(sizing, bom, _fitted_layout(sizing, bom))] == ["avionics_tray"]
+
+
+def test_partial_named_avionics_bom_is_refused_readably(placed_designs: dict[str, Design]) -> None:
+    sizing, bom = placed_designs[TRACTOR]
+    partial = bom.model_copy(update={"rc_receiver": None})
+    with pytest.raises(placement.IncompleteAvionicsError, match="missing: rc_receiver"):
+        placement.avionics_bay(sizing, partial)
+
+
+def test_bay_composite_cg_is_where_the_packer_books_it(placed_designs: dict[str, Design]) -> None:
+    sizing, bom = placed_designs[TRACTOR]
+    bay = placement.avionics_bay(sizing, bom)
+    center = (0.5, 0.0, 0.0)
+    items = [m.mass_item() for m in bay.placed(center)] + list(bay.systems_items(center))
+    moment = sum(i.mass_kg * i.cg_m[0] for i in items)
+    assert sum(i.mass_kg for i in items) == pytest.approx(bay.envelope.mass_kg)
+    assert moment / bay.envelope.mass_kg == pytest.approx(center[0] + bay.cg_offset_m)
+
+
+def test_external_avionics_inside_a_surface_count_as_interference(placed_designs: dict[str, Design]) -> None:
+    import build123d as bd
+
+    sizing, bom = placed_designs[TRACTOR]
+    layout = _layout(placed_designs[TRACTOR])
+    parts = _by_name(placement.avionics_components(sizing, bom, layout))
+    gps = parts["gps"]
+    clear = bd.Pos(gps.center_m[0], 0.0, -1.0) * bd.Box(0.1, 0.1, 0.1)  # far below the puck
+    covering = bd.Pos(*gps.center_m) * bd.Box(0.3, 0.3, 0.3)  # e.g. a fin root the bands missed
+    assert placement.external_interference(list(parts.values()), clear) == 0
+    assert placement.external_interference([gps], covering) == 1
+
+
+@pytest.mark.parametrize("case", [TRACTOR, PUSHER])
+def test_kit_openings_stay_clear_of_the_gps_mast_and_pitot(case: str, placed_designs: dict[str, Design]) -> None:
+    """The external avionics change no kit part: the formers and crutch cut nothing for the mast (its foot stands
+    half a gap above the skin) or the pusher's nose pitot (ahead of the nose)."""
+    from src.tools.aero_cad.airfoil_geometry import load_airfoil
+    from src.tools.fabrication.build_kit import build_kit
+    from src.schemas.fabrication import DEFAULT_FABRICATION
+
+    sizing, bom = placed_designs[case]
+    layout = _layout(placed_designs[case])
+    fixed = [components.payload(bom, layout), components.cruise_motor(bom, layout)]
+    airfoil = load_airfoil(layout.airfoil)
+    plain = build_kit(sizing, layout, airfoil, fixed, DEFAULT_FABRICATION)
+    with_avionics = build_kit(sizing, layout, airfoil, [*fixed, *placement.external_avionics(bom, layout)],
+                              DEFAULT_FABRICATION)
+    assert {p.label: round(p.outline.area, 12) for p in plain.parts} == \
+        {p.label: round(p.outline.area, 12) for p in with_avionics.parts}
+
+
+def test_epp_example_kit_builds_on_the_gated_pod(catalog: Path) -> None:
+    """Ruling T4-1: the kit pod grows until every kit check passes, so the user's EPP example (the V-tail pusher)
+    builds its kit (it was refused on the overwrap / payload crutch rails at the slider-fit pod)."""
+    from src.schemas.fabrication import DEFAULT_FABRICATION
+    from tests.cad_helpers import epp_case
+
+    case = epp_case(catalog, "single_boom_vtail_pusher", DEFAULT_FABRICATION)
+    assert case.kit is not None, case.refusal
+    assert case.layout.fuselage_diameter_m > 0.14  # the overwrap needs about 0.145 m at the default station

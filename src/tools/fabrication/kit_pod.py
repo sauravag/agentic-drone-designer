@@ -14,7 +14,7 @@ Group 3+ designs keep the COTS-fit diameter. One diameter flows through the whol
 import dataclasses
 import logging
 import math
-from typing import Final, Optional
+from typing import Callable, Final, Optional
 
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
@@ -31,6 +31,7 @@ from src.tools.aero_cad.layout import (
 )
 from src.tools.fabrication.build_kit import MAX_DOD_GROUP, kit_spar_plan
 from src.tools.fabrication.fuselage_parts import wing_box_floor_m
+from src.tools.fabrication.kit_gate import kit_refusal
 from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, KitUnavailable, plate_loads
 
 logger = logging.getLogger(__name__)
@@ -134,21 +135,67 @@ def _first_feasible(sizing: SizingOutput, bom: SelectedBOM, start_m: float,
     return None
 
 
-def kit_fuselage_diameter_m(sizing: SizingOutput, bom: SelectedBOM,
-                            settings: FabricationSettings = DEFAULT_FABRICATION) -> float:
-    """Pod diameter floor: the COTS-fit diameter, widened for Group 1-2 designs to the smallest pod whose seated
-    battery passes under the wing box (module docstring). Unchanged when already so, for Group 3+, or when no pod
-    up to MAX_POD_GROWTH works (the kit then falls back with a warning)."""
-    base = components.required_fuselage_diameter_m(sizing, bom)
-    start = max(base, sizing.fuselage_diameter_m)
-    if sizing.dod_group > MAX_DOD_GROUP or pod_fits_kit(sizing, bom, start, settings):
+def _slider_fit_diameter_m(sizing: SizingOutput, bom: SelectedBOM, base: float, start: float,
+                           settings: FabricationSettings) -> float:
+    """The smallest pod whose seated sliders open in the formers and whose battery passes under the wing box
+    (`pod_fits_kit`); `base` when `start` already does or no pod up to MAX_POD_GROWTH does."""
+    if pod_fits_kit(sizing, bom, start, settings):
         return base
     bracket = _first_feasible(sizing, bom, start, settings)
     if bracket is None:
         logger.warning("no pod up to %.0f %% wider seats the battery under the wing box", 100 * (MAX_POD_GROWTH - 1))
         return base
-    lo, hi = bracket
+    return _bisect(lambda d: pod_fits_kit(sizing, bom, d, settings), *bracket)
+
+
+def _bisect(passes: Callable[[float], bool], lo: float, hi: float) -> float:
+    """The smallest passing diameter to POD_DIAMETER_TOLERANCE_M, `lo` failing and `hi` passing."""
     while hi - lo > POD_DIAMETER_TOLERANCE_M:
         mid = 0.5 * (lo + hi)
-        lo, hi = (lo, mid) if pod_fits_kit(sizing, bom, mid, settings) else (mid, hi)
+        lo, hi = (lo, mid) if passes(mid) else (mid, hi)
     return hi
+
+
+def _check_name(refusal: str) -> str:
+    """The refusing check (the text before its first colon, e.g. "C-1" or "EPP nose block FB-NOSE"), so the same
+    check refusing with other numbers at another pod counts as the same refusal."""
+    return refusal.split(":", 1)[0]
+
+
+def _kit_gate_diameter_m(sizing: SizingOutput, bom: SelectedBOM, start_m: float, cap_m: float,
+                         settings: FabricationSettings) -> float:
+    """The smallest pod from `start_m` (stepping by POD_GROWTH_STEP up to `cap_m`, then bisecting) at which the kit
+    builds around the fixed parts (`kit_gate.kit_refusal`). When none does, the smallest stepped pod already refused
+    by the check that still refuses at the cap: pod growth cured the rest, so the kit's refusal is the honest,
+    pod-independent one (logged); `start_m` when that check refuses from the start (e.g. a wing-pin overload)."""
+    trail: list[tuple[float, str]] = []
+    previous, d = start_m, start_m
+    while d <= cap_m:
+        refusal: Optional[str] = kit_refusal(sizing, bom, d, settings)
+        if refusal is None:
+            return d if d == start_m else _bisect(lambda m: kit_refusal(sizing, bom, m, settings) is None, previous, d)
+        trail.append((d, refusal))
+        previous, d = d, d * (1.0 + POD_GROWTH_STEP)
+    last = _check_name(trail[-1][1])
+    first = next((m for m, r in trail if all(_check_name(rr) == last for mm, rr in trail if mm >= m)), start_m)
+    logger.warning("no pod up to %.3f m builds the kit; from %.3f m it is refused only by: %s", cap_m, first,
+                   trail[-1][1])
+    return first
+
+
+def kit_fuselage_diameter_m(sizing: SizingOutput, bom: SelectedBOM,
+                            settings: FabricationSettings = DEFAULT_FABRICATION) -> float:
+    """Pod diameter floor: the COTS-fit diameter, widened for Group 1-2 designs to the smallest pod whose seated
+    battery passes under the wing box (module docstring), then on to the smallest pod at which the kit itself builds
+    around the fixed parts (every check the kit build runs: spar insertion, plate webs, payload crutch rails,
+    overwrap..., ruling T4-1), within the same MAX_POD_GROWTH cap over the COTS-fit/sized pod. Unchanged for
+    Group 3+; when no pod within the cap builds the kit, the smallest pod refused only by the check that still refuses
+    at the cap (the slider-fit pod when that check refuses from the start), and the kit refuses with that reason."""
+    base = components.required_fuselage_diameter_m(sizing, bom)
+    if sizing.dod_group > MAX_DOD_GROUP:
+        return base
+    start = max(base, sizing.fuselage_diameter_m)
+    fitted: float = _slider_fit_diameter_m(sizing, bom, base, start, settings)
+    floor: float = max(fitted, start)
+    gated: float = _kit_gate_diameter_m(sizing, bom, floor, start * MAX_POD_GROWTH, settings)
+    return fitted if gated <= floor else gated

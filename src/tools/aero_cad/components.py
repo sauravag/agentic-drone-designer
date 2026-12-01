@@ -9,82 +9,32 @@ on the VTOL booms. Booms are zero-mass obstacles (their mass is in the airframe 
 """
 
 import math
-from dataclasses import dataclass, replace
-from typing import Final, Literal, Sequence
+from typing import Final, Sequence
 
 import build123d as bd
 
 from src.schemas.components import SelectedBOM
 from src.schemas.state import SizingOutput
-from src.tools.aero_cad import mass_properties as mp
 from src.tools.aero_cad.layout import CONSTANT_SECTION_FRACTION, AircraftLayout, fuselage_radius_at
+from src.tools.aero_cad.placed import (  # noqa: F401  (re-exported: callers import these from here)
+    COMPONENT_GAP_M,
+    NOSE_BAY_START_FRACTION,
+    Kind,
+    PlacedComponent,
+    overlap_volume_m3,
+    payload,
+)
+from src.tools.electrical.placement import avionics_bay
 from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION, lift_unit_mass_kg
 
 FUEL_DENSITY_KG_M3: Final[float] = 720.0  # gasoline / avgas
 TANK_ULLAGE_FACTOR: Final[float] = 1.10
 TANK_DIAMETER_FRACTION: Final[float] = 0.80  # conformal tank, of fuselage diameter
-AVIONICS_TRAY_DENSITY_KG_M3: Final[float] = 400.0  # the lumped tray of a pre-avionics BOM (placement.legacy_tray)
-AVIONICS_TRAY_ASPECT: Final[tuple[float, float, float]] = (2.0, 1.5, 1.0)  # lx : ly : lz
-NOSE_BAY_START_FRACTION: Final[float] = 0.04  # gimbal bay starts this far aft of the nose
-COMPONENT_GAP_M: Final[float] = 0.01
 RADIAL_FIT_MARGIN: Final[float] = 0.90  # usable fraction of the local skin radius (frames, skin, wiring)
 COLLISION_VOLUME_TOL_M3: Final[float] = 1e-12
 CONTAINMENT_TOL_FRACTION: Final[float] = 0.01  # of part volume allowed outside the OML (boolean noise)
 
-Kind = Literal["box", "cylinder"]
-
-
-@dataclass(frozen=True)
-class PlacedComponent:
-    name: str
-    kind: Kind  # cylinders lie along x: size = (length, diameter, diameter)
-    mass_kg: float
-    size_m: tuple[float, float, float]
-    center_m: tuple[float, float, float]
-    is_internal: bool = True  # must sit inside the fuselage skin
-
-    @property
-    def x_min(self) -> float:
-        return self.center_m[0] - self.size_m[0] / 2
-
-    @property
-    def x_max(self) -> float:
-        return self.center_m[0] + self.size_m[0] / 2
-
-    @property
-    def radial_extent_m(self) -> float:
-        """Largest distance from the fuselage axis to any point of the part's cross-section."""
-        _, ly, lz = self.size_m
-        offset: float = math.hypot(self.center_m[1], self.center_m[2])
-        return offset + (ly / 2 if self.kind == "cylinder" else math.hypot(ly, lz) / 2)
-
-    def at_x(self, x_center: float) -> "PlacedComponent":
-        return replace(self, center_m=(x_center, self.center_m[1], self.center_m[2]))
-
-    def solid(self) -> bd.Solid:
-        lx, ly, lz = self.size_m
-        if self.kind == "cylinder":
-            plane = bd.Plane(origin=(self.x_min, self.center_m[1], self.center_m[2]), z_dir=(1, 0, 0))
-            return bd.Solid.make_cylinder(ly / 2, lx, plane)
-        corner = (self.x_min, self.center_m[1] - ly / 2, self.center_m[2] - lz / 2)
-        return bd.Solid.make_box(lx, ly, lz, bd.Plane(origin=corner))
-
-    def mass_item(self) -> mp.MassItem:
-        if self.kind == "cylinder":
-            return mp.cylinder_item(self.name, self.mass_kg, self.center_m, self.size_m[0], self.size_m[1])
-        return mp.box_item(self.name, self.mass_kg, self.center_m, self.size_m)
-
-
 # ------------------------------------------------------------------------------ geometry checks ---
-def overlap_volume_m3(a: bd.Shape, b: bd.Shape) -> float:
-    """Volume of `a ∩ b`. build123d returns a Shape, a ShapeList (possibly empty) or None."""
-    common = a.intersect(b)
-    if common is None:
-        return 0.0
-    shapes = common if isinstance(common, (list, tuple)) else [common]
-    return float(sum(s.volume for s in shapes))
-
-
 def count_collisions(components: Sequence[PlacedComponent], obstacles: Sequence[PlacedComponent] = ()) -> int:
     """Overlapping pairs among components, and between components and structural obstacles
     (touching faces do not count)."""
@@ -114,13 +64,6 @@ def fits_radially(item: PlacedComponent, layout: AircraftLayout) -> bool:
 
 
 # --------------------------------------------------------------------------------------- parts ---
-def payload(bom: SelectedBOM, layout: AircraftLayout) -> PlacedComponent:
-    p = bom.payload
-    x: float = NOSE_BAY_START_FRACTION * layout.fuselage_length_m + p.length_m / 2
-    z: float = -layout.fuselage_diameter_m / 2 + p.height_m / 2  # chin turret: flush with the belly
-    return PlacedComponent("payload", "box", p.mass_kg, (p.length_m, p.width_m, p.height_m), (x, 0.0, z), False)
-
-
 def cruise_motor(bom: SelectedBOM, layout: AircraftLayout) -> PlacedComponent:
     """Cruise motor + propeller + ESC just ahead of the propeller station: a tractor's ahead of the nose bulkhead
     (x = 0), a boom-end pusher's between the boom end and the hub (the mount length leaves room for any catalog
@@ -165,8 +108,6 @@ def vtol_motors(bom: SelectedBOM, layout: AircraftLayout) -> list[PlacedComponen
 def sliders(sizing: SizingOutput, bom: SelectedBOM) -> tuple[PlacedComponent, PlacedComponent]:
     """Battery and the avionics bay's envelope on the fuselage axis (`placement.avionics_bay`: the named boxes, or a
     pre-avionics BOM's lumped tray); the packer solves their x positions."""
-    from src.tools.electrical.placement import avionics_bay  # deferred: placement builds on this module
-
     b = bom.battery
     battery = PlacedComponent("battery", "box", b.mass_kg, (b.length_m, b.width_m, b.height_m), (0.0, 0.0, 0.0))
     return battery, avionics_bay(sizing, bom).envelope
