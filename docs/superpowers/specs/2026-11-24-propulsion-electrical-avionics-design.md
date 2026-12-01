@@ -161,7 +161,7 @@ avionics mass changes tangled) were rejected.
 
 - User decisions (2026-12-01): no separate compass or barometer (inside the Cube Orange+ and ARK PAB); GPS from
   CubePilot Here3 / Here4 (or comparable); airspeed sensor optional (requirement field `airspeed_sensor_fitted`,
-  default True — controller's call; not fitted → no sensor, `ARSPD_USE 0`); datalinks from Doodle Labs SDRs and the
+  default True — the user's decision; not fitted → no sensor, `ARSPD_USE 0`); datalinks from Doodle Labs SDRs and the
   DTC Codan BluSDR family, or comparable.
 
 ### 7.2 Radio links (user: by range)

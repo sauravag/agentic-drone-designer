@@ -27,6 +27,7 @@ FIELD_LABELS: Final[dict[str, str]] = {
     "hand_launch_max_stall_speed_ms": "Hand-launch max stall speed (m/s)",
     "group_constraint": "Group limit", "payload_mass_kg": "Payload mass (kg)", "payload_power_w": "Payload power (W)",
     "endurance_hours": "Endurance (h)", "combat_radius_km": "Combat radius (km)",
+    "ground_antenna_height_m": "Ground antenna height (m)", "airspeed_sensor_fitted": "Airspeed sensor fitted",
     "cruise_speed_ms": "Cruise speed (m/s)", "service_ceiling_m": "Service ceiling (m)",
     "max_stall_speed_ms": "Max stall speed (m/s)", "design_wind_ms": "Design headwind (m/s)",
     "takeoff_altitude_m": "Take-off altitude (m)", "isa_temperature_offset_c": "ISA temperature offset (°C)",
@@ -75,6 +76,8 @@ class RequirementChanges(BaseModel):
     design_wind_ms: Optional[float] = None
     takeoff_altitude_m: Optional[float] = None
     isa_temperature_offset_c: Optional[float] = None
+    ground_antenna_height_m: Optional[float] = None
+    airspeed_sensor_fitted: Optional[bool] = None
     flight_controller: Optional[FlightControllerId] = None
     companion_computer: Optional[bool] = None
     payload_model: Optional[str] = None  # a catalogue payload name or "custom"; checked when the change is applied

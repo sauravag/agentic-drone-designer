@@ -1,0 +1,67 @@
+"""Radio links chosen by rated range and radio horizon (spec 7.2). Nothing here touches a database: callers pass
+catalogue rows (`catalog_rows("telemetry_links")`, `catalog_rows("rc_receivers")`)."""
+import math
+from typing import Final, Iterable
+
+from src.schemas.components import RcReceiver, TelemetryLink
+from src.schemas.requirements import ARK_JETSON_PAB, CUBE_ORANGE_PLUS, OperationalRequirements
+from src.tools.sizing.errors import SizingDivergenceError
+
+LINK_RANGE_MARGIN: Final[float] = 1.25  # rated range must exceed the combat radius by this factor (controller's call)
+RC_LOCAL_RANGE_KM: Final[float] = 2.0  # take-off and landing zone the RC receiver must cover (user decision)
+HORIZON_KM_PER_SQRT_M: Final[float] = 4.12  # 4/3-earth radio horizon, d_km = 4.12 x (sqrt(h_gnd) + sqrt(h_air))
+GROUND_ANTENNA_BOUNDS_M: Final[tuple[float, float]] = (0.5, 30.0)
+RC_PROTOCOLS_BIT_CRSF: Final[int] = 9  # RC_PROTOCOLS bit of CRSF (ELRS receivers talk it)
+# RC_PROTOCOLS bits each flight controller's ArduPilot firmware accepts (both stacks run Plane with CRSF).
+FC_RC_PROTOCOL_BITS: Final[dict[str, frozenset[int]]] = {
+    CUBE_ORANGE_PLUS: frozenset({RC_PROTOCOLS_BIT_CRSF}),
+    ARK_JETSON_PAB: frozenset({RC_PROTOCOLS_BIT_CRSF}),
+}
+
+
+class LinkError(SizingDivergenceError):
+    """No radio link or receiver meets the mission; the message is user-facing."""
+
+
+def radio_horizon_km(ground_m: float, aircraft_m: float) -> float:
+    """Radio horizon in km between a ground antenna and an aircraft, both heights in metres above the ground station."""
+    return HORIZON_KM_PER_SQRT_M * (math.sqrt(ground_m) + math.sqrt(aircraft_m))
+
+
+def _check_horizon(req: OperationalRequirements) -> None:
+    aircraft_m = req.service_ceiling_m - req.takeoff_altitude_m
+    horizon = radio_horizon_km(req.ground_antenna_height_m, aircraft_m)
+    if req.combat_radius_km > horizon:
+        raise LinkError(f"The {req.combat_radius_km:g} km combat radius is beyond the radio horizon of {horizon:.1f} km "
+                        f"(ground antenna {req.ground_antenna_height_m:g} m, aircraft {aircraft_m:g} m above the "
+                        f"ground station): raise the ground antenna, raise the service ceiling or shorten the radius")
+
+
+def _lightest(parts: Iterable) -> object:
+    return min(parts, key=lambda p: (p.mass_kg, p.power_w if p.power_w is not None else math.inf, p.name))
+
+
+def select_telemetry(req: OperationalRequirements, links: Iterable[TelemetryLink]) -> TelemetryLink:
+    """The lightest link rated for LINK_RANGE_MARGIN x the combat radius (ties: lower power, then name)."""
+    _check_horizon(req)
+    needed_km = LINK_RANGE_MARGIN * req.combat_radius_km
+    candidates = list(links)
+    adequate = [link for link in candidates if link.rated_range_km >= needed_km]
+    if not adequate:
+        best = max(candidates, key=lambda link: link.rated_range_km, default=None)
+        best_text = f"{best.name} ({best.rated_range_km:g} km)" if best else "none in the catalogue"
+        raise LinkError(f"The {req.combat_radius_km:g} km combat radius needs a datalink rated for {needed_km:g} km "
+                        f"({LINK_RANGE_MARGIN:g} x the radius); the best available is {best_text}")
+    return _lightest(adequate)  # type: ignore[return-value]
+
+
+def select_receiver(receivers: Iterable[RcReceiver], flight_controller: str) -> RcReceiver:
+    """The lightest RC receiver the flight controller supports and that covers the local zone. A receiver without a
+    rated range cannot be shown to cover it, so it is not eligible."""
+    bits = FC_RC_PROTOCOL_BITS.get(flight_controller, frozenset())
+    eligible = [r for r in receivers if r.rc_protocols_bit in bits
+                and r.rated_range_km is not None and r.rated_range_km >= RC_LOCAL_RANGE_KM]
+    if not eligible:
+        raise LinkError(f"No RC receiver with a rated range of at least {RC_LOCAL_RANGE_KM:g} km (the take-off and "
+                        f"landing zone) that the {flight_controller} flight controller supports")
+    return _lightest(eligible)  # type: ignore[return-value]

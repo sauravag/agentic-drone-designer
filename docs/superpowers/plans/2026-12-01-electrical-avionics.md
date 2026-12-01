@@ -44,7 +44,7 @@ gauges, wiring mass and `electrical/connections.csv`.
 - User decisions (2026-12-01): no separate compass or barometer — both are inside the Cube Orange+ and the ARK PAB
   (the GPS unit's own compass may be used as a second compass but is not required); GPS from CubePilot **Here3 /
   Here4** (or comparable); airspeed sensor **optional** — new requirement field `airspeed_sensor_fitted: bool = True`
-  (controller's call on the default: keeps today's flight-control/SITL behaviour); not fitted → no sensor part and
+  (default fitted by the user's decision: keeps today's flight-control/SITL behaviour); not fitted → no sensor part and
   `ARSPD_USE 0`; datalinks from **Doodle Labs SDRs** and the **DTC Codan BluSDR family**
   (https://www.dtccodan.com/products/the-blusdr-family/), or comparable, still chosen by range.
 - Plan rulings: (A1) avionics are selected inside sizing (they feed MTOW and hotel power) via `catalog_rows` (no DB);

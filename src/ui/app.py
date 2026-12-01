@@ -201,6 +201,8 @@ def _avionics_inputs() -> None:
         st.checkbox(label, value=st.session_state["companion_computer"], key=COMPANION_CUBE_KEY,
                     on_change=_store_companion, help="Jetson Orin NX on its own carrier board (see Avionics "
                                                      "in Design assumptions for its mass and power).")
+    st.checkbox(presenters.FIELD_LABELS["airspeed_sensor_fitted"], key="airspeed_sensor_fitted",
+                help="Untick for a design flown without an airspeed sensor (no sensor part, ARSPD_USE 0).")
     st.caption("A description sets its own avionics.")
 
 
