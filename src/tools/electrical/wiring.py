@@ -2,7 +2,8 @@
 and masses are `run_set`'s (shared with sizing's estimate); this module supplies the packed end positions, books the
 runs in the packer and writes `electrical/connections.csv` and the build sheet's "Electrical" section.
 
-End positions: each placed part's centre; the HV distribution node at the battery's forward face; the DC-DC (HV,
+End positions: each placed part's centre; the distribution node (or builder-supplied current sensor) at the
+battery's forward face; the DC-DC (HV,
 builder-supplied, not a solid) beside the power module; the servos (not solids) at their layout stations. Routes are
 rectilinear: along the fuselage axis (x), then spanwise (y: the wing or out to a boom), then z. No slack or service
 loop is added (none is sourced).
@@ -21,7 +22,8 @@ from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import COMPONENT_GAP_M, PlacedComponent
 from src.tools.electrical import placement
 from src.tools.electrical.ampacity import awg_text
-from src.tools.electrical.run_set import (AILERON_SERVO_SPAN_FRACTION, AILERON_SERVOS, BATTERY, DC_DC, DISTRIBUTION,
+from src.tools.electrical.run_set import (AILERON_SERVO_SPAN_FRACTION, AILERON_SERVOS, BATTERY, CURRENT_SENSOR, DC_DC,
+                                          DISTRIBUTION,
                                           POWER_MODULE, RunInputs, Vec3, WireRun, servo_names, wire_runs)
 from src.tools.fabrication.wing_parts import SERVO_CHORD_FRACTION
 
@@ -60,7 +62,7 @@ def _positions(components: Sequence[PlacedComponent], layout: AircraftLayout) ->
     battery = by_name.get(BATTERY)
     if battery is not None:
         x, y, z = battery.center_m
-        positions[DISTRIBUTION] = (battery.x_min - COMPONENT_GAP_M / 2.0, y, z)
+        positions[DISTRIBUTION] = positions[CURRENT_SENSOR] = (battery.x_min - COMPONENT_GAP_M / 2.0, y, z)
     module = by_name.get(POWER_MODULE)
     if module is not None:
         positions[DC_DC] = module.center_m

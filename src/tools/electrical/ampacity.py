@@ -96,7 +96,8 @@ BUNDLE_DERATE: Final[dict[int, float]] = {1: 1.0, 2: 0.825, 3: 0.725, 4: 0.66, 5
 # A pair no single gauge carries is split into up to this many parallel pairs (one bundle: derated by every wire).
 MAX_PARALLEL_PAIRS: Final[int] = 4
 AMPACITY_NOTE: Final[str] = ("ampacity: free-air chassis rating x MIL-W-5088L bundle derate (estimate); transients "
-                             "checked by adiabatic copper heating to the 200 degC insulation rating")
+                             "checked by adiabatic copper heating to the 200 degC insulation rating from a continuous "
+                             "temperature of 40 degC + 60 degC x (I / I_rated)^2 (estimate)")
 
 # HELUKABEL UL 3135 silicone single core: total weight, kg/km (= g/m), and the 12 AWG copper weight.
 SILICONE_KG_PER_KM: Final[dict[int, float]] = {24: 6.3, 22: 9.2, 20: 12.3, 18: 15.5, 16: 21.0, 14: 29.7, 12: 43.2}

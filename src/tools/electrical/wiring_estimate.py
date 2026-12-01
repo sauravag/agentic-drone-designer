@@ -22,7 +22,8 @@ from src.schemas.propulsion import PropulsionMatch
 from src.tools.electrical.ampacity import (  # noqa: F401  (re-exported: the table moved to ampacity)
     AWG_TABLE, PASS0_RUN_CURRENT_A, SIGNAL_AWG, SIGNAL_GAUGE, Gauge, WiringError, gauge_for)
 from src.tools.electrical.run_set import (AILERON_SERVO_SPAN_FRACTION, AILERON_SERVOS, BATTERY, CRUISE_MOTOR, DC_DC,
-                                          DISTRIBUTION, FLIGHT_CONTROLLER, POWER_MODULE, RunInputs, Vec3, WireRun,
+                                          CURRENT_SENSOR, DISTRIBUTION, FLIGHT_CONTROLLER, POWER_MODULE, RunInputs,
+                                          Vec3, WireRun,
                                           bus, pm_inline, servo_names, wire_runs)
 from src.tools.aero_cad.layout import FUSELAGE_PROFILE, NOSE_BAY_START_FRACTION
 from src.tools.sizing.layouts import (ROTOR_CLEARANCE_FRACTION, TAIL_BOOM_START_FRACTION, TRACTOR_PROPELLER, BoomSet,
@@ -33,7 +34,7 @@ POD_CENTRE_FRACTION: Final[float] = 0.5  # the battery / distribution node, frac
 DEFAULT_TAIL_SERVOS: Final[tuple[str, ...]] = ("htail_servo", "vtail_servo")  # a geometry without tail surfaces
 CONSTANT_SECTION: Final[tuple[float, float]] = (FUSELAGE_PROFILE[1][0], FUSELAGE_PROFILE[2][0])  # of the length
 POD_SPREAD_FRACTION: Final[float] = (CONSTANT_SECTION[1] - CONSTANT_SECTION[0]) / 3.0
-NODE_PARTS: Final[tuple[str, ...]] = (BATTERY, DISTRIBUTION, "gps")
+NODE_PARTS: Final[tuple[str, ...]] = (BATTERY, DISTRIBUTION, CURRENT_SENSOR, "gps")
 BAY_PARTS: Final[tuple[str, ...]] = (FLIGHT_CONTROLLER, "rc_receiver", "telemetry", "companion_computer", DC_DC,
                                      "generator")
 

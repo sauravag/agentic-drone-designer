@@ -511,6 +511,10 @@ def _wired_sliders(inputs: _SliderInputs, airframe: _Airframe, settings: Fabrica
         sliders = moved
         if shift < WIRING_RESOLVE_TOL_M:
             break
+    else:
+        logger.warning("routed-wiring re-solve stopped at its cap of %d passes without converging (last slider "
+                       "shift %.4f m > %.4f m): the static margin carries the last solve", WIRING_RESOLVE_MAX_PASSES,
+                       shift, WIRING_RESOLVE_TOL_M)
     return _expanded(groups, sliders)
 
 

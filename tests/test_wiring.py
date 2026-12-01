@@ -151,7 +151,7 @@ def test_sizing_refuses_what_routing_refuses(wired: dict[str, Design]) -> None:
     geometry = WiringGeometry(1.0, 1.0, 0.8, 0.5, 0.0, 0)
     big_battery = match.model_copy(update={"operating_points": tuple(
         p.model_copy(update={"electrical_power_w": p.electrical_power_w * 60.0}) for p in match.operating_points)})
-    with pytest.raises(ampacity.WiringError, match="battery -> power"):
+    with pytest.raises(ampacity.WiringError, match="battery -> "):
         estimated_wiring_kg(geometry, big_battery, sizing.avionics_set)
     assert estimated_wiring_kg(geometry, big_battery, sizing.avionics_set, strict=False) > 0  # intermediate pass
     hv = match.model_copy(update={"series": 200})
@@ -338,3 +338,70 @@ def test_routed_vs_sizing_wiring_within_tolerance(wired: dict[str, Design],
         if case in balanced:
             assert balanced[case].is_balanced
             _within(f"{case} balanced", estimate, balanced[case].wiring)
+
+
+# ---------------------------------------------------------------------------------------- fix round 3 ---
+def test_parallel_pairs_when_no_single_gauge_carries_the_run() -> None:
+    run = run_set.size_run(_load(600.0, 600.0, volts=50.0), _path(0.3))
+    pairs = run.conductors // 2
+    top = ampacity.AWG_TABLE[-1]
+    assert ampacity.derated_ampacity_a(top, 2) < 600.0 and pairs > 1  # one pair of 4/0 cannot carry it
+    assert f"{pairs} parallel pairs" in run.note and "builder supplies" in run.connector
+    gauge = ampacity.GAUGE_BY_AWG[run.gauge_awg]
+    assert pairs * ampacity.derated_ampacity_a(gauge, run.conductors) >= 600.0  # derated by every wire in the bundle
+    assert run.mass_kg == pytest.approx(run.length_m * run.conductors * gauge.mass_kg_per_m)
+
+
+def test_signal_gauge_mass_is_labelled_an_upper_bound(packed: dict[str, cad_packer.PackingResult]) -> None:
+    thin = [r for r in packed["g1"].wiring if r.gauge_awg == ampacity.SIGNAL_AWG]
+    assert thin and all(run_set.UPPER_BOUND_NOTE in r.note and run_set.ESTIMATE_NOTE not in r.note for r in thin)
+    assert all("40 degC + 60 degC" in r.note for r in packed["g1"].wiring if r.kind != "signal")
+
+
+def _with_module(aset, **update: float):
+    return aset.model_copy(update={"power_module": aset.power_module.model_copy(update=update)})
+
+
+def _estimate_runs(sizing: SizingOutput, aset) -> tuple[run_set.WireRun, ...]:
+    from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_runs  # noqa: PLC0415
+
+    return estimated_runs(WiringGeometry(1.0, 1.0, 0.8, 0.5, 0.0, 0), sizing.propulsion_match, aset, 5.0)
+
+
+def test_low_voltage_pack_over_the_module_rating_is_not_labelled_hv(wired: dict[str, Design]) -> None:
+    sizing, _ = wired["g1"]
+    pack = run_set.bus(sizing.propulsion_match)
+    assert not pack.is_hv
+    runs = _estimate_runs(sizing, _with_module(sizing.avionics_set, max_voltage_v=pack.charged_v / 2))
+    lead = next(r for r in runs if r.from_part == "battery")
+    assert lead.to_part == run_set.DISTRIBUTION and "HV" not in lead.note
+    assert "no COTS power module covers" in lead.note and "builder-supplied" in lead.note
+    assert all("HV" not in r.connector for r in runs)
+
+
+def test_battery_current_over_every_module_gets_a_builder_current_sensor(wired: dict[str, Design]) -> None:
+    """T5-12: the in-line module never carries current above its rating; a builder-supplied sensor takes the lead."""
+    sizing, _ = wired["g1"]
+    small = _with_module(sizing.avionics_set, max_current_a=5.0)
+    runs = _estimate_runs(sizing, small)
+    lead = next(r for r in runs if r.from_part == "battery")
+    assert lead.to_part == run_set.CURRENT_SENSOR and lead.current_a > 5.0
+    assert "builder-supplied current sensor >=" in lead.note and "hall-effect" in lead.note
+    module = [r for r in runs if run_set.POWER_MODULE in (r.from_part, r.to_part) and r.current_a is not None]
+    assert module and all(r.current_a <= 5.0 for r in module)
+    assert any(r.from_part == run_set.CURRENT_SENSOR and r.to_part == run_set.POWER_MODULE for r in runs)
+    normal = next(r for r in _estimate_runs(sizing, sizing.avionics_set) if r.from_part == "battery")
+    assert normal.to_part == run_set.POWER_MODULE  # within the rating it stays in-line
+
+
+def test_resolve_cap_without_convergence_is_warned(wired: dict[str, Design], tmp_path: Path,
+                                                   monkeypatch: pytest.MonkeyPatch,
+                                                   caplog: pytest.LogCaptureFixture) -> None:
+    _no_kit(monkeypatch)
+    monkeypatch.setattr(cad_packer, "WIRING_RESOLVE_TOL_M", -1.0)  # never converges
+    sizing, bom = wired["g1"]
+    layout = _layout(wired["g1"])
+    with caplog.at_level("WARNING", logger=cad_packer.logger.name):
+        cad_packer.pack_layout(sizing, bom, _synthetic_aero(layout), layout,
+                               _synthetic_oml(layout, tmp_path / "o.step"))
+    assert any("without converging" in r.getMessage() for r in caplog.records)

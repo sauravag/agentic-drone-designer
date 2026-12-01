@@ -34,7 +34,7 @@ from src.tools.database.seed_data import catalog_rows
 from src.tools.electrical.ampacity import (AMPACITY_NOTE, AWG_TABLE, CONTINUOUS_DROP_LIMIT, HV_MIN_AWG,
                                            MAX_PARALLEL_PAIRS, PASS0_RUN_CURRENT_A, PEAK_DROP_LIMIT, SELV_LIMIT_V,
                                            SIGNAL_GAUGE, Gauge, WiringError, check_insulation, connector_for, derated_ampacity_a,
-                                           mass_is_estimate, transient_ok)
+                                           THINNEST_LISTED_AWG, mass_is_estimate, transient_ok)
 from src.tools.electrical.avionics_set import PASS0_BUS_VOLTAGE_V, generator_share_w
 from src.tools.propulsion.match_search import ESC_BURST_DURATION_S
 from src.tools.sizing.propulsion_loop import HOVER_PEAK_POINT
@@ -65,16 +65,28 @@ PM_CABLE: Final[str] = "power-module cable (supplied with the module)"
 INLINE_NOTE: Final[str] = "power module in-line at the battery (the distribution node)"
 HV_NODE_NOTE: Final[str] = ("distribution node at the battery; no power module on the HV bus - HV voltage/current "
                             "sensing builder-supplied, price not found (R2)")
-DC_DC_NOTE: Final[str] = ("DC-DC converter HV -> LV avionics bus, builder supplies, rated >= {voltage:.0f} V in, "
+# A pack within SELV but above every catalogue module's voltage (ruling R2's case, not an HV bus).
+OVER_VOLTAGE_NODE_NOTE: Final[str] = ("distribution node at the battery; no COTS power module covers the "
+                                      "{voltage:.1f} V pack - voltage/current sensing builder-supplied, price not "
+                                      "found (R2)")
+# Ruling T5-12: no catalogue module carries the battery current (T3-8): a builder-supplied sensor takes the lead.
+SENSOR_NOTE: Final[str] = ("builder-supplied current sensor >= {current:.0f} A (e.g. hall-effect), price not found "
+                           "(T3-8); the power module stays for voltage sensing and the avionics supply only")
+CURRENT_SENSOR: Final[str] = "current_sensor"
+DC_DC_NOTE: Final[str] = ("DC-DC converter pack -> LV avionics bus, builder supplies, rated >= {voltage:.0f} V in, "
                           "price not found; mounted beside the power module")
 LV_BUS_NOTE: Final[str] = "LV avionics bus {voltage:.1f} V (estimate: builder sets the DC-DC output)"
 ESC_NOTE: Final[str] = "DC pair to the ESC mounted at the motor"
 PM_FC_NOTE: Final[str] = "controller supply and battery voltage/current sense"
-PM_FC_HV_NOTE: Final[str] = "controller supply and LV-bus sense (HV pack sensing builder-supplied, R2)"
+PM_FC_HV_NOTE: Final[str] = "controller supply and LV-bus sense (pack sensing builder-supplied, R2)"
+PM_FC_SENSOR_NOTE: Final[str] = ("controller supply and battery voltage sense (battery current: the builder-supplied "
+                                 "sensor, T5-12)")
+MODULE_FEED_NOTE: Final[str] = "avionics and payload supply through the power module (within its rating, T5-12)"
 ESC_SIGNAL_NOTE: Final[str] = "ESC signal lead: signal only (the ESC is powered from its DC feed)"
 SERVO_NOTE: Final[str] = "servo not yet named (control-hardware phase)"
 DATA_NOTE: Final[str] = "data only (fed from the bus)"
 ESTIMATE_NOTE: Final[str] = "mass per metre is an estimate (no datasheet row for this gauge)"
+UPPER_BOUND_NOTE: Final[str] = "mass per metre is an upper bound (24 AWG figure; no 26 AWG datasheet row found)"
 PASS0_NOTE: Final[str] = "pass-0 estimate (no matched set)"
 PARALLEL_NOTE: Final[str] = "{pairs} parallel pairs (no single gauge carries the run)"
 
@@ -154,8 +166,20 @@ def pm_inline(pack: Bus, avionics: AvionicsSet) -> bool:
     return pack.charged_v <= avionics.power_module.max_voltage_v
 
 
-def node_name(pack: Bus, avionics: AvionicsSet) -> str:
-    return POWER_MODULE if pm_inline(pack, avionics) else DISTRIBUTION
+def node_name(pack: Bus, avionics: AvionicsSet, battery_a: float = 0.0) -> str:
+    """The distribution node at the battery: the in-line power module; a builder-supplied current sensor when no
+    catalogue module carries the battery current (T5-12); a plain node on a pack above the module's voltage."""
+    if not pm_inline(pack, avionics):
+        return DISTRIBUTION
+    return CURRENT_SENSOR if battery_a > avionics.power_module.max_current_a else POWER_MODULE
+
+
+def _node_note(node: str, pack: Bus, battery_a: float) -> str:
+    if node == POWER_MODULE:
+        return INLINE_NOTE
+    if node == CURRENT_SENSOR:
+        return SENSOR_NOTE.format(current=battery_a)
+    return HV_NODE_NOTE if pack.is_hv else OVER_VOLTAGE_NODE_NOTE.format(voltage=pack.charged_v)
 
 
 def servo_names(name: str, control: str, is_symmetric: bool) -> tuple[str, ...]:
@@ -216,14 +240,17 @@ def _battery_currents(inputs: RunInputs, pack: Bus, generator_w: float) -> Curre
     return _split([(max(w + hotel - generator_w, 0.0) / pack.loaded_v, transient[k]) for k, w in totals.items()])
 
 
-def _power_loads(inputs: RunInputs, pack: Bus, node: str) -> list[Load]:
+def _generator_w(inputs: RunInputs) -> float:
+    hotel: float = inputs.avionics.power_w + inputs.payload_power_w
+    return generator_share_w(inputs.match, hotel) if inputs.is_hybrid and inputs.match is not None else 0.0
+
+
+def _power_loads(inputs: RunInputs, pack: Bus, node: str, battery: Currents) -> list[Load]:
     """Battery lead, ESC feeds and a hybrid's generator lead, each a +/- pair."""
     match = inputs.match
-    hotel: float = inputs.avionics.power_w + inputs.payload_power_w
-    generator_w: float = generator_share_w(match, hotel) if inputs.is_hybrid and match is not None else 0.0
-    note: str = INLINE_NOTE if node == POWER_MODULE else HV_NODE_NOTE
-    loads = [(BATTERY, node, _battery_currents(inputs, pack, generator_w),
-              note if match else f"{note}; {PASS0_NOTE}"),
+    generator_w: float = _generator_w(inputs)
+    note: str = _node_note(node, pack, battery.continuous)
+    loads = [(BATTERY, node, battery, note if match else f"{note}; {PASS0_NOTE}"),
              (node, CRUISE_MOTOR, _role_currents(match, "cruise", pack), ESC_NOTE),
              *((node, name, _role_currents(match, "lift", pack), ESC_NOTE) for name in inputs.lift_names)]
     if generator_w > 0.0:
@@ -248,9 +275,12 @@ def _feed_loads(inputs: RunInputs, pack: Bus, node: str, draw: Mapping[str, floa
     """The bus-fed loads: from the in-line module at the pack voltage, or (HV) through the DC-DC and the module on
     the LV avionics bus."""
     fed = _bus_fed(inputs, draw)
-    if node == POWER_MODULE:
-        return [_feed(POWER_MODULE, part, w, pack.charged_v, pack.loaded_v) for part, w in fed]
+    module_feeds = [_feed(POWER_MODULE, part, w, pack.charged_v, pack.loaded_v) for part, w in fed]
     lv_w: float = inputs.avionics.power_w + inputs.payload_power_w
+    if node == POWER_MODULE:
+        return module_feeds
+    if node == CURRENT_SENSOR:  # the module carries only the avionics and payload supply (T5-12)
+        return [_feed(node, POWER_MODULE, lv_w, pack.charged_v, pack.loaded_v, MODULE_FEED_NOTE), *module_feeds]
     lv_v, lv_note = LV_AVIONICS_BUS_V, LV_BUS_NOTE.format(voltage=LV_AVIONICS_BUS_V)
     return [_feed(node, DC_DC, lv_w, pack.charged_v, pack.loaded_v, DC_DC_NOTE.format(voltage=pack.charged_v)),
             _feed(DC_DC, POWER_MODULE, lv_w, lv_v, lv_v, lv_note),
@@ -266,8 +296,9 @@ def _signal_loads(inputs: RunInputs, node: str, draw: Mapping[str, float]) -> li
     def lead(to: str, amps: Optional[float], kind: ConnectorKind, conductors: int, note: str = "") -> Load:
         return Load(FLIGHT_CONTROLLER, to, "signal", v, v, amps, amps, conductors, kind, note)
 
+    pm_note: str = {POWER_MODULE: PM_FC_NOTE, CURRENT_SENSOR: PM_FC_SENSOR_NOTE}.get(node, PM_FC_HV_NOTE)
     return [Load(POWER_MODULE, FLIGHT_CONTROLLER, "signal", v, v, fc_a, fc_a, CONDUCTORS_PER_HARNESS, "pm_cable",
-                 PM_FC_NOTE if node == POWER_MODULE else PM_FC_HV_NOTE),
+                 pm_note),
             *(lead(part, amps, "jst_gh", CONDUCTORS_PER_HARNESS) for part, amps in rail),
             *(lead(part, None, "jst_gh", CONDUCTORS_PER_HARNESS, DATA_NOTE) for part, _ in _bus_fed(inputs, draw)),
             *(lead(name, None, "servo", CONDUCTORS_PER_SERVO_LEAD, ESC_SIGNAL_NOTE)
@@ -281,9 +312,10 @@ def run_loads(inputs: RunInputs, strict: bool = True) -> tuple[Bus, tuple[Load, 
     pack = bus(inputs.match)
     if strict:
         check_insulation(pack.charged_v)
-    node = node_name(pack, inputs.avionics)
+    battery = _battery_currents(inputs, pack, _generator_w(inputs))
+    node = node_name(pack, inputs.avionics, battery.continuous)
     draw = {line.role: line.power_w for line in inputs.avionics.power_lines()}
-    return pack, (*_power_loads(inputs, pack, node), *_feed_loads(inputs, pack, node, draw),
+    return pack, (*_power_loads(inputs, pack, node, battery), *_feed_loads(inputs, pack, node, draw),
                   *_signal_loads(inputs, node, draw))
 
 
@@ -335,6 +367,12 @@ def _gauge(load: Load, length_m: float, min_awg: Optional[int], strict: bool) ->
         "voltage")
 
 
+def _mass_note(gauge: Gauge) -> str:
+    if not mass_is_estimate(gauge):
+        return ""
+    return UPPER_BOUND_NOTE if gauge.awg > THINNEST_LISTED_AWG else ESTIMATE_NOTE
+
+
 def size_run(load: Load, path: Sequence[Vec3], strict: bool = True) -> WireRun:
     """The load on its route: length, gauge, connector, mass, drop."""
     length: float = sum(sum(abs(p - q) for p, q in zip(s, e)) for s, e in zip(path, path[1:]))
@@ -342,7 +380,7 @@ def size_run(load: Load, path: Sequence[Vec3], strict: bool = True) -> WireRun:
     gauge, parallel = _gauge(load, length, min_awg, strict)
     notes = [n for n in (load.note, PARALLEL_NOTE.format(pairs=parallel) if parallel > 1 else "",
                          AMPACITY_NOTE if load.kind != "signal" else "",
-                         ESTIMATE_NOTE if mass_is_estimate(gauge) else "") if n]
+                         _mass_note(gauge)) if n]
     drop: Optional[float] = (None if load.current_a is None
                              else 100.0 * _drop(load, gauge, length, load.current_a, parallel))
     conductors: int = load.conductors * parallel
