@@ -112,3 +112,25 @@ Notes:
 3. Supply power is None for GPS, receivers and power modules, and for four airspeed sensors; Task 2/3 need a rule for it.
 4. No heated pitot product found; MS5525 data not read.
 5. Several retailer and vendor pages refused fetching (403/429); figures that rested only on search summaries were dropped.
+
+## Wiring and connectors (phase 2, task 5; retrieved 2026-12-01)
+Used by `src/tools/electrical/ampacity.py` (routed wiring, `electrical/connections.csv`).
+
+| Figure | Value | Source |
+|---|---|---|
+| Ampacity per AWG | PowerStream "chassis wiring" column (single conductor in free air), 26 AWG 2.2 A ... 4/0 380 A (table unchanged from the sizing estimate) | https://www.powerstream.com/Wire_Size.htm |
+| Silicone wire mass per metre | 24/22/20/18/16/14/12 AWG: 6.3/9.2/12.3/15.5/21.0/29.7/43.2 g/m total (12 AWG copper 32.6 g/m); UL (AWM) 600 V, 200 degC | HELUKABEL single core UL Style 3135 datasheet (06.09.2021, text read from the PDF): https://assets-cdn.helukabel.com/suppliers/Helukabel/documents/db/HELUKABEL_M47021_EN_GB.pdf |
+| XT60 / XT90 / AS150 / AS300 continuous (burst 1 min) | 30 A (60) on 12 AWG / 45 A (90) on 10 AWG / 75 A (150) on 8 AWG / 150 A (300) on 6 AWG; 4 h, temperature rise < 60 degC | Holybro "Connector & Wire Rating", citing the genuine AMASS table: https://docs.holybro.com/power-module-and-pdb/power-module/connector-and-wire-rating |
+| XT30 continuous (momentary) | 15 A (30 A) on 18 AWG | AMASS data sheets as quoted by Unmanned Tech: https://www.unmannedtechshop.co.uk/blogs/knowledge-base/fpv-drone-battery-connector-guide-xt30-xt60-xt90-ratings |
+| HV threshold | 60 V DC (voltage class A); above it touch-protected connectors | ISO 6469-3 voltage classes (standard, not fetched) |
+| Peripheral rail / harness connector | 5 V, JST-GH | Pixhawk Connector Standard DS-009 (https://github.com/pixhawk/Pixhawk-Standards) |
+
+Estimates and limits (labelled in the code and in the table's `note` column):
+1. Gauges heavier than 12 AWG have no row in the HELUKABEL sheet: copper x 43.2/32.6 (the 12 AWG total-to-copper ratio).
+2. 26 AWG (the signal gauge) has no row: the 24 AWG figure (6.3 g/m per conductor) is used as an upper bound. No sourced
+   g/m for thin hobby silicone or JST-GH harness wire was found (Turnigy/HobbyKing and Digi-Key listings give diameters,
+   not mass). This upper bound is most of the gap between routed and estimated wiring on Group 1 designs.
+3. AMASS listings give XT30/XT60/XT90 a 500 V DC rating (secondary listings only, e.g. TME/LCSC; the AMASS catalogue PDF
+   was not readable). The rule does not rely on it: above 60 V the table names a builder-supplied, touch-protected
+   connector with the bus voltage and current ("price not found") instead of an XT/AS part.
+4. No sourced servo current: servo leads carry no current in the table (servos stay in the systems allowance).

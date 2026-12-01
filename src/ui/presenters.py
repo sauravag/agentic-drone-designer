@@ -15,6 +15,7 @@ from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.propulsion import OperatingPoint, PropulsionMatch
+from src.schemas.electrical_files import ELECTRICAL_DOWNLOADS, ELECTRICAL_SUBDIR
 from src.schemas.kit_files import KIT_DOWNLOADS, KIT_SUBDIR, SHEET_GLOB, SHEETS_DIR, stock_slug
 from src.schemas.payload_catalog import payload_display_name
 from src.schemas.requirements import (ARK_JETSON_PAB, CUBE_ORANGE_PLUS, GROUND_ANTENNA_MAX_M, GROUND_ANTENNA_MIN_M,
@@ -74,7 +75,8 @@ NUMBER_FIELDS: Final[dict[str, tuple[tuple[str, float, float, float, str], ...]]
                     ("hand_launch_max_stall_speed_ms", 4.0, MAX_HAND_LAUNCH_STALL_CAP_MS, 0.1, "%.2f")),
 }
 HAND_LIMIT_FORM_TOLERANCE: Final[float] = 0.005  # a typed 8.33 is the default 8.3333 (the box shows two decimals)
-DOWNLOAD_SUFFIXES: Final[frozenset[str]] = frozenset({".json", ".step", ".vsp3", ".param", ".md", ".pdf", ".xml"})
+DOWNLOAD_SUFFIXES: Final[frozenset[str]] = frozenset({".json", ".step", ".vsp3", ".param", ".md", ".pdf", ".xml",
+                                                      ".csv"})
 SHEET_STEM_NUMBER: Final[re.Pattern[str]] = re.compile(r"-\d+$")
 SECONDS_PER_MINUTE: Final[float] = 60.0
 WORST_PLANT_LABEL: Final[str] = ", worst plant"  # suffix for step rows that hold the worst over the plants
@@ -359,11 +361,18 @@ def _kit_files(kit: Path) -> list[Path]:
     return files
 
 
+def _electrical_files(folder: Path) -> list[Path]:
+    """The connection table from the `electrical` folder (a regular file only, never through a symlink)."""
+    if not _real_folder(folder):
+        return []
+    return [p for p in (folder / name for name in ELECTRICAL_DOWNLOADS) if _is_plain_file_in(p, folder.resolve())]
+
+
 def downloadable_files(out_dir: Path) -> list[Path]:
-    """Regular artifact files directly inside the run folder (no symlinks, no sub-folders), then the kit's build
-    sheet, parts list and DXF sheets from its `kit` folder."""
+    """Regular artifact files directly inside the run folder (no symlinks, no sub-folders), then the connection table
+    from its `electrical` folder and the kit's build sheet, parts list and DXF sheets from its `kit` folder."""
     root: Path = out_dir.resolve()
     if not root.is_dir():  # run folder deleted while the result is still on screen
         return []
     files = sorted(p for p in root.iterdir() if p.suffix in DOWNLOAD_SUFFIXES and _is_plain_file_in(p, root))
-    return [*files, *_kit_files(root / KIT_SUBDIR)]
+    return [*files, *_electrical_files(root / ELECTRICAL_SUBDIR), *_kit_files(root / KIT_SUBDIR)]

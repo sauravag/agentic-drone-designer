@@ -46,6 +46,9 @@ from src.tools.aero_cad.clearance import PropClearance, prop_clearance
 from src.tools.aero_cad.layout import AircraftLayout, PropellerStation
 from src.tools.aero_cad.mesh_export import export_viewer_model
 from src.tools.electrical import placement
+from src.tools.electrical.wiring import (WireRun, electrical_section, routed_wiring, wiring_mass_items,
+                                         write_connections_csv)
+from src.schemas.electrical_files import CONNECTIONS_FILE, ELECTRICAL_SUBDIR
 from src.tools.aero_cad.structure import COMPOSITE_DENSITY_KG_M3, WingStructure, build_wing_structure
 from src.tools.fabrication.build_kit import MAX_DOD_GROUP, build_kit
 from src.tools.fabrication.kit import Kit, KitPart, KitUnavailable, TubePart, with_clearance_notes
@@ -101,6 +104,7 @@ class PackingResult:
     mass_items: tuple[mp.MassItem, ...] = ()  # the items combined into `mass`
     kit_items: tuple[mp.MassItem, ...] = ()  # the kit's own mass items (empty without a kit); exports reuse them
     settings: FabricationSettings = DEFAULT_FABRICATION  # what the kit was built with (its export uses them too)
+    wiring: tuple[WireRun, ...] = ()  # the routed runs booked in `mass_items` (none: the estimate stays booked)
 
     @property
     def interference_count(self) -> int:
@@ -365,18 +369,25 @@ def _sliders(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout,
 
 def _place_sliders(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutput, layout: AircraftLayout,
                    fixed: Sequence[PlacedComponent], airframe: _Airframe, settings: FabricationSettings,
-                   band: StaticMarginBand) -> tuple[PlacedComponent, PlacedComponent]:
+                   band: StaticMarginBand,
+                   wiring: Sequence[mp.MassItem] = ()) -> tuple[PlacedComponent, PlacedComponent]:
     """Solve battery + bay for static margin against `airframe`'s mass, under its rules (kit or shell). Only fixed
-    parts reaching into the pod's cross-section are slot obstacles (a GPS on its mast above the skin is not)."""
-    static_items = [*airframe.items, *(c.mass_item() for c in fixed)]
+    parts reaching into the pod's cross-section are slot obstacles (a GPS on its mast above the skin is not).
+    `wiring`: routed runs held where an earlier solve routed them, replacing the estimate the bay carries."""
+    static_items = [*airframe.items, *(c.mass_item() for c in fixed), *wiring]
     balance = _Balance(sum(i.mass_kg for i in static_items), sum(i.mass_kg * i.cg_m[0] for i in static_items),
                        aero.x_np_m, layout.wing.mac_m, band.target)
     booms = parts.boom_obstacles(layout)
     half: float = layout.fuselage_diameter_m / 2
     on_axis = [c for c in (*fixed, *booms) if abs(c.center_m[1]) < half and c.center_m[2] - c.size_m[2] / 2 < half]
     rules = None if airframe.kit is None else _KitRules(airframe.boxes, settings)
-    offset: float = placement.avionics_bay(sizing, bom).cg_offset_m  # members at their own x (review M4)
-    return _solve_battery_and_tray(*_sliders(sizing, bom, layout, rules), on_axis, balance, layout, rules, offset)
+    bay = placement.avionics_bay(sizing, bom)
+    battery, tray = _sliders(sizing, bom, layout, rules)
+    offset: float = bay.cg_offset_m  # members at their own x (review M4)
+    if wiring:  # the bay without its estimate: the members' moment about the centre is unchanged
+        tray = replace(tray, mass_kg=tray.mass_kg - bay.wiring_kg)
+        offset *= bay.envelope.mass_kg / tray.mass_kg
+    return _solve_battery_and_tray(battery, tray, on_axis, balance, layout, rules, offset)
 
 
 def _with_bom_propeller(layout: AircraftLayout, bom: SelectedBOM) -> AircraftLayout:
@@ -461,14 +472,39 @@ def _pack_parts(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
     fixed = [parts.cruise_motor(bom, layout), parts.payload(bom, layout),
              *parts.hybrid_parts(sizing, bom, layout, aero.x_np_m), *parts.vtol_motors(bom, layout),
              *placement.external_avionics(bom, layout)]
-    bay = placement.avionics_bay(sizing, bom)
     estimate: _Airframe = _airframe(sizing, layout, airfoil, oml, fixed, settings, target_gear)
-    sliders, extra = _expanded(bay, _place_sliders(sizing, bom, aero, layout, fixed, estimate, settings, band))
+    inputs = (sizing, bom, aero, layout, fixed)
+    sliders, extra = _wired_sliders(inputs, estimate, settings, band)
     final = (estimate if estimate.kit is None
              else _airframe(sizing, layout, airfoil, oml, (*fixed, *sliders), settings, target_gear))
     if estimate.kit is not None and final.kit is None:
-        sliders, extra = _expanded(bay, _place_sliders(sizing, bom, aero, layout, fixed, final, settings, band))
+        sliders, extra = _wired_sliders(inputs, final, settings, band)
     return _Packed(final, (*fixed, *sliders), extra)
+
+
+_SliderInputs = tuple[SizingOutput, SelectedBOM, AeroStabilityOutput, AircraftLayout, Sequence[PlacedComponent]]
+
+
+def _wired_sliders(inputs: _SliderInputs, airframe: _Airframe, settings: FabricationSettings,
+                   band: StaticMarginBand) -> tuple[tuple[PlacedComponent, ...], tuple[mp.MassItem, ...]]:
+    """Battery + bay solved with the bay carrying sizing's wiring estimate, then (when the design routes its wiring)
+    re-solved once with the runs routed from that solve held as fixed masses, so the routed wiring's CG is in the
+    balance (ruling A2). The final runs are routed again from the returned positions."""
+    sizing, bom, aero, layout, fixed = inputs
+    bay = placement.avionics_bay(sizing, bom)
+    first = _expanded(bay, _place_sliders(sizing, bom, aero, layout, fixed, airframe, settings, band))
+    runs = routed_wiring(sizing, bom, layout, (*fixed, *first[0]))
+    if not runs:
+        return first
+    return _expanded(bay, _place_sliders(sizing, bom, aero, layout, fixed, airframe, settings, band,
+                                         wiring_mass_items(runs)))
+
+
+def _with_routed_wiring(extra: Sequence[mp.MassItem], runs: Sequence[WireRun]) -> tuple[mp.MassItem, ...]:
+    """The mass booked at the bay with sizing's wiring estimate replaced by the routed runs (ruling A2)."""
+    if not runs:
+        return tuple(extra)
+    return (*(i for i in extra if i.name != placement.WIRING_ITEM), *wiring_mass_items(runs))
 
 
 def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutput, layout: AircraftLayout,
@@ -490,7 +526,8 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
                                               _propeller_disc(layout))
     packed = _pack_parts(sizing, bom, aero, layout, (oml, airfoil, target_gear), settings, band)
     final, components = packed.airframe, packed.components
-    mass_items, gear = _final_mass(sizing, layout, final, components, packed.extra)
+    runs = routed_wiring(sizing, bom, layout, components)
+    mass_items, gear = _final_mass(sizing, layout, final, components, _with_routed_wiring(packed.extra, runs))
     mass = mp.combine(list(mass_items))
     clearance: PropClearance = prop_clearance(layout, gear, sizing.launch_method,
                                               epp_wing=sizing.wing_material == EPP_WING)
@@ -504,7 +541,7 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
         shell_areal_density_kg_m2=final.shell_areal_density_kg_m2, oml=oml, structure=final.structure,
         propeller=layout.propeller, gear=gear, clearance=clearance,
         kit=_noted_kit(final.kit, clearance), kit_warning=final.kit_warning, mass_items=mass_items, settings=settings,
-        kit_items=final.kit_items,
+        kit_items=final.kit_items, wiring=runs,
     )
     if not result.is_balanced:
         logger.warning("packing unbalanced: SM %.3f (band %.2f-%.2f), %d collisions, %d skin interferences",
@@ -550,11 +587,22 @@ def _export_kit_files(result: PackingResult, out_dir: Path) -> tuple[Optional[Ki
         if result.kit is None:
             remove_kit_files(out_dir)
             return None, None
-        return export_kit(result.kit, result.settings, out_dir, result.kit_items), None
+        return export_kit(result.kit, result.settings, out_dir, result.kit_items,
+                          electrical_section(result.wiring)), None
     except Exception as exc:  # noqa: BLE001 - nesting, DXF or file errors must not fail the run
         warning = f"{prefix}{exc}"
         logger.exception("%s - the run continues", warning)
         return None, warning
+
+
+def _export_connections(result: PackingResult, out_dir: Path) -> Optional[Path]:
+    """`electrical/connections.csv` for every design with routed wiring, kit or not (ruling A3); an earlier run's
+    table is removed when there is none."""
+    path: Path = out_dir / ELECTRICAL_SUBDIR / CONNECTIONS_FILE
+    if not result.wiring:
+        path.unlink(missing_ok=True)
+        return None
+    return write_connections_csv(result.wiring, path)
 
 
 def _kit_warning(*warnings: Optional[str]) -> Optional[str]:
@@ -570,6 +618,7 @@ def export_artifacts(result: PackingResult, oml_vsp3: Path, oml_step: Path, out_
     solids, solids_warning = _kit_solids(result)
     assembly: Path = _export_assembly(result, out_dir / "assembly.step", _structure_solids(result, solids))
     viewer_model: Optional[Path] = export_viewer_model(result, out_dir, solids)
+    connections: Optional[Path] = _export_connections(result, out_dir)
     ixx, iyy, izz, ixz = mp.body_inertia(result.mass)
     return CADArtifacts(
         oml_vsp3_path=str(oml_vsp3), oml_step_path=str(oml_step), assembly_step_path=str(assembly),
@@ -582,6 +631,8 @@ def export_artifacts(result: PackingResult, oml_vsp3: Path, oml_step: Path, out_
         kit_warning=_kit_warning(result.kit_warning, files_warning, solids_warning),
         propeller_x_m=result.propeller.x_m, propeller_z_m=result.propeller.z_m,
         prop_strike=result.clearance.strike_description, needs_folding_prop=result.clearance.needs_folding_prop,
+        connections_path=str(connections) if connections else None,
+        routed_wiring_kg=sum(r.mass_kg for r in result.wiring) if result.wiring else None,
     )
 
 

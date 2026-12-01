@@ -17,6 +17,7 @@ from src.tools.database.matcher import select_bom  # noqa: E402
 from src.tools.database.seed_data import catalog_rows  # noqa: E402
 from src.tools.electrical.avionics_set import airspeed_allowance_kg  # noqa: E402
 from src.tools.electrical import placement  # noqa: E402
+from src.tools.electrical.wiring import WIRING_ITEM_PREFIX  # noqa: E402
 from src.tools.fabrication.kit import KitUnavailable  # noqa: E402
 from src.tools.sizing.mass_model import booked_systems_kg  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
@@ -163,9 +164,13 @@ def test_balance_includes_named_parts(placed_designs: dict[str, Design], tmp_pat
                                     _synthetic_oml(layout, tmp_path / "o.step"))
     items = _by_name(result.mass_items)
     assert all(items[name].mass_kg > 0 for name in NAMED_PARTS)
-    systems = items[placement.SYSTEMS_ITEM].mass_kg + items[placement.WIRING_ITEM].mass_kg  # servos apart from wiring
-    assert items[placement.WIRING_ITEM].mass_kg == pytest.approx(sizing.empty_mass_breakdown["wiring"])
-    assert systems == pytest.approx(booked_systems_kg(sizing.empty_mass_breakdown, sizing.mtow_kg))
+    # Servos apart from wiring; the routed wiring (Task 5) replaces sizing's estimate at the bay.
+    assert placement.WIRING_ITEM not in items
+    routed = sum(i.mass_kg for i in result.mass_items if i.name.startswith(WIRING_ITEM_PREFIX))
+    assert routed == pytest.approx(sum(r.mass_kg for r in result.wiring)) and routed > 0
+    assert items[placement.SYSTEMS_ITEM].mass_kg == pytest.approx(
+        booked_systems_kg(sizing.empty_mass_breakdown, sizing.mtow_kg) - sizing.empty_mass_breakdown["wiring"])
+    systems = items[placement.SYSTEMS_ITEM].mass_kg + routed
     assert sum(items[n].mass_kg for n in NAMED_PARTS) == pytest.approx(sizing.avionics_mass_kg)  # nothing lumped
     total = cad_packer.sized_airframe_mass_kg(sizing) + sum(c.mass_kg for c in result.components) + systems
     assert result.mass.mass_kg == pytest.approx(total, rel=1e-9)

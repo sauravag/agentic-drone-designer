@@ -203,6 +203,11 @@ class CADArtifacts(_Frozen):
     build_sheet_path: Optional[str] = None
     kit_mass_kg: Optional[NonNegative] = None  # packed kit mass (tubes, overwrap, covering, glue); None without a kit
     kit_warning: Optional[str] = None  # why there is no kit, or why its files or solids could not be written
+    # The connection table (electrical/connections.csv, written for every packed design with routed wiring, kit or
+    # not) and the routed wiring mass the packer booked (ruling A2; sizing's estimate is SizingOutput's). None in
+    # records saved before them and for designs without named avionics or a matched set.
+    connections_path: Optional[str] = None
+    routed_wiring_kg: Optional[NonNegative] = None
     # Cruise-propeller hub of the packed layout (structural axes). None in records saved before it existed: those are
     # all nose tractors with the hub at the origin.
     propeller_x_m: Optional[Finite] = None

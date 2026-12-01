@@ -22,6 +22,7 @@ from src.tools.aero_cad.airfoil_geometry import camber_at, load_airfoil, write_s
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
 from src.tools.electrical.avionics_set import airspeed_allowance_kg  # noqa: E402
 from src.tools.electrical.placement import SYSTEMS_ITEM, WIRING_ITEM  # noqa: E402
+from src.tools.electrical.wiring import WIRING_ITEM_PREFIX  # noqa: E402
 from src.tools.fabrication import kit_export  # noqa: E402
 from src.tools.fabrication.kit import (BOOM_MOTOR_WIRING_NOTE, FOLDING_PROP_NOTE, TAIL_CONE_SLOT_NOTE,  # noqa: E402
                                        KitUnavailable)
@@ -325,7 +326,8 @@ def test_as_built_mass_counts_every_part(designs: dict, tmp_path: Path, no_kit: 
     lay = _fitted_layout(sizing, bom)
     result = cad_packer.pack_layout(sizing, bom, _synthetic_aero(lay), lay, _synthetic_oml(lay, tmp_path / "o.step"))
     airframe: float = cad_packer.sized_airframe_mass_kg(sizing)
-    unplaced: float = sum(i.mass_kg for i in result.mass_items if i.name in (SYSTEMS_ITEM, WIRING_ITEM))  # at the bay
+    unplaced: float = sum(i.mass_kg for i in result.mass_items  # at the bay, and the routed wiring (Task 5)
+                          if i.name in (SYSTEMS_ITEM, WIRING_ITEM) or i.name.startswith(WIRING_ITEM_PREFIX))
     assert unplaced > 0
     assert result.mass.mass_kg == pytest.approx(airframe + sum(c.mass_kg for c in result.components) + unplaced,
                                                 rel=1e-9)
