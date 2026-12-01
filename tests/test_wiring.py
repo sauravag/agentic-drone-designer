@@ -86,8 +86,13 @@ def _route_m(a: tuple[float, ...], b: tuple[float, ...]) -> float:
     return sum(abs(p - q) for p, q in zip(a, b))
 
 
-def _load(current: float, peak: float, volts: float = 25.2, conductors: int = 2) -> run_set.Load:
-    return run_set.Load("a", "b", "power", volts, volts, current, peak, conductors, "class")
+def _load(current: float, peak: float, volts: float = 25.2, conductors: int = 2,
+          transients: tuple[float, ...] = ()) -> run_set.Load:
+    return run_set.Load("a", "b", "power", volts, volts, current, peak, conductors, "class", "", transients)
+
+
+def _rating(run: run_set.WireRun) -> float:
+    return ampacity.derated_ampacity_a(ampacity.GAUGE_BY_AWG[run.gauge_awg], run.conductors)
 
 
 def _path(length_m: float) -> tuple[run_set.Vec3, ...]:
@@ -114,8 +119,8 @@ def test_gauge_from_current_and_ampacity() -> None:
 
 def test_gauge_on_continuous_with_peak_rated_wire_drop_and_hv_floor() -> None:
     peak = run_set.size_run(_load(10.0, 25.0), _path(0.1))
-    assert ampacity.derated_ampacity_a(ampacity.GAUGE_BY_AWG[peak.gauge_awg], 2) >= 25.0  # peak checked
     assert peak.connector == "XT30" and peak.gauge_awg <= 18  # XT30 is rated on 18 AWG: the minimum gauge
+    assert run_set.size_run(_load(10.0, 35.0), _path(0.1)).connector == "XT60"  # 35 A peak over XT30's 30 A burst
     xt60 = run_set.size_run(_load(16.0, 16.0), _path(0.1))
     assert xt60.connector == "XT60" and xt60.gauge_awg <= 12
     short, long = run_set.size_run(_load(10.0, 10.0), _path(0.1)), run_set.size_run(_load(10.0, 10.0), _path(5.0))
@@ -152,6 +157,41 @@ def test_sizing_refuses_what_routing_refuses(wired: dict[str, Design]) -> None:
     hv = match.model_copy(update={"series": 200})
     with pytest.raises(ampacity.WiringError, match="insulation"):
         estimated_wiring_kg(geometry, hv, sizing.avionics_set)
+
+
+def test_transient_passes_adiabatically_where_the_continuous_rating_would_fail() -> None:
+    """T5-11: a 130 A transient on a 73 A feed (g3's lift feeds) is checked by adiabatic heating over the burst
+    window, not against the continuous rating."""
+    run = run_set.size_run(_load(73.0, 130.0, volts=50.0, transients=(130.0,)), _path(0.5))
+    gauge = ampacity.GAUGE_BY_AWG[run.gauge_awg]
+    assert _rating(run) >= 73.0 and _rating(run) < 130.0  # the continuous rule alone would need a heavier gauge
+    start = ampacity.continuous_temp_c(gauge, run.conductors, 73.0)
+    rise = ampacity.adiabatic_rise_c(gauge, 130.0, run_set.ESC_BURST_DURATION_S)
+    assert start + rise <= ampacity.WIRE_INSULATION_TEMP_C
+    lean = next(g for g in ampacity.AWG_TABLE if ampacity.derated_ampacity_a(g, 2) >= 73.0)
+    assert run.gauge_awg == lean.awg or not ampacity.transient_ok(lean, 2, 73.0, 130.0, run_set.ESC_BURST_DURATION_S)
+    huge = run_set.size_run(_load(10.0, 400.0, volts=50.0, transients=(400.0,)), _path(0.5))
+    assert huge.gauge_awg < run_set.size_run(_load(10.0, 10.0, volts=50.0), _path(0.5)).gauge_awg  # heating binds
+
+
+def test_sustained_and_too_long_points_use_the_continuous_rating(wired: dict[str, Design]) -> None:
+    """T5-11: a point longer than the ESC burst window (a sustained hover, or a 'peak' lasting too long) is
+    sustained: its current is the continuous current, gauged on the derated rating."""
+    window = run_set.ESC_BURST_DURATION_S
+    assert run_set.is_transient("Hover_Peak", 0.0) and run_set.is_transient("Climb", window)
+    assert not run_set.is_transient("Hover_Peak", window + 1.0)  # too long for the burst rule
+    assert not run_set.is_transient("Hover", 120.0)
+    assert run_set.is_transient("Hover_Peak", None) and not run_set.is_transient("Hover", None)  # legacy records
+    match = wired["g2"][0].propulsion_match
+    long_peak = match.model_copy(update={"operating_points": tuple(
+        p.model_copy(update={"duration_s": window + 1.0}) if p.flight_point == "Hover_Peak" else p
+        for p in match.operating_points)})
+    pack = run_set.bus(match)
+    short, long = run_set._role_currents(match, "lift", pack), run_set._role_currents(long_peak, "lift", pack)
+    assert short.transients and short.continuous < short.peak
+    assert not long.transients and long.continuous == pytest.approx(long.peak)  # now gauged on the continuous rating
+    sustained = run_set.size_run(_load(130.0, 130.0, volts=50.0), _path(0.5))
+    assert _rating(sustained) >= 130.0
 
 
 # ----------------------------------------------------------------------------------------- routes ---

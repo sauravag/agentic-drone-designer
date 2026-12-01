@@ -147,3 +147,23 @@ Estimates and limits (labelled in the code and in the table's `note` column):
 
 26 AWG mass per metre: still no sourced figure (HELUKABEL's SiF 0.14 mm2 sheet gives copper weight only); the 24 AWG row
 (6.3 g/m per conductor) is used as an upper bound and every 26 AWG row carries "mass per metre is an estimate".
+
+### Fix round 2 (ruling T5-11; retrieved 2026-12-02)
+- Bundle derate: the original MIL-W-5088L (10 May 1991) was read from
+  https://everyspec.com/MIL-SPECS/MIL-SPECS-MIL-W/MIL-W-5088L_11283/ (download.php?spec=MIL-W-5088L.011283.PDF).
+  Its figure 4 ("bundle derating curves") is an image whose values are not in the text. The worked examples in 6.7
+  (pp. 39-40) are in the text: 12 wires at 100 % loading give 0.43, and 35 wires at 20 % give 0.52. The gist
+  transcription gives 0.43 and 0.5225, so both match. The 2-8 wire values at 100 % used in the code are read from the
+  transcription only and stay labelled an estimate. 3.8.8.2 also sets the basis used here: ambient plus the current's
+  rise must not exceed the conductor's temperature rating.
+- Transient heating (adiabatic), with these constants:
+  - copper resistivity 1.724e-8 ohm m at 20 degC and 0.00393 /K: IEC 60028 annealed copper standard;
+  - copper specific heat 385 J/(kg K) and density 8960 kg/m^3: CRC Handbook of Chemistry and Physics (standard values,
+    not re-fetched);
+  - insulation limit 200 degC: the HELUKABEL UL 3135 datasheet above (-60 to +200 degC).
+  The heating time is the ESC burst window (10 s, `match_search.ESC_BURST_DURATION_S`, labelled an estimate there).
+  The starting temperature model is an estimate: 40 degC ambient plus a 60 degC rise at the derated rating, scaled with
+  current squared. The 60 degC is the AMASS/Holybro continuous-rating criterion.
+- 26 AWG mass per metre: searched again (UL 3135 silicone hook-up wire: Daburn 2616, Alpha Wire, IEWC UL 3132). No
+  readable datasheet gives a weight, and the Daburn HTML datasheet page returned 410. The 24 AWG row stays as a
+  labelled upper bound. 28 AWG is not used.

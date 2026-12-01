@@ -26,6 +26,9 @@ class OperatingPoint(BaseModel):
     tip_mach: float = Field(..., gt=0)
     electrical_power_w: float = Field(..., gt=0)  # drawn from the bus, ESC loss included
     sagged: bool
+    # The flight point's duration (s); None in records written before it was stored (readers then treat only the
+    # installed-peak hover point as a transient).
+    duration_s: Optional[float] = Field(None, ge=0)
 
 
 SetKey = tuple[int, str, str, Optional[str], Optional[str]]

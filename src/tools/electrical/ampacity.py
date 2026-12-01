@@ -6,10 +6,21 @@ docs/research/2026-12-01-avionics-parts.md, "Wiring and connectors"):
   for a single conductor in free air, not in a bundle, so every run is derated by the MIL-W-5088L bundle-derating
   table (page 48; 100 % bundle loading, by the conductors of the run: 2 wires 0.825, 3 wires 0.725, 4 wires 0.66 ...
   8 wires 0.5125;
-  read from the transcription https://gist.github.com/depwl9992/470aff7caf69c9c7cd7da511ebd24052, not checked
-  against the original). Mixing a hobby single-wire basis with the military derate is an estimate, labelled
-  (AMPACITY_NOTE). No short-time (fusing) rating for wire was sourced, so a run's peak current is checked against the
-  same derated continuous rating (conservative, ruling T5-6).
+  read from the transcription https://gist.github.com/depwl9992/470aff7caf69c9c7cd7da511ebd24052 of the spec's
+  figure 4, a curve image in the original: https://everyspec.com/MIL-SPECS/MIL-SPECS-MIL-W/MIL-W-5088L_11283/ ;
+  the transcription matches both worked examples in the original's 6.7, pp. 39-40: 12 wires at 100 % -> 0.43,
+  35 wires at 20 % -> 0.52; the 2-8 wire values themselves are not printed in the text, so they stay an estimate).
+  Mixing a hobby single-wire basis with the military derate is an estimate, labelled (AMPACITY_NOTE).
+- Transients (ruling T5-11): a point no longer than the ESC burst window (match_search.ESC_BURST_DURATION_S, the
+  rule phase 1 uses for ESC bursts) is checked by adiabatic copper heating over that window, not the continuous
+  rating: dT = J^2 rho t / (c gamma), J = I / A, from the conductor's continuous operating temperature, against the
+  silicone insulation's 200 degC rating (HELUKABEL UL 3135 datasheet: -60 to +200 degC). Constants: copper
+  resistivity 1.724e-8 ohm m at 20 degC with temperature coefficient 0.00393 /K (IEC 60028), taken at the 200 degC
+  limit (conservative); specific heat 385 J/(kg K) and density 8960 kg/m^3 (CRC Handbook of Chemistry and Physics,
+  copper). Continuous operating temperature model (an estimate): WIRE_AMBIENT_C plus a rise that scales with the square
+  of the continuous current (resistive heating against a fixed convective conductance), RATED_RISE_C at the derated
+  rating - the < 60 degC rise criterion of the AMASS/Holybro continuous ratings below. The window, not the point's own
+  duration (0 s for the installed-peak hover point), is the heating time: the longest a transient may last.
 - Mass per metre: HELUKABEL silicone single core UL Style 3135, tinned, 600 V, 200 degC datasheet (06.09.2021),
   https://assets-cdn.helukabel.com/suppliers/Helukabel/documents/db/HELUKABEL_M47021_EN_GB.pdf : total weight
   6.3/9.2/12.3/15.5/21.0/29.7/43.2 kg/km for 24/22/20/18/16/14/12 AWG. Heavier gauges: the copper times that
@@ -40,7 +51,13 @@ from src.tools.sizing.errors import SizingDivergenceError
 logger: logging.Logger = logging.getLogger(__name__)
 
 COPPER_DENSITY_KG_M3: Final[float] = 8_960.0
-COPPER_RESISTIVITY_OHM_M: Final[float] = 1.724e-8
+COPPER_RESISTIVITY_OHM_M: Final[float] = 1.724e-8  # 20 degC
+COPPER_TEMP_COEFF_PER_K: Final[float] = 0.00393
+COPPER_SPECIFIC_HEAT_J_KG_K: Final[float] = 385.0
+RESISTIVITY_REFERENCE_C: Final[float] = 20.0
+WIRE_INSULATION_TEMP_C: Final[float] = 200.0  # HELUKABEL UL 3135 silicone
+WIRE_AMBIENT_C: Final[float] = 40.0  # estimate: a hot day inside the pod
+RATED_RISE_C: Final[float] = 60.0  # rise at the derated continuous rating (the AMASS/Holybro < 60 degC criterion)
 MM2_TO_M2: Final[float] = 1e-6
 KG_PER_KM_TO_KG_PER_M: Final[float] = 1e-3
 SIGNAL_AWG: Final[int] = 26
@@ -78,8 +95,8 @@ BUNDLE_DERATE: Final[dict[int, float]] = {1: 1.0, 2: 0.825, 3: 0.725, 4: 0.66, 5
                                           8: 0.5125}
 # A pair no single gauge carries is split into up to this many parallel pairs (one bundle: derated by every wire).
 MAX_PARALLEL_PAIRS: Final[int] = 4
-AMPACITY_NOTE: Final[str] = ("ampacity: free-air chassis rating x MIL-W-5088L bundle derate (estimate); peak checked "
-                             "against it, no short-time wire rating sourced")
+AMPACITY_NOTE: Final[str] = ("ampacity: free-air chassis rating x MIL-W-5088L bundle derate (estimate); transients "
+                             "checked by adiabatic copper heating to the 200 degC insulation rating")
 
 # HELUKABEL UL 3135 silicone single core: total weight, kg/km (= g/m), and the 12 AWG copper weight.
 SILICONE_KG_PER_KM: Final[dict[int, float]] = {24: 6.3, 22: 9.2, 20: 12.3, 18: 15.5, 16: 21.0, 14: 29.7, 12: 43.2}
@@ -146,6 +163,26 @@ def gauge_for(current_a: float, strict: bool = True, conductors: int = 1) -> Gau
     raise WiringError(f"A {current_a:.0f} A wire run exceeds every gauge in the ampacity table (largest: "
                       f"{awg_text(top.awg)} AWG, {derated_ampacity_a(top, conductors):.0f} A derated): split the run "
                       "or raise the pack voltage")
+
+
+def continuous_temp_c(gauge: Gauge, conductors: int, current_a: float) -> float:
+    """Conductor temperature carrying `current_a` continuously (module docstring's model; an estimate)."""
+    return WIRE_AMBIENT_C + RATED_RISE_C * (current_a / derated_ampacity_a(gauge, conductors)) ** 2
+
+
+def adiabatic_rise_c(gauge: Gauge, current_a: float, seconds: float) -> float:
+    """Adiabatic copper temperature rise over `seconds` (no heat lost), resistivity at the insulation limit."""
+    rho: float = COPPER_RESISTIVITY_OHM_M * (1.0 + COPPER_TEMP_COEFF_PER_K
+                                            * (WIRE_INSULATION_TEMP_C - RESISTIVITY_REFERENCE_C))
+    density: float = current_a / (gauge.area_mm2 * MM2_TO_M2)
+    return density ** 2 * rho * seconds / (COPPER_SPECIFIC_HEAT_J_KG_K * COPPER_DENSITY_KG_M3)
+
+
+def transient_ok(gauge: Gauge, conductors: int, continuous_a: float, transient_a: float, seconds: float) -> bool:
+    """A transient of `transient_a` for `seconds`, on a conductor already at its continuous temperature, keeps the
+    copper under the insulation rating (ruling T5-11; currents per conductor)."""
+    start: float = continuous_temp_c(gauge, conductors, continuous_a)
+    return start + adiabatic_rise_c(gauge, transient_a, seconds) <= WIRE_INSULATION_TEMP_C
 
 
 def mass_is_estimate(gauge: Gauge) -> bool:

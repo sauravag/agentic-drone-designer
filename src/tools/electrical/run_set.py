@@ -14,16 +14,18 @@ Topology (ruling T5-5), from a power-distribution node AT THE BATTERY for every 
 - Signal: flight controller -> GPS, pitot (airspeed sensor fitted), receiver (5 V rail, Pixhawk DS-009), a data
   harness to each bus-fed load, an ESC signal lead per motor and a lead per servo.
 
-Currents (ruling T5-6): each run is gauged on its continuous current (ESC feeds: the propulsor's largest electrical
-power over the points flown for a duration, HOVER_PEAK_POINT left out; battery lead: `matched_bus` continuous) and its
-peak (the installed-peak hover point included) is checked against the same derated rating (`ampacity`). A gauge also
+Currents (rulings T5-6, T5-11): each run is gauged on its continuous current, the largest over the sustained points
+(ESC feeds: the propulsor's electrical power; battery lead: every propulsor at once plus the hotel load, less a hybrid's
+generator share, as `avionics_set.matched_bus`), against the derated rating; each transient point (no longer than
+the ESC burst window, `is_transient`) is checked by adiabatic copper heating instead (`ampacity.transient_ok`); the
+peak over every point sets the connector's burst check and the peak voltage drop. A gauge also
 meets the connector's rated wire (T5-7), the voltage-drop limits (T5-9) and, above SELV, the insulation floor
 (T5-10); the lightest gauge meeting all of them is used, else WiringError (strict) or the largest gauge (an
 intermediate pass, T3-7).
 """
 
 from dataclasses import dataclass
-from typing import Final, Literal, Mapping, Optional, Sequence
+from typing import Final, Literal, Mapping, NamedTuple, Optional, Sequence
 
 from src.schemas.avionics_set import AvionicsSet
 from src.schemas.propulsion import PropulsionMatch, PropulsorRole
@@ -32,8 +34,9 @@ from src.tools.database.seed_data import catalog_rows
 from src.tools.electrical.ampacity import (AMPACITY_NOTE, AWG_TABLE, CONTINUOUS_DROP_LIMIT, HV_MIN_AWG,
                                            MAX_PARALLEL_PAIRS, PASS0_RUN_CURRENT_A, PEAK_DROP_LIMIT, SELV_LIMIT_V,
                                            SIGNAL_GAUGE, Gauge, WiringError, check_insulation, connector_for, derated_ampacity_a,
-                                           mass_is_estimate)
-from src.tools.electrical.avionics_set import PASS0_BUS_VOLTAGE_V, generator_share_w, matched_bus
+                                           mass_is_estimate, transient_ok)
+from src.tools.electrical.avionics_set import PASS0_BUS_VOLTAGE_V, generator_share_w
+from src.tools.propulsion.match_search import ESC_BURST_DURATION_S
 from src.tools.sizing.propulsion_loop import HOVER_PEAK_POINT
 
 Vec3 = tuple[float, float, float]
@@ -107,11 +110,12 @@ class Load:
     kind: RunKind
     voltage_v: float  # rating voltage (charged), shown in the table
     basis_v: float  # the voltage-drop basis (loaded)
-    current_a: Optional[float]
-    peak_a: Optional[float]
+    current_a: Optional[float]  # continuous: the largest over the sustained points
+    peak_a: Optional[float]  # the largest over every point (connector burst, peak voltage drop)
     conductors: int
     connector: ConnectorKind
     note: str = ""
+    transients: tuple[float, ...] = ()  # currents of the transient points (adiabatic check, T5-11)
 
 
 @dataclass(frozen=True)
@@ -165,24 +169,51 @@ AILERON_SERVOS: Final[tuple[str, str]] = ("aileron_servo_right", "aileron_servo_
 
 
 # ---------------------------------------------------------------------------------------- loads ---
-def _role_currents(match: Optional[PropulsionMatch], role: PropulsorRole, pack: Bus) -> tuple[float, float]:
-    """(continuous, peak) current of one propulsor's ESC feed."""
+class Currents(NamedTuple):
+    """A run's continuous current (sustained points), its peak (every point) and its transient points' currents."""
+
+    continuous: float
+    peak: float
+    transients: tuple[float, ...] = ()
+
+
+def is_transient(flight_point: str, duration_s: Optional[float]) -> bool:
+    """Ruling T5-11: a point no longer than the ESC burst window (phase 1's rule); a record without durations
+    treats only the installed-peak hover point as one."""
+    if duration_s is None:
+        return flight_point == HOVER_PEAK_POINT
+    return duration_s <= ESC_BURST_DURATION_S
+
+
+def _split(currents: Sequence[tuple[float, bool]]) -> Currents:
+    """Currents from (amps, is transient) pairs."""
+    sustained = [a for a, transient in currents if not transient]
+    peak: float = max((a for a, _ in currents), default=0.0)
+    return Currents(max(sustained, default=peak), peak, tuple(a for a, transient in currents if transient))
+
+
+def _role_currents(match: Optional[PropulsionMatch], role: PropulsorRole, pack: Bus) -> Currents:
+    """One propulsor's ESC-feed currents."""
     if match is None:
-        return PASS0_RUN_CURRENT_A, PASS0_RUN_CURRENT_A
-    points = [p for p in match.operating_points if p.propulsor == role]
-    flown = [p.electrical_power_w for p in points if p.flight_point != HOVER_PEAK_POINT]
-    peak: float = max((p.electrical_power_w for p in points), default=0.0)
-    return max(flown, default=peak) / pack.loaded_v, peak / pack.loaded_v
+        return Currents(PASS0_RUN_CURRENT_A, PASS0_RUN_CURRENT_A)
+    return _split([(p.electrical_power_w / pack.loaded_v, is_transient(p.flight_point, p.duration_s))
+                   for p in match.operating_points if p.propulsor == role])
 
 
-def _battery_currents(inputs: RunInputs, generator_w: float) -> tuple[float, float]:
-    """(continuous, peak) battery-lead current (pass 0: one pass-0 ESC feed per motor)."""
+def _battery_currents(inputs: RunInputs, pack: Bus, generator_w: float) -> Currents:
+    """Battery-lead currents: per flight point, every propulsor at once plus the hotel load, less a hybrid's
+    generator share, on the loaded voltage (as `avionics_set.matched_bus`; pass 0: one pass-0 feed per motor)."""
     match, lifts = inputs.match, len(inputs.lift_names)
     if match is None:
-        return PASS0_RUN_CURRENT_A * (1 + lifts), PASS0_RUN_CURRENT_A * (1 + lifts)
+        return Currents(PASS0_RUN_CURRENT_A * (1 + lifts), PASS0_RUN_CURRENT_A * (1 + lifts))
     hotel: float = inputs.avionics.power_w + inputs.payload_power_w
-    return (matched_bus(match, hotel, lifts, generator_w)[1],
-            matched_bus(match, hotel, lifts, generator_w, include_peak=True)[1])
+    totals: dict[tuple[str, bool], float] = {}
+    transient: dict[tuple[str, bool], bool] = {}
+    for p in match.operating_points:
+        key = (p.flight_point, p.sagged)
+        totals[key] = totals.get(key, 0.0) + (lifts if p.propulsor == "lift" else 1) * p.electrical_power_w
+        transient[key] = is_transient(p.flight_point, p.duration_s)
+    return _split([(max(w + hotel - generator_w, 0.0) / pack.loaded_v, transient[k]) for k, w in totals.items()])
 
 
 def _power_loads(inputs: RunInputs, pack: Bus, node: str) -> list[Load]:
@@ -191,14 +222,15 @@ def _power_loads(inputs: RunInputs, pack: Bus, node: str) -> list[Load]:
     hotel: float = inputs.avionics.power_w + inputs.payload_power_w
     generator_w: float = generator_share_w(match, hotel) if inputs.is_hybrid and match is not None else 0.0
     note: str = INLINE_NOTE if node == POWER_MODULE else HV_NODE_NOTE
-    loads = [(BATTERY, node, *_battery_currents(inputs, generator_w), note if match else f"{note}; {PASS0_NOTE}"),
-             (node, CRUISE_MOTOR, *_role_currents(match, "cruise", pack), ESC_NOTE),
-             *((node, name, *_role_currents(match, "lift", pack), ESC_NOTE) for name in inputs.lift_names)]
+    loads = [(BATTERY, node, _battery_currents(inputs, pack, generator_w),
+              note if match else f"{note}; {PASS0_NOTE}"),
+             (node, CRUISE_MOTOR, _role_currents(match, "cruise", pack), ESC_NOTE),
+             *((node, name, _role_currents(match, "lift", pack), ESC_NOTE) for name in inputs.lift_names)]
     if generator_w > 0.0:
         amps: float = generator_w / pack.loaded_v
-        loads.append(("generator", node, amps, amps, "generator output (sized share)"))
-    return [Load(a, b, "power", pack.charged_v, pack.loaded_v, cont, peak, CONDUCTORS_PER_POWER_RUN, "class", text)
-            for a, b, cont, peak, text in loads]
+        loads.append(("generator", node, Currents(amps, amps), "generator output (sized share)"))
+    return [Load(a, b, "power", pack.charged_v, pack.loaded_v, c.continuous, c.peak, CONDUCTORS_PER_POWER_RUN,
+                 "class", text, c.transients) for a, b, c, text in loads]
 
 
 def _bus_fed(inputs: RunInputs, draw: Mapping[str, float]) -> list[tuple[str, float]]:
@@ -270,9 +302,15 @@ def _drop(load: Load, gauge: Gauge, length_m: float, amps: Optional[float], para
 
 
 def _meets(load: Load, gauge: Gauge, length_m: float, min_awg: Optional[int], parallel: int) -> bool:
-    rating: float = parallel * derated_ampacity_a(gauge, load.conductors * parallel)
+    """Continuous current within the derated rating, each transient within the insulation limit adiabatically over
+    the burst window (T5-11), the rated-wire and HV floors and the voltage-drop limits."""
+    wires: int = load.conductors * parallel
+    rating: float = parallel * derated_ampacity_a(gauge, wires)
     floors = [a for a in (min_awg, HV_MIN_AWG if load.voltage_v > SELV_LIMIT_V else None) if a is not None]
-    return (rating >= (load.current_a or 0.0) and rating >= (load.peak_a or 0.0)
+    continuous: float = (load.current_a or 0.0) / parallel
+    return (rating >= (load.current_a or 0.0)
+            and all(transient_ok(gauge, wires, continuous, amps / parallel, ESC_BURST_DURATION_S)
+                    for amps in load.transients)
             and all(gauge.awg <= a for a in floors)
             and _drop(load, gauge, length_m, load.current_a, parallel) <= CONTINUOUS_DROP_LIMIT
             and _drop(load, gauge, length_m, load.peak_a, parallel) <= PEAK_DROP_LIMIT)
