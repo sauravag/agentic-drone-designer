@@ -14,6 +14,7 @@ Group 3+ designs keep the COTS-fit diameter. One diameter flows through the whol
 import dataclasses
 import logging
 import math
+import re
 from typing import Callable, Final, Optional
 
 from src.schemas.components import SelectedBOM
@@ -39,6 +40,7 @@ logger = logging.getLogger(__name__)
 STRUCTURE_CLEARANCE_M: Final[float] = COMPONENT_GAP_M / 2.0  # = the kit's opening allowance round a component
 POD_GROWTH_STEP: Final[float] = 0.02  # fractional diameter step while looking for a pod the battery fits under
 MAX_POD_GROWTH: Final[float] = 1.5  # never widen a pod by more than half for the kit
+NUMBER_PATTERN: Final[re.Pattern[str]] = re.compile(r"\d+(?:\.\d+)?")  # numbers in a kit refusal
 POD_DIAMETER_TOLERANCE_M: Final[float] = 0.5e-3  # bisection stops once the bracket is this narrow
 SIZING_STATIONS: Final[tuple[float, ...]] = (DEFAULT_WING_STATION, *WING_STATION_SCAN)  # every station balancing tries
 
@@ -156,10 +158,10 @@ def _bisect(passes: Callable[[float], bool], lo: float, hi: float) -> float:
     return hi
 
 
-def _check_name(refusal: str) -> str:
-    """The refusing check (the text before its first colon, e.g. "C-1" or "EPP nose block FB-NOSE"), so the same
-    check refusing with other numbers at another pod counts as the same refusal."""
-    return refusal.split(":", 1)[0]
+def refusal_kind(refusal: str) -> str:
+    """The refusing check with its numbers blanked ("spar insertion # mm ... the # mm needed ..."), so the same check
+    refusing with other pod-dependent numbers counts as the same refusal, whatever the message's shape."""
+    return NUMBER_PATTERN.sub("#", refusal)
 
 
 def _kit_gate_diameter_m(sizing: SizingOutput, bom: SelectedBOM, start_m: float, cap_m: float,
@@ -176,8 +178,8 @@ def _kit_gate_diameter_m(sizing: SizingOutput, bom: SelectedBOM, start_m: float,
             return d if d == start_m else _bisect(lambda m: kit_refusal(sizing, bom, m, settings) is None, previous, d)
         trail.append((d, refusal))
         previous, d = d, d * (1.0 + POD_GROWTH_STEP)
-    last = _check_name(trail[-1][1])
-    first = next((m for m, r in trail if all(_check_name(rr) == last for mm, rr in trail if mm >= m)), start_m)
+    last = refusal_kind(trail[-1][1])
+    first = next((m for m, r in trail if all(refusal_kind(rr) == last for mm, rr in trail if mm >= m)), start_m)
     logger.warning("no pod up to %.3f m builds the kit; from %.3f m it is refused only by: %s", cap_m, first,
                    trail[-1][1])
     return first

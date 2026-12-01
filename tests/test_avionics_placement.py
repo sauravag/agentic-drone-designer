@@ -240,3 +240,20 @@ def test_epp_example_kit_builds_on_the_gated_pod(catalog: Path) -> None:
     case = epp_case(catalog, "single_boom_vtail_pusher", DEFAULT_FABRICATION)
     assert case.kit is not None, case.refusal
     assert case.layout.fuselage_diameter_m > 0.14  # the overwrap needs about 0.145 m at the default station
+
+
+def test_gps_refused_readably_when_the_constant_section_is_shorter_than_the_puck(
+        placed_designs: dict[str, Design]) -> None:
+    """Review M11: the refusal states the section and the footprint in that order, the section the shorter."""
+    import re
+
+    sizing, bom = placed_designs[TRACTOR]
+    stub = dataclasses.replace(_layout(placed_designs[TRACTOR]), fuselage_length_m=0.1)  # 55 mm constant section
+    with pytest.raises(placement.AvionicsPlacementError) as refused:
+        placement.gps_parts(bom, stub)
+    match = re.search(r"constant section \(([\d.]+) m\) is shorter than the ([\d.]+) m GPS footprint",
+                      str(refused.value))
+    assert match is not None, str(refused.value)
+    section, footprint = (float(v) for v in match.groups())
+    assert section == pytest.approx(0.055, abs=1e-3) and footprint == pytest.approx(bom.gps.length_m, abs=1e-3)
+    assert section < footprint

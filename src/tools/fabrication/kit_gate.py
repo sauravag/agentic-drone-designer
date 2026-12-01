@@ -8,7 +8,10 @@ wing's aerodynamic centre, the external avionics) and reports the refusal. The s
 openings are pod_fits_kit's checks, and their place is the packer's. Results are cached per design and diameter.
 """
 
+import functools
 from typing import Final, Optional
+
+from pydantic import BaseModel
 
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import FabricationSettings
@@ -36,11 +39,17 @@ def _fixed_parts(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout)
         return parts  # the packer reports that per station; the kit gate is about the pod
 
 
-_CACHE: dict[tuple[str, str, float, str], Optional[str]] = {}  # (sizing, BOM, diameter, settings) -> refusal
+def _json(model: BaseModel) -> str:
+    """A model as JSON without its computed fields (so it validates back under extra="forbid")."""
+    return model.model_dump_json(exclude=set(type(model).model_computed_fields))
 
 
-def _refusal(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float,
-             settings: FabricationSettings) -> Optional[str]:
+@functools.lru_cache(maxsize=GATE_CACHE_SIZE)
+def _refusal(sizing_json: str, bom_json: str, diameter_m: float, settings_json: str) -> Optional[str]:
+    """The kit's refusal on a pod of `diameter_m` (a pure function of hashable inputs, so it can be cached)."""
+    sizing = SizingOutput.model_validate_json(sizing_json)
+    bom = SelectedBOM.model_validate_json(bom_json)
+    settings = FabricationSettings.model_validate_json(settings_json)
     try:
         length: float = components.required_fuselage_length_m(sizing, bom, diameter_m)
         layout = layout_from_sizing(sizing, DEFAULT_WING_STATION, diameter_m, length,
@@ -55,10 +64,4 @@ def kit_refusal(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float,
                 settings: FabricationSettings) -> Optional[str]:
     """None when the kit builds on a pod of `diameter_m` at DEFAULT_WING_STATION around the fixed parts, else why
     not (the kit's own readable refusal). Cached (the pod search asks the same pods over and over)."""
-    key = (sizing.model_dump_json(), bom.model_dump_json(), round(diameter_m, DIAMETER_KEY_DECIMALS),
-           settings.model_dump_json())
-    if key not in _CACHE:
-        if len(_CACHE) >= GATE_CACHE_SIZE:
-            _CACHE.pop(next(iter(_CACHE)))  # oldest first
-        _CACHE[key] = _refusal(sizing, bom, diameter_m, settings)
-    return _CACHE[key]
+    return _refusal(_json(sizing), _json(bom), round(diameter_m, DIAMETER_KEY_DECIMALS), _json(settings))
