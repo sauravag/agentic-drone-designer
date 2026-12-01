@@ -323,10 +323,9 @@ def render(inputs: ReportInputs, narrative: ReportNarrative) -> str:
     stamp: str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     head: list[str] = [f"# Design report: {inline(inputs.requirements.mission_name)}\n",
                        f"Run `{inputs.run_id}` · {stamp} · status **{status}** after {inputs.iterations} critic "
-                       f"iteration(s)\n", *_lineage_line(inputs), "## Executive summary\n",
+                       f"iteration(s)\n", *_experimental_lines(inputs), *_lineage_line(inputs), "## Executive summary\n",
                        "_Narrative written by the LLM from the computed results; the tables are authoritative._\n",
                        defang(narrative.executive_summary) + "\n"]
-    head[2:2] = _experimental_lines(inputs)
     tail: list[str] = options_section(inputs) + ["## Trade-offs\n", defang(narrative.trade_offs) + "\n",
                        "## Risks and next steps\n", defang(narrative.risks_and_next_steps) + "\n",
                        "## Warnings\n", "\n".join(f"- {inline(w)}" for w in inputs.warnings) or "_none_", "\n"]

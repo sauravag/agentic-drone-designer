@@ -10,7 +10,7 @@ from src.ui import presenters
 from src.ui.examples import EXAMPLE_MISSIONS, G3_HYBRID_VTOL
 from tests.test_flight_control import load_design
 
-EXPERIMENTAL_TAG: str = "(experimental)"
+EXPERIMENTAL_TAG: str = "experimental"
 
 
 @pytest.mark.parametrize(("group", "expected"), [(1, False), (2, False), (3, True), (4, True)])

@@ -53,7 +53,7 @@ G1_EPP_HAND: Final = _variant(G1_HAND_LAUNCH, mission_name="G1 hand-launched EPP
 EXAMPLE_MISSIONS: Final[dict[str, OperationalRequirements]] = {
     "G1 electric fixed-wing (reference)": G1_ELECTRIC_FW,
     "G2 electric quadplane (reference)": G2_ELECTRIC_VTOL,
-    "G3 hybrid quadplane (reference) (experimental)": G3_HYBRID_VTOL,
+    "G3 hybrid quadplane (reference, experimental)": G3_HYBRID_VTOL,
     "G1 V-tail pusher fixed-wing (reference)": G1_VTAIL_PUSHER_FW,
     "G2 V-tail pusher quadplane (reference)": G2_VTAIL_PUSHER_VTOL,
     "G1 hand-launched fixed-wing (reference)": G1_HAND_LAUNCH,

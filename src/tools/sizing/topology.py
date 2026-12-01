@@ -27,6 +27,7 @@ HAND_LAUNCH_PITCH_DEG: Final[float] = 10.0  # nose-up attitude at release
 # so both models describe the same aircraft. Runway and VTOL designs keep their models' defaults.
 HAND_LAUNCH_LAMINAR_FRACTION: Final[float] = 0.30
 ELECTRIC_MAX_MTOW_KG: Final[float] = 15.0
+ELECTRIC_MAX_ENDURANCE_H: Final[float] = 3.0
 
 # Support policy (user decision, 2026-12-01): Groups 1-2 are supported, Group 3 is experimental. Every surface
 # (results page, reports, README, presets) reads this rule and note; none words its own.
@@ -34,7 +35,6 @@ FIRST_EXPERIMENTAL_GROUP: Final[int] = 3
 EXPERIMENTAL_GROUP_NOTE: Final[str] = (
     "Experimental \u2014 Group 3 designs use models not yet validated for this size (structure, high-Reynolds "
     "aerodynamics, high-voltage power); treat results as preliminary.")
-ELECTRIC_MAX_ENDURANCE_H: Final[float] = 3.0
 
 
 

@@ -36,7 +36,7 @@ key: rule-table critic, template report narrative). Both run the same agent and 
 reads `.env`; when running on the host, `export OPENROUTER_API_KEY=...` in your shell instead.
 
 The mission form: pick an example or type your own requirements, then press **Design aircraft**. The Group 3
-example is marked *(experimental)*.
+example is labelled *experimental*.
 
 ![The mission form with the G1 hand-launched EPP example loaded](docs/images/ui-mission-form.png)
 
