@@ -26,6 +26,7 @@ from src.tools.aero_cad.cad_packer import (
 from src.tools.aero_cad.components import required_fuselage_length_m
 from src.tools.aero_cad.layout import DEFAULT_WING_STATION, WING_STATION_SCAN, AircraftLayout, layout_from_sizing
 from src.tools.electrical.placement import AvionicsPlacementError
+from src.tools.fabrication.build_kit import MAX_DOD_GROUP
 from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
 from src.tools.sizing.layouts import PusherBoomClearanceError
 
@@ -87,7 +88,12 @@ class _Search:
 
     @property
     def done(self) -> bool:
-        return self.best is not None and self.best.packing.is_balanced
+        """A balanced best design, with its kit when the design is kit-eligible (Group 1-2): a balanced station whose
+        kit is refused keeps the scan going (within the budget) for a balanced station that builds one; the score
+        still picks the best design found."""
+        if self.best is None or not self.best.packing.is_balanced:
+            return False
+        return self.best.packing.kit is not None or self.sizing.dod_group > MAX_DOD_GROUP
 
     def _infeasible(self, n: int, station: float, exc: Exception) -> None:
         """Book `station` as infeasible (no packing slot, or no pusher boom clearance) and keep its reason."""
