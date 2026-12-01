@@ -172,7 +172,8 @@ def test_cube_with_jetson_adds_companion() -> None:
 
 def test_ark_bom_has_stack_and_no_companion() -> None:
     fc, companion = avionics_parts(_needs("ark_jetson_pab", companion=True), DEFAULT_ASSUMPTIONS)
-    assert "ARK" in fc.name and fc.mass_kg == ARK_KG and fc.power_w == JETSON_W and companion is None
+    # ruling T3-4: the ARK line adds the ARKV6X's published 2.5 W (5 V x 500 mA) to the Jetson's
+    assert "ARK" in fc.name and fc.mass_kg == ARK_KG and fc.power_w == JETSON_W + 2.5 and companion is None
 
 
 def test_avionics_lines_follow_edited_assumptions() -> None:

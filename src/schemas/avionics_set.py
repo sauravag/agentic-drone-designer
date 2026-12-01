@@ -7,14 +7,15 @@ named per-category estimate (ruling R3), labelled as such and never written back
 
 from typing import Final, NamedTuple, Optional, Union
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from src.schemas.components import (AirspeedSensor, CompanionComputer, FlightController, GpsUnit, PowerModule,
                                     RcReceiver, TelemetryLink)
 
 ESTIMATE_LABEL: Final[str] = "estimate — vendor gives no figure"
-# Ruling R3 (GPS, receiver, airspeed, power module) plus the flight controller's own draw, which the retired 10 W
-# allowance base used to cover (the Cube Orange+ publishes no figure; controller's estimate, flagged).
+# Ruling R3 (GPS, receiver, airspeed, power module) plus a flight controller without a published draw (ruling T3-4):
+# the Cube Orange+ docs give only the rated input (2.5 A, 14 W incl. the peripheral outputs; docs.px4.io
+# cubepilot_cube_orangeplus, retrieved 2026-12-01), not its own draw, so 2.5 W is the controller's estimate.
 POWER_ESTIMATE_W: Final[dict[str, float]] = {
     "flight_controller": 2.5, "gps": 1.0, "receiver": 0.5, "airspeed": 0.1, "power_module": 0.0,
 }
@@ -40,6 +41,8 @@ class AvionicsSet(BaseModel):
     companion_computer: Optional[CompanionComputer] = None
     gps: GpsUnit
     airspeed: Optional[AirspeedSensor] = None
+    # Pitot tube and tubing the airspeed row's mass leaves out, booked at an estimate (ruling T3-5).
+    airspeed_allowance_kg: float = Field(default=0.0, ge=0.0, le=1.0)
     power_module: PowerModule
     receiver: RcReceiver
     telemetry: TelemetryLink
@@ -60,7 +63,7 @@ class AvionicsSet(BaseModel):
 
     @property
     def mass_kg(self) -> float:
-        return sum(part.mass_kg for _, part in self._parts())
+        return sum(part.mass_kg for _, part in self._parts()) + self.airspeed_allowance_kg
 
     @property
     def power_w(self) -> float:
@@ -72,4 +75,7 @@ class AvionicsSet(BaseModel):
         """The selection notes, then one line per part budgeted at an estimate (BOM- and report-visible)."""
         estimates: tuple[str, ...] = tuple(f"{line.name}: {line.power_w:g} W ({ESTIMATE_LABEL})"
                                            for line in self.power_lines() if line.is_estimate)
-        return (*self.notes, *estimates)
+        allowance: tuple[str, ...] = (
+            (f"{self.airspeed.name}: pitot tube and tubing +{self.airspeed_allowance_kg * 1000:.1f} g (estimate — the "
+             f"vendor mass leaves them out)",) if self.airspeed is not None and self.airspeed_allowance_kg > 0 else ())
+        return (*self.notes, *estimates, *allowance)

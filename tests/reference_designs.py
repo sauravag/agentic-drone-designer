@@ -9,11 +9,14 @@ from src.schemas.state import SizingOutput
 from src.ui.examples import (G1_ELECTRIC_FW, G1_EPP_HAND, G1_HAND_LAUNCH, G1_VTAIL_PUSHER_FW, G2_ELECTRIC_VTOL,
                              G2_VTAIL_PUSHER_VTOL, G3_HYBRID_VTOL)
 
-# Electric quadplane VTOL that fails to close at defaults (copy of the failing g1 run's requirements).
+# Electric quadplane VTOL that fails to close at defaults (copy of the failing g1 run's requirements). A test fixture,
+# not a reference mission: the ceiling was raised from 500 m to 550 m (ruling T3-6), the smallest round ceiling whose
+# radio horizon (2 m ground antenna: 102.4 km) covers the 100 km radius, so it still fails for a sizing reason (mass
+# spiral) rather than at the horizon.
 REQ_FAILED: OperationalRequirements = OperationalRequirements(
     mission_name="G1 electric fixed-wing", propulsion_type="electric", airframe_topology="quadplane_vtol",
     payload_mass_kg=5.0, payload_power_w=25.0, endurance_hours=6.0, combat_radius_km=100.0,
-    cruise_speed_ms=30.0, service_ceiling_m=500.0, max_stall_speed_ms=13.0, runway_available=False,
+    cruise_speed_ms=30.0, service_ceiling_m=550.0, max_stall_speed_ms=13.0, runway_available=False,
 )
 
 CASES: dict[str, OperationalRequirements] = {

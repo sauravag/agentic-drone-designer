@@ -11,7 +11,8 @@ from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W, AvionicsS
 from src.schemas.components import SelectedBOM
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import SizingOutput
-from src.tools.electrical.avionics_set import (PowerModuleError, matched_bus, select_avionics,
+from src.tools.electrical.avionics_set import (PITOT_TUBE_ESTIMATE_KG, PITOT_TUBING_ESTIMATE_KG, PowerModuleError,
+                                               airspeed_allowance_kg, matched_bus, select_airspeed, select_avionics,
                                                select_power_module)
 from src.tools.electrical.wiring_estimate import (WiringError, WiringGeometry, estimated_wiring_kg, gauge_for)
 from src.tools.database.seed_data import catalog_rows
@@ -55,7 +56,7 @@ def test_named_parts_replace_the_allowance(g1: SizingOutput) -> None:
     aset = g1.avionics_set
     assert aset is not None and aset.airspeed is not None  # fitted by default (user decision)
     parts = (aset.flight_controller, aset.gps, aset.airspeed, aset.power_module, aset.receiver, aset.telemetry)
-    assert aset.mass_kg == pytest.approx(sum(p.mass_kg for p in parts))
+    assert aset.mass_kg == pytest.approx(sum(p.mass_kg for p in parts) + aset.airspeed_allowance_kg)
     assert g1.avionics_mass_kg == pytest.approx(aset.mass_kg)
     assert g1.empty_mass_breakdown["avionics"] == pytest.approx(aset.mass_kg)
     assert g1.estimated_wiring_kg is not None and g1.estimated_wiring_kg > 0
@@ -66,14 +67,15 @@ def test_airspeed_sensor_not_fitted_drops_the_part() -> None:
     fitted = select_avionics(_req(), DEFAULT_ASSUMPTIONS, 8.4, 20.0)
     bare = select_avionics(_req(airspeed_sensor_fitted=False), DEFAULT_ASSUMPTIONS, 8.4, 20.0)
     assert bare.airspeed is None and fitted.airspeed is not None
-    assert bare.mass_kg == pytest.approx(fitted.mass_kg - fitted.airspeed.mass_kg)
+    assert bare.mass_kg == pytest.approx(fitted.mass_kg - fitted.airspeed.mass_kg - fitted.airspeed_allowance_kg)
 
 
 def test_other_parts_are_the_lightest_that_meet_the_requirement() -> None:
     aset = select_avionics(_req(), DEFAULT_ASSUMPTIONS, 8.4, 20.0)
     assert aset.gps.mass_kg == min(g.mass_kg for g in catalog_rows("gps_units"))
-    assert aset.airspeed is not None
-    assert aset.airspeed.mass_kg == min(a.mass_kg for a in catalog_rows("airspeed_sensors"))
+    assert aset.airspeed is not None  # like-for-like (T3-5): the installed mass, pitot and tubing included
+    installed = {a.name: a.mass_kg + airspeed_allowance_kg(a) for a in catalog_rows("airspeed_sensors")}
+    assert aset.airspeed.mass_kg + aset.airspeed_allowance_kg == pytest.approx(min(installed.values()))
     assert aset.telemetry.rated_range_km >= 1.25 * G1_ELECTRIC_FW.combat_radius_km
 
 
@@ -231,3 +233,51 @@ def test_hybrid_power_module_sees_the_deficit_above_the_generator(g1: SizingOutp
     _, battery = matched_bus(match, hotel_w=10.0, generator_w=generator)
     assert battery == pytest.approx(max(whole - generator / loaded, 0.0))
     assert matched_bus(match, hotel_w=10.0, generator_w=1e9)[1] == 0.0  # the generator covers it all
+
+
+# ------------------------------------------------------------------------------------- fix round 1 (T3-1, 4, 5) ---
+def test_airspeed_sensors_are_compared_like_for_like() -> None:
+    rows = {a.name: a for a in catalog_rows("airspeed_sensors")}
+    board = rows["Matek ASPD-4525 digital airspeed sensor"]  # sensor board only
+    with_pitot = rows["mRo I2C airspeed sensor MS4525DO with pitot (3DR store)"]  # tubing mass not listed
+    complete = rows["3DR CAN Airspeed DLVR"]  # sensor, pitot and tubing
+    assert PITOT_TUBE_ESTIMATE_KG == pytest.approx(0.0032) and PITOT_TUBING_ESTIMATE_KG == pytest.approx(0.006)
+    assert airspeed_allowance_kg(board) == pytest.approx(0.0092)
+    assert airspeed_allowance_kg(with_pitot) == pytest.approx(0.006)
+    assert airspeed_allowance_kg(complete) == 0.0
+    chosen, allowance = select_airspeed(rows.values())
+    assert chosen.name == "3DR CAN Airspeed DLVR" and allowance == 0.0  # 12.2 g beats a 3.5 g board + 9.2 g
+    only_board, board_allowance = select_airspeed([board])
+    aset = select_avionics(_req(), DEFAULT_ASSUMPTIONS, 8.4, 20.0).model_copy(
+        update={"airspeed": only_board, "airspeed_allowance_kg": board_allowance})
+    assert aset.mass_kg == pytest.approx(select_avionics(_req(), DEFAULT_ASSUMPTIONS, 8.4, 20.0).mass_kg
+                                         - chosen.mass_kg + board.mass_kg + 0.0092)
+    assert any("pitot tube and tubing +9.2 g" in note for note in aset.budget_notes)
+
+
+def test_flight_controller_draw_is_published_for_ark_and_estimated_for_the_cube() -> None:
+    cube = {line.role: line for line in select_avionics(_req(), DEFAULT_ASSUMPTIONS, 8.4, 20.0).power_lines()}
+    ark = {line.role: line for line in select_avionics(_req(flight_controller="ark_jetson_pab"), DEFAULT_ASSUMPTIONS,
+                                                       8.4, 20.0).power_lines()}
+    assert cube["flight_controller"].power_w == POWER_ESTIMATE_W["flight_controller"] == 2.5
+    assert cube["flight_controller"].is_estimate
+    assert ark["flight_controller"].power_w == pytest.approx(JETSON_W + 2.5)  # ARKV6X 5 V x 500 mA, published
+    assert not ark["flight_controller"].is_estimate
+
+
+def test_hover_peak_over_the_module_rating_is_noted_not_refused() -> None:
+    aset = select_avionics(_req(), DEFAULT_ASSUMPTIONS, 50.4, 150.0, instant_peak_a=230.0)
+    assert aset.power_module == _module("CSKY")
+    assert aset.notes == ("the 230 A installed-peak hover current briefly exceeds the CSKY GaN DroneCAN PMU "
+                          "(4S-14S) continuous rating (200 A); the module is rated for the continuous flight points",)
+    assert select_avionics(_req(), DEFAULT_ASSUMPTIONS, 50.4, 150.0, instant_peak_a=190.0).notes == ()
+    hv = select_avionics(_req(), DEFAULT_ASSUMPTIONS, HV_BUS_V, 150.0, instant_peak_a=900.0)
+    assert len(hv.notes) == 1 and "210 V bus" in hv.notes[0]  # the HV note already says the builder senses it
+
+
+def test_matched_bus_instant_peak_includes_the_hover_peak(g1: SizingOutput) -> None:
+    assert g1.propulsion_match is not None
+    match = _with_lift(g1.propulsion_match, hover_w=500.0, peak_w=900.0)
+    _, continuous = matched_bus(match, hotel_w=10.0, lift_rotor_count=4)
+    _, instant = matched_bus(match, hotel_w=10.0, lift_rotor_count=4, include_peak=True)
+    assert instant == pytest.approx(continuous * (4 * 900.0 + 10.0) / (4 * 500.0 + 10.0))

@@ -29,7 +29,8 @@ def _cs(**kw) -> ChangeSet:
 def test_the_failed_run_does_not_close_but_hybrid_does(db: Path) -> None:
     assert not evaluate(REQ_FAILED, DEFAULT_ASSUMPTIONS, {}, db).closes
     hybrid = evaluate(REQ_FAILED.model_copy(update={"propulsion_type": "series_hybrid"}), DEFAULT_ASSUMPTIONS, {}, db)
-    assert hybrid.closes and hybrid.dod_group == 2 and 12 < hybrid.mtow_kg < 25
+    # Task 3 fix round (T3-6): the 125 km datalink is the 5 kg BluSDR-200, so the hybrid closes in Group 3
+    assert hybrid.closes and hybrid.dod_group == 3 and 25 < hybrid.mtow_kg < 55
 
 
 def test_an_option_over_the_requested_group_is_not_closing(db: Path) -> None:  # Review Focus 4

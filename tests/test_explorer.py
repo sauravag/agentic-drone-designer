@@ -135,7 +135,8 @@ def test_endurance_bisects_to_the_closing_value_nearest_the_request(db: Path) ->
 def test_group_lever_names_the_group_the_design_closes_in(db: Path) -> None:
     req = REQ_FAILED.model_copy(update={"propulsion_type": "series_hybrid", "group_constraint": 1})
     group = {o.lever: o for o in explore_closure(req, DEFAULT_ASSUMPTIONS, db, time_budget_s=NO_BUDGET)}["group"]
-    assert group.closes and group.change.requirements.group_constraint == 2
+    # Task 3 fix round (T3-6): with the 5 kg BluSDR-200 datalink the hybrid closes in Group 3
+    assert group.closes and group.change.requirements.group_constraint == 3
     new_req, a, knobs = apply_changes(req, DEFAULT_ASSUMPTIONS, group.change)
     assert evaluate(new_req, a, knobs, db).closes
 

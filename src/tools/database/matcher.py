@@ -54,6 +54,10 @@ AVIONICS_REFERENCE: Final[dict[str, tuple[str, str]]] = {
     COMPANION: ("NVIDIA Jetson Orin NX + carrier + heatsink", "≈ $1,000–1,400 (Orin NX 16 GB retail) + carrier"),
 }
 
+# ARKV6X flight controller: 5 V, 500 mA (300 mA system + 200 mA IMU heater), docs.px4.io/main/en/flight_controller/
+# ark_v6x (retrieved 2026-12-01); the ARK stack's power line adds it to the Jetson's.
+ARKV6X_POWER_W: Final[float] = 5.0 * 0.5
+
 T = TypeVar("T", bound=BaseModel)
 
 
@@ -188,11 +192,12 @@ def flight_controller_stack(
     flight_controller: str, companion_computer: bool, assumptions: DesignAssumptions
 ) -> tuple[FlightController, Optional[CompanionComputer]]:
     """The chosen flight-controller stack and (Cube only) the separate Jetson, from the design assumptions. The Cube
-    publishes no draw (power None: the avionics budget counts a flagged estimate); the ARK line carries the Jetson's."""
+    publishes no draw (power None: the avionics budget counts a flagged estimate); the ARK line carries the Jetson's
+    plus the ARKV6X's published draw."""
     if flight_controller == ARK_JETSON_PAB:
         name, price = AVIONICS_REFERENCE[ARK_JETSON_PAB]
         return FlightController(name=name, mass_kg=assumptions.ark_pab_stack_mass_kg,
-                                power_w=assumptions.jetson_power_w, reference_price_usd=price), None
+                                power_w=assumptions.jetson_power_w + ARKV6X_POWER_W, reference_price_usd=price), None
     name, price = AVIONICS_REFERENCE[CUBE_ORANGE_PLUS]
     cube = FlightController(name=name, mass_kg=assumptions.cube_orange_plus_mass_kg, reference_price_usd=price)
     if not companion_computer:

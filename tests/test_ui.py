@@ -368,10 +368,10 @@ def _fill_form_widget(at: Any, key: str, value: object) -> None:
         at.number_input(key=key).set_value(value)
 
 
-# REQ_FAILED's closing options in the explorer's ranked order (2026-11-25 re-baseline: Li-ion specific energy now
-# closes with the smaller change and ranks first, the series hybrid second).
-LIION_OPTION: Final[str] = "select_option_0"  # Li-ion specific energy
-HYBRID_OPTION: Final[str] = "select_option_1"  # propulsion -> series hybrid (+ fuel reserve)
+# REQ_FAILED's closing options in the explorer's ranked order (Task 3 fix round, ruling T3-6: the series hybrid is
+# the only one; Li-ion specific energy no longer closes, its 12S pack's continuous current exceeds every catalogue
+# power module).
+HYBRID_OPTION: Final[str] = "select_option_0"  # propulsion -> series hybrid (+ fuel reserve)
 
 
 def _form_app_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, req: OperationalRequirements,
@@ -531,12 +531,7 @@ def test_selecting_another_option_reseeds_the_review_widgets(tmp_path: Path, mon
     assert at.number_input(key="review_assumptions_fuel_reserve_fraction").value == pytest.approx(0.15)
     at.number_input(key="review_assumptions_fuel_reserve_fraction").set_value(0.3)
     at.run()
-    at.button(key=LIION_OPTION).click()
-    at.run()
-    keys = {w.key for w in [*at.number_input, *at.selectbox] if (w.key or "").startswith("review_")}
-    assert keys == {"review_assumptions_liion_specific_energy_wh_kg"}
-    proposed = at.session_state["pending_change"][0].assumptions.liion_specific_energy_wh_kg
-    assert at.number_input(key="review_assumptions_liion_specific_energy_wh_kg").value == proposed
+    # REQ_FAILED now has one closing option (see HYBRID_OPTION), so the switch to a second option is not exercised
     at.button(key="cancel_change").click()
     at.run()
     at.button(key=HYBRID_OPTION).click()

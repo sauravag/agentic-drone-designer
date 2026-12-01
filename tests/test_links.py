@@ -34,7 +34,7 @@ def test_link_covers_radius_with_margin() -> None:
 
 
 def test_lightest_adequate_link_chosen() -> None:
-    assert select_telemetry(_req(10.0), LINKS).name == "Doodle Labs Nano2 Mesh Rider"
+    assert select_telemetry(_req(10.0), LINKS).name == "Doodle Labs Mini Mesh Rider"  # 34 g, 50 km (e097465)
     adequate = [lk for lk in LINKS if lk.rated_range_km >= LINK_RANGE_MARGIN * 60.0]
     assert select_telemetry(_req(60.0), LINKS).mass_kg == min(lk.mass_kg for lk in adequate)
 
