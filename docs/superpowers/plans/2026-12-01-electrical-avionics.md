@@ -41,6 +41,12 @@ gauges, wiring mass and `electrical/connections.csv`.
   code in `src/tools/electrical/`, new tests in new files. Commits end with
   `Co-Authored-By: WOZCODE <contact@withwoz.com>` and
   `Claude-Session: https://claude.ai/code/session_01RJfaxdHYf7KowUaPPCoa8G`.
+- User decisions (2026-12-01): no separate compass or barometer — both are inside the Cube Orange+ and the ARK PAB
+  (the GPS unit's own compass may be used as a second compass but is not required); GPS from CubePilot **Here3 /
+  Here4** (or comparable); airspeed sensor **optional** — new requirement field `airspeed_sensor_fitted: bool = True`
+  (controller's call on the default: keeps today's flight-control/SITL behaviour); not fitted → no sensor part and
+  `ARSPD_USE 0`; datalinks from **Doodle Labs SDRs** and the **DTC Codan BluSDR family**
+  (https://www.dtccodan.com/products/the-blusdr-family/), or comparable, still chosen by range.
 - Plan rulings: (A1) avionics are selected inside sizing (they feed MTOW and hotel power) via `catalog_rows` (no DB);
   the power module and wire gauges use the matched currents from the propulsion outer loop (pass 0 uses an estimate);
   (A2) sizing books a geometric wiring estimate (runs from fuselage length, semi-span, boom length); the packer books
@@ -69,15 +75,17 @@ gauges, wiring mass and `electrical/connections.csv`.
 Test: `tests/test_avionics_catalog.py`.
 
 **Interfaces — Produces:** schemas with `name`, `mass_kg`, `power_w`, dims (m), `reference_price_usd` (text) plus:
-GpsUnit (`ardupilot_gps_type: int`, `has_compass: bool`, protocol); AirspeedSensor (`ardupilot_arspd_type: int`,
+GpsUnit (`ardupilot_gps_type: int`, `has_compass: bool`, `can_protocol: str`); AirspeedSensor (`ardupilot_arspd_type: int`,
 `bus`); PowerModule (`max_voltage_v`, `max_current_a`, `batt_monitor: int`, `volt_mult`, `amp_per_volt`);
 RcReceiver (`protocol`, `rc_protocols_bit: int`, `rated_range_km`); TelemetryLink (`band`, `rated_range_km`,
 `ground_unit_name`, `ground_mass_kg`, `serial_protocol: int`). Tables `gps_units`, `airspeed_sensors`,
 `power_modules`, `rc_receivers`, `telemetry_links`.
 
-- [ ] **Step 1:** Research 3-6 real products per table spanning Group 1-3 needs (e.g. Holybro/CUAV/Matek GPS; MS4525DO/
-  DLVR airspeed; Holybro PM02/PM06/CUAV HV PM; ELRS/FrSky/Crossfire receivers; SiK 915, RFD900x, Doodle/Silvus-class
-  datalinks for 50-150 km). Record source URL and date for every mass, power, range and price; ArduPilot type values
+- [ ] **Step 1:** Research real products per table spanning Group 1-3 needs: GPS = CubePilot Here3 and Here4 (plus a
+  comparable if a gap exists); airspeed (optional part) = e.g. MS4525DO / DLVR digital sensors; power modules suited
+  to the Cube Orange+ / ARK PAB and up to HV packs; RC receivers (e.g. ELRS / Crossfire class); datalinks = Doodle Labs
+  SDRs (Mini/Helix/Nano-class) and the DTC Codan BluSDR family, or comparable, covering the reference radii (10-150 km).
+  No compass or barometer tables (inside the flight controllers). Record source URL and date for every mass, power, range and price; ArduPilot type values
   from ArduPilot docs. Write the research note.
 - [ ] **Step 2: Failing tests** — `test_every_table_has_a_part_for_each_group()`, `test_prices_are_dated_or_marked()`,
   `test_ardupilot_values_are_known_params()` (types map to real enum values; names in the 4.7.2 list),
@@ -109,7 +117,8 @@ float = 2.0`, bounds 0.5-30 m), `src/schemas/changes.py`, `src/ui/presenters.py`
 Test: `tests/test_avionics_set.py`.
 
 **Interfaces — Produces:** `AvionicsSet` (frozen: flight controller, companion, gps, airspeed, power module, receiver,
-telemetry; `mass_kg`, `power_w`); `select_avionics(req, assumptions, bus_voltage_v, peak_current_a) -> AvionicsSet`;
+telemetry; airspeed Optional (None when `airspeed_sensor_fitted` is False); `mass_kg`, `power_w`);
+`select_avionics(req, assumptions, bus_voltage_v, peak_current_a) -> AvionicsSet`;
 `estimated_wiring_kg(geometry, match) -> float`.
 
 - [ ] **Step 1: Failing tests** — `test_named_parts_replace_the_allowance()` (no avionics_base_mass_kg in sizing);
@@ -129,7 +138,7 @@ pod top (clear of propeller disc and payload; named mast height), pitot at the n
 tractors (out of the propeller wash), receiver, telemetry and power module in the avionics bay.
 
 - [ ] **Step 1: Failing tests** — `test_gps_mast_on_pod_top_clear_of_prop_and_payload()`;
-  `test_pitot_nose_for_pusher_wing_for_tractor()`; `test_boxes_inside_pod_no_collisions()`;
+  `test_pitot_nose_for_pusher_wing_for_tractor()`; `test_no_pitot_when_sensor_not_fitted()`; `test_boxes_inside_pod_no_collisions()`;
   `test_pod_grows_or_refuses_readably_when_parts_do_not_fit()`; `test_balance_includes_named_parts()`.
 - [ ] **Steps 2-5:** FAIL → implement → PASS → commit `feat: place named avionics in the packer`.
 
@@ -156,7 +165,7 @@ connector classes XT30/XT60/XT90/AS150 — cite the source); Modify the export p
 **Files:** Modify `src/tools/flight_control/param_generator.py` (new helper module if it grows past ~450 lines).
 Test: `tests/test_avionics_params.py`.
 
-- [ ] **Step 1: Failing tests** — `test_arspd_type_from_sensor()`; `test_gps1_type_from_gps()`;
+- [ ] **Step 1: Failing tests** — `test_arspd_type_from_sensor()`; `test_no_airspeed_sensor_sets_arspd_use_0()`; `test_gps1_type_from_gps()`;
   `test_serial_protocols_for_gps_and_telemetry()`; `test_rc_protocol_from_receiver()`;
   `test_batt_monitor_and_scaling_from_power_module()`; `test_rc_loss_continues_auto_datalink_loss_returns()` (check the
   exact parameter set — e.g. `THR_FAILSAFE`, `FS_LONG_ACTN`, `FS_GCS_ENABL` — against the ArduPilot docs and the 4.7.2
