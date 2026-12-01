@@ -115,7 +115,8 @@ class SizingOutput(_Frozen):
     energy_reserve_fraction: NonNegative  # electric: SoC reserve; hybrid: reserve fuel fraction
     phases: tuple[PhaseResult, ...]
     avionics_mass_kg: Positive  # what sizing used: the named avionics (records before them: the old allowance)
-    avionics_power_w: Positive  # whole-flight avionics draw incl. a fitted Jetson (excludes payload)
+    avionics_power_w: Positive  # whole-flight avionics draw for energy (typical datalink draw where published;
+    # incl. a fitted Jetson; excludes payload). The maximum draw is `avionics_set.power_w`.
     # The named avionics and the geometric wiring estimate sizing booked (rulings A1, A2); None in older records.
     avionics_set: Optional[AvionicsSet] = None
     estimated_wiring_kg: Optional[NonNegative] = None

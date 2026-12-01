@@ -201,6 +201,10 @@ class AirspeedSensor(_CataloguePart):
     ardupilot_arspd_type: int = Field(..., ge=0, le=100)  # ARSPD_TYPE
     bus: str = Field(..., min_length=1, max_length=40)  # "i2c" or "dronecan"
     mass_includes: Optional[str] = Field(default=None, min_length=1, max_length=160)  # what `mass_kg` covers
+    # The same, structured (what sizing keys the like-for-like pitot/tubing allowance on): the sensor alone, the
+    # sensor with its pitot tube (tubing not in the mass), the complete installed set, or not stated by the vendor.
+    # Default "unstated": records written before the field load (every catalogue row states it).
+    mass_covers: Literal["sensor", "sensor+pitot", "complete", "unstated"] = "unstated"
     pitot_length_m: Optional[float] = Field(default=None, gt=0, lt=3.0)  # None: not listed by the vendor
     pitot_diameter_m: Optional[float] = Field(default=None, gt=0, lt=1.0)
 
@@ -226,6 +230,8 @@ class TelemetryLink(_CataloguePart):
     ground_mass_kg: Optional[float] = Field(default=None, gt=0, le=200.0)  # None: not documented separately
     serial_protocol: int = Field(..., ge=-1, le=100)  # SERIALn_PROTOCOL (2 = MAVLink 2)
     power_basis: Optional[str] = Field(default=None, min_length=1, max_length=160)  # which published figure `power_w` is
+    # Typical/average draw where the source gives one (mission energy uses it); None: only `power_w` is published.
+    typical_power_w: Optional[float] = Field(default=None, ge=0, le=1_000.0)
     range_inferred: bool = False  # True: `rated_range_km` is not a published result for this exact unit/pair
     range_note: Optional[str] = Field(default=None, min_length=1, max_length=300)  # why, and what is unstated
 

@@ -142,7 +142,7 @@ def test_sizing_records_avionics_and_grows_with_jetson() -> None:
     for sizing in (cube, cube_jetson, ark):
         assert sizing.avionics_set is not None
         assert sizing.avionics_mass_kg == pytest.approx(sizing.avionics_set.mass_kg)
-        assert sizing.avionics_power_w == pytest.approx(sizing.avionics_set.power_w)
+        assert sizing.avionics_power_w == pytest.approx(sizing.avionics_set.energy_power_w)  # mission energy (T3-9)
     assert cube_jetson.avionics_power_w - cube.avionics_power_w == pytest.approx(JETSON_W)
 
 

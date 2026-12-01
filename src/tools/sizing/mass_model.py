@@ -57,16 +57,17 @@ FUSELAGE_AREAL_DENSITY_BASE: Final[float] = 1.0  # kg/m^2 of wetted area
 FUSELAGE_AREAL_DENSITY_PER_KG: Final[float] = 0.002
 
 # Servos and miscellaneous (fasteners, mounts, connectors) as a fraction of MTOW, until control hardware is named.
-# Spec 7.4: down from 0.05 (wiring, servos, harness, fasteners) because the wiring and harness are now booked from
-# the geometric wiring estimate (src/tools/electrical/wiring_estimate.py) and the GPS, radios and power module are
-# named parts. Basis: a 4-6 servo set weighs about 1-2 % of MTOW at Group 1-2 masses and fasteners, mounts and
-# connectors about 1 %; the 0.02 taken off matches the wiring estimate's share on the reference designs (0.7-2.4 %
-# of MTOW, mean about 1.4 %, at the 2026-12-01 change).
+# Spec 7.4: down from 0.05, which held the wiring, servos, harness and fasteners; the wiring and harness are now
+# booked from the geometric wiring estimate (src/tools/electrical/wiring_estimate.py). (The GPS, radios and power
+# module were in the retired avionics allowance, not here; they are now named parts.) Basis: a 4-6 servo set weighs
+# about 1-2 % of MTOW at Group 1-2 masses and fasteners, mounts and connectors about 1 %. The reference designs'
+# wiring estimate is 0.7-2.4 % of MTOW (mean about 1.4 %, 2026-12-01), so systems + wiring is about 4.4 % against
+# the 5 % before.
 SYSTEMS_FRACTION: Final[float] = 0.03
 SYSTEMS_FRACTION_BASIS: Final[str] = (
     "servos and miscellaneous (fasteners, mounts, connectors), 3 % of MTOW: the 5 % it replaces also held the wiring "
-    "and harness, now booked from the geometric wiring estimate, and the GPS, radios and power module, now named "
-    "parts; a 4-6 servo set is about 1-2 % of MTOW at Group 1-2 masses, fasteners, mounts and connectors about 1 %")
+    "and harness, now booked from the geometric wiring estimate (0.7-2.4 % of MTOW on the reference designs); a 4-6 "
+    "servo set is about 1-2 % of MTOW at Group 1-2 masses, fasteners, mounts and connectors about 1 %")
 
 MATCH_MARGIN: Final[float] = 1.15
 CRUISE_PROPULSION_W_PER_KG: Final[float] = 3_000.0  # motor + ESC + prop

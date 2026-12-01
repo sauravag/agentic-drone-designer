@@ -34,7 +34,7 @@ from src.tools.sizing.aero_model import (
     surface_drag_factor,
 )
 from src.tools.electrical.avionics_set import avionics_for_pass
-from src.tools.electrical.wiring_estimate import estimated_wiring_kg, wiring_geometry
+from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_wiring_kg, wiring_geometry
 from src.tools.gear import GearGeometry
 from src.tools.propulsion.match_types import MatchContext, PropulsionMatchError
 from src.tools.sizing.epp_mass import EppFoam, SparTubeError, airfoil_thickness_ratio
@@ -127,6 +127,7 @@ class _Evaluation:
     stall_reynolds: float
     empty_breakdown: dict[str, float]
     gear: GearGeometry
+    wiring: WiringGeometry  # the run lengths the wiring estimate was booked on
 
 
 def reserve_fraction(
@@ -240,12 +241,11 @@ def _epp_spar_failure(req: OperationalRequirements, mtow: float, exc: SparTubeEr
     return SizingDivergenceError(f"EPP foam wing does not close: at {mtow:.1f} kg no stock spar works ({exc})")
 
 
-def _wiring_kg(design: _Design, aero: AeroState, booms: tuple[BoomSet, ...]) -> float:
-    """The geometric wiring estimate at this geometry, gauged for the frozen set's currents (A2)."""
+def _wiring_geometry(design: _Design, aero: AeroState, booms: tuple[BoomSet, ...]) -> WiringGeometry:
+    """The wiring estimate's run lengths at this geometry (A2)."""
     rotors: int = VTOL_ROTOR_COUNT if design.airframe == "quadplane_vtol" else 0
-    geometry = wiring_geometry(aero.geom, booms, layout_spec(design.req.airframe_layout), rotors,
-                               _rotor_diameter_m(aero.disk_area_m2))
-    return estimated_wiring_kg(geometry, design.match)
+    return wiring_geometry(aero.geom, booms, layout_spec(design.req.airframe_layout), rotors,
+                           _rotor_diameter_m(aero.disk_area_m2))
 
 
 def _evaluate(mtow: float, design: _Design) -> _Evaluation:
@@ -253,7 +253,7 @@ def _evaluate(mtow: float, design: _Design) -> _Evaluation:
     eta: float = design.efficiencies.forward_for("Ingress")  # the cruise-speed phase
     aero, mu_c, booms = _aero_state(mtow, design)
     _, mu_to = air_properties(req.takeoff_altitude_m, req.isa_temperature_offset_c)
-    hotel: float = hotel_power_w(req, design.avionics.power_w)
+    hotel: float = hotel_power_w(req, design.avionics.energy_power_w)  # mission energy: typical draws (T3-9)
     cruise_total: float = forward_power_w(mtow * G0, req.cruise_speed_ms, aero.rho_cruise, aero, eta) + hotel
     is_hybrid: bool = design.propulsion == "series_hybrid"
     gen_w: float = GENERATOR_MARGIN * cruise_total if is_hybrid else 0.0
@@ -268,10 +268,11 @@ def _evaluate(mtow: float, design: _Design) -> _Evaluation:
                             design.hardware)
     gear: GearGeometry = sizing_gear(
         aero.geom, layout_spec(req.airframe_layout), resolved_launch_method(req), _propeller_diameter_m(design))
-    try:
+    wiring: WiringGeometry = _wiring_geometry(design, aero, booms)
+    try:  # wiring gauged leniently here: only the settled set is checked strictly (T3-7, `_check_settled`)
         breakdown: dict[str, float] = empty_mass_breakdown(
             mtow, aero.geom, design.airframe, loads, design.avionics.mass_kg, booms, gear,
-            _epp_foam(design, mtow, aero), wiring_kg=_wiring_kg(design, aero, booms))
+            _epp_foam(design, mtow, aero), wiring_kg=estimated_wiring_kg(wiring, design.match, strict=False))
     except SparTubeError as exc:  # no stock tube gives a passing foam-wing spar: the design cannot be built
         raise _epp_spar_failure(req, mtow, exc) from exc
     empty: float = sum(breakdown.values())
@@ -282,7 +283,7 @@ def _evaluate(mtow: float, design: _Design) -> _Evaluation:
         wing_reynolds=reynolds_number(aero.rho_cruise, req.cruise_speed_ms, aero.geom.mean_chord_m, mu_c),
         stall_reynolds=reynolds_number(aero.rho_takeoff, effective_max_stall_speed_ms(req), aero.geom.mean_chord_m,
                                        mu_to),
-        empty_breakdown=breakdown, gear=gear,
+        empty_breakdown=breakdown, gear=gear, wiring=wiring,
     )
 
 
@@ -412,7 +413,7 @@ def _match_context(ev: _Evaluation) -> MatchContext:
         points, is_hybrid=design.propulsion == "series_hybrid", lift_rotor_count=rotors,
         rotor_diameter_m=_disk_loading_rotor_diameter_m(ev.mtow_out) if is_quad else 0.0,
         fuselage_diameter_m=ev.aero.geom.fuselage_diameter_m, is_hand_launch=resolved_launch_method(req) == "hand",
-        spec=layout_spec(req.airframe_layout), hotel_w=hotel_power_w(req, design.avionics.power_w),
+        spec=layout_spec(req.airframe_layout), hotel_w=hotel_power_w(req, design.avionics.energy_power_w),
         assumptions=design.assumptions, generator_w=ev.generator_power_w or None,
     )
 
@@ -428,8 +429,15 @@ def _size_powertrain(req: OperationalRequirements, airframe: Airframe, propulsio
                                                      assumptions.pusher_efficiency_factor)
     result: MatchedSizing[_Evaluation] = size_with_matching(size_pass, _match_context, seed)
     logger.info("%s %s: propulsion set settled after %d matched pass(es)", propulsion, airframe, result.passes)
+    _check_settled(result.evaluation)
     # the same set; result.match may carry a note the loop added
     return replace(result.evaluation, design=replace(result.evaluation.design, match=result.match))
+
+
+def _check_settled(ev: _Evaluation) -> None:
+    """Ruling T3-7: the electrical checks that can refuse run on the settled set only (a WiringError when a run's
+    current exceeds every gauge); intermediate passes booked the largest gauge instead."""
+    estimated_wiring_kg(ev.wiring, ev.design.match, strict=True)
 
 
 def _to_output(ev: _Evaluation) -> SizingOutput:
@@ -471,7 +479,7 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
         rotor_diameter_m=_rotor_diameter_m(aero.disk_area_m2),
         energy_reserve_fraction=reserve_fraction(design.params, design.propulsion, design.assumptions),
         phases=ev.trace.phases,
-        avionics_mass_kg=design.avionics.mass_kg, avionics_power_w=design.avionics.power_w,
+        avionics_mass_kg=design.avionics.mass_kg, avionics_power_w=design.avionics.energy_power_w,
         avionics_set=design.avionics, estimated_wiring_kg=ev.empty_breakdown["wiring"],
         propulsion_match=design.match,
         **material_and_launch,

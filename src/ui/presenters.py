@@ -78,8 +78,18 @@ DOWNLOAD_SUFFIXES: Final[frozenset[str]] = frozenset({".json", ".step", ".vsp3",
 SHEET_STEM_NUMBER: Final[re.Pattern[str]] = re.compile(r"-\d+$")
 SECONDS_PER_MINUTE: Final[float] = 60.0
 WORST_PLANT_LABEL: Final[str] = ", worst plant"  # suffix for step rows that hold the worst over the plants
-# A flight controller without a published draw: the power budget counts the named estimate (ruling R3).
-FC_POWER_ESTIMATE_TEXT: Final[str] = f"{POWER_ESTIMATE_W['flight_controller']:g} ({ESTIMATE_LABEL})"
+# BOM row label -> the avionics role whose named estimate (ruling R3) a part without a published draw counts at.
+AVIONICS_ROLES: Final[dict[str, str]] = {"Flight controller": "flight_controller", "GPS": "gps",
+                                         "Airspeed sensor": "airspeed", "Power module": "power_module",
+                                         "RC receiver": "receiver"}
+
+
+def estimate_power_text(role: str) -> str:
+    """The power column for a part without a published draw: its role's estimate, labelled."""
+    return f"{POWER_ESTIMATE_W[role]:g} ({ESTIMATE_LABEL})"
+
+
+FC_POWER_ESTIMATE_TEXT: Final[str] = estimate_power_text("flight_controller")
 PAYLOAD_CAPTION: Final[str] = ("Masses and powers are datasheet values (typical power). NextVision masses are "
                                 "probably the bare camera, so add your mount if it's separate.")
 NO_PRICE: Final[str] = "—"  # generic and Custom payload rows have no reference price
@@ -230,7 +240,7 @@ def _part_price(label: str, part: Any) -> str:
 
 def _avionics_row(label: str, part: Any) -> dict[str, Any]:
     # Text throughout the column (the estimate text or "25"), so Streamlit's Arrow table has one type.
-    power: str = FC_POWER_ESTIMATE_TEXT if part.power_w is None else f"{part.power_w:g}"
+    power: str = estimate_power_text(AVIONICS_ROLES[label]) if part.power_w is None else f"{part.power_w:g}"
     return {"Part": label, "Item": part.name, "Qty": 1, "Unit mass (kg)": round(part.mass_kg, 3),
             "Mass (kg)": round(part.mass_kg, 3), "Power (W)": power, "Ref. price": part.reference_price_usd}
 

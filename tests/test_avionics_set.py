@@ -1,6 +1,7 @@
 """Named avionics parts replace the avionics allowance inside sizing (spec 7.4; plan Task 3, rulings A1, A2, R2, R3)."""
 
 import json
+import math
 from pathlib import Path
 from typing import Final
 
@@ -9,6 +10,7 @@ import pytest
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W, AvionicsSet
 from src.schemas.components import SelectedBOM
+from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import SizingOutput
 from src.tools.electrical.avionics_set import (PITOT_TUBE_ESTIMATE_KG, PITOT_TUBING_ESTIMATE_KG, PowerModuleError,
@@ -86,7 +88,7 @@ def test_hotel_power_is_the_sum_of_named_parts_plus_payload(g1: SizingOutput) ->
     lines = aset.power_lines()
     assert aset.power_w == pytest.approx(sum(line.power_w for line in lines))
     assert hotel_power_w(req, aset.power_w) == pytest.approx(req.payload_power_w + aset.power_w)
-    assert g1.avionics_set is not None and g1.avionics_power_w == pytest.approx(g1.avionics_set.power_w)
+    assert g1.avionics_set is not None and g1.avionics_power_w == pytest.approx(g1.avionics_set.energy_power_w)
     jetson = select_avionics(_req(companion_computer=True), DEFAULT_ASSUMPTIONS, 8.4, 20.0)
     assert jetson.power_w - aset.power_w == pytest.approx(JETSON_W)
 
@@ -120,15 +122,20 @@ def test_power_module_follows_matched_current_and_voltage(g1: SizingOutput) -> N
 
 
 def test_pack_beyond_every_power_module_is_readable() -> None:
-    with pytest.raises(PowerModuleError, match=r"250 A.*50\.4 V"):
-        select_power_module(catalog_rows("power_modules"), 50.4, 250.0)
+    # ruling T3-8: a current above every module is a readable note on the highest-current module, never a refusal
+    module, notes = select_power_module(catalog_rows("power_modules"), 50.4, 250.0)
+    assert module == _module("CSKY")
+    assert notes == ("no catalogue power module carries 250 A; builder supplies a higher-current sensor (e.g. "
+                     "hall-effect), price not found",)
     module, notes = select_power_module(catalog_rows("power_modules"), HV_BUS_V, 100.0)
     top = max(catalog_rows("power_modules"), key=lambda m: (m.max_voltage_v, m.max_current_a))
     assert module == top
     assert notes == ("no COTS power module covers the 210 V bus; builder supplies HV voltage/current sensing "
                      "(price not found)",)
     hv = select_avionics(_req(), DEFAULT_ASSUMPTIONS, HV_BUS_V, 100.0)
-    assert hv.notes == notes and notes[0] in hv.budget_notes
+    assert notes[0] in hv.notes and notes[0] in hv.budget_notes
+    with pytest.raises(PowerModuleError, match="no power modules"):
+        select_power_module([], 8.4, 10.0)
 
 
 # ----------------------------------------------------------------------------------------------- wiring (A2) ---
@@ -281,3 +288,88 @@ def test_matched_bus_instant_peak_includes_the_hover_peak(g1: SizingOutput) -> N
     _, continuous = matched_bus(match, hotel_w=10.0, lift_rotor_count=4)
     _, instant = matched_bus(match, hotel_w=10.0, lift_rotor_count=4, include_peak=True)
     assert instant == pytest.approx(continuous * (4 * 900.0 + 10.0) / (4 * 500.0 + 10.0))
+
+
+# ------------------------------------------------------------------------------- fix round 2 (T3-7, T3-8, T3-9) ---
+def _links(*names: str):
+    rows = {link.name: link for link in catalog_rows("telemetry_links")}
+    return [rows[name] for name in names]
+
+
+def test_mission_energy_uses_the_typical_link_draw_and_sizing_the_maximum() -> None:
+    from src.tools.electrical.links import energy_draw_w
+    rows = {link.name: link for link in catalog_rows("telemetry_links")}
+    assert rows["DTC BluSDR-90-UL"].typical_power_w == 55.0 and rows["DTC BluSDR-200"].typical_power_w == 120.0
+    assert rows["DTC BluSDR-6"].typical_power_w == 4.0 and rows["DTC BluSDR-30"].typical_power_w == 18.0
+    assert rows["Doodle Labs OEM Mesh Rider"].typical_power_w is None  # only a receive figure is published
+    assert energy_draw_w(rows["Doodle Labs OEM Mesh Rider"]) == 14.0  # no typical: the maximum
+    aset = select_avionics(_req(), DEFAULT_ASSUMPTIONS, 8.4, 20.0)
+    link = aset.telemetry
+    assert link.typical_power_w is not None and link.power_w is not None
+    assert aset.power_w - aset.energy_power_w == pytest.approx(link.power_w - link.typical_power_w)
+
+
+def test_link_choice_prices_its_draw_as_energy_mass() -> None:
+    from src.tools.electrical.avionics_set import energy_kg_per_w, mission_duration_s
+    from src.tools.electrical.links import energy_draw_w, select_telemetry
+    from src.units import WH_TO_J
+    req = _req(combat_radius_km=60.0)  # needs 75 km
+    cost = energy_kg_per_w(req, DEFAULT_ASSUMPTIONS, None, is_hybrid=False)
+    assert cost == pytest.approx(mission_duration_s(req) / (200.0 * WH_TO_J))  # Li-ion 200 Wh/kg on pass 0
+    assert mission_duration_s(req) == pytest.approx(req.endurance_hours * 3600 + 2 * 60_000 / req.cruise_speed_ms)
+    adequate = [lk for lk in catalog_rows("telemetry_links") if lk.rated_range_km >= 75.0]
+    chosen = select_telemetry(req, catalog_rows("telemetry_links"), cost)
+    assert chosen.name == min(adequate, key=lambda lk: lk.mass_kg + cost * energy_draw_w(lk)).name
+    assert select_telemetry(req, catalog_rows("telemetry_links")).mass_kg == min(lk.mass_kg for lk in adequate)
+    fuel = energy_kg_per_w(req, DEFAULT_ASSUMPTIONS, None, is_hybrid=True)
+    assert fuel == pytest.approx(mission_duration_s(req) * DEFAULT_ASSUMPTIONS.bsfc_kg_per_kwh / 3.6e6)
+
+
+def test_an_inferred_link_range_is_noted() -> None:
+    aset = select_avionics(_req(combat_radius_km=78.0), DEFAULT_ASSUMPTIONS, 8.4, 20.0, energy_kg_per_w=0.0)
+    if aset.telemetry.range_inferred:
+        assert any(n.startswith(f"range inferred: {aset.telemetry.name}") for n in aset.notes)
+    inferred = next(lk for lk in catalog_rows("telemetry_links") if lk.range_inferred)
+    from src.tools.electrical.avionics_set import _range_note
+    assert _range_note(inferred) == (f"range inferred: {inferred.name} - {inferred.range_note}",)
+
+
+def test_wiring_refuses_only_on_the_settled_set(g1: SizingOutput) -> None:
+    assert g1.propulsion_match is not None
+    huge = _with_lift(g1.propulsion_match, hover_w=1e6, peak_w=1e6)
+    geometry = _geometry(lift_run_m=1.0, lift_rotor_count=4)
+    lenient = estimated_wiring_kg(geometry, huge, strict=False)  # an intermediate pass books the largest gauge
+    assert math.isfinite(lenient) and lenient > 0
+    with pytest.raises(WiringError, match="exceeds every gauge"):
+        estimated_wiring_kg(geometry, huge)
+
+
+def test_the_li_ion_option_closes_with_a_current_note_on_the_settled_set() -> None:
+    from tests.reference_designs import REQ_FAILED
+    sizing = size_aircraft(REQ_FAILED, None, DesignAssumptions(liion_specific_energy_wh_kg=500.0))
+    assert sizing.avionics_set is not None and sizing.propulsion_type == "electric"
+    module = sizing.avionics_set.power_module
+    assert any(n.startswith("no catalogue power module carries") for n in sizing.avionics_set.notes)
+    assert module == _module("CSKY")  # the highest-current module
+
+
+def test_peak_needs_a_flown_point() -> None:
+    from src.tools.electrical.avionics_set import _peak_propulsion_w
+    from src.tools.sizing.errors import SizingDivergenceError
+    from src.schemas.propulsion import OperatingPoint
+    only_peak = OperatingPoint(flight_point="Hover_Peak", propulsor="lift", rpm=3000.0, current_a=10.0,
+                               throttle=0.5, prop_efficiency=0.6, motor_efficiency=0.8, tip_mach=0.3,
+                               electrical_power_w=500.0, sagged=False)
+    match = PropulsionMatch.model_construct(cell_name="c", series=4, operating_points=(only_peak,))
+    with pytest.raises(SizingDivergenceError, match="no operating points"):
+        _peak_propulsion_w(match, 4)
+
+
+def test_airspeed_allowance_is_keyed_on_the_structured_field() -> None:
+    from src.tools.electrical.avionics_set import AIRSPEED_ALLOWANCE_KG
+    assert set(AIRSPEED_ALLOWANCE_KG) == {"sensor", "sensor+pitot", "complete", "unstated"}
+    for row in catalog_rows("airspeed_sensors"):
+        assert airspeed_allowance_kg(row) == AIRSPEED_ALLOWANCE_KG[row.mass_covers]
+    # every catalogue row states what its mass covers; "unstated" only where the vendor says nothing (CUAV)
+    unstated = [row.name for row in catalog_rows("airspeed_sensors") if row.mass_covers == "unstated"]
+    assert unstated == ["CUAV SKYE 2 NANO DroneCAN airspeed sensor"]

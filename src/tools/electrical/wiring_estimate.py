@@ -10,6 +10,7 @@ Runs, all from a distribution point at the pod centre (where the battery sits):
 Connectors and the generator lead of a hybrid are not in the estimate (the routed wiring books them).
 """
 
+import logging
 import math
 from dataclasses import dataclass
 from typing import Final, Iterable, NamedTuple, Optional
@@ -21,6 +22,8 @@ from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.layouts import (ROTOR_CLEARANCE_FRACTION, TAIL_BOOM_START_FRACTION, TRACTOR_PROPELLER, BoomSet,
                                       LayoutSpec)
 from src.tools.sizing.mass_model import Geometry
+
+logger: logging.Logger = logging.getLogger(__name__)
 
 COPPER_DENSITY_KG_M3: Final[float] = 8_960.0
 # Silicone insulation and strand packing on top of the bare copper: a typical 12 AWG silicone lead weighs about
@@ -76,11 +79,16 @@ class WiringGeometry:
     lift_rotor_count: int
 
 
-def gauge_for(current_a: float) -> Gauge:
-    """The lightest gauge whose ampacity covers `current_a`."""
+def gauge_for(current_a: float, strict: bool = True) -> Gauge:
+    """The lightest gauge whose ampacity covers `current_a`. Beyond the table: WiringError, or with `strict` False
+    (an intermediate sizing pass, ruling T3-7) the largest gauge, logged; the settled pass is checked strictly."""
     found: Optional[Gauge] = next((g for g in AWG_TABLE if g.ampacity_a >= current_a), None)
     if found is None:
         top: Gauge = AWG_TABLE[-1]
+        if not strict:
+            logger.info("intermediate pass: a %.0f A run exceeds the ampacity table; booked at the largest gauge",
+                        current_a)
+            return top
         raise WiringError(f"A {current_a:.0f} A wire run exceeds every gauge in the ampacity table (largest: "
                           f"{top.area_mm2:g} mm², {top.ampacity_a:g} A): split the run or raise the pack voltage")
     return found
@@ -124,12 +132,12 @@ def run_current_a(match: Optional[PropulsionMatch], role: PropulsorRole) -> floa
     return max(powers, default=0.0) / _loaded_bus_v(match)
 
 
-def estimated_wiring_kg(geometry: WiringGeometry, match: Optional[PropulsionMatch]) -> float:
-    """Copper + insulation mass of the estimated runs (module docstring)."""
+def estimated_wiring_kg(geometry: WiringGeometry, match: Optional[PropulsionMatch], strict: bool = True) -> float:
+    """Copper + insulation mass of the estimated runs (module docstring); `strict` as in `gauge_for`."""
     g = geometry
     power_kg: float = CONDUCTORS_PER_POWER_RUN * (
-        g.cruise_run_m * gauge_for(run_current_a(match, "cruise")).mass_kg_per_m
-        + (g.lift_rotor_count * g.lift_run_m * gauge_for(run_current_a(match, "lift")).mass_kg_per_m
+        g.cruise_run_m * gauge_for(run_current_a(match, "cruise"), strict).mass_kg_per_m
+        + (g.lift_rotor_count * g.lift_run_m * gauge_for(run_current_a(match, "lift"), strict).mass_kg_per_m
            if g.lift_rotor_count else 0.0))
     servo_m: float = (g.cruise_run_m + g.lift_rotor_count * g.lift_run_m
                       + AILERON_SERVO_COUNT * AILERON_SERVO_SPAN_FRACTION * g.semi_span_m

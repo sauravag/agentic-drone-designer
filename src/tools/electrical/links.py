@@ -46,8 +46,18 @@ def _lightest(parts: Iterable[_Part]) -> _Part:
     return min(parts, key=lambda p: (p.mass_kg, p.power_w if p.power_w is not None else math.inf, p.name))
 
 
-def select_telemetry(req: OperationalRequirements, links: Iterable[TelemetryLink]) -> TelemetryLink:
-    """The lightest link rated for LINK_RANGE_MARGIN x the combat radius (ties: lower power, then name)."""
+def energy_draw_w(link: TelemetryLink) -> float:
+    """The draw mission energy books: the typical figure where published, else the maximum (unknown: infinite)."""
+    if link.typical_power_w is not None:
+        return link.typical_power_w
+    return link.power_w if link.power_w is not None else math.inf
+
+
+def select_telemetry(req: OperationalRequirements, links: Iterable[TelemetryLink],
+                     energy_kg_per_w: float = 0.0) -> TelemetryLink:
+    """The link rated for LINK_RANGE_MARGIN x the combat radius with the least installed mass + energy-equivalent mass
+    (ruling T3-9: `energy_kg_per_w` x `energy_draw_w`, the energy source the draw burns over the mission; 0 = the
+    lightest). Ties: lower power, then name."""
     _check_horizon(req)
     needed_km = LINK_RANGE_MARGIN * req.combat_radius_km
     candidates = list(links)
@@ -57,7 +67,10 @@ def select_telemetry(req: OperationalRequirements, links: Iterable[TelemetryLink
         best_text = f"{best.name} ({best.rated_range_km:g} km)" if best else "none in the catalogue"
         raise LinkError(f"The {req.combat_radius_km:g} km combat radius needs a datalink rated for {needed_km:g} km "
                         f"({LINK_RANGE_MARGIN:g} x the radius); the best available is {best_text}")
-    return _lightest(adequate)
+    if energy_kg_per_w <= 0.0:
+        return _lightest(adequate)
+    return min(adequate, key=lambda link: (link.mass_kg + energy_kg_per_w * energy_draw_w(link),
+                                           link.power_w if link.power_w is not None else math.inf, link.name))
 
 
 def select_receiver(receivers: Iterable[RcReceiver], flight_controller: str) -> RcReceiver:

@@ -59,41 +59,48 @@ GPS_UNITS: Final[tuple[GpsUnit, ...]] = (
 # 2026-12-01, full URLs in the research note). ARSPD_TYPE 1 = MS4525, 8 = DroneCAN (ArduPilot Plane-4.7.2).
 AIRSPEED_SENSORS: Final[tuple[AirspeedSensor, ...]] = (
     # https://rotorvillage.ca/matek-digital-airspeed-sensor-aspd-4525: 3.5 g board, 4-6 V; the kit adds a pitot tube.
-    AirspeedSensor(name="Matek ASPD-4525 digital airspeed sensor", vendor="Matek", mass_kg=3.5 * G_TO_KG,
+    AirspeedSensor(name="Matek ASPD-4525 digital airspeed sensor", mass_covers="sensor",
+                   vendor="Matek", mass_kg=3.5 * G_TO_KG,
                    mass_includes="sensor board only (the kit's pitot tube and tubing are not in the mass)",
                    reference_price_usd=_dated("CAD 67.99", "RotorVillage"),
                    ardupilot_arspd_type=ARSPD_TYPE_MS4525, bus="i2c"),
     # https://store.3dr.com/mro-i2c-airspeed-sensor-jst-gh-ms4525do/: sensor 3.8 g + pitot 3.12 g, 1-3 mA at 5 V
     # (taken at 3 mA), 23 x 16 x 9.8 mm; the pitot set (2 ft PVC tubing) is a $26 add-on whose tubing mass is not listed.
-    AirspeedSensor(name="mRo I2C airspeed sensor MS4525DO with pitot (3DR store)", vendor="mRo", mass_kg=6.92 * G_TO_KG,
+    AirspeedSensor(name="mRo I2C airspeed sensor MS4525DO with pitot (3DR store)", mass_covers="sensor+pitot",
+                   vendor="mRo", mass_kg=6.92 * G_TO_KG,
                    mass_includes="sensor 3.8 g + pitot tube 3.12 g (tubing mass not listed)", power_w=0.003 * 5.0,
                    **_mm(23, 16, 9.8), reference_price_usd=_dated("$149.99 sensor + $26 pitot set", "3DR store"),
                    ardupilot_arspd_type=ARSPD_TYPE_MS4525, bus="i2c"),
     # https://www.readymaderc.com/products/details/86845-...: 3.5 g board, 20 x 21 x 13 mm, 4.5-5.5 V, pitot sold separately.
-    AirspeedSensor(name="RMRC MS4525DO airspeed sensor board", vendor="RMRC", mass_kg=3.5 * G_TO_KG,
+    AirspeedSensor(name="RMRC MS4525DO airspeed sensor board", mass_covers="sensor",
+                   vendor="RMRC", mass_kg=3.5 * G_TO_KG,
                    mass_includes="sensor board only (pitot tube and tubing sold separately)", **_mm(20, 21, 13),
                    reference_price_usd=_dated("$54.99", "ReadymadeRC"), ardupilot_arspd_type=ARSPD_TYPE_MS4525,
                    bus="i2c"),
     # https://docs.holybro.com/peripherals/dlvr-airspeed-dronecan/overview: 38.3 g incl. pitot and tubing,
     # ~100 mA at 4.75-5.25 V (taken at 5 V), pitot 91.5 mm long. Price: NewBeeDrone listing (sold out).
-    AirspeedSensor(name="Holybro DLVR-L10D DroneCAN airspeed sensor", vendor="Holybro", mass_kg=38.3 * G_TO_KG,
+    AirspeedSensor(name="Holybro DLVR-L10D DroneCAN airspeed sensor", mass_covers="complete",
+                   vendor="Holybro", mass_kg=38.3 * G_TO_KG,
                    mass_includes="module, pitot tube and tubing (vendor total)", power_w=0.1 * 5.0,
                    **_mm(35.5, 29, 16.5), pitot_length_m=91.5 * MM_TO_M,
                    reference_price_usd=_dated("$103.00, sold out", "NewBeeDrone"),
                    ardupilot_arspd_type=ARSPD_TYPE_DRONECAN, bus="dronecan"),
     # https://ardupilot.org/plane/docs/common-matek-uavcan-dlvr.html: 4 g, 22 x 22 x 12.5 mm, ~60 mA at 4-6 V (5 V).
-    AirspeedSensor(name="Matek DroneCAN DLVR-10 airspeed sensor", vendor="Matek", mass_kg=4.0 * G_TO_KG,
+    AirspeedSensor(name="Matek DroneCAN DLVR-10 airspeed sensor", mass_covers="sensor",
+                   vendor="Matek", mass_kg=4.0 * G_TO_KG,
                    mass_includes="sensor board only (pitot not stated by the ArduPilot page)", power_w=0.06 * 5.0,
                    **_mm(22, 22, 12.5), reference_price_usd=PRICE_NOT_FOUND,
                    ardupilot_arspd_type=ARSPD_TYPE_DRONECAN, bus="dronecan"),
     # https://docs.3dr.com/accessories/airspeeds/airspeed-dlvr: total 12.2 g (sensor 3 g, pitot 3.2 g, tubing),
     # pitot 94 x 4 mm, 4.5-5.5 V, no current or price.
-    AirspeedSensor(name="3DR CAN Airspeed DLVR", vendor="3DR", mass_kg=12.2 * G_TO_KG,
+    AirspeedSensor(name="3DR CAN Airspeed DLVR", mass_covers="complete",
+                   vendor="3DR", mass_kg=12.2 * G_TO_KG,
                    mass_includes="sensor, pitot tube and tubing (vendor total)", **_mm(18, 19.3, 13.5),
                    reference_price_usd=PRICE_NOT_FOUND, ardupilot_arspd_type=ARSPD_TYPE_DRONECAN, bus="dronecan",
                    pitot_length_m=94 * MM_TO_M, pitot_diameter_m=4 * MM_TO_M),
     # https://www.hobbydrone.cz/airspeed-sensor-cuav-skye-2-nano/: 15 g, 32 x 33.4 x 18.5 mm, 4.75-5.3 V, DroneCAN.
-    AirspeedSensor(name="CUAV SKYE 2 NANO DroneCAN airspeed sensor", vendor="CUAV", mass_kg=15.0 * G_TO_KG,
+    AirspeedSensor(name="CUAV SKYE 2 NANO DroneCAN airspeed sensor", mass_covers="unstated",
+                   vendor="CUAV", mass_kg=15.0 * G_TO_KG,
                    mass_includes="vendor listing weight (what it covers is not stated)", **_mm(32, 33.4, 18.5),
                    reference_price_usd=_dated("EUR 156.10 inc. VAT", "HobbyDrone"),
                    ardupilot_arspd_type=ARSPD_TYPE_DRONECAN, bus="dronecan"),
@@ -131,6 +138,10 @@ RC_RECEIVERS: Final[tuple[RcReceiver, ...]] = (
 )
 
 # power_w is ONE basis for every link: the maximum draw the sources publish (stated per row in `power_basis`).
+# typical_power_w (ruling T3-9) is the typical/average draw where a source gives one, else None: Doodle "average"
+# figures (Mini + Boost S: radio 5 W + Boost 16 W averages; the OEM publishes only "5 W receive", so its rows stay
+# None); DTC typical bands at their top (BluSDR-90-UL/-90-R 30-55 W -> 55 W; BluSDR-30 18 W RMS at 100 % occupancy;
+# BluSDR-6 4 W typical; BluSDR-200 120 W typical). Mission energy uses it; electrical sizing uses power_w.
 # Mass is the radio module; the ground unit is another radio of the same model (its mass is not documented).
 # Nano2 https://doodlelabs.com/product/nano-mesh-rider-radio; OEM https://doodlelabs.com/product/oem/;
 # BluSDR-30 https://inertiallabs.com/wp-content/uploads/2025/12/BluSDR-30-2W-BluSDR-Radio-Module.pdf (clamshell core);
@@ -150,7 +161,8 @@ _PAIR_RANGE_NOTE: Final[str] = ("Doodle Labs publishes no radio+Boost range; 100
                                 "conditions (antenna, LOS, ground end) unstated")
 _MAX_DRAW: Final[str] = "maximum published draw: "
 TELEMETRY_LINKS: Final[tuple[TelemetryLink, ...]] = (
-    TelemetryLink(name="Doodle Labs Nano2 Mesh Rider", vendor="Doodle Labs", mass_kg=41.0 * G_TO_KG, power_w=8.0,
+    TelemetryLink(name="Doodle Labs Nano2 Mesh Rider", typical_power_w=5.0,
+                  vendor="Doodle Labs", mass_kg=41.0 * G_TO_KG, power_w=8.0,
                   power_basis=_MAX_DRAW + "8 W peak (5 W average)", **_mm(46.9, 35, 20.7),
                   reference_price_usd=QUOTE_ONLY, rated_range_km=50.0, band="multiband 900 MHz + 2.4 GHz, M1-M6, L+S",
                   ground_unit_name="Doodle Labs Nano2 Mesh Rider", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
@@ -159,7 +171,8 @@ TELEMETRY_LINKS: Final[tuple[TelemetryLink, ...]] = (
                   reference_price_usd=QUOTE_ONLY, rated_range_km=50.0,
                   band="multiband 900 MHz + 2.4 GHz, M1-M6, L+S, quad band, NATO-C",
                   ground_unit_name="Doodle Labs OEM Mesh Rider", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
-    TelemetryLink(name="Doodle Labs Mini Mesh Rider", vendor="Doodle Labs", mass_kg=34.0 * G_TO_KG, power_w=8.0,
+    TelemetryLink(name="Doodle Labs Mini Mesh Rider", typical_power_w=5.0,
+                  vendor="Doodle Labs", mass_kg=34.0 * G_TO_KG, power_w=8.0,
                   power_basis=_MAX_DRAW + "8 W peak (5 W average)", **_mm(46, 51, 6.5), reference_price_usd=QUOTE_ONLY,
                   rated_range_km=50.0, band="multiband M1-M6 (1625-2500 MHz) and others, by variant",
                   ground_unit_name="Doodle Labs Mini Mesh Rider", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
@@ -168,7 +181,8 @@ TELEMETRY_LINKS: Final[tuple[TelemetryLink, ...]] = (
     # power). Doodle Labs publishes no radio+Boost range: 100 km is the Boost spec-table figure, with the antenna, LOS
     # and ground end unstated, and the page names no compatible radio, so the pairs are matched by band only and flagged
     # `range_inferred`. The ground unit is assumed to need a Boost too (mass and power are sums of the two units).
-    TelemetryLink(name="Doodle Labs Mini Mesh Rider + Boost S-Band (assumed pair)", vendor="Doodle Labs",
+    TelemetryLink(name="Doodle Labs Mini Mesh Rider + Boost S-Band (assumed pair)", typical_power_w=21.0,
+                  vendor="Doodle Labs",
                   mass_kg=(34.0 + 360.0) * G_TO_KG, power_w=8.0 + 32.0,
                   power_basis=_MAX_DRAW + "sum of the two maximum published draws (radio 8 W peak + Boost 32 W peak)",
                   reference_price_usd=QUOTE_ONLY, rated_range_km=100.0, band="1625-2500 MHz (M1-M6 hex bands)",
@@ -187,29 +201,34 @@ TELEMETRY_LINKS: Final[tuple[TelemetryLink, ...]] = (
     # 56 x 48 x 7.7 mm: the boxed unit is used as the aircraft part). 4 W typical (2x200 mW), 3 W typical (2x100 mW);
     # no peak is published. DC 6-18 V. "Short range applications up to 6 km", conditions not stated. Interfaces are two
     # USB ports (RNDIS Ethernet over USB) and GPIO, no serial port: "SBUS and MAVLink" is carried over USB/RNDIS.
-    TelemetryLink(name="DTC BluSDR-6", vendor="DTC Codan", mass_kg=62.0 * G_TO_KG, power_w=4.0,
+    TelemetryLink(name="DTC BluSDR-6", typical_power_w=4.0,
+                  vendor="DTC Codan", mass_kg=62.0 * G_TO_KG, power_w=4.0,
                   power_basis="typical (no peak published): 4 W (2x200 mW), 3 W (2x100 mW)", **_mm(56, 54, 11),
                   reference_price_usd=PRICE_NOT_FOUND, rated_range_km=6.0,
                   band="1.20-1.70, 1.67-2.35, 2.10-2.50 or 4.20-5.20 GHz (by variant)",
                   ground_unit_name="DTC BluSDR-6", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
-    TelemetryLink(name="DTC BluSDR-30", vendor="DTC Codan", mass_kg=110.0 * G_TO_KG, power_w=18.0,
+    TelemetryLink(name="DTC BluSDR-30", typical_power_w=18.0,
+                  vendor="DTC Codan", mass_kg=110.0 * G_TO_KG, power_w=18.0,
                   power_basis=_MAX_DRAW + "18 W RMS at 100% data occupancy (12 W at 25%; 10 A inrush excluded)",
                   **_mm(95, 60, 15), reference_price_usd=PRICE_NOT_FOUND, rated_range_km=30.0,
                   band="1.20-1.70, 1.78-2.29, 1.98-2.70, 4.40-5.00 or 5.50-6.00 GHz (by variant)",
                   ground_unit_name="DTC BluSDR-30", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
-    TelemetryLink(name="DTC BluSDR-90-UL", vendor="DTC Codan", mass_kg=300.0 * G_TO_KG, power_w=120.0,
+    TelemetryLink(name="DTC BluSDR-90-UL", typical_power_w=55.0,
+                  vendor="DTC Codan", mass_kg=300.0 * G_TO_KG, power_w=120.0,
                   power_basis=_MAX_DRAW + "120 W peak inrush (30-55 W typical at 5 MHz, 25-90% occupancy)",
                   **_mm(132, 60, 40), reference_price_usd=PRICE_NOT_FOUND, rated_range_km=90.0, band=_DTC_BAND,
                   ground_unit_name="DTC BluSDR-90-UL", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
     # https://www.dtccodan.com/products/blusdr-90-r and its datasheet (read): 1.45 kg, 200 x 160 x 36 mm incl. connectors,
     # "typically up to 90 km line of sight" with the footnote "Depending on environment", 120 W peak inrush
     # (30-55 W typical), 10-32 V. Dominated by the lighter 90-UL (same 90 km).
-    TelemetryLink(name="DTC BluSDR-90-R", vendor="DTC Codan", mass_kg=1.45, power_w=120.0,
+    TelemetryLink(name="DTC BluSDR-90-R", typical_power_w=55.0,
+                  vendor="DTC Codan", mass_kg=1.45, power_w=120.0,
                   power_basis=_MAX_DRAW + "120 W peak inrush (30-55 W typical at 5 MHz, 25-90% occupancy)",
                   **_mm(200, 160, 36), reference_price_usd=PRICE_NOT_FOUND, rated_range_km=90.0,
                   band="1.20-1.70, 1.98-2.70 or 4.20-5.20 GHz (by variant)", ground_unit_name="DTC BluSDR-90-R",
                   serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
-    TelemetryLink(name="DTC BluSDR-200", vendor="DTC Codan", mass_kg=5.0, power_w=200.0,
+    TelemetryLink(name="DTC BluSDR-200", typical_power_w=120.0,
+                  vendor="DTC Codan", mass_kg=5.0, power_w=200.0,
                   power_basis=_MAX_DRAW + "200 W peak (120 W typical)", **_mm(254, 210, 71),
                   reference_price_usd=PRICE_NOT_FOUND, rated_range_km=200.0, band=_DTC_BAND,
                   ground_unit_name="DTC BluSDR-200", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),

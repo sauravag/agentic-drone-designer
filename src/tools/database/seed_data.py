@@ -34,7 +34,8 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 # 5: the fixed `batteries` pack table is gone: every pack is built from a cell (`packs.build_pack`).
 # 6: motor frames' KV, max current and lift thrust derived from the propulsor model (motor_ratings).
 # 7: researched avionics tables (gps_units, airspeed_sensors, power_modules, rc_receivers, telemetry_links).
-CATALOG_VERSION: Final[int] = 7
+# 8: airspeed_sensors.mass_covers, telemetry_links.typical_power_w (Task 3 fix round 2).
+CATALOG_VERSION: Final[int] = 8
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,

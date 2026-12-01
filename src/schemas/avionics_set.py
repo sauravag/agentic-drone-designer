@@ -55,11 +55,19 @@ class AvionicsSet(BaseModel):
             ("receiver", self.receiver), ("telemetry", self.telemetry))
         return tuple((role, part) for role, part in roles if part is not None)
 
-    def power_lines(self) -> tuple[PowerLine, ...]:
-        """Each part's power: its published figure, or the role's named estimate when it has none."""
-        return tuple(PowerLine(role, part.name, POWER_ESTIMATE_W[role], True) if part.power_w is None
-                     else PowerLine(role, part.name, part.power_w, False)
-                     for role, part in self._parts())
+    def power_lines(self, typical: bool = False) -> tuple[PowerLine, ...]:
+        """Each part's power: its published (maximum) figure, or the role's named estimate when it has none. With
+        `typical`, a datalink's published typical draw replaces its maximum (ruling T3-9: mission energy)."""
+        return tuple(self._line(role, part, typical) for role, part in self._parts())
+
+    @staticmethod
+    def _line(role: str, part: _Part, typical: bool) -> PowerLine:
+        typical_w: Optional[float] = getattr(part, "typical_power_w", None) if typical else None
+        if typical_w is not None:
+            return PowerLine(role, part.name, typical_w, False)
+        if part.power_w is None:
+            return PowerLine(role, part.name, POWER_ESTIMATE_W[role], True)
+        return PowerLine(role, part.name, part.power_w, False)
 
     @property
     def mass_kg(self) -> float:
@@ -67,8 +75,15 @@ class AvionicsSet(BaseModel):
 
     @property
     def power_w(self) -> float:
-        """Whole-flight avionics draw (excludes the payload)."""
+        """Maximum avionics draw (excludes the payload): what electrical sizing (bus current, wiring, power module)
+        uses."""
         return sum(line.power_w for line in self.power_lines())
+
+    @property
+    def energy_power_w(self) -> float:
+        """Whole-flight avionics draw for mission energy (excludes the payload): typical datalink draw where
+        published (ruling T3-9), else as `power_w`."""
+        return sum(line.power_w for line in self.power_lines(typical=True))
 
     @property
     def budget_notes(self) -> tuple[str, ...]:
