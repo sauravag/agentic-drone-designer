@@ -21,6 +21,7 @@ from src.schemas.requirements import (ARK_JETSON_PAB, CUBE_ORANGE_PLUS, HAND_LAU
                                       OperationalRequirements)
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, PlantCaseResult, SizingOutput
 from src.tools.flight_control.runtime import MAX_OVERSHOOT, MAX_SETTLING_S, MAX_TRANSITION_ALT_LOSS_M
+from src.tools.sizing.topology import EXPERIMENTAL_GROUP_NOTE, is_experimental_group
 from src.units import WH_TO_J
 
 FIELD_LABELS: Final[dict[str, str]] = {
@@ -134,6 +135,11 @@ def avionics_summary(req: OperationalRequirements, assumptions: DesignAssumption
     if req.companion_computer:
         return f"Cube Orange+ · Jetson Orin NX companion ({a.jetson_power_w:g} W, {a.companion_computer_mass_kg:g} kg)"
     return "Cube Orange+ · no Jetson"
+
+
+def experimental_banner(s: SizingOutput) -> Optional[str]:
+    """The warning to show above a Group 3 result, else None."""
+    return EXPERIMENTAL_GROUP_NOTE if is_experimental_group(s.dod_group) else None
 
 
 def sizing_summary(s: SizingOutput) -> list[tuple[str, str]]:

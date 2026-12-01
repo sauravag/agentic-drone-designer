@@ -312,6 +312,12 @@ def _lineage_line(inputs: ReportInputs) -> list[str]:
     return [f"Derived from run {lineage.parent_run_id} ({lineage.change_source}): {inline(lineage.change_set.label)}\n"]
 
 
+def _experimental_lines(inputs: ReportInputs) -> list[str]:
+    """The experimental-group note, as a blockquote under the title, for a Group 3 design."""
+    banner = presenters.experimental_banner(inputs.sizing) if inputs.sizing else None
+    return [f"> **{banner}**\n"] if banner else []
+
+
 def render(inputs: ReportInputs, narrative: ReportNarrative) -> str:
     status: str = "CONVERGED" if inputs.converged else "NOT CONVERGED"
     stamp: str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
@@ -320,6 +326,7 @@ def render(inputs: ReportInputs, narrative: ReportNarrative) -> str:
                        f"iteration(s)\n", *_lineage_line(inputs), "## Executive summary\n",
                        "_Narrative written by the LLM from the computed results; the tables are authoritative._\n",
                        defang(narrative.executive_summary) + "\n"]
+    head[2:2] = _experimental_lines(inputs)
     tail: list[str] = options_section(inputs) + ["## Trade-offs\n", defang(narrative.trade_offs) + "\n",
                        "## Risks and next steps\n", defang(narrative.risks_and_next_steps) + "\n",
                        "## Warnings\n", "\n".join(f"- {inline(w)}" for w in inputs.warnings) or "_none_", "\n"]

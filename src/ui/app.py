@@ -310,6 +310,9 @@ def _run_form(values: dict[str, Any]) -> None:
 # ------------------------------------------------------------------ output ---
 def _headline(view: AgentRunView) -> None:
     s = view.sizing
+    banner = presenters.experimental_banner(s)
+    if banner:
+        st.warning(banner)
     cols = st.columns(HEADLINE_COLUMNS)
     cols[0].metric("MTOW", f"{s.mtow_kg:.2f} kg")
     cols[1].metric("DoD group", f"Group {s.dod_group}")

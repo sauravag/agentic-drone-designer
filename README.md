@@ -4,6 +4,12 @@ An agent that designs DoD Group 1–3 ISR UAVs from mission requirements: concep
 or series-hybrid, fixed-wing or quadplane VTOL), a COTS bill of materials, OpenVSP/VSPAERO aerodynamics,
 Build123d internal CAD solved for static margin, ArduPilot parameters checked in a headless SITL flight test against two extreme corners of the roll/pitch aerodynamics (±30 % aileron/elevator power and roll/pitch damping, ±20 % inertia, and both static-margin limits, 0.08 and 0.14; yaw and the VTOL rotors are not perturbed, the transition is gated on the nominal flight, and mixed corners are not flown), and a design report. The full specification is in [REQUIREMENTS.md](REQUIREMENTS.md).
 
+**Support status: Groups 1–2 supported; Group 3 experimental.** Group 3 models are not validated: parked-rotor
+drag and the high-Reynolds airfoil switch are not recalibrated, there is no Group 3 structure model (masses are
+extrapolated from small-UAV methods), no laser-cut kit is built for heavier designs, high-voltage hybrid buses have
+no off-the-shelf power module, and convergence is not reliable. Group 3 designs are still sized, but the results
+page and the reports label them experimental (`EXPERIMENTAL_GROUP_NOTE` in `src/tools/sizing/topology.py`).
+
 **Zero LLM math.** The LLM only reads the request, suggests which design knob to turn, and writes report
 prose. Every engineering number comes from deterministic tools; the critic's knob steps are bounded and
 rule-table fixes always win on failed gates; any figure in the LLM narrative that is not in the computed
@@ -29,7 +35,8 @@ The web form accepts either a description (needs an LLM key) or structured requi
 key: rule-table critic, template report narrative). Both run the same agent and critic loop. Docker Compose
 reads `.env`; when running on the host, `export OPENROUTER_API_KEY=...` in your shell instead.
 
-The mission form: pick an example or type your own requirements, then press **Design aircraft**.
+The mission form: pick an example or type your own requirements, then press **Design aircraft**. The Group 3
+example is marked *(experimental)*.
 
 ![The mission form with the G1 hand-launched EPP example loaded](docs/images/ui-mission-form.png)
 
