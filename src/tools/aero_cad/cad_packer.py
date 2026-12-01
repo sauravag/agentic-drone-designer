@@ -46,6 +46,7 @@ from src.tools.aero_cad.clearance import PropClearance, prop_clearance
 from src.tools.aero_cad.layout import AircraftLayout, PropellerStation
 from src.tools.aero_cad.mesh_export import export_viewer_model
 from src.tools.electrical import placement
+from src.tools.electrical.rc_loss_script import BUILD_SHEET_NOTES
 from src.tools.electrical.wiring import (WireRun, electrical_section, routed_wiring, wiring_mass_items,
                                          write_connections_csv)
 from src.schemas.electrical_files import CONNECTIONS_FILE, ELECTRICAL_SUBDIR
@@ -606,7 +607,7 @@ def _export_kit_files(result: PackingResult, out_dir: Path) -> tuple[Optional[Ki
             remove_kit_files(out_dir)
             return None, None
         return export_kit(result.kit, result.settings, out_dir, result.kit_items,
-                          electrical_section(result.wiring)), None
+                          [*electrical_section(result.wiring), *BUILD_SHEET_NOTES]), None
     except Exception as exc:  # noqa: BLE001 - nesting, DXF or file errors must not fail the run
         warning = f"{prefix}{exc}"
         logger.exception("%s - the run continues", warning)

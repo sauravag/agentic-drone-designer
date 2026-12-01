@@ -27,7 +27,7 @@ ZIP_MIME: Final[str] = "application/zip"
 ZIP_LABEL: Final[str] = "Download all files (.zip)"
 _CAD_PATHS: Final[tuple[str, ...]] = ("oml_vsp3_path", "oml_step_path", "assembly_step_path", "viewer_model_path",
                                        "kit_dir", "build_sheet_path", "connections_path")
-_FCS_PATHS: Final[tuple[str, ...]] = ("param_path", "sitl_report_path")
+_FCS_PATHS: Final[tuple[str, ...]] = ("param_path", "sitl_report_path", "rc_loss_script_path")
 
 
 class DesignRecord(BaseModel):

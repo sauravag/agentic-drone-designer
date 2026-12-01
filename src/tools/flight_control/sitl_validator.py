@@ -31,6 +31,7 @@ from src.schemas.components import SelectedBOM
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import (AeroStabilityOutput, CADArtifacts, FCSArtifacts, PlantCaseResult,
                                SizingOutput)
+from src.tools.electrical.rc_loss_script import SCRIPT_FILE, render_rc_loss_script
 from src.tools.flight_control import param_generator as pg
 from src.tools.flight_control.flight_model import FlightModel, build_flight_model
 from src.tools.flight_control.flight_test import (PITCH_STEP_DEG, STEP_HOLD_S, FlightLog, SitlPilot,
@@ -295,6 +296,13 @@ def _case_results(result: AttemptResult) -> tuple[PlantCaseResult, ...]:
     return tuple(PlantCaseResult(case=c.case, error=c.result.error, **metrics(c.result)) for c in result.cases)
 
 
+def _write_rc_loss_script(out_dir: Path, is_quadplane: bool) -> Path:
+    """The RC-loss return script beside ardupilot.param (every design; RTL only for a fixed-wing one)."""
+    path: Path = out_dir / SCRIPT_FILE
+    path.write_text(render_rc_loss_script(is_quadplane), encoding="utf-8")
+    return path
+
+
 def _param_header(req: OperationalRequirements, result: AttemptResult, notes: tuple[str, ...] = ()) -> str:
     nominal_crashed: bool = any(c.case == NOMINAL_CASE and c.result.error for c in result.cases) or (
         not result.cases and result.error is not None)
@@ -379,13 +387,16 @@ def generate_and_verify_fcs(req: OperationalRequirements, sizing: SizingOutput, 
     if not flown:  # still leave the generated (unverified) parameters and the attempt log behind
         report_path.write_text(json.dumps(_report(attempts, None, params, None), indent=2))
         pg.write_param_file(params, out_dir / PARAM_FILE, header=_param_header(req, attempts[-1], notes))
+        _write_rc_loss_script(out_dir, model.is_quadplane)
         raise SitlValidationError(f"no nominal SITL flight completed: {attempts[-1].error}")
     best, best_log, best_params, best_number = _shipped_attempt(flown)
     report_path.write_text(json.dumps(_report(attempts, best_log, best_params, best_number), indent=2))
     param_path: Path = pg.write_param_file(best_params, out_dir / PARAM_FILE, header=_param_header(req, best, notes))
+    script_path: Path = _write_rc_loss_script(out_dir, model.is_quadplane)
     if best.roll is None or best.pitch is None:  # score() always sets both; guard against future changes
         raise SitlValidationError("a scored SITL attempt is missing its step responses")
-    return FCSArtifacts(param_path=str(param_path), sitl_report_path=str(report_path), passed=best.passed,
+    return FCSArtifacts(param_path=str(param_path), sitl_report_path=str(report_path),
+                        rc_loss_script_path=str(script_path), passed=best.passed,
                         roll_overshoot=best.roll.overshoot, pitch_overshoot=best.pitch.overshoot,
                         roll_settling_s=best.roll.settling_s, pitch_settling_s=best.pitch.settling_s,
                         max_transition_altitude_loss_m=best.transition_alt_loss_m, gain_scale=best.gain_scale,

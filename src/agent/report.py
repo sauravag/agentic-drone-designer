@@ -301,7 +301,9 @@ def _sections(inputs: ReportInputs) -> list[str]:
               + (f", `{VIEWER_FILE}` (3D viewer)" if (inputs.out_dir / VIEWER_FILE).is_file() else "") + "\n"]
     if inputs.fcs:
         s += [f"## {SECTION_SITL}\n", table(presenters.fcs_rows(inputs.fcs))]
-        s += [f"Parameters: `{Path(inputs.fcs.param_path).name}`; telemetry: `{Path(inputs.fcs.sitl_report_path).name}`\n"]
+        s += [f"Parameters: `{Path(inputs.fcs.param_path).name}`; telemetry: `{Path(inputs.fcs.sitl_report_path).name}`"
+               + (f"; RC-loss script: `{Path(inputs.fcs.rc_loss_script_path).name}` (copy to APM/scripts on the SD card)"
+                  if inputs.fcs.rc_loss_script_path else "") + "\n"]
     return s
 
 

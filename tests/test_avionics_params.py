@@ -94,11 +94,12 @@ def test_rc_loss_continues_auto_datalink_loss_returns(g1: AvionicsSet) -> None:
     fs = ap.failsafe_params()
     assert fs["THR_FAILSAFE"] == 2  # RC loss detected, no failsafe action: AUTO flies on
     assert fs["FS_GCS_ENABL"] == 1 and fs["FS_LONG_ACTN"] == 1  # heartbeat loss -> RTL in every mode
-    assert fs["FS_SHORT_ACTN"] == 0 and fs["FS_LONG_TIMEOUT"] == 5
+    assert fs["FS_SHORT_ACTN"] == 0 and fs["FS_LONG_TIMEOUT"] == 60 and fs["SCR_ENABLE"] == 1
     assert set(fs) <= KNOWN_PARAMS and "FS_SHORT_TIMEOUT" not in fs
     text = " ".join(ap.avionics_comments(g1))  # the header tells the builder what RC loss does per mode
-    for phrase in ("AUTO continues the mission", "MANUAL/FBWA", "NO action", "glides", "QHOVER/QLOITER", "hover",
-                   "GCS operator must command", "MAV_GCS_SYSID", "forward the GCS heartbeat"):
+    for phrase in ("AUTO continues the mission", "rc_loss_rtl.lua", "RTL", "QRTL", "APM/scripts", "SCR_ENABLE 0",
+                   "MANUAL/FBWA", "glides", "QHOVER/QLOITER", "GCS operator must command", "FS_LONG_TIMEOUT 60 s",
+                   "MAV_GCS_SYSID", "forward the GCS heartbeat"):
         assert phrase in text, phrase
 
 
@@ -111,6 +112,7 @@ def test_sitl_overrides_unchanged() -> None:
     sitl = pg.sitl_overrides()
     assert sitl["BATT_MONITOR"] == 0 and sitl["THR_FAILSAFE"] == 0 and sitl["FS_GCS_ENABL"] == 0
     assert sitl["RC_OVERRIDE_TIME"] == -1 and sitl["FLTMODE_CH"] == 16
+    assert sitl["SCR_ENABLE"] == 0  # SITL flies without scripting
     assert (sitl["ARSPD_TYPE"], sitl["GPS1_TYPE"], sitl["RC_PROTOCOLS"], sitl["CAN_P1_DRIVER"]) == (2, 1, 1, 0)
     assert set(sitl) <= KNOWN_PARAMS
 

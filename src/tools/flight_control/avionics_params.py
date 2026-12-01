@@ -9,16 +9,21 @@ BluSDR-6 has no serial port (two USB ports carrying RNDIS Ethernet, docs/researc
 SERIALn_PROTOCOL is written for it: its MAVLink runs over USB/RNDIS, bridged by the companion computer (or the radio's
 own MAVLink bridge) - the Cube Orange+ and ARK PAB have no Ethernet port, so the NET_ parameters are not set.
 
-RC failsafe (user decision, spec 7.2: RC covers only the local zone; on RC loss the aircraft continues the mission in
-AUTO; loss of the datalink as well still returns). ArduPilot Plane 4.7 (parameter metadata, ArduPlane/Parameters.cpp;
+RC failsafe (user decisions: spec 7.2, and 2026-12-02 for the script and the 60 s timeout). RC covers only the local
+zone; on RC loss the aircraft continues the mission in AUTO and, in any other mode, a Lua script
+(src/tools/electrical/rc_loss_script.py, shipped as rc_loss_rtl.lua) returns it (RTL, or QRTL in a VTOL mode); loss of
+the datalink as well returns it after FS_LONG_TIMEOUT. ArduPilot Plane 4.7 (parameter metadata, ArduPlane/Parameters.cpp;
 https://ardupilot.org/plane/docs/apms-failsafe-function.html):
 * THR_FAILSAFE 2 = "EnabledNoFailsafe": RC loss is detected and the dead RC inputs are ignored, but no RC failsafe
   action (short or long) fires, so an AUTO mission just flies on. (FS_LONG_ACTN 0 "Continue" would also continue in
-  AUTO, but FS_LONG_ACTN is shared with the GCS failsafe, which must return, so the RC action is suppressed instead.)
+  AUTO, but FS_LONG_ACTN is shared with the GCS failsafe, which must return, and a fired RC long failsafe blocks the
+  GCS one, so the RC action is suppressed instead and the script covers the other modes.)
 * FS_GCS_ENABL 1 = heartbeat loss triggers the failsafe in every mode, and it runs FS_LONG_ACTN after FS_LONG_TIMEOUT
-  seconds: FS_LONG_ACTN 1 = RTL. QuadPlane VTOL modes land (QLAND) instead, as ArduPilot documents.
+  seconds: FS_LONG_ACTN 1 = RTL, FS_LONG_TIMEOUT 60 s (user decision). QuadPlane VTOL modes land (QLAND) instead.
 * FS_SHORT_ACTN 0 = no mode change in AUTO/GUIDED/LOITER (belt and braces; the short action cannot fire with
   THR_FAILSAFE 2). THR_FS_VALUE keeps ArduPilot's default 950 us.
+* SCR_ENABLE 1 runs the script from APM/scripts on the SD card. SCR_HEAP_SIZE is not set: the script needs a few kB and
+  the Cube Orange+ / ARKV6X (H7, 1 MB RAM class) default heap is 100-200 kB (AP_Scripting.cpp SCRIPTING_HEAP_SIZE).
 """
 
 from typing import Final, Optional
@@ -26,6 +31,7 @@ from typing import Final, Optional
 from src.schemas.avionics_catalog import (ARSPD_TYPE_DRONECAN, BATT_MONITOR_ANALOG_VI, BATT_MONITOR_DRONECAN,
                                           GPS_TYPE_DRONECAN, RC_PROTOCOLS_BIT_CRSF)
 from src.schemas.avionics_set import AvionicsSet
+from src.tools.electrical.rc_loss_script import DEBOUNCE_MS, SCRIPT_FILE
 
 ParamSet = dict[str, float]
 
@@ -47,7 +53,8 @@ THR_FAILSAFE_NO_ACTION: Final[int] = 2
 THR_FS_VALUE_DEFAULT: Final[int] = 950
 FS_SHORT_ACTN_NO_CHANGE: Final[int] = 0
 FS_LONG_ACTN_RTL: Final[int] = 1
-FS_LONG_TIMEOUT_S: Final[int] = 5
+FS_LONG_TIMEOUT_S: Final[int] = 60  # user decision 2026-12-02
+SCR_ENABLE_LUA: Final[int] = 1
 FS_GCS_HEARTBEAT: Final[int] = 1
 
 
@@ -55,22 +62,25 @@ FS_GCS_HEARTBEAT: Final[int] = 1
 # builder in the parameter file header: only an AUTO mission is protected, and the datalink failsafe is the sole
 # automatic recovery.
 RC_LOSS_DISCLOSURE: Final[tuple[str, ...]] = (
-    "RC loss, per mode (THR_FAILSAFE 2: RC loss is detected but triggers no failsafe action): AUTO continues the "
-    "mission; MANUAL/FBWA and the other fixed-wing piloted modes take NO action - sticks go neutral and throttle zero, "
-    "so the aircraft glides; QuadPlane QHOVER/QLOITER hold a hover at the failsafe throttle; nothing happens "
-    "automatically until the datalink also drops, so the GCS operator must command RTL, AUTO or QLAND (fly "
-    "take-off and landing in AUTO inside the RC zone, or keep an operator ready)",
-    "Datalink loss: FS_GCS_ENABL 1 returns (RTL; QLAND in a VTOL mode) after FS_LONG_TIMEOUT 5 s; it arms only "
-    "after a MAVLink heartbeat from MAV_GCS_SYSID, so the companion computer / radio bridge must forward the GCS "
-    "heartbeat",
+    "RC loss, per mode (THR_FAILSAFE 2: ArduPilot's own RC failsafe takes no action): AUTO continues the mission; in "
+    f"every other mode (MANUAL/FBWA, QHOVER/QLOITER, GUIDED, LOITER ...) the script {SCRIPT_FILE} switches to RTL "
+    f"(QRTL in a VTOL mode) after RC has been invalid for {DEBOUNCE_MS // 1000} s, once per RC loss, and leaves modes "
+    "that are already returning or landing alone. Copy the script to APM/scripts on the SD card: without it (or with "
+    "SCR_ENABLE 0) MANUAL/FBWA take no action (sticks neutral, throttle zero, the aircraft glides), QHOVER/QLOITER "
+    "hold a hover at the failsafe throttle, and nothing happens automatically until the datalink also drops, so the "
+    "GCS operator must command RTL, AUTO or QLAND",
+    f"Datalink loss as well as RC loss: FS_GCS_ENABL 1 returns (RTL; QLAND in a VTOL mode) after FS_LONG_TIMEOUT "
+    f"{FS_LONG_TIMEOUT_S} s; it arms only after a MAVLink heartbeat from MAV_GCS_SYSID, so the companion computer / "
+    "radio bridge must forward the GCS heartbeat",
 )
 
 
 def failsafe_params() -> ParamSet:
-    """RC loss continues the AUTO mission; loss of the datalink heartbeat returns (spec 7.2)."""
+    """RC loss continues the AUTO mission (the script returns other modes); loss of the datalink heartbeat returns."""
     return {"THR_FAILSAFE": THR_FAILSAFE_NO_ACTION, "THR_FS_VALUE": THR_FS_VALUE_DEFAULT,
             "FS_SHORT_ACTN": FS_SHORT_ACTN_NO_CHANGE, "FS_LONG_ACTN": FS_LONG_ACTN_RTL,
-            "FS_LONG_TIMEOUT": FS_LONG_TIMEOUT_S, "FS_GCS_ENABL": FS_GCS_HEARTBEAT}
+            "FS_LONG_TIMEOUT": FS_LONG_TIMEOUT_S, "FS_GCS_ENABL": FS_GCS_HEARTBEAT,
+            "SCR_ENABLE": SCR_ENABLE_LUA}
 
 
 def airspeed_params(avionics: AvionicsSet) -> ParamSet:
@@ -146,6 +156,6 @@ def avionics_comments(avionics: Optional[AvionicsSet]) -> tuple[str, ...]:
 def sitl_avionics_overrides() -> ParamSet:
     """Neutral values for the hardware-only settings, so SITL flies as before (ArduPilot's SITL defaults)."""
     return {"ARSPD_TYPE": ARSPD_TYPE_SITL, "GPS1_TYPE": GPS_TYPE_SITL, "RC_PROTOCOLS": RC_PROTOCOLS_ALL,
-            "CAN_P1_DRIVER": 0, f"SERIAL{RC_SERIAL}_PROTOCOL": SERIAL_PROTOCOL_GPS,
+            "CAN_P1_DRIVER": 0, "SCR_ENABLE": 0, f"SERIAL{RC_SERIAL}_PROTOCOL": SERIAL_PROTOCOL_GPS,
             f"SERIAL{GPS_SERIAL}_PROTOCOL": SERIAL_PROTOCOL_GPS,
             f"SERIAL{TELEMETRY_SERIAL}_PROTOCOL": SERIAL_PROTOCOL_MAVLINK2}

@@ -232,6 +232,7 @@ class PlantCaseResult(_Frozen):
 class FCSArtifacts(_Frozen):
     param_path: str
     sitl_report_path: str
+    rc_loss_script_path: Optional[str] = None  # None: a record written before the RC-loss script existed
     passed: bool
     roll_overshoot: NonNegative  # fraction, 0.2 == 20 %; worst over the plants that completed a flight
     pitch_overshoot: NonNegative
