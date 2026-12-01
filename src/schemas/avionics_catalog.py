@@ -206,7 +206,7 @@ TELEMETRY_LINKS: Final[tuple[TelemetryLink, ...]] = (
                   power_basis="typical (no peak published): 4 W (2x200 mW), 3 W (2x100 mW)", **_mm(56, 54, 11),
                   reference_price_usd=PRICE_NOT_FOUND, rated_range_km=6.0,
                   band="1.20-1.70, 1.67-2.35, 2.10-2.50 or 4.20-5.20 GHz (by variant)",
-                  ground_unit_name="DTC BluSDR-6", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
+                  ground_unit_name="DTC BluSDR-6", serial_protocol=SERIAL_PROTOCOL_MAVLINK2, has_serial_port=False),
     TelemetryLink(name="DTC BluSDR-30", typical_power_w=18.0,
                   vendor="DTC Codan", mass_kg=110.0 * G_TO_KG, power_w=18.0,
                   power_basis=_MAX_DRAW + "18 W RMS at 100% data occupancy (12 W at 25%; 10 A inrush excluded)",

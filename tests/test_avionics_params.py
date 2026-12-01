@@ -82,20 +82,29 @@ def test_batt_monitor_and_scaling_from_power_module(g1: AvionicsSet) -> None:
 
 def test_builder_supplied_sensing_is_never_a_module_setting(g1: AvionicsSet) -> None:
     module, notes = avs.select_power_module(catalog_rows("power_modules"), HV_BUS_V, 40.0)
-    hv = g1.model_copy(update={"power_module": module, "notes": notes})
+    hv = g1.model_copy(update={"power_module": module, "notes": notes, "builder_supplied_sensing": True})
     params = ap.avionics_params(hv)
     assert params["BATT_MONITOR"] == 4 and "BATT_VOLT_MULT" not in params and "BATT_AMP_PERVLT" not in params
     assert any("BATT_VOLT_MULT" in line for line in ap.avionics_comments(hv))
-    _, over = avs.select_power_module(catalog_rows("power_modules"), 25.0, 500.0)
-    assert ap.BUILDER_SUPPLIED_MARKER in over[0] and ap.BUILDER_SUPPLIED_MARKER in notes[0]
+    assert not g1.builder_supplied_sensing
+    assert size_aircraft(G3_HYBRID_VTOL).avionics_set.builder_supplied_sensing  # HV bus: structured flag, not text
 
 
-def test_rc_loss_continues_auto_datalink_loss_returns() -> None:
+def test_rc_loss_continues_auto_datalink_loss_returns(g1: AvionicsSet) -> None:
     fs = ap.failsafe_params()
     assert fs["THR_FAILSAFE"] == 2  # RC loss detected, no failsafe action: AUTO flies on
     assert fs["FS_GCS_ENABL"] == 1 and fs["FS_LONG_ACTN"] == 1  # heartbeat loss -> RTL in every mode
     assert fs["FS_SHORT_ACTN"] == 0 and fs["FS_LONG_TIMEOUT"] == 5
     assert set(fs) <= KNOWN_PARAMS and "FS_SHORT_TIMEOUT" not in fs
+    text = " ".join(ap.avionics_comments(g1))  # the header tells the builder what RC loss does per mode
+    for phrase in ("AUTO continues the mission", "MANUAL/FBWA", "NO action", "glides", "QHOVER/QLOITER", "hover",
+                   "GCS operator must command", "MAV_GCS_SYSID", "forward the GCS heartbeat"):
+        assert phrase in text, phrase
+
+
+def test_telemetry_serial_port_comes_from_the_catalogue() -> None:
+    no_port = [t.name for t in catalog_rows("telemetry_links") if not t.has_serial_port]
+    assert no_port == ["DTC BluSDR-6"]  # the only radio whose research documents USB/RNDIS-only interfaces
 
 
 def test_sitl_overrides_unchanged() -> None:
@@ -129,4 +138,4 @@ def test_generate_params_carries_avionics_over_a_saved_design(g1: AvionicsSet) -
 
 def test_param_file_header_lists_builder_notes(tmp_path: Path, g1: AvionicsSet) -> None:
     out = pg.write_param_file({"GPS1_TYPE": 9}, tmp_path / "a.param", header="\n".join(ap.avionics_comments(g1)))
-    assert "# RC loss continues the AUTO mission" in out.read_text()
+    assert "# RC loss, per mode" in out.read_text()

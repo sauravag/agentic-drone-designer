@@ -232,6 +232,9 @@ class TelemetryLink(_CataloguePart):
     ground_unit_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     ground_mass_kg: Optional[float] = Field(default=None, gt=0, le=200.0)  # None: not documented separately
     serial_protocol: int = Field(..., ge=-1, le=100)  # SERIALn_PROTOCOL (2 = MAVLink 2)
+    # False: no serial port (USB/RNDIS or Ethernet only), so no SERIALn_PROTOCOL is wired; `serial_protocol` then
+    # names the MAVLink protocol carried over that link. Default True: records written before the field load.
+    has_serial_port: bool = True
     power_basis: Optional[str] = Field(default=None, min_length=1, max_length=160)  # which published figure `power_w` is
     # Typical/average draw where the source gives one (mission energy uses it); None: only `power_w` is published.
     typical_power_w: Optional[float] = Field(default=None, ge=0, le=1_000.0)

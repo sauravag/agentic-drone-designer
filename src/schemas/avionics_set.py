@@ -47,6 +47,9 @@ class AvionicsSet(BaseModel):
     receiver: RcReceiver
     telemetry: TelemetryLink
     notes: tuple[str, ...] = ()
+    # True: no catalogue power module senses this pack (HV bus, or a current above every module): the builder supplies
+    # the voltage/current sensing, so the parameter file cannot take its scale from the module.
+    builder_supplied_sensing: bool = False
 
     def _parts(self) -> tuple[tuple[str, _Part], ...]:
         roles: tuple[tuple[str, Optional[_Part]], ...] = (

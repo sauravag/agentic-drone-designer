@@ -173,6 +173,7 @@ def select_avionics(req: OperationalRequirements, assumptions: DesignAssumptions
         gps=_lightest(catalog_rows("gps_units")), airspeed=airspeed, airspeed_allowance_kg=allowance,
         power_module=module, receiver=select_receiver(catalog_rows("rc_receivers"), req.flight_controller),
         telemetry=telemetry, notes=(*notes, *peak_note, *_range_note(telemetry)),
+        builder_supplied_sensing=bool(notes),  # select_power_module's only notes are the HV / over-current ones
     )
 
 

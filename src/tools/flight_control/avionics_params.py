@@ -26,7 +26,6 @@ from typing import Final, Optional
 from src.schemas.avionics_catalog import (ARSPD_TYPE_DRONECAN, BATT_MONITOR_ANALOG_VI, BATT_MONITOR_DRONECAN,
                                           GPS_TYPE_DRONECAN, RC_PROTOCOLS_BIT_CRSF)
 from src.schemas.avionics_set import AvionicsSet
-from src.schemas.components import TelemetryLink
 
 ParamSet = dict[str, float]
 
@@ -41,9 +40,8 @@ TELEMETRY_SERIAL: Final[int] = 1  # TELEM1
 GPS_SERIAL: Final[int] = 3  # GPS1
 RC_SERIAL: Final[int] = 4  # GPS2 UART, as the CRSF receiver's port
 UART_RC_PROTOCOL_BITS: Final[frozenset[int]] = frozenset({RC_PROTOCOLS_BIT_CRSF})  # others use the dedicated RC pin
-NO_SERIAL_PORT_LINKS: Final[tuple[str, ...]] = ("DTC BluSDR-6",)  # USB/RNDIS only
-BUILDER_SUPPLIED_MARKER: Final[str] = "builder supplies"  # in avionics_set's HV and over-current notes
-CAN_DRIVER_DRONECAN: Final[int] = 1  # CAN_P1_DRIVER = first driver; CAN_D1_PROTOCOL 1 = DroneCAN
+CAN_P1_DRIVER_FIRST: Final[int] = 1  # CAN_P1_DRIVER: the first CAN driver slot
+CAN_PROTOCOL_DRONECAN: Final[int] = 1  # CAN_D1_PROTOCOL: DroneCAN
 # Failsafe (see the module docstring).
 THR_FAILSAFE_NO_ACTION: Final[int] = 2
 THR_FS_VALUE_DEFAULT: Final[int] = 950
@@ -53,20 +51,26 @@ FS_LONG_TIMEOUT_S: Final[int] = 5
 FS_GCS_HEARTBEAT: Final[int] = 1
 
 
+# What RC loss does per mode with THR_FAILSAFE 2 (ArduPlane 4.7.2 radio.cpp / system.cpp / events.cpp), told to the
+# builder in the parameter file header: only an AUTO mission is protected, and the datalink failsafe is the sole
+# automatic recovery.
+RC_LOSS_DISCLOSURE: Final[tuple[str, ...]] = (
+    "RC loss, per mode (THR_FAILSAFE 2: RC loss is detected but triggers no failsafe action): AUTO continues the "
+    "mission; MANUAL/FBWA and the other fixed-wing piloted modes take NO action - sticks go neutral and throttle zero, "
+    "so the aircraft glides; QuadPlane QHOVER/QLOITER hold a hover at the failsafe throttle; nothing happens "
+    "automatically until the datalink also drops, so the GCS operator must command RTL, AUTO or QLAND (fly "
+    "take-off and landing in AUTO inside the RC zone, or keep an operator ready)",
+    "Datalink loss: FS_GCS_ENABL 1 returns (RTL; QLAND in a VTOL mode) after FS_LONG_TIMEOUT 5 s; it arms only "
+    "after a MAVLink heartbeat from MAV_GCS_SYSID, so the companion computer / radio bridge must forward the GCS "
+    "heartbeat",
+)
+
+
 def failsafe_params() -> ParamSet:
     """RC loss continues the AUTO mission; loss of the datalink heartbeat returns (spec 7.2)."""
     return {"THR_FAILSAFE": THR_FAILSAFE_NO_ACTION, "THR_FS_VALUE": THR_FS_VALUE_DEFAULT,
             "FS_SHORT_ACTN": FS_SHORT_ACTN_NO_CHANGE, "FS_LONG_ACTN": FS_LONG_ACTN_RTL,
             "FS_LONG_TIMEOUT": FS_LONG_TIMEOUT_S, "FS_GCS_ENABL": FS_GCS_HEARTBEAT}
-
-
-def has_builder_sensing(avionics: AvionicsSet) -> bool:
-    """True when sizing could not put a catalogue power module on the bus (HV, or a current above every module)."""
-    return any(BUILDER_SUPPLIED_MARKER in note for note in avionics.notes)
-
-
-def has_serial_port(link: TelemetryLink) -> bool:
-    return not link.name.startswith(NO_SERIAL_PORT_LINKS)
 
 
 def airspeed_params(avionics: AvionicsSet) -> ParamSet:
@@ -78,7 +82,7 @@ def airspeed_params(avionics: AvionicsSet) -> ParamSet:
 def battery_monitor_params(avionics: AvionicsSet) -> ParamSet:
     """BATT_MONITOR and its scaling from the power module. With builder-supplied sensing only the closest honest
     setting is written (analog voltage and current, no scale): the builder sets BATT_VOLT_MULT / BATT_AMP_PERVLT."""
-    if has_builder_sensing(avionics):
+    if avionics.builder_supplied_sensing:
         return {"BATT_MONITOR": BATT_MONITOR_ANALOG_VI}
     module = avionics.power_module
     params: ParamSet = {"BATT_MONITOR": module.batt_monitor}
@@ -98,7 +102,7 @@ def serial_and_rc_params(avionics: AvionicsSet) -> ParamSet:
     params: ParamSet = {"GPS1_TYPE": avionics.gps.ardupilot_gps_type}
     if avionics.gps.ardupilot_gps_type != GPS_TYPE_DRONECAN:
         params[f"SERIAL{GPS_SERIAL}_PROTOCOL"] = SERIAL_PROTOCOL_GPS
-    if has_serial_port(avionics.telemetry):
+    if avionics.telemetry.has_serial_port:
         params[f"SERIAL{TELEMETRY_SERIAL}_PROTOCOL"] = avionics.telemetry.serial_protocol
     bit: int = avionics.receiver.rc_protocols_bit
     params["RC_PROTOCOLS"] = 1 << bit
@@ -115,7 +119,7 @@ def avionics_params(avionics: Optional[AvionicsSet]) -> ParamSet:
     monitor: ParamSet = battery_monitor_params(avionics)
     params: ParamSet = failsafe_params() | airspeed_params(avionics) | monitor | serial_and_rc_params(avionics)
     if _uses_dronecan(avionics, monitor["BATT_MONITOR"]):
-        params |= {"CAN_P1_DRIVER": CAN_DRIVER_DRONECAN, "CAN_D1_PROTOCOL": CAN_DRIVER_DRONECAN}
+        params |= {"CAN_P1_DRIVER": CAN_P1_DRIVER_FIRST, "CAN_D1_PROTOCOL": CAN_PROTOCOL_DRONECAN}
     return params
 
 
@@ -124,19 +128,18 @@ def avionics_comments(avionics: Optional[AvionicsSet]) -> tuple[str, ...]:
     if avionics is None:
         return ()
     notes: list[str] = []
-    if has_builder_sensing(avionics):
+    if avionics.builder_supplied_sensing:
         notes.append("BATT_MONITOR 4 is the closest setting: no catalogue power module senses this pack; the builder "
                      "supplies the voltage/current sensing and must set BATT_VOLT_MULT and BATT_AMP_PERVLT from "
                      "its datasheet before flight (the battery failsafes read these values)")
-    if not has_serial_port(avionics.telemetry):
+    if not avionics.telemetry.has_serial_port:
         notes.append(f"{avionics.telemetry.name} has no serial port: MAVLink runs over USB/RNDIS (bridge it through "
                      f"the companion computer or the radio's MAVLink bridge); no SERIAL{TELEMETRY_SERIAL}_PROTOCOL "
                      "is set for it")
     else:
         notes.append(f"{avionics.telemetry.name} on TELEM1 (SERIAL{TELEMETRY_SERIAL}): the builder sets the "
                      "matching SERIAL1_BAUD; an Ethernet-only radio needs the companion computer instead")
-    notes.append("RC loss continues the AUTO mission (THR_FAILSAFE 2); loss of the datalink heartbeat returns "
-                 "(FS_GCS_ENABL 1, FS_LONG_ACTN 1 = RTL)")
+    notes.extend(RC_LOSS_DISCLOSURE)
     return tuple(notes)
 
 
