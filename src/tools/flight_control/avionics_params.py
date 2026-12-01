@@ -10,8 +10,8 @@ SERIALn_PROTOCOL is written for it: its MAVLink runs over USB/RNDIS, bridged by 
 own MAVLink bridge) - the Cube Orange+ and ARK PAB have no Ethernet port, so the NET_ parameters are not set.
 
 RC failsafe (user decisions: spec 7.2, and 2026-12-02 for the script and the 60 s timeout). RC covers only the local
-zone; on RC loss the aircraft continues the mission in AUTO and, in any other mode, a Lua script
-(src/tools/electrical/rc_loss_script.py, shipped as rc_loss_rtl.lua) returns it (RTL, or QRTL in a VTOL mode); loss of
+zone; on RC loss the aircraft continues the mission in AUTO (and GUIDED/LOITER) and, in the stick-flown modes, a Lua script
+(src/tools/electrical/rc_loss_script.py, shipped as rc_loss_rtl.lua) returns it from the stick-flown modes (RTL, or QRTL in a VTOL mode); loss of
 the datalink as well returns it after FS_LONG_TIMEOUT. ArduPilot Plane 4.7 (parameter metadata, ArduPlane/Parameters.cpp;
 https://ardupilot.org/plane/docs/apms-failsafe-function.html):
 * THR_FAILSAFE 2 = "EnabledNoFailsafe": RC loss is detected and the dead RC inputs are ignored, but no RC failsafe
@@ -62,13 +62,14 @@ FS_GCS_HEARTBEAT: Final[int] = 1
 # builder in the parameter file header: only an AUTO mission is protected, and the datalink failsafe is the sole
 # automatic recovery.
 RC_LOSS_DISCLOSURE: Final[tuple[str, ...]] = (
-    "RC loss, per mode (THR_FAILSAFE 2: ArduPilot's own RC failsafe takes no action): AUTO continues the mission; in "
-    f"every other mode (MANUAL/FBWA, QHOVER/QLOITER, GUIDED, LOITER ...) the script {SCRIPT_FILE} switches to RTL "
-    f"(QRTL in a VTOL mode) after RC has been invalid for {DEBOUNCE_MS // 1000} s, once per RC loss, and leaves modes "
-    "that are already returning or landing alone. Copy the script to APM/scripts on the SD card: without it (or with "
-    "SCR_ENABLE 0) MANUAL/FBWA take no action (sticks neutral, throttle zero, the aircraft glides), QHOVER/QLOITER "
-    "hold a hover at the failsafe throttle, and nothing happens automatically until the datalink also drops, so the "
-    "GCS operator must command RTL, AUTO or QLAND",
+    "RC loss, per mode (THR_FAILSAFE 2: ArduPilot's own RC failsafe takes no action): AUTO, GUIDED and LOITER continue "
+    "(beyond the RC zone the aircraft flies on the datalink); in the stick-flown modes (MANUAL, STABILIZE, FBWA, FBWB, "
+    f"CRUISE, ACRO, TRAINING, AUTOTUNE and, on a QuadPlane, QHOVER/QLOITER/QSTABILIZE/QACRO/QAUTOTUNE) the script "
+    f"{SCRIPT_FILE} switches to RTL (QRTL in a VTOL mode) after RC has been invalid for {DEBOUNCE_MS // 1000} s, once "
+    "per RC loss; CIRCLE, THERMAL and modes already returning or landing are left alone. Copy the script to "
+    "APM/scripts on the SD card: without it (or with SCR_ENABLE 0) MANUAL/FBWA take no action (sticks neutral, "
+    "throttle zero, the aircraft glides), QHOVER/QLOITER hold a hover at the failsafe throttle, and nothing happens "
+    "automatically until the datalink also drops, so the GCS operator must command RTL, AUTO or QLAND",
     f"Datalink loss as well as RC loss: FS_GCS_ENABL 1 returns (RTL; QLAND in a VTOL mode) after FS_LONG_TIMEOUT "
     f"{FS_LONG_TIMEOUT_S} s; it arms only after a MAVLink heartbeat from MAV_GCS_SYSID, so the companion computer / "
     "radio bridge must forward the GCS heartbeat",

@@ -97,7 +97,7 @@ def test_rc_loss_continues_auto_datalink_loss_returns(g1: AvionicsSet) -> None:
     assert fs["FS_SHORT_ACTN"] == 0 and fs["FS_LONG_TIMEOUT"] == 60 and fs["SCR_ENABLE"] == 1
     assert set(fs) <= KNOWN_PARAMS and "FS_SHORT_TIMEOUT" not in fs
     text = " ".join(ap.avionics_comments(g1))  # the header tells the builder what RC loss does per mode
-    for phrase in ("AUTO continues the mission", "rc_loss_rtl.lua", "RTL", "QRTL", "APM/scripts", "SCR_ENABLE 0",
+    for phrase in ("AUTO, GUIDED and LOITER continue", "stick-flown modes", "CIRCLE, THERMAL", "rc_loss_rtl.lua", "RTL", "QRTL", "APM/scripts", "SCR_ENABLE 0",
                    "MANUAL/FBWA", "glides", "QHOVER/QLOITER", "GCS operator must command", "FS_LONG_TIMEOUT 60 s",
                    "MAV_GCS_SYSID", "forward the GCS heartbeat"):
         assert phrase in text, phrase
