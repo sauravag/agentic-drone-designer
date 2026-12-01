@@ -193,3 +193,41 @@ def test_systems_fraction_value_and_basis(g1: SizingOutput) -> None:
     assert SYSTEMS_FRACTION == 0.03
     assert "servo" in SYSTEMS_FRACTION_BASIS and "wiring" in SYSTEMS_FRACTION_BASIS
     assert g1.empty_mass_breakdown["systems"] == pytest.approx(SYSTEMS_FRACTION * g1.mtow_kg)
+
+
+# ------------------------------------------------------------------------- bus current basis (controller's call) ---
+def _with_lift(match, hover_w: float, peak_w: float):
+    from src.schemas.propulsion import OperatingPoint
+    lift = tuple(OperatingPoint(flight_point=name, propulsor="lift", rpm=3000.0, current_a=10.0, throttle=0.5,
+                                prop_efficiency=0.6, motor_efficiency=0.8, tip_mach=0.3, electrical_power_w=watts,
+                                sagged=False)
+                 for name, watts in (("Hover", hover_w), ("Hover_Peak", peak_w)))
+    return match.model_copy(update={"operating_points": (*match.operating_points, *lift)})
+
+
+def test_power_module_current_leaves_out_the_zero_duration_hover_peak(g1: SizingOutput) -> None:
+    from src.tools.database.packs import loaded_min_voltage_v
+    assert g1.propulsion_match is not None
+    match = _with_lift(g1.propulsion_match, hover_w=500.0, peak_w=900.0)
+    cell = next(c for c in catalog_rows("cells") if c.name == match.cell_name)
+    loaded = loaded_min_voltage_v(cell.chemistry, match.series)
+    _, current = matched_bus(match, hotel_w=10.0, lift_rotor_count=4)
+    assert current == pytest.approx((4 * 500.0 + 10.0) / loaded)  # continuous ratings: not the 4 x 900 W peak
+    with pytest.raises(ValueError, match="lift rotors"):
+        matched_bus(match, hotel_w=10.0)
+
+
+def test_hybrid_power_module_sees_the_deficit_above_the_generator(g1: SizingOutput) -> None:
+    from src.tools.database.packs import loaded_min_voltage_v
+    from src.tools.electrical.avionics_set import generator_share_w
+    match = g1.propulsion_match
+    assert match is not None
+    cell = next(c for c in catalog_rows("cells") if c.name == match.cell_name)
+    loaded = loaded_min_voltage_v(cell.chemistry, match.series)
+    _, whole = matched_bus(match, hotel_w=10.0)
+    generator = generator_share_w(match, hotel_w=10.0)
+    ingress = next(p.electrical_power_w for p in match.operating_points if p.flight_point == "Ingress")
+    assert generator == pytest.approx(1.15 * (ingress + 10.0))  # GENERATOR_MARGIN x (cruise-speed power + hotel)
+    _, battery = matched_bus(match, hotel_w=10.0, generator_w=generator)
+    assert battery == pytest.approx(max(whole - generator / loaded, 0.0))
+    assert matched_bus(match, hotel_w=10.0, generator_w=1e9)[1] == 0.0  # the generator covers it all
