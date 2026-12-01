@@ -44,6 +44,8 @@ MAX_HAND_LAUNCH_STALL_CAP_MS: Final[float] = 20.0
 HAND_LAUNCH_DEFAULTS: Final[dict[str, float]] = {  # what a None hand-launch limit means, by field
     "hand_launch_max_mtow_kg": HAND_LAUNCH_MTOW_CEILING_KG,
     "hand_launch_max_stall_speed_ms": DEFAULT_HAND_LAUNCH_STALL_CAP_MS}
+GROUND_ANTENNA_MIN_M: Final[float] = 0.5  # datalink ground antenna height bounds (schema and form share them)
+GROUND_ANTENNA_MAX_M: Final[float] = 30.0
 PAYLOAD_EDIT_TOLERANCE: Final[float] = 1e-6  # kg and W: typed back to the datasheet value counts as unedited
 
 
@@ -72,7 +74,7 @@ class OperationalRequirements(BaseModel):
     takeoff_altitude_m: float = Field(default=0.0, ge=0.0, le=5000.0)
     isa_temperature_offset_c: float = Field(default=0.0, ge=-40.0, le=40.0)
     # Datalink ground antenna height above the ground: with the aircraft height it sets the radio horizon.
-    ground_antenna_height_m: float = Field(default=2.0, ge=0.5, le=30.0)
+    ground_antenna_height_m: float = Field(default=2.0, ge=GROUND_ANTENNA_MIN_M, le=GROUND_ANTENNA_MAX_M)
     # An airspeed sensor is fitted (user decision: default fitted); False means no sensor part and ARSPD_USE 0.
     airspeed_sensor_fitted: bool = True
     runway_available: bool = False

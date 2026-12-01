@@ -3,6 +3,7 @@ import math
 
 import pytest
 
+from src.schemas.changes import RequirementChanges
 from src.schemas.components import RcReceiver, TelemetryLink
 from src.schemas.requirements import ARK_JETSON_PAB, CUBE_ORANGE_PLUS, OperationalRequirements
 from src.tools.database.seed_data import catalog_rows
@@ -84,6 +85,19 @@ def test_receiver_with_unknown_range_is_not_eligible() -> None:
         select_receiver(unknown, CUBE_ORANGE_PLUS)
 
 
+def test_receiver_refusal_names_receivers_excluded_for_unknown_range() -> None:
+    unknown = [r for r in RECEIVERS if r.rated_range_km is None]
+    with pytest.raises(LinkError, match="range not published") as exc:
+        select_receiver(unknown, CUBE_ORANGE_PLUS)
+    assert unknown[0].name in str(exc.value)
+
+
+def test_no_height_above_ground_station_is_readable() -> None:
+    flat = _req(10.0).model_copy(update={"takeoff_altitude_m": 600.0})  # ceiling 500 m: unreachable when validated
+    with pytest.raises(LinkError, match="not above the take-off altitude"):
+        select_telemetry(flat, LINKS)
+
+
 def test_receiver_must_be_lightest_with_protocol_support() -> None:
     light = RcReceiver(name="Light", mass_kg=0.0001, protocol="CRSF", rc_protocols_bit=9, rated_range_km=5.0)
     foreign = light.model_copy(update={"name": "Foreign", "mass_kg": 0.00001, "rc_protocols_bit": 3})
@@ -94,11 +108,12 @@ def test_ground_antenna_field_in_form() -> None:
     lo, hi = GROUND_ANTENNA_BOUNDS_M
     assert (lo, hi) == (0.5, 30.0) and OperationalRequirements.model_fields["ground_antenna_height_m"].default == 2.0
     fields = {f[0]: f for section in presenters.NUMBER_FIELDS.values() for f in section}
+    _, form_lo, form_hi, _, _ = fields["ground_antenna_height_m"]
+    assert (form_lo, form_hi) == (lo, hi)  # the form's bounds are the schema's
     assert "ground_antenna_height_m" in fields and "ground_antenna_height_m" in presenters.FIELD_LABELS
     for bad in (0.4, 30.1):
         with pytest.raises(ValueError):
-            REQ_FAILED.model_copy(update={"ground_antenna_height_m": bad}).model_validate(
-                {**REQ_FAILED.model_dump(), "ground_antenna_height_m": bad})
+            OperationalRequirements.model_validate({**REQ_FAILED.model_dump(), "ground_antenna_height_m": bad})
     assert all(p.ground_antenna_height_m == 2.0 for p in EXAMPLE_MISSIONS.values())
 
 
@@ -108,5 +123,4 @@ def test_airspeed_sensor_fitted_defaults_to_fitted_and_legacy_loads() -> None:
     req = OperationalRequirements(**legacy)
     assert req.airspeed_sensor_fitted is True and req.ground_antenna_height_m == 2.0
     assert "airspeed_sensor_fitted" in presenters.FIELD_LABELS
-    from src.schemas.changes import RequirementChanges
     assert {"airspeed_sensor_fitted", "ground_antenna_height_m"} <= set(RequirementChanges.model_fields)

@@ -16,7 +16,8 @@ from src.schemas.fabrication import FabricationSettings
 from src.schemas.propulsion import OperatingPoint, PropulsionMatch
 from src.schemas.kit_files import KIT_DOWNLOADS, KIT_SUBDIR, SHEET_GLOB, SHEETS_DIR, stock_slug
 from src.schemas.payload_catalog import payload_display_name
-from src.schemas.requirements import (ARK_JETSON_PAB, CUBE_ORANGE_PLUS, HAND_LAUNCH_DEFAULTS,
+from src.schemas.requirements import (ARK_JETSON_PAB, CUBE_ORANGE_PLUS, GROUND_ANTENNA_MAX_M, GROUND_ANTENNA_MIN_M,
+                                      HAND_LAUNCH_DEFAULTS,
                                       HAND_LAUNCH_MTOW_CEILING_KG, LAYOUT_LABELS, MAX_HAND_LAUNCH_STALL_CAP_MS,
                                       OperationalRequirements)
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, PlantCaseResult, SizingOutput
@@ -64,7 +65,7 @@ NUMBER_FIELDS: Final[dict[str, tuple[tuple[str, float, float, float, str], ...]]
     "Payload": (("payload_mass_kg", 0.01, 200.0, 0.1, "%.4f"), ("payload_power_w", 0.0, 5000.0, 5.0, "%.1f")),
     "Mission": (("endurance_hours", 0.2, 48.0, 0.5, "%.1f"), ("combat_radius_km", 1.5, 1000.0, 5.0, "%.0f"),
                 ("cruise_speed_ms", 8.5, 120.0, 1.0, "%.1f"), ("design_wind_ms", 0.0, 40.0, 1.0, "%.1f"),
-                ("ground_antenna_height_m", 0.5, 30.0, 0.5, "%.1f")),
+                ("ground_antenna_height_m", GROUND_ANTENNA_MIN_M, GROUND_ANTENNA_MAX_M, 0.5, "%.1f")),
     "Envelope": (("service_ceiling_m", 150.0, 10000.0, 100.0, "%.0f"), ("max_stall_speed_ms", 5.5, 45.0, 0.5, "%.1f"),
                  ("takeoff_altitude_m", 0.0, 5000.0, 100.0, "%.0f"),
                  ("isa_temperature_offset_c", -40.0, 40.0, 1.0, "%.0f")),
