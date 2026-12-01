@@ -2,7 +2,7 @@
 "no action" (THR_FAILSAFE 2) so a mission continues on RC loss; this Lua script returns the aircraft when RC is lost
 in a STICK-FLOWN mode: RTL, or QRTL when a QuadPlane is in a VTOL mode.
 
-Which modes it acts in is an explicit allow-list (`STICK_FLOWN_MODES`), decided by one test: is the pilot's stick
+Which modes it acts in is an explicit allow-list (`ACT_IN_MODES` in the Lua, built from FIXED_WING_STICK_MODES / VTOL_STICK_MODES), decided by one test: is the pilot's stick
 flying the aircraft (RC loss means nobody is), or is the autopilot following a mission or a GCS command (beyond the
 2 km RC zone the aircraft flies on the datalink, so RC loss there is expected and must not interrupt it)? This follows
 ArduPilot's own FS_SHORT_ACTN convention, where AUTO, GUIDED and LOITER continue.
@@ -29,7 +29,11 @@ syntax and functions common to 5.3 and 5.4, and the tests run it on Lua 5.3 (lup
 The script acts only while armed and only after RC was seen valid in this arming (a bench or ground-start without a
 transmitter never triggers it). RC must stay invalid for DEBOUNCE_MS (more than RC_FS_TIMEOUT's 1 s default, so a
 momentary dropout never switches mode). A one-shot latch means that after it has switched mode it does not touch the
-mode again until RC has returned, so a GCS operator who takes over over the datalink is never fought.
+mode again until RC has returned, so a GCS operator who takes over over the datalink is never fought. If RC was lost
+in a mode the script leaves alone and the operator later selects a stick-flown mode, the script returns at once (the
+debounce has already elapsed): that is intended, since RC is still lost and nobody is on the sticks.
+
+The loop body runs under pcall: a Lua runtime error (a binding raising) sends a GCS warning and the loop keeps running.
 """
 
 from typing import Final
@@ -40,7 +44,6 @@ CHECK_PERIOD_MS: Final[int] = 200
 DEBOUNCE_MS: Final[int] = 3000  # RC invalid this long before the return (RC_FS_TIMEOUT default is 1 s)
 SEVERITY_WARNING: Final[int] = 4
 SEVERITY_INFO: Final[int] = 6
-# ArduPlane/mode.h Mode::Number
 # ArduPlane/mode.h Mode::Number (stick-flown modes only; every other mode is left alone, see the docstring)
 MODE_MANUAL: Final[int] = 0
 MODE_STABILIZE: Final[int] = 2
@@ -71,7 +74,8 @@ _HEADER = """-- {file}: return the aircraft on RC loss in a stick-flown mode (IS
 -- THR_FAILSAFE 2 (in ardupilot.param) leaves RC loss with no action, so AUTO, GUIDED and LOITER continue (beyond the
 -- RC zone the aircraft flies on the datalink). This script switches the stick-flown modes only to {target} after RC
 -- has been invalid for {debounce_s:g} s; every other mode is left alone. One switch per RC loss: it never fights the
--- operator afterwards. Runs on ArduPilot's Lua 5.3.
+-- operator afterwards. If RC was lost in a mode left alone and the operator later selects a stick-flown mode, the
+-- script returns at once (the debounce has already elapsed): intended. Runs on ArduPilot's Lua 5.3.
 -- Copy to {sd_dir}/ on the SD card; needs SCR_ENABLE 1. Mode numbers: ArduPlane/mode.h Mode::Number.
 """
 
@@ -119,10 +123,10 @@ local function act()
   end
 end
 
-function update()
+local function check()
   if not arming:is_armed() then
     reset()
-    return update, CHECK_PERIOD_MS
+    return
   end
   if rc:has_valid_input() then
     if latched then gcs:send_text(SEVERITY_INFO, "RC regained") end
@@ -135,6 +139,11 @@ function update()
     if invalid_since == nil then invalid_since = now end
     if now - invalid_since >= DEBOUNCE_MS then act() end
   end
+end
+
+function update()
+  local ok, err = pcall(check) -- a runtime error must not stop the loop
+  if not ok then gcs:send_text(SEVERITY_WARNING, "rc_loss_rtl error: " .. tostring(err)) end
   return update, CHECK_PERIOD_MS
 end
 

@@ -10,9 +10,9 @@ SERIALn_PROTOCOL is written for it: its MAVLink runs over USB/RNDIS, bridged by 
 own MAVLink bridge) - the Cube Orange+ and ARK PAB have no Ethernet port, so the NET_ parameters are not set.
 
 RC failsafe (user decisions: spec 7.2, and 2026-12-02 for the script and the 60 s timeout). RC covers only the local
-zone; on RC loss the aircraft continues the mission in AUTO (and GUIDED/LOITER) and, in the stick-flown modes, a Lua script
-(src/tools/electrical/rc_loss_script.py, shipped as rc_loss_rtl.lua) returns it from the stick-flown modes (RTL, or QRTL in a VTOL mode); loss of
-the datalink as well returns it after FS_LONG_TIMEOUT. ArduPilot Plane 4.7 (parameter metadata, ArduPlane/Parameters.cpp;
+zone. On RC loss the aircraft continues the mission in AUTO (and GUIDED/LOITER). In the stick-flown modes a Lua
+script (src/tools/electrical/rc_loss_script.py, shipped as rc_loss_rtl.lua) returns it instead (RTL, or QRTL in a VTOL
+mode). Loss of the datalink as well returns it after FS_LONG_TIMEOUT. ArduPilot Plane 4.7 (parameter metadata, ArduPlane/Parameters.cpp;
 https://ardupilot.org/plane/docs/apms-failsafe-function.html):
 * THR_FAILSAFE 2 = "EnabledNoFailsafe": RC loss is detected and the dead RC inputs are ignored, but no RC failsafe
   action (short or long) fires, so an AUTO mission just flies on. (FS_LONG_ACTN 0 "Continue" would also continue in
@@ -66,7 +66,9 @@ RC_LOSS_DISCLOSURE: Final[tuple[str, ...]] = (
     "(beyond the RC zone the aircraft flies on the datalink); in the stick-flown modes (MANUAL, STABILIZE, FBWA, FBWB, "
     f"CRUISE, ACRO, TRAINING, AUTOTUNE and, on a QuadPlane, QHOVER/QLOITER/QSTABILIZE/QACRO/QAUTOTUNE) the script "
     f"{SCRIPT_FILE} switches to RTL (QRTL in a VTOL mode) after RC has been invalid for {DEBOUNCE_MS // 1000} s, once "
-    "per RC loss; CIRCLE, THERMAL and modes already returning or landing are left alone. Copy the script to "
+    "per RC loss; CIRCLE, THERMAL and modes already returning or landing are left alone. If RC was lost in a mode "
+    "the script leaves alone and the operator later selects a stick-flown mode, the script returns at once (the "
+    "debounce has already elapsed): this is intended. Copy the script to "
     "APM/scripts on the SD card: without it (or with SCR_ENABLE 0) MANUAL/FBWA take no action (sticks neutral, "
     "throttle zero, the aircraft glides), QHOVER/QLOITER hold a hover at the failsafe throttle, and nothing happens "
     "automatically until the datalink also drops, so the GCS operator must command RTL, AUTO or QLAND",

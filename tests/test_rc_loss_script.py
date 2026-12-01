@@ -133,3 +133,22 @@ def test_no_action_while_disarmed_or_before_rc_was_ever_valid() -> None:
     lua.execute("armed = true")  # armed again with RC still missing: RC was not seen valid in this arming
     lua.execute(f"run({4 * DEBOUNCE_STEPS})")
     assert int(lua.globals().mode) == 5
+
+
+def test_rc_lost_in_a_left_alone_mode_then_a_stick_mode_returns_at_once() -> None:
+    lua = _runtime(is_quadplane=False)
+    assert _lose_rc_in(lua, 15, 4 * DEBOUNCE_STEPS) == 15  # GUIDED on the datalink: untouched
+    lua.globals().mode = 5  # the operator selects FBWA with RC still lost: the debounce is long past
+    lua.execute("run(1)")
+    assert int(lua.globals().mode) == RTL_MODE
+
+
+def test_a_raising_binding_logs_a_warning_and_the_loop_keeps_running() -> None:
+    lua = _runtime(is_quadplane=False)
+    lua.execute("good_mode = vehicle.get_mode; vehicle.get_mode = function(self) error('boom') end")
+    lua.execute("valid = true; step(0); valid = false; run(%d)" % (DEBOUNCE_STEPS + 3))  # raises every cycle
+    texts = [str(m) for m in lua.globals().log.values()]
+    assert any("rc_loss_rtl error" in t and "boom" in t for t in texts)
+    assert lua.eval("update()") is not None  # still returns the reschedule pair
+    lua.execute("vehicle.get_mode = good_mode; mode = 5; run(2)")  # the binding recovers: the script acts again
+    assert int(lua.globals().mode) == RTL_MODE
