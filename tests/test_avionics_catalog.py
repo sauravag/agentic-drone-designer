@@ -76,6 +76,13 @@ def test_blusdr_90_ul_is_rated_for_its_product_page_range() -> None:
     assert link.rated_range_km == 90.0  # "over 90 km" (the 150 km on the family page belongs to the 90-R)
 
 
+def test_a_light_link_covers_the_80_km_group_2_demo() -> None:
+    needed_km = LINK_RANGE_MARGIN * 80.0
+    light = [l for l in _rows("telemetry_links") if l.mass_kg <= 1.0 and l.rated_range_km >= needed_km]
+    assert light, "no link of 1 kg or less is rated for 1.25 x 80 km"
+    assert min(l.mass_kg for l in light) < 0.5  # a radio plus Boost amplifier, not the 5 kg BluSDR-200
+
+
 def test_blusdr_and_doodle_labs_links_are_catalogued() -> None:
     names = {link.name for link in _rows("telemetry_links")}
     assert any(n.startswith("Doodle Labs") for n in names)
