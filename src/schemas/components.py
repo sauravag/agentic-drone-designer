@@ -16,6 +16,8 @@ Voltage = Annotated[float, Field(gt=0, le=1_000.0)]
 
 MIN_SPECIFIC_ENERGY_WH_KG: float = 80.0
 MAX_SPECIFIC_ENERGY_WH_KG: float = 500.0
+# A pack built at exactly a limit (capacity / (capacity / specific energy)) can land a rounding error past it.
+SPECIFIC_ENERGY_REL_TOL: float = 1e-9
 MIN_VTOL_ROTORS: int = 4
 
 
@@ -86,7 +88,8 @@ class IceGenerator(_Component):
 
 def _check_specific_energy(capacity_wh: float, mass_kg: float, name: str) -> None:
     e_spec: float = capacity_wh / mass_kg
-    if not MIN_SPECIFIC_ENERGY_WH_KG <= e_spec <= MAX_SPECIFIC_ENERGY_WH_KG:
+    slack: float = 1.0 + SPECIFIC_ENERGY_REL_TOL
+    if not MIN_SPECIFIC_ENERGY_WH_KG / slack <= e_spec <= MAX_SPECIFIC_ENERGY_WH_KG * slack:
         raise ValueError(f"non-physical specific energy {e_spec:.0f} Wh/kg for {name}")
 
 

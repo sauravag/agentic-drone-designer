@@ -117,7 +117,8 @@ def test_no_pitot_when_sensor_not_fitted(placed_designs: dict[str, Design]) -> N
     no_sensor = bom.model_copy(update={"airspeed_sensor": None})
     names = {p.name for p in placement.avionics_components(sizing, no_sensor, _layout((sizing, no_sensor)))}
     assert "pitot" not in names
-    assert {"gps", "gps_mast", *BAY_ROLES} <= names
+    in_line = {"power_module"} if placement.pm_at_battery(sizing, no_sensor) else set()  # T5-5: in the battery group
+    assert {"gps", "gps_mast", *BAY_ROLES} - in_line <= names
 
 
 def test_boxes_inside_pod_no_collisions(placed_designs: dict[str, Design], tmp_path: Path,

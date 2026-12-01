@@ -75,8 +75,7 @@ NUMBER_FIELDS: Final[dict[str, tuple[tuple[str, float, float, float, str], ...]]
                     ("hand_launch_max_stall_speed_ms", 4.0, MAX_HAND_LAUNCH_STALL_CAP_MS, 0.1, "%.2f")),
 }
 HAND_LIMIT_FORM_TOLERANCE: Final[float] = 0.005  # a typed 8.33 is the default 8.3333 (the box shows two decimals)
-DOWNLOAD_SUFFIXES: Final[frozenset[str]] = frozenset({".json", ".step", ".vsp3", ".param", ".md", ".pdf", ".xml",
-                                                      ".csv"})
+DOWNLOAD_SUFFIXES: Final[frozenset[str]] = frozenset({".json", ".step", ".vsp3", ".param", ".md", ".pdf", ".xml"})
 SHEET_STEM_NUMBER: Final[re.Pattern[str]] = re.compile(r"-\d+$")
 SECONDS_PER_MINUTE: Final[float] = 60.0
 WORST_PLANT_LABEL: Final[str] = ", worst plant"  # suffix for step rows that hold the worst over the plants

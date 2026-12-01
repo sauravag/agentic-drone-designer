@@ -10,9 +10,8 @@ import build123d as bd
 
 from src.schemas.components import SelectedBOM
 from src.tools.aero_cad import mass_properties as mp
-from src.tools.aero_cad.layout import AircraftLayout
+from src.tools.aero_cad.layout import NOSE_BAY_START_FRACTION, AircraftLayout  # noqa: F401  (re-exported)
 
-NOSE_BAY_START_FRACTION: Final[float] = 0.04  # gimbal bay starts this far aft of the nose
 COMPONENT_GAP_M: Final[float] = 0.01
 
 Kind = Literal["box", "cylinder"]

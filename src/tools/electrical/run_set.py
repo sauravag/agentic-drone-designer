@@ -1,0 +1,328 @@
+"""The aircraft's wire runs, shared by sizing's wiring estimate and the routed wiring (rulings T5-1, T5-5..T5-10): the
+same topology, currents, gauges, connectors and mass per metre; only the end positions differ (nominal pod stations
+in sizing, packed positions in CAD), so estimate and routing differ by geometry only.
+
+Topology (ruling T5-5), from a power-distribution node AT THE BATTERY for every design:
+- A pack within the power module's rating (<= 14S with the catalogue modules): the module sits in-line at the
+  battery (the node is the module); battery lead battery -> power_module; ESC, lift and generator feeds and the
+  bus-fed loads (datalink, companion computer, payload) run from it at the pack voltage; the module's cable runs to the
+  flight controller (supply and battery sense).
+- A pack above it (an HV hybrid bus): no power module on the HV bus. Battery lead battery -> power_distribution (the
+  node); the HV feeds run from it; the avionics take a builder-supplied DC-DC from the node (row labelled, price not
+  found) to an LV avionics bus (LV_AVIONICS_BUS_V, an estimate) through the power module, which senses only that LV
+  bus; HV pack sensing is builder-supplied (ruling R2).
+- Signal: flight controller -> GPS, pitot (airspeed sensor fitted), receiver (5 V rail, Pixhawk DS-009), a data
+  harness to each bus-fed load, an ESC signal lead per motor and a lead per servo.
+
+Currents (ruling T5-6): each run is gauged on its continuous current (ESC feeds: the propulsor's largest electrical
+power over the points flown for a duration, HOVER_PEAK_POINT left out; battery lead: `matched_bus` continuous) and its
+peak (the installed-peak hover point included) is checked against the same derated rating (`ampacity`). A gauge also
+meets the connector's rated wire (T5-7), the voltage-drop limits (T5-9) and, above SELV, the insulation floor
+(T5-10); the lightest gauge meeting all of them is used, else WiringError (strict) or the largest gauge (an
+intermediate pass, T3-7).
+"""
+
+from dataclasses import dataclass
+from typing import Final, Literal, Mapping, Optional, Sequence
+
+from src.schemas.avionics_set import AvionicsSet
+from src.schemas.propulsion import PropulsionMatch, PropulsorRole
+from src.tools.database.packs import charged_voltage_v, loaded_min_voltage_v
+from src.tools.database.seed_data import catalog_rows
+from src.tools.electrical.ampacity import (AMPACITY_NOTE, AWG_TABLE, CONTINUOUS_DROP_LIMIT, HV_MIN_AWG,
+                                           MAX_PARALLEL_PAIRS, PASS0_RUN_CURRENT_A, PEAK_DROP_LIMIT, SELV_LIMIT_V,
+                                           SIGNAL_GAUGE, Gauge, WiringError, check_insulation, connector_for, derated_ampacity_a,
+                                           mass_is_estimate)
+from src.tools.electrical.avionics_set import PASS0_BUS_VOLTAGE_V, generator_share_w, matched_bus
+from src.tools.sizing.propulsion_loop import HOVER_PEAK_POINT
+
+Vec3 = tuple[float, float, float]
+RunKind = Literal["power", "feed", "signal"]
+ConnectorKind = Literal["class", "jst_gh", "servo", "pm_cable"]
+
+AVIONICS_RAIL_V: Final[float] = 5.0  # Pixhawk DS-009 peripheral supply; servo leads taken at the same rail
+# HV designs: the DC-DC's LV avionics bus, taken as a 6S-class bus (the pass-0 bus) - an estimate; the builder picks
+# an output within every LV part's input rating.
+LV_AVIONICS_BUS_V: Final[float] = PASS0_BUS_VOLTAGE_V
+CONDUCTORS_PER_POWER_RUN: Final[int] = 2  # + and -
+CONDUCTORS_PER_SERVO_LEAD: Final[int] = 3  # signal, + and - (ESC leads alike)
+CONDUCTORS_PER_HARNESS: Final[int] = 4  # e.g. CAN / I2C / UART pairs with power
+AILERON_SERVO_SPAN_FRACTION: Final[float] = 0.5  # aileron servos at mid semi-span
+BATTERY: Final[str] = "battery"
+POWER_MODULE: Final[str] = "power_module"
+DISTRIBUTION: Final[str] = "power_distribution"
+DC_DC: Final[str] = "dc_dc_converter"
+FLIGHT_CONTROLLER: Final[str] = "flight_controller"
+CRUISE_MOTOR: Final[str] = "cruise_motor"
+FC_RAIL_ROLES: Final[dict[str, str]] = {"gps": "gps", "airspeed": "pitot", "receiver": "rc_receiver"}  # role -> part
+BUS_FED_ROLES: Final[dict[str, str]] = {"telemetry": "telemetry", "companion_computer": "companion_computer"}
+JST_GH: Final[str] = "JST-GH (Pixhawk DS-009)"
+SERVO_PLUG: Final[str] = "servo plug (3-pin 2.54 mm)"
+PM_CABLE: Final[str] = "power-module cable (supplied with the module)"
+INLINE_NOTE: Final[str] = "power module in-line at the battery (the distribution node)"
+HV_NODE_NOTE: Final[str] = ("distribution node at the battery; no power module on the HV bus - HV voltage/current "
+                            "sensing builder-supplied, price not found (R2)")
+DC_DC_NOTE: Final[str] = ("DC-DC converter HV -> LV avionics bus, builder supplies, rated >= {voltage:.0f} V in, "
+                          "price not found; mounted beside the power module")
+LV_BUS_NOTE: Final[str] = "LV avionics bus {voltage:.1f} V (estimate: builder sets the DC-DC output)"
+ESC_NOTE: Final[str] = "DC pair to the ESC mounted at the motor"
+PM_FC_NOTE: Final[str] = "controller supply and battery voltage/current sense"
+PM_FC_HV_NOTE: Final[str] = "controller supply and LV-bus sense (HV pack sensing builder-supplied, R2)"
+ESC_SIGNAL_NOTE: Final[str] = "ESC signal lead: signal only (the ESC is powered from its DC feed)"
+SERVO_NOTE: Final[str] = "servo not yet named (control-hardware phase)"
+DATA_NOTE: Final[str] = "data only (fed from the bus)"
+ESTIMATE_NOTE: Final[str] = "mass per metre is an estimate (no datasheet row for this gauge)"
+PASS0_NOTE: Final[str] = "pass-0 estimate (no matched set)"
+PARALLEL_NOTE: Final[str] = "{pairs} parallel pairs (no single gauge carries the run)"
+
+
+@dataclass(frozen=True)
+class Bus:
+    charged_v: float  # what connectors and insulation are rated for (the table's voltage)
+    loaded_v: float  # end-of-reserve: the lowest voltage, so the highest current
+
+    @property
+    def is_hv(self) -> bool:
+        return self.charged_v > SELV_LIMIT_V
+
+
+@dataclass(frozen=True)
+class RunInputs:
+    """What the run set depends on besides geometry: the lift motors' and the control servos' names."""
+
+    match: Optional[PropulsionMatch]
+    avionics: AvionicsSet
+    payload_power_w: float
+    is_hybrid: bool
+    lift_names: tuple[str, ...]
+    servo_names: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Load:
+    """A run before geometry. `current_a` None: a signal lead whose draw is not modelled."""
+
+    from_part: str
+    to_part: str
+    kind: RunKind
+    voltage_v: float  # rating voltage (charged), shown in the table
+    basis_v: float  # the voltage-drop basis (loaded)
+    current_a: Optional[float]
+    peak_a: Optional[float]
+    conductors: int
+    connector: ConnectorKind
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class WireRun:
+    """One run of the connection table: a load with its route, gauge, connector and mass."""
+
+    from_part: str
+    to_part: str
+    voltage_v: float
+    current_a: Optional[float]
+    peak_a: Optional[float]
+    gauge_awg: int
+    length_m: float
+    connector: str
+    mass_kg: float
+    conductors: int
+    kind: RunKind
+    drop_pct: Optional[float]  # continuous voltage drop, % of the loaded voltage
+    note: str
+    path_m: tuple[Vec3, ...]  # the route's corners, source first
+
+
+# ------------------------------------------------------------------------------------------ bus ---
+def bus(match: Optional[PropulsionMatch]) -> Bus:
+    """The pack's charged and loaded voltage (pass 0: PASS0_BUS_VOLTAGE_V for both)."""
+    if match is None:
+        return Bus(PASS0_BUS_VOLTAGE_V, PASS0_BUS_VOLTAGE_V)
+    cell = next((c for c in catalog_rows("cells") if c.name == match.cell_name), None)
+    if cell is None:
+        raise WiringError(f"matched cell {match.cell_name!r} is not in the cells catalogue")
+    return Bus(charged_voltage_v(cell, match.series), loaded_min_voltage_v(cell.chemistry, match.series))
+
+
+def pm_inline(pack: Bus, avionics: AvionicsSet) -> bool:
+    """The power module is in-line at the battery when the pack is within its rating (ruling T5-5)."""
+    return pack.charged_v <= avionics.power_module.max_voltage_v
+
+
+def node_name(pack: Bus, avionics: AvionicsSet) -> str:
+    return POWER_MODULE if pm_inline(pack, avionics) else DISTRIBUTION
+
+
+def servo_names(name: str, control: str, is_symmetric: bool) -> tuple[str, ...]:
+    """One servo per surface; two for a symmetric pair of moving panels (V-tail ruddervators, twin rudders)."""
+    if is_symmetric and control != "elevator":
+        return (f"{name}_servo_left", f"{name}_servo_right")
+    return (f"{name}_servo",)
+
+
+AILERON_SERVOS: Final[tuple[str, str]] = ("aileron_servo_right", "aileron_servo_left")
+
+
+# ---------------------------------------------------------------------------------------- loads ---
+def _role_currents(match: Optional[PropulsionMatch], role: PropulsorRole, pack: Bus) -> tuple[float, float]:
+    """(continuous, peak) current of one propulsor's ESC feed."""
+    if match is None:
+        return PASS0_RUN_CURRENT_A, PASS0_RUN_CURRENT_A
+    points = [p for p in match.operating_points if p.propulsor == role]
+    flown = [p.electrical_power_w for p in points if p.flight_point != HOVER_PEAK_POINT]
+    peak: float = max((p.electrical_power_w for p in points), default=0.0)
+    return max(flown, default=peak) / pack.loaded_v, peak / pack.loaded_v
+
+
+def _battery_currents(inputs: RunInputs, generator_w: float) -> tuple[float, float]:
+    """(continuous, peak) battery-lead current (pass 0: one pass-0 ESC feed per motor)."""
+    match, lifts = inputs.match, len(inputs.lift_names)
+    if match is None:
+        return PASS0_RUN_CURRENT_A * (1 + lifts), PASS0_RUN_CURRENT_A * (1 + lifts)
+    hotel: float = inputs.avionics.power_w + inputs.payload_power_w
+    return (matched_bus(match, hotel, lifts, generator_w)[1],
+            matched_bus(match, hotel, lifts, generator_w, include_peak=True)[1])
+
+
+def _power_loads(inputs: RunInputs, pack: Bus, node: str) -> list[Load]:
+    """Battery lead, ESC feeds and a hybrid's generator lead, each a +/- pair."""
+    match = inputs.match
+    hotel: float = inputs.avionics.power_w + inputs.payload_power_w
+    generator_w: float = generator_share_w(match, hotel) if inputs.is_hybrid and match is not None else 0.0
+    note: str = INLINE_NOTE if node == POWER_MODULE else HV_NODE_NOTE
+    loads = [(BATTERY, node, *_battery_currents(inputs, generator_w), note if match else f"{note}; {PASS0_NOTE}"),
+             (node, CRUISE_MOTOR, *_role_currents(match, "cruise", pack), ESC_NOTE),
+             *((node, name, *_role_currents(match, "lift", pack), ESC_NOTE) for name in inputs.lift_names)]
+    if generator_w > 0.0:
+        amps: float = generator_w / pack.loaded_v
+        loads.append(("generator", node, amps, amps, "generator output (sized share)"))
+    return [Load(a, b, "power", pack.charged_v, pack.loaded_v, cont, peak, CONDUCTORS_PER_POWER_RUN, "class", text)
+            for a, b, cont, peak, text in loads]
+
+
+def _bus_fed(inputs: RunInputs, draw: Mapping[str, float]) -> list[tuple[str, float]]:
+    """(part, watts) of the bus-fed loads."""
+    loads = [(part, draw[role]) for role, part in BUS_FED_ROLES.items() if role in draw]
+    return loads + ([("payload", inputs.payload_power_w)] if inputs.payload_power_w > 0.0 else [])
+
+
+def _feed(start: str, part: str, watts: float, volts: float, basis_v: float, note: str = "") -> Load:
+    return Load(start, part, "feed", volts, basis_v, watts / basis_v, watts / basis_v, CONDUCTORS_PER_POWER_RUN,
+                "class", note)
+
+
+def _feed_loads(inputs: RunInputs, pack: Bus, node: str, draw: Mapping[str, float]) -> list[Load]:
+    """The bus-fed loads: from the in-line module at the pack voltage, or (HV) through the DC-DC and the module on
+    the LV avionics bus."""
+    fed = _bus_fed(inputs, draw)
+    if node == POWER_MODULE:
+        return [_feed(POWER_MODULE, part, w, pack.charged_v, pack.loaded_v) for part, w in fed]
+    lv_w: float = inputs.avionics.power_w + inputs.payload_power_w
+    lv_v, lv_note = LV_AVIONICS_BUS_V, LV_BUS_NOTE.format(voltage=LV_AVIONICS_BUS_V)
+    return [_feed(node, DC_DC, lv_w, pack.charged_v, pack.loaded_v, DC_DC_NOTE.format(voltage=pack.charged_v)),
+            _feed(DC_DC, POWER_MODULE, lv_w, lv_v, lv_v, lv_note),
+            *(_feed(POWER_MODULE, part, w, lv_v, lv_v, lv_note) for part, w in fed)]
+
+
+def _signal_loads(inputs: RunInputs, node: str, draw: Mapping[str, float]) -> list[Load]:
+    """The module's cable to the controller, its rail-fed parts, data harnesses, ESC signal leads and servo leads."""
+    rail = [(part, draw[role] / AVIONICS_RAIL_V) for role, part in FC_RAIL_ROLES.items() if role in draw]
+    fc_a: float = draw["flight_controller"] / AVIONICS_RAIL_V + sum(amps for _, amps in rail)
+    v = AVIONICS_RAIL_V
+
+    def lead(to: str, amps: Optional[float], kind: ConnectorKind, conductors: int, note: str = "") -> Load:
+        return Load(FLIGHT_CONTROLLER, to, "signal", v, v, amps, amps, conductors, kind, note)
+
+    return [Load(POWER_MODULE, FLIGHT_CONTROLLER, "signal", v, v, fc_a, fc_a, CONDUCTORS_PER_HARNESS, "pm_cable",
+                 PM_FC_NOTE if node == POWER_MODULE else PM_FC_HV_NOTE),
+            *(lead(part, amps, "jst_gh", CONDUCTORS_PER_HARNESS) for part, amps in rail),
+            *(lead(part, None, "jst_gh", CONDUCTORS_PER_HARNESS, DATA_NOTE) for part, _ in _bus_fed(inputs, draw)),
+            *(lead(name, None, "servo", CONDUCTORS_PER_SERVO_LEAD, ESC_SIGNAL_NOTE)
+              for name in (CRUISE_MOTOR, *inputs.lift_names)),
+            *(lead(name, None, "servo", CONDUCTORS_PER_SERVO_LEAD, SERVO_NOTE) for name in inputs.servo_names)]
+
+
+def run_loads(inputs: RunInputs, strict: bool = True) -> tuple[Bus, tuple[Load, ...]]:
+    """The pack and every load of the aircraft (module docstring). `strict`: refuse a bus above the wire's insulation
+    (the settled pass, T3-7)."""
+    pack = bus(inputs.match)
+    if strict:
+        check_insulation(pack.charged_v)
+    node = node_name(pack, inputs.avionics)
+    draw = {line.role: line.power_w for line in inputs.avionics.power_lines()}
+    return pack, (*_power_loads(inputs, pack, node), *_feed_loads(inputs, pack, node, draw),
+                  *_signal_loads(inputs, node, draw))
+
+
+# ---------------------------------------------------------------------------------------- sizing ---
+def _connector(load: Load) -> tuple[str, Optional[int]]:
+    if load.connector == "class":
+        chosen = connector_for(load.current_a or 0.0, load.peak_a or 0.0, load.voltage_v)
+        return chosen.text, chosen.min_awg
+    return {"jst_gh": JST_GH, "servo": SERVO_PLUG, "pm_cable": PM_CABLE}[load.connector], None
+
+
+def _drop(load: Load, gauge: Gauge, length_m: float, amps: Optional[float], parallel: int = 1) -> float:
+    """Voltage drop on the supply-and-return loop (`parallel` pairs share the current), as a fraction of the drop
+    basis."""
+    return 0.0 if amps is None else amps / parallel * gauge.ohm_per_m * 2.0 * length_m / load.basis_v
+
+
+def _meets(load: Load, gauge: Gauge, length_m: float, min_awg: Optional[int], parallel: int) -> bool:
+    rating: float = parallel * derated_ampacity_a(gauge, load.conductors * parallel)
+    floors = [a for a in (min_awg, HV_MIN_AWG if load.voltage_v > SELV_LIMIT_V else None) if a is not None]
+    return (rating >= (load.current_a or 0.0) and rating >= (load.peak_a or 0.0)
+            and all(gauge.awg <= a for a in floors)
+            and _drop(load, gauge, length_m, load.current_a, parallel) <= CONTINUOUS_DROP_LIMIT
+            and _drop(load, gauge, length_m, load.peak_a, parallel) <= PEAK_DROP_LIMIT)
+
+
+def _gauge(load: Load, length_m: float, min_awg: Optional[int], strict: bool) -> tuple[Gauge, int]:
+    """(gauge, parallel pairs): the lightest gauge meeting ampacity (continuous and peak), the connector's rated wire,
+    the HV floor and the voltage-drop limits, as one pair or - when no single gauge does - the fewest parallel pairs
+    of a power or feed run (MAX_PARALLEL_PAIRS); a signal lead without a modelled current takes the signal gauge."""
+    if load.current_a is None:
+        return SIGNAL_GAUGE, 1
+    splits = range(1, (MAX_PARALLEL_PAIRS if load.kind != "signal" else 1) + 1)
+    found = next(((g, n) for n in splits for g in AWG_TABLE if _meets(load, g, length_m, min_awg, n)), None)
+    if found is not None:
+        return found
+    if not strict:
+        return AWG_TABLE[-1], splits[-1]
+    raise WiringError(
+        f"A {load.current_a:.0f} A wire run ({load.from_part} -> {load.to_part}, {load.peak_a or 0.0:.0f} A peak, "
+        f"{length_m:.2f} m at {load.basis_v:.1f} V) exceeds every gauge in the ampacity table within the "
+        f"{CONTINUOUS_DROP_LIMIT:.0%}/{PEAK_DROP_LIMIT:.0%} voltage-drop limits: split the run or raise the pack "
+        "voltage")
+
+
+def size_run(load: Load, path: Sequence[Vec3], strict: bool = True) -> WireRun:
+    """The load on its route: length, gauge, connector, mass, drop."""
+    length: float = sum(sum(abs(p - q) for p, q in zip(s, e)) for s, e in zip(path, path[1:]))
+    connector, min_awg = _connector(load)
+    gauge, parallel = _gauge(load, length, min_awg, strict)
+    notes = [n for n in (load.note, PARALLEL_NOTE.format(pairs=parallel) if parallel > 1 else "",
+                         AMPACITY_NOTE if load.kind != "signal" else "",
+                         ESTIMATE_NOTE if mass_is_estimate(gauge) else "") if n]
+    drop: Optional[float] = (None if load.current_a is None
+                             else 100.0 * _drop(load, gauge, length, load.current_a, parallel))
+    conductors: int = load.conductors * parallel
+    return WireRun(load.from_part, load.to_part, load.voltage_v, load.current_a, load.peak_a, gauge.awg, length,
+                   connector, length * conductors * gauge.mass_kg_per_m, conductors, load.kind, drop,
+                   "; ".join(notes), tuple(path))
+
+
+def route_path(a: Sequence[float], b: Sequence[float]) -> tuple[Vec3, ...]:
+    """Along x (the fuselage), then y (wing or boom), then z."""
+    return ((a[0], a[1], a[2]), (b[0], a[1], a[2]), (b[0], b[1], a[2]), (b[0], b[1], b[2]))
+
+
+def wire_runs(inputs: RunInputs, positions: Mapping[str, Vec3], strict: bool = True) -> tuple[WireRun, ...]:
+    """Every run between `positions` (each end part's point). Raises WiringError for a missing end part."""
+    _, loads = run_loads(inputs, strict)
+    missing = sorted({end for load in loads for end in (load.from_part, load.to_part)} - set(positions))
+    if missing:
+        raise WiringError(f"cannot route the wiring: no position for {', '.join(missing)}")
+    return tuple(size_run(load, route_path(positions[load.from_part], positions[load.to_part]), strict)
+                 for load in loads)

@@ -1,36 +1,41 @@
-"""Geometric wiring estimate booked by sizing (ruling A2): run lengths from the fuselage length, semi-span, tail arm
-and boom length; power-run gauges from the matched currents (ruling A1). The packer later books the routed wiring
-(Task 5) and a test bounds the difference.
+"""Geometric wiring estimate booked by sizing (rulings A2, T5-1): the same run set, gauges, connectors and mass per
+metre as the routed wiring (`run_set`), on nominal end positions from the sized geometry, so the estimate differs from
+the routed wiring by geometry only.
 
-Runs, all from a distribution point at the pod centre (where the battery sits):
-- power: the cruise ESC run to the cruise motor and one run per lift rotor out to its boom, each a +/- pair gauged
-  for the run's peak current on the end-of-reserve (loaded) pack voltage;
-- signal: the ESC leads along each power run, the aileron and tail servo leads, and the avionics harness along the
-  pod (GPS, airspeed, receiver, datalink, power-module sense), at SIGNAL_AWG.
-Connectors and the generator lead of a hybrid are not in the estimate (the routed wiring books them).
+Nominal positions (x aft of the nose, y to starboard; z is not modelled): the battery and its distribution node (an
+in-line power module) and the GPS at the pod centre (POD_CENTRE_FRACTION of the length); the avionics bay (flight
+controller, receiver, datalink, companion, and on an HV bus the power module and DC-DC) and the generator
+POD_SPREAD_FRACTION of the length aft of it - the expected distance between two parts placed independently along the
+pod's constant section (a third of its length; an estimate, since the packer solves the bay and battery for balance);
+the payload at the nose bay; the cruise motor at its pod end or boom end; each lift motor its lift run out (fuselage
+radius + rotor clearance, then half the boom); the aileron servos at AILERON_SERVO_SPAN_FRACTION of each semi-span; the
+tail servos one tail arm aft; the pitot out on the wing (tractor) or at the nose (pusher). Pass 0 (no matched set)
+uses the pass-0 currents.
 """
 
 import math
 from dataclasses import dataclass
 from typing import Final, Iterable, Optional
 
-from src.schemas.propulsion import PropulsionMatch, PropulsorRole
-from src.tools.database.packs import loaded_min_voltage_v
-from src.tools.database.seed_data import catalog_rows
+from src.schemas.avionics_set import AvionicsSet
+from src.schemas.propulsion import PropulsionMatch
 from src.tools.electrical.ampacity import (  # noqa: F401  (re-exported: the table moved to ampacity)
-    AWG_TABLE, SIGNAL_AWG, SIGNAL_GAUGE, Gauge, WiringError, gauge_for)
+    AWG_TABLE, PASS0_RUN_CURRENT_A, SIGNAL_AWG, SIGNAL_GAUGE, Gauge, WiringError, gauge_for)
+from src.tools.electrical.run_set import (AILERON_SERVO_SPAN_FRACTION, AILERON_SERVOS, BATTERY, CRUISE_MOTOR, DC_DC,
+                                          DISTRIBUTION, FLIGHT_CONTROLLER, POWER_MODULE, RunInputs, Vec3, WireRun,
+                                          bus, pm_inline, servo_names, wire_runs)
+from src.tools.aero_cad.layout import FUSELAGE_PROFILE, NOSE_BAY_START_FRACTION
 from src.tools.sizing.layouts import (ROTOR_CLEARANCE_FRACTION, TAIL_BOOM_START_FRACTION, TRACTOR_PROPELLER, BoomSet,
                                       LayoutSpec)
 from src.tools.sizing.mass_model import Geometry
 
-POD_CENTRE_FRACTION: Final[float] = 0.5  # the distribution point / battery, fraction of the pod length from the nose
-CONDUCTORS_PER_POWER_RUN: Final[int] = 2  # + and -
-CONDUCTORS_PER_SERVO_LEAD: Final[int] = 3  # signal, + and - (ESC leads alike)
-CONDUCTORS_PER_HARNESS: Final[int] = 4  # e.g. CAN / I2C / UART pairs with power
-AILERON_SERVO_COUNT: Final[int] = 2
-AILERON_SERVO_SPAN_FRACTION: Final[float] = 0.5  # aileron servos at mid semi-span
-TAIL_SERVO_COUNT: Final[int] = 2
-PASS0_RUN_CURRENT_A: Final[float] = 30.0  # pass 0 has no matched currents: every power run gauged for 30 A
+POD_CENTRE_FRACTION: Final[float] = 0.5  # the battery / distribution node, fraction of the pod length from the nose
+DEFAULT_TAIL_SERVOS: Final[tuple[str, ...]] = ("htail_servo", "vtail_servo")  # a geometry without tail surfaces
+CONSTANT_SECTION: Final[tuple[float, float]] = (FUSELAGE_PROFILE[1][0], FUSELAGE_PROFILE[2][0])  # of the length
+POD_SPREAD_FRACTION: Final[float] = (CONSTANT_SECTION[1] - CONSTANT_SECTION[0]) / 3.0
+NODE_PARTS: Final[tuple[str, ...]] = (BATTERY, DISTRIBUTION, "gps")
+BAY_PARTS: Final[tuple[str, ...]] = (FLIGHT_CONTROLLER, "rc_receiver", "telemetry", "companion_computer", DC_DC,
+                                     "generator")
 
 
 @dataclass(frozen=True)
@@ -43,6 +48,8 @@ class WiringGeometry:
     cruise_run_m: float  # to the cruise motor
     lift_run_m: float  # to one lift motor (0 without lift rotors)
     lift_rotor_count: int
+    tail_servos: tuple[str, ...] = DEFAULT_TAIL_SERVOS
+    pitot_on_wing: bool = True  # tractor: on the wing; pusher: at the nose
 
 
 def _cruise_run_m(geom: Geometry, booms: Iterable[BoomSet], spec: LayoutSpec) -> float:
@@ -65,36 +72,53 @@ def wiring_geometry(geom: Geometry, booms: Iterable[BoomSet], spec: LayoutSpec, 
     if lift is not None and rotor_count > 0:
         lateral: float = geom.fuselage_diameter_m / 2 + rotor_diameter_m * (0.5 + ROTOR_CLEARANCE_FRACTION)
         lift_run = lateral + lift.length_m / 2
+    tails = tuple(n for t in geom.tail_surfaces for n in servo_names(t.name, t.control, t.is_symmetric))
     return WiringGeometry(geom.fuselage_length_m, geom.wingspan_m / 2, geom.tail_arm_m,
-                          _cruise_run_m(geom, boom_list, spec), lift_run, rotor_count if lift_run > 0 else 0)
+                          _cruise_run_m(geom, boom_list, spec), lift_run, rotor_count if lift_run > 0 else 0,
+                          tails or DEFAULT_TAIL_SERVOS, spec.propeller == TRACTOR_PROPELLER)
 
 
-def _loaded_bus_v(match: PropulsionMatch) -> float:
-    chemistry = match.cell_chemistry or next(c.chemistry for c in catalog_rows("cells") if c.name == match.cell_name)
-    return loaded_min_voltage_v(chemistry, match.series)
+def lift_names(count: int) -> tuple[str, ...]:
+    return tuple(f"vtol_motor_{i}" for i in range(count))
 
 
-def run_current_a(match: Optional[PropulsionMatch], role: PropulsorRole) -> float:
-    """Peak current of one propulsor's power run: its largest electrical power on the loaded pack voltage (pass 0,
-    no match: PASS0_RUN_CURRENT_A)."""
-    if match is None:
-        return PASS0_RUN_CURRENT_A
-    powers: list[float] = [p.electrical_power_w for p in match.operating_points if p.propulsor == role]
-    return max(powers, default=0.0) / _loaded_bus_v(match)
+def nominal_positions(g: WiringGeometry, pm_in_bay: bool = False) -> dict[str, Vec3]:
+    """Every end part's nominal station (module docstring); `pm_in_bay`: an HV bus's power module (else in-line at
+    the battery)."""
+    length: float = g.fuselage_length_m
+    xc: float = POD_CENTRE_FRACTION * length
+    bay: Vec3 = (xc + POD_SPREAD_FRACTION * length, 0.0, 0.0)
+    aileron_y: float = AILERON_SERVO_SPAN_FRACTION * g.semi_span_m
+    positions: dict[str, Vec3] = {**{name: (xc, 0.0, 0.0) for name in NODE_PARTS},
+                                  **{name: bay for name in BAY_PARTS}}
+    positions[POWER_MODULE] = bay if pm_in_bay else (xc, 0.0, 0.0)
+    positions["payload"] = (NOSE_BAY_START_FRACTION * length, 0.0, 0.0)
+    positions[CRUISE_MOTOR] = (xc + g.cruise_run_m, 0.0, 0.0)
+    positions["pitot"] = (xc, aileron_y, 0.0) if g.pitot_on_wing else (0.0, 0.0, 0.0)
+    for i, name in enumerate(lift_names(g.lift_rotor_count)):
+        positions[name] = (xc, g.lift_run_m * (1.0 if i % 2 else -1.0), 0.0)
+    for name, sign in zip(AILERON_SERVOS, (1.0, -1.0)):
+        positions[name] = (xc, sign * aileron_y, 0.0)
+    for name in g.tail_servos:
+        positions[name] = (xc + g.tail_arm_m, 0.0, 0.0)
+    return positions
 
 
-def estimated_wiring_kg(geometry: WiringGeometry, match: Optional[PropulsionMatch], strict: bool = True) -> float:
-    """Copper + insulation mass of the estimated runs (module docstring); `strict` as in `gauge_for`."""
-    g = geometry
-    power_kg: float = CONDUCTORS_PER_POWER_RUN * (
-        g.cruise_run_m * gauge_for(run_current_a(match, "cruise"), strict).mass_kg_per_m
-        + (g.lift_rotor_count * g.lift_run_m * gauge_for(run_current_a(match, "lift"), strict).mass_kg_per_m
-           if g.lift_rotor_count else 0.0))
-    servo_m: float = (g.cruise_run_m + g.lift_rotor_count * g.lift_run_m
-                      + AILERON_SERVO_COUNT * AILERON_SERVO_SPAN_FRACTION * g.semi_span_m
-                      + TAIL_SERVO_COUNT * g.tail_arm_m)
-    signal_m: float = CONDUCTORS_PER_SERVO_LEAD * servo_m + CONDUCTORS_PER_HARNESS * g.fuselage_length_m
-    total: float = power_kg + signal_m * SIGNAL_GAUGE.mass_kg_per_m
+def estimated_runs(geometry: WiringGeometry, match: Optional[PropulsionMatch], avionics: AvionicsSet,
+                   payload_power_w: float = 0.0, is_hybrid: bool = False,
+                   strict: bool = True) -> tuple[WireRun, ...]:
+    """The run set on the nominal positions; `strict` as in `run_set.wire_runs` (the settled pass refuses)."""
+    inputs = RunInputs(match, avionics, payload_power_w, is_hybrid, lift_names(geometry.lift_rotor_count),
+                       (*AILERON_SERVOS, *geometry.tail_servos))
+    pm_in_bay: bool = not pm_inline(bus(match), avionics)
+    return wire_runs(inputs, nominal_positions(geometry, pm_in_bay), strict)
+
+
+def estimated_wiring_kg(geometry: WiringGeometry, match: Optional[PropulsionMatch], avionics: AvionicsSet,
+                        payload_power_w: float = 0.0, is_hybrid: bool = False, strict: bool = True) -> float:
+    """Mass of the estimated runs (module docstring)."""
+    total: float = sum(r.mass_kg for r in estimated_runs(geometry, match, avionics, payload_power_w, is_hybrid,
+                                                         strict))
     if not math.isfinite(total):
         raise WiringError(f"wiring estimate is not finite for {geometry}")
     return total

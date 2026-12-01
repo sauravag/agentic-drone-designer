@@ -169,10 +169,16 @@ def _bracket(search: _Search) -> tuple[BalancedDesign, BalancedDesign] | None:
 
 def _jump(search: _Search) -> tuple[BalancedDesign, BalancedDesign] | None:
     """Adjacent stations that straddle the target across a configuration change, at least JUMP_MIN_WIDTH apart:
-    the band may still be reached on either side of the jump, so the gap is bisected (never extrapolated)."""
+    the band may still be reached on either side of the jump, so the gap is bisected (never extrapolated). Of
+    several, the one with an end nearest the target first (the band is likeliest beside it), then the narrowest."""
     pairs = [(a, b) for a, b in _adjacent_straddles(search, same_configuration=False)
              if b.layout.wing_station - a.layout.wing_station >= JUMP_MIN_WIDTH]
-    return min(pairs, key=lambda p: p[1].layout.wing_station - p[0].layout.wing_station) if pairs else None
+
+    def key(pair: tuple[BalancedDesign, BalancedDesign]) -> tuple[float, float]:
+        error = min(abs(d.packing.static_margin - d.packing.band.target) for d in pair)
+        return error, pair[1].layout.wing_station - pair[0].layout.wing_station
+
+    return min(pairs, key=key) if pairs else None
 
 
 def _seen(search: _Search, station: float) -> bool:

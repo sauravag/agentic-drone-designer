@@ -24,7 +24,7 @@ from src.tools.aero_cad.placed import (  # noqa: F401  (re-exported: callers imp
     overlap_volume_m3,
     payload,
 )
-from src.tools.electrical.placement import avionics_bay
+from src.tools.electrical.placement import avionics_bay, battery_group
 from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION, lift_unit_mass_kg
 
 FUEL_DENSITY_KG_M3: Final[float] = 720.0  # gasoline / avgas
@@ -57,10 +57,14 @@ def containment_violations(components: Sequence[PlacedComponent], oml: bd.Shape)
     return violations
 
 
+# A pod sized by `required_fuselage_diameter_m` for exactly this part fits it with no slack: rounding must not refuse.
+RADIAL_FIT_EPS_M: Final[float] = 1e-9
+
+
 def fits_radially(item: PlacedComponent, layout: AircraftLayout) -> bool:
     """Cross-section fits the skin at both ends (the pod profile is unimodal, so the ends bound it)."""
     skin: float = min(fuselage_radius_at(layout, item.x_min), fuselage_radius_at(layout, item.x_max))
-    return item.radial_extent_m <= RADIAL_FIT_MARGIN * skin
+    return item.radial_extent_m <= RADIAL_FIT_MARGIN * skin + RADIAL_FIT_EPS_M
 
 
 # --------------------------------------------------------------------------------------- parts ---
@@ -106,11 +110,10 @@ def vtol_motors(bom: SelectedBOM, layout: AircraftLayout) -> list[PlacedComponen
 
 
 def sliders(sizing: SizingOutput, bom: SelectedBOM) -> tuple[PlacedComponent, PlacedComponent]:
-    """Battery and the avionics bay's envelope on the fuselage axis (`placement.avionics_bay`: the named boxes, or a
+    """The battery group (`placement.battery_group`: with an in-line power module) and the avionics bay's envelope
+    on the fuselage axis (`placement.avionics_bay`: the named boxes, or a
     pre-avionics BOM's lumped tray); the packer solves their x positions."""
-    b = bom.battery
-    battery = PlacedComponent("battery", "box", b.mass_kg, (b.length_m, b.width_m, b.height_m), (0.0, 0.0, 0.0))
-    return battery, avionics_bay(sizing, bom).envelope
+    return battery_group(sizing, bom).envelope, avionics_bay(sizing, bom).envelope
 
 
 def boom_obstacles(layout: AircraftLayout) -> list[PlacedComponent]:

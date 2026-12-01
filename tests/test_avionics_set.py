@@ -148,9 +148,10 @@ def _geometry(**update: float) -> WiringGeometry:
 def test_wiring_estimate_grows_with_runs_and_current(g1: SizingOutput) -> None:
     match = g1.propulsion_match
     assert match is not None
-    short = estimated_wiring_kg(_geometry(), match)
-    assert estimated_wiring_kg(_geometry(fuselage_length_m=2.0, cruise_run_m=1.0), match) > short
-    assert estimated_wiring_kg(_geometry(semi_span_m=2.0), match) > short
+    aset = g1.avionics_set
+    short = estimated_wiring_kg(_geometry(), match, aset)
+    assert estimated_wiring_kg(_geometry(fuselage_length_m=2.0, cruise_run_m=1.0), match, aset) > short
+    assert estimated_wiring_kg(_geometry(semi_span_m=2.0), match, aset) > short
     assert gauge_for(100.0).mass_kg_per_m > gauge_for(10.0).mass_kg_per_m
     with pytest.raises(WiringError, match="10000 A"):
         gauge_for(10_000.0)
@@ -369,10 +370,10 @@ def test_wiring_refuses_only_on_the_settled_set(g1: SizingOutput) -> None:
     assert g1.propulsion_match is not None
     huge = _with_lift(g1.propulsion_match, hover_w=1e6, peak_w=1e6)
     geometry = _geometry(lift_run_m=1.0, lift_rotor_count=4)
-    lenient = estimated_wiring_kg(geometry, huge, strict=False)  # an intermediate pass books the largest gauge
+    lenient = estimated_wiring_kg(geometry, huge, g1.avionics_set, strict=False)  # an intermediate pass: largest gauge
     assert math.isfinite(lenient) and lenient > 0
     with pytest.raises(WiringError, match="exceeds every gauge"):
-        estimated_wiring_kg(geometry, huge)
+        estimated_wiring_kg(geometry, huge, g1.avionics_set)
 
 
 def test_the_li_ion_option_closes_with_a_current_note_on_the_settled_set() -> None:
@@ -380,8 +381,12 @@ def test_the_li_ion_option_closes_with_a_current_note_on_the_settled_set() -> No
     sizing = size_aircraft(REQ_FAILED, None, DesignAssumptions(liion_specific_energy_wh_kg=500.0))
     assert sizing.avionics_set is not None and sizing.propulsion_type == "electric"
     module = sizing.avionics_set.power_module
-    assert any(n.startswith("no catalogue power module carries") for n in sizing.avionics_set.notes)
-    assert module == _module("CSKY")  # the highest-current module
+    # Task 5 (T5-1): with the routed run set in sizing (bundle-derated, peak-checked high-current leads) the settled
+    # set moved from a 14S bus over every module's current to a 26S bus over every module's voltage; either way the
+    # settled set closes with ruling R2/T3-8's readable module note (the over-current note is pinned at line ~128).
+    assert any(n.startswith(("no catalogue power module carries", "no COTS power module covers"))
+               for n in sizing.avionics_set.notes)
+    assert module == _module("CSKY")  # the highest-rated module (voltage and current)
 
 
 def test_peak_needs_a_flown_point() -> None:

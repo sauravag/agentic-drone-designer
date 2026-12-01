@@ -31,7 +31,7 @@ from src.tools.database.matcher import flight_controller_stack
 from src.tools.database.packs import charged_voltage_v, loaded_min_voltage_v
 from src.tools.database.seed_data import catalog_rows
 from src.tools.electrical.links import select_receiver, select_telemetry
-from src.tools.electrical.wiring_estimate import PASS0_RUN_CURRENT_A
+from src.tools.electrical.ampacity import PASS0_RUN_CURRENT_A
 from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.mission_profile import GENERATOR_MARGIN
 from src.tools.sizing.propulsion_loop import HOVER_PEAK_POINT

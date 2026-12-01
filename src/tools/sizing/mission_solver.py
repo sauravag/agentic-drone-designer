@@ -249,6 +249,13 @@ def _wiring_geometry(design: _Design, aero: AeroState, booms: tuple[BoomSet, ...
                            _rotor_diameter_m(aero.disk_area_m2))
 
 
+def _wiring_kg(design: _Design, wiring: WiringGeometry, strict: bool) -> float:
+    """The wiring estimate on the routed wiring's run set (T5-1): the frozen set's currents, the named avionics'
+    maximum draw and the payload's (electrical sizing), the hybrid's generator lead."""
+    return estimated_wiring_kg(wiring, design.match, design.avionics, design.req.payload_power_w,
+                               design.propulsion == "series_hybrid", strict)
+
+
 def _evaluate(mtow: float, design: _Design) -> _Evaluation:
     req, assumptions = design.req, design.assumptions
     eta: float = design.efficiencies.forward_for("Ingress")  # the cruise-speed phase
@@ -273,7 +280,7 @@ def _evaluate(mtow: float, design: _Design) -> _Evaluation:
     try:  # wiring gauged leniently here: only the settled set is checked strictly (T3-7, `_check_settled`)
         breakdown: dict[str, float] = empty_mass_breakdown(
             mtow, aero.geom, design.airframe, loads, design.avionics.mass_kg, booms, gear,
-            _epp_foam(design, mtow, aero), wiring_kg=estimated_wiring_kg(wiring, design.match, strict=False))
+            _epp_foam(design, mtow, aero), wiring_kg=_wiring_kg(design, wiring, strict=False))
     except SparTubeError as exc:  # no stock tube gives a passing foam-wing spar: the design cannot be built
         raise _epp_spar_failure(req, mtow, exc) from exc
     empty: float = sum(breakdown.values())
@@ -441,7 +448,7 @@ def _size_powertrain(req: OperationalRequirements, airframe: Airframe, propulsio
 def _check_settled(ev: _Evaluation) -> None:
     """Ruling T3-7: the electrical checks that can refuse run on the settled set only (a WiringError when a run's
     current exceeds every gauge); intermediate passes booked the largest gauge instead."""
-    estimated_wiring_kg(ev.wiring, ev.design.match, strict=True)
+    _wiring_kg(ev.design, ev.wiring, strict=True)
 
 
 def _to_output(ev: _Evaluation) -> SizingOutput:

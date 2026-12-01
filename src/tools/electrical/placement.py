@@ -39,6 +39,7 @@ from src.tools.aero_cad.layout import FUSELAGE_PROFILE, AircraftLayout
 from src.tools.aero_cad.placed import COMPONENT_GAP_M, PlacedComponent, overlap_volume_m3, payload
 from src.tools.database.matcher import AVIONICS_REFERENCE
 from src.tools.electrical.avionics_set import airspeed_allowance_kg
+from src.tools.electrical.run_set import bus
 from src.tools.sizing.mass_model import SYSTEMS_FRACTION, booked_systems_kg
 
 Size3 = tuple[float, float, float]
@@ -62,6 +63,8 @@ ENVELOPE_M: Final[dict[str, Size3]] = {
 BAY_ROLES: Final[tuple[str, ...]] = ("flight_controller", "companion_computer", "power_module", "rc_receiver",
                                      "telemetry")
 BAY_NAME: Final[str] = "avionics_bay"
+BATTERY_NAME: Final[str] = "battery"
+BATTERY_GROUP_NAME: Final[str] = "battery_group"  # the battery slider with an in-line power module
 LEGACY_TRAY_NAME: Final[str] = "avionics_tray"
 SYSTEMS_ITEM: Final[str] = "systems"  # servos and miscellaneous (SYSTEMS_FRACTION), booked at the bay
 WIRING_ITEM: Final[str] = "wiring"  # sizing's geometric wiring estimate, booked at the bay until it is routed
@@ -172,9 +175,40 @@ def _dims(part: Optional[_Sized], role: str) -> Size3:
     return (given[0] or envelope[0], given[1] or envelope[1], given[2] or envelope[2])
 
 
-def _bay_boxes(bom: SelectedBOM) -> list[Box]:
-    """(name, mass, size) of each bay member present, fore to aft. The flight controller and companion rows carry
-    no dimensions (envelope estimates)."""
+def pm_at_battery(sizing: SizingOutput, bom: SelectedBOM) -> bool:
+    """Ruling T5-5: the power module rides in-line at the battery when the matched pack is within its rating (else it
+    stays in the bay on the DC-DC's LV avionics bus)."""
+    if sizing.propulsion_match is None or bom.power_module is None or not has_named_avionics(bom):
+        return False
+    return bus(sizing.propulsion_match).charged_v <= bom.power_module.max_voltage_v
+
+
+def battery_group(sizing: SizingOutput, bom: SelectedBOM) -> AvionicsBay:
+    """The battery slider: the battery alone, or (ruling T5-5) the battery with the in-line power module on top of it
+    at its forward end, COMPONENT_GAP_M above (members about the envelope centre). On top rather than ahead: the pack
+    keeps its length, so the kit's former and crutch openings stay as they were (end to end, the module's opening
+    left the crutch no joint web on the EPP example)."""
+    b = bom.battery
+    size: Size3 = (b.length_m, b.width_m, b.height_m)
+    if not pm_at_battery(sizing, bom):
+        alone = PlacedComponent(BATTERY_NAME, "box", b.mass_kg, size, (0.0, 0.0, 0.0))
+        return AvionicsBay(alone, (alone,))
+    pm = bom.power_module
+    pm_size: Size3 = _dims(pm, BAY_ROLES[2])
+    envelope_size: Size3 = (max(size[0], pm_size[0]), max(size[1], pm_size[1]),
+                            size[2] + COMPONENT_GAP_M + pm_size[2])
+    lx, _, lz = envelope_size
+    members = (PlacedComponent(BAY_ROLES[2], "box", pm.mass_kg, pm_size,
+                               (-lx / 2.0 + pm_size[0] / 2.0, 0.0, lz / 2.0 - pm_size[2] / 2.0)),
+               PlacedComponent(BATTERY_NAME, "box", b.mass_kg, size, (-lx / 2.0 + size[0] / 2.0, 0.0,
+                                                                     -lz / 2.0 + size[2] / 2.0)))
+    envelope = PlacedComponent(BATTERY_GROUP_NAME, "box", b.mass_kg + pm.mass_kg, envelope_size, (0.0, 0.0, 0.0))
+    return AvionicsBay(envelope, members)
+
+
+def _bay_boxes(sizing: SizingOutput, bom: SelectedBOM) -> list[Box]:
+    """(name, mass, size) of each bay member present, fore to aft (the power module only when it is not in-line at
+    the battery). The flight controller and companion rows carry no dimensions (envelope estimates)."""
     fc, companion = bom.flight_controller, bom.companion_computer
     fc_role = ARK_STACK_ROLE if fc is not None and fc.name == AVIONICS_REFERENCE[ARK_JETSON_PAB][0] else BAY_ROLES[0]
     boxes: list[Box] = []
@@ -182,8 +216,9 @@ def _bay_boxes(bom: SelectedBOM) -> list[Box]:
         boxes.append((BAY_ROLES[0], fc.mass_kg, _dims(None, fc_role)))
     if companion is not None:
         boxes.append((BAY_ROLES[1], companion.mass_kg, _dims(None, BAY_ROLES[1])))
+    in_line: bool = pm_at_battery(sizing, bom)
     for name, part in zip(BAY_ROLES[2:], (bom.power_module, bom.rc_receiver, bom.telemetry_link)):
-        if part is not None:
+        if part is not None and not (in_line and name == BAY_ROLES[2]):
             boxes.append((name, part.mass_kg, _dims(part, name)))
     return boxes
 
@@ -237,7 +272,7 @@ def avionics_bay(sizing: SizingOutput, bom: SelectedBOM) -> AvionicsBay:
     if not has_named_avionics(bom):
         tray = legacy_tray(sizing)
         return AvionicsBay(tray, (tray,))
-    boxes: list[Box] = _bay_boxes(bom)
+    boxes: list[Box] = _bay_boxes(sizing, bom)
     single = _arrange([boxes])
     double = _arrange(_lanes(boxes))
     b = bom.battery

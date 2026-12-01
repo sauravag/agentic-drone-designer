@@ -65,6 +65,8 @@ from src.tools.sizing.propulsion_loop import matched_hardware
 logger = logging.getLogger(__name__)
 
 SLIDER_SCAN_POINTS: Final[int] = 400
+WIRING_RESOLVE_MAX_PASSES: Final[int] = 3  # re-solves with the routed wiring held fixed (fixed-point iteration)
+WIRING_RESOLVE_TOL_M: Final[float] = 1e-3  # converged when no slider moves more than this between solves
 TRAY_SCAN_POINTS: Final[int] = 80
 STEP_IMPORT_TO_M: Final[float] = 1e-3  # OCC's STEP reader always returns millimetres
 STRUCTURE_PART_PREFIXES: Final[tuple[str, ...]] = ("WM-", "FW-", "BM-")  # wing-box plates, firewall, boom mounts
@@ -211,16 +213,19 @@ def _solve_slider(item: PlacedComponent, obstacles: Sequence[PlacedComponent], b
 
 def _solve_battery_and_tray(battery: PlacedComponent, tray: PlacedComponent, obstacles: Sequence[PlacedComponent],
                             balance: _Balance, layout: AircraftLayout, kit: Optional[_KitRules] = None,
-                            tray_cg_offset_m: float = 0.0) -> tuple[PlacedComponent, PlacedComponent]:
+                            tray_cg_offset_m: float = 0.0,
+                            battery_cg_offset_m: float = 0.0) -> tuple[PlacedComponent, PlacedComponent]:
     """Slide both independently: scan tray positions and, for each, solve the battery position. The tray's mass acts
-    `tray_cg_offset_m` aft of its centre (the avionics bay's composite CG)."""
+    `tray_cg_offset_m` aft of its centre (the avionics bay's composite CG), the battery's `battery_cg_offset_m` (its
+    group with an in-line power module)."""
     lo, hi = _center_bounds(tray, layout)
     best: Optional[tuple[float, PlacedComponent, PlacedComponent]] = None
     for x_tray in np.linspace(lo, hi, TRAY_SCAN_POINTS):
         placed_tray = tray.at_x(float(x_tray))
         if not _is_clear(placed_tray, obstacles, layout, kit):
             continue
-        extra = (tray.mass_kg, tray.mass_kg * (float(x_tray) + tray_cg_offset_m))
+        moment: float = tray.mass_kg * (float(x_tray) + tray_cg_offset_m) + battery.mass_kg * battery_cg_offset_m
+        extra = (tray.mass_kg, moment)
         try:
             x_bat: float = _solve_slider(battery, [*obstacles, placed_tray], balance, layout, extra, kit)
         except PackingSlotError:
@@ -387,7 +392,8 @@ def _place_sliders(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOu
     if wiring:  # the bay without its estimate: the members' moment about the centre is unchanged
         tray = replace(tray, mass_kg=tray.mass_kg - bay.wiring_kg)
         offset *= bay.envelope.mass_kg / tray.mass_kg
-    return _solve_battery_and_tray(battery, tray, on_axis, balance, layout, rules, offset)
+    return _solve_battery_and_tray(battery, tray, on_axis, balance, layout, rules, offset,
+                                   placement.battery_group(sizing, bom).cg_offset_m)
 
 
 def _with_bom_propeller(layout: AircraftLayout, bom: SelectedBOM) -> AircraftLayout:
@@ -454,12 +460,14 @@ class _Packed:
     extra: tuple[mp.MassItem, ...]  # the systems and wiring booked at the avionics bay
 
 
-def _expanded(bay: placement.AvionicsBay,
+def _expanded(groups: tuple[placement.AvionicsBay, placement.AvionicsBay],
               sliders: tuple[PlacedComponent, PlacedComponent]) -> tuple[tuple[PlacedComponent, ...],
                                                                          tuple[mp.MassItem, ...]]:
-    """The placed battery and the bay's members where its envelope was placed, and the mass booked at the bay."""
-    battery, envelope = sliders
-    return (battery, *bay.placed(envelope.center_m)), bay.systems_items(envelope.center_m)
+    """The battery group's members (the battery, and an in-line power module) and the bay's members where their
+    envelopes were placed, and the mass booked at the bay."""
+    (battery_group, bay), (battery, envelope) = groups, sliders
+    return ((*battery_group.placed(battery.center_m), *bay.placed(envelope.center_m)),
+            bay.systems_items(envelope.center_m))
 
 
 def _pack_parts(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutput, layout: AircraftLayout,
@@ -488,16 +496,22 @@ _SliderInputs = tuple[SizingOutput, SelectedBOM, AeroStabilityOutput, AircraftLa
 def _wired_sliders(inputs: _SliderInputs, airframe: _Airframe, settings: FabricationSettings,
                    band: StaticMarginBand) -> tuple[tuple[PlacedComponent, ...], tuple[mp.MassItem, ...]]:
     """Battery + bay solved with the bay carrying sizing's wiring estimate, then (when the design routes its wiring)
-    re-solved once with the runs routed from that solve held as fixed masses, so the routed wiring's CG is in the
-    balance (ruling A2). The final runs are routed again from the returned positions."""
+    re-solved with the runs routed from the previous solve held as fixed masses until neither slider moves more than
+    WIRING_RESOLVE_TOL_M (at most WIRING_RESOLVE_MAX_PASSES re-solves), so the routed wiring's CG is in the balance
+    (rulings A2, M5). The final runs are routed again from the returned positions."""
     sizing, bom, aero, layout, fixed = inputs
-    bay = placement.avionics_bay(sizing, bom)
-    first = _expanded(bay, _place_sliders(sizing, bom, aero, layout, fixed, airframe, settings, band))
-    runs = routed_wiring(sizing, bom, layout, (*fixed, *first[0]))
-    if not runs:
-        return first
-    return _expanded(bay, _place_sliders(sizing, bom, aero, layout, fixed, airframe, settings, band,
-                                         wiring_mass_items(runs)))
+    groups = (placement.battery_group(sizing, bom), placement.avionics_bay(sizing, bom))
+    sliders = _place_sliders(sizing, bom, aero, layout, fixed, airframe, settings, band)
+    for _ in range(WIRING_RESOLVE_MAX_PASSES):
+        runs = routed_wiring(sizing, bom, layout, (*fixed, *_expanded(groups, sliders)[0]))
+        if not runs:
+            break
+        moved = _place_sliders(sizing, bom, aero, layout, fixed, airframe, settings, band, wiring_mass_items(runs))
+        shift: float = max(abs(a.center_m[0] - b.center_m[0]) for a, b in zip(sliders, moved))
+        sliders = moved
+        if shift < WIRING_RESOLVE_TOL_M:
+            break
+    return _expanded(groups, sliders)
 
 
 def _with_routed_wiring(extra: Sequence[mp.MassItem], runs: Sequence[WireRun]) -> tuple[mp.MassItem, ...]:

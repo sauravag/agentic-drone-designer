@@ -134,3 +134,16 @@ Estimates and limits (labelled in the code and in the table's `note` column):
    was not readable). The rule does not rely on it: above 60 V the table names a builder-supplied, touch-protected
    connector with the bus voltage and current ("price not found") instead of an XT/AS part.
 4. No sourced servo current: servo leads carry no current in the table (servos stay in the systems allowance).
+
+### Fix round 1 additions (Task 5 review; retrieved 2026-12-01/02)
+| Figure | Value | Source |
+|---|---|---|
+| Bundle derate | multiplier on the single-wire rating at 100 % bundle loading: 2 wires 0.825, 3 0.725, 4 0.66, 5 0.61, 6 0.5725, 7 0.54, 8 0.5125 | MIL-W-5088L p. 48, as transcribed in https://gist.github.com/depwl9992/470aff7caf69c9c7cd7da511ebd24052 (not checked against the original). Applied to the PowerStream free-air chassis column (mixed bases: an estimate, labelled in each power/feed row's note) |
+| Short-time wire rating | none sourced | the peak (installed-peak hover point) is checked against the same derated continuous rating (conservative, ruling T5-6); a pair no gauge carries is split into up to 4 parallel pairs |
+| Connector burst | XT60 60 A, XT90 90 A, AS150 150 A, AS300 300 A (1 min); XT30 30 A momentary | Holybro / AMASS and Unmanned Tech rows above |
+| Voltage drop limits | 3 % continuous, 5 % peak, of the end-of-reserve voltage | NEC (NFPA 70) 210.19(A) informational note practice (3 % branch / 5 % total), adopted as an estimate for aircraft DC wiring |
+| Copper resistivity | 1.724e-8 ohm m at 20 degC | IEC 60028 (international annealed copper standard) |
+| HV insulation floor | 24 AWG (the thinnest HELUKABEL UL 3135 row with the 600 V rating) | datasheet above; the 26 AWG row is not listed |
+
+26 AWG mass per metre: still no sourced figure (HELUKABEL's SiF 0.14 mm2 sheet gives copper weight only); the 24 AWG row
+(6.3 g/m per conductor) is used as an upper bound and every 26 AWG row carries "mass per metre is an estimate".

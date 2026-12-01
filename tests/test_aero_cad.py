@@ -21,6 +21,7 @@ from src.tools.aero_cad import build, cad_packer, components, mass_properties, s
 from src.tools.aero_cad.airfoil_geometry import camber_at, load_airfoil, write_selig_dat  # noqa: E402
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
 from src.tools.electrical.avionics_set import airspeed_allowance_kg  # noqa: E402
+from src.tools.electrical import placement  # noqa: E402
 from src.tools.electrical.placement import SYSTEMS_ITEM, WIRING_ITEM  # noqa: E402
 from src.tools.electrical.wiring import WIRING_ITEM_PREFIX  # noqa: E402
 from src.tools.fabrication import kit_export  # noqa: E402
@@ -664,6 +665,8 @@ def test_tray_mass_follows_sized_avionics(designs: dict) -> None:
     wiring: float = sizing.empty_mass_breakdown.get("wiring", 0.0)  # the avionics, systems and wiring sizing booked
     sensor = bom.airspeed_sensor
     external: float = bom.gps.mass_kg + sensor.mass_kg + airspeed_allowance_kg(sensor)  # GPS and pitot sit outside
+    if placement.pm_at_battery(sizing, bom):  # T5-5: the in-line power module rides in the battery group
+        external += bom.power_module.mass_kg
     assert bay.mass_kg + external == pytest.approx(
         sizing.avionics_mass_kg + mm_systems_fraction() * sizing.mtow_kg + wiring)
     _, saved, legacy_bom = saved_kit_design("g1")

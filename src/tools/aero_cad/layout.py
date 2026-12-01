@@ -45,6 +45,7 @@ VERTICAL_DIHEDRAL_DEG: Final[float] = 90.0  # a tail surface at this dihedral is
 
 
 # Pod profile (x/L, d/D) between the nose and tail points: long constant section for internal bays.
+NOSE_BAY_START_FRACTION: Final[float] = 0.04  # the payload (gimbal) bay starts this far aft of the nose
 FUSELAGE_PROFILE: Final[tuple[tuple[float, float], ...]] = ((0.15, 0.90), (0.25, 1.00), (0.80, 1.00), (0.95, 0.50))
 CONSTANT_SECTION_FRACTION: Final[float] = 0.55  # full-diameter part of the pod (0.25 L - 0.80 L)
 
