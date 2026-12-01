@@ -9,6 +9,14 @@ prose. Every engineering number comes from deterministic tools; the critic's kno
 rule-table fixes always win on failed gates; any figure in the LLM narrative that is not in the computed
 results is flagged in the report.
 
+![The web form showing a converged G1 V-tail pusher design](docs/images/ui-results-summary.png)
+
+*The results view for a converged Group 1 design: weight, lift-to-drag, static margin and the flight-test verdict at a glance.*
+
+![Animated replay of the simulated flight on the 3D model](docs/images/sitl-flight-replay.gif)
+
+*The 3D viewer replaying the simulated flight of that design: take-off, climb and the roll and pitch test steps.*
+
 ## Quick start
 
 ```bash
@@ -20,6 +28,10 @@ docker compose up ui            # web form at http://localhost:8501 (bound to 12
 The web form accepts either a description (needs an LLM key) or structured requirements (works without a
 key: rule-table critic, template report narrative). Both run the same agent and critic loop. Docker Compose
 reads `.env`; when running on the host, `export OPENROUTER_API_KEY=...` in your shell instead.
+
+The mission form: pick an example or type your own requirements, then press **Design aircraft**.
+
+![The mission form with the G1 hand-launched EPP example loaded](docs/images/ui-mission-form.png)
 
 ### Designer in the loop
 
@@ -45,6 +57,10 @@ They apply to both description and form runs, and each has validated bounds. Cha
 catalog battery packs *notional*: capacity and voltage stay catalog values, but pack mass and size are derived
 from your specific energy and density, and the report says so. The critic treats your reserve as a floor: it may raise the reserve to pass gate 4 but never
 lowers it below the value you set.
+
+![The design assumptions panel with its default values](docs/images/ui-design-assumptions.png)
+
+*The design assumptions panel, open with its default values.*
 
 **Option explorer.** When a run does not converge on sizing, catalog, reserve or group-limit failures, closure
 mode runs automatically and lists single changes that would close the design (requirement relaxations such as
@@ -131,6 +147,10 @@ flown attempt. `viewer.html` is one self-contained file (Three.js inlined, no ne
 any browser and can be shared as is; the 3D tab has a download button. Runs made before this feature did not log
 heading or position, so their replay stays in place and only rotates. Mesh export and the viewer build need the
 aero/CAD stage (Docker image, `docker compose up ui`); a failure there is a run warning, not a failed run.
+
+![The 3D viewer showing the outer shape of the aircraft with the replay controls](docs/images/ui-3d-viewer.png)
+
+*The 3D tab: the aircraft's outer shape, with play, speed and camera controls for the flight replay.*
 
 ### Choosing the LLM
 
@@ -259,12 +279,32 @@ Each run writes `outputs/<UTC timestamp>-<mission>/`:
 | `options.json` | explorer options with their sizing + catalog results (written when the explorer ran) |
 | `design_chat.json` | the design chat for this run (written from the web form once you chat) |
 
+![The Components tab listing the selected parts and their masses](docs/images/ui-parts-list.png)
+
+*The Components tab: every selected part with its mass and reference price.*
+
+![The Flight test tab with roll and pitch results against their limits](docs/images/ui-flight-test.png)
+
+*The Flight test tab: roll and pitch step results for each aerodynamic corner, against their limits.*
+
 **Download all files (.zip)** in the Files tab exports the whole run as `<run id>.zip`: every file above
 (sub-folders included) under one `<run id>/` folder, plus `design.json`. `design.json` is a versioned record
 (`"format": "isr-forge-design"`, `"format_version": 1`) of everything the results view shows: requirements,
 assumptions, sizing, parts, aero, CAD, flight test, critic gates and history, explorer options and lineage, with
 paths relative to the run folder. It is built when you download and exists only inside the zip; it is what a
 future "open a shared design" feature will read.
+
+### Sample designs
+
+Three-views drawn from the reference designs' own CAD (the same figure that goes into the PDF report); the red
+blocks are the packed components and the cross is the centre of gravity.
+
+| | |
+|---|---|
+| ![G1 electric tractor three-view](docs/images/design-g1-electric-tractor-three-view.png) | ![G1 V-tail pusher three-view](docs/images/design-g1-vtail-pusher-three-view.png) |
+| *G1 electric fixed-wing, tractor propeller.* | *G1 single-boom V-tail pusher.* |
+| ![G1 hand-launched three-view](docs/images/design-g1-hand-launched-three-view.png) | ![G2 V-tail pusher quadplane three-view](docs/images/design-g2-vtail-pusher-quadplane-three-view.png) |
+| *G1 hand-launched fixed-wing.* | *G2 V-tail pusher quadplane (VTOL).* |
 
 ## Building the laser-cut kit
 
@@ -279,6 +319,10 @@ crutch and wing-mount plates cut from sheet, with stock carbon tubes for the spa
   section gives the carbon overwrap lay-up: cloth, layer count and thickness, lap per side, and the order to wrap
   the glued mitre between the two fuselage socket tubes (the spar roots slide into the sockets unglued, so the wings detach).
 - `kit/parts.csv`: the parts list.
+
+![Laser-cut sheet layout of a V-tail pusher kit](docs/images/laser-kit-sheet-birch-ply-3mm.png)
+
+*One 3 mm birch ply sheet of the V-tail pusher kit as written to DXF: red is the outer cut, blue the holes and slots.*
 
 The kit mass and CG feed into the as-built design. To change the bed, kerf, sheet and tube stock or the structural
 allowables, use **Laser kit settings** in the web form, or pass `--fabrication PATH` (a `FabricationSettings`
