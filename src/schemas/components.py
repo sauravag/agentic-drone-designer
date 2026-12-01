@@ -178,6 +178,53 @@ class CompanionComputer(_Avionics):
     pass
 
 
+class _CataloguePart(_Component):
+    """A researched avionics catalogue row. Every figure that no source gave stays None (never an invented value):
+    `power_w` None = not documented; dimensions None = not documented. The price is display text, never an input."""
+
+    vendor: Optional[str] = None
+    power_w: Optional[float] = Field(default=None, ge=0, le=1_000.0)
+    length_m: Optional[float] = Field(default=None, gt=0, lt=3.0)
+    width_m: Optional[float] = Field(default=None, gt=0, lt=3.0)
+    height_m: Optional[float] = Field(default=None, gt=0, lt=3.0)
+    reference_price_usd: Optional[str] = Field(default=None, min_length=1, max_length=160)
+
+
+class GpsUnit(_CataloguePart):
+    ardupilot_gps_type: int = Field(..., ge=0, le=100)  # GPS1_TYPE (9 = DroneCAN)
+    has_compass: bool
+    can_protocol: str = Field(..., min_length=1, max_length=60)
+
+
+class AirspeedSensor(_CataloguePart):
+    ardupilot_arspd_type: int = Field(..., ge=0, le=100)  # ARSPD_TYPE
+    bus: str = Field(..., min_length=1, max_length=40)  # "i2c" or "dronecan"
+    pitot_length_m: Optional[float] = Field(default=None, gt=0, lt=3.0)  # None: not listed by the vendor
+    pitot_diameter_m: Optional[float] = Field(default=None, gt=0, lt=1.0)
+
+
+class PowerModule(_CataloguePart):
+    max_voltage_v: Voltage  # highest input voltage the module is rated for
+    max_current_a: float = Field(..., gt=0, le=2_000.0)  # continuous, as shipped
+    batt_monitor: int = Field(..., ge=0, le=100)  # BATT_MONITOR
+    volt_mult: Optional[float] = Field(default=None, gt=0, le=1_000.0)  # BATT_VOLT_MULT (analog modules only)
+    amp_per_volt: Optional[float] = Field(default=None, gt=0, le=10_000.0)  # BATT_AMP_PERVLT (analog modules only)
+
+
+class RcReceiver(_CataloguePart):
+    protocol: str = Field(..., min_length=1, max_length=40)
+    rc_protocols_bit: int = Field(..., ge=0, le=31)  # bit number in RC_PROTOCOLS
+    rated_range_km: Optional[float] = Field(default=None, gt=0, le=1_000.0)  # None: no vendor range figure found
+
+
+class TelemetryLink(_CataloguePart):
+    band: str = Field(..., min_length=1, max_length=120)
+    rated_range_km: float = Field(..., gt=0, le=1_000.0)
+    ground_unit_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    ground_mass_kg: Optional[float] = Field(default=None, gt=0, le=200.0)  # None: not documented separately
+    serial_protocol: int = Field(..., ge=-1, le=100)  # SERIALn_PROTOCOL (2 = MAVLink 2)
+
+
 class ComponentNeeds(BaseModel):
     """SI requirements emitted by the sizing engine and consumed by the matcher."""
 
