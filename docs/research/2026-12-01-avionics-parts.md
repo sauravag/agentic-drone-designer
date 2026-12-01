@@ -65,12 +65,20 @@ One `power_w` basis for every link: the maximum draw the sources publish, stated
 | Doodle Labs Nano2 Mesh Rider | 41 g | 8 W (peak; 5 W average) | 50+ km typical ("HD video streaming"; no antenna or other conditions) | 46.9x35x20.7 mm | quote only (contact sales) | https://doodlelabs.com/product/nano-mesh-rider-radio |
 | Doodle Labs OEM Mesh Rider | 102 g | 14 W (peak; 5 W receive) | 50+ km typical (the Doodle pages say "HD video streaming"; no antenna or other conditions) | 57x86x13 mm | quote only | https://doodlelabs.com/product/oem/ |
 | DTC BluSDR-30 (clamshell core) | 110 g | 18 W (RMS at 100% data occupancy; 12 W at 25%; 10 A inrush excluded) | up to 30 km | 95x60x15 mm | price not found | https://inertiallabs.com/wp-content/uploads/2025/12/BluSDR-30-2W-BluSDR-Radio-Module.pdf (text read from the PDF); https://www.dtccodan.com/products/the-blusdr-family |
-| DTC BluSDR-90-UL | row mass 210 g = the module only; the datasheet says "External heatsink or fan required" and lists the heatsink assembly (132x60x40 mm) at another 300 g, NOT in the row mass | 120 W (peak inrush; 30-55 W typical at 5 MHz, 25-90% occupancy) | datasheet: "typically up to 90 km line of sight", footnote "Depending on environment" | 130x60x15 mm (module) | price not found | https://www.dtccodan.com/products/blusdr-90-ul ; https://www.dtccodan.com/wp-content/uploads/2026/11/BluSDR-90-UL-10W-BluSDR-Ultra-Light-Radio-Module.pdf |
+| DTC BluSDR-90-UL | 300 g = the datasheet's heatsink assembly (the as-installed cooled unit; the datasheet says "Cooling: External heatsink or fan required"). The bare module is 210 g. The datasheet does not say whether the 300 g includes the module (132 mm length suggests it does); if it is the heatsink alone the installed mass is 510 g. A fan alternative is not specified | 120 W (peak inrush; 30-55 W typical at 5 MHz, 25-90% occupancy) | datasheet: "typically up to 90 km line of sight", footnote "Depending on environment" | 132x60x40 mm (heatsink assembly; bare module 130x60x15 mm) | price not found | https://www.dtccodan.com/products/blusdr-90-ul ; https://www.dtccodan.com/wp-content/uploads/2026/11/BluSDR-90-UL-10W-BluSDR-Ultra-Light-Radio-Module.pdf |
 | DTC BluSDR-200 | 5 kg (IP66 box) | 200 W (peak; 120 W typical) | up to 200 km | 254x210x71 mm | price not found | https://www.dtccodan.com/products/blusdr-200 (mass, size, range, power, 12-32 V supply) |
 
 Range wording: the DTC family page header says "Over 150 km LOS" for the BluSDR-90-UL and -90-R, but the product pages and the datasheets (text read with macOS PDFKit) say "typically up to 90 km line of sight" with the footnote "Depending on environment"; the datasheets win, so those rows use 90 km. The 90-UL and BluSDR-200 product pages were read in full on 2026-12-01. Doodle Helix has no readable spec page and is left out; the Doodle Mini is catalogued (8 W peak read on its page). The ground
 unit is another radio of the same model; its mass is not documented (`ground_mass_kg` None). The `serial_protocol` of 2
 (MAVLink2) is supported by the BluSDR-30 datasheet ("SBUS and MAVLink protocols"); for the others it is assumed.
+
+## Cooling rule for datalink masses
+Rows carry the as-installed (cooled) mass where a datasheet requires cooling and gives a cooled mass. Only the BluSDR-90-UL
+does ("External heatsink or fan required"; assembly 300 g, 132x60x40 mm). The BluSDR-90-R (IP68 rugged housing, 1.45 kg,
+-20 to +55 C, no cooling requirement) and BluSDR-200 (IP66 box, 5 kg, -20 to +50 C, no cooling requirement) are enclosed
+units whose listed mass is the whole unit. The BluSDR-30 clamshell core and BluSDR-6 datasheets only say their top
+temperature rating ("+55 C" / "+50 C") needs "additional cooling", with no cooled mass given, so their masses are unchanged
+(the BluSDR-6 row is the boxed variant).
 
 ## Mid-range links (added after the 72-80 km gap was reported)
 Pages and PDFs read 2026-12-01 (PDF text extracted with macOS PDFKit). Range conditions as the page states them.

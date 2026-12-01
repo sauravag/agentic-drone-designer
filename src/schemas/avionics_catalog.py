@@ -136,10 +136,13 @@ RC_RECEIVERS: Final[tuple[RcReceiver, ...]] = (
 # BluSDR-30 https://inertiallabs.com/wp-content/uploads/2025/12/BluSDR-30-2W-BluSDR-Radio-Module.pdf (clamshell core);
 # BluSDR-90-UL https://www.dtccodan.com/products/blusdr-90-ul and datasheet
 #   https://www.dtccodan.com/wp-content/uploads/2026/11/BluSDR-90-UL-10W-BluSDR-Ultra-Light-Radio-Module.pdf ("typically up
-#   to 90 km line of sight", footnote "Depending on environment"; 120 W peak inrush, 30-55 W typical, 10-32 V). The row
-#   mass is the 210 g MODULE; the datasheet says "External heatsink or fan required", and the heatsink assembly
-#   (132 x 60 x 40 mm) is another 300 g that is NOT in the row mass. The family page header's "Over 150 km LOS" for the
-#   90-UL / 90-R is wrong against the datasheets, which win.
+#   to 90 km line of sight", footnote "Depending on environment"; 120 W peak inrush, 30-55 W typical, 10-32 V).
+#   The datasheet says "Cooling: External heatsink or fan required", so the row uses the as-installed COOLED figures:
+#   the heatsink assembly, 300 g and 132 x 60 x 40 mm (the datasheet's cooling option, kit SA4973 "Active heatsink
+#   assembly"; a fan alternative is not specified). The bare module is 210 g and 130 x 60 x 15 mm. The datasheet does not
+#   say whether the 300 g includes the module (the 132 mm length suggests it does); if it is the heatsink alone the
+#   installed mass would be 510 g. The family page header's "Over 150 km LOS" for the 90-UL / 90-R is wrong against the
+#   datasheets, which win.
 # BluSDR-200 https://www.dtccodan.com/products/blusdr-200 (about 5 kg, 254 x 210 x 71 mm, up to 200 km, 120 W typical,
 #   200 W peak, 12-32 V). Both product pages were read on 2026-12-01.
 _DTC_BAND: Final[str] = "band not stated on the DTC family page"
@@ -194,9 +197,9 @@ TELEMETRY_LINKS: Final[tuple[TelemetryLink, ...]] = (
                   **_mm(95, 60, 15), reference_price_usd=PRICE_NOT_FOUND, rated_range_km=30.0,
                   band="1.20-1.70, 1.78-2.29, 1.98-2.70, 4.40-5.00 or 5.50-6.00 GHz (by variant)",
                   ground_unit_name="DTC BluSDR-30", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
-    TelemetryLink(name="DTC BluSDR-90-UL", vendor="DTC Codan", mass_kg=210.0 * G_TO_KG, power_w=120.0,
+    TelemetryLink(name="DTC BluSDR-90-UL", vendor="DTC Codan", mass_kg=300.0 * G_TO_KG, power_w=120.0,
                   power_basis=_MAX_DRAW + "120 W peak inrush (30-55 W typical at 5 MHz, 25-90% occupancy)",
-                  **_mm(130, 60, 15), reference_price_usd=PRICE_NOT_FOUND, rated_range_km=90.0, band=_DTC_BAND,
+                  **_mm(132, 60, 40), reference_price_usd=PRICE_NOT_FOUND, rated_range_km=90.0, band=_DTC_BAND,
                   ground_unit_name="DTC BluSDR-90-UL", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
     # https://www.dtccodan.com/products/blusdr-90-r and its datasheet (read): 1.45 kg, 200 x 160 x 36 mm incl. connectors,
     # "typically up to 90 km line of sight" with the footnote "Depending on environment", 120 W peak inrush

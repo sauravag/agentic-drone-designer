@@ -101,6 +101,12 @@ def test_blusdr_6_is_the_boxed_variant_with_a_typical_power() -> None:
     assert "no peak published" in link.power_basis
 
 
+def test_blusdr_90_ul_row_is_the_cooled_heatsink_assembly() -> None:
+    link = next(t for t in _rows("telemetry_links") if t.name == "DTC BluSDR-90-UL")
+    # datasheet: "External heatsink or fan required"; heatsink assembly 300 g, 132 x 60 x 40 mm (bare module 210 g)
+    assert (link.mass_kg, link.length_m, link.width_m, link.height_m) == pytest.approx((0.300, 0.132, 0.060, 0.040))
+
+
 def test_blusdr_and_doodle_labs_links_are_catalogued() -> None:
     names = {link.name for link in _rows("telemetry_links")}
     assert any(n.startswith("Doodle Labs") for n in names)
