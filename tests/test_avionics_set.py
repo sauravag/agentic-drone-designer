@@ -310,19 +310,50 @@ def test_mission_energy_uses_the_typical_link_draw_and_sizing_the_maximum() -> N
 
 
 def test_link_choice_prices_its_draw_as_energy_mass() -> None:
-    from src.tools.electrical.avionics_set import energy_kg_per_w, mission_duration_s
     from src.tools.electrical.links import energy_draw_w, select_telemetry
-    from src.units import WH_TO_J
     req = _req(combat_radius_km=60.0)  # needs 75 km
-    cost = energy_kg_per_w(req, DEFAULT_ASSUMPTIONS, None, is_hybrid=False)
-    assert cost == pytest.approx(mission_duration_s(req) / (200.0 * WH_TO_J))  # Li-ion 200 Wh/kg on pass 0
-    assert mission_duration_s(req) == pytest.approx(req.endurance_hours * 3600 + 2 * 60_000 / req.cruise_speed_ms)
+    cost = 0.02  # kg per W of whole-flight draw
     adequate = [lk for lk in catalog_rows("telemetry_links") if lk.rated_range_km >= 75.0]
     chosen = select_telemetry(req, catalog_rows("telemetry_links"), cost)
     assert chosen.name == min(adequate, key=lambda lk: lk.mass_kg + cost * energy_draw_w(lk)).name
     assert select_telemetry(req, catalog_rows("telemetry_links")).mass_kg == min(lk.mass_kg for lk in adequate)
-    fuel = energy_kg_per_w(req, DEFAULT_ASSUMPTIONS, None, is_hybrid=True)
-    assert fuel == pytest.approx(mission_duration_s(req) * DEFAULT_ASSUMPTIONS.bsfc_kg_per_kwh / 3.6e6)
+
+
+# The price is sizing's first-order booking. At a fixed MTOW sizing also books two second-order effects the price
+# leaves out: fuel burned for the hotel lightens the aircraft for the rest of a hybrid mission (G3, 14.5 h: the fuel
+# delta is about 9 % under first order), and the generator's 1.15 margin on the extra load shrinks the hover buffer.
+ENERGY_MASS_REL_TOL: Final[dict[str, float]] = {"electric": 0.03, "series_hybrid": 0.20}
+EXTRA_DRAW_W: Final[float] = 10.0
+
+
+def _storage_kg(ev) -> float:
+    """What sizing books for energy at a fixed MTOW: battery + fuel + fuel system + generator."""
+    parts = ev.empty_breakdown
+    return ev.storage.battery_mass_kg + ev.storage.fuel_mass_kg + parts["fuel_system"] + parts["generator"]
+
+
+@pytest.mark.parametrize(("case", "propulsion"), [("g1", "electric"), ("g3", "series_hybrid")])
+def test_link_pricing_equals_the_mass_sizing_books_per_watt(case: str, propulsion: str) -> None:
+    from dataclasses import replace
+    from src.tools.sizing import mission_solver as ms
+    from src.tools.sizing.mission_profile import hotel_energy_kg_per_w
+    from src.tools.sizing.topology import select_airframe
+    from tests.reference_designs import CASES
+    req = CASES[case]
+    airframe = select_airframe(req)
+    params = ms._validate_overrides({})
+    ev = ms._size_powertrain(req, airframe, propulsion, params, DEFAULT_ASSUMPTIONS)
+    assert ev.design.propulsion == propulsion
+    link = ev.design.avionics.telemetry
+    from src.tools.electrical.links import energy_draw_w
+    louder = link.model_copy(update={"typical_power_w": energy_draw_w(link) + EXTRA_DRAW_W})
+    design = replace(ev.design, avionics=ev.design.avionics.model_copy(update={"telemetry": louder}))
+    delta = _storage_kg(ms._evaluate(ev.mtow_in, design)) - _storage_kg(ms._evaluate(ev.mtow_in, ev.design))
+    reserve = ms.reserve_fraction(params, propulsion, DEFAULT_ASSUMPTIONS)
+    chemistry = ev.design.hardware.cell_chemistry if ev.design.hardware else "li_ion"
+    price = hotel_energy_kg_per_w(req, airframe, propulsion, reserve, DEFAULT_ASSUMPTIONS, chemistry)
+    assert price * EXTRA_DRAW_W == pytest.approx(delta, rel=ENERGY_MASS_REL_TOL[propulsion])
+    assert price * EXTRA_DRAW_W >= delta * (1.0 - 1e-9)  # first order never under-prices a draw
 
 
 def test_an_inferred_link_range_is_noted() -> None:

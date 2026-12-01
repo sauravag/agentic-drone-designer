@@ -61,6 +61,7 @@ from src.tools.sizing.mission_profile import (
     disk_loading_n_m2,
     electric_storage,
     forward_power_w,
+    hotel_energy_kg_per_w,
     hotel_power_w,
     hybrid_storage,
     loiter_speed,
@@ -384,7 +385,10 @@ def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: 
     initial: AirfoilPolar = airfoil_polar(*INITIAL_AIRFOIL)
     rotors: int = VTOL_ROTOR_COUNT if airframe == "quadplane_vtol" else 0
     hardware: Optional[MatchedHardware] = matched_hardware(match, rotors) if match is not None else None
-    avionics: AvionicsSet = avionics_for_pass(req, assumptions, match, rotors, propulsion == "series_hybrid")
+    chemistry: Chemistry = hardware.cell_chemistry if hardware is not None else "li_ion"
+    price: float = hotel_energy_kg_per_w(req, airframe, propulsion, reserve_fraction(params, propulsion, assumptions),
+                                         assumptions, chemistry)  # the link's draw priced as sizing books it
+    avionics: AvionicsSet = avionics_for_pass(req, assumptions, match, rotors, propulsion == "series_hybrid", price)
     design = _Design(req, airframe, propulsion, params, assumptions, initial, initial, efficiencies, avionics, match,
                      hardware)
     visited: list[_Design] = []

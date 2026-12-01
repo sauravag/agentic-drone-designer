@@ -4,8 +4,8 @@ database), so every sizing pass can choose them.
 - Flight controller (+ Jetson companion): from the design assumptions, as before (`flight_controller_stack`).
 - GPS: the lightest; airspeed sensor (when fitted): the lightest installed mass, like-for-like (ruling T3-5).
 - RC receiver: `links.select_receiver` (range and protocol). Datalink air unit: `links.select_telemetry`, the least
-  installed mass + energy-equivalent mass (ruling T3-9: typical-or-max draw x mission duration / the design's energy
-  source's specific energy); an inferred range is noted.
+  installed mass + energy-equivalent mass (ruling T3-9: typical-or-max draw x the mass sizing books per watt of hotel
+  load, `mission_profile.hotel_energy_kg_per_w`, passed in by the solver); an inferred range is noted.
 - Power module: the lightest rated for the charged pack voltage and the peak bus current of the matched set. Pass 0
   has no matched set and uses PASS0_BUS_VOLTAGE_V / PASS0_PEAK_CURRENT_A; every converged design is a matched pass.
   A bus above every module (ruling R2) takes the highest-rated module for the low-voltage avionics feed, and a current
@@ -35,7 +35,6 @@ from src.tools.electrical.wiring_estimate import PASS0_RUN_CURRENT_A
 from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.mission_profile import GENERATOR_MARGIN
 from src.tools.sizing.propulsion_loop import HOVER_PEAK_POINT
-from src.units import KWH_TO_J, WH_TO_J
 
 PASS0_BUS_VOLTAGE_V: Final[float] = 6 * 4.2  # pass-0 estimate: a fully charged 6S Li-ion pack
 PASS0_PEAK_CURRENT_A: Final[float] = PASS0_RUN_CURRENT_A  # pass-0 estimate, as the wiring's
@@ -58,8 +57,6 @@ AIRSPEED_ALLOWANCE_KG: Final[dict[str, float]] = {
     "sensor": PITOT_TUBE_ESTIMATE_KG + PITOT_TUBING_ESTIMATE_KG, "sensor+pitot": PITOT_TUBING_ESTIMATE_KG,
     "complete": 0.0, "unstated": 0.0,
 }
-SECONDS_PER_HOUR: Final[float] = 3_600.0
-M_PER_KM: Final[float] = 1_000.0
 CRUISE_SPEED_POINT: Final[str] = "Ingress"  # the cruise-speed phase sizing sizes the generator at
 _P = TypeVar("_P", GpsUnit, AirspeedSensor, PowerModule)
 
@@ -179,28 +176,12 @@ def select_avionics(req: OperationalRequirements, assumptions: DesignAssumptions
     )
 
 
-def mission_duration_s(req: OperationalRequirements) -> float:
-    """The hotel load's flight time for link pricing: the endurance on station plus the transit out and back."""
-    return req.endurance_hours * SECONDS_PER_HOUR + 2.0 * req.combat_radius_km * M_PER_KM / req.cruise_speed_ms
-
-
-def energy_kg_per_w(req: OperationalRequirements, assumptions: DesignAssumptions,
-                    match: Optional[PropulsionMatch], is_hybrid: bool) -> float:
-    """Mass of energy source one watt of whole-flight draw costs (ruling T3-9): fuel through the generator's BSFC for
-    a hybrid, else the matched cell chemistry's pack specific energy (Li-ion on pass 0)."""
-    if is_hybrid:
-        specific_j_per_kg: float = KWH_TO_J / assumptions.bsfc_kg_per_kwh
-    else:
-        chemistry = (match.cell_chemistry or _cell(match).chemistry) if match is not None else "li_ion"
-        specific_j_per_kg = assumptions.specific_energy_wh_kg(chemistry) * WH_TO_J
-    return mission_duration_s(req) / specific_j_per_kg
-
-
 def avionics_for_pass(req: OperationalRequirements, assumptions: DesignAssumptions,
-                      match: Optional[PropulsionMatch], lift_rotor_count: int, is_hybrid: bool) -> AvionicsSet:
+                      match: Optional[PropulsionMatch], lift_rotor_count: int, is_hybrid: bool,
+                      energy_kg_per_w: float) -> AvionicsSet:
     """The set one sizing pass is frozen with: the pass-0 estimate without a match, else the power module for the
     matched bus (the hotel current counts the other parts' draw and the payload)."""
-    cost: float = energy_kg_per_w(req, assumptions, match, is_hybrid)
+    cost: float = energy_kg_per_w  # sizing's own booking per watt (mission_profile.hotel_energy_kg_per_w)
     estimate: AvionicsSet = select_avionics(req, assumptions, PASS0_BUS_VOLTAGE_V, PASS0_PEAK_CURRENT_A,
                                             energy_kg_per_w=cost)
     if match is None:
