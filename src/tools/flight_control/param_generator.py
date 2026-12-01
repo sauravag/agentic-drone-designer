@@ -45,6 +45,7 @@ from typing import Final, Mapping, Optional, Sequence
 from src.schemas.components import SelectedBOM
 from src.schemas.state import SizingOutput
 from src.tools.database.packs import loaded_min_voltage_v
+from src.tools.flight_control.avionics_params import avionics_comments, avionics_params, sitl_avionics_overrides
 from src.tools.flight_control.control_channels import (ELEVATOR_SURFACE, LIFT_MOTOR_SERVOS, RUDDERVATOR_SURFACES,
                                                        THROTTLE_SERVO, THROTTLE_SERVO_FUNCTION, ControlChannel)
 from src.tools.flight_control.flight_model import (ROTOR_TORQUE_PER_THRUST_DIAMETER, SERVO_TIME_CONSTANT_S,
@@ -253,7 +254,7 @@ def envelope_params(model: FlightModel) -> ParamSet:
     params: ParamSet = {
         "AIRSPEED_MIN": a_min, "AIRSPEED_MAX": a_max, "AIRSPEED_CRUISE": round(model.v_cruise_ms, 1),
         "AIRSPEED_STALL": round(model.v_stall_ms, 1), "SCALING_SPEED": round(model.v_cruise_ms, 1),
-        "ARSPD_USE": 1, "TRIM_THROTTLE": int(round(min(max(trim_pct, lo), hi))), "THR_MAX": 100,
+        "TRIM_THROTTLE": int(round(min(max(trim_pct, lo), hi))), "THR_MAX": 100,
         "ROLL_LIMIT_DEG": ROLL_LIMIT_DEG, "PTCH_LIM_MAX_DEG": PITCH_LIMIT_MAX_DEG,
         "PTCH_LIM_MIN_DEG": PITCH_LIMIT_MIN_DEG, **fw_servo_functions(model),
     }
@@ -318,7 +319,12 @@ def generate_params(model: FlightModel, sizing: SizingOutput, bom: SelectedBOM, 
     params: ParamSet = envelope_params(model) | fixed_wing_gains(model, gain_scale) | ruddervator_params(model)
     if model.is_quadplane:
         params |= quadplane_params(model, gain_scale) | quadplane_battery_params(bom)
-    return params | battery_params(sizing, bom, model.is_quadplane)
+    return params | battery_params(sizing, bom, model.is_quadplane) | avionics_params(sizing.avionics_set)
+
+
+def hardware_notes(sizing: SizingOutput) -> tuple[str, ...]:
+    """Builder-facing header lines of the parameter file (what the parameters cannot say)."""
+    return avionics_comments(sizing.avionics_set)
 
 
 def sitl_overrides() -> ParamSet:
@@ -330,6 +336,7 @@ def sitl_overrides() -> ParamSet:
                f"SERVO{ch}_MIN": 1000, f"SERVO{ch}_MAX": 2000, f"SERVO{ch}_TRIM": trim}
     return rc | {
         "BATT_MONITOR": 0,  # the JSON physics backend reports no battery
+        **sitl_avionics_overrides(),  # hardware ARSPD/GPS/CAN/serial/RC settings back to the SITL defaults
         "THR_FAILSAFE": 0, "RC_OVERRIDE_TIME": -1, "FS_GCS_ENABL": 0,
         "LOG_DISARMED": 0, "TKOFF_ALT": SITL_TAKEOFF_ALT_M,
         "GCS_PID_MASK": 3,  # stream roll+pitch PID_TUNING for the report

@@ -295,13 +295,13 @@ def _case_results(result: AttemptResult) -> tuple[PlantCaseResult, ...]:
     return tuple(PlantCaseResult(case=c.case, error=c.result.error, **metrics(c.result)) for c in result.cases)
 
 
-def _param_header(req: OperationalRequirements, result: AttemptResult) -> str:
+def _param_header(req: OperationalRequirements, result: AttemptResult, notes: tuple[str, ...] = ()) -> str:
     nominal_crashed: bool = any(c.case == NOMINAL_CASE and c.result.error for c in result.cases) or (
         not result.cases and result.error is not None)
     status: str = "PASSED" if result.passed else "FAILED (unverified)" if nominal_crashed else "FAILED"
     return (f"ISR-Forge ArduPilot Plane 4.7 parameters for '{req.mission_name}'\n"
             f"SITL doublet test {status} at rate-gain scale {result.gain_scale:.3f}, "
-            f"worst case: {result.governing_case}")
+            f"worst case: {result.governing_case}" + "".join(f"\nBuilder: {note}" for note in notes))
 
 
 def next_gain_scale(result: AttemptResult, scale: float, last_direction: int) -> Optional[tuple[float, int]]:
@@ -356,6 +356,7 @@ def generate_and_verify_fcs(req: OperationalRequirements, sizing: SizingOutput, 
     if not sitl_available(config.binary):
         raise SitlUnavailableError(f"{config.binary} not found: run inside the ISR-Forge Docker image")
     model: FlightModel = fcs_flight_model(req, sizing, bom, aero, cad, assumptions)
+    notes: tuple[str, ...] = pg.hardware_notes(sizing)
     attempts: list[AttemptResult] = []
     band: StaticMarginBand = layouts.static_margin_band(sizing.airframe_layout)
     flown: list[FlownAttempt] = []
@@ -377,11 +378,11 @@ def generate_and_verify_fcs(req: OperationalRequirements, sizing: SizingOutput, 
     report_path: Path = out_dir / REPORT_FILE
     if not flown:  # still leave the generated (unverified) parameters and the attempt log behind
         report_path.write_text(json.dumps(_report(attempts, None, params, None), indent=2))
-        pg.write_param_file(params, out_dir / PARAM_FILE, header=_param_header(req, attempts[-1]))
+        pg.write_param_file(params, out_dir / PARAM_FILE, header=_param_header(req, attempts[-1], notes))
         raise SitlValidationError(f"no nominal SITL flight completed: {attempts[-1].error}")
     best, best_log, best_params, best_number = _shipped_attempt(flown)
     report_path.write_text(json.dumps(_report(attempts, best_log, best_params, best_number), indent=2))
-    param_path: Path = pg.write_param_file(best_params, out_dir / PARAM_FILE, header=_param_header(req, best))
+    param_path: Path = pg.write_param_file(best_params, out_dir / PARAM_FILE, header=_param_header(req, best, notes))
     if best.roll is None or best.pitch is None:  # score() always sets both; guard against future changes
         raise SitlValidationError("a scored SITL attempt is missing its step responses")
     return FCSArtifacts(param_path=str(param_path), sitl_report_path=str(report_path), passed=best.passed,

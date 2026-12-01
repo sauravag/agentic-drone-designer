@@ -1,0 +1,148 @@
+"""ArduPilot parameters that come from the named avionics (spec 7.2 and 7.4): airspeed sensor, GPS, serial ports, RC
+protocol, battery monitor and the RC / datalink failsafe. Every name is in tests/data/arduplane_4.7.2_param_names.txt.
+
+Port map (the same on the Cube Orange+ and the ARK PAB / ARKV6X, whose ports follow the Cube/Pixhawk numbering):
+SERIAL1 = TELEM1 (datalink), SERIAL3 = GPS1 (only for a serial GPS), SERIAL4 = GPS2 (UART used for a CRSF receiver).
+
+Datalink: a radio with a serial port is wired to TELEM1 (SERIAL1_PROTOCOL = the catalogue's MAVLink protocol). The DTC
+BluSDR-6 has no serial port (two USB ports carrying RNDIS Ethernet, docs/research/2026-12-01-avionics-parts.md), so no
+SERIALn_PROTOCOL is written for it: its MAVLink runs over USB/RNDIS, bridged by the companion computer (or the radio's
+own MAVLink bridge) - the Cube Orange+ and ARK PAB have no Ethernet port, so the NET_ parameters are not set.
+
+RC failsafe (user decision, spec 7.2: RC covers only the local zone; on RC loss the aircraft continues the mission in
+AUTO; loss of the datalink as well still returns). ArduPilot Plane 4.7 (parameter metadata, ArduPlane/Parameters.cpp;
+https://ardupilot.org/plane/docs/apms-failsafe-function.html):
+* THR_FAILSAFE 2 = "EnabledNoFailsafe": RC loss is detected and the dead RC inputs are ignored, but no RC failsafe
+  action (short or long) fires, so an AUTO mission just flies on. (FS_LONG_ACTN 0 "Continue" would also continue in
+  AUTO, but FS_LONG_ACTN is shared with the GCS failsafe, which must return, so the RC action is suppressed instead.)
+* FS_GCS_ENABL 1 = heartbeat loss triggers the failsafe in every mode, and it runs FS_LONG_ACTN after FS_LONG_TIMEOUT
+  seconds: FS_LONG_ACTN 1 = RTL. QuadPlane VTOL modes land (QLAND) instead, as ArduPilot documents.
+* FS_SHORT_ACTN 0 = no mode change in AUTO/GUIDED/LOITER (belt and braces; the short action cannot fire with
+  THR_FAILSAFE 2). THR_FS_VALUE keeps ArduPilot's default 950 us.
+"""
+
+from typing import Final, Optional
+
+from src.schemas.avionics_catalog import (ARSPD_TYPE_DRONECAN, BATT_MONITOR_ANALOG_VI, BATT_MONITOR_DRONECAN,
+                                          GPS_TYPE_DRONECAN, RC_PROTOCOLS_BIT_CRSF)
+from src.schemas.avionics_set import AvionicsSet
+from src.schemas.components import TelemetryLink
+
+ParamSet = dict[str, float]
+
+ARSPD_TYPE_NONE: Final[int] = 0
+ARSPD_TYPE_SITL: Final[int] = 2  # ArduPilot's SITL default (AP_Airspeed.cpp: analog), which the sim plant feeds
+GPS_TYPE_SITL: Final[int] = 1  # AUTO: the SITL GPS on SERIAL3
+RC_PROTOCOLS_ALL: Final[int] = 1
+SERIAL_PROTOCOL_GPS: Final[int] = 5
+SERIAL_PROTOCOL_RCIN: Final[int] = 23
+SERIAL_PROTOCOL_MAVLINK2: Final[int] = 2
+TELEMETRY_SERIAL: Final[int] = 1  # TELEM1
+GPS_SERIAL: Final[int] = 3  # GPS1
+RC_SERIAL: Final[int] = 4  # GPS2 UART, as the CRSF receiver's port
+UART_RC_PROTOCOL_BITS: Final[frozenset[int]] = frozenset({RC_PROTOCOLS_BIT_CRSF})  # others use the dedicated RC pin
+NO_SERIAL_PORT_LINKS: Final[tuple[str, ...]] = ("DTC BluSDR-6",)  # USB/RNDIS only
+BUILDER_SUPPLIED_MARKER: Final[str] = "builder supplies"  # in avionics_set's HV and over-current notes
+CAN_DRIVER_DRONECAN: Final[int] = 1  # CAN_P1_DRIVER = first driver; CAN_D1_PROTOCOL 1 = DroneCAN
+# Failsafe (see the module docstring).
+THR_FAILSAFE_NO_ACTION: Final[int] = 2
+THR_FS_VALUE_DEFAULT: Final[int] = 950
+FS_SHORT_ACTN_NO_CHANGE: Final[int] = 0
+FS_LONG_ACTN_RTL: Final[int] = 1
+FS_LONG_TIMEOUT_S: Final[int] = 5
+FS_GCS_HEARTBEAT: Final[int] = 1
+
+
+def failsafe_params() -> ParamSet:
+    """RC loss continues the AUTO mission; loss of the datalink heartbeat returns (spec 7.2)."""
+    return {"THR_FAILSAFE": THR_FAILSAFE_NO_ACTION, "THR_FS_VALUE": THR_FS_VALUE_DEFAULT,
+            "FS_SHORT_ACTN": FS_SHORT_ACTN_NO_CHANGE, "FS_LONG_ACTN": FS_LONG_ACTN_RTL,
+            "FS_LONG_TIMEOUT": FS_LONG_TIMEOUT_S, "FS_GCS_ENABL": FS_GCS_HEARTBEAT}
+
+
+def has_builder_sensing(avionics: AvionicsSet) -> bool:
+    """True when sizing could not put a catalogue power module on the bus (HV, or a current above every module)."""
+    return any(BUILDER_SUPPLIED_MARKER in note for note in avionics.notes)
+
+
+def has_serial_port(link: TelemetryLink) -> bool:
+    return not link.name.startswith(NO_SERIAL_PORT_LINKS)
+
+
+def airspeed_params(avionics: AvionicsSet) -> ParamSet:
+    if avionics.airspeed is None:
+        return {"ARSPD_TYPE": ARSPD_TYPE_NONE, "ARSPD_USE": 0}
+    return {"ARSPD_TYPE": avionics.airspeed.ardupilot_arspd_type, "ARSPD_USE": 1}
+
+
+def battery_monitor_params(avionics: AvionicsSet) -> ParamSet:
+    """BATT_MONITOR and its scaling from the power module. With builder-supplied sensing only the closest honest
+    setting is written (analog voltage and current, no scale): the builder sets BATT_VOLT_MULT / BATT_AMP_PERVLT."""
+    if has_builder_sensing(avionics):
+        return {"BATT_MONITOR": BATT_MONITOR_ANALOG_VI}
+    module = avionics.power_module
+    params: ParamSet = {"BATT_MONITOR": module.batt_monitor}
+    if module.volt_mult is not None:
+        params["BATT_VOLT_MULT"] = module.volt_mult
+    if module.amp_per_volt is not None:
+        params["BATT_AMP_PERVLT"] = module.amp_per_volt
+    return params
+
+
+def _uses_dronecan(avionics: AvionicsSet, monitor: float) -> bool:
+    return (avionics.gps.ardupilot_gps_type == GPS_TYPE_DRONECAN or monitor == BATT_MONITOR_DRONECAN
+            or (avionics.airspeed is not None and avionics.airspeed.ardupilot_arspd_type == ARSPD_TYPE_DRONECAN))
+
+
+def serial_and_rc_params(avionics: AvionicsSet) -> ParamSet:
+    params: ParamSet = {"GPS1_TYPE": avionics.gps.ardupilot_gps_type}
+    if avionics.gps.ardupilot_gps_type != GPS_TYPE_DRONECAN:
+        params[f"SERIAL{GPS_SERIAL}_PROTOCOL"] = SERIAL_PROTOCOL_GPS
+    if has_serial_port(avionics.telemetry):
+        params[f"SERIAL{TELEMETRY_SERIAL}_PROTOCOL"] = avionics.telemetry.serial_protocol
+    bit: int = avionics.receiver.rc_protocols_bit
+    params["RC_PROTOCOLS"] = 1 << bit
+    if bit in UART_RC_PROTOCOL_BITS:
+        params[f"SERIAL{RC_SERIAL}_PROTOCOL"] = SERIAL_PROTOCOL_RCIN
+    return params
+
+
+def avionics_params(avionics: Optional[AvionicsSet]) -> ParamSet:
+    """Parameters from the named avionics; the RC/datalink failsafe is always set. A legacy design without an
+    avionics set keeps the pre-avionics defaults (airspeed used, analog battery monitor, no port map)."""
+    if avionics is None:
+        return failsafe_params() | {"ARSPD_USE": 1, "BATT_MONITOR": BATT_MONITOR_ANALOG_VI}
+    monitor: ParamSet = battery_monitor_params(avionics)
+    params: ParamSet = failsafe_params() | airspeed_params(avionics) | monitor | serial_and_rc_params(avionics)
+    if _uses_dronecan(avionics, monitor["BATT_MONITOR"]):
+        params |= {"CAN_P1_DRIVER": CAN_DRIVER_DRONECAN, "CAN_D1_PROTOCOL": CAN_DRIVER_DRONECAN}
+    return params
+
+
+def avionics_comments(avionics: Optional[AvionicsSet]) -> tuple[str, ...]:
+    """What the builder configures that no parameter can say (header lines of the parameter file)."""
+    if avionics is None:
+        return ()
+    notes: list[str] = []
+    if has_builder_sensing(avionics):
+        notes.append("BATT_MONITOR 4 is the closest setting: no catalogue power module senses this pack; the builder "
+                     "supplies the voltage/current sensing and must set BATT_VOLT_MULT and BATT_AMP_PERVLT from "
+                     "its datasheet before flight (the battery failsafes read these values)")
+    if not has_serial_port(avionics.telemetry):
+        notes.append(f"{avionics.telemetry.name} has no serial port: MAVLink runs over USB/RNDIS (bridge it through "
+                     f"the companion computer or the radio's MAVLink bridge); no SERIAL{TELEMETRY_SERIAL}_PROTOCOL "
+                     "is set for it")
+    else:
+        notes.append(f"{avionics.telemetry.name} on TELEM1 (SERIAL{TELEMETRY_SERIAL}): the builder sets the "
+                     "matching SERIAL1_BAUD; an Ethernet-only radio needs the companion computer instead")
+    notes.append("RC loss continues the AUTO mission (THR_FAILSAFE 2); loss of the datalink heartbeat returns "
+                 "(FS_GCS_ENABL 1, FS_LONG_ACTN 1 = RTL)")
+    return tuple(notes)
+
+
+def sitl_avionics_overrides() -> ParamSet:
+    """Neutral values for the hardware-only settings, so SITL flies as before (ArduPilot's SITL defaults)."""
+    return {"ARSPD_TYPE": ARSPD_TYPE_SITL, "GPS1_TYPE": GPS_TYPE_SITL, "RC_PROTOCOLS": RC_PROTOCOLS_ALL,
+            "CAN_P1_DRIVER": 0, f"SERIAL{RC_SERIAL}_PROTOCOL": SERIAL_PROTOCOL_GPS,
+            f"SERIAL{GPS_SERIAL}_PROTOCOL": SERIAL_PROTOCOL_GPS,
+            f"SERIAL{TELEMETRY_SERIAL}_PROTOCOL": SERIAL_PROTOCOL_MAVLINK2}
