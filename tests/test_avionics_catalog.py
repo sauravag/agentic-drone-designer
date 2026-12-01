@@ -33,12 +33,15 @@ RC_LOCAL_RANGE_KM = 2.0
 MIN_HV_MODULE_SERIES = 14  # the highest COTS power module found is a 14S one; HV buses beyond are a documented gap
 LI_ION_MAX_CELL_V = 4.2
 PARAM_NAMES = Path(__file__).parent / "data" / "arduplane_4.7.2_param_names.txt"
-# ArduPilot Plane-4.7.2 @Values / @Bitmask (libraries/AP_GPS, AP_Airspeed, AP_BattMonitor, RC_Channel).
-GPS1_TYPES = {0, 1, 2, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26}
-ARSPD_TYPES = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 100}
-BATT_MONITORS = {0, *range(3, 33)}
-RC_PROTOCOL_BITS = {*range(0, 17), 18}
-SERIAL_PROTOCOLS = {1, 2, 5, 23, 28, 32, 34, 35}
+# ArduPilot Plane-4.7.2 enum values (libraries/AP_GPS, AP_Airspeed, AP_BattMonitor, RC_Channel, AP_SerialManager):
+# GPS1_TYPE 9 = DroneCAN; ARSPD_TYPE 1 = I2C-MS4525D0, 8 = DroneCAN; BATT_MONITOR 4 = analog V+I, 8 = DroneCAN
+# BatteryInfo, 21 = INA2XX; RC_PROTOCOLS bit 9 = CRSF; SERIALn_PROTOCOL 2 = MAVLink2. Pinned per named row.
+GPS_TYPE = {"CubePilot Here3": 9, "CubePilot Here4": 9}
+ARSPD_TYPE_BY_BUS = {"i2c": 1, "dronecan": 8}
+BATT_MONITOR = {"ARK PAB power module": 21, "Holybro PM06 V2-14S power module": 4,
+                "CSKY GaN DroneCAN PMU (4S-14S)": 8}
+CRSF_BIT = 9
+MAVLINK2 = 2
 DATED_PRICE = re.compile(rf"{AVIONICS_RESEARCH_DATE}\)$")
 
 
@@ -86,11 +89,11 @@ def test_ardupilot_values_are_known_params() -> None:
     names = set(PARAM_NAMES.read_text().split())
     assert {"GPS1_TYPE", "ARSPD_TYPE", "BATT_MONITOR", "BATT_VOLT_MULT", "BATT_AMP_PERVLT", "RC_PROTOCOLS",
             "SERIAL1_PROTOCOL"} <= names
-    assert all(g.ardupilot_gps_type in GPS1_TYPES for g in _rows("gps_units"))
-    assert all(a.ardupilot_arspd_type in ARSPD_TYPES for a in _rows("airspeed_sensors"))
-    assert all(p.batt_monitor in BATT_MONITORS for p in _rows("power_modules"))
-    assert all(r.rc_protocols_bit in RC_PROTOCOL_BITS for r in _rows("rc_receivers"))
-    assert all(t.serial_protocol in SERIAL_PROTOCOLS for t in _rows("telemetry_links"))
+    assert {g.name: g.ardupilot_gps_type for g in _rows("gps_units")} == GPS_TYPE
+    assert all(a.ardupilot_arspd_type == ARSPD_TYPE_BY_BUS[a.bus] for a in _rows("airspeed_sensors"))
+    assert {p.name: p.batt_monitor for p in _rows("power_modules")} == BATT_MONITOR
+    assert all(r.rc_protocols_bit == CRSF_BIT for r in _rows("rc_receivers"))
+    assert all(t.serial_protocol == MAVLINK2 for t in _rows("telemetry_links"))
     analog = [p for p in _rows("power_modules") if p.batt_monitor == 4]
     assert analog and all(p.volt_mult and p.amp_per_volt for p in analog)
 
@@ -99,7 +102,8 @@ def test_rows_are_unique_and_links_carry_power() -> None:
     for table in TABLES:
         names = [r.name for r in _rows(table)]
         assert len(names) == len(set(names)), table
-    assert all(link.power_w for link in _rows("telemetry_links"))
+    assert all(link.power_w and link.power_basis for link in _rows("telemetry_links"))  # one stated basis per link
+    assert all(a.mass_includes for a in _rows("airspeed_sensors"))  # every airspeed mass says what it covers
 
 
 def test_source_rows_match_the_catalogue() -> None:

@@ -73,7 +73,8 @@ def test_all_masses_and_lengths_are_si(db_path: Path) -> None:
         for item in load_catalog(db_path, table):
             assert 0 < item.mass_kg <= 200.0, f"{table}:{item.name}"
             for field, value in item.model_dump().items():
-                if field.endswith("_m") and value is not None:  # optional dimensions: None = not documented
+                researched_none = table in RESEARCHED_TABLES and value is None  # None = not documented
+                if field.endswith("_m") and not researched_none:
                     assert 0 < value < 3.0, f"{table}:{item.name}.{field}={value}"
 
 

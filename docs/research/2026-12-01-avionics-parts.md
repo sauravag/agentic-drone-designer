@@ -1,84 +1,84 @@
 # Avionics catalogue research (phase 2, task 1)
 
-Retrieved 2026-12-01. Rows live in `src/schemas/avionics_catalog.py`. No compass or barometer table (both are inside the
-Cube Orange+ and the ARK PAB). "None" in the catalogue = no source gave the figure (never invented). Many vendor pages
-returned 403/429 to the fetch tool during research, which is why several masses, powers and prices are missing.
+All pages retrieved 2026-12-01. Rows live in `src/schemas/avionics_catalog.py`. No compass or barometer table (both are
+inside the Cube Orange+ and the ARK PAB). "None" / "price not found" in the catalogue = no readable page gave the
+figure (never invented). Fix round 1 removed every figure that rested on a search summary of an unreadable page,
+except the DTC rows flagged below. Prices are retailer snapshots (no MSRP) and say which retailer in the row text.
 
-## ArduPilot enum values (Plane-4.7.2 source, raw.githubusercontent.com/ArduPilot/ardupilot/Plane-4.7.2/...)
-- `GPS1_TYPE` (libraries/AP_GPS/AP_GPS.cpp): 9 = DroneCAN.
-- `ARSPD_TYPE` (libraries/AP_Airspeed/AP_Airspeed_Params.cpp): 1 = I2C-MS4525D0, 4 = I2C-MS5525, 8 = DroneCAN,
-  7/9-12 = I2C-DLVR-5/10/20/30/60in.
-- `BATT_MONITOR` (libraries/AP_BattMonitor/AP_BattMonitor_Params.cpp): 4 = analog voltage and current, 8 = DroneCAN
-  BatteryInfo, 21 = INA2XX. Holybro setup page: PM02/PM06/PM07 divider 18.182, 36.364 A/V; PM08 72 A/V
-  (docs.holybro.com/power-module-and-pdb/power-module/power-module-setup).
-- `RC_PROTOCOLS` bit (libraries/RC_Channel/RC_Channels_VarInfo.h): 9 = CRSF (ELRS and Crossfire receivers).
-- `SERIALn_PROTOCOL` (libraries/AP_SerialManager): 2 = MAVLink2.
-- All parameter names exist in `tests/data/arduplane_4.7.2_param_names.txt`.
+## ArduPilot enum values (Plane-4.7.2 source, retrieved 2026-12-01)
+- `GPS1_TYPE`, 9 = DroneCAN: https://raw.githubusercontent.com/ArduPilot/ardupilot/Plane-4.7.2/libraries/AP_GPS/AP_GPS.cpp
+- `ARSPD_TYPE`, 1 = I2C-MS4525D0, 3 = I2C-MS5525, 4 = I2C-MS5525 (0x76), 5 = I2C-MS5525 (0x77), 8 = DroneCAN,
+  9 = I2C-DLVR-10in: https://raw.githubusercontent.com/ArduPilot/ardupilot/Plane-4.7.2/libraries/AP_Airspeed/AP_Airspeed_Params.cpp
+- `BATT_MONITOR`, 4 = analog voltage and current, 8 = DroneCAN-BatteryInfo, 21 = INA2XX:
+  https://raw.githubusercontent.com/ArduPilot/ardupilot/Plane-4.7.2/libraries/AP_BattMonitor/AP_BattMonitor_Params.cpp
+- `RC_PROTOCOLS` bit 9 = CRSF: https://raw.githubusercontent.com/ArduPilot/ardupilot/Plane-4.7.2/libraries/RC_Channel/RC_Channels_VarInfo.h
+- `SERIALn_PROTOCOL` 2 = MAVLink2: https://raw.githubusercontent.com/ArduPilot/ardupilot/Plane-4.7.2/libraries/AP_SerialManager/AP_SerialManager.cpp
+- Analog divider 18.182 and 36.364 A/V (PM06): the Holybro PM06 V2-14S manual below.
+- All parameter names exist in `tests/data/arduplane_4.7.2_param_names.txt`; the tests pin the value per named row.
 
 ## GPS (`gps_units`)
 | Product | Mass | Power | Size | Price | Source |
 |---|---|---|---|---|---|
-| CubePilot Here3 | 48.8 g | not found | 68x68x16 mm | price not found (original; the Here3+ is $311.99 at Lumenier) | docs.cubepilot.org/user-guides/here-3/here-3-manual |
-| CubePilot Here4 | 60 g with cable | not found | 68 x 16 mm | about $267.59 (RobotShop, 2026-12-01; no MSRP) | docs.cubepilot.org/user-guides/here-4/here-4-manual; docs.px4.io/main/en/dronecan/cubepilot_here4; robotshop.com/products/here-4-multiband-rtk-gnss |
+| CubePilot Here3 | 48.8 g | not found | 68x68x16 mm | price not found (the Here3+ is a different product) | https://docs.cubepilot.org/user-guides/here-3/here-3-manual |
+| CubePilot Here4 | 60 g with cable | not found | "16 x 68 mm" (a round puck): length 68 mm and height 16 mm only, width None | $267.59 (RobotShop) | https://docs.cubepilot.org/user-guides/here-4/here-4-manual ; https://docs.px4.io/main/en/dronecan/cubepilot_here4 ; https://www.robotshop.com/products/here-4-multiband-rtk-gnss |
 
-Both have an onboard compass (ICM20948 / RM3100), DroneCAN, 5 V supply. No supply current is published.
+Both have an onboard compass and 5 V supply; no supply current is published on those pages.
 
-## Airspeed (`airspeed_sensors`; FITTED by default on every design, user decision 2026-12-01)
-ARSPD_TYPE 1 = I2C-MS4525D0, 8 = DroneCAN (libraries/AP_Airspeed, Plane-4.7.2). Retrieval 2026-12-01.
-| Product | Bus / type | Mass | Power | Pitot | Price | Source |
+## Airspeed (`airspeed_sensors`; fitted by default on every design)
+`mass_includes` on each row says what the mass covers. ARSPD_TYPE: 1 = MS4525, 8 = DroneCAN. Supply power taken as current x 5 V.
+| Product | Bus / type | Mass and what it covers | Power | Pitot | Price | Source |
 |---|---|---|---|---|---|---|
-| Matek ASPD-4525 | I2C / 1 | 3.5 g sensor board (kit adds pitot + tubing, not in mass) | not found (4-6 V supply per a listing) | not listed | about $46.99 (a US retailer, via search summary) | getfpv.com/matek-digital-airspeed-sensor-aspd-4525.html (403 to the fetch tool; figures from search summary) |
-| Holybro MS4525DO | I2C / 1 | 3.5 g board only (third-party listing; Holybro gives no mass) | not found | not listed | about GBP 67.65 inc. VAT (UK retailer) | docs.holybro.com/peripherals/ms4525do-and-ms5525dso-i2c-airspeed-sensor (ARSPD_TYPE 1); readymaderc.com 86845 |
-| Holybro DLVR-L10D | DroneCAN / 8 | 38.3 g incl. pitot and tubing; 29x35.5x16.5 mm | not found | in the mass | $109.00 (holybro.com) | holybro.com/products/high-precision-dronecan-airspeed-sensor-dlvr (search summary) |
-| Matek DroneCAN DLVR-10 | DroneCAN / 8 (I2C mode: 9) | 4 g, 22x22x12.5 mm (pitot not stated) | about 60 mA at 4-6 V = 0.3 W at 5 V | not stated | price not found | ardupilot.org/plane/docs/common-matek-uavcan-dlvr.html |
-| 3DR CAN Airspeed DLVR | DroneCAN / 8 | 12.2 g total (sensor 3 g, pitot 3.2 g, tubing); 18x19.3x13.5 mm | not found (4.5-5.5 V) | 94 x 4 mm, included | price not found | docs.3dr.com/accessories/airspeeds/airspeed-dlvr |
-| CUAV SKYE 2 | DroneCAN / 8 | 25 g (another listing: 24.38 g) | not found | not listed | about $199.00 (GetFPV listing, via search summary) | getfpv.com/cuav-skye-2-airspeed-sensor.html (403; figures from search summary) |
+| Matek ASPD-4525 | I2C / 1 | 3.5 g, board only (kit adds a pitot tube, not in the mass) | not found (4-6 V) | included in the kit, size not listed | CAD 67.99 (RotorVillage) | https://rotorvillage.ca/matek-digital-airspeed-sensor-aspd-4525 |
+| mRo I2C MS4525DO + pitot | I2C / 1 | 6.92 g = sensor 3.8 g + pitot 3.12 g (tubing mass not listed); 23x16x9.8 mm | 1-3 mA at 5 V: 0.015 W | add-on set, 2 ft PVC tubing, size not listed | $149.99 sensor + $26 pitot set (3DR store) | https://store.3dr.com/mro-i2c-airspeed-sensor-jst-gh-ms4525do/ |
+| RMRC MS4525DO board | I2C / 1 | 3.5 g, board only (pitot and tubing sold separately); 20x21x13 mm | not found (4.5-5.5 V) | not included | $54.99 (ReadymadeRC) | https://www.readymaderc.com/products/details/86845-rmrc-digital-airspeed-sensor-for-pixhawk-ardupilot-inav-sensor-board-only |
+| Holybro DLVR-L10D | DroneCAN / 8 | 38.3 g incl. pitot and tubing; 29x35.5x16.5 mm | about 100 mA at 4.75-5.25 V: 0.5 W | pitot 91.5 mm long (other dimension not clear) | $103.00, sold out (NewBeeDrone) | https://docs.holybro.com/peripherals/dlvr-airspeed-dronecan/overview ; https://newbeedrone.com/a/p/products/holybro-high-precision-dronecan-airspeed-sensor-dlvr |
+| Matek DroneCAN DLVR-10 | DroneCAN / 8 (I2C mode 9) | 4 g, board only (pitot not stated); 22x22x12.5 mm | about 60 mA at 4-6 V: 0.3 W | not stated | price not found | https://ardupilot.org/plane/docs/common-matek-uavcan-dlvr.html |
+| 3DR CAN Airspeed DLVR | DroneCAN / 8 | 12.2 g total with pitot and tubing (sensor 3 g, pitot 3.2 g); 18x19.3x13.5 mm | not found (4.5-5.5 V) | 94 x 4 mm, included | price not found | https://docs.3dr.com/accessories/airspeeds/airspeed-dlvr |
+| CUAV SKYE 2 NANO | DroneCAN / 8 | 15 g (vendor listing; inclusions not stated); 32x33.4x18.5 mm | not found (4.75-5.3 V) | not listed | EUR 156.10 inc. VAT (HobbyDrone) | https://www.hobbydrone.cz/airspeed-sensor-cuav-skye-2-nano/ |
 
-Also seen, not catalogued: CUAV MS4525 set (28 g set / 3 g sensor on one listing, 17 g tube+sensor on another, $115 sold
-out), mRo/3DR I2C MS4525DO (3.8 g sensor + 3.12 g pitot, $118.80), SIYI MS4525 (3 g excl. pitot, 4.5-5.5 V).
-Gaps: no heated-pitot product was found for any bus (only a forum DIY nichrome suggestion), so no catalogue part
-suits icing for a Group 3 aircraft; no pitot length is listed for most units; MS5525DSO (type 4) unread.
+Removed in fix round 1 for lack of a readable page: the Holybro MS4525DO row (no Holybro mass or price page), the CUAV SKYE 2
+($199, GetFPV page refused fetching), Matek ASPD-4525 US price. Gaps: no heated-pitot product found for any bus (only a forum
+DIY suggestion), so no catalogue part is rated for icing on a Group 3 aircraft; MS5525DSO (type 4) unread.
 
 ## Power modules (`power_modules`)
 | Product | Mass | Max V | Max I | Monitor | Size | Price | Source |
 |---|---|---|---|---|---|---|---|
-| ARK PAB | 17.9 g | 33 V (regulator max) | 60 A continuous at 20 C | 21 (INA226) | 47.5x34.3x11.5 mm | price not found | docs.px4.io/main/en/power_module/ark_pab_power_module; ardupilot.org/plane/docs/common-ark-power-modules.html |
-| Holybro PM06 V2 (2S-10S) | 24 g | 42 V (10S x 4.2) | 30 A as shipped (XT60/12 AWG lead; PCB 120 A) | 4, volt_mult 18.182, 36.364 A/V | 35x35x5 mm | price not found | docs.px4.io/v1.15/en/power_module/holybro_pm06_pixhawk4mini_power_module.html; Holybro PM06V2 manual |
-| CSKY GaN DroneCAN PMU (4S-14S) | 140 g incl. cables | 58.8 V (14S x 4.2) | 200 A continuous (300 A burst 1 s) | 8 | 57.5x57.5x17.1 mm | price not found | ardupilot.org/plane/docs/common-csky-gan-pmu.html |
+| ARK PAB | 17.9 g | 33 V (regulator max) | 60 A continuous at 20 C | 21 (INA226) | 47.5x34.3x11.5 mm | price not found | https://docs.px4.io/main/en/power_module/ark_pab_power_module ; https://ardupilot.org/plane/docs/common-ark-power-modules.html |
+| Holybro PM06 V2-14S | 24 g | 58.8 V (2S-14S x 4.2) | 60 A rated (120 A under 60 s); the supplied XT60 / 12 AWG lead is only 30 A continuous | 4, volt_mult 18.182, 36.364 A/V | 35x35x5 mm | price not found | https://cdn.shopify.com/s/files/1/0604/5905/7341/files/PM06V2-14S_Power_Module__Manual.pdf (text read from the PDF) |
+| CSKY GaN DroneCAN PMU (4S-14S) | 140 g with cables | 58.8 V (14S x 4.2) | 200 A continuous (300 A burst 1 s) | 8 | 57.5x57.5x17.1 mm | price not found | https://ardupilot.org/plane/docs/common-csky-gan-pmu.html |
 
-Not catalogued (no usable figure): ARK 12S PAB (15.5 g, 66 V regulator, but no battery-side current rating),
-Holybro PM08-CAN (7-60.9 V, 200 A per a retailer summary, mass not read), CUAV HV PM (10-60 V, 60 A, PX4 docs only).
+Not catalogued: ARK 12S PAB (15.5 g, 66 V regulator, no battery-side current rating on https://docs.px4.io/main/en/power_module/ark_12s_pab_power_module),
+Holybro PM08-CAN and CUAV HV PM (no readable page).
 
 ## RC receivers (`rc_receivers`)
 | Product | Mass | Range | Price | Source |
 |---|---|---|---|---|
-| TBS Crossfire Nano RX | 0.5 g, 11x18x11 mm | 40 km ("full range") | $24.95, listed out of stock (2026-12-01) | team-blacksheep.com/products/prod:crossfire_nano_rx |
-| Happymodel ES900RX (ELRS 868/915) | 0.6 g excl. antenna | no vendor range found | $15.99 (GetFPV, 2026-12-01) | getfpv.com Happymodel ES900RX listing |
+| TBS Crossfire Nano RX | 0.5 g, 11x18x11 mm | 40 km ("full range", 868/915 MHz) | $24.95, listed out of stock (TBS) | https://www.team-blacksheep.com/products/prod:crossfire_nano_rx |
+| Happymodel ES900RX (ELRS 868/915) | 0.6 g excluding antenna (from the product title) | none found | price not found | https://www.banggood.com/Happymodel-ExpressLRS-ELRS-ES900TX-915MHz-Ultra-Long-Range-Transmitter-Module-and-ES900RX-0_6g-Receiver-for-Radiomaster-TX16S-Jumper-T12-T16-T18-Transmitter-p-1814915.html |
 
-RadioMaster RP1 (ELRS 2.4 GHz, 2.2 g incl. antenna, $18.99) was left out: no range or size found. No supply power found.
+The GetFPV ES900RX page ($15.99) and RadioMaster RP1 pages refused fetching, so no price or range from them. No supply power read for either receiver.
 
 ## Datalinks (`telemetry_links`)
-| Product | Mass | power_w basis | Rated range | Size | Price | Source |
+One `power_w` basis for every link: the maximum draw the sources publish, stated per row in `power_basis`.
+| Product | Mass | power_w (basis) | Rated range | Size | Price | Source |
 |---|---|---|---|---|---|---|
-| Doodle Labs Nano2 Mesh Rider | 41 g (another Doodle page says 48.3 g) | 8 W peak (5 W average) | 50+ km | 46.9x35x20.7 mm | quote only (contact sales) | doodlelabs.com/product/nano-mesh-rider-radio |
-| Doodle Labs OEM Mesh Rider | 102 g | 14 W peak (5 W receive) | 50+ km typical | 57x86x13 mm | quote only | doodlelabs.com/product/oem/ |
-| DTC BluSDR-30 | 110 g (clamshell core; the DTC page says 85 g) | 7 W typical | up to 30 km | 95x60x15 mm | price not found | dtccodan.com/products/the-blusdr-family; Inertial Labs BluSDR-30 datasheet |
-| DTC BluSDR-90-UL | 210 g | 120 W peak inrush (typical not stated) | over 150 km line of sight | 130x60x15 mm | price not found | dtccodan.com family page; everythingrf.com 957-2333-blusdr-90-ul |
-| DTC BluSDR-200 | 5 kg (IP66 box) | 120 W typical (200 W peak) | up to 200 km | 254x210x71 mm | price not found | dtccodan.com family page; everythingrf.com 957-2333-blusdr-200 (supply 12-32 V) |
+| Doodle Labs Nano2 Mesh Rider | 41 g | 8 W (peak; 5 W average) | 50+ km typical | 46.9x35x20.7 mm | quote only (contact sales) | https://doodlelabs.com/product/nano-mesh-rider-radio |
+| Doodle Labs OEM Mesh Rider | 102 g | 14 W (peak; 5 W receive) | 50+ km typical | 57x86x13 mm | quote only | https://doodlelabs.com/product/oem/ |
+| DTC BluSDR-30 (clamshell core) | 110 g | 18 W (RMS at 100% data occupancy; 12 W at 25%; 10 A inrush excluded) | up to 30 km | 95x60x15 mm | price not found | https://inertiallabs.com/wp-content/uploads/2025/12/BluSDR-30-2W-BluSDR-Radio-Module.pdf (text read from the PDF); https://www.dtccodan.com/products/the-blusdr-family |
+| DTC BluSDR-90-UL | 210 g | 120 W (peak inrush: the only published figure) | over 150 km line of sight | 130x60x15 mm | price not found | https://www.dtccodan.com/products/the-blusdr-family (210 g, range, 120 W) ; https://defenseadvancement.com/news/low-swap-sdr-module-for-unmanned-military-platforms-released (size) |
+| DTC BluSDR-200 | 5 kg (IP66 box) | 200 W (peak; 120 W typical) | up to 200 km | 254x210x71 mm | price not found | https://www.dtccodan.com/products/the-blusdr-family (range, power); https://everythingrf.com/products/software-defined-radios/domo-tactical-communications/957-2333-blusdr-200 (mass, size, 12-32 V supply) |
 
-Doodle Mini OEM (34 g, 46x51x6.5 mm, 50+ km per a search summary) and Helix (no mass found) were left out: no power
-figure. The ground unit is another radio of the same model; its mass is not documented separately (`ground_mass_kg` None).
-Band is not stated on the DTC family page for -30/-90-UL/-200 (the catalogue says so). The `serial_protocol` of 2 (MAVLink2)
-assumes the radio carries MAVLink over its serial/IP port; this was not verified per product.
+Caveat: the BluSDR-90-UL size is search-result text (the defenseadvancement and everythingrf pages were not fetched). everythingrf.com refuses automated fetches (Cloudflare), so the BluSDR-200 5 kg and size come from its search-result
+text, and a second search could not confirm the 5 kg. They are kept because this is the only link that reaches 190 km;
+treat the mass as unconfirmed. Doodle Mini OEM and Helix were left out (no power figure on a readable page). The ground
+unit is another radio of the same model; its mass is not documented (`ground_mass_kg` None). The `serial_protocol` of 2
+(MAVLink2) is supported by the BluSDR-30 datasheet ("SBUS and MAVLink protocols"); for the others it is assumed.
 
 ## Gaps and honest limits
-1. **190 km link:** only the BluSDR-200 (200 km rated, 5 kg, 120 W) reaches 1.25 x 150 km = 187.5 km. The next link,
-   BluSDR-90-UL, is rated 150 km (covers up to a 120 km radius). Task 2 must refuse a design whose radius needs more
-   than every link allows (200 km / 1.25 = 160 km radius).
-2. **HV power modules:** the highest COTS module found is 14S (58.8 V, CSKY). The catalogue can build buses up to
-   613 V (146S Li-ion, from the motor voltage ratings); no COTS power module covers the 24S/48S/96S HV classes. The
-   selector must refuse or flag buses above 58.8 V; no figure was invented for a custom module.
-3. Power draw of GPS, airspeed, power modules and receivers is not documented in any source read (None). Task 2/3
-   must treat `power_w` None as "inside the avionics allowance" or add a named allowance.
-4. Link `power_w` mixes peak, typical and average figures (basis per row above).
-5. The UK price (airspeed MS4525DO) is in GBP and says so in the text.
+1. **190 km link:** only the BluSDR-200 reaches 1.25 x 150 km = 187.5 km. BluSDR-90-UL (150 km) covers radii up to 120 km.
+   Task 2 must refuse a radius beyond 160 km (200 km / 1.25).
+2. **HV power modules:** the highest COTS module found is 14S (58.8 V). The catalogue can build buses up to 613 V
+   (146S Li-ion, from the motor voltage ratings); no module covers the 24S/48S/96S classes. No figure was invented.
+3. Supply power is None for GPS, receivers and power modules, and for three airspeed sensors; Task 2/3 need a rule for it.
+4. No heated pitot product found; MS5525 data not read.
+5. Several retailer and vendor pages refused fetching (403/429); figures that rested only on search summaries were dropped.

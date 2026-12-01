@@ -199,6 +199,7 @@ class GpsUnit(_CataloguePart):
 class AirspeedSensor(_CataloguePart):
     ardupilot_arspd_type: int = Field(..., ge=0, le=100)  # ARSPD_TYPE
     bus: str = Field(..., min_length=1, max_length=40)  # "i2c" or "dronecan"
+    mass_includes: Optional[str] = Field(default=None, min_length=1, max_length=160)  # what `mass_kg` covers
     pitot_length_m: Optional[float] = Field(default=None, gt=0, lt=3.0)  # None: not listed by the vendor
     pitot_diameter_m: Optional[float] = Field(default=None, gt=0, lt=1.0)
 
@@ -223,6 +224,7 @@ class TelemetryLink(_CataloguePart):
     ground_unit_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     ground_mass_kg: Optional[float] = Field(default=None, gt=0, le=200.0)  # None: not documented separately
     serial_protocol: int = Field(..., ge=-1, le=100)  # SERIALn_PROTOCOL (2 = MAVLink 2)
+    power_basis: Optional[str] = Field(default=None, min_length=1, max_length=160)  # which published figure `power_w` is
 
 
 class ComponentNeeds(BaseModel):

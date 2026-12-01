@@ -31,9 +31,9 @@ SERIAL_PROTOCOL_MAVLINK2: Final[int] = 2
 LI_ION_MAX_CELL_V: Final[float] = 4.2
 
 
-def _dated(text: str) -> str:
-    """A price text '≈ $109.00 (Holybro)' with its retrieval date: '≈ $109.00 (Holybro, 2026-12-01)'."""
-    return f"{text[:-1]}, {AVIONICS_RESEARCH_DATE})"
+def _dated(price: str, source: str) -> str:
+    """Price text with its source and retrieval date, e.g. '$109.00 (NewBeeDrone, 2026-12-01)'."""
+    return f"{price} ({source}, {AVIONICS_RESEARCH_DATE})"
 
 
 def _mm(length: float, width: float, height: float) -> dict[str, float]:
@@ -41,93 +41,125 @@ def _mm(length: float, width: float, height: float) -> dict[str, float]:
 
 
 # Power is not documented for either unit.
-# Here3: CubePilot docs (48.8 g, 68 x 68 x 16 mm, DroneCAN 1 Mbit/s); the original Here3 has no USD price found.
-# Here4: CubePilot docs / PX4 docs (60 g with cable, 68 x 16 mm); price from a retailer (no MSRP).
+# Here3: https://docs.cubepilot.org/user-guides/here-3/here-3-manual (48.8 g, 68 x 68 x 16 mm, DroneCAN 1 Mbit/s);
+#   the original Here3 has no USD price found.
+# Here4: https://docs.cubepilot.org/user-guides/here-4/here-4-manual and https://docs.px4.io/main/en/dronecan/cubepilot_here4
+#   (60 g with cable, "16 x 68 mm": a round puck, so only length 68 mm and height 16 mm are taken, width None);
+#   price https://www.robotshop.com/products/here-4-multiband-rtk-gnss (no MSRP).
 GPS_UNITS: Final[tuple[GpsUnit, ...]] = (
     GpsUnit(name="CubePilot Here3", vendor="CubePilot", mass_kg=48.8 * G_TO_KG, **_mm(68, 68, 16),
             reference_price_usd=PRICE_NOT_FOUND, ardupilot_gps_type=GPS_TYPE_DRONECAN, has_compass=True,
             can_protocol="DroneCAN 1 Mbit/s"),
-    GpsUnit(name="CubePilot Here4", vendor="CubePilot", mass_kg=60.0 * G_TO_KG, **_mm(68, 68, 16),
-            reference_price_usd=_dated("≈ $267.59 (RobotShop)"), ardupilot_gps_type=GPS_TYPE_DRONECAN,
-            has_compass=True, can_protocol="DroneCAN"),
+    GpsUnit(name="CubePilot Here4", vendor="CubePilot", mass_kg=60.0 * G_TO_KG, length_m=68 * MM_TO_M,
+            height_m=16 * MM_TO_M, reference_price_usd=_dated("$267.59", "RobotShop"),
+            ardupilot_gps_type=GPS_TYPE_DRONECAN, has_compass=True, can_protocol="DroneCAN"),
 )
 
-# Masses are as each vendor lists them; notes per row. Pitot length / diameter only where listed. No heated pitot
-# product was found. Supply power only where a vendor page gives a current (Matek DroneCAN DLVR-10: ~60 mA at 4-6 V,
-# taken at 5 V). ARSPD_TYPE 1 = MS4525, 8 = DroneCAN (ArduPilot docs).
+# Airspeed sensors (fitted by default). `mass_includes` says what each mass covers; sources per row (all retrieved
+# 2026-12-01, full URLs in the research note). ARSPD_TYPE 1 = MS4525, 8 = DroneCAN (ArduPilot Plane-4.7.2).
 AIRSPEED_SENSORS: Final[tuple[AirspeedSensor, ...]] = (
-    # Matek ASPD-4525: 3.5 g sensor board (retailer listings), the kit includes pitot and tubing (not in the mass).
+    # https://rotorvillage.ca/matek-digital-airspeed-sensor-aspd-4525: 3.5 g board, 4-6 V; the kit adds a pitot tube.
     AirspeedSensor(name="Matek ASPD-4525 digital airspeed sensor", vendor="Matek", mass_kg=3.5 * G_TO_KG,
-                   reference_price_usd=_dated("≈ $46.99 (US retailer)"), ardupilot_arspd_type=ARSPD_TYPE_MS4525,
-                   bus="i2c"),
-    # Holybro MS4525DO: Holybro gives no mass; 3.5 g is a third-party board-only listing (no pitot).
-    AirspeedSensor(name="Holybro MS4525DO digital airspeed sensor", vendor="Holybro", mass_kg=3.5 * G_TO_KG,
-                   reference_price_usd=_dated("≈ £67.65 inc. VAT (UK retailer)"),
+                   mass_includes="sensor board only (the kit's pitot tube and tubing are not in the mass)",
+                   reference_price_usd=_dated("CAD 67.99", "RotorVillage"),
                    ardupilot_arspd_type=ARSPD_TYPE_MS4525, bus="i2c"),
-    # Holybro DLVR-L10D: 38.3 g includes the pitot tube and tubing.
+    # https://store.3dr.com/mro-i2c-airspeed-sensor-jst-gh-ms4525do/: sensor 3.8 g + pitot 3.12 g, 1-3 mA at 5 V
+    # (taken at 3 mA), 23 x 16 x 9.8 mm; the pitot set (2 ft PVC tubing) is a $26 add-on whose tubing mass is not listed.
+    AirspeedSensor(name="mRo I2C airspeed sensor MS4525DO with pitot (3DR store)", vendor="mRo", mass_kg=6.92 * G_TO_KG,
+                   mass_includes="sensor 3.8 g + pitot tube 3.12 g (tubing mass not listed)", power_w=0.003 * 5.0,
+                   **_mm(23, 16, 9.8), reference_price_usd=_dated("$149.99 sensor + $26 pitot set", "3DR store"),
+                   ardupilot_arspd_type=ARSPD_TYPE_MS4525, bus="i2c"),
+    # https://www.readymaderc.com/products/details/86845-...: 3.5 g board, 20 x 21 x 13 mm, 4.5-5.5 V, pitot sold separately.
+    AirspeedSensor(name="RMRC MS4525DO airspeed sensor board", vendor="RMRC", mass_kg=3.5 * G_TO_KG,
+                   mass_includes="sensor board only (pitot tube and tubing sold separately)", **_mm(20, 21, 13),
+                   reference_price_usd=_dated("$54.99", "ReadymadeRC"), ardupilot_arspd_type=ARSPD_TYPE_MS4525,
+                   bus="i2c"),
+    # https://docs.holybro.com/peripherals/dlvr-airspeed-dronecan/overview: 38.3 g incl. pitot and tubing,
+    # ~100 mA at 4.75-5.25 V (taken at 5 V), pitot 91.5 mm long. Price: NewBeeDrone listing (sold out).
     AirspeedSensor(name="Holybro DLVR-L10D DroneCAN airspeed sensor", vendor="Holybro", mass_kg=38.3 * G_TO_KG,
-                   **_mm(35.5, 29, 16.5), reference_price_usd=_dated("≈ $109.00 (Holybro)"),
+                   mass_includes="module, pitot tube and tubing (vendor total)", power_w=0.1 * 5.0,
+                   **_mm(35.5, 29, 16.5), pitot_length_m=91.5 * MM_TO_M,
+                   reference_price_usd=_dated("$103.00, sold out", "NewBeeDrone"),
                    ardupilot_arspd_type=ARSPD_TYPE_DRONECAN, bus="dronecan"),
-    # Matek DroneCAN DLVR-10: 4 g, 22 x 22 x 12.5 mm, ~60 mA at 4-6 V (ArduPilot docs); pitot not stated.
+    # https://ardupilot.org/plane/docs/common-matek-uavcan-dlvr.html: 4 g, 22 x 22 x 12.5 mm, ~60 mA at 4-6 V (5 V).
     AirspeedSensor(name="Matek DroneCAN DLVR-10 airspeed sensor", vendor="Matek", mass_kg=4.0 * G_TO_KG,
-                   power_w=0.06 * 5.0, **_mm(22, 22, 12.5), reference_price_usd=PRICE_NOT_FOUND,
+                   mass_includes="sensor board only (pitot not stated by the ArduPilot page)", power_w=0.06 * 5.0,
+                   **_mm(22, 22, 12.5), reference_price_usd=PRICE_NOT_FOUND,
                    ardupilot_arspd_type=ARSPD_TYPE_DRONECAN, bus="dronecan"),
-    # 3DR CAN DLVR: 12.2 g total (sensor 3 g, pitot 3.2 g, tubing), pitot 94 x 4 mm, 4.5-5.5 V; no current or price.
-    AirspeedSensor(name="3DR CAN Airspeed DLVR", vendor="3DR", mass_kg=12.2 * G_TO_KG, **_mm(18, 19.3, 13.5),
+    # https://docs.3dr.com/accessories/airspeeds/airspeed-dlvr: total 12.2 g (sensor 3 g, pitot 3.2 g, tubing),
+    # pitot 94 x 4 mm, 4.5-5.5 V, no current or price.
+    AirspeedSensor(name="3DR CAN Airspeed DLVR", vendor="3DR", mass_kg=12.2 * G_TO_KG,
+                   mass_includes="sensor, pitot tube and tubing (vendor total)", **_mm(18, 19.3, 13.5),
                    reference_price_usd=PRICE_NOT_FOUND, ardupilot_arspd_type=ARSPD_TYPE_DRONECAN, bus="dronecan",
                    pitot_length_m=94 * MM_TO_M, pitot_diameter_m=4 * MM_TO_M),
-    # CUAV SKYE 2 (DroneCAN): 25 g per a GetFPV listing (another listing says 24.38 g); sensor chip not read.
-    AirspeedSensor(name="CUAV SKYE 2 DroneCAN airspeed sensor", vendor="CUAV", mass_kg=25.0 * G_TO_KG,
-                   reference_price_usd=_dated("≈ $199.00 (GetFPV)"), ardupilot_arspd_type=ARSPD_TYPE_DRONECAN,
-                   bus="dronecan"),
+    # https://www.hobbydrone.cz/airspeed-sensor-cuav-skye-2-nano/: 15 g, 32 x 33.4 x 18.5 mm, 4.75-5.3 V, DroneCAN.
+    AirspeedSensor(name="CUAV SKYE 2 NANO DroneCAN airspeed sensor", vendor="CUAV", mass_kg=15.0 * G_TO_KG,
+                   mass_includes="vendor listing weight (what it covers is not stated)", **_mm(32, 33.4, 18.5),
+                   reference_price_usd=_dated("EUR 156.10 inc. VAT", "HobbyDrone"),
+                   ardupilot_arspd_type=ARSPD_TYPE_DRONECAN, bus="dronecan"),
 )
 
-# max_voltage_v is the highest rated input (cells x 4.2 V); max_current_a is the continuous rating as shipped.
-# PM06: the 120 A PCB rating is limited by the supplied XT60 / 12 AWG lead to 30 A continuous (Holybro manual).
+# max_voltage_v is the highest rated input (cells x 4.2 V); max_current_a is the module's continuous rating.
+# ARK PAB: https://docs.px4.io/main/en/power_module/ark_pab_power_module (17.9 g, 33 V regulator max, 60 A, 47.5 x 34.3 x 11.5 mm).
+# PM06 V2-14S: https://cdn.shopify.com/s/files/1/0604/5905/7341/files/PM06V2-14S_Power_Module__Manual.pdf (2S-14S,
+#   60 A rated, 120 A for under 60 s, 24 g, 35 x 35 x 5 mm, divider 18.182, 36.364 A/V; the supplied XT60 / 12 AWG lead
+#   is only 30 A continuous).
+# CSKY: https://ardupilot.org/plane/docs/common-csky-gan-pmu.html (4S-14S, 200 A continuous, 140 g with cables).
 POWER_MODULES: Final[tuple[PowerModule, ...]] = (
     PowerModule(name="ARK PAB power module", vendor="ARK Electronics", mass_kg=17.9 * G_TO_KG, **_mm(47.5, 34.3, 11.5),
                 reference_price_usd=PRICE_NOT_FOUND, max_voltage_v=33.0, max_current_a=60.0,
                 batt_monitor=BATT_MONITOR_INA2XX),
-    PowerModule(name="Holybro PM06 V2 power module (2S-10S)", vendor="Holybro", mass_kg=24.0 * G_TO_KG,
-                **_mm(35, 35, 5), reference_price_usd=PRICE_NOT_FOUND, max_voltage_v=10 * LI_ION_MAX_CELL_V,
-                max_current_a=30.0, batt_monitor=BATT_MONITOR_ANALOG_VI, volt_mult=18.182, amp_per_volt=36.364),
+    PowerModule(name="Holybro PM06 V2-14S power module", vendor="Holybro", mass_kg=24.0 * G_TO_KG, **_mm(35, 35, 5),
+                reference_price_usd=PRICE_NOT_FOUND, max_voltage_v=14 * LI_ION_MAX_CELL_V, max_current_a=60.0,
+                batt_monitor=BATT_MONITOR_ANALOG_VI, volt_mult=18.182, amp_per_volt=36.364),
     PowerModule(name="CSKY GaN DroneCAN PMU (4S-14S)", vendor="CSKY", mass_kg=140.0 * G_TO_KG,
                 **_mm(57.5, 57.5, 17.1), reference_price_usd=PRICE_NOT_FOUND, max_voltage_v=14 * LI_ION_MAX_CELL_V,
                 max_current_a=200.0, batt_monitor=BATT_MONITOR_DRONECAN),
 )
 
-# TBS: 868/915 MHz, "40 km full range" (TBS page; listed out of stock). ES900RX: mass excludes the antenna, no vendor
-# range figure found, no dimensions or supply voltage found. ELRS 2.4 GHz receivers are left out (no range, no size).
+# TBS: https://www.team-blacksheep.com/products/prod:crossfire_nano_rx (0.5 g, 11 x 18 x 11 mm, 868/915 MHz, 40 km
+#   "full range", $24.95, listed out of stock).
+# ES900RX: the 0.6 g (excluding antenna) is in the title of https://www.banggood.com/Happymodel-ExpressLRS-ELRS-ES900TX-915MHz-Ultra-Long-Range-Transmitter-Module-and-ES900RX-0_6g-Receiver-for-Radiomaster-TX16S-Jumper-T12-T16-T18-Transmitter-p-1814915.html;
+#   no price, range or size could be read from a page, so those are None / price not found.
 RC_RECEIVERS: Final[tuple[RcReceiver, ...]] = (
     RcReceiver(name="TBS Crossfire Nano RX", vendor="Team BlackSheep", mass_kg=0.5 * G_TO_KG, **_mm(11, 18, 11),
-               reference_price_usd=_dated("≈ $24.95 (TBS, listed out of stock)"), protocol="CRSF 868/915 MHz",
+               reference_price_usd=_dated("$24.95, listed out of stock", "TBS"), protocol="CRSF 868/915 MHz",
                rc_protocols_bit=RC_PROTOCOLS_BIT_CRSF, rated_range_km=40.0),
     RcReceiver(name="Happymodel ES900RX ExpressLRS", vendor="Happymodel", mass_kg=0.6 * G_TO_KG,
-               reference_price_usd=_dated("≈ $15.99 (GetFPV)"), protocol="CRSF (ExpressLRS 868/915 MHz)",
+               reference_price_usd=PRICE_NOT_FOUND, protocol="CRSF (ExpressLRS 868/915 MHz)",
                rc_protocols_bit=RC_PROTOCOLS_BIT_CRSF),
 )
 
-# power_w basis (not uniform, the sources differ): Nano2 8 W peak (5 W average); OEM 14 W peak (5 W receive);
-# BluSDR-30 7 W typical; BluSDR-90-UL 120 W peak inrush (typical not stated); BluSDR-200 120 W typical (200 W peak).
-# Mass is the radio module (BluSDR-30: clamshell core; BluSDR-200: the 5 kg IP66 box); the ground unit is another
-# radio of the same model, its own mass not documented separately. Bands the DTC pages do not state are marked so.
+# power_w is ONE basis for every link: the maximum draw the sources publish (stated per row in `power_basis`).
+# Mass is the radio module; the ground unit is another radio of the same model (its mass is not documented).
+# Nano2 https://doodlelabs.com/product/nano-mesh-rider-radio; OEM https://doodlelabs.com/product/oem/;
+# BluSDR-30 https://inertiallabs.com/wp-content/uploads/2025/12/BluSDR-30-2W-BluSDR-Radio-Module.pdf (clamshell core);
+# BluSDR-90-UL and -200 https://www.dtccodan.com/products/the-blusdr-family (range, power) with mass and size from
+#   https://www.everythingrf.com/products/software-defined-radios/domo-tactical-communications/957-2333-blusdr-90-ul and
+#   .../957-2333-blusdr-200 (search-result text; those pages refuse automated fetches; the 90-UL 210 g is also on the DTC page).
 _DTC_BAND: Final[str] = "band not stated on the DTC family page"
+_MAX_DRAW: Final[str] = "maximum published draw: "
 TELEMETRY_LINKS: Final[tuple[TelemetryLink, ...]] = (
     TelemetryLink(name="Doodle Labs Nano2 Mesh Rider", vendor="Doodle Labs", mass_kg=41.0 * G_TO_KG, power_w=8.0,
-                  **_mm(46.9, 35, 20.7), reference_price_usd=QUOTE_ONLY, rated_range_km=50.0,
-                  band="multiband 900 MHz + 2.4 GHz, M1-M6, L+S", ground_unit_name="Doodle Labs Nano2 Mesh Rider",
-                  serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
+                  power_basis=_MAX_DRAW + "8 W peak (5 W average)", **_mm(46.9, 35, 20.7),
+                  reference_price_usd=QUOTE_ONLY, rated_range_km=50.0, band="multiband 900 MHz + 2.4 GHz, M1-M6, L+S",
+                  ground_unit_name="Doodle Labs Nano2 Mesh Rider", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
     TelemetryLink(name="Doodle Labs OEM Mesh Rider", vendor="Doodle Labs", mass_kg=102.0 * G_TO_KG, power_w=14.0,
-                  **_mm(57, 86, 13), reference_price_usd=QUOTE_ONLY, rated_range_km=50.0,
+                  power_basis=_MAX_DRAW + "14 W peak (5 W receive)", **_mm(57, 86, 13),
+                  reference_price_usd=QUOTE_ONLY, rated_range_km=50.0,
                   band="multiband 900 MHz + 2.4 GHz, M1-M6, L+S, quad band, NATO-C",
                   ground_unit_name="Doodle Labs OEM Mesh Rider", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
-    TelemetryLink(name="DTC BluSDR-30", vendor="DTC Codan", mass_kg=110.0 * G_TO_KG, power_w=7.0,
-                  **_mm(95, 60, 15), reference_price_usd=PRICE_NOT_FOUND, rated_range_km=30.0, band=_DTC_BAND,
+    TelemetryLink(name="DTC BluSDR-30", vendor="DTC Codan", mass_kg=110.0 * G_TO_KG, power_w=18.0,
+                  power_basis=_MAX_DRAW + "18 W RMS at 100% data occupancy (12 W at 25%; 10 A inrush excluded)",
+                  **_mm(95, 60, 15), reference_price_usd=PRICE_NOT_FOUND, rated_range_km=30.0,
+                  band="1.20-1.70, 1.78-2.29, 1.98-2.70, 4.40-5.00 or 5.50-6.00 GHz (by variant)",
                   ground_unit_name="DTC BluSDR-30", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
     TelemetryLink(name="DTC BluSDR-90-UL", vendor="DTC Codan", mass_kg=210.0 * G_TO_KG, power_w=120.0,
+                  power_basis=_MAX_DRAW + "120 W peak inrush (the only published figure; sustained draw not found)",
                   **_mm(130, 60, 15), reference_price_usd=PRICE_NOT_FOUND, rated_range_km=150.0, band=_DTC_BAND,
                   ground_unit_name="DTC BluSDR-90-UL", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
-    TelemetryLink(name="DTC BluSDR-200", vendor="DTC Codan", mass_kg=5.0, power_w=120.0, **_mm(254, 210, 71),
+    TelemetryLink(name="DTC BluSDR-200", vendor="DTC Codan", mass_kg=5.0, power_w=200.0,
+                  power_basis=_MAX_DRAW + "200 W peak (120 W typical)", **_mm(254, 210, 71),
                   reference_price_usd=PRICE_NOT_FOUND, rated_range_km=200.0, band=_DTC_BAND,
                   ground_unit_name="DTC BluSDR-200", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
 )
