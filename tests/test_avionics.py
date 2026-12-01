@@ -68,23 +68,32 @@ def test_apply_changes_switching_to_ark_normalises() -> None:
     assert req.flight_controller == "ark_jetson_pab" and req.companion_computer is False
 
 
-@pytest.mark.parametrize(("flight_controller", "companion", "expected"), [
-    ("cube_orange_plus", False, 0.3 + 0.1),
-    ("cube_orange_plus", True, 0.3 + 0.1 + 0.2),
-    ("ark_jetson_pab", False, 0.227 + 0.1 + 0.166),
+# The shared allowance formulas are retired (spec 7.4): the stack masses still come from the assumptions, the rest
+# are named parts (tests/test_avionics_set.py).
+@pytest.mark.parametrize(("flight_controller", "companion", "stack_kg"), [
+    ("cube_orange_plus", False, 0.073),
+    ("cube_orange_plus", True, 0.073 + 0.2),
+    ("ark_jetson_pab", False, 0.166),
 ])
-def test_avionics_mass_formula(flight_controller: str, companion: bool, expected: float) -> None:
-    assert DEFAULT_ASSUMPTIONS.avionics_mass_kg(MTOW_KG, flight_controller, companion) == pytest.approx(expected)
+def test_avionics_mass_is_the_stack_plus_named_parts(flight_controller: str, companion: bool,
+                                                      stack_kg: float) -> None:
+    from src.tools.electrical.avionics_set import select_avionics
+    aset = select_avionics(_req(flight_controller=flight_controller, companion_computer=companion),
+                           DEFAULT_ASSUMPTIONS, 8.4, 20.0)
+    named: float = sum(p.mass_kg for p in (aset.gps, aset.airspeed, aset.power_module, aset.receiver, aset.telemetry)
+                       if p is not None)
+    assert aset.mass_kg == pytest.approx(stack_kg + named)
 
 
-@pytest.mark.parametrize(("fitted", "expected"), [(False, 10.0 + 4.0), (True, 10.0 + 4.0 + 25.0)])
-def test_avionics_power_formula(fitted: bool, expected: float) -> None:
-    assert DEFAULT_ASSUMPTIONS.avionics_power_w(MTOW_KG, fitted) == pytest.approx(expected)
+@pytest.mark.parametrize("companion", [False, True])
+def test_avionics_power_adds_the_jetson(companion: bool) -> None:
+    from src.tools.electrical.avionics_set import select_avionics
+    bare = select_avionics(_req(), DEFAULT_ASSUMPTIONS, 8.4, 20.0)
+    fitted = select_avionics(_req(companion_computer=companion), DEFAULT_ASSUMPTIONS, 8.4, 20.0)
+    assert fitted.power_w - bare.power_w == pytest.approx(25.0 if companion else 0.0)
 
 
 @pytest.mark.parametrize(("field", "below", "above"), [
-    ("avionics_base_mass_kg", -0.01, 5.01), ("avionics_mass_per_mtow", -0.01, 0.051),
-    ("avionics_base_power_w", 0.99, 200.1), ("avionics_power_per_kg_w", -0.01, 5.01),
     ("cube_orange_plus_mass_kg", 0.029, 0.51), ("ark_pab_stack_mass_kg", 0.079, 1.01),
     ("companion_computer_mass_kg", 0.019, 3.01), ("jetson_power_w", 0.99, 100.1),
 ])
@@ -98,7 +107,7 @@ def test_change_sets_carry_avionics_fields() -> None:
     from src.schemas.changes import FIELD_LABELS
     for name in ("flight_controller", "companion_computer", "jetson_power_w", "cube_orange_plus_mass_kg"):
         assert name in FIELD_LABELS
-    assert set(AssumptionChanges.model_fields) >= {"jetson_power_w", "avionics_base_mass_kg"}
+    assert set(AssumptionChanges.model_fields) >= {"jetson_power_w", "cube_orange_plus_mass_kg"}
 
 
 # ------------------------------------------------------------------- sizing ---
@@ -110,8 +119,10 @@ JETSON_W: Final[float] = 25.0
 
 
 def test_hotel_power_adds_jetson_watts() -> None:
+    from src.tools.electrical.avionics_set import select_avionics
     cube, cube_jetson = _req(), _req(companion_computer=True)
-    extra = hotel_power_w(cube_jetson, MTOW_KG, DEFAULT_ASSUMPTIONS) - hotel_power_w(cube, MTOW_KG, DEFAULT_ASSUMPTIONS)
+    sets = [select_avionics(req, DEFAULT_ASSUMPTIONS, 8.4, 20.0) for req in (cube, cube_jetson)]
+    extra = hotel_power_w(cube_jetson, sets[1].power_w) - hotel_power_w(cube, sets[0].power_w)
     assert extra == pytest.approx(JETSON_W)
 
 
@@ -128,12 +139,11 @@ def test_sizing_records_avionics_and_grows_with_jetson() -> None:
     cube_jetson = size_aircraft(_req(companion_computer=True))
     ark = size_aircraft(_req(flight_controller="ark_jetson_pab"))
     assert cube_jetson.mtow_kg > ark.mtow_kg > cube.mtow_kg
-    for sizing, req in ((cube, _req()), (cube_jetson, _req(companion_computer=True))):
-        expected = DEFAULT_ASSUMPTIONS.avionics_mass_kg(sizing.mtow_kg, req.flight_controller, req.companion_computer)
-        assert sizing.avionics_mass_kg == pytest.approx(expected)
-        assert sizing.avionics_power_w == pytest.approx(DEFAULT_ASSUMPTIONS.avionics_power_w(sizing.mtow_kg,
-                                                                                            req.jetson_fitted))
-    assert ark.avionics_power_w - DEFAULT_ASSUMPTIONS.avionics_power_w(ark.mtow_kg, False) == pytest.approx(JETSON_W)
+    for sizing in (cube, cube_jetson, ark):
+        assert sizing.avionics_set is not None
+        assert sizing.avionics_mass_kg == pytest.approx(sizing.avionics_set.mass_kg)
+        assert sizing.avionics_power_w == pytest.approx(sizing.avionics_set.power_w)
+    assert cube_jetson.avionics_power_w - cube.avionics_power_w == pytest.approx(JETSON_W)
 
 
 # ---------------------------------------------------------------- parts list ---
@@ -192,7 +202,7 @@ def test_total_hardware_mass_counts_avionics_lines(catalog: Path) -> None:
 
 def test_bom_rows_show_avionics_rows(catalog: Path) -> None:
     rows = {r["Part"]: r for r in bom_rows(_bom(catalog, _req(companion_computer=True)))}
-    assert rows["Flight controller"]["Power (W)"] == "in avionics allowance"
+    assert rows["Flight controller"]["Power (W)"] == "2.5 (estimate — vendor gives no figure)"
     assert rows["Companion computer"]["Power (W)"] == f"{JETSON_W:g}"  # one column type: no Arrow mixed-type warning
     assert all(r["Power (W)"] is None or isinstance(r["Power (W)"], str) for r in rows.values())
     assert rows["Flight controller"]["Ref. price"].startswith("≈ $")

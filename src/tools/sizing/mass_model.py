@@ -7,7 +7,7 @@ tracks the discrete BOM.
 """
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, Optional
 
@@ -56,7 +56,17 @@ TAIL_DENSITY_FACTOR: Final[float] = 0.6
 FUSELAGE_AREAL_DENSITY_BASE: Final[float] = 1.0  # kg/m^2 of wetted area
 FUSELAGE_AREAL_DENSITY_PER_KG: Final[float] = 0.002
 
-SYSTEMS_FRACTION: Final[float] = 0.05  # wiring, servos, harness, fasteners
+# Servos and miscellaneous (fasteners, mounts, connectors) as a fraction of MTOW, until control hardware is named.
+# Spec 7.4: down from 0.05 (wiring, servos, harness, fasteners) because the wiring and harness are now booked from
+# the geometric wiring estimate (src/tools/electrical/wiring_estimate.py) and the GPS, radios and power module are
+# named parts. Basis: a 4-6 servo set weighs about 1-2 % of MTOW at Group 1-2 masses and fasteners, mounts and
+# connectors about 1 %; the 0.02 taken off matches the wiring estimate's share on the reference designs (0.7-2.4 %
+# of MTOW, mean about 1.4 %, at the 2026-12-01 change).
+SYSTEMS_FRACTION: Final[float] = 0.03
+SYSTEMS_FRACTION_BASIS: Final[str] = (
+    "servos and miscellaneous (fasteners, mounts, connectors), 3 % of MTOW: the 5 % it replaces also held the wiring "
+    "and harness, now booked from the geometric wiring estimate, and the GPS, radios and power module, now named "
+    "parts; a 4-6 servo set is about 1-2 % of MTOW at Group 1-2 masses, fasteners, mounts and connectors about 1 %")
 
 MATCH_MARGIN: Final[float] = 1.15
 CRUISE_PROPULSION_W_PER_KG: Final[float] = 3_000.0  # motor + ESC + prop
@@ -320,23 +330,27 @@ def _propulsion_mass(loads: PropulsionLoads) -> dict[str, float]:
     }
 
 
-def airframe_mass_kg(mtow_kg: float, empty_mass_kg: float, loads: PropulsionLoads, avionics_mass_kg: float) -> float:
+def booked_systems_kg(breakdown: Mapping[str, float], mtow_kg: float) -> float:
+    """Systems + wiring as a sizing breakdown booked them (a record without a "systems" entry: today's fraction;
+    without "wiring": none, since its systems fraction still held the wiring)."""
+    return breakdown.get("systems", SYSTEMS_FRACTION * mtow_kg) + breakdown.get("wiring", 0.0)
+
+
+def airframe_mass_kg(empty_mass_kg: float, loads: PropulsionLoads, avionics_mass_kg: float,
+                     systems_kg: float) -> float:
     """Structure (incl. the tail and lift boom tubes) + landing gear of a converged design: empty mass minus
-    propulsion hardware, avionics and systems. The CAD shell carries this mass; the booms are part of the OML and
-    already sit in the structure breakdown, so their share stays in the airframe."""
-    non_structural: float = (
-        sum(_propulsion_mass(loads).values())
-        + avionics_mass_kg
-        + SYSTEMS_FRACTION * mtow_kg
-    )
-    return empty_mass_kg - non_structural
+    propulsion hardware, avionics and `systems_kg` (systems + wiring, `booked_systems_kg`). The CAD shell carries this
+    mass; the booms are part of the OML and already sit in the structure breakdown, so their share stays in the
+    airframe."""
+    return empty_mass_kg - (sum(_propulsion_mass(loads).values()) + avionics_mass_kg + systems_kg)
 
 
 def empty_mass_breakdown(
     mtow_kg: float, geom: Geometry, airframe: Airframe, loads: PropulsionLoads, avionics_mass_kg: float,
-    booms: Sequence[BoomSet], gear: GearGeometry, epp: Optional[EppFoam] = None,
+    booms: Sequence[BoomSet], gear: GearGeometry, epp: Optional[EppFoam] = None, wiring_kg: float = 0.0,
 ) -> dict[str, float]:
-    """Itemised empty mass [kg]. `avionics_mass_kg` comes from DesignAssumptions.avionics_mass_kg; `booms` from
+    """Itemised empty mass [kg]. `avionics_mass_kg` is the named avionics' (`AvionicsSet.mass_kg`) and `wiring_kg`
+    the geometric wiring estimate (`estimated_wiring_kg`); `booms` from
     `sizing_booms` (booked under their names, e.g. "tail_boom" and "lift_booms"); `gear` from `sizing_gear`.
     `epp` (EPP wing and tail, `epp_mass`) swaps the wing and tail items for foam + spar and adds "foam_blocks"."""
     return {
@@ -345,4 +359,5 @@ def empty_mass_breakdown(
         "landing_gear": gear_mass_kg(gear, airframe, mtow_kg),
         "avionics": avionics_mass_kg,
         "systems": SYSTEMS_FRACTION * mtow_kg,
+        "wiring": wiring_kg,
     }

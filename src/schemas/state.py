@@ -7,6 +7,7 @@ from typing import Annotated, Final, Literal, Optional, TypedDict
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.schemas.assumptions import DesignAssumptions
+from src.schemas.avionics_set import AvionicsSet
 from src.schemas.changes import ChangeSet
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import FabricationSettings
@@ -113,8 +114,11 @@ class SizingOutput(_Frozen):
     rotor_diameter_m: NonNegative
     energy_reserve_fraction: NonNegative  # electric: SoC reserve; hybrid: reserve fuel fraction
     phases: tuple[PhaseResult, ...]
-    avionics_mass_kg: Positive  # what sizing used: shared allowance + flight-controller stack (+ Jetson)
+    avionics_mass_kg: Positive  # what sizing used: the named avionics (records before them: the old allowance)
     avionics_power_w: Positive  # whole-flight avionics draw incl. a fitted Jetson (excludes payload)
+    # The named avionics and the geometric wiring estimate sizing booked (rulings A1, A2); None in older records.
+    avionics_set: Optional[AvionicsSet] = None
+    estimated_wiring_kg: Optional[NonNegative] = None
     # The matched propulsion set the design was sized with (spec 6.5); None in records that predate matching.
     propulsion_match: Optional[PropulsionMatch] = None
     # The wing's construction and what the kit, VSPAERO and SITL need from the requirements (they see only this

@@ -11,15 +11,15 @@ from typing import Any, Final, Optional
 from pydantic import ValidationError
 
 from src.schemas.assumptions import DesignAssumptions
+from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.propulsion import OperatingPoint, PropulsionMatch
 from src.schemas.kit_files import KIT_DOWNLOADS, KIT_SUBDIR, SHEET_GLOB, SHEETS_DIR, stock_slug
 from src.schemas.payload_catalog import payload_display_name
 from src.schemas.requirements import (ARK_JETSON_PAB, CUBE_ORANGE_PLUS, GROUND_ANTENNA_MAX_M, GROUND_ANTENNA_MIN_M,
-                                      HAND_LAUNCH_DEFAULTS,
-                                      HAND_LAUNCH_MTOW_CEILING_KG, LAYOUT_LABELS, MAX_HAND_LAUNCH_STALL_CAP_MS,
-                                      OperationalRequirements)
+                                      HAND_LAUNCH_DEFAULTS, HAND_LAUNCH_MTOW_CEILING_KG, LAYOUT_LABELS,
+                                      MAX_HAND_LAUNCH_STALL_CAP_MS, OperationalRequirements)
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, PlantCaseResult, SizingOutput
 from src.tools.flight_control.runtime import MAX_OVERSHOOT, MAX_SETTLING_S, MAX_TRANSITION_ALT_LOSS_M
 from src.units import WH_TO_J
@@ -78,7 +78,8 @@ DOWNLOAD_SUFFIXES: Final[frozenset[str]] = frozenset({".json", ".step", ".vsp3",
 SHEET_STEM_NUMBER: Final[re.Pattern[str]] = re.compile(r"-\d+$")
 SECONDS_PER_MINUTE: Final[float] = 60.0
 WORST_PLANT_LABEL: Final[str] = ", worst plant"  # suffix for step rows that hold the worst over the plants
-IN_AVIONICS_ALLOWANCE: Final[str] = "in avionics allowance"
+# A flight controller without a published draw: the power budget counts the named estimate (ruling R3).
+FC_POWER_ESTIMATE_TEXT: Final[str] = f"{POWER_ESTIMATE_W['flight_controller']:g} ({ESTIMATE_LABEL})"
 PAYLOAD_CAPTION: Final[str] = ("Masses and powers are datasheet values (typical power). NextVision masses are "
                                 "probably the bare camera, so add your mount if it's separate.")
 NO_PRICE: Final[str] = "—"  # generic and Custom payload rows have no reference price
@@ -228,8 +229,8 @@ def _part_price(label: str, part: Any) -> str:
 
 
 def _avionics_row(label: str, part: Any) -> dict[str, Any]:
-    # Text throughout the column ("in avionics allowance" or "25"), so Streamlit's Arrow table has one type.
-    power: str = IN_AVIONICS_ALLOWANCE if part.power_w is None else f"{part.power_w:g}"
+    # Text throughout the column (the estimate text or "25"), so Streamlit's Arrow table has one type.
+    power: str = FC_POWER_ESTIMATE_TEXT if part.power_w is None else f"{part.power_w:g}"
     return {"Part": label, "Item": part.name, "Qty": 1, "Unit mass (kg)": round(part.mass_kg, 3),
             "Mass (kg)": round(part.mass_kg, 3), "Power (W)": power, "Ref. price": part.reference_price_usd}
 

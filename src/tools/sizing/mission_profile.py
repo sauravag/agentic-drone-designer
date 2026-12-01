@@ -117,9 +117,9 @@ def disk_loading_n_m2(mtow_kg: float) -> float:
     return min(max(60.0 * mtow_kg**0.35, 80.0), 600.0)
 
 
-def hotel_power_w(req: OperationalRequirements, mtow_kg: float, assumptions: DesignAssumptions) -> float:
-    """Payload + avionics (incl. a fitted Jetson), drawn for the whole flight."""
-    return req.payload_power_w + assumptions.avionics_power_w(mtow_kg, req.jetson_fitted)
+def hotel_power_w(req: OperationalRequirements, avionics_power_w: float) -> float:
+    """Payload + the named avionics' draw (`AvionicsSet.power_w`, incl. a fitted Jetson), for the whole flight."""
+    return req.payload_power_w + avionics_power_w
 
 
 def forward_power_w(

@@ -1,0 +1,195 @@
+"""Named avionics parts replace the avionics allowance inside sizing (spec 7.4; plan Task 3, rulings A1, A2, R2, R3)."""
+
+import json
+from pathlib import Path
+from typing import Final
+
+import pytest
+
+from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
+from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W, AvionicsSet
+from src.schemas.components import SelectedBOM
+from src.schemas.requirements import OperationalRequirements
+from src.schemas.state import SizingOutput
+from src.tools.electrical.avionics_set import (PowerModuleError, matched_bus, select_avionics,
+                                               select_power_module)
+from src.tools.electrical.wiring_estimate import (WiringError, WiringGeometry, estimated_wiring_kg, gauge_for)
+from src.tools.database.seed_data import catalog_rows
+from src.tools.sizing.mission_profile import hotel_power_w
+from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from src.ui.examples import G1_ELECTRIC_FW
+
+RETIRED_ALLOWANCE_KEYS: Final[dict[str, float]] = {
+    "avionics_base_mass_kg": 0.227, "avionics_mass_per_mtow": 0.01,
+    "avionics_base_power_w": 10.0, "avionics_power_per_kg_w": 0.4,
+}
+KIT_DESIGN_DIR: Final[Path] = Path(__file__).parent / "data" / "kit_designs" / "g1"
+JETSON_W: Final[float] = 25.0
+HV_BUS_V: Final[float] = 210.0  # a 50S LiPo hybrid bus, beyond every COTS power module
+
+
+def _req(**update: object) -> OperationalRequirements:
+    return OperationalRequirements(**{**G1_ELECTRIC_FW.model_dump(), **update})
+
+
+def _module(name_start: str):
+    return next(m for m in catalog_rows("power_modules") if m.name.startswith(name_start))
+
+
+@pytest.fixture(scope="module")
+def g1() -> SizingOutput:
+    return size_aircraft(G1_ELECTRIC_FW)
+
+
+@pytest.fixture(scope="module")
+def catalog(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    from src.tools.database.seed_data import seed_database
+    path = tmp_path_factory.mktemp("db") / "catalog.db"
+    seed_database(path)
+    return path
+
+
+# --------------------------------------------------------------------------------------------- the allowance ---
+def test_named_parts_replace_the_allowance(g1: SizingOutput) -> None:
+    assert not set(RETIRED_ALLOWANCE_KEYS) & set(DesignAssumptions.model_fields)
+    aset = g1.avionics_set
+    assert aset is not None and aset.airspeed is not None  # fitted by default (user decision)
+    parts = (aset.flight_controller, aset.gps, aset.airspeed, aset.power_module, aset.receiver, aset.telemetry)
+    assert aset.mass_kg == pytest.approx(sum(p.mass_kg for p in parts))
+    assert g1.avionics_mass_kg == pytest.approx(aset.mass_kg)
+    assert g1.empty_mass_breakdown["avionics"] == pytest.approx(aset.mass_kg)
+    assert g1.estimated_wiring_kg is not None and g1.estimated_wiring_kg > 0
+    assert g1.empty_mass_breakdown["wiring"] == pytest.approx(g1.estimated_wiring_kg)
+
+
+def test_airspeed_sensor_not_fitted_drops_the_part() -> None:
+    fitted = select_avionics(_req(), DEFAULT_ASSUMPTIONS, 8.4, 20.0)
+    bare = select_avionics(_req(airspeed_sensor_fitted=False), DEFAULT_ASSUMPTIONS, 8.4, 20.0)
+    assert bare.airspeed is None and fitted.airspeed is not None
+    assert bare.mass_kg == pytest.approx(fitted.mass_kg - fitted.airspeed.mass_kg)
+
+
+def test_other_parts_are_the_lightest_that_meet_the_requirement() -> None:
+    aset = select_avionics(_req(), DEFAULT_ASSUMPTIONS, 8.4, 20.0)
+    assert aset.gps.mass_kg == min(g.mass_kg for g in catalog_rows("gps_units"))
+    assert aset.airspeed is not None
+    assert aset.airspeed.mass_kg == min(a.mass_kg for a in catalog_rows("airspeed_sensors"))
+    assert aset.telemetry.rated_range_km >= 1.25 * G1_ELECTRIC_FW.combat_radius_km
+
+
+# ------------------------------------------------------------------------------------------------ the power ---
+def test_hotel_power_is_the_sum_of_named_parts_plus_payload(g1: SizingOutput) -> None:
+    req = _req()
+    aset = select_avionics(req, DEFAULT_ASSUMPTIONS, 8.4, 20.0)
+    lines = aset.power_lines()
+    assert aset.power_w == pytest.approx(sum(line.power_w for line in lines))
+    assert hotel_power_w(req, aset.power_w) == pytest.approx(req.payload_power_w + aset.power_w)
+    assert g1.avionics_set is not None and g1.avionics_power_w == pytest.approx(g1.avionics_set.power_w)
+    jetson = select_avionics(_req(companion_computer=True), DEFAULT_ASSUMPTIONS, 8.4, 20.0)
+    assert jetson.power_w - aset.power_w == pytest.approx(JETSON_W)
+
+
+def test_undocumented_power_counts_at_named_estimates() -> None:
+    aset = select_avionics(_req(), DEFAULT_ASSUMPTIONS, 8.4, 20.0)
+    by_role = {line.role: line for line in aset.power_lines()}
+    assert aset.gps.power_w is None  # neither Here unit publishes a draw
+    assert by_role["gps"].power_w == POWER_ESTIMATE_W["gps"] == 1.0 and by_role["gps"].is_estimate
+    assert POWER_ESTIMATE_W["receiver"] == 0.5 and POWER_ESTIMATE_W["airspeed"] == 0.1
+    assert POWER_ESTIMATE_W["power_module"] == 0.0
+    assert any(aset.gps.name in note and ESTIMATE_LABEL in note for note in aset.budget_notes)
+    assert ESTIMATE_LABEL == "estimate — vendor gives no figure"
+    assert all(row.power_w is None or row.power_w > 0 for row in catalog_rows("gps_units"))  # never written back
+
+
+# --------------------------------------------------------------------------------------------- power module ---
+def test_power_module_follows_matched_current_and_voltage(g1: SizingOutput) -> None:
+    assert select_power_module(catalog_rows("power_modules"), 8.4, 40.0)[0] == _module("ARK PAB")
+    assert select_power_module(catalog_rows("power_modules"), 50.4, 40.0)[0] == _module("Holybro PM06")
+    assert select_power_module(catalog_rows("power_modules"), 50.4, 120.0)[0] == _module("CSKY")
+    match = g1.propulsion_match
+    assert match is not None and g1.avionics_set is not None
+    voltage, current = matched_bus(match, hotel_w=g1.avionics_power_w + G1_ELECTRIC_FW.payload_power_w)
+    cell = next(c for c in catalog_rows("cells") if c.name == match.cell_name)
+    assert voltage == pytest.approx(match.series * cell.max_voltage_v)
+    cruise_w = max(p.electrical_power_w for p in match.operating_points)
+    assert current > cruise_w / voltage  # the loaded (sagged) voltage carries the peak, plus the hotel load
+    module = g1.avionics_set.power_module
+    assert module.max_voltage_v >= voltage and module.max_current_a >= current
+
+
+def test_pack_beyond_every_power_module_is_readable() -> None:
+    with pytest.raises(PowerModuleError, match=r"250 A.*50\.4 V"):
+        select_power_module(catalog_rows("power_modules"), 50.4, 250.0)
+    module, notes = select_power_module(catalog_rows("power_modules"), HV_BUS_V, 100.0)
+    top = max(catalog_rows("power_modules"), key=lambda m: (m.max_voltage_v, m.max_current_a))
+    assert module == top
+    assert notes == ("no COTS power module covers the 210 V bus; builder supplies HV voltage/current sensing "
+                     "(price not found)",)
+    hv = select_avionics(_req(), DEFAULT_ASSUMPTIONS, HV_BUS_V, 100.0)
+    assert hv.notes == notes and notes[0] in hv.budget_notes
+
+
+# ----------------------------------------------------------------------------------------------- wiring (A2) ---
+def _geometry(**update: float) -> WiringGeometry:
+    base = {"fuselage_length_m": 1.0, "semi_span_m": 1.0, "tail_arm_m": 0.8, "cruise_run_m": 0.5,
+            "lift_run_m": 0.0, "lift_rotor_count": 0}
+    return WiringGeometry(**{**base, **update})
+
+
+def test_wiring_estimate_grows_with_runs_and_current(g1: SizingOutput) -> None:
+    match = g1.propulsion_match
+    assert match is not None
+    short = estimated_wiring_kg(_geometry(), match)
+    assert estimated_wiring_kg(_geometry(fuselage_length_m=2.0, cruise_run_m=1.0), match) > short
+    assert estimated_wiring_kg(_geometry(semi_span_m=2.0), match) > short
+    assert gauge_for(100.0).mass_kg_per_m > gauge_for(10.0).mass_kg_per_m
+    with pytest.raises(WiringError, match="10000 A"):
+        gauge_for(10_000.0)
+
+
+# ---------------------------------------------------------------------------------------------- BOM (by name) ---
+def test_bom_lists_every_named_part(g1: SizingOutput, catalog: Path) -> None:
+    from src.tools.database.matcher import select_bom
+    aset = g1.avionics_set
+    assert aset is not None
+    bom = select_bom(catalog, component_needs(g1, G1_ELECTRIC_FW), DEFAULT_ASSUMPTIONS)
+    pairs = ((bom.gps, aset.gps), (bom.airspeed_sensor, aset.airspeed), (bom.power_module, aset.power_module),
+             (bom.rc_receiver, aset.receiver), (bom.telemetry_link, aset.telemetry))  # telemetry: the air unit only
+    for in_bom, sized in pairs:  # the database adds its row id
+        assert in_bom is not None and sized is not None
+        assert in_bom.model_dump(exclude={"id"}) == sized.model_dump(exclude={"id"})
+    assert bom.avionics_notes == aset.budget_notes
+    named = sum(p.mass_kg for p in (aset.gps, aset.airspeed, aset.power_module, aset.receiver, aset.telemetry))
+    bare = bom.model_copy(update={"gps": None, "airspeed_sensor": None, "power_module": None, "rc_receiver": None,
+                                  "telemetry_link": None})
+    assert bom.total_hardware_mass_kg == pytest.approx(bare.total_hardware_mass_kg + named)
+
+
+# ------------------------------------------------------------------------------------------- legacy records ---
+def test_legacy_assumptions_and_records_load(caplog: pytest.LogCaptureFixture) -> None:
+    from src.schemas.changes import AssumptionChanges
+    with caplog.at_level("INFO", logger="src.schemas.assumptions"):
+        loaded = DesignAssumptions.model_validate({"bsfc_kg_per_kwh": 0.6, **RETIRED_ALLOWANCE_KEYS})
+    assert loaded == DesignAssumptions(bsfc_kg_per_kwh=0.6)
+    assert "avionics_base_mass_kg" in caplog.text and "named" in caplog.text
+    assert AssumptionChanges.model_validate({**RETIRED_ALLOWANCE_KEYS}) == AssumptionChanges()
+    sizing = SizingOutput.model_validate(json.loads((KIT_DESIGN_DIR / "sizing.json").read_text()))
+    bom = SelectedBOM.model_validate(json.loads((KIT_DESIGN_DIR / "bom.json").read_text()))
+    assert sizing.avionics_set is None and sizing.estimated_wiring_kg is None
+    assert bom.gps is None and bom.power_module is None and bom.avionics_notes == ()
+    needs = component_needs(sizing, OperationalRequirements.model_validate(
+        json.loads((KIT_DESIGN_DIR / "requirements.json").read_text())))
+    assert needs.gps_name is None and needs.power_module_name is None
+
+
+def test_new_records_round_trip(g1: SizingOutput) -> None:
+    again = SizingOutput.model_validate_json(g1.model_dump_json())
+    assert again.avionics_set == g1.avionics_set and isinstance(again.avionics_set, AvionicsSet)
+
+
+# ------------------------------------------------------------------------------------------ SYSTEMS_FRACTION ---
+def test_systems_fraction_value_and_basis(g1: SizingOutput) -> None:
+    from src.tools.sizing.mass_model import SYSTEMS_FRACTION, SYSTEMS_FRACTION_BASIS
+    assert SYSTEMS_FRACTION == 0.03
+    assert "servo" in SYSTEMS_FRACTION_BASIS and "wiring" in SYSTEMS_FRACTION_BASIS
+    assert g1.empty_mass_breakdown["systems"] == pytest.approx(SYSTEMS_FRACTION * g1.mtow_kg)

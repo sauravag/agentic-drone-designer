@@ -14,6 +14,7 @@ from typing import Final, Literal, Optional
 from scipy.optimize import brentq
 
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, Chemistry, DesignAssumptions
+from src.schemas.avionics_set import AvionicsSet
 from src.schemas.components import ComponentNeeds
 from src.schemas.knobs import OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
 from src.schemas.propulsion import PropulsionMatch
@@ -32,6 +33,8 @@ from src.tools.sizing.aero_model import (
     select_airfoil,
     surface_drag_factor,
 )
+from src.tools.electrical.avionics_set import avionics_for_pass
+from src.tools.electrical.wiring_estimate import estimated_wiring_kg, wiring_geometry
 from src.tools.gear import GearGeometry
 from src.tools.propulsion.match_types import MatchContext, PropulsionMatchError
 from src.tools.sizing.epp_mass import EppFoam, SparTubeError, airfoil_thickness_ratio
@@ -89,6 +92,8 @@ MAX_AIRFOIL_PASSES: Final[int] = 5
 RE_REFRESH_TOL: Final[float] = 0.10
 INITIAL_AIRFOIL: Final[tuple[str, float]] = ("sd7037", 2e5)
 VTOL_ROTOR_COUNT: Final[int] = 4
+SEED_FIXED_MASS_FACTOR: Final[float] = 4.0  # fixed mass is about a quarter of MTOW at the first guess
+SEED_OFFSET_KG: Final[float] = 1.0
 
 
 
@@ -98,10 +103,11 @@ class _Design:
     airframe: Airframe
     propulsion: Propulsion
     params: dict[str, float]  # validated overrides merged over defaults
-    assumptions: DesignAssumptions  # technology constants (specific energy, reserves, avionics)
+    assumptions: DesignAssumptions  # technology constants (specific energy, reserves, flight-controller stack)
     cruise_polar: AirfoilPolar  # profile drag + high-altitude CLmax, at cruise Re
     stall_polar: AirfoilPolar  # CLmax for the stall constraint, at the take-off-site stall Re (same airfoil)
     efficiencies: PropulsionEfficiencies  # held fixed through the pass: the seed (pass 0) or the matched set's
+    avionics: AvionicsSet  # held fixed through the pass: its power module follows the frozen set's bus (A1)
     match: Optional[PropulsionMatch] = None  # the frozen matched set (None on pass 0)
     hardware: Optional[MatchedHardware] = None  # its part masses and diameters
 
@@ -234,12 +240,20 @@ def _epp_spar_failure(req: OperationalRequirements, mtow: float, exc: SparTubeEr
     return SizingDivergenceError(f"EPP foam wing does not close: at {mtow:.1f} kg no stock spar works ({exc})")
 
 
+def _wiring_kg(design: _Design, aero: AeroState, booms: tuple[BoomSet, ...]) -> float:
+    """The geometric wiring estimate at this geometry, gauged for the frozen set's currents (A2)."""
+    rotors: int = VTOL_ROTOR_COUNT if design.airframe == "quadplane_vtol" else 0
+    geometry = wiring_geometry(aero.geom, booms, layout_spec(design.req.airframe_layout), rotors,
+                               _rotor_diameter_m(aero.disk_area_m2))
+    return estimated_wiring_kg(geometry, design.match)
+
+
 def _evaluate(mtow: float, design: _Design) -> _Evaluation:
     req, assumptions = design.req, design.assumptions
     eta: float = design.efficiencies.forward_for("Ingress")  # the cruise-speed phase
     aero, mu_c, booms = _aero_state(mtow, design)
     _, mu_to = air_properties(req.takeoff_altitude_m, req.isa_temperature_offset_c)
-    hotel: float = hotel_power_w(req, mtow, assumptions)
+    hotel: float = hotel_power_w(req, design.avionics.power_w)
     cruise_total: float = forward_power_w(mtow * G0, req.cruise_speed_ms, aero.rho_cruise, aero, eta) + hotel
     is_hybrid: bool = design.propulsion == "series_hybrid"
     gen_w: float = GENERATOR_MARGIN * cruise_total if is_hybrid else 0.0
@@ -252,12 +266,12 @@ def _evaluate(mtow: float, design: _Design) -> _Evaluation:
     vtol_thrust: float = VTOL_THRUST_TO_WEIGHT * mtow * G0 if design.airframe == "quadplane_vtol" else 0.0
     loads = PropulsionLoads(trace.max_forward_propulsive_w, vtol_thrust, gen_w, storage.fuel_mass_kg,
                             design.hardware)
-    avionics: float = assumptions.avionics_mass_kg(mtow, req.flight_controller, req.companion_computer)
     gear: GearGeometry = sizing_gear(
         aero.geom, layout_spec(req.airframe_layout), resolved_launch_method(req), _propeller_diameter_m(design))
     try:
-        breakdown: dict[str, float] = empty_mass_breakdown(mtow, aero.geom, design.airframe, loads, avionics, booms,
-                                                           gear, _epp_foam(design, mtow, aero))
+        breakdown: dict[str, float] = empty_mass_breakdown(
+            mtow, aero.geom, design.airframe, loads, design.avionics.mass_kg, booms, gear,
+            _epp_foam(design, mtow, aero), wiring_kg=_wiring_kg(design, aero, booms))
     except SparTubeError as exc:  # no stock tube gives a passing foam-wing spar: the design cannot be built
         raise _epp_spar_failure(req, mtow, exc) from exc
     empty: float = sum(breakdown.values())
@@ -321,11 +335,18 @@ def _root_find(mtow: float, design: _Design) -> _Evaluation:
     return _checked_eval(root, design)
 
 
+def _seed_mtow_kg(design: _Design) -> float:
+    """Start of the fixed point: SEED_FIXED_MASS_FACTOR x the fixed mass (payload + the named avionics, which a long
+    range datalink can make the larger share) + SEED_OFFSET_KG. Seeding on the payload alone could start a hybrid
+    below the fuel its hotel load burns (negative weight)."""
+    return SEED_FIXED_MASS_FACTOR * (design.req.payload_mass_kg + design.avionics.mass_kg) + SEED_OFFSET_KG
+
+
 def _converge(design: _Design) -> _Evaluation:
     """Damped fixed point MTOW_{k+1} = MTOW_k + damping * (f(MTOW_k) - MTOW_k). If the residual sign
     alternates over a whole window the iteration is overshooting, so damping is halved (floor MIN_DAMPING).
     If it still has not converged after MAX_ITERATIONS (slow contraction), fall back to a bracketed root find."""
-    mtow: float = 4.0 * design.req.payload_mass_kg + 1.0
+    mtow: float = _seed_mtow_kg(design)
     damping: float = DAMPING
     signs: list[int] = []
     for _ in range(MAX_ITERATIONS):
@@ -362,7 +383,9 @@ def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: 
     initial: AirfoilPolar = airfoil_polar(*INITIAL_AIRFOIL)
     rotors: int = VTOL_ROTOR_COUNT if airframe == "quadplane_vtol" else 0
     hardware: Optional[MatchedHardware] = matched_hardware(match, rotors) if match is not None else None
-    design = _Design(req, airframe, propulsion, params, assumptions, initial, initial, efficiencies, match, hardware)
+    avionics: AvionicsSet = avionics_for_pass(req, assumptions, match, rotors, propulsion == "series_hybrid")
+    design = _Design(req, airframe, propulsion, params, assumptions, initial, initial, efficiencies, avionics, match,
+                     hardware)
     visited: list[_Design] = []
     for _ in range(MAX_AIRFOIL_PASSES):
         visited.append(design)
@@ -389,7 +412,7 @@ def _match_context(ev: _Evaluation) -> MatchContext:
         points, is_hybrid=design.propulsion == "series_hybrid", lift_rotor_count=rotors,
         rotor_diameter_m=_disk_loading_rotor_diameter_m(ev.mtow_out) if is_quad else 0.0,
         fuselage_diameter_m=ev.aero.geom.fuselage_diameter_m, is_hand_launch=resolved_launch_method(req) == "hand",
-        spec=layout_spec(req.airframe_layout), hotel_w=hotel_power_w(req, ev.mtow_out, design.assumptions),
+        spec=layout_spec(req.airframe_layout), hotel_w=hotel_power_w(req, design.avionics.power_w),
         assumptions=design.assumptions, generator_w=ev.generator_power_w or None,
     )
 
@@ -448,8 +471,8 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
         rotor_diameter_m=_rotor_diameter_m(aero.disk_area_m2),
         energy_reserve_fraction=reserve_fraction(design.params, design.propulsion, design.assumptions),
         phases=ev.trace.phases,
-        avionics_mass_kg=design.assumptions.avionics_mass_kg(mtow, req.flight_controller, req.companion_computer),
-        avionics_power_w=design.assumptions.avionics_power_w(mtow, req.jetson_fitted),
+        avionics_mass_kg=design.avionics.mass_kg, avionics_power_w=design.avionics.power_w,
+        avionics_set=design.avionics, estimated_wiring_kg=ev.empty_breakdown["wiring"],
         propulsion_match=design.match,
         **material_and_launch,
     )
@@ -540,7 +563,17 @@ def component_needs(sizing: SizingOutput, req: OperationalRequirements) -> Compo
         # A named model carries the designer's power; Custom keeps matching by mass alone, as before.
         payload_power_w=None if req.payload_model == CUSTOM_PAYLOAD else req.payload_power_w,
         **_matched_names(match, is_quad),
+        **_avionics_names(sizing.avionics_set),
     )
+
+
+def _avionics_names(avionics: Optional[AvionicsSet]) -> dict[str, object]:
+    """The ComponentNeeds names of the named avionics sizing chose (none for a record sized before them)."""
+    if avionics is None:
+        return {}
+    return {"gps_name": avionics.gps.name, "airspeed_sensor_name": avionics.airspeed.name if avionics.airspeed else None,
+            "power_module_name": avionics.power_module.name, "rc_receiver_name": avionics.receiver.name,
+            "telemetry_link_name": avionics.telemetry.name, "avionics_notes": avionics.budget_notes}
 
 
 def _matched_names(match: Optional[PropulsionMatch], is_quad: bool) -> dict[str, object]:

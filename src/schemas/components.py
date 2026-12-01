@@ -166,7 +166,8 @@ class Payload(_Component):
 class _Avionics(_Component):
     """Not a catalog lookup: built from DesignAssumptions; the price is reference text, never a design input."""
 
-    power_w: Optional[float] = Field(default=None, ge=0, le=1_000.0)  # None: inside the shared avionics allowance
+    # None: the vendor gives no figure; the power budget counts a named estimate (avionics_set.POWER_ESTIMATE_W)
+    power_w: Optional[float] = Field(default=None, ge=0, le=1_000.0)
     reference_price_usd: str = Field(..., min_length=1, max_length=120)
 
 
@@ -255,6 +256,14 @@ class ComponentNeeds(BaseModel):
     vtol_esc_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     cell_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     battery_series: Optional[int] = Field(default=None, ge=1, le=1_000)
+    # The named avionics sizing chose (SizingOutput.avionics_set), taken by name. None for a record sized before
+    # named avionics (or, for the airspeed sensor, when none is fitted).
+    gps_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    airspeed_sensor_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    power_module_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    rc_receiver_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    telemetry_link_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    avionics_notes: tuple[str, ...] = ()
 
 
 class SelectedBOM(BaseModel):
@@ -274,6 +283,14 @@ class SelectedBOM(BaseModel):
     ice_generator: Optional[IceGenerator] = None
     flight_controller: Optional[FlightController] = None  # None only in bom.json written before the avionics choice
     companion_computer: Optional[CompanionComputer] = None
+    # The named avionics (None in bom.json written before them; airspeed None when no sensor is fitted). The datalink
+    # is the air unit only. `avionics_notes`: selection notes and the parts budgeted at a power estimate.
+    gps: Optional[GpsUnit] = None
+    airspeed_sensor: Optional[AirspeedSensor] = None
+    power_module: Optional[PowerModule] = None
+    rc_receiver: Optional[RcReceiver] = None
+    telemetry_link: Optional[TelemetryLink] = None
+    avionics_notes: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _consistent_vtol_set(self) -> "SelectedBOM":
@@ -296,7 +313,8 @@ class SelectedBOM(BaseModel):
         single: float = sum(
             part.mass_kg
             for part in (self.cruise_motor, self.cruise_propeller, self.cruise_esc, self.battery, self.payload,
-                         self.ice_generator, self.flight_controller, self.companion_computer)
+                         self.ice_generator, self.flight_controller, self.companion_computer, self.gps,
+                         self.airspeed_sensor, self.power_module, self.rc_receiver, self.telemetry_link)
             if part is not None
         )
         rotor_set: float = sum(p.mass_kg for p in (self.vtol_motor, self.vtol_propeller, self.vtol_esc)

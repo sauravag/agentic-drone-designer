@@ -15,7 +15,6 @@ import pytest
 
 build123d = pytest.importorskip("build123d")
 
-from src.schemas.assumptions import DEFAULT_ASSUMPTIONS  # noqa: E402
 from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
 from src.schemas.state import NO_KIT_PREFIX  # noqa: E402
 from src.tools.aero_cad import build, cad_packer, components, mass_properties, stability, structure  # noqa: E402
@@ -298,13 +297,15 @@ def test_airframe_mass_round_trips_the_sizing_breakdown() -> None:
     mtow: float = 20.0
     geom = mm.size_geometry(mtow, 1.0, 12.0, 0.5, 0.04, 1.0, layout_spec("pod_boom_tractor"))
     loads = mm.PropulsionLoads(cruise_motor_power_w=800.0, vtol_total_thrust_n=280.0, generator_power_w=0.0)
-    avionics: float = DEFAULT_ASSUMPTIONS.avionics_mass_kg(mtow, "cube_orange_plus", False)
+    avionics: float = 0.3  # any named-avionics mass (the retired allowance formula is gone)
     booms = mm.sizing_booms(geom, layout_spec("pod_boom_tractor"), rotor_diameter_m=0.4)
     gear = mm.sizing_gear(geom, layout_spec("pod_boom_tractor"), "vertical")
-    parts = mm.empty_mass_breakdown(mtow, geom, "quadplane_vtol", loads, avionics, booms, gear)
+    parts = mm.empty_mass_breakdown(mtow, geom, "quadplane_vtol", loads, avionics, booms, gear, wiring_kg=0.4)
     structural: float = (parts["wing"] + parts["tail"] + parts["fuselage"] + parts["landing_gear"]
                          + parts.get("tail_boom", 0.0) + parts["lift_booms"])
-    assert mm.airframe_mass_kg(mtow, sum(parts.values()), loads, avionics) == pytest.approx(structural)
+    systems: float = mm.booked_systems_kg(parts, mtow)
+    assert systems == pytest.approx(mm.SYSTEMS_FRACTION * mtow + 0.4)
+    assert mm.airframe_mass_kg(sum(parts.values()), loads, avionics, systems) == pytest.approx(structural)
 
 
 @pytest.fixture()
@@ -649,7 +650,8 @@ def test_e2e_balanced_collision_free_and_inertia(built) -> None:
 def test_tray_mass_follows_sized_avionics(designs: dict) -> None:
     sizing, bom = designs["g1"]
     tray = components.sliders(sizing, bom)[1]
-    assert tray.mass_kg == pytest.approx(sizing.avionics_mass_kg + mm_systems_fraction() * sizing.mtow_kg)
+    wiring: float = sizing.empty_mass_breakdown.get("wiring", 0.0)  # the avionics, systems and wiring sizing booked
+    assert tray.mass_kg == pytest.approx(sizing.avionics_mass_kg + mm_systems_fraction() * sizing.mtow_kg + wiring)
     heavier = sizing.model_copy(update={"avionics_mass_kg": sizing.avionics_mass_kg + 1.0})
     assert components.sliders(heavier, bom)[1].mass_kg == pytest.approx(tray.mass_kg + 1.0)
 

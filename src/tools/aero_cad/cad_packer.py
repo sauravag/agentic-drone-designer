@@ -53,7 +53,7 @@ from src.tools.fabrication.kit_pod import STRUCTURE_CLEARANCE_M, fits_kit, seat_
 from src.tools.sizing import layouts
 from src.tools.sizing.layouts import StaticMarginBand
 from src.tools.gear import GearGeometry, PropellerDisc
-from src.tools.sizing.mass_model import PropulsionLoads, airframe_mass_kg, as_built_gear
+from src.tools.sizing.mass_model import PropulsionLoads, airframe_mass_kg, as_built_gear, booked_systems_kg
 from src.tools.sizing.mission_solver import VTOL_ROTOR_COUNT
 from src.tools.sizing.propulsion_loop import matched_hardware
 
@@ -237,7 +237,7 @@ def _load_oml(oml_step: Path) -> bd.Shape:
 
 
 def sized_airframe_mass_kg(sizing: SizingOutput) -> float:
-    """Structure, booms and landing gear from the sizing build-up (no propulsion/avionics/systems). The propulsion
+    """Structure, booms and landing gear from the sizing build-up (no propulsion/avionics/systems/wiring). The propulsion
     taken out is what sizing booked: the matched set's parts, or the power-scaled estimate in a pre-matching record."""
     rotors: int = VTOL_ROTOR_COUNT if sizing.airframe_topology == "quadplane_vtol" else 0
     match = sizing.propulsion_match
@@ -248,7 +248,8 @@ def sized_airframe_mass_kg(sizing: SizingOutput) -> float:
         fuel_mass_kg=sizing.fuel_mass_kg,
         matched=matched_hardware(match, rotors) if match is not None else None,
     )
-    return airframe_mass_kg(sizing.mtow_kg, sizing.empty_mass_kg, loads, sizing.avionics_mass_kg)
+    return airframe_mass_kg(sizing.empty_mass_kg, loads, sizing.avionics_mass_kg,
+                            booked_systems_kg(sizing.empty_mass_breakdown, sizing.mtow_kg))
 
 
 def _shell_areal_density(airframe_kg: float, wing: WingStructure, oml: bd.Shape) -> float:
