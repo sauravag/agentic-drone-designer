@@ -7,7 +7,8 @@ the files and adds file/line context is `src.tools.cost.price_list`.
 import datetime as dt
 import re
 from pathlib import Path
-from typing import Any, Final, Literal, Optional, get_args
+from types import MappingProxyType
+from typing import Any, Final, Literal, Mapping, Optional, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
@@ -34,6 +35,14 @@ COMPARABLE_REQUIRED: Final[dict[str, tuple[str, ...]]] = {
     "payload": ("sensor_type",),  # mass is blank on a class row whose listing states none
     "datalink": ("rated_range_km",),
 }
+# Which file holds each comparable category (the category in `cmp:<category>:<slug>` must be one of these).
+COMPARABLE_FILES: Final[Mapping[str, str]] = MappingProxyType({
+    "motor": "motors.csv", "propeller": "propellers.csv", "esc": "escs.csv", "cell": "cells.csv",
+    "pack_assembly": "pack_assembly.csv", "generator": "generators.csv", "payload": "payloads.csv",
+    "datalink": "avionics.csv", "companion": "avionics.csv",
+    "regulator": "electrical.csv", "dc_dc": "electrical.csv", "hv_connector": "electrical.csv",
+    "current_sensor": "electrical.csv", "high_current_connector": "electrical.csv",
+})
 
 
 def _base_type(annotation: Any) -> Any:
@@ -112,6 +121,11 @@ class PriceRow(BaseModel):
         parts = self.item_key.split(":")
         if len(parts) < COMPARABLE_KEY_PARTS or not all(parts[1:]):
             raise ValueError("item_key of a comparable must be cmp:<category>:<slug>")
+        if parts[1] not in COMPARABLE_FILES:
+            raise ValueError(f"unknown comparable category '{parts[1]}' (known: {', '.join(COMPARABLE_FILES)})")
+        home = COMPARABLE_FILES[parts[1]]
+        if self.source_file and self.source_file != home:
+            raise ValueError(f"comparable '{parts[1]}' belongs in {home}, not {self.source_file}")
         missing = [a for a in COMPARABLE_REQUIRED.get(parts[1], ()) if getattr(self, a, None) is None]
         if missing:
             raise ValueError(f"comparable '{parts[1]}' row needs {', '.join(missing)}")
@@ -197,7 +211,7 @@ class MaterialPriceRow(PriceRow):
     volume_l: Optional[float] = None
 
 
-PRICE_FILES: Final[dict[str, type[PriceRow]]] = {
+PRICE_FILES: Final[Mapping[str, type[PriceRow]]] = MappingProxyType({
     "motors.csv": MotorPriceRow,
     "propellers.csv": PropellerPriceRow,
     "escs.csv": EscPriceRow,
@@ -208,7 +222,7 @@ PRICE_FILES: Final[dict[str, type[PriceRow]]] = {
     "avionics.csv": AvionicsPriceRow,
     "electrical.csv": ElectricalPriceRow,
     "materials.csv": MaterialPriceRow,
-}
+})
 LOADER_FIELDS: Final[frozenset[str]] = frozenset({"source_file", "line"})
 
 

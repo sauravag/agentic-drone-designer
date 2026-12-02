@@ -2,6 +2,7 @@
 
 import csv
 import datetime as dt
+import re
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,9 @@ GOOD: dict[str, str] = {
 
 
 def write_prices(tmp_path: Path, rows: list[dict[str, str]], name: str = "avionics.csv") -> Path:
+    for other, model in PRICE_FILES.items():  # every price file must exist: fill the rest header-only
+        if other != name and not (tmp_path / other).exists():
+            (tmp_path / other).write_text(",".join(price_columns(model)) + "\r\n", encoding="utf-8")
     path = tmp_path / name
     cols = price_columns(PRICE_FILES[name])
     with path.open("w", newline="", encoding="utf-8") as fh:
@@ -123,6 +127,7 @@ def test_row_with_extra_cells_is_refused(tmp_path: Path) -> None:
 
 
 def test_column_order_does_not_matter(tmp_path: Path) -> None:
+    write_prices(tmp_path, [])
     cols = list(reversed(price_columns(PRICE_FILES["avionics.csv"])))
     with (tmp_path / "avionics.csv").open("w", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(fh, fieldnames=cols, restval="", extrasaction="ignore")
@@ -200,14 +205,77 @@ def test_unknown_unit_is_refused(tmp_path: Path) -> None:
 def test_stray_quote_is_refused(tmp_path: Path) -> None:
     path = write_prices(tmp_path, [row()])
     path.write_text(path.read_text(encoding="utf-8").replace("Here4,255", '"Here4,255', 1), encoding="utf-8")
-    expect_error(tmp_path, r"avionics\.csv")
+    expect_error(tmp_path, r"avionics\.csv:\d+: unreadable CSV")
+
+
+def test_stray_quote_reports_its_line(tmp_path: Path) -> None:
+    path = write_prices(tmp_path, [row(), row(vendor="B")])
+    path.write_bytes(path.read_bytes().replace(b",B,", b',"B,', 1))
+    expect_error(tmp_path, r"avionics\.csv:3: unreadable CSV")
+
+
+def test_non_utf8_file_names_file_and_line(tmp_path: Path) -> None:
+    path = write_prices(tmp_path, [row(), row(vendor="B")])
+    path.write_bytes(path.read_bytes().replace(b",B,", b",B\xe9,", 1))
+    expect_error(tmp_path, r"avionics\.csv:3: not valid UTF-8")
+
+
+def test_multiline_cell_reports_record_first_line(tmp_path: Path) -> None:
+    write_prices(tmp_path, [row(notes="a\nb\nc", source_url="")])
+    expect_error(tmp_path, r"avionics\.csv:2: ")
+
+
+def test_missing_price_file_is_refused(tmp_path: Path) -> None:
+    write_prices(tmp_path, [row()])
+    (tmp_path / "motors.csv").unlink()
+    expect_error(tmp_path, r"motors\.csv.*missing")
+
+
+def test_empty_dir_is_refused(tmp_path: Path) -> None:
+    expect_error(tmp_path, r"missing")
+
+
+@pytest.mark.parametrize("name", ["prices.CSV", "motors.xlsx", "extra.csv"])
+def test_unexpected_file_is_refused(tmp_path: Path, name: str) -> None:
+    write_prices(tmp_path, [row()])
+    (tmp_path / name).write_text("x", encoding="utf-8")
+    expect_error(tmp_path, re.escape(name))
+
+
+def test_duplicate_keys_compare_case_insensitively(tmp_path: Path) -> None:
+    write_prices(tmp_path, [row(), row(vendor="ir-lock")])
+    expect_error(tmp_path, r"duplicate")
+
+
+def test_unknown_comparable_category_is_refused(tmp_path: Path) -> None:
+    write_prices(tmp_path, [row(item_key="cmp:mottor:x")], name="motors.csv")
+    expect_error(tmp_path, r"motors\.csv:2.*category")
+
+
+def test_comparable_must_live_in_its_category_file(tmp_path: Path) -> None:
+    write_prices(tmp_path, [row(item_key="cmp:datalink:x", rated_range_km="50")], name="motors.csv")
+    expect_error(tmp_path, r"motors\.csv:2.*belongs in avionics\.csv")
+
+
+def test_row_order_is_deterministic(tmp_path: Path) -> None:
+    write_prices(tmp_path, [row(vendor="B"), row(vendor="A")])
+    write_prices(tmp_path, [row(item_key="cmp:motor:x", kv="980")], name="motors.csv")
+    refs = [r.ref for r in load_price_list(tmp_path).rows]
+    assert refs == ["motors.csv:2", "avionics.csv:2", "avionics.csv:3"] == [r.ref for r in load_price_list(tmp_path).rows]
+
+
+def test_price_list_rows_and_files_are_immutable(tmp_path: Path) -> None:
+    prices = PriceList(rows=())
+    with pytest.raises(Exception):
+        prices.rows = ()  # type: ignore[misc]
+    with pytest.raises(TypeError):
+        PRICE_FILES["x.csv"] = PRICE_FILES["motors.csv"]  # type: ignore[index]
 
 
 def test_error_line_counts_blank_lines(tmp_path: Path) -> None:
-    path = write_prices(tmp_path, [row()])
+    write_prices(tmp_path, [row()])
     bad = write_prices(tmp_path, [row(source_url="")], name="motors.csv")
     bad.write_bytes(bad.read_bytes().replace(b"\r\n", b"\r\n\r\n", 1))
-    path.unlink()
     expect_error(tmp_path, r"motors\.csv:3.*source_url")
 
 

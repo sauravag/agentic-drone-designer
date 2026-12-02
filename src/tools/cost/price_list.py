@@ -7,6 +7,7 @@ separators, comma decimals, stray quotes, a missing or extra column). Every refu
 
 import csv
 import datetime as dt
+import io
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Optional
@@ -78,47 +79,67 @@ def _row_values(name: str, line: int, header: list[str], cells: list[str]) -> di
     return {k: v for k, v in values.items() if v or k == "notes"}
 
 
-def _read_file(path: Path, model: type[PriceRow]) -> list[PriceRow]:
-    name = path.name
+def _parse_rows(name: str, text: str, model: type[PriceRow]) -> list[PriceRow]:
+    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
     rows: list[PriceRow] = []
     try:
-        with path.open(newline="", encoding=CSV_ENCODING) as handle:
-            reader = csv.reader(handle, strict=True)
-            header = [h.strip() for h in next(reader, [])]
-            _check_header(name, header, price_columns(model))
-            for cells in reader:
-                if not any(c.strip() for c in cells):
-                    continue
-                line = reader.line_num
-                values = _row_values(name, line, header, cells)
-                try:
-                    rows.append(model(**values, source_file=name, line=line))
-                except ValidationError as error:
-                    raise PriceListError(f"{name}:{line}: {_reason(error)}") from error
-    except (csv.Error, UnicodeDecodeError) as error:
-        raise PriceListError(f"{name}: unreadable CSV ({error})") from error
-    return rows
+        header = [h.strip() for h in next(reader, [])]
+        _check_header(name, header, price_columns(model))
+        while True:
+            start = reader.line_num + 1  # first line of the next record (blank lines come back as [])
+            cells = next(reader, None)
+            if cells is None:
+                return rows
+            if any(c.strip() for c in cells):
+                rows.append(_build_row(name, start, header, cells, model))
+    except csv.Error as error:
+        raise PriceListError(f"{name}:{reader.line_num}: unreadable CSV ({error})") from error
+
+
+def _build_row(name: str, line: int, header: list[str], cells: list[str], model: type[PriceRow]) -> PriceRow:
+    values = _row_values(name, line, header, cells)
+    try:
+        return model(**values, source_file=name, line=line)
+    except ValidationError as error:
+        raise PriceListError(f"{name}:{line}: {_reason(error)}") from error
+
+
+def _read_file(path: Path, model: type[PriceRow]) -> list[PriceRow]:
+    raw = path.read_bytes()
+    try:
+        text = raw.decode(CSV_ENCODING)
+    except UnicodeDecodeError as error:
+        line = raw[: error.start].count(b"\n") + 1
+        raise PriceListError(f"{path.name}:{line}: not valid UTF-8 (byte {error.start}); re-save as CSV UTF-8") from error
+    return _parse_rows(path.name, text, model)
 
 
 def _check_unique(rows: list[PriceRow]) -> None:
     seen: dict[tuple[str, str, str], PriceRow] = {}
     for row in rows:
-        key = (row.item_key, row.vendor, row.product)
+        key = (row.item_key.casefold(), row.vendor.casefold(), row.product.casefold())
         if key in seen:
             raise PriceListError(f"{row.ref}: duplicate (item_key, vendor, product), first at {seen[key].ref}")
         seen[key] = row
 
 
+def _check_files(price_dir: Path) -> None:
+    """Exactly the known files: an unexpected file (other name, case, extension) or a missing one is an error."""
+    present = {p.name for p in price_dir.iterdir() if p.is_file() and not p.name.startswith(".")}
+    unexpected = sorted(present - set(PRICE_FILES))
+    if unexpected:
+        raise PriceListError(f"{', '.join(unexpected)}: not a price file (known: {', '.join(PRICE_FILES)})")
+    missing = [n for n in PRICE_FILES if n not in present]
+    if missing:
+        raise PriceListError(f"{', '.join(missing)}: price file missing from {price_dir}")
+
+
 def load_price_list(price_dir: Path) -> PriceList:
-    """Read every CSV in `price_dir`; an unknown file name, bad header or bad row raises `PriceListError`."""
-    unknown = sorted(p.name for p in price_dir.glob("*.csv") if p.name not in PRICE_FILES)
-    if unknown:
-        raise PriceListError(f"{unknown[0]}: not a price file (known: {', '.join(PRICE_FILES)})")
+    """Read every price file in `price_dir`; an unexpected or missing file, bad header or bad row raises."""
+    _check_files(price_dir)
     rows: list[PriceRow] = []
     for name, model in PRICE_FILES.items():
-        path = price_dir / name
-        if path.is_file():
-            rows.extend(_read_file(path, model))
+        rows.extend(_read_file(price_dir / name, model))
     _check_unique(rows)
     return PriceList(rows=tuple(rows))
 
