@@ -134,3 +134,12 @@ Pages read on 2026-12-02; every figure below is in its CSV row with the URL.
   - SIYI NV10: 498 g, from the shop page title. What it covers is not stated; the catalogue's figure is 628 g.
   - Gremsy Vio F1: unchanged at 854 g.
 - **Pitot (review M5)**: both 3DR sensor pages were re-read on 2026-12-02 and still offer "Add pitot tube set: Yes, +$26" (a pitot plus 2 ft PVC tubing). There is now one row per page, so each sensor's bundle cites only its own page.
+
+## Airframe material gap pass (Task 11, ruling C-21; pages read 2026-12-02 UTC, local 2026-12-03 IST)
+Rows added to `materials.csv` (EUR converted at 1.0907 USD per EUR, ECB 2026-12-01; all `vat=incl`, not de-VATted):
+- tube:carbon:40x36: Carbonwebshop Industrial Performance Tube 40x36x1000mm, EUR 71.46 incl VAT = $77.94.
+- tube:carbon:18x16: Carbonwebshop 18x16x1000mm, EUR 29.67 incl VAT = $32.36.
+- rod:carbon:3: Planet-Hobby 3 mm x 1 m at Lindinger, EUR 3.99 incl VAT = $4.35 (BenchCraft 3 mm at motionrc.com read at $379: implausible, not entered).
+- strip:balsa:6x6: Robbe 6x6x1000 mm at Lindinger, EUR 0.69 incl VAT = $0.75 (Hobbycraft UK GBP 2.00 read, VAT not stated, not entered).
+- strip:balsa:5x15: Planet-Hobby 5x15x1000 mm at Lindinger, EUR 1.30 incl VAT = $1.42 (special order).
+No row: tube:carbon:36x32 (Carbonwebshop has 35x32 EUR 53.78 and 34x32, 404 on 36x32; Easy Composites 35x32 is a different size; not matchable). EPP foam stays "no estimate" (ruling C-5). Not readable: School Specialty and Walmart (403/bot check), Do it Best (price cut off).

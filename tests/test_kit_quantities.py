@@ -59,8 +59,8 @@ def test_g1_sheet_use_carries_the_largest_part_sides(kit):
 def test_g1_kit_lines_with_the_default_price_list(kit):
     q = kit_quantities(kit, S, nest(kit.parts, S))
     lines = {ln.label: ln for ln in kit_lines(q, default_price_list())}
-    assert [ln.label for ln in lines.values() if not ln.is_priced] == [
-        "Carbon rod 3 mm", "Carbon tube 40x36 mm", "Balsa strip 6 x 6 mm (le)", "Balsa strip 5 x 15 mm (te)"]
+    # Task 11 (ruling C-21) priced the rod 3 mm, tube 40x36 and the LE/TE strips: the host g1 kit has no gap left
+    assert [ln.label for ln in lines.values() if not ln.is_priced] == []
     assert all(ln.group == "airframe" and ln.cost_basis in (None, "kit") for ln in lines.values())
     assert lines["Carbon rod 4 mm"].cost_low_usd == pytest.approx(0.3566165211790001 * 4.31)
     assert lines["Glue allowance"].cost_low_usd == pytest.approx(27.78)
