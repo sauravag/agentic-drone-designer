@@ -445,6 +445,7 @@ def _match_context(ev: _Evaluation) -> MatchContext:
         fuselage_diameter_m=ev.aero.geom.fuselage_diameter_m, is_hand_launch=resolved_launch_method(req) == "hand",
         spec=layout_spec(req.airframe_layout), hotel_w=hotel_power_w(req, design.avionics.energy_power_w),
         assumptions=design.assumptions, generator_w=ev.generator_power_w or None,
+        energy_reserve=reserve_fraction(design.params, design.propulsion, design.assumptions),
     )
 
 
@@ -452,12 +453,15 @@ def _size_powertrain(req: OperationalRequirements, airframe: Airframe, propulsio
                      params: dict[str, float], assumptions: DesignAssumptions) -> _Evaluation:
     """Size with the propulsion matched (spec 6.5): `size_with_matching` re-sizes with each matched set frozen until
     the set repeats; the evaluation's design carries the set it was sized with."""
+    booked: dict[str, Battery] = {}  # the previous matched pass's pack: this pass's warm start when it still fits
+
     def size_pass(efficiencies: PropulsionEfficiencies, match: Optional[PropulsionMatch]) -> _Evaluation:
         if match is None:  # pass 0 has no matched cell to round (ruling K2)
             return _size_airfoil(req, airframe, propulsion, params, assumptions, efficiencies, None)
         result: PackSizing[_Evaluation] = size_with_pack(
             lambda pack: _size_airfoil(req, airframe, propulsion, params, assumptions, efficiencies, match, pack),
-            _pick_pack, lambda ev: ev.mtow_out)
+            _pick_pack, lambda ev: ev.mtow_out, _warm_start(booked.get("pack"), match))
+        booked["pack"] = result.pack
         return replace(result.evaluation, pack_passes=result.passes, pack_notes=result.notes)
 
     seed: PropulsionEfficiencies = seed_efficiencies(layout_spec(req.airframe_layout),
@@ -467,6 +471,14 @@ def _size_powertrain(req: OperationalRequirements, airframe: Airframe, propulsio
     _check_settled(result.evaluation)
     # the same set; result.match may carry a note the loop added
     return replace(result.evaluation, design=replace(result.evaluation.design, match=result.match))
+
+
+def _warm_start(previous: Optional[Battery], match: PropulsionMatch) -> Optional[Battery]:
+    """The previous matched pass's pack when it is in this match's voltage class at its series count (the pick's own
+    domain, ruling K3), else None (start from the continuous estimate)."""
+    if previous is None or previous.series != match.series:
+        return None
+    return previous if any(c.name == previous.cell_name for c in class_cells(match.cell_name)) else None
 
 
 def _pick_pack(ev: _Evaluation) -> Battery:
@@ -532,7 +544,8 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
         avionics_set=design.avionics, estimated_wiring_kg=ev.empty_breakdown["wiring"],
         regulated_rails=rails, estimated_regulator_kg=regulator_kg,
         propulsion_match=design.match,
-        **pack_output_fields(design.pack, ev.pack_passes, ev.pack_notes),
+        **pack_output_fields(design.pack, ev.pack_passes, ev.pack_notes,
+                             design.match.cell_name if design.match is not None else None),
         **material_and_launch,
     )
 

@@ -337,7 +337,9 @@ def _storage_kg(ev) -> float:
 
 
 @pytest.mark.parametrize(("case", "propulsion"), [("g1", "electric"), ("g3", "series_hybrid")])
-def test_link_pricing_equals_the_mass_sizing_books_per_watt(case: str, propulsion: str) -> None:
+def test_link_pricing_equals_the_continuous_storage_mass_per_watt(case: str, propulsion: str) -> None:
+    # The price is first order: the continuous storage estimate's mass per watt. Sizing books whole pack strings
+    # (kit-fix Task 3), which move in steps, so the price matches the continuous estimate, not the booked pack.
     from dataclasses import replace
     from src.tools.sizing import mission_solver as ms
     from src.tools.sizing.mission_profile import hotel_energy_kg_per_w

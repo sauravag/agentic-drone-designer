@@ -315,7 +315,7 @@ def test_default_assumptions_reproduce_the_reference_designs(name: str) -> None:
     assert size_aircraft(req).mtow_kg == size_aircraft(req, None, DEFAULT_ASSUMPTIONS).mtow_kg
 
 
-def test_matched_pack_c_rate_comes_from_the_cell_not_the_assumption() -> None:
+def test_c_rate_drives_electric_vtol_battery_mass() -> None:
     req = REQ_FAILED.model_copy(update={"endurance_hours": 1.0, "combat_radius_km": 20.0, "cruise_speed_ms": 22.0})
     base = size_aircraft(req)
     fast = size_aircraft(req, None, DesignAssumptions(liion_max_c_rate=5))
@@ -325,12 +325,12 @@ def test_matched_pack_c_rate_comes_from_the_cell_not_the_assumption() -> None:
     # 16.7 -> 20.3 kg (named avionics and wiring; docs/superpowers/plans/2026-12-01-electrical-rebaseline-notes.md);
     # 2026-12-02 final-review fixes: 28.7 -> 31.3 kg (regulated rails of ruling F-1, M5's shared current basis; same
     # notes file), the 5C case unchanged within its band (20.4 kg)
-    # Step 1 re-pick (spec §5.1): 31.3 -> 20.7 kg. Sizing now books the rounded catalogue pack (Li-ion 18650
-    # high-drain 8S13P), whose discharge limit is the cell's rated current, so the 3C Li-ion assumption no longer sets
-    # the matched battery mass and the 5C case sizes the same aircraft.
-    assert base.mtow_kg == pytest.approx(20.74, rel=1e-3)
-    assert fast.mtow_kg == pytest.approx(base.mtow_kg, rel=1e-6)
-    assert base.battery_pack_name == fast.battery_pack_name == "Li-ion 18650 high-drain 2.5Ah 8S13P"
+    # Step 1 re-pick (spec §5.1): 31.3 -> 23.7 kg and 20.3 -> 20.1 kg. Sizing books the rounded catalogue pack, each
+    # cell derated to the editable C-rate (ruling K-5): at 3C the Li-ion packs are power-limited, so the match moves to
+    # LiPo (LiPo pouch 5Ah 25C 8S7P); at 5C a Li-ion 4680 11S1P carries the peak.
+    assert base.mtow_kg == pytest.approx(23.71, rel=1e-3)
+    assert fast.mtow_kg == pytest.approx(20.13, rel=1e-3)
+    assert fast.mtow_kg < base.mtow_kg
 
 
 def test_specific_energy_and_efficiency_change_the_design() -> None:

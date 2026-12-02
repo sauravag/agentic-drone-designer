@@ -1,6 +1,7 @@
 """Kit-fix Task 3: sizing books the rounded pack (the lightest at the energy sizing needs) and re-solves until the pack
 choice stops changing (spec 5.1, rulings K2/K3)."""
 
+import re
 import tempfile
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
@@ -10,14 +11,17 @@ from typing import Final, Optional
 
 import pytest
 
+from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import Battery, SelectedBOM
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import SizingOutput
 from src.tools.database.matcher import select_bom
+from src.tools.database.packs import build_pack, class_cells, lightest_pack
 from src.tools.database.seed_data import seed_database
 from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.sizing.pack_loop import MAX_PACK_PASSES, PACK_LOOP_MTOW_TOL, PackSizing, size_with_pack
+from src.units import WH_TO_J
 from tests.reference_designs import CASES, G2_VTAIL_PUSHER_VTOL, saved_kit_design
 
 FAKE_STRING_KG: Final[float] = 0.25  # fake pack: mass per parallel string
@@ -68,9 +72,25 @@ def fake_size_with_pack_mass(pack: Optional[Battery]) -> _FakeEvaluation:
 
 
 def fake_pick(parallels: Iterable[int]) -> Callable[[_FakeEvaluation], Battery]:
-    """Picks the packs of `parallels` in turn, whatever the evaluation."""
+    """Picks the packs of `parallels` in turn, whatever the evaluation, then repeats the last one."""
     queue: Iterator[int] = iter(parallels)
-    return lambda _evaluation: _fake_pack(next(queue))
+    last: list[int] = []
+
+    def pick(_evaluation: _FakeEvaluation) -> Battery:
+        last[:] = [next(queue, *last)]
+        return _fake_pack(last[0])
+    return pick
+
+
+@dataclass
+class _CountingSize:
+    """`size_fixed` that counts its calls (the loop must not re-size a pack it already sized)."""
+    sizer: Callable[[Optional[Battery]], _FakeEvaluation]
+    calls: int = 0
+
+    def __call__(self, pack: Optional[Battery]) -> _FakeEvaluation:
+        self.calls += 1
+        return self.sizer(pack)
 
 
 def mtow_of(evaluation: _FakeEvaluation) -> float:
@@ -97,19 +117,40 @@ def test_pack_loop_returns_the_evaluation_sized_with_the_pack():
     assert result.evaluation.pack == result.pack
 
 
-def test_repeated_pack_with_moving_mtow_re_sizes_before_stopping():
-    # Arrange: P 3 -> 4 -> 4 -> 4, with MTOW following the pack mass: the first repeat of 4 follows a 0.25 kg MTOW move
-    # (above PACK_LOOP_MTOW_TOL), so the pack is sized once more and the loop stops when MTOW holds.
-    result = size_with_pack(fake_size_with_pack_mass, fake_pick([3, 4, 4, 4]), mtow_of)
-    assert result.pack.parallel == 4 and result.passes == 3
+def test_repeated_pack_stops_without_re_sizing():
+    # Arrange: P 3 -> 4 -> 4 with MTOW following the pack mass (the last sizing moved MTOW by 0.25 kg, far above
+    # PACK_LOOP_MTOW_TOL). Sizing is deterministic, so the repeat is the fixed point: no confirming sizing (ruling K-6).
+    size = _CountingSize(fake_size_with_pack_mass)
+    result = size_with_pack(size, fake_pick([3, 4, 4]), mtow_of)
+    assert result.pack.parallel == 4 and result.passes == 2
+    assert size.calls == 3  # the pack-free start, then P3 and P4 once each
     assert result.evaluation.mtow_kg == pytest.approx(FAKE_BASE_MTOW_KG + 4 * FAKE_STRING_KG)
     assert PACK_LOOP_MTOW_TOL < FAKE_STRING_KG / FAKE_BASE_MTOW_KG
 
 
-def test_pack_cycle_re_sizes_with_the_heavier_pack():
-    result = size_with_pack(fake_size_with_pack_mass, fake_pick([3, 4, 3]), mtow_of)
+def test_pack_cycle_reuses_the_heavier_packs_evaluation():
+    size = _CountingSize(fake_size_with_pack_mass)
+    result = size_with_pack(size, fake_pick([3, 4, 3]), mtow_of)  # re-pick at P4's MTOW: 3 (lighter), accepted
     assert result.evaluation.pack.parallel == 4
     assert result.evaluation.mtow_kg == pytest.approx(FAKE_BASE_MTOW_KG + 4 * FAKE_STRING_KG)
+    assert size.calls == 3  # no re-size: the P4 evaluation is reused
+
+
+def test_pack_cycle_raises_when_the_heaviest_pack_needs_a_heavier_one():
+    with pytest.raises(SizingDivergenceError, match="needs a heavier pack still.*4S5P"):
+        size_with_pack(fake_size, fake_pick([3, 4, 3, 5]), mtow_of)
+
+
+def test_warm_start_that_repeats_sizes_once():
+    size = _CountingSize(fake_size)
+    result = size_with_pack(size, fake_pick([4]), mtow_of, start=_fake_pack(4))
+    assert (result.pack.parallel, result.passes, size.calls) == (4, 1, 1)
+
+
+def test_warm_start_moves_on_when_the_pick_differs():
+    size = _CountingSize(fake_size)
+    result = size_with_pack(size, fake_pick([5, 5]), mtow_of, start=_fake_pack(4))
+    assert (result.pack.parallel, result.passes, size.calls) == (5, 2, 2)
 
 
 def test_pack_loop_cap_names_the_packs_tried():
@@ -159,3 +200,52 @@ def test_legacy_sizing_without_pack_fields_loads_and_matches():
 def test_legacy_kit_design_record_loads_without_pack_fields():
     _, sizing, _ = saved_kit_design("g2")
     assert sizing.battery_pack_name is None and sizing.pack_passes is None
+
+
+# ------------------------------------------------------------------ ruling K-5: the C-rate assumption derates the cell
+
+HIGH_DRAIN: Final[str] = "Li-ion 18650 high-drain 2.5Ah"  # 30 A on 2.5 Ah: a 12C rating
+POWER_LIMITED_WH: Final[float] = 100.0
+POWER_LIMITED_W: Final[float] = 5000.0
+
+
+def test_c_rate_assumption_caps_the_cell_current():
+    cell = next(c for c in class_cells(HIGH_DRAIN) if c.name == HIGH_DRAIN)
+    derated = build_pack(cell, 12, POWER_LIMITED_WH * WH_TO_J, POWER_LIMITED_W, DEFAULT_ASSUMPTIONS)  # 3C default
+    rated = build_pack(cell, 12, POWER_LIMITED_WH * WH_TO_J, POWER_LIMITED_W, DesignAssumptions(liion_max_c_rate=30))
+    assert derated.max_c_rate == pytest.approx(DEFAULT_ASSUMPTIONS.liion_max_c_rate)
+    assert rated.max_c_rate == pytest.approx(cell.max_current_a / (cell.capacity_wh / cell.nominal_voltage_v))
+    assert derated.parallel > rated.parallel
+
+
+def test_binding_c_rate_changes_the_pick():
+    cells = class_cells(HIGH_DRAIN)
+    picks = {rate: lightest_pack(cells, 12, POWER_LIMITED_WH * WH_TO_J, POWER_LIMITED_W,
+                                 DesignAssumptions(liion_max_c_rate=rate))[1].name for rate in (3.0, 30.0)}
+    assert picks[3.0] != picks[30.0]
+
+
+# ------------------------------------------------------------------ ruling K-7: the matcher's pack keeps the reserve
+
+_OBJECTIVE = re.compile(r"for ([0-9.]+) Wh of mission energy")
+_PACK_ESTIMATE = re.compile(r"pack estimate .*: ([0-9.]+) Wh, [0-9.]+ kg, for ([0-9.]+) Wh with the reserve")
+
+
+@pytest.mark.parametrize("case", ["g1", "g2"])
+def test_matcher_pack_estimate_holds_the_mission_energy_with_the_reserve(case):
+    sizing, _ = sized_and_matched(CASES[case])
+    notes: str = " | ".join(sizing.propulsion_match.notes)
+    mission_wh = float(_OBJECTIVE.search(notes).group(1))
+    capacity_wh, needed_wh = (float(g) for g in _PACK_ESTIMATE.search(notes).groups())
+    assert needed_wh == pytest.approx(mission_wh / (1.0 - sizing.energy_reserve_fraction), abs=0.1)
+    assert capacity_wh >= needed_wh - 0.5  # whole Wh in the note
+
+
+# ------------------------------------------------------------------ minor 5: a booked cell other than the matched one
+
+
+@pytest.mark.parametrize("case", sorted(CASES))
+def test_a_booked_cell_other_than_the_matched_one_is_noted(case):
+    sizing, _ = sized_and_matched(CASES[case])
+    differs: bool = sizing.battery_cell_name != sizing.propulsion_match.cell_name
+    assert differs == any("differs from the matched cell" in note for note in sizing.sizing_notes)

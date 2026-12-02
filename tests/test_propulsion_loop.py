@@ -337,7 +337,8 @@ def test_component_needs_carry_the_matched_names(g1: SizingOutput) -> None:
     needs = component_needs(g1, G1_ELECTRIC_FW)
     assert (needs.cruise_motor_name, needs.cruise_propeller_name, needs.cruise_esc_name) == (
         match.cruise_motor, match.cruise_propeller, match.cruise_esc)
-    assert (needs.cell_name, needs.battery_series) == (match.cell_name, match.series)
+    # Step 1 re-pick (spec §5.1): the BOM builds the pack sizing booked (its cell may differ, the series never does)
+    assert (needs.cell_name, needs.battery_series) == (g1.battery_cell_name, match.series)
 
 
 def test_select_bom_returns_the_matched_parts(g1: SizingOutput, tmp_path: Path) -> None:
@@ -347,7 +348,8 @@ def test_select_bom_returns_the_matched_parts(g1: SizingOutput, tmp_path: Path) 
 
     assert (bom.cruise_motor.name, bom.cruise_propeller.name) == (match.cruise_motor, match.cruise_propeller)
     assert bom.cruise_esc is not None and bom.cruise_esc.name == match.cruise_esc
-    assert (bom.battery.cell_name, bom.battery.series) == (match.cell_name, match.series)
+    # Step 1 re-pick (spec §5.1): the BOM pack is the pack sizing booked (same series as the match)
+    assert (bom.battery.name, bom.battery.series) == (g1.battery_pack_name, match.series)
     assert bom.battery.capacity_j >= g1.battery_energy_j
     assert bom.vtol_motor is None and bom.vtol_esc is None
 
