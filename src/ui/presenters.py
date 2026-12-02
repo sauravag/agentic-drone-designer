@@ -11,14 +11,17 @@ from typing import Any, Final, Optional
 from pydantic import ValidationError
 
 from src.schemas.assumptions import DesignAssumptions
+from src.schemas.avionics_catalog import PRICE_NOT_FOUND
+from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.propulsion import OperatingPoint, PropulsionMatch
+from src.schemas.electrical_files import ELECTRICAL_DOWNLOADS, ELECTRICAL_SUBDIR
 from src.schemas.kit_files import KIT_DOWNLOADS, KIT_SUBDIR, SHEET_GLOB, SHEETS_DIR, stock_slug
 from src.schemas.payload_catalog import payload_display_name
-from src.schemas.requirements import (ARK_JETSON_PAB, CUBE_ORANGE_PLUS, HAND_LAUNCH_DEFAULTS,
-                                      HAND_LAUNCH_MTOW_CEILING_KG, LAYOUT_LABELS, MAX_HAND_LAUNCH_STALL_CAP_MS,
-                                      OperationalRequirements)
+from src.schemas.requirements import (ARK_JETSON_PAB, CUBE_ORANGE_PLUS, GROUND_ANTENNA_MAX_M, GROUND_ANTENNA_MIN_M,
+                                      HAND_LAUNCH_DEFAULTS, HAND_LAUNCH_MTOW_CEILING_KG, LAYOUT_LABELS,
+                                      MAX_HAND_LAUNCH_STALL_CAP_MS, OperationalRequirements)
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, PlantCaseResult, SizingOutput
 from src.tools.flight_control.runtime import MAX_OVERSHOOT, MAX_SETTLING_S, MAX_TRANSITION_ALT_LOSS_M
 from src.tools.sizing.topology import EXPERIMENTAL_GROUP_NOTE, is_experimental_group
@@ -35,6 +38,8 @@ FIELD_LABELS: Final[dict[str, str]] = {
     "payload_power_w": "Payload power (W)",
     "endurance_hours": "Endurance (h)",
     "combat_radius_km": "Combat radius (km)",
+    "ground_antenna_height_m": "Ground antenna height (m)",
+    "airspeed_sensor_fitted": "Airspeed sensor fitted",
     "cruise_speed_ms": "Cruise speed (m/s)",
     "service_ceiling_m": "Service ceiling (m)",
     "max_stall_speed_ms": "Max stall speed at take-off (m/s)",
@@ -62,7 +67,8 @@ NUMBER_FIELDS: Final[dict[str, tuple[tuple[str, float, float, float, str], ...]]
     # Payload formats keep every catalogue value exact (0.5335 kg, 3.5 W): the box rounds what it holds.
     "Payload": (("payload_mass_kg", 0.01, 200.0, 0.1, "%.4f"), ("payload_power_w", 0.0, 5000.0, 5.0, "%.1f")),
     "Mission": (("endurance_hours", 0.2, 48.0, 0.5, "%.1f"), ("combat_radius_km", 1.5, 1000.0, 5.0, "%.0f"),
-                ("cruise_speed_ms", 8.5, 120.0, 1.0, "%.1f"), ("design_wind_ms", 0.0, 40.0, 1.0, "%.1f")),
+                ("cruise_speed_ms", 8.5, 120.0, 1.0, "%.1f"), ("design_wind_ms", 0.0, 40.0, 1.0, "%.1f"),
+                ("ground_antenna_height_m", GROUND_ANTENNA_MIN_M, GROUND_ANTENNA_MAX_M, 0.5, "%.1f")),
     "Envelope": (("service_ceiling_m", 150.0, 10000.0, 100.0, "%.0f"), ("max_stall_speed_ms", 5.5, 45.0, 0.5, "%.1f"),
                  ("takeoff_altitude_m", 0.0, 5000.0, 100.0, "%.0f"),
                  ("isa_temperature_offset_c", -40.0, 40.0, 1.0, "%.0f")),
@@ -71,11 +77,27 @@ NUMBER_FIELDS: Final[dict[str, tuple[tuple[str, float, float, float, str], ...]]
                     ("hand_launch_max_stall_speed_ms", 4.0, MAX_HAND_LAUNCH_STALL_CAP_MS, 0.1, "%.2f")),
 }
 HAND_LIMIT_FORM_TOLERANCE: Final[float] = 0.005  # a typed 8.33 is the default 8.3333 (the box shows two decimals)
-DOWNLOAD_SUFFIXES: Final[frozenset[str]] = frozenset({".json", ".step", ".vsp3", ".param", ".md", ".pdf", ".xml"})
+DOWNLOAD_SUFFIXES: Final[frozenset[str]] = frozenset({".json", ".step", ".vsp3", ".param", ".md", ".pdf", ".xml", ".lua"})
 SHEET_STEM_NUMBER: Final[re.Pattern[str]] = re.compile(r"-\d+$")
 SECONDS_PER_MINUTE: Final[float] = 60.0
 WORST_PLANT_LABEL: Final[str] = ", worst plant"  # suffix for step rows that hold the worst over the plants
-IN_AVIONICS_ALLOWANCE: Final[str] = "in avionics allowance"
+# BOM row label -> the avionics role whose named estimate (ruling R3) a part without a published draw counts at.
+AVIONICS_ROLES: Final[dict[str, str]] = {"Flight controller": "flight_controller", "GPS": "gps",
+                                         "Airspeed sensor": "airspeed", "Power module": "power_module",
+                                         "RC receiver": "receiver", "Datalink (air unit)": "telemetry"}
+# BOM row label -> SelectedBOM field of the named avionics (rows follow the flight controller and companion).
+NAMED_AVIONICS_FIELDS: Final[tuple[tuple[str, str], ...]] = (
+    ("GPS", "gps"), ("Airspeed sensor", "airspeed_sensor"), ("Power module", "power_module"),
+    ("RC receiver", "rc_receiver"), ("Datalink (air unit)", "telemetry_link"))
+NO_POWER_FIGURE: Final[str] = "not published"  # a part without a draw and without a named estimate
+
+
+def estimate_power_text(role: str) -> str:
+    """The power column for a part without a published draw: its role's estimate, labelled (none named: says so)."""
+    return f"{POWER_ESTIMATE_W[role]:g} ({ESTIMATE_LABEL})" if role in POWER_ESTIMATE_W else NO_POWER_FIGURE
+
+
+FC_POWER_ESTIMATE_TEXT: Final[str] = estimate_power_text("flight_controller")
 PAYLOAD_CAPTION: Final[str] = ("Masses and powers are datasheet values (typical power). NextVision masses are "
                                 "probably the bare camera, so add your mount if it's separate.")
 NO_PRICE: Final[str] = "—"  # generic and Custom payload rows have no reference price
@@ -194,9 +216,11 @@ def bom_rows(bom: SelectedBOM) -> list[dict[str, Any]]:
          "Mass (kg)": round(qty * part.mass_kg, 3), "Power (W)": None, "Ref. price": _part_price(label, part)}
         for label, part, qty in parts if part is not None
     ]
-    rows += [_avionics_row(label, part) for label, part in
-             (("Flight controller", bom.flight_controller), ("Companion computer", bom.companion_computer))
-             if part is not None]
+    avionics: list[tuple[str, Any]] = [("Flight controller", bom.flight_controller),
+                                       ("Companion computer", bom.companion_computer),
+                                       *((label, getattr(bom, name)) for label, name in NAMED_AVIONICS_FIELDS)]
+    legacy: bool = bom.gps is None  # sized before named avionics: the 10 W allowance carried their power (M9)
+    rows += [_avionics_row(label, part, legacy) for label, part in avionics if part is not None]
     rows.append({"Part": "Total", "Item": "", "Qty": None, "Unit mass (kg)": None,
                  "Mass (kg)": round(bom.total_hardware_mass_kg, 3), "Power (W)": None, "Ref. price": ""})
     return rows
@@ -229,11 +253,19 @@ def _part_price(label: str, part: Any) -> str:
     return (part.reference_price_usd or NO_PRICE) if label == "Payload" else ""
 
 
-def _avionics_row(label: str, part: Any) -> dict[str, Any]:
-    # Text throughout the column ("in avionics allowance" or "25"), so Streamlit's Arrow table has one type.
-    power: str = IN_AVIONICS_ALLOWANCE if part.power_w is None else f"{part.power_w:g}"
+LEGACY_ALLOWANCE_TEXT: Final[str] = "in the avionics allowance (record sized before named avionics)"
+
+
+def _avionics_row(label: str, part: Any, legacy: bool = False) -> dict[str, Any]:
+    """One avionics row. Text throughout the power column (the estimate text or "25"), so Streamlit's Arrow table has
+    one type; a record sized before named avionics shows its allowance, not today's per-part estimate (M9)."""
+    if part.power_w is not None:
+        power: str = f"{part.power_w:g}"
+    else:
+        power = LEGACY_ALLOWANCE_TEXT if legacy else estimate_power_text(AVIONICS_ROLES[label])
     return {"Part": label, "Item": part.name, "Qty": 1, "Unit mass (kg)": round(part.mass_kg, 3),
-            "Mass (kg)": round(part.mass_kg, 3), "Power (W)": power, "Ref. price": part.reference_price_usd}
+            "Mass (kg)": round(part.mass_kg, 3), "Power (W)": power,
+            "Ref. price": part.reference_price_usd or PRICE_NOT_FOUND}
 
 
 def aero_rows(aero: AeroStabilityOutput) -> list[dict[str, str]]:
@@ -350,11 +382,18 @@ def _kit_files(kit: Path) -> list[Path]:
     return files
 
 
+def _electrical_files(folder: Path) -> list[Path]:
+    """The connection table from the `electrical` folder (a regular file only, never through a symlink)."""
+    if not _real_folder(folder):
+        return []
+    return [p for p in (folder / name for name in ELECTRICAL_DOWNLOADS) if _is_plain_file_in(p, folder.resolve())]
+
+
 def downloadable_files(out_dir: Path) -> list[Path]:
-    """Regular artifact files directly inside the run folder (no symlinks, no sub-folders), then the kit's build
-    sheet, parts list and DXF sheets from its `kit` folder."""
+    """Regular artifact files directly inside the run folder (no symlinks, no sub-folders), then the connection table
+    from its `electrical` folder and the kit's build sheet, parts list and DXF sheets from its `kit` folder."""
     root: Path = out_dir.resolve()
     if not root.is_dir():  # run folder deleted while the result is still on screen
         return []
     files = sorted(p for p in root.iterdir() if p.suffix in DOWNLOAD_SUFFIXES and _is_plain_file_in(p, root))
-    return [*files, *_kit_files(root / KIT_SUBDIR)]
+    return [*files, *_electrical_files(root / ELECTRICAL_SUBDIR), *_kit_files(root / KIT_SUBDIR)]

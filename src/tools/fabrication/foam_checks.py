@@ -64,6 +64,7 @@ SECTION_LIFT_SLOPE_PER_RAD: Final[float] = 2.0 * math.pi  # thin-airfoil section
 TAIL_MAX_DEFLECTION_RAD: Final[dict[str, float]] = {"elevator": ELEVATOR_MAX_RAD, "rudder": RUDDER_MAX_RAD,
                                                     "ruddervator": RUDDERVATOR_MAX_RAD}
 DEFAULT_TAIL_DEFLECTION_RAD: Final[float] = max(TAIL_MAX_DEFLECTION_RAD.values())  # an unlisted control: the largest
+BREAK_OFFSET_M: Final[float] = 1e-6  # past FIT_EPS_M, so the outboard member is the one read at a step
 STATION_SAMPLES: Final[int] = 200  # crush: stations sampled per segment (ends included); bond: midpoint strips
 PA_PER_MPA: Final[float] = 1e6
 CM3_PER_M3: Final[float] = 1e6
@@ -102,6 +103,7 @@ class PanelLoad:
     lift_per_span: SpanFunction
     torque_per_span: SpanFunction
     member_od: SpanFunction
+    member_breaks: tuple[float, ...] = ()  # stations where the spar member steps down (its OD drops outboard)
 
 
 @dataclass(frozen=True)
@@ -131,6 +133,8 @@ def panel_crush_check(panel: PanelLoad, settings: FabricationSettings) -> FoamCh
     """SF x w(s) / d(s) at the segment's worst station against the panel crush allowable."""
     s0, s1 = panel.ends
     stations = [s0 + (s1 - s0) * k / STATION_SAMPLES for k in range(STATION_SAMPLES + 1)]
+    # The peak sits just outboard of a member step (smaller OD), which uniform samples can miss.
+    stations += [b + BREAK_OFFSET_M for b in panel.member_breaks if s0 <= b + BREAK_OFFSET_M <= s1]
     value, at = max((settings.safety_factor * panel.lift_per_span(s) / panel.member_od(s), s) for s in stations)
     return FoamCheck(panel.part, "foam crush at the spar channel", value, settings.epp_panel_crush_allow_pa,
                      f" at {panel.station} = {at:.2f} m")
@@ -210,7 +214,8 @@ def wing_panel_loads(sizing: SizingOutput, layout: AircraftLayout, spar: SparPla
     def member_od(y_m: float) -> float:
         return spar_member_at(spar, y_m).od_m
     spans = panel_spans(wing_panel_start_m(spar, settings), wing.semi_span_m, settings.epp_max_panel_length_m)
-    return [PanelLoad(f"EPP wing panel FP-{WING_PANEL_NAME}{k + 1}", "y", ends, lift, torque, member_od)
+    breaks = tuple(seg.y_end_m for seg in spar.segments[:-1])
+    return [PanelLoad(f"EPP wing panel FP-{WING_PANEL_NAME}{k + 1}", "y", ends, lift, torque, member_od, breaks)
             for k, ends in enumerate(spans)]
 
 
@@ -227,7 +232,8 @@ def _tail_surface_loads(sizing: SizingOutput, layout: AircraftLayout, surface: P
     torque = _with_lift_offset(moment, lift, plan.chord_at)
     spans = panel_spans(panel_start_m(layout, surface, settings), plan.semi_span_m, settings.epp_max_panel_length_m)
     name = panels[0][1]
-    return [PanelLoad(f"EPP tail panel FP-{name}{k + 1}", "s", ends, lift, torque, member_od_along(members))
+    breaks = tuple(seg.y_end_m for seg in members[:-1])
+    return [PanelLoad(f"EPP tail panel FP-{name}{k + 1}", "s", ends, lift, torque, member_od_along(members), breaks)
             for k, ends in enumerate(spans)]
 
 

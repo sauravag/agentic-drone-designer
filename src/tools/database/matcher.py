@@ -15,6 +15,7 @@ from typing import Callable, Final, Optional, TypeVar
 from pydantic import BaseModel
 
 from src.schemas.components import (
+    AirspeedSensor,
     Battery,
     Cell,
     CompanionComputer,
@@ -22,11 +23,15 @@ from src.schemas.components import (
     ComponentNeeds,
     Esc,
     FlightController,
+    GpsUnit,
     IceGenerator,
     Payload,
+    PowerModule,
     Propeller,
+    RcReceiver,
     SelectedBOM,
     SensorType,
+    TelemetryLink,
     VtolMotor,
 )
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
@@ -48,6 +53,10 @@ AVIONICS_REFERENCE: Final[dict[str, tuple[str, str]]] = {
                      "≈ $1,750–2,600 (carrier $800, ARKV6X $400, Orin NX 16 GB $599 1KU–$1,400 retail)"),
     COMPANION: ("NVIDIA Jetson Orin NX + carrier + heatsink", "≈ $1,000–1,400 (Orin NX 16 GB retail) + carrier"),
 }
+
+# ARKV6X flight controller: 5 V, 500 mA (300 mA system + 200 mA IMU heater), docs.px4.io/main/en/flight_controller/
+# ark_v6x (retrieved 2026-12-01); the ARK stack's power line adds it to the Jetson's.
+ARKV6X_POWER_W: Final[float] = 5.0 * 0.5
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -175,15 +184,23 @@ def payload_part(db_path: Path, needs: ComponentNeeds) -> Payload:
 def avionics_parts(
     needs: ComponentNeeds, assumptions: DesignAssumptions
 ) -> tuple[FlightController, Optional[CompanionComputer]]:
-    """The chosen flight-controller stack and (Cube only) the separate Jetson, from the design assumptions.
-    The Cube's own power sits inside the shared avionics allowance; the ARK line carries the Jetson's power."""
-    if needs.flight_controller == ARK_JETSON_PAB:
+    """The flight-controller stack the needs ask for (`flight_controller_stack`)."""
+    return flight_controller_stack(needs.flight_controller, needs.companion_computer, assumptions)
+
+
+def flight_controller_stack(
+    flight_controller: str, companion_computer: bool, assumptions: DesignAssumptions
+) -> tuple[FlightController, Optional[CompanionComputer]]:
+    """The chosen flight-controller stack and (Cube only) the separate Jetson, from the design assumptions. The Cube
+    publishes no draw (power None: the avionics budget counts a flagged estimate); the ARK line carries the Jetson's
+    plus the ARKV6X's published draw."""
+    if flight_controller == ARK_JETSON_PAB:
         name, price = AVIONICS_REFERENCE[ARK_JETSON_PAB]
         return FlightController(name=name, mass_kg=assumptions.ark_pab_stack_mass_kg,
-                                power_w=assumptions.jetson_power_w, reference_price_usd=price), None
+                                power_w=assumptions.jetson_power_w + ARKV6X_POWER_W, reference_price_usd=price), None
     name, price = AVIONICS_REFERENCE[CUBE_ORANGE_PLUS]
     cube = FlightController(name=name, mass_kg=assumptions.cube_orange_plus_mass_kg, reference_price_usd=price)
-    if not needs.companion_computer:
+    if not companion_computer:
         return cube, None
     name, price = AVIONICS_REFERENCE[COMPANION]
     return cube, CompanionComputer(name=name, mass_kg=assumptions.companion_computer_mass_kg,
@@ -229,12 +246,29 @@ def _battery_and_generator(db_path: Path, needs: ComponentNeeds,
     return battery, match_ice_generator(db_path, needs.generator_power_w, bus_window_v(cell, series))
 
 
+# ComponentNeeds name field -> (SelectedBOM field, catalogue table, part schema) of each named avionics part.
+NAMED_AVIONICS: Final[tuple[tuple[str, str, str, type[BaseModel]], ...]] = (
+    ("gps_name", "gps", "gps_units", GpsUnit),
+    ("airspeed_sensor_name", "airspeed_sensor", "airspeed_sensors", AirspeedSensor),
+    ("power_module_name", "power_module", "power_modules", PowerModule),
+    ("rc_receiver_name", "rc_receiver", "rc_receivers", RcReceiver),
+    ("telemetry_link_name", "telemetry_link", "telemetry_links", TelemetryLink),
+)
+
+
+def _named_avionics(db_path: Path, needs: ComponentNeeds) -> dict[str, object]:
+    """The named avionics sizing chose, by name (absent names - older records, no airspeed sensor - stay None)."""
+    parts: dict[str, object] = {field: part_by_name(db_path, table, str(getattr(needs, name)), model)
+                                for name, field, table, model in NAMED_AVIONICS if getattr(needs, name) is not None}
+    return {**parts, "avionics_notes": needs.avionics_notes}
+
+
 def select_bom(
     db_path: Path, needs: ComponentNeeds, assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS
 ) -> SelectedBOM:
     """The BOM of a matched design: the propulsion set by name, the pack from the matched cell x series, the genset
-    inside the bus window (hybrids), the payload and avionics. VTOL rotors and the genset appear only when the
-    sizing engine asked for them."""
+    inside the bus window (hybrids), the payload, the flight-controller stack and the named avionics sizing chose.
+    VTOL rotors and the genset appear only when the sizing engine asked for them."""
     _require_matched(needs)
     battery, generator = _battery_and_generator(db_path, needs, assumptions)
     flight_controller, companion = avionics_parts(needs, assumptions)
@@ -249,6 +283,7 @@ def select_bom(
         flight_controller=flight_controller,
         companion_computer=companion,
         **_lift_parts(db_path, needs),
+        **_named_avionics(db_path, needs),
     )
 
 

@@ -12,9 +12,9 @@ from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import PhaseResult
 from src.tools.sizing.aero_model import AirfoilPolar, air_properties
 from src.tools.sizing.layouts import LayoutSpec
-from src.tools.sizing.mass_model import Geometry
+from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION, GENSET_W_PER_KG, MATCH_MARGIN, Geometry
 from src.tools.sizing.topology import Airframe
-from src.units import G0, WH_TO_J
+from src.units import G0, KWH_TO_J, WH_TO_J
 
 CLIMB_RATE_MS: Final[float] = 2.5
 VTOL_PHASE_S: Final[float] = 60.0
@@ -117,9 +117,9 @@ def disk_loading_n_m2(mtow_kg: float) -> float:
     return min(max(60.0 * mtow_kg**0.35, 80.0), 600.0)
 
 
-def hotel_power_w(req: OperationalRequirements, mtow_kg: float, assumptions: DesignAssumptions) -> float:
-    """Payload + avionics (incl. a fitted Jetson), drawn for the whole flight."""
-    return req.payload_power_w + assumptions.avionics_power_w(mtow_kg, req.jetson_fitted)
+def hotel_power_w(req: OperationalRequirements, avionics_power_w: float) -> float:
+    """Payload + the named avionics' draw (`AvionicsSet.power_w`, incl. a fitted Jetson), for the whole flight."""
+    return req.payload_power_w + avionics_power_w
 
 
 def forward_power_w(
@@ -158,6 +158,38 @@ def loiter_speed(weight_n: float, aero: AeroState, cl_max: float) -> float:
 # ------------------------------------------------------------ mission ---
 
 
+def climb_duration_s(req: OperationalRequirements) -> float:
+    """The climb from the take-off site to the service ceiling at CLIMB_RATE_MS."""
+    return (req.service_ceiling_m - req.takeoff_altitude_m) / CLIMB_RATE_MS
+
+
+def transit_duration_s(req: OperationalRequirements) -> float:
+    """One transit leg (ingress or egress), flown into the design wind both ways."""
+    return req.combat_radius_m / (req.cruise_speed_ms - req.design_wind_ms)
+
+
+def mission_duration_s(req: OperationalRequirements, airframe: Airframe) -> float:
+    """The phase plan's total time (`phase_plan` uses the same durations): climb, both transits, the endurance on
+    station, and the VTOL take-off and landing for a quadplane."""
+    vtol: float = 2.0 * VTOL_PHASE_S if airframe == "quadplane_vtol" else 0.0
+    return climb_duration_s(req) + 2.0 * transit_duration_s(req) + req.endurance_s + vtol
+
+
+def hotel_energy_kg_per_w(req: OperationalRequirements, airframe: Airframe, propulsion: str, reserve: float,
+                          assumptions: DesignAssumptions, chemistry: Chemistry) -> float:
+    """The mass sizing books per watt of whole-flight hotel load (what a powered part's draw costs; ruling T3-9):
+    electric - the pack energy over the mission kept above `reserve` (`electric_storage`); series hybrid - the fuel
+    the generator burns for it with the fuel reserve and the fuel system (`hybrid_storage`, mass_model), plus the
+    genset grown by GENERATOR_MARGIN for the extra load. Second-order effects (fuel burn lightening the aircraft, the
+    buffer pack's hover deficit) are left out."""
+    duration: float = mission_duration_s(req, airframe)
+    if propulsion != "series_hybrid":
+        return duration / ((1.0 - reserve) * assumptions.specific_energy_wh_kg(chemistry) * WH_TO_J)
+    fuel_kg_per_w: float = duration * assumptions.bsfc_kg_per_kwh / KWH_TO_J
+    genset_kg_per_w: float = MATCH_MARGIN * GENERATOR_MARGIN / GENSET_W_PER_KG
+    return fuel_kg_per_w * (1.0 + reserve) * (1.0 + FUEL_SYSTEM_FRACTION) + genset_kg_per_w
+
+
 def phase_plan(
     req: OperationalRequirements, airframe: Airframe, polar: AirfoilPolar, aero: AeroState, mtow_kg: float
 ) -> tuple[PhaseSpec, ...]:
@@ -167,11 +199,11 @@ def phase_plan(
     # Best rate of climb for a prop aircraft ~ minimum-power CL = sqrt(3*CD0/k).
     v_climb: float = max(speed_for_cl(weight, rho_climb, aero, math.sqrt(3.0 * aero.cd0 / aero.k)),
                          _min_speed(weight, rho_climb, aero, polar.cl_max_3d))
-    transit_s: float = req.combat_radius_m / (req.cruise_speed_ms - req.design_wind_ms)  # headwind both ways
+    transit_s: float = transit_duration_s(req)  # headwind both ways
     climb_alt: float = req.takeoff_altitude_m + climb_height_m / 2.0
     ceiling: float = req.service_ceiling_m
     plan: list[PhaseSpec] = [
-        PhaseSpec("Climb", climb_height_m / CLIMB_RATE_MS, False, v_climb, rho_climb, CLIMB_RATE_MS, climb_alt),
+        PhaseSpec("Climb", climb_duration_s(req), False, v_climb, rho_climb, CLIMB_RATE_MS, climb_alt),
         PhaseSpec("Ingress", transit_s, False, req.cruise_speed_ms, aero.rho_cruise, altitude_m=ceiling),
         PhaseSpec("Loiter", req.endurance_s, False, loiter_speed(weight, aero, polar.cl_max_3d), aero.rho_cruise,
                   altitude_m=ceiling),

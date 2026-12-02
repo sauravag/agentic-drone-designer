@@ -22,7 +22,7 @@ from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Callable, Final, Mapping, Optional, Sequence
+from typing import Any, Callable, Final, Mapping, NoReturn, Optional, Sequence
 
 from pymavlink import mavutil
 
@@ -31,6 +31,7 @@ from src.schemas.components import SelectedBOM
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import (AeroStabilityOutput, CADArtifacts, FCSArtifacts, PlantCaseResult,
                                SizingOutput)
+from src.tools.electrical.rc_loss_script import SCRIPT_FILE, render_rc_loss_script
 from src.tools.flight_control import param_generator as pg
 from src.tools.flight_control.flight_model import FlightModel, build_flight_model
 from src.tools.flight_control.flight_test import (PITCH_STEP_DEG, STEP_HOLD_S, FlightLog, SitlPilot,
@@ -295,13 +296,20 @@ def _case_results(result: AttemptResult) -> tuple[PlantCaseResult, ...]:
     return tuple(PlantCaseResult(case=c.case, error=c.result.error, **metrics(c.result)) for c in result.cases)
 
 
-def _param_header(req: OperationalRequirements, result: AttemptResult) -> str:
+def _write_rc_loss_script(out_dir: Path, is_quadplane: bool) -> Path:
+    """The RC-loss return script beside ardupilot.param (every design; RTL only for a fixed-wing one)."""
+    path: Path = out_dir / SCRIPT_FILE
+    path.write_text(render_rc_loss_script(is_quadplane), encoding="utf-8")
+    return path
+
+
+def _param_header(req: OperationalRequirements, result: AttemptResult, notes: tuple[str, ...] = ()) -> str:
     nominal_crashed: bool = any(c.case == NOMINAL_CASE and c.result.error for c in result.cases) or (
         not result.cases and result.error is not None)
     status: str = "PASSED" if result.passed else "FAILED (unverified)" if nominal_crashed else "FAILED"
     return (f"ISR-Forge ArduPilot Plane 4.7 parameters for '{req.mission_name}'\n"
             f"SITL doublet test {status} at rate-gain scale {result.gain_scale:.3f}, "
-            f"worst case: {result.governing_case}")
+            f"worst case: {result.governing_case}" + "".join(f"\nBuilder: {note}" for note in notes))
 
 
 def next_gain_scale(result: AttemptResult, scale: float, last_direction: int) -> Optional[tuple[float, int]]:
@@ -344,6 +352,16 @@ def fcs_flight_model(req: OperationalRequirements, sizing: SizingOutput, bom: Se
                               pusher_installation_factor=assumptions.pusher_efficiency_factor)
 
 
+def _fail_unflown(req: OperationalRequirements, attempts: list[AttemptResult], params: pg.ParamSet,
+                  notes: tuple[str, ...], out_dir: Path, is_quadplane: bool) -> NoReturn:
+    """No nominal flight completed: still leave the generated (unverified) parameters, the script and the attempt
+    log behind, then refuse."""
+    (out_dir / REPORT_FILE).write_text(json.dumps(_report(attempts, None, params, None), indent=2))
+    pg.write_param_file(params, out_dir / PARAM_FILE, header=_param_header(req, attempts[-1], notes))
+    _write_rc_loss_script(out_dir, is_quadplane)
+    raise SitlValidationError(f"no nominal SITL flight completed: {attempts[-1].error}")
+
+
 def generate_and_verify_fcs(req: OperationalRequirements, sizing: SizingOutput, bom: SelectedBOM,
                             aero: AeroStabilityOutput, cad: CADArtifacts, out_dir: Path,
                             assumptions: DesignAssumptions, config: SitlConfig = SitlConfig(),
@@ -356,6 +374,7 @@ def generate_and_verify_fcs(req: OperationalRequirements, sizing: SizingOutput, 
     if not sitl_available(config.binary):
         raise SitlUnavailableError(f"{config.binary} not found: run inside the ISR-Forge Docker image")
     model: FlightModel = fcs_flight_model(req, sizing, bom, aero, cad, assumptions)
+    notes: tuple[str, ...] = pg.hardware_notes(sizing)
     attempts: list[AttemptResult] = []
     band: StaticMarginBand = layouts.static_margin_band(sizing.airframe_layout)
     flown: list[FlownAttempt] = []
@@ -375,16 +394,16 @@ def generate_and_verify_fcs(req: OperationalRequirements, sizing: SizingOutput, 
             break
         scale, direction = step
     report_path: Path = out_dir / REPORT_FILE
-    if not flown:  # still leave the generated (unverified) parameters and the attempt log behind
-        report_path.write_text(json.dumps(_report(attempts, None, params, None), indent=2))
-        pg.write_param_file(params, out_dir / PARAM_FILE, header=_param_header(req, attempts[-1]))
-        raise SitlValidationError(f"no nominal SITL flight completed: {attempts[-1].error}")
+    if not flown:
+        _fail_unflown(req, attempts, params, notes, out_dir, model.is_quadplane)
     best, best_log, best_params, best_number = _shipped_attempt(flown)
     report_path.write_text(json.dumps(_report(attempts, best_log, best_params, best_number), indent=2))
-    param_path: Path = pg.write_param_file(best_params, out_dir / PARAM_FILE, header=_param_header(req, best))
+    param_path: Path = pg.write_param_file(best_params, out_dir / PARAM_FILE, header=_param_header(req, best, notes))
+    script_path: Path = _write_rc_loss_script(out_dir, model.is_quadplane)
     if best.roll is None or best.pitch is None:  # score() always sets both; guard against future changes
         raise SitlValidationError("a scored SITL attempt is missing its step responses")
-    return FCSArtifacts(param_path=str(param_path), sitl_report_path=str(report_path), passed=best.passed,
+    return FCSArtifacts(param_path=str(param_path), sitl_report_path=str(report_path),
+                        rc_loss_script_path=str(script_path), passed=best.passed,
                         roll_overshoot=best.roll.overshoot, pitch_overshoot=best.pitch.overshoot,
                         roll_settling_s=best.roll.settling_s, pitch_settling_s=best.pitch.settling_s,
                         max_transition_altitude_loss_m=best.transition_alt_loss_m, gain_scale=best.gain_scale,

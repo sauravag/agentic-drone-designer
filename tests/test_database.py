@@ -34,7 +34,12 @@ def db_path(tmp_path_factory: pytest.TempPathFactory) -> Path:
 # ---------------------------------------------------------------- seeding ---
 
 
-@pytest.mark.parametrize("table", list(CATALOG_TABLES))
+# Researched named-product tables (spec 7.1): a handful of real products each, not representative rows.
+RESEARCHED_TABLES: frozenset[str] = frozenset(
+    {"gps_units", "airspeed_sensors", "power_modules", "rc_receivers", "telemetry_links"})
+
+
+@pytest.mark.parametrize("table", [t for t in CATALOG_TABLES if t not in RESEARCHED_TABLES])
 def test_each_table_has_at_least_15_rows(db_path: Path, table: str) -> None:
     with sqlite3.connect(db_path) as conn:
         count: int = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
@@ -68,7 +73,8 @@ def test_all_masses_and_lengths_are_si(db_path: Path) -> None:
         for item in load_catalog(db_path, table):
             assert 0 < item.mass_kg <= 200.0, f"{table}:{item.name}"
             for field, value in item.model_dump().items():
-                if field.endswith("_m"):
+                researched_none = table in RESEARCHED_TABLES and value is None  # None = not documented
+                if field.endswith("_m") and not researched_none:
                     assert 0 < value < 3.0, f"{table}:{item.name}.{field}={value}"
 
 

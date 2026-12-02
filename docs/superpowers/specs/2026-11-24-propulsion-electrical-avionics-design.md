@@ -159,6 +159,11 @@ avionics mass changes tangled) were rejected.
 - Selection rules: power module rated for the charged pack voltage and the peak bus current; others the lightest
   that meets the requirement (range, protocol supported by the chosen flight controller).
 
+- User decisions (2026-12-01): no separate compass or barometer (inside the Cube Orange+ and ARK PAB); GPS from
+  CubePilot Here3 / Here4 (or comparable); airspeed sensor optional (requirement field `airspeed_sensor_fitted`,
+  default True — the user's decision; not fitted → no sensor, `ARSPD_USE 0`); datalinks from Doodle Labs SDRs and the
+  DTC Codan BluSDR family, or comparable.
+
 ### 7.2 Radio links (user: by range)
 - Telemetry/datalink: rated range ≥ `LINK_RANGE_MARGIN` (1.25, controller's call) x combat radius.
 - Radio horizon: `d = 4.12 x (sqrt(h_ground) + sqrt(h_aircraft))` km (4/3 earth, heights in m), with an editable

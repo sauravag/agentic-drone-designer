@@ -7,6 +7,7 @@ from typing import Annotated, Final, Literal, Optional, TypedDict
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.schemas.assumptions import DesignAssumptions
+from src.schemas.avionics_set import AvionicsSet
 from src.schemas.changes import ChangeSet
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import FabricationSettings
@@ -113,8 +114,16 @@ class SizingOutput(_Frozen):
     rotor_diameter_m: NonNegative
     energy_reserve_fraction: NonNegative  # electric: SoC reserve; hybrid: reserve fuel fraction
     phases: tuple[PhaseResult, ...]
-    avionics_mass_kg: Positive  # what sizing used: shared allowance + flight-controller stack (+ Jetson)
-    avionics_power_w: Positive  # whole-flight avionics draw incl. a fitted Jetson (excludes payload)
+    avionics_mass_kg: Positive  # what sizing used: the named avionics (records before them: the old allowance)
+    avionics_power_w: Positive  # whole-flight avionics draw for energy (typical datalink draw where published;
+    # incl. a fitted Jetson; excludes payload). The maximum draw is `avionics_set.power_w`.
+    # The named avionics and the geometric wiring estimate sizing booked (rulings A1, A2); None in older records.
+    avionics_set: Optional[AvionicsSet] = None
+    estimated_wiring_kg: Optional[NonNegative] = None
+    # Of `estimated_wiring_kg`, the builder-supplied regulators' mass estimate, and one readable line per regulated
+    # rail (ruling F-1); None / () in older records.
+    estimated_regulator_kg: Optional[NonNegative] = None
+    regulated_rails: tuple[str, ...] = ()
     # The matched propulsion set the design was sized with (spec 6.5); None in records that predate matching.
     propulsion_match: Optional[PropulsionMatch] = None
     # The wing's construction and what the kit, VSPAERO and SITL need from the requirements (they see only this
@@ -198,6 +207,16 @@ class CADArtifacts(_Frozen):
     build_sheet_path: Optional[str] = None
     kit_mass_kg: Optional[NonNegative] = None  # packed kit mass (tubes, overwrap, covering, glue); None without a kit
     kit_warning: Optional[str] = None  # why there is no kit, or why its files or solids could not be written
+    # The connection table (electrical/connections.csv, written for every packed design with routed wiring, kit or
+    # not) and the routed wiring mass the packer booked (ruling A2; sizing's estimate is SizingOutput's). None in
+    # records saved before them and for designs without named avionics or a matched set.
+    connections_path: Optional[str] = None
+    routed_wiring_kg: Optional[NonNegative] = None
+    routed_regulator_kg: Optional[NonNegative] = None  # of `routed_wiring_kg`, the regulators' estimate (ruling F-1)
+    # The pod as built (the packed layout's; the kit may grow it past sizing's analytic pod, ruling T4-4): the as-built
+    # mass and the OML aerodynamics book it, sizing books its own. None in records saved before it.
+    fuselage_diameter_m: Optional[Positive] = None
+    fuselage_length_m: Optional[Positive] = None
     # Cruise-propeller hub of the packed layout (structural axes). None in records saved before it existed: those are
     # all nose tractors with the hub at the origin.
     propeller_x_m: Optional[Finite] = None
@@ -222,6 +241,7 @@ class PlantCaseResult(_Frozen):
 class FCSArtifacts(_Frozen):
     param_path: str
     sitl_report_path: str
+    rc_loss_script_path: Optional[str] = None  # None: a record written before the RC-loss script existed
     passed: bool
     roll_overshoot: NonNegative  # fraction, 0.2 == 20 %; worst over the plants that completed a flight
     pitch_overshoot: NonNegative

@@ -18,7 +18,10 @@ from typing import Final, Optional
 from pydantic import BaseModel
 
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
-from src.schemas.components import Cell, CruiseMotor, Esc, IceGenerator, Payload, Propeller, VtolMotor
+from src.schemas.avionics_catalog import (AIRSPEED_SENSORS, GPS_UNITS, POWER_MODULES, RC_RECEIVERS,
+                                          TELEMETRY_LINKS)
+from src.schemas.components import (AirspeedSensor, Cell, CruiseMotor, Esc, GpsUnit, IceGenerator, Payload,
+                                    PowerModule, Propeller, RcReceiver, TelemetryLink, VtolMotor)
 from src.schemas.payload_catalog import PAYLOADS
 from src.tools.database.catalog_variants import (cruise_motor_rows, esc_rows, generator_rows, propeller_rows,
                                                  vtol_motor_rows)
@@ -30,7 +33,11 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 # 4: cells table, battery cell columns, generator output voltage + regulated voltage variants.
 # 5: the fixed `batteries` pack table is gone: every pack is built from a cell (`packs.build_pack`).
 # 6: motor frames' KV, max current and lift thrust derived from the propulsor model (motor_ratings).
-CATALOG_VERSION: Final[int] = 6
+# 7: researched avionics tables (gps_units, airspeed_sensors, power_modules, rc_receivers, telemetry_links).
+# 8: airspeed_sensors.mass_covers, telemetry_links.typical_power_w (Task 3 fix round 2).
+# 9: telemetry_links.has_serial_port (Task 6 fix round 1: the DTC BluSDR-6 has no serial port).
+# 10: supply_min_v/supply_max_v on telemetry_links and payloads (ruling F-1), power_modules.interface (ruling F-2).
+CATALOG_VERSION: Final[int] = 10
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,
@@ -40,6 +47,11 @@ CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "propellers": Propeller,
     "escs": Esc,
     "payloads": Payload,
+    "gps_units": GpsUnit,
+    "airspeed_sensors": AirspeedSensor,
+    "power_modules": PowerModule,
+    "rc_receivers": RcReceiver,
+    "telemetry_links": TelemetryLink,
 }
 
 MASS_DECIMALS_SCALE: Final[float] = 1_000.0  # pack masses are reported to the gram
@@ -275,6 +287,11 @@ def build_catalog() -> dict[str, list[BaseModel]]:
         "propellers": _propeller_rows(),
         "escs": esc_rows([*cruise_motors, *vtol_motors]),
         "payloads": list(PAYLOADS),
+        "gps_units": list(GPS_UNITS),
+        "airspeed_sensors": list(AIRSPEED_SENSORS),
+        "power_modules": list(POWER_MODULES),
+        "rc_receivers": list(RC_RECEIVERS),
+        "telemetry_links": list(TELEMETRY_LINKS),
     }
 
 

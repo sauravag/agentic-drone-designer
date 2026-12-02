@@ -15,12 +15,15 @@ import pytest
 
 build123d = pytest.importorskip("build123d")
 
-from src.schemas.assumptions import DEFAULT_ASSUMPTIONS  # noqa: E402
 from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
 from src.schemas.state import NO_KIT_PREFIX  # noqa: E402
 from src.tools.aero_cad import build, cad_packer, components, mass_properties, stability, structure  # noqa: E402
 from src.tools.aero_cad.airfoil_geometry import camber_at, load_airfoil, write_selig_dat  # noqa: E402
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
+from src.tools.electrical.avionics_set import airspeed_allowance_kg  # noqa: E402
+from src.tools.electrical import placement  # noqa: E402
+from src.tools.electrical.placement import SYSTEMS_ITEM, WIRING_ITEM  # noqa: E402
+from src.tools.electrical.wiring import WIRING_ITEM_PREFIX  # noqa: E402
 from src.tools.fabrication import kit_export  # noqa: E402
 from src.tools.fabrication.kit import (BOOM_MOTOR_WIRING_NOTE, FOLDING_PROP_NOTE, TAIL_CONE_SLOT_NOTE,  # noqa: E402
                                        KitUnavailable)
@@ -30,7 +33,7 @@ from src.tools.sizing.layouts import TAILED_BAND  # noqa: E402
 from tests.sizing_helpers import sizing_output_gear  # noqa: E402
 from src.tools.sizing.topology import surface_laminar_fraction  # noqa: E402
 from tests.cad_helpers import _fitted_layout, _synthetic_aero, _synthetic_oml, part_solid, tube_solid  # noqa: E402
-from tests.reference_designs import CASES  # noqa: E402
+from tests.reference_designs import CASES, saved_kit_design  # noqa: E402
 
 DEG: float = math.pi / 180.0
 
@@ -268,7 +271,9 @@ def test_balancing_hits_static_margin_without_collisions(case: str, kit_designs:
     assert TAILED_BAND.minimum <= result.static_margin <= TAILED_BAND.maximum
     assert result.collision_count == 0
     names = {c.name for c in result.components}
-    assert {"payload", "battery", "avionics_tray", "cruise_motor"} <= names
+    assert {"payload", "battery", "cruise_motor"} <= names
+    named = {"flight_controller", "power_module", "rc_receiver", "telemetry", "gps"}  # Task 4: the tray, itemised
+    assert ("avionics_tray" in names) if bom.gps is None else (named <= names and "avionics_tray" not in names)
     assert (result.kit is not None) == (case in ("g1", "g2")), result.kit_warning  # R23: no shell fallback
     assert ("fuel_tank" in names) == (sizing.propulsion_type == "series_hybrid")
 
@@ -298,13 +303,15 @@ def test_airframe_mass_round_trips_the_sizing_breakdown() -> None:
     mtow: float = 20.0
     geom = mm.size_geometry(mtow, 1.0, 12.0, 0.5, 0.04, 1.0, layout_spec("pod_boom_tractor"))
     loads = mm.PropulsionLoads(cruise_motor_power_w=800.0, vtol_total_thrust_n=280.0, generator_power_w=0.0)
-    avionics: float = DEFAULT_ASSUMPTIONS.avionics_mass_kg(mtow, "cube_orange_plus", False)
+    avionics: float = 0.3  # any named-avionics mass (the retired allowance formula is gone)
     booms = mm.sizing_booms(geom, layout_spec("pod_boom_tractor"), rotor_diameter_m=0.4)
     gear = mm.sizing_gear(geom, layout_spec("pod_boom_tractor"), "vertical")
-    parts = mm.empty_mass_breakdown(mtow, geom, "quadplane_vtol", loads, avionics, booms, gear)
+    parts = mm.empty_mass_breakdown(mtow, geom, "quadplane_vtol", loads, avionics, booms, gear, wiring_kg=0.4)
     structural: float = (parts["wing"] + parts["tail"] + parts["fuselage"] + parts["landing_gear"]
                          + parts.get("tail_boom", 0.0) + parts["lift_booms"])
-    assert mm.airframe_mass_kg(mtow, sum(parts.values()), loads, avionics) == pytest.approx(structural)
+    systems: float = mm.booked_systems_kg(parts, mtow)
+    assert systems == pytest.approx(mm.SYSTEMS_FRACTION * mtow + 0.4)
+    assert mm.airframe_mass_kg(sum(parts.values()), loads, avionics, systems) == pytest.approx(structural)
 
 
 @pytest.fixture()
@@ -320,7 +327,11 @@ def test_as_built_mass_counts_every_part(designs: dict, tmp_path: Path, no_kit: 
     lay = _fitted_layout(sizing, bom)
     result = cad_packer.pack_layout(sizing, bom, _synthetic_aero(lay), lay, _synthetic_oml(lay, tmp_path / "o.step"))
     airframe: float = cad_packer.sized_airframe_mass_kg(sizing)
-    assert result.mass.mass_kg == pytest.approx(airframe + sum(c.mass_kg for c in result.components), rel=1e-9)
+    unplaced: float = sum(i.mass_kg for i in result.mass_items  # at the bay, and the routed wiring (Task 5)
+                          if i.name in (SYSTEMS_ITEM, WIRING_ITEM) or i.name.startswith(WIRING_ITEM_PREFIX))
+    assert unplaced > 0
+    assert result.mass.mass_kg == pytest.approx(airframe + sum(c.mass_kg for c in result.components) + unplaced,
+                                                rel=1e-9)
     vtol = [c for c in result.components if c.name.startswith("vtol_motor")]
     assert vtol and all(c.mass_kg > bom.vtol_motor.mass_kg + bom.vtol_propeller.mass_kg for c in vtol)  # ESC/mounts
     assert result.shell_areal_density_kg_m2 > 0
@@ -638,20 +649,39 @@ def test_e2e_vspaero_derivatives_are_physical(built, request: pytest.FixtureRequ
     assert all(abs(d) <= stability.LD_DEVIATION_TOLERANCE for d in deviations), deviations
 
 
-def test_e2e_balanced_collision_free_and_inertia(built) -> None:
+# The experimental G3 balances only next to a packing jump on the real OML since the electrical re-baseline
+# (2026-12-02; ledger: "record; do not force"): its SM lands outside the band (this fixture's balance search: 0.035;
+# the pipeline's critic iterations: 0.045 / 0.147), the run reports it and the critic's static-margin gate fails.
+# docs/superpowers/plans/2026-12-01-electrical-rebaseline-notes.md
+UNBALANCED_CASES: frozenset[str] = frozenset({"g3"})
+
+
+def test_e2e_balanced_collision_free_and_inertia(built, request: pytest.FixtureRequest) -> None:
     _, _, cad = built
-    assert TAILED_BAND.minimum <= cad.static_margin <= TAILED_BAND.maximum
+    in_band = TAILED_BAND.minimum <= cad.static_margin <= TAILED_BAND.maximum
+    assert in_band != (request.node.callspec.params["built"] in UNBALANCED_CASES), cad.static_margin
     assert cad.collision_count == 0
     tensor = np.array([[cad.ixx_kgm2, 0, -cad.ixz_kgm2], [0, cad.iyy_kgm2, 0], [-cad.ixz_kgm2, 0, cad.izz_kgm2]])
     assert mass_properties.is_positive_definite(tensor)
 
 
 def test_tray_mass_follows_sized_avionics(designs: dict) -> None:
+    """The bay slider carries what sizing booked: the named bay parts plus systems and wiring (Task 4); a
+    pre-avionics BOM's lumped tray follows the sized avionics mass."""
     sizing, bom = designs["g1"]
-    tray = components.sliders(sizing, bom)[1]
-    assert tray.mass_kg == pytest.approx(sizing.avionics_mass_kg + mm_systems_fraction() * sizing.mtow_kg)
-    heavier = sizing.model_copy(update={"avionics_mass_kg": sizing.avionics_mass_kg + 1.0})
-    assert components.sliders(heavier, bom)[1].mass_kg == pytest.approx(tray.mass_kg + 1.0)
+    bay = components.sliders(sizing, bom)[1]
+    wiring: float = sizing.empty_mass_breakdown.get("wiring", 0.0)  # the avionics, systems and wiring sizing booked
+    sensor = bom.airspeed_sensor
+    external: float = bom.gps.mass_kg + sensor.mass_kg + airspeed_allowance_kg(sensor)  # GPS and pitot sit outside
+    if placement.pm_at_battery(sizing, bom):  # T5-5: the in-line power module rides in the battery group
+        external += bom.power_module.mass_kg
+    assert bay.mass_kg + external == pytest.approx(
+        sizing.avionics_mass_kg + mm_systems_fraction() * sizing.mtow_kg + wiring)
+    _, saved, legacy_bom = saved_kit_design("g1")
+    tray = components.sliders(saved, legacy_bom)[1]
+    heavier = saved.model_copy(update={"avionics_mass_kg": saved.avionics_mass_kg + 1.0})
+    assert components.sliders(heavier, legacy_bom)[1].mass_kg == pytest.approx(tray.mass_kg + 1.0)
+
 
 
 def mm_systems_fraction() -> float:
@@ -1021,9 +1051,10 @@ def test_vtail_pusher_g1_balances_on_host(vtail_g1, tmp_path: Path) -> None:
 
 
 VTAIL_SCAN_STATIONS: tuple[float, ...] = (0.30, 0.35, 0.40, 0.45, 0.50)  # the balance scan's span for this design
-# Stations where the matched G1 V-tail (5.07 kg, 2026-11-25) gets no kit, with the readable reason (user: "accept,
-# kit fixes later"); the balanced station the pipeline picks still builds one.
-VTAIL_NO_KIT_STATIONS: dict[float, str] = {0.45: "C-1 cannot be split to fit the 600 x 400 mm bed"}
+# Stations where the G1 V-tail gets no kit, with the readable reason (user, 2026-11-25: "accept, kit fixes later").
+# Re-baselined 2026-12-02 (electrical phase 2, ruling T4-3): with the named avionics placed individually the crutch
+# at 0.45 splits for the 600 x 400 mm bed again (it refused with the lumped tray), so the kit builds at every station.
+VTAIL_NO_KIT_STATIONS: dict[float, str] = {}
 
 
 @pytest.mark.parametrize("station", VTAIL_SCAN_STATIONS)

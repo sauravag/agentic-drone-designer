@@ -10,7 +10,7 @@ from typing import Any, Final, Literal, Mapping, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from src.schemas.assumptions import DesignAssumptions, drop_legacy_efficiency_keys
+from src.schemas.assumptions import DesignAssumptions, drop_retired_keys
 from src.schemas.requirements import (ARK_JETSON_PAB, CUSTOM_PAYLOAD, HAND_LAUNCH_DEFAULTS, LAYOUT_LABELS,
                                       WING_MATERIAL_LABELS, AirframeLayout, FlightControllerId, LaunchChoice,
                                       OperationalRequirements, WingMaterial)
@@ -27,6 +27,7 @@ FIELD_LABELS: Final[dict[str, str]] = {
     "hand_launch_max_stall_speed_ms": "Hand-launch max stall speed (m/s)",
     "group_constraint": "Group limit", "payload_mass_kg": "Payload mass (kg)", "payload_power_w": "Payload power (W)",
     "endurance_hours": "Endurance (h)", "combat_radius_km": "Combat radius (km)",
+    "ground_antenna_height_m": "Ground antenna height (m)", "airspeed_sensor_fitted": "Airspeed sensor fitted",
     "cruise_speed_ms": "Cruise speed (m/s)", "service_ceiling_m": "Service ceiling (m)",
     "max_stall_speed_ms": "Max stall speed (m/s)", "design_wind_ms": "Design headwind (m/s)",
     "takeoff_altitude_m": "Take-off altitude (m)", "isa_temperature_offset_c": "ISA temperature offset (°C)",
@@ -42,9 +43,6 @@ FIELD_LABELS: Final[dict[str, str]] = {
     "battery_reserve_fraction": "Battery reserve", "fuel_reserve_fraction": "Fuel reserve",
     "bsfc_kg_per_kwh": "Generator BSFC (kg/kWh)",
     "pusher_efficiency_factor": "Pusher installation factor",
-    "avionics_base_mass_kg": "Avionics allowance base (kg)",
-    "avionics_mass_per_mtow": "Avionics allowance per kg MTOW (kg/kg)",
-    "avionics_base_power_w": "Avionics power base (W)", "avionics_power_per_kg_w": "Avionics power per kg MTOW (W/kg)",
     "cube_orange_plus_mass_kg": "Cube Orange+ mass (kg)", "ark_pab_stack_mass_kg": "ARK PAB stack mass (kg)",
     "companion_computer_mass_kg": "Jetson companion mass (kg)", "jetson_power_w": "Jetson power (W)",
     # knobs
@@ -75,6 +73,8 @@ class RequirementChanges(BaseModel):
     design_wind_ms: Optional[float] = None
     takeoff_altitude_m: Optional[float] = None
     isa_temperature_offset_c: Optional[float] = None
+    ground_antenna_height_m: Optional[float] = None
+    airspeed_sensor_fitted: Optional[bool] = None
     flight_controller: Optional[FlightControllerId] = None
     companion_computer: Optional[bool] = None
     payload_model: Optional[str] = None  # a catalogue payload name or "custom"; checked when the change is applied
@@ -93,10 +93,6 @@ class AssumptionChanges(BaseModel):
     fuel_reserve_fraction: Optional[float] = None
     bsfc_kg_per_kwh: Optional[float] = None
     pusher_efficiency_factor: Optional[float] = None
-    avionics_base_mass_kg: Optional[float] = None
-    avionics_mass_per_mtow: Optional[float] = None
-    avionics_base_power_w: Optional[float] = None
-    avionics_power_per_kg_w: Optional[float] = None
     cube_orange_plus_mass_kg: Optional[float] = None
     ark_pab_stack_mass_kg: Optional[float] = None
     companion_computer_mass_kg: Optional[float] = None
@@ -104,8 +100,8 @@ class AssumptionChanges(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _drop_legacy_efficiencies(cls, data: Any) -> Any:
-        return drop_legacy_efficiency_keys(data, cls.__name__)
+    def _drop_retired(cls, data: Any) -> Any:
+        return drop_retired_keys(data, cls.__name__)
 
 
 class KnobChanges(BaseModel):

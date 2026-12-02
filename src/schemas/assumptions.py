@@ -9,8 +9,6 @@ from typing import Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from src.schemas.requirements import ARK_JETSON_PAB
-
 logger: logging.Logger = logging.getLogger(__name__)
 
 Chemistry = Literal["li_ion", "lipo"]
@@ -21,18 +19,32 @@ LEGACY_EFFICIENCY_KEYS: Final[tuple[str, ...]] = (
     "drivetrain_efficiency", "hover_figure_of_merit", "lift_motor_efficiency",
 )
 
+# The shared avionics allowance (spec 7.4): named avionics parts and the geometric wiring estimate replaced it, so
+# saved records that still carry these keys are accepted and the keys dropped.
+LEGACY_AVIONICS_ALLOWANCE_KEYS: Final[tuple[str, ...]] = (
+    "avionics_base_mass_kg", "avionics_mass_per_mtow", "avionics_base_power_w", "avionics_power_per_kg_w",
+)
+# Each retired group with the reason logged when a saved record still carries it.
+_RETIRED_KEY_GROUPS: Final[tuple[tuple[tuple[str, ...], str], ...]] = (
+    (LEGACY_EFFICIENCY_KEYS, "propulsion matching now sets these efficiencies"),
+    (LEGACY_AVIONICS_ALLOWANCE_KEYS, "named avionics parts and the wiring estimate replaced the avionics allowance"),
+)
 
-def drop_legacy_efficiency_keys(data: Any, model_name: str) -> Any:
-    """`data` without the retired efficiency keys (a new dict; the input is not changed), logging what was dropped.
+
+def drop_retired_keys(data: Any, model_name: str) -> Any:
+    """`data` without the retired assumption keys (a new dict; the input is not changed), logging what was dropped.
     Non-dict input passes through for pydantic to reject or accept."""
     if not isinstance(data, dict):
         return data
-    dropped: list[str] = [key for key in LEGACY_EFFICIENCY_KEYS if key in data]
-    if not dropped:
+    retired: set[str] = set()
+    for keys, reason in _RETIRED_KEY_GROUPS:
+        dropped: list[str] = [key for key in keys if key in data]
+        if dropped:
+            logger.info("%s: ignoring retired assumption(s) %s; %s", model_name, ", ".join(dropped), reason)
+            retired.update(dropped)
+    if not retired:
         return data
-    logger.info("%s: ignoring retired assumption(s) %s; propulsion matching now sets these efficiencies",
-                model_name, ", ".join(dropped))
-    return {key: value for key, value in data.items() if key not in LEGACY_EFFICIENCY_KEYS}
+    return {key: value for key, value in data.items() if key not in retired}
 
 
 class DesignAssumptions(BaseModel):
@@ -78,19 +90,9 @@ class DesignAssumptions(BaseModel):
         60.0, ge=15.0, le=120.0, description="EPP foam density for nose and belly blocks (kg/m³)."
     )
 
-    # --- avionics (defaults researched 2026-11-18; docs/superpowers/specs/2026-11-18-companion-computer-design.md)
-    avionics_base_mass_kg: float = Field(
-        0.227, ge=0.0, le=5.0, description="Shared avionics allowance: GPS, radios, power module, wiring (kg)."
-    )
-    avionics_mass_per_mtow: float = Field(
-        0.01, ge=0.0, le=0.05, description="Shared avionics allowance growth (kg per kg of MTOW)."
-    )
-    avionics_base_power_w: float = Field(
-        10.0, ge=1.0, le=200.0, description="Shared avionics power incl. the flight controller's own draw (W)."
-    )
-    avionics_power_per_kg_w: float = Field(
-        0.4, ge=0.0, le=5.0, description="Shared avionics power growth (W per kg of MTOW)."
-    )
+    # --- flight-controller stack (defaults researched 2026-11-18; docs/superpowers/specs/
+    # 2026-11-18-companion-computer-design.md). GPS, radios, power module and airspeed sensor are named catalogue
+    # parts (src/schemas/avionics_catalog.py) and the wiring is estimated from the geometry (spec 7.4).
     cube_orange_plus_mass_kg: float = Field(
         0.073, ge=0.03, le=0.5, description="CubePilot Cube Orange+ with ADS-B carrier board (kg)."
     )
@@ -106,20 +108,8 @@ class DesignAssumptions(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _drop_legacy_efficiencies(cls, data: Any) -> Any:
-        return drop_legacy_efficiency_keys(data, cls.__name__)
-
-    def avionics_mass_kg(self, mtow_kg: float, flight_controller: str, companion_computer: bool) -> float:
-        """Shared allowance + the chosen flight-controller stack (+ the separate Jetson for a Cube)."""
-        is_ark: bool = flight_controller == ARK_JETSON_PAB
-        stack: float = self.ark_pab_stack_mass_kg if is_ark else self.cube_orange_plus_mass_kg
-        companion: float = self.companion_computer_mass_kg if companion_computer and not is_ark else 0.0
-        return self.avionics_base_mass_kg + stack + self.avionics_mass_per_mtow * mtow_kg + companion
-
-    def avionics_power_w(self, mtow_kg: float, jetson_fitted: bool) -> float:
-        """Shared allowance power (+ the Jetson when one is fitted), drawn for the whole flight."""
-        jetson: float = self.jetson_power_w if jetson_fitted else 0.0
-        return self.avionics_base_power_w + self.avionics_power_per_kg_w * mtow_kg + jetson
+    def _drop_retired(cls, data: Any) -> Any:
+        return drop_retired_keys(data, cls.__name__)
 
     def reserve_for(self, propulsion: str) -> float:
         """Fuel reserve for series hybrids, battery reserve for everything else."""

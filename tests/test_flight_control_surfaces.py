@@ -506,14 +506,24 @@ def test_light_roll_inertia_caps_the_rate_d_path(vtail_g1_design: DesignInputs) 
     assert params["RLL_RATE_D"] < uncapped_p * SERVO_TIME_CONSTANT_S  # the cap binds here
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+@pytest.mark.parametrize("case", ["g2"])
 def test_reference_tractors_keep_d_equal_to_p_times_servo_lag(case: str) -> None:
-    """The cap sits above both reference tractors' D-path loop gain (0.73 and 0.63): their gains are unchanged."""
+    """The cap sits above the shell-model G2's D-path loop gain (0.61): its gains are unchanged."""
     model = build_flight_model(*load_design(case))
     l_da, throw = _roll_loop(model)
     params = pg.fixed_wing_gains(model)
     assert params["RLL_RATE_D"] == pytest.approx(params["RLL_RATE_P"] * SERVO_TIME_CONSTANT_S, rel=1e-12)
     assert _d_loop_gain(params, "RLL_RATE", l_da, throw) < pg.D_LOOP_GAIN_MAX
+
+
+def test_kit_built_g1_caps_the_rate_d_path_like_the_vtail() -> None:
+    """2026-12-02 electrical re-baseline: G1 builds its laser kit again, so its as-built roll inertia is the kit's
+    (0.081 kg m^2) and its D path reaches the cap as the kit-built V-tail's does (it was 0.73 on the shell model)."""
+    model = build_flight_model(*load_design("g1"))
+    l_da, throw = _roll_loop(model)
+    params = pg.fixed_wing_gains(model)
+    assert _d_loop_gain(params, "RLL_RATE", l_da, throw) == pytest.approx(pg.D_LOOP_GAIN_MAX, rel=1e-9)
+    assert params["RLL_RATE_D"] < params["RLL_RATE_P"] * SERVO_TIME_CONSTANT_S
 
 
 def test_hand_launch_throw_speed_follows_the_sized_stall_cap(tmp_path: Path) -> None:

@@ -32,6 +32,7 @@ agent = [
 dev = [
     "pytest>=8.0",
     "pytest-cov>=5.0",
+    "lupa>=2.2",  # runs the RC-loss Lua script on Lua 5.3, ArduPilot's version (tests/test_rc_loss_script.py)
 ]
 ui = [
     "streamlit>=1.38",

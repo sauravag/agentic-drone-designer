@@ -59,6 +59,7 @@ logger = logging.getLogger(__name__)
 
 BUILD_SHEET_SECTIONS: Final[tuple[str, ...]] = ("Summary", "Parts", "Tubes", "Linear stock", "Joins",
                                                 "Centreline joint", "Covering", "Wing stiffness", "Hardware")
+ELECTRICAL_SECTION: Final[str] = "Electrical"
 PARTS_CSV_COLUMNS: Final[tuple[str, ...]] = ("label", "family", "stock", "thickness_mm", "quantity", "area_mm2",
                                              "mass_g", "sheet")
 MM2_PER_M2: Final[float] = 1e6
@@ -367,9 +368,10 @@ def _hardware(kit: Kit) -> list[str]:
 
 
 def build_sheet_text(kit: Kit, settings: FabricationSettings, placements: Mapping[str, Sequence[Placement]],
-                     items: Optional[Sequence[mp.MassItem]] = None) -> str:
+                     items: Optional[Sequence[mp.MassItem]] = None, electrical: Sequence[str] = ()) -> str:
     """The build sheet as Markdown, sections in BUILD_SHEET_SECTIONS order; `items` are the kit's mass items when the
-    caller already has them (the packing's), else they are computed once here."""
+    caller already has them (the packing's), else they are computed once here. `electrical`: the body of a closing
+    "Electrical" section (the routed connection table; none without routed wiring)."""
     by_name = _items_by_name(kit, settings, items)
     bodies = (_summary(kit, by_name, placements), _parts(kit, settings, by_name), _tubes(kit), _linear(kit, settings),
               _joins(kit), _centreline_joint(kit, settings), _covering(kit, settings),
@@ -379,6 +381,8 @@ def build_sheet_text(kit: Kit, settings: FabricationSettings, placements: Mappin
         lines += [f"## {heading}", "", *body, ""]
     for heading, body in foam_sections(kit, settings):
         lines += [f"## {heading}", "", *body, ""]
+    if electrical:
+        lines += [f"## {ELECTRICAL_SECTION}", "", *electrical, ""]
     return "\n".join(lines)
 
 
@@ -409,26 +413,27 @@ def remove_kit_files(out_dir: Path) -> None:
 
 
 def export_kit(kit: Kit, settings: FabricationSettings, out_dir: Path,
-               items: Optional[Sequence[mp.MassItem]] = None) -> KitFiles:
-    """Nest the kit and write its DXF sheets, `kit/build_sheet.md` and `kit/parts.csv` under `out_dir`, with the
-    kit's mass items `items` (the packing's; computed once when omitted). Any earlier kit files are removed first; on
-    any failure the files written so far are removed too, then the error is raised (KitUnavailable for the known
-    nesting and DXF ones)."""
+               items: Optional[Sequence[mp.MassItem]] = None, electrical: Sequence[str] = ()) -> KitFiles:
+    """Nest the kit and write its DXF sheets, `kit/build_sheet.md` (with the `electrical` section body, if any) and
+    `kit/parts.csv` under `out_dir`, with the kit's mass items `items` (the packing's; computed once when omitted).
+    Any earlier kit files are removed first; on any failure the files written so far are removed too, then the error
+    is raised (KitUnavailable for the known nesting and DXF ones)."""
     remove_kit_files(out_dir)
     try:
-        return _write_kit_files(kit, settings, out_dir, _items_by_name(kit, settings, items))
+        return _write_kit_files(kit, settings, out_dir, _items_by_name(kit, settings, items), electrical)
     except Exception:
         _discard_partial_files(out_dir)
         raise
 
 
 def _write_kit_files(kit: Kit, settings: FabricationSettings, out_dir: Path,
-                     items: Mapping[str, mp.MassItem]) -> KitFiles:
+                     items: Mapping[str, mp.MassItem], electrical: Sequence[str] = ()) -> KitFiles:
     placements = nest(kit.parts, settings)
     sheets = write_sheets(placements, settings, out_dir)
     kit_dir = out_dir / KIT_SUBDIR
     build_sheet = kit_dir / BUILD_SHEET_FILE
-    build_sheet.write_text(build_sheet_text(kit, settings, placements, tuple(items.values())), encoding="utf-8")
+    build_sheet.write_text(build_sheet_text(kit, settings, placements, tuple(items.values()), electrical),
+                           encoding="utf-8")
     parts_csv = _write_parts_csv(kit, settings, placements, items, kit_dir / PARTS_CSV_FILE)
     return KitFiles(kit_dir, build_sheet, parts_csv, sheets, write_foam_files(kit.foam, out_dir))
 

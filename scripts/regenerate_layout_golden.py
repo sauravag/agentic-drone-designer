@@ -1,5 +1,5 @@
 """Write the golden snapshots under tests/data/golden/propulsion_matching/ (run on the host and again in Docker, which
-adds `vsp_geometry`). Only for a deliberate re-baseline (the last: 2026-11-25, propulsion matching phase 1); otherwise
+adds `vsp_geometry`). Only for a deliberate re-baseline (the last: 2026-12-02, electrical/avionics phase 2; before it 2026-11-25, propulsion matching phase 1); otherwise
 a changed snapshot means the code is wrong.
 
     .venv/bin/python scripts/regenerate_layout_golden.py

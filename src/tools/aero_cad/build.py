@@ -1,7 +1,7 @@
 """Module C orchestration: OML + VSPAERO -> structure + packing, iterating the wing station until the
 static margin lands inside the layout's static-margin band (the `build_aero_cad` tool node of SRS 5).
 
-Static margin has two levers. The packer slides the battery and avionics tray (moves the CG). When
+Static margin has two levers. The packer slides the battery and avionics bay (moves the CG). When
 the fuselage runs out of room for that, this loop slides the wing+tail group (moves the neutral
 point, and with it the fuel tank) with a discontinuity-aware scan + bracketed secant on wing station. The aero analyser is injected so the loop is
 testable without OpenVSP.
@@ -25,12 +25,18 @@ from src.tools.aero_cad.cad_packer import (
 )
 from src.tools.aero_cad.components import required_fuselage_length_m
 from src.tools.aero_cad.layout import DEFAULT_WING_STATION, WING_STATION_SCAN, AircraftLayout, layout_from_sizing
+from src.tools.electrical.ampacity import WiringError
+from src.tools.electrical.placement import AvionicsPlacementError
+from src.tools.fabrication.build_kit import MAX_DOD_GROUP
 from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
 from src.tools.sizing.layouts import PusherBoomClearanceError
 
 logger = logging.getLogger(__name__)
 
 MAX_BALANCE_ITERATIONS: Final[int] = 12
+# A kit-eligible design balanced at a station whose kit is refused looks at most this many more stations for a
+# balanced one that builds its kit (ruling T4-2); each look is an OpenVSP run plus two kit builds.
+MAX_KIT_HUNT_EVALUATIONS: Final[int] = 4
 SCAN_STATIONS: Final[tuple[float, ...]] = WING_STATION_SCAN
 STATION_TOLERANCE: Final[float] = 1e-4
 STATION_DECIMALS: Final[int] = 6  # evaluated stations are keyed rounded to this
@@ -55,9 +61,14 @@ class BalancedDesign:
     iterations: int  # evaluation that produced this (best) design
     total_iterations: int
 
-    def score(self) -> tuple[int, float]:
-        """Lexicographic: fewest interferences first, then smallest static-margin error."""
-        return self.packing.interference_count, abs(self.packing.static_margin - self.packing.band.target)
+    def score(self, kit_first: bool = False) -> tuple[float, ...]:
+        """Lexicographic: fewest interferences first, then smallest static-margin error. With `kit_first` (a
+        kit-eligible design, ruling T4-2) a balanced design ranks before an unbalanced one and, among those, one whose
+        kit builds before one whose kit is refused."""
+        error: float = abs(self.packing.static_margin - self.packing.band.target)
+        if not kit_first:
+            return self.packing.interference_count, error
+        return (self.packing.interference_count, not self.packing.is_balanced, self.packing.kit is None, error)
 
     def signature(self) -> tuple[str, ...]:
         """Packing configuration: internal parts in fore-to-aft order. SM(station) is continuous
@@ -78,6 +89,9 @@ class _Search:
         self.min_length: float = required_fuselage_length_m(sizing, bom, max(self.min_diameter, sizing.fuselage_diameter_m))
         self.evaluated: dict[float, BalancedDesign | None] = {}
         self.best: BalancedDesign | None = None
+        self.kit_eligible: bool = sizing.dod_group <= MAX_DOD_GROUP
+        self.first_balanced: BalancedDesign | None = None  # kept apart from `best` (ruling T4-2)
+        self.first_balanced_at: int = 0  # evaluations made when it was found
         self.reasons: dict[str, str] = {}  # last infeasibility message per exception type
 
     @property
@@ -86,7 +100,21 @@ class _Search:
 
     @property
     def done(self) -> bool:
-        return self.best is not None and self.best.packing.is_balanced
+        """A balanced best design; for a kit-eligible design (Group 1-2) also one that builds its kit, or
+        MAX_KIT_HUNT_EVALUATIONS spent looking for one since the first balanced station (ruling T4-2)."""
+        if self.best is None or not self.best.packing.is_balanced:
+            return False
+        if not self.kit_eligible or self.best.packing.kit is not None:
+            return True
+        return len(self.evaluated) - self.first_balanced_at >= MAX_KIT_HUNT_EVALUATIONS
+
+    def result(self) -> BalancedDesign | None:
+        """The best design; for a kit-eligible design whose balanced stations all refuse the kit, the first balanced
+        station (the answer before the kit hunt), so a kitless design keeps its station."""
+        best = self.best
+        if best is None or not self.kit_eligible or best.packing.kit is not None or self.first_balanced is None:
+            return best
+        return self.first_balanced
 
     def _infeasible(self, n: int, station: float, exc: Exception) -> None:
         """Book `station` as infeasible (no packing slot, or no pusher boom clearance) and keep its reason."""
@@ -107,13 +135,15 @@ class _Search:
         analysis = self.analyse(layout)
         try:
             packing = pack_layout(self.sizing, self.bom, analysis.aero, layout, analysis.step_path, self.settings)
-        except PackingSlotError as exc:
+        except (PackingSlotError, AvionicsPlacementError, WiringError) as exc:  # the wing station decides each
             return self._infeasible(n, station, exc)
         logger.info("[Tool] build_aero_cad evaluation %d: wing station %.3f -> SM %.3f, %d interferences",
                     n, station, packing.static_margin, packing.interference_count)
         design = BalancedDesign(layout, analysis, packing, n, n)
         self.evaluated[station] = design
-        if self.best is None or design.score() < self.best.score():
+        if packing.is_balanced and self.first_balanced is None:
+            self.first_balanced, self.first_balanced_at = design, n
+        if self.best is None or design.score(self.kit_eligible) < self.best.score(self.kit_eligible):
             self.best = design
         return design
 
@@ -140,10 +170,16 @@ def _bracket(search: _Search) -> tuple[BalancedDesign, BalancedDesign] | None:
 
 def _jump(search: _Search) -> tuple[BalancedDesign, BalancedDesign] | None:
     """Adjacent stations that straddle the target across a configuration change, at least JUMP_MIN_WIDTH apart:
-    the band may still be reached on either side of the jump, so the gap is bisected (never extrapolated)."""
+    the band may still be reached on either side of the jump, so the gap is bisected (never extrapolated). Of
+    several, the one with an end nearest the target first (the band is likeliest beside it), then the narrowest."""
     pairs = [(a, b) for a, b in _adjacent_straddles(search, same_configuration=False)
              if b.layout.wing_station - a.layout.wing_station >= JUMP_MIN_WIDTH]
-    return min(pairs, key=lambda p: p[1].layout.wing_station - p[0].layout.wing_station) if pairs else None
+
+    def key(pair: tuple[BalancedDesign, BalancedDesign]) -> tuple[float, float]:
+        error = min(abs(d.packing.static_margin - d.packing.band.target) for d in pair)
+        return error, pair[1].layout.wing_station - pair[0].layout.wing_station
+
+    return min(pairs, key=key) if pairs else None
 
 
 def _seen(search: _Search, station: float) -> bool:
@@ -191,10 +227,15 @@ def _scan(search: _Search, wing_station: float) -> None:
 
 
 def _infeasibility(search: _Search) -> str:
-    """Why every station failed: no free battery/tray slot, and/or the pusher boom ending ahead of its root."""
+    """Why every station failed: no free battery/avionics-bay slot, no place for a named avionics part (GPS mast, pitot),
+    wiring no gauge carries at the packed positions, and/or the pusher boom ending ahead of its root."""
     causes: list[str] = []
     if PackingSlotError.__name__ in search.reasons:
-        causes.append("no free battery/tray slot")
+        causes.append("no free battery/avionics-bay slot")
+    if AvionicsPlacementError.__name__ in search.reasons:
+        causes.append(f"avionics placement ({search.reasons[AvionicsPlacementError.__name__]})")
+    if WiringError.__name__ in search.reasons:  # routing at the packed positions (final review M11)
+        causes.append(f"wiring ({search.reasons[WiringError.__name__]})")
     if PusherBoomClearanceError.__name__ in search.reasons:
         causes.append(f"pusher boom clearance ({search.reasons[PusherBoomClearanceError.__name__]})")
     return "; ".join(causes) or "no station evaluated"
@@ -210,18 +251,19 @@ def balance_design(sizing: SizingOutput, bom: SelectedBOM, analyse: Analyser,
     station range nearest-first, and refine inside brackets whose two ends share a packing
     configuration; only after the scan, bisect (a capped number of times) across a jump that straddles the
     target. Returns the best attempt (fewest interferences, then smallest SM error) even if
-    unbalanced, so the critic can act on it. The pod is floored so the internal COTS parts fit."""
+    unbalanced, so the critic can act on it. A Group 1-2 design prefers a balanced station that builds its kit
+    (`_Search.done`/`result`, ruling T4-2). The pod is floored so the internal COTS parts fit."""
     search = _Search(sizing, bom, analyse, settings)
     _scan(search, wing_station)
-    if search.best is None:
+    best = search.result()
+    if best is None:
         raise CADPackingError(f"no wing station produced a packable layout: {_infeasibility(search)}")
     total: int = len(search.evaluated)
-    log_strike(search.best.packing.clearance, logging.WARNING)
-    if not search.best.packing.is_balanced:
+    log_strike(best.packing.clearance, logging.WARNING)
+    if not best.packing.is_balanced:
         logger.warning("design not balanced after %d evaluation(s): SM %.3f, %d interferences at wing station %.3f",
-                       total, search.best.packing.static_margin, search.best.packing.interference_count,
-                       search.best.layout.wing_station)
-    return replace(search.best, total_iterations=total)
+                       total, best.packing.static_margin, best.packing.interference_count, best.layout.wing_station)
+    return replace(best, total_iterations=total)
 
 
 def build_aero_cad(sizing: SizingOutput, bom: SelectedBOM, cruise_altitude_m: float, out_dir: Path,

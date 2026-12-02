@@ -71,6 +71,9 @@ def test_cruise_trims_with_zero_elevator(design: Any) -> None:
     assert a.cm0 + a.cm_alpha * alpha == pytest.approx(0.0, abs=1e-12)
 
 
+PLATEAU_NOISE_REL: float = 1e-12  # float noise on the tip-Mach plateau (macOS vs Linux libm)
+
+
 def test_cruise_thrust_falls_with_speed_and_rises_with_throttle(design: Any) -> None:
     _, _, m = design
     # Above a few m/s full-throttle thrust falls with speed. Near zero it need not: the matched G2 18x12.6 in
@@ -80,7 +83,10 @@ def test_cruise_thrust_falls_with_speed_and_rises_with_throttle(design: Any) -> 
     assert all(b < a for a, b in zip(full, full[1:]))
     assert m.cruise_thrust_n(1.0, m.v_cruise_ms) < m.cruise_thrust_n(1.0, 0.0)
     thrusts = [m.cruise_thrust_n(i / 10, 10.0) for i in range(11)]
-    assert all(b >= a for a, b in zip(thrusts, thrusts[1:])) and thrusts[0] == 0.0 < thrusts[-1]
+    # Flat once the rpm reaches tip Mach 0.80 (the re-baselined 4S G1 does from 80 % throttle at 10 m/s); on that
+    # plateau Linux libm/BLAS gives last-digit noise (12.639202835327618 vs ...61), so "non-decreasing" is to float noise.
+    assert all(b >= a * (1.0 - PLATEAU_NOISE_REL) for a, b in zip(thrusts, thrusts[1:]))
+    assert thrusts[0] == 0.0 < thrusts[-1]
     assert m.cruise_thrust_n(2.0, 10.0) == m.cruise_thrust_n(1.0, 10.0)
 
 

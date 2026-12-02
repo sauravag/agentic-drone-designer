@@ -1,7 +1,7 @@
 """COTS hardware schemas. Column names follow SRS §4.2; `capacity_wh` and `bsfc_kg_kwh` are
 catalog (I/O-boundary) units and are exposed in SI via `capacity_j` / `bsfc_kg_per_j`."""
 
-from typing import Annotated, Literal, Optional
+from typing import Annotated, Final, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
@@ -16,6 +16,8 @@ Voltage = Annotated[float, Field(gt=0, le=1_000.0)]
 
 MIN_SPECIFIC_ENERGY_WH_KG: float = 80.0
 MAX_SPECIFIC_ENERGY_WH_KG: float = 500.0
+# A pack built at exactly a limit (capacity / (capacity / specific energy)) can land a rounding error past it.
+SPECIFIC_ENERGY_REL_TOL: float = 1e-9
 MIN_VTOL_ROTORS: int = 4
 
 
@@ -86,7 +88,8 @@ class IceGenerator(_Component):
 
 def _check_specific_energy(capacity_wh: float, mass_kg: float, name: str) -> None:
     e_spec: float = capacity_wh / mass_kg
-    if not MIN_SPECIFIC_ENERGY_WH_KG <= e_spec <= MAX_SPECIFIC_ENERGY_WH_KG:
+    slack: float = 1.0 + SPECIFIC_ENERGY_REL_TOL
+    if not MIN_SPECIFIC_ENERGY_WH_KG / slack <= e_spec <= MAX_SPECIFIC_ENERGY_WH_KG * slack:
         raise ValueError(f"non-physical specific energy {e_spec:.0f} Wh/kg for {name}")
 
 
@@ -153,7 +156,21 @@ class Propeller(_Component):
 SensorType = Literal["eo", "eo_ir", "sar", "lidar", "multispectral", "hyperspectral", "sigint", "comms_relay"]
 
 
-class Payload(_Component):
+class _SupplyRange(BaseModel):
+    """A bus-fed part's sourced input-voltage range (final review I1, ruling F-1); None where no source gives it. The
+    connection table feeds the part straight from the pack only inside a known range, else from a regulated rail."""
+
+    supply_min_v: Optional[float] = Field(default=None, gt=0, le=1_000.0)
+    supply_max_v: Optional[float] = Field(default=None, gt=0, le=1_000.0)
+
+    @model_validator(mode="after")
+    def _ordered_range(self) -> "_SupplyRange":
+        if self.supply_min_v is not None and self.supply_max_v is not None and self.supply_min_v > self.supply_max_v:
+            raise ValueError("supply_min_v cannot exceed supply_max_v")
+        return self
+
+
+class Payload(_Component, _SupplyRange):
     sensor_type: SensorType
     power_w: float = Field(..., ge=0, le=5_000.0)
     length_m: Length
@@ -166,7 +183,8 @@ class Payload(_Component):
 class _Avionics(_Component):
     """Not a catalog lookup: built from DesignAssumptions; the price is reference text, never a design input."""
 
-    power_w: Optional[float] = Field(default=None, ge=0, le=1_000.0)  # None: inside the shared avionics allowance
+    # None: the vendor gives no figure; the power budget counts a named estimate (avionics_set.POWER_ESTIMATE_W)
+    power_w: Optional[float] = Field(default=None, ge=0, le=1_000.0)
     reference_price_usd: str = Field(..., min_length=1, max_length=120)
 
 
@@ -174,8 +192,83 @@ class FlightController(_Avionics):
     pass
 
 
-class CompanionComputer(_Avionics):
+class CompanionComputer(_Avionics, _SupplyRange):
     pass
+
+
+class _CataloguePart(_Component):
+    """A researched avionics catalogue row. Every figure that no source gave stays None (never an invented value):
+    `power_w` None = not documented; dimensions None = not documented. The price is display text, never an input."""
+
+    vendor: Optional[str] = None
+    power_w: Optional[float] = Field(default=None, ge=0, le=1_000.0)
+    length_m: Optional[float] = Field(default=None, gt=0, lt=3.0)
+    width_m: Optional[float] = Field(default=None, gt=0, lt=3.0)
+    height_m: Optional[float] = Field(default=None, gt=0, lt=3.0)
+    reference_price_usd: Optional[str] = Field(default=None, min_length=1, max_length=160)
+
+
+class GpsUnit(_CataloguePart):
+    ardupilot_gps_type: int = Field(..., ge=0, le=100)  # GPS1_TYPE (9 = DroneCAN)
+    has_compass: bool
+    can_protocol: str = Field(..., min_length=1, max_length=60)
+
+
+class AirspeedSensor(_CataloguePart):
+    ardupilot_arspd_type: int = Field(..., ge=0, le=100)  # ARSPD_TYPE
+    bus: str = Field(..., min_length=1, max_length=40)  # "i2c" or "dronecan"
+    mass_includes: Optional[str] = Field(default=None, min_length=1, max_length=160)  # what `mass_kg` covers
+    # The same, structured (what sizing keys the like-for-like pitot/tubing allowance on): the sensor alone, the
+    # sensor with its pitot tube (tubing not in the mass), the complete installed set, or not stated by the vendor.
+    # Default "unstated": records written before the field load (every catalogue row states it).
+    mass_covers: Literal["sensor", "sensor+pitot", "complete", "unstated"] = "unstated"
+    pitot_length_m: Optional[float] = Field(default=None, gt=0, lt=3.0)  # None: not listed by the vendor
+    pitot_diameter_m: Optional[float] = Field(default=None, gt=0, lt=1.0)
+
+
+PowerInterface = Literal["analog", "i2c", "dronecan"]
+# The monitor interface a BATT_MONITOR backend reads (Plane-4.7.2 AP_BattMonitor_Params.cpp): 4 analog V/I, 21 INA2XX
+# over I2C, 8 DroneCAN-BatteryInfo. A record written before `PowerModule.interface` takes it from its BATT_MONITOR.
+INTERFACE_BY_BATT_MONITOR: Final[dict[int, PowerInterface]] = {4: "analog", 21: "i2c", 8: "dronecan"}
+
+
+class PowerModule(_CataloguePart):
+    max_voltage_v: Voltage  # highest input voltage the module is rated for
+    max_current_a: float = Field(..., gt=0, le=2_000.0)  # continuous, as shipped
+    batt_monitor: int = Field(..., ge=0, le=100)  # BATT_MONITOR
+    volt_mult: Optional[float] = Field(default=None, gt=0, le=1_000.0)  # BATT_VOLT_MULT (analog modules only)
+    amp_per_volt: Optional[float] = Field(default=None, gt=0, le=10_000.0)  # BATT_AMP_PERVLT (analog modules only)
+    interface: PowerInterface  # how the flight controller reads it (final review I2, ruling F-2)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_interface(cls, data: object) -> object:
+        """A record saved before the field: the interface its BATT_MONITOR backend reads."""
+        if isinstance(data, dict) and "interface" not in data and data.get("batt_monitor") in INTERFACE_BY_BATT_MONITOR:
+            return {**data, "interface": INTERFACE_BY_BATT_MONITOR[data["batt_monitor"]]}
+        return data
+
+
+class RcReceiver(_CataloguePart):
+    protocol: str = Field(..., min_length=1, max_length=40)
+    rc_protocols_bit: int = Field(..., ge=0, le=31)  # bit number in RC_PROTOCOLS
+    rated_range_km: Optional[float] = Field(default=None, gt=0, le=1_000.0)  # None: no vendor range figure found
+
+
+class TelemetryLink(_CataloguePart, _SupplyRange):
+    band: str = Field(..., min_length=1, max_length=120)
+    rated_range_km: float = Field(..., gt=0, le=1_000.0)
+    ground_unit_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    ground_mass_kg: Optional[float] = Field(default=None, gt=0, le=200.0)  # None: not documented separately
+    serial_protocol: int = Field(..., ge=-1, le=100)  # SERIALn_PROTOCOL (2 = MAVLink 2)
+    # False: no serial port (USB/RNDIS or Ethernet only), so no SERIALn_PROTOCOL is wired; `serial_protocol` then
+    # names the MAVLink protocol carried over that link. Default True: records written before the field load.
+    has_serial_port: bool = True
+    power_basis: Optional[str] = Field(default=None, min_length=1, max_length=160)  # which published figure `power_w` is
+    # Typical/average draw where the source gives one (mission energy uses it); None: only `power_w` is published.
+    typical_power_w: Optional[float] = Field(default=None, ge=0, le=1_000.0)
+    range_inferred: bool = False  # True: `rated_range_km` is not a published result for this exact unit/pair
+    range_note: Optional[str] = Field(default=None, min_length=1, max_length=300)  # why, and what is unstated
 
 
 class ComponentNeeds(BaseModel):
@@ -206,6 +299,14 @@ class ComponentNeeds(BaseModel):
     vtol_esc_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     cell_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     battery_series: Optional[int] = Field(default=None, ge=1, le=1_000)
+    # The named avionics sizing chose (SizingOutput.avionics_set), taken by name. None for a record sized before
+    # named avionics (or, for the airspeed sensor, when none is fitted).
+    gps_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    airspeed_sensor_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    power_module_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    rc_receiver_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    telemetry_link_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    avionics_notes: tuple[str, ...] = ()
 
 
 class SelectedBOM(BaseModel):
@@ -225,6 +326,14 @@ class SelectedBOM(BaseModel):
     ice_generator: Optional[IceGenerator] = None
     flight_controller: Optional[FlightController] = None  # None only in bom.json written before the avionics choice
     companion_computer: Optional[CompanionComputer] = None
+    # The named avionics (None in bom.json written before them; airspeed None when no sensor is fitted). The datalink
+    # is the air unit only. `avionics_notes`: selection notes and the parts budgeted at a power estimate.
+    gps: Optional[GpsUnit] = None
+    airspeed_sensor: Optional[AirspeedSensor] = None
+    power_module: Optional[PowerModule] = None
+    rc_receiver: Optional[RcReceiver] = None
+    telemetry_link: Optional[TelemetryLink] = None
+    avionics_notes: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _consistent_vtol_set(self) -> "SelectedBOM":
@@ -247,7 +356,8 @@ class SelectedBOM(BaseModel):
         single: float = sum(
             part.mass_kg
             for part in (self.cruise_motor, self.cruise_propeller, self.cruise_esc, self.battery, self.payload,
-                         self.ice_generator, self.flight_controller, self.companion_computer)
+                         self.ice_generator, self.flight_controller, self.companion_computer, self.gps,
+                         self.airspeed_sensor, self.power_module, self.rc_receiver, self.telemetry_link)
             if part is not None
         )
         rotor_set: float = sum(p.mass_kg for p in (self.vtol_motor, self.vtol_propeller, self.vtol_esc)

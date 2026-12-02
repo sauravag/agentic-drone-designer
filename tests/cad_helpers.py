@@ -35,6 +35,12 @@ def _fitted_layout(sizing: SizingOutput, bom: SelectedBOM, station: float = 0.30
                               propeller_diameter_m=propeller)
 
 
+def fitted_layout(sizing: SizingOutput, bom: SelectedBOM, with_propeller: bool = False) -> AircraftLayout:
+    """The pod as the pipeline builds it (the kit-grown diameter) at the default test station: the public entry for
+    tests that need the built pod."""
+    return _fitted_layout(sizing, bom, with_propeller=with_propeller)
+
+
 def _synthetic_oml(layout: AircraftLayout, path: Path) -> Path:
     """Fuselage cylinder + wing slab exported in metres, like OpenVSP's trimmed STEP."""
     fus = bd.Pos(layout.fuselage_length_m / 2, 0, 0) * bd.Rot(0, 90, 0) * bd.Cylinder(

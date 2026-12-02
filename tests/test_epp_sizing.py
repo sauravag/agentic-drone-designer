@@ -173,13 +173,23 @@ def test_drag_factor_multiplies_wing_and_tail_profile_drag_in_sizing(monkeypatch
         return real(wing_area_m2, tail_area_m2, profile_cd, *rest)
 
     from src.tools.sizing import mission_solver
+    raw: list[float] = []
+    real_profile = mission_solver.profile_drag_cd
+
+    def raw_spy(*args):  # noqa: ANN002, ANN202
+        raw.append(real_profile(*args))
+        return raw[-1]
+
     monkeypatch.setattr(mission_solver, "parasite_drag_coefficient", spy)
+    monkeypatch.setattr(mission_solver, "profile_drag_cd", raw_spy)
     size_aircraft(_req("built_up", **LIGHT))
-    built_up_cd = seen[-1]
+    assert seen[-1] == pytest.approx(raw[-1])  # built-up: the profile drag as computed
     seen.clear()
+    raw.clear()
     size_aircraft(_req(EPP_WING, **LIGHT))
-    # same airfoil and Re (+-rounding)
-    assert seen[-1] == pytest.approx(EPP_SURFACE_DRAG_FACTOR * built_up_cd, rel=0.02)
+    # within the same evaluation (same airfoil and Re), not across two designs whose chords differ (Task 3 fix
+    # round 2: the re-sized designs' Re differ by more than the old 2 % cross-design tolerance allowed)
+    assert seen[-1] == pytest.approx(EPP_SURFACE_DRAG_FACTOR * raw[-1])
 
 
 def test_surface_drag_factor_values() -> None:

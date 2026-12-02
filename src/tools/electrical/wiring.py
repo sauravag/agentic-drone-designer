@@ -1,0 +1,144 @@
+"""Routed wiring and the connection table (spec 7.3, rulings A2, A3, T5-1..T5-10). The run set, gauges, connectors
+and masses are `run_set`'s (shared with sizing's estimate); this module supplies the packed end positions, books the
+runs in the packer and writes `electrical/connections.csv` and the build sheet's "Electrical" section.
+
+End positions: each placed part's centre; the distribution node (or builder-supplied current sensor) at the
+battery's forward face; the DC-DC (HV,
+builder-supplied, not a solid) beside the power module; the servos (not solids) at their layout stations. Routes are
+rectilinear: along the fuselage axis (x), then spanwise (y: the wing or out to a boom), then z. No slack or service
+loop is added (none is sourced).
+"""
+
+import csv
+from pathlib import Path
+from typing import Final, Optional, Sequence
+
+from src.schemas.avionics_set import AvionicsSet
+from src.schemas.components import SelectedBOM
+from src.schemas.propulsion import PropulsionMatch
+from src.schemas.state import SizingOutput
+from src.tools.aero_cad import mass_properties as mp
+from src.tools.aero_cad.layout import AircraftLayout
+from src.tools.aero_cad.placed import COMPONENT_GAP_M, PlacedComponent
+from src.tools.electrical import placement
+from src.tools.electrical.ampacity import awg_text
+from src.tools.electrical.run_set import (AILERON_SERVO_SPAN_FRACTION, AILERON_SERVOS, BATTERY, CURRENT_SENSOR, DC_DC,
+                                          DISTRIBUTION,
+                                          POWER_MODULE, RunInputs, Vec3, WireRun, servo_names, wire_runs)
+from src.tools.electrical.supply_rails import UNKNOWN, SupplyRange, supply_of
+from src.tools.fabrication.wing_parts import SERVO_CHORD_FRACTION
+
+WIRING_ITEM_PREFIX: Final[str] = "wiring:"
+# Ruling A2/T5-1: estimate and routed wiring share the run set and mass basis, so they differ by geometry only (pod
+# centre vs packed positions); the routed total is held within this fraction of sizing's estimate (tested on the
+# references at the default wing station and on the balanced packing).
+ROUTED_GEOMETRY_TOL: Final[float] = 0.5
+CONNECTIONS_COLUMNS: Final[tuple[str, ...]] = ("from", "to", "voltage_v", "current_a", "gauge_awg", "length_m",
+                                               "connector", "peak_current_a", "drop_pct", "conductors", "mass_kg",
+                                               "kind", "note")
+CSV_DECIMALS: Final[int] = 4
+G_PER_KG: Final[float] = 1e3
+
+
+def servo_stations(layout: AircraftLayout) -> dict[str, Vec3]:
+    """Aileron servos at AILERON_SERVO_SPAN_FRACTION of each semi-span; tail servos (`run_set.servo_names`) at the
+    surface root; each at the kit's servo-plate chord fraction (ahead of the hinge)."""
+    wing = layout.wing
+    stations: dict[str, Vec3] = {}
+    for name, sign in zip(AILERON_SERVOS, (1.0, -1.0)):
+        y: float = sign * AILERON_SERVO_SPAN_FRACTION * wing.semi_span_m
+        x: float = placement.leading_edge_x_m(layout, y) + SERVO_CHORD_FRACTION * wing.chord_at(y)
+        stations[name] = (x, y, wing.z_at(y))
+    for tail in layout.tail_surfaces:
+        p = tail.planform
+        for name in servo_names(tail.name, tail.control, p.is_symmetric):
+            stations[name] = (p.x_le_root_m + SERVO_CHORD_FRACTION * p.root_chord_m, 0.0, p.z_root_m)
+    return stations
+
+
+def _positions(components: Sequence[PlacedComponent], layout: AircraftLayout) -> dict[str, Vec3]:
+    """Every end part's packed position (module docstring)."""
+    by_name = {c.name: c for c in components}
+    positions: dict[str, Vec3] = {name: c.center_m for name, c in by_name.items()}
+    battery = by_name.get(BATTERY)
+    if battery is not None:
+        x, y, z = battery.center_m
+        positions[DISTRIBUTION] = positions[CURRENT_SENSOR] = (battery.x_min - COMPONENT_GAP_M / 2.0, y, z)
+    module = by_name.get(POWER_MODULE)
+    if module is not None:
+        positions[DC_DC] = module.center_m
+    return {**positions, **servo_stations(layout)}
+
+
+def route_wiring(components: Sequence[PlacedComponent], layout: AircraftLayout, match: PropulsionMatch,
+                 avionics: AvionicsSet, payload_power_w: float = 0.0, strict: bool = True,
+                 payload_supply: SupplyRange = UNKNOWN) -> tuple[WireRun, ...]:
+    """Every run of the aircraft from the packed `components` (`run_set`). Raises WiringError for a run no gauge
+    carries, a bus above the wire's insulation rating or a missing end part."""
+    names = {c.name for c in components}
+    lifts = tuple(sorted(n for n in names if n.startswith("vtol_motor_")))
+    servos = (*AILERON_SERVOS, *(n for t in layout.tail_surfaces
+                                 for n in servo_names(t.name, t.control, t.planform.is_symmetric)))
+    inputs = RunInputs(match, avionics, payload_power_w, "generator" in names, lifts, servos, payload_supply)
+    return wire_runs(inputs, _positions(components, layout), strict)
+
+
+def routed_wiring(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout,
+                  components: Sequence[PlacedComponent]) -> tuple[WireRun, ...]:
+    """The routed runs of a packed design; none for a record without named avionics or a matched set (its systems
+    booking still carries the wiring)."""
+    if sizing.avionics_set is None or sizing.propulsion_match is None or not placement.has_named_avionics(bom):
+        return ()
+    return route_wiring(components, layout, sizing.propulsion_match, sizing.avionics_set, bom.payload.power_w,
+                        payload_supply=supply_of(bom.payload))
+
+
+def wiring_mass_items(runs: Sequence[WireRun]) -> tuple[mp.MassItem, ...]:
+    """Each run's mass at its route centroid."""
+    return tuple(mp.point_item(f"{WIRING_ITEM_PREFIX}{r.kind}:{r.from_part}-{r.to_part}", r.mass_kg,
+                               path_centroid_m(r.path_m)) for r in runs)
+
+
+def path_centroid_m(path: Sequence[Vec3]) -> Vec3:
+    """Length-weighted centroid of the route's legs (its start when it has no length)."""
+    legs = [(sum(abs(p - q) for p, q in zip(s, e)), s, e) for s, e in zip(path, path[1:])]
+    total: float = sum(length for length, _, _ in legs)
+    if total <= 0.0:
+        return path[0]
+    x, y, z = (sum(length * (s[i] + e[i]) / 2.0 for length, s, e in legs) / total for i in range(3))
+    return (x, y, z)
+
+
+# ------------------------------------------------------------------------------------ the table ---
+def _num(value: Optional[float], decimals: int = CSV_DECIMALS) -> str:
+    return "" if value is None else f"{value:.{decimals}f}"
+
+
+def _cells(run: WireRun) -> tuple[str, ...]:
+    return (run.from_part, run.to_part, f"{run.voltage_v:.2f}", _num(run.current_a), awg_text(run.gauge_awg),
+            _num(run.length_m), run.connector, _num(run.peak_a), _num(run.drop_pct, 2), str(run.conductors),
+            _num(run.mass_kg, CSV_DECIMALS + 2), run.kind, run.note)
+
+
+def write_connections_csv(runs: Sequence[WireRun], path: Path) -> Path:
+    """The connection table (CONNECTIONS_COLUMNS, unit-suffixed: ruling T5-8), one row per run; parent folders are
+    created."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(CONNECTIONS_COLUMNS)
+        writer.writerows(_cells(run) for run in runs)
+    return path
+
+
+def electrical_section(runs: Sequence[WireRun]) -> list[str]:
+    """The build sheet's "Electrical" section body: the connection table with plain names and units (T5-8)."""
+    if not runs:
+        return []
+    head = ["The full table, with peak current, voltage drop, conductors, mass and notes, is "
+            f"`electrical/connections.csv`. Total wiring {sum(r.mass_kg for r in runs) * G_PER_KG:.0f} g.", "",
+            "| From | To | Voltage (V) | Current (A) | Gauge (AWG) | Length (m) | Connector |",
+            "|---|---|---|---|---|---|---|"]
+    rows = [f"| {r.from_part} | {r.to_part} | {r.voltage_v:.1f} | {_num(r.current_a, 1)} | {awg_text(r.gauge_awg)} "
+            f"| {r.length_m:.2f} | {r.connector} |" for r in runs]
+    return [*head, *rows]

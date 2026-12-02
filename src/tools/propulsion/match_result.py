@@ -34,7 +34,7 @@ def _solve(propulsor: Propulsor, point: FlightPoint, bus_v: float, sagged: bool)
     if op is None:  # the search accepted this point with the same tables and motor model: a bug, never silent
         raise PropulsionMatchError(f"internal: the matched {propulsor.role} propulsor cannot reach "
                                    f"{point.thrust_n:.4g} N at {point.name} ({'sagged' if sagged else 'nominal'})")
-    return op
+    return op.model_copy(update={"duration_s": point.duration_s})
 
 
 def _operating_points(option: Option, installation: float, is_lift: bool) -> tuple[OperatingPoint, ...]:

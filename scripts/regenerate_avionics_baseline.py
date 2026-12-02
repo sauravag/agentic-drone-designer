@@ -1,5 +1,5 @@
 """Write tests/data/avionics_baseline.json (the G1/G2/G3 sizing fields `tests/test_avionics.py` pins) from the current
-code. Only for a deliberate re-baseline (the last: 2026-11-25, matched propulsion); otherwise a changed value means
+code. Only for a deliberate re-baseline (the last: 2026-12-02, named avionics; before it 2026-11-25, matched propulsion); otherwise a changed value means
 the code is wrong.
 
     .venv/bin/python scripts/regenerate_avionics_baseline.py
