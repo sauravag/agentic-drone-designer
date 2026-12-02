@@ -10,6 +10,7 @@ from src.schemas.assumptions import DesignAssumptions
 from src.schemas.avionics_set import AvionicsSet
 from src.schemas.changes import ChangeSet
 from src.schemas.components import SelectedBOM
+from src.schemas.cost import CostEstimate
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import AirframeLayout, OperationalRequirements
@@ -296,3 +297,5 @@ class DesignState(TypedDict):
     explorer_note: Optional[str]  # set when a failed design closes unchanged with sizing + catalog
     lineage: Optional[RunLineage]  # set on a linked re-run
     viewer_error: Optional[str]  # why viewer.html was not built (a run warning, never a failed run)
+    cost_estimate: Optional[CostEstimate]  # the cost.json snapshot written when the report is compiled
+    cost_error: Optional[str]  # why the design was not priced (a run warning, never a failed run)

@@ -23,6 +23,7 @@ from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import DesignState
+from src.tools.cost.snapshot import price_run
 from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import DEFAULT_DB_PATH
 from src.tools.propulsion.match_types import PropulsionMatchError
@@ -257,6 +258,8 @@ def run_warnings(state: DesignState) -> list[str]:
         warnings.insert(0, state["sitl_error"])
     if state.get("viewer_error"):
         warnings.append(state["viewer_error"])
+    if state.get("cost_error"):
+        warnings.append(state["cost_error"])
     return warnings
 
 
@@ -268,6 +271,16 @@ def _build_viewer(state: DesignState) -> DesignState:
     if cad is None or cad.viewer_model_path is None:
         return {**state, "viewer_error": None}  # never build from a stale mesh of an earlier iteration
     return {**state, "viewer_error": viewer_warning(Path(state["out_dir"]))}
+
+
+def _price(state: DesignState) -> DesignState:
+    """Write the final design's cost.json snapshot; a pricing failure becomes a run warning (`cost_error`)."""
+    out_dir, req = state.get("out_dir"), state.get("requirements")
+    if not out_dir or req is None:
+        return {**state, "cost_estimate": None, "cost_error": None}
+    cost, error = price_run(Path(out_dir), req, state.get("sizing_results"), state.get("selected_bom"),
+                            state.get("cad_artifacts"))
+    return {**state, "cost_estimate": cost, "cost_error": error}
 
 
 def _report_inputs(state: DesignState) -> report.ReportInputs:
@@ -301,6 +314,7 @@ def _explain_options(ctx: AgentContext, facts: str) -> Optional[OptionsExplanati
 
 def compile_report(state: DesignState, ctx: AgentContext) -> Update:
     state = _build_viewer(state)  # before the report inputs, so the report sees any viewer warning
+    state = _price(state)  # likewise: the cost warning joins the run warnings (ReportInputs.cost: Task 9)
     inputs = _report_inputs(state)
     mode = explorer_mode(state)
     options: list[ExploreOption] = []
@@ -337,6 +351,7 @@ def compile_report(state: DesignState, ctx: AgentContext) -> Update:
         "non_default_assumptions": {k: list(v) for k, v in inputs.design_assumptions.non_default().items()},
         "explorer_note": note, "lineage": lineage.model_dump(mode="json") if lineage else None})
     return {"final_report_path": str(path), "viewer_error": state.get("viewer_error"),
+            "cost_estimate": state.get("cost_estimate"), "cost_error": state.get("cost_error"),
             "explorer_mode": mode, "explorer_note": note,
             "explore_options": [option.to_json() for option in options],
             "options_explanation": None if explanation is None else
