@@ -2,17 +2,20 @@
 
 Pass 0 sizes with the seed efficiencies. After each converged sizing the propulsion set is matched at that design's
 flight points, and the design is re-sized with that set frozen: its efficiencies per phase, its part masses and its
-propeller and rotor diameters. The loop stops when the matched set repeats. A cycle (A -> B -> A) takes the heavier
-set, which is feasible at both masses, re-sizes once with it and notes it; no settled set within
-MAX_PROPULSION_PASSES matches is a readable sizing failure.
+propeller and rotor diameters. The loop stops when the matched set repeats. A cycle (A -> B -> A) resolves to the
+member with the lowest sized MTOW whose set was matched at a mass at least that MTOW (self-consistent: it meets the
+points of a heavier design), reusing its sized evaluation (ruling K-10); when no member is, or the solver gives no
+`mtow_of`, it takes the heavier set, which is feasible at both masses, re-sizes once with it. Either is noted. No
+settled set within MAX_PROPULSION_PASSES matches is a readable sizing failure.
 
 Ruling R2: this module never imports mission_solver. The solver hands in `size_pass` and `context_for` callables, so
 the loop stays generic in the solver's evaluation type.
 """
 
 import logging
+import math
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Final, Generic, Optional, TypeVar
 
 from src.schemas.assumptions import Chemistry, DesignAssumptions
@@ -184,18 +187,54 @@ def _cycle_choice(found: PropulsionMatch, history: tuple[PropulsionMatch, ...]) 
     return heaviest.model_copy(update={"notes": (*heaviest.notes, note)})
 
 
+@dataclass(frozen=True)
+class _Visit(Generic[E]):
+    """One matched set: the mass it was (last) matched at, and the evaluation sized with it."""
+    match: PropulsionMatch
+    matched_at_kg: float
+    evaluation: E
+
+
+def _consistent_choice(found: PropulsionMatch, found_at_kg: float, history: tuple[PropulsionMatch, ...],
+                       visits: dict[SetKey, "_Visit[E]"],
+                       mtow_of: Callable[[E], float]) -> Optional["_Visit[E]"]:
+    """Ruling K-10: of the cycle's members (latest visit each), the one with the lowest sized MTOW whose set was
+    matched at a mass >= that MTOW, with a note; None when no member is self-consistent."""
+    start: int = next(i for i, m in enumerate(history) if m.set_key == found.set_key)
+    keys: tuple[SetKey, ...] = tuple(dict.fromkeys(m.set_key for m in (*history[start:], found)))
+    matched_at: dict[SetKey, float] = {k: visits[k].matched_at_kg for k in keys} | {found.set_key: found_at_kg}
+    members: tuple[_Visit[E], ...] = tuple(
+        _Visit(visits[k].match, matched_at[k], visits[k].evaluation) for k in keys)  # the set each was sized with
+    consistent = [v for v in members if v.matched_at_kg >= mtow_of(v.evaluation)]
+    if not consistent:
+        return None
+    best: _Visit[E] = min(consistent, key=lambda v: (mtow_of(v.evaluation), v.match.set_key))
+    note: str = (f"propulsion sets cycled between {' / '.join(_describe(v.match) for v in members)}; using "
+                 f"{_describe(best.match)}, the lightest design ({mtow_of(best.evaluation):.3f} kg) whose set was "
+                 f"matched at a mass at least its own ({best.matched_at_kg:.3f} kg)")
+    logger.warning(note)
+    return replace(best, match=best.match.model_copy(update={"notes": (*best.match.notes, note)}))
+
+
 def size_with_matching(size_pass: Callable[[PropulsionEfficiencies, Optional[PropulsionMatch]], E],
                        context_for: Callable[[E], MatchContext], seed: PropulsionEfficiencies,
-                       match: Callable[[MatchContext], PropulsionMatch] = match_propulsion) -> MatchedSizing[E]:
+                       match: Callable[[MatchContext], PropulsionMatch] = match_propulsion,
+                       mtow_of: Optional[Callable[[E], float]] = None) -> MatchedSizing[E]:
     """Size, match, re-size with the set frozen, until the set repeats (spec 6.5). PropulsionMatchError when the
-    matching finds no set, or when no set settles within MAX_PROPULSION_PASSES matches."""
+    matching finds no set, or when no set settles within MAX_PROPULSION_PASSES matches. `mtow_of` enables the
+    self-consistent cycle choice (ruling K-10)."""
     evaluation: E = size_pass(seed, None)
     history: tuple[PropulsionMatch, ...] = ()
+    visits: dict[SetKey, _Visit[E]] = {}
     for pass_no in range(1, MAX_PROPULSION_PASSES + 1):
         found: PropulsionMatch = match(context_for(evaluation))
+        found_at: float = mtow_of(evaluation) if mtow_of is not None else math.nan
         if history and found.set_key == history[-1].set_key:
             return MatchedSizing(evaluation, _cell_note(history[-1], found), pass_no - 1)
         if any(m.set_key == found.set_key for m in history):
+            visit = (_consistent_choice(found, found_at, history, visits, mtow_of) if mtow_of is not None else None)
+            if visit is not None:
+                return MatchedSizing(visit.evaluation, visit.match, pass_no - 1)
             chosen: PropulsionMatch = _cycle_choice(found, history)
             return MatchedSizing(size_pass(efficiencies_from(chosen, seed), chosen), chosen, pass_no)
         if pass_no == MAX_PROPULSION_PASSES:
@@ -203,6 +242,7 @@ def size_with_matching(size_pass: Callable[[PropulsionEfficiencies, Optional[Pro
         logger.info("Propulsion pass %d: %s", pass_no, _describe(found))
         evaluation = size_pass(efficiencies_from(found, seed), found)
         history = (*history, found)
+        visits = {**visits, found.set_key: _Visit(found, found_at, evaluation)}
     tried: str = "; ".join(_describe(m) for m in (*history, found))
     raise PropulsionMatchError(f"the propulsion set did not settle in {MAX_PROPULSION_PASSES} passes "
                                f"(sets tried: {tried})")

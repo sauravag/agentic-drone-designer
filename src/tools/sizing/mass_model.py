@@ -258,14 +258,25 @@ def _sizing_propeller(geom: Geometry, spec: LayoutSpec, matched_m: Optional[floa
     raise ValueError(f"no propeller-disc estimate for {spec.propeller!r} propellers: not built yet")
 
 
+def sizing_cg_x_m(geom: Geometry, spec: LayoutSpec) -> float:
+    """Sizing's CG station: the layout's target static margin ahead of the wing AC at DEFAULT_WING_STATION (the gear
+    and the wiring estimate's battery station share it)."""
+    _, _, x_ac = _default_station_wing_m(geom)
+    return x_ac - spec.static_margin.target * geom.mean_chord_m
+
+
+def sizing_propeller_x_m(geom: Geometry, spec: LayoutSpec, matched_m: Optional[float] = None) -> float:
+    """The station of sizing's cruise propeller disc (`_sizing_propeller`)."""
+    return _sizing_propeller(geom, spec, matched_m).x_m
+
+
 def sizing_gear(geom: Geometry, spec: LayoutSpec, launch: LaunchMethod,
                 propeller_diameter_m: Optional[float] = None) -> GearGeometry:
     """Landing gear from sizing's own estimates: the wing at DEFAULT_WING_STATION, the CG at the layout's target
     static margin ahead of the wing AC, and the propeller disc `_sizing_propeller` gives (the matched diameter when
     one is given)."""
     propeller: PropellerDisc = _sizing_propeller(geom, spec, propeller_diameter_m)
-    _, _, x_ac = _default_station_wing_m(geom)
-    x_cg: float = x_ac - spec.static_margin.target * geom.mean_chord_m
+    x_cg: float = sizing_cg_x_m(geom, spec)
     return landing_gear(GearInputs(launch, geom.fuselage_length_m, geom.fuselage_diameter_m, geom.mean_chord_m,
                                    geom.wingspan_m, x_cg, propeller))
 

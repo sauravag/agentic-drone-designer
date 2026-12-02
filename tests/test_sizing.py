@@ -129,8 +129,9 @@ def test_group1_electric_fixed_wing(g1: SizingOutput) -> None:
 
 def test_g2_electric_quadplane_reports_its_group_truthfully(g2: SizingOutput) -> None:
     # Step 1 re-pick (spec §5.1): sized with the rounded pack (Li-ion 18650 high-drain 12S20P, 10.80 kg) G2 lands at
-    # 25.01 kg, over the 24.95 kg Group 2 line, and reports Group 3 (was 24.82 kg, Group 2, on the continuous estimate)
-    assert g2.mtow_kg == pytest.approx(25.010, rel=1e-3)
+    # 25.10 kg (wiring estimate on the shared CG station, ruling K-11), over the 24.95 kg Group 2 line, and reports
+    # Group 3 (was 24.82 kg, Group 2, on the continuous estimate)
+    assert g2.mtow_kg == pytest.approx(25.097, rel=1e-3)
     assert GROUP2_MAX_KG <= g2.mtow_kg
     assert (g2.dod_group, g2.propulsion_type, g2.airframe_topology) == (3, "electric", "quadplane_vtol")
     assert g2.hover_power_w > g2.cruise_power_w  # hover is the peak electrical load
@@ -325,11 +326,11 @@ def test_c_rate_drives_electric_vtol_battery_mass() -> None:
     # 16.7 -> 20.3 kg (named avionics and wiring; docs/superpowers/plans/2026-12-01-electrical-rebaseline-notes.md);
     # 2026-12-02 final-review fixes: 28.7 -> 31.3 kg (regulated rails of ruling F-1, M5's shared current basis; same
     # notes file), the 5C case unchanged within its band (20.4 kg)
-    # Step 1 re-pick (spec §5.1): 31.3 -> 23.7 kg and 20.3 -> 20.1 kg. Sizing books the rounded catalogue pack, each
-    # cell derated to the editable C-rate (ruling K-5): at 3C the Li-ion packs are power-limited, so the match moves to
-    # LiPo (LiPo pouch 5Ah 25C 8S7P); at 5C a Li-ion 4680 11S1P carries the peak.
-    assert base.mtow_kg == pytest.approx(23.71, rel=1e-3)
-    assert fast.mtow_kg == pytest.approx(20.13, rel=1e-3)
+    # Step 1 re-pick (spec §5.1): 31.3 -> 33.6 kg and 20.3 -> 20.8 kg. Sizing books the rounded catalogue pack, each
+    # cell derated to the editable C-rate (ruling K-5): at 3C the power-limited pack is Li-ion 18650 high-drain 12S23P
+    # (12.4 kg); at 5C 8S13P (4.7 kg).
+    assert base.mtow_kg == pytest.approx(33.62, rel=1e-3)
+    assert fast.mtow_kg == pytest.approx(20.78, rel=1e-3)
     assert fast.mtow_kg < base.mtow_kg
 
 
@@ -365,9 +366,10 @@ def test_slow_or_oscillating_fixed_point_now_converges(monkeypatch: pytest.Monke
     monkeypatch.setattr(mission_solver, "_evaluate", spy)
     sizing = size_aircraft(req)
     assert 10.0 < sizing.mtow_kg < 150.0
-    mtow_in, mtow_out = calls[-1]  # the returned evaluation is the last one computed
-    assert mtow_out == pytest.approx(sizing.mtow_kg)
-    assert abs(mtow_out - mtow_in) <= 1e-6 * mtow_in
+    # The returned evaluation is a converged one, though not necessarily the last computed: a pack or propulsion cycle
+    # reuses a stored evaluation (rulings K-6, K-10).
+    converged = [(m_in, m_out) for m_in, m_out in calls if m_out == pytest.approx(sizing.mtow_kg, rel=1e-12)]
+    assert converged and all(abs(m_out - m_in) <= 1e-6 * m_in for m_in, m_out in converged)
 
 
 def test_genuine_spirals_still_raise() -> None:

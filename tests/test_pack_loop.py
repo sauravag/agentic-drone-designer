@@ -20,9 +20,10 @@ from src.tools.database.packs import build_pack, class_cells, lightest_pack
 from src.tools.database.seed_data import seed_database
 from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
-from src.tools.sizing.pack_loop import MAX_PACK_PASSES, PACK_LOOP_MTOW_TOL, PackSizing, size_with_pack
+from src.tools.sizing.pack_loop import MAX_PACK_PASSES, PackSizing, size_with_pack
 from src.units import WH_TO_J
-from tests.reference_designs import CASES, G2_VTAIL_PUSHER_VTOL, saved_kit_design
+from tests.reference_designs import (CASES, G1_ELECTRIC_FW, G1_VTAIL_PUSHER_FW, G2_VTAIL_PUSHER_VTOL,
+                                     saved_kit_design)
 
 FAKE_STRING_KG: Final[float] = 0.25  # fake pack: mass per parallel string
 FAKE_STRING_WH: Final[float] = 50.0
@@ -118,14 +119,13 @@ def test_pack_loop_returns_the_evaluation_sized_with_the_pack():
 
 
 def test_repeated_pack_stops_without_re_sizing():
-    # Arrange: P 3 -> 4 -> 4 with MTOW following the pack mass (the last sizing moved MTOW by 0.25 kg, far above
-    # PACK_LOOP_MTOW_TOL). Sizing is deterministic, so the repeat is the fixed point: no confirming sizing (ruling K-6).
+    # Arrange: P 3 -> 4 -> 4 with MTOW following the pack mass (the last sizing moved MTOW by 0.25 kg). Sizing is
+    # deterministic, so the repeat is the fixed point: no confirming sizing (ruling K-6).
     size = _CountingSize(fake_size_with_pack_mass)
     result = size_with_pack(size, fake_pick([3, 4, 4]), mtow_of)
     assert result.pack.parallel == 4 and result.passes == 2
     assert size.calls == 3  # the pack-free start, then P3 and P4 once each
     assert result.evaluation.mtow_kg == pytest.approx(FAKE_BASE_MTOW_KG + 4 * FAKE_STRING_KG)
-    assert PACK_LOOP_MTOW_TOL < FAKE_STRING_KG / FAKE_BASE_MTOW_KG
 
 
 def test_pack_cycle_reuses_the_heavier_packs_evaluation():
@@ -139,18 +139,6 @@ def test_pack_cycle_reuses_the_heavier_packs_evaluation():
 def test_pack_cycle_raises_when_the_heaviest_pack_needs_a_heavier_one():
     with pytest.raises(SizingDivergenceError, match="needs a heavier pack still.*4S5P"):
         size_with_pack(fake_size, fake_pick([3, 4, 3, 5]), mtow_of)
-
-
-def test_warm_start_that_repeats_sizes_once():
-    size = _CountingSize(fake_size)
-    result = size_with_pack(size, fake_pick([4]), mtow_of, start=_fake_pack(4))
-    assert (result.pack.parallel, result.passes, size.calls) == (4, 1, 1)
-
-
-def test_warm_start_moves_on_when_the_pick_differs():
-    size = _CountingSize(fake_size)
-    result = size_with_pack(size, fake_pick([5, 5]), mtow_of, start=_fake_pack(4))
-    assert (result.pack.parallel, result.passes, size.calls) == (5, 2, 2)
 
 
 def test_pack_loop_cap_names_the_packs_tried():
@@ -249,3 +237,83 @@ def test_a_booked_cell_other_than_the_matched_one_is_noted(case):
     sizing, _ = sized_and_matched(CASES[case])
     differs: bool = sizing.battery_cell_name != sizing.propulsion_match.cell_name
     assert differs == any("differs from the matched cell" in note for note in sizing.sizing_notes)
+
+
+# ------------------------------------------------------------------ ruling K-9: no warm start, no path dependence
+
+
+def test_a_matched_pass_does_not_depend_on_the_previous_pass(monkeypatch: pytest.MonkeyPatch):
+    from src.tools.sizing import mission_solver as ms  # noqa: PLC0415
+    from src.tools.sizing.propulsion_loop import efficiencies_from  # noqa: PLC0415
+
+    captured: dict[str, object] = {}
+    real = ms.size_with_matching
+
+    def spy(size_pass, context_for, seed, *args, **kwargs):
+        captured.update(size_pass=size_pass, seed=seed)
+        return real(size_pass, context_for, seed, *args, **kwargs)
+
+    monkeypatch.setattr(ms, "size_with_matching", spy)
+    final = size_aircraft(G1_VTAIL_PUSHER_FW).propulsion_match
+    other = size_aircraft(G1_ELECTRIC_FW).propulsion_match  # another matched set, sized in between
+    size_pass, seed = captured["size_pass"], captured["seed"]
+    alone = size_pass(efficiencies_from(final, seed), final)
+    size_pass(efficiencies_from(other, seed), other)
+    after_other = size_pass(efficiencies_from(final, seed), final)
+    assert (after_other.design.pack.name, after_other.mtow_out) == (alone.design.pack.name, alone.mtow_out)
+
+
+def test_pack_loop_has_no_warm_start_argument():
+    import inspect  # noqa: PLC0415
+    assert list(inspect.signature(size_with_pack).parameters) == ["size_fixed", "pick", "mtow_of"]
+
+
+# ------------------------------------------------------------------ ruling K-10: the self-consistent cycle member
+
+
+@dataclass(frozen=True)
+class _SetEvaluation:
+    set_name: Optional[str]
+    mtow_kg: float
+
+
+def _set_match(tag: str, mass_kg: float):
+    from tests.test_propulsion_loop import _match  # noqa: PLC0415
+    return _match(tag, mass_kg)
+
+
+def _set_loop(sized_mtow: dict[Optional[str], float], sequence: list):
+    from src.tools.sizing import propulsion_loop as loop  # noqa: PLC0415
+    from src.tools.sizing.mission_profile import seed_efficiencies  # noqa: PLC0415
+    from src.tools.sizing.layouts import layout_spec  # noqa: PLC0415
+    from tests.test_propulsion_loop import _sequence_matcher  # noqa: PLC0415
+
+    calls: list[Optional[str]] = []
+
+    def size_pass(_efficiencies, match):
+        name: Optional[str] = None if match is None else match.cruise_motor
+        calls.append(name)
+        return _SetEvaluation(name, sized_mtow[name])
+
+    fake, _ = _sequence_matcher(sequence)
+    result = loop.size_with_matching(size_pass, lambda ev: ev, seed_efficiencies(layout_spec("pod_boom_tractor"), 0.95),
+                                     fake, mtow_of=lambda ev: ev.mtow_kg)
+    return result, calls
+
+
+def test_cycle_takes_the_lightest_self_consistent_member():
+    # 2S sized at 5.00 kg re-matches to 3S; 3S sized at 4.97 kg re-matches to 2S. 3S was matched at 5.00 kg >= its own
+    # 4.97 kg (consistent); 2S was last matched at 4.97 kg < its own 5.00 kg. So 3S, reusing its evaluation.
+    two, three = _set_match("2S", 0.157), _set_match("3S", 0.105)
+    result, calls = _set_loop({None: 4.45, "motor 2S": 5.00, "motor 3S": 4.97}, [two, three, two])
+    assert result.match.set_key == three.set_key and result.evaluation.mtow_kg == 4.97
+    assert calls == [None, "motor 2S", "motor 3S"]  # no re-size
+    assert any("cycled" in note and "matched at a mass at least" in note for note in result.match.notes)
+
+
+def test_three_set_cycle_takes_the_lightest_design_matched_at_a_heavier_mass():
+    # A (5.2 kg) -> B (5.0 kg) -> C (5.1 kg) -> A. B was matched at A's 5.2 kg >= 5.0: the lightest consistent member.
+    a, b, c = _set_match("A", 0.2), _set_match("B", 0.15), _set_match("C", 0.1)
+    result, calls = _set_loop({None: 4.8, "motor A": 5.2, "motor B": 5.0, "motor C": 5.1}, [a, b, c, a])
+    assert result.match.set_key == b.set_key and result.evaluation.mtow_kg == 5.0
+    assert calls == [None, "motor A", "motor B", "motor C"]
