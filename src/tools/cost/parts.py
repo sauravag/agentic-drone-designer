@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from src.schemas.avionics_catalog import TELEMETRY_LINKS
 from src.schemas.components import (Cell, CompanionComputer, CruiseMotor, Esc, IceGenerator, Payload, Propeller,
-                                    TelemetryLink, VtolMotor)
+                                    SelectedBOM, TelemetryLink, VtolMotor)
 from src.schemas.payload_catalog import EDITED_SUFFIX
 from src.schemas.requirements import ARK_JETSON_PAB
 from src.tools.cost import comparables as cmp
@@ -54,6 +54,17 @@ MATCHERS: Final[dict[type[BaseModel], Matcher]] = {
     TelemetryLink: cmp.datalink_matches,
     CompanionComputer: lambda _part, prices: cmp.companion_matches(prices),
 }
+
+
+def pack_peak_current_a(bom: SelectedBOM) -> Optional[float]:
+    """The pack's peak continuous discharge current for the pack-assembly key: the sum of the ESCs' continuous
+    ratings (cruise ESC + one per lift rotor). Each ESC is matched to carry its motor's continuous current, so this is
+    the most the propulsion bus can draw continuously; avionics (a few amps at most) are inside the ESC margin.
+    None when the BOM has no ESC (legacy bom.json): the key cannot be checked."""
+    if bom.cruise_esc is None or (bom.vtol_motor_count and bom.vtol_esc is None):
+        return None
+    lift = bom.vtol_motor_count * bom.vtol_esc.continuous_current_a if bom.vtol_esc is not None else 0.0
+    return bom.cruise_esc.continuous_current_a + lift
 
 
 def catalogue_name(part: BaseModel) -> str:

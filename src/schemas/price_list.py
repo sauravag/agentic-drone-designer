@@ -30,7 +30,7 @@ COMPARABLE_REQUIRED: Final[dict[str, tuple[str, ...]]] = {
     "propeller": ("diameter_in", "pitch_in", "folding"),
     "esc": ("continuous_a", "max_voltage_v"),
     "cell": ("chemistry", "cell_format", "capacity_ah"),
-    "pack_assembly": ("chemistry", "max_series"),
+    "pack_assembly": ("chemistry", "max_series", "continuous_a"),
     "generator": ("continuous_power_w", "fuel_type"),
     "payload": ("sensor_type",),  # mass is blank on a class row whose listing states none
     "datalink": ("rated_range_km",),
@@ -175,6 +175,7 @@ class CellPriceRow(PriceRow):
 class PackAssemblyPriceRow(PriceRow):
     chemistry: Optional[str] = None
     max_series: Optional[int] = None
+    continuous_a: Optional[float] = None  # the BMS/PCM's rated continuous discharge current
 
 
 class GeneratorPriceRow(PriceRow):

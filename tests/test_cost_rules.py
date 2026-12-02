@@ -1,6 +1,7 @@
 """Pricing rules (Task 5): exact, bundle and comparable prices, matching keys, widening and cost lines."""
 
 import datetime as dt
+from types import SimpleNamespace
 from typing import Any, Optional
 
 import pytest
@@ -310,10 +311,35 @@ def test_datalink_key_range_band() -> None:
 
 def test_pack_assembly_series_band() -> None:
     prices = PriceList(rows=tuple(
-        price_row(PackAssemblyPriceRow, f"cmp:pack_assembly:{s}s", 10.0, line=s, chemistry="li_ion", max_series=s)
+        price_row(PackAssemblyPriceRow, f"cmp:pack_assembly:{s}s", 10.0, line=s, chemistry="li_ion", max_series=s,
+                  continuous_a=40)
         for s in (3, 4, 8, 9)))
-    found = comparables.pack_assembly_matches("li_ion", 4, prices)
+    found = comparables.pack_assembly_matches("li_ion", 4, 30.0, prices)
     assert [r.item_key for r, _ in found] == ["cmp:pack_assembly:4s", "cmp:pack_assembly:8s"]
+
+
+def test_pack_assembly_bms_must_carry_the_pack_current() -> None:
+    prices = PriceList(rows=(
+        price_row(PackAssemblyPriceRow, "cmp:pack_assembly:12a", 20.70, line=1, chemistry="li_ion", max_series=4,
+                  continuous_a=12),
+        price_row(PackAssemblyPriceRow, "cmp:pack_assembly:30a", 57.50, line=2, chemistry="li_ion", max_series=4,
+                  continuous_a=30),
+    ))
+    at_30 = comparables.pack_assembly_matches("li_ion", 4, 30.0, prices)
+    assert [r.item_key for r, _ in at_30] == ["cmp:pack_assembly:30a"]  # 12 A board would under-price the pack
+    assert comparables.pack_assembly_matches("li_ion", 4, 40.0, prices) == ()  # none carries 40 A: no estimate
+    assert comparables.pack_assembly_matches("li_ion", 4, None, prices) == ()  # current unknown: key unchecked
+    assert rules.line("Pack", "pack assembly", "energy", 1, "each", rules.comparable_price(
+        comparables.pack_assembly_matches("li_ion", 4, 40.0, prices))).cost_flags == ("no estimate",)
+
+
+def test_pack_peak_current_sums_cruise_and_lift_escs() -> None:
+    esc = Esc(name="ESC 30A 12S", mass_kg=0.05, continuous_current_a=30, burst_current_a=40, max_voltage_v=50.4,
+              efficiency=0.95, length_m=0.05, width_m=0.03, height_m=0.01)
+    bom = SimpleNamespace(cruise_esc=esc.model_copy(update={"continuous_current_a": 60.0}), vtol_esc=esc,
+                          vtol_motor_count=4)
+    assert parts.pack_peak_current_a(bom) == 180.0  # type: ignore[arg-type]
+    assert parts.pack_peak_current_a(SimpleNamespace(cruise_esc=None, vtol_esc=None, vtol_motor_count=0)) is None  # type: ignore[arg-type]
 
 
 # ------------------------------------------------------------------------------------------------ parts ---
@@ -397,11 +423,14 @@ def test_repo_prices_g1_cruise_parts_by_comparables() -> None:
 
 def test_repo_prices_reference_pack_assemblies() -> None:
     prices = default_price_list()
-    four = rules.comparable_price(comparables.pack_assembly_matches("li_ion", 4, prices))
-    twelve = rules.comparable_price(comparables.pack_assembly_matches("li_ion", 12, prices))
-    assert four is not None and len(four.sources) == 3 and (four.low_usd, four.high_usd) == (20.70, 57.50)
-    assert twelve is not None and len(twelve.sources) == 2
-    assert comparables.pack_assembly_matches("lipo", 49, prices) == ()
+    # g1 / g1_epp_hand: one 30 A ESC -> only the 30 A board; g1_vtail (40 A) and g2 (180 A) -> none
+    four = rules.comparable_price(comparables.pack_assembly_matches("li_ion", 4, 30.0, prices))
+    assert four is not None and [r.continuous_a for r in four.sources] == [30.0]  # type: ignore[attr-defined]
+    assert four.low_usd == pytest.approx(57.50 * 0.75)
+    assert comparables.pack_assembly_matches("li_ion", 4, 40.0, prices) == ()
+    assert comparables.pack_assembly_matches("li_ion", 12, 180.0, prices) == ()
+    assert len(comparables.pack_assembly_matches("li_ion", 12, 15.0, prices)) == 2
+    assert comparables.pack_assembly_matches("lipo", 49, 1.0, prices) == ()
 
 
 def test_priced_is_frozen() -> None:

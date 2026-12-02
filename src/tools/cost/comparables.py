@@ -153,11 +153,18 @@ def cell_matches(part: Cell, prices: PriceList) -> Matches:
     return _matched(prices.comparables("cell"), distance)
 
 
-def pack_assembly_matches(chemistry: str, series: int, prices: PriceList) -> Matches:
-    """Same chemistry, rated max_series in [S, S + PACK_SERIES_BAND]."""
+def pack_assembly_matches(chemistry: str, series: int, current_a: Optional[float], prices: PriceList) -> Matches:
+    """Same chemistry, rated max_series in [S, S + PACK_SERIES_BAND], and a rated continuous current at least the
+    pack's peak continuous discharge `current_a` (a smaller BMS would under-price the pack); None (not known) matches
+    nothing. The current is a floor only, so it adds no distance."""
+    if current_a is None:
+        return ()
 
     def distance(row: PriceRow) -> Optional[float]:
         if _text(row, "chemistry") != chemistry:
+            return None
+        rated = _attr(row, "continuous_a")
+        if rated is None or rated < current_a - BAND_EPSILON:
             return None
         return _span(_attr(row, "max_series"), series, series + PACK_SERIES_BAND, series)
 
