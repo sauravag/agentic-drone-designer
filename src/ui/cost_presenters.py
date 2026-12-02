@@ -18,6 +18,8 @@ UNKNOWN_BASIS: Final[str] = "—"
 FLAG_SEPARATOR: Final[str] = "; "
 AIR_TOTAL_LABEL: Final[str] = "Air-vehicle total"
 EXCLUDES_AIRFRAME_TEXT: Final[str] = " (excludes airframe)"
+EXCL_AIRFRAME_SHORT: Final[str] = " (excl. airframe)"  # the parts-list Total cell is narrow
+DETAIL_COLUMNS: Final[tuple[str, ...]] = ("Line", "Group", "Qty", COST_COLUMN, "Basis", "Sources", "Flags")
 LINES_NOT_PRICED_TEXT: Final[str] = "{count} lines not priced"
 GROUND_KIT_LABEL: Final[str] = "Ground kit (datalink ground unit, separate)"
 OLDEST_PRICE_TEXT: Final[str] = " (oldest price {date})"
@@ -58,6 +60,15 @@ def cost_cell(cost: Optional[CostEstimate], bom_field: str) -> str:
     if cost is None:
         return NOT_PRICED_TEXT
     return _range_text([ln for ln in cost.lines if ln.bom_field == bom_field])
+
+
+def cost_total_cell(cost: Optional[CostEstimate]) -> str:
+    """The parts list's Total row: the air-vehicle total range; blank for a design without a snapshot."""
+    if cost is None:
+        return ""
+    totals = cost.totals
+    return (cost_text(totals.air_vehicle_low_usd, totals.air_vehicle_high_usd)
+            + (EXCL_AIRFRAME_SHORT if totals.excludes_airframe else ""))
 
 
 def _ground_text(cost: CostEstimate) -> str:

@@ -17,7 +17,7 @@ from src.schemas.cost import CostEstimate
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.propulsion import OperatingPoint, PropulsionMatch
 from src.schemas.electrical_files import ELECTRICAL_DOWNLOADS, ELECTRICAL_SUBDIR
-from src.ui.cost_presenters import COST_COLUMN, cost_cell
+from src.ui.cost_presenters import COST_COLUMN, cost_cell, cost_total_cell
 from src.schemas.kit_files import KIT_DOWNLOADS, KIT_SUBDIR, SHEET_GLOB, SHEETS_DIR, stock_slug
 from src.schemas.payload_catalog import payload_display_name
 from src.schemas.requirements import (ARK_JETSON_PAB, CUBE_ORANGE_PLUS, GROUND_ANTENNA_MAX_M, GROUND_ANTENNA_MIN_M,
@@ -227,7 +227,8 @@ def bom_rows(bom: SelectedBOM, cost: Optional[CostEstimate] = None) -> list[dict
     rows += [_avionics_row(label, part, cost_cell(cost, field), legacy) for label, field, part in avionics
              if part is not None]
     rows.append({"Part": "Total", "Item": "", "Qty": None, "Unit mass (kg)": None,
-                 "Mass (kg)": round(bom.total_hardware_mass_kg, 3), "Power (W)": None, COST_COLUMN: ""})
+                 "Mass (kg)": round(bom.total_hardware_mass_kg, 3), "Power (W)": None,
+                 COST_COLUMN: cost_total_cell(cost)})
     return rows
 
 

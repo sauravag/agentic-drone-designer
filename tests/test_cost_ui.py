@@ -169,3 +169,21 @@ def test_view_carries_the_saved_cost(est):
     state = {"run_id": "r1", "cost_estimate": est, "converged": True}
     assert to_view(state, used_llm=False).cost == est
     assert to_view({"run_id": "r1"}, used_llm=False).cost is None
+
+
+def test_total_row_shows_the_air_vehicle_range(est, bom):
+    total = presenters.bom_rows(bom, est)[-1]
+    assert total["Part"] == "Total"
+    assert total["Cost (USD)"] == cp.cost_text(est.totals.air_vehicle_low_usd, est.totals.air_vehicle_high_usd) + (
+        " (excl. airframe)" if est.totals.excludes_airframe else "")
+    assert presenters.bom_rows(bom, None)[-1]["Cost (USD)"] == ""
+
+
+def test_cost_detail_table_gets_its_column_weights(designs, est, tmp_path):
+    inputs = _inputs(designs, tmp_path, est)
+    tables = [f for f in report_pdf.markdown_flowables("\n".join(report.cost_section(inputs)), {})
+              if isinstance(f, Table)]
+    detail = next(t for t in tables if len(t._cellvalues[0]) == len(cp.DETAIL_COLUMNS))
+    widths = detail._colWidths
+    assert widths[-1] > widths[1] and sum(widths) == pytest.approx(sum(widths)) and widths[0] == pytest.approx(
+        widths[-1] * 0.20 / 0.25)
