@@ -25,20 +25,22 @@
   },
   "battery": {
     "id": null,
-    "name": "Li-ion 18650 high-drain 2.5Ah 4S8P",
-    "mass_kg": 1.441,
+    "name": "Li-ion 21700 power 4.2Ah 4S5P",
+    "mass_kg": 1.511,
     "chemistry": "li_ion",
-    "capacity_wh": 288.0,
-    "max_c_rate": 12.0,
+    "capacity_wh": 302.0,
+    "max_c_rate": 7.152317880794701,
     "voltage_v": 14.4,
-    "length_m": 0.1905,
-    "width_m": 0.0952,
-    "height_m": 0.0635,
-    "cell_name": "Li-ion 18650 high-drain 2.5Ah",
+    "length_m": 0.1935,
+    "width_m": 0.0968,
+    "height_m": 0.0645,
+    "cell_name": "Li-ion 21700 power 4.2Ah",
     "series": 4,
-    "parallel": 8
+    "parallel": 5
   },
   "payload": {
+    "supply_min_v": null,
+    "supply_max_v": null,
     "id": 24,
     "name": "LiDAR mapping unit",
     "mass_kg": 1.2,
@@ -107,20 +109,21 @@
     "pitot_diameter_m": 0.004
   },
   "power_module": {
-    "id": 1,
-    "name": "ARK PAB power module",
-    "mass_kg": 0.0179,
-    "vendor": "ARK Electronics",
+    "id": 2,
+    "name": "Holybro PM06 V2-14S power module",
+    "mass_kg": 0.024,
+    "vendor": "Holybro",
     "power_w": null,
-    "length_m": 0.0475,
-    "width_m": 0.0343,
-    "height_m": 0.0115,
+    "length_m": 0.035,
+    "width_m": 0.035,
+    "height_m": 0.005,
     "reference_price_usd": "price not found",
-    "max_voltage_v": 33.0,
+    "max_voltage_v": 58.800000000000004,
     "max_current_a": 60.0,
-    "batt_monitor": 21,
-    "volt_mult": null,
-    "amp_per_volt": null
+    "batt_monitor": 4,
+    "volt_mult": 18.182,
+    "amp_per_volt": 36.364,
+    "interface": "analog"
   },
   "rc_receiver": {
     "id": 1,
@@ -137,6 +140,8 @@
     "rated_range_km": 40.0
   },
   "telemetry_link": {
+    "supply_min_v": null,
+    "supply_max_v": null,
     "id": 3,
     "name": "Doodle Labs Mini Mesh Rider",
     "mass_kg": 0.034,
@@ -161,7 +166,7 @@
     "CubePilot Cube Orange+ (ADS-B carrier): 2.5 W (estimate \u2014 vendor gives no figure)",
     "CubePilot Here3: 1 W (estimate \u2014 vendor gives no figure)",
     "3DR CAN Airspeed DLVR: 0.1 W (estimate \u2014 vendor gives no figure)",
-    "ARK PAB power module: 0 W (estimate \u2014 vendor gives no figure)",
+    "Holybro PM06 V2-14S power module: 0 W (estimate \u2014 vendor gives no figure)",
     "TBS Crossfire Nano RX: 0.5 W (estimate \u2014 vendor gives no figure)"
   ]
 }

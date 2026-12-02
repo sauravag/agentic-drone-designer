@@ -39,6 +39,8 @@
     "parallel": 17
   },
   "payload": {
+    "supply_min_v": null,
+    "supply_max_v": null,
     "id": 29,
     "name": "Hyperspectral imager",
     "mass_kg": 3.0,
@@ -153,7 +155,8 @@
     "max_current_a": 200.0,
     "batt_monitor": 8,
     "volt_mult": null,
-    "amp_per_volt": null
+    "amp_per_volt": null,
+    "interface": "dronecan"
   },
   "rc_receiver": {
     "id": 1,
@@ -170,6 +173,8 @@
     "rated_range_km": 40.0
   },
   "telemetry_link": {
+    "supply_min_v": null,
+    "supply_max_v": null,
     "id": 3,
     "name": "Doodle Labs Mini Mesh Rider",
     "mass_kg": 0.034,

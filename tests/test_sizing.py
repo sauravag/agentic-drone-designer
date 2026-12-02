@@ -318,8 +318,10 @@ def test_c_rate_drives_electric_vtol_battery_mass() -> None:
     # 2026-11-25 matched-propulsion re-baseline: 46.7 -> 32.3 kg and 15.9 -> 16.7 kg (matched hover and climb
     # efficiencies replace the fixed 0.72 x 0.85 and 0.68; see docs/superpowers/plans/
     # 2026-11-24-propulsion-rebaseline-notes.md); 2026-12-02 electrical re-baseline: 32.3 -> 28.7 kg and
-    # 16.7 -> 20.3 kg (named avionics and wiring; docs/superpowers/plans/2026-12-01-electrical-rebaseline-notes.md)
-    assert base.mtow_kg == pytest.approx(28.7, rel=0.02)
+    # 16.7 -> 20.3 kg (named avionics and wiring; docs/superpowers/plans/2026-12-01-electrical-rebaseline-notes.md);
+    # 2026-12-02 final-review fixes: 28.7 -> 31.3 kg (regulated rails of ruling F-1, M5's shared current basis; same
+    # notes file), the 5C case unchanged within its band (20.4 kg)
+    assert base.mtow_kg == pytest.approx(31.3, rel=0.02)
     assert fast.mtow_kg == pytest.approx(20.3, rel=0.05)
     assert fast.mtow_kg < base.mtow_kg
 

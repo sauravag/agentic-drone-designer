@@ -131,11 +131,12 @@ EPP_FABRICATION_FIELDS = frozenset({"epp_max_panel_length_m", "epp_belly_pad_thi
                                     "epp_panel_crush_allow_pa", "epp_block_crush_allow_pa", "epp_bond_shear_allow_pa"})
 # The legacy G1 record re-run on master (e544ea0, before the EPP wing): MTOW, empty and battery mass, and the BOM
 # Re-baselined 2026-12-02 (electrical phase 2: named avionics; the record still loads and re-runs as a built-up design)
-LEGACY_MASTER_MTOW_KG = 4.1141209526949565
-LEGACY_MASTER_EMPTY_KG = 1.7231396920759543
-LEGACY_MASTER_BATTERY_KG = 1.3909812606190022
+# and again 2026-12-02 for the final-review fixes (rails of ruling F-1, analog module of F-2: 4.114 -> 4.199 kg)
+LEGACY_MASTER_MTOW_KG = 4.198833145054577
+LEGACY_MASTER_EMPTY_KG = 1.7870835611156188
+LEGACY_MASTER_BATTERY_KG = 1.411749583938958
 LEGACY_MASTER_BOM = {
-    "battery": ("Li-ion 18650 high-drain 2.5Ah 4S8P", 1.441), "cruise_esc": ("ESC 30A 4S", 0.0226),
+    "battery": ("Li-ion 21700 power 4.2Ah 4S5P", 1.511), "cruise_esc": ("ESC 30A 4S", 0.0226),
     "cruise_motor": ("Outrunner 2212-966KV", 0.056), "cruise_propeller": ("Carbon cruise prop 10x8in", 0.02),
     "flight_controller": ("CubePilot Cube Orange+ (ADS-B carrier)", 0.073), "payload": ("LiDAR mapping unit", 1.2),
 }
