@@ -67,10 +67,13 @@ calls). Read it with this plan.
   sizing's `avionics_set` (in the golden `sizing.json`) embeds that text. Price text is display, not a sizing output:
   the golden harness strips `reference_price_usd` (`DISPLAY_ONLY_KEYS`) before comparing; the stored golden files are
   not rewritten, and a non-interference test pins every other field (Task 4).
-- **R2 — airframe materials are outside the first research build.** §5.6 scopes research to parts the seven reference
-  designs select; none of them builds a kit (all seven are refused, `tests/reference_designs.py`). `materials.csv`
-  ships header-only; the kit rule is implemented and tested on fixture price lists and on the saved g1 kit; every real
-  kit line shows "no estimate" until researched.
+- **R2 — airframe materials are researched (amended 2026-12-02, coordinator).** In the full Docker pipeline g1,
+  g1_vtail and g1_epp_hand build kits (`docs/superpowers/plans/2026-12-01-electrical-rebaseline-notes.md`, final
+  table), so §5.2 rule 3 applies to reference designs: Task 2 researches the materials those three kits use and
+  `materials.csv` gets real rows. (On the host, without the Docker CAD packing, g1 builds its kit but g1_vtail and
+  g1_epp_hand are refused at MP-B; the host g1 kit uses 2 × Birch ply 3 mm, 1 × Birch ply 1.5 mm, carbon tubes
+  6×4, 8×6, 10×8, 12×10, 14×12, 16×14, 40×36, rods 3 and 4 mm, stringer/LE/TE balsa strip, film, fuselage cover,
+  4-layer overwrap.)
 - **R3 — wiring and builder-supplied items are in scope.** The references' run sets select them (§5.3, §5.4), so the
   research covers their gauges, connector types and the regulator / HV DC-DC / HV connector classes they need.
 - **R4 — multi-unit listings.** Props, connectors, cells and wire are sold in packs or spools: two columns, `unit` and
@@ -165,7 +168,9 @@ Expected: each file prints `0`.
   pack_assembly, generator, payload, datalink, companion, regulator, dc_dc, hv_connector, current_sensor,
   high_current_connector) with the attribute columns below; exact-by-key electrical rows `wire:silicone:<awg>`
   (`unit=m`, `unit_qty` = spool metres) and `connector:<name>` (`unit=pair`), names `XT30, XT60, XT90, AS150, AS300,
-  JST-GH, servo-plug`. `materials.csv`: header only (R2).
+  JST-GH, servo-plug`. `materials.csv`: exact-by-key rows under the Task 6 material keys (`sheet:`, `balsa-sheet:`,
+  `tube:carbon:`, `rod:carbon:`, `strip:balsa:`, `film:covering`, `cloth:carbon:`, `foam:epp-`, `allowance:`), with the
+  listing's retail size in the attribute columns (R2).
 
 | File | Attribute columns (required on `cmp:` rows) |
 |---|---|
@@ -195,6 +200,19 @@ Expected: each file prints `0`.
   - Wire (8): silicone 26, 22, 18, 12, 10, 8, 6, 2 AWG. Connectors (7): the names above.
   - Builder-supplied (3): 12 V regulator (8–300 W out; inputs up to 50.4 V), HV DC-DC ≥ 205.8 V in / ≥ 600 W,
     HV connector ≥ 205.8 V DC / ≥ 232 A continuous (g3 battery lead; motor feeds 74–116 A).
+  - Airframe materials (22 keys, 1–3 retailers each; R2) — the stocks of the g1, g1_vtail and g1_epp_hand kits, read
+    from `DEFAULT_FABRICATION` (`src/schemas/fabrication.py`: `DEFAULT_SHEETS`, `DEFAULT_TUBES`, `DEFAULT_RODS_M`,
+    strip sections, `DEFAULT_OVERWRAP_CLOTH_G_M2`), the EPP densities in `DesignAssumptions`, the saved kit fixtures
+    (`tests/data/kit_designs/`, golden `g1/kit.json`) and, for the two V-tail kits, the `kit/build_sheet.md` "Stock"
+    and "Tubes" tables of a Docker `--spec` run:
+    - sheets with retail sheet size (`sheet_width_mm`, `sheet_length_mm`, `thickness_mm`) (3): birch ply 3 mm, birch
+      ply 1.5 mm, balsa sheet 1.5 mm (fuselage cover and D-box);
+    - carbon tube per metre by OD/ID with the listing length (7): 6×4, 8×6, 10×8, 12×10, 14×12, 16×14, 40×36 mm — plus
+      any further `DEFAULT_TUBES` size the V-tail/EPP build sheets list; carbon rod (3): 3, 4, 5 mm;
+    - balsa strip per metre (3): stringer 3×3, LE 6×6, TE 5×15 mm;
+    - covering film per m² (1), carbon cloth 200 g/m² per m² (1), EPP foam block for the panel and block densities
+      with `volume_l` (2), allowances (2): `allowance:glue` (epoxy + CA), `allowance:fasteners` (M5 nylon bolts,
+      nuts, pins).
 - [ ] **Step 2: Write rows** as in Task 1 Step 2; record each comparable's attributes from its own listing.
 - [ ] **Step 3: Write §2 of the note**: per target, the comparables found (or "none found", with the pages tried).
 - [ ] **Step 4: Check well-formedness** — the Task 1 Step 4 command over all ten files; Expected: every file `0`.
@@ -612,16 +630,20 @@ def test_check_never_rewrites_the_price_files(tmp_path): # file bytes unchanged 
 def test_every_reference_design_gets_a_cost_range(designs, case):
     est = estimate_cost(CASES[case], *designs[case], None, default_price_list())
     assert 0 < est.totals.air_vehicle_low_usd <= est.totals.air_vehicle_high_usd
-    assert est.totals.excludes_airframe            # sizing-only: no kit
+    assert est.totals.excludes_airframe            # sizing-only (no CAD): no kit in this path
     assert "## Cost estimate" in report.render(_inputs(case, est), report.fallback_narrative(_inputs(case, est), "t"))
 @pytest.mark.parametrize("case", list(CASES))
 def test_no_figure_without_a_dated_source(designs, case):   # every priced line: sources resolve to PriceSource rows
     # with source_url and retrieved; every unpriced line is counted in lines_not_priced (R11)
 def test_g1_worked_example_matches_the_estimate(designs):   # parse the doc's per-line table and its
     # "Air-vehicle total: $X – $Y" line; each equals the estimate within $0.01
+def test_g1_kit_airframe_is_priced(kit):                    # host: the g1 kit (fixture as test_fabrication_export)
+    lines = kit_lines(kit_quantities(kit, S, nest(kit.parts, S)), default_price_list())
+    assert lines and all(l.cost_low_usd is not None and l.cost_basis == "kit" for l in lines)   # none "no estimate"
 @pytest.mark.docker
-def test_g1_kit_variant_prices_its_airframe(tmp_path):      # run_design(KIT_VARIANTS["g1_kit"]) with aero/CAD:
-    # cost.json airframe lines come from kit/quantities.json ("no estimate" per R2), excludes_airframe False
+@pytest.mark.parametrize("case", ["g1", "g1_vtail", "g1_epp_hand"])
+def test_g1_kits_price_their_airframe(tmp_path, case):      # run_design(CASES[case]) with aero/CAD: cost.json has
+    # airframe lines from kit/quantities.json, every one priced; excludes_airframe False; airframe subtotal > 0
 ```
 
 - [ ] **Step 2: Run** `$PYTEST tests/test_cost_references.py -v` — Expected: FAIL on the worked-example test (no doc).
