@@ -27,10 +27,7 @@ from src.ui.examples import G1_ELECTRIC_FW, G1_HAND_LAUNCH
 
 SETTINGS = DEFAULT_FABRICATION
 # A hand-launched mission light enough for the foam wing to close (the reference G1 hand launch does not, below).
-# Decision 4 (kit-fix): a Custom 0.5 kg payload now books the 0.80 kg generic class, which no longer closes, so the
-# light mission carries the Raptor at its datasheet mass and power.
-LIGHT = {"payload_model": "NextVision Raptor", "payload_mass_kg": 0.64, "payload_power_w": 7.0,
-         "endurance_hours": 1.0}
+LIGHT = {"payload_mass_kg": 0.5, "endurance_hours": 1.0}
 
 
 def _req(material: str, **changes: Any) -> OperationalRequirements:

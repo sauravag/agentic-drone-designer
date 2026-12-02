@@ -15,7 +15,8 @@ Two things are wrong with how designs reach the workshop:
      1888 Wh (12S2P fits), sizing needs 2382 Wh, so the 950 Wh 4680 string gives 12S3P, 14.26 kg; the lightest pack at
      the sized energy is 18650 energy 12S16P, 12.10 kg (−2.2 kg). The match's own note already says the final re-match
      picked another cell. G2: 18650 power 17P, 11.02 kg, vs 21700 balanced 11P, 10.69 kg at the sized energy.
-   - Generic payload class rounding up (G1: 1.0 → 1.2 kg); named payloads carry the designer's mass, not the
+   - Generic payload class rounding up in the parts list (G1: 1.0 → 1.2 kg; sizing keeps the stated 1.0 kg, decision
+    5); named payloads carry the designer's mass, not the
      datasheet's (EPP: NextVision Raptor booked at 0.5 kg, datasheet 0.64 kg).
    - Kit structure (EPP +0.38 kg; G1 −0.16 kg) and the pod the kit grows (+24–35 % diameter).
    - Wiring, which follows the pod (+0.03 to +0.19 kg).
@@ -30,8 +31,8 @@ The user accepted "no kit" for heavier designs on 2026-11-25 ("Accept, kit fixes
 ## 2. Goals, non-goals, anti-goals
 
 Goals
-- Sizing books what is built: the lightest rounded pack at the energy sizing needs, the payload the BOM selects (the
-  datasheet mass for named models), and the kit's built mass and pod drag. For every kit-built reference design,
+- Sizing books what is built: the lightest rounded pack at the energy sizing needs, the payload (the
+  datasheet mass for named models; a Custom payload's stated mass and power, decision 5), and the kit's built mass and pod drag. For every kit-built reference design,
   sized MTOW and as-built mass agree within `matcher.MTOW_TOLERANCE` (3 %, existing).
 - G2, G2 V-tail and G1 hand-launched build kits at default stock where the physics and the load checks allow.
 - Stale statements are corrected (MT11 "refused" in examples/docs; the g2_vtail gap attribution).
@@ -60,6 +61,8 @@ Anti-goals
 | 2. Kits > 25 kg | **"Add the checks in kit-fix"** — keep the ~30 kg extension in this branch but add the missing load cases (§5.5) BEFORE enabling it |
 | 3. Sequencing | **Three steps in order, each with its own re-baseline** (§5.0) |
 | 4. EPP payload | **Book the datasheet mass for named payload models** (Raptor 0.64 kg); if the EPP then does not close under the hand-launch limits, report why (do not relax limits) |
+| 5. Custom payload (2026-12-02) | **A Custom payload books the stated mass and power exactly in sizing**; the generic class the BOM picks is a parts-list reference only. Named products keep their datasheet mass |
+| 6. SIYI NV10 (2026-12-02) | **Catalogue mass corrected to 0.498 kg** from the vendor product page (retrieved 2026-12-02) |
 
 ## 4. Approaches considered (for the mass agreement)
 
@@ -82,9 +85,12 @@ Each step ends with its own re-baseline (§5.8) before the next starts.
 - After selection, the pack is re-picked: over the matched series and the cells of its voltage class, the lightest
   rounded pack (`build_pack`, whole parallel strings) at the energy and peak power sizing needs — the matcher's existing
   criterion (`match_result._cell`), applied at the sized energy instead of the match's estimate. The chosen pack
-  (cell × series × parallel, mass, energy) and the selected payload's mass and power replace sizing's continuous
+  (cell × series × parallel, mass, energy) and the payload's mass and power (below) replace sizing's continuous
   estimates, and sizing re-solves with them fixed.
 - Named payload models book their datasheet mass and power (`payload_part` today substitutes the designer's mass).
+  A Custom payload books the user's stated mass and power exactly; the generic catalogue class the BOM picks for it is
+  a size and power reference in the parts list only and never changes sizing (decision 5, supersedes "the payload
+  the BOM selects" for Custom payloads).
   The EPP reference keeps the Raptor (0.64 kg); if it then fails the hand-launch MTOW ceiling or stall cap, the run
   reports which limit and by how much.
 - Convergence: stop when the discrete state (cell, series, parallel, payload) repeats AND |ΔMTOW|/MTOW is below a

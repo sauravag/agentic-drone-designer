@@ -19,7 +19,7 @@ from pydantic import BaseModel
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
-from src.schemas.requirements import OperationalRequirements
+from src.schemas.requirements import CUSTOM_PAYLOAD, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, SizingOutput
 from src.tools.aero_cad.cad_packer import CADPackingError
 from src.tools.fabrication.kit import FOLDING_PROP_NOTE
@@ -161,17 +161,26 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
 
 
 def payload_warnings(req: OperationalRequirements, bom: Optional[SelectedBOM]) -> tuple[str, ...]:
-    """Sizing books the selected part (a named model at its datasheet mass and power, Custom at the generic class
-    its mass rounds up to), so the energy budget is closed. Say so when that differs from what the designer asked."""
+    """A named model is booked at its datasheet mass and power, so say when that differs from what the designer
+    asked. A Custom payload is booked as stated; the catalog class the parts list shows can be heavier or hungrier,
+    so flag the gap and an optimistic budget is never silent."""
     if bom is None:
         return ()
     part, notes = bom.payload, []
+    is_named: bool = req.payload_model != CUSTOM_PAYLOAD
     if part.power_w > req.payload_power_w * (1 + PAYLOAD_TOLERANCE):
-        notes.append(f"Catalog payload '{part.name}' draws {part.power_w:.0f} W: booked at its datasheet power, the "
-                     f"requested {req.payload_power_w:.0f} W was not used.")
+        notes.append(
+            f"Catalog payload '{part.name}' draws {part.power_w:.0f} W: booked at its datasheet power, the requested "
+            f"{req.payload_power_w:.0f} W was not used." if is_named else
+            f"Catalog payload '{part.name}' draws {part.power_w:.0f} W but the sizing budgeted "
+            f"{req.payload_power_w:.0f} W: endurance is optimistic. Set the payload power to "
+            f"{part.power_w:.0f} W and re-run for a closed energy budget.")
     if part.mass_kg > req.payload_mass_kg * (1 + PAYLOAD_TOLERANCE):
-        notes.append(f"Catalog payload '{part.name}' is booked at its datasheet mass {part.mass_kg:.2f} kg; the requested "
-                     f"{req.payload_mass_kg:.2f} kg was not used.")
+        notes.append(
+            f"Catalog payload '{part.name}' is booked at its datasheet mass {part.mass_kg:.2f} kg; the requested "
+            f"{req.payload_mass_kg:.2f} kg was not used." if is_named else
+            f"Catalog payload '{part.name}' weighs {part.mass_kg:.2f} kg vs the {req.payload_mass_kg:.2f} kg "
+            "requested; the sizing used the requested mass, so the as-built aircraft is heavier.")
     return tuple(notes)
 
 

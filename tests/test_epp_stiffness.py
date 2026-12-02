@@ -28,10 +28,7 @@ from tests.cad_helpers import fitted_layout
 
 SETTINGS = DEFAULT_FABRICATION
 # The EPP example mission (user decision 2026-11-26; Task 7 names it): the G1 hand launch with 0.5 kg for 1 h.
-# Decision 4 (kit-fix): a Custom 0.5 kg payload now books the 0.80 kg generic class, which no longer closes, so the
-# example carries the Raptor at its datasheet mass and power.
-LIGHT = {"payload_model": "NextVision Raptor", "payload_mass_kg": 0.64, "payload_power_w": 7.0,
-         "endurance_hours": 1.0}
+LIGHT = {"payload_mass_kg": 0.5, "endurance_hours": 1.0}
 
 
 def _g1_class_wing(airfoil: str = "sd7037", span: float = 4.25, area: float = 1.5) -> WingSparInputs:

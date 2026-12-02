@@ -30,8 +30,14 @@ def test_named_payload_part_books_datasheet_mass_and_power(db: Path) -> None:
     assert part.name == "NextVision Raptor"  # no "(edited)" suffix
 
 
-def test_custom_payload_books_the_generic_class_it_rounds_to() -> None:
-    assert booked_payload(G1_ELECTRIC_FW).mass_kg == pytest.approx(LIDAR_CLASS_KG)  # 1.0 kg asked -> LiDAR class
+def test_custom_payload_books_the_stated_mass_and_power(db: Path) -> None:
+    assert booked_payload(G1_ELECTRIC_FW) is None
+    sizing = size_aircraft(G1_ELECTRIC_FW)
+    assert sizing.payload_mass_kg == pytest.approx(G1_ELECTRIC_FW.payload_mass_kg)
+    assert sizing.payload_name is None
+    # the parts list still shows the generic class it rounds to (1.0 kg asked -> LiDAR class), as a reference only
+    part = payload_part(db, component_needs(sizing, G1_ELECTRIC_FW))
+    assert part.mass_kg == pytest.approx(LIDAR_CLASS_KG)
 
 
 def test_sizing_books_the_selected_payload() -> None:
@@ -41,18 +47,23 @@ def test_sizing_books_the_selected_payload() -> None:
     assert G1_EPP_HAND.payload_mass_kg == 0.5  # the reference mission is unchanged
 
 
-def test_sizing_requirements_copies_mass_and_power_from_the_part() -> None:
+def test_sizing_requirements_copies_mass_and_power_from_a_named_part() -> None:
     part = booked_payload(G1_EPP_HAND)
     req = sizing_requirements(G1_EPP_HAND, part)
     assert (req.payload_mass_kg, req.payload_power_w) == (part.mass_kg, part.power_w)
     assert G1_EPP_HAND.payload_mass_kg == 0.5
+    assert sizing_requirements(G1_ELECTRIC_FW, None) is G1_ELECTRIC_FW
 
 
 def test_custom_rematch_is_idempotent(db: Path) -> None:
     sizing = size_aircraft(G1_ELECTRIC_FW)
     needs = component_needs(sizing, G1_ELECTRIC_FW)
     assert needs.payload_mass_kg == sizing.payload_mass_kg
-    assert payload_part(db, needs).mass_kg == pytest.approx(sizing.payload_mass_kg)
+    assert payload_part(db, needs).mass_kg >= sizing.payload_mass_kg  # the class never under-delivers
+
+
+def test_custom_payload_heavier_than_every_class_still_sizes() -> None:
+    assert size_aircraft(G1_ELECTRIC_FW.model_copy(update={"payload_mass_kg": 60.0})).payload_mass_kg == 60.0
 
 
 def test_hand_launch_failure_names_limit_and_excess() -> None:

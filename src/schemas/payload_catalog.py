@@ -25,6 +25,9 @@ SENSOR_LABELS: Final[dict[str, str]] = {"eo": "EO", "eo_ir": "EO/IR"}
 # Datasheet values, researched 2026-11-18 from:
 #   - nextvision-sys.com/compare/ and the individual camera pages;
 #   - siyi.biz spec pages;
+#   - UniPod NV10 mass corrected 0.628 -> 0.498 kg on 2026-12-02 from the product title ("... IP54 498g ...") at
+#     https://shop.siyi.biz/products/siyi-unipod-nv10-ai-night-vision-gimbal-camera-full-color-with-00001-lux-minimum-illumination-350m-nir-illuminator-100x-zoom-2000m-laser-rangefinder-built-in-ai-ip54-498g-vtol-uav-robotic-dogs-eo-nir-lrf
+#     (retrieved 2026-12-02; no separate NV10 spec page was found);
 #   - Reebot's MT11 page.
 # Power is typical/average (continuous). NextVision doesn't say what its masses include (probably the bare camera).
 # SIYI masses include: ZT6 its plate, ZR30/ZT30 their mounts, MT11 its board.
@@ -47,7 +50,7 @@ GIMBALS: Final[tuple[tuple, ...]] = (
     ("SIYI",       "ZT6",            "eo_ir", 0.197,  6.5,  73.5,  75.0, 131.5, "≈ $2,940–3,700"),
     ("SIYI",       "ZR10",           "eo",    0.381,  4.0, 121.0, 101.0,  78.0, "≈ $532"),
     ("SIYI",       "UniPod MT11",    "eo_ir", 0.5335, 11.4, 141.5, 141.5, 169.0, NOT_PUBLIC),
-    ("SIYI",       "UniPod NV10",    "eo",    0.628, 15.0, 141.5, 141.5, 183.0, NOT_PUBLIC),
+    ("SIYI",       "UniPod NV10",    "eo",    0.498, 15.0, 141.5, 141.5, 183.0, NOT_PUBLIC),
     ("SIYI",       "ZR30",           "eo",    0.668,  5.0, 132.0, 100.0, 180.0, "≈ $1,181"),
     ("SIYI",       "ZT30",           "eo_ir", 0.854,  9.0, 134.5, 140.0, 201.0, "≈ $7,000"),
 )
