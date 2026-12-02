@@ -207,6 +207,51 @@ The flight: an FBWA take-off, 8 s in FBWA, then RC cut (overrides released and `
 - **Timing:** the override timeout and RC-failsafe detection, then the 3 s debounce, timed on `millis()` (the real
   uint32 userdata path).
 
+## Final-review fixes (2026-12-02, after `be5717a`)
+
+The final whole-branch review's I1/I2 and M1-M11 (rulings F-1, F-2) moved every design again. "Before" below is the
+Task 7 table above; "after" is `size_aircraft` (host) and the Docker `--spec` pipeline on the fix commit. Goldens
+(host then Docker), the avionics baseline and the g1/g2/g1_vtail flight-control fixtures were regenerated once with the
+project scripts.
+
+Why they moved:
+- **Regulated rails (F-1).** No Doodle Labs page and no payload or companion page states an input voltage, so the
+  datalink (Mini Mesh Rider on every Group 1-2 design) and the payload now take a builder-supplied regulated rail. Each
+  rail books a regulator estimate (10 g + 0.5 g/W) on its input run, in sizing and in the routed wiring. Group 1-2: two
+  rails, about 31-39 g. g3: the BluSDR-200 (12-32 V) is fed straight from the 25.2 V LV bus, and the 300 W payload takes
+  a 160 g rail.
+- **Analog power module on the Cube (F-2).** The Cube's power ports are analog, so the I2C ARK PAB module is no longer
+  selectable there. g1, g1_vtail and g1_epp_hand move from the ARK PAB (17.9 g) to the Holybro PM06 V2-14S (24 g,
+  `BATT_MONITOR 4` with its divider). g1_hand takes the PM06 too: its matched pack moved from 3S (63.0 A, over every
+  60 A module, so the 140 g CSKY) to 4S (49.5 A), and that drops 116 g of module, so the design is 0.23 kg lighter.
+  The pack change comes from the propulsion matching's discrete trade on the new masses; it was not forced.
+- **One current basis (M5)** and the 24 AWG row (M4) shift a few gauges. The EPP crush check now also samples each
+  spar step. This was found by the re-baseline: the peak sits just outboard of a step, and it changes no kit.
+
+| Design | MTOW kg (group): Task 7 -> now | Power module now | Wiring est. -> routed kg | SM | Kit | Pipeline / SITL (roll, pitch; attempts) |
+|---|---|---|---|---|---|---|
+| g1 | 4.114 -> 4.199 (G1) | PM06 V2-14S | 0.171 -> 0.204 (1.20x) | 0.112 | built | converged; SITL pass 8.4 % / 2.96 s, 5.6 % / 2.08 s (1) |
+| g2 | 24.718 -> 24.818 (G2) | CSKY PMU | 0.959 -> 1.004 (1.05x) | 0.110 | no (anti-rotation pin 356 N) | not converged: as-built 25.22 kg on the shell model, over the Group 2 line (the same known stop) |
+| g3 | 291.0 -> 292.95 (G3) | CSKY PMU on the LV bus | 7.38 -> 7.98 (1.08x) at the last iteration | 0.137 | no (Group 3) | not converged after 2 iterations at L/D (VSPAERO 19.7 vs sizing 15.0, +31 %, ruling T7-1); last-iteration sizing 315.3 kg; no SITL |
+| g1_vtail | 4.700 -> 4.797 (G1) | PM06 V2-14S | 0.193 -> 0.252 (1.31x) | 0.112 | built | converged; SITL pass 8.8 % / 2.84 s, 7.3 % / 2.28 s (2) |
+| g2_vtail | 26.584 -> 26.701 (G3) | CSKY PMU | 1.101 -> 1.293 (1.17x) | 0.100 | no (Group 3) | converged; SITL pass 10.5 % / 2.92 s, 8.4 % / 2.80 s (1) |
+| g1_hand | 7.084 -> 6.854 (G1) | PM06 V2-14S (was CSKY) | 0.283 -> 0.319 (1.13x) | 0.110 | no (unchanged reason) | converged; SITL pass 6.0 % / 2.40 s, 7.8 % / 2.44 s (1) |
+| g1_epp_hand | 2.894 -> 3.015 (G1) | PM06 V2-14S | 0.191 -> 0.253 (1.32x) | 0.110 | built | converged; SITL pass 7.0 % / 2.76 s, 10.1 % / 2.40 s (1) |
+
+Links are unchanged on every design. Parameter changes: `BATT_MONITOR 4` with `BATT_VOLT_MULT` / `BATT_AMP_PERVLT` on
+the Cube designs that had `BATT_MONITOR 21`. An ARK design with the ARK PAB module also gets `BATT_I2C_BUS 1` (no
+reference design uses the ARK stack).
+
+RC-loss SITL (M7): `tests/test_sitl_rc_loss.py` (Docker only) now commits the scenario. It covers FBWA -> RTL and
+QuadPlane QHOVER -> QRTL after an RC cut, AUTO continuing on the RC cut, and, with the GCS heartbeat stopped too, AUTO
+held for 45 s then RTL within FS_LONG_TIMEOUT 60 s + 15 s (sim time). The cut is `SIM_RC_FAIL 1` with the overrides
+released once. The pilot must then stop sending override messages, because ArduPilot counts each one as fresh RC input.
+
+Pinned tests re-baselined with dated comments: `test_epp_performance` (2.894 -> 3.015 kg, spar), `test_epp_requirements`
+(legacy record 4.114 -> 4.199 kg, battery 4S8P -> 4S5P 21700), `test_sizing` (C-rate 28.7 -> 31.3 kg; the 5C case
+stays 20.4 kg). `test_reversed_ruddervator_fails_sitl` also accepts a StepAnalysisError: on the new fixture, the
+reversed panel leaves the commanded step too small to analyse, which is a flight failure, not a setup problem.
+
 ## Tuned constants (spec 6.8)
 
 None: no controller's-call constant changed in Task 7. The one change needed for the designs to close in Docker was
