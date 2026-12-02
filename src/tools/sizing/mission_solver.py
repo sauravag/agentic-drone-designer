@@ -51,6 +51,7 @@ from src.tools.sizing.mass_model import (
     sizing_booms,
     sizing_gear,
 )
+from src.tools.database.matcher import ComponentNotFoundError
 from src.tools.sizing.payload_booking import booked_payload, sizing_requirements
 from src.tools.sizing.mission_profile import (
     GENERATOR_MARGIN,
@@ -547,7 +548,10 @@ def size_aircraft(
 ) -> SizingOutput:
     """Converge a design for `req`, with its payload booked once (named model at its datasheet mass and power,
     Custom at the generic class it rounds to) and sized as a fixed part."""
-    payload: Payload = booked_payload(req)
+    try:
+        payload: Payload = booked_payload(req)
+    except ComponentNotFoundError:  # no sensor class that heavy: sized as requested, the BOM stage reports the gap
+        return _size_booked(req, overrides, assumptions)
     sizing: SizingOutput = _size_booked(sizing_requirements(req, payload), overrides, assumptions)
     return sizing.model_copy(update={"payload_name": payload.name})
 
