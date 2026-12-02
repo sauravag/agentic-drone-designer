@@ -22,7 +22,7 @@ from src.schemas.payload_catalog import (
     payload_spec,
     resolve_payload_name,
 )
-from src.tools.cost.price_list import default_price_list, reference_text
+from src.tools.cost.price_list import default_price_list
 from src.tools.database.matcher import load_catalog, match_payload, payload_part, select_bom
 from src.tools.database.seed_data import CATALOG_VERSION, catalog_version, seed_database
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
@@ -261,15 +261,22 @@ def test_review_panel_payload_model_choices() -> None:
 
 
 # ------------------------------------------------------------------------ display ---
-def test_bom_rows_show_payload_vendor_price(catalog: Path) -> None:
+def test_bom_rows_show_payload_cost(catalog: Path) -> None:
+    from src.tools.cost.estimate import estimate_cost
+    from src.ui.cost_presenters import cost_cell
     from src.ui.presenters import bom_rows
 
-    req = _named()
-    named = {r["Part"]: r for r in bom_rows(select_bom(catalog, component_needs(size_aircraft(req), req)))}
-    assert (named["Payload"]["Item"], named["Payload"]["Ref. price"]) == (
-        ZT30, reference_text(default_price_list(), ZT30))
-    generic = {r["Part"]: r for r in bom_rows(select_bom(catalog, component_needs(size_aircraft(G1), G1)))}
-    assert generic["Payload"]["Ref. price"] == "—"
+    def payload_row(case: OperationalRequirements) -> dict:
+        sizing = size_aircraft(case)
+        bom = select_bom(catalog, component_needs(sizing, case))
+        est = estimate_cost(case, sizing, bom, None, default_price_list())
+        row = {r["Part"]: r for r in bom_rows(bom, est)}["Payload"]
+        assert row["Cost (USD)"] == cost_cell(est, "payload") and "Ref. price" not in row
+        return row
+
+    named = payload_row(_named())
+    assert named["Item"] == ZT30 and named["Cost (USD)"].startswith("$")
+    assert payload_row(G1)["Cost (USD)"]  # generic class: a comparables range or "no estimate", never blank
 
 
 def test_report_rows_show_payload_model() -> None:
