@@ -5,9 +5,11 @@ All pages read 2026-12-02 (`retrieved` in every row). Rows are in `data/prices/{
 what was and was not on the page (for example "stator taken from the model designation"). No figure comes from memory. A search-result snippet
 was not used as a price unless the page was then read.
 
+**VAT column (fix round 1).** Every CSV has a `vat` column: `excl` (listed price excludes VAT or sales tax: US shops, RS ex-VAT, 3DXR), `incl` (R&G cloth, left as published) or `unknown` (cross-border shops that do not say: T-Motor store, LIGPOWER, OZ Robotics, ChinaHobbyLine). 3DXR's page price of GBP 6.67 against GBP 8.00 in a search result gives exactly the 20 % UK VAT, so the page is ex-VAT.
+
 **FX / VAT.** Non-USD rows use the ECB euro reference rates published 2026-12-01 (<https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml>:
 USD 1.0907, GBP 0.83543, CAD 1.5550 per EUR), so 1 GBP = 1.30557 USD and 1 EUR = 1.0907 USD; the rate is in each row's `notes`, the date in `fx_date`.
-Non-USD rows: 3DXR CAM 11x7 (GBP, taken as ex-VAT, not confirmed), RS Anderson SB350 (GBP, ex-VAT), R&G carbon cloth (EUR, **inc. VAT assumed**).
+Non-USD rows: 3DXR CAM 11x7 (GBP, ex-VAT), RS Anderson SB350 and RS Mean Well RSD-300C-12 (GBP, ex-VAT), R&G carbon cloth (EUR, vat=incl, not de-VATted).
 
 **Kit stock source.** Docker `--spec` runs of the worktree code (`PYTHONPATH=/app`, image `isr-forge`, 2026-12-02) for `g1_vtail` and `g1_epp_hand`:
 - g1_vtail kit: Birch ply 3 mm (3 sheets), Birch ply 1.5 mm (1); tubes 14x12, 12x10, 10x8, 8x6, 6x4 (spars), 16x14 (sockets), 40x36 (tail boom); rods 4 (pins), 5 (tail spars); strips stringer 3x3, LE 6x6, TE 5x15; film 0.911 m2, fuselage cover 0.419 m2.
@@ -25,7 +27,7 @@ Counts are distinct products at the exact stated size or rating; the matching ru
 | Outrunner 2814-1009KV | tmotor-at2814-kv1050 $49.99 (T-Motor store); same product KV900 $49.99 (Altitude Hobbies). One product, two retailers. The AT2814 stator is not on either page (taken from the designation). |
 | Outrunner 5025-203KV | scorpion-a-5025-215kv $319.99 and scorpion-a-5025-310kv $319.99 (Scorpion; 50 x 25 mm stator on the page) |
 | Axial-flux AX-40-25KV (by power, 30 kW cont.) | none found. Pages tried: searches for axial-flux and heavy-lift motors; the OZ Robotics VTOL list gives MAD AM30 $799, AM40 $999, AM60 $1,320 and T-Motor U15II $689 but no power or stator on that page, so none was entered. |
-| Lift 6215-111KV | hobbywing-xrotor-v6215-210kv $144.99 (Hobbywing North America; 12S, 3733 W max; KV 210 is outside any 111 KV band) |
+| Lift 6215-111KV | none entered. Context only: Hobbywing XRotor V6215 $144.99 (Hobbywing North America, 12S, 3733 W max, rated output 629 W) is a 6215 stator but 210 KV, outside any band around 111 KV, so it is not a comparable (row removed, ruling C-4). |
 | Lift 18050-16KV | none found (no retail motor with a 180 mm stator and about 16 KV; pages tried: OZ Robotics VTOL list, MAD and T-Motor search results; no stator or power data readable). |
 
 ### Propellers
@@ -34,10 +36,10 @@ Counts are distinct products at the exact stated size or rating; the matching ru
 | carbon cruise 10x8 | apc-10x8-thin-electric $3.69 (Adrenaline RC; carbon-reinforced nylon); master-airscrew-gf-10x8 $4.59 (glass-fibre composite). Neither is full carbon. |
 | 10x7 folding | aeronaut-cam-carbon-z-10x7 $12.20 blade set (Aloft Hobbies); the 11x7 CAM is within 10 % on diameter |
 | 11x7 folding | aeronaut-cam-carbon-11x7 GBP 6.67 = $8.71 (3DXR UK; ex-VAT assumed) |
-| 18x12.6 | tmotor-auz18x12 $78.90 (carbon; pitch from the name, a T-Motor table elsewhere says 10 in); xoar-pjd-18x12-pusher $62.99 (wood, not carbon) |
+| 18x12.6 | tmotor-auz18x12 $78.90, taken as one prop: the page says 36 g/unit, LIGPOWER lists the same price, and T-Motor marks its pair items -2PCS/PAIR while this one has no such suffix (pack count not stated outright; pitch from the name, a T-Motor table elsewhere says 10 in); xoar-pjd-18x12-pusher $62.99 (wood, not carbon) |
 | 50x35 | none found (paramotor and big-drone props seen at 60-72 in: MAD Fluxer 60x20, 63x22; none at 50x35; search snippets only, not entered) |
-| lift 28x9 | tiger-28x9.2 $371.99 pair (GetFPV, out of stock); tmotor-fa28.2x9.2-foldable $287.98 pair (GetFPV, out of stock) |
-| lift 28x11.2 | none (the only 28 in products found are pitch 9.2, 18 % below 11.2) |
+| lift 28x9 | tiger-28x9.2 $371.99 pair (GetFPV, out of stock); tmotor-fa28.2x9.2-foldable $287.98 pair (GetFPV, out of stock); mad-cb2-pro-28x9.2 $125.00 pair (OZ Robotics) |
+| lift 28x11.2 | tmotor-vz28x10.8 $259.90 pair (LIGPOWER); mad-fluxer-vtol-29.1x11.6 $179.00 pair (OZ Robotics) |
 | lift 62x31 | none found (Hobbywing MFC 63x24 has no price on its page; MAD Fluxer 63x22 only from a search snippet) |
 
 ### ESCs
@@ -76,11 +78,12 @@ About 15 kW gasoline UAV genset: none found. NEX Power 15 kW GenSet is a turbine
 ### Wire, connectors, builder-supplied
 | Item | Result |
 |---|---|
-| wire silicone 12 AWG, 10 AWG | Powerwerx 100 ft red spool $65.82 and $97.02 (30.48 m each) |
-| wire silicone 26, 22, 18, 8, 6, 2 AWG | none found: Powerwerx lists only 12 and 10 AWG at the URLs tried; BNTECHGO, Newegg and VXB prices were unreadable or inconsistent |
+| wire silicone 12 AWG, 10 AWG | Powerwerx 100 ft red spool $65.82 and $97.02 (30.48 m each); HobbyKing 12 AWG 1 m $2.40, 10 AWG 10 m $27.71; ReadyMadeRC 12 AWG 1 m $4.29 (backorder), 10 AWG 1 m $7.09 |
+| wire silicone 26, 18, 8 AWG | 26: HobbyKing 5 m $1.42; 18: HobbyKing 5 m $2.45 and ReadyMadeRC 1 m $1.39; 8: HobbyKing 1 m $3.64 (HobbyKing pages show the price but 'no warehouse for your location') |
+| wire silicone 22, 6, 2 AWG | none: HobbyKing 22 AWG 5 m page shows no price; 6 and 2 AWG silicone not found; ReadyMadeRC 22 AWG is servo wire and its 26 AWG is PVC |
 | connector XT60, XT30, AS150 | GetFPV XT60H 5 pairs $8.99; GetFPV XT30-U 5 pairs $9.99; Pyrodrone AS150 pair $8.99 |
-| connector XT90, AS300, JST-GH, servo-plug | none found with a readable price (XT90 only as single or snippet pack prices; no AS300 listing) |
-| 12 V regulator (8-300 W, inputs to 50.4 V) | none entered: the nearest hits (Holybro PM02, PM03D, UBEC; ARK 12S payload module 12 V 6 A) are below 300 W or not 12 V; a 12 V 25 A 20-60 V module on Newegg was blocked |
+| connector XT90, AS300, JST-GH, servo-plug | still none: XT90 pack pages read were blocked or 404 (Maplin, GetFPV); no AS300 listing; JST-GH only as male pigtails without the mating socket (UnmannedTechShop GBP 3.82 per 5, not a pair); servo-plug sets at HobbyKing show no price (Pololu JR housing pack $3.95 is one housing type of three, not a pair) |
+| 12 V regulator (8-300 W, inputs to 50.4 V) | cmp:regulator:meanwell-rsd-300c-12 GBP 119.73 ex-VAT (RS UK; 12 V 25 A 300 W, 33.6-62.4 V in). Lower-power hits (Matek 12S Pro BEC 5 A, Holybro UBEC, Mauch 090 3 A) are far below 300 W and were not entered. |
 | HV DC-DC >= 205.8 V in, >= 600 W | none found |
 | HV connector >= 205.8 V, >= 232 A | cmp:hv_connector:anderson-sb350-6322g1 GBP 45.61 = $59.55 (RS UK, ex-VAT); SB350 is 600 V / 350 A |
 
@@ -88,20 +91,20 @@ About 15 kW gasoline UAV genset: none found. NEX Power 15 kW GenSet is a turbine
 | Key | Result |
 |---|---|
 | sheet:birch-ply-3-mm | Aloft 6x12 in 3-ply $2.37; Aloft 12x24 in 6-ply $22.00 (1/8 in = 3.175 mm) |
-| sheet:birch-ply-1-5-mm | Aloft 1/16 x 6 x 12 in $3.25 |
+| sheet:birch-ply-1-5-mm | Aloft 1/16 x 6 x 12 in $3.25 (out of stock at the second read) |
 | balsa-sheet:1.5mm | Aloft 1/16 x 4 x 36 in $6.57 |
 | tube:carbon:6x4, 8x6, 10x8, 12x10 | ReadyMadeRC, 1 m each; two product lines per size (3k matte and plain), e.g. 8x6 $13.98 / $8.50 |
 | tube:carbon:14x12, 16x14 | ReadyMadeRC plain: $15.36, $27.46 |
-| tube:carbon:18x16, 36x32, 40x36 | none found (not on ReadyMadeRC; no other readable listing) |
+| tube:carbon:18x16, 36x32, 40x36 | none: ReadyMadeRC stops at 16x14; Easy Composites roll-wrapped tubes are 18x15, 35x32 and 40x37, not the sizes needed; eBay 40x36 is a marketplace listing, not entered |
 | rod:carbon:4 | Aloft 4 mm x 1000 mm $4.31 |
-| rod:carbon:3, rod:carbon:5 | none entered: the Aloft listing shows two 5 mm entries at different prices and a 3 mm square rod only, so the round 3 and 5 mm rods could not be told apart |
+| rod:carbon:3, rod:carbon:5 | none: Aloft sells 4 mm round rod (and 3 and 4 mm square rod) but no round 3 or 5 mm rod; ReadyMadeRC rods page returned 404 |
 | strip:balsa:3x3 | Aloft 1/8 x 1/8 x 36 in $0.62 |
-| strip:balsa:6x6, strip:balsa:5x15 | none entered: 1/4 x 1/4 and 3/16 x 5/8 stick were not in the Aloft listing read |
+| strip:balsa:6x6, strip:balsa:5x15 | none: Aloft has no 1/4 x 1/4 stick (search returned no hit) and no 3/16 x 5/8; 3/16 x 3/4 stick ($1.37) is a different section |
 | film:covering | Aloft Flying Film 2 m x 635 mm $7.99 (1.27 m2) |
 | cloth:carbon:200gsm | R&G 200 g/m2 plain weave, 1 m roll (1.25 m2) EUR 40.04 = $43.67, **inc. VAT assumed**. Easy Composites sells 210 g/m2; its price was not readable. |
-| foam:epp-panel, foam:epp-block | none found (only EPS, EPE and polyurethane foams at Uline and Foam Factory; Aloft sells EPP kits, not blocks) |
+| foam:epp-panel, foam:epp-block | ReadyMadeRC STRIX flat EPP sheets, 10 pack of 1 m x 0.6 m: 10 mm $99.99 (60 L), 8 mm $84.99 (48 L); 1.9 lb/ft3 (about 30 kg/m3, below the kit's 45 and 60 kg/m3) and thin sheets, not blocks; both rows listed under each key |
 | allowance:glue | Aloft Mid-Cure 15 min epoxy 9 oz $22.99 + CA Medium 1/2 oz $4.79 = $27.78 |
-| allowance:fasteners | none: no M5 nylon bolt found (Aloft has M4 nylon screws and M5 nylon-insert nuts only) |
+| allowance:fasteners | Aloft nylon flat head screws M5x40 mm 50 pcs $5.25 + stainless nylon-insert lock nut M5 20 pcs $3.00 = $8.25 (one pack of each; the nuts are stainless, not nylon) |
 
 ## Gaps to carry to the review
-No row was entered for AX-40, Lift 18050, the 50x35, 28x11.2 and 62x31 props, 250 V ESCs, 4680 and LiPo pouch cells, pack assembly, the generator, the 12 V regulator, HV DC-DC, XT90, AS300, JST-GH, servo-plug, the thin wire gauges, 18x16, 36x32 and 40x36 tubes, 3 and 5 mm rods, 6x6 and 5x15 balsa strips, EPP foam and fasteners; each shows "no estimate" until researched. Fewer than two products, or one retailer, back most entered keys; Task 5 widens those ranges.
+No row for: AX-40, Lift 18050, Lift 6215 at 111 KV, the 50x35 and 62x31 props, 250 V ESCs, 30 A 12S ESC, 4680 and LiPo 1.3 Ah 50C cells (the 50C hits are complete packs, not cells), pack assembly (BMS pages not readable), the generator, HV DC-DC (Mean Well DDR-480 inputs top out at 154 V), XT90, AS300, JST-GH, servo-plug, silicone wire 22, 6 and 2 AWG, tubes 18x16, 36x32 and 40x36, rods 3 and 5 mm, balsa strips 6x6 and 5x15. Each shows "no estimate" until researched. The review's M3 (3DR pitot set $29.90 against $26) concerns `avionics.csv`, which Task 1 owns, so it is not changed here.
