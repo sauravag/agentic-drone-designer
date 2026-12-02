@@ -1,6 +1,8 @@
 """Task 7: wiring quantities and pricing (estimate run set rebuilt from sizing, connection-table reader, wire /
 connector / builder-supplied lines)."""
 
+import math
+
 import pytest
 
 from src.schemas.price_list import ElectricalPriceRow
@@ -104,6 +106,14 @@ def test_connection_table_reader_refuses_bad_header_and_rows(tmp_path):
         read_connection_table(tmp_path / "missing.csv")
 
 
+def test_connection_table_reader_refuses_non_ascii_digits_in_conductors(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text(",".join(CONNECTIONS_COLUMNS) + "\n"
+                    "battery,power_module,16.80,20.0,12,0.5,XT60,30.0,0.5,²,0.001,power,\n", encoding="utf-8")
+    with pytest.raises(CostEstimateError, match="conductors"):
+        read_connection_table(path)
+
+
 def test_connection_table_reader_accepts_blank_current(tmp_path):
     path = tmp_path / "t.csv"
     path.write_text(",".join(CONNECTIONS_COLUMNS) + "\n"
@@ -117,7 +127,7 @@ def test_parse_awg_inverts_awg_text():
     for awg in (26, 12, 0, -1):
         assert parse_awg(awg_text(awg)) == awg
     assert parse_awg("2/0") == -1
-    for bad in ("", "x", "0", "-3", "1/2"):
+    for bad in ("", "x", "0", "-3", "1/2", "²", "²/0"):
         with pytest.raises(CostEstimateError):
             parse_awg(bad)
 
@@ -142,13 +152,41 @@ def test_g1_wire_metres_and_connectors(designs):  # gauges {12, 18, 26}; XT60 x2
     assert lines["connector:XT60"].unit == "pair" and lines["connector:XT60"].label == "Connector XT60"
 
 
-def test_wire_line_prices_the_metres_at_the_per_metre_price(designs):
+def test_wire_and_connectors_are_bought_in_whole_units(designs):  # ruling C-17
     prices = default_price_list()
-    line = _by_item(wiring_lines(_rows(designs, "g1"), prices, routed=True))["wire:silicone:12"]
-    unit_prices = [r.unit_price_usd for r in prices.exact("wire:silicone:12")]
-    assert line.cost_low_usd == pytest.approx(min(unit_prices) * line.quantity)
-    assert line.cost_high_usd == pytest.approx(max(unit_prices) * line.quantity)
-    assert line.cost_basis == "exact"
+    lines = _by_item(wiring_lines(_rows(designs, "g1"), prices, routed=True))
+    wire = lines["wire:silicone:12"]
+    totals = [math.ceil(wire.quantity / r.unit_qty) * r.price_usd for r in prices.exact("wire:silicone:12")]
+    assert wire.cost_low_usd == pytest.approx(min(totals)) and wire.cost_high_usd == pytest.approx(max(totals))
+    assert wire.cost_low_usd == pytest.approx(2.40) and wire.cost_high_usd == pytest.approx(65.82)  # 1 m vs a spool
+    assert any(f.startswith("bought 30.48 m (1 x 30.48)") and "need 0.88" in f for f in wire.cost_flags), wire.cost_flags
+    assert wire.cost_basis == "exact"
+    xt60 = lines["connector:XT60"]  # a 5-set pack for two pairs
+    assert xt60.cost_low_usd == pytest.approx(8.99) and xt60.cost_high_usd == pytest.approx(8.99)
+    assert any("bought 5 pair (1 x 5); need 2" in f for f in xt60.cost_flags)
+    exact_fit = wiring_lines((run_row("a", "b", length=5.0, conductors=1, awg=26),), prices, routed=True)[0]
+    assert not any(f.startswith("bought") for f in exact_fit.cost_flags)  # a 5 m reel for 5 m: nothing left over
+
+
+def test_parallel_run_wire_is_length_times_conductors():
+    runs = (run_row("a", "b", length=0.4437, conductors=2, awg=12), run_row("c", "d", length=3.0, conductors=4, awg=6))
+    lines = _by_item(wiring_lines(runs, default_price_list(), routed=True))
+    assert lines["wire:silicone:12"].quantity == pytest.approx(0.8874)  # 0.4437 m x 2 conductors
+    assert lines["wire:silicone:6"].quantity == pytest.approx(12.0)  # a parallel run: 3.0 m x 4 conductors
+
+
+def test_connection_table_feeds_wiring_lines_end_to_end(tmp_path):
+    path = tmp_path / "connections.csv"
+    path.write_text(",".join(CONNECTIONS_COLUMNS) + "\n"
+                    "battery,power_module,16.80,20.0,12,0.0,XT60,30.0,0.5,2,0.001,power,\n"
+                    "power_module,cruise_motor,16.80,18.8,12,0.4437,XT60,30.0,0.5,2,0.001,power,\n"
+                    "flight_controller,gps,5.00,0.2,26,0.1627,JST-GH (Pixhawk DS-009),,,4,0.0001,signal,\n",
+                    encoding="utf-8")
+    lines = _by_item(wiring_lines(read_connection_table(path), default_price_list(), routed=True))
+    assert lines["wire:silicone:12"].quantity == pytest.approx(0.8874)
+    assert lines["wire:silicone:26"].quantity == pytest.approx(0.6508)
+    assert lines["connector:XT60"].quantity == 2 and lines["connector:JST-GH"].quantity == 1
+    assert not any(ESTIMATE_RUN_SET_FLAG in ln.cost_flags for ln in lines.values())
 
 
 def test_zero_length_runs_and_module_cable_add_no_lines(designs):  # Review Focus 4 (g2: a 6 AWG run of 0 m)

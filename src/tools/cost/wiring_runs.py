@@ -8,6 +8,7 @@ reproduces `SizingOutput.estimated_wiring_kg`; nothing here feeds sizing or sele
 
 import csv
 import math
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Optional, Sequence, get_args
@@ -30,6 +31,7 @@ HYBRID_PROPULSION: Final[str] = "series_hybrid"
 RUN_KINDS: Final[tuple[str, ...]] = get_args(RunKind)
 AUGHT_SUFFIX: Final[str] = "/0"  # "2/0": `awg_text` of a gauge at or below 0 (N/0 is awg 1 - N)
 HEADER_LINE: Final[int] = 1
+POSITIVE_INT: Final[re.Pattern[str]] = re.compile(r"[0-9]+")  # ASCII digits only (isdigit accepts "²")
 
 
 @dataclass(frozen=True)
@@ -85,9 +87,9 @@ def parse_awg(text: str) -> int:
     body = text.strip()
     if body.endswith(AUGHT_SUFFIX):
         count = body[: -len(AUGHT_SUFFIX)]
-        if count.isdigit() and int(count) >= 1:
+        if POSITIVE_INT.fullmatch(count) and int(count) >= 1:
             return 1 - int(count)
-    elif body.isdigit() and int(body) >= 1:
+    elif POSITIVE_INT.fullmatch(body) and int(body) >= 1:
         return int(body)
     raise CostEstimateError(f"{text!r} is not a wire gauge (a number like 12, or 2/0)")
 
@@ -104,7 +106,7 @@ def _number(text: str, column: str, minimum: float = 0.0) -> float:
 
 
 def _conductors(text: str) -> int:
-    if not text.isdigit() or int(text) < 1:
+    if not POSITIVE_INT.fullmatch(text) or int(text) < 1:
         raise CostEstimateError(f"conductors {text!r} is not a positive whole number")
     return int(text)
 

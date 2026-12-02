@@ -141,7 +141,10 @@ def _connector_groups(runs: Sequence[RunRow]) -> dict[str, list[RunRow]]:
 
 
 def _connector_lines(runs: Sequence[RunRow], prices: PriceList, flags: Sequence[str]) -> list[CostLine]:
-    """One line per identical rating: the HV or over-current connector pairs, one pair per run."""
+    """One line per identical rating: the HV or over-current connector pairs, one pair per run. The rating text is
+    `ampacity.connector_for`'s, formatted from the run's own current, peak and voltage, so identical text means the
+    same rating to the printed precision: the group's max amps and volts are the group's rating, not a pick among
+    different ones."""
     lines: list[CostLine] = []
     for text, group in _connector_groups(runs).items():
         is_hv: bool = text.startswith(HV_PREFIX)
