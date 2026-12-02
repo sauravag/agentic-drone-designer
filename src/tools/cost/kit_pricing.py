@@ -26,6 +26,7 @@ L_PER_M3: Final[float] = 1000.0
 FIT_EPSILON: Final[float] = 1e-9  # a retail side that is an exact multiple of the bed must not lose a bed to float noise
 BED_LARGER_FLAG: Final[str] = "laser bed larger than the retail sheet"  # ruling C-12: priced by sheet area instead
 PART_TOO_LARGE_FLAG: Final[str] = "largest part does not fit on the retail sheet"
+NO_LISTING_HOLDS_FLAG: Final[str] = "no listing holds the largest part"  # ruling C-13
 THICKNESS_FLAG: Final[str] = "listed thickness {listed} mm, kit needs {needed} mm"
 NARROW_SHEET_FLAG: Final[str] = "sheet only {width} mm wide: panel fit not checked"
 THICKNESS_TOLERANCE_MM: Final[float] = 0.01
@@ -108,12 +109,20 @@ def _thickness_flags(row: PriceRow, needed_m: float) -> Optional[tuple[str, ...]
     return (THICKNESS_FLAG.format(listed=_g(listed), needed=_g(needed)),)
 
 
-def _part_fit_flags(use: SheetUse, retail_long_mm: float, retail_short_mm: float) -> tuple[str, ...]:
+def _part_fits(use: SheetUse, retail_long_mm: float, retail_short_mm: float) -> bool:
     """Area alone cannot cut a part longer or wider than the retail sheet."""
     if use.part_long_m is None or use.part_short_m is None:
-        return ()
-    too_big = use.part_long_m * MM_PER_M > retail_long_mm or use.part_short_m * MM_PER_M > retail_short_mm
-    return (PART_TOO_LARGE_FLAG,) if too_big else ()
+        return True
+    return use.part_long_m * MM_PER_M <= retail_long_mm and use.part_short_m * MM_PER_M <= retail_short_mm
+
+
+def _holds_part(use: SheetUse) -> Callable[[PriceRow], bool]:
+    """A usable comparable for the stock: right thickness and a sheet that can hold its largest part (ruling C-13)."""
+    def holds(row: PriceRow) -> bool:
+        dims = _sheet_dims_mm(row)
+        return (dims is not None and _thickness_flags(row, use.thickness_m) is not None
+                and _part_fits(use, max(dims), min(dims)))
+    return holds
 
 
 def _retail_sheets(q: KitQuantities, use: SheetUse) -> Bought:
@@ -123,7 +132,7 @@ def _retail_sheets(q: KitQuantities, use: SheetUse) -> Bought:
             return None
         n, flag = bought_sheets(use.nested_sheets, q.bed_width_m, q.bed_height_m, dims[0] / MM_PER_M,
                                 dims[1] / MM_PER_M)
-        return n, (*thin, *((flag,) if flag else ()), *_part_fit_flags(use, max(dims), min(dims)))
+        return n, (*thin, *((flag,) if flag else ()), *(() if _part_fits(use, max(dims), min(dims)) else (PART_TOO_LARGE_FLAG,)))
     return bought
 
 
@@ -140,10 +149,16 @@ def _balsa_sheets(q: KitQuantities, use: AreaUse) -> Bought:
     return bought
 
 
-def _whole_line(label: str, key: str, unit: str, prices: PriceList, bought: Bought) -> CostLine:
-    result = _whole_units(prices.exact(key), bought)
+def _whole_line(label: str, key: str, unit: str, prices: PriceList, bought: Bought,
+                holds: Optional[Callable[[PriceRow], bool]] = None) -> CostLine:
+    """Rows that cannot hold the stock's largest part are dropped while any listing can; if none can, all are kept
+    and the line says so."""
+    rows = prices.exact(key)
+    usable = [r for r in rows if holds is None or holds(r)]
+    flags = (NO_LISTING_HOLDS_FLAG,) if rows and not usable else ()
+    result = _whole_units(usable or rows, bought)
     quantity, priced = result if result is not None else (1, None)
-    return line(label, key, "airframe", quantity, unit, priced)
+    return line(label, key, "airframe", quantity, unit, priced, flags=flags)
 
 
 def _measure_line(label: str, key: str, quantity: float, unit: str, measure: str, prices: PriceList,
@@ -152,8 +167,8 @@ def _measure_line(label: str, key: str, quantity: float, unit: str, measure: str
 
 
 def _sheet_lines(q: KitQuantities, prices: PriceList) -> list[CostLine]:
-    lines = [_whole_line(f"{s.stock} sheets", f"sheet:{stock_slug(s.stock)}", "sheets", prices, _retail_sheets(q, s))
-             for s in q.sheets]
+    lines = [_whole_line(f"{s.stock} sheets", f"sheet:{stock_slug(s.stock)}", "sheets", prices, _retail_sheets(q, s),
+                         _holds_part(s)) for s in q.sheets]
     for use in q.balsa_sheets:
         thickness = _g(use.thickness_m * MM_PER_M)
         lines.append(_whole_line(f"Balsa sheet {thickness} mm", f"balsa-sheet:{thickness}mm", "sheets", prices,

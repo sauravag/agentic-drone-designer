@@ -8,6 +8,7 @@ from src.tools.cost.kit_pricing import (
     BED_LARGER_FLAG,
     KIT_ALLOWANCE_KEYS,
     NARROW_SHEET_FLAG,
+    NO_LISTING_HOLDS_FLAG,
     NO_KIT_FLAG,
     PART_TOO_LARGE_FLAG,
     THICKNESS_FLAG,
@@ -122,13 +123,27 @@ def _ply(nested: int = 2, **extra) -> KitQuantities:
     return quantities(sheets=(SheetUse(stock="Birch ply 3 mm", thickness_m=0.003, nested_sheets=nested, **extra),))
 
 
-def test_real_price_list_pins_the_bed_fit_and_area_fallback_counts():
-    """3 mm birch, 2 nested bed-sheets: the 600x400 Kitronik listing fits the bed (2 sheets); the two small Aloft
-    listings do not, so they are bought by area (ruling C-12): 11 of 152x305, 3 of 305x610."""
+def test_real_price_list_drops_listings_that_cannot_hold_the_largest_part():
+    """3 mm birch, 2 nested bed-sheets, largest part 0.55 x 0.35 m: the two Aloft listings (152x305, 305x610) cannot hold
+    it and drop out (ruling C-13); only the 600x400 Kitronik listing is left: 2 sheets at $19.26."""
+    (sheet,) = kit_lines(_ply(part_long_m=0.55, part_short_m=0.35), default_price_list())[:1]
+    assert sheet.quantity == 2 and sheet.cost_low_usd == pytest.approx(2 * 19.26) == pytest.approx(sheet.cost_high_usd)
+    assert BED_LARGER_FLAG not in sheet.cost_flags and PART_TOO_LARGE_FLAG not in sheet.cost_flags
+    assert len(sheet.cost_sources) == 1 and THICKNESS_FLAG.format(listed="3.175", needed="3") not in sheet.cost_flags
+
+
+def test_real_price_list_pins_the_area_fallback_when_part_sizes_are_unknown():
+    """Without part sizes every 3 mm listing stays: Kitronik fits the bed (2 sheets), the small Aloft listings are
+    bought by area (11 of 152x305, 3 of 305x610; ruling C-12)."""
     (sheet,) = kit_lines(_ply(), default_price_list())[:1]
     assert sheet.cost_low_usd == pytest.approx(11 * 2.37) and sheet.cost_high_usd == pytest.approx(3 * 22.0)
     assert sheet.quantity == 11 and BED_LARGER_FLAG in sheet.cost_flags
-    assert THICKNESS_FLAG.format(listed="3.175", needed="3") in sheet.cost_flags
+
+
+def test_when_no_listing_holds_the_part_all_are_kept_and_flagged():
+    prices = PriceList(rows=(material("sheet:birch-ply-3-mm", 2.0, sheet_width_mm=150, sheet_length_mm=300),))
+    sheet = kit_lines(_ply(part_long_m=0.5, part_short_m=0.1), prices)[0]
+    assert sheet.is_priced and NO_LISTING_HOLDS_FLAG in sheet.cost_flags and PART_TOO_LARGE_FLAG in sheet.cost_flags
 
 
 def test_a_listing_thinner_than_the_stock_is_never_matched():
@@ -147,11 +162,13 @@ def test_a_thicker_listing_is_flagged_and_an_equal_one_is_not():
     assert not any("thickness" in f for f in kit_lines(_ply(), exact)[0].cost_flags)
 
 
-def test_a_part_longer_than_the_retail_sheet_is_flagged():
-    prices = PriceList(rows=(material("sheet:birch-ply-3-mm", 2.0, sheet_width_mm=150, sheet_length_mm=300),))
-    flagged = kit_lines(_ply(part_long_m=0.5, part_short_m=0.1), prices)[0]
-    fits = kit_lines(_ply(part_long_m=0.25, part_short_m=0.1), prices)[0]
-    assert PART_TOO_LARGE_FLAG in flagged.cost_flags and PART_TOO_LARGE_FLAG not in fits.cost_flags
+def test_a_part_longer_than_the_retail_sheet_drops_that_listing_when_another_holds_it():
+    prices = PriceList(rows=(
+        material("sheet:birch-ply-3-mm", 2.0, sheet_width_mm=150, sheet_length_mm=300, line=1),
+        material("sheet:birch-ply-3-mm", 9.0, vendor="Other", sheet_width_mm=400, sheet_length_mm=600, line=2)))
+    kept = kit_lines(_ply(part_long_m=0.5, part_short_m=0.1), prices)[0]
+    both = kit_lines(_ply(part_long_m=0.25, part_short_m=0.1), prices)[0]
+    assert len(kept.cost_sources) == 1 and len(both.cost_sources) == 2
 
 
 def test_real_balsa_line_uses_sheet_area_width_and_thickness_flags():
@@ -160,3 +177,9 @@ def test_real_balsa_line_uses_sheet_area_width_and_thickness_flags():
     assert balsa.quantity == 5  # ceil(0.395 / (0.1016 x 0.9144))
     assert NARROW_SHEET_FLAG.format(width="101.6") in balsa.cost_flags
     assert THICKNESS_FLAG.format(listed="1.5875", needed="1.5") in balsa.cost_flags
+
+
+def test_real_price_list_keeps_the_12x24_listing_for_a_part_it_holds():
+    """A 0.45 x 0.30 m part fits the 305x610 Aloft sheet but not the 152x305 one: range = Kitronik 2 x 19.26 to 3 x 22."""
+    (sheet,) = kit_lines(_ply(part_long_m=0.45, part_short_m=0.30), default_price_list())[:1]
+    assert (sheet.cost_low_usd, sheet.cost_high_usd) == (pytest.approx(2 * 19.26), pytest.approx(3 * 22.0))
