@@ -17,12 +17,13 @@ from src.tools.cost.price_list import PriceList
 from src.tools.cost.rules import Priced, bundle_price, comparable_price, exact_price
 from src.tools.database.matcher import ARK_STACK_PRICE_KEYS, AVIONICS_REFERENCE
 
-# The pitot tube set the 3DR store offers as a +$26.00 option on both 3DR sensor pages (data/prices/avionics.csv).
-PITOT_SET_KEY: Final[str] = "3DR pitot tube set (sensor-page option)"
 # Sensors whose catalogue mass includes the pitot while their price row is the base price with the pitot not bundled
-# (both rows' notes: "the catalogue mass includes the pitot, so add it separately"): priced with the pitot set.
-PITOT_PRICED_SEPARATELY: Final[tuple[str, ...]] = (
-    "mRo I2C airspeed sensor MS4525DO with pitot (3DR store)", "3DR CAN Airspeed DLVR")
+# (both rows' notes: "the catalogue mass includes the pitot, so add it separately"): priced with the pitot tube set
+# option from the SAME 3DR page (data/prices/avionics.csv), so each bundle cites only the row it uses.
+PITOT_SET_KEYS: Final[dict[str, str]] = {
+    "mRo I2C airspeed sensor MS4525DO with pitot (3DR store)": "3DR pitot tube set (I2C MS4525DO page option)",
+    "3DR CAN Airspeed DLVR": "3DR pitot tube set (CAN DLVR page option)",
+}
 # "<radio> + Boost S-Band (assumed pair)" / "(assumed ground pair)": the radio and the Boost, each its own listing.
 ASSUMED_PAIR: Final[re.Pattern[str]] = re.compile(
     r"^(?P<radio>.+) \+ (?P<boost>Boost [A-Z]-Band) \(assumed (ground )?pair\)$")
@@ -38,7 +39,7 @@ def _pair_bundles() -> dict[str, tuple[str, ...]]:
 BUNDLES: Final[dict[str, tuple[str, ...]]] = {
     AVIONICS_REFERENCE[ARK_JETSON_PAB]: ARK_STACK_PRICE_KEYS,
     **_pair_bundles(),
-    **{name: (name, PITOT_SET_KEY) for name in PITOT_PRICED_SEPARATELY},
+    **{name: (name, pitot) for name, pitot in PITOT_SET_KEYS.items()},
 }
 
 Matcher = Callable[[Any, PriceList], cmp.Matches]
@@ -61,8 +62,8 @@ def catalogue_name(part: BaseModel) -> str:
     return name.removesuffix(EDITED_SUFFIX) if isinstance(part, Payload) else name
 
 
-def price_key(key: str, prices: PriceList) -> Optional[Priced]:
-    """Exact or bundle price of a named key (ground units, electrical keys); never comparables."""
+def _named_price(key: str, prices: PriceList) -> Optional[Priced]:
+    """Bundle price when the key is keyed (None if any component has no row), else the key's exact rows."""
     if key in BUNDLES:
         return bundle_price([exact_price(prices.exact(k)) for k in BUNDLES[key]])
     return exact_price(prices.exact(key))
@@ -73,9 +74,16 @@ def _comparables(part: BaseModel, prices: PriceList) -> Optional[Priced]:
     return comparable_price(matcher(part, prices)) if matcher is not None else None
 
 
+def price_key(key: str, prices: PriceList, part: Optional[BaseModel] = None) -> Optional[Priced]:
+    """Exact or bundle price of a named key (ground units, electrical keys). Unpriced, it falls back to the
+    comparables of `part`'s kind when given (rulings C-7/C-10: a ground unit is priced like its air unit)."""
+    named = _named_price(key, prices)
+    if named is not None or part is None:
+        return named
+    return _comparables(part, prices)
+
+
 def price_part(part: BaseModel, prices: PriceList) -> Optional[Priced]:
-    """Bundle if the name is keyed (None if a component is unpriced), else exact rows, else comparables, else None."""
-    name = catalogue_name(part)
-    if name in BUNDLES:
-        return price_key(name, prices)
-    return exact_price(prices.exact(name)) or _comparables(part, prices)
+    """Bundle (if keyed) or exact rows for the catalogue name; a quote-only or incomplete item falls back to its
+    kind's comparables, flagged comparable-based (ruling C-7); else None."""
+    return price_key(catalogue_name(part), prices, part)

@@ -32,8 +32,8 @@ INCH_M: float = 0.0254
 def price_row(model: type[PriceRow], key: str, price: float, *, vendor: str = "Shop", line: int = 1,
               **extra: Any) -> PriceRow:
     """An in-memory price row (USD, dated, sourced); a comparable row sits in its category's file."""
-    parts = key.split(":")
-    source_file = COMPARABLE_FILES[parts[1]] if key.startswith("cmp:") else "test.csv"
+    key_parts = key.split(":")
+    source_file = COMPARABLE_FILES[key_parts[1]] if key.startswith("cmp:") else "test.csv"
     fields: dict[str, Any] = {"item_key": key, "vendor": vendor, "product": f"{key} at {vendor}", "price_usd": price,
                               "currency_original": "USD", "price_original": price,
                               "source_url": "https://example.com/p", "retrieved": RETRIEVED, "unit": "each",
@@ -129,10 +129,16 @@ def test_more_than_four_takes_the_closest() -> None:
     assert {r.item_key for r in priced.sources} == {"cmp:motor:m5", "cmp:motor:m1", "cmp:motor:m3", "cmp:motor:m4"}
 
 
-def test_ties_are_broken_by_price() -> None:
-    rows = [motor_row(f"m{i}", p, i + 1, kv=1000) for i, p in enumerate([50.0, 10.0, 30.0, 20.0, 40.0])]
-    priced = rules.comparable_price(tuple((r, 0.0) for r in rows))
-    assert priced is not None and (priced.low_usd, priced.high_usd) == (10.0, 40.0)
+def test_ties_break_by_item_key_then_vendor_not_price() -> None:
+    # ruling C-11: a price tie-break would keep the cheapest rows and bias the range low
+    rows = [motor_row(f"m{i}", p, i + 1, kv=1000) for i, p in enumerate([50.0, 10.0, 30.0, 20.0, 5.0])]
+    priced = rules.comparable_price(tuple((r, 0.0) for r in reversed(rows)))
+    assert priced is not None
+    assert [r.item_key for r in priced.sources] == ["cmp:motor:m0", "cmp:motor:m1", "cmp:motor:m2", "cmp:motor:m3"]
+    assert (priced.low_usd, priced.high_usd) == (10.0, 50.0)
+    same_key = [motor_row("x", 9.0, 1, kv=1000, vendor="B"), motor_row("x", 1.0, 2, kv=1000, vendor="A")]
+    first = rules.comparable_price(((same_key[0], 0.0), (same_key[1], 0.0)))
+    assert first is not None and [r.vendor for r in first.sources] == ["A", "B"]
 
 
 def test_bundle_sums_components_and_fails_if_one_missing() -> None:
@@ -214,11 +220,22 @@ def test_axial_motor_matches_by_power() -> None:
     assert [r.item_key for r, _ in found] == ["cmp:motor:ax-28kw"]
 
 
-def test_lift_motor_without_kv_matches_on_stator() -> None:
-    lift = VtolMotor(name="Lift 6215-111KV", mass_kg=0.38, max_thrust_n=50, max_power_w=1800, voltage_v=50.4,
-                     diameter_m=0.068, length_m=0.03)
-    prices = PriceList(rows=(motor_row("6215", 140.0, 1, stator_diameter_mm=62, stator_height_mm=15, kv=210),))
-    assert [r.item_key for r, _ in comparables.motor_matches(lift, prices)] == ["cmp:motor:6215"]
+def lift_motor(name: str) -> VtolMotor:
+    return VtolMotor(name=name, mass_kg=0.38, max_thrust_n=50, max_power_w=1800, voltage_v=50.4, diameter_m=0.068,
+                     length_m=0.03)
+
+
+def test_lift_motor_without_kv_field_takes_kv_from_its_name() -> None:
+    # ruling C-4: the 210 KV 6215 is outside any band around 111 KV and must never price "Lift 6215-111KV"
+    prices = PriceList(rows=(motor_row("6215-210", 140.0, 1, stator_diameter_mm=62, stator_height_mm=15, kv=210),
+                             motor_row("6215-120", 150.0, 2, stator_diameter_mm=62, stator_height_mm=15, kv=120)))
+    found = comparables.motor_matches(lift_motor("Lift 6215-111KV"), prices)
+    assert [r.item_key for r, _ in found] == ["cmp:motor:6215-120"]
+
+
+def test_motor_with_no_kv_anywhere_matches_nothing() -> None:
+    prices = PriceList(rows=(motor_row("6215", 140.0, 1, stator_diameter_mm=62, stator_height_mm=15, kv=111),))
+    assert comparables.motor_matches(lift_motor("Lift 6215"), prices) == ()
 
 
 def test_prop_key_dp_within_ten_percent_and_folding() -> None:
@@ -272,6 +289,16 @@ def test_payload_key_sensor_type_and_mass() -> None:
     assert [r.item_key for r, _ in found] == ["cmp:payload:a"]  # d: mass not stated, cannot be shown in key
 
 
+def test_named_payload_with_type_and_mass_is_a_comparable() -> None:
+    prices = PriceList(rows=(
+        price_row(PayloadPriceRow, "SIYI UniPod MT11", 5038.95, line=1, sensor_type="eo_ir", mass_kg=0.5335),
+        price_row(PayloadPriceRow, "SIYI ZT6", 3158.25, line=2),  # no recorded type/mass: never matches
+    ))
+    priced = parts.price_part(payload("NextVision Raptor (edited)", "eo_ir", 0.5, vendor="NextVision"), prices)
+    assert priced is not None and priced.basis == "comparables"
+    assert [r.item_key for r in priced.sources] == ["SIYI UniPod MT11"]
+
+
 def test_datalink_key_range_band() -> None:
     prices = PriceList(rows=(
         price_row(AvionicsPriceRow, "cmp:datalink:a", 1700.0, line=1, rated_range_km=50),
@@ -315,6 +342,25 @@ def test_ark_stack_is_a_bundle_of_its_three_parts() -> None:
     assert parts.price_key(stack, PriceList(rows=prices.rows[:2])) is None
 
 
+def test_unpriced_bundle_falls_back_to_comparables() -> None:
+    # rulings C-7/C-10: a quote-only pair (air or ground) is priced from its kind's comparables, flagged
+    link = TelemetryLink(name="Doodle Labs Mini Mesh Rider + Boost S-Band (assumed pair)", mass_kg=0.39,
+                         band="S", rated_range_km=100, serial_protocol=2,
+                         ground_unit_name="Doodle Labs Mini Mesh Rider + Boost S-Band (assumed ground pair)")
+    prices = PriceList(rows=(price_row(AvionicsPriceRow, "cmp:datalink:x", 1700.0, rated_range_km=80),))
+    air = parts.price_part(link, prices)
+    assert air is not None and air.basis == "comparables" and "comparable-based" in air.flags
+    ground = parts.price_key(str(link.ground_unit_name), prices, part=link)
+    assert ground is not None and ground.low_usd == air.low_usd
+    assert parts.price_key(str(link.ground_unit_name), prices) is None  # no part: exact or bundle only
+
+
+def test_ark_stack_with_a_missing_part_has_no_estimate_without_comparables() -> None:
+    prices = PriceList(rows=(price_row(AvionicsPriceRow, ARK_STACK_PRICE_KEYS[0], 800.0),))
+    stack = next(name for name, keys in parts.BUNDLES.items() if keys == ARK_STACK_PRICE_KEYS)
+    assert parts.price_part(FlightController(name=stack, mass_kg=0.3, reference_price_usd="x"), prices) is None
+
+
 def test_assumed_pairs_bundle_radio_and_boost() -> None:
     assert parts.BUNDLES["Doodle Labs Mini Mesh Rider + Boost S-Band (assumed pair)"] == (
         "Doodle Labs Mini Mesh Rider", "Doodle Labs Boost S-Band")
@@ -325,14 +371,16 @@ def test_assumed_pairs_bundle_radio_and_boost() -> None:
 def test_airspeed_sensor_with_pitot_in_its_mass_is_priced_with_the_pitot() -> None:
     priced = parts.price_key("3DR CAN Airspeed DLVR", default_price_list())
     assert priced is not None
-    assert priced.low_usd == pytest.approx(136.90 + 26.00)
-    assert any(r.item_key == parts.PITOT_SET_KEY for r in priced.sources)
+    assert (priced.low_usd, priced.high_usd) == pytest.approx((136.90 + 26.00, 136.90 + 26.00))
+    # one row per component: the sensor and the pitot option from the same (DLVR) page, nothing else
+    assert [r.item_key for r in priced.sources] == ["3DR CAN Airspeed DLVR", parts.PITOT_SET_KEYS["3DR CAN Airspeed DLVR"]]
+    assert all("airspeed-sensor-dlvr" in r.source_url for r in priced.sources)
 
 
 def test_pitot_bundles_name_sensors_whose_mass_includes_the_pitot() -> None:
     from src.schemas.avionics_catalog import AIRSPEED_SENSORS
     covers = {s.name: s.mass_covers for s in AIRSPEED_SENSORS}
-    assert all(covers[name] in ("sensor+pitot", "complete") for name in parts.PITOT_PRICED_SEPARATELY)
+    assert all(covers[name] in ("sensor+pitot", "complete") for name in parts.PITOT_SET_KEYS)
 
 
 def test_unpriced_part_is_none() -> None:
@@ -345,6 +393,15 @@ def test_repo_prices_g1_cruise_parts_by_comparables() -> None:
     assert motor is not None and len(motor.sources) == 3 and (motor.low_usd, motor.high_usd) == (14.50, 20.99)
     prop = parts.price_part(propeller(10, 8), prices)
     assert prop is not None and (prop.low_usd, prop.high_usd) == pytest.approx((3.69 * 0.75, 4.59 * 1.25))
+
+
+def test_repo_prices_reference_pack_assemblies() -> None:
+    prices = default_price_list()
+    four = rules.comparable_price(comparables.pack_assembly_matches("li_ion", 4, prices))
+    twelve = rules.comparable_price(comparables.pack_assembly_matches("li_ion", 12, prices))
+    assert four is not None and len(four.sources) == 3 and (four.low_usd, four.high_usd) == (20.70, 57.50)
+    assert twelve is not None and len(twelve.sources) == 2
+    assert comparables.pack_assembly_matches("lipo", 49, prices) == ()
 
 
 def test_priced_is_frozen() -> None:

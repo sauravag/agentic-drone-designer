@@ -56,9 +56,10 @@ def bundle_price(parts: Sequence[Optional[Priced]]) -> Optional[Priced]:
 
 
 def comparable_price(matches: Sequence[tuple[PriceRow, float]]) -> Optional[Priced]:
-    """Rule 2: the MAX_COMPARABLES closest matches (distance, then price); min-max of their unit prices, widened by
-    FEW_COMPARABLES_WIDENING when fewer than MIN_UNWIDENED_COMPARABLES remain."""
-    chosen = sorted(matches, key=lambda m: (m[1], m[0].unit_price_usd))[:MAX_COMPARABLES]
+    """Rule 2: the MAX_COMPARABLES closest matches; min-max of their unit prices, widened by FEW_COMPARABLES_WIDENING
+    when fewer than MIN_UNWIDENED_COMPARABLES remain. Ties on distance break by item_key then vendor, never by price
+    (ruling C-11: a price tie-break would bias the range low)."""
+    chosen = sorted(matches, key=lambda m: (m[1], m[0].item_key, m[0].vendor))[:MAX_COMPARABLES]
     if not chosen:
         return None
     rows = tuple(r for r, _ in chosen)

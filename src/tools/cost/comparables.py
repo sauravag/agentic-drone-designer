@@ -12,8 +12,9 @@ import re
 from typing import Callable, Final, Optional, Union
 
 from src.schemas.components import Cell, CruiseMotor, Esc, IceGenerator, Payload, Propeller, TelemetryLink, VtolMotor
-from src.schemas.price_list import PriceRow
+from src.schemas.price_list import PayloadPriceRow, PriceRow
 from src.tools.cost.price_list import PriceList
+from src.tools.database.catalog_variants import kv_from_name
 
 Match = tuple[PriceRow, float]
 Matches = tuple[Match, ...]
@@ -80,10 +81,23 @@ def _motor_power_w(part: Union[CruiseMotor, VtolMotor]) -> float:
     return part.continuous_power_w if isinstance(part, CruiseMotor) else part.max_power_w
 
 
+def part_kv(part: Union[CruiseMotor, VtolMotor]) -> Optional[float]:
+    """The part's KV: its field, else the catalogue name's "-<KV>KV" suffix, else None (the part cannot match)."""
+    if part.kv is not None:
+        return part.kv
+    try:
+        return kv_from_name(part.name)
+    except ValueError:
+        return None
+
+
 def motor_matches(part: Union[CruiseMotor, VtolMotor], prices: PriceList) -> Matches:
     """Stator class (diameter ±3 mm, height ±4 mm) and KV ±25 %; without a stator code, rated power ±30 % and KV.
-    A part with no KV (legacy lift rows) is matched on its size key alone."""
+    The KV key is never dropped: a part whose KV is neither recorded nor in its name matches nothing."""
     stator = stator_mm(part.name)
+    kv = part_kv(part)
+    if kv is None:
+        return ()
 
     def size(row: PriceRow) -> Optional[float]:
         if stator is None:
@@ -95,8 +109,7 @@ def motor_matches(part: Union[CruiseMotor, VtolMotor], prices: PriceList) -> Mat
         return _total(d_dev, h_dev)
 
     def distance(row: PriceRow) -> Optional[float]:
-        kv_dev = 0.0 if part.kv is None else _band(_attr(row, "kv"), part.kv, KV_BAND)
-        return _total(size(row), kv_dev)
+        return _total(size(row), _band(_attr(row, "kv"), kv, KV_BAND))
 
     return _matched(prices.comparables("motor"), distance)
 
@@ -162,6 +175,13 @@ def generator_matches(part: IceGenerator, prices: PriceList) -> Matches:
     return _matched(prices.comparables("generator"), distance)
 
 
+def _payload_rows(prices: PriceList) -> tuple[PriceRow, ...]:
+    """`cmp:payload:` rows plus named payload products: a named gimbal with a sourced price and recorded sensor type
+    and mass is a real product of its class (rows without them cannot pass the key)."""
+    named = tuple(r for r in prices.rows if isinstance(r, PayloadPriceRow) and not r.is_comparable)
+    return prices.comparables("payload") + named
+
+
 def payload_matches(part: Payload, prices: PriceList) -> Matches:
     """Same sensor type, catalogue mass ±40 % (a row without a stated mass does not match)."""
 
@@ -170,11 +190,12 @@ def payload_matches(part: Payload, prices: PriceList) -> Matches:
             return None
         return _band(_attr(row, "mass_kg"), part.mass_kg, PAYLOAD_MASS_BAND)
 
-    return _matched(prices.comparables("payload"), distance)
+    return _matched(_payload_rows(prices), distance)
 
 
 def datalink_matches(part: TelemetryLink, prices: PriceList) -> Matches:
-    """Rated range ±50 %."""
+    """Rated range ±50 % — the whole key: `avionics.csv` records no mass, power or band for datalink rows (one row
+    today), so no second band is supported by the data. Add one when such columns and rows land."""
     return _matched(prices.comparables("datalink"),
                     lambda row: _band(_attr(row, "rated_range_km"), part.rated_range_km, DATALINK_RANGE_BAND))
 

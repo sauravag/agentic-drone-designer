@@ -108,3 +108,29 @@ About 15 kW gasoline UAV genset: none found. NEX Power 15 kW GenSet is a turbine
 
 ## Gaps to carry to the review
 No row for: AX-40, Lift 18050, Lift 6215 at 111 KV, the 50x35 and 62x31 props, 250 V ESCs, 30 A 12S ESC, 4680 and LiPo 1.3 Ah 50C cells (the 50C hits are complete packs, not cells), pack assembly (BMS pages not readable), the generator, HV DC-DC (Mean Well DDR-480 inputs top out at 154 V), XT90, AS300, JST-GH, servo-plug, silicone wire 22, 6 and 2 AWG, tubes 18x16, 36x32 and 40x36, rods 3 and 5 mm, balsa strips 6x6 and 5x15. Each shows "no estimate" until researched. The review's M3 (3DR pitot set $29.90 against $26) concerns `avionics.csv`, which Task 1 owns, so it is not changed here.
+
+## Task 5 fix round 1 (2026-12-02)
+
+Pages read on 2026-12-02; every figure below is in its CSV row with the URL.
+- **Pack assembly (ruling C-9)** in `pack_assembly.csv`. These are retail BMS/PCM boards only; the balance lead and wrap are not included.
+  - 4S Li-ion:
+    - Batteryspace #6221 PCM-L04S30-566, $57.50 (30 A, balancing).
+    - Batteryspace #9008 CU-J962, $20.70 (12 A, balancing).
+    - Tenergy 32176, $23.99 (10 A, 40 A cut-off).
+  - 12S Li-ion:
+    - Tenergy 32040, $71.99 (15 A, balancing).
+    - Batteryspace #594 PCM-LI12S20A, $57.50 (20 A, balancing).
+  - 49S LiPo: none. Searches returned boards up to 24S and quote-only high-voltage BMS, so g3's pack assembly stays "no estimate".
+  - Not used: the Batteryspace PCM-SM24 (6-12S, $80.44) has a 5-piece minimum order, and the eBay and Newegg listings were not readable.
+- **Payload masses (ruling C-8)** in `payloads.csv` `sensor_type`/`mass_kg`, source in `notes`:
+  - DJI L2: 905 ± 5 g (enterprise.dji.com specs).
+  - DJI H30T: 920 ± 5 g (the H30 series specs page; replaces the search-snippet figure).
+  - SIYI ZT30: 854 g including the claw.
+  - SIYI ZR30: 668 g including the board.
+  - SIYI ZR10: 381 g. The three above are from siyi.biz spec pages.
+  - SIYI MT11: 533.5 g with the board and dock (405 g without), from rc-innovations.es.
+  - SIYI ZT6: 197 g with the board, from worldronemarket.
+  - SIYI A8 mini: 95 g, from the shop page title.
+  - SIYI NV10: 498 g, from the shop page title. What it covers is not stated; the catalogue's figure is 628 g.
+  - Gremsy Vio F1: unchanged at 854 g.
+- **Pitot (review M5)**: both 3DR sensor pages were re-read on 2026-12-02 and still offer "Add pitot tube set: Yes, +$26" (a pitot plus 2 ft PVC tubing). There is now one row per page, so each sensor's bundle cites only its own page.
