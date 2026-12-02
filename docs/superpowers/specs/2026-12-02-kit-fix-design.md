@@ -1,6 +1,6 @@
 # Kit Fix and As-Built Mass Agreement — Design
 
-Status: revised after independent review (2026-12-02). Branch `feat/kit-fix`, from master 1b5fc51 (electrical/avionics
+Status: approved by the user (2026-12-02), after an independent review. Branch `feat/kit-fix`, from master 1b5fc51 (electrical/avionics
 phase 2).
 
 ## 1. Intent and why
