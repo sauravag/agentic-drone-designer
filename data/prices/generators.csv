@@ -1,1 +1,1 @@
-item_key,vendor,product,price_usd,currency_original,price_original,fx_date,source_url,retrieved,notes,unit,unit_qty,continuous_power_w,fuel_type
+item_key,vendor,product,price_usd,currency_original,price_original,fx_date,source_url,retrieved,vat,notes,unit,unit_qty,continuous_power_w,fuel_type
