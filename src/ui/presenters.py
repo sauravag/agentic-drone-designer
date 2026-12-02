@@ -18,7 +18,7 @@ from src.schemas.fabrication import FabricationSettings
 from src.schemas.propulsion import OperatingPoint, PropulsionMatch
 from src.schemas.electrical_files import ELECTRICAL_DOWNLOADS, ELECTRICAL_SUBDIR
 from src.schemas.kit_files import KIT_DOWNLOADS, KIT_SUBDIR, SHEET_GLOB, SHEETS_DIR, stock_slug
-from src.schemas.payload_catalog import payload_display_name
+from src.schemas.payload_catalog import booked_mass_power, payload_booking_note, payload_display_name
 from src.schemas.requirements import (ARK_JETSON_PAB, CUBE_ORANGE_PLUS, GROUND_ANTENNA_MAX_M, GROUND_ANTENNA_MIN_M,
                                       HAND_LAUNCH_DEFAULTS, HAND_LAUNCH_MTOW_CEILING_KG, LAYOUT_LABELS,
                                       MAX_HAND_LAUNCH_STALL_CAP_MS, OperationalRequirements)
@@ -140,13 +140,21 @@ def avionics_values(req: OperationalRequirements) -> dict[str, str]:
 
 
 def payload_display(req: OperationalRequirements) -> str:
-    """The payload's name: a catalogue model (marked when its mass or power was edited) or Custom."""
-    return payload_display_name(req.payload_model, req.payload_mass_kg, req.payload_power_w)
+    """The payload's name (Custom or a catalogue model); an edited model carries the booking note."""
+    note = payload_booking_note(req.payload_model, req.payload_mass_kg, req.payload_power_w)
+    name = payload_display_name(req.payload_model)
+    return name if note is None else f"{name} ({note})"
+
+
+def booked_payload_power_w(req: OperationalRequirements) -> float:
+    """The payload power sizing booked (datasheet for a named model, stated for Custom)."""
+    return booked_mass_power(req.payload_model, req.payload_mass_kg, req.payload_power_w)[1]
 
 
 def payload_summary(req: OperationalRequirements) -> str:
-    """One line for the results headline, e.g. 'SIYI ZT30 (0.854 kg, 9 W)'."""
-    return f"{payload_display(req)} ({req.payload_mass_kg:g} kg, {req.payload_power_w:g} W)"
+    """One line for the results headline, e.g. 'SIYI ZT30 (0.854 kg, 9 W)': the booked mass and power."""
+    mass, power = booked_mass_power(req.payload_model, req.payload_mass_kg, req.payload_power_w)
+    return f"{payload_display(req)} ({mass:g} kg, {power:g} W)"
 
 
 def avionics_summary(req: OperationalRequirements, assumptions: DesignAssumptions) -> str:

@@ -28,6 +28,8 @@ from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.ui.examples import EXAMPLE_MISSIONS
 
 MM = 0.001
+EDIT_NOTE = ("booked at datasheet 0.854 kg / 9 W; edited values ignored "
+             "— choose Custom to size a different payload")
 QUOTE = "quote only"
 NOT_PUBLIC = "not public"
 
@@ -276,7 +278,7 @@ def test_bom_rows_show_payload_vendor_price(catalog: Path) -> None:
 def test_report_rows_show_payload_model() -> None:
     from src.agent.report import requirement_rows
 
-    assert ("Payload", "SIYI ZT30 (edited)") in requirement_rows(_named(mass=0.9))
+    assert ("Payload", f"SIYI ZT30 ({EDIT_NOTE})") in requirement_rows(_named(mass=0.9))
     assert ("Payload", "SIYI ZT30") in requirement_rows(_named())
     assert ("Payload", "Custom payload") in requirement_rows(G1)
 
@@ -285,7 +287,7 @@ def test_payload_summary() -> None:
     from src.ui.presenters import payload_summary
 
     assert payload_summary(_named()) == "SIYI ZT30 (0.854 kg, 9 W)"
-    assert payload_summary(_named(mass=0.9)) == "SIYI ZT30 (edited) (0.9 kg, 9 W)"
+    assert payload_summary(_named(mass=0.9)) == f"SIYI ZT30 ({EDIT_NOTE}) (0.854 kg, 9 W)"  # booked, not edited
     assert payload_summary(G1) == "Custom payload (1 kg, 15 W)"
 
 
@@ -337,14 +339,15 @@ def test_describe_names_custom_payload() -> None:
     assert ("Payload", "Custom payload", ZT30) in to_model
 
 
-def test_payload_display_name_is_the_one_edited_rule() -> None:
-    from src.schemas.payload_catalog import EDITED_SUFFIX, payload_display_name
+def test_payload_display_name_is_the_catalogue_name() -> None:
+    from src.schemas.payload_catalog import booked_mass_power, payload_booking_note, payload_display_name
     from src.tools.database import matcher
 
-    assert payload_display_name(ZT30, 0.854, 9.0) == ZT30
-    assert payload_display_name(ZT30, 0.9, 9.0) == ZT30 + EDITED_SUFFIX
-    assert payload_display_name(ZT30, 0.854, 12.0) == ZT30 + EDITED_SUFFIX
-    assert payload_display_name(CUSTOM_PAYLOAD, 1.0, 5.0) == "Custom payload"
+    assert payload_display_name(ZT30) == ZT30 and payload_display_name(CUSTOM_PAYLOAD) == "Custom payload"
+    assert booked_mass_power(ZT30, 0.9, 12.0) == (0.854, 9.0)  # an edit is ignored: the datasheet is booked
+    assert booked_mass_power(CUSTOM_PAYLOAD, 1.0, 5.0) == (1.0, 5.0)  # Custom is booked as stated
+    assert payload_booking_note(ZT30, 0.854, 9.0) is None and payload_booking_note(CUSTOM_PAYLOAD, 1.0, 5.0) is None
+    assert payload_booking_note(ZT30, 0.9, 9.0) == EDIT_NOTE
     assert not hasattr(matcher, "EDITED_SUFFIX")  # the catalogue owns the payload naming rule
 
 

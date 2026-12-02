@@ -18,6 +18,7 @@ from src.agent.explorer import ExploreOption
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM
+from src.schemas.payload_catalog import booked_mass_power
 from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, RunLineage, SizingOutput
 from src.tools.fabrication.foam_assumptions import epp_estimates, hand_launch_estimates
@@ -147,8 +148,10 @@ def polar_rows(aero: AeroStabilityOutput, sizing: SizingOutput) -> list[dict[str
 
 
 def requirement_rows(req: OperationalRequirements) -> list[tuple[str, str]]:
+    mass, power = booked_mass_power(req.payload_model, req.payload_mass_kg, req.payload_power_w)  # booked, not edited
     values: dict[str, Any] = {**presenters.form_defaults(req), **presenters.avionics_values(req),
-                              "payload_model": presenters.payload_display(req)}
+                              "payload_model": presenters.payload_display(req),
+                              "payload_mass_kg": mass, "payload_power_w": power}
     return [(label, str(values[key])) for key, label in presenters.FIELD_LABELS.items()]
 
 
@@ -188,7 +191,7 @@ def electrical_section(inputs: "ReportInputs") -> list[str]:
                         else [*aset.budget_notes, *sizing.regulated_rails])
     rc_loss = electrical.rc_loss_text(inputs.fcs.rc_loss_script_path if inputs.fcs else None)
     return [f"## {electrical.SECTION_ELECTRICAL}\n", "### Link budget\n", pairs(electrical.link_budget_rows(req, aset)),
-            "### Power budget\n", table(electrical.power_budget_rows(aset, req.payload_power_w,
+            "### Power budget\n", table(electrical.power_budget_rows(aset, presenters.booked_payload_power_w(req),
                                                                     sizing.avionics_power_w)),
             "### Wiring and pod\n", pairs([*electrical.wiring_rows(sizing, inputs.cad),
                                            *electrical.pod_rows(sizing, inputs.cad)]),

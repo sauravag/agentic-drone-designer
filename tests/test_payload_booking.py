@@ -78,3 +78,47 @@ def test_payload_warning_says_designer_mass_was_not_booked(db: Path) -> None:
     bom = select_bom(db, component_needs(sizing, G1_EPP_HAND))
     warnings = payload_warnings(G1_EPP_HAND, bom)
     assert any("datasheet" in w and "0.50 kg" in w for w in warnings)
+
+
+# ---------------------------------------------------------------- K-3: one payload source ---
+EDITED_RAPTOR = G1_EPP_HAND.model_copy(update={"payload_mass_kg": 0.9, "payload_power_w": 60.0})
+UNEDITED_RAPTOR = G1_EPP_HAND.model_copy(update={"payload_mass_kg": RAPTOR_KG, "payload_power_w": RAPTOR_W})
+
+
+def test_edited_named_payload_sizes_and_powers_at_datasheet() -> None:
+    edited, plain = size_aircraft(EDITED_RAPTOR), size_aircraft(UNEDITED_RAPTOR)
+    assert edited.payload_mass_kg == pytest.approx(RAPTOR_KG)
+    assert edited.mtow_kg == pytest.approx(plain.mtow_kg, rel=1e-9)
+    assert edited.avionics_set == plain.avionics_set  # the bus and hotel current read the booked 7 W, not 60 W
+    assert edited.estimated_wiring_kg == pytest.approx(plain.estimated_wiring_kg, rel=1e-9)
+
+
+def test_edited_named_payload_reports_the_datasheet_values_and_message() -> None:
+    from src.agent.report import requirement_rows
+    from src.ui import electrical_presenters
+    from src.ui.presenters import booked_payload_power_w, payload_summary
+
+    assert booked_payload_power_w(EDITED_RAPTOR) == RAPTOR_W
+    note = "booked at datasheet 0.64 kg / 7 W; edited values ignored — choose Custom to size a different payload"
+    assert note in payload_summary(EDITED_RAPTOR) and "(0.64 kg, 7 W)" in payload_summary(EDITED_RAPTOR)
+    rows = dict(requirement_rows(EDITED_RAPTOR))
+    assert note in rows["Payload"] and rows["Payload mass (kg)"] == "0.64" and rows["Payload power (W)"] == "7.0"
+    sizing = size_aircraft(EDITED_RAPTOR)
+    budget = electrical_presenters.power_budget_rows(sizing.avionics_set, booked_payload_power_w(EDITED_RAPTOR),
+                                                     sizing.avionics_power_w)
+    assert next(r for r in budget if r["Part"] == "Payload")["Max (W)"] == "7.0 W"
+
+
+def test_payload_warning_for_an_edited_named_payload_and_not_for_the_datasheet(db: Path) -> None:
+    sizing = size_aircraft(EDITED_RAPTOR)
+    bom = select_bom(db, component_needs(sizing, EDITED_RAPTOR))
+    (warning,) = payload_warnings(EDITED_RAPTOR, bom)
+    assert "datasheet 0.64 kg / 7 W" in warning and "choose Custom" in warning
+    assert payload_warnings(UNEDITED_RAPTOR, bom) == ()
+
+
+def test_custom_payload_report_values_are_the_stated_ones() -> None:
+    from src.ui.presenters import booked_payload_power_w, payload_summary
+
+    assert booked_payload_power_w(G1_ELECTRIC_FW) == G1_ELECTRIC_FW.payload_power_w
+    assert payload_summary(G1_ELECTRIC_FW) == "Custom payload (1 kg, 15 W)"

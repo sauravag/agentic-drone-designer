@@ -25,6 +25,7 @@ from typing import Final, Iterable, Optional, TypeVar
 
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.avionics_set import AvionicsSet
+from src.schemas.payload_catalog import booked_mass_power
 from src.schemas.avionics_catalog import FC_POWER_INTERFACES
 from src.schemas.components import AirspeedSensor, Cell, GpsUnit, PowerInterface, PowerModule, TelemetryLink
 from src.schemas.propulsion import PropulsionMatch
@@ -213,8 +214,9 @@ def avionics_for_pass(req: OperationalRequirements, assumptions: DesignAssumptio
                                             energy_kg_per_w=cost)
     if match is None:
         return estimate
-    hotel: float = req.payload_power_w + estimate.power_w  # the maximum draw: electrical sizing (T3-9)
-    typical: float = req.payload_power_w + estimate.energy_power_w  # sizing's generator basis (M5)
+    payload_w: float = booked_mass_power(req.payload_model, req.payload_mass_kg, req.payload_power_w)[1]
+    hotel: float = payload_w + estimate.power_w  # the maximum draw: electrical sizing (T3-9)
+    typical: float = payload_w + estimate.energy_power_w  # sizing's generator basis (M5)
     generator: float = generator_share_w(match, typical) if is_hybrid else 0.0
     voltage, current = matched_bus(match, hotel, lift_rotor_count, generator)
     _, instant = matched_bus(match, hotel, lift_rotor_count, generator, include_peak=True)

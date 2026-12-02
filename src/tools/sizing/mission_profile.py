@@ -8,6 +8,7 @@ from types import MappingProxyType
 from typing import Final, Literal
 
 from src.schemas.assumptions import Chemistry, DesignAssumptions
+from src.schemas.payload_catalog import booked_mass_power
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import PhaseResult
 from src.tools.sizing.aero_model import AirfoilPolar, air_properties
@@ -119,7 +120,7 @@ def disk_loading_n_m2(mtow_kg: float) -> float:
 
 def hotel_power_w(req: OperationalRequirements, avionics_power_w: float) -> float:
     """Payload + the named avionics' draw (`AvionicsSet.power_w`, incl. a fitted Jetson), for the whole flight."""
-    return req.payload_power_w + avionics_power_w
+    return booked_mass_power(req.payload_model, req.payload_mass_kg, req.payload_power_w)[1] + avionics_power_w
 
 
 def forward_power_w(

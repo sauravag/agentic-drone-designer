@@ -347,7 +347,7 @@ def _electrical_panel(view: AgentRunView) -> None:
     st.subheader("Link budget")
     _table(electrical_presenters.link_budget_rows(view.requirements, aset))
     st.subheader("Power budget")
-    st.dataframe(electrical_presenters.power_budget_rows(aset, view.requirements.payload_power_w,
+    st.dataframe(electrical_presenters.power_budget_rows(aset, presenters.booked_payload_power_w(view.requirements),
                                                          view.sizing.avionics_power_w), hide_index=True,
                  width="stretch")
     _table([*electrical_presenters.wiring_rows(view.sizing, view.cad),

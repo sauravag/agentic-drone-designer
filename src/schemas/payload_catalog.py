@@ -11,15 +11,14 @@ from typing import Final, Optional
 from src.schemas.components import Payload
 from src.schemas.requirements import CUSTOM_PAYLOAD, PAYLOAD_EDIT_TOLERANCE
 
-__all__ = ["CUSTOM_PAYLOAD", "EDITED_SUFFIX", "PAYLOADS", "PAYLOAD_RESEARCH_DATE", "is_custom_name", "payload_choices",
-           "payload_display_name", "payload_edited", "payload_label", "payload_spec", "resolve_payload_name"]
+__all__ = ["CUSTOM_PAYLOAD", "PAYLOADS", "PAYLOAD_RESEARCH_DATE", "is_custom_name", "payload_choices",
+           "booked_mass_power", "payload_booking_note", "payload_display_name", "payload_edited", "payload_label", "payload_spec", "resolve_payload_name"]
 
 PAYLOAD_RESEARCH_DATE: Final[str] = "2026-11-18"
 MM_TO_M: Final[float] = 0.001
 QUOTE_ONLY: Final[str] = "quote only"
 NOT_PUBLIC: Final[str] = "not public"
 CUSTOM_LABEL: Final[str] = "Custom payload"
-EDITED_SUFFIX: Final[str] = " (edited)"  # a catalogue payload whose mass or power the designer changed
 SENSOR_LABELS: Final[dict[str, str]] = {"eo": "EO", "eo_ir": "EO/IR"}
 
 # Datasheet values, researched 2026-11-18 from:
@@ -109,12 +108,26 @@ def payload_edited(name: str, mass_kg: float, power_w: float) -> bool:
                                  or abs(power_w - spec.power_w) > PAYLOAD_EDIT_TOLERANCE)
 
 
-def payload_display_name(name: str, mass_kg: float, power_w: float) -> str:
-    """The payload's name everywhere it is shown: 'SIYI ZT30', 'SIYI ZT30 (edited)' or 'Custom payload'."""
+def payload_display_name(name: str) -> str:
+    """The payload's name everywhere it is shown: 'SIYI ZT30' or 'Custom payload'."""
     spec: Optional[Payload] = payload_spec(name)
-    if spec is None:
-        return CUSTOM_LABEL
-    return spec.name + (EDITED_SUFFIX if payload_edited(name, mass_kg, power_w) else "")
+    return CUSTOM_LABEL if spec is None else spec.name
+
+
+def booked_mass_power(name: str, mass_kg: float, power_w: float) -> tuple[float, float]:
+    """The (mass kg, power W) sizing books: a named product's datasheet values, a Custom payload's stated ones.
+    Everything that reads the payload's mass or power uses this, never the raw requirement fields."""
+    spec: Optional[Payload] = payload_spec(name)
+    return (mass_kg, power_w) if spec is None else (spec.mass_kg, spec.power_w)
+
+
+def payload_booking_note(name: str, mass_kg: float, power_w: float) -> Optional[str]:
+    """Said whenever a named model's mass or power was edited: sizing ignored the edit. None otherwise."""
+    spec: Optional[Payload] = payload_spec(name)
+    if spec is None or not payload_edited(name, mass_kg, power_w):
+        return None
+    return (f"booked at datasheet {spec.mass_kg:g} kg / {spec.power_w:g} W; edited values ignored "
+            "— choose Custom to size a different payload")
 
 
 # Words people add around a model name ("ZT30 gimbal", "SIYI ZT30 EO/IR"); SIYI's "UniPod" is a family prefix.
