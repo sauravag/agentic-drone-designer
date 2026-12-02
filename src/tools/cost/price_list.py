@@ -3,11 +3,15 @@
 A price file is edited in a spreadsheet, so the reader tolerates what a spreadsheet changes without changing the
 data (UTF-8 BOM, CRLF, trailing blank rows, column order) and refuses what changes a figure (symbols, thousands
 separators, comma decimals, stray quotes, a missing or extra column). Every refusal names `file:line`.
+
+Only the listed CSVs (`PRICE_FILES`) may live in the price directory: all of them must be present, and any other
+visible file (README, `*.CSV`, `.xlsx`, a spreadsheet's `~$` lock file) is rejected. Dot files are ignored.
 """
 
 import csv
 import datetime as dt
 import io
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Optional
@@ -27,6 +31,7 @@ __all__ = ["DEFAULT_PRICE_DIR", "PRICE_FILES", "PriceList", "PriceListError", "d
 CSV_ENCODING: Final[str] = "utf-8-sig"  # strips a spreadsheet's BOM
 VALUE_ERROR_PREFIX: Final[str] = "Value error, "
 HEADER_LINE: Final[int] = 1
+LINE_BREAK: Final[re.Pattern[bytes]] = re.compile(rb"\r\n|\r|\n")
 
 
 class PriceListError(ValueError):
@@ -109,7 +114,7 @@ def _read_file(path: Path, model: type[PriceRow]) -> list[PriceRow]:
     try:
         text = raw.decode(CSV_ENCODING)
     except UnicodeDecodeError as error:
-        line = raw[: error.start].count(b"\n") + 1
+        line = len(LINE_BREAK.findall(raw[: error.start])) + 1  # CR, LF and CRLF each end one line
         raise PriceListError(f"{path.name}:{line}: not valid UTF-8 (byte {error.start}); re-save as CSV UTF-8") from error
     return _parse_rows(path.name, text, model)
 
@@ -125,6 +130,8 @@ def _check_unique(rows: list[PriceRow]) -> None:
 
 def _check_files(price_dir: Path) -> None:
     """Exactly the known files: an unexpected file (other name, case, extension) or a missing one is an error."""
+    if not price_dir.is_dir():
+        raise PriceListError(f"{price_dir}: price directory not found")
     present = {p.name for p in price_dir.iterdir() if p.is_file() and not p.name.startswith(".")}
     unexpected = sorted(present - set(PRICE_FILES))
     if unexpected:

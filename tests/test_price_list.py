@@ -315,3 +315,14 @@ def test_oldest_newest_and_empty(tmp_path: Path) -> None:
 def test_header_only_files_load_empty(tmp_path: Path) -> None:
     write_prices(tmp_path, [], name="generators.csv")
     assert load_price_list(tmp_path).rows == ()
+
+
+def test_nonexistent_directory_is_a_readable_error(tmp_path: Path) -> None:
+    expect_error(tmp_path / "nope", r"nope.*not found")
+
+
+def test_utf8_error_line_counts_cr_only_endings(tmp_path: Path) -> None:
+    path = write_prices(tmp_path, [row(), row(vendor="B")])
+    data = path.read_bytes().replace(b"\r\n", b"\r").replace(b",B,", b",B\xe9,", 1)
+    path.write_bytes(data)
+    expect_error(tmp_path, r"avionics\.csv:3: not valid UTF-8")
