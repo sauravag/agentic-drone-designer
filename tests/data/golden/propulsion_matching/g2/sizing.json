@@ -132,6 +132,7 @@
  },
  "empty_mass_kg": 11.1574215,
  "energy_reserve_fraction": 0.2,
+ "estimated_regulator_kg": 0.039,
  "estimated_wiring_kg": 0.958910631,
  "fuel_mass_kg": 0.0,
  "fuselage_diameter_m": 0.22918563,
@@ -349,6 +350,10 @@
   "series": 12
  },
  "propulsion_type": "electric",
+ "regulated_rails": [
+  "telemetry: builder-supplied regulator (BEC/DC-DC), price not found, 14 g (estimate, in the wiring mass); regulated rail: the part's input range not found - the builder sets the output to its rated input (12 V is the wiring estimate)",
+  "payload: builder-supplied regulator (BEC/DC-DC), price not found, 25 g (estimate, in the wiring mass); regulated rail: the part's input range not found - the builder sets the output to its rated input (12 V is the wiring estimate)"
+ ],
  "rotor_diameter_m": 0.7112,
  "tail_arm_m": 0.962579648,
  "tail_surfaces": [

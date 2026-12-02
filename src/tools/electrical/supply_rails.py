@@ -10,7 +10,7 @@ telling the builder to set the part's rated input. The regulator's mass is a nam
 """
 
 from dataclasses import dataclass
-from typing import Final, Optional
+from typing import Final, Optional, Protocol, Sequence
 
 STANDARD_RAILS_V: Final[tuple[float, ...]] = (24.0, 12.0, 5.0)  # common BEC/DC-DC outputs, highest first
 UNKNOWN_RANGE_RAIL_V: Final[float] = 12.0  # wiring estimate only: the builder sets the part's rated input
@@ -27,6 +27,17 @@ UNKNOWN_OUT_NOTE: Final[str] = ("regulated rail: the part's input range not foun
 EXCLUDED_REASON: Final[str] = "the {low:.1f}-{high:.1f} V feed is outside its {min:g}-{max:g} V input range"
 UNKNOWN_REASON: Final[str] = "its input range was not found"
 MASS_NOTE: Final[str] = "mass includes the regulator (estimate)"
+# One report line per rail (the report's avionics notes list the builder-supplied regulators).
+RAIL_LINE: Final[str] = ("{part}: builder-supplied regulator (BEC/DC-DC), price not found, {grams:.0f} g (estimate, "
+                         "in the wiring mass); {rail}")
+G_PER_KG: Final[float] = 1000.0
+
+
+class _Run(Protocol):
+    from_part: str
+    to_part: str
+    note: str
+    device_kg: float
 
 
 @dataclass(frozen=True)
@@ -91,3 +102,15 @@ def out_note(supply: SupplyRange, rail_v: float) -> str:
     if not supply.is_known:
         return UNKNOWN_OUT_NOTE.format(rail=rail_v)
     return RAIL_OUT_NOTE.format(rail=rail_v, low=supply.min_v, high=supply.max_v)
+
+
+def rail_summary(runs: Sequence[_Run]) -> tuple[tuple[str, ...], float]:
+    """(one line per regulated rail, the regulators' total mass kg) of a run set: each regulator's input run carries
+    its mass, its output run the rail it supplies."""
+    lines: list[str] = []
+    for run in (r for r in runs if is_regulator(r.to_part) and r.device_kg > 0.0):
+        part: str = run.to_part[:-len(REGULATOR_SUFFIX)]
+        out = next((r for r in runs if r.from_part == run.to_part and r.to_part == part), None)
+        rail: str = out.note.split("; ")[0] if out is not None else ""
+        lines.append(RAIL_LINE.format(part=part, grams=run.device_kg * G_PER_KG, rail=rail))
+    return tuple(lines), sum(r.device_kg for r in runs if is_regulator(r.to_part))

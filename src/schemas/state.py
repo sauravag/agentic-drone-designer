@@ -120,6 +120,10 @@ class SizingOutput(_Frozen):
     # The named avionics and the geometric wiring estimate sizing booked (rulings A1, A2); None in older records.
     avionics_set: Optional[AvionicsSet] = None
     estimated_wiring_kg: Optional[NonNegative] = None
+    # Of `estimated_wiring_kg`, the builder-supplied regulators' mass estimate, and one readable line per regulated
+    # rail (ruling F-1); None / () in older records.
+    estimated_regulator_kg: Optional[NonNegative] = None
+    regulated_rails: tuple[str, ...] = ()
     # The matched propulsion set the design was sized with (spec 6.5); None in records that predate matching.
     propulsion_match: Optional[PropulsionMatch] = None
     # The wing's construction and what the kit, VSPAERO and SITL need from the requirements (they see only this
@@ -208,6 +212,7 @@ class CADArtifacts(_Frozen):
     # records saved before them and for designs without named avionics or a matched set.
     connections_path: Optional[str] = None
     routed_wiring_kg: Optional[NonNegative] = None
+    routed_regulator_kg: Optional[NonNegative] = None  # of `routed_wiring_kg`, the regulators' estimate (ruling F-1)
     # The pod as built (the packed layout's; the kit may grow it past sizing's analytic pod, ruling T4-4): the as-built
     # mass and the OML aerodynamics book it, sizing books its own. None in records saved before it.
     fuselage_diameter_m: Optional[Positive] = None

@@ -423,8 +423,11 @@ def test_reversed_ruddervator_fails_sitl(tmp_path: Path) -> None:
                                sv.SitlConfig(extra_params={"SERVO2_REVERSED": flipped}))
     assert not reversed_.passed, reversed_
     # a flight failure, not a setup problem: diverged/crashed (SitlFlightError) or, on the 2026-12-02 final-review
-    # fixture, the reversed panel left the commanded step too small to analyse (StepAnalysisError: no response)
-    assert reversed_.error is None or any(kind in reversed_.error for kind in ("SitlFlightError", "StepAnalysisError"))
+    # fixture, the reversed panel left the commanded step too small to analyse (no response). Other step-analysis
+    # errors (too few samples: a telemetry gap) still fail the test.
+    no_response: bool = (reversed_.error is not None and reversed_.error.startswith("StepAnalysisError")
+                         and reversed_.error.endswith("is too small to analyse"))
+    assert reversed_.error is None or "SitlFlightError" in reversed_.error or no_response, reversed_.error
 
 
 @pytest.mark.docker

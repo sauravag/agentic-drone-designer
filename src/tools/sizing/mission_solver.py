@@ -35,8 +35,8 @@ from src.tools.sizing.aero_model import (
     surface_drag_factor,
 )
 from src.tools.electrical.avionics_set import avionics_for_pass
-from src.tools.electrical.supply_rails import supply_of
-from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_wiring_kg, wiring_geometry
+from src.tools.electrical.supply_rails import rail_summary, supply_of
+from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_runs, estimated_wiring_kg, wiring_geometry
 from src.tools.gear import GearGeometry
 from src.tools.propulsion.match_types import MatchContext, PropulsionMatchError
 from src.tools.sizing.epp_mass import EppFoam, SparTubeError, airfoil_thickness_ratio
@@ -251,6 +251,13 @@ def _wiring_geometry(design: _Design, aero: AeroState, booms: tuple[BoomSet, ...
                            _rotor_diameter_m(aero.disk_area_m2))
 
 
+def _rails(design: _Design, wiring: WiringGeometry) -> tuple[tuple[str, ...], float]:
+    """The settled set's regulated rails (one line each) and the regulators' mass in its wiring estimate (F-1)."""
+    runs = estimated_runs(wiring, design.match, design.avionics, design.req.payload_power_w,
+                          design.propulsion == "series_hybrid", True, supply_of(payload_spec(design.req.payload_model)))
+    return rail_summary(runs)
+
+
 def _wiring_kg(design: _Design, wiring: WiringGeometry, strict: bool) -> float:
     """The wiring estimate on the routed wiring's run set (T5-1): the frozen set's currents, the named avionics'
     maximum draw and the payload's (electrical sizing), the hybrid's generator lead."""
@@ -461,6 +468,7 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
     group = _group(mtow)
     launch: LaunchMethod = resolved_launch_method(req)
     material_and_launch = _material_and_launch_fields(req, design.assumptions, launch, mtow)
+    rails, regulator_kg = _rails(design, ev.wiring)
     weight: float = mtow * G0
     cl_max: float = design.stall_polar.cl_max_3d
     v_loiter: float = loiter_speed(weight, aero, design.cruise_polar.cl_max_3d)
@@ -495,6 +503,7 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
         phases=ev.trace.phases,
         avionics_mass_kg=design.avionics.mass_kg, avionics_power_w=design.avionics.energy_power_w,
         avionics_set=design.avionics, estimated_wiring_kg=ev.empty_breakdown["wiring"],
+        regulated_rails=rails, estimated_regulator_kg=regulator_kg,
         propulsion_match=design.match,
         **material_and_launch,
     )

@@ -657,6 +657,7 @@ def export_artifacts(result: PackingResult, oml_vsp3: Path, oml_step: Path, out_
         prop_strike=result.clearance.strike_description, needs_folding_prop=result.clearance.needs_folding_prop,
         connections_path=str(connections) if connections else None,
         routed_wiring_kg=sum(r.mass_kg for r in result.wiring) if result.wiring else None,
+        routed_regulator_kg=sum(r.device_kg for r in result.wiring) if result.wiring else None,
         fuselage_diameter_m=result.pod_m[0] if result.pod_m else None,
         fuselage_length_m=result.pod_m[1] if result.pod_m else None,
     )

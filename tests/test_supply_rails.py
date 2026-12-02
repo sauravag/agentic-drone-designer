@@ -156,3 +156,37 @@ def test_rail_mass_is_booked_in_the_routed_and_estimated_wiring(g2) -> None:
     assert sized.mass_kg > regulators[0].device_kg and supply_rails.MASS_NOTE in sized.note
     assert g2.estimated_wiring_kg is not None
     assert g2.estimated_wiring_kg > sum(ld.device_kg for ld in regulators)
+
+
+# ------------------------------------------------------------------------- report / UI (final re-review minor) ---
+def test_sizing_records_its_regulators_and_their_estimate(g2) -> None:
+    assert g2.estimated_regulator_kg is not None and g2.estimated_regulator_kg > 0.0
+    assert g2.estimated_regulator_kg < g2.estimated_wiring_kg  # included in the wiring estimate
+    assert len(g2.regulated_rails) == 2  # the datalink and the payload (no sourced range)
+    assert all("builder-supplied" in line and "price not found" in line and "g (estimate, in the wiring mass)" in line
+               for line in g2.regulated_rails)
+    assert any(line.startswith("telemetry") for line in g2.regulated_rails)
+
+
+def test_wiring_totals_say_they_include_the_regulators(g2) -> None:
+    from src.schemas.state import CADArtifacts
+    from src.ui import electrical_presenters
+    cad = CADArtifacts(oml_vsp3_path="o.vsp3", oml_step_path="o.step", assembly_step_path="a.step", x_cg_m=0.3,
+                       static_margin=0.11, collision_count=0, as_built_mass_kg=4.0, ixx_kgm2=1.0, iyy_kgm2=1.0,
+                       izz_kgm2=1.0, ixz_kgm2=0.0, routed_wiring_kg=1.0, routed_regulator_kg=0.039)
+    rows = dict(electrical_presenters.wiring_rows(g2, cad))
+    grams = g2.estimated_regulator_kg * 1000.0
+    assert f"incl. {grams:.0f} g regulator estimate" in rows["Wiring (sizing estimate)"]
+    assert "incl. 39 g regulator estimate" in rows["Wiring (routed)"]
+    legacy = dict(electrical_presenters.wiring_rows(g2.model_copy(update={"estimated_regulator_kg": None}),
+                                                    cad.model_copy(update={"routed_regulator_kg": None})))
+    assert "regulator" not in legacy["Wiring (sizing estimate)"] + legacy["Wiring (routed)"]
+
+
+def test_report_notes_list_the_builder_supplied_regulators(g2) -> None:
+    from src.ui import electrical_presenters
+    from tests.matched_design import matched_g1
+    _, bom = matched_g1()
+    lines = electrical_presenters.avionics_note_lines(bom, g2.regulated_rails)
+    assert all(rail in lines for rail in g2.regulated_rails)
+    assert electrical_presenters.avionics_note_lines(bom) == list(bom.avionics_notes)  # no rails passed: none listed

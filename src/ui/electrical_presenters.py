@@ -6,7 +6,7 @@ Pure functions of the saved records (no Streamlit, no catalogue lookups), so a s
 """
 
 from pathlib import Path
-from typing import Any, Final, Optional
+from typing import Any, Final, Optional, Sequence
 
 from src.schemas.avionics_set import ESTIMATE_LABEL, AvionicsSet
 from src.schemas.components import SelectedBOM
@@ -18,6 +18,7 @@ from src.tools.electrical.links import LINK_RANGE_MARGIN, RC_LOCAL_RANGE_KM, rad
 
 SECTION_ELECTRICAL: Final[str] = "Avionics and electrical"
 M_TO_MM: Final[float] = 1000.0
+G_PER_KG: Final[float] = 1000.0
 CONNECTIONS_REF: Final[str] = f"{ELECTRICAL_SUBDIR}/{CONNECTIONS_FILE}"
 # Ruling T5-5: above every module's voltage the avionics take a builder-supplied DC-DC from the battery node.
 DC_DC_LINE: Final[str] = ("DC-DC converter from the pack to an LV avionics bus: builder supplies, price not found; the "
@@ -40,9 +41,10 @@ def _template_head(template: str) -> str:
     return template.split("{", 1)[0]
 
 
-def avionics_note_lines(bom: SelectedBOM) -> list[str]:
+def avionics_note_lines(bom: SelectedBOM, rails: Sequence[str] = ()) -> list[str]:
     """The BOM's selection and estimate notes, then what each implies for the build: the DC-DC on a pack above every
-    module's voltage, the builder-supplied current sensor, a datalink without a serial port. Empty for a legacy BOM."""
+    module's voltage, the builder-supplied current sensor, a datalink without a serial port; then the builder-supplied
+    regulated rails (`SizingOutput.regulated_rails`, ruling F-1). Empty for a legacy BOM."""
     notes: list[str] = list(bom.avionics_notes)
     if any(note.startswith(_template_head(HV_BUS_NOTE)) for note in notes):
         notes.append(DC_DC_LINE)
@@ -52,7 +54,7 @@ def avionics_note_lines(bom: SelectedBOM) -> list[str]:
         notes.append(SCALING_LINE)
     if bom.telemetry_link is not None and not bom.telemetry_link.has_serial_port:
         notes.append(USB_LINK_LINE.format(name=bom.telemetry_link.name))
-    return notes
+    return [*notes, *rails]
 
 
 def _ground_unit_text(aset: AvionicsSet) -> str:
@@ -100,16 +102,23 @@ def power_budget_rows(aset: AvionicsSet, payload_power_w: float, energy_power_w:
     return rows
 
 
+def _regulators(kg: Optional[float]) -> str:
+    """" (incl. N g regulator estimate)" when the wiring total carries builder-supplied regulators (ruling F-1)."""
+    return f" (incl. {kg * G_PER_KG:.0f} g regulator estimate)" if kg else ""
+
+
 def wiring_rows(sizing: SizingOutput, cad: Optional[CADArtifacts]) -> list[tuple[str, str]]:
     """Sizing's geometric wiring estimate against the packer's routed wiring (ruling A2), and the connection table."""
     estimate: Optional[float] = sizing.estimated_wiring_kg
     routed: Optional[float] = cad.routed_wiring_kg if cad else None
-    rows: list[tuple[str, str]] = [("Wiring (sizing estimate)", "-" if estimate is None else f"{estimate:.3f} kg")]
+    est_text: str = "-" if estimate is None else f"{estimate:.3f} kg{_regulators(sizing.estimated_regulator_kg)}"
+    rows: list[tuple[str, str]] = [("Wiring (sizing estimate)", est_text)]
     if routed is None:
         rows.append(("Wiring (routed)", NOT_ROUTED_TEXT))
     else:
         ratio: str = f" ({routed / estimate:.2f} x the estimate)" if estimate else ""
-        rows.append(("Wiring (routed)", f"{routed:.3f} kg{ratio}; the as-built mass books the routed runs"))
+        included: str = _regulators(cad.routed_regulator_kg if cad else None)
+        rows.append(("Wiring (routed)", f"{routed:.3f} kg{included}{ratio}; the as-built mass books the routed runs"))
     written: bool = cad is not None and cad.connections_path is not None
     rows.append(("Connection table", f"{CONNECTIONS_REF} (from, to, voltage, current, gauge, length, connector)"
                  if written else NO_CONNECTIONS_TEXT))
