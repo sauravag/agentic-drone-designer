@@ -1,6 +1,7 @@
 """Milestone 2 acceptance tests: DoD group/topology rules and the time-stepped mission solver."""
 
 import dataclasses
+import itertools
 import logging
 import math
 from pathlib import Path
@@ -126,9 +127,12 @@ def test_group1_electric_fixed_wing(g1: SizingOutput) -> None:
     assert g1.fuel_mass_kg == 0.0 and g1.hover_power_w == 0.0
 
 
-def test_group2_electric_quadplane(g2: SizingOutput) -> None:
-    assert GROUP1_MAX_KG <= g2.mtow_kg < GROUP2_MAX_KG
-    assert (g2.dod_group, g2.propulsion_type, g2.airframe_topology) == (2, "electric", "quadplane_vtol")
+def test_g2_electric_quadplane_reports_its_group_truthfully(g2: SizingOutput) -> None:
+    # Step 1 re-pick (spec §5.1): sized with the rounded pack (Li-ion 18650 high-drain 12S20P, 10.80 kg) G2 lands at
+    # 25.01 kg, over the 24.95 kg Group 2 line, and reports Group 3 (was 24.82 kg, Group 2, on the continuous estimate)
+    assert g2.mtow_kg == pytest.approx(25.010, rel=1e-3)
+    assert GROUP2_MAX_KG <= g2.mtow_kg
+    assert (g2.dod_group, g2.propulsion_type, g2.airframe_topology) == (3, "electric", "quadplane_vtol")
     assert g2.hover_power_w > g2.cruise_power_w  # hover is the peak electrical load
 
 
@@ -186,7 +190,7 @@ def test_wing_grows_when_cruise_at_altitude_would_stall() -> None:
 
 def test_airfoil_flip_flop_falls_back_to_conservative_polar(monkeypatch: pytest.MonkeyPatch,
                                                             caplog: pytest.LogCaptureFixture) -> None:
-    flip = iter(["mh32", "sd7037"] * 10)
+    flip = itertools.cycle(["mh32", "sd7037"])  # the pack loop sizes more often than a fixed list would cover
     monkeypatch.setattr(mission_solver, "select_airfoil", lambda _re: next(flip))
     with caplog.at_level(logging.WARNING, logger=mission_solver.__name__):
         s = size_aircraft(G1_ELECTRIC_FW)
@@ -311,7 +315,7 @@ def test_default_assumptions_reproduce_the_reference_designs(name: str) -> None:
     assert size_aircraft(req).mtow_kg == size_aircraft(req, None, DEFAULT_ASSUMPTIONS).mtow_kg
 
 
-def test_c_rate_drives_electric_vtol_battery_mass() -> None:
+def test_matched_pack_c_rate_comes_from_the_cell_not_the_assumption() -> None:
     req = REQ_FAILED.model_copy(update={"endurance_hours": 1.0, "combat_radius_km": 20.0, "cruise_speed_ms": 22.0})
     base = size_aircraft(req)
     fast = size_aircraft(req, None, DesignAssumptions(liion_max_c_rate=5))
@@ -321,9 +325,12 @@ def test_c_rate_drives_electric_vtol_battery_mass() -> None:
     # 16.7 -> 20.3 kg (named avionics and wiring; docs/superpowers/plans/2026-12-01-electrical-rebaseline-notes.md);
     # 2026-12-02 final-review fixes: 28.7 -> 31.3 kg (regulated rails of ruling F-1, M5's shared current basis; same
     # notes file), the 5C case unchanged within its band (20.4 kg)
-    assert base.mtow_kg == pytest.approx(31.3, rel=0.02)
-    assert fast.mtow_kg == pytest.approx(20.3, rel=0.05)
-    assert fast.mtow_kg < base.mtow_kg
+    # Step 1 re-pick (spec §5.1): 31.3 -> 20.7 kg. Sizing now books the rounded catalogue pack (Li-ion 18650
+    # high-drain 8S13P), whose discharge limit is the cell's rated current, so the 3C Li-ion assumption no longer sets
+    # the matched battery mass and the 5C case sizes the same aircraft.
+    assert base.mtow_kg == pytest.approx(20.74, rel=1e-3)
+    assert fast.mtow_kg == pytest.approx(base.mtow_kg, rel=1e-6)
+    assert base.battery_pack_name == fast.battery_pack_name == "Li-ion 18650 high-drain 2.5Ah 8S13P"
 
 
 def test_specific_energy_and_efficiency_change_the_design() -> None:

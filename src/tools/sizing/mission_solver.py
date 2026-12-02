@@ -15,7 +15,7 @@ from scipy.optimize import brentq
 
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, Chemistry, DesignAssumptions
 from src.schemas.avionics_set import AvionicsSet
-from src.schemas.components import ComponentNeeds, Payload
+from src.schemas.components import Battery, ComponentNeeds, Payload
 from src.schemas.knobs import OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
 from src.schemas.payload_catalog import payload_spec
 from src.schemas.propulsion import PropulsionMatch
@@ -37,6 +37,7 @@ from src.tools.sizing.aero_model import (
 from src.tools.electrical.avionics_set import avionics_for_pass
 from src.tools.electrical.supply_rails import rail_summary, supply_of
 from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_runs, estimated_wiring_kg, wiring_geometry
+from src.tools.database.packs import PackLimitError, class_cells, lightest_pack
 from src.tools.gear import GearGeometry
 from src.tools.propulsion.match_types import MatchContext, PropulsionMatchError
 from src.tools.sizing.epp_mass import EppFoam, SparTubeError, airfoil_thickness_ratio
@@ -51,6 +52,7 @@ from src.tools.sizing.mass_model import (
     sizing_booms,
     sizing_gear,
 )
+from src.tools.sizing.pack_loop import PackSizing, pack_output_fields, size_with_pack
 from src.tools.sizing.payload_booking import booked_payload, sizing_requirements
 from src.tools.sizing.mission_profile import (
     GENERATOR_MARGIN,
@@ -114,6 +116,7 @@ class _Design:
     avionics: AvionicsSet  # held fixed through the pass: its power module follows the frozen set's bus (A1)
     match: Optional[PropulsionMatch] = None  # the frozen matched set (None on pass 0)
     hardware: Optional[MatchedHardware] = None  # its part masses and diameters
+    pack: Optional[Battery] = None  # the rounded pack booked as the battery mass (None: the continuous estimate)
 
 
 @dataclass(frozen=True)
@@ -132,6 +135,8 @@ class _Evaluation:
     empty_breakdown: dict[str, float]
     gear: GearGeometry
     wiring: WiringGeometry  # the run lengths the wiring estimate was booked on
+    pack_passes: Optional[int] = None  # sizings the pack loop took to settle `design.pack` (None without a pack)
+    pack_notes: tuple[str, ...] = ()  # the pack loop's notes (a pack cycle)
 
 
 def reserve_fraction(
@@ -283,6 +288,8 @@ def _evaluate(mtow: float, design: _Design) -> _Evaluation:
     chemistry: Chemistry = design.hardware.cell_chemistry if design.hardware else "li_ion"
     storage = (hybrid_storage(trace, gen_w, reserve, assumptions) if is_hybrid
                else electric_storage(trace, reserve, assumptions, chemistry))
+    if design.pack is not None:  # book the rounded pack; the energy stays the need (the next pick's input)
+        storage = replace(storage, battery_mass_kg=design.pack.mass_kg)
     vtol_thrust: float = VTOL_THRUST_TO_WEIGHT * mtow * G0 if design.airframe == "quadplane_vtol" else 0.0
     loads = PropulsionLoads(trace.max_forward_propulsive_w, vtol_thrust, gen_w, storage.fuel_mass_kg,
                             design.hardware)
@@ -397,7 +404,7 @@ def _is_self_consistent(ev: _Evaluation, name: str) -> bool:
 
 def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: Propulsion,
                   params: dict[str, float], assumptions: DesignAssumptions, efficiencies: PropulsionEfficiencies,
-                  match: Optional[PropulsionMatch]) -> _Evaluation:
+                  match: Optional[PropulsionMatch], pack: Optional[Battery] = None) -> _Evaluation:
     """One sizing pass with the propulsion frozen: re-pick the Reynolds-matched airfoil and re-evaluate its
     cruise/stall polars until airfoil and Re are self-consistent. If it never settles (e.g. flip-flopping across the
     Re = 3e5 boundary), fall back to the visited design with the lowest stall CLmax - the conservative wing."""
@@ -409,7 +416,7 @@ def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: 
                                          assumptions, chemistry)  # the link's draw priced as sizing books it
     avionics: AvionicsSet = avionics_for_pass(req, assumptions, match, rotors, propulsion == "series_hybrid", price)
     design = _Design(req, airframe, propulsion, params, assumptions, initial, initial, efficiencies, avionics, match,
-                     hardware)
+                     hardware, pack)
     visited: list[_Design] = []
     for _ in range(MAX_AIRFOIL_PASSES):
         visited.append(design)
@@ -446,7 +453,12 @@ def _size_powertrain(req: OperationalRequirements, airframe: Airframe, propulsio
     """Size with the propulsion matched (spec 6.5): `size_with_matching` re-sizes with each matched set frozen until
     the set repeats; the evaluation's design carries the set it was sized with."""
     def size_pass(efficiencies: PropulsionEfficiencies, match: Optional[PropulsionMatch]) -> _Evaluation:
-        return _size_airfoil(req, airframe, propulsion, params, assumptions, efficiencies, match)
+        if match is None:  # pass 0 has no matched cell to round (ruling K2)
+            return _size_airfoil(req, airframe, propulsion, params, assumptions, efficiencies, None)
+        result: PackSizing[_Evaluation] = size_with_pack(
+            lambda pack: _size_airfoil(req, airframe, propulsion, params, assumptions, efficiencies, match, pack),
+            _pick_pack, lambda ev: ev.mtow_out)
+        return replace(result.evaluation, pack_passes=result.passes, pack_notes=result.notes)
 
     seed: PropulsionEfficiencies = seed_efficiencies(layout_spec(req.airframe_layout),
                                                      assumptions.pusher_efficiency_factor)
@@ -455,6 +467,19 @@ def _size_powertrain(req: OperationalRequirements, airframe: Airframe, propulsio
     _check_settled(result.evaluation)
     # the same set; result.match may carry a note the loop added
     return replace(result.evaluation, design=replace(result.evaluation.design, match=result.match))
+
+
+def _pick_pack(ev: _Evaluation) -> Battery:
+    """The lightest rounded pack at the energy and peak power this sizing needs, over the matched cell's voltage class
+    at the matched series count (ruling K3: the bus voltage, and so the matched set, stays valid)."""
+    match: Optional[PropulsionMatch] = ev.design.match
+    if match is None:
+        raise ValueError("internal: the pack is picked only in a matched pass")
+    try:
+        return lightest_pack(class_cells(match.cell_name), match.series, ev.storage.battery_energy_j,
+                             ev.storage.battery_peak_w, ev.design.assumptions)[1]
+    except PackLimitError as exc:  # no pack of the class holds this energy within the part limit
+        raise SizingDivergenceError(str(exc)) from exc
 
 
 def _check_settled(ev: _Evaluation) -> None:
@@ -507,6 +532,7 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
         avionics_set=design.avionics, estimated_wiring_kg=ev.empty_breakdown["wiring"],
         regulated_rails=rails, estimated_regulator_kg=regulator_kg,
         propulsion_match=design.match,
+        **pack_output_fields(design.pack, ev.pack_passes, ev.pack_notes),
         **material_and_launch,
     )
 
@@ -608,9 +634,17 @@ def component_needs(sizing: SizingOutput, req: OperationalRequirements) -> Compo
         payload_model=req.payload_model,
         # A named model carries the designer's power; Custom keeps matching by mass alone, as before.
         payload_power_w=None if req.payload_model == CUSTOM_PAYLOAD else req.payload_power_w,
-        **_matched_names(match, is_quad),
+        **{**_matched_names(match, is_quad), **_pack_names(sizing)},  # the booked pack's cell wins
         **_avionics_names(sizing.avionics_set),
     )
+
+
+def _pack_names(sizing: SizingOutput) -> dict[str, object]:
+    """The cell and series of the pack sizing booked (kit-fix 5.1); a record sized before the pack loop keeps the
+    match's (from `_matched_names`)."""
+    if sizing.battery_cell_name is None or sizing.battery_series is None:
+        return {}
+    return {"cell_name": sizing.battery_cell_name, "battery_series": sizing.battery_series}
 
 
 def _avionics_names(avionics: Optional[AvionicsSet]) -> dict[str, object]:

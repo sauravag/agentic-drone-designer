@@ -127,6 +127,15 @@ class SizingOutput(_Frozen):
     regulated_rails: tuple[str, ...] = ()
     # The matched propulsion set the design was sized with (spec 6.5); None in records that predate matching.
     propulsion_match: Optional[PropulsionMatch] = None
+    # The rounded pack sizing booked (kit-fix spec 5.1: the lightest whole-string pack at the energy sizing needs, in
+    # the matched cell's voltage class and series count), the sizings it took, and the loop's notes (pass budget, any
+    # pack cycle). None / () in records sized before the pack loop: the BOM then uses the match's cell and series.
+    battery_pack_name: Optional[str] = None
+    battery_cell_name: Optional[str] = None
+    battery_series: Optional[int] = Field(None, ge=1)
+    battery_parallel: Optional[int] = Field(None, ge=1)
+    pack_passes: Optional[int] = Field(None, ge=1)
+    sizing_notes: tuple[str, ...] = ()
     # The wing's construction and what the kit, VSPAERO and SITL need from the requirements (they see only this
     # record). Defaults load records that predate the EPP wing; throw speed is set for a hand launch only, and the
     # foam densities for an EPP wing only (the values sizing used).

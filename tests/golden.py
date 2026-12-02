@@ -36,7 +36,9 @@ KIT_DECIMALS: Final[int] = 6  # micron: the CAD kernel differs from the 12th dig
 # re-baseline). The EPP wing fields (2026-11-26) are left out: every golden design is built-up and hand-free.
 NEW_SIZING_KEYS: Final[frozenset[str]] = frozenset({
     "wing_material", "hand_launch_throw_speed_ms", "epp_panel_density_kg_m3", "epp_block_density_kg_m3",
-    "payload_name"})  # payload_name (kit-fix Task 1): None for every Custom-payload golden design
+    "payload_name",  # payload_name (kit-fix Task 1): None for every Custom-payload golden design
+    # The booked pack (kit-fix Task 3); their values join the comparison at the Task 4 re-baseline.
+    "battery_pack_name", "battery_cell_name", "battery_series", "battery_parallel", "pack_passes", "sizing_notes"})
 SIZING_CASES: Final[tuple[str, ...]] = ("g1", "g2", "g3")
 DESIGN_CASES: Final[tuple[str, ...]] = ("g1", "g2")  # the cases with a saved flight-control design
 KIT_CASES: Final[tuple[str, ...]] = ("g1_kit",)  # kit-only snapshots of designs outside the reference set
