@@ -102,7 +102,7 @@ About 15 kW gasoline UAV genset: none found. NEX Power 15 kW GenSet is a turbine
 | strip:balsa:6x6, strip:balsa:5x15 | none: Aloft has no 1/4 x 1/4 stick (search returned no hit) and no 3/16 x 5/8; 3/16 x 3/4 stick ($1.37) is a different section |
 | film:covering | Aloft Flying Film 2 m x 635 mm $7.99 (1.27 m2) |
 | cloth:carbon:200gsm | R&G 200 g/m2 plain weave, 1 m roll (1.25 m2) EUR 40.04 = $43.67, **inc. VAT assumed**. Easy Composites sells 210 g/m2; its price was not readable. |
-| foam:epp-panel, foam:epp-block | ReadyMadeRC STRIX flat EPP sheets, 10 pack of 1 m x 0.6 m: 10 mm $99.99 (60 L), 8 mm $84.99 (48 L); 1.9 lb/ft3 (about 30 kg/m3, below the kit's 45 and 60 kg/m3) and thin sheets, not blocks; both rows listed under each key |
+| (context only, rows removed in round 2: 30 kg/m3 is not a comparable for the kit 45/60 kg/m3 foam) foam:epp-panel, foam:epp-block | ReadyMadeRC STRIX flat EPP sheets, 10 pack of 1 m x 0.6 m: 10 mm $99.99 (60 L), 8 mm $84.99 (48 L); 1.9 lb/ft3 (about 30 kg/m3, below the kit's 45 and 60 kg/m3) and thin sheets, not blocks; both rows listed under each key |
 | allowance:glue | Aloft Mid-Cure 15 min epoxy 9 oz $22.99 + CA Medium 1/2 oz $4.79 = $27.78 |
 | allowance:fasteners | Aloft nylon flat head screws M5x40 mm 50 pcs $5.25 + stainless nylon-insert lock nut M5 20 pcs $3.00 = $8.25 (one pack of each; the nuts are stainless, not nylon) |
 

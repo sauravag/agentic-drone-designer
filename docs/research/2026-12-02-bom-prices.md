@@ -23,10 +23,10 @@ SIYI store pages show an unexplained "$0.00" beside the price; the listed price 
 | Product | Price | Retailer | Retrieved | Source URL |
 |---|---|---|---|---|
 | Matek ASPD-4525 digital airspeed sensor | CAD 67.99 = $47.69 | RotorVillage | 2026-12-02 | https://rotorvillage.ca/matek-digital-airspeed-sensor-aspd-4525 |
-| mRo I2C airspeed sensor MS4525DO with pitot (3DR store) | $175.99 ($149.99 + $26 pitot option) | 3DR store | 2026-12-02 | https://store.3dr.com/mro-i2c-airspeed-sensor-jst-gh-ms4525do/ |
+| mRo I2C airspeed sensor MS4525DO with pitot (3DR store) | $149.99 (pitot option +$26 in notes) | 3DR store | 2026-12-02 | https://store.3dr.com/mro-i2c-airspeed-sensor-jst-gh-ms4525do/ |
 | RMRC MS4525DO airspeed sensor board | $54.99 | ReadymadeRC | 2026-12-02 | https://www.readymaderc.com/products/details/86845-rmrc-digital-airspeed-sensor-for-pixhawk-ardupilot-inav-sensor-board-only |
 | Holybro DLVR-L10D DroneCAN airspeed sensor | $103.00 (sold out) | NewBeeDrone | 2026-12-02 | https://newbeedrone.com/a/p/products/holybro-high-precision-dronecan-airspeed-sensor-dlvr |
-| 3DR CAN Airspeed DLVR | $162.90 ($136.90 + $26 pitot option) | 3DR store | 2026-12-02 | https://store.3dr.com/mro-high-precision-can-airspeed-sensor-dlvr/ |
+| 3DR CAN Airspeed DLVR | $136.90 (pitot option +$26 in notes) | 3DR store | 2026-12-02 | https://store.3dr.com/mro-high-precision-can-airspeed-sensor-dlvr/ |
 | Matek DroneCAN DLVR-10 airspeed sensor (retailer title ASPD-DLVR) | $131.99 (out of stock) | RaceDayQuads | 2026-12-02 | https://www.racedayquads.com/products/matek-digital-airspeed-sensor-aspd-dlvr |
 | CUAV SKYE 2 NANO DroneCAN airspeed sensor | EUR 129 ex VAT = $140.70 (EUR 156.10 incl. VAT) | HobbyDrone | 2026-12-02 | https://www.hobbydrone.cz/airspeed-sensor-cuav-skye-2-nano/ |
 
