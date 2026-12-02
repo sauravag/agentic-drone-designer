@@ -208,21 +208,32 @@ def bundle_reference_text(prices: PriceList, item_keys: tuple[str, ...]) -> Opti
     return text + _caution_marker([r for rows in parts for r in rows])
 
 
+LOAD_FAILURE_EXIT: Final[int] = 3  # 2 is argparse's usage-error code
+
+
+def _non_negative_days(text: str) -> int:
+    days = int(text)
+    if days < 0:
+        raise argparse.ArgumentTypeError("must be 0 or more")
+    return days
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    """`--check [--max-age-days N] [--network]`: print the refresh report; 1 when a row is stale or its URL is dead,
-    2 when the price files do not load, else 0. Never writes a file."""
+    """`--check [--max-age-days N] [--network]`: print the refresh report. Exit codes: 0 nothing stale or dead,
+    1 a row is stale or its URL is dead, 2 bad command line (argparse), 3 the price files do not load.
+    Never writes a file."""
     from src.tools.cost import refresh  # imported here: refresh imports this module
 
     parser = argparse.ArgumentParser(prog="python -m src.tools.cost.price_list", description=__doc__)
     parser.add_argument("--check", action="store_true", required=True, help="list stale, unpriced and dead-URL rows")
-    parser.add_argument("--max-age-days", type=int, default=refresh.STALE_AFTER_DAYS, help="age that makes a row stale")
+    parser.add_argument("--max-age-days", type=_non_negative_days, default=refresh.STALE_AFTER_DAYS, help="age that makes a row stale")
     parser.add_argument("--network", action="store_true", help="also request each source URL (HEAD, else GET)")
     args = parser.parse_args(argv)
     try:
         prices = default_price_list()
     except PriceListError as error:
         print(error, file=sys.stderr)
-        return 2
+        return LOAD_FAILURE_EXIT
     report = refresh.check(prices, refresh.today(), args.max_age_days, args.network)
     print(refresh.format_report(report))
     return 1 if report.stale or report.unresolved else 0

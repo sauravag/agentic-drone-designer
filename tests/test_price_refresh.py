@@ -1,6 +1,9 @@
 """Refresh check: stale rows, unpriced catalogue rows, dead source URLs; the check never rewrites a price file."""
 
 import datetime as dt
+import http.client
+import http.server
+import threading
 import urllib.error
 from pathlib import Path
 from typing import Any, Optional
@@ -120,5 +123,95 @@ def test_check_never_rewrites_the_price_files(tmp_path: Path, monkeypatch: pytes
 def test_redirect_to_a_non_http_scheme_is_refused() -> None:
     handler = refresh._HttpOnlyRedirects()
     request = refresh.urllib.request.Request("https://x.test/a")
-    with pytest.raises(urllib.error.HTTPError):
+    with pytest.raises(refresh.RedirectRefused, match="redirect to ftp: refused"):
         handler.redirect_request(request, None, 302, "Found", {}, "ftp://x.test/file")  # type: ignore[arg-type]
+
+
+def test_malformed_status_line_and_invalid_url_are_reported_not_raised(monkeypatch: pytest.MonkeyPatch) -> None:
+    patch_urlopen(monkeypatch, {"HEAD": http.client.BadStatusLine("junk")})
+    assert "BadStatusLine" in (url_problem("https://x.test/a") or "")
+    patch_urlopen(monkeypatch, {"HEAD": http.client.InvalidURL("bad char")})
+    assert "InvalidURL" in (url_problem("https://x.test/a b") or "")
+
+
+def test_one_bad_url_does_not_stop_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_prices(tmp_path, [row(source_url="https://x.test/a"), row(vendor="B", product="p2", source_url="https://y.test/b")])
+    prices = load_price_list(tmp_path)
+
+    def fake(request: Any) -> int:
+        if "x.test" in request.full_url:
+            raise http.client.BadStatusLine("junk")
+        return 200
+
+    monkeypatch.setattr(refresh, "_open", fake)
+    report = check(prices, TODAY, STALE_AFTER_DAYS, network=True)
+    assert [r.vendor for r, _ in report.unresolved] == ["IR-Lock"]
+
+
+def test_non_405_client_error_does_not_fall_back_to_get(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = patch_urlopen(monkeypatch, {"HEAD": http_error(403), "GET": 200})
+    assert url_problem("https://x.test/a") == "HTTP 403"
+    assert [r.get_method() for r in seen] == ["HEAD"]
+
+
+def test_a_stuck_server_is_cut_off_by_the_wall_clock_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    release = threading.Event()
+    monkeypatch.setattr(refresh, "_open_once", lambda request: release.wait(5) and 200 or 200)
+    monkeypatch.setattr(refresh, "URL_DEADLINE_S", 0.1)
+    assert "no answer within" in (url_problem("https://x.test/a") or "")
+    release.set()
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def _answer(self) -> None:
+        routes = {"/ok": (200, None), "/moved": (302, "/ok"), "/ftp": (302, "ftp://example.invalid/f"),
+                  "/gone": (404, None)}
+        code, location = routes.get(self.path, (404, None))
+        self.send_response(code)
+        if location:
+            self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    do_HEAD = do_GET = _answer
+
+    def log_message(self, *args: Any) -> None:
+        return None
+
+
+@pytest.fixture()
+def local_server() -> Any:
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+    server.server_close()
+
+
+def test_real_opener_follows_a_redirect_and_reports_errors(local_server: str) -> None:
+    assert url_problem(f"{local_server}/moved") is None
+    assert url_problem(f"{local_server}/gone") == "HTTP 404"
+
+
+def test_real_opener_refuses_a_redirect_to_ftp_with_its_reason(local_server: str) -> None:
+    assert url_problem(f"{local_server}/ftp") == "redirect to ftp: refused"
+
+
+def test_cli_network_flag_exits_1_for_a_dead_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    prices_retrieved(tmp_path, 1)
+    monkeypatch.setattr(price_list_module, "DEFAULT_PRICE_DIR", tmp_path)
+    monkeypatch.setattr(refresh, "today", lambda: TODAY)
+    patch_urlopen(monkeypatch, {"HEAD": http_error(404)})
+    assert main(["--check", "--network"]) == 1
+
+
+def test_cli_exit_codes_for_unloadable_prices_and_bad_arguments(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(price_list_module, "DEFAULT_PRICE_DIR", tmp_path / "missing")
+    assert main(["--check"]) == price_list_module.LOAD_FAILURE_EXIT
+    assert "price directory not found" in capsys.readouterr().err
+    for argv in (["--check", "--max-age-days", "-1"], ["--max-age-days", "5"]):
+        with pytest.raises(SystemExit) as exit_info:
+            main(argv)
+        assert exit_info.value.code == 2
