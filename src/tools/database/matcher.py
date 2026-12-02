@@ -54,11 +54,14 @@ AVIONICS_REFERENCE: Final[dict[str, str]] = {
     ARK_JETSON_PAB: "ARK Jetson PAB Carrier + ARKV6X + Jetson Orin NX 16 GB",
     COMPANION: "NVIDIA Jetson Orin NX + carrier + heatsink",
 }
-# Price-list item_keys of each stack's components. The companion (module + carrier + heatsink) has no complete set of
-# price rows (the list holds the bare Orin NX module only), so it shows PRICE_NOT_FOUND rather than a partial sum.
+# Price-list item_keys of the ARK stack's three parts (the stack's own name is a joined display name). The Cube's key
+# is its catalogue name. The companion (module + carrier + heatsink) has no complete set of price rows (the list holds
+# the bare Orin NX module only), so it shows PRICE_NOT_FOUND rather than a partial sum.
+ARK_STACK_PRICE_KEYS: Final[tuple[str, ...]] = (
+    "ARK Jetson PAB Carrier", "ARK Electronics ARKV6X", "NVIDIA Jetson Orin NX 16 GB module")
 AVIONICS_PRICE_KEYS: Final[dict[str, tuple[str, ...]]] = {
-    CUBE_ORANGE_PLUS: ("CubePilot Cube Orange+ (ADS-B carrier)",),
-    ARK_JETSON_PAB: ("ARK Jetson PAB Carrier", "ARK Electronics ARKV6X", "NVIDIA Jetson Orin NX 16 GB module"),
+    CUBE_ORANGE_PLUS: (AVIONICS_REFERENCE[CUBE_ORANGE_PLUS],),
+    ARK_JETSON_PAB: ARK_STACK_PRICE_KEYS,
     COMPANION: (),
 }
 

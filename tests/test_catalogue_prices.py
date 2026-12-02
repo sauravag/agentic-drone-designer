@@ -11,7 +11,8 @@ from src.schemas.avionics_catalog import PRICE_NOT_FOUND
 from src.schemas.payload_catalog import NOT_PUBLIC, QUOTE_ONLY
 from src.schemas.price_list import PRICE_FILES
 from src.tools.cost import price_list as price_list_module
-from src.tools.cost.price_list import default_price_list, reference_text
+from src.tools.cost.price_list import (CAUTION_PHRASES, PRICE_NOTE_MARKER, bundle_reference_text, default_price_list,
+                                         reference_text)
 from src.tools.database import seed_data
 from src.tools.database.seed_data import catalog_rows, seed_database
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
@@ -65,7 +66,7 @@ def test_here3_is_found_and_its_note_stays_available() -> None:
     prices = default_price_list()
     here3 = next(g for g in catalog_rows("gps_units") if g.name == "CubePilot Here3")
     assert here3.reference_price_usd == reference_text(prices, "CubePilot Here3")
-    assert here3.reference_price_usd.startswith("$1,240.00")
+    assert here3.reference_price_usd.startswith("$1,240.00") and here3.reference_price_usd.endswith(PRICE_NOTE_MARKER)
     assert "not representative" in prices.exact("CubePilot Here3")[0].notes
 
 
@@ -120,3 +121,25 @@ def test_golden_harness_ignores_display_only_price_text() -> None:
     assert strip_display_only(a) == strip_display_only(b) == {
         "x": 1, "avionics_set": {"fc": {"name": "c"}}, "rows": [{"y": 2}]}
     assert strip_display_only({"x": 1}) == {"x": 1}
+
+
+def test_caution_marker_only_on_rows_with_a_caution_note() -> None:
+    prices = default_price_list()
+    flagged = {r.item_key for r in prices.rows if any(p in r.notes.casefold() for p in CAUTION_PHRASES)}
+    assert "CubePilot Here3" in flagged
+    for key in {r.item_key for r in prices.rows if not r.is_comparable}:
+        text = reference_text(prices, key)
+        assert text.endswith(PRICE_NOTE_MARKER) == (key in flagged), key
+
+
+def test_every_stack_price_key_resolves_to_price_rows() -> None:
+    from src.schemas.requirements import ARK_JETSON_PAB, CUBE_ORANGE_PLUS
+    from src.tools.database.matcher import AVIONICS_PRICE_KEYS, AVIONICS_REFERENCE
+
+    prices = default_price_list()
+    assert AVIONICS_PRICE_KEYS[CUBE_ORANGE_PLUS] == (AVIONICS_REFERENCE[CUBE_ORANGE_PLUS],)
+    for stack in (CUBE_ORANGE_PLUS, ARK_JETSON_PAB):
+        keys = AVIONICS_PRICE_KEYS[stack]
+        assert all(prices.exact(k) for k in keys), (stack, keys)
+        assert FIGURE_TEXT.match(bundle_reference_text(prices, keys))
+    assert len(AVIONICS_PRICE_KEYS[ARK_JETSON_PAB]) == 3

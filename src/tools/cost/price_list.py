@@ -158,6 +158,10 @@ def default_price_list() -> PriceList:
 
 
 RANGE_SEPARATOR: Final[str] = "–"  # en dash, as in the catalogue's earlier price text
+# A row whose notes contain one of these phrases (case-insensitive) warns the reader off the figure: its catalogue
+# text ends with PRICE_NOTE_MARKER. Extend the list when a researcher words a new caution.
+CAUTION_PHRASES: Final[tuple[str, ...]] = ("not representative",)
+PRICE_NOTE_MARKER: Final[str] = " (see price note)"
 
 
 def _money(value: float) -> str:
@@ -170,6 +174,12 @@ def _span_text(low: float, high: float, source: str, retrieved: dt.date) -> str:
     return f"{figure} ({source}, retrieved {retrieved.isoformat()})"
 
 
+def _caution_marker(rows: list[PriceRow]) -> str:
+    """PRICE_NOTE_MARKER when any row's notes carry a caution phrase, else nothing."""
+    flagged = any(p in r.notes.casefold() for r in rows for p in CAUTION_PHRASES)
+    return PRICE_NOTE_MARKER if flagged else ""
+
+
 def reference_text(prices: PriceList, item_key: str) -> Optional[str]:
     """Display text for a named product's exact price row(s); None when the list has no exact row (the caller keeps
     its quote-only / not-found marker: a figure is never invented). Several retailers give their min-max."""
@@ -179,7 +189,8 @@ def reference_text(prices: PriceList, item_key: str) -> Optional[str]:
     vendors = {r.vendor for r in rows}
     source = next(iter(vendors)) if len(vendors) == 1 else f"{len(vendors)} retailers"
     unit_prices = [r.unit_price_usd for r in rows]
-    return _span_text(min(unit_prices), max(unit_prices), source, min(r.retrieved for r in rows))
+    text = _span_text(min(unit_prices), max(unit_prices), source, min(r.retrieved for r in rows))
+    return text + _caution_marker(list(rows))
 
 
 def bundle_reference_text(prices: PriceList, item_keys: tuple[str, ...]) -> Optional[str]:
@@ -191,4 +202,5 @@ def bundle_reference_text(prices: PriceList, item_keys: tuple[str, ...]) -> Opti
     low = sum(min(r.unit_price_usd for r in rows) for rows in parts)
     high = sum(max(r.unit_price_usd for r in rows) for rows in parts)
     retrieved = min(r.retrieved for rows in parts for r in rows)
-    return _span_text(low, high, f"{len(item_keys)} listed parts", retrieved)
+    text = _span_text(low, high, f"{len(item_keys)} listed parts", retrieved)
+    return text + _caution_marker([r for rows in parts for r in rows])
