@@ -1,7 +1,8 @@
-"""Golden snapshots of the reference designs' outputs. Re-baselined deliberately twice: airframe-layout phase 2
+"""Golden snapshots of the reference designs' outputs. Re-baselined deliberately three times: airframe-layout phase 2
 (2026-11-23: explicit tail/lift boom tubes, boom drag and a stopped-rotor term) and propulsion matching phase 1
 (2026-11-25: matched propeller + motor, ESCs, cell-built packs; docs/superpowers/plans/
-2026-11-24-propulsion-rebaseline-notes.md).
+2026-11-24-propulsion-rebaseline-notes.md), then again for electrical/avionics phase 2 (2026-12-02: named avionics,
+wiring, individually placed parts; docs/superpowers/plans/2026-12-01-electrical-rebaseline-notes.md).
 
 `snapshot(case)` returns one canonical text per output key; `tests/test_layout_golden.py` compares each with the file
 stored under `tests/data/golden/propulsion_matching/<case>/<key>.json`. A changed snapshot means the code is wrong.

@@ -3,7 +3,9 @@
 The speed-ups (a vectorised torque integral reused across stations, a vectorised pad crush integral, memoised spar and
 block selections on frozen inputs) must leave the G1_EPP_HAND reference design exactly as it was sized before them:
 the same tubes and block sizes, the same masses within float noise. The baseline numbers below were recorded on the
-branch before the change (a2cc1bf).
+branch before the change (a2cc1bf) and re-baselined 2026-12-02 (electrical phase 2: named avionics replace the
+avionics allowance and the systems-fraction wiring share; docs/superpowers/plans/
+2026-12-01-electrical-rebaseline-notes.md).
 """
 
 import time
@@ -21,25 +23,25 @@ from src.tools.structures import foam_impact, spar_tube
 from src.ui.examples import G1_EPP_HAND, G1_HAND_LAUNCH
 
 FLOAT_NOISE_REL: Final[float] = 1e-9
-BASELINE_MTOW_KG: Final[float] = 3.079731717077948
+BASELINE_MTOW_KG: Final[float] = 2.893954770099632
 BASELINE_BREAKDOWN_KG: Final[dict[str, float]] = {
-    "wing": 0.5769479965846104, "tail": 0.24748986663562483, "foam_blocks": 0.07232903911205704,
-    "fuselage": 0.21686054667385163, "tail_boom": 0.04948511191989106,
+    "wing": 0.5335386402581206, "tail": 0.2238210147439227, "foam_blocks": 0.06985938036022626,
+    "fuselage": 0.20797256372196357, "tail_boom": 0.04691551937442978,
 }
 # (OD, ID, y_start, y_end) of each wing spar member, the socket (OD, ID), and the spar's root torque, mass,
 # tip deflection and reversal speed
 BASELINE_SEGMENTS: Final[tuple[tuple[float, float, float, float], ...]] = (
-    (0.016, 0.014, 0.04949973956236636, 0.7039034054418623),
-    (0.014, 0.012, 0.7039034054418623, 0.9003650636655117),
-    (0.012, 0.010, 0.9003650636655117, 1.0968267218891612),
-    (0.010, 0.008, 1.0968267218891612, 1.293288380112811),
-    (0.008, 0.006, 1.293288380112811, 1.3440830276349476),
+    (0.016, 0.014, 0.04848371228735157, 0.6217943800309162),
+    (0.014, 0.012, 0.6217943800309162, 0.8182560382545658),
+    (0.012, 0.010, 0.8182560382545658, 1.0147176964782156),
+    (0.010, 0.008, 1.0147176964782156, 1.2111793547018654),
+    (0.008, 0.006, 1.2111793547018654, 1.303028514929475),
 )
 BASELINE_SOCKET: Final[tuple[float, float]] = (0.018, 0.016)
-BASELINE_ROOT_TORQUE_NM: Final[float] = 1.1163136286156319
-BASELINE_SPAR_MASS_KG: Final[float] = 0.1972301308607999
-BASELINE_TIP_DEFLECTION_M: Final[float] = 0.03335248025924535
-BASELINE_REVERSAL_MS: Final[float] = 29.245090231587724
+BASELINE_ROOT_TORQUE_NM: Final[float] = 1.0164326331361775
+BASELINE_SPAR_MASS_KG: Final[float] = 0.18756381463112734
+BASELINE_TIP_DEFLECTION_M: Final[float] = 0.02905678054848805
+BASELINE_REVERSAL_MS: Final[float] = 30.176626943205747
 BASELINE_PAD_M: Final[float] = 0.020
 BASELINE_NOSE_M: Final[float] = 0.040
 # Timing guard: EPP sizing within this multiple of the built-up equivalent, plus a constant for machine jitter

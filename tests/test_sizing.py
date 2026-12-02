@@ -317,17 +317,19 @@ def test_c_rate_drives_electric_vtol_battery_mass() -> None:
     fast = size_aircraft(req, None, DesignAssumptions(liion_max_c_rate=5))
     # 2026-11-25 matched-propulsion re-baseline: 46.7 -> 32.3 kg and 15.9 -> 16.7 kg (matched hover and climb
     # efficiencies replace the fixed 0.72 x 0.85 and 0.68; see docs/superpowers/plans/
-    # 2026-11-24-propulsion-rebaseline-notes.md)
-    assert base.mtow_kg == pytest.approx(32.3, rel=0.02)
-    assert fast.mtow_kg == pytest.approx(16.7, rel=0.05)
+    # 2026-11-24-propulsion-rebaseline-notes.md); 2026-12-02 electrical re-baseline: 32.3 -> 28.7 kg and
+    # 16.7 -> 20.3 kg (named avionics and wiring; docs/superpowers/plans/2026-12-01-electrical-rebaseline-notes.md)
+    assert base.mtow_kg == pytest.approx(28.7, rel=0.02)
+    assert fast.mtow_kg == pytest.approx(20.3, rel=0.05)
     assert fast.mtow_kg < base.mtow_kg
 
 
 def test_specific_energy_and_efficiency_change_the_design() -> None:
     req = REQ_FAILED.model_copy(update={"endurance_hours": 3.0, "combat_radius_km": 50.0, "cruise_speed_ms": 22.0})
     better = size_aircraft(req, None, DesignAssumptions(liion_specific_energy_wh_kg=300))
-    # 23.1 before the 2026-11-23 boom re-baseline, 21.9 before the 2026-11-25 matched-propulsion re-baseline
-    assert better.mtow_kg == pytest.approx(26.3, rel=0.03)
+    # 23.1 before the 2026-11-23 boom re-baseline, 21.9 before the 2026-11-25 matched-propulsion re-baseline, 26.3
+    # before the 2026-12-02 electrical re-baseline
+    assert better.mtow_kg == pytest.approx(28.0, rel=0.03)
     # 200 Wh/kg: 3 h closed only after the 2026-11-23 boom re-baseline (46.7 kg; it spiralled before); 4 h spirals.
     assert size_aircraft(req).mtow_kg > 2 * better.mtow_kg
     with pytest.raises(SizingDivergenceError):

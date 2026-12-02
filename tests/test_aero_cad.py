@@ -649,9 +649,16 @@ def test_e2e_vspaero_derivatives_are_physical(built, request: pytest.FixtureRequ
     assert all(abs(d) <= stability.LD_DEVIATION_TOLERANCE for d in deviations), deviations
 
 
-def test_e2e_balanced_collision_free_and_inertia(built) -> None:
+# The experimental G3 balances only next to a packing jump on the real OML since the electrical re-baseline
+# (2026-12-02; ledger: "record; do not force"): its SM lands outside the band (0.035 here), the run reports it and the
+# critic's static-margin gate fails. docs/superpowers/plans/2026-12-01-electrical-rebaseline-notes.md
+UNBALANCED_CASES: frozenset[str] = frozenset({"g3"})
+
+
+def test_e2e_balanced_collision_free_and_inertia(built, request: pytest.FixtureRequest) -> None:
     _, _, cad = built
-    assert TAILED_BAND.minimum <= cad.static_margin <= TAILED_BAND.maximum
+    in_band = TAILED_BAND.minimum <= cad.static_margin <= TAILED_BAND.maximum
+    assert in_band != (request.node.callspec.params["built"] in UNBALANCED_CASES), cad.static_margin
     assert cad.collision_count == 0
     tensor = np.array([[cad.ixx_kgm2, 0, -cad.ixz_kgm2], [0, cad.iyy_kgm2, 0], [-cad.ixz_kgm2, 0, cad.izz_kgm2]])
     assert mass_properties.is_positive_definite(tensor)
@@ -1043,9 +1050,10 @@ def test_vtail_pusher_g1_balances_on_host(vtail_g1, tmp_path: Path) -> None:
 
 
 VTAIL_SCAN_STATIONS: tuple[float, ...] = (0.30, 0.35, 0.40, 0.45, 0.50)  # the balance scan's span for this design
-# Stations where the matched G1 V-tail (5.07 kg, 2026-11-25) gets no kit, with the readable reason (user: "accept,
-# kit fixes later"); the balanced station the pipeline picks still builds one.
-VTAIL_NO_KIT_STATIONS: dict[float, str] = {0.45: "C-1 cannot be split to fit the 600 x 400 mm bed"}
+# Stations where the G1 V-tail gets no kit, with the readable reason (user, 2026-11-25: "accept, kit fixes later").
+# Re-baselined 2026-12-02 (electrical phase 2, ruling T4-3): with the named avionics placed individually the crutch
+# at 0.45 splits for the 600 x 400 mm bed again (it refused with the lumped tray), so the kit builds at every station.
+VTAIL_NO_KIT_STATIONS: dict[float, str] = {}
 
 
 @pytest.mark.parametrize("station", VTAIL_SCAN_STATIONS)

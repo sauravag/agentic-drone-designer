@@ -110,8 +110,9 @@ def test_g1_insertion_clears_three_spar_diameters():
     sizing, layout, depth, joint, boom_y = _wing_depth("g1")
     plan = plan_spar(sizing.mtow_kg, layout.wing.semi_span_m, joint, depth, boom_y, DEFAULT_FABRICATION)
     assert plan.insertion_m == pytest.approx(joint)
-    # 56 mm / 14 mm since the 2026-11-25 matched-propulsion re-baseline (3.88 = 54 mm / 14 mm before)
-    assert plan.insertion_m / plan.segments[0].tube.od_m == pytest.approx(4.00, abs=0.05)
+    # 54.5 mm / 14 mm since the 2026-12-02 electrical re-baseline (individually placed avionics: a slimmer pod);
+    # 56 mm / 14 mm after the 2026-11-25 matched-propulsion re-baseline, 54 mm / 14 mm before it
+    assert plan.insertion_m / plan.segments[0].tube.od_m == pytest.approx(3.89, abs=0.05)
 
 
 def test_insertion_shorter_than_three_diameters_is_unavailable():

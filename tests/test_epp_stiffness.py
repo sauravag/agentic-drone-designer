@@ -140,8 +140,18 @@ def epp_sizing() -> Any:
 
 
 @pytest.fixture(scope="module")
-def epp_layout(epp_sizing: Any) -> Any:
-    return layout_from_sizing(epp_sizing)
+def epp_layout(epp_sizing: Any, tmp_path_factory: pytest.TempPathFactory) -> Any:
+    """The pod as built (ruling T4-4): the kit grows the example's pod past sizing's analytic one (at sizing's own pod
+    the spar's insertion is 47 < 48 mm), so the kit tests run on the pod the pipeline builds."""
+    from src.tools.database.matcher import select_bom
+    from src.tools.database.seed_data import seed_database
+    from src.tools.sizing.mission_solver import component_needs
+    from tests.cad_helpers import _fitted_layout
+
+    req = OperationalRequirements.model_validate({**G1_HAND_LAUNCH.model_dump(), "wing_material": EPP_WING, **LIGHT})
+    db = tmp_path_factory.mktemp("db") / "catalog.db"
+    seed_database(db)
+    return _fitted_layout(epp_sizing, select_bom(db, component_needs(epp_sizing, req)), with_propeller=True)
 
 
 def _kit_plan(sizing: Any, layout: Any):
@@ -193,14 +203,20 @@ def test_kit_epp_spar_runs_at_the_widened_pods_joint(epp_sizing: Any) -> None:
 
 
 def test_kit_epp_spar_is_what_sizing_booked(epp_sizing: Any, epp_layout: Any) -> None:
-    kit = _kit_plan(epp_sizing, epp_layout)
-    booked = epp_wing_spar(epp_kit.kit_wing_spar_inputs(epp_sizing, SETTINGS), SETTINGS)
-    assert kit.segments == booked.plan.segments and kit.socket == booked.plan.socket  # same tubes, same steps
+    """Sizing books the spar at its own pod's joint; the kit cuts the same selection at the built pod's joint (ruling
+    T4-4), and the build-sheet note states the joint and the mass against what sizing booked."""
+    booked_wing = epp_kit.kit_wing_spar_inputs(epp_sizing, SETTINGS)
+    booked = epp_wing_spar(booked_wing, SETTINGS)
     foam = epp_surface_mass_kg(epp_sizing.wing_area_m2, epp_sizing.mean_chord_m,
                                airfoil_thickness_ratio(epp_sizing.airfoil), epp_sizing.epp_panel_density_kg_m3)
-    assert epp_sizing.empty_mass_breakdown["wing"] - foam == pytest.approx(epp_kit.spar_mass_kg(kit, SETTINGS),
-                                                                           rel=1e-6)
-    assert kit.joint_y_m == pytest.approx(epp_kit.layout_joint_y_m(epp_layout), abs=1e-6)  # the layout's real joint
+    assert epp_sizing.empty_mass_breakdown["wing"] - foam == pytest.approx(booked.mass_kg(SETTINGS), rel=1e-6)
+    kit = _kit_plan(epp_sizing, epp_layout)
+    assert kit.joint_y_m == pytest.approx(epp_kit.layout_joint_y_m(epp_layout), abs=1e-6)  # the built pod's joint
+    at_joint = epp_wing_spar(dataclasses.replace(booked_wing, joint_y_m=kit.joint_y_m), SETTINGS)
+    assert kit.segments == at_joint.plan.segments and kit.socket == at_joint.plan.socket  # the same selection rule
+    (note,) = epp_kit.spar_note(epp_sizing, kit, SETTINGS)
+    delta_g = (epp_kit.spar_mass_kg(kit, SETTINGS) - booked.mass_kg(SETTINGS)) * 1000.0
+    assert "kit pod's joint" in note and f"{delta_g:+.0f} g against what sizing booked" in note
 
 
 def test_kit_epp_spar_passes_stiffness_with_the_tube_alone(epp_sizing: Any, epp_layout: Any) -> None:

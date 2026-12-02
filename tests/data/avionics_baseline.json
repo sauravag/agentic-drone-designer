@@ -1,26 +1,26 @@
 {
  "G1 electric fixed-wing": {
-  "mtow_kg": 4.445994940587642,
-  "empty_mass_kg": 1.930356781717974,
-  "battery_mass_kg": 1.5156381588696681,
+  "mtow_kg": 4.1141209526949565,
+  "empty_mass_kg": 1.7231396920759543,
+  "battery_mass_kg": 1.3909812606190022,
   "fuel_mass_kg": 0.0,
-  "cruise_power_w": 93.61946641130697,
+  "cruise_power_w": 86.14929056962754,
   "hover_power_w": 0.0
  },
  "G2 electric quadplane": {
-  "mtow_kg": 24.824065987624905,
-  "empty_mass_kg": 10.936147070706133,
-  "battery_mass_kg": 10.887918916918773,
+  "mtow_kg": 24.717902736151167,
+  "empty_mass_kg": 11.093904934084934,
+  "battery_mass_kg": 10.623997802066233,
   "fuel_mass_kg": 0.0,
-  "cruise_power_w": 527.7477719277773,
-  "hover_power_w": 4933.688564871444
+  "cruise_power_w": 515.4854606907924,
+  "hover_power_w": 4891.456183435334
  },
  "G3 hybrid quadplane": {
-  "mtow_kg": 273.72404831306073,
-  "empty_mass_kg": 137.06722507857674,
-  "battery_mass_kg": 45.47793013881992,
-  "fuel_mass_kg": 71.17889309566408,
-  "cruise_power_w": 9949.818224698703,
-  "hover_power_w": 78680.16915845516
+  "mtow_kg": 291.0208091347845,
+  "empty_mass_kg": 144.466726343191,
+  "battery_mass_kg": 51.61487890442283,
+  "fuel_mass_kg": 74.93920388717066,
+  "cruise_power_w": 10383.279103862831,
+  "hover_power_w": 90812.76455293206
  }
 }

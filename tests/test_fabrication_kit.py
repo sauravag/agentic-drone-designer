@@ -724,8 +724,9 @@ def test_tail_root_clashing_with_a_fuselage_part_refuses_the_kit(label, vtail_ki
 
 # The matched-propulsion reference designs whose kit is refused (user, 2026-11-25: "accept, kit fixes later"); the kit
 # tests above run on their saved pre-matching records (conftest `kit_designs`). Kit limits are fixed in a later branch.
+# 2026-12-02 electrical re-baseline: g1 builds its kit again (named avionics placed individually, 4.11 kg), so it left
+# this list (`test_g1_builds_its_kit_again`).
 MATCHED_NO_KIT_REASONS: dict[str, str] = {
-    "g1": "C-1: the slot for F-07 leaves less than 2 mm of crutch",
     "g2": "anti-rotation pin: .* overloads even a 5 mm rod",
     "g2_vtail": "laser-cut construction covers Group 1",
     "g1_hand": "aileron reversal at .* m/s",
@@ -739,3 +740,10 @@ def test_matched_reference_designs_build_no_kit_and_say_why(case, designs):
     placed = (*_real_components(designs, case, layout), *components.vtol_motors(bom, layout))
     with pytest.raises(KitUnavailable, match=MATCHED_NO_KIT_REASONS[case]):
         build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, SETTINGS)
+
+
+def test_g1_builds_its_kit_again(designs):
+    sizing, bom = designs["g1"]
+    layout = _fitted_layout(sizing, bom)
+    placed = (*_real_components(designs, "g1", layout), *components.vtol_motors(bom, layout))
+    assert build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, SETTINGS).parts

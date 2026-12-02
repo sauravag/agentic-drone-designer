@@ -14,8 +14,13 @@
   "design_wind_ms": 0.0,
   "takeoff_altitude_m": 0.0,
   "isa_temperature_offset_c": 0.0,
+  "ground_antenna_height_m": 2.0,
+  "airspeed_sensor_fitted": true,
   "runway_available": false,
   "launch_method": "auto",
+  "wing_material": "built_up",
+  "hand_launch_max_mtow_kg": null,
+  "hand_launch_max_stall_speed_ms": null,
   "flight_controller": "cube_orange_plus",
   "companion_computer": false,
   "payload_model": "custom"

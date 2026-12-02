@@ -6,7 +6,7 @@ current code. Needs the Docker toolchain (OpenVSP/VSPAERO):
         python scripts/generate_flight_control_fixtures.py [case ...]
 
 Cases: g1 and g2 (the reference missions) and g1_vtail (the G1 mission, with its original mission name, on the
-single-boom V-tail pusher). No case named: all three. Last regenerated 2026-11-25 on the matched propulsion.
+single-boom V-tail pusher). No case named: all three. Last regenerated 2026-12-02 on the named avionics (before it 2026-11-25, matched propulsion).
 """
 
 import json
