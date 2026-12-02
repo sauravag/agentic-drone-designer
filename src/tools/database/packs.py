@@ -93,10 +93,10 @@ def voltage_class(cell: Cell) -> tuple[str, float, float]:
 def class_cells(cell_name: str) -> tuple[Cell, ...]:
     """The catalogue cells in the voltage class of the named cell (including it)."""
     cells: list[Cell] = catalog_rows("cells")
-    named: Cell = next((c for c in cells if c.name == cell_name), None)  # type: ignore[assignment]
-    if named is None:
-        raise ValueError(f"unknown cell '{cell_name}'")
-    return tuple(c for c in cells if voltage_class(c) == voltage_class(named))
+    for named in cells:
+        if named.name == cell_name:
+            return tuple(c for c in cells if voltage_class(c) == voltage_class(named))
+    raise ValueError(f"unknown cell '{cell_name}'")
 
 
 def lightest_pack(cells: Sequence[Cell], series: int, energy_j: float, peak_power_w: float,

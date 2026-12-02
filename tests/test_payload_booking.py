@@ -77,7 +77,8 @@ def test_payload_warning_says_designer_mass_was_not_booked(db: Path) -> None:
     sizing = size_aircraft(G1_EPP_HAND)
     bom = select_bom(db, component_needs(sizing, G1_EPP_HAND))
     warnings = payload_warnings(G1_EPP_HAND, bom)
-    assert any("booked at datasheet" in w and "edited values ignored" in w for w in warnings)
+    assert any("booked at datasheet" in w and "(requested 0.50 kg" in w and "edited values ignored" in w
+               for w in warnings)
 
 
 # ---------------------------------------------------------------- K-3: one payload source ---
@@ -113,7 +114,9 @@ def test_payload_warning_for_an_edited_named_payload_and_not_for_the_datasheet(d
     sizing = size_aircraft(EDITED_RAPTOR)
     bom = select_bom(db, component_needs(sizing, EDITED_RAPTOR))
     (warning,) = payload_warnings(EDITED_RAPTOR, bom)
-    assert warning.endswith("booked at datasheet 0.64 kg / 7 W; edited values ignored — choose Custom to size a different payload")
+    requested = f"(requested {EDITED_RAPTOR.payload_mass_kg:.2f} kg / {EDITED_RAPTOR.payload_power_w:.0f} W)"
+    assert f"booked at datasheet 0.64 kg / 7 W {requested}; edited values ignored" in warning
+    assert warning.endswith("choose Custom to size a different payload.")
     assert payload_warnings(UNEDITED_RAPTOR, bom) == ()
 
 
