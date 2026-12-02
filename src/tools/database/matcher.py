@@ -10,7 +10,7 @@ import math
 import sqlite3
 from contextlib import closing
 from pathlib import Path
-from typing import Callable, Final, Optional, TypeVar
+from typing import Callable, Final, Optional, Sequence, TypeVar
 
 from pydantic import BaseModel
 
@@ -35,7 +35,7 @@ from src.schemas.components import (
     VtolMotor,
 )
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
-from src.schemas.payload_catalog import payload_display_name, payload_spec
+from src.schemas.payload_catalog import payload_spec
 from src.schemas.requirements import ARK_JETSON_PAB, CUBE_ORANGE_PLUS
 from src.tools.database.packs import PackLimitError, build_pack, bus_window_v
 from src.tools.database.seed_data import CATALOG_TABLES
@@ -146,17 +146,17 @@ def match_battery(db_path: Path, cell_name: str, series: int, required_energy_j:
         raise ComponentNotFoundError(str(exc)) from exc
 
 
-def match_payload(
-    db_path: Path,
+def lightest_generic_payload(
+    rows: Sequence[Payload],
     target_mass_kg: float,
-    sensor_type: Optional[SensorType] = None,
-    max_power_w: Optional[float] = None,
+    sensor_type: Optional[SensorType],
+    max_power_w: Optional[float],
 ) -> Payload:
-    """Pick the lightest payload at or above the requested mass (never under-deliver the sensor
+    """Pick the lightest generic payload at or above the requested mass (never under-deliver the sensor
     class the user asked for, and never under-estimate MTOW); ties go to the lower-power unit."""
     target: float = _require_positive(target_mass_kg, "target_mass_kg")
     candidates: list[Payload] = [
-        p for p in load_catalog(db_path, "payloads")
+        p for p in rows
         if p.vendor is None  # generic sensor classes only: a named gimbal is chosen by name, never by mass
         and p.mass_kg >= target
         and (sensor_type is None or p.sensor_type == sensor_type)
@@ -170,15 +170,23 @@ def match_payload(
     return min(candidates, key=lambda p: (p.mass_kg, p.power_w))
 
 
+def match_payload(
+    db_path: Path,
+    target_mass_kg: float,
+    sensor_type: Optional[SensorType] = None,
+    max_power_w: Optional[float] = None,
+) -> Payload:
+    """The generic payload class for a requested mass, from the catalogue database."""
+    return lightest_generic_payload(load_catalog(db_path, "payloads"), target_mass_kg, sensor_type, max_power_w)
+
+
 def payload_part(db_path: Path, needs: ComponentNeeds) -> Payload:
-    """The payload line: a named catalogue model carries the designer's mass and power (suffixed when they differ
-    from its datasheet); Custom is matched by mass against the generic sensor classes, exactly as before."""
+    """The payload line: a named catalogue model at its datasheet mass and power (sizing booked those, so the
+    designer's edited values are not used); Custom is matched by mass against the generic sensor classes."""
     spec: Optional[Payload] = payload_spec(needs.payload_model)
     if spec is None:
         return match_payload(db_path, needs.payload_mass_kg, needs.payload_sensor_type, needs.payload_power_w)
-    power: float = spec.power_w if needs.payload_power_w is None else needs.payload_power_w
-    return spec.model_copy(update={"mass_kg": needs.payload_mass_kg, "power_w": power,
-                                   "name": payload_display_name(spec.name, needs.payload_mass_kg, power)})
+    return spec
 
 
 def avionics_parts(

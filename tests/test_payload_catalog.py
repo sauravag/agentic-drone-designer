@@ -184,8 +184,9 @@ def test_named_model_bom_line(catalog: Path) -> None:
     spec = payload_spec(ZT30)
     assert (part.name, part.mass_kg, part.power_w, part.vendor) == (ZT30, 0.854, 9.0, "SIYI")
     assert (part.length_m, part.width_m, part.height_m) == (spec.length_m, spec.width_m, spec.height_m)
+    # Decision 4 (kit-fix): a named model is booked at its datasheet mass and power, never the designer's edit.
     edited = payload_part(catalog, _payload_needs(mass=0.9, power=12.0))
-    assert (edited.name, edited.mass_kg, edited.power_w) == ("SIYI ZT30 (edited)", 0.9, 12.0)
+    assert (edited.name, edited.mass_kg, edited.power_w) == (ZT30, 0.854, 9.0)
 
 
 def test_custom_bom_line_matches_today(catalog: Path) -> None:

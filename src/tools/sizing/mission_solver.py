@@ -15,7 +15,7 @@ from scipy.optimize import brentq
 
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, Chemistry, DesignAssumptions
 from src.schemas.avionics_set import AvionicsSet
-from src.schemas.components import ComponentNeeds
+from src.schemas.components import ComponentNeeds, Payload
 from src.schemas.knobs import OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
 from src.schemas.payload_catalog import payload_spec
 from src.schemas.propulsion import PropulsionMatch
@@ -51,6 +51,7 @@ from src.tools.sizing.mass_model import (
     sizing_booms,
     sizing_gear,
 )
+from src.tools.sizing.payload_booking import booked_payload, sizing_requirements
 from src.tools.sizing.mission_profile import (
     GENERATOR_MARGIN,
     SPEED_MARGIN_OVER_STALL,
@@ -240,7 +241,8 @@ def _epp_spar_failure(req: OperationalRequirements, mtow: float, exc: SparTubeEr
         return SizingDivergenceError(
             f"EPP foam wing does not close within the {limits.max_mtow_kg:g} kg hand-launch limit: the foam wing, "
             f"tail and carbon spar grow faster with MTOW than the lift they add, and the mass search climbed to "
-            f"{mtow:.1f} kg, where no stock spar works either ({exc})")
+            f"{mtow:.1f} kg (the hand-launch mass limit is {limits.max_mtow_kg:g} kg, over by "
+            f"{mtow - limits.max_mtow_kg:.2f} kg), where no stock spar works either ({exc})")
     return SizingDivergenceError(f"EPP foam wing does not close: at {mtow:.1f} kg no stock spar works ({exc})")
 
 
@@ -523,7 +525,8 @@ def _material_and_launch_fields(req: OperationalRequirements, assumptions: Desig
     hand_limits: Optional[HandLaunchLimits] = hand_launch_limits(req) if launch == "hand" else None
     if hand_limits is not None and mtow_kg > hand_limits.max_mtow_kg:
         raise SizingDivergenceError(f"hand launch needs MTOW <= {hand_limits.max_mtow_kg:g} kg (the hand-launch "
-                                    f"mass limit, at most the Group 1 ceiling); this design sizes to {mtow_kg:.1f} kg")
+                                    f"mass limit, at most the Group 1 ceiling); this design sizes to {mtow_kg:.1f} kg, "
+                                    f"over by {mtow_kg - hand_limits.max_mtow_kg:.2f} kg")
     return {"wing_material": req.wing_material,
             "hand_launch_throw_speed_ms": None if hand_limits is None else hand_limits.throw_speed_ms,
             **_foam_densities(req, assumptions)}
@@ -542,7 +545,19 @@ def size_aircraft(
     overrides: Optional[dict[str, float]] = None,
     assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS,
 ) -> SizingOutput:
-    """Converge a design for `req`. With propulsion "auto", size battery-electric first and fall back
+    """Converge a design for `req`, with its payload booked once (named model at its datasheet mass and power,
+    Custom at the generic class it rounds to) and sized as a fixed part."""
+    payload: Payload = booked_payload(req)
+    sizing: SizingOutput = _size_booked(sizing_requirements(req, payload), overrides, assumptions)
+    return sizing.model_copy(update={"payload_name": payload.name})
+
+
+def _size_booked(
+    req: OperationalRequirements,
+    overrides: Optional[dict[str, float]],
+    assumptions: DesignAssumptions,
+) -> SizingOutput:
+    """Size `req` as given. With propulsion "auto", size battery-electric first and fall back
     to series-hybrid when electric diverges or breaks the SRS electric envelope (MTOW/endurance)."""
     params: dict[str, float] = _validate_overrides(overrides or {})
     airframe: Airframe = select_airframe(req)
@@ -584,7 +599,7 @@ def component_needs(sizing: SizingOutput, req: OperationalRequirements) -> Compo
         battery_energy_j=sizing.battery_energy_j,
         battery_peak_power_w=sizing.battery_peak_power_w,
         battery_chemistry="lipo" if is_hybrid else None,  # hybrid buffer needs 25C discharge
-        payload_mass_kg=req.payload_mass_kg,
+        payload_mass_kg=sizing.payload_mass_kg,  # the booked mass, so a Custom re-match is idempotent
         vtol_thrust_per_motor_n=sizing.vtol_thrust_per_motor_n if is_quad else None,
         vtol_motor_count=VTOL_ROTOR_COUNT,
         generator_power_w=sizing.generator_power_w if is_hybrid else None,

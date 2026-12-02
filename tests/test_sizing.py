@@ -281,13 +281,13 @@ def test_catalog_can_supply_every_reference_design(case: str, request: pytest.Fi
     assert (bom.ice_generator is not None) == (s.propulsion_type == "series_hybrid")
 
 
-EPP_REFERENCE_PAYLOAD_KG = 0.5  # the designer's mass for the NextVision Raptor (datasheet 0.64 kg, results doc)
+EPP_REFERENCE_PAYLOAD_KG = 0.64  # the NextVision Raptor's datasheet mass (decision 4; the designer asked 0.5 kg)
 
 
-def test_epp_reference_design_sizes_and_carries_the_raptor_at_the_designers_mass(g1_epp_hand: SizingOutput,
+def test_epp_reference_design_sizes_and_carries_the_raptor_at_its_datasheet_mass(g1_epp_hand: SizingOutput,
                                                                                   tmp_path: Path) -> None:
     assert g1_epp_hand.wing_material == "epp" and g1_epp_hand.launch_method == "hand"
-    assert g1_epp_hand.payload_mass_kg == EPP_REFERENCE_PAYLOAD_KG
+    assert g1_epp_hand.payload_mass_kg == EPP_REFERENCE_PAYLOAD_KG  # decision 4: datasheet mass, not the 0.5 kg asked
     bom = select_bom(seed_database(tmp_path / "catalog.db"), component_needs(g1_epp_hand, CASES["g1_epp_hand"]))
     assert bom.payload.mass_kg == EPP_REFERENCE_PAYLOAD_KG and "Raptor" in bom.payload.name
 

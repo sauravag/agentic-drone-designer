@@ -91,7 +91,8 @@ class SizingOutput(_Frozen):
     cl_loiter: Optional[Positive] = None
     # --- extensions consumed by matcher / CAD / critic ---
     assumed_ld_cruise: Positive  # L/D the sizing loop assumed; critic compares to VSPAERO
-    payload_mass_kg: Positive
+    payload_mass_kg: Positive  # the booked payload's mass (datasheet for a named model)
+    payload_name: Optional[str] = None  # the booked payload part; None in records that predate it
     dod_group: Literal[1, 2, 3]
     propulsion_type: Literal["electric", "series_hybrid"]
     airframe_topology: Literal["fixed_wing", "quadplane_vtol"]

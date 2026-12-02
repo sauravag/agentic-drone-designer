@@ -164,9 +164,9 @@ def test_payload_warnings_cover_the_power_and_mass_branches_separately(sizing_on
     fits = G1_ELECTRIC_FW.model_copy(update={"payload_power_w": bom.payload.power_w,
                                              "payload_mass_kg": bom.payload.mass_kg})
     (power_only,) = pipeline.payload_warnings(fits.model_copy(update={"payload_power_w": 1.0}), bom)
-    assert "draws" in power_only and "weighs" not in power_only
+    assert "draws" in power_only and "datasheet mass" not in power_only
     (mass_only,) = pipeline.payload_warnings(fits.model_copy(update={"payload_mass_kg": bom.payload.mass_kg / 2}), bom)
-    assert "weighs" in mass_only and "heavier" in mass_only
+    assert "datasheet mass" in mass_only and "was not used" in mass_only
 
 
 def test_warnings_flag_a_failed_sitl_test(sizing_only_run: pipeline.DesignRun) -> None:

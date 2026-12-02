@@ -161,18 +161,17 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
 
 
 def payload_warnings(req: OperationalRequirements, bom: Optional[SelectedBOM]) -> tuple[str, ...]:
-    """The sizing budgets the requested payload mass/power; the catalog snaps to the next sensor up, which
-    can be heavier or hungrier. Flag the gap so an optimistic energy budget is never silent."""
+    """Sizing books the selected part (a named model at its datasheet mass and power, Custom at the generic class
+    its mass rounds up to), so the energy budget is closed. Say so when that differs from what the designer asked."""
     if bom is None:
         return ()
     part, notes = bom.payload, []
     if part.power_w > req.payload_power_w * (1 + PAYLOAD_TOLERANCE):
-        notes.append(f"Catalog payload '{part.name}' draws {part.power_w:.0f} W but the sizing budgeted "
-                     f"{req.payload_power_w:.0f} W: endurance is optimistic. Set the payload power to "
-                     f"{part.power_w:.0f} W and re-run for a closed energy budget.")
+        notes.append(f"Catalog payload '{part.name}' draws {part.power_w:.0f} W: booked at its datasheet power, the "
+                     f"requested {req.payload_power_w:.0f} W was not used.")
     if part.mass_kg > req.payload_mass_kg * (1 + PAYLOAD_TOLERANCE):
-        notes.append(f"Catalog payload '{part.name}' weighs {part.mass_kg:.2f} kg vs the {req.payload_mass_kg:.2f} kg "
-                     "requested; the sizing used the requested mass, so the as-built aircraft is heavier.")
+        notes.append(f"Catalog payload '{part.name}' is booked at its datasheet mass {part.mass_kg:.2f} kg; the requested "
+                     f"{req.payload_mass_kg:.2f} kg was not used.")
     return tuple(notes)
 
 
