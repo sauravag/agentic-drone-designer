@@ -36,6 +36,7 @@ from src.schemas.kit_files import (
     BUILD_SHEET_FILE,
     KIT_SUBDIR,
     PARTS_CSV_FILE,
+    QUANTITIES_FILE,
     SHEET_GLOB,
     SHEETS_SUBDIR,
     sheet_file_name,
@@ -45,6 +46,7 @@ from src.tools.fabrication.foam_export import foam_sections, remove_foam_files, 
 from src.tools.fabrication.kit_dxf import LAYER_CUT_INNER, LAYER_CUT_OUTER, LAYER_ENGRAVE, add_wire, new_cut_document
 from src.tools.fabrication.kit_labels import label_layout, label_strokes
 from src.tools.aero_cad import mass_properties as mp
+from src.tools.fabrication.kit_quantities import kit_quantities, write_kit_quantities
 from src.tools.fabrication.kit_mass import GLUE_NAME, areal_density_kg_m2, kit_mass_items
 from src.tools.fabrication.nesting import MM_PER_M, Placement, kerfed_part, nest, place_kerfed
 from src.tools.fabrication.wing_box_bosses import BOSS_LABELS, PIN_BOSS_LABELS
@@ -207,6 +209,7 @@ class KitFiles:
     parts_csv: Path
     sheets: tuple[Path, ...]
     foam: tuple[Path, ...] = ()  # kit/foam STEP and profile DXF files (EPP kits only)
+    quantities: Optional[Path] = None  # kit/quantities.json: what the kit needs bought (cost estimate)
 
 
 def _to_mm(m: float) -> float:
@@ -403,11 +406,11 @@ def _write_parts_csv(kit: Kit, settings: FabricationSettings, placements: Mappin
 
 
 def remove_kit_files(out_dir: Path) -> None:
-    """Delete an earlier run's build sheet, parts list, sheet DXFs and foam files, so a failed or kit-less run leaves
-    none."""
+    """Delete an earlier run's build sheet, parts list, quantities, sheet DXFs and foam files, so a failed or kit-less
+    run leaves none."""
     kit_dir = out_dir / KIT_SUBDIR
     stale_sheets = sorted(out_dir.joinpath(*SHEETS_SUBDIR).glob(SHEET_GLOB))
-    for path in (kit_dir / BUILD_SHEET_FILE, kit_dir / PARTS_CSV_FILE, *stale_sheets):
+    for path in (kit_dir / BUILD_SHEET_FILE, kit_dir / PARTS_CSV_FILE, kit_dir / QUANTITIES_FILE, *stale_sheets):
         path.unlink(missing_ok=True)
     remove_foam_files(out_dir)
 
@@ -435,7 +438,8 @@ def _write_kit_files(kit: Kit, settings: FabricationSettings, out_dir: Path,
     build_sheet.write_text(build_sheet_text(kit, settings, placements, tuple(items.values()), electrical),
                            encoding="utf-8")
     parts_csv = _write_parts_csv(kit, settings, placements, items, kit_dir / PARTS_CSV_FILE)
-    return KitFiles(kit_dir, build_sheet, parts_csv, sheets, write_foam_files(kit.foam, out_dir))
+    quantities = write_kit_quantities(kit_quantities(kit, settings, placements), kit_dir)
+    return KitFiles(kit_dir, build_sheet, parts_csv, sheets, write_foam_files(kit.foam, out_dir), quantities)
 
 
 def _discard_partial_files(out_dir: Path) -> None:
