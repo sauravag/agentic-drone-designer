@@ -11,6 +11,7 @@ from typing import Any, Final, Optional
 from pydantic import ValidationError
 
 from src.schemas.assumptions import DesignAssumptions
+from src.schemas.avionics_catalog import PRICE_NOT_FOUND
 from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import FabricationSettings
@@ -82,12 +83,17 @@ WORST_PLANT_LABEL: Final[str] = ", worst plant"  # suffix for step rows that hol
 # BOM row label -> the avionics role whose named estimate (ruling R3) a part without a published draw counts at.
 AVIONICS_ROLES: Final[dict[str, str]] = {"Flight controller": "flight_controller", "GPS": "gps",
                                          "Airspeed sensor": "airspeed", "Power module": "power_module",
-                                         "RC receiver": "receiver"}
+                                         "RC receiver": "receiver", "Datalink (air unit)": "telemetry"}
+# BOM row label -> SelectedBOM field of the named avionics (rows follow the flight controller and companion).
+NAMED_AVIONICS_FIELDS: Final[tuple[tuple[str, str], ...]] = (
+    ("GPS", "gps"), ("Airspeed sensor", "airspeed_sensor"), ("Power module", "power_module"),
+    ("RC receiver", "rc_receiver"), ("Datalink (air unit)", "telemetry_link"))
+NO_POWER_FIGURE: Final[str] = "not published"  # a part without a draw and without a named estimate
 
 
 def estimate_power_text(role: str) -> str:
-    """The power column for a part without a published draw: its role's estimate, labelled."""
-    return f"{POWER_ESTIMATE_W[role]:g} ({ESTIMATE_LABEL})"
+    """The power column for a part without a published draw: its role's estimate, labelled (none named: says so)."""
+    return f"{POWER_ESTIMATE_W[role]:g} ({ESTIMATE_LABEL})" if role in POWER_ESTIMATE_W else NO_POWER_FIGURE
 
 
 FC_POWER_ESTIMATE_TEXT: Final[str] = estimate_power_text("flight_controller")
@@ -204,9 +210,10 @@ def bom_rows(bom: SelectedBOM) -> list[dict[str, Any]]:
          "Mass (kg)": round(qty * part.mass_kg, 3), "Power (W)": None, "Ref. price": _part_price(label, part)}
         for label, part, qty in parts if part is not None
     ]
-    rows += [_avionics_row(label, part) for label, part in
-             (("Flight controller", bom.flight_controller), ("Companion computer", bom.companion_computer))
-             if part is not None]
+    avionics: list[tuple[str, Any]] = [("Flight controller", bom.flight_controller),
+                                       ("Companion computer", bom.companion_computer),
+                                       *((label, getattr(bom, name)) for label, name in NAMED_AVIONICS_FIELDS)]
+    rows += [_avionics_row(label, part) for label, part in avionics if part is not None]
     rows.append({"Part": "Total", "Item": "", "Qty": None, "Unit mass (kg)": None,
                  "Mass (kg)": round(bom.total_hardware_mass_kg, 3), "Power (W)": None, "Ref. price": ""})
     return rows
@@ -243,7 +250,8 @@ def _avionics_row(label: str, part: Any) -> dict[str, Any]:
     # Text throughout the column (the estimate text or "25"), so Streamlit's Arrow table has one type.
     power: str = estimate_power_text(AVIONICS_ROLES[label]) if part.power_w is None else f"{part.power_w:g}"
     return {"Part": label, "Item": part.name, "Qty": 1, "Unit mass (kg)": round(part.mass_kg, 3),
-            "Mass (kg)": round(part.mass_kg, 3), "Power (W)": power, "Ref. price": part.reference_price_usd}
+            "Mass (kg)": round(part.mass_kg, 3), "Power (W)": power,
+            "Ref. price": part.reference_price_usd or PRICE_NOT_FOUND}
 
 
 def aero_rows(aero: AeroStabilityOutput) -> list[dict[str, str]]:

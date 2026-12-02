@@ -1,0 +1,144 @@
+"""The named avionics in the parts list and the design report (plan Task 7): every part with its reference price, the
+notes the earlier tasks attach, the link range against the radius and the radio horizon, the power budget, the wiring
+estimate against the routed mass, the pod as built against the pod sized, the connection table and the RC-loss
+script."""
+
+from pathlib import Path
+from typing import Final
+
+import pytest
+
+from src.agent import report
+from src.schemas.avionics_catalog import PRICE_NOT_FOUND
+from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W
+from src.schemas.components import SelectedBOM
+from src.schemas.state import CADArtifacts, FCSArtifacts, SizingOutput
+from src.tools.electrical.avionics_set import HV_BUS_NOTE
+from src.tools.electrical.links import LINK_RANGE_MARGIN, RC_LOCAL_RANGE_KM, radio_horizon_km
+from src.ui import electrical_presenters, presenters
+from tests.matched_design import matched_g1
+from tests.reference_designs import G1_ELECTRIC_FW
+
+AVIONICS_LABELS: Final[dict[str, str]] = {"GPS": "gps", "Airspeed sensor": "airspeed_sensor",
+                                          "Power module": "power_module", "RC receiver": "rc_receiver",
+                                          "Datalink (air unit)": "telemetry_link"}
+ESTIMATE_ROLES: Final[dict[str, str]] = {"GPS": "gps", "Airspeed sensor": "airspeed", "Power module": "power_module",
+                                         "RC receiver": "receiver"}
+
+
+@pytest.fixture(scope="module")
+def g1() -> tuple[SizingOutput, SelectedBOM]:
+    return matched_g1()
+
+
+def _cad(**update: object) -> CADArtifacts:
+    base = dict(oml_vsp3_path="oml.vsp3", oml_step_path="oml.step", assembly_step_path="assembly.step", x_cg_m=0.3,
+                static_margin=0.11, collision_count=0, as_built_mass_kg=4.0, ixx_kgm2=1.0, iyy_kgm2=1.0,
+                izz_kgm2=1.0, ixz_kgm2=0.0)
+    return CADArtifacts(**{**base, **update})
+
+
+def _report(tmp_path: Path, design: tuple[SizingOutput, SelectedBOM], cad: CADArtifacts | None = None,
+            fcs: FCSArtifacts | None = None) -> str:
+    sizing, bom = design
+    inputs = report.ReportInputs(run_id="r", out_dir=tmp_path, requirements=G1_ELECTRIC_FW, sizing=sizing, bom=bom,
+                                 aero=None, cad=cad, fcs=fcs, converged=True, iterations=1)
+    return report.render(inputs, report.fallback_narrative(inputs, "no LLM"))
+
+
+def _section(text: str, heading: str) -> str:
+    return text.split(f"## {heading}", 1)[1].split("\n## ", 1)[0]
+
+
+# ------------------------------------------------------------------------------------------------ parts list ---
+def test_bom_shows_named_avionics_with_prices(g1: tuple[SizingOutput, SelectedBOM]) -> None:
+    _, bom = g1
+    rows = {r["Part"]: r for r in presenters.bom_rows(bom)}
+    for label, field in AVIONICS_LABELS.items():
+        part = getattr(bom, field)
+        assert part is not None, field
+        row = rows[label]
+        assert row["Item"] == part.name and row["Qty"] == 1
+        assert row["Mass (kg)"] == pytest.approx(round(part.mass_kg, 3))
+        assert row["Ref. price"] == (part.reference_price_usd or PRICE_NOT_FOUND)
+        assert isinstance(row["Power (W)"], str)  # one column type (Arrow)
+        if part.power_w is None and label in ESTIMATE_ROLES:  # each row its own role's estimate (Task 3 M4)
+            assert row["Power (W)"] == f"{POWER_ESTIMATE_W[ESTIMATE_ROLES[label]]:g} ({ESTIMATE_LABEL})"
+    assert rows["Total"]["Mass (kg)"] == pytest.approx(round(bom.total_hardware_mass_kg, 3))
+
+
+def test_bom_without_an_airspeed_sensor_has_no_sensor_row(g1: tuple[SizingOutput, SelectedBOM]) -> None:
+    bare = g1[1].model_copy(update={"airspeed_sensor": None})
+    assert "Airspeed sensor" not in {r["Part"] for r in presenters.bom_rows(bare)}
+
+
+def test_legacy_bom_without_named_avionics_still_lists() -> None:
+    _, bom = matched_g1()
+    legacy = bom.model_copy(update={f: None for f in AVIONICS_LABELS.values()} | {"avionics_notes": ()})
+    parts = {r["Part"] for r in presenters.bom_rows(legacy)}
+    assert not parts & set(AVIONICS_LABELS) and electrical_presenters.avionics_note_lines(legacy) == []
+
+
+def test_note_lines_carry_every_selection_note(g1: tuple[SizingOutput, SelectedBOM]) -> None:
+    _, bom = g1
+    lines = electrical_presenters.avionics_note_lines(bom)
+    assert all(note in lines for note in bom.avionics_notes)
+
+
+def test_hv_bus_note_adds_the_dc_dc_and_usb_link_notes(g1: tuple[SizingOutput, SelectedBOM]) -> None:
+    _, bom = g1
+    assert bom.telemetry_link is not None
+    hv = bom.model_copy(update={"avionics_notes": (HV_BUS_NOTE.format(voltage=210.0),),
+                                "telemetry_link": bom.telemetry_link.model_copy(update={"has_serial_port": False})})
+    text = " ".join(electrical_presenters.avionics_note_lines(hv))
+    assert "DC-DC" in text and "price not found" in text
+    assert "USB/RNDIS" in text
+
+
+# ---------------------------------------------------------------------------------------------------- report ---
+def test_report_has_avionics_and_link_budget(tmp_path: Path, g1: tuple[SizingOutput, SelectedBOM]) -> None:
+    sizing, bom = g1
+    aset = sizing.avionics_set
+    assert aset is not None
+    section = _section(_report(tmp_path, g1), electrical_presenters.SECTION_ELECTRICAL)
+    req = G1_ELECTRIC_FW
+    horizon = radio_horizon_km(req.ground_antenna_height_m, req.service_ceiling_m - req.takeoff_altitude_m)
+    assert aset.telemetry.name in section and f"{aset.telemetry.rated_range_km:g} km" in section
+    assert f"{LINK_RANGE_MARGIN * req.combat_radius_km:g} km" in section  # the range the radius needs
+    assert f"{horizon:.1f} km" in section
+    assert aset.receiver.name in section and f"{RC_LOCAL_RANGE_KM:g} km" in section
+    for line in aset.power_lines():  # power budget: every part, its maximum draw
+        assert line.name in section
+    assert f"{aset.power_w:.1f} W" in section and f"{sizing.avionics_power_w:.1f} W" in section
+    assert sizing.estimated_wiring_kg is not None and f"{sizing.estimated_wiring_kg:.3f} kg" in section
+    assert "connections.csv" in section  # named even when not written (host run, ruling T5-2)
+    for note in bom.avionics_notes:
+        assert report.inline(note) in section
+
+
+def test_report_sets_routed_wiring_and_pod_against_sizing(tmp_path: Path,
+                                                          g1: tuple[SizingOutput, SelectedBOM]) -> None:
+    sizing, _ = g1
+    assert sizing.estimated_wiring_kg is not None
+    cad = _cad(connections_path=str(tmp_path / "electrical" / "connections.csv"), routed_wiring_kg=0.15,
+               fuselage_diameter_m=sizing.fuselage_diameter_m + 0.02, fuselage_length_m=sizing.fuselage_length_m)
+    section = _section(_report(tmp_path, g1, cad), electrical_presenters.SECTION_ELECTRICAL)
+    assert "0.150 kg" in section and f"{0.15 / sizing.estimated_wiring_kg:.2f}" in section
+    assert "electrical/connections.csv (from, to" in section
+    assert f"{sizing.fuselage_diameter_m * 1000:.0f} mm" in section
+    assert f"{(sizing.fuselage_diameter_m + 0.02) * 1000:.0f} mm" in section and "+20 mm" in section
+
+
+def test_report_references_the_rc_loss_script(tmp_path: Path, g1: tuple[SizingOutput, SelectedBOM]) -> None:
+    fcs = FCSArtifacts(param_path="ardupilot.param", sitl_report_path="sitl_report.json", passed=True,
+                       roll_overshoot=0.05, pitch_overshoot=0.05, roll_settling_s=1.0, pitch_settling_s=1.0,
+                       max_transition_altitude_loss_m=0.0, rc_loss_script_path="scripts/rc_loss_rtl.lua")
+    section = _section(_report(tmp_path, g1, fcs=fcs), electrical_presenters.SECTION_ELECTRICAL)
+    assert "rc_loss_rtl.lua" in section
+
+
+def test_report_without_named_avionics_has_no_electrical_section(tmp_path: Path,
+                                                                 g1: tuple[SizingOutput, SelectedBOM]) -> None:
+    sizing, bom = g1
+    legacy = (sizing.model_copy(update={"avionics_set": None, "estimated_wiring_kg": None}), bom)
+    assert f"## {electrical_presenters.SECTION_ELECTRICAL}" not in _report(tmp_path, legacy)

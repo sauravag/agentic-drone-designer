@@ -22,6 +22,7 @@ from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, RunLineage, SizingOutput
 from src.tools.fabrication.foam_assumptions import epp_estimates, hand_launch_estimates
 from src.tools.sizing.topology import hand_launch_limits, resolved_launch_method
+from src.ui import electrical_presenters as electrical
 from src.ui import presenters
 from src.viewer.build import VIEWER_FILE
 
@@ -176,6 +177,25 @@ def propulsion_section(sizing: SizingOutput) -> list[str]:
             "### Propulsion estimates\n", "\n".join(f"- {estimate}" for estimate in PROPULSION_ESTIMATES) + "\n"]
 
 
+def electrical_section(inputs: "ReportInputs") -> list[str]:
+    """The named avionics' link budget, power budget, wiring and pod, and their notes (plan Task 7); empty for a design
+    sized before named avionics."""
+    sizing, req = inputs.sizing, inputs.requirements
+    if sizing is None or sizing.avionics_set is None:
+        return []
+    aset = sizing.avionics_set
+    notes: list[str] = (electrical.avionics_note_lines(inputs.bom) if inputs.bom is not None
+                        else list(aset.budget_notes))
+    rc_loss = electrical.rc_loss_text(inputs.fcs.rc_loss_script_path if inputs.fcs else None)
+    return [f"## {electrical.SECTION_ELECTRICAL}\n", "### Link budget\n", pairs(electrical.link_budget_rows(req, aset)),
+            "### Power budget\n", table(electrical.power_budget_rows(aset, req.payload_power_w,
+                                                                    sizing.avionics_power_w)),
+            "### Wiring and pod\n", pairs([*electrical.wiring_rows(sizing, inputs.cad),
+                                           *electrical.pod_rows(sizing, inputs.cad)]),
+            "### Avionics notes\n", "\n".join(f"- {inline(note)}" for note in notes) or "_none_", "\n",
+            *([rc_loss + "\n"] if rc_loss else [])]
+
+
 def run_fabrication_settings(out_dir: Path) -> FabricationSettings:
     """The fabrication settings the run used (`fabrication.json` in its folder); the defaults, logged, when the file is
     missing or unreadable."""
@@ -291,6 +311,7 @@ def _sections(inputs: ReportInputs) -> list[str]:
     s += hand_launch_section(inputs.requirements)
     if inputs.bom:
         s += ["## Bill of materials\n", table(presenters.bom_rows(inputs.bom))]
+    s += electrical_section(inputs)
     if inputs.aero and inputs.sizing:
         s += ["## Aerodynamics and stability (VSPAERO)\n", table(presenters.aero_rows(inputs.aero))]
         s += [f"### {SECTION_POLAR}\n", table(polar_rows(inputs.aero, inputs.sizing))]

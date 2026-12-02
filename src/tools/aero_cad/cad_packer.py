@@ -108,6 +108,7 @@ class PackingResult:
     kit_items: tuple[mp.MassItem, ...] = ()  # the kit's own mass items (empty without a kit); exports reuse them
     settings: FabricationSettings = DEFAULT_FABRICATION  # what the kit was built with (its export uses them too)
     wiring: tuple[WireRun, ...] = ()  # the routed runs booked in `mass_items` (none: the estimate stays booked)
+    pod_m: Optional[tuple[float, float]] = None  # the packed layout's pod (diameter, length): what is built
 
     @property
     def interference_count(self) -> int:
@@ -560,7 +561,7 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
         shell_areal_density_kg_m2=final.shell_areal_density_kg_m2, oml=oml, structure=final.structure,
         propeller=layout.propeller, gear=gear, clearance=clearance,
         kit=_noted_kit(final.kit, clearance), kit_warning=final.kit_warning, mass_items=mass_items, settings=settings,
-        kit_items=final.kit_items, wiring=runs,
+        kit_items=final.kit_items, wiring=runs, pod_m=(layout.fuselage_diameter_m, layout.fuselage_length_m),
     )
     if not result.is_balanced:
         logger.warning("packing unbalanced: SM %.3f (band %.2f-%.2f), %d collisions, %d skin interferences",
@@ -652,6 +653,8 @@ def export_artifacts(result: PackingResult, oml_vsp3: Path, oml_step: Path, out_
         prop_strike=result.clearance.strike_description, needs_folding_prop=result.clearance.needs_folding_prop,
         connections_path=str(connections) if connections else None,
         routed_wiring_kg=sum(r.mass_kg for r in result.wiring) if result.wiring else None,
+        fuselage_diameter_m=result.pod_m[0] if result.pod_m else None,
+        fuselage_length_m=result.pod_m[1] if result.pod_m else None,
     )
 
 

@@ -1,0 +1,134 @@
+"""Display rows for the named avionics and the electrical system (plan Task 7), shared by the design report and the web
+form: the selection notes, the link budget (rated range against the radius and the radio horizon), the power budget,
+the wiring estimate against the routed mass, and the pod as built against the pod sized.
+
+Pure functions of the saved records (no Streamlit, no catalogue lookups), so a saved run re-renders identically.
+"""
+
+from pathlib import Path
+from typing import Any, Final, Optional
+
+from src.schemas.avionics_set import ESTIMATE_LABEL, AvionicsSet
+from src.schemas.components import SelectedBOM
+from src.schemas.electrical_files import CONNECTIONS_FILE, ELECTRICAL_SUBDIR
+from src.schemas.requirements import OperationalRequirements
+from src.schemas.state import CADArtifacts, SizingOutput
+from src.tools.electrical.avionics_set import HV_BUS_NOTE, OVER_CURRENT_NOTE
+from src.tools.electrical.links import LINK_RANGE_MARGIN, RC_LOCAL_RANGE_KM, radio_horizon_km
+
+SECTION_ELECTRICAL: Final[str] = "Avionics and electrical"
+M_TO_MM: Final[float] = 1000.0
+CONNECTIONS_REF: Final[str] = f"{ELECTRICAL_SUBDIR}/{CONNECTIONS_FILE}"
+# Ruling T5-5: above every module's voltage the avionics take a builder-supplied DC-DC from the battery node.
+DC_DC_LINE: Final[str] = ("DC-DC converter from the pack to an LV avionics bus: builder supplies, price not found; the "
+                          "power module senses only that LV bus (ruling T5-5)")
+# Ruling T5-12: no catalogue module carries the battery current, so a builder-supplied sensor takes the battery lead.
+CURRENT_SENSOR_LINE: Final[str] = ("builder-supplied current sensor in the battery lead (price not found); the power "
+                                   "module stays for voltage sensing and the avionics supply only (ruling T5-12)")
+USB_LINK_LINE: Final[str] = ("{name} has no serial port: MAVLink runs over USB/RNDIS (bridge it through the companion "
+                             "computer or the radio's MAVLink bridge)")
+NO_CONNECTIONS_TEXT: Final[str] = (f"{CONNECTIONS_REF} is written by the CAD packing stage; not written on this run "
+                                   "(no aero/CAD toolchain, ruling T5-2)")
+NOT_ROUTED_TEXT: Final[str] = "not routed (no CAD packing on this run)"
+
+
+def _template_head(template: str) -> str:
+    """The fixed text before a note template's first placeholder (what identifies the note)."""
+    return template.split("{", 1)[0]
+
+
+def avionics_note_lines(bom: SelectedBOM) -> list[str]:
+    """The BOM's selection and estimate notes, then what each implies for the build: the DC-DC on a pack above every
+    module's voltage, the builder-supplied current sensor, a datalink without a serial port. Empty for a legacy BOM."""
+    notes: list[str] = list(bom.avionics_notes)
+    if any(note.startswith(_template_head(HV_BUS_NOTE)) for note in notes):
+        notes.append(DC_DC_LINE)
+    if any(note.startswith(_template_head(OVER_CURRENT_NOTE)) for note in notes):
+        notes.append(CURRENT_SENSOR_LINE)
+    if bom.telemetry_link is not None and not bom.telemetry_link.has_serial_port:
+        notes.append(USB_LINK_LINE.format(name=bom.telemetry_link.name))
+    return notes
+
+
+def _ground_unit_text(aset: AvionicsSet) -> str:
+    link = aset.telemetry
+    name: str = link.ground_unit_name or "not named by the vendor"
+    mass: str = f"{link.ground_mass_kg:g} kg" if link.ground_mass_kg is not None else "mass not documented"
+    return f"{name} ({mass}; on the ground, not in the aircraft mass)"
+
+
+def link_budget_rows(req: OperationalRequirements, aset: AvionicsSet) -> list[tuple[str, str]]:
+    """The datalink's rated range against the range the radius needs and the radio horizon, and the RC receiver's
+    local zone (spec 7.2)."""
+    link, receiver = aset.telemetry, aset.receiver
+    aircraft_m: float = req.service_ceiling_m - req.takeoff_altitude_m
+    horizon: float = radio_horizon_km(req.ground_antenna_height_m, aircraft_m)
+    inferred: str = " (inferred: see the notes)" if link.range_inferred else ""
+    rc_range: str = (f"{receiver.rated_range_km:g} km rated" if receiver.rated_range_km is not None
+                     else "no vendor range figure")
+    return [
+        ("Datalink (air unit)", f"{link.name} ({link.band})"),
+        ("Datalink ground unit", _ground_unit_text(aset)),
+        ("Rated range", f"{link.rated_range_km:g} km{inferred}"),
+        ("Range needed", f"{LINK_RANGE_MARGIN * req.combat_radius_km:g} km ({LINK_RANGE_MARGIN:g} x the "
+                         f"{req.combat_radius_km:g} km combat radius)"),
+        ("Radio horizon", f"{horizon:.1f} km (ground antenna {req.ground_antenna_height_m:g} m, aircraft "
+                          f"{aircraft_m:g} m above the ground station)"),
+        ("RC receiver", f"{receiver.name} ({receiver.protocol}): covers the {RC_LOCAL_RANGE_KM:g} km take-off and "
+                        f"landing zone, {rc_range}; beyond it the aircraft flies on the datalink"),
+    ]
+
+
+def power_budget_rows(aset: AvionicsSet, payload_power_w: float, energy_power_w: float) -> list[dict[str, Any]]:
+    """Each part's maximum draw (electrical sizing) and the draw mission energy books (typical datalink draw where
+    published, ruling T3-9), estimates labelled (ruling R3); then the avionics, payload and hotel totals."""
+    typical = {line.role: line.power_w for line in aset.power_lines(typical=True)}
+    rows: list[dict[str, Any]] = [
+        {"Part": line.role.replace("_", " "), "Item": line.name, "Max (W)": f"{line.power_w:g}",
+         "Energy (W)": f"{typical[line.role]:g}", "Basis": ESTIMATE_LABEL if line.is_estimate else "published"}
+        for line in aset.power_lines()]
+    totals: tuple[tuple[str, float, float], ...] = (
+        ("Avionics total", aset.power_w, energy_power_w), ("Payload", payload_power_w, payload_power_w),
+        ("Hotel total", aset.power_w + payload_power_w, energy_power_w + payload_power_w))
+    rows += [{"Part": label, "Item": "", "Max (W)": f"{peak:.1f} W", "Energy (W)": f"{energy:.1f} W", "Basis": ""}
+             for label, peak, energy in totals]
+    return rows
+
+
+def wiring_rows(sizing: SizingOutput, cad: Optional[CADArtifacts]) -> list[tuple[str, str]]:
+    """Sizing's geometric wiring estimate against the packer's routed wiring (ruling A2), and the connection table."""
+    estimate: Optional[float] = sizing.estimated_wiring_kg
+    routed: Optional[float] = cad.routed_wiring_kg if cad else None
+    rows: list[tuple[str, str]] = [("Wiring (sizing estimate)", "-" if estimate is None else f"{estimate:.3f} kg")]
+    if routed is None:
+        rows.append(("Wiring (routed)", NOT_ROUTED_TEXT))
+    else:
+        ratio: str = f" ({routed / estimate:.2f} x the estimate)" if estimate else ""
+        rows.append(("Wiring (routed)", f"{routed:.3f} kg{ratio}; the as-built mass books the routed runs"))
+    written: bool = cad is not None and cad.connections_path is not None
+    rows.append(("Connection table", f"{CONNECTIONS_REF} (from, to, voltage, current, gauge, length, connector)"
+                 if written else NO_CONNECTIONS_TEXT))
+    return rows
+
+
+def pod_rows(sizing: SizingOutput, cad: Optional[CADArtifacts]) -> list[tuple[str, str]]:
+    """The pod sizing booked against the pod that is built (ruling T4-4): the packed layout widens it for the parts
+    and the laser-cut kit; the as-built mass and the OML aerodynamics book the built pod."""
+    sized: str = f"{sizing.fuselage_diameter_m * M_TO_MM:.0f} mm x {sizing.fuselage_length_m:.3f} m"
+    rows: list[tuple[str, str]] = [("Pod, sized (D x L)", sized)]
+    if cad is None or cad.fuselage_diameter_m is None or cad.fuselage_length_m is None:
+        return rows
+    delta_d: float = (cad.fuselage_diameter_m - sizing.fuselage_diameter_m) * M_TO_MM
+    delta_l: float = (cad.fuselage_length_m - sizing.fuselage_length_m) * M_TO_MM
+    built: str = (f"{cad.fuselage_diameter_m * M_TO_MM:.0f} mm x {cad.fuselage_length_m:.3f} m "
+                  f"({delta_d:+.0f} mm diameter, {delta_l:+.0f} mm length); the as-built mass and the aerodynamics "
+                  "book this pod")
+    return [*rows, ("Pod, as built (D x L)", built)]
+
+
+def rc_loss_text(script_path: Optional[str]) -> Optional[str]:
+    """Where the RC-loss script is (copy to APM/scripts on the SD card), when the flight-control stage wrote one."""
+    if script_path is None:
+        return None
+    return (f"RC-loss script: `{Path(script_path).name}` (copy to APM/scripts on the SD card; SCR_ENABLE 1): RTL / "
+            "QRTL on RC loss in the stick-flown modes; AUTO, GUIDED and LOITER continue on the datalink")

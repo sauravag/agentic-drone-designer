@@ -32,6 +32,7 @@ from src.schemas.assumptions import DesignAssumptions  # noqa: E402
 from src.schemas.fabrication import FabricationSettings  # noqa: E402
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec  # noqa: E402
 from src.ui import agent_service, chat_panel, design_archive, design_loop, presenters, viewer_panel  # noqa: E402
+from src.ui import electrical_presenters  # noqa: E402
 from src.ui.agent_service import AgentRunView  # noqa: E402
 from src.ui.assumptions_panel import current_assumptions, render_assumptions_panel  # noqa: E402
 from src.ui.examples import EXAMPLE_MISSIONS  # noqa: E402
@@ -329,6 +330,24 @@ def _table(rows: list[tuple[str, str]]) -> None:
     st.dataframe([{"Quantity": k, "Value": v} for k, v in rows], hide_index=True, width="stretch")
 
 
+def _electrical_panel(view: AgentRunView) -> None:
+    """The named avionics' notes, link budget, power budget, wiring and pod (as in the report's electrical section)."""
+    aset = view.sizing.avionics_set if view.sizing else None
+    if view.bom is None or aset is None or view.requirements is None or view.sizing is None:
+        return
+    notes = electrical_presenters.avionics_note_lines(view.bom)
+    if notes:
+        st.markdown("**Avionics notes**\n" + "\n".join(f"- {note}" for note in notes))
+    st.subheader("Link budget")
+    _table(electrical_presenters.link_budget_rows(view.requirements, aset))
+    st.subheader("Power budget")
+    st.dataframe(electrical_presenters.power_budget_rows(aset, view.requirements.payload_power_w,
+                                                         view.sizing.avionics_power_w), hide_index=True,
+                 width="stretch")
+    _table([*electrical_presenters.wiring_rows(view.sizing, view.cad),
+            *electrical_presenters.pod_rows(view.sizing, view.cad)])
+
+
 def _design_tabs(view: AgentRunView, sizing_tab: Any, parts_tab: Any, aero_tab: Any, viewer_tab: Any,
                   fcs_tab: Any) -> None:
     with sizing_tab:
@@ -341,6 +360,7 @@ def _design_tabs(view: AgentRunView, sizing_tab: Any, parts_tab: Any, aero_tab: 
         else:
             st.dataframe(presenters.bom_rows(view.bom), hide_index=True, width="stretch")
             st.caption("Catalog parts are representative; verify against manufacturer datasheets.")
+            _electrical_panel(view)
     with aero_tab:
         if view.aero is None or view.cad is None:
             st.info("OpenVSP aerodynamics and CAD were not run for this design.")

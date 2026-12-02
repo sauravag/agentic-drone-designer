@@ -208,6 +208,10 @@ class CADArtifacts(_Frozen):
     # records saved before them and for designs without named avionics or a matched set.
     connections_path: Optional[str] = None
     routed_wiring_kg: Optional[NonNegative] = None
+    # The pod as built (the packed layout's; the kit may grow it past sizing's analytic pod, ruling T4-4): the as-built
+    # mass and the OML aerodynamics book it, sizing books its own. None in records saved before it.
+    fuselage_diameter_m: Optional[Positive] = None
+    fuselage_length_m: Optional[Positive] = None
     # Cruise-propeller hub of the packed layout (structural axes). None in records saved before it existed: those are
     # all nose tractors with the hub at the origin.
     propeller_x_m: Optional[Finite] = None

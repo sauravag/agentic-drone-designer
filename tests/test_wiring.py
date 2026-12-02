@@ -284,6 +284,15 @@ def test_csv_written_without_a_kit(packed: dict[str, cad_packer.PackingResult], 
     assert art.routed_wiring_kg == pytest.approx(sum(r.mass_kg for r in result.wiring))
 
 
+def test_artifacts_carry_the_pod_as_built(wired: dict[str, Design], packed: dict[str, cad_packer.PackingResult],
+                                          tmp_path: Path) -> None:
+    """Ruling T4-4: the report sets the pod that is built against the one sizing booked."""
+    art = cad_packer.export_artifacts(packed["g1"], tmp_path / "oml.vsp3", tmp_path / "oml.step", tmp_path)
+    layout = _layout(wired["g1"])
+    assert (art.fuselage_diameter_m, art.fuselage_length_m) == pytest.approx(
+        (layout.fuselage_diameter_m, layout.fuselage_length_m))
+
+
 def test_build_sheet_electrical_section_with_kit(wired: dict[str, Design], tmp_path: Path) -> None:
     sizing, bom = wired[KIT_CASE]
 
