@@ -244,10 +244,13 @@ def _solve_battery_and_tray(battery: PlacedComponent, tray: PlacedComponent, obs
 def _load_oml(oml_step: Path) -> bd.Shape:
     if not oml_step.is_file():
         raise FileNotFoundError(f"OML STEP not found: {oml_step}")
-    oml: bd.Shape = bd.import_step(str(oml_step)).scale(STEP_IMPORT_TO_M)
-    if not oml.solids():
+    imported: bd.Shape = bd.import_step(str(oml_step)).scale(STEP_IMPORT_TO_M)
+    solids = imported.solids()
+    if not solids:
         raise CADPackingError(f"OML STEP {oml_step} has no solid: the surface is not watertight")
-    return oml
+    # Solids only: OpenVSP's trimmed STEP also carries wire-edge compounds, and a boolean against the whole compound
+    # returns the probe itself (every part would look inside the OML: interference and containment checks break).
+    return solids[0] if len(solids) == 1 else bd.Compound(solids)
 
 
 def sized_airframe_mass_kg(sizing: SizingOutput) -> float:
