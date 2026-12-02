@@ -1,6 +1,5 @@
 """The researched avionics catalogue (spec 7.1): named GPS, airspeed, power-module, receiver and datalink rows."""
 
-import re
 import sqlite3
 from pathlib import Path
 
@@ -8,7 +7,6 @@ import pytest
 
 from src.schemas.avionics_catalog import (
     AIRSPEED_SENSORS,
-    AVIONICS_RESEARCH_DATE,
     GPS_UNITS,
     POWER_MODULES,
     PRICE_NOT_FOUND,
@@ -16,7 +14,8 @@ from src.schemas.avionics_catalog import (
     TELEMETRY_LINKS,
 )
 from src.schemas.components import AirspeedSensor, GpsUnit, PowerModule, RcReceiver, TelemetryLink
-from src.schemas.payload_catalog import NOT_PUBLIC, QUOTE_ONLY
+from src.schemas.payload_catalog import QUOTE_ONLY
+from src.tools.cost.price_list import default_price_list, reference_text
 from src.tools.database.matcher import load_catalog, part_by_name
 from src.tools.database.seed_data import CATALOG_TABLES, CATALOG_VERSION, catalog_rows, catalog_version, seed_database
 
@@ -42,7 +41,6 @@ BATT_MONITOR = {"ARK PAB power module": 21, "Holybro PM06 V2-14S power module": 
                 "CSKY GaN DroneCAN PMU (4S-14S)": 8}
 CRSF_BIT = 9
 MAVLINK2 = 2
-DATED_PRICE = re.compile(rf"{AVIONICS_RESEARCH_DATE}\)$")
 
 
 def _rows(table: str) -> list:
@@ -113,12 +111,15 @@ def test_blusdr_and_doodle_labs_links_are_catalogued() -> None:
     assert any(n.startswith("DTC BluSDR") for n in names)
 
 
-def test_prices_are_dated_or_marked() -> None:
+def test_prices_come_from_the_price_list_or_are_marked() -> None:
+    prices = default_price_list()
     for table in TABLES:
         for row in _rows(table):
-            price = row.reference_price_usd
-            assert price, (table, row.name)
-            assert price in (PRICE_NOT_FOUND, QUOTE_ONLY, NOT_PUBLIC) or DATED_PRICE.search(price), (row.name, price)
+            text = reference_text(prices, row.name)
+            if text is None:
+                assert row.reference_price_usd in (PRICE_NOT_FOUND, QUOTE_ONLY), (table, row.name)
+            else:
+                assert row.reference_price_usd == text, (table, row.name)
 
 
 def test_ardupilot_values_are_known_params() -> None:

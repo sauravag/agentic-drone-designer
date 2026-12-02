@@ -26,7 +26,8 @@ from src.schemas.price_list import (
     price_columns,
 )
 
-__all__ = ["DEFAULT_PRICE_DIR", "PRICE_FILES", "PriceList", "PriceListError", "default_price_list", "load_price_list"]
+__all__ = ["DEFAULT_PRICE_DIR", "PRICE_FILES", "PriceList", "PriceListError", "bundle_reference_text",
+           "default_price_list", "load_price_list", "reference_text"]
 
 CSV_ENCODING: Final[str] = "utf-8-sig"  # strips a spreadsheet's BOM
 VALUE_ERROR_PREFIX: Final[str] = "Value error, "
@@ -154,3 +155,40 @@ def load_price_list(price_dir: Path) -> PriceList:
 def default_price_list() -> PriceList:
     """The repo's researched price list; `DEFAULT_PRICE_DIR` is read at call time so tests can monkeypatch it."""
     return load_price_list(DEFAULT_PRICE_DIR)
+
+
+RANGE_SEPARATOR: Final[str] = "–"  # en dash, as in the catalogue's earlier price text
+
+
+def _money(value: float) -> str:
+    return f"${value:,.2f}"
+
+
+def _span_text(low: float, high: float, source: str, retrieved: dt.date) -> str:
+    """'$267.59 (RobotShop, retrieved 2026-12-02)' or '$450.00–$546.00 (2 retailers, retrieved 2026-12-02)'."""
+    figure = _money(low) if low == high else f"{_money(low)}{RANGE_SEPARATOR}{_money(high)}"
+    return f"{figure} ({source}, retrieved {retrieved.isoformat()})"
+
+
+def reference_text(prices: PriceList, item_key: str) -> Optional[str]:
+    """Display text for a named product's exact price row(s); None when the list has no exact row (the caller keeps
+    its quote-only / not-found marker: a figure is never invented). Several retailers give their min-max."""
+    rows = prices.exact(item_key)
+    if not rows:
+        return None
+    vendors = {r.vendor for r in rows}
+    source = next(iter(vendors)) if len(vendors) == 1 else f"{len(vendors)} retailers"
+    unit_prices = [r.unit_price_usd for r in rows]
+    return _span_text(min(unit_prices), max(unit_prices), source, min(r.retrieved for r in rows))
+
+
+def bundle_reference_text(prices: PriceList, item_keys: tuple[str, ...]) -> Optional[str]:
+    """Display text for a bundle: the components' summed range. None unless every component has an exact row (a
+    partial sum would understate the bundle)."""
+    parts = [prices.exact(key) for key in item_keys]
+    if not parts or not all(parts):
+        return None
+    low = sum(min(r.unit_price_usd for r in rows) for rows in parts)
+    high = sum(max(r.unit_price_usd for r in rows) for rows in parts)
+    retrieved = min(r.retrieved for rows in parts for r in rows)
+    return _span_text(low, high, f"{len(item_keys)} listed parts", retrieved)

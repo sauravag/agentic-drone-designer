@@ -36,6 +36,8 @@ KIT_DECIMALS: Final[int] = 6  # micron: the CAD kernel differs from the 12th dig
 # re-baseline). The EPP wing fields (2026-11-26) are left out: every golden design is built-up and hand-free.
 NEW_SIZING_KEYS: Final[frozenset[str]] = frozenset({
     "wing_material", "hand_launch_throw_speed_ms", "epp_panel_density_kg_m3", "epp_block_density_kg_m3"})
+# Price text is display only (catalogue `reference_price_usd` is filled from data/prices): never part of a snapshot.
+DISPLAY_ONLY_KEYS: Final[frozenset[str]] = frozenset({"reference_price_usd"})
 SIZING_CASES: Final[tuple[str, ...]] = ("g1", "g2", "g3")
 DESIGN_CASES: Final[tuple[str, ...]] = ("g1", "g2")  # the cases with a saved flight-control design
 KIT_CASES: Final[tuple[str, ...]] = ("g1_kit",)  # kit-only snapshots of designs outside the reference set
@@ -94,12 +96,27 @@ def layout_view(layout: AircraftLayout) -> dict[str, Any]:
     return view
 
 
+def strip_display_only(obj: Any) -> Any:
+    """`obj` (JSON types) without the `DISPLAY_ONLY_KEYS`, at every depth; returns new containers."""
+    if isinstance(obj, dict):
+        return {k: strip_display_only(v) for k, v in obj.items() if k not in DISPLAY_ONLY_KEYS}
+    if isinstance(obj, list):
+        return [strip_display_only(v) for v in obj]
+    return obj
+
+
+def stored_snapshot(text: str) -> str:
+    """A stored snapshot re-read without its display-only keys (the stored files predate the price list)."""
+    return json.dumps(strip_display_only(json.loads(text)), sort_keys=True, indent=1)
+
+
 def _sizing(case: str) -> Any:
     return size_aircraft(CASES[case])
 
 
 def _sizing_text(case: str) -> str:
-    return canonical(_sizing(case).model_dump(mode="json", exclude=NEW_SIZING_KEYS), digits=SNAPSHOT_DIGITS)
+    dump = _sizing(case).model_dump(mode="json", exclude=NEW_SIZING_KEYS)
+    return canonical(strip_display_only(dump), digits=SNAPSHOT_DIGITS)
 
 
 def _layout_text(case: str) -> str:
