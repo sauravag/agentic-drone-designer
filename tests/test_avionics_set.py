@@ -16,7 +16,9 @@ from src.schemas.state import SizingOutput
 from src.tools.electrical.avionics_set import (PITOT_TUBE_ESTIMATE_KG, PITOT_TUBING_ESTIMATE_KG, PowerModuleError,
                                                airspeed_allowance_kg, matched_bus, select_airspeed, select_avionics,
                                                select_power_module)
-from src.tools.electrical.wiring_estimate import (WiringError, WiringGeometry, estimated_wiring_kg, gauge_for)
+from src.tools.electrical.ampacity import GAUGE_BY_AWG, WiringError
+from src.tools.electrical.run_set import Load, route_path, size_run
+from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_wiring_kg
 from src.tools.database.seed_data import catalog_rows
 from src.tools.sizing.mission_profile import hotel_power_w
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
@@ -152,9 +154,10 @@ def test_wiring_estimate_grows_with_runs_and_current(g1: SizingOutput) -> None:
     short = estimated_wiring_kg(_geometry(), match, aset)
     assert estimated_wiring_kg(_geometry(fuselage_length_m=2.0, cruise_run_m=1.0), match, aset) > short
     assert estimated_wiring_kg(_geometry(semi_span_m=2.0), match, aset) > short
-    assert gauge_for(100.0).mass_kg_per_m > gauge_for(10.0).mass_kg_per_m
+    assert GAUGE_BY_AWG[4].mass_kg_per_m > GAUGE_BY_AWG[16].mass_kg_per_m
+    huge = Load("battery", "cruise_motor", "power", 25.2, 25.2, 10_000.0, 10_000.0, 2, "class")
     with pytest.raises(WiringError, match="10000 A"):
-        gauge_for(10_000.0)
+        size_run(huge, route_path((0.0, 0.0, 0.0), (1.0, 0.0, 0.0)))
 
 
 # ---------------------------------------------------------------------------------------------- BOM (by name) ---
@@ -389,16 +392,20 @@ def test_the_li_ion_option_closes_with_a_current_note_on_the_settled_set() -> No
     assert module == _module("CSKY")  # the highest-rated module (voltage and current)
 
 
-def test_peak_needs_a_flown_point() -> None:
-    from src.tools.electrical.avionics_set import _peak_propulsion_w
+def test_bus_current_needs_an_operating_point() -> None:
+    # Final review M5: the module and the battery lead share `battery_points`; a set with only a transient point
+    # falls back to that peak (as the battery lead always did), and a set with no point at all is refused.
+    from src.tools.electrical.avionics_set import battery_points
     from src.tools.sizing.errors import SizingDivergenceError
     from src.schemas.propulsion import OperatingPoint
     only_peak = OperatingPoint(flight_point="Hover_Peak", propulsor="lift", rpm=3000.0, current_a=10.0,
                                throttle=0.5, prop_efficiency=0.6, motor_efficiency=0.8, tip_mach=0.3,
                                electrical_power_w=500.0, sagged=False)
     match = PropulsionMatch.model_construct(cell_name="c", series=4, operating_points=(only_peak,))
+    assert battery_points(match, 0.0, 4) == ((2000.0, True),)
+    empty = PropulsionMatch.model_construct(cell_name="c", series=4, operating_points=())
     with pytest.raises(SizingDivergenceError, match="no operating points"):
-        _peak_propulsion_w(match, 4)
+        battery_points(empty, 0.0, 4)
 
 
 def test_airspeed_allowance_is_keyed_on_the_structured_field() -> None:

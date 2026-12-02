@@ -3,6 +3,9 @@ protocol, battery monitor and the RC / datalink failsafe. Every name is in tests
 
 Port map (the same on the Cube Orange+ and the ARK PAB / ARKV6X, whose ports follow the Cube/Pixhawk numbering):
 SERIAL1 = TELEM1 (datalink), SERIAL3 = GPS1 (only for a serial GPS), SERIAL4 = GPS2 (UART used for a CRSF receiver).
+Battery monitor (ruling F-2): the module's interface matches the controller's power port (avionics_catalog
+FC_POWER_INTERFACES): an analog module on the Cube's POWER1 takes BATT_VOLT_MULT / BATT_AMP_PERVLT; an I2C module on the
+ARK carrier's POWER1 takes BATT_I2C_BUS (ARK_POWER1_I2C_BUS); a DroneCAN module enables the CAN driver.
 
 Datalink: a radio with a serial port is wired to TELEM1 (SERIAL1_PROTOCOL = the catalogue's MAVLink protocol). The DTC
 BluSDR-6 has no serial port (two USB ports carrying RNDIS Ethernet, docs/research/2026-12-01-avionics-parts.md), so no
@@ -28,8 +31,10 @@ https://ardupilot.org/plane/docs/apms-failsafe-function.html):
 
 from typing import Final, Optional
 
-from src.schemas.avionics_catalog import (ARSPD_TYPE_DRONECAN, BATT_MONITOR_ANALOG_VI, BATT_MONITOR_DRONECAN,
-                                          GPS_TYPE_DRONECAN, RC_PROTOCOLS_BIT_CRSF)
+from src.schemas.avionics_catalog import (ARK_POWER1_I2C_BUS, ARSPD_TYPE_DRONECAN, BATT_MONITOR_ANALOG_VI,
+                                          BATT_MONITOR_DRONECAN, FC_POWER_INTERFACES, GPS_TYPE_DRONECAN,
+                                          RC_PROTOCOLS_BIT_CRSF)
+from src.schemas.requirements import ARK_JETSON_PAB, CUBE_ORANGE_PLUS
 from src.schemas.avionics_set import AvionicsSet
 from src.tools.electrical.rc_loss_script import DEBOUNCE_MS, SCRIPT_FILE
 
@@ -92,17 +97,27 @@ def airspeed_params(avionics: AvionicsSet) -> ParamSet:
     return {"ARSPD_TYPE": avionics.airspeed.ardupilot_arspd_type, "ARSPD_USE": 1}
 
 
+def _builder_monitor(avionics: AvionicsSet) -> int:
+    """With builder-supplied sensing: analog voltage and current where the controller has an analog power port, else
+    DroneCAN (the ARK carrier's ports are I2C/CAN only, ruling F-2)."""
+    ports = FC_POWER_INTERFACES.get(avionics.flight_controller_id or CUBE_ORANGE_PLUS, ("analog",))
+    return BATT_MONITOR_ANALOG_VI if "analog" in ports else BATT_MONITOR_DRONECAN
+
+
 def battery_monitor_params(avionics: AvionicsSet) -> ParamSet:
-    """BATT_MONITOR and its scaling from the power module. With builder-supplied sensing only the closest honest
-    setting is written (analog voltage and current, no scale): the builder sets BATT_VOLT_MULT / BATT_AMP_PERVLT."""
+    """BATT_MONITOR and its scaling from the power module: analog modules their divider (BATT_VOLT_MULT /
+    BATT_AMP_PERVLT), an I2C module on the ARK carrier its POWER1 bus (BATT_I2C_BUS). With builder-supplied sensing
+    only the closest honest setting is written (no scale): the builder sets the scaling."""
     if avionics.builder_supplied_sensing:
-        return {"BATT_MONITOR": BATT_MONITOR_ANALOG_VI}
+        return {"BATT_MONITOR": _builder_monitor(avionics)}
     module = avionics.power_module
     params: ParamSet = {"BATT_MONITOR": module.batt_monitor}
     if module.volt_mult is not None:
         params["BATT_VOLT_MULT"] = module.volt_mult
     if module.amp_per_volt is not None:
         params["BATT_AMP_PERVLT"] = module.amp_per_volt
+    if module.interface == "i2c" and avionics.flight_controller_id == ARK_JETSON_PAB:
+        params["BATT_I2C_BUS"] = ARK_POWER1_I2C_BUS
     return params
 
 
@@ -139,12 +154,13 @@ def avionics_params(avionics: Optional[AvionicsSet]) -> ParamSet:
 def avionics_comments(avionics: Optional[AvionicsSet]) -> tuple[str, ...]:
     """What the builder configures that no parameter can say (header lines of the parameter file)."""
     if avionics is None:
-        return ()
+        return RC_LOSS_DISCLOSURE  # the failsafe set is written for a legacy record too (final review M1)
     notes: list[str] = []
     if avionics.builder_supplied_sensing:
-        notes.append("BATT_MONITOR 4 is the closest setting: no catalogue power module senses this pack; the builder "
-                     "supplies the voltage/current sensing and must set BATT_VOLT_MULT and BATT_AMP_PERVLT from "
-                     "its datasheet before flight (the battery failsafes read these values)")
+        notes.append(f"BATT_MONITOR {_builder_monitor(avionics)} is the closest setting: no catalogue power module "
+                     "senses this pack; the builder supplies the voltage/current sensing and must set its scaling "
+                     "(BATT_VOLT_MULT and BATT_AMP_PERVLT for an analog sensor) from its datasheet before flight (the "
+                     "battery failsafes read these values)")
     if not avionics.telemetry.has_serial_port:
         notes.append(f"{avionics.telemetry.name} has no serial port: MAVLink runs over USB/RNDIS (bridge it through "
                      f"the companion computer or the radio's MAVLink bridge); no SERIAL{TELEMETRY_SERIAL}_PROTOCOL "

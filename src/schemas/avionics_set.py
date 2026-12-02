@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.schemas.components import (AirspeedSensor, CompanionComputer, FlightController, GpsUnit, PowerModule,
                                     RcReceiver, TelemetryLink)
+from src.schemas.requirements import FlightControllerId
 
 ESTIMATE_LABEL: Final[str] = "estimate — vendor gives no figure"
 # Ruling R3 (GPS, receiver, airspeed, power module) plus a flight controller without a published draw (ruling T3-4):
@@ -38,6 +39,9 @@ class AvionicsSet(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     flight_controller: FlightController
+    # Which controller stack (its power ports decide the module's interface and port, ruling F-2); None on a record
+    # saved before the field.
+    flight_controller_id: Optional[FlightControllerId] = None
     companion_computer: Optional[CompanionComputer] = None
     gps: GpsUnit
     airspeed: Optional[AirspeedSensor] = None

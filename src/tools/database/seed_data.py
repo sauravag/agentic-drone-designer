@@ -36,7 +36,8 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 # 7: researched avionics tables (gps_units, airspeed_sensors, power_modules, rc_receivers, telemetry_links).
 # 8: airspeed_sensors.mass_covers, telemetry_links.typical_power_w (Task 3 fix round 2).
 # 9: telemetry_links.has_serial_port (Task 6 fix round 1: the DTC BluSDR-6 has no serial port).
-CATALOG_VERSION: Final[int] = 9
+# 10: supply_min_v/supply_max_v on telemetry_links and payloads (ruling F-1), power_modules.interface (ruling F-2).
+CATALOG_VERSION: Final[int] = 10
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,

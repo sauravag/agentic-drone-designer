@@ -3,6 +3,7 @@ catalogue rows (`catalog_rows("telemetry_links")`, `catalog_rows("rc_receivers")
 import math
 from typing import Final, Iterable, TypeVar
 
+from src.schemas.avionics_catalog import RC_PROTOCOLS_BIT_CRSF
 from src.schemas.components import RcReceiver, TelemetryLink
 from src.schemas.requirements import (ARK_JETSON_PAB, CUBE_ORANGE_PLUS, GROUND_ANTENNA_MAX_M,
                                       GROUND_ANTENNA_MIN_M, OperationalRequirements)
@@ -13,7 +14,6 @@ RC_LOCAL_RANGE_KM: Final[float] = 2.0  # take-off and landing zone the RC receiv
 HORIZON_KM_PER_SQRT_M: Final[float] = 4.12  # 4/3-earth radio horizon, d_km = 4.12 x (sqrt(h_gnd) + sqrt(h_air))
 GROUND_ANTENNA_BOUNDS_M: Final[tuple[float, float]] = (GROUND_ANTENNA_MIN_M, GROUND_ANTENNA_MAX_M)
 _Part = TypeVar("_Part", TelemetryLink, RcReceiver)
-RC_PROTOCOLS_BIT_CRSF: Final[int] = 9  # RC_PROTOCOLS bit of CRSF (ELRS receivers talk it)
 # RC_PROTOCOLS bits each flight controller's ArduPilot firmware accepts (both stacks run Plane with CRSF).
 FC_RC_PROTOCOL_BITS: Final[dict[str, frozenset[int]]] = {
     CUBE_ORANGE_PLUS: frozenset({RC_PROTOCOLS_BIT_CRSF}),

@@ -1,7 +1,7 @@
 """COTS hardware schemas. Column names follow SRS §4.2; `capacity_wh` and `bsfc_kg_kwh` are
 catalog (I/O-boundary) units and are exposed in SI via `capacity_j` / `bsfc_kg_per_j`."""
 
-from typing import Annotated, Literal, Optional
+from typing import Annotated, Final, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
@@ -156,7 +156,21 @@ class Propeller(_Component):
 SensorType = Literal["eo", "eo_ir", "sar", "lidar", "multispectral", "hyperspectral", "sigint", "comms_relay"]
 
 
-class Payload(_Component):
+class _SupplyRange(BaseModel):
+    """A bus-fed part's sourced input-voltage range (final review I1, ruling F-1); None where no source gives it. The
+    connection table feeds the part straight from the pack only inside a known range, else from a regulated rail."""
+
+    supply_min_v: Optional[float] = Field(default=None, gt=0, le=1_000.0)
+    supply_max_v: Optional[float] = Field(default=None, gt=0, le=1_000.0)
+
+    @model_validator(mode="after")
+    def _ordered_range(self) -> "_SupplyRange":
+        if self.supply_min_v is not None and self.supply_max_v is not None and self.supply_min_v > self.supply_max_v:
+            raise ValueError("supply_min_v cannot exceed supply_max_v")
+        return self
+
+
+class Payload(_Component, _SupplyRange):
     sensor_type: SensorType
     power_w: float = Field(..., ge=0, le=5_000.0)
     length_m: Length
@@ -178,7 +192,7 @@ class FlightController(_Avionics):
     pass
 
 
-class CompanionComputer(_Avionics):
+class CompanionComputer(_Avionics, _SupplyRange):
     pass
 
 
@@ -212,12 +226,27 @@ class AirspeedSensor(_CataloguePart):
     pitot_diameter_m: Optional[float] = Field(default=None, gt=0, lt=1.0)
 
 
+PowerInterface = Literal["analog", "i2c", "dronecan"]
+# The monitor interface a BATT_MONITOR backend reads (Plane-4.7.2 AP_BattMonitor_Params.cpp): 4 analog V/I, 21 INA2XX
+# over I2C, 8 DroneCAN-BatteryInfo. A record written before `PowerModule.interface` takes it from its BATT_MONITOR.
+INTERFACE_BY_BATT_MONITOR: Final[dict[int, PowerInterface]] = {4: "analog", 21: "i2c", 8: "dronecan"}
+
+
 class PowerModule(_CataloguePart):
     max_voltage_v: Voltage  # highest input voltage the module is rated for
     max_current_a: float = Field(..., gt=0, le=2_000.0)  # continuous, as shipped
     batt_monitor: int = Field(..., ge=0, le=100)  # BATT_MONITOR
     volt_mult: Optional[float] = Field(default=None, gt=0, le=1_000.0)  # BATT_VOLT_MULT (analog modules only)
     amp_per_volt: Optional[float] = Field(default=None, gt=0, le=10_000.0)  # BATT_AMP_PERVLT (analog modules only)
+    interface: PowerInterface  # how the flight controller reads it (final review I2, ruling F-2)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_interface(cls, data: object) -> object:
+        """A record saved before the field: the interface its BATT_MONITOR backend reads."""
+        if isinstance(data, dict) and "interface" not in data and data.get("batt_monitor") in INTERFACE_BY_BATT_MONITOR:
+            return {**data, "interface": INTERFACE_BY_BATT_MONITOR[data["batt_monitor"]]}
+        return data
 
 
 class RcReceiver(_CataloguePart):
@@ -226,7 +255,7 @@ class RcReceiver(_CataloguePart):
     rated_range_km: Optional[float] = Field(default=None, gt=0, le=1_000.0)  # None: no vendor range figure found
 
 
-class TelemetryLink(_CataloguePart):
+class TelemetryLink(_CataloguePart, _SupplyRange):
     band: str = Field(..., min_length=1, max_length=120)
     rated_range_km: float = Field(..., gt=0, le=1_000.0)
     ground_unit_name: Optional[str] = Field(default=None, min_length=1, max_length=120)

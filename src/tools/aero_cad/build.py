@@ -25,6 +25,7 @@ from src.tools.aero_cad.cad_packer import (
 )
 from src.tools.aero_cad.components import required_fuselage_length_m
 from src.tools.aero_cad.layout import DEFAULT_WING_STATION, WING_STATION_SCAN, AircraftLayout, layout_from_sizing
+from src.tools.electrical.ampacity import WiringError
 from src.tools.electrical.placement import AvionicsPlacementError
 from src.tools.fabrication.build_kit import MAX_DOD_GROUP
 from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
@@ -134,7 +135,7 @@ class _Search:
         analysis = self.analyse(layout)
         try:
             packing = pack_layout(self.sizing, self.bom, analysis.aero, layout, analysis.step_path, self.settings)
-        except (PackingSlotError, AvionicsPlacementError) as exc:  # the wing station decides both
+        except (PackingSlotError, AvionicsPlacementError, WiringError) as exc:  # the wing station decides each
             return self._infeasible(n, station, exc)
         logger.info("[Tool] build_aero_cad evaluation %d: wing station %.3f -> SM %.3f, %d interferences",
                     n, station, packing.static_margin, packing.interference_count)
@@ -227,12 +228,14 @@ def _scan(search: _Search, wing_station: float) -> None:
 
 def _infeasibility(search: _Search) -> str:
     """Why every station failed: no free battery/avionics-bay slot, no place for a named avionics part (GPS mast, pitot),
-    and/or the pusher boom ending ahead of its root."""
+    wiring no gauge carries at the packed positions, and/or the pusher boom ending ahead of its root."""
     causes: list[str] = []
     if PackingSlotError.__name__ in search.reasons:
         causes.append("no free battery/avionics-bay slot")
     if AvionicsPlacementError.__name__ in search.reasons:
         causes.append(f"avionics placement ({search.reasons[AvionicsPlacementError.__name__]})")
+    if WiringError.__name__ in search.reasons:  # routing at the packed positions (final review M11)
+        causes.append(f"wiring ({search.reasons[WiringError.__name__]})")
     if PusherBoomClearanceError.__name__ in search.reasons:
         causes.append(f"pusher boom clearance ({search.reasons[PusherBoomClearanceError.__name__]})")
     return "; ".join(causes) or "no station evaluated"

@@ -167,3 +167,34 @@ Estimates and limits (labelled in the code and in the table's `note` column):
 - 26 AWG mass per metre: searched again (UL 3135 silicone hook-up wire: Daburn 2616, Alpha Wire, IEWC UL 3132). No
   readable datasheet gives a weight, and the Daburn HTML datasheet page returned 410. The 24 AWG row stays as a
   labelled upper bound. 28 AWG is not used.
+
+## Final-review fixes (rulings F-1 and F-2; retrieved 2026-12-02)
+
+### Input-voltage ranges of the bus-fed loads (F-1)
+Datasheet text extracted with macOS PDFKit; product page for the BluSDR-200.
+| Product | Input range | Source |
+|---|---|---|
+| DTC BluSDR-6 | "6V to 18V reverse polarity protected" | https://www.dtccodan.com/wp-content/uploads/2026/11/BluSDR-6-BluSDR-Radio-Module.pdf |
+| DTC BluSDR-30 | "DC input 8-17V overvoltage protected up to 30V" (8-17 V used) | https://inertiallabs.com/wp-content/uploads/2025/12/BluSDR-30-2W-BluSDR-Radio-Module.pdf |
+| DTC BluSDR-90-UL | "DC input 10-32V" | https://www.dtccodan.com/wp-content/uploads/2026/11/BluSDR-90-UL-10W-BluSDR-Ultra-Light-Radio-Module.pdf |
+| DTC BluSDR-90-R | "DC input 10-32V" | https://www.dtccodan.com/wp-content/uploads/2026/11/BluSDR-90-R-10W-BluSDR-Robust-Radio.pdf |
+| DTC BluSDR-200 | "12 to 32V (28V nominal)" | https://www.dtccodan.com/products/blusdr-200 |
+| Doodle Labs Nano2 / OEM / Mini, Boost S/C | not stated on the product pages read (None) | the pages listed under Datalinks; https://doodlelabs.com/product/boost/ |
+A search hit (manuals.plus copy of a Mini OEM datasheet) says 5 V +/- 5 %, but it is a third-party copy of one variant and
+was not taken. Payloads and the companion computer: no input range read (None). A part without a range takes a
+builder-supplied regulated rail (`src/tools/electrical/supply_rails.py`); the regulator mass is an estimate.
+
+### Flight-controller power-monitor ports (F-2)
+- Cube Orange+ (standard / ADS-B carrier): POWER1 and POWER2 pins 3-4 "CURRENT" and "VOLTAGE" (up to +3.3 V, analog);
+  "CAN1&2" (DroneCAN): https://ardupilot.org/copter/docs/common-thecubeorange-overview.html
+- ARK Jetson PAB carrier: POWER1/2/3 6-pin Molex CLIK-Mate with I2C1/I2C2/I2C3 SCL/SDA (no analog pins):
+  https://docs.arkelectron.com/products/flight-controller/jetson-pabs/ark-jetson-pab-carrier/hardware/pinout.md ;
+  CAN1, CAN2: https://docs.arkelectron.com/products/flight-controller/jetson-pabs/ark-jetson-pab-carrier/hardware.md
+- ARK PAB power module: TI INA226 over I2C, output "Matches ARK PAB Carrier Power Pinout":
+  https://docs.px4.io/main/en/power_module/ark_pab_power_module
+- `BATT_I2C_BUS` 1 for the ARK carrier's POWER1: ArduPilot Plane-4.7.2 `libraries/AP_HAL_ChibiOS/hwdef/ARKV6X/hwdef.dat`
+  ("define HAL_BATTMON_INA2XX_BUS 1", "HAL_BATT_MONITOR_DEFAULT 21", I2C_ORDER I2C4 I2C1 I2C2 I2C3). The parameter is
+  the INA2XX backend's `I2C_BUS` (`libraries/AP_BattMonitor/AP_BattMonitor_INA2xx.cpp`), shown only with BATT_MONITOR 21,
+  so it was added to tests/data/arduplane_4.7.2_param_names.txt (a default-configuration dump that lacked it).
+- 24 AWG: PowerStream chassis wiring 3.5 A, 0.205 mm2 (https://www.powerstream.com/Wire_Size.htm), added to the gauge
+  table (final review M4).

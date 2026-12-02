@@ -100,15 +100,21 @@ def _path(length_m: float) -> tuple[run_set.Vec3, ...]:
 
 
 # ---------------------------------------------------------------------------------------- ratings ---
+def _rated(current_a: float, conductors: int = 1) -> ampacity.Gauge:
+    """The lightest gauge whose derated ampacity covers `current_a` (what `run_set._gauge` checks first)."""
+    return next(g for g in ampacity.AWG_TABLE if ampacity.derated_ampacity_a(g, conductors) >= current_a)
+
+
 def test_gauge_from_current_and_ampacity() -> None:
-    assert ampacity.gauge_for(40.0).awg == 12  # free-air chassis ampacity 41 A
-    assert ampacity.gauge_for(30.0, conductors=2).awg == 12  # 14 AWG: 32 A x 0.825 bundle derate = 26.4 A
-    assert ampacity.gauge_for(1.0).awg == ampacity.SIGNAL_AWG
-    twelve = ampacity.gauge_for(40.0)
+    assert _rated(40.0).awg == 12  # free-air chassis ampacity 41 A
+    assert _rated(30.0, conductors=2).awg == 12  # 14 AWG: 32 A x 0.825 bundle derate = 26.4 A
+    assert _rated(1.0).awg == ampacity.SIGNAL_AWG
+    assert _rated(3.0).awg == 24  # PowerStream 24 AWG chassis 3.5 A (final review M4)
+    twelve = _rated(40.0)
     assert twelve.mass_kg_per_m == pytest.approx(0.0432)  # HELUKABEL UL 3135, 43.2 kg/km: one basis (T5-1)
     assert not ampacity.mass_is_estimate(twelve)
     assert ampacity.mass_is_estimate(ampacity.SIGNAL_GAUGE)  # 26 AWG: the 24 AWG row as an upper bound
-    assert ampacity.mass_is_estimate(ampacity.gauge_for(70.0))
+    assert ampacity.mass_is_estimate(_rated(70.0))
     names = [ampacity.connector_for(a, a, 25.2).text for a in (10.0, 25.0, 40.0, 70.0, 120.0)]
     assert names == ["XT30", "XT60", "XT90", "AS150", "AS300"]
     assert ampacity.connector_for(20.0, 70.0, 25.2).text == "XT90"  # the 70 A peak is over XT60's 60 A burst
@@ -204,7 +210,7 @@ def test_run_lengths_follow_routes(wired: dict[str, Design], packed: dict[str, c
         legs = sum(_route_m(a, b) for a, b in zip(run.path_m, run.path_m[1:]))
         assert run.length_m == pytest.approx(legs) == pytest.approx(_route_m(run.path_m[0], run.path_m[-1]))
         per_m = ampacity.GAUGE_BY_AWG[run.gauge_awg].mass_kg_per_m
-        assert run.mass_kg == pytest.approx(run.length_m * run.conductors * per_m)
+        assert run.mass_kg == pytest.approx(run.length_m * run.conductors * per_m + run.device_kg)  # F-1 rails
     cruise = next(r for r in runs if r.to_part == "cruise_motor" and r.kind == "power")
     assert cruise.from_part == "power_module"  # g2 is 12S: the module in-line at the battery is the node
     assert cruise.path_m[0] == pytest.approx(by_name["power_module"].center_m)
@@ -428,14 +434,15 @@ def test_a_large_payload_bypasses_a_module_it_would_overload(wired: dict[str, De
     small = _with_module(sizing.avionics_set, max_current_a=5.0)  # the current-sensor topology (T5-12)
     runs = _estimate_runs(sizing, small, payload_w=400.0)
     assert all(r.current_a <= 5.0 for r in _module_rows(runs))
-    payload = next(r for r in runs if r.to_part == "payload" and r.kind == "feed")
+    # the payload's input range is unknown, so it takes a regulated rail (ruling F-1) fed from the bypass
+    payload = next(r for r in runs if r.to_part == "payload_regulator" and r.kind == "feed")
     assert payload.from_part == run_set.CURRENT_SENSOR and "bypassing the power module" in payload.note
     assert "5 A rating" in payload.note
     pack = run_set.bus(sizing.propulsion_match)
     over_voltage = _with_module(sizing.avionics_set, max_voltage_v=pack.charged_v / 2, max_current_a=20.0)
     lv_runs = _estimate_runs(sizing, over_voltage, payload_w=2_000.0)  # the DC-DC's LV-bus topology
     assert all(r.current_a <= 20.0 for r in _module_rows(lv_runs))
-    lv_payload = next(r for r in lv_runs if r.to_part == "payload" and r.kind == "feed")
+    lv_payload = next(r for r in lv_runs if r.to_part == "payload_regulator" and r.kind == "feed")
     assert lv_payload.from_part == run_set.DC_DC and "bypassing the power module" in lv_payload.note
     for case in ("g1", "g2", "g3"):  # the references stay within their modules without any bypass
         aset = wired[case][0].avionics_set

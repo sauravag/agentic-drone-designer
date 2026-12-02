@@ -9,11 +9,12 @@ Catalogue names are append-only.
 
 from typing import Final
 
-from src.schemas.components import AirspeedSensor, GpsUnit, PowerModule, RcReceiver, TelemetryLink
+from src.schemas.components import AirspeedSensor, GpsUnit, PowerInterface, PowerModule, RcReceiver, TelemetryLink
 from src.schemas.payload_catalog import QUOTE_ONLY
+from src.schemas.requirements import ARK_JETSON_PAB, CUBE_ORANGE_PLUS
 
-__all__ = ["AIRSPEED_SENSORS", "AVIONICS_RESEARCH_DATE", "GPS_UNITS", "POWER_MODULES", "PRICE_NOT_FOUND",
-           "RC_RECEIVERS", "TELEMETRY_LINKS"]
+__all__ = ["AIRSPEED_SENSORS", "ARK_POWER1_I2C_BUS", "AVIONICS_RESEARCH_DATE", "FC_POWER_INTERFACES", "FC_POWER_PORT",
+           "GPS_UNITS", "POWER_MODULES", "PRICE_NOT_FOUND", "RC_RECEIVERS", "TELEMETRY_LINKS"]
 
 AVIONICS_RESEARCH_DATE: Final[str] = "2026-12-01"
 PRICE_NOT_FOUND: Final[str] = "price not found"
@@ -115,14 +116,39 @@ AIRSPEED_SENSORS: Final[tuple[AirspeedSensor, ...]] = (
 POWER_MODULES: Final[tuple[PowerModule, ...]] = (
     PowerModule(name="ARK PAB power module", vendor="ARK Electronics", mass_kg=17.9 * G_TO_KG, **_mm(47.5, 34.3, 11.5),
                 reference_price_usd=PRICE_NOT_FOUND, max_voltage_v=33.0, max_current_a=60.0,
-                batt_monitor=BATT_MONITOR_INA2XX),
+                batt_monitor=BATT_MONITOR_INA2XX, interface="i2c"),
     PowerModule(name="Holybro PM06 V2-14S power module", vendor="Holybro", mass_kg=24.0 * G_TO_KG, **_mm(35, 35, 5),
                 reference_price_usd=PRICE_NOT_FOUND, max_voltage_v=14 * LI_ION_MAX_CELL_V, max_current_a=60.0,
-                batt_monitor=BATT_MONITOR_ANALOG_VI, volt_mult=18.182, amp_per_volt=36.364),
+                batt_monitor=BATT_MONITOR_ANALOG_VI, volt_mult=18.182, amp_per_volt=36.364, interface="analog"),
     PowerModule(name="CSKY GaN DroneCAN PMU (4S-14S)", vendor="CSKY", mass_kg=140.0 * G_TO_KG,
                 **_mm(57.5, 57.5, 17.1), reference_price_usd=PRICE_NOT_FOUND, max_voltage_v=14 * LI_ION_MAX_CELL_V,
-                max_current_a=200.0, batt_monitor=BATT_MONITOR_DRONECAN),
+                max_current_a=200.0, batt_monitor=BATT_MONITOR_DRONECAN, interface="dronecan"),
 )
+
+# The power-monitor interfaces each flight controller reads (final review I2, ruling F-2; pages read 2026-12-02):
+# - Cube Orange+ (standard / ADS-B carrier): POWER1 and POWER2 pins 3-4 are "CURRENT" and "VOLTAGE" (up to +3.3 V,
+#   analog), and "CAN1&2" carry DroneCAN; https://ardupilot.org/copter/docs/common-thecubeorange-overview.html. Its
+#   I2C2 port takes no power module connector (the ARK PAB module's 6-pin CLIK-Mate matches only the ARK carrier).
+# - ARK Jetson PAB carrier (ARKV6X): POWER1-3 are 6-pin Molex CLIK-Mate with I2C1/I2C2/I2C3 SCL/SDA, no analog pins
+#   (https://docs.arkelectron.com/products/flight-controller/jetson-pabs/ark-jetson-pab-carrier/hardware/pinout.md),
+#   and CAN1/CAN2 (.../ark-jetson-pab-carrier/hardware.md). The ARK PAB module (TI INA226, I2C) "matches ARK PAB
+#   Carrier power pinout" (https://docs.px4.io/main/en/power_module/ark_pab_power_module).
+FC_POWER_INTERFACES: Final[dict[str, tuple[PowerInterface, ...]]] = {
+    CUBE_ORANGE_PLUS: ("analog", "dronecan"),
+    ARK_JETSON_PAB: ("i2c", "dronecan"),
+}
+# The flight-controller port each interface plugs into (the connection table's power-module row).
+FC_POWER_PORT: Final[dict[tuple[str, PowerInterface], str]] = {
+    (CUBE_ORANGE_PLUS, "analog"): "POWER1 (analog voltage/current sense)",
+    (CUBE_ORANGE_PLUS, "dronecan"): "CAN1 (DroneCAN; supply from the module's own output)",
+    (ARK_JETSON_PAB, "i2c"): "POWER1 (I2C1, 6-pin Molex CLIK-Mate)",
+    (ARK_JETSON_PAB, "dronecan"): "CAN1 (DroneCAN; supply from the module's own output)",
+}
+# BATT_I2C_BUS for the ARK carrier's POWER1: ArduPilot's ARKV6X hwdef (Plane-4.7.2, libraries/AP_HAL_ChibiOS/hwdef/
+# ARKV6X/hwdef.dat) sets "define HAL_BATTMON_INA2XX_BUS 1" with "HAL_BATT_MONITOR_DEFAULT 21" (I2C_ORDER I2C4 I2C1 ...,
+# so bus 1 is I2C1). BATT_I2C_BUS is the INA2XX backend's "I2C_BUS" (AP_BattMonitor_INA2xx.cpp), shown only when
+# BATT_MONITOR is 21, so the default-configuration name list lacked it; it was added there with this source.
+ARK_POWER1_I2C_BUS: Final[int] = 1
 
 # TBS: https://www.team-blacksheep.com/products/prod:crossfire_nano_rx (0.5 g, 11 x 18 x 11 mm, 868/915 MHz, 40 km
 #   "full range", $24.95, listed out of stock).
@@ -156,6 +182,10 @@ RC_RECEIVERS: Final[tuple[RcReceiver, ...]] = (
 #   datasheets, which win.
 # BluSDR-200 https://www.dtccodan.com/products/blusdr-200 (about 5 kg, 254 x 210 x 71 mm, up to 200 km, 120 W typical,
 #   200 W peak, 12-32 V). Both product pages were read on 2026-12-01.
+# Input-voltage ranges (ruling F-1; datasheet text read 2026-12-02 with macOS PDFKit, product page for the -200):
+#   BluSDR-6 "6V to 18V reverse polarity protected"; BluSDR-30 "DC input 8-17V overvoltage protected up to 30V" (the
+#   8-17 V operating range is used); BluSDR-90-UL and -90-R "DC input 10-32V"; BluSDR-200 "12 to 32V (28V nominal)".
+#   The Doodle Labs Nano2, OEM and Mini pages and the Boost page state no input voltage, so those rows stay None.
 _DTC_BAND: Final[str] = "band not stated on the DTC family page"
 _PAIR_RANGE_NOTE: Final[str] = ("Doodle Labs publishes no radio+Boost range; 100 km is the Boost spec-table figure, "
                                 "conditions (antenna, LOS, ground end) unstated")
@@ -201,19 +231,19 @@ TELEMETRY_LINKS: Final[tuple[TelemetryLink, ...]] = (
     # 56 x 48 x 7.7 mm: the boxed unit is used as the aircraft part). 4 W typical (2x200 mW), 3 W typical (2x100 mW);
     # no peak is published. DC 6-18 V. "Short range applications up to 6 km", conditions not stated. Interfaces are two
     # USB ports (RNDIS Ethernet over USB) and GPIO, no serial port: "SBUS and MAVLink" is carried over USB/RNDIS.
-    TelemetryLink(name="DTC BluSDR-6", typical_power_w=4.0,
+    TelemetryLink(name="DTC BluSDR-6", supply_min_v=6.0, supply_max_v=18.0, typical_power_w=4.0,
                   vendor="DTC Codan", mass_kg=62.0 * G_TO_KG, power_w=4.0,
                   power_basis="typical (no peak published): 4 W (2x200 mW), 3 W (2x100 mW)", **_mm(56, 54, 11),
                   reference_price_usd=PRICE_NOT_FOUND, rated_range_km=6.0,
                   band="1.20-1.70, 1.67-2.35, 2.10-2.50 or 4.20-5.20 GHz (by variant)",
                   ground_unit_name="DTC BluSDR-6", serial_protocol=SERIAL_PROTOCOL_MAVLINK2, has_serial_port=False),
-    TelemetryLink(name="DTC BluSDR-30", typical_power_w=18.0,
+    TelemetryLink(name="DTC BluSDR-30", supply_min_v=8.0, supply_max_v=17.0, typical_power_w=18.0,
                   vendor="DTC Codan", mass_kg=110.0 * G_TO_KG, power_w=18.0,
                   power_basis=_MAX_DRAW + "18 W RMS at 100% data occupancy (12 W at 25%; 10 A inrush excluded)",
                   **_mm(95, 60, 15), reference_price_usd=PRICE_NOT_FOUND, rated_range_km=30.0,
                   band="1.20-1.70, 1.78-2.29, 1.98-2.70, 4.40-5.00 or 5.50-6.00 GHz (by variant)",
                   ground_unit_name="DTC BluSDR-30", serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
-    TelemetryLink(name="DTC BluSDR-90-UL", typical_power_w=55.0,
+    TelemetryLink(name="DTC BluSDR-90-UL", supply_min_v=10.0, supply_max_v=32.0, typical_power_w=55.0,
                   vendor="DTC Codan", mass_kg=300.0 * G_TO_KG, power_w=120.0,
                   power_basis=_MAX_DRAW + "120 W peak inrush (30-55 W typical at 5 MHz, 25-90% occupancy)",
                   **_mm(132, 60, 40), reference_price_usd=PRICE_NOT_FOUND, rated_range_km=90.0, band=_DTC_BAND,
@@ -221,13 +251,13 @@ TELEMETRY_LINKS: Final[tuple[TelemetryLink, ...]] = (
     # https://www.dtccodan.com/products/blusdr-90-r and its datasheet (read): 1.45 kg, 200 x 160 x 36 mm incl. connectors,
     # "typically up to 90 km line of sight" with the footnote "Depending on environment", 120 W peak inrush
     # (30-55 W typical), 10-32 V. Dominated by the lighter 90-UL (same 90 km).
-    TelemetryLink(name="DTC BluSDR-90-R", typical_power_w=55.0,
+    TelemetryLink(name="DTC BluSDR-90-R", supply_min_v=10.0, supply_max_v=32.0, typical_power_w=55.0,
                   vendor="DTC Codan", mass_kg=1.45, power_w=120.0,
                   power_basis=_MAX_DRAW + "120 W peak inrush (30-55 W typical at 5 MHz, 25-90% occupancy)",
                   **_mm(200, 160, 36), reference_price_usd=PRICE_NOT_FOUND, rated_range_km=90.0,
                   band="1.20-1.70, 1.98-2.70 or 4.20-5.20 GHz (by variant)", ground_unit_name="DTC BluSDR-90-R",
                   serial_protocol=SERIAL_PROTOCOL_MAVLINK2),
-    TelemetryLink(name="DTC BluSDR-200", typical_power_w=120.0,
+    TelemetryLink(name="DTC BluSDR-200", supply_min_v=12.0, supply_max_v=32.0, typical_power_w=120.0,
                   vendor="DTC Codan", mass_kg=5.0, power_w=200.0,
                   power_basis=_MAX_DRAW + "200 W peak (120 W typical)", **_mm(254, 210, 71),
                   reference_price_usd=PRICE_NOT_FOUND, rated_range_km=200.0, band=_DTC_BAND,

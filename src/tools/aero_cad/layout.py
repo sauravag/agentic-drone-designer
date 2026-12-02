@@ -48,6 +48,8 @@ VERTICAL_DIHEDRAL_DEG: Final[float] = 90.0  # a tail surface at this dihedral is
 NOSE_BAY_START_FRACTION: Final[float] = 0.04  # the payload (gimbal) bay starts this far aft of the nose
 FUSELAGE_PROFILE: Final[tuple[tuple[float, float], ...]] = ((0.15, 0.90), (0.25, 1.00), (0.80, 1.00), (0.95, 0.50))
 CONSTANT_SECTION_FRACTION: Final[float] = 0.55  # full-diameter part of the pod (0.25 L - 0.80 L)
+# Where the full-diameter section starts and ends, as fractions of the pod length (from FUSELAGE_PROFILE).
+FUSELAGE_CONSTANT_SECTION: Final[tuple[float, float]] = (FUSELAGE_PROFILE[1][0], FUSELAGE_PROFILE[2][0])
 
 # Control surfaces (shared by OpenVSP and the laser-cut kit): span fractions and chord fractions aft of the hinge.
 AILERON_ETA: Final[tuple[float, float]] = (0.55, 0.95)

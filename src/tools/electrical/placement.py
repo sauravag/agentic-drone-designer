@@ -18,8 +18,9 @@ sizing chose (SelectedBOM, taken from SizingOutput.avionics_set), each a solid w
 - The external parts are also checked against the OML solid (wing, tails, pod) by overlap volume
   (`external_interference`), on top of the rule-based bands.
 
-A dimension the vendor does not publish (None in the catalogue) takes the role's ENVELOPE_M estimate, labelled as
-such; the flight controller and companion rows carry no dimensions at all. A BOM written before named avionics
+A dimension the vendor does not publish (None in the catalogue) takes the role's ENVELOPE_M estimate (never written
+to the catalogue; the parts list does not mark which boxes are estimates); the flight controller and companion rows
+carry no dimensions at all. A BOM written before named avionics
 (none of GPS, power module, receiver, datalink) keeps the lumped tray (`legacy_tray`), so saved records still pack;
 a BOM with only some of them is refused readably (`IncompleteAvionicsError`).
 """
@@ -35,7 +36,7 @@ from src.schemas.components import SelectedBOM
 from src.schemas.requirements import ARK_JETSON_PAB
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad import mass_properties as mp
-from src.tools.aero_cad.layout import FUSELAGE_PROFILE, AircraftLayout
+from src.tools.aero_cad.layout import FUSELAGE_CONSTANT_SECTION, AircraftLayout
 from src.tools.aero_cad.placed import COMPONENT_GAP_M, PlacedComponent, overlap_volume_m3, payload
 from src.tools.database.matcher import AVIONICS_REFERENCE
 from src.tools.electrical.avionics_set import airspeed_allowance_kg
@@ -48,8 +49,7 @@ Box = tuple[str, float, Size3]  # (name, mass kg, (length, width, height))
 AVIONICS_TRAY_DENSITY_KG_M3: Final[float] = 400.0  # the lumped tray of a pre-avionics BOM (`legacy_tray`)
 AVIONICS_TRAY_ASPECT: Final[Size3] = (2.0, 1.5, 1.0)  # lx : ly : lz
 
-# Envelope estimates for a role whose row gives no size (labelled ENVELOPE_LABEL; never written to the catalogue).
-ENVELOPE_LABEL: Final[str] = "estimate — vendor gives no size"
+# Envelope estimates for a role whose row gives no size (never written to the catalogue).
 ARK_STACK_ROLE: Final[str] = "ark_stack"
 ENVELOPE_M: Final[dict[str, Size3]] = {
     "flight_controller": (0.095, 0.045, 0.040),  # Cube Orange+ standing on its ADS-B carrier board
@@ -82,7 +82,7 @@ GPS_MAST_FOOT_M: Final[float] = COMPONENT_GAP_M / 2.0
 GPS_PROP_CLEARANCE_DIAMETERS: Final[float] = 0.25
 GPS_PROP_CLEARANCE_MIN_M: Final[float] = 0.10
 GPS_SCAN_POINTS: Final[int] = 400
-CONSTANT_SECTION_M: Final[tuple[float, float]] = (FUSELAGE_PROFILE[1][0], FUSELAGE_PROFILE[2][0])  # of the length
+CONSTANT_SECTION_M: Final[tuple[float, float]] = FUSELAGE_CONSTANT_SECTION  # of the length
 
 PITOT_LENGTH_ESTIMATE_M: Final[float] = 0.09  # when the row lists no pitot (a typical pitot-static tube, estimate)
 PITOT_DIAMETER_ESTIMATE_M: Final[float] = 0.004

@@ -22,7 +22,7 @@ from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Callable, Final, Mapping, Optional, Sequence
+from typing import Any, Callable, Final, Mapping, NoReturn, Optional, Sequence
 
 from pymavlink import mavutil
 
@@ -352,6 +352,16 @@ def fcs_flight_model(req: OperationalRequirements, sizing: SizingOutput, bom: Se
                               pusher_installation_factor=assumptions.pusher_efficiency_factor)
 
 
+def _fail_unflown(req: OperationalRequirements, attempts: list[AttemptResult], params: pg.ParamSet,
+                  notes: tuple[str, ...], out_dir: Path, is_quadplane: bool) -> NoReturn:
+    """No nominal flight completed: still leave the generated (unverified) parameters, the script and the attempt
+    log behind, then refuse."""
+    (out_dir / REPORT_FILE).write_text(json.dumps(_report(attempts, None, params, None), indent=2))
+    pg.write_param_file(params, out_dir / PARAM_FILE, header=_param_header(req, attempts[-1], notes))
+    _write_rc_loss_script(out_dir, is_quadplane)
+    raise SitlValidationError(f"no nominal SITL flight completed: {attempts[-1].error}")
+
+
 def generate_and_verify_fcs(req: OperationalRequirements, sizing: SizingOutput, bom: SelectedBOM,
                             aero: AeroStabilityOutput, cad: CADArtifacts, out_dir: Path,
                             assumptions: DesignAssumptions, config: SitlConfig = SitlConfig(),
@@ -384,11 +394,8 @@ def generate_and_verify_fcs(req: OperationalRequirements, sizing: SizingOutput, 
             break
         scale, direction = step
     report_path: Path = out_dir / REPORT_FILE
-    if not flown:  # still leave the generated (unverified) parameters and the attempt log behind
-        report_path.write_text(json.dumps(_report(attempts, None, params, None), indent=2))
-        pg.write_param_file(params, out_dir / PARAM_FILE, header=_param_header(req, attempts[-1], notes))
-        _write_rc_loss_script(out_dir, model.is_quadplane)
-        raise SitlValidationError(f"no nominal SITL flight completed: {attempts[-1].error}")
+    if not flown:
+        _fail_unflown(req, attempts, params, notes, out_dir, model.is_quadplane)
     best, best_log, best_params, best_number = _shipped_attempt(flown)
     report_path.write_text(json.dumps(_report(attempts, best_log, best_params, best_number), indent=2))
     param_path: Path = pg.write_param_file(best_params, out_dir / PARAM_FILE, header=_param_header(req, best, notes))

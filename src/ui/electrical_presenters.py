@@ -25,6 +25,9 @@ DC_DC_LINE: Final[str] = ("DC-DC converter from the pack to an LV avionics bus: 
 # Ruling T5-12: no catalogue module carries the battery current, so a builder-supplied sensor takes the battery lead.
 CURRENT_SENSOR_LINE: Final[str] = ("builder-supplied current sensor in the battery lead (price not found); the power "
                                    "module stays for voltage sensing and the avionics supply only (ruling T5-12)")
+# Final review M8: builder-supplied sensing leaves the scale out of the parameter file; say it where the build is read.
+SCALING_LINE: Final[str] = ("builder-supplied battery sensing: set BATT_VOLT_MULT / BATT_AMP_PERVLT (or the sensor's "
+                            "own settings) from its datasheet before flight - the battery failsafes read these")
 USB_LINK_LINE: Final[str] = ("{name} has no serial port: MAVLink runs over USB/RNDIS (bridge it through the companion "
                              "computer or the radio's MAVLink bridge)")
 NO_CONNECTIONS_TEXT: Final[str] = (f"{CONNECTIONS_REF} is written by the CAD packing stage; not written on this run "
@@ -45,6 +48,8 @@ def avionics_note_lines(bom: SelectedBOM) -> list[str]:
         notes.append(DC_DC_LINE)
     if any(note.startswith(_template_head(OVER_CURRENT_NOTE)) for note in notes):
         notes.append(CURRENT_SENSOR_LINE)
+    if any(note.startswith(_template_head(t)) for t in (HV_BUS_NOTE, OVER_CURRENT_NOTE) for note in bom.avionics_notes):
+        notes.append(SCALING_LINE)
     if bom.telemetry_link is not None and not bom.telemetry_link.has_serial_port:
         notes.append(USB_LINK_LINE.format(name=bom.telemetry_link.name))
     return notes

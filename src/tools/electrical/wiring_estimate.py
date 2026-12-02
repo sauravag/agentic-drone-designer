@@ -19,21 +19,20 @@ from typing import Final, Iterable, Optional
 
 from src.schemas.avionics_set import AvionicsSet
 from src.schemas.propulsion import PropulsionMatch
-from src.tools.electrical.ampacity import (  # noqa: F401  (re-exported: the table moved to ampacity)
-    AWG_TABLE, PASS0_RUN_CURRENT_A, SIGNAL_AWG, SIGNAL_GAUGE, Gauge, WiringError, gauge_for)
+from src.tools.electrical.ampacity import WiringError
 from src.tools.electrical.run_set import (AILERON_SERVO_SPAN_FRACTION, AILERON_SERVOS, BATTERY, CRUISE_MOTOR, DC_DC,
                                           CURRENT_SENSOR, DISTRIBUTION, FLIGHT_CONTROLLER, POWER_MODULE, RunInputs,
                                           Vec3, WireRun,
                                           bus, pm_inline, servo_names, wire_runs)
-from src.tools.aero_cad.layout import FUSELAGE_PROFILE, NOSE_BAY_START_FRACTION
+from src.tools.electrical.supply_rails import UNKNOWN, SupplyRange
+from src.tools.aero_cad.layout import FUSELAGE_CONSTANT_SECTION, NOSE_BAY_START_FRACTION
 from src.tools.sizing.layouts import (ROTOR_CLEARANCE_FRACTION, TAIL_BOOM_START_FRACTION, TRACTOR_PROPELLER, BoomSet,
                                       LayoutSpec)
 from src.tools.sizing.mass_model import Geometry
 
 POD_CENTRE_FRACTION: Final[float] = 0.5  # the battery / distribution node, fraction of the pod length from the nose
 DEFAULT_TAIL_SERVOS: Final[tuple[str, ...]] = ("htail_servo", "vtail_servo")  # a geometry without tail surfaces
-CONSTANT_SECTION: Final[tuple[float, float]] = (FUSELAGE_PROFILE[1][0], FUSELAGE_PROFILE[2][0])  # of the length
-POD_SPREAD_FRACTION: Final[float] = (CONSTANT_SECTION[1] - CONSTANT_SECTION[0]) / 3.0
+POD_SPREAD_FRACTION: Final[float] = (FUSELAGE_CONSTANT_SECTION[1] - FUSELAGE_CONSTANT_SECTION[0]) / 3.0
 NODE_PARTS: Final[tuple[str, ...]] = (BATTERY, DISTRIBUTION, CURRENT_SENSOR, "gps")
 BAY_PARTS: Final[tuple[str, ...]] = (FLIGHT_CONTROLLER, "rc_receiver", "telemetry", "companion_computer", DC_DC,
                                      "generator")
@@ -107,19 +106,21 @@ def nominal_positions(g: WiringGeometry, pm_in_bay: bool = False) -> dict[str, V
 
 def estimated_runs(geometry: WiringGeometry, match: Optional[PropulsionMatch], avionics: AvionicsSet,
                    payload_power_w: float = 0.0, is_hybrid: bool = False,
-                   strict: bool = True) -> tuple[WireRun, ...]:
-    """The run set on the nominal positions; `strict` as in `run_set.wire_runs` (the settled pass refuses)."""
+                   strict: bool = True, payload_supply: SupplyRange = UNKNOWN) -> tuple[WireRun, ...]:
+    """The run set on the nominal positions; `strict` as in `run_set.wire_runs` (the settled pass refuses);
+    `payload_supply` the payload's input range (ruling F-1)."""
     inputs = RunInputs(match, avionics, payload_power_w, is_hybrid, lift_names(geometry.lift_rotor_count),
-                       (*AILERON_SERVOS, *geometry.tail_servos))
+                       (*AILERON_SERVOS, *geometry.tail_servos), payload_supply)
     pm_in_bay: bool = not pm_inline(bus(match), avionics)
     return wire_runs(inputs, nominal_positions(geometry, pm_in_bay), strict)
 
 
 def estimated_wiring_kg(geometry: WiringGeometry, match: Optional[PropulsionMatch], avionics: AvionicsSet,
-                        payload_power_w: float = 0.0, is_hybrid: bool = False, strict: bool = True) -> float:
-    """Mass of the estimated runs (module docstring)."""
+                        payload_power_w: float = 0.0, is_hybrid: bool = False, strict: bool = True,
+                        payload_supply: SupplyRange = UNKNOWN) -> float:
+    """Mass of the estimated runs, regulated rails included (module docstring)."""
     total: float = sum(r.mass_kg for r in estimated_runs(geometry, match, avionics, payload_power_w, is_hybrid,
-                                                         strict))
+                                                         strict, payload_supply))
     if not math.isfinite(total):
         raise WiringError(f"wiring estimate is not finite for {geometry}")
     return total

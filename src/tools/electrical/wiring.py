@@ -25,6 +25,7 @@ from src.tools.electrical.ampacity import awg_text
 from src.tools.electrical.run_set import (AILERON_SERVO_SPAN_FRACTION, AILERON_SERVOS, BATTERY, CURRENT_SENSOR, DC_DC,
                                           DISTRIBUTION,
                                           POWER_MODULE, RunInputs, Vec3, WireRun, servo_names, wire_runs)
+from src.tools.electrical.supply_rails import UNKNOWN, SupplyRange, supply_of
 from src.tools.fabrication.wing_parts import SERVO_CHORD_FRACTION
 
 WIRING_ITEM_PREFIX: Final[str] = "wiring:"
@@ -70,14 +71,15 @@ def _positions(components: Sequence[PlacedComponent], layout: AircraftLayout) ->
 
 
 def route_wiring(components: Sequence[PlacedComponent], layout: AircraftLayout, match: PropulsionMatch,
-                 avionics: AvionicsSet, payload_power_w: float = 0.0, strict: bool = True) -> tuple[WireRun, ...]:
+                 avionics: AvionicsSet, payload_power_w: float = 0.0, strict: bool = True,
+                 payload_supply: SupplyRange = UNKNOWN) -> tuple[WireRun, ...]:
     """Every run of the aircraft from the packed `components` (`run_set`). Raises WiringError for a run no gauge
     carries, a bus above the wire's insulation rating or a missing end part."""
     names = {c.name for c in components}
     lifts = tuple(sorted(n for n in names if n.startswith("vtol_motor_")))
     servos = (*AILERON_SERVOS, *(n for t in layout.tail_surfaces
                                  for n in servo_names(t.name, t.control, t.planform.is_symmetric)))
-    inputs = RunInputs(match, avionics, payload_power_w, "generator" in names, lifts, servos)
+    inputs = RunInputs(match, avionics, payload_power_w, "generator" in names, lifts, servos, payload_supply)
     return wire_runs(inputs, _positions(components, layout), strict)
 
 
@@ -87,7 +89,8 @@ def routed_wiring(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout
     booking still carries the wiring)."""
     if sizing.avionics_set is None or sizing.propulsion_match is None or not placement.has_named_avionics(bom):
         return ()
-    return route_wiring(components, layout, sizing.propulsion_match, sizing.avionics_set, bom.payload.power_w)
+    return route_wiring(components, layout, sizing.propulsion_match, sizing.avionics_set, bom.payload.power_w,
+                        payload_supply=supply_of(bom.payload))
 
 
 def wiring_mass_items(runs: Sequence[WireRun]) -> tuple[mp.MassItem, ...]:

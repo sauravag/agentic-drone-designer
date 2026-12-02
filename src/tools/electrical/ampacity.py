@@ -81,7 +81,7 @@ class Gauge(NamedTuple):
 
 # Copper AWG cross-sections and the PowerStream chassis-wiring ampacity; ascending current.
 AWG_TABLE: Final[tuple[Gauge, ...]] = (
-    Gauge(26, 0.129, 2.2), Gauge(22, 0.326, 7.0), Gauge(20, 0.518, 11.0), Gauge(18, 0.823, 16.0),
+    Gauge(26, 0.129, 2.2), Gauge(24, 0.205, 3.5), Gauge(22, 0.326, 7.0), Gauge(20, 0.518, 11.0), Gauge(18, 0.823, 16.0),
     Gauge(16, 1.31, 22.0), Gauge(14, 2.08, 32.0), Gauge(12, 3.31, 41.0), Gauge(10, 5.26, 55.0),
     Gauge(8, 8.37, 73.0), Gauge(6, 13.3, 101.0), Gauge(4, 21.2, 135.0), Gauge(2, 33.6, 181.0),
     Gauge(1, 42.4, 211.0), Gauge(0, 53.5, 245.0), Gauge(-1, 67.4, 283.0), Gauge(-2, 85.0, 328.0),
@@ -148,22 +148,6 @@ def awg_text(awg: int) -> str:
 
 def derated_ampacity_a(gauge: Gauge, conductors: int) -> float:
     return gauge.ampacity_a * BUNDLE_DERATE[min(conductors, max(BUNDLE_DERATE))]
-
-
-def gauge_for(current_a: float, strict: bool = True, conductors: int = 1) -> Gauge:
-    """The lightest gauge whose (derated) ampacity covers `current_a`. Beyond the table: WiringError, or with `strict`
-    False (an intermediate sizing pass, ruling T3-7) the largest gauge, logged."""
-    found: Optional[Gauge] = next((g for g in AWG_TABLE if derated_ampacity_a(g, conductors) >= current_a), None)
-    if found is not None:
-        return found
-    top: Gauge = AWG_TABLE[-1]
-    if not strict:
-        logger.info("intermediate pass: a %.0f A run exceeds the ampacity table; booked at the largest gauge",
-                    current_a)
-        return top
-    raise WiringError(f"A {current_a:.0f} A wire run exceeds every gauge in the ampacity table (largest: "
-                      f"{awg_text(top.awg)} AWG, {derated_ampacity_a(top, conductors):.0f} A derated): split the run "
-                      "or raise the pack voltage")
 
 
 def continuous_temp_c(gauge: Gauge, conductors: int, current_a: float) -> float:

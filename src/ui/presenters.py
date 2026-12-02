@@ -213,7 +213,8 @@ def bom_rows(bom: SelectedBOM) -> list[dict[str, Any]]:
     avionics: list[tuple[str, Any]] = [("Flight controller", bom.flight_controller),
                                        ("Companion computer", bom.companion_computer),
                                        *((label, getattr(bom, name)) for label, name in NAMED_AVIONICS_FIELDS)]
-    rows += [_avionics_row(label, part) for label, part in avionics if part is not None]
+    legacy: bool = bom.gps is None  # sized before named avionics: the 10 W allowance carried their power (M9)
+    rows += [_avionics_row(label, part, legacy) for label, part in avionics if part is not None]
     rows.append({"Part": "Total", "Item": "", "Qty": None, "Unit mass (kg)": None,
                  "Mass (kg)": round(bom.total_hardware_mass_kg, 3), "Power (W)": None, "Ref. price": ""})
     return rows
@@ -246,9 +247,16 @@ def _part_price(label: str, part: Any) -> str:
     return (part.reference_price_usd or NO_PRICE) if label == "Payload" else ""
 
 
-def _avionics_row(label: str, part: Any) -> dict[str, Any]:
-    # Text throughout the column (the estimate text or "25"), so Streamlit's Arrow table has one type.
-    power: str = estimate_power_text(AVIONICS_ROLES[label]) if part.power_w is None else f"{part.power_w:g}"
+LEGACY_ALLOWANCE_TEXT: Final[str] = "in the avionics allowance (record sized before named avionics)"
+
+
+def _avionics_row(label: str, part: Any, legacy: bool = False) -> dict[str, Any]:
+    """One avionics row. Text throughout the power column (the estimate text or "25"), so Streamlit's Arrow table has
+    one type; a record sized before named avionics shows its allowance, not today's per-part estimate (M9)."""
+    if part.power_w is not None:
+        power: str = f"{part.power_w:g}"
+    else:
+        power = LEGACY_ALLOWANCE_TEXT if legacy else estimate_power_text(AVIONICS_ROLES[label])
     return {"Part": label, "Item": part.name, "Qty": 1, "Unit mass (kg)": round(part.mass_kg, 3),
             "Mass (kg)": round(part.mass_kg, 3), "Power (W)": power,
             "Ref. price": part.reference_price_usd or PRICE_NOT_FOUND}

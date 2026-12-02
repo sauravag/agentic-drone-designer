@@ -17,6 +17,7 @@ from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, Chemistry, DesignAssump
 from src.schemas.avionics_set import AvionicsSet
 from src.schemas.components import ComponentNeeds
 from src.schemas.knobs import OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
+from src.schemas.payload_catalog import payload_spec
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import CUSTOM_PAYLOAD, EPP_WING, OperationalRequirements
 from src.schemas.state import SizingOutput
@@ -34,6 +35,7 @@ from src.tools.sizing.aero_model import (
     surface_drag_factor,
 )
 from src.tools.electrical.avionics_set import avionics_for_pass
+from src.tools.electrical.supply_rails import supply_of
 from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_wiring_kg, wiring_geometry
 from src.tools.gear import GearGeometry
 from src.tools.propulsion.match_types import MatchContext, PropulsionMatchError
@@ -253,7 +255,8 @@ def _wiring_kg(design: _Design, wiring: WiringGeometry, strict: bool) -> float:
     """The wiring estimate on the routed wiring's run set (T5-1): the frozen set's currents, the named avionics'
     maximum draw and the payload's (electrical sizing), the hybrid's generator lead."""
     return estimated_wiring_kg(wiring, design.match, design.avionics, design.req.payload_power_w,
-                               design.propulsion == "series_hybrid", strict)
+                               design.propulsion == "series_hybrid", strict,
+                               supply_of(payload_spec(design.req.payload_model)))
 
 
 def _evaluate(mtow: float, design: _Design) -> _Evaluation:

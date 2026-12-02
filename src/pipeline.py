@@ -26,6 +26,7 @@ from src.tools.fabrication.kit import FOLDING_PROP_NOTE
 from src.tools.sizing import layouts
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, AeroAnalysisError, ld_deviations
 from src.tools.database.matcher import ComponentNotFoundError, select_bom
+from src.tools.electrical.placement import IncompleteAvionicsError
 from src.tools.database.seed_data import CATALOG_VERSION, DEFAULT_DB_PATH, catalog_version, seed_database
 from src.tools.flight_control.flight_model import FlightModelError
 from src.tools.flight_control.param_generator import ParamGenerationError
@@ -62,6 +63,7 @@ class PipelineError(RuntimeError):
 DESIGN_ERRORS: Final[tuple[type[Exception], ...]] = (
     PipelineError, SizingDivergenceError, GroupClassificationError, ComponentNotFoundError,
     CADPackingError, AeroAnalysisError, FlightModelError, ParamGenerationError, SitlValidationError,
+    IncompleteAvionicsError,  # a partial bom.json (final review M11)
 )
 
 
