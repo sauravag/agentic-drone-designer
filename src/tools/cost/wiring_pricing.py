@@ -10,21 +10,37 @@ import math
 from typing import Final, Optional, Sequence
 
 from src.schemas.cost import CostLine
-from src.tools.cost.builder_supplied import BUILDER_SUPPLIED_FLAG, builder_supplied_lines, is_builder_supplied_connector
 from src.schemas.price_list import PriceRow
+from src.tools.cost.builder_supplied import BUILDER_SUPPLIED_FLAG, builder_supplied_lines, is_builder_supplied_connector
 from src.tools.cost.price_list import PriceList
 from src.tools.cost.rules import Priced, line
 from src.tools.cost.wiring_runs import RunRow, metres_by_gauge
 from src.tools.electrical.ampacity import awg_text
 from src.tools.electrical.run_set import JST_GH, PM_CABLE, SERVO_PLUG
 
-__all__ = ["BUILDER_SUPPLIED_FLAG", "ESTIMATE_RUN_SET_FLAG", "wiring_lines"]
+__all__ = ["BUILDER_SUPPLIED_FLAG", "BULK_LISTING_FLAG", "ESTIMATE_RUN_SET_FLAG", "OVERSIZED_LISTING_FACTOR",
+           "wiring_lines"]
 
 ESTIMATE_RUN_SET_FLAG: Final[str] = "estimate run set"  # spec §5.3: wiring priced without a routed table
 CONNECTOR_PAIRS_PER_RUN: Final[int] = 1  # one mated pair joins each end-to-end run
 CONNECTOR_KEYS: Final[dict[str, str]] = {JST_GH: "JST-GH", SERVO_PLUG: "servo-plug"}  # table text -> price-list name
 GROUP: Final = "wiring"
 BOUGHT_FLAG: Final[str] = "bought {bought:g} {unit} ({units} x {size:g}); need {need:.4g}"  # ruling C-17
+# Review M1: a listing that buys more than 10x the need (a 30 m spool for under 1 m of wire) is stock for a workshop,
+# not one aircraft's purchase; it is left out while a closer listing covers the need, else used and flagged.
+OVERSIZED_LISTING_FACTOR: Final[float] = 10.0
+BULK_LISTING_FLAG: Final[str] = "bulk listing only: buys {ratio:.0f}x the need"
+WHOLE_UNIT_EPSILON: Final[float] = 1e-9  # a need that is an exact multiple of the listing size buys no extra unit
+
+
+def _purchases(rows: Sequence[PriceRow], need: float) -> tuple[list[tuple[PriceRow, int]], tuple[str, ...]]:
+    """(row, whole units to buy) per listing, without the oversized ones while a closer listing covers the need; the
+    bulk flag when only oversized listings exist."""
+    bought = [(r, math.ceil(need / r.unit_qty - WHOLE_UNIT_EPSILON)) for r in rows]
+    fitting = [(r, n) for r, n in bought if n * r.unit_qty <= OVERSIZED_LISTING_FACTOR * need + WHOLE_UNIT_EPSILON]
+    if fitting:
+        return fitting, ()
+    return bought, (BULK_LISTING_FLAG.format(ratio=min(n * r.unit_qty for r, n in bought) / need),)
 
 
 def _whole_unit_price(rows: Sequence[PriceRow], need: float) -> Optional[Priced]:
@@ -33,13 +49,13 @@ def _whole_unit_price(rows: Sequence[PriceRow], need: float) -> Optional[Priced]
     the totals; a row that sells more than the need is flagged with what is bought."""
     if not rows or need <= 0.0:
         return None
-    units = [math.ceil(need / r.unit_qty - 1e-9) for r in rows]
-    totals = [n * r.price_usd for n, r in zip(units, rows)]
+    used, bulk = _purchases(rows, need)
+    totals = [n * r.price_usd for r, n in used]
     flags = tuple(dict.fromkeys(BOUGHT_FLAG.format(bought=n * r.unit_qty, unit=r.unit, units=n, size=r.unit_qty,
                                                    need=need)
-                                for n, r in zip(units, rows) if n * r.unit_qty > need + 1e-9))
-    return Priced(low_usd=min(totals) / need, high_usd=max(totals) / need, basis="exact", sources=tuple(rows),
-                  flags=flags)
+                                for r, n in used if n * r.unit_qty > need + WHOLE_UNIT_EPSILON))
+    return Priced(low_usd=min(totals) / need, high_usd=max(totals) / need, basis="exact",
+                  sources=tuple(r for r, _ in used), flags=(*bulk, *flags))
 
 
 def _wire_lines(runs: Sequence[RunRow], prices: PriceList, flags: Sequence[str]) -> list[CostLine]:

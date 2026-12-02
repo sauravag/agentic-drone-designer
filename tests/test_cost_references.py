@@ -14,8 +14,8 @@ from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.cost.estimate import estimate_cost
 from src.tools.cost.kit_pricing import kit_lines
 from src.tools.cost.price_list import default_price_list
-from src.tools.cost.snapshot import load_cost
 from tests.reference_designs import CASES
+from tests.test_cost_estimate import load_cost
 
 WORKED_EXAMPLE = Path(__file__).parents[1] / "docs" / "research" / "2026-12-02-g1-cost-worked-example.md"
 CENT_USD = 0.01  # the worked example is rounded to cents

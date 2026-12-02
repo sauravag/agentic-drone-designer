@@ -169,10 +169,14 @@ def test_line_costs_quantity_times_unit_price() -> None:
     assert line.cost_basis == "exact"
 
 
-@pytest.mark.parametrize(("vat", "flag"), [("incl", "price includes VAT"), ("unknown", "VAT basis not stated")])
-def test_line_flags_vat_basis(vat: str, flag: str) -> None:
-    priced = rules.exact_price((price_row(AvionicsPriceRow, "X", 10.0, vat=vat),))
-    assert flag in rules.line("X", "X", "avionics", 1, "each", priced).cost_flags
+def test_line_flags_a_vat_inclusive_price() -> None:
+    priced = rules.exact_price((price_row(AvionicsPriceRow, "X", 10.0, vat="incl"),))
+    assert "price includes VAT" in rules.line("X", "X", "avionics", 1, "each", priced).cost_flags
+
+
+def test_unstated_vat_basis_is_not_a_line_flag() -> None:  # review M7: the estimate's footnote says it once
+    priced = rules.exact_price((price_row(AvionicsPriceRow, "X", 10.0, vat="unknown"),))
+    assert rules.VAT_UNKNOWN_FLAG not in rules.line("X", "X", "avionics", 1, "each", priced).cost_flags
 
 
 def test_line_flags_a_not_representative_price_note() -> None:

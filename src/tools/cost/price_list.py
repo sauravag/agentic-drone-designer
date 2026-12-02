@@ -11,7 +11,9 @@ visible file (README, `*.CSV`, `.xlsx`, a spreadsheet's `~$` lock file) is rejec
 import argparse
 import csv
 import datetime as dt
+import functools
 import io
+import logging
 import re
 import sys
 from dataclasses import dataclass
@@ -21,7 +23,6 @@ from typing import Final, Optional, Sequence
 from pydantic import ValidationError
 
 from src.schemas.price_list import (
-    COMPARABLE_PREFIX,
     DEFAULT_PRICE_DIR,
     PRICE_FILES,
     PriceRow,
@@ -29,12 +30,15 @@ from src.schemas.price_list import (
 )
 
 __all__ = ["DEFAULT_PRICE_DIR", "PRICE_FILES", "PriceList", "PriceListError", "bundle_reference_text",
-           "default_price_list", "load_price_list", "reference_text"]
+           "catalogue_price_list", "default_price_list", "is_cautioned", "load_price_list", "reference_text"]
 
 CSV_ENCODING: Final[str] = "utf-8-sig"  # strips a spreadsheet's BOM
 VALUE_ERROR_PREFIX: Final[str] = "Value error, "
 HEADER_LINE: Final[int] = 1
 LINE_BREAK: Final[re.Pattern[bytes]] = re.compile(rb"\r\n|\r|\n")
+PRICE_CACHE_SIZE: Final[int] = 8  # the repo list plus a few test copies; keyed on each file's mtime and size
+
+logger = logging.getLogger(__name__)
 
 
 class PriceListError(ValueError):
@@ -50,12 +54,6 @@ class PriceList:
 
     def comparables(self, category: str) -> tuple[PriceRow, ...]:
         return tuple(r for r in self.rows if r.is_comparable and r.category == category)
-
-    def oldest(self) -> Optional[dt.date]:
-        return min((r.retrieved for r in self.rows), default=None)
-
-    def newest(self) -> Optional[dt.date]:
-        return max((r.retrieved for r in self.rows), default=None)
 
 
 def _reason(error: ValidationError) -> str:
@@ -154,9 +152,37 @@ def load_price_list(price_dir: Path) -> PriceList:
     return PriceList(rows=tuple(rows))
 
 
+FileState = tuple[tuple[str, int, int], ...]
+
+
+def _file_state(price_dir: Path) -> FileState:
+    """(name, mtime_ns, size) of every visible file: an edited, added or removed file changes the cache key."""
+    if not price_dir.is_dir():
+        return ()
+    stats = ((p.name, p.stat()) for p in price_dir.iterdir() if p.is_file() and not p.name.startswith("."))
+    return tuple(sorted((name, st.st_mtime_ns, st.st_size) for name, st in stats))
+
+
+@functools.lru_cache(maxsize=PRICE_CACHE_SIZE)
+def _cached_list(price_dir: Path, state: FileState) -> PriceList:
+    """`state` is only the cache key (a failed load is not cached, so a fixed file is read again)."""
+    return load_price_list(price_dir)
+
+
 def default_price_list() -> PriceList:
-    """The repo's researched price list; `DEFAULT_PRICE_DIR` is read at call time so tests can monkeypatch it."""
-    return load_price_list(DEFAULT_PRICE_DIR)
+    """The repo's researched price list, read once per file state (`DEFAULT_PRICE_DIR` is read at call time so tests
+    can monkeypatch it). Raises PriceListError: the estimate turns that into a run warning (R10)."""
+    return _cached_list(DEFAULT_PRICE_DIR, _file_state(DEFAULT_PRICE_DIR))
+
+
+def catalogue_price_list() -> Optional[PriceList]:
+    """The price list for display text in sizing, selection and seeding (ruling F-1): None when it cannot be read, so
+    those fall back to their PRICE_NOT_FOUND / QUOTE_ONLY markers and a bad price file never fails a design run."""
+    try:
+        return default_price_list()
+    except (PriceListError, OSError) as error:
+        logger.warning("[Tool] price list unreadable, catalogue prices shown as markers: %s", error)
+        return None
 
 
 RANGE_SEPARATOR: Final[str] = "–"  # en dash, as in the catalogue's earlier price text
@@ -164,6 +190,12 @@ RANGE_SEPARATOR: Final[str] = "–"  # en dash, as in the catalogue's earlier pr
 # text ends with PRICE_NOTE_MARKER. Extend the list when a researcher words a new caution.
 CAUTION_PHRASES: Final[tuple[str, ...]] = ("not representative",)
 PRICE_NOTE_MARKER: Final[str] = " (see price note)"
+VAT_INCLUDED_MARKER: Final[str] = " (incl. VAT)"  # ruling C-3: a VAT-inclusive figure is flagged, not de-VATted
+
+
+def is_cautioned(row: PriceRow) -> bool:
+    """The row's notes warn the reader off its figure (a CAUTION_PHRASES phrase, case-insensitive)."""
+    return any(p in row.notes.casefold() for p in CAUTION_PHRASES)
 
 
 def _money(value: float) -> str:
@@ -177,9 +209,10 @@ def _span_text(low: float, high: float, source: str, retrieved: dt.date) -> str:
 
 
 def _caution_marker(rows: list[PriceRow]) -> str:
-    """PRICE_NOTE_MARKER when any row's notes carry a caution phrase, else nothing."""
-    flagged = any(p in r.notes.casefold() for r in rows for p in CAUTION_PHRASES)
-    return PRICE_NOTE_MARKER if flagged else ""
+    """PRICE_NOTE_MARKER when any row's notes carry a caution phrase, VAT_INCLUDED_MARKER when any price includes
+    VAT; nothing otherwise."""
+    caution = PRICE_NOTE_MARKER if any(is_cautioned(r) for r in rows) else ""
+    return caution + (VAT_INCLUDED_MARKER if any(r.vat == "incl" for r in rows) else "")
 
 
 def reference_text(prices: PriceList, item_key: str) -> Optional[str]:

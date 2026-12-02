@@ -38,7 +38,8 @@ from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.avionics_catalog import PRICE_NOT_FOUND
 from src.schemas.payload_catalog import payload_display_name, payload_spec
 from src.schemas.requirements import ARK_JETSON_PAB, CUBE_ORANGE_PLUS
-from src.tools.cost.price_list import bundle_reference_text, default_price_list
+from src.tools.cost.price_list import bundle_reference_text, catalogue_price_list
+from src.tools.database.catalog_prices import priced_rows
 from src.tools.database.packs import PackLimitError, build_pack, bus_window_v
 from src.tools.database.seed_data import CATALOG_TABLES
 
@@ -67,8 +68,10 @@ AVIONICS_PRICE_KEYS: Final[dict[str, tuple[str, ...]]] = {
 
 
 def _stack_price(stack: str) -> str:
-    """Display price of a flight-controller stack from the price list (the field is required: marker if unpriced)."""
-    text = bundle_reference_text(default_price_list(), AVIONICS_PRICE_KEYS[stack])
+    """Display price of a flight-controller stack from the price list (the field is required: marker if unpriced or
+    the list cannot be read, ruling F-1)."""
+    prices = catalogue_price_list()
+    text = bundle_reference_text(prices, AVIONICS_PRICE_KEYS[stack]) if prices is not None else None
     return text if text is not None else PRICE_NOT_FOUND
 
 
@@ -90,7 +93,8 @@ def _require_positive(value: float, name: str) -> float:
 
 
 def load_catalog(db_path: Path, table: str) -> list:
-    """Load and validate every row of a catalog table (read-only connection)."""
+    """Load and validate every row of a catalog table (read-only connection). A priced table's display price text is
+    refreshed from the live price list (review M3: an edited price shows without a reseed)."""
     model: Optional[type[BaseModel]] = CATALOG_TABLES.get(table)
     if model is None:
         raise ValueError(f"Unknown catalog table {table!r}; expected one of {sorted(CATALOG_TABLES)}")
@@ -101,7 +105,7 @@ def load_catalog(db_path: Path, table: str) -> list:
     with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)) as conn:
         conn.row_factory = sqlite3.Row
         rows: list[sqlite3.Row] = conn.execute(f"SELECT * FROM {table}").fetchall()  # table is whitelisted
-    return [model(**dict(row)) for row in rows]
+    return priced_rows(table, [model(**dict(row)) for row in rows], catalogue_price_list())
 
 
 def part_by_name(db_path: Path, table: str, name: str, model: type[T]) -> T:

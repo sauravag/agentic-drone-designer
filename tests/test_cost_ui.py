@@ -1,6 +1,5 @@
 """Task 9: the parts-list cost column, subtotals, footnote, report/PDF section and the saved design."""
 
-import datetime as dt
 import json
 from pathlib import Path
 
@@ -79,13 +78,14 @@ def test_summary_has_group_subtotals_totals_and_ground_kit(est):
     rows = cp.cost_summary_rows(est)
     labels = [r["Item"] for r in rows]
     assert labels[0] == "Propulsion"
-    air = next(r for r in rows if r["Item"].startswith("Air-vehicle total"))
-    assert air["Cost (USD)"] == cp.cost_text(est.totals.air_vehicle_low_usd, est.totals.air_vehicle_high_usd)
-    assert ("(excludes airframe)" in air["Item"]) == est.totals.excludes_airframe
+    air = next(r for r in rows if r["Item"] == cp.AIR_TOTAL_LABEL)
+    assert air["Cost (USD)"] == cp.total_text(est)  # ruling F-2: figures, lines not priced, excl. airframe
+    assert air["Cost (USD)"].startswith(cp.cost_text(est.totals.air_vehicle_low_usd, est.totals.air_vehicle_high_usd))
+    assert ("(excl. airframe)" in air["Cost (USD)"]) == est.totals.excludes_airframe
     ground = next(r for r in rows if r["Item"].startswith("Ground kit"))
     assert ground["Cost (USD)"] == cp.cost_text(est.totals.ground_kit_low_usd, est.totals.ground_kit_high_usd)
     if est.totals.lines_not_priced:
-        assert any(f"{est.totals.lines_not_priced} lines not priced" in r["Item"] for r in rows)
+        assert f"{est.totals.lines_not_priced} lines not priced" in air["Cost (USD)"]
 
 
 def test_unpriced_ground_kit_says_no_estimate_not_zero(est_g3):
@@ -96,8 +96,8 @@ def test_unpriced_ground_kit_says_no_estimate_not_zero(est_g3):
 
 def test_excludes_airframe_is_stated_in_the_total(est):
     flagged = est.model_copy(update={"totals": est.totals.model_copy(update={"excludes_airframe": True})})
-    air = next(r for r in cp.cost_summary_rows(flagged) if r["Item"].startswith("Air-vehicle total"))
-    assert "(excludes airframe)" in air["Item"]
+    air = next(r for r in cp.cost_summary_rows(flagged) if r["Item"] == cp.AIR_TOTAL_LABEL)
+    assert air["Cost (USD)"].endswith("(excl. airframe)")
 
 
 def test_detail_rows_show_every_line_with_flags(est):
@@ -138,8 +138,8 @@ def test_report_lists_cost_warnings(designs, est, tmp_path):
 
 def test_facts_carry_the_cost_totals(designs, est, tmp_path):
     data = json.loads(report.facts(_inputs(designs, tmp_path, est)))
-    assert data["cost_air_vehicle_usd"] == [round(est.totals.air_vehicle_low_usd),
-                                            round(est.totals.air_vehicle_high_usd)]
+    assert data["cost_air_vehicle"] == cp.total_text(est)
+    assert data["cost_ground_kit"] == cp.ground_text(est)
 
 
 def test_pdf_renders_the_cost_tables(designs, est, tmp_path):
@@ -174,8 +174,7 @@ def test_view_carries_the_saved_cost(est):
 def test_total_row_shows_the_air_vehicle_range(est, bom):
     total = presenters.bom_rows(bom, est)[-1]
     assert total["Part"] == "Total"
-    assert total["Cost (USD)"] == cp.cost_text(est.totals.air_vehicle_low_usd, est.totals.air_vehicle_high_usd) + (
-        " (excl. airframe)" if est.totals.excludes_airframe else "")
+    assert total["Cost (USD)"] == f"{cp.TOTAL_CELL_LABEL}: {cp.total_text(est)}"
     assert presenters.bom_rows(bom, None)[-1]["Cost (USD)"] == ""
 
 

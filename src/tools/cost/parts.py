@@ -1,20 +1,27 @@
 """Price one BOM part: a bundle when the catalogue name is a set of listed parts, else the exact rows for the name,
 else the part kind's comparables, else None ("no estimate"). Reported only: nothing here feeds sizing or selection.
+
+A row whose notes carry a caution phrase is not an exact price (ruling F-3): the part is priced from its kind's
+comparables or its catalogue class's other priced parts, flagged; only when there are none is the cautioned row used,
+and its caution flag then reaches the parts-list cell.
 """
 
+import dataclasses
 import re
-from typing import Any, Callable, Final, Optional
+from typing import Any, Callable, Final, Optional, Sequence
 
 from pydantic import BaseModel
 
-from src.schemas.avionics_catalog import TELEMETRY_LINKS
-from src.schemas.components import (Cell, CompanionComputer, CruiseMotor, Esc, IceGenerator, Payload, Propeller,
-                                    SelectedBOM, TelemetryLink, VtolMotor)
+from src.schemas.avionics_catalog import AIRSPEED_SENSORS, GPS_UNITS, POWER_MODULES, RC_RECEIVERS, TELEMETRY_LINKS
+from src.schemas.components import (AirspeedSensor, Cell, CompanionComputer, CruiseMotor, Esc, GpsUnit, IceGenerator,
+                                    Payload, PowerModule, Propeller, RcReceiver, SelectedBOM, TelemetryLink,
+                                    VtolMotor)
 from src.schemas.payload_catalog import EDITED_SUFFIX
+from src.schemas.price_list import PriceRow
 from src.schemas.requirements import ARK_JETSON_PAB
 from src.tools.cost import comparables as cmp
-from src.tools.cost.price_list import PriceList
-from src.tools.cost.rules import Priced, bundle_price, comparable_price, exact_price
+from src.tools.cost.price_list import PriceList, is_cautioned
+from src.tools.cost.rules import Priced, bundle_price, caution_fallback_flags, comparable_price, exact_price
 from src.tools.database.matcher import ARK_STACK_PRICE_KEYS, AVIONICS_REFERENCE
 
 # Sensors whose catalogue mass includes the pitot while their price row is the base price with the pitot not bundled
@@ -54,6 +61,14 @@ MATCHERS: Final[dict[type[BaseModel], Matcher]] = {
     TelemetryLink: cmp.datalink_matches,
     CompanionComputer: lambda _part, prices: cmp.companion_matches(prices),
 }
+# Ruling F-3: the catalogue's other parts of one class stand in for a part whose own row is cautioned.
+CLASS_PEERS: Final[dict[type[BaseModel], tuple[str, ...]]] = {
+    GpsUnit: tuple(p.name for p in GPS_UNITS),
+    AirspeedSensor: tuple(p.name for p in AIRSPEED_SENSORS),
+    PowerModule: tuple(p.name for p in POWER_MODULES),
+    RcReceiver: tuple(p.name for p in RC_RECEIVERS),
+}
+PEER_DISTANCE: Final[float] = 0.0  # one class's parts are equally close: ties break by item_key, vendor (C-11)
 
 
 def pack_peak_current_a(bom: SelectedBOM) -> Optional[float]:
@@ -73,11 +88,19 @@ def catalogue_name(part: BaseModel) -> str:
     return name.removesuffix(EDITED_SUFFIX) if isinstance(part, Payload) else name
 
 
-def _named_price(key: str, prices: PriceList) -> Optional[Priced]:
-    """Bundle price when the key is keyed (None if any component has no row), else the key's exact rows."""
+def _uncautioned(rows: Sequence[PriceRow]) -> tuple[PriceRow, ...]:
+    return tuple(r for r in rows if not is_cautioned(r))
+
+
+def _named_price(key: str, prices: PriceList, with_cautioned: bool = False) -> Optional[Priced]:
+    """Bundle price when the key is keyed (None if any component has no row), else the key's exact rows; cautioned
+    rows count only `with_cautioned`."""
+    def rows(k: str) -> tuple[PriceRow, ...]:
+        return prices.exact(k) if with_cautioned else _uncautioned(prices.exact(k))
+
     if key in BUNDLES:
-        return bundle_price([exact_price(prices.exact(k)) for k in BUNDLES[key]])
-    return exact_price(prices.exact(key))
+        return bundle_price([exact_price(rows(k)) for k in BUNDLES[key]])
+    return exact_price(rows(key))
 
 
 def _comparables(part: BaseModel, prices: PriceList) -> Optional[Priced]:
@@ -85,12 +108,35 @@ def _comparables(part: BaseModel, prices: PriceList) -> Optional[Priced]:
     return comparable_price(matcher(part, prices)) if matcher is not None else None
 
 
+def _class_peers(part: BaseModel, key: str, prices: PriceList) -> Optional[Priced]:
+    """The uncautioned exact rows of the other catalogue parts of `part`'s class, as comparables."""
+    names = (n for n in CLASS_PEERS.get(type(part), ()) if n != key)
+    return comparable_price([(r, PEER_DISTANCE) for n in names for r in _uncautioned(prices.exact(n))])
+
+
+def _instead_of_cautioned(key: str, prices: PriceList, part: Optional[BaseModel]) -> Optional[Priced]:
+    """Ruling F-3: the key's own rows are cautioned, so price it from its kind's comparables or its class's peers,
+    flagged with the row it did not use; None when the key has no cautioned row or nothing stands in."""
+    cautioned = [r for k in BUNDLES.get(key, (key,)) for r in prices.exact(k) if is_cautioned(r)]
+    if not cautioned or part is None:
+        return None
+    instead = _comparables(part, prices) or _class_peers(part, key, prices)
+    if instead is None:
+        return None
+    return dataclasses.replace(instead, flags=tuple(dict.fromkeys((*instead.flags,
+                                                                    *caution_fallback_flags(cautioned)))))
+
+
 def price_key(key: str, prices: PriceList, part: Optional[BaseModel] = None) -> Optional[Priced]:
-    """Exact or bundle price of a named key (ground units, electrical keys). Unpriced, it falls back to the
-    comparables of `part`'s kind when given (rulings C-7/C-10: a ground unit is priced like its air unit)."""
-    named = _named_price(key, prices)
-    if named is not None or part is None:
+    """Exact or bundle price of a named key (ground units, electrical keys) from its uncautioned rows; a cautioned key
+    is priced from stand-ins (F-3), else from its cautioned rows (their caution flag shown). Unpriced, it falls back to
+    the comparables of `part`'s kind when given (rulings C-7/C-10: a ground unit is priced like its air unit)."""
+    named = _named_price(key, prices) or _instead_of_cautioned(key, prices, part)
+    if named is not None:
         return named
+    cautioned = _named_price(key, prices, with_cautioned=True)
+    if cautioned is not None or part is None:
+        return cautioned
     return _comparables(part, prices)
 
 

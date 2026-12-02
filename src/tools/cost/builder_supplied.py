@@ -22,6 +22,8 @@ from src.tools.electrical.run_set import CURRENT_SENSOR, DC_DC
 from src.tools.electrical.supply_rails import REGULATOR_SUFFIX, is_regulator
 
 BUILDER_SUPPLIED_FLAG: Final[str] = "builder-supplied"
+DC_DC_LABEL: Final[str] = "Builder-supplied DC-DC converter"  # read by the electrical notes (review M5)
+CURRENT_SENSOR_LABEL: Final[str] = "Builder-supplied current sensor"
 REGULATOR_POWER_HEADROOM: Final[float] = 4.0  # a regulator up to 4x the rail's power is the same class of part
 CURRENT_HEADROOM: Final[float] = 4.0  # likewise a connector or sensor rated up to 4x the run's current
 EACH_PER_PAIR: Final[int] = 2  # a mated pair is two housings: a row sold "each" is doubled
@@ -116,7 +118,7 @@ def _converter_line(runs: Sequence[RunRow], prices: PriceList, flags: Sequence[s
         return []
     need_w: float = (feed.current_a or 0.0) * feed.voltage_v
     priced = comparable_price(_matches(prices, "dc_dc", _power_distance(need_w, feed.voltage_v)))
-    return [_unit("Builder-supplied DC-DC converter",
+    return [_unit(DC_DC_LABEL,
                   f"DC-DC converter: >= {need_w:.0f} W, >= {feed.voltage_v:.0f} V in", priced, flags)]
 
 
@@ -127,7 +129,7 @@ def _sensor_line(runs: Sequence[RunRow], prices: PriceList, flags: Sequence[str]
         return []
     amps: float = feed.current_a or 0.0
     priced = comparable_price(_matches(prices, "current_sensor", _rating_distance(amps, feed.voltage_v)))
-    return [_unit("Builder-supplied current sensor", f"current sensor >= {amps:.0f} A, {feed.voltage_v:.0f} V bus",
+    return [_unit(CURRENT_SENSOR_LABEL, f"current sensor >= {amps:.0f} A, {feed.voltage_v:.0f} V bus",
                   priced, flags)]
 
 

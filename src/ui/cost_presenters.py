@@ -6,6 +6,8 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Final, Optional, Sequence
 
 from src.schemas.cost import CostEstimate, CostGroup, CostLine
+from src.tools.cost.price_list import PRICE_NOTE_MARKER
+from src.tools.cost.rules import CAUTION_FLAG_PREFIX
 
 COST_COLUMN: Final[str] = "Cost (USD)"
 NOT_PRICED_TEXT: Final[str] = "not priced — re-run to price"  # a design saved before cost estimates
@@ -17,10 +19,12 @@ NONE_TEXT: Final[str] = "none"
 UNKNOWN_BASIS: Final[str] = "—"
 FLAG_SEPARATOR: Final[str] = "; "
 AIR_TOTAL_LABEL: Final[str] = "Air-vehicle total"
-EXCLUDES_AIRFRAME_TEXT: Final[str] = " (excludes airframe)"
-EXCL_AIRFRAME_SHORT: Final[str] = " (excl. airframe)"  # the parts-list Total cell is narrow
+# Ruling F-2: the parts list's Total cell sums cost lines that are not rows of that table (wiring, airframe).
+TOTAL_CELL_LABEL: Final[str] = "Air-vehicle total, all cost lines incl. wiring and airframe"
+EXCL_AIRFRAME_SHORT: Final[str] = " (excl. airframe)"
 DETAIL_COLUMNS: Final[tuple[str, ...]] = ("Line", "Group", "Qty", COST_COLUMN, "Basis", "Sources", "Flags")
-LINES_NOT_PRICED_TEXT: Final[str] = "{count} lines not priced"
+LINES_NOT_PRICED_SUFFIX: Final[str] = " + {lines} not priced"  # ruling F-2: never a bare total
+NOTHING_PRICED_TEXT: Final[str] = "not priced ({lines})"  # ruling F-2: never "$0.00"
 GROUND_KIT_LABEL: Final[str] = "Ground kit (datalink ground unit, separate)"
 OLDEST_PRICE_TEXT: Final[str] = " (oldest price {date})"
 # CostGroup order of the subtotals; the ground kit is never part of the air-vehicle groups.
@@ -59,19 +63,34 @@ def cost_cell(cost: Optional[CostEstimate], bom_field: str) -> str:
     """The parts-list cost of one BOM field: its lines summed (the battery has two: cells and pack assembly)."""
     if cost is None:
         return NOT_PRICED_TEXT
-    return _range_text([ln for ln in cost.lines if ln.bom_field == bom_field])
+    lines = [ln for ln in cost.lines if ln.bom_field == bom_field]
+    cautioned = any(f.startswith(CAUTION_FLAG_PREFIX) for ln in lines for f in ln.cost_flags)
+    return _range_text(lines) + (PRICE_NOTE_MARKER if cautioned else "")  # ruling F-3: the caution in the cell
+
+
+def _line_count(count: int) -> str:
+    return f"{count} line" if count == 1 else f"{count} lines"
+
+
+def total_text(cost: CostEstimate) -> str:
+    """The air-vehicle total everywhere it is shown (ruling F-2): "$X – $Y + N lines not priced (excl. airframe)";
+    "not priced (N lines)" when no air-vehicle line has a figure. Ground-kit lines are not counted here."""
+    totals = cost.totals
+    missing = totals.lines_not_priced - totals.ground_kit_not_priced
+    airframe = EXCL_AIRFRAME_SHORT if totals.excludes_airframe else ""
+    if not any(ln.is_priced and ln.group != "ground" for ln in cost.lines):
+        return (NOTHING_PRICED_TEXT.format(lines=_line_count(missing)) if missing else NO_ESTIMATE_TEXT) + airframe
+    unpriced = LINES_NOT_PRICED_SUFFIX.format(lines=_line_count(missing)) if missing else ""
+    return cost_text(totals.air_vehicle_low_usd, totals.air_vehicle_high_usd) + unpriced + airframe
 
 
 def cost_total_cell(cost: Optional[CostEstimate]) -> str:
-    """The parts list's Total row: the air-vehicle total range; blank for a design without a snapshot."""
-    if cost is None:
-        return ""
-    totals = cost.totals
-    return (cost_text(totals.air_vehicle_low_usd, totals.air_vehicle_high_usd)
-            + (EXCL_AIRFRAME_SHORT if totals.excludes_airframe else ""))
+    """The parts list's Total row, labelled as the sum of every cost line; blank for a design without a snapshot."""
+    return f"{TOTAL_CELL_LABEL}: {total_text(cost)}" if cost is not None else ""
 
 
-def _ground_text(cost: CostEstimate) -> str:
+def ground_text(cost: CostEstimate) -> str:
+    """The ground-kit subtotal: "none" without a ground line, "no estimate" when none is priced."""
     totals = cost.totals
     if not any(ln.group == "ground" for ln in cost.lines):
         return NONE_TEXT
@@ -86,13 +105,8 @@ def cost_summary_rows(cost: CostEstimate) -> list[dict[str, str]]:
     """Group subtotals, the air-vehicle total (and what it leaves out), then the separate ground kit."""
     rows = [{SUMMARY_ITEM: label, COST_COLUMN: _range_text([ln for ln in cost.lines if ln.group == group])}
             for group, label in GROUP_LABELS.items() if any(ln.group == group for ln in cost.lines)]
-    totals = cost.totals
-    total_label = AIR_TOTAL_LABEL + (EXCLUDES_AIRFRAME_TEXT if totals.excludes_airframe else "")
-    rows.append({SUMMARY_ITEM: total_label,
-                 COST_COLUMN: cost_text(totals.air_vehicle_low_usd, totals.air_vehicle_high_usd)})
-    if totals.lines_not_priced:
-        rows.append({SUMMARY_ITEM: LINES_NOT_PRICED_TEXT.format(count=totals.lines_not_priced), COST_COLUMN: ""})
-    rows.append({SUMMARY_ITEM: GROUND_KIT_LABEL, COST_COLUMN: _ground_text(cost)})
+    rows.append({SUMMARY_ITEM: AIR_TOTAL_LABEL, COST_COLUMN: total_text(cost)})
+    rows.append({SUMMARY_ITEM: GROUND_KIT_LABEL, COST_COLUMN: ground_text(cost)})
     return rows
 
 

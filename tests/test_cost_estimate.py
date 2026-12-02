@@ -16,12 +16,12 @@ from src.agent.graph import run_agent
 from src.schemas.cost import CostEstimate, CostLine
 from src.schemas.kit_files import KIT_SUBDIR
 from src.schemas.state import CADArtifacts
-from src.tools.cost import CostEstimateError, snapshot
-from src.tools.cost.estimate import WIRING_NOT_ESTIMATED_FLAG, estimate_cost
+from src.tools.cost import snapshot
+from src.tools.cost.estimate import PACK_BOARD_LABEL, WIRING_NOT_ESTIMATED_FLAG, estimate_cost
 from src.tools.cost.kit_pricing import NO_KIT_FLAG
 from src.tools.cost.price_list import DEFAULT_PRICE_DIR, PriceList, default_price_list, load_price_list
-from src.tools.cost.rules import CAUTION_FLAG, NO_ESTIMATE_FLAG, VAT_INCLUDED_FLAG, VAT_UNKNOWN_FLAG
-from src.tools.cost.snapshot import COST_FILE, load_cost, price_run
+from src.tools.cost.rules import CAUTION_FALLBACK_FLAG, NO_ESTIMATE_FLAG, VAT_INCLUDED_FLAG, VAT_UNKNOWN_FLAG
+from src.tools.cost.snapshot import COST_FILE, price_run
 from src.tools.cost.wiring_pricing import ESTIMATE_RUN_SET_FLAG
 from src.tools.cost.wiring_runs import estimate_wire_runs
 from src.tools.database.matcher import select_bom
@@ -38,6 +38,12 @@ LEGACY_KIT_REASON = "kit predates quantities.json: re-run the kit export"
 COST_WARNING_PREFIX = "Cost not estimated: "
 INPUT_WARNING_PREFIX = "Cost estimate incomplete: "
 G3_LINES_NOT_PRICED = 21  # 11 BOM + 9 wiring + the ground unit (task-8-report.md breakdown)
+
+
+def load_cost(out_dir: Path) -> Optional[CostEstimate]:
+    """The run's saved `cost.json` as written (the app restores cost from the run state; this reads the file)."""
+    path = out_dir / COST_FILE
+    return CostEstimate.model_validate_json(path.read_text(encoding="utf-8")) if path.is_file() else None
 
 
 @pytest.fixture(scope="module")
@@ -115,7 +121,7 @@ def test_battery_is_cells_times_count_and_a_pack_assembly_line(designs, prices):
     cells, assembly = [ln for ln in _estimate(designs, "g1", prices).lines if ln.bom_field == "battery"]
     assert cells.quantity == bom.battery.series * bom.battery.parallel
     assert bom.battery.cell_name in cells.item and cells.label.startswith("Battery cells")
-    assert assembly.label == "Pack assembly allowance" and assembly.quantity == 1
+    assert assembly.label == PACK_BOARD_LABEL and assembly.quantity == 1
 
 
 def test_not_priced_count_excludes_the_no_kit_line(designs, prices):
@@ -159,10 +165,14 @@ def test_sources_are_every_cited_row_with_the_date_range(designs, prices):
     assert (est.totals.oldest_price, est.totals.newest_price) == (min(dates), max(dates))
 
 
-def test_vat_flags_reach_the_lines(designs, prices):
-    flags = {f for case in CASES for ln in _estimate(designs, case, prices).lines for f in ln.cost_flags}
-    assert any(r.vat != "excl" for r in prices.rows)
-    assert flags & {VAT_INCLUDED_FLAG, VAT_UNKNOWN_FLAG}
+def test_vat_basis_reaches_the_estimate(designs, prices):
+    """A VAT-inclusive price flags its line; an unstated basis is the footnote (review M7), on no line."""
+    cube = next(r for r in prices.rows if r.item_key == "CubePilot Cube Orange+ (ADS-B carrier)")
+    incl = PriceList(rows=tuple(r.model_copy(update={"vat": "incl"}) if r is cube else r for r in prices.rows))
+    est = _estimate(designs, "g1", incl)
+    (fc,) = [ln for ln in est.lines if ln.bom_field == "flight_controller"]
+    assert VAT_INCLUDED_FLAG in fc.cost_flags
+    assert VAT_UNKNOWN_FLAG in est.basis_note and not any(VAT_UNKNOWN_FLAG in ln.cost_flags for ln in est.lines)
 
 
 def test_not_representative_caution_is_surfaced(designs, prices):
@@ -171,7 +181,7 @@ def test_not_representative_caution_is_surfaced(designs, prices):
     assert bom.gps is not None
     bom = bom.model_copy(update={"gps": bom.gps.model_copy(update={"name": here3.item_key})})
     (gps,) = [ln for ln in estimate_cost(CASES["g1"], sizing, bom, None, prices).lines if ln.bom_field == "gps"]
-    assert CAUTION_FLAG.format(phrase="not representative", product=here3.product) in gps.cost_flags
+    assert CAUTION_FALLBACK_FLAG.format(phrase="not representative", product=here3.product) in gps.cost_flags
 
 
 def test_legacy_bom_is_priced_without_crashing(prices):
@@ -278,10 +288,6 @@ def test_no_bom_is_not_priced(designs, tmp_path):
     assert not (tmp_path / COST_FILE).exists()
 
 
-def test_design_without_cost_file_loads_none(tmp_path):
-    assert load_cost(tmp_path) is None
-
-
 def test_snapshot_written_before_the_new_fields_loads(designs, prices, tmp_path):
     data = _estimate(designs, "g1", prices).model_dump(mode="json")
     del data["warnings"], data["totals"]["ground_kit_not_priced"]
@@ -295,12 +301,6 @@ def test_a_cost_file_that_cannot_be_removed_is_a_warning(designs, prices, tmp_pa
     sizing, bom = designs["g1"]
     est, warning = price_run(tmp_path, CASES["g1"], sizing, bom, None, prices)
     assert est is None and warning is not None and warning.startswith(COST_WARNING_PREFIX)
-
-
-def test_unreadable_cost_file_is_a_cost_error(tmp_path):
-    (tmp_path / COST_FILE).write_text("{", encoding="utf-8")
-    with pytest.raises(CostEstimateError, match=COST_FILE):
-        load_cost(tmp_path)
 
 
 def test_bad_price_list_becomes_a_warning(designs, tmp_path, monkeypatch):

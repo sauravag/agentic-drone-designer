@@ -91,7 +91,7 @@ def test_hv_bus_note_adds_the_dc_dc_and_usb_link_notes(g1: tuple[SizingOutput, S
     hv = bom.model_copy(update={"avionics_notes": (HV_BUS_NOTE.format(voltage=210.0),),
                                 "telemetry_link": bom.telemetry_link.model_copy(update={"has_serial_port": False})})
     text = " ".join(electrical_presenters.avionics_note_lines(hv))
-    assert "DC-DC" in text and "price not found" in text
+    assert "DC-DC" in text and electrical_presenters.dc_dc_line(None) in text  # review M5: price from the estimate
     assert "USB/RNDIS" in text
 
 
@@ -151,8 +151,8 @@ def test_over_current_note_adds_the_builder_current_sensor_line(g1: tuple[Sizing
     over = bom.model_copy(update={"avionics_notes": (OVER_CURRENT_NOTE.format(current=250.0),)})
     lines = electrical_presenters.avionics_note_lines(over)
     assert lines[0] == OVER_CURRENT_NOTE.format(current=250.0)
-    assert electrical_presenters.CURRENT_SENSOR_LINE in lines
-    assert electrical_presenters.CURRENT_SENSOR_LINE not in electrical_presenters.avionics_note_lines(bom)
+    assert electrical_presenters.current_sensor_line(None) in lines
+    assert electrical_presenters.current_sensor_line(None) not in electrical_presenters.avionics_note_lines(bom)
 
 
 def test_inferred_range_link_is_flagged_in_the_link_budget_and_report(tmp_path: Path,

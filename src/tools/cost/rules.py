@@ -18,8 +18,12 @@ FEW_COMPARABLES_WIDENING: Final[float] = 0.25  # plan Global Constraints: low x 
 COMPARABLE_FLAG: Final[str] = "comparable-based"
 NO_ESTIMATE_FLAG: Final[str] = "no estimate"
 VAT_INCLUDED_FLAG: Final[str] = "price includes VAT"  # R12 / ruling C-3: flagged, not de-VATted (no rate recorded)
-VAT_UNKNOWN_FLAG: Final[str] = "VAT basis not stated"  # ruling C-3: vat=unknown rows are flagged
-CAUTION_FLAG: Final[str] = "price note: {phrase} ({product})"
+# Most retail rows are vat=unknown, so per line it lost its signal (review M7): one footnote says it instead.
+VAT_UNKNOWN_FLAG: Final[str] = "VAT basis not stated"
+CAUTION_FLAG_PREFIX: Final[str] = "price note: "
+CAUTION_FLAG: Final[str] = CAUTION_FLAG_PREFIX + "{phrase} ({product})"
+# Ruling F-3: a cautioned row is not an exact price; the line is priced from its class's comparables instead.
+CAUTION_FALLBACK_FLAG: Final[str] = "{product} price not used ({phrase}): priced from class comparables"
 
 
 @dataclass(frozen=True)
@@ -71,6 +75,12 @@ def comparable_price(matches: Sequence[tuple[PriceRow, float]]) -> Optional[Pric
     return Priced(low_usd=low, high_usd=high, basis="comparables", sources=rows, flags=flags)
 
 
+def caution_fallback_flags(rows: Sequence[PriceRow]) -> tuple[str, ...]:
+    """CAUTION_FALLBACK_FLAG for each cautioned row a line was not priced from."""
+    return _unique(CAUTION_FALLBACK_FLAG.format(product=r.product, phrase=p)
+                   for r in rows for p in CAUTION_PHRASES if p in r.notes.casefold())
+
+
 def scaled(p: Priced, quantity: float) -> Priced:
     """The same price for `quantity` units."""
     return Priced(low_usd=p.low_usd * quantity, high_usd=p.high_usd * quantity, basis=p.basis, sources=p.sources,
@@ -78,12 +88,11 @@ def scaled(p: Priced, quantity: float) -> Priced:
 
 
 def source_flags(rows: Sequence[PriceRow]) -> tuple[str, ...]:
-    """What a reader must know about the rows behind a figure: VAT basis (ruling C-3) and caution notes."""
+    """What a reader must know about the rows behind a figure: a VAT-inclusive price (ruling C-3) and caution notes.
+    An unstated VAT basis is the estimate's footnote, not a line flag (review M7)."""
     flags: list[str] = []
     if any(r.vat == "incl" for r in rows):
         flags.append(VAT_INCLUDED_FLAG)
-    if any(r.vat == "unknown" for r in rows):
-        flags.append(VAT_UNKNOWN_FLAG)
     for row in rows:
         flags.extend(CAUTION_FLAG.format(phrase=p, product=row.product)
                      for p in CAUTION_PHRASES if p in row.notes.casefold())

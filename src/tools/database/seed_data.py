@@ -23,7 +23,7 @@ from src.schemas.avionics_catalog import (AIRSPEED_SENSORS, GPS_UNITS, POWER_MOD
 from src.schemas.components import (AirspeedSensor, Cell, CruiseMotor, Esc, GpsUnit, IceGenerator, Payload,
                                     PowerModule, Propeller, RcReceiver, TelemetryLink, VtolMotor)
 from src.schemas.payload_catalog import PAYLOADS
-from src.tools.cost.price_list import default_price_list
+from src.tools.cost.price_list import catalogue_price_list
 from src.tools.database.catalog_prices import fill_reference_prices
 from src.tools.database.catalog_variants import (cruise_motor_rows, esc_rows, generator_rows, propeller_rows,
                                                  vtol_motor_rows)
@@ -296,7 +296,7 @@ def build_catalog() -> dict[str, list[BaseModel]]:
         "rc_receivers": list(RC_RECEIVERS),
         "telemetry_links": list(TELEMETRY_LINKS),
     }
-    return fill_reference_prices(catalog, default_price_list())
+    return fill_reference_prices(catalog, catalogue_price_list())
 
 
 @functools.lru_cache(maxsize=1)

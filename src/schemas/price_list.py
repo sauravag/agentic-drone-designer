@@ -23,6 +23,8 @@ FLOAT_TEXT: Final[re.Pattern[str]] = re.compile(r"-?\d+(\.\d+)?")  # no symbol, 
 INT_TEXT: Final[re.Pattern[str]] = re.compile(r"\d+")
 DATE_TEXT: Final[re.Pattern[str]] = re.compile(r"\d{4}-\d{2}-\d{2}")
 CURRENCY_TEXT: Final[re.Pattern[str]] = re.compile(r"[A-Z]{3}")
+# Review M6: a row dated "today" by a researcher ahead of UTC (or a CI container behind it) must still load.
+FUTURE_DATE_SLACK_DAYS: Final[int] = 1
 COMPARABLE_KEY_PARTS: Final[int] = 3  # cmp:<category>:<slug>
 # Attributes a comparable row must carry, by category (Task 2 table; electrical classes need different ones).
 COMPARABLE_REQUIRED: Final[dict[str, tuple[str, ...]]] = {
@@ -101,7 +103,8 @@ class PriceRow(BaseModel):
     @field_validator("retrieved", "fx_date")
     @classmethod
     def _not_future(cls, value: Optional[dt.date]) -> Optional[dt.date]:
-        if value is not None and value > dt.date.today():
+        latest = dt.datetime.now(dt.timezone.utc).date() + dt.timedelta(days=FUTURE_DATE_SLACK_DAYS)
+        if value is not None and value > latest:
             raise ValueError(f"{value} is in the future")
         return value
 

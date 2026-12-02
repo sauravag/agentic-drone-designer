@@ -10,7 +10,8 @@ from src.tools.cost import CostEstimateError
 from src.tools.cost.builder_supplied import REGULATOR_POWER_HEADROOM
 from src.tools.cost.price_list import PriceList, default_price_list
 from src.tools.cost.rules import NO_ESTIMATE_FLAG
-from src.tools.cost.wiring_pricing import BUILDER_SUPPLIED_FLAG, ESTIMATE_RUN_SET_FLAG, wiring_lines
+from src.tools.cost.wiring_pricing import (BUILDER_SUPPLIED_FLAG, ESTIMATE_RUN_SET_FLAG, OVERSIZED_LISTING_FACTOR,
+                                         wiring_lines)
 from src.tools.cost.wiring_runs import (RunRow, estimate_run_rows, estimate_wire_runs, parse_awg,
                                         read_connection_table)
 from src.tools.electrical.ampacity import awg_text
@@ -156,10 +157,12 @@ def test_wire_and_connectors_are_bought_in_whole_units(designs):  # ruling C-17
     prices = default_price_list()
     lines = _by_item(wiring_lines(_rows(designs, "g1"), prices, routed=True))
     wire = lines["wire:silicone:12"]
-    totals = [math.ceil(wire.quantity / r.unit_qty) * r.price_usd for r in prices.exact("wire:silicone:12")]
+    close = [r for r in prices.exact("wire:silicone:12") if r.unit_qty <= OVERSIZED_LISTING_FACTOR * wire.quantity]
+    totals = [math.ceil(wire.quantity / r.unit_qty) * r.price_usd for r in close]
     assert wire.cost_low_usd == pytest.approx(min(totals)) and wire.cost_high_usd == pytest.approx(max(totals))
-    assert wire.cost_low_usd == pytest.approx(2.40) and wire.cost_high_usd == pytest.approx(65.82)  # 1 m vs a spool
-    assert any(f.startswith("bought 30.48 m (1 x 30.48)") and "need 0.88" in f for f in wire.cost_flags), wire.cost_flags
+    assert wire.cost_low_usd == pytest.approx(2.40) and wire.cost_high_usd == pytest.approx(4.29)  # two 1 m listings
+    assert any(f.startswith("bought 1 m (1 x 1)") and "need 0.88" in f for f in wire.cost_flags), wire.cost_flags
+    assert not any("30.48" in f for f in wire.cost_flags)  # review M1: the 100 ft spool is not one aircraft's buy
     assert wire.cost_basis == "exact"
     xt60 = lines["connector:XT60"]  # a 5-set pack for two pairs
     assert xt60.cost_low_usd == pytest.approx(8.99) and xt60.cost_high_usd == pytest.approx(8.99)

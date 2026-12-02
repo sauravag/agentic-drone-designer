@@ -51,7 +51,6 @@ def expect_error(tmp_path: Path, match: str) -> None:
 def test_repo_price_list_loads() -> None:
     prices = load_price_list(DEFAULT_PRICE_DIR)
     assert prices.rows and all(r.source_url.startswith(("https://", "http://")) for r in prices.rows)
-    assert prices.oldest() <= prices.newest()
     assert default_price_list().rows == prices.rows
 
 
@@ -92,7 +91,7 @@ def test_usd_row_price_original_must_equal_price_usd(tmp_path: Path) -> None:
 
 
 def test_future_retrieved_date_is_refused(tmp_path: Path) -> None:
-    future = (dt.date.today() + dt.timedelta(days=2)).isoformat()
+    future = (dt.datetime.now(dt.timezone.utc).date() + dt.timedelta(days=2)).isoformat()
     write_prices(tmp_path, [row(retrieved=future)])
     expect_error(tmp_path, r"avionics\.csv:2.*retrieved")
 
@@ -303,13 +302,6 @@ def test_exact_and_comparables_lookups(tmp_path: Path) -> None:
     assert prices.exact("nothing") == ()
     assert [r.item_key for r in prices.comparables("motor")] == ["cmp:motor:x"]
     assert prices.comparables("esc") == ()
-
-
-def test_oldest_newest_and_empty(tmp_path: Path) -> None:
-    assert PriceList(rows=()).oldest() is None and PriceList(rows=()).newest() is None
-    write_prices(tmp_path, [row(retrieved="2026-01-01"), row(vendor="B", retrieved="2026-06-01")])
-    prices = load_price_list(tmp_path)
-    assert prices.oldest() == dt.date(2026, 1, 1) and prices.newest() == dt.date(2026, 6, 1)
 
 
 def test_header_only_files_load_empty(tmp_path: Path) -> None:

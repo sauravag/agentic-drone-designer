@@ -188,8 +188,8 @@ def electrical_section(inputs: "ReportInputs") -> list[str]:
     if sizing is None or sizing.avionics_set is None:
         return []
     aset = sizing.avionics_set
-    notes: list[str] = (electrical.avionics_note_lines(inputs.bom, sizing.regulated_rails) if inputs.bom is not None
-                        else [*aset.budget_notes, *sizing.regulated_rails])
+    notes: list[str] = (electrical.avionics_note_lines(inputs.bom, sizing.regulated_rails, inputs.cost)
+                        if inputs.bom is not None else [*aset.budget_notes, *sizing.regulated_rails])
     rc_loss = electrical.rc_loss_text(inputs.fcs.rc_loss_script_path if inputs.fcs else None)
     return [f"## {electrical.SECTION_ELECTRICAL}\n", "### Link budget\n", pairs(electrical.link_budget_rows(req, aset)),
             "### Power budget\n", table(electrical.power_budget_rows(aset, req.payload_power_w,
@@ -241,6 +241,15 @@ def hand_launch_section(requirements: OperationalRequirements) -> list[str]:
     return ["### Hand-launch limits\n", "\n".join(f"- {estimate}" for estimate in estimates) + "\n"]
 
 
+def cost_facts(cost: CostEstimate) -> dict[str, Any]:
+    """The cost totals as the narrative must quote them (ruling F-2): the shared total text, never a bare range."""
+    totals = cost.totals
+    return {"cost_air_vehicle": cost_presenters.total_text(cost),
+            "cost_lines_not_priced": totals.lines_not_priced - totals.ground_kit_not_priced,
+            "cost_excludes_airframe": totals.excludes_airframe,
+            "cost_ground_kit": cost_presenters.ground_text(cost)}
+
+
 def facts(inputs: ReportInputs) -> str:
     """Compact JSON of the computed results, given to the LLM as the only source of numbers."""
     data: dict[str, Any] = {"requirements": inputs.requirements.to_context_json(),
@@ -255,9 +264,7 @@ def facts(inputs: ReportInputs) -> str:
     if inputs.bom:
         data["bom_total_mass_kg"] = round(inputs.bom.total_hardware_mass_kg, 3)
     if inputs.cost:
-        totals = inputs.cost.totals
-        data["cost_air_vehicle_usd"] = [round(totals.air_vehicle_low_usd), round(totals.air_vehicle_high_usd)]
-        data["cost_ground_kit_usd"] = [round(totals.ground_kit_low_usd), round(totals.ground_kit_high_usd)]
+        data.update(cost_facts(inputs.cost))
     if inputs.aero:
         data["aero"] = {r["Symbol"]: r["Value"] for r in presenters.aero_rows(inputs.aero)}
     if inputs.cad:

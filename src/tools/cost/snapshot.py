@@ -11,8 +11,6 @@ import logging
 from pathlib import Path
 from typing import Final, Optional
 
-from pydantic import ValidationError
-
 from src.schemas.components import SelectedBOM
 from src.schemas.cost import CostEstimate
 from src.schemas.requirements import OperationalRequirements
@@ -60,14 +58,3 @@ def price_run(out_dir: Path, req: OperationalRequirements, sizing: Optional[Sizi
     logger.info("[Tool] price_run %s -> %s", out_dir, path.name)
     return estimate, WARNING_SEPARATOR.join(estimate.warnings) or None
 
-
-def load_cost(out_dir: Path) -> Optional[CostEstimate]:
-    """The saved snapshot as written; None for a design saved before cost estimates (shown "not priced"). A file that
-    exists but cannot be read is a CostEstimateError naming it."""
-    path = out_dir / COST_FILE
-    if not path.is_file():
-        return None
-    try:
-        return CostEstimate.model_validate_json(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, ValidationError, ValueError) as error:
-        raise CostEstimateError(f"{COST_FILE}: unreadable cost snapshot ({error})") from error

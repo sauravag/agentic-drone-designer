@@ -15,7 +15,7 @@ from typing import Final, Optional, Sequence
 from pydantic import BaseModel
 
 from src.schemas.components import Battery, Cell, SelectedBOM
-from src.schemas.cost import CostEstimate, CostGroup, CostLine, CostTotals, PriceSource
+from src.schemas.cost import BASIS_NOTE, CostEstimate, CostGroup, CostLine, CostTotals, PriceSource
 from src.schemas.price_list import PriceRow
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import CADArtifacts, SizingOutput
@@ -24,7 +24,7 @@ from src.tools.cost.comparables import pack_assembly_matches
 from src.tools.cost.kit_pricing import NO_KIT_FLAG, kit_lines, no_kit_line, read_kit_quantities
 from src.tools.cost.parts import pack_peak_current_a, price_key, price_part
 from src.tools.cost.price_list import PriceList
-from src.tools.cost.rules import comparable_price, line
+from src.tools.cost.rules import VAT_UNKNOWN_FLAG, comparable_price, line
 from src.tools.cost.wiring_pricing import wiring_lines
 from src.tools.cost.wiring_runs import RunRow, estimate_run_rows, read_connection_table
 from src.tools.database.seed_data import catalog_rows
@@ -59,6 +59,12 @@ UNREADABLE_QUANTITIES_REASON: Final[str] = "kit quantities unreadable: {error}"
 INPUT_WARNING: Final[str] = "Cost estimate incomplete: {reason}"  # ruling C-18: joins the run warnings
 NO_CELL_BUILD_FLAG: Final[str] = "fixed pack: no cell build recorded"
 PACK_CURRENT_UNKNOWN_FLAG: Final[str] = "pack current unknown (no ESC recorded): BMS rating not checked"
+# Review M2: every pack_assembly.csv row is a bare protection board, so the line says what it leaves out.
+PACK_BOARD_LABEL: Final[str] = "Pack protection board (BMS)"
+PACK_BOARD_ITEM: Final[str] = ("BMS/PCM board ({series}S {chemistry}); pack wiring, nickel strip, balance lead and "
+                               "wrap not priced")
+# Review M7: the VAT basis is said once, in the footnote, instead of on most lines.
+VAT_FOOTNOTE: Final[str] = " " + VAT_UNKNOWN_FLAG + " for {count} of the {total} cited price rows."
 
 
 # --------------------------------------------------------------------------------------------- BOM lines ---
@@ -88,8 +94,8 @@ def _battery_lines(bom: SelectedBOM, prices: PriceList) -> list[CostLine]:
     current = pack_peak_current_a(bom)
     assembly = comparable_price(pack_assembly_matches(pack.chemistry, pack.series, current, prices))
     flags = (PACK_CURRENT_UNKNOWN_FLAG,) if current is None else ()
-    return [cells, line("Pack assembly allowance", f"BMS, balance lead and wrap ({pack.series}S {pack.chemistry})",
-                        "energy", 1, "pack", assembly, bom_field=BATTERY_FIELD, flags=flags)]
+    item = PACK_BOARD_ITEM.format(series=pack.series, chemistry=pack.chemistry)
+    return [cells, line(PACK_BOARD_LABEL, item, "energy", 1, "pack", assembly, bom_field=BATTERY_FIELD, flags=flags)]
 
 
 def bom_lines(bom: SelectedBOM, prices: PriceList) -> tuple[CostLine, ...]:
@@ -193,6 +199,13 @@ def totals(lines: Sequence[CostLine], sources: Sequence[PriceSource]) -> CostTot
                       newest_price=max(dates, default=None))
 
 
+def basis_note(sources: Sequence[PriceSource], prices: PriceList) -> str:
+    """BASIS_NOTE, plus how many cited rows do not state their VAT basis (one footnote, review M7)."""
+    cited = {s.ref for s in sources}
+    unknown = sum(1 for r in prices.rows if r.ref in cited and r.vat == "unknown")
+    return BASIS_NOTE + (VAT_FOOTNOTE.format(count=unknown, total=len(cited)) if unknown else "")
+
+
 def estimate_cost(req: OperationalRequirements, sizing: SizingOutput, bom: SelectedBOM, cad: Optional[CADArtifacts],
                   prices: PriceList, no_cad_reason: str = NO_CAD_REASON) -> CostEstimate:
     """The run's cost estimate. An unreadable input file is a "not estimated" line plus a warning (C-18);
@@ -202,4 +215,5 @@ def estimate_cost(req: OperationalRequirements, sizing: SizingOutput, bom: Selec
     lines = (*bom_lines(bom, prices), *wiring, *airframe, *ground_lines(bom, prices))
     sources = cited_sources(lines, prices)
     warnings = tuple(w for w in (wiring_warning, airframe_warning) if w is not None)
-    return CostEstimate(lines=lines, totals=totals(lines, sources), sources=sources, warnings=warnings)
+    return CostEstimate(lines=lines, totals=totals(lines, sources), sources=sources, warnings=warnings,
+                        basis_note=basis_note(sources, prices))
