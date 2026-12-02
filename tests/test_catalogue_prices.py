@@ -26,7 +26,7 @@ PRICED_TABLES: Final[tuple[str, ...]] = ("gps_units", "airspeed_sensors", "power
 CATALOGUE_MODULES: Final[tuple[str, ...]] = ("src/schemas/avionics_catalog.py", "src/schemas/payload_catalog.py")
 MARKERS: Final[tuple[str, ...]] = (PRICE_NOT_FOUND, QUOTE_ONLY, NOT_PUBLIC)
 FIGURE_TEXT: Final[re.Pattern[str]] = re.compile(
-    r"^\$[\d,]+\.\d{2}(–\$[\d,]+\.\d{2})? \(.+, retrieved \d{4}-\d{2}-\d{2}\)$")
+    r"^\$[\d,]+\.\d{2}(–\$[\d,]+\.\d{2})? \(.+, retrieved \d{4}-\d{2}-\d{2}\)( \(see price note\))?$")
 
 
 def test_catalogue_price_text_comes_from_the_price_list() -> None:
