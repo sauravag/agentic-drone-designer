@@ -337,7 +337,10 @@ def _electrical_panel(view: AgentRunView) -> None:
         return
     notes = electrical_presenters.avionics_note_lines(view.bom)
     if notes:
-        st.markdown("**Avionics notes**\n" + "\n".join(f"- {note}" for note in notes))
+        st.markdown("**Avionics notes**\n" + "\n".join(f"- {inline(note)}" for note in notes))
+    rc_loss = electrical_presenters.rc_loss_text(view.fcs.rc_loss_script_path if view.fcs else None)
+    if rc_loss:
+        st.caption(defang(rc_loss))
     st.subheader("Link budget")
     _table(electrical_presenters.link_budget_rows(view.requirements, aset))
     st.subheader("Power budget")

@@ -650,8 +650,9 @@ def test_e2e_vspaero_derivatives_are_physical(built, request: pytest.FixtureRequ
 
 
 # The experimental G3 balances only next to a packing jump on the real OML since the electrical re-baseline
-# (2026-12-02; ledger: "record; do not force"): its SM lands outside the band (0.035 here), the run reports it and the
-# critic's static-margin gate fails. docs/superpowers/plans/2026-12-01-electrical-rebaseline-notes.md
+# (2026-12-02; ledger: "record; do not force"): its SM lands outside the band (this fixture's balance search: 0.035;
+# the pipeline's critic iterations: 0.045 / 0.147), the run reports it and the critic's static-margin gate fails.
+# docs/superpowers/plans/2026-12-01-electrical-rebaseline-notes.md
 UNBALANCED_CASES: frozenset[str] = frozenset({"g3"})
 
 

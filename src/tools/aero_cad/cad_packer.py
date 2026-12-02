@@ -250,7 +250,8 @@ def _load_oml(oml_step: Path) -> bd.Shape:
         raise CADPackingError(f"OML STEP {oml_step} has no solid: the surface is not watertight")
     # Solids only: OpenVSP's trimmed STEP also carries wire-edge compounds, and a boolean against the whole compound
     # returns the probe itself (every part would look inside the OML: interference and containment checks break).
-    return solids[0] if len(solids) == 1 else bd.Compound(solids)
+    # Several solids are fused, so an overlap (an unfused wing root in the pod) is counted once, never summed.
+    return solids[0] if len(solids) == 1 else solids[0].fuse(*solids[1:]).clean()
 
 
 def sized_airframe_mass_kg(sizing: SizingOutput) -> float:

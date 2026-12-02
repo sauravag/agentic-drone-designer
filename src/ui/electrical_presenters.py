@@ -84,8 +84,8 @@ def power_budget_rows(aset: AvionicsSet, payload_power_w: float, energy_power_w:
     published, ruling T3-9), estimates labelled (ruling R3); then the avionics, payload and hotel totals."""
     typical = {line.role: line.power_w for line in aset.power_lines(typical=True)}
     rows: list[dict[str, Any]] = [
-        {"Part": line.role.replace("_", " "), "Item": line.name, "Max (W)": f"{line.power_w:g}",
-         "Energy (W)": f"{typical[line.role]:g}", "Basis": ESTIMATE_LABEL if line.is_estimate else "published"}
+        {"Part": line.role.replace("_", " "), "Item": line.name, "Max (W)": f"{line.power_w:g} W",
+         "Energy (W)": f"{typical[line.role]:g} W", "Basis": ESTIMATE_LABEL if line.is_estimate else "published"}
         for line in aset.power_lines()]
     totals: tuple[tuple[str, float, float], ...] = (
         ("Avionics total", aset.power_w, energy_power_w), ("Payload", payload_power_w, payload_power_w),

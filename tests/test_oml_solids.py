@@ -42,3 +42,17 @@ def test_a_part_inside_the_real_oml_overlaps_it_fully(oml: bd.Shape) -> None:
 def test_the_loaded_oml_is_its_solids(oml: bd.Shape) -> None:
     assert oml.solids() and oml.volume == pytest.approx(sum(s.volume for s in oml.solids()))
     assert len(oml.edges()) == len(bd.Compound(oml.solids()).edges())  # no loose wire edges left
+
+
+def test_overlapping_solids_are_fused_so_volumes_never_double(tmp_path: Path) -> None:
+    """An OML of several overlapping solids (an unfused wing and pod) is fused on load: a part in the overlap counts
+    once, so a containment check cannot be fooled by summed intersections (review M4)."""
+    mm = 1000.0
+    pod = bd.Pos(0.0, 0.0, 0.0) * bd.Box(1.0 * mm, 0.2 * mm, 0.2 * mm)
+    wing = bd.Pos(0.0, 0.0, 0.0) * bd.Box(0.3 * mm, 1.5 * mm, 0.05 * mm)
+    path = tmp_path / "two_solids.step"
+    bd.export_step(bd.Compound([pod, wing]), str(path))
+    loaded = _load_oml(path)
+    probe = _probe((0.0, 0.0, 0.0))  # inside both solids
+    assert overlap_volume_m3(probe, loaded) == pytest.approx(probe.volume, rel=1e-6)
+    assert loaded.volume == pytest.approx((pod.volume + wing.volume - (0.3 * 0.2 * 0.05) * mm ** 3) / mm ** 3, rel=1e-6)

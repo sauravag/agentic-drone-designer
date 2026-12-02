@@ -70,9 +70,13 @@ not record the as-built pod.
 Notes the earlier tasks attach, shown in the BOM/report whenever chosen:
 
 - g3: R2's HV note plus the DC-DC line.
-- Every design: the R3/T3-4 power estimates and the airspeed allowance.
-- None of the references chooses an inferred-range Boost pair, the BluSDR-6 (USB/RNDIS), or a link over a module's
-  current rating (T3-8/T5-12). Those notes are covered by `tests/test_avionics_report.py`.
+- Every design: the R3/T3-4 power estimates.
+- No pitot allowance note on any design. Every design picks the 3DR CAN Airspeed DLVR, whose vendor mass includes the
+  pitot and tubing (`mass_covers="complete"`), so the allowance is 0.
+- None of the references chooses an inferred-range Boost pair, the BluSDR-6 (USB/RNDIS), or a battery current above
+  every module's rating (T3-8/T5-12). `tests/test_avionics_report.py` covers each of those notes: the DC-DC and
+  USB/RNDIS lines, the T5-12 builder current-sensor line, the "(inferred: see the notes)" link flag in the link budget
+  and the report, and the pitot-allowance note when an allowance is booked.
 
 SITL per design. Each figure is the last attempt, worst over the nominal, hot and sluggish plants. Limits: overshoot
 < 20 %, settling < 3.0 s.
@@ -101,6 +105,8 @@ Every design flies with the airspeed sensor fitted (the default, user decision):
   - The lighter avionics are offset by 0.92 kg of booked wiring, so MTOW barely moves.
   - The kit is still refused at the anti-rotation pin. The shell mass model then puts the as-built mass over the
     Group 2 line (25.15 kg), the same stop as in the phase-1 baseline.
+  - Accepted until the kit fix (user decision 2026-11-25: "accept, kit fixes later"). g2's non-convergence is a known
+    stop, not a regression.
 - **g3**: the BluSDR-200, the only link rated for 1.25 x 150 km = 187.5 km, and the HV wiring move MTOW 273.7 ->
   291.0 kg (sized). See the carried items.
 - **g1_vtail**:
@@ -164,6 +170,27 @@ Every design flies with the airspeed sensor fitted (the default, user decision):
   - In today's image, fresh master runs pass: g1 roll settling 2.52 s, g1_vtail 2.80 s.
   - The branch runs pass too: g1 2.92 s, g1_vtail 2.84 s.
   - No gains or defaults were touched.
+
+## As-built mass against MTOW (ruling T7-2: report only in this phase)
+
+The critic gates the as-built mass on the group limit only. The as-built figure is shown in the report (the pipeline's
+outside-±3 % note), and the gap is a known, pre-existing one. Master's figures come from the same Docker runs as the
+"before" columns:
+
+| Design | Master: as-built / MTOW kg | After: as-built / MTOW kg |
+|---|---|---|
+| g1 | 4.769 / 4.446 (+7.3 %) | 4.250 / 4.114 (+3.3 %) |
+| g2 | 25.277 / 24.824 (+1.8 %) | 25.148 / 24.718 (+1.7 %) |
+| g3 | not re-run | 330.987 / 318.563 (+3.9 %, last iteration) |
+| g1_vtail | 5.234 / 5.074 (+3.2 %) | 4.941 / 4.700 (+5.1 %) |
+| g2_vtail | 26.847 / 26.498 (+1.3 %) | 29.165 / 26.584 (+9.7 %) |
+| g1_hand | 7.488 / 7.104 (+5.4 %) | 7.387 / 7.084 (+4.3 %) |
+| g1_epp_hand | 3.619 / 3.080 (+17.5 %) | 3.417 / 2.894 (+18.1 %) |
+
+- g1_epp_hand's gap was already +17.5 % on master. The kit's EPP blocks, overwrap and grown pod are heavier than
+  sizing's analytic booking.
+- For a hand-launch design, +18 % mass is about +9 % stall speed (V ~ sqrt(m)).
+- g2_vtail's gap grew from +1.3 % to +9.7 %: its shell-model pod is wider as built (291 mm against 235 mm sized).
 
 ## RC-loss SITL scenario (Task 6 script, SCR_ENABLE 1)
 

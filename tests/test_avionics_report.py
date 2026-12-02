@@ -13,7 +13,7 @@ from src.schemas.avionics_catalog import PRICE_NOT_FOUND
 from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W
 from src.schemas.components import SelectedBOM
 from src.schemas.state import CADArtifacts, FCSArtifacts, SizingOutput
-from src.tools.electrical.avionics_set import HV_BUS_NOTE
+from src.tools.electrical.avionics_set import HV_BUS_NOTE, OVER_CURRENT_NOTE
 from src.tools.electrical.links import LINK_RANGE_MARGIN, RC_LOCAL_RANGE_KM, radio_horizon_km
 from src.ui import electrical_presenters, presenters
 from tests.matched_design import matched_g1
@@ -142,3 +142,45 @@ def test_report_without_named_avionics_has_no_electrical_section(tmp_path: Path,
     sizing, bom = g1
     legacy = (sizing.model_copy(update={"avionics_set": None, "estimated_wiring_kg": None}), bom)
     assert f"## {electrical_presenters.SECTION_ELECTRICAL}" not in _report(tmp_path, legacy)
+
+
+# ------------------------------------------------------------------------------- fix round 1 (review I1, M6) ---
+def test_over_current_note_adds_the_builder_current_sensor_line(g1: tuple[SizingOutput, SelectedBOM]) -> None:
+    """Ruling T5-12: no catalogue module carries the battery current, so a builder-supplied sensor takes the lead."""
+    _, bom = g1
+    over = bom.model_copy(update={"avionics_notes": (OVER_CURRENT_NOTE.format(current=250.0),)})
+    lines = electrical_presenters.avionics_note_lines(over)
+    assert lines[0] == OVER_CURRENT_NOTE.format(current=250.0)
+    assert electrical_presenters.CURRENT_SENSOR_LINE in lines
+    assert electrical_presenters.CURRENT_SENSOR_LINE not in electrical_presenters.avionics_note_lines(bom)
+
+
+def test_inferred_range_link_is_flagged_in_the_link_budget_and_report(tmp_path: Path,
+                                                                      g1: tuple[SizingOutput, SelectedBOM]) -> None:
+    """User decision: a Boost pair's inferred range is flagged wherever the link is chosen."""
+    sizing, bom = g1
+    aset = sizing.avionics_set
+    assert aset is not None
+    link = aset.telemetry.model_copy(update={"range_inferred": True, "range_note": "Boost spec-table figure"})
+    inferred = sizing.model_copy(update={"avionics_set": aset.model_copy(update={"telemetry": link})})
+    rows = dict(electrical_presenters.link_budget_rows(G1_ELECTRIC_FW, inferred.avionics_set))
+    assert rows["Rated range"] == f"{link.rated_range_km:g} km (inferred: see the notes)"
+    section = _section(_report(tmp_path, (inferred, bom)), electrical_presenters.SECTION_ELECTRICAL)
+    assert "(inferred: see the notes)" in section
+    assert "(inferred" not in dict(electrical_presenters.link_budget_rows(G1_ELECTRIC_FW, aset))["Rated range"]
+
+
+def test_pitot_allowance_note_appears_only_when_an_allowance_is_booked(g1: tuple[SizingOutput, SelectedBOM]) -> None:
+    sizing, _ = g1
+    aset = sizing.avionics_set
+    assert aset is not None and aset.airspeed is not None
+    assert aset.airspeed_allowance_kg == 0.0 and not any("pitot" in n for n in aset.budget_notes)  # DLVR: complete
+    booked = aset.model_copy(update={"airspeed_allowance_kg": 0.0092})
+    assert any("pitot tube and tubing +9.2 g" in n for n in booked.budget_notes)
+
+
+def test_power_budget_rows_carry_units_on_every_row(g1: tuple[SizingOutput, SelectedBOM]) -> None:
+    sizing, _ = g1
+    assert sizing.avionics_set is not None
+    rows = electrical_presenters.power_budget_rows(sizing.avionics_set, 5.0, sizing.avionics_power_w)
+    assert all(r["Max (W)"].endswith(" W") and r["Energy (W)"].endswith(" W") for r in rows)

@@ -11,6 +11,8 @@ from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import layout_from_sizing
+from src.tools.database.matcher import select_bom
+from src.tools.database.seed_data import seed_database
 from src.tools.fabrication import build_kit, epp_kit
 from src.tools.fabrication.build_kit import stiffened_spar_plan
 from src.tools.fabrication.tubes import (FIT_EPS_M, FOAM_CHANNEL_WALL_M, KitUnavailable, SparTorsion,
@@ -18,10 +20,11 @@ from src.tools.fabrication.tubes import (FIT_EPS_M, FOAM_CHANNEL_WALL_M, KitUnav
 from src.tools.fabrication.wing_stiffness import stiffen_spar, wing_stiffness
 from src.tools.sizing.epp_mass import airfoil_thickness_ratio, epp_surface_mass_kg, wing_spar_inputs
 from src.tools.sizing import mass_model
-from src.tools.sizing.mission_solver import size_aircraft
+from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.structures.spar_tube import (SparTubeError, TailPanelInputs, WingSparInputs, epp_tail_spar,
                                             epp_wing_spar, foam_depth_at, spar_station_thickness_ratio)
 from src.ui.examples import G1_ELECTRIC_FW, G1_HAND_LAUNCH
+from tests.cad_helpers import fitted_layout
 
 SETTINGS = DEFAULT_FABRICATION
 # The EPP example mission (user decision 2026-11-26; Task 7 names it): the G1 hand launch with 0.5 kg for 1 h.
@@ -129,9 +132,12 @@ def test_epp_tail_spar_refuses_readably_when_no_stock_fits_and_carries() -> None
 
 
 # --------------------------------------------------------------------------------------------- kit ---
+def _requirements(material: str) -> OperationalRequirements:
+    return OperationalRequirements.model_validate({**G1_HAND_LAUNCH.model_dump(), "wing_material": material, **LIGHT})
+
+
 def _sized(material: str) -> Any:
-    return size_aircraft(OperationalRequirements.model_validate(
-        {**G1_HAND_LAUNCH.model_dump(), "wing_material": material, **LIGHT}))
+    return size_aircraft(_requirements(material))
 
 
 @pytest.fixture(scope="module")
@@ -143,15 +149,10 @@ def epp_sizing() -> Any:
 def epp_layout(epp_sizing: Any, tmp_path_factory: pytest.TempPathFactory) -> Any:
     """The pod as built (ruling T4-4): the kit grows the example's pod past sizing's analytic one (at sizing's own pod
     the spar's insertion is 47 < 48 mm), so the kit tests run on the pod the pipeline builds."""
-    from src.tools.database.matcher import select_bom
-    from src.tools.database.seed_data import seed_database
-    from src.tools.sizing.mission_solver import component_needs
-    from tests.cad_helpers import _fitted_layout
-
-    req = OperationalRequirements.model_validate({**G1_HAND_LAUNCH.model_dump(), "wing_material": EPP_WING, **LIGHT})
     db = tmp_path_factory.mktemp("db") / "catalog.db"
     seed_database(db)
-    return _fitted_layout(epp_sizing, select_bom(db, component_needs(epp_sizing, req)), with_propeller=True)
+    bom = select_bom(db, component_needs(epp_sizing, _requirements(EPP_WING)))
+    return fitted_layout(epp_sizing, bom, with_propeller=True)
 
 
 def _kit_plan(sizing: Any, layout: Any):
