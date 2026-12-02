@@ -1,6 +1,6 @@
 # Bill-of-Materials Cost Estimate — Design
 
-Status: draft for approval (2026-12-02). Builds after electrical/avionics phase 2 merges (user, 2026-11-27).
+Status: approved by the user (2026-12-02). Builds after electrical/avionics phase 2 merges (user, 2026-11-27).
 
 ## 1. Intent and why
 
