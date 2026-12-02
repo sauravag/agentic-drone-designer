@@ -6,11 +6,11 @@ assumption still governs pack mass; the C-rate follows from the cell's continuou
 """
 
 import math
-from typing import Final
+from typing import Final, Sequence
 
 from src.schemas.assumptions import Chemistry, DesignAssumptions
 from src.schemas.components import Battery, Cell
-from src.tools.database.seed_data import pack_envelope
+from src.tools.database.seed_data import catalog_rows, pack_envelope
 from src.units import WH_TO_J
 
 # Lowest per-cell voltage under load at the end of the reserve (controller's call, spec 6.3): the climb and hover
@@ -83,3 +83,33 @@ def build_pack(cell: Cell, series: int, energy_j: float, peak_power_w: float,
         max_c_rate=cell.max_current_a / cell_capacity_ah, voltage_v=voltage, mass_kg=mass,
         length_m=length, width_m=width, height_m=height, cell_name=cell.name, series=series, parallel=parallel,
     )
+
+
+def voltage_class(cell: Cell) -> tuple[str, float, float]:
+    """(chemistry, nominal V, max V): cells sharing it give the same bus voltage at any series count."""
+    return (cell.chemistry, cell.nominal_voltage_v, cell.max_voltage_v)
+
+
+def class_cells(cell_name: str) -> tuple[Cell, ...]:
+    """The catalogue cells in the voltage class of the named cell (including it)."""
+    cells: list[Cell] = catalog_rows("cells")
+    named: Cell = next((c for c in cells if c.name == cell_name), None)  # type: ignore[assignment]
+    if named is None:
+        raise ValueError(f"unknown cell '{cell_name}'")
+    return tuple(c for c in cells if voltage_class(c) == voltage_class(named))
+
+
+def lightest_pack(cells: Sequence[Cell], series: int, energy_j: float, peak_power_w: float,
+                  assumptions: DesignAssumptions) -> tuple[Cell, Battery]:
+    """The lightest rounded pack over `cells` at `series` for this energy and peak power (ties by cell name). A cell
+    whose pack breaks the part limit is skipped; the first refusal is raised when every cell breaks it."""
+    packs: list[tuple[Cell, Battery]] = []
+    refused: list[PackLimitError] = []
+    for cell in cells:
+        try:
+            packs.append((cell, build_pack(cell, series, energy_j, peak_power_w, assumptions)))
+        except PackLimitError as exc:  # this cell's pack breaks the part limit; another cell's may not
+            refused.append(exc)
+    if not packs:
+        raise refused[0]
+    return min(packs, key=lambda item: (item[1].mass_kg, item[0].name))

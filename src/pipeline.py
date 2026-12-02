@@ -170,8 +170,7 @@ def payload_warnings(req: OperationalRequirements, bom: Optional[SelectedBOM]) -
     if req.payload_model != CUSTOM_PAYLOAD:
         if req.payload_edited:
             notes.append(f"Payload '{part.name}' is booked at datasheet {part.mass_kg:.2f} kg / {part.power_w:.0f} W; "
-                         f"the requested {req.payload_mass_kg:.2f} kg / {req.payload_power_w:.0f} W was ignored "
-                         "— choose Custom to size a different payload.")
+                         "edited values ignored — choose Custom to size a different payload")
         return tuple(notes)
     if part.power_w > req.payload_power_w * (1 + PAYLOAD_TOLERANCE):
         notes.append(f"Catalog payload '{part.name}' draws {part.power_w:.0f} W but the sizing budgeted "

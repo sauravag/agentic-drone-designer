@@ -9,7 +9,8 @@ from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import Battery, Cell
 from src.tools.database.matcher import load_catalog
 from src.tools.database.packs import (LI_ION_LOADED_MIN_V_CELL, LIPO_LOADED_MIN_V_CELL, build_pack,
-                                      bus_window_v, charged_voltage_v, loaded_min_voltage_v)
+                                      bus_window_v, charged_voltage_v, class_cells, lightest_pack,
+                                      loaded_min_voltage_v, voltage_class)
 from src.tools.database.seed_data import catalog_rows, seed_database
 from src.units import WH_TO_J
 
@@ -139,3 +140,38 @@ def test_a_pack_over_the_battery_part_limit_is_a_readable_refusal(tmp_path: Path
     db = seed_database(tmp_path / "c.db")
     with pytest.raises(ComponentNotFoundError, match="part limit"):
         match_battery(db, cell.name, 12, huge_j, 1000.0)
+
+
+G1_MATCHED_CELL: str = "Li-ion 21700 power 4.2Ah"  # the cell master's match picks for G1 before the shared rule
+
+
+def test_lightest_pack_at_g2_vtail_sized_energy_is_18650_energy_12s16p() -> None:
+    cell, pack = lightest_pack(class_cells("Li-ion 4680 22Ah"), 12, 2382 * WH_TO_J, 1.0, DEFAULT_ASSUMPTIONS)
+    assert pack.name == "Li-ion 18650 energy 3.5Ah 12S16P"
+    assert cell.name == "Li-ion 18650 energy 3.5Ah"
+    assert pack.mass_kg < build_pack(_cell("4680"), 12, 2382 * WH_TO_J, 1.0, DEFAULT_ASSUMPTIONS).mass_kg
+
+
+def test_lightest_pack_breaks_a_mass_tie_by_cell_name() -> None:
+    twin = LI_ION_21700.model_copy(update={"name": "A twin"})
+    cell, _ = lightest_pack((LI_ION_21700, twin), 12, 500 * WH_TO_J, 100.0, DEFAULT_ASSUMPTIONS)
+    assert cell.name == "A twin"
+
+
+def test_lightest_pack_raises_the_first_limit_error_when_every_cell_is_refused() -> None:
+    from src.tools.database.packs import PackLimitError
+
+    with pytest.raises(PackLimitError, match="part limit"):
+        lightest_pack(class_cells("Li-ion 4680 22Ah"), 12, 100_000.0 * WH_TO_J, 1000.0, DEFAULT_ASSUMPTIONS)
+
+
+def test_class_cells_stay_in_the_voltage_class() -> None:
+    cells = class_cells("LiPo pouch 22Ah 25C")
+    assert {voltage_class(c) for c in cells} == {("lipo", 3.7, 4.2)}
+    assert any(c.name == "LiPo pouch 22Ah 25C" for c in cells)
+
+
+def test_match_cell_choice_unchanged_by_refactor() -> None:
+    from tests.matched_design import matched_g1
+
+    assert matched_g1()[0].propulsion_match.cell_name == G1_MATCHED_CELL
