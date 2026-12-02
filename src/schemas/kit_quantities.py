@@ -3,7 +3,7 @@ lengths, covering and cloth areas, balsa sheet areas and foam volumes. Written b
 estimate (spec §5.2 rule 3). No dependencies beyond pydantic: must not import from `src.tools`.
 """
 
-from typing import Literal
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -19,6 +19,8 @@ class SheetUse(_Frozen):
     stock: str = Field(min_length=1)
     thickness_m: float = Field(gt=0.0)
     nested_sheets: int = Field(ge=1, description="Laser-bed sheets the nesting filled.")
+    part_long_m: Optional[float] = Field(default=None, gt=0.0, description="Longest side of any part on this stock.")
+    part_short_m: Optional[float] = Field(default=None, gt=0.0, description="Largest shorter side of any part.")
 
 
 class TubeUse(_Frozen):

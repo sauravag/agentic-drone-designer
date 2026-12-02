@@ -1,6 +1,5 @@
 """Task 6: the kit's purchase quantities (`kit/quantities.json`) from the saved g1 kit and its nesting."""
 
-import dataclasses
 import json
 import math
 
@@ -9,11 +8,13 @@ import pytest
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.kit_files import KIT_SUBDIR, QUANTITIES_FILE
 from src.schemas.kit_quantities import KitQuantities
-from src.tools.cost.kit_pricing import read_kit_quantities
+from src.tools.cost.kit_pricing import kit_lines, read_kit_quantities
+from src.tools.cost.price_list import default_price_list
 from src.tools.cost import CostEstimateError
 from src.tools.fabrication.kit_export import export_kit, remove_kit_files
 from src.tools.fabrication.kit_quantities import OVERWRAP_LAP_SIDES, kit_quantities
 from src.tools.fabrication.nesting import nest
+from tests.cad_helpers import epp_case
 from tests.test_fabrication_kit import _build
 
 S = DEFAULT_FABRICATION
@@ -44,9 +45,34 @@ def test_g1_areas_strips_and_overwrap(kit):
 
 def test_equal_thickness_balsa_areas_are_one_stock(kit):
     settings = S.model_copy(update={"dbox_sheet_thickness_m": S.fuselage_cover_thickness_m})
-    with_dbox = dataclasses.replace(kit, covering=kit.covering)
-    q = kit_quantities(with_dbox, settings, nest(kit.parts, settings))
-    assert len({a.thickness_m for a in q.balsa_sheets}) == len(q.balsa_sheets)
+    q = kit_quantities(kit, settings, nest(kit.parts, settings))
+    (merged,) = q.balsa_sheets
+    assert merged.area_m2 == pytest.approx(kit.fuselage_cover_area_m2 + kit.dbox_area_m2)
+
+
+def test_g1_sheet_use_carries_the_largest_part_sides(kit):
+    q = kit_quantities(kit, S, nest(kit.parts, S))
+    assert all(s.part_long_m and s.part_short_m and s.part_short_m <= s.part_long_m for s in q.sheets)
+    assert all(max(s.part_long_m, s.part_short_m) <= max(S.bed_width_m, S.bed_height_m) for s in q.sheets)
+
+
+def test_g1_kit_lines_with_the_default_price_list(kit):
+    q = kit_quantities(kit, S, nest(kit.parts, S))
+    lines = {ln.label: ln for ln in kit_lines(q, default_price_list())}
+    assert [ln.label for ln in lines.values() if not ln.is_priced] == [
+        "Carbon rod 3 mm", "Carbon tube 40x36 mm", "Balsa strip 6 x 6 mm (le)", "Balsa strip 5 x 15 mm (te)"]
+    assert all(ln.group == "airframe" and ln.cost_basis in (None, "kit") for ln in lines.values())
+    assert lines["Carbon rod 4 mm"].cost_low_usd == pytest.approx(0.3566165211790001 * 4.31)
+    assert lines["Glue allowance"].cost_low_usd == pytest.approx(27.78)
+
+
+def test_epp_foam_is_grouped_by_kind(catalog):
+    case = epp_case(catalog, "single_boom_vtail_pusher", S)
+    assert case.kit is not None, case.refusal
+    q = kit_quantities(case.kit, S, nest(case.kit.parts, S))
+    for use in q.foam:
+        assert use.volume_m3 == pytest.approx(sum(f.volume_m3 for f in case.kit.foam if f.kind == use.kind))
+    assert [u.kind for u in q.foam] == sorted({f.kind for f in case.kit.foam})
 
 
 def test_export_writes_and_removes_quantities_json(kit, tmp_path):

@@ -7,7 +7,10 @@ from src.schemas.price_list import MaterialPriceRow
 from src.tools.cost.kit_pricing import (
     BED_LARGER_FLAG,
     KIT_ALLOWANCE_KEYS,
+    NARROW_SHEET_FLAG,
     NO_KIT_FLAG,
+    PART_TOO_LARGE_FLAG,
+    THICKNESS_FLAG,
     bought_sheets,
     kit_lines,
     no_kit_line,
@@ -31,8 +34,8 @@ def test_bought_sheets_several_beds_per_retail_sheet():
     assert bought_sheets(4, 0.6, 0.4, 1.22, 0.61) == (2, None)
 
 
-def test_bought_sheets_bed_larger_than_retail():
-    assert bought_sheets(4, 0.6, 0.4, 0.3, 0.3) == (4, BED_LARGER_FLAG)
+def test_bought_sheets_bed_larger_than_retail_is_bought_by_area():
+    assert bought_sheets(4, 0.6, 0.4, 0.3, 0.3) == (11, BED_LARGER_FLAG)  # ceil(4 x 0.24 / 0.09)
 
 
 def test_bought_sheets_exact_multiple_keeps_every_bed():
@@ -53,7 +56,7 @@ def test_listings_of_different_size_give_a_range_and_the_bed_flag():
         material("sheet:birch-ply-3-mm", 22.0, vendor="Other", sheet_width_mm=300, sheet_length_mm=600, line=2)))
     sheet = kit_lines(quantities(sheets=(SheetUse(stock="Birch ply 3 mm", thickness_m=0.003, nested_sheets=2),)),
                       prices)[0]
-    assert (sheet.cost_low_usd, sheet.cost_high_usd) == (4.0, 44.0)
+    assert (sheet.cost_low_usd, sheet.cost_high_usd) == (22.0, 66.0)  # 11 x 2 and 3 x 22
     assert BED_LARGER_FLAG in sheet.cost_flags
 
 
@@ -113,3 +116,47 @@ def test_no_kit_line_carries_the_reason():
     line = no_kit_line("CAD stage not run")
     assert line.label == "Airframe materials" and line.item == "no kit — not priced (CAD stage not run)"
     assert NO_KIT_FLAG in line.cost_flags and not line.is_priced
+
+
+def _ply(nested: int = 2, **extra) -> KitQuantities:
+    return quantities(sheets=(SheetUse(stock="Birch ply 3 mm", thickness_m=0.003, nested_sheets=nested, **extra),))
+
+
+def test_real_price_list_pins_the_bed_fit_and_area_fallback_counts():
+    """3 mm birch, 2 nested bed-sheets: the 600x400 Kitronik listing fits the bed (2 sheets); the two small Aloft
+    listings do not, so they are bought by area (ruling C-12): 11 of 152x305, 3 of 305x610."""
+    (sheet,) = kit_lines(_ply(), default_price_list())[:1]
+    assert sheet.cost_low_usd == pytest.approx(11 * 2.37) and sheet.cost_high_usd == pytest.approx(3 * 22.0)
+    assert sheet.quantity == 11 and BED_LARGER_FLAG in sheet.cost_flags
+    assert THICKNESS_FLAG.format(listed="3.175", needed="3") in sheet.cost_flags
+
+
+def test_a_listing_thinner_than_the_stock_is_never_matched():
+    prices = PriceList(rows=(material("sheet:birch-ply-3-mm", 5.0, sheet_width_mm=600, sheet_length_mm=400,
+                                      thickness_mm=2.5),))
+    sheet = kit_lines(_ply(), prices)[0]
+    assert not sheet.is_priced and NO_ESTIMATE_FLAG in sheet.cost_flags
+
+
+def test_a_thicker_listing_is_flagged_and_an_equal_one_is_not():
+    thick = PriceList(rows=(material("sheet:birch-ply-3-mm", 5.0, sheet_width_mm=600, sheet_length_mm=400,
+                                     thickness_mm=3.175),))
+    exact = PriceList(rows=(material("sheet:birch-ply-3-mm", 5.0, sheet_width_mm=600, sheet_length_mm=400,
+                                     thickness_mm=3.0),))
+    assert THICKNESS_FLAG.format(listed="3.175", needed="3") in kit_lines(_ply(), thick)[0].cost_flags
+    assert not any("thickness" in f for f in kit_lines(_ply(), exact)[0].cost_flags)
+
+
+def test_a_part_longer_than_the_retail_sheet_is_flagged():
+    prices = PriceList(rows=(material("sheet:birch-ply-3-mm", 2.0, sheet_width_mm=150, sheet_length_mm=300),))
+    flagged = kit_lines(_ply(part_long_m=0.5, part_short_m=0.1), prices)[0]
+    fits = kit_lines(_ply(part_long_m=0.25, part_short_m=0.1), prices)[0]
+    assert PART_TOO_LARGE_FLAG in flagged.cost_flags and PART_TOO_LARGE_FLAG not in fits.cost_flags
+
+
+def test_real_balsa_line_uses_sheet_area_width_and_thickness_flags():
+    q = quantities(balsa_sheets=(AreaUse(thickness_m=0.0015, area_m2=0.395),))
+    balsa = kit_lines(q, default_price_list())[0]
+    assert balsa.quantity == 5  # ceil(0.395 / (0.1016 x 0.9144))
+    assert NARROW_SHEET_FLAG.format(width="101.6") in balsa.cost_flags
+    assert THICKNESS_FLAG.format(listed="1.5875", needed="1.5") in balsa.cost_flags

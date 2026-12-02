@@ -46,8 +46,8 @@ from src.tools.fabrication.foam_export import foam_sections, remove_foam_files, 
 from src.tools.fabrication.kit_dxf import LAYER_CUT_INNER, LAYER_CUT_OUTER, LAYER_ENGRAVE, add_wire, new_cut_document
 from src.tools.fabrication.kit_labels import label_layout, label_strokes
 from src.tools.aero_cad import mass_properties as mp
-from src.tools.fabrication.kit_quantities import kit_quantities, write_kit_quantities
 from src.tools.fabrication.kit_mass import GLUE_NAME, areal_density_kg_m2, kit_mass_items
+from src.tools.fabrication.kit_quantities import kit_quantities, write_kit_quantities
 from src.tools.fabrication.nesting import MM_PER_M, Placement, kerfed_part, nest, place_kerfed
 from src.tools.fabrication.wing_box_bosses import BOSS_LABELS, PIN_BOSS_LABELS
 from src.tools.fabrication.wing_parts import ROOT_PIN_BOSS_LABEL

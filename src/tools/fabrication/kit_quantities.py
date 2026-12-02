@@ -14,16 +14,28 @@ from src.schemas.kit_files import QUANTITIES_FILE
 from src.schemas.kit_quantities import AreaUse, FoamUse, KitQuantities, SheetUse, StripUse, TubeUse
 from src.tools.fabrication.kit import Kit
 from src.tools.fabrication.nesting import Placement
+from src.tools.fabrication.tubes import WRAP_SIDES
 
-OVERWRAP_LAP_SIDES: Final[int] = 2  # the cloth laps onto both sockets from the centreline
+OVERWRAP_LAP_SIDES: Final[int] = WRAP_SIDES  # the cloth laps onto both sockets (one constant with the mass formula)
 DIM_DECIMALS: Final[int] = 9  # tube diameters are grouped after rounding away float noise (nm)
 EMPTY: Final[float] = 0.0
 
 
+def _part_sides_m(used: Sequence[Placement]) -> tuple[float, float]:
+    """(longest side, largest shorter side) over the stock's part outlines, from their unrotated bounding boxes."""
+    sizes = [p.part.outline.bounding_box().size for p in used]
+    return max(max(b.X, b.Y) for b in sizes), max(min(b.X, b.Y) for b in sizes)
+
+
 def _sheets(settings: FabricationSettings, placements: Mapping[str, Sequence[Placement]]) -> tuple[SheetUse, ...]:
     thickness = {s.name: s.thickness_m for s in settings.sheets}
-    return tuple(SheetUse(stock=stock, thickness_m=thickness[stock], nested_sheets=len({p.sheet for p in used}))
-                 for stock, used in placements.items() if used)
+    uses = []
+    for stock, used in placements.items():
+        if used:
+            long_m, short_m = _part_sides_m(used)
+            uses.append(SheetUse(stock=stock, thickness_m=thickness[stock], nested_sheets=len({p.sheet for p in used}),
+                                 part_long_m=long_m, part_short_m=short_m))
+    return tuple(uses)
 
 
 def _tubes(kit: Kit) -> tuple[TubeUse, ...]:

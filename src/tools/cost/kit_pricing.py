@@ -15,7 +15,7 @@ from pydantic import ValidationError
 
 from src.schemas.cost import CostLine
 from src.schemas.kit_files import QUANTITIES_FILE, KIT_SUBDIR, stock_slug
-from src.schemas.kit_quantities import KitQuantities
+from src.schemas.kit_quantities import AreaUse, KitQuantities, SheetUse
 from src.schemas.price_list import PriceRow
 from src.tools.cost import CostEstimateError
 from src.tools.cost.price_list import PriceList
@@ -24,7 +24,11 @@ from src.tools.cost.rules import Priced, line
 MM_PER_M: Final[float] = 1000.0
 L_PER_M3: Final[float] = 1000.0
 FIT_EPSILON: Final[float] = 1e-9  # a retail side that is an exact multiple of the bed must not lose a bed to float noise
-BED_LARGER_FLAG: Final[str] = "laser bed larger than the retail sheet"  # spec §5.2: one retail sheet per nested sheet
+BED_LARGER_FLAG: Final[str] = "laser bed larger than the retail sheet"  # ruling C-12: priced by sheet area instead
+PART_TOO_LARGE_FLAG: Final[str] = "largest part does not fit on the retail sheet"
+THICKNESS_FLAG: Final[str] = "listed thickness {listed} mm, kit needs {needed} mm"
+NARROW_SHEET_FLAG: Final[str] = "sheet only {width} mm wide: panel fit not checked"
+THICKNESS_TOLERANCE_MM: Final[float] = 0.01
 NO_KIT_FLAG: Final[str] = "no kit: airframe not priced"
 NO_KIT_ITEM: Final[str] = "no kit — not priced ({reason})"
 AIRFRAME_LABEL: Final[str] = "Airframe materials"
@@ -34,19 +38,20 @@ BOUGHT_VARIES_FLAG: Final[str] = "listings need {low}-{high} retail sheets"
 SECTION_TOLERANCE_MM: Final[float] = 0.01
 EMPTY: Final[float] = 0.0
 
-Bought = Callable[[PriceRow], Optional[tuple[int, Optional[str]]]]
+Bought = Callable[[PriceRow], Optional[tuple[int, tuple[str, ...]]]]  # (units to buy, flags); None: unusable
 
 
 def bought_sheets(nested: int, bed_w_m: float, bed_h_m: float, retail_w_m: float,
                   retail_h_m: float) -> tuple[int, Optional[str]]:
     """Retail sheets to buy for `nested` laser-bed sheets: ceil(nested / beds that fit on one retail sheet), the bed
-    turned either way; a bed larger than the retail sheet (fit 0) is one retail sheet per nested sheet, flagged."""
+    turned either way. A bed larger than the retail sheet (fit 0) is bought by area, ceil(nested x bed area / retail
+    area) (the nesting's own waste, no new factor; ruling C-12), flagged."""
     def fit(w: float, h: float) -> int:
         return math.floor(retail_w_m / w + FIT_EPSILON) * math.floor(retail_h_m / h + FIT_EPSILON)
 
     beds = max(fit(bed_w_m, bed_h_m), fit(bed_h_m, bed_w_m))
     if beds < 1:
-        return nested, BED_LARGER_FLAG
+        return math.ceil(nested * bed_w_m * bed_h_m / (retail_w_m * retail_h_m) - FIT_EPSILON), BED_LARGER_FLAG
     return math.ceil(nested / beds), None
 
 
@@ -60,11 +65,10 @@ def _g(value: float) -> str:
 
 def _per_measure(rows: Sequence[PriceRow], measure: str) -> Optional[Priced]:
     """Per-metre or per-m2 price from each listing's own length or area; min-max over the listings."""
-    usable = [(r, _attr(r, measure)) for r in rows]
-    usable = [(r, m) for r, m in usable if m]
+    usable = [(r, m) for r in rows if (m := _attr(r, measure))]
     if not usable:
         return None
-    per_unit = [r.unit_price_usd / m for r, m in usable if m]
+    per_unit = [r.unit_price_usd / m for r, m in usable]
     return Priced(low_usd=min(per_unit), high_usd=max(per_unit), basis="kit", sources=tuple(r for r, _ in usable),
                   flags=())
 
@@ -77,7 +81,7 @@ def _whole_units(rows: Sequence[PriceRow], bought: Bought) -> Optional[tuple[int
         result = bought(row)
         if result is not None:
             totals.append((result[0] * row.unit_price_usd, result[0], row))
-            flags.extend(f for f in (result[1],) if f)
+            flags.extend(result[1])
     if not totals:
         return None
     cheapest_units = min(totals, key=lambda t: t[0])[1]
@@ -89,17 +93,50 @@ def _whole_units(rows: Sequence[PriceRow], bought: Bought) -> Optional[tuple[int
     return cheapest_units, priced
 
 
-def _sheet_area_m2(row: PriceRow) -> Optional[float]:
+def _sheet_dims_mm(row: PriceRow) -> Optional[tuple[float, float]]:
     w, length = _attr(row, "sheet_width_mm"), _attr(row, "sheet_length_mm")
-    return w * length / MM_PER_M**2 if w and length else None
+    return (w, length) if w and length else None
 
 
-def _retail_sheets(q: KitQuantities, nested: int) -> Bought:
-    def bought(row: PriceRow) -> Optional[tuple[int, Optional[str]]]:
-        w, length = _attr(row, "sheet_width_mm"), _attr(row, "sheet_length_mm")
-        if not (w and length):
+def _thickness_flags(row: PriceRow, needed_m: float) -> Optional[tuple[str, ...]]:
+    """None: the listing is thinner than the kit stock (never matched); a flag when it is thicker; else no flags."""
+    listed, needed = _attr(row, "thickness_mm"), needed_m * MM_PER_M
+    if listed is None or abs(listed - needed) <= THICKNESS_TOLERANCE_MM:
+        return ()
+    if listed < needed:
+        return None
+    return (THICKNESS_FLAG.format(listed=_g(listed), needed=_g(needed)),)
+
+
+def _part_fit_flags(use: SheetUse, retail_long_mm: float, retail_short_mm: float) -> tuple[str, ...]:
+    """Area alone cannot cut a part longer or wider than the retail sheet."""
+    if use.part_long_m is None or use.part_short_m is None:
+        return ()
+    too_big = use.part_long_m * MM_PER_M > retail_long_mm or use.part_short_m * MM_PER_M > retail_short_mm
+    return (PART_TOO_LARGE_FLAG,) if too_big else ()
+
+
+def _retail_sheets(q: KitQuantities, use: SheetUse) -> Bought:
+    def bought(row: PriceRow) -> Optional[tuple[int, tuple[str, ...]]]:
+        dims, thin = _sheet_dims_mm(row), _thickness_flags(row, use.thickness_m)
+        if dims is None or thin is None:
             return None
-        return bought_sheets(nested, q.bed_width_m, q.bed_height_m, w / MM_PER_M, length / MM_PER_M)
+        n, flag = bought_sheets(use.nested_sheets, q.bed_width_m, q.bed_height_m, dims[0] / MM_PER_M,
+                                dims[1] / MM_PER_M)
+        return n, (*thin, *((flag,) if flag else ()), *_part_fit_flags(use, max(dims), min(dims)))
+    return bought
+
+
+def _balsa_sheets(q: KitQuantities, use: AreaUse) -> Bought:
+    """Whole sheets by area; a sheet narrower than the bed's short side may not yield a panel (not checked)."""
+    bed_short_mm = min(q.bed_width_m, q.bed_height_m) * MM_PER_M
+
+    def bought(row: PriceRow) -> Optional[tuple[int, tuple[str, ...]]]:
+        dims, thin = _sheet_dims_mm(row), _thickness_flags(row, use.thickness_m)
+        if dims is None or thin is None:
+            return None
+        narrow = (NARROW_SHEET_FLAG.format(width=_g(min(dims))),) if min(dims) < bed_short_mm else ()
+        return math.ceil(use.area_m2 / (dims[0] * dims[1] / MM_PER_M**2) - FIT_EPSILON), (*thin, *narrow)
     return bought
 
 
@@ -115,14 +152,12 @@ def _measure_line(label: str, key: str, quantity: float, unit: str, measure: str
 
 
 def _sheet_lines(q: KitQuantities, prices: PriceList) -> list[CostLine]:
-    lines = [_whole_line(f"{s.stock} sheets", f"sheet:{stock_slug(s.stock)}", "sheets", prices,
-                         _retail_sheets(q, s.nested_sheets)) for s in q.sheets]
+    lines = [_whole_line(f"{s.stock} sheets", f"sheet:{stock_slug(s.stock)}", "sheets", prices, _retail_sheets(q, s))
+             for s in q.sheets]
     for use in q.balsa_sheets:
-        def bought(row: PriceRow, area: float = use.area_m2) -> Optional[tuple[int, Optional[str]]]:
-            sheet = _sheet_area_m2(row)
-            return (math.ceil(area / sheet - FIT_EPSILON), None) if sheet else None
         thickness = _g(use.thickness_m * MM_PER_M)
-        lines.append(_whole_line(f"Balsa sheet {thickness} mm", f"balsa-sheet:{thickness}mm", "sheets", prices, bought))
+        lines.append(_whole_line(f"Balsa sheet {thickness} mm", f"balsa-sheet:{thickness}mm", "sheets", prices,
+                                 _balsa_sheets(q, use)))
     return lines
 
 
@@ -172,9 +207,9 @@ def _area_lines(q: KitQuantities, prices: PriceList) -> list[CostLine]:
 def _foam_lines(q: KitQuantities, prices: PriceList) -> list[CostLine]:
     lines = []
     for use in q.foam:
-        def blocks(row: PriceRow, volume_l: float = use.volume_m3 * L_PER_M3) -> Optional[tuple[int, Optional[str]]]:
+        def blocks(row: PriceRow, volume_l: float = use.volume_m3 * L_PER_M3) -> Optional[tuple[int, tuple[str, ...]]]:
             block = _attr(row, "volume_l")
-            return (math.ceil(volume_l / block - FIT_EPSILON), None) if block else None
+            return (math.ceil(volume_l / block - FIT_EPSILON), ()) if block else None
         lines.append(_whole_line(f"EPP foam ({use.kind})", f"foam:epp-{use.kind}", "blocks", prices, blocks))
     return lines
 
