@@ -27,9 +27,9 @@ from src.schemas.components import Cell, Esc, IceGenerator, Propeller
 from src.schemas.propulsion import PropulsionMatch
 from src.tools.database.catalog_variants import VOLTAGE_EPS_V
 from src.tools.database.matcher import SAFETY_MARGIN, generator_fits
-from src.tools.database.packs import LOADED_MIN_V_CELL, PackLimitError, bus_window_v
+from src.tools.database.packs import LOADED_MIN_V_CELL, PackLimitError, bus_window_v, cell_current_a
 from src.tools.database.seed_data import catalog_rows
-from src.tools.propulsion.match_result import assemble_match
+from src.tools.propulsion.match_result import assemble_match, peak_power_w
 from src.tools.propulsion.match_search import (
     MOTOR_OVERSIZE_FACTOR, PROP_OVERSIZE_FACTOR, RULE_MODEL, RULE_OVERSIZE, Bus, Drive, Motor, Option, Rejection,
     drive_for, hardest_ideal_w, option_at, propeller_shafts,
@@ -62,7 +62,7 @@ def match_propulsion(context: MatchContext) -> PropulsionMatch:
     buses: tuple[Bus, ...] = _buses(context, classes)
     cruise: _RoleResult = _role(context, False, buses)
     lift: Optional[_RoleResult] = _role(context, True, buses) if context.lift_rotor_count else None
-    ranked: list[tuple[Option, Optional[Option]]] = _ranked_sets(context, buses, cruise, lift)
+    ranked: list[tuple[Option, Optional[Option]]] = _ranked_sets(context, buses, cruise, lift, classes)
     if not ranked:
         raise _failure(context, cruise, lift)
     pack_limits: list[str] = []
@@ -270,8 +270,28 @@ def _hotel_kg(context: MatchContext, bus: Bus) -> float:
     return context.hotel_w * context.mission_duration_s * bus.storage_kg_per_j
 
 
-def _ranked_sets(context: MatchContext, buses: tuple[Bus, ...], cruise: _RoleResult,
-                 lift: Optional[_RoleResult]) -> list[tuple[Option, Optional[Option]]]:
+def _current_limited_kg(context: MatchContext, options: tuple[Option, ...], cells: tuple[Cell, ...]) -> float:
+    """Ruling K-13: the continuous pack mass the peak draw needs at the class's best discharge rate (per cell, its
+    rating capped at the run's C-rate, `cell_current_a`). Hybrid: 0 (the buffer keeps its energy pricing)."""
+    if context.is_hybrid:
+        return 0.0
+    a = context.assumptions
+    best_c_rate: float = max(cell_current_a(c, a) * c.nominal_voltage_v / c.capacity_wh for c in cells)
+    return peak_power_w(context, options) / (best_c_rate * a.specific_energy_wh_kg(cells[0].chemistry))
+
+
+def _set_objective_kg(context: MatchContext, c: Option, lo: Optional[Option], bus: Bus,
+                      cells: tuple[Cell, ...]) -> float:
+    """Hardware + continuous storage: the priced energy, or the current-limited pack mass when that is heavier
+    (rulings K-8, K-13: continuous, no string rounding)."""
+    options: tuple[Option, ...] = (c,) if lo is None else (c, lo)
+    energy_kg: float = sum(o.storage_kg for o in options) + _hotel_kg(context, bus)
+    storage_kg: float = max(energy_kg, _current_limited_kg(context, options, cells))
+    return sum(o.hardware_kg for o in options) + storage_kg
+
+
+def _ranked_sets(context: MatchContext, buses: tuple[Bus, ...], cruise: _RoleResult, lift: Optional[_RoleResult],
+                 classes: dict[VoltageClass, tuple[Cell, ...]]) -> list[tuple[Option, Optional[Option]]]:
     """Every bus's (cruise, lift) set, best (least objective, then hardware, S, names) first."""
     choices: list[tuple[tuple[object, ...], Option, Optional[Option]]] = []
     for bus in buses:
@@ -279,7 +299,7 @@ def _ranked_sets(context: MatchContext, buses: tuple[Bus, ...], cruise: _RoleRes
         lo: Optional[Option] = lift.best.get(bus.key) if lift is not None else None
         if c is None or (lift is not None and lo is None):
             continue
-        total: float = c.objective_kg + (lo.objective_kg if lo else 0.0) + _hotel_kg(context, bus)
+        total: float = _set_objective_kg(context, c, lo, bus, classes[bus.key[:3]])
         hardware: float = c.hardware_kg + (lo.hardware_kg if lo else 0.0)
         choices.append(((total, hardware, bus.series, c.names, lo.names if lo else ()), c, lo))
     return [(c, lo) for _, c, lo in sorted(choices, key=lambda item: item[0])]

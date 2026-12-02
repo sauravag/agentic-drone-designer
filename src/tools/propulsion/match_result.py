@@ -78,7 +78,8 @@ def _pack_energy_j(context: MatchContext, options: tuple[Option, ...]) -> float:
     return (peaks if peaks > 0.0 else total) / (1.0 - HYBRID_BUFFER_SOC_FLOOR)
 
 
-def _peak_power_w(context: MatchContext, options: tuple[Option, ...]) -> float:
+def peak_power_w(context: MatchContext, options: tuple[Option, ...]) -> float:
+    """The pack's peak electrical draw: the hotel load plus the hardest shaft point."""
     return context.hotel_w + max(o.electrical_w(i) for o in options for i in range(len(o.drive.shafts)))
 
 
@@ -87,7 +88,7 @@ def pack_estimate(context: MatchContext, options: tuple[Option, ...],
     """The cell of the bus's voltage class whose pack for this energy (with the reserve) and peak power is lightest
     (then by name): the rounding sizing books, so the series ranking sees it too."""
     return lightest_pack(cells, options[0].bus.series, _pack_energy_j(context, options),
-                         _peak_power_w(context, options), context.assumptions)
+                         peak_power_w(context, options), context.assumptions)
 
 
 def _notes(context: MatchContext, options: tuple[Option, ...], hotel_kg: float, pack: Battery,

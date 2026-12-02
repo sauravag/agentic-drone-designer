@@ -5,14 +5,15 @@ the routed wiring by geometry only.
 Nominal positions (x aft of the nose, y to starboard; z is not modelled): the battery and the GPS at sizing's CG
 station (`mass_model.sizing_cg_x_m`, ruling K-11; the pod centre, POD_CENTRE_FRACTION of the length, when no station
 is given), its distribution node and an in-line power module at the booked pack's forward face, as the packer places
-them; the avionics bay (flight controller, receiver, datalink, companion, and on an HV bus the power module and DC-DC)
-and the generator POD_SPREAD_FRACTION of the length aft of the pod centre - the expected distance between two parts
-placed independently along the pod's constant section (a third of its length; an estimate, since the packer solves
-the bay and battery for balance); the payload at the nose bay; the cruise motor at its pod end, or for a boom-end
-pusher at sizing's propeller disc (`mass_model.sizing_propeller_x_m`); each lift motor its lift run out (fuselage
-radius + rotor clearance, then half the boom); the aileron servos at AILERON_SERVO_SPAN_FRACTION of each semi-span; the
-tail servos one tail arm aft; the pitot out on the wing (tractor) or at the nose (pusher). Pass 0 (no matched set)
-uses the pass-0 currents.
+them; the avionics bay (flight controller, receiver, datalink, companion, and on an HV bus the power module and
+DC-DC) and the generator POD_SPREAD_FRACTION of the length aft of the pod centre - the expected distance between
+two parts placed independently along the pod's constant section (a third of its length; an estimate, since the packer
+solves the bay and battery for balance; measured from the battery station instead, the estimate fell further below the
+routed wiring on g1, g3 and the EPP reference); the payload at the nose bay; the cruise motor at its pod end, or for a
+boom-end pusher at sizing's propeller disc (`mass_model.sizing_propeller_x_m`); each lift motor its lift run out from
+the node (fuselage radius + rotor clearance, then half the boom); the aileron servos at AILERON_SERVO_SPAN_FRACTION of
+each semi-span and the tail servos one tail arm aft, both from the battery station (the wing sits over the CG); the
+pitot out on the wing (tractor) or at the nose (pusher). Pass 0 (no matched set) uses the pass-0 currents.
 """
 
 import math
@@ -101,9 +102,9 @@ def nominal_positions(g: WiringGeometry, pm_in_bay: bool = False) -> dict[str, V
     the battery)."""
     length: float = g.fuselage_length_m
     xc: float = POD_CENTRE_FRACTION * length
+    battery_x: float = xc if g.battery_x_m is None else g.battery_x_m  # the wing and tail parts share it
     bay: Vec3 = (xc + POD_SPREAD_FRACTION * length, 0.0, 0.0)
     aileron_y: float = AILERON_SERVO_SPAN_FRACTION * g.semi_span_m
-    battery_x: float = xc if g.battery_x_m is None else g.battery_x_m
     node: Vec3 = (battery_x - g.pack_length_m / 2.0, 0.0, 0.0)
     positions: dict[str, Vec3] = {**{name: (battery_x, 0.0, 0.0) for name in BATTERY_STATION_PARTS},
                                   **{name: node for name in NODE_PARTS}, **{name: bay for name in BAY_PARTS}}
@@ -111,13 +112,13 @@ def nominal_positions(g: WiringGeometry, pm_in_bay: bool = False) -> dict[str, V
     positions["payload"] = (NOSE_BAY_START_FRACTION * length, 0.0, 0.0)
     # a nose tractor's motor is forward of the pod centre, a pusher's aft of it
     positions[CRUISE_MOTOR] = (xc - g.cruise_run_m if g.is_tractor else xc + g.cruise_run_m, 0.0, 0.0)
-    positions["pitot"] = (xc, aileron_y, 0.0) if g.pitot_on_wing else (0.0, 0.0, 0.0)
+    positions["pitot"] = (battery_x, aileron_y, 0.0) if g.pitot_on_wing else (0.0, 0.0, 0.0)
     for i, name in enumerate(lift_names(g.lift_rotor_count)):
         positions[name] = (node[0], g.lift_run_m * (1.0 if i % 2 else -1.0), 0.0)  # the lift run from the node
     for name, sign in zip(AILERON_SERVOS, (1.0, -1.0)):
-        positions[name] = (xc, sign * aileron_y, 0.0)
+        positions[name] = (battery_x, sign * aileron_y, 0.0)
     for name in g.tail_servos:
-        positions[name] = (xc + g.tail_arm_m, 0.0, 0.0)
+        positions[name] = (battery_x + g.tail_arm_m, 0.0, 0.0)
     return positions
 
 
