@@ -11,12 +11,13 @@ from typing import Any, Final, Optional
 from pydantic import ValidationError
 
 from src.schemas.assumptions import DesignAssumptions
-from src.schemas.avionics_catalog import PRICE_NOT_FOUND
 from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W
 from src.schemas.components import SelectedBOM
+from src.schemas.cost import CostEstimate
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.propulsion import OperatingPoint, PropulsionMatch
 from src.schemas.electrical_files import ELECTRICAL_DOWNLOADS, ELECTRICAL_SUBDIR
+from src.ui.cost_presenters import COST_COLUMN, cost_cell
 from src.schemas.kit_files import KIT_DOWNLOADS, KIT_SUBDIR, SHEET_GLOB, SHEETS_DIR, stock_slug
 from src.schemas.payload_catalog import payload_display_name
 from src.schemas.requirements import (ARK_JETSON_PAB, CUBE_ORANGE_PLUS, GROUND_ANTENNA_MAX_M, GROUND_ANTENNA_MIN_M,
@@ -100,7 +101,6 @@ def estimate_power_text(role: str) -> str:
 FC_POWER_ESTIMATE_TEXT: Final[str] = estimate_power_text("flight_controller")
 PAYLOAD_CAPTION: Final[str] = ("Masses and powers are datasheet values (typical power). NextVision masses are "
                                 "probably the bare camera, so add your mount if it's separate.")
-NO_PRICE: Final[str] = "—"  # generic and Custom payload rows have no reference price
 
 
 def parse_form(values: dict[str, Any]) -> tuple[Optional[OperationalRequirements], list[str]]:
@@ -201,28 +201,33 @@ def phase_rows(s: SizingOutput) -> list[dict[str, Any]]:
     ]
 
 
-def bom_rows(bom: SelectedBOM) -> list[dict[str, Any]]:
-    """One row per part (quantity-weighted), then the total hardware mass."""
-    parts: list[tuple[str, Any, int]] = [
-        ("Cruise motor", bom.cruise_motor, 1), ("Cruise propeller", bom.cruise_propeller, 1),
-        ("Cruise ESC", bom.cruise_esc, 1),
-        ("Battery", bom.battery, 1), ("Payload", bom.payload, 1),
-        ("Generator", bom.ice_generator, 1),
-        ("Lift motor", bom.vtol_motor, bom.vtol_motor_count), ("Lift propeller", bom.vtol_propeller, bom.vtol_motor_count),
-        ("Lift ESC", bom.vtol_esc, bom.vtol_motor_count),
+def bom_rows(bom: SelectedBOM, cost: Optional[CostEstimate] = None) -> list[dict[str, Any]]:
+    """One row per part (quantity-weighted), then the total hardware mass. The cost column comes from the run's cost
+    estimate (`cost`); a design saved before cost estimates says so in every cell."""
+    parts: list[tuple[str, str, Any, int]] = [
+        ("Cruise motor", "cruise_motor", bom.cruise_motor, 1), ("Cruise propeller", "cruise_propeller",
+                                                                bom.cruise_propeller, 1),
+        ("Cruise ESC", "cruise_esc", bom.cruise_esc, 1),
+        ("Battery", "battery", bom.battery, 1), ("Payload", "payload", bom.payload, 1),
+        ("Generator", "ice_generator", bom.ice_generator, 1),
+        ("Lift motor", "vtol_motor", bom.vtol_motor, bom.vtol_motor_count),
+        ("Lift propeller", "vtol_propeller", bom.vtol_propeller, bom.vtol_motor_count),
+        ("Lift ESC", "vtol_esc", bom.vtol_esc, bom.vtol_motor_count),
     ]
     rows = [
         {"Part": label, "Item": _item_name(label, part), "Qty": qty, "Unit mass (kg)": round(part.mass_kg, 3),
-         "Mass (kg)": round(qty * part.mass_kg, 3), "Power (W)": None, "Ref. price": _part_price(label, part)}
-        for label, part, qty in parts if part is not None
+         "Mass (kg)": round(qty * part.mass_kg, 3), "Power (W)": None, COST_COLUMN: cost_cell(cost, field)}
+        for label, field, part, qty in parts if part is not None
     ]
-    avionics: list[tuple[str, Any]] = [("Flight controller", bom.flight_controller),
-                                       ("Companion computer", bom.companion_computer),
-                                       *((label, getattr(bom, name)) for label, name in NAMED_AVIONICS_FIELDS)]
+    avionics: list[tuple[str, str, Any]] = [("Flight controller", "flight_controller", bom.flight_controller),
+                                            ("Companion computer", "companion_computer", bom.companion_computer),
+                                            *((label, name, getattr(bom, name)) for label, name
+                                              in NAMED_AVIONICS_FIELDS)]
     legacy: bool = bom.gps is None  # sized before named avionics: the 10 W allowance carried their power (M9)
-    rows += [_avionics_row(label, part, legacy) for label, part in avionics if part is not None]
+    rows += [_avionics_row(label, part, cost_cell(cost, field), legacy) for label, field, part in avionics
+             if part is not None]
     rows.append({"Part": "Total", "Item": "", "Qty": None, "Unit mass (kg)": None,
-                 "Mass (kg)": round(bom.total_hardware_mass_kg, 3), "Power (W)": None, "Ref. price": ""})
+                 "Mass (kg)": round(bom.total_hardware_mass_kg, 3), "Power (W)": None, COST_COLUMN: ""})
     return rows
 
 
@@ -248,15 +253,10 @@ def propulsion_match_rows(match: PropulsionMatch) -> list[dict[str, Any]]:
     return [operating_point_row(op) for op in match.operating_points]
 
 
-def _part_price(label: str, part: Any) -> str:
-    """Only the payload carries a reference price among these parts (generic and Custom rows show a dash)."""
-    return (part.reference_price_usd or NO_PRICE) if label == "Payload" else ""
-
-
 LEGACY_ALLOWANCE_TEXT: Final[str] = "in the avionics allowance (record sized before named avionics)"
 
 
-def _avionics_row(label: str, part: Any, legacy: bool = False) -> dict[str, Any]:
+def _avionics_row(label: str, part: Any, cost_text: str, legacy: bool = False) -> dict[str, Any]:
     """One avionics row. Text throughout the power column (the estimate text or "25"), so Streamlit's Arrow table has
     one type; a record sized before named avionics shows its allowance, not today's per-part estimate (M9)."""
     if part.power_w is not None:
@@ -265,7 +265,7 @@ def _avionics_row(label: str, part: Any, legacy: bool = False) -> dict[str, Any]
         power = LEGACY_ALLOWANCE_TEXT if legacy else estimate_power_text(AVIONICS_ROLES[label])
     return {"Part": label, "Item": part.name, "Qty": 1, "Unit mass (kg)": round(part.mass_kg, 3),
             "Mass (kg)": round(part.mass_kg, 3), "Power (W)": power,
-            "Ref. price": part.reference_price_usd or PRICE_NOT_FOUND}
+            COST_COLUMN: cost_text}
 
 
 def aero_rows(aero: AeroStabilityOutput) -> list[dict[str, str]]:

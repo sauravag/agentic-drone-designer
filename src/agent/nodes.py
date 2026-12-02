@@ -299,7 +299,7 @@ def _report_inputs(state: DesignState) -> report.ReportInputs:
         aero=aero, cad=cad, fcs=fcs, converged=bool(state.get("converged")),
         iterations=state.get("iteration_count", 0), final_gates=state.get("gate_results", []),
         critic_log=state.get("critic_log", []), assumptions=state.get("assumptions", []), design_assumptions=_assumptions(state),
-        warnings=tuple(warnings), lineage=state.get("lineage"))
+        warnings=tuple(warnings), lineage=state.get("lineage"), cost=state.get("cost_estimate"))
 
 
 def _options_facts(options: list[ExploreOption], state: DesignState) -> str:
@@ -320,7 +320,7 @@ def _explain_options(ctx: AgentContext, facts: str) -> Optional[OptionsExplanati
 
 def compile_report(state: DesignState, ctx: AgentContext) -> Update:
     state = _build_viewer(state)  # before the report inputs, so the report sees any viewer warning
-    state = _price(state)  # likewise: the cost warning joins the run warnings (ReportInputs.cost: Task 9)
+    state = _price(state)  # likewise: the cost warning joins the run warnings (ReportInputs.cost carries the estimate)
     inputs = _report_inputs(state)
     mode = explorer_mode(state)
     options: list[ExploreOption] = []

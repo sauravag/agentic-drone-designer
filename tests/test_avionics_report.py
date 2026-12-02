@@ -9,7 +9,7 @@ from typing import Final
 import pytest
 
 from src.agent import report
-from src.schemas.avionics_catalog import PRICE_NOT_FOUND
+from src.ui.cost_presenters import NOT_PRICED_TEXT
 from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W
 from src.schemas.components import SelectedBOM
 from src.schemas.state import CADArtifacts, FCSArtifacts, SizingOutput
@@ -60,7 +60,7 @@ def test_bom_shows_named_avionics_with_prices(g1: tuple[SizingOutput, SelectedBO
         row = rows[label]
         assert row["Item"] == part.name and row["Qty"] == 1
         assert row["Mass (kg)"] == pytest.approx(round(part.mass_kg, 3))
-        assert row["Ref. price"] == (part.reference_price_usd or PRICE_NOT_FOUND)
+        assert row["Cost (USD)"] == NOT_PRICED_TEXT  # no estimate passed: the saved-design text
         assert isinstance(row["Power (W)"], str)  # one column type (Arrow)
         if part.power_w is None and label in ESTIMATE_ROLES:  # each row its own role's estimate (Task 3 M4)
             assert row["Power (W)"] == f"{POWER_ESTIMATE_W[ESTIMATE_ROLES[label]]:g} ({ESTIMATE_LABEL})"

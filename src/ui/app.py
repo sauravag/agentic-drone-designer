@@ -32,7 +32,7 @@ from src.schemas.assumptions import DesignAssumptions  # noqa: E402
 from src.schemas.fabrication import FabricationSettings  # noqa: E402
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec  # noqa: E402
 from src.ui import agent_service, chat_panel, design_archive, design_loop, presenters, viewer_panel  # noqa: E402
-from src.ui import electrical_presenters  # noqa: E402
+from src.ui import cost_presenters, electrical_presenters  # noqa: E402
 from src.ui.agent_service import AgentRunView  # noqa: E402
 from src.ui.assumptions_panel import current_assumptions, render_assumptions_panel  # noqa: E402
 from src.ui.examples import EXAMPLE_MISSIONS  # noqa: E402
@@ -354,6 +354,21 @@ def _electrical_panel(view: AgentRunView) -> None:
             *electrical_presenters.pod_rows(view.sizing, view.cad)])
 
 
+def _cost_panel(view: AgentRunView) -> None:
+    """Cost subtotals, the per-line detail and the basis footnote under the parts list (spec §5.5)."""
+    cost = view.cost
+    if cost is None:
+        st.caption(cost_presenters.NOT_PRICED_TEXT)
+        return
+    st.subheader("Cost estimate")
+    for warning in cost.warnings:
+        st.warning(defang(warning))
+    st.dataframe(cost_presenters.cost_summary_rows(cost), hide_index=True, width="stretch")
+    with st.expander("Cost detail: sources and flags per line"):
+        st.dataframe(cost_presenters.cost_detail_rows(cost), hide_index=True, width="stretch")
+    st.caption(defang(cost_presenters.cost_footnote(cost)))
+
+
 def _design_tabs(view: AgentRunView, sizing_tab: Any, parts_tab: Any, aero_tab: Any, viewer_tab: Any,
                   fcs_tab: Any) -> None:
     with sizing_tab:
@@ -364,8 +379,9 @@ def _design_tabs(view: AgentRunView, sizing_tab: Any, parts_tab: Any, aero_tab: 
         if view.bom is None:
             st.info("No parts list: the catalog step did not complete for the final iteration.")
         else:
-            st.dataframe(presenters.bom_rows(view.bom), hide_index=True, width="stretch")
+            st.dataframe(presenters.bom_rows(view.bom, view.cost), hide_index=True, width="stretch")
             st.caption("Catalog parts are representative; verify against manufacturer datasheets.")
+            _cost_panel(view)
             _electrical_panel(view)
     with aero_tab:
         if view.aero is None or view.cad is None:
