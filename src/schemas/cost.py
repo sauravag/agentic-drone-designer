@@ -75,6 +75,10 @@ class CostTotals(BaseModel):
     ground_kit_high_usd: float = Field(ge=0)
     lines_not_priced: int = Field(ge=0)
     excludes_airframe: bool
+    # Ground lines without a figure (ruling C-19): with no ground line at all the ground kit is "none"; with this
+    # above 0 it is "no estimate", never $0. Those lines are also in `lines_not_priced`. Default: snapshots written
+    # before the field load.
+    ground_kit_not_priced: int = Field(default=0, ge=0)
     oldest_price: Optional[dt.date] = None
     newest_price: Optional[dt.date] = None
 
@@ -93,6 +97,9 @@ class CostEstimate(BaseModel):
     totals: CostTotals
     sources: tuple[PriceSource, ...]
     basis_note: str = BASIS_NOTE
+    # Inputs the estimate could not read (ruling C-18): their lines say "not estimated" and each warning joins the
+    # run warnings. Default: snapshots written before the field load.
+    warnings: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _sources_resolve(self) -> "CostEstimate":

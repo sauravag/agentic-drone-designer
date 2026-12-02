@@ -1,8 +1,10 @@
 """Task 8: the cost estimate (`estimate_cost`), the `cost.json` snapshot (`price_run`, `load_cost`) and the pipeline /
 agent hooks. Cost is reported only: sizing and selection are pinned unchanged."""
 
+import io
 import json
 import shutil
+import zipfile
 from pathlib import Path
 from typing import Optional
 
@@ -25,12 +27,17 @@ from src.tools.cost.wiring_runs import estimate_wire_runs
 from src.tools.database.matcher import select_bom
 from src.tools.electrical.wiring import write_connections_csv
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from src.ui.agent_service import to_view
+from src.ui.design_archive import build_zip
+from src.ui.presenters import downloadable_files
 from tests.agent_fakes import ScriptedLLM, agent_context, seeded_catalog
 from tests.reference_designs import CASES, G1_ELECTRIC_FW, saved_kit_design
 
 KIT_WARNING = "kit refused: the wing panel does not fit the laser bed"
 LEGACY_KIT_REASON = "kit predates quantities.json: re-run the kit export"
 COST_WARNING_PREFIX = "Cost not estimated: "
+INPUT_WARNING_PREFIX = "Cost estimate incomplete: "
+G3_LINES_NOT_PRICED = 21  # 11 BOM + 9 wiring + the ground unit (task-8-report.md breakdown)
 
 
 @pytest.fixture(scope="module")
@@ -115,8 +122,23 @@ def test_not_priced_count_excludes_the_no_kit_line(designs, prices):
     est = _estimate(designs, "g3", prices)
     unpriced = [ln for ln in est.lines if not ln.is_priced]
     assert len([ln for ln in unpriced if NO_KIT_FLAG in ln.cost_flags]) == 1
-    assert est.totals.lines_not_priced == len(unpriced) - 1
-    assert est.totals.lines_not_priced >= 10  # g3: every unpriced line is counted, never dropped (~11)
+    assert est.totals.lines_not_priced == len(unpriced) - 1 == G3_LINES_NOT_PRICED
+    groups = [ln.group for ln in unpriced if NO_KIT_FLAG not in ln.cost_flags]
+    assert (groups.count("wiring"), groups.count("ground")) == (9, 1)
+
+
+def test_unpriced_ground_unit_is_not_priced_not_zero(designs, prices):
+    g3, g1 = _estimate(designs, "g3", prices), _estimate(designs, "g1", prices)
+    (ground,) = _group(g3, "ground")
+    assert not ground.is_priced and g3.totals.ground_kit_not_priced == 1  # "no estimate", not $0-0
+    assert g1.totals.ground_kit_not_priced == 0 and g1.totals.ground_kit_low_usd > 0.0
+
+
+def test_no_ground_unit_is_distinct_from_an_unpriced_one(designs, prices):
+    sizing, bom = designs["g1"]
+    est = estimate_cost(CASES["g1"], sizing, bom.model_copy(update={"telemetry_link": None}), None, prices)
+    assert not _group(est, "ground") and est.totals.ground_kit_not_priced == 0
+    assert est.totals.ground_kit_high_usd == 0.0
 
 
 def test_ground_kit_is_separate_from_air_vehicle_total(designs, prices):
@@ -194,8 +216,11 @@ def test_empty_routed_table_shows_wiring_not_estimated(designs, prices, tmp_path
 def test_unreadable_routed_table_shows_wiring_not_estimated(designs, prices, tmp_path):
     table = tmp_path / "conn.csv"
     table.write_text("not,a,connection,table\n", encoding="utf-8")
-    (wiring,) = _group(_estimate(designs, "g1", prices, _cad(connections_path=str(table))), "wiring")
+    est = _estimate(designs, "g1", prices, _cad(connections_path=str(table)))
+    (wiring,) = _group(est, "wiring")
     assert WIRING_NOT_ESTIMATED_FLAG in wiring.cost_flags and "conn.csv" in wiring.item
+    (warning,) = est.warnings
+    assert warning.startswith(INPUT_WARNING_PREFIX) and "conn.csv" in warning
 
 
 def test_legacy_kit_folder_without_quantities_is_not_priced(designs, prices, tmp_path):
@@ -209,10 +234,20 @@ def test_cad_without_kit_or_warning_still_says_why(designs, prices):
     assert NO_KIT_FLAG in airframe.cost_flags and "no kit" in airframe.item
 
 
-def test_unreadable_kit_quantities_is_a_cost_error(designs, prices, tmp_path):
+def test_unreadable_kit_quantities_is_a_no_kit_line_and_a_warning(designs, prices, tmp_path):  # ruling C-18
     kit = _legacy_kit_dir(tmp_path, "{")
-    with pytest.raises(CostEstimateError):
-        _estimate(designs, "g1", prices, _cad(kit_dir=str(kit)))
+    est = _estimate(designs, "g1", prices, _cad(kit_dir=str(kit)))
+    (airframe,) = _group(est, "airframe")
+    assert NO_KIT_FLAG in airframe.cost_flags and "kit quantities unreadable" in airframe.item
+    assert est.totals.excludes_airframe
+    (warning,) = est.warnings
+    assert warning.startswith(INPUT_WARNING_PREFIX) and "quantities" in warning
+
+
+def test_failed_cad_stage_is_named_on_the_airframe_line(designs, prices):
+    est = estimate_cost(CASES["g1"], *designs["g1"], None, prices, no_cad_reason="aero/CAD stage failed: boom")
+    (airframe,) = _group(est, "airframe")
+    assert "aero/CAD stage failed: boom" in airframe.item
 
 
 @pytest.mark.parametrize("case", list(CASES))
@@ -247,6 +282,21 @@ def test_design_without_cost_file_loads_none(tmp_path):
     assert load_cost(tmp_path) is None
 
 
+def test_snapshot_written_before_the_new_fields_loads(designs, prices, tmp_path):
+    data = _estimate(designs, "g1", prices).model_dump(mode="json")
+    del data["warnings"], data["totals"]["ground_kit_not_priced"]
+    (tmp_path / COST_FILE).write_text(json.dumps(data), encoding="utf-8")
+    loaded = load_cost(tmp_path)
+    assert loaded is not None and loaded.warnings == () and loaded.totals.ground_kit_not_priced == 0
+
+
+def test_a_cost_file_that_cannot_be_removed_is_a_warning(designs, prices, tmp_path):  # never fails the run
+    (tmp_path / COST_FILE).mkdir()
+    sizing, bom = designs["g1"]
+    est, warning = price_run(tmp_path, CASES["g1"], sizing, bom, None, prices)
+    assert est is None and warning is not None and warning.startswith(COST_WARNING_PREFIX)
+
+
 def test_unreadable_cost_file_is_a_cost_error(tmp_path):
     (tmp_path / COST_FILE).write_text("{", encoding="utf-8")
     with pytest.raises(CostEstimateError, match=COST_FILE):
@@ -261,12 +311,12 @@ def test_bad_price_list_becomes_a_warning(designs, tmp_path, monkeypatch):
     assert not (tmp_path / COST_FILE).exists()
 
 
-def test_cost_error_becomes_a_warning(designs, prices, tmp_path):
+def test_unreadable_input_is_a_warning_and_still_writes_the_snapshot(designs, prices, tmp_path):  # ruling C-18
     kit = _legacy_kit_dir(tmp_path, "{")
     sizing, bom = designs["g1"]
     est, warning = price_run(tmp_path, CASES["g1"], sizing, bom, _cad(kit_dir=str(kit)), prices)
-    assert est is None and warning is not None and "quantities" in warning
-    assert not (tmp_path / COST_FILE).exists()
+    assert est is not None and warning is not None and warning.startswith(INPUT_WARNING_PREFIX)
+    assert "quantities" in warning and load_cost(tmp_path) == est
 
 
 # -------------------------------------------------------------------------------------------- the hooks ---
@@ -297,10 +347,31 @@ def _agent_state(tmp_path: Path) -> tuple[dict, object]:
     return run_agent(ctx, requirements=G1_ELECTRIC_FW), ctx
 
 
-def test_agent_run_prices_the_design(tmp_path):
+def test_agent_run_prices_the_design_and_keeps_sizing(tmp_path):
     state, _ = _agent_state(tmp_path)
+    out = Path(state["out_dir"])
     assert state["cost_estimate"] is not None and state.get("cost_error") is None
-    assert load_cost(Path(state["out_dir"])) == state["cost_estimate"]
+    assert load_cost(out) == state["cost_estimate"]
+    sizing = size_aircraft(G1_ELECTRIC_FW, state["sizing_overrides"] or None)
+    assert json.loads((out / "sizing.json").read_text()) == sizing.model_dump(mode="json")
+    bom = select_bom(tmp_path / "db" / "catalog.db", component_needs(sizing, G1_ELECTRIC_FW))
+    assert json.loads((out / "bom.json").read_text()) == bom.model_dump(mode="json")
+
+
+def test_cost_json_is_downloadable_and_in_the_zip(tmp_path):
+    state, _ = _agent_state(tmp_path)
+    out = Path(state["out_dir"])
+    assert (out / COST_FILE).resolve() in [p.resolve() for p in downloadable_files(out)]
+    names = zipfile.ZipFile(io.BytesIO(build_zip(to_view(state, False)))).namelist()
+    assert f"{state['run_id']}/{COST_FILE}" in names
+
+
+def test_failed_final_cad_stage_is_named_in_the_agent_cost(tmp_path):
+    state, ctx = _agent_state(tmp_path)
+    failed = {**state, "cad_artifacts": None, "stage_error": {"stage": "aero_cad", "message": "packing failed"}}
+    update = nodes.compile_report(failed, ctx)
+    (airframe,) = _group(update["cost_estimate"], "airframe")
+    assert "aero/CAD stage failed: packing failed" in airframe.item
 
 
 def test_agent_cost_failure_joins_the_run_warnings(tmp_path, monkeypatch):

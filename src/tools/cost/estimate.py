@@ -4,8 +4,9 @@ totals (R11) and every price-list row the lines cite.
 Order: BOM lines (`bom_field` set; lift parts x `vtol_motor_count`; the battery as cells x count plus a pack-assembly
 allowance, R7), wiring (the routed connection table when the CAD stage wrote one, else sizing's estimate run set,
 flagged), the airframe (kit quantities, or why there is no kit), the ground kit. A line without a figure is kept and
-counted in "lines not priced", except the no-kit airframe line, which "excludes airframe" reports (R11). Reported
-only: nothing here feeds sizing or selection.
+counted in "lines not priced", except the no-kit airframe line, which "excludes airframe" reports (R11). An input
+file that cannot be read (the connection table, the kit quantities) gives its "not estimated" line and a warning in
+`CostEstimate.warnings` (ruling C-18). Reported only: nothing here feeds sizing or selection.
 """
 
 from pathlib import Path
@@ -54,6 +55,8 @@ WIRING_NOT_ESTIMATED_FLAG: Final[str] = "wiring not estimated"
 NO_RUN_SET_REASON: Final[str] = "no matched propulsion set or named avionics to estimate the runs from"
 EMPTY_TABLE_REASON: Final[str] = "{name} lists no runs to price"
 UNREADABLE_TABLE_REASON: Final[str] = "connection table unreadable: {error}"
+UNREADABLE_QUANTITIES_REASON: Final[str] = "kit quantities unreadable: {error}"
+INPUT_WARNING: Final[str] = "Cost estimate incomplete: {reason}"  # ruling C-18: joins the run warnings
 NO_CELL_BUILD_FLAG: Final[str] = "fixed pack: no cell build recorded"
 PACK_CURRENT_UNKNOWN_FLAG: Final[str] = "pack current unknown (no ESC recorded): BMS rating not checked"
 
@@ -99,41 +102,49 @@ def bom_lines(bom: SelectedBOM, prices: PriceList) -> tuple[CostLine, ...]:
 
 
 # ------------------------------------------------------------------------------------ wiring and airframe ---
+Section = tuple[tuple[CostLine, ...], Optional[str]]  # a section's lines and the warning of an unreadable input
+
+
 def _run_rows(req: OperationalRequirements, sizing: SizingOutput,
-              cad: Optional[CADArtifacts]) -> tuple[tuple[RunRow, ...], bool, str]:
-    """(rows, routed, why the rows may be empty): the routed table when it exists (routed only once it was read),
-    else sizing's estimate run set. An unreadable table gives no rows and says why."""
+              cad: Optional[CADArtifacts]) -> tuple[tuple[RunRow, ...], bool, str, Optional[str]]:
+    """(rows, routed, why the rows may be empty, warning): the routed table when it exists (routed only once it was
+    read), else sizing's estimate run set. An unreadable table gives no rows, says why and warns (ruling C-18)."""
     table = Path(cad.connections_path) if cad is not None and cad.connections_path else None
     if table is not None and table.is_file():
         try:
-            return read_connection_table(table), True, EMPTY_TABLE_REASON.format(name=table.name)
+            return read_connection_table(table), True, EMPTY_TABLE_REASON.format(name=table.name), None
         except CostEstimateError as error:
-            return (), False, UNREADABLE_TABLE_REASON.format(error=error)
-    return estimate_run_rows(sizing, req), False, NO_RUN_SET_REASON
+            reason = UNREADABLE_TABLE_REASON.format(error=error)
+            return (), False, reason, INPUT_WARNING.format(reason=f"wiring not estimated, {reason}")
+    return estimate_run_rows(sizing, req), False, NO_RUN_SET_REASON, None
 
 
 def wiring_cost_lines(req: OperationalRequirements, sizing: SizingOutput, cad: Optional[CADArtifacts],
-                      prices: PriceList) -> tuple[CostLine, ...]:
+                      prices: PriceList) -> Section:
     """The wiring lines; with no runs to price, one visible "wiring not estimated" line (never a silent $0)."""
-    rows, routed, reason = _run_rows(req, sizing, cad)
+    rows, routed, reason, warning = _run_rows(req, sizing, cad)
     lines = wiring_lines(rows, prices, routed) if rows else ()
     if lines:
-        return lines
+        return lines, warning
     return (line("Wiring", f"wiring not estimated ({reason})", WIRING_GROUP, 1, "set", None,
-                 flags=(WIRING_NOT_ESTIMATED_FLAG,)),)
+                 flags=(WIRING_NOT_ESTIMATED_FLAG,)),), warning
 
 
-def airframe_lines(cad: Optional[CADArtifacts], prices: PriceList) -> tuple[CostLine, ...]:
-    """Kit lines from `kit/quantities.json`, else the no-kit line naming why (spec §5.3). An unreadable quantities
-    file is a CostEstimateError (R10)."""
+def airframe_lines(cad: Optional[CADArtifacts], prices: PriceList, no_cad_reason: str = NO_CAD_REASON) -> Section:
+    """Kit lines from `kit/quantities.json`, else the no-kit line naming why (spec §5.3); `no_cad_reason` says why
+    there is no CAD record. An unreadable quantities file is a no-kit line naming the error, and a warning (C-18)."""
     if cad is None:
-        return (no_kit_line(NO_CAD_REASON),)
+        return (no_kit_line(no_cad_reason),), None
     if cad.kit_dir is None:
-        return (no_kit_line(cad.kit_warning or NO_KIT_FILES_REASON),)
-    quantities = read_kit_quantities(Path(cad.kit_dir))
+        return (no_kit_line(cad.kit_warning or NO_KIT_FILES_REASON),), None
+    try:
+        quantities = read_kit_quantities(Path(cad.kit_dir))
+    except CostEstimateError as error:
+        reason = UNREADABLE_QUANTITIES_REASON.format(error=error)
+        return (no_kit_line(reason),), INPUT_WARNING.format(reason=f"airframe not priced, {reason}")
     if quantities is None:
-        return (no_kit_line(LEGACY_KIT_REASON),)
-    return kit_lines(quantities, prices)
+        return (no_kit_line(LEGACY_KIT_REASON),), None
+    return kit_lines(quantities, prices), None
 
 
 def ground_lines(bom: SelectedBOM, prices: PriceList) -> tuple[CostLine, ...]:
@@ -171,19 +182,24 @@ def _is_no_kit(ln: CostLine) -> bool:
 def totals(lines: Sequence[CostLine], sources: Sequence[PriceSource]) -> CostTotals:
     """R11: air vehicle and ground kit sums, lines not priced (the no-kit line excepted), the price date range."""
     air_low, air_high = _span([ln for ln in lines if ln.group != GROUND_GROUP])
-    ground_low, ground_high = _span([ln for ln in lines if ln.group == GROUND_GROUP])
+    ground = [ln for ln in lines if ln.group == GROUND_GROUP]
+    ground_low, ground_high = _span(ground)
     dates = [s.retrieved for s in sources]
     return CostTotals(air_vehicle_low_usd=air_low, air_vehicle_high_usd=air_high, ground_kit_low_usd=ground_low,
                       ground_kit_high_usd=ground_high,
+                      ground_kit_not_priced=sum(1 for ln in ground if not ln.is_priced),
                       lines_not_priced=sum(1 for ln in lines if not ln.is_priced and not _is_no_kit(ln)),
                       excludes_airframe=any(_is_no_kit(ln) for ln in lines), oldest_price=min(dates, default=None),
                       newest_price=max(dates, default=None))
 
 
 def estimate_cost(req: OperationalRequirements, sizing: SizingOutput, bom: SelectedBOM, cad: Optional[CADArtifacts],
-                  prices: PriceList) -> CostEstimate:
-    """The run's cost estimate; a CostEstimateError when an input it must read (kit quantities) is unreadable."""
-    lines = (*bom_lines(bom, prices), *wiring_cost_lines(req, sizing, cad, prices), *airframe_lines(cad, prices),
-             *ground_lines(bom, prices))
+                  prices: PriceList, no_cad_reason: str = NO_CAD_REASON) -> CostEstimate:
+    """The run's cost estimate. An unreadable input file is a "not estimated" line plus a warning (C-18);
+    `no_cad_reason` is the airframe line's reason when `cad` is None (the stage did not run, or failed)."""
+    wiring, wiring_warning = wiring_cost_lines(req, sizing, cad, prices)
+    airframe, airframe_warning = airframe_lines(cad, prices, no_cad_reason)
+    lines = (*bom_lines(bom, prices), *wiring, *airframe, *ground_lines(bom, prices))
     sources = cited_sources(lines, prices)
-    return CostEstimate(lines=lines, totals=totals(lines, sources), sources=sources)
+    warnings = tuple(w for w in (wiring_warning, airframe_warning) if w is not None)
+    return CostEstimate(lines=lines, totals=totals(lines, sources), sources=sources, warnings=warnings)
