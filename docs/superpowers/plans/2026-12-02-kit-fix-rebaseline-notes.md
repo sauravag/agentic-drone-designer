@@ -267,3 +267,22 @@ explorer's wall-clock budget had started dropping levers:
 - A heavily loaded machine can still cut the last levers; the explorer reports each as "not evaluated (time
   budget)".
 - Cost: the explorer is slower.
+
+## Master merge (2026-12-03): cost estimate (f775ee2) into feat/kit-fix (ruling K-23)
+
+Text conflicts were resolved as K-23 says: CATALOG_VERSION 13, master's payload tuples with NV10 0.498 kg, power
+modules with min_voltage_v, payload_part with `reference_price_usd`, and imports and tests combined. Semantic fixes
+(each its own commit, test first): the cost price key keeps the legacy " (edited)" suffix locally; the cost wiring
+rebuild passes the propeller diameter and the booked pack's length to `wiring_geometry` and uses the booked payload
+power; the cost payload line prices `bom.payload_booked`. No sizing, BOM, kit or golden snapshot moved: the merge
+changes only cost figures.
+
+| What moved | Before -> after | Mechanism |
+|---|---|---|
+| Cost wiring rebuild (R8), all 7 refs | did not match `estimated_wiring_kg` (g1 0.188 vs 0.198 kg) -> matches to 1e-9 | kit-fix's pack-length and propeller arguments are now passed (K-11) |
+| g1 cost wiring | 12/18/26 AWG, XT60 x2 -> 8/10/18/26 AWG, AS150 + XT90 | g1 is 2S16P on kit-fix (Task 3 re-match): about 45 A on the battery lead |
+| 12 AWG whole-unit and bulk-spool tests | g1 -> g1_vtail (need 2.061 m: $7.20-$12.87) | g1 has no 12 AWG run any more |
+| g3 HV connector classes | 232 / 74 A -> 234 / 75 A | 49S9P pack (kit-fix pack loop) |
+| g2 / g3 battery lead | 0 m -> half the pack length (0.186 / 0.280 m) | K-11: the node sits at the booked pack's forward face |
+| g3 lines not priced | 21 -> 22 (wiring 9 -> 10) | the battery lead now has length, which adds an unpriced 3/0 AWG wire line |
+| G1 worked example | $11,733.37 - $19,028.41, 4 not priced -> $11,617.54 - $18,996.80, 8 not priced | 2S16P 18650 pack (32 x 2.5 Ah cells, 2 comparables, widened); the 1713 KV motor, 60 A/8.4 V ESC and 60 A 2S BMS have no comparable inside their keys; 8/10 AWG wire, AS150, XT90 (no row). Changed lines hand-checked against data/prices CSVs |
