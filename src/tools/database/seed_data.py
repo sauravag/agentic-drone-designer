@@ -40,7 +40,8 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 # 9: telemetry_links.has_serial_port (Task 6 fix round 1: the DTC BluSDR-6 has no serial port).
 # 10: supply_min_v/supply_max_v on telemetry_links and payloads (ruling F-1), power_modules.interface (ruling F-2).
 # 11: reference_price_usd filled from data/prices
-CATALOG_VERSION: Final[int] = 11
+# 12: fpv_* tables (FPV quad step 1)
+CATALOG_VERSION: Final[int] = 12
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,
@@ -336,7 +337,11 @@ def _create_table_sql(table: str, model: type[BaseModel]) -> str:
 
 
 def seed_database(db_path: Path = DEFAULT_DB_PATH) -> Path:
-    """(Re)create the catalog at `db_path`. Idempotent: tables are dropped and rebuilt."""
+    """(Re)create the catalog at `db_path`, the fixed-wing tables and then the separate `fpv_*` tables. Idempotent:
+    tables are dropped and rebuilt."""
+    # Deferred: fpv_seed imports matcher, which imports this module; fixed-wing imports never load the FPV catalogue.
+    from src.tools.database import fpv_seed
+
     catalog: dict[str, list[BaseModel]] = build_catalog()
     db_path.parent.mkdir(parents=True, exist_ok=True)
     # closing() releases the file handle; the inner `with conn` wraps everything in one transaction.
@@ -350,6 +355,7 @@ def seed_database(db_path: Path = DEFAULT_DB_PATH) -> Path:
                 f"INSERT INTO {table} ({', '.join(fields)}) VALUES ({placeholders})",
                 [tuple(getattr(row, f) for f in fields) for row in catalog[table]],
             )
+        fpv_seed.seed_fpv_tables(conn, fpv_seed.build_fpv_catalog(catalogue_price_list()))
         conn.execute(f"PRAGMA user_version = {CATALOG_VERSION}")  # an int constant, never user input
     return db_path
 

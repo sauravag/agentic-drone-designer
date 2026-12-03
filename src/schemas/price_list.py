@@ -196,6 +196,14 @@ class PackAssemblyPriceRow(PriceRow):
     continuous_a: Optional[float] = None  # the BMS/PCM's rated continuous discharge current
 
 
+class PackPriceRow(PriceRow):
+    """A complete FPV battery pack (`packs.csv`): the item_key is the FPV catalogue pack's name."""
+
+    chemistry: Optional[str] = None
+    series: Optional[int] = None
+    capacity_mah: Optional[float] = None
+
+
 class GeneratorPriceRow(PriceRow):
     continuous_power_w: Optional[float] = None
     fuel_type: Optional[str] = None
@@ -236,6 +244,7 @@ PRICE_FILES: Final[Mapping[str, type[PriceRow]]] = MappingProxyType({
     "escs.csv": EscPriceRow,
     "cells.csv": CellPriceRow,
     "pack_assembly.csv": PackAssemblyPriceRow,
+    "packs.csv": PackPriceRow,
     "generators.csv": GeneratorPriceRow,
     "payloads.csv": PayloadPriceRow,
     "avionics.csv": AvionicsPriceRow,

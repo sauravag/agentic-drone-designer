@@ -1,12 +1,14 @@
 """FIXTURE rows for the FPV schemas. Every value here is a test input, not a sourced figure: the sources point at
 the reserved `.invalid` host so a fixture can never pass for a real catalogue row."""
 
+import dataclasses
 import datetime as dt
 from typing import Any, Final, TypeVar
 
 from src.schemas.fpv_components import (FpvAntenna, FpvCamera, FpvEsc, FpvFlightController, FpvGoggles, FpvGps,
                                         FpvMotor, FpvPack, FpvPropeller, FpvReceiver, FpvSource, FpvVtx, SourcedRow)
 from src.schemas.fpv_references import CommercialBuild, CommercialFrame, PracticeDefault, ThrustTableRow
+from src.tools.database.fpv_seed import FpvCatalog
 from src.units import INCH_TO_M
 
 FIXTURE_SOURCE_HOST: Final[str] = "fixture.invalid"
@@ -115,3 +117,14 @@ def fixture_thrust_row(**over: Any) -> ThrustTableRow:
 
 def fixture_practice_default(**over: Any) -> PracticeDefault:
     return _build(PracticeDefault, {"profile": "freestyle", "field": "thrust_to_weight_min", "value": 4.0}, over)
+
+
+def fixture_catalog(**over: Any) -> FpvCatalog:
+    """One FIXTURE row per table and reference kind; `over` replaces whole tuples (e.g. `motors=(...)`)."""
+    catalog = FpvCatalog(
+        motors=(fixture_motor(),), propellers=(fixture_propeller(),), escs=(fixture_esc(),), packs=(fixture_pack(),),
+        flight_controllers=(fixture_flight_controller(),), gps_units=(fixture_gps(),),
+        receivers=(fixture_receiver(),), cameras=(fixture_camera(),), vtxs=(fixture_vtx(),),
+        antennas=(fixture_antenna(),), goggles=(fixture_goggles(),), frames=(fixture_frame(),),
+        builds=(fixture_build(),), thrust_tables=(fixture_thrust_row(),), practice=(fixture_practice_default(),))
+    return dataclasses.replace(catalog, **over)
