@@ -116,6 +116,17 @@ def test_lift_parts_are_priced_per_rotor(designs, prices):
         assert ln.quantity == bom.vtol_motor_count == 4
 
 
+def test_custom_payload_is_priced_at_its_booked_mass(designs, prices):  # kit-fix K-17: the payload as built
+    sizing, bom = designs["g1"]  # Custom 1.0 kg in the LiDAR class envelope (1.2 kg); comparables key on mass ±40 %
+    assert bom.payload_booked is not None
+    light = bom.model_copy(update={"payload_booked": bom.payload_booked.model_copy(update={"mass_kg": 0.5})})
+    (priced,) = [ln for ln in estimate_cost(CASES["g1"], sizing, bom, None, prices).lines if ln.bom_field == "payload"]
+    (unpriced,) = [ln for ln in estimate_cost(CASES["g1"], sizing, light, None, prices).lines
+                   if ln.bom_field == "payload"]
+    assert priced.is_priced  # the 0.905 kg Zenmuse L2 comparable is inside 1.0 kg ±40 %
+    assert not unpriced.is_priced  # ... but not inside 0.5 kg ±40 %, although the class row is 1.2 kg
+
+
 def test_battery_is_cells_times_count_and_a_pack_assembly_line(designs, prices):
     _, bom = designs["g1"]
     cells, assembly = [ln for ln in _estimate(designs, "g1", prices).lines if ln.bom_field == "battery"]

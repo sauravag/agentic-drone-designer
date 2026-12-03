@@ -46,6 +46,7 @@ OTHER_PARTS: Final[tuple[tuple[str, str, CostGroup], ...]] = (
     ("telemetry_link", "Datalink (air unit)", "avionics"),
 )
 BATTERY_FIELD: Final[str] = "battery"
+PAYLOAD_FIELD: Final[str] = "payload"
 GROUND_GROUP: Final[CostGroup] = "ground"
 WIRING_GROUP: Final[CostGroup] = "wiring"
 NO_CAD_REASON: Final[str] = "aero/CAD stage not run"
@@ -68,9 +69,17 @@ VAT_FOOTNOTE: Final[str] = " " + VAT_UNKNOWN_FLAG + " for {count} of the {total}
 
 
 # --------------------------------------------------------------------------------------------- BOM lines ---
+def _bom_part(bom: SelectedBOM, field: str) -> Optional[BaseModel]:
+    """The BOM part priced for `field`; the payload is the one sizing booked and the CAD builds (kit-fix K-17: a Custom
+    payload at its stated mass in its class envelope)."""
+    if field == PAYLOAD_FIELD and bom.payload_booked is not None:
+        return bom.payload_booked
+    return getattr(bom, field)
+
+
 def _part_line(bom: SelectedBOM, field: str, label: str, group: CostGroup, prices: PriceList,
                quantity: int = 1) -> Optional[CostLine]:
-    part: Optional[BaseModel] = getattr(bom, field)
+    part: Optional[BaseModel] = _bom_part(bom, field)
     if part is None or quantity < 1:
         return None
     return line(label, str(getattr(part, "name")), group, quantity, "each", price_part(part, prices), bom_field=field)
