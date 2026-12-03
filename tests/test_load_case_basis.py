@@ -71,8 +71,8 @@ def test_landing_sink_rate_rejects_a_non_positive_wing_loading():
 
 
 def test_landing_load_factor_is_the_aep83_energy_method_plus_two_thirds_lift():
-    # h = 2.1336^2 / (2 x 9.80665) = 0.232107 m; n_j = (0.232107 + 0.05/3) / (0.5 x 0.05) = 9.95095; n = n_j + 2/3
-    assert landing_load_factor(SEVEN_FPS_IN_MS, 0.05) == pytest.approx(10.6176, rel=1e-4)
+    # h = 2.1336^2 / (2 x 9.80665) = 0.232100 m; n_j = (0.232100 + 0.05/3) / (0.5 x 0.05) = 9.95067; n = n_j + 2/3
+    assert landing_load_factor(SEVEN_FPS_IN_MS, 0.05) == pytest.approx(10.6173, rel=1e-4)
 
 
 def test_landing_load_factor_never_drops_below_the_2_67_floor():
