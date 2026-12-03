@@ -314,3 +314,17 @@ datasheets give compressive stress at 25 / 50 / 75 % strain (ARPRO 5150 at 60 g/
 not a usable crush stroke. Setting the fraction to None would remove belly-pad sizing from sizing's foam_blocks mass
 and from the kit, and would change the crushed-pad clearance check and the build-sheet note. That is a wider change
 than this fix round, so it is left to a controller ruling.
+
+### Rulings K-28 and K-29 (2026-12-03)
+- K-28: `PAD_STROKE_FRACTION` and `NOSE_STROKE_FRACTION` stay at 0.5, labelled "unsourced (pre-existing on master)"
+  in `foam_impact`, with what was searched. The EPP estimates line, which appears on the build sheet and in the
+  report, now says that the crush strokes are unsourced and that the sink speed is the 23.473(d) floor.
+- K-29: the 10 tests in the table above are updated to the new values. They are kept exact, with no tolerance
+  widened, and each is commented "K-26 sourced belly sink". An eleventh test with the same cause,
+  `test_agent_outputs::test_report_lists_epp_estimates_and_hand_launch_limits` (the report reads "2.13 m/s"), is
+  updated the same way.
+- **Expected K5 refusal:** `test_foam_parts::test_packed_epp_kit_carries_the_foam_in_its_mass` now asserts the exact
+  refusal "No laser kit: C-1 cannot be split to fit the 600 x 400 mm bed clear of its holes and slots". The reason is
+  that the sourced 2.1336 m/s belly sink books heavier foam blocks, the sized design moves, and the crutch rail C-1 no
+  longer splits on the packer's pod. The foam-in-mass assertions are kept in `_assert_foam_in_mass` and will be
+  restored at the Step 2 re-baseline (Task 12) if the packed kit builds again.

@@ -59,7 +59,8 @@ def _panels(design: Design) -> list[PanelLoad]:
 
 
 def test_constants_are_the_controllers_calls() -> None:
-    assert (BELLY_SINK_MS, PAD_STROKE_FRACTION, NOSE_STROKE_FRACTION) == (1.5, 0.5, 0.5)
+    # K-26 sourced belly sink: 7 ft/s (14 CFR 23.473(d) floor); the strokes stay unsourced estimates (K-28)
+    assert (BELLY_SINK_MS, PAD_STROKE_FRACTION, NOSE_STROKE_FRACTION) == (2.1336, 0.5, 0.5)
     assert BELLY_ATTITUDE_DEG == 5.0
 
 
@@ -112,7 +113,8 @@ def test_bond_torque_carries_cm0_and_control_deflection(tractor: Design) -> None
 
 def test_belly_pad_energy_check() -> None:
     """E <= sigma x the integral of the round pad's contact area over the stroke."""
-    mass, width, thickness = 3.0, 0.08, 0.015
+    # K-26 sourced belly sink: 2.02x the impact energy, so the passing case is 1.5 kg (was 3.0 kg at 1.5 m/s)
+    mass, width, thickness = 1.5, 0.08, 0.015
     pad = ((0.14, -0.095), (0.52, -0.095))
     stroke = PAD_STROKE_FRACTION * thickness
     check = belly_pad_energy_check(mass, pad, width, thickness, SETTINGS)
@@ -173,7 +175,9 @@ def test_pad_thickness_steps_up_until_the_crushed_pad_touches_first(tractor: Des
     booked = epp_block_sizes(sizing.mtow_kg, sizing.fuselage_length_m, sizing.fuselage_diameter_m,
                              sizing_pad_end_m(sizing.fuselage_length_m, sizing.wing_area_m2, sizing.wingspan_m),
                              epp_kit.kit_epp_foam(sizing))
-    assert booked.pad_thickness_m == pytest.approx(thickness)
+    # K-26 sourced belly sink: sizing's estimated pad now steps to 22.5 mm on the energy rule, while the kit's real
+    # pad needs 20 mm (contact-limited), so the two are pinned until Step 3 feeds the kit pod back into sizing
+    assert (booked.pad_thickness_m, thickness) == pytest.approx((0.0225, 0.020))
     capped = SETTINGS.model_copy(update={"epp_block_crush_allow_pa": 1e3})
     with pytest.raises(KitUnavailable, match=r"^EPP belly pad FB-BELLY: belly-landing crush exceeds .*; no belly pad "
                                              r"FB-BELLY up to the 40\.0 mm cap passes$"):
@@ -231,8 +235,9 @@ def test_epp_kits_run_the_foam_checks(catalog: Path) -> None:
     # STEP 3 (plan Task 13/14, the kit pod and built mass fed back into sizing): restore the invariant
     # `booked == built` here, (booked.pad_thickness_m, booked.nose_length_m) == approx((report.pad_thickness_m,
     # report.nose_length_m)), in place of the two pinned pairs below; Task 17's re-baseline checks it is restored.
-    assert (booked.pad_thickness_m, booked.nose_length_m) == pytest.approx((0.0175, 0.045))
-    assert (report.pad_thickness_m, report.nose_length_m) == pytest.approx((0.0175, 0.040))
+    # K-26 sourced belly sink: booked 17.5 / 45 -> 22.5 / 40 mm, built 17.5 / 40 -> 20 / 40 mm
+    assert (booked.pad_thickness_m, booked.nose_length_m) == pytest.approx((0.0225, 0.040))
+    assert (report.pad_thickness_m, report.nose_length_m) == pytest.approx((0.020, 0.040))
     tractor = epp_case(catalog, "pod_boom_tractor", SETTINGS)
     assert tractor.kit is None
     assert re.fullmatch(r"EPP nose block FB-NOSE: nose-in crush at the stall speed exceeds 0\.3 MPa \(0\.\d+ MPa over "

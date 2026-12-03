@@ -207,7 +207,8 @@ def _epp_inputs(tmp_path: Path, wing_material: str, launch_method: str):
 def test_report_lists_epp_estimates_and_hand_launch_limits(tmp_path: Path) -> None:
     text = "\n".join(report._sections(_epp_inputs(tmp_path, "epp", "hand")))
     assert "### EPP foam wing estimates" in text and "### Hand-launch limits" in text
-    for expected in ("45 kg/m³", "60 kg/m³", "0.21 MPa", "1.15", "1.5 m/s", "5° nose-up", "true airspeed",
+    # K-26 sourced belly sink: the belly-landing line reads 2.13 m/s (was 1.5 m/s)
+    for expected in ("45 kg/m³", "60 kg/m³", "0.21 MPa", "1.15", "2.13 m/s", "5° nose-up", "true airspeed",
                      "2 mm", "at most 9.07 kg", "8.33 m/s"):
         assert expected in text, expected
 

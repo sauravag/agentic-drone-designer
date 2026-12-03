@@ -26,28 +26,32 @@ from src.tools.structures import foam_impact, spar_tube
 from src.ui.examples import G1_EPP_HAND, G1_HAND_LAUNCH
 
 FLOAT_NOISE_REL: Final[float] = 1e-9
-# Step 1 re-baseline (kit-fix spec §5.1): every value below moved with the heavier design (module docstring)
-BASELINE_MTOW_KG: Final[float] = 3.546697631870832
-BASELINE_BREAKDOWN_KG: Final[dict[str, float]] = {
-    "wing": 0.7084771355880939, "tail": 0.3224546983075053, "foam_blocks": 0.07721227897665041,
-    "fuselage": 0.23848313184391612, "tail_boom": 0.05584267911611195,
+# Step 1 re-baseline (kit-fix spec §5.1): every value below moved with the heavier design (module docstring).
+# K-26 sourced belly sink (2026-12-03, Task 5 fix round 1, ruling K-29): the belly sink rose from 1.5 m/s
+# (unsourced) to 2.1336 m/s (14 CFR 23.473(d) floor), so the pad steps up 17.5 -> 22.5 mm and the deeper pad line
+# lets a 40 mm nose pass (was 45 mm); the heavier foam_blocks (77.2 -> 85.3 g) moves MTOW 3.5467 -> 3.5632 kg and the
+# rest below (docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md, "Step 2 interim").
+BASELINE_MTOW_KG: Final[float] = 3.5631727408905123  # K-26 sourced belly sink
+BASELINE_BREAKDOWN_KG: Final[dict[str, float]] = {  # K-26 sourced belly sink
+    "wing": 0.71260128459932, "tail": 0.324862735104883, "foam_blocks": 0.08534745395191462,
+    "fuselage": 0.23922892220778855, "tail_boom": 0.0560664101874448,
 }
 # (OD, ID, y_start, y_end) of each wing spar member, the socket (OD, ID), and the spar's root torque, mass,
-# tip deflection and reversal speed
+# tip deflection and reversal speed (K-26 sourced belly sink: all moved with the MTOW)
 BASELINE_SEGMENTS: Final[tuple[tuple[float, float, float, float], ...]] = (
-    (0.018, 0.016, 0.05188478330706409, 0.7024856879298912),
-    (0.016, 0.014, 0.7024856879298912, 0.8989473461535411),
-    (0.014, 0.012, 0.8989473461535411, 1.0954090043771902),
-    (0.012, 0.010, 1.0954090043771902, 1.2918706626008403),
-    (0.010, 0.008, 1.2918706626008403, 1.4416049979907872),
+    (0.018, 0.016, 0.05196499757844322, 0.7091744685134801),
+    (0.016, 0.014, 0.7091744685134801, 0.9056361267371297),
+    (0.014, 0.012, 0.9056361267371297, 1.1020977849607791),
+    (0.012, 0.010, 1.1020977849607791, 1.2985594431844287),
+    (0.010, 0.008, 1.2985594431844287, 1.4449493882825815),
 )
 BASELINE_SOCKET: Final[tuple[float, float]] = (0.020, 0.018)
-BASELINE_ROOT_TORQUE_NM: Final[float] = 1.3793884465863135
-BASELINE_SPAR_MASS_KG: Final[float] = 0.23996420899693433
-BASELINE_TIP_DEFLECTION_M: Final[float] = 0.03301316569123175
-BASELINE_REVERSAL_MS: Final[float] = 30.21311713765763
-BASELINE_PAD_M: Final[float] = 0.0175
-BASELINE_NOSE_M: Final[float] = 0.045
+BASELINE_ROOT_TORQUE_NM: Final[float] = 1.3890788229337336  # K-26 sourced belly sink
+BASELINE_SPAR_MASS_KG: Final[float] = 0.24082006758904254  # K-26 sourced belly sink
+BASELINE_TIP_DEFLECTION_M: Final[float] = 0.03334569080573104  # K-26 sourced belly sink
+BASELINE_REVERSAL_MS: Final[float] = 30.15279370686009  # K-26 sourced belly sink
+BASELINE_PAD_M: Final[float] = 0.0225  # K-26 sourced belly sink
+BASELINE_NOSE_M: Final[float] = 0.040  # K-26 sourced belly sink
 # Timing guard: EPP sizing within this multiple of the built-up equivalent, plus a constant for machine jitter
 EPP_TIME_RATIO_MAX: Final[float] = 3.0
 EPP_TIME_SLACK_S: Final[float] = 1.0

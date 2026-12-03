@@ -345,13 +345,29 @@ def test_kit_mass_agrees_with_sizing_within_tolerance(case_name: str, request: p
     assert deviation <= MASS_CONVERGENCE_TOLERANCE, (_epp_structure_kg(case.kit), booked, case.sizing.mtow_kg)
 
 
+K26_PACKED_EPP_REFUSAL = "No laser kit: C-1 cannot be split to fit the 600 x 400 mm bed clear of its holes and slots"
+
+
 def test_packed_epp_kit_carries_the_foam_in_its_mass(pusher: EppCase, tmp_path: Path) -> None:
     """The packer's kit runs the foam checks (no patch here): the pusher example passes them (the tractor's nose block
-    does not, `test_foam_checks.test_epp_kits_run_the_foam_checks`)."""
+    does not, `test_foam_checks.test_epp_kits_run_the_foam_checks`).
+
+    K-26 sourced belly sink, an expected K5 refusal (ruling K-29, 2026-12-03): with the belly sink at the sourced
+    2.1336 m/s the heavier foam_blocks booking moves the sized design, and on the packer's pod the crutch rail C-1 no
+    longer splits to fit the bed clear of its holes and slots, so the packed kit is refused (kit-fix re-baseline
+    notes, "Step 2 interim"). STEP 2 RE-BASELINE (Task 12): when a packed kit is restored for this example, replace
+    the refusal assertion with `packed.kit is not None and packed.kit.foam` and `_assert_foam_in_mass(packed)`."""
     sizing, bom, layout = pusher.sizing, pusher.bom, pusher.layout
     packed = cad_packer.pack_layout(sizing, bom, _synthetic_aero(layout), layout,
                                     _synthetic_oml(layout, tmp_path / "oml.step"))
-    assert packed.kit is not None and packed.kit.foam, packed.kit_warning
+    # K-26 sourced belly sink: the expected K5 refusal, exactly
+    assert packed.kit is None and packed.kit_warning == K26_PACKED_EPP_REFUSAL, packed.kit_warning
+
+
+def _assert_foam_in_mass(packed: cad_packer.PackingResult) -> None:
+    """The packed kit's foam parts are mass items and its mass is the kit's plus the components' (restored at the
+    Step 2 re-baseline; see `test_packed_epp_kit_carries_the_foam_in_its_mass`)."""
+    assert packed.kit is not None
     names = {i.name for i in packed.mass_items}
     assert {f.label for f in packed.kit.foam} <= names
     at_bay = sum(i.mass_kg for i in packed.mass_items  # no solids (Task 4); the routed wiring (Task 5)
@@ -499,7 +515,9 @@ def test_block_note_when_the_built_blocks_differ_from_what_sizing_booked(light_p
     assert "kit's block settings" in note and "30.0 mm" in note and "sizing booked" in note
     assert not [n for n in light_pusher.kit.notes if n.startswith("EPP foam blocks")]
     (reference,) = [n for n in pusher.kit.notes if n.startswith("EPP foam blocks")]
-    assert "nose block 40 mm as built, against 17.5 mm and 45 mm" in reference, reference
+    # K-26 sourced belly sink: sizing now books a 22.5 mm pad and a 40 mm nose (was 17.5 / 45 mm); the kit pod builds
+    # a 20 mm pad and a 40 mm nose
+    assert "belly pad 20.0 mm, nose block 40 mm as built, against 22.5 mm and 40 mm" in reference, reference
 
 
 LONG_POD_M = 1.1  # the gimbal bay (4 % of the length aft of the tip) then starts aft of a 40 mm block

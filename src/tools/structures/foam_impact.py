@@ -24,6 +24,10 @@ from src.tools.aero_cad.layout import FUSELAGE_PROFILE
 from src.tools.fabrication.load_case_basis import LANDING_SINK_RATE_FLOOR_MS
 
 BELLY_SINK_MS: Final[float] = LANDING_SINK_RATE_FLOOR_MS  # belly-landing sink speed at the MTOW (K-26)
+# Crush strokes, ruling K-28: unsourced (pre-existing on master). Searched 2026-12-03: the ARPRO EPP datasheets
+# (e.g. ARPRO 5150 at 60 g/l: 340 / 475 / 1000 kPa at 25 / 50 / 75 % strain, ISO 844) give stress at fixed strains,
+# not a usable crush stroke, and no standard found gives one. Kept at 0.5; the build sheet names them as unsourced
+# (`foam_assumptions.epp_estimates`).
 PAD_STROKE_FRACTION: Final[float] = 0.5  # belly pad crush stroke, of its thickness
 NOSE_STROKE_FRACTION: Final[float] = 0.5  # nose block crush stroke, of its length
 PAD_THICKNESS_STEP_M: Final[float] = 0.0025  # belly pad thickness search step
