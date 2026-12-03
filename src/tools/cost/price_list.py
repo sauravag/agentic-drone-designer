@@ -175,13 +175,19 @@ def default_price_list() -> PriceList:
     return _cached_list(DEFAULT_PRICE_DIR, _file_state(DEFAULT_PRICE_DIR))
 
 
+@functools.lru_cache(maxsize=PRICE_CACHE_SIZE)
+def _warn_unreadable(price_dir: Path, state: FileState, error: str) -> None:
+    """Log an unreadable price list once per file state (the cache key), not on every catalogue load."""
+    logger.warning("[Tool] price list unreadable, catalogue prices shown as markers: %s", error)
+
+
 def catalogue_price_list() -> Optional[PriceList]:
     """The price list for display text in sizing, selection and seeding (ruling F-1): None when it cannot be read, so
     those fall back to their PRICE_NOT_FOUND / QUOTE_ONLY markers and a bad price file never fails a design run."""
     try:
         return default_price_list()
     except (PriceListError, OSError) as error:
-        logger.warning("[Tool] price list unreadable, catalogue prices shown as markers: %s", error)
+        _warn_unreadable(DEFAULT_PRICE_DIR, _file_state(DEFAULT_PRICE_DIR), str(error))
         return None
 
 

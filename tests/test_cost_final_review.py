@@ -232,3 +232,12 @@ def test_row_dated_today_in_utc_loads_on_any_local_clock(tmp_path):
 def test_vat_basis_unknown_is_one_footnote_not_a_line_flag(est):
     assert not any(VAT_UNKNOWN_FLAG in ln.cost_flags for ln in est.lines)
     assert cp.cost_footnote(est).count(VAT_UNKNOWN_FLAG) == 1
+
+
+def test_damaged_price_list_warns_once_per_file_state(tmp_path, monkeypatch, caplog):
+    price_dir = _copy_prices(tmp_path)
+    _replace(price_dir / "avionics.csv", CUBE_PRICE_CELLS, CUBE_PRICE_CELLS.replace("451.01", DAMAGED_PRICE, 1))
+    monkeypatch.setattr(price_list_module, "DEFAULT_PRICE_DIR", price_dir)
+    with caplog.at_level("WARNING", logger=price_list_module.__name__):
+        assert all(catalogue_price_list() is None for _ in range(3))
+    assert len([r for r in caplog.records if r.name == price_list_module.__name__]) == 1
