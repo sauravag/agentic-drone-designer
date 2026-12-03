@@ -1,6 +1,6 @@
 # FPV quadcopter phase — design
 
-Status: draft for the user's approval, 2026-12-03.
+Status: approved by the user, 2026-12-03. Planned one step at a time (plan per step, §8).
 
 ## 1. Intent
 
