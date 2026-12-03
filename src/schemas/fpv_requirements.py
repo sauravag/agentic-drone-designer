@@ -8,7 +8,8 @@ from typing import Any, Final, Literal, Mapping, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from src.schemas.requirements import HAND_LAUNCH_MTOW_CEILING_KG, OperationalRequirements
+from src.schemas.requirements import (HAND_LAUNCH_MTOW_CEILING_KG, ISA_OFFSET_MAX_C, ISA_OFFSET_MIN_C,
+                                      MAX_TAKEOFF_ALTITUDE_M, OperationalRequirements)
 
 FPV_QUAD: Final[str] = "fpv_quad"
 FpvProfile = Literal["scout", "freestyle"]
@@ -20,7 +21,7 @@ FPV_PAYLOAD_LIMIT_KG: Final[float] = 2.0
 FPV_PAYLOAD_POWER_LIMIT_W: Final[float] = 100.0
 FPV_TW_LIMIT: Final[float] = 20.0
 FPV_FLIGHT_TIME_LIMIT_MIN: Final[float] = 60.0
-MIN_THRUST_TO_WEIGHT: Final[float] = 1.0  # a quad must out-thrust its weight to hover at all
+MIN_THRUST_TO_WEIGHT: Final[float] = 1.0  # a quad must out-thrust its weight to hover (no existing T/W floor)
 
 SCOUT_NEEDS_GPS: Final[str] = "a scout needs GPS to return home on radio loss"
 WEIGHT_CAP_IS_FREESTYLE: Final[str] = "weight_cap_kg is a freestyle limit"
@@ -43,8 +44,8 @@ class FpvRequirements(BaseModel):
     payload_mass_kg: float = Field(default=0.0, ge=0.0, le=FPV_PAYLOAD_LIMIT_KG)
     payload_power_w: float = Field(default=0.0, ge=0.0, le=FPV_PAYLOAD_POWER_LIMIT_W)
     # Take-off site, with the same bounds as OperationalRequirements.
-    takeoff_altitude_m: float = Field(default=0.0, ge=0.0, le=5000.0)
-    isa_temperature_offset_c: float = Field(default=0.0, ge=-40.0, le=40.0)
+    takeoff_altitude_m: float = Field(default=0.0, ge=0.0, le=MAX_TAKEOFF_ALTITUDE_M)
+    isa_temperature_offset_c: float = Field(default=0.0, ge=ISA_OFFSET_MIN_C, le=ISA_OFFSET_MAX_C)
 
     @property
     def resolved_gps(self) -> bool:

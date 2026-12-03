@@ -6,8 +6,10 @@ from typing import get_args
 import pytest
 from pydantic import ValidationError
 
-from src.schemas.fpv_requirements import FpvRequirements, load_requirements
-from src.schemas.requirements import OperationalRequirements
+from src.schemas.fpv_requirements import (FPV_FLIGHT_TIME_LIMIT_MIN, FPV_PAYLOAD_LIMIT_KG, FPV_PAYLOAD_POWER_LIMIT_W,
+                                          FPV_TW_LIMIT, FpvRequirements, load_requirements)
+from src.schemas.requirements import (ISA_OFFSET_MAX_C, ISA_OFFSET_MIN_C, MAX_TAKEOFF_ALTITUDE_M,
+                                      OperationalRequirements)
 from tests.reference_designs import G1_ELECTRIC_FW, KIT_DESIGN_CASES, KIT_DESIGN_DIR
 
 
@@ -55,6 +57,32 @@ def test_weight_cap_above_group1_ceiling_is_refused() -> None:
 def test_thrust_to_weight_must_exceed_one() -> None:
     with pytest.raises(ValidationError):
         FpvRequirements(mission_name="f", fpv_profile="freestyle", thrust_to_weight_min=1.0)
+
+
+@pytest.mark.parametrize("field, limit", [
+    ("payload_mass_kg", FPV_PAYLOAD_LIMIT_KG), ("payload_power_w", FPV_PAYLOAD_POWER_LIMIT_W),
+    ("flight_time_min", FPV_FLIGHT_TIME_LIMIT_MIN), ("thrust_to_weight_min", FPV_TW_LIMIT),
+    ("takeoff_altitude_m", MAX_TAKEOFF_ALTITUDE_M), ("isa_temperature_offset_c", ISA_OFFSET_MAX_C)])
+def test_upper_bounds_are_inclusive_and_refuse_beyond(field: str, limit: float) -> None:
+    # Arrange
+    base = {"mission_name": "f", "fpv_profile": "freestyle"}
+    # Act + Assert: the limit itself is accepted, a unit-leak value above it is refused
+    assert getattr(FpvRequirements(**base, **{field: limit}), field) == limit
+    with pytest.raises(ValidationError):
+        FpvRequirements(**base, **{field: limit + 1.0})
+
+
+@pytest.mark.parametrize("field, value", [
+    ("takeoff_altitude_m", -1.0), ("isa_temperature_offset_c", ISA_OFFSET_MIN_C - 1.0),
+    ("payload_mass_kg", -0.1), ("payload_power_w", -0.1), ("flight_time_min", 0.0)])
+def test_lower_bounds_are_refused(field: str, value: float) -> None:
+    with pytest.raises(ValidationError):
+        FpvRequirements(mission_name="f", fpv_profile="freestyle", **{field: value})
+
+
+def test_site_bounds_match_fixed_wing() -> None:
+    for field in ("takeoff_altitude_m", "isa_temperature_offset_c"):
+        assert FpvRequirements.model_fields[field].metadata == OperationalRequirements.model_fields[field].metadata
 
 
 def test_fixed_wing_fields_are_refused_on_fpv() -> None:
