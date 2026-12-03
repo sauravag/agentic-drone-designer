@@ -21,6 +21,7 @@ from src.agent.nodes import MAX_ITERATIONS, AgentContext, run_status, run_warnin
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.changes import ChangeSet, apply_changes
 from src.schemas.components import SelectedBOM
+from src.schemas.cost import CostEstimate
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings, changed_fields
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, DesignState, FCSArtifacts, RunLineage, SizingOutput
@@ -59,6 +60,7 @@ class AgentRunView:
     options_explanation: Optional[str] = None
     explorer_note: Optional[str] = None  # why a failed design gets no closure options (it closes unchanged)
     lineage: Optional[RunLineage] = None
+    cost: Optional[CostEstimate] = None  # the run's cost.json snapshot; None for a design saved before costs
 
     @property
     def has_design(self) -> bool:
@@ -107,6 +109,7 @@ def to_view(state: DesignState, used_llm: bool) -> AgentRunView:
         explorer_mode=state.get("explorer_mode", "none"), options=tuple(state.get("explore_options", [])),
         options_explanation=state.get("options_explanation"), explorer_note=state.get("explorer_note"),
         lineage=state.get("lineage"), fabrication=state.get("fabrication") or DEFAULT_FABRICATION,
+        cost=state.get("cost_estimate"),
     )
 
 

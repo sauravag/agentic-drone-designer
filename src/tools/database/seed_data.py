@@ -23,6 +23,8 @@ from src.schemas.avionics_catalog import (AIRSPEED_SENSORS, GPS_UNITS, POWER_MOD
 from src.schemas.components import (AirspeedSensor, Cell, CruiseMotor, Esc, GpsUnit, IceGenerator, Payload,
                                     PowerModule, Propeller, RcReceiver, TelemetryLink, VtolMotor)
 from src.schemas.payload_catalog import PAYLOADS
+from src.tools.cost.price_list import catalogue_price_list
+from src.tools.database.catalog_prices import fill_reference_prices
 from src.tools.database.catalog_variants import (cruise_motor_rows, esc_rows, generator_rows, propeller_rows,
                                                  vtol_motor_rows)
 
@@ -37,7 +39,8 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 # 8: airspeed_sensors.mass_covers, telemetry_links.typical_power_w (Task 3 fix round 2).
 # 9: telemetry_links.has_serial_port (Task 6 fix round 1: the DTC BluSDR-6 has no serial port).
 # 10: supply_min_v/supply_max_v on telemetry_links and payloads (ruling F-1), power_modules.interface (ruling F-2).
-CATALOG_VERSION: Final[int] = 10
+# 11: reference_price_usd filled from data/prices
+CATALOG_VERSION: Final[int] = 11
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,
@@ -276,10 +279,10 @@ def _tuple_rows(model: type[BaseModel], raw: list[tuple], fields: list[str] | No
 
 
 def build_catalog() -> dict[str, list[BaseModel]]:
-    """Return every catalog row, validated through its Pydantic schema."""
+    """Return every catalog row, validated through its Pydantic schema; price text comes from `data/prices`."""
     cruise_motors: list[CruiseMotor] = cruise_motor_rows(_rated_cruise_motors(CRUISE_MOTORS))
     vtol_motors: list[VtolMotor] = vtol_motor_rows(_rated_vtol_motors(VTOL_MOTORS))
-    return {
+    catalog: dict[str, list[BaseModel]] = {
         "cruise_motors": cruise_motors,
         "vtol_motors": vtol_motors,
         "ice_generators": generator_rows(_tuple_rows(IceGenerator, ICE_GENERATORS, GENERATOR_FIELDS)),
@@ -293,6 +296,7 @@ def build_catalog() -> dict[str, list[BaseModel]]:
         "rc_receivers": list(RC_RECEIVERS),
         "telemetry_links": list(TELEMETRY_LINKS),
     }
+    return fill_reference_prices(catalog, catalogue_price_list())
 
 
 @functools.lru_cache(maxsize=1)

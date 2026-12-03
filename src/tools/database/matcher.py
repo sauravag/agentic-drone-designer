@@ -35,24 +35,45 @@ from src.schemas.components import (
     VtolMotor,
 )
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
+from src.schemas.avionics_catalog import PRICE_NOT_FOUND
 from src.schemas.payload_catalog import payload_display_name, payload_spec
 from src.schemas.requirements import ARK_JETSON_PAB, CUBE_ORANGE_PLUS
+from src.tools.cost.price_list import bundle_reference_text, catalogue_price_list
+from src.tools.database.catalog_prices import priced_rows
 from src.tools.database.packs import PackLimitError, build_pack, bus_window_v
 from src.tools.database.seed_data import CATALOG_TABLES
 
 SAFETY_MARGIN: float = 1.15
 MTOW_TOLERANCE: float = 0.03
 
-# Avionics names and reference prices (display only; masses and watts are DesignAssumptions).
+# Avionics names (masses and watts are DesignAssumptions; the price text comes from data/prices, see `_stack_price`).
 # Sources: arkelectron.com, docs.px4.io, GetFPV/RobotShop/Lumenier, NVIDIA developer forum.
 AVIONICS_RESEARCH_DATE: Final[str] = "2026-11-18"
 COMPANION: Final[str] = "companion"
-AVIONICS_REFERENCE: Final[dict[str, tuple[str, str]]] = {
-    CUBE_ORANGE_PLUS: ("CubePilot Cube Orange+ (ADS-B carrier)", "≈ $450–546"),
-    ARK_JETSON_PAB: ("ARK Jetson PAB Carrier + ARKV6X + Jetson Orin NX 16 GB",
-                     "≈ $1,750–2,600 (carrier $800, ARKV6X $400, Orin NX 16 GB $599 1KU–$1,400 retail)"),
-    COMPANION: ("NVIDIA Jetson Orin NX + carrier + heatsink", "≈ $1,000–1,400 (Orin NX 16 GB retail) + carrier"),
+AVIONICS_REFERENCE: Final[dict[str, str]] = {
+    CUBE_ORANGE_PLUS: "CubePilot Cube Orange+ (ADS-B carrier)",
+    ARK_JETSON_PAB: "ARK Jetson PAB Carrier + ARKV6X + Jetson Orin NX 16 GB",
+    COMPANION: "NVIDIA Jetson Orin NX + carrier + heatsink",
 }
+# Price-list item_keys of the ARK stack's three parts (the stack's own name is a joined display name). The Cube's key
+# is its catalogue name. The companion (module + carrier + heatsink) has no complete set of price rows (the list holds
+# the bare Orin NX module only), so it shows PRICE_NOT_FOUND rather than a partial sum.
+ARK_STACK_PRICE_KEYS: Final[tuple[str, ...]] = (
+    "ARK Jetson PAB Carrier", "ARK Electronics ARKV6X", "NVIDIA Jetson Orin NX 16 GB module")
+AVIONICS_PRICE_KEYS: Final[dict[str, tuple[str, ...]]] = {
+    CUBE_ORANGE_PLUS: (AVIONICS_REFERENCE[CUBE_ORANGE_PLUS],),
+    ARK_JETSON_PAB: ARK_STACK_PRICE_KEYS,
+    COMPANION: (),
+}
+
+
+def _stack_price(stack: str) -> str:
+    """Display price of a flight-controller stack from the price list (the field is required: marker if unpriced or
+    the list cannot be read, ruling F-1)."""
+    prices = catalogue_price_list()
+    text = bundle_reference_text(prices, AVIONICS_PRICE_KEYS[stack]) if prices is not None else None
+    return text if text is not None else PRICE_NOT_FOUND
+
 
 # ARKV6X flight controller: 5 V, 500 mA (300 mA system + 200 mA IMU heater), docs.px4.io/main/en/flight_controller/
 # ark_v6x (retrieved 2026-12-01); the ARK stack's power line adds it to the Jetson's.
@@ -72,7 +93,8 @@ def _require_positive(value: float, name: str) -> float:
 
 
 def load_catalog(db_path: Path, table: str) -> list:
-    """Load and validate every row of a catalog table (read-only connection)."""
+    """Load and validate every row of a catalog table (read-only connection). A priced table's display price text is
+    refreshed from the live price list (review M3: an edited price shows without a reseed)."""
     model: Optional[type[BaseModel]] = CATALOG_TABLES.get(table)
     if model is None:
         raise ValueError(f"Unknown catalog table {table!r}; expected one of {sorted(CATALOG_TABLES)}")
@@ -83,7 +105,7 @@ def load_catalog(db_path: Path, table: str) -> list:
     with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)) as conn:
         conn.row_factory = sqlite3.Row
         rows: list[sqlite3.Row] = conn.execute(f"SELECT * FROM {table}").fetchall()  # table is whitelisted
-    return [model(**dict(row)) for row in rows]
+    return priced_rows(table, [model(**dict(row)) for row in rows], catalogue_price_list())
 
 
 def part_by_name(db_path: Path, table: str, name: str, model: type[T]) -> T:
@@ -178,7 +200,13 @@ def payload_part(db_path: Path, needs: ComponentNeeds) -> Payload:
         return match_payload(db_path, needs.payload_mass_kg, needs.payload_sensor_type, needs.payload_power_w)
     power: float = spec.power_w if needs.payload_power_w is None else needs.payload_power_w
     return spec.model_copy(update={"mass_kg": needs.payload_mass_kg, "power_w": power,
-                                   "name": payload_display_name(spec.name, needs.payload_mass_kg, power)})
+                                   "name": payload_display_name(spec.name, needs.payload_mass_kg, power),
+                                   "reference_price_usd": _catalogue_price_text(db_path, spec.name)})
+
+
+def _catalogue_price_text(db_path: Path, name: str) -> Optional[str]:
+    """The price text the seeded catalogue row of a named payload carries (filled from data/prices)."""
+    return next((p.reference_price_usd for p in load_catalog(db_path, "payloads") if p.name == name), None)
 
 
 def avionics_parts(
@@ -195,16 +223,15 @@ def flight_controller_stack(
     publishes no draw (power None: the avionics budget counts a flagged estimate); the ARK line carries the Jetson's
     plus the ARKV6X's published draw."""
     if flight_controller == ARK_JETSON_PAB:
-        name, price = AVIONICS_REFERENCE[ARK_JETSON_PAB]
-        return FlightController(name=name, mass_kg=assumptions.ark_pab_stack_mass_kg,
-                                power_w=assumptions.jetson_power_w + ARKV6X_POWER_W, reference_price_usd=price), None
-    name, price = AVIONICS_REFERENCE[CUBE_ORANGE_PLUS]
-    cube = FlightController(name=name, mass_kg=assumptions.cube_orange_plus_mass_kg, reference_price_usd=price)
+        return FlightController(name=AVIONICS_REFERENCE[ARK_JETSON_PAB], mass_kg=assumptions.ark_pab_stack_mass_kg,
+                                power_w=assumptions.jetson_power_w + ARKV6X_POWER_W,
+                                reference_price_usd=_stack_price(ARK_JETSON_PAB)), None
+    cube = FlightController(name=AVIONICS_REFERENCE[CUBE_ORANGE_PLUS], mass_kg=assumptions.cube_orange_plus_mass_kg,
+                            reference_price_usd=_stack_price(CUBE_ORANGE_PLUS))
     if not companion_computer:
         return cube, None
-    name, price = AVIONICS_REFERENCE[COMPANION]
-    return cube, CompanionComputer(name=name, mass_kg=assumptions.companion_computer_mass_kg,
-                                   power_w=assumptions.jetson_power_w, reference_price_usd=price)
+    return cube, CompanionComputer(name=AVIONICS_REFERENCE[COMPANION], mass_kg=assumptions.companion_computer_mass_kg,
+                                   power_w=assumptions.jetson_power_w, reference_price_usd=_stack_price(COMPANION))
 
 
 MATCHED_NAME_FIELDS: Final[tuple[str, ...]] = (

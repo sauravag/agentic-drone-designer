@@ -18,10 +18,12 @@ from src.agent.explorer import ExploreOption
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM
+from src.schemas.cost import CostEstimate
 from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, RunLineage, SizingOutput
 from src.tools.fabrication.foam_assumptions import epp_estimates, hand_launch_estimates
 from src.tools.sizing.topology import hand_launch_limits, resolved_launch_method
+from src.ui import cost_presenters
 from src.ui import electrical_presenters as electrical
 from src.ui import presenters
 from src.viewer.build import VIEWER_FILE
@@ -38,6 +40,7 @@ CITATION_DECIMALS: Final[int] = 1  # prose often cites a 2-decimal fact at one d
 SECTION_SIZING: Final[str] = "Configuration and sizing"
 SECTION_ENERGY: Final[str] = "Mission energy budget"
 SECTION_POLAR: Final[str] = "Linearised cruise polar"
+SECTION_COST: Final[str] = "Cost estimate"
 SECTION_SITL: Final[str] = "Flight control and SITL robustness check"
 
 BATTERY_DENSITY_FIELDS: Final[frozenset[str]] = frozenset({
@@ -85,6 +88,7 @@ class ReportInputs:
     lineage: Optional[RunLineage] = None
     options_facts: str = ""  # what the explanation was given (its numbers are audited against this)
     explorer_note: Optional[str] = None  # why a failed design gets no closure options
+    cost: Optional[CostEstimate] = None  # the run's cost.json snapshot; None shows "not priced"
 
 
 def cell(value: Any) -> str:
@@ -184,8 +188,8 @@ def electrical_section(inputs: "ReportInputs") -> list[str]:
     if sizing is None or sizing.avionics_set is None:
         return []
     aset = sizing.avionics_set
-    notes: list[str] = (electrical.avionics_note_lines(inputs.bom, sizing.regulated_rails) if inputs.bom is not None
-                        else [*aset.budget_notes, *sizing.regulated_rails])
+    notes: list[str] = (electrical.avionics_note_lines(inputs.bom, sizing.regulated_rails, inputs.cost)
+                        if inputs.bom is not None else [*aset.budget_notes, *sizing.regulated_rails])
     rc_loss = electrical.rc_loss_text(inputs.fcs.rc_loss_script_path if inputs.fcs else None)
     return [f"## {electrical.SECTION_ELECTRICAL}\n", "### Link budget\n", pairs(electrical.link_budget_rows(req, aset)),
             "### Power budget\n", table(electrical.power_budget_rows(aset, req.payload_power_w,
@@ -194,6 +198,19 @@ def electrical_section(inputs: "ReportInputs") -> list[str]:
                                            *electrical.pod_rows(sizing, inputs.cad)]),
             "### Avionics notes\n", "\n".join(f"- {inline(note)}" for note in notes) or "_none_", "\n",
             *([rc_loss + "\n"] if rc_loss else [])]
+
+
+def cost_section(inputs: ReportInputs) -> list[str]:
+    """The cost estimate: subtotals, per-line detail, the estimate's own warnings and the basis footnote; a design
+    without a snapshot says it is not priced."""
+    cost = inputs.cost
+    if cost is None:
+        return [f"## {SECTION_COST}\n", cost_presenters.NOT_PRICED_TEXT + "\n"]
+    warnings = [f"- {inline(w)}" for w in cost.warnings]
+    return [f"## {SECTION_COST}\n", table(cost_presenters.cost_summary_rows(cost)),
+            "### Cost detail\n", table(cost_presenters.cost_detail_rows(cost)),
+            *(["\n".join(warnings) + "\n"] if warnings else []),
+            inline(cost_presenters.cost_footnote(cost)) + "\n"]
 
 
 def run_fabrication_settings(out_dir: Path) -> FabricationSettings:
@@ -224,6 +241,15 @@ def hand_launch_section(requirements: OperationalRequirements) -> list[str]:
     return ["### Hand-launch limits\n", "\n".join(f"- {estimate}" for estimate in estimates) + "\n"]
 
 
+def cost_facts(cost: CostEstimate) -> dict[str, Any]:
+    """The cost totals as the narrative must quote them (ruling F-2): the shared total text, never a bare range."""
+    totals = cost.totals
+    return {"cost_air_vehicle": cost_presenters.total_text(cost),
+            "cost_lines_not_priced": totals.lines_not_priced - totals.ground_kit_not_priced,
+            "cost_excludes_airframe": totals.excludes_airframe,
+            "cost_ground_kit": cost_presenters.ground_text(cost)}
+
+
 def facts(inputs: ReportInputs) -> str:
     """Compact JSON of the computed results, given to the LLM as the only source of numbers."""
     data: dict[str, Any] = {"requirements": inputs.requirements.to_context_json(),
@@ -237,6 +263,8 @@ def facts(inputs: ReportInputs) -> str:
         data["sizing"] = dict(presenters.sizing_summary(inputs.sizing))
     if inputs.bom:
         data["bom_total_mass_kg"] = round(inputs.bom.total_hardware_mass_kg, 3)
+    if inputs.cost:
+        data.update(cost_facts(inputs.cost))
     if inputs.aero:
         data["aero"] = {r["Symbol"]: r["Value"] for r in presenters.aero_rows(inputs.aero)}
     if inputs.cad:
@@ -310,7 +338,8 @@ def _sections(inputs: ReportInputs) -> list[str]:
         s += epp_section(inputs.sizing, run_fabrication_settings(inputs.out_dir))
     s += hand_launch_section(inputs.requirements)
     if inputs.bom:
-        s += ["## Bill of materials\n", table(presenters.bom_rows(inputs.bom))]
+        s += ["## Bill of materials\n", table(presenters.bom_rows(inputs.bom, inputs.cost))]
+        s += cost_section(inputs)
     s += electrical_section(inputs)
     if inputs.aero and inputs.sizing:
         s += ["## Aerodynamics and stability (VSPAERO)\n", table(presenters.aero_rows(inputs.aero))]

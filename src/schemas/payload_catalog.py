@@ -18,6 +18,8 @@ PAYLOAD_RESEARCH_DATE: Final[str] = "2026-11-18"
 MM_TO_M: Final[float] = 0.001
 QUOTE_ONLY: Final[str] = "quote only"
 NOT_PUBLIC: Final[str] = "not public"
+# Markers, not prices (saved records may carry them): `seed_data.build_catalog` fills a named gimbal's
+# `reference_price_usd` from `data/prices`, and keeps QUOTE_ONLY where the list has no exact row.
 CUSTOM_LABEL: Final[str] = "Custom payload"
 EDITED_SUFFIX: Final[str] = " (edited)"  # a catalogue payload whose mass or power the designer changed
 SENSOR_LABELS: Final[dict[str, str]] = {"eo": "EO", "eo_ir": "EO/IR"}
@@ -29,27 +31,27 @@ SENSOR_LABELS: Final[dict[str, str]] = {"eo": "EO", "eo_ir": "EO/IR"}
 # Power is typical/average (continuous). NextVision doesn't say what its masses include (probably the bare camera).
 # SIYI masses include: ZT6 its plate, ZR30/ZT30 their mounts, MT11 its board.
 # fmt: off
-# (vendor, model, sensor_type, mass_kg, power_w, length_mm, width_mm, height_mm, reference_price_usd)
+# (vendor, model, sensor_type, mass_kg, power_w, length_mm, width_mm, height_mm)
 GIMBALS: Final[tuple[tuple, ...]] = (
-    ("NextVision", "DragonEye2",     "eo_ir", 0.125,  3.5,  40.0,  40.0,  65.0, QUOTE_ONLY),
-    ("NextVision", "X80",            "eo",    0.145,  4.5,  53.0,  58.0,  75.0, QUOTE_ONLY),
-    ("NextVision", "Starling",       "eo_ir", 0.180,  6.0,  84.0,  58.0,  82.0, QUOTE_ONLY),
-    ("NextVision", "Starling-LRF",   "eo_ir", 0.230,  6.0,  78.0,  66.0,  91.0, QUOTE_ONLY),
-    ("NextVision", "Stinger",        "eo_ir", 0.230,  7.0,  61.0,  60.0,  91.0, QUOTE_ONLY),
-    ("NextVision", "NightHawk2",     "eo_ir", 0.250,  8.0,  64.0,  64.0,  94.0, QUOTE_ONLY),
-    ("NextVision", "Swift",          "eo_ir", 0.290,  6.0,  64.0,  67.0,  97.0, QUOTE_ONLY),
-    ("NextVision", "NightHawk2-V",   "eo_ir", 0.320,  5.0,  64.0,  64.0,  95.0, QUOTE_ONLY),
-    ("NextVision", "NightHawk2-UZ",  "eo_ir", 0.320,  6.0,  64.0,  64.0,  94.0, QUOTE_ONLY),
-    ("NextVision", "Raptor",         "eo_ir", 0.640,  7.0,  85.0,  85.0, 129.0, QUOTE_ONLY),
-    ("NextVision", "Condor",         "eo_ir", 1.500, 12.0, 180.0, 183.0, 211.0, QUOTE_ONLY),
-    ("NextVision", "Raven 2.5",      "eo_ir", 2.150, 20.0, 154.0, 174.0, 238.0, QUOTE_ONLY),
-    ("SIYI",       "A8 mini",        "eo",    0.095,  5.0,  55.0,  55.0,  70.0, "≈ $251"),
-    ("SIYI",       "ZT6",            "eo_ir", 0.197,  6.5,  73.5,  75.0, 131.5, "≈ $2,940–3,700"),
-    ("SIYI",       "ZR10",           "eo",    0.381,  4.0, 121.0, 101.0,  78.0, "≈ $532"),
-    ("SIYI",       "UniPod MT11",    "eo_ir", 0.5335, 11.4, 141.5, 141.5, 169.0, NOT_PUBLIC),
-    ("SIYI",       "UniPod NV10",    "eo",    0.628, 15.0, 141.5, 141.5, 183.0, NOT_PUBLIC),
-    ("SIYI",       "ZR30",           "eo",    0.668,  5.0, 132.0, 100.0, 180.0, "≈ $1,181"),
-    ("SIYI",       "ZT30",           "eo_ir", 0.854,  9.0, 134.5, 140.0, 201.0, "≈ $7,000"),
+    ("NextVision", "DragonEye2",     "eo_ir", 0.125,  3.5,  40.0,  40.0,  65.0),
+    ("NextVision", "X80",            "eo",    0.145,  4.5,  53.0,  58.0,  75.0),
+    ("NextVision", "Starling",       "eo_ir", 0.180,  6.0,  84.0,  58.0,  82.0),
+    ("NextVision", "Starling-LRF",   "eo_ir", 0.230,  6.0,  78.0,  66.0,  91.0),
+    ("NextVision", "Stinger",        "eo_ir", 0.230,  7.0,  61.0,  60.0,  91.0),
+    ("NextVision", "NightHawk2",     "eo_ir", 0.250,  8.0,  64.0,  64.0,  94.0),
+    ("NextVision", "Swift",          "eo_ir", 0.290,  6.0,  64.0,  67.0,  97.0),
+    ("NextVision", "NightHawk2-V",   "eo_ir", 0.320,  5.0,  64.0,  64.0,  95.0),
+    ("NextVision", "NightHawk2-UZ",  "eo_ir", 0.320,  6.0,  64.0,  64.0,  94.0),
+    ("NextVision", "Raptor",         "eo_ir", 0.640,  7.0,  85.0,  85.0, 129.0),
+    ("NextVision", "Condor",         "eo_ir", 1.500, 12.0, 180.0, 183.0, 211.0),
+    ("NextVision", "Raven 2.5",      "eo_ir", 2.150, 20.0, 154.0, 174.0, 238.0),
+    ("SIYI",       "A8 mini",        "eo",    0.095,  5.0,  55.0,  55.0,  70.0),
+    ("SIYI",       "ZT6",            "eo_ir", 0.197,  6.5,  73.5,  75.0, 131.5),
+    ("SIYI",       "ZR10",           "eo",    0.381,  4.0, 121.0, 101.0,  78.0),
+    ("SIYI",       "UniPod MT11",    "eo_ir", 0.5335, 11.4, 141.5, 141.5, 169.0),
+    ("SIYI",       "UniPod NV10",    "eo",    0.628, 15.0, 141.5, 141.5, 183.0),
+    ("SIYI",       "ZR30",           "eo",    0.668,  5.0, 132.0, 100.0, 180.0),
+    ("SIYI",       "ZT30",           "eo_ir", 0.854,  9.0, 134.5, 140.0, 201.0),
 )
 
 # Generic sensor classes (no vendor): what Custom payloads are matched against for the parts list.
@@ -77,10 +79,9 @@ ALIASES: Final[dict[str, str]] = {}  # old catalogue name -> current name (names
 
 
 def _gimbal(vendor: str, model: str, sensor: str, mass: float, power: float, length_mm: float, width_mm: float,
-            height_mm: float, price: str) -> Payload:
+            height_mm: float) -> Payload:
     return Payload(name=f"{vendor} {model}", vendor=vendor, sensor_type=sensor, mass_kg=mass, power_w=power,
-                   length_m=length_mm * MM_TO_M, width_m=width_mm * MM_TO_M, height_m=height_mm * MM_TO_M,
-                   reference_price_usd=price)
+                   length_m=length_mm * MM_TO_M, width_m=width_mm * MM_TO_M, height_m=height_mm * MM_TO_M)
 
 
 def _generic(name: str, sensor: str, mass: float, power: float, length: float, width: float, height: float) -> Payload:

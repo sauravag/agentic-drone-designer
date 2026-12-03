@@ -313,6 +313,10 @@ blocks are the packed components and the cross is the centre of gravity.
 | ![G1 hand-launched three-view](docs/images/design-g1-hand-launched-three-view.png) | ![G2 V-tail pusher quadplane three-view](docs/images/design-g2-vtail-pusher-quadplane-three-view.png) |
 | *G1 hand-launched fixed-wing.* | *G2 V-tail pusher quadplane (VTOL).* |
 
+### Cost estimate
+
+Every run with a bill of materials also writes `cost.json` and shows a **Cost estimate** (report, PDF, Components tab): a low-high USD range per BOM item, subtotals, an air-vehicle total and a separate ground kit (the datalink ground unit; the RC transmitter is not priced). The basis is one aircraft at retail prices, excluding shipping, tax, labour, tooling, certification and spares. Prices come from dated, sourced rows in `data/prices/*.csv` (each row has a source URL, retrieval date and VAT basis) and are never fetched at run time: a named product takes the min-max of its own rows, other items take the range of two to four comparable products (widened by 25% when fewer than three), wire and connectors are bought in whole spools and packs, and the airframe is priced from the laser kit's quantities (sheets, tubes, strips). Anything without a sourced price says "no estimate" and is counted; a run without a kit says "excludes airframe". The method is checked by hand in `docs/research/2026-12-02-g1-cost-worked-example.md`. Rows go stale: `python -m src.tools.cost.price_list --check [--max-age-days N] [--network]` lists stale, unpriced and (with `--network`) dead-URL rows, and never rewrites a price.
+
 ## Building the laser-cut kit
 
 Group 1–2 designs (MTOW up to 24.95 kg / 55 lb, `GROUP2_UPPER_KG` in `src/tools/sizing/topology.py`) get a laser-cut internal structure: plywood ribs, formers,

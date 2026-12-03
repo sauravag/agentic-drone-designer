@@ -210,7 +210,7 @@ def _bay_boxes(sizing: SizingOutput, bom: SelectedBOM) -> list[Box]:
     """(name, mass, size) of each bay member present, fore to aft (the power module only when it is not in-line at
     the battery). The flight controller and companion rows carry no dimensions (envelope estimates)."""
     fc, companion = bom.flight_controller, bom.companion_computer
-    fc_role = ARK_STACK_ROLE if fc is not None and fc.name == AVIONICS_REFERENCE[ARK_JETSON_PAB][0] else BAY_ROLES[0]
+    fc_role = ARK_STACK_ROLE if fc is not None and fc.name == AVIONICS_REFERENCE[ARK_JETSON_PAB] else BAY_ROLES[0]
     boxes: list[Box] = []
     if fc is not None:
         boxes.append((BAY_ROLES[0], fc.mass_kg, _dims(None, fc_role)))

@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict
 
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.components import SelectedBOM
+from src.schemas.cost import CostEstimate
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, RunLineage, SizingOutput
@@ -61,6 +62,7 @@ class DesignRecord(BaseModel):
     options_explanation: Optional[str] = None
     explorer_note: Optional[str] = None
     lineage: Optional[RunLineage] = None
+    cost: Optional[CostEstimate] = None  # absent in records made before cost estimates
 
 
 def _relative(path: str | Path, root: Path) -> str:
@@ -95,7 +97,7 @@ def design_record(view: AgentRunView, now: Optional[datetime] = None) -> DesignR
         used_llm=view.used_llm, design_assumptions=view.design_assumptions, fabrication=view.fabrication,
         explorer_mode=view.explorer_mode,
         options=view.options, options_explanation=view.options_explanation, explorer_note=view.explorer_note,
-        lineage=view.lineage,
+        lineage=view.lineage, cost=view.cost,
     )
 
 

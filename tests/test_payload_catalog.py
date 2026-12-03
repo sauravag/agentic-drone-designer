@@ -22,36 +22,35 @@ from src.schemas.payload_catalog import (
     payload_spec,
     resolve_payload_name,
 )
+from src.tools.cost.price_list import default_price_list
 from src.tools.database.matcher import load_catalog, match_payload, payload_part, select_bom
 from src.tools.database.seed_data import CATALOG_VERSION, catalog_version, seed_database
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.ui.examples import EXAMPLE_MISSIONS
 
 MM = 0.001
-QUOTE = "quote only"
-NOT_PUBLIC = "not public"
 
-# (name, sensor_type, mass_kg, power_w, length_mm, width_mm, height_mm, price) from the 2026-11-18 research.
+# (name, sensor_type, mass_kg, power_w, length_mm, width_mm, height_mm) from the 2026-11-18 research.
 GIMBALS = [
-    ("NextVision DragonEye2", "eo_ir", 0.125, 3.5, 40, 40, 65, QUOTE),
-    ("NextVision X80", "eo", 0.145, 4.5, 53, 58, 75, QUOTE),
-    ("NextVision Starling", "eo_ir", 0.180, 6, 84, 58, 82, QUOTE),
-    ("NextVision Starling-LRF", "eo_ir", 0.230, 6, 78, 66, 91, QUOTE),
-    ("NextVision Stinger", "eo_ir", 0.230, 7, 61, 60, 91, QUOTE),
-    ("NextVision NightHawk2", "eo_ir", 0.250, 8, 64, 64, 94, QUOTE),
-    ("NextVision Swift", "eo_ir", 0.290, 6, 64, 67, 97, QUOTE),
-    ("NextVision NightHawk2-V", "eo_ir", 0.320, 5, 64, 64, 95, QUOTE),
-    ("NextVision NightHawk2-UZ", "eo_ir", 0.320, 6, 64, 64, 94, QUOTE),
-    ("NextVision Raptor", "eo_ir", 0.640, 7, 85, 85, 129, QUOTE),
-    ("NextVision Condor", "eo_ir", 1.500, 12, 180, 183, 211, QUOTE),
-    ("NextVision Raven 2.5", "eo_ir", 2.150, 20, 154, 174, 238, QUOTE),
-    ("SIYI A8 mini", "eo", 0.095, 5, 55, 55, 70, "≈ $251"),
-    ("SIYI ZT6", "eo_ir", 0.197, 6.5, 73.5, 75, 131.5, "≈ $2,940–3,700"),
-    ("SIYI ZR10", "eo", 0.381, 4, 121, 101, 78, "≈ $532"),
-    ("SIYI UniPod MT11", "eo_ir", 0.5335, 11.4, 141.5, 141.5, 169, NOT_PUBLIC),
-    ("SIYI UniPod NV10", "eo", 0.628, 15, 141.5, 141.5, 183, NOT_PUBLIC),
-    ("SIYI ZR30", "eo", 0.668, 5, 132, 100, 180, "≈ $1,181"),
-    ("SIYI ZT30", "eo_ir", 0.854, 9, 134.5, 140, 201, "≈ $7,000"),
+    ("NextVision DragonEye2", "eo_ir", 0.125, 3.5, 40, 40, 65),
+    ("NextVision X80", "eo", 0.145, 4.5, 53, 58, 75),
+    ("NextVision Starling", "eo_ir", 0.180, 6, 84, 58, 82),
+    ("NextVision Starling-LRF", "eo_ir", 0.230, 6, 78, 66, 91),
+    ("NextVision Stinger", "eo_ir", 0.230, 7, 61, 60, 91),
+    ("NextVision NightHawk2", "eo_ir", 0.250, 8, 64, 64, 94),
+    ("NextVision Swift", "eo_ir", 0.290, 6, 64, 67, 97),
+    ("NextVision NightHawk2-V", "eo_ir", 0.320, 5, 64, 64, 95),
+    ("NextVision NightHawk2-UZ", "eo_ir", 0.320, 6, 64, 64, 94),
+    ("NextVision Raptor", "eo_ir", 0.640, 7, 85, 85, 129),
+    ("NextVision Condor", "eo_ir", 1.500, 12, 180, 183, 211),
+    ("NextVision Raven 2.5", "eo_ir", 2.150, 20, 154, 174, 238),
+    ("SIYI A8 mini", "eo", 0.095, 5, 55, 55, 70),
+    ("SIYI ZT6", "eo_ir", 0.197, 6.5, 73.5, 75, 131.5),
+    ("SIYI ZR10", "eo", 0.381, 4, 121, 101, 78),
+    ("SIYI UniPod MT11", "eo_ir", 0.5335, 11.4, 141.5, 141.5, 169),
+    ("SIYI UniPod NV10", "eo", 0.628, 15, 141.5, 141.5, 183),
+    ("SIYI ZR30", "eo", 0.668, 5, 132, 100, 180),
+    ("SIYI ZT30", "eo_ir", 0.854, 9, 134.5, 140, 201),
 ]
 
 # The generic rows exactly as seeded before the gimbals were added (pin: Custom parts lists must not change).
@@ -81,15 +80,15 @@ def catalog(tmp_path: Path) -> Path:
 
 
 # ------------------------------------------------------------------ catalogue ---
-@pytest.mark.parametrize("name, sensor, mass, power, length, width, height, price", GIMBALS)
+@pytest.mark.parametrize("name, sensor, mass, power, length, width, height", GIMBALS)
 def test_gimbal_rows_match_research(name: str, sensor: str, mass: float, power: float, length: float,
-                                    width: float, height: float, price: str) -> None:
+                                    width: float, height: float) -> None:
     part = payload_spec(name)
     assert part is not None
     assert (part.sensor_type, part.mass_kg, part.power_w) == (sensor, mass, power)
     assert (part.length_m, part.width_m, part.height_m) == pytest.approx((length * MM, width * MM, height * MM))
     assert part.vendor == name.split()[0]
-    assert part.reference_price_usd == price
+    assert part.reference_price_usd is None  # not authored here: see test_catalogue_prices
 
 
 def test_generic_rows_unchanged() -> None:
@@ -262,14 +261,22 @@ def test_review_panel_payload_model_choices() -> None:
 
 
 # ------------------------------------------------------------------------ display ---
-def test_bom_rows_show_payload_vendor_price(catalog: Path) -> None:
+def test_bom_rows_show_payload_cost(catalog: Path) -> None:
+    from src.tools.cost.estimate import estimate_cost
+    from src.ui.cost_presenters import cost_cell
     from src.ui.presenters import bom_rows
 
-    req = _named()
-    named = {r["Part"]: r for r in bom_rows(select_bom(catalog, component_needs(size_aircraft(req), req)))}
-    assert (named["Payload"]["Item"], named["Payload"]["Ref. price"]) == (ZT30, "≈ $7,000")
-    generic = {r["Part"]: r for r in bom_rows(select_bom(catalog, component_needs(size_aircraft(G1), G1)))}
-    assert generic["Payload"]["Ref. price"] == "—"
+    def payload_row(case: OperationalRequirements) -> dict:
+        sizing = size_aircraft(case)
+        bom = select_bom(catalog, component_needs(sizing, case))
+        est = estimate_cost(case, sizing, bom, None, default_price_list())
+        row = {r["Part"]: r for r in bom_rows(bom, est)}["Payload"]
+        assert row["Cost (USD)"] == cost_cell(est, "payload") and "Ref. price" not in row
+        return row
+
+    named = payload_row(_named())
+    assert named["Item"] == ZT30 and named["Cost (USD)"].startswith("$")
+    assert payload_row(G1)["Cost (USD)"]  # generic class: a comparables range or "no estimate", never blank
 
 
 def test_report_rows_show_payload_model() -> None:

@@ -9,7 +9,7 @@ from typing import Final
 import pytest
 
 from src.agent import report
-from src.schemas.avionics_catalog import PRICE_NOT_FOUND
+from src.ui.cost_presenters import NOT_PRICED_TEXT
 from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W
 from src.schemas.components import SelectedBOM
 from src.schemas.state import CADArtifacts, FCSArtifacts, SizingOutput
@@ -60,7 +60,7 @@ def test_bom_shows_named_avionics_with_prices(g1: tuple[SizingOutput, SelectedBO
         row = rows[label]
         assert row["Item"] == part.name and row["Qty"] == 1
         assert row["Mass (kg)"] == pytest.approx(round(part.mass_kg, 3))
-        assert row["Ref. price"] == (part.reference_price_usd or PRICE_NOT_FOUND)
+        assert row["Cost (USD)"] == NOT_PRICED_TEXT  # no estimate passed: the saved-design text
         assert isinstance(row["Power (W)"], str)  # one column type (Arrow)
         if part.power_w is None and label in ESTIMATE_ROLES:  # each row its own role's estimate (Task 3 M4)
             assert row["Power (W)"] == f"{POWER_ESTIMATE_W[ESTIMATE_ROLES[label]]:g} ({ESTIMATE_LABEL})"
@@ -91,7 +91,7 @@ def test_hv_bus_note_adds_the_dc_dc_and_usb_link_notes(g1: tuple[SizingOutput, S
     hv = bom.model_copy(update={"avionics_notes": (HV_BUS_NOTE.format(voltage=210.0),),
                                 "telemetry_link": bom.telemetry_link.model_copy(update={"has_serial_port": False})})
     text = " ".join(electrical_presenters.avionics_note_lines(hv))
-    assert "DC-DC" in text and "price not found" in text
+    assert "DC-DC" in text and electrical_presenters.dc_dc_line(None) in text  # review M5: price from the estimate
     assert "USB/RNDIS" in text
 
 
@@ -151,8 +151,8 @@ def test_over_current_note_adds_the_builder_current_sensor_line(g1: tuple[Sizing
     over = bom.model_copy(update={"avionics_notes": (OVER_CURRENT_NOTE.format(current=250.0),)})
     lines = electrical_presenters.avionics_note_lines(over)
     assert lines[0] == OVER_CURRENT_NOTE.format(current=250.0)
-    assert electrical_presenters.CURRENT_SENSOR_LINE in lines
-    assert electrical_presenters.CURRENT_SENSOR_LINE not in electrical_presenters.avionics_note_lines(bom)
+    assert electrical_presenters.current_sensor_line(None) in lines
+    assert electrical_presenters.current_sensor_line(None) not in electrical_presenters.avionics_note_lines(bom)
 
 
 def test_inferred_range_link_is_flagged_in_the_link_budget_and_report(tmp_path: Path,

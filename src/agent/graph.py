@@ -84,6 +84,7 @@ def initial_state(user_prompt: str, requirements: Optional[OperationalRequiremen
         gate_results=[], critic_log=[], stage_error=None, converged=False,
         critic_exhausted=False, fatal_error=None, sitl_error=None,
         explorer_mode="none", explore_options=[], options_explanation=None, lineage=lineage,
+        cost_estimate=None, cost_error=None,
     )
 
 
