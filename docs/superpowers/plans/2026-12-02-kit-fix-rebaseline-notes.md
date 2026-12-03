@@ -425,3 +425,20 @@ Seven references, `size_aircraft`, host, warm prop-table cache, best of two runs
 - After: 17.3 s, about 1.5×.
 
 Designs spend more matched passes confirming the record at their own mass: g2_vtail and g1_hand 2 → 4, g3 4 → 9 (2.9 → 5.8 s).
+
+### Gates
+
+All at b81e63c.
+- Host full suite: 2720 passed, 32 skipped, 0 failed.
+- Docker full suite: 2752 passed, 1 skipped, 0 failed.
+- Docker `--spec` runs: all seven references, SITL on. Specs and runs are in the scratchpad at `kitfix/k38/`.
+
+| Design | Report MTOW | As built | Kit | Run / SITL roll (overshoot / settling) |
+|---|---|---|---|---|
+| g1 | 4.28 | 4.13 | built | converged, pass; 8 % / 2.84 s |
+| g2 | 25.11 | 25.07 | none (Group 3) | converged, pass; 11 % / 2.72 s |
+| g3 | 320.08 after the critic iteration (sized 298.15) | 323.79 | none (Group 3) | not converged: L/D gate, as before (known T7-1); no SITL; exit 1, as at Step 1 |
+| g1_vtail | 5.04 | 4.95 | built | converged, pass; 8 % / 2.76 s |
+| g2_vtail | 27.62 | 27.58 | none (Group 3) | converged, pass; 10 % / 2.88 s |
+| g1_hand | 6.93 | 6.95 | built | converged, pass; 6 % / 2.32 s |
+| g1_epp_hand | 3.56 | 4.08 | built | converged, pass; 7 % / 2.68 s |
