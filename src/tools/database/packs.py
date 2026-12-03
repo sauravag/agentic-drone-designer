@@ -10,14 +10,11 @@ from typing import Final
 
 from src.schemas.assumptions import Chemistry, DesignAssumptions
 from src.schemas.components import Battery, Cell
+from src.tools.database.cell_voltages import (LI_ION_LOADED_MIN_V_CELL, LIPO_LOADED_MIN_V_CELL,  # noqa: F401
+                                             LOADED_MIN_V_CELL)
 from src.tools.database.seed_data import pack_envelope
 from src.units import WH_TO_J
 
-# Lowest per-cell voltage under load at the end of the reserve (controller's call, spec 6.3): the climb and hover
-# points are re-checked at this sagged bus voltage.
-LI_ION_LOADED_MIN_V_CELL: Final[float] = 3.3
-LIPO_LOADED_MIN_V_CELL: Final[float] = 3.5
-LOADED_MIN_V_CELL: Final[dict[str, float]] = {"li_ion": LI_ION_LOADED_MIN_V_CELL, "lipo": LIPO_LOADED_MIN_V_CELL}
 # The Battery part schema's mass bound (read from the schema, so the two never drift apart).
 PACK_MASS_LIMIT_KG: Final[float] = next(m.le for m in Battery.model_fields["mass_kg"].metadata
                                         if getattr(m, "le", None) is not None)
