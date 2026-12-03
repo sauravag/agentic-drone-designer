@@ -167,8 +167,10 @@ to it), with MTOW 7.37 and 3.55 kg against the 9.07 kg hand-launch ceiling (marg
   | `reference_designs` | the g1_kit comment: 3.93 -> 3.99 kg |
   | `test_agent` | the over-the-group gate case uses the Group 2 `legacy_g2` record (the g2 fixture is now Group 3) |
   | `test_pack_loop` | the pre-pack-loop G2 record is the regenerated fixture with the pack-loop keys removed |
+  | `test_ui` | the explorer searches without its 20 s wall-clock budget (in Docker, loaded, the budget cut the hybrid option) |
   | `test_avionics` | comment only (the data is regenerated) |
 - No tolerance was loosened, and no skip or xfail was added.
+- Gates: host 0 failed (2358 passed, 29 skipped); Docker 0 failed (2387 passed, 1 skipped).
 
 ### Tuned constants (spec 6.8)
 
