@@ -5,7 +5,6 @@ Pure-Python / Build123d tests run anywhere. The end-to-end OpenVSP tests need th
 """
 
 import math
-import re
 from types import SimpleNamespace
 from pathlib import Path
 from typing import Optional
@@ -1084,15 +1083,15 @@ def test_vtail_pusher_kit_builds_across_the_balance_scan(vtail_g1, station: floa
     assert BOOM_MOTOR_WIRING_NOTE in result.kit.notes and FOLDING_PROP_NOTE not in result.kit.notes
 
 
-def test_g2_vtail_pusher_falls_back_with_the_readable_wing_reason(vtail_g2, tmp_path: Path) -> None:
-    """Default stock: the heavier G2 V-tail's wing root torque overloads the R31 anti-rotation pin, so the run packs
-    the shell model and says why (a stock choice for the user, not a tail failure)."""
+def test_g2_vtail_pusher_packs_its_kit_with_the_default_stock(vtail_g2, tmp_path: Path) -> None:
+    """Task 6: with 6 and 8 mm rods in the default stock the heavier G2 V-tail's wing pin carries its root torque (it
+    fell back to the shell model with 'anti-rotation pin ... overloads even a 5 mm rod'), so the run packs its kit."""
     sizing, bom = vtail_g2
     lay = _pusher_layout(sizing, bom, 0.35)
     result = cad_packer.pack_layout(sizing, bom, _synthetic_aero(lay), lay, _synthetic_oml(lay, tmp_path / "oml.step"))
-    assert result.kit is None
-    assert re.search(r"^No laser kit: anti-rotation pin: \d+ N from the spar's root torque overloads even a \d+ mm rod",
-                     result.kit_warning), result.kit_warning
+    assert result.kit is not None, result.kit_warning
+    spar = result.kit.spar
+    assert (result.kit_warning, spar.pin.rod_m, spar.dbox_thickness_m) == (None, 0.006, 0.0025)  # Task 6: new stock
 
 
 KIT_BUILDING_VTAIL_STATION: float = 0.30  # the station the host V-tail balance settles at

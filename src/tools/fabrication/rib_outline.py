@@ -98,7 +98,11 @@ def notched_profile(airfoil: AirfoilShape, chord_m: float, settings: Fabrication
         raise KitUnavailable(f"a {chord_m * 1e3:.0f} mm rib is too short for its LE and TE stock")
     outline = inset_airfoil_face(airfoil, chord_m, inset_m, inset_end_x_m) if inset_m > 0.0 \
         else airfoil_face(airfoil, chord_m)
-    return largest_face(outline.cut(le_notch, te_cut))
+    cut = largest_face(outline.cut(le_notch, te_cut))
+    # K-32: an inset nose can cross the notch next to its corner and leave an edge shorter than the kerf, so an inset
+    # outline is cleaned after the cuts. Plain outlines are left as they were (they kerf cleanly; their short notch
+    # edge is a Task 12 re-baseline candidate).
+    return without_slivers(cut) if inset_m > 0.0 else cut
 
 
 def split_at(face: bd.Face, x_m: float) -> tuple[bd.Face, bd.Face]:

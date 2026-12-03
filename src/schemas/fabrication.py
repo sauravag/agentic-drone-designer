@@ -107,7 +107,6 @@ DEFAULT_CARBON_SHEAR_MODULUS_PA: Final[float] = 5e9
 DEFAULT_BALSA_SHEAR_MODULUS_PA: Final[float] = 0.13e9
 # The D-box sheet ladder (R45): the stiffness check tries each, thinnest first, and fits the first that passes.
 DEFAULT_DBOX_SHEET_THICKNESSES_M: Final[tuple[float, ...]] = (0.0015, 0.002, 0.0025, 0.003)
-DEFAULT_DBOX_SHEET_THICKNESS_M: Final[tuple[float, ...]] = DEFAULT_DBOX_SHEET_THICKNESSES_M  # D1: DEFAULT_<FIELD>
 DEFAULT_SIGMA_ALLOW_PA: Final[float] = 500e6
 DEFAULT_SAFETY_FACTOR: Final[float] = 1.5
 DEFAULT_N_LIMIT: Final[float] = 4.0

@@ -3,7 +3,9 @@
 Sheets are bought whole: bed-sheets nested become retail sheets (`bought_sheets`), balsa sheet and foam blocks round up
 to whole units, tube, strip, film and cloth are priced per metre or m2 from the listing's own length or area. Several
 listings of one material give the min-max of their totals. A material with no usable listing is a "no estimate" line
-(counted, never dropped). No kit: `no_kit_line`. Reported only: nothing here feeds sizing or selection.
+(counted, never dropped) that states what the kit needs in its true unit: nested bed sheets, m2 of balsa, litres of
+foam (ruling K-33), never a guessed retail count. No kit: `no_kit_line`. Reported only: nothing here feeds sizing or
+selection.
 """
 
 import json
@@ -38,6 +40,7 @@ STRIP_SECTION_FLAG: Final[str] = "listed section {listed} mm, kit needs {needed}
 BOUGHT_VARIES_FLAG: Final[str] = "listings need {low}-{high} retail sheets"
 SECTION_TOLERANCE_MM: Final[float] = 0.01
 EMPTY: Final[float] = 0.0
+BED_SHEETS_UNIT: Final[str] = "bed sheets"
 
 Bought = Callable[[PriceRow], Optional[tuple[int, tuple[str, ...]]]]  # (units to buy, flags); None: unusable
 
@@ -149,15 +152,17 @@ def _balsa_sheets(q: KitQuantities, use: AreaUse) -> Bought:
     return bought
 
 
-def _whole_line(label: str, key: str, unit: str, prices: PriceList, bought: Bought,
+def _whole_line(label: str, key: str, unit: str, prices: PriceList, bought: Bought, needed: tuple[float, str],
                 holds: Optional[Callable[[PriceRow], bool]] = None) -> CostLine:
     """Rows that cannot hold the stock's largest part are dropped while any listing can; if none can, all are kept
-    and the line says so."""
+    and the line says so. With no usable listing the line states `needed` (quantity, unit): what the kit uses."""
     rows = prices.exact(key)
     usable = [r for r in rows if holds is None or holds(r)]
     flags = (NO_LISTING_HOLDS_FLAG,) if rows and not usable else ()
     result = _whole_units(usable or rows, bought)
-    quantity, priced = result if result is not None else (1, None)
+    if result is None:
+        return line(label, key, "airframe", needed[0], needed[1], None, flags=flags)
+    quantity, priced = result
     return line(label, key, "airframe", quantity, unit, priced, flags=flags)
 
 
@@ -168,11 +173,11 @@ def _measure_line(label: str, key: str, quantity: float, unit: str, measure: str
 
 def _sheet_lines(q: KitQuantities, prices: PriceList) -> list[CostLine]:
     lines = [_whole_line(f"{s.stock} sheets", f"sheet:{stock_slug(s.stock)}", "sheets", prices, _retail_sheets(q, s),
-                         _holds_part(s)) for s in q.sheets]
+                         (s.nested_sheets, BED_SHEETS_UNIT), _holds_part(s)) for s in q.sheets]
     for use in q.balsa_sheets:
         thickness = _g(use.thickness_m * MM_PER_M)
         lines.append(_whole_line(f"Balsa sheet {thickness} mm", f"balsa-sheet:{thickness}mm", "sheets", prices,
-                                 _balsa_sheets(q, use)))
+                                 _balsa_sheets(q, use), (use.area_m2, "m2")))
     return lines
 
 
@@ -225,7 +230,8 @@ def _foam_lines(q: KitQuantities, prices: PriceList) -> list[CostLine]:
         def blocks(row: PriceRow, volume_l: float = use.volume_m3 * L_PER_M3) -> Optional[tuple[int, tuple[str, ...]]]:
             block = _attr(row, "volume_l")
             return (math.ceil(volume_l / block - FIT_EPSILON), ()) if block else None
-        lines.append(_whole_line(f"EPP foam ({use.kind})", f"foam:epp-{use.kind}", "blocks", prices, blocks))
+        lines.append(_whole_line(f"EPP foam ({use.kind})", f"foam:epp-{use.kind}", "blocks", prices, blocks,
+                                 (use.volume_m3 * L_PER_M3, "L")))
     return lines
 
 

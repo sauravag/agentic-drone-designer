@@ -478,11 +478,12 @@ def vtail_kits(vtail_g1, vtail_g2) -> dict[str, VTailCase]:
     return {"g1": _vtail_case(vtail_g1, "g1"), "g2": _vtail_case(vtail_g2, "g2")}
 
 
-def test_g2_vtail_kit_needs_more_wing_pin_stock_than_today(vtail_g2):
-    """Documents today's limit (a wing rule, not the tail): the heavier G2 V-tail's root torque overloads the pin."""
+def test_g2_vtail_kit_builds_with_the_default_rod_stock(vtail_g2):
+    """Task 6: 6 mm rods are default stock, so the heavier G2 V-tail's wing pin no longer overloads (it was refused
+    with 'anti-rotation pin' on 3-5 mm rods) and the D-box ladder cures its reversal."""
     layout = _vtail_layout(vtail_g2, "g2")
-    with pytest.raises(KitUnavailable, match="anti-rotation pin"):
-        build_kit(vtail_g2[0], layout, load_airfoil(layout.airfoil), _vtail_placed(vtail_g2[1], layout), SETTINGS)
+    kit = build_kit(vtail_g2[0], layout, load_airfoil(layout.airfoil), _vtail_placed(vtail_g2[1], layout), SETTINGS)
+    assert (kit.spar.pin.rod_m, kit.spar.dbox_thickness_m) == (0.006, 0.0025)  # Task 6: 6 mm pin rod, 2.5 mm D-box
 
 
 def _vtail_surface(layout):
@@ -730,10 +731,11 @@ def test_tail_root_clashing_with_a_fuselage_part_refuses_the_kit(label, vtail_ki
 # this list (`test_g1_builds_its_kit_again`).
 # Step 1 re-baseline (kit-fix spec §5.1): g2 books its rounded 12S20P pack, sizes to 25.107 kg (Group 3) and is
 # refused for its group before the pin check (was: anti-rotation pin overloads even a 5 mm rod).
+# Task 6 (kit-fix, ruling K-31): g1_hand left this list. The D-box ladder's 3 mm sheet cures its aileron reversal, and
+# its kit nests and exports (`test_dbox_ladder.test_g1_hand_ladder_kit_nests_and_exports`).
 MATCHED_NO_KIT_REASONS: dict[str, str] = {
     "g2": "laser-cut construction covers Group 1",
     "g2_vtail": "laser-cut construction covers Group 1",
-    "g1_hand": "aileron reversal at .* m/s",
 }
 
 

@@ -9,7 +9,7 @@ from src.tools.aero_cad import components
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.fabrication.build_kit import build_kit
 from src.tools.fabrication.kit import Kit
-from src.tools.fabrication.kit_export import build_sheet_text
+from src.tools.fabrication.kit_export import build_sheet_text, export_kit
 from src.tools.fabrication.kit_mass import areal_density_kg_m2
 from src.tools.fabrication.tubes import KitUnavailable, SparPlan
 from src.tools.fabrication.wing_stiffness import WingStiffness, stiffen_spar
@@ -117,3 +117,10 @@ def test_g1_hand_builds_with_a_ladder_dbox(designs):
 def test_build_sheet_names_the_dbox_thickness(designs):
     kit = build_matched_kit(designs, "g1_hand")
     assert f"{kit.spar.dbox_thickness_m * 1e3:g} mm" in build_sheet_text(kit, DEFAULT_FABRICATION, {})
+
+
+def test_g1_hand_ladder_kit_nests_and_exports(designs, tmp_path):
+    """K-32: a kit that builds must also cut. g1_hand takes the 3 mm sheet, whose inset ribs once failed the kerf."""
+    kit = build_matched_kit(designs, "g1_hand")
+    files = export_kit(kit, DEFAULT_FABRICATION, tmp_path)
+    assert files.sheets and "WR-03" in files.parts_csv.read_text()

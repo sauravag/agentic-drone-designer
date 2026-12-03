@@ -183,3 +183,29 @@ def test_real_price_list_keeps_the_12x24_listing_for_a_part_it_holds():
     """A 0.45 x 0.30 m part fits the 305x610 Aloft sheet but not the 152x305 one: range = Kitronik 2 x 19.26 to 3 x 22."""
     (sheet,) = kit_lines(_ply(part_long_m=0.45, part_short_m=0.30), default_price_list())[:1]
     assert (sheet.cost_low_usd, sheet.cost_high_usd) == (pytest.approx(2 * 19.26), pytest.approx(3 * 22.0))
+
+
+# K-33 (kit-fix Task 6): with no listing, an airframe line states what the kit needs in its true unit, never "1 sheet".
+def test_unpriced_balsa_sheet_states_its_area():
+    q = quantities(balsa_sheets=(AreaUse(thickness_m=0.003, area_m2=0.738),))
+    (balsa,) = kit_lines(q, PriceList(rows=()))[:1]
+    assert (balsa.label, balsa.quantity, balsa.unit) == ("Balsa sheet 3 mm", 0.738, "m2")
+    assert NO_ESTIMATE_FLAG in balsa.cost_flags and not balsa.is_priced
+
+
+def test_unpriced_laser_sheet_states_its_nested_bed_sheets():
+    q = quantities(sheets=(SheetUse(stock="Birch ply 3 mm", thickness_m=0.003, nested_sheets=3),))
+    (sheet,) = kit_lines(q, PriceList(rows=()))[:1]
+    assert (sheet.quantity, sheet.unit) == (3, "bed sheets") and not sheet.is_priced
+
+
+def test_unpriced_foam_states_its_volume():
+    q = quantities(foam=(FoamUse(kind="panel", volume_m3=0.0042),))
+    foam = next(ln for ln in kit_lines(q, PriceList(rows=())) if ln.label.startswith("EPP foam"))
+    assert (foam.quantity, foam.unit) == (pytest.approx(4.2), "L") and not foam.is_priced
+
+
+def test_unpriced_rod_states_its_length():
+    q = quantities(tubes=(TubeUse(od_m=0.008, id_m=0.0, length_m=0.42),))
+    (rod,) = kit_lines(q, PriceList(rows=()))[:1]
+    assert (rod.label, rod.quantity, rod.unit) == ("Carbon rod 8 mm", 0.42, "m") and not rod.is_priced
