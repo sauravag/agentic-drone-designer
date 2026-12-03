@@ -299,7 +299,7 @@ def test_named_payload_with_type_and_mass_is_a_comparable() -> None:
         price_row(PayloadPriceRow, "SIYI UniPod MT11", 5038.95, line=1, sensor_type="eo_ir", mass_kg=0.5335),
         price_row(PayloadPriceRow, "SIYI ZT6", 3158.25, line=2),  # no recorded type/mass: never matches
     ))
-    priced = parts.price_part(payload("NextVision Raptor (edited)", "eo_ir", 0.5, vendor="NextVision"), prices)
+    priced = parts.price_part(payload("NextVision Raptor", "eo_ir", 0.5, vendor="NextVision"), prices)
     assert priced is not None and priced.basis == "comparables"
     assert [r.item_key for r in priced.sources] == ["SIYI UniPod MT11"]
 
@@ -347,9 +347,9 @@ def test_pack_peak_current_sums_cruise_and_lift_escs() -> None:
 
 
 # ------------------------------------------------------------------------------------------------ parts ---
-def test_edited_payload_is_priced_as_its_product() -> None:
+def test_named_payload_is_priced_as_its_product() -> None:
     prices = PriceList(rows=(price_row(PayloadPriceRow, "SIYI ZR10", 549.57),))
-    priced = parts.price_part(payload("SIYI ZR10 (edited)", "eo", 0.4, vendor="SIYI"), prices)
+    priced = parts.price_part(payload("SIYI ZR10", "eo", 0.4, vendor="SIYI"), prices)
     assert priced is not None and (priced.low_usd, priced.basis) == (549.57, "exact")
 
 

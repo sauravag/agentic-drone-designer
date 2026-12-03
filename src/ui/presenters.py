@@ -19,7 +19,8 @@ from src.schemas.propulsion import OperatingPoint, PropulsionMatch
 from src.schemas.electrical_files import ELECTRICAL_DOWNLOADS, ELECTRICAL_SUBDIR
 from src.ui.cost_presenters import COST_COLUMN, cost_cell, cost_total_cell
 from src.schemas.kit_files import KIT_DOWNLOADS, KIT_SUBDIR, SHEET_GLOB, SHEETS_DIR, stock_slug
-from src.schemas.payload_catalog import booked_mass_power, payload_booking_note, payload_display_name
+from src.schemas.payload_catalog import (booked_mass_power, custom_envelope_name, payload_booking_note,
+                                         payload_display_name)
 from src.schemas.requirements import (ARK_JETSON_PAB, CUBE_ORANGE_PLUS, GROUND_ANTENNA_MAX_M, GROUND_ANTENNA_MIN_M,
                                       HAND_LAUNCH_DEFAULTS, HAND_LAUNCH_MTOW_CEILING_KG, LAYOUT_LABELS,
                                       MAX_HAND_LAUNCH_STALL_CAP_MS, OperationalRequirements)
@@ -245,7 +246,7 @@ def _payload_line(bom: SelectedBOM) -> Any:
     catalogue class whose envelope it takes (a size and power reference only)."""
     if bom.payload_booked is None:
         return bom.payload
-    return bom.payload_booked.model_copy(update={"name": f"Custom payload ({bom.payload.name} envelope)"})
+    return bom.payload_booked.model_copy(update={"name": custom_envelope_name(bom.payload.name)})
 
 
 def _item_name(label: str, part: Any) -> str:

@@ -12,7 +12,7 @@ from src.schemas.components import Payload
 from src.schemas.requirements import CUSTOM_PAYLOAD, PAYLOAD_EDIT_TOLERANCE
 
 __all__ = ["CUSTOM_PAYLOAD", "PAYLOADS", "PAYLOAD_RESEARCH_DATE", "is_custom_name", "payload_choices",
-           "booked_mass_power", "payload_booking_note", "payload_display_name", "payload_edited", "payload_label", "payload_spec", "resolve_payload_name"]
+           "booked_mass_power", "custom_envelope_name", "payload_booking_note", "payload_display_name", "payload_edited", "payload_label", "payload_spec", "resolve_payload_name"]
 
 PAYLOAD_RESEARCH_DATE: Final[str] = "2026-11-18"
 MM_TO_M: Final[float] = 0.001
@@ -107,6 +107,12 @@ def payload_edited(name: str, mass_kg: float, power_w: float) -> bool:
     spec: Optional[Payload] = payload_spec(name)
     return spec is not None and (abs(mass_kg - spec.mass_kg) > PAYLOAD_EDIT_TOLERANCE
                                  or abs(power_w - spec.power_w) > PAYLOAD_EDIT_TOLERANCE)
+
+
+def custom_envelope_name(class_name: str) -> str:
+    """A Custom payload's parts-list name: the designer's payload in the generic class's envelope (a size and power
+    reference only, never the class product itself)."""
+    return f"{CUSTOM_LABEL} ({class_name} envelope)"
 
 
 def payload_display_name(name: str) -> str:

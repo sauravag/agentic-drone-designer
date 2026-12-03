@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from src.schemas.components import Battery, Cell, SelectedBOM
 from src.schemas.cost import BASIS_NOTE, CostEstimate, CostGroup, CostLine, CostTotals, PriceSource
+from src.schemas.payload_catalog import custom_envelope_name
 from src.schemas.price_list import PriceRow
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import CADArtifacts, SizingOutput
@@ -70,11 +71,15 @@ VAT_FOOTNOTE: Final[str] = " " + VAT_UNKNOWN_FLAG + " for {count} of the {total}
 
 # --------------------------------------------------------------------------------------------- BOM lines ---
 def _bom_part(bom: SelectedBOM, field: str) -> Optional[BaseModel]:
-    """The BOM part priced for `field`; the payload is the one sizing booked and the CAD builds (kit-fix K-17: a Custom
-    payload at its stated mass in its class envelope)."""
+    """The BOM part priced for `field`; the payload is the one the aircraft is built with (kit-fix K-17)."""
+    return bom.built_payload if field == PAYLOAD_FIELD else getattr(bom, field)
+
+
+def _item_name(bom: SelectedBOM, field: str, part: BaseModel) -> str:
+    """The line's item text: a Custom payload reads as its BOM row does (review M3), not as the class product."""
     if field == PAYLOAD_FIELD and bom.payload_booked is not None:
-        return bom.payload_booked
-    return getattr(bom, field)
+        return custom_envelope_name(bom.payload.name)
+    return str(getattr(part, "name"))
 
 
 def _part_line(bom: SelectedBOM, field: str, label: str, group: CostGroup, prices: PriceList,
@@ -82,7 +87,7 @@ def _part_line(bom: SelectedBOM, field: str, label: str, group: CostGroup, price
     part: Optional[BaseModel] = _bom_part(bom, field)
     if part is None or quantity < 1:
         return None
-    return line(label, str(getattr(part, "name")), group, quantity, "each", price_part(part, prices), bom_field=field)
+    return line(label, _item_name(bom, field, part), group, quantity, "each", price_part(part, prices), bom_field=field)
 
 
 def _catalogue_cell(name: Optional[str]) -> Optional[Cell]:

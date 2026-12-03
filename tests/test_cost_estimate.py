@@ -127,6 +127,15 @@ def test_custom_payload_is_priced_at_its_booked_mass(designs, prices):  # kit-fi
     assert not unpriced.is_priced  # ... but not inside 0.5 kg ±40 %, although the class row is 1.2 kg
 
 
+def test_custom_payload_cost_line_is_named_like_its_bom_row(designs, prices):  # review M3: not the class product
+    from src.ui.presenters import bom_rows
+
+    sizing, bom = designs["g1"]
+    (payload,) = [ln for ln in estimate_cost(CASES["g1"], sizing, bom, None, prices).lines if ln.bom_field == "payload"]
+    (row,) = [r for r in bom_rows(bom) if r["Part"] == "Payload"]
+    assert payload.item == row["Item"] == f"Custom payload ({bom.payload.name} envelope)"
+
+
 def test_battery_is_cells_times_count_and_a_pack_assembly_line(designs, prices):
     _, bom = designs["g1"]
     cells, assembly = [ln for ln in _estimate(designs, "g1", prices).lines if ln.bom_field == "battery"]
