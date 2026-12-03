@@ -198,7 +198,8 @@ The tables above show the values after this round. The deltas against the first 
   - as-built 6.932 kg (+0.4 %); aileron reversal 27.4 m/s, so still no kit;
   - SITL pass, roll 5.8 % / 2.36 s.
 
-**K-20:** the explorer budget goes from 20 s to 30 s (see "Tuned constants").
+**K-20, then K-22:** the explorer budget goes from 20 s to 30 s, then to 45 s in fix round 2 (see "Tuned
+constants").
 
 **Review items:**
 - `test_foam_checks` carries a STEP 3 marker. Plan Task 13/14 restores the booked == built block equality; Task 17
@@ -242,8 +243,9 @@ tests). `test_database` (BOM total: `built_payload`) and `test_pipeline` (the cl
 
 `MAX_PACK_PASSES` is 12 (ruling K-12, Task 3).
 
-`explorer.CLOSURE_BUDGET_S` goes from 20 to 30 s (ruling K-20, Task 4 fix round 1). The pack loop makes each sizing
-slower, and the explorer's wall-clock budget had started dropping levers:
+`explorer.CLOSURE_BUDGET_S` goes from 20 s to 30 s (ruling K-20, Task 4 fix round 1), then to 45 s (ruling K-22, fix
+round 2: about a third of headroom over the measured full search). The pack loop makes each sizing slower, and the
+explorer's wall-clock budget had started dropping levers:
 
 | Measurement (REQ_FAILED's closure search, host) | Master `1b5fc51` | Branch (pack loop) |
 |---|---|---|
@@ -251,11 +253,17 @@ slower, and the explorer's wall-clock budget had started dropping levers:
 | Review: evaluations done | 21 of 21 | 18 of 21 (`liion_max_c_rate` cut: "not evaluated (time budget)") |
 | Review: mean / max per evaluation | 0.87 / 4.8 s | 1.42 / 9.9 s (about 1.6x / 2x) |
 | Task 4, idle: 20 s budget / no budget | - | 28.2 s / 36.4 s |
-| Fix round 1, idle, 30 s budget | - | 34.1 s, 8 options, none cut |
+| Fix round 2, idle, 30 s budget | - | 34.0 s, 20 of 21 evaluations; `liion_max_c_rate` still cut |
+| Fix round 2, idle, 45 s budget (3 runs) | - | 33.8 / 33.5 / 33.4 s; 8 of 8 levers, 21 of 21 evaluations, none cut |
 
 - The deadline overruns because a probe in flight is not interrupted.
 - Under load (the Docker suite) the 20 s budget also cut the hybrid option. The UI tests now search without the clock
   (6ff4aad), as `tests/test_explorer.py` does.
-- At 30 s an idle host evaluates every lever again. A heavily loaded machine can still cut the last ones; the
-  explorer reports each as "not evaluated (time budget)".
+- Correction (fix round 2): fix round 1 said an idle host evaluates every lever at 30 s. That was wrong: its count
+  read the wrong field, so it found no cut lever. The full search takes about 33.4-34 s idle, so a 30 s budget still
+  cuts `liion_max_c_rate`. At 45 s every lever and evaluation runs.
+- `tests/test_explorer_budget.py` pins the full search by lever (8) and evaluation (21) count, without a clock, and
+  checks the budget keeps 1.3x headroom over the measured 33.8 s.
+- A heavily loaded machine can still cut the last levers; the explorer reports each as "not evaluated (time
+  budget)".
 - Cost: the explorer is slower.

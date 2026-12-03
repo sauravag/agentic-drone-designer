@@ -27,9 +27,10 @@ from src.tools.sizing.topology import resolved_launch_method
 
 ExplorerMode = Literal["closure", "airframe", "improvement", "none"]
 
-# Ruling K-20 (controller's call, spec 6.8): 20 -> 30 s. The kit-fix pack loop makes each sizing ~1.6x slower
-# (REQ_FAILED's closure search: master 18.2 s, the pack-loop branch 25.5 s, idle host), and 20 s dropped a lever.
-CLOSURE_BUDGET_S: Final[float] = 30.0
+# Rulings K-20/K-22 (controller's call, spec 6.8): 20 -> 30 -> 45 s. The kit-fix pack loop makes each sizing ~1.6x
+# slower; REQ_FAILED's full closure search (8 levers, 21 evaluations) takes 33.4-33.8 s on an idle host, so 30 s still
+# cut a lever; 45 s leaves about a third of headroom (tests/test_explorer_budget.py).
+CLOSURE_BUDGET_S: Final[float] = 45.0
 IMPROVEMENT_BUDGET_S: Final[float] = 10.0
 DISCRETE_RELATIVE_CHANGE: Final[float] = 1.0
 TIME_BUDGET_REASON: Final[str] = "not evaluated (time budget)"

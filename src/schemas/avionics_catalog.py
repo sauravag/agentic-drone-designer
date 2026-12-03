@@ -113,8 +113,8 @@ AIRSPEED_SENSORS: Final[tuple[AirspeedSensor, ...]] = (
 #   60 A rated, 120 A for under 60 s, 24 g, 35 x 35 x 5 mm, divider 18.182, 36.364 A/V; the supplied XT60 / 12 AWG lead
 #   is only 30 A continuous).
 # CSKY: https://ardupilot.org/plane/docs/common-csky-gan-pmu.html (4S-14S, 200 A continuous, 140 g with cables).
-# Minimum input voltage (ruling K-21; pages read 2026-12-03): the ARK PAB page states "5.8V Minimum Input Voltage at
-# 6A Out"; the PM06 V2-14S manual "Input voltage: 2S-14S"; the CSKY page "Voltage Input: 4S-14S (HV)". A cell-count
+# Minimum input voltage (ruling K-21; pages read 2026-12-03): the ARK PAB page
+# (https://docs.px4.io/main/en/power_module/ark_pab_power_module) states "5.8V Minimum Input Voltage at 6A Out"; the PM06 V2-14S manual "Input voltage: 2S-14S"; the CSKY page "Voltage Input: 4S-14S (HV)". A cell-count
 # rating nS is read as n x RATED_MIN_CELL_V, the lowest end-of-reserve loaded cell voltage the tool books (Li-ion,
 # `packs.LI_ION_LOADED_MIN_V_CELL`), so any pack of n or more cells passes and fewer cells do not.
 RATED_MIN_CELL_V: Final[float] = 3.3
