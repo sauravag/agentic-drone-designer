@@ -10,22 +10,28 @@ from typing import Any, Final, Optional, Sequence
 
 from src.schemas.avionics_set import ESTIMATE_LABEL, AvionicsSet
 from src.schemas.components import SelectedBOM
+from src.schemas.cost import CostEstimate
 from src.schemas.electrical_files import CONNECTIONS_FILE, ELECTRICAL_SUBDIR
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import CADArtifacts, SizingOutput
+from src.tools.cost.builder_supplied import CURRENT_SENSOR_LABEL, DC_DC_LABEL
 from src.tools.electrical.avionics_set import HV_BUS_NOTE, OVER_CURRENT_NOTE
 from src.tools.electrical.links import LINK_RANGE_MARGIN, RC_LOCAL_RANGE_KM, radio_horizon_km
+from src.ui.cost_presenters import NOT_PRICED_TEXT, cost_text
 
 SECTION_ELECTRICAL: Final[str] = "Avionics and electrical"
 M_TO_MM: Final[float] = 1000.0
 G_PER_KG: Final[float] = 1000.0
 CONNECTIONS_REF: Final[str] = f"{ELECTRICAL_SUBDIR}/{CONNECTIONS_FILE}"
 # Ruling T5-5: above every module's voltage the avionics take a builder-supplied DC-DC from the battery node.
-DC_DC_LINE: Final[str] = ("DC-DC converter from the pack to an LV avionics bus: builder supplies, price not found; the "
-                          "power module senses only that LV bus (ruling T5-5)")
+DC_DC_LINE: Final[str] = ("DC-DC converter from the pack to an LV avionics bus: builder supplies ({price}); the power "
+                          "module senses only that LV bus (ruling T5-5)")
 # Ruling T5-12: no catalogue module carries the battery current, so a builder-supplied sensor takes the battery lead.
-CURRENT_SENSOR_LINE: Final[str] = ("builder-supplied current sensor in the battery lead (price not found); the power "
-                                   "module stays for voltage sensing and the avionics supply only (ruling T5-12)")
+CURRENT_SENSOR_LINE: Final[str] = ("builder-supplied current sensor in the battery lead ({price}); the power module "
+                                   "stays for voltage sensing and the avionics supply only (ruling T5-12)")
+# Review M5: the price status comes from the run's cost estimate (its builder-supplied lines), never a fixed text.
+COST_STATUS: Final[str] = "cost estimate: {text}"
+NOT_IN_ESTIMATE_TEXT: Final[str] = "not in the cost estimate"
 # Final review M8: builder-supplied sensing leaves the scale out of the parameter file; say it where the build is read.
 SCALING_LINE: Final[str] = ("builder-supplied battery sensing: set BATT_VOLT_MULT / BATT_AMP_PERVLT (or the sensor's "
                             "own settings) from its datasheet before flight - the battery failsafes read these")
@@ -41,15 +47,34 @@ def _template_head(template: str) -> str:
     return template.split("{", 1)[0]
 
 
-def avionics_note_lines(bom: SelectedBOM, rails: Sequence[str] = ()) -> list[str]:
+def _price_status(cost: Optional[CostEstimate], label: str) -> str:
+    """A builder-supplied item's price as the run's estimate gives it (review M5)."""
+    if cost is None:
+        return NOT_PRICED_TEXT
+    found = next((ln for ln in cost.lines if ln.label == label), None)
+    if found is None:
+        return NOT_IN_ESTIMATE_TEXT
+    return COST_STATUS.format(text=cost_text(found.cost_low_usd, found.cost_high_usd))
+
+
+def dc_dc_line(cost: Optional[CostEstimate]) -> str:
+    return DC_DC_LINE.format(price=_price_status(cost, DC_DC_LABEL))
+
+
+def current_sensor_line(cost: Optional[CostEstimate]) -> str:
+    return CURRENT_SENSOR_LINE.format(price=_price_status(cost, CURRENT_SENSOR_LABEL))
+
+
+def avionics_note_lines(bom: SelectedBOM, rails: Sequence[str] = (), cost: Optional[CostEstimate] = None) -> list[str]:
     """The BOM's selection and estimate notes, then what each implies for the build: the DC-DC on a pack above every
-    module's voltage, the builder-supplied current sensor, a datalink without a serial port; then the builder-supplied
-    regulated rails (`SizingOutput.regulated_rails`, ruling F-1). Empty for a legacy BOM."""
+    module's voltage, the builder-supplied current sensor (priced as the run's `cost` estimate says), a datalink
+    without a serial port; then the builder-supplied regulated rails (`SizingOutput.regulated_rails`, ruling F-1).
+    Empty for a legacy BOM."""
     notes: list[str] = list(bom.avionics_notes)
     if any(note.startswith(_template_head(HV_BUS_NOTE)) for note in notes):
-        notes.append(DC_DC_LINE)
+        notes.append(dc_dc_line(cost))
     if any(note.startswith(_template_head(OVER_CURRENT_NOTE)) for note in notes):
-        notes.append(CURRENT_SENSOR_LINE)
+        notes.append(current_sensor_line(cost))
     if any(note.startswith(_template_head(t)) for t in (HV_BUS_NOTE, OVER_CURRENT_NOTE) for note in bom.avionics_notes):
         notes.append(SCALING_LINE)
     if bom.telemetry_link is not None and not bom.telemetry_link.has_serial_port:

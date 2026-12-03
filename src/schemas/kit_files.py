@@ -2,7 +2,8 @@
 build123d) and the UI (`presenters`, which must run on a sizing-only host). No dependencies beyond the standard
 library: must not import from `src.tools`.
 
-Layout under a run folder: `kit/build_sheet.md`, `kit/parts.csv` and `kit/sheets/<stock-slug>-<n>.dxf`.
+Layout under a run folder: `kit/build_sheet.md`, `kit/parts.csv`, `kit/quantities.json` (purchase quantities, priced by the
+cost estimate) and `kit/sheets/<stock-slug>-<n>.dxf`.
 An EPP kit adds `kit/foam/<label>.step` per foam part and `kit/foam/<label>-root.dxf` / `-tip.dxf` per panel.
 """
 
@@ -16,6 +17,7 @@ FOAM_DIR: Final[str] = "foam"
 FOAM_SUBDIR: Final[tuple[str, str]] = (KIT_SUBDIR, FOAM_DIR)
 BUILD_SHEET_FILE: Final[str] = "build_sheet.md"
 PARTS_CSV_FILE: Final[str] = "parts.csv"
+QUANTITIES_FILE: Final[str] = "quantities.json"
 KIT_DOWNLOADS: Final[tuple[str, ...]] = (BUILD_SHEET_FILE, PARTS_CSV_FILE)
 SHEET_SUFFIX: Final[str] = ".dxf"
 SHEET_GLOB: Final[str] = f"*{SHEET_SUFFIX}"

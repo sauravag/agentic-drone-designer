@@ -26,6 +26,7 @@ from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Flowable, Image, Paragraph, SimpleDocTemplate, Table, TableStyle
 
 from src.agent import report_figures
+from src.ui.cost_presenters import DETAIL_COLUMNS
 from src.agent.report import SECTION_ENERGY, SECTION_POLAR, SECTION_SITL, SECTION_SIZING, ReportInputs
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,9 @@ TABLE_SEPARATOR: Final[re.Pattern[str]] = re.compile(r"^\|(\s*-+\s*\|)+$")
 CELL_BOUNDARY: Final[re.Pattern[str]] = re.compile(r"(?<!\\)\|")
 MARKDOWN_ESCAPE: Final[re.Pattern[str]] = re.compile(r"\\(.)")
 CODE_SPAN: Final[re.Pattern[str]] = re.compile(r"`([^`]+)`")
+# Cost detail table (Line, Group, Qty, Cost, Basis, Sources, Flags): wide flag/line text, narrow group/qty, so words
+# like "comparable-based" do not break mid-word.
+COLUMN_WEIGHTS: Final[dict[tuple[str, ...], list[float]]] = {DETAIL_COLUMNS: [0.20, 0.09, 0.08, 0.11, 0.12, 0.15, 0.25]}
 BOLD_SPAN: Final[re.Pattern[str]] = re.compile(r"\*\*(.+?)\*\*")
 
 
@@ -85,12 +89,17 @@ def _cells(line: str) -> list[str]:
     return [cell.strip() for cell in CELL_BOUNDARY.split(line.strip())[1:-1]]
 
 
+def _column_weights(header: Sequence[str]) -> Sequence[float]:
+    """Relative column widths: the weights registered for this header row, else equal columns."""
+    return COLUMN_WEIGHTS.get(tuple(header), [1.0 / len(header)] * len(header))
+
+
 def _table(lines: Sequence[str], width: float) -> Table:
     style = _styles()["cell"]
     rows = [_cells(line) for line in lines if not TABLE_SEPARATOR.match(line.strip())]
     data = [[Paragraph(f"<b>{markup(c)}</b>" if r == 0 else markup(c), style) for c in row]
             for r, row in enumerate(rows)]
-    table = Table(data, colWidths=[width / len(rows[0])] * len(rows[0]), repeatRows=1, hAlign="LEFT")
+    table = Table(data, colWidths=[width * w for w in _column_weights(rows[0])], repeatRows=1, hAlign="LEFT")
     table.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.4, GRID_COLOUR),
                                ("BACKGROUND", (0, 0), (-1, 0), HEADER_FILL), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
     table.spaceAfter = 6

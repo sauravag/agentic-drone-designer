@@ -16,13 +16,15 @@ from src.agent import critic, report, report_pdf
 from src.agent.agent_schemas import CriticDecision, OptionsExplanation, ReportNarrative, RequirementsDraft
 from src.agent.llm import LLMError, StructuredLLM
 from src.agent.parsing import to_requirements
-from src.agent.explorer import (ExploreOption, explore_closure, explorer_mode, unchanged_closes,
+from src.agent.explorer import (AERO_CAD_STAGE, ExploreOption, explore_closure, explorer_mode, unchanged_closes,
                                 unchanged_closes_note)
 from src.agent.prompts import CRITIC_SYSTEM, OPTIONS_SYSTEM, PARSER_SYSTEM, REPORT_SYSTEM
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import DesignState
+from src.tools.cost.estimate import NO_CAD_REASON
+from src.tools.cost.snapshot import price_run
 from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import DEFAULT_DB_PATH
 from src.tools.propulsion.match_types import PropulsionMatchError
@@ -32,6 +34,7 @@ from src.viewer.build import viewer_warning
 logger = logging.getLogger(__name__)
 
 MAX_ITERATIONS: Final[int] = 8  # SRS hard cap on critic loops
+CAD_FAILED_REASON: Final[str] = "aero/CAD stage failed"  # the airframe cost line when the final CAD stage failed
 Update = dict[str, Any]
 
 
@@ -257,6 +260,8 @@ def run_warnings(state: DesignState) -> list[str]:
         warnings.insert(0, state["sitl_error"])
     if state.get("viewer_error"):
         warnings.append(state["viewer_error"])
+    if state.get("cost_error"):
+        warnings.append(state["cost_error"])
     return warnings
 
 
@@ -270,6 +275,20 @@ def _build_viewer(state: DesignState) -> DesignState:
     return {**state, "viewer_error": viewer_warning(Path(state["out_dir"]))}
 
 
+def _price(state: DesignState) -> DesignState:
+    """Write the final design's cost.json snapshot; a pricing failure or an unreadable cost input becomes a run
+    warning (`cost_error`). A failed final aero/CAD stage is named on the airframe line, not "not run"."""
+    out_dir, req = state.get("out_dir"), state.get("requirements")
+    if not out_dir or req is None:
+        return {**state, "cost_estimate": None, "cost_error": None}
+    stage_error = state.get("stage_error")
+    no_cad = (f"{CAD_FAILED_REASON}: {stage_error['message']}"
+              if stage_error and stage_error.get("stage") == AERO_CAD_STAGE else NO_CAD_REASON)
+    cost, error = price_run(Path(out_dir), req, state.get("sizing_results"), state.get("selected_bom"),
+                            state.get("cad_artifacts"), no_cad_reason=no_cad)
+    return {**state, "cost_estimate": cost, "cost_error": error}
+
+
 def _report_inputs(state: DesignState) -> report.ReportInputs:
     req, run_id, out_dir = _require(state, "requirements", "run_id", "out_dir")
     sizing, aero, cad, fcs = (state.get("sizing_results"), state.get("aero_stability"),
@@ -280,7 +299,7 @@ def _report_inputs(state: DesignState) -> report.ReportInputs:
         aero=aero, cad=cad, fcs=fcs, converged=bool(state.get("converged")),
         iterations=state.get("iteration_count", 0), final_gates=state.get("gate_results", []),
         critic_log=state.get("critic_log", []), assumptions=state.get("assumptions", []), design_assumptions=_assumptions(state),
-        warnings=tuple(warnings), lineage=state.get("lineage"))
+        warnings=tuple(warnings), lineage=state.get("lineage"), cost=state.get("cost_estimate"))
 
 
 def _options_facts(options: list[ExploreOption], state: DesignState) -> str:
@@ -301,6 +320,7 @@ def _explain_options(ctx: AgentContext, facts: str) -> Optional[OptionsExplanati
 
 def compile_report(state: DesignState, ctx: AgentContext) -> Update:
     state = _build_viewer(state)  # before the report inputs, so the report sees any viewer warning
+    state = _price(state)  # likewise: the cost warning joins the run warnings (ReportInputs.cost carries the estimate)
     inputs = _report_inputs(state)
     mode = explorer_mode(state)
     options: list[ExploreOption] = []
@@ -337,6 +357,7 @@ def compile_report(state: DesignState, ctx: AgentContext) -> Update:
         "non_default_assumptions": {k: list(v) for k, v in inputs.design_assumptions.non_default().items()},
         "explorer_note": note, "lineage": lineage.model_dump(mode="json") if lineage else None})
     return {"final_report_path": str(path), "viewer_error": state.get("viewer_error"),
+            "cost_estimate": state.get("cost_estimate"), "cost_error": state.get("cost_error"),
             "explorer_mode": mode, "explorer_note": note,
             "explore_options": [option.to_json() for option in options],
             "options_explanation": None if explanation is None else

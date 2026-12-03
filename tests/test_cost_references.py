@@ -1,0 +1,146 @@
+"""Task 11: every reference design gets a cost range, no figure without a dated source, the hand-checked G1 worked
+example matches the estimate, and the G1 kits price their airframe (spec 5.8)."""
+
+import re
+from pathlib import Path
+from typing import Optional
+
+import pytest
+
+from src import pipeline
+from src.agent import report
+from src.schemas.cost import CostEstimate, CostLine
+from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.tools.cost.estimate import estimate_cost
+from src.tools.cost.kit_pricing import kit_lines
+from src.tools.cost.price_list import default_price_list
+from tests.reference_designs import CASES
+from tests.test_cost_estimate import load_cost
+
+WORKED_EXAMPLE = Path(__file__).parents[1] / "docs" / "research" / "2026-12-02-g1-cost-worked-example.md"
+CENT_USD = 0.01  # the worked example is rounded to cents
+KIT_CASES = ("g1", "g1_vtail", "g1_epp_hand")  # the reference kits whose airframe the estimate prices
+NO_ESTIMATE_CELL = "no estimate"
+NO_ESTIMATE_FLAG = "no estimate"
+LINE_CELLS = 7  # group, line, qty, rule, sources, low, high
+TOTAL_PATTERN = re.compile(r"^Air-vehicle total: \$([\d,.]+) - \$([\d,.]+)$", re.M)
+GROUND_PATTERN = re.compile(r"^Ground kit: \$([\d,.]+) - \$([\d,.]+)", re.M)
+NOT_PRICED_PATTERN = re.compile(r"^Lines not priced: (\d+)", re.M)
+
+
+@pytest.fixture(scope="module")
+def prices():
+    return default_price_list()
+
+
+def _estimate(designs: dict, case: str, prices) -> CostEstimate:
+    return estimate_cost(CASES[case], *designs[case], None, prices)
+
+
+def _inputs(case: str, est: CostEstimate, designs: dict, out_dir: Path) -> report.ReportInputs:
+    sizing, bom = designs[case]
+    return report.ReportInputs(run_id="r", out_dir=out_dir, requirements=CASES[case], sizing=sizing, bom=bom,
+                               aero=None, cad=None, fcs=None, converged=True, iterations=1, cost=est)
+
+
+@pytest.mark.parametrize("case", list(CASES))
+def test_every_reference_design_gets_a_cost_range(designs, prices, case, tmp_path):
+    est = _estimate(designs, case, prices)
+
+    assert 0 < est.totals.air_vehicle_low_usd <= est.totals.air_vehicle_high_usd
+    assert est.totals.excludes_airframe  # sizing-only (no CAD): no kit in this path
+    inputs = _inputs(case, est, designs, tmp_path)
+    assert "## Cost estimate" in report.render(inputs, report.fallback_narrative(inputs, "t"))
+
+
+@pytest.mark.parametrize("case", list(CASES))
+def test_no_figure_without_a_dated_source(designs, prices, case):
+    est = _estimate(designs, case, prices)
+    sources = {s.ref: s for s in est.sources}
+
+    for ln in est.lines:
+        if not ln.is_priced:
+            continue
+        assert ln.cost_sources, ln.label
+        for ref in ln.cost_sources:
+            assert sources[ref].source_url and sources[ref].retrieved, (ln.label, ref)
+    unpriced = [ln for ln in est.lines if not ln.is_priced and "no kit: airframe not priced" not in ln.cost_flags]
+    assert est.totals.lines_not_priced == len(unpriced)  # R11: every unpriced line is counted
+    assert all(ln.cost_low_usd is None and ln.cost_high_usd is None and not ln.cost_sources for ln in unpriced)
+
+
+# ------------------------------------------------------------------------------------ the G1 worked example ---
+def _money(text: str) -> float:
+    return float(text.replace(",", ""))
+
+
+def _doc_lines() -> list[tuple[Optional[float], Optional[float]]]:
+    """(low, high) of each row of the worked example's line table, None for a "no estimate" row."""
+    body = WORKED_EXAMPLE.read_text(encoding="utf-8").split("## Lines", 1)[1].split("## Subtotals", 1)[0]
+    rows = [[c.strip() for c in row.strip().strip("|").split("|")] for row in body.splitlines()
+            if row.startswith("|") and not row.startswith("|---") and not row.startswith("| Group")]
+    assert all(len(r) == LINE_CELLS for r in rows)
+    return [(None, None) if r[-1] == NO_ESTIMATE_CELL else (_money(r[-2]), _money(r[-1])) for r in rows]
+
+
+def _figures(ln: CostLine) -> tuple[Optional[float], Optional[float]]:
+    return ln.cost_low_usd, ln.cost_high_usd
+
+
+def test_g1_worked_example_matches_the_estimate(designs, prices):
+    est = _estimate(designs, "g1", prices)
+    text = WORKED_EXAMPLE.read_text(encoding="utf-8")
+    doc = _doc_lines()
+
+    assert len(doc) == len(est.lines)
+    for (low, high), ln in zip(doc, est.lines):
+        got_low, got_high = _figures(ln)
+        assert (low is None) == (got_low is None), ln.label
+        if low is not None:
+            assert low == pytest.approx(got_low, abs=CENT_USD) and high == pytest.approx(got_high, abs=CENT_USD), ln.label
+    air = TOTAL_PATTERN.search(text)
+    assert air is not None
+    assert _money(air.group(1)) == pytest.approx(est.totals.air_vehicle_low_usd, abs=CENT_USD)
+    assert _money(air.group(2)) == pytest.approx(est.totals.air_vehicle_high_usd, abs=CENT_USD)
+    ground = GROUND_PATTERN.search(text)
+    assert ground is not None
+    assert _money(ground.group(1)) == pytest.approx(est.totals.ground_kit_low_usd, abs=CENT_USD)
+    assert _money(ground.group(2)) == pytest.approx(est.totals.ground_kit_high_usd, abs=CENT_USD)
+    assert int(NOT_PRICED_PATTERN.search(text).group(1)) == est.totals.lines_not_priced
+
+
+# --------------------------------------------------------------------------------------- the kit's airframe ---
+def _assert_airframe_accounted(lines: list[CostLine]) -> None:
+    """Ruling C-21: every airframe line is priced from the price list or says "no estimate" (never silently dropped)."""
+    assert lines
+    for ln in lines:
+        assert ln.is_priced and ln.cost_basis == "kit" or (not ln.is_priced and NO_ESTIMATE_FLAG in ln.cost_flags), ln.label
+    assert sum(ln.cost_low_usd or 0.0 for ln in lines) > 0  # a kit-building design has a priced airframe subtotal
+
+
+def test_g1_kit_airframe_is_accounted(kit_designs, g1_kit_inputs, prices):
+    pytest.importorskip("build123d")
+    from tests.test_fabrication_kit import _build
+    from src.tools.fabrication.kit_quantities import kit_quantities
+    from src.tools.fabrication.nesting import nest
+
+    kit = _build(kit_designs, g1_kit_inputs, "g1")
+    lines = kit_lines(kit_quantities(kit, DEFAULT_FABRICATION, nest(kit.parts, DEFAULT_FABRICATION)), prices)
+
+    _assert_airframe_accounted(list(lines))
+
+
+@pytest.mark.docker
+@pytest.mark.parametrize("case", KIT_CASES)
+def test_g1_kits_price_their_airframe(tmp_path, case):
+    pytest.importorskip("openvsp")
+    run = pipeline.run_design(CASES[case], outputs_root=tmp_path / "o", db_path=tmp_path / "c.db", with_aero_cad=True,
+                              with_sitl=False)
+
+    cost = load_cost(run.out_dir)
+    assert cost is not None and run.cost is not None
+    airframe = [ln for ln in cost.lines if ln.group == "airframe"]
+    _assert_airframe_accounted(airframe)  # from kit/quantities.json
+    assert not cost.totals.excludes_airframe
+    unpriced = sum(1 for ln in cost.lines if not ln.is_priced)
+    assert cost.totals.lines_not_priced == unpriced  # every unpriced airframe line is counted, with its reason

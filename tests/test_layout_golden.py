@@ -8,7 +8,7 @@ code, never the snapshot.
 
 import pytest
 
-from tests.golden import GOLDEN_DIR, snapshot
+from tests.golden import GOLDEN_DIR, snapshot, stored_snapshot
 
 VSP_KEYS = ("sizing", "layout", "params", "jsbsim", "kit", "vsp_geometry")
 EXPECTED = {**{case: set(VSP_KEYS) for case in ("g1", "g2")}, "g3": {"sizing", "layout"}, "g1_kit": {"kit"}}
@@ -27,7 +27,8 @@ def test_reference_outputs_unchanged(path, snapshots):
         pytest.importorskip("openvsp")
     if case not in snapshots:
         snapshots[case] = snapshot(case)
-    assert snapshots[case][key] == path.read_text()
+    stored = path.read_text()
+    assert snapshots[case][key] == (stored_snapshot(stored) if key == "sizing" else stored)
 
 
 def test_every_expected_snapshot_is_stored():

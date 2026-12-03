@@ -207,7 +207,8 @@ def test_bom_rows_show_avionics_rows(catalog: Path) -> None:
     assert rows["Flight controller"]["Power (W)"] == "2.5 (estimate — vendor gives no figure)"
     assert rows["Companion computer"]["Power (W)"] == f"{JETSON_W:g}"  # one column type: no Arrow mixed-type warning
     assert all(r["Power (W)"] is None or isinstance(r["Power (W)"], str) for r in rows.values())
-    assert rows["Flight controller"]["Ref. price"].startswith("≈ $")
+    assert "Ref. price" not in rows["Flight controller"]
+    assert rows["Flight controller"]["Cost (USD)"] == "not priced — re-run to price"  # no estimate passed
     assert rows["Total"]["Mass (kg)"] == pytest.approx(round(_bom(catalog, _req(companion_computer=True))
                                                             .total_hardware_mass_kg, 3))
 

@@ -18,10 +18,12 @@ from pydantic import BaseModel
 
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM
+from src.schemas.cost import CostEstimate
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.requirements import CUSTOM_PAYLOAD, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, SizingOutput
 from src.tools.aero_cad.cad_packer import CADPackingError
+from src.tools.cost.snapshot import price_run
 from src.tools.fabrication.kit import FOLDING_PROP_NOTE
 from src.tools.sizing import layouts
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, AeroAnalysisError, ld_deviations
@@ -78,6 +80,7 @@ class DesignRun:
     cad: Optional[CADArtifacts]
     warnings: tuple[str, ...]
     fcs: Optional[FCSArtifacts] = None
+    cost: Optional[CostEstimate] = None  # the cost.json snapshot; None when not priced (see warnings)
 
 
 def aero_cad_available() -> bool:
@@ -242,13 +245,16 @@ def _execute(req: OperationalRequirements, run_id: str, out_dir: Path, db_path: 
         if stages["sitl"]:
             fcs = run_sitl(req, sizing, bom, aero, cad, out_dir, progress, assumptions)
             _write_json(out_dir / "fcs.json", fcs)
+    progress("Estimating the BOM cost from the price list")
+    cost, cost_warning = price_run(out_dir, req, sizing, bom, cad)  # last: after CAD wrote the kit and wiring table
     warnings = design_warnings(sizing, aero, cad, fcs) + payload_warnings(req, bom)
+    warnings = warnings + ((cost_warning,) if cost_warning else ())
     viewer_error: Optional[str] = (viewer_warning(out_dir)
                                    if cad is not None and cad.viewer_model_path is not None else None)
     warnings = warnings + ((viewer_error,) if viewer_error else ())
     _write_json(out_dir / "run_summary.json", _summary(run_id, stages, "ok", warnings=list(warnings)))
     progress("Done")
-    return DesignRun(run_id, out_dir, req, sizing, bom, aero, cad, warnings, fcs)
+    return DesignRun(run_id, out_dir, req, sizing, bom, aero, cad, warnings, fcs, cost)
 
 
 def resolve_stages(with_aero_cad: Optional[bool], with_sitl: Optional[bool]) -> dict[str, bool]:
