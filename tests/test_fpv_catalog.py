@@ -184,13 +184,17 @@ def test_catalog_rows_refuses_fpv_tables() -> None:
 
 def test_fixed_wing_sizing_never_reads_fpv_rows() -> None:
     # seed_data imports fpv_seed at module top (ruling FR-3), so sizing may load the module: what it must never do is
-    # build the FPV catalogue. A fresh interpreter, so no other test has touched the cache.
-    code = ("import sys\n"
+    # build the FPV catalogue, cached (fpv_catalog) or direct (build_fpv_catalog, as seed_database calls it). A fresh
+    # interpreter, so no other test has touched the cache; the counter wraps the module attribute both paths look up.
+    code = ("from src.tools.database import fpv_seed\n"
             "from src.tools.sizing.mission_solver import size_aircraft\n"
             "from tests.reference_designs import CASES\n"
+            "builds = []\n"
+            "original = fpv_seed.build_fpv_catalog\n"
+            "fpv_seed.build_fpv_catalog = lambda prices: builds.append(prices) or original(prices)\n"
             "assert size_aircraft(CASES['g1']).mtow_kg > 0\n"
-            "seed = sys.modules.get('src.tools.database.fpv_seed')\n"
-            "assert seed is None or seed.fpv_catalog.cache_info().misses == 0, 'sizing built the FPV catalogue'")
+            "assert not builds, f'sizing built the FPV catalogue {len(builds)} time(s)'\n"
+            "assert fpv_seed.fpv_catalog.cache_info().misses == 0, 'sizing read the cached FPV catalogue'")
     result = _run_python(code)
     assert result.returncode == 0, result.stderr
 
