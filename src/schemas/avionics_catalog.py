@@ -113,16 +113,25 @@ AIRSPEED_SENSORS: Final[tuple[AirspeedSensor, ...]] = (
 #   60 A rated, 120 A for under 60 s, 24 g, 35 x 35 x 5 mm, divider 18.182, 36.364 A/V; the supplied XT60 / 12 AWG lead
 #   is only 30 A continuous).
 # CSKY: https://ardupilot.org/plane/docs/common-csky-gan-pmu.html (4S-14S, 200 A continuous, 140 g with cables).
+# Minimum input voltage (ruling K-21; pages read 2026-12-03): the ARK PAB page states "5.8V Minimum Input Voltage at
+# 6A Out"; the PM06 V2-14S manual "Input voltage: 2S-14S"; the CSKY page "Voltage Input: 4S-14S (HV)". A cell-count
+# rating nS is read as n x RATED_MIN_CELL_V, the lowest end-of-reserve loaded cell voltage the tool books (Li-ion,
+# `packs.LI_ION_LOADED_MIN_V_CELL`), so any pack of n or more cells passes and fewer cells do not.
+RATED_MIN_CELL_V: Final[float] = 3.3
+RATED_MIN_CELL_V_BASIS: Final[str] = ("an nS input rating admits a pack of n or more cells: n x 3.3 V, the Li-ion "
+                                      "end-of-reserve loaded cell voltage (the lowest the tool books)")
 POWER_MODULES: Final[tuple[PowerModule, ...]] = (
     PowerModule(name="ARK PAB power module", vendor="ARK Electronics", mass_kg=17.9 * G_TO_KG, **_mm(47.5, 34.3, 11.5),
-                reference_price_usd=PRICE_NOT_FOUND, max_voltage_v=33.0, max_current_a=60.0,
+                reference_price_usd=PRICE_NOT_FOUND, max_voltage_v=33.0, min_voltage_v=5.8, max_current_a=60.0,
                 batt_monitor=BATT_MONITOR_INA2XX, interface="i2c"),
     PowerModule(name="Holybro PM06 V2-14S power module", vendor="Holybro", mass_kg=24.0 * G_TO_KG, **_mm(35, 35, 5),
-                reference_price_usd=PRICE_NOT_FOUND, max_voltage_v=14 * LI_ION_MAX_CELL_V, max_current_a=60.0,
+                reference_price_usd=PRICE_NOT_FOUND, max_voltage_v=14 * LI_ION_MAX_CELL_V,
+                min_voltage_v=2 * RATED_MIN_CELL_V, max_current_a=60.0,
                 batt_monitor=BATT_MONITOR_ANALOG_VI, volt_mult=18.182, amp_per_volt=36.364, interface="analog"),
     PowerModule(name="CSKY GaN DroneCAN PMU (4S-14S)", vendor="CSKY", mass_kg=140.0 * G_TO_KG,
                 **_mm(57.5, 57.5, 17.1), reference_price_usd=PRICE_NOT_FOUND, max_voltage_v=14 * LI_ION_MAX_CELL_V,
-                max_current_a=200.0, batt_monitor=BATT_MONITOR_DRONECAN, interface="dronecan"),
+                min_voltage_v=4 * RATED_MIN_CELL_V, max_current_a=200.0, batt_monitor=BATT_MONITOR_DRONECAN,
+                interface="dronecan"),
 )
 
 # The power-monitor interfaces each flight controller reads (final review I2, ruling F-2; pages read 2026-12-02):

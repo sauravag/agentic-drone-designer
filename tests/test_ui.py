@@ -382,7 +382,7 @@ def _form_app_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, req: Operati
     from src.agent import explorer, nodes
     from src.ui import agent_service
 
-    # No wall-clock budget (as tests/test_explorer.py): loaded, the 20 s budget cut the hybrid option (kit-fix Step 1)
+    # No wall-clock budget (as tests/test_explorer.py): under load the budget cut the hybrid option (kit-fix Step 1)
     monkeypatch.setattr(nodes, "explore_closure", partial(explorer.explore_closure, time_budget_s=math.inf))
     monkeypatch.setattr(agent_service, "llm_problem", lambda: None if llm is not None else NO_LLM_PROBLEM)
     monkeypatch.setattr(agent_service, "make_llm", lambda: llm)

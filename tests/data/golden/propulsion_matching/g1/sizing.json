@@ -60,6 +60,7 @@
    "mass_kg": 0.024,
    "max_current_a": 60.0,
    "max_voltage_v": 58.8,
+   "min_voltage_v": 6.6,
    "name": "Holybro PM06 V2-14S power module",
    "power_w": null,
    "reference_price_usd": "price not found",

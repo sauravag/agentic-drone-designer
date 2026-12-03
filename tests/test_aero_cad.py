@@ -263,12 +263,20 @@ def _synthetic_analyser(tmp_path: Path, np_offset_mac: float = 0.25):
     return analyse
 
 
+# Kit-fix ruling K-17 (Task 4 fix round 1): g3 now places its 20 kg booked payload, not the 28 kg catalogue class, at
+# the chin; the lighter nose leaves its synthetic search at a packing jump (SM 0.030 at wing station 0.425, 0.352 at
+# 0.431; with the class payload it balanced at 0.425, SM 0.095). Recorded, not forced (ledger: G3 is experimental).
+SYNTHETIC_UNBALANCED_CASES: frozenset[str] = frozenset({"g3"})
+G3_JUMP_STATIONS: tuple[float, float] = (0.40, 0.45)  # the search ends between these evaluated stations
+
+
 @pytest.mark.parametrize("case", ["g1", "g2", "g3"])
 def test_balancing_hits_static_margin_without_collisions(case: str, kit_designs: dict, tmp_path: Path) -> None:
     sizing, bom = kit_designs[case]
     design = build.balance_design(sizing, bom, _synthetic_analyser(tmp_path))
     result = design.packing
-    assert TAILED_BAND.minimum <= result.static_margin <= TAILED_BAND.maximum
+    in_band = TAILED_BAND.minimum <= result.static_margin <= TAILED_BAND.maximum
+    assert in_band != (case in SYNTHETIC_UNBALANCED_CASES), result.static_margin
     assert result.collision_count == 0
     names = {c.name for c in result.components}
     assert {"payload", "battery", "cruise_motor"} <= names
@@ -391,7 +399,10 @@ def test_open_oml_surface_is_rejected(designs: dict, tmp_path: Path) -> None:
 def test_search_does_not_extrapolate_across_a_packing_jump(designs: dict, tmp_path: Path) -> None:
     sizing, bom = designs["g3"]  # battery flips fore/aft of the tank as the wing moves
     design = build.balance_design(sizing, bom, _synthetic_analyser(tmp_path))
-    assert design.packing.is_balanced
+    # K-17 (see SYNTHETIC_UNBALANCED_CASES): the jump now straddles the band; the search brackets it instead of
+    # extrapolating past it, stays within its budget and reports the design unbalanced
+    assert not design.packing.is_balanced
+    assert G3_JUMP_STATIONS[0] < design.layout.wing_station < G3_JUMP_STATIONS[1]
     assert design.total_iterations <= build.MAX_BALANCE_ITERATIONS
 
 def test_fuel_tank_centroid_sits_on_neutral_point(designs: dict, tmp_path: Path) -> None:

@@ -234,6 +234,9 @@ INTERFACE_BY_BATT_MONITOR: Final[dict[int, PowerInterface]] = {4: "analog", 21: 
 
 class PowerModule(_CataloguePart):
     max_voltage_v: Voltage  # highest input voltage the module is rated for
+    # Lowest input voltage the module is rated for (ruling K-21, sourced); None when no source states it (then no
+    # lower bound is applied) and in records saved before the field
+    min_voltage_v: Optional[Voltage] = None
     max_current_a: float = Field(..., gt=0, le=2_000.0)  # continuous, as shipped
     batt_monitor: int = Field(..., ge=0, le=100)  # BATT_MONITOR
     volt_mult: Optional[float] = Field(default=None, gt=0, le=1_000.0)  # BATT_VOLT_MULT (analog modules only)
@@ -282,6 +285,9 @@ class ComponentNeeds(BaseModel):
     payload_mass_kg: float = Field(..., gt=0)
     payload_sensor_type: Optional[SensorType] = None
     payload_power_w: Optional[float] = Field(default=None, ge=0)
+    # The power sizing booked for a Custom payload (its stated power, ruling K-17); None for a named model (booked at
+    # its datasheet row) and in needs built before it
+    payload_booked_power_w: Optional[float] = Field(default=None, ge=0)
     battery_chemistry: Optional[Literal["li_ion", "lipo"]] = None
     vtol_thrust_per_motor_n: Optional[float] = Field(default=None, gt=0)
     vtol_motor_count: int = Field(default=MIN_VTOL_ROTORS, ge=MIN_VTOL_ROTORS, le=8)
@@ -317,7 +323,10 @@ class SelectedBOM(BaseModel):
     cruise_motor: CruiseMotor
     cruise_propeller: Propeller
     battery: Battery
-    payload: Payload
+    payload: Payload  # the parts-list line: a named model's row, or the generic class a Custom payload is matched to
+    # The payload as sized and built (ruling K-17): a Custom payload's class envelope at the stated mass and power.
+    # None for a named model (booked at its row) and in bom.json written before it; `built_payload` resolves both.
+    payload_booked: Optional[Payload] = None
     cruise_esc: Optional[Esc] = None  # None only in bom.json written before propulsion matching
     vtol_motor: Optional[VtolMotor] = None
     vtol_propeller: Optional[Propeller] = None
@@ -334,6 +343,11 @@ class SelectedBOM(BaseModel):
     rc_receiver: Optional[RcReceiver] = None
     telemetry_link: Optional[TelemetryLink] = None
     avionics_notes: tuple[str, ...] = ()
+
+    @property
+    def built_payload(self) -> Payload:
+        """The payload the aircraft is built with (placed, wired and weighed): the booked part, else the line."""
+        return self.payload_booked or self.payload
 
     @model_validator(mode="after")
     def _consistent_vtol_set(self) -> "SelectedBOM":
@@ -355,7 +369,7 @@ class SelectedBOM(BaseModel):
     def total_hardware_mass_kg(self) -> float:
         single: float = sum(
             part.mass_kg
-            for part in (self.cruise_motor, self.cruise_propeller, self.cruise_esc, self.battery, self.payload,
+            for part in (self.cruise_motor, self.cruise_propeller, self.cruise_esc, self.battery, self.built_payload,
                          self.ice_generator, self.flight_controller, self.companion_computer, self.gps,
                          self.airspeed_sensor, self.power_module, self.rc_receiver, self.telemetry_link)
             if part is not None

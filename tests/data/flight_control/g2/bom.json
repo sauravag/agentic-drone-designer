@@ -52,6 +52,20 @@
     "vendor": null,
     "reference_price_usd": null
   },
+  "payload_booked": {
+    "supply_min_v": null,
+    "supply_max_v": null,
+    "id": 29,
+    "name": "Hyperspectral imager",
+    "mass_kg": 3.0,
+    "sensor_type": "hyperspectral",
+    "power_w": 30.0,
+    "length_m": 0.25,
+    "width_m": 0.15,
+    "height_m": 0.15,
+    "vendor": null,
+    "reference_price_usd": null
+  },
   "cruise_esc": {
     "id": 34,
     "name": "ESC 60A 12S",
@@ -152,6 +166,7 @@
     "height_m": 0.0171,
     "reference_price_usd": "price not found",
     "max_voltage_v": 58.800000000000004,
+    "min_voltage_v": 13.2,
     "max_current_a": 200.0,
     "batt_monitor": 8,
     "volt_mult": null,

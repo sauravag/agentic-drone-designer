@@ -189,6 +189,15 @@ def payload_part(db_path: Path, needs: ComponentNeeds) -> Payload:
     return spec
 
 
+def booked_payload_part(line: Payload, needs: ComponentNeeds) -> Optional[Payload]:
+    """The payload as sized (ruling K-17): a Custom payload's class envelope at the booked (stated) mass and power;
+    None for a named model, whose catalogue row is what sizing booked."""
+    if payload_spec(needs.payload_model) is not None:
+        return None
+    power: float = line.power_w if needs.payload_booked_power_w is None else needs.payload_booked_power_w
+    return line.model_copy(update={"mass_kg": needs.payload_mass_kg, "power_w": power})
+
+
 def avionics_parts(
     needs: ComponentNeeds, assumptions: DesignAssumptions
 ) -> tuple[FlightController, Optional[CompanionComputer]]:
@@ -281,12 +290,14 @@ def select_bom(
     battery, generator = _battery_and_generator(db_path, needs, assumptions)
     flight_controller, companion = avionics_parts(needs, assumptions)
     cruise_esc: Esc = part_by_name(db_path, "escs", str(needs.cruise_esc_name), Esc)
+    payload: Payload = payload_part(db_path, needs)
     return SelectedBOM(
         cruise_motor=part_by_name(db_path, "cruise_motors", str(needs.cruise_motor_name), CruiseMotor),
         cruise_propeller=part_by_name(db_path, "propellers", str(needs.cruise_propeller_name), Propeller),
         cruise_esc=cruise_esc,
         battery=battery,
-        payload=payload_part(db_path, needs),
+        payload=payload,
+        payload_booked=booked_payload_part(payload, needs),
         ice_generator=generator,
         flight_controller=flight_controller,
         companion_computer=companion,

@@ -214,7 +214,7 @@ def bom_rows(bom: SelectedBOM) -> list[dict[str, Any]]:
     parts: list[tuple[str, Any, int]] = [
         ("Cruise motor", bom.cruise_motor, 1), ("Cruise propeller", bom.cruise_propeller, 1),
         ("Cruise ESC", bom.cruise_esc, 1),
-        ("Battery", bom.battery, 1), ("Payload", bom.payload, 1),
+        ("Battery", bom.battery, 1), ("Payload", _payload_line(bom), 1),
         ("Generator", bom.ice_generator, 1),
         ("Lift motor", bom.vtol_motor, bom.vtol_motor_count), ("Lift propeller", bom.vtol_propeller, bom.vtol_motor_count),
         ("Lift ESC", bom.vtol_esc, bom.vtol_motor_count),
@@ -232,6 +232,14 @@ def bom_rows(bom: SelectedBOM) -> list[dict[str, Any]]:
     rows.append({"Part": "Total", "Item": "", "Qty": None, "Unit mass (kg)": None,
                  "Mass (kg)": round(bom.total_hardware_mass_kg, 3), "Power (W)": None, "Ref. price": ""})
     return rows
+
+
+def _payload_line(bom: SelectedBOM) -> Any:
+    """The payload row at the mass it is built with (ruling K-17): a Custom payload's stated mass, named after the
+    catalogue class whose envelope it takes (a size and power reference only)."""
+    if bom.payload_booked is None:
+        return bom.payload
+    return bom.payload_booked.model_copy(update={"name": f"Custom payload ({bom.payload.name} envelope)"})
 
 
 def _item_name(label: str, part: Any) -> str:

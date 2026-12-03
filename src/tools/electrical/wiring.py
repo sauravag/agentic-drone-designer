@@ -89,8 +89,8 @@ def routed_wiring(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout
     booking still carries the wiring)."""
     if sizing.avionics_set is None or sizing.propulsion_match is None or not placement.has_named_avionics(bom):
         return ()
-    return route_wiring(components, layout, sizing.propulsion_match, sizing.avionics_set, bom.payload.power_w,
-                        payload_supply=supply_of(bom.payload))
+    return route_wiring(components, layout, sizing.propulsion_match, sizing.avionics_set, bom.built_payload.power_w,
+                        payload_supply=supply_of(bom.built_payload))
 
 
 def wiring_mass_items(runs: Sequence[WireRun]) -> tuple[mp.MassItem, ...]:

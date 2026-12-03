@@ -38,7 +38,8 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 # 9: telemetry_links.has_serial_port (Task 6 fix round 1: the DTC BluSDR-6 has no serial port).
 # 10: supply_min_v/supply_max_v on telemetry_links and payloads (ruling F-1), power_modules.interface (ruling F-2).
 # 11: SIYI UniPod NV10 mass 0.628 -> 0.498 kg (vendor page, 2026-12-02).
-CATALOG_VERSION: Final[int] = 11
+# 12: power_modules.min_voltage_v (ruling K-21). MERGE NOTE: master's cost branch also used 11; renumber on merge.
+CATALOG_VERSION: Final[int] = 12
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,

@@ -147,7 +147,7 @@ def test_a_pack_over_the_battery_part_limit_is_a_readable_refusal(tmp_path: Path
 G1_MATCHED_CELL: str = "Li-ion 18650 high-drain 2.5Ah"
 
 
-def test_lightest_pack_at_g2_vtail_sized_energy_is_18650_energy_12s16p() -> None:
+def test_lightest_energy_limited_pack_in_the_4680_class_at_2382_wh_is_18650_energy_12s16p() -> None:
     cell, pack = lightest_pack(class_cells("Li-ion 4680 22Ah"), 12, 2382 * WH_TO_J, 1.0, DEFAULT_ASSUMPTIONS)
     assert pack.name == "Li-ion 18650 energy 3.5Ah 12S16P"
     assert cell.name == "Li-ion 18650 energy 3.5Ah"

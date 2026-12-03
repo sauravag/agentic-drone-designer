@@ -68,7 +68,8 @@ def overlap_volume_m3(a: bd.Shape, b: bd.Shape) -> float:
 
 
 def payload(bom: SelectedBOM, layout: AircraftLayout) -> PlacedComponent:
-    p = bom.payload
+    """The chin payload at the booked mass (ruling K-17), in its catalogue envelope."""
+    p = bom.built_payload
     x: float = NOSE_BAY_START_FRACTION * layout.fuselage_length_m + p.length_m / 2
     z: float = -layout.fuselage_diameter_m / 2 + p.height_m / 2  # chin turret: flush with the belly
     return PlacedComponent("payload", "box", p.mass_kg, (p.length_m, p.width_m, p.height_m), (x, 0.0, z), False)

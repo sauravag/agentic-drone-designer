@@ -207,7 +207,7 @@ def test_electric_fixed_wing_bom(db_path: Path) -> None:
     assert bom.cruise_esc is not None and bom.cruise_esc.name == needs.cruise_esc_name
     assert (bom.battery.cell_name, bom.battery.series) == (needs.cell_name, 4)
     expected = (bom.cruise_motor.mass_kg + bom.cruise_propeller.mass_kg + bom.cruise_esc.mass_kg
-                + bom.battery.mass_kg + bom.payload.mass_kg + bom.flight_controller.mass_kg)
+                + bom.battery.mass_kg + bom.built_payload.mass_kg + bom.flight_controller.mass_kg)  # K-17: booked
     assert bom.total_hardware_mass_kg == pytest.approx(expected)
 
 

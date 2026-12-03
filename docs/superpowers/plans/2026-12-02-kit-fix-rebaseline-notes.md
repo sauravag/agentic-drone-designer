@@ -50,24 +50,24 @@ equals the BOM pack. Pods are D × L in mm. The as-built gap is as-built / sized
 | g3 | 292.950 -> **294.466** (G3) | LiPo pouch 1.3Ah 50C 49S35P -> LiPo pouch 5Ah 25C 49S9P (matched cell 1.3Ah 50C) | 52.104 -> 53.221; now 52.636 = 52.636 | 10 % fuel (hybrid) | 20.0 kg stated (BOM class 28 kg turret as reference) |
 | g1_vtail | 4.797 -> **5.044** (G1) | 4S 2212-966KV both; 18650 high-drain 2.5Ah 4S9P -> 18650 power 3.0Ah 4S8P | 1.618 -> 1.621; now 1.729 = 1.729 | 20.1 % -> 22.3 % | 1.0 kg stated |
 | g2_vtail | 26.701 -> **27.586** (G3) | 12S 5025-203KV; 4680 22Ah 12S3P -> 18650 power 3.0Ah 12S19P | 11.912 -> 14.257; now 12.313 = 12.313 | 33.2 % -> 20.2 % | 3.0 kg stated |
-| g1_hand | 6.854 -> **7.370** (G1) | 4S 2814-1009KV, 18650 power 3.0Ah 4S10P -> 3S 2814-1342KV, 18650 power 3.0Ah 3S13P (matched cell 18650 energy 3.5Ah) | 1.980 -> 2.161; now 2.107 = 2.107 | 26.7 % -> 20.5 % | 1.0 kg stated |
+| g1_hand | 6.854 -> **6.908** (G1) | 4S 2814-1009KV, 18650 power 3.0Ah 4S10P -> 3S 2814-1342KV, 18650 high-drain 2.5Ah 3S15P | 1.980 -> 2.161; now 2.026 = 2.026 | 26.7 % -> 21.7 % | 1.0 kg stated |
 | g1_epp_hand | 3.015 -> **3.547** (G1) | 4S 2212-966KV both; 18650 power 3.0Ah 4S4P both | 0.802 -> 0.865; now 0.865 = 0.865 | 25.7 % -> 23.1 % | Raptor 0.5 kg edited -> **0.64 kg datasheet** |
 
 | Design | Pod: sized -> built (before -> after) | As-built kg (gap), before -> after | Margin to 24.95 / 30 kg (sized; as built) | Kit before -> after | Pipeline / SITL after (roll, pitch: overshoot / settling; attempts) |
 |---|---|---|---|---|---|
-| g1 | 127×887 -> 166×887; now 128×893 -> 164×893 | 4.374 (+4.2 %) -> 4.340 (+1.5 %) | 20.67 / 25.72; 20.61 / 25.66 | built 0.873 kg -> **built 0.876 kg** | converged (it. 0); SITL pass 8.2 % / 2.92 s, 6.3 % / 2.20 s (1). Before: 8.4 % / 2.96 s |
-| g2 | 229×1604 -> 269×1604; now 230×1610 -> 267×1610 | 25.219 (+1.6 %) -> 25.065 (−0.2 %) | **−0.157** / 4.89; **−0.115** / 4.94 | no (anti-rotation pin 356 N) -> **no (Group 3: laser-cut covers Group 1–2 only)** | **converged** (was: not converged, as-built over the Group 2 line); SITL pass 10.7 % / 2.72 s, 8.5 % / 2.84 s (1) |
-| g3 | sized at defaults 522×3653 -> 523×3659; now 537×3760 at the last iteration, built 574×4111 | before: not recorded (last-iteration sizing 315.3); after: 331.73 (+3.8 % on the last iteration's 319.61) | n/a (Group 3, about 270 kg over) | no (Group 3) -> no (Group 3) | not converged after 1 critic iteration at L/D (VSPAERO 19.5 vs sizing 15.0, +30 %, the known T7-1 stop; was 2 iterations). The last iteration (tail_volume_h 0.4, reserve 0.15) sizes 319.61 kg on LiPo 1.3Ah 50C 50S32P. SM 0.136. No SITL either side |
-| g1_vtail | 132×921 -> 175×921 (electrical notes); now 135×943 -> 170×943 | not recorded -> 5.153 (+2.2 %) | 19.91 / 24.96; 19.80 / 24.85 | built -> **built 1.125 kg** | converged; SITL pass 8.7 % / 2.80 s, 7.7 % / 2.32 s (2 attempts, as before). Before: 8.8 % / 2.84 s (2) |
-| g2_vtail | 235×1644 -> 291×1644; now 237×1662 -> 278×1662 | 29.237 (+9.5 %) -> 27.553 (−0.1 %) | −2.636 / 2.41; −2.603 / 2.45 | no (Group 3) -> no (Group 3) | converged; SITL pass 9.7 % / 2.88 s, 7.8 % / 2.68 s (1). Before: 10.5 % / 2.92 s |
-| g1_hand | 151×1056 -> 192×1056 (electrical notes); now 153×1070 -> 192×1070 | not recorded -> 7.632 (+3.6 %) | 17.58 / 22.63; 17.32 / 22.37 | no (aileron reversal) -> no (aileron reversal 26.2 m/s, needs above 29.0 m/s) | converged; SITL pass 5.8 % / 2.36 s, 9.9 % / 2.64 s (1). Before: 6.0 % / 2.40 s |
+| g1 | 127×887 -> 166×887; now 128×893 -> 164×893 | 4.374 (+4.2 %) -> 4.129 (−3.5 %) | 20.67 / 25.72; 20.82 / 25.87 | built 0.873 kg -> **built 0.876 kg** | converged (it. 0); SITL pass 7.8 % / 2.84 s, 5.5 % / 2.16 s (1). Before: 8.4 % / 2.96 s |
+| g2 | 229×1604 -> 269×1604; now 230×1610 -> 267×1610 | 25.219 (+1.6 %) -> 25.070 (−0.1 %) | **−0.157** / 4.89; **−0.120** / 4.93 | no (anti-rotation pin 356 N) -> **no (Group 3: laser-cut covers Group 1–2 only)** | **converged** (was: not converged, as-built over the Group 2 line); SITL pass 10.7 % / 2.72 s, 8.6 % / 2.84 s (1) |
+| g3 | sized at defaults 522×3653 -> 523×3659; now 537×3760 at the last iteration, built 574×4111 | before: not recorded (last-iteration sizing 315.3); after: 323.35 (+1.2 % on the last iteration's 319.61) | n/a (Group 3, about 270 kg over) | no (Group 3) -> no (Group 3) | not converged after 1 critic iteration at L/D (VSPAERO 19.5 vs sizing 15.0, +30 %, the known T7-1 stop; was 2 iterations). The last iteration (tail_volume_h 0.4, reserve 0.15) sizes 319.61 kg on LiPo 1.3Ah 50C 50S32P. SM 0.136. No SITL either side |
+| g1_vtail | 132×921 -> 175×921 (electrical notes); now 135×943 -> 170×943 | not recorded -> 4.952 (−1.8 %) | 19.91 / 24.96; 20.00 / 25.05 | built -> **built 1.130 kg** | converged (SM 0.093); SITL pass 8.2 % / 2.76 s, 10.1 % / 2.64 s (2 attempts, as before). Before: 8.8 % / 2.84 s (2) |
+| g2_vtail | 235×1644 -> 291×1644; now 237×1662 -> 278×1662 | 29.237 (+9.5 %) -> 27.545 (−0.1 %) | −2.636 / 2.41; −2.595 / 2.46 | no (Group 3) -> no (Group 3) | converged; SITL pass 9.7 % / 2.88 s, 7.9 % / 2.64 s (1). Before: 10.5 % / 2.92 s |
+| g1_hand | 151×1056 -> 192×1056 (electrical notes); now 150×1047 -> 191×1047 | not recorded -> 6.932 (+0.4 %) | 18.04 / 23.09; 18.02 / 23.07 | no (aileron reversal) -> no (aileron reversal 27.4 m/s, needs above 29.0 m/s) | converged; SITL pass 5.8 % / 2.36 s, 8.3 % / 2.36 s (1). Before: 6.0 % / 2.40 s |
 | g1_epp_hand | 114×795 -> 153×795; now 120×839 -> 166×839 | 3.519 (+16.7 %) -> 4.047 (+14.1 %) | 21.40 / 26.45; 20.90 / 25.95 | built 1.513 kg -> **built 1.877 kg** | converged; SITL pass 6.9 % / 2.68 s, 9.1 % / 2.32 s (1). Before: 7.0 % / 2.76 s |
 
-Measured pack passes, from `SizingOutput.pack_passes` in the Docker runs: 1 on every design except g2_vtail (2). No
+Measured pack passes, from `SizingOutput.pack_passes` in the Docker runs: 1 on every design except g2_vtail and g1_hand (2). No
 pack cycle note appears on any reference. No design reached the pass cap.
 
 Hand-launched designs: both re-close. g1_hand and g1_epp_hand sit at the 8.33 m/s hand-launch stall cap (wing sized
-to it), with MTOW 7.37 and 3.55 kg against the 9.07 kg hand-launch ceiling (margins 1.70 and 5.52 kg).
+to it), with MTOW 6.91 and 3.55 kg against the 9.07 kg hand-launch ceiling (margins 2.16 and 5.52 kg).
 
 ### Why each design moved
 
@@ -82,7 +82,8 @@ to it), with MTOW 7.37 and 3.55 kg against the 9.07 kg hand-launch ceiling (marg
     rounded after.
 - **g2 (+0.289 kg, G2 -> G3).**
   - Pack: the booked 12S20P (10.801 kg) replaces the continuous 10.661 kg estimate. K3 re-picks it from the matched
-    21700 balanced cell's class: at the sized 2160 Wh, the 21700 balanced pack needs 12P, 11.66 kg.
+    21700 balanced cell's class: sizing needs 2156 Wh (peak 5006 W), which the booked pack's 2160 Wh covers; the
+    21700 balanced pack would need 12P, 11.66 kg.
   - Wiring estimate: 0.959 -> 1.034 kg (K-11).
   - Group: sized 25.107 kg is 0.157 kg over the Group 2 line. By the plan's constraint it reports Group 3 truthfully,
     and the kit gate refuses it for its group.
@@ -106,17 +107,16 @@ to it), with MTOW 7.37 and 3.55 kg against the 9.07 kg hand-launch ceiling (marg
   - Wiring estimate: 1.101 -> 1.373 kg (K-11).
   - As-built gap: closes from +9.5 % to −0.1 %. Master's BOM rebuilt the matched 4680 cell at sizing's energy (12S3P,
     14.257 kg). That was the spec §1 "battery cell choice" finding.
-- **g1_hand (+0.516 kg).**
+- **g1_hand (+0.054 kg).**
   - Matched set:
     - Master cycled between 3S 2814-1342KV and 4S 2814-1009KV, and the old rule took the heavier 4S set.
     - On the branch the matcher ranks each chemistry at its current-limited mass at the honoured 3C (K-13).
-    - With no warm start (K-9), the passes go 2S (pack-free pass) -> 3S. The 3S set repeats at 7.37 kg, so there is
-      no cycle.
-  - Pack: the matched 18650 energy 3.5Ah cell is re-picked within its class to 18650 power 3.0Ah 3S13P (2.107 kg).
-    At 3C the energy cell cannot carry the current.
-  - Power module: the 3S currents exceed every 60 A module, so the 140 g CSKY PMU replaces the 24 g PM06 (avionics
-    0.193 -> 0.308 kg; the same mechanism the electrical notes record for its earlier 3S match).
-  - Wiring estimate: 0.283 -> 0.325 kg.
+    - With no warm start (K-9), the passes settle on the 3S set, with no cycle.
+  - Pack: the booked 18650 high-drain 2.5Ah 3S15P (2.026 kg), in 2 pack passes.
+  - Power module (K-21, fix round 1): the 3S pack is below the CSKY's 4S-14S range, so it books the 24 g PM06
+    (2S-14S). At a11817f it booked the 140 g CSKY and sized to 7.370 kg. With the PM06, the lighter aircraft draws no
+    more than the PM06's 60 A, so no builder-sensor note appears.
+  - Wiring estimate: 0.283 -> 0.275 kg.
 - **g1_epp_hand (+0.531 kg).**
   - Payload: the Raptor is booked at its 0.64 kg datasheet mass (K1, user decision), +0.14 kg direct.
   - Pack: the rounded 4S4P (0.865 kg) replaces the continuous 0.802 kg.
@@ -136,14 +136,79 @@ to it), with MTOW 7.37 and 3.55 kg against the 9.07 kg hand-launch ceiling (marg
 2. **EPP blocks: booked 17.5 / 45 mm, built 17.5 / 40 mm.** Sizing books the nose block on its sized pod; the kit sizes
    it on the wider kit pod. Before, both sat at the 20 / 40 mm minimums. The build sheet carries the block note.
    `test_foam_checks` now pins both pairs instead of asserting that they are equal.
-3. **The CAD as-built mass places the BOM's generic payload class, not the booked Custom payload.**
-   - G1 places the LiDAR class at 1.2 kg against 1.0 booked. G3 places the 28 kg turret class against 20 kg booked.
-   - Master does the same. Part of every Custom design's as-built gap is this +0.2 / +8 kg.
-   - Ruling K-3 lists the presenters, avionics and report, not the packer. This is left for the controller, possibly
-     for Step 3's built-mass ledger.
-4. **g1_hand books the CSKY GaN PMU, labelled "4S-14S", on a 3S pack.** This is pre-existing: it is the same choice the
-   electrical notes record for g1_hand's earlier 3S match. It is flagged here for a module-voltage check, not changed.
-5. **g1's SITL roll settling is 2.92 s against the 3.0 s limit** (2.96 s on master). It passes, with 0.08 s of margin.
+3. **Fixed in fix round 1 (K-17).** The CAD as-built mass placed the BOM's generic payload class, not the booked Custom
+   payload (G1 1.2 against 1.0 kg; G3 28 against 20 kg; master did the same). See "Fix round 1" below.
+4. **Fixed in fix round 1 (K-21).** g1_hand booked the CSKY GaN PMU, rated 4S-14S, on a 3S pack.
+5. **g1's SITL roll settling** was 2.92 s against the 3.0 s limit at a11817f (2.96 s on master). After fix round 1 it
+   is 2.84 s.
+
+### Fix round 1 (2026-12-03): rulings K-17, K-20 and K-21
+
+The tables above show the values after this round. The deltas against the first re-baseline (a11817f) are below.
+
+**K-17: the aircraft is built with the booked payload.**
+- `SelectedBOM.payload` stays the parts-list line: a named model's row, or the generic class matched to a Custom
+  payload.
+- The new optional `SelectedBOM.payload_booked` is the class envelope at the stated mass and power, from the new
+  `ComponentNeeds.payload_booked_power_w`. `SelectedBOM.built_payload` resolves both, and a saved bom.json without the
+  field falls back to the line.
+- Placement (`placed.payload`, used by the packer, the kit gate and the GPS-mast bands), the routed payload feed
+  (`wiring.routed_wiring`) and `total_hardware_mass_kg` all read `built_payload`.
+- The parts-list row reads "Custom payload (<class> envelope)" at the built mass.
+- The pipeline's class note now says "the design is sized and built at the stated X kg"; it no longer says the
+  aircraft is heavier.
+- Sizing does not move, because it already booked the stated values. The as-built figures do:
+
+| Design | As-built kg (gap): a11817f -> now | Why |
+|---|---|---|
+| g1 | 4.340 (+1.5 %) -> 4.129 (−3.5 %) | LiDAR class 1.2 kg -> stated 1.0 kg; the routed payload feed carries the stated 15 W, not the class's 25 W |
+| g2 | 25.065 -> 25.070 | class 3.0 kg = stated 3.0 kg; only the feed's power changes |
+| g3 | 331.73 (+3.8 %) -> 323.35 (+1.2 %) | turret class 28 kg -> stated 20 kg |
+| g1_vtail | 5.153 (+2.2 %) -> 4.952 (−1.8 %), SM 0.111 -> 0.093 | as g1; the lighter nose moves the CG aft, still inside the band |
+| g2_vtail | 27.553 -> 27.545 | as g2 |
+| g1_epp_hand | unchanged | a named model: the line is already the datasheet row |
+
+- g1 and g1_vtail are now built below their sized MTOW, because sizing's structure and systems allowances are larger
+  than the parts placed. Step 3's as-built ledger is where that gap closes.
+- g3: on the real OML the pipeline still balances at the critic's second iteration (SM 0.136) and still stops at L/D.
+  On the host's synthetic OML the balance search now ends at a packing jump (SM 0.030 at wing station 0.425 and 0.352
+  at 0.431; with the 28 kg class it balanced at 0.425, SM 0.095). Three tests record this instead of forcing it:
+  `test_aero_cad`'s g3 balance case and its packing-jump test, and `test_wiring`'s balanced-g3 comparison.
+
+**K-21: power modules carry a sourced minimum input voltage.**
+- `PowerModule.min_voltage_v` is optional. None means unsourced, and then no lower bound applies. Pages read
+  2026-12-03:
+  - ARK PAB: "5.8V Minimum Input Voltage at 6A Out", so 5.8 V;
+  - PM06 V2-14S manual: "Input voltage: 2S-14S";
+  - CSKY page: "Voltage Input: 4S-14S (HV)".
+- A cell-count rating nS is read as n × 3.3 V (`RATED_MIN_CELL_V`, the lowest end-of-reserve loaded cell voltage the
+  tool books), so a pack of n or more cells passes.
+- `select_power_module` drops the modules rated above the pack's end-of-reserve loaded voltage before its three
+  branches run:
+  - the eligible branch;
+  - the HV branch, which keeps R2's note;
+  - the over-current branch, which keeps T3-8's note.
+- When no module is rated that low, the lightest readable module is booked with a builder-supplied sensing note
+  (`LOW_BUS_NOTE`). Pass 0 checks against a 6S Li-ion pack at its loaded voltage.
+- `CATALOG_VERSION` goes 11 -> 12. MERGE NOTE: master's cost branch also used 11; renumber on merge.
+- Only g1_hand moves (the other six size identically):
+  - 7.370 -> 6.908 kg, on 3S 18650 high-drain 2.5Ah 3S15P (2.026 kg, 2 pack passes);
+  - the CSKY (140 g, 4S-14S) gives way to the PM06 (24 g, 2S-14S);
+  - the lighter aircraft stays within the PM06's 60 A, so no sensor note appears;
+  - as-built 6.932 kg (+0.4 %); aileron reversal 27.4 m/s, so still no kit;
+  - SITL pass, roll 5.8 % / 2.36 s.
+
+**K-20:** the explorer budget goes from 20 s to 30 s (see "Tuned constants").
+
+**Review items:**
+- `test_foam_checks` carries a STEP 3 marker. Plan Task 13/14 restores the booked == built block equality; Task 17
+  checks it.
+- `test_packs`' stale g2_vtail test name is renamed.
+- The g2 "sized 2160 Wh" wording is corrected: sizing needs 2156 Wh, and the booked pack holds 2160 Wh.
+- `test_agent`'s over-group case is now its own test.
+
+New tests: `tests/test_built_payload.py` (K-17, 7 tests) and `tests/test_power_module_min_voltage.py` (K-21, 8
+tests). `test_database` (BOM total: `built_payload`) and `test_pipeline` (the class-note wording) are re-baselined.
 
 ### Test re-baselines (deliberate, this step)
 
@@ -174,4 +239,22 @@ to it), with MTOW 7.37 and 3.55 kg against the 9.07 kg hand-launch ceiling (marg
 
 ### Tuned constants (spec 6.8)
 
-`MAX_PACK_PASSES` is 12 (ruling K-12, Task 3). Task 4 tuned nothing.
+`MAX_PACK_PASSES` is 12 (ruling K-12, Task 3).
+
+`explorer.CLOSURE_BUDGET_S` goes from 20 to 30 s (ruling K-20, Task 4 fix round 1). The pack loop makes each sizing
+slower, and the explorer's wall-clock budget had started dropping levers:
+
+| Measurement (REQ_FAILED's closure search, host) | Master `1b5fc51` | Branch (pack loop) |
+|---|---|---|
+| Review, idle, 20 s budget: wall time | 18.2 s | 25.5 s |
+| Review: evaluations done | 21 of 21 | 18 of 21 (`liion_max_c_rate` cut: "not evaluated (time budget)") |
+| Review: mean / max per evaluation | 0.87 / 4.8 s | 1.42 / 9.9 s (about 1.6x / 2x) |
+| Task 4, idle: 20 s budget / no budget | - | 28.2 s / 36.4 s |
+| Fix round 1, idle, 30 s budget | - | 34.1 s, 8 options, none cut |
+
+- The deadline overruns because a probe in flight is not interrupted.
+- Under load (the Docker suite) the 20 s budget also cut the hybrid option. The UI tests now search without the clock
+  (6ff4aad), as `tests/test_explorer.py` does.
+- At 30 s an idle host evaluates every lever again. A heavily loaded machine can still cut the last ones; the
+  explorer reports each as "not evaluated (time budget)".
+- Cost: the explorer is slower.

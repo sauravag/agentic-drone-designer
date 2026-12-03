@@ -162,8 +162,8 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
 
 def payload_warnings(req: OperationalRequirements, bom: Optional[SelectedBOM]) -> tuple[str, ...]:
     """A named model is booked at its datasheet mass and power: say so when the designer's edit was ignored. A Custom
-    payload is booked as stated; the catalog class the parts list shows can be heavier or hungrier, so flag the gap
-    and an optimistic budget is never silent."""
+    payload is sized and built at its stated mass and power (ruling K-17); the catalog class the parts list shows is a
+    size and power reference only, so say when it differs."""
     if bom is None:
         return ()
     part, notes = bom.payload, []
@@ -174,12 +174,12 @@ def payload_warnings(req: OperationalRequirements, bom: Optional[SelectedBOM]) -
                          "ignored — choose Custom to size a different payload.")
         return tuple(notes)
     if part.power_w > req.payload_power_w * (1 + PAYLOAD_TOLERANCE):
-        notes.append(f"Catalog payload '{part.name}' draws {part.power_w:.0f} W but the sizing budgeted "
-                     f"{req.payload_power_w:.0f} W: endurance is optimistic. Set the payload power to "
-                     f"{part.power_w:.0f} W and re-run for a closed energy budget.")
+        notes.append(f"Catalog payload class '{part.name}' shown in the parts list draws {part.power_w:.0f} W; the "
+                     f"design is sized and wired for the stated {req.payload_power_w:.0f} W. If the real payload "
+                     "draws more, set its power and re-run.")
     if part.mass_kg > req.payload_mass_kg * (1 + PAYLOAD_TOLERANCE):
-        notes.append(f"Catalog payload '{part.name}' weighs {part.mass_kg:.2f} kg vs the {req.payload_mass_kg:.2f} kg "
-                     "requested; the sizing used the requested mass, so the as-built aircraft is heavier.")
+        notes.append(f"Catalog payload class '{part.name}' shown in the parts list is {part.mass_kg:.2f} kg; the "
+                     f"design is sized and built at the stated {req.payload_mass_kg:.2f} kg.")
     return tuple(notes)
 
 

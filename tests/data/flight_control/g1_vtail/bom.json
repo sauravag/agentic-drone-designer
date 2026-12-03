@@ -52,6 +52,20 @@
     "vendor": null,
     "reference_price_usd": null
   },
+  "payload_booked": {
+    "supply_min_v": null,
+    "supply_max_v": null,
+    "id": 24,
+    "name": "LiDAR mapping unit",
+    "mass_kg": 1.0,
+    "sensor_type": "lidar",
+    "power_w": 15.0,
+    "length_m": 0.15,
+    "width_m": 0.1,
+    "height_m": 0.1,
+    "vendor": null,
+    "reference_price_usd": null
+  },
   "cruise_esc": {
     "id": 17,
     "name": "ESC 40A 4S",
@@ -119,6 +133,7 @@
     "height_m": 0.005,
     "reference_price_usd": "price not found",
     "max_voltage_v": 58.800000000000004,
+    "min_voltage_v": 6.6,
     "max_current_a": 60.0,
     "batt_monitor": 4,
     "volt_mult": 18.182,

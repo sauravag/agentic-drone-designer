@@ -175,6 +175,9 @@ def test_each_gate_detects_its_failure() -> None:
     hybrid = sizing.model_copy(update={"propulsion_type": "series_hybrid", "energy_reserve_fraction": 0.10})
     failed = {g.name for g in critic.evaluate_gates(req, hybrid, bom, bad_aero, bad_cad) if not g.passed}
     assert failed == {"static_margin", "lift_to_drag", "collisions_and_group", "reserve"}
+
+
+def test_the_group_gate_fails_a_design_built_over_its_group() -> None:
     # Step 1 re-baseline (kit-fix spec §5.1): the g2 fixture now sizes to 25.107 kg (Group 3), so the over-the-group
     # case uses the Group 2 pre-matching record, as `_group_gate` below does
     req, sizing, bom, aero, cad = load_design("legacy_g2")

@@ -60,6 +60,7 @@
    "mass_kg": 0.14,
    "max_current_a": 200.0,
    "max_voltage_v": 58.8,
+   "min_voltage_v": 13.2,
    "name": "CSKY GaN DroneCAN PMU (4S-14S)",
    "power_w": null,
    "reference_price_usd": "price not found",
