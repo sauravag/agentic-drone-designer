@@ -235,7 +235,8 @@ tests). `test_database` (BOM total: `built_payload`) and `test_pipeline` (the cl
   | `test_ui` | the explorer searches without its 20 s wall-clock budget (in Docker, loaded, the budget cut the hybrid option) |
   | `test_avionics` | comment only (the data is regenerated) |
 - No tolerance was loosened, and no skip or xfail was added.
-- Gates: host 0 failed (2358 passed, 29 skipped); Docker 0 failed (2387 passed, 1 skipped).
+- Gates: host 0 failed (2358 passed, 29 skipped); Docker 0 failed (2387 passed, 1 skipped). After fix round 1: host
+  0 failed (2374 passed, 29 skipped); Docker 0 failed (2403 passed, 1 skipped).
 
 ### Tuned constants (spec 6.8)
 
