@@ -286,3 +286,31 @@ changes only cost figures.
 | g2 / g3 battery lead | 0 m -> half the pack length (0.186 / 0.280 m) | K-11: the node sits at the booked pack's forward face |
 | g3 lines not priced | 21 -> 22 (wiring 9 -> 10) | the battery lead now has length, which adds an unpriced 3/0 AWG wire line |
 | G1 worked example | $11,733.37 - $19,028.41, 4 not priced -> $11,617.54 - $18,996.80, 8 not priced | 2S16P 18650 pack (32 x 2.5 Ah cells, 2 comparables, widened); the 1713 KV motor, 60 A/8.4 V ESC and 60 A 2S BMS have no comparable inside their keys; 8/10 AWG wire, AS150, XT90 (no row). Changed lines hand-checked against data/prices CSVs |
+
+## Step 2 interim (2026-12-03): sourced belly-landing sink rate (ruling K-26, Task 5 fix round 1)
+
+`foam_impact.BELLY_SINK_MS` was 1.5 m/s with no source. It now equals `load_case_basis.LANDING_SINK_RATE_FLOOR_MS`,
+which is 2.1336 m/s: the 7 ft/s floor of 14 CFR 23.473(d), 1-1-11 edition (historical). The belly impact energy
+therefore rises by (2.1336 / 1.5)^2 = 2.02x. Goldens are not regenerated here; that waits for the Step 2 re-baseline.
+`PAD_STROKE_FRACTION` (0.5) is still unsourced and still in use: see the open item below.
+
+Host results that move (foam, EPP and belly tests). Each failing test is left failing until the re-baseline:
+
+| Test | Before -> after | Reason |
+|---|---|---|
+| test_foam_checks::test_constants_are_the_controllers_calls | BELLY_SINK_MS 1.5 -> 2.1336 | the constant itself (K-26) |
+| test_foam_checks::test_belly_pad_energy_check | 20 mm pad passed -> fails at 0.530 MPa vs 0.30 MPa (7.5 mm stroke) | 2.02x impact energy over the same crushed volume |
+| test_foam_checks::test_pad_thickness_steps_up_until_the_crushed_pad_touches_first | expected 20 mm -> 22.5 mm | the energy rule, not the crushed contact, now sets the pad |
+| test_foam_checks::test_epp_kits_run_the_foam_checks | booked pad / nose 17.5 / 45 mm -> 22.5 / 40 mm | thicker pad; the deeper pad line enlarges the nose block's frontal area, so a shorter nose passes |
+| test_foam_parts::test_block_note_when_the_built_blocks_differ_from_what_sizing_booked | booked "17.5 mm and 45 mm" -> "22.5 mm and 40 mm" | same as the row above (note text) |
+| test_foam_parts::test_packed_epp_kit_carries_the_foam_in_its_mass | kit built -> "No laser kit: C-1 cannot be split to fit the 600 x 400 mm bed clear of its holes and slots" | the heavier foam_blocks booking moves the sized design (pod 165.6 mm x 0.840 m), and the crutch rail C-1 no longer splits on the bed: a new refusal, reported per K5 |
+| test_foam_export::test_epp_estimates_match_the_model_constants | build-sheet text "1.5 m/s" -> "2.13 m/s" | the assumption line reads the constant |
+| test_epp_performance::test_g1_epp_hand_mtow_and_structure_masses_are_unchanged | g1_epp_hand MTOW 3.5467 -> 3.5632 kg (+16.5 g) | heavier foam blocks (pad 17.5 -> 22.5 mm) |
+| test_epp_performance::test_g1_epp_hand_wing_spar_tubes_are_unchanged | spar segment ends +6.7 mm (0.7025 -> 0.7092 m, ...) | the MTOW change resizes the spar stations |
+| test_epp_performance::test_g1_epp_hand_block_sizes_are_unchanged | pad 17.5 -> 22.5 mm | as above |
+
+Open item (escalated, not changed): `PAD_STROKE_FRACTION` (and `NOSE_STROKE_FRACTION`) are unsourced. The ARPRO
+datasheets give compressive stress at 25 / 50 / 75 % strain (ARPRO 5150 at 60 g/l: 340 / 475 / 1000 kPa, ISO 844),
+not a usable crush stroke. Setting the fraction to None would remove belly-pad sizing from sizing's foam_blocks mass
+and from the kit, and would change the crushed-pad clearance check and the build-sheet note. That is a wider change
+than this fix round, so it is left to a controller ruling.
