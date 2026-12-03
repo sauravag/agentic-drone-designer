@@ -36,8 +36,8 @@ from src.tools.fabrication.wing_stiffness import dbox_material_m2, dbox_web_x_m
 from src.tools.gear import GEAR_FRACTION, GearGeometry
 from tests.sizing_helpers import sizing_output_gear
 from tests.cad_helpers import _fitted_layout, hole_diameters, part_solid, tube_solid
-from tests.cad_helpers import _test_battery
-from tests.test_fabrication_fuselage import _assert_no_intersections, _real_components
+from tests.cad_helpers import _test_battery, real_components
+from tests.test_fabrication_fuselage import _assert_no_intersections
 
 SETTINGS = DEFAULT_FABRICATION
 MASS_REL = 1e-6
@@ -48,7 +48,7 @@ RIM_ALLOWANCE_M = 0.003  # a square-cut tube end may stop this far short so its 
 
 
 def _placed(kit_designs, case: str, layout):
-    return (*_real_components(kit_designs, case, layout), *components.vtol_motors(kit_designs[case][1], layout))
+    return (*real_components(kit_designs, case, layout), *components.vtol_motors(kit_designs[case][1], layout))
 
 
 def _build(kit_designs, inputs, case: str):
@@ -741,7 +741,7 @@ MATCHED_NO_KIT_REASONS: dict[str, str] = {
 def test_matched_reference_designs_build_no_kit_and_say_why(case, designs):
     sizing, bom = designs[case]
     layout = _fitted_layout(sizing, bom, with_propeller=sizing.airframe_layout != "pod_boom_tractor")
-    placed = (*_real_components(designs, case, layout), *components.vtol_motors(bom, layout))
+    placed = (*real_components(designs, case, layout), *components.vtol_motors(bom, layout))
     with pytest.raises(KitUnavailable, match=MATCHED_NO_KIT_REASONS[case]):
         build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, SETTINGS)
 
@@ -749,5 +749,5 @@ def test_matched_reference_designs_build_no_kit_and_say_why(case, designs):
 def test_g1_builds_its_kit_again(designs):
     sizing, bom = designs["g1"]
     layout = _fitted_layout(sizing, bom)
-    placed = (*_real_components(designs, "g1", layout), *components.vtol_motors(bom, layout))
+    placed = (*real_components(designs, "g1", layout), *components.vtol_motors(bom, layout))
     assert build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, SETTINGS).parts

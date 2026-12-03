@@ -328,3 +328,27 @@ than this fix round, so it is left to a controller ruling.
   that the sourced 2.1336 m/s belly sink books heavier foam blocks, the sized design moves, and the crutch rail C-1 no
   longer splits on the packer's pod. The foam-in-mass assertions are kept in `_assert_foam_in_mass` and will be
   restored at the Step 2 re-baseline (Task 12) if the packed kit builds again.
+
+### Step 2 interim: a lighter tail sizes a heavier light-pusher (ruling K-37, Task 6 fix round 3)
+
+The light-pusher test variant is `single_boom_vtail_pusher` flying 0.75 h. Under K-35 its tail spar takes the lightest passing stock, but the design sizes heavier:
+- MTOW: 3.2712 kg on an 18 mm wing root.
+- With the old OD-first tail order: 2.9744 kg on a 16 mm root.
+
+That is the same 4S / 10x7 propulsion set both times. The cause is path dependence in propulsion matching and the pack loop. It is not a Task 6 bug, and not the wing-root step itself. Traced per pass:
+
+| Step | OD-first tail order | Lightest-first tail order (K-35) |
+|---|---|---|
+| Pass 0 (unmatched) | 2.6513 kg | 2.6345 kg (17 g lighter, as expected) |
+| First match | 4S, 2212-966KV, 10x7 prop, 21700 4.2 Ah | **3S**, 2212-966KV, **10x8** prop, 18650 3.0 Ah |
+| Pack loop on that set | 4S3P 18650 power (0.649 kg), settles at 2.9744 kg | 3S4P, then 3S5P high-drain (0.676 kg), settles at 3.1503 kg |
+| Re-match | the same 4S set: done | 4S, 10x7, with the **18650 high-drain 2.5 Ah** cell (matched at 3.15 kg) |
+| Pack loop on 4S | n/a | 4S3P at 3.0336 kg, then **4S4P** high-drain (0.721 kg), settles at 3.2712 kg |
+
+Mechanism:
+- The pack loop has more than one self-consistent fixed point for the same set: 4S3P at 2.97 kg and 4S4P at 3.27 kg.
+- The loop settles on the one its starting state reaches. It does not search for the lightest.
+- The lighter pass 0 crosses a matching threshold (3S/10x8 becomes the best set). The detour through 3S hands the second 4S pass a heavier cell and a heavier start, so it lands on 4S4P.
+- The 16 to 18 mm wing-root step (it happens near 3.1 kg; the root is picked by OD, K-36) then adds a further 35 g of spar.
+
+Carry to Task 8 (pod search characterisation) and Task 12 (re-baseline): the propulsion and pack loops should prefer the lightest self-consistent fixed point. The test variant now flies 0.6 h instead (2.965 kg, 16 mm root that seats).

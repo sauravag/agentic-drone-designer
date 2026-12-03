@@ -34,12 +34,11 @@ from src.tools.fabrication.build_kit import stiffened_spar_plan
 from src.tools.fabrication.wing_parts import (MIN_RIB_SPACING_M, RIB_CLAMP_MARGIN_M, RibKeepOut, _servo_bay_y,
                                               clear_rib_stations, panel_rib_stations, socket_axis_m,
                                               wing_rib_stations, wing_ribs)
-from tests.cad_helpers import hole_centre, hole_diameters, part_solid, ribs_by_label
+from tests.cad_helpers import hole_centre, hole_diameters, part_solid, real_components, ribs_by_label
 from tests.test_fabrication_fuselage import (
     _assert_no_intersections,
     _boom_solid,
     _pin_rods,
-    _real_components,
     _rod,
     _socket_tubes,
 )
@@ -151,13 +150,13 @@ def test_split_crutch_stays_clear_of_every_fuselage_part(case, kit_designs, requ
     """Both crutches exceed the 590 mm usable bed; g1's joint is hemmed in by the battery opening and a former slot,
     so its doubler gets the shorter lap."""
     layout, _, spar, settings = request.getfixturevalue(f"{case}_kit_inputs")
-    parts = fuselage_parts(layout, spar, _real_components(kit_designs, case, layout), settings, loads=NO_PLATE_LOADS)
+    parts = fuselage_parts(layout, spar, real_components(kit_designs, case, layout), settings, loads=NO_PLATE_LOADS)
     crutch = ribs_by_label(parts)["C-1"]
     split = split_to_bed(crutch, settings)
     assert len(_pieces(split)) >= 2
     assert sum(p.area_m2 for p in _pieces(split)) == pytest.approx(crutch.area_m2, abs=1e-9)
     others = [p for p in parts if p.label != "C-1"]
-    placed = _real_components(kit_designs, case, layout)
+    placed = real_components(kit_designs, case, layout)
     trays = component_plates(placed, layout, settings, spar)
     extras = _socket_tubes(layout, spar) + _pin_rods(layout, spar, parts, settings) + [_boom_solid(layout, settings)]
     extras += [(c.name, c.solid()) for c in placed]
@@ -202,7 +201,7 @@ def _avionics(layout) -> PlacedComponent:
 
 def test_one_tray_per_internal_component_directly_under_it(g1_kit_inputs, kit_designs):
     layout, _, _, settings = g1_kit_inputs
-    placed = (*_real_components(kit_designs, "g1", layout), _avionics(layout))
+    placed = (*real_components(kit_designs, "g1", layout), _avionics(layout))
     trays = ribs_by_label(component_plates(placed, layout, settings))
     internal = [c for c in placed if c.is_internal]
     assert sorted(trays) == sorted(f"P-{c.name}" for c in internal)
@@ -221,7 +220,7 @@ def test_one_tray_per_internal_component_directly_under_it(g1_kit_inputs, kit_de
 @pytest.mark.parametrize("case", ["g1", "g2"])
 def test_trays_intersect_no_fuselage_part_tube_or_component(case, kit_designs, request):
     layout, _, spar, settings = request.getfixturevalue(f"{case}_kit_inputs")
-    placed = (*_real_components(kit_designs, case, layout), _avionics(layout))
+    placed = (*real_components(kit_designs, case, layout), _avionics(layout))
     parts = fuselage_parts(layout, spar, placed, settings, loads=NO_PLATE_LOADS)
     trays = component_plates(placed, layout, settings, spar)
     extras = _socket_tubes(layout, spar) + _pin_rods(layout, spar, parts, settings) + [_boom_solid(layout, settings)]
@@ -235,13 +234,13 @@ def test_tray_thicker_than_half_the_gap_is_unavailable(g1_kit_inputs, kit_design
     layout, _, _, settings = g1_kit_inputs
     thick = [s.model_copy(update={"thickness_m": 0.006}) for s in settings.sheets]
     with pytest.raises(KitUnavailable, match="P-battery"):
-        component_plates(_real_components(kit_designs, "g1", layout), layout,
+        component_plates(real_components(kit_designs, "g1", layout), layout,
                          settings.model_copy(update={"sheets": tuple(thick)}))
 
 
 def test_tray_hitting_another_component_is_unavailable(g1_kit_inputs, kit_designs):
     layout, _, _, settings = g1_kit_inputs
-    battery = _real_components(kit_designs, "g1", layout)[2]
+    battery = real_components(kit_designs, "g1", layout)[2]
     below = PlacedComponent("gps", "box", 0.05, (0.03, 0.03, 0.02),
                             (battery.center_m[0], 0.0, battery.center_m[2] - battery.size_m[2] / 2 - 0.011))
     with pytest.raises(KitUnavailable, match="P-battery.*gps"):
@@ -271,7 +270,7 @@ def _assert_motor_pattern(plate: KitPart) -> None:
 
 def test_cruise_motor_plate_is_glued_to_the_firewall_front(g1_kit_inputs, kit_designs):
     layout, _, spar, settings = g1_kit_inputs
-    placed = _real_components(kit_designs, "g1", layout)
+    placed = real_components(kit_designs, "g1", layout)
     motor = next(c for c in placed if c.name == "cruise_motor")
     (plate,) = cruise_motor_plate(placed, layout, settings)
     assert plate.label == "MP-C" and plate.family == "plate"

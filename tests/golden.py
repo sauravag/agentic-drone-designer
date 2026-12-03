@@ -148,7 +148,7 @@ def _kit_text(case: str) -> str:
     from src.tools.fabrication.tubes import KitUnavailable
     from src.schemas.fabrication import DEFAULT_FABRICATION
     from tests.cad_helpers import _fitted_layout
-    from tests.test_fabrication_fuselage import _real_components
+    from tests.cad_helpers import real_components
     from src.tools.aero_cad.airfoil_geometry import load_airfoil
 
     req = {**CASES, **KIT_VARIANTS}[case]
@@ -156,7 +156,7 @@ def _kit_text(case: str) -> str:
     with tempfile.TemporaryDirectory() as tmp:
         bom = select_bom(seed_database(Path(tmp) / "cots_catalog.db"), component_needs(sizing, req))
     layout = _fitted_layout(sizing, bom)
-    placed = (*_real_components({case: (sizing, bom)}, case, layout), *components.vtol_motors(bom, layout))
+    placed = (*real_components({case: (sizing, bom)}, case, layout), *components.vtol_motors(bom, layout))
     try:
         kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, DEFAULT_FABRICATION)
     except KitUnavailable as exc:  # the design builds no kit: the readable reason is the snapshot
