@@ -1,7 +1,7 @@
 """Ruling K-38 (re-scoped): every design is matched at its own MTOW.
 
 A design is self-consistent when its pack repeats, its re-match keeps the set and the cell, and the operating points it
-was sized with come from a match made at that MTOW (within the sizing tolerance, `mission_solver.MTOW_REL_TOL`). The
+was sized with come from a match made at that MTOW (within `propulsion_loop.OPERATING_POINT_REL_TOL`, ruling K-39). The
 outer loop therefore no longer stops on a repeated set key alone: a re-match with another cell or other operating
 points re-sizes the design (kit-fix rebaseline notes, "K-38")."""
 
@@ -12,12 +12,13 @@ from typing import Optional
 import pytest
 
 from src.schemas.propulsion import PropulsionMatch
+from src.tools.propulsion.match_types import PropulsionMatchError
 from src.schemas.state import SizingOutput
 from src.tools.sizing import propulsion_loop as loop
 from src.tools.sizing.layouts import layout_spec
 from src.tools.sizing.mission_profile import seed_efficiencies
 from tests.cad_helpers import epp_requirements
-from tests.reference_designs import G1_HAND_LAUNCH
+from tests.reference_designs import G1_HAND_LAUNCH, G3_HYBRID_VTOL
 from tests.test_propulsion_loop import _match, _sequence_matcher
 
 SEED = seed_efficiencies(layout_spec("pod_boom_tractor"), 0.95)
@@ -29,6 +30,8 @@ STALE_MTOW_KG = 2.9744
 LIGHTEST_FIRST_MTOW_KG = 3.2712
 OD_FIRST_MTOW_KG = 3.2938
 MTOW_ABS_KG = 1e-4
+# K-39: g3's matched passes (a climb through four sets, then its record settling at its own mass), measured.
+G3_MATCHED_PASSES = 8
 
 
 def _with_current(match: PropulsionMatch, current_a: float) -> PropulsionMatch:
@@ -81,9 +84,9 @@ def test_a_repeated_set_with_other_operating_points_is_resized_with_the_rematch(
 
 def test_operating_points_within_the_tolerance_are_the_same_record() -> None:
     a = _match("A", 0.3)
-    a_noise = _with_current(a, 8.0 * (1.0 + 1e-12))
+    a_noise = _with_current(a, 8.0 * (1.0 + loop.OPERATING_POINT_REL_TOL / 10.0))
 
-    result, calls = _run([a, a_noise], {None: 4.0, 8.0: 4.2}, rel_tol=1e-9)
+    result, calls = _run([a, a_noise], {None: 4.0, 8.0: 4.2}, rel_tol=loop.OPERATING_POINT_REL_TOL)
 
     assert calls == [None, a] and result.match == a
 
@@ -101,6 +104,15 @@ def test_a_cycle_of_records_of_one_set_is_resolved_by_k10() -> None:
     assert any("matched at a mass at least" in note for note in result.match.notes)
 
 
+def test_points_still_moving_at_the_cap_name_the_record_not_the_sets() -> None:
+    drifting = [_with_current(_match("A", 0.3), 8.0 + i) for i in range(loop.MAX_PROPULSION_PASSES + 1)]
+    mtow_by_current = {None: 4.0, **{8.0 + i: 4.0 + i / 100 for i in range(len(drifting))}}
+
+    with pytest.raises(PropulsionMatchError, match="operating points were still moving") as raised:
+        _run(drifting, mtow_by_current)
+    assert "sets tried" not in str(raised.value)
+
+
 # ------------------------------------------------------------------ real sizing
 
 
@@ -110,6 +122,7 @@ class _Converged:
     record: PropulsionMatch
     rematch: PropulsionMatch
     repick: object
+    passes: int
 
 
 def _converged(req) -> _Converged:
@@ -131,7 +144,7 @@ def _converged(req) -> _Converged:
     result = captured["result"]
     evaluation = result.evaluation
     return _Converged(evaluation, result.match, match_propulsion(captured["context_for"](evaluation)),
-                      ms._pick_pack(evaluation))
+                      ms._pick_pack(evaluation), result.passes)
 
 
 def _close(a: float, b: float, rel_tol: float) -> bool:
@@ -141,16 +154,20 @@ def _close(a: float, b: float, rel_tol: float) -> bool:
 @pytest.mark.parametrize("req", [epp_requirements("single_boom_vtail_pusher", endurance_hours=STALE_ENDURANCE_H),
                                  G1_HAND_LAUNCH], ids=["light_pusher_0.75h", "g1_hand"])
 def test_the_final_design_is_matched_at_its_own_mass(req) -> None:
-    from src.tools.sizing.mission_solver import MTOW_REL_TOL  # noqa: PLC0415
-
     done = _converged(req)
 
     assert done.repick.name == done.evaluation.design.pack.name  # the pack repeats
     assert (done.rematch.set_key, done.rematch.cell_name) == (done.record.set_key, done.record.cell_name)
     assert len(done.rematch.operating_points) == len(done.record.operating_points)
     for again, sized in zip(done.rematch.operating_points, done.record.operating_points):
-        assert _close(again.current_a, sized.current_a, MTOW_REL_TOL)
-        assert _close(again.electrical_power_w, sized.electrical_power_w, MTOW_REL_TOL)
+        assert _close(again.current_a, sized.current_a, loop.OPERATING_POINT_REL_TOL)
+        assert _close(again.electrical_power_w, sized.electrical_power_w, loop.OPERATING_POINT_REL_TOL)
+
+
+def test_g3_settles_in_its_measured_matched_passes() -> None:
+    done = _converged(G3_HYBRID_VTOL)
+
+    assert done.passes == G3_MATCHED_PASSES < loop.MAX_PROPULSION_PASSES
 
 
 def _light_pusher(od_first: bool) -> SizingOutput:

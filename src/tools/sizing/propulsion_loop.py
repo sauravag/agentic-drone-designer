@@ -36,11 +36,17 @@ from src.units import G0
 
 logger: logging.Logger = logging.getLogger(__name__)
 
-# Raised from 6 under spec 6.8 (tuned for closure): G3 needs 6-8 passes to settle, the other references 2-3.
+# Raised from 6 under spec 6.8 (tuned for closure). Ruling K-38 (matched at own MTOW): g3 settles in 8 matched passes
+# (a climb through four sets, then the record settling at its own mass), g2_vtail and g1_hand in 4, the others 1-2
+# (tests/test_matched_at_own_mass.py pins g3's count, so headroom erosion is caught).
 MAX_PROPULSION_PASSES: Final[int] = 12
 # Largest cruise propeller the layout's clearance allows, as a multiple of the sized fuselage diameter (controller's
 # call D3; tunable per spec 6.8). The matched diameter then drives the gear, pusher gap and clearance checks.
 PROP_MAX_TO_FUSELAGE_DIAMETER_RATIO: Final[float] = 3.0
+# Ruling K-38/K-39: a re-match is the record a design was sized with when every operating-point float agrees within
+# this relative tolerance. Basis: measured dMTOW/MTOW ~ 1.6e-3 x the relative change in the points (K-38 review,
+# g3/g2_vtail/g1_hand), so 1e-6 moves the MTOW by ~1.6e-9, about mission_solver.MTOW_REL_TOL on mass.
+OPERATING_POINT_REL_TOL: Final[float] = 1e-6
 HOVER_POINT: Final[str] = "Hover"
 HOVER_PEAK_POINT: Final[str] = "Hover_Peak"
 HYBRID_BUFFER_CHEMISTRY: Final[str] = "lipo"  # the hybrid buffer needs LiPo discharge rates
@@ -264,7 +270,8 @@ def _resolve_cycle(found: PropulsionMatch, history: tuple[PropulsionMatch, ...],
 def size_with_matching(size_pass: Callable[[PropulsionEfficiencies, Optional[PropulsionMatch]], E],
                        context_for: Callable[[E], MatchContext], seed: PropulsionEfficiencies,
                        match: Callable[[MatchContext], PropulsionMatch] = match_propulsion,
-                       mtow_of: Optional[Callable[[E], float]] = None, rel_tol: float = 0.0) -> MatchedSizing[E]:
+                       mtow_of: Optional[Callable[[E], float]] = None,
+                       rel_tol: float = OPERATING_POINT_REL_TOL) -> MatchedSizing[E]:
     """Size, match, re-size with the record frozen, until the re-match repeats the record the design was sized with
     (ruling K-38: same set and cell, operating points within `rel_tol`). PropulsionMatchError when the matching finds
     no set, or when nothing settles within MAX_PROPULSION_PASSES matches. `mtow_of` enables the self-consistent cycle
@@ -291,6 +298,13 @@ def size_with_matching(size_pass: Callable[[PropulsionEfficiencies, Optional[Pro
         evaluation = size_pass(efficiencies_from(found, seed), found)
         history = (*history, found)
         visits = (*visits, _Visit(found, found_at, evaluation))
+    raise PropulsionMatchError(_unsettled(found, history))
+
+
+def _unsettled(found: PropulsionMatch, history: tuple[PropulsionMatch, ...]) -> str:
+    """The cap error: the record of one set whose operating points were still moving, or the sets tried."""
+    if history and found.set_key == history[-1].set_key:
+        return (f"the record of {_describe(found)} did not settle in {MAX_PROPULSION_PASSES} passes (the set repeated "
+                f"but its operating points were still moving)")
     tried: str = "; ".join(_describe(m) for m in (*history, found))
-    raise PropulsionMatchError(f"the propulsion set did not settle in {MAX_PROPULSION_PASSES} passes "
-                               f"(sets tried: {tried})")
+    return f"the propulsion set did not settle in {MAX_PROPULSION_PASSES} passes (sets tried: {tried})"

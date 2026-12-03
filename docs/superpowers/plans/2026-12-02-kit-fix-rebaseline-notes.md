@@ -442,3 +442,20 @@ All at b81e63c.
 | g2_vtail | 27.62 | 27.58 | none (Group 3) | converged, pass; 10 % / 2.88 s |
 | g1_hand | 6.93 | 6.95 | built | converged, pass; 6 % / 2.32 s |
 | g1_epp_hand | 3.56 | 4.08 | built | converged, pass; 7 % / 2.68 s |
+
+### K-38 fix round 1 (ruling K-39)
+
+**Operating-point tolerance**
+- A re-match now counts as the same record when every operating-point float agrees within `propulsion_loop.OPERATING_POINT_REL_TOL` = 1e-6. Before, the check reused the mass tolerance `MTOW_REL_TOL` = 1e-9.
+- Basis: dMTOW/MTOW ≈ 1.6e-3 × the relative change in the points, measured in the review. So 1e-6 is about MTOW_REL_TOL on mass.
+- g3 now settles in 8 matched passes instead of 9. The count is pinned in `test_matched_at_own_mass.test_g3_settles_in_its_measured_matched_passes`.
+- No reference MTOW moved at the stored precision. For example, g3 is still 298.145108 kg.
+- The only data change is float noise in g3's sizing golden: the 9th significant digit of powers, currents and efficiencies. It was regenerated with `scripts/regenerate_layout_golden.py`, on the host and then in Docker.
+
+**Explorer budget**
+- `CLOSURE_BUDGET_S` goes from 45 s to 55 s.
+- I re-measured REQ_FAILED's full closure search (`explore_closure`, no clock) three times on an idle host: 41.9, 41.5 and 41.4 s. Each run made 21 evaluations over 8 levers, and no lever was cut.
+- `MEASURED_FULL_SEARCH_S` is now 41.9 s, and 55 s is at least 1.3 × 41.9 s (ruling K-22).
+
+**Cap error**
+- When only the operating points are still moving at the pass cap, the error now names the record ("the set repeated but its operating points were still moving") instead of listing the same set again.
