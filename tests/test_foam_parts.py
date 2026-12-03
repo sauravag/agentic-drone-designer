@@ -62,7 +62,9 @@ def pusher(catalog: Path) -> EppCase:
 # widened kit pod), and its kit pod sizes a shorter nose block than sizing booked. The note tests that need sizing's
 # own pod to build a spar, and the kit's blocks to equal the booked ones, run on this lighter flight (2.97 kg, 16 mm
 # root spar), as the kit tests run on `tests.reference_designs.KIT_VARIANTS`. Not a reference mission.
-LIGHT_EPP_ENDURANCE_H = 0.75
+# K-35 lightest stock (Task 6 fix round 2): the lighter tail spar re-sizes the 0.75 h flight to 3.27 kg on an 18 mm
+# root its own pod cannot seat (51 mm < 54 mm), so the variant flies 0.6 h: 2.965 kg, 16 mm root, seated, no block note.
+LIGHT_EPP_ENDURANCE_H = 0.6
 
 
 @pytest.fixture(scope="module")

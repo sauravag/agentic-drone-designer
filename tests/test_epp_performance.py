@@ -31,27 +31,27 @@ FLOAT_NOISE_REL: Final[float] = 1e-9
 # (unsourced) to 2.1336 m/s (14 CFR 23.473(d) floor), so the pad steps up 17.5 -> 22.5 mm and the deeper pad line
 # lets a 40 mm nose pass (was 45 mm); the heavier foam_blocks (77.2 -> 85.3 g) moves MTOW 3.5467 -> 3.5632 kg and the
 # rest below (docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md, "Step 2 interim").
-# Task 6 (kit-fix, ruling K-31): the EPP tail spar picks from tubes and rods, and the 6 and 8 mm rods are now default
-# stock: the tail spar changes (tail 324.9 -> 339.9 g), MTOW 3.5632 -> 3.5872 kg, and the wing spar below moves with it.
-BASELINE_MTOW_KG: Final[float] = 3.587197867459321  # Task 6: 6/8 mm rods in the EPP tail spar stock
-BASELINE_BREAKDOWN_KG: Final[dict[str, float]] = {  # Task 6: 6/8 mm rods in the EPP tail spar stock
-    "wing": 0.7186253939285052, "tail": 0.3399110460222153, "foam_blocks": 0.08566777186027302,
-    "fuselage": 0.2403145357404509, "tail_boom": 0.05639246217821873,
+# Task 6 fix round 2 (ruling K-35): pickers take the lightest passing stock, so the new 6 and 8 mm rods no longer
+# displace the 8x6 mm tail tube (round 1 had MTOW 3.5872 kg on a 6 mm rod); every value is back to K-26's.
+BASELINE_MTOW_KG: Final[float] = 3.5631727408905123  # K-35 lightest stock
+BASELINE_BREAKDOWN_KG: Final[dict[str, float]] = {  # K-35 lightest stock
+    "wing": 0.71260128459932, "tail": 0.324862735104883, "foam_blocks": 0.08534745395191462,
+    "fuselage": 0.23922892220778855, "tail_boom": 0.0560664101874448,
 }
 # (OD, ID, y_start, y_end) of each wing spar member, the socket (OD, ID), and the spar's root torque, mass,
-# tip deflection and reversal speed (Task 6: all moved with the MTOW of the 6/8 mm rod tail spar)
+# tip deflection and reversal speed (K-35 lightest stock)
 BASELINE_SEGMENTS: Final[tuple[tuple[float, float, float, float], ...]] = (
-    (0.018, 0.016, 0.052081529503825046, 0.7189008482000185),
-    (0.016, 0.014, 0.7189008482000185, 0.9153625064236686),
-    (0.014, 0.012, 0.9153625064236686, 1.111824164647318),
-    (0.012, 0.010, 1.111824164647318, 1.3082858228709675),
-    (0.010, 0.008, 1.3082858228709675, 1.449812578125851),
+    (0.018, 0.016, 0.05196499757844322, 0.7091744685134801),
+    (0.016, 0.014, 0.7091744685134801, 0.9056361267371297),
+    (0.014, 0.012, 0.9056361267371297, 1.1020977849607791),
+    (0.012, 0.010, 1.1020977849607791, 1.2985594431844287),
+    (0.010, 0.008, 1.2985594431844287, 1.4449493882825815),
 )
 BASELINE_SOCKET: Final[tuple[float, float]] = (0.020, 0.018)
-BASELINE_ROOT_TORQUE_NM: Final[float] = 1.4032509300737865  # Task 6: 6/8 mm rods in the EPP tail spar stock
-BASELINE_SPAR_MASS_KG: Final[float] = 0.2420645791349266  # Task 6: 6/8 mm rods in the EPP tail spar stock
-BASELINE_TIP_DEFLECTION_M: Final[float] = 0.033854930000762305  # Task 6: 6/8 mm rods in the EPP tail spar stock
-BASELINE_REVERSAL_MS: Final[float] = 30.035042390145712  # Task 6: 6/8 mm rods in the EPP tail spar stock
+BASELINE_ROOT_TORQUE_NM: Final[float] = 1.3890788229337336  # K-35 lightest stock
+BASELINE_SPAR_MASS_KG: Final[float] = 0.24082006758904254  # K-35 lightest stock
+BASELINE_TIP_DEFLECTION_M: Final[float] = 0.03334569080573104  # K-35 lightest stock
+BASELINE_REVERSAL_MS: Final[float] = 30.15279370686009  # K-35 lightest stock
 BASELINE_PAD_M: Final[float] = 0.0225  # K-26 sourced belly sink
 BASELINE_NOSE_M: Final[float] = 0.040  # K-26 sourced belly sink
 # Timing guard: EPP sizing within this multiple of the built-up equivalent, plus a constant for machine jitter

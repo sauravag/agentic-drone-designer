@@ -21,7 +21,7 @@ Limitations:
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Callable, Final, Optional, Sequence
+from typing import TYPE_CHECKING, Callable, Final, Iterable, Optional, Sequence
 
 import numpy as np
 
@@ -322,11 +322,18 @@ def tail_surface_load_n(sizing: SizingOutput, area_m2: float, settings: Fabricat
     return flight_dynamic_pressure_pa(sizing, settings) * area_m2 * TAIL_CL_MAX
 
 
+def lightest_first(stock: Iterable[TubeStock]) -> list[TubeStock]:
+    """K-35: stock ranked by mass per length (section area), lightest first, ties to the smaller diameter. Pickers
+    take the first passing member in this order, so a heavier stock option that passes never changes the choice."""
+    return sorted(stock, key=lambda t: (t.area_m2, t.od_m))
+
+
 def smallest_passing(cases: tuple[LoadCase, ...], depth_m: float,
                      settings: FabricationSettings) -> Optional[TubeStock]:
-    """The smallest stock tube or rod (by OD, then lighter) no wider than `depth_m` that carries the load cases."""
+    """The lightest stock tube or rod (K-35; ties to the smaller OD) no wider than `depth_m` that carries the load
+    cases."""
     rods = tuple(TubeStock(od_m=r, id_m=0.0) for r in settings.rods_m)
-    stock = sorted((*settings.tubes, *rods), key=lambda t: (t.od_m, t.area_m2))
+    stock = lightest_first((*settings.tubes, *rods))
     return next((t for t in stock if t.od_m <= depth_m + FIT_EPS_M and _passes(t, cases, settings)), None)
 
 

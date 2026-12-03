@@ -13,6 +13,7 @@ from src.tools.aero_cad import components
 from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
 from src.tools.fabrication.kit import KitPart, TubePart
+from src.tools.fabrication.fuselage_parts import socket_axis_m
 from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
 from src.tools.fabrication.wing_parts import PIN_CHORD_FRACTION
 
@@ -39,6 +40,13 @@ def fitted_layout(sizing: SizingOutput, bom: SelectedBOM, with_propeller: bool =
     """The pod as the pipeline builds it (the kit-grown diameter) at the default test station: the public entry for
     tests that need the built pod."""
     return _fitted_layout(sizing, bom, with_propeller=with_propeller)
+
+
+def real_components(designs: dict, case: str, layout: AircraftLayout) -> tuple[PlacedComponent, ...]:
+    """The reference design's payload and cruise motor, and the test battery at the wing socket's station."""
+    bom = designs[case][1]
+    battery = _test_battery(layout).at_x(socket_axis_m(layout, 0.0)[0])
+    return components.payload(bom, layout), components.cruise_motor(bom, layout), battery
 
 
 def _synthetic_oml(layout: AircraftLayout, path: Path) -> Path:

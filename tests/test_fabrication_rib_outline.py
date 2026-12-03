@@ -3,7 +3,10 @@
 import build123d as bd
 import pytest
 
-from src.tools.fabrication.rib_outline import MIN_OUTLINE_EDGE_M, rect_face, without_slivers
+from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.tools.aero_cad.airfoil_geometry import load_airfoil
+from src.tools.fabrication.nesting import kerf_outline
+from src.tools.fabrication.rib_outline import MIN_OUTLINE_EDGE_M, notched_profile, rect_face, without_slivers
 
 SLIVER_M = 1e-5
 
@@ -47,12 +50,7 @@ G1_HAND_DBOX_SHEET_M = 0.003
 
 
 def test_the_le_notch_leaves_no_sliver_on_an_inset_rib():
-    # Arrange
-    from src.schemas.fabrication import DEFAULT_FABRICATION
-    from src.tools.aero_cad.airfoil_geometry import load_airfoil
-    from src.tools.fabrication.nesting import kerf_outline
-    from src.tools.fabrication.rib_outline import notched_profile
-    # Act
+    # Arrange / Act
     face = notched_profile(load_airfoil("mh32"), G1_HAND_WR03_CHORD_M, DEFAULT_FABRICATION,
                            inset_m=G1_HAND_DBOX_SHEET_M, inset_end_x_m=G1_HAND_WR03_WEB_X_M)
     # Assert: no edge below the sliver threshold, and the kerf offset succeeds

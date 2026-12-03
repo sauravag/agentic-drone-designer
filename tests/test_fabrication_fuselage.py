@@ -25,7 +25,7 @@ from src.tools.fabrication.rib_outline import rect_face
 from src.tools.fabrication.skin import min_skin_radius_m, profile_corners
 from src.tools.fabrication.tubes import MIN_WEB_M, NO_PLATE_LOADS, boom_tube
 from src.tools.fabrication.wing_parts import PIN_CHORD_FRACTION
-from tests.cad_helpers import _test_battery, hole_centre, hole_diameters, part_solid, ribs_by_label
+from tests.cad_helpers import _test_battery, hole_centre, hole_diameters, part_solid, real_components, ribs_by_label
 
 TOL_M = 1e-6
 COVER_M = 0.0015
@@ -285,10 +285,7 @@ def test_boom_mounts_closer_than_30mm_are_unavailable(g1_kit_inputs):
         fuselage_parts(dataclasses.replace(layout, tail_booms=(late,)), spar, (), settings, loads=NO_PLATE_LOADS)
 
 
-def _real_components(kit_designs, case: str, layout) -> tuple[PlacedComponent, ...]:
-    bom = kit_designs[case][1]
-    battery = _test_battery(layout).at_x(socket_axis_m(layout, 0.0)[0])
-    return components.payload(bom, layout), components.cruise_motor(bom, layout), battery
+_real_components = real_components  # the shared helper (tests.cad_helpers); other test modules import this name
 
 
 @pytest.mark.parametrize("case", ["g1", "g2"])

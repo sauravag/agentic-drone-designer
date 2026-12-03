@@ -453,12 +453,10 @@ def _vtail_placed(bom, layout) -> tuple:
             *components.vtol_motors(bom, layout))
 
 
-# The G2 V-tail (21.5 kg, heavier than its 19.9 kg tractor) fails two *wing* rules with today's stock: the R31
-# anti-rotation pin (300 N on the 5 mm rod with bosses) and, with a 6 mm rod, aileron reversal (34.5 vs 35.4 m/s with
-# the 1.5 mm D-box). Its V-tail parts are exercised with that wing stock added (6 mm rod, 3 mm D-box sheet). Task 6
-# (kit-fix) made the 6 mm rod default stock; the D-box stays a one-sheet 3 mm ladder so these parts are unchanged.
-G2_WING_STOCK = SETTINGS.model_copy(update={"dbox_sheet_thickness_m": (0.003,)})
-VTAIL_SETTINGS = {"g1": SETTINGS, "g2": G2_WING_STOCK}
+# Both V-tails build with the default stock. Before Task 6 (kit-fix) the heavier G2 V-tail (21.5 kg) failed two wing
+# rules (the R31 pin on a 5 mm rod; reversal with the 1.5 mm D-box) and was exercised with a 6 mm rod and a 3 mm sheet
+# added; the default 6 mm rod and the D-box ladder (it takes 2.5 mm) now cover both.
+VTAIL_SETTINGS = {"g1": SETTINGS, "g2": SETTINGS}
 
 
 def _vtail_layout(design, case: str):

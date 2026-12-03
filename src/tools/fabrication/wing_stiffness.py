@@ -275,10 +275,11 @@ def stiffen_spar(spar: SparPlan, check: Callable[[SparPlan, Optional[float]], Wi
         raise KitUnavailable(f"the wing spar is too flexible: {_failures(report)}")
     if report.passes:
         return replace(spar, stiffness=report, dbox_thickness_m=None)
-    for thickness_m in settings.dbox_sheet_thickness_m:
+    ladder = sorted(settings.dbox_sheet_thickness_m)  # thinnest first even for unvalidated (model_copy) settings
+    for thickness_m in ladder:
         report = check(spar, thickness_m)
         if report.passes:
             return replace(spar, stiffness=report, dbox_thickness_m=thickness_m)
-    thickest_m = settings.dbox_sheet_thickness_m[-1]
+    thickest_m = ladder[-1]
     raise KitUnavailable(f"the wing is too flexible even with the {thickest_m * 1e3:g} mm balsa D-box: "
                          f"{_failures(report)}")

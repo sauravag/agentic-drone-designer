@@ -307,7 +307,9 @@ class FabricationSettings(BaseModel):
     @field_validator("rods_m", mode="after")
     @classmethod
     def _rods_positive_and_unique(cls, v: tuple[float, ...]) -> tuple[float, ...]:
-        """D3: every rod diameter positive; no rod listed twice."""
+        """D3: every rod diameter finite and positive; no rod listed twice."""
+        if not all(math.isfinite(r) for r in v):
+            raise ValueError("rod diameters must be finite numbers")
         if any(r <= 0.0 for r in v):
             raise ValueError("rod diameters must be positive")
         seen: set[float] = set()
@@ -328,7 +330,9 @@ class FabricationSettings(BaseModel):
     @field_validator("dbox_sheet_thickness_m", mode="after")
     @classmethod
     def _dbox_ladder_positive_unique_sorted(cls, v: tuple[float, ...]) -> tuple[float, ...]:
-        """Every D-box sheet thickness positive and listed once; the ladder is tried thinnest first."""
+        """Every D-box sheet thickness finite, positive and listed once; the ladder is tried thinnest first."""
+        if not all(math.isfinite(t) for t in v):
+            raise ValueError("D-box sheet thicknesses must be finite numbers")
         if any(t <= 0.0 for t in v):
             raise ValueError("D-box sheet thicknesses must be positive")
         if len(set(v)) != len(v):

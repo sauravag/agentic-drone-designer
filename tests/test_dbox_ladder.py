@@ -1,5 +1,6 @@
 """Kit stock for heavier wings: 6 and 8 mm rods and the balsa D-box sheet ladder (kit-fix Task 6)."""
 
+import math
 from typing import Callable, Optional
 
 import pytest
@@ -13,8 +14,7 @@ from src.tools.fabrication.kit_export import build_sheet_text, export_kit
 from src.tools.fabrication.kit_mass import areal_density_kg_m2
 from src.tools.fabrication.tubes import KitUnavailable, SparPlan
 from src.tools.fabrication.wing_stiffness import WingStiffness, stiffen_spar
-from tests.cad_helpers import _fitted_layout
-from tests.test_fabrication_fuselage import _real_components
+from tests.cad_helpers import fitted_layout, real_components
 
 SPAR = SparPlan(segments=(), socket=None, joint_y_m=0.1, insertion_m=0.1, centre_moment_nm=0.0, pin=None)
 STIFF_DEFLECTION_M = 0.04
@@ -43,8 +43,8 @@ def passes_from(threshold_m: float, calls: Optional[list[Optional[float]]] = Non
 def build_matched_kit(designs: dict, case: str) -> Kit:
     """The kit of a matched-propulsion reference design (as `test_matched_reference_designs_build_no_kit...`)."""
     sizing, bom = designs[case]
-    layout = _fitted_layout(sizing, bom, with_propeller=sizing.airframe_layout != "pod_boom_tractor")
-    placed = (*_real_components(designs, case, layout), *components.vtol_motors(bom, layout))
+    layout = fitted_layout(sizing, bom, with_propeller=sizing.airframe_layout != "pod_boom_tractor")
+    placed = (*real_components(designs, case, layout), *components.vtol_motors(bom, layout))
     return build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, DEFAULT_FABRICATION)
 
 
@@ -68,6 +68,26 @@ def test_ladder_is_sorted_ascending():
 def test_ladder_rejects_non_positive_duplicate_or_empty(ladder: tuple[float, ...]):
     with pytest.raises(ValueError):
         FabricationSettings(dbox_sheet_thickness_m=ladder)
+
+
+@pytest.mark.parametrize("value", [math.nan, math.inf])
+def test_ladder_rejects_a_non_finite_sheet(value: float):
+    with pytest.raises(ValueError, match="finite"):
+        FabricationSettings(dbox_sheet_thickness_m=(0.002, value))
+
+
+@pytest.mark.parametrize("value", [math.nan, math.inf])
+def test_rods_reject_a_non_finite_diameter(value: float):
+    with pytest.raises(ValueError, match="finite"):
+        FabricationSettings(rods_m=(0.004, value))
+
+
+def test_stiffen_spar_tries_an_unsorted_ladder_thinnest_first():
+    calls: list[Optional[float]] = []
+    unsorted = DEFAULT_FABRICATION.model_copy(update={"dbox_sheet_thickness_m": (0.003, 0.0015, 0.0025)})  # unvalidated
+    with pytest.raises(KitUnavailable, match=r"even with the 3 mm balsa D-box"):
+        stiffen_spar(SPAR, passes_from(0.004, calls), unsorted)
+    assert calls == [None, 0.0015, 0.0025, 0.003]
 
 
 def test_saved_settings_round_trip_the_ladder():
@@ -116,7 +136,8 @@ def test_g1_hand_builds_with_a_ladder_dbox(designs):
 
 def test_build_sheet_names_the_dbox_thickness(designs):
     kit = build_matched_kit(designs, "g1_hand")
-    assert f"{kit.spar.dbox_thickness_m * 1e3:g} mm" in build_sheet_text(kit, DEFAULT_FABRICATION, {})
+    sheet = build_sheet_text(kit, DEFAULT_FABRICATION, {})
+    assert f"D-box sheet: {kit.spar.dbox_thickness_m * 1e3:g} mm balsa" in sheet
 
 
 def test_g1_hand_ladder_kit_nests_and_exports(designs, tmp_path):
