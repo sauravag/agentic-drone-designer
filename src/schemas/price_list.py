@@ -1,7 +1,7 @@
 """Price-list row models: one CSV row of `data/prices/<category>.csv`, validated field by field.
 
-No dependencies beyond pydantic and the standard library: must not import from `src.tools`. The loader that reads
-the files and adds file/line context is `src.tools.cost.price_list`.
+No dependencies beyond pydantic, the standard library and the leaf `src.schemas.assumptions`: must not import from
+`src.tools`. The loader that reads the files and adds file/line context is `src.tools.cost.price_list`.
 """
 
 import datetime as dt
@@ -11,6 +11,8 @@ from types import MappingProxyType
 from typing import Any, Final, Literal, Mapping, Optional, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
+
+from src.schemas.assumptions import Chemistry
 
 PriceUnit = Literal["each", "pair", "set", "m", "m2", "sheet", "block", "kit"]  # "set": a blade/prop set (propellers.csv)
 VatBasis = Literal["excl", "incl", "unknown"]  # whether the published price includes VAT (ruling C-3)
@@ -199,7 +201,7 @@ class PackAssemblyPriceRow(PriceRow):
 class PackPriceRow(PriceRow):
     """A complete FPV battery pack (`packs.csv`): the item_key is the FPV catalogue pack's name."""
 
-    chemistry: Optional[str] = None
+    chemistry: Optional[Chemistry] = None
     series: Optional[int] = None
     capacity_mah: Optional[float] = None
 

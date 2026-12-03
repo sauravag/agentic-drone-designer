@@ -1,20 +1,22 @@
 """The FPV catalogue (spec section 10.1): its own `fpv_*` tables beside the fixed-wing ones, never mixed into them.
 
-Rows come from the researched registries in `src.schemas.fpv_catalog`, take their display price text from
-`data/prices` (or PRICE_NOT_FOUND, never an invented figure) and are seeded by `seed_data.seed_database`. Every
+Rows come from the researched registries in `src.schemas.fpv_catalog`, take their display price text through the
+catalogue's one price path (`catalog_prices.priced_rows`: the price list, else PRICE_NOT_FOUND, never an invented
+figure) and are seeded by `seed_data.seed_database` with the shared table build (`sqlite_tables`). Every
 collection-valued field (sources, prop_sizes_in, power_levels_mw, ...) is stored as JSON text by one shared encoder,
 and loading validates each row again (`model_validate`), so a row edited on disk must still pass the source check.
 
 Table keys: every seeded table has an autoincrement `id` and a UNIQUE `name`. Builds, thrust-table rows and practice
 defaults are reference data held in code only (not seeded); their keys are the composite fields in
 CATALOG_KEY_FIELDS.
+
+Imports only schemas and leaf modules (no matcher, packs or seed_data), so seed_data imports it at module top.
 """
 
 import dataclasses
 import functools
 import json
 import sqlite3
-import types
 import typing
 from contextlib import closing
 from dataclasses import dataclass
@@ -23,7 +25,6 @@ from typing import Any, Final, Optional
 
 from pydantic import BaseModel
 
-from src.schemas.avionics_catalog import PRICE_NOT_FOUND
 from src.schemas.fpv_catalog.electronics import (FPV_ANTENNAS, FPV_CAMERAS, FPV_FLIGHT_CONTROLLERS, FPV_GOGGLES,
                                                  FPV_GPS_UNITS, FPV_RECEIVERS, FPV_VTXS)
 from src.schemas.fpv_catalog.escs import FPV_ESCS
@@ -35,8 +36,10 @@ from src.schemas.fpv_catalog.thrust_tables import FPV_THRUST_TABLES
 from src.schemas.fpv_components import (FpvAntenna, FpvCamera, FpvEsc, FpvFlightController, FpvGoggles, FpvGps,
                                         FpvMotor, FpvPack, FpvPropeller, FpvReceiver, FpvVtx)
 from src.schemas.fpv_references import CommercialBuild, CommercialFrame, PracticeDefault, ThrustTableRow
-from src.tools.cost.price_list import PriceList, catalogue_price_list, reference_text
-from src.tools.database.matcher import ComponentNotFoundError
+from src.tools.cost.price_list import PriceList, catalogue_price_list
+from src.tools.database.catalog_prices import priced_rows
+from src.tools.database.errors import ComponentNotFoundError
+from src.tools.database.sqlite_tables import rebuild_table, table_columns, unwrap_optional
 
 __all__ = ["CATALOG_KEY_FIELDS", "FPV_CATALOG_TABLES", "PRICED_FPV_TABLES", "FpvCatalog", "build_fpv_catalog",
            "encode_row", "fpv_catalog", "fpv_rows", "load_fpv_part", "price_fpv_catalog", "registered_fpv_catalog",
@@ -111,16 +114,11 @@ def registered_fpv_catalog() -> FpvCatalog:
         builds=COMMERCIAL_BUILDS, thrust_tables=FPV_THRUST_TABLES, practice=PRACTICE_DEFAULTS)
 
 
-def _price_text(name: str, prices: Optional[PriceList]) -> str:
-    found = reference_text(prices, name) if prices is not None else None
-    return found if found is not None else PRICE_NOT_FOUND
-
-
 def price_fpv_catalog(catalog: FpvCatalog, prices: Optional[PriceList]) -> FpvCatalog:
     """`catalog` with every priced row's `reference_price_usd` taken from `prices` (PRICE_NOT_FOUND without one)."""
-    priced = {attr: tuple(row.model_copy(update={"reference_price_usd": _price_text(row.name, prices)})
-                          for row in getattr(catalog, attr))
-              for attr in map(_attribute, PRICED_FPV_TABLES)}
+    priced = {_attribute(table): tuple(priced_rows(table, getattr(catalog, _attribute(table)), prices,
+                                                   PRICED_FPV_TABLES))
+              for table in PRICED_FPV_TABLES}
     return dataclasses.replace(catalog, **priced)
 
 
@@ -140,41 +138,10 @@ def fpv_rows(table: str) -> list:
     return list(getattr(fpv_catalog(), _attribute(table)))
 
 
-def _unwrap_optional(annotation: Any) -> Any:
-    """`Optional[X]` -> `X`; any other annotation unchanged."""
-    if typing.get_origin(annotation) in (typing.Union, types.UnionType):
-        args = [a for a in typing.get_args(annotation) if a is not type(None)]
-        return args[0] if len(args) == 1 else annotation
-    return annotation
-
-
 def _json_fields(model: type[BaseModel]) -> frozenset[str]:
     """The model's collection-valued fields, stored as JSON text."""
     return frozenset(name for name, info in model.model_fields.items()
-                     if typing.get_origin(_unwrap_optional(info.annotation)) in JSON_ORIGINS)
-
-
-def _sql_type(annotation: Any) -> str:
-    base = _unwrap_optional(annotation)
-    if base is float:
-        return "REAL"
-    if base in (int, bool):
-        return "INTEGER"
-    return "TEXT"  # str, Literal and the JSON-encoded collections
-
-
-def _columns(model: type[BaseModel]) -> list[str]:
-    return [name for name in model.model_fields if name != "id"]
-
-
-def _create_table_sql(table: str, model: type[BaseModel]) -> str:
-    columns = ["id INTEGER PRIMARY KEY AUTOINCREMENT"]
-    for name in _columns(model):
-        annotation = model.model_fields[name].annotation
-        nullable = _unwrap_optional(annotation) is not annotation
-        constraint = ("" if nullable else " NOT NULL") + (" UNIQUE" if name in NAME_KEY else "")
-        columns.append(f"{name} {_sql_type(annotation)}{constraint}")
-    return f"CREATE TABLE {table} ({', '.join(columns)})"
+                     if typing.get_origin(unwrap_optional(info.annotation)) in JSON_ORIGINS)
 
 
 def encode_row(row: BaseModel) -> tuple[Any, ...]:
@@ -182,7 +149,7 @@ def encode_row(row: BaseModel) -> tuple[Any, ...]:
     json_fields = _json_fields(type(row))
     dumped = row.model_dump(mode="json", include=set(json_fields))
     return tuple(json.dumps(dumped[name]) if name in json_fields else getattr(row, name)
-                 for name in _columns(type(row)))
+                 for name in table_columns(type(row)))
 
 
 def _decode_record(model: type[BaseModel], record: dict[str, Any]) -> dict[str, Any]:
@@ -194,15 +161,12 @@ def _decode_record(model: type[BaseModel], record: dict[str, Any]) -> dict[str, 
 def seed_fpv_tables(conn: sqlite3.Connection, catalog: FpvCatalog) -> None:
     """(Re)create every `fpv_*` table on `conn` and insert `catalog`'s rows (the caller owns the transaction)."""
     for table, model in FPV_CATALOG_TABLES.items():
-        columns = _columns(model)
-        conn.execute(f"DROP TABLE IF EXISTS {table}")  # table names come from FPV_CATALOG_TABLES only
-        conn.execute(_create_table_sql(table, model))
-        conn.executemany(f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})",
-                         [encode_row(row) for row in getattr(catalog, _attribute(table))])
+        rebuild_table(conn, table, model, getattr(catalog, _attribute(table)), encode=encode_row, unique=NAME_KEY)
 
 
 def load_fpv_part(db_path: Path, table: str, name: str) -> BaseModel:
-    """The part called `name` in an `fpv_*` table, validated again; ComponentNotFoundError when it is absent."""
+    """The part called `name` in an `fpv_*` table, validated again, its price text refreshed from the live price list
+    as `matcher.load_catalog` does; ComponentNotFoundError when it is absent."""
     _attribute(table)  # refuses a table that is not an FPV table before it reaches the SQL
     model = FPV_CATALOG_TABLES[table]
     if not db_path.is_file():
@@ -213,4 +177,6 @@ def load_fpv_part(db_path: Path, table: str, name: str) -> BaseModel:
         record = conn.execute(f"SELECT * FROM {table} WHERE name = ?", (name,)).fetchone()
     if record is None:
         raise ComponentNotFoundError(f"No part in {table} named {name!r}")
-    return model.model_validate(_decode_record(model, dict(record)))
+    part = model.model_validate(_decode_record(model, dict(record)))
+    (priced,) = priced_rows(table, [part], catalogue_price_list(), PRICED_FPV_TABLES)
+    return priced

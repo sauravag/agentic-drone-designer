@@ -40,6 +40,7 @@ from src.schemas.payload_catalog import payload_display_name, payload_spec
 from src.schemas.requirements import ARK_JETSON_PAB, CUBE_ORANGE_PLUS
 from src.tools.cost.price_list import bundle_reference_text, catalogue_price_list
 from src.tools.database.catalog_prices import priced_rows
+from src.tools.database.errors import ComponentNotFoundError  # re-exported: callers import it from here
 from src.tools.database.packs import PackLimitError, build_pack, bus_window_v
 from src.tools.database.seed_data import CATALOG_TABLES
 
@@ -80,11 +81,6 @@ def _stack_price(stack: str) -> str:
 ARKV6X_POWER_W: Final[float] = 5.0 * 0.5
 
 T = TypeVar("T", bound=BaseModel)
-
-
-class ComponentNotFoundError(LookupError):
-    """No catalog part satisfies the requirement."""
-
 
 def _require_positive(value: float, name: str) -> float:
     if not math.isfinite(value) or value <= 0:

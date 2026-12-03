@@ -9,6 +9,7 @@ from typing import Annotated, ClassVar, Final, Iterable, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from src.schemas.assumptions import Chemistry
 from src.schemas.fpv_requirements import PROP_SIZES_IN
 from src.schemas.price_list import HTTPS_PREFIX, require_not_future, require_url_prefix
 from src.tools.database.catalog_variants import MAX_CELL_V
@@ -25,7 +26,6 @@ MAX_BLADES: Final[int] = 4
 SIZE_CLASS_HALF_WIDTH_IN: Final[float] = 0.5
 
 StackMount = Literal["20x20", "25.5x25.5", "30.5x30.5"]
-FpvChemistry = Literal["lipo", "li_ion"]
 PositiveInt = Annotated[int, Field(gt=0)]
 
 FROZEN_STRICT: Final[ConfigDict] = ConfigDict(frozen=True, extra="forbid")
@@ -146,7 +146,7 @@ class FpvEsc(CellRangePart):
 
 
 class FpvPack(FpvPart):
-    chemistry: FpvChemistry
+    chemistry: Chemistry
     series: PositiveInt
     capacity_mah: float = Field(gt=0.0)
     continuous_c: float = Field(gt=0.0)
