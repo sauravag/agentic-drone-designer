@@ -51,13 +51,19 @@ LAYOUT_FIELDS: Final[tuple[str, ...]] = (
     "rotor_positions", "rotor_diameter_m", "airfoil", "wing_station")
 
 
+def _is_untracked_artifact(relative: Path) -> bool:
+    """Hidden files (`.DS_Store`) and `__pycache__` are never golden data."""
+    return any(part.startswith(".") or part == "__pycache__" for part in relative.parts)
+
+
 def golden_digest(roots: tuple[Path, ...] = FIXED_WING_GOLDEN_ROOTS) -> str:
     """sha256 over every file under `roots`, so any change to a stored golden moves it. Files are keyed by the
     root-qualified POSIX path (`<root name>/<relative path>`, e.g. `propulsion_matching/g1/sizing.json`): the two
     roots share relative names, so the root name keeps them apart and the sort order fixed."""
     entries = {
         f"{root.name}/{path.relative_to(root).as_posix()}": path
-        for root in roots for path in root.rglob("*") if path.is_file()}
+        for root in roots for path in root.rglob("*")
+        if path.is_file() and not _is_untracked_artifact(path.relative_to(root))}
     digest = hashlib.sha256()
     for key in sorted(entries):
         digest.update(key.encode() + b"\0" + entries[key].read_bytes() + b"\0")
