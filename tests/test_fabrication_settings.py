@@ -151,7 +151,8 @@ def test_margins_must_leave_a_usable_bed(margin: float) -> None:
 
 def test_stiffness_settings_defaults() -> None:
     s = FabricationSettings()
-    assert (s.carbon_shear_modulus_pa, s.balsa_shear_modulus_pa, s.dbox_sheet_thickness_m) == (5e9, 0.13e9, 0.0015)
+    assert (s.carbon_shear_modulus_pa, s.balsa_shear_modulus_pa) == (5e9, 0.13e9)
+    assert s.dbox_sheet_thickness_m == (0.0015, 0.002, 0.0025, 0.003)  # the D-box ladder (kit-fix Task 6)
 
 
 @pytest.mark.parametrize("field", ["carbon_shear_modulus_pa", "balsa_shear_modulus_pa", "dbox_sheet_thickness_m"])

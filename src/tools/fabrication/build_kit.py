@@ -511,8 +511,8 @@ def stiffened_spar_plan(sizing: SizingOutput, layout: AircraftLayout, airfoil: A
     if epp_kit.is_epp(sizing):  # foam wing: the shared spar sizing booked, never the D-box (spec 6.5)
         return epp_kit.epp_spar_plan(sizing, layout, settings)
 
-    def check(spar: SparPlan, with_dbox: bool) -> WingStiffness:
-        return wing_stiffness(spar, airfoil, with_dbox, sizing.mtow_kg, layout.wing.semi_span_m,
+    def check(spar: SparPlan, dbox_thickness_m: Optional[float]) -> WingStiffness:
+        return wing_stiffness(spar, airfoil, dbox_thickness_m, sizing.mtow_kg, layout.wing.semi_span_m,
                               layout.wing.chord_at, sizing.aspect_ratio, v_cruise_ms, settings)
 
     spar = stiffen_spar(kit_spar_plan(sizing, layout, airfoil, settings), check, settings)

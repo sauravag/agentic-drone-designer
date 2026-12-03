@@ -394,7 +394,8 @@ def test_dbox_covering_area_and_mass(kit_designs, g2_kit_inputs):
     # Assert: the area is the D-box material area (independently integrated in test_wing_stiffness)
     assert kit.spar.dbox and kit.dbox_area_m2 == pytest.approx(
         dbox_material_m2(kit.spar, airfoil, layout.wing.semi_span_m, layout.wing.chord_at, settings), rel=1e-9)
-    dbox_kg = kit.dbox_area_m2 * settings.dbox_sheet_thickness_m * 200.0
+    assert kit.spar.dbox_thickness_m in settings.dbox_sheet_thickness_m
+    dbox_kg = kit.dbox_area_m2 * kit.spar.dbox_thickness_m * 200.0
     assert by["dbox_wing"].mass_kg == pytest.approx(dbox_kg, rel=1e-9)
     structure = [by[p.label] for p in kit.parts] + [by[t.label] for t in kit.tubes] + [by[s.label] for s in kit.linear]
     glue_base = sum(i.mass_kg for i in structure) + dbox_kg  # glued wood; film and fuselage cover are not
@@ -422,7 +423,7 @@ def test_dbox_strip_spans_the_leading_edge_to_the_web_on_both_panels(g2_kit, g2_
 def test_kit_without_dbox_has_no_dbox_covering(g2_kit_inputs, g2_kit):
     # Arrange: the g2 inputs with the D-box switched off, independent of any design's reversal margin
     layout, airfoil, spar, settings = g2_kit_inputs
-    plain_spar = dataclasses.replace(spar, dbox=False)
+    plain_spar = dataclasses.replace(spar, dbox_thickness_m=None)
     # Act
     covering = _covering(layout, airfoil, plain_spar, settings)
     plain = dataclasses.replace(g2_kit, spar=plain_spar, covering=covering)
@@ -454,8 +455,9 @@ def _vtail_placed(bom, layout) -> tuple:
 
 # The G2 V-tail (21.5 kg, heavier than its 19.9 kg tractor) fails two *wing* rules with today's stock: the R31
 # anti-rotation pin (300 N on the 5 mm rod with bosses) and, with a 6 mm rod, aileron reversal (34.5 vs 35.4 m/s with
-# the 1.5 mm D-box). Its V-tail parts are exercised with that wing stock added (6 mm rod, 3 mm D-box sheet).
-G2_WING_STOCK = SETTINGS.model_copy(update={"rods_m": (*SETTINGS.rods_m, 0.006), "dbox_sheet_thickness_m": 0.003})
+# the 1.5 mm D-box). Its V-tail parts are exercised with that wing stock added (6 mm rod, 3 mm D-box sheet). Task 6
+# (kit-fix) made the 6 mm rod default stock; the D-box stays a one-sheet 3 mm ladder so these parts are unchanged.
+G2_WING_STOCK = SETTINGS.model_copy(update={"dbox_sheet_thickness_m": (0.003,)})
 VTAIL_SETTINGS = {"g1": SETTINGS, "g2": G2_WING_STOCK}
 
 

@@ -176,7 +176,7 @@ def _checked_plan(segments: tuple[SparSegment, ...], wing: WingSparInputs) -> Sp
 
 
 def _stiffness(plan: SparPlan, wing: WingSparInputs, settings: FabricationSettings) -> WingStiffness:
-    return wing_stiffness(plan, None, False, wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.aspect_ratio,
+    return wing_stiffness(plan, None, None, wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.aspect_ratio,
                           wing.v_cruise_ms, settings)
 
 
@@ -220,7 +220,7 @@ def epp_wing_spar(wing: WingSparInputs, settings: FabricationSettings) -> WingSp
         if last.passes:
             socket = socket_tube(wing, segments[0].tube, settings)
             return WingSpar(replace(plan, socket=socket, centre_moment_nm=_centre_moment_nm(wing, settings),
-                                    stiffness=last, dbox=False), torsion.flight_torque_at(wing.joint_y_m))
+                                    stiffness=last, dbox_thickness_m=None), torsion.flight_torque_at(wing.joint_y_m))
     raise SparTubeError(_wing_failure(roots, last, wing, depth))
 
 

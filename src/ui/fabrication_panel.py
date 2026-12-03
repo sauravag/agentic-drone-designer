@@ -1,7 +1,8 @@
 """Laser kit settings panel: the bed, sheet and tube stock, and the structural allowables, edited in the web form.
 
 Session state is the store, in display units (mm for lengths, MPa for stresses; everything else in the model's own
-unit): one `fab_<field>` key per scalar FabricationSettings field, plus the sheet and tube tables and the rod list.
+unit): one `fab_<field>` key per scalar FabricationSettings field, plus the sheet and tube tables, the rod list and
+the D-box sheet ladder.
 The scalar inputs are generated from the model's fields (label from the description, bounds from the constraints),
 so a new field appears here without editing this file. A loaded or re-run design is queued with `restore` and
 copied into the widgets at the start of the next render, before they are drawn.
@@ -21,6 +22,7 @@ RESET_KEY: Final[str] = "reset_fabrication"
 SHEETS_KEY: Final[str] = "fab_sheets_rows"  # the sheet table as last edited (display units)
 TUBES_KEY: Final[str] = "fab_tubes_rows"
 RODS_KEY: Final[str] = "fab_rods_mm"
+DBOX_KEY: Final[str] = "fab_dbox_sheets_mm"
 SHEETS_SOURCE_KEY: Final[str] = "fab_sheets_source"  # the rows the editor was seeded with
 TUBES_SOURCE_KEY: Final[str] = "fab_tubes_source"
 TABLE_VERSION_KEY: Final[str] = "fab_table_version"  # bumped to make the data editors forget their edits
@@ -33,9 +35,10 @@ SIGNIFICANT_DIGITS: Final[int] = 12  # rounds away the float noise of mm <-> m a
 ADVANCED_COLUMNS: Final[int] = 2
 CORE_COLUMNS: Final[int] = 4
 
-TABLE_FIELDS: Final[tuple[str, ...]] = ("sheets", "tubes", "rods_m")
+TABLE_FIELDS: Final[tuple[str, ...]] = ("sheets", "tubes", "rods_m", "dbox_sheet_thickness_m")
 SCALAR_FIELDS: Final[tuple[str, ...]] = tuple(n for n in FabricationSettings.model_fields if n not in TABLE_FIELDS)
-TABLE_NOUNS: Final[dict[str, str]] = {"sheets": "Sheet", "tubes": "Tube", "rods_m": "Rod"}
+TABLE_NOUNS: Final[dict[str, str]] = {"sheets": "Sheet", "tubes": "Tube", "rods_m": "Rod",
+                                       "dbox_sheet_thickness_m": "D-box sheet"}
 CORE_LABELS: Final[dict[str, str]] = {
     "bed_width_m": "Bed width (mm)",
     "bed_height_m": "Bed height (mm)",
@@ -51,6 +54,8 @@ SHEET_HELP: Final[str] = ("One row per sheet stock; Families lists the part fami
                           f"({', '.join(ALL_FAMILIES)}). Each family goes on exactly one sheet.")
 TUBE_HELP: Final[str] = "Carbon tube stock the sizing picks from (outer and inner diameter)."
 RODS_HELP: Final[str] = "Solid carbon rod diameters (mm), comma separated."
+DBOX_HELP: Final[str] = ("Balsa sheet thicknesses (mm) for the leading-edge D-box, comma separated; the wing "
+                         "stiffness check fits the thinnest that passes.")
 FAMILY_SEPARATORS: Final[str] = r"[,\s]+"
 
 
@@ -116,8 +121,16 @@ def tube_rows(settings: FabricationSettings) -> list[dict[str, Any]]:
     return [{"OD (mm)": _round(t.od_m / MM), "ID (mm)": _round(t.id_m / MM)} for t in settings.tubes]
 
 
+def _mm_list_text(values_m: tuple[float, ...]) -> str:
+    return ", ".join(f"{_round(v / MM):g}" for v in values_m)
+
+
 def rods_text(settings: FabricationSettings) -> str:
-    return ", ".join(f"{_round(d / MM):g}" for d in settings.rods_m)
+    return _mm_list_text(settings.rods_m)
+
+
+def dbox_text(settings: FabricationSettings) -> str:
+    return _mm_list_text(settings.dbox_sheet_thickness_m)
 
 
 # ------------------------------------------------------------- validation ---
@@ -155,15 +168,15 @@ def _tube(row: dict[str, Any], where: str) -> dict[str, float]:
     return {"od_m": _round(_cell(row, "OD (mm)", where) * MM), "id_m": _round(_cell(row, "ID (mm)", where) * MM)}
 
 
-def _rods(text: str) -> list[float]:
+def _mm_list(text: str, what: str) -> list[float]:
     try:
         return [_round(float(part) * MM) for part in re.split(FAMILY_SEPARATORS, text.strip()) if part]
     except ValueError:
-        raise _CellError("Rod diameters: use numbers in mm separated by commas") from None
+        raise _CellError(f"{what}: use numbers in mm separated by commas") from None
 
 
 def _table_data(sheets: list[dict[str, Any]], tubes: list[dict[str, Any]],
-                rods: str) -> tuple[dict[str, Any], list[str]]:
+                rods: str, dbox: str) -> tuple[dict[str, Any], list[str]]:
     data: dict[str, Any] = {}
     errors: list[str] = []
     for key, rows, parse, noun in (("sheets", sheets, _sheet, "Sheet"), ("tubes", tubes, _tube, "Tube")):
@@ -174,10 +187,11 @@ def _table_data(sheets: list[dict[str, Any]], tubes: list[dict[str, Any]],
             except _CellError as exc:
                 errors.append(f"{ERROR_PREFIX}{exc}")
         data[key] = parsed
-    try:
-        data["rods_m"] = _rods(rods)
-    except _CellError as exc:
-        errors.append(f"{ERROR_PREFIX}{exc}")
+    for key, text, what in (("rods_m", rods, "Rod diameters"), ("dbox_sheet_thickness_m", dbox, "D-box sheets")):
+        try:
+            data[key] = _mm_list(text, what)
+        except _CellError as exc:
+            errors.append(f"{ERROR_PREFIX}{exc}")
     return data, errors
 
 
@@ -201,13 +215,14 @@ def _describe(error: Any) -> str:
 
 def _as_shown(settings: FabricationSettings) -> tuple[Any, ...]:
     """Everything the panel shows of `settings`; two settings that look alike in the panel compare equal."""
-    return (display_values(settings), sheet_rows(settings), tube_rows(settings), rods_text(settings))
+    return (display_values(settings), sheet_rows(settings), tube_rows(settings), rods_text(settings),
+            dbox_text(settings))
 
 
 def build_settings(values: dict[str, float], sheets: list[dict[str, Any]], tubes: list[dict[str, Any]],
-                   rods: str) -> tuple[Optional[FabricationSettings], list[str]]:
+                   rods: str, dbox: str) -> tuple[Optional[FabricationSettings], list[str]]:
     """Validated settings from display-unit panel values, or (None, messages in user terms)."""
-    tables, errors = _table_data(sheets, tubes, rods)
+    tables, errors = _table_data(sheets, tubes, rods, dbox)
     errors = [*(f"{ERROR_PREFIX}{_label(n)}: enter a number" for n in SCALAR_FIELDS if values.get(n) is None),
               *errors]
     if errors:
@@ -230,7 +245,7 @@ def _load(settings: FabricationSettings) -> None:
         st.session_state[_key(name)] = value
     sheets, tubes = sheet_rows(settings), tube_rows(settings)
     st.session_state.update({SHEETS_SOURCE_KEY: sheets, SHEETS_KEY: sheets, TUBES_SOURCE_KEY: tubes,
-                             TUBES_KEY: tubes, RODS_KEY: rods_text(settings),
+                             TUBES_KEY: tubes, RODS_KEY: rods_text(settings), DBOX_KEY: dbox_text(settings),
                              TABLE_VERSION_KEY: st.session_state.get(TABLE_VERSION_KEY, 0) + 1})
 
 
@@ -250,7 +265,7 @@ def current_fabrication() -> tuple[Optional[FabricationSettings], list[str]]:
     _init_state()
     values = {name: st.session_state[_key(name)] for name in SCALAR_FIELDS}
     return build_settings(values, st.session_state[SHEETS_KEY], st.session_state[TUBES_KEY],
-                          st.session_state[RODS_KEY])
+                          st.session_state[RODS_KEY], st.session_state[DBOX_KEY])
 
 
 def restore(settings: FabricationSettings) -> bool:
@@ -316,6 +331,7 @@ def _stock_tables() -> None:
     with tubes_col:
         _table("Carbon tube stock", TUBE_HELP, TUBES_SOURCE_KEY, TUBES_KEY, f"fab_tubes_editor_{version}")
     st.text_input("Carbon rod diameters (mm)", key=RODS_KEY, help=RODS_HELP)
+    st.text_input("D-box balsa sheet thicknesses (mm)", key=DBOX_KEY, help=DBOX_HELP)
 
 
 def _advanced_inputs() -> None:

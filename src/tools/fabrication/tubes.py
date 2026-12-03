@@ -85,10 +85,15 @@ class SparPlan:
     centre_moment_nm: float  # socket moment at the centreline (worse of flight and hover): sizes the overwrap
     pin: "PinPlan"  # anti-rotation pin sized for the root torque (R31)
     stiffness: Optional["WingStiffness"] = None  # set by `stiffen_spar` (R43-R45); `plan_spar` is strength-only
-    dbox: bool = False  # the balsa D-box (R45) is fitted
+    dbox_thickness_m: Optional[float] = None  # the balsa D-box (R45) sheet from the ladder; None: no D-box
     # Wing rib stations of one panel, moved clear of the lift-boom clamps (set by `build_kit.stiffened_spar_plan`);
     # empty for a strength-only plan, whose ribs sit at the nominal pitch.
     rib_stations_m: tuple[float, ...] = ()
+
+    @property
+    def dbox(self) -> bool:
+        """The balsa D-box (R45) is fitted."""
+        return self.dbox_thickness_m is not None
 
 
 def spar_member_at(spar: SparPlan, y_m: float) -> TubeStock:

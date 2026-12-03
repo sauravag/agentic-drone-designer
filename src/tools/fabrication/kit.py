@@ -178,6 +178,16 @@ class Kit:
         return self._covered_m2("dbox")
 
     @property
+    def dbox_sheet_m(self) -> float:
+        """The D-box balsa sheet thickness the stiffness check chose (`spar.dbox_thickness_m`): 0 without a D-box
+        covering. A D-box covering on a spar that names no sheet is an inconsistent kit and raises."""
+        if self.dbox_area_m2 <= 0.0:
+            return 0.0
+        if self.spar.dbox_thickness_m is None:
+            raise ValueError("the kit has a D-box covering but its spar names no D-box sheet thickness")
+        return self.spar.dbox_thickness_m
+
+    @property
     def fuselage_cover_area_m2(self) -> float:
         """Fuselage cover area: the pod's lateral area."""
         return self._covered_m2("fuselage")

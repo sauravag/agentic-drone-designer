@@ -1,5 +1,6 @@
 """Task 6: the kit's purchase quantities (`kit/quantities.json`) from the saved g1 kit and its nesting."""
 
+import dataclasses
 import json
 import math
 
@@ -44,8 +45,9 @@ def test_g1_areas_strips_and_overwrap(kit):
 
 
 def test_equal_thickness_balsa_areas_are_one_stock(kit):
-    settings = S.model_copy(update={"dbox_sheet_thickness_m": S.fuselage_cover_thickness_m})
-    q = kit_quantities(kit, settings, nest(kit.parts, settings))
+    # the kit's D-box sheet is the ladder thickness its spar was stiffened with, not a setting
+    boxed = dataclasses.replace(kit, spar=dataclasses.replace(kit.spar, dbox_thickness_m=S.fuselage_cover_thickness_m))
+    q = kit_quantities(boxed, S, nest(kit.parts, S))
     (merged,) = q.balsa_sheets
     assert merged.area_m2 == pytest.approx(kit.fuselage_cover_area_m2 + kit.dbox_area_m2)
 

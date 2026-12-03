@@ -449,7 +449,7 @@ def test_overwrap_halves_are_solids_round_the_sockets(kit):
 def test_build_sheet_has_a_wing_stiffness_section(g2_kit, g2_kit_files):
     # Arrange
     text = g2_kit_files.build_sheet.read_text()
-    report, t_mm = g2_kit.spar.stiffness, S.dbox_sheet_thickness_m * 1000
+    report, t_mm = g2_kit.spar.stiffness, g2_kit.spar.dbox_thickness_m * 1000
     # Act
     section = _section(text, "Wing stiffness")
     headings = re.findall(r"^## (.+)$", text, re.M)
@@ -461,7 +461,8 @@ def test_build_sheet_has_a_wing_stiffness_section(g2_kit, g2_kit_files):
     assert f"{report.reversal_speed_ms:.1f} m/s" in section
     assert f"{report.reversal_required_ms:.1f} m/s" in section and "1.15 x V_NE" in section
     assert "D-box: yes" in section
-    mass_g = g2_kit.dbox_area_m2 * S.dbox_sheet_thickness_m * S.stringer_density_kg_m3 * 1000
+    mass_g = g2_kit.dbox_area_m2 * g2_kit.spar.dbox_thickness_m * S.stringer_density_kg_m3 * 1000
+    assert f"D-box sheet: {t_mm:g} mm balsa" in section
     assert f"{g2_kit.dbox_area_m2:.3f} m²" in section and f"{mass_g:.1f} g" in section
     assert f"glue {t_mm:g} mm balsa sheet, grain spanwise" in section
     assert f"Glue a {t_mm:g} mm balsa shear web, grain vertical" in section
@@ -479,19 +480,17 @@ def test_build_sheet_says_no_dbox_without_a_dbox_covering(g2_kit):
     assert "D-box: no" in section and "Leading-edge D-box" not in text and "balsa sheet" not in section
 
 
-def test_build_sheet_lists_the_dbox_from_its_covering_not_the_spar_flag(g2_kit):
-    # Arrange: the covering carries the D-box while the spar flag says otherwise
-    boxed = dataclasses.replace(g2_kit, spar=dataclasses.replace(g2_kit.spar, dbox=False))
-    # Act
-    text = build_sheet_text(boxed, S, {})
-    # Assert: yes, area and mass all come from the kit's covering entry
-    assert "D-box: yes" in _section(text, "Wing stiffness")
-    assert f"Leading-edge D-box (balsa): {boxed.dbox_area_m2:.3f} m²" in _section(text, "Covering")
+def test_build_sheet_refuses_a_dbox_covering_without_a_sheet_thickness(g2_kit):
+    # Arrange: the covering carries the D-box while the spar names no ladder sheet (its mass is unknowable)
+    boxed = dataclasses.replace(g2_kit, spar=dataclasses.replace(g2_kit.spar, dbox_thickness_m=None))
+    # Act / Assert
+    with pytest.raises(ValueError, match="D-box covering but its spar names no D-box sheet thickness"):
+        build_sheet_text(boxed, S, {})
 
 
 def test_build_sheet_says_not_checked_without_a_report(kit):
     # Arrange
-    unchecked = dataclasses.replace(kit, spar=dataclasses.replace(kit.spar, stiffness=None, dbox=False))
+    unchecked = dataclasses.replace(kit, spar=dataclasses.replace(kit.spar, stiffness=None, dbox_thickness_m=None))
     # Act
     section = _section(build_sheet_text(unchecked, S, {}), "Wing stiffness")
     # Assert

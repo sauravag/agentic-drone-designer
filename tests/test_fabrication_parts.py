@@ -424,7 +424,7 @@ def test_every_g2_wing_rib_keeps_its_spar_web(g2_kit_inputs):
 def test_dbox_ribs_are_smaller_than_the_plain_ones(g2_kit_inputs):
     # Arrange
     layout, airfoil, spar, settings = g2_kit_inputs
-    plain_spar = dataclasses.replace(spar, dbox=False)
+    plain_spar = dataclasses.replace(spar, dbox_thickness_m=None)
     # Act
     boxed, plain = wing_ribs(*g2_kit_inputs), wing_ribs(layout, airfoil, plain_spar, settings)
     # Assert
@@ -456,7 +456,7 @@ def test_a_real_g2_wing_rib_steps_at_the_dbox_web(g2_kit_inputs):
     ahead, aft = web_x - STEP_PROBE_M, web_x + STEP_PROBE_M
     # Act / Assert: ahead of the step the rib is about 2 t thinner; just aft it is unchanged
     assert _thickness_at(plain, ahead) - _thickness_at(rib.outline, ahead) == pytest.approx(
-        2.0 * settings.dbox_sheet_thickness_m, rel=0.15)
+        2.0 * spar.dbox_thickness_m, rel=0.15)
     assert _thickness_at(rib.outline, aft) == pytest.approx(_thickness_at(plain, aft), abs=1e-5)
 
 

@@ -87,19 +87,20 @@ def _strip(strip: LinearStock) -> mp.MassItem:
     return tube_item(strip.label, mass, strip.start_m, axis, strip.length_m, 0.0, 0.0)
 
 
-def areal_density_kg_m2(kind: CoverKind, settings: FabricationSettings) -> float:
-    """Mass per material area of each covering kind; the D-box is balsa sheet of the kit's stringer wood."""
+def areal_density_kg_m2(kind: CoverKind, settings: FabricationSettings, dbox_thickness_m: float = 0.0) -> float:
+    """Mass per material area of each covering kind; the D-box is `dbox_thickness_m` balsa sheet (the ladder sheet
+    the kit's spar was stiffened with) of the kit's stringer wood."""
     densities: dict[CoverKind, float] = {
         "film": settings.film_kg_m2,
         "fuselage": settings.fuselage_cover_kg_m2,
-        "dbox": settings.dbox_sheet_thickness_m * settings.stringer_density_kg_m3,
+        "dbox": dbox_thickness_m * settings.stringer_density_kg_m3,
     }
     return densities[kind]
 
 
-def _cover(cover: CoverSurface, settings: FabricationSettings) -> mp.MassItem:
+def _cover(cover: CoverSurface, settings: FabricationSettings, dbox_thickness_m: float) -> mp.MassItem:
     """`area_m2` of covering spread uniformly over the surface (film: both faces over one planform)."""
-    kg_m2 = areal_density_kg_m2(cover.kind, settings)
+    kg_m2 = areal_density_kg_m2(cover.kind, settings, dbox_thickness_m)
     return mp.shell_item(cover.label, cover.surface, kg_m2 * cover.area_m2 / cover.surface.area)
 
 
@@ -128,7 +129,7 @@ def kit_mass_items(kit: Kit, settings: FabricationSettings) -> list[mp.MassItem]
     structure = [part_item(p, settings) for p in kit.parts]
     structure += [_tube(t, settings) for t in kit.tubes]
     structure += [_strip(s) for s in kit.linear]
-    covering = [_cover(c, settings) for c in kit.covering]
+    covering = [_cover(c, settings, kit.dbox_sheet_m) for c in kit.covering]
     glued_wood = [item for cover, item in zip(kit.covering, covering) if cover.kind == "dbox"]  # glued, not ironed on
     foam = [foam_item(part) for part in kit.foam]
     return structure + [overwrap_item(kit)] + covering + foam + [_glue(structure + glued_wood, settings)]

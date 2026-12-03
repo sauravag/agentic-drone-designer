@@ -1,5 +1,6 @@
 """Wing stiffness model: D-cell geometry, Bredt torsion, tip deflection and aileron reversal (R43-R45)."""
 import math
+from typing import Optional
 
 import pytest
 from scipy.integrate import quad
@@ -59,10 +60,10 @@ def test_dbox_web_keeps_the_spar_hole_web():
 
 def test_dbox_torsion_is_bredt_with_the_midline_area():
     s, c = FabricationSettings(), 0.25
-    t = s.dbox_sheet_thickness_m
+    t = s.dbox_sheet_thickness_m[0]
     p = (0.55 + 0.12) * c
     a_m = 0.03 * c**2 - 0.5 * t * p
-    assert dbox_gj_nm2(DCell(0.03, 0.55, 0.12), c, s) == pytest.approx(4 * a_m**2 * s.balsa_shear_modulus_pa * t / p)
+    assert dbox_gj_nm2(DCell(0.03, 0.55, 0.12), c, t, s) == pytest.approx(4 * a_m**2 * s.balsa_shear_modulus_pa * t / p)
 
 
 def test_tip_deflection_matches_uniform_load_cantilever():
@@ -141,7 +142,7 @@ def test_spar_sits_on_the_aerodynamic_centre():  # the reversal model's assumpti
 def test_wing_stiffness_uses_the_user_limits(g1_kit_inputs, kit_designs):
     layout, airfoil, spar, settings = g1_kit_inputs
     sizing = kit_designs["g1"][0]
-    w = wing_stiffness(spar, airfoil, False, sizing.mtow_kg, layout.wing.semi_span_m, layout.wing.chord_at,
+    w = wing_stiffness(spar, airfoil, None, sizing.mtow_kg, layout.wing.semi_span_m, layout.wing.chord_at,
                        sizing.aspect_ratio, sizing.v_cruise_ms, settings)
     assert w.tip_deflection_limit_m == pytest.approx(0.05 * layout.wing.semi_span_m)
     assert w.reversal_required_ms == pytest.approx(1.15 * 1.4 * sizing.v_cruise_ms)
@@ -153,11 +154,11 @@ def test_dbox_raises_reversal_speed_and_leaves_deflection(g2_kit_inputs, kit_des
     layout, airfoil, spar, settings = g2_kit_inputs
     sizing = kit_designs["g2"][0]
 
-    def run(with_dbox: bool):
-        return wing_stiffness(spar, airfoil, with_dbox, sizing.mtow_kg, layout.wing.semi_span_m,
+    def run(dbox_thickness_m: Optional[float]):
+        return wing_stiffness(spar, airfoil, dbox_thickness_m, sizing.mtow_kg, layout.wing.semi_span_m,
                               layout.wing.chord_at, sizing.aspect_ratio, sizing.v_cruise_ms, settings)
 
-    tube, box = run(False), run(True)
+    tube, box = run(None), run(settings.dbox_sheet_thickness_m[0])
     assert box.dbox and not tube.dbox
     assert box.reversal_speed_ms > tube.reversal_speed_ms
     assert box.tip_deflection_m == pytest.approx(tube.tip_deflection_m)
@@ -174,11 +175,11 @@ def _bare_spar() -> SparPlan:
 
 
 def _recording_check(tube: WingStiffness, box: WingStiffness):
-    calls: list[bool] = []
+    calls: list[bool] = []  # whether each check counted a D-box
 
-    def check(spar: SparPlan, with_dbox: bool) -> WingStiffness:
-        calls.append(with_dbox)
-        return box if with_dbox else tube
+    def check(spar: SparPlan, dbox_thickness_m: Optional[float]) -> WingStiffness:
+        calls.append(dbox_thickness_m is not None)
+        return box if dbox_thickness_m is not None else tube
 
     return check, calls
 
@@ -195,6 +196,7 @@ def test_reversal_failure_falls_back_to_the_dbox():
     check, calls = _recording_check(_report(True, False, False), boxed)
     spar = stiffen_spar(_bare_spar(), check, DEFAULT_FABRICATION)
     assert spar.dbox is True and spar.stiffness is boxed and calls == [False, True]
+    assert spar.dbox_thickness_m == DEFAULT_FABRICATION.dbox_sheet_thickness_m[0]  # the thinnest sheet passes
 
 
 def test_deflection_failure_is_refused_without_trying_the_dbox():
@@ -212,9 +214,9 @@ def test_dbox_that_still_reverses_is_refused():
     with pytest.raises(KitUnavailable) as err:
         stiffen_spar(_bare_spar(), check, DEFAULT_FABRICATION)
     message = str(err.value)
-    assert "even with the 1.5 mm balsa D-box" in message
+    assert "even with the 3 mm balsa D-box" in message  # the thickest sheet of the default ladder
     assert "aileron reversal at" in message and "1.15 x V_NE" in message
-    assert calls == [False, True]
+    assert calls == [False, *(True for _ in DEFAULT_FABRICATION.dbox_sheet_thickness_m)]
 
 
 def test_kit_spar_plan_stays_strength_only(kit_designs):
@@ -241,8 +243,8 @@ def test_a_chord_too_small_for_the_spar_refuses_the_dbox_naming_the_station(g2_k
     with pytest.raises(KitUnavailable, match=r"too large for a leading-edge D-box at y = 0\.\d{3} m"):
         dbox_cell_at(airfoil, tiny_chord, spar.segments[0].tube.od_m, 0.3, settings)
     with pytest.raises(KitUnavailable, match=r"too large for a leading-edge D-box at y = "):
-        wing_stiffness(spar, airfoil, True, sizing.mtow_kg, layout.wing.semi_span_m, lambda y: tiny_chord,
-                       sizing.aspect_ratio, sizing.v_cruise_ms, settings)
+        wing_stiffness(spar, airfoil, settings.dbox_sheet_thickness_m[0], sizing.mtow_kg, layout.wing.semi_span_m,
+                       lambda y: tiny_chord, sizing.aspect_ratio, sizing.v_cruise_ms, settings)
 
 
 def test_dbox_material_area_matches_an_independent_quadrature(g2_kit_inputs):

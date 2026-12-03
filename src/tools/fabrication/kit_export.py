@@ -328,7 +328,7 @@ def _centreline_joint(kit: Kit, settings: FabricationSettings) -> list[str]:
 
 
 def _dbox_mass_g(kit: Kit, settings: FabricationSettings) -> float:
-    return _g(kit.dbox_area_m2 * areal_density_kg_m2("dbox", settings))
+    return _g(kit.dbox_area_m2 * areal_density_kg_m2("dbox", settings, kit.dbox_sheet_m))
 
 
 def _covering(kit: Kit, settings: FabricationSettings) -> list[str]:
@@ -353,8 +353,9 @@ def _wing_stiffness(kit: Kit, settings: FabricationSettings) -> list[str]:
              f"(needs above {report.reversal_required_ms:.1f} m/s = {REVERSAL_MARGIN:.2f} x V_NE)",
              f"- D-box: {'yes' if has_dbox else 'no'}"]
     if has_dbox:
-        t = f"{_to_mm(settings.dbox_sheet_thickness_m):g}"
-        lines += [f"- D-box area: {kit.dbox_area_m2:.3f} m²", f"- D-box mass: {_dbox_mass_g(kit, settings):.1f} g",
+        t = f"{_to_mm(kit.dbox_sheet_m):g}"
+        lines += [f"- D-box sheet: {t} mm balsa (the thinnest of the stock ladder that passes)",
+                  f"- D-box area: {kit.dbox_area_m2:.3f} m²", f"- D-box mass: {_dbox_mass_g(kit, settings):.1f} g",
                   "", DBOX_NOTE.format(t=t)]
     return lines
 

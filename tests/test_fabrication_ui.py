@@ -12,7 +12,7 @@ from src.ui import agent_service, fabrication_panel, presenters
 from tests.reference_designs import G1_ELECTRIC_FW
 
 APP_PATH = Path(__file__).resolve().parents[1] / "src" / "ui" / "app.py"
-NON_SCALAR_FIELDS = ("sheets", "tubes", "rods_m")
+NON_SCALAR_FIELDS = ("sheets", "tubes", "rods_m", "dbox_sheet_thickness_m")
 CUSTOM_BED_MM = 800.0
 
 
@@ -47,14 +47,15 @@ def _converged(run_id: str, fabrication: FabricationSettings, **extra: Any) -> A
 
 def _rebuild(values: Optional[dict[str, float]] = None, sheets: Optional[list[dict[str, Any]]] = None,
              tubes: Optional[list[dict[str, Any]]] = None,
-             rods: Optional[str] = None) -> tuple[Optional[FabricationSettings], list[str]]:
+             rods: Optional[str] = None, dbox: Optional[str] = None) -> tuple[Optional[FabricationSettings], list[str]]:
     """build_settings from the default panel values, with any part replaced."""
     d = DEFAULT_FABRICATION
     return fabrication_panel.build_settings(
         {**fabrication_panel.display_values(d), **(values or {})},
         fabrication_panel.sheet_rows(d) if sheets is None else sheets,
         fabrication_panel.tube_rows(d) if tubes is None else tubes,
-        fabrication_panel.rods_text(d) if rods is None else rods)
+        fabrication_panel.rods_text(d) if rods is None else rods,
+        fabrication_panel.dbox_text(d) if dbox is None else dbox)
 
 
 # ---------------------------------------------------------------- panel ---

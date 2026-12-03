@@ -256,9 +256,9 @@ def _servo_bay_y(stations: Sequence[float], wing: SurfacePlanform) -> float:
 def _wing_rib_profile(airfoil: AirfoilShape, chord: float, member: TubeStock, spar: SparPlan,
                       settings: FabricationSettings) -> bd.Face:
     """Rib outline; with the D-box its skin is inset by the sheet thickness ahead of the D-box web (R45)."""
-    if not spar.dbox:
+    if spar.dbox_thickness_m is None:
         return notched_profile(airfoil, chord, settings)
-    return notched_profile(airfoil, chord, settings, inset_m=settings.dbox_sheet_thickness_m,
+    return notched_profile(airfoil, chord, settings, inset_m=spar.dbox_thickness_m,
                            inset_end_x_m=dbox_web_x_m(chord, member.od_m, settings))
 
 

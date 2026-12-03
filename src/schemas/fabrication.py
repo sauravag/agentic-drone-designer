@@ -91,7 +91,7 @@ DEFAULT_BED_HEIGHT_M: Final[float] = 0.400
 DEFAULT_MARGIN_M: Final[float] = 0.005
 DEFAULT_KERF_M: Final[float] = 0.00015
 DEFAULT_TUBES: Final[tuple[TubeStock, ...]] = _tubes_from_mm(tuple(sorted(_THIN_WALL_MM + _THICK_WALL_MM)))
-DEFAULT_RODS_M: Final[tuple[float, ...]] = (0.003, 0.004, 0.005)
+DEFAULT_RODS_M: Final[tuple[float, ...]] = (0.003, 0.004, 0.005, 0.006, 0.008)
 DEFAULT_STRINGER_SIDE_M: Final[float] = 0.003
 DEFAULT_STRINGER_DENSITY_KG_M3: Final[float] = 160.0  # balsa
 DEFAULT_LE_SIDE_M: Final[float] = 0.006
@@ -105,7 +105,9 @@ DEFAULT_CARBON_DENSITY_KG_M3: Final[float] = 1600.0
 DEFAULT_CARBON_MODULUS_PA: Final[float] = 70e9
 DEFAULT_CARBON_SHEAR_MODULUS_PA: Final[float] = 5e9
 DEFAULT_BALSA_SHEAR_MODULUS_PA: Final[float] = 0.13e9
-DEFAULT_DBOX_SHEET_THICKNESS_M: Final[float] = 0.0015
+# The D-box sheet ladder (R45): the stiffness check tries each, thinnest first, and fits the first that passes.
+DEFAULT_DBOX_SHEET_THICKNESSES_M: Final[tuple[float, ...]] = (0.0015, 0.002, 0.0025, 0.003)
+DEFAULT_DBOX_SHEET_THICKNESS_M: Final[tuple[float, ...]] = DEFAULT_DBOX_SHEET_THICKNESSES_M  # D1: DEFAULT_<FIELD>
 DEFAULT_SIGMA_ALLOW_PA: Final[float] = 500e6
 DEFAULT_SAFETY_FACTOR: Final[float] = 1.5
 DEFAULT_N_LIMIT: Final[float] = 4.0
@@ -190,9 +192,10 @@ class FabricationSettings(BaseModel):
         DEFAULT_BALSA_SHEAR_MODULUS_PA, gt=0.0,
         description="Balsa sheet in-plane shear modulus (Pa), for the leading-edge D-box torsion (R45).",
     )
-    dbox_sheet_thickness_m: float = Field(
-        DEFAULT_DBOX_SHEET_THICKNESS_M, gt=0.0,
-        description="Leading-edge D-box balsa sheet thickness (m); its mass uses the stringer (balsa) density (R45).",
+    dbox_sheet_thickness_m: tuple[float, ...] = Field(
+        DEFAULT_DBOX_SHEET_THICKNESSES_M, min_length=1,
+        description="Leading-edge D-box balsa sheet thicknesses (m) the stiffness check tries, thinnest first; the "
+                    "sheet's mass uses the stringer (balsa) density (R45).",
     )
     sigma_allow_pa: float = Field(DEFAULT_SIGMA_ALLOW_PA, gt=0.0, description="Allowable carbon stress (Pa).")
     safety_factor: float = Field(DEFAULT_SAFETY_FACTOR, ge=1.0, description="Ultimate-load safety factor.")
@@ -314,6 +317,24 @@ class FabricationSettings(BaseModel):
                 raise ValueError(f"duplicate rod diameter {r / MM:g} mm")
             seen.add(r)
         return v
+
+    @field_validator("dbox_sheet_thickness_m", mode="before")
+    @classmethod
+    def _dbox_number_is_a_one_sheet_ladder(cls, v: object) -> object:
+        """Settings saved before the ladder hold one thickness: load it as a one-sheet ladder."""
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return (v,)
+        return v
+
+    @field_validator("dbox_sheet_thickness_m", mode="after")
+    @classmethod
+    def _dbox_ladder_positive_unique_sorted(cls, v: tuple[float, ...]) -> tuple[float, ...]:
+        """Every D-box sheet thickness positive and listed once; the ladder is tried thinnest first."""
+        if any(t <= 0.0 for t in v):
+            raise ValueError("D-box sheet thicknesses must be positive")
+        if len(set(v)) != len(v):
+            raise ValueError("a D-box sheet thickness is listed twice")
+        return tuple(sorted(v))
 
     def sheet_for(self, family: PartFamily) -> SheetStock:
         """Return the single sheet that part family is cut from."""
