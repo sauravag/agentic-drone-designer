@@ -21,6 +21,32 @@ ALL_BUILDERS: tuple[Callable[..., BaseModel], ...] = (
     fx.fixture_frame, fx.fixture_build, fx.fixture_thrust_row, fx.fixture_practice_default)
 
 
+# Each model's figure set, pinned: widening NON_FIGURE_FIELDS must not silently exempt a figure (review M1).
+FIGURE_SETS: tuple[tuple[Callable[..., BaseModel], frozenset[str]], ...] = (
+    (fx.fixture_motor, frozenset({"mass_kg", "cells_min", "cells_max", "kv", "rm_ohm", "i0_a", "max_current_a",
+                                  "max_power_w", "prop_sizes_in", "stator", "shaft_diameter_mm", "mount_pattern"})),
+    (fx.fixture_propeller, frozenset({"mass_kg", "family", "size_class_in", "diameter_m", "pitch_m", "blades",
+                                      "hub_mount"})),
+    (fx.fixture_esc, frozenset({"mass_kg", "cells_min", "cells_max", "continuous_current_a", "burst_current_a",
+                                "mount_pattern"})),
+    (fx.fixture_pack, frozenset({"mass_kg", "chemistry", "series", "capacity_mah", "continuous_c",
+                                 "nominal_voltage_v", "connector"})),
+    (fx.fixture_flight_controller, frozenset({"mass_kg", "cells_min", "cells_max", "mcu", "ardupilot_board",
+                                              "mount_pattern", "has_analog_osd", "power_w"})),
+    (fx.fixture_gps, frozenset({"mass_kg", "gnss", "has_compass", "power_w"})),
+    (fx.fixture_receiver, frozenset({"mass_kg", "protocol", "band", "power_w"})),
+    (fx.fixture_camera, frozenset({"mass_kg", "size_class", "power_w"})),
+    (fx.fixture_vtx, frozenset({"mass_kg", "power_levels_mw", "max_level_power_w", "antenna_connector",
+                                "mount_pattern"})),
+    (fx.fixture_antenna, frozenset({"mass_kg", "connector"})),
+    (fx.fixture_goggles, frozenset({"mass_kg", "receiver"})),
+    (fx.fixture_frame, frozenset({"prop_size_in", "mass_kg", "wheelbase_mm", "arm_thickness_mm"})),
+    (fx.fixture_build, frozenset({"category", "prop_size_in", "all_up_weight_kg", "pack_name"})),
+    (fx.fixture_thrust_row, frozenset({"voltage_v", "throttle", "thrust_g", "current_a"})),
+    (fx.fixture_practice_default, frozenset({"value"})),
+)
+
+
 def _source(**over: Any) -> FpvSource:
     fields: dict[str, Any] = {"url": f"https://{fx.FIXTURE_SOURCE_HOST}/a", "retrieved": dt.date(2026, 1, 1),
                               "figures": ("mass_kg",)}
@@ -43,6 +69,17 @@ def test_every_fixture_builder_returns_a_valid_row(builder: Callable[..., BaseMo
     row = builder()
     assert row.model_config.get("frozen") is True
     assert all(s.url.startswith(f"https://{fx.FIXTURE_SOURCE_HOST}/") for s in row.sources)
+
+
+def test_figure_sets_cover_every_model() -> None:
+    assert {b.__name__ for b, _ in FIGURE_SETS} == {b.__name__ for b in ALL_BUILDERS}
+
+
+@pytest.mark.parametrize(("builder", "expected"), FIGURE_SETS, ids=lambda v: getattr(v, "__name__", ""))
+def test_each_model_figure_set_is_pinned(builder: Callable[..., BaseModel], expected: frozenset[str]) -> None:
+    model = type(builder())
+    assert model.NON_FIGURE_FIELDS <= set(model.model_fields)
+    assert frozenset(model.figure_fields()) == expected
 
 
 def test_every_figure_needs_a_source() -> None:
@@ -104,6 +141,11 @@ def test_prop_class_follows_rounded_diameter() -> None:
     assert fx.fixture_propeller(size_class_in=5, diameter_m=5.1 * INCH_TO_M).size_class_in == 5
     with pytest.raises(ValidationError, match="size class"):
         fx.fixture_propeller(size_class_in=5, diameter_m=7.0 * INCH_TO_M)
+    # Half-open classes: an x.5 in propeller belongs to the class above, never to both.
+    assert fx.fixture_propeller(size_class_in=6, diameter_m=5.5 * INCH_TO_M).size_class_in == 6
+    assert fx.fixture_propeller(size_class_in=5, diameter_m=4.5 * INCH_TO_M).size_class_in == 5
+    with pytest.raises(ValidationError, match="size class"):
+        fx.fixture_propeller(size_class_in=5, diameter_m=5.5 * INCH_TO_M)
     with pytest.raises(ValidationError, match="size_class_in"):
         fx.fixture_propeller(size_class_in=8, diameter_m=8.0 * INCH_TO_M)
     with pytest.raises(ValidationError, match="blades"):
@@ -151,10 +193,14 @@ def test_reference_rows_check_their_figures() -> None:
         fx.fixture_practice_default(sources=(fx.fixture_source("thrust_g"),))
     with pytest.raises(ValidationError, match="category"):
         fx.fixture_build(category="racing")
+    with pytest.raises(ValidationError, match="all_up_weight_kg"):
+        fx.fixture_build(all_up_weight_kg=650.0)  # grams typed as kilograms
 
 
-def test_fpv_components_does_not_import_the_pack_builder() -> None:
-    code = "import sys, src.schemas.fpv_components; assert 'src.tools.database.packs' not in sys.modules"
+def test_fpv_schemas_do_not_import_the_pack_builder_or_seed_data() -> None:
+    code = ("import sys, src.schemas.fpv_components, src.schemas.fpv_references\n"
+            "for name in ('src.tools.database.packs', 'src.tools.database.seed_data'):\n"
+            "    assert name not in sys.modules, name")
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False,
                             cwd=Path(__file__).resolve().parents[1])
     assert result.returncode == 0, result.stderr

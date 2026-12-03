@@ -18,7 +18,8 @@ COMPARABLE_PREFIX: Final[str] = "cmp:"
 DEFAULT_PRICE_DIR: Final[Path] = Path(__file__).resolve().parents[2] / "data" / "prices"
 USD: Final[str] = "USD"
 USD_MATCH_TOLERANCE: Final[float] = 0.005  # half a cent: a USD row's price_original is its price_usd
-HTTP_PREFIXES: Final[tuple[str, str]] = ("https://", "http://")
+HTTPS_PREFIX: Final[str] = "https://"
+HTTP_PREFIXES: Final[tuple[str, str]] = (HTTPS_PREFIX, "http://")
 FLOAT_TEXT: Final[re.Pattern[str]] = re.compile(r"-?\d+(\.\d+)?")  # no symbol, separator, exponent, nan/inf
 INT_TEXT: Final[re.Pattern[str]] = re.compile(r"\d+")
 DATE_TEXT: Final[re.Pattern[str]] = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -45,6 +46,25 @@ COMPARABLE_FILES: Final[Mapping[str, str]] = MappingProxyType({
     "regulator": "electrical.csv", "dc_dc": "electrical.csv", "hv_connector": "electrical.csv",
     "current_sensor": "electrical.csv", "high_current_connector": "electrical.csv",
 })
+
+
+def latest_allowed_date() -> dt.date:
+    """The latest date a retrieval or rate date may carry: today (UTC) plus the slack."""
+    return dt.datetime.now(dt.timezone.utc).date() + dt.timedelta(days=FUTURE_DATE_SLACK_DAYS)
+
+
+def require_not_future(value: Optional[dt.date]) -> Optional[dt.date]:
+    """Refuse a date after `latest_allowed_date()`; None passes."""
+    if value is not None and value > latest_allowed_date():
+        raise ValueError(f"{value} is in the future")
+    return value
+
+
+def require_url_prefix(value: str, prefixes: tuple[str, ...], field: str) -> str:
+    """Refuse a URL that does not start with one of `prefixes`."""
+    if not value.startswith(prefixes):
+        raise ValueError(f"{field} must start with {' or '.join(sorted(prefixes))}")
+    return value
 
 
 def _base_type(annotation: Any) -> Any:
@@ -89,9 +109,7 @@ class PriceRow(BaseModel):
     @field_validator("source_url")
     @classmethod
     def _http_url(cls, value: str) -> str:
-        if not value.startswith(HTTP_PREFIXES):
-            raise ValueError("source_url must start with http:// or https://")
-        return value
+        return require_url_prefix(value, HTTP_PREFIXES, "source_url")
 
     @field_validator("currency_original")
     @classmethod
@@ -103,10 +121,7 @@ class PriceRow(BaseModel):
     @field_validator("retrieved", "fx_date")
     @classmethod
     def _not_future(cls, value: Optional[dt.date]) -> Optional[dt.date]:
-        latest = dt.datetime.now(dt.timezone.utc).date() + dt.timedelta(days=FUTURE_DATE_SLACK_DAYS)
-        if value is not None and value > latest:
-            raise ValueError(f"{value} is in the future")
-        return value
+        return require_not_future(value)
 
     @model_validator(mode="after")
     def _currency_rules(self) -> "PriceRow":

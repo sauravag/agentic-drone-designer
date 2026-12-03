@@ -9,6 +9,7 @@ from pydantic import Field
 
 from src.schemas.fpv_components import FPV_PART_MASS_LIMIT_KG, SourcedRow
 from src.schemas.fpv_requirements import PROP_SIZES_IN, FpvProfile
+from src.schemas.requirements import HAND_LAUNCH_MTOW_CEILING_KG
 from src.units import G0, G_TO_KG
 
 MIN_PROP_SIZE_IN: Final[int] = min(PROP_SIZES_IN)
@@ -38,7 +39,7 @@ class CommercialBuild(SourcedRow):
     vendor: str = Field(min_length=1)
     category: Literal["freestyle", "long_range"]
     prop_size_in: int = Field(ge=MIN_PROP_SIZE_IN, le=MAX_PROP_SIZE_IN)
-    all_up_weight_kg: float = Field(gt=0.0)
+    all_up_weight_kg: float = Field(gt=0.0, le=HAND_LAUNCH_MTOW_CEILING_KG)  # Group 1 ceiling: catches gram leaks
     pack_name: Optional[str] = None
 
 

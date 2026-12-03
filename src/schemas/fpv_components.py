@@ -10,18 +10,18 @@ from typing import Annotated, ClassVar, Final, Iterable, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from src.schemas.fpv_requirements import PROP_SIZES_IN
-from src.schemas.price_list import FUTURE_DATE_SLACK_DAYS
+from src.schemas.price_list import HTTPS_PREFIX, require_not_future, require_url_prefix
 from src.tools.database.catalog_variants import MAX_CELL_V
 from src.tools.database.cell_voltages import LOADED_MIN_V_CELL
 from src.units import INCH_TO_M
 
-HTTPS_PREFIX: Final[str] = "https://"
 MAH_PER_AH: Final[float] = 1_000.0
 # Schema bounds: they catch unit leaks (grams typed as kilograms); they are not design figures.
 FPV_PART_MASS_LIMIT_KG: Final[float] = 2.0
 MIN_BLADES: Final[int] = 2
 MAX_BLADES: Final[int] = 4
-# A propeller's size class is its diameter rounded to the nearest whole inch (a definition, not a figure).
+# A propeller's size class is its diameter rounded half-up to a whole inch: class c holds [c - 0.5, c + 0.5) in,
+# so an x.5 in propeller belongs to the class above (a definition, not a figure).
 SIZE_CLASS_HALF_WIDTH_IN: Final[float] = 0.5
 
 StackMount = Literal["20x20", "25.5x25.5", "30.5x30.5"]
@@ -44,16 +44,12 @@ class FpvSource(BaseModel):
     @field_validator("url")
     @classmethod
     def _https(cls, value: str) -> str:
-        if not value.startswith(HTTPS_PREFIX):
-            raise ValueError(f"url must start with {HTTPS_PREFIX}")
-        return value
+        return require_url_prefix(value, (HTTPS_PREFIX,), "url")
 
     @field_validator("retrieved")
     @classmethod
     def _not_future(cls, value: dt.date) -> dt.date:
-        latest = dt.datetime.now(dt.timezone.utc).date() + dt.timedelta(days=FUTURE_DATE_SLACK_DAYS)
-        if value > latest:
-            raise ValueError(f"retrieved {value} is in the future")
+        require_not_future(value)
         return value
 
 
@@ -137,7 +133,8 @@ class FpvPropeller(FpvPart):
     @model_validator(mode="after")
     def _class_matches_diameter(self) -> "FpvPropeller":
         diameter_in = self.diameter_m / INCH_TO_M
-        if abs(diameter_in - self.size_class_in) > SIZE_CLASS_HALF_WIDTH_IN:
+        lower_in = self.size_class_in - SIZE_CLASS_HALF_WIDTH_IN
+        if not lower_in <= diameter_in < self.size_class_in + SIZE_CLASS_HALF_WIDTH_IN:
             raise ValueError(f"a {diameter_in:.2f} in propeller is not in size class {self.size_class_in} in")
         return self
 
