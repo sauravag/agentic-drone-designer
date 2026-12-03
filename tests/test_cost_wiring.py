@@ -247,8 +247,10 @@ def test_g3_hv_connectors_grouped_by_rating(designs):
     assert sum(ln.quantity for ln in hv_lines) == len(hv_rows)
     assert len(hv_lines) == len({r.connector for r in hv_rows})
     by_amps = {round(float(ln.item.split("/")[1].split(" A")[0])): ln for ln in hv_lines}
-    assert by_amps[234].quantity == 1 and by_amps[234].is_priced  # SB350: 350 A within the class (49S9P, kit-fix)
-    assert by_amps[75].quantity == 4 and not by_amps[75].is_priced  # four lift feeds, one line
+    # K-38 matched at own mass: g3 settles on the 50S set (50S9P, 298.15 kg): the battery feed 234 -> 237 A and the
+    # lift feeds 75 -> 76 A (210 V DC class)
+    assert by_amps[237].quantity == 1 and by_amps[237].is_priced  # SB350: 350 A within the class (50S9P, kit-fix)
+    assert by_amps[76].quantity == 4 and not by_amps[76].is_priced  # four lift feeds, one line
     assert all(BUILDER_SUPPLIED_FLAG in ln.cost_flags and ln.unit == "pair" for ln in hv_lines)
     assert not any(ln.item.startswith("connector:HV") for ln in lines)
 

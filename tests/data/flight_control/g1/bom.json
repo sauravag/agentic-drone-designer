@@ -88,7 +88,7 @@
     "name": "CubePilot Cube Orange+ (ADS-B carrier)",
     "mass_kg": 0.073,
     "power_w": null,
-    "reference_price_usd": "\u2248 $450\u2013546"
+    "reference_price_usd": "$451.01 (1 listed parts, retrieved 2026-12-02)"
   },
   "companion_computer": null,
   "gps": {
@@ -100,7 +100,7 @@
     "length_m": 0.068,
     "width_m": 0.068,
     "height_m": 0.016,
-    "reference_price_usd": "price not found",
+    "reference_price_usd": "$1,240.00 (IR-Lock, retrieved 2026-12-02) (see price note)",
     "ardupilot_gps_type": 9,
     "has_compass": true,
     "can_protocol": "DroneCAN 1 Mbit/s"
@@ -114,7 +114,7 @@
     "length_m": 0.018000000000000002,
     "width_m": 0.0193,
     "height_m": 0.0135,
-    "reference_price_usd": "price not found",
+    "reference_price_usd": "$136.90 (3DR store, retrieved 2026-12-02)",
     "ardupilot_arspd_type": 8,
     "bus": "dronecan",
     "mass_includes": "sensor, pitot tube and tubing (vendor total)",
@@ -131,7 +131,7 @@
     "length_m": 0.035,
     "width_m": 0.035,
     "height_m": 0.005,
-    "reference_price_usd": "price not found",
+    "reference_price_usd": "$25.56 (ReadymadeRC, retrieved 2026-12-02)",
     "max_voltage_v": 58.800000000000004,
     "min_voltage_v": 6.6,
     "max_current_a": 60.0,
@@ -149,7 +149,7 @@
     "length_m": 0.011,
     "width_m": 0.018000000000000002,
     "height_m": 0.011,
-    "reference_price_usd": "$24.95, listed out of stock (TBS, 2026-12-01)",
+    "reference_price_usd": "$24.95 (Team BlackSheep, retrieved 2026-12-02)",
     "protocol": "CRSF 868/915 MHz",
     "rc_protocols_bit": 9,
     "rated_range_km": 40.0

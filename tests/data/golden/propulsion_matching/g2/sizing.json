@@ -20,7 +20,6 @@
    "pitot_diameter_m": 0.004,
    "pitot_length_m": 0.094,
    "power_w": null,
-   "reference_price_usd": "price not found",
    "vendor": "3DR",
    "width_m": 0.0193
   },
@@ -31,8 +30,7 @@
    "id": null,
    "mass_kg": 0.073,
    "name": "CubePilot Cube Orange+ (ADS-B carrier)",
-   "power_w": null,
-   "reference_price_usd": "\u2248 $450\u2013546"
+   "power_w": null
   },
   "flight_controller_id": "cube_orange_plus",
   "gps": {
@@ -45,7 +43,6 @@
    "mass_kg": 0.0488,
    "name": "CubePilot Here3",
    "power_w": null,
-   "reference_price_usd": "price not found",
    "vendor": "CubePilot",
    "width_m": 0.068
   },
@@ -63,7 +60,6 @@
    "min_voltage_v": 13.2,
    "name": "CSKY GaN DroneCAN PMU (4S-14S)",
    "power_w": null,
-   "reference_price_usd": "price not found",
    "vendor": "CSKY",
    "volt_mult": null,
    "width_m": 0.0575
@@ -78,7 +74,6 @@
    "protocol": "CRSF 868/915 MHz",
    "rated_range_km": 40.0,
    "rc_protocols_bit": 9,
-   "reference_price_usd": "$24.95, listed out of stock (TBS, 2026-12-01)",
    "vendor": "Team BlackSheep",
    "width_m": 0.018
   },
@@ -97,7 +92,6 @@
    "range_inferred": false,
    "range_note": null,
    "rated_range_km": 50.0,
-   "reference_price_usd": "quote only",
    "serial_protocol": 2,
    "supply_max_v": null,
    "supply_min_v": null,
@@ -107,18 +101,18 @@
   }
  },
  "battery_cell_name": "Li-ion 18650 high-drain 2.5Ah",
- "battery_energy_j": 7761853.62,
+ "battery_energy_j": 7762805.78,
  "battery_mass_kg": 10.801,
  "battery_pack_name": "Li-ion 18650 high-drain 2.5Ah 12S20P",
  "battery_parallel": 20,
- "battery_peak_power_w": 5005.723,
+ "battery_peak_power_w": 5005.1637,
  "battery_series": 12,
  "cd0": 0.0225826138,
  "cl_cruise": 0.617207128,
  "cl_loiter": 0.775281295,
  "cl_max": 1.11153678,
- "cruise_motor_power_w": 1606.17773,
- "cruise_power_w": 522.78881,
+ "cruise_motor_power_w": 1612.3016,
+ "cruise_power_w": 522.890237,
  "dod_group": 3,
  "empty_mass_breakdown": {
   "avionics": 0.3085,
@@ -145,7 +139,7 @@
  "gear_kind": "tricycle",
  "generator_power_w": 0.0,
  "horizontal_tail_area_m2": 0.250799083,
- "hover_power_w": 5005.723,
+ "hover_power_w": 5005.1637,
  "launch_method": "vertical",
  "mean_chord_m": 0.34310576,
  "mtow_kg": 25.1065008,
@@ -156,56 +150,56 @@
  "phases": [
   {
    "duration_s": 60.0,
-   "energy_j": 174153.96,
+   "energy_j": 174069.896,
    "fuel_burned_kg": 0.0,
    "name": "VTOL_Takeoff",
-   "propulsive_power_w": 2863.46601,
-   "total_power_w": 2902.56601
+   "propulsive_power_w": 2862.06493,
+   "total_power_w": 2901.16493
   },
   {
    "duration_s": 200.0,
-   "energy_j": 329055.546,
+   "energy_j": 330280.321,
    "fuel_burned_kg": 0.0,
    "name": "Climb",
-   "propulsive_power_w": 1606.17773,
-   "total_power_w": 1645.27773
+   "propulsive_power_w": 1612.3016,
+   "total_power_w": 1651.4016
   },
   {
    "duration_s": 454.545455,
-   "energy_j": 237631.277,
+   "energy_j": 237677.38,
    "fuel_burned_kg": 0.0,
    "name": "Ingress",
-   "propulsive_power_w": 483.68881,
-   "total_power_w": 522.78881
+   "propulsive_power_w": 483.790237,
+   "total_power_w": 522.890237
   },
   {
    "duration_s": 10800.0,
-   "energy_j": 5056856.88,
+   "energy_j": 5056469.75,
    "fuel_burned_kg": 0.0,
    "name": "Loiter",
-   "propulsive_power_w": 429.127488,
-   "total_power_w": 468.227488
+   "propulsive_power_w": 429.091643,
+   "total_power_w": 468.191643
   },
   {
    "duration_s": 454.545455,
-   "energy_j": 237631.277,
+   "energy_j": 237677.38,
    "fuel_burned_kg": 0.0,
    "name": "Egress",
-   "propulsive_power_w": 483.68881,
-   "total_power_w": 522.78881
+   "propulsive_power_w": 483.790237,
+   "total_power_w": 522.890237
   },
   {
    "duration_s": 60.0,
-   "energy_j": 174153.96,
+   "energy_j": 174069.896,
    "fuel_burned_kg": 0.0,
    "name": "VTOL_Land",
-   "propulsive_power_w": 2863.46601,
-   "total_power_w": 2902.56601
+   "propulsive_power_w": 2862.06493,
+   "total_power_w": 2901.16493
   }
  ],
  "propulsion_match": {
   "cell_chemistry": "li_ion",
-  "cell_name": "Li-ion 21700 balanced 4.5Ah",
+  "cell_name": "Li-ion 18650 high-drain 2.5Ah",
   "cruise_esc": "ESC 60A 12S",
   "cruise_esc_kg": 0.0856,
   "cruise_motor": "Outrunner 5025-203KV",
@@ -214,12 +208,12 @@
   "cruise_propeller_diameter_m": 0.4572,
   "cruise_propeller_kg": 0.09,
   "efficiencies": {
-   "Climb": 0.555792637,
-   "Egress": 0.669425396,
-   "Hover": 0.683783607,
-   "Hover_Peak": 0.688337649,
-   "Ingress": 0.669425396,
-   "Loiter": 0.656105862
+   "Climb": 0.553681616,
+   "Egress": 0.669285051,
+   "Hover": 0.684118342,
+   "Hover_Peak": 0.688415173,
+   "Ingress": 0.669285051,
+   "Loiter": 0.656160671
   },
   "lift_esc": "ESC 30A 12S",
   "lift_esc_kg": 0.0478,
@@ -229,128 +223,127 @@
   "lift_rotor_diameter_m": 0.7112,
   "lift_rotor_kg": 0.15,
   "notes": [
-   "objective: hardware + rounded pack 10.693 kg for 1701.6 Wh of mission energy",
-   "pack estimate Li-ion 21700 balanced 4.5Ah 12S11P: 2138 Wh, 10.693 kg, for 2127.0 Wh with the reserve",
-   "estimates: generic blade shape (real propellers of the same D x P differ by several %), motor Rm / I0 / max current, ESC efficiency and cell data",
-   "the final re-match picked cell Li-ion 18650 high-drain 2.5Ah for the same set; the design was sized with Li-ion 21700 balanced 4.5Ah"
+   "objective: hardware + rounded pack 10.801 kg for 1725.1 Wh of mission energy",
+   "pack estimate Li-ion 18650 high-drain 2.5Ah 12S20P: 2160 Wh, 10.801 kg, for 2156.3 Wh with the reserve",
+   "estimates: generic blade shape (real propellers of the same D x P differ by several %), motor Rm / I0 / max current, ESC efficiency and cell data"
   ],
   "operating_points": [
    {
-    "current_a": 44.1395267,
+    "current_a": 44.7010817,
     "duration_s": 200.0,
-    "electrical_power_w": 1581.86872,
+    "electrical_power_w": 1612.3016,
     "flight_point": "Climb",
-    "motor_efficiency": 0.833502532,
-    "prop_efficiency": 0.701911343,
+    "motor_efficiency": 0.832890617,
+    "prop_efficiency": 0.699759058,
     "propulsor": "cruise",
-    "rpm": 5909.70361,
+    "rpm": 5941.43108,
     "sagged": false,
-    "throttle": 0.788102352,
-    "tip_mach": 0.416877702
+    "throttle": 0.793173346,
+    "tip_mach": 0.419115796
    },
    {
-    "current_a": 44.1395267,
+    "current_a": 44.7010817,
     "duration_s": 200.0,
-    "electrical_power_w": 1581.86872,
+    "electrical_power_w": 1612.3016,
     "flight_point": "Climb",
-    "motor_efficiency": 0.833502532,
-    "prop_efficiency": 0.701911343,
+    "motor_efficiency": 0.832890617,
+    "prop_efficiency": 0.699759058,
     "propulsor": "cruise",
-    "rpm": 5909.70361,
+    "rpm": 5941.43108,
     "sagged": true,
-    "throttle": 0.85974802,
-    "tip_mach": 0.416877702
+    "throttle": 0.865280013,
+    "tip_mach": 0.419115796
    },
    {
-    "current_a": 18.5452021,
+    "current_a": 18.6901534,
     "duration_s": 454.545455,
-    "electrical_power_w": 478.838234,
+    "electrical_power_w": 483.790237,
     "flight_point": "Ingress",
-    "motor_efficiency": 0.86051651,
-    "prop_efficiency": 0.818878318,
+    "motor_efficiency": 0.860521815,
+    "prop_efficiency": 0.818701592,
     "propulsor": "cruise",
-    "rpm": 4558.56052,
+    "rpm": 4567.74962,
     "sagged": false,
-    "throttle": 0.567802248,
-    "tip_mach": 0.322452294
+    "throttle": 0.569225165,
+    "tip_mach": 0.32310229
    },
    {
-    "current_a": 17.5265375,
+    "current_a": 17.6964783,
     "duration_s": 10800.0,
-    "electrical_power_w": 423.043897,
+    "electrical_power_w": 429.091643,
     "flight_point": "Loiter",
-    "motor_efficiency": 0.856454547,
-    "prop_efficiency": 0.806391596,
+    "motor_efficiency": 0.856602788,
+    "prop_efficiency": 0.806319397,
     "propulsor": "cruise",
-    "rpm": 4257.16298,
+    "rpm": 4274.51155,
     "sagged": false,
-    "throttle": 0.530797864,
-    "tip_mach": 0.301132773
+    "throttle": 0.533215871,
+    "tip_mach": 0.302359933
    },
    {
-    "current_a": 18.5452021,
+    "current_a": 18.6901534,
     "duration_s": 454.545455,
-    "electrical_power_w": 478.838234,
+    "electrical_power_w": 483.790237,
     "flight_point": "Egress",
-    "motor_efficiency": 0.86051651,
-    "prop_efficiency": 0.818878318,
+    "motor_efficiency": 0.860521815,
+    "prop_efficiency": 0.818701592,
     "propulsor": "cruise",
-    "rpm": 4558.56052,
+    "rpm": 4567.74962,
     "sagged": false,
-    "throttle": 0.567802248,
-    "tip_mach": 0.322452294
+    "throttle": 0.569225165,
+    "tip_mach": 0.32310229
    },
    {
-    "current_a": 22.3830186,
+    "current_a": 22.7508512,
     "duration_s": 120.0,
-    "electrical_power_w": 697.569297,
+    "electrical_power_w": 715.516233,
     "flight_point": "Hover",
-    "motor_efficiency": 0.882315705,
-    "prop_efficiency": 0.815776273,
+    "motor_efficiency": 0.882304031,
+    "prop_efficiency": 0.816186423,
     "propulsor": "lift",
-    "rpm": 3014.25704,
+    "rpm": 3039.83587,
     "sagged": false,
-    "throttle": 0.685343914,
-    "tip_mach": 0.3298498
+    "throttle": 0.691610693,
+    "tip_mach": 0.332648888
    },
    {
-    "current_a": 22.3830186,
+    "current_a": 22.7508512,
     "duration_s": 120.0,
-    "electrical_power_w": 697.569297,
+    "electrical_power_w": 715.516233,
     "flight_point": "Hover",
-    "motor_efficiency": 0.882315705,
-    "prop_efficiency": 0.815776273,
+    "motor_efficiency": 0.882304031,
+    "prop_efficiency": 0.816186423,
     "propulsor": "lift",
-    "rpm": 3014.25704,
+    "rpm": 3039.83587,
     "sagged": true,
-    "throttle": 0.747647906,
-    "tip_mach": 0.3298498
+    "throttle": 0.754484392,
+    "tip_mach": 0.332648888
    },
    {
-    "current_a": 31.8884132,
+    "current_a": 32.421989,
     "duration_s": 0.0,
-    "electrical_power_w": 1209.91962,
+    "electrical_power_w": 1241.51593,
     "flight_point": "Hover_Peak",
-    "motor_efficiency": 0.878998898,
-    "prop_efficiency": 0.824308139,
+    "motor_efficiency": 0.878694089,
+    "prop_efficiency": 0.824686953,
     "propulsor": "lift",
-    "rpm": 3613.35665,
+    "rpm": 3643.78904,
     "sagged": false,
-    "throttle": 0.834379204,
-    "tip_mach": 0.395409201
+    "throttle": 0.842078346,
+    "tip_mach": 0.398739414
    },
    {
-    "current_a": 31.8884132,
+    "current_a": 32.421989,
     "duration_s": 0.0,
-    "electrical_power_w": 1209.91962,
+    "electrical_power_w": 1241.51593,
     "flight_point": "Hover_Peak",
-    "motor_efficiency": 0.878998898,
-    "prop_efficiency": 0.824308139,
+    "motor_efficiency": 0.878694089,
+    "prop_efficiency": 0.824686953,
     "propulsor": "lift",
-    "rpm": 3613.35665,
+    "rpm": 3643.78904,
     "sagged": true,
-    "throttle": 0.910231859,
-    "tip_mach": 0.395409201
+    "throttle": 0.918630923,
+    "tip_mach": 0.398739414
    }
   ],
   "propulsion_mass_kg": 3.0368,
@@ -363,8 +356,7 @@
  ],
  "rotor_diameter_m": 0.7112,
  "sizing_notes": [
-  "battery pack Li-ion 18650 high-drain 2.5Ah 12S20P (10.801 kg, 2160 Wh) settled after 1 pack pass(es); pass budget 12 propulsion passes x (1 + 12) = 156 sizings",
-  "booked cell Li-ion 18650 high-drain 2.5Ah differs from the matched cell Li-ion 21700 balanced 4.5Ah (same voltage class and series: the matched bus voltages, sag check, currents and ratings are unchanged)"
+  "battery pack Li-ion 18650 high-drain 2.5Ah 12S20P (10.801 kg, 2160 Wh) settled after 1 pack pass(es); pass budget 12 propulsion passes x (1 + 12) = 156 sizings"
  ],
  "tail_arm_m": 0.966294117,
  "tail_surfaces": [

@@ -452,8 +452,9 @@ def _match_context(ev: _Evaluation) -> MatchContext:
 
 def _size_powertrain(req: OperationalRequirements, airframe: Airframe, propulsion: Propulsion,
                      params: dict[str, float], assumptions: DesignAssumptions) -> _Evaluation:
-    """Size with the propulsion matched (spec 6.5): `size_with_matching` re-sizes with each matched set frozen until
-    the set repeats; the evaluation's design carries the set it was sized with."""
+    """Size with the propulsion matched (spec 6.5): `size_with_matching` re-sizes with each matched record frozen
+    until the re-match repeats it within MTOW_REL_TOL (ruling K-38: matched at its own MTOW); the evaluation's design
+    carries the record it was sized with."""
     def size_pass(efficiencies: PropulsionEfficiencies, match: Optional[PropulsionMatch]) -> _Evaluation:
         if match is None:  # pass 0 has no matched cell to round (ruling K2)
             return _size_airfoil(req, airframe, propulsion, params, assumptions, efficiencies, None)
@@ -465,7 +466,7 @@ def _size_powertrain(req: OperationalRequirements, airframe: Airframe, propulsio
     seed: PropulsionEfficiencies = seed_efficiencies(layout_spec(req.airframe_layout),
                                                      assumptions.pusher_efficiency_factor)
     result: MatchedSizing[_Evaluation] = size_with_matching(size_pass, _match_context, seed,
-                                                            mtow_of=lambda ev: ev.mtow_out)
+                                                            mtow_of=lambda ev: ev.mtow_out, rel_tol=MTOW_REL_TOL)
     logger.info("%s %s: propulsion set settled after %d matched pass(es)", propulsion, airframe, result.passes)
     _check_settled(result.evaluation)
     # the same set; result.match may carry a note the loop added

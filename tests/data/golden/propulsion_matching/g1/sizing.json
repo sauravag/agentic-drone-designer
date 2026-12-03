@@ -20,7 +20,6 @@
    "pitot_diameter_m": 0.004,
    "pitot_length_m": 0.094,
    "power_w": null,
-   "reference_price_usd": "price not found",
    "vendor": "3DR",
    "width_m": 0.0193
   },
@@ -31,8 +30,7 @@
    "id": null,
    "mass_kg": 0.073,
    "name": "CubePilot Cube Orange+ (ADS-B carrier)",
-   "power_w": null,
-   "reference_price_usd": "\u2248 $450\u2013546"
+   "power_w": null
   },
   "flight_controller_id": "cube_orange_plus",
   "gps": {
@@ -45,7 +43,6 @@
    "mass_kg": 0.0488,
    "name": "CubePilot Here3",
    "power_w": null,
-   "reference_price_usd": "price not found",
    "vendor": "CubePilot",
    "width_m": 0.068
   },
@@ -63,7 +60,6 @@
    "min_voltage_v": 6.6,
    "name": "Holybro PM06 V2-14S power module",
    "power_w": null,
-   "reference_price_usd": "price not found",
    "vendor": "Holybro",
    "volt_mult": 18.182,
    "width_m": 0.035
@@ -78,7 +74,6 @@
    "protocol": "CRSF 868/915 MHz",
    "rated_range_km": 40.0,
    "rc_protocols_bit": 9,
-   "reference_price_usd": "$24.95, listed out of stock (TBS, 2026-12-01)",
    "vendor": "Team BlackSheep",
    "width_m": 0.018
   },
@@ -97,7 +92,6 @@
    "range_inferred": false,
    "range_note": null,
    "rated_range_km": 50.0,
-   "reference_price_usd": "quote only",
    "serial_protocol": 2,
    "supply_max_v": null,
    "supply_min_v": null,
@@ -107,18 +101,18 @@
   }
  },
  "battery_cell_name": "Li-ion 18650 high-drain 2.5Ah",
- "battery_energy_j": 1030967.02,
+ "battery_energy_j": 1031116.22,
  "battery_mass_kg": 1.441,
  "battery_pack_name": "Li-ion 18650 high-drain 2.5Ah 2S16P",
  "battery_parallel": 16,
- "battery_peak_power_w": 296.968513,
+ "battery_peak_power_w": 297.346939,
  "battery_series": 2,
  "cd0": 0.0189008254,
  "cl_cruise": 0.646657025,
  "cl_loiter": 0.709271628,
  "cl_max": 1.1809182,
- "cruise_motor_power_w": 272.868513,
- "cruise_power_w": 88.4878938,
+ "cruise_motor_power_w": 273.246939,
+ "cruise_power_w": 88.4906663,
  "dod_group": 1,
  "empty_mass_breakdown": {
   "avionics": 0.1925,
@@ -155,35 +149,35 @@
  "phases": [
   {
    "duration_s": 200.0,
-   "energy_j": 59393.7026,
+   "energy_j": 59469.3877,
    "fuel_burned_kg": 0.0,
    "name": "Climb",
-   "propulsive_power_w": 272.868513,
-   "total_power_w": 296.968513
+   "propulsive_power_w": 273.246939,
+   "total_power_w": 297.346939
   },
   {
    "duration_s": 833.333333,
-   "energy_j": 73739.9115,
+   "energy_j": 73742.2219,
    "fuel_burned_kg": 0.0,
    "name": "Ingress",
-   "propulsive_power_w": 64.3878938,
-   "total_power_w": 88.4878938
+   "propulsive_power_w": 64.3906663,
+   "total_power_w": 88.4906663
   },
   {
    "duration_s": 7200.0,
-   "energy_j": 617900.094,
+   "energy_j": 617939.146,
    "fuel_burned_kg": 0.0,
    "name": "Loiter",
-   "propulsive_power_w": 61.7194575,
-   "total_power_w": 85.8194575
+   "propulsive_power_w": 61.7248814,
+   "total_power_w": 85.8248814
   },
   {
    "duration_s": 833.333333,
-   "energy_j": 73739.9115,
+   "energy_j": 73742.2219,
    "fuel_burned_kg": 0.0,
    "name": "Egress",
-   "propulsive_power_w": 64.3878938,
-   "total_power_w": 88.4878938
+   "propulsive_power_w": 64.3906663,
+   "total_power_w": 88.4906663
   }
  ],
  "propulsion_match": {
@@ -197,10 +191,10 @@
   "cruise_propeller_diameter_m": 0.254,
   "cruise_propeller_kg": 0.02,
   "efficiencies": {
-   "Climb": 0.514975508,
-   "Egress": 0.62772558,
-   "Ingress": 0.62772558,
-   "Loiter": 0.622630559
+   "Climb": 0.514262307,
+   "Egress": 0.627698552,
+   "Ingress": 0.627698552,
+   "Loiter": 0.622575847
   },
   "lift_esc": null,
   "lift_esc_kg": null,
@@ -210,75 +204,75 @@
   "lift_rotor_diameter_m": null,
   "lift_rotor_kg": null,
   "notes": [
-   "objective: hardware + rounded pack 1.441 kg for 228.1 Wh of mission energy",
-   "pack estimate Li-ion 18650 high-drain 2.5Ah 2S16P: 288 Wh, 1.441 kg, for 285.1 Wh with the reserve",
+   "objective: hardware + rounded pack 1.441 kg for 229.1 Wh of mission energy",
+   "pack estimate Li-ion 18650 high-drain 2.5Ah 2S16P: 288 Wh, 1.441 kg, for 286.4 Wh with the reserve",
    "estimates: generic blade shape (real propellers of the same D x P differ by several %), motor Rm / I0 / max current, ESC efficiency and cell data"
   ],
   "operating_points": [
    {
-    "current_a": 44.4605219,
+    "current_a": 44.6804503,
     "duration_s": 200.0,
-    "electrical_power_w": 271.187164,
+    "electrical_power_w": 273.246939,
     "flight_point": "Climb",
-    "motor_efficiency": 0.799791333,
-    "prop_efficiency": 0.67777614,
+    "motor_efficiency": 0.799431834,
+    "prop_efficiency": 0.677141842,
     "propulsor": "cruise",
-    "rpm": 8069.22691,
+    "rpm": 8086.20471,
     "sagged": false,
-    "throttle": 0.804795763,
-    "tip_mach": 0.316229505
+    "throttle": 0.806917014,
+    "tip_mach": 0.316894858
    },
    {
-    "current_a": 44.4605219,
+    "current_a": 44.6804503,
     "duration_s": 200.0,
-    "electrical_power_w": 271.187164,
+    "electrical_power_w": 273.246939,
     "flight_point": "Climb",
-    "motor_efficiency": 0.799791333,
-    "prop_efficiency": 0.67777614,
+    "motor_efficiency": 0.799431834,
+    "prop_efficiency": 0.677141842,
     "propulsor": "cruise",
-    "rpm": 8069.22691,
+    "rpm": 8086.20471,
     "sagged": true,
-    "throttle": 0.877959014,
-    "tip_mach": 0.316229505
+    "throttle": 0.880273106,
+    "tip_mach": 0.316894858
    },
    {
-    "current_a": 15.5107032,
+    "current_a": 15.5834851,
     "duration_s": 833.333333,
-    "electrical_power_w": 64.0050464,
+    "electrical_power_w": 64.3906663,
     "flight_point": "Ingress",
-    "motor_efficiency": 0.861659577,
-    "prop_efficiency": 0.766850142,
+    "motor_efficiency": 0.86154585,
+    "prop_efficiency": 0.766918345,
     "propulsor": "cruise",
-    "rpm": 6067.5008,
+    "rpm": 6073.36734,
     "sagged": false,
-    "throttle": 0.544469852,
-    "tip_mach": 0.238437787
+    "throttle": 0.545191954,
+    "tip_mach": 0.238668328
    },
    {
-    "current_a": 15.2687383,
+    "current_a": 15.3413772,
     "duration_s": 7200.0,
-    "electrical_power_w": 61.3434695,
+    "electrical_power_w": 61.7248814,
     "flight_point": "Loiter",
-    "motor_efficiency": 0.859976663,
-    "prop_efficiency": 0.762114387,
+    "motor_efficiency": 0.859871152,
+    "prop_efficiency": 0.762140927,
     "propulsor": "cruise",
-    "rpm": 5900.35121,
+    "rpm": 5906.81972,
     "sagged": false,
-    "throttle": 0.530098156,
-    "tip_mach": 0.231869222
+    "throttle": 0.530868582,
+    "tip_mach": 0.232123418
    },
    {
-    "current_a": 15.5107032,
+    "current_a": 15.5834851,
     "duration_s": 833.333333,
-    "electrical_power_w": 64.0050464,
+    "electrical_power_w": 64.3906663,
     "flight_point": "Egress",
-    "motor_efficiency": 0.861659577,
-    "prop_efficiency": 0.766850142,
+    "motor_efficiency": 0.86154585,
+    "prop_efficiency": 0.766918345,
     "propulsor": "cruise",
-    "rpm": 6067.5008,
+    "rpm": 6073.36734,
     "sagged": false,
-    "throttle": 0.544469852,
-    "tip_mach": 0.238437787
+    "throttle": 0.545191954,
+    "tip_mach": 0.238668328
    }
   ],
   "propulsion_mass_kg": 0.0986,

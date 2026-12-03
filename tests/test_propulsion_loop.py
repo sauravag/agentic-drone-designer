@@ -403,16 +403,8 @@ def test_matched_hardware_prefers_the_masses_stored_on_the_match() -> None:
     assert hardware.cruise_propeller_diameter_m == 0.3 and hardware.cell_chemistry == "lipo"
 
 
-def test_a_final_rematch_with_another_cell_is_noted() -> None:
-    sizing = _FakeSizing()
-    a = _match("A", 0.3)
-    a_other_cell = a.model_copy(update={"cell_name": "Li-ion 18650 power 3.0Ah"})
-    fake, _ = _sequence_matcher([a, a_other_cell])
-
-    result = loop.size_with_matching(sizing.size_pass, lambda ev: ev, seed_efficiencies(TRACTOR, 0.95), fake)
-
-    assert result.match.cell_name == CELL
-    assert any("Li-ion 18650 power 3.0Ah" in note for note in result.match.notes)
+# A final re-match with another cell is no longer only noted: it re-sizes the design (K-38 matched at own mass;
+# tests/test_matched_at_own_mass.py::test_a_repeated_set_with_another_cell_is_resized_with_the_rematch).
 
 
 def test_electric_storage_uses_the_matched_cell_chemistry() -> None:

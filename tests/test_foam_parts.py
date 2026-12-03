@@ -62,11 +62,10 @@ def pusher(catalog: Path) -> EppCase:
 # widened kit pod), and its kit pod sizes a shorter nose block than sizing booked. The note tests that need sizing's
 # own pod to build a spar, and the kit's blocks to equal the booked ones, run on this lighter flight (2.97 kg, 16 mm
 # root spar), as the kit tests run on `tests.reference_designs.KIT_VARIANTS`. Not a reference mission.
-# K-35 lightest stock, K-37: at 0.75 h the lighter tail (pass 0 2.6345 vs 2.6513 kg) tips the first propulsion match
-# to 3S/10x8; the detour hands the re-matched 4S/10x7 set a high-drain cell and a heavier start, and its pack loop
-# settles at 4S4P (3.2712 kg, 18 mm root, which its pod cannot seat: 51 < 54 mm) instead of 4S3P (2.9744 kg, 16 mm).
-# Pack fixed points are path-dependent (pre-existing; kit-fix rebaseline notes, "Step 2 interim", K-37). The variant
-# flies 0.6 h: 2.965 kg, 16 mm root that seats, no block note.
+# K-35 lightest stock, K-37, K-38 matched at own mass: at 0.75 h the design sizes 3.2712 kg on 4S4P and an 18 mm root
+# that its pod cannot seat (51 < 54 mm). The 2.9744 kg 4S3P design the OD-first tail order once gave was stale (sized
+# with operating points matched at 2.65 kg); matched at its own mass that order sizes 3.2938 kg (kit-fix rebaseline
+# notes, "K-38"). The variant flies 0.6 h: 2.965 kg, 16 mm root that seats, no block note.
 LIGHT_EPP_ENDURANCE_H = 0.6
 
 

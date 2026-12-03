@@ -330,9 +330,11 @@ def test_c_rate_drives_electric_vtol_battery_mass() -> None:
     # cell derated to the editable C-rate (ruling K-5), and the matcher ranks a current-limited chemistry at its
     # current-limited mass (ruling K-13): at 3C the Li-ion packs are power-limited, so the match moves to LiPo (LiPo
     # pouch 5Ah 25C 8S7P); at 5C a Li-ion 18650 high-drain 8S13P carries the peak.
-    assert base.mtow_kg == pytest.approx(23.658, rel=1e-3)
+    # K-38 matched at own mass: 23.658 -> 23.724 kg and 20.784 -> 20.822 kg (each design re-sized with the operating
+    # points matched at its own MTOW; same packs)
+    assert base.mtow_kg == pytest.approx(23.724, rel=1e-3)
     assert base.battery_pack_name == "LiPo pouch 5Ah 25C 8S7P"
-    assert fast.mtow_kg == pytest.approx(20.784, rel=1e-3)
+    assert fast.mtow_kg == pytest.approx(20.822, rel=1e-3)
     assert fast.mtow_kg < base.mtow_kg
 
 

@@ -352,3 +352,76 @@ Mechanism:
 - The 16 to 18 mm wing-root step (it happens near 3.1 kg; the root is picked by OD, K-36) then adds a further 35 g of spar.
 
 Carry to Task 8 (pod search characterisation) and Task 12 (re-baseline): the propulsion and pack loops should prefer the lightest self-consistent fixed point. The test variant now flies 0.6 h instead (2.965 kg, 16 mm root that seats).
+
+## K-38 (2026-12-03): every design is matched at its own MTOW
+
+Ruling K-38, re-scoped, supersedes the K-37 carry-over and the "lightest fixed point" probe.
+
+What was wrong:
+- `propulsion_loop.size_with_matching` stopped as soon as the matched set key (series, motor, propeller) repeated.
+- It then kept the evaluation sized with the previous match record. That record was matched at the previous, lighter design.
+- So a final design could carry the operating points, currents, efficiencies and cell of a lighter aircraft.
+- The K-37 light-pusher "2.9744 kg 4S3P" design (OD-first tail order, 0.75 h) is one such stale design. It was sized with points matched at 2.6513 kg. Re-sized with the 4S3P pack and the record matched at its own 2.97 kg, it comes out at 3.0647 kg and needs 4S4P.
+
+The fix:
+- Self-consistent now means all four of these hold:
+  - the pack repeats;
+  - the re-match keeps the set;
+  - the re-match keeps the cell;
+  - every operating point equals the record the design was sized with, within `mission_solver.MTOW_REL_TOL` (1e-9 relative).
+- A repeated set with another cell, or with other operating points, is re-sized with the re-match. The pack loop runs again each time, as before.
+- Cycles still resolve by K-10: the lowest sized MTOW whose record was matched at a mass ≥ that MTOW. A cycle of one set's records (A1 → A2 → A1) is resolved the same way. With `mtow_of` given, such a cycle always has a self-consistent member.
+- No lightest-fixed-point probe was added. The honest iteration already gives the lighter tail the lighter aircraft.
+
+Light pusher at 0.75 h, matched at its own mass:
+
+| Tail order | Pack | MTOW |
+|---|---|---|
+| lightest-first (K-35) | 4S4P high-drain | 3.2712 kg |
+| OD-first (before K-35) | 4S4P high-drain | 3.2938 kg |
+
+The lighter part now gives the lighter aircraft. `tests/test_matched_at_own_mass.py` holds these values, the K-10 self-consistency check on the final design (light pusher 0.75 h and g1_hand), and the loop rules.
+
+### The seven references, before (a4b4ab7) → after
+
+Sizing MTOW, from `size_aircraft` on the host.
+
+| Design | Before | After | Pack and set | Mechanism |
+|---|---|---|---|---|
+| g1 | 4.277898 | 4.277898 | 2S16P HD, 2S/10x8, unchanged | The final record was re-matched at its own mass: one more re-size, same pack and MTOW. The stored powers and energy move slightly (`battery_energy_j` 1030967 → 1031116 J, peak power 296.97 → 297.35 W), so the g1 sizing golden moved. |
+| g2 | 25.106501 | 25.106501 | 12S20P HD, unchanged | The final record was re-matched at its own mass. The recorded matched cell changes from 21700 balanced 4.5Ah (stale, from an earlier pass) to 18650 high-drain 2.5Ah, which is the booked cell. Same pack and MTOW; the sizing golden moved (record, powers). |
+| g3 | 294.466123 | **298.145108** | 49S9P → **50S9P** LiPo 5Ah 25C; set 49S → **50S** AX-40-25KV / 50x35 | The 49S record was matched at 292.47 kg. Re-matched at its own mass, its pack loop climbs (49S35P → 49S21P, 297.2 kg). The re-match at that mass picks the 50S set, which settles at 50S9P. 9 matched passes (was 4; cap 12). The sizing and layout goldens moved. |
+| g1_vtail | 5.043851 | 5.043851 | 4S8P power, unchanged | Re-match at its own mass; nothing moves beyond the record. |
+| g2_vtail | 27.585614 | **27.619054** | 12S19P power, unchanged set and cell | The 12S record was matched at the lighter pass-1 design. Re-matched at its own mass (operating points of the heavier design) it is re-sized: +33 g, same pack. |
+| g1_hand | 6.907807 | **6.931779** | 3S15P HD, unchanged set and cell | The 3S record was matched at the lighter pass-1 design. Re-matched at its own mass: +24 g, same pack. |
+| g1_epp_hand | 3.563173 | 3.563173 | 4S4P power, unchanged | Already matched at its own mass. |
+
+Test variants:
+- g1_kit 3.989720: unchanged. Recorded cell 21700 power → 18650 energy, the booked cell.
+- Light pusher 0.6 h 2.965442: unchanged. Recorded cell 18650 power → 21700 power, the booked cell.
+- Light pusher 0.75 h 3.271193: unchanged.
+
+### Tests re-baselined (exact, comment "K-38 matched at own mass")
+
+- `test_sizing.test_c_rate_drives_electric_vtol_battery_mass`: 23.658 → 23.724 kg (3C, LiPo 8S7P) and 20.784 → 20.822 kg (5C, 18650 HD 8S13P). Same packs.
+- `test_cost_wiring.test_g3_hv_connectors_grouped_by_rating`: g3 is now 50S (210 V DC class). The battery feed goes 234 → 237 A and the lift feeds 75 → 76 A.
+- `test_propulsion_loop.test_a_final_rematch_with_another_cell_is_noted` was removed. Its behaviour, "note only", is replaced by `test_matched_at_own_mass.test_a_repeated_set_with_another_cell_is_resized_with_the_rematch`.
+- `test_foam_parts.LIGHT_EPP_ENDURANCE_H` comment: rewritten. The value stays 0.6 h.
+
+### Regenerated once, with the project scripts
+
+1. Flight-control fixtures, in Docker (g1, g2, g1_vtail; `scripts/generate_flight_control_fixtures.py`).
+   - The MTOWs are unchanged. The sizing records (operating points, powers, cell) move.
+   - The regeneration also picks up changes made since the fixtures were last written (Task 4):
+     - bom `reference_price_usd` strings from the merged cost catalogue;
+     - g1_vtail's K-35 lighter tail: as built 4.952 → 4.948 kg, kit 1.1295 → 1.1252 kg, static margin 0.093 → 0.096.
+2. Goldens, on the host and then in Docker (`scripts/regenerate_layout_golden.py`). Moved: g1/sizing, g2/sizing, g3/sizing, g3/layout. Nothing else moved; params and jsbsim are unchanged.
+3. Avionics baseline (`scripts/regenerate_avionics_baseline.py`): g1, g2 and g3 rows; G3 298.145 kg.
+
+### Sizing time
+
+Seven references, `size_aircraft`, host, warm prop-table cache, best of two runs:
+- Before: 11.6 s.
+- After: 17.3 s, about 1.5×.
+
+Designs spend more matched passes confirming the record at their own mass: g2_vtail and g1_hand 2 → 4, g3 4 → 9 (2.9 → 5.8 s).
