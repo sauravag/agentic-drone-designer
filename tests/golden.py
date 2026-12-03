@@ -11,6 +11,7 @@ lighter G1 that still builds a tractor kit) keeps the kit geometry itself under 
 """
 
 import dataclasses
+import hashlib
 import json
 import tempfile
 from pathlib import Path
@@ -26,9 +27,10 @@ from src.tools.flight_control.flight_model import build_flight_model
 from src.tools.flight_control.jsbsim_exporter import export_jsbsim
 from src.tools.flight_control.param_generator import generate_params
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
-from tests.reference_designs import CASES, KIT_VARIANTS
+from tests.reference_designs import CASES, KIT_DESIGN_DIR, KIT_VARIANTS
 
 GOLDEN_DIR: Final[Path] = Path(__file__).parent / "data" / "golden" / "propulsion_matching"
+FIXED_WING_GOLDEN_ROOTS: Final[tuple[Path, ...]] = (GOLDEN_DIR, KIT_DESIGN_DIR)
 SIG_DIGITS: Final[int] = 12  # `canonical` default
 SNAPSHOT_DIGITS: Final[int] = 9  # snapshots: the last digits of a float differ between macOS and Linux libm/BLAS
 KIT_DECIMALS: Final[int] = 6  # micron: the CAD kernel differs from the 12th digit between macOS and Linux
@@ -47,6 +49,19 @@ VSP_PARMS: Final[tuple[tuple[str, str], ...]] = (
 LAYOUT_FIELDS: Final[tuple[str, ...]] = (
     "fuselage_length_m", "fuselage_diameter_m", "wing", "htail", "vtail", "tail_boom", "vtol_booms",
     "rotor_positions", "rotor_diameter_m", "airfoil", "wing_station")
+
+
+def golden_digest(roots: tuple[Path, ...] = FIXED_WING_GOLDEN_ROOTS) -> str:
+    """sha256 over every file under `roots`, so any change to a stored golden moves it. Files are keyed by the
+    root-qualified POSIX path (`<root name>/<relative path>`, e.g. `propulsion_matching/g1/sizing.json`): the two
+    roots share relative names, so the root name keeps them apart and the sort order fixed."""
+    entries = {
+        f"{root.name}/{path.relative_to(root).as_posix()}": path
+        for root in roots for path in root.rglob("*") if path.is_file()}
+    digest = hashlib.sha256()
+    for key in sorted(entries):
+        digest.update(key.encode() + b"\0" + entries[key].read_bytes() + b"\0")
+    return digest.hexdigest()
 
 
 def _round_float(value: float, decimals: Optional[int], digits: int) -> float:
