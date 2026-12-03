@@ -1,109 +1,181 @@
-"""Sourced figures for the Step 2 load cases (kit-fix spec 5.5, plan Task 5; rulings K5 and K6).
+"""Sourced figures for the Step 2 load cases (kit-fix spec 5.5, plan Task 5; rulings K5, K6, K-25 to K-27).
 
 Each figure has a `<NAME>_BASIS` string: the primary source (standard clause or datasheet, with its URL), the date it
 was retrieved, what the cited text says, and how the figure is applied. A figure that could not be sourced is None,
-and its basis says "not sourced" and what was searched. Nothing here changes sizing: the load-case checks (Tasks 7, 9
-and 10) read these constants, and K6 decides what follows from a None.
+and its basis says "not sourced" and what was searched; a None that is a scope decision says "out of scope". The
+load-case checks (Tasks 7, 9 and 10) and the EPP impact rules (`structures.foam_impact`, K-26) read these constants.
 
 Sources read on 2026-12-03:
-- 14 CFR Part 23, 1-1-11 edition (govinfo.gov, sections 23.335, 23.341, 23.425, 23.473). The plan named CS-23; the
-  FAR text with the same paragraph numbers was the one retrieved, and the CS-23 text was not.
+- 14 CFR Part 23, 1-1-11 edition (govinfo.gov, sections 23.335, 23.341, 23.425, 23.473). This is a historical
+  edition: Amendment 23-64 (2017) replaced these prescriptive sections with performance rules and consensus-standard
+  means of compliance. It is used as a published engineering basis, not as a current requirement. The plan named
+  CS-23; the FAR text with the same paragraph numbers was the one retrieved, and the CS-23 text was not.
 - NATO AEP-83 (STANAG 4703) "Light Unmanned Aircraft Systems Airworthiness Requirements", Edition A Version 1,
-  Ratification Draft 1, for fixed-wing UA of 150 kg or less (assets.publishing.service.gov.uk).
+  Ratification Draft 1, for fixed-wing UA of 150 kg or less (assets.publishing.service.gov.uk). It fits the kits'
+  size better than Part 23, but it is a ratification draft, its landing case is a drop height that needs the gear's
+  stroke, and its numbers match or are slightly below Part 23's (2.12 vs 2.13 m/s sink). Part 23 is therefore the
+  primary source where both give a figure, and AEP-83 the cross-check.
 - EASA SC Light-UAS Medium Risk 01, 17 December 2020: objective-based, with no landing, gust or speed figures.
 - ANC-18 "Design of Wood Aircraft Structures", June 1951 (everyspec.com scan), sections 2.601, 2.611, 2.9050 and
   table 2-13. ANC-18 was used in place of the USDA Wood Handbook: the Forest Products Laboratory server refused the
   Wood Handbook chapter 8 PDF (HTTP 403), and ANC-18 covers aircraft plywood, which the Wood Handbook's bolt rules
   (written for solid wood) do not.
+- SpanSet (UK) technical datasheet "Lashing Strap Cam Buckle 125/25" (spanset.com).
 """
 
 from typing import Final, Optional, Union
 
 from src.tools.sizing.aero_model import VNE_TO_CRUISE
+from src.units import G0
 
 __all__ = [
-    "BATTERY_STRAPS_PER_PACK", "BATTERY_STRAPS_PER_PACK_BASIS", "BATTERY_STRAP_ALLOW_N", "BATTERY_STRAP_ALLOW_N_BASIS",
-    "ENVELOPE_SPEED_BASIS", "FT_TO_M", "GUST_METHOD", "GUST_METHOD_BASIS", "LANDING_LOAD_FACTOR",
-    "LANDING_LOAD_FACTOR_BASIS", "LANDING_LOAD_FACTOR_FLOOR", "LANDING_LOAD_FACTOR_FLOOR_BASIS",
-    "LANDING_SINK_RATE_MS", "LANDING_SINK_RATE_MS_BASIS", "PIN_EDGE_DISTANCE_RATIO", "PIN_EDGE_DISTANCE_RATIO_BASIS",
-    "PLY_TENSILE_ALLOW_PA", "PLY_TENSILE_ALLOW_PA_BASIS", "figures",
+    "ANC18_BIRCH_FSWX_PSI", "ANC18_BIRCH_FTUW_PSI", "ANC18_BIRCH_FTUX_PSI", "BATTERY_STRAPS_PER_PACK",
+    "BATTERY_STRAPS_PER_PACK_BASIS", "BATTERY_STRAP_ALLOW_N", "BATTERY_STRAP_ALLOW_N_BASIS", "DESCENT_ROOT",
+    "ENVELOPE_SPEED_BASIS", "FAR_23_473_DESCENT_COEFF", "FAR_23_473_MAX_DESCENT_FPS", "FAR_23_473_MIN_DESCENT_FPS", "FT_TO_M",
+    "GEAR_SHOCK_EFFICIENCY", "GEAR_SHOCK_EFFICIENCY_BASIS", "GEAR_STROKE_M", "GEAR_STROKE_M_BASIS",
+    "GUST_DERIVED_VELOCITY_MS", "GUST_DERIVED_VELOCITY_MS_BASIS", "GUST_METHOD", "GUST_METHOD_BASIS",
+    "LANDING_LOAD_FACTOR", "LANDING_LOAD_FACTOR_BASIS", "LANDING_LOAD_FACTOR_FLOOR", "LANDING_LOAD_FACTOR_FLOOR_BASIS",
+    "LANDING_SINK_RATE_FLOOR_MS", "LANDING_SINK_RATE_FLOOR_MS_BASIS", "LANDING_WING_LIFT_FRACTION",
+    "LANDING_WING_LIFT_FRACTION_BASIS", "N_PER_DAN", "PA_PER_PSF", "PIN_EDGE_DISTANCE_RATIO",
+    "PIN_EDGE_DISTANCE_RATIO_BASIS", "PLY_TENSILE_ALLOW_PA", "PLY_TENSILE_ALLOW_PA_BASIS", "PLY_TENSILE_ALLOW_PSI",
+    "PSI_TO_PA", "SPANSET_CAM_BUCKLE_LC_DAN", "figures",
+    "landing_load_factor", "landing_sink_rate_ms",
 ]
 
 FT_TO_M: Final[float] = 0.3048  # international foot
 PSI_TO_PA: Final[float] = 6894.757
+PA_PER_PSF: Final[float] = 47.880259  # pascals per pound-force per square foot
+N_PER_DAN: Final[float] = 10.0
 
 FigureValue = Optional[Union[float, int, str]]
 
 # ------------------------------------------------------------------------------------------------ landing ---
+FAR_23_473_DESCENT_COEFF: Final[float] = 4.4  # V = 4.4 (W/S)^1/4 ft/s, W/S in lb/ft^2
 FAR_23_473_MIN_DESCENT_FPS: Final[float] = 7.0
-LANDING_SINK_RATE_MS: Final[float] = FAR_23_473_MIN_DESCENT_FPS * FT_TO_M  # 2.1336 m/s
-LANDING_SINK_RATE_MS_BASIS: Final[str] = (
-    "14 CFR 23.473(d), 1-1-11 edition, retrieved 2026-12-03 from https://www.govinfo.gov/content/pkg/"
-    "CFR-2011-title14-vol1/pdf/CFR-2011-title14-vol1-sec23-471.pdf: the limit vertical inertia load factor 'may not "
-    "be less than that which would be obtained when landing with a descent velocity (V), in feet per second, equal to "
-    "4.4 (W/S)^1/4, except that this velocity need not be more than 10 feet per second and may not be less than seven "
-    "feet per second'. 4.4 (W/S)^1/4 stays below 7 ft/s while W/S < 6.4 lb/ft^2 (306 N/m^2); G2 is about 3.7 lb/ft^2, "
-    "so the 7 ft/s floor applies: 2.1336 m/s (a kit with W/S above 6.4 lb/ft^2 would need the formula instead). "
-    "Cross-check: NATO AEP-83 (STANAG 4703, fixed-wing UA up to 150 kg, Ed. A v1 ratification draft) Annex B UL.GL.1 "
-    "sets the drop height h = 3.6 sqrt(W/S) in, 'but h larger than 9 in', and 9 in falls at sqrt(2 g h) = 2.12 m/s. "
-    "23.473(e) lets wing lift of up to 2/3 of the weight act through the landing. Applied as the sink speed at MTOW "
-    "for the gear-attachment and battery-retention landing cases (Task 10). Turning it into a load factor needs the "
-    "gear's stroke and shock efficiency (AEP-83 Annex B: n_j = (h + d/3) / (e_f d), e_f d = 0.5 d for tyre, rubber "
-    "or spring gear), which the kit does not model (see LANDING_LOAD_FACTOR_BASIS)."
+FAR_23_473_MAX_DESCENT_FPS: Final[float] = 10.0
+DESCENT_ROOT: Final[float] = 0.25
+LANDING_SINK_RATE_FLOOR_MS: Final[float] = FAR_23_473_MIN_DESCENT_FPS * FT_TO_M  # 2.1336 m/s
+LANDING_SINK_RATE_FLOOR_MS_BASIS: Final[str] = (
+    "14 CFR 23.473(d), 1-1-11 edition (historical; superseded by Amdt 23-64), retrieved 2026-12-03 from "
+    "https://www.govinfo.gov/content/pkg/CFR-2011-title14-vol1/pdf/CFR-2011-title14-vol1-sec23-471.pdf: the limit "
+    "vertical inertia load factor 'may not be less than that which would be obtained when landing with a descent "
+    "velocity (V), in feet per second, equal to 4.4 (W/S)^1/4, except that this velocity need not be more than 10 "
+    "feet per second and may not be less than seven feet per second'. This constant is the 7 ft/s floor, 2.1336 m/s; "
+    "`landing_sink_rate_ms(W/S)` applies the whole clause. The floor governs while W/S < 6.4 lb/ft^2 (306.7 N/m^2); "
+    "G2 is about 3.7 lb/ft^2. Cross-check: NATO AEP-83 (STANAG 4703, fixed-wing UA up to 150 kg, Ed. A v1 "
+    "ratification draft) Annex B UL.GL.1 sets the drop height h = 3.6 sqrt(W/S) in, 'but h larger than 9 in', and "
+    "9 in falls at sqrt(2 g h) = 2.12 m/s. Applied: the sink speed of the gear-attachment and battery-retention "
+    "landing cases (Task 10), and of the EPP belly landing (K-26: it replaces the unsourced 1.5 m/s)."
+)
+
+LANDING_WING_LIFT_FRACTION: Final[float] = 2.0 / 3.0
+LANDING_WING_LIFT_FRACTION_BASIS: Final[str] = (
+    "14 CFR 23.473(e), 1-1-11 edition (historical; superseded by Amdt 23-64), retrieved 2026-12-03 (govinfo.gov, "
+    "same PDF as LANDING_SINK_RATE_FLOOR_MS_BASIS): 'Wing lift not exceeding two-thirds of the weight of the airplane "
+    "may be assumed to exist throughout the landing impact and to act through the center of gravity. The ground "
+    "reaction load factor may be equal to the inertia load factor minus the ratio of the above assumed wing lift to "
+    "the airplane weight.' AEP-83 Annex B 1.2 uses the same 0.67 (n = n_j + 0.67). Applied in landing_load_factor: "
+    "inertia factor = ground reaction factor n_j + 2/3."
+)
+
+GEAR_SHOCK_EFFICIENCY: Final[float] = 0.5
+GEAR_SHOCK_EFFICIENCY_BASIS: Final[str] = (
+    "NATO AEP-83 (STANAG 4703) Ed. A v1 ratification draft, Annex B UL.GL.1 1.1, retrieved 2026-12-03 from "
+    "https://assets.publishing.service.gov.uk/media/5a7ec5c940f0b62305b83155/20140916-STANAG-4703_AEP-83_A__1_.pdf: "
+    "'ef = shock efficiency, and ef x d = 0.5 x d for tire and rubber or spring shocs, or = 0.5 x dtire + 0.65 x "
+    "dshock for hydraulic shock absorbers.' The kit's gear is unsprung legs and tyres (no hydraulic strut), so "
+    "e_f = 0.5. Applied in landing_load_factor."
+)
+
+GEAR_STROKE_M: Final[Optional[float]] = None
+GEAR_STROKE_M_BASIS: Final[str] = (
+    "Value not sourced (searched 2026-12-03, K-25 research pass): no datasheet for a small fixed-wing UA main gear "
+    "(spring-steel, aluminium or composite legs) giving a deflection or stroke at a stated landing weight was found; "
+    "UAV gear patents give no figures, and the one published deflection found (UAVOS prepreg main gear spring, 160 mm "
+    "at an 1,800 kg test overload, dronelife.com 2025-02-06) is for a far heavier aircraft. AEP-83 Annex B and "
+    "23.473 both leave d to the gear's design, and the kit's GearGeometry has no stroke. Without d, "
+    "landing_load_factor cannot be evaluated, so the gear-attachment case (Task 10) stays off per K6."
 )
 
 LANDING_LOAD_FACTOR: Final[Optional[float]] = None
 LANDING_LOAD_FACTOR_BASIS: Final[str] = (
-    "Value not sourced as a single figure (searched 2026-12-03): 14 CFR 23.473 (1-1-11 edition), NATO AEP-83 / "
-    "STANAG 4703 "
-    "Ed. A v1 (UL.6.2 and Annex B), EASA SC Light-UAS Medium Risk 01 (17 Dec 2020; Light-UAS.2305 only says 'The UA "
-    "must be designed to absorb the kinetic energy of the landing performance'), and a search for JARUS CS-LUAS, "
-    "whose text was not found. None of them gives a landing load factor that holds without the gear's design: "
-    "23.473(d) defines it through the descent velocity, and AEP-83 Annex B through n_j = (h + d/3) / (e_f d), with d "
-    "the gear's total shock travel. The kit's GearGeometry has no stroke, and no gear product with a datasheet "
-    "stroke is in the build sheet, so no factor follows without a further sourced figure. 23.473(g)'s 2.67 is a "
-    "floor, kept separately as LANDING_LOAD_FACTOR_FLOOR. AEP-83 Annex B 1.2 also says that if n_j exceeds n_max - "
-    "0.67, 'all concentrated masses (engine, fuel tanks, ballast, payload, etc.) must be substantiated for a limit "
-    "landing load factor of n = n_j + 0.67', which is the battery-retention case once n_j is known."
+    "Value not sourced as a single figure (searched 2026-12-03): 14 CFR 23.473 (1-1-11 edition, historical), NATO "
+    "AEP-83 / STANAG 4703 Ed. A v1 (UL.6.2 and Annex B), EASA SC Light-UAS Medium Risk 01 (17 Dec 2020; "
+    "Light-UAS.2305 only says 'The UA must be designed to absorb the kinetic energy of the landing performance'), and "
+    "a search for JARUS CS-LUAS, whose text was not found. Every source defines the factor through the gear: AEP-83 "
+    "Annex B gives n_j = (h + d/3) / (e_f d), d the gear's total shock travel; `landing_load_factor` implements it "
+    "(with h = v^2 / 2g and inertia n = n_j + 2/3) and needs GEAR_STROKE_M, which is not sourced. AEP-83 Annex B "
+    "1.2: if n_j exceeds n_max - 0.67, 'all concentrated masses (engine, fuel tanks, ballast, payload, etc.) must be "
+    "substantiated for a limit landing load factor of n = n_j + 0.67', which is the battery-retention case."
 )
 
 LANDING_LOAD_FACTOR_FLOOR: Final[float] = 2.67
 LANDING_LOAD_FACTOR_FLOOR_BASIS: Final[str] = (
-    "14 CFR 23.473(g), 1-1-11 edition, retrieved 2026-12-03 (govinfo.gov, same PDF as LANDING_SINK_RATE_MS_BASIS): "
-    "'No inertia load factor used for design purposes may be less than 2.67, nor may the limit ground reaction load "
-    "factor be less than 2.0 at design maximum weight, unless these lower values will not be exceeded in taxiing at "
-    "speeds up to takeoff speed over terrain as rough as that expected in service.' A lower bound, not a design "
-    "value: a landing factor derived from the sink rate is used only where it is at least this (max(derived, 2.67)), "
-    "and this figure alone does not size the landing cases."
+    "14 CFR 23.473(g), 1-1-11 edition (historical; superseded by Amdt 23-64), retrieved 2026-12-03 (govinfo.gov, "
+    "same PDF as LANDING_SINK_RATE_FLOOR_MS_BASIS): 'No inertia load factor used for design purposes may be less than "
+    "2.67, nor may the limit ground reaction load factor be less than 2.0 at design maximum weight, unless these "
+    "lower values will not be exceeded in taxiing at speeds up to takeoff speed over terrain as rough as that "
+    "expected in service.' A lower bound, not a design value: landing_load_factor returns max(derived, 2.67)."
 )
+
+
+def landing_sink_rate_ms(wing_loading_pa: float) -> float:
+    """14 CFR 23.473(d): V = 4.4 (W/S)^1/4 ft/s (W/S in lb/ft^2), no less than 7 and no more than 10 ft/s; in m/s."""
+    if wing_loading_pa <= 0.0:
+        raise ValueError(f"wing loading must be positive, got {wing_loading_pa} Pa")
+    fps = FAR_23_473_DESCENT_COEFF * (wing_loading_pa / PA_PER_PSF) ** DESCENT_ROOT
+    return min(max(fps, FAR_23_473_MIN_DESCENT_FPS), FAR_23_473_MAX_DESCENT_FPS) * FT_TO_M
+
+
+def landing_load_factor(sink_rate_ms: float, stroke_m: float, shock_efficiency: float = GEAR_SHOCK_EFFICIENCY) -> float:
+    """The limit inertia load factor at landing (AEP-83 Annex B UL.GL.1, 23.473(e) and (g)): ground reaction
+    n_j = (h + d/3) / (e_f d) with the drop height h = v^2 / 2g, plus the 2/3 wing lift, and at least 2.67."""
+    if sink_rate_ms <= 0.0 or stroke_m <= 0.0 or shock_efficiency <= 0.0:
+        raise ValueError(f"sink rate, stroke and efficiency must be positive, got {sink_rate_ms}, {stroke_m}, "
+                         f"{shock_efficiency}")
+    drop_height_m = sink_rate_ms**2 / (2.0 * G0)
+    ground_reaction = (drop_height_m + stroke_m / 3.0) / (shock_efficiency * stroke_m)
+    return max(ground_reaction + LANDING_WING_LIFT_FRACTION, LANDING_LOAD_FACTOR_FLOOR)
+
 
 # ---------------------------------------------------------------------------------------- envelope speed ---
 ENVELOPE_SPEED_BASIS: Final[str] = (
-    "aero_model.VNE_TO_CRUISE = 1.4 has a citable clause: 14 CFR 23.335(b), 1-1-11 edition, retrieved 2026-12-03 "
-    "from https://www.govinfo.gov/content/pkg/CFR-2011-title14-vol1/pdf/CFR-2011-title14-vol1-sec23-335.pdf: '(1) "
-    "VD/MD may not be less than 1.25 VC/MC; and (2) With VC min, the required minimum design cruising speed, VD (in "
-    "knots) may not be less than— (i) 1.40 Vc min (for normal and commuter category airplanes)'. The clause ties 1.40 "
-    "to V_C min (33 sqrt(W/S) kt, 23.335(a)), a manned-aircraft floor that small UA cruise below; applied to the "
-    "design cruise speed, 1.4 V_cruise meets 23.335(b)(1)'s 1.25 V_C. For UA, NATO AEP-83 (STANAG 4703) UL2.1 asks "
-    "that 'the maximum operating speed should be no more than 0.9 the maximum design speed', i.e. V_D >= 1.11 "
-    "V_C,max, which 1.4 V_cruise meets while V_C,max <= 1.26 V_cruise. Applied: the cruise-torsion case (Task 9) may "
-    "use q at V_NE = VNE_TO_CRUISE x V_cruise as the sourced envelope speed."
+    "aero_model.VNE_TO_CRUISE = 1.4 is NOT a clause figure; it is a retained margin above the sourced minimum (ruling "
+    "K-27). The sourced relation is 14 CFR 23.335(b)(1), 1-1-11 edition (historical; superseded by Amdt 23-64), "
+    "retrieved 2026-12-03 from https://www.govinfo.gov/content/pkg/CFR-2011-title14-vol1/pdf/"
+    "CFR-2011-title14-vol1-sec23-335.pdf: 'VD/MD may not be less than 1.25 VC/MC'. 1.4 V_cruise exceeds it. "
+    "23.335(b)(2)(i), 'VD (in knots) may not be less than— (i) 1.40 Vc min', is not applied: it ties V_D to V_C min = "
+    "33 sqrt(W/S) kt (23.335(a)), a manned-aircraft wing-loading formula (about 89 kt V_D for G2), not to the design "
+    "cruise speed. NATO AEP-83 (STANAG 4703) UL2.1 for UA: 'the maximum operating speed should be no more than 0.9 "
+    "the maximum design speed' (V_D >= 1.11 V_C,max), which 1.4 V_cruise meets while V_C,max <= 1.26 V_cruise. "
+    "Despite its name, the constant gives the design dive speed V_D for loads (V_D = 1.4 V_cruise); the never-exceed "
+    "speed is lower, V_NE <= 0.9 V_D (23.1505(a), cited by the Task 5 review, not retrieved here). Applied: the "
+    "cruise-torsion case (Task 9) may use q at V_D = VNE_TO_CRUISE x V_cruise as the envelope speed."
 )
 
 # ----------------------------------------------------------------------------------------------- tail gust ---
+GUST_DERIVED_VELOCITY_MS: Final[float] = 50.0 * FT_TO_M  # 15.24 m/s
+GUST_DERIVED_VELOCITY_MS_BASIS: Final[str] = (
+    "14 CFR 23.333(c)(1)(i), 1-1-11 edition (historical; superseded by Amdt 23-64), retrieved 2026-12-03 from "
+    "https://www.govinfo.gov/content/pkg/CFR-2011-title14-vol1/pdf/CFR-2011-title14-vol1-sec23-333.pdf: 'Positive "
+    "(up) and negative (down) gusts of 50 f.p.s. at VC must be considered at altitudes between sea level and 20,000 "
+    "feet.' 50 ft/s = 15.24 m/s. NATO AEP-83 UL5.3 gives the same for UA: 'positive (up) and negative (down) gusts of "
+    "15.2 m/s (50 fps at VC'. Recorded for a later tail-gust case; no check uses it now (GUST_METHOD is out of scope)."
+)
+
 GUST_METHOD: Final[Optional[str]] = None
 GUST_METHOD_BASIS: Final[str] = (
-    "Value not sourced as a method that fits the R35 tail load (searched 2026-12-03). Found: 14 CFR 23.425(d), 1-1-11 "
-    "edition (https://www.govinfo.gov/content/pkg/CFR-2011-title14-vol1/pdf/CFR-2011-title14-vol1-sec23-425.pdf): "
-    "'the incremental load due to the gust must be computed as follows only on airplane configurations with "
-    "aft-mounted, horizontal surfaces, unless its use elsewhere is shown to be conservative: dL_ht = K_g U_de V a_ht "
-    "S_ht (1 - de/da) / 498', with K_g = 0.88 mu_g / (5.3 + mu_g) from 23.341(c), U_de = 50 ft/s at V_C from "
-    "23.333(c) (AEP-83 UL5.3 gives the same 15.2 m/s at V_C for UA), and 23.425(c): 'The incremental load resulting "
-    "from the gusts must be added to the initial balancing load'. It does not fit R35, q_max S CL_max: R35 is a "
-    "stall-limited ceiling on the whole tail lift at V_A, while 23.425 is an increment on top of a trim balancing "
-    "load at V_C and V_D that needs the tail lift-curve slope, the downwash gradient de/da and the wing mass ratio "
-    "mu_g, none of which the tail-load model carries; and 23.425(d) is for aft horizontal surfaces only, so V-tails "
-    "and fins (23.443, not retrieved) would need their own case. Per K6, tail gust is stated out of scope."
+    "Out of scope by ruling K6, a scope decision (dated 2026-12-03), not a missing source: the method is sourced. "
+    "14 CFR 23.425(d), 1-1-11 edition (historical), https://www.govinfo.gov/content/pkg/CFR-2011-title14-vol1/pdf/"
+    "CFR-2011-title14-vol1-sec23-425.pdf: 'the incremental load due to the gust must be computed as follows only on "
+    "airplane configurations with aft-mounted, horizontal surfaces, unless its use elsewhere is shown to be "
+    "conservative: dL_ht = K_g U_de V a_ht S_ht (1 - de/da) / 498', K_g = 0.88 mu_g / (5.3 + mu_g) (23.341(c)), U_de "
+    "= GUST_DERIVED_VELOCITY_MS at V_C, and 23.425(c): 'The incremental load resulting from the gusts must be added "
+    "to the initial balancing load'. Not added now because it is a different load model from R35 (q_max S CL_max, a "
+    "stall-limited ceiling at V_A): it needs the trim balancing load, the tail lift-curve slope and the wing mass "
+    "ratio, which the tail model does not carry (the downwash factor may be taken as 1, conservatively), and it "
+    "covers aft horizontal surfaces only (V-tails and fins need 23.443, not retrieved). The report and build sheet "
+    "state tail gust as out of scope."
 )
 
 # --------------------------------------------------------------------------------------- pin and plate holes ---
@@ -144,34 +216,39 @@ PLY_TENSILE_ALLOW_PA_BASIS: Final[str] = (
 )
 
 # ------------------------------------------------------------------------------------------ battery straps ---
-BATTERY_STRAP_ALLOW_N: Final[Optional[float]] = None
+SPANSET_CAM_BUCKLE_LC_DAN: Final[float] = 250.0
+BATTERY_STRAP_ALLOW_N: Final[float] = SPANSET_CAM_BUCKLE_LC_DAN * N_PER_DAN  # 2,500 N
 BATTERY_STRAP_ALLOW_N_BASIS: Final[str] = (
-    "Value not sourced (searched 2026-12-03): the build sheet names no battery strap product (no 'strap' anywhere in "
-    "src), "
-    "and no strap datasheet found gives a rating in newtons. Lumenier, STRIX, RDQ and Rotor Riot Kevlar lipo straps "
-    "list only size, weight and material. Velcro Europe's ONE-WRAP #29 technical sheet (FTP 601 v2, 17 Oct 2011, "
-    "https://static.mercateo.com/94/6996b3ad28464d939bc17e037ed63c99/pdf/Velcro_OneWrap_eng_spa_tds.pdf) gives "
-    "'Shear Strength* Minimum 7.0 N/cm²' and 'Breaking Strength * Minimum 120 N/cm', but per area and per width (a "
-    "strap rating needs a chosen width and closure overlap), to an internal VESA norm, and it says 'Average value as "
-    "a reference only, not a nominal specification'. Per K6, battery retention (Task 10) and the 30 kg cap (Task 11) "
-    "are not enabled until a strap with a datasheet rating is chosen."
+    "SpanSet (UK) Ltd technical datasheet 'Lashing Strap Cam Buckle 125/25' (rev. 03), retrieved 2026-12-03 from "
+    "https://www.spanset.com/uploads/default/PIMTree/cambuckle12525-tds-12322-en-uk-4.pdf: 'Main Material Polyester, "
+    "Webbing Width B 25 mm, Lashing Capacity 250 daN', one-piece straps 0.5 m to 8 m (item CB01155 / CB1155 LC250/25, "
+    "e.g. 0.5 m: global item 2025367). 250 daN = 2,500 N per strap in straight tension. The lashing capacity is the "
+    "datasheet's rated load; the EN 12195-2 definition behind it was not read. Applied (Task 10): the battery's "
+    "landing load <= BATTERY_STRAP_ALLOW_N x BATTERY_STRAPS_PER_PACK / FS, the FS on top of a rated working load "
+    "being conservative. The datasheet's 'Weight Net 0.2 kg' is not tied to a length, so the strap's mass is not "
+    "taken from it. Searched first, without a newton rating: Lumenier, STRIX, RDQ and Rotor Riot Kevlar lipo straps "
+    "(size and weight only) and Velcro ONE-WRAP #29 (per width and per area, 'not a nominal specification')."
 )
 
-BATTERY_STRAPS_PER_PACK: Final[Optional[int]] = None
+BATTERY_STRAPS_PER_PACK: Final[int] = 2
 BATTERY_STRAPS_PER_PACK_BASIS: Final[str] = (
-    "Value not sourced (searched 2026-12-03): the build sheet does not specify battery straps or their number "
-    "(searched "
-    "src for 'strap', no match). The count follows once a strap product is chosen (BATTERY_STRAP_ALLOW_N_BASIS)."
+    "The controller's call, ruling K-25 (recorded 2026-12-03): 2 straps per pack, named on the build sheet with the "
+    "BATTERY_STRAP_ALLOW_N product. Not a sourced figure: no standard or datasheet giving a strap count rule was found "
+    "in the same research pass."
 )
 
 
 def figures() -> tuple[tuple[str, FigureValue, str], ...]:
     """Every figure the Step 2 load cases use: (name, value or None, basis)."""
     return (
-        ("LANDING_SINK_RATE_MS", LANDING_SINK_RATE_MS, LANDING_SINK_RATE_MS_BASIS),
+        ("LANDING_SINK_RATE_FLOOR_MS", LANDING_SINK_RATE_FLOOR_MS, LANDING_SINK_RATE_FLOOR_MS_BASIS),
+        ("LANDING_WING_LIFT_FRACTION", LANDING_WING_LIFT_FRACTION, LANDING_WING_LIFT_FRACTION_BASIS),
+        ("GEAR_SHOCK_EFFICIENCY", GEAR_SHOCK_EFFICIENCY, GEAR_SHOCK_EFFICIENCY_BASIS),
+        ("GEAR_STROKE_M", GEAR_STROKE_M, GEAR_STROKE_M_BASIS),
         ("LANDING_LOAD_FACTOR", LANDING_LOAD_FACTOR, LANDING_LOAD_FACTOR_BASIS),
         ("LANDING_LOAD_FACTOR_FLOOR", LANDING_LOAD_FACTOR_FLOOR, LANDING_LOAD_FACTOR_FLOOR_BASIS),
         ("VNE_TO_CRUISE", VNE_TO_CRUISE, ENVELOPE_SPEED_BASIS),
+        ("GUST_DERIVED_VELOCITY_MS", GUST_DERIVED_VELOCITY_MS, GUST_DERIVED_VELOCITY_MS_BASIS),
         ("GUST_METHOD", GUST_METHOD, GUST_METHOD_BASIS),
         ("PIN_EDGE_DISTANCE_RATIO", PIN_EDGE_DISTANCE_RATIO, PIN_EDGE_DISTANCE_RATIO_BASIS),
         ("PLY_TENSILE_ALLOW_PA", PLY_TENSILE_ALLOW_PA, PLY_TENSILE_ALLOW_PA_BASIS),
