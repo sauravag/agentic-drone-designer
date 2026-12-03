@@ -16,7 +16,6 @@ from src.schemas.avionics_catalog import AIRSPEED_SENSORS, GPS_UNITS, POWER_MODU
 from src.schemas.components import (AirspeedSensor, Cell, CompanionComputer, CruiseMotor, Esc, GpsUnit, IceGenerator,
                                     Payload, PowerModule, Propeller, RcReceiver, SelectedBOM, TelemetryLink,
                                     VtolMotor)
-from src.schemas.payload_catalog import EDITED_SUFFIX
 from src.schemas.price_list import PriceRow
 from src.schemas.requirements import ARK_JETSON_PAB
 from src.tools.cost import comparables as cmp
@@ -81,11 +80,16 @@ def pack_peak_current_a(bom: SelectedBOM) -> Optional[float]:
     lift = bom.vtol_motor_count * bom.vtol_esc.continuous_current_a if bom.vtol_esc is not None else 0.0
     return bom.cruise_esc.continuous_current_a + lift
 
+# A named payload saved before kit-fix ruling K-3 carried this suffix when its mass or power had been edited; it is
+# the same product. Named payloads are now booked at their datasheet and never suffixed.
+LEGACY_EDITED_SUFFIX: Final[str] = " (edited)"
+
 
 def catalogue_name(part: BaseModel) -> str:
-    """The price-list key of a part: its catalogue name (an edited payload is the same product, suffix stripped)."""
+    """The price-list key of a part: its catalogue name (a legacy edited payload is the same product, suffix
+    stripped)."""
     name = str(getattr(part, "name"))
-    return name.removesuffix(EDITED_SUFFIX) if isinstance(part, Payload) else name
+    return name.removesuffix(LEGACY_EDITED_SUFFIX) if isinstance(part, Payload) else name
 
 
 def _uncautioned(rows: Sequence[PriceRow]) -> tuple[PriceRow, ...]:
