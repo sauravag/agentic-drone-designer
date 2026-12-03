@@ -174,15 +174,16 @@ def test_cautioned_row_without_class_peers_is_shown_with_its_caution(designs, pr
 
 
 # ------------------------------------------------------------------------------------------------ minors ---
-def test_bulk_spool_is_not_the_high_end_when_a_closer_listing_covers(est, prices):
-    (wire,) = [ln for ln in est.lines if ln.label == "Wire 12 AWG silicone"]
+def test_bulk_spool_is_not_the_high_end_when_a_closer_listing_covers(designs, prices):
+    vtail = estimate_cost(CASES["g1_vtail"], *designs["g1_vtail"], None, prices)  # the 4S/12 AWG G1 (kit-fix: g1 is 2S)
+    (wire,) = [ln for ln in vtail.lines if ln.label == "Wire 12 AWG silicone"]
     bulk = [r for r in prices.exact(WIRE_12) if r.unit_qty > OVERSIZED_LISTING_FACTOR * wire.quantity]
     assert bulk and not {r.ref for r in bulk} & set(wire.cost_sources)
     assert not any(f.startswith(BULK_LISTING_FLAG.split("{", 1)[0]) for f in wire.cost_flags)
 
 
 def test_only_bulk_listings_are_priced_and_flagged(designs, prices):
-    runs = estimate_run_rows(designs["g1"][0], CASES["g1"])
+    runs = estimate_run_rows(designs["g1_vtail"][0], CASES["g1_vtail"], designs["g1_vtail"][1].battery)  # 12 AWG
     keep = {r.ref for r in prices.exact(WIRE_12) if r.unit_qty > OVERSIZED_LISTING_FACTOR}
     only_bulk = PriceList(rows=tuple(r for r in prices.rows if r.item_key != WIRE_12 or r.ref in keep))
     (wire,) = [ln for ln in wiring_lines(runs, only_bulk, routed=False) if ln.label == "Wire 12 AWG silicone"]

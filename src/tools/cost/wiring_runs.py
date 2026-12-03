@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Optional, Sequence, get_args
 
-from src.schemas.payload_catalog import payload_spec
+from src.schemas.components import Battery
+from src.schemas.payload_catalog import booked_mass_power, payload_spec
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import SizingOutput
 from src.tools.cost import CostEstimateError
@@ -60,10 +61,12 @@ def _geometry(sizing: SizingOutput) -> Geometry:
                     sizing.vertical_tail_area_m2, sizing.tail_arm_m, sizing.tail_surfaces)
 
 
-def estimate_wire_runs(sizing: SizingOutput, req: OperationalRequirements) -> tuple[WireRun, ...]:
+def estimate_wire_runs(sizing: SizingOutput, req: OperationalRequirements, battery: Battery) -> tuple[WireRun, ...]:
     """The runs sizing's wiring estimate booked, rebuilt from the sizing record (R8): four lift rotors for a
-    quadplane, the matched cruise propeller's diameter for the booms, the sized rotor diameter. Gauged leniently, as
-    sizing's own pass does. `()` for a record without a matched set or named avionics."""
+    quadplane, the matched cruise propeller's diameter for the booms and a pusher's motor station, the sized rotor
+    diameter, the booked pack's length (`battery`, the BOM's pack: it places the node, kit-fix K-11; 0 for a record
+    sized before the pack loop) and the booked payload power (datasheet for a named model, kit-fix K-3). Gauged
+    leniently, as sizing's own pass does. `()` for a record without a matched set or named avionics."""
     match, avionics = sizing.propulsion_match, sizing.avionics_set
     if match is None or avionics is None:
         return ()
@@ -72,14 +75,16 @@ def estimate_wire_runs(sizing: SizingOutput, req: OperationalRequirements) -> tu
     geom = _geometry(sizing)
     propeller_d: float = matched_hardware(match, rotors).cruise_propeller_diameter_m
     booms = sizing_booms(geom, spec, sizing.rotor_diameter_m, propeller_d)
-    wiring = wiring_geometry(geom, booms, spec, rotors, sizing.rotor_diameter_m)
-    return estimated_runs(wiring, match, avionics, req.payload_power_w, sizing.propulsion_type == HYBRID_PROPULSION,
+    pack_length: float = battery.length_m if sizing.battery_pack_name is not None else 0.0
+    wiring = wiring_geometry(geom, booms, spec, rotors, sizing.rotor_diameter_m, propeller_d, pack_length)
+    payload_w: float = booked_mass_power(req.payload_model, req.payload_mass_kg, req.payload_power_w)[1]
+    return estimated_runs(wiring, match, avionics, payload_w, sizing.propulsion_type == HYBRID_PROPULSION,
                           False, supply_of(payload_spec(req.payload_model)))
 
 
-def estimate_run_rows(sizing: SizingOutput, req: OperationalRequirements) -> tuple[RunRow, ...]:
+def estimate_run_rows(sizing: SizingOutput, req: OperationalRequirements, battery: Battery) -> tuple[RunRow, ...]:
     """`estimate_wire_runs` as rows."""
-    return tuple(_row(run) for run in estimate_wire_runs(sizing, req))
+    return tuple(_row(run) for run in estimate_wire_runs(sizing, req, battery))
 
 
 def parse_awg(text: str) -> int:

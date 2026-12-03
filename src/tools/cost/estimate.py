@@ -111,8 +111,8 @@ def bom_lines(bom: SelectedBOM, prices: PriceList) -> tuple[CostLine, ...]:
 Section = tuple[tuple[CostLine, ...], Optional[str]]  # a section's lines and the warning of an unreadable input
 
 
-def _run_rows(req: OperationalRequirements, sizing: SizingOutput,
-              cad: Optional[CADArtifacts]) -> tuple[tuple[RunRow, ...], bool, str, Optional[str]]:
+def _run_rows(req: OperationalRequirements, sizing: SizingOutput, cad: Optional[CADArtifacts],
+              battery: Battery) -> tuple[tuple[RunRow, ...], bool, str, Optional[str]]:
     """(rows, routed, why the rows may be empty, warning): the routed table when it exists (routed only once it was
     read), else sizing's estimate run set. An unreadable table gives no rows, says why and warns (ruling C-18)."""
     table = Path(cad.connections_path) if cad is not None and cad.connections_path else None
@@ -122,13 +122,14 @@ def _run_rows(req: OperationalRequirements, sizing: SizingOutput,
         except CostEstimateError as error:
             reason = UNREADABLE_TABLE_REASON.format(error=error)
             return (), False, reason, INPUT_WARNING.format(reason=f"wiring not estimated, {reason}")
-    return estimate_run_rows(sizing, req), False, NO_RUN_SET_REASON, None
+    return estimate_run_rows(sizing, req, battery), False, NO_RUN_SET_REASON, None
 
 
 def wiring_cost_lines(req: OperationalRequirements, sizing: SizingOutput, cad: Optional[CADArtifacts],
-                      prices: PriceList) -> Section:
-    """The wiring lines; with no runs to price, one visible "wiring not estimated" line (never a silent $0)."""
-    rows, routed, reason, warning = _run_rows(req, sizing, cad)
+                      prices: PriceList, battery: Battery) -> Section:
+    """The wiring lines; with no runs to price, one visible "wiring not estimated" line (never a silent $0).
+    `battery` is the BOM's booked pack (the estimate run set's node position)."""
+    rows, routed, reason, warning = _run_rows(req, sizing, cad, battery)
     lines = wiring_lines(rows, prices, routed) if rows else ()
     if lines:
         return lines, warning
@@ -210,7 +211,7 @@ def estimate_cost(req: OperationalRequirements, sizing: SizingOutput, bom: Selec
                   prices: PriceList, no_cad_reason: str = NO_CAD_REASON) -> CostEstimate:
     """The run's cost estimate. An unreadable input file is a "not estimated" line plus a warning (C-18);
     `no_cad_reason` is the airframe line's reason when `cad` is None (the stage did not run, or failed)."""
-    wiring, wiring_warning = wiring_cost_lines(req, sizing, cad, prices)
+    wiring, wiring_warning = wiring_cost_lines(req, sizing, cad, prices, bom.battery)
     airframe, airframe_warning = airframe_lines(cad, prices, no_cad_reason)
     lines = (*bom_lines(bom, prices), *wiring, *airframe, *ground_lines(bom, prices))
     sources = cited_sources(lines, prices)

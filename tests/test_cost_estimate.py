@@ -37,7 +37,7 @@ KIT_WARNING = "kit refused: the wing panel does not fit the laser bed"
 LEGACY_KIT_REASON = "kit predates quantities.json: re-run the kit export"
 COST_WARNING_PREFIX = "Cost not estimated: "
 INPUT_WARNING_PREFIX = "Cost estimate incomplete: "
-G3_LINES_NOT_PRICED = 21  # 11 BOM + 9 wiring + the ground unit (task-8-report.md breakdown)
+G3_LINES_NOT_PRICED = 22  # 11 BOM + 10 wiring (3/0 AWG battery lead: kit-fix K-11) + the ground unit
 
 
 def load_cost(out_dir: Path) -> Optional[CostEstimate]:
@@ -130,7 +130,7 @@ def test_not_priced_count_excludes_the_no_kit_line(designs, prices):
     assert len([ln for ln in unpriced if NO_KIT_FLAG in ln.cost_flags]) == 1
     assert est.totals.lines_not_priced == len(unpriced) - 1 == G3_LINES_NOT_PRICED
     groups = [ln.group for ln in unpriced if NO_KIT_FLAG not in ln.cost_flags]
-    assert (groups.count("wiring"), groups.count("ground")) == (9, 1)
+    assert (groups.count("wiring"), groups.count("ground")) == (10, 1)
 
 
 def test_unpriced_ground_unit_is_not_priced_not_zero(designs, prices):
@@ -201,8 +201,9 @@ def test_empty_wiring_rows_show_wiring_not_estimated(prices):
 
 
 def test_refused_kit_excludes_airframe_but_uses_routed_table(designs, prices, tmp_path):
-    sizing, _ = designs["g1"]
-    table = write_connections_csv(estimate_wire_runs(sizing, CASES["g1"]), tmp_path / "electrical" / "conn.csv")
+    sizing, bom = designs["g1"]
+    table = write_connections_csv(estimate_wire_runs(sizing, CASES["g1"], bom.battery),
+                                  tmp_path / "electrical" / "conn.csv")
     est = _estimate(designs, "g1", prices, _cad(kit_warning=KIT_WARNING, connections_path=str(table)))
     (airframe,) = _group(est, "airframe")
     assert KIT_WARNING in airframe.item and not airframe.is_priced
