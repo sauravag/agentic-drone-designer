@@ -42,7 +42,9 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 # 11: reference_price_usd filled from data/prices
 # 12: fpv_* tables (FPV quad step 1). Renumbered to the next free version (14) at the kit-fix rebase; every later
 #     commit that adds fpv_* rows bumps it again (ruling FR-7), or a stale catalog keeps empty fpv_* tables.
-CATALOG_VERSION: Final[int] = 12
+# 13: researched fpv_frames rows (FPV Task 5). At the kit-fix rebase (kit-fix takes 13) every FPV version moves to
+#     the next free number after kit-fix's, keeping this order.
+CATALOG_VERSION: Final[int] = 13
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,

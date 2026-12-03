@@ -1,0 +1,96 @@
+# FPV references: practice defaults, commercial frames and builds (Task 5)
+
+Retrieved 2026-12-04 from maker product pages (GEPRC, iFlight, FlyFishRC) and one guide by a named author
+(Oscar Liang). Every row is in `src/schemas/fpv_catalog/references.py`; each source's `note` holds the quoted text.
+
+Rules applied:
+- **Prop size class.** A frame's or build's prop size is its class by the propeller rule in
+  `fpv_components.SIZE_CLASS_HALF_WIDTH_IN` (class c holds [c - 0.5, c + 0.5) in). So a 3.5-inch frame is class 4,
+  and a 7.5-inch frame is class 8, which is outside 3–7.
+- **Frame mass** is the maker's published frame weight. Where the page says the weight includes TPU or printed
+  parts, that is noted. A published range (136~138 g) is taken at its upper end.
+- **Build all-up weight.** Every build below gives its all-up weight directly ("Takeoff Weight ... with/incl. <pack>").
+  No row needed the dry weight plus pack mass method. Builds that publish only a dry weight, or a weight that does
+  not say whether the battery is included, are left out (see Not found).
+- **Upper median** (plan Global Constraints): sort the values and take the element at index n // 2. Task 11 computes
+  it. The values below show what it will yield.
+
+## Practice defaults
+
+| Row (profile, field) | Value | Quoted text | URL | Retrieved |
+|---|---|---|---|---|
+| freestyle, thrust_to_weight_min | 5.0 | "For freestyle flying, I recommend having at least a 5:1 ratio." | https://oscarliang.com/motors/ | 2026-12-04 |
+| scout, thrust_to_weight_min | 3.0 | "Even if you only plan to fly a slow and stable aerial photography rig, aim for a thrust-to-weight ratio higher than 3:1 or even 4:1." | https://oscarliang.com/motors/ | 2026-12-04 |
+
+Source: Oscar Liang, "How to Choose FPV Drone Motors – Considerations and Best Motor Recommendations". The page's
+schema data gives the author "Oscar Liang", published 2026-08-13 and modified 2026-11-22. The same section also
+states the general floor: "the maximum thrust produced by all motors should be at least double the total weight of
+the quadcopter."
+
+The scout value maps the scout, a slow camera-carrying quad, onto the guide's "slow and stable aerial photography
+rig". That mapping is a judgement. The alternative reading is the general 2:1 floor.
+
+## Commercial frames
+
+| Row | Size (in) | Mass (g) | Wheelbase (mm) | Arm (mm) | Quoted text | URL | Retrieved |
+|---|---|---|---|---|---|---|---|
+| FlyFishRC Volador VX3 O4 Pro | 3 | 68.3 | 144 | 3.5 | "Propeller size: 3 inch", "VX3 Weight: 68.3g(with TPU parts)", "Wheelbase:144mm", "Arm Thickness: 3.5mm" | https://www.flyfishrc.com/en/product/Store/Frames/Volador-Frame/Volador-VX3-O4-Pro-Freestyle-Frame-Kit | 2026-12-04 |
+| GEPRC GEP-CL30 V3 | 3 | 78.0 | 128 | — (not published) | "Compatible propellers: 3-inch", "Frame Weight: 78g±2", "Wheelbase Dimension: 128mm" | https://geprc.com/product/gep-cl30-v3-frame/ | 2026-12-04 |
+| FlyFishRC Atlas 4 LR O4 Pro | 4 | 55.6 | 173 | 3.5 | "Propeller size: 4inch", "Weight: 55.6g(with TPU parts)", "Wheelbase: 173mm", "Arm thickness: 3.5mm" | https://www.flyfishrc.com/en/product/Atlas-4-LR-O4-Pro-FPV-Frame-Kit | 2026-12-04 |
+| FlyFishRC Volador VD4 O4 Pro | 4 | 127.0 | 183 | 4 | "Propeller Size: 4 inch", "Weight: Approx. 127g (including printed parts)", "Wheelbase: 183mm", "Arm Thickness: 4mm" | https://www.flyfishrc.com/en/product/Volador-VD4-O4-Pro-Deadcat-FPV-T700-Frame-Kit | 2026-12-04 |
+| iFlight TITAN X3 | 4 (3.5 in) | 122.0 | 167 | 4 | "a compact 3.5-inch Deadcat layout", "Weight: 122g±5g", "Frame wheelbase: 167mm", "Arm Thickness: 4mm" | https://shop.iflight.com/TITAN-X3-Frame-Kit-Pro4101 | 2026-12-04 |
+| GEPRC GEP-MK5 O4 Pro Wide X | 5 | 165.1 | 225 | 5 | "Recommended Prop：5-inch", "Weight: 165.1g ± 10g", "Wheelbase: 225mm", "Arm Thickness: 5.0mm" | https://geprc.com/product/gep-mk5-o4-pro-wide-x-frame/ | 2026-12-04 |
+| FlyFishRC Volador II VX5 O4 | 5 | 177.4 | 225 | 6 | "Propeller size: 5~5.1 inch", "Weight: 177.4g(with TPU parts)", "Wheelbase:225mm", "Arm Thickness: 6mm" | https://www.flyfishrc.com/en/product/Volador-II-VX5-O4-FPV-Freestyle-T700-Frame-Kit | 2026-12-04 |
+| iFlight TITAN X5 | 5 | 238.0 | 220 | 6 | "a 5-inch Squashed X freestyle frame", "Weight: 238g±5g", "Frame wheelbase: 220mm", "Arm Thickness: 6mm" | https://shop.iflight.com/TITAN-X5-Frame-Pro4102 | 2026-12-04 |
+| FlyFishRC Volador II VX6 O4 Pro | 6 | 188.2 | 268 | 6 | "Propeller size: 6~6.1 inch", "Weight: 188.2g(with TPU parts)", "Wheelbase:268mm", "Arm Thickness: 6mm" | https://www.flyfishrc.com/en/product/Volador-II-VX6-O4-Pro-FPV-Freestyle-T700-Frame-Kit | 2026-12-04 |
+| GEPRC GEP-Vapor-D6 | 6 | 203.8 | 274.6 | 5 | "Recommended Propeller: 6-inch", "Weight: 203.8g ±2g", "Wheelbase: 274.6mm", "Arm Thickness: 5.0mm" | https://geprc.com/product/gep-vapor-d6-frame/ | 2026-12-04 |
+| GEPRC GEP-Mark2-7 | 7 | 138.0 | 300 | 4 | "Props Size: 7inch", "Weight：136~138g" (upper end), "Wheelbase：300mm", "Arms board:4mm" | https://geprc.com/product/geprc-gep-mark2-7-frame/ | 2026-12-04 |
+| GEPRC GEP-MOZ7 | 7 | 310.0 | 320 | 6 | "Propeller: 7-7.5 inches", "Weight: 310.0g (without battery)", "Wheelbase: 320mm", "Arm plate: 6.0mm" | https://geprc.com/product/gep-moz7-frame/ | 2026-12-04 |
+
+Frames checked and left out: GEPRC GEP-MOZ7 V2 ("a 7.5-inch long-range frame", class 8), iFlight TITAN X7 ("a
+7.5-inch Deadcat long-range frame", class 8), and iFlight Nazgul Evoque F5 V3, F6 V2 and F7 frame kits (their pages
+state no propeller size). GEPRC CL35 V3 and CT35 are 3.5-inch cinewhoop frames; they were not needed at class 4.
+
+## Commercial builds (freestyle)
+
+| Row | Size (in) | All-up weight (g) | Pack | Quoted text | URL | Retrieved |
+|---|---|---|---|---|---|---|
+| iFlight TITAN X3 O4 6S HD | 4 (3.5 in) | 493 | 6S 1050mAh | "Freestyle Series", "Prop: HQProp T3.5x3.5x3 propellers", "Takeoff Weight: Approx. 493g±5g (incl. 6S 1050mAh)" | https://shop.iflight.com/TITAN-X3-O4-6S-HD-Pro4043 | 2026-12-04 |
+| iFlight Nazgul ECO XL5 V1.1 6S | 5 | 652 | 6S 1400mAh | "the 5-inch standard Freestyle drone", "Takeoff Weight: Approx. 652g (With 6S 1400mAh battery)" | https://shop.iflight.com/Nazgul-XL5-ECO-6S-Pro2193 | 2026-12-04 |
+| iFlight Nazgul ECO DC5 O4 6S HD | 5 | 675 | 6S 1480mAh | "a 5-inch freestyle drone", "Takeoff Weight: Approx. 675g±5g (With 6S 1480mAh battery)" | https://shop.iflight.com/Nazgul-DC5-ECO-6S-O4-HD-Pro2263 | 2026-12-04 |
+| iFlight Nazgul Evoque F5 V3 O4 6S HD | 5 | 736 | 1480mAh | "5 inch Propeller(Pairs)", "Takeoff Weight: Approx. 736±5g (With 1480mAh Battery)"; category from the Freestyle Series listing | https://shop.iflight.com/Nazgul-Evoque-F5-V3-O4-6S-HD-Pro2397 and https://shop.iflight.com/FPV-Products--cat424/drones/freestyle-quads-cat29 | 2026-12-04 |
+| iFlight TITAN X5 O4 6S HD | 5 | 786 | 6S 1550mAh | "Freestyle Series", "agile Freestyle handling", "Takeoff Weight: Approx. 786g±5g (incl. 6S 1550mAh)"; size from the frame page, "a 5-inch Squashed X freestyle frame" | https://shop.iflight.com/TITAN-X5-O4-6S-HD-Pro4045 and https://shop.iflight.com/TITAN-X5-Frame-Pro4102 | 2026-12-04 |
+| iFlight Nazgul Evoque F6 V2 O4 6S HD | 6 | 710 | 6S 1480mAh | "Our premier 6-inch pre-built drone", "Prop: HQ 6x2.5x3 propellers", "Takeoff Weight: Approx.710±5g (With 6S 1480mAh)"; category from the Freestyle Series listing | https://shop.iflight.com/Nazgul-Evoque-F6-V2-6S-O4-HD-Pro2261 and https://shop.iflight.com/FPV-Products--cat424/drones/freestyle-quads-cat29 | 2026-12-04 |
+
+No derivations were needed, because every build publishes its take-off (all-up) weight together with the pack it
+names. The ±5 g tolerance and "Approx." are the maker's wording; the central value is recorded.
+
+## Per size: frame stand-in and freestyle cap (upper median, computed in Task 11)
+
+| Size | Frames (g, sorted) | Frame stand-in | Freestyle AUWs (g, sorted) | Freestyle cap |
+|---|---|---|---|---|
+| 3 | 68.3, 78.0 | GEPRC GEP-CL30 V3, 78.0 g | — | none (declared missing) |
+| 4 | 55.6, 122.0, 127.0 | iFlight TITAN X3, 122.0 g | 493 | 493 g |
+| 5 | 165.1, 177.4, 238.0 | FlyFishRC Volador II VX5 O4, 177.4 g | 652, 675, 736, 786 | 736 g |
+| 6 | 188.2, 203.8 | GEPRC GEP-Vapor-D6, 203.8 g | 710 | 710 g |
+| 7 | 138.0, 310.0 | GEPRC GEP-MOZ7, 310.0 g | — | none (declared missing) |
+
+## Not found
+
+- **3-inch freestyle build** (`SIZES_WITHOUT_FREESTYLE_BUILDS`). No 3-inch freestyle BNF had a primary page giving
+  an all-up weight, or a dry weight plus the mass of a named pack:
+  - darwinfpv.com (BabyApe III) refused automated fetches: HTTP 429 and a Cloudflare verification page.
+  - betafpv.com returned HTTP 429.
+  - GEPRC's 3/3.5-inch pages give weights that do not say whether the battery is included.
+  - The retailer copies found are not primary sources.
+- **7-inch freestyle build** (`SIZES_WITHOUT_FREESTYLE_BUILDS`). No maker page sells a 7-inch-class build as
+  freestyle:
+  - iFlight TITAN X7 is "7.5-inch" (class 8) and is described as long range with "light freestyle".
+  - GEPRC MOZ7 V2 and iFlight Chimera7 Pro V2 are long-range builds on 7.5-inch frames.
+- **scout flight_time_min** (`MISSING_PRACTICE_DEFAULTS`). No manufacturer spec or named-author guide states a
+  recommended minimum flight time:
+  - Oscar Liang's long-range guide (https://oscarliang.com/long-range-fpv-flying-mini-quad/, updated July 2025)
+    reports measured flight times for single builds ("nearly 9 minutes ... on a $189 7″ BNF"), not a default.
+  - The guides that give minute ranges are unnamed vendor blogs.
+  - The scout's flight time must therefore be stated by the user (spec §9).
+- No prop size lacks a frame (`SIZES_WITHOUT_FRAME` is empty).
