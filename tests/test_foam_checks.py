@@ -225,8 +225,11 @@ def test_epp_kits_run_the_foam_checks(catalog: Path) -> None:
     booked = epp_block_sizes(sizing.mtow_kg, sizing.fuselage_length_m, sizing.fuselage_diameter_m,
                              sizing_pad_end_m(sizing.fuselage_length_m, sizing.wing_area_m2, sizing.wingspan_m),
                              epp_kit.kit_epp_foam(sizing))
-    assert (booked.pad_thickness_m, booked.nose_length_m) == pytest.approx((report.pad_thickness_m,
-                                                                            report.nose_length_m))
+    # Step 1 re-baseline (kit-fix spec §5.1): booked and built were both 20 / 40 mm. The heavier design (Raptor at its
+    # datasheet mass) books a 45 mm nose on its sized pod; the wider kit pod builds 40 mm (the kit's build-sheet block
+    # note says so; Step 3 feeds the kit pod back into sizing).
+    assert (booked.pad_thickness_m, booked.nose_length_m) == pytest.approx((0.0175, 0.045))
+    assert (report.pad_thickness_m, report.nose_length_m) == pytest.approx((0.0175, 0.040))
     tractor = epp_case(catalog, "pod_boom_tractor", SETTINGS)
     assert tractor.kit is None
     assert re.fullmatch(r"EPP nose block FB-NOSE: nose-in crush at the stall speed exceeds 0\.3 MPa \(0\.\d+ MPa over "

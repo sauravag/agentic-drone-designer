@@ -25,18 +25,18 @@
   },
   "battery": {
     "id": null,
-    "name": "Li-ion 18650 power 3.0Ah 12S17P",
-    "mass_kg": 11.017,
+    "name": "Li-ion 18650 high-drain 2.5Ah 12S20P",
+    "mass_kg": 10.801,
     "chemistry": "li_ion",
-    "capacity_wh": 2203.2000000000003,
-    "max_c_rate": 6.666666666666667,
+    "capacity_wh": 2160.0,
+    "max_c_rate": 3.0,
     "voltage_v": 43.2,
-    "length_m": 0.3753,
-    "width_m": 0.1877,
-    "height_m": 0.1251,
-    "cell_name": "Li-ion 18650 power 3.0Ah",
+    "length_m": 0.3729,
+    "width_m": 0.1864,
+    "height_m": 0.1243,
+    "cell_name": "Li-ion 18650 high-drain 2.5Ah",
     "series": 12,
-    "parallel": 17
+    "parallel": 20
   },
   "payload": {
     "supply_min_v": null,

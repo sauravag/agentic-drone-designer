@@ -115,9 +115,9 @@ def epp_requirements(layout_name: str, **overrides: Any) -> Any:
                                                    **overrides})
 
 
-def epp_case(catalog: Path, layout_name: str, settings: FabricationSettings) -> EppCase:
-    """The EPP example on `layout_name`: sized, its BOM, the pod as built, the payload, motor and a test battery
-    placed, and its kit (or the kit's refusal)."""
+def epp_case(catalog: Path, layout_name: str, settings: FabricationSettings, **overrides: Any) -> EppCase:
+    """The EPP example on `layout_name` (with requirement `overrides`): sized, its BOM, the pod as built, the payload,
+    motor and a test battery placed, and its kit (or the kit's refusal)."""
     from src.tools.aero_cad.airfoil_geometry import load_airfoil  # noqa: PLC0415
     from src.tools.database.matcher import select_bom  # noqa: PLC0415
     from src.tools.fabrication.build_kit import build_kit  # noqa: PLC0415
@@ -125,7 +125,7 @@ def epp_case(catalog: Path, layout_name: str, settings: FabricationSettings) -> 
     from src.tools.fabrication.kit import KitUnavailable  # noqa: PLC0415
     from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: PLC0415
 
-    req = epp_requirements(layout_name)
+    req = epp_requirements(layout_name, **overrides)
     sizing = size_aircraft(req)
     bom = select_bom(catalog, component_needs(sizing, req))
     layout = _fitted_layout(sizing, bom, with_propeller=True)  # the pod as built (widened for the components)

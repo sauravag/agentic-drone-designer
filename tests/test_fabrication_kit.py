@@ -726,8 +726,10 @@ def test_tail_root_clashing_with_a_fuselage_part_refuses_the_kit(label, vtail_ki
 # tests above run on their saved pre-matching records (conftest `kit_designs`). Kit limits are fixed in a later branch.
 # 2026-12-02 electrical re-baseline: g1 builds its kit again (named avionics placed individually, 4.11 kg), so it left
 # this list (`test_g1_builds_its_kit_again`).
+# Step 1 re-baseline (kit-fix spec §5.1): g2 books its rounded 12S20P pack, sizes to 25.107 kg (Group 3) and is
+# refused for its group before the pin check (was: anti-rotation pin overloads even a 5 mm rod).
 MATCHED_NO_KIT_REASONS: dict[str, str] = {
-    "g2": "anti-rotation pin: .* overloads even a 5 mm rod",
+    "g2": "laser-cut construction covers Group 1",
     "g2_vtail": "laser-cut construction covers Group 1",
     "g1_hand": "aileron reversal at .* m/s",
 }

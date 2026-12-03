@@ -27,7 +27,9 @@ CASES: dict[str, OperationalRequirements] = {
 
 # Lighter variants that still build a laser-cut kit, so the kit code stays under test while the reference designs'
 # kits are refused (user, 2026-11-25: "accept, kit fixes later"). Not reference missions: test inputs only.
-G1_KIT_ENDURANCE_H: float = 1.75  # G1 at 1.75 h (4.12 kg) builds the tractor kit; at 2 h (4.45 kg) it does not
+# G1 at 1.75 h builds the tractor kit (4.12 kg when chosen; 3.93 kg on master 1b5fc51; Step 1 re-baseline (kit-fix
+# spec §5.1): 3.99 kg with the rounded pack booked). G1 itself (2 h) builds its kit again since 2026-12-02.
+G1_KIT_ENDURANCE_H: float = 1.75
 KIT_VARIANTS: dict[str, OperationalRequirements] = {
     "g1_kit": G1_ELECTRIC_FW.model_copy(update={"mission_name": "G1 kit variant (1.75 h)",
                                                 "endurance_hours": G1_KIT_ENDURANCE_H}),

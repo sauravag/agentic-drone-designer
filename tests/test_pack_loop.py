@@ -1,6 +1,7 @@
 """Kit-fix Task 3: sizing books the rounded pack (the lightest at the energy sizing needs) and re-solves until the pack
 choice stops changing (spec 5.1, rulings K2/K3)."""
 
+import json
 import re
 import tempfile
 from collections.abc import Callable, Iterable, Iterator
@@ -40,11 +41,20 @@ DB: Final[Path] = _db()
 SAVED_MATCHED_DIR: Final[Path] = Path(__file__).parent / "data" / "flight_control"
 
 
+# The SizingOutput keys the pack loop added (kit-fix Task 3): a record saved before it has none of them
+PACK_LOOP_KEYS: Final[tuple[str, ...]] = ("battery_pack_name", "battery_cell_name", "battery_series",
+                                          "battery_parallel", "pack_passes", "sizing_notes")
+
+
 def _saved_matched_design(case: str) -> tuple[OperationalRequirements, SizingOutput]:
-    """(requirements, sizing) of a matched design saved before the pack loop (tests/data/flight_control/<case>)."""
+    """(requirements, sizing) of a matched design as saved before the pack loop: the saved fixture
+    (tests/data/flight_control/<case>) without the pack-loop keys. Step 1 re-baseline (kit-fix spec §5.1): the
+    fixtures were regenerated with the pack loop, so the pre-loop record is the same JSON with those keys removed."""
     folder: Path = SAVED_MATCHED_DIR / case
+    saved: dict = json.loads((folder / "sizing.json").read_text())
+    legacy = {key: value for key, value in saved.items() if key not in PACK_LOOP_KEYS}
     return (OperationalRequirements.model_validate_json((folder / "requirements.json").read_text()),
-            SizingOutput.model_validate_json((folder / "sizing.json").read_text()))
+            SizingOutput.model_validate(legacy))
 
 
 # ------------------------------------------------------------------ fakes for the generic loop

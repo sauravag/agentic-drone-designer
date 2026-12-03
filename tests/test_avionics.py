@@ -18,8 +18,9 @@ BASELINE_MISSIONS: Final[tuple] = (G1_ELECTRIC_FW, G2_ELECTRIC_VTOL, G3_HYBRID_V
 
 
 # Recorded from the code before the avionics change (re-recorded at the 2026-11-23 boom re-baseline and the
-# 2026-11-25 matched-propulsion re-baseline, scripts/regenerate_avionics_baseline.py): Cube Orange+ without a
-# Jetson at default assumptions must size every reference design exactly as before.
+# 2026-11-25 matched-propulsion re-baseline, the 2026-12-02 electrical re-baseline and the kit-fix Step 1 re-baseline
+# (kit-fix spec §5.1: the rounded pack booked in sizing), scripts/regenerate_avionics_baseline.py): Cube Orange+
+# without a Jetson at default assumptions must size every reference design exactly as before.
 # (The baseline holds the designs that existed then; later examples have no "before".)
 @pytest.mark.parametrize("req", BASELINE_MISSIONS, ids=lambda r: r.mission_name)
 def test_reference_designs_unchanged_without_jetson(req) -> None:

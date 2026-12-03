@@ -142,7 +142,9 @@ def test_a_pack_over_the_battery_part_limit_is_a_readable_refusal(tmp_path: Path
         match_battery(db, cell.name, 12, huge_j, 1000.0)
 
 
-G1_MATCHED_CELL: str = "Li-ion 21700 power 4.2Ah"  # the cell master's match picks for G1 before the shared rule
+# The cell master's match picked for G1 before the shared rule was "Li-ion 21700 power 4.2Ah" (4S). Step 1 re-baseline
+# (kit-fix spec §5.1): G1 is now matched at 2S at its pack-booked mass, where the shared rule picks this cell.
+G1_MATCHED_CELL: str = "Li-ion 18650 high-drain 2.5Ah"
 
 
 def test_lightest_pack_at_g2_vtail_sized_energy_is_18650_energy_12s16p() -> None:

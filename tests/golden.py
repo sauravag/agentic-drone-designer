@@ -1,8 +1,10 @@
-"""Golden snapshots of the reference designs' outputs. Re-baselined deliberately three times: airframe-layout phase 2
+"""Golden snapshots of the reference designs' outputs. Re-baselined deliberately four times: airframe-layout phase 2
 (2026-11-23: explicit tail/lift boom tubes, boom drag and a stopped-rotor term) and propulsion matching phase 1
 (2026-11-25: matched propeller + motor, ESCs, cell-built packs; docs/superpowers/plans/
 2026-11-24-propulsion-rebaseline-notes.md), then again for electrical/avionics phase 2 (2026-12-02: named avionics,
-wiring, individually placed parts; docs/superpowers/plans/2026-12-01-electrical-rebaseline-notes.md).
+wiring, individually placed parts; docs/superpowers/plans/2026-12-01-electrical-rebaseline-notes.md), and
+for kit-fix Step 1 (2026-12-03: the re-picked rounded pack and datasheet payloads booked in sizing;
+docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md).
 
 `snapshot(case)` returns one canonical text per output key; `tests/test_layout_golden.py` compares each with the file
 stored under `tests/data/golden/propulsion_matching/<case>/<key>.json`. A changed snapshot means the code is wrong.
@@ -35,10 +37,9 @@ KIT_DECIMALS: Final[int] = 6  # micron: the CAD kernel differs from the 12th dig
 # SizingOutput keys added after the stored snapshots were taken (left out of the comparison until the next deliberate
 # re-baseline). The EPP wing fields (2026-11-26) are left out: every golden design is built-up and hand-free.
 NEW_SIZING_KEYS: Final[frozenset[str]] = frozenset({
-    "wing_material", "hand_launch_throw_speed_ms", "epp_panel_density_kg_m3", "epp_block_density_kg_m3",
-    "payload_name",  # payload_name (kit-fix Task 1): None for every Custom-payload golden design
-    # The booked pack (kit-fix Task 3); their values join the comparison at the Task 4 re-baseline.
-    "battery_pack_name", "battery_cell_name", "battery_series", "battery_parallel", "pack_passes", "sizing_notes"})
+    "wing_material", "hand_launch_throw_speed_ms", "epp_panel_density_kg_m3", "epp_block_density_kg_m3"})
+# Step 1 re-baseline (kit-fix spec §5.1): payload_name and the booked pack (battery_pack_name, battery_cell_name,
+# battery_series, battery_parallel, pack_passes, sizing_notes) joined the comparison at the kit-fix Task 4 re-baseline.
 SIZING_CASES: Final[tuple[str, ...]] = ("g1", "g2", "g3")
 DESIGN_CASES: Final[tuple[str, ...]] = ("g1", "g2")  # the cases with a saved flight-control design
 KIT_CASES: Final[tuple[str, ...]] = ("g1_kit",)  # kit-only snapshots of designs outside the reference set

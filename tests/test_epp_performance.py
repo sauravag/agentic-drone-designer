@@ -6,7 +6,9 @@ the same tubes and block sizes, the same masses within float noise. The baseline
 branch before the change (a2cc1bf) and re-baselined 2026-12-02 (electrical phase 2: named avionics replace the
 avionics allowance and the systems-fraction wiring share; docs/superpowers/plans/
 2026-12-01-electrical-rebaseline-notes.md), then again 2026-12-02 for the final-review fixes (2.894 -> 3.015 kg: the
-regulated rails of ruling F-1 and the analog power module of ruling F-2; same notes file).
+regulated rails of ruling F-1 and the analog power module of ruling F-2; same notes file), then again 2026-12-03 for
+kit-fix Step 1 (3.015 -> 3.547 kg: the NextVision Raptor booked at its 0.64 kg datasheet mass instead of the edited
+0.5 kg, and the rounded 4S4P pack booked in sizing; docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md).
 """
 
 import time
@@ -24,27 +26,28 @@ from src.tools.structures import foam_impact, spar_tube
 from src.ui.examples import G1_EPP_HAND, G1_HAND_LAUNCH
 
 FLOAT_NOISE_REL: Final[float] = 1e-9
-BASELINE_MTOW_KG: Final[float] = 3.015414125070738
+# Step 1 re-baseline (kit-fix spec §5.1): every value below moved with the heavier design (module docstring)
+BASELINE_MTOW_KG: Final[float] = 3.546697631870832
 BASELINE_BREAKDOWN_KG: Final[dict[str, float]] = {
-    "wing": 0.5617935688014363, "tail": 0.239149423708639, "foam_blocks": 0.07148061836593232,
-    "fuselage": 0.21380330178555051, "tail_boom": 0.04859568597360052,
+    "wing": 0.7084771355880939, "tail": 0.3224546983075053, "foam_blocks": 0.07721227897665041,
+    "fuselage": 0.23848313184391612, "tail_boom": 0.05584267911611195,
 }
 # (OD, ID, y_start, y_end) of each wing spar member, the socket (OD, ID), and the spar's root torque, mass,
 # tip deflection and reversal speed
 BASELINE_SEGMENTS: Final[tuple[tuple[float, float, float, float], ...]] = (
-    (0.016, 0.014, 0.04915272583586336, 0.6756852653775878),
-    (0.014, 0.012, 0.6756852653775878, 0.8721469236012377),
-    (0.012, 0.010, 0.8721469236012377, 1.0686085818248872),
-    (0.010, 0.008, 1.0686085818248872, 1.2650702400485372),
-    (0.008, 0.006, 1.2650702400485372, 1.329973957602811),
+    (0.018, 0.016, 0.05188478330706409, 0.7024856879298912),
+    (0.016, 0.014, 0.7024856879298912, 0.8989473461535411),
+    (0.014, 0.012, 0.8989473461535411, 1.0954090043771902),
+    (0.012, 0.010, 1.0954090043771902, 1.2918706626008403),
+    (0.010, 0.008, 1.2918706626008403, 1.4416049979907872),
 )
-BASELINE_SOCKET: Final[tuple[float, float]] = (0.018, 0.016)
-BASELINE_ROOT_TORQUE_NM: Final[float] = 1.0812798252996902
-BASELINE_SPAR_MASS_KG: Final[float] = 0.19390850892262182
-BASELINE_TIP_DEFLECTION_M: Final[float] = 0.03179368182832763
-BASELINE_REVERSAL_MS: Final[float] = 29.583791955646063
-BASELINE_PAD_M: Final[float] = 0.020
-BASELINE_NOSE_M: Final[float] = 0.040
+BASELINE_SOCKET: Final[tuple[float, float]] = (0.020, 0.018)
+BASELINE_ROOT_TORQUE_NM: Final[float] = 1.3793884465863135
+BASELINE_SPAR_MASS_KG: Final[float] = 0.23996420899693433
+BASELINE_TIP_DEFLECTION_M: Final[float] = 0.03301316569123175
+BASELINE_REVERSAL_MS: Final[float] = 30.21311713765763
+BASELINE_PAD_M: Final[float] = 0.0175
+BASELINE_NOSE_M: Final[float] = 0.045
 # Timing guard: EPP sizing within this multiple of the built-up equivalent, plus a constant for machine jitter
 EPP_TIME_RATIO_MAX: Final[float] = 3.0
 EPP_TIME_SLACK_S: Final[float] = 1.0

@@ -14,29 +14,29 @@
     "max_current_a": 29.55
   },
   "cruise_propeller": {
-    "id": 40,
-    "name": "Carbon cruise prop 10x8in",
+    "id": 2,
+    "name": "Carbon cruise prop 10x7in",
     "mass_kg": 0.02,
     "diameter_m": 0.254,
-    "pitch_m": 0.2032,
+    "pitch_m": 0.1778,
     "max_power_w": 450.0,
     "application": "cruise",
     "is_folding": false
   },
   "battery": {
     "id": null,
-    "name": "Li-ion 18650 high-drain 2.5Ah 4S9P",
-    "mass_kg": 1.621,
+    "name": "Li-ion 18650 power 3.0Ah 4S8P",
+    "mass_kg": 1.729,
     "chemistry": "li_ion",
-    "capacity_wh": 324.0,
-    "max_c_rate": 12.0,
+    "capacity_wh": 345.6,
+    "max_c_rate": 3.0,
     "voltage_v": 14.4,
-    "length_m": 0.1981,
-    "width_m": 0.0991,
-    "height_m": 0.066,
-    "cell_name": "Li-ion 18650 high-drain 2.5Ah",
+    "length_m": 0.2024,
+    "width_m": 0.1012,
+    "height_m": 0.0675,
+    "cell_name": "Li-ion 18650 power 3.0Ah",
     "series": 4,
-    "parallel": 9
+    "parallel": 8
   },
   "payload": {
     "supply_min_v": null,

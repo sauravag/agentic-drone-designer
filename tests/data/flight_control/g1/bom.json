@@ -1,17 +1,17 @@
 {
   "cruise_motor": {
-    "id": 19,
-    "name": "Outrunner 2212-966KV",
+    "id": 20,
+    "name": "Outrunner 2212-1713KV",
     "mass_kg": 0.056,
     "max_power_w": 300.0,
     "continuous_power_w": 200.0,
-    "kv": 966.0,
-    "voltage_v": 16.8,
+    "kv": 1713.0,
+    "voltage_v": 8.4,
     "diameter_m": 0.028,
     "length_m": 0.026,
-    "rm_ohm": 0.076664,
-    "i0_a": 0.405405,
-    "max_current_a": 29.55
+    "rm_ohm": 0.02438,
+    "i0_a": 0.718902,
+    "max_current_a": 52.400776
   },
   "cruise_propeller": {
     "id": 40,
@@ -25,18 +25,18 @@
   },
   "battery": {
     "id": null,
-    "name": "Li-ion 21700 power 4.2Ah 4S5P",
-    "mass_kg": 1.511,
+    "name": "Li-ion 18650 high-drain 2.5Ah 2S16P",
+    "mass_kg": 1.441,
     "chemistry": "li_ion",
-    "capacity_wh": 302.0,
-    "max_c_rate": 7.152317880794701,
-    "voltage_v": 14.4,
-    "length_m": 0.1935,
-    "width_m": 0.0968,
-    "height_m": 0.0645,
-    "cell_name": "Li-ion 21700 power 4.2Ah",
-    "series": 4,
-    "parallel": 5
+    "capacity_wh": 288.0,
+    "max_c_rate": 3.0,
+    "voltage_v": 7.2,
+    "length_m": 0.1905,
+    "width_m": 0.0952,
+    "height_m": 0.0635,
+    "cell_name": "Li-ion 18650 high-drain 2.5Ah",
+    "series": 2,
+    "parallel": 16
   },
   "payload": {
     "supply_min_v": null,
@@ -53,12 +53,12 @@
     "reference_price_usd": null
   },
   "cruise_esc": {
-    "id": 16,
-    "name": "ESC 30A 4S",
+    "id": 5,
+    "name": "ESC 60A 2S",
     "mass_kg": 0.0226,
-    "continuous_current_a": 30.0,
-    "burst_current_a": 45.0,
-    "max_voltage_v": 16.8,
+    "continuous_current_a": 60.0,
+    "burst_current_a": 90.0,
+    "max_voltage_v": 8.4,
     "efficiency": 0.95,
     "length_m": 0.0439,
     "width_m": 0.0293,

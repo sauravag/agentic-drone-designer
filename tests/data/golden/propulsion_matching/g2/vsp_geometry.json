@@ -10,46 +10,46 @@
  {
   "name": "Wing",
   "parms": {
-   "XForm.X_Rel_Location": 0.481289824,
-   "XForm.Z_Rel_Location": 0.0572964076,
+   "XForm.X_Rel_Location": 0.483147058,
+   "XForm.Z_Rel_Location": 0.057517507,
    "XSec_1.Dihedral": 3.0,
-   "XSec_1.Root_Chord": 0.454390101,
-   "XSec_1.Span": 2.04475546,
+   "XSec_1.Root_Chord": 0.457474347,
+   "XSec_1.Span": 2.05863456,
    "XSec_1.Sweep": 0.0,
-   "XSec_1.Tip_Chord": 0.227195051
+   "XSec_1.Tip_Chord": 0.228737174
   },
   "type": "Wing"
  },
  {
   "name": "HTail",
   "parms": {
-   "XForm.X_Rel_Location": 1.46884236,
+   "XForm.X_Rel_Location": 1.47449055,
    "XForm.Z_Rel_Location": 0.0,
    "XSec_1.Dihedral": 0.0,
-   "XSec_1.Root_Chord": 0.310436296,
-   "XSec_1.Span": 0.496698074,
+   "XSec_1.Root_Chord": 0.312999028,
+   "XSec_1.Span": 0.500798445,
    "XSec_1.Sweep": 0.0,
-   "XSec_1.Tip_Chord": 0.186261778
+   "XSec_1.Tip_Chord": 0.187799417
   },
   "type": "Wing"
  },
  {
   "name": "VTail",
   "parms": {
-   "XForm.X_Rel_Location": 1.43081391,
+   "XForm.X_Rel_Location": 1.43614817,
    "XForm.Z_Rel_Location": 0.0,
    "XSec_1.Dihedral": 0.0,
-   "XSec_1.Root_Chord": 0.496698074,
-   "XSec_1.Span": 0.596037688,
+   "XSec_1.Root_Chord": 0.500798445,
+   "XSec_1.Span": 0.600958134,
    "XSec_1.Sweep": 0.0,
-   "XSec_1.Tip_Chord": 0.298018844
+   "XSec_1.Tip_Chord": 0.300479067
   },
   "type": "Wing"
  },
  {
   "name": "TailBoom",
   "parms": {
-   "XForm.X_Rel_Location": 1.44386947,
+   "XForm.X_Rel_Location": 1.44944118,
    "XForm.Z_Rel_Location": 0.0
   },
   "type": "Pod"
@@ -57,48 +57,48 @@
  {
   "name": "VtolBoom0",
   "parms": {
-   "XForm.X_Rel_Location": -0.329793016,
-   "XForm.Z_Rel_Location": 0.0572174102
+   "XForm.X_Rel_Location": -0.329820598,
+   "XForm.Z_Rel_Location": 0.0574616842
   },
   "type": "Pod"
  },
  {
   "name": "VtolBoom1",
   "parms": {
-   "XForm.X_Rel_Location": -0.329793016,
-   "XForm.Z_Rel_Location": 0.0572174102
+   "XForm.X_Rel_Location": -0.329820598,
+   "XForm.Z_Rel_Location": 0.0574616842
   },
   "type": "Pod"
  },
  {
   "name": "LiftRotor0",
   "parms": {
-   "XForm.X_Rel_Location": -0.223113016,
-   "XForm.Z_Rel_Location": 0.0856654102
+   "XForm.X_Rel_Location": -0.223140598,
+   "XForm.Z_Rel_Location": 0.0859096842
   },
   "type": "Propeller"
  },
  {
   "name": "LiftRotor1",
   "parms": {
-   "XForm.X_Rel_Location": 1.36239993,
-   "XForm.Z_Rel_Location": 0.0856654102
+   "XForm.X_Rel_Location": 1.36734141,
+   "XForm.Z_Rel_Location": 0.0859096842
   },
   "type": "Propeller"
  },
  {
   "name": "LiftRotor2",
   "parms": {
-   "XForm.X_Rel_Location": -0.223113016,
-   "XForm.Z_Rel_Location": 0.0856654102
+   "XForm.X_Rel_Location": -0.223140598,
+   "XForm.Z_Rel_Location": 0.0859096842
   },
   "type": "Propeller"
  },
  {
   "name": "LiftRotor3",
   "parms": {
-   "XForm.X_Rel_Location": 1.36239993,
-   "XForm.Z_Rel_Location": 0.0856654102
+   "XForm.X_Rel_Location": 1.36734141,
+   "XForm.Z_Rel_Location": 0.0859096842
   },
   "type": "Propeller"
  }
