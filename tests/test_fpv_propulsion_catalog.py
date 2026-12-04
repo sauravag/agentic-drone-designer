@@ -16,7 +16,7 @@ from src.schemas.fpv_catalog.escs import FPV_ESCS
 from src.schemas.fpv_catalog.motors import FPV_MOTORS, PROPULSION_GAPS
 from src.schemas.fpv_catalog.packs import FPV_PACKS
 from src.schemas.fpv_catalog.propellers import FPV_PROPELLERS
-from src.schemas.fpv_catalog.thrust_tables import FPV_THRUST_TABLES
+from src.schemas.fpv_catalog.thrust_tables import FPV_THRUST_TABLES, MAKER_LINE_MARKER, maker_line
 from src.schemas.fpv_components import FpvMotor, FpvPack, FpvPart, FpvPropeller, hub_fits_shaft
 from src.schemas.fpv_references import ThrustTableRow
 from src.schemas.fpv_requirements import PROP_SIZES_IN
@@ -156,8 +156,14 @@ def test_thrust_notes_are_the_maker_line_that_holds_the_figures() -> None:  # re
     for r in FPV_THRUST_TABLES:
         note = r.sources[0].note
         assert note.startswith("transcribed from"), note
-        line = note.rsplit("'", 2)[-2]  # the maker's printed line, quoted last
-        assert {r.thrust_g, r.current_a, r.throttle * 100} <= _numbers(line), note
+        assert {r.thrust_g, r.current_a, r.throttle * 100} <= _numbers(maker_line(note)), note
+
+
+def test_maker_line_survives_apostrophes_and_quotes() -> None:
+    note = f"transcribed from the maker's 'HQ7x4x3' table{MAKER_LINE_MARKER}40% 648 6.4 it's 'Max'"
+    assert maker_line(note) == "40% 648 6.4 it's 'Max'"
+    with pytest.raises(ValueError, match="no maker line"):
+        maker_line("transcribed from a table: '40% 648 6.4'")
 
 
 def test_part_names_are_unique() -> None:

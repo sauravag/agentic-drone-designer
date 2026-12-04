@@ -35,6 +35,10 @@ HQ_4X43X3: Final[str] = "HQProp 4X4.3X3V1S"
 HQ_7X35X3: Final[str] = "HQProp 7X3.5X3V1S"
 HQ_7X4X3: Final[str] = "HQProp 7X4X3"
 
+# Separates a note's table label from the maker's printed line; the line is everything after its first occurrence, so
+# apostrophes or quotes in either part never matter.
+MAKER_LINE_MARKER: Final[str] = " | maker line: "
+
 # (throttle %, thrust g, current A, the maker's printed line as literal text).
 TablePoints = tuple[tuple[float, float, float, str], ...]
 
@@ -45,8 +49,17 @@ def _table(motor: str, propeller: str, voltage_v: float, url: str, context: str,
     return tuple(
         ThrustTableRow(motor_name=motor, propeller_name=propeller, voltage_v=voltage_v, throttle=pct / PERCENT,
                        thrust_g=thrust_g, current_a=current_a,
-                       sources=(quoted_source(url, ROW_FIGURES, f"transcribed from {context}: '{line}'"),))
+                       sources=(quoted_source(url, ROW_FIGURES,
+                                              f"transcribed from {context}{MAKER_LINE_MARKER}{line}"),))
         for pct, thrust_g, current_a, line in points)
+
+
+def maker_line(note: str) -> str:
+    """The maker's printed line held in a thrust-row note (ValueError if the note has no maker line)."""
+    _, marker, line = note.partition(MAKER_LINE_MARKER)
+    if not marker:
+        raise ValueError(f"thrust-row note has no maker line: {note!r}")
+    return line
 
 
 EMAX_1507_2700_CONTEXT: Final[str] = ("the EMAX E3 1507 page table 'EMAX E3 1507 Brushless Motor 2700KV — HQ4*4.3 "
