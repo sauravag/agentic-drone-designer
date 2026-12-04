@@ -4,6 +4,7 @@ FPV props are mostly three-blade: the generic BEMT blade is scaled to each prop'
 A two-blade call (every fixed-wing caller) keeps its cache file name and its table exactly as before.
 """
 
+import hashlib
 import json
 from collections.abc import Iterator
 from pathlib import Path
@@ -14,7 +15,8 @@ import pytest
 
 from src.tools.database import fpv_seed
 from src.tools.propulsion import prop_tables
-from src.tools.propulsion.bemt import PROP_AIRFOIL, PROP_MODEL_VERSION
+from src.tools.propulsion.bemt import (PROP_AIRFOIL, PROP_MODEL_VERSION, PolarMachTopError, PropModelError,
+                                       generic_blade)
 from src.tools.propulsion.prop_tables import (GRID_SPEC, TWO_BLADES, PropellerTable, _cache_path, propeller_table)
 from src.tools.sizing.aero_model import air_properties, speed_of_sound_ms
 
@@ -62,7 +64,7 @@ def test_two_blade_default_matches_explicit_two_blades() -> None:
 
 
 def _small_table(n_blades: int) -> PropellerTable:
-    return PropellerTable(0.2, 0.1, (0.0, 1.0), (0.2, 0.4), (0.5, 1.0),
+    return PropellerTable(0.2, 0.1, (0.0, 1.0), (0.4, 0.8), (0.5, 1.0),  # ends at the full tip-Mach ceiling
                           (((0.1, 0.0), (0.1, 0.0)), ((0.1, 0.0), (0.1, 0.0))),
                           (((0.05, 0.01), (0.05, 0.01)), ((0.05, 0.01), (0.05, 0.01))),
                           ((1.0, 1.0), (1.0, 1.0)), n_blades)
@@ -130,11 +132,11 @@ def test_warm_cache_includes_fpv_propellers(monkeypatch: pytest.MonkeyPatch) -> 
 # ---------------------------------------------------------------- FR-22: per-table tip-Mach ceiling
 
 LEGACY_GRID_SPEC: Final[str] = "62de5fd28b"  # the grid hash every pre-FPV cache file is keyed by
-SHARED_CACHE: Final[Path] = prop_tables.cache_dir()  # read at import, before the autouse fixture redirects it
+# sha256 of json.dumps(payload without "n_blades") for every fixed-wing catalogue prop, from fresh builds; each equals
+# the sha256 of its pre-Task-8 cache file, so a pass means the table is byte-identical to before blade counts.
+PINNED_HASHES: Final[Path] = Path(__file__).parent / "data" / "fixed_wing_prop_table_hashes.json"
 HIGH_PITCH: Final[tuple[float, float]] = (0.1016, 0.10922)  # HQProp 4 in x 4.3 in: P/D 1.075
 POLAR_MACH_TOP: Final[float] = 0.85
-# Fixed-wing sizes rebuilt against the shared cache: smallest, a mid size, the highest P/D in the catalogue.
-REBUILD_SAMPLE: Final[tuple[tuple[float, float], ...]] = ((0.2032, 0.1016), (0.254, 0.1778), (0.2032, 0.1422))
 
 
 def _fixed_wing_sizes() -> list[tuple[float, float]]:
@@ -142,29 +144,44 @@ def _fixed_wing_sizes() -> list[tuple[float, float]]:
     return sorted({(p.diameter_m, p.pitch_m) for p in catalog_rows("propellers")})
 
 
+def _pins() -> dict[str, str]:
+    pinned: dict[str, Any] = json.loads(PINNED_HASHES.read_text(encoding="utf-8"))
+    assert pinned["grid"] == LEGACY_GRID_SPEC
+    return pinned["tables"]
+
+
+def _size_key(diameter_m: float, pitch_m: float) -> str:
+    return f"D{float(diameter_m)!r}_P{float(pitch_m)!r}"
+
+
 def test_fixed_wing_cache_keys_are_unchanged() -> None:
     assert GRID_SPEC == LEGACY_GRID_SPEC
     for diameter_m, pitch_m in _fixed_wing_sizes():
-        legacy: str = f"prop_v1_naca4409_g{LEGACY_GRID_SPEC}_D{float(diameter_m)!r}_P{float(pitch_m)!r}.json"
+        legacy: str = f"prop_v1_naca4409_g{LEGACY_GRID_SPEC}_{_size_key(diameter_m, pitch_m)}.json"
         assert _cache_path(diameter_m, pitch_m).name == legacy
 
 
-@pytest.mark.parametrize("size", REBUILD_SAMPLE)
-def test_fixed_wing_table_rebuilds_byte_identical(size: tuple[float, float]) -> None:
-    cached: Path = SHARED_CACHE / _cache_path(*size).name
-    if not cached.is_file():
-        pytest.skip(f"no shared cache file {cached.name}")
+def test_every_fixed_wing_prop_has_a_pinned_hash() -> None:
+    assert set(_pins()) == {_size_key(*size) for size in _fixed_wing_sizes()}
+
+
+@pytest.mark.parametrize("size", _fixed_wing_sizes(), ids=lambda size: _size_key(*size))
+def test_fixed_wing_table_matches_its_pinned_hash(size: tuple[float, float]) -> None:
+    # Arrange + Act: a fresh build, whatever cache is present
     payload: dict[str, Any] = prop_tables._to_payload(prop_tables._build_table(*size))
     assert payload.pop("n_blades") == TWO_BLADES
-    assert json.dumps(payload) == cached.read_text(encoding="utf-8")
+    assert "ceiling_rule" not in payload
+    # Assert
+    assert hashlib.sha256(json.dumps(payload).encode("utf-8")).hexdigest() == _pins()[_size_key(*size)]
 
 
 def test_high_pitch_prop_gets_a_reduced_mach_ceiling() -> None:
     table: PropellerTable = propeller_table(*HIGH_PITCH, THREE_BLADES)
     top: float = table.tip_mach[-1]
     assert top < prop_tables.TABLE_MAX_TIP_MACH
-    helical: float = top * (1.0 + (prop_tables.zero_thrust_j_at_top(table) / prop_tables.math.pi) ** 2) ** 0.5
+    helical: float = top * (1.0 + (prop_tables._zero_thrust_j_at_top(table) / prop_tables.math.pi) ** 2) ** 0.5
     assert helical <= POLAR_MACH_TOP
+    assert table.ceiling_rule == prop_tables.CEILING_RULE
 
 
 def test_lookup_above_a_reduced_ceiling_raises() -> None:
@@ -178,21 +195,102 @@ def test_lookup_above_a_reduced_ceiling_raises() -> None:
 
 def test_zero_thrust_j_interpolates_the_ct_crossing() -> None:
     table: PropellerTable = _small_table(TWO_BLADES)  # CT 0.1 at J 0, 0.0 at J 1 in every row
-    assert prop_tables.zero_thrust_j_at_top(table) == 1.0
+    assert prop_tables._zero_thrust_j_at_top(table) == 1.0
     half = PropellerTable(0.2, 0.1, (0.0, 1.0), (0.2, 0.4), (0.5, 1.0),
                           (((0.1, 0.0), (0.1, 0.0)), ((0.1, -0.1), (0.1, -0.3))), table.cp, table.j_limit)
-    assert prop_tables.zero_thrust_j_at_top(half) == 0.5
+    assert prop_tables._zero_thrust_j_at_top(half) == 0.5
+
+
+def test_zero_thrust_j_raises_a_named_error_when_a_row_never_crosses() -> None:
+    table: PropellerTable = _small_table(TWO_BLADES)
+    positive = PropellerTable(0.2, 0.1, table.j, table.tip_mach, table.rho_eq,
+                              (table.ct[0], ((0.1, 0.0), (0.1, 0.05))), table.cp, table.j_limit)
+    with pytest.raises(ValueError, match="row 1 never reaches CT <= 0"):
+        prop_tables._zero_thrust_j_at_top(positive)
 
 
 def test_a_table_that_builds_keeps_the_full_mach_ceiling() -> None:
-    assert propeller_table(*FIVE_INCH, THREE_BLADES).tip_mach[-1] == prop_tables.TABLE_MAX_TIP_MACH
+    table: PropellerTable = propeller_table(*FIVE_INCH, THREE_BLADES)
+    assert table.tip_mach[-1] == prop_tables.TABLE_MAX_TIP_MACH
+    assert table.ceiling_rule is None
+
+
+def test_the_polar_mach_failure_is_typed() -> None:
+    blade = generic_blade(*HIGH_PITCH, THREE_BLADES)
+    with pytest.raises(PolarMachTopError, match="before zero thrust"):
+        prop_tables._build_to(blade, prop_tables.TABLE_MAX_TIP_MACH)
+
+
+def test_a_polar_mach_failure_takes_the_capped_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange: the full-ceiling build fails at the polar top; record the ceiling the capped path is handed
+    sentinel: PropellerTable = _small_table(THREE_BLADES)
+    handed: list[float] = []
+
+    def full_fails(blade: Any, mach_top: float) -> PropellerTable:
+        raise PolarMachTopError("section Mach number 0.851 exceeds the polar grid top 0.85")
+    monkeypatch.setattr(prop_tables, "_build_to", full_fails)
+    monkeypatch.setattr(prop_tables, "_build_capped", lambda blade, ceiling: handed.append(ceiling) or sentinel)
+    # Act
+    table: PropellerTable = prop_tables._build_table(*FIVE_INCH, THREE_BLADES)
+    # Assert
+    assert table is sentinel
+    assert len(handed) == 1 and handed[0] < prop_tables.TABLE_MAX_TIP_MACH
+
+
+@pytest.mark.parametrize("error", [PropModelError("BEMT failed at J 0.300 before zero thrust"),
+                                   PropModelError("section Reynolds number 9e3 is outside the polar grid")])
+def test_a_failure_other_than_the_polar_mach_top_is_reraised_uncapped(
+        monkeypatch: pytest.MonkeyPatch, error: PropModelError) -> None:
+    def full_fails(blade: Any, mach_top: float) -> PropellerTable:
+        raise error
+    monkeypatch.setattr(prop_tables, "_build_to", full_fails)
+    monkeypatch.setattr(prop_tables, "_build_capped", lambda *a: pytest.fail("must not cap a non-Mach failure"))
+    with pytest.raises(PropModelError) as raised:
+        prop_tables._build_table(*FIVE_INCH, THREE_BLADES)
+    assert raised.value is error
 
 
 def test_a_failure_not_at_the_polar_mach_top_still_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.tools.propulsion.bemt import PropModelError
-
     def broken(*_args: Any, **_kwargs: Any) -> None:
         raise PropModelError("every point failed")
     monkeypatch.setattr(prop_tables, "bemt_points", broken)
     with pytest.raises(PropModelError, match="every point failed"):
         prop_tables._build_table(*HIGH_PITCH, THREE_BLADES)
+
+
+def test_capped_payload_records_the_ceiling_rule() -> None:
+    table: PropellerTable = propeller_table(*HIGH_PITCH, THREE_BLADES)
+    payload: dict[str, Any] = prop_tables._to_payload(table)
+    assert payload["ceiling_rule"] == prop_tables.CEILING_RULE
+    assert prop_tables._from_payload(payload, *HIGH_PITCH, THREE_BLADES) == table
+
+
+@pytest.mark.parametrize("rule", ["0000000000", None])
+def test_capped_payload_with_another_or_no_ceiling_rule_is_stale(rule: str | None) -> None:
+    payload: dict[str, Any] = prop_tables._to_payload(propeller_table(*HIGH_PITCH, THREE_BLADES))
+    if rule is None:
+        del payload["ceiling_rule"]
+    else:
+        payload["ceiling_rule"] = rule
+    with pytest.raises(ValueError, match="ceiling_rule"):
+        prop_tables._from_payload(payload, *HIGH_PITCH, THREE_BLADES)
+
+
+def test_uncapped_payload_carrying_a_ceiling_rule_is_stale() -> None:
+    payload: dict[str, Any] = {**prop_tables._to_payload(_small_table(TWO_BLADES)), "ceiling_rule": "abc"}
+    with pytest.raises(ValueError, match="ceiling_rule"):
+        prop_tables._from_payload(payload, 0.2, 0.1)
+
+
+def test_the_capped_path_steps_down_only_on_the_polar_mach_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    other = PropModelError("section Reynolds number 9e3 is outside the polar grid")
+    tried: list[float] = []
+
+    def fails(blade: Any, mach_top: float) -> PropellerTable:
+        tried.append(mach_top)
+        raise other
+    monkeypatch.setattr(prop_tables, "_build_to", fails)
+    with pytest.raises(PropModelError) as raised:
+        prop_tables._build_capped(generic_blade(*FIVE_INCH, THREE_BLADES), 0.7)
+    assert raised.value is other
+    assert tried == [0.7]

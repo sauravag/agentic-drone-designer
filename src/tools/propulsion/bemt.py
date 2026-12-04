@@ -68,6 +68,19 @@ class PropModelError(RuntimeError):
     """The BEMT model could not produce a valid operating point."""
 
 
+# The words every polar-Mach-top failure carries, in `PolarMachTopError` and in a batch point's error string.
+POLAR_MACH_TOP_MESSAGE: Final[str] = "exceeds the polar grid top"
+
+
+class PolarMachTopError(PropModelError):
+    """A section Mach number lies above the polar grid's top Mach (compressible tip)."""
+
+
+def is_polar_mach_top_reason(reason: str | None) -> bool:
+    """True when a `PropBatch.errors` entry is a polar-Mach-top failure."""
+    return reason is not None and POLAR_MACH_TOP_MESSAGE in reason
+
+
 @dataclass(frozen=True)
 class BladeGeometry:
     """Blade by diameter and pitch; `stations` are element midpoints (r/R), chord as c/R at each station."""
@@ -147,8 +160,8 @@ def _check_in_grid(reynolds: np.ndarray, mach: np.ndarray) -> None:
         raise PropModelError(f"section Reynolds number {float(np.min(reynolds)):.3g}..{float(np.max(reynolds)):.3g}"
                              f" is outside the polar grid {POLAR_RE_NODES[0]:.0e}..{POLAR_RE_NODES[-1]:.0e}")
     if not np.all(mach <= POLAR_MACH_NODES[-1]):
-        raise PropModelError(f"section Mach number {float(np.max(mach)):.3f} exceeds the polar grid top "
-                             f"{POLAR_MACH_NODES[-1]} (compressible tip; lower the rpm)")
+        raise PolarMachTopError(f"section Mach number {float(np.max(mach)):.3f} {POLAR_MACH_TOP_MESSAGE} "
+                                f"{POLAR_MACH_NODES[-1]} (compressible tip; lower the rpm)")
 
 
 @lru_cache(maxsize=None)
