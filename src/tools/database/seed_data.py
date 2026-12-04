@@ -44,7 +44,9 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 #     commit that adds fpv_* rows bumps it again (ruling FR-7), or a stale catalog keeps empty fpv_* tables.
 # 13: researched fpv_frames rows (FPV Task 5). At the kit-fix rebase (kit-fix takes 13) every FPV version moves to
 #     the next free number after kit-fix's, keeping this order.
-CATALOG_VERSION: Final[int] = 13
+# 14: researched fpv_motors, fpv_propellers, fpv_escs and fpv_packs rows (FPV Task 6). Moves with the others at
+#     the kit-fix rebase (ruling FR-7).
+CATALOG_VERSION: Final[int] = 14
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,
