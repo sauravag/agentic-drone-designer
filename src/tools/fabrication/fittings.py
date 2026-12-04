@@ -15,8 +15,10 @@
 - Boom clamps, lift-motor plates and boom tubes live in `boom_parts.py` (re-exported here).
 - `split_to_bed`: a part too long for the usable bed (bed - 2 margin each way, less one kerf) is cut across its long
   axis into the fewest equal pieces that fit, each cut moved up to SPLIT_SEARCH_M so the joint keeps
-  SPLIT_CLEARANCE_M from every hole and slot. Pieces `<label>a, b, …` keep the part's location (they sit side by
-  side as cut) and interlock with a dovetail; a doubler `<label>-D<k>` of the same family is glued on the part's
+  SPLIT_CLEARANCE_M from every hole and slot. When no piece count finds its joints there, each cut may sit anywhere
+  its piece still fits the bed, nearest its equal-pitch position first (ruling K-50). Pieces `<label>a, b, …` keep
+  the part's location (they sit side by side as cut) and interlock with a dovetail; a doubler `<label>-D<k>` of the
+  same family is glued on the part's
   +Z face over joint k, lapping DOUBLER_LAP_M either side of the dovetail (down to DOUBLER_MIN_LAP_M where holes
   crowd it). Its band stays clear of
   the long-axis extent of every hole and slot (+ MIN_WEB_M), so it misses whatever passes through them (formers
@@ -405,9 +407,45 @@ def _joints(face: bd.Face, count: int, openings: Sequence[Box2]) -> Optional[lis
     return joints
 
 
-def _try_split(face: bd.Face, count: int, settings: FabricationSettings, openings: Sequence[Box2]) -> Optional[Split]:
-    """(pieces, doublers) for `count` equal pieces, or None when a joint finds no clear spot or a piece won't fit."""
-    joints = _joints(face, count, openings)
+def _whole_piece_joints(face: bd.Face, count: int, openings: Sequence[Box2], long_m: float,
+                        tried: dict[int, Optional[_Joint]]) -> Optional[list[_Joint]]:
+    """K-50 fallback: for each of the `count - 1` cuts, the clear joint nearest its equal-pitch position anywhere the
+    piece it closes still fits the bed (`long_m`), left to right; None when one finds no clear spot. `tried` caches
+    each SPLIT_SEARCH_STEP_M grid position's joint (None when not clear) across piece counts."""
+    box = face.bounding_box()
+    pitch = (box.max.X - box.min.X) / count
+    previous, joints = box.min.X, []
+    for k in range(1, count):
+        lo = previous + DOVETAIL_DEPTH_M  # the piece spans its left cut to this joint's tails
+        hi = min(previous + long_m, box.max.X) - DOVETAIL_DEPTH_M
+        if k == count - 1:
+            lo = max(lo, box.max.X - long_m)  # the last piece fits too
+        joint = _nearest_clear_joint(face, openings, box.min.X, box.min.X + k * pitch, (lo, hi), tried)
+        if joint is None:
+            return None
+        joints.append(joint)
+        previous = joint.x_m
+    return joints
+
+
+def _nearest_clear_joint(face: bd.Face, openings: Sequence[Box2], origin_m: float, nominal_m: float,
+                         window: tuple[float, float], tried: dict[int, Optional[_Joint]]) -> Optional[_Joint]:
+    """The clear joint on the SPLIT_SEARCH_STEP_M grid from `origin_m` nearest `nominal_m` inside `window` (ties:
+    the lower x first, so the search is deterministic)."""
+    first = math.ceil((window[0] - origin_m) / SPLIT_SEARCH_STEP_M)
+    last = math.floor((window[1] - origin_m) / SPLIT_SEARCH_STEP_M)
+    for i in sorted(range(first, last + 1), key=lambda j: (abs(origin_m + j * SPLIT_SEARCH_STEP_M - nominal_m), j)):
+        if i not in tried:
+            joint = _joint_at(face, origin_m + i * SPLIT_SEARCH_STEP_M)
+            tried[i] = joint if joint is not None and _joint_is_clear(face, joint, openings) else None
+        if tried[i] is not None:
+            return tried[i]
+    return None
+
+
+def _try_split(face: bd.Face, joints: Optional[list[_Joint]], settings: FabricationSettings) -> Optional[Split]:
+    """(pieces, doublers) cut at `joints`, or None when there are none, a cut leaves stray pieces, a doubler finds no
+    room or a piece won't fit."""
     pieces = None if joints is None else _cut(face, joints)
     if joints is None or pieces is None:
         return None
@@ -423,9 +461,18 @@ def _try_split(face: bd.Face, count: int, settings: FabricationSettings, opening
 
 
 def _split_along_x(face: bd.Face, label: str, settings: FabricationSettings, openings: Sequence[Box2]) -> Split:
+    """The fewest equal pieces whose joints lie within SPLIT_SEARCH_M of the equal-pitch cuts; failing every count,
+    the fewest pieces with joints anywhere a piece still fits (ruling K-50; parts the first pass splits are
+    unchanged)."""
     long = _split_bed(settings)[0]
-    for count in range(max(2, math.ceil(_size(face)[0] / long)), MAX_SPLIT_PIECES + 1):
-        result = _try_split(face, count, settings, openings)
+    counts = range(max(2, math.ceil(_size(face)[0] / long)), MAX_SPLIT_PIECES + 1)
+    for count in counts:
+        result = _try_split(face, _joints(face, count, openings), settings)
+        if result is not None:
+            return result
+    tried: dict[int, Optional[_Joint]] = {}
+    for count in counts:
+        result = _try_split(face, _whole_piece_joints(face, count, openings, long, tried), settings)
         if result is not None:
             return result
     raise KitUnavailable(f"{label} cannot be split to fit the {settings.bed_width_m * 1e3:.0f} x "

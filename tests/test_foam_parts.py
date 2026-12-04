@@ -349,28 +349,28 @@ def test_kit_mass_agrees_with_sizing_within_tolerance(case_name: str, request: p
     assert deviation <= MASS_CONVERGENCE_TOLERANCE, (_epp_structure_kg(case.kit), booked, case.sizing.mtow_kg)
 
 
-K26_PACKED_EPP_REFUSAL = "No laser kit: C-1 cannot be split to fit the 600 x 400 mm bed clear of its holes and slots"
+# Task 8: K-50 -- the crutch C-1 splits in two (one joint, a doubler on each side rail of the opening it crosses)
+K50_PACKED_EPP_C1_PARTS = ["C-1-D1a", "C-1-D1b", "C-1a", "C-1b"]
 
 
 def test_packed_epp_kit_carries_the_foam_in_its_mass(pusher: EppCase, tmp_path: Path) -> None:
     """The packer's kit runs the foam checks (no patch here): the pusher example passes them (the tractor's nose block
     does not, `test_foam_checks.test_epp_kits_run_the_foam_checks`).
 
-    K-26 sourced belly sink, an expected K5 refusal (ruling K-29, 2026-12-03): with the belly sink at the sourced
-    2.1336 m/s the heavier foam_blocks booking moves the sized design, and on the packer's pod the crutch rail C-1 no
-    longer splits to fit the bed clear of its holes and slots, so the packed kit is refused (kit-fix re-baseline
-    notes, "Step 2 interim"). STEP 2 RE-BASELINE (Task 12): when a packed kit is restored for this example, replace
-    the refusal assertion with `packed.kit is not None and packed.kit.foam` and `_assert_foam_in_mass(packed)`."""
+    Task 8: K-50 -- the K-29 refusal ("C-1 cannot be split to fit the 600 x 400 mm bed") came from the joint search
+    looking only SPLIT_SEARCH_M round the equal-pitch cuts; the whole-piece fallback splits C-1 and the kit builds."""
     sizing, bom, layout = pusher.sizing, pusher.bom, pusher.layout
     packed = cad_packer.pack_layout(sizing, bom, _synthetic_aero(layout), layout,
                                     _synthetic_oml(layout, tmp_path / "oml.step"))
-    # K-26 sourced belly sink: the expected K5 refusal, exactly
-    assert packed.kit is None and packed.kit_warning == K26_PACKED_EPP_REFUSAL, packed.kit_warning
+    # Task 8: K-50 -- the packed kit builds again, exactly
+    assert packed.kit is not None and packed.kit.foam and packed.kit_warning is None, packed.kit_warning
+    assert sorted(p.label for p in packed.kit.parts if p.label.startswith("C-1")) == K50_PACKED_EPP_C1_PARTS
+    _assert_foam_in_mass(packed)
 
 
 def _assert_foam_in_mass(packed: cad_packer.PackingResult) -> None:
-    """The packed kit's foam parts are mass items and its mass is the kit's plus the components' (restored at the
-    Step 2 re-baseline; see `test_packed_epp_kit_carries_the_foam_in_its_mass`)."""
+    """The packed kit's foam parts are mass items and its mass is the kit's plus the components' (restored by Task 8:
+    K-50; see `test_packed_epp_kit_carries_the_foam_in_its_mass`)."""
     assert packed.kit is not None
     names = {i.name for i in packed.mass_items}
     assert {f.label for f in packed.kit.foam} <= names

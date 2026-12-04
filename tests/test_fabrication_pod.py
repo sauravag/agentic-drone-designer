@@ -209,10 +209,15 @@ def test_small_holes_are_never_cut_open():
 
 
 def test_a_long_untagged_slot_is_never_cut_through():
-    """The same 0.5 m hole, but not tagged as a component opening (a future long slot): no legal cut exists."""
+    """The same 0.5 m hole, but not tagged as a component opening (a future long slot): no cut crosses it.
+    Task 8: K-50 -- the whole-piece joint search now cuts either side of it (three pieces, the slot whole in the
+    middle one) where it used to refuse."""
     face = rect_face(0.0, -0.08, 0.9, 0.08).cut(rect_face(0.2, -0.055, 0.7, 0.055)).faces()[0]
-    with pytest.raises(KitUnavailable, match="C-9 cannot be split"):
-        split_to_bed(KitPart("C-9", "crutch", face, bd.Location((0.1, 0.0, -0.0015))), SETTINGS)
+    parts = split_to_bed(KitPart("C-9", "crutch", face, bd.Location((0.1, 0.0, -0.0015))), SETTINGS)
+    pieces = [p for p in parts if "-D" not in p.label]
+    assert len(pieces) == 3 and all(_fits_bed(p.outline) for p in parts)
+    assert [len(p.outline.inner_wires()) for p in pieces] == [0, 1, 0]  # the slot is never cut open
+    assert sum(p.area_m2 for p in pieces) == pytest.approx(face.area, abs=AREA_TOL_M2)
 
 
 def test_tagged_openings_follow_a_part_split_along_y():

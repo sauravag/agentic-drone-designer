@@ -459,3 +459,67 @@ All at b81e63c.
 
 **Cap error**
 - When only the operating points are still moving at the pass cap, the error now names the record ("the set repeated but its operating points were still moving") instead of listing the same set again.
+
+## Task 8 (2026-12-04): pod search, bed split and the payload rail (rulings K8, K-49, K-50)
+
+### Pod scan already meets K8 (ruling K-49)
+"Pod scan dropped (K8)": `_kit_gate_diameter_m` already steps the POD_GROWTH_STEP grid from its anchor, stops at
+the first grid pod at which the kit builds and bisects only between it and the refused grid pod just below. That is
+the whole-grid scan K8 prescribed. `_bisect` always returns a passing pod, so the search never returns a refused pod
+or one above the smallest passing grid pod, even when the checks are not monotonic in the diameter. A refused band
+inside the last bracket can only make it return a passing pod slightly above the true minimum in that bracket.
+`tests/test_pod_search_mt11.py` pins this on a synthetic non-monotonic gate (≤ 25 `kit_refusal` calls).
+
+The MT11 EPP pod (the K8 case) no longer builds within the cap. At HEAD the design sizes at 3.351 kg with an
+18650 4S4P pack. Its pods:
+
+| Pod | Diameter |
+|---|---|
+| COTS | 117.35 mm |
+| Sized (start) | 117.58 mm |
+| Slider-fit anchor | 143.3 mm |
+| Cap (1.5 × start) | 176.4 mm |
+| First pod that builds | 190 mm (1.62 × start) |
+
+What refuses each grid pod:
+- 143–159 mm: the 80 mm centreline overwrap does not fit between the wing-box plates.
+- From 161.4 mm: the R28 payload crutch rail.
+
+The spec's "builds at 152.6 mm" predates Task 4's 18 mm root and K-26. The search keeps 161.4 mm, where the refusal
+is exact: "C-1: a side rail beside the payload is 0.9 mm wide, under the 8 mm crutch rail minimum".
+MAX_POD_GROWTH stays 1.5. Task 12's MT11 line in the plan is revised to match.
+
+### Bed split joint search (ruling K-50)
+The packed g1_epp_hand kit refused with "C-1 cannot be split to fit the 600 x 400 mm bed" (K-29). C-1 is 614.1 mm
+long against a usable 589.85 mm bed. `_find_joint` only looked SPLIT_SEARCH_M (60 mm) round each equal-pitch cut:
+- At the 2-piece cut (about 360 mm), the payload, avionics and battery openings fuse into one 358.7–540.7 mm hole.
+  No single tagged opening contains it, so the cut may not cross it.
+- The nominal cuts for 3–8 pieces met the same hole.
+
+`fittings._split_along_x` now runs a second pass when every piece count fails in the window: each cut may sit
+anywhere its piece still fits the bed, nearest its equal-pitch position first. Grid positions are on
+SPLIT_SEARCH_STEP_M from the part's start; ties go to the lower x; positions are cached across counts.
+- A part the old window splits never reaches the second pass, so its pieces are byte-identical
+  (`tests/test_split_search.py`).
+- The packed EPP kit builds again: C-1a 257.0 mm and C-1b 369.1 mm, joined at x = 304.3 mm through the tagged
+  188–358.7 mm opening, with doublers C-1-D1a and C-1-D1b (`test_foam_parts`, "Task 8: K-50").
+- Moved test: `test_fabrication_pod::test_a_long_untagged_slot_is_never_cut_through`. The 0.9 m plate with an
+  untagged 0.5 m hole used to refuse. It now splits in three either side of the hole and never through it.
+
+### The payload rail "drop" at 176 → 177 mm
+- **Reporting bug (fixed, test-first).** `_check_rails` raised at the first probe under the minimum (the opening's
+  aft end), not at the narrowest one. At 176 mm the aft rail was 7.9 mm. At 177 mm the aft rail passed (8.5 mm) and
+  the profile-corner probe (x = 123.5 mm) reported 2.4 mm. The refusal now names the narrowest probed rail: 1.5,
+  2.0, 2.4 and 2.9 mm at 175–178 mm, growing with the pod.
+- **Real geometry, left for a ruling.** The 141.5 mm MT11 opening spans the whole crutch near the nose, so each rail
+  starts as a sliver where the crutch edge leaves the opening's side and widens aft. R28 probes only the opening's
+  ends and the profile corners, so the sliver tip is measured only when it falls on a probe:
+  - At 170 mm the tip is at about 134 mm, between probes. The reported rail is the aft 5.0 mm, and the 0.3 mm tip
+    goes unmeasured.
+  - At 175 mm the tip reaches the corner probe and reads 1.5 mm.
+  - At 190 and 200 mm (where the kit builds) the tip lies ahead of the corner (111.5 and 106.0 mm, down to 0.2 mm
+    wide) and passes unprobed.
+
+  The reported figure is therefore still not monotonic across 170–175 mm. Whether R28 should apply to the leading
+  tip of a rail that starts beside a chin opening is a design question. The check's outcome depends on where the tip
+  falls relative to the probes.
