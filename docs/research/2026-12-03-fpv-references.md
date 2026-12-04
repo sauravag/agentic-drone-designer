@@ -83,7 +83,7 @@ comes from the product's own text or from its entry on the listing.
 | Build | Reason | URL |
 |---|---|---|
 | iFlight BOB46 O4 6S HD (on the Freestyle listing, class 5, 731 g) | FR-13: its page describes it as cinematic. The URL slug and listing name are "BOB46-O4-Cinematic-6S-HD", and it is "Targeted at content creators". | https://shop.iflight.com/BOB46-O4-Cinematic-6S-HD-Pro2276 |
-| iFlight BOB57 O4 Cinematic 6S HD (on the Freestyle listing, class 6, 795 g) | FR-13: "The iFlight BOB57 is a long-range HD drone", "this cinematic 6-inch drone" | https://shop.iflight.com/BOB57-Cinematic-6S-HD- |
+| iFlight BOB57 O4 Cinematic 6S HD (on the Freestyle listing, class 6, 795 g) | FR-13: "The iFlight BOB57 is a long-range HD drone", "this cinematic 6-inch drone" | https://shop.iflight.com/BOB57-Cinematic-6S-HD- (this is the full URL: the page's canonical link and og:url both end in "-", and it returns HTTP 200) |
 | iFlight SH CineFlow 5 O4 6S HD (on the Freestyle listing, class 5, 741 g, sold out) | FR-13: "the 5-inch cinematic freestyle CineFlow 5". The page describes it as cinematic, so it is excluded under the literal reading. The 5-inch cap is 695 g whether it is in or out. | https://shop.iflight.com/CineFlow5-6S-HD-Pro2264 |
 | iFlight TITAN X2 O4 2S HD (on the Freestyle listing) | 2-inch: "Compact 2-Inch Design", "Prop: Gemfan 2023 propellers", which is outside 3–7 | https://shop.iflight.com/TITAN-X2-O4-2S-HD-Pro4041 |
 | iFlight/2RAW Specter 7 O4 6S HD | Class 7 ("Prop: GEMFAN 7043*3 propellers", "Takeoff Weight: Approx. 1278±10g（incl. 6S 3300mAh）"), but it is not on the maker's Freestyle listing and its page does not call it freestyle. Some retailers sell it as freestyle, but they are not the maker. | https://shop.iflight.com/Specter-7-6S-HD-Pro2248 |
@@ -103,7 +103,10 @@ comes from the product's own text or from its entry on the listing.
 The 4-inch listing check found only the TITAN X3, because BOB46 flies 5.1-inch props. FR-13 excludes BOB46,
 BOB57 and CineFlow 5. That gives 5-inch = 695 g (six builds, index 3) and 6-inch = 710 g (one build). The Evoque
 F5 V3 stays in: its page offers "the DC geometry for cinematic shots" as one mode of a switchable frame, beside
-"the agile X geometry for dynamic freestyle maneuvers", and does not call the build cinematic.
+"the agile X geometry for dynamic freestyle maneuvers", and does not call the build cinematic. The 5-inch cap depends on keeping it. Without the Evoque F5 V3 the set is 643, 652, 675, 695, 786, and the
+upper median (index 2) would be 675 g instead of 695 g. It is kept because FR-13 tests how the product page
+describes the build, and this page describes it as switchable between a cinematic DC mode and a freestyle X mode,
+not as a cinematic or long-range build.
 
 ## Not found
 
