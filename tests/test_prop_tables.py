@@ -1,5 +1,6 @@
 """Propeller CT/CP tables: accuracy against the BEMT model, range handling, failure rules and the on-disk cache."""
 
+import dataclasses
 import json
 import logging
 import math
@@ -395,7 +396,9 @@ def test_grid_constants_change_the_cache_key(isolated_cache: Path, counted_build
     propeller_table(*SMALL_PROP)
     (path,) = _cache_files(isolated_cache)
     assert prop_tables.GRID_SPEC in path.name
-    monkeypatch.setattr(prop_tables, "GRID_SPEC", "abcdef0123")
+    # the fixed-wing grid (FIXED_WING_GRID, keyed by GRID_SPEC) is read at call time: a new spec is a new key
+    monkeypatch.setattr(prop_tables, "FIXED_WING_GRID",
+                        dataclasses.replace(prop_tables.FIXED_WING_GRID, spec="abcdef0123"))
     propeller_table.cache_clear()
     propeller_table(*SMALL_PROP)
     assert len(counted_build) == 2 and len(_cache_files(isolated_cache)) == 2

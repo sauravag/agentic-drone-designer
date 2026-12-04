@@ -207,8 +207,10 @@ FPV_MOTORS: Final[tuple[FpvMotor, ...]] = (
         "Diameter D5+M5 | Screw Diameter / Thread Φ19mm-4xM3 | Propeller 3-4S:HQ7x3.5x3; HQ7x4x3"),
 )
 
-# (role, prop size in) -> why fewer than the required options were found; covers the motor, propeller and pack roles.
-# Propellers count only where their hub fits the shaft of a catalogued motor at that size (ruling FR-15).
+# (role, prop size in) -> why fewer than the required options were found; covers the motor, propeller and pack roles,
+# and "calibrated propeller": propellers the thrust-table gate offers (ruling FR-25: calibrated per propeller on maker
+# tables from at least two motors, held-out rows within 15 %). Propellers count only where their hub fits the shaft of
+# a catalogued motor at that size (ruling FR-15).
 PROPULSION_GAPS: Final[dict[tuple[str, int], str]] = {
     ("propeller", 3): (
         "Only HQProp 3X3X4 (5mm hub) fits the M5 propeller shafts of the catalogued 3-inch motors (EMAX E3 1407 and "
@@ -218,4 +220,27 @@ PROPULSION_GAPS: Final[dict[tuple[str, int], str]] = {
         "weight without a unit), gfprops.com (specifications in images only). A T-mount 3-inch motor would "
         "pair with the three T-mount props, but none with published resistance and idle current was researched "
         "here (the EMAX E3 1106 page, 2-3 in props, was seen and not catalogued)."),
+    ("calibrated propeller", 3): (
+        "No maker thrust table for a catalogued 3-inch HQProp propeller, so none can be calibrated (ruling FR-25). "
+        "Searched 2026-12-04: the Hobbywing FPV motor range (XRotor 2207.5, 2807, 2812, 3110, 3115, 3120 pages and "
+        "their PDFs: 5 in and up); shop.emaxmodel.com refused automated reads (HTTP 429). Task 6 found only a "
+        "maximum-throttle row on the EMAX E3 1407 page."),
+    ("calibrated propeller", 4): (
+        "HQProp 4X4.3X3V1S has maker tables from two EMAX E3 1507 KVs, but its calibration fails the 15 % gate on "
+        "held-out rows and on its own fit rows (research doc, 'Thrust-table gate result'); the other catalogued "
+        "4-inch propellers have no maker table."),
+    ("calibrated propeller", 5): (
+        "No maker thrust table for a catalogued 5-inch HQProp propeller (ruling FR-25). Searched 2026-12-04: the "
+        "Hobbywing XRotor 2207.5 1780KV / 1980KV specification and application PDFs list HQ4.9x3.7x3, HQ5.1x4x3 and "
+        "HQ5037 (not catalogued) with no load table; shop.emaxmodel.com (E3 / ECO II 2207) refused automated reads "
+        "(HTTP 429). Task 6 found only maximum-throttle rows on the EMAX E3 2207 page."),
+    ("calibrated propeller", 6): (
+        "No maker thrust table for a catalogued 6-inch HQProp propeller (ruling FR-25). Searched 2026-12-04: the "
+        "Hobbywing FPV motor PDFs (tables at HQ7 and up only); shop.emaxmodel.com refused automated reads (HTTP "
+        "429). Task 6 found only maximum-throttle rows on the EMAX E3 2207 / 2807 pages."),
+    ("calibrated propeller", 7): (
+        "Two calibrated 7-inch propellers (HQProp 7X3.5X3V1S and 7X4X3, Hobbywing XRotor 2807 tables at three KVs); "
+        "HQProp 7X4.5 and 7X3.7X3 have no maker table. A further Hobbywing load sheet with HQ7x3.5x3 and HQ7x4x3 "
+        "tables (https://www.hobbywing.com/uploads/file/20251208/d6f34378aa8258282a997ac3b8ae03dc.pdf) names no "
+        "motor model, so its rows cannot be tied to a catalogued motor."),
 }

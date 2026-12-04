@@ -186,6 +186,20 @@ These settle what the builder asked; each is the controller's call unless marked
    published thrust table.** Each prop family is checked against at least one maker thrust table (static thrust and
    power at several throttles); a family whose modelled static thrust misses the table by more than 15 % is not
    offered. The 15 % gate is the controller's call (stated in the report as such).
+   *Amended 2026-12-04 (user's decision, "Calibrate on maker data"; rulings FR-24 to FR-26).* The uncorrected blade
+   failed the gate: maker CT over table CT at the maker's measured rpm was 1.34–1.39 for the 4-inch prop and 1.08–1.19
+   for the 7-inch props, so no per-family correction could hold 15 %. The drive model is therefore calibrated **per
+   propeller**:
+   - A thrust factor on CT and a power factor on CP for each propeller.
+   - For each motor family, a series resistance (the ESC and wiring drop) and a throttle exponent (the motor sees
+     throttle^exponent × bus voltage).
+   - All four terms are fitted, labelled "fitted" and stored with their provenance. No maker publishes them.
+   - The fit is held out by motor/KV: each motor's rows are judged on a fit made without them.
+
+   The gate unit becomes the propeller. A prop is offered only if it has maker tables from at least two motors and
+   every held-out row lands within 15 % on both thrust and power (V × I). Sizes with no calibrated prop are declared
+   gaps. The FPV tables also get their own density axis, bounded by the FPV take-off limits (5000 m, ISA+40). This
+   puts real 4–6 inch hover inside the tables without extrapolation. The fixed-wing tables keep their grid.
 4. **Simulator plant: a Python rigid-body quad plant on the existing JSON bridge.** Inertia from the frame designer's
    part layout (plates, motors, stack, pack positions); body drag from a flat-plate estimate of the frame's frontal
    and plan area with a sourced flat-plate drag coefficient (cited). The quad flies the same nominal / hot / sluggish

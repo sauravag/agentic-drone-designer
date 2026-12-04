@@ -89,6 +89,17 @@ Declared in `PROPULSION_GAPS`:
   3-inch motors. The other three catalogued 3-inch props are T-mount (1.5 mm). The searches are listed in the gap
   reason in code: hqprop.com's 3-inch category and gfprops.com. No T-mount 3-inch motor was catalogued.
 
+- **calibrated propeller, 3-inch / 4-inch / 5-inch / 6-inch / 7-inch** (ruling FR-25). A propeller is offered only
+  once it is calibrated on maker tables from at least two motors and its held-out rows pass the 15 % gate. Two
+  propellers pass, both 7-inch: HQProp 7X3.5X3V1S and 7X4X3.
+  - The 4-inch 4X4.3X3V1S has tables from two EMAX E3 1507 KVs but fails the gate (see "Thrust-table gate result").
+  - No other catalogued propeller has a maker table. The 2026-12-04 searches are listed in each gap reason in code:
+    - calibrated propeller, 3-inch
+    - calibrated propeller, 4-inch
+    - calibrated propeller, 5-inch
+    - calibrated propeller, 6-inch
+    - calibrated propeller, 7-inch
+
 Narrower gaps that are not declared:
 - Propeller thrust tables exist only at 4 and 7 inch. No maker table in machine-readable text was found for a 3-, 5-
   or 6-inch HQProp propeller with a catalogued motor. Searched: EMAX E3 2004 page tables (HQ5*3, HQ5*2, HQ3.5*2.5 and
@@ -617,31 +628,45 @@ Source: https://hobbywing.com/en/uploads/file/20251117/986a3b74ff9f5f971bb8a84ba
 | 0.9 | 1934 | 43.5 | 16 | `90% 1934 43.5 697 17463 2.78` |
 | 1 | 2205 | 53.9 | 16 | `100% 2205 53.9 864 18503 2.55` |
 
-
 ## Thrust-table gate result (Task 9)
 
-`gate_notes(fpv_catalog())`, 2026-12-04, with the drive model (`src/tools/fpv/drive.py`) at ISA sea level:
+How the gate works now:
+- **Calibration per propeller** (user decision 2026-12-04 "Calibrate on maker data"; rulings FR-24 to FR-26; spec §10.3
+  as amended).
+- **Per propeller:** a thrust factor on CT and a power factor on CP.
+- **Per motor family:** a series resistance (the ESC and wiring drop) and a throttle exponent.
+- **All four terms are fitted.** No maker publishes them. They are stored in `src/tools/fpv/calibration_values.py`
+  with their provenance.
+- **Hold-out is by motor/KV.** Each motor's rows are judged on a fit made without them.
+- **Tables** are compared at ISA sea level, on the FPV density axis (FR-26).
 
-- HQProp poly-carbonate: FAIL - worst thrust miss 28.7 %, worst power miss 52.6 %: exceeds the 15 % gate over 47 rows; power checked on 47 of 47 rows; 1 not gated (below table floor)
-- thrust-table gate 15 % (controller's call, spec §10.3); tables compared at ISA sea level
-
-| Family | Verdict | Worst thrust miss | Worst power miss | Rows gated | Rows not gated |
-|---|---|---|---|---|---|
-| HQProp poly-carbonate | **fail** | 28.7 % (Hobbywing 2807 1700KV, 7X4X3, 16 V, 90 %) | 52.6 % (EMAX E3 1507 2700KV, 4X4.3X3V1S, 24 V, 60 %) | 47 of 48 (13 within 15 %) | 1: EMAX E3 1507 3600KV 16 V 40 % (below table floor) |
-
-Per table (model minus maker, % of maker; rows within the gate count the larger of the two misses):
-
-| Motor | Propeller | V | Rows gated | Thrust error % | Power error % | Rows within 15 % |
+| Propeller | Size | Maker tables | Motors | Fit worst thrust / power | Held-out worst thrust / power | Offered |
 |---|---|---|---|---|---|---|
-| EMAX E3 1507 2700KV | HQProp 4X4.3X3V1S | 24 | 3 of 3 | -26.2 to -13.2 | +15.5 to +52.6 | 0 |
-| EMAX E3 1507 3600KV | HQProp 4X4.3X3V1S | 16 | 2 of 3 | -25.6 to -18.4 | +19.7 to +40.4 | 0 |
-| Hobbywing XRotor 2807 1300KV | HQProp 7X3.5X3V1S | 24 | 7 of 7 | +3.9 to +24.0 | -7.3 to +22.2 | 3 |
-| Hobbywing XRotor 2807 1300KV | HQProp 7X4X3 | 24 | 7 of 7 | +5.2 to +25.8 | -13.2 to +10.9 | 2 |
-| Hobbywing XRotor 2807 1500KV | HQProp 7X3.5X3V1S | 20 | 7 of 7 | +5.3 to +25.1 | -4.4 to +22.3 | 2 |
-| Hobbywing XRotor 2807 1500KV | HQProp 7X4X3 | 20 | 7 of 7 | +2.4 to +25.8 | -8.7 to +12.2 | 2 |
-| Hobbywing XRotor 2807 1700KV | HQProp 7X3.5X3V1S | 16 | 7 of 7 | +10.9 to +28.2 | -0.8 to +22.2 | 1 |
-| Hobbywing XRotor 2807 1700KV | HQProp 7X4X3 | 16 | 7 of 7 | +8.7 to +28.7 | -5.5 to +15.5 | 3 |
+| HQProp 4X4.3X3V1S | 4 | 2 | 2 | 16.6 % / 38.0 % | 22.0 % / 47.3 % | no |
+| HQProp 7X3.5X3V1S | 7 | 3 | 3 | 3.0 % / 2.3 % | 3.7 % / 3.1 % | yes |
+| HQProp 7X4X3 | 7 | 3 | 3 | 6.8 % / 3.8 % | 8.9 % / 4.4 % | yes |
 
-Consequence (ruling FR-14): the family fails, so no HQProp propeller is offered at any size and step 1 has no
-propellers. This is reported as a blocker; the family is not split to dodge the gate. The per-row table, the maker rpm
-against each table's floor, and the hover-rpm check are in `.superpowers/sdd/2026-12-03-fpv-quad-step1/task-9-report.md`.
+All other 17 catalogued propellers: no maker thrust table, not offered.
+
+Final fitted factors (fitted to all 48 rows, 2026-12-04):
+
+| Propeller | Thrust factor (x CT) | Power factor (x CP) |
+|---|---|---|
+| HQProp 4X4.3X3V1S | 1.42203 | 1.01487 |
+| HQProp 7X3.5X3V1S | 0.85917 | 0.882188 |
+| HQProp 7X4X3 | 0.882045 | 0.969919 |
+
+| Motor family | Series resistance (Ω) | Throttle exponent |
+|---|---|---|
+| EMAX E3 1507 | 0.0109164 | 1.06624 |
+| Hobbywing XRotor 2807 | 0.0298223 | 0.916653 |
+
+Notes:
+- **4-inch.** The 4X4.3X3V1S fails even on its own fit rows. Its 6 EMAX rows (3 per KV) can't be matched within 15 %
+  by factors inside the fit's search bounds (0.5–2.5). A minimax search outside those bounds fits them within 6 %, but
+  only with a power factor of 0.33, a thrust factor of 0.68 and a throttle exponent of 0.72. That would mean BEMT power
+  is about 3× too high, which was judged non-physical, so it was not adopted.
+- **7-inch, one row not gated.** For 7X4X3 + Hobbywing 1500KV at 100 %, the maker's 59.5 A equals the motor's rated
+  maximum current, and the calibrated point slightly exceeds it ("no operating point").
+- **7-inch rpm.** The calibrated 7-inch model matches thrust and power but spins 10–22 % faster than the maker's
+  printed rpm. The fit has no rpm term, so the factors trade CT against rpm. See the Task 9 report.

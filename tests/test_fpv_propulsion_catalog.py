@@ -24,12 +24,15 @@ from src.schemas.price_list import COMPARABLE_PREFIX, DEFAULT_PRICE_DIR
 from src.tools.database.catalog_variants import MAX_CELL_V
 from src.tools.database.fpv_seed import load_fpv_part
 from src.tools.database.seed_data import seed_database
+from src.tools.database.fpv_seed import registered_fpv_catalog
+from src.tools.fpv.prop_gate import offered_propellers
 from tests import fpv_fixtures as fx
 
 MIN_OPTIONS_PER_ROLE: Final[int] = 3   # spec §9
 MIN_THROTTLE_ROWS: Final[int] = 3      # spec §10.3 "several throttles"
 MIN_ESC_OPTIONS: Final[int] = 3        # spec §9
-GAP_ROLES: Final[tuple[str, ...]] = ("motor", "propeller", "pack")
+# "calibrated propeller": propellers the thrust-table gate offers (ruling FR-25: calibrated per propeller).
+GAP_ROLES: Final[tuple[str, ...]] = ("motor", "propeller", "pack", "calibrated propeller")
 RESEARCH_DOC: Final[Path] = Path(__file__).resolve().parents[1] / "docs/research/2026-12-03-fpv-propulsion.md"
 GAPS_HEADING: Final[str] = "## Gaps"
 UNPRICED_HEADING: Final[str] = "## Unpriced parts"
@@ -53,6 +56,8 @@ def options(role: str, size: int) -> list[FpvMotor | FpvPropeller | FpvPack]:
     hub fits the shaft of a motor at that size, and packs by the cells the motor makers suit to that size."""
     if role == "motor":
         return [m for m in FPV_MOTORS if size in m.prop_sizes_in]
+    if role == "calibrated propeller":
+        return list(offered_propellers(registered_fpv_catalog(), size))
     if role == "propeller":  # ruling FR-15: only propellers whose hub fits a catalogued motor's shaft count
         motors = options("motor", size)
         return [p for p in FPV_PROPELLERS if p.size_class_in == size and any(hub_fits_shaft(p, m) for m in motors)]

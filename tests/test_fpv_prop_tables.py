@@ -115,18 +115,19 @@ def test_propeller_table_rejects_a_bad_blade_count(bad: Any) -> None:
 
 def test_warm_cache_includes_fpv_propellers(monkeypatch: pytest.MonkeyPatch) -> None:
     # Arrange: one fixed-wing prop and two FPV props (one shares the fixed-wing size and blade count)
-    calls: list[tuple[float, float, int]] = []
+    calls: list[tuple[float, float, int, str]] = []
     fixed = [SimpleNamespace(diameter_m=0.254, pitch_m=0.1778)]
     fpv = [SimpleNamespace(diameter_m=0.127, pitch_m=0.1092, blades=3),
            SimpleNamespace(diameter_m=0.254, pitch_m=0.1778, blades=2)]
     monkeypatch.setattr(prop_tables, "_catalogue_propellers", lambda: fixed)
     monkeypatch.setattr(fpv_seed, "fpv_rows", lambda table: fpv if table == "fpv_propellers" else pytest.fail(table))
-    monkeypatch.setattr(prop_tables, "propeller_table", lambda d, p, n=TWO_BLADES: calls.append((d, p, n)))
+    monkeypatch.setattr(prop_tables, "propeller_table",
+                        lambda d, p, n=TWO_BLADES, g=prop_tables.FIXED_WING_GRID: calls.append((d, p, n, g.name)))
     # Act
     summary = prop_tables.warm_cache()
-    # Assert
-    assert sorted(calls) == [(0.127, 0.1092, 3), (0.254, 0.1778, 2)]
-    assert summary.distinct == 2
+    # Assert: FPV props are tabulated on the FPV grid (FR-26), even at a fixed-wing size and blade count
+    assert sorted(calls) == [(0.127, 0.1092, 3, "fpv"), (0.254, 0.1778, 2, "fixed-wing"), (0.254, 0.1778, 2, "fpv")]
+    assert summary.distinct == 3
     assert summary.failed == ()
 
 
@@ -282,10 +283,10 @@ def test_a_polar_mach_failure_takes_the_capped_path(monkeypatch: pytest.MonkeyPa
     sentinel: PropellerTable = _small_table(THREE_BLADES)
     handed: list[float] = []
 
-    def full_fails(blade: Any, mach_top: float) -> PropellerTable:
+    def full_fails(blade: Any, mach_top: float, grid: Any = None) -> PropellerTable:
         raise PolarMachTopError("section Mach number 0.851 exceeds the polar grid top 0.85")
     monkeypatch.setattr(prop_tables, "_build_to", full_fails)
-    monkeypatch.setattr(prop_tables, "_build_capped", lambda blade, ceiling: handed.append(ceiling) or sentinel)
+    monkeypatch.setattr(prop_tables, "_build_capped", lambda blade, ceiling, grid=None: handed.append(ceiling) or sentinel)
     # Act
     table: PropellerTable = prop_tables._build_table(*FIVE_INCH, THREE_BLADES)
     # Assert
@@ -297,7 +298,7 @@ def test_a_polar_mach_failure_takes_the_capped_path(monkeypatch: pytest.MonkeyPa
                                    PropModelError("section Reynolds number 9e3 is outside the polar grid")])
 def test_a_failure_other_than_the_polar_mach_top_is_reraised_uncapped(
         monkeypatch: pytest.MonkeyPatch, error: PropModelError) -> None:
-    def full_fails(blade: Any, mach_top: float) -> PropellerTable:
+    def full_fails(blade: Any, mach_top: float, grid: Any = None) -> PropellerTable:
         raise error
     monkeypatch.setattr(prop_tables, "_build_to", full_fails)
     monkeypatch.setattr(prop_tables, "_build_capped", lambda *a: pytest.fail("must not cap a non-Mach failure"))
@@ -342,7 +343,7 @@ def test_the_capped_path_steps_down_only_on_the_polar_mach_failure(monkeypatch: 
     other = PropModelError("section Reynolds number 9e3 is outside the polar grid")
     tried: list[float] = []
 
-    def fails(blade: Any, mach_top: float) -> PropellerTable:
+    def fails(blade: Any, mach_top: float, grid: Any = None) -> PropellerTable:
         tried.append(mach_top)
         raise other
     monkeypatch.setattr(prop_tables, "_build_to", fails)

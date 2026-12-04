@@ -108,6 +108,37 @@ GRID_SPEC: Final[str] = hashlib.sha1(repr((
     J_SCAN_MAX, J_TOP_MARGIN, J_EXTEND_FACTOR, MAX_J_EXTENSIONS, REPRESENTATIVE_RE_MIN,
     REPRESENTATIVE_STATION)).encode()).hexdigest()[:SPEC_HASH_LENGTH]
 
+# FPV density axis (ruling FR-26). A quad flies near its take-off site, so the FPV tables' thinnest air is the
+# highest FPV take-off site on the hottest day (src.schemas.requirements: MAX_TAKEOFF_ALTITUDE_M = 5000 m,
+# ISA_OFFSET_MAX_C = +40 C; ISA values from aerosandbox, as `air_properties` gives them), with the same margin as the
+# fixed-wing axis. Equivalent density of that corner is about 0.639; the axis bottom about 0.581, against 0.330 for
+# the fixed-wing axis, so the FPV tables' low-rpm floor (Re75 at the BEMT floor in the thinnest air) is about 0.57x
+# the fixed-wing one. Every other grid constant is shared; the FPV grid has its own hash, so fixed-wing keys and
+# payloads are untouched.
+FPV_SITE_RHO: Final[float] = 0.6365
+FPV_SITE_MU: Final[float] = 1.8253e-5
+FPV_SITE_SPEED_OF_SOUND: Final[float] = 344.69
+FPV_THIN_RHO_EQ: Final[float] = (FPV_SITE_RHO * TABLE_MU / FPV_SITE_MU * FPV_SITE_SPEED_OF_SOUND
+                                 / TABLE_SPEED_OF_SOUND / THIN_AXIS_MARGIN)
+FPV_GRID_SPEC: Final[str] = hashlib.sha1(repr((GRID_SPEC, FPV_THIN_RHO_EQ)).encode()).hexdigest()[:SPEC_HASH_LENGTH]
+
+
+@dataclass(frozen=True)
+class TableGrid:
+    """The bottom of a table family's density axis and the hash that keys its cache files and payloads."""
+    name: str
+    thin_rho_eq: float
+    spec: str
+
+
+FIXED_WING_GRID: Final[TableGrid] = TableGrid("fixed-wing", TABLE_THIN_RHO_EQ, GRID_SPEC)
+FPV_GRID: Final[TableGrid] = TableGrid("fpv", FPV_THIN_RHO_EQ, FPV_GRID_SPEC)
+
+
+def _grid(grid: Optional[TableGrid]) -> TableGrid:
+    """`grid`, or the fixed-wing grid (read at call time) when None."""
+    return FIXED_WING_GRID if grid is None else grid
+
 
 @dataclass(frozen=True)
 class PropellerTable:
@@ -123,6 +154,7 @@ class PropellerTable:
     j_limit: tuple[tuple[float, ...], ...]
     n_blades: int = TWO_BLADES
     ceiling_rule: str | None = None  # CEILING_RULE on a table under the per-table tip-Mach ceiling, else None
+    grid: str = GRID_SPEC  # the TableGrid spec it was built on (FIXED_WING_GRID unless an FPV table)
 
     @cached_property
     def _arrays(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -240,13 +272,13 @@ def _rpm_for_tip_mach(diameter_m: float, tip_mach: float) -> float:
     return tip_mach * TABLE_SPEED_OF_SOUND / (math.pi * diameter_m) * SECONDS_PER_MINUTE
 
 
-def _axes(diameter_m: float, pitch_m: float,
-          mach_top: float = TABLE_MAX_TIP_MACH) -> tuple[np.ndarray, np.ndarray]:
+def _axes(diameter_m: float, pitch_m: float, mach_top: float = TABLE_MAX_TIP_MACH,
+          grid: Optional[TableGrid] = None) -> tuple[np.ndarray, np.ndarray]:
     """(tip Mach nodes, equivalent-density nodes). The lowest Mach is where Re75 at the thinnest density sits just
     above the BEMT floor, so every cell is inside the airfoil polars; density spans thin hot air to a cold day.
     `mach_top` is TABLE_MAX_TIP_MACH except for a table under the per-table ceiling rule."""
     re_low: float = REPRESENTATIVE_RE_MIN * RE_FLOOR_MARGIN
-    rpm_low: float = rpm_for_reynolds75(diameter_m, pitch_m, re_low, TABLE_THIN_RHO_EQ, TABLE_MU)
+    rpm_low: float = rpm_for_reynolds75(diameter_m, pitch_m, re_low, _grid(grid).thin_rho_eq, TABLE_MU)
     rpm_high: float = _rpm_for_tip_mach(diameter_m, mach_top)
     if rpm_high <= rpm_low:
         raise ValueError(f"{diameter_m} m propeller: tip Mach at Re75 {re_low:.3g} already reaches "
@@ -254,7 +286,7 @@ def _axes(diameter_m: float, pitch_m: float,
     mach_low: float = math.pi * diameter_m * rpm_low / SECONDS_PER_MINUTE / TABLE_SPEED_OF_SOUND
     nodes: int = max(2, math.ceil(math.log(mach_top / mach_low) / math.log(MACH_NODE_RATIO)) + 1)
     mach: np.ndarray = np.geomspace(mach_low, mach_top, nodes)  # >= 2 nodes, ends exactly at the limit
-    return mach, np.geomspace(TABLE_THIN_RHO_EQ, TABLE_DENSE_RHO_EQ, N_RHO_NODES)
+    return mach, np.geomspace(_grid(grid).thin_rho_eq, TABLE_DENSE_RHO_EQ, N_RHO_NODES)
 
 
 @dataclass(frozen=True)
@@ -344,15 +376,16 @@ def _probe_rows(n_mach: int, n_re: int) -> np.ndarray:
     return np.array(sorted({m * n_re + k for m in (0, n_mach - 1, n_mach // 2) for k in (0, n_re - 1, n_re // 2)}))
 
 
-def _build_table(diameter_m: float, pitch_m: float, n_blades: int = TWO_BLADES) -> PropellerTable:
+def _build_table(diameter_m: float, pitch_m: float, n_blades: int = TWO_BLADES,
+                 grid: Optional[TableGrid] = None) -> PropellerTable:
     """Run BEMT over the (M, Re75, J) grid; widen the J axis until every row ends at CT <= 0. The generic blade
     keeps its planform at any blade count, so the axes are unchanged; BEMT scales solidity and tip loss with B."""
     blade: BladeGeometry = generic_blade(diameter_m, pitch_m, n_blades)
     try:
-        return _build_to(blade, TABLE_MAX_TIP_MACH)
+        return _build_to(blade, TABLE_MAX_TIP_MACH, grid)
     except PolarMachTopError:
-        ceiling: float = _first_ceiling(blade)
-    return _build_capped(blade, ceiling)
+        ceiling: float = _first_ceiling(blade, grid)
+    return _build_capped(blade, ceiling, grid)
 
 
 def _helical_factor(j: float) -> float:
@@ -360,12 +393,12 @@ def _helical_factor(j: float) -> float:
     return math.sqrt(1.0 + (j / math.pi) ** 2)
 
 
-def _first_ceiling(blade: BladeGeometry) -> float:
+def _first_ceiling(blade: BladeGeometry, grid: Optional[TableGrid] = None) -> float:
     """First-guess tip-Mach ceiling for a table that failed at the polar's top Mach: POLAR_MACH_TOP over the helical
     factor at J0 from the lowest-Mach rows, and at least one step below TABLE_MAX_TIP_MACH (one step down when J0
     cannot be measured there)."""
     one_step: float = TABLE_MAX_TIP_MACH * CEILING_STEP_RATIO
-    mach, densities = _axes(blade.diameter_m, blade.pitch_m)
+    mach, densities = _axes(blade.diameter_m, blade.pitch_m, grid=grid)
     try:
         j_zero: float = _zero_thrust_j(blade, _cells(blade.diameter_m, mach[:1], densities))
     except PropModelError:
@@ -373,11 +406,11 @@ def _first_ceiling(blade: BladeGeometry) -> float:
     return min(one_step, POLAR_MACH_TOP / _helical_factor(j_zero))
 
 
-def _build_capped(blade: BladeGeometry, ceiling: float) -> PropellerTable:
+def _build_capped(blade: BladeGeometry, ceiling: float, grid: Optional[TableGrid] = None) -> PropellerTable:
     """Build under the per-table ceiling, stepping it down until the table closes (see POLAR_MACH_TOP)."""
     for _ in range(MAX_CEILING_STEPS):
         try:
-            table: PropellerTable = _build_to(blade, ceiling)
+            table: PropellerTable = _build_to(blade, ceiling, grid)
         except PolarMachTopError:  # any other failure is not this rule's to absorb
             ceiling *= CEILING_STEP_RATIO
             continue
@@ -408,10 +441,10 @@ def _zero_thrust_j_at_top(table: PropellerTable) -> float:
     return max(crossings)
 
 
-def _build_to(blade: BladeGeometry, mach_top: float) -> PropellerTable:
+def _build_to(blade: BladeGeometry, mach_top: float, grid: Optional[TableGrid] = None) -> PropellerTable:
     """The table up to tip Mach `mach_top`; PropModelError when BEMT fails before zero thrust in some row."""
     diameter_m, pitch_m = blade.diameter_m, blade.pitch_m
-    mach, densities = _axes(diameter_m, pitch_m, mach_top)
+    mach, densities = _axes(diameter_m, pitch_m, mach_top, grid)
     cells: _Cells = _cells(diameter_m, mach, densities)
     probes: np.ndarray = _probe_rows(len(mach), len(densities))
     j_top: float = J_TOP_MARGIN * _zero_thrust_j(blade, _Cells(cells.rpm[probes], cells.rho[probes]))
@@ -421,7 +454,7 @@ def _build_to(blade: BladeGeometry, mach_top: float) -> PropellerTable:
         rows = [_clamp_row(ct[r], cp[r], ok[r], j_axis, _label(diameter_m, pitch_m, cells, r), mach_top[r])
                 for r in range(len(cells.rpm))]
         if all(row[0][-1] <= 0.0 for row in rows):
-            return _assemble(blade, j_axis, mach, densities, rows)
+            return replace(_assemble(blade, j_axis, mach, densities, rows), grid=_grid(grid).spec)
         j_top *= J_EXTEND_FACTOR
     raise PropModelError(f"{diameter_m} x {pitch_m} m propeller: CT still positive at J {j_top:.2f}")
 
@@ -448,16 +481,17 @@ def cache_dir() -> Path:
     return Path(override) if override else REPO_ROOT / ".cache" / "prop_tables"
 
 
-def _cache_path(diameter_m: float, pitch_m: float, n_blades: int = TWO_BLADES) -> Path:
+def _cache_path(diameter_m: float, pitch_m: float, n_blades: int = TWO_BLADES,
+                grid: Optional[TableGrid] = None) -> Path:
     """Two-blade tables keep their original name; any other count adds `_B<n>` before `.json`."""
     blades: str = "" if n_blades == TWO_BLADES else f"_B{n_blades}"
-    name: str = (f"prop_v{PROP_MODEL_VERSION}_{PROP_AIRFOIL}_g{GRID_SPEC}_D{float(diameter_m)!r}_"
+    name: str = (f"prop_v{PROP_MODEL_VERSION}_{PROP_AIRFOIL}_g{_grid(grid).spec}_D{float(diameter_m)!r}_"
                  f"P{float(pitch_m)!r}{blades}.json")
     return cache_dir() / name
 
 
 def _to_payload(table: PropellerTable) -> dict[str, Any]:
-    return {"version": PROP_MODEL_VERSION, "airfoil": PROP_AIRFOIL, "grid": GRID_SPEC,
+    return {"version": PROP_MODEL_VERSION, "airfoil": PROP_AIRFOIL, "grid": table.grid,
             "diameter_m": table.diameter_m, "pitch_m": table.pitch_m, "n_blades": table.n_blades,
             "j": list(table.j),
             "tip_mach": list(table.tip_mach), "rho_eq": list(table.rho_eq),
@@ -480,10 +514,10 @@ def _check_axes(table: PropellerTable) -> None:
 
 
 def _from_payload(payload: dict[str, Any], diameter_m: float, pitch_m: float,
-                  n_blades: int = TWO_BLADES) -> PropellerTable:
+                  n_blades: int = TWO_BLADES, grid: Optional[TableGrid] = None) -> PropellerTable:
     """Validate a loaded payload against this prop and grid; ValueError when stale or malformed. A payload without
     "n_blades" (written before blade counts were tabulated) is a two-blade table."""
-    expected: dict[str, Any] = {"version": PROP_MODEL_VERSION, "airfoil": PROP_AIRFOIL, "grid": GRID_SPEC,
+    expected: dict[str, Any] = {"version": PROP_MODEL_VERSION, "airfoil": PROP_AIRFOIL, "grid": _grid(grid).spec,
                                 "diameter_m": float(diameter_m), "pitch_m": float(pitch_m), "n_blades": n_blades,
                                 "ceiling_rule": _expected_ceiling_rule(payload)}
     defaults: dict[str, Any] = {"n_blades": TWO_BLADES, "ceiling_rule": None}
@@ -494,7 +528,7 @@ def _from_payload(payload: dict[str, Any], diameter_m: float, pitch_m: float,
         float(diameter_m), float(pitch_m), _floats(payload["j"]), _floats(payload["tip_mach"]),
         _floats(payload["rho_eq"]), tuple(tuple(_floats(r) for r in plane) for plane in payload["ct"]),
         tuple(tuple(_floats(r) for r in plane) for plane in payload["cp"]),
-        tuple(_floats(r) for r in payload["j_limit"]), n_blades, expected["ceiling_rule"])
+        tuple(_floats(r) for r in payload["j_limit"]), n_blades, expected["ceiling_rule"], _grid(grid).spec)
     _check_axes(table)
     shape: tuple[int, int, int] = (len(table.tip_mach), len(table.rho_eq), len(table.j))
     grids: tuple[np.ndarray, ...] = (np.asarray(table.ct), np.asarray(table.cp))
@@ -513,12 +547,13 @@ def _expected_ceiling_rule(payload: dict[str, Any]) -> str | None:
     return CEILING_RULE if capped else None
 
 
-def _load(path: Path, diameter_m: float, pitch_m: float, n_blades: int = TWO_BLADES) -> PropellerTable | None:
+def _load(path: Path, diameter_m: float, pitch_m: float, n_blades: int = TWO_BLADES,
+          grid: Optional[TableGrid] = None) -> PropellerTable | None:
     """The cached table, or None (with a logged warning when the file exists but cannot be used)."""
     if not path.is_file():
         return None
     try:
-        return _from_payload(json.loads(path.read_text(encoding="utf-8")), diameter_m, pitch_m, n_blades)
+        return _from_payload(json.loads(path.read_text(encoding="utf-8")), diameter_m, pitch_m, n_blades, grid)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError) as exc:
         logger.warning("Propeller table cache %s unusable (%s); rebuilding", path, exc)
         return None
@@ -545,18 +580,21 @@ def _save(path: Path, table: PropellerTable) -> None:
 
 
 @lru_cache(maxsize=None)
-def propeller_table(diameter_m: float, pitch_m: float, n_blades: int = TWO_BLADES) -> PropellerTable:
-    """The table for this diameter, pitch and blade count: memory, else disk, else built (and written to disk)."""
+def propeller_table(diameter_m: float, pitch_m: float, n_blades: int = TWO_BLADES,
+                    grid: Optional[TableGrid] = None) -> PropellerTable:
+    """The table for this diameter, pitch and blade count on `grid` (fixed-wing unless FPV_GRID): memory, else disk,
+    else built (and written to disk)."""
     if not all(math.isfinite(x) and x > 0.0 for x in (diameter_m, pitch_m)):
         raise ValueError(f"propeller needs finite positive diameter and pitch, got D={diameter_m}, P={pitch_m}")
     if isinstance(n_blades, bool) or not isinstance(n_blades, int) or n_blades < 1:
         raise ValueError(f"propeller needs an integer blade count >= 1, got {n_blades!r}")
-    path: Path = _cache_path(diameter_m, pitch_m, n_blades)
-    table: PropellerTable | None = _load(path, diameter_m, pitch_m, n_blades)
+    path: Path = _cache_path(diameter_m, pitch_m, n_blades, grid)
+    table: PropellerTable | None = _load(path, diameter_m, pitch_m, n_blades, grid)
     if table is None:
         logger.info("[Tool] prop_tables: building the %g x %g m %d-blade propeller table (not in %s, a few "
                     "seconds)", diameter_m, pitch_m, n_blades, path.parent)
-        table = _build_table(float(diameter_m), float(pitch_m), n_blades)
+        table = _build_table(float(diameter_m), float(pitch_m), n_blades) if grid is None \
+            else _build_table(float(diameter_m), float(pitch_m), n_blades, grid)
         _save(path, table)
     return table
 
@@ -579,26 +617,34 @@ def _catalogue_propellers() -> Sequence[Any]:
     return catalog_rows("propellers")
 
 
-def _warm_sizes() -> list[tuple[float, float, int]]:
-    """Distinct (diameter, pitch, blades): the fixed-wing catalogue (all two-blade) and the FPV propellers."""
+WarmSize = tuple[float, float, int, TableGrid]
+
+
+def _warm_sizes() -> list[WarmSize]:
+    """Distinct (diameter, pitch, blades, grid): the fixed-wing catalogue (all two-blade, fixed-wing grid) and the FPV
+    propellers (FPV grid, ruling FR-26)."""
     from src.tools.database.fpv_seed import fpv_rows  # lazy, as above
 
-    fixed: set[tuple[float, float, int]] = {(p.diameter_m, p.pitch_m, TWO_BLADES) for p in _catalogue_propellers()}
-    fpv: set[tuple[float, float, int]] = {(p.diameter_m, p.pitch_m, p.blades) for p in fpv_rows("fpv_propellers")}
-    return sorted(fixed | fpv)
+    fixed: set[WarmSize] = {(p.diameter_m, p.pitch_m, TWO_BLADES, FIXED_WING_GRID) for p in _catalogue_propellers()}
+    fpv: set[WarmSize] = {(p.diameter_m, p.pitch_m, p.blades, FPV_GRID) for p in fpv_rows("fpv_propellers")}
+    return sorted(fixed | fpv, key=lambda size: (size[3].name, *size[:3]))
 
 
 def warm_cache() -> WarmSummary:
     """Build (or load) the table of every distinct catalogue propeller, so a first sizing run starts warm."""
     start: float = time.perf_counter()
-    sizes: list[tuple[float, float, int]] = _warm_sizes()
+    sizes: list[WarmSize] = _warm_sizes()
     failed: list[str] = []
-    for diameter_m, pitch_m, n_blades in sizes:
+    for diameter_m, pitch_m, n_blades, grid in sizes:
         try:
-            propeller_table(diameter_m, pitch_m, n_blades)
+            if grid is FIXED_WING_GRID:
+                propeller_table(diameter_m, pitch_m, n_blades)
+            else:
+                propeller_table(diameter_m, pitch_m, n_blades, grid)
         except (PropModelError, ValueError) as exc:
             blades: str = "" if n_blades == TWO_BLADES else f" {n_blades}-blade"
-            failed.append(f"{diameter_m:g}x{pitch_m:g} m{blades}: {exc}")
+            where: str = "" if grid == FIXED_WING_GRID else f" ({grid.name} grid)"
+            failed.append(f"{diameter_m:g}x{pitch_m:g} m{blades}{where}: {exc}")
     return WarmSummary(len(sizes), tuple(failed), time.perf_counter() - start)
 
 

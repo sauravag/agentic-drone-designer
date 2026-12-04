@@ -13,7 +13,7 @@ from typing import Final, Optional
 from src.schemas.fpv_components import FpvMotor, FpvPropeller
 from src.schemas.propulsion import OperatingPoint
 from src.tools.database.catalog_variants import ESC_EFFICIENCY_SMALL
-from src.tools.propulsion.prop_tables import PropellerTable, equivalent_density, propeller_table
+from src.tools.propulsion.prop_tables import FPV_GRID, PropellerTable, equivalent_density, propeller_table
 from src.tools.propulsion.propulsor import Propulsor, rpm_window
 from src.tools.sizing.aero_model import air_properties, speed_of_sound_ms
 
@@ -53,8 +53,8 @@ SEA_LEVEL_SITE: Final[FpvSite] = fpv_site(0.0, 0.0)
 
 
 def fpv_table(propeller: FpvPropeller) -> PropellerTable:
-    """The cached BEMT table for the propeller's diameter, pitch and blade count."""
-    return propeller_table(propeller.diameter_m, propeller.pitch_m, propeller.blades)
+    """The cached BEMT table for the propeller's diameter, pitch and blade count, on the FPV density axis (FR-26)."""
+    return propeller_table(propeller.diameter_m, propeller.pitch_m, propeller.blades, FPV_GRID)
 
 
 def fpv_propulsor(motor: FpvMotor, propeller: FpvPropeller, bus_voltage_v: float) -> Propulsor:
@@ -105,3 +105,34 @@ def static_point(propulsor: Propulsor, thrust_n: float, site: FpvSite) -> Operat
     if point is None:
         raise OutsideTableError(NO_POINT, f"no static operating point for {thrust_n:.4g} N on this drive")
     return point
+
+
+@dataclass(frozen=True)
+class FpvDrive:
+    """A propulsor plus the throttle mapping: the motor sees `throttle ** throttle_exponent` x the bus voltage (an
+    exponent of 1 is the linear PWM assumption; a calibrated drive carries a fitted one, ruling FR-25)."""
+
+    propulsor: Propulsor
+    throttle_exponent: float = 1.0
+
+    def __post_init__(self) -> None:
+        if not self.throttle_exponent > 0.0:
+            raise ValueError(f"throttle_exponent must be positive, got {self.throttle_exponent!r}")
+
+    def voltage_fraction(self, throttle: float) -> float:
+        """The fraction of the bus voltage the motor sees at `throttle`."""
+        return throttle ** self.throttle_exponent
+
+    def throttle_for(self, voltage_fraction: float) -> float:
+        """The throttle at which the motor sees `voltage_fraction` x the bus voltage (inverse of voltage_fraction)."""
+        return voltage_fraction ** (1.0 / self.throttle_exponent)
+
+
+def drive_thrust_n(drive: FpvDrive, throttle: float, site: FpvSite) -> float:
+    """Static thrust (N) at `throttle` through the drive's throttle mapping; OutsideTableError off the table."""
+    return static_thrust_n(drive.propulsor, drive.voltage_fraction(throttle), site)
+
+
+def drive_point(drive: FpvDrive, thrust_n: float, site: FpvSite) -> OperatingPoint:
+    """The static operating point of the drive making `thrust_n`; OutsideTableError off the table."""
+    return static_point(drive.propulsor, thrust_n, site)
