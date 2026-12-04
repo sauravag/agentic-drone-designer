@@ -1,5 +1,6 @@
 """R23: kit-aware pod diameter, sliders seated low, crutch slots on steep tail cones, crutch split through openings."""
 
+import dataclasses
 import math
 
 import build123d as bd
@@ -23,7 +24,7 @@ from src.tools.fabrication.kit_pod import (
 )
 from src.tools.fabrication.rib_outline import rect_face
 from src.tools.fabrication.wing_box_bosses import BOSS_LABELS
-from src.tools.fabrication.tubes import MIN_WEB_M, NO_PLATE_LOADS, plate_loads, size_overwrap
+from src.tools.fabrication.tubes import MIN_WEB_M, NO_PLATE_LOADS, PinPlan, plate_loads, size_overwrap
 
 SETTINGS = DEFAULT_FABRICATION
 COVER_M = SETTINGS.fuselage_cover_thickness_m
@@ -40,7 +41,8 @@ def _layout(kit_designs, case: str, diameter_m: float, station: float = DEFAULT_
 
 def _floor(kit_designs, case: str, diameter_m: float, station: float = DEFAULT_WING_STATION) -> float:
     layout = _layout(kit_designs, case, diameter_m, station)
-    plan = kit_spar_plan(kit_designs[case][0], layout, load_airfoil(layout.airfoil), SETTINGS)
+    # Task 7: as `kit_pod` asks (a pin no station takes sits at its best station; g2's kit refuses it at WR-01)
+    plan = kit_spar_plan(kit_designs[case][0], layout, load_airfoil(layout.airfoil), SETTINGS, strict_pin=False)
     return wing_box_floor_m(layout, plan, SETTINGS, plate_loads(kit_designs[case][0], SETTINGS))
 
 
@@ -144,7 +146,10 @@ def test_seat_low_never_raises_a_part_that_cannot_drop():
 # ---------------------------------------------------------------------------------- crutch slots ---
 def test_crutch_slots_survive_a_steep_tail_cone(kit_designs):
     layout = _layout(kit_designs, "g2", STEEP_CONE_DIAMETER_M)
-    plan = kit_spar_plan(kit_designs["g2"][0], layout, load_airfoil(layout.airfoil), SETTINGS)
+    plan = kit_spar_plan(kit_designs["g2"][0], layout, load_airfoil(layout.airfoil), SETTINGS, strict_pin=False)
+    # Task 7: g2's own pin is refused at WR-01 (its best station sits on the socket); the crutch does not depend on it,
+    # so the plates here carry a light 3 mm pin at 70 % chord
+    plan = dataclasses.replace(plan, pin=PinPlan(rod_m=0.003, load_n=0.0, plate_boss=False, root_boss=False))
     crutch = next(p for p in fuselage_parts(layout, plan, (), SETTINGS, loads=NO_PLATE_LOADS) if p.label == "C-1")
     x0 = crutch.location.position.X
     for wire in crutch.outline.inner_wires():  # every tab slot keeps MIN_WEB_M to the edge at its aft face

@@ -24,7 +24,7 @@ from src.tools.fabrication.fuselage_parts import (
 from src.tools.fabrication.rib_outline import rect_face
 from src.tools.fabrication.skin import min_skin_radius_m, profile_corners
 from src.tools.fabrication.tubes import MIN_WEB_M, NO_PLATE_LOADS, boom_tube
-from src.tools.fabrication.wing_parts import PIN_CHORD_FRACTION
+from src.tools.fabrication.wing_retention import BOLT_CHORD_FRACTION
 from tests.cad_helpers import _test_battery, hole_centre, hole_diameters, part_solid, real_components, ribs_by_label
 
 TOL_M = 1e-6
@@ -55,6 +55,20 @@ def _fuselage(inputs, components=None):
 @pytest.fixture(scope="module")
 def fuselage(g1_kit_inputs):
     return _fuselage(g1_kit_inputs)
+
+
+def _pin_former_x(layout, spar) -> float:
+    """Task 7 (K-41): the plates end 10 mm aft of the pin or the wing bolt at the root, whichever is aft (g1's pin, at
+    40 % chord, sits ahead of the bolt)."""
+    fraction = max(spar.pin.chord_fraction, BOLT_CHORD_FRACTION)
+    return layout.wing.x_le_root_m + fraction * layout.wing.root_chord_m + 0.010
+
+
+def _bolt_and_pin(holes: list, spar) -> tuple:
+    """(bolt, pin) of a plate's (socket, ..., ...) holes fore to aft: the pin is aft of the bolt unless K-41 moved it
+    ahead (Task 7)."""
+    _, second, third = holes
+    return (second, third) if spar.pin.chord_fraction > BOLT_CHORD_FRACTION else (third, second)
 
 
 def _formers(parts) -> list[KitPart]:
@@ -89,7 +103,7 @@ def test_former_stations_follow_the_pitch_and_clear_the_socket(g1_kit_inputs):
     layout, _, spar, settings = g1_kit_inputs
     stations = former_stations(layout, spar, settings)
     fore, aft = _socket_band(layout, spar)
-    pin = layout.wing.x_le_root_m + PIN_CHORD_FRACTION * layout.wing.root_chord_m + 0.010
+    pin = _pin_former_x(layout, spar)
     assert stations[0] == pytest.approx(FIRST_FORMER_FRACTION * layout.fuselage_length_m)
     assert stations[-1] <= TAIL_BOOM_START_FRACTION * layout.fuselage_length_m + 1e-12
     assert FORMER_PITCH_M == 0.12 and STATION_MERGE_M == 0.020
@@ -150,7 +164,8 @@ def test_wing_mount_plates_carry_socket_bolt_and_pin_holes(g1_kit_inputs, fusela
     layout, _, spar, settings = g1_kit_inputs
     for label in ("WM-L", "WM-R"):
         plate = ribs_by_label(fuselage)[label]
-        socket_d, _, pin_d = hole_diameters(plate.outline)  # fore to aft: socket, wing bolt (R36), pin
+        socket_d, *others = hole_diameters(plate.outline)  # fore to aft: socket, then the wing bolt (R36) and the pin
+        _, pin_d = _bolt_and_pin([socket_d, *others], spar)
         # OD + clearance, plus a small allowance for the rod crossing the plate at the dihedral / sweep angle
         nominal_socket = spar.socket.od_m + settings.fit_clearance_m
         nominal_pin = spar.pin.rod_m + settings.fit_clearance_m
@@ -163,21 +178,24 @@ def test_wing_mount_plates_carry_socket_bolt_and_pin_holes(g1_kit_inputs, fusela
     assert (left.min.Y, left.max.Y) == pytest.approx((-right.max.Y, -right.min.Y), abs=1e-9)
 
 
-@pytest.mark.parametrize("inputs", ["g1_kit_inputs", "g2_kit_inputs"])
+# Task 7: saved g1_hand replaces saved g2, whose kit refuses at WR-01 (its pin sits on its socket at 20 % chord)
+@pytest.mark.parametrize("inputs", ["g1_kit_inputs", "g1_hand_kit_inputs"])
 def test_side_plate_holes_follow_the_dihedral_spar_axis(inputs, request):
     """R14: each socket tube is coaxial with its own wing's spar, so the holes sit on that axis at the plate's y."""
     kit_inputs = request.getfixturevalue(inputs)
-    layout, settings = kit_inputs[0], kit_inputs[3]
+    layout, spar, settings = kit_inputs[0], kit_inputs[2], kit_inputs[3]
     wing = layout.wing
     for plate in (p for p in _fuselage(kit_inputs) if p.label in ("WM-R", "WM-L")):
         y = _mid_y(plate, settings)
-        socket, _, pin = _plate_holes(plate)  # the R36 wing bolt sits between them
+        holes = _plate_holes(plate)
+        socket, (_, pin) = holes[0], _bolt_and_pin(holes, spar)
         assert (socket.X, socket.Z) == pytest.approx(socket_axis_m(layout, y), abs=1e-9), plate.label
-        assert (pin.X, pin.Z) == pytest.approx(socket_axis_m(layout, y, PIN_CHORD_FRACTION), abs=1e-9), plate.label
+        assert (pin.X, pin.Z) == pytest.approx(socket_axis_m(layout, y, spar.pin.chord_fraction), abs=1e-9), plate.label
         assert socket.Z > wing.z_root_m + abs(y) * math.tan(math.radians(wing.dihedral_deg)) - 1e-12
 
 
-@pytest.mark.parametrize("inputs", ["g1_kit_inputs", "g2_kit_inputs"])
+# Task 7: saved g1_hand replaces saved g2, whose kit refuses at WR-01 (its pin sits on its socket at 20 % chord)
+@pytest.mark.parametrize("inputs", ["g1_kit_inputs", "g1_hand_kit_inputs"])
 def test_wing_mount_plates_stay_inside_the_covering(inputs, request):
     """D14: the plate's outer top corner stays inside the covering over its whole length, profile corners included
     (where the piecewise-linear skin is narrowest), not only at its end stations."""
@@ -197,7 +215,7 @@ def test_wing_box_plates_hang_between_two_formers_above_the_axis(g1_kit_inputs, 
     layout, _, spar, settings = g1_kit_inputs
     stations = former_stations(layout, spar, settings)
     fore = _socket_band(layout, spar)[0]
-    pin = layout.wing.x_le_root_m + PIN_CHORD_FRACTION * layout.wing.root_chord_m + 0.010
+    pin = _pin_former_x(layout, spar)
     t = settings.sheet_for("former").thickness_m
     by = ribs_by_label(fuselage)
     for label in ("WM-L", "WM-R"):
@@ -214,7 +232,8 @@ def test_wing_box_plates_hang_between_two_formers_above_the_axis(g1_kit_inputs, 
         assert len(slots) == 2 and all(b.size.X == pytest.approx(0.003, abs=1e-9) for b in slots)
 
 
-@pytest.mark.parametrize("inputs", ["g1_kit_inputs", "g2_kit_inputs"])
+# Task 7: saved g1_hand replaces saved g2, whose kit refuses at WR-01 (its pin sits on its socket at 20 % chord)
+@pytest.mark.parametrize("inputs", ["g1_kit_inputs", "g1_hand_kit_inputs"])
 def test_battery_on_the_axis_passes_under_the_wing_box(inputs, request):
     kit_inputs = request.getfixturevalue(inputs)
     layout, _, spar, settings = kit_inputs
@@ -285,7 +304,8 @@ def test_boom_mounts_closer_than_30mm_are_unavailable(g1_kit_inputs):
         fuselage_parts(dataclasses.replace(layout, tail_booms=(late,)), spar, (), settings, loads=NO_PLATE_LOADS)
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+# Task 7: saved g1_hand replaces saved g2, whose kit refuses at WR-01 (its pin sits on its socket at 20 % chord)
+@pytest.mark.parametrize("case", ["g1", "g1_hand"])
 def test_real_components_never_intersect_a_fuselage_part(case, kit_designs, request):
     """R15: every component gets an opening or notch in each part it crosses, external ones included."""
     kit_inputs = request.getfixturevalue(f"{case}_kit_inputs")
@@ -319,14 +339,17 @@ def test_colliding_mandatory_stations_are_unavailable(g1_kit_inputs):
         former_stations(dataclasses.replace(layout, wing=wing), spar, settings)
 
 
-def test_component_crossing_a_wing_box_plate_gets_an_opening(g1_kit_inputs):
-    layout, _, spar, settings = g1_kit_inputs
-    plate = ribs_by_label(_fuselage(g1_kit_inputs, components=()))["WM-R"]
+def test_component_crossing_a_wing_box_plate_gets_an_opening(g1_hand_kit_inputs):
+    # Task 7: on saved g1_hand, whose pin stays at 70 % chord, well aft of the bolt; g1's pin (40 %, K-41) sits too close
+    # ahead of the bolt for an opening between them that keeps the pin hole's 2.5 d edge distance.
+    layout, _, spar, settings = g1_hand_kit_inputs
+    assert spar.pin.chord_fraction > BOLT_CHORD_FRACTION
+    plate = ribs_by_label(_fuselage(g1_hand_kit_inputs, components=()))["WM-R"]
     box = part_solid(plate, settings).bounding_box()
     _, bolt, pin = _plate_holes(plate)
     x_mid, z_mid = 0.5 * (bolt.X + pin.X), 0.5 * (box.min.Z + box.max.Z)
     lead = PlacedComponent("servo_lead", "box", 0.01, (0.01, 0.02, 0.004), (x_mid, 0.5 * (box.min.Y + box.max.Y), z_mid))
-    parts = _fuselage(g1_kit_inputs, components=(lead,))
+    parts = _fuselage(g1_hand_kit_inputs, components=(lead,))
     cut = ribs_by_label(parts)["WM-R"]
     assert len(cut.outline.inner_wires()) == 4  # socket, wing bolt, pin and the opening
     assert _common_volume(part_solid(cut, settings), lead.solid()) < 1e-12
@@ -382,14 +405,16 @@ def _rod(start: bd.Vector, end: bd.Vector, diameter_m: float) -> bd.Solid:
 
 
 def _pin_rods(layout, spar, parts, settings) -> list[tuple[str, bd.Solid]]:
-    """The anti-rotation pins on each wing's 70 % chord line, from the plate's inner face to the skin joint."""
+    """The anti-rotation pins on each wing's pin line (its chosen station, Task 7), from the plate's inner face to
+    the skin joint."""
     rods = []
     for plate in (p for p in parts if p.label in ("WM-R", "WM-L")):
         box = part_solid(plate, settings).bounding_box()
         side = 1.0 if plate.label == "WM-R" else -1.0
         inner = min(abs(box.min.Y), abs(box.max.Y))
-        ends = [bd.Vector(socket_axis_m(layout, y, PIN_CHORD_FRACTION)[0], side * y,
-                          socket_axis_m(layout, y, PIN_CHORD_FRACTION)[1]) for y in (inner, spar.joint_y_m)]
+        station = spar.pin.chord_fraction
+        ends = [bd.Vector(socket_axis_m(layout, y, station)[0], side * y,
+                          socket_axis_m(layout, y, station)[1]) for y in (inner, spar.joint_y_m)]
         rods.append((f"pin {plate.label}", _rod(*ends, spar.pin.rod_m)))
     return rods
 
@@ -400,12 +425,13 @@ def _boom_solid(layout, settings) -> tuple[str, bd.Solid]:
     return "tail boom", _rod(bd.Vector(boom.x_start_m, boom.y_m, boom.z_m), bd.Vector(boom.x_end_m, boom.y_m, boom.z_m), od)
 
 
-@pytest.mark.parametrize("inputs", ["g1_kit_inputs", "g2_kit_inputs"])
+# Task 7: saved g1_hand replaces saved g2, whose kit refuses at WR-01 (its pin sits on its socket at 20 % chord)
+@pytest.mark.parametrize("inputs", ["g1_kit_inputs", "g1_hand_kit_inputs"])
 def test_no_two_fuselage_parts_or_the_socket_intersect(inputs, request, kit_designs):
     """With the real payload, motor and a battery: forked crutch, split formers and moved firewall included."""
     kit_inputs = request.getfixturevalue(inputs)
     layout, _, spar, settings = kit_inputs
-    parts = _fuselage(kit_inputs, components=real_components(kit_designs, inputs.split("_")[0], layout))
+    parts = _fuselage(kit_inputs, components=real_components(kit_designs, inputs.removesuffix("_kit_inputs"), layout))
     extras = _socket_tubes(layout, spar) + _pin_rods(layout, spar, parts, settings) + [_boom_solid(layout, settings)]
     _assert_no_intersections([(p.label, part_solid(p, settings)) for p in parts] + extras)
     for part in parts:

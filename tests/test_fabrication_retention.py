@@ -14,8 +14,8 @@ from src.tools.fabrication.kit_export import build_sheet_text, ply_solids
 from src.tools.fabrication.kit_mass import kit_mass_items
 from src.tools.fabrication.nesting import nest
 from src.tools.fabrication.rib_outline import Hole, circle_face
-from src.tools.fabrication.tubes import MIN_WEB_M
-from src.tools.fabrication.wing_parts import PIN_CHORD_FRACTION, socket_axis_m
+from src.tools.fabrication.tubes import MIN_WEB_M, PIN_CHORD_FRACTION  # the pin's first station (Task 7)
+from src.tools.fabrication.wing_parts import socket_axis_m
 from src.tools.fabrication.wing_retention import (
     BOLT_CHORD_FRACTION,
     BOLT_HEAD_STACK_M,
@@ -37,13 +37,15 @@ from tests.test_fabrication_kit import _build
 
 S = DEFAULT_FABRICATION
 WEB_TOL_M = 1e-7
-CASES = ("g1", "g2")
+# Task 7: saved g2's kit refuses at WR-01 (tests/test_fabrication_kit.py pins the reason); saved g1_hand (a larger
+# chord, the pin at 70 %, the bolt ahead of it) is the second built kit, g1 (the pin at 40 %, ahead of the bolt) the first.
+CASES = ("g1", "g1_hand")
 
 
 @pytest.fixture(scope="module")
-def kits(kit_designs, g1_kit_inputs, g2_kit_inputs):
+def kits(kit_designs, g1_kit_inputs, g1_hand_kit_inputs):
     return {"g1": (_build(kit_designs, g1_kit_inputs, "g1"), g1_kit_inputs),
-            "g2": (_build(kit_designs, g2_kit_inputs, "g2"), g2_kit_inputs)}
+            "g1_hand": (_build(kit_designs, g1_hand_kit_inputs, "g1_hand"), g1_hand_kit_inputs)}
 
 
 def _round_holes(face: bd.Face) -> list[bd.Wire]:
@@ -114,16 +116,19 @@ def test_root_doublers_carry_the_bolt_hole_on_the_bolt_line(case, kits):
 
 @pytest.mark.parametrize("case", CASES)
 def test_wing_box_plates_carry_socket_bolt_and_pin_holes_with_their_webs(case, kits):
-    kit, (layout, _, _, _) = kits[case]
+    kit, (layout, _, spar, _) = kits[case]
     by = ribs_by_label(kit.parts)
+    # Task 7 (K-41): the pin may sit ahead of the bolt (g1: 40 % chord), so the bolt is the 2nd or 3rd hole fore to aft
+    bolt_index = 1 if spar.pin.chord_fraction > BOLT_CHORD_FRACTION else 2
     for label in ("WM-R", "WM-L"):
         plate = by[label]
         centres = sorted(((plate.location * bd.Location(tuple(hole_centre(w)))).position
                           for w in _round_holes(plate.outline)), key=lambda v: v.X)
-        assert len(centres) == 3, label  # socket, bolt, pin (fore to aft)
+        assert len(centres) == 3, label  # socket, then the bolt and the pin in their chord order
         box = part_solid(plate, S).bounding_box()
         y = 0.5 * (box.min.Y + box.max.Y)
-        assert (centres[1].X, centres[1].Z) == pytest.approx(socket_axis_m(layout, y, BOLT_CHORD_FRACTION), abs=1e-9)
+        bolt = centres[bolt_index]
+        assert (bolt.X, bolt.Z) == pytest.approx(socket_axis_m(layout, y, BOLT_CHORD_FRACTION), abs=1e-9)
         _assert_every_hole_keeps_its_web(plate.outline, label)
 
 

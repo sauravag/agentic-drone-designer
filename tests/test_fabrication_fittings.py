@@ -29,7 +29,7 @@ from src.tools.fabrication.fittings import (
 from src.tools.fabrication.fuselage_parts import firewall_station, fuselage_parts
 from src.tools.fabrication.kit import KitPart, KitUnavailable
 from src.tools.fabrication.rib_outline import Hole, circle_face, rect_face
-from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, NO_PLATE_LOADS, boom_tube
+from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, NO_PLATE_LOADS, PinPlan, boom_tube
 from src.tools.fabrication.build_kit import stiffened_spar_plan
 from src.tools.fabrication.wing_parts import (MIN_RIB_SPACING_M, RIB_CLAMP_MARGIN_M, RibKeepOut, _servo_bay_y,
                                               clear_rib_stations, panel_rib_stations, socket_axis_m,
@@ -145,7 +145,8 @@ def test_part_with_no_clear_joint_is_unavailable():
         split_to_bed(_plate(1.4, 0.12, holes), DEFAULT_FABRICATION)
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+# Task 7: saved g1_hand replaces saved g2, whose kit refuses at WR-01 (its pin sits on its socket at 20 % chord)
+@pytest.mark.parametrize("case", ["g1", "g1_hand"])
 def test_split_crutch_stays_clear_of_every_fuselage_part(case, kit_designs, request):
     """Both crutches exceed the 590 mm usable bed; g1's joint is hemmed in by the battery opening and a former slot,
     so its doubler gets the shorter lap."""
@@ -217,7 +218,8 @@ def test_one_tray_per_internal_component_directly_under_it(g1_kit_inputs, kit_de
         assert box.max.Y - box.min.Y <= ly + COMPONENT_GAP_M + 1e-9
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+# Task 7: saved g1_hand replaces saved g2, whose kit refuses at WR-01 (its pin sits on its socket at 20 % chord)
+@pytest.mark.parametrize("case", ["g1", "g1_hand"])
 def test_trays_intersect_no_fuselage_part_tube_or_component(case, kit_designs, request):
     layout, _, spar, settings = request.getfixturevalue(f"{case}_kit_inputs")
     placed = (*real_components(kit_designs, case, layout), _avionics(layout))
@@ -371,11 +373,17 @@ def _tube_solid(tube):
     return _rod(start, start + bd.Vector(*tube.axis) * tube.length_m, tube.tube.od_m)
 
 
+# Task 7: g2's own pin is refused at its root doubler (WR-01); the boom clamps sit by the outboard ribs, so the ribs
+# here carry a light 3 mm pin at 70 % chord, which the root doubler takes.
+LIGHT_PIN = PinPlan(rod_m=0.003, load_n=0.0, plate_boss=False, root_boss=False)
+
+
 def test_boom_assembly_intersects_nothing(g2_kit_inputs, g2_booms, kit_designs):
     layout, airfoil, spar, settings = g2_kit_inputs
     parts, tubes = g2_booms
     y_boom = abs(layout.vtol_booms[0].y_m)
-    solids = [(p.label, part_solid(p, settings)) for p in (*parts, *wing_ribs(layout, airfoil, spar, settings))]
+    ribs = wing_ribs(layout, airfoil, dataclasses.replace(spar, pin=LIGHT_PIN), settings)
+    solids = [(p.label, part_solid(p, settings)) for p in (*parts, *ribs)]
     solids += [(t.label, _tube_solid(t)) for t in tubes if t.role == "lift_boom"]
     solids += [(f"spar{side:+.0f}", _spar_rod(layout, spar, side, y_boom)) for side in (1.0, -1.0)]
     solids += [(c.name, c.solid()) for c in _lift_motors(kit_designs, layout)]
@@ -533,7 +541,7 @@ def test_lift_boom_inside_a_nominal_rib_clamp_zone_still_builds(g2_kit_inputs, k
     layout, airfoil, spar, settings = g2_kit_inputs
     sizing, thrust = kit_designs["g2"][0], _thrust(kit_designs)
     shifted = _boom_beside_rib(layout, spar, offset_m=0.005)
-    spar_shifted = stiffened_spar_plan(sizing, shifted, airfoil, settings)
+    spar_shifted = stiffened_spar_plan(sizing, shifted, airfoil, settings, strict_pin=False)  # Task 7: pin not checked
     parts, tubes = boom_parts(shifted, spar_shifted, settings, _lift_motors(kit_designs, shifted), lift_thrust_n=thrust)
     assert {p.label for p in parts} >= set(CLAMP_LABELS[::2])
     nominal = panel_rib_stations(spar_shifted.joint_y_m, shifted.wing.semi_span_m)
@@ -544,7 +552,7 @@ def test_lift_boom_inside_a_nominal_rib_clamp_zone_still_builds(g2_kit_inputs, k
     y_boom = abs(shifted.vtol_booms[0].y_m)
     for y in stations[1:]:  # BC-R1 margin: hole half-width + web + rib gap + half a rib, from every rib centre
         assert abs(y - y_boom) >= (od + settings.fit_clearance_m) / 2 + MIN_WEB_M + 1.5 * t_rib - 1e-12
-    ribs = wing_ribs(shifted, airfoil, spar_shifted, settings)
+    ribs = wing_ribs(shifted, airfoil, dataclasses.replace(spar_shifted, pin=LIGHT_PIN), settings)  # Task 7: as above
     by = ribs_by_label(ribs)  # the rib parts sit at the moved stations (same slab offset as their neighbour)
     gap = by["WR-03"].location.position.Y - by["WR-02"].location.position.Y
     assert gap == pytest.approx(stations[2] - stations[1], abs=1e-9)

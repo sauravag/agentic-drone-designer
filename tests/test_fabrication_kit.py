@@ -31,7 +31,8 @@ from src.tools.fabrication.kit import (
 from src.tools.fabrication.kit_export import build_sheet_text
 from src.tools.fabrication.kit_mass import kit_mass_items, kit_mass_kg, residual_gear_item, tube_item
 from src.tools.fabrication.tubes import SparPlan, SparSegment
-from src.tools.fabrication.wing_parts import PIN_CHORD_FRACTION, panel_rib_stations, spar_depth_at, spar_member_at
+from src.tools.fabrication.boom_parts import boom_parts
+from src.tools.fabrication.wing_parts import panel_rib_stations, spar_depth_at, spar_member_at
 from src.tools.fabrication.wing_stiffness import dbox_material_m2, dbox_web_x_m
 from src.tools.gear import GEAR_FRACTION, GearGeometry
 from tests.sizing_helpers import sizing_output_gear
@@ -62,8 +63,29 @@ def g1_kit(kit_designs, g1_kit_inputs):
 
 
 @pytest.fixture(scope="module")
-def g2_kit(kit_designs, g2_kit_inputs):
-    return _build(kit_designs, g2_kit_inputs, "g2")
+def g1_hand_kit(kit_designs, g1_hand_kit_inputs):
+    """Saved g1_hand: a built kit with the D-box (Task 7: the D-box kit tests moved here from g2)."""
+    return _build(kit_designs, g1_hand_kit_inputs, "g1_hand")
+
+
+# Task 7: saved g2's kit refuses at WR-01 (`test_saved_g2_kit_refuses_at_its_root_doubler`); g1 keeps this covered.
+KIT_CASES: list[str] = ["g1"]
+# Task 7 (K-40..K-42): saved g2 (19.4 kg quadplane) carries its root torque on a pin no station takes: the only borne
+# station, 20 % chord, sits on its 28 mm spar.
+G2_PIN_REFUSAL = ("WR-01: no anti-rotation pin station from 70 % to 20 % chord passes; the best, 20 % chord, gives e/d "
+                  "0.66 (WR-01: anti-rotation pin hole edge distance 5.5 mm < 20.9 mm (e/d 0.66 < 2.5, ANC-18 2.9050))")
+# Task 7 (K-41/K-42): saved g2_vtail's pin load at the longest arm to the wing bolt overloads every stock rod.
+G2_VTAIL_PIN_REFUSAL = ("WR-01: no anti-rotation pin station from 70 % to 20 % chord bears its load (at the longest arm, "
+                        "20 % chord: anti-rotation pin: 490 N from the spar's root torque overloads even a 8 mm rod with "
+                        "boss doublers)")
+
+
+def test_saved_g2_kit_refuses_at_its_root_doubler(kit_designs, g2_kit_inputs):
+    """Task 7 (replaces the g2 kit fixture): the quadplane's kit is refused, naming the root doubler, its best e/d and
+    station."""
+    with pytest.raises(KitUnavailable) as err:
+        _build(kit_designs, g2_kit_inputs, "g2")
+    assert str(err.value) == G2_PIN_REFUSAL
 
 
 def _items(kit) -> dict[str, mp.MassItem]:
@@ -92,7 +114,7 @@ def _mitre_name(label: str) -> str:
     return f"socket {label}" if label in MITRE_LABELS else label
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+@pytest.mark.parametrize("case", KIT_CASES)
 def test_every_reference_design_in_group_1_2_gets_a_kit(case, request):
     """g1 (4.1 kg fixed wing) and g2 (19.4 kg quadplane) with real components: nothing intersects but the
     centreline mitre of the sockets and the spar roots inside them (R14)."""
@@ -109,7 +131,7 @@ def test_only_the_centreline_mitre_is_exempt():
     assert set(MITRE_LABELS) == {"SK-R", "SK-L", "SP-R1", "SP-L1"}
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+@pytest.mark.parametrize("case", KIT_CASES)
 def test_same_side_socket_and_spar_root_do_not_intersect(case, request):
     kit = request.getfixturevalue(f"{case}_kit")
     by = {t.label: t for t in kit.tubes}
@@ -119,17 +141,19 @@ def test_same_side_socket_and_spar_root_do_not_intersect(case, request):
         assert sum(p.volume for p in pieces) < 1e-12
 
 
-def test_every_part_fits_the_bed(g1_kit, g2_kit):
-    for kit in (g1_kit, g2_kit):
+def test_every_part_fits_the_bed(g1_kit, g1_hand_kit):
+    # Task 7: saved g2's kit refuses at WR-01 (`test_saved_g2_kit_refuses_at_its_root_doubler`); g1 keeps this covered; g1_hand's D-box kit replaces it
+    for kit in (g1_kit, g1_hand_kit):
         for part in kit.parts:
             size = part.outline.bounding_box().size
             long, short = max(size.X, size.Y), min(size.X, size.Y)
             assert long <= USABLE_LONG_M + 1e-9 and short <= USABLE_SHORT_M + 1e-9, part.label
 
 
-def test_joins_describe_every_split(g2_kit):
-    assert g2_kit.joins == join_notes(g2_kit.parts)
-    assert len({p.label for p in g2_kit.parts}) == len(g2_kit.parts)
+def test_joins_describe_every_split(g1_kit):
+    # Task 7: saved g2's kit refuses at WR-01 (`test_saved_g2_kit_refuses_at_its_root_doubler`); g1 keeps this covered (it splits a part too)
+    assert g1_kit.joins and g1_kit.joins == join_notes(g1_kit.parts)
+    assert len({p.label for p in g1_kit.parts}) == len(g1_kit.parts)
 
 
 def test_kit_is_deterministic(kit_designs, g1_kit_inputs, g1_kit):
@@ -152,7 +176,7 @@ def _tube_end(tube: TubePart):
     return np.array(tube.start_m) + tube.length_m * np.array(tube.axis)
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+@pytest.mark.parametrize("case", KIT_CASES)
 def test_spar_members_telescope_with_bonded_overlaps(case, request):
     """R18: each inner member reaches min_insertion_diameters x its OD into its outer member; the root runs
     from the centreline (inside the socket) to the first step."""
@@ -174,7 +198,7 @@ def test_spar_members_telescope_with_bonded_overlaps(case, request):
             previous_end = end
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+@pytest.mark.parametrize("case", KIT_CASES)
 def test_sockets_run_from_the_centreline_to_the_skin_joint(case, request):
     kit = request.getfixturevalue(f"{case}_kit")
     layout, _, spar, _ = request.getfixturevalue(f"{case}_kit_inputs")
@@ -196,20 +220,24 @@ def test_pins_run_from_the_plate_to_past_the_root_doubler(g1_kit, g1_kit_inputs)
     outer = spar.joint_y_m + t_doubler + PIN_REACH_M
     for side, name in ((1.0, "R"), (-1.0, "L")):
         pin = by[f"PN-{name}"]
-        assert pin.role == "pin" and (pin.tube.od_m, pin.tube.id_m) == (0.004, 0.0)
-        assert pin.start_m == pytest.approx(tuple(_axis_point(layout, side, inner, PIN_CHORD_FRACTION)), abs=1e-9)
-        assert _tube_end(pin) == pytest.approx(_axis_point(layout, side, outer, PIN_CHORD_FRACTION), abs=1e-9)
+        # Task 7: K-42's 3 mm rod, on the pin's chosen station (40 % chord for g1, K-41) rather than at 70 %
+        assert pin.role == "pin" and (pin.tube.od_m, pin.tube.id_m) == (0.003, 0.0)
+        assert spar.pin.chord_fraction == pytest.approx(0.40)
+        station = spar.pin.chord_fraction
+        assert pin.start_m == pytest.approx(tuple(_axis_point(layout, side, inner, station)), abs=1e-9)
+        assert _tube_end(pin) == pytest.approx(_axis_point(layout, side, outer, station), abs=1e-9)
 
 
-def test_booms_and_tail_spars_are_in_the_kit(g1_kit, g2_kit):
-    def labels(kit) -> list[str]:
-        return sorted(t.label for t in kit.tubes if t.role in ("tail_boom", "lift_boom", "tail_spar"))
+def test_booms_and_tail_spars_are_in_the_kit(g1_kit, g2_lift_booms):
+    def labels(tubes) -> list[str]:
+        return sorted(t.label for t in tubes if t.role in ("tail_boom", "lift_boom", "tail_spar"))
 
-    assert labels(g1_kit) == ["TB-1", "TS-HL", "TS-HR", "TS-V"]
-    assert labels(g2_kit) == ["LB-L", "LB-R", "TB-1", "TS-HL", "TS-HR", "TS-V"]
+    assert labels(g1_kit.tubes) == ["TB-1", "TS-HL", "TS-HR", "TS-V"]
+    # Task 7: saved g2's kit refuses at WR-01; its lift booms are still cut from its spar plan (`boom_parts`)
+    assert labels(g2_lift_booms) == ["LB-L", "LB-R"]
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+@pytest.mark.parametrize("case", KIT_CASES)
 def test_tail_spars_run_out_as_far_as_the_tail_depth_admits(case, request):
     """Each tail spar reaches the tip, or the station where the tail grows too thin for it (never 'one rib')."""
     kit = request.getfixturevalue(f"{case}_kit")
@@ -256,9 +284,10 @@ def test_plate_mass_matches_extruded_solid(g1_kit):
         _assert_item_matches(items[part.label], oracle, part.label)
 
 
-def test_tube_mass_matches_hollow_solid(g2_kit):
-    items = _items(g2_kit)
-    for tube in g2_kit.tubes:
+def test_tube_mass_matches_hollow_solid(g1_kit):
+    # Task 7: saved g2's kit refuses at WR-01 (`test_saved_g2_kit_refuses_at_its_root_doubler`); g1 keeps this covered
+    items = _items(g1_kit)
+    for tube in g1_kit.tubes:
         oracle = mp.solid_item(tube.label, tube_solid(tube), SETTINGS.carbon_density_kg_m3)
         _assert_item_matches(items[tube.label], oracle, tube.label)
 
@@ -280,7 +309,7 @@ def _frustum_area(layout) -> float:
     return sum(math.pi * (r0 + r1) * math.hypot(x1 - x0, r1 - r0) for x0, x1, r0, r1 in zip(xs, xs[1:], rs, rs[1:]))
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+@pytest.mark.parametrize("case", KIT_CASES)
 def test_kit_mass_is_sum_of_parts_tubes_stock_covering_and_glue(case, request):
     kit = request.getfixturevalue(f"{case}_kit")
     layout = request.getfixturevalue(f"{case}_kit_inputs")[0]
@@ -371,24 +400,34 @@ def test_inner_member_overlap_survives_a_trimmed_outer_end(g1_kit_inputs):
     assert overlap >= settings.min_insertion_diameters * inner.od_m - 1e-9
 
 
-def test_g2_lift_booms_are_strength_sized(g2_kit):
-    lift = [t for t in g2_kit.tubes if t.role == "lift_boom"]
+@pytest.fixture(scope="module")
+def g2_lift_booms(kit_designs, g2_kit_inputs) -> list[TubePart]:
+    """Task 7: saved g2's kit refuses at WR-01; its lift booms come from its spar plan as `build_kit` cuts them."""
+    layout, _, spar, settings = g2_kit_inputs
+    motors = tuple(components.vtol_motors(kit_designs["g2"][1], layout))
+    _, tubes = boom_parts(layout, spar, settings, motors, lift_thrust_n=kit_designs["g2"][0].vtol_thrust_per_motor_n)
+    return [t for t in tubes if t.role == "lift_boom"]
+
+
+def test_g2_lift_booms_are_strength_sized(g2_lift_booms):
+    lift = g2_lift_booms
     mass = sum(t.tube.area_m2 * t.length_m * SETTINGS.carbon_density_kg_m3 for t in lift)
     assert len(lift) == 2 and mass < 1.0  # R13's widest stock tube weighed 1.18 kg
 
 
-def test_g2_lift_booms_are_stiff_enough(g2_kit):
+def test_g2_lift_booms_are_stiff_enough(g2_lift_booms):
     """R22: the hand estimate (68.8 N at 0.691 m needs I >= 1.56e-8 m^4) gives 32 x 28 mm."""
-    for tube in (t for t in g2_kit.tubes if t.role == "lift_boom"):
+    for tube in g2_lift_booms:
         assert (round(tube.tube.od_m * 1e3), round(tube.tube.id_m * 1e3)) == (32, 28)
 
 
 # ------------------------------------------------------------------------------------------- D-box (R45) ---
-def test_dbox_covering_area_and_mass(kit_designs, g2_kit_inputs):
+def test_dbox_covering_area_and_mass(kit_designs, g1_hand_kit_inputs):
     # Arrange: a non-default wood density, so a missing areal-density mapping cannot pass by coincidence
-    layout, airfoil, _, _ = g2_kit_inputs
+    # Task 7: on saved g1_hand's D-box wing (saved g2's kit refuses at WR-01)
+    layout, airfoil, _, _ = g1_hand_kit_inputs
     settings = SETTINGS.model_copy(update={"stringer_density_kg_m3": 200.0})
-    kit = build_kit(kit_designs["g2"][0], layout, airfoil, _placed(kit_designs, "g2", layout), settings)
+    kit = build_kit(kit_designs["g1_hand"][0], layout, airfoil, _placed(kit_designs, "g1_hand", layout), settings)
     # Act
     by = {i.name: i for i in kit_mass_items(kit, settings)}
     # Assert: the area is the D-box material area (independently integrated in test_wing_stiffness)
@@ -402,10 +441,10 @@ def test_dbox_covering_area_and_mass(kit_designs, g2_kit_inputs):
     assert by["glue_hardware"].mass_kg == pytest.approx(settings.glue_fraction * glue_base, rel=1e-9)
 
 
-def test_dbox_strip_spans_the_leading_edge_to_the_web_on_both_panels(g2_kit, g2_kit_inputs):
-    # Arrange
-    layout, _, spar, settings = g2_kit_inputs
-    cover = next(c for c in g2_kit.covering if c.kind == "dbox")
+def test_dbox_strip_spans_the_leading_edge_to_the_web_on_both_panels(g1_hand_kit, g1_hand_kit_inputs):
+    # Arrange (Task 7: on saved g1_hand's D-box wing; saved g2's kit refuses at WR-01)
+    layout, _, spar, settings = g1_hand_kit_inputs
+    cover = next(c for c in g1_hand_kit.covering if c.kind == "dbox")
     wing, root = layout.wing, spar.joint_y_m
     c_root = wing.chord_at(root)
     web_x = wing.x_le_root_m + dbox_web_x_m(c_root, spar_member_at(spar, root).od_m, settings)
@@ -420,13 +459,14 @@ def test_dbox_strip_spans_the_leading_edge_to_the_web_on_both_panels(g2_kit, g2_
     assert cover.area_m2 > 2.0 * cover.surface.area  # the web and both faces of the sheet
 
 
-def test_kit_without_dbox_has_no_dbox_covering(g2_kit_inputs, g2_kit):
-    # Arrange: the g2 inputs with the D-box switched off, independent of any design's reversal margin
-    layout, airfoil, spar, settings = g2_kit_inputs
+def test_kit_without_dbox_has_no_dbox_covering(g1_hand_kit_inputs, g1_hand_kit):
+    # Arrange: the g1_hand inputs with the D-box switched off, independent of any design's reversal margin (Task 7:
+    # saved g2's kit refuses at WR-01)
+    layout, airfoil, spar, settings = g1_hand_kit_inputs
     plain_spar = dataclasses.replace(spar, dbox_thickness_m=None)
     # Act
     covering = _covering(layout, airfoil, plain_spar, settings)
-    plain = dataclasses.replace(g2_kit, spar=plain_spar, covering=covering)
+    plain = dataclasses.replace(g1_hand_kit, spar=plain_spar, covering=covering)
     # Assert
     assert "dbox" not in {c.kind for c in covering} and plain.dbox_area_m2 == 0.0
     assert "dbox_wing" not in {i.name for i in kit_mass_items(plain, SETTINGS)}
@@ -453,9 +493,9 @@ def _vtail_placed(bom, layout) -> tuple:
             *components.vtol_motors(bom, layout))
 
 
-# Both V-tails build with the default stock. Before Task 6 (kit-fix) the heavier G2 V-tail (21.5 kg) failed two wing
-# rules (the R31 pin on a 5 mm rod; reversal with the 1.5 mm D-box) and was exercised with a 6 mm rod and a 3 mm sheet
-# added; the default 6 mm rod and the D-box ladder (it takes 2.5 mm) now cover both.
+# Before Task 6 (kit-fix) the heavier G2 V-tail (21.5 kg) failed two wing rules (the R31 pin on a 5 mm rod; reversal
+# with the 1.5 mm D-box); Task 6's 6 mm rod and D-box ladder built it, on a pin hole at e/d 1.04 / 1.69 (M5). Task 7's
+# sourced edge distance and pin station refuse it again (`test_g2_vtail_kit_refuses_at_its_root_doubler`).
 VTAIL_SETTINGS = {"g1": SETTINGS, "g2": SETTINGS}
 
 
@@ -471,23 +511,32 @@ def _vtail_case(design, case: str) -> VTailCase:
     return VTailCase(sizing, bom, layout, placed, kit)
 
 
+# Task 7: the G2 V-tail's kit refuses at WR-01 (`test_g2_vtail_kit_refuses_at_its_root_doubler`); g1 keeps the V-tail
+# kit covered.
+VTAIL_CASES: list[str] = ["g1"]
+
+
 @pytest.fixture(scope="module")
-def vtail_kits(vtail_g1, vtail_g2) -> dict[str, VTailCase]:
-    return {"g1": _vtail_case(vtail_g1, "g1"), "g2": _vtail_case(vtail_g2, "g2")}
+def vtail_kits(vtail_g1) -> dict[str, VTailCase]:
+    return {"g1": _vtail_case(vtail_g1, "g1")}
 
 
-def test_g2_vtail_kit_builds_with_the_default_rod_stock(vtail_g2):
-    """Task 6: 6 mm rods are default stock, so the heavier G2 V-tail's wing pin no longer overloads (it was refused
-    with 'anti-rotation pin' on 3-5 mm rods) and the D-box ladder cures its reversal."""
+def test_g2_vtail_kit_refuses_at_its_root_doubler(vtail_g2):
+    """Task 7 (M5; was "builds with the default rod stock" on a 6 mm pin at e/d 1.04 / 1.69): the heavier G2 V-tail's
+    root torque, carried as a couple with the wing bolt (K-41), overloads every stock rod at every pin station, so the
+    kit refuses naming the root doubler."""
     layout = _vtail_layout(vtail_g2, "g2")
-    kit = build_kit(vtail_g2[0], layout, load_airfoil(layout.airfoil), _vtail_placed(vtail_g2[1], layout), SETTINGS)
-    assert (kit.spar.pin.rod_m, kit.spar.dbox_thickness_m) == (0.006, 0.0025)  # Task 6: 6 mm pin rod, 2.5 mm D-box
+    with pytest.raises(KitUnavailable) as err:
+        build_kit(vtail_g2[0], layout, load_airfoil(layout.airfoil), _vtail_placed(vtail_g2[1], layout), SETTINGS)
+    assert str(err.value) == G2_VTAIL_PIN_REFUSAL
 
 
 def _vtail_surface(layout):
     return next(t for t in layout.tail_surfaces if t.name == "vtail_pair")
 
 
+@pytest.mark.xfail(strict=True, reason="Task 7: the g1 / g1_kit kit goldens move (pin at 40 % chord on a 3 mm rod, "
+                                        "K-40..K-42); regenerated at the Task 12 re-baseline")
 def test_tractor_kit_unchanged_after_generalisation():
     """The tractor kit (parts, positions, labels, tubes) still matches its golden snapshot after the tail
     generalisation (the same gate as tests/test_layout_golden.py). Since the 2026-11-25 re-baseline the G1 and G2
@@ -499,7 +548,7 @@ def test_tractor_kit_unchanged_after_generalisation():
     assert json.loads(_kit_text("g1_kit"))["parts"]
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+@pytest.mark.parametrize("case", VTAIL_CASES)
 def test_vtail_kit_has_two_panels_at_dihedral(case, vtail_kits):
     c = vtail_kits[case]
     spars = [t for t in c.kit.tubes if t.role == "tail_spar"]
@@ -517,7 +566,7 @@ def test_vtail_kit_has_two_panels_at_dihedral(case, vtail_kits):
     assert not labels & {"HR-01", "HL-01", "V-01", "TM-1"}
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+@pytest.mark.parametrize("case", VTAIL_CASES)
 def test_vtail_ribs_stand_square_to_their_panel(case, vtail_kits):
     """Each panel's ribs lie in planes normal to its span direction (0, +-cos G, sin G); the left panel mirrors the
     right one."""
@@ -537,7 +586,7 @@ def test_vtail_ribs_stand_square_to_their_panel(case, vtail_kits):
         assert tuple(mirrored.max) == pytest.approx(tuple(box.max), abs=1e-9)
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+@pytest.mark.parametrize("case", VTAIL_CASES)
 def test_vtail_root_block_rings_the_boom_and_carries_both_root_ribs(case, vtail_kits):
     """`VR-1` is a ply clamp threaded on the tail boom; each panel's root rib is glued to one of its two faces at
     +-G, and each panel spar starts at that face."""
@@ -553,7 +602,7 @@ def test_vtail_root_block_rings_the_boom_and_carries_both_root_ribs(case, vtail_
         assert solid.distance_to(tube_solid(tubes[spar])) < SETTINGS.sheet_for("rib").thickness_m, spar
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+@pytest.mark.parametrize("case", VTAIL_CASES)
 def test_vtail_kit_parts_and_tubes_do_not_intersect(case, vtail_kits):
     c = vtail_kits[case]
     solids = [(p.label, part_solid(p, SETTINGS)) for p in c.kit.parts]
@@ -580,13 +629,13 @@ def test_vtail_edge_strips_film_and_mass(vtail_kits):
     assert not names & {"film_htail", "film_vtail"}
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+@pytest.mark.parametrize("case", VTAIL_CASES)
 def test_boom_end_motor_plate_replaces_nose_plate(case, vtail_kits):
     labels = {p.label for p in vtail_kits[case].kit.parts}
     assert "MP-B" in labels and "MC-B" in labels and "MP-C" not in labels
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+@pytest.mark.parametrize("case", VTAIL_CASES)
 def test_boom_end_motor_plate_sits_on_the_boom_end_ahead_of_the_motor(case, vtail_kits):
     """`MP-B` covers the boom's end face, on the boom axis; the `MC-B` ring clamps it on the boom just ahead."""
     c = vtail_kits[case]
@@ -679,8 +728,8 @@ def test_skin_governed_vtail_root_still_meets_its_root_block(vtail_g1):
 
 
 # ------------------------------------------------------------ V-tail root inside the tail cone (M5 ruling) ---
-@pytest.mark.parametrize("case,station,in_pod", [("g1", 0.30, True), ("g1", 0.35, False), ("g2", 0.30, True),
-                                                 ("g2", 0.35, False)])
+# Task 7: the G2 V-tail's kit refuses at WR-01 (`test_g2_vtail_kit_refuses_at_its_root_doubler`); g1 keeps this covered.
+@pytest.mark.parametrize("case,station,in_pod", [("g1", 0.30, True), ("g1", 0.35, False)])
 def test_vtail_root_block_in_the_tail_cone_clears_every_part(case, station, in_pod, request):
     """Where the V-tail root chord lies over the pod's tail cone (the skin sets its root station), VR-1, the root ribs
     and the spars clear every former, the crutch and every other kit part. At 0.30 VR-1 itself lies inside the pod (a

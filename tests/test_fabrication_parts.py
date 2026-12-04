@@ -17,7 +17,6 @@ from src.tools.fabrication.skin import max_skin_radius_m
 from src.tools.fabrication.tubes import MIN_WEB_M, SparPlan, SparSegment, plan_spar, spar_member_at
 from src.tools.fabrication.wing_parts import (
     AILERON_HINGE_FRACTION,
-    PIN_CHORD_FRACTION,
     TAIL_HINGE_FRACTION,
     line_lean,
     socket_axis_m,
@@ -83,7 +82,8 @@ def test_rib_hole_matches_the_tube_through_it(g1_kit_inputs, ribs):
     assert hole_diameters(outer.outline)[0] == pytest.approx(expected, abs=1e-6)
 
 
-@pytest.mark.parametrize("inputs", ["g1_kit_inputs", "g2_kit_inputs"])
+# Task 7: on saved g1_hand's D-box wing (saved g2's kit refuses at WR-01)
+@pytest.mark.parametrize("inputs", ["g1_kit_inputs", "g1_hand_kit_inputs"])
 def test_every_wing_rib_hole_is_its_spar_member_plus_clearance(inputs, request):
     """The socket stays inside the fuselage, so no rib carries a socket hole (R11)."""
     kit_inputs = request.getfixturevalue(inputs)
@@ -197,25 +197,28 @@ def test_every_rib_keeps_a_minimum_web(ribs, tails):
     _assert_minimum_webs([*ribs, *tails])
 
 
-def test_g2_wing_ribs_keep_a_minimum_web(g2_kit_inputs):
-    ribs = wing_ribs(*g2_kit_inputs)
+def test_dbox_wing_ribs_keep_a_minimum_web(g1_hand_kit_inputs):
+    # Task 7: on saved g1_hand's D-box wing (saved g2's kit refuses at WR-01)
+    ribs = wing_ribs(*g1_hand_kit_inputs)
     assert len(ribs) > 0
     _assert_minimum_webs(ribs)
 
 
 def test_root_rib_is_a_3mm_doubler_with_pin_hole(g1_kit_inputs, ribs):
-    layout, airfoil, _, settings = g1_kit_inputs
+    layout, airfoil, spar, settings = g1_kit_inputs
     for label in ("WR-01", "WL-01"):
         root = ribs_by_label(ribs)[label]
         assert root.family == "doubler"
         assert settings.sheet_for(root.family).thickness_m == pytest.approx(0.003)
     root = ribs_by_label(ribs)["WR-01"]
     chord = layout.wing.chord_at(_station(root, settings))
+    # Task 7: g1's pin is the 3 mm rod (K-42) at its chosen station, 40 % chord (K-41), not 4 mm at 70 %
+    station = spar.pin.chord_fraction
+    assert (station, spar.pin.rod_m) == pytest.approx((0.40, 0.003))
     pin = next(w for w in root.outline.inner_wires()
-               if hole_centre(w).X == pytest.approx(PIN_CHORD_FRACTION * chord, abs=1e-3))  # R19: at mid-slab (exact check below)
-    assert PIN_CHORD_FRACTION == pytest.approx(0.70)
-    assert hole_centre(pin).Y == pytest.approx(camber_at(airfoil, 0.70) * chord, abs=1e-3)
-    expected = _wing_hole_m(layout, 0.004, 0.003, settings.fit_clearance_m, PIN_CHORD_FRACTION)
+               if hole_centre(w).X == pytest.approx(station * chord, abs=1e-3))  # R19: at mid-slab (exact check below)
+    assert hole_centre(pin).Y == pytest.approx(camber_at(airfoil, station) * chord, abs=1e-3)
+    expected = _wing_hole_m(layout, 0.003, 0.003, settings.fit_clearance_m, station)
     assert 2 * pin.edges()[0].radius == pytest.approx(expected, abs=TOL_M)
     assert all(p.family == "rib" for p in _main_ribs(ribs, "WR-")[1:])
 
@@ -329,7 +332,8 @@ def test_rib_holes_follow_the_leaning_line_through_the_slab(g1_kit_inputs, ribs)
     joint, station = spar.joint_y_m, spar.joint_y_m + 2 * RIB_PITCH_M
     member = next(s.tube for s in spar.segments if station <= s.y_end_m + 1e-12)
     cases = (("WR-01", joint, joint + t_root / 2, 0.25, spar.segments[0].tube.od_m, t_root),
-             ("WR-01", joint, joint + t_root / 2, PIN_CHORD_FRACTION, 0.004, t_root),
+             # Task 7: the pin at its chosen station on its rod (g1: 40 % chord, 3 mm)
+             ("WR-01", joint, joint + t_root / 2, spar.pin.chord_fraction, spar.pin.rod_m, t_root),
              ("WR-03", station, station, 0.25, member.od_m, t_rib))
     for label, y, mid, fraction, od, t in cases:
         x, z = socket_axis_m(layout, mid, fraction)
@@ -410,23 +414,23 @@ def test_inset_rib_shrinks_only_ahead_of_the_web(g2_kit_inputs):
     assert inset_face.cut(plain).area < 1e-9  # the inset outline lies inside the plain one
 
 
-def test_every_g2_wing_rib_keeps_its_spar_web(g2_kit_inputs):
-    # Arrange
-    layout, _, spar, settings = g2_kit_inputs
+def test_every_dbox_wing_rib_keeps_its_spar_web(g1_hand_kit_inputs):
+    # Arrange. Task 7: on saved g1_hand's D-box wing (saved g2's kit refuses at WR-01)
+    layout, _, spar, settings = g1_hand_kit_inputs
     assert spar.dbox
     # Act
-    ribs = wing_ribs(*g2_kit_inputs)
+    ribs = wing_ribs(*g1_hand_kit_inputs)
     # Assert: every spar hole (the first hole of WR-/WL- ribs) keeps MIN_WEB_M to the outline and other holes
     assert any(p.label.startswith("WL-") for p in ribs)
     _assert_minimum_webs([p for p in ribs if p.label[:3] in ("WR-", "WL-")])
 
 
-def test_dbox_ribs_are_smaller_than_the_plain_ones(g2_kit_inputs):
-    # Arrange
-    layout, airfoil, spar, settings = g2_kit_inputs
+def test_dbox_ribs_are_smaller_than_the_plain_ones(g1_hand_kit_inputs):
+    # Arrange. Task 7: on saved g1_hand's D-box wing (saved g2's kit refuses at WR-01)
+    layout, airfoil, spar, settings = g1_hand_kit_inputs
     plain_spar = dataclasses.replace(spar, dbox_thickness_m=None)
     # Act
-    boxed, plain = wing_ribs(*g2_kit_inputs), wing_ribs(layout, airfoil, plain_spar, settings)
+    boxed, plain = wing_ribs(*g1_hand_kit_inputs), wing_ribs(layout, airfoil, plain_spar, settings)
     # Assert
     assert sum(p.area_m2 * p.quantity for p in boxed) < sum(p.area_m2 * p.quantity for p in plain)
 
@@ -445,10 +449,11 @@ def test_tail_ribs_are_not_inset(g2_kit_inputs, kit_designs):
     assert _thickness_at(root.outline, 0.10 * chord) == pytest.approx(_thickness_at(plain, 0.10 * chord), abs=1e-5)
 
 
-def test_a_real_g2_wing_rib_steps_at_the_dbox_web(g2_kit_inputs):
+def test_a_real_wing_rib_steps_at_the_dbox_web(g1_hand_kit_inputs):
     # Arrange: WR-02's own outline against the plain profile at its chord
-    layout, airfoil, spar, settings = g2_kit_inputs
-    rib = ribs_by_label(wing_ribs(*g2_kit_inputs))["WR-02"]
+    # Task 7: on saved g1_hand's D-box wing (saved g2's kit refuses at WR-01)
+    layout, airfoil, spar, settings = g1_hand_kit_inputs
+    rib = ribs_by_label(wing_ribs(*g1_hand_kit_inputs))["WR-02"]
     y = rib.location.position.Y
     chord = layout.wing.chord_at(y)
     web_x = dbox_web_x_m(chord, spar_member_at(spar, y).od_m, settings)

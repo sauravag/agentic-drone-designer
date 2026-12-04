@@ -61,12 +61,17 @@ SIDE_LOAD_EPS: Final[float] = 1e-9  # |sin G| below this: a flat tail panel, no 
 TAIL_CL_MAX: Final[float] = 1.0  # tail surface (NACA 0010, low Re, finite span) maximum lift coefficient
 WRAP_LAP_DIAMETERS: Final[float] = 2.0  # the overwrap laps at least 2 socket OD onto each side
 WRAP_SIDES: Final[int] = 2  # the wrap laps both socket tubes
-NOMINAL_PIN_ROD_M: Final[float] = 0.004  # anti-rotation pin rod before R31 steps it up
+NOMINAL_PIN_ROD_M: Final[float] = 0.004  # geometry-only callers' pin (no torsion: NOMINAL_PIN); not the ladder's start
+PIN_CHORD_FRACTION: Final[float] = 0.70  # the pin's first (aftmost) chord station; `pin_station` may step it forward
 BOSS_THICKNESS_FACTOR: Final[float] = 2.0  # a boss doubler doubles the bearing thickness
 
 
 class KitUnavailable(Exception):
     """The airframe cannot be built from stock; the message is user-facing."""
+
+
+class PinOverload(KitUnavailable):
+    """No stock rod, even with boss doublers, bears the anti-rotation pin's load (`pin_for_load`)."""
 
 
 @dataclass(frozen=True)
@@ -103,13 +108,15 @@ def spar_member_at(spar: SparPlan, y_m: float) -> TubeStock:
 
 @dataclass(frozen=True)
 class PinPlan:
-    """Anti-rotation pin (R31): rod diameter, the bearing load it carries (root torque / pin arm), and whether the
-    wing-box plate and the wing root doubler need pin boss doublers."""
+    """Anti-rotation pin (R31): rod diameter, the bearing load it carries (root torque / pin arm), whether the
+    wing-box plate and the wing root doubler need pin boss doublers, and the chord station of its line (K-40: the
+    kit steps it forward from PIN_CHORD_FRACTION until the root doubler's pin hole passes, `pin_station`)."""
 
     rod_m: float
     load_n: float
     plate_boss: bool
     root_boss: bool
+    chord_fraction: float = PIN_CHORD_FRACTION
 
 
 @dataclass(frozen=True)
@@ -434,12 +441,11 @@ def size_pin(torque_nm: float, arm_m: float, settings: FabricationSettings) -> P
 
 def pin_for_load(force: float, settings: FabricationSettings) -> PinPlan:
     """R31 bearing sigma_b = F / (d t) <= ply_bearing_allow_pa / FS in the wing-box plate and in the wing root
-    doubler. Ladder: the smallest stock rod from NOMINAL_PIN_ROD_M up that bears F plainly; else the smallest that
-    bears it with pin bosses doubling the thickness on whichever side needs one; else KitUnavailable."""
+    doubler. Ladder (K-42: from the smallest stock rod, whose small hole meets the sourced edge distance in a shallow
+    root doubler): the smallest stock rod that bears F plainly; else the smallest that bears it with pin bosses
+    doubling the thickness on whichever side needs one; else KitUnavailable."""
     t_plate, t_root = settings.sheet_for("plate").thickness_m, settings.sheet_for("doubler").thickness_m
-    rods = sorted(r for r in settings.rods_m if r >= NOMINAL_PIN_ROD_M - FIT_EPS_M)
-    if not rods:
-        raise KitUnavailable(f"anti-rotation pin: no rod of at least {NOMINAL_PIN_ROD_M * 1e3:.0f} mm in stock")
+    rods = sorted(settings.rods_m)  # never empty: the settings require at least one rod
     for rod in rods:
         if _bears(force, rod, t_plate, settings) and _bears(force, rod, t_root, settings):
             return PinPlan(rod_m=rod, load_n=force, plate_boss=False, root_boss=False)
@@ -448,7 +454,7 @@ def pin_for_load(force: float, settings: FabricationSettings) -> PinPlan:
         if _bears(force, rod, k * t_plate, settings) and _bears(force, rod, k * t_root, settings):
             return PinPlan(rod_m=rod, load_n=force, plate_boss=not _bears(force, rod, t_plate, settings),
                            root_boss=not _bears(force, rod, t_root, settings))
-    raise KitUnavailable(
+    raise PinOverload(
         f"anti-rotation pin: {force:.0f} N from the spar's root torque overloads even a {rods[-1] * 1e3:.0f} mm rod "
         f"with boss doublers"
     )

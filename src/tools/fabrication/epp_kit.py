@@ -25,16 +25,15 @@ from typing import Final, Mapping, Optional, Sequence
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.requirements import EPP_WING
 from src.schemas.state import SizingOutput
-from src.tools.aero_cad.airfoil_geometry import AirfoilShape
+from src.tools.aero_cad.airfoil_geometry import AirfoilShape, load_airfoil
 from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME, WING_Z_FRACTION, AircraftLayout, fuselage_radius_at
-from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication import foam_checks
 from src.tools.fabrication.foam_parts import foam_blocks, foam_panels
 from src.tools.fabrication.kit import FoamPart, KitPart, TubePart
-from src.tools.fabrication.tubes import (KitUnavailable, SparPlan, SparSegment, check_insertion, joint_y_m,
-                                         pin_for_load)
-from src.tools.fabrication.wing_parts import PIN_CHORD_FRACTION, SERVO_PLATE_LABELS, socket_axis_m
+from src.tools.fabrication.pin_station import place_pin
+from src.tools.fabrication.tubes import KitUnavailable, SparPlan, SparSegment, check_insertion, joint_y_m
+from src.tools.fabrication.wing_parts import SERVO_PLATE_LABELS, socket_axis_m
 from src.tools.sizing.epp_mass import (BlockSizes, EppFoam, airfoil_thickness_ratio, epp_block_sizes, sizing_pad_end_m,
                                       tail_panel_inputs, wing_spar_inputs)
 from src.tools.sizing.errors import SparTubeError
@@ -70,18 +69,17 @@ def layout_joint_y_m(layout: AircraftLayout) -> float:
 
 def epp_spar_plan(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> SparPlan:
     """The EPP wing spar plan at the layout's joint: the shared selection's members and socket with the tube-alone
-    stiffness report (no D-box), the R14 insertion check, the R31 pin at its chordwise arm from the spar, and the
-    plywood root rib as the only rib station. Refused readably (`KitUnavailable`, naming the check) when no stock
-    spar passes."""
+    stiffness report (no D-box), the R14 insertion check, the R31 pin at the first chord station the root rib takes
+    (K-40), and the plywood root rib as the only rib station. Refused readably (`KitUnavailable`, naming the check)
+    when no stock spar passes."""
     wing = dataclasses.replace(kit_wing_spar_inputs(sizing, settings), joint_y_m=layout_joint_y_m(layout))
     try:
         spar = epp_wing_spar(wing, settings)
     except SparTubeError as exc:
         raise KitUnavailable(f"EPP wing: {exc}") from exc
     check_insertion(wing.joint_y_m, spar.plan.segments[0].tube, settings)
-    arm = (PIN_CHORD_FRACTION - SPAR_CHORD_STATION) * layout.wing.chord_at(wing.joint_y_m)
-    pin = pin_for_load(spar.root_torque_nm / arm, settings)
-    return dataclasses.replace(spar.plan, pin=pin, rib_stations_m=(wing.joint_y_m,))
+    plan = dataclasses.replace(spar.plan, rib_stations_m=(wing.joint_y_m,))
+    return place_pin(plan, spar.root_torque_nm, layout, load_airfoil(layout.airfoil), settings)  # K-40 station
 
 
 def spar_mass_kg(spar: SparPlan, settings: FabricationSettings) -> float:

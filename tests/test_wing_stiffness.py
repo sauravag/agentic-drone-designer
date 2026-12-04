@@ -222,7 +222,8 @@ def test_dbox_that_still_reverses_is_refused():
 def test_kit_spar_plan_stays_strength_only(kit_designs):
     sizing, bom = kit_designs["g2"]
     layout = _fitted_layout(sizing, bom)
-    spar = kit_spar_plan(sizing, layout, load_airfoil(layout.airfoil), DEFAULT_FABRICATION)
+    # Task 7: g2's pin no station takes sits at its best station (as `kit_pod` asks); the stiffness is what is checked
+    spar = kit_spar_plan(sizing, layout, load_airfoil(layout.airfoil), DEFAULT_FABRICATION, strict_pin=False)
     assert spar.stiffness is None and spar.dbox is False  # kit_pod relies on it
 
 

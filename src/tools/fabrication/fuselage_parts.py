@@ -74,8 +74,8 @@ from src.tools.fabrication.tubes import (
     overwrap_layers,
     size_overwrap,
 )
+from src.tools.fabrication.pin_holes import pin_tab, pin_tab_bottom_m
 from src.tools.fabrication.wing_parts import (
-    PIN_CHORD_FRACTION,
     line_lean,
     pin_hole_m,
     socket_axis_m,
@@ -84,7 +84,7 @@ from src.tools.fabrication.wing_box_bosses import (
     BOSS_LABELS,
     PIN_BOSS_LABELS,
     check_skirt_clears_crutch,
-    pin_boss_blank,
+    pin_boss_blanks,
     socket_boss_depth_m,
     socket_boss_outline,
 )
@@ -266,12 +266,13 @@ def _assert_clear(frame: _Frame, label: str, x_m: float, outline: bd.Face) -> No
 
 
 # ------------------------------------------------------------------------------------- stations ---
-def _mount_stations(layout: AircraftLayout, spar: SparPlan) -> tuple[float, float, float]:
-    """(fore, aft, pin) former stations: either side of the x band the two socket tubes sweep (OD/2 + 10 mm
-    clear), and just aft of the root pin, where the wing-box plates end."""
+def mount_stations(layout: AircraftLayout, spar: SparPlan) -> tuple[float, float, float]:
+    """(fore, aft, pin) former stations: either side of the socket tubes' x band (OD/2 + 10 mm clear), and where the
+    plates end, PIN_FORMER_GAP_M aft of the root pin or wing bolt, whichever is aft (K-41; clears the washer)."""
     xs = [socket_axis_m(layout, y)[0] for y in (0.0, spar.joint_y_m)]
     offset = spar.socket.od_m / 2.0 + SOCKET_FORMER_GAP_M
-    pin = socket_axis_m(layout, 0.0, PIN_CHORD_FRACTION)[0] + PIN_FORMER_GAP_M  # the root is the widest chord
+    lines = (spar.pin.chord_fraction, BOLT_CHORD_FRACTION)
+    pin = max(socket_axis_m(layout, 0.0, f)[0] for f in lines) + PIN_FORMER_GAP_M  # the root: the widest chord
     return min(xs) - offset, max(xs) + offset, pin
 
 
@@ -336,7 +337,7 @@ def former_stations(layout: AircraftLayout, spar: SparPlan, settings: Fabricatio
                     components: Sequence[PlacedComponent] = ()) -> tuple[float, ...]:
     """Firewall station first (`firewall_station`, taking the place of the first regular station), then every
     FORMER_PITCH_M from FIRST_FORMER_FRACTION up to TAIL_BOOM_START_FRACTION of the length (and clear of the boom
-    root), plus the two socket stations and the pin station (`_mount_stations`). Regular stations within
+    root), plus the two socket stations and the pin station (`mount_stations`). Regular stations within
     STATION_MERGE_M of those, between the two socket stations, or whose slab meets the wing bolt's band
     (`_bolt_band_m`, R38) are dropped, so no former meets the socket or the bolt.
     Mandatory stations closer than STATION_MERGE_M, a wing box ahead of the firewall or aft of the boom root (or the
@@ -347,7 +348,7 @@ def former_stations(layout: AircraftLayout, spar: SparPlan, settings: Fabricatio
         last = min(last, layout.tail_boom.x_start_m - t)  # a former slab never reaches the boom root
     count = math.floor((last - first) / FORMER_PITCH_M + STATION_EPS) + 1
     firewall = firewall_station(layout, settings, components)
-    fore, aft, pin = _mount_stations(layout, spar)
+    fore, aft, pin = mount_stations(layout, spar)
     _check_layout_order(layout, firewall, fore, pin + t)
     _check_no_collision((firewall, fore, aft, pin))
 
@@ -402,10 +403,10 @@ def _plate_holes(layout: AircraftLayout, spar: SparPlan, settings: FabricationSe
     t, clearance = settings.sheet_for("plate").thickness_m, settings.fit_clearance_m
     socket_d = _oblique_diameter_m(layout, SPAR_CHORD_STATION, spar.socket.od_m, t) + clearance
     pin_nominal = pin_hole_m(spar.pin.rod_m, settings) - clearance
-    pin_d = _oblique_diameter_m(layout, PIN_CHORD_FRACTION, pin_nominal, t) + clearance
+    pin_d = _oblique_diameter_m(layout, spar.pin.chord_fraction, pin_nominal, t) + clearance
     bolt_d = _oblique_diameter_m(layout, BOLT_CHORD_FRACTION, M5_CLEARANCE_HOLE_M, t)
     return PlateHoles(Hole(*socket_axis_m(layout, y_m), socket_d),
-                      Hole(*socket_axis_m(layout, y_m, PIN_CHORD_FRACTION), pin_d),
+                      Hole(*socket_axis_m(layout, y_m, spar.pin.chord_fraction), pin_d),
                       Hole(*socket_axis_m(layout, y_m, BOLT_CHORD_FRACTION), bolt_d))
 
 
@@ -431,7 +432,7 @@ def _plate_outer_y(layout: AircraftLayout, spar: SparPlan, settings: Fabrication
 def _mount(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings) -> _Mount:
     """R12 wing-box plate: from the forward socket former to the pin former (tabbed into both), z from below the
     socket hole (MIN_WEB_M under it) up to the rim line, so components on the axis pass underneath."""
-    fore, _, pin_station = _mount_stations(layout, spar)
+    fore, _, pin_station = mount_stations(layout, spar)
     t_former, t_plate = settings.sheet_for("former").thickness_m, settings.sheet_for("plate").thickness_m
     x_max = pin_station + t_former
     skin = min_skin_radius_m(layout, fore, x_max)
@@ -475,7 +476,8 @@ def wing_box_floor_m(layout: AircraftLayout, spar: SparPlan, settings: Fabricati
     depth = socket_boss_depth_m(spar, settings, loads)
     size_overwrap(spar.centre_moment_nm, spar.socket, _plate_gap_m(mount, depth, settings), settings)  # R24 fit
     bolt = _inner_face_holes(layout, spar, settings, mount).bolt  # R38: the head and washer stand inboard of it
-    floors = [mount.z_m[0], socket_axis_m(layout, 0.0)[1] - spar.socket.od_m / 2.0 - wrap_m,
+    floors = [pin_tab_bottom_m(mount.holes.pin, mount.z_m[0], settings.sheet_for("plate").thickness_m),  # K-40
+              socket_axis_m(layout, 0.0)[1] - spar.socket.od_m / 2.0 - wrap_m,
               bolt.y_m - BOLT_WASHER_DIAMETER_M / 2.0]
     if depth is not None:
         hole = _inner_face_holes(layout, spar, settings, mount).socket
@@ -488,8 +490,9 @@ def _plate_component_cuts(frame: _Frame, side: int) -> list[Cut]:
     """xz openings for components whose box (grown by half the gap) reaches into this side's plate slab."""
     m, gap = frame.mount, COMPONENT_GAP_M / 2.0
     y0, y1 = sorted((side * m.y_inner_m, side * m.y_outer_m))
+    floor = pin_tab_bottom_m(m.holes.pin, m.z_m[0], m.y_outer_m - m.y_inner_m)  # K-40: down to any pin tab
     hits = [c for c in frame.components if _overlaps(c, 0, m.x_min_m, m.x_max_m, gap)
-            and _overlaps(c, 1, y0, y1, gap) and _overlaps(c, 2, m.z_m[0], m.z_m[1], gap)]
+            and _overlaps(c, 1, y0, y1, gap) and _overlaps(c, 2, floor, m.z_m[1], gap)]
     return [(c.name, rect_face(c.x_min - gap, c.center_m[2] - c.size_m[2] / 2.0 - gap,
                                c.x_max + gap, c.center_m[2] + c.size_m[2] / 2.0 + gap)) for c in hits]
 
@@ -500,7 +503,8 @@ def _mount_plate(frame: _Frame, side: int) -> KitPart:
     body = rect_face(m.body_x_m[0], m.z_m[0], m.body_x_m[1], m.z_m[1])
     tabs = (rect_face(m.x_min_m, m.tab_z_m[0], m.body_x_m[0], m.tab_z_m[1]),
             rect_face(m.body_x_m[1], m.tab_z_m[0], m.x_max_m, m.tab_z_m[1]))
-    plain = single_face(body.fuse(*tabs).clean(), label)
+    pin_tabs = pin_tab(m.holes.pin, m.body_x_m, m.z_m[0], m.y_outer_m - m.y_inner_m, frame.crutch_t_m, label)
+    plain = single_face(body.fuse(*tabs, *pin_tabs).clean(), label)
     pieces = _cut_openings(plain, plain, _plate_component_cuts(frame, side), None, tabs, label, "plate")
     outline = single_face(bd.Compound(pieces), label)
     socket, pin, bolt = m.holes
@@ -540,11 +544,9 @@ def _wing_box_bosses(frame: _Frame, spar: SparPlan, loads: PlateLoads,
         check_skirt_clears_crutch(socket, depth, frame.crutch_t_m)
         blank = socket_boss_outline(socket, depth)
         parts += _bosses(frame, socket, {1: blank, -1: blank}, BOSS_LABELS)
-    if spar.pin.plate_boss:
-        labels = dict(zip((1, -1), PIN_BOSS_LABELS))
-        plate_pin = frame.mount.holes.pin
-        blanks = {side: pin_boss_blank(plates[side].outline, plate_pin, pin, labels[side]) for side in labels}
-        parts += _bosses(frame, pin, blanks, labels)
+    blanks = pin_boss_blanks(plates, frame.mount.holes.pin, pin, spar.pin, frame.settings)  # + pin hole checks
+    if blanks:
+        parts += _bosses(frame, pin, blanks, dict(zip((1, -1), PIN_BOSS_LABELS)))
     return parts
 
 

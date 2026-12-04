@@ -64,7 +64,9 @@ def test_g1_kit_lines_with_the_default_price_list(kit):
     # Task 11 (ruling C-21) priced the rod 3 mm, tube 40x36 and the LE/TE strips: the host g1 kit has no gap left
     assert [ln.label for ln in lines.values() if not ln.is_priced] == []
     assert all(ln.group == "airframe" and ln.cost_basis in (None, "kit") for ln in lines.values())
-    assert lines["Carbon rod 4 mm"].cost_low_usd == pytest.approx(0.3566165211790001 * 4.31)
+    # Task 7: g1's anti-rotation pins moved to the 3 mm rod (K-42), so the 4 mm rod line shrank to its other uses
+    assert lines["Carbon rod 4 mm"].cost_low_usd == pytest.approx(0.264260272245577 * 4.31)
+    assert lines["Carbon rod 3 mm"].is_priced
     assert lines["Glue allowance"].cost_low_usd == pytest.approx(27.78)
 
 

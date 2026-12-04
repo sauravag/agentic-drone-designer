@@ -15,7 +15,7 @@ from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
 from src.tools.fabrication.kit import KitPart, TubePart
 from src.tools.fabrication.fuselage_parts import socket_axis_m
 from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
-from src.tools.fabrication.wing_parts import PIN_CHORD_FRACTION
+from src.tools.fabrication.tubes import PIN_CHORD_FRACTION  # the pin's aftmost station: clear of any chosen one
 
 
 def _synthetic_aero(layout: AircraftLayout, np_offset_mac: float = 0.25) -> AeroStabilityOutput:

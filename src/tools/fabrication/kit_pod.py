@@ -109,7 +109,7 @@ def _wing_box_floor_m(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float,
     for station in SIZING_STATIONS:
         layout = layout_from_sizing(sizing, station, diameter_m, length)
         try:
-            spar = kit_spar_plan(sizing, layout, load_airfoil(layout.airfoil), settings)
+            spar = kit_spar_plan(sizing, layout, load_airfoil(layout.airfoil), settings, strict_pin=False)
             floors.append(wing_box_floor_m(layout, spar, settings, plate_loads(sizing, settings)))
         except KitUnavailable:
             continue

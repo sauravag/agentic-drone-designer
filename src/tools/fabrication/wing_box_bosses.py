@@ -6,27 +6,31 @@ the plate alone cannot carry its loads (SI, plate-local x, z).
   downward load (R32/R33: F / (2 w t) <= ply_shear_allow_pa / FS), an annulus SOCKET_BOSS_WIDTH_M wide plus a skirt
   below the hole, grown in SOCKET_BOSS_DEPTH_STEP_M steps until the web passes (at most SOCKET_BOSS_MAX_DEPTH_M).
   The skirt must stay above the crutch.
-- Pin bosses `WM-RPD` / `WM-LPD` (R31): an annulus round the pin hole clipped to the plate's real material.
+- Pin bosses `WM-RPD` / `WM-LPD` (R31): an annulus `pin_boss_width_m` wide round the pin hole clipped to the
+  plate's real material. The plates' pin holes, and the bosses' when fitted, must meet the sourced edge distance and
+  net section (`pin_holes`, kit-fix Task 7).
 
 `fuselage_parts` places them; this module sizes and outlines them.
 """
 
 import math
-from typing import Final, Optional
+from typing import Final, Mapping, Optional
 
 import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings
+from src.tools.fabrication.kit import KitPart
+from src.tools.fabrication.pin_holes import check_pin_hole, pin_boss_width_m, pin_stack_thickness_m
 from src.tools.fabrication.rib_outline import Hole, circle_face, common, rect_face, single_face
 from src.tools.fabrication.tubes import (
     BOSS_THICKNESS_FACTOR,
     FIT_EPS_M,
     MIN_WEB_M,
     KitUnavailable,
+    PinPlan,
     PlateLoads,
     SparPlan,
 )
-from src.tools.fabrication.wing_parts import PIN_BOSS_WIDTH_M
 
 SOCKET_BOSS_WIDTH_M: Final[float] = 0.006  # R27 boss annulus radial width (stays inside the socket-station formers)
 SOCKET_BOSS_DEPTH_STEP_M: Final[float] = 0.002  # R33: the boss's material below the socket grows in these steps
@@ -88,11 +92,29 @@ def check_skirt_clears_crutch(socket: Hole, depth_m: float, crutch_t_m: float) -
 
 
 def pin_boss_blank(plate: bd.Face, plate_pin: Hole, boss_pin: Hole, label: str) -> bd.Face:
-    """R31 plate pin boss before drilling: an annulus PIN_BOSS_WIDTH_M wide round `boss_pin` (where the oblique pin
+    """R31 plate pin boss before drilling: an annulus `pin_boss_width_m` wide round `boss_pin` (where the oblique pin
     line crosses the boss slab, the hole the boss is drilled at), clipped to the plate's real material (its outline
     less tab notches, openings and other holes), so it never hangs over a notch, opening or edge. The plate's own
     pin hole (`plate_pin`, at the plate mid-plane) and the boss's hole count as material: the boss is drilled
     afterwards, so neither leaves a sliver void."""
-    ring = circle_face(Hole(boss_pin.x_m, boss_pin.y_m, boss_pin.diameter_m + 2.0 * PIN_BOSS_WIDTH_M))
+    width = pin_boss_width_m(boss_pin.diameter_m)
+    ring = circle_face(Hole(boss_pin.x_m, boss_pin.y_m, boss_pin.diameter_m + 2.0 * width))
     material = plate.fuse(circle_face(plate_pin), circle_face(boss_pin)).clean()
     return single_face(common(ring, material), label)
+
+
+def pin_boss_blanks(plates: Mapping[int, KitPart], plate_pin: Hole, boss_pin: Hole, pin: PinPlan,
+                    settings: FabricationSettings) -> dict[int, bd.Face]:
+    """Checks each wing-box plate's pin hole (`plate_pin`) for edge distance and net section, the plate and any pin
+    boss together carrying `pin`'s load (kit-fix Task 7); when the pin needs plate bosses, outlines each side's boss
+    (`pin_boss_blank`) and checks its hole (`boss_pin`) too. Returns the boss blanks by side, empty without bosses."""
+    thickness = pin_stack_thickness_m(settings.sheet_for("plate").thickness_m, pin.plate_boss)
+    for _, plate in sorted(plates.items(), reverse=True):  # right side first
+        check_pin_hole(plate.label, plate_pin, plate.outline, pin.load_n, thickness, settings)
+    if not pin.plate_boss:
+        return {}
+    labels = dict(zip((1, -1), PIN_BOSS_LABELS))
+    blanks = {side: pin_boss_blank(plates[side].outline, plate_pin, boss_pin, labels[side]) for side in labels}
+    for side, blank in blanks.items():
+        check_pin_hole(labels[side], boss_pin, blank, pin.load_n, thickness, settings)
+    return blanks
