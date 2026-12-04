@@ -28,7 +28,7 @@ from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.bolt_stock import BOLT_CHORD_FRACTION, BOLT_SIZES, BoltPlan
 from src.tools.fabrication.fuselage_parts import fuselage_parts, mount_stations
 from src.tools.fabrication.tubes import (MIN_WEB_M, NO_PLATE_LOADS, PIN_CHORD_FRACTION, KitUnavailable, PinOverload,
-                                         PinPlan, SparPlan, pin_for_load)
+                                         PinPlan, SparPlan, StationRefusal, pin_for_load)
 from src.tools.fabrication.wing_parts import root_bolt_check, root_pin_check, root_spar_outlines, socket_axis_m
 
 PIN_STATION_STEP: Final[float] = 0.05  # K-40: the controller's call, the pin moves forward 5 % chord per step
@@ -61,6 +61,7 @@ class StationSearch:
     best: Optional[PinPlan]
     refusal: Optional[KitUnavailable]
     best_e_over_d: Optional[float] = None  # the best checked station's e/d (None: no station's load was borne)
+    best_reason: Optional[str] = None  # that station's own reason (K-47: the flat refusal quotes it)
 
 
 @dataclass(frozen=True)
@@ -184,7 +185,8 @@ def search_pin_station(torque_nm: float, arm_at: Callable[[float], float], check
         return StationSearch(passed=None, best=_stand_in_pin(torque_nm, arm, fraction, settings),
                              refusal=overload_refusal(overload, fraction))
     best, check = _best(results)
-    return StationSearch(passed=None, best=best, refusal=_refusal(stations, results), best_e_over_d=check.e_over_d)
+    return StationSearch(passed=None, best=best, refusal=_refusal(stations, results), best_e_over_d=check.e_over_d,
+                         best_reason=check.reason)
 
 
 def _apply(search: StationSearch, strict: bool) -> PinPlan:
@@ -220,12 +222,13 @@ def _former_reason(layout: AircraftLayout, spar: SparPlan, settings: Fabrication
 def _plate_reason(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings) -> Optional[str]:
     """m4: the wing-box plates as the kit cuts them (no components placed yet: the pod search places them later),
     rim, bottom, aft end, tabs and every hole checked, the plates alone (K-46: `fuselage_parts(plates_only=True)`, no
-    formers). A plate's refusal fails this station; any other refusal is not the plates' and is left to the kit
-    build, which raises it itself."""
+    formers). A plate's refusal, or any other that depends on the station (`StationRefusal`: the wing box aft of the
+    pod or the tail-boom root, colliding former stations, plates reaching the crutch or too shallow; re-review minor
+    1), fails this station; any other refusal does not depend on it and is left to the kit build, which raises it."""
     try:
         fuselage_parts(layout, spar, (), settings, loads=NO_PLATE_LOADS, plates_only=True)
     except KitUnavailable as exc:
-        return str(exc) if PLATE_LABEL_PREFIX in str(exc) else None
+        return str(exc) if isinstance(exc, StationRefusal) or PLATE_LABEL_PREFIX in str(exc) else None
     return None
 
 
@@ -239,18 +242,25 @@ def _fine_percent(fraction: float) -> str:
     return f"{fraction * PERCENT:g} %"
 
 
+def _own(reason: str) -> str:
+    """A root doubler reason without its `WR-01: ` (the flat refusal names the part once); a plate's keeps its label."""
+    return reason.removeprefix(f"{ROOT_DOUBLER_LABEL}: ")
+
+
 def _box_refusal(best: tuple[float, BoltPlan, Optional[PinPlan], str]) -> KitUnavailable:
-    """K-45: no wing bolt and pin pass; name the root doubler, the best pair's e/d and stations, and its reason."""
+    """K-45/K-47: no wing bolt and pin pass: "WR-01: <bolt reason>; pin: <pin reason>", the best pair's (by e/d)."""
     e_over_d, bolt, pin, reason = best
-    stations = bolt_stations()
-    where = f"an {bolt.size.name} bolt at {_fine_percent(bolt.chord_fraction)}" + (
-        "" if pin is None else f" with the pin at {_percent(pin.chord_fraction)}")
-    pins = pin_stations()
+    stations, pins = bolt_stations(), pin_stations()
+    searched = (f"{BOLT_SIZES[0].name} to {BOLT_SIZES[-1].name} at {_fine_percent(min(stations))[:-2]} to "
+                f"{_fine_percent(max(stations))}")
+    where = f"{bolt.size.name} at {_fine_percent(bolt.chord_fraction)}"
+    if pin is None:
+        return KitUnavailable(f"{ROOT_DOUBLER_LABEL}: no wing bolt ({searched} chord) passes, the best, {where}, gives "
+                              f"e/d {e_over_d:.2f} ({_own(reason)}); pin: not searched, no wing bolt passed")
     return KitUnavailable(
-        f"{ROOT_DOUBLER_LABEL}: no wing bolt and anti-rotation pin stations pass (bolts {BOLT_SIZES[0].name} to "
-        f"{BOLT_SIZES[-1].name} at {_fine_percent(min(stations))[:-2]} to {_fine_percent(max(stations))} chord, the "
-        f"pin from {_percent(pins[0])} to {_percent(pins[-1])}); the best, {where}, gives e/d {e_over_d:.2f} "
-        f"({reason})")
+        f"{ROOT_DOUBLER_LABEL}: the best wing bolt, {where} chord ({searched} searched), passes; pin: no station from "
+        f"{_percent(pins[0])} to {_percent(pins[-1])} chord passes, the best, {_percent(pin.chord_fraction)} chord, "
+        f"gives e/d {e_over_d:.2f} ({_own(reason)})")
 
 
 def search_bolt_and_pin(bolts: Sequence[BoltPlan], bolt_check: Callable[[BoltPlan], StationCheck],
@@ -271,7 +281,7 @@ def search_bolt_and_pin(bolts: Sequence[BoltPlan], bolt_check: Callable[[BoltPla
         if search.best_e_over_d is None:
             unborne.append((bolt, search))
         else:
-            records.append((search.best_e_over_d, bolt, search.best, str(search.refusal)))
+            records.append((search.best_e_over_d, bolt, search.best, search.best_reason or str(search.refusal)))
     paired = [r for r in records if r[2] is not None]
     if paired or not unborne:
         best = max(paired or records, key=lambda r: r[0])

@@ -38,6 +38,7 @@ from src.tools.aero_cad.structure import RIB_PITCH_M, SPAR_CHORD_STATION, STATIO
 from src.tools.fabrication.kit import KitPart, Vec3
 from src.tools.fabrication.pin_holes import (
     check_bolt_hole,
+    check_bolt_shear,
     check_edge_distance,
     check_pin_hole,
     edge_distance_m,
@@ -299,7 +300,8 @@ def _wing_rib(
 def _check_finished_root(root: KitPart, holes: Sequence[Hole], spar: SparPlan, settings: FabricationSettings) -> None:
     """C1/m3: the pin hole (edge distance, net section, tear-out) and the wing bolt hole (bearing, tear-out under the
     pin's couple load) checked on the FINISHED root doubler, its wiring and lightening holes drilled (holes are
-    edges)."""
+    edges); the nylon bolt's own shear (K-47) first."""
+    check_bolt_shear(root.label, spar.bolt.size, spar.pin.load_n, settings)
     t = settings.sheet_for("doubler").thickness_m
     pin, bolt = holes[1], holes[2]  # `_root_holes` order: spar, pin, bolt (then the wiring hole)
     check_pin_hole(root.label, pin, root.outline, spar.pin.load_n, pin_stack_thickness_m(t, spar.pin.root_boss),

@@ -49,6 +49,7 @@ from src.tools.aero_cad import mass_properties as mp
 from src.tools.fabrication.kit_mass import GLUE_NAME, areal_density_kg_m2, kit_mass_items
 from src.tools.fabrication.kit_quantities import kit_quantities, write_kit_quantities
 from src.tools.fabrication.nesting import MM_PER_M, Placement, kerfed_part, nest, place_kerfed
+from src.tools.fabrication.pin_holes import PA_TO_MPA, bolt_shear_allow_pa, bolt_shear_basis, bolt_shear_pa
 from src.tools.fabrication.wing_box_bosses import BOSS_LABELS, PIN_BOSS_LABELS
 from src.tools.fabrication.wing_parts import ROOT_PIN_BOSS_LABEL
 from src.tools.fabrication.wing_stiffness import REVERSAL_MARGIN, TIP_DEFLECTION_LOAD_FACTOR
@@ -90,6 +91,11 @@ RETENTION_STEPS: Final[tuple[str, ...]] = (
     "Plug each wing's spar into its socket with the pin in its holes.",
     "From inside the fuselage, put a washer on the bolt and drive it through `WM-R` (or `WM-L`), the cover and "
     "`WR-01` (or `WL-01`) into the captive nut; tighten by hand, it is nylon.",
+)
+BOLT_STRENGTH_NOTE: Final[str] = (  # Task 7 (K-47)
+    "Wing bolt strength (K-47): the {size} nylon bolt's shear at the plate/doubler interface, {shear:.1f} MPa on its "
+    "thread root under the pin's couple load ({load:.0f} N), is within {allow:.1f} MPa ({basis}). Bending of the "
+    "bolt's shank across the fuselage cover gap is not checked."
 )
 DBOX_NOTE: Final[str] = (
     "Leading-edge D-box (R45): glue {t} mm balsa sheet, grain spanwise, over the inset rib noses on the top and "
@@ -359,7 +365,13 @@ def _wing_stiffness(kit: Kit, settings: FabricationSettings) -> list[str]:
     return lines
 
 
-def _hardware(kit: Kit) -> list[str]:
+def _bolt_strength(kit: Kit, settings: FabricationSettings) -> str:
+    size, load = kit.spar.bolt.size, kit.spar.pin.load_n
+    return BOLT_STRENGTH_NOTE.format(size=size.name, shear=bolt_shear_pa(size, load) * PA_TO_MPA, load=load,
+                                     allow=bolt_shear_allow_pa(settings) * PA_TO_MPA, basis=bolt_shear_basis(settings))
+
+
+def _hardware(kit: Kit, settings: FabricationSettings) -> list[str]:
     bolt = kit.wing_bolt
     bolts = (f"2 nylon wing bolts {bolt.size_name} × {_to_mm(bolt.length_m):.0f} mm with washers (grip "
              f"{_to_mm(bolt.grip_m):.1f} mm)")
@@ -369,7 +381,8 @@ def _hardware(kit: Kit) -> list[str]:
              f"x = {_to_mm(bolt.plate_x_m):.0f} mm, z = {_to_mm(bolt.plate_z_m):.0f} mm (`WM-L` mirrored).")
     steps = [f"{n}. {step.format(size=bolt.size_name)}" for n, step in enumerate(RETENTION_STEPS, 1)]
     nuts = WING_NUTS.format(size=bolt.size_name)
-    return [*(f"- {item}" for item in (bolts, nuts, pins, WING_CONNECTORS)), "", where, "", *steps]
+    return [*(f"- {item}" for item in (bolts, nuts, pins, WING_CONNECTORS)), "", where, "", *steps, "",
+            _bolt_strength(kit, settings)]
 
 
 def build_sheet_text(kit: Kit, settings: FabricationSettings, placements: Mapping[str, Sequence[Placement]],
@@ -380,7 +393,7 @@ def build_sheet_text(kit: Kit, settings: FabricationSettings, placements: Mappin
     by_name = _items_by_name(kit, settings, items)
     bodies = (_summary(kit, by_name, placements), _parts(kit, settings, by_name), _tubes(kit), _linear(kit, settings),
               _joins(kit), _centreline_joint(kit, settings), _covering(kit, settings),
-              _wing_stiffness(kit, settings), _hardware(kit))
+              _wing_stiffness(kit, settings), _hardware(kit, settings))
     lines = ["# Laser-cut kit build sheet", ""]
     for heading, body in zip(BUILD_SHEET_SECTIONS, bodies, strict=True):
         lines += [f"## {heading}", "", *body, ""]

@@ -24,7 +24,8 @@ from src.tools.fabrication.pin_station import (
     pin_stations,
     search_bolt_and_pin,
 )
-from src.tools.fabrication.tubes import PIN_CHORD_FRACTION, KitUnavailable, PinOverload, PinPlan, pin_for_load
+from src.tools.fabrication.tubes import (PIN_CHORD_FRACTION, KitUnavailable, PinOverload, PinPlan, StationRefusal,
+                                         pin_for_load)
 from src.tools.fabrication.bolt_stock import BOLT_CHORD_FRACTION
 
 SETTINGS = DEFAULT_FABRICATION
@@ -166,7 +167,8 @@ def test_the_station_search_is_cached_and_strict_applies_after_the_lookup(g1_kit
     monkeypatch.setattr(pin_station, "root_pin_check", failing_check)
     lenient = pin_station.place_pin(spar, 0.5, layout, airfoil, settings, strict=False)
     searched = len(calls)
-    with pytest.raises(KitUnavailable, match=r"^WR-01: no wing bolt and anti-rotation pin stations pass"):  # K-45
+    # Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>"
+    with pytest.raises(KitUnavailable, match=r"^WR-01: the best wing bolt, M3 at 47\.5 % chord .*; pin: no station"):
         pin_station.place_pin(spar, 0.5, layout, airfoil, settings, strict=True)
     assert searched > 0 and len(calls) == searched  # the strict ask reused the lenient search
     pin_station.place_pin(spar, 0.6, layout, airfoil, settings, strict=False)  # another torque: a new search
@@ -230,6 +232,55 @@ def test_a_fuselage_refusal_that_is_not_the_plates_is_left_to_the_kit_build(g1_k
     pin_station.clear_station_cache()
 
 
+STATION_REFUSALS = (  # re-review minor 1: each depends on the pin and bolt stations
+    "the wing box (pin former ending at x = 0.500 m) lies aft of the tail-boom root (x = 0.450 m)",
+    "the wing box (pin former ending at x = 0.500 m) lies aft of the pod (x = 0.450 m)",
+    "the wing-box plates would reach down to the crutch",
+    "the wing-box plates are too shallow (5.0 mm) for their tabs",
+    "former stations collide: x = 0.300 m and 0.310 m (firewall / wing box) are closer than 20 mm",
+)
+
+
+@pytest.mark.parametrize("message", STATION_REFUSALS)
+def test_the_search_moves_on_for_every_station_dependent_fuselage_refusal(g1_kit_inputs, monkeypatch, message):
+    """Re-review minor 1: a fuselage refusal that depends on the station (`StationRefusal`), not only a `WM-` plate's,
+    sends the search to the next station."""
+    from src.tools.fabrication import pin_station
+
+    layout, airfoil, spar, settings = g1_kit_inputs
+
+    def plates(layout_, candidate, components, settings_, loads, plates_only):
+        if candidate.pin.chord_fraction > 0.66:
+            raise StationRefusal(message)
+        return ()
+
+    pin_station.clear_station_cache()
+    monkeypatch.setattr(pin_station, "root_spar_outlines", lambda *args: (None, None))
+    monkeypatch.setattr(pin_station, "root_bolt_check", lambda *args: (3.0, None))
+    monkeypatch.setattr(pin_station, "root_pin_check", lambda *args: (3.0, None))
+    monkeypatch.setattr(pin_station, "_former_reason", lambda *args: None)
+    monkeypatch.setattr(pin_station, "fuselage_parts", plates)
+    assert pin_station.place_pin(spar, 0.5, layout, airfoil, settings).pin.chord_fraction == pytest.approx(0.65)
+    pin_station.clear_station_cache()
+
+
+def test_the_fuselage_raises_its_station_dependent_refusals_as_station_refusals():
+    """Re-review minor 1: the wing box aft of the pod or the tail-boom root, and colliding former stations, are
+    `StationRefusal`s (the plates' crutch and depth refusals are raised the same way in `_mount`)."""
+    from types import SimpleNamespace
+
+    from src.tools.fabrication import fuselage_parts
+
+    pod = SimpleNamespace(fuselage_length_m=0.450, tail_boom=None)
+    with pytest.raises(StationRefusal, match=r"lies aft of the pod \(x = 0\.450 m\)$"):
+        fuselage_parts._check_layout_order(pod, 0.05, 0.20, 0.50)
+    boom = SimpleNamespace(fuselage_length_m=0.600, tail_boom=SimpleNamespace(x_start_m=0.450))
+    with pytest.raises(StationRefusal, match=r"lies aft of the tail-boom root"):
+        fuselage_parts._check_layout_order(boom, 0.05, 0.20, 0.50)
+    with pytest.raises(StationRefusal, match=r"^former stations collide"):
+        fuselage_parts._check_no_collision((0.30, 0.301))
+
+
 # ------------------------------------------------------------------------- wing bolt (K-45) ---
 def test_bolt_stations_start_at_the_r36_station_and_step_forward_then_aft():
     stations = bolt_stations()
@@ -275,14 +326,29 @@ def test_no_bolt_and_pin_passing_refuses_naming_the_part_its_best_e_over_d_and_s
 
     def pin_search(bolt: BoltPlan) -> StationSearch:
         return StationSearch(passed=None, best=_pin(0.55), refusal=KitUnavailable("WR-01: pin e/d 2.10 at 55 %"),
-                             best_e_over_d=2.10)
+                             best_e_over_d=2.10, best_reason="WR-01: anti-rotation pin hole edge distance 5.0 mm")
 
     outcome = search_bolt_and_pin(bolts, bolt_check, pin_search)
     assert outcome.passed is None and outcome.best == (BoltPlan(M3, 0.40), _pin(0.55))
+    assert str(outcome.refusal) == (  # Task 7 (K-47): flattened to "WR-01: <bolt reason>; pin: <pin reason>"
+        "WR-01: the best wing bolt, M3 at 40 % chord (M3 to M5 at 27.5 to 50 % searched), passes; pin: no station "
+        "from 70 % to 20 % chord passes, the best, 55 % chord, gives e/d 2.10 (anti-rotation pin hole edge distance "
+        "5.0 mm)")
+
+
+def test_no_bolt_passing_refuses_with_the_best_bolt_reason_and_no_pin_searched():
+    """K-47: the flat refusal when no bolt passes its own checks: the best bolt's reason, the pin never searched."""
+    def bolt_check(bolt: BoltPlan) -> StationCheck:
+        return StationCheck(2.4 if bolt.chord_fraction < 0.42 else 2.2, "WR-01: wing bolt hole edge distance 8.2 mm")
+
+    def pin_search(bolt: BoltPlan) -> StationSearch:
+        raise AssertionError("no bolt passed: the pin is not searched")
+
+    outcome = search_bolt_and_pin([BoltPlan(M3, 0.45), BoltPlan(M4, 0.40)], bolt_check, pin_search)
+    assert outcome.passed is None and outcome.best is None
     assert str(outcome.refusal) == (
-        "WR-01: no wing bolt and anti-rotation pin stations pass (bolts M3 to M5 at 27.5 to 50 % chord, the pin from "
-        "70 % to 20 %); the best, an M3 bolt at 40 % with the pin at 55 %, gives e/d 2.10 "
-        "(WR-01: pin e/d 2.10 at 55 %)")
+        "WR-01: no wing bolt (M3 to M5 at 27.5 to 50 % chord) passes, the best, M4 at 40 %, gives e/d 2.40 (wing bolt "
+        "hole edge distance 8.2 mm); pin: not searched, no wing bolt passed")
 
 
 def test_the_lever_runs_to_the_chosen_bolt():

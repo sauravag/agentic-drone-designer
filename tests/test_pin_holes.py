@@ -7,11 +7,12 @@ import build123d as bd
 import pytest
 
 from src.schemas.fabrication import DEFAULT_FABRICATION
-from src.tools.fabrication.load_case_basis import (ANC18_BIRCH_FSWX_PSI, PIN_EDGE_DISTANCE_RATIO, PLY_TENSILE_ALLOW_PA,
-                                                   PSI_TO_PA)
+from src.tools.fabrication.load_case_basis import (ANC18_BIRCH_FSWX_PSI, NYLON_BOLT_SHEAR_ALLOW_PA, PIN_EDGE_DISTANCE_RATIO,
+                                                   PLY_TENSILE_ALLOW_PA, PSI_TO_PA)
 from src.tools.fabrication.pin_holes import (
     PIN_BOSS_WIDTH_M,
     check_bolt_hole,
+    check_bolt_shear,
     check_pin_hole,
     edge_distance_m,
     pin_boss_width_m,
@@ -22,7 +23,7 @@ from src.tools.fabrication.pin_holes import (
 from src.tools.fabrication import wing_parts
 from src.tools.fabrication.rib_outline import Hole, circle_face, rect_face
 from src.tools.fabrication.tubes import MIN_WEB_M, KitUnavailable, PinPlan, pin_for_load
-from src.tools.fabrication.bolt_stock import M3, BoltPlan
+from src.tools.fabrication.bolt_stock import M3, M4, BoltPlan
 from tests.cad_helpers import hole_centre
 from tests.test_dbox_ladder import build_matched_kit
 
@@ -200,6 +201,20 @@ def test_bolt_hole_too_near_an_edge_is_refused():
         check_bolt_hole("WM-R", Hole(0.0, 0.0, 0.0055), square_face(0.012), 1.0, 0.003, SETTINGS)
 
 
+def test_the_nylon_bolt_shear_on_its_thread_root_is_checked():
+    """K-47: the bolt itself, one shear plane at the plate/doubler interface, on its thread root area, against the
+    sourced PA66 50 % RH yield over sqrt(3) and FS: an M3 bears 91.3 N."""
+    allow = NYLON_BOLT_SHEAR_ALLOW_PA / SETTINGS.safety_factor
+    at_limit = allow * M3.thread_root_area_m2
+    assert at_limit == pytest.approx(91.26, abs=0.01)
+    check_bolt_shear("WR-01", M3, at_limit, SETTINGS)
+    with pytest.raises(KitUnavailable, match=r"^WR-01: M3 nylon wing bolt shear 20\.6 MPa on its thread root "
+                                             r"\(4\.47 mm²\) > 20\.4 MPa \(PA66 at 50 % RH: yield 53 MPa / √3 / FS "
+                                             r"1\.5\) under the pin's couple load \(92 N\)$"):
+        check_bolt_shear("WR-01", M3, 1.01 * at_limit, SETTINGS)
+    check_bolt_shear("WR-01", M4, 1.01 * at_limit, SETTINGS)  # the next size bears it
+
+
 # ------------------------------------------------------------------------------------------ boss width ---
 def test_boss_width_is_the_clear_edge_distance_of_the_hole_it_clears():
     d = 0.0065
@@ -282,3 +297,15 @@ def test_edge_distance_skips_the_hole_s_own_arcs_without_a_boolean(monkeypatch):
     assert edge_distance_m(hole, square_face(0.040)) == pytest.approx(0.018, abs=1e-9)
     near = square_face(0.040).cut(circle_face(Hole(0.012, 0.0, 0.004))).faces()[0]  # another hole is an edge
     assert edge_distance_m(hole, near) == pytest.approx(0.008, abs=1e-9)
+
+
+def test_the_finished_root_doubler_refuses_a_bolt_its_couple_load_shears(g1_kit_inputs):
+    """K-47: the root doubler's finished checks shear the nylon bolt first, so a pin load the M3 cannot bear refuses
+    `WR-01` naming the bolt (and the station search skips that station, then that size)."""
+    import dataclasses
+
+    layout, airfoil, spar, settings = g1_kit_inputs
+    m3 = dataclasses.replace(spar, bolt=dataclasses.replace(spar.bolt, size=M3),
+                             pin=dataclasses.replace(spar.pin, load_n=150.0))
+    with pytest.raises(KitUnavailable, match=r"^WR-01: M3 nylon wing bolt shear 33\.5 MPa"):
+        wing_parts._root_rib(layout, airfoil, m3, settings)

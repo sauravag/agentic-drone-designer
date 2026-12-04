@@ -421,6 +421,9 @@ def test_g1_hardware_lists_the_fixed_items_and_3_mm_pins(kit_files):
     for item in ("2 nylon wing bolts M3 ×", "2 M3 nuts, one captive in each nut plate", "2 × 3 mm anti-rotation pins",
                  "2 wing connectors"):
         assert item in hardware
+    # K-47: the bolt's shear is checked and said so; its bending across the cover gap is not, and the sheet says so
+    assert "Wing bolt strength (K-47): the M3 nylon bolt's shear at the plate/doubler interface, " in hardware
+    assert "Bending of the bolt's shank across the fuselage cover gap is not checked." in hardware
 
 
 def test_parts_csv_mass_sums_to_part_mass(kit, kit_files):

@@ -71,6 +71,10 @@ class KitUnavailable(Exception):
     """The airframe cannot be built from stock; the message is user-facing."""
 
 
+class StationRefusal(KitUnavailable):
+    """A wing-box refusal that depends on the pin and bolt stations (the station search tries the next one)."""
+
+
 class PinOverload(KitUnavailable):
     """No stock rod, even with boss doublers, bears the anti-rotation pin's load (`pin_for_load`)."""
 

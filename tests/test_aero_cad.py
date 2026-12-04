@@ -281,16 +281,16 @@ G3_JUMP_STATIONS: tuple[float, float] = (0.40, 0.45)  # the search ends between 
 
 # Task 7 (K-40..K-42): the packer's warnings wrap the kit's own refusals (tests/test_fabrication_kit.py).
 # Fix round 2 (K-45): the wing bolt is searched with the pin; no pair passes in g2's or the g2 V-tail's root doubler.
+# Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
 G2_BALANCED_REFUSAL = "No laser kit: " + (
-    "WR-01: no wing bolt and anti-rotation pin stations pass (bolts M3 to M5 at 27.5 to 50 % chord, the pin from "
-    "70 % to 20 %); the best, an M3 bolt at 35 % with the pin at 70 %, gives e/d 1.50 (WR-01: no anti-rotation pin "
-    "station from 70 % to 20 % chord passes; the best, 70 % chord, gives e/d 1.50 (WR-01: anti-rotation pin hole edge "
-    "distance 9.8 mm < 16.3 mm (e/d 1.50 < 2.5, ANC-18 2.9050)))")
+    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5 at 27.5 to 50 % searched), passes; pin: no station from "
+    "70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.50 (anti-rotation pin hole edge distance 9.8 mm < "
+    "16.3 mm (e/d 1.50 < 2.5, ANC-18 2.9050))")
+# Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
 G2_VTAIL_PACK_REFUSAL = "No laser kit: " + (
-    "WR-01: no wing bolt and anti-rotation pin stations pass (bolts M3 to M5 at 27.5 to 50 % chord, the pin from "
-    "70 % to 20 %); the best, an M3 bolt at 35 % with the pin at 65 %, gives e/d 1.37 (WR-01: no anti-rotation pin "
-    "station from 70 % to 20 % chord passes; the best, 65 % chord, gives e/d 1.37 (WR-01: anti-rotation pin hole edge "
-    "distance 11.7 mm < 21.2 mm (e/d 1.37 < 2.5, ANC-18 2.9050)))")
+    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5 at 27.5 to 50 % searched), passes; pin: no station from "
+    "70 % to 20 % chord passes, the best, 65 % chord, gives e/d 1.37 (anti-rotation pin hole edge distance 11.7 mm < "
+    "21.2 mm (e/d 1.37 < 2.5, ANC-18 2.9050))")
 
 
 @pytest.mark.parametrize("case", ["g1", "g2", "g3"])

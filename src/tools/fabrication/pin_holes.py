@@ -17,8 +17,9 @@ from typing import Final
 import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings
-from src.tools.fabrication.load_case_basis import (ANC18_BIRCH_FSWX_PSI, PIN_EDGE_DISTANCE_RATIO, PLY_TENSILE_ALLOW_PA,
-                                                   PSI_TO_PA)
+from src.tools.fabrication.bolt_stock import BoltSize
+from src.tools.fabrication.load_case_basis import (ANC18_BIRCH_FSWX_PSI, NYLON_BOLT_SHEAR_ALLOW_PA, PA66_COND_YIELD_PA,
+                                                   PIN_EDGE_DISTANCE_RATIO, PLY_TENSILE_ALLOW_PA, PSI_TO_PA)
 from src.tools.fabrication.rib_outline import Hole, rect_face
 from src.tools.fabrication.tubes import BOSS_THICKNESS_FACTOR, MIN_WEB_M, RATIO_EPS, KitUnavailable
 
@@ -30,6 +31,7 @@ EDGE_DISTANCE_TOL_M: Final[float] = 1e-6
 EDGE_DISTANCE_SOURCE: Final[str] = "ANC-18 2.9050"
 M_TO_MM: Final[float] = 1e3
 PA_TO_MPA: Final[float] = 1e-6
+MM2_PER_M2: Final[float] = 1e6
 SHEAR_PLANES: Final[int] = 2  # a pin tearing out toward an edge shears the ply along both sides of its path
 # ANC-18 table 2-13, 3-ply birch, ultimate shear F_swx (load_case_basis ANC18_BIRCH_FSWX_PSI): 12.41 MPa.
 PLY_TEAR_OUT_ALLOW_PA: Final[float] = ANC18_BIRCH_FSWX_PSI * PSI_TO_PA
@@ -169,3 +171,30 @@ def check_bolt_hole(label: str, hole: Hole, outline: bd.Face, load_n: float, thi
         raise KitUnavailable(f"{label}: wing bolt hole bearing {bearing * PA_TO_MPA:.1f} MPa > "
                              f"{allowable * PA_TO_MPA:.1f} MPa under the pin's couple load ({load_n:.0f} N)")
     _check_tear_out(label, "wing bolt hole", hole, edge, load_n, thickness_m, settings)
+
+
+def check_bolt_shear(label: str, size: BoltSize, load_n: float, settings: FabricationSettings) -> None:
+    """K-47: the nylon wing bolt itself, one shear plane at the plate/doubler interface, carries the pin's couple
+    `load_n` on its thread root area: F / A_root <= NYLON_BOLT_SHEAR_ALLOW_PA (PA66 at 50 % RH) / FS. Raises
+    `KitUnavailable` naming part `label` (the station search then tries the next station, then the next size)."""
+    shear, allowable = bolt_shear_pa(size, load_n), bolt_shear_allow_pa(settings)
+    if shear > allowable * (1.0 + RATIO_EPS):
+        raise KitUnavailable(
+            f"{label}: {size.name} nylon wing bolt shear {shear * PA_TO_MPA:.1f} MPa on its thread root "
+            f"({size.thread_root_area_m2 * MM2_PER_M2:.2f} mm²) > {allowable * PA_TO_MPA:.1f} MPa "
+            f"({bolt_shear_basis(settings)}) under the pin's couple load ({load_n:.0f} N)")
+
+
+def bolt_shear_pa(size: BoltSize, load_n: float) -> float:
+    """K-47: the bolt's shear stress, `load_n` over its thread root area (one shear plane)."""
+    return load_n / size.thread_root_area_m2
+
+
+def bolt_shear_allow_pa(settings: FabricationSettings) -> float:
+    """K-47: the nylon bolt's shear allowable, NYLON_BOLT_SHEAR_ALLOW_PA / FS."""
+    return NYLON_BOLT_SHEAR_ALLOW_PA / settings.safety_factor
+
+
+def bolt_shear_basis(settings: FabricationSettings) -> str:
+    """The allowable's derivation, as the refusal and the build sheet quote it."""
+    return f"PA66 at 50 % RH: yield {PA66_COND_YIELD_PA * PA_TO_MPA:.0f} MPa / √3 / FS {settings.safety_factor:g}"

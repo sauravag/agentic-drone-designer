@@ -69,6 +69,7 @@ from src.tools.fabrication.tubes import (
     MIN_WEB_M,
     KitUnavailable,
     PlateLoads,
+    StationRefusal,
     SparPlan,
     boom_tube,
     overwrap_layers,
@@ -301,7 +302,7 @@ def _check_no_collision(mandatory: Sequence[float]) -> None:
     ordered = sorted(mandatory)
     for a, b in zip(ordered, ordered[1:]):
         if b - a < STATION_MERGE_M:
-            raise KitUnavailable(
+            raise StationRefusal(
                 f"former stations collide: x = {a:.3f} m and {b:.3f} m (firewall / wing box) are closer than "
                 f"{STATION_MERGE_M * 1e3:.0f} mm"
             )
@@ -315,7 +316,7 @@ def _check_layout_order(layout: AircraftLayout, firewall_m: float, fore_m: float
                              f"(x = {firewall_m:.3f} m)")
     end = layout.fuselage_length_m if layout.tail_boom is None else layout.tail_boom.x_start_m
     if pin_aft_m > end:
-        raise KitUnavailable(f"the wing box (pin former ending at x = {pin_aft_m:.3f} m) lies aft of the "
+        raise StationRefusal(f"the wing box (pin former ending at x = {pin_aft_m:.3f} m) lies aft of the "
                              f"{'pod' if layout.tail_boom is None else 'tail-boom root'} (x = {end:.3f} m)")
 
 
@@ -438,10 +439,10 @@ def _mount(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings
     z_bottom = holes.socket.y_m - holes.socket.diameter_m / 2.0 - MIN_WEB_M
     z_top = math.sqrt(rim**2 - y_outer**2)
     if z_bottom <= settings.sheet_for("crutch").thickness_m / 2.0:
-        raise KitUnavailable("the wing-box plates would reach down to the crutch")
+        raise StationRefusal("the wing-box plates would reach down to the crutch")
     tab_z = (z_bottom + MOUNT_TAB_INSET_M, z_top - MOUNT_TAB_INSET_M)
     if tab_z[1] - tab_z[0] < MOUNT_TAB_MIN_HEIGHT_M:
-        raise KitUnavailable(f"the wing-box plates are too shallow ({(z_top - z_bottom) * 1e3:.1f} mm) for their tabs")
+        raise StationRefusal(f"the wing-box plates are too shallow ({(z_top - z_bottom) * 1e3:.1f} mm) for their tabs")
     return _Mount(fore, x_max, (fore + t_former, pin_station), (z_bottom, z_top), tab_z,
                   y_outer - t_plate, y_outer, holes)
 

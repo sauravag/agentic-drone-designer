@@ -6,14 +6,17 @@ station search (`pin_station`) picks the smallest size and a station that pass. 
 kit, so `tubes.SparPlan` can carry a `BoltPlan`.
 
 Sources: clearance holes ISO 273 (medium series); hex nuts DIN 934 (across flats s, height m); plain washers ISO 7089
-(outside diameter d2, thickness h).
+(outside diameter d2, thickness h); coarse pitches ISO 261; the thread root (minor) diameter of the basic profile,
+d3 = d - 1.226869 P, ISO 724 (K-47: the bolt's shear is taken on it).
 """
 
+import math
 from dataclasses import dataclass
 from typing import Final
 
 # The R36 nut plate: a 15 mm disc round the M5 nut's 8 mm across flats, a 3.5 mm rim kept for every size.
 NUT_PLATE_RIM_M: Final[float] = 0.0035
+ISO_724_ROOT_FACTOR: Final[float] = 1.226869  # d3 = d - 1.226869 P (ISO 724, external thread minor diameter)
 BOLT_CHORD_FRACTION: Final[float] = 0.475  # R36's station: midway between the spar (25 %) and the pin's first station
 
 
@@ -28,6 +31,17 @@ class BoltSize:
     nut_height_m: float  # DIN 934 m
     washer_diameter_m: float  # ISO 7089 d2
     washer_thickness_m: float  # ISO 7089 h
+    pitch_m: float  # ISO 261 coarse
+
+    @property
+    def thread_root_diameter_m(self) -> float:
+        """The external thread's minor diameter d3 (ISO 724)."""
+        return self.diameter_m - ISO_724_ROOT_FACTOR * self.pitch_m
+
+    @property
+    def thread_root_area_m2(self) -> float:
+        """The thread root's cross-section, the area the bolt shears on (K-47)."""
+        return math.pi * self.thread_root_diameter_m**2 / 4.0
 
     @property
     def nut_plate_diameter_m(self) -> float:
@@ -35,9 +49,9 @@ class BoltSize:
         return self.nut_across_flats_m + 2.0 * NUT_PLATE_RIM_M
 
 
-M3: Final[BoltSize] = BoltSize("M3", 0.003, 0.0034, 0.0055, 0.0024, 0.007, 0.0005)
-M4: Final[BoltSize] = BoltSize("M4", 0.004, 0.0045, 0.007, 0.0032, 0.009, 0.0008)
-M5: Final[BoltSize] = BoltSize("M5", 0.005, 0.0055, 0.008, 0.004, 0.010, 0.001)
+M3: Final[BoltSize] = BoltSize("M3", 0.003, 0.0034, 0.0055, 0.0024, 0.007, 0.0005, 0.0005)
+M4: Final[BoltSize] = BoltSize("M4", 0.004, 0.0045, 0.007, 0.0032, 0.009, 0.0008, 0.0007)
+M5: Final[BoltSize] = BoltSize("M5", 0.005, 0.0055, 0.008, 0.004, 0.010, 0.001, 0.0008)
 BOLT_SIZES: Final[tuple[BoltSize, ...]] = (M3, M4, M5)  # smallest first
 
 

@@ -21,8 +21,10 @@ Sources read on 2026-12-03:
   Wood Handbook chapter 8 PDF (HTTP 403), and ANC-18 covers aircraft plywood, which the Wood Handbook's bolt rules
   (written for solid wood) do not.
 - SpanSet (UK) technical datasheet "Lashing Strap Cam Buckle 125/25" (spanset.com).
+- DuPont "Properties of ZYTEL nylon resins" (Zytel 101 L), read on 2026-12-04 (Task 7, ruling K-47).
 """
 
+import math
 from typing import Final, Optional, Union
 
 from src.tools.sizing.aero_model import VNE_TO_CRUISE
@@ -36,7 +38,8 @@ __all__ = [
     "GUST_DERIVED_VELOCITY_MS", "GUST_DERIVED_VELOCITY_MS_BASIS", "GUST_METHOD", "GUST_METHOD_BASIS",
     "LANDING_LOAD_FACTOR", "LANDING_LOAD_FACTOR_BASIS", "LANDING_LOAD_FACTOR_FLOOR", "LANDING_LOAD_FACTOR_FLOOR_BASIS",
     "LANDING_SINK_RATE_FLOOR_MS", "LANDING_SINK_RATE_FLOOR_MS_BASIS", "LANDING_WING_LIFT_FRACTION",
-    "LANDING_WING_LIFT_FRACTION_BASIS", "N_PER_DAN", "PA_PER_PSF", "PIN_EDGE_DISTANCE_RATIO",
+    "LANDING_WING_LIFT_FRACTION_BASIS", "NYLON_BOLT_SHEAR_ALLOW_PA", "NYLON_BOLT_SHEAR_ALLOW_PA_BASIS", "N_PER_DAN",
+    "PA66_COND_YIELD_PA", "PA_PER_PSF", "PIN_EDGE_DISTANCE_RATIO",
     "PIN_EDGE_DISTANCE_RATIO_BASIS", "PLY_TENSILE_ALLOW_PA", "PLY_TENSILE_ALLOW_PA_BASIS", "PLY_TENSILE_ALLOW_PSI",
     "PSI_TO_PA", "SPANSET_CAM_BUCKLE_LC_DAN", "figures",
     "landing_load_factor", "landing_sink_rate_ms",
@@ -215,6 +218,25 @@ PLY_TENSILE_ALLOW_PA_BASIS: Final[str] = (
     "1951 AN-P-69a three-ply construction; the table is the nearest primary source found."
 )
 
+# ------------------------------------------------------------------------------------------ nylon wing bolt ---
+PA66_COND_YIELD_PA: Final[float] = 53e6  # Zytel 101 L, ISO 527, 23 °C, conditioned at 50 % RH
+NYLON_BOLT_SHEAR_ALLOW_PA: Final[float] = PA66_COND_YIELD_PA / math.sqrt(3.0)  # 30.6 MPa, distortion-energy shear
+NYLON_BOLT_SHEAR_ALLOW_PA_BASIS: Final[str] = (
+    "DuPont 'Properties of ZYTEL® nylon resins' table, PA66 Zytel 101 L, as published in Rapid Electronics datasheet "
+    "523661 (https://static.rapidonline.com/pdf/523661_da_en_01.pdf, a paper-capture PDF created 2008-08-20), "
+    "retrieved and read 2026-12-04. Its text layer (OCR, quoted as read): 'Property Test conditions Standard ISO Units "
+    "DAM 5O0/0 RH Yield stress 50 mm/min, 23°C 527-11-2 M Pa 83 53', i.e. ISO 527-1/-2 tensile yield stress 83 MPa "
+    "dry as moulded and 53 MPa conditioned at 50 % RH (the wet state; equilibrium water 2.7 %, saturation 8.5 % "
+    "is not covered). Cross-check not read first-hand: a search excerpt of the Celanese Materials Database sheet for "
+    "Zytel 101L NC010 (revised 2023-04-04) gives 82 / 55 MPa; the lower 53 MPa is used. No maker shear strength for "
+    "conditioned PA66 was found: a 66 MPa ASTM D732 figure in a secondary copy of the Zytel 101L sheet had no readable "
+    "conditioning column and is not used. The shear allowable is the distortion-energy (von Mises) shear yield, "
+    "53 MPa / sqrt(3) = 30.6 MPa: a method, not a datasheet figure. Applied (Task 7, K-47): the nylon wing bolt in "
+    "single shear at the plate/doubler interface on its thread root area (ISO 724 d3), F / A_root <= "
+    "NYLON_BOLT_SHEAR_ALLOW_PA / FS, F the pin's couple load. The kit's nylon bolts are taken to be PA66; the "
+    "bending of the shank across the fuselage cover gap is not checked (the build sheet says so)."
+)
+
 # ------------------------------------------------------------------------------------------ battery straps ---
 SPANSET_CAM_BUCKLE_LC_DAN: Final[float] = 250.0
 BATTERY_STRAP_ALLOW_N: Final[float] = SPANSET_CAM_BUCKLE_LC_DAN * N_PER_DAN  # 2,500 N
@@ -252,6 +274,7 @@ def figures() -> tuple[tuple[str, FigureValue, str], ...]:
         ("GUST_METHOD", GUST_METHOD, GUST_METHOD_BASIS),
         ("PIN_EDGE_DISTANCE_RATIO", PIN_EDGE_DISTANCE_RATIO, PIN_EDGE_DISTANCE_RATIO_BASIS),
         ("PLY_TENSILE_ALLOW_PA", PLY_TENSILE_ALLOW_PA, PLY_TENSILE_ALLOW_PA_BASIS),
+        ("NYLON_BOLT_SHEAR_ALLOW_PA", NYLON_BOLT_SHEAR_ALLOW_PA, NYLON_BOLT_SHEAR_ALLOW_PA_BASIS),
         ("BATTERY_STRAP_ALLOW_N", BATTERY_STRAP_ALLOW_N, BATTERY_STRAP_ALLOW_N_BASIS),
         ("BATTERY_STRAPS_PER_PACK", BATTERY_STRAPS_PER_PACK, BATTERY_STRAPS_PER_PACK_BASIS),
     )

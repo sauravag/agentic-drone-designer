@@ -26,6 +26,7 @@ REQUIRED_FIGURES = frozenset({
     "LANDING_SINK_RATE_FLOOR_MS", "LANDING_WING_LIFT_FRACTION", "GEAR_SHOCK_EFFICIENCY", "GEAR_STROKE_M",
     "LANDING_LOAD_FACTOR", "LANDING_LOAD_FACTOR_FLOOR", "VNE_TO_CRUISE", "GUST_DERIVED_VELOCITY_MS", "GUST_METHOD",
     "PIN_EDGE_DISTANCE_RATIO", "PLY_TENSILE_ALLOW_PA", "BATTERY_STRAP_ALLOW_N", "BATTERY_STRAPS_PER_PACK",
+    "NYLON_BOLT_SHEAR_ALLOW_PA",
 })
 SEVEN_FPS_IN_MS = 2.1336  # 7 ft/s x 0.3048 m/ft, worked by hand
 TEN_FPS_IN_MS = 3.048
@@ -96,3 +97,13 @@ def test_ply_tensile_allowable_is_the_anc18_eq_2_53_minimum_rounded_down():
                                  + (sin * cos / ANC18_BIRCH_FSWX_PSI) ** 2)
     minimum_psi = float(strength_psi.min())
     assert PLY_TENSILE_ALLOW_PSI <= minimum_psi < PLY_TENSILE_ALLOW_PSI * (1.0 + ROUNDING_TOLERANCE)
+
+
+def test_the_nylon_bolt_shear_allowable_is_the_sourced_wet_pa66_yield_over_root_3():
+    """K-47: DuPont's Zytel 101 L yield stress at 50 % RH (ISO 527, 53 MPa), as shear by distortion energy."""
+    from src.tools.fabrication.load_case_basis import (NYLON_BOLT_SHEAR_ALLOW_PA, NYLON_BOLT_SHEAR_ALLOW_PA_BASIS,
+                                                       PA66_COND_YIELD_PA)
+    assert PA66_COND_YIELD_PA == pytest.approx(53e6)
+    assert NYLON_BOLT_SHEAR_ALLOW_PA == pytest.approx(53e6 / np.sqrt(3.0))
+    for text in ("Yield stress 50 mm/min, 23", "DAM 5O0/0 RH", "83 53", "ZYTEL", "50 % RH", "sqrt(3)"):
+        assert text in NYLON_BOLT_SHEAR_ALLOW_PA_BASIS, text
