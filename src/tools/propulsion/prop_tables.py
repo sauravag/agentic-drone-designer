@@ -38,7 +38,7 @@ from typing import Any, Final, Optional, Sequence
 
 import numpy as np
 
-from src.tools.propulsion.bemt import (PROP_AIRFOIL, PROP_MODEL_VERSION, REPRESENTATIVE_RE_MIN,
+from src.tools.propulsion.bemt import (POLAR_MACH_NODES, PROP_AIRFOIL, PROP_MODEL_VERSION, REPRESENTATIVE_RE_MIN,
                                        REPRESENTATIVE_STATION, BladeGeometry, PropBatch, PropModelError,
                                        bemt_points, generic_blade)
 
@@ -85,6 +85,16 @@ REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[3]
 AXIS_TOLERANCE: Final[float] = 1e-9
 # Blade count of every fixed-wing prop and of a table built without one; only other counts change the cache name.
 TWO_BLADES: Final[int] = 2
+# Per-table tip-Mach ceiling (FR-22). A high-pitch prop (P/D near or above 1) reaches zero thrust only at a high
+# advance ratio J0, where the helical tip Mach M_tip x sqrt(1 + (J0 / pi)^2) passes the airfoil polar's top Mach, so
+# BEMT stops before CT reaches zero in the top tip-Mach rows and the table cannot be closed. Only for a table that
+# fails that way, its top tip Mach is lowered to POLAR_MACH_TOP / sqrt(1 + (J0 / pi)^2) (J0 measured in the safe,
+# lowest-Mach rows; J0 rises with Mach), then stepped down by CEILING_STEP_RATIO until the table builds AND the
+# helical tip Mach at the zero-thrust J of its own top tip-Mach rows (interpolated CT crossing) is <= POLAR_MACH_TOP. The polars are never extended; a lookup above the ceiling is out of range. These
+# constants are deliberately not in GRID_SPEC: tables that build at TABLE_MAX_TIP_MACH never reach this rule.
+POLAR_MACH_TOP: Final[float] = POLAR_MACH_NODES[-1]
+CEILING_STEP_RATIO: Final[float] = 0.98
+MAX_CEILING_STEPS: Final[int] = 10
 
 # Everything that shapes the grid: a change to any of these changes the hash in the cache key and payload.
 GRID_SPEC: Final[str] = hashlib.sha1(repr((
@@ -225,18 +235,20 @@ def _rpm_for_tip_mach(diameter_m: float, tip_mach: float) -> float:
     return tip_mach * TABLE_SPEED_OF_SOUND / (math.pi * diameter_m) * SECONDS_PER_MINUTE
 
 
-def _axes(diameter_m: float, pitch_m: float) -> tuple[np.ndarray, np.ndarray]:
+def _axes(diameter_m: float, pitch_m: float,
+          mach_top: float = TABLE_MAX_TIP_MACH) -> tuple[np.ndarray, np.ndarray]:
     """(tip Mach nodes, equivalent-density nodes). The lowest Mach is where Re75 at the thinnest density sits just
-    above the BEMT floor, so every cell is inside the airfoil polars; density spans thin hot air to a cold day."""
+    above the BEMT floor, so every cell is inside the airfoil polars; density spans thin hot air to a cold day.
+    `mach_top` is TABLE_MAX_TIP_MACH except for a table under the per-table ceiling rule."""
     re_low: float = REPRESENTATIVE_RE_MIN * RE_FLOOR_MARGIN
     rpm_low: float = rpm_for_reynolds75(diameter_m, pitch_m, re_low, TABLE_THIN_RHO_EQ, TABLE_MU)
-    rpm_high: float = _rpm_for_tip_mach(diameter_m, TABLE_MAX_TIP_MACH)
+    rpm_high: float = _rpm_for_tip_mach(diameter_m, mach_top)
     if rpm_high <= rpm_low:
         raise ValueError(f"{diameter_m} m propeller: tip Mach at Re75 {re_low:.3g} already reaches "
-                         f"{TABLE_MAX_TIP_MACH}; no Mach range to tabulate")
+                         f"{mach_top:.4g}; no Mach range to tabulate")
     mach_low: float = math.pi * diameter_m * rpm_low / SECONDS_PER_MINUTE / TABLE_SPEED_OF_SOUND
-    nodes: int = max(2, math.ceil(math.log(TABLE_MAX_TIP_MACH / mach_low) / math.log(MACH_NODE_RATIO)) + 1)
-    mach: np.ndarray = np.geomspace(mach_low, TABLE_MAX_TIP_MACH, nodes)  # >= 2 nodes, ends exactly at the limit
+    nodes: int = max(2, math.ceil(math.log(mach_top / mach_low) / math.log(MACH_NODE_RATIO)) + 1)
+    mach: np.ndarray = np.geomspace(mach_low, mach_top, nodes)  # >= 2 nodes, ends exactly at the limit
     return mach, np.geomspace(TABLE_THIN_RHO_EQ, TABLE_DENSE_RHO_EQ, N_RHO_NODES)
 
 
@@ -321,7 +333,69 @@ def _build_table(diameter_m: float, pitch_m: float, n_blades: int = TWO_BLADES) 
     """Run BEMT over the (M, Re75, J) grid; widen the J axis until every row ends at CT <= 0. The generic blade
     keeps its planform at any blade count, so the axes are unchanged; BEMT scales solidity and tip loss with B."""
     blade: BladeGeometry = generic_blade(diameter_m, pitch_m, n_blades)
-    mach, densities = _axes(diameter_m, pitch_m)
+    try:
+        return _build_to(blade, TABLE_MAX_TIP_MACH)
+    except PropModelError:
+        ceiling: float | None = _polar_mach_ceiling(blade)
+        if ceiling is None:
+            raise
+    return _build_capped(blade, ceiling)
+
+
+def _helical_factor(j: float) -> float:
+    """Helical tip speed over blade tip speed at advance ratio J: sqrt(1 + (J / pi)^2)."""
+    return math.sqrt(1.0 + (j / math.pi) ** 2)
+
+
+def _polar_mach_ceiling(blade: BladeGeometry) -> float | None:
+    """First-guess tip-Mach ceiling for a table whose top rows run past the polar's Mach top, or None when that is
+    not the cause (J0 cannot be measured, or the helical tip Mach at TABLE_MAX_TIP_MACH stays inside the polars)."""
+    mach, densities = _axes(blade.diameter_m, blade.pitch_m)
+    try:
+        j_zero: float = _zero_thrust_j(blade, _cells(blade.diameter_m, mach[:1], densities))
+    except PropModelError:
+        return None
+    if TABLE_MAX_TIP_MACH * _helical_factor(j_zero) <= POLAR_MACH_TOP:
+        return None
+    return POLAR_MACH_TOP / _helical_factor(j_zero)
+
+
+def _build_capped(blade: BladeGeometry, ceiling: float) -> PropellerTable:
+    """Build under the per-table ceiling, stepping it down until the table closes (see POLAR_MACH_TOP)."""
+    for _ in range(MAX_CEILING_STEPS):
+        try:
+            table: PropellerTable = _build_to(blade, ceiling)
+        except PropModelError:
+            ceiling *= CEILING_STEP_RATIO
+            continue
+        if table.tip_mach[-1] * _helical_factor(zero_thrust_j_at_top(table)) > POLAR_MACH_TOP:
+            ceiling *= CEILING_STEP_RATIO
+            continue
+        logger.info("[Tool] prop_tables: %g x %g m %d-blade table capped at tip Mach %.3f (polar Mach top)",
+                    blade.diameter_m, blade.pitch_m, blade.n_blades, table.tip_mach[-1])
+        return table
+    raise PropModelError(f"{blade.diameter_m} x {blade.pitch_m} m propeller: no tip-Mach ceiling down to "
+                         f"{ceiling / CEILING_STEP_RATIO:.3f} closes the table inside the polar Mach top")
+
+
+def zero_thrust_j_at_top(table: PropellerTable) -> float:
+    """Largest zero-thrust J over the density rows of the top tip-Mach plane, CT interpolated linearly between the
+    J nodes on either side of its first sign change."""
+    crossings: list[float] = []
+    for row in table.ct[-1]:
+        i: int = next(k for k, ct in enumerate(row) if ct <= 0.0)  # a built row always ends at CT <= 0
+        if i == 0:
+            crossings.append(table.j[0])
+            continue
+        fraction: float = row[i - 1] / (row[i - 1] - row[i])
+        crossings.append(table.j[i - 1] + fraction * (table.j[i] - table.j[i - 1]))
+    return max(crossings)
+
+
+def _build_to(blade: BladeGeometry, mach_top: float) -> PropellerTable:
+    """The table up to tip Mach `mach_top`; PropModelError when BEMT fails before zero thrust in some row."""
+    diameter_m, pitch_m = blade.diameter_m, blade.pitch_m
+    mach, densities = _axes(diameter_m, pitch_m, mach_top)
     cells: _Cells = _cells(diameter_m, mach, densities)
     probes: np.ndarray = _probe_rows(len(mach), len(densities))
     j_top: float = J_TOP_MARGIN * _zero_thrust_j(blade, _Cells(cells.rpm[probes], cells.rho[probes]))
