@@ -1,5 +1,6 @@
-"""The shared source helper for the researched propulsion rows (Task 6): one dated page, the figures it backs and the
-quoted text that backs them (review M2: the schema matches field names only, so the quote is the human check)."""
+"""The shared source helper for the researched FPV rows (propulsion, Task 6; electronics, Task 7): one dated page,
+the figures it backs and the quoted text that backs them (review M2: the schema matches field names only, so the quote
+is the human check)."""
 
 import datetime as dt
 from typing import Final

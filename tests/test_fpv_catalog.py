@@ -29,7 +29,7 @@ from src.tools.database.seed_data import (CATALOG_TABLES, CATALOG_VERSION, catal
 from tests import fpv_fixtures as fx
 
 # The version before the fpv_* tables existed (ruling PF-5). 11 on this branch; the kit-fix rebase makes it 13 (and
-# moves CATALOG_VERSION past it, 17 after Task 6's fix-round bump), so update it in that rebase commit.
+# moves CATALOG_VERSION past it, 18 after Task 7's bump), so update it in that rebase commit.
 PRE_FPV_CATALOG_VERSION: Final[int] = 11
 FIXTURE_PRICE_USD: Final[float] = 10.0  # FIXTURE: a test input, not a researched price
 # sha256 of the fixed-wing tables' CREATE statements (sqlite_master, CATALOG_TABLES order) before the shared table
@@ -239,6 +239,14 @@ def test_catalogue_names_unique_per_table() -> None:
     assert _duplicate_keys(fx.fixture_catalog(motors=(motor, motor), thrust_tables=(row, row))) == [
         ("motors", (motor.name,)), ("thrust_tables", (row.motor_name, row.propeller_name, row.voltage_v, 1.0))]
     assert not _duplicate_keys(build_fpv_catalog(None))
+
+
+def test_real_catalogue_tables_are_full_priced_sourced_and_unique() -> None:  # ruling PF-7, added in Task 7
+    catalog = fpv_seed.fpv_catalog()  # the registered rows priced from the live price list
+    assert [field.name for field in dataclasses.fields(catalog) if not getattr(catalog, field.name)] == []
+    assert _unpriced(catalog) == []
+    assert _rows_citing(catalog, fx.FIXTURE_SOURCE_HOST) == []
+    assert _duplicate_keys(catalog) == []
 
 
 def test_pack_price_file_loads() -> None:

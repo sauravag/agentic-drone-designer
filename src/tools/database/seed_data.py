@@ -48,7 +48,9 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 #     the kit-fix rebase (ruling FR-7).
 # 15: fpv_propellers.hub_shaft_mm (the shaft a hub fits, ruling FR-15) and the Task 6 fix-round rows. Moves
 #     with the others at the kit-fix rebase.
-CATALOG_VERSION: Final[int] = 15
+# 16: researched fpv_flight_controllers, fpv_gps_units, fpv_receivers, fpv_cameras, fpv_vtxs, fpv_antennas and
+#     fpv_goggles rows (FPV Task 7). Moves with the others at the kit-fix rebase (ruling FR-7).
+CATALOG_VERSION: Final[int] = 16
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,
