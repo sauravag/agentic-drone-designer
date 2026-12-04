@@ -617,3 +617,31 @@ Source: https://hobbywing.com/en/uploads/file/20251117/986a3b74ff9f5f971bb8a84ba
 | 0.9 | 1934 | 43.5 | 16 | `90% 1934 43.5 697 17463 2.78` |
 | 1 | 2205 | 53.9 | 16 | `100% 2205 53.9 864 18503 2.55` |
 
+
+## Thrust-table gate result (Task 9)
+
+`gate_notes(fpv_catalog())`, 2026-12-04, with the drive model (`src/tools/fpv/drive.py`) at ISA sea level:
+
+- HQProp poly-carbonate: FAIL - worst thrust miss 28.7 %, worst power miss 52.6 %: exceeds the 15 % gate over 47 rows; power checked on 47 of 47 rows; 1 not gated (below table floor)
+- thrust-table gate 15 % (controller's call, spec §10.3); tables compared at ISA sea level
+
+| Family | Verdict | Worst thrust miss | Worst power miss | Rows gated | Rows not gated |
+|---|---|---|---|---|---|
+| HQProp poly-carbonate | **fail** | 28.7 % (Hobbywing 2807 1700KV, 7X4X3, 16 V, 90 %) | 52.6 % (EMAX E3 1507 2700KV, 4X4.3X3V1S, 24 V, 60 %) | 47 of 48 (13 within 15 %) | 1: EMAX E3 1507 3600KV 16 V 40 % (below table floor) |
+
+Per table (model minus maker, % of maker; rows within the gate count the larger of the two misses):
+
+| Motor | Propeller | V | Rows gated | Thrust error % | Power error % | Rows within 15 % |
+|---|---|---|---|---|---|---|
+| EMAX E3 1507 2700KV | HQProp 4X4.3X3V1S | 24 | 3 of 3 | -26.2 to -13.2 | +15.5 to +52.6 | 0 |
+| EMAX E3 1507 3600KV | HQProp 4X4.3X3V1S | 16 | 2 of 3 | -25.6 to -18.4 | +19.7 to +40.4 | 0 |
+| Hobbywing XRotor 2807 1300KV | HQProp 7X3.5X3V1S | 24 | 7 of 7 | +3.9 to +24.0 | -7.3 to +22.2 | 3 |
+| Hobbywing XRotor 2807 1300KV | HQProp 7X4X3 | 24 | 7 of 7 | +5.2 to +25.8 | -13.2 to +10.9 | 2 |
+| Hobbywing XRotor 2807 1500KV | HQProp 7X3.5X3V1S | 20 | 7 of 7 | +5.3 to +25.1 | -4.4 to +22.3 | 2 |
+| Hobbywing XRotor 2807 1500KV | HQProp 7X4X3 | 20 | 7 of 7 | +2.4 to +25.8 | -8.7 to +12.2 | 2 |
+| Hobbywing XRotor 2807 1700KV | HQProp 7X3.5X3V1S | 16 | 7 of 7 | +10.9 to +28.2 | -0.8 to +22.2 | 1 |
+| Hobbywing XRotor 2807 1700KV | HQProp 7X4X3 | 16 | 7 of 7 | +8.7 to +28.7 | -5.5 to +15.5 | 3 |
+
+Consequence (ruling FR-14): the family fails, so no HQProp propeller is offered at any size and step 1 has no
+propellers. This is reported as a blocker; the family is not split to dodge the gate. The per-row table, the maker rpm
+against each table's floor, and the hover-rpm check are in `.superpowers/sdd/2026-12-03-fpv-quad-step1/task-9-report.md`.
