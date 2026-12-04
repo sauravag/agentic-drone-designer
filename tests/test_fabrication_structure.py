@@ -54,7 +54,6 @@ from src.tools.sizing.aero_model import air_properties
 from src.tools.fabrication.rib_outline import Hole, circle_face, rect_face
 from src.tools.fabrication.pin_holes import pin_boss_width_m
 from src.tools.fabrication.wing_parts import wing_ribs
-from src.tools.fabrication.wing_retention import BOLT_CHORD_FRACTION
 from tests.cad_helpers import _fitted_layout, _synthetic_oml
 from tests.test_aero_cad import _synthetic_aero
 from tests.test_fabrication_kit import _build
@@ -340,9 +339,9 @@ def test_kit_spar_plan_sizes_the_pin_for_the_root_torque(kit_designs, g1_kit_inp
     spar = kit_spar_plan(sizing, layout, airfoil, SETTINGS)
     torsion = kit_spar_torsion(sizing, layout, SETTINGS)
     torque = max(torsion.hover_torque_nm, torsion.flight_torque_at(spar.joint_y_m))
-    station = spar.pin.chord_fraction
-    arm = abs(station - BOLT_CHORD_FRACTION) * layout.wing.chord_at(spar.joint_y_m)
-    assert station == pytest.approx(0.40)
+    station = spar.pin.chord_fraction  # Task 7 (K-45): 45 %, its lever to the chosen M3 bolt at 37.5 %
+    arm = abs(station - spar.bolt.chord_fraction) * layout.wing.chord_at(spar.joint_y_m)
+    assert (station, spar.bolt.chord_fraction) == pytest.approx((0.45, 0.375))
     assert spar.pin.load_n == pytest.approx(torque / arm)
     assert spar.pin == dataclasses.replace(size_pin(torque, arm, SETTINGS), chord_fraction=station)
 
@@ -538,9 +537,11 @@ def test_vtail_boom_check_includes_motor_mass(vtail_g1):
 
 
 # Task 7: the packer's warning wraps the kit's own refusal (`G2_PIN_REFUSAL` in tests/test_fabrication_kit.py)
-G2_PACK_REFUSAL = ("No laser kit: WR-01: no anti-rotation pin station from 70 % to 20 % chord bears its load (at the "
-                   "longest arm, 70 % chord: anti-rotation pin: 556 N from the spar's root torque overloads even a 8 mm "
-                   "rod with boss doublers)")  # fix round 1 m2: the longest lever, 70 %
+G2_PACK_REFUSAL = "No laser kit: " + (  # fix round 2 (K-45): no wing bolt and pin pair passes
+    "WR-01: no wing bolt and anti-rotation pin stations pass (bolts M3 to M5 at 27.5 to 50 % chord, the pin from "
+    "70 % to 20 %); the best, an M3 bolt at 35 % with the pin at 70 %, gives e/d 1.50 (WR-01: no anti-rotation pin "
+    "station from 70 % to 20 % chord passes; the best, 70 % chord, gives e/d 1.50 (WR-01: anti-rotation pin hole edge "
+    "distance 9.8 mm < 16.3 mm (e/d 1.50 < 2.5, ANC-18 2.9050)))")
 
 
 def test_g2_packs_no_kit_and_says_why(kit_designs, tmp_path):

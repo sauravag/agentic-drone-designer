@@ -74,7 +74,7 @@ from src.tools.fabrication.tubes import (
     overwrap_layers,
     size_overwrap,
 )
-from src.tools.fabrication.pin_holes import pin_tab, pin_tab_bottom_m
+from src.tools.fabrication.pin_holes import hole_tab_bottom_m, hole_tabs
 from src.tools.fabrication.wing_parts import (
     line_lean,
     pin_hole_m,
@@ -89,13 +89,8 @@ from src.tools.fabrication.wing_box_bosses import (
     socket_boss_outline,
 )
 from src.tools.fabrication.wing_retention import (
-    BOLT_CHORD_FRACTION,
     BOLT_HEAD_STACK_M,
     BOLT_THREAD_MARGIN_M,
-    BOLT_WASHER_DIAMETER_M,
-    M5_CLEARANCE_HOLE_M,
-    M5_DIAMETER_M,
-    M5_NUT_HEIGHT_M,
     check_clear_of_holes,
     check_clear_of_outlines,
     check_head_clear,
@@ -271,7 +266,7 @@ def mount_stations(layout: AircraftLayout, spar: SparPlan) -> tuple[float, float
     plates end, PIN_FORMER_GAP_M aft of the root pin or wing bolt, whichever is aft (K-41; clears the washer)."""
     xs = [socket_axis_m(layout, y)[0] for y in (0.0, spar.joint_y_m)]
     offset = spar.socket.od_m / 2.0 + SOCKET_FORMER_GAP_M
-    lines = (spar.pin.chord_fraction, BOLT_CHORD_FRACTION)
+    lines = (spar.pin.chord_fraction, spar.bolt.chord_fraction)
     pin = max(socket_axis_m(layout, 0.0, f)[0] for f in lines) + PIN_FORMER_GAP_M  # the root: the widest chord
     return min(xs) - offset, max(xs) + offset, pin
 
@@ -327,9 +322,10 @@ def _check_layout_order(layout: AircraftLayout, firewall_m: float, fore_m: float
 def _bolt_band_m(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings) -> tuple[float, float]:
     """R38: the x band no former may stand in: where the wing bolt line runs from the centreline out past its nut
     (it leans with taper), widened by the bolt's radius, the fit clearance and MIN_WEB_M."""
-    reach = spar.joint_y_m + settings.sheet_for("doubler").thickness_m + M5_NUT_HEIGHT_M + BOLT_THREAD_MARGIN_M
-    xs = [socket_axis_m(layout, y, BOLT_CHORD_FRACTION)[0] for y in (0.0, reach)]
-    band = M5_DIAMETER_M / 2.0 + settings.fit_clearance_m + MIN_WEB_M
+    bolt = spar.bolt
+    reach = spar.joint_y_m + settings.sheet_for("doubler").thickness_m + bolt.size.nut_height_m + BOLT_THREAD_MARGIN_M
+    xs = [socket_axis_m(layout, y, bolt.chord_fraction)[0] for y in (0.0, reach)]
+    band = bolt.size.diameter_m / 2.0 + settings.fit_clearance_m + MIN_WEB_M
     return min(xs) - band, max(xs) + band
 
 
@@ -398,16 +394,16 @@ def _oblique_diameter_m(layout: AircraftLayout, fraction: float, od_m: float, th
 
 def _plate_holes(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings, y_m: float) -> PlateHoles:
     """Socket, pin and wing-bolt holes (x, z) where each wing's spar axis / pin line / bolt line crosses the plate
-    slab whose mid-plane is at y, sized for the rod's oblique crossing plus the fit clearance (the bolt's M5
+    slab whose mid-plane is at y, sized for the rod's oblique crossing plus the fit clearance (the bolt's
     clearance hole needs none)."""
     t, clearance = settings.sheet_for("plate").thickness_m, settings.fit_clearance_m
     socket_d = _oblique_diameter_m(layout, SPAR_CHORD_STATION, spar.socket.od_m, t) + clearance
     pin_nominal = pin_hole_m(spar.pin.rod_m, settings) - clearance
     pin_d = _oblique_diameter_m(layout, spar.pin.chord_fraction, pin_nominal, t) + clearance
-    bolt_d = _oblique_diameter_m(layout, BOLT_CHORD_FRACTION, M5_CLEARANCE_HOLE_M, t)
+    bolt_d = _oblique_diameter_m(layout, spar.bolt.chord_fraction, spar.bolt.size.clearance_hole_m, t)
     return PlateHoles(Hole(*socket_axis_m(layout, y_m), socket_d),
                       Hole(*socket_axis_m(layout, y_m, spar.pin.chord_fraction), pin_d),
-                      Hole(*socket_axis_m(layout, y_m, BOLT_CHORD_FRACTION), bolt_d))
+                      Hole(*socket_axis_m(layout, y_m, spar.bolt.chord_fraction), bolt_d))
 
 
 def _plate_outer_y(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings, rim_m: float) -> float:
@@ -476,9 +472,9 @@ def wing_box_floor_m(layout: AircraftLayout, spar: SparPlan, settings: Fabricati
     depth = socket_boss_depth_m(spar, settings, loads)
     size_overwrap(spar.centre_moment_nm, spar.socket, _plate_gap_m(mount, depth, settings), settings)  # R24 fit
     bolt = _inner_face_holes(layout, spar, settings, mount).bolt  # R38: the head and washer stand inboard of it
-    floors = [pin_tab_bottom_m(mount.holes.pin, mount.z_m[0], settings.sheet_for("plate").thickness_m),  # K-40
+    floors = [hole_tab_bottom_m(*mount.holes[1:], mount.z_m[0], settings.sheet_for("plate").thickness_m),  # K-45
               socket_axis_m(layout, 0.0)[1] - spar.socket.od_m / 2.0 - wrap_m,
-              bolt.y_m - BOLT_WASHER_DIAMETER_M / 2.0]
+              bolt.y_m - spar.bolt.size.washer_diameter_m / 2.0]
     if depth is not None:
         hole = _inner_face_holes(layout, spar, settings, mount).socket
         check_skirt_clears_crutch(hole, depth, settings.sheet_for("crutch").thickness_m)  # as the kit will (M7)
@@ -490,7 +486,7 @@ def _plate_component_cuts(frame: _Frame, side: int) -> list[Cut]:
     """xz openings for components whose box (grown by half the gap) reaches into this side's plate slab."""
     m, gap = frame.mount, COMPONENT_GAP_M / 2.0
     y0, y1 = sorted((side * m.y_inner_m, side * m.y_outer_m))
-    floor = pin_tab_bottom_m(m.holes.pin, m.z_m[0], m.y_outer_m - m.y_inner_m)  # K-40: down to any pin tab
+    floor = hole_tab_bottom_m(*m.holes[1:], m.z_m[0], m.y_outer_m - m.y_inner_m)  # K-45: down to any hole tab
     hits = [c for c in frame.components if _overlaps(c, 0, m.x_min_m, m.x_max_m, gap)
             and _overlaps(c, 1, y0, y1, gap) and _overlaps(c, 2, floor, m.z_m[1], gap)]
     return [(c.name, rect_face(c.x_min - gap, c.center_m[2] - c.size_m[2] / 2.0 - gap,
@@ -503,8 +499,8 @@ def _mount_plate(frame: _Frame, side: int) -> KitPart:
     body = rect_face(m.body_x_m[0], m.z_m[0], m.body_x_m[1], m.z_m[1])
     tabs = (rect_face(m.x_min_m, m.tab_z_m[0], m.body_x_m[0], m.tab_z_m[1]),
             rect_face(m.body_x_m[1], m.tab_z_m[0], m.x_max_m, m.tab_z_m[1]))
-    pin_tabs = pin_tab(m.holes.pin, m.body_x_m, m.z_m[0], m.y_outer_m - m.y_inner_m, frame.crutch_t_m, label)
-    plain = single_face(body.fuse(*tabs, *pin_tabs).clean(), label)
+    grown = hole_tabs(*m.holes[1:], m.body_x_m, m.z_m[0], m.y_outer_m - m.y_inner_m, frame.crutch_t_m, label)
+    plain = single_face(body.fuse(*tabs, *grown).clean(), label)
     pieces = _cut_openings(plain, plain, _plate_component_cuts(frame, side), None, tabs, label, "plate")
     outline = single_face(bd.Compound(pieces), label)
     socket, pin, bolt = m.holes
@@ -556,8 +552,8 @@ def _check_bolt_seats(frame: _Frame, spar: SparPlan, bosses: Sequence[KitPart]) 
     and its head (BOLT_HEAD_STACK_M proud of that face) is clear of every component."""
     m = frame.mount
     socket, pin, bolt = _inner_face_holes(frame.layout, spar, frame.settings, m)
-    washer = Hole(bolt.x_m, bolt.y_m, BOLT_WASHER_DIAMETER_M)
-    half = BOLT_WASHER_DIAMETER_M / 2.0
+    washer = Hole(bolt.x_m, bolt.y_m, spar.bolt.size.washer_diameter_m)
+    half = washer.diameter_m / 2.0
     for side, label in ((1, "WM-R"), (-1, "WM-L")):
         check_clear_of_holes(washer, (socket, pin), label, "the socket or the pin")
         check_clear_of_outlines(washer, [b.outline for b in bosses], label, "a boss")
@@ -777,14 +773,13 @@ def _crutch(frame: _Frame) -> KitPart:
 # ------------------------------------------------------------------------------------------ API ---
 def fuselage_parts(
     layout: AircraftLayout, spar: SparPlan, components: Sequence[PlacedComponent], settings: FabricationSettings,
-    *, loads: PlateLoads,
+    *, loads: PlateLoads, plates_only: bool = False,
 ) -> tuple[KitPart, ...]:
     """Crutch `C-1`, half-formers `F-nnU`/`F-nnL`, firewall `FW-1a`/`FW-1b`, wing-box plates `WM-L`/`WM-R` (plus
     socket bosses `WM-LD`/`WM-RD` when the plates alone cannot bear `loads`, R27/R32, and pin bosses `WM-LPD`/`WM-RPD`
-    when the pin needs them, R31) and boom mounts `BM-1`/`BM-2`.
-
-    Every component crossing a former, the crutch or a plate gets an opening there; with no components the
-    formers carry only lightening holes (plus stringer notches and the wing-box slots).
+    when the pin needs them, R31) and boom mounts `BM-1`/`BM-2`; only the plates and their bosses with `plates_only`
+    (the pin station search, K-46). Every component crossing a former, the crutch or a plate gets an opening there;
+    with no components the formers carry only lightening holes (plus stringer notches and the wing-box slots).
     """
     frame = _Frame(
         layout=layout, settings=settings, components=tuple(components),
@@ -793,8 +788,10 @@ def fuselage_parts(
         crutch_t_m=settings.sheet_for("crutch").thickness_m, former_t_m=settings.sheet_for("former").thickness_m,
         bulkhead_t_m=settings.sheet_for("bulkhead").thickness_m,
     )
-    formers = _half_formers(frame)  # first, so a too-big component is reported against the former it breaks
+    formers = () if plates_only else _half_formers(frame)  # first: a too-big component names the former it breaks
     plates = {side: _mount_plate(frame, side) for side in (-1, 1)}
     bosses = _wing_box_bosses(frame, spar, loads, plates)
     _check_bolt_seats(frame, spar, bosses)
+    if plates_only:
+        return plates[-1], plates[1], *bosses
     return (_crutch(frame), *formers, *_firewall(frame), plates[-1], plates[1], *bosses, *_boom_mount_parts(frame))

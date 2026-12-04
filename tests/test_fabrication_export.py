@@ -417,8 +417,8 @@ def test_build_sheet_lists_the_pin_bosses_and_the_pin_size(bossed_kit, bossed_ki
 
 def test_g1_hardware_lists_the_fixed_items_and_3_mm_pins(kit_files):
     hardware = _section(kit_files.build_sheet.read_text(), "Hardware")
-    # Task 7: K-42 starts the pin ladder at the 3 mm stock rod (g1's pin was 4 mm)
-    for item in ("2 nylon wing bolts M5 ×", "2 M5 nuts, one captive in each nut plate", "2 × 3 mm anti-rotation pins",
+    # Task 7: K-42 starts the pin ladder at the 3 mm stock rod (g1's pin was 4 mm); K-45 sizes the bolt (M3, was M5)
+    for item in ("2 nylon wing bolts M3 ×", "2 M3 nuts, one captive in each nut plate", "2 × 3 mm anti-rotation pins",
                  "2 wing connectors"):
         assert item in hardware
 

@@ -15,13 +15,14 @@ from src.tools.fabrication.pin_holes import (
     check_pin_hole,
     edge_distance_m,
     pin_boss_width_m,
-    pin_keep_out,
+    edge_keep_out,
     pin_tab,
     pin_tab_bottom_m,
 )
 from src.tools.fabrication import wing_parts
 from src.tools.fabrication.rib_outline import Hole, circle_face, rect_face
 from src.tools.fabrication.tubes import MIN_WEB_M, KitUnavailable, PinPlan, pin_for_load
+from src.tools.fabrication.bolt_stock import M3, BoltPlan
 from tests.cad_helpers import hole_centre
 from tests.test_dbox_ladder import build_matched_kit
 
@@ -30,11 +31,12 @@ PIN_ALLOW = SETTINGS.ply_bearing_allow_pa / SETTINGS.safety_factor
 THINNEST_PIN_SHEET_M = min(SETTINGS.sheet_for("plate").thickness_m, SETTINGS.sheet_for("doubler").thickness_m)
 # Too much for a plain 5 mm rod, enough for a plain 6 mm one (bearing F / (d t) <= allowable / FS).
 FORCE_NEEDING_6MM_PLAIN = 0.95 * PIN_ALLOW * 0.006 * THINNEST_PIN_SHEET_M
-# Task 7 (K-40/K-41/K-42): matched g1's 4 mm pin on master 1b5fc51 sat at 70 % chord, where its root doubler gives
-# e/d 1.22. Its pin now passes at 40 % chord on the 3 mm rod, the load being the root torque (11.2525 N x 45 % chord)
-# over the 7.5 % chord arm to the wing bolt.
+# Task 7 (K-40..K-45): matched g1's 4 mm pin on master 1b5fc51 sat at 70 % chord, where its root doubler gives
+# e/d 1.22. Its wing bolt is now an M3 at 37.5 % chord (the M5 at 47.5 % broke the sourced e/d) and its pin passes at
+# 45 % on the 3 mm rod, the load being the root torque (11.2525 N x 45 % chord) over the 7.5 % chord lever to the bolt.
+G1_BOLT = BoltPlan(M3, 0.375)
 G1_PIN = PinPlan(rod_m=0.003, load_n=pytest.approx(11.252450677 * 0.45 / 0.075, rel=1e-6), plate_boss=False,
-                 root_boss=False, chord_fraction=0.40)
+                 root_boss=False, chord_fraction=0.45)
 
 
 def square_face(side_m: float) -> bd.Face:
@@ -51,7 +53,7 @@ def test_g1_pin_passes_at_its_chosen_station(designs):
     """Task 7 (K-40 rewrites "g1's pin unchanged"): g1's pin passes edge distance, net section and bearing at its
     chosen station."""
     kit = build_matched_kit(designs, "g1")
-    assert kit.spar.pin == G1_PIN
+    assert (kit.spar.bolt, kit.spar.pin) == (G1_BOLT, G1_PIN)
     _assert_built_pin_holes_meet_the_edge_distance(kit)  # fix round 1 (I1): measured on the built parts
 
 
@@ -60,6 +62,7 @@ def test_a_pin_passes_at_its_chosen_station(designs):
     load the root torque (9.6227 N x 45 % chord) over the 17.5 % chord arm to the wing bolt."""
     kit = build_matched_kit(designs, "g1_epp_hand")
     pin = kit.spar.pin
+    assert kit.spar.bolt == BoltPlan(M3, 0.475)  # Task 7 (K-45): the smallest stock bolt at R36's station
     assert pin.chord_fraction == pytest.approx(0.65) and pin.rod_m == pytest.approx(0.003)
     assert pin.load_n == pytest.approx(9.6226891 * 0.45 / 0.175, rel=1e-6)
     assert not (pin.plate_boss or pin.root_boss)
@@ -70,20 +73,25 @@ def test_a_pin_passes_at_its_chosen_station(designs):
 PIN_HOLE_OBLIQUE_ALLOWANCE_M = 0.0012
 
 
-def _built_pin_hole(part, rod_m: float) -> Hole:
-    """The pin's round hole in a built part, in the part's own (outline) frame."""
-    (hole,) = [Hole(c.X, c.Y, d) for c, d in ((hole_centre(w), 2.0 * w.edges()[0].radius)
-                                              for w in part.outline.inner_wires() if len(w.edges()) == 1)
-               if rod_m < d < rod_m + PIN_HOLE_OBLIQUE_ALLOWANCE_M]
-    return hole
+def _built_pin_and_bolt_holes(part, spar) -> tuple[Hole, Hole]:
+    """The pin's and the wing bolt's round holes in a built part (its own outline frame): the two small round holes,
+    told apart by their chord order (x runs aft in both the rib and the plate frames)."""
+    lo = min(spar.pin.rod_m, spar.bolt.size.clearance_hole_m)
+    hi = max(spar.pin.rod_m, spar.bolt.size.clearance_hole_m) + PIN_HOLE_OBLIQUE_ALLOWANCE_M
+    small = sorted((Hole(c.X, c.Y, d) for c, d in ((hole_centre(w), 2.0 * w.edges()[0].radius)
+                                                   for w in part.outline.inner_wires() if len(w.edges()) == 1)
+                    if lo - 1e-6 <= d < hi), key=lambda h: h.x_m)
+    assert len(small) == 2, part.label
+    fore, aft = small
+    return (aft, fore) if spar.pin.chord_fraction > spar.bolt.chord_fraction else (fore, aft)
 
 
 def _assert_built_pin_holes_meet_the_edge_distance(kit) -> None:
-    """I1: the pin hole's e/d on the FINISHED root doubler and both wing-box plates, every hole an edge."""
+    """I1/K-45: the pin's and the wing bolt's e/d on the FINISHED root doubler and both plates, every hole an edge."""
     for label in ("WR-01", "WM-R", "WM-L"):
         part = next(p for p in kit.parts if p.label == label)
-        hole = _built_pin_hole(part, kit.spar.pin.rod_m)
-        assert edge_distance_m(hole, part.outline) / hole.diameter_m >= PIN_EDGE_DISTANCE_RATIO - 1e-6, label
+        for hole in _built_pin_and_bolt_holes(part, kit.spar):
+            assert edge_distance_m(hole, part.outline) / hole.diameter_m >= PIN_EDGE_DISTANCE_RATIO - 1e-6, label
 
 
 def test_hole_too_near_edge_is_refused():
@@ -154,14 +162,14 @@ def test_net_section_and_tear_out_use_the_stack_thickness():
 
 
 # ----------------------------------------------------------------------------------- keep-out and bolt ---
-def test_pin_keep_out_puts_every_hole_kept_a_web_clear_at_the_sourced_edge_distance():
+def test_edge_keep_out_puts_every_hole_kept_a_web_clear_at_the_sourced_edge_distance():
     """C1: wiring and lightening holes keep MIN_WEB_M from the keep-out circle, so their edges sit e/d x d from the
     pin's centre (holes count as edges)."""
     pin = Hole(0.010, 0.002, 0.0034)
-    ring = pin_keep_out(pin)
+    ring = edge_keep_out(pin)
     assert (ring.x_m, ring.y_m) == (pin.x_m, pin.y_m)
     assert ring.diameter_m / 2.0 + MIN_WEB_M == pytest.approx(PIN_EDGE_DISTANCE_RATIO * pin.diameter_m)
-    assert pin_keep_out(Hole(0.0, 0.0, 0.0005)).diameter_m == pytest.approx(0.0005)  # never smaller than the hole
+    assert edge_keep_out(Hole(0.0, 0.0, 0.0005)).diameter_m == pytest.approx(0.0005)  # never smaller than the hole
 
 
 def test_bolt_hole_bearing_under_the_couple_load_is_checked():
@@ -176,11 +184,20 @@ def test_bolt_hole_bearing_under_the_couple_load_is_checked():
 
 
 def test_bolt_hole_tear_out_under_the_couple_load_is_checked():
-    d, t, e = 0.0055, 0.003, 0.006
-    allow = ANC18_BIRCH_FSWX_PSI * PSI_TO_PA / SETTINGS.safety_factor
+    """Task 7 (K-45): with the bolt hole at e/d >= 2.5 bearing governs at the default allowables, so a higher bearing
+    allowable lets the tear-out check be reached."""
+    d, t, e = 0.0055, 0.003, 0.014
+    strong = SETTINGS.model_copy(update={"ply_bearing_allow_pa": 100e6})
+    allow = ANC18_BIRCH_FSWX_PSI * PSI_TO_PA / strong.safety_factor
     load = 1.01 * allow * 2.0 * (e - d / 2.0) * t  # under bearing, over tear-out
     with pytest.raises(KitUnavailable, match=r"^WR-01: wing bolt hole tear-out shear 8\.4 MPa > 8\.3 MPa"):
-        check_bolt_hole("WR-01", Hole(0.0, 0.0, d), square_face(2.0 * e), load, t, SETTINGS)
+        check_bolt_hole("WR-01", Hole(0.0, 0.0, d), square_face(2.0 * e), load, t, strong)
+
+
+def test_bolt_hole_too_near_an_edge_is_refused():
+    """K-45: the wing bolt's hole meets the sourced edge distance like the pin's."""
+    with pytest.raises(KitUnavailable, match=r"^WM-R: wing bolt hole edge distance 6\.0 mm < 13\.7 mm \(e/d 1\.09"):
+        check_bolt_hole("WM-R", Hole(0.0, 0.0, 0.0055), square_face(0.012), 1.0, 0.003, SETTINGS)
 
 
 # ------------------------------------------------------------------------------------------ boss width ---
@@ -253,3 +270,15 @@ def test_a_root_doubler_shallower_at_build_than_the_station_search_saw_refuses(g
     monkeypatch.setattr(wing_parts, "_wing_rib_profile", inset_over_the_pin)
     with pytest.raises(KitUnavailable, match=r"^WR-01: anti-rotation pin hole edge distance .* \(e/d 2\.00 < 2\.5"):
         wing_parts.wing_ribs(layout, airfoil, spar, settings)
+
+
+def test_edge_distance_skips_the_hole_s_own_arcs_without_a_boolean(monkeypatch):
+    """K-46: the hole's own circle (whole, or split into arcs by the kernel) is skipped edge by edge, so no fuse is
+    needed: a boolean here ran tens of thousands of times in a pod search."""
+    hole = Hole(0.002, 0.0, 0.004)
+    drilled = square_face(0.040).cut(circle_face(hole)).faces()[0]
+    monkeypatch.setattr(bd.Face, "fuse", lambda *a, **k: pytest.fail("edge_distance_m must not fuse"))
+    assert edge_distance_m(hole, drilled) == pytest.approx(0.018, abs=1e-9)
+    assert edge_distance_m(hole, square_face(0.040)) == pytest.approx(0.018, abs=1e-9)
+    near = square_face(0.040).cut(circle_face(Hole(0.012, 0.0, 0.004))).faces()[0]  # another hole is an edge
+    assert edge_distance_m(hole, near) == pytest.approx(0.008, abs=1e-9)

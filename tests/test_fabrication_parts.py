@@ -212,9 +212,9 @@ def test_root_rib_is_a_3mm_doubler_with_pin_hole(g1_kit_inputs, ribs):
         assert settings.sheet_for(root.family).thickness_m == pytest.approx(0.003)
     root = ribs_by_label(ribs)["WR-01"]
     chord = layout.wing.chord_at(_station(root, settings))
-    # Task 7: g1's pin is the 3 mm rod (K-42) at its chosen station, 40 % chord (K-41), not 4 mm at 70 %
+    # Task 7: g1's pin is the 3 mm rod (K-42) at its chosen station, 45 % chord (K-41/K-45), not 4 mm at 70 %
     station = spar.pin.chord_fraction
-    assert (station, spar.pin.rod_m) == pytest.approx((0.40, 0.003))
+    assert (station, spar.pin.rod_m) == pytest.approx((0.45, 0.003))
     pin = next(w for w in root.outline.inner_wires()
                if hole_centre(w).X == pytest.approx(station * chord, abs=1e-3))  # R19: at mid-slab (exact check below)
     assert hole_centre(pin).Y == pytest.approx(camber_at(airfoil, station) * chord, abs=1e-3)

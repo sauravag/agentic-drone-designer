@@ -44,6 +44,16 @@ def test_airfoil_thickness_and_camber() -> None:
     assert camber_at(naca, 0.4) == pytest.approx(0.04, abs=0.005)
 
 
+def test_camber_is_memoised_per_airfoil_and_station() -> None:
+    """K-46 (kit-fix Task 7): the mean line is looked up tens of thousands of times at a handful of stations per kit;
+    each lookup used to rebuild the AeroSandbox airfoil. The answer is unchanged, the second ask is a cache hit."""
+    naca = load_airfoil("naca4415")
+    camber_at.cache_clear()
+    first = camber_at(naca, 0.37)
+    assert camber_at(naca, 0.37) == first == pytest.approx(float(naca.to_asb().local_camber(0.37)), abs=1e-15)
+    assert camber_at.cache_info().hits == 1
+
+
 def test_selig_dat_round_trip(tmp_path: Path) -> None:
     shape = load_airfoil("sd7037")
     path = write_selig_dat(shape, tmp_path / "sd7037.dat")
@@ -270,13 +280,17 @@ G3_JUMP_STATIONS: tuple[float, float] = (0.40, 0.45)  # the search ends between 
 
 
 # Task 7 (K-40..K-42): the packer's warnings wrap the kit's own refusals (tests/test_fabrication_kit.py).
-# Fix round 1 (m2): the lever is the nearer of the bolt and the spar, so the longest arm is at 70 % chord.
-G2_BALANCED_REFUSAL = ("No laser kit: WR-01: no anti-rotation pin station from 70 % to 20 % chord bears its load (at the "
-                       "longest arm, 70 % chord: anti-rotation pin: 556 N from the spar's root torque overloads even a 8 "
-                       "mm rod with boss doublers)")
-G2_VTAIL_PACK_REFUSAL = ("No laser kit: WR-01: no anti-rotation pin station from 70 % to 20 % chord bears its load (at "
-                         "the longest arm, 70 % chord: anti-rotation pin: 600 N from the spar's root torque overloads "
-                         "even a 8 mm rod with boss doublers)")
+# Fix round 2 (K-45): the wing bolt is searched with the pin; no pair passes in g2's or the g2 V-tail's root doubler.
+G2_BALANCED_REFUSAL = "No laser kit: " + (
+    "WR-01: no wing bolt and anti-rotation pin stations pass (bolts M3 to M5 at 27.5 to 50 % chord, the pin from "
+    "70 % to 20 %); the best, an M3 bolt at 35 % with the pin at 70 %, gives e/d 1.50 (WR-01: no anti-rotation pin "
+    "station from 70 % to 20 % chord passes; the best, 70 % chord, gives e/d 1.50 (WR-01: anti-rotation pin hole edge "
+    "distance 9.8 mm < 16.3 mm (e/d 1.50 < 2.5, ANC-18 2.9050)))")
+G2_VTAIL_PACK_REFUSAL = "No laser kit: " + (
+    "WR-01: no wing bolt and anti-rotation pin stations pass (bolts M3 to M5 at 27.5 to 50 % chord, the pin from "
+    "70 % to 20 %); the best, an M3 bolt at 35 % with the pin at 65 %, gives e/d 1.37 (WR-01: no anti-rotation pin "
+    "station from 70 % to 20 % chord passes; the best, 65 % chord, gives e/d 1.37 (WR-01: anti-rotation pin hole edge "
+    "distance 11.7 mm < 21.2 mm (e/d 1.37 < 2.5, ANC-18 2.9050)))")
 
 
 @pytest.mark.parametrize("case", ["g1", "g2", "g3"])

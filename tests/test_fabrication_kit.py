@@ -70,15 +70,19 @@ def g1_hand_kit(kit_designs, g1_hand_kit_inputs):
 
 # Task 7: saved g2's kit refuses at WR-01 (`test_saved_g2_kit_refuses_at_its_root_doubler`); g1 keeps this covered.
 KIT_CASES: list[str] = ["g1"]
-# Task 7 (K-40..K-42, fix round 1 m2): saved g2 (19.4 kg quadplane): the pin reacts the root torque against the nearer
-# of the bolt and the spar, so its longest lever is 22.5 % chord at 70 %, where even the 8 mm bossed rod is overloaded.
-G2_PIN_REFUSAL = ("WR-01: no anti-rotation pin station from 70 % to 20 % chord bears its load (at the longest arm, "
-                  "70 % chord: anti-rotation pin: 556 N from the spar's root torque overloads even a 8 mm rod with "
-                  "boss doublers)")
-# Task 7 (K-41/K-42, fix round 1 m2): the same for saved g2_vtail.
-G2_VTAIL_PIN_REFUSAL = ("WR-01: no anti-rotation pin station from 70 % to 20 % chord bears its load (at the longest arm, "
-                        "70 % chord: anti-rotation pin: 600 N from the spar's root torque overloads even a 8 mm rod with "
-                        "boss doublers)")
+# Task 7 (K-40..K-45): saved g2 (19.4 kg quadplane): with the wing bolt searched too (an M3 forward gives the pin a
+# lever it bears), no bolt and pin pair meets the sourced e/d in its root doubler: the best pin hole is at e/d 1.50.
+G2_PIN_REFUSAL = (
+    "WR-01: no wing bolt and anti-rotation pin stations pass (bolts M3 to M5 at 27.5 to 50 % chord, the pin from "
+    "70 % to 20 %); the best, an M3 bolt at 35 % with the pin at 70 %, gives e/d 1.50 (WR-01: no anti-rotation pin "
+    "station from 70 % to 20 % chord passes; the best, 70 % chord, gives e/d 1.50 (WR-01: anti-rotation pin hole edge "
+    "distance 9.8 mm < 16.3 mm (e/d 1.50 < 2.5, ANC-18 2.9050)))")
+# Task 7 (K-40..K-45): the same for saved g2_vtail (best e/d 1.37).
+G2_VTAIL_PIN_REFUSAL = (
+    "WR-01: no wing bolt and anti-rotation pin stations pass (bolts M3 to M5 at 27.5 to 50 % chord, the pin from "
+    "70 % to 20 %); the best, an M3 bolt at 35 % with the pin at 65 %, gives e/d 1.37 (WR-01: no anti-rotation pin "
+    "station from 70 % to 20 % chord passes; the best, 65 % chord, gives e/d 1.37 (WR-01: anti-rotation pin hole edge "
+    "distance 11.7 mm < 21.2 mm (e/d 1.37 < 2.5, ANC-18 2.9050)))")
 
 
 def test_saved_g2_kit_refuses_at_its_root_doubler(kit_designs, g2_kit_inputs):
@@ -221,9 +225,9 @@ def test_pins_run_from_the_plate_to_past_the_root_doubler(g1_kit, g1_kit_inputs)
     outer = spar.joint_y_m + t_doubler + PIN_REACH_M
     for side, name in ((1.0, "R"), (-1.0, "L")):
         pin = by[f"PN-{name}"]
-        # Task 7: K-42's 3 mm rod, on the pin's chosen station (40 % chord for g1, K-41) rather than at 70 %
+        # Task 7: K-42's 3 mm rod, on the pin's chosen station (45 % chord for g1, behind its M3 bolt at 37.5 %, K-45)
         assert pin.role == "pin" and (pin.tube.od_m, pin.tube.id_m) == (0.003, 0.0)
-        assert spar.pin.chord_fraction == pytest.approx(0.40)
+        assert spar.pin.chord_fraction == pytest.approx(0.45)
         station = spar.pin.chord_fraction
         assert pin.start_m == pytest.approx(tuple(_axis_point(layout, side, inner, station)), abs=1e-9)
         assert _tube_end(pin) == pytest.approx(_axis_point(layout, side, outer, station), abs=1e-9)

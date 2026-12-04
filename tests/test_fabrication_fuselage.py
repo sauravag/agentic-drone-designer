@@ -24,7 +24,6 @@ from src.tools.fabrication.fuselage_parts import (
 from src.tools.fabrication.rib_outline import rect_face
 from src.tools.fabrication.skin import min_skin_radius_m, profile_corners
 from src.tools.fabrication.tubes import MIN_WEB_M, NO_PLATE_LOADS, boom_tube
-from src.tools.fabrication.wing_retention import BOLT_CHORD_FRACTION
 from tests.cad_helpers import _test_battery, hole_centre, hole_diameters, part_solid, real_components, ribs_by_label
 
 TOL_M = 1e-6
@@ -58,9 +57,9 @@ def fuselage(g1_kit_inputs):
 
 
 def _pin_former_x(layout, spar) -> float:
-    """Task 7 (K-41): the plates end 10 mm aft of the pin or the wing bolt at the root, whichever is aft (g1's pin, at
-    40 % chord, sits ahead of the bolt)."""
-    fraction = max(spar.pin.chord_fraction, BOLT_CHORD_FRACTION)
+    """Task 7 (K-41/K-45): the plates end 10 mm aft of the pin or the wing bolt (the chosen station) at the root,
+    whichever is aft."""
+    fraction = max(spar.pin.chord_fraction, spar.bolt.chord_fraction)
     return layout.wing.x_le_root_m + fraction * layout.wing.root_chord_m + 0.010
 
 
@@ -68,7 +67,7 @@ def _bolt_and_pin(holes: list, spar) -> tuple:
     """(bolt, pin) of a plate's (socket, ..., ...) holes fore to aft: the pin is aft of the bolt unless K-41 moved it
     ahead (Task 7)."""
     _, second, third = holes
-    return (second, third) if spar.pin.chord_fraction > BOLT_CHORD_FRACTION else (third, second)
+    return (second, third) if spar.pin.chord_fraction > spar.bolt.chord_fraction else (third, second)
 
 
 def _formers(parts) -> list[KitPart]:
@@ -343,7 +342,7 @@ def test_component_crossing_a_wing_box_plate_gets_an_opening(g1_hand_kit_inputs)
     # Task 7: on saved g1_hand, whose pin stays at 70 % chord, well aft of the bolt; g1's pin (40 %, K-41) sits too close
     # ahead of the bolt for an opening between them that keeps the pin hole's 2.5 d edge distance.
     layout, _, spar, settings = g1_hand_kit_inputs
-    assert spar.pin.chord_fraction > BOLT_CHORD_FRACTION
+    assert spar.pin.chord_fraction > spar.bolt.chord_fraction
     plate = ribs_by_label(_fuselage(g1_hand_kit_inputs, components=()))["WM-R"]
     box = part_solid(plate, settings).bounding_box()
     _, bolt, pin = _plate_holes(plate)

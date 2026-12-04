@@ -14,6 +14,7 @@ Each tail surface's ribs carry its own stock spar, strength-sized at the root fo
 """
 
 import dataclasses
+import functools
 import logging
 import math
 from dataclasses import dataclass
@@ -41,7 +42,7 @@ from src.tools.fabrication.pin_holes import (
     check_pin_hole,
     edge_distance_m,
     pin_boss_width_m,
-    pin_keep_out,
+    edge_keep_out,
     pin_stack_thickness_m,
 )
 from src.tools.fabrication.rib_outline import (
@@ -72,9 +73,6 @@ from src.tools.fabrication.tubes import (
     usable_depth_m,
 )
 from src.tools.fabrication.wing_retention import (
-    BOLT_CHORD_FRACTION,
-    M5_CLEARANCE_HOLE_M,
-    NUT_PLATE_DIAMETER_M,
     NUT_PLATE_LABELS,
     check_clear_of_holes,
     nut_plate_outline,
@@ -93,6 +91,7 @@ WIRING_HOLE_DIAMETER_M: Final[float] = 0.008
 ROOT_PIN_BOSS_LABEL: Final[str] = "WR-PD"
 ROOT_BOSS_MID_SLABS: Final[float] = 1.5  # the root pin boss slab [y + t, y + 2t] has its mid-plane 1.5 t outboard
 AREA_EPS_M2: Final[float] = 1e-10
+FIT_PROFILE_CACHE_SIZE: Final[int] = 64  # root profiles per session (one per pod joint)
 LIGHTENING_CHORD_FRACTIONS: Final[tuple[float, ...]] = (0.38, 0.62)  # either side of the wiring hole
 SERVO_PLATE_CHORD_M: Final[float] = 0.040
 SERVO_PLATE_SPAN_M: Final[float] = 0.050
@@ -313,17 +312,18 @@ def _root_holes(profile: bd.Face, layout: AircraftLayout, airfoil: AirfoilShape,
     """Adds the root doubler's anti-rotation pin hole (R31) and wing bolt hole (R36) to `holes`, each with its web
     checked, then a first check of the pin hole on the doubler drilled with its spar and bolt holes (the finished part
     is checked again, `_check_finished_root`); returns what the wiring and lightening holes keep clear of: the nut
-    plate's footprint and the pin's keep-out circle (C1, `pin_keep_out`)."""
+    plate's footprint and the pin's and the bolt's keep-out circles (C1/K-45, `edge_keep_out`)."""
     t = settings.sheet_for("doubler").thickness_m
     pin_hole_m(spar.pin.rod_m, settings)  # the pin rod must be in stock
     pin = _checked(profile, _root_hole(layout, airfoil, spar, settings, spar.pin.chord_fraction, spar.pin.rod_m),
                    holes, label)
     holes.append(pin)
-    holes.append(_checked(profile, _root_bolt_hole(layout, airfoil, spar, settings), holes, label))
+    bolt = _checked(profile, _root_bolt_hole(layout, airfoil, spar, settings), holes, label)
+    holes.append(bolt)
     check_pin_hole(label, pin, drill(profile, holes, label), spar.pin.load_n,
                    pin_stack_thickness_m(t, spar.pin.root_boss), settings)
     centre = _nut_plate_centre(layout, airfoil, spar, settings)
-    return [Hole(centre.x_m, centre.y_m, NUT_PLATE_DIAMETER_M), pin_keep_out(pin)]
+    return [Hole(centre.x_m, centre.y_m, spar.bolt.size.nut_plate_diameter_m), edge_keep_out(pin), edge_keep_out(bolt)]
 
 
 def _root_hole(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, settings: FabricationSettings,
@@ -335,34 +335,50 @@ def _root_hole(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, se
 
 def _root_bolt_hole(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan,
                     settings: FabricationSettings) -> Hole:
-    """The R36 wing bolt's M5 clearance hole in the root doubler (no extra fit clearance)."""
-    y, t = spar.joint_y_m, settings.sheet_for("doubler").thickness_m
-    return oblique_hole(layout.wing, airfoil, BOLT_CHORD_FRACTION, y, y + t / 2.0, M5_CLEARANCE_HOLE_M, t, settings,
-                        clearance_m=0.0)
+    """The R36 wing bolt's clearance hole in the root doubler (its size and station: `spar.bolt`; no extra fit
+    clearance)."""
+    y, t, bolt = spar.joint_y_m, settings.sheet_for("doubler").thickness_m, spar.bolt
+    return oblique_hole(layout.wing, airfoil, bolt.chord_fraction, y, y + t / 2.0, bolt.size.clearance_hole_m, t,
+                        settings, clearance_m=0.0)
 
 
-def root_pin_outlines(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan,
-                      settings: FabricationSettings) -> tuple[bd.Face, bd.Face]:
-    """The root doubler's profile, and that profile drilled with its spar and wing bolt holes (where the pin hole's
-    edge distance is measured); neither depends on the pin, so the station search builds them once."""
+def root_spar_outlines(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan,
+                       settings: FabricationSettings) -> tuple[bd.Face, bd.Face]:
+    """The root doubler's profile, and that profile drilled with its spar hole; neither depends on the wing bolt or
+    the pin, so the station search builds them once."""
     y = spar.joint_y_m
     member = spar_member_at(spar, y)
     profile = _wing_rib_profile(airfoil, layout.wing.chord_at(y), member, spar, settings)
-    fixed = (_root_hole(layout, airfoil, spar, settings, SPAR_CHORD_STATION, member.od_m),
-             _root_bolt_hole(layout, airfoil, spar, settings))
-    return profile, drill(profile, fixed, _label("WR-", 0))
+    spar_hole = _root_hole(layout, airfoil, spar, settings, SPAR_CHORD_STATION, member.od_m)
+    return profile, drill(profile, (spar_hole,), _label("WR-", 0))
+
+
+def root_bolt_check(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, settings: FabricationSettings,
+                    spar_drilled: bd.Face) -> tuple[float, Optional[str]]:
+    """K-45's quick first check of `spar.bolt` (size and station) in the root doubler drilled with its spar hole: the
+    bolt hole's e/d and why it fails (None when it passes the sourced edge distance)."""
+    label, bolt = _label("WR-", 0), _root_bolt_hole(layout, airfoil, spar, settings)
+    edge = edge_distance_m(bolt, spar_drilled)
+    try:
+        check_edge_distance(label, bolt, edge, "wing bolt hole")
+    except KitUnavailable as exc:
+        return edge / bolt.diameter_m, str(exc)
+    return edge / bolt.diameter_m, None
 
 
 def root_pin_check(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, settings: FabricationSettings,
                    outlines: tuple[bd.Face, bd.Face]) -> tuple[float, Optional[str]]:
     """K-40/K-41: the root doubler's pin hole e/d with `spar.pin` at its chord station, and why the root doubler, the
-    pin boss or the nut plate refuses that pin; None when they all take it. `outlines` is `root_pin_outlines`: a quick
-    first check on the doubler drilled with its spar and bolt holes; when that passes, the root doubler is built as the
-    kit cuts it (wiring and lightening holes kept out of the pin's circle, C1) and the e/d is the finished part's."""
-    _, drilled = outlines
+    pin boss or the nut plate refuses that pin; None when they all take it. A quick first check runs on `outlines`
+    (`root_spar_outlines`: the profile, and the profile drilled with the spar hole), the wing bolt's hole an edge at its
+    centre distance less its radius (no boolean, K-46); when that passes, the root doubler is built as the kit cuts it
+    (wiring and lightening holes kept out of the pin's and the bolt's circles, C1); the e/d is the finished part's."""
+    _, spar_drilled = outlines
     label = _label("WR-", 0)
     pin = _root_hole(layout, airfoil, spar, settings, spar.pin.chord_fraction, spar.pin.rod_m)
-    edge = edge_distance_m(pin, drilled)
+    bolt = _root_bolt_hole(layout, airfoil, spar, settings)
+    to_bolt = math.hypot(pin.x_m - bolt.x_m, pin.y_m - bolt.y_m) - bolt.diameter_m / 2.0
+    edge = min(edge_distance_m(pin, spar_drilled), to_bolt)
     try:
         check_edge_distance(label, pin, edge)
         edge = edge_distance_m(pin, _root_rib(layout, airfoil, spar, settings).outline)
@@ -443,11 +459,18 @@ def _root_pin_boss(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan
     hole = oblique_hole(wing, airfoil, spar.pin.chord_fraction, y, y + ROOT_BOSS_MID_SLABS * t, spar.pin.rod_m, t,
                         settings)
     ring = _boss_ring(hole)
-    if circle_face(ring).cut(notched_profile(airfoil, wing.chord_at(y), settings)).area > AREA_EPS_M2:
+    if circle_face(ring).cut(_fit_profile(airfoil, wing.chord_at(y), settings)).area > AREA_EPS_M2:
         raise KitUnavailable(f"anti-rotation pin: the pin boss {label} ({ring.diameter_m * 1e3:.1f} mm across) does "
                              f"not fit inside the root rib")
     location = _rib_location(wing.x_le_root_m, y + t, wing.z_at(y), t, True)  # slab [y + t, y + 2t]
     return (KitPart(label, "doubler", drill(circle_face(ring), (hole,), label), location),)
+
+
+@functools.lru_cache(maxsize=FIT_PROFILE_CACHE_SIZE)
+def _fit_profile(airfoil: AirfoilShape, chord_m: float, settings: FabricationSettings) -> bd.Face:
+    """The root profile the pin boss and the nut plate must fit inside, memoised: the station search asks it for every
+    candidate (K-46). Only ever the right-hand side of a `cut`, which leaves it untouched, so it is safe to share."""
+    return notched_profile(airfoil, chord_m, settings)
 
 
 def _boss_ring(hole: Hole) -> Hole:
@@ -458,9 +481,9 @@ def _boss_ring(hole: Hole) -> Hole:
 def _nut_plate_centre(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan,
                       settings: FabricationSettings) -> Hole:
     """Where the bolt line crosses the nut plate's slab [y + t, y + 2t] (outboard of the root doubler), rib-local."""
-    y, t = spar.joint_y_m, settings.sheet_for("doubler").thickness_m
-    return oblique_hole(layout.wing, airfoil, BOLT_CHORD_FRACTION, y, y + ROOT_BOSS_MID_SLABS * t,
-                        M5_CLEARANCE_HOLE_M, t, settings, clearance_m=0.0)
+    y, t, bolt = spar.joint_y_m, settings.sheet_for("doubler").thickness_m, spar.bolt
+    return oblique_hole(layout.wing, airfoil, bolt.chord_fraction, y, y + ROOT_BOSS_MID_SLABS * t,
+                        bolt.size.clearance_hole_m, t, settings, clearance_m=0.0)
 
 
 def _nut_plate(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan,
@@ -470,13 +493,13 @@ def _nut_plate(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan,
     wing, y, label = layout.wing, spar.joint_y_m, NUT_PLATE_LABELS[1]
     t = settings.sheet_for("doubler").thickness_m
     mid, centre = y + ROOT_BOSS_MID_SLABS * t, _nut_plate_centre(layout, airfoil, spar, settings)
-    outline = nut_plate_outline(centre.x_m, centre.y_m, settings, label)
-    if outline.cut(notched_profile(airfoil, wing.chord_at(y), settings)).area > AREA_EPS_M2:
+    outline = nut_plate_outline(centre.x_m, centre.y_m, spar.bolt.size, settings, label)
+    if outline.cut(_fit_profile(airfoil, wing.chord_at(y), settings)).area > AREA_EPS_M2:
         raise KitUnavailable(f"wing bolt: the nut plate {label} does not fit inside the root rib")
     spar_rod = oblique_hole(wing, airfoil, SPAR_CHORD_STATION, y, mid, spar_member_at(spar, y).od_m, t, settings)
     pin = oblique_hole(wing, airfoil, spar.pin.chord_fraction, y, mid, spar.pin.rod_m, t, settings)
     ring = _boss_ring(pin) if spar.pin.root_boss else pin
-    disc = Hole(centre.x_m, centre.y_m, NUT_PLATE_DIAMETER_M)
+    disc = Hole(centre.x_m, centre.y_m, spar.bolt.size.nut_plate_diameter_m)
     check_clear_of_holes(disc, (spar_rod, ring), label, "the spar, the pin or its boss")
     location = _rib_location(wing.x_le_root_m, y + t, wing.z_at(y), t, True)  # slab [y + t, y + 2t]
     return KitPart(label, "doubler", outline, location)

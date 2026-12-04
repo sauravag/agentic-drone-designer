@@ -51,7 +51,6 @@ from src.tools.fabrication.kit_quantities import kit_quantities, write_kit_quant
 from src.tools.fabrication.nesting import MM_PER_M, Placement, kerfed_part, nest, place_kerfed
 from src.tools.fabrication.wing_box_bosses import BOSS_LABELS, PIN_BOSS_LABELS
 from src.tools.fabrication.wing_parts import ROOT_PIN_BOSS_LABEL
-from src.tools.fabrication.wing_retention import BOLT_CHORD_FRACTION
 from src.tools.fabrication.wing_stiffness import REVERSAL_MARGIN, TIP_DEFLECTION_LOAD_FACTOR
 
 __all__ = ["BUILD_SHEET_SECTIONS", "KitFiles", "KitSolids", "PARTS_CSV_COLUMNS", "build_sheet_text", "carbon_solids",
@@ -82,10 +81,10 @@ BOSS_ROLES: Final[dict[str, str]] = {
     ROOT_PIN_BOSS_LABEL: "pin boss, outboard face of the right root rib",
     LEFT_ROOT_PIN_BOSS_LABEL: "pin boss, outboard face of the left root rib",
 }
-WING_NUTS: Final[str] = "2 M5 nuts, one captive in each nut plate (`NP-R`, `NP-L`)"
+WING_NUTS: Final[str] = "2 {size} nuts, one captive in each nut plate (`NP-R`, `NP-L`)"  # the bolt's size (K-45)
 WING_CONNECTORS: Final[str] = "2 wing connectors"
 RETENTION_STEPS: Final[tuple[str, ...]] = (
-    "Glue `NP-R` to the outboard face of `WR-01` (and `NP-L` to `WL-01`) over the bolt hole, press an M5 nut into "
+    "Glue `NP-R` to the outboard face of `WR-01` (and `NP-L` to `WL-01`) over the bolt hole, press a {size} nut into "
     "its hexagon and fix it with a drop of epoxy: the nut is captive.",
     "Drill the fuselage cover through the bolt holes of `WM-R` and `WM-L` once the cover is on.",
     "Plug each wing's spar into its socket with the pin in its holes.",
@@ -362,13 +361,15 @@ def _wing_stiffness(kit: Kit, settings: FabricationSettings) -> list[str]:
 
 def _hardware(kit: Kit) -> list[str]:
     bolt = kit.wing_bolt
-    bolts = f"2 nylon wing bolts M5 × {_to_mm(bolt.length_m):.0f} mm with washers (grip {_to_mm(bolt.grip_m):.1f} mm)"
+    bolts = (f"2 nylon wing bolts {bolt.size_name} × {_to_mm(bolt.length_m):.0f} mm with washers (grip "
+             f"{_to_mm(bolt.grip_m):.1f} mm)")
     pins = f"2 × {round(_to_mm(kit.spar.pin.rod_m), 1):g} mm anti-rotation pins"
-    where = (f"Wing bolt (R36), one per side: spanwise on the wing's chord line at {BOLT_CHORD_FRACTION:.1%} chord, "
+    where = (f"Wing bolt (R36), one per side: spanwise on the wing's chord line at {bolt.chord_fraction:.1%} chord, "
              f"{_to_mm(bolt.aft_of_spar_m):.0f} mm aft of the spar axis at the root; it crosses `WM-R` at "
              f"x = {_to_mm(bolt.plate_x_m):.0f} mm, z = {_to_mm(bolt.plate_z_m):.0f} mm (`WM-L` mirrored).")
-    steps = [f"{n}. {step}" for n, step in enumerate(RETENTION_STEPS, 1)]
-    return [*(f"- {item}" for item in (bolts, WING_NUTS, pins, WING_CONNECTORS)), "", where, "", *steps]
+    steps = [f"{n}. {step.format(size=bolt.size_name)}" for n, step in enumerate(RETENTION_STEPS, 1)]
+    nuts = WING_NUTS.format(size=bolt.size_name)
+    return [*(f"- {item}" for item in (bolts, nuts, pins, WING_CONNECTORS)), "", where, "", *steps]
 
 
 def build_sheet_text(kit: Kit, settings: FabricationSettings, placements: Mapping[str, Sequence[Placement]],

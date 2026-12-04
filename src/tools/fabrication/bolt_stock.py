@@ -1,0 +1,52 @@
+"""Wing bolt stock (R36; kit-fix Task 7 fix round 2, ruling K-45): the nylon bolt sizes the kit may pick for the wing
+retention bolt, smallest first, with their sourced hole, nut and washer dimensions (SI, metres).
+
+The bolt reacts the anti-rotation pin's couple (K-41), so its hole meets the sourced edge distance like the pin's; the
+station search (`pin_station`) picks the smallest size and a station that pass. This module imports nothing from the
+kit, so `tubes.SparPlan` can carry a `BoltPlan`.
+
+Sources: clearance holes ISO 273 (medium series); hex nuts DIN 934 (across flats s, height m); plain washers ISO 7089
+(outside diameter d2, thickness h).
+"""
+
+from dataclasses import dataclass
+from typing import Final
+
+# The R36 nut plate: a 15 mm disc round the M5 nut's 8 mm across flats, a 3.5 mm rim kept for every size.
+NUT_PLATE_RIM_M: Final[float] = 0.0035
+BOLT_CHORD_FRACTION: Final[float] = 0.475  # R36's station: midway between the spar (25 %) and the pin's first station
+
+
+@dataclass(frozen=True)
+class BoltSize:
+    """One stock nylon bolt size and the hole, nut and washer that go with it."""
+
+    name: str
+    diameter_m: float  # nominal (shank)
+    clearance_hole_m: float  # ISO 273 medium
+    nut_across_flats_m: float  # DIN 934 s
+    nut_height_m: float  # DIN 934 m
+    washer_diameter_m: float  # ISO 7089 d2
+    washer_thickness_m: float  # ISO 7089 h
+
+    @property
+    def nut_plate_diameter_m(self) -> float:
+        """The captive-nut plate disc: the nut's across flats plus NUT_PLATE_RIM_M either side."""
+        return self.nut_across_flats_m + 2.0 * NUT_PLATE_RIM_M
+
+
+M3: Final[BoltSize] = BoltSize("M3", 0.003, 0.0034, 0.0055, 0.0024, 0.007, 0.0005)
+M4: Final[BoltSize] = BoltSize("M4", 0.004, 0.0045, 0.007, 0.0032, 0.009, 0.0008)
+M5: Final[BoltSize] = BoltSize("M5", 0.005, 0.0055, 0.008, 0.004, 0.010, 0.001)
+BOLT_SIZES: Final[tuple[BoltSize, ...]] = (M3, M4, M5)  # smallest first
+
+
+@dataclass(frozen=True)
+class BoltPlan:
+    """The wing bolt the kit cuts: its size and the chord station of its line."""
+
+    size: BoltSize
+    chord_fraction: float
+
+
+DEFAULT_BOLT: Final[BoltPlan] = BoltPlan(size=M5, chord_fraction=BOLT_CHORD_FRACTION)  # geometry-only callers

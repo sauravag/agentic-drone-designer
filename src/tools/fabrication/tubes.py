@@ -29,6 +29,7 @@ from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import MIN_BOOM_DIAMETER_M, QUARTER_CHORD, AircraftLayout, PlacedTailSurface
 from src.tools.aero_cad.structure import RIB_PITCH_M, SPAR_CHORD_STATION
+from src.tools.fabrication.bolt_stock import DEFAULT_BOLT, BoltPlan
 from src.tools.sizing.aero_model import air_properties
 from src.units import G0
 
@@ -94,6 +95,7 @@ class SparPlan:
     # Wing rib stations of one panel, moved clear of the lift-boom clamps (set by `build_kit.stiffened_spar_plan`);
     # empty for a strength-only plan, whose ribs sit at the nominal pitch.
     rib_stations_m: tuple[float, ...] = ()
+    bolt: BoltPlan = DEFAULT_BOLT  # the R36 wing bolt's size and station (K-45: `pin_station` picks them)
 
     @property
     def dbox(self) -> bool:

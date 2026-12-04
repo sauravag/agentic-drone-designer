@@ -130,10 +130,7 @@ from src.tools.fabrication.wing_parts import (
     wing_ribs,
 )
 from src.tools.fabrication.wing_retention import (
-    BOLT_CHORD_FRACTION,
     BOLT_THREAD_MARGIN_M,
-    BOLT_WASHER_THICKNESS_M,
-    M5_NUT_HEIGHT_M,
     bolt_length_m,
 )
 from src.tools.fabrication.wing_stiffness import (
@@ -545,16 +542,18 @@ def _overwrap(layout: AircraftLayout, spar: SparPlan, loads: PlateLoads, setting
 
 def _wing_bolt(layout: AircraftLayout, spar: SparPlan, fuselage: Sequence[KitPart],
                settings: FabricationSettings) -> WingBolt:
-    """R36: the bolt grips from the right plate's inner face (washer under the head) through the root doubler and
-    the captive nut (seated in `NP-R`, standing M5_NUT_HEIGHT_M outboard of the doubler), plus a thread margin."""
-    plate = next(p for p in fuselage if p.label == "WM-R")
+    """R36: the bolt (`spar.bolt`: size and station, K-45) grips from the right plate's inner face (washer under the
+    head) through the root doubler and the captive nut (seated in `NP-R`, its height outboard of the doubler), plus a
+    thread margin."""
+    plate, bolt = next(p for p in fuselage if p.label == "WM-R"), spar.bolt
     t_plate, t_root = settings.sheet_for("plate").thickness_m, settings.sheet_for("doubler").thickness_m
     outer = plate.location.position.Y
-    grip = (spar.joint_y_m + t_root + M5_NUT_HEIGHT_M - (outer - t_plate) + BOLT_WASHER_THICKNESS_M
+    grip = (spar.joint_y_m + t_root + bolt.size.nut_height_m - (outer - t_plate) + bolt.size.washer_thickness_m
             + BOLT_THREAD_MARGIN_M)
-    x, z = socket_axis_m(layout, outer - t_plate / 2.0, BOLT_CHORD_FRACTION)
-    aft = (BOLT_CHORD_FRACTION - SPAR_CHORD_STATION) * layout.wing.chord_at(spar.joint_y_m)
-    return WingBolt(length_m=bolt_length_m(grip), grip_m=grip, plate_x_m=x, plate_z_m=z, aft_of_spar_m=aft)
+    x, z = socket_axis_m(layout, outer - t_plate / 2.0, bolt.chord_fraction)
+    aft = (bolt.chord_fraction - SPAR_CHORD_STATION) * layout.wing.chord_at(spar.joint_y_m)
+    return WingBolt(size_name=bolt.size.name, length_m=bolt_length_m(grip), grip_m=grip, plate_x_m=x, plate_z_m=z,
+                    aft_of_spar_m=aft, chord_fraction=bolt.chord_fraction)
 
 
 def assert_unique_labels(parts: Sequence[KitPart], tubes: Sequence[TubePart]) -> None:

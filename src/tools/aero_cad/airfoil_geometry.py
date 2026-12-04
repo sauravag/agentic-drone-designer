@@ -12,6 +12,9 @@ from typing import Final
 import aerosandbox as asb
 
 POINTS_PER_SIDE: Final[int] = 60
+# The kit asks the mean line at a handful of chord stations per airfoil (spar, pin, bolt, wiring, lightening), tens of
+# thousands of times in a pod search; the cache holds every (airfoil, station) pair a session meets.
+CAMBER_CACHE_SIZE: Final[int] = 4096
 
 
 @dataclass(frozen=True)
@@ -37,8 +40,9 @@ def load_airfoil(name: str) -> AirfoilShape:
     return AirfoilShape(name=name, coordinates=coords, thickness_ratio=float(foil.max_thickness()))
 
 
+@lru_cache(maxsize=CAMBER_CACHE_SIZE)
 def camber_at(shape: AirfoilShape, x_over_c: float) -> float:
-    """Mean-line height z/c at chordwise station x/c."""
+    """Mean-line height z/c at chordwise station x/c (memoised: each lookup builds an AeroSandbox airfoil; K-46)."""
     return float(shape.to_asb().local_camber(x_over_c))
 
 

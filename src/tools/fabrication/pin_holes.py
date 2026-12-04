@@ -6,11 +6,12 @@ diameter; ANC-18 2.9050, `load_case_basis`). The ligament beside the hole must c
 F / ((w - d) t) <= PLY_TENSILE_ALLOW_PA / FS, with w - d = 2 e - d (the nearest edge taken on both sides) and t the
 part plus its pin boss when the `PinPlan` has one; and it must not tear out toward that edge (fix round 1, m5): two
 shear planes 2 (e - d/2) t carry F against ANC-18's F_swx over FS. The edge distance is measured on the finished,
-fully drilled part: every hole is an edge, and the wiring and lightening holes keep out of `pin_keep_out` (C1). The
+fully drilled part: every hole is an edge, and the wiring and lightening holes keep out of `edge_keep_out` (C1). The
 wing bolt reacts the pin's couple (K-41), so its hole is checked in bearing and tear-out under the same load (m3). A
 pin boss annulus is (e/d - 1/2) d wide round the hole, so a boss that fits whole meets the edge distance.
 """
 
+import math
 from typing import Final
 
 import build123d as bd
@@ -18,7 +19,7 @@ import build123d as bd
 from src.schemas.fabrication import FabricationSettings
 from src.tools.fabrication.load_case_basis import (ANC18_BIRCH_FSWX_PSI, PIN_EDGE_DISTANCE_RATIO, PLY_TENSILE_ALLOW_PA,
                                                    PSI_TO_PA)
-from src.tools.fabrication.rib_outline import Hole, circle_face, rect_face
+from src.tools.fabrication.rib_outline import Hole, rect_face
 from src.tools.fabrication.tubes import BOSS_THICKNESS_FACTOR, MIN_WEB_M, RATIO_EPS, KitUnavailable
 
 PIN_BOSS_WIDTH_M: Final[float] = 0.003  # R31 pin boss annulus: the minimum radial width
@@ -46,26 +47,38 @@ def pin_stack_thickness_m(sheet_m: float, has_boss: bool) -> float:
     return sheet_m * (BOSS_THICKNESS_FACTOR if has_boss else 1.0)
 
 
+def _is_own_arc(edge: bd.Edge, hole: Hole) -> bool:
+    """`edge` is (part of) the hole's own circle: an arc on its centre and radius."""
+    if edge.geom_type != bd.GeomType.CIRCLE:
+        return False
+    centre = edge.arc_center
+    return (math.hypot(centre.X - hole.x_m, centre.Y - hole.y_m) < EDGE_DISTANCE_TOL_M
+            and abs(edge.radius - hole.diameter_m / 2.0) < EDGE_DISTANCE_TOL_M)
+
+
 def edge_distance_m(hole: Hole, outline: bd.Face) -> float:
     """Distance from the hole's centre to the nearest edge of `outline` (its outer edge, openings and other holes);
-    the hole itself counts as material, so `outline` may be drilled with it or not."""
-    material = outline.fuse(circle_face(hole)).clean()
+    the hole itself counts as material, so `outline` may be drilled with it or not: its own arcs are skipped (K-46: no
+    boolean, as this runs tens of thousands of times in a pod search)."""
     centre = bd.Vertex(hole.x_m, hole.y_m, 0.0)
-    return min(centre.distance_to(edge) for edge in material.edges())
+    wires = [w for w in (outline.outer_wire(), *outline.inner_wires())
+             if not all(_is_own_arc(edge, hole) for edge in w.edges())]  # one kernel call per wire, not per edge
+    return min(centre.distance_to(wire) for wire in wires)
 
 
-def pin_keep_out(hole: Hole) -> Hole:
-    """C1: the circle the rib's wiring and lightening holes keep MIN_WEB_M clear of, so their edges stay
-    PIN_EDGE_DISTANCE_RATIO pin hole diameters from its centre (radius e/d x d - MIN_WEB_M, never below the hole's)."""
+def edge_keep_out(hole: Hole) -> Hole:
+    """C1: the circle round a pin or wing bolt hole that the rib's wiring and lightening holes keep MIN_WEB_M clear
+    of, so their edges stay PIN_EDGE_DISTANCE_RATIO hole diameters from its centre (radius e/d x d - MIN_WEB_M, never
+    below the hole's)."""
     radius = max(hole.diameter_m / 2.0, PIN_EDGE_DISTANCE_RATIO * hole.diameter_m - MIN_WEB_M)
     return Hole(hole.x_m, hole.y_m, 2.0 * radius)
 
 
-def check_edge_distance(label: str, hole: Hole, edge_m: float) -> None:
+def check_edge_distance(label: str, hole: Hole, edge_m: float, what: str = "anti-rotation pin hole") -> None:
     needed = PIN_EDGE_DISTANCE_RATIO * hole.diameter_m
     if edge_m < needed - EDGE_DISTANCE_TOL_M:
         raise KitUnavailable(
-            f"{label}: anti-rotation pin hole edge distance {edge_m * M_TO_MM:.1f} mm < {needed * M_TO_MM:.1f} mm "
+            f"{label}: {what} edge distance {edge_m * M_TO_MM:.1f} mm < {needed * M_TO_MM:.1f} mm "
             f"(e/d {edge_m / hole.diameter_m:.2f} < {PIN_EDGE_DISTANCE_RATIO:g}, {EDGE_DISTANCE_SOURCE})"
         )
 
@@ -104,7 +117,7 @@ def pin_tab_bottom_m(pin: Hole, plate_bottom_m: float, sheet_m: float) -> float:
 
 
 def pin_tab(pin: Hole, body_x_m: tuple[float, float], plate_bottom_m: float, sheet_m: float, crutch_t_m: float,
-            label: str) -> list[bd.Face]:
+            label: str, what: str = "anti-rotation pin hole") -> list[bd.Face]:
     """K-40: the tab a wing-box plate grows below its pin hole (`pin_tab_bottom_m`), as wide as that reach either side
     of the hole within the plate body (clear of the formers' slots); empty when the plate needs none. The plate's top
     is the skin rim, so the tab only grows down, inside the fuselage; refused when it would reach the crutch."""
@@ -112,11 +125,24 @@ def pin_tab(pin: Hole, body_x_m: tuple[float, float], plate_bottom_m: float, she
     if bottom >= plate_bottom_m:
         return []
     if bottom <= crutch_t_m / 2.0:
-        raise KitUnavailable(f"{label}: the tab the anti-rotation pin hole needs below the plate "
+        raise KitUnavailable(f"{label}: the tab the {what} needs below the plate "
                              f"({(plate_bottom_m - bottom) * M_TO_MM:.1f} mm) would reach down to the crutch")
     half = pin.y_m - bottom
     x0, x1 = max(pin.x_m - half, body_x_m[0]), min(pin.x_m + half, body_x_m[1])
     return [rect_face(x0, bottom, x1, plate_bottom_m)]
+
+
+def hole_tab_bottom_m(pin: Hole, bolt: Hole, plate_bottom_m: float, sheet_m: float) -> float:
+    """K-45: the plate's lowest edge with the tabs both the pin and the wing bolt hole need (`pin_tab_bottom_m`)."""
+    return min(pin_tab_bottom_m(hole, plate_bottom_m, sheet_m) for hole in (pin, bolt))
+
+
+def hole_tabs(pin: Hole, bolt: Hole, body_x_m: tuple[float, float], plate_bottom_m: float, sheet_m: float,
+              crutch_t_m: float, label: str) -> list[bd.Face]:
+    """K-45: the tabs a wing-box plate grows below its pin and its wing bolt hole (`pin_tab`), each only if needed;
+    the plate may grow only down, inside the fuselage, never to the crutch."""
+    return [*pin_tab(pin, body_x_m, plate_bottom_m, sheet_m, crutch_t_m, label),
+            *pin_tab(bolt, body_x_m, plate_bottom_m, sheet_m, crutch_t_m, label, "wing bolt hole")]
 
 
 def check_pin_hole(label: str, hole: Hole, outline: bd.Face, load_n: float, thickness_m: float,
@@ -132,11 +158,14 @@ def check_pin_hole(label: str, hole: Hole, outline: bd.Face, load_n: float, thic
 
 def check_bolt_hole(label: str, hole: Hole, outline: bd.Face, load_n: float, thickness_m: float,
                     settings: FabricationSettings) -> None:
-    """m3: the wing bolt reacts the pin's couple (K-41), so its hole in part `label` carries `load_n` in bearing,
-    F / (d t) <= ply_bearing_allow_pa / FS, and must not tear out toward the nearest edge of the finished `outline`."""
+    """m3/K-45: the wing bolt reacts the pin's couple (K-41), so its hole in part `label` meets the sourced edge
+    distance on the finished `outline` like the pin's, carries `load_n` in bearing, F / (d t) <= ply_bearing_allow_pa
+    / FS, and must not tear out toward the nearest edge."""
+    edge = edge_distance_m(hole, outline)
+    check_edge_distance(label, hole, edge, "wing bolt hole")
     bearing = load_n / (hole.diameter_m * thickness_m)
     allowable = settings.ply_bearing_allow_pa / settings.safety_factor
     if bearing > allowable * (1.0 + RATIO_EPS):
         raise KitUnavailable(f"{label}: wing bolt hole bearing {bearing * PA_TO_MPA:.1f} MPa > "
                              f"{allowable * PA_TO_MPA:.1f} MPa under the pin's couple load ({load_n:.0f} N)")
-    _check_tear_out(label, "wing bolt hole", hole, edge_distance_m(hole, outline), load_n, thickness_m, settings)
+    _check_tear_out(label, "wing bolt hole", hole, edge, load_n, thickness_m, settings)

@@ -17,7 +17,7 @@ import dataclasses
 import math
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Callable, Final, Hashable, Optional
+from typing import Callable, Final, Hashable, Optional, Sequence
 
 import build123d as bd
 
@@ -25,11 +25,11 @@ from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
+from src.tools.fabrication.bolt_stock import BOLT_CHORD_FRACTION, BOLT_SIZES, BoltPlan
 from src.tools.fabrication.fuselage_parts import fuselage_parts, mount_stations
 from src.tools.fabrication.tubes import (MIN_WEB_M, NO_PLATE_LOADS, PIN_CHORD_FRACTION, KitUnavailable, PinOverload,
                                          PinPlan, SparPlan, pin_for_load)
-from src.tools.fabrication.wing_parts import root_pin_check, root_pin_outlines, socket_axis_m
-from src.tools.fabrication.wing_retention import BOLT_CHORD_FRACTION
+from src.tools.fabrication.wing_parts import root_bolt_check, root_pin_check, root_spar_outlines, socket_axis_m
 
 PIN_STATION_STEP: Final[float] = 0.05  # K-40: the controller's call, the pin moves forward 5 % chord per step
 PIN_FORWARD_LIMIT: Final[float] = 0.20  # K-41: the controller's call, the search's forward end ("about 20 %")
@@ -38,6 +38,9 @@ STATION_DECIMALS: Final[int] = 12  # stations are rounded so 0.70 - 3 x 0.05 rea
 ROOT_DOUBLER_LABEL: Final[str] = "WR-01"
 PLATE_LABEL_PREFIX: Final[str] = "WM-"  # the wing-box plates and their bosses (`fuselage_parts`)
 PERCENT: Final[float] = 100.0
+BOLT_STATION_STEP: Final[float] = 0.025  # K-45: the wing bolt steps 2.5 % chord (the implementer's call)
+BOLT_FORWARD_LIMIT: Final[float] = 0.275  # K-45 ("about 25-50 %"): forward to just aft of the spar (25 %)
+BOLT_AFT_LIMIT: Final[float] = 0.50  # K-45: and aft to half chord, tried last
 # K-43: a pod search probes some hundred layouts per design (stations x pods); the oldest searches are dropped beyond.
 STATION_CACHE_SIZE: Final[int] = 512
 
@@ -57,6 +60,16 @@ class StationSearch:
     passed: Optional[PinPlan]
     best: Optional[PinPlan]
     refusal: Optional[KitUnavailable]
+    best_e_over_d: Optional[float] = None  # the best checked station's e/d (None: no station's load was borne)
+
+
+@dataclass(frozen=True)
+class WingBoxSearch:
+    """K-45's outcome before `strict` is applied: the passing (bolt, pin), else the best refused pair and why."""
+
+    passed: Optional[tuple[BoltPlan, PinPlan]]
+    best: Optional[tuple[BoltPlan, PinPlan]]
+    refusal: Optional[KitUnavailable]
 
 
 def pin_stations() -> tuple[float, ...]:
@@ -65,19 +78,41 @@ def pin_stations() -> tuple[float, ...]:
     return tuple(round(PIN_CHORD_FRACTION - i * PIN_STATION_STEP, STATION_DECIMALS) for i in range(count + 1))
 
 
-def pin_lever_fraction(fraction: float) -> float:
-    """m2: the pin's lever in chords, to whichever of the torque-reacting wing bolt (K-41) and the spar is nearer."""
-    return min(abs(fraction - BOLT_CHORD_FRACTION), abs(fraction - SPAR_CHORD_STATION))
+def bolt_stations() -> tuple[float, ...]:
+    """K-45: the wing bolt's stations: R36's BOLT_CHORD_FRACTION first, forward in BOLT_STATION_STEP steps to
+    BOLT_FORWARD_LIMIT, then aft to BOLT_AFT_LIMIT."""
+    forward = math.floor((BOLT_CHORD_FRACTION - BOLT_FORWARD_LIMIT) / BOLT_STATION_STEP + STATION_EPS)
+    aft = math.floor((BOLT_AFT_LIMIT - BOLT_CHORD_FRACTION) / BOLT_STATION_STEP + STATION_EPS)
+    ahead = (round(BOLT_CHORD_FRACTION - i * BOLT_STATION_STEP, STATION_DECIMALS) for i in range(forward + 1))
+    behind = (round(BOLT_CHORD_FRACTION + i * BOLT_STATION_STEP, STATION_DECIMALS) for i in range(1, aft + 1))
+    return (*ahead, *behind)
 
 
-def pin_arm_m(layout: AircraftLayout, joint_y_m: float, fraction: float) -> float:
+def bolt_candidates() -> tuple[BoltPlan, ...]:
+    """K-45: every stock size, smallest first, at every `bolt_stations` station."""
+    return tuple(BoltPlan(size, fraction) for size in BOLT_SIZES for fraction in bolt_stations())
+
+
+def pin_lever_fraction(fraction: float, bolt_fraction: float = BOLT_CHORD_FRACTION) -> float:
+    """m2: the pin's lever in chords, to whichever of the torque-reacting wing bolt (K-41, at `bolt_fraction`) and the
+    spar is nearer."""
+    return min(abs(fraction - bolt_fraction), abs(fraction - SPAR_CHORD_STATION))
+
+
+def pin_arm_m(layout: AircraftLayout, joint_y_m: float, fraction: float,
+              bolt_fraction: float = BOLT_CHORD_FRACTION) -> float:
     """The pin's lever at the joint (`pin_lever_fraction` x chord)."""
-    return pin_lever_fraction(fraction) * layout.wing.chord_at(joint_y_m)
+    return pin_lever_fraction(fraction, bolt_fraction) * layout.wing.chord_at(joint_y_m)
+
+
+def _longest_lever() -> tuple[float, float]:
+    """(pin station, bolt station) with the longest lever over every pin and bolt station: the lightest pin load."""
+    return max(((p, b) for p in pin_stations() for b in bolt_stations()), key=lambda pb: pin_lever_fraction(*pb))
 
 
 def longest_pin_arm_m(layout: AircraftLayout, joint_y_m: float) -> float:
-    """The longest lever over `pin_stations` (the lightest pin load any station sees)."""
-    return max(pin_arm_m(layout, joint_y_m, fraction) for fraction in pin_stations())
+    """The longest lever over every pin and wing bolt station (the lightest pin load the search can reach)."""
+    return pin_arm_m(layout, joint_y_m, *_longest_lever())
 
 
 def _percent(fraction: float) -> str:
@@ -98,8 +133,8 @@ def _refusal(stations: tuple[float, ...], results: list[tuple[PinPlan, StationCh
 
 
 def longest_arm_station() -> float:
-    """The station of `pin_stations` with the longest lever (`pin_lever_fraction`)."""
-    return max(pin_stations(), key=pin_lever_fraction)  # the first of equals
+    """The pin station of the longest lever over every pin and wing bolt station (`_longest_lever`)."""
+    return _longest_lever()[0]
 
 
 def overload_refusal(overload: PinOverload, fraction: Optional[float] = None) -> KitUnavailable:
@@ -142,13 +177,14 @@ def search_pin_station(torque_nm: float, arm_at: Callable[[float], float], check
             continue
         result = check(pin)
         if result.reason is None:
-            return StationSearch(passed=pin, best=pin, refusal=None)
+            return StationSearch(passed=pin, best=pin, refusal=None, best_e_over_d=result.e_over_d)
         results.append((pin, result))
     if not results:
         arm, fraction, overload = max(overloads, key=lambda o: o[0])
         return StationSearch(passed=None, best=_stand_in_pin(torque_nm, arm, fraction, settings),
                              refusal=overload_refusal(overload, fraction))
-    return StationSearch(passed=None, best=_best(results)[0], refusal=_refusal(stations, results))
+    best, check = _best(results)
+    return StationSearch(passed=None, best=best, refusal=_refusal(stations, results), best_e_over_d=check.e_over_d)
 
 
 def _apply(search: StationSearch, strict: bool) -> PinPlan:
@@ -183,10 +219,11 @@ def _former_reason(layout: AircraftLayout, spar: SparPlan, settings: Fabrication
 
 def _plate_reason(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings) -> Optional[str]:
     """m4: the wing-box plates as the kit cuts them (no components placed yet: the pod search places them later),
-    rim, bottom, aft end, tab and every hole checked (`fuselage_parts`). A plate's refusal fails this station; any
-    other fuselage refusal is not the plates' and is left to the kit build, which raises it itself."""
+    rim, bottom, aft end, tabs and every hole checked, the plates alone (K-46: `fuselage_parts(plates_only=True)`, no
+    formers). A plate's refusal fails this station; any other refusal is not the plates' and is left to the kit
+    build, which raises it itself."""
     try:
-        fuselage_parts(layout, spar, (), settings, loads=NO_PLATE_LOADS)
+        fuselage_parts(layout, spar, (), settings, loads=NO_PLATE_LOADS, plates_only=True)
     except KitUnavailable as exc:
         return str(exc) if PLATE_LABEL_PREFIX in str(exc) else None
     return None
@@ -198,7 +235,63 @@ def wing_box_pin_reason(layout: AircraftLayout, spar: SparPlan, settings: Fabric
     return _former_reason(layout, spar, settings) or _plate_reason(layout, spar, settings)
 
 
-_STATION_CACHE: "OrderedDict[Hashable, StationSearch]" = OrderedDict()
+def _fine_percent(fraction: float) -> str:
+    return f"{fraction * PERCENT:g} %"
+
+
+def _box_refusal(best: tuple[float, BoltPlan, Optional[PinPlan], str]) -> KitUnavailable:
+    """K-45: no wing bolt and pin pass; name the root doubler, the best pair's e/d and stations, and its reason."""
+    e_over_d, bolt, pin, reason = best
+    stations = bolt_stations()
+    where = f"an {bolt.size.name} bolt at {_fine_percent(bolt.chord_fraction)}" + (
+        "" if pin is None else f" with the pin at {_percent(pin.chord_fraction)}")
+    pins = pin_stations()
+    return KitUnavailable(
+        f"{ROOT_DOUBLER_LABEL}: no wing bolt and anti-rotation pin stations pass (bolts {BOLT_SIZES[0].name} to "
+        f"{BOLT_SIZES[-1].name} at {_fine_percent(min(stations))[:-2]} to {_fine_percent(max(stations))} chord, the "
+        f"pin from {_percent(pins[0])} to {_percent(pins[-1])}); the best, {where}, gives e/d {e_over_d:.2f} "
+        f"({reason})")
+
+
+def search_bolt_and_pin(bolts: Sequence[BoltPlan], bolt_check: Callable[[BoltPlan], StationCheck],
+                        pin_search: Callable[[BoltPlan], StationSearch]) -> WingBoxSearch:
+    """K-45: the first of `bolts` (smallest size first, `bolt_candidates`) whose quick `bolt_check` passes and whose
+    pin search (`pin_search`: the pin stations re-armed to that bolt) passes; else the best refused pair, by e/d, and
+    the refusal (the pin search's own when no bolt reached a checked pin station, e.g. every load overloads)."""
+    records: list[tuple[float, BoltPlan, Optional[PinPlan], str]] = []
+    unborne: list[tuple[BoltPlan, StationSearch]] = []
+    for bolt in bolts:
+        quick = bolt_check(bolt)
+        if quick.reason is not None:
+            records.append((quick.e_over_d, bolt, None, quick.reason))
+            continue
+        search = pin_search(bolt)
+        if search.passed is not None:
+            return WingBoxSearch(passed=(bolt, search.passed), best=(bolt, search.passed), refusal=None)
+        if search.best_e_over_d is None:
+            unborne.append((bolt, search))
+        else:
+            records.append((search.best_e_over_d, bolt, search.best, str(search.refusal)))
+    paired = [r for r in records if r[2] is not None]
+    if paired or not unborne:
+        best = max(paired or records, key=lambda r: r[0])
+        return WingBoxSearch(passed=None, best=None if best[2] is None else (best[1], best[2]),
+                             refusal=_box_refusal(best))
+    bolt, search = unborne[0]
+    return WingBoxSearch(passed=None, best=None if search.best is None else (bolt, search.best),
+                         refusal=search.refusal)
+
+
+def _apply_box(search: WingBoxSearch, strict: bool) -> tuple[BoltPlan, PinPlan]:
+    """The passing (bolt, pin); else the refusal, or (`strict` False) the best pair."""
+    if search.passed is not None:
+        return search.passed
+    if strict or search.best is None:
+        raise KitUnavailable(str(search.refusal))  # a fresh exception: the cached one is shared (K-43)
+    return search.best
+
+
+_STATION_CACHE: "OrderedDict[Hashable, WingBoxSearch]" = OrderedDict()
 
 
 def clear_station_cache() -> None:
@@ -209,28 +302,41 @@ def clear_station_cache() -> None:
 def _cache_key(spar: SparPlan, torque_nm: float, layout: AircraftLayout, airfoil: AirfoilShape,
                settings: FabricationSettings) -> Hashable:
     """Everything `place_pin` reads: the layout and spar plan (frozen dataclasses: `repr` is exact for floats), the
-    airfoil, the torque and the settings."""
+    airfoil, the torque and the settings (K-46: pods with the same of all of these share one search)."""
     return (repr(layout), airfoil.name, airfoil.coordinates, repr(spar), torque_nm, settings.model_dump_json())
 
 
-def _searched(spar: SparPlan, torque_nm: float, layout: AircraftLayout, airfoil: AirfoilShape,
-              settings: FabricationSettings) -> StationSearch:
-    """The station search for these inputs, run once and cached (K-43)."""
-    key = _cache_key(spar, torque_nm, layout, airfoil, settings)
-    if key in _STATION_CACHE:
-        _STATION_CACHE.move_to_end(key)
-        return _STATION_CACHE[key]
-    outlines: tuple[bd.Face, bd.Face] = root_pin_outlines(layout, airfoil, spar, settings)
-
+def _pin_search(spar: SparPlan, torque_nm: float, layout: AircraftLayout, airfoil: AirfoilShape,
+                settings: FabricationSettings, outlines: tuple[bd.Face, bd.Face]) -> StationSearch:
+    """The pin stations for `spar` (its bolt chosen), re-armed to that bolt (`search_pin_station`)."""
     def check(pin: PinPlan) -> StationCheck:
         candidate = dataclasses.replace(spar, pin=pin)
         e_over_d, reason = root_pin_check(layout, airfoil, candidate, settings, outlines)
         return StationCheck(e_over_d=e_over_d, reason=reason or wing_box_pin_reason(layout, candidate, settings))
 
     def arm_at(fraction: float) -> float:
-        return pin_arm_m(layout, spar.joint_y_m, fraction)
+        return pin_arm_m(layout, spar.joint_y_m, fraction, spar.bolt.chord_fraction)
 
-    search = search_pin_station(torque_nm, arm_at, check, settings)
+    return search_pin_station(torque_nm, arm_at, check, settings)
+
+
+def _searched(spar: SparPlan, torque_nm: float, layout: AircraftLayout, airfoil: AirfoilShape,
+              settings: FabricationSettings) -> WingBoxSearch:
+    """The wing bolt and pin search for these inputs, run once and cached (K-43)."""
+    key = _cache_key(spar, torque_nm, layout, airfoil, settings)
+    if key in _STATION_CACHE:
+        _STATION_CACHE.move_to_end(key)
+        return _STATION_CACHE[key]
+    outlines: tuple[bd.Face, bd.Face] = root_spar_outlines(layout, airfoil, spar, settings)
+
+    def bolt_check(bolt: BoltPlan) -> StationCheck:
+        e_over_d, reason = root_bolt_check(layout, airfoil, dataclasses.replace(spar, bolt=bolt), settings, outlines[1])
+        return StationCheck(e_over_d=e_over_d, reason=reason)
+
+    def pin_search(bolt: BoltPlan) -> StationSearch:
+        return _pin_search(dataclasses.replace(spar, bolt=bolt), torque_nm, layout, airfoil, settings, outlines)
+
+    search = search_bolt_and_pin(bolt_candidates(), bolt_check, pin_search)
     _STATION_CACHE[key] = search
     if len(_STATION_CACHE) > STATION_CACHE_SIZE:
         _STATION_CACHE.popitem(last=False)
@@ -239,6 +345,8 @@ def _searched(spar: SparPlan, torque_nm: float, layout: AircraftLayout, airfoil:
 
 def place_pin(spar: SparPlan, torque_nm: float, layout: AircraftLayout, airfoil: AirfoilShape,
               settings: FabricationSettings, strict: bool = True) -> SparPlan:
-    """`spar` with its anti-rotation pin at the first station both the root doubler and the wing box take, for the
-    spar's root torque `torque_nm` (`search_pin_station`, cached); `strict` as `choose_pin_station`."""
-    return dataclasses.replace(spar, pin=_apply(_searched(spar, torque_nm, layout, airfoil, settings), strict))
+    """`spar` with its wing bolt (size and station, K-45) and anti-rotation pin at the first pair the root doubler and
+    the wing box take, for the spar's root torque `torque_nm` (`search_bolt_and_pin`, cached); `strict` as
+    `choose_pin_station`."""
+    bolt, pin = _apply_box(_searched(spar, torque_nm, layout, airfoil, settings), strict)
+    return dataclasses.replace(spar, bolt=bolt, pin=pin)

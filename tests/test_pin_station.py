@@ -9,17 +9,23 @@ from typing import Callable, Optional
 import pytest
 
 from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.tools.fabrication.bolt_stock import M3, M4, M5, BoltPlan
 from src.tools.fabrication.pin_station import (
+    BOLT_STATION_STEP,
     PIN_FORWARD_LIMIT,
     PIN_STATION_STEP,
     StationCheck,
+    StationSearch,
+    bolt_candidates,
+    bolt_stations,
     choose_pin_station,
     overload_refusal,
     pin_lever_fraction,
     pin_stations,
+    search_bolt_and_pin,
 )
 from src.tools.fabrication.tubes import PIN_CHORD_FRACTION, KitUnavailable, PinOverload, PinPlan, pin_for_load
-from src.tools.fabrication.wing_retention import BOLT_CHORD_FRACTION
+from src.tools.fabrication.bolt_stock import BOLT_CHORD_FRACTION
 
 SETTINGS = DEFAULT_FABRICATION
 CHORD_M = 0.30
@@ -155,11 +161,12 @@ def test_the_station_search_is_cached_and_strict_applies_after_the_lookup(g1_kit
         return 1.0, "WR-01: refused for the test"
 
     pin_station.clear_station_cache()
-    monkeypatch.setattr(pin_station, "root_pin_outlines", lambda *args: (None, None))
+    monkeypatch.setattr(pin_station, "root_spar_outlines", lambda *args: (None, None))
+    monkeypatch.setattr(pin_station, "root_bolt_check", lambda *args: (3.0, None))  # K-45
     monkeypatch.setattr(pin_station, "root_pin_check", failing_check)
     lenient = pin_station.place_pin(spar, 0.5, layout, airfoil, settings, strict=False)
     searched = len(calls)
-    with pytest.raises(KitUnavailable, match=r"^WR-01: no anti-rotation pin station"):
+    with pytest.raises(KitUnavailable, match=r"^WR-01: no wing bolt and anti-rotation pin stations pass"):  # K-45
         pin_station.place_pin(spar, 0.5, layout, airfoil, settings, strict=True)
     assert searched > 0 and len(calls) == searched  # the strict ask reused the lenient search
     pin_station.place_pin(spar, 0.6, layout, airfoil, settings, strict=False)  # another torque: a new search
@@ -186,13 +193,15 @@ def test_the_search_skips_a_station_whose_plates_refuse_the_pin(g1_kit_inputs, m
 
     layout, airfoil, spar, settings = g1_kit_inputs
 
-    def plates(layout_, candidate, components, settings_, loads):
+    def plates(layout_, candidate, components, settings_, loads, plates_only):
+        assert plates_only  # K-46: the plates alone, no formers
         if candidate.pin.chord_fraction > 0.66:
             raise KitUnavailable("WM-R: anti-rotation pin hole edge distance 1.0 mm < 8.5 mm (e/d 0.29 < 2.5)")
         return ()
 
     pin_station.clear_station_cache()
-    monkeypatch.setattr(pin_station, "root_pin_outlines", lambda *args: (None, None))
+    monkeypatch.setattr(pin_station, "root_spar_outlines", lambda *args: (None, None))
+    monkeypatch.setattr(pin_station, "root_bolt_check", lambda *args: (3.0, None))  # K-45
     monkeypatch.setattr(pin_station, "root_pin_check", lambda *args: (3.0, None))
     monkeypatch.setattr(pin_station, "_former_reason", lambda *args: None)
     monkeypatch.setattr(pin_station, "fuselage_parts", plates)
@@ -212,9 +221,70 @@ def test_a_fuselage_refusal_that_is_not_the_plates_is_left_to_the_kit_build(g1_k
         raise KitUnavailable("the wing-box plates do not fit under the skin at the socket (40 mm rim)")
 
     pin_station.clear_station_cache()
-    monkeypatch.setattr(pin_station, "root_pin_outlines", lambda *args: (None, None))
+    monkeypatch.setattr(pin_station, "root_spar_outlines", lambda *args: (None, None))
+    monkeypatch.setattr(pin_station, "root_bolt_check", lambda *args: (3.0, None))  # K-45
     monkeypatch.setattr(pin_station, "root_pin_check", lambda *args: (3.0, None))
     monkeypatch.setattr(pin_station, "_former_reason", lambda *args: None)
     monkeypatch.setattr(pin_station, "fuselage_parts", no_room)
     assert pin_station.place_pin(spar, 0.5, layout, airfoil, settings).pin.chord_fraction == pytest.approx(0.70)
     pin_station.clear_station_cache()
+
+
+# ------------------------------------------------------------------------- wing bolt (K-45) ---
+def test_bolt_stations_start_at_the_r36_station_and_step_forward_then_aft():
+    stations = bolt_stations()
+    assert stations[0] == pytest.approx(BOLT_CHORD_FRACTION) and BOLT_STATION_STEP == pytest.approx(0.025)
+    assert stations == pytest.approx((0.475, 0.45, 0.425, 0.40, 0.375, 0.35, 0.325, 0.30, 0.275, 0.50))
+
+
+def test_bolt_candidates_run_smallest_size_first_through_every_station():
+    candidates = bolt_candidates()
+    assert [c.size for c in candidates[:len(bolt_stations())]] == [M3] * len(bolt_stations())
+    assert candidates[0] == BoltPlan(M3, 0.475) and candidates[-1] == BoltPlan(M5, 0.50)
+
+
+def _pin(fraction: float) -> PinPlan:
+    return PinPlan(rod_m=0.003, load_n=10.0, plate_boss=False, root_boss=False, chord_fraction=fraction)
+
+
+def test_the_first_bolt_whose_pin_search_passes_is_chosen_and_failing_bolts_skip_the_pin_search():
+    searched: list[BoltPlan] = []
+    bolts = [BoltPlan(M3, 0.475), BoltPlan(M3, 0.45), BoltPlan(M3, 0.425), BoltPlan(M4, 0.475)]
+
+    def bolt_check(bolt: BoltPlan) -> StationCheck:  # the 47.5 % station is too shallow for the bolt hole
+        return StationCheck(2.4, "WR-01: wing bolt hole edge distance") if bolt.chord_fraction > 0.46 else \
+            StationCheck(2.6, None)
+
+    def pin_search(bolt: BoltPlan) -> StationSearch:
+        searched.append(bolt)
+        if bolt.chord_fraction > 0.44:
+            return StationSearch(passed=None, best=_pin(0.40), refusal=KitUnavailable("WR-01: pin refused"))
+        return StationSearch(passed=_pin(0.35), best=_pin(0.35), refusal=None)
+
+    outcome = search_bolt_and_pin(bolts, bolt_check, pin_search)
+    assert outcome.passed == (BoltPlan(M3, 0.425), _pin(0.35))
+    assert searched == [BoltPlan(M3, 0.45), BoltPlan(M3, 0.425)]  # 47.5 % never reached the pin search
+
+
+def test_no_bolt_and_pin_passing_refuses_naming_the_part_its_best_e_over_d_and_stations():
+    bolts = [BoltPlan(M3, 0.45), BoltPlan(M3, 0.40)]
+
+    def bolt_check(bolt: BoltPlan) -> StationCheck:
+        return StationCheck(2.7 if bolt.chord_fraction < 0.42 else 2.4,
+                            None if bolt.chord_fraction < 0.42 else "WR-01: wing bolt hole edge distance 8.2 mm")
+
+    def pin_search(bolt: BoltPlan) -> StationSearch:
+        return StationSearch(passed=None, best=_pin(0.55), refusal=KitUnavailable("WR-01: pin e/d 2.10 at 55 %"),
+                             best_e_over_d=2.10)
+
+    outcome = search_bolt_and_pin(bolts, bolt_check, pin_search)
+    assert outcome.passed is None and outcome.best == (BoltPlan(M3, 0.40), _pin(0.55))
+    assert str(outcome.refusal) == (
+        "WR-01: no wing bolt and anti-rotation pin stations pass (bolts M3 to M5 at 27.5 to 50 % chord, the pin from "
+        "70 % to 20 %); the best, an M3 bolt at 40 % with the pin at 55 %, gives e/d 2.10 "
+        "(WR-01: pin e/d 2.10 at 55 %)")
+
+
+def test_the_lever_runs_to_the_chosen_bolt():
+    assert pin_lever_fraction(0.45, bolt_fraction=0.35) == pytest.approx(0.10)
+    assert pin_lever_fraction(0.30, bolt_fraction=0.35) == pytest.approx(0.05)  # the spar (25 %) and the bolt tie

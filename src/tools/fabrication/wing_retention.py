@@ -1,10 +1,10 @@
-"""Wing retention (R36): one M5 nylon bolt per side holds each detachable wing on its spar (SI, metres).
+"""Wing retention (R36): one nylon bolt per side holds each detachable wing on its spar (SI, metres).
 
-The bolt runs spanwise along the wing's chord line at BOLT_CHORD_FRACTION, between the spar (25 % chord) and the
-anti-rotation pin (70 %). It is driven from inside the fuselage: its head and washer bear on the wing-box plate's inner
-face (`WM-R` / `WM-L`), and it passes through the plate, the fuselage cover and the root doubler (`WR-01` / `WL-01`)
-into an M5 nut held captive in a nut plate `NP-R` / `NP-L` (doubler stock, a disc with a hexagonal hole for the nut)
-glued to the root doubler's outboard face, inside the wing root.
+The bolt (`SparPlan.bolt`: a stock size and chord station, `bolt_stock`; K-45 lets `pin_station` pick both) runs
+spanwise along the wing's chord line. It is driven from inside the fuselage: its head and washer bear on the wing-box
+plate's inner face (`WM-R` / `WM-L`), and it passes through the plate, the fuselage cover and the root doubler
+(`WR-01` / `WL-01`) into a nut held captive in a nut plate `NP-R` / `NP-L` (doubler stock, a disc with a hexagonal
+hole for the nut) glued to the root doubler's outboard face, inside the wing root.
 
 This module holds the named dimensions and the checks shared by the root rib (`wing_parts`) and the wing-box plates
 (`fuselage_parts`); it imports neither, so both can use it. Every check raises `KitUnavailable` naming the part.
@@ -18,18 +18,12 @@ import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
+from src.tools.fabrication.bolt_stock import BoltSize
 from src.tools.fabrication.rib_outline import Hole, circle_face, common, shape_area
 from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, KitUnavailable
 
-BOLT_CHORD_FRACTION: Final[float] = 0.475  # midway between the spar (25 % chord) and the pin (70 % chord)
-M5_DIAMETER_M: Final[float] = 0.005  # the bolt's nominal (shank) diameter
-M5_CLEARANCE_HOLE_M: Final[float] = 0.0055  # ISO 273 medium clearance hole for M5
-M5_NUT_ACROSS_FLATS_M: Final[float] = 0.008  # ISO 4032 M5 hex nut
-M5_NUT_HEIGHT_M: Final[float] = 0.004
-NUT_PLATE_DIAMETER_M: Final[float] = 0.015  # the nut plate disc round the hexagonal nut hole
-BOLT_WASHER_DIAMETER_M: Final[float] = 0.010  # M5 washer under the bolt head (on the plate's inner face)
-BOLT_WASHER_THICKNESS_M: Final[float] = 0.001
-BOLT_HEAD_STACK_M: Final[float] = 0.0045  # head plus washer, standing inboard of the plate's inner face
+# The M5's head plus washer, standing inboard of the plate's inner face: the upper bound kept for every stock size.
+BOLT_HEAD_STACK_M: Final[float] = 0.0045
 BOLT_THREAD_MARGIN_M: Final[float] = 0.002  # thread left beyond the nut
 BOLT_LENGTH_STEP_M: Final[float] = 0.005  # bolts are sold in 5 mm length steps
 NUT_PLATE_LABELS: Final[dict[int, str]] = {1: "NP-R", -1: "NP-L"}
@@ -42,14 +36,17 @@ Box3 = tuple[tuple[float, float, float], tuple[float, float, float]]  # (min cor
 
 @dataclass(frozen=True)
 class WingBolt:
-    """One side's wing bolt for the build sheet: length (a stock step), the grip it must span (plate inner face to
-    the far side of the captive nut, plus washer and thread margin) and where it crosses the right wing-box plate."""
+    """One side's wing bolt for the build sheet: its stock size, length (a stock step), the grip it must span (plate
+    inner face to the far side of the captive nut, plus washer and thread margin), where it crosses the right wing-box
+    plate and its chord station."""
 
+    size_name: str
     length_m: float
     grip_m: float
     plate_x_m: float
     plate_z_m: float
     aft_of_spar_m: float  # along the root chord, from the spar axis
+    chord_fraction: float
 
 
 def bolt_length_m(grip_m: float) -> float:
@@ -65,11 +62,11 @@ def hex_face(x_m: float, y_m: float, across_flats_m: float) -> bd.Face:
     return bd.Face(bd.Wire.make_polygon(corners, close=True))
 
 
-def nut_plate_outline(x_m: float, y_m: float, settings: FabricationSettings, label: str) -> bd.Face:
-    """The nut plate: a NUT_PLATE_DIAMETER_M disc at (x, y) with the nut's hexagon (across flats plus the fit
-    clearance) cut out, which must keep a MIN_WEB_M web to the rim."""
-    disc = circle_face(Hole(x_m, y_m, NUT_PLATE_DIAMETER_M))
-    nut = hex_face(x_m, y_m, M5_NUT_ACROSS_FLATS_M + settings.fit_clearance_m)
+def nut_plate_outline(x_m: float, y_m: float, size: BoltSize, settings: FabricationSettings, label: str) -> bd.Face:
+    """The nut plate for a `size` bolt: its nut-plate disc at (x, y) with the nut's hexagon (across flats plus the
+    fit clearance) cut out, which must keep a MIN_WEB_M web to the rim."""
+    disc = circle_face(Hole(x_m, y_m, size.nut_plate_diameter_m))
+    nut = hex_face(x_m, y_m, size.nut_across_flats_m + settings.fit_clearance_m)
     if shape_area(bd.offset(nut, amount=MIN_WEB_M).cut(disc)) > AREA_EPS_M2:
         raise KitUnavailable(f"wing bolt: the nut hole leaves less than {WEB_TEXT} of {label}")
     return disc.cut(nut).faces()[0]
