@@ -19,6 +19,8 @@ MOUNT_FIGURES: Final[tuple[str, ...]] = ("mount_pattern",)
 G2_MANUAL_URL: Final[str] = "https://hobbywing.com/en/uploads/file/20250324/715cf619a357b18a11761e3bb13e4f6d.pdf"
 LITE_65A_MANUAL_URL: Final[str] = (
     "https://hobbywing.com/en/uploads/file/20251120/bb78608ce6a12ed90ede04a04c8f5dd1.pdf")
+PAGE_TABLE: Final[str] = "transcribed from the product page spec table: "
+MANUAL_TABLE: Final[str] = "transcribed from the manual Specifications table: "
 LITE_80A_MANUAL_URL: Final[str] = (
     "https://hobbywing.com/en/uploads/file/20251120/c57cd3bc9acd0a77b94a068328483395.pdf")
 
@@ -27,35 +29,40 @@ FPV_ESCS: Final[tuple[FpvEsc, ...]] = (
         name="Hobbywing XRotor FPV G2 45A 4in1 ESC", vendor=HOBBYWING, continuous_current_a=45.0,
         burst_current_a=60.0, cells_min=3, cells_max=6, mass_kg=12.0 * G_TO_KG, mount_pattern="20x20",
         sources=(quoted_source("https://hobbywing.com/en/products/xrotor-fpv-g2-45a-4in1-esc", PAGE_FIGURES,
-                               "Cont./Peak Current | 45Ax4/60Ax4 | Input Voltage | 3-6S LiPo | Size & Weight | "
+                               PAGE_TABLE + "Cont./Peak Current | 45Ax4/60Ax4 | Input Voltage | 3-6S LiPo | "
+                               "Size & Weight | "
                                "40x33x5mm | 12g"),
                  quoted_source(G2_MANUAL_URL, MOUNT_FIGURES,
-                               "XRotor FPV G2 ESC (4in1) - 45A | Mounting Hole | 20x20mm M3"))),
+                               MANUAL_TABLE + "XRotor FPV G2 ESC (4in1) - 45A | Mounting Hole | 20x20mm M3"))),
     FpvEsc(
         name="Hobbywing XRotor FPV G2 65A 4in1 ESC", vendor=HOBBYWING, continuous_current_a=60.0,
         burst_current_a=80.0, cells_min=3, cells_max=6, mass_kg=15.0 * G_TO_KG, mount_pattern="30.5x30.5",
         sources=(quoted_source("https://hobbywing.com/en/products/xrotor-fpv-g2-65a-4in1-esc268", PAGE_FIGURES,
-                               "Cont./Peak Current | 60Ax4/ 80Ax4 | Input Voltage | 3-6S Lipo | Size & Weight | "
-                               "52x42x6.6mm | 15g (manual: Cont. Current 65A, Peak Current 80A)"),
+                               PAGE_TABLE + "Cont./Peak Current | 60Ax4/ 80Ax4 | Input "
+                               "Voltage | 3-6S Lipo | Size & Weight | 52x42x6.6mm | 15g"),
                  quoted_source(G2_MANUAL_URL, MOUNT_FIGURES,
-                               "XRotor FPV G2 ESC (4in1) - 65A | Mounting Hole | 30.5x30.5mm"))),
+                               MANUAL_TABLE + "XRotor FPV G2 ESC (4in1) - 65A | 65A | "
+                               "80A | 5V@0.6A | 3-6S | 15g | 52x42x6.6mm | Mounting Hole 30.5x30.5mm"))),
     FpvEsc(
         name="Hobbywing XRotor 65A 4in1 6S Lite AT RTF", vendor=HOBBYWING, continuous_current_a=65.0,
         burst_current_a=80.0, cells_min=4, cells_max=6, mass_kg=15.0 * G_TO_KG, mount_pattern="30.5x30.5",
         sources=(quoted_source("https://hobbywing.com/en/products/xrotor-65a-4in1-6s-lite-at-rtf", PAGE_FIGURES,
-                               "Cont./Peak Current | Input Voltage | 65Ax4/80Ax4 | 4-6S LiPo | Size & Weight | "
+                               PAGE_TABLE + "Cont./Peak Current | Input Voltage | 65Ax4/80Ax4 | 4-6S LiPo | "
+                               "Size & Weight | "
                                "44x42x5.86mm | 15g"),
                  quoted_source(LITE_65A_MANUAL_URL, MOUNT_FIGURES,
-                               "XROTOR-65A-4in1-Lite-6S-AT/BLS-RTF | Mounting Hole Spacing: 30.5mm × 30.5mm"))),
+                               "transcribed from the manual (page 3): XROTOR-65A-4in1-Lite-6S-AT/BLS-RTF ... "
+                               "Mounting Hole Spacing: 30.5mm × 30.5mm"))),
     FpvEsc(
         name="Hobbywing XRotor 80A 4in1 8S Lite AT RTF", vendor=HOBBYWING, continuous_current_a=80.0,
         burst_current_a=100.0, cells_min=4, cells_max=8, mass_kg=41.3 * G_TO_KG, mount_pattern="30.5x30.5",
         sources=(quoted_source("https://hobbywing.com/en/products/xrotor-80a-4in1-8s-lite-at-rtf",
                                ("continuous_current_a", "burst_current_a", "cells_min", "cells_max"),
-                               "Cont./Peak Current | Input Voltage | 80Ax4/100Ax4 | 4-8S LiPo | Size & Weight | "
+                               PAGE_TABLE + "Cont./Peak Current | Input Voltage | 80Ax4/100Ax4 | 4-8S LiPo | "
+                               "Size & Weight | "
                                "56x57x7mm | 39g"),
                  quoted_source(LITE_80A_MANUAL_URL, ("mass_kg", "mount_pattern"),
-                               "80A-4in1-Lite-AT | Cont. Current 80A | Peak Current(10sec) 100A | 4-8S LiPo | "
-                               "Weight 41.3g | Size 56.1*52*7mm; motor-wiring drawing dimensions the mounting "
-                               "holes 30.5mm apart"))),
+                               "transcribed from the manual Specifications table and the motor-wiring drawing: "
+                               "80A-4in1-Lite-AT | 80A | 100A | None | 4-8S LiPo | 41.3g | 56.1*52*7mm; drawing "
+                               "label 30.5mm (hole spacing)"))),
 )

@@ -49,7 +49,7 @@ def fixture_motor(**over: Any) -> FpvMotor:
 def fixture_propeller(**over: Any) -> FpvPropeller:
     return _build(FpvPropeller, {**_part("FIXTURE 5x4.3x3", 0.0045), "family": "FIXTURE", "size_class_in": 5,
                                  "diameter_m": 5.0 * INCH_TO_M, "pitch_m": 4.3 * INCH_TO_M, "blades": 3,
-                                 "hub_mount": "5 mm"}, over)
+                                 "hub_mount": "5 mm", "hub_shaft_mm": 5.0}, over)
 
 
 def fixture_esc(**over: Any) -> FpvEsc:

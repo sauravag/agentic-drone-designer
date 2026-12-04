@@ -50,17 +50,21 @@ HOBBYWING_22075_1980_PDF: Final[str] = (
 HOBBYWING_22075_1780_PDF: Final[str] = (
     "https://hobbywing.com/en/uploads/file/20251117/feb50ba5342e53ce2431c20799f047d8.pdf")
 
-EMAX_TABLE_HEADER: Final[str] = ("05 / Electrical Specifications: KV | Cells | Propeller | Weight | "
-                                 "Idle current at 10 V | Resistance | Peak current | Maximum power")
-E3_1407_PLATFORM: Final[str] = ("EMAX E3 1407 | Propeller shaft | M5 clockwise thread | "
+HOBBYWING_TABLE: Final[str] = ("transcribed from the hobbywing.com specification table "
+                               "(rows: values in the column for this KV): ")
+EMAX_TABLE_HEADER: Final[str] = ("transcribed from the EMAX page table '05 / Electrical Specifications', columns "
+                                 "KV | Cells | Propeller | Weight | Idle current at 10 V | Resistance | Peak current | "
+                                 "Maximum power")
+EMAX_PLATFORM: Final[str] = "transcribed from the EMAX page (title and 'Platform Details' table): "
+E3_1407_PLATFORM: Final[str] = (EMAX_PLATFORM + "EMAX E3 1407 | Propeller shaft | M5 clockwise thread | "
                                 "Mounting pattern | 12 × 12 mm, four M2 holes")
-E3_1507_PLATFORM: Final[str] = ("EMAX E3 1507 | Propeller shaft | M5 clockwise thread | "
+E3_1507_PLATFORM: Final[str] = (EMAX_PLATFORM + "EMAX E3 1507 | Propeller shaft | M5 clockwise thread | "
                                 "Mounting pattern | 12 × 12mm, four M2 holes")
-E3_2207_PLATFORM: Final[str] = ("EMAX E3 2207 | Propeller shaft | M5, clockwise thread | "
+E3_2207_PLATFORM: Final[str] = (EMAX_PLATFORM + "EMAX E3 2207 | Propeller shaft | M5, clockwise thread | "
                                 "Mounting pattern | 16 × 16 mm, four M3 holes")
-E3_2807_PLATFORM: Final[str] = ("EMAX E3 2807 | Propeller shaft | M5, clockwise thread | "
+E3_2807_PLATFORM: Final[str] = (EMAX_PLATFORM + "EMAX E3 2807 | Propeller shaft | M5, clockwise thread | "
                                 "Mounting pattern | 19 × 19 mm, four M3 holes")
-ECOII_2807_PLATFORM: Final[str] = ("EMAX ECO II 2807 | Propeller shaft | M5, clockwise thread | "
+ECOII_2807_PLATFORM: Final[str] = (EMAX_PLATFORM + "EMAX ECO II 2807 | Propeller shaft | M5, clockwise thread | "
                                    "Mounting pattern | 19 × 19 mm hole pattern")
 
 
@@ -85,7 +89,9 @@ def _emax_e3_1507(kv: float, cells: tuple[int, int], i0_a: float, rm_mohm: float
         max_current_a=max_a, max_power_w=max_w, stator="1507", shaft_diameter_mm=PROP_SHAFT_M5_MM,
         mount_pattern="12 × 12mm, four M2 holes",
         sources=(quoted_source(EMAX_E3_1507_URL, ELECTRICAL_FIGURES,
-                               f"04 / Electrical Specifications: {card_quote} || Weight | 16.3g with wire"),
+                               f"transcribed from the EMAX E3 1507 page '04 / Electrical Specifications' card: "
+                               f"{card_quote} || "
+                               "'03 / Platform Details' Weight | 16.3g with wire"),
                  quoted_source(EMAX_E3_1507_URL, PLATFORM_FIGURES, E3_1507_PLATFORM)))
 
 
@@ -100,33 +106,25 @@ def _hobbywing(name: str, url: str, *, kv: float, cells: tuple[int, int], props:
         sources=(quoted_source(url, HOBBYWING_FIGURES, quote),))
 
 
-def _hobbywing_22075(kv: float, i0_a: float, max_a: float, max_w: float, rm_mohm: float, props_quote: str,
-                     datasheet_url: str) -> FpvMotor:
-    """An XRotor 2207.5SL: the page's specification table, plus the stator size from its technical-parameters PDF."""
-    stator = "Φ22.5*7.6mm"
+def _hobbywing_22075(kv: float, i0_a: float, max_a: float, max_w: float, rm_mohm: float, datasheet_url: str,
+                     page_quote: str, stator_quote: str) -> FpvMotor:
+    """An XRotor 2207.5SL: the page's specification table, plus the stator size from its technical-parameters PDF.
+    Both notes are literal text typed separately from the figures (review I2)."""
     page_figures = tuple(f for f in HOBBYWING_FIGURES if f != "stator")
-    page_quote = (f"XRotor 2207.5SL {kv:.0f}KV: LiPo Cells 6S | No-Load Current {i0_a:g}A/24V | Maximum current "
-                  f"(Non-hermetic Ambient Temperature ≤ 25℃) {max_a:g}A/3s | Max Power {max_w:g}W/3s | Motor "
-                  f"Weight 38g (With wire) | Internal Resistance {rm_mohm:g}mΩ | Shaft Diameter Φ5mm+M5 | Screw "
-                  f"Diameter / Thread Φ16mm-4×M3 | Propeller {props_quote}")
     return FpvMotor(
         name=f"Hobbywing XRotor 2207.5SL {kv:.0f}KV", vendor=HOBBYWING, kv=kv, cells_min=6, cells_max=6,
         prop_sizes_in=(5,), mass_kg=38.0 * G_TO_KG, i0_a=i0_a, rm_ohm=rm_mohm * MILLIOHM_TO_OHM, max_current_a=max_a,
-        max_power_w=max_w, stator=stator, shaft_diameter_mm=PROP_SHAFT_M5_MM, mount_pattern="Φ16mm-4×M3",
+        max_power_w=max_w, stator="Φ22.5*7.6mm", shaft_diameter_mm=PROP_SHAFT_M5_MM, mount_pattern="Φ16mm-4×M3",
         sources=(quoted_source(HOBBYWING_22075_URL, page_figures, page_quote),
-                 quoted_source(datasheet_url, ("stator",), f"定子尺寸 {stator} Stator Size")))
+                 quoted_source(datasheet_url, ("stator",), stator_quote)))
 
 
-def _hobbywing_2807(kv: float, cells: tuple[int, int], mass_g: float, i0_quote: str, i0_a: float,
-                    max_quote: str, max_a: float, power_quote: str, max_w: float, rm_mohm: float) -> FpvMotor:
-    cells_text = f"{cells[0]}-{cells[1]}S"
+def _hobbywing_2807(kv: float, cells: tuple[int, int], mass_g: float, i0_a: float, max_a: float, max_w: float,
+                    rm_mohm: float, quote: str) -> FpvMotor:
+    """An XRotor 2807 from its page's specification table; `quote` is the literal column text (review I2)."""
     return _hobbywing(
         f"Hobbywing XRotor 2807 {kv:.0f}KV", HOBBYWING_2807_URL, kv=kv, cells=cells, props=(7,), mass_g=mass_g,
-        i0_a=i0_a, rm_mohm=rm_mohm, max_a=max_a, max_w=max_w, stator="2807", mount="Φ19mm-4xM3",
-        quote=(f"Model XRotor 2807 {kv:.0f}KV | LiPo Cells {cells_text} | No-Load Current {i0_quote} | Maximum "
-               f"Current {max_quote} | Maximum Power {power_quote} | Motor Weight {mass_g:g}g | Internal Resistance "
-               f"{rm_mohm:g}mΩ | Shaft Diameter D5+M5 | Screw Diameter / Thread Φ19mm-4xM3 | Propeller "
-               f"{cells_text}:HQ7x3.5x3; HQ7x4x3"))
+        i0_a=i0_a, rm_mohm=rm_mohm, max_a=max_a, max_w=max_w, stator="2807", mount="Φ19mm-4xM3", quote=quote)
 
 
 FPV_MOTORS: Final[tuple[FpvMotor, ...]] = (
@@ -156,8 +154,20 @@ FPV_MOTORS: Final[tuple[FpvMotor, ...]] = (
     _emax("EMAX E3 2207 2400KV", EMAX_E3_2207_URL, E3_2207_PLATFORM, "2207", "16 × 16 mm, four M3 holes",
           kv=2400.0, cells=(3, 4), props=(5, 6), mass_g=31.5, i0_a=2.1, rm_mohm=48.0, max_a=45.0, max_w=750.0,
           row_quote="2400KV | 3–4S | 5–5.5 in | 31.5 g | 2.1 A | 48 mΩ | 45 A at 4S | 750 W at 4S"),
-    _hobbywing_22075(1980.0, 3.2, 49.0, 1166.0, 65.0, "6S LiPo:HQ-5037,HQ J37", HOBBYWING_22075_1980_PDF),
-    _hobbywing_22075(1780.0, 2.7, 41.0, 988.0, 76.0, "6S LiPo:GF-51477,GF-F4S", HOBBYWING_22075_1780_PDF),
+    _hobbywing_22075(
+        1980.0, 3.2, 49.0, 1166.0, 65.0, HOBBYWING_22075_1980_PDF,
+        HOBBYWING_TABLE + "Model XRotor 2207.5SL | 1980KV | LiPo Cells（LiPo） 6S | No-Load Current 3.2A/24V | "
+        "Maximum current (Non-hermetic Ambient Temperature ≤ 25℃） 49A/3s | Max Power 1166W/3s | Motor Weight "
+        "38g (With wire) | Internal Resistance 65mΩ | Shaft Diameter Φ5mm+M5 | Screw Diameter / Thread "
+        "Φ16mm-4×M3 | Propeller 6S LiPo:HQ-5037,HQ J37",
+        "transcribed from the XRotor-2207.5SL-1980KV technical-parameters PDF: 定子尺寸 Φ22.5*7.6mm Stator Size"),
+    _hobbywing_22075(
+        1780.0, 2.7, 41.0, 988.0, 76.0, HOBBYWING_22075_1780_PDF,
+        HOBBYWING_TABLE + "Model XRotor 2207.5SL | 1780KV | LiPo Cells（LiPo） 6S | No-Load Current 2.7A/24V | "
+        "Maximum current (Non-hermetic Ambient Temperature ≤ 25℃） 41A/3s | Max Power 988W/3s | Motor Weight "
+        "38g (With wire) | Internal Resistance 76mΩ | Shaft Diameter Φ5mm+M5 | Screw Diameter / Thread "
+        "Φ16mm-4×M3 | Propeller 6S LiPo:GF-51477,GF-F4S",
+        "transcribed from the XRotor-2207.5SL-1780KV technical-parameters PDF: 定子尺寸 Φ22.5*7.6mm Stator Size"),
     # 6- to 7-inch: EMAX E3 2807 and ECO II 2807; 7-inch: Hobbywing XRotor 2807
     _emax("EMAX E3 2807 1300KV", EMAX_E3_2807_URL, E3_2807_PLATFORM, "2807", "19 × 19 mm, four M3 holes",
           kv=1300.0, cells=(3, 6), props=(6, 7), mass_g=49.6, i0_a=1.4, rm_mohm=60.0, max_a=55.0, max_w=1390.0,
@@ -177,12 +187,35 @@ FPV_MOTORS: Final[tuple[FpvMotor, ...]] = (
     _emax("EMAX ECO II 2807 1700KV", EMAX_ECOII_2807_URL, ECOII_2807_PLATFORM, "2807", "19 × 19 mm hole pattern",
           kv=1700.0, cells=(3, 4), props=(6, 7), mass_g=47.9, i0_a=2.1, rm_mohm=41.0, max_a=52.0, max_w=870.0,
           row_quote="1700KV | 3–4S | 6–7 in | 47.9 g | 2.1 A | 41 mΩ | 52 A at 4S | 870 W at 4S"),
-    _hobbywing_2807(1300.0, (4, 6), 59.0, "2A/24V", 2.0, "56.7A/6s", 56.7, "1361W/6s", 1361.0, 53.8),
-    _hobbywing_2807(1500.0, (4, 5), 58.7, "2.27A/20V", 2.27, "59.5A/7s", 59.5, "1195W/7s", 1195.0, 43.6),
-    _hobbywing_2807(1700.0, (3, 4), 58.4, "2.13A/16V", 2.13, "53.9A/13s", 53.9, "864W/13s", 864.0, 37.5),
+    _hobbywing_2807(
+        1300.0, (4, 6), 59.0, 2.0, 56.7, 1361.0, 53.8,
+        HOBBYWING_TABLE + "Model XRotor 2807 1300KV | LiPo Cells（LiPo） 4-6S | No-Load Current 2A/24V | "
+        "Maximum Current 56.7A/6s"
+        " | Maximum Power 1361W/6s | Motor Weight 59g | Internal Resistance 53.8mΩ | Shaft Diameter D5+M5 | "
+        "Screw Diameter / Thread Φ19mm-4xM3 | Propeller 4-6S:HQ7x3.5x3; HQ7x4x3"),
+    _hobbywing_2807(
+        1500.0, (4, 5), 58.7, 2.27, 59.5, 1195.0, 43.6,
+        HOBBYWING_TABLE + "Model XRotor 2807 1500KV | LiPo Cells（LiPo） 4-5S | No-Load Current 2.27A/20V | "
+        "Maximum Current "
+        "59.5A/7s | Maximum Power 1195W/7s | Motor Weight 58.7g | Internal Resistance 43.6mΩ | Shaft Diameter"
+        " D5+M5 | Screw Diameter / Thread Φ19mm-4xM3 | Propeller 4-5S:HQ7x3.5x3; HQ7x4x3"),
+    _hobbywing_2807(
+        1700.0, (3, 4), 58.4, 2.13, 53.9, 864.0, 37.5,
+        HOBBYWING_TABLE + "Model XRotor 2807 1700KV | LiPo Cells（LiPo） 3-4S | No-Load Current 2.13A/16V | "
+        "Maximum Current "
+        "53.9A/13s | Maximum Power 864W/13s | Motor Weight 58.4g | Internal Resistance 37.5mΩ | Shaft "
+        "Diameter D5+M5 | Screw Diameter / Thread Φ19mm-4xM3 | Propeller 3-4S:HQ7x3.5x3; HQ7x4x3"),
 )
 
 # (role, prop size in) -> why fewer than the required options were found; covers the motor, propeller and pack roles.
-# Every role reaches three options at every size from 3 to 7 inch (see the research doc's coverage table), so no
-# gap is declared; the research doc lists the parts searched and left out.
-PROPULSION_GAPS: Final[dict[tuple[str, int], str]] = {}
+# Propellers count only where their hub fits the shaft of a catalogued motor at that size (ruling FR-15).
+PROPULSION_GAPS: Final[dict[tuple[str, int], str]] = {
+    ("propeller", 3): (
+        "Only HQProp 3X3X4 (5mm hub) fits the M5 propeller shafts of the catalogued 3-inch motors (EMAX E3 1407 and "
+        "E3 1507); the other catalogued 3-inch propellers (HQ Durable Prop T3X2X3, HQProp T3X2.9X3, HQProp "
+        "T2.8X2.4X3) are T-mount (1.5 mm shaft). Searched for more 5 mm-hub 3-inch propellers with published mass: "
+        "hqprop.com 3-inch category (the rest are T-mount, ducted or DJI Avata hubs; 3X3X3 for Avata 2 prints its "
+        "weight without a unit), gfprops.com (specifications in images only). A T-mount 3-inch motor would "
+        "pair with the three T-mount props, but none with published resistance and idle current was researched "
+        "here (the EMAX E3 1106 page, 2-3 in props, was seen and not catalogued)."),
+}

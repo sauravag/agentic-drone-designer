@@ -26,7 +26,7 @@ FIGURE_SETS: tuple[tuple[Callable[..., BaseModel], frozenset[str]], ...] = (
     (fx.fixture_motor, frozenset({"mass_kg", "cells_min", "cells_max", "kv", "rm_ohm", "i0_a", "max_current_a",
                                   "max_power_w", "prop_sizes_in", "stator", "shaft_diameter_mm", "mount_pattern"})),
     (fx.fixture_propeller, frozenset({"mass_kg", "family", "size_class_in", "diameter_m", "pitch_m", "blades",
-                                      "hub_mount"})),
+                                      "hub_mount", "hub_shaft_mm"})),
     (fx.fixture_esc, frozenset({"mass_kg", "cells_min", "cells_max", "continuous_current_a", "burst_current_a",
                                 "mount_pattern"})),
     (fx.fixture_pack, frozenset({"mass_kg", "chemistry", "series", "capacity_mah", "continuous_c",

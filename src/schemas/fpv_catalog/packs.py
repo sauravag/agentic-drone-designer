@@ -13,6 +13,7 @@ from src.units import G_TO_KG
 
 CNHL: Final[str] = "CNHL"
 CNHL_URL: Final[str] = "https://chinahobbyline.com/products/"
+TRANSCRIBED: Final[str] = "transcribed from the CNHL product title and specification list:"
 PACK_FIGURES: Final[tuple[str, ...]] = ("chemistry", "series", "capacity_mah", "continuous_c", "nominal_voltage_v",
                                         "mass_kg", "connector")
 
@@ -23,7 +24,7 @@ def _cnhl(name: str, page: str, *, series: int, capacity_mah: float, continuous_
     return FpvPack(
         name=name, vendor=CNHL, chemistry="lipo", series=series, capacity_mah=capacity_mah,
         continuous_c=continuous_c, nominal_voltage_v=voltage_v, mass_kg=mass_g * G_TO_KG, connector=connector,
-        sources=(quoted_source(f"{CNHL_URL}{page}", PACK_FIGURES, quote),))
+        sources=(quoted_source(f"{CNHL_URL}{page}", PACK_FIGURES, f"{TRANSCRIBED} {quote}"),))
 
 
 FPV_PACKS: Final[tuple[FpvPack, ...]] = (

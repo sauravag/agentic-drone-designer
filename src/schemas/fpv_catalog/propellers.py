@@ -3,8 +3,9 @@
 A propeller is admitted only with a published diameter, pitch, blade count and mass (spec §10.3: the generic BEMT
 blade is scaled to them, so chord and twist are not needed). Each source's `note` quotes the maker page's description
 lines. HQProp writes pitch without a unit; it is in inches, as in the product designation (e.g. "7X3.5X3" is 7 in
-diameter, 3.5 in pitch, 3 blades). `hub_mount` is the page's "Shaft" line: "5mm" for a 5 mm (M5) shaft, "2/1.5/2mm"
-and "1.5mm" for the T-mount hubs that fit 1.5 mm shafts.
+diameter, 3.5 in pitch, 3 blades). `hub_mount` is the page's "Shaft" line and `hub_shaft_mm` the shaft it fits:
+"5mm" fits a 5 mm (M5) shaft; "2/1.5/2mm" and "1.5mm" are T-mount hubs that fit 1.5 mm shafts (ruling FR-15: a
+propeller pairs only with a motor whose shaft its hub fits).
 
 Family: all rows are HQProp poly-carbonate propellers, one family (HQPROP_PC_FAMILY). The family is gated by the
 maker thrust tables in `thrust_tables.py` (4-inch with EMAX E3 1507 tables, 7-inch with Hobbywing XRotor 2807
@@ -20,8 +21,12 @@ from src.units import G_TO_KG, INCH_TO_M
 HQPROP: Final[str] = "HQProp"
 HQPROP_PC_FAMILY: Final[str] = "HQProp poly-carbonate"
 HQPROP_URL: Final[str] = "https://www.hqprop.com/"
+TRANSCRIBED: Final[str] = "transcribed from the hqprop.com listing title and Description lines:"
 PROP_FIGURES: Final[tuple[str, ...]] = (
-    "family", "size_class_in", "diameter_m", "pitch_m", "blades", "mass_kg", "hub_mount")
+    "family", "size_class_in", "diameter_m", "pitch_m", "blades", "mass_kg", "hub_mount", "hub_shaft_mm")
+# The shaft each published hub fits: "5mm" is a 5 mm (M5) shaft; HQProp's T-mount hubs ("2/1.5/2mm": two 2 mm screw
+# holes either side of a 1.5 mm shaft hole, and "1.5mm") fit a 1.5 mm shaft.
+HUB_SHAFT_MM: Final[dict[str, float]] = {"5mm": 5.0, "2/1.5/2mm": 1.5, "1.5mm": 1.5}
 
 
 def _hqprop(name: str, page: str, *, size_class: int, diameter_in: float, pitch_in: float, blades: int,
@@ -30,7 +35,8 @@ def _hqprop(name: str, page: str, *, size_class: int, diameter_in: float, pitch_
     return FpvPropeller(
         name=name, vendor=HQPROP, family=HQPROP_PC_FAMILY, size_class_in=size_class,
         diameter_m=diameter_in * INCH_TO_M, pitch_m=pitch_in * INCH_TO_M, blades=blades, mass_kg=mass_g * G_TO_KG,
-        hub_mount=hub, sources=(quoted_source(f"{HQPROP_URL}{page}", PROP_FIGURES, quote),))
+        hub_mount=hub, hub_shaft_mm=HUB_SHAFT_MM[hub],
+        sources=(quoted_source(f"{HQPROP_URL}{page}", PROP_FIGURES, f"{TRANSCRIBED} {quote}"),))
 
 
 FPV_PROPELLERS: Final[tuple[FpvPropeller, ...]] = (

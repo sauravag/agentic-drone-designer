@@ -24,6 +24,8 @@ MAX_BLADES: Final[int] = 4
 # A propeller's size class is its diameter rounded half-up to a whole inch: class c holds [c - 0.5, c + 0.5) in,
 # so an x.5 in propeller belongs to the class above (a definition, not a figure).
 SIZE_CLASS_HALF_WIDTH_IN: Final[float] = 0.5
+# A hub fits a shaft of its own bore diameter; the tolerance absorbs float noise only (not a fit allowance).
+SHAFT_FIT_TOLERANCE_MM: Final[float] = 1e-6
 
 StackMount = Literal["20x20", "25.5x25.5", "30.5x30.5"]
 PositiveInt = Annotated[int, Field(gt=0)]
@@ -128,7 +130,8 @@ class FpvPropeller(FpvPart):
     diameter_m: float = Field(gt=0.0)
     pitch_m: float = Field(gt=0.0)
     blades: int = Field(ge=MIN_BLADES, le=MAX_BLADES)
-    hub_mount: str = Field(min_length=1)
+    hub_mount: str = Field(min_length=1)  # the maker's hub text, e.g. "5mm" or "2/1.5/2mm" (T-mount)
+    hub_shaft_mm: float = Field(gt=0.0)  # the motor shaft diameter the hub fits (5.0 for M5, 1.5 for T-mount)
 
     @model_validator(mode="after")
     def _class_matches_diameter(self) -> "FpvPropeller":
@@ -137,6 +140,12 @@ class FpvPropeller(FpvPart):
         if not lower_in <= diameter_in < self.size_class_in + SIZE_CLASS_HALF_WIDTH_IN:
             raise ValueError(f"a {diameter_in:.2f} in propeller is not in size class {self.size_class_in} in")
         return self
+
+
+def hub_fits_shaft(propeller: FpvPropeller, motor: FpvMotor) -> bool:
+    """True when the propeller's hub fits the motor's propeller shaft (ruling FR-15: M5 props on M5 shafts, T-mount
+    props on T-mount shafts)."""
+    return abs(propeller.hub_shaft_mm - motor.shaft_diameter_mm) <= SHAFT_FIT_TOLERANCE_MM
 
 
 class FpvEsc(CellRangePart):

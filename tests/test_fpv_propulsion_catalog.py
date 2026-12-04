@@ -6,6 +6,7 @@ thrust table whose motor is catalogued, and the research doc records every row, 
 """
 
 import csv
+import re
 from pathlib import Path
 from typing import Final
 
@@ -16,13 +17,14 @@ from src.schemas.fpv_catalog.motors import FPV_MOTORS, PROPULSION_GAPS
 from src.schemas.fpv_catalog.packs import FPV_PACKS
 from src.schemas.fpv_catalog.propellers import FPV_PROPELLERS
 from src.schemas.fpv_catalog.thrust_tables import FPV_THRUST_TABLES
-from src.schemas.fpv_components import FpvMotor, FpvPack, FpvPart, FpvPropeller
+from src.schemas.fpv_components import FpvMotor, FpvPack, FpvPart, FpvPropeller, hub_fits_shaft
 from src.schemas.fpv_references import ThrustTableRow
 from src.schemas.fpv_requirements import PROP_SIZES_IN
 from src.schemas.price_list import COMPARABLE_PREFIX, DEFAULT_PRICE_DIR
 from src.tools.database.catalog_variants import MAX_CELL_V
 from src.tools.database.fpv_seed import load_fpv_part
 from src.tools.database.seed_data import seed_database
+from tests import fpv_fixtures as fx
 
 MIN_OPTIONS_PER_ROLE: Final[int] = 3   # spec §9
 MIN_THROTTLE_ROWS: Final[int] = 3      # spec §10.3 "several throttles"
@@ -47,12 +49,13 @@ def _cells_suited_to(size: int) -> frozenset[int]:
 
 
 def options(role: str, size: int) -> list[FpvMotor | FpvPropeller | FpvPack]:
-    """The catalogue options for `role` at a prop size: motors by `prop_sizes_in`, propellers by `size_class_in` and
-    packs by the cells the motor makers suit to that size."""
+    """The catalogue options for `role` at a prop size: motors by `prop_sizes_in`, propellers by `size_class_in` whose
+    hub fits the shaft of a motor at that size, and packs by the cells the motor makers suit to that size."""
     if role == "motor":
         return [m for m in FPV_MOTORS if size in m.prop_sizes_in]
-    if role == "propeller":
-        return [p for p in FPV_PROPELLERS if p.size_class_in == size]
+    if role == "propeller":  # ruling FR-15: only propellers whose hub fits a catalogued motor's shaft count
+        motors = options("motor", size)
+        return [p for p in FPV_PROPELLERS if p.size_class_in == size and any(hub_fits_shaft(p, m) for m in motors)]
     if role == "pack":
         return [p for p in FPV_PACKS if p.series in _cells_suited_to(size)]
     raise ValueError(f"unknown role {role!r}")
@@ -90,9 +93,21 @@ def test_declared_gaps_name_only_known_keys_and_give_a_reason() -> None:
     assert all(reason.strip() for reason in PROPULSION_GAPS.values())
 
 
+def test_three_inch_propeller_gap_is_the_hub_fit() -> None:  # ruling FR-15
+    assert [p.name for p in options("propeller", 3)] == ["HQProp 3X3X4"]
+    assert "3X3X4" in PROPULSION_GAPS[("propeller", 3)]
+
+
+def test_hub_fits_only_a_shaft_of_its_bore() -> None:
+    motor = fx.fixture_motor(shaft_diameter_mm=5.0)
+    assert hub_fits_shaft(fx.fixture_propeller(hub_shaft_mm=5.0), motor)
+    assert not hub_fits_shaft(fx.fixture_propeller(hub_shaft_mm=1.5), motor)
+
+
 def test_escs_span_three_options() -> None:
     assert len(FPV_ESCS) >= MIN_ESC_OPTIONS
-    # Every catalogued motor's rated maximum current is within some 4-in-1 ESC's per-channel continuous rating.
+    # Deliberately conservative: the motor's short-duration peak / maximum current (a 3-13 s rating) is compared with
+    # the ESC's per-channel continuous rating, so a served motor never asks more than the ESC carries indefinitely.
     unserved = [m.name for m in FPV_MOTORS if not any(e.continuous_current_a >= m.max_current_a for e in FPV_ESCS)]
     assert unserved == []
 
@@ -131,6 +146,18 @@ def test_thrust_tables_rise_with_throttle() -> None:
     for rows in tables.values():
         thrusts = [r.thrust_g for r in sorted(rows, key=lambda r: r.throttle)]
         assert thrusts == sorted(thrusts)
+
+
+def _numbers(text: str) -> set[float]:
+    return {float(n) for n in re.findall(r"\d+(?:\.\d+)?", text)}
+
+
+def test_thrust_notes_are_the_maker_line_that_holds_the_figures() -> None:  # review I2: literal text, not generated
+    for r in FPV_THRUST_TABLES:
+        note = r.sources[0].note
+        assert note.startswith("transcribed from"), note
+        line = note.rsplit("'", 2)[-2]  # the maker's printed line, quoted last
+        assert {r.thrust_g, r.current_a, r.throttle * 100} <= _numbers(line), note
 
 
 def test_part_names_are_unique() -> None:
