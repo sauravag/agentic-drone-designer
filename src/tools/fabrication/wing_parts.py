@@ -36,10 +36,12 @@ from src.tools.aero_cad.layout import (
 from src.tools.aero_cad.structure import RIB_PITCH_M, SPAR_CHORD_STATION, STATION_EPS
 from src.tools.fabrication.kit import KitPart, Vec3
 from src.tools.fabrication.pin_holes import (
+    check_bolt_hole,
     check_edge_distance,
     check_pin_hole,
     edge_distance_m,
     pin_boss_width_m,
+    pin_keep_out,
     pin_stack_thickness_m,
 )
 from src.tools.fabrication.rib_outline import (
@@ -83,8 +85,10 @@ logger = logging.getLogger(__name__)
 
 AILERON_HINGE_FRACTION: Final[float] = 1.0 - AILERON_CHORD_FRACTION
 TAIL_HINGE_FRACTION: Final[float] = 1.0 - TAIL_CONTROL_CHORD_FRACTION
-WIRING_CHORD_FRACTIONS: Final[tuple[float, ...]] = (0.50, 0.45, 0.40, 0.35)  # 50 % chord, forward if too thin
-# (or, on the root rib, if the R36 wing bolt and its nut plate are in the way)
+# 50 % chord, forward if too thin (or, on the root rib, if the R36 wing bolt and its nut plate are in the way); then
+# aft of the bolt, still ahead of the aileron hinge (75 %), when the root rib's pin keep-out (Task 7 C1) and the bolt
+# fill the forward band (a pin at 35-45 % chord). A rib takes the first that fits, so ribs that fitted keep theirs.
+WIRING_CHORD_FRACTIONS: Final[tuple[float, ...]] = (0.50, 0.45, 0.40, 0.35, 0.55, 0.60, 0.65)
 WIRING_HOLE_DIAMETER_M: Final[float] = 0.008
 ROOT_PIN_BOSS_LABEL: Final[str] = "WR-PD"
 ROOT_BOSS_MID_SLABS: Final[float] = 1.5  # the root pin boss slab [y + t, y + 2t] has its mid-plane 1.5 t outboard
@@ -287,15 +291,29 @@ def _wing_rib(
                                   [*holes, *keep_out], label))
     hinge = AILERON_HINGE_FRACTION * chord if _in_span(y / wing.semi_span_m, AILERON_ETA) else None
     location = _rib_location(wing.x_le_root_m, y, wing.z_at(y), t, is_root)
-    return _rib_pieces(label, family, profile, chord, holes, hinge, airfoil, location, keep_out)
+    pieces = _rib_pieces(label, family, profile, chord, holes, hinge, airfoil, location, keep_out)
+    if is_root:
+        _check_finished_root(pieces[0], holes, spar, settings)
+    return pieces
+
+
+def _check_finished_root(root: KitPart, holes: Sequence[Hole], spar: SparPlan, settings: FabricationSettings) -> None:
+    """C1/m3: the pin hole (edge distance, net section, tear-out) and the wing bolt hole (bearing, tear-out under the
+    pin's couple load) checked on the FINISHED root doubler, its wiring and lightening holes drilled (holes are
+    edges)."""
+    t = settings.sheet_for("doubler").thickness_m
+    pin, bolt = holes[1], holes[2]  # `_root_holes` order: spar, pin, bolt (then the wiring hole)
+    check_pin_hole(root.label, pin, root.outline, spar.pin.load_n, pin_stack_thickness_m(t, spar.pin.root_boss),
+                   settings)
+    check_bolt_hole(root.label, bolt, root.outline, spar.pin.load_n, t, settings)
 
 
 def _root_holes(profile: bd.Face, layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan,
                 settings: FabricationSettings, holes: list[Hole], label: str) -> list[Hole]:
     """Adds the root doubler's anti-rotation pin hole (R31) and wing bolt hole (R36) to `holes`, each with its web
-    checked, then checks the pin hole's edge distance (on the doubler drilled with its spar and bolt holes) and net
-    section, with any pin boss in the thickness; returns the nut plate's footprint, which the wiring and lightening
-    holes keep clear of."""
+    checked, then a first check of the pin hole on the doubler drilled with its spar and bolt holes (the finished part
+    is checked again, `_check_finished_root`); returns what the wiring and lightening holes keep clear of: the nut
+    plate's footprint and the pin's keep-out circle (C1, `pin_keep_out`)."""
     t = settings.sheet_for("doubler").thickness_m
     pin_hole_m(spar.pin.rod_m, settings)  # the pin rod must be in stock
     pin = _checked(profile, _root_hole(layout, airfoil, spar, settings, spar.pin.chord_fraction, spar.pin.rod_m),
@@ -305,7 +323,7 @@ def _root_holes(profile: bd.Face, layout: AircraftLayout, airfoil: AirfoilShape,
     check_pin_hole(label, pin, drill(profile, holes, label), spar.pin.load_n,
                    pin_stack_thickness_m(t, spar.pin.root_boss), settings)
     centre = _nut_plate_centre(layout, airfoil, spar, settings)
-    return [Hole(centre.x_m, centre.y_m, NUT_PLATE_DIAMETER_M)]
+    return [Hole(centre.x_m, centre.y_m, NUT_PLATE_DIAMETER_M), pin_keep_out(pin)]
 
 
 def _root_hole(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, settings: FabricationSettings,
@@ -337,26 +355,28 @@ def root_pin_outlines(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparP
 
 def root_pin_check(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, settings: FabricationSettings,
                    outlines: tuple[bd.Face, bd.Face]) -> tuple[float, Optional[str]]:
-    """K-40/K-41: the root doubler's pin hole e/d with `spar.pin` at its chord station, and why the root doubler (its
-    spar, pin, bolt and wiring holes), the pin boss or the nut plate refuses that pin; None when they all take it.
-    `outlines` is `root_pin_outlines`; the full checks run only once the edge distance passes."""
-    profile, drilled = outlines
-    label, chord = _label("WR-", 0), layout.wing.chord_at(spar.joint_y_m)
+    """K-40/K-41: the root doubler's pin hole e/d with `spar.pin` at its chord station, and why the root doubler, the
+    pin boss or the nut plate refuses that pin; None when they all take it. `outlines` is `root_pin_outlines`: a quick
+    first check on the doubler drilled with its spar and bolt holes; when that passes, the root doubler is built as the
+    kit cuts it (wiring and lightening holes kept out of the pin's circle, C1) and the e/d is the finished part's."""
+    _, drilled = outlines
+    label = _label("WR-", 0)
     pin = _root_hole(layout, airfoil, spar, settings, spar.pin.chord_fraction, spar.pin.rod_m)
     edge = edge_distance_m(pin, drilled)
-    member = spar_member_at(spar, spar.joint_y_m)
     try:
         check_edge_distance(label, pin, edge)
-        spar_hole = _root_hole(layout, airfoil, spar, settings, SPAR_CHORD_STATION, member.od_m)
-        holes = [_checked(profile, spar_hole, [], label)]
-        keep_out = _root_holes(profile, layout, airfoil, spar, settings, holes, label)
-        _placed_hole(profile, airfoil, chord, WIRING_CHORD_FRACTIONS, WIRING_HOLE_DIAMETER_M, [*holes, *keep_out],
-                     label)
+        edge = edge_distance_m(pin, _root_rib(layout, airfoil, spar, settings).outline)
         _root_pin_boss(layout, airfoil, spar, settings)
         _nut_plate(layout, airfoil, spar, settings)
     except KitUnavailable as exc:
         return edge / pin.diameter_m, str(exc)
     return edge / pin.diameter_m, None
+
+
+def _root_rib(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, settings: FabricationSettings) -> KitPart:
+    """The root doubler `WR-01` exactly as `wing_ribs` cuts it (its finished checks run as it is built)."""
+    stations = wing_rib_stations(spar, layout.wing.semi_span_m)
+    return _wing_rib(0, stations[0], _servo_bay_y(stations, layout.wing), layout, airfoil, spar, settings)[0]
 
 
 def line_lean(surface: SurfacePlanform, airfoil: AirfoilShape, fraction: float) -> float:

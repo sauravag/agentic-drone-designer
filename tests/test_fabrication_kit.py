@@ -70,13 +70,14 @@ def g1_hand_kit(kit_designs, g1_hand_kit_inputs):
 
 # Task 7: saved g2's kit refuses at WR-01 (`test_saved_g2_kit_refuses_at_its_root_doubler`); g1 keeps this covered.
 KIT_CASES: list[str] = ["g1"]
-# Task 7 (K-40..K-42): saved g2 (19.4 kg quadplane) carries its root torque on a pin no station takes: the only borne
-# station, 20 % chord, sits on its 28 mm spar.
-G2_PIN_REFUSAL = ("WR-01: no anti-rotation pin station from 70 % to 20 % chord passes; the best, 20 % chord, gives e/d "
-                  "0.66 (WR-01: anti-rotation pin hole edge distance 5.5 mm < 20.9 mm (e/d 0.66 < 2.5, ANC-18 2.9050))")
-# Task 7 (K-41/K-42): saved g2_vtail's pin load at the longest arm to the wing bolt overloads every stock rod.
+# Task 7 (K-40..K-42, fix round 1 m2): saved g2 (19.4 kg quadplane): the pin reacts the root torque against the nearer
+# of the bolt and the spar, so its longest lever is 22.5 % chord at 70 %, where even the 8 mm bossed rod is overloaded.
+G2_PIN_REFUSAL = ("WR-01: no anti-rotation pin station from 70 % to 20 % chord bears its load (at the longest arm, "
+                  "70 % chord: anti-rotation pin: 556 N from the spar's root torque overloads even a 8 mm rod with "
+                  "boss doublers)")
+# Task 7 (K-41/K-42, fix round 1 m2): the same for saved g2_vtail.
 G2_VTAIL_PIN_REFUSAL = ("WR-01: no anti-rotation pin station from 70 % to 20 % chord bears its load (at the longest arm, "
-                        "20 % chord: anti-rotation pin: 490 N from the spar's root torque overloads even a 8 mm rod with "
+                        "70 % chord: anti-rotation pin: 600 N from the spar's root torque overloads even a 8 mm rod with "
                         "boss doublers)")
 
 

@@ -544,7 +544,8 @@ def _wing_box_bosses(frame: _Frame, spar: SparPlan, loads: PlateLoads,
         check_skirt_clears_crutch(socket, depth, frame.crutch_t_m)
         blank = socket_boss_outline(socket, depth)
         parts += _bosses(frame, socket, {1: blank, -1: blank}, BOSS_LABELS)
-    blanks = pin_boss_blanks(plates, frame.mount.holes.pin, pin, spar.pin, frame.settings)  # + pin hole checks
+    m = frame.mount  # + the plates' pin and wing bolt hole checks
+    blanks = pin_boss_blanks(plates, m.holes.pin, pin, m.holes.bolt, spar.pin, frame.settings)
     if blanks:
         parts += _bosses(frame, pin, blanks, dict(zip((1, -1), PIN_BOSS_LABELS)))
     return parts

@@ -538,9 +538,9 @@ def test_vtail_boom_check_includes_motor_mass(vtail_g1):
 
 
 # Task 7: the packer's warning wraps the kit's own refusal (`G2_PIN_REFUSAL` in tests/test_fabrication_kit.py)
-G2_PACK_REFUSAL = ("No laser kit: WR-01: no anti-rotation pin station from 70 % to 20 % chord passes; the best, 20 % "
-                   "chord, gives e/d 0.66 (WR-01: anti-rotation pin hole edge distance 5.5 mm < 20.9 mm (e/d 0.66 < "
-                   "2.5, ANC-18 2.9050))")
+G2_PACK_REFUSAL = ("No laser kit: WR-01: no anti-rotation pin station from 70 % to 20 % chord bears its load (at the "
+                   "longest arm, 70 % chord: anti-rotation pin: 556 N from the spar's root torque overloads even a 8 mm "
+                   "rod with boss doublers)")  # fix round 1 m2: the longest lever, 70 %
 
 
 def test_g2_packs_no_kit_and_says_why(kit_designs, tmp_path):

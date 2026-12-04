@@ -15,6 +15,7 @@ from src.tools.fabrication.pin_station import (
     StationCheck,
     choose_pin_station,
     overload_refusal,
+    pin_lever_fraction,
     pin_stations,
 )
 from src.tools.fabrication.tubes import PIN_CHORD_FRACTION, KitUnavailable, PinOverload, PinPlan, pin_for_load
@@ -115,11 +116,105 @@ def test_a_pin_no_station_bears_is_reworded_to_name_the_root_doubler():
     the root doubler and the longest-arm station, like the station search's own (K-41)."""
     overload = PinOverload("anti-rotation pin: 490 N from the spar's root torque overloads even a 8 mm rod with boss "
                            "doublers")
+    # Task 7 (m2): with the lever the shorter of pin-to-bolt and pin-to-spar, the longest arm is at 70 % chord
     assert str(overload_refusal(overload)) == (
-        "WR-01: no anti-rotation pin station from 70 % to 20 % chord bears its load (at the longest arm, 20 % chord: "
+        "WR-01: no anti-rotation pin station from 70 % to 20 % chord bears its load (at the longest arm, 70 % chord: "
         "anti-rotation pin: 490 N from the spar's root torque overloads even a 8 mm rod with boss doublers)")
 
 
 def test_the_ladder_raises_a_pin_overload():
     with pytest.raises(PinOverload):
         pin_for_load(1e6, SETTINGS)
+
+
+# ---------------------------------------------------------------------------------- lever (m2) ---
+@pytest.mark.parametrize("fraction,lever", [(0.70, 0.225), (0.40, 0.075), (0.35, 0.10), (0.30, 0.05), (0.25, 0.0),
+                                            (0.20, 0.05)])
+def test_the_lever_is_the_shorter_of_pin_to_bolt_and_pin_to_spar(fraction, lever):
+    """m2: the root torque is reacted by the pin against whichever of the wing bolt and the spar is nearer."""
+    assert pin_lever_fraction(fraction) == pytest.approx(lever)
+
+
+def test_a_station_on_the_spar_has_no_lever_and_bears_no_load():
+    pin = choose_pin_station(TORQUE_NM, lambda f: 0.0 if abs(f - 0.25) < 1e-9 else arm_at(f), passes_from(0.25),
+                             SETTINGS, strict=False)
+    assert pin.chord_fraction != pytest.approx(0.25)  # a zero lever overloads every rod: never chosen
+
+
+# ------------------------------------------------------------------------------ cache (K-43) ---
+def test_the_station_search_is_cached_and_strict_applies_after_the_lookup(g1_kit_inputs, monkeypatch):
+    """K-43: the pod search asks leniently, the kit build strictly; both share one search per (layout, airfoil, spar,
+    torque, settings), so the second ask never re-runs the checks."""
+    from src.tools.fabrication import pin_station
+
+    layout, airfoil, spar, settings = g1_kit_inputs
+    calls: list[float] = []
+
+    def failing_check(layout_, airfoil_, candidate, settings_, outlines):
+        calls.append(candidate.pin.chord_fraction)
+        return 1.0, "WR-01: refused for the test"
+
+    pin_station.clear_station_cache()
+    monkeypatch.setattr(pin_station, "root_pin_outlines", lambda *args: (None, None))
+    monkeypatch.setattr(pin_station, "root_pin_check", failing_check)
+    lenient = pin_station.place_pin(spar, 0.5, layout, airfoil, settings, strict=False)
+    searched = len(calls)
+    with pytest.raises(KitUnavailable, match=r"^WR-01: no anti-rotation pin station"):
+        pin_station.place_pin(spar, 0.5, layout, airfoil, settings, strict=True)
+    assert searched > 0 and len(calls) == searched  # the strict ask reused the lenient search
+    pin_station.place_pin(spar, 0.6, layout, airfoil, settings, strict=False)  # another torque: a new search
+    assert len(calls) > searched and lenient.pin.chord_fraction in pin_stations()
+    pin_station.clear_station_cache()
+
+
+def test_lenient_search_with_no_station_borne_stands_in_the_heaviest_pin_at_the_longest_arm():
+    """Fix round 1: when every station overloads, the pod search's lenient ask still gets a wing-box geometry: the
+    ladder's heaviest pin (largest stock rod, bossed) at the longest arm. The kit build (strict) refuses it."""
+    pin = choose_pin_station(1e6, arm_at, passes_from(0.70), SETTINGS, strict=False)
+    longest = max(pin_stations(), key=arm_at)
+    assert (pin.rod_m, pin.plate_boss, pin.root_boss) == (max(SETTINGS.rods_m), True, True)
+    assert pin.chord_fraction == pytest.approx(longest) and pin.load_n == pytest.approx(1e6 / arm_at(longest))
+    with pytest.raises(KitUnavailable, match="bears its load"):
+        choose_pin_station(1e6, arm_at, passes_from(0.70), SETTINGS, strict=True)
+
+
+# ------------------------------------------------------------------------- wing-box plates (m4) ---
+def test_the_search_skips_a_station_whose_plates_refuse_the_pin(g1_kit_inputs, monkeypatch):
+    """m4: the plates are cut and checked for each candidate station (rim, bottom, aft end, holes), so the kit never
+    refuses `WM-R` for a station the search accepted: a plate refusal sends the search to the next station."""
+    from src.tools.fabrication import pin_station
+
+    layout, airfoil, spar, settings = g1_kit_inputs
+
+    def plates(layout_, candidate, components, settings_, loads):
+        if candidate.pin.chord_fraction > 0.66:
+            raise KitUnavailable("WM-R: anti-rotation pin hole edge distance 1.0 mm < 8.5 mm (e/d 0.29 < 2.5)")
+        return ()
+
+    pin_station.clear_station_cache()
+    monkeypatch.setattr(pin_station, "root_pin_outlines", lambda *args: (None, None))
+    monkeypatch.setattr(pin_station, "root_pin_check", lambda *args: (3.0, None))
+    monkeypatch.setattr(pin_station, "_former_reason", lambda *args: None)
+    monkeypatch.setattr(pin_station, "fuselage_parts", plates)
+    placed = pin_station.place_pin(spar, 0.5, layout, airfoil, settings)
+    assert placed.pin.chord_fraction == pytest.approx(0.65)
+    pin_station.clear_station_cache()
+
+
+def test_a_fuselage_refusal_that_is_not_the_plates_is_left_to_the_kit_build(g1_kit_inputs, monkeypatch):
+    """A former's or the skin's refusal does not depend on the pin's station: the search keeps its station and the kit
+    build raises that refusal itself."""
+    from src.tools.fabrication import pin_station
+
+    layout, airfoil, spar, settings = g1_kit_inputs
+
+    def no_room(*args, **kwargs):
+        raise KitUnavailable("the wing-box plates do not fit under the skin at the socket (40 mm rim)")
+
+    pin_station.clear_station_cache()
+    monkeypatch.setattr(pin_station, "root_pin_outlines", lambda *args: (None, None))
+    monkeypatch.setattr(pin_station, "root_pin_check", lambda *args: (3.0, None))
+    monkeypatch.setattr(pin_station, "_former_reason", lambda *args: None)
+    monkeypatch.setattr(pin_station, "fuselage_parts", no_room)
+    assert pin_station.place_pin(spar, 0.5, layout, airfoil, settings).pin.chord_fraction == pytest.approx(0.70)
+    pin_station.clear_station_cache()

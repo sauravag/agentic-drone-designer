@@ -586,6 +586,12 @@ def telescoping_members(root: TubeStock, joint_m: float, semi_span_m: float, dep
     return tuple(segments)
 
 
+def root_torque_nm(mtow_kg: float, semi_span_m: float, joint_m: float, boom_y_m: Optional[float],
+                   torsion: Optional[SparTorsion], settings: FabricationSettings) -> float:
+    """R31: the spar's worst-case torque at the fuselage joint (`load_cases`), which the anti-rotation pin reacts."""
+    return max(t for _, t in load_cases(mtow_kg, semi_span_m, joint_m, boom_y_m, torsion, settings))
+
+
 def plan_spar(
     mtow_kg: float,
     semi_span_m: float,

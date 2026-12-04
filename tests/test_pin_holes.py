@@ -7,18 +7,22 @@ import build123d as bd
 import pytest
 
 from src.schemas.fabrication import DEFAULT_FABRICATION
-from src.tools.fabrication.load_case_basis import PIN_EDGE_DISTANCE_RATIO, PLY_TENSILE_ALLOW_PA
+from src.tools.fabrication.load_case_basis import (ANC18_BIRCH_FSWX_PSI, PIN_EDGE_DISTANCE_RATIO, PLY_TENSILE_ALLOW_PA,
+                                                   PSI_TO_PA)
 from src.tools.fabrication.pin_holes import (
     PIN_BOSS_WIDTH_M,
+    check_bolt_hole,
     check_pin_hole,
     edge_distance_m,
     pin_boss_width_m,
+    pin_keep_out,
     pin_tab,
     pin_tab_bottom_m,
 )
 from src.tools.fabrication import wing_parts
 from src.tools.fabrication.rib_outline import Hole, circle_face, rect_face
-from src.tools.fabrication.tubes import KitUnavailable, PinPlan, pin_for_load
+from src.tools.fabrication.tubes import MIN_WEB_M, KitUnavailable, PinPlan, pin_for_load
+from tests.cad_helpers import hole_centre
 from tests.test_dbox_ladder import build_matched_kit
 
 SETTINGS = DEFAULT_FABRICATION
@@ -48,16 +52,38 @@ def test_g1_pin_passes_at_its_chosen_station(designs):
     chosen station."""
     kit = build_matched_kit(designs, "g1")
     assert kit.spar.pin == G1_PIN
-    assert "WR-01" in {p.label for p in kit.parts}  # built, so its pin hole passed `check_pin_hole`
+    _assert_built_pin_holes_meet_the_edge_distance(kit)  # fix round 1 (I1): measured on the built parts
 
 
 def test_a_pin_passes_at_its_chosen_station(designs):
     """Matched g1_epp_hand: 70 % chord is too shallow for even the 3 mm pin; at 65 % the root doubler takes it, its
     load the root torque (9.6227 N x 45 % chord) over the 17.5 % chord arm to the wing bolt."""
-    pin = build_matched_kit(designs, "g1_epp_hand").spar.pin
+    kit = build_matched_kit(designs, "g1_epp_hand")
+    pin = kit.spar.pin
     assert pin.chord_fraction == pytest.approx(0.65) and pin.rod_m == pytest.approx(0.003)
     assert pin.load_n == pytest.approx(9.6226891 * 0.45 / 0.175, rel=1e-6)
     assert not (pin.plate_boss or pin.root_boss)
+    _assert_built_pin_holes_meet_the_edge_distance(kit)  # fix round 1 (I1/C1): was e/d 1.08 by a lightening hole
+
+
+# Largest oblique growth of a pin hole over its rod plus the fit clearance (a rod crossing a slab at the dihedral).
+PIN_HOLE_OBLIQUE_ALLOWANCE_M = 0.0012
+
+
+def _built_pin_hole(part, rod_m: float) -> Hole:
+    """The pin's round hole in a built part, in the part's own (outline) frame."""
+    (hole,) = [Hole(c.X, c.Y, d) for c, d in ((hole_centre(w), 2.0 * w.edges()[0].radius)
+                                              for w in part.outline.inner_wires() if len(w.edges()) == 1)
+               if rod_m < d < rod_m + PIN_HOLE_OBLIQUE_ALLOWANCE_M]
+    return hole
+
+
+def _assert_built_pin_holes_meet_the_edge_distance(kit) -> None:
+    """I1: the pin hole's e/d on the FINISHED root doubler and both wing-box plates, every hole an edge."""
+    for label in ("WR-01", "WM-R", "WM-L"):
+        part = next(p for p in kit.parts if p.label == label)
+        hole = _built_pin_hole(part, kit.spar.pin.rod_m)
+        assert edge_distance_m(hole, part.outline) / hole.diameter_m >= PIN_EDGE_DISTANCE_RATIO - 1e-6, label
 
 
 def test_hole_too_near_edge_is_refused():
@@ -104,15 +130,57 @@ def test_net_section_tension_over_the_allowable_is_refused():
     d, e, t = 0.004, 0.010, 0.003  # e/d = 2.5: the ligament either side w - d = 2 e - d = 16 mm
     allow = PLY_TENSILE_ALLOW_PA / SETTINGS.safety_factor
     at_limit = allow * (2.0 * e - d) * t
-    check_pin_hole("WM-R", Hole(0.0, 0.0, d), square_face(2.0 * e), at_limit, t, SETTINGS)
+    # Task 7 (m5): tear-out (the lower shear allowable on the same ligament) refuses below this load; the net-section
+    # refusal is checked first, so it names a load over the tension limit
     with pytest.raises(KitUnavailable, match=r"^WM-R: anti-rotation pin net-section tension 15\.8 MPa > 15\.6 MPa"):
         check_pin_hole("WM-R", Hole(0.0, 0.0, d), square_face(2.0 * e), 1.01 * at_limit, t, SETTINGS)
 
 
-def test_net_section_uses_the_stack_thickness():
+def test_tear_out_toward_the_near_edge_over_the_shear_allowable_is_refused():
+    """m5: the couple loads the pin toward its near edge; the two shear-out planes 2 (e - d/2) t carry it against the
+    sourced ANC-18 F_swx (1,800 psi = 12.41 MPa) over FS."""
     d, e, t = 0.004, 0.010, 0.003
-    load = 1.5 * PLY_TENSILE_ALLOW_PA / SETTINGS.safety_factor * (2.0 * e - d) * t  # over on one sheet
+    allow = ANC18_BIRCH_FSWX_PSI * PSI_TO_PA / SETTINGS.safety_factor
+    at_limit = allow * 2.0 * (e - d / 2.0) * t
+    check_pin_hole("WM-R", Hole(0.0, 0.0, d), square_face(2.0 * e), at_limit, t, SETTINGS)
+    with pytest.raises(KitUnavailable, match=r"^WM-R: anti-rotation pin tear-out shear 8\.4 MPa > 8\.3 MPa"):
+        check_pin_hole("WM-R", Hole(0.0, 0.0, d), square_face(2.0 * e), 1.01 * at_limit, t, SETTINGS)
+
+
+def test_net_section_and_tear_out_use_the_stack_thickness():
+    d, e, t = 0.004, 0.010, 0.003
+    load = 1.5 * ANC18_BIRCH_FSWX_PSI * PSI_TO_PA / SETTINGS.safety_factor * 2.0 * (e - d / 2.0) * t  # over on one
     check_pin_hole("WR-01", Hole(0.0, 0.0, d), square_face(2.0 * e), load, 2.0 * t, SETTINGS)  # a boss doubles t
+
+
+# ----------------------------------------------------------------------------------- keep-out and bolt ---
+def test_pin_keep_out_puts_every_hole_kept_a_web_clear_at_the_sourced_edge_distance():
+    """C1: wiring and lightening holes keep MIN_WEB_M from the keep-out circle, so their edges sit e/d x d from the
+    pin's centre (holes count as edges)."""
+    pin = Hole(0.010, 0.002, 0.0034)
+    ring = pin_keep_out(pin)
+    assert (ring.x_m, ring.y_m) == (pin.x_m, pin.y_m)
+    assert ring.diameter_m / 2.0 + MIN_WEB_M == pytest.approx(PIN_EDGE_DISTANCE_RATIO * pin.diameter_m)
+    assert pin_keep_out(Hole(0.0, 0.0, 0.0005)).diameter_m == pytest.approx(0.0005)  # never smaller than the hole
+
+
+def test_bolt_hole_bearing_under_the_couple_load_is_checked():
+    """m3: the wing bolt reacts the pin's couple: bearing F / (d t) <= ply_bearing_allow_pa / FS."""
+    d, t = 0.0055, 0.003
+    allow = SETTINGS.ply_bearing_allow_pa / SETTINGS.safety_factor
+    at_limit = allow * d * t
+    check_bolt_hole("WR-01", Hole(0.0, 0.0, d), square_face(0.040), at_limit, t, SETTINGS)
+    with pytest.raises(KitUnavailable, match=r"^WR-01: wing bolt hole bearing 10\.1 MPa > 10\.0 MPa under the pin's "
+                                             r"couple load \(167 N\)$"):
+        check_bolt_hole("WR-01", Hole(0.0, 0.0, d), square_face(0.040), 1.01 * at_limit, t, SETTINGS)
+
+
+def test_bolt_hole_tear_out_under_the_couple_load_is_checked():
+    d, t, e = 0.0055, 0.003, 0.006
+    allow = ANC18_BIRCH_FSWX_PSI * PSI_TO_PA / SETTINGS.safety_factor
+    load = 1.01 * allow * 2.0 * (e - d / 2.0) * t  # under bearing, over tear-out
+    with pytest.raises(KitUnavailable, match=r"^WR-01: wing bolt hole tear-out shear 8\.4 MPa > 8\.3 MPa"):
+        check_bolt_hole("WR-01", Hole(0.0, 0.0, d), square_face(2.0 * e), load, t, SETTINGS)
 
 
 # ------------------------------------------------------------------------------------------ boss width ---

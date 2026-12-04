@@ -1,11 +1,14 @@
-"""Anti-rotation pin hole checks (R31, kit-fix Task 7): edge distance, ply net-section tension and the pin boss width.
+"""Anti-rotation pin hole checks (R31, kit-fix Task 7): edge distance, net section, tear-out and the pin boss width.
 
 The pin hole in the wing-box plates (`WM-R` / `WM-L`), in the root doubler (`WR-01`) and in any pin boss must sit at
 least PIN_EDGE_DISTANCE_RATIO hole diameters from the part's nearest edge (hole centre to edge, over the hole
 diameter; ANC-18 2.9050, `load_case_basis`). The ligament beside the hole must carry the pin load in tension:
 F / ((w - d) t) <= PLY_TENSILE_ALLOW_PA / FS, with w - d = 2 e - d (the nearest edge taken on both sides) and t the
-part plus its pin boss when the `PinPlan` has one. A pin boss annulus is (e/d - 1/2) d wide round the hole, so a boss
-that fits whole meets the edge distance.
+part plus its pin boss when the `PinPlan` has one; and it must not tear out toward that edge (fix round 1, m5): two
+shear planes 2 (e - d/2) t carry F against ANC-18's F_swx over FS. The edge distance is measured on the finished,
+fully drilled part: every hole is an edge, and the wiring and lightening holes keep out of `pin_keep_out` (C1). The
+wing bolt reacts the pin's couple (K-41), so its hole is checked in bearing and tear-out under the same load (m3). A
+pin boss annulus is (e/d - 1/2) d wide round the hole, so a boss that fits whole meets the edge distance.
 """
 
 from typing import Final
@@ -13,9 +16,10 @@ from typing import Final
 import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings
-from src.tools.fabrication.load_case_basis import PIN_EDGE_DISTANCE_RATIO, PLY_TENSILE_ALLOW_PA
+from src.tools.fabrication.load_case_basis import (ANC18_BIRCH_FSWX_PSI, PIN_EDGE_DISTANCE_RATIO, PLY_TENSILE_ALLOW_PA,
+                                                   PSI_TO_PA)
 from src.tools.fabrication.rib_outline import Hole, circle_face, rect_face
-from src.tools.fabrication.tubes import BOSS_THICKNESS_FACTOR, RATIO_EPS, KitUnavailable
+from src.tools.fabrication.tubes import BOSS_THICKNESS_FACTOR, MIN_WEB_M, RATIO_EPS, KitUnavailable
 
 PIN_BOSS_WIDTH_M: Final[float] = 0.003  # R31 pin boss annulus: the minimum radial width
 HOLE_RADIUS_DIAMETERS: Final[float] = 0.5  # a hole's own edge sits half a diameter from its centre
@@ -25,6 +29,9 @@ EDGE_DISTANCE_TOL_M: Final[float] = 1e-6
 EDGE_DISTANCE_SOURCE: Final[str] = "ANC-18 2.9050"
 M_TO_MM: Final[float] = 1e3
 PA_TO_MPA: Final[float] = 1e-6
+SHEAR_PLANES: Final[int] = 2  # a pin tearing out toward an edge shears the ply along both sides of its path
+# ANC-18 table 2-13, 3-ply birch, ultimate shear F_swx (load_case_basis ANC18_BIRCH_FSWX_PSI): 12.41 MPa.
+PLY_TEAR_OUT_ALLOW_PA: Final[float] = ANC18_BIRCH_FSWX_PSI * PSI_TO_PA
 
 
 def pin_boss_width_m(rod_m: float) -> float:
@@ -47,6 +54,13 @@ def edge_distance_m(hole: Hole, outline: bd.Face) -> float:
     return min(centre.distance_to(edge) for edge in material.edges())
 
 
+def pin_keep_out(hole: Hole) -> Hole:
+    """C1: the circle the rib's wiring and lightening holes keep MIN_WEB_M clear of, so their edges stay
+    PIN_EDGE_DISTANCE_RATIO pin hole diameters from its centre (radius e/d x d - MIN_WEB_M, never below the hole's)."""
+    radius = max(hole.diameter_m / 2.0, PIN_EDGE_DISTANCE_RATIO * hole.diameter_m - MIN_WEB_M)
+    return Hole(hole.x_m, hole.y_m, 2.0 * radius)
+
+
 def check_edge_distance(label: str, hole: Hole, edge_m: float) -> None:
     needed = PIN_EDGE_DISTANCE_RATIO * hole.diameter_m
     if edge_m < needed - EDGE_DISTANCE_TOL_M:
@@ -64,6 +78,17 @@ def _check_net_section(label: str, hole: Hole, edge_m: float, load_n: float, thi
         raise KitUnavailable(
             f"{label}: anti-rotation pin net-section tension {stress * PA_TO_MPA:.1f} MPa > "
             f"{allowable * PA_TO_MPA:.1f} MPa (ply tensile allowable / FS {settings.safety_factor:g})"
+        )
+
+
+def _check_tear_out(label: str, what: str, hole: Hole, edge_m: float, load_n: float, thickness_m: float,
+                    settings: FabricationSettings) -> None:
+    stress = load_n / (SHEAR_PLANES * (edge_m - hole.diameter_m / 2.0) * thickness_m)
+    allowable = PLY_TEAR_OUT_ALLOW_PA / settings.safety_factor
+    if stress > allowable * (1.0 + RATIO_EPS):
+        raise KitUnavailable(
+            f"{label}: {what} tear-out shear {stress * PA_TO_MPA:.1f} MPa > {allowable * PA_TO_MPA:.1f} MPa (ANC-18 "
+            f"ply shear allowable / FS {settings.safety_factor:g})"
         )
 
 
@@ -96,9 +121,22 @@ def pin_tab(pin: Hole, body_x_m: tuple[float, float], plate_bottom_m: float, she
 
 def check_pin_hole(label: str, hole: Hole, outline: bd.Face, load_n: float, thickness_m: float,
                    settings: FabricationSettings) -> None:
-    """Raises `KitUnavailable` naming part `label` when its pin `hole` sits nearer an edge of `outline` than
-    PIN_EDGE_DISTANCE_RATIO diameters, or when the ligament beside it, `thickness_m` thick, overloads in tension under
-    the pin's `load_n`."""
+    """Raises `KitUnavailable` naming part `label` when its pin `hole` sits nearer an edge of `outline` (its finished,
+    drilled outline: holes are edges) than PIN_EDGE_DISTANCE_RATIO diameters, or when the ligament beside it,
+    `thickness_m` thick, overloads in tension or tears out under the pin's `load_n`."""
     edge = edge_distance_m(hole, outline)
     check_edge_distance(label, hole, edge)
     _check_net_section(label, hole, edge, load_n, thickness_m, settings)
+    _check_tear_out(label, "anti-rotation pin", hole, edge, load_n, thickness_m, settings)
+
+
+def check_bolt_hole(label: str, hole: Hole, outline: bd.Face, load_n: float, thickness_m: float,
+                    settings: FabricationSettings) -> None:
+    """m3: the wing bolt reacts the pin's couple (K-41), so its hole in part `label` carries `load_n` in bearing,
+    F / (d t) <= ply_bearing_allow_pa / FS, and must not tear out toward the nearest edge of the finished `outline`."""
+    bearing = load_n / (hole.diameter_m * thickness_m)
+    allowable = settings.ply_bearing_allow_pa / settings.safety_factor
+    if bearing > allowable * (1.0 + RATIO_EPS):
+        raise KitUnavailable(f"{label}: wing bolt hole bearing {bearing * PA_TO_MPA:.1f} MPa > "
+                             f"{allowable * PA_TO_MPA:.1f} MPa under the pin's couple load ({load_n:.0f} N)")
+    _check_tear_out(label, "wing bolt hole", hole, edge_distance_m(hole, outline), load_n, thickness_m, settings)

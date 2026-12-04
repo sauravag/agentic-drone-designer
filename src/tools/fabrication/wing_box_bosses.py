@@ -20,7 +20,7 @@ import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.fabrication.kit import KitPart
-from src.tools.fabrication.pin_holes import check_pin_hole, pin_boss_width_m, pin_stack_thickness_m
+from src.tools.fabrication.pin_holes import check_bolt_hole, check_pin_hole, pin_boss_width_m, pin_stack_thickness_m
 from src.tools.fabrication.rib_outline import Hole, circle_face, common, rect_face, single_face
 from src.tools.fabrication.tubes import (
     BOSS_THICKNESS_FACTOR,
@@ -103,14 +103,17 @@ def pin_boss_blank(plate: bd.Face, plate_pin: Hole, boss_pin: Hole, label: str) 
     return single_face(common(ring, material), label)
 
 
-def pin_boss_blanks(plates: Mapping[int, KitPart], plate_pin: Hole, boss_pin: Hole, pin: PinPlan,
+def pin_boss_blanks(plates: Mapping[int, KitPart], plate_pin: Hole, boss_pin: Hole, plate_bolt: Hole, pin: PinPlan,
                     settings: FabricationSettings) -> dict[int, bd.Face]:
-    """Checks each wing-box plate's pin hole (`plate_pin`) for edge distance and net section, the plate and any pin
-    boss together carrying `pin`'s load (kit-fix Task 7); when the pin needs plate bosses, outlines each side's boss
+    """Checks each finished wing-box plate's pin hole (`plate_pin`: edge distance, net section, tear-out), the plate
+    and any pin boss together carrying `pin`'s load, and its wing bolt hole (`plate_bolt`: bearing and tear-out under
+    the pin's couple load, m3) (kit-fix Task 7); when the pin needs plate bosses, outlines each side's boss
     (`pin_boss_blank`) and checks its hole (`boss_pin`) too. Returns the boss blanks by side, empty without bosses."""
-    thickness = pin_stack_thickness_m(settings.sheet_for("plate").thickness_m, pin.plate_boss)
+    sheet = settings.sheet_for("plate").thickness_m
+    thickness = pin_stack_thickness_m(sheet, pin.plate_boss)
     for _, plate in sorted(plates.items(), reverse=True):  # right side first
         check_pin_hole(plate.label, plate_pin, plate.outline, pin.load_n, thickness, settings)
+        check_bolt_hole(plate.label, plate_bolt, plate.outline, pin.load_n, sheet, settings)
     if not pin.plate_boss:
         return {}
     labels = dict(zip((1, -1), PIN_BOSS_LABELS))

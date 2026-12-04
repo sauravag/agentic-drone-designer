@@ -107,6 +107,7 @@ from src.tools.fabrication.tubes import (
     plan_spar,
     size_overwrap,
     plate_loads,
+    root_torque_nm,
     tail_boom_check,
 )
 from src.tools.fabrication.pin_station import longest_pin_arm_m, overload_refusal, place_pin
@@ -499,13 +500,19 @@ def kit_spar_plan(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airfoil
     joint = joint_y_m(radius, WING_Z_FRACTION * layout.fuselage_diameter_m)
     boom_y = max((abs(b.y_m) for b in layout.vtol_booms), default=None)
     depth = spar_depth_at(layout.wing, airfoil, settings, root_doubler_m=joint)
+    torsion = kit_spar_torsion(sizing, layout, settings)
     arm = longest_pin_arm_m(layout, joint)  # the lightest pin load: plan_spar refuses only what no station bears
     try:
-        plan = plan_spar(sizing.mtow_kg, layout.wing.semi_span_m, joint, depth, boom_y, settings,
-                         torsion=kit_spar_torsion(sizing, layout, settings), pin_arm_m=arm)
+        plan = plan_spar(sizing.mtow_kg, layout.wing.semi_span_m, joint, depth, boom_y, settings, torsion=torsion,
+                         pin_arm_m=arm)
     except PinOverload as exc:  # even the longest arm's load: no station bears it (K-41)
-        raise overload_refusal(exc) from exc
-    return place_pin(plan, plan.pin.load_n * arm, layout, airfoil, settings, strict_pin)  # torque re-armed per station
+        if strict_pin:
+            raise overload_refusal(exc) from exc
+        # the pod search's lenient ask: plan the spar with the pin unloaded; `place_pin` stands in its geometry
+        plan = plan_spar(sizing.mtow_kg, layout.wing.semi_span_m, joint, depth, boom_y, settings, torsion=torsion,
+                         pin_arm_m=math.inf)
+    torque = root_torque_nm(sizing.mtow_kg, layout.wing.semi_span_m, joint, boom_y, torsion, settings)  # m1
+    return place_pin(plan, torque, layout, airfoil, settings, strict_pin)
 
 
 def stiffened_spar_plan(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,

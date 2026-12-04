@@ -270,11 +270,12 @@ G3_JUMP_STATIONS: tuple[float, float] = (0.40, 0.45)  # the search ends between 
 
 
 # Task 7 (K-40..K-42): the packer's warnings wrap the kit's own refusals (tests/test_fabrication_kit.py).
-G2_BALANCED_REFUSAL = ("No laser kit: WR-01: no anti-rotation pin station from 70 % to 20 % chord passes; the best, 20 % "
-                       "chord, gives e/d 0.66 (WR-01: anti-rotation pin hole edge distance 5.5 mm < 20.9 mm (e/d 0.66 < "
-                       "2.5, ANC-18 2.9050))")
+# Fix round 1 (m2): the lever is the nearer of the bolt and the spar, so the longest arm is at 70 % chord.
+G2_BALANCED_REFUSAL = ("No laser kit: WR-01: no anti-rotation pin station from 70 % to 20 % chord bears its load (at the "
+                       "longest arm, 70 % chord: anti-rotation pin: 556 N from the spar's root torque overloads even a 8 "
+                       "mm rod with boss doublers)")
 G2_VTAIL_PACK_REFUSAL = ("No laser kit: WR-01: no anti-rotation pin station from 70 % to 20 % chord bears its load (at "
-                         "the longest arm, 20 % chord: anti-rotation pin: 490 N from the spar's root torque overloads "
+                         "the longest arm, 70 % chord: anti-rotation pin: 600 N from the spar's root torque overloads "
                          "even a 8 mm rod with boss doublers)")
 
 
