@@ -12,6 +12,8 @@ Rules applied:
 - **Build selection** (ruling FR-11). Every build on the cited maker freestyle listing (iFlight "Freestyle Series",
   https://shop.iflight.com/FPV-Products--cat424/drones/freestyle-quads-cat29, 12 items) whose props fall in a
   class from 3 to 7 is included. Sold-out pages are included too, because their product data is still published.
+- **Product page overrides the grid** (ruling FR-13). A build counts only if its own maker page does not describe
+  it as cinematic or long-range. Being on the Freestyle grid is not enough when the product page says otherwise.
   Each excluded build is listed under "Builds checked and excluded" with its reason.
 - **Frame mass** is the maker's published frame weight. Where the page says the weight includes TPU or printed
   parts, that is noted. A published range (136~138 g) is taken at its upper end.
@@ -69,9 +71,6 @@ state no propeller size). GEPRC CL35 V3 and CT35 are 3.5-inch cinewhoop frames; 
 | iFlight TITAN X5 O4 6S HD | 5 | 786 | 6S 1550mAh | "Freestyle Series", "agile Freestyle handling", "Takeoff Weight: Approx. 786g±5g (incl. 6S 1550mAh)"; size from the frame page, "a 5-inch Squashed X freestyle frame" | https://shop.iflight.com/TITAN-X5-O4-6S-HD-Pro4045 and https://shop.iflight.com/TITAN-X5-Frame-Pro4102 | 2026-12-04 |
 | iFlight Nazgul ECO DC5 6S WTFPV | 5 | 643 | 6S 1480mAh | "a 5-inch freestyle drone", "Takeoff Weight: Approx. 643±5g (With 6S 1480mAh battery)"; category from the Freestyle Series listing | https://shop.iflight.com/Nazgul-DC5-ECO-WTFPV-Pro2328 | 2026-12-04 |
 | iFlight Nazgul Evoque F5 V2 O4 6S HD | 5 | 695 | 1480mAh | "5 inch Propeller", "Takeoff Weight: Approx. 695±10g (With 1480mAh Battery)" (page shows "Sold Out"); category from the Freestyle Series listing | https://shop.iflight.com/Nazgul-Evoque-F5-V2-6S-O4-HD-Pro2260 | 2026-12-04 |
-| iFlight BOB46 O4 6S HD | 5 | 731 | 6S 1480mAh | "GEMFAN 5136*3 Propeller", "newest addition to its lineup in the 5inch category", "Takeoff Weight: Approx.731±5g (With 6S 1480mAh)"; category from the Freestyle Series listing | https://shop.iflight.com/BOB46-O4-Cinematic-6S-HD-Pro2276 | 2026-12-04 |
-| iFlight SH CineFlow 5 O4 6S HD | 5 | 741 | 6S 1400mAh | "the 5-inch cinematic freestyle CineFlow 5", "Takeoff Weight: Approx. 741±5g (With 6S 1400mAh Battery)" (page shows "Sold Out"); category from the Freestyle Series listing | https://shop.iflight.com/CineFlow5-6S-HD-Pro2264 | 2026-12-04 |
-| iFlight BOB57 O4 Cinematic 6S HD | 6 | 795 | 6S 1480mAh | "Prop: GEMFAN 6032-3 propellers", "crafted this cinematic 6-inch drone", "Takeoff Weight: Approx.795±5g (With 6S 1480mAh)"; category from the Freestyle Series listing | https://shop.iflight.com/BOB57-Cinematic-6S-HD- | 2026-12-04 |
 | iFlight Nazgul Evoque F6 V2 O4 6S HD | 6 | 710 | 6S 1480mAh | "Our premier 6-inch pre-built drone", "Prop: HQ 6x2.5x3 propellers", "Takeoff Weight: Approx.710±5g (With 6S 1480mAh)"; category from the Freestyle Series listing | https://shop.iflight.com/Nazgul-Evoque-F6-V2-6S-O4-HD-Pro2261 and https://shop.iflight.com/FPV-Products--cat424/drones/freestyle-quads-cat29 | 2026-12-04 |
 
 No derivations were needed, because every build publishes its take-off (all-up) weight together with the pack it
@@ -83,6 +82,9 @@ comes from the product's own text or from its entry on the listing.
 
 | Build | Reason | URL |
 |---|---|---|
+| iFlight BOB46 O4 6S HD (on the Freestyle listing, class 5, 731 g) | FR-13: its page describes it as cinematic. The URL slug and listing name are "BOB46-O4-Cinematic-6S-HD", and it is "Targeted at content creators". | https://shop.iflight.com/BOB46-O4-Cinematic-6S-HD-Pro2276 |
+| iFlight BOB57 O4 Cinematic 6S HD (on the Freestyle listing, class 6, 795 g) | FR-13: "The iFlight BOB57 is a long-range HD drone", "this cinematic 6-inch drone" | https://shop.iflight.com/BOB57-Cinematic-6S-HD- |
+| iFlight SH CineFlow 5 O4 6S HD (on the Freestyle listing, class 5, 741 g, sold out) | FR-13: "the 5-inch cinematic freestyle CineFlow 5". The page describes it as cinematic, so it is excluded under the literal reading. The 5-inch cap is 695 g whether it is in or out. | https://shop.iflight.com/CineFlow5-6S-HD-Pro2264 |
 | iFlight TITAN X2 O4 2S HD (on the Freestyle listing) | 2-inch: "Compact 2-Inch Design", "Prop: Gemfan 2023 propellers", which is outside 3–7 | https://shop.iflight.com/TITAN-X2-O4-2S-HD-Pro4041 |
 | iFlight/2RAW Specter 7 O4 6S HD | Class 7 ("Prop: GEMFAN 7043*3 propellers", "Takeoff Weight: Approx. 1278±10g（incl. 6S 3300mAh）"), but it is not on the maker's Freestyle listing and its page does not call it freestyle. Some retailers sell it as freestyle, but they are not the maker. | https://shop.iflight.com/Specter-7-6S-HD-Pro2248 |
 | iFlight TITAN X7 O4 6S HD | "7.5-inch" (class 8), described as long range with "light freestyle"; not on the Freestyle listing | https://shop.iflight.com/TITAN-X7-O4-6S-HD-Pro4050 |
@@ -95,13 +97,13 @@ comes from the product's own text or from its entry on the listing.
 |---|---|---|---|---|
 | 3 | 68.3, 78.0 | GEPRC GEP-CL30 V3, 78.0 g | — | none (declared missing) |
 | 4 | 55.6, 122.0, 127.0 | iFlight TITAN X3, 122.0 g | 493 | 493 g |
-| 5 | 165.1, 177.4, 238.0 | FlyFishRC Volador II VX5 O4, 177.4 g | 643, 652, 675, 695, 731, 736, 741, 786 | 731 g |
-| 6 | 188.2, 203.8 | GEPRC GEP-Vapor-D6, 203.8 g | 710, 795 | 795 g |
+| 5 | 165.1, 177.4, 238.0 | FlyFishRC Volador II VX5 O4, 177.4 g | 643, 652, 675, 695, 736, 786 | 695 g |
+| 6 | 188.2, 203.8 | GEPRC GEP-Vapor-D6, 203.8 g | 710 | 710 g |
 
-The 4-inch listing check found only the TITAN X3, because BOB46 flies 5.1-inch props. Under FR-11, BOB46 and BOB57
-join the sets. That gives 5-inch = 731 g (eight builds, index 4) and 6-inch = 795 g (two builds, index 1). Without
-BOB46, the 5-inch value would be 695 g.
-| 7 | 138.0, 310.0 | GEPRC GEP-MOZ7, 310.0 g | — | none (declared missing) |
+The 4-inch listing check found only the TITAN X3, because BOB46 flies 5.1-inch props. FR-13 excludes BOB46,
+BOB57 and CineFlow 5. That gives 5-inch = 695 g (six builds, index 3) and 6-inch = 710 g (one build). The Evoque
+F5 V3 stays in: its page offers "the DC geometry for cinematic shots" as one mode of a switchable frame, beside
+"the agile X geometry for dynamic freestyle maneuvers", and does not call the build cinematic.
 
 ## Not found
 
