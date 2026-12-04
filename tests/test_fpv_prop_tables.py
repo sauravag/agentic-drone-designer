@@ -7,6 +7,7 @@ A two-blade call (every fixed-wing caller) keeps its cache file name and its tab
 import hashlib
 import json
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Final
@@ -132,9 +133,16 @@ def test_warm_cache_includes_fpv_propellers(monkeypatch: pytest.MonkeyPatch) -> 
 # ---------------------------------------------------------------- FR-22: per-table tip-Mach ceiling
 
 LEGACY_GRID_SPEC: Final[str] = "62de5fd28b"  # the grid hash every pre-FPV cache file is keyed by
-# sha256 of json.dumps(payload without "n_blades") for every fixed-wing catalogue prop, from fresh builds; each equals
-# the sha256 of its pre-Task-8 cache file, so a pass means the table is byte-identical to before blade counts.
+# sha256 of the canonical payload (no "n_blades"; every grid value written to PIN_SIGNIFICANT_DIGITS) for every
+# fixed-wing catalogue prop, from fresh builds whose unrounded payloads were byte-identical to the pre-Task-8 cache.
 PINNED_HASHES: Final[Path] = Path(__file__).parent / "data" / "fixed_wing_prop_table_hashes.json"
+# Why 6: CT and CP built on macOS arm64 and in the Linux Docker image differ by float noise of up to 2e-11 relative
+# (axes and j_limit are exact). Rounding still splits a value lying on a rounding boundary: measured over all 132
+# tables, 10 digits split 69 tables, 9 split 13, 8 split 1, 7 and 6 split none (about x10 fewer per digit dropped).
+# 6 keeps the expected split count about two orders below one table, while a real model change (> 1e-6 relative)
+# still moves the hash (see the mutation tests below).
+PIN_SIGNIFICANT_DIGITS: Final[int] = 6
+GRID_KEYS: Final[frozenset[str]] = frozenset({"j", "tip_mach", "rho_eq", "ct", "cp", "j_limit"})
 HIGH_PITCH: Final[tuple[float, float]] = (0.1016, 0.10922)  # HQProp 4 in x 4.3 in: P/D 1.075
 POLAR_MACH_TOP: Final[float] = 0.85
 
@@ -144,9 +152,25 @@ def _fixed_wing_sizes() -> list[tuple[float, float]]:
     return sorted({(p.diameter_m, p.pitch_m) for p in catalog_rows("propellers")})
 
 
+def _canonical(values: Any) -> Any:
+    """Nested grid values as strings at PIN_SIGNIFICANT_DIGITS (string, not float, so the text is exact)."""
+    if isinstance(values, list):
+        return [_canonical(v) for v in values]
+    return format(values, f".{PIN_SIGNIFICANT_DIGITS - 1}e")
+
+
+def _table_hash(table: PropellerTable) -> str:
+    """The pinned fingerprint: the payload without "n_blades", grid values rounded to PIN_SIGNIFICANT_DIGITS."""
+    payload: dict[str, Any] = prop_tables._to_payload(table)
+    assert payload.pop("n_blades") == TWO_BLADES
+    canonical: dict[str, Any] = {k: _canonical(v) if k in GRID_KEYS else v for k, v in payload.items()}
+    return hashlib.sha256(json.dumps(canonical).encode("utf-8")).hexdigest()
+
+
 def _pins() -> dict[str, str]:
     pinned: dict[str, Any] = json.loads(PINNED_HASHES.read_text(encoding="utf-8"))
     assert pinned["grid"] == LEGACY_GRID_SPEC
+    assert pinned["significant_digits"] == PIN_SIGNIFICANT_DIGITS
     return pinned["tables"]
 
 
@@ -168,11 +192,43 @@ def test_every_fixed_wing_prop_has_a_pinned_hash() -> None:
 @pytest.mark.parametrize("size", _fixed_wing_sizes(), ids=lambda size: _size_key(*size))
 def test_fixed_wing_table_matches_its_pinned_hash(size: tuple[float, float]) -> None:
     # Arrange + Act: a fresh build, whatever cache is present
-    payload: dict[str, Any] = prop_tables._to_payload(prop_tables._build_table(*size))
-    assert payload.pop("n_blades") == TWO_BLADES
-    assert "ceiling_rule" not in payload
+    table: PropellerTable = prop_tables._build_table(*size)
     # Assert
-    assert hashlib.sha256(json.dumps(payload).encode("utf-8")).hexdigest() == _pins()[_size_key(*size)]
+    assert table.ceiling_rule is None
+    assert _table_hash(table) == _pins()[_size_key(*size)]
+
+
+MUTATION_SIZE: Final[tuple[float, float]] = (0.2032, 0.1016)
+REAL_CHANGE: Final[float] = 1e-5  # relative: well above the pin precision, far below any model change worth keeping
+FLOAT_NOISE: Final[float] = 1e-12  # relative: the scale of the host/Docker difference
+
+
+def _with_ct_cell(table: PropellerTable, factor: float) -> PropellerTable:
+    """The table with one mid-grid CT value scaled by `factor`."""
+    planes = [[list(row) for row in plane] for plane in table.ct]
+    m, k, i = len(planes) // 2, len(planes[0]) // 2, len(planes[0][0]) // 4
+    planes[m][k][i] *= factor
+    return replace(table, ct=tuple(tuple(tuple(row) for row in plane) for plane in planes))
+
+
+def test_pinned_hash_catches_a_one_cell_change_but_not_float_noise() -> None:
+    table: PropellerTable = prop_tables._build_table(*MUTATION_SIZE)
+    pin: str = _pins()[_size_key(*MUTATION_SIZE)]
+    assert _table_hash(table) == pin
+    assert _table_hash(_with_ct_cell(table, 1.0 + REAL_CHANGE)) != pin
+    assert _table_hash(_with_ct_cell(table, 1.0 + FLOAT_NOISE)) == pin
+
+
+def test_pinned_hash_catches_a_small_model_change(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange: the generic blade with every chord 0.1 % wider (a real, small model change)
+    real_blade = prop_tables.generic_blade
+
+    def wider(diameter_m: float, pitch_m: float, n_blades: int = TWO_BLADES) -> Any:
+        blade = real_blade(diameter_m, pitch_m, n_blades)
+        return replace(blade, chord_over_radius=tuple(c * 1.001 for c in blade.chord_over_radius))
+    monkeypatch.setattr(prop_tables, "generic_blade", wider)
+    # Act + Assert
+    assert _table_hash(prop_tables._build_table(*MUTATION_SIZE)) != _pins()[_size_key(*MUTATION_SIZE)]
 
 
 def test_high_pitch_prop_gets_a_reduced_mach_ceiling() -> None:
