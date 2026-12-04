@@ -195,7 +195,7 @@ def _parts(application: str) -> tuple[Propeller, Esc, Battery]:
 
 
 def test_propulsor_from_parts_wires_catalogue_values(table: PropellerTable, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(prop_tables, "_build_table", lambda d, p: table)
+    monkeypatch.setattr(prop_tables, "_build_table", lambda d, p, n_blades=2: table)
     prop, esc, battery = _parts("cruise")
     built = propulsor_from_parts(_motor(), prop, esc, battery, installation_factor=0.92)
     motor = _motor()
@@ -206,7 +206,7 @@ def test_propulsor_from_parts_wires_catalogue_values(table: PropellerTable, monk
 
 
 def test_propulsor_from_parts_lift_role(table: PropellerTable, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(prop_tables, "_build_table", lambda d, p: table)
+    monkeypatch.setattr(prop_tables, "_build_table", lambda d, p, n_blades=2: table)
     prop, esc, battery = _parts("vtol")
     # the fast lift winding: the shared test table is a small propeller
     lift_motor: VtolMotor = max(catalog_rows("vtol_motors"), key=lambda m: m.kv or 0.0)
@@ -217,7 +217,7 @@ def test_propulsor_from_parts_lift_role(table: PropellerTable, monkeypatch: pyte
 
 
 def test_propulsor_from_parts_rejects_legacy_motor(table: PropellerTable, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(prop_tables, "_build_table", lambda d, p: table)
+    monkeypatch.setattr(prop_tables, "_build_table", lambda d, p, n_blades=2: table)
     prop, esc, battery = _parts("cruise")
     legacy = _motor().model_copy(update={"rm_ohm": None})
     with pytest.raises(ValueError, match="rm_ohm"):

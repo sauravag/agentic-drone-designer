@@ -83,6 +83,8 @@ SPEC_HASH_LENGTH: Final[int] = 10
 CACHE_DIR_ENV: Final[str] = "PROP_TABLE_CACHE_DIR"
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[3]
 AXIS_TOLERANCE: Final[float] = 1e-9
+# Blade count of every fixed-wing prop and of a table built without one; only other counts change the cache name.
+TWO_BLADES: Final[int] = 2
 
 # Everything that shapes the grid: a change to any of these changes the hash in the cache key and payload.
 GRID_SPEC: Final[str] = hashlib.sha1(repr((
@@ -105,6 +107,7 @@ class PropellerTable:
     ct: tuple[tuple[tuple[float, ...], ...], ...]
     cp: tuple[tuple[tuple[float, ...], ...], ...]
     j_limit: tuple[tuple[float, ...], ...]
+    n_blades: int = TWO_BLADES
 
     @cached_property
     def _arrays(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -314,9 +317,10 @@ def _probe_rows(n_mach: int, n_re: int) -> np.ndarray:
     return np.array(sorted({m * n_re + k for m in (0, n_mach - 1, n_mach // 2) for k in (0, n_re - 1, n_re // 2)}))
 
 
-def _build_table(diameter_m: float, pitch_m: float) -> PropellerTable:
-    """Run BEMT over the (M, Re75, J) grid; widen the J axis until every row ends at CT <= 0."""
-    blade: BladeGeometry = generic_blade(diameter_m, pitch_m)
+def _build_table(diameter_m: float, pitch_m: float, n_blades: int = TWO_BLADES) -> PropellerTable:
+    """Run BEMT over the (M, Re75, J) grid; widen the J axis until every row ends at CT <= 0. The generic blade
+    keeps its planform at any blade count, so the axes are unchanged; BEMT scales solidity and tip loss with B."""
+    blade: BladeGeometry = generic_blade(diameter_m, pitch_m, n_blades)
     mach, densities = _axes(diameter_m, pitch_m)
     cells: _Cells = _cells(diameter_m, mach, densities)
     probes: np.ndarray = _probe_rows(len(mach), len(densities))
@@ -327,21 +331,21 @@ def _build_table(diameter_m: float, pitch_m: float) -> PropellerTable:
         rows = [_clamp_row(ct[r], cp[r], ok[r], j_axis, _label(diameter_m, pitch_m, cells, r))
                 for r in range(len(cells.rpm))]
         if all(row[0][-1] <= 0.0 for row in rows):
-            return _assemble(diameter_m, pitch_m, j_axis, mach, densities, rows)
+            return _assemble(blade, j_axis, mach, densities, rows)
         j_top *= J_EXTEND_FACTOR
     raise PropModelError(f"{diameter_m} x {pitch_m} m propeller: CT still positive at J {j_top:.2f}")
 
 
-def _assemble(diameter_m: float, pitch_m: float, j_axis: np.ndarray, mach: np.ndarray, densities: np.ndarray,
+def _assemble(blade: BladeGeometry, j_axis: np.ndarray, mach: np.ndarray, densities: np.ndarray,
               rows: list[tuple[np.ndarray, np.ndarray, float]]) -> PropellerTable:
     shape: tuple[int, int, int] = (len(mach), len(densities), len(j_axis))
     ct: np.ndarray = np.stack([r[0] for r in rows]).reshape(shape)
     cp: np.ndarray = np.stack([r[1] for r in rows]).reshape(shape)
     limit: np.ndarray = np.array([r[2] for r in rows]).reshape(shape[:2])
-    return PropellerTable(diameter_m, pitch_m, _floats(j_axis), _floats(mach), _floats(densities),
+    return PropellerTable(blade.diameter_m, blade.pitch_m, _floats(j_axis), _floats(mach), _floats(densities),
                           tuple(tuple(_floats(r) for r in plane) for plane in ct),
                           tuple(tuple(_floats(r) for r in plane) for plane in cp),
-                          tuple(_floats(r) for r in limit))
+                          tuple(_floats(r) for r in limit), blade.n_blades)
 
 
 def _floats(values: Any) -> tuple[float, ...]:
@@ -354,15 +358,18 @@ def cache_dir() -> Path:
     return Path(override) if override else REPO_ROOT / ".cache" / "prop_tables"
 
 
-def _cache_path(diameter_m: float, pitch_m: float) -> Path:
+def _cache_path(diameter_m: float, pitch_m: float, n_blades: int = TWO_BLADES) -> Path:
+    """Two-blade tables keep their original name; any other count adds `_B<n>` before `.json`."""
+    blades: str = "" if n_blades == TWO_BLADES else f"_B{n_blades}"
     name: str = (f"prop_v{PROP_MODEL_VERSION}_{PROP_AIRFOIL}_g{GRID_SPEC}_D{float(diameter_m)!r}_"
-                 f"P{float(pitch_m)!r}.json")
+                 f"P{float(pitch_m)!r}{blades}.json")
     return cache_dir() / name
 
 
 def _to_payload(table: PropellerTable) -> dict[str, Any]:
     return {"version": PROP_MODEL_VERSION, "airfoil": PROP_AIRFOIL, "grid": GRID_SPEC,
-            "diameter_m": table.diameter_m, "pitch_m": table.pitch_m, "j": list(table.j),
+            "diameter_m": table.diameter_m, "pitch_m": table.pitch_m, "n_blades": table.n_blades,
+            "j": list(table.j),
             "tip_mach": list(table.tip_mach), "rho_eq": list(table.rho_eq),
             "ct": [[list(r) for r in plane] for plane in table.ct],
             "cp": [[list(r) for r in plane] for plane in table.cp], "j_limit": [list(r) for r in table.j_limit]}
@@ -381,18 +388,21 @@ def _check_axes(table: PropellerTable) -> None:
         raise ValueError(f"axis tip_mach must lie in (0, {TABLE_MAX_TIP_MACH}]")
 
 
-def _from_payload(payload: dict[str, Any], diameter_m: float, pitch_m: float) -> PropellerTable:
-    """Validate a loaded payload against this prop and grid; ValueError when stale or malformed."""
+def _from_payload(payload: dict[str, Any], diameter_m: float, pitch_m: float,
+                  n_blades: int = TWO_BLADES) -> PropellerTable:
+    """Validate a loaded payload against this prop and grid; ValueError when stale or malformed. A payload without
+    "n_blades" (written before blade counts were tabulated) is a two-blade table."""
     expected: dict[str, Any] = {"version": PROP_MODEL_VERSION, "airfoil": PROP_AIRFOIL, "grid": GRID_SPEC,
-                                "diameter_m": float(diameter_m), "pitch_m": float(pitch_m)}
-    stale: list[str] = [key for key, value in expected.items() if payload.get(key) != value]
+                                "diameter_m": float(diameter_m), "pitch_m": float(pitch_m), "n_blades": n_blades}
+    defaults: dict[str, Any] = {"n_blades": TWO_BLADES}
+    stale: list[str] = [key for key, value in expected.items() if payload.get(key, defaults.get(key)) != value]
     if stale:
         raise ValueError(f"stale table, mismatched {', '.join(stale)}")
     table = PropellerTable(
         float(diameter_m), float(pitch_m), _floats(payload["j"]), _floats(payload["tip_mach"]),
         _floats(payload["rho_eq"]), tuple(tuple(_floats(r) for r in plane) for plane in payload["ct"]),
         tuple(tuple(_floats(r) for r in plane) for plane in payload["cp"]),
-        tuple(_floats(r) for r in payload["j_limit"]))
+        tuple(_floats(r) for r in payload["j_limit"]), n_blades)
     _check_axes(table)
     shape: tuple[int, int, int] = (len(table.tip_mach), len(table.rho_eq), len(table.j))
     grids: tuple[np.ndarray, ...] = (np.asarray(table.ct), np.asarray(table.cp))
@@ -405,12 +415,12 @@ def _from_payload(payload: dict[str, Any], diameter_m: float, pitch_m: float) ->
     return table
 
 
-def _load(path: Path, diameter_m: float, pitch_m: float) -> PropellerTable | None:
+def _load(path: Path, diameter_m: float, pitch_m: float, n_blades: int = TWO_BLADES) -> PropellerTable | None:
     """The cached table, or None (with a logged warning when the file exists but cannot be used)."""
     if not path.is_file():
         return None
     try:
-        return _from_payload(json.loads(path.read_text(encoding="utf-8")), diameter_m, pitch_m)
+        return _from_payload(json.loads(path.read_text(encoding="utf-8")), diameter_m, pitch_m, n_blades)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError) as exc:
         logger.warning("Propeller table cache %s unusable (%s); rebuilding", path, exc)
         return None
@@ -437,16 +447,18 @@ def _save(path: Path, table: PropellerTable) -> None:
 
 
 @lru_cache(maxsize=None)
-def propeller_table(diameter_m: float, pitch_m: float) -> PropellerTable:
-    """The table for this diameter and pitch: memory, else disk, else built (and written to disk)."""
+def propeller_table(diameter_m: float, pitch_m: float, n_blades: int = TWO_BLADES) -> PropellerTable:
+    """The table for this diameter, pitch and blade count: memory, else disk, else built (and written to disk)."""
     if not all(math.isfinite(x) and x > 0.0 for x in (diameter_m, pitch_m)):
         raise ValueError(f"propeller needs finite positive diameter and pitch, got D={diameter_m}, P={pitch_m}")
-    path: Path = _cache_path(diameter_m, pitch_m)
-    table: PropellerTable | None = _load(path, diameter_m, pitch_m)
+    if isinstance(n_blades, bool) or not isinstance(n_blades, int) or n_blades < 1:
+        raise ValueError(f"propeller needs an integer blade count >= 1, got {n_blades!r}")
+    path: Path = _cache_path(diameter_m, pitch_m, n_blades)
+    table: PropellerTable | None = _load(path, diameter_m, pitch_m, n_blades)
     if table is None:
-        logger.info("[Tool] prop_tables: building the %g x %g m propeller table (not in %s, a few seconds)",
-                    diameter_m, pitch_m, path.parent)
-        table = _build_table(float(diameter_m), float(pitch_m))
+        logger.info("[Tool] prop_tables: building the %g x %g m %d-blade propeller table (not in %s, a few "
+                    "seconds)", diameter_m, pitch_m, n_blades, path.parent)
+        table = _build_table(float(diameter_m), float(pitch_m), n_blades)
         _save(path, table)
     return table
 
@@ -458,8 +470,8 @@ WARM_FLAG: Final[str] = "--warm"
 
 @dataclass(frozen=True)
 class WarmSummary:
-    distinct: int  # distinct (diameter, pitch) pairs in the catalogue
-    failed: tuple[str, ...]  # "<D>x<P> m: <reason>" per table that could not be built
+    distinct: int  # distinct (diameter, pitch, blades) triples in the fixed-wing and FPV catalogues
+    failed: tuple[str, ...]  # "<D>x<P> m[ <B>-blade]: <reason>" per table that could not be built
     seconds: float
 
 
@@ -469,16 +481,26 @@ def _catalogue_propellers() -> Sequence[Any]:
     return catalog_rows("propellers")
 
 
+def _warm_sizes() -> list[tuple[float, float, int]]:
+    """Distinct (diameter, pitch, blades): the fixed-wing catalogue (all two-blade) and the FPV propellers."""
+    from src.tools.database.fpv_seed import fpv_rows  # lazy, as above
+
+    fixed: set[tuple[float, float, int]] = {(p.diameter_m, p.pitch_m, TWO_BLADES) for p in _catalogue_propellers()}
+    fpv: set[tuple[float, float, int]] = {(p.diameter_m, p.pitch_m, p.blades) for p in fpv_rows("fpv_propellers")}
+    return sorted(fixed | fpv)
+
+
 def warm_cache() -> WarmSummary:
     """Build (or load) the table of every distinct catalogue propeller, so a first sizing run starts warm."""
     start: float = time.perf_counter()
-    sizes: list[tuple[float, float]] = sorted({(p.diameter_m, p.pitch_m) for p in _catalogue_propellers()})
+    sizes: list[tuple[float, float, int]] = _warm_sizes()
     failed: list[str] = []
-    for diameter_m, pitch_m in sizes:
+    for diameter_m, pitch_m, n_blades in sizes:
         try:
-            propeller_table(diameter_m, pitch_m)
+            propeller_table(diameter_m, pitch_m, n_blades)
         except (PropModelError, ValueError) as exc:
-            failed.append(f"{diameter_m:g}x{pitch_m:g} m: {exc}")
+            blades: str = "" if n_blades == TWO_BLADES else f" {n_blades}-blade"
+            failed.append(f"{diameter_m:g}x{pitch_m:g} m{blades}: {exc}")
     return WarmSummary(len(sizes), tuple(failed), time.perf_counter() - start)
 
 
