@@ -269,6 +269,11 @@ def test_real_catalogue_tables_are_full_priced_sourced_and_unique() -> None:  # 
     assert [field.name for field in dataclasses.fields(catalog) if not getattr(catalog, field.name)] == []
     assert _unpriced(catalog) == []
     assert _undeclared_price_not_found(catalog) == []  # review I1: 'price not found' is truthy, so check the text
+    # Two-way: every declared-unpriced name is a real catalogue part that still shows PRICE_NOT_FOUND, so a part that
+    # gains a price row, or is renamed, fails here until its research doc is updated.
+    unpriced_now = {getattr(row, "name") for _, row in _rows(catalog)
+                    if getattr(row, "reference_price_usd", None) == PRICE_NOT_FOUND}
+    assert sorted(_declared_unpriced() - unpriced_now) == []
     assert _rows_citing(catalog, fx.FIXTURE_SOURCE_HOST) == []
     assert _duplicate_keys(catalog) == []
 
