@@ -4,6 +4,10 @@
 Each source's `note` quotes the page text that backs its figures (review M2: the schema matches field names only, so
 the quote is the human check). Masses are written in grams as published and converted with G_TO_KG.
 A frame's or build's prop size is its class by the propeller rule (SIZE_CLASS_HALF_WIDTH_IN): 3.5 in is class 4.
+A frame that states a prop range belongs to the class of the smallest prop it states (ruling FR-12: it is built to
+fit that prop), so MOZ7's "7-7.5 inches" is class 7.
+Builds (ruling FR-11): every build on the cited maker freestyle listing whose props fall in the class is included,
+sold-out pages too; the research doc lists every excluded build with its reason.
 """
 
 import datetime as dt
@@ -104,6 +108,7 @@ COMMERCIAL_FRAMES: Final[tuple[CommercialFrame, ...]] = (
         name="GEPRC GEP-MOZ7", vendor="GEPRC", prop_size_in=7, mass_kg=310.0 * G_TO_KG, wheelbase_mm=320.0,
         arm_thickness_mm=6.0,
         sources=(_source("https://geprc.com/product/gep-moz7-frame/", FRAME_FIGURES,
+                         # FR-12: a stated range takes the class of its smallest prop (7 in -> class 7)
                          "Propeller: 7-7.5 inches | Weight: 310.0g (without battery) | Wheelbase: 320mm | "
                          "Arm plate: 6.0mm"),)),
 )
@@ -146,7 +151,51 @@ COMMERCIAL_BUILDS: Final[tuple[CommercialBuild, ...]] = (
                          "Takeoff Weight: Approx. 786g±5g (incl. 6S 1550mAh)"),
                  _source(IFLIGHT_TITAN_X5_FRAME_URL, ("prop_size_in",),
                          "The TITAN X5 is a 5-inch Squashed X freestyle frame ..."))),
+    CommercialBuild(
+        name="iFlight Nazgul ECO DC5 6S WTFPV", vendor="iFlight", category="freestyle", prop_size_in=5,
+        all_up_weight_kg=643.0 * G_TO_KG, pack_name="6S 1480mAh",
+        sources=(_source("https://shop.iflight.com/Nazgul-DC5-ECO-WTFPV-Pro2328",
+                         ("prop_size_in", "all_up_weight_kg", "pack_name"),
+                         "Nazgul ECO DC5 – a 5-inch freestyle drone ... | "
+                         "Takeoff Weight: Approx. 643±5g (With 6S 1480mAh battery)"),
+                 _source(IFLIGHT_FREESTYLE_SERIES_URL, ("category",),
+                         "Freestyle Series (listing): Nazgul ECO DC5 6S WTFPV"))),
+    CommercialBuild(
+        name="iFlight Nazgul Evoque F5 V2 O4 6S HD", vendor="iFlight", category="freestyle", prop_size_in=5,
+        all_up_weight_kg=695.0 * G_TO_KG, pack_name="1480mAh",
+        sources=(_source("https://shop.iflight.com/Nazgul-Evoque-F5-V2-6S-O4-HD-Pro2260",
+                         ("prop_size_in", "all_up_weight_kg", "pack_name"),
+                         "5 inch Propeller | Takeoff Weight: Approx. 695±10g (With 1480mAh Battery) (page: Sold Out)"),
+                 _source(IFLIGHT_FREESTYLE_SERIES_URL, ("category",),
+                         "Freestyle Series (listing): Nazgul Evoque F5 V2 O4 6S HD"))),
+    CommercialBuild(
+        name="iFlight BOB46 O4 6S HD", vendor="iFlight", category="freestyle", prop_size_in=5,
+        all_up_weight_kg=731.0 * G_TO_KG, pack_name="6S 1480mAh",
+        sources=(_source("https://shop.iflight.com/BOB46-O4-Cinematic-6S-HD-Pro2276",
+                         ("prop_size_in", "all_up_weight_kg", "pack_name"),
+                         "GEMFAN 5136*3 Propeller | ... newest addition to its lineup in the 5inch category | "
+                         "Takeoff Weight: Approx.731±5g (With 6S 1480mAh)"),
+                 _source(IFLIGHT_FREESTYLE_SERIES_URL, ("category",),
+                         "Freestyle Series (listing): BOB46 O4 6S HD"))),
+    CommercialBuild(
+        name="iFlight SH CineFlow 5 O4 6S HD", vendor="iFlight", category="freestyle", prop_size_in=5,
+        all_up_weight_kg=741.0 * G_TO_KG, pack_name="6S 1400mAh",
+        sources=(_source("https://shop.iflight.com/CineFlow5-6S-HD-Pro2264",
+                         ("prop_size_in", "all_up_weight_kg", "pack_name"),
+                         "the 5-inch cinematic freestyle CineFlow 5 | "
+                         "Takeoff Weight: Approx. 741±5g (With 6S 1400mAh Battery) (page: Sold Out)"),
+                 _source(IFLIGHT_FREESTYLE_SERIES_URL, ("category",),
+                         "Freestyle Series (listing): SH CineFlow 5 O4 6S HD"))),
     # 6-inch
+    CommercialBuild(
+        name="iFlight BOB57 O4 Cinematic 6S HD", vendor="iFlight", category="freestyle", prop_size_in=6,
+        all_up_weight_kg=795.0 * G_TO_KG, pack_name="6S 1480mAh",
+        sources=(_source("https://shop.iflight.com/BOB57-Cinematic-6S-HD-",
+                         ("prop_size_in", "all_up_weight_kg", "pack_name"),
+                         "Prop: GEMFAN 6032-3 propellers | ... crafted this cinematic 6-inch drone ... | "
+                         "Takeoff Weight: Approx.795±5g (With 6S 1480mAh)"),
+                 _source(IFLIGHT_FREESTYLE_SERIES_URL, ("category",),
+                         "Freestyle Series (listing): BOB57 O4 Cinematic 6S HD"))),
     CommercialBuild(
         name="iFlight Nazgul Evoque F6 V2 O4 6S HD", vendor="iFlight", category="freestyle", prop_size_in=6,
         all_up_weight_kg=710.0 * G_TO_KG, pack_name="6S 1480mAh",
