@@ -113,13 +113,6 @@ FPV_GPS_UNITS: Final[tuple[FpvGps, ...]] = (
                                HOLYBRO_M10_COLUMN + "Holybro M10 GPS | GNSS Receiver | Ublox M10 | Compass | "
                                "IST8310 or IST8308 | Power consumption | Less than 200mA @ 5V | Dimension | "
                                "φ50 x14.4 mm | Weight | 32g"),)),
-    FpvGps(
-        name="HGLRC M100 PRO GPS", vendor="HGLRC", gnss="B101 (10th generation chip)", has_compass=True,
-        mass_kg=7.9 * G_TO_KG,
-        sources=(quoted_source("https://www.hglrc.com/products/hglrc-m100-pro-gps", GPS_FIGURES,
-                               PAGE_SPECS + "QMC5883L compass, more accurate pointing | Chip: B101 (10th generation "
-                               "chip) | Baud rate: 115200 Protocol: UBX | Power input: 3.6-5.5V | Weight: 7.9g "
-                               "Acceleration 4G | Size: 21.2×21.2×8.2mm"),)),
 )
 
 RADIOMASTER: Final[str] = "RadioMaster"
@@ -246,7 +239,12 @@ FPV_GOGGLES: Final[tuple[FpvGoggles, ...]] = (
         name="Skyzone SKY04X PRO", vendor=SKYZONE, receiver="5.8 GHz 48CH SteadyView V3.3", mass_kg=267.0 * G_TO_KG,
         sources=(quoted_source("https://www.skyzonefpv.com/products/sky04x-pro", GOGGLES_FIGURES,
                                PAGE_SPECS + "Screen: OLED | Resolution: 1920*1080 | Receiver: 5.8Ghz 48CH V3.3 "
-                               "Steadyview Receiver | Weight: 267g"),)),
+                               "Steadyview Receiver | Weight: 267g | Package Included: ... 1x Steadyview V3.3 Receiver "
+                               "Module ... 2x 5.8GHz 2dB antennas"),
+                 # Review M1: the maker's 267 g is the bare goggle. A review gives 340 g as shipped (module and
+                 # antennas); it is not a maker source, so the maker's figure stays and the shortfall is recorded.
+                 quoted_source("https://oscarliang.com/skyzone-sky04x-pro/", ("mass_kg",),
+                               "Weight: 267g (without module and antenna), 340g with module and antennas"))),
     FpvGoggles(
         name="Skyzone SKY04L", vendor=SKYZONE, receiver="5.8 GHz 48CH SteadyView V3.3", mass_kg=267.0 * G_TO_KG,
         sources=(quoted_source("https://www.skyzonefpv.com/products/sky04l", GOGGLES_FIGURES,
@@ -260,5 +258,10 @@ FPV_GOGGLES: Final[tuple[FpvGoggles, ...]] = (
                                "channels."),)),
 )
 
-# role -> why fewer than the required options were found (every role is covered; see the research doc).
-ELECTRONICS_GAPS: Final[dict[str, str]] = {}
+# role -> why fewer than the required options were found (searches recorded in the research doc's Gaps section).
+ELECTRONICS_GAPS: Final[dict[str, str]] = {
+    "gps": ("2 options (Holybro Micro M10, Holybro M10). Ruling FR-18: HGLRC M100 PRO prints 'B101 (10th generation "
+            "chip)', never u-blox M10, so it is not counted. Matek M10Q-5883 and Foxeer M10Q-120/180/250 maker pages "
+            "refuse automated readers; HGLRC M100-5883 prints its spec only as images; HGLRC M100_MINI has no "
+            "compass; GEPRC (HTTP 520) and Flywoo (Cloudflare) stores refused the reads."),
+}

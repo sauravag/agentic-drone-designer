@@ -74,6 +74,7 @@ def test_every_vtx_connector_has_an_antenna() -> None:
 
 def test_every_esc_mount_has_a_flight_controller() -> None:
     mounts = {fc.mount_pattern for fc in FPV_FLIGHT_CONTROLLERS}
+    assert FPV_ESCS  # review M3: not vacuous
     assert [e.name for e in FPV_ESCS if e.mount_pattern not in mounts] == []
 
 

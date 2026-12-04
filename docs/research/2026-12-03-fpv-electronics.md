@@ -17,8 +17,8 @@ are labelled "transcribed from …". The per-row sections below give every field
   the SpeedyBee F405 V4 is 10.5 g (SpeedyBee) rather than ArduPilot's 9.6 g.
 - **Mounts.** The catalogue has two flight controllers at each stack mount, 30.5×30.5 and 20×20, so every Task 6 ESC
   mount has a flight controller (test `test_every_esc_mount_has_a_flight_controller`).
-- **GPS** (spec decision: M10 class with compass). The schema refuses a GPS without a compass. The "M10 class" call
-  for HGLRC's B101 chip is explained under its row.
+- **GPS** (spec decision: M10 class with compass). The schema refuses a GPS without a compass. Only a page that
+  names a u-blox M10 receiver counts (ruling FR-18), so the role has 2 options and is a declared gap (see Gaps).
 - **Receivers** (spec decision: ELRS used as CRSF input). All are RadioMaster 2.4 GHz ExpressLRS receivers. RP1 and RP3
   print "Bus interface: CRSF". The RP2 page uses the same "FW Target: RadioMaster RP1/2 2400 RX" as the RP1.
 - **Video** (spec decision: analog only). The cameras are analog CVBS cameras and the VTXs are 5.8 GHz analog
@@ -77,6 +77,8 @@ are labelled "transcribed from …". The per-row sections below give every field
 - Maker docs https://docs.holybro.com/fpv-flight-controller/kakute-h7-mini/overview (spec list, transcribed): `mcu`
   "MCU - STM32H743 …"; cells "Battery input voltage: 2S-6S"; `mount_pattern` "Mounting - 20 x 20mm, Φ3.6mm hole …";
   `mass_kg` "Weight – 5.5g".
+- IMU name (review M4): the store's option text says "v1.5 (ICM-42688)", while the docs print "ICM-42699-P (v1.5)".
+  Both are Holybro's own text, kept as printed. The IMU is not a catalogue figure.
 - ArduPilot https://ardupilot.org/copter/docs/common-holybro-kakuteh7mini.html: `ardupilot_board` "“KakuteH7Mini” (v1.1
   & v1.5) and “KakuteH7Mini-Nand” (v1.3)". The v1.5 is the version on sale, so the board is `KakuteH7Mini`.
   `has_analog_osd` "supports OSD using OSD_TYPE 1 (MAX7456 driver)".
@@ -92,12 +94,10 @@ module, which is the option priced. Power "Less than 200mA @ 5V" is a bound, not
 https://holybro.com/products/m10-gps (spec table, transcribed): `gnss` "Ublox M10"; `has_compass` "IST8310 or
 IST8308"; `mass_kg` "Weight | 32g" (a "φ50 x14.4 mm" puck with buzzer and safety switch, heavy for a small quad).
 
-### HGLRC M100 PRO GPS
-https://www.hglrc.com/products/hglrc-m100-pro-gps (spec list, transcribed): `has_compass` "QMC5883L compass, more
-accurate pointing"; `gnss` "Chip: B101 (10th generation chip)"; `mass_kg` "Weight: 7.9g". **M10-class call:** HGLRC does
-not name u-blox. The page says "10th generation chip" and "Protocol: UBX", so it is taken as M10 class (the u-blox
-10th generation). A reviewer may reject that call. Without this row, the GPS role is 2 options and becomes a declared
-gap.
+### HGLRC M100 PRO GPS (not catalogued, ruling FR-18)
+https://www.hglrc.com/products/hglrc-m100-pro-gps prints "QMC5883L compass" and "Chip: B101 (10th generation
+chip)" with "Protocol: UBX", but never names u-blox M10. Counting it as M10 class would be an inference, so it was
+dropped along with its price row.
 
 ## Receivers
 
@@ -119,7 +119,8 @@ https://radiomasterrc.com/products/rp3-expresslrs-2-4ghz-nano-receiver: `protoco
 
 ### RunCam Phoenix 2
 https://runcam.com/products/runcam-phoenix-2 (spec table, transcribed): `mass_kg` "Weight | 9g"; `size_class`
-"Dimensions | 19mm*19mm*19mm"; `power_w` "Current | 200mA@5V; 85mA@12V" gives 1.02 W.
+"Dimensions | 19mm*19mm*19mm" (re-read on the maker page 2026-12-04; retailer copies of the table print 19×19×20
+  mm, review M2; the maker's text is kept, and size_class uses only the 19×19 front); `power_w` "Current | 200mA@5V; 85mA@12V" gives 1.02 W.
 
 ### RunCam Phoenix 2 Special Edition
 https://runcam.com/products/runcam-phoenix-2-special-edition: `mass_kg` "Weight | 8.6g"; `size_class` "Dimensions |
@@ -178,7 +179,12 @@ catalogued. A 5G(56CH) option is also sold.
 
 ### Skyzone SKY04X PRO
 https://www.skyzonefpv.com/products/sky04x-pro: `receiver` "Receiver: 5.8Ghz 48CH V3.3 Steadyview Receiver";
-`mass_kg` "Weight: 267g". It is an OLED goggle with an analog receiver module, and it can also take a digital VRX.
+`mass_kg` "Weight: 267g". **Mass basis (review M1):** the kit ships with "1x Steadyview V3.3 Receiver Module" and
+"2x 5.8GHz 2dB antennas", but the maker's 267 g is the bare goggle. Oscar Liang's review
+(https://oscarliang.com/skyzone-sky04x-pro/) prints "Weight: 267g (without module and antenna), 340g with module and
+antennas". The shipped kit is therefore 340 g. That figure is not from the maker, so the catalogue keeps the maker's
+267 g (bare goggle) and cites the review as a second source recording the 73 g shortfall. Goggles are ground kit and
+do not affect flight mass. The SKY04L page also gives 267 g without saying whether the module is included. It is an OLED goggle with an analog receiver module, and it can also take a digital VRX.
 
 ### Skyzone SKY04L
 https://www.skyzonefpv.com/products/sky04l: `receiver` "Receiver: 5.8Ghz 48CH V3.3 Steadyview Receiver"; `mass_kg`
@@ -190,13 +196,16 @@ Channel: 48CH" and "The VR04 FPV Goggles support 5.8G and 48 channels."
 
 ## Gaps
 
-No role is short of three options, so `ELECTRONICS_GAPS` is empty. These were searched and left out:
+`ELECTRONICS_GAPS` declares one role:
 
-- **GPS.** The Matek M10Q-5883 page (mateksys.com) redirects automated readers to google.com, and the Foxeer M10Q-120,
-  M10Q-180 and M10Q-250 pages (foxeer.com) redirect them to the home page, so neither maker page could be read. The
-  HGLRC M100-5883 page has no text spec (images only). The HGLRC M100_MINI has no compass. GEPRC (HTTP 520) and Flywoo
-  (Cloudflare challenge) stores refused the reads. If the HGLRC M100 PRO's M10-class call is rejected, `gps` becomes a
-  declared gap with these searches as the reason.
+- `gps`: 2 options (Holybro Micro M10, Holybro M10). Ruling FR-18: the HGLRC M100 PRO is not counted (see its entry).
+  Searched and not usable: the Matek M10Q-5883 page (mateksys.com) redirects automated readers to google.com, and
+  the Foxeer M10Q-120, M10Q-180 and M10Q-250 pages (foxeer.com) redirect them to the home page. The HGLRC M100-5883
+  page prints its spec only as images. The HGLRC M100_MINI has no compass. The GEPRC (HTTP 520) and Flywoo
+  (Cloudflare challenge) stores refused the reads.
+
+Other parts searched and left out (no role short):
+
 - **VTX.** The RushFPV Tank III Ultimate and Max Solo pages print their specs only as images, and TBS Unify Pro32 HV
   (team-blacksheep.com) loads its specs by script. None of them could be transcribed.
 - **Cameras.** The CaddxFPV Ratel 2 and Ant pages print their specs as images.

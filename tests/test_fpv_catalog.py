@@ -29,13 +29,18 @@ from src.tools.database.seed_data import (CATALOG_TABLES, CATALOG_VERSION, catal
 from tests import fpv_fixtures as fx
 
 # The version before the fpv_* tables existed (ruling PF-5). 11 on this branch; the kit-fix rebase makes it 13 (and
-# moves CATALOG_VERSION past it, 18 after Task 7's bump), so update it in that rebase commit.
+# moves CATALOG_VERSION past it, 19 after Task 7's fix-round bump), so update it in that rebase commit.
 PRE_FPV_CATALOG_VERSION: Final[int] = 11
 FIXTURE_PRICE_USD: Final[float] = 10.0  # FIXTURE: a test input, not a researched price
 # sha256 of the fixed-wing tables' CREATE statements (sqlite_master, CATALOG_TABLES order) before the shared table
 # build: the FPV work must leave them byte-identical (bool columns stay TEXT).
 FIXED_WING_DDL_SHA256: Final[str] = "04016d9a19d560f50cb827cb45fad17560fb65c00600defd54ba6cbe8a114b03"
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[1]
+# The research docs whose "## Unpriced parts" bullets declare the parts allowed to show PRICE_NOT_FOUND (PF-7).
+RESEARCH_DOCS: Final[tuple[Path, ...]] = tuple(REPO_ROOT / "docs/research" / name for name in (
+    "2026-12-03-fpv-propulsion.md", "2026-12-03-fpv-electronics.md"))
+UNPRICED_HEADING: Final[str] = "## Unpriced parts"
+BULLET: Final[str] = "- "
 
 
 @pytest.fixture(autouse=True)
@@ -69,6 +74,24 @@ def _unpriced(catalog: FpvCatalog) -> list[str]:
     priced = {table.removeprefix("fpv_") for table in PRICED_FPV_TABLES}
     return [getattr(row, "name") for kind, row in _rows(catalog)
             if kind in priced and not getattr(row, "reference_price_usd")]
+
+
+def _declared_unpriced() -> set[str]:
+    """Part names listed as bullets under a research doc's 'Unpriced parts' heading."""
+    names: set[str] = set()
+    for doc in RESEARCH_DOCS:
+        section = doc.read_text(encoding="utf-8").split(UNPRICED_HEADING, 1)[1].split("\n## ", 1)[0]
+        names |= {line.removeprefix(BULLET).strip() for line in section.splitlines() if line.startswith(BULLET)}
+    return names
+
+
+def _undeclared_price_not_found(catalog: FpvCatalog) -> list[str]:
+    """Priced-table rows showing PRICE_NOT_FOUND that no research doc declares unpriced."""
+    priced = {table.removeprefix("fpv_") for table in PRICED_FPV_TABLES}
+    declared = _declared_unpriced()
+    return [getattr(row, "name") for kind, row in _rows(catalog)
+            if kind in priced and getattr(row, "reference_price_usd") == PRICE_NOT_FOUND
+            and getattr(row, "name") not in declared]
 
 
 def _rows_citing(catalog: FpvCatalog, host: str) -> list[str]:
@@ -245,8 +268,14 @@ def test_real_catalogue_tables_are_full_priced_sourced_and_unique() -> None:  # 
     catalog = fpv_seed.fpv_catalog()  # the registered rows priced from the live price list
     assert [field.name for field in dataclasses.fields(catalog) if not getattr(catalog, field.name)] == []
     assert _unpriced(catalog) == []
+    assert _undeclared_price_not_found(catalog) == []  # review I1: 'price not found' is truthy, so check the text
     assert _rows_citing(catalog, fx.FIXTURE_SOURCE_HOST) == []
     assert _duplicate_keys(catalog) == []
+
+
+def test_price_clause_bites_on_an_unpriced_catalogue() -> None:  # review I1: the PF-7 price clause can fail
+    assert _declared_unpriced()
+    assert _undeclared_price_not_found(build_fpv_catalog(None))  # no price list: every row is PRICE_NOT_FOUND
 
 
 def test_pack_price_file_loads() -> None:
