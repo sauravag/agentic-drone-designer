@@ -95,7 +95,8 @@ RETENTION_STEPS: Final[tuple[str, ...]] = (
 BOLT_STRENGTH_NOTE: Final[str] = (  # Task 7 (K-47)
     "Wing bolt strength (K-47): the {size} nylon bolt's shear at the plate/doubler interface, {shear:.1f} MPa on its "
     "thread root under the pin's couple load ({load:.0f} N), is within {allow:.1f} MPa ({basis}). Bending of the "
-    "bolt's shank across the fuselage cover gap is not checked."
+    "bolt's shank across the fuselage cover gap is not checked. The rating is for nylon conditioned at 50 % RH; it does "
+    "not cover water-saturated nylon."
 )
 DBOX_NOTE: Final[str] = (
     "Leading-edge D-box (R45): glue {t} mm balsa sheet, grain spanwise, over the inset rib noses on the top and "
