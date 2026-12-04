@@ -745,16 +745,17 @@ def material_spans(face: bd.Face, x_m: float) -> list[tuple[float, float]]:
 
 def _check_rails(frame: _Frame, body: bd.Face, openings: Sequence[Cut]) -> None:
     """R28: every stretch of crutch beside a component opening (probed at the opening's ends and at the profile
-    corners between them, where the piecewise-linear width is least) is at least crutch_rail_min_m wide."""
+    corners between them, where the piecewise-linear width is least) is at least crutch_rail_min_m wide. A refusal
+    names the narrowest rail over every probe, not the first probe found under the minimum."""
     least = frame.settings.crutch_rail_min_m
     for name, cut in openings:
         box = cut.bounding_box()
         lo, hi = box.min.X + RAIL_PROBE_INSET_M, box.max.X - RAIL_PROBE_INSET_M
-        for x in (lo, hi, *profile_corners(frame.layout, lo, hi)):
-            narrow = [b - a for a, b in material_spans(body, x) if b - a < least - FIT_EPS_M]
-            if narrow:
-                raise KitUnavailable(f"C-1: a side rail beside the {name} is {min(narrow) * 1e3:.1f} mm wide, under "
-                                     f"the {least * 1e3:.0f} mm crutch rail minimum")
+        narrow = [b - a for x in (lo, hi, *profile_corners(frame.layout, lo, hi))
+                  for a, b in material_spans(body, x) if b - a < least - FIT_EPS_M]
+        if narrow:
+            raise KitUnavailable(f"C-1: a side rail beside the {name} is {min(narrow) * 1e3:.1f} mm wide, under "
+                                 f"the {least * 1e3:.0f} mm crutch rail minimum")
 
 
 def _crutch(frame: _Frame) -> KitPart:
