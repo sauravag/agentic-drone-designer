@@ -47,8 +47,8 @@ class FpvSizingOutput(BaseModel):
     hover_throttle: float
     hover_power_w: float  # four rotors' bus power in hover (ESC loss included), hotel load excluded
     hotel_power_w: float  # published draws + payload power
-    full_throttle_current_a: float  # one motor, charged pack
-    pack_current_a: float  # true battery current at full throttle, charged pack
+    full_throttle_current_a: float  # one motor, charged pack, the worst of the stated site and sea-level ISA air
+    pack_current_a: float  # true battery current at full throttle, charged pack, the worst of the same two airs
 
     motor_name: str
     propeller_name: str

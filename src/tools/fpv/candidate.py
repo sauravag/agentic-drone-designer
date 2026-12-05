@@ -403,7 +403,8 @@ def _hover(drives: _Drives, weight_n: float, site: FpvSite) -> Union[OperatingPo
 def _worst_hover_current(drives: _Drives, weight_n: float, pack: FpvPack, hotel: _Hotel,
                          airs: tuple[_Air, ...]) -> Union[float, FpvRejection]:
     """Rule 10 in every current-check air: the worst true hover pack current over the sagged pack voltage (FR-32),
-    refused above the continuous limit; a hover point missing in any air refuses the set."""
+    refused above the continuous limit. The hover point is solved through `_hover` in each air, so its reachability
+    and tip-Mach rules run there too; a refusal from any air carries that air's label (rereview minor 1)."""
     worst: float = 0.0
     for air in airs:
         hover = _hover(drives, weight_n, air.site)

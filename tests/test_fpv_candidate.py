@@ -275,6 +275,20 @@ def test_full_throttle_currents_are_the_worst_of_site_and_sea_level_air() -> Non
     assert hot.hover_pack_current_a > sea.hover_pack_current_a
 
 
+def test_hover_refusal_in_sea_level_air_is_labelled_with_that_air(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Rereview minor 1: the hover rules re-run in sea-level air for the hover current; a refusal found only there
+    # must say so, never read as a stated-site result.
+    real = candidate._hover
+
+    def sea_level_fails(drives: Any, weight_n: float, site: Any) -> Any:
+        if site == SEA_LEVEL_SITE:
+            return candidate.FpvRejection(RULE_TIP_MACH, "FIXTURE hover tip Mach over the limit")
+        return real(drives, weight_n, site)
+    monkeypatch.setattr(candidate, "_hover", sea_level_fails)
+    rejection = _rejection(site=fpv_site(HOT_HIGH_ALTITUDE_M, HOT_HIGH_ISA_OFFSET_C))
+    assert rejection.rule == RULE_TIP_MACH and rejection.detail.endswith(f"(in {SEA_LEVEL_AIR})")
+
+
 def test_left_out_reports_wiring_and_the_motor_mass_basis() -> None:
     ev = _evaluation()
     assert WIRING_LEFT_OUT in ev.left_out
