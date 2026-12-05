@@ -25,7 +25,7 @@ from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import DesignState
 from src.tools.cost.estimate import NO_CAD_REASON
 from src.tools.cost.snapshot import price_run
-from src.tools.as_built.closure import size_as_built
+from src.tools.as_built.closure import ClosedDesign, size_as_built
 from src.tools.database.matcher import ComponentNotFoundError, select_bom
 from src.tools.database.seed_data import DEFAULT_DB_PATH
 from src.tools.propulsion.match_types import PropulsionMatchError
@@ -138,18 +138,40 @@ def match_cots(state: DesignState, ctx: AgentContext) -> Update:
     return {"selected_bom": bom}
 
 
+def _host_closed(state: DesignState, ctx: AgentContext) -> ClosedDesign:
+    """The run's host closure (cached: run_sizing made it), with the BOM match_cots selected."""
+    req, bom = _require(state, "requirements", "selected_bom")
+    closed = size_as_built(req, state.get("sizing_overrides") or {}, _assumptions(state),
+                           state.get("fabrication") or DEFAULT_FABRICATION, ctx.db_path)
+    return replace(closed, bom=bom)
+
+
+def _cad_resize(state: DesignState, ctx: AgentContext) -> pipeline.Resize:
+    """`closure.size_from_cad` bound to the run's inputs."""
+    return pipeline.cad_resize(state["requirements"], state.get("sizing_overrides") or {}, _assumptions(state),
+                               state.get("fabrication") or DEFAULT_FABRICATION, ctx.db_path)
+
+
 def build_aero_cad(state: DesignState, ctx: AgentContext) -> Update:
+    """Aero/CAD, re-sizing once on the CAD ledger when the balanced station's kit or pod moved (plan Task 15)."""
     if not ctx.with_aero_cad:
         return {}
-    req, sizing, bom, out_dir = _require(state, "requirements", "sizing_results", "selected_bom", "out_dir")
+    req, sizing, out_dir = _require(state, "requirements", "sizing_results", "out_dir")
     try:
-        aero, cad = pipeline.run_aero_cad(sizing, bom, req, Path(out_dir), ctx.progress,
-                                         state.get("fabrication") or DEFAULT_FABRICATION)
+        closed = replace(_host_closed(state, ctx), sizing=sizing)
+        closed, aero, cad = pipeline.closed_aero_cad(req, closed, Path(out_dir), ctx.progress,
+                                                     state.get("fabrication") or DEFAULT_FABRICATION,
+                                                     _cad_resize(state, ctx))
     except pipeline.DESIGN_ERRORS as exc:
         return {"stage_error": {"stage": "aero_cad", "message": str(exc)}}
+    update: Update = {"aero_stability": aero, "cad_artifacts": cad}
+    if cad is not None and cad.cad_reruns:
+        _write(state, "sizing.json", closed.sizing)
+        _write(state, "bom.json", closed.bom)
+        update |= {"sizing_results": closed.sizing, "selected_bom": closed.bom}
     _write(state, "aero.json", aero)
     _write(state, "cad.json", cad)
-    return {"aero_stability": aero, "cad_artifacts": cad}
+    return update
 
 
 def generate_and_verify_fcs(state: DesignState, ctx: AgentContext) -> Update:

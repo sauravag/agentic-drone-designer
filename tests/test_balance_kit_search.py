@@ -28,13 +28,14 @@ def _run(monkeypatch: pytest.MonkeyPatch, group: int, kit_stations: set[float],
     """Balance a fake design: every station balanced at the target margin (or `margins`), a kit only at
     `kit_stations`."""
     margins = margins or {}
-    monkeypatch.setattr(build, "kit_fuselage_diameter_m", lambda *_: 0.1)
+    monkeypatch.setattr(build, "kit_fuselage_diameter_m", lambda *_, **__: 0.1)  # Task 15: the anchor is a keyword
     monkeypatch.setattr(build, "required_fuselage_length_m", lambda *_: 1.0)
     monkeypatch.setattr(build, "layout_from_sizing",
                         lambda _s, station, *_a, **_k: SimpleNamespace(wing_station=round(station, 6)))
     monkeypatch.setattr(build, "pack_layout", lambda _s, _b, _a, layout, *_r: _packing(
         margins.get(layout.wing_station, BAND.target), layout.wing_station in kit_stations))
-    sizing = SimpleNamespace(dod_group=group, fuselage_diameter_m=0.1)
+    sizing = SimpleNamespace(dod_group=group, fuselage_diameter_m=0.1,
+                             kit_pod_anchor_m=None)  # Task 15: the search hands the closure's pod anchor on
     bom = SimpleNamespace(cruise_propeller=SimpleNamespace(diameter_m=0.3))
 
     def analyse(layout: SimpleNamespace) -> build.OmlAnalysis:

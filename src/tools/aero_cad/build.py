@@ -85,7 +85,8 @@ class _Search:
     def __init__(self, sizing: SizingOutput, bom: SelectedBOM, analyse: Analyser,
                  settings: FabricationSettings = DEFAULT_FABRICATION) -> None:
         self.sizing, self.bom, self.analyse, self.settings = sizing, bom, analyse, settings
-        self.min_diameter: float = kit_fuselage_diameter_m(sizing, bom, settings)  # R23: one pod for aero and kit
+        # R23: one pod for aero and kit; its growth cap anchored where the host kit/mass closure froze it (Task 15)
+        self.min_diameter: float = kit_fuselage_diameter_m(sizing, bom, settings, anchor_m=sizing.kit_pod_anchor_m)
         self.min_length: float = required_fuselage_length_m(sizing, bom, max(self.min_diameter, sizing.fuselage_diameter_m))
         self.evaluated: dict[float, BalancedDesign | None] = {}
         self.best: BalancedDesign | None = None

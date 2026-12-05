@@ -4,6 +4,7 @@ Every engineering number comes from the deterministic tools; this module only se
 the artifacts to `outputs/<run_id>/`, and turns cross-checks into human-readable warnings.
 """
 
+import functools
 import importlib.util
 import json
 import logging
@@ -12,7 +13,7 @@ import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Final, Optional
+from typing import Callable, Final, Mapping, Optional
 
 from pydantic import BaseModel
 
@@ -23,7 +24,7 @@ from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.requirements import CUSTOM_PAYLOAD, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, SizingOutput
 from src.tools.aero_cad.cad_packer import CADPackingError
-from src.tools.as_built.closure import ClosedDesign, size_as_built
+from src.tools.as_built.closure import MAX_CAD_RERUNS, ClosedDesign, cad_moved, size_as_built, size_from_cad
 from src.tools.cost.snapshot import price_run
 from src.tools.fabrication.kit import FOLDING_PROP_NOTE
 from src.tools.sizing import layouts
@@ -55,6 +56,8 @@ _OPENVSP_LOCK: Final = threading.Lock()
 _SEED_LOCK: Final = threading.Lock()
 
 Progress = Callable[[str], None]
+# Re-sizes on a CAD ledger and pod (`closure.size_from_cad` with the run's inputs bound)
+Resize = Callable[[Mapping[str, float], tuple[float, float]], ClosedDesign]
 
 
 class PipelineError(RuntimeError):
@@ -212,6 +215,29 @@ def run_aero_cad(sizing: SizingOutput, bom: SelectedBOM, req: OperationalRequire
         _OPENVSP_LOCK.release()
 
 
+def closed_aero_cad(req: OperationalRequirements, closed: ClosedDesign, out_dir: Path, progress: Progress,
+                    settings: FabricationSettings, resize: Resize,
+                    ) -> tuple[ClosedDesign, Optional[AeroStabilityOutput], Optional[CADArtifacts]]:
+    """Aero/CAD on the closed design; while its CAD kit or pod at the balanced station moved (`closure.cad_moved`),
+    re-size on the CAD ledger (`resize`, BOM included) and run aero/CAD again, at most MAX_CAD_RERUNS times (plan Task
+    15). The CAD returned records the re-runs made (`cad_reruns`); a stage that gave no CAD is handed on as is."""
+    aero, cad = run_aero_cad(closed.sizing, closed.bom, req, out_dir, progress, settings)
+    reruns = 0
+    while reruns < MAX_CAD_RERUNS and cad_moved(closed, cad):
+        assert cad is not None and cad.as_built_ledger is not None and cad.built_pod_m is not None  # `cad_moved`
+        progress("The kit or pod at the balanced wing station differs from the sizing's: re-sizing on the CAD ledger")
+        closed = resize(cad.as_built_ledger, cad.built_pod_m)
+        reruns += 1
+        aero, cad = run_aero_cad(closed.sizing, closed.bom, req, out_dir, progress, settings)
+    return closed, aero, None if cad is None else cad.model_copy(update={"cad_reruns": reruns})
+
+
+def cad_resize(req: OperationalRequirements, overrides: Optional[Mapping[str, float]],
+               assumptions: DesignAssumptions, settings: FabricationSettings, db_path: Path) -> Resize:
+    """`closure.size_from_cad` bound to the run's inputs."""
+    return functools.partial(size_from_cad, req, overrides, assumptions, settings, db_path)
+
+
 def run_sitl(req: OperationalRequirements, sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutput,
           cad: CADArtifacts, out_dir: Path, progress: Progress, assumptions: DesignAssumptions) -> FCSArtifacts:
     """Fly SITL with the run's `assumptions` (the ones sizing used)."""
@@ -235,11 +261,17 @@ def _execute(req: OperationalRequirements, run_id: str, out_dir: Path, db_path: 
     progress("Selecting COTS components from the catalog and closing the mass on the as-built kit")
     ensure_catalog(db_path)
     closed: ClosedDesign = size_as_built(req, None, assumptions, settings, db_path)
+    _write_json(out_dir / "sizing.json", closed.sizing)
+    _write_json(out_dir / "bom.json", closed.bom)
+    aero: Optional[AeroStabilityOutput] = None
+    cad: Optional[CADArtifacts] = None
+    if stages["aero_cad"]:
+        resize = cad_resize(req, None, assumptions, settings, db_path)
+        closed, aero, cad = closed_aero_cad(req, closed, out_dir, progress, settings, resize)
+        _write_json(out_dir / "sizing.json", closed.sizing)  # re-sized when the CAD re-ran
+        _write_json(out_dir / "bom.json", closed.bom)
     sizing: SizingOutput = closed.sizing
-    _write_json(out_dir / "sizing.json", sizing)
     bom: SelectedBOM = closed.bom
-    _write_json(out_dir / "bom.json", bom)
-    aero, cad = run_aero_cad(sizing, bom, req, out_dir, progress, settings) if stages["aero_cad"] else (None, None)
     fcs: Optional[FCSArtifacts] = None
     if aero is not None and cad is not None:
         _write_json(out_dir / "aero.json", aero)

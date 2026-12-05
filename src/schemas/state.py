@@ -238,6 +238,13 @@ class CADArtifacts(_Frozen):
     # mass and the OML aerodynamics book it, sizing books its own. None in records saved before it.
     fuselage_diameter_m: Optional[Positive] = None
     fuselage_length_m: Optional[Positive] = None
+    # The CAD ledger (plan Task 15): the final packed mass items under sizing's breakdown keys (`as_built.ledger`: the
+    # kit at the balanced station, the residual gear and the wiring booked, routed when routed) and the packed pod
+    # (diameter, length); the kit/mass closure re-runs on them when they differ from the host's. Ledger None without a
+    # kit; both None in older records.
+    as_built_ledger: Optional[dict[str, NonNegative]] = None
+    built_pod_m: Optional[tuple[Positive, Positive]] = None
+    cad_reruns: int = Field(0, ge=0)  # sizing -> BOM -> CAD re-runs made before this CAD (closure.MAX_CAD_RERUNS at most)
     # Cruise-propeller hub of the packed layout (structural axes). None in records saved before it existed: those are
     # all nose tractors with the hub at the origin.
     propeller_x_m: Optional[Finite] = None

@@ -21,13 +21,13 @@ The table (by kind, then part family / tube role / stock, cover or foam kind, th
 
 import math
 import re
-from typing import Callable, Final, Literal, Optional
+from typing import Callable, Final, Iterable, Literal, Optional
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.fabrication.boom_parts import CLAMP_LABELS, ROOT_BLOCK_LABEL
 from src.tools.fabrication.fittings import BOOM_MOTOR_CLAMP_LABEL, BOOM_MOTOR_PLATE_LABEL
 from src.tools.fabrication.kit import Kit
-from src.tools.fabrication.kit_mass import GEAR_NAME, kit_mass_entries
+from src.tools.fabrication.kit_mass import GEAR_NAME, KitMassEntry, kit_mass_entries
 from src.tools.fabrication.pin_station import PLATE_LABEL_PREFIX
 from src.tools.fabrication.wing_parts import TAIL_LABEL_PREFIXES, TAIL_MOUNT_LABEL, WING_LABEL_PREFIXES
 from src.tools.fabrication.wing_retention import NUT_PLATE_LABELS
@@ -157,12 +157,16 @@ def _checked_mass(name: str, mass_kg: float) -> float:
 def kit_ledger(kit: Kit, gear_kg: float, wiring_kg: float, settings: FabricationSettings) -> dict[str, float]:
     """The kit's mass items (`kit_mass_entries`, so it sums to `kit_mass_kg`) plus `gear_kg` and `wiring_kg`, summed
     per sizing key, in `BUILT_KEYS` order."""
+    return ledger_from_entries(kit_mass_entries(kit, settings), gear_kg, wiring_kg)
+
+
+def ledger_from_entries(entries: Iterable[KitMassEntry], gear_kg: float, wiring_kg: float) -> dict[str, float]:
+    """`kit_ledger` from kit mass entries already built (the CAD packer's final items, plan Task 15)."""
     gear, wiring = _checked_mass(GEAR_NAME, gear_kg), _checked_mass(WIRING_NAME, wiring_kg)
-    booked = [(sizing_key(e.kind, e.family_or_role, e.item.name), e.item.mass_kg)
-              for e in kit_mass_entries(kit, settings)]
+    booked = [(sizing_key(e.kind, e.family_or_role, e.item.name), e.item.mass_kg) for e in entries]
     booked += [(sizing_key("gear", GEAR_NAME, GEAR_NAME), gear), (sizing_key("wiring", WIRING_NAME, WIRING_NAME), wiring)]
     keys = {key for key, _ in booked}
     return {key: math.fsum(m for k, m in booked if k == key) for key in BUILT_KEYS if key in keys}
 
 
-__all__ = ["LedgerKind", "UnmappedLedgerItem", "kit_ledger", "sizing_key"]
+__all__ = ["LedgerKind", "UnmappedLedgerItem", "kit_ledger", "ledger_from_entries", "sizing_key"]
