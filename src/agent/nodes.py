@@ -331,7 +331,8 @@ def _report_inputs(state: DesignState) -> report.ReportInputs:
         aero=aero, cad=cad, fcs=fcs, converged=bool(state.get("converged")),
         iterations=state.get("iteration_count", 0), final_gates=state.get("gate_results", []),
         critic_log=state.get("critic_log", []), assumptions=state.get("assumptions", []), design_assumptions=_assumptions(state),
-        warnings=tuple(warnings), lineage=state.get("lineage"), cost=state.get("cost_estimate"))
+        warnings=tuple(warnings), lineage=state.get("lineage"), cost=state.get("cost_estimate"),
+        closure_notes=tuple(state.get("closure_notes") or ()))
 
 
 def _options_facts(options: list[ExploreOption], state: DesignState) -> str:

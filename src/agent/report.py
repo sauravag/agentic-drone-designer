@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Final, Optional, Sequence
 
+from src.agent import critic
 from src.agent.agent_schemas import OptionsExplanation, ReportNarrative
 from src.agent.explorer import ExploreOption
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
@@ -22,7 +23,9 @@ from src.schemas.cost import CostEstimate
 from src.schemas.payload_catalog import booked_mass_power
 from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, RunLineage, SizingOutput
+from src.tools.as_built.closure import CYCLE_SKIP_FLAG, margin_note
 from src.tools.fabrication.foam_assumptions import epp_estimates, hand_launch_estimates
+from src.tools.fabrication.kit import UNCHECKED_LOAD_CASES_NOTE
 from src.tools.sizing.topology import hand_launch_limits, resolved_launch_method
 from src.ui import cost_presenters
 from src.ui import electrical_presenters as electrical
@@ -43,6 +46,16 @@ SECTION_ENERGY: Final[str] = "Mission energy budget"
 SECTION_POLAR: Final[str] = "Linearised cruise polar"
 SECTION_COST: Final[str] = "Cost estimate"
 SECTION_SITL: Final[str] = "Flight control and SITL robustness check"
+SECTION_AS_BUILT: Final[str] = "As built: sized vs built"
+
+M_TO_MM: Final[float] = 1e3
+# Kit-fix spec 5.5: tail gust stated as out of scope with the reason (load_case_basis.GUST_METHOD_BASIS, ruling K6)
+TAIL_GUST_SCOPE_NOTE: Final[str] = (
+    "Tail gust: out of scope (ruling K6): the sourced gust load (14 CFR 23.425) needs the trim balancing load, the tail "
+    "lift-curve slope and the wing mass ratio, which the tail model does not carry.")
+# Kit-fix spec 5.5: "Fatigue/vibration of ply bearing at the lift-boom joints is not modelled; the report says so."
+FATIGUE_NOT_MODELLED_NOTE: Final[str] = (
+    "Fatigue and vibration of the ply bearing at the lift-boom joints are not modelled.")
 
 BATTERY_DENSITY_FIELDS: Final[frozenset[str]] = frozenset({
     "liion_specific_energy_wh_kg", "liion_energy_density_wh_l",
@@ -90,6 +103,8 @@ class ReportInputs:
     options_facts: str = ""  # what the explanation was given (its numbers are audited against this)
     explorer_note: Optional[str] = None  # why a failed design gets no closure options
     cost: Optional[CostEstimate] = None  # the run's cost.json snapshot; None shows "not priced"
+    # the closed design's warning notes (cycle resolution, CAD re-run; `ClosedDesign.warning_notes`)
+    closure_notes: Sequence[str] = ()
 
 
 def cell(value: Any) -> str:
@@ -244,6 +259,65 @@ def hand_launch_section(requirements: OperationalRequirements) -> list[str]:
     return ["### Hand-launch limits\n", "\n".join(f"- {estimate}" for estimate in estimates) + "\n"]
 
 
+def _pod_mm(diameter_m: float, length_m: float) -> str:
+    return f"{diameter_m * M_TO_MM:.1f} × {length_m * M_TO_MM:.1f} mm"
+
+
+def _built_pod_line(sizing: SizingOutput, cad: Optional[CADArtifacts]) -> str:
+    """The built pod the closure sized on and, when the CAD packed a kit, the CAD's (balanced wing station)."""
+    if sizing.built_pod_diameter_m is None or sizing.built_pod_length_m is None:
+        return "built pod: none (no kit)"
+    line = f"built pod (D × L): {_pod_mm(sizing.built_pod_diameter_m, sizing.built_pod_length_m)} (sizing closure)"
+    if cad is not None and cad.built_pod_m is not None:
+        line += f"; {_pod_mm(*cad.built_pod_m)} (CAD)"
+    return line
+
+
+def _rerun_text(cad: Optional[CADArtifacts]) -> str:
+    """The CAD re-run count read with its flag (the count includes a re-run that was not kept, K-60/K-63)."""
+    if cad is None:
+        return "CAD re-run not run"
+    if cad.cad_rerun_flag is None:
+        return f"CAD re-run {cad.cad_reruns}"
+    kept: str = "" if cad.cad_rerun_flag == CYCLE_SKIP_FLAG else "not kept: "
+    return f"CAD re-run {cad.cad_reruns} ({kept}{cad.cad_rerun_flag})"
+
+
+def _pack_line(sizing: SizingOutput, bom: Optional[SelectedBOM]) -> str:
+    pack: str = ("pack: not rounded (sized before the pack loop)" if sizing.battery_pack_name is None else
+                 f"pack {sizing.battery_pack_name}, cell {sizing.battery_cell_name}")
+    reserve: str = ("installed reserve not available (no BOM)" if bom is None else
+                    f"installed reserve {critic.installed_reserve(sizing, bom):.0%}")
+    return f"{pack}; {reserve}"
+
+
+def _scope_notes(sizing: SizingOutput) -> list[str]:
+    """The kit's unchecked load cases (K-54), tail gust's scope and, with lift booms, the fatigue note (spec 5.5)."""
+    if sizing.structure_source not in critic.KIT_BUILT_SOURCES:
+        return []
+    fatigue: list[str] = [FATIGUE_NOT_MODELLED_NOTE] if sizing.airframe_topology == "quadplane_vtol" else []
+    return [UNCHECKED_LOAD_CASES_NOTE, TAIL_GUST_SCOPE_NOTE, *fatigue]
+
+
+def as_built_section(inputs: ReportInputs) -> list[str]:
+    """Sized vs built (kit-fix spec 5.2): structure, pods, passes, pack and reserve, the agreement gate, the cycle and
+    re-run notes, the margins to the lines and the scope notes. Empty for a design sized before the closure."""
+    sizing, cad = inputs.sizing, inputs.cad
+    if sizing is None or sizing.structure_source is None:
+        return []
+    agreement: str = ("agreement: not checked (no CAD)" if cad is None else
+                      f"agreement: {critic.agreement_gate(sizing, cad).detail}")
+    lines: list[str] = [
+        f"structure: {sizing.structure_source}",
+        f"sized pod (D × L): {_pod_mm(sizing.fuselage_diameter_m, sizing.fuselage_length_m)}",
+        _built_pod_line(sizing, cad),
+        f"passes: pack {sizing.pack_passes or '-'}, built {sizing.built_mass_passes or '-'}, {_rerun_text(cad)}",
+        _pack_line(sizing, inputs.bom), agreement,
+        f"cycle and re-run notes: {'; '.join(inputs.closure_notes) or 'none'}",
+        margin_note(sizing.mtow_kg), *_scope_notes(sizing)]
+    return [f"## {SECTION_AS_BUILT}\n", "\n".join(f"- {inline(line)}" for line in lines) + "\n"]
+
+
 def cost_facts(cost: CostEstimate) -> dict[str, Any]:
     """The cost totals as the narrative must quote them (ruling F-2): the shared total text, never a bare range."""
     totals = cost.totals
@@ -352,6 +426,7 @@ def _sections(inputs: ReportInputs) -> list[str]:
         s += [f"Files: `{Path(inputs.cad.oml_step_path).name}`, `{Path(inputs.cad.assembly_step_path).name}`, "
               f"`{Path(inputs.cad.oml_vsp3_path).name}`"
               + (f", `{VIEWER_FILE}` (3D viewer)" if (inputs.out_dir / VIEWER_FILE).is_file() else "") + "\n"]
+    s += as_built_section(inputs)
     if inputs.fcs:
         s += [f"## {SECTION_SITL}\n", table(presenters.fcs_rows(inputs.fcs))]
         s += [f"Parameters: `{Path(inputs.fcs.param_path).name}`; telemetry: `{Path(inputs.fcs.sitl_report_path).name}`"

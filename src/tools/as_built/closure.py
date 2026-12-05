@@ -220,7 +220,8 @@ def describe_states(states: Sequence[ClosureState]) -> str:
                      f"pod {_pod_text(s)}" for i, s in enumerate(states, 1))
 
 
-def _margin_note(mtow_kg: float) -> str:
+def margin_note(mtow_kg: float) -> str:
+    """The margins of `mtow_kg` to the Group 2 line (the kit cap) and to the 30 kg line (the report states them)."""
     return (f"margins: {GROUP2_UPPER_KG - mtow_kg:+.3f} kg to the Group 2 line ({GROUP2_UPPER_KG:g} kg, the kit cap, "
             f"K-54); {KIT_EXTENSION_LINE_KG - mtow_kg:+.3f} kg to the {KIT_EXTENSION_LINE_KG:g} kg line (kits above "
             "the Group 2 line not enabled, K-54)")
@@ -243,7 +244,7 @@ def _result(state: ClosureState, built: Optional[BuiltMass], passes: int, extra:
     if reported is not None:
         update |= {"built_pod_diameter_m": reported.pod_diameter_m, "built_pod_length_m": reported.pod_length_m,
                    "kit_pod_anchor_m": reported.pod_anchor_m}
-    notes = (_structure_note(state, reported, passes), _margin_note(state.sizing.mtow_kg), *extra)
+    notes = (_structure_note(state, reported, passes), margin_note(state.sizing.mtow_kg), *extra)
     cap = None if reported is None else state.pod_cap_m
     return ClosedDesign(state.sizing.model_copy(update=update), state.bom, reported, passes, notes, cap)
 
@@ -439,5 +440,5 @@ def size_from_cad(req: OperationalRequirements, overrides: Optional[Mapping[str,
     return _cad_result(host, sizing, bom, cad)
 
 __all__ = ["BUILT_LOOP_TOL", "CAD_FAILED_FLAG", "CAD_KEPT_FLAG", "CAD_POD_RERUN_TOL_M", "CAD_RERUN_TOL", "CYCLE_RESOLVED_KIT_SOURCE", "CYCLE_SKIP_FLAG",
-           "MAX_BUILT_PASSES", "MAX_CAD_RERUNS", "CadRerunKitRefused", "ClosedDesign", "ClosureState", "as_built_kg", "cad_moved", "describe_states",
+           "MAX_BUILT_PASSES", "MAX_CAD_RERUNS", "CadRerunKitRefused", "ClosedDesign", "ClosureState", "as_built_kg", "cad_moved", "describe_states", "margin_note",
            "needs_rerun", "rerun_skipped", "resolve_cycle", "size_as_built", "size_from_cad"]

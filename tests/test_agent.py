@@ -164,7 +164,9 @@ def test_gates_on_a_balanced_design_pass() -> None:
     # the matched G1 V-tail: balanced, kit built (the matched G2 fixture has no kit and is over Group 2)
     req, sizing, bom, aero, cad = load_design("g1_vtail")
     gates = critic.evaluate_gates(req, sizing, bom, aero, cad)
-    assert [g.name for g in gates] == ["static_margin", "lift_to_drag", "collisions_and_group", "reserve"]
+    # Task 16: the as-built agreement gate is the fifth gate (the saved record predates the closure: model estimate)
+    assert [g.name for g in gates] == ["static_margin", "lift_to_drag", "collisions_and_group", "reserve",
+                                       "as_built_agreement"]
     assert all(g.passed for g in gates), gates
 
 

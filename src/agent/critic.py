@@ -1,9 +1,10 @@
-"""Deterministic half of the design critic (SRS 5.5): the four hard gates and how sizing knobs move.
+"""Deterministic half of the design critic (SRS 5.5): the hard gates and how sizing knobs move.
 
 Gates: (1) SM inside the layout's static-margin band; (2) VSPAERO L/D within +-15 % of the sizing L/D at the
 sizing cruise and loiter CLs (VSPAERO with the viscous lift-dependent drag, stability.ld_deviations); (3) zero CAD
 collisions and the as-built mass inside the DoD group limit; (4) end-of-mission energy reserve >= 15 %
-(installed battery margin for electric, fuel reserve for series hybrid). A failed tool stage (e.g. the
+(installed battery margin for electric, fuel reserve for series hybrid); (5) a kit-built design's sized MTOW and
+CAD as-built mass agree within MTOW_TOLERANCE (kit-fix spec 5.2; no rule-table fix). A failed tool stage (e.g. the
 CAD cannot be packed) is reported as a failed "pipeline" gate so the critic can react to it too.
 
 The LLM proposes knob/direction pairs; this module applies fixed step sizes within the solver's
@@ -21,6 +22,8 @@ from src.schemas.knobs import OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, SizingOutput
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, ld_deviations
+from src.tools.as_built.closure import CYCLE_RESOLVED_KIT_SOURCE, KIT_SOURCE, MODEL_ESTIMATE
+from src.tools.database.matcher import MTOW_TOLERANCE, check_mtow_convergence
 from src.tools.sizing import layouts
 from src.tools.sizing.layouts import StaticMarginBand
 from src.tools.sizing.mission_solver import reserve_fraction
@@ -37,8 +40,13 @@ STEPS: Final[dict[str, tuple[Literal["mul", "add"], float]]] = {
 TAILED_SM_KNOB: Final[str] = "tail_volume_h"  # the static-margin knob of the tailed layouts
 VALUE_TOLERANCE: Final[float] = 1e-9
 STEP_DECIMALS: Final[int] = 6
+# Kit-fix spec 5.2: MTOW_TOLERANCE (3 %), reused, not a new constant
+AGREEMENT_TOLERANCE: Final[float] = MTOW_TOLERANCE
+KIT_BUILT_SOURCES: Final[frozenset[str]] = frozenset({KIT_SOURCE, CYCLE_RESOLVED_KIT_SOURCE})
+PERCENT: Final[float] = 100.0
 
-GateName = Literal["static_margin", "lift_to_drag", "collisions_and_group", "reserve", "pipeline"]
+GateName = Literal["static_margin", "lift_to_drag", "collisions_and_group", "reserve", "as_built_agreement",
+                   "pipeline"]
 
 
 @dataclass(frozen=True)
@@ -85,7 +93,34 @@ def evaluate_gates(req: OperationalRequirements, sizing: SizingOutput, bom: Sele
                    f"{cad.collision_count} collision(s); as-built mass {cad.as_built_mass_kg:.2f} kg vs Group {group} "
                    f"limit {limit} kg" + _prop_strike_note(cad) + _missing_kit_chain(cad, group, limit)),
         GateResult("reserve", reserve >= RESERVE_MIN, f"energy reserve {reserve:.0%} (min {RESERVE_MIN:.0%})"),
+        agreement_gate(sizing, cad),
     ]
+
+
+def agreement_gate(sizing: SizingOutput, cad: CADArtifacts) -> GateResult:
+    """Gate 5 (kit-fix spec 5.2): a kit-built design's sized MTOW vs its CAD as-built mass, within AGREEMENT_TOLERANCE.
+    A cycle-resolved kit is kit-built too (K-57: its disagreement is flagged, not hidden). A design without a kit, or
+    sized before the closure, passes as the model estimate (its structure is sizing's own)."""
+    source = sizing.structure_source
+    if source not in KIT_BUILT_SOURCES:
+        return GateResult("as_built_agreement", True, f"structure: {MODEL_ESTIMATE} (not gated: no kit)")
+    passed: bool = check_mtow_convergence(sizing.mtow_kg, cad.as_built_mass_kg, AGREEMENT_TOLERANCE)
+    gap: float = (cad.as_built_mass_kg / sizing.mtow_kg - 1.0) * PERCENT
+    figures: str = (f"sized {sizing.mtow_kg:.3f} kg vs as built {cad.as_built_mass_kg:.3f} kg ({gap:+.1f} %; "
+                    f"tolerance ±{AGREEMENT_TOLERANCE * PERCENT:g} %)")
+    if source == CYCLE_RESOLVED_KIT_SOURCE:
+        lead: str = ("cycle-resolved kit (K-57)" if passed else
+                     f"sized and built disagree by {gap:+.1f} % — kit cycle (cycle-resolved, K-57: no kit state is "
+                     "self-consistent; the sizing breakdown is the model's)")
+        figures = f"{lead}: {figures}"
+    return GateResult("as_built_agreement", passed, f"structure: {source}; {figures}{_shell_note(cad)}")
+
+
+def _shell_note(cad: CADArtifacts) -> str:
+    """Why the as-built mass is not a kit's: the CAD built no kit, so it is the shell mass model's."""
+    if not (cad.kit_warning or "").startswith(NO_KIT_PREFIX):
+        return ""
+    return f"; the CAD built no kit ({cad.kit_warning.removeprefix(NO_KIT_PREFIX)}): its mass is the shell mass model's"
 
 
 def _prop_strike_note(cad: CADArtifacts) -> str:
