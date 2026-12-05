@@ -15,7 +15,7 @@ import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Final, Optional, TypeVar, Union
+from typing import Callable, Final, Optional, TypeVar, Union, overload
 
 from pydantic import BaseModel
 
@@ -326,6 +326,18 @@ def _run_fpv(req: FpvRequirements, outputs_root: Path, db_path: Path, with_aero_
     logger.info("[Tool] run_design %s -> %s (%s)", run_id, out_dir, stages)
     return _guarded(run_id, out_dir, stages,
                     lambda: _execute_fpv(req, run_id, out_dir, db_path, progress, assumptions))
+
+
+@overload
+def run_design(req: OperationalRequirements, outputs_root: Path = ..., db_path: Path = ...,
+               with_aero_cad: Optional[bool] = ..., progress: Progress = ..., with_sitl: Optional[bool] = ...,
+               settings: FabricationSettings = ..., assumptions: DesignAssumptions = ...) -> DesignRun: ...
+
+
+@overload
+def run_design(req: FpvRequirements, outputs_root: Path = ..., db_path: Path = ...,
+               with_aero_cad: Optional[bool] = ..., progress: Progress = ..., with_sitl: Optional[bool] = ...,
+               settings: FabricationSettings = ..., assumptions: DesignAssumptions = ...) -> FpvDesignRun: ...
 
 
 def run_design(req: Requirements, outputs_root: Path = DEFAULT_OUTPUTS_ROOT,

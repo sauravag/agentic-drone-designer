@@ -5,9 +5,11 @@ Every limit is reported with its basis ("sourced: <url> (<date>)" or "user-state
 modelled (frame stand-in, wiring, ESC efficiency basis, the thrust-table gate, unpublished draws).
 """
 
-from typing import Final, Literal, Optional
+import math
+from typing import Any, Final, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+from pydantic import (BaseModel, ConfigDict, Field, ModelWrapValidatorHandler, computed_field, field_validator,
+                      model_validator)
 
 from src.schemas.fpv_components import (FpvAntenna, FpvCamera, FpvEsc, FpvFlightController, FpvGoggles, FpvGps,
                                         FpvMotor, FpvPack, FpvPart, FpvPropeller, FpvReceiver, FpvVtx)
@@ -17,6 +19,8 @@ from src.schemas.fpv_requirements import FpvProfile
 # The mass breakdown's keys: motors and propellers are the four rotors' total; gps is 0 when none is fitted.
 MASS_KEYS: Final[tuple[str, ...]] = ("frame", "motors", "propellers", "esc", "pack", "flight_controller", "gps",
                                      "receiver", "camera", "vtx", "antenna", "payload")
+AIR_MASS_KEY: Final[str] = "air_mass_kg"  # FpvBOM's computed field, written to bom.json for readers
+AIR_MASS_REL_TOL: Final[float] = 1e-9  # a saved air mass must equal the recomputed one (JSON float round trip)
 
 
 class FpvSizingOutput(BaseModel):
@@ -90,6 +94,18 @@ class FpvBOM(BaseModel):
     frame: CommercialFrame  # the phase-1 mass stand-in: not bought, not priced
     goggles: Optional[FpvGoggles] = None  # ground kit: not in the air mass
     notes: tuple[str, ...] = ()
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _saved_air_mass(cls, data: Any, handler: ModelWrapValidatorHandler["FpvBOM"]) -> "FpvBOM":
+        """A saved bom.json carries the computed air mass: accept it only when it equals the recomputed value."""
+        if not isinstance(data, dict) or AIR_MASS_KEY not in data:
+            return handler(data)
+        saved = data[AIR_MASS_KEY]
+        bom = handler({k: v for k, v in data.items() if k != AIR_MASS_KEY})
+        if not isinstance(saved, (int, float)) or not math.isclose(saved, bom.air_mass_kg, rel_tol=AIR_MASS_REL_TOL):
+            raise ValueError(f"{AIR_MASS_KEY} {saved!r} does not match the parts' {bom.air_mass_kg!r} kg")
+        return bom
 
     @property
     def electronics(self) -> tuple[FpvPart, ...]:

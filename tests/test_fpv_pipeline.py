@@ -7,6 +7,7 @@ requirement (the scout flight time has no sourced default), not a figure."""
 
 import json
 import sqlite3
+import typing
 from contextlib import closing
 from pathlib import Path
 from typing import Any, Final
@@ -17,13 +18,17 @@ from pydantic import ValidationError
 from src import main, pipeline
 from src.pipeline import FPV_LATER_STEPS_NOTE, FpvDesignRun, PipelineError, run_design
 from src.schemas.avionics_catalog import PRICE_NOT_FOUND
+from src.schemas.payload_catalog import QUOTE_ONLY
 from src.schemas.fpv_catalog.motors import PROPULSION_GAPS
 from src.schemas.fpv_requirements import FPV_NOT_IN_AGENT, FpvRequirements
 from src.schemas.fpv_state import FpvBOM, FpvSizingOutput
+from src.tools.database import fpv_seed
 from src.tools.database.errors import ComponentNotFoundError
-from src.tools.fpv.bom import NOT_COUNTED, select_fpv_bom
+from src.tools.fpv import bom as bom_module
+from src.tools.fpv.bom import NOT_COUNTED, price_notes, select_fpv_bom
 from src.tools.fpv.limits import FpvSizingError
 from src.tools.fpv.sizing import CALIBRATED_PROPELLER_GAP, size_fpv
+from tests.fpv_fixtures import fixture_camera, fixture_esc, fixture_motor, fixture_pack
 
 SCOUT_MINUTES: Final[float] = 5.0  # FIXTURE requirement: below the lightest 7-in set's ~6.2 min
 FPV_RUN_FILES: Final[frozenset[str]] = frozenset({"requirements.json", "sizing.json", "bom.json",
@@ -116,11 +121,51 @@ def test_unpriced_parts_are_counted_not_invented(db_path: Path, sized: FpvSizing
     bom = select_fpv_bom(db_path, sized)
     parts = bom.parts_to_buy
     unpriced = [p for p in parts if p.reference_price_usd == PRICE_NOT_FOUND]
+    assert unpriced  # the Hobbywing motor and ESC have no price row: the check below must bite
     assert any(note.startswith(f"price list: {len(parts) - len(unpriced)} of {len(parts)} parts priced")
                for note in bom.notes)
     for part in unpriced:
         assert any(note.startswith(NOT_COUNTED) and part.name in note and "price" in note for note in bom.notes)
     assert bom.frame not in parts  # the frame is a mass stand-in, not bought
+
+
+def test_every_unpriced_marker_is_counted() -> None:
+    # Arrange: FIXTURE parts, one priced and one per marker (no price text, quote only, price not found)
+    parts = (fixture_motor(reference_price_usd="$1.00 (FIXTURE)"), fixture_esc(reference_price_usd=None),
+             fixture_pack(reference_price_usd=QUOTE_ONLY), fixture_camera(reference_price_usd=PRICE_NOT_FOUND))
+    # Act
+    notes = price_notes(parts)
+    # Assert
+    assert notes[0].startswith("price list: 1 of 4 parts priced")
+    assert notes[1:] == (f"{NOT_COUNTED}: FIXTURE 4in1 ESC price ({PRICE_NOT_FOUND})",
+                         f"{NOT_COUNTED}: FIXTURE 6S pack price ({QUOTE_ONLY})",
+                         f"{NOT_COUNTED}: FIXTURE camera price ({PRICE_NOT_FOUND})")
+
+
+def test_the_price_list_is_read_once_per_bom(db_path: Path, sized: FpvSizingOutput,
+                                             monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[int] = []
+    real = fpv_seed.catalogue_price_list
+
+    def _counted() -> object:
+        calls.append(1)
+        return real()
+
+    monkeypatch.setattr(fpv_seed, "catalogue_price_list", _counted)
+    monkeypatch.setattr(bom_module, "catalogue_price_list", _counted)
+    select_fpv_bom(db_path, sized)
+    assert len(calls) == 1
+
+
+def test_saved_bom_with_a_wrong_air_mass_is_refused(db_path: Path, sized: FpvSizingOutput) -> None:
+    dump = select_fpv_bom(db_path, sized).model_dump(mode="json")
+    with pytest.raises(ValidationError, match="air_mass_kg"):
+        FpvBOM.model_validate({**dump, "air_mass_kg": dump["air_mass_kg"] + 0.1})
+
+
+def test_run_design_keeps_a_precise_type_per_branch() -> None:
+    returns = {typing.get_type_hints(o)["return"] for o in typing.get_overloads(pipeline.run_design)}
+    assert returns == {pipeline.DesignRun, FpvDesignRun}
 
 
 # ---- the pipeline branch ----
@@ -138,10 +183,10 @@ def test_fpv_run_files_round_trip(fpv_run: FpvDesignRun) -> None:
     out = fpv_run.out_dir
     assert FpvRequirements.model_validate_json((out / "requirements.json").read_text()) == fpv_run.requirements
     assert FpvSizingOutput.model_validate_json((out / "sizing.json").read_text()) == fpv_run.sizing
-    bom = json.loads((out / "bom.json").read_text())
-    assert bom["air_mass_kg"] == pytest.approx(fpv_run.bom.air_mass_kg)
-    assert FpvBOM.model_validate({k: v for k, v in bom.items() if k != "air_mass_kg"}) == fpv_run.bom
-    assert any(note.startswith(NOT_COUNTED) for note in bom["notes"])
+    text = (out / "bom.json").read_text()
+    assert json.loads(text)["air_mass_kg"] == pytest.approx(fpv_run.bom.air_mass_kg)  # saved for readers
+    assert FpvBOM.model_validate_json(text) == fpv_run.bom  # and loads back as written
+    assert any(note.startswith(NOT_COUNTED) for note in fpv_run.bom.notes)
 
 
 @pytest.mark.parametrize("flags", [{"with_aero_cad": True}, {"with_sitl": True}])

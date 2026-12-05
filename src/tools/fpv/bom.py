@@ -18,9 +18,10 @@ from src.schemas.fpv_components import (FpvAntenna, FpvCamera, FpvEsc, FpvFlight
 from src.schemas.fpv_references import CommercialFrame
 from src.schemas.fpv_state import FpvBOM, FpvSizingOutput
 from src.schemas.payload_catalog import QUOTE_ONLY
+from src.tools.cost.price_list import PriceList, catalogue_price_list
 from src.tools.database.fpv_seed import load_fpv_part, load_fpv_parts
 
-__all__ = ["NOT_COUNTED", "NO_GOGGLES_NOTE", "lightest_goggles", "select_fpv_bom"]
+__all__ = ["NOT_COUNTED", "NO_GOGGLES_NOTE", "lightest_goggles", "price_notes", "select_fpv_bom"]
 
 NOT_COUNTED: Final[str] = "left out / not counted"  # the prefix of every line for an item the run does not count
 NO_GOGGLES_NOTE: Final[str] = "goggles: none in the catalogue database, so the ground kit is not listed"
@@ -33,22 +34,22 @@ UNPRICED_MARKERS: Final[frozenset[Optional[str]]] = frozenset({None, PRICE_NOT_F
 PartT = TypeVar("PartT", bound=BaseModel)
 
 
-def _loader(db_path: Path) -> Callable[[str, str, type[PartT]], PartT]:
-    """`load(table, name, model)`: one named part, typed as `model`."""
+def _loader(db_path: Path, prices: Optional[PriceList]) -> Callable[[str, str, type[PartT]], PartT]:
+    """`load(table, name, model)`: one named part, typed as `model`, priced from `prices`."""
     def load(table: str, name: str, model: type[PartT]) -> PartT:
-        return cast(PartT, load_fpv_part(db_path, table, name))
+        return cast(PartT, load_fpv_part(db_path, table, name, prices))
     return load
 
 
-def lightest_goggles(db_path: Path) -> Optional[FpvGoggles]:
+def lightest_goggles(db_path: Path, prices: Optional[PriceList]) -> Optional[FpvGoggles]:
     """The lightest goggles in the database (names break ties), or None when the table is empty."""
-    goggles = cast(list[FpvGoggles], load_fpv_parts(db_path, "fpv_goggles"))
+    goggles = cast(list[FpvGoggles], load_fpv_parts(db_path, "fpv_goggles", prices))
     return min(goggles, key=lambda g: (g.mass_kg, g.name), default=None)
 
 
-def _parts(db_path: Path, sizing: FpvSizingOutput) -> dict[str, Optional[BaseModel]]:
-    """Every sized part, by the FpvBOM field it fills."""
-    load = _loader(db_path)
+def _parts(db_path: Path, sizing: FpvSizingOutput, prices: Optional[PriceList]) -> dict[str, Optional[BaseModel]]:
+    """Every sized part, by the FpvBOM field it fills, priced from `prices`."""
+    load = _loader(db_path, prices)
     gps: Optional[FpvGps] = None if sizing.gps_name is None else load("fpv_gps_units", sizing.gps_name, FpvGps)
     return {
         "motor": load("fpv_motors", sizing.motor_name, FpvMotor),
@@ -62,11 +63,11 @@ def _parts(db_path: Path, sizing: FpvSizingOutput) -> dict[str, Optional[BaseMod
         "vtx": load("fpv_vtxs", sizing.vtx_name, FpvVtx),
         "antenna": load("fpv_antennas", sizing.antenna_name, FpvAntenna),
         "frame": load("fpv_frames", sizing.frame_stand_in_name, CommercialFrame),
-        "goggles": lightest_goggles(db_path),
+        "goggles": lightest_goggles(db_path, prices),
     }
 
 
-def _price_notes(parts: tuple[FpvPart, ...]) -> tuple[str, ...]:
+def price_notes(parts: tuple[FpvPart, ...]) -> tuple[str, ...]:
     """How many parts the price list prices, and a "not counted" line for each one it does not."""
     unpriced = [p for p in parts if p.reference_price_usd in UNPRICED_MARKERS]
     count: str = PRICE_COUNT_NOTE.format(priced=len(parts) - len(unpriced), total=len(parts))
@@ -79,11 +80,12 @@ def _notes(sizing: FpvSizingOutput, bom: FpvBOM) -> tuple[str, ...]:
     unpowered = (f"{NOT_COUNTED}: {name} power draw (unpublished; left out of hotel power, never estimated)"
                  for name in sizing.unpowered)
     return (FRAME_NOTE.format(name=bom.frame.name), goggles,
-            *(f"{NOT_COUNTED}: {item}" for item in sizing.left_out), *unpowered, *_price_notes(bom.parts_to_buy))
+            *(f"{NOT_COUNTED}: {item}" for item in sizing.left_out), *unpowered, *price_notes(bom.parts_to_buy))
 
 
 def select_fpv_bom(db_path: Path, sizing: FpvSizingOutput) -> FpvBOM:
     """The parts list for `sizing`: each part by name from the catalogue at `db_path` (ComponentNotFoundError for
-    an unknown name), the lightest goggles as ground kit, and the not-counted lines."""
-    bom = FpvBOM.model_validate(_parts(db_path, sizing))
+    an unknown name), the lightest goggles as ground kit, and the not-counted lines. The live price list is read
+    once for the whole parts list."""
+    bom = FpvBOM.model_validate(_parts(db_path, sizing, catalogue_price_list()))
     return bom.model_copy(update={"notes": _notes(sizing, bom)})

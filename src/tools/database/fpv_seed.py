@@ -14,6 +14,7 @@ Imports only schemas and leaf modules (no matcher, packs or seed_data), so seed_
 """
 
 import dataclasses
+import enum
 import functools
 import json
 import sqlite3
@@ -21,7 +22,7 @@ import typing
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final, Optional
+from typing import Any, Final, Optional, Union
 
 from pydantic import BaseModel
 
@@ -41,9 +42,9 @@ from src.tools.database.catalog_prices import priced_rows
 from src.tools.database.errors import ComponentNotFoundError
 from src.tools.database.sqlite_tables import rebuild_table, table_columns, unwrap_optional
 
-__all__ = ["CATALOG_KEY_FIELDS", "FPV_CATALOG_TABLES", "PRICED_FPV_TABLES", "FpvCatalog", "build_fpv_catalog",
-           "encode_row", "fpv_catalog", "fpv_rows", "load_fpv_part", "load_fpv_parts", "price_fpv_catalog",
-           "registered_fpv_catalog", "seed_fpv_tables"]
+__all__ = ["CATALOG_KEY_FIELDS", "FPV_CATALOG_TABLES", "LIVE_PRICES", "PRICED_FPV_TABLES", "FpvCatalog", "PriceSource",
+           "build_fpv_catalog", "encode_row", "fpv_catalog", "fpv_rows", "load_fpv_part", "load_fpv_parts",
+           "price_fpv_catalog", "registered_fpv_catalog", "seed_fpv_tables"]
 
 FPV_TABLE_PREFIX: Final[str] = "fpv_"
 FRAME_TABLE: Final[str] = "fpv_frames"
@@ -64,6 +65,15 @@ FPV_CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
 # The commercial frame is a phase-1 mass stand-in, not a part on the parts list: it carries no price.
 PRICED_FPV_TABLES: Final[tuple[str, ...]] = tuple(t for t in FPV_CATALOG_TABLES if t != FRAME_TABLE)
 NAME_KEY: Final[tuple[str, ...]] = ("name",)
+
+
+class _Live(enum.Enum):
+    PRICES = "live"
+
+
+# `prices` default of the loaders: read the live price list (an explicit None means "no price list": every marker).
+LIVE_PRICES: Final = _Live.PRICES
+PriceSource = Union[PriceList, None, _Live]
 JSON_ORIGINS: Final[frozenset[type]] = frozenset({tuple, list, dict, set, frozenset})
 
 
@@ -176,24 +186,26 @@ def _records(db_path: Path, table: str, name: Optional[str]) -> list[dict[str, A
         return [dict(r) for r in conn.execute(f"SELECT * FROM {table}{where} ORDER BY name", params).fetchall()]
 
 
-def _validated(table: str, records: list[dict[str, Any]]) -> list[BaseModel]:
-    """`records` validated again (never model_construct), their price text refreshed from the live price list as
-    `matcher.load_catalog` does."""
+def _validated(table: str, records: list[dict[str, Any]], prices: PriceSource) -> list[BaseModel]:
+    """`records` validated again (never model_construct), their price text refreshed from `prices` (the live price
+    list by default) as `matcher.load_catalog` does."""
     model = FPV_CATALOG_TABLES[table]
     parts = [model.model_validate(_decode_record(model, record)) for record in records]
-    return priced_rows(table, parts, catalogue_price_list(), PRICED_FPV_TABLES)
+    price_list = catalogue_price_list() if prices is LIVE_PRICES else prices
+    return priced_rows(table, parts, price_list, PRICED_FPV_TABLES)
 
 
-def load_fpv_part(db_path: Path, table: str, name: str) -> BaseModel:
+def load_fpv_part(db_path: Path, table: str, name: str, prices: PriceSource = LIVE_PRICES) -> BaseModel:
     """The part called `name` in an `fpv_*` table, validated again, its price text refreshed from the live price list
-    as `matcher.load_catalog` does; ComponentNotFoundError when it is absent."""
+    (or `prices`, read once by a caller loading many parts) as `matcher.load_catalog` does; ComponentNotFoundError
+    when it is absent."""
     records = _records(db_path, table, name)
     if not records:
         raise ComponentNotFoundError(f"No part in {table} named {name!r}")
-    (priced,) = _validated(table, records)
+    (priced,) = _validated(table, records, prices)
     return priced
 
 
-def load_fpv_parts(db_path: Path, table: str) -> list[BaseModel]:
+def load_fpv_parts(db_path: Path, table: str, prices: PriceSource = LIVE_PRICES) -> list[BaseModel]:
     """Every part in an `fpv_*` table, by name, loaded as `load_fpv_part` loads one (an empty table gives [])."""
-    return _validated(table, _records(db_path, table, None))
+    return _validated(table, _records(db_path, table, None), prices)
