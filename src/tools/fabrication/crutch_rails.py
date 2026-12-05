@@ -19,9 +19,11 @@ import build123d as bd
 
 from src.tools.fabrication.kit import Box2
 from src.tools.fabrication.limit_text import limit_texts
+from src.tools.fabrication.rib_outline import common, shape_area
 from src.tools.fabrication.tubes import KitUnavailable
 
 SPAN_REACH_M: Final[float] = 10.0  # probe lines (and rail trims) run this far either side of any part
+SLOT_FILL_TOL_M2: Final[float] = 1e-10  # a tab covering its slot to this area fills it (the kit's area epsilon)
 RAIL_TOL_M: Final[float] = 1e-7  # float tolerance on rail widths and trim lengths (well under a laser's kerf)
 Outline = Sequence[tuple[float, float]]  # (x, half-width) vertices of the crutch's upper edge, fore to aft
 
@@ -144,8 +146,17 @@ def check_rails(face: bd.Face, openings: Sequence[tuple[str, Box2]], least_m: fl
                 filled: Sequence[bd.Face] = ()) -> None:
     """R28 on the finished crutch: every stretch beside each opening is at least `least_m` wide along its whole
     length. A slot in `filled` is closed by the former tab glued into it, which restores the section (ruling K-53), so
-    it does not count; an open slot does."""
+    it does not count; an open slot does. Each filled slot counts only inside the crutch's outline."""
+    outline = bd.Face(face.outer_wire())
+    filled = [piece for slot in filled for piece in slot.intersect(outline).faces()] if filled else []
     for name, box in openings:
         narrowest = narrowest_rail_m(face, box, filled)
         if narrowest is not None and narrowest < least_m - RAIL_TOL_M:
             raise rail_refusal(name, narrowest, least_m)
+
+
+def tab_filled(slots: Sequence[bd.Face], tabs: Sequence[bd.Face]) -> list[bd.Face]:
+    """K-53: the slots a former tab really fills (it covers the whole slot, to SLOT_FILL_TOL_M2): the glued tab
+    restores the crutch's section there; a slot no tab fills stays an open gap."""
+    return [slot for slot in slots
+            if any(shape_area(common(slot, tab)) >= slot.area - SLOT_FILL_TOL_M2 for tab in tabs)]

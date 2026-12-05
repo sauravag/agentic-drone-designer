@@ -49,7 +49,7 @@ from src.tools.aero_cad.layout import (
     fuselage_radius_at,
 )
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION, STATION_EPS
-from src.tools.fabrication.crutch_rails import check_rails, plan_rails
+from src.tools.fabrication.crutch_rails import check_rails, plan_rails, tab_filled
 from src.tools.fabrication.kit import Box2, KitPart, Vec3
 from src.tools.fabrication.rib_outline import (
     Hole,
@@ -725,6 +725,17 @@ def _crutch_slots(frame: _Frame) -> list[Cut]:
     return slots
 
 
+def _tab_footprints(frame: _Frame) -> list[bd.Face]:
+    """Where each half-former's tabs stand in the crutch plane (aircraft x, y): the tab's y span over the former's
+    thickness at its station."""
+    feet = []
+    for x in frame.former_stations:
+        for tab in _tabs(frame.tab_radius(x), UP, frame.crutch_t_m / 2.0):
+            box = tab.bounding_box()  # former local: X is aircraft y
+            feet.append(rect_face(x, box.min.X, x + frame.former_t_m, box.max.X))
+    return feet
+
+
 def _crutch_body(frame: _Frame, outline: bd.Face, openings: Sequence[Cut]) -> bd.Face:
     """The crutch after its component openings. A component spanning the whole width near the nose (a chin
     payload) leaves only scraps ahead of it; those are dropped, so the crutch then starts behind it."""
@@ -748,10 +759,9 @@ def _crutch(frame: _Frame) -> KitPart:
     result = body.cut(*(face for _, face in slots))
     for name, face in slots:
         _assert_web(result, face, [face], None, f"C-1: the slot for {name} leaves less than {WEB_TEXT} of crutch")
-    # K-53: R28 on the finished crutch; every slot carries its former's glued tab (formers keep their tabs clear of
-    # every opening), so the slots are closed for the rail minimum
+    # K-53: R28 on the finished crutch, each slot a former tab really fills counted as closed (the tab is glued in)
     check_rails(single_face(result, "C-1"), [(name, plan.opening) for name, plan in plans], least,
-                filled=[face for _, face in slots])
+                filled=tab_filled([face for _, face in slots], _tab_footprints(frame)))
     x0 = frame.crutch_x[0]
     face = single_face(result, "C-1").moved(bd.Location((-x0, 0.0, 0.0)))
     boxes = [plan.opening for _, plan in plans]

@@ -14,6 +14,7 @@ from src.tools.aero_cad.cad_packer import _structure_boxes
 from src.tools.aero_cad.layout import fuselage_radius_at
 from src.tools.fabrication.build_kit import kit_spar_plan, kit_spar_torsion, stiffened_spar_plan
 from src.tools.aero_cad import cad_packer
+from src.tools.fabrication import fuselage_parts as fuselage_parts_module
 from src.tools.fabrication.fuselage_parts import former_stations, fuselage_parts, socket_axis_m, wing_box_floor_m
 from src.tools.fabrication.wing_box_bosses import (
     PIN_BOSS_LABELS,
@@ -276,6 +277,30 @@ def test_crutch_rail_below_minimum_is_unavailable(g1_kit_inputs):
         fuselage_parts(layout, spar, (narrow,), settings, loads=NO_PLATE_LOADS)
     wide = _with_rail(probe, layout, settings, settings.crutch_rail_min_m + 0.004)
     assert any(p.label == "C-1" for p in fuselage_parts(layout, spar, (wide,), settings, loads=NO_PLATE_LOADS))
+
+
+STRAY_SLOT_STRIP_M = 0.003  # a stray slot this far outside the battery opening, in its 12 mm rail
+
+
+def _stray_slot(probe: PlacedComponent) -> tuple[str, bd.Face]:
+    """A 3 mm x 6 mm slot in the battery's +y crutch rail, 3 mm outside its opening (crutch frame: aircraft x, y)."""
+    edge = probe.center_m[1] + (probe.size_m[1] + COMPONENT_GAP_M) / 2.0 + STRAY_SLOT_STRIP_M
+    return ("F-99", rect_face(probe.center_m[0] - 0.0015, edge, probe.center_m[0] + 0.0015, edge + 0.006))
+
+
+def test_a_crutch_slot_with_no_tab_counts_against_the_rail(g1_kit_inputs, monkeypatch):
+    """Ruling K-53 (re-review): a slot counts as filled only where a former tab really covers it; a slot with no tab
+    leaves its 3 mm strip, under the 8 mm rail minimum."""
+    layout, _, spar, settings = g1_kit_inputs
+    probe = _with_rail(_between_formers(layout, spar, settings), layout, settings, settings.crutch_rail_min_m + 0.004)
+    slot = _stray_slot(probe)
+    real_slots = fuselage_parts_module._crutch_slots
+    monkeypatch.setattr(fuselage_parts_module, "_crutch_slots", lambda frame: [*real_slots(frame), slot])
+    with pytest.raises(KitUnavailable, match=r"side rail beside the battery is 3\.0 mm wide"):
+        fuselage_parts(layout, spar, (probe,), settings, loads=NO_PLATE_LOADS)
+    real_tabs = fuselage_parts_module._tab_footprints
+    monkeypatch.setattr(fuselage_parts_module, "_tab_footprints", lambda frame: [*real_tabs(frame), slot[1]])
+    assert any(p.label == "C-1" for p in fuselage_parts(layout, spar, (probe,), settings, loads=NO_PLATE_LOADS))
 
 
 def test_pod_sizing_checks_the_crutch_rails(g1_kit_inputs):
