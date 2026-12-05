@@ -12,20 +12,13 @@ from tests.reference_designs import FPV7_SCOUT, FPV_CASES, FPV_REFERENCE_BASIS
 
 STORED_FPV = sorted(FPV_GOLDEN_DIR.glob("*/*.json"))
 FIVE_INCH_SIZE_IN = 5
-USER_STATED_FIELD = "flight_time_min"
-
-
-@pytest.fixture(scope="module")
-def snapshots() -> dict[str, dict[str, str]]:
-    return {}  # case -> snapshot, filled lazily so each case is computed once
+BASIS_PREFIXES = ("sourced: https://", "user-stated", "reference-design input chosen by the controller")
+FLIGHT_TIME_FIELD = "flight_time_min"
 
 
 @pytest.mark.parametrize("path", STORED_FPV, ids=[f"{p.parent.name}-{p.stem}" for p in STORED_FPV])
-def test_fpv_reference_outputs_unchanged(path, snapshots):
-    case = path.parent.name
-    if case not in snapshots:
-        snapshots[case] = fpv_snapshot(case)
-    assert snapshots[case][path.stem] == path.read_text()
+def test_fpv_reference_outputs_unchanged(path):
+    assert fpv_snapshot(path.parent.name)[path.stem] == path.read_text()
 
 
 def test_every_fpv_snapshot_is_stored():
@@ -47,12 +40,14 @@ def test_fpv7_scout_meets_its_goals():
 def test_reference_basis_is_sourced_or_user_stated():
     for fields in FPV_REFERENCE_BASIS.values():
         for basis in fields.values():
-            assert basis.startswith(("sourced: https://", "user-stated"))
+            assert basis.startswith(BASIS_PREFIXES)
 
 
-def test_scout_flight_time_is_labelled_user_stated_and_set_on_the_requirement():
+def test_scout_flight_time_is_labelled_a_controller_chosen_input():
     assert FPV7_SCOUT.flight_time_min is not None
-    assert FPV_REFERENCE_BASIS["fpv7_scout"][USER_STATED_FIELD].startswith("user-stated")
+    assert FPV_REFERENCE_BASIS["fpv7_scout"][FLIGHT_TIME_FIELD].startswith(
+        "reference-design input chosen by the controller")
+    assert "not a user decision" in FPV_REFERENCE_BASIS["fpv7_scout"][FLIGHT_TIME_FIELD]
     assert FPV_REFERENCE_BASIS["fpv7_scout"]["thrust_to_weight_min"].startswith("sourced: https://")
     assert FPV7_SCOUT.thrust_to_weight_min is None  # the sourced default (3.0) applies
 

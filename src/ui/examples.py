@@ -62,7 +62,8 @@ EXAMPLE_MISSIONS: Final[dict[str, OperationalRequirements]] = {
 }
 
 # The step-1 FPV reference (ruling FR-28: 7 in only; a 5-inch freestyle has no calibrated propeller). The scout's
-# flight time has no sourced default, so 5.0 min is USER-STATED (tests/reference_designs.py FPV_REFERENCE_BASIS);
+# flight time has no sourced default, so 5.0 min is a reference-design input chosen by the controller, not a user
+# decision (tests/reference_designs.py FPV_REFERENCE_BASIS);
 # the thrust-to-weight minimum is the sourced scout default (3.0).
 FPV_SCOUT_FLIGHT_TIME_MIN: Final[float] = 5.0
 FPV7_SCOUT: Final = FpvRequirements(

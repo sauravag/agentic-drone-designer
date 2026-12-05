@@ -11,6 +11,7 @@ lighter G1 that still builds a tractor kit) keeps the kit geometry itself under 
 """
 
 import dataclasses
+import functools
 import hashlib
 import json
 import tempfile
@@ -23,11 +24,11 @@ from src.tools.aero_cad import components
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
 from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import seed_database
-from src.tools.fpv.bom import select_fpv_bom
-from src.tools.fpv.sizing import size_fpv
 from src.tools.flight_control.flight_model import build_flight_model
 from src.tools.flight_control.jsbsim_exporter import export_jsbsim
 from src.tools.flight_control.param_generator import generate_params
+from src.tools.fpv.bom import select_fpv_bom
+from src.tools.fpv.sizing import size_fpv
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from tests.reference_designs import CASES, FPV_CASES, KIT_DESIGN_DIR, KIT_VARIANTS
 
@@ -238,6 +239,7 @@ def _without_price_notes(bom: dict[str, Any]) -> dict[str, Any]:
     return {**bom, "notes": [n for n in bom.get("notes", []) if not _is_price_note(n)]}
 
 
+@functools.cache
 def fpv_snapshot(case: str) -> dict[str, str]:
     """Canonical text of the FPV `case`'s sizing and parts list, display-only keys (prices) stripped."""
     from src.pipeline import ensure_catalog  # lazy: pulls in the whole pipeline
