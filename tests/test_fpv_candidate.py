@@ -16,9 +16,9 @@ from src.tools.database.fpv_seed import FpvCatalog, registered_fpv_catalog
 from src.tools.fpv import candidate
 from src.tools.fpv.calibration import calibrated_drive, stored_calibration
 from src.tools.fpv.candidate import (RULE_AIR, RULE_CALIBRATION, RULE_CELLS, RULE_HOVER, RULE_HUB, RULE_MOTOR_CURRENT,
-                                     WIRING_LEFT_OUT, RULE_NO_ELECTRONICS, RULE_PACK_C, RULE_STACK, RULE_TABLE, RULE_TIP_MACH,
-                                     FpvElectronics, FpvEvaluation, FpvParts, FpvRejection, evaluate_drive,
-                                     hotel_power_w, lightest_electronics, lightest_stack)
+                                     RULE_NO_ELECTRONICS, RULE_PACK_C, RULE_STACK, RULE_TABLE, RULE_TIP_MACH,
+                                     WIRING_LEFT_OUT, FpvElectronics, FpvEvaluation, FpvParts, FpvRejection,
+                                     evaluate_drive, hotel_power_w, lightest_electronics, lightest_stack)
 from src.tools.fpv.drive import SEA_LEVEL_SITE, drive_thrust_n, fpv_site
 from src.units import G0, WH_TO_J
 from tests.fpv_fixtures import (fixture_antenna, fixture_camera, fixture_catalog, fixture_esc,
@@ -218,9 +218,9 @@ def test_full_throttle_pack_current_is_the_true_battery_current() -> None:
     assert ev.full_throttle_current_a == ev.full_throttle.current_a < MOTOR.max_current_a
 
 
-def test_hover_pack_current_is_the_true_battery_current_on_the_nominal_pack() -> None:
-    ev = _evaluation()
-    expected = (ROTORS * ev.hover.electrical_power_w + ev.hotel_power_w) / PACK.nominal_voltage_v
+def test_hover_pack_current_is_the_true_battery_current_over_the_sagged_pack_voltage() -> None:
+    ev = _evaluation()  # FR-32: the end-of-flight sagged voltage is the worst case for a sustained point
+    expected = (ROTORS * ev.hover.electrical_power_w + ev.hotel_power_w) / PACK.sagged_voltage_v
     assert ev.hover_pack_current_a == pytest.approx(expected, rel=1e-12)
 
 
@@ -315,6 +315,8 @@ def test_the_gate_runs_once_per_propeller_and_calibration(monkeypatch: pytest.Mo
     candidate.clear_gate_cache()
     _evaluate(), _evaluate(pack=HEAVY_PACK)
     assert calls == [PROP.name]
+    _evaluate(catalog=dataclasses.replace(CATALOG))  # an equal but distinct catalogue is gated afresh, never served
+    assert calls == [PROP.name, PROP.name]
     candidate.clear_gate_cache()
 
 

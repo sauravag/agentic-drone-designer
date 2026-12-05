@@ -19,8 +19,8 @@ calibration) run before the air rule so that a refusal names the real cause firs
 8. MTOW = the set's air mass + the payload;
 9. hover at W/4 on the nominal pack, also reachable on the sagged pack (RULE_HOVER), with hover tip Mach within
    PROP_TIP_MACH_MAX (RULE_TIP_MACH);
-10. the true hover pack current, (4 x hover bus power + hotel power) / nominal pack voltage (the voltage hover is solved
-    on), is within the continuous limit (RULE_PACK_C: hover is sustained);
+10. the true hover pack current, (4 x hover bus power + hotel power) / SAGGED pack voltage (the end-of-flight worst
+    case, ruling FR-32), is within the continuous limit (RULE_PACK_C: hover is sustained);
 11. T/W = 4 x full-throttle thrust on the SAGGED pack / (MTOW x G0); that point off the table is RULE_TABLE;
 12. flight time = usable energy (after the reserve) / (4 x hover bus power + hotel power).
 
@@ -29,6 +29,7 @@ leads (`FpvEvaluation.left_out`), and the draw of any part whose maker publishes
 """
 
 import functools
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Final, Optional, Sequence, TypeVar, Union
 
@@ -145,7 +146,7 @@ class FpvEvaluation:
     pack_current_a: float  # true battery current at full throttle, charged pack (FR-30)
     pack_current_limit_a: float  # the limit it was checked against
     pack_current_basis: str  # which limit: the burst rating with its duration, or continuous
-    hover_pack_current_a: float  # true battery current in hover, nominal pack (checked against continuous)
+    hover_pack_current_a: float  # true battery current in hover over the sagged pack voltage (FR-32)
     hotel_power_w: float  # published draws + payload power
     unpowered: tuple[str, ...]  # parts whose draw is unpublished: left out of hotel power, never estimated
     left_out: tuple[str, ...]  # other items not modelled (wiring; motor mass basis), reported never estimated
@@ -210,15 +211,42 @@ def hotel_power_w(fc: FpvFlightController, electronics: FpvElectronics,
     return published + payload_power_w, tuple(name for name, w in draws if w is None)
 
 
-@functools.lru_cache(maxsize=GATE_CACHE_SIZE)
+@dataclass(frozen=True)
+class _GateEntry:
+    """A cached gate with strong references to the catalogue and calibration it was computed on: while the entry is
+    held their ids cannot be reused by another object, and both are immutable, so a hit can never be stale."""
+
+    catalog: FpvCatalog
+    calibration: Calibration
+    gate: PropGate
+
+
+# Keyed on object identity (no hashing of the whole catalogue per call); bounded, least recently used dropped first.
+_GATE_CACHE: "OrderedDict[tuple[str, int, int], _GateEntry]" = OrderedDict()
+
+
 def _cached_gate(propeller_name: str, catalog: FpvCatalog, calibration: Calibration) -> PropGate:
-    """The propeller's gate, computed once per (propeller, catalogue, calibration): all three are immutable (M-8)."""
-    return prop_gate(propeller_name, catalog, calibration)
+    """The propeller's gate, computed once per (propeller, catalogue object, calibration object) (review M-8)."""
+    key: tuple[str, int, int] = (propeller_name, id(catalog), id(calibration))
+    entry: Optional[_GateEntry] = _GATE_CACHE.get(key)
+    if entry is not None and entry.catalog is catalog and entry.calibration is calibration:
+        _GATE_CACHE.move_to_end(key)
+        return entry.gate
+    gate: PropGate = prop_gate(propeller_name, catalog, calibration)
+    _GATE_CACHE[key] = _GateEntry(catalog, calibration, gate)
+    while len(_GATE_CACHE) > GATE_CACHE_SIZE:
+        _GATE_CACHE.popitem(last=False)
+    return gate
+
+
+# The stored calibration, built once: the gate cache keys on the calibration object, and `stored_calibration()` builds
+# a new (equal) object on every call.
+_default_calibration = functools.cache(stored_calibration)
 
 
 def clear_gate_cache() -> None:
     """Forget every cached gate (tests that swap `prop_gate`)."""
-    _cached_gate.cache_clear()
+    _GATE_CACHE.clear()
 
 
 def _pairing_rejection(motor: FpvMotor, propeller: FpvPropeller, pack: FpvPack, catalog: FpvCatalog,
@@ -334,7 +362,7 @@ def _performance(parts: FpvParts, drives: _Drives, full: OperatingPoint, hotel: 
     hover = _hover(drives, mtow_kg * G0, site)
     if isinstance(hover, FpvRejection):
         return hover
-    hover_pack_a: float = _battery_current_a(hover.electrical_power_w, hotel.power_w, pack.nominal_voltage_v)
+    hover_pack_a: float = _battery_current_a(hover.electrical_power_w, hotel.power_w, pack.sagged_voltage_v)
     if hover_pack_a > pack.max_continuous_a:
         return FpvRejection(RULE_PACK_C, f"{pack.name}: {hover_pack_a:.1f} A in hover is above its "
                                          f"{pack.max_continuous_a:.1f} A continuous rating")
@@ -370,7 +398,7 @@ def evaluate_drive(motor: FpvMotor, propeller: FpvPropeller, pack: FpvPack, fram
                    calibration: Optional[Calibration] = None) -> Union[FpvEvaluation, FpvRejection]:
     """The set's performance at its own MTOW, or the first rule it fails (module docstring). `calibration` defaults
     to the stored fit; its gate decides whether the propeller is offered and its final set drives the model."""
-    calibration = stored_calibration() if calibration is None else calibration
+    calibration = _default_calibration() if calibration is None else calibration
     rejection: Optional[FpvRejection] = _pairing_rejection(motor, propeller, pack, catalog, calibration)
     if rejection is not None:
         return rejection
