@@ -25,6 +25,10 @@ MIN_THRUST_TO_WEIGHT: Final[float] = 1.0  # a quad must out-thrust its weight to
 
 SCOUT_NEEDS_GPS: Final[str] = "a scout needs GPS to return home on radio loss"
 WEIGHT_CAP_IS_FREESTYLE: Final[str] = "weight_cap_kg is a freestyle limit"
+# The CLI `--spec` and the design agent take FPV from step 4 (spec section 8); until then they refuse it with this.
+FPV_NOT_IN_AGENT: Final[str] = ("FPV quad designs are not in the design agent or the CLI yet (step 4: cost, report, "
+                                "UI and agent). Step 1 runs them through the design pipeline only "
+                                "(src.pipeline.run_design), to a sizing and a parts list.")
 
 
 class FpvRequirements(BaseModel):

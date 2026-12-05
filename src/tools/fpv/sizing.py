@@ -281,7 +281,8 @@ def _output(req: FpvRequirements, catalog: FpvCatalog, size_in: int, best: _Size
         weight_cap_kg=None if cap is None else cap.value, weight_cap_basis=None if cap is None else cap.basis,
         hover_throttle=ev.hover_throttle, hover_power_w=ROTORS * ev.hover.electrical_power_w,
         hotel_power_w=ev.hotel_power_w, full_throttle_current_a=ev.full_throttle_current_a,
-        pack_current_a=ev.pack_current_a, **_part_names(ev), notes=_notes(req, catalog, size_in, ev, skipped))
+        pack_current_a=ev.pack_current_a, **_part_names(ev), unpowered=ev.unpowered, left_out=ev.left_out,
+        notes=_notes(req, catalog, size_in, ev, skipped))
 
 
 def size_fpv(req: FpvRequirements, assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS,

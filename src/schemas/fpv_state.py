@@ -1,4 +1,5 @@
-"""FPV sizing output (plan Task 11): a parallel type to SizingOutput (spec section 10.2), which is not loosened.
+"""FPV sizing output (plan Task 11) and parts list (plan Task 12): parallel types to SizingOutput and SelectedBOM
+(spec section 10.2), which are not loosened. Both carry the `airframe_topology="fpv_quad"` record discriminator.
 
 Every limit is reported with its basis ("sourced: <url> (<date>)" or "user-stated"); the notes state what is not
 modelled (frame stand-in, wiring, ESC efficiency basis, the thrust-table gate, unpublished draws).
@@ -6,8 +7,11 @@ modelled (frame stand-in, wiring, ESC efficiency basis, the thrust-table gate, u
 
 from typing import Final, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
+from src.schemas.fpv_components import (FpvAntenna, FpvCamera, FpvEsc, FpvFlightController, FpvGoggles, FpvGps,
+                                        FpvMotor, FpvPack, FpvPart, FpvPropeller, FpvReceiver, FpvVtx)
+from src.schemas.fpv_references import CommercialFrame
 from src.schemas.fpv_requirements import FpvProfile
 
 # The mass breakdown's keys: motors and propellers are the four rotors' total; gps is 0 when none is fitted.
@@ -54,6 +58,8 @@ class FpvSizingOutput(BaseModel):
     antenna_name: str
     frame_stand_in_name: str
 
+    unpowered: tuple[str, ...] = ()  # parts whose draw is unpublished: left out of hotel power, never estimated
+    left_out: tuple[str, ...] = ()  # other items not modelled (wiring; motor mass basis), never estimated
     notes: tuple[str, ...] = ()
 
     @field_validator("mass_breakdown")
@@ -62,3 +68,47 @@ class FpvSizingOutput(BaseModel):
         if set(value) != set(MASS_KEYS):
             raise ValueError(f"mass_breakdown keys must be {MASS_KEYS}, got {tuple(value)}")
         return value
+
+
+class FpvBOM(BaseModel):
+    """The FPV quad's parts list: the sized parts taken by name from the catalogue, plus the ground kit."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    airframe_topology: Literal["fpv_quad"] = "fpv_quad"
+    motor: FpvMotor
+    motor_count: Literal[4] = 4  # one motor and one propeller per rotor
+    propeller: FpvPropeller
+    esc: FpvEsc  # a single 4-in-1
+    pack: FpvPack
+    flight_controller: FpvFlightController
+    gps: Optional[FpvGps] = None
+    receiver: FpvReceiver
+    camera: FpvCamera
+    vtx: FpvVtx
+    antenna: FpvAntenna
+    frame: CommercialFrame  # the phase-1 mass stand-in: not bought, not priced
+    goggles: Optional[FpvGoggles] = None  # ground kit: not in the air mass
+    notes: tuple[str, ...] = ()
+
+    @property
+    def electronics(self) -> tuple[FpvPart, ...]:
+        """The flight controller, the GPS when fitted, the receiver, camera, VTX and antenna."""
+        fitted: tuple[Optional[FpvPart], ...] = (self.flight_controller, self.gps, self.receiver, self.camera,
+                                                 self.vtx, self.antenna)
+        return tuple(p for p in fitted if p is not None)
+
+    @property
+    def parts_to_buy(self) -> tuple[FpvPart, ...]:
+        """Every part to buy, once each (the frame stand-in is not bought; the goggles are, as ground kit)."""
+        ground: tuple[FpvPart, ...] = () if self.goggles is None else (self.goggles,)
+        return (self.motor, self.propeller, self.esc, self.pack) + self.electronics + ground
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def air_mass_kg(self) -> float:
+        """What flies, payload aside: frame + rotors x (motor + propeller) + ESC + pack + electronics (wiring not
+        modelled); the goggles stay on the ground."""
+        rotors: float = self.motor_count * (self.motor.mass_kg + self.propeller.mass_kg)
+        return (self.frame.mass_kg + rotors + self.esc.mass_kg + self.pack.mass_kg
+                + sum(p.mass_kg for p in self.electronics))

@@ -28,6 +28,7 @@ from src.agent.providers import LLMConfigError, make_llm
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.changes import ChangeSet
 from src.schemas.fabrication import FabricationSettings
+from src.schemas.fpv_requirements import FPV_NOT_IN_AGENT, FPV_QUAD
 from src.schemas.state import DesignState
 from src.schemas.requirements import OperationalRequirements
 from src.tools.database.seed_data import DEFAULT_DB_PATH
@@ -66,6 +67,8 @@ def _load_spec(path: Path) -> tuple[OperationalRequirements, DesignAssumptions]:
     data = json.loads(path.read_text())
     if not isinstance(data, dict):
         raise ValueError(f"{path}: the spec must be a JSON object")
+    if data.get("airframe_topology") == FPV_QUAD:  # the record discriminator (load_requirements)
+        raise ValueError(f"{path}: {FPV_NOT_IN_AGENT}")
     assumptions = DesignAssumptions.model_validate(data.pop("assumptions", {}))
     return OperationalRequirements.model_validate(data), assumptions
 

@@ -42,8 +42,8 @@ from src.tools.database.errors import ComponentNotFoundError
 from src.tools.database.sqlite_tables import rebuild_table, table_columns, unwrap_optional
 
 __all__ = ["CATALOG_KEY_FIELDS", "FPV_CATALOG_TABLES", "PRICED_FPV_TABLES", "FpvCatalog", "build_fpv_catalog",
-           "encode_row", "fpv_catalog", "fpv_rows", "load_fpv_part", "price_fpv_catalog", "registered_fpv_catalog",
-           "seed_fpv_tables"]
+           "encode_row", "fpv_catalog", "fpv_rows", "load_fpv_part", "load_fpv_parts", "price_fpv_catalog",
+           "registered_fpv_catalog", "seed_fpv_tables"]
 
 FPV_TABLE_PREFIX: Final[str] = "fpv_"
 FRAME_TABLE: Final[str] = "fpv_frames"
@@ -164,19 +164,36 @@ def seed_fpv_tables(conn: sqlite3.Connection, catalog: FpvCatalog) -> None:
         rebuild_table(conn, table, model, getattr(catalog, _attribute(table)), encode=encode_row, unique=NAME_KEY)
 
 
-def load_fpv_part(db_path: Path, table: str, name: str) -> BaseModel:
-    """The part called `name` in an `fpv_*` table, validated again, its price text refreshed from the live price list
-    as `matcher.load_catalog` does; ComponentNotFoundError when it is absent."""
+def _records(db_path: Path, table: str, name: Optional[str]) -> list[dict[str, Any]]:
+    """The raw rows of an `fpv_*` table (only the one called `name`, when given), read-only."""
     _attribute(table)  # refuses a table that is not an FPV table before it reaches the SQL
-    model = FPV_CATALOG_TABLES[table]
     if not db_path.is_file():
         raise FileNotFoundError(f"COTS catalog not found at {db_path}; run `python -m src.tools.database.seed_data`")
+    where, params = ("", ()) if name is None else (" WHERE name = ?", (name,))
     # mode=ro stops sqlite from creating an empty database on a bad path.
     with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)) as conn:
         conn.row_factory = sqlite3.Row
-        record = conn.execute(f"SELECT * FROM {table} WHERE name = ?", (name,)).fetchone()
-    if record is None:
+        return [dict(r) for r in conn.execute(f"SELECT * FROM {table}{where} ORDER BY name", params).fetchall()]
+
+
+def _validated(table: str, records: list[dict[str, Any]]) -> list[BaseModel]:
+    """`records` validated again (never model_construct), their price text refreshed from the live price list as
+    `matcher.load_catalog` does."""
+    model = FPV_CATALOG_TABLES[table]
+    parts = [model.model_validate(_decode_record(model, record)) for record in records]
+    return priced_rows(table, parts, catalogue_price_list(), PRICED_FPV_TABLES)
+
+
+def load_fpv_part(db_path: Path, table: str, name: str) -> BaseModel:
+    """The part called `name` in an `fpv_*` table, validated again, its price text refreshed from the live price list
+    as `matcher.load_catalog` does; ComponentNotFoundError when it is absent."""
+    records = _records(db_path, table, name)
+    if not records:
         raise ComponentNotFoundError(f"No part in {table} named {name!r}")
-    part = model.model_validate(_decode_record(model, dict(record)))
-    (priced,) = priced_rows(table, [part], catalogue_price_list(), PRICED_FPV_TABLES)
+    (priced,) = _validated(table, records)
     return priced
+
+
+def load_fpv_parts(db_path: Path, table: str) -> list[BaseModel]:
+    """Every part in an `fpv_*` table, by name, loaded as `load_fpv_part` loads one (an empty table gives [])."""
+    return _validated(table, _records(db_path, table, None))
