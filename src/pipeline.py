@@ -14,7 +14,7 @@ import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Final, Mapping, Optional
+from typing import Callable, Final, Mapping, Optional, Sequence
 
 from pydantic import BaseModel
 
@@ -25,7 +25,7 @@ from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.requirements import CUSTOM_PAYLOAD, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, SizingOutput
 from src.tools.aero_cad.cad_packer import CADPackingError
-from src.tools.as_built.closure import (CAD_KEPT_FLAG, CYCLE_SKIP_FLAG, MAX_CAD_RERUNS, CadRerunKitRefused, ClosedDesign,
+from src.tools.as_built.closure import (CAD_FAILED_FLAG, CAD_KEPT_FLAG, CYCLE_SKIP_FLAG, MAX_CAD_RERUNS, CadRerunKitRefused, ClosedDesign,
                                        cad_moved, rerun_skipped, size_as_built, size_from_cad)
 from src.tools.cost.snapshot import price_run
 from src.tools.fabrication.kit import FOLDING_PROP_NOTE
@@ -62,6 +62,7 @@ Progress = Callable[[str], None]
 Resize = Callable[[Mapping[str, float], tuple[float, float]], ClosedDesign]
 AeroCad = tuple[ClosedDesign, Optional[AeroStabilityOutput], Optional[CADArtifacts]]
 FIRST_CAD_SUFFIX: Final[str] = ".first-cad"  # the run folder's copy while a CAD re-run might be discarded (K-60)
+DISCARDED_CAD_SUFFIX: Final[str] = ".discarded-cad"  # the re-run's folder while the first CAD's is swapped back in
 
 
 class PipelineError(RuntimeError):
@@ -139,9 +140,11 @@ def _ld_notes(sizing: SizingOutput, aero: AeroStabilityOutput) -> list[str]:
 
 
 def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
-                    cad: Optional[CADArtifacts], fcs: Optional[FCSArtifacts] = None) -> tuple[str, ...]:
-    """Cross-checks between sizing, VSPAERO, the as-built CAD and SITL that the critic (M5) will act on."""
-    notes: list[str] = []
+                    cad: Optional[CADArtifacts], fcs: Optional[FCSArtifacts] = None,
+                    closure_notes: Sequence[str] = ()) -> tuple[str, ...]:
+    """Cross-checks between sizing, VSPAERO, the as-built CAD and SITL that the critic (M5) will act on, and the
+    closed design's warning notes (`ClosedDesign.warning_notes`: cycle resolution, CAD re-run)."""
+    notes: list[str] = list(closure_notes)
     if fcs is not None and not fcs.passed:
         notes.append(f"SITL doublet test failed after {fcs.attempts} attempt(s) ({_governing_note(fcs)}): "
                      f"roll overshoot {fcs.roll_overshoot:.0%} / settling {fcs.roll_settling_s:.1f} s, "
@@ -230,42 +233,79 @@ def _snapshot(out_dir: Path) -> Path:
 
 
 def _restore(out_dir: Path, backup: Path) -> None:
-    shutil.rmtree(out_dir)
-    backup.rename(out_dir)
+    """Swap the snapshot back in through a trash name (review M1): the run folder is either the re-run's or the
+    first CAD's, never half-deleted; the re-run's files are removed after the swap."""
+    trash = out_dir.with_name(out_dir.name + DISCARDED_CAD_SUFFIX)
+    shutil.rmtree(trash, ignore_errors=True)
+    out_dir.rename(trash)
+    try:
+        backup.rename(out_dir)
+    except OSError:
+        trash.rename(out_dir)  # put the re-run's folder back rather than leave none
+        raise
+    shutil.rmtree(trash, ignore_errors=True)
+
+
+def _cad_seed(cad: Optional[CADArtifacts]) -> tuple[Mapping[str, float], tuple[float, float]]:
+    """The CAD ledger and pod a re-run re-sizes on (`closure.cad_moved` only lets a CAD with both through)."""
+    if cad is None or cad.as_built_ledger is None or cad.built_pod_m is None:
+        raise ValueError("CAD re-run: the first CAD has no as-built ledger or pod to re-size on")
+    return cad.as_built_ledger, cad.built_pod_m
+
+
+def _keep_first(first: AeroCad, flag: str, out_dir: Path, backup: Optional[Path]) -> tuple[AeroCad, str]:
+    """The first design and CAD with `flag`, its files restored when a snapshot was taken (a restore error is K-63's
+    file error: the flag says so)."""
+    if backup is not None:
+        try:
+            _restore(out_dir, backup)
+        except OSError as exc:
+            flag = f"{CAD_FAILED_FLAG} (restoring the first CAD's files: {exc})"
+    return first, flag
+
+
+def _guarded_rerun(req: OperationalRequirements, first: AeroCad, out_dir: Path, progress: Progress,
+                   settings: FabricationSettings, resize: Resize) -> tuple[AeroCad, Optional[str]]:
+    """Re-size, snapshot and re-run CAD under one guard (K-63; module docstring of `closed_aero_cad`)."""
+    ledger, pod = _cad_seed(first[2])
+    backup: Optional[Path] = None
+    try:
+        resized = resize(ledger, pod)
+        backup = _snapshot(out_dir)
+        aero, rerun = run_aero_cad(resized.sizing, resized.bom, req, out_dir, progress, settings)
+    except CadRerunKitRefused as exc:
+        return _keep_first(first, f"{CAD_KEPT_FLAG} ({exc})", out_dir, backup)
+    except (*DESIGN_ERRORS, OSError) as exc:
+        logger.warning("CAD re-run failed, first CAD kept: %s", exc)
+        return _keep_first(first, f"{CAD_FAILED_FLAG} ({exc})", out_dir, backup)
+    except Exception:
+        if backup is not None:
+            _restore(out_dir, backup)
+        raise
+    if rerun.as_built_ledger is None:
+        return _keep_first(first, f"{CAD_KEPT_FLAG} ({rerun.kit_warning or 'no kit'})", out_dir, backup)
+    return (resized, aero, rerun), None
 
 
 def _rerun(req: OperationalRequirements, first: AeroCad, out_dir: Path, progress: Progress,
            settings: FabricationSettings, resize: Resize) -> tuple[AeroCad, Optional[str]]:
-    """One re-run on the first CAD's ledger. Kept: (the re-run, None). Not kept, because the re-sized design is refused
-    its kit or its CAD built none where the first did (K-60): (the first, its CAD_KEPT_FLAG); the run folder then
-    holds the first CAD's files again."""
-    closed, _, cad = first
-    assert cad is not None and cad.as_built_ledger is not None and cad.built_pod_m is not None  # `cad_moved`
+    """One re-run on the first CAD's ledger. Kept: (the re-run, None). Not kept (K-60, K-63): (the first, its flag),
+    the run folder holding the first CAD's files again. The snapshot is removed on every path."""
     progress("The kit or pod at the balanced wing station differs from the sizing's: re-sizing on the CAD ledger")
     try:
-        resized = resize(cad.as_built_ledger, cad.built_pod_m)
-    except CadRerunKitRefused as exc:
-        return first, f"{CAD_KEPT_FLAG} ({exc})"
-    backup = _snapshot(out_dir)
-    try:
-        aero, rerun = run_aero_cad(resized.sizing, resized.bom, req, out_dir, progress, settings)
-    except Exception:
-        _restore(out_dir, backup)
-        raise
-    if rerun.as_built_ledger is None:
-        _restore(out_dir, backup)
-        return first, f"{CAD_KEPT_FLAG} ({rerun.kit_warning or 'no kit'})"
-    shutil.rmtree(backup)
-    return (resized, aero, rerun), None
+        return _guarded_rerun(req, first, out_dir, progress, settings, resize)
+    finally:
+        shutil.rmtree(out_dir.with_name(out_dir.name + FIRST_CAD_SUFFIX), ignore_errors=True)
 
 
 def closed_aero_cad(req: OperationalRequirements, closed: ClosedDesign, out_dir: Path, progress: Progress,
                     settings: FabricationSettings, resize: Resize) -> AeroCad:
     """Aero/CAD on the closed design; while its CAD kit or pod at the balanced station moved (`closure.cad_moved`),
     re-size on the CAD ledger (`resize`, BOM included) and run aero/CAD again, at most MAX_CAD_RERUNS times (plan Task
-    15). A cycle-resolved kit skips the re-run; a re-run that loses the kit keeps the first design and CAD (K-60). The
-    CAD returned records the re-runs made (`cad_reruns`) and why one was skipped or not kept (`cad_rerun_flag`); a
-    stage that gave no CAD is handed on as is."""
+    15). A cycle-resolved kit skips the re-run (K-60). The first design and CAD are kept, flagged, when the re-run
+    loses the kit (K-60) or fails with a design error or a file error (K-63); any other error restores the first CAD's
+    files and is raised. The CAD returned records the re-runs ATTEMPTED (`cad_reruns`, kept or not) and why one was
+    skipped or not kept (`cad_rerun_flag`); a stage that gave no CAD is handed on as is."""
     aero, cad = run_aero_cad(closed.sizing, closed.bom, req, out_dir, progress, settings)
     outcome: AeroCad = (closed, aero, cad)
     reruns, flag = 0, None
@@ -329,7 +369,7 @@ def _execute(req: OperationalRequirements, run_id: str, out_dir: Path, db_path: 
             _write_json(out_dir / "fcs.json", fcs)
     progress("Estimating the BOM cost from the price list")
     cost, cost_warning = price_run(out_dir, req, sizing, bom, cad)  # last: after CAD wrote the kit and wiring table
-    warnings = design_warnings(sizing, aero, cad, fcs) + payload_warnings(req, bom)
+    warnings = design_warnings(sizing, aero, cad, fcs, closed.warning_notes) + payload_warnings(req, bom)
     warnings = warnings + ((cost_warning,) if cost_warning else ())
     viewer_error: Optional[str] = (viewer_warning(out_dir)
                                    if cad is not None and cad.viewer_model_path is not None else None)

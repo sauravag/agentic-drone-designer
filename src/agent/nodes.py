@@ -119,12 +119,13 @@ def run_sizing(state: DesignState, ctx: AgentContext) -> Update:
     cleared: Update = {"selected_bom": None, "aero_stability": None, "cad_artifacts": None, "fcs_artifacts": None,
                        "stage_error": None, "sitl_error": None}
     try:  # sized closed on the as-built kit at the default wing station (kit-fix 5.2), as every entry point
-        sizing = size_as_built(req, overrides, _assumptions(state), state.get("fabrication") or DEFAULT_FABRICATION,
-                               ctx.db_path).sizing
+        closed = size_as_built(req, overrides, _assumptions(state), state.get("fabrication") or DEFAULT_FABRICATION,
+                               ctx.db_path)
     except pipeline.DESIGN_ERRORS as exc:
-        return cleared | {"sizing_results": None, "stage_error": {"stage": _sizing_stage(exc), "message": str(exc)}}
-    _write(state, "sizing.json", sizing)
-    return cleared | {"sizing_results": sizing}
+        return cleared | {"sizing_results": None, "stage_error": {"stage": _sizing_stage(exc), "message": str(exc)},
+                          "closure_notes": []}
+    _write(state, "sizing.json", closed.sizing)
+    return cleared | {"sizing_results": closed.sizing, "closure_notes": list(closed.warning_notes)}
 
 
 def match_cots(state: DesignState, ctx: AgentContext) -> Update:
@@ -164,7 +165,7 @@ def build_aero_cad(state: DesignState, ctx: AgentContext) -> Update:
                                                      _cad_resize(state, ctx))
     except pipeline.DESIGN_ERRORS as exc:
         return {"stage_error": {"stage": "aero_cad", "message": str(exc)}}
-    update: Update = {"aero_stability": aero, "cad_artifacts": cad}
+    update: Update = {"aero_stability": aero, "cad_artifacts": cad, "closure_notes": list(closed.warning_notes)}
     if cad is not None and cad.cad_reruns:
         _write(state, "sizing.json", closed.sizing)
         _write(state, "bom.json", closed.bom)
@@ -280,7 +281,8 @@ def run_warnings(state: DesignState) -> list[str]:
     """Everything the report (and the web form) must flag, most serious first."""
     sizing, aero, cad, fcs = (state.get("sizing_results"), state.get("aero_stability"),
                               state.get("cad_artifacts"), state.get("fcs_artifacts"))
-    warnings: list[str] = list(pipeline.design_warnings(sizing, aero, cad, fcs)) if sizing else []
+    notes = state.get("closure_notes") or []
+    warnings: list[str] = list(pipeline.design_warnings(sizing, aero, cad, fcs, notes)) if sizing else []
     if state.get("requirements") is not None:
         warnings += pipeline.payload_warnings(state["requirements"], state.get("selected_bom"))
     if not state.get("converged"):

@@ -244,7 +244,9 @@ class CADArtifacts(_Frozen):
     # kit; both None in older records.
     as_built_ledger: Optional[dict[str, NonNegative]] = None
     built_pod_m: Optional[tuple[Positive, Positive]] = None
-    cad_reruns: int = Field(0, ge=0)  # sizing -> BOM -> CAD re-runs made before this CAD (closure.MAX_CAD_RERUNS at most)
+    # sizing -> BOM -> CAD re-runs ATTEMPTED for this CAD (closure.MAX_CAD_RERUNS at most); one that was not kept (its
+    # first CAD kept) still counts, and `cad_rerun_flag` then says why
+    cad_reruns: int = Field(0, ge=0)
     cad_rerun_flag: Optional[str] = None  # a re-run skipped (cycle-resolved kit) or not kept (it lost the kit), K-60
     # Cruise-propeller hub of the packed layout (structural axes). None in records saved before it existed: those are
     # all nose tractors with the hub at the origin.
@@ -318,6 +320,7 @@ class DesignState(TypedDict):
     converged: bool  # every critic gate passed
     critic_exhausted: bool  # iteration cap reached, or no knob could move
     fatal_error: Optional[str]  # the run cannot continue (e.g. the LLM parser is unavailable)
+    closure_notes: list[str]  # the closed design's warning notes (cycle resolution, CAD re-run), run warnings
     sitl_error: Optional[str]  # the SITL stage could not complete (distinct from completed-but-failed)
     explorer_mode: str  # closure | airframe | improvement | none, set when the report is compiled
     explore_options: list[dict]  # ExploreOption.to_json() of the closure options (empty otherwise)

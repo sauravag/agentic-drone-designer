@@ -133,7 +133,10 @@ def test_a_kit_warning_is_a_design_warning_exactly_once(tmp_path: Path, db: Path
     with_kit_warning = {**state, "cad_artifacts": _kit_cad("no kit: shell model used")}
     hits = [w for w in nodes.run_warnings(with_kit_warning) if "no kit: shell model used" in w]
     assert len(hits) == 1
-    assert not any("kit" in w.lower() for w in nodes.run_warnings({**state, "cad_artifacts": _kit_cad(None)}))
+    # Task 15: the closure's warning notes are run warnings now (review M3) and g1's K-57 cycle note names its kit; this
+    # checks the CAD's kit warning alone
+    no_notes = {**state, "cad_artifacts": _kit_cad(None), "closure_notes": []}
+    assert not any("kit" in w.lower() for w in nodes.run_warnings(no_notes))
 
 
 def test_run_aero_cad_hands_the_settings_and_design_day_to_build_aero_cad(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -19,7 +19,7 @@ from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
 from src.schemas.state import CADArtifacts  # noqa: E402
 from src.tools.aero_cad import build, cad_packer  # noqa: E402
 from src.tools.as_built import closure  # noqa: E402
-from src.tools.as_built.closure import (CAD_KEPT_FLAG, CAD_POD_RERUN_TOL_M, CAD_RERUN_TOL,  # noqa: E402
+from src.tools.as_built.closure import (CAD_FAILED_FLAG, CAD_KEPT_FLAG, CAD_POD_RERUN_TOL_M, CAD_RERUN_TOL,  # noqa: E402
                                         CYCLE_SKIP_FLAG, MAX_CAD_RERUNS, CadRerunKitRefused, ClosedDesign,
                                         needs_rerun, size_as_built, size_from_cad)
 from src.tools.database.seed_data import seed_database  # noqa: E402
@@ -27,6 +27,7 @@ from src.tools.electrical.placement import WIRING_ITEM  # noqa: E402
 from src.tools.electrical.wiring import WIRING_ITEM_PREFIX  # noqa: E402
 from src.tools.fabrication.kit_mass import GEAR_NAME  # noqa: E402
 from src.tools.sizing.built_mass import BuiltMass  # noqa: E402
+from src.tools.sizing.errors import SizingDivergenceError  # noqa: E402
 from src.tools.sizing.topology import GROUP2_UPPER_KG  # noqa: E402
 from tests.cad_helpers import _synthetic_aero, _synthetic_oml  # noqa: E402
 from tests.reference_designs import G1_ELECTRIC_FW, G1_VTAIL_PUSHER_FW  # noqa: E402
@@ -218,7 +219,7 @@ def test_size_from_cad_refuses_the_kit_over_the_group_2_cap(vtail_closed: Closed
     over = vtail_closed.sizing.model_copy(update={"mtow_kg": GROUP2_UPPER_KG + 0.25, "dod_group": 3})
     monkeypatch.setattr(closure, "size_aircraft", lambda *_: over)
     assert vtail_closed.built is not None
-    with pytest.raises(CadRerunKitRefused, match=f"{GROUP2_UPPER_KG:g} kg"):
+    with pytest.raises(CadRerunKitRefused, match=rf"Group 3 .*Group 2 ends at {GROUP2_UPPER_KG:g} kg"):
         size_from_cad(G1_VTAIL_PUSHER_FW, None, A, S, db, _moved_ledger(vtail_closed), _host_pod(vtail_closed))
 
 
@@ -231,14 +232,22 @@ def _cad(ledger: Optional[Mapping[str, float]], pod: Optional[tuple[float, float
                         kit_warning=kit_warning)
 
 
-def _scripted_cad(monkeypatch: pytest.MonkeyPatch, cads: list[CADArtifacts]) -> list[float]:
-    """`pipeline.run_aero_cad` returning `cads` in order; returns the MTOWs it was called with."""
+def _scripted_cad(monkeypatch: pytest.MonkeyPatch, cads: list[CADArtifacts | Exception],
+                  with_aero: bool = True) -> list[float]:
+    """`pipeline.run_aero_cad` returning (or raising) `cads` in order; returns the MTOWs it was called with. Each run
+    writes assembly.step, and viewer_model.json when its CAD names a viewer model. The aero is a JSON-writable stand-in,
+    or None (`with_aero=False`) where the run's warnings read it."""
     seen: list[float] = []
 
     def fake(sizing: Any, bom: Any, req: Any, out_dir: Path, progress: Any, settings: Any) -> Any:
         seen.append(sizing.mtow_kg)
         (out_dir / "assembly.step").write_text(f"run {len(seen)}")  # what each CAD run leaves in the run folder
-        return {"name": f"aero{len(seen)}"}, cads[len(seen) - 1]  # a JSON-writable stand-in
+        outcome = cads[len(seen) - 1]
+        if isinstance(outcome, Exception):
+            raise outcome
+        if outcome.viewer_model_path:
+            (out_dir / "viewer_model.json").write_text(f"run {len(seen)}")
+        return ({"name": f"aero{len(seen)}"} if with_aero else None), outcome
 
     monkeypatch.setattr(pipeline, "run_aero_cad", fake)
     return seen
@@ -324,6 +333,114 @@ def test_a_resize_that_refuses_the_kit_keeps_the_first_design_and_cad(vtail_clos
     closed, _, cad = pipeline.closed_aero_cad(G1_VTAIL_PUSHER_FW, vtail_closed, tmp_path, lambda _: None, S, refuse)
     assert len(seen) == 1 and closed is vtail_closed and cad is not None
     assert cad.cad_rerun_flag == f"{CAD_KEPT_FLAG} (over the Group 2 kit cap)"
+
+
+def _no_backup(tmp_path: Path) -> bool:
+    return not tmp_path.with_name(tmp_path.name + pipeline.FIRST_CAD_SUFFIX).exists()
+
+
+def _run(closed: ClosedDesign, tmp_path: Path, resize: Any = None) -> pipeline.AeroCad:
+    return pipeline.closed_aero_cad(G1_VTAIL_PUSHER_FW, closed, tmp_path, lambda _: None, S,
+                                    resize or (lambda *_: _resized(closed)))
+
+
+def test_a_rerun_cad_design_error_keeps_the_first_design_and_cad(vtail_closed: ClosedDesign, tmp_path: Path,
+                                                                 monkeypatch: pytest.MonkeyPatch) -> None:
+    """K-63: a design error from the re-run CAD (the stand-in raises on its second call) keeps the first result."""
+    first = _cad(_moved_ledger(vtail_closed), _host_pod(vtail_closed))
+    _scripted_cad(monkeypatch, [first, cad_packer.CADPackingError("no wing station packs")])
+    closed, aero, cad = _run(vtail_closed, tmp_path)
+    assert closed is vtail_closed and aero == {"name": "aero1"} and cad is not None
+    assert cad.cad_rerun_flag == f"{CAD_FAILED_FLAG} (no wing station packs)" and cad.cad_reruns == 1
+    assert (tmp_path / "assembly.step").read_text() == "run 1" and _no_backup(tmp_path)
+
+
+def test_a_resize_design_error_keeps_the_first_design_and_cad(vtail_closed: ClosedDesign, tmp_path: Path,
+                                                              monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = _scripted_cad(monkeypatch, [_cad(_moved_ledger(vtail_closed), _host_pod(vtail_closed))])
+
+    def diverge(*_: object) -> ClosedDesign:
+        raise SizingDivergenceError("mass spiral")
+
+    closed, _, cad = _run(vtail_closed, tmp_path, diverge)
+    assert len(seen) == 1 and closed is vtail_closed and cad is not None
+    assert cad.cad_rerun_flag == f"{CAD_FAILED_FLAG} (mass spiral)" and _no_backup(tmp_path)
+
+
+def test_an_unexpected_rerun_error_restores_the_first_files_and_is_raised(vtail_closed: ClosedDesign, tmp_path: Path,
+                                                                         monkeypatch: pytest.MonkeyPatch) -> None:
+    """K-63: a bug is not swallowed, but the run folder holds the first CAD's files again."""
+    _scripted_cad(monkeypatch, [_cad(_moved_ledger(vtail_closed), _host_pod(vtail_closed)), RuntimeError("bug")])
+    with pytest.raises(RuntimeError, match="bug"):
+        _run(vtail_closed, tmp_path)
+    assert (tmp_path / "assembly.step").read_text() == "run 1" and _no_backup(tmp_path)
+
+
+def test_a_failed_snapshot_keeps_the_first_design_and_cad(vtail_closed: ClosedDesign, tmp_path: Path,
+                                                          monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = _scripted_cad(monkeypatch, [_cad(_moved_ledger(vtail_closed), _host_pod(vtail_closed))])
+
+    def disk_full(src: Path, dst: Path) -> None:
+        Path(dst).mkdir()
+        (Path(dst) / "partial").write_text("x")
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(pipeline.shutil, "copytree", disk_full)
+    closed, _, cad = _run(vtail_closed, tmp_path)
+    assert len(seen) == 1 and closed is vtail_closed and cad is not None
+    assert cad.cad_rerun_flag == f"{CAD_FAILED_FLAG} (No space left on device)" and _no_backup(tmp_path)
+    assert (tmp_path / "assembly.step").read_text() == "run 1"
+
+
+def test_the_restore_swaps_atomically_and_leaves_no_trash(tmp_path: Path) -> None:
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "assembly.step").write_text("run 1")
+    backup = pipeline._snapshot(run)
+    (run / "assembly.step").write_text("run 2")
+    (run / "extra.json").write_text("run 2")
+    pipeline._restore(run, backup)
+    assert (run / "assembly.step").read_text() == "run 1" and not (run / "extra.json").exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["run"]
+
+
+def test_the_agent_node_keeps_the_first_design_when_the_rerun_loses_the_kit(vtail_closed: ClosedDesign, db: Path,
+                                                                            monkeypatch: pytest.MonkeyPatch,
+                                                                            tmp_path: Path) -> None:
+    first = _cad(_moved_ledger(vtail_closed), _host_pod(vtail_closed))
+    _scripted_cad(monkeypatch, [first, _cad(None, _host_pod(vtail_closed), "no kit: overwrap")], with_aero=False)
+    monkeypatch.setattr(pipeline, "size_from_cad", lambda *_: _resized(vtail_closed))
+    state: dict[str, Any] = {"requirements": G1_VTAIL_PUSHER_FW, "sizing_results": vtail_closed.sizing,
+                             "selected_bom": vtail_closed.bom, "out_dir": str(tmp_path), "sizing_overrides": {}}
+    update = nodes.build_aero_cad(state, nodes.AgentContext(llm=None, outputs_root=tmp_path, db_path=db))  # type: ignore[arg-type]
+    assert update["sizing_results"] == vtail_closed.sizing and update["cad_artifacts"].as_built_ledger == first.as_built_ledger
+    flag = update["cad_artifacts"].cad_rerun_flag
+    assert flag.startswith(CAD_KEPT_FLAG) and json.loads((tmp_path / "cad.json").read_text())["cad_rerun_flag"] == flag
+    assert json.loads((tmp_path / "sizing.json").read_text())["mtow_kg"] == vtail_closed.sizing.mtow_kg
+    assert any(flag in w for w in nodes.run_warnings({**state, **update}))  # type: ignore[arg-type]
+
+
+def test_execute_writes_the_resized_design_and_ignores_the_first_cads_leftovers(
+        vtail_closed: ClosedDesign, db: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """A kept re-run: sizing.json and bom.json are the re-sized design's; the first CAD's viewer mesh is left in the
+    folder but the re-run's CAD names none, so no viewer is built from it."""
+    first = _cad(_moved_ledger(vtail_closed), _host_pod(vtail_closed)).model_copy(
+        update={"viewer_model_path": "viewer_model.json"})
+    rerun = _cad(dict(vtail_closed.built.items), _host_pod(vtail_closed))  # type: ignore[union-attr]
+    _scripted_cad(monkeypatch, [first, rerun], with_aero=False)
+    resized = _resized(vtail_closed)
+    resized = replace(resized, notes=(*resized.notes, "CAD re-run: sized on the CAD ledger (test)"))
+    monkeypatch.setattr(pipeline, "size_from_cad", lambda *_: resized)
+    monkeypatch.setattr(pipeline, "aero_cad_available", lambda: True)
+    monkeypatch.setattr(pipeline, "price_run", lambda *_: (None, None))
+    run = pipeline.run_design(G1_VTAIL_PUSHER_FW, outputs_root=tmp_path / "o", db_path=db, with_aero_cad=True,
+                              with_sitl=False)
+    assert json.loads((run.out_dir / "sizing.json").read_text())["mtow_kg"] == resized.sizing.mtow_kg
+    assert run.sizing.mtow_kg == resized.sizing.mtow_kg and (run.out_dir / "bom.json").is_file()
+    assert run.cad is not None and run.cad.cad_reruns == 1 and run.cad.cad_rerun_flag is None
+    assert (run.out_dir / "viewer_model.json").read_text() == "run 1" and not (run.out_dir / "viewer.html").exists()
+    assert any("3D viewer mesh could not be exported" in w for w in run.warnings)
+    assert "CAD re-run: sized on the CAD ledger (test)" in run.warnings  # M3: the closure's notes reach the run
 
 
 def test_the_rerun_flag_is_a_design_warning(vtail_closed: ClosedDesign) -> None:
