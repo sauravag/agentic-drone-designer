@@ -145,11 +145,23 @@ def test_part_with_no_clear_joint_is_unavailable():
         split_to_bed(_plate(1.4, 0.12, holes), DEFAULT_FABRICATION)
 
 
+
+G1_CRUTCH_LENGTH_M = 0.5868  # Task 8: K-51 -- was 0.6010 m before its nose rail slivers were trimmed (split in two)
+
+
+def test_g1_crutch_fits_the_bed_whole(kit_designs, g1_kit_inputs):
+    layout, _, spar, settings = g1_kit_inputs
+    parts = fuselage_parts(layout, spar, real_components(kit_designs, "g1", layout), settings, loads=NO_PLATE_LOADS)
+    crutch = ribs_by_label(parts)["C-1"]
+    box = crutch.outline.bounding_box()
+    assert box.max.X - box.min.X == pytest.approx(G1_CRUTCH_LENGTH_M, abs=1e-4)
+    assert split_to_bed(crutch, settings) == (crutch,)
+
 # Task 7: saved g1_hand replaces saved g2, whose kit refuses at WR-01 (its pin sits on its socket at 20 % chord)
-@pytest.mark.parametrize("case", ["g1", "g1_hand"])
+# Task 8: K-51 -- g1's crutch fits the bed whole now (`test_g1_crutch_fits_the_bed_whole`); g1_hand still splits
+@pytest.mark.parametrize("case", ["g1_hand"])
 def test_split_crutch_stays_clear_of_every_fuselage_part(case, kit_designs, request):
-    """Both crutches exceed the 590 mm usable bed; g1's joint is hemmed in by the battery opening and a former slot,
-    so its doubler gets the shorter lap."""
+    """The crutch exceeds the 590 mm usable bed; its joint and doubler stay clear of every fuselage part."""
     layout, _, spar, settings = request.getfixturevalue(f"{case}_kit_inputs")
     parts = fuselage_parts(layout, spar, real_components(kit_designs, case, layout), settings, loads=NO_PLATE_LOADS)
     crutch = ribs_by_label(parts)["C-1"]

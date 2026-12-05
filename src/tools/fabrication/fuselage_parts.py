@@ -49,7 +49,8 @@ from src.tools.aero_cad.layout import (
     fuselage_radius_at,
 )
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION, STATION_EPS
-from src.tools.fabrication.kit import KitPart, Vec3
+from src.tools.fabrication.crutch_rails import check_rails, plan_rails
+from src.tools.fabrication.kit import Box2, KitPart, Vec3
 from src.tools.fabrication.rib_outline import (
     Hole,
     circle_face,
@@ -65,7 +66,6 @@ from src.tools.fabrication.rib_outline import (
 from src.tools.fabrication.skin import max_skin_radius_m, min_skin_radius_m, profile_corners
 from src.tools.fabrication.tubes import (
     BISECTION_ITERATIONS,
-    FIT_EPS_M,
     MIN_WEB_M,
     KitUnavailable,
     PlateLoads,
@@ -118,8 +118,6 @@ UP: Final[int] = 1
 DOWN: Final[int] = -1
 WEB_TEXT: Final[str] = f"{MIN_WEB_M * 1e3:.0f} mm"
 SLIVER_MAX_RUN_M: Final[float] = MIN_WEB_M  # D15: a sub-web band along the rim may run no further than this
-RAIL_PROBE_INSET_M: Final[float] = 1e-4  # crutch rails are measured just inside each opening's fore and aft ends
-SPAN_REACH_M: Final[float] = 10.0  # probe lines run this far either side of any part
 
 Cut = tuple[str, bd.Face]  # (what passes through, cutter in the part's local XY)
 
@@ -695,23 +693,27 @@ def _boom_mount_parts(frame: _Frame) -> list[KitPart]:
 
 
 # --------------------------------------------------------------------------------------- crutch ---
-def _crutch_outline(frame: _Frame) -> bd.Face:
+def _crutch_edge(frame: _Frame) -> list[tuple[float, float]]:
+    """(x, half-width) vertices of the crutch's upper edge, fore to aft (the skin less the covering)."""
     x0, x1 = frame.crutch_x
-    xs = sorted({x0, x1, *profile_corners(frame.layout, x0, x1)})
-    upper = [(x, frame.inner_radius(x), 0.0) for x in xs]
+    return [(x, frame.inner_radius(x)) for x in sorted({x0, x1, *profile_corners(frame.layout, x0, x1)})]
+
+
+def _crutch_outline(frame: _Frame) -> bd.Face:
+    upper = [(x, y, 0.0) for x, y in _crutch_edge(frame)]
     lower = [(x, -y, 0.0) for x, y, _ in reversed(upper)]
     return bd.Face(bd.Wire.make_polygon(upper + lower, close=True))
 
 
-def _crutch_openings(frame: _Frame) -> list[Cut]:
+def _crutch_openings(frame: _Frame) -> list[tuple[str, Box2]]:
     """Footprint + COMPONENT_GAP_M (half each side) under each internal component and each component crossing
     the crutch plane, in aircraft x, y."""
     x0, x1 = frame.crutch_x
     gap, half_t = COMPONENT_GAP_M / 2.0, frame.crutch_t_m / 2.0
     hits = [c for c in frame.components if _overlaps(c, 0, x0, x1, gap)
             and (c.is_internal or _overlaps(c, 2, -half_t, half_t, gap))]
-    return [(c.name, rect_face(c.x_min - gap, c.center_m[1] - (c.size_m[1] + COMPONENT_GAP_M) / 2.0,
-                               c.x_max + gap, c.center_m[1] + (c.size_m[1] + COMPONENT_GAP_M) / 2.0)) for c in hits]
+    return [(c.name, (c.x_min - gap, c.center_m[1] - (c.size_m[1] + COMPONENT_GAP_M) / 2.0,
+                      c.x_max + gap, c.center_m[1] + (c.size_m[1] + COMPONENT_GAP_M) / 2.0)) for c in hits]
 
 
 def _crutch_slots(frame: _Frame) -> list[Cut]:
@@ -730,45 +732,27 @@ def _crutch_body(frame: _Frame, outline: bd.Face, openings: Sequence[Cut]) -> bd
     body = pieces[-1]
     start = body.bounding_box().min.X
     if any(p.bounding_box().max.X > start + STATION_EPS for p in pieces[:-1]):
-        names = ", ".join(name for name, _ in openings)
+        names = ", ".join(dict.fromkeys(name for name, _ in openings))
         raise KitUnavailable(f"C-1: the openings for the {names} cut the crutch apart")
     return body
 
 
-def material_spans(face: bd.Face, x_m: float) -> list[tuple[float, float]]:
-    """Every stretch of material on the line local x = x_m, in y order."""
-    hit = face.intersect(bd.Edge.make_line((x_m, -SPAN_REACH_M, 0.0), (x_m, SPAN_REACH_M, 0.0)))
-    pieces = hit if isinstance(hit, list) else ([] if hit is None else [hit])
-    ends = [(e.start_point().Y, e.end_point().Y) for piece in pieces for e in piece.edges()]
-    return sorted((min(a, b), max(a, b)) for a, b in ends)
-
-
-def _check_rails(frame: _Frame, body: bd.Face, openings: Sequence[Cut]) -> None:
-    """R28: every stretch of crutch beside a component opening (probed at the opening's ends and at the profile
-    corners between them, where the piecewise-linear width is least) is at least crutch_rail_min_m wide. A refusal
-    names the narrowest rail over every probe, not the first probe found under the minimum."""
-    least = frame.settings.crutch_rail_min_m
-    for name, cut in openings:
-        box = cut.bounding_box()
-        lo, hi = box.min.X + RAIL_PROBE_INSET_M, box.max.X - RAIL_PROBE_INSET_M
-        narrow = [b - a for x in (lo, hi, *profile_corners(frame.layout, lo, hi))
-                  for a, b in material_spans(body, x) if b - a < least - FIT_EPS_M]
-        if narrow:
-            raise KitUnavailable(f"C-1: a side rail beside the {name} is {min(narrow) * 1e3:.1f} mm wide, under "
-                                 f"the {least * 1e3:.0f} mm crutch rail minimum")
-
-
 def _crutch(frame: _Frame) -> KitPart:
-    openings, slots = _crutch_openings(frame), _crutch_slots(frame)
-    body = _crutch_body(frame, _crutch_outline(frame), openings)
-    _check_rails(frame, body, openings)
+    """The crutch: component openings, each rail kept at least crutch_rail_min_m wide along its whole length (rail
+    tips trimmed, inner ends shortened within the gap allowance, else refused: `crutch_rails`, ruling K-51)."""
+    least, edge = frame.settings.crutch_rail_min_m, _crutch_edge(frame)
+    plans = [(name, plan_rails(name, box, edge, least, COMPONENT_GAP_M / 2.0)) for name, box in _crutch_openings(frame)]
+    cuts = [(name, rect_face(*box)) for name, plan in plans for box in (plan.opening, *plan.trims)]
+    body = _crutch_body(frame, _crutch_outline(frame), cuts)
+    check_rails(body, [(name, plan.opening) for name, plan in plans], least)
+    slots = _crutch_slots(frame)
     result = body.cut(*(face for _, face in slots))
     for name, face in slots:
         _assert_web(result, face, [face], None, f"C-1: the slot for {name} leaves less than {WEB_TEXT} of crutch")
     x0 = frame.crutch_x[0]
     face = single_face(result, "C-1").moved(bd.Location((-x0, 0.0, 0.0)))
-    boxes = [cut.bounding_box() for _, cut in openings]
-    tagged = tuple((b.min.X - x0, b.min.Y, b.max.X - x0, b.max.Y) for b in boxes)  # the split may cut through these
+    boxes = [plan.opening for _, plan in plans]
+    tagged = tuple((b[0] - x0, b[1], b[2] - x0, b[3]) for b in boxes)  # the split may cut through these
     return KitPart("C-1", "crutch", face, bd.Location((x0, 0.0, -frame.crutch_t_m / 2.0)), openings=tagged)
 
 

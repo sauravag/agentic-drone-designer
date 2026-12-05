@@ -155,10 +155,14 @@ def test_every_part_fits_the_bed(g1_kit, g1_hand_kit):
             assert long <= USABLE_LONG_M + 1e-9 and short <= USABLE_SHORT_M + 1e-9, part.label
 
 
-def test_joins_describe_every_split(g1_kit):
-    # Task 7: saved g2's kit refuses at WR-01 (`test_saved_g2_kit_refuses_at_its_root_doubler`); g1 keeps this covered (it splits a part too)
-    assert g1_kit.joins and g1_kit.joins == join_notes(g1_kit.parts)
-    assert len({p.label for p in g1_kit.parts}) == len(g1_kit.parts)
+def test_joins_describe_every_split(g1_kit, g1_hand_kit):
+    # Task 7: saved g2's kit refuses at WR-01 (`test_saved_g2_kit_refuses_at_its_root_doubler`).
+    # Task 8: K-51 -- g1's crutch fits the bed whole now (its nose rail slivers are trimmed: 601.0 -> 586.8 mm), so
+    # g1 has no joins; g1_hand's crutch still splits and keeps this covered
+    assert g1_kit.joins == () and "C-1" in {p.label for p in g1_kit.parts}
+    for kit in (g1_kit, g1_hand_kit):
+        assert kit.joins == join_notes(kit.parts) and len({p.label for p in kit.parts}) == len(kit.parts)
+    assert g1_hand_kit.joins
 
 
 def test_kit_is_deterministic(kit_designs, g1_kit_inputs, g1_kit):

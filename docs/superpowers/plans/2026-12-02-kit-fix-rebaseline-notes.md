@@ -523,3 +523,44 @@ SPLIT_SEARCH_STEP_M from the part's start; ties go to the lower x; positions are
   The reported figure is therefore still not monotonic across 170–175 mm. Whether R28 should apply to the leading
   tip of a rail that starts beside a chin opening is a design question. The check's outcome depends on where the tip
   falls relative to the probes.
+
+### R28 along the whole rail (ruling K-51)
+The R28 rail check is now in `src/tools/fabrication/crutch_rails.py`.
+- **Exact minimum.** The crutch outline is a polygon and every opening is a rectangle, so each rail's width is
+  linear between consecutive vertex x. `narrowest_rail_m` takes the exact minimum over those segments, from the
+  outline geometry rather than from probes.
+- **Planning, before the cut.** For each opening, `plan_rails` handles each rail end that is under 8 mm:
+  - **Free tip** (the rail ends at the crutch edge, beside a chin opening wider than the nose): the tip is trimmed
+    back to the x where the rail is 8 mm wide. The opening only grows, so the component still fits.
+  - **Inner end** (the rail runs on past the opening): the opening is shortened, by at most the half component gap
+    (5 mm), so the component still fits.
+  - **Otherwise the kit refuses**, naming the component and its rail width: the tip width for an inner end beyond
+    the allowance, or the widest the rail gets when it never reaches 8 mm.
+- **Interpretation, flagged for review.** For a free tip, "trim the opening's end back" is read as trimming the
+  sliver of rail. A chin opening reaches ahead of the crutch, so shortening the opening itself would always block
+  the component.
+
+What moved:
+
+| Reference kit | Payload opening | Change |
+|---|---|---|
+| g1 | ±47.5 mm chin opening | Rail tips trimmed to about x = 96–99 mm. C-1 goes from 601.0 mm to 586.8 mm, so it now fits the 589.85 mm bed whole: no split, no joins. |
+| g1_hand | ±47.5 mm chin opening | Tips trimmed. C-1 goes from 727.4 mm to 712.5 mm and still splits. |
+| g1_vtail | ±55 mm opening | Tips trimmed to x = 119.0 mm. |
+| Packed g1_epp_hand | — | Tips trimmed to x = 111.3 mm. C-1a goes from 257.0 mm to 243.0 mm, the joint from x = 304.3 mm to 303.8 mm, and C-1b from 369.1 mm to 369.6 mm. Labels are unchanged. |
+
+No reference opening was shortened, and no reference kit newly refuses. The g2-class kits refuse earlier, at their
+formers or WR-01, so they are unchanged.
+
+Moved tests (exact, "Task 8: K-51"):
+- `test_fabrication_kit::test_joins_describe_every_split`: g1 has no joins now; g1_hand keeps the split covered.
+- `test_fabrication_fittings::test_split_crutch_stays_clear_of_every_fuselage_part`: now g1_hand only. A new test,
+  `test_g1_crutch_fits_the_bed_whole`, pins the 586.8 mm crutch.
+- `test_pod_search_mt11` rail test: the refusal is now the widest the rail gets.
+
+**MT11 EPP.** The refusal grows with the pod: the rail is 7.0 / 7.4 / 7.9 mm at 174 / 175 / 176 mm. The kit is refused at
+176.1 mm (the rail rounds to "8.0 mm wide") and builds from 176.2 mm, so it builds in the last 0.17 mm below the
+176.37 mm cap. That band falls between the last grid pod (174.72 mm) and the next (178.2 mm, over the cap), so the
+pod search still refuses at 161.4 mm with "C-1: a side rail beside the payload is 0.9 mm wide, under the 8 mm crutch rail minimum".
+The grid never tests the cap pod itself. Whether it should is a pod-search decision, outside K-49 (which kept the
+search as it is).

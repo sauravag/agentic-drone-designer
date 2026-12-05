@@ -38,7 +38,10 @@ MAX_GATE_CALLS = 25  # K8: the whole-grid scan was costed at about 21 kit_refusa
 # settles on the smallest pod refused only by the check that still refuses at the cap (the payload's crutch rail).
 MT11_CHOSEN_POD_M = 0.16141096877209257
 MT11_REFUSAL = "C-1: a side rail beside the payload is 0.9 mm wide, under the 8 mm crutch rail minimum"
-RAIL_DROP_PODS_M = (0.175, 0.176, 0.177, 0.178)  # where the reported rail fell 7.9 -> 2.4 mm (Task 8 probe)
+RAIL_DROP_PODS_M = (0.174, 0.175, 0.176)  # where the reported rail once fell 7.9 -> 2.4 mm (Task 8 probe)
+# Task 8: K-51 -- the rails' sliver tips are trimmed, so the payload rail refuses only while it never reaches 8 mm;
+# the MT11 EPP kit builds from 176.5 mm (inside the 176.4 mm cap's last 0.2 mm, between grid pods: see the notes).
+MT11_FIRST_BUILT_POD_M = 0.1765
 # A synthetic non-monotonic gate on a 100 mm start / 150 mm cap: refused below 121 mm, a pass band 121-124 mm (holding
 # the 121.9 mm grid pod), refused 124-135 mm, then passing again; and a refused band 120.0-121.0 mm inside the final
 # bracket with a pass sliver 119.6-120.0 mm under it.
@@ -115,9 +118,12 @@ def _rail_mm(refusal: Optional[str]) -> float:
     return float(refusal.split(" is ")[1].split(" mm")[0])
 
 
-def test_reported_payload_rail_is_the_narrowest_and_grows_with_the_pod(mt11_design) -> None:
-    """The rail refusal reports the narrowest rail over every probe (Task 8 root cause: it reported the first probe
-    under the minimum, so the figure fell 7.9 -> 2.4 mm from 176 to 177 mm as the aft probe passed)."""
+def test_reported_payload_rail_grows_with_the_pod_until_the_kit_builds(mt11_design) -> None:
+    """The rail refusal no longer jumps with the probes (Task 8 root cause: it reported the first probe under the
+    minimum, and the rails' sliver tips counted only when they fell on a probe). Task 8: K-51 -- with the tips trimmed
+    the refusal is the widest the rail gets (it never reaches 8 mm), growing with the pod, and the kit builds once it
+    does."""
     sizing, bom = mt11_design
     rails = [_rail_mm(kit_refusal(sizing, bom, d, DEFAULT_FABRICATION)) for d in RAIL_DROP_PODS_M]
-    assert rails == sorted(rails)
+    assert rails == sorted(rails) == [7.0, 7.4, 7.9]
+    assert kit_refusal(sizing, bom, MT11_FIRST_BUILT_POD_M, DEFAULT_FABRICATION) is None

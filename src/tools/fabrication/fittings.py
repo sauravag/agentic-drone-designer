@@ -42,7 +42,8 @@ from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent, boom_obstacles, overlap_volume_m3
 from src.tools.aero_cad.layout import AircraftLayout, fuselage_radius_at
 from src.tools.fabrication.boom_parts import CLAMP_CHEEK_M, boom_parts, motor_plate_diameter_m, motor_plate_outline
-from src.tools.fabrication.fuselage_parts import firewall_station, material_spans, station_location
+from src.tools.fabrication.crutch_rails import material_spans
+from src.tools.fabrication.fuselage_parts import firewall_station, station_location
 from src.tools.fabrication.kit import Box2, KitPart
 from src.tools.fabrication.rib_outline import Hole, circle_face, drill, rect_face
 from src.tools.fabrication.skin import profile_corners
