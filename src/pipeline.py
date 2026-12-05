@@ -9,6 +9,7 @@ import importlib.util
 import json
 import logging
 import re
+import shutil
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -24,7 +25,8 @@ from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.requirements import CUSTOM_PAYLOAD, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, SizingOutput
 from src.tools.aero_cad.cad_packer import CADPackingError
-from src.tools.as_built.closure import MAX_CAD_RERUNS, ClosedDesign, cad_moved, size_as_built, size_from_cad
+from src.tools.as_built.closure import (CAD_KEPT_FLAG, CYCLE_SKIP_FLAG, MAX_CAD_RERUNS, CadRerunKitRefused, ClosedDesign,
+                                       cad_moved, rerun_skipped, size_as_built, size_from_cad)
 from src.tools.cost.snapshot import price_run
 from src.tools.fabrication.kit import FOLDING_PROP_NOTE
 from src.tools.sizing import layouts
@@ -58,6 +60,8 @@ _SEED_LOCK: Final = threading.Lock()
 Progress = Callable[[str], None]
 # Re-sizes on a CAD ledger and pod (`closure.size_from_cad` with the run's inputs bound)
 Resize = Callable[[Mapping[str, float], tuple[float, float]], ClosedDesign]
+AeroCad = tuple[ClosedDesign, Optional[AeroStabilityOutput], Optional[CADArtifacts]]
+FIRST_CAD_SUFFIX: Final[str] = ".first-cad"  # the run folder's copy while a CAD re-run might be discarded (K-60)
 
 
 class PipelineError(RuntimeError):
@@ -154,6 +158,8 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
                          f"enlarged pod differ from the sizing estimate).")
         if cad.kit_warning:
             notes.append(f"Laser-cut kit: {cad.kit_warning}")
+        if cad.cad_rerun_flag:
+            notes.append(f"CAD re-run: {cad.cad_rerun_flag}")
         band = layouts.static_margin_band(sizing.airframe_layout)
         if not band.minimum <= cad.static_margin <= band.maximum:
             notes.append(f"Final static margin {cad.static_margin:.3f} is outside {band.minimum}-{band.maximum}.")
@@ -215,21 +221,63 @@ def run_aero_cad(sizing: SizingOutput, bom: SelectedBOM, req: OperationalRequire
         _OPENVSP_LOCK.release()
 
 
+def _snapshot(out_dir: Path) -> Path:
+    """A copy of the run folder beside it, so a discarded re-run can put the first CAD's files back (K-60)."""
+    backup = out_dir.with_name(out_dir.name + FIRST_CAD_SUFFIX)
+    shutil.rmtree(backup, ignore_errors=True)
+    shutil.copytree(out_dir, backup)
+    return backup
+
+
+def _restore(out_dir: Path, backup: Path) -> None:
+    shutil.rmtree(out_dir)
+    backup.rename(out_dir)
+
+
+def _rerun(req: OperationalRequirements, first: AeroCad, out_dir: Path, progress: Progress,
+           settings: FabricationSettings, resize: Resize) -> tuple[AeroCad, Optional[str]]:
+    """One re-run on the first CAD's ledger. Kept: (the re-run, None). Not kept, because the re-sized design is refused
+    its kit or its CAD built none where the first did (K-60): (the first, its CAD_KEPT_FLAG); the run folder then
+    holds the first CAD's files again."""
+    closed, _, cad = first
+    assert cad is not None and cad.as_built_ledger is not None and cad.built_pod_m is not None  # `cad_moved`
+    progress("The kit or pod at the balanced wing station differs from the sizing's: re-sizing on the CAD ledger")
+    try:
+        resized = resize(cad.as_built_ledger, cad.built_pod_m)
+    except CadRerunKitRefused as exc:
+        return first, f"{CAD_KEPT_FLAG} ({exc})"
+    backup = _snapshot(out_dir)
+    try:
+        aero, rerun = run_aero_cad(resized.sizing, resized.bom, req, out_dir, progress, settings)
+    except Exception:
+        _restore(out_dir, backup)
+        raise
+    if rerun.as_built_ledger is None:
+        _restore(out_dir, backup)
+        return first, f"{CAD_KEPT_FLAG} ({rerun.kit_warning or 'no kit'})"
+    shutil.rmtree(backup)
+    return (resized, aero, rerun), None
+
+
 def closed_aero_cad(req: OperationalRequirements, closed: ClosedDesign, out_dir: Path, progress: Progress,
-                    settings: FabricationSettings, resize: Resize,
-                    ) -> tuple[ClosedDesign, Optional[AeroStabilityOutput], Optional[CADArtifacts]]:
+                    settings: FabricationSettings, resize: Resize) -> AeroCad:
     """Aero/CAD on the closed design; while its CAD kit or pod at the balanced station moved (`closure.cad_moved`),
     re-size on the CAD ledger (`resize`, BOM included) and run aero/CAD again, at most MAX_CAD_RERUNS times (plan Task
-    15). The CAD returned records the re-runs made (`cad_reruns`); a stage that gave no CAD is handed on as is."""
+    15). A cycle-resolved kit skips the re-run; a re-run that loses the kit keeps the first design and CAD (K-60). The
+    CAD returned records the re-runs made (`cad_reruns`) and why one was skipped or not kept (`cad_rerun_flag`); a
+    stage that gave no CAD is handed on as is."""
     aero, cad = run_aero_cad(closed.sizing, closed.bom, req, out_dir, progress, settings)
-    reruns = 0
-    while reruns < MAX_CAD_RERUNS and cad_moved(closed, cad):
-        assert cad is not None and cad.as_built_ledger is not None and cad.built_pod_m is not None  # `cad_moved`
-        progress("The kit or pod at the balanced wing station differs from the sizing's: re-sizing on the CAD ledger")
-        closed = resize(cad.as_built_ledger, cad.built_pod_m)
+    outcome: AeroCad = (closed, aero, cad)
+    reruns, flag = 0, None
+    while reruns < MAX_CAD_RERUNS and flag is None and cad_moved(outcome[0], outcome[2]):
+        if rerun_skipped(outcome[0]):
+            flag = CYCLE_SKIP_FLAG
+            break
         reruns += 1
-        aero, cad = run_aero_cad(closed.sizing, closed.bom, req, out_dir, progress, settings)
-    return closed, aero, None if cad is None else cad.model_copy(update={"cad_reruns": reruns})
+        outcome, flag = _rerun(req, outcome, out_dir, progress, settings, resize)
+    closed, aero, cad = outcome
+    update = {"cad_reruns": reruns, "cad_rerun_flag": flag}
+    return closed, aero, None if cad is None else cad.model_copy(update=update)
 
 
 def cad_resize(req: OperationalRequirements, overrides: Optional[Mapping[str, float]],

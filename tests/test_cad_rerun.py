@@ -19,13 +19,15 @@ from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
 from src.schemas.state import CADArtifacts  # noqa: E402
 from src.tools.aero_cad import build, cad_packer  # noqa: E402
 from src.tools.as_built import closure  # noqa: E402
-from src.tools.as_built.closure import (CAD_POD_RERUN_TOL_M, CAD_RERUN_TOL, MAX_CAD_RERUNS, ClosedDesign,  # noqa: E402
+from src.tools.as_built.closure import (CAD_KEPT_FLAG, CAD_POD_RERUN_TOL_M, CAD_RERUN_TOL,  # noqa: E402
+                                        CYCLE_SKIP_FLAG, MAX_CAD_RERUNS, CadRerunKitRefused, ClosedDesign,
                                         needs_rerun, size_as_built, size_from_cad)
 from src.tools.database.seed_data import seed_database  # noqa: E402
 from src.tools.electrical.placement import WIRING_ITEM  # noqa: E402
 from src.tools.electrical.wiring import WIRING_ITEM_PREFIX  # noqa: E402
 from src.tools.fabrication.kit_mass import GEAR_NAME  # noqa: E402
 from src.tools.sizing.built_mass import BuiltMass  # noqa: E402
+from src.tools.sizing.topology import GROUP2_UPPER_KG  # noqa: E402
 from tests.cad_helpers import _synthetic_aero, _synthetic_oml  # noqa: E402
 from tests.reference_designs import G1_ELECTRIC_FW, G1_VTAIL_PUSHER_FW  # noqa: E402
 
@@ -69,6 +71,13 @@ def test_rerun_when_a_kit_item_moves_beyond_tolerance() -> None:
     assert needs_rerun(HOST, moved, HOST_POD, MTOW_KG)
 
 
+def test_items_that_shuffle_with_the_total_held_do_not_rerun() -> None:
+    """K-61: the total as-built mass is compared, not each key (routed wiring vs the estimate always differs)."""
+    shift = 2 * CAD_RERUN_TOL * MTOW_KG
+    shuffled = {**HOST.items, "wiring": HOST.items["wiring"] + shift, "fuselage": HOST.items["fuselage"] - shift}
+    assert not needs_rerun(HOST, shuffled, HOST_POD, MTOW_KG)
+
+
 def test_a_key_only_one_side_books_counts_as_zero_on_the_other() -> None:
     added = {**HOST.items, "foam_blocks": 2 * CAD_RERUN_TOL * MTOW_KG}
     dropped = {k: v for k, v in HOST.items.items() if k != "glue_hardware"}
@@ -93,7 +102,7 @@ def test_the_landing_gear_never_triggers_a_rerun() -> None:
 
 
 def test_the_tolerances_carry_their_basis() -> None:
-    assert CAD_RERUN_TOL == closure.BUILT_LOOP_TOL
+    assert CAD_RERUN_TOL == 0.005  # K-61: 0.5 % of MTOW on the total, a controller's call
     assert CAD_POD_RERUN_TOL_M == closure.POD_DIAMETER_TOLERANCE_M
     assert MAX_CAD_RERUNS == 1
 
@@ -203,11 +212,23 @@ def test_size_from_cad_refuses_a_design_whose_host_closure_built_no_kit(db: Path
         size_from_cad(G3_HYBRID_VTOL, None, A, S, db, dict(HOST.items), HOST_POD)
 
 
+def test_size_from_cad_refuses_the_kit_over_the_group_2_cap(vtail_closed: ClosedDesign, db: Path,
+                                                            monkeypatch: pytest.MonkeyPatch) -> None:
+    """K-62: a re-size past the Group 2 kit cap is refused, naming the cap."""
+    over = vtail_closed.sizing.model_copy(update={"mtow_kg": GROUP2_UPPER_KG + 0.25, "dod_group": 3})
+    monkeypatch.setattr(closure, "size_aircraft", lambda *_: over)
+    assert vtail_closed.built is not None
+    with pytest.raises(CadRerunKitRefused, match=f"{GROUP2_UPPER_KG:g} kg"):
+        size_from_cad(G1_VTAIL_PUSHER_FW, None, A, S, db, _moved_ledger(vtail_closed), _host_pod(vtail_closed))
+
+
 # ------------------------------------------------------------------------------------- orchestration ---
-def _cad(ledger: Optional[Mapping[str, float]], pod: Optional[tuple[float, float]]) -> CADArtifacts:
+def _cad(ledger: Optional[Mapping[str, float]], pod: Optional[tuple[float, float]],
+         kit_warning: Optional[str] = None) -> CADArtifacts:
     return CADArtifacts(oml_vsp3_path="a", oml_step_path="b", assembly_step_path="c", x_cg_m=0.3, static_margin=0.11,
                         collision_count=0, as_built_mass_kg=MTOW_KG, ixx_kgm2=1.0, iyy_kgm2=1.0, izz_kgm2=1.0,
-                        ixz_kgm2=0.0, as_built_ledger=None if ledger is None else dict(ledger), built_pod_m=pod)
+                        ixz_kgm2=0.0, as_built_ledger=None if ledger is None else dict(ledger), built_pod_m=pod,
+                        kit_warning=kit_warning)
 
 
 def _scripted_cad(monkeypatch: pytest.MonkeyPatch, cads: list[CADArtifacts]) -> list[float]:
@@ -216,6 +237,7 @@ def _scripted_cad(monkeypatch: pytest.MonkeyPatch, cads: list[CADArtifacts]) -> 
 
     def fake(sizing: Any, bom: Any, req: Any, out_dir: Path, progress: Any, settings: Any) -> Any:
         seen.append(sizing.mtow_kg)
+        (out_dir / "assembly.step").write_text(f"run {len(seen)}")  # what each CAD run leaves in the run folder
         return {"name": f"aero{len(seen)}"}, cads[len(seen) - 1]  # a JSON-writable stand-in
 
     monkeypatch.setattr(pipeline, "run_aero_cad", fake)
@@ -262,6 +284,51 @@ def test_no_rerun_when_the_cad_agrees_or_built_no_kit(vtail_closed: ClosedDesign
         closed, _, out = pipeline.closed_aero_cad(G1_VTAIL_PUSHER_FW, vtail_closed, tmp_path, lambda _: None, S,
                                                   resize)
         assert closed is vtail_closed and out.cad_reruns == 0
+
+
+def test_cycle_resolved_designs_skip_the_rerun(closed_g1: ClosedDesign, monkeypatch: pytest.MonkeyPatch,
+                                               tmp_path: Path) -> None:
+    """K-60 (a): a cycle-resolved kit has no kit fixed point; a re-run re-enters its cycle."""
+    seen = _scripted_cad(monkeypatch, [_cad(_moved_ledger(closed_g1), _host_pod(closed_g1))])
+
+    def resize(*_: object) -> ClosedDesign:
+        raise AssertionError("no re-run expected")
+
+    closed, _, cad = pipeline.closed_aero_cad(G1_ELECTRIC_FW, closed_g1, tmp_path, lambda _: None, S, resize)
+    assert closed is closed_g1 and len(seen) == 1
+    assert cad is not None and cad.cad_reruns == 0 and cad.cad_rerun_flag == CYCLE_SKIP_FLAG
+
+
+def test_a_rerun_that_loses_the_kit_keeps_the_first_design_and_cad(vtail_closed: ClosedDesign, tmp_path: Path,
+                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    """K-60 (b): never trade a kit the first CAD built for the re-run's shell model; the first CAD's files stay."""
+    first = _cad(_moved_ledger(vtail_closed), _host_pod(vtail_closed))
+    seen = _scripted_cad(monkeypatch, [first, _cad(None, _host_pod(vtail_closed), "no kit: overwrap too long")])
+    closed, aero, cad = pipeline.closed_aero_cad(G1_VTAIL_PUSHER_FW, vtail_closed, tmp_path, lambda _: None, S,
+                                                 lambda *_: _resized(vtail_closed))
+    assert len(seen) == 2 and closed is vtail_closed and aero == {"name": "aero1"}
+    assert cad is not None and cad.as_built_ledger == first.as_built_ledger and cad.cad_reruns == 1
+    assert cad.cad_rerun_flag is not None and cad.cad_rerun_flag.startswith(CAD_KEPT_FLAG)
+    assert "overwrap too long" in cad.cad_rerun_flag
+    assert (tmp_path / "assembly.step").read_text() == "run 1"
+
+
+def test_a_resize_that_refuses_the_kit_keeps_the_first_design_and_cad(vtail_closed: ClosedDesign, tmp_path: Path,
+                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
+    first = _cad(_moved_ledger(vtail_closed), _host_pod(vtail_closed))
+    seen = _scripted_cad(monkeypatch, [first])
+
+    def refuse(*_: object) -> ClosedDesign:
+        raise CadRerunKitRefused("over the Group 2 kit cap")
+
+    closed, _, cad = pipeline.closed_aero_cad(G1_VTAIL_PUSHER_FW, vtail_closed, tmp_path, lambda _: None, S, refuse)
+    assert len(seen) == 1 and closed is vtail_closed and cad is not None
+    assert cad.cad_rerun_flag == f"{CAD_KEPT_FLAG} (over the Group 2 kit cap)"
+
+
+def test_the_rerun_flag_is_a_design_warning(vtail_closed: ClosedDesign) -> None:
+    cad = _cad(None, None).model_copy(update={"cad_rerun_flag": CYCLE_SKIP_FLAG})
+    assert any(CYCLE_SKIP_FLAG in w for w in pipeline.design_warnings(vtail_closed.sizing, None, cad))
 
 
 def test_the_agent_cad_node_reruns_and_hands_on_the_resized_design(vtail_closed: ClosedDesign, db: Path,

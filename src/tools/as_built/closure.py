@@ -17,9 +17,11 @@ K7: the landing gear and the wiring stay sizing's own (its gear model and wiring
 left out of the built mass fed back into sizing and taken from the final sizing for the reported ledger.
 
 The CAD re-run (plan Task 15): CAD balances the design at its own wing station and packs the kit around every placed
-part, with the wiring routed. `needs_rerun` compares that CAD ledger and pod with the host's; beyond CAD_RERUN_TOL /
-CAD_POD_RERUN_TOL_M, `size_from_cad` re-sizes on the CAD ledger (routed wiring included, K7; the gear stays sizing's
-own) and the callers re-run BOM and CAD, at most MAX_CAD_RERUNS times.
+part, with the wiring routed. `needs_rerun` compares that CAD ledger's total and its pod with the host's; beyond
+CAD_RERUN_TOL / CAD_POD_RERUN_TOL_M (K-61), `size_from_cad` re-sizes on the CAD ledger (routed wiring included, K7; the
+gear stays sizing's own; refused past the Group 2 kit cap, K-62) and the callers re-run BOM and CAD, at most
+MAX_CAD_RERUNS times. A cycle-resolved kit skips the re-run, and a re-run that would lose the first CAD's kit keeps the
+first design and CAD (K-60, consistent with K-57).
 """
 
 import functools
@@ -68,10 +70,10 @@ KIT_SOURCE: Final[str] = "kit"
 # (g1: the kit is built at the model's sized MTOW); consumers must not read its items as the kit's.
 CYCLE_RESOLVED_KIT_SOURCE: Final[str] = "kit (cycle-resolved; model breakdown)"
 M_TO_MM: Final[float] = 1e3
-# Controller's call (spec 7, plan Task 15): CAD re-runs the closure when any fed-back item of its ledger differs from
-# the host's by more than this fraction of MTOW. Basis: BUILT_LOOP_TOL, the closure's own settle test; a larger
-# difference is one the host loop would not have stopped on.
-CAD_RERUN_TOL: Final[float] = BUILT_LOOP_TOL
+# Controller's call (ruling K-61): CAD re-runs the closure when the total of its fed-back ledger (the gear excluded,
+# CAD_UNCOMPARED_KEYS) differs from the host's by more than this fraction of MTOW; below it the MTOW change is within
+# sizing's own resolution. Not per key: the routed wiring always differs from the estimate key by key.
+CAD_RERUN_TOL: Final[float] = 0.005
 # Controller's call (plan Task 15): ... or when the packed pod's diameter or length differs from the host's built pod by
 # more than this. Basis: the kit pod search's own resolution (`kit_pod.POD_DIAMETER_TOLERANCE_M`, 0.5 mm); a smaller
 # difference is the same pod to that search.
@@ -81,6 +83,14 @@ CAD_POD_RERUN_TOL_M: Final[float] = POD_DIAMETER_TOLERANCE_M
 MAX_CAD_RERUNS: Final[int] = 1
 GEAR_KEY: Final[str] = "landing_gear"
 CAD_UNCOMPARED_KEYS: Final[tuple[str, ...]] = (GEAR_KEY,)  # K7: sizing's own gear model, in the host and on re-run
+# K-60: the flag a CAD carries when the re-run would have lost the kit the first CAD built (the reason follows it)
+CAD_KEPT_FLAG: Final[str] = "re-run lost the kit — first CAD kept"
+CYCLE_SKIP_FLAG: Final[str] = ("CAD re-run skipped: the kit is cycle-resolved (K-57, K-60); its sized vs built gap is "
+                               "left to the agreement gate")
+
+
+class CadRerunKitRefused(KitUnavailable):
+    """The CAD re-run's re-sized design gets no kit (K-62: past the Group 2 kit cap)."""
 
 StateKey = tuple[bool, Optional[str], Optional[float]]
 T = TypeVar("T")
@@ -361,14 +371,15 @@ size_as_built: Final[_SizeAsBuilt] = _SizeAsBuilt()
 
 # ------------------------------------------------------------------------------------ CAD re-run ---
 def needs_rerun(host: BuiltMass, ledger: Mapping[str, float], pod_m: tuple[float, float], mtow_kg: float) -> bool:
-    """The CAD ledger or pod moved: some compared key (a key one side lacks counts as 0 there; the gear is not
-    compared, CAD_UNCOMPARED_KEYS) differs by more than CAD_RERUN_TOL x `mtow_kg`, or the pod's diameter or length by
-    more than CAD_POD_RERUN_TOL_M."""
-    keys = (set(host.items) | set(ledger)) - set(CAD_UNCOMPARED_KEYS)
-    limit_kg = CAD_RERUN_TOL * mtow_kg
-    item_moved = any(abs(ledger.get(key, 0.0) - host.items.get(key, 0.0)) > limit_kg for key in keys)
+    """The CAD ledger or pod moved (K-61): the ledger's total (the gear not compared, CAD_UNCOMPARED_KEYS) differs from
+    the host's by more than CAD_RERUN_TOL x `mtow_kg`, or the pod's diameter or length by more than
+    CAD_POD_RERUN_TOL_M."""
+    def total(items: Mapping[str, float]) -> float:
+        return math.fsum(mass for key, mass in items.items() if key not in CAD_UNCOMPARED_KEYS)
+
+    mass_moved = abs(total(ledger) - total(host.items)) > CAD_RERUN_TOL * mtow_kg
     host_pod = (host.pod_diameter_m, host.pod_length_m)
-    return item_moved or any(abs(cad - built) > CAD_POD_RERUN_TOL_M for cad, built in zip(pod_m, host_pod))
+    return mass_moved or any(abs(cad - built) > CAD_POD_RERUN_TOL_M for cad, built in zip(pod_m, host_pod))
 
 
 def cad_moved(closed: ClosedDesign, cad: Optional[CADArtifacts]) -> bool:
@@ -377,6 +388,11 @@ def cad_moved(closed: ClosedDesign, cad: Optional[CADArtifacts]) -> bool:
     if closed.built is None or cad is None or cad.as_built_ledger is None or cad.built_pod_m is None:
         return False
     return needs_rerun(closed.built, cad.as_built_ledger, cad.built_pod_m, closed.sizing.mtow_kg)
+
+
+def rerun_skipped(closed: ClosedDesign) -> bool:
+    """K-60 (a): a cycle-resolved kit skips the CAD re-run (it has no kit fixed point; re-sizing re-enters its cycle)."""
+    return closed.sizing.structure_source == CYCLE_RESOLVED_KIT_SOURCE
 
 
 def _cad_result(host: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM, cad: BuiltMass) -> ClosedDesign:
@@ -398,15 +414,19 @@ def size_from_cad(req: OperationalRequirements, overrides: Optional[Mapping[str,
                   assumptions: DesignAssumptions, settings: FabricationSettings, db_path: Path,
                   cad_ledger: Mapping[str, float], pod_m: tuple[float, float]) -> ClosedDesign:
     """`req` sized on the CAD ledger and pod (module docstring): the host closure (cached) gives the pod anchor, frozen
-    from its first pass. ValueError when the host built no kit (there is no kit ledger to replace)."""
+    from its first pass. ValueError when the host built no kit (there is no kit ledger to replace);
+    CadRerunKitRefused when the re-sized design is past the Group 2 kit cap (K-62)."""
     host = size_as_built(req, overrides, assumptions, settings, db_path)
     if host.built is None:
         raise ValueError(f"CAD re-run: the host closure built no kit ({host.notes[0]})")
     cad = BuiltMass(cad_ledger, pod_m[0], pod_m[1], host.built.pod_anchor_m)
     sizing = size_aircraft(req, dict(overrides or {}), assumptions, _without(cad, CAD_UNCOMPARED_KEYS))
+    if not kit_eligible(sizing):
+        raise CadRerunKitRefused(f"the re-sized MTOW {sizing.mtow_kg:.3f} kg is past the Group 2 kit cap "
+                                 f"({GROUP2_UPPER_KG:g} kg, K-54/K-62): the kit is refused")
     bom = select_bom(db_path, component_needs(sizing, req), assumptions)
     return _cad_result(host, sizing, bom, cad)
 
-__all__ = ["BUILT_LOOP_TOL", "CAD_POD_RERUN_TOL_M", "CAD_RERUN_TOL", "CYCLE_RESOLVED_KIT_SOURCE", "MAX_BUILT_PASSES",
-           "MAX_CAD_RERUNS", "ClosedDesign", "ClosureState", "as_built_kg", "cad_moved", "describe_states",
-           "needs_rerun", "resolve_cycle", "size_as_built", "size_from_cad"]
+__all__ = ["BUILT_LOOP_TOL", "CAD_KEPT_FLAG", "CAD_POD_RERUN_TOL_M", "CAD_RERUN_TOL", "CYCLE_RESOLVED_KIT_SOURCE", "CYCLE_SKIP_FLAG",
+           "MAX_BUILT_PASSES", "MAX_CAD_RERUNS", "CadRerunKitRefused", "ClosedDesign", "ClosureState", "as_built_kg", "cad_moved", "describe_states",
+           "needs_rerun", "rerun_skipped", "resolve_cycle", "size_as_built", "size_from_cad"]

@@ -245,6 +245,7 @@ class CADArtifacts(_Frozen):
     as_built_ledger: Optional[dict[str, NonNegative]] = None
     built_pod_m: Optional[tuple[Positive, Positive]] = None
     cad_reruns: int = Field(0, ge=0)  # sizing -> BOM -> CAD re-runs made before this CAD (closure.MAX_CAD_RERUNS at most)
+    cad_rerun_flag: Optional[str] = None  # a re-run skipped (cycle-resolved kit) or not kept (it lost the kit), K-60
     # Cruise-propeller hub of the packed layout (structural axes). None in records saved before it existed: those are
     # all nose tractors with the hub at the origin.
     propeller_x_m: Optional[Finite] = None
