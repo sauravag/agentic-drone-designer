@@ -1,0 +1,79 @@
+"""Guard: the FPV quad phase must leave the fixed-wing and quadplane goldens and the pre-FPV catalogue untouched."""
+
+import datetime as dt
+import json
+from pathlib import Path
+from typing import Final, Optional
+
+import pytest
+
+from src import pipeline
+from src.tools.database.seed_data import CATALOG_TABLES
+from tests.golden import (GOLDEN_DIR, NEW_SIZING_KEYS, SNAPSHOT_DIGITS, canonical, golden_digest,
+                          stored_snapshot, strip_display_only)
+from tests.reference_designs import G1_ELECTRIC_FW
+
+# sha256 over every file under tests/data/golden/propulsion_matching and tests/data/kit_designs at master b401505.
+FIXED_WING_GOLDEN_DIGEST: Final[str] = "d4531f4a521b90ac32c61c6d5c5a8bf7969848556a1adc4ffde376ab24e74db9"
+PRE_FPV_TABLES: Final[frozenset[str]] = frozenset({
+    "cruise_motors", "vtol_motors", "ice_generators", "cells", "propellers", "escs", "payloads",
+    "gps_units", "airspeed_sensors", "power_modules", "rc_receivers", "telemetry_links"})
+FIXED_CLOCK: Final[dt.datetime] = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)  # pins run_id and created_utc
+FIXED_RUN_ID: Final[str] = "20260101T000000Z-g1-electric-fixed-wing"  # G1_ELECTRIC_FW's run id at FIXED_CLOCK
+# The files a sizing-only fixed-wing run writes (cost.json's content is covered by the cost tests).
+FIXED_WING_RUN_FILES: Final[frozenset[str]] = frozenset({"requirements.json", "fabrication.json", "sizing.json",
+                                                         "bom.json", "cost.json", "run_summary.json"})
+SAVED_G1_BOM: Final[Path] = Path(__file__).parent / "data" / "flight_control" / "g1" / "bom.json"
+# SelectedBOM's computed total, written to bom.json since it became a computed field; the saved G1 design predates it.
+BOM_COMPUTED_KEYS: Final[frozenset[str]] = frozenset({"total_hardware_mass_kg"})
+
+
+class _FixedClock(dt.datetime):
+    @classmethod
+    def now(cls, tz: Optional[dt.tzinfo] = None) -> "dt.datetime":
+        return FIXED_CLOCK
+
+
+def test_fixed_wing_golden_files_unchanged() -> None:
+    assert golden_digest() == FIXED_WING_GOLDEN_DIGEST
+
+
+def test_fixed_wing_catalogue_tables_are_the_pre_fpv_set() -> None:
+    assert set(CATALOG_TABLES) == PRE_FPV_TABLES
+
+
+def test_digest_is_root_qualified_and_ignores_hidden_files(tmp_path: Path) -> None:
+    # Arrange: two roots holding the same relative names with different bytes
+    first, second = tmp_path / "a", tmp_path / "b"
+    for root, text in ((first, "one"), (second, "two")):
+        (root / "g1").mkdir(parents=True)
+        (root / "g1" / "sizing.json").write_text(text)
+    before = golden_digest((first, second))
+    # Act + Assert: hidden files do not count
+    (first / ".DS_Store").write_bytes(b"junk")
+    assert golden_digest((first, second)) == before
+    # Act + Assert: swapping the file between the roots moves the digest
+    (first / "g1" / "sizing.json").write_text("two")
+    (second / "g1" / "sizing.json").write_text("one")
+    assert golden_digest((first, second)) != before
+
+
+def _bom_text(dump: dict[str, object]) -> str:
+    """A fixed-wing bom.json as golden text: display-only and computed keys left out, canonical rounding."""
+    kept = {k: v for k, v in dump.items() if k not in BOM_COMPUTED_KEYS}
+    return canonical(strip_display_only(kept), digits=SNAPSHOT_DIGITS)
+
+
+def test_fixed_wing_run_outputs_match_the_goldens(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange: a fixed clock, so the run id is the known one
+    monkeypatch.setattr(pipeline, "datetime", _FixedClock)
+    # Act
+    run = pipeline.run_design(G1_ELECTRIC_FW, outputs_root=tmp_path / "o", db_path=tmp_path / "c.db",
+                              with_aero_cad=False)
+    out = run.out_dir
+    # Assert: the same files, the stored sizing golden and the saved G1 design's parts list
+    assert run.run_id == FIXED_RUN_ID and {p.name for p in out.iterdir()} == FIXED_WING_RUN_FILES
+    sizing = {k: v for k, v in json.loads((out / "sizing.json").read_text()).items() if k not in NEW_SIZING_KEYS}
+    assert canonical(strip_display_only(sizing), digits=SNAPSHOT_DIGITS) == stored_snapshot(
+        (GOLDEN_DIR / "g1" / "sizing.json").read_text())
+    assert _bom_text(json.loads((out / "bom.json").read_text())) == _bom_text(json.loads(SAVED_G1_BOM.read_text()))

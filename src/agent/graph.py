@@ -20,6 +20,7 @@ from src.agent import nodes
 from src.agent.nodes import AgentContext
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
+from src.schemas.fpv_requirements import FPV_NOT_IN_AGENT, FpvRequirements
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import DesignState, RunLineage
 
@@ -96,6 +97,8 @@ def run_agent(ctx: AgentContext, user_prompt: str = "", requirements: Optional[O
     """Run the full design loop from a natural-language prompt (or structured requirements)."""
     if not user_prompt and requirements is None:
         raise ValueError("give a natural-language prompt or structured requirements")
+    if isinstance(requirements, FpvRequirements):  # the agent takes FPV from step 4 (spec section 8)
+        raise ValueError(FPV_NOT_IN_AGENT)
     state: DesignState = initial_state(user_prompt, requirements, sizing_overrides, design_assumptions, lineage,
                                     fabrication)
     limit: int = NODES_PER_ITERATION * (ctx.max_iterations + 1) + FIXED_NODES

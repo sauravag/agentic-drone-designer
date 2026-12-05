@@ -1,5 +1,8 @@
 """End-to-end design run used by the web form (and the M5 CLI): sizing -> COTS BOM -> aero/CAD -> SITL -> files.
 
+An FPV quad (FpvRequirements) takes its own branch: FPV sizing -> FPV parts list -> files, then it stops with
+FPV_LATER_STEPS_NOTE (step 1 of the FPV phase); it never reaches OpenVSP, SITL or the cost estimate.
+
 Every engineering number comes from the deterministic tools; this module only sequences them, writes
 the artifacts to `outputs/<run_id>/`, and turns cross-checks into human-readable warnings.
 """
@@ -7,12 +10,13 @@ the artifacts to `outputs/<run_id>/`, and turns cross-checks into human-readable
 import importlib.util
 import json
 import logging
+import math
 import re
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Final, Optional
+from typing import Callable, Final, Optional, TypeVar, Union, overload
 
 from pydantic import BaseModel
 
@@ -20,6 +24,8 @@ from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM
 from src.schemas.cost import CostEstimate
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
+from src.schemas.fpv_requirements import FpvRequirements, Requirements
+from src.schemas.fpv_state import FpvBOM, FpvSizingOutput
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, SizingOutput
 from src.tools.aero_cad.cad_packer import CADPackingError
@@ -34,6 +40,8 @@ from src.tools.flight_control.flight_model import FlightModelError
 from src.tools.flight_control.param_generator import ParamGenerationError
 from src.tools.flight_control.runtime import (MAX_OVERSHOOT, MAX_SETTLING_S, MAX_TRANSITION_ALT_LOSS_M,
                                               SitlValidationError, sitl_available)
+from src.tools.fpv.bom import select_fpv_bom
+from src.tools.fpv.sizing import size_fpv
 from src.tools.sizing.mission_solver import SizingDivergenceError, component_needs, size_aircraft
 from src.tools.sizing.topology import GroupClassificationError
 from src.viewer.build import viewer_warning
@@ -47,6 +55,15 @@ MASS_CONVERGENCE_TOLERANCE: Final[float] = 0.03  # SRS 4.2: as-built vs sized MT
 FOLDING_PROP_WARNING: Final[str] = (f"{FOLDING_PROP_NOTE}: the propeller tip would touch down on a belly landing, so "
                                     "fit a folding propeller.")
 PAYLOAD_TOLERANCE: Final[float] = 0.05  # catalog sensor vs the mass/power the sizing budgeted
+# FPV step 1 stops after the parts list: the first warning of every FPV run, and the refusal of aero/CAD or SITL.
+FPV_LATER_STEPS_NOTE: Final[str] = ("FPV quad: step 1 only (requirements, catalogue, sizing, parts list). Step 1 "
+                                    "sizes 7-inch props only; 3-6 in have no calibrated propeller (declared gaps, "
+                                    "ruling FR-28). The frame designer, ArduCopter settings and simulator check, and "
+                                    "the cost estimate and report are later steps, not built yet.")
+# The parts list's air mass + payload must equal the sized MTOW (review M-4): sizing reads the in-code catalogue and
+# the parts list the SQLite database, which carry the same floats, so only float noise is allowed.
+FPV_MASS_REL_TOL: Final[float] = 1e-9
+FPV_STAGES: Final[dict[str, bool]] = {"aero_cad": False, "sitl": False}  # FPV step 1 runs neither stage
 
 # OpenVSP is a process-wide singleton: serialise runs from concurrent web sessions. The catalog is
 # seeded at most once per process even if several sessions start their first run together.
@@ -54,6 +71,7 @@ _OPENVSP_LOCK: Final = threading.Lock()
 _SEED_LOCK: Final = threading.Lock()
 
 Progress = Callable[[str], None]
+RunT = TypeVar("RunT")
 
 
 class PipelineError(RuntimeError):
@@ -81,6 +99,16 @@ class DesignRun:
     warnings: tuple[str, ...]
     fcs: Optional[FCSArtifacts] = None
     cost: Optional[CostEstimate] = None  # the cost.json snapshot; None when not priced (see warnings)
+
+
+@dataclass(frozen=True)
+class FpvDesignRun:
+    run_id: str
+    out_dir: Path
+    requirements: FpvRequirements
+    sizing: FpvSizingOutput
+    bom: FpvBOM
+    warnings: tuple[str, ...]
 
 
 def aero_cad_available() -> bool:
@@ -266,20 +294,80 @@ def resolve_stages(with_aero_cad: Optional[bool], with_sitl: Optional[bool]) -> 
     return {"aero_cad": do_aero, "sitl": do_sitl}
 
 
-def run_design(req: OperationalRequirements, outputs_root: Path = DEFAULT_OUTPUTS_ROOT,
-               db_path: Path = DEFAULT_DB_PATH, with_aero_cad: Optional[bool] = None,
-               progress: Progress = _noop, with_sitl: Optional[bool] = None,
-               settings: FabricationSettings = DEFAULT_FABRICATION,
-               assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS) -> DesignRun:
-    """Run the design pipeline for `req`. `with_aero_cad` / `with_sitl` = None run OpenVSP/CAD and the
-    ArduPilot SITL flight test when installed. Raises one of DESIGN_ERRORS when the mission cannot be
-    designed; a failed run's folder keeps a `run_summary.json` with status "failed"."""
-    stages: dict[str, bool] = resolve_stages(with_aero_cad, with_sitl)
-    run_id, out_dir = create_run_dir(outputs_root, new_run_id(req.mission_name))
-    logger.info("[Tool] run_design %s -> %s (%s)", run_id, out_dir, stages)
+def _check_fpv_mass(req: FpvRequirements, sizing: FpvSizingOutput, bom: FpvBOM, db_path: Path) -> None:
+    """PipelineError when the parts list's air mass + payload is not the sized MTOW (a stale or foreign database)."""
+    built_kg: float = bom.air_mass_kg + req.payload_mass_kg
+    if not math.isclose(built_kg, sizing.mtow_kg, rel_tol=FPV_MASS_REL_TOL):
+        raise PipelineError(f"the parts list's air mass {bom.air_mass_kg:.4f} kg + payload {req.payload_mass_kg:g} kg "
+                            f"does not match the sized MTOW {sizing.mtow_kg:.4f} kg: the catalogue database at "
+                            f"{db_path} disagrees with the in-code catalogue (reseed it)")
+
+
+def _execute_fpv(req: FpvRequirements, run_id: str, out_dir: Path, db_path: Path, progress: Progress,
+                 assumptions: DesignAssumptions) -> FpvDesignRun:
+    """FPV step 1: size, take the parts by name, write the files, and stop with FPV_LATER_STEPS_NOTE."""
+    _write_json(out_dir / "requirements.json", req)
+    progress("Sizing the FPV quad (every catalogued part set at its own MTOW)")
+    sizing: FpvSizingOutput = size_fpv(req, assumptions)
+    _write_json(out_dir / "sizing.json", sizing)
+    progress("Selecting the FPV parts from the catalog")
+    ensure_catalog(db_path)
+    bom: FpvBOM = select_fpv_bom(db_path, sizing)
+    _check_fpv_mass(req, sizing, bom, db_path)
+    _write_json(out_dir / "bom.json", bom)
+    warnings: tuple[str, ...] = (FPV_LATER_STEPS_NOTE, *sizing.notes)
+    _write_json(out_dir / "run_summary.json", _summary(run_id, dict(FPV_STAGES), "ok", warnings=list(warnings)))
+    progress("Done")
+    return FpvDesignRun(run_id, out_dir, req, sizing, bom, warnings)
+
+
+def _guarded(run_id: str, out_dir: Path, stages: dict[str, bool], run: Callable[[], RunT]) -> RunT:
+    """`run()`; when it raises, the run folder keeps a `run_summary.json` with status "failed" (both branches)."""
     try:
-        return _execute(req, run_id, out_dir, db_path, stages, progress, settings, assumptions)
+        return run()
     except Exception as exc:
         _write_json(out_dir / "run_summary.json",
                     _summary(run_id, stages, "failed", error=f"{type(exc).__name__}: {exc}"))
         raise
+
+
+def _run_fpv(req: FpvRequirements, outputs_root: Path, db_path: Path, with_aero_cad: Optional[bool],
+             with_sitl: Optional[bool], progress: Progress, assumptions: DesignAssumptions) -> FpvDesignRun:
+    """The FPV branch: aero/CAD and SITL are refused (not built yet) before a run folder is claimed."""
+    if with_aero_cad or with_sitl:
+        raise PipelineError(FPV_LATER_STEPS_NOTE)
+    stages: dict[str, bool] = dict(FPV_STAGES)
+    run_id, out_dir = create_run_dir(outputs_root, new_run_id(req.mission_name))
+    logger.info("[Tool] run_design %s -> %s (%s)", run_id, out_dir, stages)
+    return _guarded(run_id, out_dir, stages,
+                    lambda: _execute_fpv(req, run_id, out_dir, db_path, progress, assumptions))
+
+
+@overload
+def run_design(req: OperationalRequirements, outputs_root: Path = ..., db_path: Path = ...,
+               with_aero_cad: Optional[bool] = ..., progress: Progress = ..., with_sitl: Optional[bool] = ...,
+               settings: FabricationSettings = ..., assumptions: DesignAssumptions = ...) -> DesignRun: ...
+
+
+@overload
+def run_design(req: FpvRequirements, outputs_root: Path = ..., db_path: Path = ...,
+               with_aero_cad: Optional[bool] = ..., progress: Progress = ..., with_sitl: Optional[bool] = ...,
+               settings: FabricationSettings = ..., assumptions: DesignAssumptions = ...) -> FpvDesignRun: ...
+
+
+def run_design(req: Requirements, outputs_root: Path = DEFAULT_OUTPUTS_ROOT,
+               db_path: Path = DEFAULT_DB_PATH, with_aero_cad: Optional[bool] = None,
+               progress: Progress = _noop, with_sitl: Optional[bool] = None,
+               settings: FabricationSettings = DEFAULT_FABRICATION,
+               assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS) -> Union[DesignRun, FpvDesignRun]:
+    """Run the design pipeline for `req`. `with_aero_cad` / `with_sitl` = None run OpenVSP/CAD and the
+    ArduPilot SITL flight test when installed. An FpvRequirements takes the FPV branch, which stops after the parts
+    list and raises PipelineError(FPV_LATER_STEPS_NOTE) when either stage is asked for. Raises one of DESIGN_ERRORS
+    when the mission cannot be designed; a failed run's folder keeps a `run_summary.json` with status "failed"."""
+    if isinstance(req, FpvRequirements):  # before resolve_stages: FPV step 1 has neither stage
+        return _run_fpv(req, outputs_root, db_path, with_aero_cad, with_sitl, progress, assumptions)
+    stages: dict[str, bool] = resolve_stages(with_aero_cad, with_sitl)
+    run_id, out_dir = create_run_dir(outputs_root, new_run_id(req.mission_name))
+    logger.info("[Tool] run_design %s -> %s (%s)", run_id, out_dir, stages)
+    return _guarded(run_id, out_dir, stages,
+                    lambda: _execute(req, run_id, out_dir, db_path, stages, progress, settings, assumptions))

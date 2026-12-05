@@ -14,6 +14,10 @@ from src.schemas.components import CruiseMotor, Esc, IceGenerator, Propeller, Vt
 from src.units import INCH_TO_M
 
 NOMINAL_CELL_V: Final[float] = 3.7
+# LiPo full-charge cell voltage. Basis (FPV Task 6, ruling PF-2): the CNHL pack pages catalogued in
+# src/schemas/fpv_catalog/packs.py state "Please stop charging immediately when the cell voltage has been charged to
+# 4.2V (Normal cell voltage is between 3.7V~4.2V)", e.g. https://chinahobbyline.com/products/
+# cnhl-ministar-series-1300mah-22-2v-6s-120c-lipo-battery-with-xt60-plug (retrieved 2026-12-04).
 MAX_CELL_V: Final[float] = 4.2
 # Voltage ratings are n x 4.2 V (or rounded to 0.1 V): comparisons and cell counts allow this much float noise.
 VOLTAGE_EPS_V: Final[float] = 1e-6

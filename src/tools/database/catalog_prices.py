@@ -5,7 +5,7 @@ or `PRICE_NOT_FOUND`), never an invented figure. Generic payload classes carry n
 list (None, ruling F-1) every row shows its marker: a bad price file never stops seeding or selection.
 """
 
-from typing import Final, Optional, Sequence
+from typing import Collection, Final, Optional, Sequence
 
 from pydantic import BaseModel
 
@@ -30,9 +30,11 @@ def fallback_marker(table: str, row: BaseModel) -> Optional[str]:
     return PRICE_NOT_FOUND
 
 
-def priced_rows(table: str, rows: Sequence[BaseModel], prices: Optional[PriceList]) -> list[BaseModel]:
-    """`rows` copied with `reference_price_usd` from `prices` (a priced table), else unchanged."""
-    if table not in PRICED_TABLES:
+def priced_rows(table: str, rows: Sequence[BaseModel], prices: Optional[PriceList],
+                priced_tables: Collection[str] = PRICED_TABLES) -> list[BaseModel]:
+    """`rows` copied with `reference_price_usd` from `prices` (a table in `priced_tables`), else unchanged. The FPV
+    catalogue passes its own priced tables, so both catalogues share this one price-text path."""
+    if table not in priced_tables:
         return list(rows)
     return [row.model_copy(update={"reference_price_usd": _text(table, row, prices)}) for row in rows]
 

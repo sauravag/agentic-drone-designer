@@ -9,9 +9,7 @@ Run directly: `python -m src.tools.database.seed_data`
 import functools
 import math
 import sqlite3
-import types
 from contextlib import closing
-import typing
 from pathlib import Path
 from typing import Final, Optional
 
@@ -24,9 +22,11 @@ from src.schemas.components import (AirspeedSensor, Cell, CruiseMotor, Esc, GpsU
                                     PowerModule, Propeller, RcReceiver, TelemetryLink, VtolMotor)
 from src.schemas.payload_catalog import PAYLOADS
 from src.tools.cost.price_list import catalogue_price_list
+from src.tools.database import fpv_seed
 from src.tools.database.catalog_prices import fill_reference_prices
 from src.tools.database.catalog_variants import (cruise_motor_rows, esc_rows, generator_rows, propeller_rows,
                                                  vtol_motor_rows)
+from src.tools.database.sqlite_tables import rebuild_table
 
 DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "cots_catalog.db"
 # Bump whenever a table's columns or seeded rows change: ensure_catalog reseeds a file with another version.
@@ -40,7 +40,19 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 # 9: telemetry_links.has_serial_port (Task 6 fix round 1: the DTC BluSDR-6 has no serial port).
 # 10: supply_min_v/supply_max_v on telemetry_links and payloads (ruling F-1), power_modules.interface (ruling F-2).
 # 11: reference_price_usd filled from data/prices
-CATALOG_VERSION: Final[int] = 11
+# 12: fpv_* tables (FPV quad step 1). Every later commit that adds fpv_* rows bumps it again (ruling FR-7), or a
+#     stale catalog keeps empty fpv_* tables.
+# 13: researched fpv_frames rows (FPV Task 5).
+# At the kit-fix merge the merged CATALOG_VERSION must be >= 19: above every number either branch seeded (12-18 here,
+# 12-13 on kit-fix, each with different content), because ensure_catalog reseeds only on a version change and a
+# reused number would keep a stale catalog.db (ruling FR-35, final review I-2).
+# 14: researched fpv_motors, fpv_propellers, fpv_escs and fpv_packs rows (FPV Task 6).
+# 15: fpv_propellers.hub_shaft_mm (the shaft a hub fits, ruling FR-15) and the Task 6 fix-round rows.
+# 16: researched fpv_flight_controllers, fpv_gps_units, fpv_receivers, fpv_cameras, fpv_vtxs, fpv_antennas and
+#     fpv_goggles rows (FPV Task 7).
+# 17: Task 7 fix round 1: HGLRC M100 PRO dropped (ruling FR-18), SKY04X PRO second source.
+# 18: fpv_packs.burst_c and burst_duration_s (ruling FR-30, Task 10 fix round).
+CATALOG_VERSION: Final[int] = 18
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,
@@ -311,45 +323,16 @@ def catalog_rows(table: str) -> list:
     return list(_cached_catalog()[table])
 
 
-def _is_optional(annotation: object) -> bool:
-    return typing.get_origin(annotation) in (typing.Union, types.UnionType) and type(None) in typing.get_args(annotation)
-
-
-def _sql_type(annotation: object) -> str:
-    # Unwrap Optional[X] -> X; Literal[...] and str map to TEXT.
-    if _is_optional(annotation):
-        annotation = next(a for a in typing.get_args(annotation) if a is not type(None))
-    if annotation is float:
-        return "REAL"
-    if annotation is int:
-        return "INTEGER"
-    return "TEXT"
-
-
-def _create_table_sql(table: str, model: type[BaseModel]) -> str:
-    columns: list[str] = ["id INTEGER PRIMARY KEY AUTOINCREMENT"]
-    for name, info in model.model_fields.items():
-        if name != "id":
-            nullable: str = "" if _is_optional(info.annotation) else " NOT NULL"
-            columns.append(f"{name} {_sql_type(info.annotation)}{nullable}")
-    return f"CREATE TABLE {table} ({', '.join(columns)})"
-
-
 def seed_database(db_path: Path = DEFAULT_DB_PATH) -> Path:
-    """(Re)create the catalog at `db_path`. Idempotent: tables are dropped and rebuilt."""
+    """(Re)create the catalog at `db_path`, the fixed-wing tables and then the separate `fpv_*` tables. Idempotent:
+    tables are dropped and rebuilt."""
     catalog: dict[str, list[BaseModel]] = build_catalog()
     db_path.parent.mkdir(parents=True, exist_ok=True)
     # closing() releases the file handle; the inner `with conn` wraps everything in one transaction.
     with closing(sqlite3.connect(db_path)) as conn, conn:
         for table, model in CATALOG_TABLES.items():
-            conn.execute(f"DROP TABLE IF EXISTS {table}")
-            conn.execute(_create_table_sql(table, model))
-            fields: list[str] = [f for f in model.model_fields if f != "id"]
-            placeholders: str = ", ".join("?" for _ in fields)
-            conn.executemany(
-                f"INSERT INTO {table} ({', '.join(fields)}) VALUES ({placeholders})",
-                [tuple(getattr(row, f) for f in fields) for row in catalog[table]],
-            )
+            rebuild_table(conn, table, model, catalog[table])
+        fpv_seed.seed_fpv_tables(conn, fpv_seed.build_fpv_catalog(catalogue_price_list()))
         conn.execute(f"PRAGMA user_version = {CATALOG_VERSION}")  # an int constant, never user input
     return db_path
 

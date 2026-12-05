@@ -1,5 +1,6 @@
 """Propeller CT/CP tables: accuracy against the BEMT model, range handling, failure rules and the on-disk cache."""
 
+import dataclasses
 import json
 import logging
 import math
@@ -13,6 +14,7 @@ import numpy as np
 import pytest
 
 from src.schemas.requirements import OperationalRequirements
+from src.tools.database import fpv_seed
 from src.tools.propulsion import prop_tables
 from src.tools.propulsion.bemt import (PROP_AIRFOIL, PROP_MODEL_VERSION, PropBatch, PropModelError, bemt_point,
                                        generic_blade)
@@ -77,7 +79,7 @@ def counted_build(small_table: PropellerTable, monkeypatch: pytest.MonkeyPatch) 
     """Replace the slow table build with the shared small table and record each call."""
     calls: list[tuple[float, float]] = []
 
-    def fake_build(diameter_m: float, pitch_m: float) -> PropellerTable:
+    def fake_build(diameter_m: float, pitch_m: float, n_blades: int = 2) -> PropellerTable:
         calls.append((diameter_m, pitch_m))
         return small_table
     monkeypatch.setattr(prop_tables, "_build_table", fake_build)
@@ -394,7 +396,9 @@ def test_grid_constants_change_the_cache_key(isolated_cache: Path, counted_build
     propeller_table(*SMALL_PROP)
     (path,) = _cache_files(isolated_cache)
     assert prop_tables.GRID_SPEC in path.name
-    monkeypatch.setattr(prop_tables, "GRID_SPEC", "abcdef0123")
+    # the fixed-wing grid (FIXED_WING_GRID, keyed by GRID_SPEC) is read at call time: a new spec is a new key
+    monkeypatch.setattr(prop_tables, "FIXED_WING_GRID",
+                        dataclasses.replace(prop_tables.FIXED_WING_GRID, spec="abcdef0123"))
     propeller_table.cache_clear()
     propeller_table(*SMALL_PROP)
     assert len(counted_build) == 2 and len(_cache_files(isolated_cache)) == 2
@@ -497,6 +501,7 @@ def test_warm_cache_builds_each_distinct_catalogue_propeller_once(
     props = [SimpleNamespace(diameter_m=0.254, pitch_m=0.127), SimpleNamespace(diameter_m=0.254, pitch_m=0.127),
              SimpleNamespace(diameter_m=0.3048, pitch_m=0.1524)]
     monkeypatch.setattr(prop_tables, "_catalogue_propellers", lambda: props)
+    monkeypatch.setattr(fpv_seed, "fpv_rows", lambda table: [])  # fixed-wing catalogue only here
 
     summary = prop_tables.warm_cache()
     prop_tables.main(["--warm"])
@@ -510,10 +515,11 @@ def test_warm_cache_builds_each_distinct_catalogue_propeller_once(
 def test_warm_cache_reports_a_failed_build(monkeypatch: pytest.MonkeyPatch) -> None:
     from types import SimpleNamespace
 
-    def broken(diameter_m: float, pitch_m: float) -> PropellerTable:
+    def broken(diameter_m: float, pitch_m: float, n_blades: int = 2) -> PropellerTable:
         raise PropModelError("no converge")
 
     monkeypatch.setattr(prop_tables, "_build_table", broken)
+    monkeypatch.setattr(fpv_seed, "fpv_rows", lambda table: [])  # fixed-wing catalogue only here
     monkeypatch.setattr(prop_tables, "_catalogue_propellers",
                         lambda: [SimpleNamespace(diameter_m=0.1, pitch_m=0.05)])
 

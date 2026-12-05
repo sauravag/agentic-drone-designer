@@ -4,9 +4,11 @@ import json
 from pathlib import Path
 
 from src.schemas.components import SelectedBOM
+from src.schemas.fpv_catalog.references import OSCAR_LIANG_MOTORS_URL
+from src.schemas.fpv_requirements import FpvRequirements
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import SizingOutput
-from src.ui.examples import (G1_ELECTRIC_FW, G1_EPP_HAND, G1_HAND_LAUNCH, G1_VTAIL_PUSHER_FW, G2_ELECTRIC_VTOL,
+from src.ui.examples import (FPV7_SCOUT, G1_ELECTRIC_FW, G1_EPP_HAND, G1_HAND_LAUNCH, G1_VTAIL_PUSHER_FW, G2_ELECTRIC_VTOL,
                              G2_VTAIL_PUSHER_VTOL, G3_HYBRID_VTOL)
 
 # Electric quadplane VTOL that fails to close at defaults (copy of the failing g1 run's requirements). A test fixture,
@@ -51,6 +53,18 @@ def saved_kit_design(case: str) -> tuple[OperationalRequirements, SizingOutput, 
             SelectedBOM.model_validate(read("bom")))
 
 
+# FPV step-1 references (ruling FR-28: 7 in only). Every requirement figure the reference leaves to a default or sets
+# itself is listed with its basis: "sourced: <url>" or "user-stated <date>" (spec 10.8; nothing is invented).
+CONTROLLER_CHOSEN_BASIS: str = ("reference-design input chosen by the controller, 2026-12-05 (not a user decision; "
+                                "a real scout states its own flight time)")
+FPV_CASES: dict[str, FpvRequirements] = {"fpv7_scout": FPV7_SCOUT}
+FPV_REFERENCE_BASIS: dict[str, dict[str, str]] = {
+    "fpv7_scout": {
+        "thrust_to_weight_min": f"sourced: {OSCAR_LIANG_MOTORS_URL} (scout default 3.0: the source's figure for slow "
+                                f"aerial photography rigs, >3:1, applied as a floor)",
+        "flight_time_min": CONTROLLER_CHOSEN_BASIS},
+}
+
 __all__ = ["CASES", "KIT_VARIANTS", "KIT_DESIGN_CASES", "KIT_DESIGN_DIR", "saved_kit_design", "REQ_FAILED",
-           "G1_ELECTRIC_FW", "G2_ELECTRIC_VTOL", "G3_HYBRID_VTOL", "G1_VTAIL_PUSHER_FW", "G2_VTAIL_PUSHER_VTOL",
-           "G1_HAND_LAUNCH", "G1_EPP_HAND"]
+           "FPV_CASES", "FPV_REFERENCE_BASIS", "FPV7_SCOUT", "G1_ELECTRIC_FW", "G2_ELECTRIC_VTOL", "G3_HYBRID_VTOL",
+           "G1_VTAIL_PUSHER_FW", "G2_VTAIL_PUSHER_VTOL", "G1_HAND_LAUNCH", "G1_EPP_HAND"]
