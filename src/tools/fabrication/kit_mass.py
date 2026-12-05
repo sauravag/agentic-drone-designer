@@ -15,7 +15,7 @@
   their share), distributed like the structure (its CG, and the same fraction of its inertia).
 """
 
-from typing import Final, Sequence
+from typing import Final, Literal, NamedTuple, Sequence
 
 import build123d as bd
 import numpy as np
@@ -34,6 +34,17 @@ PRISM_INERTIA_DIVISOR: Final[float] = 12.0
 CYLINDER_AXIAL_DIVISOR: Final[float] = 2.0
 TRANSVERSE_RADIUS_FACTOR: Final[float] = 3.0
 IN_PLANE: Final[np.ndarray] = np.diag([1.0, 1.0, 0.0])  # local axes that see the slab thickness
+OVERWRAP_ROLE: Final[str] = "overwrap"
+ItemKind = Literal["part", "tube", "linear", "cover", "foam", "overwrap", "glue"]
+
+
+class KitMassEntry(NamedTuple):
+    """One kit mass item with what it was cut from: its kind and its part family, tube role, stock / cover / foam
+    kind (the as-built ledger maps each onto a sizing key, `as_built.ledger.sizing_key`)."""
+
+    kind: ItemKind
+    family_or_role: str
+    item: mp.MassItem
 
 
 def _rotation(location: bd.Location) -> np.ndarray:
@@ -124,15 +135,21 @@ def _glue(structure: Sequence[mp.MassItem], settings: FabricationSettings) -> mp
     return mp.MassItem(GLUE_NAME, f * whole.mass_kg, whole.cg_m, _mat(f * np.array(whole.inertia_kgm2)))
 
 
+def kit_mass_entries(kit: Kit, settings: FabricationSettings) -> list[KitMassEntry]:
+    """Parts, tubes, linear stock, the overwrap, covering, foam, then glue/hardware (module docstring), each tagged."""
+    structure = [KitMassEntry("part", p.family, part_item(p, settings)) for p in kit.parts]
+    structure += [KitMassEntry("tube", t.role, _tube(t, settings)) for t in kit.tubes]
+    structure += [KitMassEntry("linear", s.kind, _strip(s)) for s in kit.linear]
+    covering = [KitMassEntry("cover", c.kind, _cover(c, settings, kit.dbox_sheet_m)) for c in kit.covering]
+    glued_wood = [e.item for e in covering if e.family_or_role == "dbox"]  # glued, not ironed on
+    foam = [KitMassEntry("foam", part.kind, foam_item(part)) for part in kit.foam]
+    glue = KitMassEntry("glue", GLUE_NAME, _glue([e.item for e in structure] + glued_wood, settings))
+    return [*structure, KitMassEntry("overwrap", OVERWRAP_ROLE, overwrap_item(kit)), *covering, *foam, glue]
+
+
 def kit_mass_items(kit: Kit, settings: FabricationSettings) -> list[mp.MassItem]:
     """Parts, tubes, linear stock, the overwrap, covering, foam, then glue/hardware (module docstring)."""
-    structure = [part_item(p, settings) for p in kit.parts]
-    structure += [_tube(t, settings) for t in kit.tubes]
-    structure += [_strip(s) for s in kit.linear]
-    covering = [_cover(c, settings, kit.dbox_sheet_m) for c in kit.covering]
-    glued_wood = [item for cover, item in zip(kit.covering, covering) if cover.kind == "dbox"]  # glued, not ironed on
-    foam = [foam_item(part) for part in kit.foam]
-    return structure + [overwrap_item(kit)] + covering + foam + [_glue(structure + glued_wood, settings)]
+    return [entry.item for entry in kit_mass_entries(kit, settings)]
 
 
 def kit_mass_kg(kit: Kit, settings: FabricationSettings) -> float:

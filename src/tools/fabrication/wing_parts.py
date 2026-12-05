@@ -100,6 +100,11 @@ SERVO_CUTOUT_CHORD_M: Final[float] = 0.013  # 9 g micro servo body, lying spanwi
 SERVO_CUTOUT_SPAN_M: Final[float] = 0.024
 SERVO_CHORD_FRACTION: Final[float] = 0.45  # plate centre, ahead of the hinge
 SERVO_PLATE_LABELS: Final[tuple[str, str]] = ("WR-SV", "WL-SV")  # right, left (`wing_ribs` mirrors the right)
+# Label prefixes of the parts cut for each surface (`<panel name>-`: the wing panels `WR`, `WL`; the tail panels of
+# `tail_panels`, `HR`, `HL`, `VR`, `VL` and the fin `V`); the as-built ledger books a part by them (`as_built.ledger`).
+WING_LABEL_PREFIXES: Final[tuple[str, ...]] = ("WR-", "WL-")
+TAIL_LABEL_PREFIXES: Final[tuple[str, ...]] = ("HR-", "HL-", "VR-", "VL-", "V-")
+TAIL_MOUNT_LABEL: Final[str] = "TM-1"  # the fin mount on the boom (R20)
 TAIL_MOUNT_MIN_WIDTH_M: Final[float] = 0.020
 RIB_ROTATION_DEG: Final[tuple[float, float, float]] = (90.0, 0.0, 0.0)  # local y -> up, local z -> -y
 FLAT_ROTATION_DEG: Final[tuple[float, float, float]] = (0.0, 0.0, 0.0)
@@ -716,7 +721,7 @@ def _fin_mount(layout: AircraftLayout, fin: SurfacePlanform) -> tuple[KitPart, .
     width = max(boom.diameter_m, TAIL_MOUNT_MIN_WIDTH_M)
     outline = rect_face(0.0, -width / 2.0, fin.root_chord_m, width / 2.0)
     location = bd.Location((fin.x_le_root_m, 0.0, boom.z_m + boom.diameter_m / 2.0), FLAT_ROTATION_DEG)
-    return (KitPart("TM-1", "plate", outline, location),)
+    return (KitPart(TAIL_MOUNT_LABEL, "plate", outline, location),)
 
 
 def _rib_top_m(index: int, span_m: float, thickness_m: float) -> float:

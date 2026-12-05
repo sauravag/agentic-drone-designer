@@ -39,7 +39,10 @@ KIT_DECIMALS: Final[int] = 6  # micron: the CAD kernel differs from the 12th dig
 # SizingOutput keys added after the stored snapshots were taken (left out of the comparison until the next deliberate
 # re-baseline). The EPP wing fields (2026-11-26) are left out: every golden design is built-up and hand-free.
 NEW_SIZING_KEYS: Final[frozenset[str]] = frozenset({
-    "wing_material", "hand_launch_throw_speed_ms", "epp_panel_density_kg_m3", "epp_block_density_kg_m3"})
+    "wing_material", "hand_launch_throw_speed_ms", "epp_panel_density_kg_m3", "epp_block_density_kg_m3",
+    # Task 13: the as-built fields (kit-fix spec 5.2) are new and None in model sizing; they join at the Task 17
+    # re-baseline.
+    "built_pod_diameter_m", "built_pod_length_m", "kit_pod_anchor_m", "built_mass_passes", "structure_source"})
 # Step 1 re-baseline (kit-fix spec §5.1): payload_name and the booked pack (battery_pack_name, battery_cell_name,
 # battery_series, battery_parallel, pack_passes, sizing_notes) joined the comparison at the kit-fix Task 4 re-baseline.
 # Price text is display only (catalogue `reference_price_usd` is filled from data/prices): never part of a snapshot.

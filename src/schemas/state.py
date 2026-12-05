@@ -144,6 +144,15 @@ class SizingOutput(_Frozen):
     hand_launch_throw_speed_ms: Optional[Positive] = None
     epp_panel_density_kg_m3: Optional[Positive] = None
     epp_block_density_kg_m3: Optional[Positive] = None
+    # The as-built mass sizing was closed on (kit-fix spec 5.2): the built pod whose diameter and length set the
+    # fuselage drag (the geometry diameter above stays the sized one), the diameter its growth cap is anchored on, the
+    # closure's passes, and where the structure mass came from ("kit": the as-built ledger; "model estimate": no kit,
+    # sizing's own estimate). None in records sized without it.
+    built_pod_diameter_m: Optional[Positive] = None
+    built_pod_length_m: Optional[Positive] = None
+    kit_pod_anchor_m: Optional[Positive] = None
+    built_mass_passes: Optional[int] = Field(None, ge=1)
+    structure_source: Optional[Literal["kit", "model estimate"]] = None
 
     @model_validator(mode="after")
     def _mass_closure(self) -> "SizingOutput":

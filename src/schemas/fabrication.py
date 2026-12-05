@@ -107,6 +107,9 @@ DEFAULT_FILM_KG_M2: Final[float] = 0.09
 DEFAULT_FUSELAGE_COVER_KG_M2: Final[float] = 0.24  # 1.5 mm balsa sheet
 DEFAULT_FUSELAGE_COVER_THICKNESS_M: Final[float] = 0.0015
 DEFAULT_GLUE_FRACTION: Final[float] = 0.10
+# What `glue_fraction` books (the kit's `glue_hardware`, kit-fix K9): adhesive only, so it never overlaps sizing's
+# `systems` basis (servos, fasteners, mounts, connectors: `mass_model.SYSTEMS_FRACTION_BASIS`).
+FABRICATION_GLUE_DESCRIPTION: Final[str] = "Adhesive mass as a fraction of structure mass."
 DEFAULT_CARBON_DENSITY_KG_M3: Final[float] = 1600.0
 DEFAULT_CARBON_MODULUS_PA: Final[float] = 70e9
 DEFAULT_CARBON_SHEAR_MODULUS_PA: Final[float] = 5e9
@@ -179,7 +182,7 @@ class FabricationSettings(BaseModel):
     )
     glue_fraction: float = Field(
         DEFAULT_GLUE_FRACTION, ge=0.0, le=1.0,
-        description="Adhesive mass as a fraction of structure mass.",
+        description=FABRICATION_GLUE_DESCRIPTION,
     )
     carbon_density_kg_m3: float = Field(
         DEFAULT_CARBON_DENSITY_KG_M3, gt=0.0,
