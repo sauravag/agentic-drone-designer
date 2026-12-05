@@ -178,7 +178,9 @@ def explore(view: AgentRunView, db_path: Path) -> tuple[ExploreOption, ...]:
     """On-demand improvement mode: what shrinks a converged design the most per stated step."""
     if view.status != STATUS_CONVERGED or view.requirements is None or view.sizing is None:
         raise ValueError("improvement options need a converged design with sizing results")
-    return tuple(explore_improvement(view.requirements, view.design_assumptions, db_path))
+    # K-59: the run's sizing is the design's own kit/mass closure, the base of the chosen option's kit-closed saving
+    return tuple(explore_improvement(view.requirements, view.design_assumptions, db_path,
+                                     base_closed_mtow_kg=view.sizing.mtow_kg))
 
 
 def _critic_line(entry: dict[str, Any]) -> str:

@@ -100,6 +100,7 @@ class ExploreOption:
     group_drop: bool
     basis: str = ""  # how the option was evaluated (IMPROVEMENT_BASIS_NOTE in improvement mode)
     kit_closed: bool = False  # its `result` is the kit-closed evaluation (the improvement explorer's chosen option)
+    kit_closed_saved_kg: Optional[float] = None  # K-59: base closed MTOW - this option's closed MTOW (chosen only)
 
     def to_json(self) -> dict[str, object]:
         return {
@@ -107,6 +108,7 @@ class ExploreOption:
             "relative_change": self.relative_change, "closes": self.closes,
             "mtow_saved_kg": round_fact(self.mtow_saved_kg), "group_drop": self.group_drop,
             "basis": self.basis, "kit_closed": self.kit_closed,
+            "kit_closed_saved_kg": round_fact(self.kit_closed_saved_kg),
         }
 
 
@@ -362,7 +364,8 @@ def _improve_lever(search: _Search, name: str, lever: Lever,
 
 
 def explore_improvement(req: OperationalRequirements, assumptions: DesignAssumptions, db_path: Path,
-                        time_budget_s: float = IMPROVEMENT_BUDGET_S) -> list[ExploreOption]:
+                        time_budget_s: float = IMPROVEMENT_BUDGET_S,
+                        base_closed_mtow_kg: Optional[float] = None) -> list[ExploreOption]:
     """Per-lever sensitivity of a converged design: MTOW saved for one stated step, ranked by MTOW saved per
     relative change (closing first).
 
@@ -370,7 +373,8 @@ def explore_improvement(req: OperationalRequirements, assumptions: DesignAssumpt
     (reserve floor, default knobs; counts against the budget), not against the run's own sizing: that may use
     unfloored reserves and critic-adjusted knobs, so comparing to it would mix two different evaluations.
     Ruling K-58: the reference and the levers use the plain sizing (model estimate); the chosen option is then
-    closed on its kit, outside the budget (`_close_chosen`)."""
+    closed on its kit, outside the budget (`_close_chosen`); with `base_closed_mtow_kg` (the design's own closed MTOW,
+    already computed by its run: no second closure) the chosen option also carries its kit-closed saving (K-59)."""
     search = _Search(req, assumptions, db_path, time.monotonic() + time_budget_s, kit_closure=False)
     reference = search.probe(_change(REFERENCE_LABEL))
     options = [o for name, lever in LEVERS.items() if (o := _improve_lever(search, name, lever, reference))]
@@ -379,12 +383,14 @@ def explore_improvement(req: OperationalRequirements, assumptions: DesignAssumpt
         saved = option.mtow_saved_kg
         return (not option.closes, -saved / option.relative_change if saved is not None else math.inf)
 
-    return _close_chosen(search, sorted(options, key=rank))
+    return _close_chosen(search, sorted(options, key=rank), base_closed_mtow_kg)
 
 
-def _close_chosen(search: _Search, options: list[ExploreOption]) -> list[ExploreOption]:
+def _close_chosen(search: _Search, options: list[ExploreOption],
+                  base_closed_mtow_kg: Optional[float]) -> list[ExploreOption]:
     """Every option labelled IMPROVEMENT_BASIS_NOTE; the first-ranked (the one recommended), if it was evaluated,
-    re-evaluated with the kit closure. Its saving stays the model-estimate ranking value."""
+    re-evaluated with the kit closure. Its `mtow_saved_kg` stays the model-estimate ranking value; its kit-closed
+    saving is `base_closed_mtow_kg` minus its closed MTOW (None without a base or a closed MTOW)."""
     labelled = [replace(o, basis=IMPROVEMENT_BASIS_NOTE) for o in options]
     if not labelled or labelled[0].result.reason == TIME_BUDGET_REASON:
         return labelled
@@ -392,4 +398,7 @@ def _close_chosen(search: _Search, options: list[ExploreOption]) -> list[Explore
     closed = replace(search, kit_closure=True, deadline=math.inf).probe(chosen.change)
     if closed is None:  # unreachable without a deadline; keeps the type honest
         return labelled
-    return [replace(chosen, result=closed, closes=closed.closes, kit_closed=True), *labelled[1:]]
+    kit_saved = (None if base_closed_mtow_kg is None or closed.mtow_kg is None
+                 else base_closed_mtow_kg - closed.mtow_kg)
+    return [replace(chosen, result=closed, closes=closed.closes, kit_closed=True, kit_closed_saved_kg=kit_saved),
+            *labelled[1:]]

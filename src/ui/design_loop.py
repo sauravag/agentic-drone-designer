@@ -36,6 +36,8 @@ NONE_CLOSE_HEADING: Final[str] = "No single change closes the design (checked wi
 CHECKED_NOTE: Final[str] = "checked with sizing + catalog only"
 EDITED_SUFFIX: Final[str] = " (edited)"
 MINUS: Final[str] = "−"  # the typographic minus for mass savings
+MODEL_SAVING_LABEL: Final[str] = "model estimate"  # K-59: the improvement ranking basis
+KIT_SAVING_LABEL: Final[str] = "kit-closed"  # K-59: base closed MTOW - chosen option closed MTOW
 HISTORY_COLUMNS: Final[list[int]] = [4, 1]
 RERUN_FAILURE: Final[str] = "The re-run failed unexpectedly; details are in the server log."
 EXPLORE_FAILURE: Final[str] = "Exploring alternatives failed unexpectedly; details are in the server log."
@@ -139,13 +141,22 @@ def saving_text(mtow_saved_kg: float) -> str:
     return f"MTOW {sign} {abs(mtow_saved_kg):.1f} kg"
 
 
+def savings_text(option: dict[str, Any]) -> str:
+    """The card's savings, each with its basis (ruling K-59: no card mixes bases): the model-estimate ranking saving,
+    and for the chosen option its kit-closed saving."""
+    parts = [f"{MODEL_SAVING_LABEL}: {saving_text(option['mtow_saved_kg'])}"]
+    if option.get("kit_closed_saved_kg") is not None:
+        parts.append(f"{KIT_SAVING_LABEL}: {saving_text(option['kit_closed_saved_kg'])}")
+    return "; ".join(parts)
+
+
 def _closing_card(index: int, option: dict[str, Any], view: AgentRunView, saving: bool) -> None:
     change = ChangeSet.model_validate(option["change"])
     with st.container(border=True):
         text = change_text(change, view)
         if saving and option.get("mtow_saved_kg") is not None:
             drop = ", drops a DoD group" if option.get("group_drop") else ""
-            st.markdown(f"**{text}**: {saving_text(option['mtow_saved_kg'])}{drop}")
+            st.markdown(f"**{text}**: {savings_text(option)}{drop}")
         else:
             st.markdown(f"**{text}**")
         basis = f" ({option['basis']})" if option.get("basis") else ""  # K-58: improvement options say how ranked

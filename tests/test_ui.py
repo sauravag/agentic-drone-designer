@@ -487,6 +487,14 @@ def test_improvement_savings_read_with_a_true_minus_and_gains_with_a_plus() -> N
     assert saving_text(-0.12) == "MTOW + 0.1 kg"
 
 
+def test_a_card_labels_each_saving_with_its_basis() -> None:  # K-59: no card mixes bases
+    from src.ui.design_loop import savings_text
+
+    assert savings_text({"mtow_saved_kg": 0.61}) == "model estimate: MTOW − 0.6 kg"
+    assert (savings_text({"mtow_saved_kg": 0.61, "kit_closed_saved_kg": 0.31})
+            == "model estimate: MTOW − 0.6 kg; kit-closed: MTOW − 0.3 kg")
+
+
 def test_rerun_uses_the_stage_checkboxes_at_click_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from src.ui import agent_service
 

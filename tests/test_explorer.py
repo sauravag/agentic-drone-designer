@@ -199,3 +199,24 @@ def test_improvement_levers_use_the_model_estimate(db: Path) -> None:
 
 def test_closure_options_carry_no_ranking_basis(closure_options: list) -> None:
     assert all(o.basis == "" and not o.kit_closed for o in closure_options)
+
+
+def test_g1_chosen_option_shows_its_kit_closed_saving_against_the_base_closure(db: Path) -> None:
+    """K-59: the chosen option's kit-closed saving is the design's own closed MTOW (already computed by the run) minus
+    the chosen option's closed MTOW; the model-estimate saving stays alongside, each labelled on the card."""
+    from src.schemas.fabrication import DEFAULT_FABRICATION
+    from src.tools.as_built.closure import size_as_built
+
+    base = size_as_built(G1_ELECTRIC_FW, None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, db).sizing.mtow_kg
+    options = explore_improvement(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db, time_budget_s=NO_BUDGET,
+                                  base_closed_mtow_kg=base)
+    chosen = options[0]
+    assert chosen.kit_closed and chosen.result.mtow_kg is not None and chosen.mtow_saved_kg is not None
+    assert chosen.kit_closed_saved_kg == pytest.approx(base - chosen.result.mtow_kg, rel=1e-12)
+    assert all(o.kit_closed_saved_kg is None for o in options[1:])
+    assert chosen.to_json()["kit_closed_saved_kg"] == round(chosen.kit_closed_saved_kg, 2)
+
+
+def test_without_a_base_closure_the_chosen_option_has_no_kit_saving(db: Path) -> None:
+    options = explore_improvement(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db, time_budget_s=NO_BUDGET)
+    assert options[0].kit_closed and options[0].kit_closed_saved_kg is None
