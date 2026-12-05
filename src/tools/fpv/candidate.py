@@ -1,0 +1,308 @@
+"""One FPV part set evaluated at its own MTOW (spec §7.2, the kit-fix K-38 rule; plan Task 10).
+
+The rules run in a fixed order and the first that fails returns its rejection:
+
+1. the pack's series count is within the motor's rated cells (RULE_CELLS);
+2. the propeller's hub fits the motor's shaft (RULE_HUB, ruling FR-15);
+3. the propeller passed its thrust-table gate and the calibration covers it and the motor's family (RULE_CALIBRATION,
+   rulings FR-25 and FR-28: an uncalibrated pair is refused naming the gap, never modelled uncalibrated);
+4. the site's air is on the propeller table's FPV density axis (RULE_AIR, FR-26);
+5. full throttle on the CHARGED pack has an operating point inside the motor's max current (RULE_MOTOR_CURRENT) and
+   inside the propeller table (RULE_TABLE: never extrapolated);
+6. a 4-in-1 ESC and flight controller carry that current per channel (RULE_STACK);
+7. 4 x the full-throttle motor current is within the pack's continuous rating (RULE_PACK_C; the plan's rule as
+   stated: the battery-side current, 4 x electrical power / bus voltage, is higher by the ESC loss);
+8. MTOW = the set's air mass + the payload;
+9. hover at W/4 on the nominal pack, also reachable on the sagged pack (RULE_HOVER), with hover tip Mach within
+   PROP_TIP_MACH_MAX (RULE_TIP_MACH);
+10. T/W = 4 x full-throttle thrust on the SAGGED pack / (MTOW x G0);
+11. flight time = usable energy (after the reserve) / (4 x hover electrical power + hotel power).
+
+Left out and reported, never estimated (spec §10 plan calls): wiring mass, and the draw of any part whose maker
+publishes none (listed in `FpvEvaluation.unpowered`). The 4-in-1 ESC efficiency is the existing ESC_EFFICIENCY_SMALL.
+"""
+
+from dataclasses import dataclass
+from typing import Final, Optional, Sequence, TypeVar, Union
+
+from src.schemas.fpv_components import (FpvAntenna, FpvCamera, FpvEsc, FpvFlightController, FpvGps, FpvMotor,
+                                        FpvPack, FpvPart, FpvPropeller, FpvReceiver, FpvVtx, hub_fits_shaft)
+from src.schemas.fpv_references import CommercialFrame
+from src.schemas.fpv_requirements import FpvRequirements
+from src.schemas.propulsion import OperatingPoint
+from src.tools.database.catalog_variants import ESC_EFFICIENCY_SMALL
+from src.tools.database.fpv_seed import FpvCatalog
+from src.tools.fpv.calibration import Calibration, CalibrationSet, calibrated_drive, stored_calibration
+from src.tools.fpv.drive import FpvDrive, FpvSite, OutsideTableError, air_on_table, drive_thrust_n
+from src.tools.fpv.prop_gate import prop_gate
+from src.tools.propulsion.match_types import PROP_TIP_MACH_MAX
+from src.units import G0, WH_TO_J
+
+__all__ = ["CURRENT_CLAMP_RTOL", "ESC_EFFICIENCY_SMALL", "PROP_TIP_MACH_MAX", "ROTORS", "RULE_AIR",
+           "RULE_CALIBRATION", "RULE_CELLS", "RULE_HOVER", "RULE_HUB", "RULE_MOTOR_CURRENT", "RULE_NO_ELECTRONICS",
+           "RULE_PACK_C", "RULE_STACK", "RULE_TABLE", "RULE_TIP_MACH", "FpvElectronics", "FpvEvaluation", "FpvParts",
+           "FpvRejection", "evaluate_drive", "hotel_power_w", "lightest_electronics", "lightest_stack"]
+
+RULE_CELLS: Final[str] = "cells"
+RULE_HUB: Final[str] = "hub fit"
+RULE_CALIBRATION: Final[str] = "calibration"
+RULE_AIR: Final[str] = "air off table"
+RULE_MOTOR_CURRENT: Final[str] = "motor current"
+RULE_TABLE: Final[str] = "propeller table range"
+RULE_STACK: Final[str] = "stack"
+RULE_PACK_C: Final[str] = "pack C rating"
+RULE_HOVER: Final[str] = "hover"
+RULE_TIP_MACH: Final[str] = "hover tip Mach"
+RULE_NO_ELECTRONICS: Final[str] = "electronics"
+
+ROTORS: Final[int] = 4
+FULL_THROTTLE: Final[float] = 1.0
+STATIC_AIRSPEED_MS: Final[float] = 0.0
+SECONDS_PER_MINUTE: Final[float] = 60.0
+# Full-throttle current at or above max_current_a x (1 - this) means `Propulsor._motor_torque_nm`'s current clamp
+# was reached (the motor could not deliver the torque unclamped); the tolerance absorbs float noise only.
+CURRENT_CLAMP_RTOL: Final[float] = 1e-6
+# `thrust_n` solves the full-throttle rpm by a root search, so solving the point back at that thrust can put the motor
+# voltage a few parts in 1e10 over the bus, and `point_for_thrust` would refuse it as unreachable (measured: 4.8e-10
+# for the Hobbywing 2807 1300KV + HQProp 7X3.5X3V1S on a charged 6S pack). The full-throttle point is therefore solved
+# against bus x (1 + this): float noise only, far below any physical margin.
+FULL_THROTTLE_BUS_RTOL: Final[float] = 1e-6
+HOVER_POINT: Final[str] = "Hover"
+FULL_THROTTLE_POINT: Final[str] = "Full throttle"
+
+PartT = TypeVar("PartT", bound=FpvPart)
+
+
+@dataclass(frozen=True)
+class FpvRejection:
+    rule: str  # one of the RULE_* constants
+    detail: str
+
+
+@dataclass(frozen=True)
+class FpvElectronics:
+    gps: Optional[FpvGps]
+    receiver: FpvReceiver
+    camera: FpvCamera
+    vtx: FpvVtx
+    antenna: FpvAntenna
+
+    @property
+    def parts(self) -> tuple[FpvPart, ...]:
+        fitted: tuple[Optional[FpvPart], ...] = (self.gps, self.receiver, self.camera, self.vtx, self.antenna)
+        return tuple(p for p in fitted if p is not None)
+
+    @property
+    def mass_kg(self) -> float:
+        return sum(p.mass_kg for p in self.parts)
+
+
+@dataclass(frozen=True)
+class FpvParts:
+    motor: FpvMotor
+    propeller: FpvPropeller
+    pack: FpvPack
+    esc: FpvEsc
+    flight_controller: FpvFlightController
+    electronics: FpvElectronics
+    frame: CommercialFrame
+
+    @property
+    def air_mass_kg(self) -> float:
+        """Frame + 4 x (motor + propeller) + ESC + pack + flight controller + electronics (wiring not modelled)."""
+        return (self.frame.mass_kg + ROTORS * (self.motor.mass_kg + self.propeller.mass_kg) + self.esc.mass_kg
+                + self.pack.mass_kg + self.flight_controller.mass_kg + self.electronics.mass_kg)
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        parts: tuple[FpvPart, ...] = (self.motor, self.propeller, self.pack, self.esc, self.flight_controller)
+        return tuple(p.name for p in parts + self.electronics.parts) + (self.frame.name,)
+
+
+@dataclass(frozen=True)
+class FpvEvaluation:
+    parts: FpvParts
+    mtow_kg: float
+    thrust_to_weight: float  # full throttle on the sagged pack
+    flight_time_min: float  # hover, after the battery reserve
+    hover: OperatingPoint  # one rotor at W/4 on the nominal pack
+    hover_throttle: float  # the stick throttle of that point, through the calibrated throttle exponent
+    full_throttle_current_a: float  # one motor, charged pack
+    pack_current_a: float  # 4 x the full-throttle motor current (the plan's rule; the ESC loss is not added)
+    hotel_power_w: float  # published draws + payload power
+    unpowered: tuple[str, ...]  # parts whose draw is unpublished: left out of hotel power, never estimated
+
+
+def _lightest(rows: Sequence[PartT]) -> Optional[PartT]:
+    return min(rows, key=lambda r: (r.mass_kg, r.name), default=None)
+
+
+def _lightest_video(catalog: FpvCatalog) -> Optional[tuple[FpvVtx, FpvAntenna]]:
+    """The lightest VTX and antenna pair whose antenna connector is the VTX's."""
+    pairs = [(v, a) for v in catalog.vtxs for a in catalog.antennas if a.connector == v.antenna_connector]
+    return min(pairs, key=lambda p: (p[0].mass_kg + p[1].mass_kg, p[0].name, p[1].name), default=None)
+
+
+def lightest_electronics(catalog: FpvCatalog, gps_fitted: bool) -> Union[FpvElectronics, FpvRejection]:
+    """The lightest part in each role (GPS only when fitted), the antenna's connector equal to the VTX's."""
+    gps: Optional[FpvGps] = _lightest(catalog.gps_units) if gps_fitted else None
+    receiver, camera = _lightest(catalog.receivers), _lightest(catalog.cameras)
+    video = _lightest_video(catalog)
+    missing: list[str] = ["GPS"] if gps_fitted and gps is None else []
+    missing += [role for role, part in (("receiver", receiver), ("camera", camera),
+                                        ("VTX and antenna with matching connectors", video)) if part is None]
+    if missing or receiver is None or camera is None or video is None:
+        return FpvRejection(RULE_NO_ELECTRONICS, f"no catalogued {', '.join(missing)}")
+    return FpvElectronics(gps=gps, receiver=receiver, camera=camera, vtx=video[0], antenna=video[1])
+
+
+def _rated_for(part: Union[FpvMotor, FpvEsc, FpvFlightController], series: int) -> bool:
+    return part.cells_min <= series <= part.cells_max
+
+
+def lightest_stack(catalog: FpvCatalog, series: int,
+                   channel_current_a: float) -> Union[tuple[FpvEsc, FpvFlightController], FpvRejection]:
+    """The lightest 4-in-1 ESC and flight controller, both rated for `series` cells, on the same mount pattern, the
+    ESC's per-channel continuous current at least `channel_current_a`."""
+    pairs = [(e, f) for e in catalog.escs if _rated_for(e, series) and e.continuous_current_a >= channel_current_a
+             for f in catalog.flight_controllers if _rated_for(f, series) and f.mount_pattern == e.mount_pattern]
+    if not pairs:
+        return FpvRejection(RULE_STACK, f"no 4-in-1 ESC rated for {series}S with at least {channel_current_a:.1f} A "
+                                        f"continuous per channel shares a mount pattern with a flight controller "
+                                        f"rated for {series}S")
+    return min(pairs, key=lambda p: (p[0].mass_kg + p[1].mass_kg, p[0].name, p[1].name))
+
+
+def hotel_power_w(fc: FpvFlightController, electronics: FpvElectronics,
+                  payload_power_w: float) -> tuple[float, tuple[str, ...]]:
+    """(published draws + payload power, the names of parts whose draw is unpublished). The VTX counts at its top
+    power level (ruling FR-19); an unpublished draw is listed, never estimated."""
+    sensors: tuple[Optional[Union[FpvGps, FpvReceiver, FpvCamera]], ...] = (
+        electronics.gps, electronics.receiver, electronics.camera)
+    draws: list[tuple[str, Optional[float]]] = [(fc.name, fc.power_w)]
+    draws += [(p.name, p.power_w) for p in sensors if p is not None]
+    draws.append((electronics.vtx.name, electronics.vtx.max_level_power_w))
+    published: float = sum(w for _, w in draws if w is not None)
+    return published + payload_power_w, tuple(name for name, w in draws if w is None)
+
+
+def _pairing_rejection(motor: FpvMotor, propeller: FpvPropeller, pack: FpvPack, catalog: FpvCatalog,
+                       calibration: Calibration) -> Optional[FpvRejection]:
+    """Rules 1-3: cells, hub fit and the propeller's gate."""
+    if not _rated_for(motor, pack.series):
+        return FpvRejection(RULE_CELLS, f"{pack.name} is {pack.series}S; {motor.name} is rated "
+                                        f"{motor.cells_min}-{motor.cells_max}S")
+    if not hub_fits_shaft(propeller, motor):
+        return FpvRejection(RULE_HUB, f"{propeller.name} hub fits a {propeller.hub_shaft_mm:g} mm shaft; "
+                                      f"{motor.name} has a {motor.shaft_diameter_mm:g} mm shaft")
+    gate = prop_gate(propeller.name, catalog, calibration)
+    if not gate.passed:
+        return FpvRejection(RULE_CALIBRATION, f"{propeller.size_class_in}-inch propeller {propeller.name} is not "
+                                              f"offered (no calibrated propeller, rulings FR-25/FR-28): {gate.reason}")
+    return None
+
+
+@dataclass(frozen=True)
+class _Drives:
+    """The calibrated drive on the charged, nominal and sagged pack."""
+
+    charged: FpvDrive
+    nominal: FpvDrive
+    sagged: FpvDrive
+
+
+def _calibrated_drives(motor: FpvMotor, propeller: FpvPropeller, pack: FpvPack,
+                       calibration: CalibrationSet) -> Union[_Drives, FpvRejection]:
+    try:
+        return _Drives(*(calibrated_drive(motor, propeller, volts, calibration)
+                         for volts in (pack.charged_voltage_v, pack.nominal_voltage_v, pack.sagged_voltage_v)))
+    except ValueError as error:  # the calibration names the missing propeller or motor family
+        return FpvRejection(RULE_CALIBRATION, f"{motor.name} + {propeller.name}: {error}")
+
+
+def _site_kwargs(site: FpvSite) -> dict[str, float]:
+    return {"rho": site.rho, "mu": site.mu, "speed_of_sound_ms": site.speed_of_sound_ms}
+
+
+def _full_throttle(drive: FpvDrive, motor: FpvMotor, site: FpvSite) -> Union[OperatingPoint, FpvRejection]:
+    """Rule 5: the full-throttle point on the charged pack, refused at the motor's current clamp or off the table."""
+    try:
+        thrust: float = drive_thrust_n(drive, FULL_THROTTLE, site)
+    except OutsideTableError as error:
+        return FpvRejection(RULE_TABLE, f"full throttle on the charged pack: {error}")
+    point: Optional[OperatingPoint] = drive.propulsor.point_for_thrust(
+        FULL_THROTTLE_POINT, thrust, STATIC_AIRSPEED_MS, **_site_kwargs(site),
+        bus_voltage_v=drive.propulsor.bus_voltage_v * (1.0 + FULL_THROTTLE_BUS_RTOL))
+    if point is None or point.current_a >= motor.max_current_a * (1.0 - CURRENT_CLAMP_RTOL):
+        return FpvRejection(RULE_MOTOR_CURRENT, f"full throttle on the charged pack reaches {motor.name}'s max "
+                                                f"current {motor.max_current_a:g} A")
+    return point
+
+
+def _hover(drives: _Drives, weight_n: float, site: FpvSite) -> Union[OperatingPoint, FpvRejection]:
+    """Rule 9: hover at W/4 on the nominal pack, also reachable on the sagged pack, tip Mach within the limit."""
+    thrust: float = weight_n / ROTORS
+    point: Optional[OperatingPoint] = drives.nominal.propulsor.point_for_thrust(
+        HOVER_POINT, thrust, STATIC_AIRSPEED_MS, **_site_kwargs(site))
+    sagged: Optional[OperatingPoint] = drives.sagged.propulsor.point_for_thrust(
+        HOVER_POINT, thrust, STATIC_AIRSPEED_MS, **_site_kwargs(site), sagged=True)
+    for pack_state, solved in (("nominal", point), ("sagged", sagged)):
+        if solved is None:
+            return FpvRejection(RULE_HOVER, f"no hover point for {thrust:.3g} N per rotor on the {pack_state} pack "
+                                            f"(outside the propeller table, over the motor's max current or above "
+                                            f"the bus voltage)")
+    assert point is not None  # narrowed by the loop above
+    if point.tip_mach > PROP_TIP_MACH_MAX:
+        return FpvRejection(RULE_TIP_MACH, f"hover tip Mach {point.tip_mach:.3f} is above {PROP_TIP_MACH_MAX:g}")
+    return point
+
+
+def _performance(parts: FpvParts, drives: _Drives, full: OperatingPoint, req: FpvRequirements, site: FpvSite,
+                 reserve_fraction: float) -> Union[FpvEvaluation, FpvRejection]:
+    """Rules 8-11 at the set's own MTOW."""
+    mtow_kg: float = parts.air_mass_kg + req.payload_mass_kg
+    hover = _hover(drives, mtow_kg * G0, site)
+    if isinstance(hover, FpvRejection):
+        return hover
+    try:
+        sagged_thrust: float = drive_thrust_n(drives.sagged, FULL_THROTTLE, site)
+    except OutsideTableError as error:
+        return FpvRejection(RULE_TABLE, f"full throttle on the sagged pack: {error}")
+    hotel, unpowered = hotel_power_w(parts.flight_controller, parts.electronics, req.payload_power_w)
+    usable_j: float = parts.pack.capacity_wh * WH_TO_J * (1.0 - reserve_fraction)
+    return FpvEvaluation(
+        parts=parts, mtow_kg=mtow_kg, thrust_to_weight=ROTORS * sagged_thrust / (mtow_kg * G0),
+        flight_time_min=usable_j / (ROTORS * hover.electrical_power_w + hotel) / SECONDS_PER_MINUTE,
+        hover=hover, hover_throttle=drives.nominal.throttle_for(hover.throttle),
+        full_throttle_current_a=full.current_a, pack_current_a=ROTORS * full.current_a, hotel_power_w=hotel,
+        unpowered=unpowered)
+
+
+def evaluate_drive(motor: FpvMotor, propeller: FpvPropeller, pack: FpvPack, frame: CommercialFrame,
+                   electronics: FpvElectronics, catalog: FpvCatalog, req: FpvRequirements, site: FpvSite,
+                   reserve_fraction: float,
+                   calibration: Optional[Calibration] = None) -> Union[FpvEvaluation, FpvRejection]:
+    """The set's performance at its own MTOW, or the first rule it fails (module docstring). `calibration` defaults
+    to the stored fit; its gate decides whether the propeller is offered and its final set drives the model."""
+    calibration = stored_calibration() if calibration is None else calibration
+    rejection: Optional[FpvRejection] = _pairing_rejection(motor, propeller, pack, catalog, calibration)
+    if rejection is not None:
+        return rejection
+    drives = _calibrated_drives(motor, propeller, pack, calibration.final)
+    if isinstance(drives, FpvRejection):
+        return drives
+    if not air_on_table(propeller, site):
+        return FpvRejection(RULE_AIR, f"the site's air lies outside {propeller.name}'s table density axis")
+    full = _full_throttle(drives.charged, motor, site)
+    if isinstance(full, FpvRejection):
+        return full
+    stack = lightest_stack(catalog, pack.series, full.current_a)
+    if isinstance(stack, FpvRejection):
+        return stack
+    pack_current_a: float = ROTORS * full.current_a
+    if pack_current_a > pack.max_continuous_a:
+        return FpvRejection(RULE_PACK_C, f"{pack.name}: {pack_current_a:.1f} A at full throttle is above its "
+                                         f"{pack.max_continuous_a:.1f} A continuous rating")
+    parts = FpvParts(motor=motor, propeller=propeller, pack=pack, esc=stack[0], flight_controller=stack[1],
+                     electronics=electronics, frame=frame)
+    return _performance(parts, drives, full, req, site, reserve_fraction)
