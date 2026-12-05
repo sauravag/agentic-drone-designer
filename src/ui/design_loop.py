@@ -141,6 +141,11 @@ def saving_text(mtow_saved_kg: float) -> str:
     return f"MTOW {sign} {abs(mtow_saved_kg):.1f} kg"
 
 
+def basis_suffix(option: dict[str, Any]) -> str:
+    """' (<how the option was ranked>)' for an improvement option, '' otherwise (K-58; shown on every option)."""
+    return f" ({option['basis']})" if option.get("basis") else ""
+
+
 def savings_text(option: dict[str, Any]) -> str:
     """The card's savings, each with its basis (ruling K-59: no card mixes bases): the model-estimate ranking saving,
     and for the chosen option its kit-closed saving."""
@@ -159,8 +164,7 @@ def _closing_card(index: int, option: dict[str, Any], view: AgentRunView, saving
             st.markdown(f"**{text}**: {savings_text(option)}{drop}")
         else:
             st.markdown(f"**{text}**")
-        basis = f" ({option['basis']})" if option.get("basis") else ""  # K-58: improvement options say how ranked
-        st.caption(f"{_outcome_text(option['result'])} — {CHECKED_NOTE}{basis}")
+        st.caption(f"{_outcome_text(option['result'])} — {CHECKED_NOTE}{basis_suffix(option)}")
         st.button("Select", key=f"select_option_{index}", on_click=select_change, args=(change, "option"))
 
 
@@ -173,7 +177,7 @@ def _option_cards(options: tuple[dict[str, Any], ...], view: AgentRunView, savin
         st.caption("Checked, does not close:")
         st.markdown("\n".join(
             f"- {_tried_text(ChangeSet.model_validate(o['change']), view)} — {inline(str(o['result']['reason']))}"
-            for o in others))
+            f"{basis_suffix(o)}" for o in others))
 
 
 def _explore(view: AgentRunView, db_path: Path) -> None:

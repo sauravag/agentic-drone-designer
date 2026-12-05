@@ -6,15 +6,15 @@ same loop with the rule-table critic and a template narrative when no API key is
 and model come only from the environment (.env) via src/agent/providers.py; the form cannot change them.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Final, Literal, Optional
+from typing import Any, Callable, Final, Literal, Mapping, Optional
 
 from src import pipeline
 from src.agent.graph import run_agent
 from src.agent import providers
 from src.agent.design_chat import ChatContext, ChatMessage, answer
-from src.agent.explorer import ExploreOption, explore_improvement
+from src.agent.explorer import ExploreOption, RunBasis, explore_improvement
 from src.agent.report import inline
 from src.agent.llm import StructuredLLM
 from src.agent.nodes import MAX_ITERATIONS, AgentContext, run_status, run_warnings
@@ -61,6 +61,7 @@ class AgentRunView:
     explorer_note: Optional[str] = None  # why a failed design gets no closure options (it closes unchanged)
     lineage: Optional[RunLineage] = None
     cost: Optional[CostEstimate] = None  # the run's cost.json snapshot; None for a design saved before costs
+    sizing_overrides: Mapping[str, float] = field(default_factory=dict)  # the critic knobs the run was sized with
 
     @property
     def has_design(self) -> bool:
@@ -109,7 +110,7 @@ def to_view(state: DesignState, used_llm: bool) -> AgentRunView:
         explorer_mode=state.get("explorer_mode", "none"), options=tuple(state.get("explore_options", [])),
         options_explanation=state.get("options_explanation"), explorer_note=state.get("explorer_note"),
         lineage=state.get("lineage"), fabrication=state.get("fabrication") or DEFAULT_FABRICATION,
-        cost=state.get("cost_estimate"),
+        cost=state.get("cost_estimate"), sizing_overrides=dict(state.get("sizing_overrides") or {}),
     )
 
 
@@ -178,9 +179,10 @@ def explore(view: AgentRunView, db_path: Path) -> tuple[ExploreOption, ...]:
     """On-demand improvement mode: what shrinks a converged design the most per stated step."""
     if view.status != STATUS_CONVERGED or view.requirements is None or view.sizing is None:
         raise ValueError("improvement options need a converged design with sizing results")
-    # K-59: the run's sizing is the design's own kit/mass closure, the base of the chosen option's kit-closed saving
-    return tuple(explore_improvement(view.requirements, view.design_assumptions, db_path,
-                                     base_closed_mtow_kg=view.sizing.mtow_kg))
+    # K-59: the run's sizing is the design's own kit/mass closure (its knobs, reserves and kit settings), the basis the
+    # chosen option is closed on and its kit-closed saving is measured against
+    basis = RunBasis(view.sizing_overrides, view.fabrication, view.sizing.mtow_kg)
+    return tuple(explore_improvement(view.requirements, view.design_assumptions, db_path, run_basis=basis))
 
 
 def _critic_line(entry: dict[str, Any]) -> str:

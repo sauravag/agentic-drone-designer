@@ -201,22 +201,67 @@ def test_closure_options_carry_no_ranking_basis(closure_options: list) -> None:
     assert all(o.basis == "" and not o.kit_closed for o in closure_options)
 
 
-def test_g1_chosen_option_shows_its_kit_closed_saving_against_the_base_closure(db: Path) -> None:
-    """K-59: the chosen option's kit-closed saving is the design's own closed MTOW (already computed by the run) minus
-    the chosen option's closed MTOW; the model-estimate saving stays alongside, each labelled on the card."""
+RUN_KNOBS: Final[dict[str, float]] = {"aspect_ratio": 9.0}  # a critic-adjusted knob the run sized with
+
+
+def test_g1_chosen_option_is_closed_on_the_run_basis(db: Path) -> None:
+    """K-59 + re-review minor 1: the chosen option's kit-closed saving is the run's closed MTOW minus the chosen option
+    closed on the run's own basis (its reserves, critic knobs and kit settings), so both share one reference."""
+    from src.agent.explorer import RunBasis
     from src.schemas.fabrication import DEFAULT_FABRICATION
     from src.tools.as_built.closure import size_as_built
 
-    base = size_as_built(G1_ELECTRIC_FW, None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, db).sizing.mtow_kg
-    options = explore_improvement(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db, time_budget_s=NO_BUDGET,
-                                  base_closed_mtow_kg=base)
+    run = size_as_built(G1_ELECTRIC_FW, RUN_KNOBS, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, db).sizing
+    basis = RunBasis(RUN_KNOBS, DEFAULT_FABRICATION, run.mtow_kg)
+    options = explore_improvement(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db, time_budget_s=NO_BUDGET, run_basis=basis)
     chosen = options[0]
-    assert chosen.kit_closed and chosen.result.mtow_kg is not None and chosen.mtow_saved_kg is not None
-    assert chosen.kit_closed_saved_kg == pytest.approx(base - chosen.result.mtow_kg, rel=1e-12)
-    assert all(o.kit_closed_saved_kg is None for o in options[1:])
+    assert chosen.kit_closed and chosen.closes and chosen.result.mtow_kg is not None
+    req, assumptions, knobs = apply_changes(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, chosen.change)
+    on_run_basis = size_as_built(req, {**RUN_KNOBS, **knobs}, assumptions, DEFAULT_FABRICATION, db).sizing
+    assert chosen.result.mtow_kg == on_run_basis.mtow_kg
+    assert chosen.kit_closed_saved_kg == pytest.approx(run.mtow_kg - on_run_basis.mtow_kg, rel=1e-12)
+    assert all(o.kit_closed_saved_kg is None for o in options if not o.kit_closed)
     assert chosen.to_json()["kit_closed_saved_kg"] == round(chosen.kit_closed_saved_kg, 2)
 
 
-def test_without_a_base_closure_the_chosen_option_has_no_kit_saving(db: Path) -> None:
+def test_without_a_run_basis_the_chosen_option_has_no_kit_saving(db: Path) -> None:
     options = explore_improvement(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db, time_budget_s=NO_BUDGET)
     assert options[0].kit_closed and options[0].kit_closed_saved_kg is None
+
+
+def _scripted_closures(monkeypatch: pytest.MonkeyPatch, closing_levers: set[str]) -> list[str]:
+    """Stub the chosen-option closure: options whose lever is in `closing_levers` close, the others fail."""
+    from src.agent import explorer
+    from src.agent.evaluator import Evaluation
+
+    tried: list[str] = []
+
+    def close(_search: object, option: "explorer.ExploreOption", _basis: object) -> Evaluation:
+        tried.append(option.lever)
+        if option.lever in closing_levers:
+            return Evaluation(True, 3.0, 1, "electric", 1.0, 0.0, "")
+        return Evaluation(False, 6.0, 1, "electric", 1.0, 0.0, "reserve: 12 % < 20 %")
+
+    monkeypatch.setattr(explorer, "_kit_closed_evaluation", close)
+    return tried
+
+
+def test_a_chosen_option_that_stops_closing_hands_on_to_the_next(monkeypatch: pytest.MonkeyPatch, db: Path) -> None:
+    """Re-review minor 3: the closing option is shown first; the one the closure broke is marked as not closing."""
+    ranked = explore_improvement(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db, time_budget_s=NO_BUDGET)
+    first, second = ranked[0].lever, ranked[1].lever
+    tried = _scripted_closures(monkeypatch, {second})
+    options = explore_improvement(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db, time_budget_s=NO_BUDGET)
+    assert tried == [first, second]
+    assert options[0].lever == second and options[0].closes and options[0].kit_closed
+    assert options[1].lever == first and not options[1].closes and options[1].kit_closed
+
+
+def test_closing_the_chosen_option_stops_after_its_named_tries(monkeypatch: pytest.MonkeyPatch, db: Path) -> None:
+    from src.agent.explorer import MAX_KIT_CLOSURE_TRIES
+
+    tried = _scripted_closures(monkeypatch, set())
+    options = explore_improvement(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db, time_budget_s=NO_BUDGET)
+    assert len(tried) == MAX_KIT_CLOSURE_TRIES == 3
+    assert [o.kit_closed for o in options[:MAX_KIT_CLOSURE_TRIES]] == [True] * MAX_KIT_CLOSURE_TRIES
+    assert not any(o.closes for o in options[:MAX_KIT_CLOSURE_TRIES])

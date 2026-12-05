@@ -487,6 +487,14 @@ def test_improvement_savings_read_with_a_true_minus_and_gains_with_a_plus() -> N
     assert saving_text(-0.12) == "MTOW + 0.1 kg"
 
 
+def test_every_improvement_option_shows_its_ranking_basis() -> None:  # Task 14 re-review minor 2
+    from src.ui.design_loop import basis_suffix
+
+    assert basis_suffix({"basis": "ranked on the model estimate; kit closure applied to the chosen option"}) == (
+        " (ranked on the model estimate; kit closure applied to the chosen option)")
+    assert basis_suffix({"basis": ""}) == "" and basis_suffix({}) == ""
+
+
 def test_a_card_labels_each_saving_with_its_basis() -> None:  # K-59: no card mixes bases
     from src.ui.design_loop import savings_text
 

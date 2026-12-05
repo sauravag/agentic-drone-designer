@@ -18,7 +18,7 @@ from src.pipeline import DESIGN_ERRORS
 from src.schemas.assumptions import SERIES_HYBRID, DesignAssumptions
 from src.schemas.changes import ChangeSet
 from src.schemas.components import SelectedBOM
-from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import SizingOutput
 from src.tools.as_built.closure import ClosedDesign, size_as_built
@@ -118,10 +118,28 @@ def evaluate(req: OperationalRequirements, assumptions: DesignAssumptions, knobs
         sizing, bom = _sized(req, knobs, floored, db_path, kit_closure)
     except DESIGN_ERRORS as exc:
         return _failure(str(exc))
-    failed = [gate.detail for gate in evaluate_sizing_gates(req, sizing, bom) if not gate.passed]
     requested = assumptions.reserve_for(sizing.propulsion_type)
+    return _judged(req, sizing, bom, requested if requested < RESERVE_MIN else None)
+
+
+def _judged(req: OperationalRequirements, sizing: SizingOutput, bom: SelectedBOM,
+            reserve_floor_applied: Optional[float]) -> Evaluation:
+    """The sizing gates' verdict on a sized design."""
+    failed = [gate.detail for gate in evaluate_sizing_gates(req, sizing, bom) if not gate.passed]
     return Evaluation(
         closes=not failed, mtow_kg=sizing.mtow_kg, dod_group=sizing.dod_group, propulsion=sizing.propulsion_type,
         battery_mass_kg=sizing.battery_mass_kg, fuel_mass_kg=sizing.fuel_mass_kg, reason="; ".join(failed),
-        reserve_floor_applied=requested if requested < RESERVE_MIN else None,
+        reserve_floor_applied=reserve_floor_applied,
     )
+
+
+def evaluate_as_run(req: OperationalRequirements, assumptions: DesignAssumptions, knobs: Mapping[str, float],
+                    settings: FabricationSettings, db_path: Path) -> Evaluation:
+    """`req` closed on its kit on a run's own basis: its reserves as given (no floor), its critic knobs and its kit
+    settings, the basis of that run's closed MTOW (Task 14 re-review: a kit-closed saving shares one reference).
+    Never raises for design errors."""
+    try:
+        closed: ClosedDesign = size_as_built(req, knobs, assumptions, settings, db_path)
+    except DESIGN_ERRORS as exc:
+        return _failure(str(exc))
+    return _judged(req, closed.sizing, closed.bom, None)
