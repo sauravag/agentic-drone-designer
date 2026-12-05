@@ -224,9 +224,13 @@ def run_aero_cad(sizing: SizingOutput, bom: SelectedBOM, req: OperationalRequire
         _OPENVSP_LOCK.release()
 
 
+def _backup_path(out_dir: Path) -> Path:
+    return out_dir.with_name(out_dir.name + FIRST_CAD_SUFFIX)
+
+
 def _snapshot(out_dir: Path) -> Path:
     """A copy of the run folder beside it, so a discarded re-run can put the first CAD's files back (K-60)."""
-    backup = out_dir.with_name(out_dir.name + FIRST_CAD_SUFFIX)
+    backup = _backup_path(out_dir)
     shutil.rmtree(backup, ignore_errors=True)
     shutil.copytree(out_dir, backup)
     return backup
@@ -246,6 +250,10 @@ def _restore(out_dir: Path, backup: Path) -> None:
     shutil.rmtree(trash, ignore_errors=True)
 
 
+def _discard_backup(out_dir: Path) -> None:
+    shutil.rmtree(_backup_path(out_dir), ignore_errors=True)
+
+
 def _cad_seed(cad: Optional[CADArtifacts]) -> tuple[Mapping[str, float], tuple[float, float]]:
     """The CAD ledger and pod a re-run re-sizes on (`closure.cad_moved` only lets a CAD with both through)."""
     if cad is None or cad.as_built_ledger is None or cad.built_pod_m is None:
@@ -253,49 +261,59 @@ def _cad_seed(cad: Optional[CADArtifacts]) -> tuple[Mapping[str, float], tuple[f
     return cad.as_built_ledger, cad.built_pod_m
 
 
-def _keep_first(first: AeroCad, flag: str, out_dir: Path, backup: Optional[Path]) -> tuple[AeroCad, str]:
-    """The first design and CAD with `flag`, its files restored when a snapshot was taken (a restore error is K-63's
-    file error: the flag says so)."""
-    if backup is not None:
+def _keep_first(first: AeroCad, flag: str, out_dir: Path, restore: bool) -> tuple[AeroCad, str]:
+    """The first design and CAD with `flag`, its files restored when a snapshot was taken. A restore error is K-63's
+    file error: the flag says so and names the backup, which is then kept (the only copy of the first CAD's files)."""
+    if restore:
         try:
-            _restore(out_dir, backup)
+            _restore(out_dir, _backup_path(out_dir))
         except OSError as exc:
-            flag = f"{CAD_FAILED_FLAG} (restoring the first CAD's files: {exc})"
+            logger.exception("restoring the first CAD's files failed; they are kept at %s", _backup_path(out_dir))
+            return first, (f"{CAD_FAILED_FLAG} (restoring the first CAD's files: {exc}; they are kept at "
+                           f"{_backup_path(out_dir)})")
+    _discard_backup(out_dir)
     return first, flag
 
 
-def _guarded_rerun(req: OperationalRequirements, first: AeroCad, out_dir: Path, progress: Progress,
-                   settings: FabricationSettings, resize: Resize) -> tuple[AeroCad, Optional[str]]:
-    """Re-size, snapshot and re-run CAD under one guard (K-63; module docstring of `closed_aero_cad`)."""
-    ledger, pod = _cad_seed(first[2])
-    backup: Optional[Path] = None
-    try:
-        resized = resize(ledger, pod)
-        backup = _snapshot(out_dir)
-        aero, rerun = run_aero_cad(resized.sizing, resized.bom, req, out_dir, progress, settings)
-    except CadRerunKitRefused as exc:
-        return _keep_first(first, f"{CAD_KEPT_FLAG} ({exc})", out_dir, backup)
-    except (*DESIGN_ERRORS, OSError) as exc:
-        logger.warning("CAD re-run failed, first CAD kept: %s", exc)
-        return _keep_first(first, f"{CAD_FAILED_FLAG} ({exc})", out_dir, backup)
-    except Exception:
-        if backup is not None:
-            _restore(out_dir, backup)
-        raise
-    if rerun.as_built_ledger is None:
-        return _keep_first(first, f"{CAD_KEPT_FLAG} ({rerun.kit_warning or 'no kit'})", out_dir, backup)
-    return (resized, aero, rerun), None
+def _restore_before_raise(exc: BaseException, out_dir: Path, restore: bool) -> None:
+    """Put the first CAD's files back before `exc` is raised. A restore error is logged and noted on `exc` (the
+    original error is the one raised), and the backup is kept."""
+    if restore:
+        try:
+            _restore(out_dir, _backup_path(out_dir))
+        except OSError as restore_exc:
+            logger.exception("restoring the first CAD's files failed; they are kept at %s", _backup_path(out_dir))
+            exc.add_note(f"restoring the first CAD's files failed ({restore_exc}); they are kept at "
+                         f"{_backup_path(out_dir)}")
+            return
+    _discard_backup(out_dir)
 
 
 def _rerun(req: OperationalRequirements, first: AeroCad, out_dir: Path, progress: Progress,
            settings: FabricationSettings, resize: Resize) -> tuple[AeroCad, Optional[str]]:
-    """One re-run on the first CAD's ledger. Kept: (the re-run, None). Not kept (K-60, K-63): (the first, its flag),
-    the run folder holding the first CAD's files again. The snapshot is removed on every path."""
+    """One re-run on the first CAD's ledger, re-size + snapshot + re-run CAD under one guard (K-63). Kept: (the re-run,
+    None). Not kept (K-60, K-63): (the first, its flag), the run folder holding the first CAD's files again. Any other
+    error, interrupts included, restores those files and is raised as is."""
+    ledger, pod = _cad_seed(first[2])
     progress("The kit or pod at the balanced wing station differs from the sizing's: re-sizing on the CAD ledger")
+    snapshot = False
     try:
-        return _guarded_rerun(req, first, out_dir, progress, settings, resize)
-    finally:
-        shutil.rmtree(out_dir.with_name(out_dir.name + FIRST_CAD_SUFFIX), ignore_errors=True)
+        resized = resize(ledger, pod)
+        _snapshot(out_dir)
+        snapshot = True
+        aero, rerun = run_aero_cad(resized.sizing, resized.bom, req, out_dir, progress, settings)
+    except CadRerunKitRefused as exc:
+        return _keep_first(first, f"{CAD_KEPT_FLAG} ({exc})", out_dir, snapshot)
+    except (*DESIGN_ERRORS, OSError) as exc:
+        logger.warning("CAD re-run failed, first CAD kept: %s", exc)
+        return _keep_first(first, f"{CAD_FAILED_FLAG} ({exc})", out_dir, snapshot)
+    except BaseException as exc:
+        _restore_before_raise(exc, out_dir, snapshot)
+        raise
+    if rerun.as_built_ledger is None:
+        return _keep_first(first, f"{CAD_KEPT_FLAG} ({rerun.kit_warning or 'no kit'})", out_dir, True)
+    _discard_backup(out_dir)
+    return (resized, aero, rerun), None
 
 
 def closed_aero_cad(req: OperationalRequirements, closed: ClosedDesign, out_dir: Path, progress: Progress,

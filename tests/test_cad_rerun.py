@@ -232,7 +232,7 @@ def _cad(ledger: Optional[Mapping[str, float]], pod: Optional[tuple[float, float
                         kit_warning=kit_warning)
 
 
-def _scripted_cad(monkeypatch: pytest.MonkeyPatch, cads: list[CADArtifacts | Exception],
+def _scripted_cad(monkeypatch: pytest.MonkeyPatch, cads: list[CADArtifacts | BaseException],
                   with_aero: bool = True) -> list[float]:
     """`pipeline.run_aero_cad` returning (or raising) `cads` in order; returns the MTOWs it was called with. Each run
     writes assembly.step, and viewer_model.json when its CAD names a viewer model. The aero is a JSON-writable stand-in,
@@ -243,7 +243,7 @@ def _scripted_cad(monkeypatch: pytest.MonkeyPatch, cads: list[CADArtifacts | Exc
         seen.append(sizing.mtow_kg)
         (out_dir / "assembly.step").write_text(f"run {len(seen)}")  # what each CAD run leaves in the run folder
         outcome = cads[len(seen) - 1]
-        if isinstance(outcome, Exception):
+        if isinstance(outcome, BaseException):
             raise outcome
         if outcome.viewer_model_path:
             (out_dir / "viewer_model.json").write_text(f"run {len(seen)}")
@@ -402,6 +402,71 @@ def test_the_restore_swaps_atomically_and_leaves_no_trash(tmp_path: Path) -> Non
     pipeline._restore(run, backup)
     assert (run / "assembly.step").read_text() == "run 1" and not (run / "extra.json").exists()
     assert sorted(p.name for p in tmp_path.iterdir()) == ["run"]
+
+
+def _backup(tmp_path: Path) -> Path:
+    return tmp_path.with_name(tmp_path.name + pipeline.FIRST_CAD_SUFFIX)
+
+
+def _refuse_restore(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(out_dir: Path, backup: Path) -> None:
+        raise OSError("rename refused")
+
+    monkeypatch.setattr(pipeline, "_restore", refuse)
+
+
+def test_a_failed_restore_on_keep_first_keeps_the_backup_and_names_it(vtail_closed: ClosedDesign, tmp_path: Path,
+                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
+    """Re-review minor 1: the backup is then the only copy of the first CAD's files."""
+    _scripted_cad(monkeypatch, [_cad(_moved_ledger(vtail_closed), _host_pod(vtail_closed)),
+                                _cad(None, _host_pod(vtail_closed), "no kit: overwrap")])
+    _refuse_restore(monkeypatch)
+    closed, _, cad = _run(vtail_closed, tmp_path)
+    assert closed is vtail_closed and cad is not None and cad.cad_rerun_flag is not None
+    assert cad.cad_rerun_flag.startswith(CAD_FAILED_FLAG) and str(_backup(tmp_path)) in cad.cad_rerun_flag
+    assert (_backup(tmp_path) / "assembly.step").read_text() == "run 1"
+
+
+def test_an_unexpected_error_is_raised_as_is_when_the_restore_fails(vtail_closed: ClosedDesign, tmp_path: Path,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    """Re-review minor 2: the original error is raised, the restore failure attached to it, the backup kept."""
+    _scripted_cad(monkeypatch, [_cad(_moved_ledger(vtail_closed), _host_pod(vtail_closed)), RuntimeError("bug")])
+    _refuse_restore(monkeypatch)
+    with pytest.raises(RuntimeError, match="bug") as raised:
+        _run(vtail_closed, tmp_path)
+    notes = getattr(raised.value, "__notes__", [])
+    assert any("rename refused" in n and str(_backup(tmp_path)) in n for n in notes)
+    assert (_backup(tmp_path) / "assembly.step").read_text() == "run 1"
+
+
+def test_an_interrupt_restores_the_first_files(vtail_closed: ClosedDesign, tmp_path: Path,
+                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    _scripted_cad(monkeypatch, [_cad(_moved_ledger(vtail_closed), _host_pod(vtail_closed)), KeyboardInterrupt()])
+    with pytest.raises(KeyboardInterrupt):
+        _run(vtail_closed, tmp_path)
+    assert (tmp_path / "assembly.step").read_text() == "run 1" and _no_backup(tmp_path)
+
+
+def test_a_failed_swap_rolls_the_run_folder_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """M1: when the backup cannot be renamed in, the re-run's folder is put back (never no folder), and the backup
+    stays intact."""
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "assembly.step").write_text("run 1")
+    backup = pipeline._snapshot(run)
+    (run / "assembly.step").write_text("run 2")
+    real_rename = Path.rename
+
+    def rename(self: Path, target: Any) -> Path:
+        if self == backup:
+            raise OSError("forced rename failure")
+        return real_rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", rename)
+    with pytest.raises(OSError, match="forced rename failure"):
+        pipeline._restore(run, backup)
+    assert (run / "assembly.step").read_text() == "run 2" and (backup / "assembly.step").read_text() == "run 1"
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(["run", backup.name])
 
 
 def test_the_agent_node_keeps_the_first_design_when_the_rerun_loses_the_kit(vtail_closed: ClosedDesign, db: Path,
