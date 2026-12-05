@@ -116,9 +116,17 @@ class FpvBOM(BaseModel):
 
     @property
     def parts_to_buy(self) -> tuple[FpvPart, ...]:
-        """Every part to buy, once each (the frame stand-in is not bought; the goggles are, as ground kit)."""
+        """Every distinct part to buy, once each (the frame stand-in is not bought; the goggles are, as ground kit).
+        How many of each: `buy_quantities`."""
         ground: tuple[FpvPart, ...] = () if self.goggles is None else (self.goggles,)
         return (self.motor, self.propeller, self.esc, self.pack) + self.electronics + ground
+
+    @property
+    def buy_quantities(self) -> tuple[tuple[FpvPart, int], ...]:
+        """(part, count) in `parts_to_buy` order: one motor and one propeller per rotor, every other part once
+        (review M-11, so a later cost step does not under-count; spare propellers are not counted)."""
+        per_rotor: tuple[FpvPart, ...] = (self.motor, self.propeller)
+        return tuple((part, self.motor_count if part in per_rotor else 1) for part in self.parts_to_buy)
 
     @computed_field  # type: ignore[prop-decorator]
     @property

@@ -195,6 +195,13 @@ PRACTICE_DEFAULTS: Final[tuple[PracticeDefault, ...]] = (
                          "for a thrust-to-weight ratio higher than 3:1 or even 4:1.\""),)),
 )
 
+# How a default reads its source where the quote is not a plain statement of the value (ruling FR-36, review M-9):
+# keyed by (profile, field), appended to that default's basis.
+PRACTICE_INTERPRETATIONS: Final[dict[tuple[str, str], str]] = {
+    ("scout", "thrust_to_weight_min"): ("the source's figure for slow aerial photography rigs, >3:1, applied as a "
+                                        "floor of 3.0"),
+}
+
 # Declared gaps: prop sizes with no sourced frame / freestyle build, and (profile, field) keys with no sourced default.
 # The reasons are in the research doc's "Not found" section.
 SIZES_WITHOUT_FRAME: Final[frozenset[int]] = frozenset()

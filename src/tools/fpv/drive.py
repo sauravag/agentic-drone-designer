@@ -109,11 +109,11 @@ def static_point(propulsor: Propulsor, thrust_n: float, site: FpvSite) -> Operat
 
 @dataclass(frozen=True)
 class FpvDrive:
-    """A propulsor plus the throttle mapping: the motor sees `throttle ** throttle_exponent` x the bus voltage (an
-    exponent of 1 is the linear PWM assumption; a calibrated drive carries a fitted one, ruling FR-25)."""
+    """A propulsor plus the throttle mapping: the motor sees `throttle ** throttle_exponent` x the bus voltage. The
+    exponent is the calibrated drive's fitted one (ruling FR-25); there is no default (review M-8)."""
 
     propulsor: Propulsor
-    throttle_exponent: float = 1.0
+    throttle_exponent: float
 
     def __post_init__(self) -> None:
         if not self.throttle_exponent > 0.0:

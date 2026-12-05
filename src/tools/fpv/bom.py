@@ -29,6 +29,8 @@ GOGGLES_NOTE: Final[str] = "goggles {name}: ground kit, the lightest in the cata
 FRAME_NOTE: Final[str] = "frame {name}: the phase-1 mass stand-in, not a part to buy (not priced)"
 PRICE_COUNT_NOTE: Final[str] = ("price list: {priced} of {total} parts priced (unit prices; the cost estimate is a "
                                 "later step)")
+QUANTITY_NOTE: Final[str] = ("quantities: {rotors} x {motor} and {rotors} x {propeller} (one per rotor; spares not "
+                              "counted), every other part x 1")
 UNPRICED_MARKERS: Final[frozenset[Optional[str]]] = frozenset({None, PRICE_NOT_FOUND, QUOTE_ONLY})  # no figure
 
 PartT = TypeVar("PartT", bound=BaseModel)
@@ -79,7 +81,8 @@ def _notes(sizing: FpvSizingOutput, bom: FpvBOM) -> tuple[str, ...]:
     goggles: str = NO_GOGGLES_NOTE if bom.goggles is None else GOGGLES_NOTE.format(name=bom.goggles.name)
     unpowered = (f"{NOT_COUNTED}: {name} power draw (unpublished; left out of hotel power, never estimated)"
                  for name in sizing.unpowered)
-    return (FRAME_NOTE.format(name=bom.frame.name), goggles,
+    quantities: str = QUANTITY_NOTE.format(rotors=bom.motor_count, motor=bom.motor.name, propeller=bom.propeller.name)
+    return (FRAME_NOTE.format(name=bom.frame.name), goggles, quantities,
             *(f"{NOT_COUNTED}: {item}" for item in sizing.left_out), *unpowered, *price_notes(bom.parts_to_buy))
 
 

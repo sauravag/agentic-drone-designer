@@ -28,7 +28,9 @@ check", is binding and overrides §7 where the two differ. Read the spec alongsi
   (the pack loop and the K-38 match-at-own-mass rule). This plan bumps `CATALOG_VERSION` to 12, the next free number
   on master b401505.
   - Once kit-fix merges, rebase this work on master before the Task 14 gate.
-  - `CATALOG_VERSION` then takes the next free number, which will be 14.
+  - `CATALOG_VERSION` then takes a number above every version either branch used: at least 19 (this branch seeded
+    12-18, kit-fix 12-13; ruling FR-35, final review I-2). Reusing 14 would let a stale v14 `catalog.db` skip the
+    reseed (`ensure_catalog` reseeds only on a version change).
   - Recompute `FIXED_WING_GOLDEN_DIGEST` (Task 1) from merged master's golden files, in the rebase commit only.
     Never change it to make a failing test pass.
 - Test commands:
@@ -953,7 +955,8 @@ def test_reference_basis_is_sourced_or_user_stated(): ...  # each basis starts "
 - Create: `docs/superpowers/plans/2026-12-03-fpv-step1-notes.md`
 
 - [ ] **Step 1: Rebase check.** If `feat/kit-fix` has merged to master, rebase as the Global Constraints describe
-  before continuing: `CATALOG_VERSION` takes the next free number, and the digest is recomputed from merged master
+  before continuing: `CATALOG_VERSION` takes a number of at least 19 (above every version either branch seeded,
+  ruling FR-35), and the digest is recomputed from merged master
   in the rebase commit.
 - [ ] **Step 2: Host suite**: run `$PYTEST` on the whole suite. Expected: all pass; Docker-marked tests skip on the
   host.

@@ -87,8 +87,9 @@ AXIS_TOLERANCE: Final[float] = 1e-9
 TWO_BLADES: Final[int] = 2
 # Per-table tip-Mach ceiling (FR-22). A high-pitch prop (P/D near or above 1) reaches zero thrust only at a high
 # advance ratio J0, where the helical tip Mach M_tip x sqrt(1 + (J0 / pi)^2) passes the airfoil polar's top Mach, so
-# BEMT stops before CT reaches zero in the top tip-Mach rows and the table cannot be closed. Only for a table whose
-# full-ceiling build fails with that very error (PolarMachTopError), its top tip Mach is lowered to
+# BEMT stops before CT reaches zero in the top tip-Mach rows and the table cannot be closed. Only for an FPV_GRID table
+# (ruling FR-36: a fixed-wing table that fails here is still refused, never capped) whose full-ceiling build fails
+# with that very error (PolarMachTopError), its top tip Mach is lowered to
 # POLAR_MACH_TOP / sqrt(1 + (J0 / pi)^2) (J0 measured in the safe, lowest-Mach rows; J0 rises with Mach), then stepped
 # down by CEILING_STEP_RATIO until the table builds AND the helical tip Mach at the zero-thrust J of its own top
 # tip-Mach rows (interpolated CT crossing) is <= POLAR_MACH_TOP. The polars are never extended; a lookup above the
@@ -387,6 +388,8 @@ def _build_table(diameter_m: float, pitch_m: float, n_blades: int = TWO_BLADES,
     try:
         return _build_to(blade, TABLE_MAX_TIP_MACH, grid)
     except PolarMachTopError:
+        if _grid(grid) != FPV_GRID:
+            raise  # ruling FR-36: the per-table ceiling is for FPV tables only
         ceiling: float = _first_ceiling(blade, grid)
     return _build_capped(blade, ceiling, grid)
 
@@ -525,6 +528,8 @@ def _from_payload(payload: dict[str, Any], diameter_m: float, pitch_m: float,
                                 "ceiling_rule": _expected_ceiling_rule(payload)}
     defaults: dict[str, Any] = {"n_blades": TWO_BLADES, "ceiling_rule": None}
     stale: list[str] = [key for key, value in expected.items() if payload.get(key, defaults.get(key)) != value]
+    if expected["ceiling_rule"] is not None and _grid(grid) != FPV_GRID:
+        stale.append("ceiling_rule (a capped table is FPV-only, ruling FR-36)")
     if stale:
         raise ValueError(f"stale table, mismatched {', '.join(stale)}")
     table = PropellerTable(

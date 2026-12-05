@@ -25,9 +25,11 @@ from src.schemas.fpv_references import CommercialFrame
 from src.schemas.fpv_requirements import PROP_SIZES_IN, FpvRequirements
 from src.schemas.fpv_state import FpvSizingOutput
 from src.tools.database.catalog_variants import ESC_EFFICIENCY_SMALL
+from src.tools.database.cell_voltages import LOADED_MIN_V_CELL
 from src.tools.database.fpv_seed import FpvCatalog, fpv_catalog
-from src.tools.fpv.candidate import (ROTORS, FpvElectronics, FpvEvaluation, FpvRejection, evaluate_drive,
-                                     lightest_electronics)
+from src.tools.fpv.calibration import CalibrationSet, motor_family, stored_calibration
+from src.tools.fpv.candidate import (RULE_CALIBRATION, ROTORS, FpvElectronics, FpvEvaluation, FpvRejection,
+                                     evaluate_drive, lightest_electronics)
 from src.tools.fpv.drive import FpvSite, fpv_site
 from src.tools.fpv.limits import (FREESTYLE, SCOUT, FpvSizeUnavailable, FpvSizingError, Stated, frame_stand_in,
                                   resolved_flight_time, resolved_thrust_to_weight, weight_cap)
@@ -46,6 +48,9 @@ RULE_WEIGHT_CAP: Final[str] = "weight cap"
 NO_OFFERED_PROPELLERS: Final[str] = "no offered propellers"
 NO_PART_SET: Final[str] = "no catalogued motor and pack to pair with the offered propellers"
 CALIBRATED_PROPELLER_GAP: Final[str] = "calibrated propeller"  # the PROPULSION_GAPS role of the gate
+# Sizing tries offered (calibrated) propellers only, so a calibration refusal here is an uncalibrated motor family
+# (review M-5: "calibration (54 sets)" read as a model failure).
+RULE_EXPLANATIONS: Final[dict[str, str]] = {RULE_CALIBRATION: "motor family not calibrated"}
 FRAME_STAND_IN_NOTE: Final[str] = ("phase 1: commercial frame {name} stands in; replaced by the designed frame in "
                                    "step 2 ({mass_g:g} g, upper median of {count} sourced {size}-in frames)")
 FRAME_MASS_DECIMALS_G: Final[int] = 1  # the stand-in mass is reported to 0.1 g
@@ -54,6 +59,17 @@ FRAME_FIT_NOTE: Final[str] = ("frame fit: the stand-in is a {size}-inch-class fr
 ESC_EFFICIENCY_NOTE: Final[str] = (f"ESC efficiency {ESC_EFFICIENCY_SMALL:g}: the existing small-ESC class value "
                                    f"(ESC_EFFICIENCY_SMALL, an estimate in catalog_variants), used as the 4-in-1 ESC "
                                    f"efficiency")
+TW_SAG_NOTE: Final[str] = ("T/W: full throttle on the pack sagged to {volts_cell:g} V per cell ({chemistry} "
+                           "end-of-reserve floor LOADED_MIN_V_CELL, the controller's call shared with fixed-wing), "
+                           "not the sag at the full-throttle draw; the pack current limit rests on the maker's "
+                           "published C rating")
+CURRENT_NOTE: Final[str] = ("full-throttle pack current {pack_a:.1f} A against {limit_a:.1f} A ({basis}); hover "
+                            "{hover_a:.1f} A on the sagged pack; each current is the worst of the take-off site air "
+                            "and sea-level ISA air (user decision 2026-12-05, review I-1), full throttle worst in "
+                            "{air}")
+CALIBRATION_NOTE: Final[str] = ("calibration applied (fitted, not sourced): {propeller} thrust factor {k_t:g}, power "
+                                "factor {k_p:g}; {family} series resistance {r_s:g} ohm, throttle exponent {gamma:g} "
+                                "({provenance})")
 
 
 def scout_key(ev: FpvEvaluation) -> tuple[float, tuple[str, ...]]:
@@ -179,14 +195,28 @@ def _unmet(ev: FpvEvaluation, limits: _Limits) -> Optional[str]:
     return None
 
 
-def _ranked(counts: Counter[str]) -> list[str]:
-    return [f"{rule} ({count} sets)" for rule, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))]
+def _ranked(counts: Counter[str], details: dict[str, str]) -> list[str]:
+    """"rule (N sets)", or "rule (N sets: detail)" for a rule with a detail, most frequent first."""
+    def text(rule: str, count: int) -> str:
+        detail: Optional[str] = details.get(rule)
+        return f"{rule} ({count} sets{'' if detail is None else ': ' + detail})"
+    return [text(rule, count) for rule, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))]
 
 
-def _reasons(misses: Counter[str], rejected: Counter[str]) -> tuple[str, ...]:
+def _best_flight_time(evaluations: list[FpvEvaluation], limits: _Limits) -> dict[str, str]:
+    """The flight-time miss's detail: the best flight time of the sets meeting the T/W minimum (review M-5)."""
+    times: list[float] = [ev.flight_time_min for ev in evaluations
+                          if ev.thrust_to_weight >= limits.thrust_to_weight.value]
+    if limits.flight_time is None or not times:
+        return {}
+    best: float = max(times)
+    return {RULE_FLIGHT_TIME: f"best {best:.2f} min against {limits.flight_time.value:g} min"}
+
+
+def _reasons(misses: Counter[str], rejected: Counter[str], miss_details: dict[str, str]) -> tuple[str, ...]:
     """Every limiting rule with its set count: the requirement misses (sets that passed every evaluation rule) first,
     then the evaluation rules, each group most frequent first."""
-    return tuple(_ranked(misses) + _ranked(rejected)) or (NO_PART_SET,)
+    return tuple(_ranked(misses, miss_details) + _ranked(rejected, RULE_EXPLANATIONS)) or (NO_PART_SET,)
 
 
 def _best(req: FpvRequirements, size_in: int, evaluations: list[FpvEvaluation], rejected: Counter[str],
@@ -201,7 +231,8 @@ def _best(req: FpvRequirements, size_in: int, evaluations: list[FpvEvaluation], 
         return _SizeBest(min(within, key=OBJECTIVES[req.fpv_profile]), cap)
     over_cap: Counter[str] = Counter({RULE_WEIGHT_CAP: len(meeting)}) if meeting else Counter()
     lightest: Optional[float] = min((ev.mtow_kg for ev in meeting), default=None)
-    return SizeFailure(size_in, _reasons(misses + over_cap, rejected), lightest)
+    return SizeFailure(size_in, _reasons(misses + over_cap, rejected, _best_flight_time(evaluations, limits)),
+                       lightest)
 
 
 def _best_at_size(req: FpvRequirements, catalog: FpvCatalog, size_in: int, assumptions: DesignAssumptions,
@@ -240,6 +271,27 @@ def _mass_breakdown(ev: FpvEvaluation, payload_kg: float) -> dict[str, float]:
             "vtx": electronics.vtx.mass_kg, "antenna": electronics.antenna.mass_kg, "payload": payload_kg}
 
 
+def _calibration_note(ev: FpvEvaluation, calibration: CalibrationSet) -> str:
+    """The fitted figures the chosen propeller and motor family run on, with their provenance (review M-2)."""
+    propeller: str = ev.parts.propeller.name
+    family: str = motor_family(ev.parts.motor.name)
+    factors, terms = calibration.prop(propeller), calibration.drive(family)
+    if factors is None or terms is None:  # unreachable: evaluate_drive refuses an uncalibrated pair
+        raise ValueError(f"{propeller} + {family}: the chosen set has no stored calibration")
+    return CALIBRATION_NOTE.format(propeller=propeller, k_t=factors.thrust_factor, k_p=factors.power_factor,
+                                   family=family, r_s=terms.series_resistance_ohm, gamma=terms.throttle_exponent,
+                                   provenance=calibration.provenance)
+
+
+def _electrical_notes(ev: FpvEvaluation) -> tuple[str, ...]:
+    """The T/W sag basis (review M-7) and the currents with the airs they were checked in (review I-1)."""
+    chemistry: str = ev.parts.pack.chemistry
+    return (TW_SAG_NOTE.format(volts_cell=LOADED_MIN_V_CELL[chemistry], chemistry=chemistry),
+            CURRENT_NOTE.format(pack_a=ev.pack_current_a, limit_a=ev.pack_current_limit_a,
+                                basis=ev.pack_current_basis, hover_a=ev.hover_pack_current_a, air=ev.current_air),
+            _calibration_note(ev, stored_calibration().final))
+
+
 def _notes(req: FpvRequirements, catalog: FpvCatalog, size_in: int, ev: FpvEvaluation,
            skipped: tuple[str, ...]) -> tuple[str, ...]:
     unpowered: str = ", ".join(ev.unpowered) or "none"
@@ -251,8 +303,7 @@ def _notes(req: FpvRequirements, catalog: FpvCatalog, size_in: int, ev: FpvEvalu
         stand_in, FRAME_FIT_NOTE.format(size=size_in),
         *ev.left_out, ESC_EFFICIENCY_NOTE,
         f"draw unpublished, left out of hotel power (never estimated): {unpowered}",
-        f"full-throttle pack current {ev.pack_current_a:.1f} A against {ev.pack_current_limit_a:.1f} A "
-        f"({ev.pack_current_basis}); hover {ev.hover_pack_current_a:.1f} A on the sagged pack",
+        *_electrical_notes(ev),
         f"take-off site: {req.takeoff_altitude_m:g} m, ISA {req.isa_temperature_offset_c:+g} C",
     ) + gate_notes(catalog)
 

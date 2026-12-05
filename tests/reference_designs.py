@@ -60,7 +60,8 @@ CONTROLLER_CHOSEN_BASIS: str = ("reference-design input chosen by the controller
 FPV_CASES: dict[str, FpvRequirements] = {"fpv7_scout": FPV7_SCOUT}
 FPV_REFERENCE_BASIS: dict[str, dict[str, str]] = {
     "fpv7_scout": {
-        "thrust_to_weight_min": f"sourced: {OSCAR_LIANG_MOTORS_URL} (scout default 3.0)",
+        "thrust_to_weight_min": f"sourced: {OSCAR_LIANG_MOTORS_URL} (scout default 3.0: the source's figure for slow "
+                                f"aerial photography rigs, >3:1, applied as a floor)",
         "flight_time_min": CONTROLLER_CHOSEN_BASIS},
 }
 

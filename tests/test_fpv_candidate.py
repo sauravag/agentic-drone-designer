@@ -17,8 +17,9 @@ from src.tools.fpv import candidate
 from src.tools.fpv.calibration import calibrated_drive, stored_calibration
 from src.tools.fpv.candidate import (RULE_AIR, RULE_CALIBRATION, RULE_CELLS, RULE_HOVER, RULE_HUB, RULE_MOTOR_CURRENT,
                                      RULE_NO_ELECTRONICS, RULE_PACK_C, RULE_STACK, RULE_TABLE, RULE_TIP_MACH,
-                                     WIRING_LEFT_OUT, FpvElectronics, FpvEvaluation, FpvParts, FpvRejection,
-                                     evaluate_drive, hotel_power_w, lightest_electronics, lightest_stack)
+                                     SEA_LEVEL_AIR, WIRING_LEFT_OUT, FpvElectronics, FpvEvaluation, FpvParts,
+                                     FpvRejection, evaluate_drive, hotel_power_w, lightest_electronics,
+                                     lightest_stack)
 from src.tools.fpv.drive import SEA_LEVEL_SITE, drive_thrust_n, fpv_site
 from src.units import G0, WH_TO_J
 from tests.fpv_fixtures import (fixture_antenna, fixture_camera, fixture_catalog, fixture_esc,
@@ -49,6 +50,8 @@ TINY_CONTINUOUS_C: Final[float] = 2.0  # FIXTURE: below even the hover current
 BIG_BURST_C: Final[float] = 1000.0
 BURST_C: Final[float] = 240.0
 BURST_S: Final[float] = 10.0
+HOT_HIGH_ALTITUDE_M: Final[float] = 3000.0  # review I-1 probe site
+HOT_HIGH_ISA_OFFSET_C: Final[float] = 30.0
 
 
 def _named(rows: tuple[PartT, ...], name: str) -> PartT:
@@ -252,6 +255,24 @@ def test_no_catalogued_6s_pack_carries_full_throttle_on_its_continuous_rating() 
     # The honest FR-30 result for the calibrated 1300KV + 7X3.5X3V1S drive: every 6S pack is refused on pack C.
     for pack in (p for p in CATALOG.packs if p.series == 6):
         assert _rejection(pack=pack).rule == RULE_PACK_C, pack.name
+
+
+def test_hot_high_6s_set_is_refused_on_its_sea_level_pack_current() -> None:
+    # USER DECISION 2026-12-05 (review I-1): current limits are checked in the worst of the stated site and sea-level
+    # ISA air. This set passed at 3000 m ISA+30 (173.0 A against 180 A) but draws more at sea level (review probe).
+    pack = _named(CATALOG.packs, "CNHL MiniStar 1500mAh 6S 120C")
+    rejection = _rejection(pack=pack, site=fpv_site(HOT_HIGH_ALTITUDE_M, HOT_HIGH_ISA_OFFSET_C))
+    assert rejection.rule == RULE_PACK_C and SEA_LEVEL_AIR in rejection.detail
+
+
+def test_full_throttle_currents_are_the_worst_of_site_and_sea_level_air() -> None:
+    # Thin air unloads the propeller, so the sea-level full-throttle point governs a hot-high site; hover (thin air is
+    # its worst case) keeps the site value.
+    sea, hot = _evaluation(), _evaluation(site=fpv_site(HOT_HIGH_ALTITUDE_M, HOT_HIGH_ISA_OFFSET_C))
+    assert hot.pack_current_a == pytest.approx(sea.pack_current_a, rel=1e-12)
+    assert hot.full_throttle_current_a == pytest.approx(sea.full_throttle_current_a, rel=1e-12)
+    assert hot.current_air == SEA_LEVEL_AIR and sea.current_air == SEA_LEVEL_AIR
+    assert hot.hover_pack_current_a > sea.hover_pack_current_a
 
 
 def test_left_out_reports_wiring_and_the_motor_mass_basis() -> None:

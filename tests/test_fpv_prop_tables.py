@@ -18,7 +18,8 @@ from src.tools.database import fpv_seed
 from src.tools.propulsion import prop_tables
 from src.tools.propulsion.bemt import (PROP_AIRFOIL, PROP_MODEL_VERSION, PolarMachTopError, PropModelError,
                                        generic_blade)
-from src.tools.propulsion.prop_tables import (GRID_SPEC, TWO_BLADES, PropellerTable, _cache_path, propeller_table)
+from src.tools.propulsion.prop_tables import (FPV_GRID, GRID_SPEC, TWO_BLADES, PropellerTable, _cache_path,
+                                              propeller_table)
 from src.tools.sizing.aero_model import air_properties, speed_of_sound_ms
 
 FIVE_INCH: Final[tuple[float, float]] = (0.127, 0.1092)  # HQProp 5 in x 4.3 in
@@ -233,7 +234,7 @@ def test_pinned_hash_catches_a_small_model_change(monkeypatch: pytest.MonkeyPatc
 
 
 def test_high_pitch_prop_gets_a_reduced_mach_ceiling() -> None:
-    table: PropellerTable = propeller_table(*HIGH_PITCH, THREE_BLADES)
+    table: PropellerTable = propeller_table(*HIGH_PITCH, THREE_BLADES, FPV_GRID)
     top: float = table.tip_mach[-1]
     assert top < prop_tables.TABLE_MAX_TIP_MACH
     helical: float = top * (1.0 + (prop_tables._zero_thrust_j_at_top(table) / prop_tables.math.pi) ** 2) ** 0.5
@@ -242,7 +243,7 @@ def test_high_pitch_prop_gets_a_reduced_mach_ceiling() -> None:
 
 
 def test_lookup_above_a_reduced_ceiling_raises() -> None:
-    table: PropellerTable = propeller_table(*HIGH_PITCH, THREE_BLADES)
+    table: PropellerTable = propeller_table(*HIGH_PITCH, THREE_BLADES, FPV_GRID)
     rho, mu = air_properties(0.0)
     sound: float = prop_tables.TABLE_SPEED_OF_SOUND
     rpm_above: float = 1.01 * table.tip_mach[-1] * sound / (prop_tables.math.pi * HIGH_PITCH[0]) * 60.0
@@ -289,10 +290,30 @@ def test_a_polar_mach_failure_takes_the_capped_path(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(prop_tables, "_build_capped",
                         lambda blade, ceiling, grid=None: handed.append(ceiling) or sentinel)
     # Act
-    table: PropellerTable = prop_tables._build_table(*FIVE_INCH, THREE_BLADES)
+    table: PropellerTable = prop_tables._build_table(*FIVE_INCH, THREE_BLADES, FPV_GRID)
     # Assert
     assert table is sentinel
     assert len(handed) == 1 and handed[0] < prop_tables.TABLE_MAX_TIP_MACH
+
+
+def test_a_fixed_wing_polar_mach_failure_is_reraised_uncapped(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Ruling FR-36 (review M-1): the per-table ceiling is FPV-only; a fixed-wing prop failing at the polar top stays
+    # refused, so match_search keeps skipping it.
+    error = PolarMachTopError("section Mach number 0.851 exceeds the polar grid top 0.85")
+
+    def full_fails(blade: Any, mach_top: float, grid: Any = None) -> PropellerTable:
+        raise error
+    monkeypatch.setattr(prop_tables, "_build_to", full_fails)
+    monkeypatch.setattr(prop_tables, "_build_capped", lambda *a: pytest.fail("must not cap a fixed-wing table"))
+    with pytest.raises(PolarMachTopError) as raised:
+        prop_tables._build_table(*FIVE_INCH, THREE_BLADES)
+    assert raised.value is error
+
+
+def test_a_capped_payload_off_the_fpv_grid_is_stale() -> None:
+    payload: dict[str, Any] = prop_tables._to_payload(propeller_table(*HIGH_PITCH, THREE_BLADES, FPV_GRID))
+    with pytest.raises(ValueError, match="FPV-only"):
+        prop_tables._from_payload(payload, *HIGH_PITCH, THREE_BLADES)
 
 
 @pytest.mark.parametrize("error", [PropModelError("BEMT failed at J 0.300 before zero thrust"),
@@ -317,21 +338,21 @@ def test_a_failure_not_at_the_polar_mach_top_still_raises(monkeypatch: pytest.Mo
 
 
 def test_capped_payload_records_the_ceiling_rule() -> None:
-    table: PropellerTable = propeller_table(*HIGH_PITCH, THREE_BLADES)
+    table: PropellerTable = propeller_table(*HIGH_PITCH, THREE_BLADES, FPV_GRID)
     payload: dict[str, Any] = prop_tables._to_payload(table)
     assert payload["ceiling_rule"] == prop_tables.CEILING_RULE
-    assert prop_tables._from_payload(payload, *HIGH_PITCH, THREE_BLADES) == table
+    assert prop_tables._from_payload(payload, *HIGH_PITCH, THREE_BLADES, FPV_GRID) == table
 
 
 @pytest.mark.parametrize("rule", ["0000000000", None])
 def test_capped_payload_with_another_or_no_ceiling_rule_is_stale(rule: str | None) -> None:
-    payload: dict[str, Any] = prop_tables._to_payload(propeller_table(*HIGH_PITCH, THREE_BLADES))
+    payload: dict[str, Any] = prop_tables._to_payload(propeller_table(*HIGH_PITCH, THREE_BLADES, FPV_GRID))
     if rule is None:
         del payload["ceiling_rule"]
     else:
         payload["ceiling_rule"] = rule
     with pytest.raises(ValueError, match="ceiling_rule"):
-        prop_tables._from_payload(payload, *HIGH_PITCH, THREE_BLADES)
+        prop_tables._from_payload(payload, *HIGH_PITCH, THREE_BLADES, FPV_GRID)
 
 
 def test_uncapped_payload_carrying_a_ceiling_rule_is_stale() -> None:

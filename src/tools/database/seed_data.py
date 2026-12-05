@@ -40,18 +40,18 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 # 9: telemetry_links.has_serial_port (Task 6 fix round 1: the DTC BluSDR-6 has no serial port).
 # 10: supply_min_v/supply_max_v on telemetry_links and payloads (ruling F-1), power_modules.interface (ruling F-2).
 # 11: reference_price_usd filled from data/prices
-# 12: fpv_* tables (FPV quad step 1). Renumbered to the next free version (14) at the kit-fix rebase; every later
-#     commit that adds fpv_* rows bumps it again (ruling FR-7), or a stale catalog keeps empty fpv_* tables.
-# 13: researched fpv_frames rows (FPV Task 5). At the kit-fix rebase (kit-fix takes 13) every FPV version moves to
-#     the next free number after kit-fix's, keeping this order.
-# 14: researched fpv_motors, fpv_propellers, fpv_escs and fpv_packs rows (FPV Task 6). Moves with the others at
-#     the kit-fix rebase (ruling FR-7).
-# 15: fpv_propellers.hub_shaft_mm (the shaft a hub fits, ruling FR-15) and the Task 6 fix-round rows. Moves
-#     with the others at the kit-fix rebase.
+# 12: fpv_* tables (FPV quad step 1). Every later commit that adds fpv_* rows bumps it again (ruling FR-7), or a
+#     stale catalog keeps empty fpv_* tables.
+# 13: researched fpv_frames rows (FPV Task 5).
+# At the kit-fix merge the merged CATALOG_VERSION must be >= 19: above every number either branch seeded (12-18 here,
+# 12-13 on kit-fix, each with different content), because ensure_catalog reseeds only on a version change and a
+# reused number would keep a stale catalog.db (ruling FR-35, final review I-2).
+# 14: researched fpv_motors, fpv_propellers, fpv_escs and fpv_packs rows (FPV Task 6).
+# 15: fpv_propellers.hub_shaft_mm (the shaft a hub fits, ruling FR-15) and the Task 6 fix-round rows.
 # 16: researched fpv_flight_controllers, fpv_gps_units, fpv_receivers, fpv_cameras, fpv_vtxs, fpv_antennas and
-#     fpv_goggles rows (FPV Task 7). Moves with the others at the kit-fix rebase (ruling FR-7).
-# 17: Task 7 fix round 1: HGLRC M100 PRO dropped (ruling FR-18), SKY04X PRO second source. Moves with the others.
-# 18: fpv_packs.burst_c and burst_duration_s (ruling FR-30, Task 10 fix round). Moves with the others.
+#     fpv_goggles rows (FPV Task 7).
+# 17: Task 7 fix round 1: HGLRC M100 PRO dropped (ruling FR-18), SKY04X PRO second source.
+# 18: fpv_packs.burst_c and burst_duration_s (ruling FR-30, Task 10 fix round).
 CATALOG_VERSION: Final[int] = 18
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {

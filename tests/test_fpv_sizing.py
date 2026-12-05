@@ -16,6 +16,7 @@ from src.schemas.fpv_requirements import PROP_SIZES_IN, FpvRequirements
 from src.schemas.fpv_state import MASS_KEYS, FpvSizingOutput
 from src.tools.database.fpv_seed import FpvCatalog, registered_fpv_catalog
 from src.tools.fpv import sizing
+from src.tools.fpv.calibration import motor_family, stored_calibration
 from src.tools.fpv.candidate import WIRING_LEFT_OUT, FpvEvaluation
 from src.tools.fpv.limits import FpvSizingError
 from src.tools.fpv.prop_gate import GATE_STATEMENT
@@ -33,8 +34,11 @@ LOW_TW: Final[float] = 2.0  # FIXTURE: a T/W floor every 7-in set clears
 HOT_HIGH_ALTITUDE_M: Final[float] = 3000.0  # Review Focus 4
 HOT_HIGH_ISA_OFFSET_C: Final[float] = 30.0
 HOT_HIGH_MINUTES: Final[float] = 4.0  # FIXTURE: thinner air shortens hover endurance
-HOT_HIGH_TW: Final[float] = 5.20  # pinned: the hot-high design's T/W on the current catalogue and calibration
+# pinned: the hot-high design's T/W on the current catalogue and calibration, with the current limits also checked in
+# sea-level ISA air (USER DECISION 2026-12-05, review I-1): the same 4S set as at sea level
+HOT_HIGH_TW: Final[float] = 4.089
 HOT_HIGH_TW_TOL: Final[float] = 0.005
+HOT_HIGH_BEST_MINUTES: Final[str] = "best 4.88 min"  # pinned: the 4S set at 3000 m ISA+30
 # FIXTURE: a bigger 4S pack than the catalogue's only one
 BIG_4S: Final[FpvPack] = fixture_pack(name="FIXTURE 4S 1800mAh", series=4, capacity_mah=1800.0, continuous_c=120.0,
                                       nominal_voltage_v=14.8, mass_kg=0.2)
@@ -256,10 +260,47 @@ def test_notes_report_what_is_not_modelled() -> None:
     assert any(n.startswith("draw unpublished") for n in out.notes)
 
 
+def test_notes_state_the_calibration_applied() -> None:
+    # review M-2: the fitted figures the design runs on, with their provenance
+    out = size_fpv(_scout())
+    final = stored_calibration().final
+    factors, terms = final.prop(out.propeller_name), final.drive(motor_family(out.motor_name))
+    assert factors is not None and terms is not None
+    figures = (f"thrust factor {factors.thrust_factor:g}", f"power factor {factors.power_factor:g}",
+               f"series resistance {terms.series_resistance_ohm:g} ohm",
+               f"throttle exponent {terms.throttle_exponent:g}", final.provenance)
+    assert any(n.startswith(f"calibration applied (fitted, not sourced): {out.propeller_name} ")
+               and all(f in n for f in figures) for n in out.notes)
+
+
+def test_notes_state_the_thrust_to_weight_and_current_bases() -> None:
+    out = size_fpv(_scout())
+    # review M-7: what T/W assumes about pack sag, and what the pack limit rests on
+    assert any(n.startswith("T/W: full throttle on the pack sagged to 3.5 V per cell") and "C rating" in n
+               for n in out.notes)
+    # review I-1 (user decision 2026-12-05): which airs the current limits were checked in
+    assert any("worst of the take-off site air and sea-level ISA air" in n for n in out.notes)
+
+
 def test_hot_high_site_lowers_thrust_to_weight() -> None:
     sea = size_fpv(_scout(flight_time_min=HOT_HIGH_MINUTES))
     hot = size_fpv(_scout(flight_time_min=HOT_HIGH_MINUTES, takeoff_altitude_m=HOT_HIGH_ALTITUDE_M,
                           isa_temperature_offset_c=HOT_HIGH_ISA_OFFSET_C))  # Review Focus 4: a design, no exception
     assert hot.thrust_to_weight == pytest.approx(HOT_HIGH_TW, abs=HOT_HIGH_TW_TOL)
-    assert hot.motor_name == "Hobbywing XRotor 2807 1500KV"
+    assert (hot.motor_name, hot.propeller_name, hot.pack_name) == (sea.motor_name, sea.propeller_name, sea.pack_name)
     assert hot.thrust_to_weight < sea.thrust_to_weight and hot.hover_power_w > sea.hover_power_w
+    assert hot.pack_current_a == pytest.approx(sea.pack_current_a)  # full throttle is worst in sea-level air
+
+
+def test_hot_high_reference_requirement_is_refused_not_sized_on_a_6s_pack() -> None:
+    # Review I-1: at 3000 m ISA+30 the 5-min scout used to size on the CNHL 1500 mAh 6S pack (173.0 A against 180 A
+    # in the site air). Checked also in sea-level ISA air, every 6S set is refused and the 4S sets fly too short.
+    with pytest.raises(FpvSizingError) as caught:
+        size_fpv(_scout(takeoff_altitude_m=HOT_HIGH_ALTITUDE_M, isa_temperature_offset_c=HOT_HIGH_ISA_OFFSET_C))
+    message = str(caught.value)
+    assert "flight time (" in message and HOT_HIGH_BEST_MINUTES in message and "pack C rating (" in message
+
+
+def test_calibration_refusals_say_the_motor_family_is_not_calibrated() -> None:
+    with pytest.raises(FpvSizingError, match=r"calibration \(\d+ sets: motor family not calibrated\)"):
+        size_fpv(_scout(flight_time_min=UNREACHABLE_MINUTES, prop_size_in=7))

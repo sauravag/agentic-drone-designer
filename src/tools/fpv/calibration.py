@@ -5,7 +5,8 @@ The generic BEMT blade is corrected per propeller by a thrust factor on CT and a
 gets, per motor family (the motor name without its KV), a series resistance for the ESC and wiring drop (added to the
 winding's Rm) and a throttle exponent (the motor sees throttle ** exponent x the bus voltage). No maker publishes the
 ESC / wiring resistance or the throttle curve, so all four terms are FITTED, never sourced; the ESC efficiency stays
-the existing sourced ESC_EFFICIENCY_SMALL. `calibration_fit` fits them; `calibration_values` stores the fit's output
+the existing small-ESC class value ESC_EFFICIENCY_SMALL (an estimate in catalog_variants, not a sourced figure;
+review M-3). `calibration_fit` fits them; `calibration_values` stores the fit's output
 with its provenance ("fitted to <tables>, <date>").
 """
 
@@ -108,18 +109,6 @@ def calibrated_table(table: PropellerTable, factors: PropFactors) -> PropellerTa
     """A new table with CT x thrust_factor and CP x power_factor (the cached table is never changed)."""
     return dataclasses.replace(table, ct=_scaled(table.ct, factors.thrust_factor),
                                cp=_scaled(table.cp, factors.power_factor))
-
-
-def parameter_values(calibration: CalibrationSet) -> dict[str, float]:
-    """Every fitted figure of a set by label ("<part>.<field>"), the labels BlockFit.unidentified uses."""
-    values: dict[str, float] = {}
-    for factors in calibration.props:
-        values[f"{factors.propeller_name}.thrust_factor"] = factors.thrust_factor
-        values[f"{factors.propeller_name}.power_factor"] = factors.power_factor
-    for terms in calibration.drives:
-        values[f"{terms.motor_family}.series_resistance_ohm"] = terms.series_resistance_ohm
-        values[f"{terms.motor_family}.throttle_exponent"] = terms.throttle_exponent
-    return values
 
 
 def _missing_calibration(propeller: FpvPropeller, family: str, calibration: CalibrationSet) -> str:

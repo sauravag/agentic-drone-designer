@@ -9,15 +9,14 @@ stand-in are each the upper median of the sourced comparables at the prop size (
 from dataclasses import dataclass
 from typing import Callable, Final, Optional, Sequence, TypeVar
 
-from src.schemas.fpv_catalog.references import SIZES_WITHOUT_FRAME
-from src.schemas.fpv_components import SIZE_CLASS_HALF_WIDTH_IN as PROP_CLASS_TOLERANCE_IN
+from src.schemas.fpv_catalog.references import PRACTICE_INTERPRETATIONS, SIZES_WITHOUT_FRAME
 from src.schemas.fpv_components import SourcedRow
 from src.schemas.fpv_references import CommercialBuild, CommercialFrame
 from src.schemas.fpv_requirements import FpvRequirements
 from src.tools.database.fpv_seed import FpvCatalog
 from src.tools.sizing.errors import SizingDivergenceError
 
-__all__ = ["FLIGHT_TIME_FIELD", "FREESTYLE", "NO_FRAME_STAND_IN", "PROP_CLASS_TOLERANCE_IN", "SCOUT", "TW_FIELD",
+__all__ = ["FLIGHT_TIME_FIELD", "FREESTYLE", "NO_FRAME_STAND_IN", "SCOUT", "TW_FIELD",
            "USER_STATED", "FpvSizeUnavailable", "FpvSizingError", "Stated", "frame_stand_in", "resolved_flight_time",
            "resolved_thrust_to_weight", "sourced_basis", "sourced_cap", "weight_cap"]
 
@@ -68,7 +67,11 @@ def _missing_default(field: str, profile: str) -> FpvSizingError:
 
 def _practice(catalog: FpvCatalog, profile: str, field: str) -> Optional[Stated]:
     row = next((p for p in catalog.practice if p.profile == profile and p.field == field), None)
-    return None if row is None else Stated(row.value, sourced_basis(row, "value"))
+    if row is None:
+        return None
+    reading: Optional[str] = PRACTICE_INTERPRETATIONS.get((profile, field))
+    basis: str = sourced_basis(row, "value")
+    return Stated(row.value, basis if reading is None else f"{basis}: {reading}")
 
 
 def resolved_thrust_to_weight(req: FpvRequirements, catalog: FpvCatalog) -> Stated:

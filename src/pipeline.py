@@ -10,6 +10,7 @@ the artifacts to `outputs/<run_id>/`, and turns cross-checks into human-readable
 import importlib.util
 import json
 import logging
+import math
 import re
 import threading
 from dataclasses import dataclass
@@ -55,9 +56,13 @@ FOLDING_PROP_WARNING: Final[str] = (f"{FOLDING_PROP_NOTE}: the propeller tip wou
                                     "fit a folding propeller.")
 PAYLOAD_TOLERANCE: Final[float] = 0.05  # catalog sensor vs the mass/power the sizing budgeted
 # FPV step 1 stops after the parts list: the first warning of every FPV run, and the refusal of aero/CAD or SITL.
-FPV_LATER_STEPS_NOTE: Final[str] = ("FPV quad: step 1 only (requirements, catalogue, sizing, parts list). The frame "
-                                    "designer, ArduCopter settings and simulator check, and the cost estimate and "
-                                    "report are later steps, not built yet.")
+FPV_LATER_STEPS_NOTE: Final[str] = ("FPV quad: step 1 only (requirements, catalogue, sizing, parts list). Step 1 "
+                                    "sizes 7-inch props only; 3-6 in have no calibrated propeller (declared gaps, "
+                                    "ruling FR-28). The frame designer, ArduCopter settings and simulator check, and "
+                                    "the cost estimate and report are later steps, not built yet.")
+# The parts list's air mass + payload must equal the sized MTOW (review M-4): sizing reads the in-code catalogue and
+# the parts list the SQLite database, which carry the same floats, so only float noise is allowed.
+FPV_MASS_REL_TOL: Final[float] = 1e-9
 FPV_STAGES: Final[dict[str, bool]] = {"aero_cad": False, "sitl": False}  # FPV step 1 runs neither stage
 
 # OpenVSP is a process-wide singleton: serialise runs from concurrent web sessions. The catalog is
@@ -289,6 +294,15 @@ def resolve_stages(with_aero_cad: Optional[bool], with_sitl: Optional[bool]) -> 
     return {"aero_cad": do_aero, "sitl": do_sitl}
 
 
+def _check_fpv_mass(req: FpvRequirements, sizing: FpvSizingOutput, bom: FpvBOM, db_path: Path) -> None:
+    """PipelineError when the parts list's air mass + payload is not the sized MTOW (a stale or foreign database)."""
+    built_kg: float = bom.air_mass_kg + req.payload_mass_kg
+    if not math.isclose(built_kg, sizing.mtow_kg, rel_tol=FPV_MASS_REL_TOL):
+        raise PipelineError(f"the parts list's air mass {bom.air_mass_kg:.4f} kg + payload {req.payload_mass_kg:g} kg "
+                            f"does not match the sized MTOW {sizing.mtow_kg:.4f} kg: the catalogue database at "
+                            f"{db_path} disagrees with the in-code catalogue (reseed it)")
+
+
 def _execute_fpv(req: FpvRequirements, run_id: str, out_dir: Path, db_path: Path, progress: Progress,
                  assumptions: DesignAssumptions) -> FpvDesignRun:
     """FPV step 1: size, take the parts by name, write the files, and stop with FPV_LATER_STEPS_NOTE."""
@@ -299,6 +313,7 @@ def _execute_fpv(req: FpvRequirements, run_id: str, out_dir: Path, db_path: Path
     progress("Selecting the FPV parts from the catalog")
     ensure_catalog(db_path)
     bom: FpvBOM = select_fpv_bom(db_path, sizing)
+    _check_fpv_mass(req, sizing, bom, db_path)
     _write_json(out_dir / "bom.json", bom)
     warnings: tuple[str, ...] = (FPV_LATER_STEPS_NOTE, *sizing.notes)
     _write_json(out_dir / "run_summary.json", _summary(run_id, dict(FPV_STAGES), "ok", warnings=list(warnings)))

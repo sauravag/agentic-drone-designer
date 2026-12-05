@@ -7,11 +7,10 @@ from typing import Final
 
 import pytest
 
-from src.schemas.fpv_components import SIZE_CLASS_HALF_WIDTH_IN
 from src.schemas.fpv_references import CommercialBuild
 from src.schemas.fpv_requirements import FpvRequirements
 from src.tools.database.fpv_seed import FpvCatalog, registered_fpv_catalog
-from src.tools.fpv.limits import (PROP_CLASS_TOLERANCE_IN, USER_STATED, FpvSizeUnavailable, FpvSizingError, Stated,
+from src.tools.fpv.limits import (USER_STATED, FpvSizeUnavailable, FpvSizingError, Stated,
                                   frame_stand_in, resolved_flight_time, resolved_thrust_to_weight, sourced_cap,
                                   weight_cap)
 from src.tools.sizing.errors import SizingDivergenceError
@@ -38,10 +37,6 @@ CAT_5: Final[FpvCatalog] = fixture_catalog(builds=builds_at(5, FIVE_INCH_WEIGHTS
 
 def test_fpv_sizing_error_is_a_sizing_divergence() -> None:
     assert issubclass(FpvSizingError, SizingDivergenceError) and issubclass(FpvSizeUnavailable, FpvSizingError)
-
-
-def test_prop_class_tolerance_is_the_size_class_definition() -> None:
-    assert PROP_CLASS_TOLERANCE_IN is SIZE_CLASS_HALF_WIDTH_IN  # ruling FR-1: imported, not restated
 
 
 def test_sourced_cap_is_the_upper_median_of_freestyle_all_up_weights() -> None:
@@ -110,7 +105,11 @@ def test_catalogue_thrust_to_weight_defaults_are_sourced() -> None:
     scout = resolved_thrust_to_weight(FpvRequirements(mission_name="s", fpv_profile="scout"), catalog)
     free = resolved_thrust_to_weight(_freestyle(), catalog)
     assert (scout.value, free.value) == (3.0, 5.0)  # ruling FR-9 (Oscar Liang)
-    assert scout.basis.startswith("sourced: https://oscarliang.com") and free.basis == scout.basis
+    assert scout.basis.startswith("sourced: https://oscarliang.com") and free.basis.startswith(
+        "sourced: https://oscarliang.com")
+    # ruling FR-36 (review M-9): the scout basis carries the source's interpretation
+    assert "slow aerial photography rigs, >3:1" in scout.basis and "floor of 3" in scout.basis
+    assert "photography" not in free.basis
 
 
 def test_user_values_win_and_are_user_stated() -> None:

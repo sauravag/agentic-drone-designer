@@ -27,6 +27,7 @@ from src.tools.database.errors import ComponentNotFoundError
 from src.tools.fpv import bom as bom_module
 from src.tools.fpv.bom import NOT_COUNTED, price_notes, select_fpv_bom
 from src.tools.fpv.limits import FpvSizingError
+from src.tools.fpv.prop_gate import offered_propellers
 from src.tools.fpv.sizing import CALIBRATED_PROPELLER_GAP, size_fpv
 from tests.fpv_fixtures import fixture_camera, fixture_esc, fixture_motor, fixture_pack
 
@@ -129,6 +130,25 @@ def test_unpriced_parts_are_counted_not_invented(db_path: Path, sized: FpvSizing
     assert bom.frame not in parts  # the frame is a mass stand-in, not bought
 
 
+def test_first_warning_states_the_seven_inch_scope() -> None:
+    # review M-6: the step-1 scope (ruling FR-28) in one plain line of the first warning, matching the declared gaps
+    assert "Step 1 sizes 7-inch props only" in FPV_LATER_STEPS_NOTE
+    catalog = fpv_seed.registered_fpv_catalog()
+    for size in (3, 4, 5, 6):
+        assert not offered_propellers(catalog, size) and (CALIBRATED_PROPELLER_GAP, size) in PROPULSION_GAPS, size
+    assert offered_propellers(catalog, 7)
+
+
+def test_buy_quantities_count_four_motors_and_propellers(db_path: Path, sized: FpvSizingOutput) -> None:
+    # review M-11: a quad needs one motor and one propeller per rotor; every other part once
+    bom = select_fpv_bom(db_path, sized)
+    quantities = {part.name: count for part, count in bom.buy_quantities}
+    assert quantities[bom.motor.name] == quantities[bom.propeller.name] == bom.motor_count == 4
+    assert all(count == 1 for part, count in bom.buy_quantities if part not in (bom.motor, bom.propeller))
+    assert tuple(part for part, _ in bom.buy_quantities) == bom.parts_to_buy
+    assert any(note.startswith("quantities: 4 x " + bom.motor.name) for note in bom.notes)
+
+
 def test_every_unpriced_marker_is_counted() -> None:
     # Arrange: FIXTURE parts, one priced and one per marker (no price text, quote only, price not found)
     parts = (fixture_motor(reference_price_usd="$1.00 (FIXTURE)"), fixture_esc(reference_price_usd=None),
@@ -219,6 +239,22 @@ def test_failed_fpv_run_writes_a_failed_summary(tmp_path: Path, monkeypatch: pyt
     summary = json.loads(summary_path.read_text())
     assert summary["status"] == "failed" and summary["error"].startswith("FpvSizingError: ")
     assert summary["aero_cad"] is False and summary["sitl"] is False
+
+
+def test_bom_that_disagrees_with_sizing_mass_fails_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                             db_path: Path) -> None:
+    # review M-4: sizing reads the in-code registry, the BOM reads SQLite; a stale or foreign database must not give
+    # a bom.json that silently disagrees with sizing.json
+    real = pipeline.select_fpv_bom
+
+    def heavier(path: Path, sizing: FpvSizingOutput) -> FpvBOM:
+        bom = real(path, sizing)
+        return bom.model_copy(update={"pack": bom.pack.model_copy(update={"mass_kg": bom.pack.mass_kg + 0.01})})
+    monkeypatch.setattr(pipeline, "select_fpv_bom", heavier)
+    with pytest.raises(PipelineError, match="does not match the sized MTOW"):
+        run_design(_scout(), outputs_root=tmp_path, db_path=db_path)
+    (summary_path,) = tmp_path.glob("*/run_summary.json")
+    assert json.loads(summary_path.read_text())["status"] == "failed"
 
 
 def test_uncalibrated_size_is_refused_readably_naming_the_gap(tmp_path: Path, db_path: Path) -> None:

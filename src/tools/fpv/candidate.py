@@ -7,7 +7,7 @@ calibration) run before the air rule so that a refusal names the real cause firs
 2. the propeller's hub fits the motor's shaft (RULE_HUB, ruling FR-15);
 3. the propeller passed its thrust-table gate and the calibration covers it and the motor's family (RULE_CALIBRATION,
    rulings FR-25 and FR-28: an uncalibrated pair is refused naming the gap, never modelled uncalibrated);
-4. the site's air is on the propeller table's FPV density axis (RULE_AIR, FR-26);
+4. the site's air, and sea-level ISA air, are on the propeller table's FPV density axis (RULE_AIR, FR-26);
 5. full throttle on the CHARGED pack has an operating point (RULE_MOTOR_CURRENT when none exists or its current reaches
    the motor's max) inside the propeller table (RULE_TABLE: never extrapolated);
 6. a 4-in-1 ESC and flight controller carry that current per channel (RULE_STACK);
@@ -23,6 +23,11 @@ calibration) run before the air rule so that a refusal names the real cause firs
     case, ruling FR-32), is within the continuous limit (RULE_PACK_C: hover is sustained);
 11. T/W = 4 x full-throttle thrust on the SAGGED pack / (MTOW x G0); that point off the table is RULE_TABLE;
 12. flight time = usable energy (after the reserve) / (4 x hover bus power + hotel power).
+
+The current limits (rules 5-7 and 10) are checked in the WORST of the stated site air and sea-level ISA standard air,
+and both must pass (USER DECISION 2026-12-05, review I-1): thin air unloads the propeller, so a hot-and-high site is
+the best case for current and the same field on a standard day draws more. The performance figures (hover, T/W and
+flight time) stay at the stated site.
 
 Left out and reported, never estimated (spec §10 plan calls): wiring mass and any motor mass basis that leaves out the
 leads (`FpvEvaluation.left_out`), and the draw of any part whose maker publishes none (`FpvEvaluation.unpowered`).
@@ -42,16 +47,17 @@ from src.schemas.propulsion import OperatingPoint
 from src.tools.database.fpv_seed import FpvCatalog
 from src.tools.fpv.calibration import (Calibration, CalibrationSet, calibrated_drive, motor_family,
                                        stored_calibration)
-from src.tools.fpv.drive import FpvDrive, FpvSite, OutsideTableError, air_on_table, drive_thrust_n
+from src.tools.fpv.drive import (SEA_LEVEL_SITE, FpvDrive, FpvSite, OutsideTableError, air_on_table,
+                                 drive_thrust_n)
 from src.tools.fpv.prop_gate import PropGate, prop_gate
 from src.tools.propulsion.match_types import PROP_TIP_MACH_MAX
 from src.units import G0, WH_TO_J
 
 __all__ = ["CURRENT_CLAMP_RTOL", "PROP_TIP_MACH_MAX", "ROTORS", "RULE_AIR", "RULE_CALIBRATION", "RULE_CELLS",
            "RULE_HOVER", "RULE_HUB", "RULE_MOTOR_CURRENT", "RULE_NO_ELECTRONICS", "RULE_PACK_C", "RULE_STACK",
-           "RULE_TABLE", "RULE_TIP_MACH", "WIRING_LEFT_OUT", "FpvElectronics", "FpvEvaluation", "FpvParts",
-           "FpvRejection", "clear_gate_cache", "evaluate_drive", "hotel_power_w", "lightest_electronics",
-           "lightest_stack"]
+           "RULE_TABLE", "RULE_TIP_MACH", "SEA_LEVEL_AIR", "SITE_AIR", "WIRING_LEFT_OUT", "FpvElectronics",
+           "FpvEvaluation", "FpvParts", "FpvRejection", "clear_gate_cache", "current_airs", "evaluate_drive",
+           "hotel_power_w", "lightest_electronics", "lightest_stack"]
 
 RULE_CELLS: Final[str] = "cells"
 RULE_HUB: Final[str] = "hub fit"
@@ -66,6 +72,10 @@ RULE_TIP_MACH: Final[str] = "hover tip Mach"
 RULE_NO_ELECTRONICS: Final[str] = "electronics"
 
 WIRING_LEFT_OUT: Final[str] = "wiring mass: not modelled (spec §10 plan call)"
+
+# The airs the current limits are checked in (USER DECISION 2026-12-05, review I-1).
+SITE_AIR: Final[str] = "the stated site air"
+SEA_LEVEL_AIR: Final[str] = "sea-level ISA air"
 
 ROTORS: Final[int] = 4
 FULL_THROTTLE: Final[float] = 1.0
@@ -141,12 +151,13 @@ class FpvEvaluation:
     flight_time_min: float  # hover, after the battery reserve
     hover: OperatingPoint  # one rotor at W/4 on the nominal pack
     hover_throttle: float  # the stick throttle of that point, through the calibrated throttle exponent
-    full_throttle: OperatingPoint  # one rotor at full throttle on the charged pack
-    full_throttle_current_a: float  # one motor, charged pack
-    pack_current_a: float  # true battery current at full throttle, charged pack (FR-30)
+    full_throttle: OperatingPoint  # one rotor at full throttle on the charged pack, in the air drawing most power
+    full_throttle_current_a: float  # one motor, charged pack, the worst of the current-check airs (I-1)
+    pack_current_a: float  # true battery current at full throttle, charged pack (FR-30), worst air (I-1)
+    current_air: str  # the air the full-throttle pack current is worst in: SITE_AIR or SEA_LEVEL_AIR
     pack_current_limit_a: float  # the limit it was checked against
     pack_current_basis: str  # which limit: the burst rating with its duration, or continuous
-    hover_pack_current_a: float  # true battery current in hover over the sagged pack voltage (FR-32)
+    hover_pack_current_a: float  # true battery current in hover over the sagged pack voltage (FR-32), worst air
     hotel_power_w: float  # published draws + payload power
     unpowered: tuple[str, ...]  # parts whose draw is unpublished: left out of hotel power, never estimated
     left_out: tuple[str, ...]  # other items not modelled (wiring; motor mass basis), reported never estimated
@@ -295,6 +306,34 @@ def _calibrated_drives(motor: FpvMotor, propeller: FpvPropeller, pack: FpvPack,
                      for volts in (pack.charged_voltage_v, pack.nominal_voltage_v, pack.sagged_voltage_v)))
 
 
+@dataclass(frozen=True)
+class _Air:
+    label: str  # SITE_AIR or SEA_LEVEL_AIR
+    site: FpvSite
+
+
+@dataclass(frozen=True)
+class _AirPoint:
+    air: str
+    point: OperatingPoint
+
+
+def current_airs(site: FpvSite) -> tuple[tuple[str, FpvSite], ...]:
+    """(label, air) pairs the current limits are checked in: the stated site and sea-level ISA standard air, the worst
+    deciding (USER DECISION 2026-12-05, review I-1); one pair when the stated site is sea-level ISA."""
+    sea: tuple[str, FpvSite] = (SEA_LEVEL_AIR, SEA_LEVEL_SITE)
+    return (sea,) if site == SEA_LEVEL_SITE else ((SITE_AIR, site), sea)
+
+
+def _airs(site: FpvSite) -> tuple[_Air, ...]:
+    return tuple(_Air(label, air) for label, air in current_airs(site))
+
+
+def _in_air(rejection: FpvRejection, air: _Air) -> FpvRejection:
+    """The rejection with the air it was found in appended (a new object; the input is unchanged)."""
+    return FpvRejection(rejection.rule, f"{rejection.detail} (in {air.label})")
+
+
 def _site_kwargs(site: FpvSite) -> dict[str, float]:
     return {"rho": site.rho, "mu": site.mu, "speed_of_sound_ms": site.speed_of_sound_ms}
 
@@ -316,6 +355,18 @@ def _full_throttle(drive: FpvDrive, motor: FpvMotor, site: FpvSite) -> Union[Ope
         return FpvRejection(RULE_MOTOR_CURRENT, f"full throttle on the charged pack draws {point.current_a:.1f} A "
                                                 f"against {motor.name}'s {motor.max_current_a:g} A max current")
     return point
+
+
+def _full_throttle_points(drive: FpvDrive, motor: FpvMotor,
+                          airs: tuple[_Air, ...]) -> Union[tuple[_AirPoint, ...], FpvRejection]:
+    """Rule 5 in every current-check air: a refusal in any one of them refuses the set."""
+    points: list[_AirPoint] = []
+    for air in airs:
+        found = _full_throttle(drive, motor, air.site)
+        if isinstance(found, FpvRejection):
+            return _in_air(found, air)
+        points.append(_AirPoint(air.label, found))
+    return tuple(points)
 
 
 def _battery_current_a(rotor_bus_power_w: float, hotel_w: float, volts: float) -> float:
@@ -349,23 +400,52 @@ def _hover(drives: _Drives, weight_n: float, site: FpvSite) -> Union[OperatingPo
     return point
 
 
+def _worst_hover_current(drives: _Drives, weight_n: float, pack: FpvPack, hotel: _Hotel,
+                         airs: tuple[_Air, ...]) -> Union[float, FpvRejection]:
+    """Rule 10 in every current-check air: the worst true hover pack current over the sagged pack voltage (FR-32),
+    refused above the continuous limit; a hover point missing in any air refuses the set."""
+    worst: float = 0.0
+    for air in airs:
+        hover = _hover(drives, weight_n, air.site)
+        if isinstance(hover, FpvRejection):
+            return _in_air(hover, air)
+        current_a: float = _battery_current_a(hover.electrical_power_w, hotel.power_w, pack.sagged_voltage_v)
+        if current_a > pack.max_continuous_a:
+            return FpvRejection(RULE_PACK_C, f"{pack.name}: {current_a:.1f} A in hover is above its "
+                                             f"{pack.max_continuous_a:.1f} A continuous rating (in {air.label})")
+        worst = max(worst, current_a)
+    return worst
+
+
 def _left_out(parts: FpvParts) -> tuple[str, ...]:
     note: Optional[str] = motor_mass_basis_note(parts.motor.name)
     return (WIRING_LEFT_OUT,) + (() if note is None else (f"{parts.motor.name} mass: {note}",))
 
 
-def _performance(parts: FpvParts, drives: _Drives, full: OperatingPoint, hotel: _Hotel, req: FpvRequirements,
-                 site: FpvSite, reserve_fraction: float) -> Union[FpvEvaluation, FpvRejection]:
-    """Rules 8-12 at the set's own MTOW."""
+@dataclass(frozen=True)
+class _Electrical:
+    """Rules 5-7 passed in every current-check air: the set with its stack, the hotel load, the full-throttle point
+    drawing the most power and the worst motor current (review I-1)."""
+
+    parts: FpvParts
+    hotel: _Hotel
+    full: _AirPoint
+    motor_current_a: float
+
+
+def _performance(electrical: _Electrical, drives: _Drives, req: FpvRequirements, site: FpvSite,
+                 airs: tuple[_Air, ...], reserve_fraction: float) -> Union[FpvEvaluation, FpvRejection]:
+    """Rules 8-12 at the set's own MTOW: hover, T/W and flight time at the stated site, the hover pack current in the
+    worst current-check air."""
+    parts, hotel, full = electrical.parts, electrical.hotel, electrical.full.point
     pack: FpvPack = parts.pack
     mtow_kg: float = parts.air_mass_kg + req.payload_mass_kg
     hover = _hover(drives, mtow_kg * G0, site)
     if isinstance(hover, FpvRejection):
         return hover
-    hover_pack_a: float = _battery_current_a(hover.electrical_power_w, hotel.power_w, pack.sagged_voltage_v)
-    if hover_pack_a > pack.max_continuous_a:
-        return FpvRejection(RULE_PACK_C, f"{pack.name}: {hover_pack_a:.1f} A in hover is above its "
-                                         f"{pack.max_continuous_a:.1f} A continuous rating")
+    hover_pack_a = _worst_hover_current(drives, mtow_kg * G0, pack, hotel, airs)
+    if isinstance(hover_pack_a, FpvRejection):
+        return hover_pack_a
     try:
         sagged_thrust: float = drive_thrust_n(drives.sagged, FULL_THROTTLE, site)
     except OutsideTableError as error:
@@ -376,20 +456,51 @@ def _performance(parts: FpvParts, drives: _Drives, full: OperatingPoint, hotel: 
         parts=parts, mtow_kg=mtow_kg, thrust_to_weight=ROTORS * sagged_thrust / (mtow_kg * G0),
         flight_time_min=usable_j / (ROTORS * hover.electrical_power_w + hotel.power_w) / SECONDS_PER_MINUTE,
         hover=hover, hover_throttle=drives.nominal.throttle_for(hover.throttle), full_throttle=full,
-        full_throttle_current_a=full.current_a,
+        full_throttle_current_a=electrical.motor_current_a,
         pack_current_a=_battery_current_a(full.electrical_power_w, hotel.power_w, pack.charged_voltage_v),
-        pack_current_limit_a=limit_a, pack_current_basis=basis, hover_pack_current_a=hover_pack_a,
-        hotel_power_w=hotel.power_w, unpowered=hotel.unpowered, left_out=_left_out(parts))
+        current_air=electrical.full.air, pack_current_limit_a=limit_a, pack_current_basis=basis,
+        hover_pack_current_a=hover_pack_a, hotel_power_w=hotel.power_w, unpowered=hotel.unpowered,
+        left_out=_left_out(parts))
 
 
-def _full_throttle_pack_rejection(pack: FpvPack, full: OperatingPoint, hotel: _Hotel) -> Optional[FpvRejection]:
+def _full_throttle_pack_rejection(pack: FpvPack, full: _AirPoint, hotel: _Hotel) -> Optional[FpvRejection]:
     """Rule 7: the true full-throttle pack current against the burst (with duration) or continuous limit."""
-    current_a: float = _battery_current_a(full.electrical_power_w, hotel.power_w, pack.charged_voltage_v)
+    current_a: float = _battery_current_a(full.point.electrical_power_w, hotel.power_w, pack.charged_voltage_v)
     limit_a, basis = _full_throttle_limit(pack)
     if current_a <= limit_a:
         return None
     return FpvRejection(RULE_PACK_C, f"{pack.name}: {current_a:.1f} A at full throttle is above its {limit_a:.1f} A "
-                                     f"limit ({basis})")
+                                     f"limit ({basis}; in {full.air})")
+
+
+def _air_off_table(propeller: FpvPropeller, airs: tuple[_Air, ...]) -> Optional[FpvRejection]:
+    """Rule 4 in every current-check air."""
+    off: Optional[_Air] = next((air for air in airs if not air_on_table(propeller, air.site)), None)
+    if off is None:
+        return None
+    return FpvRejection(RULE_AIR, f"{off.label} lies outside {propeller.name}'s table density axis")
+
+
+def _electrical(motor: FpvMotor, propeller: FpvPropeller, pack: FpvPack, frame: CommercialFrame,
+                electronics: FpvElectronics, catalog: FpvCatalog, req: FpvRequirements, charged: FpvDrive,
+                airs: tuple[_Air, ...]) -> Union[_Electrical, FpvRejection]:
+    """Rules 5-7 in every current-check air: the stack is sized on the worst motor current and the pack checked on
+    the full-throttle point drawing the most power (review I-1)."""
+    points = _full_throttle_points(charged, motor, airs)
+    if isinstance(points, FpvRejection):
+        return points
+    motor_worst: _AirPoint = max(points, key=lambda found: found.point.current_a)
+    stack = lightest_stack(catalog, pack.series, motor_worst.point.current_a)
+    if isinstance(stack, FpvRejection):
+        return FpvRejection(stack.rule, f"{stack.detail} (in {motor_worst.air})")
+    parts = FpvParts(motor=motor, propeller=propeller, pack=pack, esc=stack[0], flight_controller=stack[1],
+                     electronics=electronics, frame=frame)
+    hotel = _Hotel(*hotel_power_w(stack[1], electronics, req.payload_power_w))
+    full: _AirPoint = max(points, key=lambda found: found.point.electrical_power_w)
+    rejection = _full_throttle_pack_rejection(pack, full, hotel)
+    if rejection is not None:
+        return rejection
+    return _Electrical(parts, hotel, full, motor_worst.point.current_a)
 
 
 def evaluate_drive(motor: FpvMotor, propeller: FpvPropeller, pack: FpvPack, frame: CommercialFrame,
@@ -405,18 +516,11 @@ def evaluate_drive(motor: FpvMotor, propeller: FpvPropeller, pack: FpvPack, fram
     drives = _calibrated_drives(motor, propeller, pack, calibration.final)
     if isinstance(drives, FpvRejection):
         return drives
-    if not air_on_table(propeller, site):
-        return FpvRejection(RULE_AIR, f"the site's air lies outside {propeller.name}'s table density axis")
-    full = _full_throttle(drives.charged, motor, site)
-    if isinstance(full, FpvRejection):
-        return full
-    stack = lightest_stack(catalog, pack.series, full.current_a)
-    if isinstance(stack, FpvRejection):
-        return stack
-    parts = FpvParts(motor=motor, propeller=propeller, pack=pack, esc=stack[0], flight_controller=stack[1],
-                     electronics=electronics, frame=frame)
-    hotel = _Hotel(*hotel_power_w(stack[1], electronics, req.payload_power_w))
-    rejection = _full_throttle_pack_rejection(pack, full, hotel)
+    airs: tuple[_Air, ...] = _airs(site)
+    rejection = _air_off_table(propeller, airs)
     if rejection is not None:
         return rejection
-    return _performance(parts, drives, full, hotel, req, site, reserve_fraction)
+    electrical = _electrical(motor, propeller, pack, frame, electronics, catalog, req, drives.charged, airs)
+    if isinstance(electrical, FpvRejection):
+        return electrical
+    return _performance(electrical, drives, req, site, airs, reserve_fraction)

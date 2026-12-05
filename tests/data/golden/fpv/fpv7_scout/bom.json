@@ -213,6 +213,7 @@
  "notes": [
   "frame GEPRC GEP-MOZ7: the phase-1 mass stand-in, not a part to buy (not priced)",
   "goggles Skyzone SKY04L: ground kit, the lightest in the catalogue; not in the air mass",
+  "quantities: 4 x Hobbywing XRotor 2807 1300KV and 4 x HQProp 7X3.5X3V1S (one per rotor; spares not counted), every other part x 1",
   "left out / not counted: wiring mass: not modelled (spec \u00a710 plan call)",
   "left out / not counted: Hobbywing XRotor 2807 1300KV mass: published 'Motor Weight' (59 g / 58.7 g / 58.4 g by KV) does not state whether the leads are included; lead mass not modelled",
   "left out / not counted: Holybro Kakute H7 Mini v1.5 power draw (unpublished; left out of hotel power, never estimated)",

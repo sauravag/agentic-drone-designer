@@ -10,8 +10,7 @@ import pytest
 from src.schemas.fpv_references import ThrustTableRow
 from src.tools.database.fpv_seed import FpvCatalog, registered_fpv_catalog
 from src.tools.fpv.calibration import (Calibration, CalibrationSet, DriveTerms, PropFactors, calibrated_drive,
-                                       calibration_from_data, calibration_to_data, parameter_values,
-                                       stored_calibration)
+                                       calibration_from_data, calibration_to_data, stored_calibration)
 from src.tools.fpv.calibration_fit import THRUST_FACTOR_BOUNDS, fit_calibration, render_module
 from src.tools.fpv.drive import SEA_LEVEL_SITE, drive_point, drive_thrust_n
 from src.units import G0, G_TO_KG
@@ -111,7 +110,15 @@ def test_stored_calibration_has_a_fold_for_every_maker_motor() -> None:
 
 
 def _values(calibration_set: CalibrationSet) -> dict[str, float]:
-    return parameter_values(calibration_set)
+    """Every fitted figure of a set by label ("<part>.<field>"), the labels BlockFit.unidentified uses."""
+    values: dict[str, float] = {}
+    for factors in calibration_set.props:
+        values[f"{factors.propeller_name}.thrust_factor"] = factors.thrust_factor
+        values[f"{factors.propeller_name}.power_factor"] = factors.power_factor
+    for terms in calibration_set.drives:
+        values[f"{terms.motor_family}.series_resistance_ohm"] = terms.series_resistance_ohm
+        values[f"{terms.motor_family}.throttle_exponent"] = terms.throttle_exponent
+    return values
 
 
 def test_stored_calibration_is_the_fit_of_the_current_tables() -> None:
