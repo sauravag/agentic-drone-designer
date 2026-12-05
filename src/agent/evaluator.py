@@ -22,6 +22,8 @@ from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import SizingOutput
 from src.tools.as_built.closure import ClosedDesign, size_as_built
+from src.tools.database.matcher import select_bom
+from src.tools.sizing.mission_solver import component_needs, size_aircraft
 
 FACT_DECIMALS: Final[int] = 2  # solver masses (kg) in LLM facts and on screen
 PERCENT: Final[float] = 100.0
@@ -91,14 +93,29 @@ def _failure(reason: str) -> Evaluation:
     return Evaluation(False, None, None, None, None, None, reason)
 
 
+def _model_estimate(req: OperationalRequirements, knobs: Mapping[str, float], assumptions: DesignAssumptions,
+                    db_path: Path) -> tuple[SizingOutput, SelectedBOM]:
+    """The plain sizing (structure: model estimate) and its BOM, without the kit closure."""
+    sizing = size_aircraft(req, dict(knobs), assumptions)
+    return sizing, select_bom(db_path, component_needs(sizing, req), assumptions)
+
+
+def _sized(req: OperationalRequirements, knobs: Mapping[str, float], assumptions: DesignAssumptions, db_path: Path,
+           kit_closure: bool) -> tuple[SizingOutput, SelectedBOM]:
+    if not kit_closure:
+        return _model_estimate(req, knobs, assumptions, db_path)
+    closed: ClosedDesign = size_as_built(req, knobs, assumptions, DEFAULT_FABRICATION, db_path)
+    return closed.sizing, closed.bom
+
+
 def evaluate(req: OperationalRequirements, assumptions: DesignAssumptions, knobs: Mapping[str, float],
-             db_path: Path) -> Evaluation:
-    """Size and match `req`; `closes` only if every sizing gate passes. Never raises for design errors."""
+             db_path: Path, kit_closure: bool = True) -> Evaluation:
+    """Size and match `req`; `closes` only if every sizing gate passes. Never raises for design errors. Closed on the
+    as-built kit (kit-fix 5.2, cached) unless `kit_closure` is False: then the plain sizing, the model estimate the
+    improvement explorer ranks its levers on (ruling K-58)."""
     floored = assumptions.with_reserve_floor(RESERVE_MIN)
-    try:  # closed on the as-built kit (kit-fix 5.2), cached, so the explorer's repeats cost nothing
-        closed: ClosedDesign = size_as_built(req, knobs, floored, DEFAULT_FABRICATION, db_path)
-        sizing: SizingOutput = closed.sizing
-        bom: SelectedBOM = closed.bom
+    try:
+        sizing, bom = _sized(req, knobs, floored, db_path, kit_closure)
     except DESIGN_ERRORS as exc:
         return _failure(str(exc))
     failed = [gate.detail for gate in evaluate_sizing_gates(req, sizing, bom) if not gate.passed]

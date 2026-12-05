@@ -197,6 +197,12 @@ def _kit_gate_diameter_m(sizing: SizingOutput, bom: SelectedBOM, start_m: float,
     return first
 
 
+def pod_search_start_m(sizing: SizingOutput, bom: SelectedBOM, anchor_m: Optional[float] = None) -> float:
+    """Where the kit pod search starts: max(COTS-fit base, `anchor_m` or sizing's diameter); its cap is this x
+    MAX_POD_GROWTH (the effective cap: a later pass's base above the anchor moves it)."""
+    return max(components.required_fuselage_diameter_m(sizing, bom), anchor_m or sizing.fuselage_diameter_m)
+
+
 def kit_fuselage_diameter_m(sizing: SizingOutput, bom: SelectedBOM,
                             settings: FabricationSettings = DEFAULT_FABRICATION,
                             anchor_m: Optional[float] = None) -> float:
@@ -211,7 +217,7 @@ def kit_fuselage_diameter_m(sizing: SizingOutput, bom: SelectedBOM,
     base = components.required_fuselage_diameter_m(sizing, bom)
     if sizing.dod_group > MAX_DOD_GROUP:
         return base
-    start = max(base, anchor_m or sizing.fuselage_diameter_m)
+    start = pod_search_start_m(sizing, bom, anchor_m)
     fitted: float = _slider_fit_diameter_m(sizing, bom, base, start, settings)
     floor: float = max(fitted, start)
     gated: float = _kit_gate_diameter_m(sizing, bom, floor, start * MAX_POD_GROWTH, settings)

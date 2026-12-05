@@ -7,10 +7,10 @@ the same MTOW. One pass, in a fixed order:
 3. otherwise the pod (`kit_fuselage_diameter_m`, its growth cap anchored on the first pass's pod) and the kit at
    DEFAULT_WING_STATION (`default_station_kit`); its `kit_ledger` is the next built mass. A kit refusal means no kit,
    never an exception.
-The loop stops when the state (kit yes/no, pack, pod) repeats and the MTOW moved less than BUILT_LOOP_TOL. A kit/no-kit
-cycle resolves to the kit if any state in it builds within the cap at its own sized MTOW, else to no kit (spec 8); the
-cycle may come from the cap or from a kit refusal at another mass (g1: on its lighter kit mass the smaller wing's
-wing-box bolt fails its edge distance). A loop still unsettled after MAX_BUILT_PASSES raises `SizingDivergenceError`
+The loop stops when the state (kit yes/no, pack, pod) repeats and the MTOW moved less than BUILT_LOOP_TOL. A cycle (an
+earlier state repeated: kit/no-kit, or kit-only from a pack or pod alternation) resolves to the kit if any state's kit
+builds at its own sized MTOW, else to no kit (spec 8, ruling K-57); a kit/no-kit cycle may come from the cap or from a
+kit refusal at another mass (g1: on its lighter kit mass the smaller wing's wing-box bolt fails its edge distance). A loop still unsettled after MAX_BUILT_PASSES raises `SizingDivergenceError`
 naming the states.
 
 K7: the landing gear and the wiring stay sizing's own (its gear model and wiring estimate at its own MTOW): they are
@@ -20,9 +20,11 @@ left out of the built mass fed back into sizing and taken from the final sizing 
 import functools
 import json
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Final, Generic, Mapping, Optional, Sequence, TypeVar
+
+from pydantic import BaseModel
 
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.components import SelectedBOM
@@ -32,11 +34,11 @@ from src.schemas.state import SizingOutput
 from src.tools.aero_cad import components
 from src.tools.as_built.ledger import kit_ledger
 from src.tools.database.matcher import select_bom
-from src.tools.database.seed_data import CATALOG_VERSION
+from src.tools.database.seed_data import CATALOG_VERSION, catalog_version
 from src.tools.fabrication.kit import KitUnavailable
 from src.tools.fabrication.kit_gate import (DIAMETER_KEY_DECIMALS, default_station_kit, default_station_layout,
                                             kit_eligible)
-from src.tools.fabrication.kit_pod import MAX_POD_GROWTH, kit_fuselage_diameter_m
+from src.tools.fabrication.kit_pod import MAX_POD_GROWTH, kit_fuselage_diameter_m, pod_search_start_m
 from src.tools.sizing.built_mass import BuiltMass
 from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.layouts import PusherBoomClearanceError
@@ -56,10 +58,14 @@ MODEL_KEYS: Final[tuple[str, ...]] = ("landing_gear", "wiring")  # K7: sizing's 
 KIT_EXTENSION_LINE_KG: Final[float] = 30.0
 MODEL_ESTIMATE: Final[str] = "model estimate"
 KIT_SOURCE: Final[str] = "kit"
+# K-57: a kit/no-kit cycle resolved to the kit reports the resolving state's own sizing, whose breakdown is the model's
+# (g1: the kit is built at the model's sized MTOW); consumers must not read its items as the kit's.
+CYCLE_RESOLVED_KIT_SOURCE: Final[str] = "kit (cycle-resolved; model breakdown)"
 M_TO_MM: Final[float] = 1e3
 
 StateKey = tuple[bool, Optional[str], Optional[float]]
 T = TypeVar("T")
+ModelT = TypeVar("ModelT", bound=BaseModel)
 
 
 @dataclass(frozen=True)
@@ -72,6 +78,7 @@ class ClosedDesign:
     built: Optional[BuiltMass]
     passes: int
     notes: tuple[str, ...]
+    pod_cap_m: Optional[float] = None  # the effective pod cap, max(COTS-fit base, anchor) x MAX_POD_GROWTH
 
 
 @dataclass(frozen=True)
@@ -86,6 +93,7 @@ class ClosureState:
     next_built: Optional[BuiltMass]
     anchor_m: Optional[float] = None
     refusal: Optional[str] = None
+    pod_cap_m: Optional[float] = None  # the effective cap of the pod search that built `next_built`
 
     @property
     def key(self) -> StateKey:
@@ -152,7 +160,8 @@ def _pass(inputs: _Inputs, sized_on: Optional[BuiltMass], anchor_m: Optional[flo
         return ClosureState(sizing, bom, sized_on, None, anchor_m, refusal)
     anchor = _anchor_m(sizing, bom) if anchor_m is None else anchor_m
     built, refusal = _kit_built(sizing, bom, anchor, inputs.settings)
-    return ClosureState(sizing, bom, sized_on, built, anchor, refusal)
+    cap = pod_search_start_m(sizing, bom, anchor) * MAX_POD_GROWTH
+    return ClosureState(sizing, bom, sized_on, built, anchor, refusal, cap)
 
 
 def _pod_text(state: ClosureState) -> str:
@@ -177,24 +186,25 @@ def _margin_note(mtow_kg: float) -> str:
 
 
 def _structure_note(state: ClosureState, built: Optional[BuiltMass], passes: int) -> str:
-    if built is None:
+    if built is None or state.pod_cap_m is None:
         return f"structure: {MODEL_ESTIMATE} (no kit: {state.refusal}); {passes} closure pass(es)"
-    cap = built.pod_anchor_m * MAX_POD_GROWTH
     return (f"structure: kit built at the default wing station; pod {built.pod_anchor_m * M_TO_MM:.1f} mm sized/COTS "
-            f"-> {built.pod_diameter_m * M_TO_MM:.1f} mm built (cap {MAX_POD_GROWTH:g}x = {cap * M_TO_MM:.1f} mm); "
-            f"{passes} closure pass(es)")
+            f"-> {built.pod_diameter_m * M_TO_MM:.1f} mm built (cap {MAX_POD_GROWTH:g}x max(COTS-fit, anchor) = "
+            f"{state.pod_cap_m * M_TO_MM:.1f} mm); {passes} closure pass(es)")
 
 
-def _result(state: ClosureState, built: Optional[BuiltMass], passes: int, extra: tuple[str, ...] = ()) -> ClosedDesign:
+def _result(state: ClosureState, built: Optional[BuiltMass], passes: int, extra: tuple[str, ...] = (),
+            source: str = KIT_SOURCE) -> ClosedDesign:
     """The closed design of `state` with `built` (None: the model estimate)."""
     reported = None if built is None else _with_model_keys(built, state.sizing)
-    update: dict[str, object] = {"structure_source": MODEL_ESTIMATE if reported is None else KIT_SOURCE,
+    update: dict[str, object] = {"structure_source": MODEL_ESTIMATE if reported is None else source,
                                  "built_mass_passes": passes}
     if reported is not None:
         update |= {"built_pod_diameter_m": reported.pod_diameter_m, "built_pod_length_m": reported.pod_length_m,
                    "kit_pod_anchor_m": reported.pod_anchor_m}
     notes = (_structure_note(state, reported, passes), _margin_note(state.sizing.mtow_kg), *extra)
-    return ClosedDesign(state.sizing.model_copy(update=update), state.bom, reported, passes, notes)
+    cap = None if reported is None else state.pod_cap_m
+    return ClosedDesign(state.sizing.model_copy(update=update), state.bom, reported, passes, notes, cap)
 
 
 def as_built_kg(state: ClosureState) -> float:
@@ -210,38 +220,47 @@ def _gap(state: ClosureState) -> float:
     return as_built_kg(state) / state.sizing.mtow_kg - 1.0
 
 
+def _cycle_kind(states: Sequence[ClosureState]) -> str:
+    return "kit/no-kit" if len({s.next_built is not None for s in states}) > 1 else "kit-only"
+
+
 def resolve_cycle(states: Sequence[ClosureState], passes: Optional[int] = None) -> ClosedDesign:
-    """A kit/no-kit cycle (spec 8): the kit if any state builds it within the cap at its own sized MTOW, else no kit
-    (the state sized without one). Of several building states, the one whose sized MTOW is closest to its as-built
-    mass (the agreement the as-built gate checks), then the heavier. A note records which, with the states."""
+    """A closure cycle (spec 8, ruling K-57): the kit if any state's kit builds at its own sized MTOW (`kit_eligible`:
+    the cap compares the sized MTOW; the as-built mass is not checked against it), else no kit (the state sized
+    without one). Of several building states, the one whose sized MTOW is closest to its as-built mass, then the
+    heavier; its sizing is reported as is (CYCLE_RESOLVED_KIT_SOURCE). In the loop every kit state is eligible, so
+    the no-kit branch is reached only by a period with no kit at all (callers' synthetic states). A note records
+    which, with the states."""
     count = len(states) if passes is None else passes
+    kind = _cycle_kind(states)
     building = [s for s in states if kit_eligible(s.sizing) and s.next_built is not None]
     if building:
         state = min(building, key=lambda s: (abs(_gap(s)), -s.sizing.mtow_kg))
-        note = (f"kit/no-kit cycle resolved to the kit: its kit builds at the sized {state.sizing.mtow_kg:.3f} kg, "
+        note = (f"{kind} cycle resolved to the kit: its kit builds at the sized {state.sizing.mtow_kg:.3f} kg, "
                 f"as built {as_built_kg(state):.3f} kg ({_gap(state):+.1%}) ({describe_states(states)})")
-        return _result(state, state.next_built, count, (note,))
+        return _result(state, state.next_built, count, (note,), CYCLE_RESOLVED_KIT_SOURCE)
     model = next((s for s in states if s.sized_on is None), None)
     if model is None:
-        raise SizingDivergenceError(f"kit/no-kit cycle with no state sized without a kit: {describe_states(states)}")
-    note = ("kit/no-kit cycle resolved to no kit: no state builds the kit within the cap at its own sized MTOW "
+        raise SizingDivergenceError(f"{kind} cycle with no state sized without a kit: {describe_states(states)}")
+    note = (f"{kind} cycle resolved to no kit: no state's kit builds at its own sized MTOW within the cap "
             f"({describe_states(states)})")
     return _result(model, None, count, (note,))
 
 
 def _settled(previous: ClosureState, current: ClosureState) -> bool:
-    moved = abs(current.sizing.mtow_kg - previous.sizing.mtow_kg) / current.sizing.mtow_kg
-    return previous.key == current.key and moved < BUILT_LOOP_TOL
+    return _repeats(previous, current)
+
+
+def _repeats(earlier: ClosureState, current: ClosureState) -> bool:
+    moved = abs(current.sizing.mtow_kg - earlier.sizing.mtow_kg) / current.sizing.mtow_kg
+    return earlier.key == current.key and moved < BUILT_LOOP_TOL
 
 
 def _cycle(states: Sequence[ClosureState]) -> Optional[Sequence[ClosureState]]:
-    """One period of a kit/no-kit cycle ending at the last state, or None."""
-    last = states[-1].key
-    start = next((i for i, s in enumerate(states[:-2]) if s.key == last), None)
-    if start is None:
-        return None
-    period = states[start:-1]
-    return period if len({s.next_built is not None for s in period}) > 1 else None
+    """One period of a cycle ending at the last state (an earlier, non-adjacent state with the same key and MTOW:
+    kit/no-kit, or kit-only from a pack or pod alternation, review M5), or None."""
+    start = next((i for i, s in enumerate(states[:-2]) if _repeats(s, states[-1])), None)
+    return None if start is None else states[start:-1]
 
 
 def _outcome(states: Sequence[ClosureState]) -> Optional[ClosedDesign]:
@@ -271,15 +290,31 @@ def _close(inputs: _Inputs) -> ClosedDesign:
 
 
 @functools.lru_cache(maxsize=CLOSURE_CACHE_SIZE)
-def _closed(inputs: _Keyed[_Inputs], catalog_version: str) -> ClosedDesign:
-    """`_close`, cached on the inputs' JSON and the catalogue version (spec 6)."""
+def _closed(inputs: _Keyed[_Inputs], code_catalog_version: int) -> ClosedDesign:
+    """`_close`, cached on the inputs' JSON (with the DB file's catalogue version) and the code's (spec 6)."""
     return _close(inputs.value)
 
 
+def _file_catalog_version(db_path: Path) -> Optional[int]:
+    """The catalogue version stored in the DB file (None when there is no file yet)."""
+    return catalog_version(db_path) if db_path.is_file() else None
+
+
 def _cache_key(inputs: _Inputs) -> str:
-    return json.dumps([inputs.req.model_dump(mode="json"), sorted(inputs.overrides.items()),
-                       inputs.assumptions.model_dump(mode="json"), inputs.settings.model_dump(mode="json"),
-                       str(inputs.db_path)], sort_keys=True)
+    return json.dumps({"req": inputs.req.model_dump(mode="json"), "overrides": sorted(inputs.overrides.items()),
+                       "assumptions": inputs.assumptions.model_dump(mode="json"),
+                       "settings": inputs.settings.model_dump(mode="json"), "db_path": str(inputs.db_path),
+                       "catalog_version": _file_catalog_version(inputs.db_path)}, sort_keys=True)
+
+
+def _fresh(model: ModelT) -> ModelT:
+    """An independent copy through JSON (`deepcopy` cannot copy the mapping proxies some nested models hold)."""
+    return type(model).model_validate_json(model.model_dump_json(exclude=set(type(model).model_computed_fields)))
+
+
+def _copy(closed: ClosedDesign) -> ClosedDesign:
+    """A copy of a cached result whose models a caller may change without reaching the cache (review M4)."""
+    return replace(closed, sizing=_fresh(closed.sizing), bom=_fresh(closed.bom))
 
 
 class _SizeAsBuilt:
@@ -289,7 +324,7 @@ class _SizeAsBuilt:
                  assumptions: DesignAssumptions, settings: FabricationSettings, db_path: Path) -> ClosedDesign:
         """Size `req` closed on its as-built kit mass and pod (module docstring). Cached; deterministic."""
         inputs = _Inputs(req, dict(overrides or {}), assumptions, settings, db_path)
-        return _closed(_Keyed(_cache_key(inputs), inputs), CATALOG_VERSION)
+        return _copy(_closed(_Keyed(_cache_key(inputs), inputs), CATALOG_VERSION))
 
     @staticmethod
     def cache_info() -> "functools._CacheInfo":
@@ -302,5 +337,5 @@ class _SizeAsBuilt:
 
 size_as_built: Final[_SizeAsBuilt] = _SizeAsBuilt()
 
-__all__ = ["BUILT_LOOP_TOL", "MAX_BUILT_PASSES", "ClosedDesign", "ClosureState", "as_built_kg", "describe_states",
+__all__ = ["BUILT_LOOP_TOL", "CYCLE_RESOLVED_KIT_SOURCE", "MAX_BUILT_PASSES", "ClosedDesign", "ClosureState", "as_built_kg", "describe_states",
            "resolve_cycle", "size_as_built"]

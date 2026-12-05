@@ -7,8 +7,8 @@ import pytest
 
 from src.agent.critic import PROPULSION_STAGE, RESERVE_MIN
 from src.agent.evaluator import evaluate
-from src.agent.explorer import (CRUISE_MAX_MS, CRUISE_MIN_MS, OUT_OF_RANGE_REASON, TIME_BUDGET_REASON,
-                                explore_closure,
+from src.agent.explorer import (CRUISE_MAX_MS, CRUISE_MIN_MS, IMPROVEMENT_BASIS_NOTE, OUT_OF_RANGE_REASON,
+                                TIME_BUDGET_REASON, explore_closure,
                                 explore_improvement, explorer_mode, unchanged_closes, unchanged_closes_note)
 from src.agent.graph import initial_state
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
@@ -174,3 +174,28 @@ def test_hand_launched_design_is_offered_no_runway_lever() -> None:
     assert [lever for lever, _ in _discrete_candidates(hand)] == ["propulsion"]
     no_runway_vtol = G1_ELECTRIC_FW.model_copy(update={"runway_available": False, "airframe_topology": "auto"})
     assert "runway" in [lever for lever, _ in _discrete_candidates(no_runway_vtol)]
+
+
+# ------------------------------------------------------------------------- kit-fix Task 14: ruling K-58 ---
+def test_g1_improvement_options_are_ranked_on_the_model_estimate_within_the_budget(db: Path) -> None:
+    """K-58: a closure per lever does not fit the 10 s improvement budget (g1's cold closure alone takes ~25 s), so the
+    levers are ranked on the plain sizing and only the chosen (first) option is closed on its kit."""
+    options = explore_improvement(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db)  # the production budget, unchanged
+    evaluated = [o for o in options if o.result.reason != TIME_BUDGET_REASON]
+    assert evaluated and options[0] in evaluated
+    assert all(o.basis == IMPROVEMENT_BASIS_NOTE for o in options)
+    assert options[0].kit_closed and not any(o.kit_closed for o in options[1:])
+    req, assumptions, knobs = apply_changes(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, options[0].change)
+    assert options[0].result == evaluate(req, assumptions, knobs, db)  # the chosen option's kit-closed evaluation
+    assert options[0].to_json()["basis"] == IMPROVEMENT_BASIS_NOTE
+
+
+def test_improvement_levers_use_the_model_estimate(db: Path) -> None:
+    options = explore_improvement(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db, time_budget_s=NO_BUDGET)
+    second = options[1]
+    req, assumptions, knobs = apply_changes(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, second.change)
+    assert second.result == evaluate(req, assumptions, knobs, db, kit_closure=False)
+
+
+def test_closure_options_carry_no_ranking_basis(closure_options: list) -> None:
+    assert all(o.basis == "" and not o.kit_closed for o in closure_options)

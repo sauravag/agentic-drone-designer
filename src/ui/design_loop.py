@@ -148,7 +148,8 @@ def _closing_card(index: int, option: dict[str, Any], view: AgentRunView, saving
             st.markdown(f"**{text}**: {saving_text(option['mtow_saved_kg'])}{drop}")
         else:
             st.markdown(f"**{text}**")
-        st.caption(f"{_outcome_text(option['result'])} — {CHECKED_NOTE}")
+        basis = f" ({option['basis']})" if option.get("basis") else ""  # K-58: improvement options say how ranked
+        st.caption(f"{_outcome_text(option['result'])} — {CHECKED_NOTE}{basis}")
         st.button("Select", key=f"select_option_{index}", on_click=select_change, args=(change, "option"))
 
 

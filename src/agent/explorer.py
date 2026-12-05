@@ -51,6 +51,9 @@ UNCHANGED_CLOSES_NOTE: Final[str] = "Sizing + catalog close unchanged; the failu
 # Readable names for stage_error stages whose code name is not plain words (others read "the <stage> stage").
 STAGE_LABELS: Final[dict[str, str]] = {PROPULSION_STAGE: "the propulsion matching step"}
 BATTERY_LEVERS: Final[frozenset[str]] = frozenset({"liion_specific_energy", "liion_max_c_rate"})
+# Ruling K-58: a kit closure per lever does not fit IMPROVEMENT_BUDGET_S (g1's cold closure alone takes ~25 s), so the
+# improvement levers are ranked on the plain sizing and only the chosen (first-ranked) option is closed on its kit.
+IMPROVEMENT_BASIS_NOTE: Final[str] = "ranked on the model estimate; kit closure applied to the chosen option"
 
 
 
@@ -95,12 +98,15 @@ class ExploreOption:
     closes: bool
     mtow_saved_kg: Optional[float]  # improvement mode only
     group_drop: bool
+    basis: str = ""  # how the option was evaluated (IMPROVEMENT_BASIS_NOTE in improvement mode)
+    kit_closed: bool = False  # its `result` is the kit-closed evaluation (the improvement explorer's chosen option)
 
     def to_json(self) -> dict[str, object]:
         return {
             "lever": self.lever, "change": self.change.model_dump(), "result": self.result.as_facts(),
             "relative_change": self.relative_change, "closes": self.closes,
             "mtow_saved_kg": round_fact(self.mtow_saved_kg), "group_drop": self.group_drop,
+            "basis": self.basis, "kit_closed": self.kit_closed,
         }
 
 
@@ -110,6 +116,7 @@ class _Search:
     assumptions: DesignAssumptions
     db_path: Path
     deadline: float  # time.monotonic() value
+    kit_closure: bool = True  # False: the plain sizing (the improvement levers' ranking, K-58)
 
     def probe(self, change: ChangeSet) -> Optional[Evaluation]:
         """Evaluate one change set; None once the time budget is spent."""
@@ -119,7 +126,7 @@ class _Search:
             req, assumptions, knobs = apply_changes(self.req, self.assumptions, change)
         except ValueError as exc:  # pydantic ValidationError is a ValueError
             return Evaluation(False, None, None, None, None, None, f"invalid change: {exc}")
-        return evaluate(req, assumptions, knobs, self.db_path)
+        return evaluate(req, assumptions, knobs, self.db_path, self.kit_closure)
 
 
 # ------------------------------------------------------------------ mode ---
@@ -361,8 +368,10 @@ def explore_improvement(req: OperationalRequirements, assumptions: DesignAssumpt
 
     Savings and group drops are measured against the unchanged design evaluated once through the same path
     (reserve floor, default knobs; counts against the budget), not against the run's own sizing: that may use
-    unfloored reserves and critic-adjusted knobs, so comparing to it would mix two different evaluations."""
-    search = _Search(req, assumptions, db_path, time.monotonic() + time_budget_s)
+    unfloored reserves and critic-adjusted knobs, so comparing to it would mix two different evaluations.
+    Ruling K-58: the reference and the levers use the plain sizing (model estimate); the chosen option is then
+    closed on its kit, outside the budget (`_close_chosen`)."""
+    search = _Search(req, assumptions, db_path, time.monotonic() + time_budget_s, kit_closure=False)
     reference = search.probe(_change(REFERENCE_LABEL))
     options = [o for name, lever in LEVERS.items() if (o := _improve_lever(search, name, lever, reference))]
 
@@ -370,4 +379,17 @@ def explore_improvement(req: OperationalRequirements, assumptions: DesignAssumpt
         saved = option.mtow_saved_kg
         return (not option.closes, -saved / option.relative_change if saved is not None else math.inf)
 
-    return sorted(options, key=rank)
+    return _close_chosen(search, sorted(options, key=rank))
+
+
+def _close_chosen(search: _Search, options: list[ExploreOption]) -> list[ExploreOption]:
+    """Every option labelled IMPROVEMENT_BASIS_NOTE; the first-ranked (the one recommended), if it was evaluated,
+    re-evaluated with the kit closure. Its saving stays the model-estimate ranking value."""
+    labelled = [replace(o, basis=IMPROVEMENT_BASIS_NOTE) for o in options]
+    if not labelled or labelled[0].result.reason == TIME_BUDGET_REASON:
+        return labelled
+    chosen = labelled[0]
+    closed = replace(search, kit_closure=True, deadline=math.inf).probe(chosen.change)
+    if closed is None:  # unreachable without a deadline; keeps the type honest
+        return labelled
+    return [replace(chosen, result=closed, closes=closed.closes, kit_closed=True), *labelled[1:]]

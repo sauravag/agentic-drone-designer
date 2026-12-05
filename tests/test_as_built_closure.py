@@ -17,8 +17,8 @@ from src.schemas.requirements import OperationalRequirements  # noqa: E402
 from src.schemas.state import SizingOutput  # noqa: E402
 from src.tools.aero_cad import components  # noqa: E402
 from src.tools.as_built import closure  # noqa: E402
-from src.tools.as_built.closure import (MAX_BUILT_PASSES, ClosedDesign, ClosureState, resolve_cycle,  # noqa: E402
-                                        size_as_built)
+from src.tools.as_built.closure import (CYCLE_RESOLVED_KIT_SOURCE, MAX_BUILT_PASSES, ClosedDesign,  # noqa: E402
+                                        ClosureState, resolve_cycle, size_as_built)
 from src.tools.database.matcher import select_bom  # noqa: E402
 from src.tools.database.seed_data import seed_database  # noqa: E402
 from src.tools.fabrication.kit_pod import MAX_POD_GROWTH  # noqa: E402
@@ -72,9 +72,14 @@ def test_closure_converges_with_kit_mass_booked(vtail_closed: ClosedDesign) -> N
 
 
 def test_pod_cap_anchored_on_first_pass(vtail_closed: ClosedDesign, db: Path) -> None:
-    assert vtail_closed.built is not None
-    assert vtail_closed.built.pod_diameter_m <= vtail_closed.built.pod_anchor_m * MAX_POD_GROWTH + 1e-9
-    assert vtail_closed.sizing.kit_pod_anchor_m == vtail_closed.built.pod_anchor_m
+    assert vtail_closed.built is not None and vtail_closed.pod_cap_m is not None
+    anchor = vtail_closed.built.pod_anchor_m
+    # Task 14 fix round (M1): the effective cap is max(this pass's COTS-fit base, anchor) x MAX_POD_GROWTH
+    base = components.required_fuselage_diameter_m(vtail_closed.sizing, vtail_closed.bom)
+    assert vtail_closed.pod_cap_m == pytest.approx(max(base, anchor) * MAX_POD_GROWTH, rel=1e-12)
+    assert vtail_closed.built.pod_diameter_m <= vtail_closed.pod_cap_m + 1e-9
+    assert f"= {vtail_closed.pod_cap_m * 1e3:.1f} mm" in vtail_closed.notes[0]
+    assert vtail_closed.sizing.kit_pod_anchor_m == anchor
     sizing, bom = _model(db, G1_VTAIL_PUSHER_FW)  # pass 1 is the model sizing: its sized / COTS-fit pod is the anchor
     assert vtail_closed.built.pod_anchor_m == max(components.required_fuselage_diameter_m(sizing, bom),
                                                   sizing.fuselage_diameter_m)
@@ -115,7 +120,8 @@ def test_g1_resolves_its_kit_cycle_to_the_kit(g1_closed: ClosedDesign,
     bolt fails its edge distance (the g1_kit refusal), so the next pass is the model again: the cycle resolves to the
     kit built at the model's sized MTOW, as built 3.8 % lighter (Task 13 measured 3.5 % on `build_matched_kit`, which
     adds the slider trays; the kit gate builds around the fixed parts only)."""
-    assert g1_closed.built is not None and g1_closed.sizing.structure_source == "kit" and g1_closed.passes == 3
+    assert g1_closed.built is not None and g1_closed.passes == 3
+    assert g1_closed.sizing.structure_source == CYCLE_RESOLVED_KIT_SOURCE  # Task 14 fix round (M2)
     assert g1_closed.sizing.mtow_kg == g1_model[0].mtow_kg
     cycle = next(n for n in g1_closed.notes if n.startswith("kit/no-kit cycle resolved to the kit"))
     assert "(-3.8%)" in cycle and "pass 2: 4.083 kg, kit no (WR-01: " in cycle and "e/d 2.43 < 2.5" in cycle
@@ -197,7 +203,7 @@ def fake_states_all_over(g1_model: tuple[SizingOutput, SelectedBOM]) -> list[Clo
 
 def test_kit_cycle_at_cap_resolves_to_kit_if_any_state_builds(fake_states: list[ClosureState]) -> None:
     resolved = resolve_cycle(fake_states)
-    assert resolved.built is not None and resolved.sizing.structure_source == "kit"
+    assert resolved.built is not None and resolved.sizing.structure_source == CYCLE_RESOLVED_KIT_SOURCE
     assert resolved.sizing.mtow_kg == UNDER_CAP_KG
     assert any("resolved to the kit" in note for note in resolved.notes)
 
@@ -259,4 +265,38 @@ def test_entry_points_agree_on_mtow(db: Path, tmp_path: Path) -> None:
     update = nodes.run_sizing(state, ctx)  # type: ignore[arg-type]
     evaluated = evaluate(G1_ELECTRIC_FW, A, {}, db)
     assert run.sizing.mtow_kg == update["sizing_results"].mtow_kg == evaluated.mtow_kg
-    assert run.sizing.structure_source == "kit"
+    assert run.sizing.structure_source == CYCLE_RESOLVED_KIT_SOURCE  # Task 14 fix round (M2): g1 resolves a cycle
+
+
+# ---------------------------------------------------------------------- Task 14 fix round (M4, M5) ---
+def test_the_cache_returns_a_copy(vtail_closed: ClosedDesign, db: Path) -> None:
+    first = size_as_built(G1_VTAIL_PUSHER_FW, None, A, S, db)
+    first.sizing.empty_mass_breakdown["wing"] = 99.0  # a caller mutating its result must not reach the cache
+    again = size_as_built(G1_VTAIL_PUSHER_FW, None, A, S, db)
+    assert again.sizing is not first.sizing and again.sizing.empty_mass_breakdown["wing"] != 99.0
+    assert again.sizing.empty_mass_breakdown == vtail_closed.sizing.empty_mass_breakdown
+
+
+def test_the_cache_key_reads_the_catalogue_version_in_the_db_file(db: Path, tmp_path: Path) -> None:
+    import shutil
+    import sqlite3
+
+    other = tmp_path / "other.db"
+    shutil.copy(db, other)
+    with sqlite3.connect(other) as conn:
+        conn.execute("PRAGMA user_version = 12345")
+    inputs = closure._Inputs(G1_ELECTRIC_FW, {}, A, S, other)
+    assert '"catalog_version": 12345' in closure._cache_key(inputs)
+
+
+def test_a_kit_only_cycle_stops_early_and_resolves(monkeypatch: pytest.MonkeyPatch, db: Path,
+                                                   g1_model: tuple[SizingOutput, SelectedBOM]) -> None:
+    """M5: a pod (or pack) alternation among kit-yes states repeats a state; the loop stops there (K-57)."""
+    sizing, bom = g1_model
+    kit = BuiltMass({"wing": 1.0}, 0.15, 0.9, 0.13)
+    a = _state(sizing, bom, 4.0, kit, builds=True, pod_m=0.16)
+    b = _state(sizing, bom, 4.2, a.next_built, builds=True, pod_m=0.15)
+    calls = _scripted(monkeypatch, [a, b, a, b, a, b, a, b])
+    resolved = closure._close(_inputs(db))
+    assert len(calls) == 3 and resolved.passes == 3 and resolved.built is not None
+    assert any(n.startswith("kit-only cycle resolved to the kit") for n in resolved.notes)
