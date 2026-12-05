@@ -665,7 +665,7 @@ Fitted figures (fitted 2026-12-05), for the final fit and each fold:
 | held out Hobbywing XRotor 2807 1700KV | 1.27628 / 0.67323 | 1.07325 / 1.11997 | 1.15772 / 1.31454 | 0.187754 Ω / 0.828467 | 0.0694748 Ω / 0.95232 | 0.0700301, 0.0313291 | none |
 
 Notes:
-- **4-inch.** The 4X4.3X3V1S fits its own six rows within 11.4 % on thrust and 15.0 % on power. That is the best of
+- **4-inch.** The 4X4.3X3V1S's worst miss on its own six rows is 11.4 % thrust, 15.0 % power, 9.4 % rpm. That is the best of
   the seeded starts, confirmed by a 60-start probe. The verdict comes from the held-out rows:
   - judged on the fit made without them, the 2700KV rows come out 18–25 % high and the 3600KV rows 14–25 % low;
   - so the two KVs disagree by more than the fitted drive terms absorb, and the prop is not offered;

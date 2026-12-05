@@ -226,8 +226,9 @@ PROPULSION_GAPS: Final[dict[tuple[str, int], str]] = {
         "their PDFs: 5 in and up); shop.emaxmodel.com refused automated reads (HTTP 429). Task 6 found only a "
         "maximum-throttle row on the EMAX E3 1407 page."),
     ("calibrated propeller", 4): (
-        "HQProp 4X4.3X3V1S has maker tables from two EMAX E3 1507 KVs. Calibrated on both, it fits its own rows "
-        "within 15 % on thrust and power, but each KV's rows miss 15 % when judged on the fit made without them "
+        "HQProp 4X4.3X3V1S has maker tables from two EMAX E3 1507 KVs. Calibrated on both, its worst miss on its own "
+        "rows is 11.4 % on thrust, 15.0 % on power and 9.4 % on rpm, but each KV's rows miss 15 % when judged on the "
+        "fit made without them "
         "(the 2700KV rows come out high and the 3600KV rows low: the two KVs disagree by more than the fitted drive "
         "terms absorb; figures in the research doc, 'Thrust-table gate result'). The other catalogued 4-inch "
         "propellers have no maker table."),
