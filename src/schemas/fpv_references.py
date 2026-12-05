@@ -54,6 +54,7 @@ class ThrustTableRow(SourcedRow):
     throttle: float = Field(gt=0.0, le=1.0)
     thrust_g: float = Field(gt=0.0)
     current_a: Optional[float] = Field(default=None, gt=0.0)
+    rpm: Optional[float] = Field(default=None, gt=0.0)  # the maker's measured speed (ruling FR-27)
 
     @property
     def thrust_n(self) -> float:

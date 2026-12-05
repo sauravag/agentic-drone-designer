@@ -10,8 +10,9 @@ import pytest
 from src.schemas.fpv_references import ThrustTableRow
 from src.tools.database.fpv_seed import FpvCatalog, registered_fpv_catalog
 from src.tools.fpv.calibration import (Calibration, CalibrationSet, DriveTerms, PropFactors, calibrated_drive,
-                                       calibration_from_data, calibration_to_data, stored_calibration)
-from src.tools.fpv.calibration_fit import fit_calibration, render_module
+                                       calibration_from_data, calibration_to_data, parameter_values,
+                                       stored_calibration)
+from src.tools.fpv.calibration_fit import THRUST_FACTOR_BOUNDS, fit_calibration, render_module
 from src.tools.fpv.drive import SEA_LEVEL_SITE, drive_point, drive_thrust_n
 from src.units import G0, G_TO_KG
 from tests.fpv_fixtures import fixture_catalog, fixture_motor, fixture_propeller, fixture_thrust_row
@@ -36,10 +37,10 @@ def _truth_rows(catalog: FpvCatalog) -> tuple[ThrustTableRow, ...]:
         drive = calibrated_drive(motor, catalog.propellers[0], volts, TRUE_SET)
         for throttle in THROTTLES:
             thrust: float = drive_thrust_n(drive, throttle, SEA_LEVEL_SITE)
-            power: float = drive_point(drive, thrust, SEA_LEVEL_SITE).electrical_power_w
+            point = drive_point(drive, thrust, SEA_LEVEL_SITE)
             rows.append(fixture_thrust_row(motor_name=motor.name, propeller_name=PROP, voltage_v=volts,
                                            throttle=throttle, thrust_g=thrust / (G_TO_KG * G0),
-                                           current_a=power / volts))
+                                           current_a=point.electrical_power_w / volts, rpm=point.rpm))
     return tuple(rows)
 
 
@@ -47,17 +48,6 @@ def _truth_catalog() -> FpvCatalog:
     motors = tuple(fixture_motor(name=name, kv=kv) for name, kv, _ in MOTORS)
     base: FpvCatalog = fixture_catalog(motors=motors, propellers=(fixture_propeller(),))
     return dataclasses.replace(base, thrust_tables=_truth_rows(base))
-
-
-def _close(left: object, right: object) -> bool:
-    """Structural equality with floats compared to STORED_RTOL."""
-    if isinstance(left, float) and isinstance(right, float):
-        return left == pytest.approx(right, rel=STORED_RTOL, abs=1e-6)
-    if isinstance(left, dict) and isinstance(right, dict):
-        return left.keys() == right.keys() and all(_close(left[k], right[k]) for k in left)
-    if isinstance(left, (list, tuple)) and isinstance(right, (list, tuple)):
-        return len(left) == len(right) and all(_close(a, b) for a, b in zip(left, right))
-    return left == right
 
 
 @pytest.fixture(scope="module")
@@ -71,6 +61,22 @@ def test_fit_recovers_the_factors_behind_noise_free_rows(fitted: Calibration) ->
     assert prop.thrust_factor == pytest.approx(1.15, rel=RECOVERY_RTOL)
     assert prop.power_factor == pytest.approx(0.92, rel=RECOVERY_RTOL)
     assert drive.throttle_exponent == pytest.approx(0.95, rel=RECOVERY_RTOL)
+    assert drive.series_resistance_ohm == pytest.approx(0.02, rel=RECOVERY_RTOL)  # review M-5
+
+
+def test_fit_is_deterministic(fitted: Calibration) -> None:  # review I-1: seeded multi-start
+    assert fit_calibration(_truth_catalog(), FIT_DATE) == fitted
+
+
+def test_parameters_on_a_search_bound_are_flagged() -> None:  # review I-1
+    # Arrange: rows whose thrust is 3x the model's own push the thrust factor onto its upper bound (2.5)
+    base: FpvCatalog = _truth_catalog()
+    rows = tuple(r.model_copy(update={"thrust_g": 3.0 * r.thrust_g}) for r in base.thrust_tables)
+    # Act
+    result: Calibration = fit_calibration(dataclasses.replace(base, thrust_tables=rows), FIT_DATE)
+    # Assert
+    assert any("thrust_factor" in flag and "upper bound" in flag for flag in result.final.flags)
+    assert result.final.prop(PROP).thrust_factor == pytest.approx(THRUST_FACTOR_BOUNDS[1])
 
 
 def test_one_fold_per_motor_each_without_that_motor(fitted: Calibration) -> None:
@@ -104,9 +110,27 @@ def test_stored_calibration_has_a_fold_for_every_maker_motor() -> None:
     assert {f.held_out_motor for f in stored.folds} == motors
 
 
+def _values(calibration_set: CalibrationSet) -> dict[str, float]:
+    return parameter_values(calibration_set)
+
+
 def test_stored_calibration_is_the_fit_of_the_current_tables() -> None:
-    # the stored figures are what the fit gives today: re-run `python -m src.tools.fpv.calibration_fit --write`
-    # after any change to the maker tables or the model
+    # the stored figures are what the fit gives today (re-run `python -m src.tools.fpv.calibration_fit --write` after
+    # any change to the maker tables or the model). Review I-2: identified parameters are compared by value; a poorly
+    # identified one (flat valley across the starts) only through its block's cost, so float noise between platforms
+    # cannot move the verdict of this test.
+    catalog: FpvCatalog = registered_fpv_catalog()
     stored: Calibration = stored_calibration()
-    refit: Calibration = fit_calibration(registered_fpv_catalog(), stored.fitted_on)
-    assert _close(calibration_to_data(refit), calibration_to_data(stored))
+    refit: Calibration = fit_calibration(catalog, stored.fitted_on)
+    assert len(refit.folds) == len(stored.folds)
+    for old, new in zip((stored.final, *stored.folds), (refit.final, *refit.folds)):
+        assert (old.held_out_motor, old.provenance, old.flags) == (new.held_out_motor, new.provenance, new.flags)
+        assert [(b.props, b.families, b.unidentified) for b in old.blocks] == \
+            [(b.props, b.families, b.unidentified) for b in new.blocks]
+        for old_block, new_block in zip(old.blocks, new.blocks):
+            assert new_block.cost == pytest.approx(old_block.cost, rel=STORED_RTOL, abs=1e-9)
+        unidentified: set[str] = {label for b in old.blocks for label in b.unidentified}
+        old_values, new_values = _values(old), _values(new)
+        for label, value in old_values.items():
+            if label not in unidentified:
+                assert new_values[label] == pytest.approx(value, rel=STORED_RTOL, abs=1e-6), label

@@ -5,7 +5,9 @@ Each propeller is calibrated on the maker tables (`calibration`). It is offered 
 at least two motors, so a hold-out exists, and every gateable row of each motor lands within THRUST_GATE_MAX_MISS of
 the fold calibrated WITHOUT that motor: static thrust always, and electrical power V x I where the row gives voltage
 and current (PF-11). The miss is |modelled - table| / table and the worst held-out row governs; the final fit's error
-is reported beside it. Tables are compared at ISA sea level, because maker tables state no air conditions.
+is reported beside it. The rpm error (FR-27: the calibration fits the maker's rpm too) is reported, not gated, since
+the gate rule (FR-25) is thrust and power. Tables are compared at ISA sea level, because maker tables state no air
+conditions.
 
 A row is not gated, and is recorded with the reason, when the model cannot place it on its propeller table (below the
 floor, above the tip-Mach ceiling: never extrapolated, FR-22), when it has no test voltage, or when no fold calibrated
@@ -59,6 +61,8 @@ class RowCheck:
     modelled_power_w: Optional[float] = None
     power_miss: Optional[float] = None
     not_gated: Optional[str] = None
+    modelled_rpm: Optional[float] = None
+    rpm_miss: Optional[float] = None  # reported, not gated (FR-27)
 
     @property
     def power_checked(self) -> bool:
@@ -94,6 +98,14 @@ class PropGate:
         return _worst(c.power_miss for c in self.held_out_rows)
 
     @property
+    def held_out_worst_rpm(self) -> Optional[float]:
+        return _worst(c.rpm_miss for c in self.held_out_rows)
+
+    @property
+    def fit_worst_rpm(self) -> Optional[float]:
+        return _worst(c.rpm_miss for c in self.fit_rows)
+
+    @property
     def fit_worst_thrust(self) -> Optional[float]:
         return _worst(c.thrust_miss for c in self.fit_rows)
 
@@ -118,14 +130,16 @@ def check_row(row: ThrustTableRow, catalog: FpvCatalog, calibration: Optional[Ca
     drive = calibrated_drive(motor, propeller, row.voltage_v, calibration)
     try:
         thrust: float = drive_thrust_n(drive, row.throttle, SEA_LEVEL_SITE)
-        power: float = drive_point(drive, thrust, SEA_LEVEL_SITE).electrical_power_w
+        point = drive_point(drive, thrust, SEA_LEVEL_SITE)
     except OutsideTableError as error:
         return RowCheck(row=row, not_gated=error.limit)
     power_miss: Optional[float] = None
     if row.current_a is not None:
-        power_miss = _relative_miss(power, row.voltage_v * row.current_a)
+        power_miss = _relative_miss(point.electrical_power_w, row.voltage_v * row.current_a)
+    rpm_miss: Optional[float] = None if row.rpm is None else _relative_miss(point.rpm, row.rpm)
     return RowCheck(row=row, modelled_thrust_n=thrust, thrust_miss=_relative_miss(thrust, row.thrust_n),
-                    modelled_power_w=power, power_miss=power_miss)
+                    modelled_power_w=point.electrical_power_w, power_miss=power_miss, modelled_rpm=point.rpm,
+                    rpm_miss=rpm_miss)
 
 
 def _percent(miss: Optional[float]) -> str:
@@ -166,7 +180,9 @@ def _verdict(gate: PropGate) -> PropGate:
     reason: str = (f"held-out worst thrust miss {_percent(gate.held_out_worst_thrust)}, worst power miss "
                    f"{_percent(gate.held_out_worst_power)}: {'within' if passed else 'exceeds'} the 15 % gate over "
                    f"{len(gated)} rows from {len(gate.motors)} motors; fit worst thrust "
-                   f"{_percent(gate.fit_worst_thrust)}, power {_percent(gate.fit_worst_power)}; {_power_note(gated)}"
+                   f"{_percent(gate.fit_worst_thrust)}, power {_percent(gate.fit_worst_power)}; rpm (reported, not "
+                   f"gated) held-out worst {_percent(gate.held_out_worst_rpm)}, fit worst "
+                   f"{_percent(gate.fit_worst_rpm)}; {_power_note(gated)}"
                    f"{_not_gated_note(gate.held_out_rows)}")
     return PropGate(gate.propeller, passed, gate.tables, gate.motors, len(gated), reason, gate.held_out_rows,
                     gate.fit_rows)

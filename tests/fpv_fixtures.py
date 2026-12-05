@@ -111,7 +111,8 @@ def fixture_build(**over: Any) -> CommercialBuild:
 
 def fixture_thrust_row(**over: Any) -> ThrustTableRow:
     return _build(ThrustTableRow, {"motor_name": "FIXTURE 2207 motor", "propeller_name": "FIXTURE 5x4.3x3",
-                                   "voltage_v": 24.0, "throttle": 1.0, "thrust_g": 1500.0, "current_a": 40.0},
+                                   "voltage_v": 24.0, "throttle": 1.0, "thrust_g": 1500.0, "current_a": 40.0,
+                                   "rpm": 30000.0},
                   over)
 
 

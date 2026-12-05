@@ -286,7 +286,8 @@ def test_a_polar_mach_failure_takes_the_capped_path(monkeypatch: pytest.MonkeyPa
     def full_fails(blade: Any, mach_top: float, grid: Any = None) -> PropellerTable:
         raise PolarMachTopError("section Mach number 0.851 exceeds the polar grid top 0.85")
     monkeypatch.setattr(prop_tables, "_build_to", full_fails)
-    monkeypatch.setattr(prop_tables, "_build_capped", lambda blade, ceiling, grid=None: handed.append(ceiling) or sentinel)
+    monkeypatch.setattr(prop_tables, "_build_capped",
+                        lambda blade, ceiling, grid=None: handed.append(ceiling) or sentinel)
     # Act
     table: PropellerTable = prop_tables._build_table(*FIVE_INCH, THREE_BLADES)
     # Assert

@@ -44,7 +44,7 @@ def _catalog(rows: tuple[ThrustTableRow, ...] = (), extra_props: tuple[FpvPropel
 
 
 def _rows(motor_name: str, scale: float = 1.0, power_scale: Optional[float] = 1.0,
-          throttles: tuple[float, ...] = THROTTLES) -> tuple[ThrustTableRow, ...]:
+          throttles: tuple[float, ...] = THROTTLES, rpm_scale: float = 1.0) -> tuple[ThrustTableRow, ...]:
     """Rows from the calibrated model for (motor, PROP): thrust x `scale`, V x I x `power_scale` (None: no current)."""
     catalog: FpvCatalog = _catalog()
     motor = next(m for m in catalog.motors if m.name == motor_name)
@@ -52,11 +52,12 @@ def _rows(motor_name: str, scale: float = 1.0, power_scale: Optional[float] = 1.
     rows: list[ThrustTableRow] = []
     for throttle in throttles:
         thrust: float = drive_thrust_n(drive, throttle, SEA_LEVEL_SITE)
-        power: float = drive_point(drive, thrust, SEA_LEVEL_SITE).electrical_power_w
-        current: Optional[float] = None if power_scale is None else power * power_scale / VOLTS[motor_name]
+        point = drive_point(drive, thrust, SEA_LEVEL_SITE)
+        current: Optional[float] = (None if power_scale is None
+                                    else point.electrical_power_w * power_scale / VOLTS[motor_name])
         rows.append(fixture_thrust_row(motor_name=motor_name, propeller_name=PROP, voltage_v=VOLTS[motor_name],
                                        throttle=throttle, thrust_g=thrust / (G_TO_KG * G0) * scale,
-                                       current_a=current))
+                                       current_a=current, rpm=point.rpm * rpm_scale))
     return tuple(rows)
 
 
@@ -87,6 +88,13 @@ def test_power_beyond_gate_fails_the_prop() -> None:
     assert not gate.passed and "15 %" in gate.reason
     assert gate.held_out_worst_thrust == pytest.approx(0.0, abs=1e-9)
     assert gate.held_out_worst_power == pytest.approx(1 - 1 / 1.25)
+
+
+def test_rpm_error_is_reported_but_does_not_gate() -> None:  # FR-27: rpm is fitted and reported; FR-25 gates T, P
+    gate: PropGate = _gate(_rows(MOTOR_A) + _rows(MOTOR_B, rpm_scale=1.25))
+    assert gate.passed
+    assert gate.held_out_worst_rpm == pytest.approx(1 - 1 / 1.25)
+    assert "rpm" in gate.reason
 
 
 def test_fit_error_is_reported_from_the_final_calibration() -> None:

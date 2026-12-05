@@ -44,8 +44,10 @@ sections below list every field with the text that backs it (M2), labelled "Tran
 - **Conflicting maker figures.** Where a product page and its manual disagree, the conservative figure is taken and
   both are quoted. The G2 65A page gives "60Ax4" continuous and the manual gives "65A", so 60 A is used. The 80A Lite
   page gives 39 g and the manual gives 41.3 g, so 41.3 g is used.
-- **Thrust tables** (PF-11). Every row carries the maker's test voltage and current, so the Task 9 gate can check power
-  (V × I) as well as thrust. EMAX labels its last row "Max" instead of a throttle percentage. Only EMAX's 40 / 60 /
+- **Thrust tables** (PF-11, FR-27). Every row carries the maker's test voltage and current, so the Task 9 gate can
+  check power (V × I) as well as thrust. Every row also carries the maker's measured speed (`rpm`), transcribed from
+  the same printed line ("Speed RPM" / "Speed(RPM)" column) and checked against it by a test. The calibration fits
+  rpm too. EMAX labels its last row "Max" instead of a throttle percentage. Only EMAX's 40 / 60 /
   80 % rows are taken, so no throttle is read into "Max".
 - **Propeller family.** All catalogued propellers are HQProp poly-carbonate propellers: one family,
   `HQProp poly-carbonate`, which is HQProp's own material line. The family has four maker tables: 4-inch on the EMAX E3
@@ -631,42 +633,47 @@ Source: https://hobbywing.com/en/uploads/file/20251117/986a3b74ff9f5f971bb8a84ba
 ## Thrust-table gate result (Task 9)
 
 How the gate works now:
-- **Calibration per propeller** (user decision 2026-12-04 "Calibrate on maker data"; rulings FR-24 to FR-26; spec §10.3
-  as amended).
+- **Calibration per propeller** (user decision 2026-12-04; rulings FR-24 to FR-27; spec §10.3 as amended).
 - **Per propeller:** a thrust factor on CT and a power factor on CP.
 - **Per motor family:** a series resistance (the ESC and wiring drop) and a throttle exponent.
-- **All four terms are fitted.** No maker publishes them. They are stored in `src/tools/fpv/calibration_values.py`
-  with their provenance.
-- **Hold-out is by motor/KV.** Each motor's rows are judged on a fit made without them.
+- **All four terms are fitted** to the log errors in thrust, V × I power and rpm. They are stored in
+  `src/tools/fpv/calibration_values.py` with their provenance.
+- **Each independent block** (propellers and motor families joined by shared rows) is fitted from 16 seeded starts:
+  the default start plus 15 Latin-hypercube points. The lowest cost wins, so the result is deterministic. Parameters
+  that end on a search bound are flagged.
+- **Hold-out is by motor/KV.**
+- **The gate** is thrust and power within 15 % on held-out rows. rpm is reported, not gated.
 - **Tables** are compared at ISA sea level, on the FPV density axis (FR-26).
 
-| Propeller | Size | Maker tables | Motors | Fit worst thrust / power | Held-out worst thrust / power | Offered |
-|---|---|---|---|---|---|---|
-| HQProp 4X4.3X3V1S | 4 | 2 | 2 | 16.6 % / 38.0 % | 22.0 % / 47.3 % | no |
-| HQProp 7X3.5X3V1S | 7 | 3 | 3 | 3.0 % / 2.3 % | 3.7 % / 3.1 % | yes |
-| HQProp 7X4X3 | 7 | 3 | 3 | 6.8 % / 3.8 % | 8.9 % / 4.4 % | yes |
+| Propeller | Size | Maker tables / motors | Fit worst thrust / power / rpm | Held-out worst thrust / power / rpm | Offered |
+|---|---|---|---|---|---|
+| HQProp 4X4.3X3V1S | 4 | 2 / 2 | 11.4 % / 15.0 % / 9.4 % | 24.7 % / 24.8 % / 12.6 % | no |
+| HQProp 7X3.5X3V1S | 7 | 3 / 3 | 6.7 % / 5.4 % / 6.6 % | 8.0 % / 6.0 % / 6.8 % | **yes** |
+| HQProp 7X4X3 | 7 | 3 / 3 | 9.8 % / 4.7 % / 6.9 % | 12.5 % / 5.0 % / 7.4 % | **yes** |
 
-All other 17 catalogued propellers: no maker thrust table, not offered.
+The other 17 catalogued propellers have no maker thrust table and are not offered.
 
-Final fitted factors (fitted to all 48 rows, 2026-12-04):
+Fitted figures (fitted 2026-12-05), for the final fit and each fold:
 
-| Propeller | Thrust factor (x CT) | Power factor (x CP) |
-|---|---|---|
-| HQProp 4X4.3X3V1S | 1.42203 | 1.01487 |
-| HQProp 7X3.5X3V1S | 0.85917 | 0.882188 |
-| HQProp 7X4X3 | 0.882045 | 0.969919 |
-
-| Motor family | Series resistance (Ω) | Throttle exponent |
-|---|---|---|
-| EMAX E3 1507 | 0.0109164 | 1.06624 |
-| Hobbywing XRotor 2807 | 0.0298223 | 0.916653 |
+| Set | 4X4.3X3V1S k_T / k_P | 7X3.5X3V1S k_T / k_P | 7X4X3 k_T / k_P | EMAX E3 1507 R_s / γ | Hobbywing XRotor 2807 R_s / γ | Block costs (EMAX, Hobbywing) | Flags |
+|---|---|---|---|---|---|---|---|
+| final (all rows) | 1.27628 / 0.67323 | 1.06263 / 1.10663 | 1.14567 / 1.28603 | 0.187754 Ω / 0.828467 | 0.0632525 Ω / 0.955534 | 0.0700301, 0.0487857 | none |
+| held out EMAX E3 1507 2700KV | 1.38044 / 0.708315 | 1.06263 / 1.10663 | 1.14567 / 1.28603 | 0.191114 Ω / 0.775389 | 0.0632525 Ω / 0.955534 | 0.00121231, 0.0487857 | none |
+| held out EMAX E3 1507 3600KV | 1.24754 / 0.683362 | 1.06263 / 1.10663 | 1.14567 / 1.28603 | 0.2 Ω / 0.879726 | 0.0632525 Ω / 0.955534 | 0.011034, 0.0487857 | EMAX E3 1507.series_resistance_ohm at upper bound 0.2 |
+| held out Hobbywing XRotor 2807 1300KV | 1.27628 / 0.67323 | 1.07426 / 1.11139 | 1.165 / 1.27445 | 0.187754 Ω / 0.828467 | 0.0621413 Ω / 0.95358 | 0.0700301, 0.00975369 | none |
+| held out Hobbywing XRotor 2807 1500KV | 1.27628 / 0.67323 | 1.05328 / 1.10041 | 1.13027 / 1.28279 | 0.187754 Ω / 0.828467 | 0.0615639 Ω / 0.959011 | 0.0700301, 0.0412976 | none |
+| held out Hobbywing XRotor 2807 1700KV | 1.27628 / 0.67323 | 1.07325 / 1.11997 | 1.15772 / 1.31454 | 0.187754 Ω / 0.828467 | 0.0694748 Ω / 0.95232 | 0.0700301, 0.0313291 | none |
 
 Notes:
-- **4-inch.** The 4X4.3X3V1S fails even on its own fit rows. Its 6 EMAX rows (3 per KV) can't be matched within 15 %
-  by factors inside the fit's search bounds (0.5–2.5). A minimax search outside those bounds fits them within 6 %, but
-  only with a power factor of 0.33, a thrust factor of 0.68 and a throttle exponent of 0.72. That would mean BEMT power
-  is about 3× too high, which was judged non-physical, so it was not adopted.
-- **7-inch, one row not gated.** For 7X4X3 + Hobbywing 1500KV at 100 %, the maker's 59.5 A equals the motor's rated
-  maximum current, and the calibrated point slightly exceeds it ("no operating point").
-- **7-inch rpm.** The calibrated 7-inch model matches thrust and power but spins 10–22 % faster than the maker's
-  printed rpm. The fit has no rpm term, so the factors trade CT against rpm. See the Task 9 report.
+- **4-inch.** The 4X4.3X3V1S fits its own six rows within 11.4 % on thrust and 15.0 % on power. That is the best of
+  the seeded starts, confirmed by a 60-start probe. The verdict comes from the held-out rows:
+  - judged on the fit made without them, the 2700KV rows come out 18–25 % high and the 3600KV rows 14–25 % low;
+  - so the two KVs disagree by more than the fitted drive terms absorb, and the prop is not offered;
+  - its fit is also physically strained: power factor 0.67, series resistance 0.19 Ω (0.2 Ω, on the bound, in the
+    fold holding out 3600KV) and throttle exponent 0.83.
+- **The earlier figures were wrong.** The "fails even on its own fit rows" statement came from a single-start fit that
+  stopped in the worse of two cost basins. It is withdrawn (review I-1).
+- **7-inch.** With rpm in the fit, the factors are near the table/maker ratios measured in round 1 (thrust factor
+  1.06–1.15). Calibrated rpm is within 7.4 % of the maker's on held-out rows.
+- **The 100 % row of 7X4X3 + Hobbywing 1500KV** draws the motor's rated 59.5 A. Under this calibration it is a
+  reachable point and is gated, within 15 %.

@@ -164,6 +164,12 @@ def test_thrust_notes_are_the_maker_line_that_holds_the_figures() -> None:  # re
         assert {r.thrust_g, r.current_a, r.throttle * 100} <= _numbers(maker_line(note)), note
 
 
+def test_every_thrust_row_carries_the_makers_rpm_from_its_line() -> None:  # ruling FR-27
+    for r in FPV_THRUST_TABLES:
+        assert r.rpm is not None and r.rpm in _numbers(maker_line(r.sources[0].note)), r
+        assert "rpm" in r.sources[0].figures
+
+
 def test_maker_line_survives_apostrophes_and_quotes() -> None:
     note = f"transcribed from the maker's 'HQ7x4x3' table{MAKER_LINE_MARKER}40% 648 6.4 it's 'Max'"
     assert maker_line(note) == "40% 648 6.4 it's 'Max'"

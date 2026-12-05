@@ -41,14 +41,29 @@ class DriveTerms:
 
 
 @dataclass(frozen=True)
+class BlockFit:
+    """One independent block of a fit: propellers and motor families joined by shared maker rows. `cost` is the
+    least-squares cost (half the sum of squared log errors) at the best of the seeded starts; `unidentified` names the
+    parameters ("<part>.<field>") that still varied across the starts that reached that cost (a flat valley)."""
+
+    props: tuple[str, ...]
+    families: tuple[str, ...]
+    cost: float
+    unidentified: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class CalibrationSet:
     """One fit: factors per propeller and terms per motor family. `held_out_motor` names the motor whose rows were
-    left out of this fit (None for the final fit on every row)."""
+    left out of this fit (None for the final fit on every row). `flags` lists parameters that ended on a search bound
+    and rows the optimum could not place on their table (review I-1, M-3)."""
 
     props: tuple[PropFactors, ...]
     drives: tuple[DriveTerms, ...]
     held_out_motor: Optional[str]
     provenance: str
+    blocks: tuple[BlockFit, ...] = ()
+    flags: tuple[str, ...] = ()
 
     def prop(self, propeller_name: str) -> Optional[PropFactors]:
         return next((p for p in self.props if p.propeller_name == propeller_name), None)
@@ -95,31 +110,67 @@ def calibrated_table(table: PropellerTable, factors: PropFactors) -> PropellerTa
                                cp=_scaled(table.cp, factors.power_factor))
 
 
+def parameter_values(calibration: CalibrationSet) -> dict[str, float]:
+    """Every fitted figure of a set by label ("<part>.<field>"), the labels BlockFit.unidentified uses."""
+    values: dict[str, float] = {}
+    for factors in calibration.props:
+        values[f"{factors.propeller_name}.thrust_factor"] = factors.thrust_factor
+        values[f"{factors.propeller_name}.power_factor"] = factors.power_factor
+    for terms in calibration.drives:
+        values[f"{terms.motor_family}.series_resistance_ohm"] = terms.series_resistance_ohm
+        values[f"{terms.motor_family}.throttle_exponent"] = terms.throttle_exponent
+    return values
+
+
+def _missing_calibration(propeller: FpvPropeller, family: str, calibration: CalibrationSet) -> str:
+    """Which of the propeller and the motor family the set lacks, and what it does calibrate (review M-2)."""
+    missing: list[str] = []
+    if calibration.prop(propeller.name) is None:
+        known: str = ", ".join(p.propeller_name for p in calibration.props) or "none"
+        missing.append(f"propeller {propeller.name!r} (calibrated: {known})")
+    if calibration.drive(family) is None:
+        known = ", ".join(d.motor_family for d in calibration.drives) or "none"
+        missing.append(f"motor family {family!r} (calibrated: {known})")
+    return f"{NO_CALIBRATION} for " + " or ".join(missing)
+
+
 def calibrated_drive(motor: FpvMotor, propeller: FpvPropeller, bus_voltage_v: float,
                      calibration: CalibrationSet) -> FpvDrive:
     """The calibrated drive of a motor and propeller; ValueError when the set has no factors for the propeller or no
     terms for the motor's family (an uncalibrated pair is never modelled as if it were calibrated)."""
+    family: str = motor_family(motor.name)
     factors: Optional[PropFactors] = calibration.prop(propeller.name)
-    terms: Optional[DriveTerms] = calibration.drive(motor_family(motor.name))
+    terms: Optional[DriveTerms] = calibration.drive(family)
     if factors is None or terms is None:
-        missing: str = propeller.name if factors is None else motor_family(motor.name)
-        raise ValueError(f"{NO_CALIBRATION} for {missing!r} in {calibration.provenance!r}")
+        raise ValueError(_missing_calibration(propeller, family, calibration))
     raw = fpv_propulsor(motor, propeller, bus_voltage_v)
     propulsor = dataclasses.replace(raw, table=calibrated_table(raw.table, factors),
                                     rm_ohm=raw.rm_ohm + terms.series_resistance_ohm)
     return FpvDrive(propulsor=propulsor, throttle_exponent=terms.throttle_exponent)
 
 
+def _block_to_data(block: BlockFit) -> dict[str, Any]:
+    return {"props": list(block.props), "families": list(block.families), "cost": block.cost,
+            "unidentified": list(block.unidentified)}
+
+
+def _block_from_data(data: dict[str, Any]) -> BlockFit:
+    return BlockFit(props=tuple(data["props"]), families=tuple(data["families"]), cost=data["cost"],
+                    unidentified=tuple(data["unidentified"]))
+
+
 def _set_to_data(calibration: CalibrationSet) -> dict[str, Any]:
     return {"props": [dataclasses.asdict(p) for p in calibration.props],
             "drives": [dataclasses.asdict(d) for d in calibration.drives],
-            "held_out_motor": calibration.held_out_motor, "provenance": calibration.provenance}
+            "held_out_motor": calibration.held_out_motor, "provenance": calibration.provenance,
+            "blocks": [_block_to_data(b) for b in calibration.blocks], "flags": list(calibration.flags)}
 
 
 def _set_from_data(data: dict[str, Any]) -> CalibrationSet:
     return CalibrationSet(props=tuple(PropFactors(**p) for p in data["props"]),
                           drives=tuple(DriveTerms(**d) for d in data["drives"]),
-                          held_out_motor=data["held_out_motor"], provenance=data["provenance"])
+                          held_out_motor=data["held_out_motor"], provenance=data["provenance"],
+                          blocks=tuple(_block_from_data(b) for b in data["blocks"]), flags=tuple(data["flags"]))
 
 
 def calibration_to_data(calibration: Calibration) -> dict[str, Any]:

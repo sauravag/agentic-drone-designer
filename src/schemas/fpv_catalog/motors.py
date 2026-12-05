@@ -226,9 +226,11 @@ PROPULSION_GAPS: Final[dict[tuple[str, int], str]] = {
         "their PDFs: 5 in and up); shop.emaxmodel.com refused automated reads (HTTP 429). Task 6 found only a "
         "maximum-throttle row on the EMAX E3 1407 page."),
     ("calibrated propeller", 4): (
-        "HQProp 4X4.3X3V1S has maker tables from two EMAX E3 1507 KVs, but its calibration fails the 15 % gate on "
-        "held-out rows and on its own fit rows (research doc, 'Thrust-table gate result'); the other catalogued "
-        "4-inch propellers have no maker table."),
+        "HQProp 4X4.3X3V1S has maker tables from two EMAX E3 1507 KVs. Calibrated on both, it fits its own rows "
+        "within 15 % on thrust and power, but each KV's rows miss 15 % when judged on the fit made without them "
+        "(the 2700KV rows come out high and the 3600KV rows low: the two KVs disagree by more than the fitted drive "
+        "terms absorb; figures in the research doc, 'Thrust-table gate result'). The other catalogued 4-inch "
+        "propellers have no maker table."),
     ("calibrated propeller", 5): (
         "No maker thrust table for a catalogued 5-inch HQProp propeller (ruling FR-25). Searched 2026-12-04: the "
         "Hobbywing XRotor 2207.5 1780KV / 1980KV specification and application PDFs list HQ4.9x3.7x3, HQ5.1x4x3 and "

@@ -42,7 +42,7 @@ FIGURE_SETS: tuple[tuple[Callable[..., BaseModel], frozenset[str]], ...] = (
     (fx.fixture_goggles, frozenset({"mass_kg", "receiver"})),
     (fx.fixture_frame, frozenset({"prop_size_in", "mass_kg", "wheelbase_mm", "arm_thickness_mm"})),
     (fx.fixture_build, frozenset({"category", "prop_size_in", "all_up_weight_kg", "pack_name"})),
-    (fx.fixture_thrust_row, frozenset({"voltage_v", "throttle", "thrust_g", "current_a"})),
+    (fx.fixture_thrust_row, frozenset({"voltage_v", "throttle", "thrust_g", "current_a", "rpm"})),
     (fx.fixture_practice_default, frozenset({"value"})),
 )
 

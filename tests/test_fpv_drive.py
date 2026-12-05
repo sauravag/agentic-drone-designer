@@ -25,6 +25,7 @@ STRATOSPHERE_M: Final[float] = 30_000.0  # far thinner air than any table's dens
 BUS_V: Final[float] = 24.0
 ROTORS: Final[int] = 4
 MOTOR_NAME: Final[str] = "FIXTURE 2207 1950KV"
+SHORT_MESSAGE_CHARS: Final[int] = 200  # the old message embedded the ~450-character provenance
 FIXTURE_SET: Final[CalibrationSet] = CalibrationSet(  # FIXTURE factors, not fitted
     props=(PropFactors("FIXTURE 5x4.3x3", thrust_factor=1.2, power_factor=0.9),),
     drives=(DriveTerms("FIXTURE 2207", series_resistance_ohm=0.03, throttle_exponent=0.9),),
@@ -101,8 +102,13 @@ def test_calibrated_drive_refuses_an_uncalibrated_prop_or_family() -> None:
     with pytest.raises(ValueError, match="no calibration"):
         calibrated_drive(fixture_motor(name=MOTOR_NAME), fixture_propeller(name="FIXTURE other"), BUS_V,
                          FIXTURE_SET)
-    with pytest.raises(ValueError, match="no calibration"):
+    with pytest.raises(ValueError, match=r"motor family 'FIXTURE 2306' \(calibrated: FIXTURE 2207\)"):
         calibrated_drive(fixture_motor(name="FIXTURE 2306 1700KV"), fixture_propeller(), BUS_V, FIXTURE_SET)
+    # review M-2: both missing parts are named, and the provenance is not dumped into the message
+    with pytest.raises(ValueError, match="propeller 'FIXTURE other'.* or motor family 'FIXTURE 2306'") as caught:
+        calibrated_drive(fixture_motor(name="FIXTURE 2306 1700KV"), fixture_propeller(name="FIXTURE other"), BUS_V,
+                         FIXTURE_SET)
+    assert len(str(caught.value)) < SHORT_MESSAGE_CHARS
 
 
 # --- the real catalogue: hover inside the FPV tables (FR-26) ---------------------------------------------------------

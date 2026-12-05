@@ -114,7 +114,10 @@ GRID_SPEC: Final[str] = hashlib.sha1(repr((
 # fixed-wing axis. Equivalent density of that corner is about 0.639; the axis bottom about 0.581, against 0.330 for
 # the fixed-wing axis, so the FPV tables' low-rpm floor (Re75 at the BEMT floor in the thinnest air) is about 0.57x
 # the fixed-wing one. Every other grid constant is shared; the FPV grid has its own hash, so fixed-wing keys and
-# payloads are untouched.
+# payloads are untouched. The three site figures are typed in rather than computed with aero_model.air_properties so
+# this table module keeps no dependency on the sizing aero model (review M-1); test_fpv_density_axis pins them to
+# air_properties / speed_of_sound_ms at MAX_TAKEOFF_ALTITUDE_M and ISA_OFFSET_MAX_C, so a change to either limit fails
+# that test until these are updated.
 FPV_SITE_RHO: Final[float] = 0.6365
 FPV_SITE_MU: Final[float] = 1.8253e-5
 FPV_SITE_SPEED_OF_SOUND: Final[float] = 344.69
@@ -593,6 +596,8 @@ def propeller_table(diameter_m: float, pitch_m: float, n_blades: int = TWO_BLADE
     if table is None:
         logger.info("[Tool] prop_tables: building the %g x %g m %d-blade propeller table (not in %s, a few "
                     "seconds)", diameter_m, pitch_m, n_blades, path.parent)
+        # The fixed-wing call keeps its original 3-argument shape (lru_cache keys and existing test fakes depend on
+        # it, review M-4); only an explicit grid is passed on.
         table = _build_table(float(diameter_m), float(pitch_m), n_blades) if grid is None \
             else _build_table(float(diameter_m), float(pitch_m), n_blades, grid)
         _save(path, table)
@@ -637,7 +642,7 @@ def warm_cache() -> WarmSummary:
     failed: list[str] = []
     for diameter_m, pitch_m, n_blades, grid in sizes:
         try:
-            if grid is FIXED_WING_GRID:
+            if grid is FIXED_WING_GRID:  # the original 3-argument call: same lru_cache key as every caller (M-4)
                 propeller_table(diameter_m, pitch_m, n_blades)
             else:
                 propeller_table(diameter_m, pitch_m, n_blades, grid)
