@@ -18,6 +18,7 @@ import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.fabrication.bolt_stock import BoltSize
+from src.tools.fabrication.limit_text import limit_texts
 from src.tools.fabrication.load_case_basis import (ANC18_BIRCH_FSWX_PSI, NYLON_BOLT_SHEAR_ALLOW_PA, PA66_COND_YIELD_PA,
                                                    PIN_EDGE_DISTANCE_RATIO, PLY_TENSILE_ALLOW_PA, PSI_TO_PA)
 from src.tools.fabrication.rib_outline import Hole, rect_face
@@ -79,9 +80,11 @@ def edge_keep_out(hole: Hole) -> Hole:
 def check_edge_distance(label: str, hole: Hole, edge_m: float, what: str = "anti-rotation pin hole") -> None:
     needed = PIN_EDGE_DISTANCE_RATIO * hole.diameter_m
     if edge_m < needed - EDGE_DISTANCE_TOL_M:
+        edge, limit = limit_texts(edge_m * M_TO_MM, needed * M_TO_MM, 1, 1)
+        ratio, _ = limit_texts(edge_m / hole.diameter_m, PIN_EDGE_DISTANCE_RATIO, 2, 1)
         raise KitUnavailable(
-            f"{label}: {what} edge distance {edge_m * M_TO_MM:.1f} mm < {needed * M_TO_MM:.1f} mm "
-            f"(e/d {edge_m / hole.diameter_m:.2f} < {PIN_EDGE_DISTANCE_RATIO:g}, {EDGE_DISTANCE_SOURCE})"
+            f"{label}: {what} edge distance {edge} mm < {limit} mm "
+            f"(e/d {ratio} < {PIN_EDGE_DISTANCE_RATIO:g}, {EDGE_DISTANCE_SOURCE})"
         )
 
 
@@ -90,9 +93,10 @@ def _check_net_section(label: str, hole: Hole, edge_m: float, load_n: float, thi
     stress = load_n / ((2.0 * edge_m - hole.diameter_m) * thickness_m)
     allowable = PLY_TENSILE_ALLOW_PA / settings.safety_factor
     if stress > allowable * (1.0 + RATIO_EPS):
+        shown, limit = limit_texts(stress * PA_TO_MPA, allowable * PA_TO_MPA, 1, 1)
         raise KitUnavailable(
-            f"{label}: anti-rotation pin net-section tension {stress * PA_TO_MPA:.1f} MPa > "
-            f"{allowable * PA_TO_MPA:.1f} MPa (ply tensile allowable / FS {settings.safety_factor:g})"
+            f"{label}: anti-rotation pin net-section tension {shown} MPa > "
+            f"{limit} MPa (ply tensile allowable / FS {settings.safety_factor:g})"
         )
 
 
@@ -101,8 +105,9 @@ def _check_tear_out(label: str, what: str, hole: Hole, edge_m: float, load_n: fl
     stress = load_n / (SHEAR_PLANES * (edge_m - hole.diameter_m / 2.0) * thickness_m)
     allowable = PLY_TEAR_OUT_ALLOW_PA / settings.safety_factor
     if stress > allowable * (1.0 + RATIO_EPS):
+        shown, limit = limit_texts(stress * PA_TO_MPA, allowable * PA_TO_MPA, 1, 1)
         raise KitUnavailable(
-            f"{label}: {what} tear-out shear {stress * PA_TO_MPA:.1f} MPa > {allowable * PA_TO_MPA:.1f} MPa (ANC-18 "
+            f"{label}: {what} tear-out shear {shown} MPa > {limit} MPa (ANC-18 "
             f"ply shear allowable / FS {settings.safety_factor:g})"
         )
 
@@ -168,8 +173,9 @@ def check_bolt_hole(label: str, hole: Hole, outline: bd.Face, load_n: float, thi
     bearing = load_n / (hole.diameter_m * thickness_m)
     allowable = settings.ply_bearing_allow_pa / settings.safety_factor
     if bearing > allowable * (1.0 + RATIO_EPS):
-        raise KitUnavailable(f"{label}: wing bolt hole bearing {bearing * PA_TO_MPA:.1f} MPa > "
-                             f"{allowable * PA_TO_MPA:.1f} MPa under the pin's couple load ({load_n:.0f} N)")
+        shown, limit = limit_texts(bearing * PA_TO_MPA, allowable * PA_TO_MPA, 1, 1)
+        raise KitUnavailable(f"{label}: wing bolt hole bearing {shown} MPa > "
+                             f"{limit} MPa under the pin's couple load ({load_n:.0f} N)")
     _check_tear_out(label, "wing bolt hole", hole, edge, load_n, thickness_m, settings)
 
 
@@ -179,9 +185,10 @@ def check_bolt_shear(label: str, size: BoltSize, load_n: float, settings: Fabric
     `KitUnavailable` naming part `label` (the station search then tries the next station, then the next size)."""
     shear, allowable = bolt_shear_pa(size, load_n), bolt_shear_allow_pa(settings)
     if shear > allowable * (1.0 + RATIO_EPS):
+        shown, limit = limit_texts(shear * PA_TO_MPA, allowable * PA_TO_MPA, 1, 1)
         raise KitUnavailable(
-            f"{label}: {size.name} nylon wing bolt shear {shear * PA_TO_MPA:.1f} MPa on its thread root "
-            f"({size.thread_root_area_m2 * MM2_PER_M2:.2f} mm²) > {allowable * PA_TO_MPA:.1f} MPa "
+            f"{label}: {size.name} nylon wing bolt shear {shown} MPa on its thread root "
+            f"({size.thread_root_area_m2 * MM2_PER_M2:.2f} mm²) > {limit} MPa "
             f"({bolt_shear_basis(settings)}) under the pin's couple load ({load_n:.0f} N)")
 
 

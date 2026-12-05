@@ -36,8 +36,9 @@ MT11_PAYLOAD_MODEL = "SIYI UniPod MT11"
 MAX_GATE_CALLS = 25  # K8: the whole-grid scan was costed at about 21 kit_refusal calls
 # K-49: the MT11 EPP pod at HEAD (3.351 kg, sized pod 117.6 mm, cap 176.4 mm): refused at every grid pod; the search
 # settles on the smallest pod refused only by the check that still refuses at the cap (the payload's crutch rail).
-MT11_CHOSEN_POD_M = 0.16141096877209257
-MT11_REFUSAL = "C-1: a side rail beside the payload is 0.9 mm wide, under the 8 mm crutch rail minimum"
+# Task 8: K-52 -- the search also tries the cap pod (176.37 mm), between the last grid pod and the next; the MT11 EPP
+# kit builds there (from 176.2 mm), and the bisection's 0.5 mm tolerance stops at the cap itself.
+MT11_CAP_BUILT_RANGE_M = (0.1761, 0.17636871673438473)  # refused at 176.1 mm (Task 8 probe); the cap
 RAIL_DROP_PODS_M = (0.174, 0.175, 0.176)  # where the reported rail once fell 7.9 -> 2.4 mm (Task 8 probe)
 # Task 8: K-51 -- the rails' sliver tips are trimmed, so the payload rail refuses only while it never reaches 8 mm;
 # the MT11 EPP kit builds from 176.5 mm (inside the 176.4 mm cap's last 0.2 mm, between grid pods: see the notes).
@@ -103,14 +104,22 @@ def test_non_monotonic_gate_returns_the_smallest_passing_grid_pod(monkeypatch: p
     assert len(calls) <= MAX_GATE_CALLS
 
 
-def test_mt11_epp_pod_is_refused_within_the_cap(mt11_design) -> None:
-    """K-49: no grid pod up to the cap builds the MT11 EPP kit; the search keeps the smallest pod refused only by the
-    payload rail, and the kit's refusal there is exact."""
+def test_mt11_epp_pod_builds_just_under_the_cap(mt11_design) -> None:
+    """K-49: no grid pod up to the cap builds the MT11 EPP kit. Task 8: K-52 -- the cap pod itself does, so the search
+    returns the smallest building pod between the last grid pod and the cap (it used to refuse at 161.4 mm)."""
     sizing, bom = mt11_design
-    chosen = kit_fuselage_diameter_m(sizing, bom)
-    assert chosen == pytest.approx(MT11_CHOSEN_POD_M, rel=1e-9)
-    assert kit_refusal(sizing, bom, chosen, DEFAULT_FABRICATION) == MT11_REFUSAL
     assert all(kit_refusal(sizing, bom, d, DEFAULT_FABRICATION) is not None for d in pod_grid(sizing, bom))
+    chosen = kit_fuselage_diameter_m(sizing, bom)
+    assert MT11_CAP_BUILT_RANGE_M[0] < chosen <= MT11_CAP_BUILT_RANGE_M[1]
+    assert kit_refusal(sizing, bom, chosen, DEFAULT_FABRICATION) is None
+
+
+def test_cap_pod_is_tried_when_no_grid_pod_builds(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Task 8: K-52 -- a kit that builds only in the band between the last grid pod and the cap is found there."""
+    band_start = CAP_M - 0.001
+    monkeypatch.setattr(kit_pod, "kit_refusal", lambda _s, _b, d, _f: None if d >= band_start else "C-1: rail too narrow")
+    chosen = kit_pod._kit_gate_diameter_m(None, None, START_M, CAP_M, DEFAULT_FABRICATION)  # type: ignore[arg-type]
+    assert band_start <= chosen <= band_start + kit_pod.POD_DIAMETER_TOLERANCE_M
 
 
 def _rail_mm(refusal: Optional[str]) -> float:

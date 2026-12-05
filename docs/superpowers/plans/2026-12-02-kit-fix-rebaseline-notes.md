@@ -564,3 +564,23 @@ Moved tests (exact, "Task 8: K-51"):
 pod search still refuses at 161.4 mm with "C-1: a side rail beside the payload is 0.9 mm wide, under the 8 mm crutch rail minimum".
 The grid never tests the cap pod itself. Whether it should is a pod-search decision, outside K-49 (which kept the
 search as it is).
+
+### The cap pod and limit messages (ruling K-52)
+- **Cap pod.** `_kit_gate_diameter_m` steps the grid as before. When no grid pod builds and the last one falls short
+  of the cap, it also tries the cap pod itself, deterministically, and bisects between the last grid pod and the cap
+  if the cap builds. MT11 EPP: the kit builds from 176.2 mm, and the search now returns the cap, 0.17636871673438473 m
+  (the bisection's 0.5 mm tolerance stops there), where it used to refuse at 161.4 mm. Task 12's MT11 line in the
+  plan is updated.
+- **Other references keep their pods.** I ran the HEAD (09b2c1f) pod search and the new one on every reference
+  design and saved kit design: g1, g1_epp_hand, g1_hand, g1_vtail, g2, g2_vtail, g3, saved g1, saved g1_hand,
+  saved g2 and saved g2_vtail. All eleven pods are bit-identical.
+- **Limit messages.** `limit_text.limit_texts` prints a value that breaks a limit, and the limit itself, with as many
+  decimals as it takes for the printed value to sit on its true side of the printed limit. A rail just under 8 mm
+  now reads "7.96 mm wide, under the 8 mm" instead of "8.0 mm". It applies to:
+  - the R28 crutch rail;
+  - spar insertion;
+  - pin and bolt edge distance, including e/d;
+  - net-section tension and tear-out;
+  - bolt-hole bearing and nylon bolt shear.
+
+  Messages whose values were already distinct print exactly as before, so no pinned string moved.

@@ -18,6 +18,7 @@ from typing import Final, Optional, Sequence
 import build123d as bd
 
 from src.tools.fabrication.kit import Box2
+from src.tools.fabrication.limit_text import limit_texts
 from src.tools.fabrication.tubes import KitUnavailable
 
 SPAN_REACH_M: Final[float] = 10.0  # probe lines (and rail trims) run this far either side of any part
@@ -40,8 +41,10 @@ def material_spans(face: bd.Face, x_m: float) -> list[tuple[float, float]]:
 
 
 def rail_refusal(name: str, width_m: float, least_m: float) -> KitUnavailable:
-    return KitUnavailable(f"C-1: a side rail beside the {name} is {max(width_m, 0.0) * 1e3:.1f} mm wide, under the "
-                          f"{least_m * 1e3:.0f} mm crutch rail minimum")
+    """The R28 refusal, the rail printed so it never reads as the minimum (ruling K-52)."""
+    shown, limit = limit_texts(max(width_m, 0.0) * 1e3, least_m * 1e3, 1, 0)
+    return KitUnavailable(f"C-1: a side rail beside the {name} is {shown} mm wide, under the {limit} mm crutch rail "
+                          "minimum")
 
 
 def _half_width(outline: Outline, x_m: float) -> float:

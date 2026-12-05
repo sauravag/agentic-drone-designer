@@ -172,18 +172,24 @@ def refusal_kind(refusal: str) -> str:
 
 def _kit_gate_diameter_m(sizing: SizingOutput, bom: SelectedBOM, start_m: float, cap_m: float,
                          settings: FabricationSettings) -> float:
-    """The smallest pod from `start_m` (stepping by POD_GROWTH_STEP up to `cap_m`, then bisecting) at which the kit
-    builds around the fixed parts (`kit_gate.kit_refusal`). When none does, the smallest stepped pod already refused
-    by the check that still refuses at the cap: pod growth cured the rest, so the kit's refusal is the honest,
-    pod-independent one (logged); `start_m` when that check refuses from the start (e.g. a wing-pin overload)."""
+    """The smallest pod from `start_m` (stepping by POD_GROWTH_STEP up to `cap_m`, then the cap itself when the last
+    step falls short of it (ruling K-52), then bisecting) at which the kit builds around the fixed parts
+    (`kit_gate.kit_refusal`). When none does, the smallest stepped pod already refused by the check that still
+    refuses at the last step: pod growth cured the rest, so the kit's refusal is the honest, pod-independent one
+    (logged); `start_m` when that check refuses from the start (e.g. a wing-pin overload)."""
+    def builds(m: float) -> bool:
+        return kit_refusal(sizing, bom, m, settings) is None
+
     trail: list[tuple[float, str]] = []
     previous, d = start_m, start_m
     while d <= cap_m:
         refusal: Optional[str] = kit_refusal(sizing, bom, d, settings)
         if refusal is None:
-            return d if d == start_m else _bisect(lambda m: kit_refusal(sizing, bom, m, settings) is None, previous, d)
+            return d if d == start_m else _bisect(builds, previous, d)
         trail.append((d, refusal))
         previous, d = d, d * (1.0 + POD_GROWTH_STEP)
+    if trail and trail[-1][0] < cap_m - POD_DIAMETER_TOLERANCE_M and builds(cap_m):
+        return _bisect(builds, trail[-1][0], cap_m)  # K-52: the cap pod, between the last step and the next
     last = refusal_kind(trail[-1][1])
     first = next((m for m, r in trail if all(refusal_kind(rr) == last for mm, rr in trail if mm >= m)), start_m)
     logger.warning("no pod up to %.3f m builds the kit; from %.3f m it is refused only by: %s", cap_m, first,

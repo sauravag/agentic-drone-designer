@@ -30,6 +30,7 @@ from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import MIN_BOOM_DIAMETER_M, QUARTER_CHORD, AircraftLayout, PlacedTailSurface
 from src.tools.aero_cad.structure import RIB_PITCH_M, SPAR_CHORD_STATION
 from src.tools.fabrication.bolt_stock import DEFAULT_BOLT, BoltPlan
+from src.tools.fabrication.limit_text import limit_texts
 from src.tools.sizing.aero_model import air_properties
 from src.units import G0
 
@@ -553,9 +554,10 @@ def check_insertion(insertion_m: float, root: TubeStock, settings: FabricationSe
     """The spar root must reach far enough into the socket (skin to centreline) to carry its moment."""
     needed = settings.min_insertion_diameters * root.od_m
     if insertion_m < needed - FIT_EPS_M:
+        shown, limit = limit_texts(insertion_m * 1e3, needed * 1e3, 0, 0)
         raise KitUnavailable(
-            f"spar insertion {insertion_m * 1e3:.0f} mm (fuselage skin to centreline) is shorter than the "
-            f"{needed * 1e3:.0f} mm needed for the {root.od_m * 1e3:.0f} mm spar tube"
+            f"spar insertion {shown} mm (fuselage skin to centreline) is shorter than the "
+            f"{limit} mm needed for the {root.od_m * 1e3:.0f} mm spar tube"
         )
 
 
