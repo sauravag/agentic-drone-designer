@@ -216,3 +216,11 @@ def test_researched_parts_round_trip_through_the_seeded_catalogue(tmp_path: Path
         loaded = [load_fpv_part(db, table, r.name).model_copy(update={"id": None, "reference_price_usd": None})
                   for r in rows]
         assert loaded == list(rows), table
+
+
+def test_pack_burst_rating_is_the_quoted_burst_and_no_duration_is_invented() -> None:
+    # FR-30: burst_c only where the page gives "<n>C Burst"; no CNHL page quoted states a burst duration.
+    for pack in FPV_PACKS:
+        quoted = re.search(r"(\d+)C Burst", " ".join(s.note or "" for s in pack.sources))
+        assert pack.burst_c == (float(quoted.group(1)) if quoted else None), pack.name
+        assert pack.burst_duration_s is None and pack.max_burst_a is None, pack.name

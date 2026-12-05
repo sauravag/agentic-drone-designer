@@ -159,8 +159,27 @@ class FpvPack(FpvPart):
     series: PositiveInt
     capacity_mah: float = Field(gt=0.0)
     continuous_c: float = Field(gt=0.0)
+    # The maker's burst rating and its duration, each only where the maker publishes it (ruling FR-30).
+    burst_c: Optional[float] = Field(default=None, gt=0.0)
+    burst_duration_s: Optional[float] = Field(default=None, gt=0.0)
     nominal_voltage_v: float = Field(gt=0.0)
     connector: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _burst_consistent(self) -> "FpvPack":
+        if self.burst_duration_s is not None and self.burst_c is None:
+            raise ValueError("burst_duration_s is set but burst_c is not")
+        if self.burst_c is not None and self.burst_c < self.continuous_c:
+            raise ValueError(f"burst_c {self.burst_c} is below continuous_c {self.continuous_c}")
+        return self
+
+    @property
+    def max_burst_a(self) -> Optional[float]:
+        """The burst current limit, or None unless the maker publishes both the burst rating and its duration (a
+        burst of unstated length is not used, FR-30)."""
+        if self.burst_c is None or self.burst_duration_s is None:
+            return None
+        return self.burst_c * self.capacity_mah / MAH_PER_AH
 
     @property
     def capacity_wh(self) -> float:

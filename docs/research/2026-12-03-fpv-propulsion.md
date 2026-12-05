@@ -476,6 +476,8 @@ read:
 
 ## Packs
 
+`burst_c` (ruling FR-30, Task 10 fix round) is the "<n>C Burst" figure in each pack's transcribed line below; the 650mAh 6S page gives none. No transcribed CNHL line states how long the burst may be held, so `burst_duration_s` is unset on every pack and the evaluation checks full throttle against continuous C. A re-check of the pages on 2026-12-05 was refused by the store (HTTP 429); a search of chinahobbyline.com found no burst duration either.
+
 ### CNHL MiniStar 1300mAh 4S 120C
 
 - `chemistry` = lipo; `series` = 4; `capacity_mah` = 1300; `continuous_c` = 120; `nominal_voltage_v` = 14.8; `mass_kg` = 152 g; `connector` = XT60

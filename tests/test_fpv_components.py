@@ -29,8 +29,8 @@ FIGURE_SETS: tuple[tuple[Callable[..., BaseModel], frozenset[str]], ...] = (
                                       "hub_mount", "hub_shaft_mm"})),
     (fx.fixture_esc, frozenset({"mass_kg", "cells_min", "cells_max", "continuous_current_a", "burst_current_a",
                                 "mount_pattern"})),
-    (fx.fixture_pack, frozenset({"mass_kg", "chemistry", "series", "capacity_mah", "continuous_c",
-                                 "nominal_voltage_v", "connector"})),
+    (fx.fixture_pack, frozenset({"mass_kg", "chemistry", "series", "capacity_mah", "continuous_c", "burst_c",
+                                 "burst_duration_s", "nominal_voltage_v", "connector"})),
     (fx.fixture_flight_controller, frozenset({"mass_kg", "cells_min", "cells_max", "mcu", "ardupilot_board",
                                               "mount_pattern", "has_analog_osd", "power_w"})),
     (fx.fixture_gps, frozenset({"mass_kg", "gnss", "has_compass", "power_w"})),
@@ -130,6 +130,24 @@ def test_pack_derived_quantities() -> None:
     assert p.max_continuous_a == pytest.approx(130.0)
     assert p.charged_voltage_v == pytest.approx(6 * MAX_CELL_V)
     assert p.sagged_voltage_v == pytest.approx(6 * LOADED_MIN_V_CELL["lipo"])
+
+
+def test_pack_burst_rating_is_optional_and_needs_its_duration_to_count() -> None:
+    assert fx.fixture_pack().max_burst_a is None
+    no_duration = fx.fixture_pack(capacity_mah=1300.0, continuous_c=100.0, burst_c=200.0)
+    assert no_duration.max_burst_a is None  # a burst rating with no published duration is not used
+    rated = fx.fixture_pack(capacity_mah=1300.0, continuous_c=100.0, burst_c=200.0, burst_duration_s=10.0)
+    assert rated.max_burst_a == pytest.approx(260.0)
+
+
+def test_pack_burst_duration_without_a_burst_rating_is_refused() -> None:
+    with pytest.raises(ValidationError, match="burst_duration_s"):
+        fx.fixture_pack(burst_duration_s=10.0)
+
+
+def test_pack_burst_rating_below_continuous_is_refused() -> None:
+    with pytest.raises(ValidationError, match="burst_c"):
+        fx.fixture_pack(continuous_c=100.0, burst_c=50.0)
 
 
 def test_li_ion_pack_sags_to_the_li_ion_floor() -> None:

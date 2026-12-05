@@ -51,7 +51,8 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 # 16: researched fpv_flight_controllers, fpv_gps_units, fpv_receivers, fpv_cameras, fpv_vtxs, fpv_antennas and
 #     fpv_goggles rows (FPV Task 7). Moves with the others at the kit-fix rebase (ruling FR-7).
 # 17: Task 7 fix round 1: HGLRC M100 PRO dropped (ruling FR-18), SKY04X PRO second source. Moves with the others.
-CATALOG_VERSION: Final[int] = 17
+# 18: fpv_packs.burst_c and burst_duration_s (ruling FR-30, Task 10 fix round). Moves with the others.
+CATALOG_VERSION: Final[int] = 18
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,

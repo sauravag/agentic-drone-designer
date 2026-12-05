@@ -18,7 +18,7 @@ Field rules (also stated in the research doc):
   1507 weights include wire; Hobbywing gives "Motor Weight" (2207.5: "With wire").
 """
 
-from typing import Final
+from typing import Final, Optional
 
 from src.schemas.fpv_catalog.sourcing import MILLIOHM_TO_OHM, quoted_source
 from src.schemas.fpv_components import FpvMotor
@@ -206,6 +206,22 @@ FPV_MOTORS: Final[tuple[FpvMotor, ...]] = (
         "53.9A/13s | Maximum Power 864W/13s | Motor Weight 58.4g | Internal Resistance 37.5mΩ | Shaft "
         "Diameter D5+M5 | Screw Diameter / Thread Φ19mm-4xM3 | Propeller 3-4S:HQ7x3.5x3; HQ7x4x3"),
 )
+
+# Motor families whose published mass leaves out, or does not say whether it includes, the motor leads (Task 6 M1).
+# The evaluation reports the note as left out; no lead mass is sourced, so none is added (never invented).
+MOTOR_MASS_BASIS_NOTES: Final[dict[str, str]] = {
+    "EMAX E3 2207": "published motor weight excludes the silicone leads; lead mass not modelled",
+    "EMAX E3 2807": "published motor weight excludes the silicone leads; lead mass not modelled",
+    "Hobbywing XRotor 2807": "published 'Motor Weight' (59 g / 58.7 g / 58.4 g by KV) does not state whether the "
+                             "leads are included; lead mass not modelled",
+}
+
+
+def motor_mass_basis_note(motor_name: str) -> Optional[str]:
+    """The mass-basis note for a catalogued motor's family, or None when its published mass includes the leads."""
+    return next((note for family, note in MOTOR_MASS_BASIS_NOTES.items() if motor_name.startswith(f"{family} ")),
+                None)
+
 
 # (role, prop size in) -> why fewer than the required options were found; covers the motor, propeller and pack roles,
 # and "calibrated propeller": propellers the thrust-table gate offers (ruling FR-25: calibrated per propeller on maker

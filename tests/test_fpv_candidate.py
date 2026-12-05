@@ -1,6 +1,8 @@
 """One FPV part set evaluated at its own MTOW (Task 10): the electronics and stack choice, the hotel power and the
 rules applied in a fixed order. The drive is the per-propeller calibrated drive (rulings FR-25 to FR-29), so the
-happy-path sets use the real calibrated 7-inch parts (FR-28); electronics and stack tests use FIXTURE rows."""
+happy-path sets use the real calibrated 7-inch parts (FR-28) on the 4S pack: under the true pack current (ruling FR-30)
+no catalogued 6S pack carries full throttle on its continuous rating (pinned below). Electronics and stack tests use
+FIXTURE rows."""
 
 import dataclasses
 from typing import Any, Final, TypeVar
@@ -14,7 +16,7 @@ from src.tools.database.fpv_seed import FpvCatalog, registered_fpv_catalog
 from src.tools.fpv import candidate
 from src.tools.fpv.calibration import calibrated_drive, stored_calibration
 from src.tools.fpv.candidate import (RULE_AIR, RULE_CALIBRATION, RULE_CELLS, RULE_HOVER, RULE_HUB, RULE_MOTOR_CURRENT,
-                                     RULE_NO_ELECTRONICS, RULE_PACK_C, RULE_STACK, RULE_TABLE, RULE_TIP_MACH,
+                                     WIRING_LEFT_OUT, RULE_NO_ELECTRONICS, RULE_PACK_C, RULE_STACK, RULE_TABLE, RULE_TIP_MACH,
                                      FpvElectronics, FpvEvaluation, FpvParts, FpvRejection, evaluate_drive,
                                      hotel_power_w, lightest_electronics, lightest_stack)
 from src.tools.fpv.drive import SEA_LEVEL_SITE, drive_thrust_n, fpv_site
@@ -42,6 +44,11 @@ TIP_MACH_MARGIN: Final[float] = 0.01
 PAYLOAD_KG: Final[float] = 0.2
 EXTRA_PACK_KG: Final[float] = 0.1
 UNCLAMPED_A: Final[float] = 1000.0
+LOW_CONTINUOUS_C: Final[float] = 50.0  # FIXTURE: below the 4S full-throttle current, above hover
+TINY_CONTINUOUS_C: Final[float] = 2.0  # FIXTURE: below even the hover current
+BIG_BURST_C: Final[float] = 1000.0
+BURST_C: Final[float] = 240.0
+BURST_S: Final[float] = 10.0
 
 
 def _named(rows: tuple[PartT, ...], name: str) -> PartT:
@@ -52,9 +59,10 @@ MOTOR = _named(CATALOG.motors, "Hobbywing XRotor 2807 1300KV")
 MOTOR_4S = _named(CATALOG.motors, "Hobbywing XRotor 2807 1700KV")  # rated 3-4S
 PROP = _named(CATALOG.propellers, "HQProp 7X3.5X3V1S")
 PROP_4 = _named(CATALOG.propellers, "HQProp 7X4X3")
-PACK = _named(CATALOG.packs, "CNHL MiniStar 1800mAh 6S 120C")
-# FIXTURE: the same pack made heavier (no catalogued 6S pack heavier than this one passes the C rule with this drive)
-HEAVY_PACK = PACK.model_copy(update={"name": "FIXTURE heavier 6S", "mass_kg": PACK.mass_kg + EXTRA_PACK_KG})
+PACK = _named(CATALOG.packs, "CNHL MiniStar 1300mAh 4S 120C")  # the only catalogued 4S pack
+PACK_6S = _named(CATALOG.packs, "CNHL MiniStar 1800mAh 6S 120C")
+# FIXTURE: the same pack made heavier (the catalogue has one 4S pack)
+HEAVY_PACK = PACK.model_copy(update={"name": "FIXTURE heavier 4S", "mass_kg": PACK.mass_kg + EXTRA_PACK_KG})
 FRAME = _named(CATALOG.frames, "GEPRC GEP-MOZ7")
 
 
@@ -201,10 +209,55 @@ def test_flight_time_keeps_the_battery_reserve() -> None:
     assert _evaluation(reserve_fraction=0.0).flight_time_min > ev.flight_time_min
 
 
-def test_pack_current_is_four_times_the_full_throttle_current() -> None:
+def test_full_throttle_pack_current_is_the_true_battery_current() -> None:
+    # FR-30: (sum of rotor bus power, ESC loss already in electrical_power_w, + hotel) / charged pack voltage
     ev = _evaluation()
-    assert ev.pack_current_a == pytest.approx(ROTORS * ev.full_throttle_current_a, rel=1e-12)
-    assert ev.full_throttle_current_a < MOTOR.max_current_a and ev.pack_current_a <= PACK.max_continuous_a
+    expected = (ROTORS * ev.full_throttle.electrical_power_w + ev.hotel_power_w) / PACK.charged_voltage_v
+    assert ev.pack_current_a == pytest.approx(expected, rel=1e-12)
+    assert ev.pack_current_a > ROTORS * ev.full_throttle_current_a  # the ESC loss and hotel load are carried
+    assert ev.full_throttle_current_a == ev.full_throttle.current_a < MOTOR.max_current_a
+
+
+def test_hover_pack_current_is_the_true_battery_current_on_the_nominal_pack() -> None:
+    ev = _evaluation()
+    expected = (ROTORS * ev.hover.electrical_power_w + ev.hotel_power_w) / PACK.nominal_voltage_v
+    assert ev.hover_pack_current_a == pytest.approx(expected, rel=1e-12)
+
+
+def test_full_throttle_uses_continuous_c_when_no_burst_duration_is_published() -> None:
+    ev = _evaluation()  # the real 4S pack publishes 240C burst but no duration
+    assert PACK.burst_c is not None and PACK.burst_duration_s is None
+    assert ev.pack_current_limit_a == pytest.approx(PACK.max_continuous_a) and "continuous" in ev.pack_current_basis
+
+
+def test_full_throttle_is_checked_against_burst_c_with_its_duration() -> None:
+    rated = PACK.model_copy(update={"continuous_c": LOW_CONTINUOUS_C, "burst_c": BURST_C,
+                                    "burst_duration_s": BURST_S})
+    ev = _evaluation(pack=rated)
+    assert ev.pack_current_a > rated.max_continuous_a
+    assert ev.pack_current_limit_a == pytest.approx(rated.max_burst_a) and "burst" in ev.pack_current_basis
+    no_duration = rated.model_copy(update={"burst_duration_s": None})
+    rejection = _rejection(pack=no_duration)
+    assert rejection.rule == RULE_PACK_C and "continuous" in rejection.detail
+
+
+def test_hover_pack_current_is_checked_against_continuous_c() -> None:
+    hover_limited = PACK.model_copy(update={"continuous_c": TINY_CONTINUOUS_C, "burst_c": BIG_BURST_C,
+                                            "burst_duration_s": BURST_S})
+    rejection = _rejection(pack=hover_limited)
+    assert rejection.rule == RULE_PACK_C and "hover" in rejection.detail
+
+
+def test_no_catalogued_6s_pack_carries_full_throttle_on_its_continuous_rating() -> None:
+    # The honest FR-30 result for the calibrated 1300KV + 7X3.5X3V1S drive: every 6S pack is refused on pack C.
+    for pack in (p for p in CATALOG.packs if p.series == 6):
+        assert _rejection(pack=pack).rule == RULE_PACK_C, pack.name
+
+
+def test_left_out_reports_wiring_and_the_motor_mass_basis() -> None:
+    ev = _evaluation()
+    assert WIRING_LEFT_OUT in ev.left_out
+    assert any(MOTOR.name in item and "leads" in item for item in ev.left_out)
 
 
 def test_full_throttle_point_survives_root_solve_noise() -> None:
@@ -216,11 +269,12 @@ def test_full_throttle_point_survives_root_solve_noise() -> None:
 
 def test_seven_by_four_on_charged_six_cells_exceeds_the_1300kv_max_current() -> None:
     # Physical, not noise: the maker's own 24 V full-throttle row for this pair is already at 56.7 A, the motor max.
-    assert _rejection(propeller=PROP_4).rule == RULE_MOTOR_CURRENT
+    rejection = _rejection(propeller=PROP_4, pack=PACK_6S)
+    assert rejection.rule == RULE_MOTOR_CURRENT and "A against" in rejection.detail
 
 
 def test_cell_count_outside_motor_rating_is_rejected() -> None:
-    assert _rejection(motor=MOTOR_4S).rule == RULE_CELLS
+    assert _rejection(motor=MOTOR_4S, pack=PACK_6S).rule == RULE_CELLS
 
 
 def test_hub_must_fit_the_motor_shaft() -> None:
@@ -244,17 +298,38 @@ def test_uncalibrated_motor_family_is_refused_naming_it() -> None:
     assert rejection.rule == RULE_CALIBRATION and "EMAX E3 2807" in rejection.detail
 
 
+def test_motor_name_without_a_kv_is_a_calibration_refusal() -> None:
+    rejection = _rejection(motor=MOTOR.model_copy(update={"name": "FIXTURE motor"}))
+    assert rejection.rule == RULE_CALIBRATION and "KV" in rejection.detail
+
+
+def test_the_gate_runs_once_per_propeller_and_calibration(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+    real_gate = candidate.prop_gate
+
+    def counting_gate(*args: Any, **kwargs: Any) -> Any:
+        calls.append(args[0])
+        return real_gate(*args, **kwargs)
+
+    monkeypatch.setattr(candidate, "prop_gate", counting_gate)
+    candidate.clear_gate_cache()
+    _evaluate(), _evaluate(pack=HEAVY_PACK)
+    assert calls == [PROP.name]
+    candidate.clear_gate_cache()
+
+
 def test_site_off_the_table_is_rejected() -> None:
     assert _rejection(site=fpv_site(STRATOSPHERE_M, 0.0)).rule == RULE_AIR
 
 
 def test_full_throttle_over_motor_max_current_is_rejected() -> None:
     weak = MOTOR.model_copy(update={"max_current_a": LOW_MAX_CURRENT_A})
-    assert _rejection(motor=weak).rule == RULE_MOTOR_CURRENT
+    rejection = _rejection(motor=weak)
+    assert rejection.rule == RULE_MOTOR_CURRENT and f"{LOW_MAX_CURRENT_A:g} A" in rejection.detail
 
 
 def test_full_throttle_past_the_table_top_is_refused_not_extrapolated() -> None:
-    assert _rejection(motor=MOTOR.model_copy(update=FAST_MOTOR)).rule == RULE_TABLE
+    assert _rejection(motor=MOTOR.model_copy(update=FAST_MOTOR), pack=PACK_6S).rule == RULE_TABLE
 
 
 def test_no_stack_for_the_full_throttle_current_is_rejected() -> None:
@@ -263,7 +338,7 @@ def test_no_stack_for_the_full_throttle_current_is_rejected() -> None:
 
 
 def test_pack_c_rating_limits_current() -> None:
-    weak_pack = PACK.model_copy(update={"continuous_c": LOW_C_RATING})
+    weak_pack = PACK.model_copy(update={"continuous_c": LOW_C_RATING, "burst_c": None})
     rejection = _rejection(pack=weak_pack)
     assert rejection.rule == RULE_PACK_C and PACK.name in rejection.detail
 
@@ -301,7 +376,11 @@ def test_hot_high_site_lowers_thrust_to_weight() -> None:
     hot = _evaluate(site=fpv_site(3000.0, 30.0))
     cold = _evaluation()
     if isinstance(hot, FpvRejection):
-        assert hot.rule == RULE_AIR
+        assert hot.rule in (RULE_AIR, RULE_TABLE)
     else:
         assert hot.thrust_to_weight < cold.thrust_to_weight
         assert hot.hover.electrical_power_w > cold.hover.electrical_power_w
+
+
+def test_hot_high_example_site_is_evaluated_not_refused() -> None:
+    assert isinstance(_evaluate(site=fpv_site(3000.0, 30.0)), FpvEvaluation)
