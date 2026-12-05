@@ -292,6 +292,18 @@ def test_cad_rows_list_the_kit_next_to_the_as_built_mass(tmp_path: Path) -> None
     assert "Laser kit" not in [label for label, _ in presenters.cad_rows(_cad(None))]
 
 
+def test_cad_rows_say_which_kit_load_cases_are_not_checked(tmp_path: Path) -> None:
+    """Ruling K-54: the report's kit lines say cruise torsion, tail gust and landing loads were not checked."""
+    # Arrange
+    kit = _kit(tmp_path, {"birch-ply-3-mm": 1})
+    # Act
+    rows = dict(presenters.cad_rows(_cad(kit, kit_mass_kg=0.5), DEFAULT_FABRICATION))
+    # Assert
+    assert rows[presenters.KIT_LOAD_CASES_LABEL] == presenters.KIT_LOAD_CASES_TEXT
+    assert "not checked" in presenters.KIT_LOAD_CASES_TEXT
+    assert presenters.KIT_LOAD_CASES_LABEL not in dict(presenters.cad_rows(_cad(None)))
+
+
 def test_downloadable_files_include_the_build_sheet_and_parts_list(tmp_path: Path) -> None:
     out = tmp_path / "run"
     out.mkdir()

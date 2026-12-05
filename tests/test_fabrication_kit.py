@@ -544,18 +544,17 @@ def _vtail_surface(layout):
     return next(t for t in layout.tail_surfaces if t.name == "vtail_pair")
 
 
-@pytest.mark.xfail(strict=True, reason="Task 7: the g1 / g1_kit kit goldens move (pin at 40 % chord on a 3 mm rod, "
-                                        "K-40..K-42); Task 8: the crutch nose rail slivers are trimmed (K-51); "
-                                        "regenerated at the Task 12 re-baseline")
 def test_tractor_kit_unchanged_after_generalisation():
     """The tractor kit (parts, positions, labels, tubes) still matches its golden snapshot after the tail
-    generalisation (the same gate as tests/test_layout_golden.py). Since the 2026-11-25 re-baseline the G1 and G2
-    references build no kit (their snapshot is the reason); the lighter g1_kit variant carries the kit geometry."""
+    generalisation (the same gate as tests/test_layout_golden.py). Kit-fix Task 12 re-baseline: the g1 reference
+    carries the tractor kit geometry again; g1_kit (1.75 h) now refuses at its wing bolt (K-45/K-47) and g2 is
+    Group 3, so their snapshots are the readable reasons."""
     from tests.golden import GOLDEN_DIR, _kit_text
 
     for case in ("g1_kit", "g1", "g2"):
         assert _kit_text(case) == (GOLDEN_DIR / case / "kit.json").read_text(), case
-    assert json.loads(_kit_text("g1_kit"))["parts"]
+    assert json.loads(_kit_text("g1"))["parts"]
+    assert set(json.loads(_kit_text("g1_kit"))) == {"no_kit"}
 
 
 @pytest.mark.parametrize("case", VTAIL_CASES)

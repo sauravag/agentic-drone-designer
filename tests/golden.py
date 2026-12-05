@@ -1,15 +1,17 @@
-"""Golden snapshots of the reference designs' outputs. Re-baselined deliberately four times: airframe-layout phase 2
+"""Golden snapshots of the reference designs' outputs. Re-baselined deliberately five times: airframe-layout phase 2
 (2026-11-23: explicit tail/lift boom tubes, boom drag and a stopped-rotor term) and propulsion matching phase 1
 (2026-11-25: matched propeller + motor, ESCs, cell-built packs; docs/superpowers/plans/
 2026-11-24-propulsion-rebaseline-notes.md), then again for electrical/avionics phase 2 (2026-12-02: named avionics,
 wiring, individually placed parts; docs/superpowers/plans/2026-12-01-electrical-rebaseline-notes.md), and
 for kit-fix Step 1 (2026-12-03: the re-picked rounded pack and datasheet payloads booked in sizing;
-docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md).
+docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md), and the kit snapshots for kit-fix Step 2 (Task 12,
+2026-12-05: pin and bolt stations, crutch rail trimming, plain-rib sliver cleanup; same notes, section "Step 2").
 
 `snapshot(case)` returns one canonical text per output key; `tests/test_layout_golden.py` compares each with the file
 stored under `tests/data/golden/propulsion_matching/<case>/<key>.json`. A changed snapshot means the code is wrong.
-A reference design whose laser-cut kit is refused stores the readable reason as its `kit` snapshot; `g1_kit` (a
-lighter G1 that still builds a tractor kit) keeps the kit geometry itself under the gate.
+A reference design whose laser-cut kit is refused stores the readable reason as its `kit` snapshot. Since the kit-fix
+Task 12 re-baseline (2026-12-05) the g1 reference keeps the tractor kit geometry under the gate, and `g1_kit` (a
+lighter G1) stores its refusal.
 """
 
 import dataclasses

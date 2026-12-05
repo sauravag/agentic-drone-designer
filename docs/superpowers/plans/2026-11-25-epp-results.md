@@ -147,6 +147,12 @@ hand-launch stall cap). The record is the Docker run's `sitl_report.json`.
 
 ## Payload note: SIYI UniPod MT11 refused by a pre-existing kit check
 
+**Correction (kit-fix Task 12, 2026-12-05):** the MT11 now builds a kit in the EPP pod at the cap, 176.37 mm (1.5x the
+117.58 mm sized pod). Kit-fix Task 8 measures the crutch rails exactly along the outline and trims free rail slivers
+(ruling K-51), and the pod search also tries the cap pod itself (K-52); the pod scan already met K8 (K-49). Pinned in
+`tests/test_pod_search_mt11.py`. The Raptor stays the reference payload at its datasheet mass; the MT11 is a supported
+option. The original note follows, as written on 2026-11-25.
+
 The SIYI UniPod MT11 (EO/IR, 0.5335 kg) is the named gimbal closest in mass to 0.5 kg and was tried first. With it
 the pipeline converges and SITL passes, but the kit is refused: "C-1: a side rail beside the payload is 0.7 mm
 wide, under the 8 mm crutch rail minimum". The 141.5 mm-wide MT11 does not leave the crutch side rails in a pod sized

@@ -30,13 +30,13 @@ from typing import Final, Literal, Optional
 
 import build123d as bd
 
-from src.schemas.fabrication import FabricationSettings, PartFamily, TubeStock
+from src.schemas.fabrication import UNCHECKED_KIT_LOAD_CASES_TEXT, FabricationSettings, PartFamily, TubeStock
 from src.tools.fabrication.tubes import KitUnavailable, Overwrap, SparPlan
 from src.tools.fabrication.wing_retention import WingBolt
 
 __all__ = ["BOOM_MOTOR_WIRING_NOTE", "Box2", "CoverSurface", "FOLDING_PROP_NOTE", "FoamKind", "FoamPart", "Kit",
            "KitPart", "KitUnavailable", "LinearStock", "OVERWRAP_LABEL", "Overwrap", "TAIL_CONE_SLOT_NOTE", "TubePart",
-           "Vec3", "WingBolt", "part_solid", "tube_solid", "with_clearance_notes"]
+           "UNCHECKED_LOAD_CASES_NOTE", "Vec3", "WingBolt", "part_solid", "tube_solid", "with_clearance_notes"]
 
 Vec3 = tuple[float, float, float]
 Box2 = tuple[float, float, float, float]  # (x0, y0, x1, y1) in a part's local XY
@@ -47,6 +47,7 @@ CoverKind = Literal["film", "fuselage", "dbox"]
 FoamKind = Literal["panel", "control_surface", "nose_block", "belly_pad"]
 BOOM_MOTOR_WIRING_NOTE: Final[str] = "Motor wiring runs along the tail boom to the boom-end motor"
 FOLDING_PROP_NOTE: Final[str] = "Folding propeller required (belly landing)"
+UNCHECKED_LOAD_CASES_NOTE: Final[str] = f"Load cases {UNCHECKED_KIT_LOAD_CASES_TEXT}"  # ruling K-54
 TAIL_CONE_SLOT_NOTE: Final[str] = ("Slot the tail-cone covering for the V-tail panels: the root block VR-1 sits "
                                    "inside the pod's tail cone (a blended tail root)")
 

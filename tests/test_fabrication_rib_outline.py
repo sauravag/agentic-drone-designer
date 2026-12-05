@@ -56,3 +56,15 @@ def test_the_le_notch_leaves_no_sliver_on_an_inset_rib():
     # Assert: no edge below the sliver threshold, and the kerf offset succeeds
     assert min(e.length for e in face.outer_wire().edges()) >= MIN_OUTLINE_EDGE_M
     kerf_outline(face, DEFAULT_FABRICATION.kerf_m)
+
+
+# K-34 (kit-fix Task 12): a plain (no D-box) mh32 rib whose LE-stock notch leaves a 2.5 um outline edge.
+PLAIN_SLIVER_CHORD_M = 0.31197994987468675
+
+
+def test_the_le_notch_leaves_no_sliver_on_a_plain_rib():
+    # Arrange / Act
+    face = notched_profile(load_airfoil("mh32"), PLAIN_SLIVER_CHORD_M, DEFAULT_FABRICATION)
+    # Assert: the plain outline is cleaned after the cuts too, and the kerf offset succeeds
+    assert min(e.length for e in face.outer_wire().edges()) >= MIN_OUTLINE_EDGE_M
+    kerf_outline(face, DEFAULT_FABRICATION.kerf_m)

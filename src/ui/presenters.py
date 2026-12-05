@@ -14,7 +14,7 @@ from src.schemas.assumptions import DesignAssumptions
 from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W
 from src.schemas.components import SelectedBOM
 from src.schemas.cost import CostEstimate
-from src.schemas.fabrication import FabricationSettings
+from src.schemas.fabrication import UNCHECKED_KIT_LOAD_CASES_TEXT, FabricationSettings
 from src.schemas.propulsion import OperatingPoint, PropulsionMatch
 from src.schemas.electrical_files import ELECTRICAL_DOWNLOADS, ELECTRICAL_SUBDIR
 from src.ui.cost_presenters import COST_COLUMN, cost_cell, cost_total_cell
@@ -271,6 +271,8 @@ def propulsion_match_rows(match: PropulsionMatch) -> list[dict[str, Any]]:
     return [operating_point_row(op) for op in match.operating_points]
 
 
+KIT_LOAD_CASES_LABEL: Final[str] = "Kit load cases"  # ruling K-54: shown on every run that built a kit
+KIT_LOAD_CASES_TEXT: Final[str] = UNCHECKED_KIT_LOAD_CASES_TEXT
 LEGACY_ALLOWANCE_TEXT: Final[str] = "in the avionics allowance (record sized before named avionics)"
 
 
@@ -325,7 +327,7 @@ def cad_rows(cad: CADArtifacts, settings: Optional[FabricationSettings] = None) 
         ("CG", f"{cad.x_cg_m:.3f} m aft of nose"),
         ("Interferences", str(cad.collision_count)),
         ("As-built mass", f"{cad.as_built_mass_kg:.2f} kg"),
-        *([("Laser kit", kit.removeprefix("Laser kit: "))] if kit else []),
+        *([("Laser kit", kit.removeprefix("Laser kit: ")), (KIT_LOAD_CASES_LABEL, KIT_LOAD_CASES_TEXT)] if kit else []),
         ("Ixx / Iyy / Izz", f"{cad.ixx_kgm2:.3g} / {cad.iyy_kgm2:.3g} / {cad.izz_kgm2:.3g} kg·m²"),
         ("Ixz", f"{cad.ixz_kgm2:.3g} kg·m²"),
     ]

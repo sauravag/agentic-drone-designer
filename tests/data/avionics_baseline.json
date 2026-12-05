@@ -16,11 +16,11 @@
   "hover_power_w": 5005.1637025239625
  },
  "G3 hybrid quadplane": {
-  "mtow_kg": 298.14510819180174,
-  "empty_mass_kg": 148.1622922043333,
+  "mtow_kg": 298.1451081952118,
+  "empty_mass_kg": 148.1622922076615,
   "battery_mass_kg": 53.71,
-  "fuel_mass_kg": 76.2728159874684,
-  "cruise_power_w": 10568.916163290476,
-  "hover_power_w": 94329.30280067031
+  "fuel_mass_kg": 76.27281598755029,
+  "cruise_power_w": 10568.916164719605,
+  "hover_power_w": 94329.30285502068
  }
 }

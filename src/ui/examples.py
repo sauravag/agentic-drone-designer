@@ -44,7 +44,8 @@ G1_HAND_LAUNCH: Final = _variant(G1_ELECTRIC_FW, mission_name="G1 hand-launched 
 # 1 h (the 1 kg / 2 h mission does not close with an honestly sized spar). The payload is a named catalogue EO/IR
 # gimbal (NextVision Raptor, 0.64 kg datasheet, 85 mm wide): a named model carries the designer's 0.5 kg into the BOM,
 # where a Custom 0.5 kg would be matched up to the next heavier generic sensor class (0.8 kg). The closer-mass SIYI
-# UniPod MT11 (141.5 mm wide) is refused by the crutch side-rail check (R28) in this pod.
+# UniPod MT11 (141.5 mm wide) stays a supported option: it builds a kit in the EPP pod at the cap, 176.37 mm (1.5x the
+# 117.58 mm sized pod; kit-fix Task 8, rulings K-49, K-51, K-52; tests/test_pod_search_mt11.py).
 EPP_PAYLOAD_MODEL: Final[str] = "NextVision Raptor"
 G1_EPP_HAND: Final = _variant(G1_HAND_LAUNCH, mission_name="G1 hand-launched EPP fixed-wing", wing_material="epp",
                               airframe_layout=VTAIL_PUSHER, payload_model=EPP_PAYLOAD_MODEL, payload_mass_kg=0.5,

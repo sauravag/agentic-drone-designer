@@ -21,3 +21,8 @@ record elsewhere (e.g. a calibration fixture) or that test breaks.
 
 When the kit-fix branch makes the matched reference designs build kits again, point the tests back at the
 reference designs and delete this folder.
+
+Kit-fix Task 12 (2026-12-05): the live g1 and g1_hand now build their kits, but the folder stays. The kit and
+CAD-packing tests rest on these pre-matching records (an avionics-tray slider, no routed wiring), and the live g1_hand
+cannot place its GPS mast on the tests' synthetic OML; retiring them means redesigning those tests (raised with the
+controller). Saved g2 and g2_vtail stay as honest WR-01 pin refusals.

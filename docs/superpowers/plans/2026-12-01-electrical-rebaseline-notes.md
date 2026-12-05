@@ -191,6 +191,9 @@ outside-±3 % note), and the gap is a known, pre-existing one. Master's figures 
   sizing's analytic booking.
 - For a hand-launch design, +18 % mass is about +9 % stall speed (V ~ sqrt(m)).
 - g2_vtail's gap grew from +1.3 % to +9.7 %: its shell-model pod is wider as built (291 mm against 235 mm sized).
+  - **Correction (kit-fix Task 12, 2026-12-05):** the gap is the battery cell choice, not the pod: 14.26 kg built
+    against 11.91 kg sized, with 12.10 kg the lightest pack (kit-fix spec 2026-12-02, section 1; fixed by kit-fix
+    Step 1, which books the re-picked rounded pack in sizing).
 
 ## RC-loss SITL scenario (Task 6 script, SCR_ENABLE 1)
 

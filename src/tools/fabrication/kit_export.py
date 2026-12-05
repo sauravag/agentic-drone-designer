@@ -41,7 +41,8 @@ from src.schemas.kit_files import (
     SHEETS_SUBDIR,
     sheet_file_name,
 )
-from src.tools.fabrication.kit import OVERWRAP_LABEL, Kit, KitPart, KitUnavailable, LinearKind, TubePart, part_solid, tube_solid
+from src.tools.fabrication.kit import (OVERWRAP_LABEL, UNCHECKED_LOAD_CASES_NOTE, Kit, KitPart, KitUnavailable, LinearKind,
+                                       TubePart, part_solid, tube_solid)
 from src.tools.fabrication.foam_export import foam_sections, remove_foam_files, write_foam_files
 from src.tools.fabrication.kit_dxf import LAYER_CUT_INNER, LAYER_CUT_OUTER, LAYER_ENGRAVE, add_wire, new_cut_document
 from src.tools.fabrication.kit_labels import label_layout, label_strokes
@@ -273,8 +274,9 @@ def _summary(kit: Kit, items: Mapping[str, mp.MassItem], placements: Mapping[str
 
 
 def _notes(kit: Kit) -> list[str]:
-    """The kit's build notes (boom-end motor wiring, folding propeller) under the summary; none for most kits."""
-    return ["", *(f"**Note:** {note}." for note in kit.notes)] if kit.notes else []
+    """The kit's build notes (boom-end motor wiring, folding propeller) under the summary, then the load cases no
+    kit is checked for (ruling K-54)."""
+    return ["", *(f"**Note:** {note}." for note in (*kit.notes, UNCHECKED_LOAD_CASES_NOTE))]
 
 
 def _parts(kit: Kit, settings: FabricationSettings, items: Mapping[str, mp.MassItem]) -> list[str]:

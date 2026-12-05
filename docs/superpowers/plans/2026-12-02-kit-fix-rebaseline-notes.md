@@ -599,16 +599,162 @@ search as it is).
   millimetre of part, cached across piece counts. On a part that truly cannot split this costs up to about 1400
   probes for the 1.4 m `test_part_with_no_clear_joint_is_unavailable`. The suite time did not change measurably.
 
-### Task 8 review fixes (ruling K-53 and the review minors)
-- **K-53: R28 on the finished crutch.** The rail check now runs after the former-tab slots are cut. Each slot counts
-  as material, because it carries its former's glued tab, which restores the section. Formers keep their tabs clear
-  of every opening, so every crutch slot carries a tab. An open slot with no tab would count. Tested with a
-  tab-filled slot and an open 3 mm strip (`test_crutch_rails`).
-  - The build sheet's Joins section now says to glue every former tab into its crutch slot (`FORMER_TAB_GLUE_NOTE`).
-  - No reference kit's geometry changes: every slot is tab-filled, so the rails measure exactly as before the slots
-    were cut. The build sheets gain the glue line.
-- **Whole-piece split limitation (review minor M4).** `_whole_piece_joints` places cuts greedily, left to right,
-  each nearest its equal-pitch position. A split into three or more pieces that needs an earlier cut away from its
-  nearest clear spot is refused although it exists. The search is bounded, at one `_joint_at` CAD probe per
-  millimetre of part, cached across piece counts. On a part that truly cannot split this costs up to about 1400
-  probes for the 1.4 m `test_part_with_no_clear_joint_is_unavailable`. The suite time did not change measurably.
+## Step 2 (2026-12-05): kit details, sourced load figures, corrections (spec §5.3–§5.7; plan Tasks 5–8 and 12)
+
+What Step 2 changed (commits `076c170..f88ea02`, then Task 12):
+- Task 5: sourced load figures in `load_case_basis` (see "Task 5 figures" below).
+- Task 6: 6/8 mm rods, the balsa D-box ladder, spar/rod picks by mass (K-35; root pickers keep OD order, K-36), then
+  K-37/K-38 (every design matched at its own MTOW).
+- Task 7: anti-rotation pin and wing bolt placed and sized under the sourced edge distance e/d ≥ 2.5 (ANC-18 2.9050),
+  net section, tear-out and bearing, on the finished drilled parts; nylon bolt shear on its thread root (K-40..K-48).
+- Task 8: pod scan characterised (K8 met, K-49), whole-piece bed split (K-50), R28 along the whole rail (K-51), the
+  cap pod tried (K-52), tab-filled crutch slots (K-53).
+- **Tasks 9, 10 and 11 were skipped (user decision 2026-12-05, ruling K-54).** `KIT_MAX_MTOW_KG` stays at the Group
+  2 line (24.95 kg). Cruise-speed torsion, tail gust and landing loads (gear attachment, battery retention) are **not
+  checked**. Every build sheet says so in its Summary ("Load cases not checked: …"), and the design report's CAD
+  table has a "Kit load cases: not checked: …" row on every run that built a kit. The sourced figures in
+  `load_case_basis` (sink rate, strap rating, `landing_load_factor`, U_de) are left untouched for later use. The
+  g2-class anti-rotation question (raised for Task 11) is moot while the cap is the Group 2 line.
+- Task 12:
+  - **K-34:** plain (no D-box) ribs are cleaned after the LE-notch cut, as inset ribs were (K-32). An mh32 rib at
+    311.98 mm chord had a 2.5 µm outline edge; now no edge is under 0.3 mm. Test:
+    `test_fabrication_rib_outline::test_the_le_notch_leaves_no_sliver_on_a_plain_rib`.
+  - The K-54 "not checked" lines (above). Tests: `test_build_sheet_summary_says_which_load_cases_are_not_checked`,
+    `test_cad_rows_say_which_kit_load_cases_are_not_checked`.
+  - Corrections:
+    - `src/ui/examples.py` and `2026-11-25-epp-results.md`: the MT11 builds a kit in the EPP pod at the cap,
+      176.37 mm (1.5 × the 117.58 mm sized pod; K-49, K-51, K-52). It is no longer "refused by R28". The Raptor
+      stays the reference payload at its datasheet mass.
+    - `2026-12-01-electrical-rebaseline-notes.md`: the G2 V-tail gap is the battery cell choice, not the pod.
+      Built 14.26 kg against 11.91 kg sized, with 12.10 kg the lightest pack.
+
+How the numbers were produced:
+- Pipeline: the seven `tests.reference_designs.CASES` through the Docker `--spec` pipeline with SITL on
+  (`isr-forge:latest`, `-e PYTHONPATH=/app`, prop-table cache mounted). The specs are byte-identical to the K-38 specs.
+  Specs, logs and run folders are in the scratchpad at `kitfix/step2/`.
+- Pin chord station and load: the host kit build on the test path (default wing station), `kitfix/step2/kit_details.py`.
+  The build sheet prints the pin's rod size, not its station.
+
+### The seven references (Docker `--spec`, SITL on)
+
+As-built gap = as-built / sized MTOW − 1. Pods are D × L in mm, as built.
+
+| Design | MTOW kg (group) | Kit | Pod | As-built kg (gap) | SM | SITL roll / pitch: overshoot / settling (attempts) |
+|---|---|---|---|---|---|---|
+| g1 | 4.278 (G1) | **built 0.891 kg** | 163.8 × 893 | 4.144 (−3.1 %) | 0.110 | pass; 7.9 % / 2.84 s, 5.9 % / 2.24 s (1) |
+| g2 | 25.107 (G3) | **refused**: "laser-cut construction covers Group 1–2 designs only" | 266.8 × 1610 | 25.070 (−0.1 %) | 0.110 | pass; 10.7 % / 2.72 s, 8.6 % / 2.84 s (1) |
+| g3 | 298.145 sized at defaults (G3); 320.079 at the last critic iteration | refused: Group 3 | 574.0 × 4113 | 323.79 (on the last iteration) | 0.137 | not converged after 1 critic iteration: L/D gate, VSPAERO 19.7 vs sizing 15.8 (+24 %), the known T7-1 stop; no SITL |
+| g1_vtail | 5.044 (G1) | **built 1.091 kg** | 170.4 × 943 | 4.914 (−2.6 %) | 0.100 | pass; 8.2 % / 2.72 s, 9.7 % / 2.52 s (2, gain scale 1.333) |
+| g2_vtail | 27.619 (G3) | **refused**: Group 3 (as g2) | 277.9 × 1663 | 27.579 (−0.1 %) | 0.104 | pass; 9.7 % / 2.88 s, 8.1 % / 2.68 s (1) |
+| g1_hand | 6.932 (G1) | **built 3.024 kg** (was refused at Step 1: aileron reversal) | 191.3 × 1049 | 6.955 (+0.3 %) | 0.110 | pass; 5.9 % / 2.32 s, 8.1 % / 2.36 s (1) |
+| g1_epp_hand | 3.563 (G1) | **built 1.902 kg** | 165.6 × 840 | 4.072 (+14.3 %) | 0.110 | pass; 6.9 % / 2.68 s, 9.3 % / 2.36 s (1) |
+
+Sizing MTOW is unchanged from K-38 on every reference: Task 12 changes no sizing input.
+
+### Kit details: rods, pin, bolt, D-box, stiffness
+
+| Design | Spar (OD × ID mm, root → tip); socket | Pin (rod, chord station, load) | Wing bolt (station; thread-root shear vs 20.4 MPa) | D-box | Tip deflection at 1 g; aileron reversal |
+|---|---|---|---|---|---|
+| g1 | 14×12, 12×10, 10×8, 8×6, 6×4; 16×14 | 3 mm plain, 45 % chord, 67.5 N | M3 at 37.5 %; 15.1 MPa | no | 38.7 mm (limit 50.7); 30.3 m/s (needs > 29.0) |
+| g1_vtail | 14×12, 12×10, 10×8, 8×6, 6×4; 16×14 | 3 mm plain, 40 % chord, 79.9 N | M3 at 47.5 %; 17.9 MPa | no | 46.0 mm (limit 55.1); 30.8 m/s (needs > 29.0) |
+| g1_hand | 20×16, 16×14, 14×12; 24×20 | 3 mm plain, 70 % chord, 41.1 N | M3 at 47.5 %; 9.2 MPa | 3 mm balsa | 78.5 mm (limit 104.9); 29.3 m/s (needs > 29.0) |
+| g1_epp_hand | 18×16, 16×14, 14×12, 12×10, 10×8; 20×18 | 3 mm plain, 65 % chord, 24.7 N | M3 at 47.5 %; 5.5 MPa | no (EPP wing) | 31.4 mm (limit 72.2); 30.5 m/s (needs > 29.0) |
+
+Tail booms are 40×36 mm on all four. g1's bolt and pin are as the brief expected under K-45/K-47 (M3 bolt at 37.5 %,
+pin at 45 %).
+
+### Other kit outcomes pinned by tests
+
+- **g1_kit (G1 at 1.75 h, 3.990 kg): now refuses.** "WR-01: the best wing bolt, M3 at 32.5 % chord (M3 to M5 at 27.5
+  to 50 % searched), passes; pin: no station from 70 % to 20 % chord passes, the best, 40 % chord, gives e/d 2.69
+  (WM-R: wing bolt hole edge distance 8.7 mm < 9.0 mm (e/d 2.43 < 2.5, ANC-18 2.9050))". The plate bolt sits at
+  the skin rim, so its golden `kit` snapshot is now that refusal (K-47 accepted this).
+- **Saved g2 (19.879 kg, pre-matching record): refuses at WR-01**, the pin: the best station, 70 % chord, gives
+  e/d 1.50 (9.8 mm < 16.3 mm).
+- **Saved g2_vtail (21.545 kg): refuses at WR-01**, the pin: the best station, 65 % chord, gives e/d 1.37
+  (11.7 mm < 21.2 mm). With the cap at the Group 2 line no live reference reaches these sizes, so the refusals stay
+  as honest kit-test inputs.
+- **MT11 EPP variant: builds at the cap pod, 176.37 mm** (1.5 × 117.58 mm; first built pod 176.2 mm, refused at
+  176.1 mm). `tests/test_pod_search_mt11.py`.
+- **Packed g1_epp_hand kit: builds again** (K-29 → K-50). C-1 splits in two (C-1a/C-1b with a doubler on each side
+  rail). The controller's figure for the cut is about 303.8 mm; the Task 8 report recorded 304.3 mm. The tests pin
+  the four part labels, not the cut position.
+- **EPP sized pod vs its 18 mm spar (carried from Task 4): unchanged.** Sizing's pod cannot seat the 18 mm root
+  spar (insertion 52 < 54 mm). The kit builds on the widened kit pod (165.6 mm as built against the sized pod).
+  Step 3 (pod feedback) is where the two meet.
+
+### Load cases
+
+- Checked on every kit (K5): R28 crutch rails (exact, along the outline), pin and bolt edge distance, net section,
+  tear-out and bearing on the finished parts, nylon bolt shear, spar strength and stiffness (tip deflection,
+  aileron reversal, D-box ladder), the EPP belly and nose-in impact at the sourced 2.1336 m/s sink (K-26).
+- **Not checked (K-54):** cruise-speed torsion, tail gust, landing loads (gear attachment, battery retention).
+  Stated on every build sheet and design report with a kit.
+- No reference kit was newly refused by a load case in Task 12. The Step 2 kit refusals all come from the group cap
+  (g2, g2_vtail, g3) or from the Task 7 pin/bolt edge distance (g1_kit, saved g2, saved g2_vtail).
+
+### Task 5 figures (sourced, in `load_case_basis`; unchanged)
+
+- Landing sink rate floor 2.1336 m/s (14 CFR 23.473(d), 7 ft/s); landing load factor floor 2.67.
+- `VNE_TO_CRUISE` 1.4: a margin above the 23.335(b)(1) minimum V_D ≥ 1.25 V_C (K-27).
+- Pin and bolt e/d 2.5 (ANC-18 2.9050); ply tension allowable 23.44 MPa (ANC-18 eq. 2:53).
+- Nylon bolt shear allowable 30.6 MPa (Zytel 101L, 53 MPa yield at 50 % RH / √3, derived per K-48), 20.4 MPa at
+  FS 1.5.
+- Battery strap 2,500 N (SpanSet cam buckle 25 mm, 250 daN); 2 straps per pack (controller's call, K-25).
+- Gear shock efficiency 0.5 (AEP-83); wing lift at landing 2/3 (23.473(e)); derived gust velocity U_de 15.24 m/s
+  (23.333(c)).
+- Not sourced: gear stroke (so `LANDING_LOAD_FACTOR` is None) and a gust method (`GUST_METHOD` None). With Tasks
+  9–11 skipped, none of these landing, strap or gust figures is applied to a kit yet.
+
+### Rulings K4–K8 as applied
+
+- **K4 pin ladder:** amended by K-42. The ladder starts at the smallest stock rod (3 mm), plain first and then
+  bossed. Every built reference kit takes a plain 3 mm pin.
+- **K5 load-case scope:** the checks apply to every kit. No kit was newly refused at Task 12.
+- **K6 unsourced figures:** the gear stroke stayed unsourced, and Tasks 9–11 were skipped by the user (K-54). The
+  cap stays at the Group 2 line.
+- **K7 wiring on the host:** Step 3 (not applied yet).
+- **K8 pod scan:** already met (K-49), with the cap pod added (K-52). The MT11 test stays as a regression pin.
+
+### Goldens and fixtures that moved (regenerated once, with the project scripts)
+
+Order: flight-control fixtures (Docker), then the goldens (host, then Docker), then the avionics baseline.
+
+| File | Moved | Mechanism |
+|---|---|---|
+| `golden/propulsion_matching/g1/kit.json` | yes | Task 7 (pin at 45 % on a 3 mm rod, M3 bolt at 37.5 %, the wing-box plates reshaped, wiring holes kept out of the pin and bolt rings), Task 8 K-51 (crutch nose rail slivers trimmed; the live g1 C-1 measures 585.1 mm, one piece), and K-34 (plain ribs cleaned after the notch cut) |
+| `golden/propulsion_matching/g1_kit/kit.json` | parts → `no_kit` | Task 7 K-45/K-47: the WM-R bolt hole has e/d 2.43 < 2.5 |
+| `flight_control/g1/cad.json` | yes | the same kit changes: kit 0.8755 → 0.8905 kg, as-built 4.1287 → 4.1437 kg, SM 0.1130 → 0.1102, inertias |
+| `flight_control/g1_vtail/cad.json` | yes | the same kit changes: kit 1.1252 → 1.0909 kg, as-built 4.9478 → 4.9137 kg, SM 0.0959 → 0.1001 |
+| `golden/propulsion_matching/g1/params.json`, `g1/jsbsim.json` | yes | built from the g1 fixture: the new mass, CG and inertia move the rate gains (e.g. PTCH_RATE_P 0.08592 → 0.08467) |
+| `avionics_baseline.json` | float dust only | g3 values move at about 1e-11 relative (e.g. MTOW 298.14510819180 → 298.14510819521): last-digit platform/run noise, no sizing change |
+| all other goldens (g1 sizing/layout/vsp, g2 all, g3) | no | |
+
+Tests:
+- `test_layout_golden`: the strict xfails on `g1-kit` and `g1_kit-kit` are removed.
+- `test_tractor_kit_unchanged_after_generalisation`: the strict xfail is removed. The tractor geometry check now
+  asserts on the g1 reference, since g1_kit is a refusal.
+
+### Fixtures and test lists (Task 12 Step 2)
+
+- `MATCHED_NO_KIT_REASONS`: g2 and g2_vtail stay. Their live designs are Group 3, and that refusal is honest.
+  g1_hand had already left it in Task 6 (K-31).
+- `KIT_VARIANTS`: kept. `g1_kit` is still needed by its golden `kit` snapshot, which pins the refusal.
+- `kit_designs` (`KIT_DESIGN_CASES`): **not retired, raised as a concern.** The live g1 and g1_hand build their kits.
+  Switching the kit tests to them was tried, and it failed 13 tests for reasons that are not kit refusals:
+  - the CAD-packing tests rely on the pre-matching record's avionics-tray slider (`StopIteration` on live g1) and
+    its mass items;
+  - the live g1_hand cannot place its GPS mast on the tests' synthetic OML (`AvionicsPlacementError`), although the
+    pipeline run places it;
+  - the rest are exact values pinned on the saved record (crutch 586.8 mm, overwrap 4 layers, kit quantities).
+
+  Retiring them means redesigning those tests, which goes beyond a re-baseline. The saved g1 and g1_hand stay. The
+  live kits are covered by `test_g1_builds_its_kit_again`, the g1 kit golden, the dbox-ladder K-32 test and the
+  Docker runs above.
+
+### Gates
+
+- Host full suite (`PROP_TABLE_CACHE_DIR` set): **2808 passed, 32 skipped, 0 failed** (46:30).
+- Docker full suite: **2840 passed, 1 skipped, 0 failed** (1:29:25; run beside the host suite).
+- Docker `--spec`, SITL on: 6 of 7 converged and passed SITL. g3 stopped at the L/D gate (exit 1, known T7-1), as at
+  Step 1 and K-38.

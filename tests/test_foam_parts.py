@@ -61,7 +61,7 @@ def pusher(catalog: Path) -> EppCase:
 # to 3.55 kg and an 18 mm root spar that its own sized pod cannot seat (insertion 52 mm < 54 mm; the kit builds at the
 # widened kit pod), and its kit pod sizes a shorter nose block than sizing booked. The note tests that need sizing's
 # own pod to build a spar, and the kit's blocks to equal the booked ones, run on this lighter flight (2.97 kg, 16 mm
-# root spar), as the kit tests run on `tests.reference_designs.KIT_VARIANTS`. Not a reference mission.
+# root spar). Not a reference mission.
 # K-35 lightest stock, K-37, K-38 matched at own mass: at 0.75 h the design sizes 3.2712 kg on 4S4P and an 18 mm root
 # that its pod cannot seat (51 < 54 mm). The 2.9744 kg 4S3P design the OD-first tail order once gave was stale (sized
 # with operating points matched at 2.65 kg); matched at its own mass that order sizes 3.2938 kg (kit-fix rebaseline

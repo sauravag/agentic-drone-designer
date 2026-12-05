@@ -15,7 +15,7 @@ from ezdxf import bbox as dxf_bbox
 
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.fabrication.build_kit import assert_unique_labels
-from src.tools.fabrication.kit import KitPart, KitUnavailable
+from src.tools.fabrication.kit import UNCHECKED_LOAD_CASES_NOTE, KitPart, KitUnavailable
 from src.tools.fabrication import nesting
 from src.tools.fabrication.kit_export import (
     PARTS_CSV_COLUMNS,
@@ -338,6 +338,16 @@ def test_build_sheet_summary_carries_the_packing_kit_mass_and_sheet_counts(kit, 
     assert sum(grams) / 1000 == pytest.approx(kit_mass_kg(kit, S), abs=1e-4)  # breakdown adds up, tubes included
     for stock, placements in nest(kit.parts, S).items():
         assert f"| {stock} | {len({p.sheet for p in placements})} |" in summary
+
+
+def test_build_sheet_summary_says_which_load_cases_are_not_checked(kit_files):
+    """Ruling K-54: kit-fix Tasks 9-11 were skipped, so the build sheet says what the kit was not checked for."""
+    # Arrange / Act
+    summary = _section(kit_files.build_sheet.read_text(), "Summary")
+    # Assert
+    assert UNCHECKED_LOAD_CASES_NOTE in summary
+    for case in ("cruise-speed torsion", "tail gust", "gear attachment", "battery retention"):
+        assert case in UNCHECKED_LOAD_CASES_NOTE
 
 
 def test_build_sheet_tubes_give_od_id_and_length_in_mm(kit, kit_files):

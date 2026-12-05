@@ -15,6 +15,12 @@ ALL_FAMILIES: Final[tuple[str, ...]] = get_args(PartFamily)
 MM: Final[float] = 1e-3
 BIRCH_DENSITY_KG_M3: Final[float] = 680.0
 G_PER_KG: Final[float] = 1000.0
+# Ruling K-54 (user decision 2026-12-05: kit-fix Tasks 9-11 skipped): load cases no kit is checked for. The build
+# sheet and the design report both name them as "not checked".
+UNCHECKED_KIT_LOAD_CASES: Final[tuple[str, ...]] = (
+    "cruise-speed torsion", "tail gust", "landing loads (gear attachment, battery retention)")
+UNCHECKED_KIT_LOAD_CASES_TEXT: Final[str] = (
+    f"not checked: {', '.join(UNCHECKED_KIT_LOAD_CASES[:-1])} and {UNCHECKED_KIT_LOAD_CASES[-1]}")
 
 
 class SheetStock(BaseModel):
