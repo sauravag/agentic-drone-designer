@@ -24,9 +24,10 @@ from src.tools.cost.rules import CAUTION_FALLBACK_FLAG, NO_ESTIMATE_FLAG, VAT_IN
 from src.tools.cost.snapshot import COST_FILE, price_run
 from src.tools.cost.wiring_pricing import ESTIMATE_RUN_SET_FLAG
 from src.tools.cost.wiring_runs import estimate_wire_runs
-from src.tools.database.matcher import select_bom
+from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
+from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.tools.as_built.closure import size_as_built
 from src.tools.electrical.wiring import write_connections_csv
-from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.ui.agent_service import to_view
 from src.ui.design_archive import build_zip
 from src.ui.presenters import downloadable_files
@@ -346,9 +347,10 @@ def test_pipeline_writes_cost_json_and_keeps_sizing(tmp_path):
                               with_aero_cad=False)
     assert (run.out_dir / COST_FILE).is_file() and run.cost is not None
     assert load_cost(run.out_dir) == run.cost
-    sizing = size_aircraft(G1_ELECTRIC_FW)
+    # Task 14: the pipeline sizes through the kit/mass closure, so the unchanged sizing and BOM are the closure's
+    closed = size_as_built(G1_ELECTRIC_FW, None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, tmp_path / "c.db")
+    sizing, bom = closed.sizing, closed.bom
     assert json.loads((run.out_dir / "sizing.json").read_text()) == sizing.model_dump(mode="json")
-    bom = select_bom(tmp_path / "c.db", component_needs(sizing, G1_ELECTRIC_FW))
     assert json.loads((run.out_dir / "bom.json").read_text()) == bom.model_dump(mode="json")
 
 
@@ -373,9 +375,11 @@ def test_agent_run_prices_the_design_and_keeps_sizing(tmp_path):
     out = Path(state["out_dir"])
     assert state["cost_estimate"] is not None and state.get("cost_error") is None
     assert load_cost(out) == state["cost_estimate"]
-    sizing = size_aircraft(G1_ELECTRIC_FW, state["sizing_overrides"] or None)
+    # Task 14: run_sizing sizes through the kit/mass closure, so the unchanged sizing and BOM are the closure's
+    closed = size_as_built(G1_ELECTRIC_FW, state["sizing_overrides"], DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION,
+                           tmp_path / "db" / "catalog.db")
+    sizing, bom = closed.sizing, closed.bom
     assert json.loads((out / "sizing.json").read_text()) == sizing.model_dump(mode="json")
-    bom = select_bom(tmp_path / "db" / "catalog.db", component_needs(sizing, G1_ELECTRIC_FW))
     assert json.loads((out / "bom.json").read_text()) == bom.model_dump(mode="json")
 
 
