@@ -8,8 +8,9 @@
   (rulings FR-25/FR-28: its PROPULSION_GAPS reason is given), no usable freestyle cap (Review Focus 1 and 3) or no
   feasible set (its limiting rules with their set counts: the requirement misses first, then the evaluation rules).
   Every size-level gap is listed, not only the first.
-- `auto` returns the lightest of the per-size bests and notes each skipped size; when no size closes, the error lists
-  each size's reasons (Review Focus 5). An explicit size that fails raises with its reasons.
+- `auto` ranks the per-size bests by the profile's objective, then size (ruling FR-33), and notes each skipped size;
+  when no size closes, the error lists each size's reasons (Review Focus 5).
+  An explicit size that fails raises with its reasons.
 """
 
 import itertools
@@ -32,6 +33,7 @@ from src.tools.fpv.limits import (FREESTYLE, SCOUT, FpvSizeUnavailable, FpvSizin
                                   resolved_flight_time, resolved_thrust_to_weight, weight_cap)
 from src.tools.fpv.prop_gate import gate_notes, offered_propellers
 from src.tools.sizing.topology import classify_group
+from src.units import G_TO_KG
 
 __all__ = ["RULE_FLIGHT_TIME", "RULE_THRUST_TO_WEIGHT", "RULE_WEIGHT_CAP", "TW_RANK_DECIMALS", "SizeFailure",
            "best_at_size", "freestyle_key", "scout_key", "size_fpv"]
@@ -45,7 +47,8 @@ NO_OFFERED_PROPELLERS: Final[str] = "no offered propellers"
 NO_PART_SET: Final[str] = "no catalogued motor and pack to pair with the offered propellers"
 CALIBRATED_PROPELLER_GAP: Final[str] = "calibrated propeller"  # the PROPULSION_GAPS role of the gate
 FRAME_STAND_IN_NOTE: Final[str] = ("phase 1: commercial frame {name} stands in; replaced by the designed frame in "
-                                   "step 2")
+                                   "step 2 ({mass_g:g} g, upper median of {count} sourced {size}-in frames)")
+FRAME_MASS_DECIMALS_G: Final[int] = 1  # the stand-in mass is reported to 0.1 g
 FRAME_FIT_NOTE: Final[str] = ("frame fit: the stand-in is a {size}-inch-class frame, the propeller is {size}-inch "
                               "class; prop clearance is not checked")
 ESC_EFFICIENCY_NOTE: Final[str] = (f"ESC efficiency {ESC_EFFICIENCY_SMALL:g}: the existing small-ESC class value "
@@ -82,10 +85,31 @@ class _SizeSetup:
 
 
 @dataclass(frozen=True)
+class _Requirements:
+    """The T/W and flight-time requirements, resolved once per sizing run."""
+
+    thrust_to_weight: Stated
+    flight_time: Optional[Stated]
+
+
+@dataclass(frozen=True)
 class _Limits:
     thrust_to_weight: Stated
     flight_time: Optional[Stated]
     cap: Optional[Stated]
+
+
+@dataclass(frozen=True)
+class _SizeBest:
+    """A size's best set with the cap it was held to (None for a scout)."""
+
+    evaluation: FpvEvaluation
+    cap: Optional[Stated]
+
+
+def _resolved(req: FpvRequirements, catalog: FpvCatalog) -> _Requirements:
+    """Resolve the requirement-level limits; a missing default raises FpvSizingError before any size is tried."""
+    return _Requirements(resolved_thrust_to_weight(req, catalog), resolved_flight_time(req, catalog))
 
 
 def _no_offered(size_in: int) -> str:
@@ -119,6 +143,7 @@ def _setup(req: FpvRequirements, catalog: FpvCatalog, size_in: int) -> Union[_Si
     gaps += [found for found in (frame, cap) if isinstance(found, str)]
     if isinstance(electronics, FpvRejection):
         gaps.append(f"{electronics.rule}: {electronics.detail}")
+    # `gaps` alone decides; the isinstance checks repeat it only so a type checker narrows frame, cap and electronics
     if gaps or isinstance(frame, str) or isinstance(cap, str) or isinstance(electronics, FpvRejection):
         return SizeFailure(size_in, tuple(gaps), None)
     return _SizeSetup(frame, propellers, electronics, cap)
@@ -165,30 +190,37 @@ def _reasons(misses: Counter[str], rejected: Counter[str]) -> tuple[str, ...]:
 
 
 def _best(req: FpvRequirements, size_in: int, evaluations: list[FpvEvaluation], rejected: Counter[str],
-          limits: _Limits) -> Union[FpvEvaluation, SizeFailure]:
+          limits: _Limits) -> Union[_SizeBest, SizeFailure]:
     """The objective's best feasible set, or the size's failure with its limiting rules."""
-    misses = Counter(rule for rule in (_unmet(ev, limits) for ev in evaluations) if rule is not None)
-    meeting = [ev for ev in evaluations if _unmet(ev, limits) is None]
+    verdicts = [(ev, _unmet(ev, limits)) for ev in evaluations]
+    misses = Counter(rule for _, rule in verdicts if rule is not None)
+    meeting = [ev for ev, rule in verdicts if rule is None]
     cap = limits.cap
     within = [ev for ev in meeting if cap is None or ev.mtow_kg <= cap.value]
     if within:
-        return min(within, key=OBJECTIVES[req.fpv_profile])
+        return _SizeBest(min(within, key=OBJECTIVES[req.fpv_profile]), cap)
     over_cap: Counter[str] = Counter({RULE_WEIGHT_CAP: len(meeting)}) if meeting else Counter()
     lightest: Optional[float] = min((ev.mtow_kg for ev in meeting), default=None)
     return SizeFailure(size_in, _reasons(misses + over_cap, rejected), lightest)
+
+
+def _best_at_size(req: FpvRequirements, catalog: FpvCatalog, size_in: int, assumptions: DesignAssumptions,
+                  limits: _Requirements) -> Union[_SizeBest, SizeFailure]:
+    """`best_at_size` on already-resolved requirements, keeping the cap the best set was held to."""
+    setup = _setup(req, catalog, size_in)
+    if isinstance(setup, SizeFailure):
+        return setup
+    evaluations, rejected = _evaluate_all(req, catalog, size_in, setup, assumptions)
+    return _best(req, size_in, evaluations, rejected,
+                 _Limits(limits.thrust_to_weight, limits.flight_time, setup.cap))
 
 
 def best_at_size(req: FpvRequirements, catalog: FpvCatalog, size_in: int,
                  assumptions: DesignAssumptions) -> Union[FpvEvaluation, SizeFailure]:
     """The objective's best feasible set at `size_in`, or why the size has none. A missing T/W or scout flight-time
     default raises FpvSizingError (a requirements problem, not a size problem)."""
-    thrust_to_weight = resolved_thrust_to_weight(req, catalog)
-    flight_time = resolved_flight_time(req, catalog)
-    setup = _setup(req, catalog, size_in)
-    if isinstance(setup, SizeFailure):
-        return setup
-    evaluations, rejected = _evaluate_all(req, catalog, size_in, setup, assumptions)
-    return _best(req, size_in, evaluations, rejected, _Limits(thrust_to_weight, flight_time, setup.cap))
+    found = _best_at_size(req, catalog, size_in, assumptions, _resolved(req, catalog))
+    return found.evaluation if isinstance(found, _SizeBest) else found
 
 
 def _failure_text(failure: SizeFailure) -> str:
@@ -211,8 +243,12 @@ def _mass_breakdown(ev: FpvEvaluation, payload_kg: float) -> dict[str, float]:
 def _notes(req: FpvRequirements, catalog: FpvCatalog, size_in: int, ev: FpvEvaluation,
            skipped: tuple[str, ...]) -> tuple[str, ...]:
     unpowered: str = ", ".join(ev.unpowered) or "none"
+    frame = ev.parts.frame
+    count: int = sum(1 for f in catalog.frames if f.prop_size_in == size_in)
+    stand_in: str = FRAME_STAND_IN_NOTE.format(name=frame.name, count=count, size=size_in,
+                                               mass_g=round(frame.mass_kg / G_TO_KG, FRAME_MASS_DECIMALS_G))
     return skipped + (
-        FRAME_STAND_IN_NOTE.format(name=ev.parts.frame.name), FRAME_FIT_NOTE.format(size=size_in),
+        stand_in, FRAME_FIT_NOTE.format(size=size_in),
         *ev.left_out, ESC_EFFICIENCY_NOTE,
         f"draw unpublished, left out of hotel power (never estimated): {unpowered}",
         f"full-throttle pack current {ev.pack_current_a:.1f} A against {ev.pack_current_limit_a:.1f} A "
@@ -231,11 +267,10 @@ def _part_names(ev: FpvEvaluation) -> dict[str, Optional[str]]:
             "frame_stand_in_name": parts.frame.name}
 
 
-def _output(req: FpvRequirements, catalog: FpvCatalog, size_in: int, ev: FpvEvaluation,
+def _output(req: FpvRequirements, catalog: FpvCatalog, size_in: int, best: _SizeBest, limits: _Requirements,
             skipped: tuple[str, ...]) -> FpvSizingOutput:
-    thrust_to_weight = resolved_thrust_to_weight(req, catalog)
-    flight_time = resolved_flight_time(req, catalog)
-    cap = weight_cap(req, catalog, size_in)
+    ev, cap = best.evaluation, best.cap
+    thrust_to_weight, flight_time = limits.thrust_to_weight, limits.flight_time
     return FpvSizingOutput(
         fpv_profile=req.fpv_profile, prop_size_in=size_in, mtow_kg=ev.mtow_kg, dod_group=classify_group(ev.mtow_kg),
         mass_breakdown=_mass_breakdown(ev, req.payload_mass_kg), thrust_to_weight=ev.thrust_to_weight,
@@ -251,18 +286,19 @@ def _output(req: FpvRequirements, catalog: FpvCatalog, size_in: int, ev: FpvEval
 
 def size_fpv(req: FpvRequirements, assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS,
              catalog: Optional[FpvCatalog] = None) -> FpvSizingOutput:
-    """The FPV quad sized for `req` at its prop size (or the lightest closing size for `auto`); FpvSizingError, with
-    every tried size's reasons, when none closes."""
+    """The FPV quad sized for `req` at its prop size (for `auto`, the size whose best set ranks first on the
+    profile's objective, ties to the smaller size); FpvSizingError, with every tried size's reasons, when none
+    closes."""
     catalog = fpv_catalog() if catalog is None else catalog
-    resolved_thrust_to_weight(req, catalog)  # requirement-level gaps raise before any size is tried
-    resolved_flight_time(req, catalog)
+    limits = _resolved(req, catalog)
     sizes: tuple[int, ...] = PROP_SIZES_IN if req.prop_size_in == AUTO else (int(req.prop_size_in),)
-    results = [(size, best_at_size(req, catalog, size, assumptions)) for size in sizes]
-    found = [(size, r) for size, r in results if isinstance(r, FpvEvaluation)]
+    results = [(size, _best_at_size(req, catalog, size, assumptions, limits)) for size in sizes]
+    found = [(size, r) for size, r in results if isinstance(r, _SizeBest)]
     failures = [r for _, r in results if isinstance(r, SizeFailure)]
     if not found:
         prefix: str = "no prop size closes: " if req.prop_size_in == AUTO else "no feasible design at "
         raise FpvSizingError(prefix + " | ".join(_failure_text(f) for f in failures))
-    size_in, best = min(found, key=lambda item: (item[1].mtow_kg, item[0]))
+    objective = OBJECTIVES[req.fpv_profile]  # ruling FR-33: sizes ranked by the profile's objective, then size
+    size_in, best = min(found, key=lambda item: (*objective(item[1].evaluation), item[0]))
     skipped = tuple(f"{f.size_in}-inch skipped: {'; '.join(f.reasons)}" for f in failures)
-    return _output(req, catalog, size_in, best, skipped)
+    return _output(req, catalog, size_in, best, limits, skipped)

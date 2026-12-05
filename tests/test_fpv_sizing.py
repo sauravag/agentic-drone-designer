@@ -16,7 +16,7 @@ from src.schemas.fpv_requirements import PROP_SIZES_IN, FpvRequirements
 from src.schemas.fpv_state import MASS_KEYS, FpvSizingOutput
 from src.tools.database.fpv_seed import FpvCatalog, registered_fpv_catalog
 from src.tools.fpv import sizing
-from src.tools.fpv.candidate import RULE_AIR, RULE_TABLE, WIRING_LEFT_OUT, FpvEvaluation
+from src.tools.fpv.candidate import WIRING_LEFT_OUT, FpvEvaluation
 from src.tools.fpv.limits import FpvSizingError
 from src.tools.fpv.prop_gate import GATE_STATEMENT
 from src.tools.fpv.sizing import TW_RANK_DECIMALS, SizeFailure, best_at_size, freestyle_key, scout_key, size_fpv
@@ -33,6 +33,8 @@ LOW_TW: Final[float] = 2.0  # FIXTURE: a T/W floor every 7-in set clears
 HOT_HIGH_ALTITUDE_M: Final[float] = 3000.0  # Review Focus 4
 HOT_HIGH_ISA_OFFSET_C: Final[float] = 30.0
 HOT_HIGH_MINUTES: Final[float] = 4.0  # FIXTURE: thinner air shortens hover endurance
+HOT_HIGH_TW: Final[float] = 5.20  # pinned: the hot-high design's T/W on the current catalogue and calibration
+HOT_HIGH_TW_TOL: Final[float] = 0.005
 # FIXTURE: a bigger 4S pack than the catalogue's only one
 BIG_4S: Final[FpvPack] = fixture_pack(name="FIXTURE 4S 1800mAh", series=4, capacity_mah=1800.0, continuous_c=120.0,
                                       nominal_voltage_v=14.8, mass_kg=0.2)
@@ -141,34 +143,53 @@ def test_auto_size_skips_sizes_without_offered_props() -> None:
     assert any("3-inch" in n and "No maker thrust table" in n for n in out.notes)  # its PROPULSION_GAPS reason
 
 
+def _stub_sizes(monkeypatch: pytest.MonkeyPatch, by_size: dict[int, FpvEvaluation], delegate: bool) -> None:
+    """Make `size_fpv` see FIXTURE bests at the given sizes; other sizes run for real (`delegate`) or fail."""
+    real = sizing._best_at_size
+
+    def fake(req: FpvRequirements, catalog: FpvCatalog, size_in: int, assumptions: Any,
+             limits: Any) -> Union["sizing._SizeBest", SizeFailure]:
+        if size_in in by_size:
+            return sizing._SizeBest(by_size[size_in], None)
+        if delegate:
+            return real(req, catalog, size_in, assumptions, limits)
+        return SizeFailure(size_in, ("FIXTURE gap",), None)
+
+    monkeypatch.setattr(sizing, "_best_at_size", fake)
+
+
+def _lighter_seven(seven: FpvEvaluation) -> FpvEvaluation:
+    """The same set on the lighter 7-in frame: a FIXTURE best for a stubbed size."""
+    light_frame = min((f for f in CATALOG.frames if f.prop_size_in == 7), key=lambda f: f.mass_kg)
+    parts = dataclasses.replace(seven.parts, frame=light_frame)
+    return dataclasses.replace(seven, parts=parts, mtow_kg=parts.air_mass_kg)
+
+
 def test_auto_picks_the_lightest_size(monkeypatch: pytest.MonkeyPatch) -> None:
     seven = _evaluation(_scout())
-    light_frame = min((f for f in CATALOG.frames if f.prop_size_in == 7), key=lambda f: f.mass_kg)
-    lighter_parts = dataclasses.replace(seven.parts, frame=light_frame)
-    lighter = dataclasses.replace(seven, parts=lighter_parts, mtow_kg=lighter_parts.air_mass_kg)  # FIXTURE size 6
-
-    def fake(req: FpvRequirements, catalog: FpvCatalog, size_in: int,
-             assumptions: Any) -> Union[FpvEvaluation, SizeFailure]:
-        return {6: lighter, 7: seven}.get(size_in, SizeFailure(size_in, ("FIXTURE gap",), None))
-
-    monkeypatch.setattr(sizing, "best_at_size", fake)
+    lighter = _lighter_seven(seven)
+    _stub_sizes(monkeypatch, {6: lighter, 7: seven}, delegate=False)
     out = size_fpv(_scout())
     assert out.prop_size_in == 6 and out.mtow_kg == pytest.approx(lighter.mtow_kg)
     assert any("3-inch skipped: FIXTURE gap" in n for n in out.notes)
+
+
+def test_auto_ranks_sizes_by_the_profile_objective(monkeypatch: pytest.MonkeyPatch) -> None:
+    seven = _evaluation(_scout())
+    light_weak = dataclasses.replace(_lighter_seven(seven), thrust_to_weight=4.0)  # FIXTURE size 6
+    heavy_strong = dataclasses.replace(seven, thrust_to_weight=6.5)  # FIXTURE size 7: heavier, higher T/W
+    _stub_sizes(monkeypatch, {6: light_weak, 7: heavy_strong}, delegate=False)
+    assert size_fpv(_scout()).prop_size_in == 6  # ruling FR-33: scout takes the lighter size
+    free = size_fpv(_freestyle(prop_size_in="auto", gps_fitted=True, weight_cap_kg=LOOSE_CAP_KG,
+                               thrust_to_weight_min=3.0))
+    assert free.prop_size_in == 7  # freestyle takes the higher T/W size
 
 
 def test_auto_skips_uncapped_freestyle_sizes(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(FpvSizingError, match="7-inch: no sourced freestyle weight cap") as caught:
         size_fpv(_freestyle(prop_size_in="auto"))
     assert "4-inch" in str(caught.value)  # every size is listed; never an uncapped design
-    capped = _evaluation(_freestyle(weight_cap_kg=LOOSE_CAP_KG))
-    real = sizing.best_at_size
-
-    def fake(req: FpvRequirements, catalog: FpvCatalog, size_in: int,
-             assumptions: Any) -> Union[FpvEvaluation, SizeFailure]:
-        return capped if size_in == 6 else real(req, catalog, size_in, assumptions)  # FIXTURE capped size
-
-    monkeypatch.setattr(sizing, "best_at_size", fake)
+    _stub_sizes(monkeypatch, {6: _evaluation(_freestyle(weight_cap_kg=LOOSE_CAP_KG))}, delegate=True)
     out = size_fpv(_freestyle(prop_size_in="auto"))
     assert out.prop_size_in == 6
     assert any("7-inch skipped" in n and "state weight_cap_kg" in n for n in out.notes)
@@ -186,6 +207,12 @@ def test_auto_with_no_feasible_size_lists_each_size() -> None:
 def test_explicit_size_without_offered_props_is_refused_naming_the_gap() -> None:
     with pytest.raises(FpvSizingError, match=r"5-inch: no offered propellers: No maker thrust table"):
         size_fpv(_scout(prop_size_in=5))
+
+
+def test_missing_thrust_to_weight_default_is_refused_through_size_fpv() -> None:
+    with pytest.raises(FpvSizingError, match=r"no sourced default for thrust_to_weight_min \(scout\): state "
+                                             r"thrust_to_weight_min in the requirements"):
+        size_fpv(_scout(), catalog=dataclasses.replace(CATALOG, practice=()))
 
 
 def test_missing_scout_flight_time_is_refused_naming_the_field() -> None:
@@ -220,8 +247,8 @@ def test_output_carries_limits_and_their_bases() -> None:
 
 def test_notes_report_what_is_not_modelled() -> None:
     out = size_fpv(_scout())
-    assert ("phase 1: commercial frame GEPRC GEP-MOZ7 stands in; replaced by the designed frame in step 2"
-            in out.notes)
+    assert ("phase 1: commercial frame GEPRC GEP-MOZ7 stands in; replaced by the designed frame in step 2 (310 g, "
+            "upper median of 2 sourced 7-in frames)" in out.notes)
     assert WIRING_LEFT_OUT in out.notes
     assert any("Hobbywing XRotor 2807 1300KV mass" in n and "leads" in n for n in out.notes)
     assert any("ESC efficiency 0.95" in n for n in out.notes)
@@ -229,12 +256,10 @@ def test_notes_report_what_is_not_modelled() -> None:
     assert any(n.startswith("draw unpublished") for n in out.notes)
 
 
-def test_hot_high_site_lowers_thrust_to_weight_or_is_refused_by_name() -> None:
+def test_hot_high_site_lowers_thrust_to_weight() -> None:
     sea = size_fpv(_scout(flight_time_min=HOT_HIGH_MINUTES))
-    try:
-        hot = size_fpv(_scout(flight_time_min=HOT_HIGH_MINUTES, takeoff_altitude_m=HOT_HIGH_ALTITUDE_M,
-                              isa_temperature_offset_c=HOT_HIGH_ISA_OFFSET_C))
-    except FpvSizingError as error:  # a named table-range rejection is the other allowed outcome (never a crash)
-        assert RULE_AIR in str(error) or RULE_TABLE in str(error)
-        return
+    hot = size_fpv(_scout(flight_time_min=HOT_HIGH_MINUTES, takeoff_altitude_m=HOT_HIGH_ALTITUDE_M,
+                          isa_temperature_offset_c=HOT_HIGH_ISA_OFFSET_C))  # Review Focus 4: a design, no exception
+    assert hot.thrust_to_weight == pytest.approx(HOT_HIGH_TW, abs=HOT_HIGH_TW_TOL)
+    assert hot.motor_name == "Hobbywing XRotor 2807 1500KV"
     assert hot.thrust_to_weight < sea.thrust_to_weight and hot.hover_power_w > sea.hover_power_w
