@@ -23,11 +23,13 @@ from src.tools.aero_cad import components
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
 from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import seed_database
+from src.tools.fpv.bom import select_fpv_bom
+from src.tools.fpv.sizing import size_fpv
 from src.tools.flight_control.flight_model import build_flight_model
 from src.tools.flight_control.jsbsim_exporter import export_jsbsim
 from src.tools.flight_control.param_generator import generate_params
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
-from tests.reference_designs import CASES, KIT_DESIGN_DIR, KIT_VARIANTS
+from tests.reference_designs import CASES, FPV_CASES, KIT_DESIGN_DIR, KIT_VARIANTS
 
 GOLDEN_DIR: Final[Path] = Path(__file__).parent / "data" / "golden" / "propulsion_matching"
 FIXED_WING_GOLDEN_ROOTS: Final[tuple[Path, ...]] = (GOLDEN_DIR, KIT_DESIGN_DIR)
@@ -218,3 +220,33 @@ def snapshot(case: str) -> dict[str, str]:
         except ImportError:
             pass
     return out
+
+
+# ---- FPV quad references (step 1: fpv7_scout) ----
+FPV_GOLDEN_DIR: Final[Path] = Path(__file__).parent / "data" / "golden" / "fpv"
+FPV_SNAPSHOT_KEYS: Final[tuple[str, ...]] = ("sizing", "bom")
+# Parts-list note lines that quote the live price list (display only, like `reference_price_usd`).
+PRICE_NOTE_MARKERS: Final[tuple[str, ...]] = ("price list:", " price (")
+
+
+def _is_price_note(note: object) -> bool:
+    return isinstance(note, str) and any(marker in note for marker in PRICE_NOTE_MARKERS)
+
+
+def _without_price_notes(bom: dict[str, Any]) -> dict[str, Any]:
+    """`bom` (JSON types) with the price-list note lines removed; returns a new dict."""
+    return {**bom, "notes": [n for n in bom.get("notes", []) if not _is_price_note(n)]}
+
+
+def fpv_snapshot(case: str) -> dict[str, str]:
+    """Canonical text of the FPV `case`'s sizing and parts list, display-only keys (prices) stripped."""
+    from src.pipeline import ensure_catalog  # lazy: pulls in the whole pipeline
+
+    sizing = size_fpv(FPV_CASES[case])
+    with tempfile.TemporaryDirectory() as tmp:
+        db_path = Path(tmp) / "cots_catalog.db"
+        ensure_catalog(db_path)
+        bom = select_fpv_bom(db_path, sizing)
+    bom_view = _without_price_notes(strip_display_only(bom.model_dump(mode="json")))
+    return {"sizing": canonical(strip_display_only(sizing.model_dump(mode="json")), digits=SNAPSHOT_DIGITS),
+            "bom": canonical(bom_view, digits=SNAPSHOT_DIGITS)}

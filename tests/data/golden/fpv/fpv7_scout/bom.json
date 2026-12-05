@@ -1,0 +1,332 @@
+{
+ "air_mass_kg": 0.77809,
+ "airframe_topology": "fpv_quad",
+ "antenna": {
+  "connector": "MMCX",
+  "id": 1,
+  "mass_kg": 0.0014,
+  "name": "HGLRC 80mm 5.8G MMCX Linear 2dBi Antenna",
+  "sources": [
+   {
+    "figures": [
+     "mass_kg",
+     "connector"
+    ],
+    "note": "transcribed from the product page specification list: 80mm 5.8G MMCX-J Linear 2dBi FPV Omni Directional Antenna For RC Drone | Connector : MMCX-J | Length : 80mm | Weight : 1.4g",
+    "retrieved": "2026-12-04",
+    "url": "https://www.hglrc.com/products/80mm-5-8g-mmcx-j-linear-2dbi-fpv-omni-directional-antenna-for-rc-drone"
+   }
+  ],
+  "vendor": "HGLRC"
+ },
+ "camera": {
+  "id": 2,
+  "mass_kg": 0.0086,
+  "name": "RunCam Phoenix 2 Special Edition",
+  "power_w": 1.0,
+  "size_class": "19x19 mm",
+  "sources": [
+   {
+    "figures": [
+     "mass_kg",
+     "size_class",
+     "power_w"
+    ],
+    "note": "transcribed from the product page spec table: Product Name | RunCam Phoenix 2 Special Edition | Power Input | DC 5\u201336V | Current | 200mA@5V; 80mA@12V | Weight | 8.6g | Dimensions | 19\u00d719\u00d722mm",
+    "retrieved": "2026-12-04",
+    "url": "https://runcam.com/products/runcam-phoenix-2-special-edition"
+   }
+  ],
+  "vendor": "RunCam"
+ },
+ "esc": {
+  "burst_current_a": 60.0,
+  "cells_max": 6,
+  "cells_min": 3,
+  "continuous_current_a": 45.0,
+  "id": 1,
+  "mass_kg": 0.012,
+  "mount_pattern": "20x20",
+  "name": "Hobbywing XRotor FPV G2 45A 4in1 ESC",
+  "sources": [
+   {
+    "figures": [
+     "continuous_current_a",
+     "burst_current_a",
+     "cells_min",
+     "cells_max",
+     "mass_kg"
+    ],
+    "note": "transcribed from the product page spec table: Cont./Peak Current | 45Ax4/60Ax4 | Input Voltage | 3-6S LiPo | Size & Weight | 40x33x5mm | 12g",
+    "retrieved": "2026-12-04",
+    "url": "https://hobbywing.com/en/products/xrotor-fpv-g2-45a-4in1-esc"
+   },
+   {
+    "figures": [
+     "mount_pattern"
+    ],
+    "note": "transcribed from the manual Specifications table: XRotor FPV G2 ESC (4in1) - 45A | Mounting Hole | 20x20mm M3",
+    "retrieved": "2026-12-04",
+    "url": "https://hobbywing.com/en/uploads/file/20250324/715cf619a357b18a11761e3bb13e4f6d.pdf"
+   }
+  ],
+  "vendor": "Hobbywing"
+ },
+ "flight_controller": {
+  "ardupilot_board": "KakuteH7Mini",
+  "cells_max": 6,
+  "cells_min": 2,
+  "has_analog_osd": true,
+  "id": 4,
+  "mass_kg": 0.0055,
+  "mcu": "H743",
+  "mount_pattern": "20x20",
+  "name": "Holybro Kakute H7 Mini v1.5",
+  "power_w": null,
+  "sources": [
+   {
+    "figures": [
+     "mass_kg",
+     "cells_min",
+     "cells_max",
+     "mount_pattern",
+     "mcu"
+    ],
+    "note": "transcribed from the product page specification list: MCU - STM32H743 32-bit processor running at 480 MHz | ICM-42699-P (v1.5) | OSD - AT7456E | Battery input voltage: 2S-6S | Mounting - 20 x 20mm, \u03a63.6mm hole with M3 & M2 Grommets | Weight \u2013 5.5g",
+    "retrieved": "2026-12-04",
+    "url": "https://docs.holybro.com/fpv-flight-controller/kakute-h7-mini/overview"
+   },
+   {
+    "figures": [
+     "ardupilot_board",
+     "has_analog_osd"
+    ],
+    "note": "transcribed from the ArduPilot board page: Firmware for this board can be found here in sub-folders labeled \u201cKakuteH7Mini\u201d (v1.1 & v1.5) and \u201cKakuteH7Mini-Nand\u201d (v1.3). | The KakuteH7 Mini supports OSD using OSD_TYPE 1 (MAX7456 driver).",
+    "retrieved": "2026-12-04",
+    "url": "https://ardupilot.org/copter/docs/common-holybro-kakuteh7mini.html"
+   }
+  ],
+  "vendor": "Holybro"
+ },
+ "frame": {
+  "arm_thickness_mm": 6.0,
+  "id": 12,
+  "mass_kg": 0.31,
+  "name": "GEPRC GEP-MOZ7",
+  "prop_size_in": 7,
+  "sources": [
+   {
+    "figures": [
+     "prop_size_in",
+     "mass_kg",
+     "wheelbase_mm",
+     "arm_thickness_mm"
+    ],
+    "note": "Propeller: 7-7.5 inches | Weight: 310.0g (without battery) | Wheelbase: 320mm | Arm plate: 6.0mm",
+    "retrieved": "2026-12-04",
+    "url": "https://geprc.com/product/gep-moz7-frame/"
+   }
+  ],
+  "vendor": "GEPRC",
+  "wheelbase_mm": 320.0
+ },
+ "goggles": {
+  "id": 3,
+  "mass_kg": 0.267,
+  "name": "Skyzone SKY04L",
+  "receiver": "5.8 GHz 48CH SteadyView V3.3",
+  "sources": [
+   {
+    "figures": [
+     "mass_kg",
+     "receiver"
+    ],
+    "note": "transcribed from the product page specification list: Screen: LCOS | Resolution: 1280X960 | Receiver: 5.8Ghz 48CH V3.3 Steadyview Receiver | Weight: 267g",
+    "retrieved": "2026-12-04",
+    "url": "https://www.skyzonefpv.com/products/sky04l"
+   }
+  ],
+  "vendor": "Skyzone"
+ },
+ "gps": {
+  "gnss": "u-blox M10",
+  "has_compass": true,
+  "id": 1,
+  "mass_kg": 0.014,
+  "name": "Holybro Micro M10 GPS (w/o case)",
+  "power_w": null,
+  "sources": [
+   {
+    "figures": [
+     "mass_kg",
+     "gnss",
+     "has_compass"
+    ],
+    "note": "transcribed from the M10 column of the product page M10/M9N spec table: Holybro Micro M10 GPS | GNSS Receiver | Ublox M10 | Compass | IST8310 or IST8308 | Power consumption | Less than 200mA @ 5V | Weight | - 14g (w/o Case) - 16g (With Case)",
+    "retrieved": "2026-12-04",
+    "url": "https://holybro.com/products/micro-m10-gps"
+   }
+  ],
+  "vendor": "Holybro"
+ },
+ "motor": {
+  "cells_max": 6,
+  "cells_min": 4,
+  "i0_a": 2.0,
+  "id": 17,
+  "kv": 1300.0,
+  "mass_kg": 0.059,
+  "max_current_a": 56.7,
+  "max_power_w": 1361.0,
+  "mount_pattern": "\u03a619mm-4xM3",
+  "name": "Hobbywing XRotor 2807 1300KV",
+  "prop_sizes_in": [
+   7
+  ],
+  "rm_ohm": 0.0538,
+  "shaft_diameter_mm": 5.0,
+  "sources": [
+   {
+    "figures": [
+     "kv",
+     "cells_min",
+     "cells_max",
+     "prop_sizes_in",
+     "mass_kg",
+     "i0_a",
+     "rm_ohm",
+     "max_current_a",
+     "max_power_w",
+     "stator",
+     "shaft_diameter_mm",
+     "mount_pattern"
+    ],
+    "note": "transcribed from the hobbywing.com specification table (rows: values in the column for this KV): Model XRotor 2807 1300KV | LiPo Cells\uff08LiPo\uff09 4-6S | No-Load Current 2A/24V | Maximum Current 56.7A/6s | Maximum Power 1361W/6s | Motor Weight 59g | Internal Resistance 53.8m\u03a9 | Shaft Diameter D5+M5 | Screw Diameter / Thread \u03a619mm-4xM3 | Propeller 4-6S:HQ7x3.5x3; HQ7x4x3",
+    "retrieved": "2026-12-04",
+    "url": "https://hobbywing.com/en/products/-xrotor2807"
+   }
+  ],
+  "stator": "2807",
+  "vendor": "Hobbywing"
+ },
+ "motor_count": 4,
+ "notes": [
+  "frame GEPRC GEP-MOZ7: the phase-1 mass stand-in, not a part to buy (not priced)",
+  "goggles Skyzone SKY04L: ground kit, the lightest in the catalogue; not in the air mass",
+  "left out / not counted: wiring mass: not modelled (spec \u00a710 plan call)",
+  "left out / not counted: Hobbywing XRotor 2807 1300KV mass: published 'Motor Weight' (59 g / 58.7 g / 58.4 g by KV) does not state whether the leads are included; lead mass not modelled",
+  "left out / not counted: Holybro Kakute H7 Mini v1.5 power draw (unpublished; left out of hotel power, never estimated)",
+  "left out / not counted: Holybro Micro M10 GPS (w/o case) power draw (unpublished; left out of hotel power, never estimated)",
+  "left out / not counted: RadioMaster RP2 V2 ExpressLRS 2.4GHz Nano Receiver power draw (unpublished; left out of hotel power, never estimated)"
+ ],
+ "pack": {
+  "burst_c": 240.0,
+  "burst_duration_s": null,
+  "capacity_mah": 1300.0,
+  "chemistry": "lipo",
+  "connector": "XT60",
+  "continuous_c": 120.0,
+  "id": 1,
+  "mass_kg": 0.152,
+  "name": "CNHL MiniStar 1300mAh 4S 120C",
+  "nominal_voltage_v": 14.8,
+  "series": 4,
+  "sources": [
+   {
+    "figures": [
+     "chemistry",
+     "series",
+     "capacity_mah",
+     "continuous_c",
+     "nominal_voltage_v",
+     "mass_kg",
+     "connector",
+     "burst_c"
+    ],
+    "note": "transcribed from the CNHL product title and specification list: CNHL MiniStar 1300mAh 14.8V 4S 120C Lipo Battery | Capacity: 1300mAh | Voltage: 14.8V / 4-Cell / 4S2P | Discharge Rate: 120C Continual / 240C Burst | Approx Weight(\u00b15g) : 152g | Output Connector: XT60",
+    "retrieved": "2026-12-04",
+    "url": "https://chinahobbyline.com/products/cnhl-ministar-series-1300mah-14-8v-4s-120c-lipo-battery-with-xt60-plug"
+   }
+  ],
+  "vendor": "CNHL"
+ },
+ "propeller": {
+  "blades": 3,
+  "diameter_m": 0.1778,
+  "family": "HQProp poly-carbonate",
+  "hub_mount": "5mm",
+  "hub_shaft_mm": 5.0,
+  "id": 17,
+  "mass_kg": 0.00776,
+  "name": "HQProp 7X3.5X3V1S",
+  "pitch_m": 0.0889,
+  "size_class_in": 7,
+  "sources": [
+   {
+    "figures": [
+     "family",
+     "size_class_in",
+     "diameter_m",
+     "pitch_m",
+     "blades",
+     "mass_kg",
+     "hub_mount",
+     "hub_shaft_mm"
+    ],
+    "note": "transcribed from the hqprop.com listing title and Description lines: HQProp 7X3.5X3V1S (2CW+2CCW)-Poly Carbonate | Propeller Diameter: 7 inch | Pitch : 3.5 | Blades : 3 | Weight : 7.76g | Shaft :5mm",
+    "retrieved": "2026-12-04",
+    "url": "https://www.hqprop.com/hq-durable-prop-7x35x3v1s-2cw2ccw-poly-carbonate-p0132.html"
+   }
+  ],
+  "vendor": "HQProp"
+ },
+ "receiver": {
+  "band": "2.4 GHz",
+  "id": 2,
+  "mass_kg": 0.00055,
+  "name": "RadioMaster RP2 V2 ExpressLRS 2.4GHz Nano Receiver",
+  "power_w": null,
+  "protocol": "ELRS",
+  "sources": [
+   {
+    "figures": [
+     "mass_kg",
+     "band",
+     "protocol"
+    ],
+    "note": "transcribed from the product page specification list: Item: RP2 Nano ExpressLRS 2.4ghz Receiver | Antenna: On Board SMT Antenna | Frequency Range: 2.404 - 2.479 Ghz | Working voltage: 5v | Weight: 0.55g (On Board antenna)",
+    "retrieved": "2026-12-04",
+    "url": "https://radiomasterrc.com/products/rp2-expresslrs-2-4ghz-nano-receiver"
+   }
+  ],
+  "vendor": "RadioMaster"
+ },
+ "vtx": {
+  "antenna_connector": "MMCX",
+  "id": 1,
+  "mass_kg": 0.007,
+  "max_level_power_w": 6.72,
+  "mount_pattern": "20x20",
+  "name": "SpeedyBee TX ULTRA",
+  "power_levels_mw": [
+   25,
+   200,
+   800
+  ],
+  "sources": [
+   {
+    "figures": [
+     "mass_kg",
+     "power_levels_mw",
+     "antenna_connector",
+     "mount_pattern",
+     "max_level_power_w"
+    ],
+    "note": "transcribed from the product page spec table: Model | SpeedyBee TX ULTRA | Output Power | PIT / 25mW / 200mW / 800mW / Max mW | Working Current | 12V @ 90~560mA | Voltage in | 7-28V (6S) | Antenna Connector | MMCX | Weight | 7g (without antenna) | PCB Size | 29mm*28mm*6mm @ 20*20mm M2 holes",
+    "retrieved": "2026-12-04",
+    "url": "https://www.speedybee.com/speedybee-tx-ultra/"
+   }
+  ],
+  "vendor": "SpeedyBee"
+ }
+}

@@ -2,6 +2,7 @@
 
 from typing import Final
 
+from src.schemas.fpv_requirements import FpvRequirements
 from src.schemas.requirements import OperationalRequirements
 
 G1_ELECTRIC_FW: Final = OperationalRequirements(
@@ -59,3 +60,10 @@ EXAMPLE_MISSIONS: Final[dict[str, OperationalRequirements]] = {
     "G1 hand-launched fixed-wing (reference)": G1_HAND_LAUNCH,
     "G1 hand-launched EPP fixed-wing (reference)": G1_EPP_HAND,
 }
+
+# The step-1 FPV reference (ruling FR-28: 7 in only; a 5-inch freestyle has no calibrated propeller). The scout's
+# flight time has no sourced default, so 5.0 min is USER-STATED (tests/reference_designs.py FPV_REFERENCE_BASIS);
+# the thrust-to-weight minimum is the sourced scout default (3.0).
+FPV_SCOUT_FLIGHT_TIME_MIN: Final[float] = 5.0
+FPV7_SCOUT: Final = FpvRequirements(
+    mission_name="FPV 7-inch scout", fpv_profile="scout", prop_size_in=7, flight_time_min=FPV_SCOUT_FLIGHT_TIME_MIN)
