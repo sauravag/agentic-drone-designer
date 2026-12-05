@@ -41,6 +41,8 @@ TAILED_SM_KNOB: Final[str] = "tail_volume_h"  # the static-margin knob of the ta
 VALUE_TOLERANCE: Final[float] = 1e-9
 STEP_DECIMALS: Final[int] = 6
 
+GateStatus = Literal["pass", "fail", "not gated"]
+NOT_GATED: Final[GateStatus] = "not gated"
 GateName = Literal["static_margin", "lift_to_drag", "collisions_and_group", "reserve", "as_built_agreement",
                    "pipeline"]
 
@@ -54,6 +56,9 @@ class GateResult:
     # L/D gate, low side: whether VSPAERO's extra drag at the worst point is mostly zero-lift (parasite) or induced
     # also "propulsion": no catalogue set matches, which no sizing knob can change
     driver: Literal["", "induced", "parasite", "propulsion"] = ""
+    # False for a gate that does not apply (the as-built agreement of a design without a kit, review M3): it never
+    # blocks (`passed` stays True) and its status reads "not gated"
+    gated: bool = True
 
 
 @dataclass(frozen=True)
@@ -98,7 +103,7 @@ def agreement_gate(sizing: SizingOutput, cad: CADArtifacts) -> GateResult:
     mass within AGREEMENT_TOLERANCE. It fails only for a plain kit design; a cycle-resolved kit's gap passes as a
     flagged WARNING (K-64), and a design without a kit passes as the model estimate."""
     agreement = as_built_agreement(sizing, cad)
-    return GateResult("as_built_agreement", not agreement.blocks, agreement.detail)
+    return GateResult("as_built_agreement", not agreement.blocks, agreement.detail, gated=agreement.gated)
 
 
 def _prop_strike_note(cad: CADArtifacts) -> str:
@@ -259,5 +264,12 @@ def unfixable(gates: list[GateResult], cad: Optional[CADArtifacts], stage: Optio
     return [g.name for g in gates if not g.passed and g.name not in fixed_by_rule]
 
 
+def gate_status(gate: GateResult) -> GateStatus:
+    """"not gated" for a gate that does not apply, else "pass" or "fail" (review M3)."""
+    if not gate.gated:
+        return NOT_GATED
+    return "pass" if gate.passed else "fail"
+
+
 def gates_as_dicts(gates: list[GateResult]) -> list[dict[str, object]]:
-    return [asdict(g) for g in gates]
+    return [asdict(g) | {"status": gate_status(g)} for g in gates]

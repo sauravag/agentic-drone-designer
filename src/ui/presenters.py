@@ -6,7 +6,7 @@ Kept free of Streamlit so they are unit-testable; app.py only lays out widgets a
 import re
 from collections import Counter
 from pathlib import Path
-from typing import Any, Final, Optional
+from typing import Any, Final, Optional, Sequence
 
 from pydantic import ValidationError
 
@@ -331,6 +331,13 @@ def cad_rows(cad: CADArtifacts, settings: Optional[FabricationSettings] = None) 
         ("Ixx / Iyy / Izz", f"{cad.ixx_kgm2:.3g} / {cad.iyy_kgm2:.3g} / {cad.izz_kgm2:.3g} kg·m²"),
         ("Ixz", f"{cad.ixz_kgm2:.3g} kg·m²"),
     ]
+
+
+def gate_rows(gates: Sequence[dict[str, Any]]) -> list[dict[str, str]]:
+    """The critic gates as Gate / Status / Detail (review M3: "not gated" is its own status); a gate dict saved before
+    the status existed reads it from `passed`."""
+    return [{"Gate": str(g.get("name", "")), "Status": str(g.get("status") or ("pass" if g.get("passed") else "fail")),
+             "Detail": str(g.get("detail", ""))} for g in gates]
 
 
 def fcs_rows(fcs: FCSArtifacts) -> list[dict[str, str]]:

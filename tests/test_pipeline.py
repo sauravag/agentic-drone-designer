@@ -98,7 +98,9 @@ def test_warnings_flag_mass_growth_margin_and_collisions(sizing_only_run: pipeli
     sizing = sizing_only_run.sizing
     assert pipeline.design_warnings(sizing, None, _cad(sizing.mtow_kg)) == ()
     text = " ".join(pipeline.design_warnings(sizing, None, _cad(1.27 * sizing.mtow_kg, sm=0.02, collisions=2)))
-    assert "27%" in text and "static margin" in text and "2 interference" in text
+    # Task 16: g1 is a kit-built (cycle-resolved) design, so its mass growth is the agreement gate's K-64 warning
+    # (review I2: the generic total-vs-total line is for designs without a kit)
+    assert "disagree by +27.0 %" in text and "static margin" in text and "2 interference" in text
 
 
 def test_warnings_carry_the_folding_prop_and_the_propeller_strike(sizing_only_run: pipeline.DesignRun) -> None:

@@ -421,7 +421,7 @@ def _zip_download(view: AgentRunView) -> None:
 def _agent_tabs(view: AgentRunView, critic_tab: Any, report_tab: Any, files_tab: Any) -> None:
     with critic_tab:
         st.subheader("Final critic gates")
-        st.dataframe(list(view.gates), hide_index=True, width="stretch")
+        st.dataframe(presenters.gate_rows(view.gates), hide_index=True, width="stretch")
         st.subheader("Critic iterations")
         st.dataframe([{"Iteration": c.get("iteration"), "Failed gates": ", ".join(c.get("failed", [])) or "-",
                        "Changes": "; ".join(c.get("changes", [])) or "-", "Summary": c.get("summary", "")}

@@ -70,6 +70,27 @@ def test_the_gate_reuses_the_mtow_tolerance() -> None:
 def test_no_kit_design_reports_model_estimate() -> None:
     gate = agreement_gate(nokit_sizing(mtow=10.0), cad(as_built=11.0))
     assert gate.passed and "structure: model estimate" in gate.detail
+    # review M3: not gated is its own status, not a pass (`passed` stays True so convergence is unaffected)
+    assert not gate.gated and critic.gates_as_dicts([gate])[0]["status"] == "not gated"
+
+
+def test_gate_statuses_are_pass_fail_and_not_gated() -> None:
+    gates = [agreement_gate(kit_sizing(10.0), cad(10.0)), agreement_gate(kit_sizing(10.0), cad(10.4)),
+             agreement_gate(nokit_sizing(10.0), cad(11.0))]
+    assert [g["status"] for g in critic.gates_as_dicts(gates)] == ["pass", "fail", "not gated"]
+
+
+def test_the_report_and_ui_gate_rows_show_the_status(tmp_path: Path) -> None:
+    from src.ui import presenters
+
+    dicts = critic.gates_as_dicts([agreement_gate(nokit_sizing(10.0), cad(11.0))])
+    assert presenters.gate_rows(dicts) == [{"Gate": "as_built_agreement", "Status": "not gated",
+                                            "Detail": dicts[0]["detail"]}]
+    # a gate dict saved before the status existed reads its status from `passed`
+    assert presenters.gate_rows([{"name": "reserve", "passed": False, "detail": "d"}])[0]["Status"] == "fail"
+    inputs = report.ReportInputs(run_id="r1", out_dir=tmp_path, requirements=G1_ELECTRIC_FW, sizing=None, bom=None,
+                                 aero=None, cad=None, fcs=None, converged=True, iterations=0, final_gates=dicts)
+    assert "| as_built_agreement | not gated |" in render_report(inputs)
 
 
 def test_a_record_sized_before_the_closure_is_a_model_estimate() -> None:
@@ -84,6 +105,7 @@ def test_a_cycle_resolved_kit_outside_tolerance_is_a_warning_not_a_failure() -> 
     assert gate.passed
     assert "sized and built disagree by -3.1 %" in gate.detail and "cycle" in gate.detail and "K-57" in gate.detail
     assert "WARNING" in gate.detail and "K-64" in gate.detail
+    assert gate.detail.count("-3.1 %") == 1  # review M2: the gap is quoted once
 
 
 def test_only_the_cycle_resolved_disagreement_is_a_design_warning() -> None:
@@ -95,6 +117,22 @@ def test_only_the_cycle_resolved_disagreement_is_a_design_warning() -> None:
     assert not any("disagree" in w for w in plain)
     nokit = pipeline.design_warnings(nokit_sizing(10.0), None, cad(as_built=10.6))
     assert not any("disagree" in w for w in nokit)
+
+
+def test_the_generic_total_band_line_is_for_designs_without_a_kit_only() -> None:
+    # review I2: a kit-built design's agreement is the gate's (gear excluded, K-66); the old total-vs-total line could
+    # repeat a K-64 warning with other figures or contradict a passing gate
+    from src import pipeline
+
+    def band(warnings: tuple[str, ...]) -> list[str]:
+        return [w for w in warnings if "convergence band" in w]
+
+    cycle = pipeline.design_warnings(_sizing(4.278, CYCLE_RESOLVED_KIT_SOURCE), None, cad(as_built=4.144))
+    assert band(cycle) == [] and len([w for w in cycle if "disagree" in w]) == 1
+    passing = pipeline.design_warnings(_geared(10.0, 0.5), None,
+                                       cad(as_built=10.35, as_built_ledger={"landing_gear": 0.9, "wing": 1.0}))
+    assert band(passing) == [] and not any("disagree" in w for w in passing)
+    assert len(band(pipeline.design_warnings(nokit_sizing(10.0), None, cad(as_built=10.6)))) == 1
 
 
 def test_a_cycle_resolved_kit_inside_tolerance_passes_and_still_says_so() -> None:
@@ -157,6 +195,17 @@ def test_the_as_built_section_gives_the_figures(tmp_path: Path) -> None:
     assert f"installed reserve {critic.installed_reserve(sizing, bom):.0%}" in section
     assert "structure: kit\n" in section
     assert "+20.672 kg to the Group 2 line (24.95 kg" in section and "+25.722 kg to the 30 kg line" in section
+
+
+def test_the_tail_gust_note_is_taken_from_its_basis() -> None:
+    # review M4: the note quotes the basis's own sentences, so it cannot drift from it
+    from src.tools.fabrication.load_case_basis import GUST_METHOD_BASIS
+
+    body = report.TAIL_GUST_SCOPE_NOTE.removeprefix("Tail gust: ")
+    assert body != report.TAIL_GUST_SCOPE_NOTE
+    for sentence in body.split(". "):
+        assert sentence.rstrip(".") in GUST_METHOD_BASIS
+    assert "Out of scope by ruling K6" in body and "does not carry" in body
 
 
 def test_the_section_states_the_unchecked_load_cases_and_tail_gust_scope(tmp_path: Path) -> None:
@@ -277,9 +326,37 @@ def test_the_gate_excludes_the_gear_from_both_sides() -> None:
     gate = agreement_gate(sized, built)
     assert gate.passed
     assert "-0.5 %" in gate.detail and "without the landing gear" in gate.detail
-    assert "sizing 0.500 kg, CAD 0.900 kg" in gate.detail and "10.000 kg vs as built 10.350 kg in total" in gate.detail
+    assert "sizing 0.500 kg, CAD 0.900 kg" in gate.detail and "10.000 kg vs built 10.350 kg in total" in gate.detail
 
 
 def test_without_a_cad_ledger_the_totals_are_compared_and_the_detail_says_so() -> None:
     gate = agreement_gate(_geared(10.0, 0.5), cad(as_built=10.35))
-    assert not gate.passed and "+3.5 %" in gate.detail and "gear not separable" in gate.detail
+    assert not gate.passed and "+3.5 %" in gate.detail and "gear not separable: no CAD ledger" in gate.detail
+
+
+def test_a_ledger_without_a_gear_key_counts_as_no_cad_gear() -> None:
+    # review I1/M1: a missing gear key is 0 on that side; the other side's gear is still subtracted
+    gate = agreement_gate(_geared(10.0, 0.5), cad(as_built=9.5, as_built_ledger={"wing": 1.0}))
+    assert gate.passed and "sizing 0.500 kg, CAD 0.000 kg" in gate.detail and "no CAD ledger" not in gate.detail
+
+
+def _gearless(case: str, sized: float) -> SizingOutput:
+    """The reference's own (gearless, hand-launched) sizing, labelled as its closure labels it, at its closed MTOW."""
+    from src.tools.sizing.mission_solver import size_aircraft
+    from tests.reference_designs import CASES
+
+    sizing = size_aircraft(CASES[case])
+    assert sizing.gear_kind == "none" and sizing.empty_mass_breakdown.get("landing_gear", 0.0) == 0.0
+    source = KIT_SOURCE if case == "g1_hand" else CYCLE_RESOLVED_KIT_SOURCE
+    return sizing.model_copy(update={"mtow_kg": sized, "structure_source": source})
+
+
+@pytest.mark.parametrize("case, sized, built, passed, gap", [
+    ("g1_hand", 7.001, 7.001, True, "+0.0 %"),       # Task 16 Docker: kit, no gear on either side
+    ("g1_epp_hand", 3.563, 4.072, True, "+14.3 %"),  # Task 16 Docker: cycle-resolved, the K-64 warning
+])
+def test_hand_launched_kits_with_a_gearless_ledger_say_no_gear(case: str, sized: float, built: float, passed: bool,
+                                                               gap: str) -> None:
+    gate = agreement_gate(_gearless(case, sized), cad(as_built=built, as_built_ledger={"wing": 0.5, "fuselage": 0.4}))
+    assert gate.passed is passed and gap in gate.detail
+    assert "no landing gear on either side" in gate.detail and "not separable" not in gate.detail

@@ -18,7 +18,7 @@ from src.tools.database.matcher import MTOW_TOLERANCE, check_mtow_convergence
 AGREEMENT_TOLERANCE: Final[float] = MTOW_TOLERANCE
 KIT_BUILT_SOURCES: Final[frozenset[str]] = frozenset({KIT_SOURCE, CYCLE_RESOLVED_KIT_SOURCE})
 PERCENT: Final[float] = 100.0
-CYCLE_WARNING_PREFIX: Final[str] = "WARNING (K-64: cycle-resolved, does not block convergence)"
+CYCLE_WARNING_PREFIX: Final[str] = "WARNING (K-64, not blocking)"
 
 
 @dataclass(frozen=True)
@@ -42,35 +42,38 @@ class Agreement:
 
 
 def as_built_agreement(sizing: SizingOutput, cad: CADArtifacts) -> Agreement:
-    """The agreement of `sizing` and `cad` (module docstring)."""
+    """The agreement of `sizing` and `cad` (module docstring); the detail quotes the gap once (review M2)."""
     source = sizing.structure_source
     if source not in KIT_BUILT_SOURCES:
         return Agreement(False, True, False, f"structure: {MODEL_ESTIMATE} (not gated: no kit)")
     sized, built, basis = _compared(sizing, cad)
     within: bool = check_mtow_convergence(sized, built, AGREEMENT_TOLERANCE)
     gap: float = (built / sized - 1.0) * PERCENT
-    figures: str = f"{basis} ({gap:+.1f} %; tolerance ±{AGREEMENT_TOLERANCE * PERCENT:g} %)"
+    tolerance: str = f"tolerance ±{AGREEMENT_TOLERANCE * PERCENT:g} %"
     cycle: bool = source == CYCLE_RESOLVED_KIT_SOURCE
-    if cycle:
-        lead: str = ("cycle-resolved kit (K-57)" if within else
-                     f"{CYCLE_WARNING_PREFIX}: sized and built disagree by {gap:+.1f} % — kit cycle (cycle-resolved, "
-                     "K-57: no kit state is self-consistent; the sizing breakdown is the model's)")
-        figures = f"{lead}: {figures}"
+    if cycle and not within:
+        figures = (f"{CYCLE_WARNING_PREFIX}: sized and built disagree by {gap:+.1f} % — kit cycle (K-57); {basis}; "
+                   f"{tolerance}")
+    else:
+        figures = f"{basis}: {gap:+.1f} % ({tolerance})"
     return Agreement(True, within, cycle, f"structure: {source}; {figures}{_shell_note(cad)}")
 
 
 def _compared(sizing: SizingOutput, cad: CADArtifacts) -> tuple[float, float, str]:
     """(sized, as built, the figures' text) without the landing gear on both sides (K-66): the CAD's residual gear is
-    `gear_mass_kg` at its own packed leg height, not sizing's own gear item (K7), so it would not cancel. Without a
-    CAD ledger (the shell model, older records) the CAD's gear is not separable and the totals are compared."""
-    totals: str = f"sized {sizing.mtow_kg:.3f} kg vs as built {cad.as_built_mass_kg:.3f} kg"
-    cad_gear: Optional[float] = (cad.as_built_ledger or {}).get(GEAR_KEY)
-    if cad_gear is None:
+    `gear_mass_kg` at its own packed leg height, not sizing's own gear item (K7), so it would not cancel. A missing gear
+    key is 0 on that side (a gearless design's ledger has none, review I1/M1). Without a CAD ledger (the shell model,
+    older records) the CAD's gear is not separable and the totals are compared."""
+    totals: str = f"sized {sizing.mtow_kg:.3f} kg vs built {cad.as_built_mass_kg:.3f} kg"
+    if cad.as_built_ledger is None:
         return sizing.mtow_kg, cad.as_built_mass_kg, f"{totals} (gear not separable: no CAD ledger)"
     sizing_gear: float = sizing.empty_mass_breakdown.get(GEAR_KEY, 0.0)
+    cad_gear: float = cad.as_built_ledger.get(GEAR_KEY, 0.0)
+    if sizing_gear == 0.0 and cad_gear == 0.0:
+        return sizing.mtow_kg, cad.as_built_mass_kg, f"{totals} (no landing gear on either side)"
     sized, built = sizing.mtow_kg - sizing_gear, cad.as_built_mass_kg - cad_gear
-    return sized, built, (f"{totals} in total; without the landing gear (K-66: sizing {sizing_gear:.3f} kg, CAD "
-                          f"{cad_gear:.3f} kg) {sized:.3f} vs {built:.3f} kg")
+    return sized, built, (f"{totals} in total, {sized:.3f} vs {built:.3f} kg without the landing gear (K-66: sizing "
+                          f"{sizing_gear:.3f} kg, CAD {cad_gear:.3f} kg)")
 
 
 def _shell_note(cad: CADArtifacts) -> str:

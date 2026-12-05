@@ -27,6 +27,7 @@ from src.tools.as_built.agreement import KIT_BUILT_SOURCES
 from src.tools.as_built.closure import CYCLE_SKIP_FLAG, margin_note
 from src.tools.fabrication.foam_assumptions import epp_estimates, hand_launch_estimates
 from src.tools.fabrication.kit import UNCHECKED_LOAD_CASES_NOTE
+from src.tools.fabrication.load_case_basis import GUST_METHOD_BASIS
 from src.tools.sizing.topology import hand_launch_limits, resolved_launch_method
 from src.ui import cost_presenters
 from src.ui import electrical_presenters as electrical
@@ -50,10 +51,12 @@ SECTION_SITL: Final[str] = "Flight control and SITL robustness check"
 SECTION_AS_BUILT: Final[str] = "As built: sized vs built"
 
 M_TO_MM: Final[float] = 1e3
-# Kit-fix spec 5.5: tail gust stated as out of scope with the reason (load_case_basis.GUST_METHOD_BASIS, ruling K6)
-TAIL_GUST_SCOPE_NOTE: Final[str] = (
-    "Tail gust: out of scope (ruling K6): the sourced gust load (14 CFR 23.425) needs the trim balancing load, the tail "
-    "lift-curve slope and the wing mass ratio, which the tail model does not carry.")
+# Kit-fix spec 5.5: tail gust stated as out of scope, with the reason. Quoted from its basis (ruling K6,
+# load_case_basis.GUST_METHOD_BASIS) so the two cannot drift (review M4): the scope sentence and the "Not added now
+# because ..." sentence.
+GUST_BASIS_SENTENCES: Final[tuple[str, ...]] = tuple(GUST_METHOD_BASIS.split(". "))
+TAIL_GUST_SCOPE_NOTE: Final[str] = "Tail gust: " + ". ".join(
+    [GUST_BASIS_SENTENCES[0], next(s for s in GUST_BASIS_SENTENCES if s.startswith("Not added now because"))]) + "."
 # Kit-fix spec 5.5: "Fatigue/vibration of ply bearing at the lift-boom joints is not modelled; the report says so."
 FATIGUE_NOT_MODELLED_NOTE: Final[str] = (
     "Fatigue and vibration of the ply bearing at the lift-boom joints are not modelled.")
@@ -406,7 +409,7 @@ def _sections(inputs: ReportInputs) -> list[str]:
     s += ["## Operational requirements\n", pairs(requirement_rows(inputs.requirements))]
     s += ["### Assumptions\n", "\n".join(f"- {inline(a)}" for a in inputs.assumptions) or "_none_", "\n"]
     s += design_assumptions_section(inputs.design_assumptions)
-    s += ["## Design compliance (critic gates)\n", table(list(inputs.final_gates))]
+    s += ["## Design compliance (critic gates)\n", table(presenters.gate_rows(inputs.final_gates))]
     s += ["### Critic iterations\n", table([{"Iteration": c["iteration"], "Failed gates": ", ".join(c["failed"]) or "-",
                                              "Changes": "; ".join(c["changes"]) or "-"} for c in inputs.critic_log])]
     if inputs.sizing:

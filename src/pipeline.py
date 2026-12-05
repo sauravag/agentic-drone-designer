@@ -155,11 +155,12 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
     if aero is not None:
         notes.extend(_ld_notes(sizing, aero))
     if cad is not None:
-        agreement_warning = as_built_agreement(sizing, cad).warning
-        if agreement_warning:
-            notes.append(f"As-built agreement: {agreement_warning}")
+        agreement = as_built_agreement(sizing, cad)
+        if agreement.warning:
+            notes.append(f"As-built agreement: {agreement.warning}")
         growth: float = cad.as_built_mass_kg / sizing.mtow_kg - 1
-        if abs(growth) > MASS_CONVERGENCE_TOLERANCE:
+        # a kit-built design's agreement is the gate's (gear excluded, K-66; review I2): the totals line is for the rest
+        if not agreement.gated and abs(growth) > MASS_CONVERGENCE_TOLERANCE:
             notes.append(f"As-built mass {cad.as_built_mass_kg:.2f} kg is {growth:+.0%} vs sized MTOW "
                          f"{sizing.mtow_kg:.2f} kg (outside the ±3% convergence band; catalog parts or the "
                          f"enlarged pod differ from the sizing estimate).")
