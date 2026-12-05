@@ -169,11 +169,18 @@ def _tail_surfaces(spec: LayoutSpec, h_area: float, v_area: float, arm: float) -
     raise ValueError(f"no tail sizing rule for a {spec.tail!r} tail yet")
 
 
+# The tail surfaces sizing names (`_tail_surfaces`): the kit films and the as-built ledger key on these names.
+HTAIL_NAME: Final[str] = "htail"
+VTAIL_NAME: Final[str] = "vtail"
+VTAIL_PAIR_NAME: Final[str] = "vtail_pair"
+TAIL_SURFACE_NAMES: Final[tuple[str, ...]] = (HTAIL_NAME, VTAIL_NAME, VTAIL_PAIR_NAME)
+
+
 def _vtail_pair(h_area: float, v_area: float, arm: float) -> TailSurface:
     """One mirrored V-tail surface (two panels) of area S_h + S_v at dihedral atan(sqrt(S_v / S_h)), so its
     projected areas (S cos^2, S sin^2) are exactly S_h and S_v; span = sqrt(VTAIL_PAIR_ASPECT_RATIO x area)."""
     area: float = h_area + v_area
-    return TailSurface(name="vtail_pair", control="ruddervator", area_m2=area,
+    return TailSurface(name=VTAIL_PAIR_NAME, control="ruddervator", area_m2=area,
                        span_m=math.sqrt(VTAIL_PAIR_ASPECT_RATIO * area), taper_ratio=HTAIL_TAPER_RATIO,
                        dihedral_deg=math.degrees(math.atan(math.sqrt(v_area / h_area))), arm_m=arm,
                        is_symmetric=True)
@@ -182,9 +189,9 @@ def _vtail_pair(h_area: float, v_area: float, arm: float) -> TailSurface:
 def _conventional_tail(h_area: float, v_area: float, arm: float) -> tuple[TailSurface, TailSurface]:
     """H-tail plus a single fin; span = sqrt(AR * area), the planform the CAD layout draws."""
     return (
-        TailSurface(name="htail", control="elevator", area_m2=h_area, span_m=math.sqrt(HTAIL_ASPECT_RATIO * h_area),
+        TailSurface(name=HTAIL_NAME, control="elevator", area_m2=h_area, span_m=math.sqrt(HTAIL_ASPECT_RATIO * h_area),
                     taper_ratio=HTAIL_TAPER_RATIO, dihedral_deg=0.0, arm_m=arm, is_symmetric=True),
-        TailSurface(name="vtail", control="rudder", area_m2=v_area, span_m=math.sqrt(VTAIL_ASPECT_RATIO * v_area),
+        TailSurface(name=VTAIL_NAME, control="rudder", area_m2=v_area, span_m=math.sqrt(VTAIL_ASPECT_RATIO * v_area),
                     taper_ratio=VTAIL_TAPER_RATIO, dihedral_deg=90.0, arm_m=arm, is_symmetric=False),
     )
 

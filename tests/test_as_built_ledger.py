@@ -11,8 +11,8 @@ from src.tools.fabrication.kit_mass import kit_mass_items, kit_mass_kg
 from src.tools.sizing.built_mass import BUILT_KEYS, BuiltMass
 from src.tools.sizing.mass_model import FUSELAGE_FINENESS, SYSTEMS_FRACTION_BASIS
 from src.tools.sizing.mission_solver import size_aircraft
+from tests.cad_helpers import build_matched_kit
 from tests.reference_designs import G1_ELECTRIC_FW, saved_kit_design
-from tests.test_dbox_ladder import build_matched_kit
 
 S = DEFAULT_FABRICATION
 POD_SCALE = 1.3
@@ -110,7 +110,7 @@ def test_parts_carried_by_a_surface_or_boom_go_with_it(kind, family, label, key)
 @pytest.mark.parametrize("kind, family, label", [
     ("part", "doubler", "ZZ-1"), ("part", "clamp", "ZZ-1"), ("part", "unknown", "WR-01"),
     ("tube", "unknown", "SP-R1"), ("linear", "le", "LE-ZZ"), ("linear", "unknown", "ST-1"),
-    ("cover", "film", "wing_film"), ("cover", "unknown", "x"), ("foam", "panel", "FP-ZZ1"), ("foam", "unknown", "x"),
+    ("cover", "film", "wing_film"), ("cover", "film", "film_canard"), ("cover", "film", "film_wing2"), ("cover", "unknown", "x"), ("foam", "panel", "FP-ZZ1"), ("foam", "unknown", "x"),
     ("unknown", "x", "x"),
 ])
 def test_anything_off_the_table_fails(kind, family, label):
@@ -172,8 +172,8 @@ def test_same_pod_same_masses_reproduces_the_model_design(g1_base):
     unchanged when nothing moves)."""
     structure = {k: v for k, v in g1_base.empty_mass_breakdown.items() if k in BUILT_KEYS}
     built = size_aircraft(G1_ELECTRIC_FW, built=built_like(g1_base, **structure))
-    assert built.mtow_kg == pytest.approx(g1_base.mtow_kg, rel=1e-3)
-    assert built.cd0 == pytest.approx(g1_base.cd0, rel=1e-3)
+    assert built.mtow_kg == pytest.approx(g1_base.mtow_kg, rel=1e-9)
+    assert built.cd0 == pytest.approx(g1_base.cd0, rel=1e-9)
 
 
 def test_legacy_sizing_has_no_built_mass():

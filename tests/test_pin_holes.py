@@ -24,8 +24,7 @@ from src.tools.fabrication import wing_parts
 from src.tools.fabrication.rib_outline import Hole, circle_face, rect_face
 from src.tools.fabrication.tubes import MIN_WEB_M, KitUnavailable, PinPlan, pin_for_load
 from src.tools.fabrication.bolt_stock import M3, M4, BoltPlan
-from tests.cad_helpers import hole_centre
-from tests.test_dbox_ladder import build_matched_kit
+from tests.cad_helpers import build_matched_kit, hole_centre
 
 SETTINGS = DEFAULT_FABRICATION
 PIN_ALLOW = SETTINGS.ply_bearing_allow_pa / SETTINGS.safety_factor

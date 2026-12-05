@@ -6,15 +6,11 @@ from typing import Callable, Optional
 import pytest
 
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
-from src.tools.aero_cad import components
-from src.tools.aero_cad.airfoil_geometry import load_airfoil
-from src.tools.fabrication.build_kit import build_kit
-from src.tools.fabrication.kit import Kit
 from src.tools.fabrication.kit_export import build_sheet_text, export_kit
 from src.tools.fabrication.kit_mass import areal_density_kg_m2
 from src.tools.fabrication.tubes import KitUnavailable, SparPlan
 from src.tools.fabrication.wing_stiffness import WingStiffness, stiffen_spar
-from tests.cad_helpers import fitted_layout, real_components
+from tests.cad_helpers import build_matched_kit
 
 SPAR = SparPlan(segments=(), socket=None, joint_y_m=0.1, insertion_m=0.1, centre_moment_nm=0.0, pin=None)
 STIFF_DEFLECTION_M = 0.04
@@ -38,14 +34,6 @@ def passes_from(threshold_m: float, calls: Optional[list[Optional[float]]] = Non
             calls.append(dbox_thickness_m)
         return _report(dbox_thickness_m is not None and dbox_thickness_m >= threshold_m, dbox_thickness_m)
     return check
-
-
-def build_matched_kit(designs: dict, case: str) -> Kit:
-    """The kit of a matched-propulsion reference design (as `test_matched_reference_designs_build_no_kit...`)."""
-    sizing, bom = designs[case]
-    layout = fitted_layout(sizing, bom, with_propeller=sizing.airframe_layout != "pod_boom_tractor")
-    placed = (*real_components(designs, case, layout), *components.vtol_motors(bom, layout))
-    return build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, DEFAULT_FABRICATION)
 
 
 # ------------------------------------------------------------------------------------------ settings ---

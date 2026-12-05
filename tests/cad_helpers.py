@@ -7,12 +7,14 @@ from typing import Any, Iterable, Optional
 import build123d as bd
 
 from src.schemas.components import SelectedBOM
-from src.schemas.fabrication import FabricationSettings
+from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.state import AeroStabilityOutput, SizingOutput
 from src.tools.aero_cad import components
+from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
-from src.tools.fabrication.kit import KitPart, TubePart
+from src.tools.fabrication.build_kit import build_kit
+from src.tools.fabrication.kit import Kit, KitPart, TubePart
 from src.tools.fabrication.fuselage_parts import socket_axis_m
 from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
 from src.tools.fabrication.tubes import PIN_CHORD_FRACTION  # the pin's aftmost station: clear of any chosen one
@@ -144,3 +146,12 @@ def epp_case(catalog: Path, layout_name: str, settings: FabricationSettings, **o
                                                               settings))
     except KitUnavailable as exc:
         return EppCase(sizing, bom, layout, placed, None, str(exc))
+
+
+def build_matched_kit(designs: dict, case: str) -> Kit:
+    """The kit of a matched-propulsion reference design at the default test station (the tests' shared kit builder;
+    moved here from test_dbox_ladder, Task 13 review M5)."""
+    sizing, bom = designs[case]
+    layout = fitted_layout(sizing, bom, with_propeller=sizing.airframe_layout != "pod_boom_tractor")
+    placed = (*real_components(designs, case, layout), *components.vtol_motors(bom, layout))
+    return build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, DEFAULT_FABRICATION)

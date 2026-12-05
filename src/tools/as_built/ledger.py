@@ -12,7 +12,8 @@ The table (by kind, then part family / tube role / stock, cover or foam kind, th
 - tubes: spar, socket, pin and the overwrap -> wing; tail_spar -> tail; tail_boom -> tail_boom; lift_boom ->
   lift_booms.
 - linear stock: stringer -> fuselage; le and te -> wing or tail by the panel in the label (`LE-WR`, `TE-HL`).
-- covers: dbox -> wing; film -> wing (`film_wing`) or tail (any other `film_<tail surface>`); fuselage -> fuselage.
+- covers: dbox -> wing; film -> wing (`film_wing`) or tail (`film_<name>` for the tail surfaces sizing names,
+  `mass_model.TAIL_SURFACE_NAMES`: htail, vtail, vtail_pair; any other film raises); fuselage -> fuselage.
 - foam: panel and control_surface -> wing or tail by the panel in the label (`FP-WR1`, `FC-VL1`); nose_block and
   belly_pad -> foam_blocks.
 - glue -> glue_hardware (K9: adhesive only, `FABRICATION_GLUE_DESCRIPTION`); gear -> landing_gear; wiring -> wiring.
@@ -31,6 +32,7 @@ from src.tools.fabrication.pin_station import PLATE_LABEL_PREFIX
 from src.tools.fabrication.wing_parts import TAIL_LABEL_PREFIXES, TAIL_MOUNT_LABEL, WING_LABEL_PREFIXES
 from src.tools.fabrication.wing_retention import NUT_PLATE_LABELS
 from src.tools.sizing.built_mass import BUILT_KEYS
+from src.tools.sizing.mass_model import TAIL_SURFACE_NAMES
 
 LedgerKind = Literal["part", "tube", "linear", "cover", "foam", "overwrap", "glue", "gear", "wiring"]
 Resolver = Callable[[str, str], Optional[str]]
@@ -41,7 +43,7 @@ LIFT_CLAMP_LABEL_SET: Final[frozenset[str]] = frozenset(CLAMP_LABELS)
 TAIL_BOOM_FITTINGS: Final[frozenset[str]] = frozenset({BOOM_MOTOR_PLATE_LABEL, BOOM_MOTOR_CLAMP_LABEL})
 FUSELAGE_FAMILIES: Final[frozenset[str]] = frozenset({"former", "crutch", "bulkhead"})
 WING_FILM_LABEL: Final[str] = "film_wing"  # `build_kit`: "film_wing", then "film_<tail surface name>" per tail
-FILM_PREFIX: Final[str] = "film_"
+TAIL_FILM_LABELS: Final[frozenset[str]] = frozenset(f"film_{name}" for name in TAIL_SURFACE_NAMES)
 TUBE_KEYS: Final[dict[str, str]] = {"spar": "wing", "socket": "wing", "pin": "wing", "overwrap": "wing",
                                     "tail_spar": "tail", "tail_boom": "tail_boom", "lift_boom": "lift_booms"}
 STOCK_PREFIXES: Final[dict[str, str]] = {"le": "LE-", "te": "TE-"}
@@ -122,7 +124,7 @@ def _cover(kind: str, label: str) -> Optional[str]:
         return COVER_KEYS.get(kind)
     if label == WING_FILM_LABEL:
         return "wing"
-    return "tail" if label.startswith(FILM_PREFIX) else None
+    return "tail" if label in TAIL_FILM_LABELS else None
 
 
 def _foam(kind: str, label: str) -> Optional[str]:
