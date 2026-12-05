@@ -25,10 +25,11 @@ from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import DesignState
 from src.tools.cost.estimate import NO_CAD_REASON
 from src.tools.cost.snapshot import price_run
-from src.tools.database.matcher import select_bom
+from src.tools.as_built.closure import size_as_built
+from src.tools.database.matcher import ComponentNotFoundError, select_bom
 from src.tools.database.seed_data import DEFAULT_DB_PATH
 from src.tools.propulsion.match_types import PropulsionMatchError
-from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from src.tools.sizing.mission_solver import component_needs
 from src.viewer.build import viewer_warning
 
 logger = logging.getLogger(__name__)
@@ -104,17 +105,24 @@ def _assumptions(state: DesignState) -> DesignAssumptions:
     return state.get("design_assumptions") or DEFAULT_ASSUMPTIONS
 
 
+def _sizing_stage(exc: Exception) -> str:
+    """The stage a sizing failure is reported at: the closure selects the BOM too, so a catalog refusal stays "cots"."""
+    if isinstance(exc, PropulsionMatchError):
+        return critic.PROPULSION_STAGE
+    return "cots" if isinstance(exc, ComponentNotFoundError) else "sizing"
+
+
 def run_sizing(state: DesignState, ctx: AgentContext) -> Update:
     (req,) = _require(state, "requirements")
     overrides: dict[str, float] = state.get("sizing_overrides") or {}
     _tool(ctx, f"run_sizing (iteration {state.get('iteration_count', 0)}, overrides {overrides or 'none'})")
     cleared: Update = {"selected_bom": None, "aero_stability": None, "cad_artifacts": None, "fcs_artifacts": None,
                        "stage_error": None, "sitl_error": None}
-    try:
-        sizing = size_aircraft(req, overrides, _assumptions(state))
+    try:  # sized closed on the as-built kit at the default wing station (kit-fix 5.2), as every entry point
+        sizing = size_as_built(req, overrides, _assumptions(state), state.get("fabrication") or DEFAULT_FABRICATION,
+                               ctx.db_path).sizing
     except pipeline.DESIGN_ERRORS as exc:
-        stage: str = critic.PROPULSION_STAGE if isinstance(exc, PropulsionMatchError) else "sizing"
-        return cleared | {"sizing_results": None, "stage_error": {"stage": stage, "message": str(exc)}}
+        return cleared | {"sizing_results": None, "stage_error": {"stage": _sizing_stage(exc), "message": str(exc)}}
     _write(state, "sizing.json", sizing)
     return cleared | {"sizing_results": sizing}
 

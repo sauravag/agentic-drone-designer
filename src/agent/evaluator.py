@@ -18,10 +18,10 @@ from src.pipeline import DESIGN_ERRORS
 from src.schemas.assumptions import SERIES_HYBRID, DesignAssumptions
 from src.schemas.changes import ChangeSet
 from src.schemas.components import SelectedBOM
+from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import SizingOutput
-from src.tools.database.matcher import select_bom
-from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from src.tools.as_built.closure import ClosedDesign, size_as_built
 
 FACT_DECIMALS: Final[int] = 2  # solver masses (kg) in LLM facts and on screen
 PERCENT: Final[float] = 100.0
@@ -95,9 +95,10 @@ def evaluate(req: OperationalRequirements, assumptions: DesignAssumptions, knobs
              db_path: Path) -> Evaluation:
     """Size and match `req`; `closes` only if every sizing gate passes. Never raises for design errors."""
     floored = assumptions.with_reserve_floor(RESERVE_MIN)
-    try:
-        sizing: SizingOutput = size_aircraft(req, dict(knobs), floored)
-        bom: SelectedBOM = select_bom(db_path, component_needs(sizing, req), floored)
+    try:  # closed on the as-built kit (kit-fix 5.2), cached, so the explorer's repeats cost nothing
+        closed: ClosedDesign = size_as_built(req, knobs, floored, DEFAULT_FABRICATION, db_path)
+        sizing: SizingOutput = closed.sizing
+        bom: SelectedBOM = closed.bom
     except DESIGN_ERRORS as exc:
         return _failure(str(exc))
     failed = [gate.detail for gate in evaluate_sizing_gates(req, sizing, bom) if not gate.passed]

@@ -23,18 +23,19 @@ from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.requirements import CUSTOM_PAYLOAD, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, SizingOutput
 from src.tools.aero_cad.cad_packer import CADPackingError
+from src.tools.as_built.closure import ClosedDesign, size_as_built
 from src.tools.cost.snapshot import price_run
 from src.tools.fabrication.kit import FOLDING_PROP_NOTE
 from src.tools.sizing import layouts
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, AeroAnalysisError, ld_deviations
-from src.tools.database.matcher import ComponentNotFoundError, select_bom
+from src.tools.database.matcher import ComponentNotFoundError
 from src.tools.electrical.placement import IncompleteAvionicsError
 from src.tools.database.seed_data import CATALOG_VERSION, DEFAULT_DB_PATH, catalog_version, seed_database
 from src.tools.flight_control.flight_model import FlightModelError
 from src.tools.flight_control.param_generator import ParamGenerationError
 from src.tools.flight_control.runtime import (MAX_OVERSHOOT, MAX_SETTLING_S, MAX_TRANSITION_ALT_LOSS_M,
                                               SitlValidationError, sitl_available)
-from src.tools.sizing.mission_solver import SizingDivergenceError, component_needs, size_aircraft
+from src.tools.sizing.mission_solver import SizingDivergenceError
 from src.tools.sizing.topology import GroupClassificationError
 from src.viewer.build import viewer_warning
 
@@ -231,11 +232,12 @@ def _execute(req: OperationalRequirements, run_id: str, out_dir: Path, db_path: 
     _write_json(out_dir / "requirements.json", req)
     _write_json(out_dir / "fabrication.json", settings)
     progress("Sizing the aircraft (time-stepped mission simulation + MTOW convergence)")
-    sizing: SizingOutput = size_aircraft(req, None, assumptions)
-    _write_json(out_dir / "sizing.json", sizing)
-    progress("Selecting COTS components from the catalog")
+    progress("Selecting COTS components from the catalog and closing the mass on the as-built kit")
     ensure_catalog(db_path)
-    bom: SelectedBOM = select_bom(db_path, component_needs(sizing, req), assumptions)
+    closed: ClosedDesign = size_as_built(req, None, assumptions, settings, db_path)
+    sizing: SizingOutput = closed.sizing
+    _write_json(out_dir / "sizing.json", sizing)
+    bom: SelectedBOM = closed.bom
     _write_json(out_dir / "bom.json", bom)
     aero, cad = run_aero_cad(sizing, bom, req, out_dir, progress, settings) if stages["aero_cad"] else (None, None)
     fcs: Optional[FCSArtifacts] = None

@@ -396,7 +396,7 @@ def test_tool_failure_goes_to_the_critic_and_then_the_report(tmp_path: Path, db:
     def diverge(*args: Any, **kwargs: Any) -> Any:
         raise SizingDivergenceError("mass spiral")
 
-    monkeypatch.setattr("src.agent.nodes.size_aircraft", diverge)
+    monkeypatch.setattr("src.agent.nodes.size_as_built", diverge)  # Task 14: run_sizing sizes through the closure
     state = run_agent(_ctx(tmp_path, db, ScriptedLLM()), SRS_PROMPT)
     assert not state["converged"] and state["critic_log"][0]["failed"] == ["pipeline"]
     assert "sizing failed: mass spiral" in Path(state["final_report_path"]).read_text()

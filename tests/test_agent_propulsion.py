@@ -10,6 +10,7 @@ from src import pipeline
 from src.agent import critic, nodes, report
 from src.agent.agent_schemas import Adjustment
 from src.schemas.assumptions import DesignAssumptions
+from src.tools.as_built import closure
 from tests.agent_fakes import agent_context, seeded_catalog
 from tests.reference_designs import G1_ELECTRIC_FW
 from tests.test_flight_control import load_design
@@ -100,7 +101,7 @@ def test_critic_names_propulsion_constraint(monkeypatch: pytest.MonkeyPatch, tmp
     def refuse(*args: object, **kwargs: object) -> None:
         raise PropulsionMatchError(message)
 
-    monkeypatch.setattr(nodes, "size_aircraft", refuse)
+    monkeypatch.setattr(nodes, "size_as_built", refuse)  # Task 14: run_sizing sizes through the closure
     state = {"requirements": G1_ELECTRIC_FW, "out_dir": str(tmp_path)}
     update = nodes.run_sizing(state, _ctx(tmp_path, db, None))  # type: ignore[arg-type]
     gates = nodes._gates(update)  # type: ignore[arg-type]
@@ -120,12 +121,13 @@ class _SitlReached(Exception):
 def test_run_design_threads_custom_assumptions(tmp_path: Path, db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     custom = DesignAssumptions(liion_max_c_rate=6.0)
     seen: dict[str, DesignAssumptions] = {}
-    real_size, real_bom = pipeline.size_aircraft, pipeline.select_bom
+    real_size, real_bom = closure.size_aircraft, closure.select_bom  # Task 14: the pipeline sizes via the closure
     _, _, _, saved_aero, saved_cad = load_design("g1")
 
-    def size_spy(req: Any, overrides: Any = None, assumptions: DesignAssumptions = DesignAssumptions()) -> Any:
+    def size_spy(req: Any, overrides: Any = None, assumptions: DesignAssumptions = DesignAssumptions(),
+                 built: Any = None) -> Any:
         seen["sizing"] = assumptions
-        return real_size(req, overrides, assumptions)
+        return real_size(req, overrides, assumptions, built)
 
     def bom_spy(db_path: Path, needs: Any, assumptions: DesignAssumptions = DesignAssumptions()) -> Any:
         seen["select_bom"] = assumptions
@@ -135,8 +137,8 @@ def test_run_design_threads_custom_assumptions(tmp_path: Path, db: Path, monkeyp
         seen["run_sitl"] = args[-1]
         raise _SitlReached
 
-    monkeypatch.setattr(pipeline, "size_aircraft", size_spy)
-    monkeypatch.setattr(pipeline, "select_bom", bom_spy)
+    monkeypatch.setattr(closure, "size_aircraft", size_spy)  # Task 14: the closure sizes and selects the BOM
+    monkeypatch.setattr(closure, "select_bom", bom_spy)
     monkeypatch.setattr(pipeline, "resolve_stages", lambda *_: {"aero_cad": True, "sitl": True})
     monkeypatch.setattr(pipeline, "run_aero_cad", lambda *_: (saved_aero, saved_cad))  # no OpenVSP on the host
     monkeypatch.setattr(pipeline, "run_sitl", sitl_spy)

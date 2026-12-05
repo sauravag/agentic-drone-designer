@@ -198,17 +198,20 @@ def _kit_gate_diameter_m(sizing: SizingOutput, bom: SelectedBOM, start_m: float,
 
 
 def kit_fuselage_diameter_m(sizing: SizingOutput, bom: SelectedBOM,
-                            settings: FabricationSettings = DEFAULT_FABRICATION) -> float:
+                            settings: FabricationSettings = DEFAULT_FABRICATION,
+                            anchor_m: Optional[float] = None) -> float:
     """Pod diameter floor: the COTS-fit diameter, widened for Group 1-2 designs to the smallest pod whose seated
     battery passes under the wing box (module docstring), then on to the smallest pod at which the kit itself builds
     around the fixed parts (every check the kit build runs: spar insertion, plate webs, payload crutch rails,
     overwrap..., ruling T4-1), within the same MAX_POD_GROWTH cap over the COTS-fit/sized pod. Unchanged for
     Group 3+; when no pod within the cap builds the kit, the smallest pod refused only by the check that still refuses
-    at the cap (the slider-fit pod when that check refuses from the start), and the kit refuses with that reason."""
+    at the cap (the slider-fit pod when that check refuses from the start), and the kit refuses with that reason.
+    `anchor_m` (the kit/mass closure's first-pass pod, kit-fix 5.2) replaces sizing's diameter in the start, so the
+    MAX_POD_GROWTH cap cannot ratchet up across the closure's passes."""
     base = components.required_fuselage_diameter_m(sizing, bom)
     if sizing.dod_group > MAX_DOD_GROUP:
         return base
-    start = max(base, sizing.fuselage_diameter_m)
+    start = max(base, anchor_m or sizing.fuselage_diameter_m)
     fitted: float = _slider_fit_diameter_m(sizing, bom, base, start, settings)
     floor: float = max(fitted, start)
     gated: float = _kit_gate_diameter_m(sizing, bom, floor, start * MAX_POD_GROWTH, settings)

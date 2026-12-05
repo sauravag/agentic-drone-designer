@@ -102,6 +102,7 @@ INITIAL_AIRFOIL: Final[tuple[str, float]] = ("sd7037", 2e5)
 VTOL_ROTOR_COUNT: Final[int] = 4
 SEED_FIXED_MASS_FACTOR: Final[float] = 4.0  # fixed mass is about a quarter of MTOW at the first guess
 SEED_OFFSET_KG: Final[float] = 1.0
+EPP_STRUCTURE_KEYS: Final[tuple[str, ...]] = ("wing", "tail", "foam_blocks")  # `mass_model._epp_structure_mass`
 
 
 
@@ -255,6 +256,15 @@ def _epp_foam(design: _Design, mtow: float, aero: AeroState) -> Optional[EppFoam
         is_pusher=layout_spec(design.req.airframe_layout).propeller != TRACTOR_PROPELLER)
 
 
+def _model_epp_foam(design: _Design, mtow: float, aero: AeroState) -> Optional[EppFoam]:
+    """The EPP inputs of the model breakdown, or None when a built mass carries every EPP structure item (K-56: the
+    built kit's spar is then the truth; sizing's own spar selection, which could refuse a design whose kit built,
+    would only produce items the built ones replace)."""
+    if design.built is not None and all(key in design.built.items for key in EPP_STRUCTURE_KEYS):
+        return None
+    return _epp_foam(design, mtow, aero)
+
+
 def _epp_spar_failure(req: OperationalRequirements, mtow: float, exc: SparTubeError) -> SizingDivergenceError:
     """No stock spar works at the MTOW the search reached. For a hand launch above its mass limit, say that the
     design does not close within the limit (the search only went past it looking for a root)."""
@@ -317,7 +327,7 @@ def _evaluate(mtow: float, design: _Design) -> _Evaluation:
     try:  # wiring gauged leniently here: only the settled set is checked strictly (T3-7, `_check_settled`)
         breakdown: dict[str, float] = empty_mass_breakdown(
             mtow, aero.geom, design.airframe, loads, design.avionics.mass_kg, booms, gear,
-            _epp_foam(design, mtow, aero), wiring_kg=_wiring_kg(design, wiring, strict=False))
+            _model_epp_foam(design, mtow, aero), wiring_kg=_wiring_kg(design, wiring, strict=False))
         breakdown = _with_built(breakdown, design.built)
     except SparTubeError as exc:  # no stock tube gives a passing foam-wing spar: the design cannot be built
         raise _epp_spar_failure(req, mtow, exc) from exc
