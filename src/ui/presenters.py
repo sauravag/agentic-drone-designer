@@ -272,7 +272,6 @@ def propulsion_match_rows(match: PropulsionMatch) -> list[dict[str, Any]]:
 
 
 KIT_LOAD_CASES_LABEL: Final[str] = "Kit load cases"  # ruling K-54: shown on every run that built a kit
-KIT_LOAD_CASES_TEXT: Final[str] = UNCHECKED_KIT_LOAD_CASES_TEXT
 LEGACY_ALLOWANCE_TEXT: Final[str] = "in the avionics allowance (record sized before named avionics)"
 
 
@@ -327,7 +326,8 @@ def cad_rows(cad: CADArtifacts, settings: Optional[FabricationSettings] = None) 
         ("CG", f"{cad.x_cg_m:.3f} m aft of nose"),
         ("Interferences", str(cad.collision_count)),
         ("As-built mass", f"{cad.as_built_mass_kg:.2f} kg"),
-        *([("Laser kit", kit.removeprefix("Laser kit: ")), (KIT_LOAD_CASES_LABEL, KIT_LOAD_CASES_TEXT)] if kit else []),
+        *([("Laser kit", kit.removeprefix("Laser kit: ")), (KIT_LOAD_CASES_LABEL, UNCHECKED_KIT_LOAD_CASES_TEXT)]
+          if kit else []),
         ("Ixx / Iyy / Izz", f"{cad.ixx_kgm2:.3g} / {cad.iyy_kgm2:.3g} / {cad.izz_kgm2:.3g} kg·m²"),
         ("Ixz", f"{cad.ixz_kgm2:.3g} kg·m²"),
     ]

@@ -99,8 +99,9 @@ def notched_profile(airfoil: AirfoilShape, chord_m: float, settings: Fabrication
     outline = inset_airfoil_face(airfoil, chord_m, inset_m, inset_end_x_m) if inset_m > 0.0 \
         else airfoil_face(airfoil, chord_m)
     cut = largest_face(outline.cut(le_notch, te_cut))
-    # K-32 / K-34: the notch can meet the airfoil (or an inset nose) a hair from its corner and leave an edge shorter
-    # than the kerf, so every outline, plain or inset, is cleaned after the cuts.
+    # K-32 / K-34: the notch can meet the airfoil (or an inset nose) a hair from its corner and leave an outline edge
+    # shorter than MIN_OUTLINE_EDGE_M (0.3 mm, about 4x the 75 um kerf offset), so every outline, plain or inset, is
+    # cleaned after the cuts.
     return without_slivers(cut)
 
 

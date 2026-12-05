@@ -609,15 +609,17 @@ What Step 2 changed (commits `076c170..f88ea02`, then Task 12):
   net section, tear-out and bearing, on the finished drilled parts; nylon bolt shear on its thread root (K-40..K-48).
 - Task 8: pod scan characterised (K8 met, K-49), whole-piece bed split (K-50), R28 along the whole rail (K-51), the
   cap pod tried (K-52), tab-filled crutch slots (K-53).
-- **Tasks 9, 10 and 11 were skipped (user decision 2026-12-05, ruling K-54).** `KIT_MAX_MTOW_KG` stays at the Group
-  2 line (24.95 kg). Cruise-speed torsion, tail gust and landing loads (gear attachment, battery retention) are **not
+- **Tasks 9, 10 and 11 were skipped (user decision 2026-12-05, ruling K-54).** The kit cap stays at the Group 2 line:
+  `build_kit.MAX_DOD_GROUP` = 2, with the group boundary `topology.GROUP2_UPPER_KG` = 24.95 kg (a `KIT_MAX_MTOW_KG`
+  constant was Task 11's and does not exist). Cruise-speed torsion, tail gust and landing loads (gear attachment, battery retention) are **not
   checked**. Every build sheet says so in its Summary ("Load cases not checked: …"), and the design report's CAD
   table has a "Kit load cases: not checked: …" row on every run that built a kit. The sourced figures in
   `load_case_basis` (sink rate, strap rating, `landing_load_factor`, U_de) are left untouched for later use. The
   g2-class anti-rotation question (raised for Task 11) is moot while the cap is the Group 2 line.
 - Task 12:
   - **K-34:** plain (no D-box) ribs are cleaned after the LE-notch cut, as inset ribs were (K-32). An mh32 rib at
-    311.98 mm chord had a 2.5 µm outline edge; now no edge is under 0.3 mm. Test:
+    311.98 mm chord had a 2.5 µm outline edge. Now no edge is under `MIN_OUTLINE_EDGE_M`, 0.3 mm. That is an edge
+    threshold of about 4× the 75 µm kerf offset, so the offset cannot fold a sliver; it is not the kerf itself. Test:
     `test_fabrication_rib_outline::test_the_le_notch_leaves_no_sliver_on_a_plain_rib`.
   - The K-54 "not checked" lines (above). Tests: `test_build_sheet_summary_says_which_load_cases_are_not_checked`,
     `test_cad_rows_say_which_kit_load_cases_are_not_checked`.
@@ -725,10 +727,56 @@ Order: flight-control fixtures (Docker), then the goldens (host, then Docker), t
 | `golden/propulsion_matching/g1/kit.json` | yes | Task 7 (pin at 45 % on a 3 mm rod, M3 bolt at 37.5 %, the wing-box plates reshaped, wiring holes kept out of the pin and bolt rings), Task 8 K-51 (crutch nose rail slivers trimmed; the live g1 C-1 measures 585.1 mm, one piece), and K-34 (plain ribs cleaned after the notch cut) |
 | `golden/propulsion_matching/g1_kit/kit.json` | parts → `no_kit` | Task 7 K-45/K-47: the WM-R bolt hole has e/d 2.43 < 2.5 |
 | `flight_control/g1/cad.json` | yes | the same kit changes: kit 0.8755 → 0.8905 kg, as-built 4.1287 → 4.1437 kg, SM 0.1130 → 0.1102, inertias |
-| `flight_control/g1_vtail/cad.json` | yes | the same kit changes: kit 1.1252 → 1.0909 kg, as-built 4.9478 → 4.9137 kg, SM 0.0959 → 0.1001 |
-| `golden/propulsion_matching/g1/params.json`, `g1/jsbsim.json` | yes | built from the g1 fixture: the new mass, CG and inertia move the rate gains (e.g. PTCH_RATE_P 0.08592 → 0.08467) |
+| `flight_control/g1_vtail/cad.json` | yes | kit 1.1252 → 1.0909 kg, as-built 4.9478 → 4.9137 kg, SM 0.0959 → 0.1001 (see the g1_vtail note below) |
+| `golden/propulsion_matching/g1/params.json`, `g1/jsbsim.json` | yes | built from the g1 fixture: the new mass, CG and inertia (every moved value is listed below) |
 | `avionics_baseline.json` | float dust only | g3 values move at about 1e-11 relative (e.g. MTOW 298.14510819180 → 298.14510819521): last-digit platform/run noise, no sizing change |
 | all other goldens (g1 sizing/layout/vsp, g2 all, g3) | no | |
+
+**g1_vtail fixture: which task, and the 0.2 g gap.** The fixture was last written at K-38 (`ea03a60`). I regenerated
+it in Docker at each later commit:
+
+| Commit | Kit kg | As-built kg |
+|---|---|---|
+| `ea03a60` (K-38) | 1.125166 | 4.947753 (reproduces the old fixture exactly) |
+| `7ca7c5d` (after Task 7) | 1.091030 | 4.913826 |
+| `f88ea02` (after Task 8) | 1.090899 | 4.913691 |
+| `7c83017` (Task 12, K-34) | 1.090897 | 4.913690 |
+
+- **Task 7 makes the kit 34.1 g lighter** (pin and bolt stations, the reshaped wing-box plates). Task 8 removes
+  0.13 g, and K-34 removes 0.002 g.
+- The kit falls by 34.269 g and the as-built mass by 34.064 g, so the gap is 0.205 g. Nearly all of it (0.21 g)
+  arises at Task 7.
+- The fixture's routed wiring (0.2524 kg) and regulator masses are unchanged, and the component masses are fixed.
+  That leaves the residual landing-gear item, which the packer re-derives from the re-balanced aircraft, as the only
+  non-kit item that can move. The gap is therefore the gear item rising 0.2 g. This is deduced: `cad.json` stores no
+  item breakdown. On the host synthetic-OML pack the gear item also moves by a fraction of a gram across the same
+  commits.
+
+**g1 jsbsim: every value that moved** (old → new):
+- AERORP, EYEPOINT and CG x: 0.318962 → 0.319451 m.
+- Inertias:
+  - ixx 0.0847108 → 0.08475;
+  - iyy 0.172609 → 0.172764;
+  - izz 0.242062 → 0.242209;
+  - ixz 0.00869195 → 0.00863049 kg·m².
+- emptywt: 4.12867 → 4.1437 kg.
+- All three gear contacts: spring_coeff 674.808 → 677.264 N/m, damping_coeff 36.5692 → 36.7024 N/m/s.
+- LEFT_MAIN and RIGHT_MAIN x: 0.361499 → 0.361988 m.
+- Aero coefficients:
+  - Clr 0.148621 → 0.149163;
+  - Cm0 0.0355667 → 0.0349267;
+  - Cmalpha −0.656023 → −0.639821;
+  - Cnp −0.0743107 → −0.0745813;
+  - Cnda −0.0319693 → −0.0320857.
+
+  These moment coefficients are referenced to the CG, so they follow the CG shift.
+
+g1 params.json moves in five rate gains only, which follow the inertia:
+- PTCH_RATE_D 0.00429577 → 0.00423372;
+- PTCH_RATE_FF 0.343662 → 0.338698;
+- PTCH_RATE_I 0.409121 → 0.403212;
+- PTCH_RATE_P 0.0859154 → 0.0846744;
+- RLL_RATE_D 0.00384655 → 0.00384833.
 
 Tests:
 - `test_layout_golden`: the strict xfails on `g1-kit` and `g1_kit-kit` are removed.

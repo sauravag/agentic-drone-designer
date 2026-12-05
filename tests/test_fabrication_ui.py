@@ -298,9 +298,9 @@ def test_cad_rows_say_which_kit_load_cases_are_not_checked(tmp_path: Path) -> No
     kit = _kit(tmp_path, {"birch-ply-3-mm": 1})
     # Act
     rows = dict(presenters.cad_rows(_cad(kit, kit_mass_kg=0.5), DEFAULT_FABRICATION))
-    # Assert
-    assert rows[presenters.KIT_LOAD_CASES_LABEL] == presenters.KIT_LOAD_CASES_TEXT
-    assert "not checked" in presenters.KIT_LOAD_CASES_TEXT
+    # Assert: the row a built kit's report shows names every unchecked case; a run without a kit has no row
+    assert rows[presenters.KIT_LOAD_CASES_LABEL] == ("not checked: cruise-speed torsion, tail gust and landing loads "
+                                                     "(gear attachment, battery retention)")
     assert presenters.KIT_LOAD_CASES_LABEL not in dict(presenters.cad_rows(_cad(None)))
 
 
