@@ -13,7 +13,8 @@ Sizes 3 to 6 in are declared gaps until makers publish tables.
 
 - Rebase: `feat/kit-fix` has not merged into master. The branch is checked against master b401505, which is already an
   ancestor of HEAD, so no merge was needed. The kit-fix rebase happens at merge time: `CATALOG_VERSION` (18 here, 11 on
-  master) then takes the next free number, and the golden digest is recomputed from merged master in the rebase commit.
+  master, 13 on kit-fix) then takes a number of at least 19, above every version either branch seeded (FR-35), and the
+  golden digest is recomputed from merged master in the rebase commit.
 - Fixed-wing goldens: `git diff --quiet b401505 -- tests/data/golden/propulsion_matching tests/data/kit_designs`
   exits 0. `tests/test_fpv_isolation.py` and `tests/test_layout_golden.py` pass.
 - Host and Docker suites: see "Suite results" at the end.
@@ -28,7 +29,7 @@ Sizes 3 to 6 in are declared gaps until makers publish tables.
 |---|---|---|
 | prop size | 7 in | step-1 scope (FR-28, user decision) |
 | profile | scout | the request |
-| thrust-to-weight minimum | 3.0 | sourced scout default: https://oscarliang.com/motors/ (2026-12-04); FR-9 keeps 3.0 |
+| thrust-to-weight minimum | 3.0 | sourced scout default: https://oscarliang.com/motors/ (2026-12-04), the source's figure for slow aerial photography rigs (>3:1), applied as a floor of 3.0 (FR-9, FR-36) |
 | flight time required | 5.0 min | the controller's input (2026-12-05), not a user statement and not sourced; a real scout states its own |
 | weight cap | none | a scout has no cap (a scout with a cap is refused); freestyle at 7 in needs a user-stated cap |
 | take-off site | 0 m, ISA +0 C | default site |
@@ -46,7 +47,7 @@ this reference that wording overstates; the value is the controller's input (`FP
 | Thrust-to-weight | 6.004 (sagged pack) against minimum 3.0 |
 | Flight time | 6.187 min against 5.0 min required |
 | Hover | 141.5 W, throttle 0.390, 10.7 A on the sagged pack |
-| Full throttle | 27.4 A per motor; pack 115.8 A against 156.0 A continuous (120C) |
+| Full throttle | 27.4 A per motor; pack 115.8 A against 156.0 A continuous (120C); the site is sea-level ISA, so the I-1 two-air check is the same air |
 | Weight cap | none (scout) |
 
 ### Chosen parts (all retrieved 2026-12-04)
@@ -68,6 +69,29 @@ this reference that wording overstates; the value is the controller's input (`FP
 
 Pack choice: the 4S 1300 mAh set is the only kind that passes at 7 in (see "No 6S").
 
+Buy quantities (`FpvBOM.buy_quantities`, review M-11): 4 x motor and 4 x propeller (one per rotor; spares not counted),
+every other part x 1. The step-4 cost estimate must use these quantities.
+
+Final-review fix wave (2026-12-05): the fpv7_scout goldens were regenerated with `scripts/regenerate_fpv_golden.py`.
+No figure moved (MTOW, T/W, flight time, currents and parts are unchanged); only text changed: the T/W basis carries
+the source's reading (M-9), three notes were added or extended (the calibration applied (M-2), the T/W sag basis (M-7),
+and the two-air current check (I-1)), and `bom.json` gained the quantities note (M-11).
+
+### Current limits in two airs (user decision 2026-12-05, final review I-1)
+
+The motor max current, the ESC per-channel current and the pack limits (burst/continuous at full throttle, continuous in
+hover) are checked in the worst of the stated site air and sea-level ISA air, and both must pass. Thin air unloads the
+propeller, so a hot-and-high site is the best case for current. Hover, T/W and flight time stay at the stated site.
+
+Hot-and-high check, 7-in scout at 3000 m ISA+30 (`size_fpv`, stored calibration):
+
+| Requirement | Before the fix | After the fix |
+|---|---|---|
+| 5.0 min | sized: Hobbywing 2807 1300KV + HQProp 7X3.5X3V1S + CNHL MiniStar 1500mAh 6S 120C, 0.858 kg, T/W 8.28, 7.67 min, 173.0 A against 180 A at the site | refused: every 6S set fails pack C in sea-level air (220.8 A for the 1300KV + 7X3.5X3V1S drive); the 4S sets fly at most 4.88 min, short of 5.0 |
+| 4.0 min (fixture) | Hobbywing 2807 1500KV, T/W 5.20 | the sea-level part set (1300KV + 7X3.5X3V1S + 1300 mAh 4S): T/W 4.089, 4.884 min, hover 181.4 W, 115.8 A full-throttle pack current (sea-level air governs) |
+
+The 1500KV + 4S set is now refused at 157.1 A against 156.0 A in sea-level air, as at a sea-level site.
+
 ### Gate result per propeller (15 % held-out gate on maker thrust tables, FR-25)
 
 | Propeller | Result | Worst held-out miss (thrust / power / rpm) |
@@ -87,6 +111,10 @@ Pack choice: the 4S 1300 mAh set is the only kind that passes at 7 in (see "No 6
   applied to the 4-in-1 ESC. No maker publishes an efficiency curve.
 - The gate compares tables at ISA sea-level air, the air the maker tables state; a hot or high site is not gated.
 - Burst C (240C) is unused: no published duration, so the continuous 120C limit is the one applied.
+- T/W is full throttle on the pack sagged to 3.5 V per cell (the end-of-reserve floor shared with fixed-wing), not the
+  sag at the full-throttle draw; the pack limit rests on the maker's published C rating (M-7).
+- Current limits use the two airs the user decision names (the stated site and sea-level ISA); colder or denser air than
+  both (for example a sea-level field on a day colder than ISA, unless that day is the stated site) is not checked.
 - Frame fit: the stand-in is a 7-in-class frame for a 7-in prop; prop clearance is not checked.
 - Stand-in frame mass: phase 1 only. Both references are re-baselined in step 2 when the designed frame replaces the
   stand-in (§10.5).
@@ -105,7 +133,7 @@ Pack choice: the 4S 1300 mAh set is the only kind that passes at 7 in (see "No 6
 - Hover pack current and burst C rest on 2026-12-04 pack quotes; pack pages were not re-read (HTTP 429).
 - No test-bench data: calibration uses maker data only (user decision).
 
-`CATALOG_VERSION` used: 18. Renumbered at the kit-fix rebase (FR-7).
+`CATALOG_VERSION` used: 18. At the kit-fix merge it must be at least 19 (FR-35, final review I-2).
 
 ## User decisions
 
@@ -114,6 +142,8 @@ Pack choice: the 4S 1300 mAh set is the only kind that passes at 7 in (see "No 6
 2. 2026-12-05: FPV step 1 is "7-inch only for now", maker data only. Cost if wrong: no 3 to 6 in quad is sizeable.
 3. 2026-12-05: SKY04X PRO goggles listed at the maker's stated 267 g. Cost if wrong: ground-kit mass only, none in air mass.
 4. 2026-12-05 check: EMAX E3 1507 shows $23.99 USD, matching the CSV. Cost if wrong: price text only.
+5. 2026-12-05 (final review I-1): current limits are checked at the worst of the stated site and sea-level ISA standard
+   air; both must pass. Cost if wrong: hot-high designs are refused or sized more heavily than a site-only check needs.
 
 ## Pre-flight rulings (controller)
 
@@ -154,10 +184,10 @@ Pack choice: the 4S 1300 mAh set is the only kind that passes at 7 in (see "No 6
 - FR-19: TX ULTRA max-level draw is 12 V x 560 mA; unpublished draws stay unknown and are reported. Cost if wrong: hotel power slightly low.
 - FR-20: SKY04X PRO stays 267 g bare from the maker figure. Cost if wrong: ground-kit mass only.
 - FR-21: superseded by FR-22 (its premise was wrong). Cost if wrong: none.
-- FR-22: a per-table top tip-Mach ceiling only for tables that fail at the polar top; fixed-wing tables stay byte-identical. Cost if wrong: that prop's table covers a smaller rpm range.
+- FR-22: a per-table top tip-Mach ceiling only for tables that fail at the polar top; fixed-wing tables stay byte-identical. Limited to FPV tables by FR-36. Cost if wrong: that prop's table covers a smaller rpm range.
 - FR-23: BEMT table pins at 6 significant digits. Cost if wrong: a real drift below 1e-6 goes unseen.
 - FR-24: calibrate on maker data: drive terms, per-family correction held out within 15 %, a separate FPV density axis, FPV families only. Cost if wrong: calibration fitted on thin data.
-- FR-25: calibrate per propeller, held out by motor/KV, offered only with at least one maker table and held-out within 15 %. Cost if wrong: a good prop is withheld or a poor one offered.
+- FR-25: calibrate per propeller, held out by motor/KV, offered only with maker tables from at least 2 motors (`MIN_MOTORS_FOR_HOLD_OUT`) and held-out within 15 %. Cost if wrong: a good prop is withheld or a poor one offered.
 - FR-26: separate FPV density axis to 5000 m ISA; fixed-wing tables unchanged. Cost if wrong: low-Re hover lies outside the table.
 - FR-27: sourced rpm on thrust rows and a log-rpm fit; fit bounds 0.5 to 2.5. Cost if wrong: tip-Mach checks use a wrong rpm.
 - FR-28: step-1 scope is 7 in; `fpv5_free` dropped. Cost if wrong: no 5-in reference exists in step 1.
@@ -167,6 +197,8 @@ Pack choice: the 4S 1300 mAh set is the only kind that passes at 7 in (see "No 6
 - FR-32: hover pack current uses the sagged voltage. Cost if wrong: hover current slightly low.
 - FR-33: under auto, freestyle compares sizes by the same objective as within a size. Cost if wrong: a different size is picked.
 - FR-34: the fixed-wing identity test compares sizing/BOM to the existing goldens, excluding `cost.json`. Cost if wrong: a price move fails the test, or a real change slips through.
+- FR-35 (final review I-2): the merged `CATALOG_VERSION` is at least 19. Cost if wrong: a stale v14 `catalog.db` skips the reseed.
+- FR-36 (final review M-1, M-9, M-10): the FR-22 ceiling is FPV-only (a capped table off the FPV grid is stale); the scout T/W basis states "slow aerial photography rigs, >3:1"; FR-25 reads "tables from at least 2 motors". Cost if wrong: none for current fixed-wing props (all 132 build uncapped).
 
 ## Suite results (2026-12-05, HEAD dab87dd plus this notes file)
 
@@ -175,3 +207,8 @@ Pack choice: the 4S 1300 mAh set is the only kind that passes at 7 in (see "No 6
 - Docker pipeline run of `fpv7_scout` (`PYTHONPATH=/app`, the image's own `src` copy is stale): writes `bom.json`,
   `requirements.json`, `run_summary.json`, `sizing.json`; MTOW 0.77809 kg, T/W 6.004, 6.187 min, HQProp 7X3.5X3V1S and
   CNHL MiniStar 1300mAh 4S, equal to the goldens.
+
+## Suite results after the final-review fix wave (2026-12-05, HEAD a2c7db2)
+
+- Host: 3113 passed, 32 skipped, 0 failed, 39 min 37 s.
+- Docker (`isr-forge:latest`, `/app` mounted): 3145 passed, 1 skipped, 0 failed, 1 h 19 min 17 s.
