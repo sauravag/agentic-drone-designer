@@ -81,10 +81,10 @@ def check_edge_distance(label: str, hole: Hole, edge_m: float, what: str = "anti
     needed = PIN_EDGE_DISTANCE_RATIO * hole.diameter_m
     if edge_m < needed - EDGE_DISTANCE_TOL_M:
         edge, limit = limit_texts(edge_m * M_TO_MM, needed * M_TO_MM, 1, 1)
-        ratio, _ = limit_texts(edge_m / hole.diameter_m, PIN_EDGE_DISTANCE_RATIO, 2, 1)
+        ratio, ratio_limit = limit_texts(edge_m / hole.diameter_m, PIN_EDGE_DISTANCE_RATIO, 2, 1)
         raise KitUnavailable(
             f"{label}: {what} edge distance {edge} mm < {limit} mm "
-            f"(e/d {ratio} < {PIN_EDGE_DISTANCE_RATIO:g}, {EDGE_DISTANCE_SOURCE})"
+            f"(e/d {ratio} < {ratio_limit}, {EDGE_DISTANCE_SOURCE})"
         )
 
 

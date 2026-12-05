@@ -73,6 +73,9 @@ LAY_UP_STEPS: Final[tuple[str, ...]] = (
     "Glue the mitre where the two sockets meet.",
     "Wrap between the plates: {layers} layers of cloth over the mitre, lapping {lap_mm:.1f} mm onto each socket.",
 )
+FORMER_TAB_GLUE_NOTE: Final[str] = (  # ruling K-53: the crutch rail minimum counts each slot closed by its tab
+    "Glue every former tab into its crutch slot (`C-1`): the glued tab closes the slot, and the crutch side rails "
+    "beside the component openings count on it for their 8 mm minimum.")
 LEFT_ROOT_PIN_BOSS_LABEL: Final[str] = ROOT_PIN_BOSS_LABEL.replace("WR-", "WL-")  # the mirrored panel's boss
 BOSS_ROLES: Final[dict[str, str]] = {
     BOSS_LABELS[1]: "socket boss, inner face of `WM-R`",
@@ -313,7 +316,8 @@ def _linear(kit: Kit, settings: FabricationSettings) -> list[str]:
 
 
 def _joins(kit: Kit) -> list[str]:
-    return [f"- {join}" for join in kit.joins] if kit.joins else ["No glued joins beyond the slot-and-tab fits."]
+    joins = [f"- {join}" for join in kit.joins] if kit.joins else ["No glued joins beyond the slot-and-tab fits."]
+    return [*joins, "", FORMER_TAB_GLUE_NOTE] if any(p.label.startswith("C-1") for p in kit.parts) else joins
 
 
 def _centreline_joint(kit: Kit, settings: FabricationSettings) -> list[str]:

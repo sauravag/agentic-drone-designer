@@ -28,7 +28,7 @@ from src.tools.fabrication.kit import (
     TubePart,
     with_clearance_notes,
 )
-from src.tools.fabrication.kit_export import build_sheet_text
+from src.tools.fabrication.kit_export import FORMER_TAB_GLUE_NOTE, build_sheet_text
 from src.tools.fabrication.kit_mass import kit_mass_items, kit_mass_kg, residual_gear_item, tube_item
 from src.tools.fabrication.tubes import SparPlan, SparSegment
 from src.tools.fabrication.boom_parts import boom_parts
@@ -545,7 +545,8 @@ def _vtail_surface(layout):
 
 
 @pytest.mark.xfail(strict=True, reason="Task 7: the g1 / g1_kit kit goldens move (pin at 40 % chord on a 3 mm rod, "
-                                        "K-40..K-42); regenerated at the Task 12 re-baseline")
+                                        "K-40..K-42); Task 8: the crutch nose rail slivers are trimmed (K-51); "
+                                        "regenerated at the Task 12 re-baseline")
 def test_tractor_kit_unchanged_after_generalisation():
     """The tractor kit (parts, positions, labels, tubes) still matches its golden snapshot after the tail
     generalisation (the same gate as tests/test_layout_golden.py). Since the 2026-11-25 re-baseline the G1 and G2
@@ -809,3 +810,8 @@ def test_g1_builds_its_kit_again(designs):
     layout = _fitted_layout(sizing, bom)
     placed = (*real_components(designs, "g1", layout), *components.vtol_motors(bom, layout))
     assert build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, SETTINGS).parts
+
+
+def test_build_sheet_says_to_glue_the_former_tabs_into_the_crutch(g1_kit):
+    """Ruling K-53: the crutch rail minimum (R28) counts a former-tab slot as closed by its glued tab."""
+    assert FORMER_TAB_GLUE_NOTE in build_sheet_text(g1_kit, SETTINGS, {})

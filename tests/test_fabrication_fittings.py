@@ -14,6 +14,7 @@ from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.aero_cad import components as cad_components
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
 from src.tools.aero_cad.layout import fuselage_radius_at
+from src.tools.fabrication import fittings
 from src.tools.fabrication.boom_parts import CLAMP_LABELS
 from src.tools.fabrication.fittings import (
     DOVETAIL_DEPTH_M,
@@ -146,6 +147,10 @@ def test_part_with_no_clear_joint_is_unavailable():
 
 
 
+def _no_whole_piece_search(*_args: object, **_kwargs: object) -> None:
+    raise AssertionError("the K-50 whole-piece joint search ran for a reference crutch the equal-pitch window splits")
+
+
 G1_CRUTCH_LENGTH_M = 0.5868  # Task 8: K-51 -- was 0.6010 m before its nose rail slivers were trimmed (split in two)
 
 
@@ -160,8 +165,10 @@ def test_g1_crutch_fits_the_bed_whole(kit_designs, g1_kit_inputs):
 # Task 7: saved g1_hand replaces saved g2, whose kit refuses at WR-01 (its pin sits on its socket at 20 % chord)
 # Task 8: K-51 -- g1's crutch fits the bed whole now (`test_g1_crutch_fits_the_bed_whole`); g1_hand still splits
 @pytest.mark.parametrize("case", ["g1_hand"])
-def test_split_crutch_stays_clear_of_every_fuselage_part(case, kit_designs, request):
-    """The crutch exceeds the 590 mm usable bed; its joint and doubler stay clear of every fuselage part."""
+def test_split_crutch_stays_clear_of_every_fuselage_part(case, kit_designs, request, monkeypatch):
+    """The crutch exceeds the 590 mm usable bed; its joint and doubler stay clear of every fuselage part. Its joints
+    come from the equal-pitch window, so the K-50 whole-piece search never runs (byte-identical to before K-50)."""
+    monkeypatch.setattr(fittings, "_whole_piece_joints", _no_whole_piece_search)
     layout, _, spar, settings = request.getfixturevalue(f"{case}_kit_inputs")
     parts = fuselage_parts(layout, spar, real_components(kit_designs, case, layout), settings, loads=NO_PLATE_LOADS)
     crutch = ribs_by_label(parts)["C-1"]

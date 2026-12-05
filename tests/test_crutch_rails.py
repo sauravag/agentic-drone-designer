@@ -8,7 +8,7 @@ pytest.importorskip("build123d")
 
 import build123d as bd  # noqa: E402
 
-from src.tools.fabrication.crutch_rails import RailPlan, narrowest_rail_m, plan_rails  # noqa: E402
+from src.tools.fabrication.crutch_rails import RailPlan, check_rails, narrowest_rail_m, plan_rails  # noqa: E402
 from src.tools.fabrication.kit import KitUnavailable  # noqa: E402
 from src.tools.fabrication.rib_outline import rect_face  # noqa: E402
 
@@ -77,3 +77,27 @@ def test_narrowest_rail_is_exact_between_probe_points() -> None:
     outline = ((0.0, 0.10), (0.25, 0.06), (0.5, 0.10))  # a waist mid-opening
     plan = RailPlan((0.1, -0.05, 0.4, 0.05), ())
     assert narrowest_rail_m(_body(outline, plan), plan.opening) == pytest.approx(0.01, abs=TOL_M)
+
+
+# ----------------------------------------------------------------------- slots (ruling K-53) ---
+SLOT_X_M, SLOT_W_M = (0.30, 0.303), 0.006  # a 3 mm former-thickness slot, 6 mm wide, in the rail beside the opening
+
+
+def _slotted_body() -> tuple[bd.Face, bd.Face, tuple[float, float, float, float]]:
+    """A flat crutch (100 mm half-width) with an opening leaving 30 mm rails, and a slot in the +y rail leaving a 3 mm
+    strip beside the opening."""
+    opening = (0.2, -0.07, 0.4, 0.07)
+    slot = rect_face(SLOT_X_M[0], 0.073, SLOT_X_M[1], 0.073 + SLOT_W_M)
+    plan = RailPlan(opening, ())
+    return _body(FLAT, plan).cut(slot).faces()[0], slot, opening
+
+
+def test_an_open_slot_counts_against_the_rail_minimum() -> None:
+    face, _, opening = _slotted_body()
+    with pytest.raises(KitUnavailable, match=r"side rail beside the battery is 3\.0 mm wide"):
+        check_rails(face, [("battery", opening)], LEAST_M)
+
+
+def test_a_slot_filled_by_its_glued_tab_does_not_count() -> None:
+    face, slot, opening = _slotted_body()
+    check_rails(face, [("battery", opening)], LEAST_M, filled=(slot,))  # the 30 mm rail, the tab glued in

@@ -107,28 +107,45 @@ def plan_rails(name: str, opening: Box2, outline: Outline, least_m: float, allow
     return RailPlan((ends[0], y0, ends[1], y1), tuple(trims))
 
 
-def _segment_minimum(face: bd.Face, xa_m: float, xb_m: float) -> Optional[float]:
+def _joined_widths(face: bd.Face, x_m: float, filled: Sequence[bd.Face]) -> list[float]:
+    """Widths of the stretches of material on the line x = x_m, the `filled` slots counted as material: stretches
+    that touch across a filled slot's edge count as one."""
+    spans = sorted([*material_spans(face, x_m), *(s for slot in filled for s in material_spans(slot, x_m))])
+    joined: list[list[float]] = []
+    for lo, hi in spans:
+        if joined and lo - joined[-1][1] <= RAIL_TOL_M:
+            joined[-1][1] = max(joined[-1][1], hi)
+        else:
+            joined.append([lo, hi])
+    return [hi - lo for lo, hi in joined]
+
+
+def _segment_minimum(face: bd.Face, xa_m: float, xb_m: float, filled: Sequence[bd.Face]) -> Optional[float]:
     """The narrowest span over [xa, xb], where every span's width is linear: extrapolated to both ends from samples
     at the thirds (the plain samples when the spans there do not pair up)."""
     p, q = xa_m + (xb_m - xa_m) / 3.0, xa_m + 2.0 * (xb_m - xa_m) / 3.0
-    at_p, at_q = [b - a for a, b in material_spans(face, p)], [b - a for a, b in material_spans(face, q)]
+    at_p, at_q = _joined_widths(face, p, filled), _joined_widths(face, q, filled)
     if not at_p or len(at_p) != len(at_q):
         return min(at_p + at_q, default=None)
     return min(min(wp - (wq - wp), wq + (wq - wp)) for wp, wq in zip(at_p, at_q))
 
 
-def narrowest_rail_m(face: bd.Face, opening: Box2) -> Optional[float]:
-    """The exact narrowest stretch of material beside the opening over its x range (None when there is none)."""
+def narrowest_rail_m(face: bd.Face, opening: Box2, filled: Sequence[bd.Face] = ()) -> Optional[float]:
+    """The exact narrowest stretch of material beside the opening over its x range, `filled` slots counted as
+    material (None when there is none)."""
     x0, _, x1, _ = opening
     xs = sorted({x0, x1, *(v.X for v in face.vertices() if x0 < v.X < x1)})
     widths = [w for xa, xb in zip(xs, xs[1:]) if xb - xa > RAIL_TOL_M
-              for w in (_segment_minimum(face, xa, xb),) if w is not None]
+              for w in (_segment_minimum(face, xa, xb, filled),) if w is not None]
     return min(widths, default=None)
 
 
-def check_rails(face: bd.Face, openings: Sequence[tuple[str, Box2]], least_m: float) -> None:
-    """R28 on the cut crutch: every stretch beside each opening is at least `least_m` wide along its whole length."""
+def check_rails(face: bd.Face, openings: Sequence[tuple[str, Box2]], least_m: float,
+                filled: Sequence[bd.Face] = ()) -> None:
+    """R28 on the finished crutch: every stretch beside each opening is at least `least_m` wide along its whole
+    length. A slot in `filled` is closed by the former tab glued into it, which restores the section (ruling K-53), so
+    it does not count; an open slot does."""
     for name, box in openings:
-        narrowest = narrowest_rail_m(face, box)
+        narrowest = narrowest_rail_m(face, box, filled)
         if narrowest is not None and narrowest < least_m - RAIL_TOL_M:
             raise rail_refusal(name, narrowest, least_m)

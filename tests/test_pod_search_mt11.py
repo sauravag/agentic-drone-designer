@@ -4,7 +4,8 @@ The kit pod search steps the POD_GROWTH_STEP grid from its anchor, stops at the 
 builds and bisects only between it and the refused grid pod just below. That is the whole-grid scan K8 asked for:
 it returns a passing pod no larger than the smallest passing grid pod, never a refused one, even when the kit checks
 are not monotonic in the diameter (pinned on a synthetic non-monotonic gate). On the MT11 EPP pod (the case K8 named)
-no grid pod within the MAX_POD_GROWTH cap builds the kit at HEAD; its exact refusal is pinned here."""
+no grid pod within the MAX_POD_GROWTH cap builds the kit; since ruling K-52 the search also tries the cap pod itself,
+where it does build, and that pod is pinned here exactly."""
 
 import tempfile
 from functools import cache
@@ -38,11 +39,12 @@ MAX_GATE_CALLS = 25  # K8: the whole-grid scan was costed at about 21 kit_refusa
 # settles on the smallest pod refused only by the check that still refuses at the cap (the payload's crutch rail).
 # Task 8: K-52 -- the search also tries the cap pod (176.37 mm), between the last grid pod and the next; the MT11 EPP
 # kit builds there (from 176.2 mm), and the bisection's 0.5 mm tolerance stops at the cap itself.
-MT11_CAP_BUILT_RANGE_M = (0.1761, 0.17636871673438473)  # refused at 176.1 mm (Task 8 probe); the cap
+MT11_POD_M = 0.17636871673438473  # the cap, 1.5 x the 117.58 mm sized pod (Task 8: K-52; was 161.4 mm, refused)
+MT11_LAST_REFUSED_POD_M = 0.1761  # Task 8 probe: refused at 176.1 mm, builds from 176.2 mm
 RAIL_DROP_PODS_M = (0.174, 0.175, 0.176)  # where the reported rail once fell 7.9 -> 2.4 mm (Task 8 probe)
 # Task 8: K-51 -- the rails' sliver tips are trimmed, so the payload rail refuses only while it never reaches 8 mm;
-# the MT11 EPP kit builds from 176.5 mm (inside the 176.4 mm cap's last 0.2 mm, between grid pods: see the notes).
-MT11_FIRST_BUILT_POD_M = 0.1765
+# the MT11 EPP kit builds from 176.2 mm, in the cap's last 0.17 mm, between grid pods (see the notes).
+MT11_FIRST_BUILT_POD_M = 0.1762
 # A synthetic non-monotonic gate on a 100 mm start / 150 mm cap: refused below 121 mm, a pass band 121-124 mm (holding
 # the 121.9 mm grid pod), refused 124-135 mm, then passing again; and a refused band 120.0-121.0 mm inside the final
 # bracket with a pass sliver 119.6-120.0 mm under it.
@@ -110,8 +112,9 @@ def test_mt11_epp_pod_builds_just_under_the_cap(mt11_design) -> None:
     sizing, bom = mt11_design
     assert all(kit_refusal(sizing, bom, d, DEFAULT_FABRICATION) is not None for d in pod_grid(sizing, bom))
     chosen = kit_fuselage_diameter_m(sizing, bom)
-    assert MT11_CAP_BUILT_RANGE_M[0] < chosen <= MT11_CAP_BUILT_RANGE_M[1]
+    assert chosen == pytest.approx(MT11_POD_M, rel=1e-9)
     assert kit_refusal(sizing, bom, chosen, DEFAULT_FABRICATION) is None
+    assert kit_refusal(sizing, bom, MT11_LAST_REFUSED_POD_M, DEFAULT_FABRICATION) is not None
 
 
 def test_cap_pod_is_tried_when_no_grid_pod_builds(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -584,3 +584,31 @@ search as it is).
   - bolt-hole bearing and nylon bolt shear.
 
   Messages whose values were already distinct print exactly as before, so no pinned string moved.
+
+### Task 8 review fixes (ruling K-53 and the review minors)
+- **K-53: R28 on the finished crutch.** The rail check now runs after the former-tab slots are cut. Each slot counts
+  as material, because it carries its former's glued tab, which restores the section. Formers keep their tabs clear
+  of every opening, so every crutch slot carries a tab. An open slot with no tab would count. Tested with a
+  tab-filled slot and an open 3 mm strip (`test_crutch_rails`).
+  - The build sheet's Joins section now says to glue every former tab into its crutch slot (`FORMER_TAB_GLUE_NOTE`).
+  - No reference kit's geometry changes: every slot is tab-filled, so the rails measure exactly as before the slots
+    were cut. The build sheets gain the glue line.
+- **Whole-piece split limitation (review minor M4).** `_whole_piece_joints` places cuts greedily, left to right,
+  each nearest its equal-pitch position. A split into three or more pieces that needs an earlier cut away from its
+  nearest clear spot is refused although it exists. The search is bounded, at one `_joint_at` CAD probe per
+  millimetre of part, cached across piece counts. On a part that truly cannot split this costs up to about 1400
+  probes for the 1.4 m `test_part_with_no_clear_joint_is_unavailable`. The suite time did not change measurably.
+
+### Task 8 review fixes (ruling K-53 and the review minors)
+- **K-53: R28 on the finished crutch.** The rail check now runs after the former-tab slots are cut. Each slot counts
+  as material, because it carries its former's glued tab, which restores the section. Formers keep their tabs clear
+  of every opening, so every crutch slot carries a tab. An open slot with no tab would count. Tested with a
+  tab-filled slot and an open 3 mm strip (`test_crutch_rails`).
+  - The build sheet's Joins section now says to glue every former tab into its crutch slot (`FORMER_TAB_GLUE_NOTE`).
+  - No reference kit's geometry changes: every slot is tab-filled, so the rails measure exactly as before the slots
+    were cut. The build sheets gain the glue line.
+- **Whole-piece split limitation (review minor M4).** `_whole_piece_joints` places cuts greedily, left to right,
+  each nearest its equal-pitch position. A split into three or more pieces that needs an earlier cut away from its
+  nearest clear spot is refused although it exists. The search is bounded, at one `_joint_at` CAD probe per
+  millimetre of part, cached across piece counts. On a part that truly cannot split this costs up to about 1400
+  probes for the 1.4 m `test_part_with_no_clear_joint_is_unavailable`. The suite time did not change measurably.

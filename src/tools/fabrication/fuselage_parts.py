@@ -744,11 +744,14 @@ def _crutch(frame: _Frame) -> KitPart:
     plans = [(name, plan_rails(name, box, edge, least, COMPONENT_GAP_M / 2.0)) for name, box in _crutch_openings(frame)]
     cuts = [(name, rect_face(*box)) for name, plan in plans for box in (plan.opening, *plan.trims)]
     body = _crutch_body(frame, _crutch_outline(frame), cuts)
-    check_rails(body, [(name, plan.opening) for name, plan in plans], least)
     slots = _crutch_slots(frame)
     result = body.cut(*(face for _, face in slots))
     for name, face in slots:
         _assert_web(result, face, [face], None, f"C-1: the slot for {name} leaves less than {WEB_TEXT} of crutch")
+    # K-53: R28 on the finished crutch; every slot carries its former's glued tab (formers keep their tabs clear of
+    # every opening), so the slots are closed for the rail minimum
+    check_rails(single_face(result, "C-1"), [(name, plan.opening) for name, plan in plans], least,
+                filled=[face for _, face in slots])
     x0 = frame.crutch_x[0]
     face = single_face(result, "C-1").moved(bd.Location((-x0, 0.0, 0.0)))
     boxes = [plan.opening for _, plan in plans]
