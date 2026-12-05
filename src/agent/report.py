@@ -23,6 +23,7 @@ from src.schemas.cost import CostEstimate
 from src.schemas.payload_catalog import booked_mass_power
 from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, RunLineage, SizingOutput
+from src.tools.as_built.agreement import KIT_BUILT_SOURCES
 from src.tools.as_built.closure import CYCLE_SKIP_FLAG, margin_note
 from src.tools.fabrication.foam_assumptions import epp_estimates, hand_launch_estimates
 from src.tools.fabrication.kit import UNCHECKED_LOAD_CASES_NOTE
@@ -293,7 +294,7 @@ def _pack_line(sizing: SizingOutput, bom: Optional[SelectedBOM]) -> str:
 
 def _scope_notes(sizing: SizingOutput) -> list[str]:
     """The kit's unchecked load cases (K-54), tail gust's scope and, with lift booms, the fatigue note (spec 5.5)."""
-    if sizing.structure_source not in critic.KIT_BUILT_SOURCES:
+    if sizing.structure_source not in KIT_BUILT_SOURCES:
         return []
     fatigue: list[str] = [FATIGUE_NOT_MODELLED_NOTE] if sizing.airframe_topology == "quadplane_vtol" else []
     return [UNCHECKED_LOAD_CASES_NOTE, TAIL_GUST_SCOPE_NOTE, *fatigue]

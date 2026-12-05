@@ -1,6 +1,7 @@
 """Plan Task 16: the sized vs as-built agreement gate and the report's as-built section (kit-fix spec 5.2, 5.5,
 5.6; rulings K-54, K-57, K-60)."""
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Optional
 
@@ -10,6 +11,7 @@ from src.agent import critic, nodes, report
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import UNCHECKED_KIT_LOAD_CASES_TEXT
 from src.schemas.state import NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, SizingOutput
+from src.tools.as_built.agreement import AGREEMENT_TOLERANCE
 from src.tools.as_built.closure import CYCLE_RESOLVED_KIT_SOURCE, CYCLE_SKIP_FLAG, KIT_SOURCE, MODEL_ESTIMATE
 from src.tools.database.matcher import MTOW_TOLERANCE
 from tests.matched_design import matched_g1
@@ -61,7 +63,7 @@ def test_kit_design_inside_tolerance_passes_gate() -> None:
 
 
 def test_the_gate_reuses_the_mtow_tolerance() -> None:
-    assert critic.AGREEMENT_TOLERANCE == MTOW_TOLERANCE
+    assert AGREEMENT_TOLERANCE == MTOW_TOLERANCE
     assert f"{MTOW_TOLERANCE * 100:g} %" in agreement_gate(kit_sizing(mtow=10.0), cad(as_built=10.0)).detail
 
 
@@ -75,11 +77,24 @@ def test_a_record_sized_before_the_closure_is_a_model_estimate() -> None:
     assert gate.passed and "structure: model estimate" in gate.detail
 
 
-def test_a_cycle_resolved_kit_outside_tolerance_is_flagged_as_a_cycle() -> None:
-    # K-57: g1 at the balanced-station CAD (Task 15 Docker): sized 4.278 kg, as built 4.144 kg (-3.14 %)
+def test_a_cycle_resolved_kit_outside_tolerance_is_a_warning_not_a_failure() -> None:
+    # K-57/K-64: g1 at the balanced-station CAD (Task 15 Docker): sized 4.278 kg, as built 4.144 kg (-3.14 %); the gap
+    # is flagged but does not block convergence
     gate = agreement_gate(_sizing(4.278, CYCLE_RESOLVED_KIT_SOURCE), cad(as_built=4.144))
-    assert not gate.passed
+    assert gate.passed
     assert "sized and built disagree by -3.1 %" in gate.detail and "cycle" in gate.detail and "K-57" in gate.detail
+    assert "WARNING" in gate.detail and "K-64" in gate.detail
+
+
+def test_only_the_cycle_resolved_disagreement_is_a_design_warning() -> None:
+    from src import pipeline
+
+    cycle = pipeline.design_warnings(_sizing(4.278, CYCLE_RESOLVED_KIT_SOURCE), None, cad(as_built=4.144))
+    assert any("sized and built disagree by -3.1 %" in w for w in cycle)
+    plain = pipeline.design_warnings(kit_sizing(10.0), None, cad(as_built=10.1))  # kit within tolerance
+    assert not any("disagree" in w for w in plain)
+    nokit = pipeline.design_warnings(nokit_sizing(10.0), None, cad(as_built=10.6))
+    assert not any("disagree" in w for w in nokit)
 
 
 def test_a_cycle_resolved_kit_inside_tolerance_passes_and_still_says_so() -> None:
@@ -194,3 +209,77 @@ def test_the_agent_report_carries_the_closure_notes(tmp_path: Path) -> None:
     state = {"requirements": G1_ELECTRIC_FW, "run_id": "r1", "out_dir": str(tmp_path),
              "closure_notes": ["kit/no-kit cycle resolved to the kit"]}
     assert tuple(nodes._report_inputs(state).closure_notes) == ("kit/no-kit cycle resolved to the kit",)
+
+
+# ------------------------------------------------------------------------ the agent: K-64 end to end ---
+# g1's balanced-station gap (Task 15 Docker, K-57): as built 4.144 kg on a sized 4.278 kg
+G1_CAD_RATIO: float = 4.144 / 4.278
+
+
+def test_an_agent_run_of_g1_converges_with_the_agreement_warning(tmp_path: Path,
+                                                                 monkeypatch: pytest.MonkeyPatch) -> None:
+    from src import pipeline
+    from src.agent.graph import run_agent
+    from tests.agent_fakes import ScriptedLLM, agent_context, seeded_catalog
+    from tests.test_flight_control import load_design
+
+    _, _, _, saved_aero, saved_cad = load_design("g1")
+
+    def fake_aero_cad(sizing: SizingOutput, *args: object,
+                      **kwargs: object) -> tuple[AeroStabilityOutput, CADArtifacts]:
+        # a balanced CAD carrying g1's measured gap; no ledger, so no CAD re-run is considered
+        return saved_aero, saved_cad.model_copy(update={
+            "as_built_mass_kg": sizing.mtow_kg * G1_CAD_RATIO, "static_margin": 0.11, "collision_count": 0,
+            "kit_warning": None, "as_built_ledger": None, "built_pod_m": None, "viewer_model_path": None})
+
+    monkeypatch.setattr(pipeline, "run_aero_cad", fake_aero_cad)
+    monkeypatch.setattr(critic, "_ld_gate", lambda s, a: critic.GateResult("lift_to_drag", True, "stub (K-64 test)"))
+    ctx = replace(agent_context(tmp_path, seeded_catalog(tmp_path), ScriptedLLM(draft=None)), with_aero_cad=True)
+    state = run_agent(ctx, requirements=G1_ELECTRIC_FW)
+    assert state["sizing_results"].structure_source == CYCLE_RESOLVED_KIT_SOURCE  # g1's K-57 cycle on the host
+    assert state["converged"]
+    gate = next(g for g in state["gate_results"] if g["name"] == "as_built_agreement")
+    assert gate["passed"] and "WARNING" in gate["detail"] and "sized and built disagree by -3.1 %" in gate["detail"]
+    assert any("sized and built disagree by -3.1 %" in w for w in nodes.run_warnings(state))
+    text = Path(state["final_report_path"]).read_text()
+    assert "status **CONVERGED**" in text
+    assert "sized and built disagree by -3.1 %" in text.split("## Warnings", 1)[1]
+
+
+# --------------------------------------------------------------------------- K-66: the gear in the totals ---
+def test_the_cad_gear_follows_the_cads_own_gear_geometry_not_sizings() -> None:
+    # K-66 check: the CAD's residual gear is `gear_mass_kg` at the CAD's packed leg height, so it is not sizing's own
+    # gear item whenever the legs differ (Docker, Task 16: g1_vtail sizing 0.3856 kg vs CAD ledger 0.3775 kg; g1
+    # equal at 0.1711 kg). The as-built total therefore carries the CAD's gear, and the gate excludes the gear.
+    from types import SimpleNamespace
+
+    from src.tools.fabrication.kit_mass import residual_gear_item
+    from src.tools.gear import GearGeometry, gear_mass_kg
+
+    sizing = matched_g1()[0]
+    taller = GearGeometry(kind="tricycle", contacts=(), leg_height_m=0.12, base_leg_height_m=0.10)
+    layout = SimpleNamespace(fuselage_length_m=0.9, fuselage_diameter_m=0.15)
+    item = residual_gear_item(sizing, layout, taller)  # type: ignore[arg-type]
+    assert item is not None
+    assert item.mass_kg == pytest.approx(gear_mass_kg(taller, sizing.airframe_topology, sizing.mtow_kg))
+    assert item.mass_kg != pytest.approx(sizing.empty_mass_breakdown["landing_gear"])
+
+
+def _geared(mtow: float, gear: float) -> SizingOutput:
+    return _sizing(mtow, KIT_SOURCE, empty_mass_breakdown={**matched_g1()[0].empty_mass_breakdown,
+                                                           "landing_gear": gear})
+
+
+def test_the_gate_excludes_the_gear_from_both_sides() -> None:
+    # totals: 10.35 vs 10.0 kg (+3.5 %, outside); without the gear: 9.45 vs 9.50 kg (-0.5 %, inside)
+    sized = _geared(10.0, 0.5)
+    built = cad(as_built=10.35, as_built_ledger={"landing_gear": 0.9, "wing": 1.0})
+    gate = agreement_gate(sized, built)
+    assert gate.passed
+    assert "-0.5 %" in gate.detail and "without the landing gear" in gate.detail
+    assert "sizing 0.500 kg, CAD 0.900 kg" in gate.detail and "10.000 kg vs as built 10.350 kg in total" in gate.detail
+
+
+def test_without_a_cad_ledger_the_totals_are_compared_and_the_detail_says_so() -> None:
+    gate = agreement_gate(_geared(10.0, 0.5), cad(as_built=10.35))
+    assert not gate.passed and "+3.5 %" in gate.detail and "gear not separable" in gate.detail

@@ -135,7 +135,10 @@ def test_a_kit_warning_is_a_design_warning_exactly_once(tmp_path: Path, db: Path
     assert len(hits) == 1
     # Task 15: the closure's warning notes are run warnings now (review M3) and g1's K-57 cycle note names its kit; this
     # checks the CAD's kit warning alone
-    no_notes = {**state, "cad_artifacts": _kit_cad(None), "closure_notes": []}
+    # Task 16: the stub CAD's 10 kg against g1's cycle-resolved 4.28 kg is a K-64 agreement warning (it names the kit);
+    # the CAD here agrees with the sizing so that only the kit warning is under test
+    agreeing = _kit_cad(None).model_copy(update={"as_built_mass_kg": state["sizing_results"].mtow_kg})
+    no_notes = {**state, "cad_artifacts": agreeing, "closure_notes": []}
     assert not any("kit" in w.lower() for w in nodes.run_warnings(no_notes))
 
 

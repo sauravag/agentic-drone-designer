@@ -25,6 +25,7 @@ from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.requirements import CUSTOM_PAYLOAD, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, SizingOutput
 from src.tools.aero_cad.cad_packer import CADPackingError
+from src.tools.as_built.agreement import as_built_agreement
 from src.tools.as_built.closure import (CAD_FAILED_FLAG, CAD_KEPT_FLAG, CYCLE_SKIP_FLAG, MAX_CAD_RERUNS, CadRerunKitRefused, ClosedDesign,
                                        cad_moved, rerun_skipped, size_as_built, size_from_cad)
 from src.tools.cost.snapshot import price_run
@@ -154,6 +155,9 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
     if aero is not None:
         notes.extend(_ld_notes(sizing, aero))
     if cad is not None:
+        agreement_warning = as_built_agreement(sizing, cad).warning
+        if agreement_warning:
+            notes.append(f"As-built agreement: {agreement_warning}")
         growth: float = cad.as_built_mass_kg / sizing.mtow_kg - 1
         if abs(growth) > MASS_CONVERGENCE_TOLERANCE:
             notes.append(f"As-built mass {cad.as_built_mass_kg:.2f} kg is {growth:+.0%} vs sized MTOW "
