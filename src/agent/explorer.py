@@ -59,7 +59,6 @@ BATTERY_LEVERS: Final[frozenset[str]] = frozenset({"liion_specific_energy", "lii
 # Ruling K-67 applies the same to the closure explorer (a kit-eligible failing design's levers would each cost a 14-54 s
 # closure against CLOSURE_BUDGET_S), with the same label.
 MODEL_ESTIMATE_BASIS_NOTE: Final[str] = "ranked on the model estimate; kit closure applied to the chosen option"
-IMPROVEMENT_BASIS_NOTE: Final[str] = MODEL_ESTIMATE_BASIS_NOTE
 # Re-review minor 3 (controller's call): a chosen option the kit closure stops closing hands on to the next-ranked one,
 # at most this many closures (each up to ~25 s cold), so one unlucky ranking cannot leave the designer with nothing.
 MAX_KIT_CLOSURE_TRIES: Final[int] = 3
@@ -337,15 +336,23 @@ def _search_cruise(search: _Search, name: str, lever: Lever) -> ExploreOption:
     return _option(search, name, _lever_change(lever, value, search.req), result, _relative(requested, value))
 
 
+def _closes_as_built(search: _Search) -> bool:
+    """K-69: the unchanged design closed on its kit (outside the budget), so "no options needed" is never reported for
+    a design that fails as built."""
+    closed = replace(search, kit_closure=True, deadline=math.inf).probe(_change(REFERENCE_LABEL))
+    return closed is not None and closed.closes
+
+
 def explore_closure(req: OperationalRequirements, assumptions: DesignAssumptions, db_path: Path,
                     time_budget_s: float = CLOSURE_BUDGET_S) -> list[ExploreOption]:
     """Single changes that make `req` close; closing first by relative change, then non-closing. None when the
     unchanged design already closes (any option would only look like a fix; see `unchanged_closes`).
     Ruling K-67: the reference and the levers are evaluated on the plain sizing (model estimate); the first-ranked
-    closing option is then closed on its kit, outside the budget (`_close_chosen`, as K-58)."""
+    closing option is then closed on its kit, outside the budget (`_close_chosen`, as K-58). Ruling K-69: a reference
+    that closes on the model estimate is kit-closed once to confirm; if that fails, the levers are searched."""
     search = _Search(req, assumptions, db_path, time.monotonic() + time_budget_s, kit_closure=False)
     reference = search.probe(_change(REFERENCE_LABEL))
-    if reference is not None and reference.closes:
+    if reference is not None and reference.closes and _closes_as_built(search):
         return []
     options = [_search_discrete(search, name, change) for name, change in _discrete_candidates(req)]
     options += _search_group(search)

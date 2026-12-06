@@ -7,7 +7,7 @@ import pytest
 
 from src.agent.critic import PROPULSION_STAGE, RESERVE_MIN
 from src.agent.evaluator import evaluate
-from src.agent.explorer import (CRUISE_MAX_MS, CRUISE_MIN_MS, IMPROVEMENT_BASIS_NOTE, OUT_OF_RANGE_REASON,
+from src.agent.explorer import (CRUISE_MAX_MS, CRUISE_MIN_MS, MODEL_ESTIMATE_BASIS_NOTE, OUT_OF_RANGE_REASON,
                                 TIME_BUDGET_REASON, explore_closure,
                                 explore_improvement, explorer_mode, unchanged_closes, unchanged_closes_note)
 from src.agent.graph import initial_state
@@ -77,6 +77,27 @@ def test_options_serialise_to_json(closure_options: list) -> None:
 def test_time_budget_marks_unevaluated_levers(db: Path) -> None:
     options = explore_closure(REQ_FAILED, DEFAULT_ASSUMPTIONS, db, time_budget_s=0.0)
     assert options and all(not o.closes and o.result.reason == TIME_BUDGET_REASON for o in options)
+
+
+def test_a_reference_that_fails_once_kit_closed_still_gets_options(db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Ruling K-69: G1 closes on the model estimate; here its kit closure is made to fail, so the explorer must not
+    # report "no options needed" for a design that fails as built
+    from src.agent import explorer
+    from src.agent.evaluator import Evaluation
+
+    real = explorer.evaluate
+
+    def kit_fails(req, assumptions, knobs, db_path, kit_closure=True):  # type: ignore[no-untyped-def]
+        if kit_closure:
+            return Evaluation(False, None, None, None, None, None, "kit closure fails (K-69 test)")
+        return real(req, assumptions, knobs, db_path, kit_closure)
+
+    monkeypatch.setattr(explorer, "evaluate", kit_fails)
+
+    options = explore_closure(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db, time_budget_s=NO_BUDGET)
+
+    assert options
+    assert all(o.basis == MODEL_ESTIMATE_BASIS_NOTE for o in options)
 
 
 def test_closure_explorer_offers_nothing_when_the_unchanged_design_closes(db: Path) -> None:
@@ -183,11 +204,11 @@ def test_g1_improvement_options_are_ranked_on_the_model_estimate_within_the_budg
     options = explore_improvement(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db)  # the production budget, unchanged
     evaluated = [o for o in options if o.result.reason != TIME_BUDGET_REASON]
     assert evaluated and options[0] in evaluated
-    assert all(o.basis == IMPROVEMENT_BASIS_NOTE for o in options)
+    assert all(o.basis == MODEL_ESTIMATE_BASIS_NOTE for o in options)
     assert options[0].kit_closed and not any(o.kit_closed for o in options[1:])
     req, assumptions, knobs = apply_changes(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, options[0].change)
     assert options[0].result == evaluate(req, assumptions, knobs, db)  # the chosen option's kit-closed evaluation
-    assert options[0].to_json()["basis"] == IMPROVEMENT_BASIS_NOTE
+    assert options[0].to_json()["basis"] == MODEL_ESTIMATE_BASIS_NOTE
 
 
 def test_improvement_levers_use_the_model_estimate(db: Path) -> None:
@@ -200,7 +221,7 @@ def test_improvement_levers_use_the_model_estimate(db: Path) -> None:
 def test_closure_options_are_ranked_on_the_model_estimate(closure_options: list) -> None:
     # Ruling K-67 (Task 17): the closure explorer follows K-58; every option is labelled with the model-estimate basis
     # and only the first-ranked closing option is closed on its kit (was: no basis, nothing kit-closed)
-    assert all(o.basis == IMPROVEMENT_BASIS_NOTE for o in closure_options)
+    assert all(o.basis == MODEL_ESTIMATE_BASIS_NOTE for o in closure_options)
     assert closure_options[0].closes and closure_options[0].kit_closed
     assert not any(o.kit_closed for o in closure_options[1:])
 
