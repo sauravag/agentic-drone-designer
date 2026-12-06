@@ -645,7 +645,7 @@ As-built gap = as-built / sized MTOW − 1. Pods are D × L in mm, as built.
 |---|---|---|---|---|---|---|
 | g1 | 4.278 (G1) | **built 0.891 kg** | 163.8 × 893 | 4.144 (−3.1 % in total; −3.3 % without the gear, the K-66 basis, see Step 3) | 0.110 | pass; 7.9 % / 2.84 s, 5.9 % / 2.24 s (1) |
 | g2 | 25.107 (G3) | **refused**: "laser-cut construction covers Group 1–2 designs only" | 266.8 × 1610 | 25.070 (−0.1 %) | 0.110 | pass; 10.7 % / 2.72 s, 8.6 % / 2.84 s (1) |
-| g3 | 298.145 sized at defaults (G3); 320.079 at the last critic iteration | refused: Group 3 | 574.0 × 4113 | 323.79 (on the last iteration) | 0.137 | not converged after 1 critic iteration: L/D gate, VSPAERO 19.7 vs sizing 15.8 (+24 %), the known T7-1 stop; no SITL |
+| g3 | 298.145 sized at defaults (G3); 320.079 at the last critic iteration | refused: Group 3 | 574.0 × 4113 | 323.79 (on the last iteration) | 0.137 | not converged after 1 critic iteration: L/D gate, VSPAERO L/D 19.4668 vs sizing 15.0324 (+29.5 %; `aero.json` ld_cruise 19.466848 and `sizing.json` assumed_ld_cruise 15.032404 of the last iteration; the first iteration's gate read 19.7 vs 15.8, +24 %, kept only rounded in the critic log), the known T7-1 stop; no SITL |
 | g1_vtail | 5.044 (G1) | **built 1.091 kg** | 170.4 × 943 | 4.914 (−2.6 %) | 0.100 | pass; 8.2 % / 2.72 s, 9.7 % / 2.52 s (2, gain scale 1.333) |
 | g2_vtail | 27.619 (G3) | **refused**: Group 3 (as g2) | 277.9 × 1663 | 27.579 (−0.1 %) | 0.104 | pass; 9.7 % / 2.88 s, 8.1 % / 2.68 s (1) |
 | g1_hand | 6.932 (G1) | **built 3.024 kg** (was refused at Step 1: aileron reversal) | 191.3 × 1049 | 6.955 (+0.3 %) | 0.110 | pass; 5.9 % / 2.32 s, 8.1 % / 2.36 s (1) |
@@ -843,7 +843,7 @@ cap) / the 30 kg line. Passes are pack / built (host closure) / CAD re-run.
 | g1_epp_hand | 3.563 (G1) | 4S4P (Li-ion 18650 power 3.0Ah); 23 % | 120.0 × 840.1 → 165.6 × 840.1 | **built 1.902 kg**, cycle-resolved (K-57) | 4.072; **+14.3 %** (no gear on either side); pass with the K-64 WARNING | +21.387 / +26.437 | 1 / 5 / 0 (skipped, K-60) | pass; 6.9 % / 2.68 s, 9.3 % / 2.36 s (1) |
 | g2 | 25.107 (G3) | 12S20P (Li-ion 18650 high-drain 2.5Ah); 20 % | 230.1 × 1610.5 (CAD 266.8) | **refused**: Group 3, "laser-cut construction covers Group 1–2 designs only" | 25.070; not gated (model estimate) | −0.157 / +4.893 | 1 / 1 / 0 | pass; 10.7 % / 2.72 s, 8.6 % / 2.84 s (1) |
 | g2_vtail | 27.619 (G3) | 12S19P (Li-ion 18650 power 3.0Ah); 20 % | 237.5 × 1662.5 (CAD 277.9) | **refused**: Group 3 (as g2) | 27.579; not gated | −2.669 / +2.381 | 2 / 1 / 0 | pass; 9.7 % / 2.88 s, 8.1 % / 2.68 s (1) |
-| g3 | 298.145 sized at defaults (G3); 320.079 at the last critic iteration | 50S32P (LiPo pouch 1.3Ah 50C) at the last iteration; 15 % | 537.5 × 3762.3 (last iteration; CAD 574.0) | refused: Group 3 | 323.79 (last iteration); not gated | −295.129 / −290.079 | 1 / 1 / 0 | not converged after 1 critic iteration: L/D gate, VSPAERO 19.5 vs sizing 15.0 (+29 %), the known T7-1 stop; no SITL |
+| g3 | 298.145 sized at defaults (G3); 320.079 at the last critic iteration | 50S32P (LiPo pouch 1.3Ah 50C) at the last iteration; 15 % | 537.5 × 3762.3 (last iteration; CAD 574.0) | refused: Group 3 | 323.79 (last iteration); not gated | −295.129 / −290.079 | 1 / 1 / 0 | not converged after 1 critic iteration: L/D gate, VSPAERO L/D 19.4668 vs sizing 15.0324 (+29.5 %; `aero.json` ld_cruise 19.466848 and `sizing.json` assumed_ld_cruise 15.032404 of the last iteration; the first iteration's gate read 19.7 vs 15.8, +24 %, kept only rounded in the critic log) (identical to Step 2's run), the known T7-1 stop; no SITL |
 
 The reference agreement gate: every kit-built reference passes `as_built_agreement`. g1_vtail and g1_hand agree
 within ±3 % (+0.4 %, +0.0 %). g1 and g1_epp_hand have no self-consistent kit state (K-57). Their gaps (−3.3 %,
@@ -919,6 +919,14 @@ packed leg height) differs from sizing's (0.388 kg), compared without the gear o
       budgeted search 27.6 / 27.7 / 27.5 s with every lever evaluated. The chosen option's kit closure adds 15.4 s.
       Before K-67 the same search cut 5 of its 8 levers at 55 s. Pinned by
       `test_a_kit_eligible_failing_design_evaluates_every_lever_within_the_budget`.
+  - **Ruling K-69:** "no options needed" is reported only when the reference design also closes on its kit. A reference
+    that closes on the model estimate is kit-closed once to confirm. If that kit closure fails, the levers are searched,
+    and the first option shown is kit-checked (up to `MAX_KIT_CLOSURE_TRIES`). One that still does not close says
+    "does not close as built" before its reason (review M1).
+  - **Cost outside the budget (review M2/M5):** the closure explorer may add the reference confirm plus up to
+    `MAX_KIT_CLOSURE_TRIES` = 3 option kit closures after its 55 s search. At the slowest host closure (g1_epp_hand:
+    51.6 s here, 54 s at Task 14) that is 4 × 54 s ≈ 3.6 min worst case. The measured cases above add one
+    closure each (9.5 s, 15.4 s).
   - Improvement explorer, g1: ranking (the reference and six levers on the model estimate, K-58) 7.1 / 7.1 /
     7.1 s inside the 10 s budget (1.41×); the chosen option's kit closure 3.5–3.6 s, outside the budget; 10.6–10.7 s
     in total. New pin: `MEASURED_IMPROVEMENT_RANKING_S` 7.1 s with the same 1.3× headroom test.

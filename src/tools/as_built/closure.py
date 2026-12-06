@@ -87,6 +87,9 @@ CAD_UNCOMPARED_KEYS: Final[tuple[str, ...]] = (GEAR_KEY,)  # K7: sizing's own ge
 CAD_KEPT_FLAG: Final[str] = "re-run lost the kit — first CAD kept"
 # K-63: ... or when the re-run failed (a design error, or a file error saving or restoring the first CAD's files)
 CAD_FAILED_FLAG: Final[str] = "re-run failed — first CAD kept"
+# Task 17 review I2: the K-62 refusal (re-sized past the Group 2 line, no second CAD) has its own flag, apart from
+# CAD_KEPT_FLAG (the second CAD built no kit)
+CAD_CAP_FLAG: Final[str] = "re-size past the Group 2 kit cap — kit refused, first CAD kept"
 # The notes every closed design opens with (structure and pod, margins to the lines): the as-built report section
 # states them (Task 16); the notes after them (cycle resolution, CAD re-run) are run warnings (review M3).
 REPORT_NOTE_COUNT: Final[int] = 2
@@ -439,6 +442,6 @@ def size_from_cad(req: OperationalRequirements, overrides: Optional[Mapping[str,
     bom = select_bom(db_path, component_needs(sizing, req), assumptions)
     return _cad_result(host, sizing, bom, cad)
 
-__all__ = ["BUILT_LOOP_TOL", "CAD_FAILED_FLAG", "CAD_KEPT_FLAG", "CAD_POD_RERUN_TOL_M", "CAD_RERUN_TOL", "CYCLE_RESOLVED_KIT_SOURCE", "CYCLE_SKIP_FLAG",
+__all__ = ["BUILT_LOOP_TOL", "CAD_CAP_FLAG", "CAD_FAILED_FLAG", "CAD_KEPT_FLAG", "CAD_POD_RERUN_TOL_M", "CAD_RERUN_TOL", "CYCLE_RESOLVED_KIT_SOURCE", "CYCLE_SKIP_FLAG",
            "MAX_BUILT_PASSES", "MAX_CAD_RERUNS", "CadRerunKitRefused", "ClosedDesign", "ClosureState", "as_built_kg", "cad_moved", "describe_states", "margin_note",
            "needs_rerun", "rerun_skipped", "resolve_cycle", "size_as_built", "size_from_cad"]

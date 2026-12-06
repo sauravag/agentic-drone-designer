@@ -14,6 +14,7 @@ agree within CAD_RERUN_TOL), so each path is forced by perturbing one input, and
 """
 
 import dataclasses
+import hashlib
 from pathlib import Path
 from typing import Final, Mapping
 
@@ -27,7 +28,7 @@ from src.schemas.assumptions import DEFAULT_ASSUMPTIONS  # noqa: E402
 from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
 from src.schemas.requirements import OperationalRequirements  # noqa: E402
 from src.tools.as_built.agreement import AGREEMENT_TOLERANCE, as_built_agreement  # noqa: E402
-from src.tools.as_built.closure import (CAD_KEPT_FLAG, CAD_RERUN_TOL, CYCLE_RESOLVED_KIT_SOURCE,  # noqa: E402
+from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_KEPT_FLAG, CAD_RERUN_TOL, CYCLE_RESOLVED_KIT_SOURCE,  # noqa: E402
                                         GEAR_KEY, KIT_SOURCE, ClosedDesign, size_as_built)
 from src.tools.database.matcher import check_mtow_convergence  # noqa: E402
 from src.tools.database.seed_data import seed_database  # noqa: E402
@@ -47,6 +48,7 @@ INFLATED_KEY: Final[str] = "fuselage"
 GROUP2_REFUSAL_MARK: Final[str] = "Group 2 ends at 24.95 kg"
 CAD_RERUN_NOTE_MARK: Final[str] = "CAD re-run:"
 FIRST_CAD_MARK: Final[str] = "first-cad.txt"  # a file only the first CAD's folder holds
+NO_KIT_MARK: Final[str] = "No laser kit"  # the second CAD's kit warning, quoted in the keep-first flag
 
 
 @pytest.fixture(scope="module")
@@ -85,18 +87,41 @@ def _run(req: OperationalRequirements, closed: ClosedDesign, out_dir: Path,
     return pipeline.closed_aero_cad(req, closed, out_dir, lambda _: None, S, resize)
 
 
+def _digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 @pytest.fixture(scope="module")
-def kept_rerun(db: Path, tmp_path_factory: pytest.TempPathFactory) -> tuple[ClosedDesign, pipeline.AeroCad, Path]:
+def kept_rerun(db: Path, tmp_path_factory: pytest.TempPathFactory) -> tuple[ClosedDesign, pipeline.AeroCad, Path,
+                                                                             list[str]]:
+    """The forced, kept re-run, with the assembly STEP digest after each CAD run (review I2)."""
     req = CASES["g1_vtail"]
     host = _closed("g1_vtail", db)
     out_dir = tmp_path_factory.mktemp("kept") / "run"
-    return host, _run(req, _lightened(host), out_dir, _resize(req, db)), out_dir
+    digests: list[str] = []
+    real_cad = pipeline.run_aero_cad
+
+    def recorded(*args, **kwargs):  # type: ignore[no-untyped-def]
+        aero, cad = real_cad(*args, **kwargs)
+        digests.append(_digest(Path(cad.assembly_step_path)))
+        return aero, cad
+
+    patch = pytest.MonkeyPatch()
+    patch.setattr(pipeline, "run_aero_cad", recorded)
+    try:
+        outcome = _run(req, _lightened(host), out_dir, _resize(req, db))
+    finally:
+        patch.undo()
+    return host, outcome, out_dir, digests
 
 
 def test_a_forced_rerun_is_kept_with_the_resized_design(kept_rerun) -> None:
-    host, (closed, _, cad), out_dir = kept_rerun
+    host, (closed, _, cad), out_dir, digests = kept_rerun
 
     assert cad.cad_reruns == 1 and cad.cad_rerun_flag is None
+    # the second CAD's files are the ones in the run folder (the first CAD's assembly was replaced)
+    assert len(digests) == 2 and digests[0] != digests[1]
+    assert _digest(Path(cad.assembly_step_path)) == digests[1]
     assert cad.as_built_ledger is not None
     assert closed.sizing.structure_source == KIT_SOURCE
     assert closed.passes == host.passes + 1
@@ -106,7 +131,7 @@ def test_a_forced_rerun_is_kept_with_the_resized_design(kept_rerun) -> None:
 
 def test_the_gate_excludes_each_sides_own_gear_on_a_real_cad_ledger(kept_rerun) -> None:
     """K-66 end to end: the CAD's gear is its own (packed leg height), and the gate drops each side's own gear."""
-    _, (closed, _, cad), _ = kept_rerun
+    _, (closed, _, cad), _, _ = kept_rerun
     sizing_gear = closed.sizing.empty_mass_breakdown[GEAR_KEY]
     cad_gear = cad.as_built_ledger[GEAR_KEY]
     sized, built = closed.sizing.mtow_kg - sizing_gear, cad.as_built_mass_kg - cad_gear
@@ -129,6 +154,7 @@ def test_a_forced_rerun_that_loses_the_kit_keeps_the_first_cad(db: Path, tmp_pat
 
     assert cad.cad_reruns == 1
     assert cad.cad_rerun_flag is not None and cad.cad_rerun_flag.startswith(CAD_KEPT_FLAG)
+    assert NO_KIT_MARK in cad.cad_rerun_flag and GROUP2_REFUSAL_MARK not in cad.cad_rerun_flag  # review I2
     assert closed is first
     assert cad.as_built_ledger is not None  # the first CAD's kit
     assert (out_dir / FIRST_CAD_MARK).exists() and not pipeline._backup_path(out_dir).exists()
@@ -145,6 +171,6 @@ def test_a_forced_resize_past_the_group_2_line_keeps_the_first_cad(db: Path, tmp
     closed, _, cad = _run(req, first, tmp_path / "run", inflated)
 
     assert cad.cad_reruns == 1
-    assert cad.cad_rerun_flag is not None and cad.cad_rerun_flag.startswith(CAD_KEPT_FLAG)
+    assert cad.cad_rerun_flag is not None and cad.cad_rerun_flag.startswith(CAD_CAP_FLAG)
     assert GROUP2_REFUSAL_MARK in cad.cad_rerun_flag
     assert closed is first and cad.as_built_ledger is not None

@@ -19,7 +19,7 @@ from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
 from src.schemas.state import CADArtifacts  # noqa: E402
 from src.tools.aero_cad import build, cad_packer  # noqa: E402
 from src.tools.as_built import closure  # noqa: E402
-from src.tools.as_built.closure import (CAD_FAILED_FLAG, CAD_KEPT_FLAG, CAD_POD_RERUN_TOL_M, CAD_RERUN_TOL,  # noqa: E402
+from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_FAILED_FLAG, CAD_KEPT_FLAG, CAD_POD_RERUN_TOL_M, CAD_RERUN_TOL,  # noqa: E402
                                         CYCLE_SKIP_FLAG, MAX_CAD_RERUNS, CadRerunKitRefused, ClosedDesign,
                                         needs_rerun, size_as_built, size_from_cad)
 from src.tools.database.seed_data import seed_database  # noqa: E402
@@ -332,7 +332,8 @@ def test_a_resize_that_refuses_the_kit_keeps_the_first_design_and_cad(vtail_clos
 
     closed, _, cad = pipeline.closed_aero_cad(G1_VTAIL_PUSHER_FW, vtail_closed, tmp_path, lambda _: None, S, refuse)
     assert len(seen) == 1 and closed is vtail_closed and cad is not None
-    assert cad.cad_rerun_flag == f"{CAD_KEPT_FLAG} (over the Group 2 kit cap)"
+    # Task 17 review I2: the K-62 refusal has its own flag, apart from "the re-run CAD built no kit"
+    assert cad.cad_rerun_flag == f"{CAD_CAP_FLAG} (over the Group 2 kit cap)"
 
 
 def _no_backup(tmp_path: Path) -> bool:

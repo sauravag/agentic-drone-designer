@@ -28,8 +28,8 @@ from pydantic import BaseModel
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.aero_cad import components
-from src.tools.as_built.closure import size_as_built
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
+from src.tools.as_built.closure import size_as_built
 from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import seed_database
 from src.tools.flight_control.flight_model import build_flight_model
@@ -121,9 +121,15 @@ def stored_snapshot(text: str) -> str:
 
 
 @functools.lru_cache(maxsize=1)
+def _catalog() -> tuple[tempfile.TemporaryDirectory, Path]:
+    """One seeded catalogue for the snapshots (a stable path, so the closure's cache serves every key of a case). The
+    folder is held here and removed at interpreter exit by its finalizer (review M4: no leaked temp folder)."""
+    folder = tempfile.TemporaryDirectory(prefix="golden-catalog-")
+    return folder, seed_database(Path(folder.name) / "cots_catalog.db")
+
+
 def _catalog_db() -> Path:
-    """One seeded catalogue for the snapshots (a stable path, so the closure's cache serves every key of a case)."""
-    return seed_database(Path(tempfile.mkdtemp(prefix="golden-catalog-")) / "cots_catalog.db")
+    return _catalog()[1]
 
 
 def _sizing(case: str) -> Any:

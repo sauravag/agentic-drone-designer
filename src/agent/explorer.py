@@ -59,6 +59,9 @@ BATTERY_LEVERS: Final[frozenset[str]] = frozenset({"liion_specific_energy", "lii
 # Ruling K-67 applies the same to the closure explorer (a kit-eligible failing design's levers would each cost a 14-54 s
 # closure against CLOSURE_BUDGET_S), with the same label.
 MODEL_ESTIMATE_BASIS_NOTE: Final[str] = "ranked on the model estimate; kit closure applied to the chosen option"
+# Task 17 review M1: a tried option whose kit closure does not close says so before its reason (in the K-69 case the
+# model-estimate options are next to the design that just failed as built)
+NOT_AS_BUILT_REASON: Final[str] = "does not close as built"
 # Re-review minor 3 (controller's call): a chosen option the kit closure stops closing hands on to the next-ranked one,
 # at most this many closures (each up to ~25 s cold), so one unlucky ranking cannot leave the designer with nothing.
 MAX_KIT_CLOSURE_TRIES: Final[int] = 3
@@ -433,6 +436,8 @@ def _closed_option(search: _Search, option: ExploreOption, basis: Optional[RunBa
     """`option` with its kit-closed result; its `mtow_saved_kg` stays the model-estimate ranking value, its kit-closed
     saving is the run's closed MTOW minus its own (None without a run basis or a closed MTOW)."""
     closed = _kit_closed_evaluation(search, option, basis)
+    if not closed.closes:
+        closed = replace(closed, reason=f"{NOT_AS_BUILT_REASON}: {closed.reason}")
     saved = None if basis is None or closed.mtow_kg is None else basis.closed_mtow_kg - closed.mtow_kg
     return replace(option, result=closed, closes=closed.closes, kit_closed=True, kit_closed_saved_kg=saved)
 

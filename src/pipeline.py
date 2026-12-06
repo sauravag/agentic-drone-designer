@@ -26,7 +26,7 @@ from src.schemas.requirements import CUSTOM_PAYLOAD, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, SizingOutput
 from src.tools.aero_cad.cad_packer import CADPackingError
 from src.tools.as_built.agreement import as_built_agreement
-from src.tools.as_built.closure import (CAD_FAILED_FLAG, CAD_KEPT_FLAG, CYCLE_SKIP_FLAG, MAX_CAD_RERUNS, CadRerunKitRefused, ClosedDesign,
+from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_FAILED_FLAG, CAD_KEPT_FLAG, CYCLE_SKIP_FLAG, MAX_CAD_RERUNS, CadRerunKitRefused, ClosedDesign,
                                        cad_moved, rerun_skipped, size_as_built, size_from_cad)
 from src.tools.cost.snapshot import price_run
 from src.tools.fabrication.kit import FOLDING_PROP_NOTE
@@ -308,7 +308,7 @@ def _rerun(req: OperationalRequirements, first: AeroCad, out_dir: Path, progress
         snapshot = True
         aero, rerun = run_aero_cad(resized.sizing, resized.bom, req, out_dir, progress, settings)
     except CadRerunKitRefused as exc:
-        return _keep_first(first, f"{CAD_KEPT_FLAG} ({exc})", out_dir, snapshot)
+        return _keep_first(first, f"{CAD_CAP_FLAG} ({exc})", out_dir, snapshot)
     except (*DESIGN_ERRORS, OSError) as exc:
         logger.warning("CAD re-run failed, first CAD kept: %s", exc)
         return _keep_first(first, f"{CAD_FAILED_FLAG} ({exc})", out_dir, snapshot)

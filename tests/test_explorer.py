@@ -98,6 +98,12 @@ def test_a_reference_that_fails_once_kit_closed_still_gets_options(db: Path, mon
 
     assert options
     assert all(o.basis == MODEL_ESTIMATE_BASIS_NOTE for o in options)
+    # review M1: the first option shown is checked on its kit (MAX_KIT_CLOSURE_TRIES), and says it does not close as
+    # built; the kit-closed (tried) options come first
+    first = options[0]
+    assert first.kit_closed and not first.closes and first.result.reason.startswith(explorer.NOT_AS_BUILT_REASON)
+    tried = [o.kit_closed for o in options]
+    assert tried == sorted(tried, reverse=True) and sum(tried) <= explorer.MAX_KIT_CLOSURE_TRIES
 
 
 def test_closure_explorer_offers_nothing_when_the_unchanged_design_closes(db: Path) -> None:
