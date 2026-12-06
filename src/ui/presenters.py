@@ -6,7 +6,7 @@ Kept free of Streamlit so they are unit-testable; app.py only lays out widgets a
 import re
 from collections import Counter
 from pathlib import Path
-from typing import Any, Final, Optional
+from typing import Any, Final, Optional, Sequence
 
 from pydantic import ValidationError
 
@@ -14,12 +14,13 @@ from src.schemas.assumptions import DesignAssumptions
 from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W
 from src.schemas.components import SelectedBOM
 from src.schemas.cost import CostEstimate
-from src.schemas.fabrication import FabricationSettings
+from src.schemas.fabrication import UNCHECKED_KIT_LOAD_CASES_TEXT, FabricationSettings
 from src.schemas.propulsion import OperatingPoint, PropulsionMatch
 from src.schemas.electrical_files import ELECTRICAL_DOWNLOADS, ELECTRICAL_SUBDIR
 from src.ui.cost_presenters import COST_COLUMN, cost_cell, cost_total_cell
 from src.schemas.kit_files import KIT_DOWNLOADS, KIT_SUBDIR, SHEET_GLOB, SHEETS_DIR, stock_slug
-from src.schemas.payload_catalog import payload_display_name
+from src.schemas.payload_catalog import (booked_mass_power, custom_envelope_name, payload_booking_note,
+                                         payload_display_name)
 from src.schemas.requirements import (ARK_JETSON_PAB, CUBE_ORANGE_PLUS, GROUND_ANTENNA_MAX_M, GROUND_ANTENNA_MIN_M,
                                       HAND_LAUNCH_DEFAULTS, HAND_LAUNCH_MTOW_CEILING_KG, LAYOUT_LABELS,
                                       MAX_HAND_LAUNCH_STALL_CAP_MS, OperationalRequirements)
@@ -140,13 +141,21 @@ def avionics_values(req: OperationalRequirements) -> dict[str, str]:
 
 
 def payload_display(req: OperationalRequirements) -> str:
-    """The payload's name: a catalogue model (marked when its mass or power was edited) or Custom."""
-    return payload_display_name(req.payload_model, req.payload_mass_kg, req.payload_power_w)
+    """The payload's name (Custom or a catalogue model); an edited model carries the booking note."""
+    note = payload_booking_note(req.payload_model, req.payload_mass_kg, req.payload_power_w)
+    name = payload_display_name(req.payload_model)
+    return name if note is None else f"{name} ({note})"
+
+
+def booked_payload_power_w(req: OperationalRequirements) -> float:
+    """The payload power sizing booked (datasheet for a named model, stated for Custom)."""
+    return booked_mass_power(req.payload_model, req.payload_mass_kg, req.payload_power_w)[1]
 
 
 def payload_summary(req: OperationalRequirements) -> str:
-    """One line for the results headline, e.g. 'SIYI ZT30 (0.854 kg, 9 W)'."""
-    return f"{payload_display(req)} ({req.payload_mass_kg:g} kg, {req.payload_power_w:g} W)"
+    """One line for the results headline, e.g. 'SIYI ZT30 (0.854 kg, 9 W)': the booked mass and power."""
+    mass, power = booked_mass_power(req.payload_model, req.payload_mass_kg, req.payload_power_w)
+    return f"{payload_display(req)} ({mass:g} kg, {power:g} W)"
 
 
 def avionics_summary(req: OperationalRequirements, assumptions: DesignAssumptions) -> str:
@@ -208,7 +217,7 @@ def bom_rows(bom: SelectedBOM, cost: Optional[CostEstimate] = None) -> list[dict
         ("Cruise motor", "cruise_motor", bom.cruise_motor, 1), ("Cruise propeller", "cruise_propeller",
                                                                 bom.cruise_propeller, 1),
         ("Cruise ESC", "cruise_esc", bom.cruise_esc, 1),
-        ("Battery", "battery", bom.battery, 1), ("Payload", "payload", bom.payload, 1),
+        ("Battery", "battery", bom.battery, 1), ("Payload", "payload", _payload_line(bom), 1),
         ("Generator", "ice_generator", bom.ice_generator, 1),
         ("Lift motor", "vtol_motor", bom.vtol_motor, bom.vtol_motor_count),
         ("Lift propeller", "vtol_propeller", bom.vtol_propeller, bom.vtol_motor_count),
@@ -230,6 +239,14 @@ def bom_rows(bom: SelectedBOM, cost: Optional[CostEstimate] = None) -> list[dict
                  "Mass (kg)": round(bom.total_hardware_mass_kg, 3), "Power (W)": None,
                  COST_COLUMN: cost_total_cell(cost)})
     return rows
+
+
+def _payload_line(bom: SelectedBOM) -> Any:
+    """The payload row at the mass it is built with (ruling K-17): a Custom payload's stated mass, named after the
+    catalogue class whose envelope it takes (a size and power reference only)."""
+    if bom.payload_booked is None:
+        return bom.payload
+    return bom.payload_booked.model_copy(update={"name": custom_envelope_name(bom.payload.name)})
 
 
 def _item_name(label: str, part: Any) -> str:
@@ -254,6 +271,7 @@ def propulsion_match_rows(match: PropulsionMatch) -> list[dict[str, Any]]:
     return [operating_point_row(op) for op in match.operating_points]
 
 
+KIT_LOAD_CASES_LABEL: Final[str] = "Kit load cases"  # ruling K-54: shown on every run that built a kit
 LEGACY_ALLOWANCE_TEXT: Final[str] = "in the avionics allowance (record sized before named avionics)"
 
 
@@ -308,10 +326,18 @@ def cad_rows(cad: CADArtifacts, settings: Optional[FabricationSettings] = None) 
         ("CG", f"{cad.x_cg_m:.3f} m aft of nose"),
         ("Interferences", str(cad.collision_count)),
         ("As-built mass", f"{cad.as_built_mass_kg:.2f} kg"),
-        *([("Laser kit", kit.removeprefix("Laser kit: "))] if kit else []),
+        *([("Laser kit", kit.removeprefix("Laser kit: ")), (KIT_LOAD_CASES_LABEL, UNCHECKED_KIT_LOAD_CASES_TEXT)]
+          if kit else []),
         ("Ixx / Iyy / Izz", f"{cad.ixx_kgm2:.3g} / {cad.iyy_kgm2:.3g} / {cad.izz_kgm2:.3g} kg·m²"),
         ("Ixz", f"{cad.ixz_kgm2:.3g} kg·m²"),
     ]
+
+
+def gate_rows(gates: Sequence[dict[str, Any]]) -> list[dict[str, str]]:
+    """The critic gates as Gate / Status / Detail (review M3: "not gated" is its own status); a gate dict saved before
+    the status existed reads it from `passed`."""
+    return [{"Gate": str(g.get("name", "")), "Status": str(g.get("status") or ("pass" if g.get("passed") else "fail")),
+             "Detail": str(g.get("detail", ""))} for g in gates]
 
 
 def fcs_rows(fcs: FCSArtifacts) -> list[dict[str, str]]:

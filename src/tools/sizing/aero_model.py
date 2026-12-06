@@ -19,7 +19,11 @@ CL_MAX_3D_FACTOR: Final[float] = 0.90  # finite-wing / 2D CLmax knockdown
 ALPHA_SWEEP_DEG: Final[np.ndarray] = np.linspace(-5.0, 20.0, 51)
 POLAR_MACH: Final[float] = 0.05
 
-VNE_TO_CRUISE: Final[float] = 1.4  # design dive speed / cruise (CS-23 style margin)
+# Design dive speed / cruise: used as V_D for loads (the never-exceed speed is lower, V_NE <= 0.9 V_D). 1.4 is a
+# retained margin, not a clause figure (ruling K-27): above the sourced minimum V_D >= 1.25 V_C (14 CFR 23.335(b)(1),
+# 1-1-11 edition, historical). 23.335(b)(2)(i)'s 1.40 V_C min is not applied (a manned-aircraft wing-loading
+# formula). Full basis: fabrication.load_case_basis.ENVELOPE_SPEED_BASIS.
+VNE_TO_CRUISE: Final[float] = 1.4
 
 # Drag area of one stopped (parked) lift rotor per diameter squared: CD0 += n * C * D^2 / S_wing, inside the misc
 # factor. It is what remains of the old lump QUADPLANE_DRAG_PENALTY (0.008, booms + stopped rotors, which also sat

@@ -3,7 +3,7 @@ R43/R44 with the tube alone, and the kit's EPP spar is exactly what sizing booke
 
 import dataclasses
 import re
-from typing import Any
+from typing import Any, Optional
 
 import pytest
 
@@ -65,7 +65,7 @@ def test_epp_wing_spar_steps_down_where_a_uniform_tube_does_not_fit_the_foam() -
     for inner, outer in zip(segments, segments[1:]):  # telescoping: each member slides inside the one inboard
         assert outer.tube.od_m <= inner.tube.id_m + FIT_EPS_M
         assert outer.y_start_m == pytest.approx(inner.y_end_m)
-    report = wing_stiffness(spar.plan, None, False, wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.aspect_ratio,
+    report = wing_stiffness(spar.plan, None, None, wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.aspect_ratio,
                             wing.v_cruise_ms, SETTINGS)  # the stepped spar, tube alone
     assert report.passes and spar.stiffness == report and not spar.plan.dbox
 
@@ -243,8 +243,8 @@ def test_kit_epp_largest_tube_failing_is_a_readable_no_kit(epp_sizing: Any, epp_
 
 def _built_up_plan(sizing: Any, layout: Any, airfoil: Any) -> Any:
     """The built-up path as it was: strength plan, then the stiffness checks with the D-box fallback."""
-    def check(spar: Any, with_dbox: bool) -> Any:
-        return wing_stiffness(spar, airfoil, with_dbox, sizing.mtow_kg, layout.wing.semi_span_m, layout.wing.chord_at,
+    def check(spar: Any, dbox_thickness_m: Optional[float]) -> Any:
+        return wing_stiffness(spar, airfoil, dbox_thickness_m, sizing.mtow_kg, layout.wing.semi_span_m, layout.wing.chord_at,
                               sizing.aspect_ratio, sizing.v_cruise_ms, SETTINGS)
 
     return stiffen_spar(build_kit.kit_spar_plan(sizing, layout, airfoil, SETTINGS), check, SETTINGS)

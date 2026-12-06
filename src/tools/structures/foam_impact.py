@@ -3,7 +3,8 @@
 The energy method: a block absorbs sigma x (the foam volume it crushes) when it crushes at the block crush allowable
 sigma, so the impact passes when E <= sigma x V_crushed, i.e. the mean crush stress E / V_crushed is at most sigma.
 V_crushed is the integral of the contact area over the stroke (for a prismatic nose block, frontal area x stroke).
-- Belly landing: E = 1/2 MTOW BELLY_SINK_MS^2, stroke PAD_STROKE_FRACTION of the pad thickness, the round pad's real
+- Belly landing: E = 1/2 MTOW BELLY_SINK_MS^2 (BELLY_SINK_MS is the sourced 14 CFR 23.473(d) 7 ft/s floor,
+  `fabrication.load_case_basis.LANDING_SINK_RATE_FLOOR_MS`, ruling K-26), stroke PAD_STROKE_FRACTION of the pad thickness, the round pad's real
   contact patch (`belly_landing.pad_crushed_volume_m3`).
 - Nose-in: E = 1/2 MTOW V^2 at the stall speed as a true airspeed at the take-off site (`nose_speed_ms`), stroke
   NOSE_STROKE_FRACTION of the block's length.
@@ -20,8 +21,13 @@ from typing import Callable, Final, Optional, Sequence
 
 from src.tools.aero_cad.belly_landing import BellyGeometry, Point, belly_landing_clearance, pad_crushed_volume_m3
 from src.tools.aero_cad.layout import FUSELAGE_PROFILE
+from src.tools.fabrication.load_case_basis import LANDING_SINK_RATE_FLOOR_MS
 
-BELLY_SINK_MS: Final[float] = 1.5  # belly-landing sink speed at the MTOW
+BELLY_SINK_MS: Final[float] = LANDING_SINK_RATE_FLOOR_MS  # belly-landing sink speed at the MTOW (K-26)
+# Crush strokes, ruling K-28: unsourced (pre-existing on master). Searched 2026-12-03: the ARPRO EPP datasheets
+# (e.g. ARPRO 5150 at 60 g/l: 340 / 475 / 1000 kPa at 25 / 50 / 75 % strain, ISO 844) give stress at fixed strains,
+# not a usable crush stroke, and no standard found gives one. Kept at 0.5; the build sheet names them as unsourced
+# (`foam_assumptions.epp_estimates`).
 PAD_STROKE_FRACTION: Final[float] = 0.5  # belly pad crush stroke, of its thickness
 NOSE_STROKE_FRACTION: Final[float] = 0.5  # nose block crush stroke, of its length
 PAD_THICKNESS_STEP_M: Final[float] = 0.0025  # belly pad thickness search step

@@ -133,7 +133,13 @@ def test_a_kit_warning_is_a_design_warning_exactly_once(tmp_path: Path, db: Path
     with_kit_warning = {**state, "cad_artifacts": _kit_cad("no kit: shell model used")}
     hits = [w for w in nodes.run_warnings(with_kit_warning) if "no kit: shell model used" in w]
     assert len(hits) == 1
-    assert not any("kit" in w.lower() for w in nodes.run_warnings({**state, "cad_artifacts": _kit_cad(None)}))
+    # Task 15: the closure's warning notes are run warnings now (review M3) and g1's K-57 cycle note names its kit; this
+    # checks the CAD's kit warning alone
+    # Task 16: the stub CAD's 10 kg against g1's cycle-resolved 4.28 kg is a K-64 agreement warning (it names the kit);
+    # the CAD here agrees with the sizing so that only the kit warning is under test
+    agreeing = _kit_cad(None).model_copy(update={"as_built_mass_kg": state["sizing_results"].mtow_kg})
+    no_notes = {**state, "cad_artifacts": agreeing, "closure_notes": []}
+    assert not any("kit" in w.lower() for w in nodes.run_warnings(no_notes))
 
 
 def test_run_aero_cad_hands_the_settings_and_design_day_to_build_aero_cad(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -207,7 +213,8 @@ def _epp_inputs(tmp_path: Path, wing_material: str, launch_method: str):
 def test_report_lists_epp_estimates_and_hand_launch_limits(tmp_path: Path) -> None:
     text = "\n".join(report._sections(_epp_inputs(tmp_path, "epp", "hand")))
     assert "### EPP foam wing estimates" in text and "### Hand-launch limits" in text
-    for expected in ("45 kg/m³", "60 kg/m³", "0.21 MPa", "1.15", "1.5 m/s", "5° nose-up", "true airspeed",
+    # K-26 sourced belly sink: the belly-landing line reads 2.13 m/s (was 1.5 m/s)
+    for expected in ("45 kg/m³", "60 kg/m³", "0.21 MPa", "1.15", "2.13 m/s", "5° nose-up", "true airspeed",
                      "2 mm", "at most 9.07 kg", "8.33 m/s"):
         assert expected in text, expected
 

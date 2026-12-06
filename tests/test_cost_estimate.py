@@ -24,9 +24,10 @@ from src.tools.cost.rules import CAUTION_FALLBACK_FLAG, NO_ESTIMATE_FLAG, VAT_IN
 from src.tools.cost.snapshot import COST_FILE, price_run
 from src.tools.cost.wiring_pricing import ESTIMATE_RUN_SET_FLAG
 from src.tools.cost.wiring_runs import estimate_wire_runs
-from src.tools.database.matcher import select_bom
+from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
+from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.tools.as_built.closure import size_as_built
 from src.tools.electrical.wiring import write_connections_csv
-from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.ui.agent_service import to_view
 from src.ui.design_archive import build_zip
 from src.ui.presenters import downloadable_files
@@ -37,7 +38,7 @@ KIT_WARNING = "kit refused: the wing panel does not fit the laser bed"
 LEGACY_KIT_REASON = "kit predates quantities.json: re-run the kit export"
 COST_WARNING_PREFIX = "Cost not estimated: "
 INPUT_WARNING_PREFIX = "Cost estimate incomplete: "
-G3_LINES_NOT_PRICED = 21  # 11 BOM + 9 wiring + the ground unit (task-8-report.md breakdown)
+G3_LINES_NOT_PRICED = 22  # 11 BOM + 10 wiring (3/0 AWG battery lead: kit-fix K-11) + the ground unit
 
 
 def load_cost(out_dir: Path) -> Optional[CostEstimate]:
@@ -116,6 +117,26 @@ def test_lift_parts_are_priced_per_rotor(designs, prices):
         assert ln.quantity == bom.vtol_motor_count == 4
 
 
+def test_custom_payload_is_priced_at_its_booked_mass(designs, prices):  # kit-fix K-17: the payload as built
+    sizing, bom = designs["g1"]  # Custom 1.0 kg in the LiDAR class envelope (1.2 kg); comparables key on mass ±40 %
+    assert bom.payload_booked is not None
+    light = bom.model_copy(update={"payload_booked": bom.payload_booked.model_copy(update={"mass_kg": 0.5})})
+    (priced,) = [ln for ln in estimate_cost(CASES["g1"], sizing, bom, None, prices).lines if ln.bom_field == "payload"]
+    (unpriced,) = [ln for ln in estimate_cost(CASES["g1"], sizing, light, None, prices).lines
+                   if ln.bom_field == "payload"]
+    assert priced.is_priced  # the 0.905 kg Zenmuse L2 comparable is inside 1.0 kg ±40 %
+    assert not unpriced.is_priced  # ... but not inside 0.5 kg ±40 %, although the class row is 1.2 kg
+
+
+def test_custom_payload_cost_line_is_named_like_its_bom_row(designs, prices):  # review M3: not the class product
+    from src.ui.presenters import bom_rows
+
+    sizing, bom = designs["g1"]
+    (payload,) = [ln for ln in estimate_cost(CASES["g1"], sizing, bom, None, prices).lines if ln.bom_field == "payload"]
+    (row,) = [r for r in bom_rows(bom) if r["Part"] == "Payload"]
+    assert payload.item == row["Item"] == f"Custom payload ({bom.payload.name} envelope)"
+
+
 def test_battery_is_cells_times_count_and_a_pack_assembly_line(designs, prices):
     _, bom = designs["g1"]
     cells, assembly = [ln for ln in _estimate(designs, "g1", prices).lines if ln.bom_field == "battery"]
@@ -130,7 +151,7 @@ def test_not_priced_count_excludes_the_no_kit_line(designs, prices):
     assert len([ln for ln in unpriced if NO_KIT_FLAG in ln.cost_flags]) == 1
     assert est.totals.lines_not_priced == len(unpriced) - 1 == G3_LINES_NOT_PRICED
     groups = [ln.group for ln in unpriced if NO_KIT_FLAG not in ln.cost_flags]
-    assert (groups.count("wiring"), groups.count("ground")) == (9, 1)
+    assert (groups.count("wiring"), groups.count("ground")) == (10, 1)
 
 
 def test_unpriced_ground_unit_is_not_priced_not_zero(designs, prices):
@@ -201,8 +222,9 @@ def test_empty_wiring_rows_show_wiring_not_estimated(prices):
 
 
 def test_refused_kit_excludes_airframe_but_uses_routed_table(designs, prices, tmp_path):
-    sizing, _ = designs["g1"]
-    table = write_connections_csv(estimate_wire_runs(sizing, CASES["g1"]), tmp_path / "electrical" / "conn.csv")
+    sizing, bom = designs["g1"]
+    table = write_connections_csv(estimate_wire_runs(sizing, CASES["g1"], bom.battery),
+                                  tmp_path / "electrical" / "conn.csv")
     est = _estimate(designs, "g1", prices, _cad(kit_warning=KIT_WARNING, connections_path=str(table)))
     (airframe,) = _group(est, "airframe")
     assert KIT_WARNING in airframe.item and not airframe.is_priced
@@ -325,9 +347,10 @@ def test_pipeline_writes_cost_json_and_keeps_sizing(tmp_path):
                               with_aero_cad=False)
     assert (run.out_dir / COST_FILE).is_file() and run.cost is not None
     assert load_cost(run.out_dir) == run.cost
-    sizing = size_aircraft(G1_ELECTRIC_FW)
+    # Task 14: the pipeline sizes through the kit/mass closure, so the unchanged sizing and BOM are the closure's
+    closed = size_as_built(G1_ELECTRIC_FW, None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, tmp_path / "c.db")
+    sizing, bom = closed.sizing, closed.bom
     assert json.loads((run.out_dir / "sizing.json").read_text()) == sizing.model_dump(mode="json")
-    bom = select_bom(tmp_path / "c.db", component_needs(sizing, G1_ELECTRIC_FW))
     assert json.loads((run.out_dir / "bom.json").read_text()) == bom.model_dump(mode="json")
 
 
@@ -352,9 +375,11 @@ def test_agent_run_prices_the_design_and_keeps_sizing(tmp_path):
     out = Path(state["out_dir"])
     assert state["cost_estimate"] is not None and state.get("cost_error") is None
     assert load_cost(out) == state["cost_estimate"]
-    sizing = size_aircraft(G1_ELECTRIC_FW, state["sizing_overrides"] or None)
+    # Task 14: run_sizing sizes through the kit/mass closure, so the unchanged sizing and BOM are the closure's
+    closed = size_as_built(G1_ELECTRIC_FW, state["sizing_overrides"], DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION,
+                           tmp_path / "db" / "catalog.db")
+    sizing, bom = closed.sizing, closed.bom
     assert json.loads((out / "sizing.json").read_text()) == sizing.model_dump(mode="json")
-    bom = select_bom(tmp_path / "db" / "catalog.db", component_needs(sizing, G1_ELECTRIC_FW))
     assert json.loads((out / "bom.json").read_text()) == bom.model_dump(mode="json")
 
 

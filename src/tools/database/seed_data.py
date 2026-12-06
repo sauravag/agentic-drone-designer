@@ -52,7 +52,10 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 #     fpv_goggles rows (FPV Task 7).
 # 17: Task 7 fix round 1: HGLRC M100 PRO dropped (ruling FR-18), SKY04X PRO second source.
 # 18: fpv_packs.burst_c and burst_duration_s (ruling FR-30, Task 10 fix round).
-CATALOG_VERSION: Final[int] = 18
+# feat/kit-fix seeded its own 12 (SIYI UniPod NV10 mass 0.628 -> 0.498 kg, vendor page 2026-12-02) and 13
+#     (power_modules.min_voltage_v, ruling K-21); both changes are in this catalog.
+# 19: kit-fix merged onto the FPV catalog (ruling FR-35): above every number either branch seeded.
+CATALOG_VERSION: Final[int] = 19
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,

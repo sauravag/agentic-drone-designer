@@ -92,7 +92,8 @@ class SizingOutput(_Frozen):
     cl_loiter: Optional[Positive] = None
     # --- extensions consumed by matcher / CAD / critic ---
     assumed_ld_cruise: Positive  # L/D the sizing loop assumed; critic compares to VSPAERO
-    payload_mass_kg: Positive
+    payload_mass_kg: Positive  # the booked payload's mass (datasheet for a named model)
+    payload_name: Optional[str] = None  # the booked payload part; None in records that predate it
     dod_group: Literal[1, 2, 3]
     propulsion_type: Literal["electric", "series_hybrid"]
     airframe_topology: Literal["fixed_wing", "quadplane_vtol"]
@@ -127,6 +128,15 @@ class SizingOutput(_Frozen):
     regulated_rails: tuple[str, ...] = ()
     # The matched propulsion set the design was sized with (spec 6.5); None in records that predate matching.
     propulsion_match: Optional[PropulsionMatch] = None
+    # The rounded pack sizing booked (kit-fix spec 5.1: the lightest whole-string pack at the energy sizing needs, in
+    # the matched cell's voltage class and series count), the sizings it took, and the loop's notes (pass budget, any
+    # pack cycle). None / () in records sized before the pack loop: the BOM then uses the match's cell and series.
+    battery_pack_name: Optional[str] = None
+    battery_cell_name: Optional[str] = None
+    battery_series: Optional[int] = Field(None, ge=1)
+    battery_parallel: Optional[int] = Field(None, ge=1)
+    pack_passes: Optional[int] = Field(None, ge=1)
+    sizing_notes: tuple[str, ...] = ()
     # The wing's construction and what the kit, VSPAERO and SITL need from the requirements (they see only this
     # record). Defaults load records that predate the EPP wing; throw speed is set for a hand launch only, and the
     # foam densities for an EPP wing only (the values sizing used).
@@ -134,6 +144,17 @@ class SizingOutput(_Frozen):
     hand_launch_throw_speed_ms: Optional[Positive] = None
     epp_panel_density_kg_m3: Optional[Positive] = None
     epp_block_density_kg_m3: Optional[Positive] = None
+    # The as-built mass sizing was closed on (kit-fix spec 5.2): the built pod whose diameter and length set the
+    # fuselage drag (the geometry diameter above stays the sized one), the diameter its growth cap is anchored on, the
+    # closure's passes, and where the structure mass came from ("kit": the as-built ledger; "kit (cycle-resolved; model
+    # breakdown)": a kit/no-kit cycle resolved to the kit (K-57), whose breakdown is still the model's; "model
+    # estimate": no kit, sizing's own estimate). None in records sized without it.
+    built_pod_diameter_m: Optional[Positive] = None
+    built_pod_length_m: Optional[Positive] = None
+    kit_pod_anchor_m: Optional[Positive] = None
+    built_mass_passes: Optional[int] = Field(None, ge=1)
+    structure_source: Optional[Literal["kit", "kit (cycle-resolved; model breakdown)", "model estimate",
+                                       "re-sized on the as-built ledger; no kit"]] = None
 
     @model_validator(mode="after")
     def _mass_closure(self) -> "SizingOutput":
@@ -218,6 +239,16 @@ class CADArtifacts(_Frozen):
     # mass and the OML aerodynamics book it, sizing books its own. None in records saved before it.
     fuselage_diameter_m: Optional[Positive] = None
     fuselage_length_m: Optional[Positive] = None
+    # The CAD ledger (plan Task 15): the final packed mass items under sizing's breakdown keys (`as_built.ledger`: the
+    # kit at the balanced station, the residual gear and the wiring booked, routed when routed) and the packed pod
+    # (diameter, length); the kit/mass closure re-runs on them when they differ from the host's. Ledger None without a
+    # kit; both None in older records.
+    as_built_ledger: Optional[dict[str, NonNegative]] = None
+    built_pod_m: Optional[tuple[Positive, Positive]] = None
+    # sizing -> BOM -> CAD re-runs ATTEMPTED for this CAD (closure.MAX_CAD_RERUNS at most); one that was not kept (its
+    # first CAD kept) still counts, and `cad_rerun_flag` then says why
+    cad_reruns: int = Field(0, ge=0)
+    cad_rerun_flag: Optional[str] = None  # a re-run skipped (cycle-resolved kit) or not kept (it lost the kit), K-60
     # Cruise-propeller hub of the packed layout (structural axes). None in records saved before it existed: those are
     # all nose tractors with the hub at the origin.
     propeller_x_m: Optional[Finite] = None
@@ -284,12 +315,13 @@ class DesignState(TypedDict):
     assumptions: list[str]  # defaults the parser applied, reported verbatim
     design_assumptions: DesignAssumptions  # the designer's technology constants for this run
     fabrication: FabricationSettings  # laser-cut kit settings for this run (never sent to or changed by the LLM)
-    gate_results: list[dict]  # latest critic gates: {name, passed, detail}
+    gate_results: list[dict]  # latest critic gates: {name, passed, detail, status, gated} (+ side, driver)
     critic_log: list[dict]  # one entry per critic pass
     stage_error: Optional[dict[str, str]]  # {stage, message} of a tool node that failed this iteration
     converged: bool  # every critic gate passed
     critic_exhausted: bool  # iteration cap reached, or no knob could move
     fatal_error: Optional[str]  # the run cannot continue (e.g. the LLM parser is unavailable)
+    closure_notes: list[str]  # the closed design's warning notes (cycle resolution, CAD re-run), run warnings
     sitl_error: Optional[str]  # the SITL stage could not complete (distinct from completed-but-failed)
     explorer_mode: str  # closure | airframe | improvement | none, set when the report is compiled
     explore_options: list[dict]  # ExploreOption.to_json() of the closure options (empty otherwise)

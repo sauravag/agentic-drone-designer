@@ -41,7 +41,8 @@ from src.schemas.kit_files import (
     SHEETS_SUBDIR,
     sheet_file_name,
 )
-from src.tools.fabrication.kit import OVERWRAP_LABEL, Kit, KitPart, KitUnavailable, LinearKind, TubePart, part_solid, tube_solid
+from src.tools.fabrication.kit import (OVERWRAP_LABEL, UNCHECKED_LOAD_CASES_NOTE, Kit, KitPart, KitUnavailable, LinearKind,
+                                       TubePart, part_solid, tube_solid)
 from src.tools.fabrication.foam_export import foam_sections, remove_foam_files, write_foam_files
 from src.tools.fabrication.kit_dxf import LAYER_CUT_INNER, LAYER_CUT_OUTER, LAYER_ENGRAVE, add_wire, new_cut_document
 from src.tools.fabrication.kit_labels import label_layout, label_strokes
@@ -49,9 +50,9 @@ from src.tools.aero_cad import mass_properties as mp
 from src.tools.fabrication.kit_mass import GLUE_NAME, areal_density_kg_m2, kit_mass_items
 from src.tools.fabrication.kit_quantities import kit_quantities, write_kit_quantities
 from src.tools.fabrication.nesting import MM_PER_M, Placement, kerfed_part, nest, place_kerfed
+from src.tools.fabrication.pin_holes import PA_TO_MPA, bolt_shear_allow_pa, bolt_shear_basis, bolt_shear_pa
 from src.tools.fabrication.wing_box_bosses import BOSS_LABELS, PIN_BOSS_LABELS
 from src.tools.fabrication.wing_parts import ROOT_PIN_BOSS_LABEL
-from src.tools.fabrication.wing_retention import BOLT_CHORD_FRACTION
 from src.tools.fabrication.wing_stiffness import REVERSAL_MARGIN, TIP_DEFLECTION_LOAD_FACTOR
 
 __all__ = ["BUILD_SHEET_SECTIONS", "KitFiles", "KitSolids", "PARTS_CSV_COLUMNS", "build_sheet_text", "carbon_solids",
@@ -73,6 +74,9 @@ LAY_UP_STEPS: Final[tuple[str, ...]] = (
     "Glue the mitre where the two sockets meet.",
     "Wrap between the plates: {layers} layers of cloth over the mitre, lapping {lap_mm:.1f} mm onto each socket.",
 )
+FORMER_TAB_GLUE_NOTE: Final[str] = (  # ruling K-53: the crutch rail minimum counts each slot closed by its tab
+    "Glue every former tab into its crutch slot (`C-1`): the glued tab closes the slot, and the crutch side rails "
+    "beside the component openings count on it for their 8 mm minimum.")
 LEFT_ROOT_PIN_BOSS_LABEL: Final[str] = ROOT_PIN_BOSS_LABEL.replace("WR-", "WL-")  # the mirrored panel's boss
 BOSS_ROLES: Final[dict[str, str]] = {
     BOSS_LABELS[1]: "socket boss, inner face of `WM-R`",
@@ -82,15 +86,21 @@ BOSS_ROLES: Final[dict[str, str]] = {
     ROOT_PIN_BOSS_LABEL: "pin boss, outboard face of the right root rib",
     LEFT_ROOT_PIN_BOSS_LABEL: "pin boss, outboard face of the left root rib",
 }
-WING_NUTS: Final[str] = "2 M5 nuts, one captive in each nut plate (`NP-R`, `NP-L`)"
+WING_NUTS: Final[str] = "2 {size} nuts, one captive in each nut plate (`NP-R`, `NP-L`)"  # the bolt's size (K-45)
 WING_CONNECTORS: Final[str] = "2 wing connectors"
 RETENTION_STEPS: Final[tuple[str, ...]] = (
-    "Glue `NP-R` to the outboard face of `WR-01` (and `NP-L` to `WL-01`) over the bolt hole, press an M5 nut into "
+    "Glue `NP-R` to the outboard face of `WR-01` (and `NP-L` to `WL-01`) over the bolt hole, press a {size} nut into "
     "its hexagon and fix it with a drop of epoxy: the nut is captive.",
     "Drill the fuselage cover through the bolt holes of `WM-R` and `WM-L` once the cover is on.",
     "Plug each wing's spar into its socket with the pin in its holes.",
     "From inside the fuselage, put a washer on the bolt and drive it through `WM-R` (or `WM-L`), the cover and "
     "`WR-01` (or `WL-01`) into the captive nut; tighten by hand, it is nylon.",
+)
+BOLT_STRENGTH_NOTE: Final[str] = (  # Task 7 (ruling K-47; final review M3: no ruling ID in the build sheet)
+    "Wing bolt strength: the {size} nylon bolt's shear at the plate/doubler interface, {shear:.1f} MPa on its "
+    "thread root under the pin's couple load ({load:.0f} N), is within {allow:.1f} MPa ({basis}). Bending of the "
+    "bolt's shank across the fuselage cover gap is not checked. The rating is for nylon conditioned at 50 % RH; it does "
+    "not cover water-saturated nylon."
 )
 DBOX_NOTE: Final[str] = (
     "Leading-edge D-box (R45): glue {t} mm balsa sheet, grain spanwise, over the inset rib noses on the top and "
@@ -264,8 +274,9 @@ def _summary(kit: Kit, items: Mapping[str, mp.MassItem], placements: Mapping[str
 
 
 def _notes(kit: Kit) -> list[str]:
-    """The kit's build notes (boom-end motor wiring, folding propeller) under the summary; none for most kits."""
-    return ["", *(f"**Note:** {note}." for note in kit.notes)] if kit.notes else []
+    """The kit's build notes (boom-end motor wiring, folding propeller) under the summary, then the load cases no
+    kit is checked for (ruling K-54)."""
+    return ["", *(f"**Note:** {note}." for note in (*kit.notes, UNCHECKED_LOAD_CASES_NOTE))]
 
 
 def _parts(kit: Kit, settings: FabricationSettings, items: Mapping[str, mp.MassItem]) -> list[str]:
@@ -307,7 +318,8 @@ def _linear(kit: Kit, settings: FabricationSettings) -> list[str]:
 
 
 def _joins(kit: Kit) -> list[str]:
-    return [f"- {join}" for join in kit.joins] if kit.joins else ["No glued joins beyond the slot-and-tab fits."]
+    joins = [f"- {join}" for join in kit.joins] if kit.joins else ["No glued joins beyond the slot-and-tab fits."]
+    return [*joins, "", FORMER_TAB_GLUE_NOTE] if any(p.label.startswith("C-1") for p in kit.parts) else joins
 
 
 def _centreline_joint(kit: Kit, settings: FabricationSettings) -> list[str]:
@@ -328,7 +340,7 @@ def _centreline_joint(kit: Kit, settings: FabricationSettings) -> list[str]:
 
 
 def _dbox_mass_g(kit: Kit, settings: FabricationSettings) -> float:
-    return _g(kit.dbox_area_m2 * areal_density_kg_m2("dbox", settings))
+    return _g(kit.dbox_area_m2 * areal_density_kg_m2("dbox", settings, kit.dbox_sheet_m))
 
 
 def _covering(kit: Kit, settings: FabricationSettings) -> list[str]:
@@ -353,21 +365,31 @@ def _wing_stiffness(kit: Kit, settings: FabricationSettings) -> list[str]:
              f"(needs above {report.reversal_required_ms:.1f} m/s = {REVERSAL_MARGIN:.2f} x V_NE)",
              f"- D-box: {'yes' if has_dbox else 'no'}"]
     if has_dbox:
-        t = f"{_to_mm(settings.dbox_sheet_thickness_m):g}"
-        lines += [f"- D-box area: {kit.dbox_area_m2:.3f} m²", f"- D-box mass: {_dbox_mass_g(kit, settings):.1f} g",
+        t = f"{_to_mm(kit.dbox_sheet_m):g}"
+        lines += [f"- D-box sheet: {t} mm balsa (the thinnest of the stock ladder that passes)",
+                  f"- D-box area: {kit.dbox_area_m2:.3f} m²", f"- D-box mass: {_dbox_mass_g(kit, settings):.1f} g",
                   "", DBOX_NOTE.format(t=t)]
     return lines
 
 
-def _hardware(kit: Kit) -> list[str]:
+def _bolt_strength(kit: Kit, settings: FabricationSettings) -> str:
+    size, load = kit.spar.bolt.size, kit.spar.pin.load_n
+    return BOLT_STRENGTH_NOTE.format(size=size.name, shear=bolt_shear_pa(size, load) * PA_TO_MPA, load=load,
+                                     allow=bolt_shear_allow_pa(settings) * PA_TO_MPA, basis=bolt_shear_basis(settings))
+
+
+def _hardware(kit: Kit, settings: FabricationSettings) -> list[str]:
     bolt = kit.wing_bolt
-    bolts = f"2 nylon wing bolts M5 × {_to_mm(bolt.length_m):.0f} mm with washers (grip {_to_mm(bolt.grip_m):.1f} mm)"
+    bolts = (f"2 nylon wing bolts {bolt.size_name} × {_to_mm(bolt.length_m):.0f} mm with washers (grip "
+             f"{_to_mm(bolt.grip_m):.1f} mm)")
     pins = f"2 × {round(_to_mm(kit.spar.pin.rod_m), 1):g} mm anti-rotation pins"
-    where = (f"Wing bolt (R36), one per side: spanwise on the wing's chord line at {BOLT_CHORD_FRACTION:.1%} chord, "
+    where = (f"Wing bolt (R36), one per side: spanwise on the wing's chord line at {bolt.chord_fraction:.1%} chord, "
              f"{_to_mm(bolt.aft_of_spar_m):.0f} mm aft of the spar axis at the root; it crosses `WM-R` at "
              f"x = {_to_mm(bolt.plate_x_m):.0f} mm, z = {_to_mm(bolt.plate_z_m):.0f} mm (`WM-L` mirrored).")
-    steps = [f"{n}. {step}" for n, step in enumerate(RETENTION_STEPS, 1)]
-    return [*(f"- {item}" for item in (bolts, WING_NUTS, pins, WING_CONNECTORS)), "", where, "", *steps]
+    steps = [f"{n}. {step.format(size=bolt.size_name)}" for n, step in enumerate(RETENTION_STEPS, 1)]
+    nuts = WING_NUTS.format(size=bolt.size_name)
+    return [*(f"- {item}" for item in (bolts, nuts, pins, WING_CONNECTORS)), "", where, "", *steps, "",
+            _bolt_strength(kit, settings)]
 
 
 def build_sheet_text(kit: Kit, settings: FabricationSettings, placements: Mapping[str, Sequence[Placement]],
@@ -378,7 +400,7 @@ def build_sheet_text(kit: Kit, settings: FabricationSettings, placements: Mappin
     by_name = _items_by_name(kit, settings, items)
     bodies = (_summary(kit, by_name, placements), _parts(kit, settings, by_name), _tubes(kit), _linear(kit, settings),
               _joins(kit), _centreline_joint(kit, settings), _covering(kit, settings),
-              _wing_stiffness(kit, settings), _hardware(kit))
+              _wing_stiffness(kit, settings), _hardware(kit, settings))
     lines = ["# Laser-cut kit build sheet", ""]
     for heading, body in zip(BUILD_SHEET_SECTIONS, bodies, strict=True):
         lines += [f"## {heading}", "", *body, ""]

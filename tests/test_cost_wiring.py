@@ -28,8 +28,8 @@ HV_LABEL = "Builder-supplied HV connector"
 
 
 def _rows(designs: dict, case: str) -> tuple[RunRow, ...]:
-    sizing, _ = designs[case]
-    return estimate_run_rows(sizing, CASES[case])
+    sizing, bom = designs[case]
+    return estimate_run_rows(sizing, CASES[case], bom.battery)
 
 
 def _by_item(lines: tuple) -> dict:
@@ -52,18 +52,25 @@ def line_with(lines: tuple, prefix: str) -> list:
 # ------------------------------------------------------------------------------------------ the run set ---
 @pytest.mark.parametrize("case", list(CASES))
 def test_rebuilt_estimate_run_set_matches_sizing(designs, case):  # R8, all seven references
-    sizing, _ = designs[case]
-    runs = estimate_wire_runs(sizing, CASES[case])
+    sizing, bom = designs[case]
+    runs = estimate_wire_runs(sizing, CASES[case], bom.battery)  # the booked pack places the node (kit-fix K-11)
     assert sum(r.mass_kg for r in runs) == pytest.approx(sizing.estimated_wiring_kg, rel=1e-9)
-    rows = estimate_run_rows(sizing, CASES[case])
+    rows = estimate_run_rows(sizing, CASES[case], bom.battery)
     assert [(r.from_part, r.to_part, r.gauge_awg, r.length_m, r.conductors) for r in rows] == [
         (r.from_part, r.to_part, r.gauge_awg, r.length_m, r.conductors) for r in runs]
 
 
+def test_edited_named_payload_runs_use_the_booked_datasheet_power(designs):  # kit-fix K-3: sizing books datasheet
+    sizing, bom = designs["g1_epp_hand"]  # NextVision Raptor, 7 W datasheet
+    edited = CASES["g1_epp_hand"].model_copy(update={"payload_power_w": 40.0})
+    assert estimate_wire_runs(sizing, edited, bom.battery) == estimate_wire_runs(sizing, CASES["g1_epp_hand"],
+                                                                                bom.battery)
+
+
 def test_no_rows_without_a_matched_set_or_avionics(designs):
-    sizing, _ = designs["g1"]
-    assert estimate_run_rows(sizing.model_copy(update={"propulsion_match": None}), CASES["g1"]) == ()
-    assert estimate_run_rows(sizing.model_copy(update={"avionics_set": None}), CASES["g1"]) == ()
+    sizing, bom = designs["g1"]
+    assert estimate_run_rows(sizing.model_copy(update={"propulsion_match": None}), CASES["g1"], bom.battery) == ()
+    assert estimate_run_rows(sizing.model_copy(update={"avionics_set": None}), CASES["g1"], bom.battery) == ()
 
 
 def test_quadplane_uses_four_lift_rotors(designs):
@@ -73,10 +80,11 @@ def test_quadplane_uses_four_lift_rotors(designs):
 
 # -------------------------------------------------------------------------------- connection table reader ---
 def test_connection_table_round_trips(designs, tmp_path):
-    sizing, _ = designs["g1"]
-    path = write_connections_csv(estimate_wire_runs(sizing, CASES["g1"]), tmp_path / "electrical" / "connections.csv")
+    sizing, bom = designs["g1"]
+    path = write_connections_csv(estimate_wire_runs(sizing, CASES["g1"], bom.battery),
+                                 tmp_path / "electrical" / "connections.csv")
     read = read_connection_table(path)
-    expected = estimate_run_rows(sizing, CASES["g1"])
+    expected = estimate_run_rows(sizing, CASES["g1"], bom.battery)
     assert len(read) == len(expected)
     for got, want in zip(read, expected):
         assert (got.from_part, got.to_part, got.gauge_awg, got.connector, got.conductors, got.kind) == (
@@ -134,12 +142,12 @@ def test_parse_awg_inverts_awg_text():
 
 
 # --------------------------------------------------------------------------------------------- pricing ---
-def test_g1_wire_metres_and_connectors(designs):  # gauges {12, 18, 26}; XT60 x2, XT30 x4, JST-GH x5, servo x5
+def test_g1_wire_metres_and_connectors(designs):  # 2S (kit-fix): gauges {8, 10, 18, 26}; AS150, XT90, XT30 x4, ...
     rows = _rows(designs, "g1")
     lines = _by_item(wiring_lines(rows, default_price_list(), routed=True))
     metres = {awg: sum(r.length_m * r.conductors for r in rows if r.gauge_awg == awg and r.connector != PM_CABLE)
-              for awg in (12, 18, 26)}
-    assert {int(k.rsplit(":", 1)[1]) for k in lines if k.startswith("wire:silicone:")} == {12, 18, 26}
+              for awg in (8, 10, 18, 26)}
+    assert {int(k.rsplit(":", 1)[1]) for k in lines if k.startswith("wire:silicone:")} == {8, 10, 18, 26}
     for awg, expected in metres.items():
         line = lines[f"wire:silicone:{awg}"]
         assert line.quantity == pytest.approx(expected) and line.unit == "m" and line.group == "wiring"
@@ -147,21 +155,23 @@ def test_g1_wire_metres_and_connectors(designs):  # gauges {12, 18, 26}; XT60 x2
     all_26 = sum(r.length_m * r.conductors for r in rows if r.gauge_awg == 26)
     assert lines["wire:silicone:26"].quantity < all_26  # the module cable's wire is not bought
     counts = {item: lines[item].quantity for item in lines if item.startswith("connector:")}
-    assert counts == {"connector:XT60": 2, "connector:XT30": 4, "connector:JST-GH": 5, "connector:servo-plug": 5}
-    assert lines["connector:XT60"].is_priced and lines["connector:XT30"].is_priced
+    assert counts == {"connector:AS150": 1, "connector:XT90": 1, "connector:XT30": 4, "connector:JST-GH": 5,
+                      "connector:servo-plug": 5}
+    assert lines["connector:AS150"].is_priced and lines["connector:XT30"].is_priced
+    assert not lines["connector:XT90"].is_priced and NO_ESTIMATE_FLAG in lines["connector:XT90"].cost_flags
     assert not lines["connector:JST-GH"].is_priced and NO_ESTIMATE_FLAG in lines["connector:JST-GH"].cost_flags
-    assert lines["connector:XT60"].unit == "pair" and lines["connector:XT60"].label == "Connector XT60"
+    assert lines["connector:AS150"].unit == "pair" and lines["connector:AS150"].label == "Connector AS150"
 
 
-def test_wire_and_connectors_are_bought_in_whole_units(designs):  # ruling C-17
+def test_wire_and_connectors_are_bought_in_whole_units(designs):  # ruling C-17; g1_vtail is the 4S/12 AWG G1 (kit-fix)
     prices = default_price_list()
-    lines = _by_item(wiring_lines(_rows(designs, "g1"), prices, routed=True))
+    lines = _by_item(wiring_lines(_rows(designs, "g1_vtail"), prices, routed=True))
     wire = lines["wire:silicone:12"]
     close = [r for r in prices.exact("wire:silicone:12") if r.unit_qty <= OVERSIZED_LISTING_FACTOR * wire.quantity]
     totals = [math.ceil(wire.quantity / r.unit_qty) * r.price_usd for r in close]
     assert wire.cost_low_usd == pytest.approx(min(totals)) and wire.cost_high_usd == pytest.approx(max(totals))
-    assert wire.cost_low_usd == pytest.approx(2.40) and wire.cost_high_usd == pytest.approx(4.29)  # two 1 m listings
-    assert any(f.startswith("bought 1 m (1 x 1)") and "need 0.88" in f for f in wire.cost_flags), wire.cost_flags
+    assert wire.cost_low_usd == pytest.approx(7.20) and wire.cost_high_usd == pytest.approx(12.87)  # 3 x two 1 m listings
+    assert any(f.startswith("bought 3 m (3 x 1)") and "need 2.061" in f for f in wire.cost_flags), wire.cost_flags
     assert not any("30.48" in f for f in wire.cost_flags)  # review M1: the 100 ft spool is not one aircraft's buy
     assert wire.cost_basis == "exact"
     xt60 = lines["connector:XT60"]  # a 5-set pack for two pairs
@@ -192,11 +202,14 @@ def test_connection_table_feeds_wiring_lines_end_to_end(tmp_path):
     assert not any(ESTIMATE_RUN_SET_FLAG in ln.cost_flags for ln in lines.values())
 
 
-def test_zero_length_runs_and_module_cable_add_no_lines(designs):  # Review Focus 4 (g2: a 6 AWG run of 0 m)
-    rows = _rows(designs, "g2")
-    assert any(r.gauge_awg == 6 and r.length_m == 0.0 for r in rows)
+def test_zero_length_runs_and_module_cable_add_no_lines(designs):  # Review Focus 4
+    # g3: its only 12 AWG run (DC-DC -> power module) is 0 m. (g2's 0 m 6 AWG battery lead now has the half-pack
+    # length: the node sits at the booked pack's forward face, kit-fix K-11.)
+    zero = _rows(designs, "g3")
+    assert [r.length_m for r in zero if r.gauge_awg == 12] == [0.0]
+    assert "wire:silicone:12" not in {ln.item for ln in wiring_lines(zero, default_price_list(), routed=True)}
+    rows = _rows(designs, "g2")  # g2: a module cable with length
     lines = wiring_lines(rows, default_price_list(), routed=True)
-    assert "wire:silicone:6" not in {ln.item for ln in lines}
     assert not any(PM_CABLE in ln.item or PM_CABLE in ln.label for ln in lines)
     assert all(ln.quantity > 0 for ln in lines)
     assert all(ln.cost_low_usd is None or ln.cost_low_usd > 0 for ln in lines)
@@ -234,8 +247,10 @@ def test_g3_hv_connectors_grouped_by_rating(designs):
     assert sum(ln.quantity for ln in hv_lines) == len(hv_rows)
     assert len(hv_lines) == len({r.connector for r in hv_rows})
     by_amps = {round(float(ln.item.split("/")[1].split(" A")[0])): ln for ln in hv_lines}
-    assert by_amps[232].quantity == 1 and by_amps[232].is_priced  # SB350: 350 A within the class
-    assert by_amps[74].quantity == 4 and not by_amps[74].is_priced  # four lift feeds, one line
+    # K-38 matched at own mass: g3 settles on the 50S set (50S9P, 298.15 kg): the battery feed 234 -> 237 A and the
+    # lift feeds 75 -> 76 A (210 V DC class)
+    assert by_amps[237].quantity == 1 and by_amps[237].is_priced  # SB350: 350 A within the class (50S9P, kit-fix)
+    assert by_amps[76].quantity == 4 and not by_amps[76].is_priced  # four lift feeds, one line
     assert all(BUILDER_SUPPLIED_FLAG in ln.cost_flags and ln.unit == "pair" for ln in hv_lines)
     assert not any(ln.item.startswith("connector:HV") for ln in lines)
 

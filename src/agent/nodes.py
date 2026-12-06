@@ -25,10 +25,11 @@ from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import DesignState
 from src.tools.cost.estimate import NO_CAD_REASON
 from src.tools.cost.snapshot import price_run
-from src.tools.database.matcher import select_bom
+from src.tools.as_built.closure import ClosedDesign, size_as_built
+from src.tools.database.matcher import ComponentNotFoundError, select_bom
 from src.tools.database.seed_data import DEFAULT_DB_PATH
 from src.tools.propulsion.match_types import PropulsionMatchError
-from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from src.tools.sizing.mission_solver import component_needs
 from src.viewer.build import viewer_warning
 
 logger = logging.getLogger(__name__)
@@ -104,19 +105,27 @@ def _assumptions(state: DesignState) -> DesignAssumptions:
     return state.get("design_assumptions") or DEFAULT_ASSUMPTIONS
 
 
+def _sizing_stage(exc: Exception) -> str:
+    """The stage a sizing failure is reported at: the closure selects the BOM too, so a catalog refusal stays "cots"."""
+    if isinstance(exc, PropulsionMatchError):
+        return critic.PROPULSION_STAGE
+    return "cots" if isinstance(exc, ComponentNotFoundError) else "sizing"
+
+
 def run_sizing(state: DesignState, ctx: AgentContext) -> Update:
     (req,) = _require(state, "requirements")
     overrides: dict[str, float] = state.get("sizing_overrides") or {}
     _tool(ctx, f"run_sizing (iteration {state.get('iteration_count', 0)}, overrides {overrides or 'none'})")
     cleared: Update = {"selected_bom": None, "aero_stability": None, "cad_artifacts": None, "fcs_artifacts": None,
                        "stage_error": None, "sitl_error": None}
-    try:
-        sizing = size_aircraft(req, overrides, _assumptions(state))
+    try:  # sized closed on the as-built kit at the default wing station (kit-fix 5.2), as every entry point
+        closed = size_as_built(req, overrides, _assumptions(state), state.get("fabrication") or DEFAULT_FABRICATION,
+                               ctx.db_path)
     except pipeline.DESIGN_ERRORS as exc:
-        stage: str = critic.PROPULSION_STAGE if isinstance(exc, PropulsionMatchError) else "sizing"
-        return cleared | {"sizing_results": None, "stage_error": {"stage": stage, "message": str(exc)}}
-    _write(state, "sizing.json", sizing)
-    return cleared | {"sizing_results": sizing}
+        return cleared | {"sizing_results": None, "stage_error": {"stage": _sizing_stage(exc), "message": str(exc)},
+                          "closure_notes": []}
+    _write(state, "sizing.json", closed.sizing)
+    return cleared | {"sizing_results": closed.sizing, "closure_notes": list(closed.warning_notes)}
 
 
 def match_cots(state: DesignState, ctx: AgentContext) -> Update:
@@ -130,18 +139,40 @@ def match_cots(state: DesignState, ctx: AgentContext) -> Update:
     return {"selected_bom": bom}
 
 
+def _host_closed(state: DesignState, ctx: AgentContext) -> ClosedDesign:
+    """The run's host closure (cached: run_sizing made it), with the BOM match_cots selected."""
+    req, bom = _require(state, "requirements", "selected_bom")
+    closed = size_as_built(req, state.get("sizing_overrides") or {}, _assumptions(state),
+                           state.get("fabrication") or DEFAULT_FABRICATION, ctx.db_path)
+    return replace(closed, bom=bom)
+
+
+def _cad_resize(state: DesignState, ctx: AgentContext) -> pipeline.Resize:
+    """`closure.size_from_cad` bound to the run's inputs."""
+    return pipeline.cad_resize(state["requirements"], state.get("sizing_overrides") or {}, _assumptions(state),
+                               state.get("fabrication") or DEFAULT_FABRICATION, ctx.db_path)
+
+
 def build_aero_cad(state: DesignState, ctx: AgentContext) -> Update:
+    """Aero/CAD, re-sizing once on the CAD ledger when the balanced station's kit or pod moved (plan Task 15)."""
     if not ctx.with_aero_cad:
         return {}
-    req, sizing, bom, out_dir = _require(state, "requirements", "sizing_results", "selected_bom", "out_dir")
+    req, sizing, out_dir = _require(state, "requirements", "sizing_results", "out_dir")
     try:
-        aero, cad = pipeline.run_aero_cad(sizing, bom, req, Path(out_dir), ctx.progress,
-                                         state.get("fabrication") or DEFAULT_FABRICATION)
+        closed = replace(_host_closed(state, ctx), sizing=sizing)
+        closed, aero, cad = pipeline.closed_aero_cad(req, closed, Path(out_dir), ctx.progress,
+                                                     state.get("fabrication") or DEFAULT_FABRICATION,
+                                                     _cad_resize(state, ctx))
     except pipeline.DESIGN_ERRORS as exc:
         return {"stage_error": {"stage": "aero_cad", "message": str(exc)}}
+    update: Update = {"aero_stability": aero, "cad_artifacts": cad, "closure_notes": list(closed.warning_notes)}
+    if cad is not None and cad.cad_reruns:
+        _write(state, "sizing.json", closed.sizing)
+        _write(state, "bom.json", closed.bom)
+        update |= {"sizing_results": closed.sizing, "selected_bom": closed.bom}
     _write(state, "aero.json", aero)
     _write(state, "cad.json", cad)
-    return {"aero_stability": aero, "cad_artifacts": cad}
+    return update
 
 
 def generate_and_verify_fcs(state: DesignState, ctx: AgentContext) -> Update:
@@ -250,9 +281,13 @@ def run_warnings(state: DesignState) -> list[str]:
     """Everything the report (and the web form) must flag, most serious first."""
     sizing, aero, cad, fcs = (state.get("sizing_results"), state.get("aero_stability"),
                               state.get("cad_artifacts"), state.get("fcs_artifacts"))
-    warnings: list[str] = list(pipeline.design_warnings(sizing, aero, cad, fcs)) if sizing else []
-    if state.get("requirements") is not None:
-        warnings += pipeline.payload_warnings(state["requirements"], state.get("selected_bom"))
+    notes = state.get("closure_notes") or []
+    req, bom = state.get("requirements"), state.get("selected_bom")
+    # the critic's failed gate carries a blocking agreement into NON-CONVERGENCE, so it is not repeated here
+    warnings: list[str] = (list(pipeline.design_warnings(sizing, aero, cad, fcs, notes, req=req, bom=bom,
+                                                         show_blocking=False)) if sizing else [])
+    if req is not None:
+        warnings += pipeline.payload_warnings(req, bom)
     if not state.get("converged"):
         warnings.insert(0, "NON-CONVERGENCE: the design did not pass every critic gate: "
                            + "; ".join(state.get("validation_errors", [])))
@@ -299,7 +334,8 @@ def _report_inputs(state: DesignState) -> report.ReportInputs:
         aero=aero, cad=cad, fcs=fcs, converged=bool(state.get("converged")),
         iterations=state.get("iteration_count", 0), final_gates=state.get("gate_results", []),
         critic_log=state.get("critic_log", []), assumptions=state.get("assumptions", []), design_assumptions=_assumptions(state),
-        warnings=tuple(warnings), lineage=state.get("lineage"), cost=state.get("cost_estimate"))
+        warnings=tuple(warnings), lineage=state.get("lineage"), cost=state.get("cost_estimate"),
+        closure_notes=tuple(state.get("closure_notes") or ()))
 
 
 def _options_facts(options: list[ExploreOption], state: DesignState) -> str:
@@ -326,12 +362,13 @@ def compile_report(state: DesignState, ctx: AgentContext) -> Update:
     options: list[ExploreOption] = []
     explanation: Optional[OptionsExplanation] = None
     note: Optional[str] = None
-    if mode == "closure" and unchanged_closes(inputs.requirements, inputs.design_assumptions, ctx.db_path):
+    settings = state.get("fabrication") or DEFAULT_FABRICATION  # the run's kit settings (K-73)
+    if mode == "closure" and unchanged_closes(inputs.requirements, inputs.design_assumptions, ctx.db_path, settings):
         mode, note = "airframe", unchanged_closes_note(state)  # no closure option would be a real fix
         inputs = replace(inputs, explorer_note=note)
     if mode == "closure":
         _tool(ctx, "compile_report: exploring options that close the design")
-        options = explore_closure(inputs.requirements, inputs.design_assumptions, ctx.db_path)
+        options = explore_closure(inputs.requirements, inputs.design_assumptions, ctx.db_path, settings)
         _write(state, "options.json", [option.to_json() for option in options])
         facts = _options_facts(options, state)
         explanation = _explain_options(ctx, facts) if options else None

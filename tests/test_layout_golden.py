@@ -13,6 +13,13 @@ from tests.golden import GOLDEN_DIR, snapshot, stored_snapshot
 VSP_KEYS = ("sizing", "layout", "params", "jsbsim", "kit", "vsp_geometry")
 EXPECTED = {**{case: set(VSP_KEYS) for case in ("g1", "g2")}, "g3": {"sizing", "layout"}, "g1_kit": {"kit"}}
 STORED = sorted(GOLDEN_DIR.glob("*/*.json"))
+# Kit-fix Task 12 re-baseline: the g1 and g1_kit kit snapshots were regenerated after Task 7 (K-40..K-47: pin and
+# bolt stations; g1 builds with an M3 bolt at 37.5 % chord and its pin at 45 %, g1_kit now refuses), Task 8 (K-51:
+# crutch nose slivers trimmed) and K-34 (plain ribs cleaned after the LE-notch cut).
+
+
+def _param(path):
+    return pytest.param(path, id=f"{path.parent.name}-{path.stem}")
 
 
 @pytest.fixture(scope="module")
@@ -20,7 +27,7 @@ def snapshots() -> dict[str, dict[str, str]]:
     return {}  # case -> snapshot, filled lazily so each case is computed once
 
 
-@pytest.mark.parametrize("path", STORED, ids=[f"{p.parent.name}-{p.stem}" for p in STORED])
+@pytest.mark.parametrize("path", [_param(p) for p in STORED])
 def test_reference_outputs_unchanged(path, snapshots):
     case, key = path.parent.name, path.stem
     if key == "vsp_geometry":

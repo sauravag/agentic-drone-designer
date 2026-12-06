@@ -2,17 +2,18 @@
 parallel are the fewest that meet the energy and the peak current at the nominal pack voltage.
 
 Mass and box come from `pack_envelope` with the run's specific energy and energy density, so the editable
-assumption still governs pack mass; the C-rate follows from the cell's continuous current.
+assumption still governs pack mass. The per-cell current is the cell's continuous rating, derated to the run's
+editable C-rate for the chemistry (kit-fix ruling K-5), and the pack's C-rate follows from it.
 """
 
 import math
-from typing import Final
+from typing import Final, Sequence
 
 from src.schemas.assumptions import Chemistry, DesignAssumptions
 from src.schemas.components import Battery, Cell
 from src.tools.database.cell_voltages import (LI_ION_LOADED_MIN_V_CELL, LIPO_LOADED_MIN_V_CELL,  # noqa: F401
                                              LOADED_MIN_V_CELL)
-from src.tools.database.seed_data import pack_envelope
+from src.tools.database.seed_data import catalog_rows, pack_envelope
 from src.units import WH_TO_J
 
 # The Battery part schema's mass bound (read from the schema, so the two never drift apart).
@@ -57,15 +58,24 @@ def _strings(required: float, per_string: float) -> int:
     return max(1, math.ceil(required / per_string * (1.0 - _CEIL_SLACK)))
 
 
+def cell_current_a(cell: Cell, assumptions: DesignAssumptions) -> float:
+    """Continuous current one cell may supply: its rating, capped at the run's C-rate for its chemistry (ruling K-5:
+    the editable `*_max_c_rate` assumption is a derating ceiling, so a user's setting is never silently dead)."""
+    capacity_ah: float = cell.capacity_wh / cell.nominal_voltage_v
+    return min(cell.max_current_a, assumptions.max_c_rate(cell.chemistry) * capacity_ah)
+
+
 def build_pack(cell: Cell, series: int, energy_j: float, peak_power_w: float,
                assumptions: DesignAssumptions) -> Battery:
     """The pack of `series` cells per string with the fewest parallel strings that hold `energy_j` and supply
-    `peak_power_w` at the nominal pack voltage. No safety margin is added here (the caller owns margins)."""
+    `peak_power_w` at the nominal pack voltage, each cell at `cell_current_a`. No safety margin is added here (the
+    caller owns margins)."""
     _require_series(series)
     energy_wh: float = _require_positive(energy_j, "energy_j") / WH_TO_J
     peak_w: float = _require_positive(peak_power_w, "peak_power_w")
     voltage: float = series * cell.nominal_voltage_v
-    parallel: int = max(_strings(energy_wh, series * cell.capacity_wh), _strings(peak_w / voltage, cell.max_current_a))
+    current_a: float = cell_current_a(cell, assumptions)
+    parallel: int = max(_strings(energy_wh, series * cell.capacity_wh), _strings(peak_w / voltage, current_a))
     capacity_wh: float = series * parallel * cell.capacity_wh
     chem: Chemistry = cell.chemistry
     mass, length, width, height = pack_envelope(
@@ -77,6 +87,36 @@ def build_pack(cell: Cell, series: int, energy_j: float, peak_power_w: float,
     cell_capacity_ah: float = cell.capacity_wh / cell.nominal_voltage_v
     return Battery(
         name=f"{cell.name} {series}S{parallel}P", chemistry=chem, capacity_wh=capacity_wh,
-        max_c_rate=cell.max_current_a / cell_capacity_ah, voltage_v=voltage, mass_kg=mass,
+        max_c_rate=current_a / cell_capacity_ah, voltage_v=voltage, mass_kg=mass,
         length_m=length, width_m=width, height_m=height, cell_name=cell.name, series=series, parallel=parallel,
     )
+
+
+def voltage_class(cell: Cell) -> tuple[str, float, float]:
+    """(chemistry, nominal V, max V): cells sharing it give the same bus voltage at any series count."""
+    return (cell.chemistry, cell.nominal_voltage_v, cell.max_voltage_v)
+
+
+def class_cells(cell_name: str) -> tuple[Cell, ...]:
+    """The catalogue cells in the voltage class of the named cell (including it)."""
+    cells: list[Cell] = catalog_rows("cells")
+    for named in cells:
+        if named.name == cell_name:
+            return tuple(c for c in cells if voltage_class(c) == voltage_class(named))
+    raise ValueError(f"unknown cell '{cell_name}'")
+
+
+def lightest_pack(cells: Sequence[Cell], series: int, energy_j: float, peak_power_w: float,
+                  assumptions: DesignAssumptions) -> tuple[Cell, Battery]:
+    """The lightest rounded pack over `cells` at `series` for this energy and peak power (ties by cell name). A cell
+    whose pack breaks the part limit is skipped; the first refusal is raised when every cell breaks it."""
+    packs: list[tuple[Cell, Battery]] = []
+    refused: list[PackLimitError] = []
+    for cell in cells:
+        try:
+            packs.append((cell, build_pack(cell, series, energy_j, peak_power_w, assumptions)))
+        except PackLimitError as exc:  # this cell's pack breaks the part limit; another cell's may not
+            refused.append(exc)
+    if not packs:
+        raise refused[0]
+    return min(packs, key=lambda item: (item[1].mass_kg, item[0].name))

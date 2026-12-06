@@ -18,7 +18,7 @@ from typing import Any, Final, Literal, Optional, Sequence
 from pydantic import BaseModel, ValidationError
 
 from src.agent.agent_schemas import MAX_WHAT_IFS, DesignerTurn, ProposedChange
-from src.agent.evaluator import Evaluation, evaluate, with_reserve_floor
+from src.agent.evaluator import MODEL_ESTIMATE_CHECK_NOTE, Evaluation, evaluate, with_reserve_floor
 from src.agent.llm import StructuredLLM
 from src.agent.parsing import issue_message
 from src.agent.prompts import DESIGNER_SYSTEM
@@ -43,13 +43,15 @@ RULES: Final[tuple[str, ...]] = (
     "from designer_message or the history text.",
     "Never claim that a re-run happened: a proposal only fills the designer's review panel.",
     f"At most {MAX_WHAT_IFS} what-ifs per round; change only the allowed fields, within their bounds.",
-    "Results are checked with sizing and catalog only; aerodynamics, CAD and SITL may still find issues.",
+    f"Results are {MODEL_ESTIMATE_CHECK_NOTE}; the kit, aerodynamics, CAD and SITL may still find issues.",
     "If final_round is true, answer now: what-ifs you add will be checked but you will not see the results.",
 )
 TRUNCATED_NOTE: Final[str] = "(Only the first {limit} what-ifs of a round were checked.)"
 ROUND_LIMIT_NOTE: Final[str] = "(Round limit reached; the what-if results shown are from the solver.)"
 LATE_WHAT_IFS_NOTE: Final[str] = "(The what-ifs below were checked after this answer was written.)"
 DROPPED_NOTE: Final[str] = "(Proposal '{label}' was dropped: {error})"
+# Ruling K-73: what-ifs are evaluated on the model estimate (seconds each, not a kit closure); the answer says so
+BASIS_NOTE: Final[str] = f"(What-ifs {MODEL_ESTIMATE_CHECK_NOTE}.)"
 KNOBS_REFUSED: Final[str] = "knob changes ({names}) are only allowed after an airframe failure"
 DUPLICATE_FIELDS: Final[str] = "a field may change only once: {names}"
 
@@ -270,8 +272,9 @@ def _checked_proposal(ctx: ChatContext, proposed: Optional[ProposedChange],
     return with_reserve_floor(change, _proposal_result(ctx, change, results), ctx.assumptions), None
 
 
-def _notes(rounds: _Rounds, dropped: Optional[str]) -> list[str]:
-    notes = [TRUNCATED_NOTE.format(limit=MAX_WHAT_IFS)] if rounds.truncated else []
+def _notes(rounds: _Rounds, dropped: Optional[str], proposal_checked: bool) -> list[str]:
+    notes = [BASIS_NOTE] if rounds.results or proposal_checked else []  # N4: a lone proposal is checked too
+    notes += [TRUNCATED_NOTE.format(limit=MAX_WHAT_IFS)] if rounds.truncated else []
     notes += [ROUND_LIMIT_NOTE] if rounds.count == MAX_ROUNDS and not rounds.turn.done else []
     notes += [LATE_WHAT_IFS_NOTE] if rounds.late else []
     return notes + ([dropped] if dropped else [])
@@ -284,5 +287,5 @@ def answer(llm: StructuredLLM, ctx: ChatContext, history: tuple[ChatMessage, ...
     proposed = rounds.turn.proposal
     shown = [rounds.turn.message, *(r.change.label for r in rounds.results), *([proposed.label] if proposed else [])]
     strays = stray_numbers("\n".join(shown), _facts_text(ctx, history, rounds.results, proposal))
-    return ChatMessage(role="agent", text="\n\n".join([rounds.turn.message, *_notes(rounds, dropped)]),
+    return ChatMessage(role="agent", text="\n\n".join([rounds.turn.message, *_notes(rounds, dropped, proposal is not None)]),
                        what_ifs=rounds.results, proposal=proposal, stray_numbers=tuple(strays), rounds=rounds.count)

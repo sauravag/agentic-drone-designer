@@ -7,16 +7,18 @@ Every engineering number comes from the deterministic tools; this module only se
 the artifacts to `outputs/<run_id>/`, and turns cross-checks into human-readable warnings.
 """
 
+import functools
 import importlib.util
 import json
 import logging
 import math
 import re
+import shutil
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Final, Optional, TypeVar, Union, overload
+from typing import Callable, Final, Mapping, Optional, Sequence, TypeVar, Union, overload
 
 from pydantic import BaseModel
 
@@ -26,14 +28,18 @@ from src.schemas.cost import CostEstimate
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.fpv_requirements import FpvRequirements, Requirements
 from src.schemas.fpv_state import FpvBOM, FpvSizingOutput
-from src.schemas.requirements import OperationalRequirements
+from src.schemas.requirements import CUSTOM_PAYLOAD, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, SizingOutput
 from src.tools.aero_cad.cad_packer import CADPackingError
+from src.tools.as_built.agreement import as_built_agreement
+from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_FAILED_FLAG, CAD_KEPT_FLAG, CYCLE_SKIP_FLAG, MAX_CAD_RERUNS,
+                                       ClosedDesign, cad_moved, cap_reason, rerun_skipped, size_as_built,
+                                       size_from_cad)
 from src.tools.cost.snapshot import price_run
 from src.tools.fabrication.kit import FOLDING_PROP_NOTE
 from src.tools.sizing import layouts
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, AeroAnalysisError, ld_deviations
-from src.tools.database.matcher import ComponentNotFoundError, select_bom
+from src.tools.database.matcher import ComponentNotFoundError
 from src.tools.electrical.placement import IncompleteAvionicsError
 from src.tools.database.seed_data import CATALOG_VERSION, DEFAULT_DB_PATH, catalog_version, seed_database
 from src.tools.flight_control.flight_model import FlightModelError
@@ -42,7 +48,7 @@ from src.tools.flight_control.runtime import (MAX_OVERSHOOT, MAX_SETTLING_S, MAX
                                               SitlValidationError, sitl_available)
 from src.tools.fpv.bom import select_fpv_bom
 from src.tools.fpv.sizing import size_fpv
-from src.tools.sizing.mission_solver import SizingDivergenceError, component_needs, size_aircraft
+from src.tools.sizing.mission_solver import SizingDivergenceError
 from src.tools.sizing.topology import GroupClassificationError
 from src.viewer.build import viewer_warning
 
@@ -72,6 +78,11 @@ _SEED_LOCK: Final = threading.Lock()
 
 Progress = Callable[[str], None]
 RunT = TypeVar("RunT")
+# Re-sizes on a CAD ledger and pod (`closure.size_from_cad` with the run's inputs bound)
+Resize = Callable[[Mapping[str, float], tuple[float, float]], ClosedDesign]
+AeroCad = tuple[ClosedDesign, Optional[AeroStabilityOutput], Optional[CADArtifacts]]
+FIRST_CAD_SUFFIX: Final[str] = ".first-cad"  # the run folder's copy while a CAD re-run might be discarded (K-60)
+DISCARDED_CAD_SUFFIX: Final[str] = ".discarded-cad"  # the re-run's folder while the first CAD's is swapped back in
 
 
 class PipelineError(RuntimeError):
@@ -159,9 +170,15 @@ def _ld_notes(sizing: SizingOutput, aero: AeroStabilityOutput) -> list[str]:
 
 
 def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
-                    cad: Optional[CADArtifacts], fcs: Optional[FCSArtifacts] = None) -> tuple[str, ...]:
-    """Cross-checks between sizing, VSPAERO, the as-built CAD and SITL that the critic (M5) will act on."""
-    notes: list[str] = []
+                    cad: Optional[CADArtifacts], fcs: Optional[FCSArtifacts] = None,
+                    closure_notes: Sequence[str] = (), *, req: Optional[OperationalRequirements] = None,
+                    bom: Optional[SelectedBOM] = None, show_blocking: bool = True) -> tuple[str, ...]:
+    """Cross-checks between sizing, VSPAERO, the as-built CAD and SITL that the critic (M5) will act on, and the
+    closed design's warning notes (`ClosedDesign.warning_notes`: cycle resolution, CAD re-run). `req` and `bom` let
+    the as-built agreement re-check a heavier cycle-resolved kit's limits (K-70); without them such a kit is never
+    cleared (its gap is not shown as a mere warning), so the run's callers pass both. `show_blocking` False leaves a
+    blocking agreement out: the agent's critic already reports it as a failed gate (shown once)."""
+    notes: list[str] = list(closure_notes)
     if fcs is not None and not fcs.passed:
         notes.append(f"SITL doublet test failed after {fcs.attempts} attempt(s) ({_governing_note(fcs)}): "
                      f"roll overshoot {fcs.roll_overshoot:.0%} / settling {fcs.roll_settling_s:.1f} s, "
@@ -171,13 +188,19 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
     if aero is not None:
         notes.extend(_ld_notes(sizing, aero))
     if cad is not None:
+        agreement = as_built_agreement(sizing, cad, req, bom)
+        if agreement.warning or (agreement.blocks and show_blocking):  # the pipeline has no critic to show it
+            notes.append(f"As-built agreement: {agreement.detail}")
         growth: float = cad.as_built_mass_kg / sizing.mtow_kg - 1
-        if abs(growth) > MASS_CONVERGENCE_TOLERANCE:
+        # a kit-built design's agreement is the gate's (gear excluded, K-66; review I2): the totals line is for the rest
+        if not agreement.gated and abs(growth) > MASS_CONVERGENCE_TOLERANCE:
             notes.append(f"As-built mass {cad.as_built_mass_kg:.2f} kg is {growth:+.0%} vs sized MTOW "
                          f"{sizing.mtow_kg:.2f} kg (outside the ±3% convergence band; catalog parts or the "
                          f"enlarged pod differ from the sizing estimate).")
         if cad.kit_warning:
             notes.append(f"Laser-cut kit: {cad.kit_warning}")
+        if cad.cad_rerun_flag:
+            notes.append(f"CAD re-run: {cad.cad_rerun_flag}")
         band = layouts.static_margin_band(sizing.airframe_layout)
         if not band.minimum <= cad.static_margin <= band.maximum:
             notes.append(f"Final static margin {cad.static_margin:.3f} is outside {band.minimum}-{band.maximum}.")
@@ -192,18 +215,25 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
 
 
 def payload_warnings(req: OperationalRequirements, bom: Optional[SelectedBOM]) -> tuple[str, ...]:
-    """The sizing budgets the requested payload mass/power; the catalog snaps to the next sensor up, which
-    can be heavier or hungrier. Flag the gap so an optimistic energy budget is never silent."""
+    """A named model is booked at its datasheet mass and power: say so when the designer's edit was ignored. A Custom
+    payload is sized and built at its stated mass and power (ruling K-17); the catalog class the parts list shows is a
+    size and power reference only, so say when it differs."""
     if bom is None:
         return ()
     part, notes = bom.payload, []
+    if req.payload_model != CUSTOM_PAYLOAD:
+        if req.payload_edited:
+            notes.append(f"{part.name}: booked at datasheet {part.mass_kg:.2f} kg / {part.power_w:.0f} W "
+                         f"(requested {req.payload_mass_kg:.2f} kg / {req.payload_power_w:.0f} W); edited values "
+                         "ignored — choose Custom to size a different payload.")
+        return tuple(notes)
     if part.power_w > req.payload_power_w * (1 + PAYLOAD_TOLERANCE):
-        notes.append(f"Catalog payload '{part.name}' draws {part.power_w:.0f} W but the sizing budgeted "
-                     f"{req.payload_power_w:.0f} W: endurance is optimistic. Set the payload power to "
-                     f"{part.power_w:.0f} W and re-run for a closed energy budget.")
+        notes.append(f"Catalog payload class '{part.name}' shown in the parts list draws {part.power_w:.0f} W; the "
+                     f"design is sized and wired for the stated {req.payload_power_w:.0f} W. If the real payload "
+                     "draws more, set its power and re-run.")
     if part.mass_kg > req.payload_mass_kg * (1 + PAYLOAD_TOLERANCE):
-        notes.append(f"Catalog payload '{part.name}' weighs {part.mass_kg:.2f} kg vs the {req.payload_mass_kg:.2f} kg "
-                     "requested; the sizing used the requested mass, so the as-built aircraft is heavier.")
+        notes.append(f"Catalog payload class '{part.name}' shown in the parts list is {part.mass_kg:.2f} kg; the "
+                     f"design is sized and built at the stated {req.payload_mass_kg:.2f} kg.")
     return tuple(notes)
 
 
@@ -232,6 +262,131 @@ def run_aero_cad(sizing: SizingOutput, bom: SelectedBOM, req: OperationalRequire
         _OPENVSP_LOCK.release()
 
 
+def _backup_path(out_dir: Path) -> Path:
+    return out_dir.with_name(out_dir.name + FIRST_CAD_SUFFIX)
+
+
+def _snapshot(out_dir: Path) -> Path:
+    """A copy of the run folder beside it, so a discarded re-run can put the first CAD's files back (K-60)."""
+    backup = _backup_path(out_dir)
+    shutil.rmtree(backup, ignore_errors=True)
+    shutil.copytree(out_dir, backup)
+    return backup
+
+
+def _restore(out_dir: Path, backup: Path) -> None:
+    """Swap the snapshot back in through a trash name (review M1): the run folder is either the re-run's or the
+    first CAD's, never half-deleted; the re-run's files are removed after the swap."""
+    trash = out_dir.with_name(out_dir.name + DISCARDED_CAD_SUFFIX)
+    shutil.rmtree(trash, ignore_errors=True)
+    out_dir.rename(trash)
+    try:
+        backup.rename(out_dir)
+    except OSError:
+        trash.rename(out_dir)  # put the re-run's folder back rather than leave none
+        raise
+    shutil.rmtree(trash, ignore_errors=True)
+
+
+def _discard_backup(out_dir: Path) -> None:
+    shutil.rmtree(_backup_path(out_dir), ignore_errors=True)
+
+
+def _cad_seed(cad: Optional[CADArtifacts]) -> tuple[Mapping[str, float], tuple[float, float]]:
+    """The CAD ledger and pod a re-run re-sizes on (`closure.cad_moved` only lets a CAD with both through)."""
+    if cad is None or cad.as_built_ledger is None or cad.built_pod_m is None:
+        raise ValueError("CAD re-run: the first CAD has no as-built ledger or pod to re-size on")
+    return cad.as_built_ledger, cad.built_pod_m
+
+
+def _restored(out_dir: Path) -> Optional[str]:
+    """Put the first CAD's files back from the snapshot: None, or why that failed (logged), naming the backup, which
+    is then kept (the only copy of the first CAD's files; final review M9: one restore block for both callers)."""
+    try:
+        _restore(out_dir, _backup_path(out_dir))
+    except OSError as exc:
+        logger.exception("restoring the first CAD's files failed; they are kept at %s", _backup_path(out_dir))
+        return f"restoring the first CAD's files: {exc}; they are kept at {_backup_path(out_dir)}"
+    return None
+
+
+def _keep_first(first: AeroCad, flag: str, out_dir: Path, restore: bool) -> tuple[AeroCad, str]:
+    """The first design and CAD with `flag`, its files restored when a snapshot was taken. A restore error is K-63's
+    file error: the flag says so and names the backup, which is kept."""
+    failure = _restored(out_dir) if restore else None
+    if failure is not None:
+        return first, f"{CAD_FAILED_FLAG} ({failure})"
+    _discard_backup(out_dir)
+    return first, flag
+
+
+def _restore_before_raise(exc: BaseException, out_dir: Path, restore: bool) -> None:
+    """Put the first CAD's files back before `exc` is raised. A restore error is noted on `exc` (the original error is
+    the one raised), and the backup is kept."""
+    failure = _restored(out_dir) if restore else None
+    if failure is not None:
+        exc.add_note(failure)
+        return
+    _discard_backup(out_dir)
+
+
+def _rerun(req: OperationalRequirements, first: AeroCad, out_dir: Path, progress: Progress,
+           settings: FabricationSettings, resize: Resize) -> tuple[AeroCad, Optional[str]]:
+    """One re-run on the first CAD's ledger, re-size + snapshot + re-run CAD under one guard (K-63). Kept: (the re-run,
+    None), or past the Group 2 kit cap (the re-sized design without a kit, K-71): (the re-run, CAD_CAP_FLAG). Not kept
+    (K-60, K-63): (the first, its flag), the run folder holding the first CAD's files again. Any other error,
+    interrupts included, restores those files and is raised as is."""
+    ledger, pod = _cad_seed(first[2])
+    progress("The kit or pod at the balanced wing station differs from the sizing's: re-sizing on the CAD ledger")
+    snapshot = False
+    try:
+        resized = resize(ledger, pod)
+        _snapshot(out_dir)
+        snapshot = True
+        aero, rerun = run_aero_cad(resized.sizing, resized.bom, req, out_dir, progress, settings)
+    except (*DESIGN_ERRORS, OSError) as exc:
+        logger.warning("CAD re-run failed, first CAD kept: %s", exc)
+        return _keep_first(first, f"{CAD_FAILED_FLAG} ({exc})", out_dir, snapshot)
+    except BaseException as exc:
+        _restore_before_raise(exc, out_dir, snapshot)
+        raise
+    if resized.built is None:  # K-71: re-sized past the Group 2 line, reported without a kit
+        _discard_backup(out_dir)
+        return (resized, aero, rerun), f"{CAD_CAP_FLAG} ({cap_reason(resized.sizing)})"
+    if rerun.as_built_ledger is None:
+        return _keep_first(first, f"{CAD_KEPT_FLAG} ({rerun.kit_warning or 'no kit'})", out_dir, True)
+    _discard_backup(out_dir)
+    return (resized, aero, rerun), None
+
+
+def closed_aero_cad(req: OperationalRequirements, closed: ClosedDesign, out_dir: Path, progress: Progress,
+                    settings: FabricationSettings, resize: Resize) -> AeroCad:
+    """Aero/CAD on the closed design; while its CAD kit or pod at the balanced station moved (`closure.cad_moved`),
+    re-size on the CAD ledger (`resize`, BOM included) and run aero/CAD again, at most MAX_CAD_RERUNS times (plan Task
+    15). A cycle-resolved kit skips the re-run (K-60). A re-size past the Group 2 kit cap is reported, flagged, without
+    a kit (K-71). The first design and CAD are kept, flagged, when the re-run loses the kit (K-60) or fails with a
+    design error or a file error (K-63); any other error restores the first CAD's files and is raised. The CAD returned records the re-runs ATTEMPTED (`cad_reruns`, kept or not) and why one was
+    skipped or not kept (`cad_rerun_flag`); a stage that gave no CAD is handed on as is."""
+    aero, cad = run_aero_cad(closed.sizing, closed.bom, req, out_dir, progress, settings)
+    outcome: AeroCad = (closed, aero, cad)
+    reruns, flag = 0, None
+    while reruns < MAX_CAD_RERUNS and flag is None and cad_moved(outcome[0], outcome[2]):
+        if rerun_skipped(outcome[0]):
+            flag = CYCLE_SKIP_FLAG
+            break
+        reruns += 1
+        outcome, flag = _rerun(req, outcome, out_dir, progress, settings, resize)
+    closed, aero, cad = outcome
+    update = {"cad_reruns": reruns, "cad_rerun_flag": flag}
+    return closed, aero, None if cad is None else cad.model_copy(update=update)
+
+
+def cad_resize(req: OperationalRequirements, overrides: Optional[Mapping[str, float]],
+               assumptions: DesignAssumptions, settings: FabricationSettings, db_path: Path) -> Resize:
+    """`closure.size_from_cad` bound to the run's inputs."""
+    return functools.partial(size_from_cad, req, overrides, assumptions, settings, db_path)
+
+
 def run_sitl(req: OperationalRequirements, sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutput,
           cad: CADArtifacts, out_dir: Path, progress: Progress, assumptions: DesignAssumptions) -> FCSArtifacts:
     """Fly SITL with the run's `assumptions` (the ones sizing used)."""
@@ -252,13 +407,20 @@ def _execute(req: OperationalRequirements, run_id: str, out_dir: Path, db_path: 
     _write_json(out_dir / "requirements.json", req)
     _write_json(out_dir / "fabrication.json", settings)
     progress("Sizing the aircraft (time-stepped mission simulation + MTOW convergence)")
-    sizing: SizingOutput = size_aircraft(req, None, assumptions)
-    _write_json(out_dir / "sizing.json", sizing)
-    progress("Selecting COTS components from the catalog")
+    progress("Selecting COTS components from the catalog and closing the mass on the as-built kit")
     ensure_catalog(db_path)
-    bom: SelectedBOM = select_bom(db_path, component_needs(sizing, req), assumptions)
-    _write_json(out_dir / "bom.json", bom)
-    aero, cad = run_aero_cad(sizing, bom, req, out_dir, progress, settings) if stages["aero_cad"] else (None, None)
+    closed: ClosedDesign = size_as_built(req, None, assumptions, settings, db_path)
+    _write_json(out_dir / "sizing.json", closed.sizing)
+    _write_json(out_dir / "bom.json", closed.bom)
+    aero: Optional[AeroStabilityOutput] = None
+    cad: Optional[CADArtifacts] = None
+    if stages["aero_cad"]:
+        resize = cad_resize(req, None, assumptions, settings, db_path)
+        closed, aero, cad = closed_aero_cad(req, closed, out_dir, progress, settings, resize)
+        _write_json(out_dir / "sizing.json", closed.sizing)  # re-sized when the CAD re-ran
+        _write_json(out_dir / "bom.json", closed.bom)
+    sizing: SizingOutput = closed.sizing
+    bom: SelectedBOM = closed.bom
     fcs: Optional[FCSArtifacts] = None
     if aero is not None and cad is not None:
         _write_json(out_dir / "aero.json", aero)
@@ -268,7 +430,8 @@ def _execute(req: OperationalRequirements, run_id: str, out_dir: Path, db_path: 
             _write_json(out_dir / "fcs.json", fcs)
     progress("Estimating the BOM cost from the price list")
     cost, cost_warning = price_run(out_dir, req, sizing, bom, cad)  # last: after CAD wrote the kit and wiring table
-    warnings = design_warnings(sizing, aero, cad, fcs) + payload_warnings(req, bom)
+    warnings = design_warnings(sizing, aero, cad, fcs, closed.warning_notes, req=req, bom=bom)
+    warnings = warnings + payload_warnings(req, bom)
     warnings = warnings + ((cost_warning,) if cost_warning else ())
     viewer_error: Optional[str] = (viewer_warning(out_dir)
                                    if cad is not None and cad.viewer_model_path is not None else None)

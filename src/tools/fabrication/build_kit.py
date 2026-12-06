@@ -93,6 +93,7 @@ from src.tools.fabrication.rib_outline import camber_point, keeps_web, notched_p
 from src.tools.fabrication.tubes import (
     FIT_EPS_M,
     BoomTipMass,
+    PinOverload,
     PlateLoads,
     SparPlan,
     SparSegment,
@@ -106,10 +107,11 @@ from src.tools.fabrication.tubes import (
     plan_spar,
     size_overwrap,
     plate_loads,
+    root_torque_nm,
     tail_boom_check,
 )
+from src.tools.fabrication.pin_station import longest_pin_arm_m, overload_refusal, place_pin
 from src.tools.fabrication.wing_parts import (
-    PIN_CHORD_FRACTION,
     has_root_block,
     panel_planform,
     panel_point,
@@ -128,10 +130,7 @@ from src.tools.fabrication.wing_parts import (
     wing_ribs,
 )
 from src.tools.fabrication.wing_retention import (
-    BOLT_CHORD_FRACTION,
     BOLT_THREAD_MARGIN_M,
-    BOLT_WASHER_THICKNESS_M,
-    M5_NUT_HEIGHT_M,
     bolt_length_m,
 )
 from src.tools.fabrication.wing_stiffness import (
@@ -144,6 +143,7 @@ from src.tools.fabrication.wing_stiffness import (
 from src.tools.sizing.layouts import layout_spec
 
 MAX_DOD_GROUP: Final[int] = 2
+KIT_GROUPS_REFUSAL: Final[str] = "laser-cut construction covers Group 1–2 designs only"
 # (tail, propeller, booms) LayoutSpec combinations the kit has parts and checks for; any other is refused whole
 BUILT_LAYOUT_PARTS: Final[frozenset[tuple[str, str, str]]] = frozenset({("conventional", "tractor_nose", "centre"),
                                                                        ("v", "pusher_boom_end", "centre")})
@@ -234,7 +234,8 @@ def _socket_and_pins(layout: AircraftLayout, spar: SparPlan, fuselage: Sequence[
     end = socket_end_m(layout, spar)
     sockets = [_tube_on(f"SK-{name}", "socket", spar.socket, _wing_line(layout, side, SPAR_CHORD_STATION),
                         0.0, end) for side, name in SIDES]
-    pins = [_tube_on(f"PN-{name}", "pin", pin, _wing_line(layout, side, PIN_CHORD_FRACTION), inner, outer)
+    pins = [_tube_on(f"PN-{name}", "pin", pin, _wing_line(layout, side, spar.pin.chord_fraction), inner,
+                    outer)
             for side, name in SIDES]
     return sockets + pins
 
@@ -487,23 +488,36 @@ def kit_spar_torsion(sizing: SizingOutput, layout: AircraftLayout, settings: Fab
 
 
 def kit_spar_plan(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
-          settings: FabricationSettings) -> SparPlan:
+          settings: FabricationSettings, *, strict_pin: bool = True) -> SparPlan:
     """Spar plan with the joint where the spar meets the skin at wing height (as the spar tests build it), sized
     against bending and torsion, with its anti-rotation pin sized for the root torque at the pin's chordwise arm
-    from the spar axis at the joint (R31)."""
+    to the wing bolt (R31, K-41), at the first chord station the root doubler takes (K-40, `place_pin`). With
+    `strict_pin` False (the pod search's wing-box floor) a pin no station takes sits at its best station instead of
+    refusing: the kit build still refuses it, but every pod no longer looks infeasible for it."""
     radius = fuselage_radius_at(layout, socket_axis_m(layout, 0.0)[0])
     joint = joint_y_m(radius, WING_Z_FRACTION * layout.fuselage_diameter_m)
     boom_y = max((abs(b.y_m) for b in layout.vtol_booms), default=None)
     depth = spar_depth_at(layout.wing, airfoil, settings, root_doubler_m=joint)
-    arm = (PIN_CHORD_FRACTION - SPAR_CHORD_STATION) * layout.wing.chord_at(joint)
-    return plan_spar(sizing.mtow_kg, layout.wing.semi_span_m, joint, depth, boom_y, settings,
-                     torsion=kit_spar_torsion(sizing, layout, settings), pin_arm_m=arm)
+    torsion = kit_spar_torsion(sizing, layout, settings)
+    arm = longest_pin_arm_m(layout, joint)  # the lightest pin load: plan_spar refuses only what no station bears
+    try:
+        plan = plan_spar(sizing.mtow_kg, layout.wing.semi_span_m, joint, depth, boom_y, settings, torsion=torsion,
+                         pin_arm_m=arm)
+    except PinOverload as exc:  # even the longest arm's load: no station bears it (K-41)
+        if strict_pin:
+            raise overload_refusal(exc) from exc
+        # the pod search's lenient ask: plan the spar with the pin unloaded; `place_pin` stands in its geometry
+        plan = plan_spar(sizing.mtow_kg, layout.wing.semi_span_m, joint, depth, boom_y, settings, torsion=torsion,
+                         pin_arm_m=math.inf)
+    torque = root_torque_nm(sizing.mtow_kg, layout.wing.semi_span_m, joint, boom_y, torsion, settings)  # m1
+    return place_pin(plan, torque, layout, airfoil, settings, strict_pin)
 
 
 def stiffened_spar_plan(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
-                        settings: FabricationSettings) -> SparPlan:
+                        settings: FabricationSettings, *, strict_pin: bool = True) -> SparPlan:
     """`kit_spar_plan` plus the wing stiffness checks (R43-R45): the spar as `build_kit` plans it. Refused when the
-    design has no cruise speed. `kit_spar_plan` stays strength-only: the pod search relies on it."""
+    design has no cruise speed. `kit_spar_plan` stays strength-only: the pod search relies on it. `strict_pin` as
+    `kit_spar_plan` (False: a pin no station takes sits at its best station; the kit build itself stays strict)."""
     if sizing.v_cruise_ms is None:
         raise KitUnavailable("the design has no cruise speed (it predates the wing stiffness checks); "
                              "re-run it to build a kit")
@@ -511,11 +525,11 @@ def stiffened_spar_plan(sizing: SizingOutput, layout: AircraftLayout, airfoil: A
     if epp_kit.is_epp(sizing):  # foam wing: the shared spar sizing booked, never the D-box (spec 6.5)
         return epp_kit.epp_spar_plan(sizing, layout, settings)
 
-    def check(spar: SparPlan, with_dbox: bool) -> WingStiffness:
-        return wing_stiffness(spar, airfoil, with_dbox, sizing.mtow_kg, layout.wing.semi_span_m,
+    def check(spar: SparPlan, dbox_thickness_m: Optional[float]) -> WingStiffness:
+        return wing_stiffness(spar, airfoil, dbox_thickness_m, sizing.mtow_kg, layout.wing.semi_span_m,
                               layout.wing.chord_at, sizing.aspect_ratio, v_cruise_ms, settings)
 
-    spar = stiffen_spar(kit_spar_plan(sizing, layout, airfoil, settings), check, settings)
+    spar = stiffen_spar(kit_spar_plan(sizing, layout, airfoil, settings, strict_pin=strict_pin), check, settings)
     keep_out = lift_boom_keep_out(layout, settings, sizing.vtol_thrust_per_motor_n if layout.vtol_booms else None)
     nominal = panel_rib_stations(spar.joint_y_m, layout.wing.semi_span_m)
     return dataclasses.replace(spar, rib_stations_m=clear_rib_stations(nominal, keep_out, layout.wing.semi_span_m))
@@ -529,16 +543,18 @@ def _overwrap(layout: AircraftLayout, spar: SparPlan, loads: PlateLoads, setting
 
 def _wing_bolt(layout: AircraftLayout, spar: SparPlan, fuselage: Sequence[KitPart],
                settings: FabricationSettings) -> WingBolt:
-    """R36: the bolt grips from the right plate's inner face (washer under the head) through the root doubler and
-    the captive nut (seated in `NP-R`, standing M5_NUT_HEIGHT_M outboard of the doubler), plus a thread margin."""
-    plate = next(p for p in fuselage if p.label == "WM-R")
+    """R36: the bolt (`spar.bolt`: size and station, K-45) grips from the right plate's inner face (washer under the
+    head) through the root doubler and the captive nut (seated in `NP-R`, its height outboard of the doubler), plus a
+    thread margin."""
+    plate, bolt = next(p for p in fuselage if p.label == "WM-R"), spar.bolt
     t_plate, t_root = settings.sheet_for("plate").thickness_m, settings.sheet_for("doubler").thickness_m
     outer = plate.location.position.Y
-    grip = (spar.joint_y_m + t_root + M5_NUT_HEIGHT_M - (outer - t_plate) + BOLT_WASHER_THICKNESS_M
+    grip = (spar.joint_y_m + t_root + bolt.size.nut_height_m - (outer - t_plate) + bolt.size.washer_thickness_m
             + BOLT_THREAD_MARGIN_M)
-    x, z = socket_axis_m(layout, outer - t_plate / 2.0, BOLT_CHORD_FRACTION)
-    aft = (BOLT_CHORD_FRACTION - SPAR_CHORD_STATION) * layout.wing.chord_at(spar.joint_y_m)
-    return WingBolt(length_m=bolt_length_m(grip), grip_m=grip, plate_x_m=x, plate_z_m=z, aft_of_spar_m=aft)
+    x, z = socket_axis_m(layout, outer - t_plate / 2.0, bolt.chord_fraction)
+    aft = (bolt.chord_fraction - SPAR_CHORD_STATION) * layout.wing.chord_at(spar.joint_y_m)
+    return WingBolt(size_name=bolt.size.name, length_m=bolt_length_m(grip), grip_m=grip, plate_x_m=x, plate_z_m=z,
+                    aft_of_spar_m=aft, chord_fraction=bolt.chord_fraction)
 
 
 def assert_unique_labels(parts: Sequence[KitPart], tubes: Sequence[TubePart]) -> None:
@@ -610,11 +626,22 @@ def _split_all(parts: Sequence[KitPart], settings: FabricationSettings) -> tuple
     return tuple(piece for part in parts for piece in split_to_bed(part, settings))
 
 
+def kit_covers_group(group: int) -> bool:
+    """The one kit-cap test (final review M8): the laser-cut / EPP kit covers DoD Groups 1 to MAX_DOD_GROUP (K-54 keeps
+    the cap at the Group 2 line). Every site that asks whether a design gets a kit calls this or `kit_eligible`."""
+    return group <= MAX_DOD_GROUP
+
+
+def kit_eligible(sizing: SizingOutput) -> bool:
+    """A design the laser-cut / EPP kit covers at all (`kit_covers_group` of its DoD group)."""
+    return kit_covers_group(sizing.dod_group)
+
+
 def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
               components: Sequence[PlacedComponent], settings: FabricationSettings) -> Kit:
     """The whole kit for a Group 1-2 design; raises `KitUnavailable` when any part cannot be made from stock."""
-    if sizing.dod_group > MAX_DOD_GROUP:
-        raise KitUnavailable("laser-cut construction covers Group 1–2 designs only")
+    if not kit_eligible(sizing):
+        raise KitUnavailable(KIT_GROUPS_REFUSAL)
     spec = layout_spec(sizing.airframe_layout)
     if (spec.tail, spec.propeller, spec.booms) not in BUILT_LAYOUT_PARTS:
         label: str = LAYOUT_LABELS.get(sizing.airframe_layout, sizing.airframe_layout)

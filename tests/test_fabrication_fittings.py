@@ -14,6 +14,7 @@ from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.aero_cad import components as cad_components
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
 from src.tools.aero_cad.layout import fuselage_radius_at
+from src.tools.fabrication import fittings
 from src.tools.fabrication.boom_parts import CLAMP_LABELS
 from src.tools.fabrication.fittings import (
     DOVETAIL_DEPTH_M,
@@ -29,17 +30,16 @@ from src.tools.fabrication.fittings import (
 from src.tools.fabrication.fuselage_parts import firewall_station, fuselage_parts
 from src.tools.fabrication.kit import KitPart, KitUnavailable
 from src.tools.fabrication.rib_outline import Hole, circle_face, rect_face
-from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, NO_PLATE_LOADS, boom_tube
+from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, NO_PLATE_LOADS, PinPlan, boom_tube
 from src.tools.fabrication.build_kit import stiffened_spar_plan
 from src.tools.fabrication.wing_parts import (MIN_RIB_SPACING_M, RIB_CLAMP_MARGIN_M, RibKeepOut, _servo_bay_y,
                                               clear_rib_stations, panel_rib_stations, socket_axis_m,
                                               wing_rib_stations, wing_ribs)
-from tests.cad_helpers import hole_centre, hole_diameters, part_solid, ribs_by_label
+from tests.cad_helpers import hole_centre, hole_diameters, part_solid, real_components, ribs_by_label
 from tests.test_fabrication_fuselage import (
     _assert_no_intersections,
     _boom_solid,
     _pin_rods,
-    _real_components,
     _rod,
     _socket_tubes,
 )
@@ -146,18 +146,37 @@ def test_part_with_no_clear_joint_is_unavailable():
         split_to_bed(_plate(1.4, 0.12, holes), DEFAULT_FABRICATION)
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
-def test_split_crutch_stays_clear_of_every_fuselage_part(case, kit_designs, request):
-    """Both crutches exceed the 590 mm usable bed; g1's joint is hemmed in by the battery opening and a former slot,
-    so its doubler gets the shorter lap."""
+
+def _no_whole_piece_search(*_args: object, **_kwargs: object) -> None:
+    raise AssertionError("the K-50 whole-piece joint search ran for a reference crutch the equal-pitch window splits")
+
+
+G1_CRUTCH_LENGTH_M = 0.5868  # Task 8: K-51 -- was 0.6010 m before its nose rail slivers were trimmed (split in two)
+
+
+def test_g1_crutch_fits_the_bed_whole(kit_designs, g1_kit_inputs):
+    layout, _, spar, settings = g1_kit_inputs
+    parts = fuselage_parts(layout, spar, real_components(kit_designs, "g1", layout), settings, loads=NO_PLATE_LOADS)
+    crutch = ribs_by_label(parts)["C-1"]
+    box = crutch.outline.bounding_box()
+    assert box.max.X - box.min.X == pytest.approx(G1_CRUTCH_LENGTH_M, abs=1e-4)
+    assert split_to_bed(crutch, settings) == (crutch,)
+
+# Task 7: saved g1_hand replaces saved g2, whose kit refuses at WR-01 (its pin sits on its socket at 20 % chord)
+# Task 8: K-51 -- g1's crutch fits the bed whole now (`test_g1_crutch_fits_the_bed_whole`); g1_hand still splits
+@pytest.mark.parametrize("case", ["g1_hand"])
+def test_split_crutch_stays_clear_of_every_fuselage_part(case, kit_designs, request, monkeypatch):
+    """The crutch exceeds the 590 mm usable bed; its joint and doubler stay clear of every fuselage part. Its joints
+    come from the equal-pitch window, so the K-50 whole-piece search never runs (byte-identical to before K-50)."""
+    monkeypatch.setattr(fittings, "_whole_piece_joints", _no_whole_piece_search)
     layout, _, spar, settings = request.getfixturevalue(f"{case}_kit_inputs")
-    parts = fuselage_parts(layout, spar, _real_components(kit_designs, case, layout), settings, loads=NO_PLATE_LOADS)
+    parts = fuselage_parts(layout, spar, real_components(kit_designs, case, layout), settings, loads=NO_PLATE_LOADS)
     crutch = ribs_by_label(parts)["C-1"]
     split = split_to_bed(crutch, settings)
     assert len(_pieces(split)) >= 2
     assert sum(p.area_m2 for p in _pieces(split)) == pytest.approx(crutch.area_m2, abs=1e-9)
     others = [p for p in parts if p.label != "C-1"]
-    placed = _real_components(kit_designs, case, layout)
+    placed = real_components(kit_designs, case, layout)
     trays = component_plates(placed, layout, settings, spar)
     extras = _socket_tubes(layout, spar) + _pin_rods(layout, spar, parts, settings) + [_boom_solid(layout, settings)]
     extras += [(c.name, c.solid()) for c in placed]
@@ -202,7 +221,7 @@ def _avionics(layout) -> PlacedComponent:
 
 def test_one_tray_per_internal_component_directly_under_it(g1_kit_inputs, kit_designs):
     layout, _, _, settings = g1_kit_inputs
-    placed = (*_real_components(kit_designs, "g1", layout), _avionics(layout))
+    placed = (*real_components(kit_designs, "g1", layout), _avionics(layout))
     trays = ribs_by_label(component_plates(placed, layout, settings))
     internal = [c for c in placed if c.is_internal]
     assert sorted(trays) == sorted(f"P-{c.name}" for c in internal)
@@ -218,10 +237,11 @@ def test_one_tray_per_internal_component_directly_under_it(g1_kit_inputs, kit_de
         assert box.max.Y - box.min.Y <= ly + COMPONENT_GAP_M + 1e-9
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+# Task 7: saved g1_hand replaces saved g2, whose kit refuses at WR-01 (its pin sits on its socket at 20 % chord)
+@pytest.mark.parametrize("case", ["g1", "g1_hand"])
 def test_trays_intersect_no_fuselage_part_tube_or_component(case, kit_designs, request):
     layout, _, spar, settings = request.getfixturevalue(f"{case}_kit_inputs")
-    placed = (*_real_components(kit_designs, case, layout), _avionics(layout))
+    placed = (*real_components(kit_designs, case, layout), _avionics(layout))
     parts = fuselage_parts(layout, spar, placed, settings, loads=NO_PLATE_LOADS)
     trays = component_plates(placed, layout, settings, spar)
     extras = _socket_tubes(layout, spar) + _pin_rods(layout, spar, parts, settings) + [_boom_solid(layout, settings)]
@@ -235,13 +255,13 @@ def test_tray_thicker_than_half_the_gap_is_unavailable(g1_kit_inputs, kit_design
     layout, _, _, settings = g1_kit_inputs
     thick = [s.model_copy(update={"thickness_m": 0.006}) for s in settings.sheets]
     with pytest.raises(KitUnavailable, match="P-battery"):
-        component_plates(_real_components(kit_designs, "g1", layout), layout,
+        component_plates(real_components(kit_designs, "g1", layout), layout,
                          settings.model_copy(update={"sheets": tuple(thick)}))
 
 
 def test_tray_hitting_another_component_is_unavailable(g1_kit_inputs, kit_designs):
     layout, _, _, settings = g1_kit_inputs
-    battery = _real_components(kit_designs, "g1", layout)[2]
+    battery = real_components(kit_designs, "g1", layout)[2]
     below = PlacedComponent("gps", "box", 0.05, (0.03, 0.03, 0.02),
                             (battery.center_m[0], 0.0, battery.center_m[2] - battery.size_m[2] / 2 - 0.011))
     with pytest.raises(KitUnavailable, match="P-battery.*gps"):
@@ -271,7 +291,7 @@ def _assert_motor_pattern(plate: KitPart) -> None:
 
 def test_cruise_motor_plate_is_glued_to_the_firewall_front(g1_kit_inputs, kit_designs):
     layout, _, spar, settings = g1_kit_inputs
-    placed = _real_components(kit_designs, "g1", layout)
+    placed = real_components(kit_designs, "g1", layout)
     motor = next(c for c in placed if c.name == "cruise_motor")
     (plate,) = cruise_motor_plate(placed, layout, settings)
     assert plate.label == "MP-C" and plate.family == "plate"
@@ -372,11 +392,17 @@ def _tube_solid(tube):
     return _rod(start, start + bd.Vector(*tube.axis) * tube.length_m, tube.tube.od_m)
 
 
+# Task 7: g2's own pin is refused at its root doubler (WR-01); the boom clamps sit by the outboard ribs, so the ribs
+# here carry a light 3 mm pin at 70 % chord, which the root doubler takes.
+LIGHT_PIN = PinPlan(rod_m=0.003, load_n=0.0, plate_boss=False, root_boss=False)
+
+
 def test_boom_assembly_intersects_nothing(g2_kit_inputs, g2_booms, kit_designs):
     layout, airfoil, spar, settings = g2_kit_inputs
     parts, tubes = g2_booms
     y_boom = abs(layout.vtol_booms[0].y_m)
-    solids = [(p.label, part_solid(p, settings)) for p in (*parts, *wing_ribs(layout, airfoil, spar, settings))]
+    ribs = wing_ribs(layout, airfoil, dataclasses.replace(spar, pin=LIGHT_PIN), settings)
+    solids = [(p.label, part_solid(p, settings)) for p in (*parts, *ribs)]
     solids += [(t.label, _tube_solid(t)) for t in tubes if t.role == "lift_boom"]
     solids += [(f"spar{side:+.0f}", _spar_rod(layout, spar, side, y_boom)) for side in (1.0, -1.0)]
     solids += [(c.name, c.solid()) for c in _lift_motors(kit_designs, layout)]
@@ -534,7 +560,7 @@ def test_lift_boom_inside_a_nominal_rib_clamp_zone_still_builds(g2_kit_inputs, k
     layout, airfoil, spar, settings = g2_kit_inputs
     sizing, thrust = kit_designs["g2"][0], _thrust(kit_designs)
     shifted = _boom_beside_rib(layout, spar, offset_m=0.005)
-    spar_shifted = stiffened_spar_plan(sizing, shifted, airfoil, settings)
+    spar_shifted = stiffened_spar_plan(sizing, shifted, airfoil, settings, strict_pin=False)  # Task 7: pin not checked
     parts, tubes = boom_parts(shifted, spar_shifted, settings, _lift_motors(kit_designs, shifted), lift_thrust_n=thrust)
     assert {p.label for p in parts} >= set(CLAMP_LABELS[::2])
     nominal = panel_rib_stations(spar_shifted.joint_y_m, shifted.wing.semi_span_m)
@@ -545,7 +571,7 @@ def test_lift_boom_inside_a_nominal_rib_clamp_zone_still_builds(g2_kit_inputs, k
     y_boom = abs(shifted.vtol_booms[0].y_m)
     for y in stations[1:]:  # BC-R1 margin: hole half-width + web + rib gap + half a rib, from every rib centre
         assert abs(y - y_boom) >= (od + settings.fit_clearance_m) / 2 + MIN_WEB_M + 1.5 * t_rib - 1e-12
-    ribs = wing_ribs(shifted, airfoil, spar_shifted, settings)
+    ribs = wing_ribs(shifted, airfoil, dataclasses.replace(spar_shifted, pin=LIGHT_PIN), settings)  # Task 7: as above
     by = ribs_by_label(ribs)  # the rib parts sit at the moved stations (same slab offset as their neighbour)
     gap = by["WR-03"].location.position.Y - by["WR-02"].location.position.Y
     assert gap == pytest.approx(stations[2] - stations[1], abs=1e-9)

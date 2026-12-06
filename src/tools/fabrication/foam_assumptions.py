@@ -40,10 +40,12 @@ def epp_estimates(panel_density_kg_m3: Optional[float], block_density_kg_m3: Opt
         f"Foam bond (shear) allowable: {bond:g} MPa for the glue line between foam and spar.",
         f"Bare-foam drag factor {EPP_SURFACE_DRAG_FACTOR:g} on the wing and tail profile drag (unverified: foam "
         "surface finish and seams are not measured).",
-        f"Belly landing: sink speed {BELLY_SINK_MS:g} m/s at take-off mass, {BELLY_ATTITUDE_DEG:g}° nose-up, belly "
-        f"pad crushing {PAD_STROKE_FRACTION * PERCENT:.0f} % of its thickness.",
+        f"Belly landing: sink speed {BELLY_SINK_MS:.2f} m/s at take-off mass (the 7 ft/s floor of 14 CFR 23.473(d)), "
+        f"{BELLY_ATTITUDE_DEG:g}° nose-up, belly pad crushing {PAD_STROKE_FRACTION * PERCENT:.0f} % of its thickness "
+        "(the crush stroke is unsourced: an estimate carried over from earlier versions).",
         f"Nose-in landing: at the stall speed (true airspeed at the launch site), nose block crushing "
-        f"{NOSE_STROKE_FRACTION * PERCENT:.0f} % of its length.",
+        f"{NOSE_STROKE_FRACTION * PERCENT:.0f} % of its length (the crush stroke is unsourced: an estimate carried "
+        "over from earlier versions).",
         f"Foam wall around the spar channel: {FOAM_CHANNEL_WALL_M * MM_PER_M:g} mm (an estimate, and a sensitive one: "
         "a thicker wall leaves less foam depth for the spar, so a stiff enough tube may no longer fit).",
         "The foam gives no bending or torsion stiffness: the carbon spar carries all of it.",

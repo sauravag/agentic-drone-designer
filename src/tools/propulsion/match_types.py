@@ -68,6 +68,9 @@ class MatchContext:
     # Series hybrid: the generator rating sizing used this pass. Energy above it (climb, hover) is booked on the LiPo
     # buffer, so the objective prices it there. None: the largest in-window genset (an upper bound).
     generator_w: Optional[float] = None
+    # Electric: the state-of-charge reserve sizing keeps (ruling K-7: the pack estimate holds the mission energy with
+    # it, as the booked pack does). None: the assumptions' battery reserve.
+    energy_reserve: Optional[float] = None
 
     def __post_init__(self) -> None:
         names: list[str] = [p.name for p in self.points]
@@ -90,6 +93,8 @@ class MatchContext:
         _require(self.hotel_w, "hotel_w", 0.0, low_open=False)
         if self.generator_w is not None:
             _require(self.generator_w, "generator_w", 0.0)
+        if self.energy_reserve is not None and not 0.0 <= self.energy_reserve < 1.0:
+            raise ValueError(f"energy_reserve must lie in [0, 1), got {self.energy_reserve!r}")
         if self.mission_duration_s <= 0.0:
             raise ValueError("the flight points must have a positive total duration (mission energy)")
 
@@ -100,6 +105,11 @@ class MatchContext:
     @property
     def hover_points(self) -> tuple[FlightPoint, ...]:
         return tuple(p for p in self.points if p.is_hover)
+
+    @property
+    def battery_reserve(self) -> float:
+        """The electric SoC reserve the pack estimate keeps (the given one, else the assumptions')."""
+        return self.energy_reserve if self.energy_reserve is not None else self.assumptions.reserve_for("electric")
 
     @property
     def mission_duration_s(self) -> float:

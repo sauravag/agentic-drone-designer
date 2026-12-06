@@ -27,17 +27,24 @@ CASES: dict[str, OperationalRequirements] = {
     "g1_epp_hand": G1_EPP_HAND,
 }
 
-# Lighter variants that still build a laser-cut kit, so the kit code stays under test while the reference designs'
-# kits are refused (user, 2026-11-25: "accept, kit fixes later"). Not reference missions: test inputs only.
-G1_KIT_ENDURANCE_H: float = 1.75  # G1 at 1.75 h (4.12 kg) builds the tractor kit; at 2 h (4.45 kg) it does not
+# Lighter variants added to keep the kit code under test while the reference designs' kits were refused (user,
+# 2026-11-25: "accept, kit fixes later"). Not reference missions: test inputs only. G1 at 1.75 h (4.12 kg when chosen;
+# 3.93 kg on master 1b5fc51; 3.99 kg at the kit-fix Step 1 re-baseline). Kit-fix Task 12: the g1 reference (2 h)
+# carries the tractor kit geometry, and g1_kit now refuses at its wing bolt (K-45/K-47: the plate bolt sits at the
+# skin rim); its golden `kit` snapshot (tests/golden.py KIT_CASES) pins that refusal, the one test that still needs it.
+G1_KIT_ENDURANCE_H: float = 1.75
 KIT_VARIANTS: dict[str, OperationalRequirements] = {
     "g1_kit": G1_ELECTRIC_FW.model_copy(update={"mission_name": "G1 kit variant (1.75 h)",
                                                 "endurance_hours": G1_KIT_ENDURANCE_H}),
 }
 
-# Saved records that still build the laser-cut kit: the reference missions as master df94b76 sized them (before
-# propulsion matching). The kit, CAD-packing and fabrication tests run on these while the matched references' kits
-# are refused (provenance and the command that wrote them: tests/data/kit_designs/README.txt).
+# Saved records: the reference missions as master df94b76 sized them (before propulsion matching; provenance and the
+# command that wrote them: tests/data/kit_designs/README.txt). The kit, CAD-packing and fabrication tests run on them.
+# Kit-fix Task 12: the live g1 and g1_hand build their kits again (pinned by test_g1_builds_its_kit_again, the g1 kit
+# golden and test_dbox_ladder), but their saved records stay as kit inputs: the packing tests are built on the
+# pre-matching BOM (an avionics-tray slider, no routed wiring), which the live designs do not have, and the live
+# g1_hand cannot place its GPS mast on the tests' synthetic OML. Saved g2 and g2_vtail stay: their live designs are
+# Group 3 and the saved kits' WR-01 pin refusal is the honest answer.
 KIT_DESIGN_CASES: tuple[str, ...] = ("g1", "g2", "g2_vtail", "g1_hand")
 KIT_DESIGN_DIR: Path = Path(__file__).parent / "data" / "kit_designs"
 

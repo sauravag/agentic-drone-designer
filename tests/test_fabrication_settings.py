@@ -106,11 +106,16 @@ def test_shared_fixtures_load_without_the_cad_stack() -> None:
 
 
 def test_every_default_is_a_named_constant() -> None:
-    """D1: each field's default is the module's DEFAULT_<FIELD> Final constant, not a literal in Field(...)."""
+    """D1: each field's default is the module's DEFAULT_<FIELD> Final constant, not a literal in Field(...). A ladder
+    field keeps its singular name for saved settings; its constant may take the plural (DEFAULT_<FIELD>S, kit-fix
+    Task 6: DEFAULT_DBOX_SHEET_THICKNESSES_M)."""
     import src.schemas.fabrication as fabrication
 
     for name, field in FabricationSettings.model_fields.items():
-        assert field.default == getattr(fabrication, f"DEFAULT_{name.upper()}"), name
+        stem = name.upper().removesuffix("_M")
+        names = (f"DEFAULT_{name.upper()}", f"DEFAULT_{stem}ES_M", f"DEFAULT_{stem}S_M")
+        constant = next((getattr(fabrication, n) for n in names if hasattr(fabrication, n)), None)
+        assert constant is not None and field.default == constant, name
 
 
 def test_all_families_is_the_part_family_literal() -> None:
@@ -151,7 +156,8 @@ def test_margins_must_leave_a_usable_bed(margin: float) -> None:
 
 def test_stiffness_settings_defaults() -> None:
     s = FabricationSettings()
-    assert (s.carbon_shear_modulus_pa, s.balsa_shear_modulus_pa, s.dbox_sheet_thickness_m) == (5e9, 0.13e9, 0.0015)
+    assert (s.carbon_shear_modulus_pa, s.balsa_shear_modulus_pa) == (5e9, 0.13e9)
+    assert s.dbox_sheet_thickness_m == (0.0015, 0.002, 0.0025, 0.003)  # the D-box ladder (kit-fix Task 6)
 
 
 @pytest.mark.parametrize("field", ["carbon_shear_modulus_pa", "balsa_shear_modulus_pa", "dbox_sheet_thickness_m"])

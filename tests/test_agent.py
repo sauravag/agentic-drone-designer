@@ -164,7 +164,9 @@ def test_gates_on_a_balanced_design_pass() -> None:
     # the matched G1 V-tail: balanced, kit built (the matched G2 fixture has no kit and is over Group 2)
     req, sizing, bom, aero, cad = load_design("g1_vtail")
     gates = critic.evaluate_gates(req, sizing, bom, aero, cad)
-    assert [g.name for g in gates] == ["static_margin", "lift_to_drag", "collisions_and_group", "reserve"]
+    # Task 16: the as-built agreement gate is the fifth gate (the saved record predates the closure: model estimate)
+    assert [g.name for g in gates] == ["static_margin", "lift_to_drag", "collisions_and_group", "reserve",
+                                       "as_built_agreement"]
     assert all(g.passed for g in gates), gates
 
 
@@ -175,6 +177,12 @@ def test_each_gate_detects_its_failure() -> None:
     hybrid = sizing.model_copy(update={"propulsion_type": "series_hybrid", "energy_reserve_fraction": 0.10})
     failed = {g.name for g in critic.evaluate_gates(req, hybrid, bom, bad_aero, bad_cad) if not g.passed}
     assert failed == {"static_margin", "lift_to_drag", "collisions_and_group", "reserve"}
+
+
+def test_the_group_gate_fails_a_design_built_over_its_group() -> None:
+    # Step 1 re-baseline (kit-fix spec §5.1): the g2 fixture now sizes to 25.107 kg (Group 3), so the over-the-group
+    # case uses the Group 2 pre-matching record, as `_group_gate` below does
+    req, sizing, bom, aero, cad = load_design("legacy_g2")
     heavy = cad.model_copy(update={"as_built_mass_kg": 30.0})
     group = next(g for g in critic.evaluate_gates(req, sizing, bom, aero, heavy) if g.name == "collisions_and_group")
     assert not group.passed and "Group 2" in group.detail
@@ -390,7 +398,7 @@ def test_tool_failure_goes_to_the_critic_and_then_the_report(tmp_path: Path, db:
     def diverge(*args: Any, **kwargs: Any) -> Any:
         raise SizingDivergenceError("mass spiral")
 
-    monkeypatch.setattr("src.agent.nodes.size_aircraft", diverge)
+    monkeypatch.setattr("src.agent.nodes.size_as_built", diverge)  # Task 14: run_sizing sizes through the closure
     state = run_agent(_ctx(tmp_path, db, ScriptedLLM()), SRS_PROMPT)
     assert not state["converged"] and state["critic_log"][0]["failed"] == ["pipeline"]
     assert "sizing failed: mass spiral" in Path(state["final_report_path"]).read_text()

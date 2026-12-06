@@ -17,7 +17,7 @@ Limitations (not modelled):
 import math
 from dataclasses import dataclass, replace
 from functools import lru_cache
-from typing import Callable, Final
+from typing import Callable, Final, Optional
 
 import numpy as np
 
@@ -79,9 +79,9 @@ def dbox_web_x_m(chord_m: float, od_m: float, settings: FabricationSettings) -> 
     return SPAR_CHORD_STATION * chord_m - (HALF * hole_m + MIN_WEB_M + DBOX_HOLE_ALLOWANCE_M)
 
 
-def dbox_gj_nm2(cell: DCell, chord_m: float, settings: FabricationSettings) -> float:
-    """Bredt torsional stiffness of the single-cell D-box, midline area."""
-    t = settings.dbox_sheet_thickness_m
+def dbox_gj_nm2(cell: DCell, chord_m: float, thickness_m: float, settings: FabricationSettings) -> float:
+    """Bredt torsional stiffness of the single-cell D-box of `thickness_m` balsa sheet, midline area."""
+    t = thickness_m
     perimeter = (cell.arc_ratio + cell.web_ratio) * chord_m
     area_mid = cell.area_ratio * chord_m**2 - HALF * t * perimeter
     return BREDT_FACTOR * area_mid**2 * settings.balsa_shear_modulus_pa * t / perimeter
@@ -217,22 +217,24 @@ def _member_index(spar: SparPlan, y: np.ndarray) -> np.ndarray:
 
 
 def _dbox_gj_at(airfoil: AirfoilShape, chord_at: Callable[[float], float], od_m: float, y_m: float,
-                settings: FabricationSettings) -> float:
+                thickness_m: float, settings: FabricationSettings) -> float:
     chord = chord_at(y_m)
-    return dbox_gj_nm2(dbox_cell_at(airfoil, chord, od_m, y_m, settings), chord, settings)
+    return dbox_gj_nm2(dbox_cell_at(airfoil, chord, od_m, y_m, settings), chord, thickness_m, settings)
 
 
-def wing_stiffness(spar: SparPlan, airfoil: AirfoilShape, with_dbox: bool, mtow_kg: float, semi_span_m: float,
-                   chord_at: Callable[[float], float], aspect_ratio: float, v_cruise_ms: float,
+def wing_stiffness(spar: SparPlan, airfoil: AirfoilShape, dbox_thickness_m: Optional[float], mtow_kg: float,
+                   semi_span_m: float, chord_at: Callable[[float], float], aspect_ratio: float, v_cruise_ms: float,
                    settings: FabricationSettings) -> WingStiffness:
-    """Tip deflection at 1 g and aileron reversal of the wing built on `spar`, with or without the D-box."""
+    """Tip deflection at 1 g and aileron reversal of the wing built on `spar`, with a D-box of `dbox_thickness_m`
+    balsa sheet, or none when it is None."""
     y, dy = _strips(spar.joint_y_m, semi_span_m)
     member = _member_index(spar, y)
     tubes = [segment.tube for segment in spar.segments]
     ei = settings.carbon_modulus_pa * np.array([tube.second_moment_m4 for tube in tubes])[member]
     gj = settings.carbon_shear_modulus_pa * np.array([tube.polar_moment_m4 for tube in tubes])[member]
-    if with_dbox:
-        gj = gj + np.array([_dbox_gj_at(airfoil, chord_at, tubes[k].od_m, v, settings) for v, k in zip(y, member)])
+    if dbox_thickness_m is not None:
+        gj = gj + np.array([_dbox_gj_at(airfoil, chord_at, tubes[k].od_m, v, dbox_thickness_m, settings)
+                            for v, k in zip(y, member)])
     chord = np.array([chord_at(v) for v in y])
     lift_slope = lift_slope_per_rad(aspect_ratio)
     cl_delta, cm_delta = flap_derivatives(AILERON_CHORD_FRACTION, lift_slope)
@@ -243,7 +245,7 @@ def wing_stiffness(spar: SparPlan, airfoil: AirfoilShape, with_dbox: bool, mtow_
         tip_deflection_limit_m=TIP_DEFLECTION_FRACTION * semi_span_m,
         reversal_speed_ms=_reversal_from_strips(y, dy, chord, gj, aileron, lift_slope, cl_delta, cm_delta),
         reversal_required_ms=REVERSAL_MARGIN * VNE_TO_CRUISE * v_cruise_ms,
-        dbox=with_dbox,
+        dbox=dbox_thickness_m is not None,
     )
 
 
@@ -263,17 +265,21 @@ def _failures(report: WingStiffness) -> str:
 failures_text = _failures  # public name for the shared EPP spar selection (`structures.spar_tube`)
 
 
-def stiffen_spar(spar: SparPlan, check: Callable[[SparPlan, bool], WingStiffness],
+def stiffen_spar(spar: SparPlan, check: Callable[[SparPlan, Optional[float]], WingStiffness],
                  settings: FabricationSettings) -> SparPlan:
-    """Spar with its stiffness report: the bare tube when it passes, else with the balsa D-box (R45) when that
-    cures the aileron reversal. A tip deflection failure has no fallback (the D-box adds no bending stiffness)."""
-    report = check(spar, False)
+    """Spar with its stiffness report: the bare tube when it passes, else the balsa D-box (R45) of the thinnest
+    ladder sheet (`settings.dbox_sheet_thickness_m`, ascending) that cures the aileron reversal. A tip deflection
+    failure has no fallback (the D-box adds no bending stiffness)."""
+    report = check(spar, None)
     if not report.deflection_ok:
         raise KitUnavailable(f"the wing spar is too flexible: {_failures(report)}")
     if report.passes:
-        return replace(spar, stiffness=report, dbox=False)
-    boxed = check(spar, True)
-    if boxed.passes:
-        return replace(spar, stiffness=boxed, dbox=True)
-    raise KitUnavailable(f"the wing is too flexible even with the {settings.dbox_sheet_thickness_m * 1e3:.1f} mm "
-                         f"balsa D-box: {_failures(boxed)}")
+        return replace(spar, stiffness=report, dbox_thickness_m=None)
+    ladder = sorted(settings.dbox_sheet_thickness_m)  # thinnest first even for unvalidated (model_copy) settings
+    for thickness_m in ladder:
+        report = check(spar, thickness_m)
+        if report.passes:
+            return replace(spar, stiffness=report, dbox_thickness_m=thickness_m)
+    thickest_m = ladder[-1]
+    raise KitUnavailable(f"the wing is too flexible even with the {thickest_m * 1e3:g} mm balsa D-box: "
+                         f"{_failures(report)}")

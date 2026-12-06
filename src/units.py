@@ -21,6 +21,7 @@ KMH_TO_MS: Final[float] = 1.0 / 3.6
 MPH_TO_MS: Final[float] = 0.44704
 KW_TO_W: Final[float] = 1_000.0
 MM_PER_M: Final[float] = 1e3
+PERCENT: Final[float] = 100.0  # fraction -> per cent
 
 # Atmosphere (ISA troposphere) and temperature scales
 ISA_SEA_LEVEL_TEMPERATURE_C: Final[float] = 15.0

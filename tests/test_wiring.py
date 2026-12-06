@@ -28,6 +28,10 @@ Design = tuple[SizingOutput, SelectedBOM]
 CSV_COLUMNS: tuple[str, ...] = ("from", "to", "voltage_v", "current_a", "gauge_awg", "length_m", "connector")
 TOLERANCE_CASES: tuple[str, ...] = ("g1", "g2", "g3", "g1_epp_hand")
 BALANCED_CASES: tuple[str, ...] = ("g1", "g3")  # the widest gap before T5-1 (g1) and the HV hybrid (g3)
+# Kit-fix ruling K-17 (Task 4 fix round 1): with the 20 kg booked payload placed instead of the 28 kg class, g3's
+# synthetic balance search ends at its packing jump (SM 0.030 at station 0.425, 0.352 at 0.431), as the real-OML
+# pipeline already does at default settings (test_aero_cad.UNBALANCED_CASES); its wiring is still compared there.
+UNBALANCED_SEARCH_CASES: frozenset[str] = frozenset({"g3"})
 KIT_CASE: str = "g1_epp_hand"  # builds its EPP kit
 RATING_SLACK: float = 1.0 + 1e-9  # a pack at exactly a part's rating (series x 4.2 V) rounds past it
 
@@ -351,7 +355,7 @@ def test_routed_vs_sizing_wiring_within_tolerance(wired: dict[str, Design],
         assert estimate is not None and estimate > 0
         _within(case, estimate, packed[case].wiring)
         if case in balanced:
-            assert balanced[case].is_balanced
+            assert balanced[case].is_balanced != (case in UNBALANCED_SEARCH_CASES), case
             _within(f"{case} balanced", estimate, balanced[case].wiring)
 
 

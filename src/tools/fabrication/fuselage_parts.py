@@ -49,7 +49,8 @@ from src.tools.aero_cad.layout import (
     fuselage_radius_at,
 )
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION, STATION_EPS
-from src.tools.fabrication.kit import KitPart, Vec3
+from src.tools.fabrication.crutch_rails import check_rails, plan_rails, tab_filled
+from src.tools.fabrication.kit import Box2, KitPart, Vec3
 from src.tools.fabrication.rib_outline import (
     Hole,
     circle_face,
@@ -65,17 +66,17 @@ from src.tools.fabrication.rib_outline import (
 from src.tools.fabrication.skin import max_skin_radius_m, min_skin_radius_m, profile_corners
 from src.tools.fabrication.tubes import (
     BISECTION_ITERATIONS,
-    FIT_EPS_M,
     MIN_WEB_M,
     KitUnavailable,
     PlateLoads,
+    StationRefusal,
     SparPlan,
     boom_tube,
     overwrap_layers,
     size_overwrap,
 )
+from src.tools.fabrication.pin_holes import hole_tab_bottom_m, hole_tabs
 from src.tools.fabrication.wing_parts import (
-    PIN_CHORD_FRACTION,
     line_lean,
     pin_hole_m,
     socket_axis_m,
@@ -84,18 +85,13 @@ from src.tools.fabrication.wing_box_bosses import (
     BOSS_LABELS,
     PIN_BOSS_LABELS,
     check_skirt_clears_crutch,
-    pin_boss_blank,
+    pin_boss_blanks,
     socket_boss_depth_m,
     socket_boss_outline,
 )
 from src.tools.fabrication.wing_retention import (
-    BOLT_CHORD_FRACTION,
     BOLT_HEAD_STACK_M,
     BOLT_THREAD_MARGIN_M,
-    BOLT_WASHER_DIAMETER_M,
-    M5_CLEARANCE_HOLE_M,
-    M5_DIAMETER_M,
-    M5_NUT_HEIGHT_M,
     check_clear_of_holes,
     check_clear_of_outlines,
     check_head_clear,
@@ -122,8 +118,6 @@ UP: Final[int] = 1
 DOWN: Final[int] = -1
 WEB_TEXT: Final[str] = f"{MIN_WEB_M * 1e3:.0f} mm"
 SLIVER_MAX_RUN_M: Final[float] = MIN_WEB_M  # D15: a sub-web band along the rim may run no further than this
-RAIL_PROBE_INSET_M: Final[float] = 1e-4  # crutch rails are measured just inside each opening's fore and aft ends
-SPAN_REACH_M: Final[float] = 10.0  # probe lines run this far either side of any part
 
 Cut = tuple[str, bd.Face]  # (what passes through, cutter in the part's local XY)
 
@@ -266,12 +260,13 @@ def _assert_clear(frame: _Frame, label: str, x_m: float, outline: bd.Face) -> No
 
 
 # ------------------------------------------------------------------------------------- stations ---
-def _mount_stations(layout: AircraftLayout, spar: SparPlan) -> tuple[float, float, float]:
-    """(fore, aft, pin) former stations: either side of the x band the two socket tubes sweep (OD/2 + 10 mm
-    clear), and just aft of the root pin, where the wing-box plates end."""
+def mount_stations(layout: AircraftLayout, spar: SparPlan) -> tuple[float, float, float]:
+    """(fore, aft, pin) former stations: either side of the socket tubes' x band (OD/2 + 10 mm clear), and where the
+    plates end, PIN_FORMER_GAP_M aft of the root pin or wing bolt, whichever is aft (K-41; clears the washer)."""
     xs = [socket_axis_m(layout, y)[0] for y in (0.0, spar.joint_y_m)]
     offset = spar.socket.od_m / 2.0 + SOCKET_FORMER_GAP_M
-    pin = socket_axis_m(layout, 0.0, PIN_CHORD_FRACTION)[0] + PIN_FORMER_GAP_M  # the root is the widest chord
+    lines = (spar.pin.chord_fraction, spar.bolt.chord_fraction)
+    pin = max(socket_axis_m(layout, 0.0, f)[0] for f in lines) + PIN_FORMER_GAP_M  # the root: the widest chord
     return min(xs) - offset, max(xs) + offset, pin
 
 
@@ -305,7 +300,7 @@ def _check_no_collision(mandatory: Sequence[float]) -> None:
     ordered = sorted(mandatory)
     for a, b in zip(ordered, ordered[1:]):
         if b - a < STATION_MERGE_M:
-            raise KitUnavailable(
+            raise StationRefusal(
                 f"former stations collide: x = {a:.3f} m and {b:.3f} m (firewall / wing box) are closer than "
                 f"{STATION_MERGE_M * 1e3:.0f} mm"
             )
@@ -319,16 +314,17 @@ def _check_layout_order(layout: AircraftLayout, firewall_m: float, fore_m: float
                              f"(x = {firewall_m:.3f} m)")
     end = layout.fuselage_length_m if layout.tail_boom is None else layout.tail_boom.x_start_m
     if pin_aft_m > end:
-        raise KitUnavailable(f"the wing box (pin former ending at x = {pin_aft_m:.3f} m) lies aft of the "
+        raise StationRefusal(f"the wing box (pin former ending at x = {pin_aft_m:.3f} m) lies aft of the "
                              f"{'pod' if layout.tail_boom is None else 'tail-boom root'} (x = {end:.3f} m)")
 
 
 def _bolt_band_m(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings) -> tuple[float, float]:
     """R38: the x band no former may stand in: where the wing bolt line runs from the centreline out past its nut
     (it leans with taper), widened by the bolt's radius, the fit clearance and MIN_WEB_M."""
-    reach = spar.joint_y_m + settings.sheet_for("doubler").thickness_m + M5_NUT_HEIGHT_M + BOLT_THREAD_MARGIN_M
-    xs = [socket_axis_m(layout, y, BOLT_CHORD_FRACTION)[0] for y in (0.0, reach)]
-    band = M5_DIAMETER_M / 2.0 + settings.fit_clearance_m + MIN_WEB_M
+    bolt = spar.bolt
+    reach = spar.joint_y_m + settings.sheet_for("doubler").thickness_m + bolt.size.nut_height_m + BOLT_THREAD_MARGIN_M
+    xs = [socket_axis_m(layout, y, bolt.chord_fraction)[0] for y in (0.0, reach)]
+    band = bolt.size.diameter_m / 2.0 + settings.fit_clearance_m + MIN_WEB_M
     return min(xs) - band, max(xs) + band
 
 
@@ -336,7 +332,7 @@ def former_stations(layout: AircraftLayout, spar: SparPlan, settings: Fabricatio
                     components: Sequence[PlacedComponent] = ()) -> tuple[float, ...]:
     """Firewall station first (`firewall_station`, taking the place of the first regular station), then every
     FORMER_PITCH_M from FIRST_FORMER_FRACTION up to TAIL_BOOM_START_FRACTION of the length (and clear of the boom
-    root), plus the two socket stations and the pin station (`_mount_stations`). Regular stations within
+    root), plus the two socket stations and the pin station (`mount_stations`). Regular stations within
     STATION_MERGE_M of those, between the two socket stations, or whose slab meets the wing bolt's band
     (`_bolt_band_m`, R38) are dropped, so no former meets the socket or the bolt.
     Mandatory stations closer than STATION_MERGE_M, a wing box ahead of the firewall or aft of the boom root (or the
@@ -347,7 +343,7 @@ def former_stations(layout: AircraftLayout, spar: SparPlan, settings: Fabricatio
         last = min(last, layout.tail_boom.x_start_m - t)  # a former slab never reaches the boom root
     count = math.floor((last - first) / FORMER_PITCH_M + STATION_EPS) + 1
     firewall = firewall_station(layout, settings, components)
-    fore, aft, pin = _mount_stations(layout, spar)
+    fore, aft, pin = mount_stations(layout, spar)
     _check_layout_order(layout, firewall, fore, pin + t)
     _check_no_collision((firewall, fore, aft, pin))
 
@@ -397,16 +393,16 @@ def _oblique_diameter_m(layout: AircraftLayout, fraction: float, od_m: float, th
 
 def _plate_holes(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings, y_m: float) -> PlateHoles:
     """Socket, pin and wing-bolt holes (x, z) where each wing's spar axis / pin line / bolt line crosses the plate
-    slab whose mid-plane is at y, sized for the rod's oblique crossing plus the fit clearance (the bolt's M5
+    slab whose mid-plane is at y, sized for the rod's oblique crossing plus the fit clearance (the bolt's
     clearance hole needs none)."""
     t, clearance = settings.sheet_for("plate").thickness_m, settings.fit_clearance_m
     socket_d = _oblique_diameter_m(layout, SPAR_CHORD_STATION, spar.socket.od_m, t) + clearance
     pin_nominal = pin_hole_m(spar.pin.rod_m, settings) - clearance
-    pin_d = _oblique_diameter_m(layout, PIN_CHORD_FRACTION, pin_nominal, t) + clearance
-    bolt_d = _oblique_diameter_m(layout, BOLT_CHORD_FRACTION, M5_CLEARANCE_HOLE_M, t)
+    pin_d = _oblique_diameter_m(layout, spar.pin.chord_fraction, pin_nominal, t) + clearance
+    bolt_d = _oblique_diameter_m(layout, spar.bolt.chord_fraction, spar.bolt.size.clearance_hole_m, t)
     return PlateHoles(Hole(*socket_axis_m(layout, y_m), socket_d),
-                      Hole(*socket_axis_m(layout, y_m, PIN_CHORD_FRACTION), pin_d),
-                      Hole(*socket_axis_m(layout, y_m, BOLT_CHORD_FRACTION), bolt_d))
+                      Hole(*socket_axis_m(layout, y_m, spar.pin.chord_fraction), pin_d),
+                      Hole(*socket_axis_m(layout, y_m, spar.bolt.chord_fraction), bolt_d))
 
 
 def _plate_outer_y(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings, rim_m: float) -> float:
@@ -431,7 +427,7 @@ def _plate_outer_y(layout: AircraftLayout, spar: SparPlan, settings: Fabrication
 def _mount(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings) -> _Mount:
     """R12 wing-box plate: from the forward socket former to the pin former (tabbed into both), z from below the
     socket hole (MIN_WEB_M under it) up to the rim line, so components on the axis pass underneath."""
-    fore, _, pin_station = _mount_stations(layout, spar)
+    fore, _, pin_station = mount_stations(layout, spar)
     t_former, t_plate = settings.sheet_for("former").thickness_m, settings.sheet_for("plate").thickness_m
     x_max = pin_station + t_former
     skin = min_skin_radius_m(layout, fore, x_max)
@@ -441,10 +437,10 @@ def _mount(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings
     z_bottom = holes.socket.y_m - holes.socket.diameter_m / 2.0 - MIN_WEB_M
     z_top = math.sqrt(rim**2 - y_outer**2)
     if z_bottom <= settings.sheet_for("crutch").thickness_m / 2.0:
-        raise KitUnavailable("the wing-box plates would reach down to the crutch")
+        raise StationRefusal("the wing-box plates would reach down to the crutch")
     tab_z = (z_bottom + MOUNT_TAB_INSET_M, z_top - MOUNT_TAB_INSET_M)
     if tab_z[1] - tab_z[0] < MOUNT_TAB_MIN_HEIGHT_M:
-        raise KitUnavailable(f"the wing-box plates are too shallow ({(z_top - z_bottom) * 1e3:.1f} mm) for their tabs")
+        raise StationRefusal(f"the wing-box plates are too shallow ({(z_top - z_bottom) * 1e3:.1f} mm) for their tabs")
     return _Mount(fore, x_max, (fore + t_former, pin_station), (z_bottom, z_top), tab_z,
                   y_outer - t_plate, y_outer, holes)
 
@@ -475,8 +471,9 @@ def wing_box_floor_m(layout: AircraftLayout, spar: SparPlan, settings: Fabricati
     depth = socket_boss_depth_m(spar, settings, loads)
     size_overwrap(spar.centre_moment_nm, spar.socket, _plate_gap_m(mount, depth, settings), settings)  # R24 fit
     bolt = _inner_face_holes(layout, spar, settings, mount).bolt  # R38: the head and washer stand inboard of it
-    floors = [mount.z_m[0], socket_axis_m(layout, 0.0)[1] - spar.socket.od_m / 2.0 - wrap_m,
-              bolt.y_m - BOLT_WASHER_DIAMETER_M / 2.0]
+    floors = [hole_tab_bottom_m(*mount.holes[1:], mount.z_m[0], settings.sheet_for("plate").thickness_m),  # K-45
+              socket_axis_m(layout, 0.0)[1] - spar.socket.od_m / 2.0 - wrap_m,
+              bolt.y_m - spar.bolt.size.washer_diameter_m / 2.0]
     if depth is not None:
         hole = _inner_face_holes(layout, spar, settings, mount).socket
         check_skirt_clears_crutch(hole, depth, settings.sheet_for("crutch").thickness_m)  # as the kit will (M7)
@@ -488,8 +485,9 @@ def _plate_component_cuts(frame: _Frame, side: int) -> list[Cut]:
     """xz openings for components whose box (grown by half the gap) reaches into this side's plate slab."""
     m, gap = frame.mount, COMPONENT_GAP_M / 2.0
     y0, y1 = sorted((side * m.y_inner_m, side * m.y_outer_m))
+    floor = hole_tab_bottom_m(*m.holes[1:], m.z_m[0], m.y_outer_m - m.y_inner_m)  # K-45: down to any hole tab
     hits = [c for c in frame.components if _overlaps(c, 0, m.x_min_m, m.x_max_m, gap)
-            and _overlaps(c, 1, y0, y1, gap) and _overlaps(c, 2, m.z_m[0], m.z_m[1], gap)]
+            and _overlaps(c, 1, y0, y1, gap) and _overlaps(c, 2, floor, m.z_m[1], gap)]
     return [(c.name, rect_face(c.x_min - gap, c.center_m[2] - c.size_m[2] / 2.0 - gap,
                                c.x_max + gap, c.center_m[2] + c.size_m[2] / 2.0 + gap)) for c in hits]
 
@@ -500,7 +498,8 @@ def _mount_plate(frame: _Frame, side: int) -> KitPart:
     body = rect_face(m.body_x_m[0], m.z_m[0], m.body_x_m[1], m.z_m[1])
     tabs = (rect_face(m.x_min_m, m.tab_z_m[0], m.body_x_m[0], m.tab_z_m[1]),
             rect_face(m.body_x_m[1], m.tab_z_m[0], m.x_max_m, m.tab_z_m[1]))
-    plain = single_face(body.fuse(*tabs).clean(), label)
+    grown = hole_tabs(*m.holes[1:], m.body_x_m, m.z_m[0], m.y_outer_m - m.y_inner_m, frame.crutch_t_m, label)
+    plain = single_face(body.fuse(*tabs, *grown).clean(), label)
     pieces = _cut_openings(plain, plain, _plate_component_cuts(frame, side), None, tabs, label, "plate")
     outline = single_face(bd.Compound(pieces), label)
     socket, pin, bolt = m.holes
@@ -540,11 +539,10 @@ def _wing_box_bosses(frame: _Frame, spar: SparPlan, loads: PlateLoads,
         check_skirt_clears_crutch(socket, depth, frame.crutch_t_m)
         blank = socket_boss_outline(socket, depth)
         parts += _bosses(frame, socket, {1: blank, -1: blank}, BOSS_LABELS)
-    if spar.pin.plate_boss:
-        labels = dict(zip((1, -1), PIN_BOSS_LABELS))
-        plate_pin = frame.mount.holes.pin
-        blanks = {side: pin_boss_blank(plates[side].outline, plate_pin, pin, labels[side]) for side in labels}
-        parts += _bosses(frame, pin, blanks, labels)
+    m = frame.mount  # + the plates' pin and wing bolt hole checks
+    blanks = pin_boss_blanks(plates, m.holes.pin, pin, m.holes.bolt, spar.pin, frame.settings)
+    if blanks:
+        parts += _bosses(frame, pin, blanks, dict(zip((1, -1), PIN_BOSS_LABELS)))
     return parts
 
 
@@ -553,8 +551,8 @@ def _check_bolt_seats(frame: _Frame, spar: SparPlan, bosses: Sequence[KitPart]) 
     and its head (BOLT_HEAD_STACK_M proud of that face) is clear of every component."""
     m = frame.mount
     socket, pin, bolt = _inner_face_holes(frame.layout, spar, frame.settings, m)
-    washer = Hole(bolt.x_m, bolt.y_m, BOLT_WASHER_DIAMETER_M)
-    half = BOLT_WASHER_DIAMETER_M / 2.0
+    washer = Hole(bolt.x_m, bolt.y_m, spar.bolt.size.washer_diameter_m)
+    half = washer.diameter_m / 2.0
     for side, label in ((1, "WM-R"), (-1, "WM-L")):
         check_clear_of_holes(washer, (socket, pin), label, "the socket or the pin")
         check_clear_of_outlines(washer, [b.outline for b in bosses], label, "a boss")
@@ -695,23 +693,27 @@ def _boom_mount_parts(frame: _Frame) -> list[KitPart]:
 
 
 # --------------------------------------------------------------------------------------- crutch ---
-def _crutch_outline(frame: _Frame) -> bd.Face:
+def _crutch_edge(frame: _Frame) -> list[tuple[float, float]]:
+    """(x, half-width) vertices of the crutch's upper edge, fore to aft (the skin less the covering)."""
     x0, x1 = frame.crutch_x
-    xs = sorted({x0, x1, *profile_corners(frame.layout, x0, x1)})
-    upper = [(x, frame.inner_radius(x), 0.0) for x in xs]
+    return [(x, frame.inner_radius(x)) for x in sorted({x0, x1, *profile_corners(frame.layout, x0, x1)})]
+
+
+def _crutch_outline(frame: _Frame) -> bd.Face:
+    upper = [(x, y, 0.0) for x, y in _crutch_edge(frame)]
     lower = [(x, -y, 0.0) for x, y, _ in reversed(upper)]
     return bd.Face(bd.Wire.make_polygon(upper + lower, close=True))
 
 
-def _crutch_openings(frame: _Frame) -> list[Cut]:
+def _crutch_openings(frame: _Frame) -> list[tuple[str, Box2]]:
     """Footprint + COMPONENT_GAP_M (half each side) under each internal component and each component crossing
     the crutch plane, in aircraft x, y."""
     x0, x1 = frame.crutch_x
     gap, half_t = COMPONENT_GAP_M / 2.0, frame.crutch_t_m / 2.0
     hits = [c for c in frame.components if _overlaps(c, 0, x0, x1, gap)
             and (c.is_internal or _overlaps(c, 2, -half_t, half_t, gap))]
-    return [(c.name, rect_face(c.x_min - gap, c.center_m[1] - (c.size_m[1] + COMPONENT_GAP_M) / 2.0,
-                               c.x_max + gap, c.center_m[1] + (c.size_m[1] + COMPONENT_GAP_M) / 2.0)) for c in hits]
+    return [(c.name, (c.x_min - gap, c.center_m[1] - (c.size_m[1] + COMPONENT_GAP_M) / 2.0,
+                      c.x_max + gap, c.center_m[1] + (c.size_m[1] + COMPONENT_GAP_M) / 2.0)) for c in hits]
 
 
 def _crutch_slots(frame: _Frame) -> list[Cut]:
@@ -723,6 +725,17 @@ def _crutch_slots(frame: _Frame) -> list[Cut]:
     return slots
 
 
+def _tab_footprints(frame: _Frame) -> list[bd.Face]:
+    """Where each half-former's tabs stand in the crutch plane (aircraft x, y): the tab's y span over the former's
+    thickness at its station."""
+    feet = []
+    for x in frame.former_stations:
+        for tab in _tabs(frame.tab_radius(x), UP, frame.crutch_t_m / 2.0):
+            box = tab.bounding_box()  # former local: X is aircraft y
+            feet.append(rect_face(x, box.min.X, x + frame.former_t_m, box.max.X))
+    return feet
+
+
 def _crutch_body(frame: _Frame, outline: bd.Face, openings: Sequence[Cut]) -> bd.Face:
     """The crutch after its component openings. A component spanning the whole width near the nose (a chin
     payload) leaves only scraps ahead of it; those are dropped, so the crutch then starts behind it."""
@@ -730,58 +743,42 @@ def _crutch_body(frame: _Frame, outline: bd.Face, openings: Sequence[Cut]) -> bd
     body = pieces[-1]
     start = body.bounding_box().min.X
     if any(p.bounding_box().max.X > start + STATION_EPS for p in pieces[:-1]):
-        names = ", ".join(name for name, _ in openings)
+        names = ", ".join(dict.fromkeys(name for name, _ in openings))
         raise KitUnavailable(f"C-1: the openings for the {names} cut the crutch apart")
     return body
 
 
-def material_spans(face: bd.Face, x_m: float) -> list[tuple[float, float]]:
-    """Every stretch of material on the line local x = x_m, in y order."""
-    hit = face.intersect(bd.Edge.make_line((x_m, -SPAN_REACH_M, 0.0), (x_m, SPAN_REACH_M, 0.0)))
-    pieces = hit if isinstance(hit, list) else ([] if hit is None else [hit])
-    ends = [(e.start_point().Y, e.end_point().Y) for piece in pieces for e in piece.edges()]
-    return sorted((min(a, b), max(a, b)) for a, b in ends)
-
-
-def _check_rails(frame: _Frame, body: bd.Face, openings: Sequence[Cut]) -> None:
-    """R28: every stretch of crutch beside a component opening (probed at the opening's ends and at the profile
-    corners between them, where the piecewise-linear width is least) is at least crutch_rail_min_m wide."""
-    least = frame.settings.crutch_rail_min_m
-    for name, cut in openings:
-        box = cut.bounding_box()
-        lo, hi = box.min.X + RAIL_PROBE_INSET_M, box.max.X - RAIL_PROBE_INSET_M
-        for x in (lo, hi, *profile_corners(frame.layout, lo, hi)):
-            narrow = [b - a for a, b in material_spans(body, x) if b - a < least - FIT_EPS_M]
-            if narrow:
-                raise KitUnavailable(f"C-1: a side rail beside the {name} is {min(narrow) * 1e3:.1f} mm wide, under "
-                                     f"the {least * 1e3:.0f} mm crutch rail minimum")
-
-
 def _crutch(frame: _Frame) -> KitPart:
-    openings, slots = _crutch_openings(frame), _crutch_slots(frame)
-    body = _crutch_body(frame, _crutch_outline(frame), openings)
-    _check_rails(frame, body, openings)
+    """The crutch: component openings, each rail kept at least crutch_rail_min_m wide along its whole length (rail
+    tips trimmed, inner ends shortened within the gap allowance, else refused: `crutch_rails`, ruling K-51)."""
+    least, edge = frame.settings.crutch_rail_min_m, _crutch_edge(frame)
+    plans = [(name, plan_rails(name, box, edge, least, COMPONENT_GAP_M / 2.0)) for name, box in _crutch_openings(frame)]
+    cuts = [(name, rect_face(*box)) for name, plan in plans for box in (plan.opening, *plan.trims)]
+    body = _crutch_body(frame, _crutch_outline(frame), cuts)
+    slots = _crutch_slots(frame)
     result = body.cut(*(face for _, face in slots))
     for name, face in slots:
         _assert_web(result, face, [face], None, f"C-1: the slot for {name} leaves less than {WEB_TEXT} of crutch")
+    # K-53: R28 on the finished crutch, each slot a former tab really fills counted as closed (the tab is glued in)
+    check_rails(single_face(result, "C-1"), [(name, plan.opening) for name, plan in plans], least,
+                filled=tab_filled([face for _, face in slots], _tab_footprints(frame)))
     x0 = frame.crutch_x[0]
     face = single_face(result, "C-1").moved(bd.Location((-x0, 0.0, 0.0)))
-    boxes = [cut.bounding_box() for _, cut in openings]
-    tagged = tuple((b.min.X - x0, b.min.Y, b.max.X - x0, b.max.Y) for b in boxes)  # the split may cut through these
+    boxes = [plan.opening for _, plan in plans]
+    tagged = tuple((b[0] - x0, b[1], b[2] - x0, b[3]) for b in boxes)  # the split may cut through these
     return KitPart("C-1", "crutch", face, bd.Location((x0, 0.0, -frame.crutch_t_m / 2.0)), openings=tagged)
 
 
 # ------------------------------------------------------------------------------------------ API ---
 def fuselage_parts(
     layout: AircraftLayout, spar: SparPlan, components: Sequence[PlacedComponent], settings: FabricationSettings,
-    *, loads: PlateLoads,
+    *, loads: PlateLoads, plates_only: bool = False,
 ) -> tuple[KitPart, ...]:
     """Crutch `C-1`, half-formers `F-nnU`/`F-nnL`, firewall `FW-1a`/`FW-1b`, wing-box plates `WM-L`/`WM-R` (plus
     socket bosses `WM-LD`/`WM-RD` when the plates alone cannot bear `loads`, R27/R32, and pin bosses `WM-LPD`/`WM-RPD`
-    when the pin needs them, R31) and boom mounts `BM-1`/`BM-2`.
-
-    Every component crossing a former, the crutch or a plate gets an opening there; with no components the
-    formers carry only lightening holes (plus stringer notches and the wing-box slots).
+    when the pin needs them, R31) and boom mounts `BM-1`/`BM-2`; only the plates and their bosses with `plates_only`
+    (the pin station search, K-46). Every component crossing a former, the crutch or a plate gets an opening there;
+    with no components the formers carry only lightening holes (plus stringer notches and the wing-box slots).
     """
     frame = _Frame(
         layout=layout, settings=settings, components=tuple(components),
@@ -790,8 +787,10 @@ def fuselage_parts(
         crutch_t_m=settings.sheet_for("crutch").thickness_m, former_t_m=settings.sheet_for("former").thickness_m,
         bulkhead_t_m=settings.sheet_for("bulkhead").thickness_m,
     )
-    formers = _half_formers(frame)  # first, so a too-big component is reported against the former it breaks
+    formers = () if plates_only else _half_formers(frame)  # first: a too-big component names the former it breaks
     plates = {side: _mount_plate(frame, side) for side in (-1, 1)}
     bosses = _wing_box_bosses(frame, spar, loads, plates)
     _check_bolt_seats(frame, spar, bosses)
+    if plates_only:
+        return plates[-1], plates[1], *bosses
     return (_crutch(frame), *formers, *_firewall(frame), plates[-1], plates[1], *bosses, *_boom_mount_parts(frame))

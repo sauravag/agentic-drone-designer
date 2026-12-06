@@ -44,3 +44,47 @@ def test_number_first_refusal_settles_the_pod_where_only_it_remains(monkeypatch:
 def test_refusal_from_the_start_keeps_the_start_pod(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(kit_pod, "kit_refusal", lambda *_: "342 N from the root torque overloads the pin")
     assert kit_pod._kit_gate_diameter_m(None, None, START_M, CAP_M, DEFAULT_FABRICATION) == START_M  # type: ignore[arg-type]
+
+
+# ------------------------------------------------------------------- kit-fix Task 14: closure interfaces ---
+SIZED_M, ANCHOR_M, BASE_M = 0.15, 0.12, 0.05
+
+
+def _captured_gate(monkeypatch: pytest.MonkeyPatch) -> list[tuple[float, float]]:
+    """Stub the slider fit and record the (start, cap) the kit gate search is given."""
+    seen: list[tuple[float, float]] = []
+    monkeypatch.setattr(kit_pod.components, "required_fuselage_diameter_m", lambda *_: BASE_M)
+    monkeypatch.setattr(kit_pod, "_slider_fit_diameter_m", lambda _s, _b, base, _start, _settings: base)
+
+    def gate(_sizing: object, _bom: object, start: float, cap: float, _settings: object) -> float:
+        seen.append((start, cap))
+        return start
+
+    monkeypatch.setattr(kit_pod, "_kit_gate_diameter_m", gate)
+    return seen
+
+
+def test_the_closure_anchor_sets_the_pod_start_and_its_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    seen = _captured_gate(monkeypatch)
+    sizing = SimpleNamespace(dod_group=1, fuselage_diameter_m=SIZED_M)
+    kit_pod.kit_fuselage_diameter_m(sizing, None, DEFAULT_FABRICATION, anchor_m=ANCHOR_M)  # type: ignore[arg-type]
+    kit_pod.kit_fuselage_diameter_m(sizing, None, DEFAULT_FABRICATION)  # type: ignore[arg-type]
+    assert seen == [(ANCHOR_M, ANCHOR_M * kit_pod.MAX_POD_GROWTH), (SIZED_M, SIZED_M * kit_pod.MAX_POD_GROWTH)]
+
+
+def test_the_gate_refusal_is_the_default_station_kit_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.tools.fabrication import kit_gate
+    from src.tools.fabrication.kit import KitUnavailable
+    from tests.reference_designs import saved_kit_design
+
+    _, sizing, bom = saved_kit_design("g1")
+
+    def refuse(*_: object) -> None:
+        raise KitUnavailable("WR-01: test refusal")
+
+    monkeypatch.setattr(kit_gate, "default_station_kit", refuse)
+    unique_pod_m = 0.1234567  # a pod no other test asks for, so the gate's cache cannot answer for the stub
+    assert kit_gate.kit_refusal(sizing, bom, unique_pod_m, DEFAULT_FABRICATION) == "WR-01: test refusal"
+    assert kit_gate.kit_eligible(sizing) and not kit_gate.kit_eligible(sizing.model_copy(update={"dod_group": 3}))

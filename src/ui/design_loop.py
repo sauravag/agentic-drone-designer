@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from src import pipeline
 from src.agent.evaluator import fact_text, floor_note
+from src.agent.explorer import TIME_BUDGET_REASON
 from src.agent.providers import LLMConfigError
 from src.agent.report import defang, inline
 from src.schemas.changes import (FIELD_LABELS, LABEL_MAX_LEN, AssumptionChanges, ChangeSet, KnobChanges,
@@ -34,8 +35,13 @@ CLOSURE_MODE: Final[str] = "closure"
 CLOSING_HEADING: Final[str] = "Options that would close the design"
 NONE_CLOSE_HEADING: Final[str] = "No single change closes the design (checked with sizing + catalog)"
 CHECKED_NOTE: Final[str] = "checked with sizing + catalog only"
+# Final review M2: the card whose result is the kit-closed evaluation is marked, without "only"
+KIT_CLOSED_MARK: Final[str] = "kit-closed"
+KIT_CHECKED_NOTE: Final[str] = "checked with sizing + catalog and the kit closure"
 EDITED_SUFFIX: Final[str] = " (edited)"
 MINUS: Final[str] = "−"  # the typographic minus for mass savings
+MODEL_SAVING_LABEL: Final[str] = "model estimate"  # K-59: the improvement ranking basis
+KIT_SAVING_LABEL: Final[str] = "kit-closed"  # K-59: base closed MTOW - chosen option closed MTOW
 HISTORY_COLUMNS: Final[list[int]] = [4, 1]
 RERUN_FAILURE: Final[str] = "The re-run failed unexpectedly; details are in the server log."
 EXPLORE_FAILURE: Final[str] = "Exploring alternatives failed unexpectedly; details are in the server log."
@@ -139,16 +145,45 @@ def saving_text(mtow_saved_kg: float) -> str:
     return f"MTOW {sign} {abs(mtow_saved_kg):.1f} kg"
 
 
+def _unevaluated(option: dict[str, Any]) -> bool:
+    """An option the time budget cut (re-review N2): it was never checked, so no basis is shown."""
+    return (option.get("result") or {}).get("reason") == TIME_BUDGET_REASON
+
+
+def basis_suffix(option: dict[str, Any]) -> str:
+    """' (<how the option was ranked>)' for an evaluated option, '' otherwise (K-58; shown on every evaluated one)."""
+    return f" ({option['basis']})" if option.get("basis") and not _unevaluated(option) else ""
+
+
+def checked_text(option: dict[str, Any]) -> str:
+    """How the card's result was checked: marked "kit-closed" when it is the kit-closed evaluation (review M2), else
+    sizing + catalog only; each with the option's ranking basis."""
+    if _unevaluated(option):
+        return TIME_BUDGET_REASON
+    if option.get("kit_closed"):
+        return f"{KIT_CLOSED_MARK}: {KIT_CHECKED_NOTE}{basis_suffix(option)}"
+    return f"{CHECKED_NOTE}{basis_suffix(option)}"
+
+
+def savings_text(option: dict[str, Any]) -> str:
+    """The card's savings, each with its basis (ruling K-59: no card mixes bases): the model-estimate ranking saving,
+    and for the chosen option its kit-closed saving."""
+    parts = [f"{MODEL_SAVING_LABEL}: {saving_text(option['mtow_saved_kg'])}"]
+    if option.get("kit_closed_saved_kg") is not None:
+        parts.append(f"{KIT_SAVING_LABEL}: {saving_text(option['kit_closed_saved_kg'])}")
+    return "; ".join(parts)
+
+
 def _closing_card(index: int, option: dict[str, Any], view: AgentRunView, saving: bool) -> None:
     change = ChangeSet.model_validate(option["change"])
     with st.container(border=True):
         text = change_text(change, view)
         if saving and option.get("mtow_saved_kg") is not None:
             drop = ", drops a DoD group" if option.get("group_drop") else ""
-            st.markdown(f"**{text}**: {saving_text(option['mtow_saved_kg'])}{drop}")
+            st.markdown(f"**{text}**: {savings_text(option)}{drop}")
         else:
             st.markdown(f"**{text}**")
-        st.caption(f"{_outcome_text(option['result'])} — {CHECKED_NOTE}")
+        st.caption(f"{_outcome_text(option['result'])} — {checked_text(option)}")
         st.button("Select", key=f"select_option_{index}", on_click=select_change, args=(change, "option"))
 
 
@@ -161,7 +196,7 @@ def _option_cards(options: tuple[dict[str, Any], ...], view: AgentRunView, savin
         st.caption("Checked, does not close:")
         st.markdown("\n".join(
             f"- {_tried_text(ChangeSet.model_validate(o['change']), view)} — {inline(str(o['result']['reason']))}"
-            for o in others))
+            f"{basis_suffix(o)}" for o in others))
 
 
 def _explore(view: AgentRunView, db_path: Path) -> None:

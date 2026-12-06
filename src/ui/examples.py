@@ -41,15 +41,20 @@ G2_VTAIL_PUSHER_VTOL: Final = _variant(G2_ELECTRIC_VTOL, mission_name="G2 V-tail
 G1_HAND_LAUNCH: Final = _variant(G1_ELECTRIC_FW, mission_name="G1 hand-launched fixed-wing", runway_available=False,
                                  launch_method="hand")
 # The hand launch with an EPP foam wing and tail on a carbon spar (spec 6.8). User decisions: the V-tail pusher (a
-# tractor's chin bumper cannot pass the nose-in check with the motor at the nose) and a lighter mission, 0.5 kg for
-# 1 h (the 1 kg / 2 h mission does not close with an honestly sized spar). The payload is a named catalogue EO/IR
-# gimbal (NextVision Raptor, 0.64 kg datasheet, 85 mm wide): a named model carries the designer's 0.5 kg into the BOM,
-# where a Custom 0.5 kg would be matched up to the next heavier generic sensor class (0.8 kg). The closer-mass SIYI
-# UniPod MT11 (141.5 mm wide) is refused by the crutch side-rail check (R28) in this pod.
+# tractor's chin bumper cannot pass the nose-in check with the motor at the nose) and a lighter mission, about 0.5 kg
+# for 1 h (the 1 kg / 2 h mission does not close with an honestly sized spar). The payload is a named catalogue EO/IR
+# gimbal, the NextVision Raptor (85 mm wide), stated at its datasheet values (payload_catalog: 0.64 kg, 7 W): a named
+# model is always sized, built and wired at its datasheet mass and power (kit-fix decisions 4-5, ruling K-17), so the
+# example states them and its runs carry no "edited values ignored" warning. A different mass needs Custom, which is
+# sized and built at the stated mass and power. The closer-mass SIYI UniPod MT11 (141.5 mm wide) stays a supported
+# option: it builds a kit in the EPP pod at the cap, 176.37 mm (1.5x the 117.58 mm sized pod; kit-fix Task 8, rulings
+# K-49, K-51, K-52; tests/test_pod_search_mt11.py).
 EPP_PAYLOAD_MODEL: Final[str] = "NextVision Raptor"
+EPP_PAYLOAD_KG: Final[float] = 0.64  # NextVision Raptor datasheet mass (payload_catalog)
+EPP_PAYLOAD_W: Final[float] = 7.0  # ... and datasheet power
 G1_EPP_HAND: Final = _variant(G1_HAND_LAUNCH, mission_name="G1 hand-launched EPP fixed-wing", wing_material="epp",
-                              airframe_layout=VTAIL_PUSHER, payload_model=EPP_PAYLOAD_MODEL, payload_mass_kg=0.5,
-                              endurance_hours=1.0)
+                              airframe_layout=VTAIL_PUSHER, payload_model=EPP_PAYLOAD_MODEL,
+                              payload_mass_kg=EPP_PAYLOAD_KG, payload_power_w=EPP_PAYLOAD_W, endurance_hours=1.0)
 
 EXAMPLE_MISSIONS: Final[dict[str, OperationalRequirements]] = {
     "G1 electric fixed-wing (reference)": G1_ELECTRIC_FW,

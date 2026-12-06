@@ -30,7 +30,7 @@ from src.tools.aero_cad.layout import (
     fuselage_radius_at,
     layout_from_sizing,
 )
-from src.tools.fabrication.build_kit import MAX_DOD_GROUP, kit_spar_plan
+from src.tools.fabrication.build_kit import kit_eligible, kit_spar_plan
 from src.tools.fabrication.fuselage_parts import wing_box_floor_m
 from src.tools.fabrication.kit_gate import kit_refusal
 from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, KitUnavailable, plate_loads
@@ -109,7 +109,7 @@ def _wing_box_floor_m(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float,
     for station in SIZING_STATIONS:
         layout = layout_from_sizing(sizing, station, diameter_m, length)
         try:
-            spar = kit_spar_plan(sizing, layout, load_airfoil(layout.airfoil), settings)
+            spar = kit_spar_plan(sizing, layout, load_airfoil(layout.airfoil), settings, strict_pin=False)
             floors.append(wing_box_floor_m(layout, spar, settings, plate_loads(sizing, settings)))
         except KitUnavailable:
             continue
@@ -172,18 +172,24 @@ def refusal_kind(refusal: str) -> str:
 
 def _kit_gate_diameter_m(sizing: SizingOutput, bom: SelectedBOM, start_m: float, cap_m: float,
                          settings: FabricationSettings) -> float:
-    """The smallest pod from `start_m` (stepping by POD_GROWTH_STEP up to `cap_m`, then bisecting) at which the kit
-    builds around the fixed parts (`kit_gate.kit_refusal`). When none does, the smallest stepped pod already refused
-    by the check that still refuses at the cap: pod growth cured the rest, so the kit's refusal is the honest,
-    pod-independent one (logged); `start_m` when that check refuses from the start (e.g. a wing-pin overload)."""
+    """The smallest pod from `start_m` (stepping by POD_GROWTH_STEP up to `cap_m`, then the cap itself when the last
+    step falls short of it (ruling K-52), then bisecting) at which the kit builds around the fixed parts
+    (`kit_gate.kit_refusal`). When none does, the smallest stepped pod already refused by the check that still
+    refuses at the last step: pod growth cured the rest, so the kit's refusal is the honest, pod-independent one
+    (logged); `start_m` when that check refuses from the start (e.g. a wing-pin overload)."""
+    def builds(m: float) -> bool:
+        return kit_refusal(sizing, bom, m, settings) is None
+
     trail: list[tuple[float, str]] = []
     previous, d = start_m, start_m
     while d <= cap_m:
         refusal: Optional[str] = kit_refusal(sizing, bom, d, settings)
         if refusal is None:
-            return d if d == start_m else _bisect(lambda m: kit_refusal(sizing, bom, m, settings) is None, previous, d)
+            return d if d == start_m else _bisect(builds, previous, d)
         trail.append((d, refusal))
         previous, d = d, d * (1.0 + POD_GROWTH_STEP)
+    if trail and trail[-1][0] < cap_m - POD_DIAMETER_TOLERANCE_M and builds(cap_m):
+        return _bisect(builds, trail[-1][0], cap_m)  # K-52: the cap pod, between the last step and the next
     last = refusal_kind(trail[-1][1])
     first = next((m for m, r in trail if all(refusal_kind(rr) == last for mm, rr in trail if mm >= m)), start_m)
     logger.warning("no pod up to %.3f m builds the kit; from %.3f m it is refused only by: %s", cap_m, first,
@@ -191,18 +197,27 @@ def _kit_gate_diameter_m(sizing: SizingOutput, bom: SelectedBOM, start_m: float,
     return first
 
 
+def pod_search_start_m(sizing: SizingOutput, bom: SelectedBOM, anchor_m: Optional[float] = None) -> float:
+    """Where the kit pod search starts: max(COTS-fit base, `anchor_m` or sizing's diameter); its cap is this x
+    MAX_POD_GROWTH (the effective cap: a later pass's base above the anchor moves it)."""
+    return max(components.required_fuselage_diameter_m(sizing, bom), anchor_m or sizing.fuselage_diameter_m)
+
+
 def kit_fuselage_diameter_m(sizing: SizingOutput, bom: SelectedBOM,
-                            settings: FabricationSettings = DEFAULT_FABRICATION) -> float:
+                            settings: FabricationSettings = DEFAULT_FABRICATION,
+                            anchor_m: Optional[float] = None) -> float:
     """Pod diameter floor: the COTS-fit diameter, widened for Group 1-2 designs to the smallest pod whose seated
     battery passes under the wing box (module docstring), then on to the smallest pod at which the kit itself builds
     around the fixed parts (every check the kit build runs: spar insertion, plate webs, payload crutch rails,
     overwrap..., ruling T4-1), within the same MAX_POD_GROWTH cap over the COTS-fit/sized pod. Unchanged for
     Group 3+; when no pod within the cap builds the kit, the smallest pod refused only by the check that still refuses
-    at the cap (the slider-fit pod when that check refuses from the start), and the kit refuses with that reason."""
+    at the cap (the slider-fit pod when that check refuses from the start), and the kit refuses with that reason.
+    `anchor_m` (the kit/mass closure's first-pass pod, kit-fix 5.2) replaces sizing's diameter in the start, so the
+    MAX_POD_GROWTH cap cannot ratchet up across the closure's passes."""
     base = components.required_fuselage_diameter_m(sizing, bom)
-    if sizing.dod_group > MAX_DOD_GROUP:
+    if not kit_eligible(sizing):
         return base
-    start = max(base, sizing.fuselage_diameter_m)
+    start = pod_search_start_m(sizing, bom, anchor_m)
     fitted: float = _slider_fit_diameter_m(sizing, bom, base, start, settings)
     floor: float = max(fitted, start)
     gated: float = _kit_gate_diameter_m(sizing, bom, floor, start * MAX_POD_GROWTH, settings)

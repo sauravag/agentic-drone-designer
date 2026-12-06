@@ -1,6 +1,7 @@
 """Milestone 2 acceptance tests: DoD group/topology rules and the time-stepped mission solver."""
 
 import dataclasses
+import itertools
 import logging
 import math
 from pathlib import Path
@@ -126,9 +127,13 @@ def test_group1_electric_fixed_wing(g1: SizingOutput) -> None:
     assert g1.fuel_mass_kg == 0.0 and g1.hover_power_w == 0.0
 
 
-def test_group2_electric_quadplane(g2: SizingOutput) -> None:
-    assert GROUP1_MAX_KG <= g2.mtow_kg < GROUP2_MAX_KG
-    assert (g2.dod_group, g2.propulsion_type, g2.airframe_topology) == (2, "electric", "quadplane_vtol")
+def test_g2_electric_quadplane_reports_its_group_truthfully(g2: SizingOutput) -> None:
+    # Step 1 re-pick (spec §5.1): sized with the rounded pack (Li-ion 18650 high-drain 12S20P, 10.80 kg) G2 lands at
+    # 25.11 kg (wiring estimate on the shared CG station, rulings K-11 and its follow-up), over the 24.95 kg Group 2
+    # line, and reports Group 3 (was 24.82 kg, Group 2, on the continuous estimate)
+    assert g2.mtow_kg == pytest.approx(25.107, rel=1e-3)
+    assert GROUP2_MAX_KG <= g2.mtow_kg
+    assert (g2.dod_group, g2.propulsion_type, g2.airframe_topology) == (3, "electric", "quadplane_vtol")
     assert g2.hover_power_w > g2.cruise_power_w  # hover is the peak electrical load
 
 
@@ -186,7 +191,7 @@ def test_wing_grows_when_cruise_at_altitude_would_stall() -> None:
 
 def test_airfoil_flip_flop_falls_back_to_conservative_polar(monkeypatch: pytest.MonkeyPatch,
                                                             caplog: pytest.LogCaptureFixture) -> None:
-    flip = iter(["mh32", "sd7037"] * 10)
+    flip = itertools.cycle(["mh32", "sd7037"])  # the pack loop sizes more often than a fixed list would cover
     monkeypatch.setattr(mission_solver, "select_airfoil", lambda _re: next(flip))
     with caplog.at_level(logging.WARNING, logger=mission_solver.__name__):
         s = size_aircraft(G1_ELECTRIC_FW)
@@ -281,13 +286,13 @@ def test_catalog_can_supply_every_reference_design(case: str, request: pytest.Fi
     assert (bom.ice_generator is not None) == (s.propulsion_type == "series_hybrid")
 
 
-EPP_REFERENCE_PAYLOAD_KG = 0.5  # the designer's mass for the NextVision Raptor (datasheet 0.64 kg, results doc)
+EPP_REFERENCE_PAYLOAD_KG = 0.64  # the NextVision Raptor's datasheet mass (decision 4; the designer asked 0.5 kg)
 
 
-def test_epp_reference_design_sizes_and_carries_the_raptor_at_the_designers_mass(g1_epp_hand: SizingOutput,
+def test_epp_reference_design_sizes_and_carries_the_raptor_at_its_datasheet_mass(g1_epp_hand: SizingOutput,
                                                                                   tmp_path: Path) -> None:
     assert g1_epp_hand.wing_material == "epp" and g1_epp_hand.launch_method == "hand"
-    assert g1_epp_hand.payload_mass_kg == EPP_REFERENCE_PAYLOAD_KG
+    assert g1_epp_hand.payload_mass_kg == EPP_REFERENCE_PAYLOAD_KG  # decision 4: datasheet mass, not the 0.5 kg asked
     bom = select_bom(seed_database(tmp_path / "catalog.db"), component_needs(g1_epp_hand, CASES["g1_epp_hand"]))
     assert bom.payload.mass_kg == EPP_REFERENCE_PAYLOAD_KG and "Raptor" in bom.payload.name
 
@@ -321,8 +326,15 @@ def test_c_rate_drives_electric_vtol_battery_mass() -> None:
     # 16.7 -> 20.3 kg (named avionics and wiring; docs/superpowers/plans/2026-12-01-electrical-rebaseline-notes.md);
     # 2026-12-02 final-review fixes: 28.7 -> 31.3 kg (regulated rails of ruling F-1, M5's shared current basis; same
     # notes file), the 5C case unchanged within its band (20.4 kg)
-    assert base.mtow_kg == pytest.approx(31.3, rel=0.02)
-    assert fast.mtow_kg == pytest.approx(20.3, rel=0.05)
+    # Step 1 re-pick (spec §5.1): 31.3 -> 23.7 kg and 20.3 -> 20.8 kg. Sizing books the rounded catalogue pack, each
+    # cell derated to the editable C-rate (ruling K-5), and the matcher ranks a current-limited chemistry at its
+    # current-limited mass (ruling K-13): at 3C the Li-ion packs are power-limited, so the match moves to LiPo (LiPo
+    # pouch 5Ah 25C 8S7P); at 5C a Li-ion 18650 high-drain 8S13P carries the peak.
+    # K-38 matched at own mass: 23.658 -> 23.724 kg and 20.784 -> 20.822 kg (each design re-sized with the operating
+    # points matched at its own MTOW; same packs)
+    assert base.mtow_kg == pytest.approx(23.724, rel=1e-3)
+    assert base.battery_pack_name == "LiPo pouch 5Ah 25C 8S7P"
+    assert fast.mtow_kg == pytest.approx(20.822, rel=1e-3)
     assert fast.mtow_kg < base.mtow_kg
 
 
@@ -358,9 +370,10 @@ def test_slow_or_oscillating_fixed_point_now_converges(monkeypatch: pytest.Monke
     monkeypatch.setattr(mission_solver, "_evaluate", spy)
     sizing = size_aircraft(req)
     assert 10.0 < sizing.mtow_kg < 150.0
-    mtow_in, mtow_out = calls[-1]  # the returned evaluation is the last one computed
-    assert mtow_out == pytest.approx(sizing.mtow_kg)
-    assert abs(mtow_out - mtow_in) <= 1e-6 * mtow_in
+    # The returned evaluation is a converged one, though not necessarily the last computed: a pack or propulsion cycle
+    # reuses a stored evaluation (rulings K-6, K-10).
+    converged = [(m_in, m_out) for m_in, m_out in calls if m_out == pytest.approx(sizing.mtow_kg, rel=1e-12)]
+    assert converged and all(abs(m_out - m_in) <= 1e-6 * m_in for m_in, m_out in converged)
 
 
 def test_genuine_spirals_still_raise() -> None:

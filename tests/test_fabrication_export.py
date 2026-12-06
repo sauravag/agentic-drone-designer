@@ -29,6 +29,9 @@ from src.tools.fabrication.kit_export import (
 from src.tools.fabrication.kit_mass import kit_mass_items, kit_mass_kg, part_item
 from src.tools.fabrication.nesting import MM_PER_M, Placement, kerf_outline, nest, placed_outline
 from tests.cad_helpers import hole_diameters
+from src.tools.fabrication.fuselage_parts import fuselage_parts
+from src.tools.fabrication.tubes import PlateLoads
+from src.tools.fabrication.wing_parts import wing_ribs
 from tests.test_fabrication_kit import _build
 
 S = DEFAULT_FABRICATION
@@ -78,9 +81,27 @@ def kit(kit_designs, g1_kit_inputs):
     return _build(kit_designs, g1_kit_inputs, "g1")
 
 
+# Task 7: saved g2's kit refuses at WR-01 and no reference kit needs pin or socket bosses any more; the export checks
+# that ran on g2's bossed D-box kit run on saved g1_hand's D-box kit plus the bosses its own parts code cuts when they
+# are called for (bossed pin, socket shear over the plain plate's bearing limit).
+ALL_BOSS_LABELS = ("WM-RPD", "WM-LPD", "WR-PD", "WL-PD", "WM-RD", "WM-LD")
+SOCKET_BOSS_SHEAR_FACTOR = 1.5  # x the plain plate's socket bearing capacity: the plates need socket bosses
+
+
 @pytest.fixture(scope="module")
-def g2_kit(kit_designs, g2_kit_inputs):
-    return _build(kit_designs, g2_kit_inputs, "g2")
+def bossed_kit(kit_designs, g1_hand_kit_inputs):
+    layout, airfoil, spar, settings = g1_hand_kit_inputs
+    kit = _build(kit_designs, g1_hand_kit_inputs, "g1_hand")
+    bossed = dataclasses.replace(spar, pin=dataclasses.replace(spar.pin, plate_boss=True, root_boss=True))
+    plain_bearing_n = settings.ply_bearing_allow_pa / settings.safety_factor * spar.socket.od_m * \
+        settings.sheet_for("plate").thickness_m
+    loads = PlateLoads(SOCKET_BOSS_SHEAR_FACTOR * plain_bearing_n, 0.0)
+    cut = (*fuselage_parts(layout, bossed, (), settings, loads=loads), *wing_ribs(layout, airfoil, bossed, settings))
+    own = {p.label for p in kit.parts}  # g1_hand's own loads may already call for socket bosses
+    bosses = tuple(p for p in cut if p.label in ALL_BOSS_LABELS and p.label not in own)
+    parts = (*kit.parts, *bosses)
+    assert set(ALL_BOSS_LABELS) <= {p.label for p in parts}
+    return dataclasses.replace(kit, spar=bossed, parts=parts)
 
 
 # ------------------------------------------------------------------------------------------- nesting ---
@@ -98,13 +119,13 @@ def test_every_part_lands_on_the_sheet_of_its_family(kit):
     assert sum(len(v) for v in sheets.values()) == sum(p.quantity for p in kit.parts)
 
 
-def test_g2_nests_without_overlap_quickly(g2_kit):
+def test_bossed_dbox_kit_nests_without_overlap_quickly(bossed_kit):
     start = time.perf_counter()
-    sheets = nest(g2_kit.parts, S)
+    sheets = nest(bossed_kit.parts, S)
     elapsed = time.perf_counter() - start
     for placements in sheets.values():
         _assert_on_bed_and_apart(placements)
-    assert sum(len(v) for v in sheets.values()) == sum(p.quantity for p in g2_kit.parts)
+    assert sum(len(v) for v in sheets.values()) == sum(p.quantity for p in bossed_kit.parts)
     assert elapsed < G2_NEST_BUDGET_S
 
 
@@ -278,8 +299,8 @@ def kit_files(kit, tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
-def g2_kit_files(g2_kit, tmp_path_factory):
-    return export_kit(g2_kit, S, tmp_path_factory.mktemp("kit_g2"))
+def bossed_kit_files(bossed_kit, tmp_path_factory):
+    return export_kit(bossed_kit, S, tmp_path_factory.mktemp("kit_bossed"))
 
 
 def _section(text: str, heading: str) -> str:
@@ -317,6 +338,15 @@ def test_build_sheet_summary_carries_the_packing_kit_mass_and_sheet_counts(kit, 
     assert sum(grams) / 1000 == pytest.approx(kit_mass_kg(kit, S), abs=1e-4)  # breakdown adds up, tubes included
     for stock, placements in nest(kit.parts, S).items():
         assert f"| {stock} | {len({p.sheet for p in placements})} |" in summary
+
+
+def test_build_sheet_summary_says_which_load_cases_are_not_checked(kit_files):
+    """Ruling K-54: kit-fix Tasks 9-11 were skipped, so the build sheet says what the kit was not checked for."""
+    # Arrange / Act
+    summary = _section(kit_files.build_sheet.read_text(), "Summary")
+    # Assert: the built g1 kit's sheet carries the line, naming every unchecked case
+    assert ("**Note:** Load cases not checked: cruise-speed torsion, tail gust and landing loads (gear attachment, "
+            "battery retention).") in summary
 
 
 def test_build_sheet_tubes_give_od_id_and_length_in_mm(kit, kit_files):
@@ -386,19 +416,24 @@ def test_copies_of_a_part_are_one_solid_carrying_the_quantity(kit):
                                                                                rel=VOLUME_MASS_REL)
 
 
-def test_g2_build_sheet_lists_the_pin_bosses_and_its_pin_size(g2_kit, g2_kit_files):
-    text = g2_kit_files.build_sheet.read_text()
+def test_build_sheet_lists_the_pin_bosses_and_the_pin_size(bossed_kit, bossed_kit_files):
+    text = bossed_kit_files.build_sheet.read_text()
     joint = _section(text, "Centreline joint")
     for label in ("WM-RPD", "WM-LPD", "WR-PD", "WL-PD"):
         assert f"| {label} |" in joint, label
-    assert "2 × 5 mm anti-rotation pins" in _section(text, "Hardware")
+    assert "2 × 3 mm anti-rotation pins" in _section(text, "Hardware")  # Task 7: K-42's 3 mm rod (g2's took 5 mm)
 
 
-def test_g1_hardware_lists_the_fixed_items_and_4_mm_pins(kit_files):
+def test_g1_hardware_lists_the_fixed_items_and_3_mm_pins(kit_files):
     hardware = _section(kit_files.build_sheet.read_text(), "Hardware")
-    for item in ("2 nylon wing bolts M5 ×", "2 M5 nuts, one captive in each nut plate", "2 × 4 mm anti-rotation pins",
+    # Task 7: K-42 starts the pin ladder at the 3 mm stock rod (g1's pin was 4 mm); K-45 sizes the bolt (M3, was M5)
+    for item in ("2 nylon wing bolts M3 ×", "2 M3 nuts, one captive in each nut plate", "2 × 3 mm anti-rotation pins",
                  "2 wing connectors"):
         assert item in hardware
+    # K-47: the bolt's shear is checked and said so; its bending across the cover gap is not, and the sheet says so
+    assert "Wing bolt strength: the M3 nylon bolt's shear at the plate/doubler interface, " in hardware
+    assert "Bending of the bolt's shank across the fuselage cover gap is not checked." in hardware
+    assert "The rating is for nylon conditioned at 50 % RH; it does not cover water-saturated nylon." in hardware
 
 
 def test_parts_csv_mass_sums_to_part_mass(kit, kit_files):
@@ -414,13 +449,13 @@ def test_parts_csv_mass_sums_to_part_mass(kit, kit_files):
     assert rib["stock"] == "Birch ply 1.5 mm" and float(rib["thickness_mm"]) == 1.5
 
 
-def test_parts_csv_includes_the_doublers(g2_kit, g2_kit_files):
-    with g2_kit_files.parts_csv.open(newline="") as fh:
+def test_parts_csv_includes_the_doublers(bossed_kit, bossed_kit_files):
+    with bossed_kit_files.parts_csv.open(newline="") as fh:
         rows = list(csv.DictReader(fh))
     labels = {r["label"] for r in rows}
     assert {"WM-RPD", "WM-LPD", "WR-PD", "WL-PD", "WM-RD", "WM-LD"} <= labels
     assert sum(float(r["mass_g"]) for r in rows) / 1000 == pytest.approx(
-        sum(part_item(p, S).mass_kg for p in g2_kit.parts), abs=MASS_TOL_KG)
+        sum(part_item(p, S).mass_kg for p in bossed_kit.parts), abs=MASS_TOL_KG)
 
 
 def test_kit_solid_volume_matches_part_mass(kit):
@@ -446,10 +481,10 @@ def test_overwrap_halves_are_solids_round_the_sockets(kit):
 
 
 # ---------------------------------------------------------------------------- wing stiffness section ---
-def test_build_sheet_has_a_wing_stiffness_section(g2_kit, g2_kit_files):
+def test_build_sheet_has_a_wing_stiffness_section(bossed_kit, bossed_kit_files):
     # Arrange
-    text = g2_kit_files.build_sheet.read_text()
-    report, t_mm = g2_kit.spar.stiffness, S.dbox_sheet_thickness_m * 1000
+    text = bossed_kit_files.build_sheet.read_text()
+    report, t_mm = bossed_kit.spar.stiffness, bossed_kit.spar.dbox_thickness_m * 1000
     # Act
     section = _section(text, "Wing stiffness")
     headings = re.findall(r"^## (.+)$", text, re.M)
@@ -461,16 +496,17 @@ def test_build_sheet_has_a_wing_stiffness_section(g2_kit, g2_kit_files):
     assert f"{report.reversal_speed_ms:.1f} m/s" in section
     assert f"{report.reversal_required_ms:.1f} m/s" in section and "1.15 x V_NE" in section
     assert "D-box: yes" in section
-    mass_g = g2_kit.dbox_area_m2 * S.dbox_sheet_thickness_m * S.stringer_density_kg_m3 * 1000
-    assert f"{g2_kit.dbox_area_m2:.3f} m²" in section and f"{mass_g:.1f} g" in section
+    mass_g = bossed_kit.dbox_area_m2 * bossed_kit.spar.dbox_thickness_m * S.stringer_density_kg_m3 * 1000
+    assert f"D-box sheet: {t_mm:g} mm balsa" in section
+    assert f"{bossed_kit.dbox_area_m2:.3f} m²" in section and f"{mass_g:.1f} g" in section
     assert f"glue {t_mm:g} mm balsa sheet, grain spanwise" in section
     assert f"Glue a {t_mm:g} mm balsa shear web, grain vertical" in section
-    assert f"Leading-edge D-box (balsa): {g2_kit.dbox_area_m2:.3f} m², {mass_g:.1f} g" in _section(text, "Covering")
+    assert f"Leading-edge D-box (balsa): {bossed_kit.dbox_area_m2:.3f} m², {mass_g:.1f} g" in _section(text, "Covering")
 
 
-def test_build_sheet_says_no_dbox_without_a_dbox_covering(g2_kit):
+def test_build_sheet_says_no_dbox_without_a_dbox_covering(bossed_kit):
     # Arrange: the spar flag still says D-box, but the kit carries no D-box covering: the covering decides
-    plain = dataclasses.replace(g2_kit, covering=tuple(c for c in g2_kit.covering if c.kind != "dbox"))
+    plain = dataclasses.replace(bossed_kit, covering=tuple(c for c in bossed_kit.covering if c.kind != "dbox"))
     # Act
     text = build_sheet_text(plain, S, {})
     # Assert
@@ -479,19 +515,17 @@ def test_build_sheet_says_no_dbox_without_a_dbox_covering(g2_kit):
     assert "D-box: no" in section and "Leading-edge D-box" not in text and "balsa sheet" not in section
 
 
-def test_build_sheet_lists_the_dbox_from_its_covering_not_the_spar_flag(g2_kit):
-    # Arrange: the covering carries the D-box while the spar flag says otherwise
-    boxed = dataclasses.replace(g2_kit, spar=dataclasses.replace(g2_kit.spar, dbox=False))
-    # Act
-    text = build_sheet_text(boxed, S, {})
-    # Assert: yes, area and mass all come from the kit's covering entry
-    assert "D-box: yes" in _section(text, "Wing stiffness")
-    assert f"Leading-edge D-box (balsa): {boxed.dbox_area_m2:.3f} m²" in _section(text, "Covering")
+def test_build_sheet_refuses_a_dbox_covering_without_a_sheet_thickness(bossed_kit):
+    # Arrange: the covering carries the D-box while the spar names no ladder sheet (its mass is unknowable)
+    boxed = dataclasses.replace(bossed_kit, spar=dataclasses.replace(bossed_kit.spar, dbox_thickness_m=None))
+    # Act / Assert
+    with pytest.raises(ValueError, match="D-box covering but its spar names no D-box sheet thickness"):
+        build_sheet_text(boxed, S, {})
 
 
 def test_build_sheet_says_not_checked_without_a_report(kit):
     # Arrange
-    unchecked = dataclasses.replace(kit, spar=dataclasses.replace(kit.spar, stiffness=None, dbox=False))
+    unchecked = dataclasses.replace(kit, spar=dataclasses.replace(kit.spar, stiffness=None, dbox_thickness_m=None))
     # Act
     section = _section(build_sheet_text(unchecked, S, {}), "Wing stiffness")
     # Assert

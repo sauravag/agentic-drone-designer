@@ -16,7 +16,6 @@ from src.schemas.avionics_catalog import AIRSPEED_SENSORS, GPS_UNITS, POWER_MODU
 from src.schemas.components import (AirspeedSensor, Cell, CompanionComputer, CruiseMotor, Esc, GpsUnit, IceGenerator,
                                     Payload, PowerModule, Propeller, RcReceiver, SelectedBOM, TelemetryLink,
                                     VtolMotor)
-from src.schemas.payload_catalog import EDITED_SUFFIX
 from src.schemas.price_list import PriceRow
 from src.schemas.requirements import ARK_JETSON_PAB
 from src.tools.cost import comparables as cmp
@@ -83,9 +82,8 @@ def pack_peak_current_a(bom: SelectedBOM) -> Optional[float]:
 
 
 def catalogue_name(part: BaseModel) -> str:
-    """The price-list key of a part: its catalogue name (an edited payload is the same product, suffix stripped)."""
-    name = str(getattr(part, "name"))
-    return name.removesuffix(EDITED_SUFFIX) if isinstance(part, Payload) else name
+    """The price-list key of a part: its catalogue name."""
+    return str(getattr(part, "name"))
 
 
 def _uncautioned(rows: Sequence[PriceRow]) -> tuple[PriceRow, ...]:

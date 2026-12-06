@@ -28,7 +28,8 @@ from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.tubes import (
     DYNAMIC_PRESSURE_FACTOR, FIT_EPS_M, NOMINAL_PIN, RATIO_EPS, ROOT_SPAN_M, SEA_LEVEL_DENSITY_KG_M3, TAIL_CL_MAX,
     ChordsAt, KitUnavailable, LoadCase, SparPlan, SparSegment, SparTorsion, aero_torque_nm, elliptic_root_moment_nm,
-    foam_channel_depth_m, load_cases, manoeuvre_dynamic_pressure_pa, pick_socket, telescoping_members, tube_ratio,
+    foam_channel_depth_m, lightest_first, load_cases, manoeuvre_dynamic_pressure_pa, pick_socket, telescoping_members,
+    tube_ratio,
 )
 from src.tools.fabrication.wing_stiffness import WingStiffness, failures_text, wing_stiffness
 from src.tools.sizing.errors import SparTubeError
@@ -134,14 +135,20 @@ class WingSpar:
         return wing_spar_mass_kg(self.plan, settings)
 
 
-def _stock(settings: FabricationSettings, with_rods: bool = False) -> list[TubeStock]:
-    rods = tuple(TubeStock(od_m=r, id_m=0.0) for r in settings.rods_m) if with_rods else ()
-    return sorted((*settings.tubes, *rods), key=lambda t: (t.od_m, t.area_m2))
+def _stock(settings: FabricationSettings) -> list[TubeStock]:
+    """Wing root candidates: stock tubes by OD, then lighter (the wing's insertion and socket checks, which follow
+    the pick, assume the smallest diameter; K-35 ranking for the wing awaits them folded into the pick)."""
+    return sorted(settings.tubes, key=lambda t: (t.od_m, t.area_m2))
+
+
+def _tail_stock(settings: FabricationSettings) -> list[TubeStock]:
+    """Tail root candidates: stock tubes and rods, lightest first (K-35), so new stock never makes a tail heavier."""
+    return lightest_first((*settings.tubes, *(TubeStock(od_m=r, id_m=0.0) for r in settings.rods_m)))
 
 
 def _roots(stock: Sequence[TubeStock], root_m: float, depth: DepthAt, cases: CasesAt,
            settings: FabricationSettings) -> list[TubeStock]:
-    """Stock tubes that fit the root depth and carry the root load cases, smallest first."""
+    """Stock tubes that fit the root depth and carry the root load cases, in `stock` order."""
     root_depth, root_cases = depth(root_m), cases(root_m)
     return [t for t in stock if t.od_m <= root_depth + FIT_EPS_M
             and tube_ratio(t, root_cases, settings) <= 1.0 + RATIO_EPS]
@@ -176,7 +183,7 @@ def _checked_plan(segments: tuple[SparSegment, ...], wing: WingSparInputs) -> Sp
 
 
 def _stiffness(plan: SparPlan, wing: WingSparInputs, settings: FabricationSettings) -> WingStiffness:
-    return wing_stiffness(plan, None, False, wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.aspect_ratio,
+    return wing_stiffness(plan, None, None, wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.aspect_ratio,
                           wing.v_cruise_ms, settings)
 
 
@@ -220,7 +227,7 @@ def epp_wing_spar(wing: WingSparInputs, settings: FabricationSettings) -> WingSp
         if last.passes:
             socket = socket_tube(wing, segments[0].tube, settings)
             return WingSpar(replace(plan, socket=socket, centre_moment_nm=_centre_moment_nm(wing, settings),
-                                    stiffness=last, dbox=False), torsion.flight_torque_at(wing.joint_y_m))
+                                    stiffness=last, dbox_thickness_m=None), torsion.flight_torque_at(wing.joint_y_m))
     raise SparTubeError(_wing_failure(roots, last, wing, depth))
 
 
@@ -255,13 +262,14 @@ class TailPanelInputs:
 
 
 def epp_tail_spar(panel: TailPanelInputs, settings: FabricationSettings) -> tuple[SparSegment, ...]:
-    """R35 with the foam bound: the smallest stock tube or rod carrying the panel's elliptic root moment that fits
-    the foam at the root and telescopes down to fit it to the tip, each member carrying the moment at its root."""
+    """R35 with the foam bound: the lightest stock tube or rod (K-35) carrying the panel's elliptic root moment that
+    fits the foam at the root and telescopes down to fit it to the tip, each member carrying the moment at its
+    root."""
     def cases(s_m: float) -> tuple[LoadCase, ...]:
         return ((elliptic_root_moment_nm(panel.load_n, panel.semi_span_m, s_m), 0.0),)
 
     depth = foam_depth_at(panel.spar_thickness_ratio, panel.chord_at, settings)
-    roots = _roots(_stock(settings, with_rods=True), 0.0, depth, cases, settings)
+    roots = _roots(_tail_stock(settings), 0.0, depth, cases, settings)
     spar = next(_telescoping_spars(roots, 0.0, panel.semi_span_m, depth, cases, settings), None)
     if spar is not None:
         return spar

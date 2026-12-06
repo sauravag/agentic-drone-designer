@@ -347,7 +347,7 @@ def _electrical_panel(view: AgentRunView) -> None:
     st.subheader("Link budget")
     _table(electrical_presenters.link_budget_rows(view.requirements, aset))
     st.subheader("Power budget")
-    st.dataframe(electrical_presenters.power_budget_rows(aset, view.requirements.payload_power_w,
+    st.dataframe(electrical_presenters.power_budget_rows(aset, presenters.booked_payload_power_w(view.requirements),
                                                          view.sizing.avionics_power_w), hide_index=True,
                  width="stretch")
     _table([*electrical_presenters.wiring_rows(view.sizing, view.cad),
@@ -421,7 +421,7 @@ def _zip_download(view: AgentRunView) -> None:
 def _agent_tabs(view: AgentRunView, critic_tab: Any, report_tab: Any, files_tab: Any) -> None:
     with critic_tab:
         st.subheader("Final critic gates")
-        st.dataframe(list(view.gates), hide_index=True, width="stretch")
+        st.dataframe(presenters.gate_rows(view.gates), hide_index=True, width="stretch")
         st.subheader("Critic iterations")
         st.dataframe([{"Iteration": c.get("iteration"), "Failed gates": ", ".join(c.get("failed", [])) or "-",
                        "Changes": "; ".join(c.get("changes", [])) or "-", "Summary": c.get("summary", "")}

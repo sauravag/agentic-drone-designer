@@ -14,7 +14,7 @@ from src.tools.aero_cad.cad_packer import _structure_boxes
 from src.tools.aero_cad.layout import fuselage_radius_at
 from src.tools.fabrication.build_kit import kit_spar_plan, kit_spar_torsion, stiffened_spar_plan
 from src.tools.aero_cad import cad_packer
-from src.tools.aero_cad.structure import SPAR_CHORD_STATION
+from src.tools.fabrication import fuselage_parts as fuselage_parts_module
 from src.tools.fabrication.fuselage_parts import former_stations, fuselage_parts, socket_axis_m, wing_box_floor_m
 from src.tools.fabrication.wing_box_bosses import (
     PIN_BOSS_LABELS,
@@ -53,7 +53,8 @@ from src.tools.fabrication.tubes import (
 )
 from src.tools.sizing.aero_model import air_properties
 from src.tools.fabrication.rib_outline import Hole, circle_face, rect_face
-from src.tools.fabrication.wing_parts import PIN_BOSS_WIDTH_M, PIN_CHORD_FRACTION
+from src.tools.fabrication.pin_holes import pin_boss_width_m
+from src.tools.fabrication.wing_parts import wing_ribs
 from tests.cad_helpers import _fitted_layout, _synthetic_oml
 from tests.test_aero_cad import _synthetic_aero
 from tests.test_fabrication_kit import _build
@@ -70,9 +71,10 @@ def g1_kit(kit_designs, g1_kit_inputs):
     return _build(kit_designs, g1_kit_inputs, "g1")
 
 
-@pytest.fixture(scope="module")
-def g2_kit(kit_designs, g2_kit_inputs):
-    return _build(kit_designs, g2_kit_inputs, "g2")
+# Task 7: saved g2's kit refuses at WR-01 (tests/test_fabrication_kit.py pins the reason), so the built-kit checks
+# that ran on it run on g1's kit; the pin-boss checks cut g1's plates and root doubler with the bosses called for.
+def _bossed(spar):
+    return dataclasses.replace(spar, pin=dataclasses.replace(spar.pin, plate_boss=True, root_boss=True))
 
 
 # ------------------------------------------------------------------------------------- formulas ---
@@ -157,27 +159,28 @@ def test_overwrap_beyond_the_layer_cap_falls_back():
         size_overwrap(5000.0, SOCKET_32, WIDE_GAP_M, SETTINGS)
 
 
-def test_g2_kit_has_an_overwrap_and_its_mass_counts(g2_kit):
-    wrap = g2_kit.overwrap
-    assert wrap is not None and wrap.layers == 9
-    items = {i.name: i for i in kit_mass_items(g2_kit, SETTINGS)}
+def test_kit_has_an_overwrap_and_its_mass_counts(g1_kit):
+    wrap = g1_kit.overwrap
+    assert wrap is not None and wrap.layers == 4  # Task 7: g1's kit (g2's refuses at WR-01; it took 9 layers)
+    items = {i.name: i for i in kit_mass_items(g1_kit, SETTINGS)}
     assert items["OW-1"].mass_kg == pytest.approx(wrap.mass_kg)
     assert items["OW-1"].cg_m[1] == pytest.approx(0.0, abs=1e-9)
-    plate = next(p for p in g2_kit.parts if p.label == "WM-R")
+    plate = next(p for p in g1_kit.parts if p.label == "WM-R")
     gap = 2 * (plate.location.position.Y - SETTINGS.sheet_for("plate").thickness_m)
     assert 2 * wrap.lap_m <= gap
 
 
-def test_overwrap_is_a_packing_obstacle_at_its_wrapped_od(g2_kit, g2_kit_inputs):
-    layout, wrap = g2_kit_inputs[0], g2_kit.overwrap
+def test_overwrap_is_a_packing_obstacle_at_its_wrapped_od(g1_kit, g1_kit_inputs):
+    layout, wrap = g1_kit_inputs[0], g1_kit.overwrap  # Task 7: g1's kit (g2's refuses at WR-01)
     centre_z = socket_axis_m(layout, 0.0)[1]
-    lowest = min(lo[2] for lo, hi in _structure_boxes(g2_kit, SETTINGS) if lo[1] < 0.0 < hi[1])
+    lowest = min(lo[2] for lo, hi in _structure_boxes(g1_kit, SETTINGS) if lo[1] < 0.0 < hi[1])
     assert lowest <= centre_z - wrap.od_m / 2 + 1e-9
 
 
 def test_wing_box_floor_sits_under_the_wrap(kit_designs, g2_kit_inputs):
     layout, airfoil = g2_kit_inputs[0], g2_kit_inputs[1]
-    spar = kit_spar_plan(kit_designs["g2"][0], layout, airfoil, SETTINGS)
+    # Task 7: g2's pin no station takes sits at its best station (the floor does not depend on it)
+    spar = kit_spar_plan(kit_designs["g2"][0], layout, airfoil, SETTINGS, strict_pin=False)
     wrap = size_overwrap(spar.centre_moment_nm, spar.socket, WIDE_GAP_M, SETTINGS)
     wrap_bottom = socket_axis_m(layout, 0.0)[1] - wrap.od_m / 2
     assert wing_box_floor_m(layout, spar, SETTINGS, NO_PLATE_LOADS) <= wrap_bottom + 1e-9
@@ -187,7 +190,7 @@ def test_wing_box_floor_sits_under_the_wrap(kit_designs, g2_kit_inputs):
 def test_hover_pitch_torque_checked_at_boom_station(kit_designs, g2_kit_inputs):
     sizing = kit_designs["g2"][0]
     layout, airfoil = g2_kit_inputs[0], g2_kit_inputs[1]
-    spar = kit_spar_plan(sizing, layout, airfoil, SETTINGS)
+    spar = kit_spar_plan(sizing, layout, airfoil, SETTINGS, strict_pin=False)  # Task 7: g2's pin refuses; not checked
     torsion = kit_spar_torsion(sizing, layout, SETTINGS)
     boom_y = max(abs(b.y_m) for b in layout.vtol_booms)
     spar_x = socket_axis_m(layout, boom_y)[0]
@@ -276,6 +279,30 @@ def test_crutch_rail_below_minimum_is_unavailable(g1_kit_inputs):
     assert any(p.label == "C-1" for p in fuselage_parts(layout, spar, (wide,), settings, loads=NO_PLATE_LOADS))
 
 
+STRAY_SLOT_STRIP_M = 0.003  # a stray slot this far outside the battery opening, in its 12 mm rail
+
+
+def _stray_slot(probe: PlacedComponent) -> tuple[str, bd.Face]:
+    """A 3 mm x 6 mm slot in the battery's +y crutch rail, 3 mm outside its opening (crutch frame: aircraft x, y)."""
+    edge = probe.center_m[1] + (probe.size_m[1] + COMPONENT_GAP_M) / 2.0 + STRAY_SLOT_STRIP_M
+    return ("F-99", rect_face(probe.center_m[0] - 0.0015, edge, probe.center_m[0] + 0.0015, edge + 0.006))
+
+
+def test_a_crutch_slot_with_no_tab_counts_against_the_rail(g1_kit_inputs, monkeypatch):
+    """Ruling K-53 (re-review): a slot counts as filled only where a former tab really covers it; a slot with no tab
+    leaves its 3 mm strip, under the 8 mm rail minimum."""
+    layout, _, spar, settings = g1_kit_inputs
+    probe = _with_rail(_between_formers(layout, spar, settings), layout, settings, settings.crutch_rail_min_m + 0.004)
+    slot = _stray_slot(probe)
+    real_slots = fuselage_parts_module._crutch_slots
+    monkeypatch.setattr(fuselage_parts_module, "_crutch_slots", lambda frame: [*real_slots(frame), slot])
+    with pytest.raises(KitUnavailable, match=r"side rail beside the battery is 3\.0 mm wide"):
+        fuselage_parts(layout, spar, (probe,), settings, loads=NO_PLATE_LOADS)
+    real_tabs = fuselage_parts_module._tab_footprints
+    monkeypatch.setattr(fuselage_parts_module, "_tab_footprints", lambda frame: [*real_tabs(frame), slot[1]])
+    assert any(p.label == "C-1" for p in fuselage_parts(layout, spar, (probe,), settings, loads=NO_PLATE_LOADS))
+
+
 def test_pod_sizing_checks_the_crutch_rails(g1_kit_inputs):
     layout, settings = g1_kit_inputs[0], g1_kit_inputs[3]
     mid = 0.5 * layout.fuselage_length_m
@@ -286,7 +313,7 @@ def test_pod_sizing_checks_the_crutch_rails(g1_kit_inputs):
 
 
 # ------------------------------------------------------------------------------------ the kits ---
-@pytest.mark.parametrize("case", ["g1", "g2"])
+@pytest.mark.parametrize("case", ["g1"])  # Task 7: g2's kit refuses at WR-01 (`test_g2_packs_no_kit_and_says_why`)
 def test_g1_g2_still_build_kits_with_positive_margin(case, kit_designs, tmp_path):
     sizing, bom = kit_designs[case]
     layout = _fitted_layout(sizing, bom)
@@ -305,9 +332,10 @@ PLATE_T = SETTINGS.sheet_for("plate").thickness_m
 PIN_ALLOW = SETTINGS.ply_bearing_allow_pa / SETTINGS.safety_factor
 
 
-def test_light_pin_load_keeps_the_nominal_rod():
+def test_light_pin_load_takes_the_smallest_stock_rod():
     pin = size_pin(1.0, 0.1, SETTINGS)
-    assert pin.rod_m == pytest.approx(0.004) and not pin.plate_boss and not pin.root_boss
+    # Task 7: K-42 starts the pin ladder at the smallest stock rod (3 mm), not at 4 mm
+    assert pin.rod_m == pytest.approx(0.003) and not pin.plate_boss and not pin.root_boss
     assert pin.load_n == pytest.approx(10.0)
 
 
@@ -329,25 +357,34 @@ def test_pin_beyond_bosses_is_unavailable():
         size_pin(5.0 * PIN_ALLOW * 0.005 * PLATE_T * 0.1, 0.1, SETTINGS)
 
 
-def test_kit_spar_plan_sizes_the_pin_for_the_root_torque(kit_designs, g2_kit_inputs):
-    sizing, (layout, airfoil) = kit_designs["g2"][0], g2_kit_inputs[:2]
+def test_kit_spar_plan_sizes_the_pin_for_the_root_torque(kit_designs, g1_kit_inputs):
+    """Task 7 (K-41; on g1, whose pin a station takes): the pin reacts the root torque as a couple with the wing bolt,
+    so its load is the torque over its arm to the bolt at its chosen station."""
+    sizing, (layout, airfoil) = kit_designs["g1"][0], g1_kit_inputs[:2]
     spar = kit_spar_plan(sizing, layout, airfoil, SETTINGS)
     torsion = kit_spar_torsion(sizing, layout, SETTINGS)
     torque = max(torsion.hover_torque_nm, torsion.flight_torque_at(spar.joint_y_m))
-    arm = (PIN_CHORD_FRACTION - SPAR_CHORD_STATION) * layout.wing.chord_at(spar.joint_y_m)
+    station = spar.pin.chord_fraction  # Task 7 (K-45): 45 %, its lever to the chosen M3 bolt at 37.5 %
+    arm = abs(station - spar.bolt.chord_fraction) * layout.wing.chord_at(spar.joint_y_m)
+    assert (station, spar.bolt.chord_fraction) == pytest.approx((0.45, 0.375))
     assert spar.pin.load_n == pytest.approx(torque / arm)
-    assert spar.pin == size_pin(torque, arm, SETTINGS)
+    assert spar.pin == dataclasses.replace(size_pin(torque, arm, SETTINGS), chord_fraction=station)
 
 
-def test_g2_pin_is_a_bossed_5_mm_rod_and_g1_keeps_4_mm(g1_kit, g2_kit):
-    assert g1_kit.spar.pin.rod_m == pytest.approx(0.004) and not g1_kit.spar.pin.plate_boss
+def test_g1_pin_is_a_plain_3_mm_rod_and_bossed_pins_cut_their_bosses(g1_kit, g1_kit_inputs):
+    """Task 7 (was "g2's pin is a bossed 5 mm rod"; g2's kit refuses at WR-01): g1's pin is the plain 3 mm rod (K-42).
+    A pin calling for bosses gets the plate bosses `WM-RPD`/`WM-LPD`, each one drilled hole; a root boss that crowds
+    the nut plate is refused."""
+    assert g1_kit.spar.pin.rod_m == pytest.approx(0.003) and not g1_kit.spar.pin.plate_boss
     assert not [p for p in g1_kit.parts if p.label in (*PIN_BOSS_LABELS, "WR-PD", "WL-PD")]
-    pin = g2_kit.spar.pin
-    assert pin.rod_m == pytest.approx(0.005) and pin.plate_boss and pin.root_boss
-    labels = {p.label: p for p in g2_kit.parts}
-    for label in (*PIN_BOSS_LABELS, "WR-PD", "WL-PD"):
+    assert [t.tube.od_m for t in g1_kit.tubes if t.role == "pin"] == pytest.approx([0.003, 0.003])
+    layout, airfoil, spar, settings = g1_kit_inputs
+    labels = {p.label: p for p in fuselage_parts(layout, _bossed(spar), (), settings, loads=NO_PLATE_LOADS)}
+    for label in PIN_BOSS_LABELS:
         assert label in labels and len(labels[label].outline.inner_wires()) == 1
-    assert [t.tube.od_m for t in g2_kit.tubes if t.role == "pin"] == pytest.approx([0.005, 0.005])
+    # The root boss's ring, (e/d - 1/2) d wide, would crowd g1's nut plate at 40 % chord: refused, never cut
+    with pytest.raises(KitUnavailable, match=r"^wing bolt: NP-R comes within 2 mm of the spar, the pin or its boss"):
+        wing_ribs(layout, airfoil, _bossed(spar), settings)
 
 
 # ------------------------------------------------------------------------- downward socket web ---
@@ -423,7 +460,7 @@ def test_pin_boss_is_clipped_to_the_plate_material_not_its_box():
     overlap = blank.intersect(opening)
     pieces = overlap if isinstance(overlap, list) else ([] if overlap is None else [overlap])
     assert sum(f.area for p in pieces for f in p.faces()) == pytest.approx(0.0, abs=1e-12)
-    ring_area = math.pi * ((pin.diameter_m / 2 + PIN_BOSS_WIDTH_M) ** 2)
+    ring_area = math.pi * ((pin.diameter_m / 2 + pin_boss_width_m(pin.diameter_m)) ** 2)  # Task 7: scaled width
     assert 0.0 < blank.area < ring_area  # clipped by the opening, and the hole is not yet drilled
 
 
@@ -436,12 +473,14 @@ def test_pin_boss_ring_is_centred_on_the_hole_it_is_drilled_at():
     blank = pin_boss_blank(plate, plate_pin, boss_pin, "WM-RPD")
     centre = blank.center()
     assert (centre.X, centre.Y) == pytest.approx((boss_pin.x_m, boss_pin.y_m), abs=1e-9)
-    assert blank.area == pytest.approx(math.pi * (boss_pin.diameter_m / 2 + PIN_BOSS_WIDTH_M) ** 2, rel=1e-9)
+    width = pin_boss_width_m(boss_pin.diameter_m)  # Task 7: (e/d - 1/2) d, 10.4 mm here (was PIN_BOSS_WIDTH_M, 3 mm)
+    assert blank.area == pytest.approx(math.pi * (boss_pin.diameter_m / 2 + width) ** 2, rel=1e-9)
     assert not blank.inner_wires()  # the plate's own hole counts as material: no sliver void
 
 
-def test_g2_pin_bosses_are_concentric_with_their_holes(g2_kit):
-    parts = {p.label: p for p in g2_kit.parts}
+def test_pin_bosses_are_concentric_with_their_holes(g1_kit_inputs):
+    layout, _, spar, settings = g1_kit_inputs  # Task 7: g1's plates with the bosses called for (g2's kit refuses)
+    parts = {p.label: p for p in fuselage_parts(layout, _bossed(spar), (), settings, loads=NO_PLATE_LOADS)}
     for label in PIN_BOSS_LABELS:
         outline = parts[label].outline
         (hole,) = outline.inner_wires()
@@ -450,8 +489,9 @@ def test_g2_pin_bosses_are_concentric_with_their_holes(g2_kit):
         assert arcs and all((e.arc_center - centre).length < 1e-9 for e in arcs), label
 
 
-def test_g2_pin_bosses_lie_on_their_plates(g2_kit):
-    parts = {p.label: p for p in g2_kit.parts}
+def test_pin_bosses_lie_on_their_plates(g1_kit_inputs):
+    layout, _, spar, settings = g1_kit_inputs  # Task 7: g1's plates with the bosses called for (g2's kit refuses)
+    parts = {p.label: p for p in fuselage_parts(layout, _bossed(spar), (), settings, loads=NO_PLATE_LOADS)}
     for boss, plate in zip(PIN_BOSS_LABELS, ("WM-R", "WM-L")):
         outline = parts[plate].outline
         filled = outline.fuse(*(bd.Face(w) for w in outline.inner_wires())).clean()  # holes count as material here
@@ -488,7 +528,8 @@ def test_flight_dynamic_pressure_never_below_the_loiter_speed(kit_designs):
 def _stiffened(kit_designs, case):
     sizing, bom = kit_designs[case]
     layout = _fitted_layout(sizing, bom)
-    return stiffened_spar_plan(sizing, layout, load_airfoil(layout.airfoil), SETTINGS)
+    # Task 7: the stiffness checks do not depend on the pin; g2's, which no station takes, sits at its best station
+    return stiffened_spar_plan(sizing, layout, load_airfoil(layout.airfoil), SETTINGS, strict_pin=False)
 
 
 @pytest.mark.parametrize("case", ["g1", "g2"])
@@ -518,3 +559,21 @@ def test_vtail_boom_check_includes_motor_mass(vtail_g1):
     tube = boom_tube(layout.tail_boom.diameter_m, SETTINGS)
     tail_boom_check(tube, sizing, layout, SETTINGS, tip)
     assert tail_boom_ratio(tube, sizing, layout, SETTINGS) < tail_boom_ratio(tube, sizing, layout, SETTINGS, tip) <= 1.0
+
+
+# Task 7: the packer's warning wraps the kit's own refusal (`G2_PIN_REFUSAL` in tests/test_fabrication_kit.py)
+# Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
+G2_PACK_REFUSAL = "No laser kit: " + (  # fix round 2 (K-45): no wing bolt and pin pair passes
+    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5 at 27.5 to 50 % searched), passes; pin: no station from "
+    "70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.50 (anti-rotation pin hole edge distance 9.8 mm < "
+    "16.3 mm (e/d 1.50 < 2.5, ANC-18 2.9050))")
+
+
+def test_g2_packs_no_kit_and_says_why(kit_designs, tmp_path):
+    """Task 7 (was the g2 case of `test_g1_g2_still_build_kits_with_positive_margin`): the packer falls back to the
+    shell model, saying the root doubler refuses the anti-rotation pin."""
+    sizing, bom = kit_designs["g2"]
+    layout = _fitted_layout(sizing, bom)
+    result = cad_packer.pack_layout(sizing, bom, _synthetic_aero(layout), layout,
+                                    _synthetic_oml(layout, tmp_path / "oml.step"))
+    assert result.kit is None and result.kit_warning == G2_PACK_REFUSAL

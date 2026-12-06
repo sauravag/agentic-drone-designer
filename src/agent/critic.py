@@ -1,9 +1,11 @@
-"""Deterministic half of the design critic (SRS 5.5): the four hard gates and how sizing knobs move.
+"""Deterministic half of the design critic (SRS 5.5): the hard gates and how sizing knobs move.
 
 Gates: (1) SM inside the layout's static-margin band; (2) VSPAERO L/D within +-15 % of the sizing L/D at the
 sizing cruise and loiter CLs (VSPAERO with the viscous lift-dependent drag, stability.ld_deviations); (3) zero CAD
 collisions and the as-built mass inside the DoD group limit; (4) end-of-mission energy reserve >= 15 %
-(installed battery margin for electric, fuel reserve for series hybrid). A failed tool stage (e.g. the
+(installed battery margin for electric, fuel reserve for series hybrid); (5) a kit-built design's sized MTOW and
+CAD as-built mass agree within MTOW_TOLERANCE (kit-fix spec 5.2; no rule-table fix; a cycle-resolved kit's gap
+is a non-blocking warning, K-64, unless its heavier as-built mass breaks a mission limit, K-70). A failed tool stage (e.g. the
 CAD cannot be packed) is reported as a failed "pipeline" gate so the critic can react to it too.
 
 The LLM proposes knob/direction pairs; this module applies fixed step sizes within the solver's
@@ -21,13 +23,13 @@ from src.schemas.knobs import OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, SizingOutput
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, ld_deviations
+from src.tools.as_built.agreement import as_built_agreement
 from src.tools.sizing import layouts
 from src.tools.sizing.layouts import StaticMarginBand
 from src.tools.sizing.mission_solver import reserve_fraction
+from src.tools.sizing.reserve import RESERVE_MIN, installed_reserve  # re-exported: the critic's gate 4
 from src.tools.sizing.topology import GROUP1_UPPER_KG, GROUP2_UPPER_KG, GROUP3_UPPER_KG
-from src.units import WH_TO_J
 
-RESERVE_MIN: Final[float] = 0.15  # SRS gate 4
 GROUP_UPPER_KG: Final[dict[int, float]] = {1: GROUP1_UPPER_KG, 2: GROUP2_UPPER_KG, 3: GROUP3_UPPER_KG}
 # (operation, step) per knob: multiplicative for geometric ratios, additive for coefficients/fractions
 STEPS: Final[dict[str, tuple[Literal["mul", "add"], float]]] = {
@@ -38,7 +40,10 @@ TAILED_SM_KNOB: Final[str] = "tail_volume_h"  # the static-margin knob of the ta
 VALUE_TOLERANCE: Final[float] = 1e-9
 STEP_DECIMALS: Final[int] = 6
 
-GateName = Literal["static_margin", "lift_to_drag", "collisions_and_group", "reserve", "pipeline"]
+GateStatus = Literal["pass", "fail", "not gated"]
+NOT_GATED: Final[GateStatus] = "not gated"
+GateName = Literal["static_margin", "lift_to_drag", "collisions_and_group", "reserve", "as_built_agreement",
+                   "pipeline"]
 
 
 @dataclass(frozen=True)
@@ -50,6 +55,9 @@ class GateResult:
     # L/D gate, low side: whether VSPAERO's extra drag at the worst point is mostly zero-lift (parasite) or induced
     # also "propulsion": no catalogue set matches, which no sizing knob can change
     driver: Literal["", "induced", "parasite", "propulsion"] = ""
+    # False for a gate that does not apply (the as-built agreement of a design without a kit, review M3): it never
+    # blocks (`passed` stays True) and its status reads "not gated"
+    gated: bool = True
 
 
 @dataclass(frozen=True)
@@ -60,14 +68,6 @@ class AppliedChange:
     new: float
     source: Literal["llm", "rule"]
     reason: str
-
-
-def installed_reserve(sizing: SizingOutput, bom: SelectedBOM) -> float:
-    """Electric: 1 - mission energy / installed COTS battery energy. Hybrid: the fuel reserve fraction."""
-    if sizing.propulsion_type == "series_hybrid":
-        return sizing.energy_reserve_fraction
-    used_j: float = sum(phase.energy_j for phase in sizing.phases)
-    return 1.0 - used_j / (bom.battery.capacity_wh * WH_TO_J)
 
 
 def evaluate_gates(req: OperationalRequirements, sizing: SizingOutput, bom: SelectedBOM,
@@ -85,7 +85,18 @@ def evaluate_gates(req: OperationalRequirements, sizing: SizingOutput, bom: Sele
                    f"{cad.collision_count} collision(s); as-built mass {cad.as_built_mass_kg:.2f} kg vs Group {group} "
                    f"limit {limit} kg" + _prop_strike_note(cad) + _missing_kit_chain(cad, group, limit)),
         GateResult("reserve", reserve >= RESERVE_MIN, f"energy reserve {reserve:.0%} (min {RESERVE_MIN:.0%})"),
+        agreement_gate(sizing, cad, req, bom),
     ]
+
+
+def agreement_gate(sizing: SizingOutput, cad: CADArtifacts, req: Optional[OperationalRequirements],
+                   bom: Optional[SelectedBOM]) -> GateResult:
+    """Gate 5 (kit-fix spec 5.2, `agreement.as_built_agreement`): a kit-built design's sized MTOW vs its CAD as-built
+    mass within AGREEMENT_TOLERANCE. It fails for a plain kit design outside it, and for a cycle-resolved kit whose
+    heavier as-built mass breaks a mission limit (K-70); any other cycle-resolved gap passes as a flagged WARNING
+    (K-64), and a design without a delivered kit is not gated."""
+    agreement = as_built_agreement(sizing, cad, req, bom)
+    return GateResult("as_built_agreement", not agreement.blocks, agreement.detail, gated=agreement.gated)
 
 
 def _prop_strike_note(cad: CADArtifacts) -> str:
@@ -246,5 +257,12 @@ def unfixable(gates: list[GateResult], cad: Optional[CADArtifacts], stage: Optio
     return [g.name for g in gates if not g.passed and g.name not in fixed_by_rule]
 
 
+def gate_status(gate: GateResult) -> GateStatus:
+    """"not gated" for a gate that does not apply, else "pass" or "fail" (review M3)."""
+    if not gate.gated:
+        return NOT_GATED
+    return "pass" if gate.passed else "fail"
+
+
 def gates_as_dicts(gates: list[GateResult]) -> list[dict[str, object]]:
-    return [asdict(g) for g in gates]
+    return [asdict(g) | {"status": gate_status(g)} for g in gates]

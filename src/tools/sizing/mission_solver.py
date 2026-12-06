@@ -15,7 +15,7 @@ from scipy.optimize import brentq
 
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, Chemistry, DesignAssumptions
 from src.schemas.avionics_set import AvionicsSet
-from src.schemas.components import ComponentNeeds
+from src.schemas.components import Battery, ComponentNeeds, Payload
 from src.schemas.knobs import OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
 from src.schemas.payload_catalog import payload_spec
 from src.schemas.propulsion import PropulsionMatch
@@ -37,12 +37,15 @@ from src.tools.sizing.aero_model import (
 from src.tools.electrical.avionics_set import avionics_for_pass
 from src.tools.electrical.supply_rails import rail_summary, supply_of
 from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_runs, estimated_wiring_kg, wiring_geometry
+from src.tools.database.packs import PackLimitError, class_cells, lightest_pack
 from src.tools.gear import GearGeometry
 from src.tools.propulsion.match_types import MatchContext, PropulsionMatchError
+from src.tools.sizing.built_mass import BuiltMass
 from src.tools.sizing.epp_mass import EppFoam, SparTubeError, airfoil_thickness_ratio
 from src.tools.sizing.errors import SizingDivergenceError  # re-exported: callers import it from here
 from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME, TRACTOR_PROPELLER, BoomSet, layout_spec
 from src.tools.sizing.mass_model import (
+    Geometry,
     MatchedHardware,
     PropulsionLoads,
     empty_mass_breakdown,
@@ -51,6 +54,8 @@ from src.tools.sizing.mass_model import (
     sizing_booms,
     sizing_gear,
 )
+from src.tools.sizing.pack_loop import PackSizing, pack_output_fields, size_with_pack
+from src.tools.sizing.payload_booking import booked_payload, sizing_requirements
 from src.tools.sizing.mission_profile import (
     GENERATOR_MARGIN,
     SPEED_MARGIN_OVER_STALL,
@@ -97,6 +102,8 @@ INITIAL_AIRFOIL: Final[tuple[str, float]] = ("sd7037", 2e5)
 VTOL_ROTOR_COUNT: Final[int] = 4
 SEED_FIXED_MASS_FACTOR: Final[float] = 4.0  # fixed mass is about a quarter of MTOW at the first guess
 SEED_OFFSET_KG: Final[float] = 1.0
+EXCESS_DECIMALS: Final[int] = 2  # a mass over a ceiling, in kg (K-74)
+EPP_STRUCTURE_KEYS: Final[tuple[str, ...]] = ("wing", "tail", "foam_blocks")  # `mass_model._epp_structure_mass`
 
 
 
@@ -113,6 +120,8 @@ class _Design:
     avionics: AvionicsSet  # held fixed through the pass: its power module follows the frozen set's bus (A1)
     match: Optional[PropulsionMatch] = None  # the frozen matched set (None on pass 0)
     hardware: Optional[MatchedHardware] = None  # its part masses and diameters
+    pack: Optional[Battery] = None  # the rounded pack booked as the battery mass (None: the continuous estimate)
+    built: Optional[BuiltMass] = None  # the fixed as-built mass and pod (kit-fix 5.2; None: the model estimate)
 
 
 @dataclass(frozen=True)
@@ -131,6 +140,8 @@ class _Evaluation:
     empty_breakdown: dict[str, float]
     gear: GearGeometry
     wiring: WiringGeometry  # the run lengths the wiring estimate was booked on
+    pack_passes: Optional[int] = None  # sizings the pack loop took to settle `design.pack` (None without a pack)
+    pack_notes: tuple[str, ...] = ()  # the pack loop's notes (a pack cycle)
 
 
 def reserve_fraction(
@@ -190,6 +201,19 @@ def _propeller_diameter_m(design: _Design) -> Optional[float]:
     return design.hardware.cruise_propeller_diameter_m if design.hardware else None
 
 
+def _drag_pod_m(geom: Geometry, built: Optional[BuiltMass]) -> tuple[float, float]:
+    """(length, diameter) of the pod the fuselage drag sees: the built pod when there is one (kit-fix 5.2: mass and
+    drag only; `geom.fuselage_diameter_m` stays the sized one, so the cruise-prop limit and the gear do not move)."""
+    if built is None:
+        return geom.fuselage_length_m, geom.fuselage_diameter_m
+    return built.pod_length_m, built.pod_diameter_m
+
+
+def _with_built(breakdown: dict[str, float], built: Optional[BuiltMass]) -> dict[str, float]:
+    """The model breakdown with the built items in place of those keys ("glue_hardware" is added by them)."""
+    return breakdown if built is None else {**breakdown, **built.items}
+
+
 def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[BoomSet, ...]]:
     """Geometry + drag polar at this MTOW. Returns (aero, mu at cruise altitude, the boom tubes): the booms are built
     once here and feed both the drag build-up and the empty mass."""
@@ -207,9 +231,10 @@ def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[B
     profile_cd: float = (design.cruise_polar.cd_min if laminar is None
                          else profile_drag_cd(design.cruise_polar.name, design.cruise_polar.reynolds, laminar))
     profile_cd *= surface_drag_factor(req.wing_material)  # bare foam (EPP) vs film-covered built-up
+    pod_length, pod_diameter = _drag_pod_m(geom, design.built)
     cd0: float = parasite_drag_coefficient(
-        geom.wing_area_m2, geom.tail_area_m2, profile_cd, geom.fuselage_length_m,
-        geom.fuselage_diameter_m, reynolds_number(rho_c, req.cruise_speed_ms, geom.fuselage_length_m, mu_c),
+        geom.wing_area_m2, geom.tail_area_m2, profile_cd, pod_length,
+        pod_diameter, reynolds_number(rho_c, req.cruise_speed_ms, pod_length, mu_c),
         booms, VTOL_ROTOR_COUNT if is_quad else 0, rotor_d,
     )
     return AeroState(geom, cd0, induced_drag_factor(p["aspect_ratio"]), rho_to, rho_c, disk), mu_c, booms
@@ -232,6 +257,22 @@ def _epp_foam(design: _Design, mtow: float, aero: AeroState) -> Optional[EppFoam
         is_pusher=layout_spec(design.req.airframe_layout).propeller != TRACTOR_PROPELLER)
 
 
+def _model_epp_foam(design: _Design, mtow: float, aero: AeroState) -> Optional[EppFoam]:
+    """The EPP inputs of the model breakdown, or None when a built mass carries every EPP structure item (K-56: the
+    built kit's spar is then the truth; sizing's own spar selection, which could refuse a design whose kit built,
+    would only produce items the built ones replace)."""
+    if design.built is not None and all(key in design.built.items for key in EPP_STRUCTURE_KEYS):
+        return None
+    return _epp_foam(design, mtow, aero)
+
+
+def ceiling_excess_text(mtow_kg: float, ceiling_kg: float) -> str:
+    """How far `mtow_kg` is over a mass ceiling, to EXCESS_DECIMALS kg; "at the ceiling" when that rounds to zero (K-74:
+    never "over by 0.00 kg")."""
+    excess: float = mtow_kg - ceiling_kg
+    return "at the ceiling" if round(excess, EXCESS_DECIMALS) == 0 else f"over by {excess:.{EXCESS_DECIMALS}f} kg"
+
+
 def _epp_spar_failure(req: OperationalRequirements, mtow: float, exc: SparTubeError) -> SizingDivergenceError:
     """No stock spar works at the MTOW the search reached. For a hand launch above its mass limit, say that the
     design does not close within the limit (the search only went past it looking for a root)."""
@@ -240,7 +281,8 @@ def _epp_spar_failure(req: OperationalRequirements, mtow: float, exc: SparTubeEr
         return SizingDivergenceError(
             f"EPP foam wing does not close within the {limits.max_mtow_kg:g} kg hand-launch limit: the foam wing, "
             f"tail and carbon spar grow faster with MTOW than the lift they add, and the mass search climbed to "
-            f"{mtow:.1f} kg, where no stock spar works either ({exc})")
+            f"{mtow:.3f} kg (the hand-launch mass limit is {limits.max_mtow_kg:g} kg, "
+            f"{ceiling_excess_text(mtow, limits.max_mtow_kg)}), where no stock spar works either ({exc})")
     return SizingDivergenceError(f"EPP foam wing does not close: at {mtow:.1f} kg no stock spar works ({exc})")
 
 
@@ -248,7 +290,8 @@ def _wiring_geometry(design: _Design, aero: AeroState, booms: tuple[BoomSet, ...
     """The wiring estimate's run lengths at this geometry (A2)."""
     rotors: int = VTOL_ROTOR_COUNT if design.airframe == "quadplane_vtol" else 0
     return wiring_geometry(aero.geom, booms, layout_spec(design.req.airframe_layout), rotors,
-                           _rotor_diameter_m(aero.disk_area_m2))
+                           _rotor_diameter_m(aero.disk_area_m2), _propeller_diameter_m(design),
+                           design.pack.length_m if design.pack is not None else 0.0)
 
 
 def _rails(design: _Design, wiring: WiringGeometry) -> tuple[tuple[str, ...], float]:
@@ -281,6 +324,8 @@ def _evaluate(mtow: float, design: _Design) -> _Evaluation:
     chemistry: Chemistry = design.hardware.cell_chemistry if design.hardware else "li_ion"
     storage = (hybrid_storage(trace, gen_w, reserve, assumptions) if is_hybrid
                else electric_storage(trace, reserve, assumptions, chemistry))
+    if design.pack is not None:  # book the rounded pack; the energy stays the need (the next pick's input)
+        storage = replace(storage, battery_mass_kg=design.pack.mass_kg)
     vtol_thrust: float = VTOL_THRUST_TO_WEIGHT * mtow * G0 if design.airframe == "quadplane_vtol" else 0.0
     loads = PropulsionLoads(trace.max_forward_propulsive_w, vtol_thrust, gen_w, storage.fuel_mass_kg,
                             design.hardware)
@@ -290,7 +335,8 @@ def _evaluate(mtow: float, design: _Design) -> _Evaluation:
     try:  # wiring gauged leniently here: only the settled set is checked strictly (T3-7, `_check_settled`)
         breakdown: dict[str, float] = empty_mass_breakdown(
             mtow, aero.geom, design.airframe, loads, design.avionics.mass_kg, booms, gear,
-            _epp_foam(design, mtow, aero), wiring_kg=_wiring_kg(design, wiring, strict=False))
+            _model_epp_foam(design, mtow, aero), wiring_kg=_wiring_kg(design, wiring, strict=False))
+        breakdown = _with_built(breakdown, design.built)
     except SparTubeError as exc:  # no stock tube gives a passing foam-wing spar: the design cannot be built
         raise _epp_spar_failure(req, mtow, exc) from exc
     empty: float = sum(breakdown.values())
@@ -395,7 +441,8 @@ def _is_self_consistent(ev: _Evaluation, name: str) -> bool:
 
 def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: Propulsion,
                   params: dict[str, float], assumptions: DesignAssumptions, efficiencies: PropulsionEfficiencies,
-                  match: Optional[PropulsionMatch]) -> _Evaluation:
+                  match: Optional[PropulsionMatch], pack: Optional[Battery] = None,
+                  built: Optional[BuiltMass] = None) -> _Evaluation:
     """One sizing pass with the propulsion frozen: re-pick the Reynolds-matched airfoil and re-evaluate its
     cruise/stall polars until airfoil and Re are self-consistent. If it never settles (e.g. flip-flopping across the
     Re = 3e5 boundary), fall back to the visited design with the lowest stall CLmax - the conservative wing."""
@@ -407,7 +454,7 @@ def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: 
                                          assumptions, chemistry)  # the link's draw priced as sizing books it
     avionics: AvionicsSet = avionics_for_pass(req, assumptions, match, rotors, propulsion == "series_hybrid", price)
     design = _Design(req, airframe, propulsion, params, assumptions, initial, initial, efficiencies, avionics, match,
-                     hardware)
+                     hardware, pack, built)
     visited: list[_Design] = []
     for _ in range(MAX_AIRFOIL_PASSES):
         visited.append(design)
@@ -436,23 +483,46 @@ def _match_context(ev: _Evaluation) -> MatchContext:
         fuselage_diameter_m=ev.aero.geom.fuselage_diameter_m, is_hand_launch=resolved_launch_method(req) == "hand",
         spec=layout_spec(req.airframe_layout), hotel_w=hotel_power_w(req, design.avionics.energy_power_w),
         assumptions=design.assumptions, generator_w=ev.generator_power_w or None,
+        energy_reserve=reserve_fraction(design.params, design.propulsion, design.assumptions),
     )
 
 
 def _size_powertrain(req: OperationalRequirements, airframe: Airframe, propulsion: Propulsion,
-                     params: dict[str, float], assumptions: DesignAssumptions) -> _Evaluation:
-    """Size with the propulsion matched (spec 6.5): `size_with_matching` re-sizes with each matched set frozen until
-    the set repeats; the evaluation's design carries the set it was sized with."""
+                     params: dict[str, float], assumptions: DesignAssumptions,
+                     built: Optional[BuiltMass] = None) -> _Evaluation:
+    """Size with the propulsion matched (spec 6.5): `size_with_matching` re-sizes with each matched record frozen
+    until the re-match repeats it within OPERATING_POINT_REL_TOL (rulings K-38/K-39: matched at its own MTOW); the
+    evaluation's design carries the record it was sized with."""
     def size_pass(efficiencies: PropulsionEfficiencies, match: Optional[PropulsionMatch]) -> _Evaluation:
-        return _size_airfoil(req, airframe, propulsion, params, assumptions, efficiencies, match)
+        if match is None:  # pass 0 has no matched cell to round (ruling K2)
+            return _size_airfoil(req, airframe, propulsion, params, assumptions, efficiencies, None, built=built)
+        result: PackSizing[_Evaluation] = size_with_pack(
+            lambda pack: _size_airfoil(req, airframe, propulsion, params, assumptions, efficiencies, match, pack,
+                                       built),
+            _pick_pack, lambda ev: ev.mtow_out)
+        return replace(result.evaluation, pack_passes=result.passes, pack_notes=result.notes)
 
     seed: PropulsionEfficiencies = seed_efficiencies(layout_spec(req.airframe_layout),
                                                      assumptions.pusher_efficiency_factor)
-    result: MatchedSizing[_Evaluation] = size_with_matching(size_pass, _match_context, seed)
+    result: MatchedSizing[_Evaluation] = size_with_matching(size_pass, _match_context, seed,
+                                                            mtow_of=lambda ev: ev.mtow_out)
     logger.info("%s %s: propulsion set settled after %d matched pass(es)", propulsion, airframe, result.passes)
     _check_settled(result.evaluation)
     # the same set; result.match may carry a note the loop added
     return replace(result.evaluation, design=replace(result.evaluation.design, match=result.match))
+
+
+def _pick_pack(ev: _Evaluation) -> Battery:
+    """The lightest rounded pack at the energy and peak power this sizing needs, over the matched cell's voltage class
+    at the matched series count (ruling K3: the bus voltage, and so the matched set, stays valid)."""
+    match: Optional[PropulsionMatch] = ev.design.match
+    if match is None:
+        raise ValueError("internal: the pack is picked only in a matched pass")
+    try:
+        return lightest_pack(class_cells(match.cell_name), match.series, ev.storage.battery_energy_j,
+                             ev.storage.battery_peak_w, ev.design.assumptions)[1]
+    except PackLimitError as exc:  # no pack of the class holds this energy within the part limit
+        raise SizingDivergenceError(str(exc)) from exc
 
 
 def _check_settled(ev: _Evaluation) -> None:
@@ -505,8 +575,20 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
         avionics_set=design.avionics, estimated_wiring_kg=ev.empty_breakdown["wiring"],
         regulated_rails=rails, estimated_regulator_kg=regulator_kg,
         propulsion_match=design.match,
+        **pack_output_fields(design.pack, ev.pack_passes, ev.pack_notes,
+                             design.match.cell_name if design.match is not None else None),
         **material_and_launch,
+        **_built_fields(design.built),
     )
+
+
+def _built_fields(built: Optional[BuiltMass]) -> dict[str, object]:
+    """The as-built pod and the structure source of a design sized on a built mass (none without one; the closure
+    sets the passes and "model estimate")."""
+    if built is None:
+        return {}
+    return {"built_pod_diameter_m": built.pod_diameter_m, "built_pod_length_m": built.pod_length_m,
+            "kit_pod_anchor_m": built.pod_anchor_m, "structure_source": "kit"}
 
 
 def _group(mtow_kg: float) -> Literal[1, 2, 3]:
@@ -523,7 +605,8 @@ def _material_and_launch_fields(req: OperationalRequirements, assumptions: Desig
     hand_limits: Optional[HandLaunchLimits] = hand_launch_limits(req) if launch == "hand" else None
     if hand_limits is not None and mtow_kg > hand_limits.max_mtow_kg:
         raise SizingDivergenceError(f"hand launch needs MTOW <= {hand_limits.max_mtow_kg:g} kg (the hand-launch "
-                                    f"mass limit, at most the Group 1 ceiling); this design sizes to {mtow_kg:.1f} kg")
+                                    f"mass limit, at most the Group 1 ceiling); this design sizes to {mtow_kg:.3f} kg, "
+                                    f"{ceiling_excess_text(mtow_kg, hand_limits.max_mtow_kg)}")
     return {"wing_material": req.wing_material,
             "hand_launch_throw_speed_ms": None if hand_limits is None else hand_limits.throw_speed_ms,
             **_foam_densities(req, assumptions)}
@@ -541,16 +624,31 @@ def size_aircraft(
     req: OperationalRequirements,
     overrides: Optional[dict[str, float]] = None,
     assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS,
+    built: Optional[BuiltMass] = None,
 ) -> SizingOutput:
-    """Converge a design for `req`. With propulsion "auto", size battery-electric first and fall back
+    """Converge a design for `req`, with its payload booked once: a named model at its datasheet mass and power,
+    Custom at the stated mass and power. `built` (kit-fix 5.2) fixes the as-built structure items and the pod the
+    fuselage drag sees; the design is still matched at its own MTOW (K-38)."""
+    payload: Optional[Payload] = booked_payload(req)
+    sizing: SizingOutput = _size_booked(sizing_requirements(req, payload), overrides, assumptions, built)
+    return sizing if payload is None else sizing.model_copy(update={"payload_name": payload.name})
+
+
+def _size_booked(
+    req: OperationalRequirements,
+    overrides: Optional[dict[str, float]],
+    assumptions: DesignAssumptions,
+    built: Optional[BuiltMass] = None,
+) -> SizingOutput:
+    """Size `req` as given. With propulsion "auto", size battery-electric first and fall back
     to series-hybrid when electric diverges or breaks the SRS electric envelope (MTOW/endurance)."""
     params: dict[str, float] = _validate_overrides(overrides or {})
     airframe: Airframe = select_airframe(req)
     if req.propulsion_type != "auto":
-        return _to_output(_size_powertrain(req, airframe, req.propulsion_type, params, assumptions))
+        return _to_output(_size_powertrain(req, airframe, req.propulsion_type, params, assumptions, built))
     electric_failure: Optional[SizingDivergenceError] = None
     try:
-        electric = _to_output(_size_powertrain(req, airframe, "electric", params, assumptions))
+        electric = _to_output(_size_powertrain(req, airframe, "electric", params, assumptions, built))
         if select_propulsion(req, electric.mtow_kg) == "electric":
             return electric
         logger.info("Electric design (%.1f kg) is outside the electric envelope; sizing series-hybrid",
@@ -559,7 +657,7 @@ def size_aircraft(
         electric_failure = exc
         logger.info("electric sizing failed (%s); falling back to series-hybrid", exc)
     try:
-        return _to_output(_size_powertrain(req, airframe, "series_hybrid", params, assumptions))
+        return _to_output(_size_powertrain(req, airframe, "series_hybrid", params, assumptions, built))
     except SizingDivergenceError as exc:
         raise _neither_closes(electric_failure, exc) from (electric_failure or exc)
 
@@ -584,7 +682,7 @@ def component_needs(sizing: SizingOutput, req: OperationalRequirements) -> Compo
         battery_energy_j=sizing.battery_energy_j,
         battery_peak_power_w=sizing.battery_peak_power_w,
         battery_chemistry="lipo" if is_hybrid else None,  # hybrid buffer needs 25C discharge
-        payload_mass_kg=req.payload_mass_kg,
+        payload_mass_kg=sizing.payload_mass_kg,  # the booked mass, so a Custom re-match is idempotent
         vtol_thrust_per_motor_n=sizing.vtol_thrust_per_motor_n if is_quad else None,
         vtol_motor_count=VTOL_ROTOR_COUNT,
         generator_power_w=sizing.generator_power_w if is_hybrid else None,
@@ -593,9 +691,18 @@ def component_needs(sizing: SizingOutput, req: OperationalRequirements) -> Compo
         payload_model=req.payload_model,
         # A named model carries the designer's power; Custom keeps matching by mass alone, as before.
         payload_power_w=None if req.payload_model == CUSTOM_PAYLOAD else req.payload_power_w,
-        **_matched_names(match, is_quad),
+        payload_booked_power_w=req.payload_power_w if req.payload_model == CUSTOM_PAYLOAD else None,
+        **{**_matched_names(match, is_quad), **_pack_names(sizing)},  # the booked pack's cell wins
         **_avionics_names(sizing.avionics_set),
     )
+
+
+def _pack_names(sizing: SizingOutput) -> dict[str, object]:
+    """The cell and series of the pack sizing booked (kit-fix 5.1); a record sized before the pack loop keeps the
+    match's (from `_matched_names`)."""
+    if sizing.battery_cell_name is None or sizing.battery_series is None:
+        return {}
+    return {"cell_name": sizing.battery_cell_name, "battery_series": sizing.battery_series}
 
 
 def _avionics_names(avionics: Optional[AvionicsSet]) -> dict[str, object]:

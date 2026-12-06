@@ -7,14 +7,17 @@ from typing import Any, Iterable, Optional
 import build123d as bd
 
 from src.schemas.components import SelectedBOM
-from src.schemas.fabrication import FabricationSettings
+from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.state import AeroStabilityOutput, SizingOutput
 from src.tools.aero_cad import components
+from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
-from src.tools.fabrication.kit import KitPart, TubePart
+from src.tools.fabrication.build_kit import build_kit
+from src.tools.fabrication.kit import Kit, KitPart, TubePart
+from src.tools.fabrication.fuselage_parts import socket_axis_m
 from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
-from src.tools.fabrication.wing_parts import PIN_CHORD_FRACTION
+from src.tools.fabrication.tubes import PIN_CHORD_FRACTION  # the pin's aftmost station: clear of any chosen one
 
 
 def _synthetic_aero(layout: AircraftLayout, np_offset_mac: float = 0.25) -> AeroStabilityOutput:
@@ -39,6 +42,13 @@ def fitted_layout(sizing: SizingOutput, bom: SelectedBOM, with_propeller: bool =
     """The pod as the pipeline builds it (the kit-grown diameter) at the default test station: the public entry for
     tests that need the built pod."""
     return _fitted_layout(sizing, bom, with_propeller=with_propeller)
+
+
+def real_components(designs: dict, case: str, layout: AircraftLayout) -> tuple[PlacedComponent, ...]:
+    """The reference design's payload and cruise motor, and the test battery at the wing socket's station."""
+    bom = designs[case][1]
+    battery = _test_battery(layout).at_x(socket_axis_m(layout, 0.0)[0])
+    return components.payload(bom, layout), components.cruise_motor(bom, layout), battery
 
 
 def _synthetic_oml(layout: AircraftLayout, path: Path) -> Path:
@@ -115,9 +125,9 @@ def epp_requirements(layout_name: str, **overrides: Any) -> Any:
                                                    **overrides})
 
 
-def epp_case(catalog: Path, layout_name: str, settings: FabricationSettings) -> EppCase:
-    """The EPP example on `layout_name`: sized, its BOM, the pod as built, the payload, motor and a test battery
-    placed, and its kit (or the kit's refusal)."""
+def epp_case(catalog: Path, layout_name: str, settings: FabricationSettings, **overrides: Any) -> EppCase:
+    """The EPP example on `layout_name` (with requirement `overrides`): sized, its BOM, the pod as built, the payload,
+    motor and a test battery placed, and its kit (or the kit's refusal)."""
     from src.tools.aero_cad.airfoil_geometry import load_airfoil  # noqa: PLC0415
     from src.tools.database.matcher import select_bom  # noqa: PLC0415
     from src.tools.fabrication.build_kit import build_kit  # noqa: PLC0415
@@ -125,7 +135,7 @@ def epp_case(catalog: Path, layout_name: str, settings: FabricationSettings) -> 
     from src.tools.fabrication.kit import KitUnavailable  # noqa: PLC0415
     from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: PLC0415
 
-    req = epp_requirements(layout_name)
+    req = epp_requirements(layout_name, **overrides)
     sizing = size_aircraft(req)
     bom = select_bom(catalog, component_needs(sizing, req))
     layout = _fitted_layout(sizing, bom, with_propeller=True)  # the pod as built (widened for the components)
@@ -136,3 +146,12 @@ def epp_case(catalog: Path, layout_name: str, settings: FabricationSettings) -> 
                                                               settings))
     except KitUnavailable as exc:
         return EppCase(sizing, bom, layout, placed, None, str(exc))
+
+
+def build_matched_kit(designs: dict, case: str) -> Kit:
+    """The kit of a matched-propulsion reference design at the default test station (the tests' shared kit builder;
+    moved here from test_dbox_ladder, Task 13 review M5)."""
+    sizing, bom = designs[case]
+    layout = fitted_layout(sizing, bom, with_propeller=sizing.airframe_layout != "pod_boom_tractor")
+    placed = (*real_components(designs, case, layout), *components.vtol_motors(bom, layout))
+    return build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, DEFAULT_FABRICATION)

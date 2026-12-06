@@ -61,7 +61,7 @@ def _balsa_sheets(kit: Kit, settings: FabricationSettings) -> tuple[AreaUse, ...
     """Fuselage cover and D-box sheet by thickness: the same thickness is one stock, so their areas add."""
     areas: dict[float, float] = defaultdict(float)
     areas[settings.fuselage_cover_thickness_m] += kit.fuselage_cover_area_m2
-    areas[settings.dbox_sheet_thickness_m] += kit.dbox_area_m2
+    areas[kit.dbox_sheet_m] += kit.dbox_area_m2  # the ladder sheet the spar was stiffened with
     return tuple(AreaUse(thickness_m=t, area_m2=a) for t, a in sorted(areas.items()) if a > EMPTY)
 
 

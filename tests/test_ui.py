@@ -379,8 +379,11 @@ def _form_app_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, req: Operati
     """Fill the structured form from `req`, aero/CAD off, (optionally) a scripted LLM; submit and return the app."""
     from streamlit.testing.v1 import AppTest
 
+    from src.agent import explorer, nodes
     from src.ui import agent_service
 
+    # No wall-clock budget (as tests/test_explorer.py): under load the budget cut the hybrid option (kit-fix Step 1)
+    monkeypatch.setattr(nodes, "explore_closure", partial(explorer.explore_closure, time_budget_s=math.inf))
     monkeypatch.setattr(agent_service, "llm_problem", lambda: None if llm is not None else NO_LLM_PROBLEM)
     monkeypatch.setattr(agent_service, "make_llm", lambda: llm)
     monkeypatch.setenv("ISR_FORGE_OUTPUTS", str(tmp_path / "outputs"))
@@ -482,6 +485,34 @@ def test_improvement_savings_read_with_a_true_minus_and_gains_with_a_plus() -> N
 
     assert saving_text(3.14) == "MTOW − 3.1 kg"
     assert saving_text(-0.12) == "MTOW + 0.1 kg"
+
+
+def test_every_improvement_option_shows_its_ranking_basis() -> None:  # Task 14 re-review minor 2
+    from src.ui.design_loop import basis_suffix
+
+    assert basis_suffix({"basis": "ranked on the model estimate; kit closure applied to the chosen option"}) == (
+        " (ranked on the model estimate; kit closure applied to the chosen option)")
+    assert basis_suffix({"basis": ""}) == "" and basis_suffix({}) == ""
+
+
+def test_the_kit_closed_card_is_marked_and_drops_only() -> None:
+    """Final review M2: every card said "sizing + catalog only (...kit closure applied to the chosen option)" and none
+    said which one was kit-closed."""
+    from src.ui.design_loop import CHECKED_NOTE, KIT_CLOSED_MARK, checked_text
+
+    basis = "ranked on the model estimate; kit closure applied to the chosen option"
+    chosen = checked_text({"basis": basis, "kit_closed": True})
+    other = checked_text({"basis": basis, "kit_closed": False})
+    assert chosen.startswith(KIT_CLOSED_MARK) and "only" not in chosen and basis in chosen
+    assert other == f"{CHECKED_NOTE} ({basis})" and KIT_CLOSED_MARK not in other
+
+
+def test_a_card_labels_each_saving_with_its_basis() -> None:  # K-59: no card mixes bases
+    from src.ui.design_loop import savings_text
+
+    assert savings_text({"mtow_saved_kg": 0.61}) == "model estimate: MTOW − 0.6 kg"
+    assert (savings_text({"mtow_saved_kg": 0.61, "kit_closed_saved_kg": 0.31})
+            == "model estimate: MTOW − 0.6 kg; kit-closed: MTOW − 0.3 kg")
 
 
 def test_rerun_uses_the_stage_checkboxes_at_click_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

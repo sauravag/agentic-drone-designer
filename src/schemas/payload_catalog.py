@@ -11,8 +11,8 @@ from typing import Final, Optional
 from src.schemas.components import Payload
 from src.schemas.requirements import CUSTOM_PAYLOAD, PAYLOAD_EDIT_TOLERANCE
 
-__all__ = ["CUSTOM_PAYLOAD", "EDITED_SUFFIX", "PAYLOADS", "PAYLOAD_RESEARCH_DATE", "is_custom_name", "payload_choices",
-           "payload_display_name", "payload_edited", "payload_label", "payload_spec", "resolve_payload_name"]
+__all__ = ["CUSTOM_PAYLOAD", "PAYLOADS", "PAYLOAD_RESEARCH_DATE", "is_custom_name", "payload_choices",
+           "booked_mass_power", "custom_envelope_name", "payload_booking_note", "payload_display_name", "payload_edited", "payload_label", "payload_spec", "resolve_payload_name"]
 
 PAYLOAD_RESEARCH_DATE: Final[str] = "2026-11-18"
 MM_TO_M: Final[float] = 0.001
@@ -21,12 +21,14 @@ NOT_PUBLIC: Final[str] = "not public"
 # Markers, not prices (saved records may carry them): `seed_data.build_catalog` fills a named gimbal's
 # `reference_price_usd` from `data/prices`, and keeps QUOTE_ONLY where the list has no exact row.
 CUSTOM_LABEL: Final[str] = "Custom payload"
-EDITED_SUFFIX: Final[str] = " (edited)"  # a catalogue payload whose mass or power the designer changed
 SENSOR_LABELS: Final[dict[str, str]] = {"eo": "EO", "eo_ir": "EO/IR"}
 
 # Datasheet values, researched 2026-11-18 from:
 #   - nextvision-sys.com/compare/ and the individual camera pages;
 #   - siyi.biz spec pages;
+#   - UniPod NV10 mass corrected 0.628 -> 0.498 kg on 2026-12-02 from the product title ("... IP54 498g ...") at
+#     https://shop.siyi.biz/products/siyi-unipod-nv10-ai-night-vision-gimbal-camera-full-color-with-00001-lux-minimum-illumination-350m-nir-illuminator-100x-zoom-2000m-laser-rangefinder-built-in-ai-ip54-498g-vtol-uav-robotic-dogs-eo-nir-lrf
+#     (retrieved 2026-12-02; no separate NV10 spec page was found);
 #   - Reebot's MT11 page.
 # Power is typical/average (continuous). NextVision doesn't say what its masses include (probably the bare camera).
 # SIYI masses include: ZT6 its plate, ZR30/ZT30 their mounts, MT11 its board.
@@ -49,7 +51,7 @@ GIMBALS: Final[tuple[tuple, ...]] = (
     ("SIYI",       "ZT6",            "eo_ir", 0.197,  6.5,  73.5,  75.0, 131.5),
     ("SIYI",       "ZR10",           "eo",    0.381,  4.0, 121.0, 101.0,  78.0),
     ("SIYI",       "UniPod MT11",    "eo_ir", 0.5335, 11.4, 141.5, 141.5, 169.0),
-    ("SIYI",       "UniPod NV10",    "eo",    0.628, 15.0, 141.5, 141.5, 183.0),
+    ("SIYI",       "UniPod NV10",    "eo",    0.498, 15.0, 141.5, 141.5, 183.0),
     ("SIYI",       "ZR30",           "eo",    0.668,  5.0, 132.0, 100.0, 180.0),
     ("SIYI",       "ZT30",           "eo_ir", 0.854,  9.0, 134.5, 140.0, 201.0),
 )
@@ -107,12 +109,32 @@ def payload_edited(name: str, mass_kg: float, power_w: float) -> bool:
                                  or abs(power_w - spec.power_w) > PAYLOAD_EDIT_TOLERANCE)
 
 
-def payload_display_name(name: str, mass_kg: float, power_w: float) -> str:
-    """The payload's name everywhere it is shown: 'SIYI ZT30', 'SIYI ZT30 (edited)' or 'Custom payload'."""
+def custom_envelope_name(class_name: str) -> str:
+    """A Custom payload's parts-list name: the designer's payload in the generic class's envelope (a size and power
+    reference only, never the class product itself)."""
+    return f"{CUSTOM_LABEL} ({class_name} envelope)"
+
+
+def payload_display_name(name: str) -> str:
+    """The payload's name everywhere it is shown: 'SIYI ZT30' or 'Custom payload'."""
     spec: Optional[Payload] = payload_spec(name)
-    if spec is None:
-        return CUSTOM_LABEL
-    return spec.name + (EDITED_SUFFIX if payload_edited(name, mass_kg, power_w) else "")
+    return CUSTOM_LABEL if spec is None else spec.name
+
+
+def booked_mass_power(name: str, mass_kg: float, power_w: float) -> tuple[float, float]:
+    """The (mass kg, power W) sizing books: a named product's datasheet values, a Custom payload's stated ones.
+    Everything that reads the payload's mass or power uses this, never the raw requirement fields."""
+    spec: Optional[Payload] = payload_spec(name)
+    return (mass_kg, power_w) if spec is None else (spec.mass_kg, spec.power_w)
+
+
+def payload_booking_note(name: str, mass_kg: float, power_w: float) -> Optional[str]:
+    """Said whenever a named model's mass or power was edited: sizing ignored the edit. None otherwise."""
+    spec: Optional[Payload] = payload_spec(name)
+    if spec is None or not payload_edited(name, mass_kg, power_w):
+        return None
+    return (f"booked at datasheet {spec.mass_kg:g} kg / {spec.power_w:g} W; edited values ignored "
+            "— choose Custom to size a different payload")
 
 
 # Words people add around a model name ("ZT30 gimbal", "SIYI ZT30 EO/IR"); SIYI's "UniPod" is a family prefix.

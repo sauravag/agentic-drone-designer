@@ -76,7 +76,7 @@ def test_wing_spar_is_the_smallest_stock_tube_passing_strength_and_stiffness() -
     (member,) = spar.plan.segments  # a uniform tube fits this thick wing
     for tube in (t for t in SETTINGS.tubes if (t.od_m, t.area_m2) < (member.tube.od_m, member.tube.area_m2)):
         plan = replace(spar.plan, segments=(replace(member, tube=tube),))
-        report = wing_stiffness(plan, None, False, wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.aspect_ratio,
+        report = wing_stiffness(plan, None, None, wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.aspect_ratio,
                                 wing.v_cruise_ms, SETTINGS)
         weak = tube_ratio(tube, load_cases(wing.mtow_kg, wing.semi_span_m, wing.joint_y_m, None, None, SETTINGS),
                           SETTINGS) > 1.0

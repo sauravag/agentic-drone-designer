@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from src.schemas.components import Battery, Cell, SelectedBOM
 from src.schemas.cost import BASIS_NOTE, CostEstimate, CostGroup, CostLine, CostTotals, PriceSource
+from src.schemas.payload_catalog import custom_envelope_name
 from src.schemas.price_list import PriceRow
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import CADArtifacts, SizingOutput
@@ -46,6 +47,7 @@ OTHER_PARTS: Final[tuple[tuple[str, str, CostGroup], ...]] = (
     ("telemetry_link", "Datalink (air unit)", "avionics"),
 )
 BATTERY_FIELD: Final[str] = "battery"
+PAYLOAD_FIELD: Final[str] = "payload"
 GROUND_GROUP: Final[CostGroup] = "ground"
 WIRING_GROUP: Final[CostGroup] = "wiring"
 NO_CAD_REASON: Final[str] = "aero/CAD stage not run"
@@ -68,12 +70,24 @@ VAT_FOOTNOTE: Final[str] = " " + VAT_UNKNOWN_FLAG + " for {count} of the {total}
 
 
 # --------------------------------------------------------------------------------------------- BOM lines ---
+def _bom_part(bom: SelectedBOM, field: str) -> Optional[BaseModel]:
+    """The BOM part priced for `field`; the payload is the one the aircraft is built with (kit-fix K-17)."""
+    return bom.built_payload if field == PAYLOAD_FIELD else getattr(bom, field)
+
+
+def _item_name(bom: SelectedBOM, field: str, part: BaseModel) -> str:
+    """The line's item text: a Custom payload reads as its BOM row does (review M3), not as the class product."""
+    if field == PAYLOAD_FIELD and bom.payload_booked is not None:
+        return custom_envelope_name(bom.payload.name)
+    return str(getattr(part, "name"))
+
+
 def _part_line(bom: SelectedBOM, field: str, label: str, group: CostGroup, prices: PriceList,
                quantity: int = 1) -> Optional[CostLine]:
-    part: Optional[BaseModel] = getattr(bom, field)
+    part: Optional[BaseModel] = _bom_part(bom, field)
     if part is None or quantity < 1:
         return None
-    return line(label, str(getattr(part, "name")), group, quantity, "each", price_part(part, prices), bom_field=field)
+    return line(label, _item_name(bom, field, part), group, quantity, "each", price_part(part, prices), bom_field=field)
 
 
 def _catalogue_cell(name: Optional[str]) -> Optional[Cell]:
@@ -111,8 +125,8 @@ def bom_lines(bom: SelectedBOM, prices: PriceList) -> tuple[CostLine, ...]:
 Section = tuple[tuple[CostLine, ...], Optional[str]]  # a section's lines and the warning of an unreadable input
 
 
-def _run_rows(req: OperationalRequirements, sizing: SizingOutput,
-              cad: Optional[CADArtifacts]) -> tuple[tuple[RunRow, ...], bool, str, Optional[str]]:
+def _run_rows(req: OperationalRequirements, sizing: SizingOutput, cad: Optional[CADArtifacts],
+              battery: Battery) -> tuple[tuple[RunRow, ...], bool, str, Optional[str]]:
     """(rows, routed, why the rows may be empty, warning): the routed table when it exists (routed only once it was
     read), else sizing's estimate run set. An unreadable table gives no rows, says why and warns (ruling C-18)."""
     table = Path(cad.connections_path) if cad is not None and cad.connections_path else None
@@ -122,13 +136,14 @@ def _run_rows(req: OperationalRequirements, sizing: SizingOutput,
         except CostEstimateError as error:
             reason = UNREADABLE_TABLE_REASON.format(error=error)
             return (), False, reason, INPUT_WARNING.format(reason=f"wiring not estimated, {reason}")
-    return estimate_run_rows(sizing, req), False, NO_RUN_SET_REASON, None
+    return estimate_run_rows(sizing, req, battery), False, NO_RUN_SET_REASON, None
 
 
 def wiring_cost_lines(req: OperationalRequirements, sizing: SizingOutput, cad: Optional[CADArtifacts],
-                      prices: PriceList) -> Section:
-    """The wiring lines; with no runs to price, one visible "wiring not estimated" line (never a silent $0)."""
-    rows, routed, reason, warning = _run_rows(req, sizing, cad)
+                      prices: PriceList, battery: Battery) -> Section:
+    """The wiring lines; with no runs to price, one visible "wiring not estimated" line (never a silent $0).
+    `battery` is the BOM's booked pack (the estimate run set's node position)."""
+    rows, routed, reason, warning = _run_rows(req, sizing, cad, battery)
     lines = wiring_lines(rows, prices, routed) if rows else ()
     if lines:
         return lines, warning
@@ -210,7 +225,7 @@ def estimate_cost(req: OperationalRequirements, sizing: SizingOutput, bom: Selec
                   prices: PriceList, no_cad_reason: str = NO_CAD_REASON) -> CostEstimate:
     """The run's cost estimate. An unreadable input file is a "not estimated" line plus a warning (C-18);
     `no_cad_reason` is the airframe line's reason when `cad` is None (the stage did not run, or failed)."""
-    wiring, wiring_warning = wiring_cost_lines(req, sizing, cad, prices)
+    wiring, wiring_warning = wiring_cost_lines(req, sizing, cad, prices, bom.battery)
     airframe, airframe_warning = airframe_lines(cad, prices, no_cad_reason)
     lines = (*bom_lines(bom, prices), *wiring, *airframe, *ground_lines(bom, prices))
     sources = cited_sources(lines, prices)

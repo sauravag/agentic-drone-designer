@@ -98,7 +98,10 @@ def test_warnings_flag_mass_growth_margin_and_collisions(sizing_only_run: pipeli
     sizing = sizing_only_run.sizing
     assert pipeline.design_warnings(sizing, None, _cad(sizing.mtow_kg)) == ()
     text = " ".join(pipeline.design_warnings(sizing, None, _cad(1.27 * sizing.mtow_kg, sm=0.02, collisions=2)))
-    assert "27%" in text and "static margin" in text and "2 interference" in text
+    # Task 16: g1 is a kit-built (cycle-resolved) design, so its mass growth is the agreement gate's line (review I2:
+    # the generic total-vs-total line is for designs without a kit); heavier than sized and given no requirements, it
+    # cannot be cleared at the as-built mass (final review I1), and the line still shows it
+    assert "disagree by +27.0 %" in text and "static margin" in text and "2 interference" in text
 
 
 def test_warnings_carry_the_folding_prop_and_the_propeller_strike(sizing_only_run: pipeline.DesignRun) -> None:
@@ -164,9 +167,10 @@ def test_payload_warnings_cover_the_power_and_mass_branches_separately(sizing_on
     fits = G1_ELECTRIC_FW.model_copy(update={"payload_power_w": bom.payload.power_w,
                                              "payload_mass_kg": bom.payload.mass_kg})
     (power_only,) = pipeline.payload_warnings(fits.model_copy(update={"payload_power_w": 1.0}), bom)
-    assert "draws" in power_only and "weighs" not in power_only
+    assert "draws" in power_only and "built at" not in power_only
     (mass_only,) = pipeline.payload_warnings(fits.model_copy(update={"payload_mass_kg": bom.payload.mass_kg / 2}), bom)
-    assert "weighs" in mass_only and "heavier" in mass_only
+    # K-17: the design is built at the stated mass, so the note no longer says the as-built aircraft is heavier
+    assert "built at the stated" in mass_only and "heavier" not in mass_only and "draws" not in mass_only
 
 
 def test_warnings_flag_a_failed_sitl_test(sizing_only_run: pipeline.DesignRun) -> None:

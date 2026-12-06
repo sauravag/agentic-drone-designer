@@ -57,6 +57,25 @@ def pusher(catalog: Path) -> EppCase:
     return case
 
 
+# Step 1 re-baseline (kit-fix spec §5.1): with the Raptor booked at its 0.64 kg datasheet mass the pusher example sizes
+# to 3.55 kg and an 18 mm root spar that its own sized pod cannot seat (insertion 52 mm < 54 mm; the kit builds at the
+# widened kit pod), and its kit pod sizes a shorter nose block than sizing booked. The note tests that need sizing's
+# own pod to build a spar, and the kit's blocks to equal the booked ones, run on this lighter flight (2.97 kg, 16 mm
+# root spar). Not a reference mission.
+# K-35 lightest stock, K-37, K-38 matched at own mass: at 0.75 h the design sizes 3.2712 kg on 4S4P and an 18 mm root
+# that its pod cannot seat (51 < 54 mm). The 2.9744 kg 4S3P design the OD-first tail order once gave was stale (sized
+# with operating points matched at 2.65 kg); matched at its own mass that order sizes 3.2938 kg (kit-fix rebaseline
+# notes, "K-38"). The variant flies 0.6 h: 2.965 kg, 16 mm root that seats, no block note.
+LIGHT_EPP_ENDURANCE_H = 0.6
+
+
+@pytest.fixture(scope="module")
+def light_pusher(catalog: Path) -> EppCase:
+    case = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS, endurance_hours=LIGHT_EPP_ENDURANCE_H)
+    assert case.kit is not None, case.refusal
+    return case
+
+
 @dataclass(frozen=True)
 class TractorSurfaces:
     """The tractor's EPP surfaces without a kit (its kit is refused at the nose block): the spar plan, the surface
@@ -330,13 +349,29 @@ def test_kit_mass_agrees_with_sizing_within_tolerance(case_name: str, request: p
     assert deviation <= MASS_CONVERGENCE_TOLERANCE, (_epp_structure_kg(case.kit), booked, case.sizing.mtow_kg)
 
 
+# Task 8: K-50 -- the crutch C-1 splits in two (one joint, a doubler on each side rail of the opening it crosses)
+K50_PACKED_EPP_C1_PARTS = ["C-1-D1a", "C-1-D1b", "C-1a", "C-1b"]
+
+
 def test_packed_epp_kit_carries_the_foam_in_its_mass(pusher: EppCase, tmp_path: Path) -> None:
     """The packer's kit runs the foam checks (no patch here): the pusher example passes them (the tractor's nose block
-    does not, `test_foam_checks.test_epp_kits_run_the_foam_checks`)."""
+    does not, `test_foam_checks.test_epp_kits_run_the_foam_checks`).
+
+    Task 8: K-50 -- the K-29 refusal ("C-1 cannot be split to fit the 600 x 400 mm bed") came from the joint search
+    looking only SPLIT_SEARCH_M round the equal-pitch cuts; the whole-piece fallback splits C-1 and the kit builds."""
     sizing, bom, layout = pusher.sizing, pusher.bom, pusher.layout
     packed = cad_packer.pack_layout(sizing, bom, _synthetic_aero(layout), layout,
                                     _synthetic_oml(layout, tmp_path / "oml.step"))
-    assert packed.kit is not None and packed.kit.foam, packed.kit_warning
+    # Task 8: K-50 -- the packed kit builds again, exactly
+    assert packed.kit is not None and packed.kit.foam and packed.kit_warning is None, packed.kit_warning
+    assert sorted(p.label for p in packed.kit.parts if p.label.startswith("C-1")) == K50_PACKED_EPP_C1_PARTS
+    _assert_foam_in_mass(packed)
+
+
+def _assert_foam_in_mass(packed: cad_packer.PackingResult) -> None:
+    """The packed kit's foam parts are mass items and its mass is the kit's plus the components' (restored by Task 8:
+    K-50; see `test_packed_epp_kit_carries_the_foam_in_its_mass`)."""
+    assert packed.kit is not None
     names = {i.name for i in packed.mass_items}
     assert {f.label for f in packed.kit.foam} <= names
     at_bay = sum(i.mass_kg for i in packed.mass_items  # no solids (Task 4); the routed wiring (Task 5)
@@ -417,14 +452,21 @@ def test_build_sheet_notes_the_tightest_belly_landing_margin(pusher: EppCase) ->
                         r"belly-landing margin\)", note), note
 
 
-def test_spar_note_when_the_kit_moved_the_spar_joint(pusher: EppCase) -> None:
+def test_spar_note_when_the_kit_moved_the_spar_joint(light_pusher: EppCase) -> None:
     """The kit widened the example's pod: the build sheet says the spar differs from sizing's; at sizing's own pod
     it says nothing."""
-    (note,) = [n for n in pusher.kit.notes if "spar" in n]
+    (note,) = [n for n in light_pusher.kit.notes if "spar" in n]
     assert "kit pod's joint" in note and "sizing booked" in note
-    plain = layout_from_sizing(pusher.sizing)
-    spar = epp_kit.epp_spar_plan(pusher.sizing, plain, SETTINGS)
-    assert epp_kit.spar_note(pusher.sizing, spar, SETTINGS) == ()
+    plain = layout_from_sizing(light_pusher.sizing)
+    spar = epp_kit.epp_spar_plan(light_pusher.sizing, plain, SETTINGS)
+    assert epp_kit.spar_note(light_pusher.sizing, spar, SETTINGS) == ()
+
+
+def test_reference_pusher_spar_does_not_seat_in_its_sized_pod(pusher: EppCase) -> None:
+    """Step 1 re-baseline (kit-fix spec §5.1), recorded: the reference's 18 mm root spar needs 54 mm of insertion and
+    its sized pod gives 52 mm; the kit builds only because the kit pod is wider (Step 3 feeds the pod into sizing)."""
+    with pytest.raises(KitUnavailable, match=r"spar insertion 52 mm .* 54 mm needed for the 18 mm spar tube"):
+        epp_kit.epp_spar_plan(pusher.sizing, layout_from_sizing(pusher.sizing), SETTINGS)
 
 
 HEAVY_TIP_TUBE = TubeStock(od_m=0.008, id_m=0.005)  # a thicker wall than the default 8 mm stock's
@@ -436,14 +478,14 @@ def _heavier_tip_stock() -> Any:
     return SETTINGS.model_copy(update={"tubes": tubes})
 
 
-def test_spar_note_when_the_kit_settings_reselect_the_spar(pusher: EppCase) -> None:
+def test_spar_note_when_the_kit_settings_reselect_the_spar(light_pusher: EppCase) -> None:
     """Sizing books the spar with the default fabrication settings: at sizing's own pod (the same joint) a kit built
     with other stock still gets a note naming the settings and the mass against what sizing booked."""
     settings = _heavier_tip_stock()
-    plain = layout_from_sizing(pusher.sizing)
-    spar = epp_kit.epp_spar_plan(pusher.sizing, plain, settings)
+    plain = layout_from_sizing(light_pusher.sizing)
+    spar = epp_kit.epp_spar_plan(light_pusher.sizing, plain, settings)
     assert spar.segments[-1].tube == HEAVY_TIP_TUBE
-    (note,) = epp_kit.spar_note(pusher.sizing, spar, settings)
+    (note,) = epp_kit.spar_note(light_pusher.sizing, spar, settings)
     assert "kit's fabrication settings" in note and "kit pod's joint" not in note
     assert re.search(r"the spar as cut is \+\d+ g against what sizing booked", note), note
 
@@ -465,15 +507,21 @@ def test_spar_note_when_the_default_stock_cannot_build_a_spar_at_the_kit_joint(
     assert "the default stock builds no spar at this joint" in note and "sizing booked" in note
 
 
-def test_block_note_when_the_built_blocks_differ_from_what_sizing_booked(pusher: EppCase) -> None:
-    """The kit's blocks as built equal sizing's booked ones for the example (no note); a kit whose settings step the
-    belly pad up names both sizes and the settings."""
-    booked = epp_kit.booked_block_sizes(pusher.sizing)
-    assert epp_kit.block_note(pusher.sizing, booked.pad_thickness_m, booked.nose_length_m, SETTINGS) == ()
+def test_block_note_when_the_built_blocks_differ_from_what_sizing_booked(light_pusher: EppCase,
+                                                                         pusher: EppCase) -> None:
+    """The kit's blocks as built equal sizing's booked ones for the lighter example (no note); a kit whose settings
+    step the belly pad up names both sizes and the settings. Step 1 re-baseline (kit-fix spec §5.1), recorded: the
+    reference pusher's kit pod builds a 40 mm nose block against the 45 mm sizing booked; its build sheet says so."""
+    booked = epp_kit.booked_block_sizes(light_pusher.sizing)
+    assert epp_kit.block_note(light_pusher.sizing, booked.pad_thickness_m, booked.nose_length_m, SETTINGS) == ()
     thick = SETTINGS.model_copy(update={"epp_belly_pad_thickness_m": 0.030})
-    (note,) = epp_kit.block_note(pusher.sizing, 0.030, booked.nose_length_m, thick)
+    (note,) = epp_kit.block_note(light_pusher.sizing, 0.030, booked.nose_length_m, thick)
     assert "kit's block settings" in note and "30.0 mm" in note and "sizing booked" in note
-    assert not [n for n in pusher.kit.notes if n.startswith("EPP foam blocks")]
+    assert not [n for n in light_pusher.kit.notes if n.startswith("EPP foam blocks")]
+    (reference,) = [n for n in pusher.kit.notes if n.startswith("EPP foam blocks")]
+    # K-26 sourced belly sink: sizing now books a 22.5 mm pad and a 40 mm nose (was 17.5 / 45 mm); the kit pod builds
+    # a 20 mm pad and a 40 mm nose
+    assert "belly pad 20.0 mm, nose block 40 mm as built, against 22.5 mm and 40 mm" in reference, reference
 
 
 LONG_POD_M = 1.1  # the gimbal bay (4 % of the length aft of the tip) then starts aft of a 40 mm block

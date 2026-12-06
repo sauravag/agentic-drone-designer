@@ -21,8 +21,8 @@ from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import DEFAULT_WING_STATION, AircraftLayout, layout_from_sizing
 from src.tools.electrical.placement import AvionicsPlacementError, external_avionics
-from src.tools.fabrication.build_kit import build_kit
-from src.tools.fabrication.kit import KitUnavailable
+from src.tools.fabrication.build_kit import build_kit, kit_eligible  # kit_eligible: re-exported (closure, tests)
+from src.tools.fabrication.kit import Kit, KitUnavailable
 from src.tools.sizing.layouts import PusherBoomClearanceError
 
 GATE_CACHE_SIZE: Final[int] = 512
@@ -44,6 +44,22 @@ def _json(model: BaseModel) -> str:
     return model.model_dump_json(exclude=set(type(model).model_computed_fields))
 
 
+def default_station_layout(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float) -> AircraftLayout:
+    """The layout the kit gate builds on: a pod of `diameter_m` (never below sizing's own, `layout_from_sizing`) and
+    the length its parts need, with the wing at DEFAULT_WING_STATION."""
+    length: float = components.required_fuselage_length_m(sizing, bom, diameter_m)
+    return layout_from_sizing(sizing, DEFAULT_WING_STATION, diameter_m, length,
+                              propeller_diameter_m=bom.cruise_propeller.diameter_m)
+
+
+def default_station_kit(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float,
+                        settings: FabricationSettings) -> Kit:
+    """The kit built on a pod of `diameter_m` at DEFAULT_WING_STATION around the fixed parts; raises `KitUnavailable`
+    or `PusherBoomClearanceError` when it cannot be built."""
+    layout = default_station_layout(sizing, bom, diameter_m)
+    return build_kit(sizing, layout, load_airfoil(layout.airfoil), _fixed_parts(sizing, bom, layout), settings)
+
+
 @functools.lru_cache(maxsize=GATE_CACHE_SIZE)
 def _refusal(sizing_json: str, bom_json: str, diameter_m: float, settings_json: str) -> Optional[str]:
     """The kit's refusal on a pod of `diameter_m` (a pure function of hashable inputs, so it can be cached)."""
@@ -51,10 +67,7 @@ def _refusal(sizing_json: str, bom_json: str, diameter_m: float, settings_json: 
     bom = SelectedBOM.model_validate_json(bom_json)
     settings = FabricationSettings.model_validate_json(settings_json)
     try:
-        length: float = components.required_fuselage_length_m(sizing, bom, diameter_m)
-        layout = layout_from_sizing(sizing, DEFAULT_WING_STATION, diameter_m, length,
-                                    propeller_diameter_m=bom.cruise_propeller.diameter_m)
-        build_kit(sizing, layout, load_airfoil(layout.airfoil), _fixed_parts(sizing, bom, layout), settings)
+        default_station_kit(sizing, bom, diameter_m, settings)
     except (KitUnavailable, PusherBoomClearanceError) as exc:
         return str(exc)
     return None

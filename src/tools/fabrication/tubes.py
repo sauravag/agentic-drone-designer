@@ -21,7 +21,7 @@ Limitations:
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Callable, Final, Optional, Sequence
+from typing import TYPE_CHECKING, Callable, Final, Iterable, Optional, Sequence
 
 import numpy as np
 
@@ -29,6 +29,8 @@ from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import MIN_BOOM_DIAMETER_M, QUARTER_CHORD, AircraftLayout, PlacedTailSurface
 from src.tools.aero_cad.structure import RIB_PITCH_M, SPAR_CHORD_STATION
+from src.tools.fabrication.bolt_stock import DEFAULT_BOLT, BoltPlan
+from src.tools.fabrication.limit_text import limit_texts
 from src.tools.sizing.aero_model import air_properties
 from src.units import G0
 
@@ -61,12 +63,21 @@ SIDE_LOAD_EPS: Final[float] = 1e-9  # |sin G| below this: a flat tail panel, no 
 TAIL_CL_MAX: Final[float] = 1.0  # tail surface (NACA 0010, low Re, finite span) maximum lift coefficient
 WRAP_LAP_DIAMETERS: Final[float] = 2.0  # the overwrap laps at least 2 socket OD onto each side
 WRAP_SIDES: Final[int] = 2  # the wrap laps both socket tubes
-NOMINAL_PIN_ROD_M: Final[float] = 0.004  # anti-rotation pin rod before R31 steps it up
+NOMINAL_PIN_ROD_M: Final[float] = 0.004  # geometry-only callers' pin (no torsion: NOMINAL_PIN); not the ladder's start
+PIN_CHORD_FRACTION: Final[float] = 0.70  # the pin's first (aftmost) chord station; `pin_station` may step it forward
 BOSS_THICKNESS_FACTOR: Final[float] = 2.0  # a boss doubler doubles the bearing thickness
 
 
 class KitUnavailable(Exception):
     """The airframe cannot be built from stock; the message is user-facing."""
+
+
+class StationRefusal(KitUnavailable):
+    """A wing-box refusal that depends on the pin and bolt stations (the station search tries the next one)."""
+
+
+class PinOverload(KitUnavailable):
+    """No stock rod, even with boss doublers, bears the anti-rotation pin's load (`pin_for_load`)."""
 
 
 @dataclass(frozen=True)
@@ -85,10 +96,16 @@ class SparPlan:
     centre_moment_nm: float  # socket moment at the centreline (worse of flight and hover): sizes the overwrap
     pin: "PinPlan"  # anti-rotation pin sized for the root torque (R31)
     stiffness: Optional["WingStiffness"] = None  # set by `stiffen_spar` (R43-R45); `plan_spar` is strength-only
-    dbox: bool = False  # the balsa D-box (R45) is fitted
+    dbox_thickness_m: Optional[float] = None  # the balsa D-box (R45) sheet from the ladder; None: no D-box
     # Wing rib stations of one panel, moved clear of the lift-boom clamps (set by `build_kit.stiffened_spar_plan`);
     # empty for a strength-only plan, whose ribs sit at the nominal pitch.
     rib_stations_m: tuple[float, ...] = ()
+    bolt: BoltPlan = DEFAULT_BOLT  # the R36 wing bolt's size and station (K-45: `pin_station` picks them)
+
+    @property
+    def dbox(self) -> bool:
+        """The balsa D-box (R45) is fitted."""
+        return self.dbox_thickness_m is not None
 
 
 def spar_member_at(spar: SparPlan, y_m: float) -> TubeStock:
@@ -98,13 +115,15 @@ def spar_member_at(spar: SparPlan, y_m: float) -> TubeStock:
 
 @dataclass(frozen=True)
 class PinPlan:
-    """Anti-rotation pin (R31): rod diameter, the bearing load it carries (root torque / pin arm), and whether the
-    wing-box plate and the wing root doubler need pin boss doublers."""
+    """Anti-rotation pin (R31): rod diameter, the bearing load it carries (root torque / pin arm), whether the
+    wing-box plate and the wing root doubler need pin boss doublers, and the chord station of its line (K-40: the
+    kit steps it forward from PIN_CHORD_FRACTION until the root doubler's pin hole passes, `pin_station`)."""
 
     rod_m: float
     load_n: float
     plate_boss: bool
     root_boss: bool
+    chord_fraction: float = PIN_CHORD_FRACTION
 
 
 @dataclass(frozen=True)
@@ -317,11 +336,18 @@ def tail_surface_load_n(sizing: SizingOutput, area_m2: float, settings: Fabricat
     return flight_dynamic_pressure_pa(sizing, settings) * area_m2 * TAIL_CL_MAX
 
 
+def lightest_first(stock: Iterable[TubeStock]) -> list[TubeStock]:
+    """K-35: stock ranked by mass per length (section area), lightest first, ties to the smaller diameter. Pickers
+    take the first passing member in this order, so a heavier stock option that passes never changes the choice."""
+    return sorted(stock, key=lambda t: (t.area_m2, t.od_m))
+
+
 def smallest_passing(cases: tuple[LoadCase, ...], depth_m: float,
                      settings: FabricationSettings) -> Optional[TubeStock]:
-    """The smallest stock tube or rod (by OD, then lighter) no wider than `depth_m` that carries the load cases."""
+    """The lightest stock tube or rod (K-35; ties to the smaller OD) no wider than `depth_m` that carries the load
+    cases."""
     rods = tuple(TubeStock(od_m=r, id_m=0.0) for r in settings.rods_m)
-    stock = sorted((*settings.tubes, *rods), key=lambda t: (t.od_m, t.area_m2))
+    stock = lightest_first((*settings.tubes, *rods))
     return next((t for t in stock if t.od_m <= depth_m + FIT_EPS_M and _passes(t, cases, settings)), None)
 
 
@@ -422,12 +448,11 @@ def size_pin(torque_nm: float, arm_m: float, settings: FabricationSettings) -> P
 
 def pin_for_load(force: float, settings: FabricationSettings) -> PinPlan:
     """R31 bearing sigma_b = F / (d t) <= ply_bearing_allow_pa / FS in the wing-box plate and in the wing root
-    doubler. Ladder: the smallest stock rod from NOMINAL_PIN_ROD_M up that bears F plainly; else the smallest that
-    bears it with pin bosses doubling the thickness on whichever side needs one; else KitUnavailable."""
+    doubler. Ladder (K-42: from the smallest stock rod, whose small hole meets the sourced edge distance in a shallow
+    root doubler): the smallest stock rod that bears F plainly; else the smallest that bears it with pin bosses
+    doubling the thickness on whichever side needs one; else KitUnavailable."""
     t_plate, t_root = settings.sheet_for("plate").thickness_m, settings.sheet_for("doubler").thickness_m
-    rods = sorted(r for r in settings.rods_m if r >= NOMINAL_PIN_ROD_M - FIT_EPS_M)
-    if not rods:
-        raise KitUnavailable(f"anti-rotation pin: no rod of at least {NOMINAL_PIN_ROD_M * 1e3:.0f} mm in stock")
+    rods = sorted(settings.rods_m)  # never empty: the settings require at least one rod
     for rod in rods:
         if _bears(force, rod, t_plate, settings) and _bears(force, rod, t_root, settings):
             return PinPlan(rod_m=rod, load_n=force, plate_boss=False, root_boss=False)
@@ -436,7 +461,7 @@ def pin_for_load(force: float, settings: FabricationSettings) -> PinPlan:
         if _bears(force, rod, k * t_plate, settings) and _bears(force, rod, k * t_root, settings):
             return PinPlan(rod_m=rod, load_n=force, plate_boss=not _bears(force, rod, t_plate, settings),
                            root_boss=not _bears(force, rod, t_root, settings))
-    raise KitUnavailable(
+    raise PinOverload(
         f"anti-rotation pin: {force:.0f} N from the spar's root torque overloads even a {rods[-1] * 1e3:.0f} mm rod "
         f"with boss doublers"
     )
@@ -529,9 +554,10 @@ def check_insertion(insertion_m: float, root: TubeStock, settings: FabricationSe
     """The spar root must reach far enough into the socket (skin to centreline) to carry its moment."""
     needed = settings.min_insertion_diameters * root.od_m
     if insertion_m < needed - FIT_EPS_M:
+        shown, limit = limit_texts(insertion_m * 1e3, needed * 1e3, 0, 0)
         raise KitUnavailable(
-            f"spar insertion {insertion_m * 1e3:.0f} mm (fuselage skin to centreline) is shorter than the "
-            f"{needed * 1e3:.0f} mm needed for the {root.od_m * 1e3:.0f} mm spar tube"
+            f"spar insertion {shown} mm (fuselage skin to centreline) is shorter than the "
+            f"{limit} mm needed for the {root.od_m * 1e3:.0f} mm spar tube"
         )
 
 
@@ -566,6 +592,12 @@ def telescoping_members(root: TubeStock, joint_m: float, semi_span_m: float, dep
             current, start = smaller, y_step
     segments.append(SparSegment(current, start, semi_span_m))
     return tuple(segments)
+
+
+def root_torque_nm(mtow_kg: float, semi_span_m: float, joint_m: float, boom_y_m: Optional[float],
+                   torsion: Optional[SparTorsion], settings: FabricationSettings) -> float:
+    """R31: the spar's worst-case torque at the fuselage joint (`load_cases`), which the anti-rotation pin reacts."""
+    return max(t for _, t in load_cases(mtow_kg, semi_span_m, joint_m, boom_y_m, torsion, settings))
 
 
 def plan_spar(

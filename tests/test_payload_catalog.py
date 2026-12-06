@@ -29,6 +29,8 @@ from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.ui.examples import EXAMPLE_MISSIONS
 
 MM = 0.001
+EDIT_NOTE = ("booked at datasheet 0.854 kg / 9 W; edited values ignored "
+             "— choose Custom to size a different payload")
 
 # (name, sensor_type, mass_kg, power_w, length_mm, width_mm, height_mm) from the 2026-11-18 research.
 GIMBALS = [
@@ -48,7 +50,7 @@ GIMBALS = [
     ("SIYI ZT6", "eo_ir", 0.197, 6.5, 73.5, 75, 131.5),
     ("SIYI ZR10", "eo", 0.381, 4, 121, 101, 78),
     ("SIYI UniPod MT11", "eo_ir", 0.5335, 11.4, 141.5, 141.5, 169),
-    ("SIYI UniPod NV10", "eo", 0.628, 15, 141.5, 141.5, 183),
+    ("SIYI UniPod NV10", "eo", 0.498, 15, 141.5, 141.5, 183),
     ("SIYI ZR30", "eo", 0.668, 5, 132, 100, 180),
     ("SIYI ZT30", "eo_ir", 0.854, 9, 134.5, 140, 201),
 ]
@@ -183,8 +185,9 @@ def test_named_model_bom_line(catalog: Path) -> None:
     spec = payload_spec(ZT30)
     assert (part.name, part.mass_kg, part.power_w, part.vendor) == (ZT30, 0.854, 9.0, "SIYI")
     assert (part.length_m, part.width_m, part.height_m) == (spec.length_m, spec.width_m, spec.height_m)
+    # Decision 4 (kit-fix): a named model is booked at its datasheet mass and power, never the designer's edit.
     edited = payload_part(catalog, _payload_needs(mass=0.9, power=12.0))
-    assert (edited.name, edited.mass_kg, edited.power_w) == ("SIYI ZT30 (edited)", 0.9, 12.0)
+    assert (edited.name, edited.mass_kg, edited.power_w) == (ZT30, 0.854, 9.0)
 
 
 def test_custom_bom_line_matches_today(catalog: Path) -> None:
@@ -282,7 +285,7 @@ def test_bom_rows_show_payload_cost(catalog: Path) -> None:
 def test_report_rows_show_payload_model() -> None:
     from src.agent.report import requirement_rows
 
-    assert ("Payload", "SIYI ZT30 (edited)") in requirement_rows(_named(mass=0.9))
+    assert ("Payload", f"SIYI ZT30 ({EDIT_NOTE})") in requirement_rows(_named(mass=0.9))
     assert ("Payload", "SIYI ZT30") in requirement_rows(_named())
     assert ("Payload", "Custom payload") in requirement_rows(G1)
 
@@ -291,7 +294,7 @@ def test_payload_summary() -> None:
     from src.ui.presenters import payload_summary
 
     assert payload_summary(_named()) == "SIYI ZT30 (0.854 kg, 9 W)"
-    assert payload_summary(_named(mass=0.9)) == "SIYI ZT30 (edited) (0.9 kg, 9 W)"
+    assert payload_summary(_named(mass=0.9)) == f"SIYI ZT30 ({EDIT_NOTE}) (0.854 kg, 9 W)"  # booked, not edited
     assert payload_summary(G1) == "Custom payload (1 kg, 15 W)"
 
 
@@ -343,14 +346,15 @@ def test_describe_names_custom_payload() -> None:
     assert ("Payload", "Custom payload", ZT30) in to_model
 
 
-def test_payload_display_name_is_the_one_edited_rule() -> None:
-    from src.schemas.payload_catalog import EDITED_SUFFIX, payload_display_name
+def test_payload_display_name_is_the_catalogue_name() -> None:
+    from src.schemas.payload_catalog import booked_mass_power, payload_booking_note, payload_display_name
     from src.tools.database import matcher
 
-    assert payload_display_name(ZT30, 0.854, 9.0) == ZT30
-    assert payload_display_name(ZT30, 0.9, 9.0) == ZT30 + EDITED_SUFFIX
-    assert payload_display_name(ZT30, 0.854, 12.0) == ZT30 + EDITED_SUFFIX
-    assert payload_display_name(CUSTOM_PAYLOAD, 1.0, 5.0) == "Custom payload"
+    assert payload_display_name(ZT30) == ZT30 and payload_display_name(CUSTOM_PAYLOAD) == "Custom payload"
+    assert booked_mass_power(ZT30, 0.9, 12.0) == (0.854, 9.0)  # an edit is ignored: the datasheet is booked
+    assert booked_mass_power(CUSTOM_PAYLOAD, 1.0, 5.0) == (1.0, 5.0)  # Custom is booked as stated
+    assert payload_booking_note(ZT30, 0.854, 9.0) is None and payload_booking_note(CUSTOM_PAYLOAD, 1.0, 5.0) is None
+    assert payload_booking_note(ZT30, 0.9, 9.0) == EDIT_NOTE
     assert not hasattr(matcher, "EDITED_SUFFIX")  # the catalogue owns the payload naming rule
 
 

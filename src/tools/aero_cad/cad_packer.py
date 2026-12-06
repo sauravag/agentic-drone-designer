@@ -23,7 +23,7 @@ import logging
 import math
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Final, Optional, Sequence
+from typing import Final, Mapping, Optional, Sequence
 
 import build123d as bd
 import numpy as np
@@ -47,14 +47,15 @@ from src.tools.aero_cad.layout import AircraftLayout, PropellerStation
 from src.tools.aero_cad.mesh_export import export_viewer_model
 from src.tools.electrical import placement
 from src.tools.electrical.rc_loss_script import BUILD_SHEET_NOTES
-from src.tools.electrical.wiring import (WireRun, electrical_section, routed_wiring, wiring_mass_items,
-                                         write_connections_csv)
+from src.tools.electrical.wiring import (WIRING_ITEM_PREFIX, WireRun, electrical_section, routed_wiring,
+                                         wiring_mass_items, write_connections_csv)
 from src.schemas.electrical_files import CONNECTIONS_FILE, ELECTRICAL_SUBDIR
 from src.tools.aero_cad.structure import COMPOSITE_DENSITY_KG_M3, WingStructure, build_wing_structure
-from src.tools.fabrication.build_kit import MAX_DOD_GROUP, build_kit
+from src.tools.fabrication.build_kit import build_kit, kit_eligible
 from src.tools.fabrication.kit import Kit, KitPart, KitUnavailable, TubePart, with_clearance_notes
 from src.tools.fabrication.kit_export import KitFiles, KitSolids, export_kit, kit_solid_sets, remove_kit_files
-from src.tools.fabrication.kit_mass import kit_mass_items, residual_gear_item
+from src.tools.as_built.ledger import ledger_from_entries
+from src.tools.fabrication.kit_mass import GEAR_NAME, KitMassEntry, kit_mass_entries, residual_gear_item
 from src.tools.fabrication.kit_pod import STRUCTURE_CLEARANCE_M, fits_kit, seat_low
 from src.tools.sizing import layouts
 from src.tools.sizing.layouts import StaticMarginBand
@@ -109,6 +110,7 @@ class PackingResult:
     settings: FabricationSettings = DEFAULT_FABRICATION  # what the kit was built with (its export uses them too)
     wiring: tuple[WireRun, ...] = ()  # the routed runs booked in `mass_items` (none: the estimate stays booked)
     pod_m: Optional[tuple[float, float]] = None  # the packed layout's pod (diameter, length): what is built
+    as_built_ledger: Optional[Mapping[str, float]] = None  # `mass_items` under sizing's keys (None: shell model)
 
     @property
     def interference_count(self) -> int:
@@ -300,6 +302,7 @@ class _Airframe:
     structure: Optional[WingStructure] = None
     shell_areal_density_kg_m2: float = 0.0
     kit_items: tuple[mp.MassItem, ...] = ()  # the kit's own items (in `items`, without the residual gear)
+    kit_entries: tuple[KitMassEntry, ...] = ()  # `kit_items` with what each was cut from (the ledger maps them)
 
 
 def _shell_airframe(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, oml: bd.Shape,
@@ -344,9 +347,10 @@ def _kit_airframe(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airfoil
                   placed: Sequence[PlacedComponent], settings: FabricationSettings, gear: GearGeometry) -> _Airframe:
     """Raises KitUnavailable when the kit cannot be built around `placed`."""
     kit: Kit = build_kit(sizing, layout, airfoil, placed, settings)
-    kit_items = tuple(kit_mass_items(kit, settings))
+    entries = tuple(kit_mass_entries(kit, settings))
+    kit_items = tuple(e.item for e in entries)
     return _Airframe((*kit_items, *_gear_items(sizing, layout, gear)), _structure_boxes(kit, settings),
-                     kit=kit, kit_items=kit_items)
+                     kit=kit, kit_items=kit_items, kit_entries=entries)
 
 
 def _airframe(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, oml: bd.Shape,
@@ -358,7 +362,7 @@ def _airframe(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
         return _kit_airframe(sizing, layout, airfoil, placed, settings, gear)
     except KitUnavailable as exc:
         warning = f"{NO_KIT_PREFIX}{exc}"
-        expected: bool = sizing.dod_group > MAX_DOD_GROUP
+        expected: bool = not kit_eligible(sizing)
         logger.log(logging.INFO if expected else logging.WARNING, "%s - using the shell mass model", warning)
     except Exception as exc:  # noqa: BLE001 - geometry-kernel errors must not fail the run either
         warning = f"{NO_KIT_PREFIX}unexpected error building the kit ({type(exc).__name__}: {exc})"
@@ -531,6 +535,22 @@ def _with_routed_wiring(extra: Sequence[mp.MassItem], runs: Sequence[WireRun]) -
     return (*(i for i in extra if i.name != placement.WIRING_ITEM), *wiring_mass_items(runs))
 
 
+def _is_wiring(item: mp.MassItem) -> bool:
+    """Sizing's wiring estimate booked at the bay, or a routed run."""
+    return item.name == placement.WIRING_ITEM or item.name.startswith(WIRING_ITEM_PREFIX)
+
+
+def _as_built_ledger(final: _Airframe, mass_items: Sequence[mp.MassItem]) -> Optional[dict[str, float]]:
+    """The final mass items under sizing's breakdown keys (`ledger_from_entries`, plan Task 15): the kit's entries,
+    the residual gear and the wiring booked (the routed runs, or sizing's estimate when nothing is routed). None for
+    the shell model: it has no kit items to map."""
+    if final.kit is None:
+        return None
+    gear = math.fsum(i.mass_kg for i in mass_items if i.name == GEAR_NAME)
+    wiring = math.fsum(i.mass_kg for i in mass_items if _is_wiring(i))
+    return ledger_from_entries(final.kit_entries, gear, wiring)
+
+
 def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutput, layout: AircraftLayout,
                 oml_step: Path, settings: FabricationSettings = DEFAULT_FABRICATION) -> PackingResult:
     """Place every part, slide battery + avionics bay for static margin, build the mass properties.
@@ -566,6 +586,7 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
         propeller=layout.propeller, gear=gear, clearance=clearance,
         kit=_noted_kit(final.kit, clearance), kit_warning=final.kit_warning, mass_items=mass_items, settings=settings,
         kit_items=final.kit_items, wiring=runs, pod_m=(layout.fuselage_diameter_m, layout.fuselage_length_m),
+        as_built_ledger=_as_built_ledger(final, mass_items),
     )
     if not result.is_balanced:
         logger.warning("packing unbalanced: SM %.3f (band %.2f-%.2f), %d collisions, %d skin interferences",
@@ -660,6 +681,8 @@ def export_artifacts(result: PackingResult, oml_vsp3: Path, oml_step: Path, out_
         routed_regulator_kg=sum(r.device_kg for r in result.wiring) if result.wiring else None,
         fuselage_diameter_m=result.pod_m[0] if result.pod_m else None,
         fuselage_length_m=result.pod_m[1] if result.pod_m else None,
+        as_built_ledger=None if result.as_built_ledger is None else dict(result.as_built_ledger),
+        built_pod_m=result.pod_m,
     )
 
 

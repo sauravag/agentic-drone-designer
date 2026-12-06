@@ -9,12 +9,13 @@ import pytest
 
 from src import pipeline
 from src.tools.database.seed_data import CATALOG_TABLES
-from tests.golden import (GOLDEN_DIR, NEW_SIZING_KEYS, SNAPSHOT_DIGITS, canonical, golden_digest,
+from tests.golden import (GOLDEN_DIR, SNAPSHOT_DIGITS, canonical, golden_digest,
                           stored_snapshot, strip_display_only)
 from tests.reference_designs import G1_ELECTRIC_FW
 
-# sha256 over every file under tests/data/golden/propulsion_matching and tests/data/kit_designs at master b401505.
-FIXED_WING_GOLDEN_DIGEST: Final[str] = "d4531f4a521b90ac32c61c6d5c5a8bf7969848556a1adc4ffde376ab24e74db9"
+# sha256 over every file under tests/data/golden/propulsion_matching and tests/data/kit_designs at the kit-fix merge
+# (feat/kit-fix 2141f60: those goldens moved there with reasons recorded in its re-baseline notes; FPV moved none).
+FIXED_WING_GOLDEN_DIGEST: Final[str] = "89b078d3068b7b1d6f5769a48fa0539683461cf43cde2eca15b9e90b7fd8c009"
 PRE_FPV_TABLES: Final[frozenset[str]] = frozenset({
     "cruise_motors", "vtol_motors", "ice_generators", "cells", "propellers", "escs", "payloads",
     "gps_units", "airspeed_sensors", "power_modules", "rc_receivers", "telemetry_links"})
@@ -73,7 +74,7 @@ def test_fixed_wing_run_outputs_match_the_goldens(tmp_path: Path, monkeypatch: p
     out = run.out_dir
     # Assert: the same files, the stored sizing golden and the saved G1 design's parts list
     assert run.run_id == FIXED_RUN_ID and {p.name for p in out.iterdir()} == FIXED_WING_RUN_FILES
-    sizing = {k: v for k, v in json.loads((out / "sizing.json").read_text()).items() if k not in NEW_SIZING_KEYS}
+    sizing = json.loads((out / "sizing.json").read_text())  # kit-fix dropped the NEW_SIZING_KEYS exclusion
     assert canonical(strip_display_only(sizing), digits=SNAPSHOT_DIGITS) == stored_snapshot(
         (GOLDEN_DIR / "g1" / "sizing.json").read_text())
     assert _bom_text(json.loads((out / "bom.json").read_text())) == _bom_text(json.loads(SAVED_G1_BOM.read_text()))

@@ -1,13 +1,19 @@
-"""Golden snapshots of the reference designs' outputs. Re-baselined deliberately three times: airframe-layout phase 2
+"""Golden snapshots of the reference designs' outputs. Re-baselined deliberately five times: airframe-layout phase 2
 (2026-11-23: explicit tail/lift boom tubes, boom drag and a stopped-rotor term) and propulsion matching phase 1
 (2026-11-25: matched propeller + motor, ESCs, cell-built packs; docs/superpowers/plans/
 2026-11-24-propulsion-rebaseline-notes.md), then again for electrical/avionics phase 2 (2026-12-02: named avionics,
-wiring, individually placed parts; docs/superpowers/plans/2026-12-01-electrical-rebaseline-notes.md).
+wiring, individually placed parts; docs/superpowers/plans/2026-12-01-electrical-rebaseline-notes.md), and
+for kit-fix Step 1 (2026-12-03: the re-picked rounded pack and datasheet payloads booked in sizing;
+docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md), and the kit snapshots for kit-fix Step 2 (Task 12,
+2026-12-05: pin and bolt stations, crutch rail trimming, plain-rib sliver cleanup; same notes, section "Step 2"), then
+the sizing snapshots for kit-fix Step 3 (Task 17, 2026-12-06: sized through the kit/mass closure, every key compared;
+same notes, section "Step 3").
 
 `snapshot(case)` returns one canonical text per output key; `tests/test_layout_golden.py` compares each with the file
 stored under `tests/data/golden/propulsion_matching/<case>/<key>.json`. A changed snapshot means the code is wrong.
-A reference design whose laser-cut kit is refused stores the readable reason as its `kit` snapshot; `g1_kit` (a
-lighter G1 that still builds a tractor kit) keeps the kit geometry itself under the gate.
+A reference design whose laser-cut kit is refused stores the readable reason as its `kit` snapshot. Since the kit-fix
+Task 12 re-baseline (2026-12-05) the g1 reference keeps the tractor kit geometry under the gate, and `g1_kit` (a
+lighter G1) stores its refusal.
 """
 
 import dataclasses
@@ -20,8 +26,11 @@ from typing import Any, Final, Optional
 
 from pydantic import BaseModel
 
+from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
+from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.aero_cad import components
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
+from src.tools.as_built.closure import size_as_built
 from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import seed_database
 from src.tools.flight_control.flight_model import build_flight_model
@@ -37,10 +46,10 @@ FIXED_WING_GOLDEN_ROOTS: Final[tuple[Path, ...]] = (GOLDEN_DIR, KIT_DESIGN_DIR)
 SIG_DIGITS: Final[int] = 12  # `canonical` default
 SNAPSHOT_DIGITS: Final[int] = 9  # snapshots: the last digits of a float differ between macOS and Linux libm/BLAS
 KIT_DECIMALS: Final[int] = 6  # micron: the CAD kernel differs from the 12th digit between macOS and Linux
-# SizingOutput keys added after the stored snapshots were taken (left out of the comparison until the next deliberate
-# re-baseline). The EPP wing fields (2026-11-26) are left out: every golden design is built-up and hand-free.
-NEW_SIZING_KEYS: Final[frozenset[str]] = frozenset({
-    "wing_material", "hand_launch_throw_speed_ms", "epp_panel_density_kg_m3", "epp_block_density_kg_m3"})
+# Kit-fix Step 3 (Task 17): every SizingOutput key is compared. The EPP wing fields (2026-11-26) and the as-built
+# fields (Task 13, kit-fix spec 5.2) joined the snapshots at this re-baseline; there is no exclusion list any more.
+# Step 1 re-baseline (kit-fix spec §5.1): payload_name and the booked pack (battery_pack_name, battery_cell_name,
+# battery_series, battery_parallel, pack_passes, sizing_notes) joined the comparison at the kit-fix Task 4 re-baseline.
 # Price text is display only (catalogue `reference_price_usd` is filled from data/prices): never part of a snapshot.
 DISPLAY_ONLY_KEYS: Final[frozenset[str]] = frozenset({"reference_price_usd"})
 SIZING_CASES: Final[tuple[str, ...]] = ("g1", "g2", "g3")
@@ -134,12 +143,25 @@ def stored_snapshot(text: str) -> str:
     return json.dumps(strip_display_only(json.loads(text)), sort_keys=True, indent=1)
 
 
+@functools.lru_cache(maxsize=1)
+def _catalog() -> tuple[tempfile.TemporaryDirectory, Path]:
+    """One seeded catalogue for the snapshots (a stable path, so the closure's cache serves every key of a case). The
+    folder is held here and removed at interpreter exit by its finalizer (review M4: no leaked temp folder)."""
+    folder = tempfile.TemporaryDirectory(prefix="golden-catalog-")
+    return folder, seed_database(Path(folder.name) / "cots_catalog.db")
+
+
+def _catalog_db() -> Path:
+    return _catalog()[1]
+
+
 def _sizing(case: str) -> Any:
-    return size_aircraft(CASES[case])
+    """The pipeline's sizing since kit-fix Task 14: the kit/mass closure at the default wing station (Step 3)."""
+    return size_as_built(CASES[case], None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, _catalog_db()).sizing
 
 
 def _sizing_text(case: str) -> str:
-    dump = _sizing(case).model_dump(mode="json", exclude=NEW_SIZING_KEYS)
+    dump = _sizing(case).model_dump(mode="json")
     return canonical(strip_display_only(dump), digits=SNAPSHOT_DIGITS)
 
 
@@ -166,9 +188,8 @@ def _jsbsim_text(case: str) -> str:
 def _kit_text(case: str) -> str:
     from src.tools.fabrication.build_kit import build_kit
     from src.tools.fabrication.tubes import KitUnavailable
-    from src.schemas.fabrication import DEFAULT_FABRICATION
     from tests.cad_helpers import _fitted_layout
-    from tests.test_fabrication_fuselage import _real_components
+    from tests.cad_helpers import real_components
     from src.tools.aero_cad.airfoil_geometry import load_airfoil
 
     req = {**CASES, **KIT_VARIANTS}[case]
@@ -176,7 +197,7 @@ def _kit_text(case: str) -> str:
     with tempfile.TemporaryDirectory() as tmp:
         bom = select_bom(seed_database(Path(tmp) / "cots_catalog.db"), component_needs(sizing, req))
     layout = _fitted_layout(sizing, bom)
-    placed = (*_real_components({case: (sizing, bom)}, case, layout), *components.vtol_motors(bom, layout))
+    placed = (*real_components({case: (sizing, bom)}, case, layout), *components.vtol_motors(bom, layout))
     try:
         kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, DEFAULT_FABRICATION)
     except KitUnavailable as exc:  # the design builds no kit: the readable reason is the snapshot

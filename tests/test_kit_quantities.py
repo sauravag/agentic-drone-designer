@@ -1,5 +1,6 @@
 """Task 6: the kit's purchase quantities (`kit/quantities.json`) from the saved g1 kit and its nesting."""
 
+import dataclasses
 import json
 import math
 
@@ -44,8 +45,9 @@ def test_g1_areas_strips_and_overwrap(kit):
 
 
 def test_equal_thickness_balsa_areas_are_one_stock(kit):
-    settings = S.model_copy(update={"dbox_sheet_thickness_m": S.fuselage_cover_thickness_m})
-    q = kit_quantities(kit, settings, nest(kit.parts, settings))
+    # the kit's D-box sheet is the ladder thickness its spar was stiffened with, not a setting
+    boxed = dataclasses.replace(kit, spar=dataclasses.replace(kit.spar, dbox_thickness_m=S.fuselage_cover_thickness_m))
+    q = kit_quantities(boxed, S, nest(kit.parts, S))
     (merged,) = q.balsa_sheets
     assert merged.area_m2 == pytest.approx(kit.fuselage_cover_area_m2 + kit.dbox_area_m2)
 
@@ -62,7 +64,9 @@ def test_g1_kit_lines_with_the_default_price_list(kit):
     # Task 11 (ruling C-21) priced the rod 3 mm, tube 40x36 and the LE/TE strips: the host g1 kit has no gap left
     assert [ln.label for ln in lines.values() if not ln.is_priced] == []
     assert all(ln.group == "airframe" and ln.cost_basis in (None, "kit") for ln in lines.values())
-    assert lines["Carbon rod 4 mm"].cost_low_usd == pytest.approx(0.3566165211790001 * 4.31)
+    # Task 7: g1's anti-rotation pins moved to the 3 mm rod (K-42), so the 4 mm rod line shrank to its other uses
+    assert lines["Carbon rod 4 mm"].cost_low_usd == pytest.approx(0.264260272245577 * 4.31)
+    assert lines["Carbon rod 3 mm"].is_priced
     assert lines["Glue allowance"].cost_low_usd == pytest.approx(27.78)
 
 

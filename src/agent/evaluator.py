@@ -7,6 +7,9 @@ recorded (`reserve_floor_applied`), never silently clamped (spec 7.3).
 
 Facts handed to an LLM carry solver masses rounded to `FACT_DECIMALS`, the precision the UI shows, so the
 numbers the LLM may cite are the numbers the designer sees.
+
+Ruling K-73 (final review I4): `evaluate` sizes on the model estimate by default (seconds, not a 14-54 s kit closure);
+a caller that needs the kit closure passes the run's fabrication settings, so its kit is the run's kit.
 """
 
 from dataclasses import dataclass
@@ -18,13 +21,17 @@ from src.pipeline import DESIGN_ERRORS
 from src.schemas.assumptions import SERIES_HYBRID, DesignAssumptions
 from src.schemas.changes import ChangeSet
 from src.schemas.components import SelectedBOM
+from src.schemas.fabrication import FabricationSettings
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import SizingOutput
+from src.tools.as_built.closure import ClosedDesign, size_as_built
 from src.tools.database.matcher import select_bom
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from src.units import PERCENT
 
 FACT_DECIMALS: Final[int] = 2  # solver masses (kg) in LLM facts and on screen
-PERCENT: Final[float] = 100.0
+# K-73: how a result without the run's kit settings was checked (the design chat says so with its what-ifs)
+MODEL_ESTIMATE_CHECK_NOTE: Final[str] = "checked on the model estimate: sizing + catalog, without the kit closure"
 FLOOR_NOTE: Final[str] = "sized with the {floor} % reserve floor (requested {requested} %)"
 
 
@@ -91,19 +98,53 @@ def _failure(reason: str) -> Evaluation:
     return Evaluation(False, None, None, None, None, None, reason)
 
 
+def _model_estimate(req: OperationalRequirements, knobs: Mapping[str, float], assumptions: DesignAssumptions,
+                    db_path: Path) -> tuple[SizingOutput, SelectedBOM]:
+    """The plain sizing (structure: model estimate) and its BOM, without the kit closure."""
+    sizing = size_aircraft(req, dict(knobs), assumptions)
+    return sizing, select_bom(db_path, component_needs(sizing, req), assumptions)
+
+
+def _sized(req: OperationalRequirements, knobs: Mapping[str, float], assumptions: DesignAssumptions, db_path: Path,
+           settings: Optional[FabricationSettings]) -> tuple[SizingOutput, SelectedBOM]:
+    if settings is None:
+        return _model_estimate(req, knobs, assumptions, db_path)
+    closed: ClosedDesign = size_as_built(req, knobs, assumptions, settings, db_path)
+    return closed.sizing, closed.bom
+
+
 def evaluate(req: OperationalRequirements, assumptions: DesignAssumptions, knobs: Mapping[str, float],
-             db_path: Path) -> Evaluation:
-    """Size and match `req`; `closes` only if every sizing gate passes. Never raises for design errors."""
+             db_path: Path, settings: Optional[FabricationSettings] = None) -> Evaluation:
+    """Size and match `req`; `closes` only if every sizing gate passes. Never raises for design errors. The plain
+    sizing (model estimate, K-73) unless `settings` is given: then closed on the as-built kit built with those
+    settings (kit-fix 5.2, cached), which a caller passes as its run's."""
     floored = assumptions.with_reserve_floor(RESERVE_MIN)
     try:
-        sizing: SizingOutput = size_aircraft(req, dict(knobs), floored)
-        bom: SelectedBOM = select_bom(db_path, component_needs(sizing, req), floored)
+        sizing, bom = _sized(req, knobs, floored, db_path, settings)
     except DESIGN_ERRORS as exc:
         return _failure(str(exc))
-    failed = [gate.detail for gate in evaluate_sizing_gates(req, sizing, bom) if not gate.passed]
     requested = assumptions.reserve_for(sizing.propulsion_type)
+    return _judged(req, sizing, bom, requested if requested < RESERVE_MIN else None)
+
+
+def _judged(req: OperationalRequirements, sizing: SizingOutput, bom: SelectedBOM,
+            reserve_floor_applied: Optional[float]) -> Evaluation:
+    """The sizing gates' verdict on a sized design."""
+    failed = [gate.detail for gate in evaluate_sizing_gates(req, sizing, bom) if not gate.passed]
     return Evaluation(
         closes=not failed, mtow_kg=sizing.mtow_kg, dod_group=sizing.dod_group, propulsion=sizing.propulsion_type,
         battery_mass_kg=sizing.battery_mass_kg, fuel_mass_kg=sizing.fuel_mass_kg, reason="; ".join(failed),
-        reserve_floor_applied=requested if requested < RESERVE_MIN else None,
+        reserve_floor_applied=reserve_floor_applied,
     )
+
+
+def evaluate_as_run(req: OperationalRequirements, assumptions: DesignAssumptions, knobs: Mapping[str, float],
+                    settings: FabricationSettings, db_path: Path) -> Evaluation:
+    """`req` closed on its kit on a run's own basis: its reserves as given (no floor), its critic knobs and its kit
+    settings, the basis of that run's closed MTOW (Task 14 re-review: a kit-closed saving shares one reference).
+    Never raises for design errors."""
+    try:
+        closed: ClosedDesign = size_as_built(req, knobs, assumptions, settings, db_path)
+    except DESIGN_ERRORS as exc:
+        return _failure(str(exc))
+    return _judged(req, closed.sizing, closed.bom, None)

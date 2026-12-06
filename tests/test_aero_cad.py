@@ -5,7 +5,6 @@ Pure-Python / Build123d tests run anywhere. The end-to-end OpenVSP tests need th
 """
 
 import math
-import re
 from types import SimpleNamespace
 from pathlib import Path
 from typing import Optional
@@ -43,6 +42,16 @@ def test_airfoil_thickness_and_camber() -> None:
     naca = load_airfoil("naca4415")
     assert naca.thickness_ratio == pytest.approx(0.15, abs=0.005)
     assert camber_at(naca, 0.4) == pytest.approx(0.04, abs=0.005)
+
+
+def test_camber_is_memoised_per_airfoil_and_station() -> None:
+    """K-46 (kit-fix Task 7): the mean line is looked up tens of thousands of times at a handful of stations per kit;
+    each lookup used to rebuild the AeroSandbox airfoil. The answer is unchanged, the second ask is a cache hit."""
+    naca = load_airfoil("naca4415")
+    camber_at.cache_clear()
+    first = camber_at(naca, 0.37)
+    assert camber_at(naca, 0.37) == first == pytest.approx(float(naca.to_asb().local_camber(0.37)), abs=1e-15)
+    assert camber_at.cache_info().hits == 1
 
 
 def test_selig_dat_round_trip(tmp_path: Path) -> None:
@@ -263,18 +272,42 @@ def _synthetic_analyser(tmp_path: Path, np_offset_mac: float = 0.25):
     return analyse
 
 
+# Kit-fix ruling K-17 (Task 4 fix round 1): g3 now places its 20 kg booked payload, not the 28 kg catalogue class, at
+# the chin; the lighter nose leaves its synthetic search at a packing jump (SM 0.030 at wing station 0.425, 0.352 at
+# 0.431; with the class payload it balanced at 0.425, SM 0.095). Recorded, not forced (ledger: G3 is experimental).
+SYNTHETIC_UNBALANCED_CASES: frozenset[str] = frozenset({"g3"})
+G3_JUMP_STATIONS: tuple[float, float] = (0.40, 0.45)  # the search ends between these evaluated stations
+
+
+# Task 7 (K-40..K-42): the packer's warnings wrap the kit's own refusals (tests/test_fabrication_kit.py).
+# Fix round 2 (K-45): the wing bolt is searched with the pin; no pair passes in g2's or the g2 V-tail's root doubler.
+# Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
+G2_BALANCED_REFUSAL = "No laser kit: " + (
+    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5 at 27.5 to 50 % searched), passes; pin: no station from "
+    "70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.50 (anti-rotation pin hole edge distance 9.8 mm < "
+    "16.3 mm (e/d 1.50 < 2.5, ANC-18 2.9050))")
+# Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
+G2_VTAIL_PACK_REFUSAL = "No laser kit: " + (
+    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5 at 27.5 to 50 % searched), passes; pin: no station from "
+    "70 % to 20 % chord passes, the best, 65 % chord, gives e/d 1.37 (anti-rotation pin hole edge distance 11.7 mm < "
+    "21.2 mm (e/d 1.37 < 2.5, ANC-18 2.9050))")
+
+
 @pytest.mark.parametrize("case", ["g1", "g2", "g3"])
 def test_balancing_hits_static_margin_without_collisions(case: str, kit_designs: dict, tmp_path: Path) -> None:
     sizing, bom = kit_designs[case]
     design = build.balance_design(sizing, bom, _synthetic_analyser(tmp_path))
     result = design.packing
-    assert TAILED_BAND.minimum <= result.static_margin <= TAILED_BAND.maximum
+    in_band = TAILED_BAND.minimum <= result.static_margin <= TAILED_BAND.maximum
+    assert in_band != (case in SYNTHETIC_UNBALANCED_CASES), result.static_margin
     assert result.collision_count == 0
     names = {c.name for c in result.components}
     assert {"payload", "battery", "cruise_motor"} <= names
     named = {"flight_controller", "power_module", "rc_receiver", "telemetry", "gps"}  # Task 4: the tray, itemised
     assert ("avionics_tray" in names) if bom.gps is None else (named <= names and "avionics_tray" not in names)
-    assert (result.kit is not None) == (case in ("g1", "g2")), result.kit_warning  # R23: no shell fallback
+    assert (result.kit is not None) == (case == "g1"), result.kit_warning  # R23: no shell fallback
+    if case == "g2":  # Task 7: g2's kit refuses at its root doubler (no anti-rotation pin station passes)
+        assert result.kit_warning == G2_BALANCED_REFUSAL
     assert ("fuel_tank" in names) == (sizing.propulsion_type == "series_hybrid")
 
 
@@ -391,7 +424,10 @@ def test_open_oml_surface_is_rejected(designs: dict, tmp_path: Path) -> None:
 def test_search_does_not_extrapolate_across_a_packing_jump(designs: dict, tmp_path: Path) -> None:
     sizing, bom = designs["g3"]  # battery flips fore/aft of the tank as the wing moves
     design = build.balance_design(sizing, bom, _synthetic_analyser(tmp_path))
-    assert design.packing.is_balanced
+    # K-17 (see SYNTHETIC_UNBALANCED_CASES): the jump now straddles the band; the search brackets it instead of
+    # extrapolating past it, stays within its budget and reports the design unbalanced
+    assert not design.packing.is_balanced
+    assert G3_JUMP_STATIONS[0] < design.layout.wing_station < G3_JUMP_STATIONS[1]
     assert design.total_iterations <= build.MAX_BALANCE_ITERATIONS
 
 def test_fuel_tank_centroid_sits_on_neutral_point(designs: dict, tmp_path: Path) -> None:
@@ -470,7 +506,12 @@ def _box(c: components.PlacedComponent) -> tuple[np.ndarray, np.ndarray]:
     return np.asarray(c.center_m) - half, np.asarray(c.center_m) + half
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+# Task 7: saved g2's kit refuses at WR-01 (tests/test_fabrication_kit.py pins the reason); saved g1_hand is the second
+# packed kit.
+PACKED_KIT_CASES: list[str] = ["g1", "g1_hand"]
+
+
+@pytest.mark.parametrize("case", ["g1"])  # Task 7: g2's kit refuses; g1_hand, hand-launched, carries no landing gear
 def test_kit_replaces_the_shell_mass(case: str, packed) -> None:
     r = packed(case)
     assert r.kit is not None and r.kit_warning is None
@@ -479,11 +520,12 @@ def test_kit_replaces_the_shell_mass(case: str, packed) -> None:
     assert "oml_shell" not in names and GEAR_NAME in names and GLUE_NAME in names
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+@pytest.mark.parametrize("case", PACKED_KIT_CASES)
 def test_as_built_mass_is_kit_plus_gear_plus_components(case: str, kit_designs: dict, packed) -> None:
     r = packed(case)
     sizing, bom = kit_designs[case]
-    gear = residual_gear_item(sizing, _fitted_layout(sizing, bom), sizing_output_gear(sizing)).mass_kg
+    item = residual_gear_item(sizing, _fitted_layout(sizing, bom), sizing_output_gear(sizing))
+    gear = 0.0 if item is None else item.mass_kg  # Task 7: g1_hand (hand-launched) carries no landing gear
     expected = kit_mass_kg(r.kit, DEFAULT_FABRICATION) + gear + sum(c.mass_kg for c in r.components)
     assert r.mass.mass_kg == pytest.approx(expected, rel=1e-9)
     assert r.mass.mass_kg == pytest.approx(sum(i.mass_kg for i in r.mass_items), rel=1e-12)
@@ -491,7 +533,7 @@ def test_as_built_mass_is_kit_plus_gear_plus_components(case: str, kit_designs: 
     assert r.static_margin == pytest.approx((_synthetic_aero(lay).x_np_m - r.mass.cg_m[0]) / lay.wing.mac_m)
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+@pytest.mark.parametrize("case", PACKED_KIT_CASES)
 def test_kit_designs_pack_with_the_kit_and_a_positive_margin(case: str, packed) -> None:
     """R23 acceptance: widened pod, sliders seated low, kit rebuilt around them, SM > 0."""
     r = packed(case)
@@ -509,7 +551,7 @@ def test_group_3_falls_back_with_a_warning(packed) -> None:
     assert "oml_shell" in names and GLUE_NAME not in names and GEAR_NAME not in names
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+@pytest.mark.parametrize("case", PACKED_KIT_CASES)
 def test_battery_never_overlaps_the_socket(case: str, packed) -> None:
     """The sliders clear the socket tubes in 3D (they may pass beneath, never through)."""
     r = packed(case)
@@ -525,7 +567,7 @@ def test_battery_never_overlaps_the_socket(case: str, packed) -> None:
             assert cad_packer.overlap_volume_m3(c.solid(), tube_solid(tube)) < SOLID_TOL_M3
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+@pytest.mark.parametrize("case", PACKED_KIT_CASES)
 def test_formers_have_openings_for_the_placed_battery(case: str, packed) -> None:
     """The rebuilt kit cuts openings (or crutch notches) for the sliders: no part solid touches them."""
     r = packed(case)
@@ -650,8 +692,10 @@ def test_e2e_vspaero_derivatives_are_physical(built, request: pytest.FixtureRequ
 
 
 # The experimental G3 balances only next to a packing jump on the real OML since the electrical re-baseline
-# (2026-12-02; ledger: "record; do not force"): its SM lands outside the band (this fixture's balance search: 0.035;
-# the pipeline's critic iterations: 0.045 / 0.147), the run reports it and the critic's static-margin gate fails.
+# (2026-12-02; ledger: "record; do not force"). This describes the `built` fixture's single balance search at the
+# default settings (real OML, no critic iterations): its SM lands outside the band (0.035 then), the run reports it
+# and the critic's static-margin gate fails. The full pipeline differs: after its critic iteration (tail volume and
+# reserve changed) g3 balances (SM 0.136, kit-fix Step 1 runs) and stops at the L/D gate instead.
 # docs/superpowers/plans/2026-12-01-electrical-rebaseline-notes.md
 UNBALANCED_CASES: frozenset[str] = frozenset({"g3"})
 
@@ -1071,15 +1115,14 @@ def test_vtail_pusher_kit_builds_across_the_balance_scan(vtail_g1, station: floa
     assert BOOM_MOTOR_WIRING_NOTE in result.kit.notes and FOLDING_PROP_NOTE not in result.kit.notes
 
 
-def test_g2_vtail_pusher_falls_back_with_the_readable_wing_reason(vtail_g2, tmp_path: Path) -> None:
-    """Default stock: the heavier G2 V-tail's wing root torque overloads the R31 anti-rotation pin, so the run packs
-    the shell model and says why (a stock choice for the user, not a tail failure)."""
+def test_g2_vtail_pusher_packs_no_kit_and_says_why(vtail_g2, tmp_path: Path) -> None:
+    """Task 7 (M5; was "packs its kit with the default stock", on a 6 mm pin at e/d 1.04 / 1.69): the heavier G2
+    V-tail's root torque, carried as a couple with the wing bolt (K-41), overloads every stock rod at every pin station,
+    so the run falls back to the shell model naming the root doubler."""
     sizing, bom = vtail_g2
     lay = _pusher_layout(sizing, bom, 0.35)
     result = cad_packer.pack_layout(sizing, bom, _synthetic_aero(lay), lay, _synthetic_oml(lay, tmp_path / "oml.step"))
-    assert result.kit is None
-    assert re.search(r"^No laser kit: anti-rotation pin: \d+ N from the spar's root torque overloads even a \d+ mm rod",
-                     result.kit_warning), result.kit_warning
+    assert result.kit is None and result.kit_warning == G2_VTAIL_PACK_REFUSAL
 
 
 KIT_BUILDING_VTAIL_STATION: float = 0.30  # the station the host V-tail balance settles at

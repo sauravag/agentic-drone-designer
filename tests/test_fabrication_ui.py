@@ -12,7 +12,7 @@ from src.ui import agent_service, fabrication_panel, presenters
 from tests.reference_designs import G1_ELECTRIC_FW
 
 APP_PATH = Path(__file__).resolve().parents[1] / "src" / "ui" / "app.py"
-NON_SCALAR_FIELDS = ("sheets", "tubes", "rods_m")
+NON_SCALAR_FIELDS = ("sheets", "tubes", "rods_m", "dbox_sheet_thickness_m")
 CUSTOM_BED_MM = 800.0
 
 
@@ -47,14 +47,15 @@ def _converged(run_id: str, fabrication: FabricationSettings, **extra: Any) -> A
 
 def _rebuild(values: Optional[dict[str, float]] = None, sheets: Optional[list[dict[str, Any]]] = None,
              tubes: Optional[list[dict[str, Any]]] = None,
-             rods: Optional[str] = None) -> tuple[Optional[FabricationSettings], list[str]]:
+             rods: Optional[str] = None, dbox: Optional[str] = None) -> tuple[Optional[FabricationSettings], list[str]]:
     """build_settings from the default panel values, with any part replaced."""
     d = DEFAULT_FABRICATION
     return fabrication_panel.build_settings(
         {**fabrication_panel.display_values(d), **(values or {})},
         fabrication_panel.sheet_rows(d) if sheets is None else sheets,
         fabrication_panel.tube_rows(d) if tubes is None else tubes,
-        fabrication_panel.rods_text(d) if rods is None else rods)
+        fabrication_panel.rods_text(d) if rods is None else rods,
+        fabrication_panel.dbox_text(d) if dbox is None else dbox)
 
 
 # ---------------------------------------------------------------- panel ---
@@ -289,6 +290,18 @@ def test_cad_rows_list_the_kit_next_to_the_as_built_mass(tmp_path: Path) -> None
     labels = [label for label, _ in presenters.cad_rows(_cad(kit, kit_mass_kg=0.5), DEFAULT_FABRICATION)]
     assert labels[labels.index("As-built mass") + 1] == "Laser kit"
     assert "Laser kit" not in [label for label, _ in presenters.cad_rows(_cad(None))]
+
+
+def test_cad_rows_say_which_kit_load_cases_are_not_checked(tmp_path: Path) -> None:
+    """Ruling K-54: the report's kit lines say cruise torsion, tail gust and landing loads were not checked."""
+    # Arrange
+    kit = _kit(tmp_path, {"birch-ply-3-mm": 1})
+    # Act
+    rows = dict(presenters.cad_rows(_cad(kit, kit_mass_kg=0.5), DEFAULT_FABRICATION))
+    # Assert: the row a built kit's report shows names every unchecked case; a run without a kit has no row
+    assert rows[presenters.KIT_LOAD_CASES_LABEL] == ("not checked: cruise-speed torsion, tail gust and landing loads "
+                                                     "(gear attachment, battery retention)")
+    assert presenters.KIT_LOAD_CASES_LABEL not in dict(presenters.cad_rows(_cad(None)))
 
 
 def test_downloadable_files_include_the_build_sheet_and_parts_list(tmp_path: Path) -> None:

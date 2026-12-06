@@ -337,7 +337,9 @@ def _storage_kg(ev) -> float:
 
 
 @pytest.mark.parametrize(("case", "propulsion"), [("g1", "electric"), ("g3", "series_hybrid")])
-def test_link_pricing_equals_the_mass_sizing_books_per_watt(case: str, propulsion: str) -> None:
+def test_link_pricing_equals_the_continuous_storage_mass_per_watt(case: str, propulsion: str) -> None:
+    # The price is first order: the continuous storage estimate's mass per watt. Sizing books whole pack strings
+    # (kit-fix Task 3), which move in steps, so the price matches the continuous estimate, not the booked pack.
     from dataclasses import replace
     from src.tools.sizing import mission_solver as ms
     from src.tools.sizing.mission_profile import hotel_energy_kg_per_w
@@ -351,8 +353,11 @@ def test_link_pricing_equals_the_mass_sizing_books_per_watt(case: str, propulsio
     link = ev.design.avionics.telemetry
     from src.tools.electrical.links import energy_draw_w
     louder = link.model_copy(update={"typical_power_w": energy_draw_w(link) + EXTRA_DRAW_W})
-    design = replace(ev.design, avionics=ev.design.avionics.model_copy(update={"telemetry": louder}))
-    delta = _storage_kg(ms._evaluate(ev.mtow_in, design)) - _storage_kg(ms._evaluate(ev.mtow_in, ev.design))
+    # The price is the continuous mass per watt: compare on the continuous estimate, not the rounded pack sizing booked
+    # (kit-fix Task 3), whose whole strings do not move for a 1 W draw.
+    base = replace(ev.design, pack=None)
+    design = replace(base, avionics=base.avionics.model_copy(update={"telemetry": louder}))
+    delta = _storage_kg(ms._evaluate(ev.mtow_in, design)) - _storage_kg(ms._evaluate(ev.mtow_in, base))
     reserve = ms.reserve_fraction(params, propulsion, DEFAULT_ASSUMPTIONS)
     chemistry = ev.design.hardware.cell_chemistry if ev.design.hardware else "li_ion"
     price = hotel_energy_kg_per_w(req, airframe, propulsion, reserve, DEFAULT_ASSUMPTIONS, chemistry)

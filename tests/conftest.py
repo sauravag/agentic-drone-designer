@@ -69,16 +69,16 @@ def g1_layout(kit_designs: dict) -> AircraftLayout:
 KitInputs = tuple[AircraftLayout, AirfoilShape, "SparPlan", FabricationSettings]
 
 
-def _kit_inputs(designs: dict, case: str) -> KitInputs:
+def _kit_inputs(designs: dict, case: str, strict_pin: bool = True) -> KitInputs:
     """(layout, airfoil, spar plan, settings) for a reference design, so `wing_ribs(*inputs)` works. The CAD-stack
-    imports live here, not at module level (M5)."""
+    imports live here, not at module level (M5). `strict_pin` as `stiffened_spar_plan`."""
     from src.tools.fabrication.build_kit import stiffened_spar_plan
     from tests.cad_helpers import _fitted_layout
 
     sizing, bom = designs[case]
     layout = _fitted_layout(sizing, bom)
     airfoil = load_airfoil(layout.airfoil)
-    spar = stiffened_spar_plan(sizing, layout, airfoil, DEFAULT_FABRICATION)  # as build_kit plans it (torsion, pin)
+    spar = stiffened_spar_plan(sizing, layout, airfoil, DEFAULT_FABRICATION, strict_pin=strict_pin)  # as build_kit
     return layout, airfoil, spar, DEFAULT_FABRICATION
 
 
@@ -89,7 +89,17 @@ def g1_kit_inputs(kit_designs: dict) -> KitInputs:
 
 @pytest.fixture(scope="module")
 def g2_kit_inputs(kit_designs: dict) -> KitInputs:
-    return _kit_inputs(kit_designs, "g2")
+    """Task 7 (K-40..K-42): saved g2's kit is refused at its root doubler (no anti-rotation pin station passes the
+    sourced e/d; tests/test_fabrication_kit.py pins the reason). Its spar, booms, tail and D-box stay under test with
+    the pin at its best, refused, station (`strict_pin=False`); a test that cuts its root doubler or wing-box plates
+    asserts the refusal instead."""
+    return _kit_inputs(kit_designs, "g2", strict_pin=False)
+
+
+@pytest.fixture(scope="module")
+def g1_hand_kit_inputs(kit_designs: dict) -> KitInputs:
+    """Saved g1_hand: Task 7 moved the kit tests that need a built D-box wing here (g2's kit refuses at WR-01)."""
+    return _kit_inputs(kit_designs, "g1_hand")
 
 
 @pytest.fixture(scope="module")

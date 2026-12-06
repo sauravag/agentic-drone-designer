@@ -71,7 +71,8 @@ def test_each_tail_spar_passes_its_surface_load(case, kit_designs, request):
 
 
 @pytest.mark.parametrize("case", ["g1", "g2"])
-def test_each_tail_spar_is_the_smallest_stock_that_passes_and_fits(case, kit_designs, request):
+def test_each_tail_spar_is_the_lightest_stock_that_passes_and_fits(case, kit_designs, request):
+    """K-35 lightest stock: every lighter stock member (ties: smaller OD) that fits the root depth fails the load."""
     sizing, layout = kit_designs[case][0], request.getfixturevalue(f"{case}_kit_inputs")[0]
     spars = tail_spar_tubes(sizing, layout, TAIL, SETTINGS)
     loads = tail_spar_loads(sizing, layout, SETTINGS)
@@ -80,8 +81,9 @@ def test_each_tail_spar_is_the_smallest_stock_that_passes_and_fits(case, kit_des
     for surface, root, tube, moment in roots:
         depth = spar_depth_at(surface, TAIL, SETTINGS, root_doubler_m=None)(root)
         assert tube.od_m <= depth + 1e-9
-        smaller = [t for t in _candidates() if (t.od_m, t.area_m2) < (tube.od_m, tube.area_m2)]
-        assert all(tube_ratio(t, ((moment, 0.0),), SETTINGS) > 1.0 for t in smaller)
+        lighter = [t for t in _candidates()
+                   if (t.area_m2, t.od_m) < (tube.area_m2, tube.od_m) and t.od_m <= depth + 1e-9]
+        assert all(tube_ratio(t, ((moment, 0.0),), SETTINGS) > 1.0 for t in lighter)
 
 
 def test_tail_spar_moment_is_the_elliptic_root_moment(kit_designs, g2_kit_inputs):
