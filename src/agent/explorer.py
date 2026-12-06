@@ -39,7 +39,9 @@ ExplorerMode = Literal["closure", "airframe", "improvement", "none"]
 # closure in `evaluate`: 40.5-40.6 s, so 55 s stays; with the levers on the model estimate (K-67) 40.5-40.9 s. The
 # improvement ranking (K-58, model estimate) takes 7.1 s for g1. Final review I3 (K-72): the reference and its kit
 # confirm now run before the deadline starts; a kit-closed lever search (a reference that fails only as built) gets
-# the same budget and reports what it cut as "not evaluated (time budget)".
+# the same budget and reports what it cut as "not evaluated (time budget)". The deadline is checked before each probe,
+# so the budget can overrun by one kit closure in flight (re-review N3): worst case about the confirm (<= 54 s cold)
+# + 55 s + one kit closure (<= 54 s), some 2.7 min.
 CLOSURE_BUDGET_S: Final[float] = 55.0
 IMPROVEMENT_BUDGET_S: Final[float] = 10.0
 DISCRETE_RELATIVE_CHANGE: Final[float] = 1.0
@@ -376,8 +378,8 @@ def _ranked_closure_options(search: _Search) -> list[ExploreOption]:
 def _kit_searched(option: ExploreOption) -> ExploreOption:
     """An option of the K-72 kit search, labelled so: evaluated ones are kit-closed (a failing one says it does not
     close as built); a lever the budget cut keeps its "not evaluated (time budget)" result."""
-    if option.result.reason == TIME_BUDGET_REASON:
-        return replace(option, basis=KIT_SEARCH_BASIS_NOTE)
+    if option.result.reason == TIME_BUDGET_REASON:  # re-review N2: never evaluated, so no "checked" basis
+        return replace(option, basis="")
     result = option.result if option.closes else _not_as_built(option.result)
     return replace(option, result=result, basis=KIT_SEARCH_BASIS_NOTE, kit_closed=True)
 

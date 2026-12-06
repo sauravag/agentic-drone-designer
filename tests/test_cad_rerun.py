@@ -20,7 +20,7 @@ from src.schemas.state import CADArtifacts  # noqa: E402
 from src.tools.aero_cad import build, cad_packer  # noqa: E402
 from src.tools.as_built import closure  # noqa: E402
 from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_FAILED_FLAG, CAD_KEPT_FLAG, CAD_POD_RERUN_TOL_M, CAD_RERUN_TOL,  # noqa: E402
-                                        CYCLE_SKIP_FLAG, MAX_CAD_RERUNS, MODEL_ESTIMATE, ClosedDesign,
+                                        CYCLE_SKIP_FLAG, MAX_CAD_RERUNS, AS_BUILT_LEDGER_SOURCE, ClosedDesign,
                                         needs_rerun, size_as_built, size_from_cad)
 from src.tools.database.seed_data import seed_database  # noqa: E402
 from src.tools.electrical.placement import WIRING_ITEM  # noqa: E402
@@ -222,7 +222,7 @@ def test_size_from_cad_reports_the_resized_design_without_a_kit_past_the_group_2
     assert vtail_closed.built is not None
     resized = size_from_cad(G1_VTAIL_PUSHER_FW, None, A, S, db, _moved_ledger(vtail_closed), _host_pod(vtail_closed))
     assert resized.sizing.mtow_kg == over.mtow_kg and resized.sizing.dod_group == 3
-    assert resized.built is None and resized.sizing.structure_source == MODEL_ESTIMATE
+    assert resized.built is None and resized.sizing.structure_source == AS_BUILT_LEDGER_SOURCE  # re-review N1
     assert resized.sizing.built_pod_diameter_m is None and resized.sizing.kit_pod_anchor_m is None
     assert any(f"Group 2 ends at {GROUP2_UPPER_KG:g} kg" in note and "no kit" in note for note in resized.notes)
 
@@ -333,7 +333,7 @@ def test_a_resize_past_the_group_2_cap_reports_the_resized_design_without_a_kit(
     shell = _cad(None, _host_pod(vtail_closed), "No laser kit: laser-cut construction covers Group 1–2 designs only")
     seen = _scripted_cad(monkeypatch, [first, shell])
     over = vtail_closed.sizing.model_copy(update={"mtow_kg": GROUP2_UPPER_KG + 0.25, "dod_group": 3,
-                                                  "structure_source": MODEL_ESTIMATE})
+                                                  "structure_source": AS_BUILT_LEDGER_SOURCE})
     resized = replace(vtail_closed, sizing=over, built=None)
 
     closed, aero, cad = pipeline.closed_aero_cad(G1_VTAIL_PUSHER_FW, vtail_closed, tmp_path, lambda _: None, S,

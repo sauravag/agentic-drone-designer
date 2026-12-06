@@ -72,6 +72,9 @@ KIT_SOURCE: Final[str] = "kit"
 # K-57: a kit/no-kit cycle resolved to the kit reports the resolving state's own sizing, whose breakdown is the model's
 # (g1: the kit is built at the model's sized MTOW); consumers must not read its items as the kit's.
 CYCLE_RESOLVED_KIT_SOURCE: Final[str] = "kit (cycle-resolved; model breakdown)"
+# Re-review N1 (K-74): a CAD re-size past the Group 2 line (K-71) is sized on the as-built (kit) ledger, but no kit is
+# delivered: not the model estimate, whose breakdown is sizing's own
+AS_BUILT_LEDGER_SOURCE: Final[str] = "re-sized on the as-built ledger; no kit"
 # Controller's call (ruling K-61): CAD re-runs the closure when the total of its fed-back ledger (the gear excluded,
 # CAD_UNCOMPARED_KEYS) differs from the host's by more than this fraction of MTOW; below it the MTOW change is within
 # sizing's own resolution. Not per key: the routed wiring always differs from the estimate key by key.
@@ -92,7 +95,7 @@ CAD_FAILED_FLAG: Final[str] = "re-run failed — first CAD kept"
 # Final review I2 / K-71 (replaces K-62's keep-first): the re-size on the CAD ledger crossed the Group 2 line, so the
 # re-sized design is reported in its own group with no kit; the flag says what is delivered (the reason follows it)
 CAD_CAP_FLAG: Final[str] = ("re-sized on the CAD ledger past the Group 2 kit cap — the re-sized design is reported "
-                            "without a kit (structure: model estimate)")
+                            f"without a kit (structure: {AS_BUILT_LEDGER_SOURCE})")
 # The notes every closed design opens with (structure and pod, margins to the lines): the as-built report section
 # states them (Task 16); the notes after them (cycle resolution, CAD re-run) are run warnings (review M3).
 REPORT_NOTE_COUNT: Final[int] = 2
@@ -435,13 +438,13 @@ def cap_reason(sizing: SizingOutput) -> str:
 
 
 def _cap_result(host: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM) -> ClosedDesign:
-    """K-71: the re-sized design past the Group 2 line, reported in its own group with no kit (structure: model
-    estimate; no built pod), one pass more than the host."""
+    """K-71: the re-sized design past the Group 2 line, reported in its own group with no kit (structure:
+    AS_BUILT_LEDGER_SOURCE, N1; no built pod), one pass more than the host."""
     passes = host.passes + 1
-    update = {"structure_source": MODEL_ESTIMATE, "built_mass_passes": passes, "built_pod_diameter_m": None,
+    update = {"structure_source": AS_BUILT_LEDGER_SOURCE, "built_mass_passes": passes, "built_pod_diameter_m": None,
               "built_pod_length_m": None, "kit_pod_anchor_m": None}
     note = (f"CAD re-run: sized on the CAD ledger at the balanced wing station: MTOW {host.sizing.mtow_kg:.3f} -> "
-            f"{sizing.mtow_kg:.3f} kg; {cap_reason(sizing)} (the re-sized design is reported without a kit)")
+            f"{sizing.mtow_kg:.3f} kg; {cap_reason(sizing)}: its masses are the kit ledger's, and no kit is delivered")
     return ClosedDesign(sizing.model_copy(update=update), bom, None, passes, (*host.notes, note))
 
 

@@ -29,8 +29,8 @@ LIMIT_FAILURE_PREFIX: Final[str] = "FAILED: the kit as built breaks a mission li
 CYCLE_TEXT: Final[str] = "kit cycle: no kit state matches its own as-built mass, so the closest one is reported"
 LIGHTER_TEXT: Final[str] = "lighter than sized: the mission limits hold"
 LIMITS_HELD_TEXT: Final[str] = "within the mission limits at the as-built mass"
-LIMITS_UNCHECKED_TEXT: Final[str] = ("mission limits at the as-built mass not re-checked (no requirements or "
-                                     "parts list)")
+LIMITS_UNCHECKED_PREFIX: Final[str] = "limits not checked"  # re-review N5: never called a breach
+WITHIN_BAND_TEXT: Final[str] = f"within ±{AGREEMENT_TOLERANCE * PERCENT:g} %; limits not re-checked"  # N6
 
 
 @dataclass(frozen=True)
@@ -66,7 +66,7 @@ def as_built_agreement(sizing: SizingOutput, cad: CADArtifacts, req: Optional[Op
     cycle-resolved kit (without either, that kit cannot be cleared). The detail quotes the gap once (review M2)."""
     source = sizing.structure_source
     if source not in KIT_BUILT_SOURCES:
-        return Agreement(False, True, False, f"structure: {MODEL_ESTIMATE} (not gated: no kit)")
+        return Agreement(False, True, False, f"structure: {source or MODEL_ESTIMATE} (not gated: no kit)")
     if cad.kit_warning is not None and cad.kit_warning.startswith(NO_KIT_PREFIX):
         reason = cad.kit_warning.removeprefix(NO_KIT_PREFIX)
         return Agreement(False, True, False, f"structure: {source}; not gated (the CAD built no kit: {reason}); the "
@@ -77,12 +77,22 @@ def as_built_agreement(sizing: SizingOutput, cad: CADArtifacts, req: Optional[Op
     tolerance: str = f"tolerance ±{AGREEMENT_TOLERANCE * PERCENT:g} %"
     cycle: bool = source == CYCLE_RESOLVED_KIT_SOURCE
     if within or not cycle:
-        return Agreement(True, within, cycle, f"structure: {source}; {basis}: {gap:+.1f} % ({tolerance})")
+        unchecked = f"; {WITHIN_BAND_TEXT}" if cycle and cad.as_built_mass_kg > sizing.mtow_kg else ""
+        return Agreement(True, within, cycle, f"structure: {source}; {basis}: {gap:+.1f} % ({tolerance}){unchecked}")
     failures, limits = _limits(sizing, cad, req, bom)
-    prefix = LIMIT_FAILURE_PREFIX if failures else CYCLE_WARNING_PREFIX
+    prefix = _prefix(failures)
     detail = (f"structure: {source}; {prefix}: sized and built disagree by {gap:+.1f} % — {CYCLE_TEXT}; {basis}; "
               f"{tolerance}; {limits}")
     return Agreement(True, within, cycle, detail, failures)
+
+
+def _prefix(failures: tuple[str, ...]) -> str:
+    """The detail's verdict: a breach, limits that could not be checked (fail-safe, N5), or the non-blocking warning."""
+    if not failures:
+        return CYCLE_WARNING_PREFIX
+    if failures[0].startswith(LIMITS_UNCHECKED_PREFIX):
+        return f"FAILED: {failures[0]}"
+    return LIMIT_FAILURE_PREFIX
 
 
 def _limits(sizing: SizingOutput, cad: CADArtifacts, req: Optional[OperationalRequirements],
@@ -93,8 +103,10 @@ def _limits(sizing: SizingOutput, cad: CADArtifacts, req: Optional[OperationalRe
     as_built = cad.as_built_mass_kg
     if as_built <= sizing.mtow_kg:
         return (), LIGHTER_TEXT
+    missing = [name for name, value in (("requirements", req), ("parts list", bom)) if value is None]
     if req is None or bom is None:
-        return (LIMITS_UNCHECKED_TEXT,), LIMITS_UNCHECKED_TEXT
+        unchecked = f"{LIMITS_UNCHECKED_PREFIX}: {' and '.join(missing)}"
+        return (unchecked,), "the kit as built is heavier than sized and could not be cleared"
     failures = as_built_limit_failures(req, sizing, bom, as_built)
     return failures, ("; ".join(failures) if failures else LIMITS_HELD_TEXT)
 

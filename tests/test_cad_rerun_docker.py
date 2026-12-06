@@ -30,7 +30,8 @@ from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
 from src.schemas.requirements import OperationalRequirements  # noqa: E402
 from src.tools.as_built.agreement import AGREEMENT_TOLERANCE, as_built_agreement  # noqa: E402
 from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_KEPT_FLAG, CAD_RERUN_TOL, CYCLE_RESOLVED_KIT_SOURCE,  # noqa: E402
-                                        GEAR_KEY, KIT_SOURCE, MODEL_ESTIMATE, ClosedDesign, size_as_built)
+                                        AS_BUILT_LEDGER_SOURCE, GEAR_KEY, KIT_SOURCE, ClosedDesign,
+                                        size_as_built)
 from src.tools.database.matcher import check_mtow_convergence  # noqa: E402
 from src.tools.database.seed_data import seed_database  # noqa: E402
 from src.tools.sizing.built_mass import BuiltMass  # noqa: E402
@@ -179,5 +180,5 @@ def test_a_forced_resize_past_the_group_2_line_reports_the_resized_design_withou
     assert cad.cad_rerun_flag is not None and cad.cad_rerun_flag.startswith(CAD_CAP_FLAG)
     assert GROUP2_REFUSAL_MARK in cad.cad_rerun_flag
     assert closed is not first and closed.sizing.dod_group == 3 and closed.built is None
-    assert closed.sizing.structure_source == MODEL_ESTIMATE
+    assert closed.sizing.structure_source == AS_BUILT_LEDGER_SOURCE  # re-review N1
     assert cad.as_built_ledger is None and not pipeline._backup_path(out_dir).exists()

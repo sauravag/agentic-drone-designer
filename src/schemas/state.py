@@ -153,7 +153,8 @@ class SizingOutput(_Frozen):
     built_pod_length_m: Optional[Positive] = None
     kit_pod_anchor_m: Optional[Positive] = None
     built_mass_passes: Optional[int] = Field(None, ge=1)
-    structure_source: Optional[Literal["kit", "kit (cycle-resolved; model breakdown)", "model estimate"]] = None
+    structure_source: Optional[Literal["kit", "kit (cycle-resolved; model breakdown)", "model estimate",
+                                       "re-sized on the as-built ledger; no kit"]] = None
 
     @model_validator(mode="after")
     def _mass_closure(self) -> "SizingOutput":

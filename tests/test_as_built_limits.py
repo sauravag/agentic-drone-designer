@@ -117,4 +117,4 @@ def test_a_heavier_cycle_resolved_kit_within_every_limit_stays_a_warning() -> No
 def test_a_heavier_cycle_resolved_kit_without_a_bom_cannot_be_cleared() -> None:
     sizing = _at_the_hand_cap(G1_EPP_SIZED_KG)
     agreement = as_built_agreement(sizing, _cad(G1_EPP_BUILT_KG), G1_HAND_LAUNCH, None)
-    assert agreement.blocks and "not re-checked" in agreement.detail
+    assert agreement.blocks and "limits not checked: parts list" in agreement.detail  # re-review N5

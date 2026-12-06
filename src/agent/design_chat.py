@@ -272,8 +272,8 @@ def _checked_proposal(ctx: ChatContext, proposed: Optional[ProposedChange],
     return with_reserve_floor(change, _proposal_result(ctx, change, results), ctx.assumptions), None
 
 
-def _notes(rounds: _Rounds, dropped: Optional[str]) -> list[str]:
-    notes = [BASIS_NOTE] if rounds.results else []
+def _notes(rounds: _Rounds, dropped: Optional[str], proposal_checked: bool) -> list[str]:
+    notes = [BASIS_NOTE] if rounds.results or proposal_checked else []  # N4: a lone proposal is checked too
     notes += [TRUNCATED_NOTE.format(limit=MAX_WHAT_IFS)] if rounds.truncated else []
     notes += [ROUND_LIMIT_NOTE] if rounds.count == MAX_ROUNDS and not rounds.turn.done else []
     notes += [LATE_WHAT_IFS_NOTE] if rounds.late else []
@@ -287,5 +287,5 @@ def answer(llm: StructuredLLM, ctx: ChatContext, history: tuple[ChatMessage, ...
     proposed = rounds.turn.proposal
     shown = [rounds.turn.message, *(r.change.label for r in rounds.results), *([proposed.label] if proposed else [])]
     strays = stray_numbers("\n".join(shown), _facts_text(ctx, history, rounds.results, proposal))
-    return ChatMessage(role="agent", text="\n\n".join([rounds.turn.message, *_notes(rounds, dropped)]),
+    return ChatMessage(role="agent", text="\n\n".join([rounds.turn.message, *_notes(rounds, dropped, proposal is not None)]),
                        what_ifs=rounds.results, proposal=proposal, stray_numbers=tuple(strays), rounds=rounds.count)

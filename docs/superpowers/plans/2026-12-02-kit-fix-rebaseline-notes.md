@@ -984,6 +984,8 @@ What changed (commits `e57d4c1`, `2486df3`):
 - **K-72 (I3):** the closure explorer sizes the reference and kit-confirms it before the lever deadline starts. A
   reference that closes on the model estimate but fails as built has its levers bisected on the kit closure within
   the budget, each option kit-closed and labelled "checked on the kit closure (the design fails only as built)".
+  The deadline is checked before each probe, so one in-flight kit closure can overrun it (re-review N3): worst case
+  about the confirm (≤ 54 s cold, outside the budget) + 55 s + one kit closure (≤ 54 s), some 2.7 min.
 - **K-73 (I4):** `evaluate()` sizes on the model estimate by default; the explorers and the critic node pass the
   run's `FabricationSettings` for every kit closure. Chat what-ifs run on the model estimate and the reply says so.
 - **Minors:** M1 the EPP reference states the Raptor's datasheet 0.64 kg / 7 W (no figure moves: a named model was

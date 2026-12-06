@@ -63,7 +63,8 @@ def _stall(req: OperationalRequirements, sizing: SizingOutput, as_built_kg: floa
     cap: float = effective_max_stall_speed_ms(req)
     if stall <= cap:
         return None
-    name: str = "hand-launch stall cap" if resolved_launch_method(req) == "hand" else "stall-speed limit"
+    is_hand_cap = resolved_launch_method(req) == "hand" and cap < req.max_stall_speed_ms  # N7: the lower one binds
+    name: str = "hand-launch stall cap" if is_hand_cap else "stall-speed limit"
     return (f"the wing stalls at {stall:.2f} m/s at the as-built {as_built_kg:.3f} kg (sized {sized_stall:.2f} m/s at "
             f"{sizing.mtow_kg:.3f} kg), above the {cap:.2f} m/s {name}")
 

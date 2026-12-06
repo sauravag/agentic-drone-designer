@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from src import pipeline
 from src.agent.evaluator import fact_text, floor_note
+from src.agent.explorer import TIME_BUDGET_REASON
 from src.agent.providers import LLMConfigError
 from src.agent.report import defang, inline
 from src.schemas.changes import (FIELD_LABELS, LABEL_MAX_LEN, AssumptionChanges, ChangeSet, KnobChanges,
@@ -144,14 +145,21 @@ def saving_text(mtow_saved_kg: float) -> str:
     return f"MTOW {sign} {abs(mtow_saved_kg):.1f} kg"
 
 
+def _unevaluated(option: dict[str, Any]) -> bool:
+    """An option the time budget cut (re-review N2): it was never checked, so no basis is shown."""
+    return (option.get("result") or {}).get("reason") == TIME_BUDGET_REASON
+
+
 def basis_suffix(option: dict[str, Any]) -> str:
-    """' (<how the option was ranked>)' for an improvement option, '' otherwise (K-58; shown on every option)."""
-    return f" ({option['basis']})" if option.get("basis") else ""
+    """' (<how the option was ranked>)' for an evaluated option, '' otherwise (K-58; shown on every evaluated one)."""
+    return f" ({option['basis']})" if option.get("basis") and not _unevaluated(option) else ""
 
 
 def checked_text(option: dict[str, Any]) -> str:
     """How the card's result was checked: marked "kit-closed" when it is the kit-closed evaluation (review M2), else
     sizing + catalog only; each with the option's ranking basis."""
+    if _unevaluated(option):
+        return TIME_BUDGET_REASON
     if option.get("kit_closed"):
         return f"{KIT_CLOSED_MARK}: {KIT_CHECKED_NOTE}{basis_suffix(option)}"
     return f"{CHECKED_NOTE}{basis_suffix(option)}"

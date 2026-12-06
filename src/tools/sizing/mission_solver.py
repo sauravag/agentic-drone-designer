@@ -102,6 +102,7 @@ INITIAL_AIRFOIL: Final[tuple[str, float]] = ("sd7037", 2e5)
 VTOL_ROTOR_COUNT: Final[int] = 4
 SEED_FIXED_MASS_FACTOR: Final[float] = 4.0  # fixed mass is about a quarter of MTOW at the first guess
 SEED_OFFSET_KG: Final[float] = 1.0
+EXCESS_DECIMALS: Final[int] = 2  # a mass over a ceiling, in kg (K-74)
 EPP_STRUCTURE_KEYS: Final[tuple[str, ...]] = ("wing", "tail", "foam_blocks")  # `mass_model._epp_structure_mass`
 
 
@@ -265,6 +266,13 @@ def _model_epp_foam(design: _Design, mtow: float, aero: AeroState) -> Optional[E
     return _epp_foam(design, mtow, aero)
 
 
+def ceiling_excess_text(mtow_kg: float, ceiling_kg: float) -> str:
+    """How far `mtow_kg` is over a mass ceiling, to EXCESS_DECIMALS kg; "at the ceiling" when that rounds to zero (K-74:
+    never "over by 0.00 kg")."""
+    excess: float = mtow_kg - ceiling_kg
+    return "at the ceiling" if round(excess, EXCESS_DECIMALS) == 0 else f"over by {excess:.{EXCESS_DECIMALS}f} kg"
+
+
 def _epp_spar_failure(req: OperationalRequirements, mtow: float, exc: SparTubeError) -> SizingDivergenceError:
     """No stock spar works at the MTOW the search reached. For a hand launch above its mass limit, say that the
     design does not close within the limit (the search only went past it looking for a root)."""
@@ -273,8 +281,8 @@ def _epp_spar_failure(req: OperationalRequirements, mtow: float, exc: SparTubeEr
         return SizingDivergenceError(
             f"EPP foam wing does not close within the {limits.max_mtow_kg:g} kg hand-launch limit: the foam wing, "
             f"tail and carbon spar grow faster with MTOW than the lift they add, and the mass search climbed to "
-            f"{mtow:.1f} kg (the hand-launch mass limit is {limits.max_mtow_kg:g} kg, over by "
-            f"{mtow - limits.max_mtow_kg:.2f} kg), where no stock spar works either ({exc})")
+            f"{mtow:.3f} kg (the hand-launch mass limit is {limits.max_mtow_kg:g} kg, "
+            f"{ceiling_excess_text(mtow, limits.max_mtow_kg)}), where no stock spar works either ({exc})")
     return SizingDivergenceError(f"EPP foam wing does not close: at {mtow:.1f} kg no stock spar works ({exc})")
 
 
@@ -597,8 +605,8 @@ def _material_and_launch_fields(req: OperationalRequirements, assumptions: Desig
     hand_limits: Optional[HandLaunchLimits] = hand_launch_limits(req) if launch == "hand" else None
     if hand_limits is not None and mtow_kg > hand_limits.max_mtow_kg:
         raise SizingDivergenceError(f"hand launch needs MTOW <= {hand_limits.max_mtow_kg:g} kg (the hand-launch "
-                                    f"mass limit, at most the Group 1 ceiling); this design sizes to {mtow_kg:.1f} kg, "
-                                    f"over by {mtow_kg - hand_limits.max_mtow_kg:.2f} kg")
+                                    f"mass limit, at most the Group 1 ceiling); this design sizes to {mtow_kg:.3f} kg, "
+                                    f"{ceiling_excess_text(mtow_kg, hand_limits.max_mtow_kg)}")
     return {"wing_material": req.wing_material,
             "hand_launch_throw_speed_ms": None if hand_limits is None else hand_limits.throw_speed_ms,
             **_foam_densities(req, assumptions)}
