@@ -57,7 +57,7 @@ equals the BOM pack. Pods are D × L in mm. The as-built gap is as-built / sized
 |---|---|---|---|---|---|
 | g1 | 127×887 -> 166×887; now 128×893 -> 164×893 | 4.374 (+4.2 %) -> 4.129 (−3.5 %) | 20.67 / 25.72; 20.82 / 25.87 | built 0.873 kg -> **built 0.876 kg** | converged (it. 0); SITL pass 7.8 % / 2.84 s, 5.5 % / 2.16 s (1). Before: 8.4 % / 2.96 s |
 | g2 | 229×1604 -> 269×1604; now 230×1610 -> 267×1610 | 25.219 (+1.6 %) -> 25.070 (−0.1 %) | **−0.157** / 4.89; **−0.120** / 4.93 | no (anti-rotation pin 356 N) -> **no (Group 3: laser-cut covers Group 1–2 only)** | **converged** (was: not converged, as-built over the Group 2 line); SITL pass 10.7 % / 2.72 s, 8.6 % / 2.84 s (1) |
-| g3 | sized at defaults 522×3653 -> 523×3659; now 537×3760 at the last iteration, built 574×4111 | before: not recorded (last-iteration sizing 315.3); after: 323.35 (+1.2 % on the last iteration's 319.61) | n/a (Group 3, about 270 kg over) | no (Group 3) -> no (Group 3) | not converged after 1 critic iteration at L/D (VSPAERO 19.5 vs sizing 15.0, +30 %, the known T7-1 stop; was 2 iterations). The last iteration (tail_volume_h 0.4, reserve 0.15) sizes 319.61 kg on LiPo 1.3Ah 50C 50S32P. SM 0.136. No SITL either side |
+| g3 | sized at defaults 522×3653 -> 523×3659; now 537×3760 at the last iteration, built 574×4111 | before: not recorded (last-iteration sizing 315.3); after: 323.35 (+1.2 % on the last iteration's 319.61) | n/a (Group 3, about 270 kg over) | no (Group 3) -> no (Group 3) | not converged after 1 critic iteration at L/D (VSPAERO 19.5 vs sizing 15.0, +29.5 % on the unrounded figures, the known T7-1 stop; was 2 iterations). The last iteration (tail_volume_h 0.4, reserve 0.15) sizes 319.61 kg on LiPo 1.3Ah 50C 50S32P. SM 0.136. No SITL either side |
 | g1_vtail | 132×921 -> 175×921 (electrical notes); now 135×943 -> 170×943 | not recorded -> 4.952 (−1.8 %) | 19.91 / 24.96; 20.00 / 25.05 | built -> **built 1.130 kg** | converged (SM 0.093); SITL pass 8.2 % / 2.76 s, 10.1 % / 2.64 s (2 attempts, as before). Before: 8.8 % / 2.84 s (2) |
 | g2_vtail | 235×1644 -> 291×1644; now 237×1662 -> 278×1662 | 29.237 (+9.5 %) -> 27.545 (−0.1 %) | −2.636 / 2.41; −2.595 / 2.46 | no (Group 3) -> no (Group 3) | converged; SITL pass 9.7 % / 2.88 s, 7.9 % / 2.64 s (1). Before: 10.5 % / 2.92 s |
 | g1_hand | 151×1056 -> 192×1056 (electrical notes); now 150×1047 -> 191×1047 | not recorded -> 6.932 (+0.4 %) | 18.04 / 23.09; 18.02 / 23.07 | no (aileron reversal) -> no (aileron reversal 27.4 m/s, needs above 29.0 m/s) | converged; SITL pass 5.8 % / 2.36 s, 8.3 % / 2.36 s (1). Before: 6.0 % / 2.40 s |
@@ -856,7 +856,8 @@ The brief's expectations, one by one:
   reason above. G2's group follows from the numbers: it is G3.
 - The hand-launched designs re-close under both limits. Each is sized to the 8.333 m/s hand-launch stall cap
   (v_stall 8.3333 m/s, at the cap). Both sit under the 9.07 kg hand-launch ceiling: g1_hand by 2.069 kg, g1_epp_hand
-  by 5.507 kg.
+  by 5.507 kg. **Superseded by the final review (K-70, section "Final review" below):** true at the sized mass only;
+  g1_epp_hand as built (4.072 kg) stalls at 8.91 m/s, above the cap, and now fails the agreement gate.
 
 ### What moved from Step 2, and why
 
@@ -966,6 +967,60 @@ figure −3.3 % (K-66).
   491.66 s).
 - Docker `--spec`, SITL on: 6 of 7 converged and passed SITL. g3 stopped at the L/D gate (exit 1, known T7-1).
 
+## Final review (2026-12-06): fix wave for I1–I4 and M1–M9 (rulings K-70..K-73)
+
+What changed (commits `e57d4c1`, `2486df3`):
+- **K-70 (I1):** a cycle-resolved kit whose CAD as-built mass is above its sized MTOW is re-checked at the as-built
+  mass, on the sized wing and polar (`as_built/limits.py`; derived from the sized figures, no new figure): the
+  take-off stall (v ∝ √m) against the stall limit or hand-launch cap, the hand-launch mass ceiling, the kit cap
+  (Group 2 line), and the reserve gate with the mission energy scaled per phase (cruise legs at fixed speed:
+  (CD0 + k CL² r²)/(CD0 + k CL²); the other phases at fixed CL or in hover: r^1.5; hotel power held). A broken limit
+  fails the gate and names it; a lighter gap stays the non-blocking warning. Controller's calls: the re-check runs
+  only outside the ±3 % tolerance (inside it the design agrees, as a plain kit design does), and the mass flown is
+  the CAD's total as-built mass.
+- **K-71 (I2):** a re-size on the CAD ledger past the Group 2 line is reported as re-sized, in its own group, with
+  no kit (structure: model estimate); its second CAD is the shell model. The flag reads "re-sized on the CAD ledger
+  past the Group 2 kit cap — the re-sized design is reported without a kit (structure: model estimate)".
+- **K-72 (I3):** the closure explorer sizes the reference and kit-confirms it before the lever deadline starts. A
+  reference that closes on the model estimate but fails as built has its levers bisected on the kit closure within
+  the budget, each option kit-closed and labelled "checked on the kit closure (the design fails only as built)".
+- **K-73 (I4):** `evaluate()` sizes on the model estimate by default; the explorers and the critic node pass the
+  run's `FabricationSettings` for every kit closure. Chat what-ifs run on the model estimate and the reply says so.
+- **Minors:** M1 the EPP reference states the Raptor's datasheet 0.64 kg / 7 W (no figure moves: a named model was
+  already booked at its datasheet values); M2 the kit-closed option card is marked; M3 no ruling IDs in user-facing
+  text; M4 the closure note states the whole budget, (8 closure passes + 1 CAD re-size) × 156 = 1404 sizings; M5 a
+  kit-sized design whose CAD built no kit is "not gated" and says its kit was not delivered; M6 the improvement
+  explorer's kit-closed saving is measured on the host closure after a CAD re-run; M7 basis texts no longer describe
+  the skipped cases' checks; M8 one kit-cap predicate (`build_kit.kit_eligible`); M9 dead and duplicated code.
+- Task 17 leftovers: the Step 1 g3 line reads +29.5 %; "does not close as built" never ends in a dangling colon.
+
+### The seven references (Docker `--spec`, SITL on, code at `2486df3`)
+
+Specs written from `tests.reference_designs.CASES` at that commit; run folders in the scratchpad at `refs/out/`.
+
+| Design | MTOW kg (group) | Kit | As-built kg, gap; agreement gate | SITL | Run |
+|---|---|---|---|---|---|
+| g1 | 4.278 (G1) | built, cycle-resolved | 4.144; −3.3 % (gear excluded); pass, WARNING (lighter than sized: limits hold) | pass | converged, 95 s |
+| g1_vtail | 4.857 (G1) | built | 4.868; +0.4 %; pass | pass | converged, 171 s |
+| g1_hand | 7.001 (G1) | built | 7.001; +0.0 %; pass | pass | converged, 181 s |
+| g1_epp_hand | 3.563 (G1) | built, cycle-resolved | 4.072; +14.3 %; **FAIL**: stalls at 8.91 m/s at 4.072 kg (sized 8.33 m/s) above the 8.33 m/s hand-launch stall cap; reserve falls to 14 % (min 15 %; mission energy ×1.108) | not run | **not converged** (exit 1), 293 s; the explorer reports "Sizing + catalog close unchanged; the failure is in as_built_agreement" |
+| g2 | 25.107 (G3) | refused: Group 3 | 25.070; not gated | pass | converged, 75 s |
+| g2_vtail | 27.619 (G3) | refused: Group 3 | 27.579; not gated | pass | converged, 128 s |
+| g3 | 320.079 at the last critic iteration (G3) | refused: Group 3 | 323.79; not gated | not run | not converged at the L/D gate (VSPAERO 19.5 vs 15.0), the known T7-1 stop, 479 s |
+
+What moved: only g1_epp_hand's outcome (K-70, the cost the ruling stated); every MTOW, kit and SITL result is as at
+Step 3. No golden or fixture moved (M1 changes no figure; the closure note is not in a golden), so nothing was
+regenerated. The forced CAD re-run case (`tests/test_cad_rerun_docker.py`, K-71's Group 3 path now) passed in Docker:
+4 passed (736.73 s).
+
+### Gates
+
+- Host full suite (`PROP_TABLE_CACHE_DIR` set) at `2486df3`: **3024 passed, 33 skipped, 0 failed** (1:07:12).
+- Docker full suite (`isr-forge:latest`) at `2486df3`, run beside the host suite: **3060 passed, 1 skipped, 0 failed**
+  (2:16:04).
+- Docker `--spec`, SITL on: 5 of 7 converged and passed SITL; g1_epp_hand ends NOT CONVERGED at the agreement gate
+  (K-70: hand-launch stall cap and reserve at the as-built mass); g3 stops at the L/D gate (known T7-1).
+
 ## Closing summary (kit fix, Steps 1–3)
 
 - **Step 1:** the pack is re-picked from the matched cell's class, and datasheet payloads are booked in sizing.
@@ -976,8 +1031,9 @@ figure −3.3 % (K-66).
   gated on sized vs as-built mass (±3 %, gear excluded).
 - **The four G1 references build kits and agree, or disclose why not.** g1_vtail +0.4 % and g1_hand +0.0 % agree.
   g1 −3.3 % and g1_epp_hand +14.3 % have no self-consistent kit state. In g1, a plate-bolt edge distance refuses
-  the lighter state's kit. In the EPP, a mass spiral is cut off by an overwrap refusal. Both are flagged, not
-  hidden (K-57, K-64).
+  the lighter state's kit. In the EPP, a mass spiral is cut off by an overwrap refusal. g1's lighter kit is a
+  disclosed warning (K-57, K-64). After the final review (K-70), g1_epp_hand's heavier kit is re-checked at its
+  as-built mass, breaks the hand-launch stall cap and the reserve gate, and the run ends NOT CONVERGED, naming both.
 - **G2, G2 V-tail and G3 are Group 3** and refuse the kit by the cap. g3 still stops at its known L/D gate.
 - **Open items:**
   - the two cycle-resolved gaps (later work: the WM-R plate bolt for g1, the EPP mass spiral);
