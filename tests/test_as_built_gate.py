@@ -384,3 +384,25 @@ def test_hand_launched_kits_with_a_gearless_ledger_say_no_gear(case: str, sized:
     assert gate.passed is passed and gap in gate.detail
     assert "no landing gear on either side" in gate.detail and "not separable" not in gate.detail
     assert passed or "hand-launch stall cap" in gate.detail
+
+
+# ---------------------------------------------------------------- re-review out-of-scope observations ---
+def test_run_warnings_still_come_through_without_requirements() -> None:
+    """A run state with a sizing but no requirements still lists its design warnings (re-review observation 1)."""
+    state = {"sizing_results": nokit_sizing(10.0), "cad_artifacts": cad(as_built=10.6), "converged": True}
+    assert any("convergence band" in w for w in nodes.run_warnings(state))  # type: ignore[arg-type]
+
+
+def test_a_blocking_agreement_is_shown_once_on_the_agent_path() -> None:
+    """The critic's gate detail already carries a blocking agreement into NON-CONVERGENCE; the run warnings do not
+    repeat it (re-review observation 2). The pipeline path, which has no critic, still shows it."""
+    from src import pipeline
+
+    sizing, built = kit_sizing(10.0), cad(as_built=10.6)  # a plain kit outside the band: blocks
+    detail = agreement_gate(sizing, built).detail
+    state = {"requirements": G1_ELECTRIC_FW, "selected_bom": matched_g1()[1], "sizing_results": sizing,
+             "cad_artifacts": built, "converged": False, "validation_errors": [detail]}
+    warnings = nodes.run_warnings(state)  # type: ignore[arg-type]
+    assert sum(detail in w for w in warnings) == 1
+    assert any(detail in w for w in pipeline.design_warnings(sizing, None, built, req=G1_ELECTRIC_FW,
+                                                             bom=matched_g1()[1]))

@@ -283,8 +283,9 @@ def run_warnings(state: DesignState) -> list[str]:
                               state.get("cad_artifacts"), state.get("fcs_artifacts"))
     notes = state.get("closure_notes") or []
     req, bom = state.get("requirements"), state.get("selected_bom")
-    warnings: list[str] = (list(pipeline.design_warnings(sizing, aero, cad, fcs, notes, req=req, bom=bom))
-                           if sizing and req is not None else [])
+    # the critic's failed gate carries a blocking agreement into NON-CONVERGENCE, so it is not repeated here
+    warnings: list[str] = (list(pipeline.design_warnings(sizing, aero, cad, fcs, notes, req=req, bom=bom,
+                                                         show_blocking=False)) if sizing else [])
     if req is not None:
         warnings += pipeline.payload_warnings(req, bom)
     if not state.get("converged"):

@@ -144,11 +144,12 @@ def _ld_notes(sizing: SizingOutput, aero: AeroStabilityOutput) -> list[str]:
 def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
                     cad: Optional[CADArtifacts], fcs: Optional[FCSArtifacts] = None,
                     closure_notes: Sequence[str] = (), *, req: Optional[OperationalRequirements] = None,
-                    bom: Optional[SelectedBOM] = None) -> tuple[str, ...]:
+                    bom: Optional[SelectedBOM] = None, show_blocking: bool = True) -> tuple[str, ...]:
     """Cross-checks between sizing, VSPAERO, the as-built CAD and SITL that the critic (M5) will act on, and the
     closed design's warning notes (`ClosedDesign.warning_notes`: cycle resolution, CAD re-run). `req` and `bom` let
     the as-built agreement re-check a heavier cycle-resolved kit's limits (K-70); without them such a kit is never
-    cleared (its gap is not shown as a mere warning), so the run's callers pass both."""
+    cleared (its gap is not shown as a mere warning), so the run's callers pass both. `show_blocking` False leaves a
+    blocking agreement out: the agent's critic already reports it as a failed gate (shown once)."""
     notes: list[str] = list(closure_notes)
     if fcs is not None and not fcs.passed:
         notes.append(f"SITL doublet test failed after {fcs.attempts} attempt(s) ({_governing_note(fcs)}): "
@@ -160,7 +161,7 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
         notes.extend(_ld_notes(sizing, aero))
     if cad is not None:
         agreement = as_built_agreement(sizing, cad, req, bom)
-        if agreement.warning or agreement.blocks:  # a run without the critic (this pipeline) still shows a failure
+        if agreement.warning or (agreement.blocks and show_blocking):  # the pipeline has no critic to show it
             notes.append(f"As-built agreement: {agreement.detail}")
         growth: float = cad.as_built_mass_kg / sizing.mtow_kg - 1
         # a kit-built design's agreement is the gate's (gear excluded, K-66; review I2): the totals line is for the rest
