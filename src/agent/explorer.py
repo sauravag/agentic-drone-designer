@@ -32,7 +32,8 @@ ExplorerMode = Literal["closure", "airframe", "improvement", "none"]
 # ~1.6x slower, and K-38 (every design matched at its own MTOW) adds matched passes: REQ_FAILED's full closure search
 # (8 levers, 21 evaluations) now takes 41.4-41.9 s on an idle host (three runs), so 45 s left only 1.07x; 55 s keeps
 # about a third of headroom (tests/test_explorer_budget.py). Kit-fix Step 3 (Task 17) re-measured it with the kit
-# closure in `evaluate`: 40.5-40.6 s, so 55 s stays. The improvement ranking (K-58, model estimate) takes 7.1 s for g1.
+# closure in `evaluate`: 40.5-40.6 s, so 55 s stays; with the levers on the model estimate (K-67) 40.5-40.9 s. The
+# improvement ranking (K-58, model estimate) takes 7.1 s for g1.
 CLOSURE_BUDGET_S: Final[float] = 55.0
 IMPROVEMENT_BUDGET_S: Final[float] = 10.0
 DISCRETE_RELATIVE_CHANGE: Final[float] = 1.0
@@ -55,7 +56,10 @@ STAGE_LABELS: Final[dict[str, str]] = {PROPULSION_STAGE: "the propulsion matchin
 BATTERY_LEVERS: Final[frozenset[str]] = frozenset({"liion_specific_energy", "liion_max_c_rate"})
 # Ruling K-58: a kit closure per lever does not fit IMPROVEMENT_BUDGET_S (g1's cold closure alone takes ~25 s), so the
 # improvement levers are ranked on the plain sizing and only the chosen (first-ranked) option is closed on its kit.
-IMPROVEMENT_BASIS_NOTE: Final[str] = "ranked on the model estimate; kit closure applied to the chosen option"
+# Ruling K-67 applies the same to the closure explorer (a kit-eligible failing design's levers would each cost a 14-54 s
+# closure against CLOSURE_BUDGET_S), with the same label.
+MODEL_ESTIMATE_BASIS_NOTE: Final[str] = "ranked on the model estimate; kit closure applied to the chosen option"
+IMPROVEMENT_BASIS_NOTE: Final[str] = MODEL_ESTIMATE_BASIS_NOTE
 # Re-review minor 3 (controller's call): a chosen option the kit closure stops closing hands on to the next-ranked one,
 # at most this many closures (each up to ~25 s cold), so one unlucky ranking cannot leave the designer with nothing.
 MAX_KIT_CLOSURE_TRIES: Final[int] = 3
@@ -103,7 +107,7 @@ class ExploreOption:
     closes: bool
     mtow_saved_kg: Optional[float]  # improvement mode only
     group_drop: bool
-    basis: str = ""  # how the option was evaluated (IMPROVEMENT_BASIS_NOTE in improvement mode)
+    basis: str = ""  # how the option was evaluated (MODEL_ESTIMATE_BASIS_NOTE: closure and improvement modes, K-58/K-67)
     kit_closed: bool = False  # its `result` is the kit-closed evaluation (the improvement explorer's chosen option)
     kit_closed_saved_kg: Optional[float] = None  # K-59: base closed MTOW - this option's closed MTOW (chosen only)
 
@@ -336,8 +340,10 @@ def _search_cruise(search: _Search, name: str, lever: Lever) -> ExploreOption:
 def explore_closure(req: OperationalRequirements, assumptions: DesignAssumptions, db_path: Path,
                     time_budget_s: float = CLOSURE_BUDGET_S) -> list[ExploreOption]:
     """Single changes that make `req` close; closing first by relative change, then non-closing. None when the
-    unchanged design already closes (any option would only look like a fix; see `unchanged_closes`)."""
-    search = _Search(req, assumptions, db_path, time.monotonic() + time_budget_s)
+    unchanged design already closes (any option would only look like a fix; see `unchanged_closes`).
+    Ruling K-67: the reference and the levers are evaluated on the plain sizing (model estimate); the first-ranked
+    closing option is then closed on its kit, outside the budget (`_close_chosen`, as K-58)."""
+    search = _Search(req, assumptions, db_path, time.monotonic() + time_budget_s, kit_closure=False)
     reference = search.probe(_change(REFERENCE_LABEL))
     if reference is not None and reference.closes:
         return []
@@ -347,7 +353,8 @@ def explore_closure(req: OperationalRequirements, assumptions: DesignAssumptions
         option = _search_cruise(search, name, lever) if lever.bound is None else _search_monotone(search, name, lever)
         if option is not None:
             options.append(option)
-    return sorted(options, key=lambda o: (not o.closes, o.relative_change if o.closes else 0.0))
+    ranked = sorted(options, key=lambda o: (not o.closes, o.relative_change if o.closes else 0.0))
+    return _close_chosen(search, ranked, None)
 
 
 # ----------------------------------------------------------- improvement ---
@@ -424,10 +431,10 @@ def _closed_option(search: _Search, option: ExploreOption, basis: Optional[RunBa
 
 
 def _close_chosen(search: _Search, options: list[ExploreOption], basis: Optional[RunBasis]) -> list[ExploreOption]:
-    """Every option labelled IMPROVEMENT_BASIS_NOTE. The first-ranked option that closes on the model estimate is
+    """Every option labelled MODEL_ESTIMATE_BASIS_NOTE. The first-ranked option that closes on the model estimate is
     closed on its kit; if the kit closure stops it closing, the next one is tried, up to MAX_KIT_CLOSURE_TRIES. The
     closing option comes first, then the tried ones that do not close, then the rest in ranked order."""
-    labelled = [replace(o, basis=IMPROVEMENT_BASIS_NOTE) for o in options]
+    labelled = [replace(o, basis=MODEL_ESTIMATE_BASIS_NOTE) for o in options]
     tried: dict[int, ExploreOption] = {}
     for index in [i for i, o in enumerate(labelled) if o.closes][:MAX_KIT_CLOSURE_TRIES]:
         tried[index] = _closed_option(search, labelled[index], basis)

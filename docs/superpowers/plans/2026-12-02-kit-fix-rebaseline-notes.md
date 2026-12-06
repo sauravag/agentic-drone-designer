@@ -907,8 +907,18 @@ packed leg height) differs from sizing's (0.388 kg), compared without the gear o
   g1_hand 46.8 s, g1_epp_hand 51.6 s; g2 1.6 s, g2_vtail 2.4 s, g3 5.1 s (one sizing each).
 - Explorer, idle host, cold process, three runs each (`kitfix/step3/time_explorer.py`):
   - Closure explorer, REQ_FAILED full search: 40.5 / 40.6 / 40.5 s, 21 evaluations, 8 levers, none cut.
-    `MEASURED_FULL_SEARCH_S` 41.9 → 40.6 s; `CLOSURE_BUDGET_S` stays 55 s (1.35×, K-22/K-39 keep ≥ 1.3×).
     REQ_FAILED never closes, so none of its evaluations reaches a kit closure.
+  - **Ruling K-67 (Task 17 fix):** the measured budget never covered a kit case, so the closure explorer now follows
+    K-58. Its reference and levers are evaluated on the model estimate, and only the first-ranked closing option is
+    closed on its kit, outside the budget. Every option carries the same label: "ranked on the model estimate; kit
+    closure applied to the chosen option". Re-measured, three runs:
+    - REQ_FAILED: the budgeted search 40.9 / 40.5 / 40.8 s, 21 evaluations, none cut. The chosen option
+      (liion_specific_energy, Group 3) adds a 9.5–9.6 s closure. `MEASURED_FULL_SEARCH_S` 41.9 → 40.9 s;
+      `CLOSURE_BUDGET_S` stays 55 s (1.34×, ≥ 1.3×).
+    - A kit-eligible failing design, G1 at 4 h (no propulsion set matches; its options are Group 1 kit designs): the
+      budgeted search 27.6 / 27.7 / 27.5 s with every lever evaluated. The chosen option's kit closure adds 15.4 s.
+      Before K-67 the same search cut 5 of its 8 levers at 55 s. Pinned by
+      `test_a_kit_eligible_failing_design_evaluates_every_lever_within_the_budget`.
   - Improvement explorer, g1: ranking (the reference and six levers on the model estimate, K-58) 7.1 / 7.1 /
     7.1 s inside the 10 s budget (1.41×); the chosen option's kit closure 3.5–3.6 s, outside the budget; 10.6–10.7 s
     in total. New pin: `MEASURED_IMPROVEMENT_RANKING_S` 7.1 s with the same 1.3× headroom test.
@@ -940,6 +950,7 @@ figure −3.3 % (K-66).
 
 - Host full suite (`PROP_TABLE_CACHE_DIR` set): **2996 passed, 33 skipped, 0 failed** (57:10). The new skip is
   `test_cad_rerun_docker.py` (no openvsp on the host).
+- After the K-67 fix: host full suite **2997 passed, 33 skipped, 0 failed** (1:00:12).
 - Docker full suite (`isr-forge:latest`, prop-table cache mounted): **3032 passed, 1 skipped, 0 failed** (1:56:07, run
   beside the host suite). That count includes the forced CAD re-run case, which also passed on its own (4 passed,
   491.66 s).

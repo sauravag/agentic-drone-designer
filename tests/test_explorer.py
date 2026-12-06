@@ -197,8 +197,12 @@ def test_improvement_levers_use_the_model_estimate(db: Path) -> None:
     assert second.result == evaluate(req, assumptions, knobs, db, kit_closure=False)
 
 
-def test_closure_options_carry_no_ranking_basis(closure_options: list) -> None:
-    assert all(o.basis == "" and not o.kit_closed for o in closure_options)
+def test_closure_options_are_ranked_on_the_model_estimate(closure_options: list) -> None:
+    # Ruling K-67 (Task 17): the closure explorer follows K-58; every option is labelled with the model-estimate basis
+    # and only the first-ranked closing option is closed on its kit (was: no basis, nothing kit-closed)
+    assert all(o.basis == IMPROVEMENT_BASIS_NOTE for o in closure_options)
+    assert closure_options[0].closes and closure_options[0].kit_closed
+    assert not any(o.kit_closed for o in closure_options[1:])
 
 
 RUN_KNOBS: Final[dict[str, float]] = {"aspect_ratio": 9.0}  # a critic-adjusted knob the run sized with
