@@ -959,6 +959,8 @@ figure −3.3 % (K-66).
 - Host full suite (`PROP_TABLE_CACHE_DIR` set): **2996 passed, 33 skipped, 0 failed** (57:10). The new skip is
   `test_cad_rerun_docker.py` (no openvsp on the host).
 - After the K-67 fix: host full suite **2997 passed, 33 skipped, 0 failed** (1:00:12).
+- After the K-69 fix (c61b920): host full suite **2998 passed, 33 skipped, 0 failed** (1:01:13).
+- After the Task 17 review round 1 (c0424c7, final code HEAD): host full suite **2998 passed, 33 skipped, 0 failed** (1:02:24); Docker full suite **3034 passed, 1 skipped, 0 failed** (2:03:27, run beside the host suite).
 - Docker full suite (`isr-forge:latest`, prop-table cache mounted): **3032 passed, 1 skipped, 0 failed** (1:56:07, run
   beside the host suite). That count includes the forced CAD re-run case, which also passed on its own (4 passed,
   491.66 s).
