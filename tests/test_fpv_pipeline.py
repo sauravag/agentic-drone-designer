@@ -221,7 +221,9 @@ def test_fpv_run_never_reaches_openvsp_or_cost(tmp_path: Path, monkeypatch: pyte
     def _boom(*_: object, **__: object) -> None:
         raise AssertionError("an FPV run must not reach this stage")
 
-    for name in ("run_aero_cad", "run_sitl", "price_run", "size_aircraft", "select_bom", "resolve_stages"):
+    # Since the kit-fix merge the pipeline sizes fixed-wing designs through size_as_built (which also selects the parts
+    # list, replacing size_aircraft and select_bom here) and re-sizes on a CAD ledger through size_from_cad.
+    for name in ("run_aero_cad", "run_sitl", "price_run", "size_as_built", "size_from_cad", "resolve_stages"):
         monkeypatch.setattr(pipeline, name, _boom)
     run = run_design(_scout(), outputs_root=tmp_path, db_path=db_path)
     assert isinstance(run, FpvDesignRun)

@@ -82,7 +82,8 @@ def test_sizing_failure_names_both_masses_when_over_the_edited_limit() -> None:
     with pytest.raises(SizingDivergenceError) as err:
         size_aircraft(_hand(hand_launch_max_mtow_kg=limit))
     text = str(err.value)
-    assert f"{limit:g} kg" in text and f"{sized.mtow_kg:.1f} kg" in text
+    # The sized MTOW is quoted to 3 decimals since kit-fix ruling K-74 (ceiling messages never round the excess away)
+    assert f"{limit:g} kg" in text and f"{sized.mtow_kg:.3f} kg" in text
 
 
 def test_sizing_carries_the_launch_and_material_for_downstream_tools() -> None:
