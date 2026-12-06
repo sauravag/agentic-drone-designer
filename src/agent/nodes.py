@@ -361,12 +361,13 @@ def compile_report(state: DesignState, ctx: AgentContext) -> Update:
     options: list[ExploreOption] = []
     explanation: Optional[OptionsExplanation] = None
     note: Optional[str] = None
-    if mode == "closure" and unchanged_closes(inputs.requirements, inputs.design_assumptions, ctx.db_path):
+    settings = state.get("fabrication") or DEFAULT_FABRICATION  # the run's kit settings (K-73)
+    if mode == "closure" and unchanged_closes(inputs.requirements, inputs.design_assumptions, ctx.db_path, settings):
         mode, note = "airframe", unchanged_closes_note(state)  # no closure option would be a real fix
         inputs = replace(inputs, explorer_note=note)
     if mode == "closure":
         _tool(ctx, "compile_report: exploring options that close the design")
-        options = explore_closure(inputs.requirements, inputs.design_assumptions, ctx.db_path)
+        options = explore_closure(inputs.requirements, inputs.design_assumptions, ctx.db_path, settings)
         _write(state, "options.json", [option.to_json() for option in options])
         facts = _options_facts(options, state)
         explanation = _explain_options(ctx, facts) if options else None

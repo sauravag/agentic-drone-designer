@@ -17,6 +17,7 @@ import pytest
 
 from src.agent import explorer
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
+from src.schemas.fabrication import DEFAULT_FABRICATION
 from tests.reference_designs import G1_ELECTRIC_FW, REQ_FAILED
 
 NO_BUDGET: Final[float] = math.inf
@@ -53,7 +54,8 @@ def counted_search(tmp_path_factory: pytest.TempPathFactory) -> tuple[list, int]
     patch = pytest.MonkeyPatch()
     patch.setattr(explorer, "evaluate", counted)
     try:
-        options = explorer.explore_closure(REQ_FAILED, DEFAULT_ASSUMPTIONS, db, time_budget_s=NO_BUDGET)
+        options = explorer.explore_closure(REQ_FAILED, DEFAULT_ASSUMPTIONS, db, DEFAULT_FABRICATION,
+                                           time_budget_s=NO_BUDGET)
     finally:
         patch.undo()
     return options, len(calls)
@@ -89,7 +91,7 @@ def test_a_kit_eligible_failing_design_evaluates_every_lever_within_the_budget(t
     db = seed_database(tmp_path / "catalog.db")
     req = G1_ELECTRIC_FW.model_copy(update={"endurance_hours": KIT_ELIGIBLE_FAILED_ENDURANCE_H})
 
-    options = explorer.explore_closure(req, DEFAULT_ASSUMPTIONS, db)  # the production budget
+    options = explorer.explore_closure(req, DEFAULT_ASSUMPTIONS, db, DEFAULT_FABRICATION)  # the production budget
 
     assert options and not [o.lever for o in options if o.result.reason == explorer.TIME_BUDGET_REASON]
     assert all(o.basis == explorer.MODEL_ESTIMATE_BASIS_NOTE for o in options)

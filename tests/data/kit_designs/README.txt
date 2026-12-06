@@ -1,4 +1,5 @@
-Saved designs that still build the laser-cut kit (tests/reference_designs.py: saved_kit_design, KIT_DESIGN_CASES).
+Saved pre-matching reference designs for the laser-cut kit tests (tests/reference_designs.py: saved_kit_design,
+KIT_DESIGN_CASES): g1 and g1_hand build the kit; g2 and g2_vtail are kit refusal fixtures (WR-01 pin).
 
 g1, g2, g2_vtail, g1_hand: the reference missions as master df94b76 sized them (before propulsion matching), the
 designs the kit, CAD-packing and fabrication tests were written for. Since the 2026-11-25 matched-propulsion

@@ -33,6 +33,7 @@ from src.ui import cost_presenters
 from src.ui import electrical_presenters as electrical
 from src.ui import presenters
 from src.viewer.build import VIEWER_FILE
+from src.units import MM_PER_M
 
 logger = logging.getLogger(__name__)
 FABRICATION_FILE: Final[str] = "fabrication.json"  # written by both pipelines
@@ -50,9 +51,8 @@ SECTION_COST: Final[str] = "Cost estimate"
 SECTION_SITL: Final[str] = "Flight control and SITL robustness check"
 SECTION_AS_BUILT: Final[str] = "As built: sized vs built"
 
-M_TO_MM: Final[float] = 1e3
-# Kit-fix spec 5.5: tail gust stated as out of scope, with the reason. Quoted from its basis (ruling K6,
-# load_case_basis.GUST_METHOD_BASIS) so the two cannot drift (review M4): the scope sentence and the "Not added now
+# Kit-fix spec 5.5: tail gust stated as out of scope, with the reason. Quoted from its basis (ruling K6, recorded in
+# load_case_basis.GUST_METHOD_BASIS without the ID, final review M3) so the two cannot drift (review M4): the scope sentence and the "Not added now
 # because ..." sentence.
 GUST_BASIS_SENTENCES: Final[tuple[str, ...]] = tuple(GUST_METHOD_BASIS.split(". "))
 TAIL_GUST_SCOPE_NOTE: Final[str] = "Tail gust: " + ". ".join(
@@ -264,7 +264,7 @@ def hand_launch_section(requirements: OperationalRequirements) -> list[str]:
 
 
 def _pod_mm(diameter_m: float, length_m: float) -> str:
-    return f"{diameter_m * M_TO_MM:.1f} × {length_m * M_TO_MM:.1f} mm"
+    return f"{diameter_m * MM_PER_M:.1f} × {length_m * MM_PER_M:.1f} mm"
 
 
 def _built_pod_line(sizing: SizingOutput, cad: Optional[CADArtifacts]) -> str:

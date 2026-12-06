@@ -16,7 +16,7 @@ from typing import Final, Optional
 from src.schemas.components import SelectedBOM
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import PhaseResult, SizingOutput
-from src.tools.fabrication.build_kit import MAX_DOD_GROUP
+from src.tools.fabrication.build_kit import MAX_DOD_GROUP, kit_covers_group
 from src.tools.sizing.reserve import RESERVE_MIN, mission_energy_j, reserve_with_energy
 from src.tools.sizing.topology import (classify_group, effective_max_stall_speed_ms, hand_launch_limits,
                                        resolved_launch_method)
@@ -79,7 +79,7 @@ def _launch_mass(req: OperationalRequirements, as_built_kg: float) -> Optional[s
 
 def _kit_cap(as_built_kg: float) -> Optional[str]:
     group = classify_group(as_built_kg)
-    if group <= MAX_DOD_GROUP:
+    if kit_covers_group(group):
         return None
     return (f"the as-built {as_built_kg:.3f} kg is DoD Group {group}, past the Group 2 line the laser-cut kit covers "
             f"(Group 1–{MAX_DOD_GROUP} only)")

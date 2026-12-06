@@ -252,9 +252,9 @@ def test_an_unsettled_loop_raises_naming_its_states(monkeypatch: pytest.MonkeyPa
 def test_evaluate_returns_failure_not_exception_and_caches(db: Path) -> None:
     assert not evaluate(REQ_FAILED, A, {}, db).closes  # a design error is a failed Evaluation, never raised
     refusing_req = KIT_VARIANTS["g1_kit"]  # its kit refuses: no kit, never a KitUnavailable
-    first = evaluate(refusing_req, A, {}, db)
+    first = evaluate(refusing_req, A, {}, db, S)  # K-73: the kit closure on the given settings
     hits = size_as_built.cache_info().hits
-    second = evaluate(refusing_req, A, {}, db)
+    second = evaluate(refusing_req, A, {}, db, S)
     assert first == second and first.mtow_kg is not None and size_as_built.cache_info().hits >= hits + 1
 
 
@@ -263,7 +263,7 @@ def test_entry_points_agree_on_mtow(db: Path, tmp_path: Path) -> None:
     ctx = nodes.AgentContext(llm=None, outputs_root=tmp_path, db_path=db, with_aero_cad=False, with_sitl=False)
     state = {"requirements": G1_ELECTRIC_FW, "out_dir": str(tmp_path)}
     update = nodes.run_sizing(state, ctx)  # type: ignore[arg-type]
-    evaluated = evaluate(G1_ELECTRIC_FW, A, {}, db)
+    evaluated = evaluate(G1_ELECTRIC_FW, A, {}, db, S)
     assert run.sizing.mtow_kg == update["sizing_results"].mtow_kg == evaluated.mtow_kg
     assert run.sizing.structure_source == CYCLE_RESOLVED_KIT_SOURCE  # Task 14 fix round (M2): g1 resolves a cycle
 

@@ -21,7 +21,7 @@ from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import DEFAULT_WING_STATION, AircraftLayout, layout_from_sizing
 from src.tools.electrical.placement import AvionicsPlacementError, external_avionics
-from src.tools.fabrication.build_kit import MAX_DOD_GROUP, build_kit
+from src.tools.fabrication.build_kit import build_kit, kit_eligible  # kit_eligible: re-exported (closure, tests)
 from src.tools.fabrication.kit import Kit, KitUnavailable
 from src.tools.sizing.layouts import PusherBoomClearanceError
 
@@ -42,12 +42,6 @@ def _fixed_parts(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout)
 def _json(model: BaseModel) -> str:
     """A model as JSON without its computed fields (so it validates back under extra="forbid")."""
     return model.model_dump_json(exclude=set(type(model).model_computed_fields))
-
-
-def kit_eligible(sizing: SizingOutput) -> bool:
-    """A design the laser-cut / EPP kit covers at all (Group 1-2, `build_kit.MAX_DOD_GROUP`; K-54 keeps the cap at
-    the Group 2 line)."""
-    return sizing.dod_group <= MAX_DOD_GROUP
 
 
 def default_station_layout(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float) -> AircraftLayout:

@@ -30,6 +30,7 @@ from src.tools.fabrication.fuselage_parts import fuselage_parts, mount_stations
 from src.tools.fabrication.tubes import (MIN_WEB_M, NO_PLATE_LOADS, PIN_CHORD_FRACTION, KitUnavailable, PinOverload,
                                          PinPlan, SparPlan, StationRefusal, pin_for_load)
 from src.tools.fabrication.wing_parts import root_bolt_check, root_pin_check, root_spar_outlines, socket_axis_m
+from src.units import PERCENT
 
 PIN_STATION_STEP: Final[float] = 0.05  # K-40: the controller's call, the pin moves forward 5 % chord per step
 PIN_FORWARD_LIMIT: Final[float] = 0.20  # K-41: the controller's call, the search's forward end ("about 20 %")
@@ -37,7 +38,6 @@ STATION_EPS: Final[float] = 1e-9  # float tolerance on chord fractions
 STATION_DECIMALS: Final[int] = 12  # stations are rounded so 0.70 - 3 x 0.05 reads 0.55
 ROOT_DOUBLER_LABEL: Final[str] = "WR-01"
 PLATE_LABEL_PREFIX: Final[str] = "WM-"  # the wing-box plates and their bosses (`fuselage_parts`)
-PERCENT: Final[float] = 100.0
 BOLT_STATION_STEP: Final[float] = 0.025  # K-45: the wing bolt steps 2.5 % chord (the implementer's call)
 BOLT_FORWARD_LIMIT: Final[float] = 0.275  # K-45 ("about 25-50 %"): forward to just aft of the spar (25 %)
 BOLT_AFT_LIMIT: Final[float] = 0.50  # K-45: and aft to half chord, tried last

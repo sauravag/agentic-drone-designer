@@ -218,7 +218,7 @@ def test_the_tail_gust_note_is_taken_from_its_basis() -> None:
     assert body != report.TAIL_GUST_SCOPE_NOTE
     for sentence in body.split(". "):
         assert sentence.rstrip(".") in GUST_METHOD_BASIS
-    assert "Out of scope by ruling K6" in body and "does not carry" in body
+    assert "Out of scope by a scope decision" in body and "does not carry" in body and "K6" not in body
 
 
 def test_the_section_states_the_unchecked_load_cases_and_tail_gust_scope(tmp_path: Path) -> None:
@@ -365,11 +365,22 @@ def _gearless(case: str, sized: float) -> SizingOutput:
 
 
 @pytest.mark.parametrize("case, sized, built, passed, gap", [
-    ("g1_hand", 7.001, 7.001, True, "+0.0 %"),       # Task 16 Docker: kit, no gear on either side
-    ("g1_epp_hand", 3.563, 4.072, True, "+14.3 %"),  # Task 16 Docker: cycle-resolved, the K-64 warning
+    ("g1_hand", 7.001, 7.001, True, "+0.0 %"),        # Task 16 Docker: kit, no gear on either side
+    # final review I1 / K-70: cycle-resolved and 14.3 % heavier as built, its wing (sized at the 8.333 m/s hand-launch
+    # stall cap) stalls above the cap at the as-built mass, so the gate fails and names the cap (was a K-64 warning)
+    ("g1_epp_hand", 3.563, 4.072, False, "+14.3 %"),
 ])
 def test_hand_launched_kits_with_a_gearless_ledger_say_no_gear(case: str, sized: float, built: float, passed: bool,
-                                                               gap: str) -> None:
-    gate = agreement_gate(_gearless(case, sized), cad(as_built=built, as_built_ledger={"wing": 0.5, "fuselage": 0.4}))
+                                                               gap: str, tmp_path: Path) -> None:
+    from src.tools.database.matcher import select_bom
+    from src.tools.database.seed_data import seed_database
+    from src.tools.sizing.mission_solver import component_needs
+    from tests.reference_designs import CASES
+
+    sizing = _gearless(case, sized)
+    bom = select_bom(seed_database(tmp_path / "catalog.db"), component_needs(sizing, CASES[case]))
+    built_cad = cad(as_built=built, as_built_ledger={"wing": 0.5, "fuselage": 0.4})
+    gate = critic.agreement_gate(sizing, built_cad, CASES[case], bom)
     assert gate.passed is passed and gap in gate.detail
     assert "no landing gear on either side" in gate.detail and "not separable" not in gate.detail
+    assert passed or "hand-launch stall cap" in gate.detail

@@ -782,7 +782,7 @@ def test_tail_root_clashing_with_a_fuselage_part_refuses_the_kit(label, vtail_ki
 
 
 # The matched-propulsion reference designs whose kit is refused (user, 2026-11-25: "accept, kit fixes later"); the kit
-# tests above run on their saved pre-matching records (conftest `kit_designs`). Kit limits are fixed in a later branch.
+# tests above run on their saved pre-matching records (conftest `kit_designs`).
 # 2026-12-02 electrical re-baseline: g1 builds its kit again (named avionics placed individually, 4.11 kg), so it left
 # this list (`test_g1_builds_its_kit_again`).
 # Step 1 re-baseline (kit-fix spec §5.1): g2 books its rounded 12S20P pack, sizes to 25.107 kg (Group 3) and is

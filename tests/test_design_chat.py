@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from src.agent.agent_schemas import DesignerTurn, FieldChange, ProposedChange
-from src.agent.design_chat import (HISTORY_BUDGET, LATE_WHAT_IFS_NOTE, MAX_ROUNDS, MAX_WHAT_IFS, ROUND_LIMIT_NOTE,
+from src.agent.design_chat import (BASIS_NOTE, HISTORY_BUDGET, LATE_WHAT_IFS_NOTE, MAX_ROUNDS, MAX_WHAT_IFS, ROUND_LIMIT_NOTE,
                                    ChatContext, ChatMessage, answer, to_change_set)
 from src.agent.critic import RESERVE_MIN
 from src.agent.evaluator import Evaluation, round_fact
@@ -79,7 +79,7 @@ def test_the_second_round_briefing_carries_the_solver_result(db: Path) -> None:
     (seen,) = second["what_if_results"]
     assert seen["result"] == reply.what_ifs[0].result.as_facts()  # type: ignore[union-attr]
     assert seen["change"]["requirements"] == {"endurance_hours": 4.0}
-    assert reply.role == "agent" and reply.text == "done"
+    assert reply.role == "agent" and reply.text == f"done\n\n{BASIS_NOTE}"  # K-73: the what-ifs' basis
 
 
 def test_round_limit_and_invalid_changes(db: Path) -> None:
@@ -88,7 +88,7 @@ def test_round_limit_and_invalid_changes(db: Path) -> None:
     reply = answer(llm, _ctx(db), (), "try 99C")
     assert reply.rounds == MAX_ROUNDS and reply.what_ifs[0].error
     assert reply.what_ifs[0].result is None and "Max discharge (Li-ion)" in reply.what_ifs[0].error
-    assert reply.text == f"more\n\n{ROUND_LIMIT_NOTE}"
+    assert reply.text == f"more\n\n{BASIS_NOTE}\n\n{ROUND_LIMIT_NOTE}"
     assert [json.loads(p)["final_round"] for _, p in llm.calls] == [False] * (MAX_ROUNDS - 1) + [True]
 
 

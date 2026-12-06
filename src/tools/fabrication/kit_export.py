@@ -96,8 +96,8 @@ RETENTION_STEPS: Final[tuple[str, ...]] = (
     "From inside the fuselage, put a washer on the bolt and drive it through `WM-R` (or `WM-L`), the cover and "
     "`WR-01` (or `WL-01`) into the captive nut; tighten by hand, it is nylon.",
 )
-BOLT_STRENGTH_NOTE: Final[str] = (  # Task 7 (K-47)
-    "Wing bolt strength (K-47): the {size} nylon bolt's shear at the plate/doubler interface, {shear:.1f} MPa on its "
+BOLT_STRENGTH_NOTE: Final[str] = (  # Task 7 (ruling K-47; final review M3: no ruling ID in the build sheet)
+    "Wing bolt strength: the {size} nylon bolt's shear at the plate/doubler interface, {shear:.1f} MPa on its "
     "thread root under the pin's couple load ({load:.0f} N), is within {allow:.1f} MPa ({basis}). Bending of the "
     "bolt's shank across the fuselage cover gap is not checked. The rating is for nylon conditioned at 50 % RH; it does "
     "not cover water-saturated nylon."

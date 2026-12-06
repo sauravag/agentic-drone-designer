@@ -14,6 +14,7 @@ from src import pipeline
 from src.agent.graph import run_agent
 from src.agent import providers
 from src.agent.design_chat import ChatContext, ChatMessage, answer
+from src.agent.evaluator import evaluate_as_run
 from src.agent.explorer import ExploreOption, RunBasis, explore_improvement
 from src.agent.report import inline
 from src.agent.llm import StructuredLLM
@@ -179,10 +180,20 @@ def explore(view: AgentRunView, db_path: Path) -> tuple[ExploreOption, ...]:
     """On-demand improvement mode: what shrinks a converged design the most per stated step."""
     if view.status != STATUS_CONVERGED or view.requirements is None or view.sizing is None:
         raise ValueError("improvement options need a converged design with sizing results")
-    # K-59: the run's sizing is the design's own kit/mass closure (its knobs, reserves and kit settings), the basis the
-    # chosen option is closed on and its kit-closed saving is measured against
-    basis = RunBasis(view.sizing_overrides, view.fabrication, view.sizing.mtow_kg)
-    return tuple(explore_improvement(view.requirements, view.design_assumptions, db_path, run_basis=basis))
+    closed_mtow = _host_closed_mtow_kg(view, view.requirements, view.sizing, db_path)
+    basis = RunBasis(view.sizing_overrides, closed_mtow)
+    return tuple(explore_improvement(view.requirements, view.design_assumptions, db_path, view.fabrication,
+                                     run_basis=basis))
+
+
+def _host_closed_mtow_kg(view: AgentRunView, req: OperationalRequirements, sizing: SizingOutput,
+                         db_path: Path) -> Optional[float]:
+    """The run's MTOW on the host kit/mass closure (its knobs, reserves and kit settings), the basis the chosen option
+    is closed on (K-59). The run's sizing is that closure unless a CAD re-run was attempted (final review M6): a kept
+    re-run re-sized on the CAD ledger, so the host closure is evaluated again (cached in this process)."""
+    if view.cad is None or view.cad.cad_reruns == 0:
+        return sizing.mtow_kg
+    return evaluate_as_run(req, view.design_assumptions, view.sizing_overrides, view.fabrication, db_path).mtow_kg
 
 
 def _critic_line(entry: dict[str, Any]) -> str:

@@ -27,7 +27,7 @@ from src.tools.aero_cad.components import required_fuselage_length_m
 from src.tools.aero_cad.layout import DEFAULT_WING_STATION, WING_STATION_SCAN, AircraftLayout, layout_from_sizing
 from src.tools.electrical.ampacity import WiringError
 from src.tools.electrical.placement import AvionicsPlacementError
-from src.tools.fabrication.build_kit import MAX_DOD_GROUP
+from src.tools.fabrication.build_kit import kit_eligible
 from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
 from src.tools.sizing.layouts import PusherBoomClearanceError
 
@@ -90,7 +90,7 @@ class _Search:
         self.min_length: float = required_fuselage_length_m(sizing, bom, max(self.min_diameter, sizing.fuselage_diameter_m))
         self.evaluated: dict[float, BalancedDesign | None] = {}
         self.best: BalancedDesign | None = None
-        self.kit_eligible: bool = sizing.dod_group <= MAX_DOD_GROUP
+        self.kit_eligible: bool = kit_eligible(sizing)
         self.first_balanced: BalancedDesign | None = None  # kept apart from `best` (ruling T4-2)
         self.first_balanced_at: int = 0  # evaluations made when it was found
         self.reasons: dict[str, str] = {}  # last infeasibility message per exception type

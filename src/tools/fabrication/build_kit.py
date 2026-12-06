@@ -143,6 +143,7 @@ from src.tools.fabrication.wing_stiffness import (
 from src.tools.sizing.layouts import layout_spec
 
 MAX_DOD_GROUP: Final[int] = 2
+KIT_GROUPS_REFUSAL: Final[str] = "laser-cut construction covers Group 1–2 designs only"
 # (tail, propeller, booms) LayoutSpec combinations the kit has parts and checks for; any other is refused whole
 BUILT_LAYOUT_PARTS: Final[frozenset[tuple[str, str, str]]] = frozenset({("conventional", "tractor_nose", "centre"),
                                                                        ("v", "pusher_boom_end", "centre")})
@@ -625,11 +626,22 @@ def _split_all(parts: Sequence[KitPart], settings: FabricationSettings) -> tuple
     return tuple(piece for part in parts for piece in split_to_bed(part, settings))
 
 
+def kit_covers_group(group: int) -> bool:
+    """The one kit-cap test (final review M8): the laser-cut / EPP kit covers DoD Groups 1 to MAX_DOD_GROUP (K-54 keeps
+    the cap at the Group 2 line). Every site that asks whether a design gets a kit calls this or `kit_eligible`."""
+    return group <= MAX_DOD_GROUP
+
+
+def kit_eligible(sizing: SizingOutput) -> bool:
+    """A design the laser-cut / EPP kit covers at all (`kit_covers_group` of its DoD group)."""
+    return kit_covers_group(sizing.dod_group)
+
+
 def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
               components: Sequence[PlacedComponent], settings: FabricationSettings) -> Kit:
     """The whole kit for a Group 1-2 design; raises `KitUnavailable` when any part cannot be made from stock."""
-    if sizing.dod_group > MAX_DOD_GROUP:
-        raise KitUnavailable("laser-cut construction covers Group 1–2 designs only")
+    if not kit_eligible(sizing):
+        raise KitUnavailable(KIT_GROUPS_REFUSAL)
     spec = layout_spec(sizing.airframe_layout)
     if (spec.tail, spec.propeller, spec.booms) not in BUILT_LAYOUT_PARTS:
         label: str = LAYOUT_LABELS.get(sizing.airframe_layout, sizing.airframe_layout)

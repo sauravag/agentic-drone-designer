@@ -67,8 +67,9 @@ LANDING_SINK_RATE_FLOOR_MS_BASIS: Final[str] = (
     "`landing_sink_rate_ms(W/S)` applies the whole clause. The floor governs while W/S < 6.4 lb/ft^2 (306.7 N/m^2); "
     "G2 is about 3.7 lb/ft^2. Cross-check: NATO AEP-83 (STANAG 4703, fixed-wing UA up to 150 kg, Ed. A v1 "
     "ratification draft) Annex B UL.GL.1 sets the drop height h = 3.6 sqrt(W/S) in, 'but h larger than 9 in', and "
-    "9 in falls at sqrt(2 g h) = 2.12 m/s. Applied: the sink speed of the gear-attachment and battery-retention "
-    "landing cases (Task 10), and of the EPP belly landing (K-26: it replaces the unsourced 1.5 m/s)."
+    "9 in falls at sqrt(2 g h) = 2.12 m/s. Applied: the sink speed of the EPP belly landing (ruling K-26: it "
+    "replaces the unsourced 1.5 m/s). Recorded for the gear-attachment and battery-retention landing cases, which "
+    "were skipped (ruling K-54): no check uses it for them, and the build sheet and report list them as not checked."
 )
 
 LANDING_WING_LIFT_FRACTION: Final[float] = 2.0 / 3.0
@@ -97,7 +98,7 @@ GEAR_STROKE_M_BASIS: Final[str] = (
     "UAV gear patents give no figures, and the one published deflection found (UAVOS prepreg main gear spring, 160 mm "
     "at an 1,800 kg test overload, dronelife.com 2025-02-06) is for a far heavier aircraft. AEP-83 Annex B and "
     "23.473 both leave d to the gear's design, and the kit's GearGeometry has no stroke. Without d, "
-    "landing_load_factor cannot be evaluated, so the gear-attachment case (Task 10) stays off per K6."
+    "landing_load_factor cannot be evaluated; the gear-attachment case is not checked (skipped, ruling K-54)."
 )
 
 LANDING_LOAD_FACTOR: Final[Optional[float]] = None
@@ -152,8 +153,9 @@ ENVELOPE_SPEED_BASIS: Final[str] = (
     "cruise speed. NATO AEP-83 (STANAG 4703) UL2.1 for UA: 'the maximum operating speed should be no more than 0.9 "
     "the maximum design speed' (V_D >= 1.11 V_C,max), which 1.4 V_cruise meets while V_C,max <= 1.26 V_cruise. "
     "Despite its name, the constant gives the design dive speed V_D for loads (V_D = 1.4 V_cruise); the never-exceed "
-    "speed is lower, V_NE <= 0.9 V_D (23.1505(a), cited by the Task 5 review, not retrieved here). Applied: the "
-    "cruise-torsion case (Task 9) may use q at V_D = VNE_TO_CRUISE x V_cruise as the envelope speed."
+    "speed is lower, V_NE <= 0.9 V_D (23.1505(a), cited by the Task 5 review, not retrieved here). Recorded for a "
+    "later cruise-torsion case (q at V_D = VNE_TO_CRUISE x V_cruise as the envelope speed); that case was skipped "
+    "(ruling K-54), so no check uses it now, and the build sheet and report list it as not checked."
 )
 
 # ----------------------------------------------------------------------------------------------- tail gust ---
@@ -168,7 +170,7 @@ GUST_DERIVED_VELOCITY_MS_BASIS: Final[str] = (
 
 GUST_METHOD: Final[Optional[str]] = None
 GUST_METHOD_BASIS: Final[str] = (
-    "Out of scope by ruling K6, a scope decision (dated 2026-12-03), not a missing source: the method is sourced. "
+    "Out of scope by a scope decision (dated 2026-12-03), not a missing source: the method is sourced. "
     "14 CFR 23.425(d), 1-1-11 edition (historical), https://www.govinfo.gov/content/pkg/CFR-2011-title14-vol1/pdf/"
     "CFR-2011-title14-vol1-sec23-425.pdf: 'the incremental load due to the gust must be computed as follows only on "
     "airplane configurations with aft-mounted, horizontal surfaces, unless its use elsewhere is shown to be "
@@ -245,17 +247,19 @@ BATTERY_STRAP_ALLOW_N_BASIS: Final[str] = (
     "https://www.spanset.com/uploads/default/PIMTree/cambuckle12525-tds-12322-en-uk-4.pdf: 'Main Material Polyester, "
     "Webbing Width B 25 mm, Lashing Capacity 250 daN', one-piece straps 0.5 m to 8 m (item CB01155 / CB1155 LC250/25, "
     "e.g. 0.5 m: global item 2025367). 250 daN = 2,500 N per strap in straight tension. The lashing capacity is the "
-    "datasheet's rated load; the EN 12195-2 definition behind it was not read. Applied (Task 10): the battery's "
-    "landing load <= BATTERY_STRAP_ALLOW_N x BATTERY_STRAPS_PER_PACK / FS, the FS on top of a rated working load "
-    "being conservative. The datasheet's 'Weight Net 0.2 kg' is not tied to a length, so the strap's mass is not "
+    "datasheet's rated load; the EN 12195-2 definition behind it was not read. Recorded for a later "
+    "battery-retention landing case (the battery's landing load <= BATTERY_STRAP_ALLOW_N x BATTERY_STRAPS_PER_PACK / "
+    "FS, the FS on top of a rated working load being conservative); that case was skipped (ruling K-54), so no check "
+    "uses it now. The datasheet's 'Weight Net 0.2 kg' is not tied to a length, so the strap's mass is not "
     "taken from it. Searched first, without a newton rating: Lumenier, STRIX, RDQ and Rotor Riot Kevlar lipo straps "
     "(size and weight only) and Velcro ONE-WRAP #29 (per width and per area, 'not a nominal specification')."
 )
 
 BATTERY_STRAPS_PER_PACK: Final[int] = 2
 BATTERY_STRAPS_PER_PACK_BASIS: Final[str] = (
-    "The controller's call, ruling K-25 (recorded 2026-12-03): 2 straps per pack, named on the build sheet with the "
-    "BATTERY_STRAP_ALLOW_N product. Not a sourced figure: no standard or datasheet giving a strap count rule was found "
+    "The controller's call, ruling K-25 (recorded 2026-12-03): 2 straps per pack, for the battery-retention case "
+    "with BATTERY_STRAP_ALLOW_N; that case was skipped (ruling K-54), so neither a check nor the build sheet uses it "
+    "now. Not a sourced figure: no standard or datasheet giving a strap count rule was found "
     "in the same research pass."
 )
 

@@ -23,6 +23,7 @@ from src.tools.fabrication.load_case_basis import (ANC18_BIRCH_FSWX_PSI, NYLON_B
                                                    PIN_EDGE_DISTANCE_RATIO, PLY_TENSILE_ALLOW_PA, PSI_TO_PA)
 from src.tools.fabrication.rib_outline import Hole, rect_face
 from src.tools.fabrication.tubes import BOSS_THICKNESS_FACTOR, MIN_WEB_M, RATIO_EPS, KitUnavailable
+from src.units import MM_PER_M
 
 PIN_BOSS_WIDTH_M: Final[float] = 0.003  # R31 pin boss annulus: the minimum radial width
 HOLE_RADIUS_DIAMETERS: Final[float] = 0.5  # a hole's own edge sits half a diameter from its centre
@@ -30,7 +31,6 @@ HOLE_RADIUS_DIAMETERS: Final[float] = 0.5  # a hole's own edge sits half a diame
 # tests/golden.py KIT_DECIMALS) absorbs its float noise, so a boss sized exactly at e/d passes.
 EDGE_DISTANCE_TOL_M: Final[float] = 1e-6
 EDGE_DISTANCE_SOURCE: Final[str] = "ANC-18 2.9050"
-M_TO_MM: Final[float] = 1e3
 PA_TO_MPA: Final[float] = 1e-6
 MM2_PER_M2: Final[float] = 1e6
 SHEAR_PLANES: Final[int] = 2  # a pin tearing out toward an edge shears the ply along both sides of its path
@@ -80,7 +80,7 @@ def edge_keep_out(hole: Hole) -> Hole:
 def check_edge_distance(label: str, hole: Hole, edge_m: float, what: str = "anti-rotation pin hole") -> None:
     needed = PIN_EDGE_DISTANCE_RATIO * hole.diameter_m
     if edge_m < needed - EDGE_DISTANCE_TOL_M:
-        edge, limit = limit_texts(edge_m * M_TO_MM, needed * M_TO_MM, 1, 1)
+        edge, limit = limit_texts(edge_m * MM_PER_M, needed * MM_PER_M, 1, 1)
         ratio, ratio_limit = limit_texts(edge_m / hole.diameter_m, PIN_EDGE_DISTANCE_RATIO, 2, 1)
         raise KitUnavailable(
             f"{label}: {what} edge distance {edge} mm < {limit} mm "
@@ -133,7 +133,7 @@ def pin_tab(pin: Hole, body_x_m: tuple[float, float], plate_bottom_m: float, she
         return []
     if bottom <= crutch_t_m / 2.0:
         raise KitUnavailable(f"{label}: the tab the {what} needs below the plate "
-                             f"({(plate_bottom_m - bottom) * M_TO_MM:.1f} mm) would reach down to the crutch")
+                             f"({(plate_bottom_m - bottom) * MM_PER_M:.1f} mm) would reach down to the crutch")
     half = pin.y_m - bottom
     x0, x1 = max(pin.x_m - half, body_x_m[0]), min(pin.x_m + half, body_x_m[1])
     return [rect_face(x0, bottom, x1, plate_bottom_m)]

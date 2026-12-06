@@ -11,7 +11,8 @@ from src.tools.database.seed_data import seed_database
 from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.sizing.payload_booking import booked_payload, sizing_requirements
-from src.ui.examples import G1_ELECTRIC_FW, G1_EPP_HAND
+from src.ui.examples import EPP_PAYLOAD_KG, G1_ELECTRIC_FW, G1_EPP_HAND
+
 
 RAPTOR_KG = 0.640
 RAPTOR_W = 7.0
@@ -44,14 +45,14 @@ def test_sizing_books_the_selected_payload() -> None:
     sizing = size_aircraft(G1_EPP_HAND)
     assert sizing.payload_mass_kg == pytest.approx(RAPTOR_KG)
     assert sizing.payload_name == "NextVision Raptor"
-    assert G1_EPP_HAND.payload_mass_kg == 0.5  # the reference mission is unchanged
+    assert G1_EPP_HAND.payload_mass_kg == EPP_PAYLOAD_KG  # the reference mission is unchanged (final review M1)
 
 
 def test_sizing_requirements_copies_mass_and_power_from_a_named_part() -> None:
     part = booked_payload(G1_EPP_HAND)
     req = sizing_requirements(G1_EPP_HAND, part)
     assert (req.payload_mass_kg, req.payload_power_w) == (part.mass_kg, part.power_w)
-    assert G1_EPP_HAND.payload_mass_kg == 0.5
+    assert G1_EPP_HAND.payload_mass_kg == EPP_PAYLOAD_KG
     assert sizing_requirements(G1_ELECTRIC_FW, None) is G1_ELECTRIC_FW
 
 
@@ -74,11 +75,20 @@ def test_hand_launch_failure_names_limit_and_excess() -> None:
 
 
 def test_payload_warning_says_designer_mass_was_not_booked(db: Path) -> None:
-    sizing = size_aircraft(G1_EPP_HAND)
-    bom = select_bom(db, component_needs(sizing, G1_EPP_HAND))
-    warnings = payload_warnings(G1_EPP_HAND, bom)
+    edited = G1_EPP_HAND.model_copy(update={"payload_mass_kg": 0.5})
+    sizing = size_aircraft(edited)
+    bom = select_bom(db, component_needs(sizing, edited))
+    warnings = payload_warnings(edited, bom)
     assert any("booked at datasheet" in w and "(requested 0.50 kg" in w and "edited values ignored" in w
                for w in warnings)
+
+
+def test_the_epp_reference_states_its_payload_at_datasheet_values(db: Path) -> None:
+    """Final review M1: the EPP reference warned about an edit the designer never made; it now states the Raptor's
+    datasheet mass and power, so its runs carry no payload warning."""
+    assert not G1_EPP_HAND.payload_edited
+    sizing = size_aircraft(G1_EPP_HAND)
+    assert payload_warnings(G1_EPP_HAND, select_bom(db, component_needs(sizing, G1_EPP_HAND))) == ()
 
 
 # ---------------------------------------------------------------- K-3: one payload source ---

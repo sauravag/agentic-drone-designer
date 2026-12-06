@@ -8,6 +8,10 @@ is scanned then bisected at the closing transition nearest the request.
 `relative_change` is |new - requested| / |requested| for continuous levers. Discrete levers (propulsion, runway,
 group limit) use `DISCRETE_RELATIVE_CHANGE` = 1.0, i.e. "as big as a 100 % relaxation": they rank after any
 partial continuous relaxation yet stay comparable with one that has to go all the way.
+
+Basis (rulings K-58, K-67, K-72, K-73): levers are searched on the model estimate and the chosen option is closed on
+the run's kit settings; a closure reference that closes on the model estimate but fails as built has its levers
+searched on the kit closure instead (the bisect needs a failing request, which only the kit closure gives it).
 """
 
 import math
@@ -33,7 +37,9 @@ ExplorerMode = Literal["closure", "airframe", "improvement", "none"]
 # (8 levers, 21 evaluations) now takes 41.4-41.9 s on an idle host (three runs), so 45 s left only 1.07x; 55 s keeps
 # about a third of headroom (tests/test_explorer_budget.py). Kit-fix Step 3 (Task 17) re-measured it with the kit
 # closure in `evaluate`: 40.5-40.6 s, so 55 s stays; with the levers on the model estimate (K-67) 40.5-40.9 s. The
-# improvement ranking (K-58, model estimate) takes 7.1 s for g1.
+# improvement ranking (K-58, model estimate) takes 7.1 s for g1. Final review I3 (K-72): the reference and its kit
+# confirm now run before the deadline starts; a kit-closed lever search (a reference that fails only as built) gets
+# the same budget and reports what it cut as "not evaluated (time budget)".
 CLOSURE_BUDGET_S: Final[float] = 55.0
 IMPROVEMENT_BUDGET_S: Final[float] = 10.0
 DISCRETE_RELATIVE_CHANGE: Final[float] = 1.0
@@ -59,8 +65,10 @@ BATTERY_LEVERS: Final[frozenset[str]] = frozenset({"liion_specific_energy", "lii
 # Ruling K-67 applies the same to the closure explorer (a kit-eligible failing design's levers would each cost a 14-54 s
 # closure against CLOSURE_BUDGET_S), with the same label.
 MODEL_ESTIMATE_BASIS_NOTE: Final[str] = "ranked on the model estimate; kit closure applied to the chosen option"
-# Task 17 review M1: a tried option whose kit closure does not close says so before its reason (in the K-69 case the
-# model-estimate options are next to the design that just failed as built)
+# Ruling K-72: the label of options searched on the kit closure (the reference closed on the model estimate but failed
+# as built, so its levers are bisected against kit-closed feasibility, within CLOSURE_BUDGET_S)
+KIT_SEARCH_BASIS_NOTE: Final[str] = "checked on the kit closure (the design fails only as built)"
+# Task 17 review M1: a tried option whose kit closure does not close says so before its reason
 NOT_AS_BUILT_REASON: Final[str] = "does not close as built"
 # Re-review minor 3 (controller's call): a chosen option the kit closure stops closing hands on to the next-ranked one,
 # at most this many closures (each up to ~25 s cold), so one unlucky ranking cannot leave the designer with nothing.
@@ -109,8 +117,8 @@ class ExploreOption:
     closes: bool
     mtow_saved_kg: Optional[float]  # improvement mode only
     group_drop: bool
-    basis: str = ""  # how the option was evaluated (MODEL_ESTIMATE_BASIS_NOTE: closure and improvement modes, K-58/K-67)
-    kit_closed: bool = False  # its `result` is the kit-closed evaluation (the improvement explorer's chosen option)
+    basis: str = ""  # how the option was evaluated (MODEL_ESTIMATE_BASIS_NOTE, K-58/K-67; KIT_SEARCH_BASIS_NOTE, K-72)
+    kit_closed: bool = False  # its `result` is the kit-closed evaluation (a chosen option, or a K-72 kit search)
     kit_closed_saved_kg: Optional[float] = None  # K-59: base closed MTOW - this option's closed MTOW (chosen only)
 
     def to_json(self) -> dict[str, object]:
@@ -125,12 +133,12 @@ class ExploreOption:
 
 @dataclass(frozen=True)
 class RunBasis:
-    """The converged run the improvement options are measured against (K-59): its critic knobs, its kit settings and
-    its own closed MTOW (its reserves are the explorer's `assumptions`)."""
+    """The converged run the improvement options are measured against (K-59): its critic knobs and its closed MTOW on
+    the host closure (None when that closure failed: no kit-closed saving); its reserves are the explorer's
+    `assumptions`, its kit settings the explorer's `settings`."""
 
     overrides: Mapping[str, float]
-    settings: FabricationSettings
-    closed_mtow_kg: float
+    closed_mtow_kg: Optional[float]
 
 
 @dataclass(frozen=True)
@@ -139,7 +147,8 @@ class _Search:
     assumptions: DesignAssumptions
     db_path: Path
     deadline: float  # time.monotonic() value
-    kit_closure: bool = True  # False: the plain sizing (the improvement levers' ranking, K-58)
+    settings: FabricationSettings  # the run's kit settings, for every kit closure (K-73)
+    kit_closure: bool = False  # True: closed on the kit (`settings`); False: the plain sizing (K-58)
 
     def probe(self, change: ChangeSet) -> Optional[Evaluation]:
         """Evaluate one change set; None once the time budget is spent."""
@@ -149,7 +158,7 @@ class _Search:
             req, assumptions, knobs = apply_changes(self.req, self.assumptions, change)
         except ValueError as exc:  # pydantic ValidationError is a ValueError
             return Evaluation(False, None, None, None, None, None, f"invalid change: {exc}")
-        return evaluate(req, assumptions, knobs, self.db_path, self.kit_closure)
+        return evaluate(req, assumptions, knobs, self.db_path, self.settings if self.kit_closure else None)
 
 
 # ------------------------------------------------------------------ mode ---
@@ -172,10 +181,11 @@ def explorer_mode(state: DesignState) -> ExplorerMode:
     return "airframe" if failed & AIRFRAME_GATES else "closure"
 
 
-def unchanged_closes(req: OperationalRequirements, assumptions: DesignAssumptions, db_path: Path) -> bool:
-    """True when the design closes with sizing + catalog as it stands (default knobs, floored reserve): its
-    failure then lies outside what the closure explorer can change."""
-    return evaluate(req, assumptions, {}, db_path).closes
+def unchanged_closes(req: OperationalRequirements, assumptions: DesignAssumptions, db_path: Path,
+                     settings: FabricationSettings) -> bool:
+    """True when the design closes with sizing + catalog as it stands (default knobs, floored reserve), closed on its
+    kit with the run's `settings`: its failure then lies outside what the closure explorer can change."""
+    return evaluate(req, assumptions, {}, db_path, settings).closes
 
 
 def unchanged_closes_note(state: DesignState) -> str:
@@ -221,6 +231,12 @@ def _relative(requested: float, value: float) -> float:
 def _option(search: _Search, lever: str, change: ChangeSet, result: Evaluation, relative: float) -> ExploreOption:
     final = with_reserve_floor(change, result, search.assumptions)
     return ExploreOption(lever, final, result, relative, result.closes, None, False)
+
+
+def _not_as_built(result: Evaluation) -> Evaluation:
+    """`result` failing as built, its reason led by NOT_AS_BUILT_REASON (no trailing ": " for an empty reason)."""
+    reason = f"{NOT_AS_BUILT_REASON}: {result.reason}" if result.reason else NOT_AS_BUILT_REASON
+    return replace(result, reason=reason)
 
 
 def _unevaluated(lever: str, change: ChangeSet, relative: float) -> ExploreOption:
@@ -340,30 +356,49 @@ def _search_cruise(search: _Search, name: str, lever: Lever) -> ExploreOption:
 
 
 def _closes_as_built(search: _Search) -> bool:
-    """K-69: the unchanged design closed on its kit (outside the budget), so "no options needed" is never reported for
-    a design that fails as built."""
+    """K-69: the unchanged design closed on its kit, so "no options needed" is never reported for a design that fails
+    as built. Unbounded: K-72 runs this confirm before the lever deadline starts."""
     closed = replace(search, kit_closure=True, deadline=math.inf).probe(_change(REFERENCE_LABEL))
     return closed is not None and closed.closes
 
 
-def explore_closure(req: OperationalRequirements, assumptions: DesignAssumptions, db_path: Path,
-                    time_budget_s: float = CLOSURE_BUDGET_S) -> list[ExploreOption]:
-    """Single changes that make `req` close; closing first by relative change, then non-closing. None when the
-    unchanged design already closes (any option would only look like a fix; see `unchanged_closes`).
-    Ruling K-67: the reference and the levers are evaluated on the plain sizing (model estimate); the first-ranked
-    closing option is then closed on its kit, outside the budget (`_close_chosen`, as K-58). Ruling K-69: a reference
-    that closes on the model estimate is kit-closed once to confirm; if that fails, the levers are searched."""
-    search = _Search(req, assumptions, db_path, time.monotonic() + time_budget_s, kit_closure=False)
-    reference = search.probe(_change(REFERENCE_LABEL))
-    if reference is not None and reference.closes and _closes_as_built(search):
-        return []
-    options = [_search_discrete(search, name, change) for name, change in _discrete_candidates(req)]
+def _ranked_closure_options(search: _Search) -> list[ExploreOption]:
+    """Every closure lever searched with `search`: closing first by relative change, then the rest."""
+    options = [_search_discrete(search, name, change) for name, change in _discrete_candidates(search.req)]
     options += _search_group(search)
     for name, lever in LEVERS.items():
         option = _search_cruise(search, name, lever) if lever.bound is None else _search_monotone(search, name, lever)
         if option is not None:
             options.append(option)
-    ranked = sorted(options, key=lambda o: (not o.closes, o.relative_change if o.closes else 0.0))
+    return sorted(options, key=lambda o: (not o.closes, o.relative_change if o.closes else 0.0))
+
+
+def _kit_searched(option: ExploreOption) -> ExploreOption:
+    """An option of the K-72 kit search, labelled so: evaluated ones are kit-closed (a failing one says it does not
+    close as built); a lever the budget cut keeps its "not evaluated (time budget)" result."""
+    if option.result.reason == TIME_BUDGET_REASON:
+        return replace(option, basis=KIT_SEARCH_BASIS_NOTE)
+    result = option.result if option.closes else _not_as_built(option.result)
+    return replace(option, result=result, basis=KIT_SEARCH_BASIS_NOTE, kit_closed=True)
+
+
+def explore_closure(req: OperationalRequirements, assumptions: DesignAssumptions, db_path: Path,
+                    settings: FabricationSettings, time_budget_s: float = CLOSURE_BUDGET_S) -> list[ExploreOption]:
+    """Single changes that make `req` close; closing first by relative change, then non-closing. None when the
+    unchanged design already closes (any option would only look like a fix; see `unchanged_closes`).
+    The reference is sized on the model estimate, outside the budget. If it fails there, the levers are searched on
+    the model estimate (K-67) and the first-ranked closing option is closed on its kit (`_close_chosen`, as K-58). If it
+    closes there, it is kit-closed once to confirm (K-69), outside the budget (K-72); failing as built, its levers are
+    then bisected on the kit closure within the budget (K-72), each option kit-closed. Kit closures use `settings`."""
+    unbounded = _Search(req, assumptions, db_path, math.inf, settings)
+    reference = unbounded.probe(_change(REFERENCE_LABEL))
+    fails_only_as_built = reference is not None and reference.closes
+    if fails_only_as_built and _closes_as_built(unbounded):
+        return []
+    search = replace(unbounded, deadline=time.monotonic() + time_budget_s, kit_closure=fails_only_as_built)
+    ranked = _ranked_closure_options(search)
+    if fails_only_as_built:
+        return [_kit_searched(option) for option in ranked]
     return _close_chosen(search, ranked, None)
 
 
@@ -396,7 +431,7 @@ def _improve_lever(search: _Search, name: str, lever: Lever,
 
 
 def explore_improvement(req: OperationalRequirements, assumptions: DesignAssumptions, db_path: Path,
-                        time_budget_s: float = IMPROVEMENT_BUDGET_S,
+                        settings: FabricationSettings, time_budget_s: float = IMPROVEMENT_BUDGET_S,
                         run_basis: Optional[RunBasis] = None) -> list[ExploreOption]:
     """Per-lever sensitivity of a converged design: MTOW saved for one stated step, ranked by MTOW saved per
     relative change (closing first).
@@ -405,10 +440,10 @@ def explore_improvement(req: OperationalRequirements, assumptions: DesignAssumpt
     (reserve floor, default knobs; counts against the budget), not against the run's own sizing: that may use
     unfloored reserves and critic-adjusted knobs, so comparing to it would mix two different evaluations.
     Ruling K-58: the reference and the levers use the plain sizing (model estimate); the chosen option is then
-    closed on its kit, outside the budget (`_close_chosen`). With `run_basis` (the run's knobs, kit settings and its
-    already computed closed MTOW: no second closure of the design) the chosen option is closed on the run's basis and
-    carries its kit-closed saving against the run's closed MTOW (K-59)."""
-    search = _Search(req, assumptions, db_path, time.monotonic() + time_budget_s, kit_closure=False)
+    closed on its kit (the run's `settings`, K-73), outside the budget (`_close_chosen`). With `run_basis` (the run's
+    knobs and its closed MTOW on the host closure) the chosen option is closed on the run's basis and carries its
+    kit-closed saving against that MTOW (K-59)."""
+    search = _Search(req, assumptions, db_path, time.monotonic() + time_budget_s, settings)
     reference = search.probe(_change(REFERENCE_LABEL))
     options = [o for name, lever in LEVERS.items() if (o := _improve_lever(search, name, lever, reference))]
 
@@ -420,8 +455,8 @@ def explore_improvement(req: OperationalRequirements, assumptions: DesignAssumpt
 
 
 def _kit_closed_evaluation(search: _Search, option: ExploreOption, basis: Optional[RunBasis]) -> Evaluation:
-    """`option` closed on its kit: on the run's basis when there is one, else through `evaluate` (floored reserve,
-    default knobs)."""
+    """`option` closed on its kit with the search's settings: on the run's basis when there is one, else through
+    `evaluate` (floored reserve, default knobs)."""
     if basis is None:
         closed = replace(search, kit_closure=True, deadline=math.inf).probe(option.change)
         return closed if closed is not None else Evaluation(False, None, None, None, None, None, TIME_BUDGET_REASON)
@@ -429,7 +464,7 @@ def _kit_closed_evaluation(search: _Search, option: ExploreOption, basis: Option
         req, assumptions, knobs = apply_changes(search.req, search.assumptions, option.change)
     except ValueError as exc:  # pydantic ValidationError is a ValueError
         return Evaluation(False, None, None, None, None, None, f"invalid change: {exc}")
-    return evaluate_as_run(req, assumptions, {**basis.overrides, **knobs}, basis.settings, search.db_path)
+    return evaluate_as_run(req, assumptions, {**basis.overrides, **knobs}, search.settings, search.db_path)
 
 
 def _closed_option(search: _Search, option: ExploreOption, basis: Optional[RunBasis]) -> ExploreOption:
@@ -437,8 +472,9 @@ def _closed_option(search: _Search, option: ExploreOption, basis: Optional[RunBa
     saving is the run's closed MTOW minus its own (None without a run basis or a closed MTOW)."""
     closed = _kit_closed_evaluation(search, option, basis)
     if not closed.closes:
-        closed = replace(closed, reason=f"{NOT_AS_BUILT_REASON}: {closed.reason}")
-    saved = None if basis is None or closed.mtow_kg is None else basis.closed_mtow_kg - closed.mtow_kg
+        closed = _not_as_built(closed)
+    reference = None if basis is None else basis.closed_mtow_kg
+    saved = None if reference is None or closed.mtow_kg is None else reference - closed.mtow_kg
     return replace(option, result=closed, closes=closed.closes, kit_closed=True, kit_closed_saved_kg=saved)
 
 

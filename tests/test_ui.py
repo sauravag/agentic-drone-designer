@@ -495,6 +495,18 @@ def test_every_improvement_option_shows_its_ranking_basis() -> None:  # Task 14 
     assert basis_suffix({"basis": ""}) == "" and basis_suffix({}) == ""
 
 
+def test_the_kit_closed_card_is_marked_and_drops_only() -> None:
+    """Final review M2: every card said "sizing + catalog only (...kit closure applied to the chosen option)" and none
+    said which one was kit-closed."""
+    from src.ui.design_loop import CHECKED_NOTE, KIT_CLOSED_MARK, checked_text
+
+    basis = "ranked on the model estimate; kit closure applied to the chosen option"
+    chosen = checked_text({"basis": basis, "kit_closed": True})
+    other = checked_text({"basis": basis, "kit_closed": False})
+    assert chosen.startswith(KIT_CLOSED_MARK) and "only" not in chosen and basis in chosen
+    assert other == f"{CHECKED_NOTE} ({basis})" and KIT_CLOSED_MARK not in other
+
+
 def test_a_card_labels_each_saving_with_its_basis() -> None:  # K-59: no card mixes bases
     from src.ui.design_loop import savings_text
 

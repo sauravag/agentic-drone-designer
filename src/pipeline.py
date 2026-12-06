@@ -270,31 +270,34 @@ def _cad_seed(cad: Optional[CADArtifacts]) -> tuple[Mapping[str, float], tuple[f
     return cad.as_built_ledger, cad.built_pod_m
 
 
+def _restored(out_dir: Path) -> Optional[str]:
+    """Put the first CAD's files back from the snapshot: None, or why that failed (logged), naming the backup, which
+    is then kept (the only copy of the first CAD's files; final review M9: one restore block for both callers)."""
+    try:
+        _restore(out_dir, _backup_path(out_dir))
+    except OSError as exc:
+        logger.exception("restoring the first CAD's files failed; they are kept at %s", _backup_path(out_dir))
+        return f"restoring the first CAD's files: {exc}; they are kept at {_backup_path(out_dir)}"
+    return None
+
+
 def _keep_first(first: AeroCad, flag: str, out_dir: Path, restore: bool) -> tuple[AeroCad, str]:
     """The first design and CAD with `flag`, its files restored when a snapshot was taken. A restore error is K-63's
-    file error: the flag says so and names the backup, which is then kept (the only copy of the first CAD's files)."""
-    if restore:
-        try:
-            _restore(out_dir, _backup_path(out_dir))
-        except OSError as exc:
-            logger.exception("restoring the first CAD's files failed; they are kept at %s", _backup_path(out_dir))
-            return first, (f"{CAD_FAILED_FLAG} (restoring the first CAD's files: {exc}; they are kept at "
-                           f"{_backup_path(out_dir)})")
+    file error: the flag says so and names the backup, which is kept."""
+    failure = _restored(out_dir) if restore else None
+    if failure is not None:
+        return first, f"{CAD_FAILED_FLAG} ({failure})"
     _discard_backup(out_dir)
     return first, flag
 
 
 def _restore_before_raise(exc: BaseException, out_dir: Path, restore: bool) -> None:
-    """Put the first CAD's files back before `exc` is raised. A restore error is logged and noted on `exc` (the
-    original error is the one raised), and the backup is kept."""
-    if restore:
-        try:
-            _restore(out_dir, _backup_path(out_dir))
-        except OSError as restore_exc:
-            logger.exception("restoring the first CAD's files failed; they are kept at %s", _backup_path(out_dir))
-            exc.add_note(f"restoring the first CAD's files failed ({restore_exc}); they are kept at "
-                         f"{_backup_path(out_dir)}")
-            return
+    """Put the first CAD's files back before `exc` is raised. A restore error is noted on `exc` (the original error is
+    the one raised), and the backup is kept."""
+    failure = _restored(out_dir) if restore else None
+    if failure is not None:
+        exc.add_note(failure)
+        return
     _discard_backup(out_dir)
 
 

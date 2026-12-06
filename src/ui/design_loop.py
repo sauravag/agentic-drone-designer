@@ -34,6 +34,9 @@ CLOSURE_MODE: Final[str] = "closure"
 CLOSING_HEADING: Final[str] = "Options that would close the design"
 NONE_CLOSE_HEADING: Final[str] = "No single change closes the design (checked with sizing + catalog)"
 CHECKED_NOTE: Final[str] = "checked with sizing + catalog only"
+# Final review M2: the card whose result is the kit-closed evaluation is marked, without "only"
+KIT_CLOSED_MARK: Final[str] = "kit-closed"
+KIT_CHECKED_NOTE: Final[str] = "checked with sizing + catalog and the kit closure"
 EDITED_SUFFIX: Final[str] = " (edited)"
 MINUS: Final[str] = "−"  # the typographic minus for mass savings
 MODEL_SAVING_LABEL: Final[str] = "model estimate"  # K-59: the improvement ranking basis
@@ -146,6 +149,14 @@ def basis_suffix(option: dict[str, Any]) -> str:
     return f" ({option['basis']})" if option.get("basis") else ""
 
 
+def checked_text(option: dict[str, Any]) -> str:
+    """How the card's result was checked: marked "kit-closed" when it is the kit-closed evaluation (review M2), else
+    sizing + catalog only; each with the option's ranking basis."""
+    if option.get("kit_closed"):
+        return f"{KIT_CLOSED_MARK}: {KIT_CHECKED_NOTE}{basis_suffix(option)}"
+    return f"{CHECKED_NOTE}{basis_suffix(option)}"
+
+
 def savings_text(option: dict[str, Any]) -> str:
     """The card's savings, each with its basis (ruling K-59: no card mixes bases): the model-estimate ranking saving,
     and for the chosen option its kit-closed saving."""
@@ -164,7 +175,7 @@ def _closing_card(index: int, option: dict[str, Any], view: AgentRunView, saving
             st.markdown(f"**{text}**: {savings_text(option)}{drop}")
         else:
             st.markdown(f"**{text}**")
-        st.caption(f"{_outcome_text(option['result'])} — {CHECKED_NOTE}{basis_suffix(option)}")
+        st.caption(f"{_outcome_text(option['result'])} — {checked_text(option)}")
         st.button("Select", key=f"select_option_{index}", on_click=select_change, args=(change, "option"))
 
 

@@ -30,7 +30,7 @@ from src.tools.aero_cad.layout import (
     fuselage_radius_at,
     layout_from_sizing,
 )
-from src.tools.fabrication.build_kit import MAX_DOD_GROUP, kit_spar_plan
+from src.tools.fabrication.build_kit import kit_eligible, kit_spar_plan
 from src.tools.fabrication.fuselage_parts import wing_box_floor_m
 from src.tools.fabrication.kit_gate import kit_refusal
 from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, KitUnavailable, plate_loads
@@ -215,7 +215,7 @@ def kit_fuselage_diameter_m(sizing: SizingOutput, bom: SelectedBOM,
     `anchor_m` (the kit/mass closure's first-pass pod, kit-fix 5.2) replaces sizing's diameter in the start, so the
     MAX_POD_GROWTH cap cannot ratchet up across the closure's passes."""
     base = components.required_fuselage_diameter_m(sizing, bom)
-    if sizing.dod_group > MAX_DOD_GROUP:
+    if not kit_eligible(sizing):
         return base
     start = pod_search_start_m(sizing, bom, anchor_m)
     fitted: float = _slider_fit_diameter_m(sizing, bom, base, start, settings)

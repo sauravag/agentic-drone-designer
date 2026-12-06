@@ -51,7 +51,7 @@ from src.tools.electrical.wiring import (WIRING_ITEM_PREFIX, WireRun, electrical
                                          wiring_mass_items, write_connections_csv)
 from src.schemas.electrical_files import CONNECTIONS_FILE, ELECTRICAL_SUBDIR
 from src.tools.aero_cad.structure import COMPOSITE_DENSITY_KG_M3, WingStructure, build_wing_structure
-from src.tools.fabrication.build_kit import MAX_DOD_GROUP, build_kit
+from src.tools.fabrication.build_kit import build_kit, kit_eligible
 from src.tools.fabrication.kit import Kit, KitPart, KitUnavailable, TubePart, with_clearance_notes
 from src.tools.fabrication.kit_export import KitFiles, KitSolids, export_kit, kit_solid_sets, remove_kit_files
 from src.tools.as_built.ledger import ledger_from_entries
@@ -362,7 +362,7 @@ def _airframe(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
         return _kit_airframe(sizing, layout, airfoil, placed, settings, gear)
     except KitUnavailable as exc:
         warning = f"{NO_KIT_PREFIX}{exc}"
-        expected: bool = sizing.dod_group > MAX_DOD_GROUP
+        expected: bool = not kit_eligible(sizing)
         logger.log(logging.INFO if expected else logging.WARNING, "%s - using the shell mass model", warning)
     except Exception as exc:  # noqa: BLE001 - geometry-kernel errors must not fail the run either
         warning = f"{NO_KIT_PREFIX}unexpected error building the kit ({type(exc).__name__}: {exc})"
