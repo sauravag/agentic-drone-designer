@@ -20,7 +20,7 @@ from src.schemas.state import CADArtifacts  # noqa: E402
 from src.tools.aero_cad import build, cad_packer  # noqa: E402
 from src.tools.as_built import closure  # noqa: E402
 from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_FAILED_FLAG, CAD_KEPT_FLAG, CAD_POD_RERUN_TOL_M, CAD_RERUN_TOL,  # noqa: E402
-                                        CYCLE_SKIP_FLAG, MAX_CAD_RERUNS, CadRerunKitRefused, ClosedDesign,
+                                        CYCLE_SKIP_FLAG, MAX_CAD_RERUNS, MODEL_ESTIMATE, ClosedDesign,
                                         needs_rerun, size_as_built, size_from_cad)
 from src.tools.database.seed_data import seed_database  # noqa: E402
 from src.tools.electrical.placement import WIRING_ITEM  # noqa: E402
@@ -213,14 +213,18 @@ def test_size_from_cad_refuses_a_design_whose_host_closure_built_no_kit(db: Path
         size_from_cad(G3_HYBRID_VTOL, None, A, S, db, dict(HOST.items), HOST_POD)
 
 
-def test_size_from_cad_refuses_the_kit_over_the_group_2_cap(vtail_closed: ClosedDesign, db: Path,
-                                                            monkeypatch: pytest.MonkeyPatch) -> None:
-    """K-62: a re-size past the Group 2 kit cap is refused, naming the cap."""
+def test_size_from_cad_reports_the_resized_design_without_a_kit_past_the_group_2_cap(
+        vtail_closed: ClosedDesign, db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Final review I2 / K-71: a re-size past the Group 2 kit cap is the honest design: it is reported as re-sized
+    (its own group), with no kit (structure: model estimate), never as the first design with its kit."""
     over = vtail_closed.sizing.model_copy(update={"mtow_kg": GROUP2_UPPER_KG + 0.25, "dod_group": 3})
     monkeypatch.setattr(closure, "size_aircraft", lambda *_: over)
     assert vtail_closed.built is not None
-    with pytest.raises(CadRerunKitRefused, match=rf"Group 3 .*Group 2 ends at {GROUP2_UPPER_KG:g} kg"):
-        size_from_cad(G1_VTAIL_PUSHER_FW, None, A, S, db, _moved_ledger(vtail_closed), _host_pod(vtail_closed))
+    resized = size_from_cad(G1_VTAIL_PUSHER_FW, None, A, S, db, _moved_ledger(vtail_closed), _host_pod(vtail_closed))
+    assert resized.sizing.mtow_kg == over.mtow_kg and resized.sizing.dod_group == 3
+    assert resized.built is None and resized.sizing.structure_source == MODEL_ESTIMATE
+    assert resized.sizing.built_pod_diameter_m is None and resized.sizing.kit_pod_anchor_m is None
+    assert any(f"Group 2 ends at {GROUP2_UPPER_KG:g} kg" in note and "no kit" in note for note in resized.notes)
 
 
 # ------------------------------------------------------------------------------------- orchestration ---
@@ -322,18 +326,23 @@ def test_a_rerun_that_loses_the_kit_keeps_the_first_design_and_cad(vtail_closed:
     assert (tmp_path / "assembly.step").read_text() == "run 1"
 
 
-def test_a_resize_that_refuses_the_kit_keeps_the_first_design_and_cad(vtail_closed: ClosedDesign, tmp_path: Path,
-                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_resize_past_the_group_2_cap_reports_the_resized_design_without_a_kit(
+        vtail_closed: ClosedDesign, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Final review I2 / K-71: the re-sized design and its kitless CAD are kept; the flag says what is delivered."""
     first = _cad(_moved_ledger(vtail_closed), _host_pod(vtail_closed))
-    seen = _scripted_cad(monkeypatch, [first])
+    shell = _cad(None, _host_pod(vtail_closed), "No laser kit: laser-cut construction covers Group 1–2 designs only")
+    seen = _scripted_cad(monkeypatch, [first, shell])
+    over = vtail_closed.sizing.model_copy(update={"mtow_kg": GROUP2_UPPER_KG + 0.25, "dod_group": 3,
+                                                  "structure_source": MODEL_ESTIMATE})
+    resized = replace(vtail_closed, sizing=over, built=None)
 
-    def refuse(*_: object) -> ClosedDesign:
-        raise CadRerunKitRefused("over the Group 2 kit cap")
-
-    closed, _, cad = pipeline.closed_aero_cad(G1_VTAIL_PUSHER_FW, vtail_closed, tmp_path, lambda _: None, S, refuse)
-    assert len(seen) == 1 and closed is vtail_closed and cad is not None
-    # Task 17 review I2: the K-62 refusal has its own flag, apart from "the re-run CAD built no kit"
-    assert cad.cad_rerun_flag == f"{CAD_CAP_FLAG} (over the Group 2 kit cap)"
+    closed, aero, cad = pipeline.closed_aero_cad(G1_VTAIL_PUSHER_FW, vtail_closed, tmp_path, lambda _: None, S,
+                                                 lambda *_: resized)
+    assert len(seen) == 2 and closed is resized and aero == {"name": "aero2"}  # type: ignore[comparison-overlap]
+    assert cad is not None and cad.as_built_ledger is None and cad.cad_reruns == 1
+    assert cad.cad_rerun_flag is not None and cad.cad_rerun_flag.startswith(CAD_CAP_FLAG)
+    assert "without a kit" in CAD_CAP_FLAG and "first CAD kept" not in cad.cad_rerun_flag
+    assert (tmp_path / "assembly.step").read_text() == "run 2" and _no_backup(tmp_path)
 
 
 def _no_backup(tmp_path: Path) -> bool:

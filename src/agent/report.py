@@ -24,7 +24,7 @@ from src.schemas.payload_catalog import booked_mass_power
 from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, RunLineage, SizingOutput
 from src.tools.as_built.agreement import KIT_BUILT_SOURCES
-from src.tools.as_built.closure import CYCLE_SKIP_FLAG, margin_note
+from src.tools.as_built.closure import CAD_CAP_FLAG, CYCLE_SKIP_FLAG, margin_note
 from src.tools.fabrication.foam_assumptions import epp_estimates, hand_launch_estimates
 from src.tools.fabrication.kit import UNCHECKED_LOAD_CASES_NOTE
 from src.tools.fabrication.load_case_basis import GUST_METHOD_BASIS
@@ -283,7 +283,9 @@ def _rerun_text(cad: Optional[CADArtifacts]) -> str:
         return "CAD re-run not run"
     if cad.cad_rerun_flag is None:
         return f"CAD re-run {cad.cad_reruns}"
-    kept: str = "" if cad.cad_rerun_flag == CYCLE_SKIP_FLAG else "not kept: "
+    # a skipped re-run, or one kept without a kit past the Group 2 line (K-71), is not a discarded one
+    shown = cad.cad_rerun_flag == CYCLE_SKIP_FLAG or cad.cad_rerun_flag.startswith(CAD_CAP_FLAG)
+    kept: str = "" if shown else "not kept: "
     return f"CAD re-run {cad.cad_reruns} ({kept}{cad.cad_rerun_flag})"
 
 
@@ -310,7 +312,7 @@ def as_built_section(inputs: ReportInputs) -> list[str]:
     if sizing is None or sizing.structure_source is None:
         return []
     agreement: str = ("agreement: not checked (no CAD)" if cad is None else
-                      f"agreement: {critic.agreement_gate(sizing, cad).detail}")
+                      f"agreement: {critic.agreement_gate(sizing, cad, inputs.requirements, inputs.bom).detail}")
     lines: list[str] = [
         f"structure: {sizing.structure_source}",
         f"sized pod (D × L): {_pod_mm(sizing.fuselage_diameter_m, sizing.fuselage_length_m)}",

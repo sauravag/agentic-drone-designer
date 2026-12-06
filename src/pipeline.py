@@ -26,8 +26,9 @@ from src.schemas.requirements import CUSTOM_PAYLOAD, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, SizingOutput
 from src.tools.aero_cad.cad_packer import CADPackingError
 from src.tools.as_built.agreement import as_built_agreement
-from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_FAILED_FLAG, CAD_KEPT_FLAG, CYCLE_SKIP_FLAG, MAX_CAD_RERUNS, CadRerunKitRefused, ClosedDesign,
-                                       cad_moved, rerun_skipped, size_as_built, size_from_cad)
+from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_FAILED_FLAG, CAD_KEPT_FLAG, CYCLE_SKIP_FLAG, MAX_CAD_RERUNS,
+                                       ClosedDesign, cad_moved, cap_reason, rerun_skipped, size_as_built,
+                                       size_from_cad)
 from src.tools.cost.snapshot import price_run
 from src.tools.fabrication.kit import FOLDING_PROP_NOTE
 from src.tools.sizing import layouts
@@ -142,9 +143,12 @@ def _ld_notes(sizing: SizingOutput, aero: AeroStabilityOutput) -> list[str]:
 
 def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
                     cad: Optional[CADArtifacts], fcs: Optional[FCSArtifacts] = None,
-                    closure_notes: Sequence[str] = ()) -> tuple[str, ...]:
+                    closure_notes: Sequence[str] = (), *, req: Optional[OperationalRequirements] = None,
+                    bom: Optional[SelectedBOM] = None) -> tuple[str, ...]:
     """Cross-checks between sizing, VSPAERO, the as-built CAD and SITL that the critic (M5) will act on, and the
-    closed design's warning notes (`ClosedDesign.warning_notes`: cycle resolution, CAD re-run)."""
+    closed design's warning notes (`ClosedDesign.warning_notes`: cycle resolution, CAD re-run). `req` and `bom` let
+    the as-built agreement re-check a heavier cycle-resolved kit's limits (K-70); without them such a kit is never
+    cleared (its gap is not shown as a mere warning), so the run's callers pass both."""
     notes: list[str] = list(closure_notes)
     if fcs is not None and not fcs.passed:
         notes.append(f"SITL doublet test failed after {fcs.attempts} attempt(s) ({_governing_note(fcs)}): "
@@ -155,9 +159,9 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
     if aero is not None:
         notes.extend(_ld_notes(sizing, aero))
     if cad is not None:
-        agreement = as_built_agreement(sizing, cad)
-        if agreement.warning:
-            notes.append(f"As-built agreement: {agreement.warning}")
+        agreement = as_built_agreement(sizing, cad, req, bom)
+        if agreement.warning or agreement.blocks:  # a run without the critic (this pipeline) still shows a failure
+            notes.append(f"As-built agreement: {agreement.detail}")
         growth: float = cad.as_built_mass_kg / sizing.mtow_kg - 1
         # a kit-built design's agreement is the gate's (gear excluded, K-66; review I2): the totals line is for the rest
         if not agreement.gated and abs(growth) > MASS_CONVERGENCE_TOLERANCE:
@@ -297,8 +301,9 @@ def _restore_before_raise(exc: BaseException, out_dir: Path, restore: bool) -> N
 def _rerun(req: OperationalRequirements, first: AeroCad, out_dir: Path, progress: Progress,
            settings: FabricationSettings, resize: Resize) -> tuple[AeroCad, Optional[str]]:
     """One re-run on the first CAD's ledger, re-size + snapshot + re-run CAD under one guard (K-63). Kept: (the re-run,
-    None). Not kept (K-60, K-63): (the first, its flag), the run folder holding the first CAD's files again. Any other
-    error, interrupts included, restores those files and is raised as is."""
+    None), or past the Group 2 kit cap (the re-sized design without a kit, K-71): (the re-run, CAD_CAP_FLAG). Not kept
+    (K-60, K-63): (the first, its flag), the run folder holding the first CAD's files again. Any other error,
+    interrupts included, restores those files and is raised as is."""
     ledger, pod = _cad_seed(first[2])
     progress("The kit or pod at the balanced wing station differs from the sizing's: re-sizing on the CAD ledger")
     snapshot = False
@@ -307,14 +312,15 @@ def _rerun(req: OperationalRequirements, first: AeroCad, out_dir: Path, progress
         _snapshot(out_dir)
         snapshot = True
         aero, rerun = run_aero_cad(resized.sizing, resized.bom, req, out_dir, progress, settings)
-    except CadRerunKitRefused as exc:
-        return _keep_first(first, f"{CAD_CAP_FLAG} ({exc})", out_dir, snapshot)
     except (*DESIGN_ERRORS, OSError) as exc:
         logger.warning("CAD re-run failed, first CAD kept: %s", exc)
         return _keep_first(first, f"{CAD_FAILED_FLAG} ({exc})", out_dir, snapshot)
     except BaseException as exc:
         _restore_before_raise(exc, out_dir, snapshot)
         raise
+    if resized.built is None:  # K-71: re-sized past the Group 2 line, reported without a kit
+        _discard_backup(out_dir)
+        return (resized, aero, rerun), f"{CAD_CAP_FLAG} ({cap_reason(resized.sizing)})"
     if rerun.as_built_ledger is None:
         return _keep_first(first, f"{CAD_KEPT_FLAG} ({rerun.kit_warning or 'no kit'})", out_dir, True)
     _discard_backup(out_dir)
@@ -325,9 +331,9 @@ def closed_aero_cad(req: OperationalRequirements, closed: ClosedDesign, out_dir:
                     settings: FabricationSettings, resize: Resize) -> AeroCad:
     """Aero/CAD on the closed design; while its CAD kit or pod at the balanced station moved (`closure.cad_moved`),
     re-size on the CAD ledger (`resize`, BOM included) and run aero/CAD again, at most MAX_CAD_RERUNS times (plan Task
-    15). A cycle-resolved kit skips the re-run (K-60). The first design and CAD are kept, flagged, when the re-run
-    loses the kit (K-60) or fails with a design error or a file error (K-63); any other error restores the first CAD's
-    files and is raised. The CAD returned records the re-runs ATTEMPTED (`cad_reruns`, kept or not) and why one was
+    15). A cycle-resolved kit skips the re-run (K-60). A re-size past the Group 2 kit cap is reported, flagged, without
+    a kit (K-71). The first design and CAD are kept, flagged, when the re-run loses the kit (K-60) or fails with a
+    design error or a file error (K-63); any other error restores the first CAD's files and is raised. The CAD returned records the re-runs ATTEMPTED (`cad_reruns`, kept or not) and why one was
     skipped or not kept (`cad_rerun_flag`); a stage that gave no CAD is handed on as is."""
     aero, cad = run_aero_cad(closed.sizing, closed.bom, req, out_dir, progress, settings)
     outcome: AeroCad = (closed, aero, cad)
@@ -392,7 +398,8 @@ def _execute(req: OperationalRequirements, run_id: str, out_dir: Path, db_path: 
             _write_json(out_dir / "fcs.json", fcs)
     progress("Estimating the BOM cost from the price list")
     cost, cost_warning = price_run(out_dir, req, sizing, bom, cad)  # last: after CAD wrote the kit and wiring table
-    warnings = design_warnings(sizing, aero, cad, fcs, closed.warning_notes) + payload_warnings(req, bom)
+    warnings = design_warnings(sizing, aero, cad, fcs, closed.warning_notes, req=req, bom=bom)
+    warnings = warnings + payload_warnings(req, bom)
     warnings = warnings + ((cost_warning,) if cost_warning else ())
     viewer_error: Optional[str] = (viewer_warning(out_dir)
                                    if cad is not None and cad.viewer_model_path is not None else None)

@@ -1,6 +1,7 @@
 """Plan Task 16: the sized vs as-built agreement gate and the report's as-built section (kit-fix spec 5.2, 5.5,
 5.6; rulings K-54, K-57, K-60)."""
 
+import re
 from dataclasses import replace
 from pathlib import Path
 from typing import Optional
@@ -46,7 +47,9 @@ def cad(as_built: float, **update: object) -> CADArtifacts:
     return CADArtifacts(**(fields | update))
 
 
-agreement_gate = critic.agreement_gate
+def agreement_gate(sizing: SizingOutput, built: CADArtifacts) -> critic.GateResult:
+    """The gate on matched G1's requirements and parts list (the limits K-70 re-checks)."""
+    return critic.agreement_gate(sizing, built, G1_ELECTRIC_FW, matched_g1()[1])
 
 
 # ------------------------------------------------------------------------------------------- the gate ---
@@ -104,8 +107,9 @@ def test_a_cycle_resolved_kit_outside_tolerance_is_a_warning_not_a_failure() -> 
     # -3.3 %, K-66, kit-fix re-baseline notes "Step 3"); the gap is flagged but does not block convergence
     gate = agreement_gate(_sizing(4.278, CYCLE_RESOLVED_KIT_SOURCE), cad(as_built=4.144))
     assert gate.passed
-    assert "sized and built disagree by -3.1 %" in gate.detail and "cycle" in gate.detail and "K-57" in gate.detail
-    assert "WARNING" in gate.detail and "K-64" in gate.detail
+    assert "sized and built disagree by -3.1 %" in gate.detail and "kit cycle" in gate.detail
+    assert "WARNING (not blocking)" in gate.detail
+    assert not re.search(r"\bK-?\d+\b", gate.detail)  # final review M3: no internal ruling IDs in user-facing text
     assert gate.detail.count("-3.1 %") == 1  # review M2: the gap is quoted once
 
 
@@ -141,9 +145,17 @@ def test_a_cycle_resolved_kit_inside_tolerance_passes_and_still_says_so() -> Non
     assert gate.passed and "cycle-resolved" in gate.detail
 
 
-def test_a_kit_design_whose_cad_built_no_kit_says_the_cad_mass_is_the_shell_model() -> None:
-    gate = agreement_gate(kit_sizing(mtow=10.0), cad(as_built=10.6, kit_warning=f"{NO_KIT_PREFIX}plate bolt e/d"))
-    assert not gate.passed and "shell mass model" in gate.detail and "plate bolt e/d" in gate.detail
+def test_a_kit_design_whose_cad_built_no_kit_is_not_gated_and_says_so() -> None:
+    """Final review M5: the CAD's shell-model mass is no measure of a kit that was not delivered; the gate is "not
+    gated" and both the gate and a design warning say the MTOW was sized on that kit."""
+    from src import pipeline
+
+    shell = cad(as_built=10.6, kit_warning=f"{NO_KIT_PREFIX}plate bolt e/d")
+    gate = agreement_gate(kit_sizing(mtow=10.0), shell)
+    assert gate.passed and not gate.gated and critic.gates_as_dicts([gate])[0]["status"] == "not gated"
+    assert "plate bolt e/d" in gate.detail and "sized on a kit that is not delivered" in gate.detail
+    warnings = pipeline.design_warnings(kit_sizing(mtow=10.0), None, shell, req=G1_ELECTRIC_FW, bom=matched_g1()[1])
+    assert any(w.startswith("As-built agreement:") and "not delivered" in w for w in warnings)
 
 
 def test_evaluate_gates_includes_the_agreement_gate(monkeypatch: pytest.MonkeyPatch) -> None:

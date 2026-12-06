@@ -5,7 +5,7 @@ sizing cruise and loiter CLs (VSPAERO with the viscous lift-dependent drag, stab
 collisions and the as-built mass inside the DoD group limit; (4) end-of-mission energy reserve >= 15 %
 (installed battery margin for electric, fuel reserve for series hybrid); (5) a kit-built design's sized MTOW and
 CAD as-built mass agree within MTOW_TOLERANCE (kit-fix spec 5.2; no rule-table fix; a cycle-resolved kit's gap
-is a non-blocking warning, K-64). A failed tool stage (e.g. the
+is a non-blocking warning, K-64, unless its heavier as-built mass breaks a mission limit, K-70). A failed tool stage (e.g. the
 CAD cannot be packed) is reported as a failed "pipeline" gate so the critic can react to it too.
 
 The LLM proposes knob/direction pairs; this module applies fixed step sizes within the solver's
@@ -27,10 +27,9 @@ from src.tools.as_built.agreement import as_built_agreement
 from src.tools.sizing import layouts
 from src.tools.sizing.layouts import StaticMarginBand
 from src.tools.sizing.mission_solver import reserve_fraction
+from src.tools.sizing.reserve import RESERVE_MIN, installed_reserve  # re-exported: the critic's gate 4
 from src.tools.sizing.topology import GROUP1_UPPER_KG, GROUP2_UPPER_KG, GROUP3_UPPER_KG
-from src.units import WH_TO_J
 
-RESERVE_MIN: Final[float] = 0.15  # SRS gate 4
 GROUP_UPPER_KG: Final[dict[int, float]] = {1: GROUP1_UPPER_KG, 2: GROUP2_UPPER_KG, 3: GROUP3_UPPER_KG}
 # (operation, step) per knob: multiplicative for geometric ratios, additive for coefficients/fractions
 STEPS: Final[dict[str, tuple[Literal["mul", "add"], float]]] = {
@@ -71,14 +70,6 @@ class AppliedChange:
     reason: str
 
 
-def installed_reserve(sizing: SizingOutput, bom: SelectedBOM) -> float:
-    """Electric: 1 - mission energy / installed COTS battery energy. Hybrid: the fuel reserve fraction."""
-    if sizing.propulsion_type == "series_hybrid":
-        return sizing.energy_reserve_fraction
-    used_j: float = sum(phase.energy_j for phase in sizing.phases)
-    return 1.0 - used_j / (bom.battery.capacity_wh * WH_TO_J)
-
-
 def evaluate_gates(req: OperationalRequirements, sizing: SizingOutput, bom: SelectedBOM,
                    aero: AeroStabilityOutput, cad: CADArtifacts) -> list[GateResult]:
     sm: float = cad.static_margin
@@ -94,15 +85,17 @@ def evaluate_gates(req: OperationalRequirements, sizing: SizingOutput, bom: Sele
                    f"{cad.collision_count} collision(s); as-built mass {cad.as_built_mass_kg:.2f} kg vs Group {group} "
                    f"limit {limit} kg" + _prop_strike_note(cad) + _missing_kit_chain(cad, group, limit)),
         GateResult("reserve", reserve >= RESERVE_MIN, f"energy reserve {reserve:.0%} (min {RESERVE_MIN:.0%})"),
-        agreement_gate(sizing, cad),
+        agreement_gate(sizing, cad, req, bom),
     ]
 
 
-def agreement_gate(sizing: SizingOutput, cad: CADArtifacts) -> GateResult:
+def agreement_gate(sizing: SizingOutput, cad: CADArtifacts, req: Optional[OperationalRequirements],
+                   bom: Optional[SelectedBOM]) -> GateResult:
     """Gate 5 (kit-fix spec 5.2, `agreement.as_built_agreement`): a kit-built design's sized MTOW vs its CAD as-built
-    mass within AGREEMENT_TOLERANCE. It fails only for a plain kit design; a cycle-resolved kit's gap passes as a
-    flagged WARNING (K-64), and a design without a kit passes as the model estimate."""
-    agreement = as_built_agreement(sizing, cad)
+    mass within AGREEMENT_TOLERANCE. It fails for a plain kit design outside it, and for a cycle-resolved kit whose
+    heavier as-built mass breaks a mission limit (K-70); any other cycle-resolved gap passes as a flagged WARNING
+    (K-64), and a design without a delivered kit is not gated."""
+    agreement = as_built_agreement(sizing, cad, req, bom)
     return GateResult("as_built_agreement", not agreement.blocks, agreement.detail, gated=agreement.gated)
 
 

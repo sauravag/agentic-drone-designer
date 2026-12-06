@@ -282,9 +282,11 @@ def run_warnings(state: DesignState) -> list[str]:
     sizing, aero, cad, fcs = (state.get("sizing_results"), state.get("aero_stability"),
                               state.get("cad_artifacts"), state.get("fcs_artifacts"))
     notes = state.get("closure_notes") or []
-    warnings: list[str] = list(pipeline.design_warnings(sizing, aero, cad, fcs, notes)) if sizing else []
-    if state.get("requirements") is not None:
-        warnings += pipeline.payload_warnings(state["requirements"], state.get("selected_bom"))
+    req, bom = state.get("requirements"), state.get("selected_bom")
+    warnings: list[str] = (list(pipeline.design_warnings(sizing, aero, cad, fcs, notes, req=req, bom=bom))
+                           if sizing and req is not None else [])
+    if req is not None:
+        warnings += pipeline.payload_warnings(req, bom)
     if not state.get("converged"):
         warnings.insert(0, "NON-CONVERGENCE: the design did not pass every critic gate: "
                            + "; ".join(state.get("validation_errors", [])))

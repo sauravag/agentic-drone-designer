@@ -9,8 +9,9 @@ agree within CAD_RERUN_TOL), so each path is forced by perturbing one input, and
   the CAD's own gear, compared without the gear on both sides.
 - keep-first (K-60): g1 relabelled a plain kit (bypassing the K-60 cycle skip). Re-sized on its own CAD ledger it
   re-enters its K-57 cycle at the lighter state, whose kit refuses, so the second CAD builds no kit.
-- K-62 over the cap: g1 relabelled as above, its CAD ledger inflated by FORCED_OVER_CAP_EXTRA_KG before the re-size,
-  so the re-sized design is Group 3 and the kit is refused before any second CAD.
+- over the cap (K-71, which replaced K-62's keep-first): g1 relabelled as above, its CAD ledger inflated by
+  FORCED_OVER_CAP_EXTRA_KG before the re-size, so the re-sized design is Group 3: it is reported without a kit and its
+  second CAD is the shell model.
 """
 
 import dataclasses
@@ -29,7 +30,7 @@ from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
 from src.schemas.requirements import OperationalRequirements  # noqa: E402
 from src.tools.as_built.agreement import AGREEMENT_TOLERANCE, as_built_agreement  # noqa: E402
 from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_KEPT_FLAG, CAD_RERUN_TOL, CYCLE_RESOLVED_KIT_SOURCE,  # noqa: E402
-                                        GEAR_KEY, KIT_SOURCE, ClosedDesign, size_as_built)
+                                        GEAR_KEY, KIT_SOURCE, MODEL_ESTIMATE, ClosedDesign, size_as_built)
 from src.tools.database.matcher import check_mtow_convergence  # noqa: E402
 from src.tools.database.seed_data import seed_database  # noqa: E402
 from src.tools.sizing.built_mass import BuiltMass  # noqa: E402
@@ -136,8 +137,8 @@ def test_the_gate_excludes_each_sides_own_gear_on_a_real_cad_ledger(kept_rerun) 
     cad_gear = cad.as_built_ledger[GEAR_KEY]
     sized, built = closed.sizing.mtow_kg - sizing_gear, cad.as_built_mass_kg - cad_gear
 
-    agreement = as_built_agreement(closed.sizing, cad)
-    gate = agreement_gate(closed.sizing, cad)
+    agreement = as_built_agreement(closed.sizing, cad, CASES["g1_vtail"], closed.bom)
+    gate = agreement_gate(closed.sizing, cad, CASES["g1_vtail"], closed.bom)
 
     assert sizing_gear > 0.0 and cad_gear > 0.0
     assert f"{sized:.3f} vs {built:.3f} kg without the landing gear" in agreement.detail
@@ -160,17 +161,23 @@ def test_a_forced_rerun_that_loses_the_kit_keeps_the_first_cad(db: Path, tmp_pat
     assert (out_dir / FIRST_CAD_MARK).exists() and not pipeline._backup_path(out_dir).exists()
 
 
-def test_a_forced_resize_past_the_group_2_line_keeps_the_first_cad(db: Path, tmp_path: Path) -> None:
+def test_a_forced_resize_past_the_group_2_line_reports_the_resized_design_without_a_kit(db: Path,
+                                                                                       tmp_path: Path) -> None:
+    """Final review I2 / K-71: past the Group 2 line the re-sized design is reported, with no kit (its second CAD
+    is the shell model), and the flag says so."""
     req = CASES["g1"]
     first = _as_plain_kit(_closed("g1", db))
     real = _resize(req, db)
+    out_dir = tmp_path / "run"
 
     def inflated(ledger: Mapping[str, float], pod_m: tuple[float, float]) -> ClosedDesign:
         return real({**ledger, INFLATED_KEY: ledger[INFLATED_KEY] + FORCED_OVER_CAP_EXTRA_KG}, pod_m)
 
-    closed, _, cad = _run(req, first, tmp_path / "run", inflated)
+    closed, _, cad = _run(req, first, out_dir, inflated)
 
     assert cad.cad_reruns == 1
     assert cad.cad_rerun_flag is not None and cad.cad_rerun_flag.startswith(CAD_CAP_FLAG)
     assert GROUP2_REFUSAL_MARK in cad.cad_rerun_flag
-    assert closed is first and cad.as_built_ledger is not None
+    assert closed is not first and closed.sizing.dod_group == 3 and closed.built is None
+    assert closed.sizing.structure_source == MODEL_ESTIMATE
+    assert cad.as_built_ledger is None and not pipeline._backup_path(out_dir).exists()

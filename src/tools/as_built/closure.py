@@ -19,8 +19,8 @@ left out of the built mass fed back into sizing and taken from the final sizing 
 The CAD re-run (plan Task 15): CAD balances the design at its own wing station and packs the kit around every placed
 part, with the wiring routed. `needs_rerun` compares that CAD ledger's total and its pod with the host's; beyond
 CAD_RERUN_TOL / CAD_POD_RERUN_TOL_M (K-61), `size_from_cad` re-sizes on the CAD ledger (routed wiring included, K7; the
-gear stays sizing's own; refused past the Group 2 kit cap, K-62) and the callers re-run BOM and CAD, at most
-MAX_CAD_RERUNS times. A cycle-resolved kit skips the re-run, and a re-run that would lose the first CAD's kit keeps the
+gear stays sizing's own; past the Group 2 kit cap the re-sized design is reported without a kit, K-71) and the callers
+re-run BOM and CAD, at most MAX_CAD_RERUNS times. A cycle-resolved kit skips the re-run, and a re-run that would lose the first CAD's kit keeps the
 first design and CAD (K-60, consistent with K-57).
 """
 
@@ -87,18 +87,17 @@ CAD_UNCOMPARED_KEYS: Final[tuple[str, ...]] = (GEAR_KEY,)  # K7: sizing's own ge
 CAD_KEPT_FLAG: Final[str] = "re-run lost the kit — first CAD kept"
 # K-63: ... or when the re-run failed (a design error, or a file error saving or restoring the first CAD's files)
 CAD_FAILED_FLAG: Final[str] = "re-run failed — first CAD kept"
-# Task 17 review I2: the K-62 refusal (re-sized past the Group 2 line, no second CAD) has its own flag, apart from
-# CAD_KEPT_FLAG (the second CAD built no kit)
-CAD_CAP_FLAG: Final[str] = "re-size past the Group 2 kit cap — kit refused, first CAD kept"
+# Final review I2 / K-71 (replaces K-62's keep-first): the re-size on the CAD ledger crossed the Group 2 line, so the
+# re-sized design is reported in its own group with no kit; the flag says what is delivered (the reason follows it)
+CAD_CAP_FLAG: Final[str] = ("re-sized on the CAD ledger past the Group 2 kit cap — the re-sized design is reported "
+                            "without a kit (structure: model estimate)")
 # The notes every closed design opens with (structure and pod, margins to the lines): the as-built report section
 # states them (Task 16); the notes after them (cycle resolution, CAD re-run) are run warnings (review M3).
 REPORT_NOTE_COUNT: Final[int] = 2
-CYCLE_SKIP_FLAG: Final[str] = ("CAD re-run skipped: the kit is cycle-resolved (K-57, K-60); its sized vs built gap is "
-                               "left to the agreement gate")
-
-
-class CadRerunKitRefused(KitUnavailable):
-    """The CAD re-run's re-sized design gets no kit (K-62: past the Group 2 kit cap)."""
+CYCLE_SKIP_FLAG: Final[str] = ("CAD re-run skipped: the kit is cycle-resolved (no kit state matches its own as-built "
+                               "mass, so a re-size would re-enter the cycle); its sized vs built gap is left to the "
+                               "agreement gate")
+KIT_GROUPS_TEXT: Final[str] = "laser-cut construction covers Group 1–2 designs only"
 
 StateKey = tuple[bool, Optional[str], Optional[float]]
 T = TypeVar("T")
@@ -200,7 +199,7 @@ def _pass(inputs: _Inputs, sized_on: Optional[BuiltMass], anchor_m: Optional[flo
     sizing = size_aircraft(inputs.req, dict(inputs.overrides), inputs.assumptions, _sizing_input(sized_on))
     bom = select_bom(inputs.db_path, component_needs(sizing, inputs.req), inputs.assumptions)
     if not kit_eligible(sizing):
-        refusal = f"Group {sizing.dod_group}: laser-cut construction covers Group 1–2 designs only (K-54)"
+        refusal = f"Group {sizing.dod_group}: {KIT_GROUPS_TEXT}"
         return ClosureState(sizing, bom, sized_on, None, anchor_m, refusal)
     anchor = _anchor_m(sizing, bom) if anchor_m is None else anchor_m
     built, refusal = _kit_built(sizing, bom, anchor, inputs.settings)
@@ -225,9 +224,9 @@ def describe_states(states: Sequence[ClosureState]) -> str:
 
 def margin_note(mtow_kg: float) -> str:
     """The margins of `mtow_kg` to the Group 2 line (the kit cap) and to the 30 kg line (the report states them)."""
-    return (f"margins: {GROUP2_UPPER_KG - mtow_kg:+.3f} kg to the Group 2 line ({GROUP2_UPPER_KG:g} kg, the kit cap, "
-            f"K-54); {KIT_EXTENSION_LINE_KG - mtow_kg:+.3f} kg to the {KIT_EXTENSION_LINE_KG:g} kg line (kits above "
-            "the Group 2 line not enabled, K-54)")
+    return (f"margins: {GROUP2_UPPER_KG - mtow_kg:+.3f} kg to the Group 2 line ({GROUP2_UPPER_KG:g} kg, the kit "
+            f"cap); {KIT_EXTENSION_LINE_KG - mtow_kg:+.3f} kg to the {KIT_EXTENSION_LINE_KG:g} kg line (kits above "
+            "the Group 2 line not enabled)")
 
 
 def _structure_note(state: ClosureState, built: Optional[BuiltMass], passes: int) -> str:
@@ -424,24 +423,40 @@ def _cad_result(host: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM, cad:
     return ClosedDesign(sizing.model_copy(update=update), bom, reported, passes, (*host.notes, note), host.pod_cap_m)
 
 
+def cap_reason(sizing: SizingOutput) -> str:
+    """Why a re-sized design gets no kit: its group, past the Group 2 line the kit covers."""
+    return (f"the re-sized design is DoD Group {sizing.dod_group} (MTOW {sizing.mtow_kg:.3f} kg; Group 2 ends at "
+            f"{GROUP2_UPPER_KG:g} kg): {KIT_GROUPS_TEXT}, so no kit")
+
+
+def _cap_result(host: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM) -> ClosedDesign:
+    """K-71: the re-sized design past the Group 2 line, reported in its own group with no kit (structure: model
+    estimate; no built pod), one pass more than the host."""
+    passes = host.passes + 1
+    update = {"structure_source": MODEL_ESTIMATE, "built_mass_passes": passes, "built_pod_diameter_m": None,
+              "built_pod_length_m": None, "kit_pod_anchor_m": None}
+    note = (f"CAD re-run: sized on the CAD ledger at the balanced wing station: MTOW {host.sizing.mtow_kg:.3f} -> "
+            f"{sizing.mtow_kg:.3f} kg; {cap_reason(sizing)} (the re-sized design is reported without a kit)")
+    return ClosedDesign(sizing.model_copy(update=update), bom, None, passes, (*host.notes, note))
+
+
 def size_from_cad(req: OperationalRequirements, overrides: Optional[Mapping[str, float]],
                   assumptions: DesignAssumptions, settings: FabricationSettings, db_path: Path,
                   cad_ledger: Mapping[str, float], pod_m: tuple[float, float]) -> ClosedDesign:
     """`req` sized on the CAD ledger and pod (module docstring): the host closure (cached) gives the pod anchor, frozen
-    from its first pass. ValueError when the host built no kit (there is no kit ledger to replace);
-    CadRerunKitRefused when the re-sized design is past the Group 2 kit cap (K-62)."""
+    from its first pass. ValueError when the host built no kit (there is no kit ledger to replace). A re-sized design
+    past the Group 2 kit cap is reported in its own group without a kit (K-71, `_cap_result`)."""
     host = size_as_built(req, overrides, assumptions, settings, db_path)
     if host.built is None:
         raise ValueError(f"CAD re-run: the host closure built no kit ({host.notes[0]})")
     cad = BuiltMass(cad_ledger, pod_m[0], pod_m[1], host.built.pod_anchor_m)
     sizing = size_aircraft(req, dict(overrides or {}), assumptions, _without(cad, CAD_UNCOMPARED_KEYS))
-    if not kit_eligible(sizing):
-        raise CadRerunKitRefused(f"the re-sized design is DoD Group {sizing.dod_group} (MTOW {sizing.mtow_kg:.3f} kg; "
-                                 f"Group 2 ends at {GROUP2_UPPER_KG:g} kg): the kit covers Group 1–2 only "
-                                 "(K-54/K-62), so it is refused")
     bom = select_bom(db_path, component_needs(sizing, req), assumptions)
+    if not kit_eligible(sizing):
+        return _cap_result(host, sizing, bom)
     return _cad_result(host, sizing, bom, cad)
 
-__all__ = ["BUILT_LOOP_TOL", "CAD_CAP_FLAG", "CAD_FAILED_FLAG", "CAD_KEPT_FLAG", "CAD_POD_RERUN_TOL_M", "CAD_RERUN_TOL", "CYCLE_RESOLVED_KIT_SOURCE", "CYCLE_SKIP_FLAG",
-           "MAX_BUILT_PASSES", "MAX_CAD_RERUNS", "CadRerunKitRefused", "ClosedDesign", "ClosureState", "as_built_kg", "cad_moved", "describe_states", "margin_note",
-           "needs_rerun", "rerun_skipped", "resolve_cycle", "size_as_built", "size_from_cad"]
+__all__ = ["BUILT_LOOP_TOL", "CAD_CAP_FLAG", "CAD_FAILED_FLAG", "CAD_KEPT_FLAG", "CAD_POD_RERUN_TOL_M", "CAD_RERUN_TOL",
+           "CYCLE_RESOLVED_KIT_SOURCE", "CYCLE_SKIP_FLAG", "MAX_BUILT_PASSES", "MAX_CAD_RERUNS", "ClosedDesign",
+           "ClosureState", "as_built_kg", "cad_moved", "cap_reason", "describe_states", "margin_note", "needs_rerun",
+           "rerun_skipped", "resolve_cycle", "size_as_built", "size_from_cad"]
