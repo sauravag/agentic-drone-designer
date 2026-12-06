@@ -99,8 +99,9 @@ def test_a_record_sized_before_the_closure_is_a_model_estimate() -> None:
 
 
 def test_a_cycle_resolved_kit_outside_tolerance_is_a_warning_not_a_failure() -> None:
-    # K-57/K-64: g1 at the balanced-station CAD (Task 15 Docker): sized 4.278 kg, as built 4.144 kg (-3.14 %); the gap
-    # is flagged but does not block convergence
+    # K-57/K-64: g1 at the balanced-station CAD (Task 15 Docker): sized 4.278 kg, as built 4.144 kg, -3.1 % in total
+    # (this stub CAD has no ledger, so the totals are compared; with g1's real CAD ledger the gear-excluded gap is
+    # -3.3 %, K-66, kit-fix re-baseline notes "Step 3"); the gap is flagged but does not block convergence
     gate = agreement_gate(_sizing(4.278, CYCLE_RESOLVED_KIT_SOURCE), cad(as_built=4.144))
     assert gate.passed
     assert "sized and built disagree by -3.1 %" in gate.detail and "cycle" in gate.detail and "K-57" in gate.detail

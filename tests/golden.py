@@ -5,7 +5,9 @@
 wiring, individually placed parts; docs/superpowers/plans/2026-12-01-electrical-rebaseline-notes.md), and
 for kit-fix Step 1 (2026-12-03: the re-picked rounded pack and datasheet payloads booked in sizing;
 docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md), and the kit snapshots for kit-fix Step 2 (Task 12,
-2026-12-05: pin and bolt stations, crutch rail trimming, plain-rib sliver cleanup; same notes, section "Step 2").
+2026-12-05: pin and bolt stations, crutch rail trimming, plain-rib sliver cleanup; same notes, section "Step 2"), then
+the sizing snapshots for kit-fix Step 3 (Task 17, 2026-12-06: sized through the kit/mass closure, every key compared;
+same notes, section "Step 3").
 
 `snapshot(case)` returns one canonical text per output key; `tests/test_layout_golden.py` compares each with the file
 stored under `tests/data/golden/propulsion_matching/<case>/<key>.json`. A changed snapshot means the code is wrong.
@@ -15,6 +17,7 @@ lighter G1) stores its refusal.
 """
 
 import dataclasses
+import functools
 import json
 import tempfile
 from pathlib import Path
@@ -22,7 +25,10 @@ from typing import Any, Final, Optional
 
 from pydantic import BaseModel
 
+from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
+from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.aero_cad import components
+from src.tools.as_built.closure import size_as_built
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
 from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import seed_database
@@ -36,13 +42,8 @@ GOLDEN_DIR: Final[Path] = Path(__file__).parent / "data" / "golden" / "propulsio
 SIG_DIGITS: Final[int] = 12  # `canonical` default
 SNAPSHOT_DIGITS: Final[int] = 9  # snapshots: the last digits of a float differ between macOS and Linux libm/BLAS
 KIT_DECIMALS: Final[int] = 6  # micron: the CAD kernel differs from the 12th digit between macOS and Linux
-# SizingOutput keys added after the stored snapshots were taken (left out of the comparison until the next deliberate
-# re-baseline). The EPP wing fields (2026-11-26) are left out: every golden design is built-up and hand-free.
-NEW_SIZING_KEYS: Final[frozenset[str]] = frozenset({
-    "wing_material", "hand_launch_throw_speed_ms", "epp_panel_density_kg_m3", "epp_block_density_kg_m3",
-    # Task 13: the as-built fields (kit-fix spec 5.2) are new and None in model sizing; they join at the Task 17
-    # re-baseline.
-    "built_pod_diameter_m", "built_pod_length_m", "kit_pod_anchor_m", "built_mass_passes", "structure_source"})
+# Kit-fix Step 3 (Task 17): every SizingOutput key is compared. The EPP wing fields (2026-11-26) and the as-built
+# fields (Task 13, kit-fix spec 5.2) joined the snapshots at this re-baseline; there is no exclusion list any more.
 # Step 1 re-baseline (kit-fix spec §5.1): payload_name and the booked pack (battery_pack_name, battery_cell_name,
 # battery_series, battery_parallel, pack_passes, sizing_notes) joined the comparison at the kit-fix Task 4 re-baseline.
 # Price text is display only (catalogue `reference_price_usd` is filled from data/prices): never part of a snapshot.
@@ -119,12 +120,19 @@ def stored_snapshot(text: str) -> str:
     return json.dumps(strip_display_only(json.loads(text)), sort_keys=True, indent=1)
 
 
+@functools.lru_cache(maxsize=1)
+def _catalog_db() -> Path:
+    """One seeded catalogue for the snapshots (a stable path, so the closure's cache serves every key of a case)."""
+    return seed_database(Path(tempfile.mkdtemp(prefix="golden-catalog-")) / "cots_catalog.db")
+
+
 def _sizing(case: str) -> Any:
-    return size_aircraft(CASES[case])
+    """The pipeline's sizing since kit-fix Task 14: the kit/mass closure at the default wing station (Step 3)."""
+    return size_as_built(CASES[case], None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, _catalog_db()).sizing
 
 
 def _sizing_text(case: str) -> str:
-    dump = _sizing(case).model_dump(mode="json", exclude=NEW_SIZING_KEYS)
+    dump = _sizing(case).model_dump(mode="json")
     return canonical(strip_display_only(dump), digits=SNAPSHOT_DIGITS)
 
 
@@ -151,7 +159,6 @@ def _jsbsim_text(case: str) -> str:
 def _kit_text(case: str) -> str:
     from src.tools.fabrication.build_kit import build_kit
     from src.tools.fabrication.tubes import KitUnavailable
-    from src.schemas.fabrication import DEFAULT_FABRICATION
     from tests.cad_helpers import _fitted_layout
     from tests.cad_helpers import real_components
     from src.tools.aero_cad.airfoil_geometry import load_airfoil

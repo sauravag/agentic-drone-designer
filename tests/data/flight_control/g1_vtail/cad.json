@@ -20,6 +20,21 @@
   "routed_regulator_kg": 0.0315,
   "fuselage_diameter_m": 0.17040252102898532,
   "fuselage_length_m": 0.9432281920785387,
+  "as_built_ledger": {
+    "wing": 0.27951716709125607,
+    "tail": 0.06275309409931652,
+    "fuselage": 0.5481207926647775,
+    "tail_boom": 0.11934868288038765,
+    "landing_gear": 0.3948182660565565,
+    "glue_hardware": 0.0811573077959141,
+    "wiring": 0.2523589208900611
+  },
+  "built_pod_m": [
+    0.17040252102898532,
+    0.9432281920785387
+  ],
+  "cad_reruns": 0,
+  "cad_rerun_flag": null,
   "propeller_x_m": 1.185578461264662,
   "propeller_z_m": 0.0,
   "prop_strike": null,

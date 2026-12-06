@@ -20,6 +20,13 @@
   "routed_regulator_kg": 0.039,
   "fuselage_diameter_m": 0.2668215291071201,
   "fuselage_length_m": 1.610490194817395,
+  "as_built_ledger": null,
+  "built_pod_m": [
+    0.2668215291071201,
+    1.610490194817395
+  ],
+  "cad_reruns": 0,
+  "cad_rerun_flag": null,
   "propeller_x_m": 0.0,
   "propeller_z_m": 0.0,
   "prop_strike": null,

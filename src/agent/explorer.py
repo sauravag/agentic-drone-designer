@@ -31,7 +31,8 @@ ExplorerMode = Literal["closure", "airframe", "improvement", "none"]
 # Rulings K-20/K-22/K-39 (controller's call, spec 6.8): 20 -> 30 -> 45 -> 55 s. The kit-fix pack loop made each sizing
 # ~1.6x slower, and K-38 (every design matched at its own MTOW) adds matched passes: REQ_FAILED's full closure search
 # (8 levers, 21 evaluations) now takes 41.4-41.9 s on an idle host (three runs), so 45 s left only 1.07x; 55 s keeps
-# about a third of headroom (tests/test_explorer_budget.py).
+# about a third of headroom (tests/test_explorer_budget.py). Kit-fix Step 3 (Task 17) re-measured it with the kit
+# closure in `evaluate`: 40.5-40.6 s, so 55 s stays. The improvement ranking (K-58, model estimate) takes 7.1 s for g1.
 CLOSURE_BUDGET_S: Final[float] = 55.0
 IMPROVEMENT_BUDGET_S: Final[float] = 10.0
 DISCRETE_RELATIVE_CHANGE: Final[float] = 1.0

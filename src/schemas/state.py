@@ -314,7 +314,7 @@ class DesignState(TypedDict):
     assumptions: list[str]  # defaults the parser applied, reported verbatim
     design_assumptions: DesignAssumptions  # the designer's technology constants for this run
     fabrication: FabricationSettings  # laser-cut kit settings for this run (never sent to or changed by the LLM)
-    gate_results: list[dict]  # latest critic gates: {name, passed, detail}
+    gate_results: list[dict]  # latest critic gates: {name, passed, detail, status, gated} (+ side, driver)
     critic_log: list[dict]  # one entry per critic pass
     stage_error: Optional[dict[str, str]]  # {stage, message} of a tool node that failed this iteration
     converged: bool  # every critic gate passed

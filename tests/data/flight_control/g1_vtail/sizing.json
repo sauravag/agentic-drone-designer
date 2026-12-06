@@ -317,5 +317,10 @@
   "wing_material": "built_up",
   "hand_launch_throw_speed_ms": null,
   "epp_panel_density_kg_m3": null,
-  "epp_block_density_kg_m3": null
+  "epp_block_density_kg_m3": null,
+  "built_pod_diameter_m": null,
+  "built_pod_length_m": null,
+  "kit_pod_anchor_m": null,
+  "built_mass_passes": null,
+  "structure_source": null
 }

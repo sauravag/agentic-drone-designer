@@ -107,6 +107,9 @@
  "battery_parallel": 16,
  "battery_peak_power_w": 297.346939,
  "battery_series": 2,
+ "built_mass_passes": 3,
+ "built_pod_diameter_m": 0.163848256,
+ "built_pod_length_m": 0.892838368,
  "cd0": 0.0189008254,
  "cl_cruise": 0.646657025,
  "cl_loiter": 0.709271628,
@@ -130,6 +133,8 @@
  },
  "empty_mass_kg": 1.8368984,
  "energy_reserve_fraction": 0.2,
+ "epp_block_density_kg_m3": null,
+ "epp_panel_density_kg_m3": null,
  "estimated_regulator_kg": 0.0315,
  "estimated_wiring_kg": 0.197534524,
  "fuel_mass_kg": 0.0,
@@ -137,8 +142,10 @@
  "fuselage_length_m": 0.892838368,
  "gear_kind": "tricycle",
  "generator_power_w": 0.0,
+ "hand_launch_throw_speed_ms": null,
  "horizontal_tail_area_m2": 0.0541705854,
  "hover_power_w": 0.0,
+ "kit_pod_anchor_m": 0.137100891,
  "launch_method": "runway",
  "mean_chord_m": 0.1691137,
  "mtow_kg": 4.2778984,
@@ -287,6 +294,7 @@
  "sizing_notes": [
   "battery pack Li-ion 18650 high-drain 2.5Ah 2S16P (1.441 kg, 288 Wh) settled after 1 pack pass(es); pass budget 12 propulsion passes x (1 + 12) = 156 sizings"
  ],
+ "structure_source": "kit (cycle-resolved; model breakdown)",
  "tail_arm_m": 0.535703021,
  "tail_surfaces": [
   {
@@ -317,5 +325,6 @@
  "vertical_tail_area_m2": 0.0520037619,
  "vtol_thrust_per_motor_n": 0.0,
  "wing_area_m2": 0.343193322,
+ "wing_material": "built_up",
  "wingspan_m": 2.0293644
 }
