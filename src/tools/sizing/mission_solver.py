@@ -20,7 +20,7 @@ from src.schemas.knobs import OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
 from src.schemas.payload_catalog import payload_spec
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import CUSTOM_PAYLOAD, EPP_WING, OperationalRequirements
-from src.schemas.state import SizingOutput
+from src.schemas.state import PropulsionChoice, SizingOutput
 from src.tools.sizing.aero_model import (
     AirfoilPolar,
     air_properties,
@@ -78,7 +78,7 @@ from src.tools.sizing.mission_profile import (
 )
 from src.tools.sizing.propulsion_loop import MatchedSizing, flight_points, match_context, matched_hardware, \
     size_with_matching
-from src.tools.sizing.topology import (Airframe, HandLaunchLimits, LaunchMethod, Propulsion, classify_group,
+from src.tools.sizing.topology import (ELECTRIC_MAX_ENDURANCE_H, ELECTRIC_MAX_MTOW_KG, Airframe, HandLaunchLimits, LaunchMethod, Propulsion, classify_group,
                                        effective_max_stall_speed_ms, hand_launch_limits, resolved_launch_method,
                                        select_airframe, select_propulsion, surface_laminar_fraction)
 from src.units import G0, KWH_TO_J
@@ -634,6 +634,9 @@ def size_aircraft(
     return sizing if payload is None else sizing.model_copy(update={"payload_name": payload.name})
 
 
+ChoiceReason = Literal["electric_did_not_close", "outside_electric_envelope"]
+
+
 def _size_booked(
     req: OperationalRequirements,
     overrides: Optional[dict[str, float]],
@@ -647,19 +650,34 @@ def _size_booked(
     if req.propulsion_type != "auto":
         return _to_output(_size_powertrain(req, airframe, req.propulsion_type, params, assumptions, built))
     electric_failure: Optional[SizingDivergenceError] = None
+    reason: ChoiceReason = "electric_did_not_close"
+    electric_mtow_kg: Optional[float] = None
     try:
         electric = _to_output(_size_powertrain(req, airframe, "electric", params, assumptions, built))
+        electric_mtow_kg = electric.mtow_kg
         if select_propulsion(req, electric.mtow_kg) == "electric":
-            return electric
+            return _with_choice(electric, _choice("electric", None, electric_mtow_kg))
+        reason = "outside_electric_envelope"
         logger.info("Electric design (%.1f kg) is outside the electric envelope; sizing series-hybrid",
                     electric.mtow_kg)
     except SizingDivergenceError as exc:
         electric_failure = exc
         logger.info("electric sizing failed (%s); falling back to series-hybrid", exc)
     try:
-        return _to_output(_size_powertrain(req, airframe, "series_hybrid", params, assumptions, built))
+        hybrid = _to_output(_size_powertrain(req, airframe, "series_hybrid", params, assumptions, built))
     except SizingDivergenceError as exc:
         raise _neither_closes(electric_failure, exc) from (electric_failure or exc)
+    return _with_choice(hybrid, _choice("series_hybrid", reason, electric_mtow_kg))
+
+
+def _choice(chosen: Propulsion, reason: Optional[ChoiceReason], electric_mtow_kg: Optional[float]) -> PropulsionChoice:
+    """The record of an auto choice, with the electric limits as they stand at sizing time."""
+    return PropulsionChoice(chosen=chosen, reason=reason, electric_mtow_kg=electric_mtow_kg,
+                            max_mtow_kg=ELECTRIC_MAX_MTOW_KG, max_endurance_h=ELECTRIC_MAX_ENDURANCE_H)
+
+
+def _with_choice(sizing: SizingOutput, choice: PropulsionChoice) -> SizingOutput:
+    return sizing.model_copy(update={"propulsion_choice": choice})
 
 
 def _neither_closes(electric: Optional[SizingDivergenceError],

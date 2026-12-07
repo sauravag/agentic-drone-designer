@@ -57,6 +57,16 @@ class TailSurface(_Frozen):
     is_symmetric: bool
 
 
+class PropulsionChoice(_Frozen):
+    """Why "auto" propulsion chose its powertrain, recorded at sizing time (None `reason`: auto kept electric)."""
+
+    chosen: Literal["electric", "series_hybrid"]
+    reason: Optional[Literal["electric_did_not_close", "outside_electric_envelope"]] = None
+    electric_mtow_kg: Optional[Positive] = None  # the electric design's MTOW when it closed
+    max_mtow_kg: Positive  # the electric MTOW limit at sizing time
+    max_endurance_h: Positive  # the electric endurance limit at sizing time
+
+
 def effective_tail_areas(surfaces: Sequence[TailSurface]) -> tuple[float, float]:
     """(horizontal, vertical) projected areas: sum of S cos^2(dihedral) and S sin^2(dihedral)."""
     horizontal: float = sum(t.area_m2 * math.cos(math.radians(t.dihedral_deg)) ** 2 for t in surfaces)
@@ -128,6 +138,8 @@ class SizingOutput(_Frozen):
     regulated_rails: tuple[str, ...] = ()
     # The matched propulsion set the design was sized with (spec 6.5); None in records that predate matching.
     propulsion_match: Optional[PropulsionMatch] = None
+    # Why "auto" picked this powertrain; None when propulsion was not "auto", or in records that predate it.
+    propulsion_choice: Optional[PropulsionChoice] = None
     # The rounded pack sizing booked (kit-fix spec 5.1: the lightest whole-string pack at the energy sizing needs, in
     # the matched cell's voltage class and series count), the sizings it took, and the loop's notes (pass budget, any
     # pack cycle). None / () in records sized before the pack loop: the BOM then uses the match's cell and series.
