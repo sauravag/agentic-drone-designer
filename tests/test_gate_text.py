@@ -6,6 +6,7 @@ from typing import get_args
 import pytest
 
 from src import pipeline
+from src.agent import critic
 from src.agent.critic import GROUP_UPPER_KG, FailureKind, GateName
 from src.schemas.state import CADArtifacts, FCSArtifacts
 from src.tools.sizing import layouts
@@ -106,10 +107,18 @@ def test_agreement_not_gated_and_warned_read_differently(cad_view: AgentRunView)
 
 
 def test_pipeline_gate_sentences_follow_the_failure_kind(refused_view: AgentRunView) -> None:
-    gate = {"name": "pipeline", "passed": False, "detail": "x", "failure_kind": "no_propulsion_match"}
+    gate = {"name": "pipeline", "passed": False, "detail": "x", "failure_kind": "no_propulsion_match",
+            "stage": "propulsion_match"}
     assert gate_sentence(gate, refused_view) == failure_sentence("no_propulsion_match", refused_view)
-    aero = {"name": "pipeline", "passed": False, "detail": "aero_cad failed: x", "failure_kind": "other"}
-    assert gate_sentence(aero, refused_view) == "The 3D model could not be built or balanced."
+
+
+@pytest.mark.parametrize("stage", ["sizing", "propulsion_match", "cots", "aero_cad"])
+def test_the_pipeline_gate_sentence_is_chosen_by_its_stage_not_its_detail(stage: str,
+                                                                          refused_view: AgentRunView) -> None:
+    gate = critic.gates_as_dicts([critic.pipeline_gate(stage, "boom", "other")])[0]
+    gate = {**gate, "detail": "aero_cad failed: misleading" if stage != "aero_cad" else "nothing useful"}
+    text = gate_sentence(gate, refused_view)
+    assert (text == "The 3D model could not be built or balanced.") == (stage == "aero_cad")
 
 
 def test_failure_sentences_use_the_requirements_and_source_limits(refused_view: AgentRunView) -> None:

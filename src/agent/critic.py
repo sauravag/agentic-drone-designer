@@ -62,6 +62,8 @@ class GateResult:
     failure_kind: FailureKind | Literal[""] = ""
     # a passing gate that carries a non-blocking warning (a cycle-resolved kit's sized-vs-built gap)
     warned: bool = False
+    # a failed "pipeline" gate: the stage that failed (stage_error["stage"]); empty for every other gate
+    stage: str = ""
 
 
 @dataclass(frozen=True)
@@ -161,8 +163,9 @@ PROPULSION_STAGE: Final[str] = "propulsion_match"  # the stage_error name of a P
 def pipeline_gate(stage: str, message: str, failure_kind: FailureKind | Literal[""] = "") -> GateResult:
     if stage == PROPULSION_STAGE:
         return GateResult("pipeline", False, f"propulsion match failed: {message}; no sizing knob can fix a "
-                          "catalogue with no matching hardware", driver="propulsion", failure_kind=failure_kind)
-    return GateResult("pipeline", False, f"{stage} failed: {message}", failure_kind=failure_kind)
+                          "catalogue with no matching hardware", driver="propulsion", failure_kind=failure_kind,
+                          stage=stage)
+    return GateResult("pipeline", False, f"{stage} failed: {message}", failure_kind=failure_kind, stage=stage)
 
 
 def static_margin_basis(layout: str) -> tuple[StaticMarginBand, str]:

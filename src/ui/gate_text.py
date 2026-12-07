@@ -152,7 +152,7 @@ def _as_built_agreement(gate: Mapping[str, Any], view: AgentRunView) -> str:
 def _pipeline(gate: Mapping[str, Any], view: AgentRunView) -> str:
     if gate.get("passed"):
         return PIPELINE_PASSED
-    if str(gate.get("detail", "")).startswith(f"{AERO_CAD_STAGE} failed"):
+    if gate.get("stage") == AERO_CAD_STAGE:
         return AERO_CAD_SENTENCE
     return failure_sentence(gate.get("failure_kind") or DEFAULT_KIND, view)
 

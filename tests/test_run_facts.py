@@ -180,3 +180,8 @@ def test_every_avionics_error_is_a_design_error() -> None:
     from src import pipeline
 
     assert all(issubclass(kind, pipeline.DESIGN_ERRORS) for kind in nodes.AVIONICS_ERRORS)
+
+
+def test_the_pipeline_gate_carries_its_stage_into_the_gate_dicts() -> None:
+    (gate,) = critic.gates_as_dicts([critic.pipeline_gate("aero_cad", "boom", "other")])
+    assert gate["stage"] == "aero_cad"
