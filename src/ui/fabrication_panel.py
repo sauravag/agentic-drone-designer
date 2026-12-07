@@ -345,15 +345,15 @@ def _advanced_inputs() -> None:
 
 
 def render_fabrication_panel() -> None:
+    """Draws into the current container (the Advanced section's second tab); it has no expander of its own."""
     _init_state()
     _apply_pending()
-    with st.expander("Laser kit settings"):
-        st.caption("The laser bed, sheet and tube stock, and structural allowables for the cut kit of Group 1-2 "
-                   "designs. Defaults describe a 600 x 400 mm bed and birch ply; they apply to both forms.")
-        _bed_inputs()
-        _stock_tables()
-        with st.popover("Structural allowables (advanced)"):  # secondary: a popover keeps it out of the way
-            _advanced_inputs()
-        st.button("Reset to defaults", key=RESET_KEY, on_click=_reset)
-        for message in current_fabrication()[1]:
-            st.error(message)
+    st.caption("The laser bed, sheet and tube stock, and structural allowables for the cut kit of Group 1-2 "
+               "designs. Defaults describe a 600 x 400 mm bed and birch ply; they apply to both forms.")
+    _bed_inputs()
+    _stock_tables()
+    with st.popover("Structural allowables (advanced)"):  # secondary: a popover keeps it out of the way
+        _advanced_inputs()
+    st.button("Reset to defaults", key=RESET_KEY, on_click=_reset)
+    for message in current_fabrication()[1]:
+        st.error(message)

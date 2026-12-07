@@ -144,6 +144,13 @@ def test_the_pdf_report_is_downloadable(tmp_path: Path) -> None:
     assert [f.name for f in presenters.downloadable_files(tmp_path)] == ["design_report.pdf"]
 
 
+def _quick(at: Any) -> None:
+    """Pick the quick check (sizing + parts only) when the depth radio is live; on the host it already is."""
+    depth = at.radio(key="run_depth")
+    if not depth.disabled:
+        depth.set_value("quick")
+
+
 def test_app_runs_a_sizing_only_design_headlessly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from streamlit.testing.v1 import AppTest
 
@@ -152,11 +159,8 @@ def test_app_runs_a_sizing_only_design_headlessly(tmp_path: Path, monkeypatch: p
     at = AppTest.from_file(str(APP_PATH), default_timeout=120)
     at.run()
     assert not at.exception
-    assert at.checkbox(key="with_sitl").disabled == (not (pipeline.aero_cad_available() and pipeline.sitl_available()))
-    aero_box = at.checkbox(key="with_aero_cad")
-    if not aero_box.disabled:  # enabled only where OpenVSP exists; keep this smoke test fast
-        aero_box.uncheck()
-    assert aero_box.disabled == (not pipeline.aero_cad_available())
+    assert at.radio(key="run_depth").disabled == (not pipeline.aero_cad_available())
+    _quick(at)  # the full depth exists only where OpenVSP does; keep this smoke test fast
     at.button(key="submit").click()
     at.run()
     assert not at.exception
@@ -181,8 +185,7 @@ def test_app_designs_from_a_description_when_claude_is_configured(tmp_path: Path
     monkeypatch.setenv("ISR_FORGE_DB", str(tmp_path / "catalog.db"))
     at = AppTest.from_file(str(APP_PATH), default_timeout=180)
     at.run()
-    if not at.checkbox(key="with_aero_cad").disabled:
-        at.checkbox(key="with_aero_cad").uncheck()
+    _quick(at)
     at.text_area(key="prompt").set_value(SRS_PROMPT)
     at.button(key="submit_prompt").click()
     at.run()
@@ -305,8 +308,7 @@ def test_assumptions_panel_shows_defaults_and_applies_to_description_runs(tmp_pa
 
     monkeypatch.setattr(agent_service, "make_llm", lambda: ScriptedLLM())
     at = _llm_app(tmp_path, monkeypatch)
-    if not at.checkbox(key="with_aero_cad").disabled:
-        at.checkbox(key="with_aero_cad").uncheck()
+    _quick(at)
     assert at.number_input(key="assume_liion_specific_energy_wh_kg").value == 200
     at.number_input(key="assume_liion_max_c_rate").set_value(6.0)
     at.text_area(key="prompt").set_value(SRS_PROMPT)
@@ -384,7 +386,7 @@ HYBRID_OPTION: Final[str] = "select_option_1"  # propulsion -> series hybrid (+ 
 
 def _form_app_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, req: OperationalRequirements,
                    llm: Optional[StructuredLLM] = None) -> Any:
-    """Fill the structured form from `req`, aero/CAD off, (optionally) a scripted LLM; submit and return the app."""
+    """Fill the structured form from `req`, quick check, (optionally) a scripted LLM; submit and return the app."""
     from streamlit.testing.v1 import AppTest
 
     from src.agent import explorer, nodes
@@ -398,8 +400,7 @@ def _form_app_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, req: Operati
     monkeypatch.setenv("ISR_FORGE_DB", str(tmp_path / "catalog.db"))
     at = AppTest.from_file(str(APP_PATH), default_timeout=300)
     at.run()
-    if not at.checkbox(key="with_aero_cad").disabled:
-        at.checkbox(key="with_aero_cad").uncheck()
+    _quick(at)
     # Payload model and avionics first: choosing a model refills mass/power; the stack decides the Jetson box key.
     first = ("payload_model", *presenters.HARDWARE_KEYS)
     values = sorted(presenters.form_defaults(req).items(), key=lambda kv: kv[0] not in first)
@@ -687,6 +688,13 @@ def test_chat_is_disabled_without_a_key(tmp_path: Path, monkeypatch: pytest.Monk
     assert any(b.key.startswith("select_option_") for b in at.button)  # option cards still work
 
 
+def test_the_no_llm_note_shows_once_and_the_chat_points_to_it(tmp_path: Path,
+                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, REQ_FAILED, llm=None)
+    assert sum(NO_LLM_PROBLEM in e.value for e in [*at.caption, *at.info]) == 1
+    assert any(c.value == "The design chat needs an LLM (see Describe it in words)" for c in at.caption)
+
+
 def test_chat_llm_error_shows_a_short_error_and_keeps_the_history(tmp_path: Path,
                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
     from src.agent.agent_schemas import DesignerTurn
@@ -798,6 +806,7 @@ def test_3d_tab_offers_the_viewer_download_when_the_file_exists(tmp_path: Path, 
     at = _show(tmp_path, monkeypatch, _viewer_view(run, tmp_path))
     assert any(b.label == "Download viewer.html" for b in at.get("download_button"))
     labels = [t.label for t in at.tabs]
+    labels = labels[labels.index("Sizing"):]  # the start tabs and the Advanced tabs come first
     assert labels[:5] == ["Sizing", "Components", "Aero & CAD", "3D", "Flight test"]
     assert not any("3D viewer" in i.value for i in at.info)
 

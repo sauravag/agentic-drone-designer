@@ -93,18 +93,18 @@ def current_assumptions() -> tuple[Optional[DesignAssumptions], list[str]]:
 
 
 def render_assumptions_panel() -> None:
+    """Draws into the current container (the Advanced section's first tab); it has no expander of its own."""
     _init_state()
-    with st.expander("Design assumptions"):
-        st.caption("Technology constants the sizing chain uses. Defaults reproduce the standard results; they apply "
-                   "to both the description and the requirements forms.")
-        for column, (title, fields) in zip(st.columns(len(GROUPS)), GROUPS.items()):
-            with column:
-                st.subheader(title, help=GROUP_HELP.get(title))
-                for field, label in fields:
-                    _number(field, label)
-        model, errors = current_assumptions()
-        st.button("Reset to defaults", key=RESET_KEY, on_click=_reset)
-        for message in errors:
-            st.error(message)
-        if model is not None and (changed := model.non_default()):
-            st.caption("Non-default: " + ", ".join(f"{k} = {v[1]:g} (default {v[0]:g})" for k, v in changed.items()))
+    st.caption("Technology constants the sizing chain uses. Defaults reproduce the standard results; they apply "
+               "to both the description and the requirements forms.")
+    for column, (title, fields) in zip(st.columns(len(GROUPS)), GROUPS.items()):
+        with column:
+            st.subheader(title, help=GROUP_HELP.get(title))
+            for field, label in fields:
+                _number(field, label)
+    model, errors = current_assumptions()
+    st.button("Reset to defaults", key=RESET_KEY, on_click=_reset)
+    for message in errors:
+        st.error(message)
+    if model is not None and (changed := model.non_default()):
+        st.caption("Non-default: " + ", ".join(f"{k} = {v[1]:g} (default {v[0]:g})" for k, v in changed.items()))

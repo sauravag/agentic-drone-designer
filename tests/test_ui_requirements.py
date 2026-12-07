@@ -1,10 +1,11 @@
-"""Requirements box tests.
+"""Start path and requirements box tests.
 
-The example picker sits above the box. The box itself is a live fragment, not a form, and holds:
+The page offers one start path: the example picker, then the "Fill in the requirements" / "Describe it in words"
+tabs, the "How thorough?" choice, the Advanced section and the Design aircraft button. The requirements box is a
+live fragment, not a form, and holds:
 - the mission name;
 - Payload, Mission, Envelope and Avionics columns;
-- configuration;
-- the Design aircraft button.
+- configuration.
 """
 
 from pathlib import Path
@@ -12,7 +13,9 @@ from typing import Any, Final
 
 import pytest
 
+from src import pipeline
 from src.ui.examples import EXAMPLE_MISSIONS
+from tests.test_ui import _quick
 
 APP_PATH = Path(__file__).resolve().parents[1] / "src" / "ui" / "app.py"
 ZT30 = "SIYI ZT30"
@@ -39,12 +42,25 @@ def _pick(at: Any, model: str) -> None:
     assert not at.exception
 
 
-def test_requirements_box_is_not_a_form(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_page_offers_one_start_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at = _app(tmp_path, monkeypatch)
-    assert 'st.form("requirements")' not in APP_PATH.read_text()
-    headings = [s.value for s in at.subheader]
-    assert headings.index("Start from an example") < headings.index("…or enter the requirements")
-    assert {"Payload", "Mission", "Envelope", "Avionics"} <= set(headings)
+    assert at.selectbox(key="preset").label == "Start from an example"
+    assert [t.label for t in at.tabs][:2] == ["Fill in the requirements", "Describe it in words"]
+    assert at.radio(key="run_depth").options == ["Quick check (seconds)",
+                                                 "Full design with simulated flight (minutes)"]
+    assert any(e.label == "Advanced" for e in at.expander)
+    assert at.checkbox(key="skip_flight") is not None and at.checkbox(key="show_log") is not None
+    assert {"Payload", "Mission", "Envelope", "Avionics"} <= {s.value for s in at.subheader}
+
+
+def test_the_depth_radio_is_greyed_on_the_host_with_the_docker_hint(tmp_path: Path,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pipeline, "aero_cad_available", lambda: False)  # the host: no OpenVSP, no SITL
+    monkeypatch.setattr(pipeline, "sitl_available", lambda: False)
+    at = _app(tmp_path, monkeypatch)
+    depth = at.radio(key="run_depth")
+    assert depth.disabled
+    assert "docker compose up ui" in depth.help
 
 
 def test_model_change_fills_mass_and_power(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -93,8 +109,7 @@ def test_ark_greys_jetson_in_box(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 
 def test_design_aircraft_runs_named_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at = _app(tmp_path, monkeypatch)
-    if not at.checkbox(key="with_aero_cad").disabled:
-        at.checkbox(key="with_aero_cad").uncheck()
+    _quick(at)
     _pick(at, ZT30)
     at.button(key="submit").click()
     at.run()
@@ -120,8 +135,7 @@ def test_layout_select_offers_the_built_layouts(tmp_path: Path, monkeypatch: pyt
 
 def test_vtail_preset_sets_the_layout_and_the_form_runs_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at = _app(tmp_path, monkeypatch)
-    if not at.checkbox(key="with_aero_cad").disabled:
-        at.checkbox(key="with_aero_cad").uncheck()
+    _quick(at)
     at.selectbox(key="preset").set_value(VTAIL_PRESET)
     at.run()
     assert at.selectbox(key="airframe_layout").value == VTAIL
@@ -184,3 +198,29 @@ def test_vtail_example_from_the_picker_sizes_to_its_reference_mtow(tmp_path: Pat
     view = at.session_state["last_run"]
     assert view.requirements == EXAMPLE_MISSIONS[VTAIL_PRESET]
     assert view.sizing.mtow_kg == pytest.approx(G1_VTAIL_REFERENCE_MTOW_KG, abs=1e-3)
+
+
+def test_the_depth_controls_feed_the_stage_flags_of_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui import agent_service
+
+    monkeypatch.setattr(pipeline, "aero_cad_available", lambda: True)  # the Docker image: every stage can run
+    monkeypatch.setattr(pipeline, "sitl_available", lambda: True)
+    calls: list[tuple[object, object]] = []
+
+    def fake_run(*args: object, **kwargs: object) -> object:
+        calls.append((kwargs["with_aero_cad"], kwargs["with_sitl"]))
+        return agent_service.AgentRunView("error", message="stop")  # never touches the toolchain
+
+    monkeypatch.setattr(agent_service, "run", fake_run)
+    at = _app(tmp_path, monkeypatch)
+    assert at.radio(key="run_depth").value == "full" and not at.checkbox(key="skip_flight").value
+    at.button(key="submit").click()
+    at.run()
+    at.checkbox(key="skip_flight").check()
+    at.button(key="submit").click()
+    at.run()
+    at.radio(key="run_depth").set_value("quick")
+    at.button(key="submit").click()
+    at.run()
+    assert not at.exception
+    assert calls == [(True, True), (True, False), (False, False)]

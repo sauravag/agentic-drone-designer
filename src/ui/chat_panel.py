@@ -37,7 +37,8 @@ AUTO_OPEN_MODES: Final[tuple[str, ...]] = ("closure", AIRFRAME_MODE)  # non-conv
 MAX_MESSAGE_CHARS: Final[int] = 2000
 ROLE_AVATARS: Final[dict[str, str]] = {"designer": "user", "agent": "assistant"}
 PLACEHOLDER: Final[str] = "Ask about this design, e.g. what would close it while staying electric?"
-NO_LLM_CAPTION: Final[str] = "The design chat needs an LLM (the option cards work without one). {problem}"
+# The no-LLM reason shows once, in the Describe tab; the chat only points there.
+NO_LLM_CAPTION: Final[str] = "The design chat needs an LLM (see Describe it in words)"
 LLM_FAILURE: Final[str] = "The design assistant could not answer: {error}"
 CHAT_FAILURE: Final[str] = "The design chat failed unexpectedly; details are in the server log."
 SAVE_FAILURE: Final[str] = "The chat could not be saved to the run folder; details are in the server log."
@@ -177,7 +178,7 @@ def render_chat(view: AgentRunView, db_path: Path) -> None:
     with st.expander("Design chat", expanded=view.explorer_mode in AUTO_OPEN_MODES):
         problem: Optional[str] = agent_service.llm_problem()
         if problem is not None:
-            st.caption(NO_LLM_CAPTION.format(problem=defang(problem)))
+            st.caption(NO_LLM_CAPTION)
         history_box = st.container()  # drawn after the input is handled, so a new reply shows at once
         message: Optional[str] = st.chat_input(PLACEHOLDER, key=CHAT_INPUT_KEY, disabled=problem is not None,
                                                max_chars=MAX_MESSAGE_CHARS)

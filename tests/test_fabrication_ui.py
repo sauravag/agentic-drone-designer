@@ -59,11 +59,10 @@ def _rebuild(values: Optional[dict[str, float]] = None, sheets: Optional[list[di
 
 
 # ---------------------------------------------------------------- panel ---
-def test_kit_settings_expander_sits_under_design_assumptions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_kit_settings_tab_sits_after_design_assumptions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at = _app(tmp_path, monkeypatch)
-    labels = [e.label for e in at.expander]
-    assert "Laser kit settings" in labels
-    assert labels.index("Laser kit settings") == labels.index("Design assumptions") + 1
+    (advanced,) = [e for e in at.expander if e.label == "Advanced"]
+    assert [t.label for t in advanced.tabs] == ["Design assumptions", "Laser kit settings", "Run options"]
 
 
 def test_every_scalar_setting_has_an_input() -> None:
