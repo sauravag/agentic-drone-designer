@@ -98,6 +98,12 @@ def test_an_error_view_reads_as_an_error(run_view: AgentRunView) -> None:
     assert v.kind == "error" and "boom" in v.sentence
 
 
+def test_a_clarification_view_asks_for_more_information_never_an_error() -> None:
+    v = verdict(AgentRunView("clarification", message="Which payload?"))
+    assert v.kind == "needs_info" and v.sentence == "Needs more information: Which payload?"
+    assert verdict(AgentRunView("clarification")).sentence == "Needs more information:"
+
+
 def test_time_on_station_needs_the_computed_reserve(run_view: AgentRunView) -> None:
     r = installed_reserve(run_view.sizing, run_view.bom)
     assert time_on_station_text(run_view) == f"2.0 h + {r:.0%} reserve"
@@ -108,7 +114,8 @@ def test_rows_mark_auto_choices_and_hide_fixed_ones(run_view: AgentRunView) -> N
     rows = {r["Row"]: r for r in asked_got_rows(run_view)}
     assert rows["Propulsion"]["Asked"] == "auto" and rows["Propulsion"]["Got"] == "electric · chosen"
     assert rows["Airframe"]["Got"].endswith("· chosen") and "Size class" in rows and "Launch" in rows
-    assert rows["Range"]["Got"] == "sized for it" and rows["Total flight time"]["Got"].endswith(" h")
+    assert rows["Range"]["Got"] == "sized for it"
+    assert rows["Total flight time"]["Got"].endswith(" h (climb, transit there and back, on station)")
     fixed = replace(run_view, requirements=G1_ELECTRIC_FW.model_copy(
         update={"airframe_topology": "fixed_wing", "group_constraint": 1, "launch_method": "runway"}))
     assert {"Airframe", "Size class", "Launch"}.isdisjoint(r["Row"] for r in asked_got_rows(fixed))

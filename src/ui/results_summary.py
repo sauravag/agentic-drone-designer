@@ -14,21 +14,23 @@ from src.schemas.requirements import LAYOUT_LABELS, OperationalRequirements
 from src.schemas.state import PropulsionChoice, SizingOutput
 from src.tools.sizing.reserve import installed_reserve
 from src.tools.sizing.topology import effective_max_stall_speed_ms
-from src.ui.agent_service import STATUS_ERROR, AgentRunView
+from src.ui.agent_service import STATUS_CLARIFY, STATUS_ERROR, AgentRunView
 from src.ui.change_format import change_text
 from src.ui.cost_presenters import NOT_PRICED_TEXT, total_text
 from src.ui.gate_text import (AIRFRAME_WORDS, SITL_FAILED_STATUS, failure_sentence, gate_sentence, run_failure_kind,
                               sitl_sentence)
 from src.ui.presenters import payload_display
 
-VerdictKind = Literal["works", "flight_test_failed", "does_not_close", "error"]
+VerdictKind = Literal["works", "flight_test_failed", "does_not_close", "needs_info", "error"]
 VERDICT_LABELS: Final[dict[VerdictKind, str]] = {"works": "Works", "flight_test_failed": "Flight test failed",
-                                                 "does_not_close": "Does not close", "error": "Error"}
+                                                 "does_not_close": "Does not close",
+                                                 "needs_info": "Needs more information", "error": "Error"}
 TOP_FIXES: Final[int] = 2
 NOT_COMPUTED: Final[str] = "not computed"
 QUICK_NOT_RUN: Final[str] = "not run (quick check)"
 AUTO: Final[str] = "auto"
 CHOSEN: Final[str] = " · chosen"
+FLIGHT_TIME_PARTS: Final[str] = "(climb, transit there and back, on station)"
 SECONDS_PER_HOUR: Final[float] = 3600.0
 CONVERGED_STATUSES: Final[frozenset[str]] = frozenset({"converged", SITL_FAILED_STATUS})
 LAUNCH_WORDS: Final[dict[str, str]] = {"runway": "runway take-off", "hand": "hand launch",
@@ -41,6 +43,7 @@ OVER_ENDURANCE: Final[str] = "over {max_endurance_h:g} h"
 ENVELOPE_LIMITS: Final[dict[Optional[str], str]] = {
     "mtow": OVER_MTOW, "endurance": OVER_ENDURANCE, "both": f"{OVER_MTOW} and {OVER_ENDURANCE}",
     None: f"{OVER_MTOW} or {OVER_ENDURANCE}"}  # a record that predates `limit_tripped` names both limits
+NEEDS_INFO_PREFIX: Final[str] = "Needs more information:"
 ERROR_SENTENCE: Final[str] = "❌ ISR-Forge could not complete this run."
 WORKS_BARE: Final[str] = "✅ Works."
 NO_CHECKS_SENTENCE: Final[str] = "❌ Does not pass every check:"
@@ -96,6 +99,8 @@ def _failed_checks(view: AgentRunView) -> Verdict:
 
 def verdict(view: AgentRunView) -> Verdict:
     """The headline for a run: what it is, in one sentence, plus the failed checks or the closest fixes."""
+    if view.status == STATUS_CLARIFY:
+        return Verdict("needs_info", f"{NEEDS_INFO_PREFIX} {view.message}" if view.message else NEEDS_INFO_PREFIX)
     if view.status == STATUS_ERROR or not view.has_design:
         return Verdict("error", f"❌ {view.message}" if view.message else ERROR_SENTENCE)
     if view.status == SITL_FAILED_STATUS:
@@ -127,7 +132,7 @@ def _row_total_flight_time(view: AgentRunView) -> dict[str, str]:
     if view.sizing is None:
         return _row("Total flight time", "", NOT_COMPUTED)
     hours = sum(p.duration_s for p in view.sizing.phases) / SECONDS_PER_HOUR
-    return _row("Total flight time", "", f"{hours:.1f} h")
+    return _row("Total flight time", "", f"{hours:.1f} h {FLIGHT_TIME_PARTS}")
 
 
 def _row_range(view: AgentRunView) -> dict[str, str]:
