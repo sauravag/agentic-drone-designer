@@ -67,9 +67,19 @@ def depth_flags(depth: RunDepth) -> tuple[bool, bool]:
     return depth != "quick", depth == "full"
 
 
-def depth_widget_values(depth: RunDepth) -> dict[str, Any]:
-    """The radio and skip-flight box values that show `depth` (quick leaves the skip box unticked)."""
-    return {RUN_DEPTH_KEY: QUICK if depth == "quick" else FULL, SKIP_FLIGHT_KEY: depth == "full_no_flight"}
+def depth_widget_values(depth: RunDepth, aero_available: Optional[bool] = None,
+                        sitl_available: Optional[bool] = None) -> dict[str, Any]:
+    """The radio and skip-flight box values that show `depth`, leaving out any control the page forces: the radio is
+    greyed where OpenVSP is missing and the skip box is forced ticked where SITL is missing. A quick run leaves the
+    skip box alone (it means nothing at that depth, and unticking it would make a later full run fly)."""
+    aero = pipeline.aero_cad_available() if aero_available is None else aero_available
+    sitl = pipeline.sitl_available() if sitl_available is None else sitl_available
+    values: dict[str, Any] = {}
+    if aero:
+        values[RUN_DEPTH_KEY] = QUICK if depth == "quick" else FULL
+    if depth != "quick" and skip_flight_hint(aero, sitl) is None:
+        values[SKIP_FLIGHT_KEY] = depth == "full_no_flight"
+    return values
 
 
 def current_stages() -> tuple[bool, bool]:

@@ -77,13 +77,6 @@ def widget_values(assumptions: DesignAssumptions) -> dict[str, float]:
     return {_key(field): float(getattr(assumptions, field)) for field in _FIELDS}
 
 
-def restore(assumptions: DesignAssumptions) -> None:
-    """Show a run's own assumptions in the panel. Only before the widgets are drawn (the start of a render or an
-    on_click callback): Streamlit refuses to assign a widget's key after it is instantiated."""
-    for key, value in widget_values(assumptions).items():
-        st.session_state[key] = value
-
-
 def _step(field: str) -> float:
     return STEP_FRACTION if getattr(DEFAULT_ASSUMPTIONS, field) < STEP_WIDE else STEP_WIDE
 

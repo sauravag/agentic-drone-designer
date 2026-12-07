@@ -8,6 +8,7 @@ and model come only from the environment (.env) via src/agent/providers.py; the 
 
 import json
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Final, Literal, Mapping, Optional
 
@@ -74,18 +75,31 @@ class AgentRunView:
         return self.status not in (STATUS_CLARIFY, STATUS_ERROR)
 
 
+@lru_cache(maxsize=256)
+def _read_saved_stages(summary: Path, mtime_ns: int, size: int) -> Optional[dict[str, bool]]:
+    """The summary's `run_stages` when it is exactly {aero_cad, sitl} booleans, else None. Cached per file state, so
+    reopening the same run does not read the file again (an edited file has another mtime or size)."""
+    try:
+        saved = json.loads(summary.read_text()).get("run_stages")
+    except (OSError, ValueError, AttributeError):
+        return None
+    valid = isinstance(saved, dict) and set(saved) == {"aero_cad", "sitl"} and all(
+        isinstance(v, bool) for v in saved.values())
+    return dict(saved) if valid else None
+
+
 def with_saved_stages(view: AgentRunView) -> AgentRunView:
     """`view` with the stages its run folder recorded (`run_stages` in run_summary.json) when it has none itself.
     An older folder, a missing or unreadable summary leaves them None: the run does not say, and Open shows that."""
     if view.run_stages is not None or view.out_dir is None:
         return view
+    summary = view.out_dir / "run_summary.json"
     try:
-        saved = json.loads((view.out_dir / "run_summary.json").read_text()).get("run_stages")
-    except (OSError, ValueError):
+        stat = summary.stat()
+    except OSError:
         return view
-    valid = isinstance(saved, dict) and set(saved) == {"aero_cad", "sitl"} and all(
-        isinstance(v, bool) for v in saved.values())
-    return replace(view, run_stages=saved) if valid else view
+    saved = _read_saved_stages(summary, stat.st_mtime_ns, stat.st_size)
+    return view if saved is None else replace(view, run_stages=saved)
 
 
 def llm_problem() -> Optional[str]:

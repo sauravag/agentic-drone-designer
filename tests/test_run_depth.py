@@ -45,9 +45,15 @@ def test_run_depth_of_reads_the_stamped_stages() -> None:
 
 
 def test_depth_widget_values_round_trip() -> None:
-    assert depth_widget_values("quick") == {"run_depth": "quick", "skip_flight": False}
-    assert depth_widget_values("full_no_flight") == {"run_depth": "full", "skip_flight": True}
-    assert depth_widget_values("full") == {"run_depth": "full", "skip_flight": False}
+    assert depth_widget_values("quick", True, True) == {"run_depth": "quick"}  # the skip box means nothing at the quick depth
+    assert depth_widget_values("full_no_flight", True, True) == {"run_depth": "full", "skip_flight": True}
+    assert depth_widget_values("full", True, True) == {"run_depth": "full", "skip_flight": False}
     for depth in ("quick", "full_no_flight", "full"):
-        values = depth_widget_values(depth)
-        assert stage_flags(values["run_depth"], values["skip_flight"], True, True) == depth_flags(depth)
+        values = depth_widget_values(depth, True, True)
+        assert stage_flags(values["run_depth"], values.get("skip_flight", False), True, True) == depth_flags(depth)
+
+
+def test_depth_widget_values_never_override_a_control_the_page_forces() -> None:
+    assert depth_widget_values("full", aero_available=False, sitl_available=False) == {}  # host: radio greyed
+    assert depth_widget_values("full", aero_available=True, sitl_available=False) == {"run_depth": "full"}
+    assert depth_widget_values("full_no_flight", aero_available=True, sitl_available=False) == {"run_depth": "full"}

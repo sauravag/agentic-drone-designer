@@ -456,9 +456,54 @@ def test_a_finished_description_run_fills_the_form(tmp_path: Path, monkeypatch: 
 
     view = agent_service.AgentRunView("converged", run_id="r1", out_dir=tmp_path,
                                       requirements=G1_VTAIL_PUSHER_FW)
-    at = _show(tmp_path, monkeypatch, view)
+    at = _llm_app(tmp_path, monkeypatch)
+    depth_before = (at.radio(key="run_depth").value, at.checkbox(key="skip_flight").value)
+    monkeypatch.setattr(agent_service, "run", lambda *a, **k: view)
+    at.button(key="submit_prompt").click()
+    at.run()
+    assert not at.exception
     assert at.selectbox(key="airframe_layout").value == G1_VTAIL_PUSHER_FW.airframe_layout
     assert at.text_input(key="mission_name").value == G1_VTAIL_PUSHER_FW.mission_name
+    assert any(c.value == "Inputs of run #1" for c in at.caption)
+    # a run that does not say its depth leaves the depth controls as they were
+    assert (at.radio(key="run_depth").value, at.checkbox(key="skip_flight").value) == depth_before
+
+
+def test_a_finished_run_keeps_its_status_label_and_the_caption_names_it(tmp_path: Path,
+                                                                        monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    assert at.session_state["last_run"].run_stages is not None
+    assert at.status[0].label.startswith("Run #1: ")
+    assert any(c.value == "Inputs of run #1" for c in at.caption)
+    at.number_input(key="endurance_hours").set_value(1.0)
+    at.button(key="submit").click()
+    at.run()
+    assert at.status[0].label.startswith("Run #2: ")
+    assert any(c.value == "Inputs of run #2" for c in at.caption)
+    assert not any(c.value == "Inputs of run #1" for c in at.caption)
+
+
+def test_a_run_never_changes_the_skip_flight_box(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _llm_app(tmp_path, monkeypatch)
+    before = at.checkbox(key="skip_flight").value
+    from src.ui import agent_service
+    from tests.reference_designs import G1_ELECTRIC_FW as REQ
+
+    view = agent_service.AgentRunView("converged", run_id="r1", out_dir=tmp_path, requirements=REQ,
+                                      run_stages={"aero_cad": False, "sitl": False})
+    monkeypatch.setattr(agent_service, "run", lambda *a, **k: view)
+    at.button(key="submit_prompt").click()
+    at.run()
+    assert at.checkbox(key="skip_flight").value is before
+
+
+def test_the_caption_says_edited_once_the_form_differs_from_the_run(tmp_path: Path,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.number_input(key="endurance_hours").set_value(1.5)
+    at.run()
+    assert any(c.value == "Edited since run #1" for c in at.caption)
+    assert not any(c.value == "Inputs of run #1" for c in at.caption)
 
 
 def test_an_error_view_never_overwrites_the_form(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1153,9 +1198,7 @@ def test_a_run_shows_step_labels_and_ends_with_the_run_number_verdict_and_time(
 
     from src.ui import agent_service
 
-    # requirements equal to the form's: a run whose inputs differ reruns to fill the form, which ends its status box
-    view = replace(_two_closing_options_view(tmp_path), status="converged", non_convergence=None, gates=(),
-                   requirements=next(iter(EXAMPLE_MISSIONS.values())))
+    view = replace(_two_closing_options_view(tmp_path), status="converged", non_convergence=None, gates=())
 
     def fake_run(*args: Any, progress: Any, **kwargs: Any) -> Any:
         progress("run_sizing (iteration 0, overrides none)")

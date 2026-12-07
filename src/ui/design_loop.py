@@ -26,6 +26,8 @@ from src.ui.change_format import change_text
 
 logger = logging.getLogger(__name__)
 
+FINISHED_KEY: Final[str] = "finished_status"  # {run_id, label, state} of the status box the rerun wipes
+FinishState = Literal["complete", "error"]
 RUNS_KEY: Final[str] = "runs"
 LAST_RUN_KEY: Final[str] = "last_run"
 PENDING_KEY: Final[str] = "pending_change"
@@ -54,8 +56,23 @@ Source = Literal["option", "chat", "manual"]
 
 
 # ------------------------------------------------------------- session ---
-def record_run(view: AgentRunView) -> None:
-    """Show `view` and add it to the history (views without a run folder are shown but not listed)."""
+def render_finished_status() -> None:
+    """Redraw the finished run's status box after the rerun that filled the form: the rerun wipes the live box, so
+    `record_run` kept its label and state. Shown only while that run is the one on screen."""
+    saved: Optional[dict[str, Optional[str]]] = st.session_state.get(FINISHED_KEY)
+    last: Optional[AgentRunView] = st.session_state.get(LAST_RUN_KEY)
+    if saved is not None and last is not None and last.run_id == saved["run_id"]:
+        st.status(str(saved["label"]), state=saved["state"], expanded=False)  # type: ignore[arg-type]
+
+
+def start_run() -> None:
+    """A new run is starting: the previous run's saved status box is no longer wanted."""
+    st.session_state.pop(FINISHED_KEY, None)
+
+
+def record_run(view: AgentRunView, finish: Optional[tuple[str, FinishState]] = None) -> None:
+    """Show `view` and add it to the history (views without a run folder are shown but not listed).
+    `finish` is the run's status box (label, state): kept across the rerun below so it can be redrawn."""
     st.session_state[LAST_RUN_KEY] = view
     st.session_state[PENDING_KEY] = None
     if view.run_id is not None:
@@ -66,6 +83,8 @@ def record_run(view: AgentRunView) -> None:
     queued_inputs: bool = form_sync.load_inputs(view)
     queued_kit: bool = view.has_design and fabrication_panel.restore(view.fabrication)
     if queued_inputs or queued_kit:
+        if finish is not None:
+            st.session_state[FINISHED_KEY] = {"run_id": view.run_id, "label": finish[0], "state": finish[1]}
         st.rerun()
 
 
@@ -330,6 +349,7 @@ def _rerun(view: AgentRunView, change: ChangeSet, source: Source, outputs_root: 
     depth = run_depth.run_depth_of(view)
     do_aero, do_sitl = run_depth.depth_flags(depth) if depth is not None else run_depth.current_stages()
     tracker = progress.StepTracker(progress.plan_steps(False, do_aero, do_sitl))
+    start_run()
     with st.status("Re-running with the change…", expanded=True) as status:
         write = progress.status_progress(status, tracker, run_depth.technical_log_on())
         try:
@@ -346,9 +366,9 @@ def _rerun(view: AgentRunView, change: ChangeSet, source: Source, outputs_root: 
             status.update(label="Re-run failed", state="error")
             st.error(RERUN_FAILURE)
             return
-        status.update(label=progress.finish_label(new_view, st.session_state.get(RUNS_KEY, []), tracker),
-                      state="complete", expanded=False)
-    record_run(new_view)
+        label = progress.finish_label(new_view, st.session_state.get(RUNS_KEY, []), tracker)
+        status.update(label=label, state="complete", expanded=False)
+    record_run(new_view, (label, "complete"))
     # The results header, cards and this panel were already drawn for the parent run in this script pass;
     # start a fresh pass so the page shows the new run (and the panel closes, pending_change is now None).
     st.rerun()

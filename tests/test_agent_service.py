@@ -278,3 +278,15 @@ def test_an_older_run_folder_without_stages_loads_with_none(tmp_path: Path, no_k
     assert agent_service.with_saved_stages(replace(view, run_stages=None)).run_stages is None
     path.write_text("not json")  # an unreadable summary is "does not say", never an error on Open
     assert agent_service.with_saved_stages(replace(view, run_stages=None)).run_stages is None
+
+
+def test_the_saved_stages_are_read_once_per_run(tmp_path: Path, no_key: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    view = _run(tmp_path, requirements=G1_ELECTRIC_FW)
+    bare = replace(view, run_stages=None)
+    agent_service.with_saved_stages(bare)
+    reads: list[Path] = []
+    original = Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: (reads.append(self), original(self, *a, **k))[1])
+    for _ in range(3):
+        assert agent_service.with_saved_stages(bare).run_stages == {"aero_cad": False, "sitl": False}
+    assert reads == []

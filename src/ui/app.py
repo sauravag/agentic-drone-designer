@@ -67,6 +67,7 @@ def _status_label(view: AgentRunView) -> str:
 
 def _execute(assumptions: DesignAssumptions, fabrication: FabricationSettings, prompt: str = "",
              requirements: Optional[OperationalRequirements] = None) -> None:
+    design_loop.start_run()
     with st.status("Designing…", expanded=True) as status:
         try:
             do_aero, do_sitl = run_depth.current_stages()
@@ -86,8 +87,9 @@ def _execute(assumptions: DesignAssumptions, fabrication: FabricationSettings, p
         failed: bool = view.status == agent_service.STATUS_ERROR
         label = _status_label(view) if view.run_id is None else progress.finish_label(
             view, st.session_state.get(design_loop.RUNS_KEY, []), tracker)
-        status.update(label=label, state="error" if failed else "complete", expanded=False)
-    design_loop.record_run(view)
+        state: design_loop.FinishState = "error" if failed else "complete"
+        status.update(label=label, state=state, expanded=False)
+    design_loop.record_run(view, (label, state))
 
 
 def _assumptions_or_stop() -> Optional[DesignAssumptions]:
@@ -145,6 +147,7 @@ def main() -> None:
         _run_description(st.session_state[start_panel.PROMPT_KEY])
     if st.session_state.pop(start_panel.PENDING_DESIGN_KEY, False):
         _run_form({key: st.session_state[key] for key in presenters.FIELD_LABELS})
+    design_loop.render_finished_status()
     design_loop.render_history()
     if "last_run" in st.session_state:
         results_panel.render_results(st.session_state["last_run"], OUTPUTS_ROOT, DB_PATH)
