@@ -1,168 +1,238 @@
-# agentic-drone-designer
+# ISR-Forge (agentic-drone-designer)
 
-An agent that designs DoD Group 1–3 ISR UAVs from mission requirements: conceptual sizing (battery-electric
-or series-hybrid, fixed-wing or quadplane VTOL), a COTS bill of materials, OpenVSP/VSPAERO aerodynamics,
-Build123d internal CAD solved for static margin, ArduPilot parameters checked in a headless SITL flight test against two extreme corners of the roll/pitch aerodynamics (±30 % aileron/elevator power and roll/pitch damping, ±20 % inertia, and both static-margin limits, 0.08 and 0.14; yaw and the VTOL rotors are not perturbed, the transition is gated on the nominal flight, and mixed corners are not flown), and a design report. The full specification is in [REQUIREMENTS.md](REQUIREMENTS.md).
+ISR-Forge designs small fixed-wing and VTOL surveillance drones (ISR: intelligence, surveillance and
+reconnaissance) from a mission description. You give it a payload, an endurance, a range and a speed. It sizes the
+aircraft, picks real off-the-shelf parts, checks the aerodynamics in OpenVSP, builds a 3D CAD model with every part
+packed inside, designs a laser-cut kit for the structure, flies the autopilot settings in a simulator, prices the
+parts and writes a design report. A critic checks the result against five gates and sends the design back for
+changes until it passes or runs out of tries. The full specification is in [REQUIREMENTS.md](REQUIREMENTS.md).
 
-**Support status: Groups 1–2 supported; Group 3 experimental.** Group 3 models are not validated: parked-rotor
-drag and the high-Reynolds airfoil switch are not recalibrated, there is no Group 3 structure model (masses are
-extrapolated from small-UAV methods), no laser-cut kit is built for heavier designs, high-voltage hybrid buses have
-no off-the-shelf power module, and convergence is not reliable. Group 3 designs are still sized, but the results
-page and the reports label them experimental (`EXPERIMENTAL_GROUP_NOTE` in `src/tools/sizing/topology.py`).
+**Zero LLM math.** An LLM (large language model) is optional. When you set a key, it reads a free-text request,
+suggests which design knob to turn, and writes the report prose. Every engineering number comes from deterministic
+tools. The critic's own rule table always wins on a failed gate, and any number in the LLM's prose that is not in
+the computed results is flagged in the report.
 
-**Zero LLM math.** The LLM only reads the request, suggests which design knob to turn, and writes report
-prose. Every engineering number comes from deterministic tools; the critic's knob steps are bounded and
-rule-table fixes always win on failed gates; any figure in the LLM narrative that is not in the computed
-results is flagged in the report.
+![Results view of a converged G1 V-tail pusher design](docs/images/ui-results-summary.png)
 
-![The web form showing a converged G1 V-tail pusher design](docs/images/ui-results-summary.png)
-
-*The results view for a converged Group 1 design: weight, lift-to-drag, static margin and the flight-test verdict at a glance.*
+*The results view for the G1 V-tail pusher example: 4.86 kg take-off mass, Group 1, cruise L/D 16.5, static margin
+9.5 % and a passed flight test.*
 
 ![Animated replay of the simulated flight on the 3D model](docs/images/sitl-flight-replay.gif)
 
-*The 3D viewer replaying the simulated flight of that design: take-off, climb and the roll and pitch test steps.*
+*The 3D viewer replaying a simulated flight: take-off, climb, then the roll and pitch test steps.*
+
+### Terms used below
+
+| Term | Meaning |
+|---|---|
+| MTOW | Maximum take-off mass: the whole aircraft, loaded and fuelled. |
+| DoD group | The US Department of Defense size class. Group 1 is under 9.07 kg (20 lb), Group 2 under 24.95 kg (55 lb), Group 3 under 599 kg (1,320 lb). |
+| L/D | Lift-to-drag ratio, the main measure of how efficiently the aircraft cruises. |
+| Static margin | How far the centre of gravity (CG) sits ahead of the aircraft's neutral point, as a fraction of the wing chord. Positive means stable in pitch. |
+| SITL | Software in the loop: the real ArduPilot autopilot code flying a simulated aircraft (JSBSim) on your computer. |
+| BOM | Bill of materials: the parts list. COTS means commercial off-the-shelf. |
+| As built | The mass of the aircraft as the CAD model and the kit actually build it, as opposed to the mass sizing predicted. |
+
+## What it will and won't design
+
+| | Status |
+|---|---|
+| **Group 1 and Group 2**, battery-electric or series-hybrid, fixed-wing (runway or hand launch) or quadplane VTOL (vertical take-off and landing) | Supported. |
+| **Laser-cut kits** for Group 1-2 designs | Supported up to the Group 2 line, 24.95 kg. Sizing closes on the mass of the kit it builds (see "Building the laser-cut kit"). |
+| **Group 3** | Experimental. Designs are sized, but the results page and the report label them experimental. The models are not validated at this size: there is no Group 3 structure model (masses are extrapolated from small-UAV methods), parked-rotor drag and the high-Reynolds airfoil switch are not recalibrated, high-voltage hybrid buses have no off-the-shelf power module, and convergence is not reliable. No laser-cut kit is built. |
+| **FPV quadcopter** (7-inch) | In progress. Step 1 sizes a 7-inch quad and picks its parts list, through the design pipeline only (`src.pipeline.run_design`). It is not in the web form, the command line or the agent yet. 3- to 6-inch quads are refused: no maker publishes thrust tables for those propellers to calibrate on. |
+| Twin-boom and flying-wing layouts | Recognised but rejected with "not available yet". |
+
+The support rule and its wording live in one place, `EXPERIMENTAL_GROUP_NOTE` and `GROUP2_UPPER_KG` in
+`src/tools/sizing/topology.py`.
 
 ## Quick start
 
+You need Docker. The image bundles OpenVSP and VSPAERO (aerodynamics), ArduPilot ArduPlane and JSBSim (flight
+simulation), so the first build is slow.
+
 ```bash
-cp .env.example .env            # optional: add OPENROUTER_API_KEY (or ANTHROPIC_API_KEY) for natural-language input
-docker compose build            # OpenVSP, VSPAERO, ArduPilot arduplane, JSBSim (first build is slow)
-docker compose up ui            # web form at http://localhost:8501 (bound to 127.0.0.1)
+cp .env.example .env            # optional: add OPENROUTER_API_KEY or ANTHROPIC_API_KEY
+docker compose build
+docker compose up ui            # then open http://localhost:8501
 ```
 
-The web form accepts either a description (needs an LLM key) or structured requirements (works without a
-key: rule-table critic, template report narrative). Both run the same agent and critic loop. Docker Compose
-reads `.env`; when running on the host, `export OPENROUTER_API_KEY=...` in your shell instead.
+The web form is bound to 127.0.0.1, so it is not reachable from your network. Without an LLM key you can still
+design from the structured form: the critic then uses its rule table, and the report uses a template narrative.
 
-The mission form: pick an example or type your own requirements, then press **Design aircraft**. The Group 3
-example is labelled *experimental*.
+To run your first design:
 
-![The mission form with the G1 hand-launched EPP example loaded](docs/images/ui-mission-form.png)
+1. Under **Start from an example**, pick **G1 V-tail pusher fixed-wing (reference)**.
+2. Under **Avionics**, untick **Jetson companion computer**. The form ticks it by default, and loading an example
+   does not change it, but the reference designs carry no Jetson. With the Jetson (0.2 kg, 25 W for the whole
+   flight) this mission sized to 7.04 kg in our run, its kit was refused, and the flight test failed.
+3. Press **Design aircraft**. With aerodynamics, CAD and the flight test on, the run takes about three minutes.
 
-### Designer in the loop
+You should get the result in the picture above: 4.86 kg, Group 1, a laser-cut kit, and every gate passed.
 
-The designer stays in charge of the numbers the agent would otherwise assume. Four pieces, all in the web form:
+![The mission form with the G1 V-tail pusher example loaded](docs/images/ui-mission-form.png)
 
-**Design assumptions.** A panel above the forms holds the 18 technology constants the sizing chain uses; the
-defaults reproduce the historical values exactly.
+*The mission form. Pick an example or type your own requirements. The Group 3 example is labelled experimental.*
+
+## Reading the results
+
+The headline row shows MTOW, the DoD group, how many critic iterations it took, cruise L/D, static margin and the
+flight-test verdict. Below it are eight tabs.
+
+| Tab | What it shows |
+|---|---|
+| **Sizing** | The configuration, wing, propulsion and mass summary, and the energy used in each mission phase. |
+| **Components** | The parts list with masses, power and a cost range per line, then the cost estimate, avionics notes, link budget, power budget and wiring. |
+| **Aero & CAD** | VSPAERO's coefficients and stability derivatives, then the CAD results: static margin, CG, collisions, as-built mass, the laser kit and the inertias. |
+| **3D** | An interactive model of the aircraft, with an X-ray view of the packed parts and a replay of the simulated flight. |
+| **Flight test** | The SITL roll and pitch step results for the nominal aircraft and two perturbed ones, against their limits. |
+| **Critic** | The five gates with their status and detail, and every critic iteration. |
+| **Report** | The full design report, including the "As built: sized vs built" section. |
+| **Files** | Every file of the run, and **Download all files (.zip)**. |
+
+![The Components tab with the parts list and the cost estimate](docs/images/ui-parts-list.png)
+
+*Components: each part with its mass and cost range, then the cost estimate. "Not priced" lines are counted, not
+guessed.*
+
+![The Aero & CAD tab](docs/images/ui-aero-cad.png)
+
+*Aero & CAD: VSPAERO derivatives, then the CAD results, with the laser kit's mass and sheets.*
+
+![The Flight test tab with roll and pitch results against their limits](docs/images/ui-flight-test.png)
+
+*Flight test: roll and pitch step results for the worst of three simulated aircraft, and each one in turn.*
+
+![The Critic tab with the five gates](docs/images/ui-critic-gates.png)
+
+*Critic: the five gates. The last one, `as_built_agreement`, compares the sized mass with the built mass.*
+
+![The As built section of the design report](docs/images/ui-as-built.png)
+
+*Report, "As built: sized vs built": this design sized at 4.857 kg and built at 4.868 kg, +0.4 % without the landing
+gear, inside the ±3 % tolerance. The section also lists the load cases the kit is not checked for.*
+
+![The 3D viewer showing the outer shape of the aircraft with the replay controls](docs/images/ui-3d-viewer.png)
+
+*3D: the aircraft's outer shape, with play, speed and camera controls for the flight replay.*
+
+### 3D viewer
+
+Every run that reaches the CAD stage writes `viewer.html`, shown in the **3D** tab. It has three views:
+
+- **Shape** is the opaque outer skin.
+- **X-ray** makes the skin transparent to show the structure and every packed part, with a legend (name, colour,
+  mass), a hover tooltip and the CG marked.
+- **Flight replay** plays the SITL flight back on the model: play/pause, 0.5x to 5x speed, a time slider, a readout
+  of altitude, airspeed, roll, pitch and heading, a flight-path trail, and an orbit or chase camera.
+
+The replay is the logged SITL flight, not an animation. `viewer.html` is one self-contained file with no network
+access, so it opens offline in any browser and can be shared as is. A failure in the viewer build is a run warning,
+not a failed run.
+
+## Designer in the loop
+
+You stay in charge of the numbers the tool would otherwise assume.
+
+**Design assumptions.** A panel above the forms holds the technology constants the sizing uses. The defaults
+reproduce the reference results.
 
 | Group | Values (default) |
 |---|---|
 | Li-ion | specific energy 200 Wh/kg, energy density 250 Wh/L, max discharge 3 C |
-| LiPo | specific energy 155 Wh/kg, energy density 280 Wh/L, max discharge 25 C |
+| LiPo (hybrid buffer pack) | specific energy 155 Wh/kg, energy density 280 Wh/L, max discharge 25 C |
 | Reserves | battery reserve 0.20, fuel reserve (hybrid) 0.10 |
-| Propulsion | generator BSFC 0.50 kg/kWh, pusher installation factor (pusher layouts only) |
-| Avionics | allowance 0.227 kg + 0.01 kg per kg MTOW and 10 W + 0.4 W per kg MTOW (GPS, radios, wiring, the flight controller's own power); Cube Orange+ 0.073 kg; ARK PAB stack 0.166 kg; Jetson companion 0.2 kg; Jetson power 25 W |
+| Hybrid engine | BSFC (fuel used per unit of energy) 0.50 kg/kWh |
+| Propeller installation | pusher installation factor 0.95 (pusher layouts only) |
+| Avionics | Cube Orange+ 0.073 kg; ARK PAB stack 0.166 kg; Jetson companion 0.2 kg; Jetson power 25 W |
 
-Propeller, motor and hover efficiencies are not assumptions any more: the sizing matches a real catalogue
-propeller, motor winding, ESC and pack (series count) to each flight point and takes the efficiency at that point
-from a blade-element propeller model and a motor model (see "Propeller tables" below). Settings files that still
-carry the old drivetrain efficiency, figure of merit or lift-motor efficiency load fine; those values are ignored.
+Two more constants, the EPP foam densities for panels (45 kg/m³) and blocks (60 kg/m³), are not in the panel; set
+them in a `--spec` file's `"assumptions"` object. Each value has validated bounds. Changing a battery value makes
+the catalogue packs *notional*: capacity and voltage stay catalogue values, but pack mass and size follow your
+figures, and the report says so. The critic treats your reserve as a floor: it may raise it to pass the reserve gate,
+but never lowers it.
 
-They apply to both description and form runs, and each has validated bounds. Changing a battery value makes the
-catalog battery packs *notional*: capacity and voltage stay catalog values, but pack mass and size are derived
-from your specific energy and density, and the report says so. The critic treats your reserve as a floor: it may raise the reserve to pass gate 4 but never
-lowers it below the value you set.
+Propeller, motor and hover efficiencies are not assumptions. Sizing matches a real catalogue propeller, motor, ESC
+and battery pack to each flight point and takes the efficiency there from a blade-element propeller model and a
+motor model. GPS, radios, power module and airspeed sensor are named catalogue parts, and the wiring is estimated
+from the geometry. Settings files that still carry the old efficiency or avionics-allowance values load fine; those
+values are ignored.
 
 ![The design assumptions panel with its default values](docs/images/ui-design-assumptions.png)
 
 *The design assumptions panel, open with its default values.*
 
-**Option explorer.** When a run does not converge on sizing, catalog, reserve or group-limit failures, closure
-mode runs automatically and lists single changes that would close the design (requirement relaxations such as
-endurance, radius, payload or cruise speed, a different propulsion or airframe, a higher group limit, better
-battery assumptions). Options are checked with sizing and catalog only, with no aero, CAD or SITL, so they are fast
-but unverified against the airframe gates. They are ranked by how small the change is and stop at a time cap
-(unchecked options are marked "not evaluated"). Airframe-gate failures (static margin, L/D) do not get cards:
-they open the chat instead. On a converged run, **Explore alternatives** runs improvement mode and shows how
-sensitive the design is to each lever.
+**Option explorer.** When a run does not converge, closure mode lists single changes that would close the design:
+relaxing the endurance, radius, payload or cruise speed, a different propulsion or airframe, a higher group, or
+better battery assumptions. Options are ranked on the fast model estimate (sizing and parts only, no aerodynamics,
+CAD or SITL) within a 55 s budget. Only the chosen option is then closed on its laser-cut kit, and every card says
+so: "ranked on the model estimate; kit closure applied to the chosen option". Options the budget did not reach are
+marked "not evaluated". Static-margin and L/D failures get no cards; they open the chat instead. On a converged run,
+**Explore alternatives** runs improvement mode the same way: levers ranked on the model estimate, the chosen one
+kit-closed.
 
 **Design chat.** Ask what-ifs about a run ("what if the reserve were 25 %?"). It needs an LLM key. Every what-if is
-checked with the real solver, any number in an answer that did not come from the solver is flagged, and
-proposals only fill the review panel; nothing runs until you press Re-run. A message uses at most 3 LLM calls.
-The conversation is saved with the run.
+checked with the real solver on the model estimate, and the reply says so. Any number in an answer that did not come
+from the solver is flagged. Proposals only fill the review panel; nothing runs until you press **Re-run**. A message
+uses at most 3 LLM calls, and the conversation is saved with the run.
 
-**Linked re-runs and design history.** Selecting an option or accepting a chat proposal fills a review panel with
-the change (requirements, assumptions, or knobs); **Re-run** starts a new run linked to its parent. The design
-history lists every run of the session with its parent and where the change came from, and Open reloads any of them.
+**Linked re-runs and design history.** Choosing an option or accepting a chat proposal fills a review panel with the
+change. **Re-run** starts a new run linked to its parent. The design history lists every run of the session, with
+its parent and where the change came from; **Open** reloads any of them.
 
 ### Avionics stack
 
-The aircraft are designed for autonomous operation, so the **Avionics** column of the requirements box picks the
-stack:
+The **Avionics** column picks the flight-control stack:
 
-- **Cube Orange+**: the flight controller alone (73 g); a **Jetson Orin NX companion** on its own carrier board
-  (0.2 kg, 25 W) is optional and ticked by default.
-- **ARK Jetson PAB**: the ARK carrier with an ARKV6X flight controller and a Jetson Orin NX 16 GB on one board stack
-  (166 g with heatsink, 25 W). The Jetson is always part of it, so the companion box greys out.
+- **Cube Orange+**: the flight controller alone (73 g). A separate **Jetson Orin NX companion** (0.2 kg, 25 W) is
+  optional and ticked by default.
+- **ARK Jetson PAB**: an ARKV6X flight controller and a Jetson Orin NX 16 GB on one board stack (166 g with
+  heatsink, 25 W). The Jetson is built in, so the companion box greys out.
 
-A description can choose too ("ARK", "Cube", "autonomous", "no companion computer"); unstated means Cube with a
-Jetson. The Jetson's power is drawn for the whole flight and its mass goes into the CAD avionics tray, so it shows
-up in endurance, MTOW and the CG. The parts list has a line for each board with a reference price (display only;
-prices move). The masses, watts and the shared allowance are editable under Avionics in Design assumptions.
-Figures researched 2026-11-18 from arkelectron.com, docs.px4.io, retailer listings (GetFPV, RobotShop, Lumenier)
-and NVIDIA's Jetson announcements; the design spec lists them in full. Runs made before this feature read as a
-Cube Orange+ without a Jetson, which is exactly what they sized.
+A description can choose too ("ARK", "Cube", "autonomous", "no companion computer"). The Jetson's power is drawn for
+the whole flight and its mass goes into the CAD avionics tray, so it shows up in endurance, MTOW and the CG. Figures
+were researched 2026-11-18 from arkelectron.com, docs.px4.io, retailer listings and NVIDIA's announcements; the
+design spec lists them in full.
 
 ### Payload catalogue
 
-The **Payload** column of the requirements box picks the payload: a researched NextVision or SIYI gimbal, one of the
-generic sensor classes (SAR, LiDAR, relay, heavy turrets…), or **Custom payload**. Choosing a model fills in its
-datasheet mass and typical power; both stay editable, and an edited unit is listed as "(edited)" in the parts list
-and the report. Sizing always uses the two numbers in the box. A description can name a model ("carry a SIYI ZT30");
-its datasheet values are used unless the request states others.
+The **Payload** column picks a researched NextVision or SIYI gimbal, a generic sensor class (SAR, LiDAR, relay,
+heavy turrets and others), or **Custom payload**. A named model is always sized, built and wired at its datasheet
+mass and power. To use other numbers, choose **Custom payload**: it is sized and built at the mass and power you
+state, and the parts list shows the matching generic class as a size and power reference. A description can name a
+model ("carry a SIYI ZT30").
 
-| Gimbal | Type | Mass (kg) | Power (W, typical) | Reference price |
-|---|---|---|---|---|
-| NextVision DragonEye2 | EO/IR | 0.125 | 3.5 | quote only |
-| NextVision X80 | EO | 0.145 | 4.5 | quote only |
-| NextVision Starling | EO/IR | 0.18 | 6 | quote only |
-| NextVision Starling-LRF | EO/IR | 0.23 | 6 | quote only |
-| NextVision Stinger | EO/IR | 0.23 | 7 | quote only |
-| NextVision NightHawk2 | EO/IR | 0.25 | 8 | quote only |
-| NextVision Swift | EO/IR | 0.29 | 6 | quote only |
-| NextVision NightHawk2-V | EO/IR | 0.32 | 5 | quote only |
-| NextVision NightHawk2-UZ | EO/IR | 0.32 | 6 | quote only |
-| NextVision Raptor | EO/IR | 0.64 | 7 | quote only |
-| NextVision Condor | EO/IR | 1.5 | 12 | quote only |
-| NextVision Raven 2.5 | EO/IR | 2.15 | 20 | quote only |
-| SIYI A8 mini | EO | 0.095 | 5 | ≈ $251 |
-| SIYI ZT6 | EO/IR | 0.197 | 6.5 | ≈ $2,940–3,700 |
-| SIYI ZR10 | EO | 0.381 | 4 | ≈ $532 |
-| SIYI UniPod MT11 | EO/IR | 0.5335 | 11.4 | not public |
-| SIYI UniPod NV10 | EO | 0.628 | 15 | not public |
-| SIYI ZR30 | EO | 0.668 | 5 | ≈ $1,181 |
-| SIYI ZT30 | EO/IR | 0.854 | 9 | ≈ $7,000 |
+| Gimbal | Type | Mass (kg) | Power (W, typical) |
+|---|---|---|---|
+| NextVision DragonEye2 | EO/IR | 0.125 | 3.5 |
+| NextVision X80 | EO | 0.145 | 4.5 |
+| NextVision Starling | EO/IR | 0.18 | 6 |
+| NextVision Starling-LRF | EO/IR | 0.23 | 6 |
+| NextVision Stinger | EO/IR | 0.23 | 7 |
+| NextVision NightHawk2 | EO/IR | 0.25 | 8 |
+| NextVision Swift | EO/IR | 0.29 | 6 |
+| NextVision NightHawk2-V | EO/IR | 0.32 | 5 |
+| NextVision NightHawk2-UZ | EO/IR | 0.32 | 6 |
+| NextVision Raptor | EO/IR | 0.64 | 7 |
+| NextVision Condor | EO/IR | 1.5 | 12 |
+| NextVision Raven 2.5 | EO/IR | 2.15 | 20 |
+| SIYI A8 mini | EO | 0.095 | 5 |
+| SIYI ZT6 | EO/IR | 0.197 | 6.5 |
+| SIYI ZR10 | EO | 0.381 | 4 |
+| SIYI UniPod NV10 | EO | 0.498 | 15 |
+| SIYI UniPod MT11 | EO/IR | 0.5335 | 11.4 |
+| SIYI ZR30 | EO | 0.668 | 5 |
+| SIYI ZT30 | EO/IR | 0.854 | 9 |
 
-Researched 2026-11-18 from nextvision-sys.com (compare page and camera pages), siyi.biz spec pages and Reebot's
-MT11 page; prices are display only. NextVision does not say what its masses include (probably the bare camera, so
-add your mount); SIYI's ZT6, ZR30, ZT30 and MT11 figures include their plate, mount or board. Peak draw (12-26 W
-where published) is not modelled. Custom payloads, and every run made before this feature, are matched to the
-lightest generic sensor class at or above their mass in the parts list, exactly as before.
-
-### 3D viewer
-
-Every run that reaches the CAD stage also writes `viewer.html`, shown in the web form's **3D** tab. Three views of
-the same aircraft: **Shape** is the opaque outer skin; **X-ray** makes the skin transparent to show the internal
-structure and every packed component, with a legend (name, colour, mass), a hover tooltip and the centre of
-gravity marked; **Flight replay** plays the ArduPilot SITL flight back on the model (play/pause, 0.5x to 5x speed,
-a time slider, a readout of altitude, airspeed, roll, pitch and heading, a flight-path trail, orbit or chase camera).
-
-The replay is the real SITL flight, not an animation: it follows the logged position and attitude of the last
-flown attempt. `viewer.html` is one self-contained file (Three.js inlined, no network), so it opens offline in
-any browser and can be shared as is; the 3D tab has a download button. Runs made before this feature did not log
-heading or position, so their replay stays in place and only rotates. Mesh export and the viewer build need the
-aero/CAD stage (Docker image, `docker compose up ui`); a failure there is a run warning, not a failed run.
-
-![The 3D viewer showing the outer shape of the aircraft with the replay controls](docs/images/ui-3d-viewer.png)
-
-*The 3D tab: the aircraft's outer shape, with play, speed and camera controls for the flight replay.*
+Researched 2026-11-18 from nextvision-sys.com, siyi.biz and Reebot's MT11 page (NV10 mass corrected 2026-12-02);
+the values are in `src/schemas/payload_catalog.py`. NextVision does not say what its masses include (probably the
+bare camera, so add your mount). SIYI's ZT6, ZR30, ZT30 and MT11 figures include their plate, mount or board. Peak
+draw is not modelled. Prices for these gimbals come from the cost estimate, below.
 
 ### Choosing the LLM
 
-The provider and model are configuration. Every adapter returns schema-validated objects, so any model that
-supports structured outputs works.
+The provider and model are configuration. Every adapter returns schema-validated objects, so any model that supports
+structured outputs works.
 
 | Setting | Meaning |
 |---|---|
@@ -172,70 +242,138 @@ supports structured outputs works.
 | `ISR_FORGE_MODEL` | model id in the provider's naming, e.g. `openai/gpt-5.6-sol`, `google/gemini-3.8-flash` |
 
 Defaults: `anthropic/claude-opus-5.5` on OpenRouter, `claude-opus-5-5` on Anthropic. These are set **only** in
-`.env` (or the shell environment on the host); the CLI and the web form show the active provider and model but
-cannot change them, so a form user cannot pick a model billed to your key. Restart `docker compose up ui` after
-editing `.env`. OpenRouter requests set
-`provider.require_parameters`, so they only reach hosts that enforce the JSON schema; a model with no such host
-fails with a clear error rather than returning free text.
+`.env` (or the shell on the host). The CLI and the web form show the active provider and model but cannot change
+them, so a form user cannot pick a model billed to your key. Restart `docker compose up ui` after editing `.env`.
+OpenRouter requests set `provider.require_parameters`, so they only reach hosts that enforce the JSON schema; a model
+with no such host fails with a clear error instead of returning free text.
 
-**Airframe layout.** `OperationalRequirements.airframe_layout` picks the airframe arrangement; the web form
-(Airframe layout select), the LLM draft and the design chat carry it. Two layouts are built, each for both
-`fixed_wing` and `quadplane_vtol`:
+## Configurations
 
-- `pod_boom_tractor` — pod, centre tail boom, conventional tail (H-stab + fin), propeller on the nose.
-- `single_boom_vtail_pusher` — the same pod and centre boom with a V-tail (one mirrored ruddervator pair sized from
-  the H and V tail volumes, aspect ratio 4, dihedral atan √(S_V/S_H)) and the propeller behind the boom end: the
-  boom runs 0.10 × the propeller diameter past the tail trailing edge, and the hub sits a further 0.15 × the
-  diameter aft (the motor and its mount). Cruise efficiency takes `pusher_efficiency_factor` (0.95). VSPAERO models each
-  ruddervator panel; ArduPilot mixes the pair as a V-tail (`SERVOn_FUNCTION` 79/80, mixing gain 0.5); the JSBSim
-  model applies the pusher thrust at the propeller. The kit adds the V-tail root block `VR-1`, per-panel spars and
-  ribs, and the boom-end motor plate and clamp (`MP-B`/`MC-B`), with a wiring note for the motor run along the boom.
-  The parser maps "V-tail" or "V tail" with "pusher" to it.
+**Airframe layout.** Two layouts are built, each as a fixed-wing and as a quadplane VTOL:
 
-The other ids (`twin_boom_htail_pusher`, `twin_boom_inverted_v_pusher`, `flying_wing`) are recognised but rejected
-with "not available yet". The layout supplies the static-margin band (tailed layouts: 8-14 %, target 11 %) used by
-the critic, the CAD packer, the pipeline and the SITL perturbation corners; the summary and report show a Layout row.
-The examples include the G1 and G2 missions on the V-tail pusher and a hand-launched G1.
+- **Pod-and-boom tractor** (`pod_boom_tractor`): a pod, a centre tail boom, a conventional tail, and the propeller
+  on the nose.
+- **Single-boom V-tail pusher** (`single_boom_vtail_pusher`): the same pod and boom with a V-tail and the propeller
+  behind the boom end. The V-tail is one mirrored pair of ruddervators sized from the horizontal and vertical tail
+  volumes. Cruise efficiency takes the pusher installation factor (0.95). ArduPilot mixes the pair as a V-tail. The
+  kit adds the V-tail root block, per-panel spars and ribs, and a boom-end motor plate and clamp. The parser maps
+  "V-tail" with "pusher" to it.
 
-**Launch method.** `launch_method` is `auto` (a runway fixed-wing if there is a runway, else a VTOL quadplane),
-`runway`, or `hand` (a thrown fixed-wing: no runway, no VTOL, Group 1 only, MTOW ≤ 9.07 kg). A hand launch is flown
-in SITL as a 10 m/s throw from 2 m at 10° nose-up, the aircraft held at rest until the throttle opens. So the throw
-stays 1.2 × above stall, a hand-launched design is sized with its stall speed capped at 10 / 1.2 = 8.33 m/s (the
-hand-launched G1 therefore gets a larger wing: about 5.9 kg, 1.25 m²). A hand-launched design is also drag-sized for
-a 30 % laminar boundary layer on its wing and tails (`HAND_LAUNCH_LAMINAR_FRACTION`): sizing takes NeuralFoil's
-profile drag with transition forced at 30 % chord, and VSPAERO's ParasiteDrag runs 30 % laminar on the same
-surfaces, so the L/D gate compares like with like. Runway and VTOL designs keep NeuralFoil's free transition and
-OpenVSP's fully turbulent build-up. Records saved before launch methods existed that hold a fixed-wing with no
-runway load as hand launches. Re-running such a legacy record re-sizes it as a hand launch, with the hand-launch
-stall cap and the 30 % laminar assumption, and a design that then sizes above 9.07 kg fails with a clear
-hand-launch error ("hand launch needs MTOW <= 9.07 kg (Group 1)").
+Both layouts use the 8-14 % static-margin band (target 11 %). Tail surfaces sit on the centreline; the lateral
+offset that twin booms need is not built yet.
 
-**Landing gear.** One rule (`src/tools/gear.py`) serves sizing, the kit and the JSBSim model. Runway and VTOL
-aircraft get a tricycle whose leg is the tallest of the fuselage/propeller ground clearance and the propeller-tip
-clearance (25 % of its radius) — taken at the 12° take-off rotation for a runway launch and level for a VTOL
-quadplane. A hand-launched aircraft has no gear; if its propeller tip hangs below the belly line (taken at the 5°
-belly-landing pitch) it needs a folding propeller, which the build sheet notes — tractors included.
+**Launch method.** `auto` picks a runway fixed-wing if there is a runway, else a VTOL quadplane. `runway` and `hand`
+force one. A hand launch is a thrown fixed-wing: no runway, no VTOL, Group 1 only, MTOW at most 9.07 kg. SITL flies
+it as a 10 m/s throw from 2 m at 10° nose-up. To keep the throw 1.2 times above stall, the stall speed is capped at
+10 / 1.2 = 8.33 m/s by default, so a hand-launched design gets a larger wing. The form shows both limits and lets you
+edit them (the mass only downwards). A hand-launched design is also drag-sized for a 30 % laminar boundary layer on
+its wing and tails, in both sizing and VSPAERO, so the L/D gate compares like with like. Runway and VTOL designs
+stay fully turbulent in VSPAERO.
 
-**Not yet (carried over).** Tail surfaces sit on the centreline (the V-tail pair is mirrored about y = 0); the
-lateral offset that twin booms need lands in phase 3. The `wing_sweep_deg` critic knob and its steps and bounds land
-with the flying wing in phase 5.
+**Wing material.** A built-up wing (balsa ribs and film) is the default. A hand-launched V-tail pusher can instead
+have an **EPP foam** wing and tail on a carbon spar. EPP is expanded polypropylene, a tough, crushable foam.
 
-**Known kit limit.** On the default fabrication stock the G2 V-tail pusher gets no laser kit: its wing-root torque
-loads the anti-rotation pin beyond the largest stock rod (the run explains this and packs the shell model). A
-heavier rod in the fabrication settings is the user's choice.
+**Landing gear.** One rule (`src/tools/gear.py`) serves sizing, the kit and the flight model. Runway and VTOL aircraft
+get a tricycle gear tall enough for ground and propeller-tip clearance. A hand-launched aircraft has no gear; if its
+propeller tip would hit the ground in a belly landing, the build sheet calls for a folding propeller.
 
-2026-11-23: every layout re-baselined to explicit tail/lift-boom tubes and boom drag (+ stopped-rotor term); reference
-values updated once. The tail boom (1.6 kg/m² carbon wall × π d × length, from 0.9 of the pod to the tail trailing
-edge) and the two lift booms (their real length) are booked in the empty-mass breakdown as `tail_boom` and
-`lift_booms`, replacing the 4 % MTOW lift-boom lump. Their wetted-area drag plus a stopped-rotor term replaces the
-0.008 quadplane drag lump, calibrated on G2 so lift booms + rotors take the lump's place inside the misc factor and
-still sum to 0.008 there. `SizingOutput.empty_mass_breakdown` now carries the itemised empty mass. Reference
-designs (MTOW / empty mass / CD0, before → after):
-G1 4.073 → 4.158 kg / 1.750 → 1.814 kg / 0.01889 → 0.01894; G2 19.36 → 19.88 kg / 7.985 → 8.262 kg /
-0.02175 → 0.02214; G3 181.9 → 136.6 kg / 81.60 → 59.20 kg / 0.02366 → 0.02300 (G3's lighter lift booms and
-smaller wing drop its cruise Reynolds number just below 10⁶, so it now takes MH 32 instead of NACA 4415).
+## Reference designs
 
-### Command line
+The seven examples in the form are the reference designs the test suite uses. These are the results of the final
+kit-fix review run (Docker, SITL on), from
+[docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md](docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md).
+All seven carry no Jetson.
+
+| Example | MTOW kg (group) | Laser kit | As built kg, gap | Result |
+|---|---|---|---|---|
+| G1 electric fixed-wing | 4.278 (G1) | built | 4.144, −3.3 % | converged; SITL pass. The kit is lighter than sized, so the gate passes with a warning. |
+| G1 V-tail pusher fixed-wing | 4.857 (G1) | built | 4.868, +0.4 % | converged; SITL pass |
+| G1 hand-launched fixed-wing | 7.001 (G1) | built | 7.001, +0.0 % | converged; SITL pass |
+| G1 hand-launched EPP fixed-wing | 3.563 (G1) | built | 4.072, +14.3 % | **NOT CONVERGED.** As built, it stalls at 8.91 m/s, above the 8.33 m/s hand-launch cap, and its reserve falls to 14 % against the 15 % minimum. This is the intended, honest outcome: the kit it builds is too heavy for the mission. |
+| G2 electric quadplane | 25.107 (**G3**) | refused (Group 3) | 25.070, not gated | converged; SITL pass. It sizes 0.157 kg over the Group 2 line, so it is reported as Group 3. |
+| G2 V-tail pusher quadplane | 27.619 (**G3**) | refused (Group 3) | 27.579, not gated | converged; SITL pass |
+| G3 hybrid quadplane (experimental) | 320.079 at the last iteration (G3) | refused (Group 3) | 323.79, not gated | not converged: VSPAERO L/D 19.5 against sizing's 15.0, outside the ±15 % gate. No SITL. |
+
+The G1 V-tail pusher row was reproduced for this README on master: the same 4.857 kg sized, 4.868 kg built and +0.4 %
+agreement, with SITL passing in 2 attempts.
+
+### Sample designs
+
+Three-views from the reference designs' CAD (the same figure that goes into the PDF report). The red blocks are the
+packed components and the cross is the CG. These pictures predate the kit-fix re-baseline, so their masses differ
+slightly from the table above.
+
+| | |
+|---|---|
+| ![G1 electric tractor three-view](docs/images/design-g1-electric-tractor-three-view.png) | ![G1 V-tail pusher three-view](docs/images/design-g1-vtail-pusher-three-view.png) |
+| *G1 electric fixed-wing, tractor propeller.* | *G1 single-boom V-tail pusher.* |
+| ![G1 hand-launched three-view](docs/images/design-g1-hand-launched-three-view.png) | ![G2 V-tail pusher quadplane three-view](docs/images/design-g2-vtail-pusher-quadplane-three-view.png) |
+| *G1 hand-launched fixed-wing.* | *G2 V-tail pusher quadplane (VTOL).* |
+
+## Critic gates
+
+1. **Static margin** within the layout's band, 8-14 %.
+2. **L/D**: VSPAERO's L/D within ±15 % of the sizing L/D at the cruise and loiter lift coefficients (VSPAERO's
+   inviscid induced drag gets Kroo's viscous term, k + 0.38·CD0).
+3. **Collisions and group**: no CAD collisions, and MTOW inside the DoD group limit.
+4. **Energy reserve** at least 15 % (installed battery margin for electric, fuel reserve for hybrid).
+5. **As-built agreement**: for a kit-built design, the as-built mass within ±3 % of the sized MTOW, with the landing
+   gear taken off both sides. A design without a kit is "not gated". When a kit has no self-consistent mass (sizing
+   and kit keep swapping between two states), the gap is shown as a warning. If such a kit is heavier than sized,
+   the stall speed, hand-launch limits, kit cap and reserve are re-checked at the built mass, and a broken limit
+   fails the gate.
+
+A failed gate sends the design back to sizing with adjusted knobs (aspect ratio, fuselage length, tail volumes,
+reserve), up to 8 iterations. The reserve knob may only go up.
+
+## Building the laser-cut kit
+
+Group 1-2 designs (MTOW up to 24.95 kg) get a laser-cut internal structure: plywood ribs, formers, crutch and
+wing-mount plates cut from sheet, with stock carbon tubes for the spars and booms. Everything is in `kit/` inside the
+run folder:
+
+- `kit/sheets/<stock>-<n>.dxf`: one file per sheet, in millimetres, with parts nested on the bed. Layers are
+  `CUT_OUTER` (outlines), `CUT_INNER` (holes and slots) and `ENGRAVE` (labels). Outlines are kerf-compensated, so
+  slots press-fit.
+- `kit/build_sheet.md`: the parts, the tubes to cut, glued joins, covering, wing stiffness checks and the kit mass,
+  including the carbon overwrap lay-up for the centreline joint.
+- `kit/parts.csv`: the parts list.
+
+![Laser-cut sheet layout of a V-tail pusher kit](docs/images/laser-kit-sheet-birch-ply-3mm.png)
+
+*One 3 mm birch ply sheet of a V-tail pusher kit as written to DXF: red is the outer cut, blue the holes and slots.*
+
+**Sizing closes on the kit.** The kit's own mass replaces sizing's structure estimate, and sizing repeats until the
+two agree. The CAD then re-runs once if the kit or pod moved by more than 0.5 % of MTOW or 0.5 mm. The report's
+"As built: sized vs built" section and gate 5 show how close sized and built mass ended up. A design that grows past
+the Group 2 line on the way is reported in its new group, without a kit.
+
+**What a kit is not checked for.** Cruise-speed torsion, tail gust and landing loads (gear attachment, battery
+retention) are not checked, and every kit says so. Kits above the Group 2 line are not enabled.
+
+To change the bed, kerf, sheet and tube stock or the structural allowables, use **Laser kit settings** in the web
+form, or pass `--fabrication PATH` (a `FabricationSettings` JSON) on the command line. A Group 3 design, or one where
+no stock tube passes the checks or a part does not fit the bed, gets no kit; the run falls back to the model estimate
+and the report says why.
+
+## Cost estimate
+
+Every run with a parts list also writes `cost.json` and shows a **Cost estimate** in the report, the PDF and the
+Components tab. It gives a low-high USD range per line, subtotals, an air-vehicle total and a separate ground kit
+(the datalink ground unit; the RC transmitter is not priced). The basis is one aircraft at retail prices, without
+shipping, tax, labour, tooling, certification or spares.
+
+Prices come from dated, sourced rows in `data/prices/*.csv` (each row has a source URL, retrieval date and VAT basis).
+They are never fetched at run time. A named product takes the min-max of its own rows. Other items take the range of
+two to four comparable products, widened by 25 % when there are fewer than three. Wire and connectors are bought in
+whole spools and packs, and the airframe is priced from the kit's sheets, tubes and strips. Anything without a sourced
+price says "no estimate" and is counted; a run without a kit says "excludes airframe". The method is checked by hand
+in `docs/research/2026-12-02-g1-cost-worked-example.md`.
+
+Rows go stale. `python -m src.tools.cost.price_list --check [--max-age-days N] [--network]` lists stale, unpriced and
+(with `--network`) dead-URL rows. It never rewrites a price.
+
+## Command line
 
 ```bash
 docker compose run --rm isr-forge python -m src.main \
@@ -244,8 +382,9 @@ docker compose run --rm isr-forge python -m src.main \
 docker compose run --rm isr-forge python -m src.main --spec requirements.json --no-sitl
 ```
 
-`--spec` accepts an optional top-level `"assumptions"` object next to the requirements; give only the values you
-want to change (unknown names and out-of-range values are rejected):
+A free-text request needs an LLM key; `--spec` does not. `--spec` accepts an optional top-level `"assumptions"`
+object next to the requirements. Give only the values you want to change; unknown names and out-of-range values are
+rejected.
 
 ```json
 {
@@ -255,15 +394,17 @@ want to change (unknown names and out-of-range values are rejected):
 }
 ```
 
-After a non-converged run the CLI also prints the options that close the design (the same explorer as the web form).
-
 | Option | Meaning |
 |---|---|
 | `--spec FILE` | `OperationalRequirements` JSON instead of a description (no LLM needed) |
-| `--no-aero` / `--no-sitl` | skip OpenVSP/CAD (and therefore SITL) / skip the SITL flight test |
-| `--max-iterations N` | critic loop cap, 0–50 (default 8, per the SRS) |
+| `--fabrication FILE` | `FabricationSettings` JSON for the laser-cut kit (defaults when omitted) |
+| `--no-aero` / `--no-sitl` | skip OpenVSP and CAD (and therefore SITL) / skip only the SITL flight test |
+| `--max-iterations N` | critic loop cap, 0-50 (default 8) |
+| `--outputs DIR`, `--db PATH`, `--quiet` | run folders root, COTS catalogue path, less output |
 
-Exit codes: `0` converged, `1` not converged or SITL failed, `2` clarification needed, `3` error.
+After a non-converged run the CLI also prints the options that would close the design (the same explorer as the web
+form). Exit codes: `0` converged, `1` not converged or SITL failed, `2` clarification needed, `3` error. An FPV spec
+is refused with a message saying FPV is not in the CLI yet.
 
 ## What a run produces
 
@@ -271,98 +412,42 @@ Each run writes `outputs/<UTC timestamp>-<mission>/`:
 
 | File | Contents |
 |---|---|
-| `design_report.md` | requirements and assumptions, critic gates and iterations, sizing, energy budget, BOM, VSPAERO derivatives and polar, CAD/inertia, SITL metrics, warnings |
-| `design_report.pdf` | the same report typeset, plus figures: a three-view of the packed aircraft, the mission power profile, the VSPAERO and sizing drag polars, and the SITL roll/pitch responses (a figure whose input is missing, or that fails, is left out; if the PDF cannot be written the run logs why and keeps the Markdown report) |
-| `bom.json` | selected COTS parts and total hardware mass |
-| `oml.step`, `oml.vsp3`, `assembly.step` | outer mould line, and internal structure with packed components |
-| `viewer_model.json`, `viewer.html` | `viewer_model.json` is the display mesh (tessellated parts) and CG; `viewer.html` is the self-contained page with that mesh and the replayed SITL flight trace inlined |
-| `kit/sheets/*.dxf` | laser-cut kit sheets (Group 1–2 designs): one DXF per sheet of stock, in mm, kerf-compensated |
-| `kit/build_sheet.md`, `kit/parts.csv` | build sheet (parts, stock tubes, joins, centreline overwrap lay-up, covering) and the parts list |
+| `design_report.md` | requirements and assumptions, critic gates and iterations, sizing, energy budget, parts and cost, VSPAERO results, CAD and inertia, as built vs sized, SITL results, warnings |
+| `design_report.pdf` | the same report typeset, with figures: a three-view of the packed aircraft, the mission power profile, the drag polars and the SITL roll/pitch responses. A missing or failed figure is left out; if the PDF cannot be written, the run logs why and keeps the Markdown report. |
+| `bom.json`, `cost.json` | selected COTS parts and the cost estimate |
+| `oml.step`, `oml.vsp3`, `assembly.step` | outer mould line, and the internal structure with packed components |
+| `viewer_model.json`, `viewer.html` | the display mesh and CG, and the self-contained 3D viewer with the SITL flight inlined |
+| `kit/sheets/*.dxf`, `kit/build_sheet.md`, `kit/parts.csv` | the laser-cut kit (Group 1-2 designs) |
 | `ardupilot.param` | ArduPlane / QuadPlane parameters flown in SITL |
-| `sitl_report.json` | take-off, transition and roll/pitch doublet telemetry and metrics |
+| `sitl_report.json` | take-off, transition and roll/pitch step telemetry and metrics |
 | `critic_log.json`, `run_summary.json` | every critic pass and the final status |
 | `requirements.json`, `sizing.json`, `aero.json`, `cad.json`, `fcs.json` | stage outputs |
-| `assumptions.json` | the design assumptions the run used (defaults when unchanged) |
-| `options.json` | explorer options with their sizing + catalog results (written when the explorer ran) |
-| `design_chat.json` | the design chat for this run (written from the web form once you chat) |
+| `assumptions.json` | the design assumptions the run used |
+| `options.json` | explorer options with their results (when the explorer ran) |
+| `design_chat.json` | the design chat (once you chat in the web form) |
 
-![The Components tab listing the selected parts and their masses](docs/images/ui-parts-list.png)
-
-*The Components tab: every selected part with its mass and reference price.*
-
-![The Flight test tab with roll and pitch results against their limits](docs/images/ui-flight-test.png)
-
-*The Flight test tab: roll and pitch step results for each aerodynamic corner, against their limits.*
-
-**Download all files (.zip)** in the Files tab exports the whole run as `<run id>.zip`: every file above
-(sub-folders included) under one `<run id>/` folder, plus `design.json`. `design.json` is a versioned record
-(`"format": "isr-forge-design"`, `"format_version": 1`) of everything the results view shows: requirements,
-assumptions, sizing, parts, aero, CAD, flight test, critic gates and history, explorer options and lineage, with
-paths relative to the run folder. It is built when you download and exists only inside the zip; it is what a
-future "open a shared design" feature will read.
-
-### Sample designs
-
-Three-views drawn from the reference designs' own CAD (the same figure that goes into the PDF report); the red
-blocks are the packed components and the cross is the centre of gravity.
-
-| | |
-|---|---|
-| ![G1 electric tractor three-view](docs/images/design-g1-electric-tractor-three-view.png) | ![G1 V-tail pusher three-view](docs/images/design-g1-vtail-pusher-three-view.png) |
-| *G1 electric fixed-wing, tractor propeller.* | *G1 single-boom V-tail pusher.* |
-| ![G1 hand-launched three-view](docs/images/design-g1-hand-launched-three-view.png) | ![G2 V-tail pusher quadplane three-view](docs/images/design-g2-vtail-pusher-quadplane-three-view.png) |
-| *G1 hand-launched fixed-wing.* | *G2 V-tail pusher quadplane (VTOL).* |
-
-### Cost estimate
-
-Every run with a bill of materials also writes `cost.json` and shows a **Cost estimate** (report, PDF, Components tab): a low-high USD range per BOM item, subtotals, an air-vehicle total and a separate ground kit (the datalink ground unit; the RC transmitter is not priced). The basis is one aircraft at retail prices, excluding shipping, tax, labour, tooling, certification and spares. Prices come from dated, sourced rows in `data/prices/*.csv` (each row has a source URL, retrieval date and VAT basis) and are never fetched at run time: a named product takes the min-max of its own rows, other items take the range of two to four comparable products (widened by 25% when fewer than three), wire and connectors are bought in whole spools and packs, and the airframe is priced from the laser kit's quantities (sheets, tubes, strips). Anything without a sourced price says "no estimate" and is counted; a run without a kit says "excludes airframe". The method is checked by hand in `docs/research/2026-12-02-g1-cost-worked-example.md`. Rows go stale: `python -m src.tools.cost.price_list --check [--max-age-days N] [--network]` lists stale, unpriced and (with `--network`) dead-URL rows, and never rewrites a price.
-
-## Building the laser-cut kit
-
-Group 1–2 designs (MTOW up to 24.95 kg / 55 lb, `GROUP2_UPPER_KG` in `src/tools/sizing/topology.py`) get a laser-cut internal structure: plywood ribs, formers,
-crutch and wing-mount plates cut from sheet, with stock carbon tubes for the spars and booms. Everything is in
-`kit/` inside the run folder:
-
-- `kit/sheets/<stock>-<n>.dxf`: one file per sheet of stock, in millimetres, with parts nested on the bed. Layers:
-  `CUT_OUTER` (outer outlines), `CUT_INNER` (holes and slots) and `ENGRAVE` (part labels). Outlines are
-  kerf-compensated, so slots press-fit.
-- `kit/build_sheet.md`: the parts, the tubes to cut, glued joins, covering, wing stiffness checks and the kit mass. Its centreline joint
-  section gives the carbon overwrap lay-up: cloth, layer count and thickness, lap per side, and the order to wrap
-  the glued mitre between the two fuselage socket tubes (the spar roots slide into the sockets unglued, so the wings detach).
-- `kit/parts.csv`: the parts list.
-
-![Laser-cut sheet layout of a V-tail pusher kit](docs/images/laser-kit-sheet-birch-ply-3mm.png)
-
-*One 3 mm birch ply sheet of the V-tail pusher kit as written to DXF: red is the outer cut, blue the holes and slots.*
-
-The kit mass and CG feed into the as-built design. To change the bed, kerf, sheet and tube stock or the structural
-allowables, use **Laser kit settings** in the web form, or pass `--fabrication PATH` (a `FabricationSettings`
-JSON) on the command line. The settings used are saved with the run. Group 3 designs, or a design where no stock
-tube passes the structural checks or a part cannot fit the bed, get no kit: the run falls back to the shell mass
-model and the report carries a warning saying why.
-
-## Critic gates (SRS §5)
-
-1. Static margin 8–14 %
-2. VSPAERO L/D within ±15 % of the sizing L/D at the sizing cruise and loiter CL (VSPAERO's inviscid induced drag gets Kroo's viscous term, k + 0.38·CD0)
-3. Zero CAD collisions and MTOW within the DoD group limit
-4. Energy reserve ≥ 15 % (installed battery margin for electric, fuel reserve for hybrid)
-
-A failed gate sends the design back to sizing with adjusted overrides (aspect ratio, fuselage length, tail
-volumes, reserve), up to 8 iterations. The reserve knob may only be raised: the critic never lowers it below the
-reserve you set in the design assumptions. The SRS example converges after one iteration: its 10 % hybrid fuel
-reserve fails gate 4 and the critic raises it to 15 %.
+**Download all files (.zip)** in the Files tab exports the whole run as `<run id>.zip`, plus `design.json`: a
+versioned record (`"format": "isr-forge-design"`, `"format_version": 1`) of everything the results view shows. It is
+built when you download and exists only inside the zip.
 
 ## Known limitations
 
-- The COTS catalog is representative, not vendor-verified. For a Custom payload the matcher snaps to the next sensor up, which
-  can draw more power or weigh more than requested; the run warns when that makes the energy budget
-  optimistic (set the payload power to the sensor's draw and re-run).
-- As-built mass outside ±3 % of the sized MTOW is reported as a warning, not a gate (the SRS does not gate it).
+- **Group 3 is experimental**, and the Group 3 reference does not converge (L/D gate). See "What it will and won't
+  design".
+- **Two G1 kits do not agree exactly.** The G1 electric fixed-wing kit builds 3.3 % lighter than sized (a warning),
+  and the EPP hand-launch kit builds 14.3 % heavier, which fails the run. Neither has a self-consistent kit state yet.
+- **Kit load cases are incomplete**: cruise-speed torsion, tail gust and landing loads are not checked.
+- **Both G2 examples size just over the Group 2 line**, so they are reported as Group 3 and get no kit.
+- **The form's default Jetson** makes the examples heavier than the reference designs (see "Quick start").
+- **FPV quads** are sizing and parts list only, 7-inch only, and pipeline only.
+- The COTS catalogue is representative, not vendor-verified. A Custom payload is matched to the next generic class up
+  for the parts list; the design is still sized at your stated mass and power, and the run says so.
 - VSPAERO's vortex-lattice drag omits lift-rotor and nacelle drag, so quadplane L/D reads optimistic.
-- The design wind is a steady headwind on ingress and egress only: the loiter and climb ignore it, and gusts are not
-  modelled. Hot-and-high (take-off altitude, ISA offset) sets hover, VTOL and stall density; the SITL check still
-  flies a standard day.
+- The design wind is a steady headwind on ingress and egress only; loiter and climb ignore it, and gusts are not
+  modelled. Hot-and-high settings (take-off altitude, ISA offset) set hover, VTOL and stall density; SITL still flies
+  a standard day.
+- SITL perturbs roll and pitch only: ±30 % aileron/elevator power and damping, ±20 % inertia, and both static-margin
+  limits. Yaw and the VTOL rotors are not perturbed, and the VTOL transition is checked on the nominal flight only.
 
 ## Development
 
@@ -372,21 +457,22 @@ python3.11 -m venv .venv && .venv/bin/pip install -e '.[physics,agent,ui,dev,rep
 docker run --rm -v "$PWD":/app -w /app isr-forge:latest python -m pytest -q -p no:cacheprovider   # full suite
 ```
 
-**Propeller tables.** The propulsion matching reads each catalogue propeller's thrust and power from a table
-built by the blade-element model (a few seconds per propeller, about six minutes for the whole catalogue). Tables
-are built on first use and cached as JSON in `.cache/prop_tables/` (or the folder named by `PROP_TABLE_CACHE_DIR`).
-They cover tip Mach up to 0.80 and air from 10 km on an ISA+40 day to a -30 C sea-level day. Warm the cache once,
-so the first design run is not slow:
+On the host, `streamlit run src/ui/app.py` runs the web form with sizing and the parts list only; aerodynamics, CAD
+and SITL need the Docker image.
+
+**Propeller tables.** Propulsion matching reads each catalogue propeller's thrust and power from a table built by the
+blade-element model (a few seconds per propeller, about six minutes for the whole catalogue). Tables are built on
+first use and cached as JSON in `.cache/prop_tables/`, or the folder named by `PROP_TABLE_CACHE_DIR`. Warm the cache
+once so the first design run is not slow:
 
 ```bash
 .venv/bin/python -m src.tools.propulsion.prop_tables --warm
 ```
 
-The Docker image runs the same command at build time and keeps its tables in `/opt/prop_tables`
-(`PROP_TABLE_CACHE_DIR` is set in the Dockerfile), outside the mounted `/app` folders, so they always match the
-image's code. A table built on demand logs one `[Tool] prop_tables: building ...` line. Changing the propeller
-model or its grid changes the cache key, so stale tables are rebuilt, never reused.
+The Docker image builds its tables at build time into `/opt/prop_tables`, outside the mounted folders, so they always
+match the image's code. Changing the propeller model or its grid changes the cache key, so stale tables are rebuilt,
+never reused.
 
-The agent tests use a scripted LLM (no network, no cost); the OpenRouter adapter is tested through the real
-`openai` SDK against a mock HTTP transport. `ISR_FORGE_LIVE_LLM=1` plus an API key runs the end-to-end test
-against the configured provider and model (three or more calls per run).
+The agent tests use a scripted LLM (no network, no cost). The OpenRouter adapter is tested through the real `openai`
+SDK against a mock HTTP transport. `ISR_FORGE_LIVE_LLM=1` plus an API key runs the end-to-end test against the
+configured provider and model.
