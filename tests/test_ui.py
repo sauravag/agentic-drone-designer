@@ -518,12 +518,17 @@ def test_a_card_labels_each_saving_with_its_basis() -> None:  # K-59: no card mi
             == "model estimate: MTOW − 0.6 kg; kit-closed: MTOW − 0.3 kg")
 
 
-def test_rerun_uses_the_parents_depth_not_the_controls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _rerun_seen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stages: Optional[dict[str, bool]],
+                controls: tuple[bool, bool]) -> tuple[dict[str, object], Any, list[str]]:
+    """Click Re-run on a parent stamped with `stages` while the page controls say `controls`; what rerun() got."""
+    from dataclasses import replace
+
     from src.ui import agent_service
 
-    at = _form_app_with(tmp_path, monkeypatch, REQ_FAILED)  # parent run: aero/CAD and SITL off
-    assert at.session_state["last_run"].cad is None
+    at = _form_app_with(tmp_path, monkeypatch, REQ_FAILED)
+    at.session_state["last_run"] = replace(at.session_state["last_run"], run_stages=stages)
     seen: dict[str, object] = {}
+    review_captions: list[str] = []
 
     def fake_rerun(*args: object, **kwargs: object) -> object:
         seen.update(kwargs)
@@ -532,14 +537,36 @@ def test_rerun_uses_the_parents_depth_not_the_controls(tmp_path: Path, monkeypat
     monkeypatch.setattr(agent_service, "rerun", fake_rerun)
     at.button(key="select_option_0").click()
     at.run()
-    at.session_state["run_depth"] = "full"  # the page now says full (flags as apply_depth writes them); the parent
-    at.session_state["with_aero_cad"] = True  # was a quick check
-    at.session_state["with_sitl"] = True
+    at.session_state["with_aero_cad"], at.session_state["with_sitl"] = controls
+    review_captions.extend(c.value for c in at.caption)  # the review panel as the designer sees it before Re-run
     at.button(key="rerun").click()
     at.run()
     assert not at.exception
-    assert seen["with_aero_cad"] is False and seen["with_sitl"] is False
+    return seen, at, review_captions
+
+
+@pytest.mark.parametrize("stages, controls", [
+    ({"aero_cad": False, "sitl": False}, (True, True)),   # quick parent, page says full
+    ({"aero_cad": True, "sitl": True}, (False, False)),   # full parent, page says quick
+    ({"aero_cad": True, "sitl": False}, (True, True)),    # full-without-flight parent, page says full
+])
+def test_rerun_uses_the_parents_depth_not_the_controls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                       stages: dict[str, bool], controls: tuple[bool, bool]) -> None:
+    from src.ui.design_loop import UNKNOWN_DEPTH_CAPTION
+
+    seen, at, captions = _rerun_seen(tmp_path, monkeypatch, stages, controls)
+    assert (seen["with_aero_cad"], seen["with_sitl"]) == (stages["aero_cad"], stages["sitl"])
     assert seen["fabrication"] == at.session_state["last_run"].fabrication
+    assert UNKNOWN_DEPTH_CAPTION not in captions
+
+
+def test_a_run_with_no_recorded_depth_reruns_with_the_controls_and_says_so(tmp_path: Path,
+                                                                           monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui.design_loop import UNKNOWN_DEPTH_CAPTION
+
+    seen, _, captions = _rerun_seen(tmp_path, monkeypatch, None, (True, False))
+    assert (seen["with_aero_cad"], seen["with_sitl"]) == (True, False)
+    assert UNKNOWN_DEPTH_CAPTION in captions
 
 
 def test_an_out_of_bounds_review_value_is_rejected_without_running(tmp_path: Path,
