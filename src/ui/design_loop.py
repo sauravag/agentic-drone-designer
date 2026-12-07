@@ -7,7 +7,8 @@ Session keys: `runs` (list of AgentRunView, newest last), `last_run` (the view i
 
 import logging
 from pathlib import Path
-from typing import Any, Final, Literal, Optional, get_args
+from dataclasses import dataclass
+from typing import Any, Final, Literal, Optional
 
 import streamlit as st
 from pydantic import BaseModel
@@ -17,22 +18,20 @@ from src.agent.evaluator import fact_text, floor_note
 from src.agent.explorer import TIME_BUDGET_REASON
 from src.agent.providers import LLMConfigError
 from src.agent.report import defang, inline
-from src.schemas.changes import (FIELD_LABELS, LABEL_MAX_LEN, AssumptionChanges, ChangeSet, KnobChanges,
-                                 RequirementChanges)
-from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec
-from src.ui import agent_service, fabrication_panel, form_sync, progress, run_depth
+from src.schemas.changes import FIELD_LABELS, LABEL_MAX_LEN, ChangeSet
+from src.ui import agent_service, edit_panel, fabrication_panel, form_sync, progress, run_depth
 from src.ui.agent_service import AgentRunView, NoChangeError
 from src.ui.change_format import change_text
+from src.ui.review_widgets import (PENDING_KEY, RUNS_KEY, SECTIONS, clear_review_state, edit_widget, review_key)
+from src.ui.run_depth import UNKNOWN_DEPTH_CAPTION
 
 logger = logging.getLogger(__name__)
 
-FINISHED_KEY: Final[str] = "finished_status"  # {run_id, label, state} of the status box the rerun wipes
+FINISHED_KEY: Final[str] = "finished_status"  # the FinishedStatus of the run the rerun wiped the live status box of
 FinishState = Literal["complete", "error"]
-RUNS_KEY: Final[str] = "runs"
+FINISH_MARKS: Final[dict[str, str]] = {"complete": "✓", "error": "✗"}
 LAST_RUN_KEY: Final[str] = "last_run"
-PENDING_KEY: Final[str] = "pending_change"
 EXPLORED_KEY: Final[str] = "explored_options"
-REVIEW_PREFIX: Final[str] = "review_"
 CLOSURE_MODE: Final[str] = "closure"
 CLOSING_HEADING: Final[str] = "Options that would close the design"
 NONE_CLOSE_HEADING: Final[str] = "No single change closes the design (checked with sizing + catalog)"
@@ -49,30 +48,34 @@ KIT_SAVING_LABEL: Final[str] = "kit-closed"  # K-59: base closed MTOW - chosen o
 HISTORY_COLUMNS: Final[list[int]] = [4, 1]
 RERUN_FAILURE: Final[str] = "The re-run failed unexpectedly; details are in the server log."
 EXPLORE_FAILURE: Final[str] = "Exploring alternatives failed unexpectedly; details are in the server log."
-SECTIONS: Final[dict[str, type[BaseModel]]] = {
-    "requirements": RequirementChanges, "assumptions": AssumptionChanges, "knobs": KnobChanges,
-}
 Source = Literal["option", "chat", "manual"]
 
 
 # ------------------------------------------------------------- session ---
+@dataclass(frozen=True)
+class FinishedStatus:
+    run_id: Optional[str]
+    label: str
+    state: FinishState
+
+
 def render_finished_status() -> None:
-    """Redraw the finished run's status box after the rerun that filled the form: the rerun wipes the live box, so
-    `record_run` kept its label and state. Shown only while that run is the one on screen."""
-    saved: Optional[dict[str, Optional[str]]] = st.session_state.get(FINISHED_KEY)
+    """Redraw the finished run's label as a plain status line after the rerun that filled the form (the rerun wipes
+    the live status box, so `record_run` kept its label and state). Shown only while that run is on screen."""
+    saved: Optional[FinishedStatus] = st.session_state.get(FINISHED_KEY)
     last: Optional[AgentRunView] = st.session_state.get(LAST_RUN_KEY)
-    if saved is not None and last is not None and last.run_id == saved["run_id"]:
-        st.status(str(saved["label"]), state=saved["state"], expanded=False)  # type: ignore[arg-type]
+    if saved is not None and last is not None and last.run_id == saved.run_id:
+        st.markdown(f"{FINISH_MARKS[saved.state]} {inline(saved.label)}")
 
 
 def start_run() -> None:
-    """A new run is starting: the previous run's saved status box is no longer wanted."""
+    """A new run is starting: the previous run's saved status line is no longer wanted."""
     st.session_state.pop(FINISHED_KEY, None)
 
 
 def record_run(view: AgentRunView, finish: Optional[tuple[str, FinishState]] = None) -> None:
     """Show `view` and add it to the history (views without a run folder are shown but not listed).
-    `finish` is the run's status box (label, state): kept across the rerun below so it can be redrawn."""
+    `finish` is the run's status (label, state): kept across the rerun below so it can be redrawn as a line."""
     st.session_state[LAST_RUN_KEY] = view
     st.session_state[PENDING_KEY] = None
     if view.run_id is not None:
@@ -84,12 +87,8 @@ def record_run(view: AgentRunView, finish: Optional[tuple[str, FinishState]] = N
     queued_kit: bool = view.has_design and fabrication_panel.restore(view.fabrication)
     if queued_inputs or queued_kit:
         if finish is not None:
-            st.session_state[FINISHED_KEY] = {"run_id": view.run_id, "label": finish[0], "state": finish[1]}
+            st.session_state[FINISHED_KEY] = FinishedStatus(view.run_id, finish[0], finish[1])
         st.rerun()
-
-
-def _review_key(section: str, field: str) -> str:
-    return f"{REVIEW_PREFIX}{section}_{field}"
 
 
 def _set_fields(model: BaseModel) -> dict[str, Any]:
@@ -102,11 +101,10 @@ def _empty_change(label: str) -> dict[str, Any]:
 
 def select_change(change: ChangeSet, source: Source) -> None:
     """on_click: load `change` into the review panel, seeding its editable widgets with the proposed values."""
-    for key in [k for k in st.session_state if str(k).startswith(REVIEW_PREFIX)]:
-        del st.session_state[key]
+    clear_review_state()
     for section in SECTIONS:
         for field, value in _set_fields(getattr(change, section)).items():
-            st.session_state[_review_key(section, field)] = value
+            st.session_state[review_key(section, field)] = value
     st.session_state[PENDING_KEY] = (change, source)
 
 
@@ -120,6 +118,7 @@ def _open(view: AgentRunView) -> None:
         fabrication_panel.restore(view.fabrication)  # on_click: applied by the rerun that follows the callback
     form_sync.load_inputs(view)
     st.session_state[PENDING_KEY] = None
+    start_run()  # the saved finish line belongs to the run that just finished
 
 
 # ------------------------------------------------------------- options ---
@@ -275,45 +274,6 @@ def render_options(view: AgentRunView, db_path: Path) -> None:
 
 
 # -------------------------------------------------------------- review ---
-def _choices(section: str, field: str) -> Optional[tuple[Any, ...]]:
-    """The allowed values of a Literal field (e.g. propulsion type), or None for a free number / flag."""
-    annotation = SECTIONS[section].model_fields[field].annotation
-    literal = next((arg for arg in get_args(annotation) if get_args(arg)), None)
-    return get_args(literal) if literal is not None else None
-
-
-def _field_choices(section: str, field: str) -> Optional[tuple[Any, ...]]:
-    """Selectable values: the payload catalogue for the payload model, else a Literal field's values (or None)."""
-    if section == "requirements" and field == "payload_model":
-        return payload_choices()
-    return _choices(section, field)
-
-
-def _fill_review_payload() -> None:
-    """on_change: picking a catalogue model refills the panel's payload mass and power boxes (when the change shows
-    them) with its datasheet values, as the requirements box does. Custom keeps the numbers; a change without those
-    boxes needs nothing, because applying it brings the model's datasheet values."""
-    spec = payload_spec(st.session_state[_review_key("requirements", "payload_model")])
-    if spec is None:
-        return
-    for field, value in (("payload_mass_kg", spec.mass_kg), ("payload_power_w", spec.power_w)):
-        if _review_key("requirements", field) in st.session_state:
-            st.session_state[_review_key("requirements", field)] = value
-
-
-def _edit_widget(section: str, field: str, value: Any) -> None:
-    key, label = _review_key(section, field), FIELD_LABELS[field]
-    choices = _field_choices(section, field)
-    if isinstance(value, bool):
-        st.checkbox(label, key=key)
-    elif field == "payload_model":
-        st.selectbox(label, choices, key=key, format_func=payload_label, on_change=_fill_review_payload)
-    elif choices is not None:
-        st.selectbox(label, choices, key=key)
-    else:
-        st.number_input(label, key=key, format="%g")
-
-
 def _old_value(change: ChangeSet, section: str, field: str, value: Any, view: AgentRunView) -> str:
     """The run's current value of one changed field, formatted by ChangeSet.describe."""
     single = ChangeSet.model_validate({**_empty_change(change.label), section: {field: value}})
@@ -327,12 +287,12 @@ def _review_rows(change: ChangeSet, view: AgentRunView) -> None:
             old_col, new_col = st.columns(2)
             old_col.markdown(f"{FIELD_LABELS[field]}: **{_old_value(change, section, field, value, view)}** →")
             with new_col:
-                _edit_widget(section, field, value)
+                edit_widget(section, field, value)
 
 
 def _edited_change(change: ChangeSet) -> ChangeSet:
     """The pending change with the review panel's (possibly edited) values; raises ValidationError on bad input."""
-    sections = {section: {field: st.session_state[_review_key(section, field)]
+    sections = {section: {field: st.session_state[review_key(section, field)]
                           for field in _set_fields(getattr(change, section))} for section in SECTIONS}
     edited = ChangeSet.model_validate({**_empty_change(change.label), **sections})
     if edited == change:
@@ -341,8 +301,10 @@ def _edited_change(change: ChangeSet) -> ChangeSet:
     return edited.model_copy(update={"label": label})
 
 
-UNKNOWN_DEPTH_CAPTION: Final[str] = ("This run does not record how thorough it was, so the re-run uses the current "
-                                    "'How thorough?' setting.")
+def _change_to_run(view: AgentRunView, change: ChangeSet, source: Source) -> ChangeSet:
+    """The change to apply: an edit panel's own fields against the run, else the pending change as edited."""
+    return edit_panel.manual_change(view, edit_panel.panel_values(view)) if source == "manual" \
+        else _edited_change(change)
 
 
 def _rerun(view: AgentRunView, change: ChangeSet, source: Source, outputs_root: Path, db_path: Path) -> None:
@@ -353,7 +315,7 @@ def _rerun(view: AgentRunView, change: ChangeSet, source: Source, outputs_root: 
     with st.status("Re-running with the change…", expanded=True) as status:
         write = progress.status_progress(status, tracker, run_depth.technical_log_on())
         try:
-            new_view = agent_service.rerun(view, _edited_change(change), source, outputs_root, db_path,
+            new_view = agent_service.rerun(view, _change_to_run(view, change, source), source, outputs_root, db_path,
                                            with_aero_cad=do_aero, with_sitl=do_sitl, progress=write,
                                            fabrication=view.fabrication)
         except (NoChangeError, ValueError, pipeline.PipelineError, LLMConfigError) as exc:
@@ -381,11 +343,14 @@ def render_review_panel(view: AgentRunView, outputs_root: Path, db_path: Path) -
         return
     change, source = pending
     with st.container(border=True):
-        st.subheader("Review the change")
-        st.caption(f"Applied to run `{view.run_id}` · source: {source}. Edit the new values if needed.")
-        if run_depth.run_depth_of(view) is None:
-            st.caption(UNKNOWN_DEPTH_CAPTION)
-        _review_rows(change, view)
+        if source == "manual":
+            edit_panel.render_edit_rows(view)
+        else:
+            st.subheader("Review the change")
+            st.caption(f"Applied to run `{view.run_id}` · source: {source}. Edit the new values if needed.")
+            if run_depth.run_depth_of(view) is None:
+                st.caption(UNKNOWN_DEPTH_CAPTION)
+            _review_rows(change, view)
         run_col, cancel_col = st.columns(2)
         pressed: bool = run_col.button("Re-run", key="rerun", type="primary")
         cancel_col.button("Cancel", key="cancel_change", on_click=_cancel)

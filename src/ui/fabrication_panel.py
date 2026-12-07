@@ -274,6 +274,14 @@ def restore(settings: FabricationSettings) -> bool:
     return True
 
 
+def shows(settings: FabricationSettings) -> bool:
+    """True when the panel holds `settings` (counting a design queued for the next render as already shown)."""
+    shown = st.session_state.get(PENDING_KEY)
+    if shown is None:
+        shown = current_fabrication()[0]
+    return shown is not None and _as_shown(shown) == _as_shown(settings)
+
+
 def _apply_pending() -> None:
     pending: Optional[FabricationSettings] = st.session_state.pop(PENDING_KEY, None)
     if pending is not None:

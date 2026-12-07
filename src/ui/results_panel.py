@@ -9,8 +9,8 @@ from typing import Any, Final, Optional
 import streamlit as st
 
 from src.agent.report import defang, inline
-from src.ui import (agent_service, chat_panel, cost_presenters, design_archive, design_loop, electrical_presenters,
-                    presenters, results_summary, viewer_panel)
+from src.ui import (agent_service, chat_panel, cost_presenters, design_archive, design_loop, edit_panel,
+                    electrical_presenters, presenters, results_summary, viewer_panel)
 from src.ui.agent_service import AgentRunView
 
 logger = logging.getLogger(__name__)
@@ -21,6 +21,7 @@ GENERIC_FAILURE: Final[str] = ("The design run failed unexpectedly; details are 
                                "folder's run_summary.json.")
 NONE_CLOSE: Final[str] = "No single change closes it"
 TECHNICAL_DETAIL: Final[str] = "Technical detail"
+VERDICT_COLUMNS: Final[list[int]] = [4, 1]
 VERDICT_WIDGETS: Final[dict[str, str]] = {"works": "success", "flight_test_failed": "warning",
                                           "does_not_close": "error", "needs_info": "info", "error": "error"}
 
@@ -163,6 +164,17 @@ def _show_verdict(verdict: results_summary.Verdict) -> None:
     getattr(st, VERDICT_WIDGETS[verdict.kind])(verdict.sentence)  # already defanged by results_summary
 
 
+def _verdict_with_edit(verdict: results_summary.Verdict, view: AgentRunView) -> None:
+    """The verdict, with "Edit and re-run" beside it when the run has inputs to edit."""
+    if view.requirements is None or view.run_id is None:
+        _show_verdict(verdict)
+        return
+    verdict_col, edit_col = st.columns(VERDICT_COLUMNS)
+    with verdict_col:
+        _show_verdict(verdict)
+    edit_col.button("Edit and re-run", key="edit_rerun", on_click=edit_panel.open_edit, args=(view,))
+
+
 def render_summary(view: AgentRunView, number: Optional[int]) -> None:
     """The top of the results: the Group 3 banner, the verdict, the Asked / Got table, the checks line and the
     run caption."""
@@ -170,7 +182,7 @@ def render_summary(view: AgentRunView, number: Optional[int]) -> None:
     if banner:
         st.warning(banner)
     verdict = results_summary.verdict(view)
-    _show_verdict(verdict)
+    _verdict_with_edit(verdict, view)
     if verdict.bullets:
         st.markdown("\n".join(f"- {inline(bullet)}" for bullet in verdict.bullets))
     _closest_fixes(verdict, view)

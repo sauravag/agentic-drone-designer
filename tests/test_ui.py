@@ -473,12 +473,12 @@ def test_a_finished_run_keeps_its_status_label_and_the_caption_names_it(tmp_path
                                                                         monkeypatch: pytest.MonkeyPatch) -> None:
     at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
     assert at.session_state["last_run"].run_stages is not None
-    assert at.status[0].label.startswith("Run #1: ")
+    assert any(m.value.startswith("✓ Run #1: ") for m in at.markdown)
     assert any(c.value == "Inputs of run #1" for c in at.caption)
     at.number_input(key="endurance_hours").set_value(1.0)
     at.button(key="submit").click()
     at.run()
-    assert at.status[0].label.startswith("Run #2: ")
+    assert any(m.value.startswith("✓ Run #2: ") for m in at.markdown)
     assert any(c.value == "Inputs of run #2" for c in at.caption)
     assert not any(c.value == "Inputs of run #1" for c in at.caption)
 
@@ -1209,8 +1209,8 @@ def test_a_run_shows_step_labels_and_ends_with_the_run_number_verdict_and_time(
     at.button(key="submit_prompt").click()
     at.run()
     assert not at.exception
-    label = at.status[0].label
-    assert label.startswith("Run #1: ") and label.rsplit(" · ", 1)[1].count(":") == 1
+    label = next(m.value for m in at.markdown if m.value.startswith("✓ Run #1: "))
+    assert label.startswith("✓ Run #1: ") and label.rsplit(" · ", 1)[1].count(":") == 1
 
 
 def test_a_flight_failed_runs_gate_detail_shows_even_when_it_is_a_validation_error(
@@ -1327,3 +1327,79 @@ def test_not_checked_appears_once_per_option_not_once_per_row(tmp_path: Path,
     texts = [m.value for m in _show(tmp_path, monkeypatch, _cut_view(tmp_path, REQ_FAILED, change)).markdown]
     line = next(t for t in texts if NOT_CHECKED_TEXT in t)
     assert line.count(NOT_CHECKED_TEXT) == 1 and "Endurance" in line and "Cruise" in line
+
+
+def test_edit_and_rerun_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.button(key="edit_rerun").click()
+    at.run()
+    assert any(s.value == "Edit run #1 and re-run" for s in at.subheader)
+    assert any("at its depth (Quick)" in c.value and "with its kit settings" in c.value for c in at.caption)
+    at.number_input(key="review_requirements_endurance_hours").set_value(1.5)
+    at.run()
+    at.button(key="rerun").click()
+    at.run()
+    assert not at.exception
+    view = at.session_state["last_run"]
+    assert view.lineage.change_source == "manual" and view.requirements.endurance_hours == 1.5
+    assert at.number_input(key="endurance_hours").value == 1.5  # the form follows (Task 11)
+
+
+def test_an_edit_that_changes_nothing_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.button(key="edit_rerun").click()
+    at.run()
+    at.button(key="rerun").click()
+    at.run()
+    assert any("does not change anything" in e.value for e in at.error)
+    assert len(list((tmp_path / "outputs").glob("*/run_summary.json"))) == 1
+
+
+def test_an_auto_size_class_is_form_only_and_the_panel_says_so(tmp_path: Path,
+                                                              monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.button(key="edit_rerun").click()
+    at.run()
+    assert any("Size class is auto; change it in the form." in c.value for c in at.caption)
+    assert "review_requirements_group_constraint" not in at.session_state
+
+
+def test_the_edit_button_opens_the_panel_for_the_run_on_screen(tmp_path: Path,
+                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.button(key="edit_rerun").click()
+    at.run()
+    change, source = at.session_state["pending_change"]
+    assert source == "manual" and change.is_empty()
+    at.button(key="cancel_change").click()
+    at.run()
+    assert at.session_state["pending_change"] is None
+    assert not any(s.value.startswith("Edit run") for s in at.subheader)
+
+
+def test_the_caption_says_edited_after_an_assumption_only_edit(tmp_path: Path,
+                                                                monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.number_input(key="assume_liion_specific_energy_wh_kg").set_value(250.0)
+    at.run()
+    assert any(c.value == "Edited since run #1" for c in at.caption)
+
+
+def test_the_caption_says_edited_after_a_depth_only_edit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    if at.radio(key="run_depth").disabled:
+        pytest.skip("depth radio is greyed on this host")
+    at.radio(key="run_depth").set_value("full")
+    at.run()
+    assert any(c.value == "Edited since run #1" for c in at.caption)
+
+
+def test_the_finish_line_is_plain_and_clears_on_open_and_on_a_new_run(tmp_path: Path,
+                                                                       monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    assert not at.status  # no empty expandable box
+    assert any(m.value.startswith("✓ Run #1: ") for m in at.markdown)
+    first = at.session_state["last_run"].run_id
+    at.button(key=f"open_run_{first}").click()
+    at.run()
+    assert not any(m.value.startswith("✓ Run") for m in at.markdown)

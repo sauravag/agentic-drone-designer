@@ -28,6 +28,8 @@ DOCKER_HINT: Final[str] = "Needs the Docker image: docker compose up ui"
 NO_SITL_HINT: Final[str] = "ArduPilot SITL is not installed here, so the simulated flight cannot run."
 RESULT_DEPTH_LABELS: Final[dict[RunDepth, str]] = {"quick": "Quick", "full_no_flight": "Full, no flight",
                                                    "full": "Full"}
+UNKNOWN_DEPTH_CAPTION: Final[str] = ("This run does not record how thorough it was, so the re-run uses the current "
+                                    "'How thorough?' setting.")
 
 
 def stage_flags(depth: str, skip_flight: bool, aero_available: bool, sitl_available: bool) -> tuple[bool, bool]:

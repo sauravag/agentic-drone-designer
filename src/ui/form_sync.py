@@ -13,12 +13,11 @@ import streamlit as st
 
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.requirements import OperationalRequirements
-from src.ui import assumptions_panel, presenters, results_summary, run_depth
+from src.ui import assumptions_panel, fabrication_panel, presenters, results_summary, run_depth
 from src.ui.agent_service import AgentRunView, with_saved_stages
 
 INPUTS_OF_KEY: Final = "inputs_of_run"
 PENDING_INPUTS_KEY: Final = "pending_inputs"
-_MISSING: Final = object()
 CAPTION_TEMPLATE: Final[str] = "Inputs of run #{number}"
 EDITED_TEMPLATE: Final[str] = "Edited since run #{number}"
 
@@ -64,10 +63,13 @@ def apply_pending_inputs() -> None:
 
 
 def _is_edited(view: AgentRunView) -> bool:
-    """True when a requirement field of the form differs from the run's (the fields the form box draws)."""
-    assert view.requirements is not None
-    shown = presenters.form_widget_values(view.requirements)
-    return any(st.session_state.get(key, _MISSING) != shown[key] for key in presenters.FIELD_LABELS)
+    """True when any input the run sets differs in the form: requirements, assumptions, depth controls or kit settings.
+    A key that is not in the session (a widget the page did not draw this run) cannot have been edited."""
+    assert view.requirements is not None and view.run_id is not None
+    shown = _widget_values(PendingInputs(view.run_id, view.requirements, view.design_assumptions,
+                                         run_depth.run_depth_of(with_saved_stages(view))))
+    return (any(key in st.session_state and st.session_state[key] != value for key, value in shown.items())
+            or not fabrication_panel.shows(view.fabrication))
 
 
 def inputs_caption(runs: Sequence[AgentRunView]) -> Optional[str]:
