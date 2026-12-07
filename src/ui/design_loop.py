@@ -23,6 +23,7 @@ from src.schemas.fabrication import FabricationSettings
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec
 from src.ui import agent_service, fabrication_panel
 from src.ui.agent_service import AgentRunView, NoChangeError
+from src.ui.change_format import change_text
 
 logger = logging.getLogger(__name__)
 
@@ -99,14 +100,6 @@ def _open(view: AgentRunView) -> None:
 
 
 # ------------------------------------------------------------- options ---
-def change_text(change: ChangeSet, view: AgentRunView, plain: bool = False) -> str:
-    """'Endurance (h) 6 → 3.2' for every field the change actually moves; else the label, escaped for markdown
-    unless `plain` (for widgets that show text verbatim, such as st.dataframe)."""
-    rows = change.describe(view.requirements, view.design_assumptions) if view.requirements else []
-    fallback = " ".join(change.label.split()) if plain else inline(change.label)
-    return "; ".join(f"{label} {old} → {new}" for label, old, new in rows) or fallback
-
-
 def _as_number(text: str) -> Optional[float]:
     try:
         return float(text)
