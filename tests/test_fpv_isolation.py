@@ -9,7 +9,7 @@ import pytest
 
 from src import pipeline
 from src.tools.database.seed_data import CATALOG_TABLES
-from tests.golden import (GOLDEN_DIR, SNAPSHOT_DIGITS, canonical, golden_digest,
+from tests.golden import (GOLDEN_DIR, RUN_RECORD_KEYS, SNAPSHOT_DIGITS, canonical, golden_digest,
                           stored_snapshot, strip_display_only)
 from tests.reference_designs import G1_ELECTRIC_FW
 
@@ -74,7 +74,9 @@ def test_fixed_wing_run_outputs_match_the_goldens(tmp_path: Path, monkeypatch: p
     out = run.out_dir
     # Assert: the same files, the stored sizing golden and the saved G1 design's parts list
     assert run.run_id == FIXED_RUN_ID and {p.name for p in out.iterdir()} == FIXED_WING_RUN_FILES
-    sizing = json.loads((out / "sizing.json").read_text())  # kit-fix dropped the NEW_SIZING_KEYS exclusion
+    # kit-fix dropped the NEW_SIZING_KEYS exclusion; the run record (why auto chose its powertrain) is pinned by its
+    # own tests and left out, as tests/golden._sizing_text does
+    sizing = {k: v for k, v in json.loads((out / "sizing.json").read_text()).items() if k not in RUN_RECORD_KEYS}
     assert canonical(strip_display_only(sizing), digits=SNAPSHOT_DIGITS) == stored_snapshot(
         (GOLDEN_DIR / "g1" / "sizing.json").read_text())
     assert _bom_text(json.loads((out / "bom.json").read_text())) == _bom_text(json.loads(SAVED_G1_BOM.read_text()))
