@@ -5,6 +5,10 @@ class SizingDivergenceError(RuntimeError):
     """The mission cannot close with this powertrain/airframe (mass spiral or beyond Group 3)."""
 
 
+class MassSpiralError(SizingDivergenceError):
+    """The mass search diverged: no finite MTOW root (a mass spiral or collapse)."""
+
+
 class NeitherPowertrainError(SizingDivergenceError):
     """Auto propulsion: neither the electric nor the series-hybrid powertrain closes the mission."""
 

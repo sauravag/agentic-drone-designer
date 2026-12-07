@@ -22,7 +22,7 @@ from src.agent.prompts import CRITIC_SYSTEM, OPTIONS_SYSTEM, PARSER_SYSTEM, REPO
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.requirements import OperationalRequirements
-from src.schemas.state import DesignState
+from src.schemas.state import DesignState, FailureKind, StageError
 from src.tools.cost.estimate import NO_CAD_REASON
 from src.tools.cost.snapshot import price_run
 from src.tools.as_built.closure import ClosedDesign, size_as_built
@@ -33,7 +33,7 @@ from src.tools.electrical.avionics_set import PowerModuleError
 from src.tools.electrical.links import LinkError
 from src.tools.electrical.placement import IncompleteAvionicsError
 from src.tools.propulsion.match_types import PropulsionMatchError
-from src.tools.sizing.errors import BeyondGroup3Error, NeitherPowertrainError, SizingDivergenceError
+from src.tools.sizing.errors import BeyondGroup3Error, MassSpiralError, NeitherPowertrainError
 from src.tools.sizing.topology import GroupClassificationError
 from src.tools.sizing.mission_solver import component_needs
 from src.viewer.build import viewer_warning
@@ -122,7 +122,7 @@ AVIONICS_ERRORS: Final[tuple[type[Exception], ...]] = (WiringError, LinkError, P
                                                        IncompleteAvionicsError)
 
 
-def failure_kind_of(exc: Exception) -> critic.FailureKind:
+def failure_kind_of(exc: Exception) -> FailureKind:
     """The kind of a failed stage, from the exception's type (never its message). Order matters: the
     neither-powertrain match error is also a propulsion match error."""
     if isinstance(exc, NeitherPowertrainError):
@@ -133,7 +133,7 @@ def failure_kind_of(exc: Exception) -> critic.FailureKind:
         return "no_propulsion_match"
     if isinstance(exc, AVIONICS_ERRORS):
         return "avionics_wiring"
-    if isinstance(exc, SizingDivergenceError):
+    if isinstance(exc, MassSpiralError):  # an untyped divergence (pack, spar, hand launch...) is "other"
         return "mass_spiral"
     return "other"
 
@@ -148,7 +148,7 @@ def run_sizing(state: DesignState, ctx: AgentContext) -> Update:
         closed = size_as_built(req, overrides, _assumptions(state), state.get("fabrication") or DEFAULT_FABRICATION,
                                ctx.db_path)
     except pipeline.DESIGN_ERRORS as exc:
-        failure = {"stage": _sizing_stage(exc), "message": str(exc), "failure_kind": failure_kind_of(exc)}
+        failure: StageError = {"stage": _sizing_stage(exc), "message": str(exc), "failure_kind": failure_kind_of(exc)}
         return cleared | {"sizing_results": None, "stage_error": failure, "closure_notes": []}
     _write(state, "sizing.json", closed.sizing)
     return cleared | {"sizing_results": closed.sizing, "closure_notes": list(closed.warning_notes)}

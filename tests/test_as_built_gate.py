@@ -15,42 +15,9 @@ from src.schemas.state import NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, 
 from src.tools.as_built.agreement import AGREEMENT_TOLERANCE
 from src.tools.as_built.closure import CYCLE_RESOLVED_KIT_SOURCE, CYCLE_SKIP_FLAG, KIT_SOURCE, MODEL_ESTIMATE
 from src.tools.database.matcher import MTOW_TOLERANCE
+from tests.as_built_fixtures import CAD_POD_M, agreement_gate, cad, kit_sizing, nokit_sizing, sized_on
 from tests.matched_design import matched_g1
 from tests.reference_designs import G1_ELECTRIC_FW
-
-KIT_POD_M: tuple[float, float] = (0.1638, 0.8928)
-CAD_POD_M: tuple[float, float] = (0.1650, 0.8950)
-
-
-def _sizing(mtow: float, source: Optional[str], **update: object) -> SizingOutput:
-    """matched G1 with the closure's fields set (a copy: the mass closure is not re-validated)."""
-    fields: dict[str, object] = {"mtow_kg": mtow, "structure_source": source, "built_mass_passes": 3}
-    if source in (KIT_SOURCE, CYCLE_RESOLVED_KIT_SOURCE):
-        fields |= {"built_pod_diameter_m": KIT_POD_M[0], "built_pod_length_m": KIT_POD_M[1],
-                   "kit_pod_anchor_m": 0.1371}
-    return matched_g1()[0].model_copy(update=fields | update)
-
-
-def kit_sizing(mtow: float) -> SizingOutput:
-    return _sizing(mtow, KIT_SOURCE)
-
-
-def nokit_sizing(mtow: float) -> SizingOutput:
-    return _sizing(mtow, MODEL_ESTIMATE)
-
-
-def cad(as_built: float, **update: object) -> CADArtifacts:
-    fields: dict[str, object] = {"oml_vsp3_path": "a.vsp3", "oml_step_path": "b.step",
-                                 "assembly_step_path": "c.step", "x_cg_m": 0.3, "static_margin": 0.11,
-                                 "collision_count": 0, "as_built_mass_kg": as_built, "ixx_kgm2": 1.0,
-                                 "iyy_kgm2": 1.0, "izz_kgm2": 1.0, "ixz_kgm2": 0.0}
-    return CADArtifacts(**(fields | update))
-
-
-def agreement_gate(sizing: SizingOutput, built: CADArtifacts) -> critic.GateResult:
-    """The gate on matched G1's requirements and parts list (the limits K-70 re-checks)."""
-    return critic.agreement_gate(sizing, built, G1_ELECTRIC_FW, matched_g1()[1])
-
 
 # ------------------------------------------------------------------------------------------- the gate ---
 def test_kit_design_outside_tolerance_fails_gate() -> None:
@@ -97,7 +64,7 @@ def test_the_report_and_ui_gate_rows_show_the_status(tmp_path: Path) -> None:
 
 
 def test_a_record_sized_before_the_closure_is_a_model_estimate() -> None:
-    gate = agreement_gate(_sizing(10.0, None), cad(as_built=12.0))
+    gate = agreement_gate(sized_on(10.0, None), cad(as_built=12.0))
     assert gate.passed and "structure: model estimate" in gate.detail
 
 
@@ -105,7 +72,7 @@ def test_a_cycle_resolved_kit_outside_tolerance_is_a_warning_not_a_failure() -> 
     # K-57/K-64: g1 at the balanced-station CAD (Task 15 Docker): sized 4.278 kg, as built 4.144 kg, -3.1 % in total
     # (this stub CAD has no ledger, so the totals are compared; with g1's real CAD ledger the gear-excluded gap is
     # -3.3 %, K-66, kit-fix re-baseline notes "Step 3"); the gap is flagged but does not block convergence
-    gate = agreement_gate(_sizing(4.278, CYCLE_RESOLVED_KIT_SOURCE), cad(as_built=4.144))
+    gate = agreement_gate(sized_on(4.278, CYCLE_RESOLVED_KIT_SOURCE), cad(as_built=4.144))
     assert gate.passed
     assert "sized and built disagree by -3.1 %" in gate.detail and "kit cycle" in gate.detail
     assert "WARNING (not blocking)" in gate.detail
@@ -116,7 +83,7 @@ def test_a_cycle_resolved_kit_outside_tolerance_is_a_warning_not_a_failure() -> 
 def test_only_the_cycle_resolved_disagreement_is_a_design_warning() -> None:
     from src import pipeline
 
-    cycle = pipeline.design_warnings(_sizing(4.278, CYCLE_RESOLVED_KIT_SOURCE), None, cad(as_built=4.144))
+    cycle = pipeline.design_warnings(sized_on(4.278, CYCLE_RESOLVED_KIT_SOURCE), None, cad(as_built=4.144))
     assert any("sized and built disagree by -3.1 %" in w for w in cycle)
     plain = pipeline.design_warnings(kit_sizing(10.0), None, cad(as_built=10.1))  # kit within tolerance
     assert not any("disagree" in w for w in plain)
@@ -132,7 +99,7 @@ def test_the_generic_total_band_line_is_for_designs_without_a_kit_only() -> None
     def band(warnings: tuple[str, ...]) -> list[str]:
         return [w for w in warnings if "convergence band" in w]
 
-    cycle = pipeline.design_warnings(_sizing(4.278, CYCLE_RESOLVED_KIT_SOURCE), None, cad(as_built=4.144))
+    cycle = pipeline.design_warnings(sized_on(4.278, CYCLE_RESOLVED_KIT_SOURCE), None, cad(as_built=4.144))
     assert band(cycle) == [] and len([w for w in cycle if "disagree" in w]) == 1
     passing = pipeline.design_warnings(_geared(10.0, 0.5), None,
                                        cad(as_built=10.35, as_built_ledger={"landing_gear": 0.9, "wing": 1.0}))
@@ -141,7 +108,7 @@ def test_the_generic_total_band_line_is_for_designs_without_a_kit_only() -> None
 
 
 def test_a_cycle_resolved_kit_inside_tolerance_passes_and_still_says_so() -> None:
-    gate = agreement_gate(_sizing(10.0, CYCLE_RESOLVED_KIT_SOURCE), cad(as_built=10.1))
+    gate = agreement_gate(sized_on(10.0, CYCLE_RESOLVED_KIT_SOURCE), cad(as_built=10.1))
     assert gate.passed and "cycle-resolved" in gate.detail
 
 
@@ -229,13 +196,13 @@ def test_the_section_states_the_unchecked_load_cases_and_tail_gust_scope(tmp_pat
 
 
 def test_a_quadplane_kit_states_fatigue_not_modelled(tmp_path: Path) -> None:
-    sizing = _sizing(12.0, KIT_SOURCE, airframe_topology="quadplane_vtol")
+    sizing = sized_on(12.0, KIT_SOURCE, airframe_topology="quadplane_vtol")
     assert report.FATIGUE_NOT_MODELLED_NOTE in _section(render_report(_inputs(tmp_path, sizing, cad(12.1))))
 
 
 def test_a_cycle_resolved_design_lists_its_cycle_note_and_the_skipped_rerun(tmp_path: Path) -> None:
     note = "kit/no-kit cycle resolved to the kit: its kit builds at the sized 4.278 kg"
-    sizing = _sizing(4.278, CYCLE_RESOLVED_KIT_SOURCE)
+    sizing = sized_on(4.278, CYCLE_RESOLVED_KIT_SOURCE)
     section = _section(render_report(_inputs(tmp_path, sizing, cad(4.144, cad_rerun_flag=CYCLE_SKIP_FLAG),
                                              notes=(note,))))
     assert note in section and CYCLE_SKIP_FLAG in section
@@ -263,7 +230,7 @@ def test_a_design_without_cad_says_the_cad_did_not_run(tmp_path: Path) -> None:
 
 
 def test_a_record_sized_before_the_closure_has_no_as_built_section(tmp_path: Path) -> None:
-    text = render_report(_inputs(tmp_path, _sizing(4.278, None), cad(4.144)))
+    text = render_report(_inputs(tmp_path, sized_on(4.278, None), cad(4.144)))
     assert f"## {report.SECTION_AS_BUILT}" not in text
 
 
@@ -328,7 +295,7 @@ def test_the_cad_gear_follows_the_cads_own_gear_geometry_not_sizings() -> None:
 
 
 def _geared(mtow: float, gear: float) -> SizingOutput:
-    return _sizing(mtow, KIT_SOURCE, empty_mass_breakdown={**matched_g1()[0].empty_mass_breakdown,
+    return sized_on(mtow, KIT_SOURCE, empty_mass_breakdown={**matched_g1()[0].empty_mass_breakdown,
                                                            "landing_gear": gear})
 
 

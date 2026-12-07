@@ -9,6 +9,8 @@ from src.schemas.state import PropulsionChoice, SizingOutput
 from src.tools.sizing import mission_solver, topology
 from src.tools.sizing.mission_solver import SizingDivergenceError, size_aircraft
 from src.tools.sizing.topology import ELECTRIC_MAX_ENDURANCE_H, ELECTRIC_MAX_MTOW_KG
+from src.schemas.state import NO_KIT_PREFIX
+from src.tools.as_built.closure import CYCLE_RESOLVED_KIT_SOURCE
 from src.tools.aero_cad.cad_packer import CADPackingError
 from src.tools.database.matcher import ComponentNotFoundError
 from src.tools.electrical.ampacity import WiringError
@@ -16,13 +18,11 @@ from src.tools.electrical.avionics_set import PowerModuleError
 from src.tools.electrical.links import LinkError
 from src.tools.electrical.placement import IncompleteAvionicsError
 from src.tools.propulsion.match_types import NeitherPowertrainMatchError, PropulsionMatchError
-from src.tools.sizing.errors import BeyondGroup3Error, NeitherPowertrainError
+from src.tools.sizing.errors import BeyondGroup3Error, MassSpiralError, NeitherPowertrainError
 from src.tools.sizing.topology import GROUP3_UPPER_KG, GroupClassificationError
 from tests.agent_fakes import agent_context, seeded_catalog
 from tests.reference_designs import G1_ELECTRIC_FW, G2_ELECTRIC_VTOL
-from tests.test_as_built_gate import CYCLE_RESOLVED_KIT_SOURCE, cad, kit_sizing
-from tests.test_as_built_gate import agreement_gate as built_agreement_gate
-from tests.test_as_built_gate import _sizing as built_sizing
+from tests.as_built_fixtures import agreement_gate, cad, kit_sizing, sized_on
 
 
 def test_auto_that_keeps_electric_records_the_choice_without_a_reason() -> None:
@@ -97,7 +97,8 @@ def test_a_record_saved_before_the_choice_loads_as_none() -> None:
     (BeyondGroup3Error("x"), "beyond_group3"), (GroupClassificationError("x"), "beyond_group3"),
     (PropulsionMatchError("x"), "no_propulsion_match"), (WiringError("x"), "avionics_wiring"),
     (LinkError("x"), "avionics_wiring"), (PowerModuleError("x"), "avionics_wiring"),
-    (IncompleteAvionicsError("x"), "avionics_wiring"), (SizingDivergenceError("x"), "mass_spiral"),
+    (IncompleteAvionicsError("x"), "avionics_wiring"), (MassSpiralError("x"), "mass_spiral"),
+    (SizingDivergenceError("x"), "other"),
     (ComponentNotFoundError("x"), "other"), (CADPackingError("x"), "other")])
 def test_failure_kind_comes_from_the_exception_type(exc: Exception, kind: str) -> None:
     assert nodes.failure_kind_of(exc) == kind
@@ -134,10 +135,48 @@ def test_the_pipeline_gate_carries_the_kind_into_the_gate_dicts() -> None:
 
 
 def test_a_cycle_resolved_gap_is_flagged_warned() -> None:
-    gate = built_agreement_gate(built_sizing(4.278, CYCLE_RESOLVED_KIT_SOURCE), cad(as_built=4.144))
+    gate = agreement_gate(sized_on(4.278, CYCLE_RESOLVED_KIT_SOURCE), cad(as_built=4.144))
     assert gate.passed and gate.warned
 
 
 def test_a_plain_kit_gate_inside_tolerance_is_not_warned() -> None:
-    gate = built_agreement_gate(kit_sizing(10.0), cad(as_built=10.0))
+    gate = agreement_gate(kit_sizing(10.0), cad(as_built=10.0))
     assert gate.passed and not gate.warned
+
+
+def test_an_undelivered_kit_gate_is_flagged_warned() -> None:
+    shell = cad(as_built=10.6, kit_warning=f"{NO_KIT_PREFIX}plate bolt e/d")
+    gate = agreement_gate(kit_sizing(10.0), shell)
+    assert gate.passed and gate.warned and not gate.gated
+
+
+def test_a_runaway_mass_search_raises_the_typed_mass_spiral(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(mission_solver, "_evaluate", lambda mtow, design: SimpleNamespace(mtow_out=float("inf")))
+    with pytest.raises(MassSpiralError):
+        mission_solver._checked_eval(1.0, SimpleNamespace(propulsion="electric", airframe="fixed_wing"))  # type: ignore[arg-type]
+
+
+def test_a_plain_neither_powertrain_error_gets_its_kind_from_a_real_closure(monkeypatch: pytest.MonkeyPatch,
+                                                                            tmp_path: Any) -> None:
+    def hybrid_fails(*args: Any, **kwargs: Any) -> Any:
+        raise SizingDivergenceError("hybrid cannot close")
+
+    real = mission_solver._size_powertrain
+
+    def electric_closes_hybrid_fails(req: Any, airframe: Any, propulsion: str, *rest: Any) -> Any:
+        return real(req, airframe, propulsion, *rest) if propulsion == "electric" else hybrid_fails()
+
+    monkeypatch.setattr(topology, "ELECTRIC_MAX_MTOW_KG", 0.1)  # electric closes but is outside the envelope
+    monkeypatch.setattr(mission_solver, "_size_powertrain", electric_closes_hybrid_fails)
+    with pytest.raises(NeitherPowertrainError) as caught:
+        size_aircraft(G1_ELECTRIC_FW.model_copy(update={"propulsion_type": "auto"}))
+    assert nodes.failure_kind_of(caught.value) == "neither_powertrain"
+    assert not isinstance(caught.value, PropulsionMatchError)
+
+
+def test_every_avionics_error_is_a_design_error() -> None:
+    from src import pipeline
+
+    assert all(issubclass(kind, pipeline.DESIGN_ERRORS) for kind in nodes.AVIONICS_ERRORS)

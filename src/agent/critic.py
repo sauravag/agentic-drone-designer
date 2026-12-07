@@ -21,7 +21,7 @@ from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM
 from src.schemas.knobs import OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
 from src.schemas.requirements import OperationalRequirements
-from src.schemas.state import NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, SizingOutput
+from src.schemas.state import NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, FailureKind, SizingOutput
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, ld_deviations
 from src.tools.as_built.agreement import as_built_agreement
 from src.tools.sizing import layouts
@@ -42,8 +42,6 @@ STEP_DECIMALS: Final[int] = 6
 
 GateStatus = Literal["pass", "fail", "not gated"]
 NOT_GATED: Final[GateStatus] = "not gated"
-FailureKind = Literal["mass_spiral", "beyond_group3", "neither_powertrain", "no_propulsion_match", "avionics_wiring",
-                      "other"]
 GateName = Literal["static_margin", "lift_to_drag", "collisions_and_group", "reserve", "as_built_agreement",
                    "pipeline"]
 

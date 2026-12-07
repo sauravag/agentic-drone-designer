@@ -39,10 +39,12 @@ from src.tools.electrical.supply_rails import rail_summary, supply_of
 from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_runs, estimated_wiring_kg, wiring_geometry
 from src.tools.database.packs import PackLimitError, class_cells, lightest_pack
 from src.tools.gear import GearGeometry
-from src.tools.propulsion.match_types import MatchContext, NeitherPowertrainMatchError, PropulsionMatchError
+from src.tools.propulsion.match_types import (MatchContext, NeitherPowertrainMatchError,
+                                              PropulsionMatchError)
 from src.tools.sizing.built_mass import BuiltMass
 from src.tools.sizing.epp_mass import EppFoam, SparTubeError, airfoil_thickness_ratio
-from src.tools.sizing.errors import BeyondGroup3Error, NeitherPowertrainError, SizingDivergenceError  # re-exported: callers import it from here
+from src.tools.sizing.errors import BeyondGroup3Error, MassSpiralError, NeitherPowertrainError
+from src.tools.sizing.errors import SizingDivergenceError  # re-exported: callers import it from here
 from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME, TRACTOR_PROPELLER, BoomSet, layout_spec
 from src.tools.sizing.mass_model import (
     Geometry,
@@ -79,7 +81,8 @@ from src.tools.sizing.mission_profile import (
 from src.tools.sizing.propulsion_loop import MatchedSizing, flight_points, match_context, matched_hardware, \
     size_with_matching
 from src.tools.sizing.topology import (ELECTRIC_MAX_ENDURANCE_H, ELECTRIC_MAX_MTOW_KG, Airframe, HandLaunchLimits,
-                                       GroupClassificationError, LaunchMethod, Propulsion, classify_group, effective_max_stall_speed_ms,
+                                       GroupClassificationError, LaunchMethod, Propulsion, classify_group,
+                                       effective_max_stall_speed_ms,
                                        hand_launch_limits, resolved_launch_method, select_airframe, select_propulsion,
                                        surface_laminar_fraction, tripped_electric_limit)
 from src.units import G0, KWH_TO_J
@@ -361,7 +364,7 @@ def _checked_eval(mtow: float, design: _Design) -> _Evaluation:
     """Evaluate at `mtow`, raising the mass-spiral error when the result is non-finite or runaway."""
     ev = _evaluate(mtow, design)
     if not math.isfinite(ev.mtow_out) or ev.mtow_out > DIVERGENCE_MTOW_KG:
-        raise SizingDivergenceError(
+        raise MassSpiralError(
             f"{design.propulsion} {design.airframe} mass spiral: MTOW exceeded {DIVERGENCE_MTOW_KG:.0f} kg"
         )
     return ev
@@ -375,18 +378,18 @@ def _bracket(mtow: float, design: _Design) -> tuple[float, float]:
     for _ in range(MAX_BRACKET_STEPS):
         hi: float = lo * factor
         if hi > DIVERGENCE_MTOW_KG:
-            raise SizingDivergenceError(
+            raise MassSpiralError(
                 f"{design.propulsion} {design.airframe} mass spiral: no MTOW root below {DIVERGENCE_MTOW_KG:.0f} kg"
             )
         if hi < MIN_MTOW_KG:
-            raise SizingDivergenceError(
+            raise MassSpiralError(
                 f"{design.propulsion} {design.airframe} mass collapse: no MTOW root above {MIN_MTOW_KG} kg"
             )
         g1: float = _checked_eval(hi, design).mtow_out - hi
         if g0 * g1 <= 0.0:
             return (min(lo, hi), max(lo, hi))
         lo = hi
-    raise SizingDivergenceError(
+    raise MassSpiralError(
         f"{design.propulsion} {design.airframe} no MTOW root bracketed in {MAX_BRACKET_STEPS} steps"
     )
 
@@ -397,7 +400,7 @@ def _root_find(mtow: float, design: _Design) -> _Evaluation:
     root, info = brentq(lambda m: _checked_eval(m, design).mtow_out - m, lo, hi, xtol=ROOT_ABS_TOL_KG,
                         rtol=MTOW_REL_TOL, maxiter=MAX_ITERATIONS, full_output=True, disp=False)
     if not info.converged:
-        raise SizingDivergenceError(f"MTOW root find did not converge: {info.flag}")
+        raise MassSpiralError(f"MTOW root find did not converge: {info.flag}")
     return _checked_eval(root, design)
 
 
