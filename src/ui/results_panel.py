@@ -12,6 +12,7 @@ from src.agent.report import defang, inline
 from src.ui import (agent_service, chat_panel, cost_presenters, design_archive, design_loop, edit_panel,
                     electrical_presenters, presenters, results_summary, viewer_panel)
 from src.ui.agent_service import AgentRunView
+from src.ui.session_keys import RUNS_KEY
 
 logger = logging.getLogger(__name__)
 
@@ -203,7 +204,7 @@ def render_results(view: AgentRunView, outputs_root: Path, db_path: Path) -> Non
         st.error(GENERIC_FAILURE)
         return
     st.header(defang(view.requirements.mission_name))
-    render_summary(view, results_summary.run_number(st.session_state.get("runs", []), view.run_id))
+    render_summary(view, results_summary.run_number(st.session_state.get(RUNS_KEY, []), view.run_id))
     design_loop.render_assumptions_used(view)
     design_loop.render_kit_settings_note(view)
     for note in view.warnings:

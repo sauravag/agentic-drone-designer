@@ -26,7 +26,7 @@ from src.ui.change_format import change_text
 from src.ui.history import ORIGINS_KEY, RunOrigin
 from src.ui.review_widgets import SECTIONS, clear_review_state, edit_widget, review_key
 from src.ui.run_depth import UNKNOWN_DEPTH_CAPTION
-from src.ui.session_keys import LAST_RUN_KEY, PENDING_KEY, RUNS_KEY
+from src.ui.session_keys import LAST_RUN_KEY, PENDING_KEY, RERUN_KEY, RUNS_KEY
 
 logger = logging.getLogger(__name__)
 
@@ -283,7 +283,6 @@ def _rerun(view: AgentRunView, change: ChangeSet, source: Source, outputs_root: 
     depth = run_depth.run_depth_of(view)
     do_aero, do_sitl = run_depth.depth_flags(depth) if depth is not None else run_depth.current_stages()
     tracker = progress.StepTracker(progress.plan_steps(False, do_aero, do_sitl))
-    finish_line.hide()  # the previous run's line must not sit above this run's live status
     with st.status("Re-running with the change…", expanded=True) as status:
         write = progress.status_progress(status, tracker, run_depth.technical_log_on())
         try:
@@ -293,7 +292,7 @@ def _rerun(view: AgentRunView, change: ChangeSet, source: Source, outputs_root: 
         except (NoChangeError, ValueError, pipeline.PipelineError, LLMConfigError) as exc:
             # ValueError also covers pydantic's out-of-bounds ValidationError
             status.update(label="Re-run not started", state="error")
-            finish_line.show()  # nothing was re-run: the run on screen keeps its line
+            finish_line.show()  # nothing was re-run: the run on screen keeps its line (drawn below the message)
             st.error(defang(str(exc)))
             return
         except Exception:  # a bug or I/O failure: log the traceback, keep the current run on screen
@@ -327,7 +326,7 @@ def render_review_panel(view: AgentRunView, outputs_root: Path, db_path: Path) -
                 st.caption(UNKNOWN_DEPTH_CAPTION)
             _review_rows(change, view)
         run_col, cancel_col = st.columns(2)
-        pressed: bool = run_col.button("Re-run", key="rerun", type="primary")
+        pressed: bool = run_col.button("Re-run", key=RERUN_KEY, type="primary")
         cancel_col.button("Cancel", key="cancel_change", on_click=_cancel)
     if pressed:
         _rerun(view, change, source, outputs_root, db_path)

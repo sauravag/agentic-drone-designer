@@ -6,3 +6,4 @@ from typing import Final
 RUNS_KEY: Final[str] = "runs"  # the session's AgentRunViews, newest last
 LAST_RUN_KEY: Final[str] = "last_run"  # the AgentRunView shown in the results area
 PENDING_KEY: Final[str] = "pending_change"  # (ChangeSet, source) the review / edit panel shows, or None
+RERUN_KEY: Final[str] = "rerun"  # the review / edit panel's Re-run button (True in the pass it was pressed)

@@ -34,7 +34,7 @@ from src.ui.agent_service import AgentRunView  # noqa: E402
 from src.ui.assumptions_panel import current_assumptions  # noqa: E402
 from src.ui.examples import EXAMPLE_MISSIONS  # noqa: E402
 from src.ui.fabrication_panel import current_fabrication  # noqa: E402
-from src.ui.session_keys import RUNS_KEY  # noqa: E402
+from src.ui.session_keys import LAST_RUN_KEY, RUNS_KEY  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +55,7 @@ def _init_state() -> None:
 def _fail(status: Any, label: str, message: str) -> None:
     status.update(label=label, state="error")
     st.error(message)
-    st.session_state.pop("last_run", None)
+    st.session_state.pop(LAST_RUN_KEY, None)
 
 
 def _status_label(view: AgentRunView) -> str:
@@ -107,7 +107,7 @@ def _assumptions_or_stop() -> Optional[DesignAssumptions]:
     if assumptions is None:
         for message in errors:
             st.error(f"Design assumptions: {message}")
-        st.session_state.pop("last_run", None)
+        st.session_state.pop(LAST_RUN_KEY, None)
     return assumptions
 
 
@@ -118,7 +118,7 @@ def _settings_or_stop() -> Optional[tuple[DesignAssumptions, FabricationSettings
     if fabrication is None:
         for message in errors:  # already worded "Laser kit: <field>: <problem>"
             st.error(message)
-        st.session_state.pop("last_run", None)
+        st.session_state.pop(LAST_RUN_KEY, None)
     return None if assumptions is None or fabrication is None else (assumptions, fabrication)
 
 
@@ -128,7 +128,7 @@ def _run_description(prompt: str) -> None:
         return
     if not prompt.strip():
         st.error("Describe the mission first.")
-        st.session_state.pop("last_run", None)
+        st.session_state.pop(LAST_RUN_KEY, None)
         return
     _execute(*settings, prompt=prompt)
 
@@ -141,7 +141,7 @@ def _run_form(values: dict[str, Any]) -> None:
     if req is None:
         for message in errors:
             st.error(message)
-        st.session_state.pop("last_run", None)
+        st.session_state.pop(LAST_RUN_KEY, None)
         return
     _execute(*settings, requirements=req)
 
@@ -158,8 +158,8 @@ def main() -> None:
         _run_form({key: st.session_state[key] for key in presenters.FIELD_LABELS})
     finish_line.render_finished_status()
     history.render_history()
-    if "last_run" in st.session_state:
-        results_panel.render_results(st.session_state["last_run"], OUTPUTS_ROOT, DB_PATH)
+    if LAST_RUN_KEY in st.session_state:
+        results_panel.render_results(st.session_state[LAST_RUN_KEY], OUTPUTS_ROOT, DB_PATH)
 
 
 main()

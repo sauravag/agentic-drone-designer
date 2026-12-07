@@ -14,6 +14,7 @@ from typing import Any, Final
 import pytest
 
 from src import pipeline
+from src.ui.session_keys import LAST_RUN_KEY
 from src.ui.examples import EXAMPLE_MISSIONS
 from tests.ui_helpers import quick as _quick
 
@@ -211,7 +212,7 @@ def test_vtail_example_from_the_picker_sizes_to_its_reference_mtow(tmp_path: Pat
     at.button(key="submit").click()
     at.run()
     assert not at.exception
-    view = at.session_state["last_run"]
+    view = at.session_state[LAST_RUN_KEY]
     assert view.requirements == EXAMPLE_MISSIONS[VTAIL_PRESET]
     assert view.sizing.mtow_kg == pytest.approx(G1_VTAIL_REFERENCE_MTOW_KG, abs=1e-3)
 

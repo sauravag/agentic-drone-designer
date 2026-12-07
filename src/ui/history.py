@@ -28,9 +28,11 @@ EMPTY_CELL: Final[str] = "–"
 UNKNOWN_DEPTH: Final[str] = "unknown"
 FIRST_RUN: Final[str] = "first run"
 FROM_DESCRIPTION: Final[str] = "from description"
-EXAMPLE_INPUTS: Final[str] = "form: example inputs"
+FIRST_FROM_DESCRIPTION: Final[str] = "first run (from a description)"
+FROM_EXAMPLE: Final[str] = "form: started from an example"
 NO_CHANGE: Final[str] = "no change"
-NOT_RECORDED: Final[str] = "not recorded"
+CHANGE_NOT_RECORDED: Final[str] = "change not recorded"
+INPUTS_NOT_RECORDED: Final[str] = "inputs not recorded"
 COLUMNS: Final[tuple[str, ...]] = ("#", "Change (from run)", "Depth", "Result", "Weight", "Time on station", "Cost")
 COLUMN_WIDTHS: Final[list[int]] = [1, 6, 2, 3, 2, 3, 4, 2]  # the seven columns, then the Open button
 
@@ -72,15 +74,32 @@ def _lineage_text(view: AgentRunView, runs: Sequence[AgentRunView]) -> str:
     return f"{change_text(lineage.change_set, parent, plain=True)} (from #{number}, {source})"
 
 
+def _other_input_changes(old: AgentRunView, new: AgentRunView) -> tuple[str, ...]:
+    """The inputs besides the requirements that differ: assumptions, kit settings, depth (when both runs say it)."""
+    old_depth, new_depth = run_depth_of(old), run_depth_of(new)
+    return tuple(name for name, differs in (
+        ("design assumptions", old.design_assumptions != new.design_assumptions),
+        ("kit settings", old.fabrication != new.fabrication),
+        ("depth", old_depth is not None and new_depth is not None and old_depth != new_depth)) if differs)
+
+
+def _form_diff(parent: AgentRunView, view: AgentRunView) -> str:
+    """Every input that differs, as words; NO_CHANGE only when all of them match."""
+    assert parent.requirements is not None and view.requirements is not None
+    parts = [f"{label} {old} → {new}" for label, old, new in requirements_diff(parent.requirements,
+                                                                                view.requirements)]
+    parts.extend(f"{name} changed" for name in _other_input_changes(parent, view))
+    return "; ".join(parts) or NO_CHANGE
+
+
 def _form_text(view: AgentRunView, parent_id: Optional[str], runs: Sequence[AgentRunView]) -> str:
     parent = next((r for r in runs if r.run_id == parent_id and r.run_id != view.run_id), None)
-    if parent is None or parent.requirements is None:
-        return EXAMPLE_INPUTS
-    if view.requirements is None:
-        return f"form: {NOT_RECORDED} (from #{run_number(runs, parent.run_id)})"
-    diff = "; ".join(f"{label} {old} → {new}" for label, old, new
-                     in requirements_diff(parent.requirements, view.requirements)) or NO_CHANGE
-    return f"form: {diff} (from #{run_number(runs, parent.run_id)})"
+    if parent is None:
+        return FROM_EXAMPLE
+    source = f"(from #{run_number(runs, parent.run_id)})"
+    if parent.requirements is None or view.requirements is None:
+        return f"form: {INPUTS_NOT_RECORDED} {source}"
+    return f"form: {_form_diff(parent, view)} {source}"
 
 
 def _change_cell(view: AgentRunView, index: int, runs: Sequence[AgentRunView],
@@ -88,8 +107,10 @@ def _change_cell(view: AgentRunView, index: int, runs: Sequence[AgentRunView],
     origin = origins.get(view.run_id or "")
     if view.lineage is not None:
         return _lineage_text(view, runs)
+    if index == 0:  # the first run has nothing to compare with, however it was started
+        return FIRST_FROM_DESCRIPTION if origin is not None and origin.kind == "description" else FIRST_RUN
     if origin is None:
-        return FIRST_RUN if index == 0 else NOT_RECORDED
+        return CHANGE_NOT_RECORDED
     return FROM_DESCRIPTION if origin.kind == "description" else _form_text(view, origin.form_parent_run_id, runs)
 
 

@@ -8,7 +8,7 @@ from src.schemas.changes import ChangeSet
 from src.schemas.state import RunLineage
 from src.ui.agent_service import AgentRunView
 from src.ui.history import EMPTY_CELL, RunOrigin, history_rows, requirements_diff
-from src.ui.results_summary import time_on_station_text, verdict
+from src.ui.results_summary import parts_cost_text, time_on_station_text, verdict, weight_text
 from tests.reference_designs import G1_ELECTRIC_FW, G2_ELECTRIC_VTOL, REQ_FAILED
 
 QUICK_STAGES = {"aero_cad": False, "sitl": False}
@@ -73,16 +73,53 @@ def test_a_form_run_with_the_same_inputs_says_no_change(run_view: AgentRunView) 
     assert rows[1]["Change (from run)"] == "form: no change (from #1)"
 
 
-def test_a_form_run_without_a_parent_reads_example_inputs(run_view: AgentRunView) -> None:
-    rows = history_rows([run_view], {"r1": RunOrigin("form")})
-    assert rows[0]["Change (from run)"] == "form: example inputs"
+def test_the_first_run_always_reads_first_run(run_view: AgentRunView) -> None:
+    assert history_rows([run_view], {"r1": RunOrigin("form")})[0]["Change (from run)"] == "first run"
+    assert history_rows([run_view], {"r1": RunOrigin("description")})[0]["Change (from run)"] == \
+        "first run (from a description)"
+
+
+def test_a_later_form_run_without_a_parent_reads_started_from_an_example(run_view: AgentRunView) -> None:
+    rows = history_rows([run_view, replace(run_view, run_id="b")], {"b": RunOrigin("form")})
+    assert rows[1]["Change (from run)"] == "form: started from an example"
+
+
+def test_a_form_run_whose_parent_exists_never_reads_example(run_view: AgentRunView) -> None:
+    bare = replace(run_view, run_id="b", requirements=None)
+    rows = history_rows([run_view, bare], {"b": RunOrigin("form", "r1")})
+    assert rows[1]["Change (from run)"] == "form: inputs not recorded (from #1)"
+
+
+def test_a_later_run_with_no_record_says_so(run_view: AgentRunView) -> None:
+    rows = history_rows([run_view, replace(run_view, run_id="b")], {})
+    assert rows[1]["Change (from run)"] == "change not recorded"
+
+
+def test_no_change_needs_every_input_to_match(run_view: AgentRunView) -> None:
+    other = run_view.design_assumptions.model_copy(update={"liion_specific_energy_wh_kg": 300.0})
+    second = replace(run_view, run_id="b", design_assumptions=other)
+    rows = history_rows([run_view, second], {"b": RunOrigin("form", "r1")})
+    assert rows[1]["Change (from run)"] == "form: design assumptions changed (from #1)"
+    deeper = replace(run_view, run_id="b", run_stages={"aero_cad": True, "sitl": False})
+    rows = history_rows([run_view, deeper], {"b": RunOrigin("form", "r1")})
+    assert rows[1]["Change (from run)"] == "form: depth changed (from #1)"
+
+
+def test_a_rerun_of_the_first_run_made_after_the_second_reads_from_the_first(run_view: AgentRunView) -> None:
+    change = ChangeSet.model_validate({"label": "x", "requirements": {"endurance_hours": 8.0},
+                                       "assumptions": {}, "knobs": {}})
+    third = replace(run_view, run_id="c", lineage=RunLineage(parent_run_id="a", change_set=change,
+                                                             change_source="manual"))
+    rows = history_rows([replace(run_view, run_id="a"), replace(run_view, run_id="b"), third], {})
+    assert rows[2]["Change (from run)"] == "Endurance (h) 2 → 8 (from #1, edited)"
 
 
 def test_the_figures_are_the_summarys_own(run_view: AgentRunView) -> None:
     (row,) = history_rows([run_view], {})
     assert row["Time on station"] == time_on_station_text(run_view)
     assert row["Result"] == "Works" and verdict(run_view).kind == "works"
-    assert row["Weight"] == f"{run_view.sizing.mtow_kg:.1f} kg"
+    assert row["Weight"] == weight_text(run_view)
+    assert row["Cost"] == parts_cost_text(run_view)
 
 
 def test_an_unstamped_run_has_unknown_depth(run_view: AgentRunView) -> None:
@@ -90,9 +127,14 @@ def test_an_unstamped_run_has_unknown_depth(run_view: AgentRunView) -> None:
     assert row["Depth"] == "unknown"
 
 
+def test_a_later_description_run_reads_from_description(run_view: AgentRunView) -> None:
+    rows = history_rows([run_view, replace(run_view, run_id="b")], {"b": RunOrigin("description")})
+    assert rows[1]["Change (from run)"] == "from description"
+
+
 def test_history_rows_read_plainly_for_odd_runs(run_view: AgentRunView, refused_view: AgentRunView) -> None:
     orphan = replace(run_view, run_id="c", lineage=RunLineage(parent_run_id="gone", change_set=EMPTY_CHANGE,
                                                               change_source="option"))
     rows = history_rows([refused_view, orphan], {"r1": RunOrigin("description")})
-    assert rows[0]["Change (from run)"] == "from description" and rows[0]["Weight"] == EMPTY_CELL
+    assert rows[0]["Change (from run)"] == "first run (from a description)" and rows[0]["Weight"] == EMPTY_CELL
     assert "gone" in rows[1]["Change (from run)"] and rows[1]["Result"] == "Works"

@@ -10,6 +10,7 @@ import pytest
 
 from src import pipeline
 from src.ui import presenters
+from src.ui.session_keys import LAST_RUN_KEY
 from src.ui.examples import EXAMPLE_MISSIONS
 from src.agent.llm import StructuredLLM
 from src.schemas.requirements import OperationalRequirements
@@ -424,20 +425,20 @@ def test_failed_design_offers_cards_and_a_linked_rerun(tmp_path: Path, monkeypat
 
 def test_reopening_a_run_loads_its_own_assumptions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
-    first = at.session_state["last_run"].run_id
+    first = at.session_state[LAST_RUN_KEY].run_id
     at.number_input(key="assume_liion_specific_energy_wh_kg").set_value(300.0)
     at.button(key="submit").click()
     at.run()
     at.button(key=f"open_run_{first}").click()
     at.run()
     assert not at.exception
-    assert at.session_state["last_run"].design_assumptions.liion_specific_energy_wh_kg == 200
+    assert at.session_state[LAST_RUN_KEY].design_assumptions.liion_specific_energy_wh_kg == 200
     assert at.number_input(key="assume_liion_specific_energy_wh_kg").value == 200  # Open loads the run's own
 
 
 def test_open_fills_the_form_and_the_depth_controls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
-    first = at.session_state["last_run"].run_id
+    first = at.session_state[LAST_RUN_KEY].run_id
     at.number_input(key="endurance_hours").set_value(1.0)
     at.button(key="submit").click()
     at.run()
@@ -472,7 +473,7 @@ def test_a_finished_description_run_fills_the_form(tmp_path: Path, monkeypatch: 
 def test_a_finished_run_keeps_its_status_label_and_the_caption_names_it(tmp_path: Path,
                                                                         monkeypatch: pytest.MonkeyPatch) -> None:
     at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
-    assert at.session_state["last_run"].run_stages is not None
+    assert at.session_state[LAST_RUN_KEY].run_stages is not None
     assert any(m.value.startswith("✓ Run #1: ") for m in at.markdown)
     assert any(c.value == "Inputs of run #1" for c in at.caption)
     at.number_input(key="endurance_hours").set_value(1.0)
@@ -527,7 +528,7 @@ def test_converged_design_can_explore_improvements(tmp_path: Path, monkeypatch: 
     # search without a wall-clock budget: the assertions read searched results (a slow machine would cut it short)
     monkeypatch.setattr(agent_service, "explore_improvement", partial(explore_improvement, time_budget_s=math.inf))
     at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
-    run_id = at.session_state["last_run"].run_id
+    run_id = at.session_state[LAST_RUN_KEY].run_id
     at.button(key="explore_alternatives").click()
     at.run()
     assert not at.exception
@@ -543,7 +544,7 @@ def test_a_change_that_alters_nothing_shows_an_error_and_does_not_run(tmp_path: 
     at = _form_app_with(tmp_path, monkeypatch, REQ_FAILED)
     at.button(key="select_option_0").click()
     at.run()
-    view = at.session_state["last_run"]
+    view = at.session_state[LAST_RUN_KEY]
     widgets = [w for w in [*at.number_input, *at.selectbox, *at.checkbox] if (w.key or "").startswith("review_")]
     assert widgets
     for widget in widgets:  # put every proposed value back to the run's own value
@@ -611,7 +612,7 @@ def _rerun_seen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stages: Optiona
     from src.ui import agent_service
 
     at = _form_app_with(tmp_path, monkeypatch, REQ_FAILED)
-    at.session_state["last_run"] = replace(at.session_state["last_run"], run_stages=stages)
+    at.session_state[LAST_RUN_KEY] = replace(at.session_state[LAST_RUN_KEY], run_stages=stages)
     seen: dict[str, object] = {}
     review_captions: list[str] = []
 
@@ -641,7 +642,7 @@ def test_rerun_uses_the_parents_depth_not_the_controls(tmp_path: Path, monkeypat
 
     seen, at, captions = _rerun_seen(tmp_path, monkeypatch, stages, controls)
     assert (seen["with_aero_cad"], seen["with_sitl"]) == (stages["aero_cad"], stages["sitl"])
-    assert seen["fabrication"] == at.session_state["last_run"].fabrication
+    assert seen["fabrication"] == at.session_state[LAST_RUN_KEY].fabrication
     assert UNKNOWN_DEPTH_CAPTION not in captions
 
 
@@ -1345,7 +1346,7 @@ def test_edit_and_rerun_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     at.button(key="rerun").click()
     at.run()
     assert not at.exception
-    view = at.session_state["last_run"]
+    view = at.session_state[LAST_RUN_KEY]
     assert view.lineage.change_source == "manual" and view.requirements.endurance_hours == 1.5
     assert at.number_input(key="endurance_hours").value == 1.5  # the form follows (Task 11)
 
@@ -1404,7 +1405,7 @@ def test_the_finish_line_is_plain_and_clears_on_open_and_on_a_new_run(tmp_path: 
     at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
     assert not at.status  # no empty expandable box
     assert any(m.value.startswith("✓ Run #1: ") for m in at.markdown)
-    first = at.session_state["last_run"].run_id
+    first = at.session_state[LAST_RUN_KEY].run_id
     at.button(key=f"open_run_{first}").click()
     at.run()
     assert not any(m.value.startswith("✓ Run") for m in at.markdown)
@@ -1425,6 +1426,7 @@ def test_a_refused_edit_keeps_the_finish_line_and_a_new_run_replaces_it(tmp_path
     at.button(key="rerun").click()
     at.run()  # refused: nothing changed
     assert at.session_state["finished_status"].label.startswith("Run #1: ")
+    assert any(m.value.startswith("✓ Run #1") for m in at.markdown)  # drawn again after the refusal
     at.number_input(key="review_requirements_endurance_hours").set_value(1.5)
     at.run()
     at.button(key="rerun").click()
@@ -1452,7 +1454,7 @@ def test_history_table_compares_runs(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert len([b for b in at.button if b.key.startswith("open_run_")]) == 2
 
 
-def test_the_finish_line_is_hidden_while_a_rerun_is_in_progress() -> None:
+def test_the_finish_line_is_hidden_while_a_rerun_is_pressed() -> None:
     from streamlit.testing.v1 import AppTest
 
     def script() -> None:
@@ -1460,20 +1462,20 @@ def test_the_finish_line_is_hidden_while_a_rerun_is_in_progress() -> None:
 
         from src.ui import finish_line
         from src.ui.agent_service import AgentRunView
+        from src.ui.session_keys import LAST_RUN_KEY, RERUN_KEY
 
-        st.session_state["last_run"] = AgentRunView("converged", run_id="r1")
+        st.session_state[LAST_RUN_KEY] = AgentRunView("converged", run_id="r1")
         finish_line.keep("r1", "Run #1: done", "complete")
         finish_line.render_finished_status()
-        if st.session_state.get("hide"):
-            finish_line.hide()
-        if st.session_state.get("show"):
+        if st.session_state.get("refused"):
             finish_line.show()
+        assert RERUN_KEY == "rerun"
 
     at = AppTest.from_function(script).run()
     assert any("Run #1: done" in m.value for m in at.markdown)
-    at.session_state["hide"] = True
+    at.session_state["rerun"] = True
     at.run()
     assert not any("Run #1: done" in m.value for m in at.markdown)
-    at.session_state["show"] = True  # a refused re-run puts the run's own line back
+    at.session_state["refused"] = True  # a refused re-run puts the run's own line back
     at.run()
     assert any("Run #1: done" in m.value for m in at.markdown)
