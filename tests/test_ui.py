@@ -1116,3 +1116,37 @@ def test_an_unknown_gates_detail_is_defanged_in_the_bullets(tmp_path: Path, monk
     view = replace(_viewer_view(run, tmp_path), status="not_converged", gates=(gate,))
     at = _show(tmp_path, monkeypatch, view)
     assert any("\\[x\\]" in m.value for m in at.markdown) and not any("[x](" in m.value for m in at.markdown)
+
+
+# ------------------------------------------------------ tooltips and unchecked options (Task 9) ---
+def test_every_number_field_and_select_has_help() -> None:
+    from src.ui.field_help import FIELD_HELP, SELECT_FIELDS
+
+    keys = {key for fields in presenters.NUMBER_FIELDS.values() for key, *_ in fields} | set(SELECT_FIELDS)
+    assert {k for k in keys if not FIELD_HELP.get(k, "").strip()} == set()
+    assert presenters.FIELD_LABELS["isa_temperature_offset_c"] == "Day temperature vs standard (°C)"
+    assert "15 °C at sea level" in FIELD_HELP["isa_temperature_offset_c"]
+
+
+def test_the_drawn_inputs_carry_their_help(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui.field_help import FIELD_HELP
+
+    at = _llm_app(tmp_path, monkeypatch)
+    assert at.number_input(key="endurance_hours").help == FIELD_HELP["endurance_hours"]
+    assert at.selectbox(key="propulsion_type").help == FIELD_HELP["propulsion_type"]
+
+
+def test_an_option_the_explorer_never_evaluated_reads_not_checked(tmp_path: Path,
+                                                                  monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.agent.explorer import TIME_BUDGET_REASON
+    from src.ui import agent_service
+    from src.ui.design_loop import NOT_CHECKED_TEXT
+
+    result = {"closes": False, "mtow_kg": None, "dod_group": None, "reason": TIME_BUDGET_REASON}
+    options = ({"lever": "endurance", "change": _change_json("endurance", endurance_hours=5.0), "result": result,
+                "relative_change": 0.0, "closes": False, "mtow_saved_kg": None, "group_drop": False},)
+    view = agent_service.AgentRunView("not_converged", run_id="r1", out_dir=tmp_path, requirements=REQ_FAILED,
+                                      explorer_mode="closure", options=options)
+    texts = [m.value for m in _show(tmp_path, monkeypatch, view).markdown]
+    assert any(NOT_CHECKED_TEXT in t and "tried" not in t for t in texts)
+    assert not any(TIME_BUDGET_REASON in t for t in texts)

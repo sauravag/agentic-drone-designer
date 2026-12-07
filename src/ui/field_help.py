@@ -1,0 +1,43 @@
+"""One tooltip per requirement input. Typical values are the ones the example missions use (src/ui/examples.py) or a
+source constant (src/schemas/requirements.py); none is invented here."""
+from typing import Final
+
+SELECT_FIELDS: Final[tuple[str, ...]] = (
+    "payload_model", "airframe_topology", "airframe_layout", "launch_method", "propulsion_type",
+    "group_constraint", "wing_material", "flight_controller")
+
+FIELD_HELP: Final[dict[str, str]] = {
+    "payload_model": "A catalogue camera or sensor fills in its datasheet mass and power. Custom keeps the numbers "
+                     "you type.",
+    "payload_mass_kg": "Mass of the payload in kg. Examples: 1 kg (small fixed-wing), 3 kg, 20 kg (hybrid quadplane).",
+    "payload_power_w": "Electrical power the payload draws in W. Examples: 15 W, 30 W, 300 W.",
+    "endurance_hours": "Hours on station. Examples: 1–3 h electric, 12 h hybrid.",
+    "combat_radius_km": "How far the aircraft flies from its base, one way, in km. Examples: 10–15 km, 150 km.",
+    "cruise_speed_ms": "Speed in cruise, in m/s. Examples: 18 m/s, 22 m/s, 40 m/s.",
+    "design_wind_ms": "Headwind the aircraft must still make progress against, in m/s. 0 means no wind (the "
+                      "default); it must stay below the cruise speed.",
+    "ground_antenna_height_m": "Height of the ground-station antenna above the ground, in m. Default 2 m; it sets "
+                               "the radio line of sight.",
+    "service_ceiling_m": "Highest altitude the aircraft must reach, above sea level, in m. Examples: 500 m, 4000 m.",
+    "max_stall_speed_ms": "Slowest speed the wing may stall at when taking off, in m/s. Lower means a bigger wing. "
+                          "Examples: 13 m/s, 16 m/s, 25 m/s.",
+    "takeoff_altitude_m": "Height of the take-off site above sea level, in m. 0 = at sea level (the default); it "
+                          "must be below the service ceiling.",
+    "isa_temperature_offset_c": "0 = standard day (15 °C at sea level); +20 = a hot day.",
+    "hand_launch_max_mtow_kg": "Heaviest aircraft you can throw by hand. The limit is 9.07 kg (20 lb), which is also "
+                               "the default.",
+    "hand_launch_max_stall_speed_ms": "Only takes effect when it is below the mission's max stall speed: the design "
+                                      "is sized to the lower of the two. Default 8.33 m/s.",
+    "airframe_topology": "auto: fixed-wing with a runway or a hand launch, VTOL quadplane without.",
+    "airframe_layout": "Pod-and-boom tractor: nose propeller, conventional tail. Single-boom V-tail pusher: "
+                       "propeller at the boom end behind a V-tail (fixed-wing or quadplane).",
+    "launch_method": "auto: off a runway if there is one, else VTOL. hand: a hand-launched fixed-wing "
+                     "(Group 1, no runway).",
+    "propulsion_type": "auto: battery-electric, falling back to series-hybrid when electric cannot close.",
+    "group_constraint": "US DoD size class: Group 1 is up to 9.07 kg (20 lb), Group 2 up to 24.95 kg (55 lb), Group 3 "
+                        "up to 599 kg (1,320 lb). auto: set by the design's mass.",
+    "wing_material": "EPP foam: a foam wing and tail on a carbon spar. Only for a hand-launched fixed-wing "
+                     "on a layout with kit parts (pod-and-boom tractor, single-boom V-tail pusher).",
+    "flight_controller": "Cube Orange+: flight controller only, Jetson optional. ARK Jetson PAB: flight controller "
+                         "and Jetson Orin NX 16 GB on one board stack.",
+}

@@ -18,7 +18,7 @@ from src.tools.as_built.limits import as_built_limit_failures
 from src.tools.sizing import mission_solver
 from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.topology import hand_launch_limits
-from src.ui.design_loop import basis_suffix, checked_text
+from src.ui.design_loop import NOT_CHECKED_TEXT, basis_suffix, checked_text
 from src.ui.examples import G1_HAND_LAUNCH
 from tests.agent_fakes import ScriptedLLM
 from tests.matched_design import matched_g1
@@ -54,7 +54,7 @@ def test_the_k71_design_is_labelled_as_resized_on_the_as_built_ledger() -> None:
 def test_a_budget_cut_card_says_only_not_evaluated() -> None:
     cut = {"basis": explorer.KIT_SEARCH_BASIS_NOTE, "kit_closed": False,
            "result": {"reason": explorer.TIME_BUDGET_REASON}}
-    assert basis_suffix(cut) == "" and checked_text(cut) == explorer.TIME_BUDGET_REASON
+    assert basis_suffix(cut) == "" and checked_text(cut) == NOT_CHECKED_TEXT
     option = explorer.ExploreOption("endurance", explorer._change("x"),
                                     Evaluation(False, None, None, None, None, None, explorer.TIME_BUDGET_REASON),
                                     0.1, False, None, False)

@@ -47,7 +47,7 @@ FIELD_LABELS: Final[dict[str, str]] = {
     "max_stall_speed_ms": "Max stall speed at take-off (m/s)",
     "design_wind_ms": "Design headwind (m/s)",
     "takeoff_altitude_m": "Take-off altitude (m)",
-    "isa_temperature_offset_c": "ISA temperature offset (°C)",
+    "isa_temperature_offset_c": "Day temperature vs standard (°C)",
     "runway_available": "Runway available", "launch_method": "Launch",
     "wing_material": "Wing material",
     "hand_launch_max_mtow_kg": "Max take-off mass for a hand launch (kg)",

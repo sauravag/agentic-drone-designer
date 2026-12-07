@@ -35,6 +35,7 @@ REVIEW_PREFIX: Final[str] = "review_"
 CLOSURE_MODE: Final[str] = "closure"
 CLOSING_HEADING: Final[str] = "Options that would close the design"
 NONE_CLOSE_HEADING: Final[str] = "No single change closes the design (checked with sizing + catalog)"
+NOT_CHECKED_TEXT: Final[str] = "not checked (ran out of time)"  # what a time-budget-cut option reads
 CHECKED_NOTE: Final[str] = "checked with sizing + catalog only"
 # Final review M2: the card whose result is the kit-closed evaluation is marked, without "only"
 KIT_CLOSED_MARK: Final[str] = "kit-closed"
@@ -115,10 +116,16 @@ def _tried_row(label: str, old: str, new: str) -> str:
     return f"{label}: tried {'down' if new_num < old_num else 'up'} to {new}"
 
 
-def _tried_text(change: ChangeSet, view: AgentRunView) -> str:
-    """What a non-closing option tried, worded so it does not read as a proposal."""
+def _not_checked_row(label: str, _old: str, new: str) -> str:
+    """'Endurance (h) 5.0: not checked (ran out of time)': no "tried", since the option was never evaluated."""
+    return f"{label} {new}: {NOT_CHECKED_TEXT}"
+
+
+def _tried_text(change: ChangeSet, view: AgentRunView, is_checked: bool = True) -> str:
+    """What a non-closing option tried, worded so it does not read as a proposal (or as not checked at all)."""
     rows = change.describe(view.requirements, view.design_assumptions) if view.requirements else []
-    return "; ".join(_tried_row(*row) for row in rows) or inline(change.label)
+    row_text = _tried_row if is_checked else _not_checked_row
+    return "; ".join(row_text(*row) for row in rows) or inline(change.label)
 
 
 def _outcome_text(result: dict[str, Any]) -> str:
@@ -152,7 +159,7 @@ def checked_text(option: dict[str, Any]) -> str:
     """How the card's result was checked: marked "kit-closed" when it is the kit-closed evaluation (review M2), else
     sizing + catalog only; each with the option's ranking basis."""
     if _unevaluated(option):
-        return TIME_BUDGET_REASON
+        return NOT_CHECKED_TEXT
     if option.get("kit_closed"):
         return f"{KIT_CLOSED_MARK}: {KIT_CHECKED_NOTE}{basis_suffix(option)}"
     return f"{CHECKED_NOTE}{basis_suffix(option)}"
@@ -186,10 +193,16 @@ def _option_cards(options: tuple[dict[str, Any], ...], view: AgentRunView, savin
         _closing_card(index, option, view, saving)
     others = [o for o in options if not o.get("closes")]
     if others:
-        st.caption("Checked, does not close:")
-        st.markdown("\n".join(
-            f"- {_tried_text(ChangeSet.model_validate(o['change']), view)} — {inline(str(o['result']['reason']))}"
-            f"{basis_suffix(o)}" for o in others))
+        st.caption("Other options (checked and not closing, or not checked):")
+        st.markdown("\n".join(_other_line(o, view) for o in others))
+
+
+def _other_line(option: dict[str, Any], view: AgentRunView) -> str:
+    """One bullet of the compact list: what was tried and why it does not close, or that it was never checked."""
+    change = ChangeSet.model_validate(option["change"])
+    if _unevaluated(option):
+        return f"- {_tried_text(change, view, is_checked=False)}"
+    return f"- {_tried_text(change, view)} — {inline(str(option['result']['reason']))}{basis_suffix(option)}"
 
 
 def _explore(view: AgentRunView, db_path: Path) -> None:
