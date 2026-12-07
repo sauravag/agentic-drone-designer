@@ -36,6 +36,7 @@ CLOSURE_MODE: Final[str] = "closure"
 CLOSING_HEADING: Final[str] = "Options that would close the design"
 NONE_CLOSE_HEADING: Final[str] = "No single change closes the design (checked with sizing + catalog)"
 NOT_CHECKED_TEXT: Final[str] = "not checked (ran out of time)"  # what a time-budget-cut option reads
+NONE_EVALUATED_HEADING: Final[str] = "No option was checked"
 CHECKED_NOTE: Final[str] = "checked with sizing + catalog only"
 # Final review M2: the card whose result is the kit-closed evaluation is marked, without "only"
 KIT_CLOSED_MARK: Final[str] = "kit-closed"
@@ -116,16 +117,17 @@ def _tried_row(label: str, old: str, new: str) -> str:
     return f"{label}: tried {'down' if new_num < old_num else 'up'} to {new}"
 
 
-def _not_checked_row(label: str, _old: str, new: str) -> str:
-    """'Endurance (h) 5.0: not checked (ran out of time)': no "tried", since the option was never evaluated."""
-    return f"{label} {new}: {NOT_CHECKED_TEXT}"
-
-
-def _tried_text(change: ChangeSet, view: AgentRunView, is_checked: bool = True) -> str:
-    """What a non-closing option tried, worded so it does not read as a proposal (or as not checked at all)."""
+def _tried_text(change: ChangeSet, view: AgentRunView) -> str:
+    """What a non-closing option tried, worded so it does not read as a proposal."""
     rows = change.describe(view.requirements, view.design_assumptions) if view.requirements else []
-    row_text = _tried_row if is_checked else _not_checked_row
-    return "; ".join(row_text(*row) for row in rows) or inline(change.label)
+    return "; ".join(_tried_row(*row) for row in rows) or inline(change.label)
+
+
+def _not_checked_text(change: ChangeSet, view: AgentRunView) -> str:
+    """'Endurance (h) 5.0, Cruise speed (m/s) 20.0: not checked (ran out of time)': no "tried", the suffix once."""
+    rows = change.describe(view.requirements, view.design_assumptions) if view.requirements else []
+    what = ", ".join(f"{label} {new}" for label, _old, new in rows) or inline(change.label)
+    return f"{what}: {NOT_CHECKED_TEXT}"
 
 
 def _outcome_text(result: dict[str, Any]) -> str:
@@ -201,8 +203,15 @@ def _other_line(option: dict[str, Any], view: AgentRunView) -> str:
     """One bullet of the compact list: what was tried and why it does not close, or that it was never checked."""
     change = ChangeSet.model_validate(option["change"])
     if _unevaluated(option):
-        return f"- {_tried_text(change, view, is_checked=False)}"
+        return f"- {_not_checked_text(change, view)}"
     return f"- {_tried_text(change, view)} — {inline(str(option['result']['reason']))}{basis_suffix(option)}"
+
+
+def _options_heading(options: tuple[dict[str, Any], ...]) -> str:
+    """The cards' heading; the "checked" claim only when at least one option was actually evaluated."""
+    if any(o.get("closes") for o in options):
+        return CLOSING_HEADING
+    return NONE_CLOSE_HEADING if not all(_unevaluated(o) for o in options) else NONE_EVALUATED_HEADING
 
 
 def _explore(view: AgentRunView, db_path: Path) -> None:
@@ -227,7 +236,7 @@ def render_options(view: AgentRunView, db_path: Path) -> None:
     if view.explorer_note:
         st.info(inline(view.explorer_note))
     if view.explorer_mode == CLOSURE_MODE and view.options:
-        st.subheader(CLOSING_HEADING if any(o.get("closes") for o in view.options) else NONE_CLOSE_HEADING)
+        st.subheader(_options_heading(view.options))
         if view.options_explanation:
             st.markdown(defang(view.options_explanation))
         _option_cards(view.options, view, saving=False)

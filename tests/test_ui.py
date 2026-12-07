@@ -1150,3 +1150,65 @@ def test_an_option_the_explorer_never_evaluated_reads_not_checked(tmp_path: Path
     texts = [m.value for m in _show(tmp_path, monkeypatch, view).markdown]
     assert any(NOT_CHECKED_TEXT in t and "tried" not in t for t in texts)
     assert not any(TIME_BUDGET_REASON in t for t in texts)
+
+
+def test_tooltip_numbers_come_from_their_sources() -> None:
+    from src.schemas.requirements import HAND_LAUNCH_DEFAULTS, OperationalRequirements
+    from src.tools.sizing import topology
+    from src.ui import field_help
+    from src.units import LB_TO_KG
+
+    help_ = field_help.FIELD_HELP
+    for name, default in HAND_LAUNCH_DEFAULTS.items():
+        assert f"{default:.2f}" in help_[name]
+    for upper_kg in (topology.GROUP1_UPPER_KG, topology.GROUP2_UPPER_KG, topology.GROUP3_UPPER_KG):
+        assert f"{upper_kg:g} kg" in help_["group_constraint"]
+    assert f"{topology.GROUP1_UPPER_KG / LB_TO_KG:.0f} lb" in help_["group_constraint"]
+    fields = OperationalRequirements.model_fields
+    assert f"Default {fields['ground_antenna_height_m'].default:g} m" in help_["ground_antenna_height_m"]
+    assert f"{fields['design_wind_ms'].default:g} means no wind" in help_["design_wind_ms"]
+    assert f"{fields['takeoff_altitude_m'].default:g} = at sea level" in help_["takeoff_altitude_m"]
+    assert f"{fields['isa_temperature_offset_c'].default:g} = standard day" in help_["isa_temperature_offset_c"]
+
+
+def test_the_combat_radius_help_says_the_aircraft_flies_out_and_back() -> None:
+    from src.ui.field_help import FIELD_HELP
+
+    assert "out and back" in FIELD_HELP["combat_radius_km"]
+
+
+def _cut_view(tmp_path: Path, requirements: Any, change: dict[str, object], two_rows: bool = False) -> Any:
+    from src.agent.explorer import TIME_BUDGET_REASON
+    from src.ui import agent_service
+
+    result = {"closes": False, "mtow_kg": None, "dod_group": None, "reason": TIME_BUDGET_REASON}
+    options = ({"lever": "endurance", "change": change, "result": result, "relative_change": 0.0, "closes": False,
+                "mtow_saved_kg": None, "group_drop": False},)
+    return agent_service.AgentRunView("not_converged", run_id="r1", out_dir=tmp_path, requirements=requirements,
+                                      explorer_mode="closure", options=options)
+
+
+def test_a_cut_option_with_no_describe_rows_still_reads_not_checked(tmp_path: Path,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui.design_loop import NOT_CHECKED_TEXT
+
+    view = _cut_view(tmp_path, REQ_FAILED, _change_json("a label with no rows"))
+    texts = [m.value for m in _show(tmp_path, monkeypatch, view).markdown]
+    assert any("a label with no rows" in t and NOT_CHECKED_TEXT in t for t in texts)
+
+
+def test_when_every_option_was_cut_the_heading_does_not_claim_a_check(tmp_path: Path,
+                                                                       monkeypatch: pytest.MonkeyPatch) -> None:
+    view = _cut_view(tmp_path, REQ_FAILED, _change_json("endurance", endurance_hours=5.0))
+    headings = [s.value for s in _show(tmp_path, monkeypatch, view).subheader]
+    assert not any("checked with sizing + catalog" in h for h in headings)
+
+
+def test_not_checked_appears_once_per_option_not_once_per_row(tmp_path: Path,
+                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui.design_loop import NOT_CHECKED_TEXT
+
+    change = _change_json("two levers", endurance_hours=5.0, cruise_speed_ms=20.0)
+    texts = [m.value for m in _show(tmp_path, monkeypatch, _cut_view(tmp_path, REQ_FAILED, change)).markdown]
+    line = next(t for t in texts if NOT_CHECKED_TEXT in t)
+    assert line.count(NOT_CHECKED_TEXT) == 1 and "Endurance" in line and "Cruise" in line
