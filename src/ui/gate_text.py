@@ -1,0 +1,171 @@
+"""One plain sentence for every critic gate and every failure kind.
+
+Numbers come from structured view fields (`view.cad`, `view.sizing`, the layout's band), never from a gate's `detail`
+text. A missing input never raises: the sentence says the stage was not run, or drops the figure it cannot give.
+The raw detail always stays one click away in the Critic tab / "Technical detail"; an unknown gate shows it, labelled.
+"""
+from typing import Any, Callable, Final, Mapping, Optional
+
+from src.agent.explorer import AERO_CAD_STAGE
+from src.agent.critic import GROUP_UPPER_KG, FailureKind
+from src.schemas.payload_catalog import booked_mass_power
+from src.schemas.state import CADArtifacts, SizingOutput
+from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE
+from src.tools.sizing import layouts
+from src.tools.sizing.reserve import RESERVE_MIN, installed_reserve
+from src.tools.sizing.topology import GROUP3_UPPER_KG, select_airframe
+from src.ui.agent_service import AgentRunView
+
+TECHNICAL_LABEL: Final[str] = "(technical)"
+QUICK_CHECK: Final[str] = "(quick check)"
+NOT_RUN: Final[str] = f"not run {QUICK_CHECK}"
+DEFAULT_KIND: Final[FailureKind] = "other"
+POWERTRAIN_WORDS: Final[dict[str, str]] = {"electric": "battery-electric", "series_hybrid": "series hybrid"}
+AIRFRAME_WORDS: Final[dict[str, str]] = {"fixed_wing": "fixed-wing", "quadplane_vtol": "quadplane"}
+UNDECIDED_POWERTRAIN: Final[str] = "battery-electric or series hybrid"  # propulsion "auto": either was tried
+
+FAILURE_SENTENCES: Final[dict[str, str]] = {
+    "beyond_group3": (f"The design closes only above Group 3 (over {GROUP3_UPPER_KG:g} kg), "
+                      "which ISR-Forge does not design."),
+    "neither_powertrain": "Neither battery-electric nor hybrid closes this mission.",
+    "no_propulsion_match": "No motor and propeller in the catalogue match this aircraft; no sizing change can fix that.",
+    "avionics_wiring": "The avionics cannot be wired or powered as specified (wiring, datalink or power module).",
+    "other": "Sizing did not close.",
+}
+MASS_SPIRAL_TEMPLATE: Final[str] = ("ISR-Forge found no {propulsion} {airframe} that does {E:g} h with {P:g} kg: "
+                                    "its weight kept growing.")
+MASS_SPIRAL_GENERIC: Final[str] = "ISR-Forge found no design that closes this mission: its weight kept growing."
+AERO_CAD_SENTENCE: Final[str] = "The 3D model could not be built or balanced."
+PIPELINE_PASSED: Final[str] = "The design pipeline ran to completion."
+SITL_PASSED: Final[str] = "Simulated flight passed (take-off and roll/pitch steps)."
+SITL_FAILED: Final[str] = "Simulated flight failed: the roll/pitch response is outside the limits."
+SITL_ABORTED: Final[str] = "Simulated flight could not complete."
+SITL_FAILED_STATUS: Final[str] = "converged_sitl_failed"
+LD_BAND: Final[str] = f"±{LD_DEVIATION_TOLERANCE:.0%}"
+
+
+def failure_sentence(kind: str, view: AgentRunView) -> str:
+    """The plain sentence for a failure kind; an unrecognised kind reads as "other"."""
+    if kind != "mass_spiral":
+        return FAILURE_SENTENCES.get(kind, FAILURE_SENTENCES[DEFAULT_KIND])
+    req = view.requirements
+    if req is None:
+        return MASS_SPIRAL_GENERIC
+    payload_kg, _ = booked_mass_power(req.payload_model, req.payload_mass_kg, req.payload_power_w)
+    return MASS_SPIRAL_TEMPLATE.format(
+        propulsion=POWERTRAIN_WORDS.get(req.propulsion_type, UNDECIDED_POWERTRAIN),
+        airframe=AIRFRAME_WORDS.get(select_airframe(req), "aircraft"), E=req.endurance_hours, P=payload_kg)
+
+
+def run_failure_kind(view: AgentRunView) -> FailureKind:
+    """The first pipeline gate's failure kind, else "other"."""
+    for gate in view.gates:
+        if gate.get("name") == "pipeline" and gate.get("failure_kind"):
+            return gate["failure_kind"]
+    return DEFAULT_KIND
+
+
+def sitl_sentence(view: AgentRunView) -> Optional[str]:
+    """The simulated-flight outcome in words; None when there is nothing to say (the check was skipped)."""
+    if view.fcs is not None:
+        return SITL_PASSED if view.fcs.passed else SITL_FAILED
+    return SITL_ABORTED if view.status == SITL_FAILED_STATUS else None
+
+
+def _group(view: AgentRunView) -> Optional[int]:
+    req, sizing = view.requirements, view.sizing
+    if req is not None and req.group_constraint:
+        return req.group_constraint
+    return None if sizing is None else sizing.dod_group
+
+
+def _static_margin(gate: Mapping[str, Any], view: AgentRunView) -> str:
+    cad, sizing = view.cad, view.sizing
+    if cad is None:
+        return f"Stability in pitch: {NOT_RUN}." if gate.get("passed") else "Not stable in pitch."
+    band = layouts.static_margin_band(sizing.airframe_layout) if sizing is not None else None
+    span = "" if band is None else f"{band.minimum}–{band.maximum}"
+    if gate.get("passed"):
+        return f"Stable in pitch (static margin {cad.static_margin:.0%}" + (f", band {span})." if span else ").")
+    return f"Not stable in pitch: static margin {cad.static_margin:.0%} is outside {span or 'its band'}."
+
+
+LD_LOW: Final[dict[str, str]] = {
+    "induced": "The 3D model finds more wing drag than sizing assumed; a longer, slimmer wing may fix it.",
+    "parasite": "The 3D model finds more body drag than sizing assumed; no wing change fixes it.",
+}
+LD_LOW_OTHER: Final[str] = "The 3D model finds more drag than sizing assumed, outside the agreement band."
+
+
+def _lift_to_drag(gate: Mapping[str, Any], view: AgentRunView) -> str:
+    if gate.get("passed"):
+        return f"The 3D aerodynamic model agrees with the sizing's glide ratio (within {LD_BAND})."
+    if gate.get("side") == "low":
+        return LD_LOW.get(gate.get("driver", ""), LD_LOW_OTHER)
+    return f"The 3D model finds less drag than sizing assumed, outside the {LD_BAND} agreement band."
+
+
+def _clashes(cad: CADArtifacts) -> str:
+    strike = "; prop strike" if cad.prop_strike else ""
+    return f"{cad.collision_count} part clash(es) in the 3D model{strike}."
+
+
+def _collisions_and_group(gate: Mapping[str, Any], view: AgentRunView) -> str:
+    group, cad, sizing = _group(view), view.cad, view.sizing
+    limit = None if group is None else GROUP_UPPER_KG[group]
+    where = "its size class" if group is None else f"Group {group}"
+    under = f" (under {limit} kg)" if limit is not None else ""
+    over = f" vs limit {limit} kg" if limit is not None else ""
+    if cad is None:
+        if gate.get("passed"):
+            return f"Sized weight stays in {where}{under}; fit not checked {QUICK_CHECK}."
+        mass = "weight" if sizing is None else f"{sizing.mtow_kg:.2f} kg"
+        return f"Too heavy for {where}: sized {mass}{over}."
+    if gate.get("passed"):
+        return f"Parts fit without clashes, and the built weight stays in {where}{under}."
+    if cad.collision_count:
+        return _clashes(cad)
+    return f"Too heavy for {where}: built {cad.as_built_mass_kg:.2f} kg{over}."
+
+
+def _reserve(gate: Mapping[str, Any], view: AgentRunView) -> str:
+    sizing: Optional[SizingOutput] = view.sizing
+    store = "fuel" if sizing is not None and sizing.propulsion_type == "series_hybrid" else "battery"
+    left = ""
+    if sizing is not None and view.bom is not None:
+        left = f"{installed_reserve(sizing, view.bom):.0%}"
+    if gate.get("passed"):
+        return f"{left + ' of the' if left else 'The'} {store} left at landing (minimum {RESERVE_MIN:.0%})."
+    return f"Not enough {store} left at landing{': ' + left if left else ''}, needs {RESERVE_MIN:.0%}."
+
+
+def _as_built_agreement(gate: Mapping[str, Any], view: AgentRunView) -> str:
+    if gate.get("gated") is False or gate.get("status") == "not gated":
+        return "Kit weight check: not applicable (no laser-cut kit)."
+    if not gate.get("passed"):
+        return "The laser-cut kit's built weight disagrees with the sizing beyond tolerance."
+    if gate.get("warned"):
+        return "The kit's built weight differs from the sizing; shown as a warning, not a failure."
+    return "The laser-cut kit's built weight matches the sizing."
+
+
+def _pipeline(gate: Mapping[str, Any], view: AgentRunView) -> str:
+    if gate.get("passed"):
+        return PIPELINE_PASSED
+    if str(gate.get("detail", "")).startswith(f"{AERO_CAD_STAGE} failed"):
+        return AERO_CAD_SENTENCE
+    return failure_sentence(gate.get("failure_kind") or DEFAULT_KIND, view)
+
+
+GATE_WRITERS: Final[dict[str, Callable[[Mapping[str, Any], AgentRunView], str]]] = {
+    "static_margin": _static_margin, "lift_to_drag": _lift_to_drag, "collisions_and_group": _collisions_and_group,
+    "reserve": _reserve, "as_built_agreement": _as_built_agreement, "pipeline": _pipeline,
+}
+
+
+def gate_sentence(gate: Mapping[str, Any], view: AgentRunView) -> str:
+    """One plain sentence for a gate dict; an unknown gate shows its raw detail, labelled technical."""
+    writer = GATE_WRITERS.get(str(gate.get("name", "")))
+    if writer is None:
+        return f"{gate.get('detail', '')} {TECHNICAL_LABEL}".strip()
+    return writer(gate, view)
