@@ -42,6 +42,8 @@ STEP_DECIMALS: Final[int] = 6
 
 GateStatus = Literal["pass", "fail", "not gated"]
 NOT_GATED: Final[GateStatus] = "not gated"
+FailureKind = Literal["mass_spiral", "beyond_group3", "neither_powertrain", "no_propulsion_match", "avionics_wiring",
+                      "other"]
 GateName = Literal["static_margin", "lift_to_drag", "collisions_and_group", "reserve", "as_built_agreement",
                    "pipeline"]
 
@@ -58,6 +60,10 @@ class GateResult:
     # False for a gate that does not apply (the as-built agreement of a design without a kit, review M3): it never
     # blocks (`passed` stays True) and its status reads "not gated"
     gated: bool = True
+    # a failed "pipeline" gate: the kind of failure, taken from the exception type (empty for every other gate)
+    failure_kind: FailureKind | Literal[""] = ""
+    # a passing gate that carries a non-blocking warning (a cycle-resolved kit's sized-vs-built gap)
+    warned: bool = False
 
 
 @dataclass(frozen=True)
@@ -96,7 +102,8 @@ def agreement_gate(sizing: SizingOutput, cad: CADArtifacts, req: Optional[Operat
     heavier as-built mass breaks a mission limit (K-70); any other cycle-resolved gap passes as a flagged WARNING
     (K-64), and a design without a delivered kit is not gated."""
     agreement = as_built_agreement(sizing, cad, req, bom)
-    return GateResult("as_built_agreement", not agreement.blocks, agreement.detail, gated=agreement.gated)
+    return GateResult("as_built_agreement", not agreement.blocks, agreement.detail, gated=agreement.gated,
+                      warned=agreement.warning is not None)
 
 
 def _prop_strike_note(cad: CADArtifacts) -> str:
@@ -153,11 +160,11 @@ def evaluate_sizing_gates(req: OperationalRequirements, sizing: SizingOutput, bo
 PROPULSION_STAGE: Final[str] = "propulsion_match"  # the stage_error name of a PropulsionMatchError
 
 
-def pipeline_gate(stage: str, message: str) -> GateResult:
+def pipeline_gate(stage: str, message: str, failure_kind: FailureKind | Literal[""] = "") -> GateResult:
     if stage == PROPULSION_STAGE:
         return GateResult("pipeline", False, f"propulsion match failed: {message}; no sizing knob can fix a "
-                          "catalogue with no matching hardware", driver="propulsion")
-    return GateResult("pipeline", False, f"{stage} failed: {message}")
+                          "catalogue with no matching hardware", driver="propulsion", failure_kind=failure_kind)
+    return GateResult("pipeline", False, f"{stage} failed: {message}", failure_kind=failure_kind)
 
 
 def static_margin_basis(layout: str) -> tuple[StaticMarginBand, str]:

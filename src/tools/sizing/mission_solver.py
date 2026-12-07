@@ -39,10 +39,10 @@ from src.tools.electrical.supply_rails import rail_summary, supply_of
 from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_runs, estimated_wiring_kg, wiring_geometry
 from src.tools.database.packs import PackLimitError, class_cells, lightest_pack
 from src.tools.gear import GearGeometry
-from src.tools.propulsion.match_types import MatchContext, PropulsionMatchError
+from src.tools.propulsion.match_types import MatchContext, NeitherPowertrainMatchError, PropulsionMatchError
 from src.tools.sizing.built_mass import BuiltMass
 from src.tools.sizing.epp_mass import EppFoam, SparTubeError, airfoil_thickness_ratio
-from src.tools.sizing.errors import SizingDivergenceError  # re-exported: callers import it from here
+from src.tools.sizing.errors import BeyondGroup3Error, NeitherPowertrainError, SizingDivergenceError  # re-exported: callers import it from here
 from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME, TRACTOR_PROPELLER, BoomSet, layout_spec
 from src.tools.sizing.mass_model import (
     Geometry,
@@ -79,7 +79,7 @@ from src.tools.sizing.mission_profile import (
 from src.tools.sizing.propulsion_loop import MatchedSizing, flight_points, match_context, matched_hardware, \
     size_with_matching
 from src.tools.sizing.topology import (ELECTRIC_MAX_ENDURANCE_H, ELECTRIC_MAX_MTOW_KG, Airframe, HandLaunchLimits,
-                                       LaunchMethod, Propulsion, classify_group, effective_max_stall_speed_ms,
+                                       GroupClassificationError, LaunchMethod, Propulsion, classify_group, effective_max_stall_speed_ms,
                                        hand_launch_limits, resolved_launch_method, select_airframe, select_propulsion,
                                        surface_laminar_fraction, tripped_electric_limit)
 from src.units import G0, KWH_TO_J
@@ -595,7 +595,9 @@ def _built_fields(built: Optional[BuiltMass]) -> dict[str, object]:
 def _group(mtow_kg: float) -> Literal[1, 2, 3]:
     try:
         return classify_group(mtow_kg)
-    except ValueError as exc:
+    except GroupClassificationError as exc:
+        raise BeyondGroup3Error(str(exc)) from exc
+    except ValueError as exc:  # a non-physical mass
         raise SizingDivergenceError(str(exc)) from exc
 
 
@@ -688,9 +690,9 @@ def _neither_closes(electric: Optional[SizingDivergenceError],
     """The auto-propulsion failure. When the hybrid fallback failed on propulsion matching it stays a
     PropulsionMatchError (so the critic can point at the propulsion stage), carrying both powertrains' reasons."""
     if not isinstance(hybrid, PropulsionMatchError):
-        return SizingDivergenceError(f"Neither powertrain closes the mission: {hybrid}")
+        return NeitherPowertrainError(f"Neither powertrain closes the mission: {hybrid}")
     reasons: str = f"electric: {electric}; series hybrid: {hybrid}" if electric is not None else str(hybrid)
-    return PropulsionMatchError(f"Neither powertrain closes the mission: {reasons}")
+    return NeitherPowertrainMatchError(f"Neither powertrain closes the mission: {reasons}")
 
 
 def component_needs(sizing: SizingOutput, req: OperationalRequirements) -> ComponentNeeds:

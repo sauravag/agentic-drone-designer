@@ -28,7 +28,13 @@ from src.tools.cost.snapshot import price_run
 from src.tools.as_built.closure import ClosedDesign, size_as_built
 from src.tools.database.matcher import ComponentNotFoundError, select_bom
 from src.tools.database.seed_data import DEFAULT_DB_PATH
+from src.tools.electrical.ampacity import WiringError
+from src.tools.electrical.avionics_set import PowerModuleError
+from src.tools.electrical.links import LinkError
+from src.tools.electrical.placement import IncompleteAvionicsError
 from src.tools.propulsion.match_types import PropulsionMatchError
+from src.tools.sizing.errors import BeyondGroup3Error, NeitherPowertrainError, SizingDivergenceError
+from src.tools.sizing.topology import GroupClassificationError
 from src.tools.sizing.mission_solver import component_needs
 from src.viewer.build import viewer_warning
 
@@ -112,6 +118,26 @@ def _sizing_stage(exc: Exception) -> str:
     return "cots" if isinstance(exc, ComponentNotFoundError) else "sizing"
 
 
+AVIONICS_ERRORS: Final[tuple[type[Exception], ...]] = (WiringError, LinkError, PowerModuleError,
+                                                       IncompleteAvionicsError)
+
+
+def failure_kind_of(exc: Exception) -> critic.FailureKind:
+    """The kind of a failed stage, from the exception's type (never its message). Order matters: the
+    neither-powertrain match error is also a propulsion match error."""
+    if isinstance(exc, NeitherPowertrainError):
+        return "neither_powertrain"
+    if isinstance(exc, (BeyondGroup3Error, GroupClassificationError)):
+        return "beyond_group3"
+    if isinstance(exc, PropulsionMatchError):
+        return "no_propulsion_match"
+    if isinstance(exc, AVIONICS_ERRORS):
+        return "avionics_wiring"
+    if isinstance(exc, SizingDivergenceError):
+        return "mass_spiral"
+    return "other"
+
+
 def run_sizing(state: DesignState, ctx: AgentContext) -> Update:
     (req,) = _require(state, "requirements")
     overrides: dict[str, float] = state.get("sizing_overrides") or {}
@@ -122,8 +148,8 @@ def run_sizing(state: DesignState, ctx: AgentContext) -> Update:
         closed = size_as_built(req, overrides, _assumptions(state), state.get("fabrication") or DEFAULT_FABRICATION,
                                ctx.db_path)
     except pipeline.DESIGN_ERRORS as exc:
-        return cleared | {"sizing_results": None, "stage_error": {"stage": _sizing_stage(exc), "message": str(exc)},
-                          "closure_notes": []}
+        failure = {"stage": _sizing_stage(exc), "message": str(exc), "failure_kind": failure_kind_of(exc)}
+        return cleared | {"sizing_results": None, "stage_error": failure, "closure_notes": []}
     _write(state, "sizing.json", closed.sizing)
     return cleared | {"sizing_results": closed.sizing, "closure_notes": list(closed.warning_notes)}
 
@@ -134,7 +160,7 @@ def match_cots(state: DesignState, ctx: AgentContext) -> Update:
     try:
         bom = select_bom(ctx.db_path, component_needs(sizing, req), _assumptions(state))
     except pipeline.DESIGN_ERRORS as exc:
-        return {"stage_error": {"stage": "cots", "message": str(exc)}}
+        return {"stage_error": {"stage": "cots", "message": str(exc), "failure_kind": failure_kind_of(exc)}}
     _write(state, "bom.json", bom)
     return {"selected_bom": bom}
 
@@ -164,7 +190,7 @@ def build_aero_cad(state: DesignState, ctx: AgentContext) -> Update:
                                                      state.get("fabrication") or DEFAULT_FABRICATION,
                                                      _cad_resize(state, ctx))
     except pipeline.DESIGN_ERRORS as exc:
-        return {"stage_error": {"stage": "aero_cad", "message": str(exc)}}
+        return {"stage_error": {"stage": "aero_cad", "message": str(exc), "failure_kind": failure_kind_of(exc)}}
     update: Update = {"aero_stability": aero, "cad_artifacts": cad, "closure_notes": list(closed.warning_notes)}
     if cad is not None and cad.cad_reruns:
         _write(state, "sizing.json", closed.sizing)
@@ -190,7 +216,8 @@ def generate_and_verify_fcs(state: DesignState, ctx: AgentContext) -> Update:
 def _gates(state: DesignState) -> list[critic.GateResult]:
     stage_error = state.get("stage_error")
     if stage_error:
-        return [critic.pipeline_gate(stage_error["stage"], stage_error["message"])]
+        return [critic.pipeline_gate(stage_error["stage"], stage_error["message"],
+                                     stage_error.get("failure_kind", ""))]
     req, sizing, bom = _require(state, "requirements", "sizing_results", "selected_bom")
     aero, cad = state.get("aero_stability"), state.get("cad_artifacts")
     if aero is None or cad is None:

@@ -334,7 +334,7 @@ class DesignState(TypedDict):
     fabrication: FabricationSettings  # laser-cut kit settings for this run (never sent to or changed by the LLM)
     gate_results: list[dict]  # latest critic gates: {name, passed, detail, status, gated} (+ side, driver)
     critic_log: list[dict]  # one entry per critic pass
-    stage_error: Optional[dict[str, str]]  # {stage, message} of a tool node that failed this iteration
+    stage_error: Optional[dict[str, str]]  # {stage, message, failure_kind} of a tool node that failed this iteration
     converged: bool  # every critic gate passed
     critic_exhausted: bool  # iteration cap reached, or no knob could move
     fatal_error: Optional[str]  # the run cannot continue (e.g. the LLM parser is unavailable)
