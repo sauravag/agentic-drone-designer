@@ -3,11 +3,13 @@ design history. Rendering only; every number shown comes from the explorer / sol
 
 Session keys: `runs` (list of AgentRunView, newest last), `last_run` (the view in the results area),
 `pending_change` (tuple[ChangeSet, source] | None), `explored_options` (run_id -> improvement options as JSON).
+RUNS_KEY and PENDING_KEY are defined in review_widgets (edit_panel needs them; defining them here would be an import
+cycle) and re-exported here.
 """
 
 import logging
-from pathlib import Path
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Final, Literal, Optional
 
 import streamlit as st
@@ -311,7 +313,6 @@ def _rerun(view: AgentRunView, change: ChangeSet, source: Source, outputs_root: 
     depth = run_depth.run_depth_of(view)
     do_aero, do_sitl = run_depth.depth_flags(depth) if depth is not None else run_depth.current_stages()
     tracker = progress.StepTracker(progress.plan_steps(False, do_aero, do_sitl))
-    start_run()
     with st.status("Re-running with the change…", expanded=True) as status:
         write = progress.status_progress(status, tracker, run_depth.technical_log_on())
         try:
@@ -330,6 +331,7 @@ def _rerun(view: AgentRunView, change: ChangeSet, source: Source, outputs_root: 
             return
         label = progress.finish_label(new_view, st.session_state.get(RUNS_KEY, []), tracker)
         status.update(label=label, state="complete", expanded=False)
+    start_run()  # accepted and finished: the old finish line is replaced (a refused edit keeps it)
     record_run(new_view, (label, "complete"))
     # The results header, cards and this panel were already drawn for the parent run in this script pass;
     # start a fresh pass so the page shows the new run (and the panel closes, pending_change is now None).

@@ -10,10 +10,18 @@ from pydantic import BaseModel
 
 from src.schemas.changes import FIELD_LABELS, AssumptionChanges, KnobChanges, RequirementChanges
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec
+from src.schemas.requirements import LAYOUT_LABELS, WING_MATERIAL_LABELS
+from src.ui.presenters import FLIGHT_CONTROLLER_NAMES
 
 REVIEW_PREFIX: Final[str] = "review_"
+# Session keys design_loop documents and re-exports. They live here, not in design_loop, because edit_panel needs
+# them and design_loop imports edit_panel (a definition in design_loop would be an import cycle).
 PENDING_KEY: Final[str] = "pending_change"  # (ChangeSet, source) the review / edit panel shows, or None
 RUNS_KEY: Final[str] = "runs"  # the session's AgentRunViews, newest last
+CHOICE_LABELS: Final[dict[str, Any]] = {
+    "airframe_layout": LAYOUT_LABELS, "wing_material": WING_MATERIAL_LABELS,
+    "flight_controller": FLIGHT_CONTROLLER_NAMES,
+}
 SECTIONS: Final[dict[str, type[BaseModel]]] = {
     "requirements": RequirementChanges, "assumptions": AssumptionChanges, "knobs": KnobChanges,
 }
@@ -55,6 +63,13 @@ def fill_review_payload() -> None:
             st.session_state[review_key("requirements", field)] = value
 
 
+def choice_label(field: str, value: Any) -> str:
+    """A selectbox option as plain words (the form's own labels), falling back to the value."""
+    if field == "group_constraint":
+        return f"Group {value}"
+    return str(CHOICE_LABELS.get(field, {}).get(value, value))
+
+
 def edit_widget(section: str, field: str, value: Any) -> None:
     """The box for one field, chosen by the kind of `value` and the field's allowed values."""
     key, label = review_key(section, field), FIELD_LABELS[field]
@@ -64,6 +79,6 @@ def edit_widget(section: str, field: str, value: Any) -> None:
     elif field == "payload_model":
         st.selectbox(label, choices, key=key, format_func=payload_label, on_change=fill_review_payload)
     elif choices is not None:
-        st.selectbox(label, choices, key=key)
+        st.selectbox(label, choices, key=key, format_func=lambda v: choice_label(field, v))
     else:
         st.number_input(label, key=key, format="%g")

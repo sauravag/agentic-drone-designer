@@ -1334,6 +1334,11 @@ def test_edit_and_rerun_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     at.button(key="edit_rerun").click()
     at.run()
     assert any(s.value == "Edit run #1 and re-run" for s in at.subheader)
+    at.number_input(key="review_requirements_endurance_hours").set_value(1.5)
+    at.run()
+    assert any(m.value.startswith("Endurance (h): **2** →") for m in at.markdown)
+    at.number_input(key="review_requirements_endurance_hours").set_value(2.0)
+    at.run()
     assert any("at its depth (Quick)" in c.value and "with its kit settings" in c.value for c in at.caption)
     at.number_input(key="review_requirements_endurance_hours").set_value(1.5)
     at.run()
@@ -1403,3 +1408,34 @@ def test_the_finish_line_is_plain_and_clears_on_open_and_on_a_new_run(tmp_path: 
     at.button(key=f"open_run_{first}").click()
     at.run()
     assert not any(m.value.startswith("✓ Run") for m in at.markdown)
+
+
+def test_the_caption_says_edited_after_a_kit_only_edit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.number_input(key="fab_bed_width_m").set_value(777.0)
+    at.run()
+    assert any(c.value == "Edited since run #1" for c in at.caption)
+
+
+def test_a_refused_edit_keeps_the_finish_line_and_a_new_run_replaces_it(tmp_path: Path,
+                                                                        monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.button(key="edit_rerun").click()
+    at.run()
+    at.button(key="rerun").click()
+    at.run()  # refused: nothing changed
+    assert at.session_state["finished_status"].label.startswith("Run #1: ")
+    at.number_input(key="review_requirements_endurance_hours").set_value(1.5)
+    at.run()
+    at.button(key="rerun").click()
+    at.run()
+    assert at.session_state["finished_status"].label.startswith("Run #2: ")
+    assert not any(m.value.startswith("✓ Run #1") for m in at.markdown)
+
+
+def test_edit_panel_choices_read_as_words(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.button(key="edit_rerun").click()
+    at.run()
+    options = at.selectbox(key="review_requirements_airframe_layout").options
+    assert "pod_boom_tractor" not in options

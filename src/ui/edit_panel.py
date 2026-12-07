@@ -24,6 +24,7 @@ SECTION: Final[str] = "requirements"
 EDITABLE_FIELDS: Final[tuple[str, ...]] = tuple(RequirementChanges.model_fields)
 NO_EDIT_LABEL: Final[str] = "No edits"
 AUTO_SIZE_NOTE: Final[str] = " Size class is auto; change it in the form."
+FIXED_SIZE_NOTE: Final[str] = " Size class auto can be set only in the form."
 GRID_COLUMNS: Final[int] = 3
 ROW_COLUMNS: Final[int] = 2
 ALL_INPUTS: Final[str] = "All inputs"
@@ -43,7 +44,8 @@ def edit_values(view: AgentRunView) -> dict[str, Any]:
 
 
 def _is_edited(name: str, run_value: Any, new: Any) -> bool:
-    """A cleared box is unedited; a hand limit within the form's tolerance of the run's counts as unchanged."""
+    """A hand limit within the form's tolerance of the run's counts as unchanged. A None value is treated as unedited
+    (defensive: the boxes are never empty today, but a silent drop would be wrong for a box that could be)."""
     if new is None:
         return False
     if name in HAND_LAUNCH_DEFAULTS:
@@ -83,7 +85,8 @@ def open_edit(view: AgentRunView) -> None:
 
 
 def _old_text(view: AgentRunView, name: str, value: Any) -> str:
-    """The run's value of `name` as ChangeSet.describe words it."""
+    """The run's value of `name` as ChangeSet.describe words it. `value` is the edited one: describe lists a field
+    only when it differs from the run's."""
     single = ChangeSet(label=NO_EDIT_LABEL, requirements=RequirementChanges(**{name: value}),
                        assumptions=AssumptionChanges(), knobs=KnobChanges())
     rows = single.describe(view.requirements, view.design_assumptions) if view.requirements else []
@@ -94,7 +97,8 @@ def _caption(view: AgentRunView, number: Optional[int]) -> str:
     depth = run_depth_of(view)
     at_depth = "" if depth is None else f", at its depth ({RESULT_DEPTH_LABELS[depth]})"
     based_on = f"#{number}" if number is not None else f"`{view.run_id}`"
-    note = AUTO_SIZE_NOTE if view.requirements is not None and view.requirements.group_constraint is None else ""
+    is_auto = view.requirements is not None and view.requirements.group_constraint is None
+    note = AUTO_SIZE_NOTE if is_auto else FIXED_SIZE_NOTE
     return f"Applies to a new run based on {based_on}{at_depth} and with its kit settings.{note}"
 
 
@@ -109,7 +113,7 @@ def render_edit_rows(view: AgentRunView) -> None:
     edited = _edited_fields(view, panel_values(view))
     for name in edited:
         old_col, new_col = st.columns(ROW_COLUMNS)
-        old_col.markdown(f"{FIELD_LABELS[name]}: **{_old_text(view, name, run_values[name])}** →")
+        old_col.markdown(f"{FIELD_LABELS[name]}: **{_old_text(view, name, edited[name])}** →")
         with new_col:
             edit_widget(SECTION, name, run_values[name])
     with st.expander(ALL_INPUTS):
