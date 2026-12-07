@@ -21,7 +21,7 @@ from src.schemas.changes import (FIELD_LABELS, LABEL_MAX_LEN, AssumptionChanges,
                                  RequirementChanges)
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec
-from src.ui import agent_service, fabrication_panel
+from src.ui import agent_service, fabrication_panel, progress
 from src.ui.agent_service import AgentRunView, NoChangeError
 from src.ui.change_format import change_text
 
@@ -314,11 +314,14 @@ def _rerun(view: AgentRunView, change: ChangeSet, source: Source, outputs_root: 
     if fabrication is None:
         return
     do_aero: bool = st.session_state["with_aero_cad"]
+    do_sitl: bool = do_aero and st.session_state["with_sitl"]
+    tracker = progress.StepTracker(progress.plan_steps(False, do_aero, do_sitl))
     with st.status("Re-running with the change…", expanded=True) as status:
+        write = progress.status_progress(status, tracker, st.session_state.get("show_log", False))
         try:
             new_view = agent_service.rerun(view, _edited_change(change), source, outputs_root, db_path,
-                                           with_aero_cad=do_aero, with_sitl=do_aero and st.session_state["with_sitl"],
-                                           progress=status.write, fabrication=fabrication)
+                                           with_aero_cad=do_aero, with_sitl=do_sitl, progress=write,
+                                           fabrication=fabrication)
         except (NoChangeError, ValueError, pipeline.PipelineError, LLMConfigError) as exc:
             # ValueError also covers pydantic's out-of-bounds ValidationError
             status.update(label="Re-run not started", state="error")
@@ -329,7 +332,8 @@ def _rerun(view: AgentRunView, change: ChangeSet, source: Source, outputs_root: 
             status.update(label="Re-run failed", state="error")
             st.error(RERUN_FAILURE)
             return
-        status.update(label=f"Run {new_view.run_id} finished", state="complete", expanded=False)
+        status.update(label=progress.finish_label(new_view, st.session_state.get(RUNS_KEY, []), tracker),
+                      state="complete", expanded=False)
     record_run(new_view)
     # The results header, cards and this panel were already drawn for the parent run in this script pass;
     # start a fresh pass so the page shows the new run (and the panel closes, pending_change is now None).

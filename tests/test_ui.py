@@ -1053,6 +1053,37 @@ def test_a_failed_gates_detail_missing_from_the_validation_errors_still_shows(tm
     assert detail.index("NON-CONVERGENCE") < detail.index("sizing failed: spiral")
 
 
+def test_a_run_shows_step_labels_and_ends_with_the_run_number_verdict_and_time(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
+    from src.ui import agent_service
+
+    view = replace(_two_closing_options_view(tmp_path), status="converged", non_convergence=None, gates=())
+
+    def fake_run(*args: Any, progress: Any, **kwargs: Any) -> Any:
+        progress("run_sizing (iteration 0, overrides none)")
+        return view
+
+    at = _llm_app(tmp_path, monkeypatch)
+    monkeypatch.setattr(agent_service, "run", fake_run)
+    at.button(key="submit_prompt").click()
+    at.run()
+    assert not at.exception
+    label = at.status[0].label
+    assert label.startswith("Run #1: ") and label.rsplit(" · ", 1)[1].count(":") == 1
+
+
+def test_a_flight_failed_runs_gate_detail_shows_even_when_it_is_a_validation_error(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
+    view = replace(_two_closing_options_view(tmp_path), status="converged_sitl_failed", non_convergence=None,
+                   gates=(MASS_SPIRAL_GATE,), validation_errors=("sizing failed: spiral",))
+    at = _show(tmp_path, monkeypatch, view)
+    assert any("sizing failed: spiral" in m.value for m in at.markdown)
+
+
 def test_an_unknown_gates_detail_is_defanged_in_the_bullets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                             run: pipeline.DesignRun) -> None:
     from dataclasses import replace

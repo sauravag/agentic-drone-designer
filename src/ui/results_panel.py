@@ -148,10 +148,12 @@ def _closest_fixes(verdict: results_summary.Verdict, view: AgentRunView) -> None
 
 def _technical_detail(view: AgentRunView) -> None:
     """The raw failure text (critic note, failed gates' details), kept out of the headline."""
-    # the note carries every validation_errors entry; a failed gate's detail that is not one of them is listed too
+    # the note carries every validation_errors entry, so they are filtered only when the note is shown; a failed
+    # gate's detail that is not one of them (or any, with no note: a converged run whose flight test failed) is listed
     lines: list[str] = [inline(view.non_convergence)] if view.non_convergence else []
+    covered: tuple[str, ...] = view.validation_errors if view.non_convergence else ()
     lines += [inline(str(g["detail"])) for g in view.gates
-              if g.get("status") == "fail" and g.get("detail") and g["detail"] not in view.validation_errors]
+              if g.get("status") == "fail" and g.get("detail") and g["detail"] not in covered]
     if lines:
         with st.expander(TECHNICAL_DETAIL):
             st.markdown("\n".join(f"- {line}" for line in lines))

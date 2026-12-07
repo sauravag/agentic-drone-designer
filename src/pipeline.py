@@ -77,6 +77,12 @@ _OPENVSP_LOCK: Final = threading.Lock()
 _SEED_LOCK: Final = threading.Lock()
 
 Progress = Callable[[str], None]
+# Progress lines the UI maps onto its step list (src/ui/progress.py); the text is matched, so change it only here.
+OPENVSP_WAIT_MESSAGE: Final[str] = "Waiting for another design run to release OpenVSP"
+AERO_CAD_MESSAGE: Final[str] = "Building the OpenVSP OML, running VSPAERO and packing the CAD (this can take a few minutes)"
+CAD_RESIZE_MESSAGE: Final[str] = ("The kit or pod at the balanced wing station differs from the sizing's: "
+                                  "re-sizing on the CAD ledger")
+SITL_MESSAGE: Final[str] = "Generating ArduPilot parameters and flying the SITL take-off and doublet test"
 RunT = TypeVar("RunT")
 # Re-sizes on a CAD ledger and pod (`closure.size_from_cad` with the run's inputs bound)
 Resize = Callable[[Mapping[str, float], tuple[float, float]], ClosedDesign]
@@ -253,10 +259,10 @@ def run_aero_cad(sizing: SizingOutput, bom: SelectedBOM, req: OperationalRequire
     from src.tools.aero_cad.build import build_aero_cad  # imports OpenVSP
 
     if not _OPENVSP_LOCK.acquire(blocking=False):
-        progress("Waiting for another design run to release OpenVSP")
+        progress(OPENVSP_WAIT_MESSAGE)
         _OPENVSP_LOCK.acquire()
     try:
-        progress("Building the OpenVSP OML, running VSPAERO and packing the CAD (this can take a few minutes)")
+        progress(AERO_CAD_MESSAGE)
         return build_aero_cad(sizing, bom, req.service_ceiling_m, out_dir, settings, req.isa_temperature_offset_c)
     finally:
         _OPENVSP_LOCK.release()
@@ -337,7 +343,7 @@ def _rerun(req: OperationalRequirements, first: AeroCad, out_dir: Path, progress
     (K-60, K-63): (the first, its flag), the run folder holding the first CAD's files again. Any other error,
     interrupts included, restores those files and is raised as is."""
     ledger, pod = _cad_seed(first[2])
-    progress("The kit or pod at the balanced wing station differs from the sizing's: re-sizing on the CAD ledger")
+    progress(CAD_RESIZE_MESSAGE)
     snapshot = False
     try:
         resized = resize(ledger, pod)
@@ -392,7 +398,7 @@ def run_sitl(req: OperationalRequirements, sizing: SizingOutput, bom: SelectedBO
     """Fly SITL with the run's `assumptions` (the ones sizing used)."""
     from src.tools.flight_control.sitl_validator import generate_and_verify_fcs  # pymavlink + JSBSim
 
-    progress("Generating ArduPilot parameters and flying the SITL take-off and doublet test")
+    progress(SITL_MESSAGE)
     return generate_and_verify_fcs(req, sizing, bom, aero, cad, out_dir, assumptions)
 
 

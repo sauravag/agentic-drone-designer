@@ -31,7 +31,7 @@ from src.tools.database.seed_data import DEFAULT_DB_PATH  # noqa: E402
 from src.schemas.assumptions import DesignAssumptions  # noqa: E402
 from src.schemas.fabrication import FabricationSettings  # noqa: E402
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec  # noqa: E402
-from src.ui import agent_service, design_loop, presenters, results_panel  # noqa: E402
+from src.ui import agent_service, design_loop, presenters, progress, results_panel  # noqa: E402
 from src.ui.agent_service import AgentRunView  # noqa: E402
 from src.ui.assumptions_panel import current_assumptions, render_assumptions_panel  # noqa: E402
 from src.ui.examples import EXAMPLE_MISSIONS  # noqa: E402
@@ -237,8 +237,10 @@ def _execute(assumptions: DesignAssumptions, fabrication: FabricationSettings, p
     with st.status("Designing…", expanded=True) as status:
         try:
             do_aero: bool = st.session_state["with_aero_cad"]
-            view = agent_service.run(OUTPUTS_ROOT, DB_PATH, with_aero_cad=do_aero,
-                                     with_sitl=do_aero and st.session_state["with_sitl"], progress=status.write,
+            do_sitl: bool = do_aero and st.session_state["with_sitl"]
+            tracker = progress.StepTracker(progress.plan_steps(bool(prompt), do_aero, do_sitl))
+            write = progress.status_progress(status, tracker, st.session_state.get("show_log", False))
+            view = agent_service.run(OUTPUTS_ROOT, DB_PATH, with_aero_cad=do_aero, with_sitl=do_sitl, progress=write,
                                      prompt=prompt, requirements=requirements,
                                      design_assumptions=assumptions, fabrication=fabrication)
         except (pipeline.PipelineError, LLMConfigError) as exc:
@@ -250,7 +252,9 @@ def _execute(assumptions: DesignAssumptions, fabrication: FabricationSettings, p
             _fail(status, "Design failed", results_panel.GENERIC_FAILURE)
             return
         failed: bool = view.status == agent_service.STATUS_ERROR
-        status.update(label=_status_label(view), state="error" if failed else "complete", expanded=False)
+        label = _status_label(view) if view.run_id is None else progress.finish_label(
+            view, st.session_state.get(design_loop.RUNS_KEY, []), tracker)
+        status.update(label=label, state="error" if failed else "complete", expanded=False)
     design_loop.record_run(view)
 
 

@@ -41,6 +41,10 @@ from src.viewer.build import viewer_warning
 logger = logging.getLogger(__name__)
 
 MAX_ITERATIONS: Final[int] = 8  # SRS hard cap on critic loops
+# Progress lines the UI maps onto its step list (src/ui/progress.py); the text is matched, so change it only here.
+EXPLORING_MESSAGE: Final[str] = "compile_report: exploring options that close the design"
+REPORT_MESSAGE: Final[str] = "compile_report: writing design_report.md"
+PDF_MESSAGE: Final[str] = "compile_report: writing design_report.pdf"
 CAD_FAILED_REASON: Final[str] = "aero/CAD stage failed"  # the airframe cost line when the final CAD stage failed
 Update = dict[str, Any]
 
@@ -245,9 +249,10 @@ def _llm_choices(state: DesignState, failed: list[critic.GateResult], ctx: Agent
 
 
 def design_critic(state: DesignState, ctx: AgentContext) -> Update:
+    iteration: int = state.get("iteration_count", 0)
+    _tool(ctx, f"design_critic: checking iteration {iteration}")  # first, so the UI sees the step start
     gates = _gates(state)
     failed = [g for g in gates if not g.passed]
-    iteration: int = state.get("iteration_count", 0)
     entry: dict[str, Any] = {"iteration": iteration, "gates": critic.gates_as_dicts(gates),
                              "failed": [g.name for g in failed], "changes": [], "summary": ""}
     update: Update = {"gate_results": critic.gates_as_dicts(gates), "validation_errors": [g.detail for g in failed]}
@@ -258,7 +263,7 @@ def design_critic(state: DesignState, ctx: AgentContext) -> Update:
         entry["summary"] = f"iteration cap ({ctx.max_iterations}) reached"
     else:
         update |= _adjust(state, gates, failed, entry, ctx)
-    _tool(ctx, f"design_critic: iteration {iteration}, failed gates {entry['failed'] or 'none'}")
+    logger.info("design_critic: iteration %s, failed gates %s", iteration, entry["failed"] or "none")
     log: list[dict[str, Any]] = [*state.get("critic_log", []), entry]
     _write(state, "critic_log.json", log)
     return update | {"critic_log": log}
@@ -403,13 +408,13 @@ def compile_report(state: DesignState, ctx: AgentContext) -> Update:
         mode, note = "airframe", unchanged_closes_note(state)  # no closure option would be a real fix
         inputs = replace(inputs, explorer_note=note)
     if mode == "closure":
-        _tool(ctx, "compile_report: exploring options that close the design")
+        _tool(ctx, EXPLORING_MESSAGE)
         options = explore_closure(inputs.requirements, inputs.design_assumptions, ctx.db_path, settings)
         _write(state, "options.json", [option.to_json() for option in options])
         facts = _options_facts(options, state)
         explanation = _explain_options(ctx, facts) if options else None
         inputs = replace(inputs, options=tuple(options), options_explanation=explanation, options_facts=facts)
-    _tool(ctx, "compile_report: writing design_report.md")
+    _tool(ctx, REPORT_MESSAGE)
     narrative: ReportNarrative
     if ctx.llm is None:
         narrative = report.fallback_narrative(inputs, "no LLM configured")
@@ -419,7 +424,7 @@ def compile_report(state: DesignState, ctx: AgentContext) -> Update:
         except LLMError as exc:
             narrative = report.fallback_narrative(inputs, str(exc))
     path: Path = report.write_report(inputs, narrative)
-    _tool(ctx, "compile_report: writing design_report.pdf")
+    _tool(ctx, PDF_MESSAGE)
     pdf: Optional[Path] = report_pdf.write_pdf_report(inputs, path)
     lineage = state.get("lineage")
     _write(state, "run_summary.json", {
