@@ -58,6 +58,7 @@ FIELD_LABELS: Final[dict[str, str]] = {
 FLIGHT_CONTROLLER_NAMES: Final[dict[str, str]] = {
     CUBE_ORANGE_PLUS: "Cube Orange+", ARK_JETSON_PAB: "ARK Jetson PAB (Orin NX 16 GB)",
 }
+# The two avionics inputs; the form-fill test sets them before the other fields.
 HARDWARE_KEYS: Final[tuple[str, ...]] = ("flight_controller", "companion_computer")
 COMPANION_CUBE_KEY: Final[str] = "companion_computer_cube"  # editable box (Cube); writes "companion_computer"
 ARK_BUILT_IN: Final[str] = "built into the ARK stack"

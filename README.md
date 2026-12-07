@@ -63,9 +63,8 @@ design from the structured form: the critic then uses its rule table, and the re
 To run your first design:
 
 1. Under **Start from an example**, pick **G1 V-tail pusher fixed-wing (reference)**.
-2. Under **Avionics**, untick **Jetson companion computer**. The form ticks it by default, and loading an example
-   does not change it, but the reference designs carry no Jetson. With the Jetson (0.2 kg, 25 W for the whole
-   flight) this mission sized to 7.04 kg in our run, its kit was refused, and the flight test failed.
+2. Leave **Avionics** as it is. Loading an example sets every input, avionics included: the reference designs
+   carry a Cube Orange+ and no Jetson, and a fresh page starts from the first example, so it does too.
 3. Press **Design aircraft**. With aerodynamics, CAD and the flight test on, the run takes about three minutes.
 
 You should get the result in the picture above: 4.86 kg, Group 1, a laser-cut kit, and every gate passed.
@@ -438,7 +437,6 @@ built when you download and exists only inside the zip.
   and the EPP hand-launch kit builds 14.3 % heavier, which fails the run. Neither has a self-consistent kit state yet.
 - **Kit load cases are incomplete**: cruise-speed torsion, tail gust and landing loads are not checked.
 - **Both G2 examples size just over the Group 2 line**, so they are reported as Group 3 and get no kit.
-- **The form's default Jetson** makes the examples heavier than the reference designs (see "Quick start").
 - **FPV quads** are sizing and parts list only, 7-inch only, and pipeline only.
 - The COTS catalogue is representative, not vendor-verified. A Custom payload is matched to the next generic class up
   for the parts list; the design is still sized at your stated mass and power, and the run says so.

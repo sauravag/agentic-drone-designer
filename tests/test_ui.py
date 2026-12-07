@@ -905,12 +905,30 @@ def test_preset_loads_the_examples_own_avionics(tmp_path: Path, monkeypatch: pyt
     at = _llm_app(tmp_path, monkeypatch)
     at.checkbox(key="companion_computer_cube").check()
     at.run()
-    example = EXAMPLE_MISSIONS[list(EXAMPLE_MISSIONS)[1]]
-    at.selectbox(key="preset").set_value(list(EXAMPLE_MISSIONS)[1])
+    at.checkbox(key="airspeed_sensor_fitted").set_value(False)
+    at.run()
+    name = list(EXAMPLE_MISSIONS)[1]
+    example = EXAMPLE_MISSIONS[name]
+    at.selectbox(key="preset").set_value(name)
     at.run()
     assert at.session_state["companion_computer"] is False
     assert at.checkbox(key="companion_computer_cube").value is False
     assert at.selectbox(key="flight_controller").value == example.flight_controller
+    assert at.checkbox(key="airspeed_sensor_fitted").value is example.airspeed_sensor_fitted
+
+
+def test_preset_after_the_ark_stack_loads_the_examples_cube_avionics(tmp_path: Path,
+                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _llm_app(tmp_path, monkeypatch)
+    at.selectbox(key="flight_controller").set_value("ark_jetson_pab")
+    at.run()
+    name = list(EXAMPLE_MISSIONS)[1]
+    at.selectbox(key="preset").set_value(name)
+    at.run()
+    example = EXAMPLE_MISSIONS[name]
+    assert at.selectbox(key="flight_controller").value == example.flight_controller
+    assert at.checkbox(key="companion_computer_cube").value is example.companion_computer
+    assert not at.checkbox(key="companion_computer_cube").disabled
 
 
 def test_avionics_group_in_assumptions_panel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

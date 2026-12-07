@@ -63,6 +63,7 @@ def _load_preset() -> None:
 
 def _init_state() -> None:
     if "mission_name" not in st.session_state:
+        # A fresh page takes every input, hardware included, from the first example.
         st.session_state["preset"] = next(iter(EXAMPLE_MISSIONS))
         _load_preset()
     st.session_state.setdefault("prompt", EXAMPLE_PROMPT)

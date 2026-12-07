@@ -173,7 +173,8 @@ def test_hand_limit_boxes_show_the_defaults_and_form_keeps_them_unedited(tmp_pat
 G1_VTAIL_REFERENCE_MTOW_KG: Final[float] = 4.857  # the G1 V-tail example as sized by size_as_built (no Jetson)
 
 
-def test_vtail_example_from_the_picker_sizes_to_its_reference_mtow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_vtail_example_from_the_picker_sizes_to_its_reference_mtow(tmp_path: Path,
+                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
     at = _app(tmp_path, monkeypatch)
     at.selectbox(key="preset").set_value(VTAIL_PRESET)
     at.run()
