@@ -19,7 +19,6 @@ from src.agent.providers import LLMConfigError
 from src.agent.report import defang, inline
 from src.schemas.changes import (FIELD_LABELS, LABEL_MAX_LEN, AssumptionChanges, ChangeSet, KnobChanges,
                                  RequirementChanges)
-from src.schemas.fabrication import FabricationSettings
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec
 from src.ui import agent_service, fabrication_panel, progress, run_depth
 from src.ui.agent_service import AgentRunView, NoChangeError
@@ -320,29 +319,20 @@ def _edited_change(change: ChangeSet) -> ChangeSet:
     return edited.model_copy(update={"label": label})
 
 
-def _kit_settings_or_stop(view: AgentRunView) -> Optional[FabricationSettings]:
-    """R37: the panel's validated kit settings for a re-run (the parent's exact settings when the panel shows the
-    same values); None, with every problem shown, when a panel value is invalid."""
-    current, errors = fabrication_panel.current_fabrication()
-    if current is None:
-        for message in errors:  # already worded "Laser kit: <field>: <problem>"
-            st.error(message)
-        return None
-    return view.fabrication if fabrication_panel.same_as_shown(current, view.fabrication) else current
+UNKNOWN_DEPTH_CAPTION: Final[str] = ("This run does not record how thorough it was, so the re-run uses the current "
+                                    "'How thorough?' setting.")
 
 
 def _rerun(view: AgentRunView, change: ChangeSet, source: Source, outputs_root: Path, db_path: Path) -> None:
-    fabrication = _kit_settings_or_stop(view)
-    if fabrication is None:
-        return
-    do_aero, do_sitl = run_depth.current_stages()
+    depth = run_depth.run_depth_of(view)
+    do_aero, do_sitl = run_depth.depth_flags(depth) if depth is not None else run_depth.current_stages()
     tracker = progress.StepTracker(progress.plan_steps(False, do_aero, do_sitl))
     with st.status("Re-running with the change…", expanded=True) as status:
         write = progress.status_progress(status, tracker, run_depth.technical_log_on())
         try:
             new_view = agent_service.rerun(view, _edited_change(change), source, outputs_root, db_path,
                                            with_aero_cad=do_aero, with_sitl=do_sitl, progress=write,
-                                           fabrication=fabrication)
+                                           fabrication=view.fabrication)
         except (NoChangeError, ValueError, pipeline.PipelineError, LLMConfigError) as exc:
             # ValueError also covers pydantic's out-of-bounds ValidationError
             status.update(label="Re-run not started", state="error")
@@ -370,6 +360,8 @@ def render_review_panel(view: AgentRunView, outputs_root: Path, db_path: Path) -
     with st.container(border=True):
         st.subheader("Review the change")
         st.caption(f"Applied to run `{view.run_id}` · source: {source}. Edit the new values if needed.")
+        if run_depth.run_depth_of(view) is None:
+            st.caption(UNKNOWN_DEPTH_CAPTION)
         _review_rows(change, view)
         run_col, cancel_col = st.columns(2)
         pressed: bool = run_col.button("Re-run", key="rerun", type="primary")

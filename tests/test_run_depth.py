@@ -3,7 +3,8 @@
 import streamlit as st
 
 from src.ui import run_depth
-from src.ui.run_depth import depth_labels, skip_flight_hint, stage_flags
+from src.ui.agent_service import AgentRunView
+from src.ui.run_depth import depth_flags, depth_labels, depth_widget_values, run_depth_of, skip_flight_hint, stage_flags
 
 
 def test_stage_flags_map_depth_and_skip() -> None:
@@ -31,3 +32,22 @@ def test_current_stages_reads_the_stage_keys(monkeypatch) -> None:
     assert run_depth.current_stages() == (False, False)  # the flight never runs without aero + CAD
     monkeypatch.setattr(st, "session_state", {run_depth.WITH_AERO_CAD_KEY: True, run_depth.WITH_SITL_KEY: True})
     assert run_depth.current_stages() == (True, True)
+
+
+def test_run_depth_of_reads_the_stamped_stages() -> None:
+    def view(stages: object) -> AgentRunView:
+        return AgentRunView("error", run_stages=stages)  # cad / fcs stay None: they must not be consulted
+
+    assert run_depth_of(view({"aero_cad": False, "sitl": False})) == "quick"
+    assert run_depth_of(view({"aero_cad": True, "sitl": False})) == "full_no_flight"
+    assert run_depth_of(view({"aero_cad": True, "sitl": True})) == "full"
+    assert run_depth_of(view(None)) is None  # an older run does not say: never guessed from cad / fcs
+
+
+def test_depth_widget_values_round_trip() -> None:
+    assert depth_widget_values("quick") == {"run_depth": "quick", "skip_flight": False}
+    assert depth_widget_values("full_no_flight") == {"run_depth": "full", "skip_flight": True}
+    assert depth_widget_values("full") == {"run_depth": "full", "skip_flight": False}
+    for depth in ("quick", "full_no_flight", "full"):
+        values = depth_widget_values(depth)
+        assert stage_flags(values["run_depth"], values["skip_flight"], True, True) == depth_flags(depth)

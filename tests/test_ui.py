@@ -518,7 +518,7 @@ def test_a_card_labels_each_saving_with_its_basis() -> None:  # K-59: no card mi
             == "model estimate: MTOW − 0.6 kg; kit-closed: MTOW − 0.3 kg")
 
 
-def test_rerun_uses_the_stage_checkboxes_at_click_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_rerun_uses_the_parents_depth_not_the_controls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from src.ui import agent_service
 
     at = _form_app_with(tmp_path, monkeypatch, REQ_FAILED)  # parent run: aero/CAD and SITL off
@@ -532,12 +532,14 @@ def test_rerun_uses_the_stage_checkboxes_at_click_time(tmp_path: Path, monkeypat
     monkeypatch.setattr(agent_service, "rerun", fake_rerun)
     at.button(key="select_option_0").click()
     at.run()
-    at.session_state["with_aero_cad"] = True
+    at.session_state["run_depth"] = "full"  # the page now says full (flags as apply_depth writes them); the parent
+    at.session_state["with_aero_cad"] = True  # was a quick check
     at.session_state["with_sitl"] = True
     at.button(key="rerun").click()
     at.run()
     assert not at.exception
-    assert seen["with_aero_cad"] is True and seen["with_sitl"] is True
+    assert seen["with_aero_cad"] is False and seen["with_sitl"] is False
+    assert seen["fabrication"] == at.session_state["last_run"].fabrication
 
 
 def test_an_out_of_bounds_review_value_is_rejected_without_running(tmp_path: Path,
@@ -1177,7 +1179,7 @@ def test_the_combat_radius_help_says_the_aircraft_flies_out_and_back() -> None:
     assert "out and back" in FIELD_HELP["combat_radius_km"]
 
 
-def _cut_view(tmp_path: Path, requirements: Any, change: dict[str, object], two_rows: bool = False) -> Any:
+def _cut_view(tmp_path: Path, requirements: Any, change: dict[str, object]) -> Any:
     from src.agent.explorer import TIME_BUDGET_REASON
     from src.ui import agent_service
 

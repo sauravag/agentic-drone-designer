@@ -438,24 +438,22 @@ def _app_at_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Any
     return at, calls
 
 
-def test_a_rerun_uses_the_panels_edited_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_rerun_uses_the_parents_kit_settings_not_the_panels(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at, calls = _app_at_review(tmp_path, monkeypatch)
     at.number_input(key="fab_bed_width_m").set_value(CUSTOM_BED_MM)
     at.button(key="rerun").click()
     at.run()
     assert not at.exception
-    assert len(calls) == 1 and calls[0]["fabrication"].bed_width_m == pytest.approx(CUSTOM_BED_MM / 1e3)
+    assert len(calls) == 1 and calls[0]["fabrication"] == DEFAULT_FABRICATION
 
 
-def test_invalid_panel_settings_block_a_rerun(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_invalid_panel_settings_do_not_block_a_rerun(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at, calls = _app_at_review(tmp_path, monkeypatch)
     at.number_input(key="fab_bed_width_m").set_value(0.0)
     at.button(key="rerun").click()
     at.run()
     assert not at.exception
-    assert calls == []
-    assert any("Laser kit" in e.value and "Bed width" in e.value for e in at.error)
-    assert at.session_state["pending_change"] is not None  # the panel stays open to fix the value
+    assert len(calls) == 1
 
 
 def test_a_rerun_with_edited_settings_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

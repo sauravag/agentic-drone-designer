@@ -3,11 +3,14 @@
 The two controls are mapped onto the `with_aero_cad` / `with_sitl` session keys that `agent_service.run` / `rerun`
 already read, so neither signature changes. `stage_flags` is the whole mapping and is pinned by a test.
 """
-from typing import Final, Literal, Optional
+from typing import TYPE_CHECKING, Any, Final, Literal, Optional
 
 import streamlit as st
 
 from src import pipeline
+
+if TYPE_CHECKING:
+    from src.ui.agent_service import AgentRunView
 
 RunDepth = Literal["quick", "full_no_flight", "full"]
 RUN_DEPTH_KEY: Final = "run_depth"
@@ -46,6 +49,27 @@ def skip_flight_hint(aero_available: bool, sitl_available: bool) -> Optional[str
     if not aero_available:
         return DOCKER_HINT
     return None if sitl_available else NO_SITL_HINT
+
+
+def run_depth_of(view: "AgentRunView") -> Optional[RunDepth]:
+    """The depth a run was started at, read from the stages stamped on it (`run_stages`). Never inferred from
+    `cad` / `fcs` being None: a failed CAD stage is not a quick check. None when the run does not say (an older run)."""
+    stages = view.run_stages
+    if stages is None:
+        return None
+    if not stages["aero_cad"]:
+        return "quick"
+    return "full" if stages["sitl"] else "full_no_flight"
+
+
+def depth_flags(depth: RunDepth) -> tuple[bool, bool]:
+    """(with_aero_cad, with_sitl) of a depth, as the run reads them."""
+    return depth != "quick", depth == "full"
+
+
+def depth_widget_values(depth: RunDepth) -> dict[str, Any]:
+    """The radio and skip-flight box values that show `depth` (quick leaves the skip box unticked)."""
+    return {RUN_DEPTH_KEY: QUICK if depth == "quick" else FULL, SKIP_FLIGHT_KEY: depth == "full_no_flight"}
 
 
 def current_stages() -> tuple[bool, bool]:
