@@ -1,4 +1,5 @@
 """Plain sentences for every critic gate and failure kind (UI improvements, Task 3)."""
+import re
 from dataclasses import replace
 from pathlib import Path
 from typing import get_args
@@ -7,12 +8,15 @@ import pytest
 
 from src import pipeline
 from src.agent import critic
+from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE
 from src.agent.critic import GROUP_UPPER_KG, FailureKind, GateName
 from src.schemas.state import CADArtifacts, FCSArtifacts
+from src.tools.as_built.agreement import AGREEMENT_TOLERANCE
 from src.tools.sizing import layouts
 from src.tools.sizing.reserve import RESERVE_MIN
 from src.tools.sizing.topology import GROUP3_UPPER_KG
 from src.ui.agent_service import AgentRunView
+from src.units import PERCENT
 from src.ui.gate_text import (TECHNICAL_LABEL, failure_sentence, gate_sentence, run_failure_kind, sitl_sentence)
 from tests.reference_designs import G1_ELECTRIC_FW, REQ_FAILED
 
@@ -47,14 +51,19 @@ def refused_view() -> AgentRunView:
     return AgentRunView("not_converged", run_id="r1", requirements=REQ_FAILED, gates=(gate,))
 
 
+DETAIL_MARKER = "zz-raw-detail-marker"
+
+
 def test_every_gate_name_and_failure_kind_has_a_sentence(run_view: AgentRunView) -> None:
     for name in get_args(GateName):
         for passed in (True, False):
             text = gate_sentence({"name": name, "passed": passed, "status": "pass" if passed else "fail",
-                                  "detail": "raw"}, run_view)
-            assert text and TECHNICAL_LABEL not in text, name
+                                  "detail": DETAIL_MARKER}, run_view)
+            assert text and TECHNICAL_LABEL not in text and DETAIL_MARKER not in text, name
     for kind in get_args(FailureKind):
-        assert failure_sentence(kind, run_view) and "raw" not in failure_sentence(kind, run_view)
+        text = failure_sentence(kind, run_view)
+        gate = {"name": "pipeline", "passed": False, "detail": DETAIL_MARKER, "failure_kind": kind}
+        assert text and DETAIL_MARKER not in text and gate_sentence(gate, run_view) == text
 
 
 def test_an_unknown_gate_falls_back_to_its_detail_labelled_technical(run_view: AgentRunView) -> None:
@@ -136,10 +145,87 @@ def test_run_failure_kind_reads_the_pipeline_gate_or_other(refused_view: AgentRu
     assert run_failure_kind(replace(refused_view, gates=())) == "other"
 
 
-def test_no_internal_ruling_ids_in_any_sentence(run_view: AgentRunView, refused_view: AgentRunView) -> None:
-    import re
-    texts = [failure_sentence(k, refused_view) for k in get_args(FailureKind)]
-    assert not any(re.search(r"\b[KU]-\d+\b", t) for t in texts)
+RULING_ID = re.compile(r"\b(?:K|U|R|B|M|FR|PF)-?\d+\b")
+
+
+def test_no_internal_ruling_ids_in_any_sentence(cad_view: AgentRunView, refused_view: AgentRunView) -> None:
+    gates = [{"name": name, "passed": passed, "status": "pass" if passed else "fail", "side": side, "driver": driver,
+              "warned": warned, "limit_failures": ("stall",), "detail": "raw"}
+             for name in get_args(GateName) for passed in (True, False) for side in ("", "low", "high")
+             for driver in ("", "induced", "parasite") for warned in (True, False)]
+    texts = [gate_sentence(g, v) for g in gates for v in (cad_view, refused_view)]
+    texts += [failure_sentence(k, refused_view) for k in get_args(FailureKind)]
+    assert texts and not [t for t in texts if RULING_ID.search(t)]
+
+
+def test_an_unknown_gate_without_a_detail_never_reads_none(run_view: AgentRunView) -> None:
+    for detail in (None, ""):
+        text = gate_sentence({"name": "new_gate", "passed": False, "detail": detail}, run_view)
+        assert text == "(no detail) (technical)"
+
+
+def test_static_margin_failure_with_cad_names_the_band(run_view: AgentRunView) -> None:
+    view = replace(run_view, cad=_cad(static_margin=0.95))
+    band = layouts.static_margin_band(view.sizing.airframe_layout)
+    text = gate_sentence({"name": "static_margin", "passed": False, "status": "fail"}, view)
+    assert text.startswith("Not stable in pitch") and "95%" in text and f"{band.minimum}" in text
+
+
+def test_lift_to_drag_pass_and_high_sides_name_the_agreement_band(cad_view: AgentRunView) -> None:
+    band = f"±{LD_DEVIATION_TOLERANCE:.0%}"
+    assert band in gate_sentence({"name": "lift_to_drag", "passed": True}, cad_view)
+    high = gate_sentence({"name": "lift_to_drag", "passed": False, "side": "high"}, cad_view)
+    assert "less drag" in high and band in high
+
+
+def test_group_sentence_with_cad_passes_without_the_quick_check_caveat(cad_view: AgentRunView) -> None:
+    text = gate_sentence({"name": "collisions_and_group", "passed": True}, cad_view)
+    assert text.startswith("Parts fit without clashes") and "quick check" not in text
+
+
+def test_group_sentence_over_the_limit_without_cad_names_the_sized_mass(run_view: AgentRunView) -> None:
+    text = gate_sentence({"name": "collisions_and_group", "passed": False}, run_view)
+    assert text.startswith("Too heavy for Group 1: sized") and f"{run_view.sizing.mtow_kg:.2f}" in text
+
+
+def test_group_follows_the_requirements_constraint_when_set(cad_view: AgentRunView) -> None:
+    req = G1_ELECTRIC_FW.model_copy(update={"group_constraint": 2})
+    text = gate_sentence({"name": "collisions_and_group", "passed": True}, replace(cad_view, requirements=req))
+    assert "Group 2" in text and f"{GROUP_UPPER_KG[2]}" in text
+
+
+def test_reserve_failure_names_the_shortfall_and_the_minimum(run_view: AgentRunView) -> None:
+    text = gate_sentence({"name": "reserve", "passed": False}, run_view)
+    assert text.startswith("Not enough battery left at landing") and f"{RESERVE_MIN:.0%}" in text
+
+
+def test_a_hybrid_reserve_sentence_says_fuel(run_view: AgentRunView) -> None:
+    hybrid = replace(run_view, sizing=run_view.sizing.model_copy(update={"propulsion_type": "series_hybrid"}))
+    assert "fuel" in gate_sentence({"name": "reserve", "passed": True}, hybrid)
+
+
+TOLERANCE_TEXT = f"±{AGREEMENT_TOLERANCE * PERCENT:g} %"
+
+
+def test_as_built_tolerance_failure_names_the_tolerance_from_its_constant(cad_view: AgentRunView) -> None:
+    text = gate_sentence({"name": "as_built_agreement", "passed": False, "status": "fail", "gated": True,
+                          "limit_failures": ()}, cad_view)
+    assert text == f"The sized and built weights disagree beyond the {TOLERANCE_TEXT} tolerance."
+
+
+def test_as_built_limit_failure_names_the_limit(cad_view: AgentRunView) -> None:
+    gate = {"name": "as_built_agreement", "passed": False, "status": "fail", "gated": True,
+            "limit_failures": ("stall speed 14.1 m/s over the 13 m/s cap",)}
+    text = gate_sentence(gate, cad_view)
+    assert text == "As built, the kit breaks a mission limit: stall speed 14.1 m/s over the 13 m/s cap."
+    assert "tolerance" not in text
+
+
+def test_as_built_unchecked_limits_are_not_called_a_breach(cad_view: AgentRunView) -> None:
+    gate = {"name": "as_built_agreement", "passed": False, "gated": True,
+            "limit_failures": ("limits not checked: parts list",)}
+    text = gate_sentence(gate, cad_view)
+    assert "breaks" not in text and "parts list" in text
 
 
 def test_sitl_sentences(run_view: AgentRunView) -> None:

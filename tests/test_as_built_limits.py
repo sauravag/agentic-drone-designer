@@ -101,6 +101,18 @@ def test_a_heavier_cycle_resolved_kit_that_breaks_a_limit_fails_the_gate() -> No
     assert len(shown) == 1 and "FAILED" in shown[0] and "stall" in shown[0] and "WARNING" not in shown[0]
 
 
+def test_the_gate_carries_the_broken_limits_as_a_structured_field() -> None:
+    sizing, cad = _at_the_hand_cap(G1_EPP_SIZED_KG), _cad(G1_EPP_BUILT_KG)
+    gate = critic.agreement_gate(sizing, cad, G1_HAND_LAUNCH, _bom())
+    assert gate.limit_failures == as_built_limit_failures(G1_HAND_LAUNCH, sizing, _bom(), G1_EPP_BUILT_KG)
+    assert critic.gates_as_dicts([gate])[0]["limit_failures"] == gate.limit_failures
+
+
+def test_a_plain_kit_gap_carries_no_limit_failures() -> None:
+    from tests.as_built_fixtures import agreement_gate, cad as stub_cad, kit_sizing
+    assert agreement_gate(kit_sizing(mtow=10.0), stub_cad(as_built=10.4)).limit_failures == ()
+
+
 def test_a_lighter_cycle_resolved_kit_stays_a_warning() -> None:
     sizing = _at_the_hand_cap(4.278)
     gate = critic.agreement_gate(sizing, _cad(4.144), G1_HAND_LAUNCH, _bom())

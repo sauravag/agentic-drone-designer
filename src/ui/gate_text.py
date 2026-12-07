@@ -10,13 +10,17 @@ from src.agent.explorer import AERO_CAD_STAGE
 from src.agent.critic import GROUP_UPPER_KG, FailureKind
 from src.schemas.payload_catalog import booked_mass_power
 from src.schemas.state import CADArtifacts, SizingOutput
+from src.tools.as_built.agreement import AGREEMENT_TOLERANCE
+from src.tools.as_built.agreement import LIMITS_UNCHECKED_PREFIX
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE
 from src.tools.sizing import layouts
 from src.tools.sizing.reserve import RESERVE_MIN, installed_reserve
 from src.tools.sizing.topology import GROUP3_UPPER_KG, select_airframe
+from src.units import PERCENT
 from src.ui.agent_service import AgentRunView
 
 TECHNICAL_LABEL: Final[str] = "(technical)"
+NO_DETAIL: Final[str] = "(no detail)"
 QUICK_CHECK: Final[str] = "(quick check)"
 NOT_RUN: Final[str] = f"not run {QUICK_CHECK}"
 DEFAULT_KIND: Final[FailureKind] = "other"
@@ -36,11 +40,11 @@ MASS_SPIRAL_TEMPLATE: Final[str] = ("ISR-Forge found no {propulsion} {airframe} 
                                     "its weight kept growing.")
 MASS_SPIRAL_GENERIC: Final[str] = "ISR-Forge found no design that closes this mission: its weight kept growing."
 AERO_CAD_SENTENCE: Final[str] = "The 3D model could not be built or balanced."
-PIPELINE_PASSED: Final[str] = "The design pipeline ran to completion."
 SITL_PASSED: Final[str] = "Simulated flight passed (take-off and roll/pitch steps)."
 SITL_FAILED: Final[str] = "Simulated flight failed: the roll/pitch response is outside the limits."
 SITL_ABORTED: Final[str] = "Simulated flight could not complete."
 SITL_FAILED_STATUS: Final[str] = "converged_sitl_failed"
+AGREEMENT_TOLERANCE_TEXT: Final[str] = f"±{AGREEMENT_TOLERANCE * PERCENT:g} %"
 LD_BAND: Final[str] = f"±{LD_DEVIATION_TOLERANCE:.0%}"
 
 
@@ -139,19 +143,27 @@ def _reserve(gate: Mapping[str, Any], view: AgentRunView) -> str:
     return f"Not enough {store} left at landing{': ' + left if left else ''}, needs {RESERVE_MIN:.0%}."
 
 
+def _agreement_failure(limit_failures: tuple[str, ...]) -> str:
+    """A kit gap beyond the tolerance, or a heavier cycle-resolved kit that breaks a mission limit (or could not be
+    cleared against them), named from the gate's structured `limit_failures`."""
+    if not limit_failures:
+        return f"The sized and built weights disagree beyond the {AGREEMENT_TOLERANCE_TEXT} tolerance."
+    if limit_failures[0].startswith(LIMITS_UNCHECKED_PREFIX):
+        return f"As built, the kit could not be cleared against the mission limits ({limit_failures[0]})."
+    return f"As built, the kit breaks a mission limit: {'; '.join(limit_failures)}."
+
+
 def _as_built_agreement(gate: Mapping[str, Any], view: AgentRunView) -> str:
     if gate.get("gated") is False or gate.get("status") == "not gated":
         return "Kit weight check: not applicable (no laser-cut kit)."
     if not gate.get("passed"):
-        return "The laser-cut kit's built weight disagrees with the sizing beyond tolerance."
+        return _agreement_failure(gate.get("limit_failures") or ())
     if gate.get("warned"):
         return "The kit's built weight differs from the sizing; shown as a warning, not a failure."
     return "The laser-cut kit's built weight matches the sizing."
 
 
 def _pipeline(gate: Mapping[str, Any], view: AgentRunView) -> str:
-    if gate.get("passed"):
-        return PIPELINE_PASSED
     if gate.get("stage") == AERO_CAD_STAGE:
         return AERO_CAD_SENTENCE
     return failure_sentence(gate.get("failure_kind") or DEFAULT_KIND, view)
@@ -167,5 +179,5 @@ def gate_sentence(gate: Mapping[str, Any], view: AgentRunView) -> str:
     """One plain sentence for a gate dict; an unknown gate shows its raw detail, labelled technical."""
     writer = GATE_WRITERS.get(str(gate.get("name", "")))
     if writer is None:
-        return f"{gate.get('detail', '')} {TECHNICAL_LABEL}".strip()
+        return f"{gate.get('detail') or NO_DETAIL} {TECHNICAL_LABEL}"
     return writer(gate, view)

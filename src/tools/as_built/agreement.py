@@ -129,4 +129,5 @@ def _compared(sizing: SizingOutput, cad: CADArtifacts) -> tuple[float, float, st
 
 
 __all__ = ["AGREEMENT_TOLERANCE", "Agreement", "CYCLE_WARNING_PREFIX", "KIT_BUILT_SOURCES", "LIMIT_FAILURE_PREFIX",
+           "LIMITS_UNCHECKED_PREFIX",
            "as_built_agreement"]
