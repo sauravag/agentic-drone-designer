@@ -1035,10 +1035,22 @@ def test_technical_detail_lists_a_failed_gates_detail_once(tmp_path: Path, monke
 
     view = replace(_two_closing_options_view(tmp_path), gates=(MASS_SPIRAL_GATE,),
                    non_convergence="NON-CONVERGENCE: the design did not pass every critic gate: "
-                                   "sizing failed: spiral")
+                                   "sizing failed: spiral", validation_errors=("sizing failed: spiral",))
     at = _show(tmp_path, monkeypatch, view)
     detail = " ".join(m.value for m in at.markdown if "NON-CONVERGENCE" in m.value)
     assert detail.count("sizing failed: spiral") == 1
+
+
+def test_a_failed_gates_detail_missing_from_the_validation_errors_still_shows(tmp_path: Path,
+                                                                              monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
+    view = replace(_two_closing_options_view(tmp_path), gates=(MASS_SPIRAL_GATE,),
+                   non_convergence="NON-CONVERGENCE: the design did not pass every critic gate: other",
+                   validation_errors=("other",))
+    at = _show(tmp_path, monkeypatch, view)
+    detail = " ".join(m.value for m in at.markdown if "NON-CONVERGENCE" in m.value)
+    assert detail.index("NON-CONVERGENCE") < detail.index("sizing failed: spiral")
 
 
 def test_an_unknown_gates_detail_is_defanged_in_the_bullets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,

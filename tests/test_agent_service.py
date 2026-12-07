@@ -136,6 +136,7 @@ def test_the_non_convergence_note_is_a_field_not_a_warning() -> None:
     view = agent_service.to_view(_state(validation_errors=["sizing: mass spiral"]), False)
     assert view.non_convergence.startswith("NON-CONVERGENCE")
     assert not any(w.startswith("NON-CONVERGENCE") for w in view.warnings)
+    assert view.validation_errors == ("sizing: mass spiral",)
     assert agent_service.to_view(_state(converged=True), False).non_convergence is None
 
 

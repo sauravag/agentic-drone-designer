@@ -66,6 +66,7 @@ class AgentRunView:
     # {"aero_cad", "sitl"}: the stages the run was asked to do; None when unknown (a design saved before this)
     run_stages: Optional[Mapping[str, bool]] = None
     non_convergence: Optional[str] = None  # the critic's raw "did not pass every gate" note; shown as technical detail
+    validation_errors: tuple[str, ...] = ()  # the failed gates' details the note was built from
 
     @property
     def has_design(self) -> bool:
@@ -108,7 +109,7 @@ def to_view(state: DesignState, used_llm: bool) -> AgentRunView:
         requirements=state.get("requirements"), sizing=state.get("sizing_results"), bom=state.get("selected_bom"),
         aero=state.get("aero_stability"), cad=state.get("cad_artifacts"), fcs=state.get("fcs_artifacts"),
         iterations=state.get("iteration_count", 0), warnings=tuple(run_warnings(state, include_non_convergence=False)),
-        non_convergence=non_convergence_note(state),
+        non_convergence=non_convergence_note(state), validation_errors=tuple(state.get("validation_errors", [])),
         assumptions=tuple(state.get("assumptions", [])), gates=tuple(state.get("gate_results", [])),
         critic_log=tuple(state.get("critic_log", [])), report_path=_optional_path(state.get("final_report_path")),
         used_llm=used_llm, design_assumptions=state.get("design_assumptions") or DEFAULT_ASSUMPTIONS,
