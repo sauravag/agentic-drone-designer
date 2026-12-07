@@ -18,6 +18,7 @@ from src.tools.sizing.topology import GROUP3_UPPER_KG
 from src.ui.agent_service import AgentRunView
 from src.units import PERCENT
 from src.ui.gate_text import (TECHNICAL_LABEL, failure_sentence, gate_sentence, run_failure_kind, sitl_sentence)
+from tests.gate_fixtures import cad_artifacts
 from tests.reference_designs import G1_ELECTRIC_FW, REQ_FAILED
 
 
@@ -32,11 +33,7 @@ def run_view(run: pipeline.DesignRun) -> AgentRunView:
     return AgentRunView("converged", run_id="r1", requirements=G1_ELECTRIC_FW, sizing=run.sizing, bom=run.bom)
 
 
-def _cad(**update: object) -> CADArtifacts:
-    fields = dict(oml_vsp3_path="a.vsp3", oml_step_path="b.step", assembly_step_path="c.step", x_cg_m=0.3,
-                  static_margin=0.11, collision_count=0, as_built_mass_kg=5.0, ixx_kgm2=1.0, iyy_kgm2=1.0,
-                  izz_kgm2=1.0, ixz_kgm2=0.0)
-    return CADArtifacts(**{**fields, **update})
+_cad = cad_artifacts
 
 
 @pytest.fixture(scope="module")

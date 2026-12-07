@@ -24,6 +24,7 @@ from src.schemas.changes import FIELD_LABELS, KnobChanges
 from src.schemas.knobs import OVERRIDE_BOUNDS
 from src.ui import agent_service, design_loop
 from src.ui.agent_service import AgentRunView
+from src.ui.change_format import change_text
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +117,7 @@ def _what_if_rows(message: ChatMessage, view: AgentRunView) -> list[dict[str, An
         result = what_if.result
         rows.append({
             "What-if": _plain(what_if.change.label),
-            "Change": design_loop.change_text(what_if.change, view, plain=True),
+            "Change": change_text(what_if.change, view, plain=True),
             "Closes": "-" if result is None else ("yes" if result.closes else "no"),
             "MTOW (kg)": fact_text(None if result is None else result.mtow_kg),
             "Group": "-" if result is None or result.dod_group is None else str(result.dod_group),
@@ -142,7 +143,7 @@ def _agent_extras(message: ChatMessage, ordinal: int, view: AgentRunView) -> Non
                    + ", ".join(inline(n) for n in message.stray_numbers))
     st.caption(f"{message.rounds} LLM round{'s' if message.rounds != 1 else ''} · {CHECKED_NOTE}")
     if message.proposal is not None and _has_effect(message, view):
-        st.markdown(f"Proposed: **{design_loop.change_text(message.proposal, view)}**")
+        st.markdown(f"Proposed: **{change_text(message.proposal, view)}**")
         st.button("Review this change", key=f"{PROPOSAL_PREFIX}{ordinal}", on_click=design_loop.select_change,
                   args=(message.proposal, "chat"), help="Fills the review panel; nothing runs until you press Re-run")
 

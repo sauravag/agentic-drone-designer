@@ -14,11 +14,12 @@ from src.schemas.requirements import LAYOUT_LABELS, OperationalRequirements
 from src.schemas.state import PropulsionChoice, SizingOutput
 from src.tools.sizing.reserve import installed_reserve
 from src.tools.sizing.topology import effective_max_stall_speed_ms
+from src.agent.report import inline
 from src.ui.agent_service import STATUS_CLARIFY, STATUS_ERROR, AgentRunView
 from src.ui.change_format import change_text
 from src.ui.cost_presenters import NOT_PRICED_TEXT, total_text
-from src.ui.gate_text import (AIRFRAME_WORDS, SITL_FAILED_STATUS, failure_sentence, gate_sentence, run_failure_kind,
-                              sitl_sentence)
+from src.ui.gate_text import (AIRFRAME_WORDS, SITL_ABORTED, SITL_FAILED_STATUS, failure_sentence, gate_sentence,
+                              run_failure_kind, sitl_sentence)
 from src.ui.presenters import payload_display
 
 VerdictKind = Literal["works", "flight_test_failed", "does_not_close", "needs_info", "error"]
@@ -27,7 +28,6 @@ VERDICT_LABELS: Final[dict[VerdictKind, str]] = {"works": "Works", "flight_test_
                                                  "needs_info": "Needs more information", "error": "Error"}
 TOP_FIXES: Final[int] = 2
 NOT_COMPUTED: Final[str] = "not computed"
-QUICK_NOT_RUN: Final[str] = "not run (quick check)"
 AUTO: Final[str] = "auto"
 CHOSEN: Final[str] = " · chosen"
 FLIGHT_TIME_PARTS: Final[str] = "(climb, transit there and back, on station)"
@@ -47,6 +47,7 @@ NEEDS_INFO_PREFIX: Final[str] = "Needs more information:"
 ERROR_SENTENCE: Final[str] = "❌ ISR-Forge could not complete this run."
 WORKS_BARE: Final[str] = "✅ Works."
 NO_CHECKS_SENTENCE: Final[str] = "❌ Does not pass every check:"
+NO_CHECK_DETAILS: Final[str] = "❌ Does not pass every check (no check details recorded)"
 SITL_FAILED_PREFIX: Final[str] = "⚠️ Sizes and passes the checks, but the simulated flight failed:"
 CHECK_STATUS_WORDS: Final[tuple[tuple[str, str], ...]] = (("pass", "passed"), ("fail", "failed"),
                                                           ("not gated", "not applicable"))
@@ -94,17 +95,21 @@ def _refusal(view: AgentRunView) -> Verdict:
 
 def _failed_checks(view: AgentRunView) -> Verdict:
     bullets = tuple(gate_sentence(g, view) for g in view.gates if _gate_status(g) == "fail")
+    if not bullets:
+        return Verdict("does_not_close", NO_CHECK_DETAILS)
     return Verdict("does_not_close", NO_CHECKS_SENTENCE, bullets=bullets)
 
 
 def verdict(view: AgentRunView) -> Verdict:
     """The headline for a run: what it is, in one sentence, plus the failed checks or the closest fixes."""
     if view.status == STATUS_CLARIFY:
-        return Verdict("needs_info", f"{NEEDS_INFO_PREFIX} {view.message}" if view.message else NEEDS_INFO_PREFIX)
-    if view.status == STATUS_ERROR or not view.has_design:
-        return Verdict("error", f"❌ {view.message}" if view.message else ERROR_SENTENCE)
+        message = inline(view.message or "")  # LLM-written text: defanged here, once, at composition
+        return Verdict("needs_info", f"{NEEDS_INFO_PREFIX} {message}" if message else NEEDS_INFO_PREFIX)
+    if view.status == STATUS_ERROR:
+        message = inline(view.message or "")
+        return Verdict("error", f"❌ {message}" if message else ERROR_SENTENCE)
     if view.status == SITL_FAILED_STATUS:
-        return Verdict("flight_test_failed", f"{SITL_FAILED_PREFIX} {sitl_sentence(view) or ''}".rstrip())
+        return Verdict("flight_test_failed", f"{SITL_FAILED_PREFIX} {sitl_sentence(view) or SITL_ABORTED}")
     if view.status in CONVERGED_STATUSES:
         return _works(view)
     return _failed_checks(view) if view.sizing is not None else _refusal(view)
@@ -137,7 +142,7 @@ def _row_total_flight_time(view: AgentRunView) -> dict[str, str]:
 
 def _row_range(view: AgentRunView) -> dict[str, str]:
     asked = "" if view.requirements is None else f"{view.requirements.combat_radius_km:g} km radius"
-    return _row("Range", asked, "sized for it" if view.status in CONVERGED_STATUSES else "not met")
+    return _row("Range", asked, "sized for it" if view.sizing is not None else NOT_COMPUTED)
 
 
 def _row_payload(view: AgentRunView) -> dict[str, str]:
@@ -266,28 +271,59 @@ def asked_got_rows(view: AgentRunView) -> list[dict[str, str]]:
 
 
 # ------------------------------------------------------ checks and caption ---
+def _earlier_step_failed(view: AgentRunView) -> bool:
+    """A stage failed (or sizing never closed) before the checks that are missing could run."""
+    return view.sizing is None or any(g.get("name") == SKIPPABLE_EXCLUDED and _gate_status(g) == "fail"
+                                      for g in view.gates)
+
+
+def _not_run_reason(view: AgentRunView, stage: str) -> str:
+    """The true reason a check or the flight did not run: a failed earlier step, the quick depth, or SITL off.
+    Empty when the run does not say (a design saved before `run_stages`)."""
+    if _earlier_step_failed(view):
+        return " (an earlier step failed)"
+    stages = view.run_stages
+    if stages is None:
+        return ""
+    if not stages["aero_cad"]:
+        return " (quick check)"
+    return " (simulated flight off)" if stage == "sitl" and not stages["sitl"] else ""
+
+
 def _sitl_part(view: AgentRunView) -> str:
     if view.fcs is not None:
         return "passed" if view.fcs.passed else "failed"
-    return "could not complete" if view.status == SITL_FAILED_STATUS else QUICK_NOT_RUN
+    if view.status == SITL_FAILED_STATUS:
+        return "could not complete"
+    return f"not run{_not_run_reason(view, 'sitl')}"
 
 
 def _not_run_count(view: AgentRunView) -> int:
-    """Checks a quick run skips: every gate but the pipeline stage that is absent, only without CAD."""
+    """Checks that are absent: every gate but the pipeline stage, only when no CAD was built for a sized design."""
     if view.cad is not None or view.sizing is None:
         return 0
     present = {g.get("name") for g in view.gates}
     return sum(1 for name in get_args(GateName) if name != SKIPPABLE_EXCLUDED and name not in present)
 
 
+def _counts_text(view: AgentRunView) -> str:
+    statuses = [_gate_status(g) for g in view.gates]
+    warned = sum(1 for g in view.gates if _gate_status(g) == "pass" and g.get("warned"))
+    parts = []
+    for status, word in CHECK_STATUS_WORDS:
+        count = statuses.count(status)
+        if count or status == "pass":  # the passed count always shows
+            note = f" ({warned} with a warning)" if status == "pass" and warned else ""
+            parts.append(f"{count} {word}{note}")
+    return " · ".join(parts)
+
+
 def checks_line(view: AgentRunView) -> str:
     """'Checks: 2 passed · 3 not run (quick check) · simulated flight: not run (quick check)'."""
-    statuses = [_gate_status(g) for g in view.gates]
-    parts = [f"{n} {word}" for status, word in CHECK_STATUS_WORDS
-             if (n := statuses.count(status)) or status == "pass"]
+    parts = [_counts_text(view)]
     if missing := _not_run_count(view):
-        parts.append(f"{missing} {QUICK_NOT_RUN}")
-    return " · ".join(["Checks: " + parts[0], *parts[1:], f"simulated flight: {_sitl_part(view)}"])
+        parts.append(f"{missing} not run{_not_run_reason(view, 'checks')}")
+    return "Checks: " + " · ".join([*parts, f"simulated flight: {_sitl_part(view)}"])
 
 
 def run_number(runs: Sequence[AgentRunView], run_id: Optional[str]) -> Optional[int]:

@@ -1,5 +1,6 @@
 """The verdict, the Asked / Got rows and the checks line for a run (UI improvements, Task 4)."""
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -15,8 +16,10 @@ from src.ui.cost_presenters import NOT_PRICED_TEXT
 from src.ui.gate_text import failure_sentence, gate_sentence
 from src.ui.results_summary import (NOT_COMPUTED, TOP_FIXES, asked_got_rows, checks_line, run_caption, run_number,
                                     time_on_station_text, verdict)
+from tests.gate_fixtures import cad_artifacts
 from tests.reference_designs import G1_ELECTRIC_FW, G2_ELECTRIC_VTOL, REQ_FAILED
 
+QUICK_STAGES = {"aero_cad": False, "sitl": False}
 PASSED_GATES = tuple({"name": name, "passed": True, "status": "pass", "detail": ""}
                      for name in ("collisions_and_group", "reserve"))
 
@@ -30,7 +33,7 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> pipeline.DesignRun:
 @pytest.fixture(scope="module")
 def run_view(run: pipeline.DesignRun) -> AgentRunView:
     return AgentRunView("converged", run_id="r1", requirements=G1_ELECTRIC_FW, sizing=run.sizing, bom=run.bom,
-                        gates=PASSED_GATES)
+                        gates=PASSED_GATES, run_stages=QUICK_STAGES)
 
 
 @pytest.fixture(scope="module")
@@ -93,7 +96,7 @@ def test_sitl_failed_verdict_is_a_warning_with_the_flight_sentence(run_view: Age
     assert v.sentence.startswith("⚠️ Sizes and passes the checks, but the simulated flight failed:")
 
 
-def test_an_error_view_reads_as_an_error(run_view: AgentRunView) -> None:
+def test_an_error_view_reads_as_an_error() -> None:
     v = verdict(AgentRunView("error", message="boom"))
     assert v.kind == "error" and "boom" in v.sentence
 
@@ -157,11 +160,9 @@ def test_stall_row_marks_the_hand_launch_cap() -> None:
     assert "(hand-launch cap)" in rows["Stall speed"]["Asked"]
 
 
-def test_weight_and_span_add_the_as_built_mass_when_there_is_cad(run_view: AgentRunView) -> None:
-    from tests.test_gate_text import _cad  # the shared CAD artifact builder
-
+def test_weight_and_span_add_the_as_built_mass_when_there_iscad_artifacts(run_view: AgentRunView) -> None:
     plain = {r["Row"]: r for r in asked_got_rows(run_view)}["Weight / span"]["Got"]
-    built = {r["Row"]: r for r in asked_got_rows(replace(run_view, cad=_cad(as_built_mass_kg=5.0)))}
+    built = {r["Row"]: r for r in asked_got_rows(replace(run_view, cad=cad_artifacts(as_built_mass_kg=5.0)))}
     assert "as built" not in plain and built["Weight / span"]["Got"].endswith("· 5.00 kg as built")
 
 
@@ -171,10 +172,8 @@ def test_checks_line_counts_statuses_and_quick_check_gaps(run_view: AgentRunView
 
 
 def test_checks_line_counts_failures_and_the_flight_outcome(run_view: AgentRunView) -> None:
-    from tests.test_gate_text import _cad
-
     gates = (*PASSED_GATES, {"name": "static_margin", "passed": False, "status": "fail", "detail": ""})
-    line = checks_line(replace(run_view, gates=gates, cad=_cad(), status="converged_sitl_failed"))
+    line = checks_line(replace(run_view, gates=gates, cad=cad_artifacts(), status="converged_sitl_failed"))
     assert line == "Checks: 2 passed · 1 failed · simulated flight: could not complete"
 
 
@@ -193,7 +192,7 @@ def test_a_refusal_without_a_failure_kind_or_options_still_reads_plainly(refused
 
 def test_refusal_rows_never_show_a_sizing_figure(refused_view: AgentRunView) -> None:
     rows = {r["Row"]: r for r in asked_got_rows(refused_view)}
-    assert rows["Weight / span"]["Got"] == NOT_COMPUTED and rows["Range"]["Got"] == "not met"
+    assert rows["Weight / span"]["Got"] == NOT_COMPUTED and rows["Range"]["Got"] == NOT_COMPUTED
     assert rows["Payload"]["Got"] == NOT_COMPUTED and rows["Propulsion"]["Got"] == NOT_COMPUTED
 
 
@@ -201,3 +200,63 @@ def test_run_number_and_caption() -> None:
     views = [AgentRunView("converged", run_id="a"), AgentRunView("converged", run_id="b")]
     assert run_number(views, "b") == 2 and run_number(views, "zz") is None and run_number(views, None) is None
     assert run_caption(views[1], 2) == "Run #2 · `b`"
+
+
+def test_range_reads_sized_for_it_whenever_a_sizing_exists(run_view: AgentRunView) -> None:
+    failed = replace(run_view, status="not_converged",
+                     gates=({"name": "reserve", "passed": False, "status": "fail"},))
+    assert {r["Row"]: r for r in asked_got_rows(failed)}["Range"]["Got"] == "sized for it"
+
+
+FULL_STAGES = {"aero_cad": True, "sitl": True}
+
+
+def test_not_run_reasons_follow_the_run_depth(run_view: AgentRunView) -> None:
+    assert checks_line(replace(run_view, run_stages=None)) == (
+        "Checks: 2 passed · 3 not run · simulated flight: not run")
+    flight_off = replace(run_view, run_stages={"aero_cad": True, "sitl": False}, cad=cad_artifacts())
+    assert checks_line(flight_off).endswith("simulated flight: not run (simulated flight off)")
+
+
+def test_a_failed_earlier_step_is_the_reason_for_everything_after_it(run_view: AgentRunView) -> None:
+    pipeline_gate = {"name": "pipeline", "passed": False, "status": "fail", "stage": "aero_cad"}
+    view = replace(run_view, status="not_converged", run_stages=FULL_STAGES, gates=(pipeline_gate,))
+    assert checks_line(view) == ("Checks: 0 passed · 1 failed · 5 not run (an earlier step failed) · "
+                                 "simulated flight: not run (an earlier step failed)")
+    refused = AgentRunView("not_converged", requirements=REQ_FAILED, run_stages=QUICK_STAGES,
+                           gates=(replace_gate(pipeline_gate),))
+    assert checks_line(refused).endswith("simulated flight: not run (an earlier step failed)")
+
+
+def replace_gate(gate: dict[str, object]) -> dict[str, object]:
+    return {**gate, "stage": "sizing"}
+
+
+def test_a_warned_gate_is_counted_apart_from_the_plain_passes(run_view: AgentRunView) -> None:
+    warned = {"name": "as_built_agreement", "passed": True, "status": "pass", "warned": True}
+    line = checks_line(replace(run_view, gates=(*PASSED_GATES, warned), run_stages=QUICK_STAGES))
+    assert line.startswith("Checks: 3 passed (1 with a warning) · 2 not run (quick check)")
+
+
+def test_free_text_in_a_verdict_is_defanged() -> None:
+    hostile = "see [x](http://evil.example)\n# heading"
+    for status, kind in (("clarification", "needs_info"), ("error", "error")):
+        v = verdict(AgentRunView(status, message=hostile))
+        assert v.kind == kind and "[x]" not in v.sentence and "\n" not in v.sentence
+        assert "\\[x\\]" in v.sentence
+
+
+def test_a_legacy_failed_view_without_check_details_says_so(run_view: AgentRunView) -> None:
+    v = verdict(replace(run_view, status="not_converged", gates=()))
+    assert v.sentence == "❌ Does not pass every check (no check details recorded)" and v.bullets == ()
+
+
+def test_the_service_records_which_stages_the_run_was_asked_to_do(monkeypatch: pytest.MonkeyPatch,
+                                                                 tmp_path: Path) -> None:
+    from src.ui import agent_service
+
+    monkeypatch.setattr(agent_service, "run_agent", lambda *a, **k: {"fatal_error": "x"})
+    args = {"outputs_root": tmp_path, "db_path": tmp_path / "c.db", "with_aero_cad": True, "with_sitl": False,
+            "max_iterations": 1, "progress": lambda _: None}
+    view = agent_service._run_agent(args, "", G1_ELECTRIC_FW, None, None, None, None)
+    assert view.run_stages == {"aero_cad": True, "sitl": False}

@@ -6,7 +6,7 @@ same loop with the rule-table critic and a template narrative when no API key is
 and model come only from the environment (.env) via src/agent/providers.py; the form cannot change them.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Final, Literal, Mapping, Optional
 
@@ -63,6 +63,8 @@ class AgentRunView:
     lineage: Optional[RunLineage] = None
     cost: Optional[CostEstimate] = None  # the run's cost.json snapshot; None for a design saved before costs
     sizing_overrides: Mapping[str, float] = field(default_factory=dict)  # the critic knobs the run was sized with
+    # {"aero_cad", "sitl"}: the stages the run was asked to do; None when unknown (a design saved before this)
+    run_stages: Optional[Mapping[str, bool]] = None
 
     @property
     def has_design(self) -> bool:
@@ -124,8 +126,9 @@ def _run_agent(ctx_args: dict[str, Any], prompt: str, requirements: Optional[Ope
                lineage: Optional[RunLineage], llm: Optional[StructuredLLM],
                fabrication: Optional[FabricationSettings] = None) -> AgentRunView:
     ctx = AgentContext(llm=llm, **ctx_args)
-    return to_view(run_agent(ctx, prompt, requirements, sizing_overrides, design_assumptions, lineage, fabrication),
+    view = to_view(run_agent(ctx, prompt, requirements, sizing_overrides, design_assumptions, lineage, fabrication),
                    used_llm=llm is not None)
+    return replace(view, run_stages={"aero_cad": ctx.with_aero_cad, "sitl": ctx.with_sitl})
 
 
 def _context_args(outputs_root: Path, db_path: Path, with_aero_cad: Optional[bool], with_sitl: Optional[bool],
