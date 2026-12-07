@@ -33,6 +33,7 @@ FROM_EXAMPLE: Final[str] = "form: started from an example"
 NO_CHANGE: Final[str] = "no change"
 CHANGE_NOT_RECORDED: Final[str] = "change not recorded"
 INPUTS_NOT_RECORDED: Final[str] = "inputs not recorded"
+DEPTH_NOT_RECORDED: Final[str] = "depth not recorded"
 COLUMNS: Final[tuple[str, ...]] = ("#", "Change (from run)", "Depth", "Result", "Weight", "Time on station", "Cost")
 COLUMN_WIDTHS: Final[list[int]] = [1, 6, 2, 3, 2, 3, 4, 2]  # the seven columns, then the Open button
 
@@ -75,12 +76,15 @@ def _lineage_text(view: AgentRunView, runs: Sequence[AgentRunView]) -> str:
 
 
 def _other_input_changes(old: AgentRunView, new: AgentRunView) -> tuple[str, ...]:
-    """The inputs besides the requirements that differ: assumptions, kit settings, depth (when both runs say it)."""
+    """The inputs besides the requirements that differ, as words: assumptions, kit settings, depth. A run that does not
+    say its depth (an older run) reads DEPTH_NOT_RECORDED, so an unknown depth is never passed off as no change."""
     old_depth, new_depth = run_depth_of(old), run_depth_of(new)
-    return tuple(name for name, differs in (
-        ("design assumptions", old.design_assumptions != new.design_assumptions),
-        ("kit settings", old.fabrication != new.fabrication),
-        ("depth", old_depth is not None and new_depth is not None and old_depth != new_depth)) if differs)
+    depth_text = DEPTH_NOT_RECORDED if old_depth is None or new_depth is None else \
+        ("depth changed" if old_depth != new_depth else None)
+    return tuple(text for text in (
+        "design assumptions changed" if old.design_assumptions != new.design_assumptions else None,
+        "kit settings changed" if old.fabrication != new.fabrication else None,
+        depth_text) if text is not None)
 
 
 def _form_diff(parent: AgentRunView, view: AgentRunView) -> str:
@@ -88,7 +92,7 @@ def _form_diff(parent: AgentRunView, view: AgentRunView) -> str:
     assert parent.requirements is not None and view.requirements is not None
     parts = [f"{label} {old} → {new}" for label, old, new in requirements_diff(parent.requirements,
                                                                                 view.requirements)]
-    parts.extend(f"{name} changed" for name in _other_input_changes(parent, view))
+    parts.extend(_other_input_changes(parent, view))
     return "; ".join(parts) or NO_CHANGE
 
 

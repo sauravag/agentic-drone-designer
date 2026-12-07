@@ -1435,6 +1435,17 @@ def test_a_refused_edit_keeps_the_finish_line_and_a_new_run_replaces_it(tmp_path
     assert not any(m.value.startswith("✓ Run #1") for m in at.markdown)
 
 
+def test_a_refused_edit_draws_the_finish_line_outside_the_failed_status_box(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.button(key="edit_rerun").click()
+    at.run()
+    at.button(key="rerun").click()
+    at.run()  # refused: nothing changed
+    assert any(m.value.startswith("✓ Run #1") for m in at.markdown)
+    assert not any(m.value.startswith("✓ Run #1") for box in at.status for m in box.markdown)
+
+
 def test_edit_panel_choices_read_as_words(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
     at.button(key="edit_rerun").click()

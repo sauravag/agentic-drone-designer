@@ -283,6 +283,7 @@ def _rerun(view: AgentRunView, change: ChangeSet, source: Source, outputs_root: 
     depth = run_depth.run_depth_of(view)
     do_aero, do_sitl = run_depth.depth_flags(depth) if depth is not None else run_depth.current_stages()
     tracker = progress.StepTracker(progress.plan_steps(False, do_aero, do_sitl))
+    new_view: Optional[AgentRunView] = None  # stays None when the re-run is refused or fails
     with st.status("Re-running with the change…", expanded=True) as status:
         write = progress.status_progress(status, tracker, run_depth.technical_log_on())
         try:
@@ -292,17 +293,17 @@ def _rerun(view: AgentRunView, change: ChangeSet, source: Source, outputs_root: 
         except (NoChangeError, ValueError, pipeline.PipelineError, LLMConfigError) as exc:
             # ValueError also covers pydantic's out-of-bounds ValidationError
             status.update(label="Re-run not started", state="error")
-            finish_line.show()  # nothing was re-run: the run on screen keeps its line (drawn below the message)
             st.error(defang(str(exc)))
-            return
         except Exception:  # a bug or I/O failure: log the traceback, keep the current run on screen
             logger.exception("re-run failed")
             status.update(label="Re-run failed", state="error")
-            finish_line.show()
             st.error(RERUN_FAILURE)
-            return
-        label = progress.finish_label(new_view, st.session_state.get(RUNS_KEY, []), tracker)
-        status.update(label=label, state="complete", expanded=False)
+        if new_view is not None:
+            label = progress.finish_label(new_view, st.session_state.get(RUNS_KEY, []), tracker)
+            status.update(label=label, state="complete", expanded=False)
+    if new_view is None:
+        finish_line.show()  # nothing was re-run: the run on screen keeps its line, drawn below the failed status box
+        return
     finish_line.start_run()  # accepted and finished: the old finish line is replaced (a refused edit keeps it)
     record_run(new_view, (label, "complete"))
     # The results header, cards and this panel were already drawn for the parent run in this script pass;

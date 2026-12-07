@@ -138,3 +138,19 @@ def test_history_rows_read_plainly_for_odd_runs(run_view: AgentRunView, refused_
     rows = history_rows([refused_view, orphan], {"r1": RunOrigin("description")})
     assert rows[0]["Change (from run)"] == "first run (from a description)" and rows[0]["Weight"] == EMPTY_CELL
     assert "gone" in rows[1]["Change (from run)"] and rows[1]["Result"] == "Works"
+
+
+def test_a_kit_settings_only_change_says_so(run_view: AgentRunView) -> None:
+    kit = run_view.fabrication.model_copy(update={"bed_width_m": run_view.fabrication.bed_width_m + 0.1})
+    second = replace(run_view, run_id="b", fabrication=kit)
+    rows = history_rows([run_view, second], {"b": RunOrigin("form", "r1")})
+    assert rows[1]["Change (from run)"] == "form: kit settings changed (from #1)"
+
+
+def test_a_missing_depth_says_depth_not_recorded_rather_than_no_change(run_view: AgentRunView) -> None:
+    unstamped = replace(run_view, run_id="b", run_stages=None)
+    rows = history_rows([run_view, unstamped], {"b": RunOrigin("form", "r1")})
+    assert rows[1]["Change (from run)"] == "form: depth not recorded (from #1)"
+    rows = history_rows([replace(run_view, run_stages=None), replace(run_view, run_id="b")],
+                        {"b": RunOrigin("form", "r1")})
+    assert rows[1]["Change (from run)"] == "form: depth not recorded (from #1)"
