@@ -3,7 +3,7 @@
 The two controls are mapped onto the `with_aero_cad` / `with_sitl` session keys that `agent_service.run` / `rerun`
 already read, so neither signature changes. `stage_flags` is the whole mapping and is pinned by a test.
 """
-from typing import Final, Literal
+from typing import Final, Literal, Optional
 
 import streamlit as st
 
@@ -12,7 +12,7 @@ from src import pipeline
 RunDepth = Literal["quick", "full_no_flight", "full"]
 RUN_DEPTH_KEY: Final = "run_depth"
 SKIP_FLIGHT_KEY: Final = "skip_flight"
-SHOW_LOG_KEY: Final = "show_log"  # read by progress.status_progress callers
+SHOW_LOG_KEY: Final = "show_log"  # read through technical_log_on()
 WITH_AERO_CAD_KEY: Final[str] = "with_aero_cad"
 WITH_SITL_KEY: Final[str] = "with_sitl"
 QUICK: Final[str] = "quick"
@@ -20,6 +20,9 @@ FULL: Final[str] = "full"
 DEPTH_CHOICES: Final[tuple[str, ...]] = (QUICK, FULL)
 DEPTH_LABELS: Final[dict[str, str]] = {QUICK: "Quick check (seconds)",
                                        FULL: "Full design with simulated flight (minutes)"}
+FULL_NO_FLIGHT_LABEL: Final[str] = "Full design (minutes)"  # OpenVSP here but no ArduPilot SITL: nothing can fly
+DOCKER_HINT: Final[str] = "Needs the Docker image: docker compose up ui"
+NO_SITL_HINT: Final[str] = "ArduPilot SITL is not installed here, so the simulated flight cannot run."
 RESULT_DEPTH_LABELS: Final[dict[RunDepth, str]] = {"quick": "Quick", "full_no_flight": "Full, no flight",
                                                    "full": "Full"}
 
@@ -31,9 +34,29 @@ def stage_flags(depth: str, skip_flight: bool, aero_available: bool, sitl_availa
     return aero_cad, aero_cad and sitl_available and not skip_flight
 
 
-def sitl_possible() -> bool:
-    """The simulated flight can run here: it needs both OpenVSP (aero + CAD) and ArduPilot SITL."""
-    return pipeline.aero_cad_available() and pipeline.sitl_available()
+def depth_labels(aero_available: bool, sitl_available: bool) -> dict[str, str]:
+    """The radio's labels. With OpenVSP but no SITL the full design does not promise a flight; on the host the
+    whole radio is greyed with the Docker hint, so it keeps the Docker image's labels."""
+    return {**DEPTH_LABELS, FULL: FULL_NO_FLIGHT_LABEL} if aero_available and not sitl_available else DEPTH_LABELS
+
+
+def skip_flight_hint(aero_available: bool, sitl_available: bool) -> Optional[str]:
+    """Why "skip the simulated flight" is greyed (None when the flight can run): on the host the whole toolchain is
+    missing (the Docker hint); with OpenVSP but no SITL only SITL is missing, so the Docker hint would be wrong."""
+    if not aero_available:
+        return DOCKER_HINT
+    return None if sitl_available else NO_SITL_HINT
+
+
+def current_stages() -> tuple[bool, bool]:
+    """(with_aero_cad, with_sitl) for the run about to start; the flight never runs without aero + CAD."""
+    aero_cad: bool = st.session_state[WITH_AERO_CAD_KEY]
+    return aero_cad, aero_cad and st.session_state[WITH_SITL_KEY]
+
+
+def technical_log_on() -> bool:
+    """The Advanced "show technical log" box: raw progress lines go into the status box too."""
+    return st.session_state.get(SHOW_LOG_KEY, False)
 
 
 def apply_depth() -> None:

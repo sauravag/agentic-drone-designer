@@ -16,8 +16,8 @@ from src.ui.assumptions_panel import render_assumptions_panel
 from src.ui.examples import EXAMPLE_MISSIONS
 from src.ui.fabrication_panel import render_fabrication_panel
 from src.ui.requirements_form import requirements_box
-from src.ui.run_depth import (DEPTH_CHOICES, DEPTH_LABELS, RUN_DEPTH_KEY, SHOW_LOG_KEY, SKIP_FLIGHT_KEY, apply_depth,
-                              sitl_possible)
+from src.ui.run_depth import (DEPTH_CHOICES, RUN_DEPTH_KEY, SHOW_LOG_KEY, SKIP_FLIGHT_KEY, apply_depth,
+                              depth_labels, skip_flight_hint)
 
 PENDING_DESIGN_KEY: Final = "pending_design"
 PENDING_DESCRIPTION_KEY: Final = "pending_description"
@@ -30,10 +30,10 @@ TITLE: Final[str] = "ISR-Forge"
 SUBTITLE: Final[str] = "Design a Group 1–3 ISR drone from what the mission needs."
 START_TABS: Final[tuple[str, str]] = ("Fill in the requirements", "Describe it in words")
 ADVANCED_TABS: Final[tuple[str, str, str]] = ("Design assumptions", "Laser kit settings", "Run options")
-DOCKER_HINT: Final[str] = "Needs the Docker image: docker compose up ui"
 DEPTH_HELP: Final[str] = ("Quick check: sizing and parts only. Full design: adds OpenVSP aerodynamics, the 3D model "
                           "and an ArduPilot simulated take-off and doublet test.")
-HOST_DEPTH_HELP: Final[str] = f"Only the quick check runs here. The full design: {DOCKER_HINT}"
+HOST_DEPTH_HELP: Final[str] = ("Only the quick check runs here; the full design needs the Docker image: "
+                                "docker compose up ui")
 SKIP_FLIGHT_HELP: Final[str] = "Full design without the ArduPilot simulated flight test (saves a few minutes)."
 SHOW_LOG_HELP: Final[str] = "Also print the agent's raw tool-call lines in the progress box."
 DESIGN_HELP: Final[str] = ("Designs from the requirements in the first tab. A description has its own button in "
@@ -72,14 +72,17 @@ def _describe_tab() -> None:
 def _depth_choice() -> None:
     """Greyed as a whole on the host (no OpenVSP): only the quick check can run there."""
     available: bool = pipeline.aero_cad_available()
-    st.radio("How thorough?", DEPTH_CHOICES, key=RUN_DEPTH_KEY, format_func=DEPTH_LABELS.get, on_change=apply_depth,
+    labels: dict[str, str] = depth_labels(available, pipeline.sitl_available())
+    st.radio("How thorough?", DEPTH_CHOICES, key=RUN_DEPTH_KEY, format_func=labels.get, on_change=apply_depth,
              disabled=not available, horizontal=True, help=DEPTH_HELP if available else HOST_DEPTH_HELP)
 
 
 def _run_options() -> None:
-    can_fly: bool = sitl_possible()
-    st.checkbox("skip the simulated flight", key=SKIP_FLIGHT_KEY, on_change=apply_depth, disabled=not can_fly,
-                help=SKIP_FLIGHT_HELP if can_fly else DOCKER_HINT)
+    hint: Optional[str] = skip_flight_hint(pipeline.aero_cad_available(), pipeline.sitl_available())
+    if hint is not None:  # nothing can fly here: the box is greyed and ticked
+        st.session_state[SKIP_FLIGHT_KEY] = True
+    st.checkbox("skip the simulated flight", key=SKIP_FLIGHT_KEY, on_change=apply_depth, disabled=hint is not None,
+                help=hint or SKIP_FLIGHT_HELP)
     st.checkbox("show technical log", key=SHOW_LOG_KEY, help=SHOW_LOG_HELP)
 
 

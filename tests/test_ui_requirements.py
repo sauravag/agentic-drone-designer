@@ -15,7 +15,7 @@ import pytest
 
 from src import pipeline
 from src.ui.examples import EXAMPLE_MISSIONS
-from tests.test_ui import _quick
+from tests.ui_helpers import quick as _quick
 
 APP_PATH = Path(__file__).resolve().parents[1] / "src" / "ui" / "app.py"
 ZT30 = "SIYI ZT30"
@@ -49,7 +49,8 @@ def test_the_page_offers_one_start_path(tmp_path: Path, monkeypatch: pytest.Monk
     assert at.radio(key="run_depth").options == ["Quick check (seconds)",
                                                  "Full design with simulated flight (minutes)"]
     assert any(e.label == "Advanced" for e in at.expander)
-    assert at.checkbox(key="skip_flight") is not None and at.checkbox(key="show_log") is not None
+    assert at.checkbox(key="skip_flight").label == "skip the simulated flight"
+    assert at.checkbox(key="show_log").label == "show technical log"
     assert {"Payload", "Mission", "Envelope", "Avionics"} <= {s.value for s in at.subheader}
 
 
@@ -60,7 +61,22 @@ def test_the_depth_radio_is_greyed_on_the_host_with_the_docker_hint(tmp_path: Pa
     at = _app(tmp_path, monkeypatch)
     depth = at.radio(key="run_depth")
     assert depth.disabled
-    assert "docker compose up ui" in depth.help
+    assert depth.help == "Only the quick check runs here; the full design needs the Docker image: docker compose up ui"
+    skip = at.checkbox(key="skip_flight")
+    assert skip.disabled and skip.value
+    assert "docker compose up ui" in skip.help
+
+
+def test_without_sitl_the_flight_is_skipped_and_the_hint_names_sitl(tmp_path: Path,
+                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pipeline, "aero_cad_available", lambda: True)  # OpenVSP here, ArduPilot SITL missing
+    monkeypatch.setattr(pipeline, "sitl_available", lambda: False)
+    at = _app(tmp_path, monkeypatch)
+    skip = at.checkbox(key="skip_flight")
+    assert skip.disabled and skip.value
+    assert "SITL" in skip.help and "docker" not in skip.help.lower()
+    assert at.radio(key="run_depth").options == ["Quick check (seconds)", "Full design (minutes)"]
+    assert at.session_state["with_aero_cad"] is True and at.session_state["with_sitl"] is False
 
 
 def test_model_change_fills_mass_and_power(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -224,3 +240,30 @@ def test_the_depth_controls_feed_the_stage_flags_of_the_run(tmp_path: Path, monk
     at.run()
     assert not at.exception
     assert calls == [(True, True), (True, False), (False, False)]
+
+
+RAW_LINE: Final[str] = "[Tool] raw tool-call line for the log test"
+
+
+def _progress_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, show_log: bool) -> list[str]:
+    """Run Design aircraft with a fake run that reports one raw tool line; return the markdown text drawn."""
+    from src.ui import agent_service
+
+    def fake_run(*args: object, **kwargs: Any) -> object:
+        kwargs["progress"](RAW_LINE)
+        return agent_service.AgentRunView("error", message="stop")
+
+    monkeypatch.setattr(agent_service, "run", fake_run)
+    at = _app(tmp_path, monkeypatch)
+    if show_log:
+        at.checkbox(key="show_log").check()
+    at.button(key="submit").click()
+    at.run()
+    assert not at.exception
+    return [m.value for m in at.markdown]
+
+
+
+def test_show_technical_log_writes_the_raw_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert RAW_LINE not in _progress_lines(tmp_path, monkeypatch, show_log=False)
+    assert RAW_LINE in _progress_lines(tmp_path / "log", monkeypatch, show_log=True)

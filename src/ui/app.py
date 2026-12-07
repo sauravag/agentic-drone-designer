@@ -69,10 +69,9 @@ def _execute(assumptions: DesignAssumptions, fabrication: FabricationSettings, p
              requirements: Optional[OperationalRequirements] = None) -> None:
     with st.status("Designing…", expanded=True) as status:
         try:
-            do_aero: bool = st.session_state[run_depth.WITH_AERO_CAD_KEY]
-            do_sitl: bool = do_aero and st.session_state[run_depth.WITH_SITL_KEY]
+            do_aero, do_sitl = run_depth.current_stages()
             tracker = progress.StepTracker(progress.plan_steps(bool(prompt), do_aero, do_sitl))
-            write = progress.status_progress(status, tracker, st.session_state.get(run_depth.SHOW_LOG_KEY, False))
+            write = progress.status_progress(status, tracker, run_depth.technical_log_on())
             view = agent_service.run(OUTPUTS_ROOT, DB_PATH, with_aero_cad=do_aero, with_sitl=do_sitl, progress=write,
                                      prompt=prompt, requirements=requirements,
                                      design_assumptions=assumptions, fabrication=fabrication)

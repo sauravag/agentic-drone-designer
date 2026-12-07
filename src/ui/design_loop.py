@@ -21,7 +21,7 @@ from src.schemas.changes import (FIELD_LABELS, LABEL_MAX_LEN, AssumptionChanges,
                                  RequirementChanges)
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec
-from src.ui import agent_service, fabrication_panel, progress
+from src.ui import agent_service, fabrication_panel, progress, run_depth
 from src.ui.agent_service import AgentRunView, NoChangeError
 from src.ui.change_format import change_text
 
@@ -313,11 +313,10 @@ def _rerun(view: AgentRunView, change: ChangeSet, source: Source, outputs_root: 
     fabrication = _kit_settings_or_stop(view)
     if fabrication is None:
         return
-    do_aero: bool = st.session_state["with_aero_cad"]
-    do_sitl: bool = do_aero and st.session_state["with_sitl"]
+    do_aero, do_sitl = run_depth.current_stages()
     tracker = progress.StepTracker(progress.plan_steps(False, do_aero, do_sitl))
     with st.status("Re-running with the change…", expanded=True) as status:
-        write = progress.status_progress(status, tracker, st.session_state.get("show_log", False))
+        write = progress.status_progress(status, tracker, run_depth.technical_log_on())
         try:
             new_view = agent_service.rerun(view, _edited_change(change), source, outputs_root, db_path,
                                            with_aero_cad=do_aero, with_sitl=do_sitl, progress=write,

@@ -15,6 +15,7 @@ from src.agent.llm import StructuredLLM
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import FCSArtifacts, PlantCaseResult
 from tests.reference_designs import G1_ELECTRIC_FW, REQ_FAILED
+from tests.ui_helpers import quick as _quick
 
 APP_PATH = Path(__file__).resolve().parents[1] / "src" / "ui" / "app.py"
 
@@ -142,13 +143,6 @@ def test_downloadable_files_stay_inside_the_run_folder(run: pipeline.DesignRun) 
 def test_the_pdf_report_is_downloadable(tmp_path: Path) -> None:
     (tmp_path / "design_report.pdf").write_bytes(b"%PDF-1.4")
     assert [f.name for f in presenters.downloadable_files(tmp_path)] == ["design_report.pdf"]
-
-
-def _quick(at: Any) -> None:
-    """Pick the quick check (sizing + parts only) when the depth radio is live; on the host it already is."""
-    depth = at.radio(key="run_depth")
-    if not depth.disabled:
-        depth.set_value("quick")
 
 
 def test_app_runs_a_sizing_only_design_headlessly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
