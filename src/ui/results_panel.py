@@ -142,17 +142,22 @@ def _closest_fixes(verdict: results_summary.Verdict, view: AgentRunView) -> None
     """'Closest fixes: A, or B.' under a refusal; the closing options are already defanged in the verdict."""
     if verdict.fixes:
         st.markdown("Closest fixes: " + ", or ".join(verdict.fixes) + ".")
-    elif view.sizing is None:
+    elif verdict.kind == "does_not_close" and view.sizing is None:
         st.markdown(NONE_CLOSE)
 
 
 def _technical_detail(view: AgentRunView) -> None:
     """The raw failure text (critic note, failed gates' details), kept out of the headline."""
-    lines: list[str] = [inline(view.non_convergence)] if view.non_convergence else []
-    lines += [inline(str(g["detail"])) for g in view.gates if g.get("status") == "fail" and g.get("detail")]
+    # the critic's note already carries every failed gate's detail; list the gates' own only without it
+    lines: list[str] = ([inline(view.non_convergence)] if view.non_convergence else
+                        [inline(str(g["detail"])) for g in view.gates if g.get("status") == "fail" and g.get("detail")])
     if lines:
         with st.expander(TECHNICAL_DETAIL):
             st.markdown("\n".join(f"- {line}" for line in lines))
+
+
+def _show_verdict(verdict: results_summary.Verdict) -> None:
+    getattr(st, VERDICT_WIDGETS[verdict.kind])(verdict.sentence)  # already defanged by results_summary
 
 
 def render_summary(view: AgentRunView, number: Optional[int]) -> None:
@@ -162,9 +167,9 @@ def render_summary(view: AgentRunView, number: Optional[int]) -> None:
     if banner:
         st.warning(banner)
     verdict = results_summary.verdict(view)
-    getattr(st, VERDICT_WIDGETS[verdict.kind])(verdict.sentence)  # already defanged by results_summary
+    _show_verdict(verdict)
     if verdict.bullets:
-        st.markdown("\n".join(f"- {bullet}" for bullet in verdict.bullets))
+        st.markdown("\n".join(f"- {inline(bullet)}" for bullet in verdict.bullets))
     _closest_fixes(verdict, view)
     _technical_detail(view)
     st.dataframe(results_summary.asked_got_rows(view), hide_index=True, width="stretch")
@@ -176,11 +181,11 @@ def render_summary(view: AgentRunView, number: Optional[int]) -> None:
 
 
 def render_results(view: AgentRunView, outputs_root: Path, db_path: Path) -> None:
-    if view.status == agent_service.STATUS_CLARIFY:
-        st.info(f"Clarification needed: {defang(view.message or '')}")
+    if view.status in (agent_service.STATUS_CLARIFY, agent_service.STATUS_ERROR):
+        _show_verdict(results_summary.verdict(view))
         return
-    if view.status == agent_service.STATUS_ERROR or view.requirements is None:
-        st.error(defang(view.message or GENERIC_FAILURE))
+    if view.requirements is None:
+        st.error(GENERIC_FAILURE)
         return
     st.header(defang(view.requirements.mission_name))
     render_summary(view, results_summary.run_number(st.session_state.get("runs", []), view.run_id))

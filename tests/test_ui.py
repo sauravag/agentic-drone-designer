@@ -990,3 +990,62 @@ def test_an_auto_to_hybrid_run_shows_the_chosen_marker_and_its_reason(tmp_path: 
     at = _show(tmp_path, monkeypatch, view)
     got = [row["Got"] for d in at.dataframe if "Got" in d.value.columns for _, row in d.value.iterrows()]
     assert any("series hybrid (petrol generator) · chosen: " in cell for cell in got)
+
+
+# ------------------------------------------------------ review fixes (round 1) ---
+def test_a_clarification_shows_the_needs_information_verdict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui import agent_service
+
+    view = agent_service.AgentRunView(agent_service.STATUS_CLARIFY, "What is the payload mass? [x](http://e.com)")
+    at = _show(tmp_path, monkeypatch, view)
+    (info,) = [i for i in at.info if i.value.startswith("Needs more information:")]
+    assert "\\[x\\]" in info.value  # defanged once, by the verdict
+    assert not at.error and not any("Clarification needed" in i.value for i in at.info)
+
+
+def test_an_error_run_shows_the_error_verdict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui import agent_service
+
+    view = agent_service.AgentRunView(agent_service.STATUS_ERROR, "parser unavailable")
+    at = _show(tmp_path, monkeypatch, view)
+    assert any(e.value == "parser unavailable" and e.icon == "❌" for e in at.error)
+
+
+def test_a_converged_view_without_a_sizing_does_not_say_no_change_closes_it(tmp_path: Path,
+                                                                           monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui import agent_service
+
+    view = agent_service.AgentRunView("converged", run_id="r1", out_dir=tmp_path, requirements=G1_ELECTRIC_FW)
+    at = _show(tmp_path, monkeypatch, view)
+    assert not any("No single change closes it" in m.value for m in at.markdown)
+
+
+def test_a_refusal_without_closing_options_says_no_change_closes_it(tmp_path: Path,
+                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui import agent_service
+
+    view = agent_service.AgentRunView("not_converged", run_id="r1", out_dir=tmp_path, requirements=REQ_FAILED,
+                                      gates=(MASS_SPIRAL_GATE,))
+    at = _show(tmp_path, monkeypatch, view)
+    assert any(m.value == "No single change closes it" for m in at.markdown)
+
+
+def test_technical_detail_lists_a_failed_gates_detail_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
+    view = replace(_two_closing_options_view(tmp_path), gates=(MASS_SPIRAL_GATE,),
+                   non_convergence="NON-CONVERGENCE: the design did not pass every critic gate: "
+                                   "sizing failed: spiral")
+    at = _show(tmp_path, monkeypatch, view)
+    detail = " ".join(m.value for m in at.markdown if "NON-CONVERGENCE" in m.value)
+    assert detail.count("sizing failed: spiral") == 1
+
+
+def test_an_unknown_gates_detail_is_defanged_in_the_bullets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                            run: pipeline.DesignRun) -> None:
+    from dataclasses import replace
+
+    gate = {"name": "mystery", "passed": False, "status": "fail", "detail": "see [x](http://e.com)"}
+    view = replace(_viewer_view(run, tmp_path), status="not_converged", gates=(gate,))
+    at = _show(tmp_path, monkeypatch, view)
+    assert any("\\[x\\]" in m.value for m in at.markdown) and not any("[x](" in m.value for m in at.markdown)

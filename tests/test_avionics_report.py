@@ -184,3 +184,9 @@ def test_power_budget_rows_carry_units_on_every_row(g1: tuple[SizingOutput, Sele
     assert sizing.avionics_set is not None
     rows = electrical_presenters.power_budget_rows(sizing.avionics_set, 5.0, sizing.avionics_power_w)
     assert all(r["Max (W)"].endswith(" W") and r["Energy (W)"].endswith(" W") for r in rows)
+
+
+def test_range_needed_row_uses_the_radius_from_base_wording(g1: tuple[SizingOutput, SelectedBOM]) -> None:
+    sizing, _ = g1
+    text = dict(electrical_presenters.link_budget_rows(G1_ELECTRIC_FW, sizing.avionics_set))["Range needed"]
+    assert "radius from base" in text and "combat radius" not in text

@@ -103,7 +103,7 @@ def link_budget_rows(req: OperationalRequirements, aset: AvionicsSet) -> list[tu
         ("Datalink ground unit", _ground_unit_text(aset)),
         ("Rated range", f"{link.rated_range_km:g} km{inferred}"),
         ("Range needed", f"{LINK_RANGE_MARGIN * req.combat_radius_km:g} km ({LINK_RANGE_MARGIN:g} x the "
-                         f"{req.combat_radius_km:g} km combat radius)"),
+                         f"{req.combat_radius_km:g} km radius from base)"),
         ("Radio horizon", f"{horizon:.1f} km (ground antenna {req.ground_antenna_height_m:g} m, aircraft "
                           f"{aircraft_m:g} m above the ground station)"),
         ("RC receiver", f"{receiver.name} ({receiver.protocol}): covers the {RC_LOCAL_RANGE_KM:g} km take-off and "
