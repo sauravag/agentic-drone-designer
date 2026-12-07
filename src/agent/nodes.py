@@ -431,6 +431,7 @@ def compile_report(state: DesignState, ctx: AgentContext) -> Update:
         "run_id": inputs.run_id, "status": run_status(state), "converged": inputs.converged,
         "sitl_passed": sitl_passed(state), "iterations": inputs.iterations,
         "final_overrides": state.get("sizing_overrides") or {}, "report": path.name,
+        "run_stages": {"aero_cad": ctx.with_aero_cad, "sitl": ctx.with_sitl},  # reread on Open (run depth)
         "report_pdf": pdf.name if pdf else None,
         "non_default_assumptions": {k: list(v) for k, v in inputs.design_assumptions.non_default().items()},
         "explorer_note": note, "lineage": lineage.model_dump(mode="json") if lineage else None})

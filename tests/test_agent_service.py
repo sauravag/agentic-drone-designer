@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -255,3 +256,25 @@ def test_old_lineage_records_load_without_fabrication_changes() -> None:
     lineage = RunLineage.model_validate({"parent_run_id": "r", "change_source": "chat", "change_set": {
         "label": "x", "requirements": {}, "assumptions": {}, "knobs": {}}})
     assert lineage.fabrication_changes == ()
+
+
+def test_a_run_saves_its_stages_and_a_view_without_them_reads_them_back(tmp_path: Path, no_key: None) -> None:
+    view = _run(tmp_path, requirements=G1_ELECTRIC_FW)
+    assert view.out_dir is not None
+    saved = json.loads((view.out_dir / "run_summary.json").read_text())
+    assert saved["run_stages"] == {"aero_cad": False, "sitl": False}
+    bare = replace(view, run_stages=None)
+    assert agent_service.with_saved_stages(bare).run_stages == {"aero_cad": False, "sitl": False}
+    assert agent_service.with_saved_stages(view) is view  # a view that knows its stages keeps them
+
+
+def test_an_older_run_folder_without_stages_loads_with_none(tmp_path: Path, no_key: None) -> None:
+    view = _run(tmp_path, requirements=G1_ELECTRIC_FW)
+    assert view.out_dir is not None
+    path = view.out_dir / "run_summary.json"
+    saved = json.loads(path.read_text())
+    del saved["run_stages"]
+    path.write_text(json.dumps(saved))
+    assert agent_service.with_saved_stages(replace(view, run_stages=None)).run_stages is None
+    path.write_text("not json")  # an unreadable summary is "does not say", never an error on Open
+    assert agent_service.with_saved_stages(replace(view, run_stages=None)).run_stages is None

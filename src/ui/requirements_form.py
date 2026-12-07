@@ -9,7 +9,7 @@ import streamlit as st
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec
 from src.schemas.requirements import (
     ARK_JETSON_PAB, BUILT_UP_WING, ENABLED_LAYOUTS, EPP_LAYOUTS, LAYOUT_LABELS, WING_MATERIAL_LABELS)
-from src.ui import presenters
+from src.ui import form_sync, presenters
 from src.ui.field_help import FIELD_HELP
 
 AIRFRAMES: Final[tuple[str, ...]] = ("auto", "fixed_wing", "quadplane_vtol")
@@ -109,6 +109,8 @@ def requirements_box() -> None:
     """A fragment, not a form: each edit reruns only this box, so the payload prefill and the ARK greying are live.
     Design aircraft sits outside the box (start_panel), so its click reruns the whole app."""
     with st.container(border=True):
+        if (caption := form_sync.inputs_caption()) is not None:
+            st.caption(caption)
         st.text_input(presenters.FIELD_LABELS["mission_name"], key="mission_name", max_chars=200)
         payload, mission, envelope, avionics = st.columns(4)
         with payload:

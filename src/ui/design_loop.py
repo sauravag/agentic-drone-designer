@@ -20,7 +20,7 @@ from src.agent.report import defang, inline
 from src.schemas.changes import (FIELD_LABELS, LABEL_MAX_LEN, AssumptionChanges, ChangeSet, KnobChanges,
                                  RequirementChanges)
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec
-from src.ui import agent_service, fabrication_panel, progress, run_depth
+from src.ui import agent_service, fabrication_panel, form_sync, progress, run_depth
 from src.ui.agent_service import AgentRunView, NoChangeError
 from src.ui.change_format import change_text
 
@@ -60,10 +60,12 @@ def record_run(view: AgentRunView) -> None:
     st.session_state[PENDING_KEY] = None
     if view.run_id is not None:
         st.session_state[RUNS_KEY] = [*st.session_state.get(RUNS_KEY, []), view]
-    # The panel follows the shown design's kit settings (a re-run's are the panel's own, R37). Error and
-    # clarification views never ran with settings (they carry the default), so they must not overwrite the
-    # designer's. Rerun now: the queued settings are applied before the designer can edit (or reset) anything.
-    if view.has_design and fabrication_panel.restore(view.fabrication):
+    # The form and the kit panel follow the shown design (a re-run's kit settings are the panel's own, R37). Error
+    # and clarification views carry defaults, not inputs, so they must not overwrite the designer's. Rerun now: the
+    # queued inputs are applied before the designer can edit (or reset) anything.
+    queued_inputs: bool = form_sync.load_inputs(view)
+    queued_kit: bool = view.has_design and fabrication_panel.restore(view.fabrication)
+    if queued_inputs or queued_kit:
         st.rerun()
 
 
@@ -97,6 +99,7 @@ def _open(view: AgentRunView) -> None:
     st.session_state[LAST_RUN_KEY] = view
     if view.has_design:
         fabrication_panel.restore(view.fabrication)  # on_click: applied by the rerun that follows the callback
+    form_sync.load_inputs(view)
     st.session_state[PENDING_KEY] = None
 
 

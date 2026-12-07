@@ -422,7 +422,7 @@ def test_failed_design_offers_cards_and_a_linked_rerun(tmp_path: Path, monkeypat
     assert at.session_state["pending_change"] is None
 
 
-def test_reopening_a_run_shows_its_own_assumptions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_reopening_a_run_loads_its_own_assumptions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
     first = at.session_state["last_run"].run_id
     at.number_input(key="assume_liion_specific_energy_wh_kg").set_value(300.0)
@@ -432,7 +432,47 @@ def test_reopening_a_run_shows_its_own_assumptions(tmp_path: Path, monkeypatch: 
     at.run()
     assert not at.exception
     assert at.session_state["last_run"].design_assumptions.liion_specific_energy_wh_kg == 200
-    assert at.number_input(key="assume_liion_specific_energy_wh_kg").value == 300  # the panel keeps the designer's
+    assert at.number_input(key="assume_liion_specific_energy_wh_kg").value == 200  # Open loads the run's own
+
+
+def test_open_fills_the_form_and_the_depth_controls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    first = at.session_state["last_run"].run_id
+    at.number_input(key="endurance_hours").set_value(1.0)
+    at.button(key="submit").click()
+    at.run()
+    assert at.number_input(key="endurance_hours").value == 1.0
+    at.button(key=f"open_run_{first}").click()
+    at.run()
+    assert not at.exception
+    assert at.number_input(key="endurance_hours").value == 2.0
+    assert at.radio(key="run_depth").value == "quick"
+    assert any(c.value == "Inputs of run #1" for c in at.caption)
+
+
+def test_a_finished_description_run_fills_the_form(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui import agent_service
+    from tests.reference_designs import G1_VTAIL_PUSHER_FW
+
+    view = agent_service.AgentRunView("converged", run_id="r1", out_dir=tmp_path,
+                                      requirements=G1_VTAIL_PUSHER_FW)
+    at = _show(tmp_path, monkeypatch, view)
+    assert at.selectbox(key="airframe_layout").value == G1_VTAIL_PUSHER_FW.airframe_layout
+    assert at.text_input(key="mission_name").value == G1_VTAIL_PUSHER_FW.mission_name
+
+
+def test_an_error_view_never_overwrites_the_form(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui import agent_service
+
+    at = _llm_app(tmp_path, monkeypatch)
+    at.text_input(key="mission_name").set_value("My typed name")
+    at.run()
+    monkeypatch.setattr(agent_service, "run", lambda *a, **k: agent_service.AgentRunView("error", "boom"))
+    at.button(key="submit_prompt").click()
+    at.run()
+    assert not at.exception
+    assert at.text_input(key="mission_name").value == "My typed name"
+    assert not any(c.value.startswith("Inputs of run") for c in at.caption)
 
 
 def test_converged_design_can_explore_improvements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -947,6 +987,7 @@ def test_preset_loads_the_examples_own_avionics(tmp_path: Path, monkeypatch: pyt
     assert at.checkbox(key="companion_computer_cube").value is False
     assert at.selectbox(key="flight_controller").value == example.flight_controller
     assert at.checkbox(key="airspeed_sensor_fitted").value is example.airspeed_sensor_fitted
+    assert at.session_state["inputs_of_run"] is None
 
 
 def test_preset_after_the_ark_stack_loads_the_examples_cube_avionics(tmp_path: Path,
@@ -1112,7 +1153,9 @@ def test_a_run_shows_step_labels_and_ends_with_the_run_number_verdict_and_time(
 
     from src.ui import agent_service
 
-    view = replace(_two_closing_options_view(tmp_path), status="converged", non_convergence=None, gates=())
+    # requirements equal to the form's: a run whose inputs differ reruns to fill the form, which ends its status box
+    view = replace(_two_closing_options_view(tmp_path), status="converged", non_convergence=None, gates=(),
+                   requirements=next(iter(EXAMPLE_MISSIONS.values())))
 
     def fake_run(*args: Any, progress: Any, **kwargs: Any) -> Any:
         progress("run_sizing (iteration 0, overrides none)")

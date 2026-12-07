@@ -6,6 +6,7 @@ same loop with the rule-table critic and a template narrative when no API key is
 and model come only from the environment (.env) via src/agent/providers.py; the form cannot change them.
 """
 
+import json
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Final, Literal, Mapping, Optional
@@ -71,6 +72,20 @@ class AgentRunView:
     @property
     def has_design(self) -> bool:
         return self.status not in (STATUS_CLARIFY, STATUS_ERROR)
+
+
+def with_saved_stages(view: AgentRunView) -> AgentRunView:
+    """`view` with the stages its run folder recorded (`run_stages` in run_summary.json) when it has none itself.
+    An older folder, a missing or unreadable summary leaves them None: the run does not say, and Open shows that."""
+    if view.run_stages is not None or view.out_dir is None:
+        return view
+    try:
+        saved = json.loads((view.out_dir / "run_summary.json").read_text()).get("run_stages")
+    except (OSError, ValueError):
+        return view
+    valid = isinstance(saved, dict) and set(saved) == {"aero_cad", "sitl"} and all(
+        isinstance(v, bool) for v in saved.values())
+    return replace(view, run_stages=saved) if valid else view
 
 
 def llm_problem() -> Optional[str]:

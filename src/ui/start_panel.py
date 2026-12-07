@@ -11,7 +11,7 @@ import streamlit as st
 from src import pipeline
 from src.agent.providers import LLMConfigError
 from src.agent.report import defang
-from src.ui import agent_service, presenters
+from src.ui import agent_service, form_sync, presenters
 from src.ui.assumptions_panel import render_assumptions_panel
 from src.ui.examples import EXAMPLE_MISSIONS
 from src.ui.fabrication_panel import render_fabrication_panel
@@ -45,6 +45,7 @@ def load_preset() -> None:
     """on_change of the example picker (and a fresh page): every input, hardware included, from the example."""
     for key, value in presenters.form_widget_values(EXAMPLE_MISSIONS[st.session_state[PRESET_KEY]]).items():
         st.session_state[key] = value
+    st.session_state[form_sync.INPUTS_OF_KEY] = None  # the form no longer shows a run's inputs
 
 
 def _llm_info() -> None:

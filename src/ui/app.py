@@ -28,7 +28,7 @@ from src.schemas.requirements import OperationalRequirements  # noqa: E402
 from src.tools.database.seed_data import DEFAULT_DB_PATH  # noqa: E402
 from src.schemas.assumptions import DesignAssumptions  # noqa: E402
 from src.schemas.fabrication import FabricationSettings  # noqa: E402
-from src.ui import (agent_service, design_loop, presenters, progress, results_panel, run_depth,  # noqa: E402
+from src.ui import (agent_service, design_loop, form_sync, presenters, progress, results_panel, run_depth,  # noqa: E402
                     start_panel)
 from src.ui.agent_service import AgentRunView  # noqa: E402
 from src.ui.assumptions_panel import current_assumptions  # noqa: E402
@@ -138,6 +138,7 @@ def _run_form(values: dict[str, Any]) -> None:
 # ------------------------------------------------------------------ output ---
 def main() -> None:
     st.set_page_config(page_title="ISR-Forge", layout="wide")
+    form_sync.apply_pending_inputs()  # before any widget: it writes widget keys
     _init_state()
     start_panel.render_start()
     if st.session_state.pop(start_panel.PENDING_DESCRIPTION_KEY, False):
