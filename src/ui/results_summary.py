@@ -238,18 +238,28 @@ def _size_class_rows(view: AgentRunView) -> list[dict[str, str]]:
     return _choice_row("Size class", asked_raw, asked, got_raw, got)
 
 
+def weight_text(view: AgentRunView) -> Optional[str]:
+    """'12.3 kg': the sizing's take-off mass; None when the run has no sizing."""
+    return None if view.sizing is None else f"{view.sizing.mtow_kg:.1f} kg"
+
+
+def parts_cost_text(view: AgentRunView) -> Optional[str]:
+    """The air-vehicle parts total; None when the run has no sizing (nothing to price)."""
+    if view.sizing is None:
+        return None
+    return NOT_PRICED_TEXT if view.cost is None else total_text(view.cost)
+
+
 def _row_weight_span(view: AgentRunView) -> dict[str, str]:
     sizing = view.sizing
     if sizing is None:
         return _row("Weight / span", "", NOT_COMPUTED)
     built = "" if view.cad is None else f" · {view.cad.as_built_mass_kg:.2f} kg as built"
-    return _row("Weight / span", "", f"{sizing.mtow_kg:.1f} kg / {sizing.wingspan_m:.2f} m{built}")
+    return _row("Weight / span", "", f"{weight_text(view)} / {sizing.wingspan_m:.2f} m{built}")
 
 
 def _row_parts_cost(view: AgentRunView) -> dict[str, str]:
-    if view.sizing is None:
-        return _row("Parts cost", "", NOT_COMPUTED)
-    return _row("Parts cost", "", NOT_PRICED_TEXT if view.cost is None else total_text(view.cost))
+    return _row("Parts cost", "", parts_cost_text(view) or NOT_COMPUTED)
 
 
 RowBuilder = Callable[[AgentRunView], list[dict[str, str]]]

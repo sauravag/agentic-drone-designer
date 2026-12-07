@@ -3,12 +3,11 @@ design history. Rendering only; every number shown comes from the explorer / sol
 
 Session keys: `runs` (list of AgentRunView, newest last), `last_run` (the view in the results area),
 `pending_change` (tuple[ChangeSet, source] | None), `explored_options` (run_id -> improvement options as JSON).
-RUNS_KEY and PENDING_KEY are defined in review_widgets (edit_panel needs them; defining them here would be an import
-cycle) and re-exported here.
+The keys shared with other modules live in session_keys; the finished run's status line in finish_line; the history
+table in history.
 """
 
 import logging
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Literal, Optional
 
@@ -21,18 +20,16 @@ from src.agent.explorer import TIME_BUDGET_REASON
 from src.agent.providers import LLMConfigError
 from src.agent.report import defang, inline
 from src.schemas.changes import FIELD_LABELS, LABEL_MAX_LEN, ChangeSet
-from src.ui import agent_service, edit_panel, fabrication_panel, form_sync, progress, run_depth
+from src.ui import agent_service, edit_panel, fabrication_panel, finish_line, form_sync, progress, run_depth
 from src.ui.agent_service import AgentRunView, NoChangeError
 from src.ui.change_format import change_text
-from src.ui.review_widgets import (PENDING_KEY, RUNS_KEY, SECTIONS, clear_review_state, edit_widget, review_key)
+from src.ui.history import ORIGINS_KEY, RunOrigin
+from src.ui.review_widgets import SECTIONS, clear_review_state, edit_widget, review_key
 from src.ui.run_depth import UNKNOWN_DEPTH_CAPTION
+from src.ui.session_keys import LAST_RUN_KEY, PENDING_KEY, RUNS_KEY
 
 logger = logging.getLogger(__name__)
 
-FINISHED_KEY: Final[str] = "finished_status"  # the FinishedStatus of the run the rerun wiped the live status box of
-FinishState = Literal["complete", "error"]
-FINISH_MARKS: Final[dict[str, str]] = {"complete": "✓", "error": "✗"}
-LAST_RUN_KEY: Final[str] = "last_run"
 EXPLORED_KEY: Final[str] = "explored_options"
 CLOSURE_MODE: Final[str] = "closure"
 CLOSING_HEADING: Final[str] = "Options that would close the design"
@@ -47,41 +44,23 @@ EDITED_SUFFIX: Final[str] = " (edited)"
 MINUS: Final[str] = "−"  # the typographic minus for mass savings
 MODEL_SAVING_LABEL: Final[str] = "model estimate"  # K-59: the improvement ranking basis
 KIT_SAVING_LABEL: Final[str] = "kit-closed"  # K-59: base closed MTOW - chosen option closed MTOW
-HISTORY_COLUMNS: Final[list[int]] = [4, 1]
 RERUN_FAILURE: Final[str] = "The re-run failed unexpectedly; details are in the server log."
 EXPLORE_FAILURE: Final[str] = "Exploring alternatives failed unexpectedly; details are in the server log."
 Source = Literal["option", "chat", "manual"]
 
 
 # ------------------------------------------------------------- session ---
-@dataclass(frozen=True)
-class FinishedStatus:
-    run_id: Optional[str]
-    label: str
-    state: FinishState
-
-
-def render_finished_status() -> None:
-    """Redraw the finished run's label as a plain status line after the rerun that filled the form (the rerun wipes
-    the live status box, so `record_run` kept its label and state). Shown only while that run is on screen."""
-    saved: Optional[FinishedStatus] = st.session_state.get(FINISHED_KEY)
-    last: Optional[AgentRunView] = st.session_state.get(LAST_RUN_KEY)
-    if saved is not None and last is not None and last.run_id == saved.run_id:
-        st.markdown(f"{FINISH_MARKS[saved.state]} {inline(saved.label)}")
-
-
-def start_run() -> None:
-    """A new run is starting: the previous run's saved status line is no longer wanted."""
-    st.session_state.pop(FINISHED_KEY, None)
-
-
-def record_run(view: AgentRunView, finish: Optional[tuple[str, FinishState]] = None) -> None:
+def record_run(view: AgentRunView, finish: Optional[tuple[str, finish_line.FinishState]] = None,
+               origin: Optional[RunOrigin] = None) -> None:
     """Show `view` and add it to the history (views without a run folder are shown but not listed).
-    `finish` is the run's status (label, state): kept across the rerun below so it can be redrawn as a line."""
+    `finish` is the run's status (label, state): kept across the rerun below so it can be redrawn as a line.
+    `origin` is how a run was started when its lineage does not say (a form or description run)."""
     st.session_state[LAST_RUN_KEY] = view
     st.session_state[PENDING_KEY] = None
     if view.run_id is not None:
         st.session_state[RUNS_KEY] = [*st.session_state.get(RUNS_KEY, []), view]
+        if origin is not None:
+            st.session_state[ORIGINS_KEY] = {**st.session_state.get(ORIGINS_KEY, {}), view.run_id: origin}
     # The form and the kit panel follow the shown design (a re-run's kit settings are the panel's own, R37). Error
     # and clarification views carry defaults, not inputs, so they must not overwrite the designer's. Rerun now: the
     # queued inputs are applied before the designer can edit (or reset) anything.
@@ -89,7 +68,7 @@ def record_run(view: AgentRunView, finish: Optional[tuple[str, FinishState]] = N
     queued_kit: bool = view.has_design and fabrication_panel.restore(view.fabrication)
     if queued_inputs or queued_kit:
         if finish is not None:
-            st.session_state[FINISHED_KEY] = FinishedStatus(view.run_id, finish[0], finish[1])
+            finish_line.keep(view.run_id, finish[0], finish[1])
         st.rerun()
 
 
@@ -112,15 +91,6 @@ def select_change(change: ChangeSet, source: Source) -> None:
 
 def _cancel() -> None:
     st.session_state[PENDING_KEY] = None
-
-
-def _open(view: AgentRunView) -> None:
-    st.session_state[LAST_RUN_KEY] = view
-    if view.has_design:
-        fabrication_panel.restore(view.fabrication)  # on_click: applied by the rerun that follows the callback
-    form_sync.load_inputs(view)
-    st.session_state[PENDING_KEY] = None
-    start_run()  # the saved finish line belongs to the run that just finished
 
 
 # ------------------------------------------------------------- options ---
@@ -313,6 +283,7 @@ def _rerun(view: AgentRunView, change: ChangeSet, source: Source, outputs_root: 
     depth = run_depth.run_depth_of(view)
     do_aero, do_sitl = run_depth.depth_flags(depth) if depth is not None else run_depth.current_stages()
     tracker = progress.StepTracker(progress.plan_steps(False, do_aero, do_sitl))
+    finish_line.hide()  # the previous run's line must not sit above this run's live status
     with st.status("Re-running with the change…", expanded=True) as status:
         write = progress.status_progress(status, tracker, run_depth.technical_log_on())
         try:
@@ -322,16 +293,18 @@ def _rerun(view: AgentRunView, change: ChangeSet, source: Source, outputs_root: 
         except (NoChangeError, ValueError, pipeline.PipelineError, LLMConfigError) as exc:
             # ValueError also covers pydantic's out-of-bounds ValidationError
             status.update(label="Re-run not started", state="error")
+            finish_line.show()  # nothing was re-run: the run on screen keeps its line
             st.error(defang(str(exc)))
             return
         except Exception:  # a bug or I/O failure: log the traceback, keep the current run on screen
             logger.exception("re-run failed")
             status.update(label="Re-run failed", state="error")
+            finish_line.show()
             st.error(RERUN_FAILURE)
             return
         label = progress.finish_label(new_view, st.session_state.get(RUNS_KEY, []), tracker)
         status.update(label=label, state="complete", expanded=False)
-    start_run()  # accepted and finished: the old finish line is replaced (a refused edit keeps it)
+    finish_line.start_run()  # accepted and finished: the old finish line is replaced (a refused edit keeps it)
     record_run(new_view, (label, "complete"))
     # The results header, cards and this panel were already drawn for the parent run in this script pass;
     # start a fresh pass so the page shows the new run (and the panel closes, pending_change is now None).
@@ -358,26 +331,6 @@ def render_review_panel(view: AgentRunView, outputs_root: Path, db_path: Path) -
         cancel_col.button("Cancel", key="cancel_change", on_click=_cancel)
     if pressed:
         _rerun(view, change, source, outputs_root, db_path)
-
-
-# ------------------------------------------------------------- history ---
-def _change_label(view: AgentRunView) -> str:
-    if view.lineage is None:
-        return "initial run"
-    lineage = view.lineage
-    return f"{inline(lineage.change_set.label)} (from `{lineage.parent_run_id}`, {lineage.change_source})"
-
-
-def render_history() -> None:
-    """The session's runs, oldest first; any of them can be reopened in the results view."""
-    runs: list[AgentRunView] = st.session_state.get(RUNS_KEY, [])
-    if not runs:
-        return
-    with st.expander("Design history", expanded=len(runs) > 1):
-        for view in runs:
-            text_col, button_col = st.columns(HISTORY_COLUMNS)
-            text_col.markdown(f"`{view.run_id}` · {view.status.replace('_', ' ')} · {_change_label(view)}")
-            button_col.button("Open", key=f"open_run_{view.run_id}", on_click=_open, args=(view,))
 
 
 def render_kit_settings_note(view: AgentRunView) -> None:

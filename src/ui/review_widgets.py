@@ -11,16 +11,19 @@ from pydantic import BaseModel
 from src.schemas.changes import FIELD_LABELS, AssumptionChanges, KnobChanges, RequirementChanges
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec
 from src.schemas.requirements import LAYOUT_LABELS, WING_MATERIAL_LABELS
+from src.ui.gate_text import AIRFRAME_WORDS
 from src.ui.presenters import FLIGHT_CONTROLLER_NAMES
+from src.ui.results_summary import LAUNCH_WORDS, PROPULSION_ASKED
 
 REVIEW_PREFIX: Final[str] = "review_"
-# Session keys design_loop documents and re-exports. They live here, not in design_loop, because edit_panel needs
-# them and design_loop imports edit_panel (a definition in design_loop would be an import cycle).
-PENDING_KEY: Final[str] = "pending_change"  # (ChangeSet, source) the review / edit panel shows, or None
-RUNS_KEY: Final[str] = "runs"  # the session's AgentRunViews, newest last
+AUTO: Final[str] = "auto"
+# Plain words for every select whose values are identifiers (the form and the review / edit panels share them).
 CHOICE_LABELS: Final[dict[str, Any]] = {
     "airframe_layout": LAYOUT_LABELS, "wing_material": WING_MATERIAL_LABELS,
     "flight_controller": FLIGHT_CONTROLLER_NAMES,
+    "propulsion_type": {AUTO: AUTO, **PROPULSION_ASKED},
+    "airframe_topology": {AUTO: AUTO, **AIRFRAME_WORDS},
+    "launch_method": {AUTO: AUTO, **LAUNCH_WORDS},
 }
 SECTIONS: Final[dict[str, type[BaseModel]]] = {
     "requirements": RequirementChanges, "assumptions": AssumptionChanges, "knobs": KnobChanges,
@@ -66,7 +69,7 @@ def fill_review_payload() -> None:
 def choice_label(field: str, value: Any) -> str:
     """A selectbox option as plain words (the form's own labels), falling back to the value."""
     if field == "group_constraint":
-        return f"Group {value}"
+        return AUTO if value == AUTO else f"Group {value}"
     return str(CHOICE_LABELS.get(field, {}).get(value, value))
 
 

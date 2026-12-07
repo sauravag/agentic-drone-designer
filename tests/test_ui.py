@@ -1439,3 +1439,41 @@ def test_edit_panel_choices_read_as_words(tmp_path: Path, monkeypatch: pytest.Mo
     at.run()
     options = at.selectbox(key="review_requirements_airframe_layout").options
     assert "pod_boom_tractor" not in options
+
+
+def test_history_table_compares_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.number_input(key="endurance_hours").set_value(1.5)
+    at.button(key="submit").click()
+    at.run()
+    assert not at.exception
+    text = " ".join(m.value for m in at.markdown)
+    assert "form: Endurance (h) 2 → 1.5 (from #1)" in text
+    assert len([b for b in at.button if b.key.startswith("open_run_")]) == 2
+
+
+def test_the_finish_line_is_hidden_while_a_rerun_is_in_progress() -> None:
+    from streamlit.testing.v1 import AppTest
+
+    def script() -> None:
+        import streamlit as st
+
+        from src.ui import finish_line
+        from src.ui.agent_service import AgentRunView
+
+        st.session_state["last_run"] = AgentRunView("converged", run_id="r1")
+        finish_line.keep("r1", "Run #1: done", "complete")
+        finish_line.render_finished_status()
+        if st.session_state.get("hide"):
+            finish_line.hide()
+        if st.session_state.get("show"):
+            finish_line.show()
+
+    at = AppTest.from_function(script).run()
+    assert any("Run #1: done" in m.value for m in at.markdown)
+    at.session_state["hide"] = True
+    at.run()
+    assert not any("Run #1: done" in m.value for m in at.markdown)
+    at.session_state["show"] = True  # a refused re-run puts the run's own line back
+    at.run()
+    assert any("Run #1: done" in m.value for m in at.markdown)

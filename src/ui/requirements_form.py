@@ -9,8 +9,10 @@ import streamlit as st
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec
 from src.schemas.requirements import (
     ARK_JETSON_PAB, BUILT_UP_WING, ENABLED_LAYOUTS, EPP_LAYOUTS, LAYOUT_LABELS, WING_MATERIAL_LABELS)
-from src.ui import design_loop, form_sync, presenters
+from src.ui import form_sync, presenters
 from src.ui.field_help import FIELD_HELP
+from src.ui.review_widgets import choice_label
+from src.ui.session_keys import RUNS_KEY
 
 AIRFRAMES: Final[tuple[str, ...]] = ("auto", "fixed_wing", "quadplane_vtol")
 LAUNCHES: Final[tuple[str, ...]] = ("auto", "runway", "hand")
@@ -50,16 +52,16 @@ def _configuration_inputs() -> None:
     st.subheader("Configuration")
     a, layout, launch, p, g, r = st.columns(6)
     a.selectbox(presenters.FIELD_LABELS["airframe_topology"], AIRFRAMES, key="airframe_topology",
-                help=FIELD_HELP["airframe_topology"])
+                format_func=lambda v: choice_label("airframe_topology", v), help=FIELD_HELP["airframe_topology"])
     layout.selectbox(presenters.FIELD_LABELS["airframe_layout"], LAYOUTS, key="airframe_layout",
                      format_func=LAYOUT_LABELS.get,
                      help=FIELD_HELP["airframe_layout"])
     launch.selectbox(presenters.FIELD_LABELS["launch_method"], LAUNCHES, key="launch_method",
-                     help=FIELD_HELP["launch_method"])
+                     format_func=lambda v: choice_label("launch_method", v), help=FIELD_HELP["launch_method"])
     p.selectbox(presenters.FIELD_LABELS["propulsion_type"], PROPULSION, key="propulsion_type",
-                help=FIELD_HELP["propulsion_type"])
+                format_func=lambda v: choice_label("propulsion_type", v), help=FIELD_HELP["propulsion_type"])
     g.selectbox(presenters.FIELD_LABELS["group_constraint"], GROUPS, key="group_constraint",
-                format_func=lambda v: "auto" if v == "auto" else f"Group {v}", help=FIELD_HELP["group_constraint"])
+                format_func=lambda v: choice_label("group_constraint", v), help=FIELD_HELP["group_constraint"])
     r.checkbox(presenters.FIELD_LABELS["runway_available"], key="runway_available")
     _hand_launch_inputs()
 
@@ -109,7 +111,7 @@ def requirements_box() -> None:
     """A fragment, not a form: each edit reruns only this box, so the payload prefill and the ARK greying are live.
     Design aircraft sits outside the box (start_panel), so its click reruns the whole app."""
     with st.container(border=True):
-        if (caption := form_sync.inputs_caption(st.session_state.get(design_loop.RUNS_KEY, []))) is not None:
+        if (caption := form_sync.inputs_caption(st.session_state.get(RUNS_KEY, []))) is not None:
             st.caption(caption)
         st.text_input(presenters.FIELD_LABELS["mission_name"], key="mission_name", max_chars=200)
         payload, mission, envelope, avionics = st.columns(4)

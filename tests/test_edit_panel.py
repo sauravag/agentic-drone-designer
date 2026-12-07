@@ -87,3 +87,11 @@ def test_a_depth_difference_marks_the_form_edited(run_view: AgentRunView, monkey
     assert form_sync._is_edited(view) is False
     state[run_depth.RUN_DEPTH_KEY] = "quick"
     assert form_sync._is_edited(view) is True
+
+
+def test_every_literal_select_has_plain_words() -> None:
+    for section, model in review_widgets.SECTIONS.items():
+        for field in model.model_fields:
+            for value in review_widgets.field_choices(section, field) or ():
+                if field != "payload_model":
+                    assert "_" not in review_widgets.choice_label(field, value), (field, value)

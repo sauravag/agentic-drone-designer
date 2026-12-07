@@ -17,8 +17,9 @@ from src.ui import results_summary
 from src.ui.agent_service import AgentRunView
 from src.ui.change_format import change_text
 from src.ui.presenters import HAND_LIMIT_FORM_TOLERANCE
-from src.ui.review_widgets import PENDING_KEY, RUNS_KEY, clear_review_state, edit_widget, review_key
+from src.ui.review_widgets import clear_review_state, edit_widget, review_key
 from src.ui.run_depth import RESULT_DEPTH_LABELS, UNKNOWN_DEPTH_CAPTION, run_depth_of
+from src.ui.session_keys import PENDING_KEY, RUNS_KEY
 
 SECTION: Final[str] = "requirements"
 EDITABLE_FIELDS: Final[tuple[str, ...]] = tuple(RequirementChanges.model_fields)

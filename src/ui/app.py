@@ -28,12 +28,13 @@ from src.schemas.requirements import OperationalRequirements  # noqa: E402
 from src.tools.database.seed_data import DEFAULT_DB_PATH  # noqa: E402
 from src.schemas.assumptions import DesignAssumptions  # noqa: E402
 from src.schemas.fabrication import FabricationSettings  # noqa: E402
-from src.ui import (agent_service, design_loop, form_sync, presenters, progress, results_panel, run_depth,  # noqa: E402
-                    start_panel)
+from src.ui import (agent_service, design_loop, finish_line, form_sync, history, presenters, progress,  # noqa: E402
+                    results_panel, run_depth, start_panel)
 from src.ui.agent_service import AgentRunView  # noqa: E402
 from src.ui.assumptions_panel import current_assumptions  # noqa: E402
 from src.ui.examples import EXAMPLE_MISSIONS  # noqa: E402
 from src.ui.fabrication_panel import current_fabrication  # noqa: E402
+from src.ui.session_keys import RUNS_KEY  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -65,9 +66,17 @@ def _status_label(view: AgentRunView) -> str:
     return f"Run {view.run_id} finished: {view.status.replace('_', ' ')}"
 
 
+def _origin_of(prompt: str) -> history.RunOrigin:
+    """How this run starts: from a description, or from the form, which shows the inputs of `inputs_of_run`."""
+    if prompt:
+        return history.RunOrigin("description")
+    return history.RunOrigin("form", st.session_state.get(form_sync.INPUTS_OF_KEY))
+
+
 def _execute(assumptions: DesignAssumptions, fabrication: FabricationSettings, prompt: str = "",
              requirements: Optional[OperationalRequirements] = None) -> None:
-    design_loop.start_run()
+    finish_line.start_run()
+    origin = _origin_of(prompt)  # before the run: the form shows the inputs it started from only until it finishes
     with st.status("Designing…", expanded=True) as status:
         try:
             do_aero, do_sitl = run_depth.current_stages()
@@ -86,10 +95,10 @@ def _execute(assumptions: DesignAssumptions, fabrication: FabricationSettings, p
             return
         failed: bool = view.status == agent_service.STATUS_ERROR
         label = _status_label(view) if view.run_id is None else progress.finish_label(
-            view, st.session_state.get(design_loop.RUNS_KEY, []), tracker)
-        state: design_loop.FinishState = "error" if failed else "complete"
+            view, st.session_state.get(RUNS_KEY, []), tracker)
+        state: finish_line.FinishState = "error" if failed else "complete"
         status.update(label=label, state=state, expanded=False)
-    design_loop.record_run(view, (label, state))
+    design_loop.record_run(view, (label, state), origin)
 
 
 def _assumptions_or_stop() -> Optional[DesignAssumptions]:
@@ -147,8 +156,8 @@ def main() -> None:
         _run_description(st.session_state[start_panel.PROMPT_KEY])
     if st.session_state.pop(start_panel.PENDING_DESIGN_KEY, False):
         _run_form({key: st.session_state[key] for key in presenters.FIELD_LABELS})
-    design_loop.render_finished_status()
-    design_loop.render_history()
+    finish_line.render_finished_status()
+    history.render_history()
     if "last_run" in st.session_state:
         results_panel.render_results(st.session_state["last_run"], OUTPUTS_ROOT, DB_PATH)
 
