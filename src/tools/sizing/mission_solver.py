@@ -20,7 +20,7 @@ from src.schemas.knobs import OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
 from src.schemas.payload_catalog import payload_spec
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import CUSTOM_PAYLOAD, EPP_WING, OperationalRequirements
-from src.schemas.state import PropulsionChoice, SizingOutput
+from src.schemas.state import ChoiceReason, PropulsionChoice, SizingOutput, TrippedLimit
 from src.tools.sizing.aero_model import (
     AirfoilPolar,
     air_properties,
@@ -78,9 +78,10 @@ from src.tools.sizing.mission_profile import (
 )
 from src.tools.sizing.propulsion_loop import MatchedSizing, flight_points, match_context, matched_hardware, \
     size_with_matching
-from src.tools.sizing.topology import (ELECTRIC_MAX_ENDURANCE_H, ELECTRIC_MAX_MTOW_KG, Airframe, HandLaunchLimits, LaunchMethod, Propulsion, classify_group,
-                                       effective_max_stall_speed_ms, hand_launch_limits, resolved_launch_method,
-                                       select_airframe, select_propulsion, surface_laminar_fraction)
+from src.tools.sizing.topology import (ELECTRIC_MAX_ENDURANCE_H, ELECTRIC_MAX_MTOW_KG, Airframe, HandLaunchLimits,
+                                       LaunchMethod, Propulsion, classify_group, effective_max_stall_speed_ms,
+                                       hand_launch_limits, resolved_launch_method, select_airframe, select_propulsion,
+                                       surface_laminar_fraction, tripped_electric_limit)
 from src.units import G0, KWH_TO_J
 
 logger = logging.getLogger(__name__)
@@ -634,9 +635,6 @@ def size_aircraft(
     return sizing if payload is None else sizing.model_copy(update={"payload_name": payload.name})
 
 
-ChoiceReason = Literal["electric_did_not_close", "outside_electric_envelope"]
-
-
 def _size_booked(
     req: OperationalRequirements,
     overrides: Optional[dict[str, float]],
@@ -652,12 +650,14 @@ def _size_booked(
     electric_failure: Optional[SizingDivergenceError] = None
     reason: ChoiceReason = "electric_did_not_close"
     electric_mtow_kg: Optional[float] = None
+    tripped: Optional[TrippedLimit] = None
     try:
         electric = _to_output(_size_powertrain(req, airframe, "electric", params, assumptions, built))
         electric_mtow_kg = electric.mtow_kg
         if select_propulsion(req, electric.mtow_kg) == "electric":
-            return _with_choice(electric, _choice("electric", None, electric_mtow_kg))
+            return _with_choice(electric, _choice("electric", None, electric_mtow_kg, None))
         reason = "outside_electric_envelope"
+        tripped = tripped_electric_limit(req, electric.mtow_kg)
         logger.info("Electric design (%.1f kg) is outside the electric envelope; sizing series-hybrid",
                     electric.mtow_kg)
     except SizingDivergenceError as exc:
@@ -667,16 +667,19 @@ def _size_booked(
         hybrid = _to_output(_size_powertrain(req, airframe, "series_hybrid", params, assumptions, built))
     except SizingDivergenceError as exc:
         raise _neither_closes(electric_failure, exc) from (electric_failure or exc)
-    return _with_choice(hybrid, _choice("series_hybrid", reason, electric_mtow_kg))
+    return _with_choice(hybrid, _choice("series_hybrid", reason, electric_mtow_kg, tripped))
 
 
-def _choice(chosen: Propulsion, reason: Optional[ChoiceReason], electric_mtow_kg: Optional[float]) -> PropulsionChoice:
+def _choice(chosen: Propulsion, reason: Optional[ChoiceReason], electric_mtow_kg: Optional[float],
+            limit_tripped: Optional[TrippedLimit]) -> PropulsionChoice:
     """The record of an auto choice, with the electric limits as they stand at sizing time."""
     return PropulsionChoice(chosen=chosen, reason=reason, electric_mtow_kg=electric_mtow_kg,
-                            max_mtow_kg=ELECTRIC_MAX_MTOW_KG, max_endurance_h=ELECTRIC_MAX_ENDURANCE_H)
+                            limit_tripped=limit_tripped, max_mtow_kg=ELECTRIC_MAX_MTOW_KG,
+                            max_endurance_h=ELECTRIC_MAX_ENDURANCE_H)
 
 
 def _with_choice(sizing: SizingOutput, choice: PropulsionChoice) -> SizingOutput:
+    """`sizing` carrying the record of why auto picked its powertrain."""
     return sizing.model_copy(update={"propulsion_choice": choice})
 
 

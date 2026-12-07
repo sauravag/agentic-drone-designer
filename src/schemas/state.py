@@ -57,11 +57,16 @@ class TailSurface(_Frozen):
     is_symmetric: bool
 
 
+ChoiceReason = Literal["electric_did_not_close", "outside_electric_envelope"]
+TrippedLimit = Literal["mtow", "endurance", "both"]
+
+
 class PropulsionChoice(_Frozen):
     """Why "auto" propulsion chose its powertrain, recorded at sizing time (None `reason`: auto kept electric)."""
 
     chosen: Literal["electric", "series_hybrid"]
-    reason: Optional[Literal["electric_did_not_close", "outside_electric_envelope"]] = None
+    reason: Optional[ChoiceReason] = None
+    limit_tripped: Optional[TrippedLimit] = None  # which electric limit the closed design broke; None otherwise
     electric_mtow_kg: Optional[Positive] = None  # the electric design's MTOW when it closed
     max_mtow_kg: Positive  # the electric MTOW limit at sizing time
     max_endurance_h: Positive  # the electric endurance limit at sizing time
