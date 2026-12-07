@@ -71,7 +71,7 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> pipeline.DesignRun:
 def test_sizing_summary_has_headline_numbers(run: pipeline.DesignRun) -> None:
     summary = dict(presenters.sizing_summary(run.sizing))
     assert summary["MTOW"] == f"{run.sizing.mtow_kg:.2f} kg"
-    assert summary["DoD group"] == "Group 1"
+    assert summary["Size class (US DoD group)"] == "Group 1"
     assert "Wingspan" in summary and "Cruise L/D" in summary
 
 
@@ -160,8 +160,9 @@ def test_app_runs_a_sizing_only_design_headlessly(tmp_path: Path, monkeypatch: p
     at.button(key="submit").click()
     at.run()
     assert not at.exception
-    assert any(m.label == "MTOW" for m in at.metric)
-    assert any(m.label == "Critic iterations" for m in at.metric)  # the form runs the agent's critic loop
+    assert any(s.value.startswith("Works:") for s in at.success)
+    assert any(c.value.startswith("Checks:") for c in at.caption)
+    assert not at.metric  # the six tiles are gone
     assert any((tmp_path / "outputs").glob("*/bom.json"))
     assert any((tmp_path / "outputs").glob("*/design_report.md"))
     assert at.text_area(key="prompt").disabled  # no API key: description input is off, the form still works
@@ -186,7 +187,8 @@ def test_app_designs_from_a_description_when_claude_is_configured(tmp_path: Path
     at.button(key="submit_prompt").click()
     at.run()
     assert not at.exception
-    assert any(m.label == "MTOW" for m in at.metric)
+    assert any(s.value.startswith(("Works:", "Does not pass", "ISR-Forge found no"))
+               for s in [*at.success, *at.error, *at.warning])
     assert any(e.label.startswith("Assumptions") for e in at.expander)
     assert not any(t.key == "llm_model" for t in at.text_input)  # the model is set only in .env
 
@@ -228,19 +230,25 @@ def test_an_unexpected_failure_shows_a_generic_error(tmp_path: Path, monkeypatch
     assert any("failed unexpectedly" in e.value for e in at.error)
 
 
+MASS_SPIRAL_GATE: Final[dict[str, Any]] = {"name": "pipeline", "passed": False, "status": "fail",
+                                           "detail": "sizing failed: spiral", "failure_kind": "mass_spiral",
+                                           "stage": "sizing"}
+
+
 def test_a_run_whose_final_sizing_failed_renders_without_design_tabs(tmp_path: Path,
                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
     from src.ui import agent_service
 
     view = agent_service.AgentRunView("not_converged", run_id="r1", out_dir=tmp_path, requirements=G1_ELECTRIC_FW,
-                                      warnings=("NON-CONVERGENCE: sizing: mass spiral",))
+                                      non_convergence="NON-CONVERGENCE: sizing: mass spiral", gates=(MASS_SPIRAL_GATE,))
     at = _llm_app(tmp_path, monkeypatch)
     monkeypatch.setattr(agent_service, "run", lambda *a, **k: view)
     at.button(key="submit_prompt").click()
     at.run()
     assert not at.exception
-    assert any("Sizing did not converge" in e.value for e in at.error)
-    assert not any(m.label == "MTOW" for m in at.metric)
+    assert any(e.value.startswith("ISR-Forge found no") for e in at.error)
+    assert not any("Sizing did not converge" in e.value for e in at.error)
+    assert not at.metric
 
 
 def test_read_report_is_confined_to_the_run_folder(tmp_path: Path) -> None:
@@ -551,9 +559,9 @@ def test_an_out_of_bounds_review_value_is_rejected_without_running(tmp_path: Pat
     assert at.session_state["pending_change"] is not None  # the panel stays open to fix the value
 
 
-def _two_closing_options_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
-    """The app after a run whose explorer offered two canned closing options: Li-ion first, the hybrid second (so
-    switching between options is exercised whatever the real explorer ranks)."""
+def _two_closing_options_view(tmp_path: Path) -> Any:
+    """A run whose explorer offered two canned closing options: Li-ion first, the hybrid second (so switching
+    between options is exercised whatever the real explorer ranks)."""
     from src.schemas.changes import ChangeSet
     from src.ui import agent_service
 
@@ -569,8 +577,15 @@ def _two_closing_options_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         option("propulsion", {"label": "hybrid", "requirements": {"propulsion_type": "series_hybrid"}, "knobs": {},
                               "assumptions": {"fuel_reserve_fraction": 0.15}}),
     )
-    view = agent_service.AgentRunView("not_converged", run_id="r1", out_dir=tmp_path, requirements=REQ_FAILED,
+    return agent_service.AgentRunView("not_converged", run_id="r1", out_dir=tmp_path, requirements=REQ_FAILED,
                                       explorer_mode="closure", options=options)
+
+
+def _two_closing_options_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The app after the run of `_two_closing_options_view`."""
+    from src.ui import agent_service
+
+    view = _two_closing_options_view(tmp_path)
     at = _llm_app(tmp_path, monkeypatch)
     monkeypatch.setattr(agent_service, "run", lambda *a, **k: view)
     at.button(key="submit_prompt").click()
@@ -932,3 +947,46 @@ def test_assumptions_panel_has_no_efficiency_rows() -> None:
     assert {f for f in DesignAssumptions.model_fields if "efficiency" in f} == {"pusher_efficiency_factor"}
     assert not any("efficiency" in label.lower() and "pusher" not in label.lower()
                    for fields in assumptions_panel.GROUPS.values() for _, label in fields)
+
+
+# ------------------------------------------------- the summary at the top ---
+def test_a_converged_run_opens_with_the_verdict_and_the_asked_got_table(tmp_path: Path,
+                                                                        monkeypatch: pytest.MonkeyPatch,
+                                                                        run: pipeline.DesignRun) -> None:
+    from dataclasses import replace
+
+    view = replace(_viewer_view(run, tmp_path), bom=run.bom)
+    at = _show(tmp_path, monkeypatch, view)
+    # Streamlit moves the sentence's leading emoji into the alert's icon
+    assert any(s.value.startswith("Works:") and s.icon == "✅" for s in at.success)
+    assert any(list(d.value.columns) == ["Row", "Asked", "Got"] for d in at.dataframe)
+    assert any(c.value.startswith("Checks: ") for c in at.caption)
+    assert any(c.value == "Run #1 · `r1`" for c in at.caption)
+    assert not at.metric
+
+
+def test_a_refused_run_shows_the_sentence_fixes_and_technical_detail(tmp_path: Path,
+                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
+    view = replace(_two_closing_options_view(tmp_path), gates=(MASS_SPIRAL_GATE,),
+                   non_convergence="NON-CONVERGENCE: sizing failed: spiral")
+    at = _show(tmp_path, monkeypatch, view)
+    assert any(e.value.startswith("ISR-Forge found no battery-electric quadplane") for e in at.error)
+    assert any("Closest fixes: " in m.value for m in at.markdown)
+    assert any(e.label == "Technical detail" for e in at.expander)
+    assert not any(w.value.startswith("NON-CONVERGENCE") for w in at.warning)
+
+
+def test_an_auto_to_hybrid_run_shows_the_chosen_marker_and_its_reason(tmp_path: Path,
+                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.tools.sizing.mission_solver import size_aircraft
+    from src.ui import agent_service
+    from tests.reference_designs import G2_ELECTRIC_VTOL
+
+    req = G2_ELECTRIC_VTOL.model_copy(update={"propulsion_type": "auto", "endurance_hours": 8.0})
+    view = agent_service.AgentRunView("converged", run_id="h1", out_dir=tmp_path, requirements=req,
+                                      sizing=size_aircraft(req))
+    at = _show(tmp_path, monkeypatch, view)
+    got = [row["Got"] for d in at.dataframe if "Got" in d.value.columns for _, row in d.value.iterrows()]
+    assert any("series hybrid (petrol generator) · chosen: " in cell for cell in got)

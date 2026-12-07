@@ -23,7 +23,7 @@ import streamlit as st  # noqa: E402
 
 from src import pipeline  # noqa: E402
 from src.agent.providers import LLMConfigError  # noqa: E402
-from src.agent.report import defang, inline  # noqa: E402
+from src.agent.report import defang  # noqa: E402
 from src.schemas.requirements import (  # noqa: E402
     ARK_JETSON_PAB, BUILT_UP_WING, ENABLED_LAYOUTS, EPP_LAYOUTS, LAYOUT_LABELS, WING_MATERIAL_LABELS,
     OperationalRequirements)
@@ -31,8 +31,7 @@ from src.tools.database.seed_data import DEFAULT_DB_PATH  # noqa: E402
 from src.schemas.assumptions import DesignAssumptions  # noqa: E402
 from src.schemas.fabrication import FabricationSettings  # noqa: E402
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec  # noqa: E402
-from src.ui import agent_service, chat_panel, design_archive, design_loop, presenters, viewer_panel  # noqa: E402
-from src.ui import cost_presenters, electrical_presenters  # noqa: E402
+from src.ui import agent_service, design_loop, presenters, results_panel  # noqa: E402
 from src.ui.agent_service import AgentRunView  # noqa: E402
 from src.ui.assumptions_panel import current_assumptions, render_assumptions_panel  # noqa: E402
 from src.ui.examples import EXAMPLE_MISSIONS  # noqa: E402
@@ -52,19 +51,9 @@ GROUPS: Final[tuple[int | str, ...]] = ("auto", 1, 2, 3)
 MAX_PROMPT_CHARS: Final[int] = 2000
 EXAMPLE_PROMPT: Final[str] = ("Design a runway-independent Group 2 VTOL ISR drone with a 3.5 kg EO/IR gimbal, "
                               "6-hour endurance, and 80 km datalink radius")
-DESIGN_TABS: Final[tuple[str, ...]] = ("Sizing", "Components", "Aero & CAD", "3D", "Flight test")
 COMPANION_CUBE_KEY: Final[str] = "companion_computer_cube"  # editable box (Cube); writes "companion_computer"
 COMPANION_ARK_KEY: Final[str] = "companion_computer_ark"  # greyed, ticked box shown for the ARK stack
 PENDING_DESIGN_KEY: Final[str] = "pending_design"  # set by Design aircraft inside the box; main() runs it
-AGENT_TABS: Final[tuple[str, ...]] = ("Critic", "Report", "Files")
-HEADLINE_COLUMNS: Final[int] = 6
-GENERIC_FAILURE: Final[str] = ("The design run failed unexpectedly; details are in the server log and the run "
-                               "folder's run_summary.json.")
-STATUS_TEXT: Final[dict[str, str]] = {
-    agent_service.STATUS_CONVERGED: "Converged: every critic gate passed",
-    "converged_sitl_failed": "Converged on the critic gates, but the SITL flight test FAILED",
-    "not_converged": "NOT converged: the critic could not satisfy every gate (see the Critic tab)",
-}
 
 
 def _load_preset() -> None:
@@ -258,7 +247,7 @@ def _execute(assumptions: DesignAssumptions, fabrication: FabricationSettings, p
             return
         except Exception:  # a bug or I/O failure: log the traceback, never leave a stale result on screen
             logger.exception("design run failed")
-            _fail(status, "Design failed", GENERIC_FAILURE)
+            _fail(status, "Design failed", results_panel.GENERIC_FAILURE)
             return
         failed: bool = view.status == agent_service.STATUS_ERROR
         status.update(label=_status_label(view), state="error" if failed else "complete", expanded=False)
@@ -311,166 +300,6 @@ def _run_form(values: dict[str, Any]) -> None:
 
 
 # ------------------------------------------------------------------ output ---
-def _headline(view: AgentRunView) -> None:
-    s = view.sizing
-    banner = presenters.experimental_banner(s)
-    if banner:
-        st.warning(banner)
-    cols = st.columns(HEADLINE_COLUMNS)
-    cols[0].metric("MTOW", f"{s.mtow_kg:.2f} kg")
-    cols[1].metric("DoD group", f"Group {s.dod_group}")
-    cols[2].metric("Critic iterations", str(view.iterations))
-    ld = view.aero.ld_cruise if view.aero else s.assumed_ld_cruise
-    cols[3].metric("Cruise L/D", f"{ld:.1f}", help="VSPAERO" if view.aero else "sizing estimate")
-    cols[4].metric("Static margin", f"{view.cad.static_margin:.1%}" if view.cad else "not run")
-    cols[5].metric("SITL flight test", ("passed" if view.fcs.passed else "FAILED") if view.fcs else "not run")
-    if view.requirements is not None:
-        st.caption("Payload: " + presenters.payload_summary(view.requirements))
-        st.caption("Avionics: " + presenters.avionics_summary(view.requirements, view.design_assumptions))
-
-
-def _table(rows: list[tuple[str, str]]) -> None:
-    st.dataframe([{"Quantity": k, "Value": v} for k, v in rows], hide_index=True, width="stretch")
-
-
-def _electrical_panel(view: AgentRunView) -> None:
-    """The named avionics' notes, link budget, power budget, wiring and pod (as in the report's electrical section)."""
-    aset = view.sizing.avionics_set if view.sizing else None
-    if view.bom is None or aset is None or view.requirements is None or view.sizing is None:
-        return
-    notes = electrical_presenters.avionics_note_lines(view.bom, view.sizing.regulated_rails, view.cost)
-    if notes:
-        st.markdown("**Avionics notes**\n" + "\n".join(f"- {inline(note)}" for note in notes))
-    rc_loss = electrical_presenters.rc_loss_text(view.fcs.rc_loss_script_path if view.fcs else None)
-    if rc_loss:
-        st.caption(defang(rc_loss))
-    st.subheader("Link budget")
-    _table(electrical_presenters.link_budget_rows(view.requirements, aset))
-    st.subheader("Power budget")
-    st.dataframe(electrical_presenters.power_budget_rows(aset, presenters.booked_payload_power_w(view.requirements),
-                                                         view.sizing.avionics_power_w), hide_index=True,
-                 width="stretch")
-    _table([*electrical_presenters.wiring_rows(view.sizing, view.cad),
-            *electrical_presenters.pod_rows(view.sizing, view.cad)])
-
-
-def _cost_panel(view: AgentRunView) -> None:
-    """Cost subtotals, the per-line detail and the basis footnote under the parts list (spec §5.5)."""
-    cost = view.cost
-    if cost is None:
-        st.caption(cost_presenters.NOT_PRICED_TEXT)
-        return
-    st.subheader("Cost estimate")
-    for warning in cost.warnings:
-        st.warning(defang(warning))
-    st.dataframe(cost_presenters.cost_summary_rows(cost), hide_index=True, width="stretch")
-    with st.expander("Cost detail: sources and flags per line"):
-        st.dataframe(cost_presenters.cost_detail_rows(cost), hide_index=True, width="stretch")
-    st.caption(defang(cost_presenters.cost_footnote(cost)))
-
-
-def _design_tabs(view: AgentRunView, sizing_tab: Any, parts_tab: Any, aero_tab: Any, viewer_tab: Any,
-                  fcs_tab: Any) -> None:
-    with sizing_tab:
-        _table(presenters.sizing_summary(view.sizing))
-        st.subheader("Mission phases")
-        st.dataframe(presenters.phase_rows(view.sizing), hide_index=True, width="stretch")
-    with parts_tab:
-        if view.bom is None:
-            st.info("No parts list: the catalog step did not complete for the final iteration.")
-        else:
-            st.dataframe(presenters.bom_rows(view.bom, view.cost), hide_index=True, width="stretch")
-            st.caption("Catalog parts are representative; verify against manufacturer datasheets.")
-            _cost_panel(view)
-            _electrical_panel(view)
-    with aero_tab:
-        if view.aero is None or view.cad is None:
-            st.info("OpenVSP aerodynamics and CAD were not run for this design.")
-        else:
-            st.dataframe(presenters.aero_rows(view.aero), hide_index=True, width="stretch")
-            _table(presenters.cad_rows(view.cad, view.fabrication))
-    with viewer_tab:
-        viewer_panel.render_viewer(view)
-    with fcs_tab:
-        if view.fcs is None:
-            st.info("The ArduPilot SITL flight test was not run for this design.")
-        else:
-            st.dataframe(presenters.fcs_rows(view.fcs), hide_index=True, width="stretch")
-            st.caption("ardupilot.param was flown in arduplane + JSBSim: take-off (VTOL climb and transition for a "
-                       "quadplane), then +15° roll and +10° pitch steps in FBWA. Details in sitl_report.json.")
-
-
-def _zip_download(view: AgentRunView) -> None:
-    """Every file of the run plus design.json in one zip; nothing when the run folder is gone.
-
-    The record is checked now (cheap) so a broken run shows a warning; the archive itself (tens of MB) is built
-    only when the button is clicked, on Streamlit's download thread, not on every rerun of the page."""
-    if view.out_dir is None or not Path(view.out_dir).is_dir():
-        return
-    try:
-        design_archive.design_record(view)
-    except ValueError as exc:
-        logger.warning("run %s cannot be zipped: %s", view.run_id, exc)
-        st.warning(f"This run's files cannot be zipped: {exc}")
-        return
-    st.download_button(design_archive.ZIP_LABEL, data=lambda: design_archive.build_zip(view),
-                       file_name=design_archive.zip_name(view), mime=design_archive.ZIP_MIME,
-                       type="primary", key=f"dl-zip-{view.run_id}")
-
-
-def _agent_tabs(view: AgentRunView, critic_tab: Any, report_tab: Any, files_tab: Any) -> None:
-    with critic_tab:
-        st.subheader("Final critic gates")
-        st.dataframe(presenters.gate_rows(view.gates), hide_index=True, width="stretch")
-        st.subheader("Critic iterations")
-        st.dataframe([{"Iteration": c.get("iteration"), "Failed gates": ", ".join(c.get("failed", [])) or "-",
-                       "Changes": "; ".join(c.get("changes", [])) or "-", "Summary": c.get("summary", "")}
-                      for c in view.critic_log], hide_index=True, width="stretch")
-        st.caption("Critic: " + ("the LLM proposes knob changes; " if view.used_llm else "")
-                   + "bounded rule-table steps are applied and always win on failed gates.")
-    with report_tab:
-        text: Optional[str] = presenters.read_report(view.out_dir, view.report_path)
-        if text is None:
-            st.info("No report is available for this run.")
-        else:
-            st.markdown(text)  # LLM prose in it is defanged by report.render; raw HTML stays disabled
-    with files_tab:
-        _zip_download(view)
-        for path in presenters.downloadable_files(view.out_dir) if view.out_dir else []:
-            st.download_button(path.name, data=path.read_bytes(), file_name=path.name, key=f"dl-{view.run_id}-{path.name}")
-
-
-def _render(view: AgentRunView) -> None:
-    if view.status == agent_service.STATUS_CLARIFY:
-        st.info(f"Clarification needed: {defang(view.message or '')}")
-        return
-    if view.status == agent_service.STATUS_ERROR or view.requirements is None:
-        st.error(defang(view.message or GENERIC_FAILURE))
-        return
-    st.header(defang(view.requirements.mission_name))
-    (st.success if view.status == agent_service.STATUS_CONVERGED else st.warning)(
-        STATUS_TEXT.get(view.status, view.status))
-    st.caption(f"Run `{view.run_id}` · files in `{view.out_dir}`")
-    design_loop.render_assumptions_used(view)
-    design_loop.render_kit_settings_note(view)
-    for note in view.warnings:
-        st.warning(note)
-    if view.assumptions:
-        with st.expander("Assumptions made while reading the request"):
-            st.markdown("\n".join(f"- {inline(a)}" for a in view.assumptions))
-    if view.sizing is None:
-        st.error("Sizing did not converge for the final iteration; see the Critic and Report tabs.")
-    else:
-        _headline(view)
-    design_loop.render_options(view, DB_PATH)
-    design_loop.render_review_panel(view, OUTPUTS_ROOT, DB_PATH)
-    chat_panel.render_chat(view, DB_PATH)
-    tabs = st.tabs([*DESIGN_TABS, *AGENT_TABS])
-    if view.sizing is not None:
-        _design_tabs(view, *tabs[:len(DESIGN_TABS)])
-    _agent_tabs(view, *tabs[len(DESIGN_TABS):])
-
-
 def main() -> None:
     st.set_page_config(page_title="ISR-Forge", layout="wide")
     st.title("ISR-Forge")
@@ -492,7 +321,7 @@ def main() -> None:
         _run_form({key: st.session_state[key] for key in presenters.FIELD_LABELS})
     design_loop.render_history()
     if "last_run" in st.session_state:
-        _render(st.session_state["last_run"])
+        results_panel.render_results(st.session_state["last_run"], OUTPUTS_ROOT, DB_PATH)
 
 
 main()

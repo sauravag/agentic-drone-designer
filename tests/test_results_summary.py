@@ -49,6 +49,13 @@ def refused_view() -> AgentRunView:
     return AgentRunView("not_converged", run_id="r1", requirements=REQ_FAILED, gates=(gate,))
 
 
+def test_fixes_are_defanged_like_the_sentence(refused_view: AgentRunView) -> None:
+    change = {"label": "Try [x](http://e.com) <b>", "requirements": {}, "knobs": {}, "assumptions": {}}
+    view = replace(refused_view, options=(_option("lever", change),))
+    (fix,) = verdict(view).fixes
+    assert "[x]" not in fix.replace("\\[", "") and "<b>" not in fix
+
+
 def _option(lever: str, change: dict[str, object], closes: bool = True) -> dict[str, object]:
     result = {"closes": closes, "mtow_kg": 20.0, "dod_group": 2, "propulsion": "electric", "reason": ""}
     return {"lever": lever, "change": ChangeSet.model_validate(change).model_dump(), "result": result,
@@ -160,7 +167,7 @@ def test_stall_row_marks_the_hand_launch_cap() -> None:
     assert "(hand-launch cap)" in rows["Stall speed"]["Asked"]
 
 
-def test_weight_and_span_add_the_as_built_mass_when_there_iscad_artifacts(run_view: AgentRunView) -> None:
+def test_weight_and_span_add_the_as_built_mass_when_there_is_cad_artifacts(run_view: AgentRunView) -> None:
     plain = {r["Row"]: r for r in asked_got_rows(run_view)}["Weight / span"]["Got"]
     built = {r["Row"]: r for r in asked_got_rows(replace(run_view, cad=cad_artifacts(as_built_mass_kg=5.0)))}
     assert "as built" not in plain and built["Weight / span"]["Got"].endswith("· 5.00 kg as built")

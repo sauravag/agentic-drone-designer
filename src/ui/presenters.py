@@ -31,7 +31,7 @@ from src.units import WH_TO_J
 
 FIELD_LABELS: Final[dict[str, str]] = {
     "mission_name": "Mission name",
-    "group_constraint": "DoD group",
+    "group_constraint": "Size class (US DoD group)",
     "propulsion_type": "Propulsion",
     "airframe_topology": "Airframe",
     "airframe_layout": "Airframe layout",
@@ -39,7 +39,7 @@ FIELD_LABELS: Final[dict[str, str]] = {
     "payload_mass_kg": "Payload mass (kg)",
     "payload_power_w": "Payload power (W)",
     "endurance_hours": "Endurance (h)",
-    "combat_radius_km": "Combat radius (km)",
+    "combat_radius_km": "Range: radius from base (km)",
     "ground_antenna_height_m": "Ground antenna height (m)",
     "airspeed_sensor_fitted": "Airspeed sensor fitted",
     "cruise_speed_ms": "Cruise speed (m/s)",
@@ -177,7 +177,7 @@ def sizing_summary(s: SizingOutput) -> list[tuple[str, str]]:
     """Headline sizing results as (label, formatted value) pairs."""
     return [
         ("MTOW", f"{s.mtow_kg:.2f} kg"),
-        ("DoD group", f"Group {s.dod_group}"),
+        ("Size class (US DoD group)", f"Group {s.dod_group}"),
         ("Airframe", s.airframe_topology.replace("_", " ")),
         ("Layout", LAYOUT_LABELS[s.airframe_layout]),
         ("Launch", s.launch_method),

@@ -8,13 +8,13 @@ from dataclasses import dataclass
 from typing import Any, Callable, Final, Literal, Mapping, Optional, Sequence, get_args
 
 from src.agent.critic import GROUP_UPPER_KG, GateName
+from src.agent.report import inline
 from src.schemas.changes import ChangeSet
 from src.schemas.payload_catalog import booked_mass_power
 from src.schemas.requirements import LAYOUT_LABELS, OperationalRequirements
 from src.schemas.state import PropulsionChoice, SizingOutput
 from src.tools.sizing.reserve import installed_reserve
 from src.tools.sizing.topology import effective_max_stall_speed_ms
-from src.agent.report import inline
 from src.ui.agent_service import STATUS_CLARIFY, STATUS_ERROR, AgentRunView
 from src.ui.change_format import change_text
 from src.ui.cost_presenters import NOT_PRICED_TEXT, total_text
@@ -59,7 +59,7 @@ class Verdict:
     kind: VerdictKind
     sentence: str  # the headline line, emoji included
     bullets: tuple[str, ...] = ()  # failed-gate sentences (not_converged with a sizing)
-    fixes: tuple[str, ...] = ()  # at most TOP_FIXES closing options, explorer order, plain text
+    fixes: tuple[str, ...] = ()  # at most TOP_FIXES closing options, explorer order, already defanged
 
 
 def hours_text(hours: float) -> str:
@@ -85,7 +85,7 @@ def _works(view: AgentRunView) -> Verdict:
 
 def _closing_fixes(view: AgentRunView) -> tuple[str, ...]:
     closing = [o for o in view.options if o.get("closes")][:TOP_FIXES]
-    return tuple(change_text(ChangeSet.model_validate(o["change"]), view, plain=True) for o in closing)
+    return tuple(inline(change_text(ChangeSet.model_validate(o["change"]), view, plain=True)) for o in closing)
 
 
 def _refusal(view: AgentRunView) -> Verdict:

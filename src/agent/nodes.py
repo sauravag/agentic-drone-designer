@@ -304,8 +304,17 @@ def run_status(state: DesignState) -> str:
     return "converged_sitl_failed" if sitl_passed(state) is False else "converged"
 
 
-def run_warnings(state: DesignState) -> list[str]:
-    """Everything the report (and the web form) must flag, most serious first."""
+def non_convergence_note(state: DesignState) -> Optional[str]:
+    """The critic's "did not pass every gate" note with its raw failure detail; None for a converged run."""
+    if state.get("converged"):
+        return None
+    return ("NON-CONVERGENCE: the design did not pass every critic gate: "
+            + "; ".join(state.get("validation_errors", [])))
+
+
+def run_warnings(state: DesignState, include_non_convergence: bool = True) -> list[str]:
+    """Everything the report must flag, most serious first. The web form passes `include_non_convergence=False`
+    and shows the note (`non_convergence_note`) under its verdict's "Technical detail" instead."""
     sizing, aero, cad, fcs = (state.get("sizing_results"), state.get("aero_stability"),
                               state.get("cad_artifacts"), state.get("fcs_artifacts"))
     notes = state.get("closure_notes") or []
@@ -315,9 +324,9 @@ def run_warnings(state: DesignState) -> list[str]:
                                                          show_blocking=False)) if sizing else [])
     if req is not None:
         warnings += pipeline.payload_warnings(req, bom)
-    if not state.get("converged"):
-        warnings.insert(0, "NON-CONVERGENCE: the design did not pass every critic gate: "
-                           + "; ".join(state.get("validation_errors", [])))
+    note = non_convergence_note(state)
+    if note is not None and include_non_convergence:
+        warnings.insert(0, note)
     if state.get("sitl_error"):
         warnings.insert(0, state["sitl_error"])
     if state.get("viewer_error"):
