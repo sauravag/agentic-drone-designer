@@ -58,9 +58,8 @@ FIELD_LABELS: Final[dict[str, str]] = {
 FLIGHT_CONTROLLER_NAMES: Final[dict[str, str]] = {
     CUBE_ORANGE_PLUS: "Cube Orange+", ARK_JETSON_PAB: "ARK Jetson PAB (Orin NX 16 GB)",
 }
-# Hardware choices are the designer's, not the mission's: presets never overwrite them.
 HARDWARE_KEYS: Final[tuple[str, ...]] = ("flight_controller", "companion_computer")
-NEW_DESIGN_HARDWARE: Final[dict[str, Any]] = {"flight_controller": CUBE_ORANGE_PLUS, "companion_computer": True}
+COMPANION_CUBE_KEY: Final[str] = "companion_computer_cube"  # editable box (Cube); writes "companion_computer"
 ARK_BUILT_IN: Final[str] = "built into the ARK stack"
 AUTO: Final[str] = "auto"
 # Form sections -> (field, min, max, step, format). Bounds sit inside OperationalRequirements'
@@ -131,6 +130,11 @@ def form_defaults(req: OperationalRequirements) -> dict[str, Any]:
         if values[name] is None:
             values[name] = default
     return values
+
+
+def form_widget_values(req: OperationalRequirements) -> dict[str, Any]:
+    """Every widget value an example sets: the form fields plus the Cube-mode Jetson box."""
+    return {**form_defaults(req), COMPANION_CUBE_KEY: req.companion_computer}
 
 
 def avionics_values(req: OperationalRequirements) -> dict[str, str]:

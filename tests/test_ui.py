@@ -878,12 +878,13 @@ def _avionics_req(**update: object) -> OperationalRequirements:
     return OperationalRequirements(**{**G1_ELECTRIC_FW.model_dump(), **update})
 
 
-def test_avionics_inputs_default_to_cube_with_jetson(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_avionics_inputs_start_from_the_first_example(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at = _llm_app(tmp_path, monkeypatch)
-    assert at.selectbox(key="flight_controller").value == "cube_orange_plus"
+    first = next(iter(EXAMPLE_MISSIONS.values()))
+    assert at.selectbox(key="flight_controller").value == first.flight_controller
     box = at.checkbox(key="companion_computer_cube")
-    assert box.value is True and not box.disabled
-    assert at.session_state["companion_computer"] is True
+    assert box.value is first.companion_computer and not box.disabled
+    assert at.session_state["companion_computer"] is first.companion_computer
 
 
 def test_jetson_checkbox_greys_out_live_under_ark(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -900,14 +901,16 @@ def test_jetson_checkbox_greys_out_live_under_ark(tmp_path: Path, monkeypatch: p
     assert not at.checkbox(key="companion_computer_cube").disabled
 
 
-def test_preset_change_keeps_avionics_choice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_preset_loads_the_examples_own_avionics(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at = _llm_app(tmp_path, monkeypatch)
-    at.checkbox(key="companion_computer_cube").uncheck()
+    at.checkbox(key="companion_computer_cube").check()
     at.run()
+    example = EXAMPLE_MISSIONS[list(EXAMPLE_MISSIONS)[1]]
     at.selectbox(key="preset").set_value(list(EXAMPLE_MISSIONS)[1])
     at.run()
     assert at.session_state["companion_computer"] is False
     assert at.checkbox(key="companion_computer_cube").value is False
+    assert at.selectbox(key="flight_controller").value == example.flight_controller
 
 
 def test_avionics_group_in_assumptions_panel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

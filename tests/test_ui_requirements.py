@@ -8,7 +8,7 @@ The example picker sits above the box. The box itself is a live fragment, not a 
 """
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import pytest
 
@@ -168,3 +168,18 @@ def test_hand_limit_boxes_show_the_defaults_and_form_keeps_them_unedited(tmp_pat
     assert errors == [] and req is not None and req.hand_launch_max_mtow_kg is None
     edited, _ = presenters.parse_form({**values, "hand_launch_max_stall_speed_ms": 7.0})
     assert edited is not None and edited.hand_launch_max_stall_speed_ms == 7.0
+
+
+G1_VTAIL_REFERENCE_MTOW_KG: Final[float] = 4.857  # the G1 V-tail example as sized by size_as_built (no Jetson)
+
+
+def test_vtail_example_from_the_picker_sizes_to_its_reference_mtow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _app(tmp_path, monkeypatch)
+    at.selectbox(key="preset").set_value(VTAIL_PRESET)
+    at.run()
+    at.button(key="submit").click()
+    at.run()
+    assert not at.exception
+    view = at.session_state["last_run"]
+    assert view.requirements == EXAMPLE_MISSIONS[VTAIL_PRESET]
+    assert view.sizing.mtow_kg == pytest.approx(G1_VTAIL_REFERENCE_MTOW_KG, abs=1e-3)

@@ -51,23 +51,20 @@ GROUPS: Final[tuple[int | str, ...]] = ("auto", 1, 2, 3)
 MAX_PROMPT_CHARS: Final[int] = 2000
 EXAMPLE_PROMPT: Final[str] = ("Design a runway-independent Group 2 VTOL ISR drone with a 3.5 kg EO/IR gimbal, "
                               "6-hour endurance, and 80 km datalink radius")
-COMPANION_CUBE_KEY: Final[str] = "companion_computer_cube"  # editable box (Cube); writes "companion_computer"
+COMPANION_CUBE_KEY: Final[str] = presenters.COMPANION_CUBE_KEY
 COMPANION_ARK_KEY: Final[str] = "companion_computer_ark"  # greyed, ticked box shown for the ARK stack
 PENDING_DESIGN_KEY: Final[str] = "pending_design"  # set by Design aircraft inside the box; main() runs it
 
 
 def _load_preset() -> None:
-    for key, value in presenters.form_defaults(EXAMPLE_MISSIONS[st.session_state["preset"]]).items():
-        if key not in presenters.HARDWARE_KEYS:  # presets describe missions, not the designer's hardware choice
-            st.session_state[key] = value
+    for key, value in presenters.form_widget_values(EXAMPLE_MISSIONS[st.session_state["preset"]]).items():
+        st.session_state[key] = value
 
 
 def _init_state() -> None:
     if "mission_name" not in st.session_state:
         st.session_state["preset"] = next(iter(EXAMPLE_MISSIONS))
         _load_preset()
-    for key, value in presenters.NEW_DESIGN_HARDWARE.items():
-        st.session_state.setdefault(key, value)
     st.session_state.setdefault("prompt", EXAMPLE_PROMPT)
     st.session_state.setdefault("with_aero_cad", pipeline.aero_cad_available())
     st.session_state.setdefault("with_sitl", pipeline.aero_cad_available() and pipeline.sitl_available())

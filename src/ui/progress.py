@@ -11,6 +11,7 @@ from typing import Any, Callable, Final, Literal, Optional, Sequence
 from src import pipeline
 from src.agent import nodes
 from src.agent.nodes import MAX_ITERATIONS
+from src.ui.agent_service import AgentRunView  # agent_service does not import progress, so no cycle
 from src.ui.results_summary import VERDICT_LABELS, verdict
 
 logger = logging.getLogger(__name__)
@@ -104,7 +105,7 @@ def finished_label(number: Optional[int], result: str, elapsed_s: float) -> str:
     return f"{head}: {result}{ELAPSED_SEP}{format_elapsed(elapsed_s)}"
 
 
-def finish_label(view: Any, runs: Sequence[Any], tracker: StepTracker) -> str:
+def finish_label(view: AgentRunView, runs: Sequence[AgentRunView], tracker: StepTracker) -> str:
     """The status label for a finished run `view`, which `record_run` is about to append to `runs`."""
     number = len(runs) + 1 if view.run_id is not None else None
     return finished_label(number, VERDICT_LABELS[verdict(view).kind].lower(), tracker.elapsed_s())
@@ -112,9 +113,10 @@ def finish_label(view: Any, runs: Sequence[Any], tracker: StepTracker) -> str:
 
 def status_progress(status: Any, tracker: StepTracker, show_log: bool) -> Callable[[str], None]:
     """The `progress` callback for a `st.status` box: a new step label goes to the box's title and its first line."""
-    last: list[str] = []  # the label text without its time, so a repeated step is written once
+    last: Optional[str] = None  # the label text without its time, so a repeated step is written once
 
     def write(message: str) -> None:
+        nonlocal last
         logger.debug("progress: %s", message)
         if show_log:
             status.write(message)
@@ -123,8 +125,8 @@ def status_progress(status: Any, tracker: StepTracker, show_log: bool) -> Callab
             return
         status.update(label=label)
         base = label.rsplit(ELAPSED_SEP, 1)[0]
-        if not last or last[-1] != base:
-            last[:] = [base]
+        if last != base:
+            last = base
             if not show_log:
                 status.write(label)
 
