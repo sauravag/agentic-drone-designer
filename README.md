@@ -14,8 +14,10 @@ the computed results is flagged in the report.
 
 ![Results view of a converged G1 V-tail pusher design](docs/images/ui-results-summary.png)
 
-*The results view for the G1 V-tail pusher example: 4.86 kg take-off mass, Group 1, cruise L/D 16.5, static margin
-9.5 % and a passed flight test.*
+*The results view for the G1 V-tail pusher example. The verdict comes first ("Works: 1 kg for 2 h on station, 15 km
+radius. Electric, runway take-off."), then what you asked for against what you got: 2.0 h on station with a 22 %
+reserve, Group 1, 4.87 kg as built, and all five checks and the simulated flight passed. The Sizing tab gives the
+take-off mass as 4.86 kg, and the Aero & CAD tab gives cruise L/D 16.5 and static margin 9.5 %.*
 
 ![Animated replay of the simulated flight on the 3D model](docs/images/sitl-flight-replay.gif)
 
@@ -69,16 +71,43 @@ To run your first design:
 3. Leave **How thorough?** on **Full design with simulated flight (minutes)**, the default in Docker, and press
    **Design aircraft**. The run takes about three minutes.
 
-You should get the result in the picture above: 4.86 kg, Group 1, a laser-cut kit, and every gate passed.
+You should get the result in the picture above: 4.86 kg, Group 1, a laser-cut kit, and every check passed.
 
-![The mission form with the G1 V-tail pusher example loaded](docs/images/ui-mission-form.png)
+![The start page with the G1 V-tail pusher example loaded](docs/images/ui-mission-form.png)
 
-*The mission form. Pick an example or type your own requirements. The Group 3 example is labelled experimental.*
+*The start page reads top to bottom: **Start from an example**, then two tabs, **Fill in the requirements** and
+**Describe it in words**, then **How thorough?** (**Quick check** in seconds, or **Full design with simulated
+flight** in minutes), then the collapsed **Advanced** section (design assumptions, laser kit settings and run
+options), then **Design aircraft**. Every number field has a tooltip. The Group 3 example is labelled experimental.*
+
+The **Run options** tab under **Advanced** holds two switches: **skip the simulated flight** (a full design without
+the ArduPilot test) and **show technical log** (the agent's raw tool-call lines in the progress box). Outside Docker
+only the quick check can run, so **How thorough?** is greyed there.
+
+While a run is going, the progress box names the step, counts it out of the plan and shows the elapsed time. A full
+design has six steps: sizing the aircraft, picking parts, building the 3D model and checking aerodynamics, checking
+the design, flying the simulated test, and finding fixes and writing the report. A quick check has four. When the
+critic sends the design back, the box returns to step 1 and counts the attempt.
+
+![The progress box during a full design, on step 3 of 6](docs/images/ui-progress.png)
+
+*Progress under the Edit and re-run panel, during a full re-run of the G1 V-tail pusher: "Step 3 of 6: building the
+3D model and checking aerodynamics (usually a few minutes) · 0:42".*
 
 ## Reading the results
 
-The headline row shows MTOW, the DoD group, how many critic iterations it took, cruise L/D, static margin and the
-flight-test verdict. Below it are eight tabs.
+Under the mission name, one line says whether the design works: "Works: …", "Does not pass every check", "Sizes and
+passes the checks, but the simulated flight failed", or, when sizing cannot close, a plain sentence with the reason
+and the closest fixes. A **Technical detail** expander keeps the raw text one click away.
+
+Below the verdict, an **Asked / Got** table sets each requirement against the result: time on station with the
+reserve left at landing, total flight time, range, payload, stall speed, then propulsion, airframe, size class and
+launch. Where you left an input on "auto", the Got column names the value the tool picked and marks it "chosen",
+with the reason when it switched to a hybrid. The last rows give the weight and span (plus the as-built weight) and
+the parts cost. A line under the table counts the checks that passed, failed or were not run, and gives the
+simulated-flight result. **Edit and re-run** sits beside the verdict (see "Designer in the loop").
+
+Critic iterations, L/D and static margin are in the eight tabs below.
 
 | Tab | What it shows |
 |---|---|
@@ -177,16 +206,34 @@ checked with the real solver on the model estimate, and the reply says so. Any n
 from the solver is flagged. Proposals only fill the review panel; nothing runs until you press **Re-run**. A message
 uses at most 3 LLM calls, and the conversation is saved with the run.
 
-**Linked re-runs and design history.** Choosing an option or accepting a chat proposal fills a review panel with the
-change. **Re-run** starts a new run linked to its parent. The design history lists every run of the session, with
-its parent and where the change came from; **Open** reloads any of them.
+**Edit and re-run.** The button beside the verdict opens a panel titled "Edit run #n and re-run" with every
+requirement filled in from that run. A changed field moves to the top and shows the old value with an arrow; the
+rest stay in an **All inputs** list. The new run keeps the parent's depth and kit settings, whatever the start page
+is set to now, and the panel's caption says so. **Re-run** starts it; **Cancel** closes the panel. The size class
+cannot go back to "auto" here; change that one in the form.
+
+![The Edit and re-run panel with the endurance changed](docs/images/ui-edit-rerun.png)
+
+*Edit and re-run on the G1 V-tail pusher: endurance changed from 2 h to 2.5 h, at the parent's depth (Full).*
+
+**Linked re-runs and design history.** Choosing an option, accepting a chat proposal or using **Edit and re-run**
+fills the review panel with the change. **Re-run** starts a new run linked to its parent. The **Design history** is
+a table of every run of the session: its number, the change and the run it came from, the depth, the result, the
+weight, the time on station and the cost. Each change is described against its parent run, not the row above.
+**Open** on a row shows that run and loads its inputs, kit settings and depth back into the start page.
+
+![The design history table with three runs](docs/images/ui-history.png)
+
+*A session of three runs. #1 is the G1 V-tail pusher example (Full, works, 4.9 kg). #2 is an edit of #1, endurance
+2 → 2.5 h (Full, 5.8 kg); it sizes and passes the five checks, but its simulated flight fails. #3 comes from the form,
+endurance 2.5 → 3 h as a quick check (Quick, works, 7.2 kg).*
 
 ### Avionics stack
 
 The **Avionics** column picks the flight-control stack:
 
 - **Cube Orange+**: the flight controller alone (73 g). A separate **Jetson Orin NX companion** (0.2 kg, 25 W) is
-  optional and ticked by default.
+  optional and off by default; the examples leave it off.
 - **ARK Jetson PAB**: an ARKV6X flight controller and a Jetson Orin NX 16 GB on one board stack (166 g with
   heatsink, 25 W). The Jetson is built in, so the companion box greys out.
 
