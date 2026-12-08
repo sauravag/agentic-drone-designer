@@ -212,7 +212,7 @@ def test_as_built_tolerance_failure_names_the_tolerance_from_its_constant(cad_vi
 
 def test_as_built_limit_failure_names_the_limit(cad_view: AgentRunView) -> None:
     gate = {"name": "as_built_agreement", "passed": False, "status": "fail", "gated": True,
-            "limit_failures": ("stall speed 14.1 m/s over the 13 m/s cap",)}
+            "limits_checked": True, "limit_failures": ("stall speed 14.1 m/s over the 13 m/s cap",)}
     text = gate_sentence(gate, cad_view)
     assert text == "As built, the kit breaks a mission limit: stall speed 14.1 m/s over the 13 m/s cap."
     assert "tolerance" not in text
@@ -240,3 +240,10 @@ def test_sitl_sentences(run_view: AgentRunView) -> None:
     assert "failed" in sitl_sentence(replace(run_view, fcs=fcs.model_copy(update={"passed": False})))
     assert "could not complete" in sitl_sentence(replace(run_view, status="converged_sitl_failed"))
     assert sitl_sentence(run_view) is None
+
+
+def test_an_older_gate_without_the_flag_reads_neutrally_never_as_a_breach(cad_view: AgentRunView) -> None:
+    gate = {"name": "as_built_agreement", "passed": False, "gated": True,
+            "limit_failures": ("limits not checked: parts list",)}
+    text = gate_sentence(gate, cad_view)
+    assert text == "The kit fails the as-built check (see Technical detail)." and "breaks" not in text

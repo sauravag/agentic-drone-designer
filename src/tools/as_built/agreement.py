@@ -83,7 +83,8 @@ def as_built_agreement(sizing: SizingOutput, cad: CADArtifacts, req: Optional[Op
         unchecked = f"; {WITHIN_BAND_TEXT}" if cycle and cad.as_built_mass_kg > sizing.mtow_kg else ""
         return Agreement(True, within, cycle, f"structure: {source}; {basis}: {gap:+.1f} % ({tolerance}){unchecked}")
     failures, limits = _limits(sizing, cad, req, bom)
-    checked: bool = req is not None and bom is not None
+    # False only when a check was needed (a heavier kit) and could not run; a lighter kit needs none
+    checked: bool = not failures or (req is not None and bom is not None)
     prefix = _prefix(failures, checked)
     detail = (f"structure: {source}; {prefix}: sized and built disagree by {gap:+.1f} % — {CYCLE_TEXT}; {basis}; "
               f"{tolerance}; {limits}")

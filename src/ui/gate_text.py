@@ -142,11 +142,17 @@ def _reserve(gate: Mapping[str, Any], view: AgentRunView) -> str:
     return f"Not enough {store} left at landing{': ' + left if left else ''}, needs {RESERVE_MIN:.0%}."
 
 
-def _agreement_failure(limit_failures: tuple[str, ...], limits_checked: bool) -> str:
+LEGACY_AGREEMENT_SENTENCE: Final[str] = "The kit fails the as-built check (see Technical detail)."
+
+
+def _agreement_failure(limit_failures: tuple[str, ...], limits_checked: Optional[bool]) -> str:
     """A kit gap beyond the tolerance, or a heavier cycle-resolved kit that breaks a mission limit (or could not be
-    cleared against them: the gate's structured `limits_checked`), named from the gate's `limit_failures`."""
+    cleared against them: the gate's structured `limits_checked`), named from the gate's `limit_failures`. A gate
+    saved without the flag cannot say which, so it reads neutrally and never claims a breach."""
     if not limit_failures:
         return f"The sized and built weights disagree beyond the {AGREEMENT_TOLERANCE_TEXT} tolerance."
+    if limits_checked is None:
+        return LEGACY_AGREEMENT_SENTENCE
     if not limits_checked:
         return f"As built, the kit could not be cleared against the mission limits ({limit_failures[0]})."
     return f"As built, the kit breaks a mission limit: {'; '.join(limit_failures)}."
@@ -156,7 +162,7 @@ def _as_built_agreement(gate: Mapping[str, Any], view: AgentRunView) -> str:
     if gate.get("gated") is False or gate.get("status") == "not gated":
         return "Kit weight check: not applicable (no laser-cut kit)."
     if not gate.get("passed"):
-        return _agreement_failure(gate.get("limit_failures") or (), gate.get("limits_checked") is not False)
+        return _agreement_failure(gate.get("limit_failures") or (), gate.get("limits_checked"))
     if gate.get("warned"):
         return "The kit's built weight differs from the sizing; shown as a warning, not a failure."
     return "The laser-cut kit's built weight matches the sizing."

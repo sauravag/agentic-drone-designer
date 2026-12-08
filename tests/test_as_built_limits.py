@@ -142,3 +142,8 @@ def test_unchecked_limits_are_a_structured_flag_on_the_agreement_and_the_gate() 
 def test_checked_limits_carry_the_flag_set() -> None:
     sizing, cad = _at_the_hand_cap(G1_EPP_SIZED_KG), _cad(G1_EPP_BUILT_KG)
     assert critic.agreement_gate(sizing, cad, G1_HAND_LAUNCH, _bom()).limits_checked is True
+
+
+def test_a_lighter_cycle_resolved_kit_needs_no_check_so_its_limits_count_as_checked() -> None:
+    agreement = as_built_agreement(_at_the_hand_cap(4.278), _cad(4.144), None, None)
+    assert agreement.limit_failures == () and agreement.limits_checked is True
