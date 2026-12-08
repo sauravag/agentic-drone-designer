@@ -1116,7 +1116,7 @@ def test_a_refused_run_shows_the_sentence_fixes_and_technical_detail(tmp_path: P
                    non_convergence="NON-CONVERGENCE: sizing failed: spiral")
     at = _show(tmp_path, monkeypatch, view)
     assert any(e.value.startswith("ISR-Forge found no battery-electric quadplane") for e in at.error)
-    assert any("Closest fixes: " in m.value for m in at.markdown)
+    assert any(m.value.startswith("Closest fixes:\n- ") for m in at.markdown)
     assert any(e.label == "Technical detail" for e in at.expander)
     assert not any(w.value.startswith("NON-CONVERGENCE") for w in at.warning)
 

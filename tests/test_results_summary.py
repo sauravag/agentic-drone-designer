@@ -167,9 +167,10 @@ def test_stall_row_marks_the_hand_launch_cap() -> None:
     assert "(hand-launch cap)" in rows["Stall speed"]["Asked"]
 
 
-def test_weight_and_span_add_the_as_built_mass_when_there_is_cad_artifacts(run_view: AgentRunView) -> None:
+def test_weight_and_span_add_the_as_built_mass_when_a_kit_was_built(run_view: AgentRunView) -> None:
     plain = {r["Row"]: r for r in asked_got_rows(run_view)}["Weight / span"]["Got"]
-    built = {r["Row"]: r for r in asked_got_rows(replace(run_view, cad=cad_artifacts(as_built_mass_kg=5.0)))}
+    kit = cad_artifacts(as_built_mass_kg=5.0, kit_mass_kg=1.0)
+    built = {r["Row"]: r for r in asked_got_rows(replace(run_view, cad=kit))}
     assert "as built" not in plain and built["Weight / span"]["Got"].endswith("· 5.00 kg as built")
 
 
