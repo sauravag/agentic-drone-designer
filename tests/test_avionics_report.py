@@ -184,3 +184,21 @@ def test_power_budget_rows_carry_units_on_every_row(g1: tuple[SizingOutput, Sele
     assert sizing.avionics_set is not None
     rows = electrical_presenters.power_budget_rows(sizing.avionics_set, 5.0, sizing.avionics_power_w)
     assert all(r["Max (W)"].endswith(" W") and r["Energy (W)"].endswith(" W") for r in rows)
+
+
+def test_range_needed_row_uses_the_radius_from_base_wording(g1: tuple[SizingOutput, SelectedBOM]) -> None:
+    sizing, _ = g1
+    text = dict(electrical_presenters.link_budget_rows(G1_ELECTRIC_FW, sizing.avionics_set))["Range needed"]
+    assert "radius from base" in text and "combat radius" not in text
+
+
+def test_link_errors_use_the_radius_from_base_wording() -> None:
+    from src.tools.electrical import links
+
+    far = G1_ELECTRIC_FW.model_copy(update={"combat_radius_km": 400.0, "ground_antenna_height_m": 1.0})
+    with pytest.raises(links.LinkError) as horizon:
+        links._check_horizon(far)
+    assert "radius from base" in str(horizon.value) and "combat radius" not in str(horizon.value)
+    with pytest.raises(links.LinkError) as rated:
+        links.select_telemetry(G1_ELECTRIC_FW, [], "cube_orange_plus")
+    assert "combat radius" not in str(rated.value)

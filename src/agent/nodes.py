@@ -22,19 +22,29 @@ from src.agent.prompts import CRITIC_SYSTEM, OPTIONS_SYSTEM, PARSER_SYSTEM, REPO
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.requirements import OperationalRequirements
-from src.schemas.state import DesignState
+from src.schemas.state import DesignState, FailureKind, StageError
 from src.tools.cost.estimate import NO_CAD_REASON
 from src.tools.cost.snapshot import price_run
 from src.tools.as_built.closure import ClosedDesign, size_as_built
 from src.tools.database.matcher import ComponentNotFoundError, select_bom
 from src.tools.database.seed_data import DEFAULT_DB_PATH
+from src.tools.electrical.ampacity import WiringError
+from src.tools.electrical.avionics_set import PowerModuleError
+from src.tools.electrical.links import LinkError
+from src.tools.electrical.placement import IncompleteAvionicsError
 from src.tools.propulsion.match_types import PropulsionMatchError
+from src.tools.sizing.errors import BeyondGroup3Error, MassSpiralError, NeitherPowertrainError
+from src.tools.sizing.topology import GroupClassificationError
 from src.tools.sizing.mission_solver import component_needs
 from src.viewer.build import viewer_warning
 
 logger = logging.getLogger(__name__)
 
 MAX_ITERATIONS: Final[int] = 8  # SRS hard cap on critic loops
+# Progress lines the UI maps onto its step list (src/ui/progress.py); the text is matched, so change it only here.
+EXPLORING_MESSAGE: Final[str] = "compile_report: exploring options that close the design"
+REPORT_MESSAGE: Final[str] = "compile_report: writing design_report.md"
+PDF_MESSAGE: Final[str] = "compile_report: writing design_report.pdf"
 CAD_FAILED_REASON: Final[str] = "aero/CAD stage failed"  # the airframe cost line when the final CAD stage failed
 Update = dict[str, Any]
 
@@ -112,6 +122,26 @@ def _sizing_stage(exc: Exception) -> str:
     return "cots" if isinstance(exc, ComponentNotFoundError) else "sizing"
 
 
+AVIONICS_ERRORS: Final[tuple[type[Exception], ...]] = (WiringError, LinkError, PowerModuleError,
+                                                       IncompleteAvionicsError)
+
+
+def failure_kind_of(exc: Exception) -> FailureKind:
+    """The kind of a failed stage, from the exception's type (never its message). Order matters: the
+    neither-powertrain match error is also a propulsion match error."""
+    if isinstance(exc, NeitherPowertrainError):
+        return "neither_powertrain"
+    if isinstance(exc, (BeyondGroup3Error, GroupClassificationError)):
+        return "beyond_group3"
+    if isinstance(exc, PropulsionMatchError):
+        return "no_propulsion_match"
+    if isinstance(exc, AVIONICS_ERRORS):
+        return "avionics_wiring"
+    if isinstance(exc, MassSpiralError):  # an untyped divergence (pack, spar, hand launch...) is "other"
+        return "mass_spiral"
+    return "other"
+
+
 def run_sizing(state: DesignState, ctx: AgentContext) -> Update:
     (req,) = _require(state, "requirements")
     overrides: dict[str, float] = state.get("sizing_overrides") or {}
@@ -122,8 +152,8 @@ def run_sizing(state: DesignState, ctx: AgentContext) -> Update:
         closed = size_as_built(req, overrides, _assumptions(state), state.get("fabrication") or DEFAULT_FABRICATION,
                                ctx.db_path)
     except pipeline.DESIGN_ERRORS as exc:
-        return cleared | {"sizing_results": None, "stage_error": {"stage": _sizing_stage(exc), "message": str(exc)},
-                          "closure_notes": []}
+        failure: StageError = {"stage": _sizing_stage(exc), "message": str(exc), "failure_kind": failure_kind_of(exc)}
+        return cleared | {"sizing_results": None, "stage_error": failure, "closure_notes": []}
     _write(state, "sizing.json", closed.sizing)
     return cleared | {"sizing_results": closed.sizing, "closure_notes": list(closed.warning_notes)}
 
@@ -134,7 +164,7 @@ def match_cots(state: DesignState, ctx: AgentContext) -> Update:
     try:
         bom = select_bom(ctx.db_path, component_needs(sizing, req), _assumptions(state))
     except pipeline.DESIGN_ERRORS as exc:
-        return {"stage_error": {"stage": "cots", "message": str(exc)}}
+        return {"stage_error": {"stage": "cots", "message": str(exc), "failure_kind": failure_kind_of(exc)}}
     _write(state, "bom.json", bom)
     return {"selected_bom": bom}
 
@@ -164,7 +194,7 @@ def build_aero_cad(state: DesignState, ctx: AgentContext) -> Update:
                                                      state.get("fabrication") or DEFAULT_FABRICATION,
                                                      _cad_resize(state, ctx))
     except pipeline.DESIGN_ERRORS as exc:
-        return {"stage_error": {"stage": "aero_cad", "message": str(exc)}}
+        return {"stage_error": {"stage": "aero_cad", "message": str(exc), "failure_kind": failure_kind_of(exc)}}
     update: Update = {"aero_stability": aero, "cad_artifacts": cad, "closure_notes": list(closed.warning_notes)}
     if cad is not None and cad.cad_reruns:
         _write(state, "sizing.json", closed.sizing)
@@ -190,7 +220,8 @@ def generate_and_verify_fcs(state: DesignState, ctx: AgentContext) -> Update:
 def _gates(state: DesignState) -> list[critic.GateResult]:
     stage_error = state.get("stage_error")
     if stage_error:
-        return [critic.pipeline_gate(stage_error["stage"], stage_error["message"])]
+        return [critic.pipeline_gate(stage_error["stage"], stage_error["message"],
+                                     stage_error.get("failure_kind", ""))]
     req, sizing, bom = _require(state, "requirements", "sizing_results", "selected_bom")
     aero, cad = state.get("aero_stability"), state.get("cad_artifacts")
     if aero is None or cad is None:
@@ -218,9 +249,10 @@ def _llm_choices(state: DesignState, failed: list[critic.GateResult], ctx: Agent
 
 
 def design_critic(state: DesignState, ctx: AgentContext) -> Update:
+    iteration: int = state.get("iteration_count", 0)
+    _tool(ctx, f"design_critic: checking iteration {iteration}")  # first, so the UI sees the step start
     gates = _gates(state)
     failed = [g for g in gates if not g.passed]
-    iteration: int = state.get("iteration_count", 0)
     entry: dict[str, Any] = {"iteration": iteration, "gates": critic.gates_as_dicts(gates),
                              "failed": [g.name for g in failed], "changes": [], "summary": ""}
     update: Update = {"gate_results": critic.gates_as_dicts(gates), "validation_errors": [g.detail for g in failed]}
@@ -231,7 +263,7 @@ def design_critic(state: DesignState, ctx: AgentContext) -> Update:
         entry["summary"] = f"iteration cap ({ctx.max_iterations}) reached"
     else:
         update |= _adjust(state, gates, failed, entry, ctx)
-    _tool(ctx, f"design_critic: iteration {iteration}, failed gates {entry['failed'] or 'none'}")
+    logger.info("design_critic: iteration %s, failed gates %s", iteration, entry["failed"] or "none")
     log: list[dict[str, Any]] = [*state.get("critic_log", []), entry]
     _write(state, "critic_log.json", log)
     return update | {"critic_log": log}
@@ -277,8 +309,17 @@ def run_status(state: DesignState) -> str:
     return "converged_sitl_failed" if sitl_passed(state) is False else "converged"
 
 
-def run_warnings(state: DesignState) -> list[str]:
-    """Everything the report (and the web form) must flag, most serious first."""
+def non_convergence_note(state: DesignState) -> Optional[str]:
+    """The critic's "did not pass every gate" note with its raw failure detail; None for a converged run."""
+    if state.get("converged"):
+        return None
+    return ("NON-CONVERGENCE: the design did not pass every critic gate: "
+            + "; ".join(state.get("validation_errors", [])))
+
+
+def run_warnings(state: DesignState, include_non_convergence: bool = True) -> list[str]:
+    """Everything the report must flag, most serious first. The web form passes `include_non_convergence=False`
+    and shows the note (`non_convergence_note`) under its verdict's "Technical detail" instead."""
     sizing, aero, cad, fcs = (state.get("sizing_results"), state.get("aero_stability"),
                               state.get("cad_artifacts"), state.get("fcs_artifacts"))
     notes = state.get("closure_notes") or []
@@ -288,9 +329,9 @@ def run_warnings(state: DesignState) -> list[str]:
                                                          show_blocking=False)) if sizing else [])
     if req is not None:
         warnings += pipeline.payload_warnings(req, bom)
-    if not state.get("converged"):
-        warnings.insert(0, "NON-CONVERGENCE: the design did not pass every critic gate: "
-                           + "; ".join(state.get("validation_errors", [])))
+    note = non_convergence_note(state)
+    if note is not None and include_non_convergence:
+        warnings.insert(0, note)
     if state.get("sitl_error"):
         warnings.insert(0, state["sitl_error"])
     if state.get("viewer_error"):
@@ -367,13 +408,13 @@ def compile_report(state: DesignState, ctx: AgentContext) -> Update:
         mode, note = "airframe", unchanged_closes_note(state)  # no closure option would be a real fix
         inputs = replace(inputs, explorer_note=note)
     if mode == "closure":
-        _tool(ctx, "compile_report: exploring options that close the design")
+        _tool(ctx, EXPLORING_MESSAGE)
         options = explore_closure(inputs.requirements, inputs.design_assumptions, ctx.db_path, settings)
         _write(state, "options.json", [option.to_json() for option in options])
         facts = _options_facts(options, state)
         explanation = _explain_options(ctx, facts) if options else None
         inputs = replace(inputs, options=tuple(options), options_explanation=explanation, options_facts=facts)
-    _tool(ctx, "compile_report: writing design_report.md")
+    _tool(ctx, REPORT_MESSAGE)
     narrative: ReportNarrative
     if ctx.llm is None:
         narrative = report.fallback_narrative(inputs, "no LLM configured")
@@ -383,13 +424,14 @@ def compile_report(state: DesignState, ctx: AgentContext) -> Update:
         except LLMError as exc:
             narrative = report.fallback_narrative(inputs, str(exc))
     path: Path = report.write_report(inputs, narrative)
-    _tool(ctx, "compile_report: writing design_report.pdf")
+    _tool(ctx, PDF_MESSAGE)
     pdf: Optional[Path] = report_pdf.write_pdf_report(inputs, path)
     lineage = state.get("lineage")
     _write(state, "run_summary.json", {
         "run_id": inputs.run_id, "status": run_status(state), "converged": inputs.converged,
         "sitl_passed": sitl_passed(state), "iterations": inputs.iterations,
         "final_overrides": state.get("sizing_overrides") or {}, "report": path.name,
+        "run_stages": {"aero_cad": ctx.with_aero_cad, "sitl": ctx.with_sitl},  # reread on Open (run depth)
         "report_pdf": pdf.name if pdf else None,
         "non_default_assumptions": {k: list(v) for k, v in inputs.design_assumptions.non_default().items()},
         "explorer_note": note, "lineage": lineage.model_dump(mode="json") if lineage else None})

@@ -37,7 +37,7 @@ def _check_horizon(req: OperationalRequirements) -> None:
                         f"{req.takeoff_altitude_m:g} m, so the aircraft has no height for a radio horizon")
     horizon = radio_horizon_km(req.ground_antenna_height_m, aircraft_m)
     if req.combat_radius_km > horizon:
-        raise LinkError(f"The {req.combat_radius_km:g} km combat radius is beyond the radio horizon of {horizon:.1f} km "
+        raise LinkError(f"The {req.combat_radius_km:g} km radius from base is beyond the radio horizon of {horizon:.1f} km "
                         f"(ground antenna {req.ground_antenna_height_m:g} m, aircraft {aircraft_m:g} m above the "
                         f"ground station): raise the ground antenna, raise the service ceiling or shorten the radius")
 
@@ -65,7 +65,7 @@ def select_telemetry(req: OperationalRequirements, links: Iterable[TelemetryLink
     if not adequate:
         best = max(candidates, key=lambda link: link.rated_range_km, default=None)
         best_text = f"{best.name} ({best.rated_range_km:g} km)" if best else "none in the catalogue"
-        raise LinkError(f"The {req.combat_radius_km:g} km combat radius needs a datalink rated for {needed_km:g} km "
+        raise LinkError(f"The {req.combat_radius_km:g} km radius from base needs a datalink rated for {needed_km:g} km "
                         f"({LINK_RANGE_MARGIN:g} x the radius); the best available is {best_text}")
     if energy_kg_per_w <= 0.0:
         return _lightest(adequate)

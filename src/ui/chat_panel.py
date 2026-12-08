@@ -20,10 +20,12 @@ from src.agent.evaluator import fact_text
 from src.agent.llm import LLMError
 from src.agent.providers import LLMConfigError
 from src.agent.report import defang, inline
-from src.schemas.changes import FIELD_LABELS, KnobChanges
+from src.schemas.changes import KnobChanges
 from src.schemas.knobs import OVERRIDE_BOUNDS
 from src.ui import agent_service, design_loop
 from src.ui.agent_service import AgentRunView
+from src.ui.change_format import change_text
+from src.ui.plain_labels import CHANGE_LABELS
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +38,8 @@ AUTO_OPEN_MODES: Final[tuple[str, ...]] = ("closure", AIRFRAME_MODE)  # non-conv
 MAX_MESSAGE_CHARS: Final[int] = 2000
 ROLE_AVATARS: Final[dict[str, str]] = {"designer": "user", "agent": "assistant"}
 PLACEHOLDER: Final[str] = "Ask about this design, e.g. what would close it while staying electric?"
-NO_LLM_CAPTION: Final[str] = "The design chat needs an LLM (the option cards work without one). {problem}"
+# The no-LLM reason shows once, in the Describe tab; the chat only points there.
+NO_LLM_CAPTION: Final[str] = "The design chat needs an LLM (see Describe it in words)"
 LLM_FAILURE: Final[str] = "The design assistant could not answer: {error}"
 CHAT_FAILURE: Final[str] = "The design chat failed unexpectedly; details are in the server log."
 SAVE_FAILURE: Final[str] = "The chat could not be saved to the run folder; details are in the server log."
@@ -116,7 +119,7 @@ def _what_if_rows(message: ChatMessage, view: AgentRunView) -> list[dict[str, An
         result = what_if.result
         rows.append({
             "What-if": _plain(what_if.change.label),
-            "Change": design_loop.change_text(what_if.change, view, plain=True),
+            "Change": change_text(what_if.change, view, plain=True),
             "Closes": "-" if result is None else ("yes" if result.closes else "no"),
             "MTOW (kg)": fact_text(None if result is None else result.mtow_kg),
             "Group": "-" if result is None or result.dod_group is None else str(result.dod_group),
@@ -142,7 +145,7 @@ def _agent_extras(message: ChatMessage, ordinal: int, view: AgentRunView) -> Non
                    + ", ".join(inline(n) for n in message.stray_numbers))
     st.caption(f"{message.rounds} LLM round{'s' if message.rounds != 1 else ''} · {CHECKED_NOTE}")
     if message.proposal is not None and _has_effect(message, view):
-        st.markdown(f"Proposed: **{design_loop.change_text(message.proposal, view)}**")
+        st.markdown(f"Proposed: **{change_text(message.proposal, view)}**")
         st.button("Review this change", key=f"{PROPOSAL_PREFIX}{ordinal}", on_click=design_loop.select_change,
                   args=(message.proposal, "chat"), help="Fills the review panel; nothing runs until you press Re-run")
 
@@ -151,7 +154,7 @@ def opening_message(view: AgentRunView) -> str:
     """The airframe-mode opening (spec 6.1, 7.1): failed gates with their details, and the knobs with bounds."""
     gates = [f"- **{inline(g['name'])}**: {inline(str(g.get('detail', '')))}" for g in view.gates
              if g.get("passed") is False]
-    knobs = ", ".join(f"{FIELD_LABELS[name]} ({OVERRIDE_BOUNDS[name][0]:g}–{OVERRIDE_BOUNDS[name][1]:g})"
+    knobs = ", ".join(f"{CHANGE_LABELS[name]} ({OVERRIDE_BOUNDS[name][0]:g}–{OVERRIDE_BOUNDS[name][1]:g})"
                       for name in KnobChanges.model_fields)
     return "\n".join([OPENING_GATES, *gates, "", OPENING_KNOBS.format(knobs=knobs)])
 
@@ -176,7 +179,7 @@ def render_chat(view: AgentRunView, db_path: Path) -> None:
     with st.expander("Design chat", expanded=view.explorer_mode in AUTO_OPEN_MODES):
         problem: Optional[str] = agent_service.llm_problem()
         if problem is not None:
-            st.caption(NO_LLM_CAPTION.format(problem=defang(problem)))
+            st.caption(NO_LLM_CAPTION)
         history_box = st.container()  # drawn after the input is handled, so a new reply shows at once
         message: Optional[str] = st.chat_input(PLACEHOLDER, key=CHAT_INPUT_KEY, disabled=problem is not None,
                                                max_chars=MAX_MESSAGE_CHARS)

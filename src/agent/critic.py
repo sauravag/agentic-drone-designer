@@ -21,7 +21,7 @@ from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM
 from src.schemas.knobs import OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
 from src.schemas.requirements import OperationalRequirements
-from src.schemas.state import NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, SizingOutput
+from src.schemas.state import NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, FailureKind, SizingOutput
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, ld_deviations
 from src.tools.as_built.agreement import as_built_agreement
 from src.tools.sizing import layouts
@@ -58,6 +58,17 @@ class GateResult:
     # False for a gate that does not apply (the as-built agreement of a design without a kit, review M3): it never
     # blocks (`passed` stays True) and its status reads "not gated"
     gated: bool = True
+    # a failed "pipeline" gate: the kind of failure, taken from the exception type (empty for every other gate)
+    failure_kind: FailureKind | Literal[""] = ""
+    # a passing gate that carries a non-blocking warning (a cycle-resolved kit's sized-vs-built gap)
+    warned: bool = False
+    # a failed "pipeline" gate: the stage that failed (stage_error["stage"]); empty for every other gate
+    stage: str = ""
+    # the as-built agreement gate: the mission limits a heavier cycle-resolved kit breaks at its as-built mass
+    limit_failures: tuple[str, ...] = ()
+    # the as-built agreement gate: False when those limits could not be re-checked (`limit_failures` then names what
+    # is missing, never a breach)
+    limits_checked: bool = True
 
 
 @dataclass(frozen=True)
@@ -96,7 +107,9 @@ def agreement_gate(sizing: SizingOutput, cad: CADArtifacts, req: Optional[Operat
     heavier as-built mass breaks a mission limit (K-70); any other cycle-resolved gap passes as a flagged WARNING
     (K-64), and a design without a delivered kit is not gated."""
     agreement = as_built_agreement(sizing, cad, req, bom)
-    return GateResult("as_built_agreement", not agreement.blocks, agreement.detail, gated=agreement.gated)
+    return GateResult("as_built_agreement", not agreement.blocks, agreement.detail, gated=agreement.gated,
+                      warned=agreement.warning is not None, limit_failures=agreement.limit_failures,
+                      limits_checked=agreement.limits_checked)
 
 
 def _prop_strike_note(cad: CADArtifacts) -> str:
@@ -153,11 +166,12 @@ def evaluate_sizing_gates(req: OperationalRequirements, sizing: SizingOutput, bo
 PROPULSION_STAGE: Final[str] = "propulsion_match"  # the stage_error name of a PropulsionMatchError
 
 
-def pipeline_gate(stage: str, message: str) -> GateResult:
+def pipeline_gate(stage: str, message: str, failure_kind: FailureKind | Literal[""] = "") -> GateResult:
     if stage == PROPULSION_STAGE:
         return GateResult("pipeline", False, f"propulsion match failed: {message}; no sizing knob can fix a "
-                          "catalogue with no matching hardware", driver="propulsion")
-    return GateResult("pipeline", False, f"{stage} failed: {message}")
+                          "catalogue with no matching hardware", driver="propulsion", failure_kind=failure_kind,
+                          stage=stage)
+    return GateResult("pipeline", False, f"{stage} failed: {message}", failure_kind=failure_kind, stage=stage)
 
 
 def static_margin_basis(layout: str) -> tuple[StaticMarginBand, str]:

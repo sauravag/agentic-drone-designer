@@ -16,51 +16,23 @@ from src.schemas.components import SelectedBOM
 from src.schemas.cost import CostEstimate
 from src.schemas.fabrication import UNCHECKED_KIT_LOAD_CASES_TEXT, FabricationSettings
 from src.schemas.propulsion import OperatingPoint, PropulsionMatch
-from src.schemas.electrical_files import ELECTRICAL_DOWNLOADS, ELECTRICAL_SUBDIR
 from src.ui.cost_presenters import COST_COLUMN, cost_cell, cost_total_cell
-from src.schemas.kit_files import KIT_DOWNLOADS, KIT_SUBDIR, SHEET_GLOB, SHEETS_DIR, stock_slug
+from src.schemas.kit_files import SHEET_GLOB, SHEETS_DIR, stock_slug
 from src.schemas.payload_catalog import (booked_mass_power, custom_envelope_name, payload_booking_note,
                                          payload_display_name)
-from src.schemas.requirements import (ARK_JETSON_PAB, CUBE_ORANGE_PLUS, GROUND_ANTENNA_MAX_M, GROUND_ANTENNA_MIN_M,
+from src.schemas.requirements import (ARK_JETSON_PAB, GROUND_ANTENNA_MAX_M, GROUND_ANTENNA_MIN_M,
                                       HAND_LAUNCH_DEFAULTS, HAND_LAUNCH_MTOW_CEILING_KG, LAYOUT_LABELS,
                                       MAX_HAND_LAUNCH_STALL_CAP_MS, OperationalRequirements)
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, PlantCaseResult, SizingOutput
 from src.tools.flight_control.runtime import MAX_OVERSHOOT, MAX_SETTLING_S, MAX_TRANSITION_ALT_LOSS_M
 from src.tools.sizing.topology import EXPERIMENTAL_GROUP_NOTE, is_experimental_group
 from src.units import WH_TO_J
+from src.ui.plain_labels import FIELD_LABELS, FLIGHT_CONTROLLER_NAMES  # noqa: F401 (re-exported: the form's labels)
+from src.ui.run_files import downloadable_files, read_report  # noqa: F401 (re-exported: the run folder's files)
 
-FIELD_LABELS: Final[dict[str, str]] = {
-    "mission_name": "Mission name",
-    "group_constraint": "DoD group",
-    "propulsion_type": "Propulsion",
-    "airframe_topology": "Airframe",
-    "airframe_layout": "Airframe layout",
-    "payload_model": "Payload",
-    "payload_mass_kg": "Payload mass (kg)",
-    "payload_power_w": "Payload power (W)",
-    "endurance_hours": "Endurance (h)",
-    "combat_radius_km": "Combat radius (km)",
-    "ground_antenna_height_m": "Ground antenna height (m)",
-    "airspeed_sensor_fitted": "Airspeed sensor fitted",
-    "cruise_speed_ms": "Cruise speed (m/s)",
-    "service_ceiling_m": "Service ceiling (m)",
-    "max_stall_speed_ms": "Max stall speed at take-off (m/s)",
-    "design_wind_ms": "Design headwind (m/s)",
-    "takeoff_altitude_m": "Take-off altitude (m)",
-    "isa_temperature_offset_c": "ISA temperature offset (°C)",
-    "runway_available": "Runway available", "launch_method": "Launch",
-    "wing_material": "Wing material",
-    "hand_launch_max_mtow_kg": "Max take-off mass for a hand launch (kg)",
-    "hand_launch_max_stall_speed_ms": "Max stall speed for a hand launch (m/s)",
-    "flight_controller": "Flight controller",
-    "companion_computer": "Jetson companion computer",
-}
-FLIGHT_CONTROLLER_NAMES: Final[dict[str, str]] = {
-    CUBE_ORANGE_PLUS: "Cube Orange+", ARK_JETSON_PAB: "ARK Jetson PAB (Orin NX 16 GB)",
-}
-# Hardware choices are the designer's, not the mission's: presets never overwrite them.
+# The two avionics inputs; the form-fill test sets them before the other fields.
 HARDWARE_KEYS: Final[tuple[str, ...]] = ("flight_controller", "companion_computer")
-NEW_DESIGN_HARDWARE: Final[dict[str, Any]] = {"flight_controller": CUBE_ORANGE_PLUS, "companion_computer": True}
+COMPANION_CUBE_KEY: Final[str] = "companion_computer_cube"  # editable box (Cube); writes "companion_computer"
 ARK_BUILT_IN: Final[str] = "built into the ARK stack"
 AUTO: Final[str] = "auto"
 # Form sections -> (field, min, max, step, format). Bounds sit inside OperationalRequirements'
@@ -79,7 +51,6 @@ NUMBER_FIELDS: Final[dict[str, tuple[tuple[str, float, float, float, str], ...]]
                     ("hand_launch_max_stall_speed_ms", 4.0, MAX_HAND_LAUNCH_STALL_CAP_MS, 0.1, "%.2f")),
 }
 HAND_LIMIT_FORM_TOLERANCE: Final[float] = 0.005  # a typed 8.33 is the default 8.3333 (the box shows two decimals)
-DOWNLOAD_SUFFIXES: Final[frozenset[str]] = frozenset({".json", ".step", ".vsp3", ".param", ".md", ".pdf", ".xml", ".lua"})
 SHEET_STEM_NUMBER: Final[re.Pattern[str]] = re.compile(r"-\d+$")
 SECONDS_PER_MINUTE: Final[float] = 60.0
 WORST_PLANT_LABEL: Final[str] = ", worst plant"  # suffix for step rows that hold the worst over the plants
@@ -133,6 +104,11 @@ def form_defaults(req: OperationalRequirements) -> dict[str, Any]:
     return values
 
 
+def form_widget_values(req: OperationalRequirements) -> dict[str, Any]:
+    """Every widget value an example sets: the form fields plus the Cube-mode Jetson box."""
+    return {**form_defaults(req), COMPANION_CUBE_KEY: req.companion_computer}
+
+
 def avionics_values(req: OperationalRequirements) -> dict[str, str]:
     """Display values for the two avionics requirement rows (names, and whether a Jetson is fitted)."""
     is_ark: bool = req.flight_controller == ARK_JETSON_PAB
@@ -177,7 +153,7 @@ def sizing_summary(s: SizingOutput) -> list[tuple[str, str]]:
     """Headline sizing results as (label, formatted value) pairs."""
     return [
         ("MTOW", f"{s.mtow_kg:.2f} kg"),
-        ("DoD group", f"Group {s.dod_group}"),
+        ("Size class (US DoD group)", f"Group {s.dod_group}"),
         ("Airframe", s.airframe_topology.replace("_", " ")),
         ("Layout", LAYOUT_LABELS[s.airframe_layout]),
         ("Launch", s.launch_method),
@@ -375,52 +351,3 @@ def _plant_row(case: PlantCaseResult) -> dict[str, str]:
 
 def _fmt(value: float, unit: str) -> str:
     return f"{value:.0%}" if unit == "%" else f"{value:.2f} {unit}"
-
-
-def read_report(out_dir: Optional[Path], report_path: Optional[Path]) -> Optional[str]:
-    """design_report.md text if it sits directly in the run folder and is still readable, else None."""
-    if out_dir is None or report_path is None:
-        return None
-    path: Path = report_path.resolve()
-    if path.parent != out_dir.resolve() or path.is_symlink():
-        return None
-    try:
-        return path.read_text(encoding="utf-8")
-    except OSError:  # run folder deleted while the result is still on screen
-        return None
-
-
-def _is_plain_file_in(path: Path, folder: Path) -> bool:
-    return path.is_file() and not path.is_symlink() and path.resolve().parent == folder
-
-
-def _real_folder(path: Path) -> bool:
-    return path.is_dir() and not path.is_symlink()
-
-
-def _kit_files(kit: Path) -> list[Path]:
-    """The build sheet and parts list, then the DXF sheets (regular files only, never through a symlink)."""
-    if not _real_folder(kit):
-        return []
-    files = [p for p in (kit / name for name in KIT_DOWNLOADS) if _is_plain_file_in(p, kit.resolve())]
-    sheets = kit / SHEETS_DIR
-    if _real_folder(sheets):
-        files += sorted(p for p in sheets.glob(SHEET_GLOB) if _is_plain_file_in(p, sheets.resolve()))
-    return files
-
-
-def _electrical_files(folder: Path) -> list[Path]:
-    """The connection table from the `electrical` folder (a regular file only, never through a symlink)."""
-    if not _real_folder(folder):
-        return []
-    return [p for p in (folder / name for name in ELECTRICAL_DOWNLOADS) if _is_plain_file_in(p, folder.resolve())]
-
-
-def downloadable_files(out_dir: Path) -> list[Path]:
-    """Regular artifact files directly inside the run folder (no symlinks, no sub-folders), then the connection table
-    from its `electrical` folder and the kit's build sheet, parts list and DXF sheets from its `kit` folder."""
-    root: Path = out_dir.resolve()
-    if not root.is_dir():  # run folder deleted while the result is still on screen
-        return []
-    files = sorted(p for p in root.iterdir() if p.suffix in DOWNLOAD_SUFFIXES and _is_plain_file_in(p, root))
-    return [*files, *_electrical_files(root / ELECTRICAL_SUBDIR), *_kit_files(root / KIT_SUBDIR)]

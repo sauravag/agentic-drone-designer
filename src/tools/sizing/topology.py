@@ -4,6 +4,7 @@ import math
 from dataclasses import dataclass
 from typing import Final, Literal, Optional
 
+from src.schemas.state import TrippedLimit
 from src.schemas.requirements import (DEFAULT_HAND_LAUNCH_STALL_CAP_MS, HAND_LAUNCH_MTOW_CEILING_KG,
                                       HAND_LAUNCH_STALL_MARGIN, HAND_LAUNCH_THROW_SPEED_MS, OperationalRequirements)
 
@@ -74,12 +75,19 @@ def resolved_launch_method(req: OperationalRequirements) -> LaunchMethod:
     return "hand" if req.launch_method == "hand" else "runway"
 
 
+def tripped_electric_limit(req: OperationalRequirements, estimated_mtow_kg: float) -> Optional[TrippedLimit]:
+    """Which electric-envelope limit (MTOW, endurance, or both) `req` at `estimated_mtow_kg` breaks; None if neither."""
+    is_heavy: bool = estimated_mtow_kg >= ELECTRIC_MAX_MTOW_KG
+    is_long: bool = req.endurance_hours > ELECTRIC_MAX_ENDURANCE_H
+    if is_heavy and is_long:
+        return "both"
+    return "mtow" if is_heavy else "endurance" if is_long else None
+
+
 def select_propulsion(req: OperationalRequirements, estimated_mtow_kg: float) -> Propulsion:
     if req.propulsion_type != "auto":
         return req.propulsion_type
-    is_small: bool = estimated_mtow_kg < ELECTRIC_MAX_MTOW_KG
-    is_short: bool = req.endurance_hours <= ELECTRIC_MAX_ENDURANCE_H
-    return "electric" if is_small and is_short else "series_hybrid"
+    return "electric" if tripped_electric_limit(req, estimated_mtow_kg) is None else "series_hybrid"
 
 
 @dataclass(frozen=True)

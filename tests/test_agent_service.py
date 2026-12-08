@@ -129,7 +129,15 @@ def test_a_sitl_abort_after_convergence_maps_to_converged_sitl_failed() -> None:
 def test_a_final_sizing_failure_yields_a_view_without_a_design() -> None:
     view = agent_service.to_view(_state(validation_errors=["sizing: mass spiral"]), False)
     assert view.status == "not_converged" and view.sizing is None and view.bom is None
-    assert view.warnings[0].startswith("NON-CONVERGENCE") and "mass spiral" in view.warnings[0]
+    assert view.non_convergence is not None and "mass spiral" in view.non_convergence
+
+
+def test_the_non_convergence_note_is_a_field_not_a_warning() -> None:
+    view = agent_service.to_view(_state(validation_errors=["sizing: mass spiral"]), False)
+    assert view.non_convergence.startswith("NON-CONVERGENCE")
+    assert not any(w.startswith("NON-CONVERGENCE") for w in view.warnings)
+    assert view.validation_errors == ("sizing: mass spiral",)
+    assert agent_service.to_view(_state(converged=True), False).non_convergence is None
 
 
 def test_a_catalog_failure_keeps_the_sizing_and_skips_payload_warnings() -> None:
@@ -247,3 +255,10 @@ def test_old_lineage_records_load_without_fabrication_changes() -> None:
     lineage = RunLineage.model_validate({"parent_run_id": "r", "change_source": "chat", "change_set": {
         "label": "x", "requirements": {}, "assumptions": {}, "knobs": {}}})
     assert lineage.fabrication_changes == ()
+
+
+def test_a_run_saves_its_stages_in_its_summary(tmp_path: Path, no_key: None) -> None:
+    view = _run(tmp_path, requirements=G1_ELECTRIC_FW)
+    assert view.out_dir is not None
+    saved = json.loads((view.out_dir / "run_summary.json").read_text())
+    assert saved["run_stages"] == {"aero_cad": False, "sitl": False} == view.run_stages

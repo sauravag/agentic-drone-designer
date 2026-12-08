@@ -52,6 +52,8 @@ KIT_DECIMALS: Final[int] = 6  # micron: the CAD kernel differs from the 12th dig
 # battery_series, battery_parallel, pack_passes, sizing_notes) joined the comparison at the kit-fix Task 4 re-baseline.
 # Price text is display only (catalogue `reference_price_usd` is filled from data/prices): never part of a snapshot.
 DISPLAY_ONLY_KEYS: Final[frozenset[str]] = frozenset({"reference_price_usd"})
+# Recorded decisions about a run (why auto chose its powertrain), not physics: kept out of the sizing snapshots.
+RUN_RECORD_KEYS: Final[frozenset[str]] = frozenset({"propulsion_choice"})
 SIZING_CASES: Final[tuple[str, ...]] = ("g1", "g2", "g3")
 DESIGN_CASES: Final[tuple[str, ...]] = ("g1", "g2")  # the cases with a saved flight-control design
 KIT_CASES: Final[tuple[str, ...]] = ("g1_kit",)  # kit-only snapshots of designs outside the reference set
@@ -161,7 +163,7 @@ def _sizing(case: str) -> Any:
 
 
 def _sizing_text(case: str) -> str:
-    dump = _sizing(case).model_dump(mode="json")
+    dump = {k: v for k, v in _sizing(case).model_dump(mode="json").items() if k not in RUN_RECORD_KEYS}
     return canonical(strip_display_only(dump), digits=SNAPSHOT_DIGITS)
 
 

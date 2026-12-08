@@ -10,11 +10,13 @@ import pytest
 
 from src import pipeline
 from src.ui import presenters
+from src.ui.session_keys import LAST_RUN_KEY
 from src.ui.examples import EXAMPLE_MISSIONS
 from src.agent.llm import StructuredLLM
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import FCSArtifacts, PlantCaseResult
 from tests.reference_designs import G1_ELECTRIC_FW, REQ_FAILED
+from tests.ui_helpers import quick as _quick
 
 APP_PATH = Path(__file__).resolve().parents[1] / "src" / "ui" / "app.py"
 
@@ -71,7 +73,7 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> pipeline.DesignRun:
 def test_sizing_summary_has_headline_numbers(run: pipeline.DesignRun) -> None:
     summary = dict(presenters.sizing_summary(run.sizing))
     assert summary["MTOW"] == f"{run.sizing.mtow_kg:.2f} kg"
-    assert summary["DoD group"] == "Group 1"
+    assert summary["Size class (US DoD group)"] == "Group 1"
     assert "Wingspan" in summary and "Cruise L/D" in summary
 
 
@@ -152,16 +154,14 @@ def test_app_runs_a_sizing_only_design_headlessly(tmp_path: Path, monkeypatch: p
     at = AppTest.from_file(str(APP_PATH), default_timeout=120)
     at.run()
     assert not at.exception
-    assert at.checkbox(key="with_sitl").disabled == (not (pipeline.aero_cad_available() and pipeline.sitl_available()))
-    aero_box = at.checkbox(key="with_aero_cad")
-    if not aero_box.disabled:  # enabled only where OpenVSP exists; keep this smoke test fast
-        aero_box.uncheck()
-    assert aero_box.disabled == (not pipeline.aero_cad_available())
+    assert at.radio(key="run_depth").disabled == (not pipeline.aero_cad_available())
+    _quick(at)  # the full depth exists only where OpenVSP does; keep this smoke test fast
     at.button(key="submit").click()
     at.run()
     assert not at.exception
-    assert any(m.label == "MTOW" for m in at.metric)
-    assert any(m.label == "Critic iterations" for m in at.metric)  # the form runs the agent's critic loop
+    assert any(s.value.startswith("Works:") for s in at.success)
+    assert any(c.value.startswith("Checks:") for c in at.caption)
+    assert not at.metric  # the six tiles are gone
     assert any((tmp_path / "outputs").glob("*/bom.json"))
     assert any((tmp_path / "outputs").glob("*/design_report.md"))
     assert at.text_area(key="prompt").disabled  # no API key: description input is off, the form still works
@@ -180,13 +180,13 @@ def test_app_designs_from_a_description_when_claude_is_configured(tmp_path: Path
     monkeypatch.setenv("ISR_FORGE_DB", str(tmp_path / "catalog.db"))
     at = AppTest.from_file(str(APP_PATH), default_timeout=180)
     at.run()
-    if not at.checkbox(key="with_aero_cad").disabled:
-        at.checkbox(key="with_aero_cad").uncheck()
+    _quick(at)
     at.text_area(key="prompt").set_value(SRS_PROMPT)
     at.button(key="submit_prompt").click()
     at.run()
     assert not at.exception
-    assert any(m.label == "MTOW" for m in at.metric)
+    assert any(s.value.startswith(("Works:", "Does not pass", "ISR-Forge found no"))
+               for s in [*at.success, *at.error, *at.warning])
     assert any(e.label.startswith("Assumptions") for e in at.expander)
     assert not any(t.key == "llm_model" for t in at.text_input)  # the model is set only in .env
 
@@ -228,19 +228,25 @@ def test_an_unexpected_failure_shows_a_generic_error(tmp_path: Path, monkeypatch
     assert any("failed unexpectedly" in e.value for e in at.error)
 
 
+MASS_SPIRAL_GATE: Final[dict[str, Any]] = {"name": "pipeline", "passed": False, "status": "fail",
+                                           "detail": "sizing failed: spiral", "failure_kind": "mass_spiral",
+                                           "stage": "sizing"}
+
+
 def test_a_run_whose_final_sizing_failed_renders_without_design_tabs(tmp_path: Path,
                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
     from src.ui import agent_service
 
     view = agent_service.AgentRunView("not_converged", run_id="r1", out_dir=tmp_path, requirements=G1_ELECTRIC_FW,
-                                      warnings=("NON-CONVERGENCE: sizing: mass spiral",))
+                                      non_convergence="NON-CONVERGENCE: sizing: mass spiral", gates=(MASS_SPIRAL_GATE,))
     at = _llm_app(tmp_path, monkeypatch)
     monkeypatch.setattr(agent_service, "run", lambda *a, **k: view)
     at.button(key="submit_prompt").click()
     at.run()
     assert not at.exception
-    assert any("Sizing did not converge" in e.value for e in at.error)
-    assert not any(m.label == "MTOW" for m in at.metric)
+    assert any(e.value.startswith("ISR-Forge found no") for e in at.error)
+    assert not any("Sizing did not converge" in e.value for e in at.error)
+    assert not at.metric
 
 
 def test_read_report_is_confined_to_the_run_folder(tmp_path: Path) -> None:
@@ -297,8 +303,7 @@ def test_assumptions_panel_shows_defaults_and_applies_to_description_runs(tmp_pa
 
     monkeypatch.setattr(agent_service, "make_llm", lambda: ScriptedLLM())
     at = _llm_app(tmp_path, monkeypatch)
-    if not at.checkbox(key="with_aero_cad").disabled:
-        at.checkbox(key="with_aero_cad").uncheck()
+    _quick(at)
     assert at.number_input(key="assume_liion_specific_energy_wh_kg").value == 200
     at.number_input(key="assume_liion_max_c_rate").set_value(6.0)
     at.text_area(key="prompt").set_value(SRS_PROMPT)
@@ -376,7 +381,7 @@ HYBRID_OPTION: Final[str] = "select_option_1"  # propulsion -> series hybrid (+ 
 
 def _form_app_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, req: OperationalRequirements,
                    llm: Optional[StructuredLLM] = None) -> Any:
-    """Fill the structured form from `req`, aero/CAD off, (optionally) a scripted LLM; submit and return the app."""
+    """Fill the structured form from `req`, quick check, (optionally) a scripted LLM; submit and return the app."""
     from streamlit.testing.v1 import AppTest
 
     from src.agent import explorer, nodes
@@ -390,8 +395,7 @@ def _form_app_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, req: Operati
     monkeypatch.setenv("ISR_FORGE_DB", str(tmp_path / "catalog.db"))
     at = AppTest.from_file(str(APP_PATH), default_timeout=300)
     at.run()
-    if not at.checkbox(key="with_aero_cad").disabled:
-        at.checkbox(key="with_aero_cad").uncheck()
+    _quick(at)
     # Payload model and avionics first: choosing a model refills mass/power; the stack decides the Jetson box key.
     first = ("payload_model", *presenters.HARDWARE_KEYS)
     values = sorted(presenters.form_defaults(req).items(), key=lambda kv: kv[0] not in first)
@@ -419,17 +423,102 @@ def test_failed_design_offers_cards_and_a_linked_rerun(tmp_path: Path, monkeypat
     assert at.session_state["pending_change"] is None
 
 
-def test_reopening_a_run_shows_its_own_assumptions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_reopening_a_run_loads_its_own_assumptions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
-    first = at.session_state["last_run"].run_id
+    first = at.session_state[LAST_RUN_KEY].run_id
     at.number_input(key="assume_liion_specific_energy_wh_kg").set_value(300.0)
     at.button(key="submit").click()
     at.run()
     at.button(key=f"open_run_{first}").click()
     at.run()
     assert not at.exception
-    assert at.session_state["last_run"].design_assumptions.liion_specific_energy_wh_kg == 200
-    assert at.number_input(key="assume_liion_specific_energy_wh_kg").value == 300  # the panel keeps the designer's
+    assert at.session_state[LAST_RUN_KEY].design_assumptions.liion_specific_energy_wh_kg == 200
+    assert at.number_input(key="assume_liion_specific_energy_wh_kg").value == 200  # Open loads the run's own
+
+
+def test_open_fills_the_form_and_the_depth_controls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    first = at.session_state[LAST_RUN_KEY].run_id
+    at.number_input(key="endurance_hours").set_value(1.0)
+    at.button(key="submit").click()
+    at.run()
+    assert at.number_input(key="endurance_hours").value == 1.0
+    at.button(key=f"open_run_{first}").click()
+    at.run()
+    assert not at.exception
+    assert at.number_input(key="endurance_hours").value == 2.0
+    assert at.radio(key="run_depth").value == "quick"
+    assert any(c.value == "Inputs of run #1" for c in at.caption)
+
+
+def test_a_finished_description_run_fills_the_form(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui import agent_service
+    from tests.reference_designs import G1_VTAIL_PUSHER_FW
+
+    view = agent_service.AgentRunView("converged", run_id="r1", out_dir=tmp_path,
+                                      requirements=G1_VTAIL_PUSHER_FW)
+    at = _llm_app(tmp_path, monkeypatch)
+    depth_before = (at.radio(key="run_depth").value, at.checkbox(key="skip_flight").value)
+    monkeypatch.setattr(agent_service, "run", lambda *a, **k: view)
+    at.button(key="submit_prompt").click()
+    at.run()
+    assert not at.exception
+    assert at.selectbox(key="airframe_layout").value == G1_VTAIL_PUSHER_FW.airframe_layout
+    assert at.text_input(key="mission_name").value == G1_VTAIL_PUSHER_FW.mission_name
+    assert any(c.value == "Inputs of run #1" for c in at.caption)
+    # a run that does not say its depth leaves the depth controls as they were
+    assert (at.radio(key="run_depth").value, at.checkbox(key="skip_flight").value) == depth_before
+
+
+def test_a_finished_run_keeps_its_status_label_and_the_caption_names_it(tmp_path: Path,
+                                                                        monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    assert at.session_state[LAST_RUN_KEY].run_stages is not None
+    assert any(m.value.startswith("✓ Run #1: ") for m in at.markdown)
+    assert any(c.value == "Inputs of run #1" for c in at.caption)
+    at.number_input(key="endurance_hours").set_value(1.0)
+    at.button(key="submit").click()
+    at.run()
+    assert any(m.value.startswith("✓ Run #2: ") for m in at.markdown)
+    assert any(c.value == "Inputs of run #2" for c in at.caption)
+    assert not any(c.value == "Inputs of run #1" for c in at.caption)
+
+
+def test_a_run_never_changes_the_skip_flight_box(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _llm_app(tmp_path, monkeypatch)
+    before = at.checkbox(key="skip_flight").value
+    from src.ui import agent_service
+    from tests.reference_designs import G1_ELECTRIC_FW as REQ
+
+    view = agent_service.AgentRunView("converged", run_id="r1", out_dir=tmp_path, requirements=REQ,
+                                      run_stages={"aero_cad": False, "sitl": False})
+    monkeypatch.setattr(agent_service, "run", lambda *a, **k: view)
+    at.button(key="submit_prompt").click()
+    at.run()
+    assert at.checkbox(key="skip_flight").value is before
+
+
+def test_the_caption_says_edited_once_the_form_differs_from_the_run(tmp_path: Path,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.number_input(key="endurance_hours").set_value(1.5)
+    at.run()
+    assert any(c.value == "Edited since run #1" for c in at.caption)
+    assert not any(c.value == "Inputs of run #1" for c in at.caption)
+
+
+def test_an_error_view_never_overwrites_the_form(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui import agent_service
+
+    at = _llm_app(tmp_path, monkeypatch)
+    at.text_input(key="mission_name").set_value("My typed name")
+    at.run()
+    monkeypatch.setattr(agent_service, "run", lambda *a, **k: agent_service.AgentRunView("error", "boom"))
+    at.button(key="submit_prompt").click()
+    at.run()
+    assert not at.exception
+    assert at.text_input(key="mission_name").value == "My typed name"
+    assert not any(c.value.startswith("Inputs of run") for c in at.caption)
 
 
 def test_converged_design_can_explore_improvements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -439,7 +528,7 @@ def test_converged_design_can_explore_improvements(tmp_path: Path, monkeypatch: 
     # search without a wall-clock budget: the assertions read searched results (a slow machine would cut it short)
     monkeypatch.setattr(agent_service, "explore_improvement", partial(explore_improvement, time_budget_s=math.inf))
     at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
-    run_id = at.session_state["last_run"].run_id
+    run_id = at.session_state[LAST_RUN_KEY].run_id
     at.button(key="explore_alternatives").click()
     at.run()
     assert not at.exception
@@ -455,7 +544,7 @@ def test_a_change_that_alters_nothing_shows_an_error_and_does_not_run(tmp_path: 
     at = _form_app_with(tmp_path, monkeypatch, REQ_FAILED)
     at.button(key="select_option_0").click()
     at.run()
-    view = at.session_state["last_run"]
+    view = at.session_state[LAST_RUN_KEY]
     widgets = [w for w in [*at.number_input, *at.selectbox, *at.checkbox] if (w.key or "").startswith("review_")]
     assert widgets
     for widget in widgets:  # put every proposed value back to the run's own value
@@ -515,12 +604,17 @@ def test_a_card_labels_each_saving_with_its_basis() -> None:  # K-59: no card mi
             == "model estimate: MTOW − 0.6 kg; kit-closed: MTOW − 0.3 kg")
 
 
-def test_rerun_uses_the_stage_checkboxes_at_click_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _rerun_seen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stages: Optional[dict[str, bool]],
+                controls: tuple[bool, bool]) -> tuple[dict[str, object], Any, list[str]]:
+    """Click Re-run on a parent stamped with `stages` while the page controls say `controls`; what rerun() got."""
+    from dataclasses import replace
+
     from src.ui import agent_service
 
-    at = _form_app_with(tmp_path, monkeypatch, REQ_FAILED)  # parent run: aero/CAD and SITL off
-    assert at.session_state["last_run"].cad is None
+    at = _form_app_with(tmp_path, monkeypatch, REQ_FAILED)
+    at.session_state[LAST_RUN_KEY] = replace(at.session_state[LAST_RUN_KEY], run_stages=stages)
     seen: dict[str, object] = {}
+    review_captions: list[str] = []
 
     def fake_rerun(*args: object, **kwargs: object) -> object:
         seen.update(kwargs)
@@ -529,12 +623,36 @@ def test_rerun_uses_the_stage_checkboxes_at_click_time(tmp_path: Path, monkeypat
     monkeypatch.setattr(agent_service, "rerun", fake_rerun)
     at.button(key="select_option_0").click()
     at.run()
-    at.session_state["with_aero_cad"] = True
-    at.session_state["with_sitl"] = True
+    at.session_state["with_aero_cad"], at.session_state["with_sitl"] = controls
+    review_captions.extend(c.value for c in at.caption)  # the review panel as the designer sees it before Re-run
     at.button(key="rerun").click()
     at.run()
     assert not at.exception
-    assert seen["with_aero_cad"] is True and seen["with_sitl"] is True
+    return seen, at, review_captions
+
+
+@pytest.mark.parametrize("stages, controls", [
+    ({"aero_cad": False, "sitl": False}, (True, True)),   # quick parent, page says full
+    ({"aero_cad": True, "sitl": True}, (False, False)),   # full parent, page says quick
+    ({"aero_cad": True, "sitl": False}, (True, True)),    # full-without-flight parent, page says full
+])
+def test_rerun_uses_the_parents_depth_not_the_controls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                       stages: dict[str, bool], controls: tuple[bool, bool]) -> None:
+    from src.ui.design_loop import UNKNOWN_DEPTH_CAPTION
+
+    seen, at, captions = _rerun_seen(tmp_path, monkeypatch, stages, controls)
+    assert (seen["with_aero_cad"], seen["with_sitl"]) == (stages["aero_cad"], stages["sitl"])
+    assert seen["fabrication"] == at.session_state[LAST_RUN_KEY].fabrication
+    assert UNKNOWN_DEPTH_CAPTION not in captions
+
+
+def test_a_run_with_no_recorded_depth_reruns_with_the_controls_and_says_so(tmp_path: Path,
+                                                                           monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui.design_loop import UNKNOWN_DEPTH_CAPTION
+
+    seen, _, captions = _rerun_seen(tmp_path, monkeypatch, None, (True, False))
+    assert (seen["with_aero_cad"], seen["with_sitl"]) == (True, False)
+    assert UNKNOWN_DEPTH_CAPTION in captions
 
 
 def test_an_out_of_bounds_review_value_is_rejected_without_running(tmp_path: Path,
@@ -551,9 +669,9 @@ def test_an_out_of_bounds_review_value_is_rejected_without_running(tmp_path: Pat
     assert at.session_state["pending_change"] is not None  # the panel stays open to fix the value
 
 
-def _two_closing_options_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
-    """The app after a run whose explorer offered two canned closing options: Li-ion first, the hybrid second (so
-    switching between options is exercised whatever the real explorer ranks)."""
+def _two_closing_options_view(tmp_path: Path) -> Any:
+    """A run whose explorer offered two canned closing options: Li-ion first, the hybrid second (so switching
+    between options is exercised whatever the real explorer ranks)."""
     from src.schemas.changes import ChangeSet
     from src.ui import agent_service
 
@@ -569,8 +687,15 @@ def _two_closing_options_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         option("propulsion", {"label": "hybrid", "requirements": {"propulsion_type": "series_hybrid"}, "knobs": {},
                               "assumptions": {"fuel_reserve_fraction": 0.15}}),
     )
-    view = agent_service.AgentRunView("not_converged", run_id="r1", out_dir=tmp_path, requirements=REQ_FAILED,
+    return agent_service.AgentRunView("not_converged", run_id="r1", out_dir=tmp_path, requirements=REQ_FAILED,
                                       explorer_mode="closure", options=options)
+
+
+def _two_closing_options_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The app after the run of `_two_closing_options_view`."""
+    from src.ui import agent_service
+
+    view = _two_closing_options_view(tmp_path)
     at = _llm_app(tmp_path, monkeypatch)
     monkeypatch.setattr(agent_service, "run", lambda *a, **k: view)
     at.button(key="submit_prompt").click()
@@ -670,6 +795,13 @@ def test_chat_is_disabled_without_a_key(tmp_path: Path, monkeypatch: pytest.Monk
     assert not [c for c in at.chat_input if c.key == "design_chat"] or at.chat_input(key="design_chat").disabled
     assert any("design chat needs an LLM" in c.value for c in at.caption)
     assert any(b.key.startswith("select_option_") for b in at.button)  # option cards still work
+
+
+def test_the_no_llm_note_shows_once_and_the_chat_points_to_it(tmp_path: Path,
+                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, REQ_FAILED, llm=None)
+    assert sum(NO_LLM_PROBLEM in e.value for e in [*at.caption, *at.info]) == 1
+    assert any(c.value == "The design chat needs an LLM (see Describe it in words)" for c in at.caption)
 
 
 def test_chat_llm_error_shows_a_short_error_and_keeps_the_history(tmp_path: Path,
@@ -783,6 +915,7 @@ def test_3d_tab_offers_the_viewer_download_when_the_file_exists(tmp_path: Path, 
     at = _show(tmp_path, monkeypatch, _viewer_view(run, tmp_path))
     assert any(b.label == "Download viewer.html" for b in at.get("download_button"))
     labels = [t.label for t in at.tabs]
+    labels = labels[labels.index("Sizing"):]  # the start tabs and the Advanced tabs come first
     assert labels[:5] == ["Sizing", "Components", "Aero & CAD", "3D", "Flight test"]
     assert not any("3D viewer" in i.value for i in at.info)
 
@@ -863,12 +996,13 @@ def _avionics_req(**update: object) -> OperationalRequirements:
     return OperationalRequirements(**{**G1_ELECTRIC_FW.model_dump(), **update})
 
 
-def test_avionics_inputs_default_to_cube_with_jetson(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_avionics_inputs_start_from_the_first_example(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at = _llm_app(tmp_path, monkeypatch)
-    assert at.selectbox(key="flight_controller").value == "cube_orange_plus"
+    first = next(iter(EXAMPLE_MISSIONS.values()))
+    assert at.selectbox(key="flight_controller").value == first.flight_controller
     box = at.checkbox(key="companion_computer_cube")
-    assert box.value is True and not box.disabled
-    assert at.session_state["companion_computer"] is True
+    assert box.value is first.companion_computer and not box.disabled
+    assert at.session_state["companion_computer"] is first.companion_computer
 
 
 def test_jetson_checkbox_greys_out_live_under_ark(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -885,14 +1019,35 @@ def test_jetson_checkbox_greys_out_live_under_ark(tmp_path: Path, monkeypatch: p
     assert not at.checkbox(key="companion_computer_cube").disabled
 
 
-def test_preset_change_keeps_avionics_choice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_preset_loads_the_examples_own_avionics(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at = _llm_app(tmp_path, monkeypatch)
-    at.checkbox(key="companion_computer_cube").uncheck()
+    at.checkbox(key="companion_computer_cube").check()
     at.run()
-    at.selectbox(key="preset").set_value(list(EXAMPLE_MISSIONS)[1])
+    at.checkbox(key="airspeed_sensor_fitted").set_value(False)
+    at.run()
+    name = list(EXAMPLE_MISSIONS)[1]
+    example = EXAMPLE_MISSIONS[name]
+    at.selectbox(key="preset").set_value(name)
     at.run()
     assert at.session_state["companion_computer"] is False
     assert at.checkbox(key="companion_computer_cube").value is False
+    assert at.selectbox(key="flight_controller").value == example.flight_controller
+    assert at.checkbox(key="airspeed_sensor_fitted").value is example.airspeed_sensor_fitted
+    assert at.session_state["inputs_of_run"] is None
+
+
+def test_preset_after_the_ark_stack_loads_the_examples_cube_avionics(tmp_path: Path,
+                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _llm_app(tmp_path, monkeypatch)
+    at.selectbox(key="flight_controller").set_value("ark_jetson_pab")
+    at.run()
+    name = list(EXAMPLE_MISSIONS)[1]
+    at.selectbox(key="preset").set_value(name)
+    at.run()
+    example = EXAMPLE_MISSIONS[name]
+    assert at.selectbox(key="flight_controller").value == example.flight_controller
+    assert at.checkbox(key="companion_computer_cube").value is example.companion_computer
+    assert not at.checkbox(key="companion_computer_cube").disabled
 
 
 def test_avionics_group_in_assumptions_panel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -932,3 +1087,409 @@ def test_assumptions_panel_has_no_efficiency_rows() -> None:
     assert {f for f in DesignAssumptions.model_fields if "efficiency" in f} == {"pusher_efficiency_factor"}
     assert not any("efficiency" in label.lower() and "pusher" not in label.lower()
                    for fields in assumptions_panel.GROUPS.values() for _, label in fields)
+
+
+# ------------------------------------------------- the summary at the top ---
+def test_a_converged_run_opens_with_the_verdict_and_the_asked_got_table(tmp_path: Path,
+                                                                        monkeypatch: pytest.MonkeyPatch,
+                                                                        run: pipeline.DesignRun) -> None:
+    from dataclasses import replace
+
+    view = replace(_viewer_view(run, tmp_path), bom=run.bom)
+    at = _show(tmp_path, monkeypatch, view)
+    # Streamlit moves the sentence's leading emoji into the alert's icon
+    assert any(s.value.startswith("Works:") and s.icon == "✅" for s in at.success)
+    # a static table, so every row shows without an inner scrollbar and long cells wrap (spec Step 1 mockup)
+    assert any(list(t.value.columns) == ["Row", "Asked", "Got"] and "Parts cost" in set(t.value["Row"])
+               for t in at.table)
+    assert not any("Got" in d.value.columns for d in at.dataframe)
+    assert any(c.value.startswith("Checks: ") for c in at.caption)
+    assert any(c.value == "Run #1 · `r1`" for c in at.caption)
+    assert not at.metric
+
+
+def test_a_refused_run_shows_the_sentence_fixes_and_technical_detail(tmp_path: Path,
+                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
+    view = replace(_two_closing_options_view(tmp_path), gates=(MASS_SPIRAL_GATE,),
+                   non_convergence="NON-CONVERGENCE: sizing failed: spiral")
+    at = _show(tmp_path, monkeypatch, view)
+    assert any(e.value.startswith("ISR-Forge found no battery-electric quadplane") for e in at.error)
+    assert any(m.value.startswith("Closest fixes:\n- ") for m in at.markdown)
+    assert any(e.label == "Technical detail" for e in at.expander)
+    assert not any(w.value.startswith("NON-CONVERGENCE") for w in at.warning)
+
+
+def test_an_auto_to_hybrid_run_shows_the_chosen_marker_and_its_reason(tmp_path: Path,
+                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.tools.sizing.mission_solver import size_aircraft
+    from src.ui import agent_service
+    from tests.reference_designs import G2_ELECTRIC_VTOL
+
+    req = G2_ELECTRIC_VTOL.model_copy(update={"propulsion_type": "auto", "endurance_hours": 8.0})
+    view = agent_service.AgentRunView("converged", run_id="h1", out_dir=tmp_path, requirements=req,
+                                      sizing=size_aircraft(req))
+    at = _show(tmp_path, monkeypatch, view)
+    got = [row["Got"] for t in at.table if "Got" in t.value.columns for _, row in t.value.iterrows()]
+    assert any("series hybrid (petrol generator) · chosen: " in cell for cell in got)
+
+
+# ------------------------------------------------------ review fixes (round 1) ---
+def test_a_clarification_shows_the_needs_information_verdict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui import agent_service
+
+    view = agent_service.AgentRunView(agent_service.STATUS_CLARIFY, "What is the payload mass? [x](http://e.com)")
+    at = _show(tmp_path, monkeypatch, view)
+    (info,) = [i for i in at.info if i.value.startswith("Needs more information:")]
+    assert "\\[x\\]" in info.value  # defanged once, by the verdict
+    assert not at.error and not any("Clarification needed" in i.value for i in at.info)
+
+
+def test_an_error_run_shows_the_error_verdict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui import agent_service
+
+    view = agent_service.AgentRunView(agent_service.STATUS_ERROR, "parser unavailable")
+    at = _show(tmp_path, monkeypatch, view)
+    assert any(e.value == "parser unavailable" and e.icon == "❌" for e in at.error)
+
+
+def test_a_converged_view_without_a_sizing_does_not_say_no_change_closes_it(tmp_path: Path,
+                                                                           monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui import agent_service
+
+    view = agent_service.AgentRunView("converged", run_id="r1", out_dir=tmp_path, requirements=G1_ELECTRIC_FW)
+    at = _show(tmp_path, monkeypatch, view)
+    assert not any("No single change closes it" in m.value for m in at.markdown)
+
+
+def test_a_refusal_without_closing_options_says_no_change_closes_it(tmp_path: Path,
+                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui import agent_service
+
+    view = agent_service.AgentRunView("not_converged", run_id="r1", out_dir=tmp_path, requirements=REQ_FAILED,
+                                      gates=(MASS_SPIRAL_GATE,))
+    at = _show(tmp_path, monkeypatch, view)
+    assert any(m.value == "No single change closes it" for m in at.markdown)
+
+
+def test_technical_detail_lists_a_failed_gates_detail_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
+    view = replace(_two_closing_options_view(tmp_path), gates=(MASS_SPIRAL_GATE,),
+                   non_convergence="NON-CONVERGENCE: the design did not pass every critic gate: "
+                                   "sizing failed: spiral", validation_errors=("sizing failed: spiral",))
+    at = _show(tmp_path, monkeypatch, view)
+    detail = " ".join(m.value for m in at.markdown if "NON-CONVERGENCE" in m.value)
+    assert detail.count("sizing failed: spiral") == 1
+
+
+def test_a_failed_gates_detail_missing_from_the_validation_errors_still_shows(tmp_path: Path,
+                                                                              monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
+    view = replace(_two_closing_options_view(tmp_path), gates=(MASS_SPIRAL_GATE,),
+                   non_convergence="NON-CONVERGENCE: the design did not pass every critic gate: other",
+                   validation_errors=("other",))
+    at = _show(tmp_path, monkeypatch, view)
+    detail = " ".join(m.value for m in at.markdown if "NON-CONVERGENCE" in m.value)
+    assert detail.index("NON-CONVERGENCE") < detail.index("sizing failed: spiral")
+
+
+def test_a_run_shows_step_labels_and_ends_with_the_run_number_verdict_and_time(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
+    from src.ui import agent_service
+
+    view = replace(_two_closing_options_view(tmp_path), status="converged", non_convergence=None, gates=())
+
+    def fake_run(*args: Any, progress: Any, **kwargs: Any) -> Any:
+        progress("run_sizing (iteration 0, overrides none)")
+        return view
+
+    at = _llm_app(tmp_path, monkeypatch)
+    monkeypatch.setattr(agent_service, "run", fake_run)
+    at.button(key="submit_prompt").click()
+    at.run()
+    assert not at.exception
+    label = next(m.value for m in at.markdown if m.value.startswith("✓ Run #1: "))
+    assert label.startswith("✓ Run #1: ") and label.rsplit(" · ", 1)[1].count(":") == 1
+
+
+def test_a_flight_failed_runs_gate_detail_shows_even_when_it_is_a_validation_error(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
+    view = replace(_two_closing_options_view(tmp_path), status="converged_sitl_failed", non_convergence=None,
+                   gates=(MASS_SPIRAL_GATE,), validation_errors=("sizing failed: spiral",))
+    at = _show(tmp_path, monkeypatch, view)
+    assert any("sizing failed: spiral" in m.value for m in at.markdown)
+
+
+def test_an_unknown_gates_detail_is_defanged_in_the_bullets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                            run: pipeline.DesignRun) -> None:
+    from dataclasses import replace
+
+    gate = {"name": "mystery", "passed": False, "status": "fail", "detail": "see [x](http://e.com)"}
+    view = replace(_viewer_view(run, tmp_path), status="not_converged", gates=(gate,))
+    at = _show(tmp_path, monkeypatch, view)
+    assert any("\\[x\\]" in m.value for m in at.markdown) and not any("[x](" in m.value for m in at.markdown)
+
+
+# ------------------------------------------------------ tooltips and unchecked options (Task 9) ---
+def test_every_number_field_and_select_has_help() -> None:
+    from src.ui.field_help import FIELD_HELP, SELECT_FIELDS
+
+    keys = {key for fields in presenters.NUMBER_FIELDS.values() for key, *_ in fields} | set(SELECT_FIELDS)
+    assert {k for k in keys if not FIELD_HELP.get(k, "").strip()} == set()
+    assert presenters.FIELD_LABELS["isa_temperature_offset_c"] == "Day temperature vs standard (°C)"
+    assert "15 °C at sea level" in FIELD_HELP["isa_temperature_offset_c"]
+
+
+def test_the_drawn_inputs_carry_their_help(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui.field_help import FIELD_HELP
+
+    at = _llm_app(tmp_path, monkeypatch)
+    assert at.number_input(key="endurance_hours").help == FIELD_HELP["endurance_hours"]
+    assert at.selectbox(key="propulsion_type").help == FIELD_HELP["propulsion_type"]
+
+
+def test_an_option_the_explorer_never_evaluated_reads_not_checked(tmp_path: Path,
+                                                                  monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.agent.explorer import TIME_BUDGET_REASON
+    from src.ui import agent_service
+    from src.ui.design_loop import NOT_CHECKED_TEXT
+
+    result = {"closes": False, "mtow_kg": None, "dod_group": None, "reason": TIME_BUDGET_REASON}
+    options = ({"lever": "endurance", "change": _change_json("endurance", endurance_hours=5.0), "result": result,
+                "relative_change": 0.0, "closes": False, "mtow_saved_kg": None, "group_drop": False},)
+    view = agent_service.AgentRunView("not_converged", run_id="r1", out_dir=tmp_path, requirements=REQ_FAILED,
+                                      explorer_mode="closure", options=options)
+    texts = [m.value for m in _show(tmp_path, monkeypatch, view).markdown]
+    assert any(NOT_CHECKED_TEXT in t and "tried" not in t for t in texts)
+    assert not any(TIME_BUDGET_REASON in t for t in texts)
+
+
+def test_tooltip_numbers_come_from_their_sources() -> None:
+    from src.schemas.requirements import HAND_LAUNCH_DEFAULTS, OperationalRequirements
+    from src.tools.sizing import topology
+    from src.ui import field_help
+    from src.units import LB_TO_KG
+
+    help_ = field_help.FIELD_HELP
+    for name, default in HAND_LAUNCH_DEFAULTS.items():
+        assert f"{default:.2f}" in help_[name]
+    for upper_kg in (topology.GROUP1_UPPER_KG, topology.GROUP2_UPPER_KG, topology.GROUP3_UPPER_KG):
+        assert f"{upper_kg:g} kg" in help_["group_constraint"]
+    assert f"{topology.GROUP1_UPPER_KG / LB_TO_KG:.0f} lb" in help_["group_constraint"]
+    fields = OperationalRequirements.model_fields
+    assert f"Default {fields['ground_antenna_height_m'].default:g} m" in help_["ground_antenna_height_m"]
+    assert f"{fields['design_wind_ms'].default:g} means no wind" in help_["design_wind_ms"]
+    assert f"{fields['takeoff_altitude_m'].default:g} = at sea level" in help_["takeoff_altitude_m"]
+    assert f"{fields['isa_temperature_offset_c'].default:g} = standard day" in help_["isa_temperature_offset_c"]
+
+
+def test_the_combat_radius_help_says_the_aircraft_flies_out_and_back() -> None:
+    from src.ui.field_help import FIELD_HELP
+
+    assert "out and back" in FIELD_HELP["combat_radius_km"]
+
+
+def _cut_view(tmp_path: Path, requirements: Any, change: dict[str, object]) -> Any:
+    from src.agent.explorer import TIME_BUDGET_REASON
+    from src.ui import agent_service
+
+    result = {"closes": False, "mtow_kg": None, "dod_group": None, "reason": TIME_BUDGET_REASON}
+    options = ({"lever": "endurance", "change": change, "result": result, "relative_change": 0.0, "closes": False,
+                "mtow_saved_kg": None, "group_drop": False},)
+    return agent_service.AgentRunView("not_converged", run_id="r1", out_dir=tmp_path, requirements=requirements,
+                                      explorer_mode="closure", options=options)
+
+
+def test_a_cut_option_with_no_describe_rows_still_reads_not_checked(tmp_path: Path,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui.design_loop import NOT_CHECKED_TEXT
+
+    view = _cut_view(tmp_path, REQ_FAILED, _change_json("a label with no rows"))
+    texts = [m.value for m in _show(tmp_path, monkeypatch, view).markdown]
+    assert any("a label with no rows" in t and NOT_CHECKED_TEXT in t for t in texts)
+
+
+def test_when_every_option_was_cut_the_heading_does_not_claim_a_check(tmp_path: Path,
+                                                                       monkeypatch: pytest.MonkeyPatch) -> None:
+    view = _cut_view(tmp_path, REQ_FAILED, _change_json("endurance", endurance_hours=5.0))
+    headings = [s.value for s in _show(tmp_path, monkeypatch, view).subheader]
+    assert not any("checked with sizing + catalog" in h for h in headings)
+
+
+def test_not_checked_appears_once_per_option_not_once_per_row(tmp_path: Path,
+                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui.design_loop import NOT_CHECKED_TEXT
+
+    change = _change_json("two levers", endurance_hours=5.0, cruise_speed_ms=20.0)
+    texts = [m.value for m in _show(tmp_path, monkeypatch, _cut_view(tmp_path, REQ_FAILED, change)).markdown]
+    line = next(t for t in texts if NOT_CHECKED_TEXT in t)
+    assert line.count(NOT_CHECKED_TEXT) == 1 and "Endurance" in line and "Cruise" in line
+
+
+def test_edit_and_rerun_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.button(key="edit_rerun").click()
+    at.run()
+    assert any(s.value == "Edit run #1 and re-run" for s in at.subheader)
+    at.number_input(key="review_requirements_endurance_hours").set_value(1.5)
+    at.run()
+    assert any(m.value.startswith("Endurance (h): **2** →") for m in at.markdown)
+    at.number_input(key="review_requirements_endurance_hours").set_value(2.0)
+    at.run()
+    assert any("at its depth (Quick)" in c.value and "with its kit settings" in c.value for c in at.caption)
+    at.number_input(key="review_requirements_endurance_hours").set_value(1.5)
+    at.run()
+    at.button(key="rerun").click()
+    at.run()
+    assert not at.exception
+    view = at.session_state[LAST_RUN_KEY]
+    assert view.lineage.change_source == "manual" and view.requirements.endurance_hours == 1.5
+    assert at.number_input(key="endurance_hours").value == 1.5  # the form follows (Task 11)
+
+
+def test_an_edit_that_changes_nothing_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.button(key="edit_rerun").click()
+    at.run()
+    at.button(key="rerun").click()
+    at.run()
+    assert any("does not change anything" in e.value for e in at.error)
+    assert len(list((tmp_path / "outputs").glob("*/run_summary.json"))) == 1
+
+
+def test_an_auto_size_class_is_form_only_and_the_panel_says_so(tmp_path: Path,
+                                                              monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.button(key="edit_rerun").click()
+    at.run()
+    assert any("Size class is auto; change it in the form." in c.value for c in at.caption)
+    assert "review_requirements_group_constraint" not in at.session_state
+
+
+def test_the_edit_button_opens_the_panel_for_the_run_on_screen(tmp_path: Path,
+                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.button(key="edit_rerun").click()
+    at.run()
+    change, source = at.session_state["pending_change"]
+    assert source == "manual" and change.is_empty()
+    at.button(key="cancel_change").click()
+    at.run()
+    assert at.session_state["pending_change"] is None
+    assert not any(s.value.startswith("Edit run") for s in at.subheader)
+
+
+def test_the_caption_says_edited_after_an_assumption_only_edit(tmp_path: Path,
+                                                                monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.number_input(key="assume_liion_specific_energy_wh_kg").set_value(250.0)
+    at.run()
+    assert any(c.value == "Edited since run #1" for c in at.caption)
+
+
+def test_the_caption_says_edited_after_a_depth_only_edit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    if at.radio(key="run_depth").disabled:
+        pytest.skip("depth radio is greyed on this host")
+    at.radio(key="run_depth").set_value("full")
+    at.run()
+    assert any(c.value == "Edited since run #1" for c in at.caption)
+
+
+def test_the_finish_line_is_plain_and_clears_on_open_and_on_a_new_run(tmp_path: Path,
+                                                                       monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    assert not at.status  # no empty expandable box
+    assert any(m.value.startswith("✓ Run #1: ") for m in at.markdown)
+    first = at.session_state[LAST_RUN_KEY].run_id
+    at.button(key=f"open_run_{first}").click()
+    at.run()
+    assert not any(m.value.startswith("✓ Run") for m in at.markdown)
+
+
+def test_the_caption_says_edited_after_a_kit_only_edit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.number_input(key="fab_bed_width_m").set_value(777.0)
+    at.run()
+    assert any(c.value == "Edited since run #1" for c in at.caption)
+
+
+def test_a_refused_edit_keeps_the_finish_line_and_a_new_run_replaces_it(tmp_path: Path,
+                                                                        monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.button(key="edit_rerun").click()
+    at.run()
+    at.button(key="rerun").click()
+    at.run()  # refused: nothing changed
+    assert at.session_state["finished_status"].label.startswith("Run #1: ")
+    assert any(m.value.startswith("✓ Run #1") for m in at.markdown)  # drawn again after the refusal
+    at.number_input(key="review_requirements_endurance_hours").set_value(1.5)
+    at.run()
+    at.button(key="rerun").click()
+    at.run()
+    assert at.session_state["finished_status"].label.startswith("Run #2: ")
+    assert not any(m.value.startswith("✓ Run #1") for m in at.markdown)
+
+
+def test_a_refused_edit_draws_the_finish_line_outside_the_failed_status_box(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.button(key="edit_rerun").click()
+    at.run()
+    at.button(key="rerun").click()
+    at.run()  # refused: nothing changed
+    assert any(m.value.startswith("✓ Run #1") for m in at.markdown)
+    assert not any(m.value.startswith("✓ Run #1") for box in at.status for m in box.markdown)
+
+
+def test_edit_panel_choices_read_as_words(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.button(key="edit_rerun").click()
+    at.run()
+    options = at.selectbox(key="review_requirements_airframe_layout").options
+    assert "pod_boom_tractor" not in options
+
+
+def test_history_table_compares_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    at.number_input(key="endurance_hours").set_value(1.5)
+    at.button(key="submit").click()
+    at.run()
+    assert not at.exception
+    text = " ".join(m.value for m in at.markdown)
+    assert "form: Endurance (h) 2 → 1.5 (from #1)" in text
+    assert len([b for b in at.button if b.key.startswith("open_run_")]) == 2
+
+
+def test_the_finish_line_is_hidden_while_a_rerun_is_pressed() -> None:
+    from streamlit.testing.v1 import AppTest
+
+    def script() -> None:
+        import streamlit as st
+
+        from src.ui import finish_line
+        from src.ui.agent_service import AgentRunView
+        from src.ui.session_keys import LAST_RUN_KEY, RERUN_KEY
+
+        st.session_state[LAST_RUN_KEY] = AgentRunView("converged", run_id="r1")
+        finish_line.keep("r1", "Run #1: done")
+        finish_line.render_finished_status()
+        if st.session_state.get("refused"):
+            finish_line.show()
+        assert RERUN_KEY == "rerun"
+
+    at = AppTest.from_function(script).run()
+    assert any("Run #1: done" in m.value for m in at.markdown)
+    at.session_state["rerun"] = True
+    at.run()
+    assert not any("Run #1: done" in m.value for m in at.markdown)
+    at.session_state["refused"] = True  # a refused re-run puts the run's own line back
+    at.run()
+    assert any("Run #1: done" in m.value for m in at.markdown)

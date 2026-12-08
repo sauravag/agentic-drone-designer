@@ -6,7 +6,7 @@ from typing import Final, Optional
 
 from src.schemas.assumptions import DesignAssumptions
 from src.tools.database.catalog_variants import ESC_CURRENT_MARGIN  # noqa: F401  (re-exported: one value)
-from src.tools.sizing.errors import SizingDivergenceError
+from src.tools.sizing.errors import NeitherPowertrainError, SizingDivergenceError
 
 PROP_TIP_MACH_MAX: Final[float] = 0.70  # noise and compressibility (controller's call)
 MAX_MATCH_THROTTLE: Final[float] = 0.85  # at the nominal pack voltage
@@ -17,6 +17,11 @@ MAX_POINT_NAME: Final[int] = 60
 
 class PropulsionMatchError(SizingDivergenceError):
     """No catalogue set meets every matching rule; the message names the limiting constraint(s)."""
+
+
+class NeitherPowertrainMatchError(PropulsionMatchError, NeitherPowertrainError):
+    """Neither powertrain closes, and the hybrid fallback failed on propulsion matching (the critic points at the
+    propulsion stage; the failure kind is still "neither powertrain")."""
 
 
 def _require(value: float, name: str, low: float, low_open: bool = True, high: float = math.inf) -> None:

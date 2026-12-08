@@ -59,11 +59,10 @@ def _rebuild(values: Optional[dict[str, float]] = None, sheets: Optional[list[di
 
 
 # ---------------------------------------------------------------- panel ---
-def test_kit_settings_expander_sits_under_design_assumptions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_kit_settings_tab_sits_after_design_assumptions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at = _app(tmp_path, monkeypatch)
-    labels = [e.label for e in at.expander]
-    assert "Laser kit settings" in labels
-    assert labels.index("Laser kit settings") == labels.index("Design assumptions") + 1
+    (advanced,) = [e for e in at.expander if e.label == "Advanced"]
+    assert [t.label for t in advanced.tabs] == ["Design assumptions", "Laser kit settings", "Run options"]
 
 
 def test_every_scalar_setting_has_an_input() -> None:
@@ -439,48 +438,19 @@ def _app_at_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Any
     return at, calls
 
 
-def test_a_rerun_uses_the_panels_edited_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_rerun_uses_the_parents_kit_settings_not_the_panels(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at, calls = _app_at_review(tmp_path, monkeypatch)
     at.number_input(key="fab_bed_width_m").set_value(CUSTOM_BED_MM)
     at.button(key="rerun").click()
     at.run()
     assert not at.exception
-    assert len(calls) == 1 and calls[0]["fabrication"].bed_width_m == pytest.approx(CUSTOM_BED_MM / 1e3)
+    assert len(calls) == 1 and calls[0]["fabrication"] == DEFAULT_FABRICATION
 
 
-def test_invalid_panel_settings_block_a_rerun(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_invalid_panel_settings_do_not_block_a_rerun(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at, calls = _app_at_review(tmp_path, monkeypatch)
     at.number_input(key="fab_bed_width_m").set_value(0.0)
     at.button(key="rerun").click()
     at.run()
     assert not at.exception
-    assert calls == []
-    assert any("Laser kit" in e.value and "Bed width" in e.value for e in at.error)
-    assert at.session_state["pending_change"] is not None  # the panel stays open to fix the value
-
-
-def test_a_rerun_with_edited_settings_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.schemas.changes import ChangeSet
-    from src.schemas.state import RunLineage
-
-    change = ChangeSet.model_validate({"label": "shorter", "requirements": {"endurance_hours": 0.5},
-                                       "assumptions": {}, "knobs": {}})
-    lineage = RunLineage(parent_run_id="r1", change_set=change, change_source="option",
-                         fabrication_changes=("bed_width_m", "tubes"))
-    edited = DEFAULT_FABRICATION.model_copy(update={"bed_width_m": 0.8})
-    at = _app(tmp_path, monkeypatch)
-    _record_runs(monkeypatch, [_converged("r2", edited, lineage=lineage)])
-    at.button(key="submit_prompt").click()
-    at.run()
-    assert not at.exception
-    assert any("edited laser kit settings" in i.value and "Bed width (mm)" in i.value and "Tubes" in i.value
-               for i in at.info)
-
-
-def test_a_rerun_with_the_parents_settings_says_nothing_about_them(tmp_path: Path,
-                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
-    at = _app(tmp_path, monkeypatch)
-    _record_runs(monkeypatch, [_converged("r2", DEFAULT_FABRICATION)])
-    at.button(key="submit_prompt").click()
-    at.run()
-    assert not any("edited laser kit settings" in i.value for i in at.info)
+    assert len(calls) == 1

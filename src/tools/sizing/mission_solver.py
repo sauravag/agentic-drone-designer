@@ -20,7 +20,7 @@ from src.schemas.knobs import OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
 from src.schemas.payload_catalog import payload_spec
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import CUSTOM_PAYLOAD, EPP_WING, OperationalRequirements
-from src.schemas.state import SizingOutput
+from src.schemas.state import ChoiceReason, PropulsionChoice, SizingOutput, TrippedLimit
 from src.tools.sizing.aero_model import (
     AirfoilPolar,
     air_properties,
@@ -39,9 +39,11 @@ from src.tools.electrical.supply_rails import rail_summary, supply_of
 from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_runs, estimated_wiring_kg, wiring_geometry
 from src.tools.database.packs import PackLimitError, class_cells, lightest_pack
 from src.tools.gear import GearGeometry
-from src.tools.propulsion.match_types import MatchContext, PropulsionMatchError
+from src.tools.propulsion.match_types import (MatchContext, NeitherPowertrainMatchError,
+                                              PropulsionMatchError)
 from src.tools.sizing.built_mass import BuiltMass
 from src.tools.sizing.epp_mass import EppFoam, SparTubeError, airfoil_thickness_ratio
+from src.tools.sizing.errors import BeyondGroup3Error, MassSpiralError, NeitherPowertrainError
 from src.tools.sizing.errors import SizingDivergenceError  # re-exported: callers import it from here
 from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME, TRACTOR_PROPELLER, BoomSet, layout_spec
 from src.tools.sizing.mass_model import (
@@ -78,9 +80,12 @@ from src.tools.sizing.mission_profile import (
 )
 from src.tools.sizing.propulsion_loop import MatchedSizing, flight_points, match_context, matched_hardware, \
     size_with_matching
-from src.tools.sizing.topology import (Airframe, HandLaunchLimits, LaunchMethod, Propulsion, classify_group,
-                                       effective_max_stall_speed_ms, hand_launch_limits, resolved_launch_method,
-                                       select_airframe, select_propulsion, surface_laminar_fraction)
+from src.tools.sizing import topology
+from src.tools.sizing.topology import (Airframe, HandLaunchLimits,
+                                       GroupClassificationError, LaunchMethod, Propulsion, classify_group,
+                                       effective_max_stall_speed_ms,
+                                       hand_launch_limits, resolved_launch_method, select_airframe, select_propulsion,
+                                       surface_laminar_fraction, tripped_electric_limit)
 from src.units import G0, KWH_TO_J
 
 logger = logging.getLogger(__name__)
@@ -360,7 +365,7 @@ def _checked_eval(mtow: float, design: _Design) -> _Evaluation:
     """Evaluate at `mtow`, raising the mass-spiral error when the result is non-finite or runaway."""
     ev = _evaluate(mtow, design)
     if not math.isfinite(ev.mtow_out) or ev.mtow_out > DIVERGENCE_MTOW_KG:
-        raise SizingDivergenceError(
+        raise MassSpiralError(
             f"{design.propulsion} {design.airframe} mass spiral: MTOW exceeded {DIVERGENCE_MTOW_KG:.0f} kg"
         )
     return ev
@@ -374,18 +379,18 @@ def _bracket(mtow: float, design: _Design) -> tuple[float, float]:
     for _ in range(MAX_BRACKET_STEPS):
         hi: float = lo * factor
         if hi > DIVERGENCE_MTOW_KG:
-            raise SizingDivergenceError(
+            raise MassSpiralError(
                 f"{design.propulsion} {design.airframe} mass spiral: no MTOW root below {DIVERGENCE_MTOW_KG:.0f} kg"
             )
         if hi < MIN_MTOW_KG:
-            raise SizingDivergenceError(
+            raise MassSpiralError(
                 f"{design.propulsion} {design.airframe} mass collapse: no MTOW root above {MIN_MTOW_KG} kg"
             )
         g1: float = _checked_eval(hi, design).mtow_out - hi
         if g0 * g1 <= 0.0:
             return (min(lo, hi), max(lo, hi))
         lo = hi
-    raise SizingDivergenceError(
+    raise MassSpiralError(
         f"{design.propulsion} {design.airframe} no MTOW root bracketed in {MAX_BRACKET_STEPS} steps"
     )
 
@@ -396,7 +401,7 @@ def _root_find(mtow: float, design: _Design) -> _Evaluation:
     root, info = brentq(lambda m: _checked_eval(m, design).mtow_out - m, lo, hi, xtol=ROOT_ABS_TOL_KG,
                         rtol=MTOW_REL_TOL, maxiter=MAX_ITERATIONS, full_output=True, disp=False)
     if not info.converged:
-        raise SizingDivergenceError(f"MTOW root find did not converge: {info.flag}")
+        raise MassSpiralError(f"MTOW root find did not converge: {info.flag}")
     return _checked_eval(root, design)
 
 
@@ -594,7 +599,9 @@ def _built_fields(built: Optional[BuiltMass]) -> dict[str, object]:
 def _group(mtow_kg: float) -> Literal[1, 2, 3]:
     try:
         return classify_group(mtow_kg)
-    except ValueError as exc:
+    except GroupClassificationError as exc:
+        raise BeyondGroup3Error(str(exc)) from exc
+    except ValueError as exc:  # a non-physical mass
         raise SizingDivergenceError(str(exc)) from exc
 
 
@@ -647,19 +654,40 @@ def _size_booked(
     if req.propulsion_type != "auto":
         return _to_output(_size_powertrain(req, airframe, req.propulsion_type, params, assumptions, built))
     electric_failure: Optional[SizingDivergenceError] = None
+    reason: ChoiceReason = "electric_did_not_close"
+    electric_mtow_kg: Optional[float] = None
+    tripped: Optional[TrippedLimit] = None
     try:
         electric = _to_output(_size_powertrain(req, airframe, "electric", params, assumptions, built))
+        electric_mtow_kg = electric.mtow_kg
         if select_propulsion(req, electric.mtow_kg) == "electric":
-            return electric
+            return _with_choice(electric, _choice("electric", None, electric_mtow_kg, None))
+        reason = "outside_electric_envelope"
+        tripped = tripped_electric_limit(req, electric.mtow_kg)
         logger.info("Electric design (%.1f kg) is outside the electric envelope; sizing series-hybrid",
                     electric.mtow_kg)
     except SizingDivergenceError as exc:
         electric_failure = exc
         logger.info("electric sizing failed (%s); falling back to series-hybrid", exc)
     try:
-        return _to_output(_size_powertrain(req, airframe, "series_hybrid", params, assumptions, built))
+        hybrid = _to_output(_size_powertrain(req, airframe, "series_hybrid", params, assumptions, built))
     except SizingDivergenceError as exc:
         raise _neither_closes(electric_failure, exc) from (electric_failure or exc)
+    return _with_choice(hybrid, _choice("series_hybrid", reason, electric_mtow_kg, tripped))
+
+
+def _choice(chosen: Propulsion, reason: Optional[ChoiceReason], electric_mtow_kg: Optional[float],
+            limit_tripped: Optional[TrippedLimit]) -> PropulsionChoice:
+    """The record of an auto choice, with the electric limits as they stand at sizing time. Read through `topology`
+    as `select_propulsion` reads them, so the record holds the limits the decision used (final review M5)."""
+    return PropulsionChoice(chosen=chosen, reason=reason, electric_mtow_kg=electric_mtow_kg,
+                            limit_tripped=limit_tripped, max_mtow_kg=topology.ELECTRIC_MAX_MTOW_KG,
+                            max_endurance_h=topology.ELECTRIC_MAX_ENDURANCE_H)
+
+
+def _with_choice(sizing: SizingOutput, choice: PropulsionChoice) -> SizingOutput:
+    """`sizing` carrying the record of why auto picked its powertrain."""
+    return sizing.model_copy(update={"propulsion_choice": choice})
 
 
 def _neither_closes(electric: Optional[SizingDivergenceError],
@@ -667,9 +695,9 @@ def _neither_closes(electric: Optional[SizingDivergenceError],
     """The auto-propulsion failure. When the hybrid fallback failed on propulsion matching it stays a
     PropulsionMatchError (so the critic can point at the propulsion stage), carrying both powertrains' reasons."""
     if not isinstance(hybrid, PropulsionMatchError):
-        return SizingDivergenceError(f"Neither powertrain closes the mission: {hybrid}")
+        return NeitherPowertrainError(f"Neither powertrain closes the mission: {hybrid}")
     reasons: str = f"electric: {electric}; series hybrid: {hybrid}" if electric is not None else str(hybrid)
-    return PropulsionMatchError(f"Neither powertrain closes the mission: {reasons}")
+    return NeitherPowertrainMatchError(f"Neither powertrain closes the mission: {reasons}")
 
 
 def component_needs(sizing: SizingOutput, req: OperationalRequirements) -> ComponentNeeds:

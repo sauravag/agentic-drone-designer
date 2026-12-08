@@ -97,11 +97,6 @@ def field_label(name: str) -> str:
     return _label(name)
 
 
-def same_as_shown(a: FabricationSettings, b: FabricationSettings) -> bool:
-    """The two settings show the same values in the panel (display rounding ignored)."""
-    return _as_shown(a) == _as_shown(b)
-
-
 def _words(name: str) -> str:
     """A field name as plain words (unit suffix dropped), for the cross-field messages the model words itself."""
     return re.sub(r"_(pa|m|kg_m2|kg_m3|g_m2)$", "", name).replace("_", " ")
@@ -279,6 +274,14 @@ def restore(settings: FabricationSettings) -> bool:
     return True
 
 
+def shows(settings: FabricationSettings) -> bool:
+    """True when the panel holds `settings` (counting a design queued for the next render as already shown)."""
+    shown = st.session_state.get(PENDING_KEY)
+    if shown is None:
+        shown = current_fabrication()[0]
+    return shown is not None and _as_shown(shown) == _as_shown(settings)
+
+
 def _apply_pending() -> None:
     pending: Optional[FabricationSettings] = st.session_state.pop(PENDING_KEY, None)
     if pending is not None:
@@ -345,15 +348,15 @@ def _advanced_inputs() -> None:
 
 
 def render_fabrication_panel() -> None:
+    """Draws into the current container (the Advanced section's second tab); it has no expander of its own."""
     _init_state()
     _apply_pending()
-    with st.expander("Laser kit settings"):
-        st.caption("The laser bed, sheet and tube stock, and structural allowables for the cut kit of Group 1-2 "
-                   "designs. Defaults describe a 600 x 400 mm bed and birch ply; they apply to both forms.")
-        _bed_inputs()
-        _stock_tables()
-        with st.popover("Structural allowables (advanced)"):  # secondary: a popover keeps it out of the way
-            _advanced_inputs()
-        st.button("Reset to defaults", key=RESET_KEY, on_click=_reset)
-        for message in current_fabrication()[1]:
-            st.error(message)
+    st.caption("The laser bed, sheet and tube stock, and structural allowables for the cut kit of Group 1-2 "
+               "designs. Defaults describe a 600 x 400 mm bed and birch ply; they apply to both forms.")
+    _bed_inputs()
+    _stock_tables()
+    with st.popover("Structural allowables (advanced)"):  # secondary: a popover keeps it out of the way
+        _advanced_inputs()
+    st.button("Reset to defaults", key=RESET_KEY, on_click=_reset)
+    for message in current_fabrication()[1]:
+        st.error(message)

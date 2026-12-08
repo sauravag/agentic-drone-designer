@@ -6,7 +6,7 @@ same loop with the rule-table critic and a template narrative when no API key is
 and model come only from the environment (.env) via src/agent/providers.py; the form cannot change them.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Final, Literal, Mapping, Optional
 
@@ -18,7 +18,7 @@ from src.agent.evaluator import evaluate_as_run
 from src.agent.explorer import ExploreOption, RunBasis, explore_improvement
 from src.agent.report import inline
 from src.agent.llm import StructuredLLM
-from src.agent.nodes import MAX_ITERATIONS, AgentContext, run_status, run_warnings
+from src.agent.nodes import MAX_ITERATIONS, AgentContext, non_convergence_note, run_status, run_warnings
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.changes import ChangeSet, apply_changes
 from src.schemas.components import SelectedBOM
@@ -63,6 +63,10 @@ class AgentRunView:
     lineage: Optional[RunLineage] = None
     cost: Optional[CostEstimate] = None  # the run's cost.json snapshot; None for a design saved before costs
     sizing_overrides: Mapping[str, float] = field(default_factory=dict)  # the critic knobs the run was sized with
+    # {"aero_cad", "sitl"}: the stages the run was asked to do; None when unknown (a design saved before this)
+    run_stages: Optional[Mapping[str, bool]] = None
+    non_convergence: Optional[str] = None  # the critic's raw "did not pass every gate" note; shown as technical detail
+    validation_errors: tuple[str, ...] = ()  # the failed gates' details the note was built from
 
     @property
     def has_design(self) -> bool:
@@ -104,7 +108,8 @@ def to_view(state: DesignState, used_llm: bool) -> AgentRunView:
         status=run_status(state), run_id=state.get("run_id"), out_dir=_optional_path(state.get("out_dir")),
         requirements=state.get("requirements"), sizing=state.get("sizing_results"), bom=state.get("selected_bom"),
         aero=state.get("aero_stability"), cad=state.get("cad_artifacts"), fcs=state.get("fcs_artifacts"),
-        iterations=state.get("iteration_count", 0), warnings=tuple(run_warnings(state)),
+        iterations=state.get("iteration_count", 0), warnings=tuple(run_warnings(state, include_non_convergence=False)),
+        non_convergence=non_convergence_note(state), validation_errors=tuple(state.get("validation_errors", [])),
         assumptions=tuple(state.get("assumptions", [])), gates=tuple(state.get("gate_results", [])),
         critic_log=tuple(state.get("critic_log", [])), report_path=_optional_path(state.get("final_report_path")),
         used_llm=used_llm, design_assumptions=state.get("design_assumptions") or DEFAULT_ASSUMPTIONS,
@@ -124,8 +129,9 @@ def _run_agent(ctx_args: dict[str, Any], prompt: str, requirements: Optional[Ope
                lineage: Optional[RunLineage], llm: Optional[StructuredLLM],
                fabrication: Optional[FabricationSettings] = None) -> AgentRunView:
     ctx = AgentContext(llm=llm, **ctx_args)
-    return to_view(run_agent(ctx, prompt, requirements, sizing_overrides, design_assumptions, lineage, fabrication),
+    view = to_view(run_agent(ctx, prompt, requirements, sizing_overrides, design_assumptions, lineage, fabrication),
                    used_llm=llm is not None)
+    return replace(view, run_stages={"aero_cad": ctx.with_aero_cad, "sitl": ctx.with_sitl})
 
 
 def _context_args(outputs_root: Path, db_path: Path, with_aero_cad: Optional[bool], with_sitl: Optional[bool],
@@ -159,8 +165,8 @@ def rerun(view: AgentRunView, change: ChangeSet, source: Literal["option", "chat
           fabrication: Optional[FabricationSettings] = None) -> AgentRunView:
     """Apply `change` to the view's design and run the structured path again, linked to the parent run.
 
-    R37: the run uses `fabrication` (the settings panel's validated settings; the parent's when omitted), and the
-    lineage records which kit settings differ from the parent's. The critic starts from default knobs (the
+    The run uses `fabrication` (the parent's when omitted; the UI always passes the parent's), and the lineage
+    records which kit settings differ from the parent's. The critic starts from default knobs (the
     change's knobs, if any, are the only overrides). Raises
     NoChangeError when nothing would differ, ValueError for a view without requirements, pydantic
     ValidationError / ValueError for out-of-bounds values, and pipeline.PipelineError for a missing toolchain."""

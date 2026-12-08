@@ -3,11 +3,13 @@ design history. Rendering only; every number shown comes from the explorer / sol
 
 Session keys: `runs` (list of AgentRunView, newest last), `last_run` (the view in the results area),
 `pending_change` (tuple[ChangeSet, source] | None), `explored_options` (run_id -> improvement options as JSON).
+The keys shared with other modules live in session_keys; the finished run's status line in finish_line; the history
+table in history.
 """
 
 import logging
 from pathlib import Path
-from typing import Any, Final, Literal, Optional, get_args
+from typing import Any, Final, Literal, Optional
 
 import streamlit as st
 from pydantic import BaseModel
@@ -17,23 +19,25 @@ from src.agent.evaluator import fact_text, floor_note
 from src.agent.explorer import TIME_BUDGET_REASON
 from src.agent.providers import LLMConfigError
 from src.agent.report import defang, inline
-from src.schemas.changes import (FIELD_LABELS, LABEL_MAX_LEN, AssumptionChanges, ChangeSet, KnobChanges,
-                                 RequirementChanges)
-from src.schemas.fabrication import FabricationSettings
-from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec
-from src.ui import agent_service, fabrication_panel
+from src.schemas.changes import LABEL_MAX_LEN, ChangeSet
+from src.ui import (agent_service, edit_panel, fabrication_panel, finish_line, form_sync, progress, results_summary,
+                    run_depth)
 from src.ui.agent_service import AgentRunView, NoChangeError
+from src.ui.change_format import change_rows, change_text
+from src.ui.history import ORIGINS_KEY, RunOrigin
+from src.ui.plain_labels import CHANGE_LABELS
+from src.ui.review_widgets import SECTIONS, clear_review_state, edit_widget, review_key
+from src.ui.run_depth import UNKNOWN_DEPTH_CAPTION
+from src.ui.session_keys import LAST_RUN_KEY, PENDING_KEY, RERUN_KEY, RUNS_KEY
 
 logger = logging.getLogger(__name__)
 
-RUNS_KEY: Final[str] = "runs"
-LAST_RUN_KEY: Final[str] = "last_run"
-PENDING_KEY: Final[str] = "pending_change"
 EXPLORED_KEY: Final[str] = "explored_options"
-REVIEW_PREFIX: Final[str] = "review_"
 CLOSURE_MODE: Final[str] = "closure"
 CLOSING_HEADING: Final[str] = "Options that would close the design"
 NONE_CLOSE_HEADING: Final[str] = "No single change closes the design (checked with sizing + catalog)"
+NOT_CHECKED_TEXT: Final[str] = "not checked (ran out of time)"  # what a time-budget-cut option reads
+NONE_EVALUATED_HEADING: Final[str] = "No option was checked"
 CHECKED_NOTE: Final[str] = "checked with sizing + catalog only"
 # Final review M2: the card whose result is the kit-closed evaluation is marked, without "only"
 KIT_CLOSED_MARK: Final[str] = "kit-closed"
@@ -42,31 +46,31 @@ EDITED_SUFFIX: Final[str] = " (edited)"
 MINUS: Final[str] = "−"  # the typographic minus for mass savings
 MODEL_SAVING_LABEL: Final[str] = "model estimate"  # K-59: the improvement ranking basis
 KIT_SAVING_LABEL: Final[str] = "kit-closed"  # K-59: base closed MTOW - chosen option closed MTOW
-HISTORY_COLUMNS: Final[list[int]] = [4, 1]
 RERUN_FAILURE: Final[str] = "The re-run failed unexpectedly; details are in the server log."
 EXPLORE_FAILURE: Final[str] = "Exploring alternatives failed unexpectedly; details are in the server log."
-SECTIONS: Final[dict[str, type[BaseModel]]] = {
-    "requirements": RequirementChanges, "assumptions": AssumptionChanges, "knobs": KnobChanges,
-}
 Source = Literal["option", "chat", "manual"]
 
 
 # ------------------------------------------------------------- session ---
-def record_run(view: AgentRunView) -> None:
-    """Show `view` and add it to the history (views without a run folder are shown but not listed)."""
+def record_run(view: AgentRunView, finish: Optional[str] = None, origin: Optional[RunOrigin] = None) -> None:
+    """Show `view` and add it to the history (views without a run folder are shown but not listed).
+    `finish` is the run's status label: kept across the rerun below so it can be redrawn as a line.
+    `origin` is how a run was started when its lineage does not say (a form or description run)."""
     st.session_state[LAST_RUN_KEY] = view
     st.session_state[PENDING_KEY] = None
     if view.run_id is not None:
         st.session_state[RUNS_KEY] = [*st.session_state.get(RUNS_KEY, []), view]
-    # The panel follows the shown design's kit settings (a re-run's are the panel's own, R37). Error and
-    # clarification views never ran with settings (they carry the default), so they must not overwrite the
-    # designer's. Rerun now: the queued settings are applied before the designer can edit (or reset) anything.
-    if view.has_design and fabrication_panel.restore(view.fabrication):
+        if origin is not None:
+            st.session_state[ORIGINS_KEY] = {**st.session_state.get(ORIGINS_KEY, {}), view.run_id: origin}
+    # The form and the kit panel follow the shown design (a re-run keeps its parent's kit settings, B4). Error
+    # and clarification views carry defaults, not inputs, so they must not overwrite the designer's. Rerun now: the
+    # queued inputs are applied before the designer can edit (or reset) anything.
+    queued_inputs: bool = form_sync.load_inputs(view)
+    queued_kit: bool = view.has_design and fabrication_panel.restore(view.fabrication)
+    if queued_inputs or queued_kit:
+        if finish is not None:
+            finish_line.keep(view.run_id, finish)
         st.rerun()
-
-
-def _review_key(section: str, field: str) -> str:
-    return f"{REVIEW_PREFIX}{section}_{field}"
 
 
 def _set_fields(model: BaseModel) -> dict[str, Any]:
@@ -79,11 +83,10 @@ def _empty_change(label: str) -> dict[str, Any]:
 
 def select_change(change: ChangeSet, source: Source) -> None:
     """on_click: load `change` into the review panel, seeding its editable widgets with the proposed values."""
-    for key in [k for k in st.session_state if str(k).startswith(REVIEW_PREFIX)]:
-        del st.session_state[key]
+    clear_review_state()
     for section in SECTIONS:
         for field, value in _set_fields(getattr(change, section)).items():
-            st.session_state[_review_key(section, field)] = value
+            st.session_state[review_key(section, field)] = value
     st.session_state[PENDING_KEY] = (change, source)
 
 
@@ -91,22 +94,7 @@ def _cancel() -> None:
     st.session_state[PENDING_KEY] = None
 
 
-def _open(view: AgentRunView) -> None:
-    st.session_state[LAST_RUN_KEY] = view
-    if view.has_design:
-        fabrication_panel.restore(view.fabrication)  # on_click: applied by the rerun that follows the callback
-    st.session_state[PENDING_KEY] = None
-
-
 # ------------------------------------------------------------- options ---
-def change_text(change: ChangeSet, view: AgentRunView, plain: bool = False) -> str:
-    """'Endurance (h) 6 → 3.2' for every field the change actually moves; else the label, escaped for markdown
-    unless `plain` (for widgets that show text verbatim, such as st.dataframe)."""
-    rows = change.describe(view.requirements, view.design_assumptions) if view.requirements else []
-    fallback = " ".join(change.label.split()) if plain else inline(change.label)
-    return "; ".join(f"{label} {old} → {new}" for label, old, new in rows) or fallback
-
-
 def _as_number(text: str) -> Optional[float]:
     try:
         return float(text)
@@ -124,8 +112,13 @@ def _tried_row(label: str, old: str, new: str) -> str:
 
 def _tried_text(change: ChangeSet, view: AgentRunView) -> str:
     """What a non-closing option tried, worded so it does not read as a proposal."""
-    rows = change.describe(view.requirements, view.design_assumptions) if view.requirements else []
-    return "; ".join(_tried_row(*row) for row in rows) or inline(change.label)
+    return "; ".join(_tried_row(*row) for row in change_rows(change, view)) or inline(change.label)
+
+
+def _not_checked_text(change: ChangeSet, view: AgentRunView) -> str:
+    """'Endurance (h) 5.0, Cruise speed (m/s) 20.0: not checked (ran out of time)': no "tried", the suffix once."""
+    what = ", ".join(f"{label} {new}" for label, _old, new in change_rows(change, view)) or inline(change.label)
+    return f"{what}: {NOT_CHECKED_TEXT}"
 
 
 def _outcome_text(result: dict[str, Any]) -> str:
@@ -159,7 +152,7 @@ def checked_text(option: dict[str, Any]) -> str:
     """How the card's result was checked: marked "kit-closed" when it is the kit-closed evaluation (review M2), else
     sizing + catalog only; each with the option's ranking basis."""
     if _unevaluated(option):
-        return TIME_BUDGET_REASON
+        return NOT_CHECKED_TEXT
     if option.get("kit_closed"):
         return f"{KIT_CLOSED_MARK}: {KIT_CHECKED_NOTE}{basis_suffix(option)}"
     return f"{CHECKED_NOTE}{basis_suffix(option)}"
@@ -193,10 +186,23 @@ def _option_cards(options: tuple[dict[str, Any], ...], view: AgentRunView, savin
         _closing_card(index, option, view, saving)
     others = [o for o in options if not o.get("closes")]
     if others:
-        st.caption("Checked, does not close:")
-        st.markdown("\n".join(
-            f"- {_tried_text(ChangeSet.model_validate(o['change']), view)} — {inline(str(o['result']['reason']))}"
-            f"{basis_suffix(o)}" for o in others))
+        st.caption("Other options (checked and not closing, or not checked):")
+        st.markdown("\n".join(_other_line(o, view) for o in others))
+
+
+def _other_line(option: dict[str, Any], view: AgentRunView) -> str:
+    """One bullet of the compact list: what was tried and why it does not close, or that it was never checked."""
+    change = ChangeSet.model_validate(option["change"])
+    if _unevaluated(option):
+        return f"- {_not_checked_text(change, view)}"
+    return f"- {_tried_text(change, view)} — {inline(str(option['result']['reason']))}{basis_suffix(option)}"
+
+
+def _options_heading(options: tuple[dict[str, Any], ...]) -> str:
+    """The cards' heading; the "checked" claim only when at least one option was actually evaluated."""
+    if any(o.get("closes") for o in options):
+        return CLOSING_HEADING
+    return NONE_CLOSE_HEADING if not all(_unevaluated(o) for o in options) else NONE_EVALUATED_HEADING
 
 
 def _explore(view: AgentRunView, db_path: Path) -> None:
@@ -221,7 +227,7 @@ def render_options(view: AgentRunView, db_path: Path) -> None:
     if view.explorer_note:
         st.info(inline(view.explorer_note))
     if view.explorer_mode == CLOSURE_MODE and view.options:
-        st.subheader(CLOSING_HEADING if any(o.get("closes") for o in view.options) else NONE_CLOSE_HEADING)
+        st.subheader(_options_heading(view.options))
         if view.options_explanation:
             st.markdown(defang(view.options_explanation))
         _option_cards(view.options, view, saving=False)
@@ -239,49 +245,10 @@ def render_options(view: AgentRunView, db_path: Path) -> None:
 
 
 # -------------------------------------------------------------- review ---
-def _choices(section: str, field: str) -> Optional[tuple[Any, ...]]:
-    """The allowed values of a Literal field (e.g. propulsion type), or None for a free number / flag."""
-    annotation = SECTIONS[section].model_fields[field].annotation
-    literal = next((arg for arg in get_args(annotation) if get_args(arg)), None)
-    return get_args(literal) if literal is not None else None
-
-
-def _field_choices(section: str, field: str) -> Optional[tuple[Any, ...]]:
-    """Selectable values: the payload catalogue for the payload model, else a Literal field's values (or None)."""
-    if section == "requirements" and field == "payload_model":
-        return payload_choices()
-    return _choices(section, field)
-
-
-def _fill_review_payload() -> None:
-    """on_change: picking a catalogue model refills the panel's payload mass and power boxes (when the change shows
-    them) with its datasheet values, as the requirements box does. Custom keeps the numbers; a change without those
-    boxes needs nothing, because applying it brings the model's datasheet values."""
-    spec = payload_spec(st.session_state[_review_key("requirements", "payload_model")])
-    if spec is None:
-        return
-    for field, value in (("payload_mass_kg", spec.mass_kg), ("payload_power_w", spec.power_w)):
-        if _review_key("requirements", field) in st.session_state:
-            st.session_state[_review_key("requirements", field)] = value
-
-
-def _edit_widget(section: str, field: str, value: Any) -> None:
-    key, label = _review_key(section, field), FIELD_LABELS[field]
-    choices = _field_choices(section, field)
-    if isinstance(value, bool):
-        st.checkbox(label, key=key)
-    elif field == "payload_model":
-        st.selectbox(label, choices, key=key, format_func=payload_label, on_change=_fill_review_payload)
-    elif choices is not None:
-        st.selectbox(label, choices, key=key)
-    else:
-        st.number_input(label, key=key, format="%g")
-
-
 def _old_value(change: ChangeSet, section: str, field: str, value: Any, view: AgentRunView) -> str:
-    """The run's current value of one changed field, formatted by ChangeSet.describe."""
+    """The run's current value of one changed field, as the change rows word it."""
     single = ChangeSet.model_validate({**_empty_change(change.label), section: {field: value}})
-    rows = single.describe(view.requirements, view.design_assumptions) if view.requirements else []
+    rows = change_rows(single, view)
     return rows[0][1] if rows else "unchanged"
 
 
@@ -289,14 +256,14 @@ def _review_rows(change: ChangeSet, view: AgentRunView) -> None:
     for section in SECTIONS:
         for field, value in _set_fields(getattr(change, section)).items():
             old_col, new_col = st.columns(2)
-            old_col.markdown(f"{FIELD_LABELS[field]}: **{_old_value(change, section, field, value, view)}** →")
+            old_col.markdown(f"{CHANGE_LABELS[field]}: **{_old_value(change, section, field, value, view)}** →")
             with new_col:
-                _edit_widget(section, field, value)
+                edit_widget(section, field, value)
 
 
 def _edited_change(change: ChangeSet) -> ChangeSet:
     """The pending change with the review panel's (possibly edited) values; raises ValidationError on bad input."""
-    sections = {section: {field: st.session_state[_review_key(section, field)]
+    sections = {section: {field: st.session_state[review_key(section, field)]
                           for field in _set_fields(getattr(change, section))} for section in SECTIONS}
     edited = ChangeSet.model_validate({**_empty_change(change.label), **sections})
     if edited == change:
@@ -305,39 +272,39 @@ def _edited_change(change: ChangeSet) -> ChangeSet:
     return edited.model_copy(update={"label": label})
 
 
-def _kit_settings_or_stop(view: AgentRunView) -> Optional[FabricationSettings]:
-    """R37: the panel's validated kit settings for a re-run (the parent's exact settings when the panel shows the
-    same values); None, with every problem shown, when a panel value is invalid."""
-    current, errors = fabrication_panel.current_fabrication()
-    if current is None:
-        for message in errors:  # already worded "Laser kit: <field>: <problem>"
-            st.error(message)
-        return None
-    return view.fabrication if fabrication_panel.same_as_shown(current, view.fabrication) else current
+def _change_to_run(view: AgentRunView, change: ChangeSet, source: Source) -> ChangeSet:
+    """The change to apply: an edit panel's own fields against the run, else the pending change as edited."""
+    return edit_panel.manual_change(view, edit_panel.panel_values(view)) if source == "manual" \
+        else _edited_change(change)
 
 
 def _rerun(view: AgentRunView, change: ChangeSet, source: Source, outputs_root: Path, db_path: Path) -> None:
-    fabrication = _kit_settings_or_stop(view)
-    if fabrication is None:
-        return
-    do_aero: bool = st.session_state["with_aero_cad"]
+    depth = run_depth.run_depth_of(view)
+    do_aero, do_sitl = run_depth.depth_flags(depth) if depth is not None else run_depth.current_stages()
+    tracker = progress.StepTracker(progress.plan_steps(False, do_aero, do_sitl))
+    new_view: Optional[AgentRunView] = None  # stays None when the re-run is refused or fails
     with st.status("Re-running with the change…", expanded=True) as status:
+        write = progress.status_progress(status, tracker, run_depth.technical_log_on())
         try:
-            new_view = agent_service.rerun(view, _edited_change(change), source, outputs_root, db_path,
-                                           with_aero_cad=do_aero, with_sitl=do_aero and st.session_state["with_sitl"],
-                                           progress=status.write, fabrication=fabrication)
+            new_view = agent_service.rerun(view, _change_to_run(view, change, source), source, outputs_root, db_path,
+                                           with_aero_cad=do_aero, with_sitl=do_sitl, progress=write,
+                                           fabrication=view.fabrication)
         except (NoChangeError, ValueError, pipeline.PipelineError, LLMConfigError) as exc:
             # ValueError also covers pydantic's out-of-bounds ValidationError
             status.update(label="Re-run not started", state="error")
             st.error(defang(str(exc)))
-            return
         except Exception:  # a bug or I/O failure: log the traceback, keep the current run on screen
             logger.exception("re-run failed")
             status.update(label="Re-run failed", state="error")
             st.error(RERUN_FAILURE)
-            return
-        status.update(label=f"Run {new_view.run_id} finished", state="complete", expanded=False)
-    record_run(new_view)
+        if new_view is not None:
+            label = progress.finish_label(new_view, st.session_state.get(RUNS_KEY, []), tracker)
+            status.update(label=label, state="complete", expanded=False)
+    if new_view is None:
+        finish_line.show()  # nothing was re-run: the run on screen keeps its line, drawn below the failed status box
+        return
+    finish_line.start_run()  # accepted and finished: the old finish line is replaced (a refused edit keeps it)
+    record_run(new_view, label)
     # The results header, cards and this panel were already drawn for the parent run in this script pass;
     # start a fresh pass so the page shows the new run (and the panel closes, pending_change is now None).
     st.rerun()
@@ -350,43 +317,21 @@ def render_review_panel(view: AgentRunView, outputs_root: Path, db_path: Path) -
         return
     change, source = pending
     with st.container(border=True):
-        st.subheader("Review the change")
-        st.caption(f"Applied to run `{view.run_id}` · source: {source}. Edit the new values if needed.")
-        _review_rows(change, view)
+        if source == "manual":
+            edit_panel.render_edit_rows(view)
+        else:
+            st.subheader("Review the change")
+            number = results_summary.run_number(st.session_state.get(RUNS_KEY, []), view.run_id)
+            st.caption(f"{edit_panel.inheritance_text(view, number)} Source: {source}. Edit the new values if "
+                       "needed.")
+            if run_depth.run_depth_of(view) is None:
+                st.caption(UNKNOWN_DEPTH_CAPTION)
+            _review_rows(change, view)
         run_col, cancel_col = st.columns(2)
-        pressed: bool = run_col.button("Re-run", key="rerun", type="primary")
+        pressed: bool = run_col.button("Re-run", key=RERUN_KEY, type="primary")
         cancel_col.button("Cancel", key="cancel_change", on_click=_cancel)
     if pressed:
         _rerun(view, change, source, outputs_root, db_path)
-
-
-# ------------------------------------------------------------- history ---
-def _change_label(view: AgentRunView) -> str:
-    if view.lineage is None:
-        return "initial run"
-    lineage = view.lineage
-    return f"{inline(lineage.change_set.label)} (from `{lineage.parent_run_id}`, {lineage.change_source})"
-
-
-def render_history() -> None:
-    """The session's runs, oldest first; any of them can be reopened in the results view."""
-    runs: list[AgentRunView] = st.session_state.get(RUNS_KEY, [])
-    if not runs:
-        return
-    with st.expander("Design history", expanded=len(runs) > 1):
-        for view in runs:
-            text_col, button_col = st.columns(HISTORY_COLUMNS)
-            text_col.markdown(f"`{view.run_id}` · {view.status.replace('_', ' ')} · {_change_label(view)}")
-            button_col.button("Open", key=f"open_run_{view.run_id}", on_click=_open, args=(view,))
-
-
-def render_kit_settings_note(view: AgentRunView) -> None:
-    """R37: say when a re-run used kit settings edited in the panel rather than its parent's."""
-    changed = () if view.lineage is None else view.lineage.fabrication_changes
-    if changed:
-        names = ", ".join(fabrication_panel.field_label(name) for name in changed)
-        st.info(f"This re-run used edited laser kit settings, not those of run `{view.lineage.parent_run_id}`: "
-                f"{names}.")
 
 
 def render_assumptions_used(view: AgentRunView) -> None:
@@ -395,5 +340,5 @@ def render_assumptions_used(view: AgentRunView) -> None:
     if not changed:
         st.caption("Assumptions used: defaults")
         return
-    st.caption("Assumptions used: " + ", ".join(
-        f"{FIELD_LABELS.get(name, name)} {value:g} (default {default:g})" for name, (default, value) in changed.items()))
+    st.caption("Assumptions used: " + ", ".join(f"{CHANGE_LABELS.get(name, name)} {value:g} (default {default:g})"
+                                                for name, (default, value) in changed.items()))

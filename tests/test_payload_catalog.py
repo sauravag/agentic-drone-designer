@@ -256,11 +256,11 @@ def test_explorer_payload_lever_switches_named_model_to_custom() -> None:
 
 
 def test_review_panel_payload_model_choices() -> None:
-    from src.ui import design_loop
+    from src.ui import review_widgets
 
-    assert design_loop._field_choices("requirements", "payload_model") == payload_choices()
-    assert design_loop._field_choices("requirements", "propulsion_type") == ("electric", "series_hybrid", "auto")
-    assert design_loop._field_choices("requirements", "payload_mass_kg") is None
+    assert review_widgets.field_choices("requirements", "payload_model") == payload_choices()
+    assert review_widgets.field_choices("requirements", "propulsion_type") == ("electric", "series_hybrid", "auto")
+    assert review_widgets.field_choices("requirements", "payload_mass_kg") is None
 
 
 # ------------------------------------------------------------------------ display ---
@@ -359,12 +359,12 @@ def test_payload_display_name_is_the_catalogue_name() -> None:
 
 
 def _review_state(monkeypatch: pytest.MonkeyPatch, **fields: object) -> dict[str, object]:
-    from src.ui import design_loop
+    from src.ui import review_widgets
 
-    state = {design_loop._review_key("requirements", name): value for name, value in fields.items()}
-    monkeypatch.setattr(design_loop.st, "session_state", state)
-    design_loop._fill_review_payload()
-    return {name: state.get(design_loop._review_key("requirements", name)) for name in
+    state = {review_widgets.review_key("requirements", name): value for name, value in fields.items()}
+    monkeypatch.setattr(review_widgets.st, "session_state", state)
+    review_widgets.fill_review_payload()
+    return {name: state.get(review_widgets.review_key("requirements", name)) for name in
             ("payload_model", "payload_mass_kg", "payload_power_w")}
 
 

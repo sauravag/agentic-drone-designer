@@ -20,6 +20,17 @@ NonNegative = Annotated[float, Field(ge=0)]
 Finite = Annotated[float, Field(allow_inf_nan=False)]
 
 
+FailureKind = Literal["mass_spiral", "beyond_group3", "neither_powertrain", "no_propulsion_match", "avionics_wiring",
+                      "other"]  # why a stage failed, from the exception's type (never its message)
+
+
+class StageError(TypedDict):
+    """A tool node that failed this iteration: the stage, the user-facing message and the kind of failure."""
+    stage: str
+    message: str
+    failure_kind: FailureKind
+
+
 NO_KIT_PREFIX: Final[str] = "No laser kit: "  # CADArtifacts.kit_warning when the packer could not build a kit
 
 
@@ -55,6 +66,21 @@ class TailSurface(_Frozen):
     dihedral_deg: float  # 0 horizontal, 90 vertical fin
     arm_m: Positive  # wing AC to surface AC
     is_symmetric: bool
+
+
+ChoiceReason = Literal["electric_did_not_close", "outside_electric_envelope"]
+TrippedLimit = Literal["mtow", "endurance", "both"]
+
+
+class PropulsionChoice(_Frozen):
+    """Why "auto" propulsion chose its powertrain, recorded at sizing time (None `reason`: auto kept electric)."""
+
+    chosen: Literal["electric", "series_hybrid"]
+    reason: Optional[ChoiceReason] = None
+    limit_tripped: Optional[TrippedLimit] = None  # which electric limit the closed design broke; None otherwise
+    electric_mtow_kg: Optional[Positive] = None  # the electric design's MTOW when it closed
+    max_mtow_kg: Positive  # the electric MTOW limit at sizing time
+    max_endurance_h: Positive  # the electric endurance limit at sizing time
 
 
 def effective_tail_areas(surfaces: Sequence[TailSurface]) -> tuple[float, float]:
@@ -128,6 +154,8 @@ class SizingOutput(_Frozen):
     regulated_rails: tuple[str, ...] = ()
     # The matched propulsion set the design was sized with (spec 6.5); None in records that predate matching.
     propulsion_match: Optional[PropulsionMatch] = None
+    # Why "auto" picked this powertrain; None when propulsion was not "auto", or in records that predate it.
+    propulsion_choice: Optional[PropulsionChoice] = None
     # The rounded pack sizing booked (kit-fix spec 5.1: the lightest whole-string pack at the energy sizing needs, in
     # the matched cell's voltage class and series count), the sizings it took, and the loop's notes (pass budget, any
     # pack cycle). None / () in records sized before the pack loop: the BOM then uses the match's cell and series.
@@ -315,9 +343,9 @@ class DesignState(TypedDict):
     assumptions: list[str]  # defaults the parser applied, reported verbatim
     design_assumptions: DesignAssumptions  # the designer's technology constants for this run
     fabrication: FabricationSettings  # laser-cut kit settings for this run (never sent to or changed by the LLM)
-    gate_results: list[dict]  # latest critic gates: {name, passed, detail, status, gated} (+ side, driver)
+    gate_results: list[dict]  # latest critic gates: {name, passed, detail, status, gated, warned, failure_kind} (+ side, driver)
     critic_log: list[dict]  # one entry per critic pass
-    stage_error: Optional[dict[str, str]]  # {stage, message} of a tool node that failed this iteration
+    stage_error: Optional[StageError]  # the tool node that failed this iteration
     converged: bool  # every critic gate passed
     critic_exhausted: bool  # iteration cap reached, or no knob could move
     fatal_error: Optional[str]  # the run cannot continue (e.g. the LLM parser is unavailable)

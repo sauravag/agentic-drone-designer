@@ -58,15 +58,16 @@ docker compose up ui            # then open http://localhost:8501
 ```
 
 The web form is bound to 127.0.0.1, so it is not reachable from your network. Without an LLM key you can still
-design from the structured form: the critic then uses its rule table, and the report uses a template narrative.
+design from the **Fill in the requirements** tab: the critic then uses its rule table, and the report uses a
+template narrative.
 
 To run your first design:
 
 1. Under **Start from an example**, pick **G1 V-tail pusher fixed-wing (reference)**.
-2. Under **Avionics**, untick **Jetson companion computer**. The form ticks it by default, and loading an example
-   does not change it, but the reference designs carry no Jetson. With the Jetson (0.2 kg, 25 W for the whole
-   flight) this mission sized to 7.04 kg in our run, its kit was refused, and the flight test failed.
-3. Press **Design aircraft**. With aerodynamics, CAD and the flight test on, the run takes about three minutes.
+2. Leave **Avionics** as it is. Loading an example sets every input, avionics included: the reference designs
+   carry a Cube Orange+ and no Jetson, and a fresh page starts from the first example, so it does too.
+3. Leave **How thorough?** on **Full design with simulated flight (minutes)**, the default in Docker, and press
+   **Design aircraft**. The run takes about three minutes.
 
 You should get the result in the picture above: 4.86 kg, Group 1, a laser-cut kit, and every gate passed.
 
@@ -134,8 +135,8 @@ not a failed run.
 
 You stay in charge of the numbers the tool would otherwise assume.
 
-**Design assumptions.** A panel above the forms holds the technology constants the sizing uses. The defaults
-reproduce the reference results.
+**Design assumptions.** The first tab of the collapsed **Advanced** section, above **Design aircraft**, holds the
+technology constants the sizing uses. The defaults reproduce the reference results.
 
 | Group | Values (default) |
 |---|---|
@@ -351,10 +352,10 @@ the Group 2 line on the way is reported in its new group, without a kit.
 **What a kit is not checked for.** Cruise-speed torsion, tail gust and landing loads (gear attachment, battery
 retention) are not checked, and every kit says so. Kits above the Group 2 line are not enabled.
 
-To change the bed, kerf, sheet and tube stock or the structural allowables, use **Laser kit settings** in the web
-form, or pass `--fabrication PATH` (a `FabricationSettings` JSON) on the command line. A Group 3 design, or one where
-no stock tube passes the checks or a part does not fit the bed, gets no kit; the run falls back to the model estimate
-and the report says why.
+To change the bed, kerf, sheet and tube stock or the structural allowables, use the **Laser kit settings** tab under
+**Advanced** in the web form, or pass `--fabrication PATH` (a `FabricationSettings` JSON) on the command line. A
+Group 3 design, or one where no stock tube passes the checks or a part does not fit the bed, gets no kit; the run
+falls back to the model estimate and the report says why.
 
 ## Cost estimate
 
@@ -438,7 +439,6 @@ built when you download and exists only inside the zip.
   and the EPP hand-launch kit builds 14.3 % heavier, which fails the run. Neither has a self-consistent kit state yet.
 - **Kit load cases are incomplete**: cruise-speed torsion, tail gust and landing loads are not checked.
 - **Both G2 examples size just over the Group 2 line**, so they are reported as Group 3 and get no kit.
-- **The form's default Jetson** makes the examples heavier than the reference designs (see "Quick start").
 - **FPV quads** are sizing and parts list only, 7-inch only, and pipeline only.
 - The COTS catalogue is representative, not vendor-verified. A Custom payload is matched to the next generic class up
   for the parts list; the design is still sized at your stated mass and power, and the run says so.
