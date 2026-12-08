@@ -219,10 +219,18 @@ def test_as_built_limit_failure_names_the_limit(cad_view: AgentRunView) -> None:
 
 
 def test_as_built_unchecked_limits_are_not_called_a_breach(cad_view: AgentRunView) -> None:
-    gate = {"name": "as_built_agreement", "passed": False, "gated": True,
+    gate = {"name": "as_built_agreement", "passed": False, "gated": True, "limits_checked": False,
             "limit_failures": ("limits not checked: parts list",)}
     text = gate_sentence(gate, cad_view)
     assert "breaks" not in text and "parts list" in text
+
+
+def test_as_built_unchecked_limits_read_the_structured_flag_not_the_text(cad_view: AgentRunView) -> None:
+    gate = {"name": "as_built_agreement", "passed": False, "gated": True, "limits_checked": False,
+            "limit_failures": ("no parts list",)}
+    assert gate_sentence(gate, cad_view).startswith("As built, the kit could not be cleared")
+    checked = gate | {"limits_checked": True, "limit_failures": ("limits not checked: looks like a prefix",)}
+    assert gate_sentence(checked, cad_view).startswith("As built, the kit breaks a mission limit")
 
 
 def test_sitl_sentences(run_view: AgentRunView) -> None:

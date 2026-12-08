@@ -37,7 +37,9 @@ WITHIN_BAND_TEXT: Final[str] = f"within ±{AGREEMENT_TOLERANCE * PERCENT:g} %; l
 class Agreement:
     """`gated`: a kit-built design whose CAD built its kit; `within`: inside AGREEMENT_TOLERANCE; `cycle_resolved`: a
     cycle-resolved kit (K-57); `limit_failures`: what stops a heavier cycle-resolved kit being cleared at its as-built
-    mass (K-70); `undelivered_kit`: a kit-sized design whose CAD built no kit (M5)."""
+    mass (K-70); `undelivered_kit`: a kit-sized design whose CAD built no kit (M5); `limits_checked`: False when a
+    heavier cycle-resolved kit could not be re-checked against the limits (no requirements or parts list), so
+    `limit_failures` names what is missing, not a breach (final review I1)."""
 
     gated: bool
     within: bool
@@ -45,6 +47,7 @@ class Agreement:
     detail: str
     limit_failures: tuple[str, ...] = ()
     undelivered_kit: bool = False
+    limits_checked: bool = True
 
     @property
     def blocks(self) -> bool:
@@ -80,17 +83,18 @@ def as_built_agreement(sizing: SizingOutput, cad: CADArtifacts, req: Optional[Op
         unchecked = f"; {WITHIN_BAND_TEXT}" if cycle and cad.as_built_mass_kg > sizing.mtow_kg else ""
         return Agreement(True, within, cycle, f"structure: {source}; {basis}: {gap:+.1f} % ({tolerance}){unchecked}")
     failures, limits = _limits(sizing, cad, req, bom)
-    prefix = _prefix(failures)
+    checked: bool = req is not None and bom is not None
+    prefix = _prefix(failures, checked)
     detail = (f"structure: {source}; {prefix}: sized and built disagree by {gap:+.1f} % — {CYCLE_TEXT}; {basis}; "
               f"{tolerance}; {limits}")
-    return Agreement(True, within, cycle, detail, failures)
+    return Agreement(True, within, cycle, detail, failures, limits_checked=checked)
 
 
-def _prefix(failures: tuple[str, ...]) -> str:
+def _prefix(failures: tuple[str, ...], checked: bool) -> str:
     """The detail's verdict: a breach, limits that could not be checked (fail-safe, N5), or the non-blocking warning."""
     if not failures:
         return CYCLE_WARNING_PREFIX
-    if failures[0].startswith(LIMITS_UNCHECKED_PREFIX):
+    if not checked:
         return f"FAILED: {failures[0]}"
     return LIMIT_FAILURE_PREFIX
 

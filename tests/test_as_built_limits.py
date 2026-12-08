@@ -130,3 +130,15 @@ def test_a_heavier_cycle_resolved_kit_without_a_bom_cannot_be_cleared() -> None:
     sizing = _at_the_hand_cap(G1_EPP_SIZED_KG)
     agreement = as_built_agreement(sizing, _cad(G1_EPP_BUILT_KG), G1_HAND_LAUNCH, None)
     assert agreement.blocks and "limits not checked: parts list" in agreement.detail  # re-review N5
+
+
+def test_unchecked_limits_are_a_structured_flag_on_the_agreement_and_the_gate() -> None:
+    sizing, cad = _at_the_hand_cap(G1_EPP_SIZED_KG), _cad(G1_EPP_BUILT_KG)
+    assert as_built_agreement(sizing, cad, G1_HAND_LAUNCH, None).limits_checked is False
+    gate = critic.agreement_gate(sizing, cad, G1_HAND_LAUNCH, None)
+    assert gate.limits_checked is False and critic.gates_as_dicts([gate])[0]["limits_checked"] is False
+
+
+def test_checked_limits_carry_the_flag_set() -> None:
+    sizing, cad = _at_the_hand_cap(G1_EPP_SIZED_KG), _cad(G1_EPP_BUILT_KG)
+    assert critic.agreement_gate(sizing, cad, G1_HAND_LAUNCH, _bom()).limits_checked is True

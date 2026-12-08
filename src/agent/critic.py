@@ -66,6 +66,9 @@ class GateResult:
     stage: str = ""
     # the as-built agreement gate: the mission limits a heavier cycle-resolved kit breaks at its as-built mass
     limit_failures: tuple[str, ...] = ()
+    # the as-built agreement gate: False when those limits could not be re-checked (`limit_failures` then names what
+    # is missing, never a breach)
+    limits_checked: bool = True
 
 
 @dataclass(frozen=True)
@@ -105,7 +108,8 @@ def agreement_gate(sizing: SizingOutput, cad: CADArtifacts, req: Optional[Operat
     (K-64), and a design without a delivered kit is not gated."""
     agreement = as_built_agreement(sizing, cad, req, bom)
     return GateResult("as_built_agreement", not agreement.blocks, agreement.detail, gated=agreement.gated,
-                      warned=agreement.warning is not None, limit_failures=agreement.limit_failures)
+                      warned=agreement.warning is not None, limit_failures=agreement.limit_failures,
+                      limits_checked=agreement.limits_checked)
 
 
 def _prop_strike_note(cad: CADArtifacts) -> str:
