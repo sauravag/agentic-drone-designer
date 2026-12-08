@@ -17,6 +17,7 @@ from src.tools.sizing.reserve import RESERVE_MIN, installed_reserve
 from src.tools.sizing.topology import GROUP3_UPPER_KG, select_airframe
 from src.units import PERCENT
 from src.ui.agent_service import AgentRunView
+from src.ui.plain_labels import AIRFRAME_WORDS
 
 TECHNICAL_LABEL: Final[str] = "(technical)"
 NO_DETAIL: Final[str] = "(no detail)"
@@ -24,7 +25,6 @@ QUICK_CHECK: Final[str] = "(quick check)"
 NOT_RUN: Final[str] = f"not run {QUICK_CHECK}"
 DEFAULT_KIND: Final[FailureKind] = "other"
 POWERTRAIN_WORDS: Final[dict[str, str]] = {"electric": "battery-electric", "series_hybrid": "series hybrid"}
-AIRFRAME_WORDS: Final[dict[str, str]] = {"fixed_wing": "fixed-wing", "quadplane_vtol": "quadplane"}
 UNDECIDED_POWERTRAIN: Final[str] = "battery-electric or series hybrid"  # propulsion "auto": either was tried
 
 FAILURE_SENTENCES: Final[dict[str, str]] = {

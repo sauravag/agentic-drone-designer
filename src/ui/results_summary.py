@@ -18,8 +18,9 @@ from src.tools.sizing.topology import effective_max_stall_speed_ms
 from src.ui.agent_service import STATUS_CLARIFY, STATUS_ERROR, AgentRunView
 from src.ui.change_format import change_text
 from src.ui.cost_presenters import NOT_PRICED_TEXT, total_text
-from src.ui.gate_text import (AIRFRAME_WORDS, SITL_ABORTED, SITL_FAILED_STATUS, failure_sentence, gate_sentence,
+from src.ui.gate_text import (SITL_ABORTED, SITL_FAILED_STATUS, failure_sentence, gate_sentence,
                               run_failure_kind, sitl_sentence)
+from src.ui.plain_labels import AIRFRAME_WORDS, LAUNCH_WORDS, PROPULSION_ASKED
 from src.ui.presenters import payload_display
 
 VerdictKind = Literal["works", "flight_test_failed", "does_not_close", "needs_info", "error"]
@@ -33,9 +34,6 @@ CHOSEN: Final[str] = " · chosen"
 FLIGHT_TIME_PARTS: Final[str] = "(climb, transit there and back, on station)"
 SECONDS_PER_HOUR: Final[float] = 3600.0
 CONVERGED_STATUSES: Final[frozenset[str]] = frozenset({"converged", SITL_FAILED_STATUS})
-LAUNCH_WORDS: Final[dict[str, str]] = {"runway": "runway take-off", "hand": "hand launch",
-                                       "vertical": "vertical take-off"}
-PROPULSION_ASKED: Final[dict[str, str]] = {"electric": "electric", "series_hybrid": "series hybrid"}
 PROPULSION_GOT: Final[dict[str, str]] = {"electric": "electric", "series_hybrid": "series hybrid (petrol generator)"}
 ELECTRIC_NO_CLOSE: Final[str] = "battery-electric could not close this mission"
 OVER_MTOW: Final[str] = "over {max_mtow_kg:g} kg"

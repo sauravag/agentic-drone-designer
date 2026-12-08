@@ -15,8 +15,8 @@ from src.schemas.requirements import OperationalRequirements
 from src.ui import fabrication_panel, finish_line, form_sync
 from src.ui.agent_service import AgentRunView
 from src.ui.change_format import change_text
-from src.ui.presenters import FIELD_LABELS
-from src.ui.review_widgets import CHOICE_LABELS, choice_label
+from src.ui.plain_labels import CHOICE_LABELS, FIELD_LABELS
+from src.ui.review_widgets import choice_label
 from src.ui.results_summary import (VERDICT_LABELS, parts_cost_text, run_number, time_on_station_text, verdict,
                                     weight_text)
 from src.ui.run_depth import RESULT_DEPTH_LABELS, run_depth_of

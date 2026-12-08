@@ -8,23 +8,11 @@ from typing import Any, Final, Optional, get_args
 import streamlit as st
 from pydantic import BaseModel
 
-from src.schemas.changes import FIELD_LABELS, AssumptionChanges, KnobChanges, RequirementChanges
+from src.schemas.changes import AssumptionChanges, KnobChanges, RequirementChanges
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec
-from src.schemas.requirements import LAYOUT_LABELS, WING_MATERIAL_LABELS
-from src.ui.gate_text import AIRFRAME_WORDS
-from src.ui.presenters import FLIGHT_CONTROLLER_NAMES
-from src.ui.results_summary import LAUNCH_WORDS, PROPULSION_ASKED
+from src.ui.plain_labels import AUTO, CHANGE_LABELS, CHOICE_LABELS
 
 REVIEW_PREFIX: Final[str] = "review_"
-AUTO: Final[str] = "auto"
-# Plain words for every select whose values are identifiers (the form and the review / edit panels share them).
-CHOICE_LABELS: Final[dict[str, Any]] = {
-    "airframe_layout": LAYOUT_LABELS, "wing_material": WING_MATERIAL_LABELS,
-    "flight_controller": FLIGHT_CONTROLLER_NAMES,
-    "propulsion_type": {AUTO: AUTO, **PROPULSION_ASKED},
-    "airframe_topology": {AUTO: AUTO, **AIRFRAME_WORDS},
-    "launch_method": {AUTO: AUTO, **LAUNCH_WORDS},
-}
 SECTIONS: Final[dict[str, type[BaseModel]]] = {
     "requirements": RequirementChanges, "assumptions": AssumptionChanges, "knobs": KnobChanges,
 }
@@ -75,7 +63,7 @@ def choice_label(field: str, value: Any) -> str:
 
 def edit_widget(section: str, field: str, value: Any) -> None:
     """The box for one field, chosen by the kind of `value` and the field's allowed values."""
-    key, label = review_key(section, field), FIELD_LABELS[field]
+    key, label = review_key(section, field), CHANGE_LABELS[field]
     choices = field_choices(section, field)
     if isinstance(value, bool):
         st.checkbox(label, key=key)

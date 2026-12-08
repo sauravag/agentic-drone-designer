@@ -10,12 +10,12 @@ from typing import Any, Final, Mapping, Optional
 
 import streamlit as st
 
-from src.schemas.changes import (FIELD_LABELS, LABEL_MAX_LEN, AssumptionChanges, ChangeSet, KnobChanges,
-                                 RequirementChanges)
+from src.schemas.changes import LABEL_MAX_LEN, AssumptionChanges, ChangeSet, KnobChanges, RequirementChanges
 from src.schemas.requirements import HAND_LAUNCH_DEFAULTS
 from src.ui import results_summary
 from src.ui.agent_service import AgentRunView
-from src.ui.change_format import change_text
+from src.ui.change_format import change_rows, change_text
+from src.ui.plain_labels import CHANGE_LABELS
 from src.ui.presenters import HAND_LIMIT_FORM_TOLERANCE
 from src.ui.review_widgets import clear_review_state, edit_widget, review_key
 from src.ui.run_depth import RESULT_DEPTH_LABELS, UNKNOWN_DEPTH_CAPTION, run_depth_of
@@ -86,21 +86,25 @@ def open_edit(view: AgentRunView) -> None:
 
 
 def _old_text(view: AgentRunView, name: str, value: Any) -> str:
-    """The run's value of `name` as ChangeSet.describe words it. `value` is the edited one: describe lists a field
-    only when it differs from the run's."""
+    """The run's value of `name` as the change rows word it. `value` is the edited one: a field is listed only when
+    it differs from the run's."""
     single = ChangeSet(label=NO_EDIT_LABEL, requirements=RequirementChanges(**{name: value}),
                        assumptions=AssumptionChanges(), knobs=KnobChanges())
-    rows = single.describe(view.requirements, view.design_assumptions) if view.requirements else []
-    return next((old for label, old, _new in rows if label == FIELD_LABELS[name]), "unchanged")
+    return next((old for label, old, _new in change_rows(single, view) if label == CHANGE_LABELS[name]), "unchanged")
 
 
-def _caption(view: AgentRunView, number: Optional[int]) -> str:
+def inheritance_text(view: AgentRunView, number: Optional[int]) -> str:
+    """What a re-run of `view` inherits: its depth (when the run says) and its kit settings. Shared by this panel
+    and the option / chat review panel, so neither hides that choice (ruling U-17)."""
     depth = run_depth_of(view)
     at_depth = "" if depth is None else f", at its depth ({RESULT_DEPTH_LABELS[depth]})"
     based_on = f"#{number}" if number is not None else f"`{view.run_id}`"
+    return f"Applies to a new run based on {based_on}{at_depth} and with its kit settings."
+
+
+def _caption(view: AgentRunView, number: Optional[int]) -> str:
     is_auto = view.requirements is not None and view.requirements.group_constraint is None
-    note = AUTO_SIZE_NOTE if is_auto else FIXED_SIZE_NOTE
-    return f"Applies to a new run based on {based_on}{at_depth} and with its kit settings.{note}"
+    return inheritance_text(view, number) + (AUTO_SIZE_NOTE if is_auto else FIXED_SIZE_NOTE)
 
 
 def render_edit_rows(view: AgentRunView) -> None:
@@ -114,7 +118,7 @@ def render_edit_rows(view: AgentRunView) -> None:
     edited = _edited_fields(view, panel_values(view))
     for name in edited:
         old_col, new_col = st.columns(ROW_COLUMNS)
-        old_col.markdown(f"{FIELD_LABELS[name]}: **{_old_text(view, name, edited[name])}** →")
+        old_col.markdown(f"{CHANGE_LABELS[name]}: **{_old_text(view, name, edited[name])}** →")
         with new_col:
             edit_widget(SECTION, name, run_values[name])
     with st.expander(ALL_INPUTS):

@@ -20,11 +20,12 @@ from src.agent.evaluator import fact_text
 from src.agent.llm import LLMError
 from src.agent.providers import LLMConfigError
 from src.agent.report import defang, inline
-from src.schemas.changes import FIELD_LABELS, KnobChanges
+from src.schemas.changes import KnobChanges
 from src.schemas.knobs import OVERRIDE_BOUNDS
 from src.ui import agent_service, design_loop
 from src.ui.agent_service import AgentRunView
 from src.ui.change_format import change_text
+from src.ui.plain_labels import CHANGE_LABELS
 
 logger = logging.getLogger(__name__)
 
@@ -153,7 +154,7 @@ def opening_message(view: AgentRunView) -> str:
     """The airframe-mode opening (spec 6.1, 7.1): failed gates with their details, and the knobs with bounds."""
     gates = [f"- **{inline(g['name'])}**: {inline(str(g.get('detail', '')))}" for g in view.gates
              if g.get("passed") is False]
-    knobs = ", ".join(f"{FIELD_LABELS[name]} ({OVERRIDE_BOUNDS[name][0]:g}–{OVERRIDE_BOUNDS[name][1]:g})"
+    knobs = ", ".join(f"{CHANGE_LABELS[name]} ({OVERRIDE_BOUNDS[name][0]:g}–{OVERRIDE_BOUNDS[name][1]:g})"
                       for name in KnobChanges.model_fields)
     return "\n".join([OPENING_GATES, *gates, "", OPENING_KNOBS.format(knobs=knobs)])
 

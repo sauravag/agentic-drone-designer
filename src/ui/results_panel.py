@@ -10,7 +10,7 @@ import streamlit as st
 
 from src.agent.report import defang, inline
 from src.ui import (agent_service, chat_panel, cost_presenters, design_archive, design_loop, edit_panel,
-                    electrical_presenters, presenters, results_summary, viewer_panel)
+                    electrical_presenters, presenters, results_summary, run_files, viewer_panel)
 from src.ui.agent_service import AgentRunView
 from src.ui.session_keys import RUNS_KEY
 
@@ -127,7 +127,7 @@ def _agent_tabs(view: AgentRunView, critic_tab: Any, report_tab: Any, files_tab:
         st.caption("Critic: " + ("the LLM proposes knob changes; " if view.used_llm else "")
                    + "bounded rule-table steps are applied and always win on failed gates.")
     with report_tab:
-        text: Optional[str] = presenters.read_report(view.out_dir, view.report_path)
+        text: Optional[str] = run_files.read_report(view.out_dir, view.report_path)
         if text is None:
             st.info("No report is available for this run.")
         else:
@@ -136,7 +136,7 @@ def _agent_tabs(view: AgentRunView, critic_tab: Any, report_tab: Any, files_tab:
         if view.out_dir:
             st.caption(f"Files in `{view.out_dir}`")
         _zip_download(view)
-        for path in presenters.downloadable_files(view.out_dir) if view.out_dir else []:
+        for path in run_files.downloadable_files(view.out_dir) if view.out_dir else []:
             st.download_button(path.name, data=path.read_bytes(), file_name=path.name, key=f"dl-{view.run_id}-{path.name}")
 
 

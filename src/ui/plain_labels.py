@@ -1,0 +1,58 @@
+"""Plain words for the UI: the form's field labels, the words for every select whose values are identifiers, and the
+one map of change labels the edit panel, the Closest fixes, the history and the option cards share (ruling U-16).
+The report keeps `ChangeSet.describe`'s own labels (`src.schemas.changes.FIELD_LABELS`).
+"""
+from typing import Any, Final
+
+from src.agent.critic import GROUP_UPPER_KG
+from src.schemas.changes import FIELD_LABELS as REPORT_LABELS
+from src.schemas.requirements import ARK_JETSON_PAB, CUBE_ORANGE_PLUS, LAYOUT_LABELS, WING_MATERIAL_LABELS
+
+AUTO: Final[str] = "auto"
+FIELD_LABELS: Final[dict[str, str]] = {
+    "mission_name": "Mission name",
+    "group_constraint": "Size class (US DoD group)",
+    "propulsion_type": "Propulsion",
+    "airframe_topology": "Airframe",
+    "airframe_layout": "Airframe layout",
+    "payload_model": "Payload",
+    "payload_mass_kg": "Payload mass (kg)",
+    "payload_power_w": "Payload power (W)",
+    "endurance_hours": "Endurance (h)",
+    "combat_radius_km": "Range: radius from base (km)",
+    "ground_antenna_height_m": "Ground antenna height (m)",
+    "airspeed_sensor_fitted": "Airspeed sensor fitted",
+    "cruise_speed_ms": "Cruise speed (m/s)",
+    "service_ceiling_m": "Service ceiling (m)",
+    "max_stall_speed_ms": "Max stall speed at take-off (m/s)",
+    "design_wind_ms": "Design headwind (m/s)",
+    "takeoff_altitude_m": "Take-off altitude (m)",
+    "isa_temperature_offset_c": "Day temperature vs standard (°C)",
+    "runway_available": "Runway available", "launch_method": "Launch",
+    "wing_material": "Wing material",
+    "hand_launch_max_mtow_kg": "Max take-off mass for a hand launch (kg)",
+    "hand_launch_max_stall_speed_ms": "Max stall speed for a hand launch (m/s)",
+    "flight_controller": "Flight controller",
+    "companion_computer": "Jetson companion computer",
+}
+FLIGHT_CONTROLLER_NAMES: Final[dict[str, str]] = {
+    CUBE_ORANGE_PLUS: "Cube Orange+", ARK_JETSON_PAB: "ARK Jetson PAB (Orin NX 16 GB)",
+}
+AIRFRAME_WORDS: Final[dict[str, str]] = {"fixed_wing": "fixed-wing", "quadplane_vtol": "quadplane"}
+LAUNCH_WORDS: Final[dict[str, str]] = {"runway": "runway take-off", "hand": "hand launch",
+                                       "vertical": "vertical take-off"}
+PROPULSION_ASKED: Final[dict[str, str]] = {"electric": "electric", "series_hybrid": "series hybrid"}
+# Plain words for every select whose values are identifiers (the form and the review / edit panels share them).
+CHOICE_LABELS: Final[dict[str, dict[str, str]]] = {
+    "airframe_layout": LAYOUT_LABELS, "wing_material": WING_MATERIAL_LABELS,
+    "flight_controller": FLIGHT_CONTROLLER_NAMES,
+    "propulsion_type": {AUTO: AUTO, **PROPULSION_ASKED},
+    "airframe_topology": {AUTO: AUTO, **AIRFRAME_WORDS},
+    "launch_method": {AUTO: AUTO, **LAUNCH_WORDS},
+}
+# A change's field labels: the form's renamed label where the form has the field, else the change's own label
+CHANGE_LABELS: Final[dict[str, str]] = {name: FIELD_LABELS.get(name, label) for name, label in REPORT_LABELS.items()}
+# A change's values in plain words: the choice words, and the size class as "auto" / "Group n"
+CHANGE_WORDS: Final[dict[str, dict[Any, str]]] = {
+    **CHOICE_LABELS, "group_constraint": {None: AUTO, **{group: f"Group {group}" for group in GROUP_UPPER_KG}},
+}

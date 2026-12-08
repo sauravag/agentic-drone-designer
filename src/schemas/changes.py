@@ -180,26 +180,34 @@ class ChangeSet(BaseModel):
         return not (_set_fields(self.requirements) or _set_fields(self.assumptions) or _set_fields(self.knobs))
 
     def describe(self, req: OperationalRequirements, assumptions: DesignAssumptions,
-                 current_knobs: Optional[Mapping[str, float]] = None) -> list[tuple[str, str, str]]:
+                 current_knobs: Optional[Mapping[str, float]] = None, labels: Mapping[str, str] = FIELD_LABELS,
+                 words: Optional[Mapping[str, Mapping[Any, str]]] = None) -> list[tuple[str, str, str]]:
         """(field label, old, new) for every changed field whose value actually differs.
 
-        A knob's baseline is `current_knobs[name]` if given, else the solver's constant default."""
+        A knob's baseline is `current_knobs[name]` if given, else the solver's constant default. `labels` and `words`
+        (a requirement's value -> plain words) let the UI word the rows its own way; the report uses the defaults."""
         rows: list[tuple[str, str, str]] = []
+        plain: Mapping[str, Mapping[Any, str]] = words or {}
+
+        def requirement_text(name: str, value: object) -> str:
+            named = plain.get(name, {})
+            return named[value] if value in named else _format_requirement(name, value)
+
         merged = _requirement_values(req, self.requirements)
         # Requirement rows compare the effective result, so implied changes (the Jetson kept off ARK, a model's
         # datasheet mass and power) show and no-ops do not.
         for name in RequirementChanges.model_fields:
             if getattr(req, name) != merged[name]:
-                rows.append((FIELD_LABELS[name], _format_requirement(name, getattr(req, name)),
-                             _format_requirement(name, merged[name])))
+                rows.append((labels[name], requirement_text(name, getattr(req, name)),
+                             requirement_text(name, merged[name])))
         for name, new in _set_fields(self.assumptions).items():
             old = getattr(assumptions, name)
             if old != new:
-                rows.append((FIELD_LABELS[name], _format(old), _format(new)))
+                rows.append((labels[name], _format(old), _format(new)))
         for name, new in _set_fields(self.knobs).items():
             old_knob = (current_knobs or {}).get(name, OVERRIDE_DEFAULTS[name])
             if old_knob != new:
-                rows.append((FIELD_LABELS[name], _format(float(old_knob)), _format(new)))
+                rows.append((labels[name], _format(float(old_knob)), _format(new)))
         return rows
 
 

@@ -19,11 +19,13 @@ from src.agent.evaluator import fact_text, floor_note
 from src.agent.explorer import TIME_BUDGET_REASON
 from src.agent.providers import LLMConfigError
 from src.agent.report import defang, inline
-from src.schemas.changes import FIELD_LABELS, LABEL_MAX_LEN, ChangeSet
-from src.ui import agent_service, edit_panel, fabrication_panel, finish_line, form_sync, progress, run_depth
+from src.schemas.changes import LABEL_MAX_LEN, ChangeSet
+from src.ui import (agent_service, edit_panel, fabrication_panel, finish_line, form_sync, progress, results_summary,
+                    run_depth)
 from src.ui.agent_service import AgentRunView, NoChangeError
-from src.ui.change_format import change_text
+from src.ui.change_format import change_rows, change_text
 from src.ui.history import ORIGINS_KEY, RunOrigin
+from src.ui.plain_labels import CHANGE_LABELS
 from src.ui.review_widgets import SECTIONS, clear_review_state, edit_widget, review_key
 from src.ui.run_depth import UNKNOWN_DEPTH_CAPTION
 from src.ui.session_keys import LAST_RUN_KEY, PENDING_KEY, RERUN_KEY, RUNS_KEY
@@ -111,14 +113,12 @@ def _tried_row(label: str, old: str, new: str) -> str:
 
 def _tried_text(change: ChangeSet, view: AgentRunView) -> str:
     """What a non-closing option tried, worded so it does not read as a proposal."""
-    rows = change.describe(view.requirements, view.design_assumptions) if view.requirements else []
-    return "; ".join(_tried_row(*row) for row in rows) or inline(change.label)
+    return "; ".join(_tried_row(*row) for row in change_rows(change, view)) or inline(change.label)
 
 
 def _not_checked_text(change: ChangeSet, view: AgentRunView) -> str:
     """'Endurance (h) 5.0, Cruise speed (m/s) 20.0: not checked (ran out of time)': no "tried", the suffix once."""
-    rows = change.describe(view.requirements, view.design_assumptions) if view.requirements else []
-    what = ", ".join(f"{label} {new}" for label, _old, new in rows) or inline(change.label)
+    what = ", ".join(f"{label} {new}" for label, _old, new in change_rows(change, view)) or inline(change.label)
     return f"{what}: {NOT_CHECKED_TEXT}"
 
 
@@ -247,9 +247,9 @@ def render_options(view: AgentRunView, db_path: Path) -> None:
 
 # -------------------------------------------------------------- review ---
 def _old_value(change: ChangeSet, section: str, field: str, value: Any, view: AgentRunView) -> str:
-    """The run's current value of one changed field, formatted by ChangeSet.describe."""
+    """The run's current value of one changed field, as the change rows word it."""
     single = ChangeSet.model_validate({**_empty_change(change.label), section: {field: value}})
-    rows = single.describe(view.requirements, view.design_assumptions) if view.requirements else []
+    rows = change_rows(single, view)
     return rows[0][1] if rows else "unchanged"
 
 
@@ -257,7 +257,7 @@ def _review_rows(change: ChangeSet, view: AgentRunView) -> None:
     for section in SECTIONS:
         for field, value in _set_fields(getattr(change, section)).items():
             old_col, new_col = st.columns(2)
-            old_col.markdown(f"{FIELD_LABELS[field]}: **{_old_value(change, section, field, value, view)}** →")
+            old_col.markdown(f"{CHANGE_LABELS[field]}: **{_old_value(change, section, field, value, view)}** →")
             with new_col:
                 edit_widget(section, field, value)
 
@@ -322,7 +322,9 @@ def render_review_panel(view: AgentRunView, outputs_root: Path, db_path: Path) -
             edit_panel.render_edit_rows(view)
         else:
             st.subheader("Review the change")
-            st.caption(f"Applied to run `{view.run_id}` · source: {source}. Edit the new values if needed.")
+            number = results_summary.run_number(st.session_state.get(RUNS_KEY, []), view.run_id)
+            st.caption(f"{edit_panel.inheritance_text(view, number)} Source: {source}. Edit the new values if "
+                       "needed.")
             if run_depth.run_depth_of(view) is None:
                 st.caption(UNKNOWN_DEPTH_CAPTION)
             _review_rows(change, view)
@@ -349,4 +351,4 @@ def render_assumptions_used(view: AgentRunView) -> None:
         st.caption("Assumptions used: defaults")
         return
     st.caption("Assumptions used: " + ", ".join(
-        f"{FIELD_LABELS.get(name, name)} {value:g} (default {default:g})" for name, (default, value) in changed.items()))
+        f"{CHANGE_LABELS.get(name, name)} {value:g} (default {default:g})" for name, (default, value) in changed.items()))
