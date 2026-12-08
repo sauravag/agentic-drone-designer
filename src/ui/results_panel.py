@@ -140,22 +140,33 @@ def _agent_tabs(view: AgentRunView, critic_tab: Any, report_tab: Any, files_tab:
             st.download_button(path.name, data=path.read_bytes(), file_name=path.name, key=f"dl-{view.run_id}-{path.name}")
 
 
+def closest_fixes_text(fixes: tuple[str, ...]) -> str:
+    """The closing options as a list, one fix per line, so a fix that changes several fields reads as one."""
+    return "Closest fixes:\n" + "\n".join(f"- {fix}" for fix in fixes)
+
+
 def _closest_fixes(verdict: results_summary.Verdict, view: AgentRunView) -> None:
-    """'Closest fixes: A, or B.' under a refusal; the closing options are already defanged in the verdict."""
+    """The closest fixes under a refusal; the closing options are already defanged in the verdict."""
     if verdict.fixes:
-        st.markdown("Closest fixes: " + ", or ".join(verdict.fixes) + ".")
+        st.markdown(closest_fixes_text(verdict.fixes))
     elif verdict.kind == "does_not_close" and view.sizing is None:
         st.markdown(NONE_CLOSE)
 
 
-def _technical_detail(view: AgentRunView) -> None:
-    """The raw failure text (critic note, failed gates' details), kept out of the headline."""
+def technical_lines(view: AgentRunView) -> list[str]:
+    """The raw failure text: the critic note, then every failed gate's detail (a legacy gate without a status is read
+    from `passed`, as the verdict reads it)."""
     # the note carries every validation_errors entry, so they are filtered only when the note is shown; a failed
     # gate's detail that is not one of them (or any, with no note: a converged run whose flight test failed) is listed
     lines: list[str] = [inline(view.non_convergence)] if view.non_convergence else []
     covered: tuple[str, ...] = view.validation_errors if view.non_convergence else ()
-    lines += [inline(str(g["detail"])) for g in view.gates
-              if g.get("status") == "fail" and g.get("detail") and g["detail"] not in covered]
+    return lines + [inline(str(g["detail"])) for g in view.gates
+                    if results_summary.gate_status(g) == "fail" and g.get("detail") and g["detail"] not in covered]
+
+
+def _technical_detail(view: AgentRunView) -> None:
+    """The raw failure text, kept out of the headline."""
+    lines = technical_lines(view)
     if lines:
         with st.expander(TECHNICAL_DETAIL):
             st.markdown("\n".join(f"- {line}" for line in lines))
@@ -207,7 +218,6 @@ def render_results(view: AgentRunView, outputs_root: Path, db_path: Path) -> Non
     st.header(defang(view.requirements.mission_name))
     render_summary(view, results_summary.run_number(st.session_state.get(RUNS_KEY, []), view.run_id))
     design_loop.render_assumptions_used(view)
-    design_loop.render_kit_settings_note(view)
     for note in view.warnings:
         st.warning(note)
     if view.assumptions:

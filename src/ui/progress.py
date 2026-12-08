@@ -11,7 +11,8 @@ from typing import Any, Callable, Final, Literal, Optional, Sequence
 from src import pipeline
 from src.agent import nodes
 from src.agent.nodes import MAX_ITERATIONS
-from src.ui.agent_service import AgentRunView  # agent_service does not import progress, so no cycle
+# agent_service does not import progress, so no cycle
+from src.ui.agent_service import STATUS_CLARIFY, STATUS_ERROR, AgentRunView
 from src.ui.results_summary import VERDICT_LABELS, verdict
 
 logger = logging.getLogger(__name__)
@@ -109,6 +110,15 @@ def finish_label(view: AgentRunView, runs: Sequence[AgentRunView], tracker: Step
     """The status label for a finished run `view`, which `record_run` is about to append to `runs`."""
     number = len(runs) + 1 if view.run_id is not None else None
     return finished_label(number, VERDICT_LABELS[verdict(view).kind].lower(), tracker.elapsed_s())
+
+
+def status_label(view: AgentRunView) -> str:
+    """The status label for a finished view without a run folder: a question, a failure, or the verdict's words."""
+    if view.status == STATUS_CLARIFY:
+        return "Needs more information"
+    if view.status == STATUS_ERROR:
+        return "Design failed"
+    return f"Run finished: {VERDICT_LABELS[verdict(view).kind].lower()}"
 
 
 def status_progress(status: Any, tracker: StepTracker, show_log: bool) -> Callable[[str], None]:

@@ -16,12 +16,13 @@ from src.ui.assumptions_panel import render_assumptions_panel
 from src.ui.examples import EXAMPLE_MISSIONS
 from src.ui.fabrication_panel import render_fabrication_panel
 from src.ui.requirements_form import requirements_box
+from src.ui.results_summary import run_number
 from src.ui.run_depth import (DEPTH_CHOICES, RUN_DEPTH_KEY, SHOW_LOG_KEY, SKIP_FLIGHT_KEY, apply_depth,
                               depth_labels, skip_flight_hint)
+from src.ui.session_keys import PRESET_KEY, RUNS_KEY
 
 PENDING_DESIGN_KEY: Final = "pending_design"
 PENDING_DESCRIPTION_KEY: Final = "pending_description"
-PRESET_KEY: Final[str] = "preset"
 PROMPT_KEY: Final[str] = "prompt"
 MAX_PROMPT_CHARS: Final[int] = 2000
 EXAMPLE_PROMPT: Final[str] = ("Design a runway-independent Group 2 VTOL ISR drone with a 3.5 kg EO/IR gimbal, "
@@ -43,9 +44,24 @@ PROMPT_HELP: Final[str] = "The LLM extracts the requirements; every number is th
 
 def load_preset() -> None:
     """on_change of the example picker (and a fresh page): every input, hardware included, from the example."""
+    if st.session_state[PRESET_KEY] == form_sync.RUN_INPUTS_CHOICE:  # defensive: the run's entry loads nothing
+        return
     for key, value in presenters.form_widget_values(EXAMPLE_MISSIONS[st.session_state[PRESET_KEY]]).items():
         st.session_state[key] = value
     st.session_state[form_sync.INPUTS_OF_KEY] = None  # the form no longer shows a run's inputs
+
+
+def _run_inputs_label() -> str:
+    """The picker's entry while the form holds a run's inputs: "(inputs of run #n)"."""
+    number = run_number(st.session_state.get(RUNS_KEY, []), st.session_state.get(form_sync.INPUTS_OF_KEY))
+    return "(inputs of a run)" if number is None else f"(inputs of run #{number})"
+
+
+def _preset_choices() -> list[str]:
+    """The examples, led by the run's entry while the form shows a run's inputs (Open or a finished run)."""
+    examples = list(EXAMPLE_MISSIONS)
+    return [form_sync.RUN_INPUTS_CHOICE, *examples] if st.session_state.get(PRESET_KEY) == form_sync.RUN_INPUTS_CHOICE \
+        else examples
 
 
 def _llm_info() -> None:
@@ -101,7 +117,9 @@ def _advanced() -> None:
 def render_start() -> None:
     st.title(TITLE)
     st.caption(SUBTITLE)
-    st.selectbox("Start from an example", list(EXAMPLE_MISSIONS), key=PRESET_KEY, on_change=load_preset)
+    run_inputs = _run_inputs_label()  # worked out now: the label function must not read session state later
+    st.selectbox("Start from an example", _preset_choices(), key=PRESET_KEY, on_change=load_preset,
+                 format_func=lambda choice: run_inputs if choice == form_sync.RUN_INPUTS_CHOICE else choice)
     requirements, describe = st.tabs(list(START_TABS))
     with requirements:
         requirements_box()

@@ -30,7 +30,6 @@ from src.schemas.assumptions import DesignAssumptions  # noqa: E402
 from src.schemas.fabrication import FabricationSettings  # noqa: E402
 from src.ui import (agent_service, design_loop, finish_line, form_sync, history, presenters, progress,  # noqa: E402
                     results_panel, run_depth, start_panel)
-from src.ui.agent_service import AgentRunView  # noqa: E402
 from src.ui.assumptions_panel import current_assumptions  # noqa: E402
 from src.ui.examples import EXAMPLE_MISSIONS  # noqa: E402
 from src.ui.fabrication_panel import current_fabrication  # noqa: E402
@@ -56,14 +55,6 @@ def _fail(status: Any, label: str, message: str) -> None:
     status.update(label=label, state="error")
     st.error(message)
     st.session_state.pop(LAST_RUN_KEY, None)
-
-
-def _status_label(view: AgentRunView) -> str:
-    if view.status == agent_service.STATUS_CLARIFY:
-        return "Needs more information"
-    if view.status == agent_service.STATUS_ERROR:
-        return "Design failed"
-    return f"Run {view.run_id} finished: {view.status.replace('_', ' ')}"
 
 
 def _origin_of(prompt: str) -> history.RunOrigin:
@@ -94,11 +85,11 @@ def _execute(assumptions: DesignAssumptions, fabrication: FabricationSettings, p
             _fail(status, "Design failed", results_panel.GENERIC_FAILURE)
             return
         failed: bool = view.status == agent_service.STATUS_ERROR
-        label = _status_label(view) if view.run_id is None else progress.finish_label(
+        label = progress.status_label(view) if view.run_id is None else progress.finish_label(
             view, st.session_state.get(RUNS_KEY, []), tracker)
         state: finish_line.FinishState = "error" if failed else "complete"
         status.update(label=label, state=state, expanded=False)
-    design_loop.record_run(view, (label, state), origin)
+    design_loop.record_run(view, label, origin)
 
 
 def _assumptions_or_stop() -> Optional[DesignAssumptions]:

@@ -34,6 +34,7 @@ NO_CHANGE: Final[str] = "no change"
 CHANGE_NOT_RECORDED: Final[str] = "change not recorded"
 INPUTS_NOT_RECORDED: Final[str] = "inputs not recorded"
 DEPTH_NOT_RECORDED: Final[str] = "depth not recorded"
+MAX_FORM_CHANGES: Final[int] = 3  # a form run's Change cell lists this many changes, then "and N more"
 COLUMNS: Final[tuple[str, ...]] = ("#", "Change (from run)", "Depth", "Result", "Weight", "Time on station", "Cost")
 COLUMN_WIDTHS: Final[list[int]] = [1, 6, 2, 3, 2, 3, 4, 2]  # the seven columns, then the Open button
 
@@ -88,12 +89,15 @@ def _other_input_changes(old: AgentRunView, new: AgentRunView) -> tuple[str, ...
 
 
 def _form_diff(parent: AgentRunView, view: AgentRunView) -> str:
-    """Every input that differs, as words; NO_CHANGE only when all of them match."""
+    """Every input that differs, as words (the first MAX_FORM_CHANGES, then a count); NO_CHANGE only when all of them
+    match."""
     assert parent.requirements is not None and view.requirements is not None
     parts = [f"{label} {old} → {new}" for label, old, new in requirements_diff(parent.requirements,
                                                                                 view.requirements)]
     parts.extend(_other_input_changes(parent, view))
-    return "; ".join(parts) or NO_CHANGE
+    hidden = len(parts) - MAX_FORM_CHANGES
+    shown = "; ".join(parts[:MAX_FORM_CHANGES])
+    return f"{shown} and {hidden} more" if hidden > 0 else (shown or NO_CHANGE)
 
 
 def _form_text(view: AgentRunView, parent_id: Optional[str], runs: Sequence[AgentRunView]) -> str:

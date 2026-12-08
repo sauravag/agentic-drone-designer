@@ -52,10 +52,9 @@ Source = Literal["option", "chat", "manual"]
 
 
 # ------------------------------------------------------------- session ---
-def record_run(view: AgentRunView, finish: Optional[tuple[str, finish_line.FinishState]] = None,
-               origin: Optional[RunOrigin] = None) -> None:
+def record_run(view: AgentRunView, finish: Optional[str] = None, origin: Optional[RunOrigin] = None) -> None:
     """Show `view` and add it to the history (views without a run folder are shown but not listed).
-    `finish` is the run's status (label, state): kept across the rerun below so it can be redrawn as a line.
+    `finish` is the run's status label: kept across the rerun below so it can be redrawn as a line.
     `origin` is how a run was started when its lineage does not say (a form or description run)."""
     st.session_state[LAST_RUN_KEY] = view
     st.session_state[PENDING_KEY] = None
@@ -63,14 +62,14 @@ def record_run(view: AgentRunView, finish: Optional[tuple[str, finish_line.Finis
         st.session_state[RUNS_KEY] = [*st.session_state.get(RUNS_KEY, []), view]
         if origin is not None:
             st.session_state[ORIGINS_KEY] = {**st.session_state.get(ORIGINS_KEY, {}), view.run_id: origin}
-    # The form and the kit panel follow the shown design (a re-run's kit settings are the panel's own, R37). Error
+    # The form and the kit panel follow the shown design (a re-run keeps its parent's kit settings, B4). Error
     # and clarification views carry defaults, not inputs, so they must not overwrite the designer's. Rerun now: the
     # queued inputs are applied before the designer can edit (or reset) anything.
     queued_inputs: bool = form_sync.load_inputs(view)
     queued_kit: bool = view.has_design and fabrication_panel.restore(view.fabrication)
     if queued_inputs or queued_kit:
         if finish is not None:
-            finish_line.keep(view.run_id, finish[0], finish[1])
+            finish_line.keep(view.run_id, finish)
         st.rerun()
 
 
@@ -305,7 +304,7 @@ def _rerun(view: AgentRunView, change: ChangeSet, source: Source, outputs_root: 
         finish_line.show()  # nothing was re-run: the run on screen keeps its line, drawn below the failed status box
         return
     finish_line.start_run()  # accepted and finished: the old finish line is replaced (a refused edit keeps it)
-    record_run(new_view, (label, "complete"))
+    record_run(new_view, label)
     # The results header, cards and this panel were already drawn for the parent run in this script pass;
     # start a fresh pass so the page shows the new run (and the panel closes, pending_change is now None).
     st.rerun()
@@ -335,20 +334,11 @@ def render_review_panel(view: AgentRunView, outputs_root: Path, db_path: Path) -
         _rerun(view, change, source, outputs_root, db_path)
 
 
-def render_kit_settings_note(view: AgentRunView) -> None:
-    """R37: say when a re-run used kit settings edited in the panel rather than its parent's."""
-    changed = () if view.lineage is None else view.lineage.fabrication_changes
-    if changed:
-        names = ", ".join(fabrication_panel.field_label(name) for name in changed)
-        st.info(f"This re-run used edited laser kit settings, not those of run `{view.lineage.parent_run_id}`: "
-                f"{names}.")
-
-
 def render_assumptions_used(view: AgentRunView) -> None:
     """The run's own design assumptions (not the panel's current values)."""
     changed = view.design_assumptions.non_default()
     if not changed:
         st.caption("Assumptions used: defaults")
         return
-    st.caption("Assumptions used: " + ", ".join(
-        f"{CHANGE_LABELS.get(name, name)} {value:g} (default {default:g})" for name, (default, value) in changed.items()))
+    st.caption("Assumptions used: " + ", ".join(f"{CHANGE_LABELS.get(name, name)} {value:g} (default {default:g})"
+                                                for name, (default, value) in changed.items()))

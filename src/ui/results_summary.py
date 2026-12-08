@@ -66,7 +66,7 @@ def hours_text(hours: float) -> str:
     return text if "." in text else f"{hours:.1f}"
 
 
-def _gate_status(gate: Mapping[str, Any]) -> str:
+def gate_status(gate: Mapping[str, Any]) -> str:
     """The gate's status; a gate dict saved without one is read from `passed`."""
     return gate.get("status") or ("pass" if gate.get("passed") else "fail")
 
@@ -92,7 +92,7 @@ def _refusal(view: AgentRunView) -> Verdict:
 
 
 def _failed_checks(view: AgentRunView) -> Verdict:
-    bullets = tuple(gate_sentence(g, view) for g in view.gates if _gate_status(g) == "fail")
+    bullets = tuple(gate_sentence(g, view) for g in view.gates if gate_status(g) == "fail")
     if not bullets:
         return Verdict("does_not_close", NO_CHECK_DETAILS)
     return Verdict("does_not_close", NO_CHECKS_SENTENCE, bullets=bullets)
@@ -252,7 +252,9 @@ def _row_weight_span(view: AgentRunView) -> dict[str, str]:
     sizing = view.sizing
     if sizing is None:
         return _row("Weight / span", "", NOT_COMPUTED)
-    built = "" if view.cad is None else f" · {view.cad.as_built_mass_kg:.2f} kg as built"
+    # "as built" only when the CAD packed a kit (its mass is then the kit's); without one it is the shell model's
+    cad = view.cad
+    built = "" if cad is None or cad.kit_mass_kg is None else f" · {cad.as_built_mass_kg:.2f} kg as built"
     return _row("Weight / span", "", f"{weight_text(view)} / {sizing.wingspan_m:.2f} m{built}")
 
 
@@ -281,7 +283,7 @@ def asked_got_rows(view: AgentRunView) -> list[dict[str, str]]:
 # ------------------------------------------------------ checks and caption ---
 def _earlier_step_failed(view: AgentRunView) -> bool:
     """A stage failed (or sizing never closed) before the checks that are missing could run."""
-    return view.sizing is None or any(g.get("name") == SKIPPABLE_EXCLUDED and _gate_status(g) == "fail"
+    return view.sizing is None or any(g.get("name") == SKIPPABLE_EXCLUDED and gate_status(g) == "fail"
                                       for g in view.gates)
 
 
@@ -315,8 +317,8 @@ def _not_run_count(view: AgentRunView) -> int:
 
 
 def _counts_text(view: AgentRunView) -> str:
-    statuses = [_gate_status(g) for g in view.gates]
-    warned = sum(1 for g in view.gates if _gate_status(g) == "pass" and g.get("warned"))
+    statuses = [gate_status(g) for g in view.gates]
+    warned = sum(1 for g in view.gates if gate_status(g) == "pass" and g.get("warned"))
     parts = []
     for status, word in CHECK_STATUS_WORDS:
         count = statuses.count(status)

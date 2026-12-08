@@ -454,30 +454,3 @@ def test_invalid_panel_settings_do_not_block_a_rerun(tmp_path: Path, monkeypatch
     at.run()
     assert not at.exception
     assert len(calls) == 1
-
-
-def test_a_rerun_with_edited_settings_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.schemas.changes import ChangeSet
-    from src.schemas.state import RunLineage
-
-    change = ChangeSet.model_validate({"label": "shorter", "requirements": {"endurance_hours": 0.5},
-                                       "assumptions": {}, "knobs": {}})
-    lineage = RunLineage(parent_run_id="r1", change_set=change, change_source="option",
-                         fabrication_changes=("bed_width_m", "tubes"))
-    edited = DEFAULT_FABRICATION.model_copy(update={"bed_width_m": 0.8})
-    at = _app(tmp_path, monkeypatch)
-    _record_runs(monkeypatch, [_converged("r2", edited, lineage=lineage)])
-    at.button(key="submit_prompt").click()
-    at.run()
-    assert not at.exception
-    assert any("edited laser kit settings" in i.value and "Bed width (mm)" in i.value and "Tubes" in i.value
-               for i in at.info)
-
-
-def test_a_rerun_with_the_parents_settings_says_nothing_about_them(tmp_path: Path,
-                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
-    at = _app(tmp_path, monkeypatch)
-    _record_runs(monkeypatch, [_converged("r2", DEFAULT_FABRICATION)])
-    at.button(key="submit_prompt").click()
-    at.run()
-    assert not any("edited laser kit settings" in i.value for i in at.info)

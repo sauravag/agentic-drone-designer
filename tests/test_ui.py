@@ -1479,7 +1479,7 @@ def test_the_finish_line_is_hidden_while_a_rerun_is_pressed() -> None:
         from src.ui.session_keys import LAST_RUN_KEY, RERUN_KEY
 
         st.session_state[LAST_RUN_KEY] = AgentRunView("converged", run_id="r1")
-        finish_line.keep("r1", "Run #1: done", "complete")
+        finish_line.keep("r1", "Run #1: done")
         finish_line.render_finished_status()
         if st.session_state.get("refused"):
             finish_line.show()

@@ -3,7 +3,8 @@ source constant (src/schemas/requirements.py); none is invented here."""
 from typing import Final
 
 from src.schemas.requirements import HAND_LAUNCH_DEFAULTS, OperationalRequirements
-from src.tools.sizing.topology import GROUP1_UPPER_KG, GROUP2_UPPER_KG, GROUP3_UPPER_KG
+from src.tools.sizing.topology import (ELECTRIC_MAX_ENDURANCE_H, ELECTRIC_MAX_MTOW_KG, GROUP1_UPPER_KG, GROUP2_UPPER_KG,
+                                       GROUP3_UPPER_KG)
 from src.units import LB_TO_KG
 
 _DEFAULTS: Final = {name: field.default for name, field in OperationalRequirements.model_fields.items()}
@@ -27,7 +28,7 @@ FIELD_HELP: Final[dict[str, str]] = {
                      "you type.",
     "payload_mass_kg": "Mass of the payload in kg. Examples: 1 kg (small fixed-wing), 3 kg, 20 kg (hybrid quadplane).",
     "payload_power_w": "Electrical power the payload draws in W. Examples: 15 W, 30 W, 300 W.",
-    "endurance_hours": "Hours on station. Examples: 1–3 h electric, 12 h hybrid.",
+    "endurance_hours": f"Hours on station. Examples: up to {ELECTRIC_MAX_ENDURANCE_H:g} h electric, 12 h hybrid.",
     "combat_radius_km": "Distance from base to the farthest point, in km. The mission flies out and back, so both "
                         "legs count. Examples: 10–15 km, 150 km.",
     "cruise_speed_ms": "Speed in cruise, in m/s. Examples: 18 m/s, 22 m/s, 40 m/s.",
@@ -53,7 +54,9 @@ FIELD_HELP: Final[dict[str, str]] = {
                        "propeller at the boom end behind a V-tail (fixed-wing or quadplane).",
     "launch_method": "auto: off a runway if there is one, else VTOL. hand: a hand-launched fixed-wing "
                      "(Group 1, no runway).",
-    "propulsion_type": "auto: battery-electric, falling back to series-hybrid when electric cannot close.",
+    "propulsion_type": "auto: battery-electric, falling back to series-hybrid when electric cannot close or its "
+                       f"design is outside the electric envelope (over {ELECTRIC_MAX_MTOW_KG:g} kg or over "
+                       f"{ELECTRIC_MAX_ENDURANCE_H:g} h).",
     "group_constraint": f"US DoD size class: Group 1 is up to {GROUP1_UPPER_KG:g} kg ({_lb(GROUP1_UPPER_KG)}), "
                         f"Group 2 up to {GROUP2_UPPER_KG:g} kg ({_lb(GROUP2_UPPER_KG)}), Group 3 up to "
                         f"{GROUP3_UPPER_KG:g} kg ({_lb(GROUP3_UPPER_KG)}). auto: set by the design's mass.",
