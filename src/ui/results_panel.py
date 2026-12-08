@@ -188,7 +188,8 @@ def render_summary(view: AgentRunView, number: Optional[int]) -> None:
         st.markdown("\n".join(f"- {inline(bullet)}" for bullet in verdict.bullets))
     _closest_fixes(verdict, view)
     _technical_detail(view)
-    st.dataframe(results_summary.asked_got_rows(view), hide_index=True, width="stretch")
+    # a static table: every row shows with no inner scrollbar, and the long Got cells wrap (spec Step 1 mockup)
+    st.table(results_summary.asked_got_rows(view), hide_index=True)
     st.caption(results_summary.checks_line(view))
     if view.requirements is not None:
         st.caption("Payload: " + presenters.payload_summary(view.requirements))

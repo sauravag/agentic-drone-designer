@@ -1099,7 +1099,10 @@ def test_a_converged_run_opens_with_the_verdict_and_the_asked_got_table(tmp_path
     at = _show(tmp_path, monkeypatch, view)
     # Streamlit moves the sentence's leading emoji into the alert's icon
     assert any(s.value.startswith("Works:") and s.icon == "✅" for s in at.success)
-    assert any(list(d.value.columns) == ["Row", "Asked", "Got"] for d in at.dataframe)
+    # a static table, so every row shows without an inner scrollbar and long cells wrap (spec Step 1 mockup)
+    assert any(list(t.value.columns) == ["Row", "Asked", "Got"] and "Parts cost" in set(t.value["Row"])
+               for t in at.table)
+    assert not any("Got" in d.value.columns for d in at.dataframe)
     assert any(c.value.startswith("Checks: ") for c in at.caption)
     assert any(c.value == "Run #1 · `r1`" for c in at.caption)
     assert not at.metric
@@ -1128,7 +1131,7 @@ def test_an_auto_to_hybrid_run_shows_the_chosen_marker_and_its_reason(tmp_path: 
     view = agent_service.AgentRunView("converged", run_id="h1", out_dir=tmp_path, requirements=req,
                                       sizing=size_aircraft(req))
     at = _show(tmp_path, monkeypatch, view)
-    got = [row["Got"] for d in at.dataframe if "Got" in d.value.columns for _, row in d.value.iterrows()]
+    got = [row["Got"] for t in at.table if "Got" in t.value.columns for _, row in t.value.iterrows()]
     assert any("series hybrid (petrol generator) · chosen: " in cell for cell in got)
 
 
