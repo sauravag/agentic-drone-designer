@@ -476,3 +476,13 @@ never reused.
 The agent tests use a scripted LLM (no network, no cost). The OpenRouter adapter is tested through the real `openai`
 SDK against a mock HTTP transport. `ISR_FORGE_LIVE_LLM=1` plus an API key runs the end-to-end test against the
 configured provider and model.
+
+## License
+
+ISR-Forge is released under the [MIT license](LICENSE): use, copy, change and redistribute it for any purpose, as
+long as the copyright notice and license text stay with every copy or substantial portion of it.
+
+Third-party components keep their own licenses. The 3D viewer bundles three.js (MIT, see
+`src/viewer/vendor/LICENSE`). The Docker image builds OpenVSP (NASA Open Source Agreement 1.3), ArduPilot (GPL-3.0)
+and JSBSim (LGPL-2.1) from their sources; they are not part of this repository, and redistributing the image means
+following their terms.
