@@ -50,13 +50,14 @@ def test_electric_that_closes_but_is_too_long_records_endurance_as_the_tripped_l
     assert (c.chosen, c.reason, c.limit_tripped) == ("series_hybrid", "outside_electric_envelope", "endurance")
     electric = size_aircraft(G2_ELECTRIC_VTOL.model_copy(update={"endurance_hours": long_endurance_h}))
     assert c.electric_mtow_kg == pytest.approx(electric.mtow_kg)
-    assert c.max_endurance_h == ELECTRIC_MAX_ENDURANCE_H
+    assert c.max_endurance_h == ELECTRIC_MAX_ENDURANCE_H and c.max_mtow_kg == 1e6
 
 
 def test_electric_over_the_mass_limit_records_mtow_as_the_tripped_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(topology, "ELECTRIC_MAX_MTOW_KG", 0.1)
     c = _auto(G2_ELECTRIC_VTOL).propulsion_choice
     assert c is not None and (c.reason, c.limit_tripped) == ("outside_electric_envelope", "mtow")
+    assert c.max_mtow_kg == 0.1  # the record holds the limit the decision used (one binding)
 
 
 def test_a_hybrid_record_carries_both_electric_limits() -> None:
@@ -68,7 +69,7 @@ def test_a_hybrid_record_carries_both_electric_limits() -> None:
 def test_both_limits_tripped_is_recorded_as_both(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(topology, "ELECTRIC_MAX_MTOW_KG", 0.1)
     c = _auto(G2_ELECTRIC_VTOL, endurance_hours=ELECTRIC_MAX_ENDURANCE_H + 0.5).propulsion_choice
-    assert c is not None and c.limit_tripped == "both"
+    assert c is not None and c.limit_tripped == "both" and c.max_mtow_kg == 0.1
 
 
 def test_electric_that_diverges_records_did_not_close(monkeypatch: pytest.MonkeyPatch) -> None:

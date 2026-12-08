@@ -80,7 +80,8 @@ from src.tools.sizing.mission_profile import (
 )
 from src.tools.sizing.propulsion_loop import MatchedSizing, flight_points, match_context, matched_hardware, \
     size_with_matching
-from src.tools.sizing.topology import (ELECTRIC_MAX_ENDURANCE_H, ELECTRIC_MAX_MTOW_KG, Airframe, HandLaunchLimits,
+from src.tools.sizing import topology
+from src.tools.sizing.topology import (Airframe, HandLaunchLimits,
                                        GroupClassificationError, LaunchMethod, Propulsion, classify_group,
                                        effective_max_stall_speed_ms,
                                        hand_launch_limits, resolved_launch_method, select_airframe, select_propulsion,
@@ -677,10 +678,11 @@ def _size_booked(
 
 def _choice(chosen: Propulsion, reason: Optional[ChoiceReason], electric_mtow_kg: Optional[float],
             limit_tripped: Optional[TrippedLimit]) -> PropulsionChoice:
-    """The record of an auto choice, with the electric limits as they stand at sizing time."""
+    """The record of an auto choice, with the electric limits as they stand at sizing time. Read through `topology`
+    as `select_propulsion` reads them, so the record holds the limits the decision used (final review M5)."""
     return PropulsionChoice(chosen=chosen, reason=reason, electric_mtow_kg=electric_mtow_kg,
-                            limit_tripped=limit_tripped, max_mtow_kg=ELECTRIC_MAX_MTOW_KG,
-                            max_endurance_h=ELECTRIC_MAX_ENDURANCE_H)
+                            limit_tripped=limit_tripped, max_mtow_kg=topology.ELECTRIC_MAX_MTOW_KG,
+                            max_endurance_h=topology.ELECTRIC_MAX_ENDURANCE_H)
 
 
 def _with_choice(sizing: SizingOutput, choice: PropulsionChoice) -> SizingOutput:
