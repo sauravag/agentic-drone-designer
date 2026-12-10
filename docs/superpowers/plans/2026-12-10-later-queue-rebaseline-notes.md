@@ -75,3 +75,12 @@ One line per golden, pinned value or reference figure that moves, with the reaso
   - Task 5 (5e8be54): `test_g1_wire_metres_and_connectors` pins the XT90 as priced.
   - Task 11 (bec8198, L-10): `test_g3_hv_connectors_grouped_by_rating` pins the 49S20P classes, with the battery
     feed at 230 A (priced, SB350) and the lift feeds at 74 A (were 237 / 76 A on 50S9P).
+- C (Task 11, found at Task 13b, Tasks 12-13 review failure 8): the 6 h Group 2 VTOL ISR mission (`SRS_PROMPT`, 3.5 kg
+  EO/IR, series hybrid) no longer fits Group 2. Its genset is booked at 1.15 x 705 W = 811 W: 2.716 kg from the rows,
+  against 1.040 kg at 700 W/kg. The design spirals from 21.06 to 25.96 kg (battery 3.04 -> 4.10 kg, wing
+  2.60 -> 3.21 kg), past the 24.95 kg Group 2 line, so the agent run goes from converged (6.4 s) to not converged.
+  The closure explorer then spends its 55 s `CLOSURE_BUDGET_S`, about 67 s in all. A sizing costs the same as before
+  (~3.3 s each); the time is the explorer's budget.
+  `test_ui::test_assumptions_panel_shows_defaults_and_applies_to_description_runs` (AppTest 60 s) now runs a 4 h variant that still closes (23.98 kg, 7.3 s), and
+  `test_app_designs_from_a_description_when_claude_is_configured` keeps the 6 h prompt (67 s, within its 180 s; it
+  accepts "Does not pass").
