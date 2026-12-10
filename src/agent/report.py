@@ -210,7 +210,8 @@ def electrical_section(inputs: "ReportInputs") -> list[str]:
     if sizing is None or sizing.avionics_set is None:
         return []
     aset = sizing.avionics_set
-    notes: list[str] = (electrical.avionics_note_lines(inputs.bom, sizing.regulated_rails, inputs.cost)
+    notes: list[str] = (electrical.avionics_note_lines(inputs.bom, sizing.regulated_rails, inputs.cost,
+                                                       electrical.power_module_gap_of(sizing))
                         if inputs.bom is not None else [*aset.budget_notes, *sizing.regulated_rails])
     rc_loss = electrical.rc_loss_text(inputs.fcs.rc_loss_script_path if inputs.fcs else None)
     return [f"## {electrical.SECTION_ELECTRICAL}\n", "### Link budget\n", pairs(electrical.link_budget_rows(req, aset)),

@@ -15,7 +15,9 @@ from tests.reference_designs import G1_ELECTRIC_FW
 
 # sha256 over every file under tests/data/golden/propulsion_matching and tests/data/kit_designs at the kit-fix merge
 # (feat/kit-fix 2141f60: those goldens moved there with reasons recorded in its re-baseline notes; FPV moved none).
-FIXED_WING_GOLDEN_DIGEST: Final[str] = "89b078d3068b7b1d6f5769a48fa0539683461cf43cde2eca15b9e90b7fd8c009"
+# feat/later-queue Task 4 (G3): the three sizing.json goldens gained `power_module_gap`, one line each; no value moved
+# (reason: docs/superpowers/plans/2026-12-10-later-queue-rebaseline-notes.md).
+FIXED_WING_GOLDEN_DIGEST: Final[str] = "aa8bc6a0dfdc16ffb3b7d2a40dd3eda5228751dc8e783c96f10f7ef765447ed2"
 PRE_FPV_TABLES: Final[frozenset[str]] = frozenset({
     "cruise_motors", "vtol_motors", "ice_generators", "cells", "propellers", "escs", "payloads",
     "gps_units", "airspeed_sensors", "power_modules", "rc_receivers", "telemetry_links"})

@@ -36,7 +36,8 @@ def _electrical_panel(view: AgentRunView) -> None:
     aset = view.sizing.avionics_set if view.sizing else None
     if view.bom is None or aset is None or view.requirements is None or view.sizing is None:
         return
-    notes = electrical_presenters.avionics_note_lines(view.bom, view.sizing.regulated_rails, view.cost)
+    notes = electrical_presenters.avionics_note_lines(
+        view.bom, view.sizing.regulated_rails, view.cost, electrical_presenters.power_module_gap_of(view.sizing))
     if notes:
         st.markdown("**Avionics notes**\n" + "\n".join(f"- {inline(note)}" for note in notes))
     rc_loss = electrical_presenters.rc_loss_text(view.fcs.rc_loss_script_path if view.fcs else None)

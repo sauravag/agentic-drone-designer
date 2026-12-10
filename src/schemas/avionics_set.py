@@ -5,9 +5,9 @@ Mass and power are the sum of the parts. A part whose vendor publishes no draw (
 named per-category estimate (ruling R3), labelled as such and never written back into the catalogue.
 """
 
-from typing import Final, NamedTuple, Optional, Union
+from typing import Any, Final, Literal, NamedTuple, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.schemas.components import (AirspeedSensor, CompanionComputer, FlightController, GpsUnit, PowerModule,
                                     RcReceiver, TelemetryLink)
@@ -20,6 +20,17 @@ ESTIMATE_LABEL: Final[str] = "estimate — vendor gives no figure"
 POWER_ESTIMATE_W: Final[dict[str, float]] = {
     "flight_controller": 2.5, "gps": 1.0, "receiver": 0.5, "airspeed": 0.1, "power_module": 0.0,
 }
+PowerModuleGap = Literal["low_bus", "hv_bus", "over_current"]  # why no catalogue power module fits the pack
+LOW_BUS_NOTE: Final[str] = ("no catalogue power module is rated down to the {voltage:g} V loaded bus; builder supplies "
+                            "voltage/current sensing (price not found)")
+HV_BUS_NOTE: Final[str] = ("no COTS power module covers the {voltage:g} V bus; builder supplies HV voltage/current "
+                           "sensing (price not found)")
+OVER_CURRENT_NOTE: Final[str] = ("no catalogue power module carries {current:.0f} A; builder supplies a "
+                                 "higher-current sensor (e.g. hall-effect), price not found")
+# The gap each note template reports: read only by `AvionicsSet._legacy_power_module_gap`, for a record saved before
+# the field. Nothing else reads note text.
+_GAP_BY_NOTE: Final[tuple[tuple[str, PowerModuleGap], ...]] = (
+    (LOW_BUS_NOTE, "low_bus"), (HV_BUS_NOTE, "hv_bus"), (OVER_CURRENT_NOTE, "over_current"))
 _Part = Union[FlightController, CompanionComputer, GpsUnit, AirspeedSensor, PowerModule, RcReceiver, TelemetryLink]
 
 
@@ -54,6 +65,19 @@ class AvionicsSet(BaseModel):
     # True: no catalogue power module senses this pack (HV bus, or a current above every module): the builder supplies
     # the voltage/current sensing, so the parameter file cannot take its scale from the module.
     builder_supplied_sensing: bool = False
+    # Why no catalogue module fits (None: one does). The structured form of the notes: presenters read this, not text.
+    power_module_gap: Optional[PowerModuleGap] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_power_module_gap(cls, data: Any) -> Any:
+        """A record saved before the field: derive the gap once from its notes' template heads."""
+        if not isinstance(data, dict) or "power_module_gap" in data:
+            return data
+        notes = data.get("notes") or ()
+        gap = next((g for template, g in _GAP_BY_NOTE for n in notes if str(n).startswith(template.split("{", 1)[0])),
+                   None)
+        return {**data, "power_module_gap": gap}
 
     def _parts(self) -> tuple[tuple[str, _Part], ...]:
         roles: tuple[tuple[str, Optional[_Part]], ...] = (

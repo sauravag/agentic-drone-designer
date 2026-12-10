@@ -15,7 +15,7 @@ from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import SizingOutput
 from src.tools.electrical.avionics_set import (PITOT_TUBE_ESTIMATE_KG, PITOT_TUBING_ESTIMATE_KG, PowerModuleError,
                                                airspeed_allowance_kg, matched_bus, select_airspeed, select_avionics,
-                                               select_power_module)
+                                               choose_power_module, select_power_module)
 from src.tools.electrical.ampacity import GAUGE_BY_AWG, WiringError
 from src.tools.electrical.run_set import Load, route_path, size_run
 from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_wiring_kg
@@ -421,3 +421,22 @@ def test_airspeed_allowance_is_keyed_on_the_structured_field() -> None:
     # every catalogue row states what its mass covers; "unstated" only where the vendor says nothing (CUAV)
     unstated = [row.name for row in catalog_rows("airspeed_sensors") if row.mass_covers == "unstated"]
     assert unstated == ["CUAV SKYE 2 NANO DroneCAN airspeed sensor"]
+
+
+def test_choose_power_module_reports_the_hv_bus_gap() -> None:
+    from src.tools.electrical.avionics_set import HV_BUS_NOTE
+    modules = catalog_rows("power_modules")
+    choice = choose_power_module(modules, 210.0, 10.0)
+    assert choice.gap == "hv_bus" and choice.notes == (HV_BUS_NOTE.format(voltage=210.0),)
+    assert select_power_module(modules, 210.0, 10.0) == (choice.module, choice.notes)
+    assert choose_power_module(modules, 12.0, 5.0).gap is None
+
+
+def test_legacy_avionics_set_derives_its_gap_from_its_notes() -> None:
+    from src.tools.electrical.avionics_set import HV_BUS_NOTE
+    dumped = json.loads(size_aircraft(G1_ELECTRIC_FW).avionics_set.model_dump_json())
+    assert "power_module_gap" in dumped and dumped["power_module_gap"] is None
+    del dumped["power_module_gap"]
+    assert AvionicsSet.model_validate(dumped).power_module_gap is None
+    dumped["notes"] = [HV_BUS_NOTE.format(voltage=210.0)]
+    assert AvionicsSet.model_validate(dumped).power_module_gap == "hv_bus"

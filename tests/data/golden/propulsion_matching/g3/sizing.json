@@ -66,6 +66,7 @@
    "volt_mult": null,
    "width_m": 0.0575
   },
+  "power_module_gap": "hv_bus",
   "receiver": {
    "height_m": 0.011,
    "id": null,

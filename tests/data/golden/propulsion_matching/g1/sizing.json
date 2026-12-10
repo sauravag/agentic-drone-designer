@@ -64,6 +64,7 @@
    "volt_mult": 18.182,
    "width_m": 0.035
   },
+  "power_module_gap": null,
   "receiver": {
    "height_m": 0.011,
    "id": null,
