@@ -6,8 +6,11 @@ import math
 import pytest
 
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings, TubeStock
+from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME
-from src.tools.fabrication.tubes import lightest_first, smallest_passing
+from src.tools.fabrication.tubes import (
+    KitUnavailable, lightest_buildable, lightest_first, pick_socket, smallest_passing,
+)
 from src.tools.structures.spar_tube import (
     TailPanelInputs, epp_tail_spar, spar_station_thickness_ratio, tail_spar_mass_kg,
 )
@@ -61,3 +64,92 @@ def test_a_heavier_passing_rod_never_makes_the_built_up_tail_spar_heavier(moment
     before = smallest_passing(((moment_nm, 0.0),), TAIL_DEPTH_M, S)
     after = smallest_passing(((moment_nm, 0.0),), TAIL_DEPTH_M, heavier)
     assert after.area_m2 <= before.area_m2
+
+
+# ------------------------------------------------------------------- K-36: the lightest buildable root ---
+# Each reference's built-up wing root and socket (OD, ID in m) at the default test station, recorded on the commit
+# before K-36's selector (stiffened_spar_plan as build_kit plans it): the OD-first pick is already the lightest
+# buildable root for these, so the selector must not move them.
+REFERENCE_ROOTS: dict[str, tuple[tuple[float, float], tuple[float, float]]] = {
+    "g1": ((0.014, 0.012), (0.016, 0.014)),
+    "g1_vtail": ((0.014, 0.012), (0.016, 0.014)),
+    "g1_hand": ((0.020, 0.016), (0.022, 0.020)),
+}
+NARROW_ROOT = TubeStock(od_m=0.010, id_m=0.008)
+WIDE_ROOT = TubeStock(od_m=0.012, id_m=0.010)
+NO_ROOT = KitUnavailable("no stock tube fits the wing at y = 0.050 m")
+SOCKET_MOMENT_NM = 1.0
+THICK_SLEEVE = TubeStock(od_m=0.012, id_m=0.010)  # 34.6 mm^2, listed first in OD order
+THIN_SLEEVE = TubeStock(od_m=0.0121, id_m=0.0102)  # 33.3 mm^2: sleeves the 10 mm root within the 0.2 mm clearance
+
+
+def test_lightest_buildable_skips_a_root_the_chain_refuses():
+    def build(root: TubeStock) -> TubeStock:
+        if root == NARROW_ROOT:
+            raise KitUnavailable("the narrow root's socket cannot be made")
+        return root
+    assert lightest_buildable((NARROW_ROOT, WIDE_ROOT), build, lambda r: r.area_m2, none_fits=NO_ROOT) == WIDE_ROOT
+
+
+def test_lightest_buildable_picks_the_lighter_of_two_buildable_roots():
+    masses = {NARROW_ROOT: 0.3, WIDE_ROOT: 0.2}
+    chosen = lightest_buildable((NARROW_ROOT, WIDE_ROOT), lambda r: r, masses.__getitem__, none_fits=NO_ROOT)
+    assert chosen == WIDE_ROOT  # though it is wider
+
+
+def test_lightest_buildable_breaks_a_mass_tie_by_the_smaller_diameter():
+    chosen = lightest_buildable((WIDE_ROOT, NARROW_ROOT), lambda r: r, lambda _: 0.25, none_fits=NO_ROOT)
+    assert chosen == NARROW_ROOT
+
+
+def test_lightest_buildable_reraises_the_od_first_refusal():
+    def build(root: TubeStock) -> TubeStock:
+        raise KitUnavailable(f"refused {root.od_m * 1e3:.0f} mm")
+    with pytest.raises(KitUnavailable, match="^refused 10 mm$"):
+        lightest_buildable((NARROW_ROOT, WIDE_ROOT), build, lambda r: r.area_m2, none_fits=NO_ROOT)
+
+
+def test_lightest_buildable_with_no_root_raises_the_callers_refusal():
+    with pytest.raises(KitUnavailable, match="no stock tube fits the wing at y = 0.050 m"):
+        lightest_buildable((), lambda r: r, lambda r: r.area_m2, none_fits=NO_ROOT)
+
+
+def test_pick_socket_takes_the_lightest_sleeving_tube():
+    stock = S.model_copy(update={"tubes": (NARROW_ROOT, THICK_SLEEVE, THIN_SLEEVE)})
+    assert pick_socket(NARROW_ROOT, SOCKET_MOMENT_NM, stock) == THIN_SLEEVE
+
+
+@pytest.mark.parametrize("case", list(REFERENCE_ROOTS))
+def test_the_references_keep_their_wing_root(case: str, kit_designs: dict):
+    from src.tools.fabrication.build_kit import stiffened_spar_plan  # CAD stack: imported lazily (M5)
+    from tests.cad_helpers import _fitted_layout
+
+    sizing, bom = kit_designs[case]
+    layout = _fitted_layout(sizing, bom)
+    spar = stiffened_spar_plan(sizing, layout, load_airfoil(layout.airfoil), S)
+    root = spar.segments[0].tube
+    assert ((root.od_m, root.id_m), (spar.socket.od_m, spar.socket.id_m)) == REFERENCE_ROOTS[case]
+
+
+# A custom stock where OD order is not mass order: a 13 x 10.8 mm root (with its 10.7 x 8 step and 15 x 13 socket)
+# is narrower than the 14 x 12 mm but no lighter, and less stiff in torsion. At this cruise speed g1's reversal
+# requirement (1.15 V_NE, 29.8 m/s) falls between their bare spars' reversal speeds (29.5 and 30.1 m/s, probed on
+# this branch), so the narrower root needs a D-box and the wider one does not.
+NARROW_HEAVY_STOCK = S.model_copy(update={"tubes": tuple(sorted(
+    (*S.tubes, TubeStock(od_m=0.013, id_m=0.0108), TubeStock(od_m=0.0107, id_m=0.008),
+     TubeStock(od_m=0.015, id_m=0.013)), key=lambda t: (t.od_m, t.id_m)))})
+MARGINAL_CRUISE_MS = 18.5
+
+
+def test_custom_stock_where_od_order_is_not_mass_order_builds_the_lighter_root(kit_designs: dict):
+    from src.tools.fabrication.build_kit import kit_spar_plan, stiffened_spar_plan  # CAD stack (M5)
+    from tests.cad_helpers import _fitted_layout
+
+    sizing, bom = kit_designs["g1"]
+    sizing = sizing.model_copy(update={"v_cruise_ms": MARGINAL_CRUISE_MS})
+    layout = _fitted_layout(sizing, bom)
+    airfoil = load_airfoil(layout.airfoil)
+    od_first = kit_spar_plan(sizing, layout, airfoil, NARROW_HEAVY_STOCK).segments[0].tube
+    spar = stiffened_spar_plan(sizing, layout, airfoil, NARROW_HEAVY_STOCK)
+    assert (od_first.od_m, od_first.id_m) == (0.013, 0.0108)
+    assert (spar.segments[0].tube.od_m, spar.segments[0].tube.id_m, spar.dbox) == (0.014, 0.012, False)

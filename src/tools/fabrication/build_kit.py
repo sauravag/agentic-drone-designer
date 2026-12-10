@@ -104,12 +104,17 @@ from src.tools.fabrication.tubes import (
     hover_pitch_torque_nm,
     joint_y_m,
     flight_dynamic_pressure_pa,
+    lightest_buildable,
+    load_cases,
     plan_spar,
+    root_candidates,
     size_overwrap,
     plate_loads,
     root_torque_nm,
     tail_boom_check,
+    unavailable_at,
 )
+from src.tools.fabrication.kit_mass import areal_density_kg_m2
 from src.tools.fabrication.pin_station import longest_pin_arm_m, overload_refusal, place_pin
 from src.tools.fabrication.wing_parts import (
     has_root_block,
@@ -141,6 +146,7 @@ from src.tools.fabrication.wing_stiffness import (
     wing_stiffness,
 )
 from src.tools.sizing.layouts import layout_spec
+from src.tools.structures.spar_tube import wing_spar_mass_kg
 
 MAX_DOD_GROUP: Final[int] = 2
 KIT_GROUPS_REFUSAL: Final[str] = "laser-cut construction covers Group 1–2 designs only"
@@ -487,49 +493,108 @@ def kit_spar_torsion(sizing: SizingOutput, layout: AircraftLayout, settings: Fab
     return SparTorsion(flight, hover_torque_nm=hover_pitch_torque_nm(thrust, arm), hover_thrust_n=thrust)
 
 
-def kit_spar_plan(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
-          settings: FabricationSettings, *, strict_pin: bool = True) -> SparPlan:
-    """Spar plan with the joint where the spar meets the skin at wing height (as the spar tests build it), sized
-    against bending and torsion, with its anti-rotation pin sized for the root torque at the pin's chordwise arm
-    to the wing bolt (R31, K-41), at the first chord station the root doubler takes (K-40, `place_pin`). With
-    `strict_pin` False (the pod search's wing-box floor) a pin no station takes sits at its best station instead of
-    refusing: the kit build still refuses it, but every pod no longer looks infeasible for it."""
+@dataclass(frozen=True)
+class _SparInputs:
+    """What `kit_spar_plan` sizes the spar from: the skin joint, the outermost lift boom's station (None without
+    booms), the spar depth along the span and the torque sources."""
+
+    joint_m: float
+    boom_y_m: Optional[float]
+    depth_at: Callable[[float], float]
+    torsion: SparTorsion
+
+
+def _spar_inputs(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
+                 settings: FabricationSettings) -> _SparInputs:
     radius = fuselage_radius_at(layout, socket_axis_m(layout, 0.0)[0])
     joint = joint_y_m(radius, WING_Z_FRACTION * layout.fuselage_diameter_m)
     boom_y = max((abs(b.y_m) for b in layout.vtol_booms), default=None)
     depth = spar_depth_at(layout.wing, airfoil, settings, root_doubler_m=joint)
-    torsion = kit_spar_torsion(sizing, layout, settings)
+    return _SparInputs(joint, boom_y, depth, kit_spar_torsion(sizing, layout, settings))
+
+
+def kit_spar_plan(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
+          settings: FabricationSettings, *, strict_pin: bool = True, root: Optional[TubeStock] = None) -> SparPlan:
+    """Spar plan with the joint where the spar meets the skin at wing height (as the spar tests build it), sized
+    against bending and torsion, with its anti-rotation pin sized for the root torque at the pin's chordwise arm
+    to the wing bolt (R31, K-41), at the first chord station the root doubler takes (K-40, `place_pin`). With
+    `strict_pin` False (the pod search's wing-box floor) a pin no station takes sits at its best station instead of
+    refusing: the kit build still refuses it, but every pod no longer looks infeasible for it. A forced `root`
+    (K-36, `wing_spar_choice`) is passed to `plan_spar`; None: its first passing root."""
+    inputs = _spar_inputs(sizing, layout, airfoil, settings)
+    joint, boom_y, depth, torsion = inputs.joint_m, inputs.boom_y_m, inputs.depth_at, inputs.torsion
     arm = longest_pin_arm_m(layout, joint)  # the lightest pin load: plan_spar refuses only what no station bears
     try:
         plan = plan_spar(sizing.mtow_kg, layout.wing.semi_span_m, joint, depth, boom_y, settings, torsion=torsion,
-                         pin_arm_m=arm)
+                         pin_arm_m=arm, root=root)
     except PinOverload as exc:  # even the longest arm's load: no station bears it (K-41)
         if strict_pin:
             raise overload_refusal(exc) from exc
         # the pod search's lenient ask: plan the spar with the pin unloaded; `place_pin` stands in its geometry
         plan = plan_spar(sizing.mtow_kg, layout.wing.semi_span_m, joint, depth, boom_y, settings, torsion=torsion,
-                         pin_arm_m=math.inf)
+                         pin_arm_m=math.inf, root=root)
     torque = root_torque_nm(sizing.mtow_kg, layout.wing.semi_span_m, joint, boom_y, torsion, settings)  # m1
     return place_pin(plan, torque, layout, airfoil, settings, strict_pin)
 
 
-def stiffened_spar_plan(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
-                        settings: FabricationSettings, *, strict_pin: bool = True) -> SparPlan:
-    """`kit_spar_plan` plus the wing stiffness checks (R43-R45): the spar as `build_kit` plans it. Refused when the
-    design has no cruise speed. `kit_spar_plan` stays strength-only: the pod search relies on it. `strict_pin` as
-    `kit_spar_plan` (False: a pin no station takes sits at its best station; the kit build itself stays strict)."""
+def _require_cruise_speed(sizing: SizingOutput) -> float:
     if sizing.v_cruise_ms is None:
         raise KitUnavailable("the design has no cruise speed (it predates the wing stiffness checks); "
                              "re-run it to build a kit")
-    v_cruise_ms = sizing.v_cruise_ms
+    return sizing.v_cruise_ms
+
+
+def _built_up_spar_mass_kg(spar: SparPlan, overwrap: Overwrap, layout: AircraftLayout, airfoil: AirfoilShape,
+                           settings: FabricationSettings) -> float:
+    """What a root choice costs (K-36): the spar members and sockets, the centreline overwrap and the D-box sheet
+    (its ladder sheet over the area `_dbox` books)."""
+    mass = wing_spar_mass_kg(spar, settings) + overwrap.mass_kg
+    if spar.dbox_thickness_m is None:
+        return mass
+    wing = layout.wing
+    area_m2 = dbox_material_m2(spar, airfoil, wing.semi_span_m, wing.chord_at, settings)
+    return mass + areal_density_kg_m2("dbox", settings, spar.dbox_thickness_m) * area_m2
+
+
+def wing_spar_choice(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
+                     settings: FabricationSettings, *, strict_pin: bool = True) -> SparPlan:
+    """K-36: the wing spar the kit builds. For a built-up wing, every root tube that fits the joint and carries its
+    loads (`root_candidates`) runs the whole chain (`kit_spar_plan` with that root: members, socket, insertion, pin;
+    the stiffness checks and D-box ladder, `stiffen_spar`; the centreline overwrap between the wing-box plates), and
+    the lightest result (spar + sockets + overwrap + D-box sheet) wins, ties to the smaller root (`lightest_buildable`;
+    nothing buildable: the OD-first root's refusal). An EPP wing takes the shared EPP selection
+    (`epp_kit.epp_spar_plan`). Refused when the design has no cruise speed. `strict_pin` as `kit_spar_plan`."""
+    v_cruise_ms = _require_cruise_speed(sizing)
     if epp_kit.is_epp(sizing):  # foam wing: the shared spar sizing booked, never the D-box (spec 6.5)
         return epp_kit.epp_spar_plan(sizing, layout, settings)
+    wing, loads = layout.wing, plate_loads(sizing, settings)
+    inputs = _spar_inputs(sizing, layout, airfoil, settings)
 
     def check(spar: SparPlan, dbox_thickness_m: Optional[float]) -> WingStiffness:
-        return wing_stiffness(spar, airfoil, dbox_thickness_m, sizing.mtow_kg, layout.wing.semi_span_m,
-                              layout.wing.chord_at, sizing.aspect_ratio, v_cruise_ms, settings)
+        return wing_stiffness(spar, airfoil, dbox_thickness_m, sizing.mtow_kg, wing.semi_span_m, wing.chord_at,
+                              sizing.aspect_ratio, v_cruise_ms, settings)
 
-    spar = stiffen_spar(kit_spar_plan(sizing, layout, airfoil, settings, strict_pin=strict_pin), check, settings)
+    def build(root: TubeStock) -> tuple[SparPlan, Overwrap]:
+        plan = kit_spar_plan(sizing, layout, airfoil, settings, strict_pin=strict_pin, root=root)
+        spar = stiffen_spar(plan, check, settings)
+        return spar, _overwrap(layout, spar, loads, settings)  # the overwrap's fit is the check
+
+    cases = load_cases(sizing.mtow_kg, wing.semi_span_m, inputs.joint_m, inputs.boom_y_m, inputs.torsion, settings)
+    roots = root_candidates(inputs.depth_at(inputs.joint_m), cases, settings)
+    spar, _ = lightest_buildable(roots, build, lambda b: _built_up_spar_mass_kg(*b, layout, airfoil, settings),
+                                 none_fits=unavailable_at(inputs.joint_m))
+    return spar
+
+
+def stiffened_spar_plan(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
+                        settings: FabricationSettings, *, strict_pin: bool = True) -> SparPlan:
+    """The spar as `build_kit` plans it: `wing_spar_choice` (the lightest root that passes the whole chain, with
+    the wing stiffness checks R43-R45), with the rib stations moved clear of the lift-boom clamps. Refused when the
+    design has no cruise speed. `kit_spar_plan` stays strength-only. `strict_pin` as `kit_spar_plan` (False: a pin
+    no station takes sits at its best station; the kit build itself stays strict)."""
+    spar = wing_spar_choice(sizing, layout, airfoil, settings, strict_pin=strict_pin)
+    if epp_kit.is_epp(sizing):
+        return spar
     keep_out = lift_boom_keep_out(layout, settings, sizing.vtol_thrust_per_motor_n if layout.vtol_booms else None)
     nominal = panel_rib_stations(spar.joint_y_m, layout.wing.semi_span_m)
     return dataclasses.replace(spar, rib_stations_m=clear_rib_stations(nominal, keep_out, layout.wing.semi_span_m))

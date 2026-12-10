@@ -16,7 +16,8 @@ from src.tools.database.seed_data import seed_database
 from src.tools.fabrication import build_kit, epp_kit
 from src.tools.fabrication.build_kit import stiffened_spar_plan
 from src.tools.fabrication.tubes import (FIT_EPS_M, FOAM_CHANNEL_WALL_M, KitUnavailable, SparTorsion,
-                                         aero_torque_nm, foam_channel_depth_m, load_cases, tube_ratio)
+                                         aero_torque_nm, foam_channel_depth_m, load_cases, plate_loads,
+                                         tube_ratio)
 from src.tools.fabrication.wing_stiffness import stiffen_spar, wing_stiffness
 from src.tools.sizing.epp_mass import airfoil_thickness_ratio, epp_surface_mass_kg, wing_spar_inputs
 from src.tools.sizing import mass_model
@@ -242,12 +243,15 @@ def test_kit_epp_largest_tube_failing_is_a_readable_no_kit(epp_sizing: Any, epp_
 
 
 def _built_up_plan(sizing: Any, layout: Any, airfoil: Any) -> Any:
-    """The built-up path as it was: strength plan, then the stiffness checks with the D-box fallback."""
+    """The built-up path on its OD-first root: strength plan, the stiffness checks with the D-box fallback, then
+    (K-36: the chain the root selector runs) the centreline overwrap between the wing-box plates."""
     def check(spar: Any, dbox_thickness_m: Optional[float]) -> Any:
         return wing_stiffness(spar, airfoil, dbox_thickness_m, sizing.mtow_kg, layout.wing.semi_span_m, layout.wing.chord_at,
                               sizing.aspect_ratio, sizing.v_cruise_ms, SETTINGS)
 
-    return stiffen_spar(build_kit.kit_spar_plan(sizing, layout, airfoil, SETTINGS), check, SETTINGS)
+    spar = stiffen_spar(build_kit.kit_spar_plan(sizing, layout, airfoil, SETTINGS), check, SETTINGS)
+    build_kit._overwrap(layout, spar, plate_loads(sizing, SETTINGS), SETTINGS)  # the overwrap's fit is the check
+    return spar
 
 
 @pytest.mark.parametrize("example", [G1_HAND_LAUNCH, G1_ELECTRIC_FW], ids=["g1_hand", "g1_electric"])
