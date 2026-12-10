@@ -19,6 +19,7 @@ from src.tools.sizing.epp_mass import (
     EppFoam, epp_block_mass_kg, epp_surface_mass_kg, epp_tail_spar_mass_kg, epp_wing_spar_mass_kg, sizing_pad_end_m,
     wing_spar_inputs,
 )
+from src.tools.sizing.genset_mass import genset_mass_kg
 from src.tools.sizing.layouts import (
     DEFAULT_WING_STATION,
     HTAIL_ASPECT_RATIO,
@@ -73,7 +74,6 @@ MATCH_MARGIN: Final[float] = 1.15
 CRUISE_PROPULSION_W_PER_KG: Final[float] = 3_000.0  # motor + ESC + prop
 VTOL_THRUST_N_PER_KG: Final[float] = 280.0  # lift motor
 VTOL_INSTALL_FACTOR: Final[float] = 1.3  # + props, ESCs, mounts
-GENSET_W_PER_KG: Final[float] = 700.0
 FUEL_SYSTEM_FRACTION: Final[float] = 0.15  # tank + lines + pump, of fuel mass
 # Boom tube wall mass per area: 1 mm carbon at 1600 kg/m^3 (= aero_cad.structure.COMPOSITE_DENSITY_KG_M3).
 CF_TUBE_WALL_KG_M2: Final[float] = 1.6
@@ -344,7 +344,7 @@ def _propulsion_mass(loads: PropulsionLoads) -> dict[str, float]:
     return {
         "cruise_propulsion": cruise,
         "vtol_system": vtol,
-        "generator": MATCH_MARGIN * loads.generator_power_w / GENSET_W_PER_KG,
+        "generator": genset_mass_kg(MATCH_MARGIN * loads.generator_power_w),
         "fuel_system": FUEL_SYSTEM_FRACTION * loads.fuel_mass_kg,
     }
 

@@ -13,7 +13,8 @@ from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import PhaseResult
 from src.tools.sizing.aero_model import AirfoilPolar, air_properties
 from src.tools.sizing.layouts import LayoutSpec
-from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION, GENSET_W_PER_KG, MATCH_MARGIN, Geometry
+from src.tools.sizing.genset_mass import GENSET_MARGINAL_KG_PER_W
+from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION, MATCH_MARGIN, Geometry
 from src.tools.sizing.topology import Airframe
 from src.units import G0, KWH_TO_J, WH_TO_J
 
@@ -187,7 +188,7 @@ def hotel_energy_kg_per_w(req: OperationalRequirements, airframe: Airframe, prop
     if propulsion != "series_hybrid":
         return duration / ((1.0 - reserve) * assumptions.specific_energy_wh_kg(chemistry) * WH_TO_J)
     fuel_kg_per_w: float = duration * assumptions.bsfc_kg_per_kwh / KWH_TO_J
-    genset_kg_per_w: float = MATCH_MARGIN * GENERATOR_MARGIN / GENSET_W_PER_KG
+    genset_kg_per_w: float = MATCH_MARGIN * GENERATOR_MARGIN * GENSET_MARGINAL_KG_PER_W
     return fuel_kg_per_w * (1.0 + reserve) * (1.0 + FUEL_SYSTEM_FRACTION) + genset_kg_per_w
 
 

@@ -21,7 +21,10 @@ from tests.reference_designs import G1_ELECTRIC_FW
 # that passes the whole kit chain, so a root refused at the pin/bolt station gives way to the next (same notes file).
 # Tasks 7-8 fix round 1 (ruling L-8): g1 sizing/layout moved again (+6 g): the pod search now sizes the wing box for
 # the root the kit builds (strict first, ruling L-6), so the pod widens back to 163.8 mm (same notes file).
-FIXED_WING_GOLDEN_DIGEST: Final[str] = "88ffbccedf6827b9db4cbc30ee2d96d61a0fa2ce4f6ac25073014bd08fde5c3c"
+# feat/later-queue Task 11: g3 sizing/layout moved: the genset is booked from the catalogue's genset rows (interpolant),
+# not the unsourced 700 W/kg, so MTOW goes from 298.145 to 289.251 kg and the buffer pack from 50S 1.3Ah to 49S 2.2Ah
+# (same notes file).
+FIXED_WING_GOLDEN_DIGEST: Final[str] = "464b3702008c4d8e597ad949f0f8a7a619ec633737aaff0cbc27226a724e6a59"
 PRE_FPV_TABLES: Final[frozenset[str]] = frozenset({
     "cruise_motors", "vtol_motors", "ice_generators", "cells", "propellers", "escs", "payloads",
     "gps_units", "airspeed_sensors", "power_modules", "rc_receivers", "telemetry_links"})
