@@ -11,7 +11,7 @@ from src import pipeline
 from src.agent import report
 from src.schemas.cost import CostEstimate, CostLine
 from src.schemas.fabrication import DEFAULT_FABRICATION
-from src.tools.cost.estimate import estimate_cost
+from src.tools.cost.estimate import PACK_BOARD_LABEL, estimate_cost
 from src.tools.cost.kit_pricing import kit_lines
 from src.tools.cost.price_list import default_price_list
 from tests.reference_designs import CASES
@@ -107,6 +107,19 @@ def test_g1_worked_example_matches_the_estimate(designs, prices):
     assert _money(ground.group(1)) == pytest.approx(est.totals.ground_kit_low_usd, abs=CENT_USD)
     assert _money(ground.group(2)) == pytest.approx(est.totals.ground_kit_high_usd, abs=CENT_USD)
     assert int(NOT_PRICED_PATTERN.search(text).group(1)) == est.totals.lines_not_priced
+
+
+def test_g1_2s_motor_bms_and_xt90_lines_are_priced(designs, prices):
+    est = _estimate(designs, "g1", prices)
+    for pick in (lambda ln: ln.bom_field == "cruise_motor", lambda ln: ln.label == PACK_BOARD_LABEL,
+                 lambda ln: ln.item == "connector:XT90"):
+        line = next(ln for ln in est.lines if pick(ln))
+        assert line.is_priced and line.cost_sources
+
+
+def test_g1_2s_cruise_esc_stays_no_estimate(designs, prices):
+    line = next(ln for ln in _estimate(designs, "g1", prices).lines if ln.bom_field == "cruise_esc")
+    assert not line.is_priced and "no estimate" in line.cost_flags
 
 
 # --------------------------------------------------------------------------------------- the kit's airframe ---
