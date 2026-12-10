@@ -92,6 +92,9 @@ CAD_POD_RERUN_TOL_M: Final[float] = POD_DIAMETER_TOLERANCE_M
 # Controller's call (plan Task 15): sizing -> BOM -> CAD re-runs at most once per CAD stage. Basis: one correction pass
 # on the balanced station's kit (each re-run is another OpenVSP balance search), recorded at the re-baseline.
 MAX_CAD_RERUNS: Final[int] = 1
+# Later-queue A (ruling L-13): an EPP (foam) kit design's first pass sizes twice, plain and then on the kit-structure
+# model (`_on_kit_model`); the closure budget counts this extra sizing for EPP designs (Tasks 12-13 review I1).
+KIT_MODEL_RESIZES: Final[int] = 1
 GEAR_KEY: Final[str] = "landing_gear"
 CAD_UNCOMPARED_KEYS: Final[tuple[str, ...]] = (GEAR_KEY,)  # K7: sizing's own gear model, in the host and on re-run
 # K-60: the flag a CAD carries when the re-run would have lost the kit the first CAD built (the reason follows it)
@@ -264,12 +267,15 @@ def margin_note(mtow_kg: float) -> str:
             "the Group 2 line not enabled)")
 
 
-def budget_note() -> str:
-    """The whole sizing budget (spec 5.1, final review M4): each closure pass and the CAD re-size are one sizing, whose
-    own budget the pack loop states (SIZING_BUDGET)."""
-    sizings = MAX_BUILT_PASSES + MAX_CAD_RERUNS
-    return (f"closure budget ({MAX_BUILT_PASSES} closure passes + {MAX_CAD_RERUNS} CAD re-size) x {SIZING_BUDGET} "
-            f"sizings each = {sizings * SIZING_BUDGET} sizings")
+def budget_note(kit_model: bool = False) -> str:
+    """The whole sizing budget (spec 5.1, final review M4): each closure pass, the kit-model re-size of an EPP design's
+    first pass (`kit_model`, Tasks 12-13 review I1) and the CAD re-size are one sizing, whose own budget the pack loop
+    states (SIZING_BUDGET)."""
+    resizes = KIT_MODEL_RESIZES if kit_model else 0
+    sizings = MAX_BUILT_PASSES + resizes + MAX_CAD_RERUNS
+    kit_term = f" + {resizes} kit-model re-size" if resizes else ""
+    return (f"closure budget ({MAX_BUILT_PASSES} closure passes{kit_term} + {MAX_CAD_RERUNS} CAD re-size) x "
+            f"{SIZING_BUDGET} sizings each = {sizings * SIZING_BUDGET} sizings")
 
 
 def kit_model_note(pod_m: float) -> str:
@@ -286,11 +292,12 @@ def _with_kit_model_note(closed: ClosedDesign, first: ClosureState) -> ClosedDes
 
 
 def _structure_note(state: ClosureState, built: Optional[BuiltMass], passes: int) -> str:
+    budget = budget_note(kit_model=_on_foam(state.sizing))
     if built is None or state.pod_cap_m is None:
-        return f"structure: {MODEL_ESTIMATE} (no kit: {state.refusal}); {passes} closure pass(es); {budget_note()}"
+        return f"structure: {MODEL_ESTIMATE} (no kit: {state.refusal}); {passes} closure pass(es); {budget}"
     return (f"structure: kit built at the default wing station; pod {built.pod_anchor_m * MM_PER_M:.1f} mm sized/COTS "
             f"-> {built.pod_diameter_m * MM_PER_M:.1f} mm built (cap {MAX_POD_GROWTH:g}x max(COTS-fit, anchor) = "
-            f"{state.pod_cap_m * MM_PER_M:.1f} mm); {passes} closure pass(es); {budget_note()}")
+            f"{state.pod_cap_m * MM_PER_M:.1f} mm); {passes} closure pass(es); {budget}")
 
 
 def _result(state: ClosureState, built: Optional[BuiltMass], passes: int, extra: tuple[str, ...] = (),
