@@ -467,3 +467,13 @@ def test_a_pack_over_the_part_limit_on_every_bus_names_the_limit() -> None:
     endless = tuple(replace(p, duration_s=p.duration_s * 2_000.0) for p in G1_POINTS)
     with pytest.raises(PropulsionMatchError, match="battery pack over the 200 kg part limit"):
         match_propulsion(_context(points=endless))
+
+
+def test_g1_class_hybrid_fallback_matches_a_powertrain() -> None:
+    """later-queue Task 10: the Task 9 reproduction (g1 at 4 h on auto propulsion) closes as series hybrid once the
+    sourced 6S QX-MOTOR QAA2814 rows are in the catalogue."""
+    from src.tools.sizing.mission_solver import size_aircraft
+    from tests.reference_designs import G1_ELECTRIC_FW
+
+    sizing = size_aircraft(G1_ELECTRIC_FW.model_copy(update={"endurance_hours": 4.0, "propulsion_type": "auto"}))
+    assert sizing.propulsion_type == "series_hybrid"

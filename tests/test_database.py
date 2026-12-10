@@ -319,3 +319,25 @@ def test_generator_outside_bus_window_not_matched(db_path: Path) -> None:
 def test_generator_window_must_be_valid(db_path: Path, window: tuple[float, float]) -> None:
     with pytest.raises(ValueError):
         match_ice_generator(db_path, 1_000.0, bus_window_v=window)
+
+
+# later-queue Task 10 (ruling L-9): the sourced 6S QX-MOTOR QAA2814 rows, values from the vendor page read 2026-12-10
+# (docs/research/2026-12-10-hybrid-small-parts.md): 92 g, 3-6S (25.2 V charged), 35 x 36 mm, continuous power and max
+# current = the vendor's highest 6S test point (266 W / 12 A on the 430KV, 433 W / 19.5 A on the 600KV).
+SOURCED_SMALL_HYBRID_MOTORS: dict[str, tuple[float, float, float, float]] = {
+    "QX-MOTOR QAA2814-430KV": (430.0, 266.0, 12.0, 25.2),
+    "QX-MOTOR QAA2814-600KV": (600.0, 433.0, 19.5, 25.2),
+}
+
+
+def test_sourced_small_hybrid_rows_are_in_the_catalogue(tmp_path: Path) -> None:
+    db = seed_database(tmp_path / "c.db")
+    motors = {m.name: m for m in load_catalog(db, "cruise_motors")}
+    for name, (kv, cont_w, imax, volts) in SOURCED_SMALL_HYBRID_MOTORS.items():
+        motor = motors[name]
+        assert (motor.kv, motor.continuous_power_w, motor.max_current_a) == (kv, cont_w, imax)
+        assert motor.voltage_v == pytest.approx(volts)
+        assert (motor.mass_kg, motor.diameter_m, motor.length_m) == (0.092, 0.035, 0.036)
+        assert motor.max_power_w == cont_w  # no separate max figure at 6S: the test point bounds both
+    assert not any("QAA2814-700KV" in name for name in motors)  # no 6S data (L-9)
+    assert sum("QAA2814" in name for name in motors) == len(SOURCED_SMALL_HYBRID_MOTORS)  # no winding variants

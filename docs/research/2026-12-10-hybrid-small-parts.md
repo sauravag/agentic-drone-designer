@@ -73,3 +73,24 @@ Caveats Task 10 must weigh:
 - Gensets: none found: the genset side of the gap stays.
 - Motors: rows for Task 10: 3 (QX-MOTOR QAA2814 at 430, 600, 700 KV), conditional on accepting the "/10S" caveat above.
 - The gap can close through the motor route only (6S-rated motor), not the genset route. The secondary 700 W/kg genset specific-power issue is untouched by this research.
+
+## Task 10 outcome (controller ruling L-9)
+
+Catalogued (catalogue 20, `seed_data.SOURCED_CRUISE_MOTORS`): QX-MOTOR QAA2814-430KV and QX-MOTOR QAA2814-600KV only.
+The 700KV is left out (its test rows are 4S only: no 6S data).
+
+| Row | kv | mass_kg | voltage_v (6S charged) | continuous = max power | max current | dimensions |
+|---|---|---|---|---|---|---|
+| QX-MOTOR QAA2814-430KV | 430 | 0.092 | 25.2 | 266 W | 12.0 A | 0.035 x 0.036 m |
+| QX-MOTOR QAA2814-600KV | 600 | 0.092 | 25.2 | 433 W | 19.5 A | 0.035 x 0.036 m |
+
+Basis of the power and current: vendor 6S test point; no continuous rating published. Each is the page's highest
+22.2 V test row (430KV on APC12*38, 600KV on APC11*47), a demonstrated operating point. The "/10S" 700 W / 50 A figure
+is not used as a continuous rating. The page gives no separate 6S max power, so max_power_w is the same test point.
+The `cruise_motors` schema has no notes column, so this basis is recorded here and in the seed comment. The
+equivalent-circuit constants (rm, i0) are not on the page; they follow the catalogue's existing estimate rule
+(`catalog_variants.motor_constants`: 7 % copper loss and 3 % iron loss at the test point). No genset rows (none found).
+
+Result: `size_aircraft(G1_ELECTRIC_FW` at 4 h, propulsion "auto") now closes as series hybrid on the QAA2814-430KV
+(6S LiPo 1.3Ah 50C buffer, 10x10 in prop, ESC 20A 6S), MTOW 2.936 kg, genset booked at 700 W/kg (0.132 kg for
+80.3 W). Task 11 replaces that genset booking.

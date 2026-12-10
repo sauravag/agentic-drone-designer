@@ -24,8 +24,8 @@ from src.schemas.payload_catalog import PAYLOADS
 from src.tools.cost.price_list import catalogue_price_list
 from src.tools.database import fpv_seed
 from src.tools.database.catalog_prices import fill_reference_prices
-from src.tools.database.catalog_variants import (cruise_motor_rows, esc_rows, generator_rows, propeller_rows,
-                                                 vtol_motor_rows)
+from src.tools.database.catalog_variants import (cruise_motor_rows, esc_rows, generator_rows, motor_constants,
+                                                 propeller_rows, rated_max_voltage, vtol_motor_rows)
 from src.tools.database.sqlite_tables import rebuild_table
 
 DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "cots_catalog.db"
@@ -55,7 +55,9 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 # feat/kit-fix seeded its own 12 (SIYI UniPod NV10 mass 0.628 -> 0.498 kg, vendor page 2026-12-02) and 13
 #     (power_modules.min_voltage_v, ruling K-21); both changes are in this catalog.
 # 19: kit-fix merged onto the FPV catalog (ruling FR-35): above every number either branch seeded.
-CATALOG_VERSION: Final[int] = 19
+# 20: sourced 6S small motors / 4S-5S small gensets, later-queue C (Task 10, ruling L-9: the QX-MOTOR QAA2814 430KV
+#     and 600KV rows; no genset at or below 1 kW with a 4S-5S output was found, so no genset rows).
+CATALOG_VERSION: Final[int] = 20
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,
@@ -101,6 +103,21 @@ CRUISE_MOTORS: Final[list[tuple]] = [
     ("Axial-flux AX-40",      8.500, 40000, 30000,   60, 300.0, 0.210, 0.080),
     ("Axial-flux AX-60",     12.000, 60000, 45000,   45, 400.0, 0.240, 0.090),
     ("Axial-flux AX-90",     17.000, 90000, 70000,   35, 400.0, 0.270, 0.100),
+]
+
+# SOURCED cruise motors (later-queue Task 10, ruling L-9), not generic classes: ratings come from the vendor page,
+# never from the propulsor model, and no winding variants are generated. QX-MOTOR QAA2814, read 2026-12-10:
+# https://www.qx-motor.com/products/qx-motor-qaa2814-2814-3536-600kv-700kv-900kv-1000kv-1100kv-1250kv-brushless-motor-cw-ccw-for-rc-3d-fixed-wing-aircraft-airplane
+# (docs/research/2026-12-10-hybrid-small-parts.md). "weight(g) 92"; "No.f cells 3-6s" -> 6 x 4.2 = 25.2 V charged;
+# "Motor Dimension(Diaxl) 35*36"; stator 28 x 14 mm, 12N14P. Basis of continuous_power_w and max_current_a: vendor 6S
+# test point; no continuous rating published. They are the page's highest 22.2 V (6S) test row (430KV on APC12*38:
+# 12.0 A / 266 W; 600KV on APC11*47: 19.5 A / 433 W), a demonstrated operating point, NOT the "/10S" 700 W / 50 A
+# figure (unexplained label, likely a 10-second burst). The page gives no separate 6S max power, so max_power_w is the
+# same test point. 700KV left out: its test rows are 4S only (no 6S data).
+# (name, mass_kg, max_power_w, continuous_power_w, kv, test_voltage_v, diameter_m, length_m, max_current_a)
+SOURCED_CRUISE_MOTORS: Final[list[tuple]] = [
+    ("QX-MOTOR QAA2814-430KV", 0.092, 266, 266, 430, 22.2, 0.035, 0.036, 12.0),
+    ("QX-MOTOR QAA2814-600KV", 0.092, 433, 433, 600, 22.2, 0.035, 0.036, 19.5),
 ]
 
 # (name, mass_kg, max_thrust_n, max_power_w, voltage_v, diameter_m, length_m)
@@ -191,6 +208,17 @@ def _rated_vtol_motors(raw: list[tuple]) -> list[tuple]:
         new_kv, imax, rated = DERIVED_MOTOR_RATINGS[frame_key(name)]
         out.append((f"{frame_key(name)}-{new_kv:g}KV", mass, rated, max_w, volts, dia, length, imax))
     return out
+
+
+def _sourced_cruise_motors(raw: list[tuple]) -> list[CruiseMotor]:
+    """Sourced rows as listed (one winding each). rm/i0 follow the catalogue's estimate rule
+    (`catalog_variants.motor_constants`) applied to the sourced test point; the page states neither."""
+    return [
+        CruiseMotor(name=name, mass_kg=mass, max_power_w=max_w, continuous_power_w=cont_w, kv=kv,
+                    voltage_v=rated_max_voltage(test_v), diameter_m=dia, length_m=length,
+                    **motor_constants(cont_w, max_w, test_v, imax))
+        for name, mass, max_w, cont_w, kv, test_v, dia, length, imax in raw
+    ]
 
 
 # (name, mass_kg, continuous_power_w, bsfc_kg_kwh, fuel_type, length_m, width_m, height_m); the regulated
@@ -295,7 +323,9 @@ def _tuple_rows(model: type[BaseModel], raw: list[tuple], fields: list[str] | No
 
 def build_catalog() -> dict[str, list[BaseModel]]:
     """Return every catalog row, validated through its Pydantic schema; price text comes from `data/prices`."""
-    cruise_motors: list[CruiseMotor] = cruise_motor_rows(_rated_cruise_motors(CRUISE_MOTORS))
+    # sourced rows after every generic row (ordering contract: base rows first, ties keep the base part)
+    cruise_motors: list[CruiseMotor] = [*cruise_motor_rows(_rated_cruise_motors(CRUISE_MOTORS)),
+                                        *_sourced_cruise_motors(SOURCED_CRUISE_MOTORS)]
     vtol_motors: list[VtolMotor] = vtol_motor_rows(_rated_vtol_motors(VTOL_MOTORS))
     catalog: dict[str, list[BaseModel]] = {
         "cruise_motors": cruise_motors,

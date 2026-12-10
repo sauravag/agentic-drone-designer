@@ -29,7 +29,7 @@ from src.tools.database.seed_data import (CATALOG_TABLES, CATALOG_VERSION, catal
 from tests import fpv_fixtures as fx
 
 # The version before the fpv_* tables existed (ruling PF-5): 13, kit-fix's last number. The kit-fix merge set
-# CATALOG_VERSION to 19, above every number either branch seeded (ruling FR-35).
+# CATALOG_VERSION to 19, above every number either branch seeded (ruling FR-35); later-queue Task 10 bumped it to 20.
 PRE_FPV_CATALOG_VERSION: Final[int] = 13
 FIXTURE_PRICE_USD: Final[float] = 10.0  # FIXTURE: a test input, not a researched price
 # sha256 of the fixed-wing tables' CREATE statements (sqlite_master, CATALOG_TABLES order) before the shared table
