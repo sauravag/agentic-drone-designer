@@ -8,6 +8,7 @@ fabrication tests; plain helpers live in `tests/cad_helpers.py`. The LLM-env sna
 """
 
 import os
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -35,6 +36,15 @@ LIVE_LLM_ENV: Final[dict[str, str]] = {k: os.environ[k] for k in LLM_ENV_VARS if
 def _no_llm_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in LLM_ENV_VARS:
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_spar_choice_cache() -> None:
+    """Re-review N2: no test sees a wing spar choice an earlier test memoised (a monkeypatched chain would otherwise be
+    skipped). Only when the CAD stack is already loaded: sizing-only tests must not import it (M5)."""
+    choice = sys.modules.get("src.tools.fabrication.spar_choice")
+    if choice is not None:
+        choice.clear_spar_choice_cache()
 
 
 # ---------------------------------------------------------------------------- shared design fixtures ---

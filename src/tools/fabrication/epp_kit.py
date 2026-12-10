@@ -70,8 +70,8 @@ def layout_joint_y_m(layout: AircraftLayout) -> float:
 def epp_spar_plan(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> SparPlan:
     """The EPP wing spar plan at the layout's joint: the shared selection's members and socket with the tube-alone
     stiffness report (no D-box), chosen among the roots that also pass the R14 insertion there (K-36), the R31 pin at
-    the first chord station the root rib takes (K-40), and the plywood root rib as the only rib station. Refused readably (`KitUnavailable`, naming the check)
-    when no stock spar passes."""
+    the first chord station the root rib takes (K-40), and the plywood root rib as the only rib station. Refused
+    readably (`KitUnavailable`, naming the check) when no stock spar passes."""
     wing = dataclasses.replace(kit_wing_spar_inputs(sizing, settings), joint_y_m=layout_joint_y_m(layout))
     try:
         spar = epp_wing_spar(wing, settings, insertion=True)

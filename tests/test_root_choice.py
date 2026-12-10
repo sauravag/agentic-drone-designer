@@ -3,6 +3,7 @@ same root, the chain the choice runs includes the root doubler and the wing-box 
 floor, the choice is memoised, and the lift booms' keep-outs are the ones the kit's ribs clear."""
 
 import tempfile
+import traceback
 from pathlib import Path
 from typing import Any
 
@@ -155,3 +156,32 @@ def test_the_kits_ribs_clear_the_chosen_booms_keep_out(g2_kit: tuple) -> None:
     cut: list[TubeStock] = [t.tube for t in tubes if t.role == "lift_boom"]
     chosen = [boom_parts.lift_boom_choice(b, layout, thrust, spar, S) for b in layout.vtol_booms]
     assert cut == chosen  # the clamps are cut for the tubes whose keep-outs the ribs clear
+
+
+# ---------------------------------------------------------------------------- re-review N1, N3 ---
+def _tb_depth(exc: BaseException) -> int:
+    return len(traceback.extract_tb(exc.__traceback__))
+
+
+def test_a_cached_refusal_does_not_grow_its_traceback(kit_designs: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    sizing, layout, airfoil = _marginal_g1(kit_designs)
+
+    def refuse(*_: Any, **__: Any) -> Any:
+        raise KitUnavailable("WM-R: no room (test)")
+    monkeypatch.setattr(spar_choice, "fuselage_parts", refuse)
+    depths = []
+    for _ in range(3):
+        with pytest.raises(KitUnavailable) as caught:
+            wing_spar_choice(sizing, layout, airfoil, NARROW_HEAVY_STOCK)
+        depths.append(_tb_depth(caught.value))
+    assert depths[1] == depths[2]  # each cache hit raises with a fresh traceback, not an ever-longer one
+
+
+def test_a_lenient_ask_caches_its_strict_choice(kit_designs: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    sizing, layout, airfoil = _marginal_g1(kit_designs)
+    lenient = wing_spar_choice(sizing, layout, airfoil, NARROW_HEAVY_STOCK, strict_pin=False)
+
+    def no_rebuild(*_: Any, **__: Any) -> Any:
+        raise AssertionError("the strict choice a lenient ask made must be served from the memo")
+    monkeypatch.setattr(spar_choice, "stiffen_spar", no_rebuild)
+    assert wing_spar_choice(sizing, layout, airfoil, NARROW_HEAVY_STOCK) == lenient

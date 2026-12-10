@@ -190,14 +190,14 @@ def _choose(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
         return epp_kit.epp_spar_plan(sizing, layout, settings)
     if strict_pin:
         return _lightest_root(sizing, layout, airfoil, settings, strict=True)
-    try:  # L-6: the strict choice whenever one exists, so the pod search sees the root the kit builds
-        return _lightest_root(sizing, layout, airfoil, settings, strict=True)
+    try:  # L-6: the strict choice whenever one exists (memoised under its own key, re-review N3), so the pod search
+        return wing_spar_choice(sizing, layout, airfoil, settings, strict_pin=True)  # sees the root the kit builds
     except KitUnavailable:
         return _lightest_root(sizing, layout, airfoil, settings, strict=False)
 
 
 def clear_spar_choice_cache() -> None:
-    """Forget every memoised `wing_spar_choice` (tests that patch the chain call it)."""
+    """Forget every memoised `wing_spar_choice` (tests/conftest.py clears it before each test)."""
     _CHOICE_CACHE.clear()
 
 
@@ -206,18 +206,20 @@ def wing_spar_choice(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airf
     """K-36: the wing spar the kit builds (module docstring): the lightest built-up root that passes the whole chain,
     or the shared EPP selection (`epp_kit.epp_spar_plan`) for a foam wing. Refused when the design has no cruise
     speed; when every root refuses, the OD-first root's refusal followed by each other root's. `strict_pin` False
-    (the pod search): the strict choice when there is one, else the lenient chain's. Memoised."""
+    (the pod search): the strict choice when there is one, else the lenient chain's. Memoised, refusals included
+    (re-raised with a fresh traceback, re-review N1)."""
     key = (sizing.model_dump_json(), repr(layout), airfoil.name, airfoil.coordinates, settings.model_dump_json(),
            strict_pin)
     if key not in _CHOICE_CACHE:
         try:
-            _CHOICE_CACHE[key] = _choose(sizing, layout, airfoil, settings, strict_pin)
+            result: Union[SparPlan, KitUnavailable] = _choose(sizing, layout, airfoil, settings, strict_pin)
         except KitUnavailable as exc:
-            _CHOICE_CACHE[key] = exc
+            result = exc.with_traceback(None)
+        _CHOICE_CACHE[key] = result
         if len(_CHOICE_CACHE) > CHOICE_CACHE_SIZE:
             _CHOICE_CACHE.popitem(last=False)
     _CHOICE_CACHE.move_to_end(key)
-    result = _CHOICE_CACHE[key]
-    if isinstance(result, KitUnavailable):
-        raise result
-    return result
+    cached = _CHOICE_CACHE[key]
+    if isinstance(cached, KitUnavailable):
+        raise cached.with_traceback(None)
+    return cached
