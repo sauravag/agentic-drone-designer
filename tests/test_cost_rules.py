@@ -185,6 +185,25 @@ def test_line_flags_a_not_representative_price_note() -> None:
     assert any("not representative" in f for f in line.cost_flags)
 
 
+def test_line_from_a_cautioned_row_sets_price_caution() -> None:
+    row = price_row(AvionicsPriceRow, "CubePilot Here3", 1240.0, notes="IR-Lock premium; not representative")
+    line = rules.line("GPS", "CubePilot Here3", "avionics", 1, "each", rules.exact_price((row,)))
+    assert line.price_caution is True
+
+
+def test_line_from_clean_rows_has_no_price_caution() -> None:
+    row = price_row(AvionicsPriceRow, "CubePilot Here3", 1240.0, notes="catalogue price")
+    line = rules.line("GPS", "CubePilot Here3", "avionics", 1, "each", rules.exact_price((row,)))
+    assert line.price_caution is False
+
+
+def test_legacy_cost_line_derives_price_caution_from_its_flags() -> None:
+    data = {"label": "X", "item": "X", "group": "avionics", "quantity": 1, "unit": "each",
+            "cost_flags": ["price note: refurbished (X)"]}  # a record saved before the field: no "price_caution" key
+    assert CostLine.model_validate(data).price_caution is True
+    assert CostLine.model_validate({**data, "cost_flags": ["no estimate"]}).price_caution is False
+
+
 def test_cost_line_refuses_a_figure_without_a_source() -> None:
     with pytest.raises(ValidationError):
         CostLine(label="X", item="X", group="avionics", quantity=1, unit="each", cost_low_usd=1, cost_high_usd=2,

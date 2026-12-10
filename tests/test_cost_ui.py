@@ -186,3 +186,12 @@ def test_cost_detail_table_gets_its_column_weights(designs, est, tmp_path):
     widths = detail._colWidths
     assert widths[-1] > widths[1] and sum(widths) == pytest.approx(sum(widths)) and widths[0] == pytest.approx(
         widths[-1] * 0.20 / 0.25)
+
+
+def test_cost_cell_marker_reads_the_structured_field(est) -> None:
+    line = next(ln for ln in est.lines if ln.bom_field == "cruise_motor")
+    texty = est.model_copy(update={"lines": [line.model_copy(
+        update={"cost_flags": ("price note: x (y)",), "price_caution": False})]})
+    assert cp.PRICE_NOTE_MARKER not in cp.cost_cell(texty, "cruise_motor")
+    flagged = est.model_copy(update={"lines": [line.model_copy(update={"cost_flags": (), "price_caution": True})]})
+    assert cp.cost_cell(flagged, "cruise_motor").endswith(cp.PRICE_NOTE_MARKER)

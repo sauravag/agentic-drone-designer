@@ -8,7 +8,7 @@ without a source: no rows -> None -> a "no estimate" line.
 from dataclasses import dataclass
 from typing import Final, Iterable, Optional, Sequence
 
-from src.schemas.cost import CostBasis, CostGroup, CostLine
+from src.schemas.cost import CAUTION_FLAG_PREFIX, CostBasis, CostGroup, CostLine
 from src.schemas.price_list import PriceRow
 from src.tools.cost.price_list import CAUTION_PHRASES
 
@@ -20,10 +20,14 @@ NO_ESTIMATE_FLAG: Final[str] = "no estimate"
 VAT_INCLUDED_FLAG: Final[str] = "price includes VAT"  # R12 / ruling C-3: flagged, not de-VATted (no rate recorded)
 # Most retail rows are vat=unknown, so per line it lost its signal (review M7): one footnote says it instead.
 VAT_UNKNOWN_FLAG: Final[str] = "VAT basis not stated"
-CAUTION_FLAG_PREFIX: Final[str] = "price note: "
 CAUTION_FLAG: Final[str] = CAUTION_FLAG_PREFIX + "{phrase} ({product})"
 # Ruling F-3: a cautioned row is not an exact price; the line is priced from its class's comparables instead.
 CAUTION_FALLBACK_FLAG: Final[str] = "{product} price not used ({phrase}): priced from class comparables"
+
+
+def row_is_cautioned(row: PriceRow) -> bool:
+    """The row's notes hold a CAUTION_PHRASES phrase (case-insensitive): its figure is not to be taken as it stands."""
+    return any(p in row.notes.casefold() for p in CAUTION_PHRASES)
 
 
 @dataclass(frozen=True)
@@ -78,7 +82,7 @@ def comparable_price(matches: Sequence[tuple[PriceRow, float]]) -> Optional[Pric
 def caution_fallback_flags(rows: Sequence[PriceRow]) -> tuple[str, ...]:
     """CAUTION_FALLBACK_FLAG for each cautioned row a line was not priced from."""
     return _unique(CAUTION_FALLBACK_FLAG.format(product=r.product, phrase=p)
-                   for r in rows for p in CAUTION_PHRASES if p in r.notes.casefold())
+                   for r in rows if row_is_cautioned(r) for p in CAUTION_PHRASES if p in r.notes.casefold())
 
 
 def scaled(p: Priced, quantity: float) -> Priced:
@@ -93,7 +97,7 @@ def source_flags(rows: Sequence[PriceRow]) -> tuple[str, ...]:
     flags: list[str] = []
     if any(r.vat == "incl" for r in rows):
         flags.append(VAT_INCLUDED_FLAG)
-    for row in rows:
+    for row in filter(row_is_cautioned, rows):
         flags.extend(CAUTION_FLAG.format(phrase=p, product=row.product)
                      for p in CAUTION_PHRASES if p in row.notes.casefold())
     return _unique(flags)
@@ -109,4 +113,5 @@ def line(label: str, item: str, group: CostGroup, quantity: float, unit: str, pr
     return CostLine(label=label, item=item, group=group, quantity=quantity, unit=unit, cost_low_usd=total.low_usd,
                     cost_high_usd=total.high_usd, cost_basis=total.basis,
                     cost_sources=_unique(r.ref for r in total.sources),
+                    price_caution=any(row_is_cautioned(r) for r in total.sources),
                     cost_flags=_unique((*flags, *total.flags, *source_flags(total.sources))), bom_field=bom_field)
