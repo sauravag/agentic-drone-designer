@@ -360,7 +360,9 @@ def test_link_pricing_equals_the_continuous_storage_mass_per_watt(case: str, pro
     delta = _storage_kg(ms._evaluate(ev.mtow_in, design)) - _storage_kg(ms._evaluate(ev.mtow_in, base))
     reserve = ms.reserve_fraction(params, propulsion, DEFAULT_ASSUMPTIONS)
     chemistry = ev.design.hardware.cell_chemistry if ev.design.hardware else "li_ion"
-    price = hotel_energy_kg_per_w(req, airframe, propulsion, reserve, DEFAULT_ASSUMPTIONS, chemistry)
+    # ruling L-11: a hybrid's genset share is priced at the interpolant's local slope where the genset is booked
+    generator_w = ev.generator_power_w if propulsion == "series_hybrid" else None
+    price = hotel_energy_kg_per_w(req, airframe, propulsion, reserve, DEFAULT_ASSUMPTIONS, chemistry, generator_w)
     assert price * EXTRA_DRAW_W == pytest.approx(delta, rel=ENERGY_MASS_REL_TOL[propulsion])
     assert price * EXTRA_DRAW_W >= delta * (1.0 - 1e-9)  # first order never under-prices a draw
 

@@ -7,6 +7,8 @@ import pytest
 
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.components import ComponentNeeds
+from src.schemas.price_list import DEFAULT_PRICE_DIR
+from src.tools.cost.price_list import load_price_list
 from src.tools.database.matcher import (
     SAFETY_MARGIN,
     ComponentNotFoundError,
@@ -341,3 +343,15 @@ def test_sourced_small_hybrid_rows_are_in_the_catalogue(tmp_path: Path) -> None:
         assert motor.max_power_w == cont_w  # no separate max figure at 6S: the test point bounds both
     assert not any("QAA2814-700KV" in name for name in motors)  # no 6S data (L-9)
     assert sum("QAA2814" in name for name in motors) == len(SOURCED_SMALL_HYBRID_MOTORS)  # no winding variants
+
+
+QAA2814_PRICE_USD: float = 29.90  # vendor list price, same page and read date as the rows (research doc)
+QAA2814_PRICE_URL: str = ("https://www.qx-motor.com/products/qx-motor-qaa2814-2814-3536-600kv-700kv-900kv-1000kv-1100kv-"
+                          "1250kv-brushless-motor-cw-ccw-for-rc-3d-fixed-wing-aircraft-airplane")
+
+
+@pytest.mark.parametrize("name", list(SOURCED_SMALL_HYBRID_MOTORS))
+def test_sourced_small_hybrid_motor_has_its_vendor_price_row(name: str) -> None:
+    rows = load_price_list(DEFAULT_PRICE_DIR).exact(name)
+    assert [(r.unit_price_usd, r.source_url, str(r.retrieved)) for r in rows] == [
+        (pytest.approx(QAA2814_PRICE_USD), QAA2814_PRICE_URL, "2026-12-10")]

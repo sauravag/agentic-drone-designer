@@ -34,7 +34,7 @@ from src.tools.sizing.aero_model import (
     select_airfoil,
     surface_drag_factor,
 )
-from src.tools.electrical.avionics_set import avionics_for_pass
+from src.tools.electrical.avionics_set import avionics_for_pass, generator_share_w
 from src.tools.electrical.supply_rails import rail_summary, supply_of
 from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_runs, estimated_wiring_kg, wiring_geometry
 from src.tools.database.packs import PackLimitError, class_cells, lightest_pack
@@ -444,6 +444,15 @@ def _is_self_consistent(ev: _Evaluation, name: str) -> bool:
     return name == d.cruise_polar.name and max(shifts) <= RE_REFRESH_TOL
 
 
+def _generator_operating_point_w(req: OperationalRequirements, propulsion: Propulsion,
+                                 match: Optional[PropulsionMatch]) -> Optional[float]:
+    """Where a hybrid's genset is booked, for pricing hotel load at its local slope (ruling L-11): the matched set's
+    generator share without the avionics' own draw (the load being priced). None for electric or before a match."""
+    if propulsion != "series_hybrid" or match is None:
+        return None
+    return generator_share_w(match, hotel_power_w(req, 0.0))
+
+
 def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: Propulsion,
                   params: dict[str, float], assumptions: DesignAssumptions, efficiencies: PropulsionEfficiencies,
                   match: Optional[PropulsionMatch], pack: Optional[Battery] = None,
@@ -456,7 +465,8 @@ def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: 
     hardware: Optional[MatchedHardware] = matched_hardware(match, rotors) if match is not None else None
     chemistry: Chemistry = hardware.cell_chemistry if hardware is not None else "li_ion"
     price: float = hotel_energy_kg_per_w(req, airframe, propulsion, reserve_fraction(params, propulsion, assumptions),
-                                         assumptions, chemistry)  # the link's draw priced as sizing books it
+                                         assumptions, chemistry, _generator_operating_point_w(req, propulsion, match))
+    # ^ the link's draw priced as sizing books it
     avionics: AvionicsSet = avionics_for_pass(req, assumptions, match, rotors, propulsion == "series_hybrid", price)
     design = _Design(req, airframe, propulsion, params, assumptions, initial, initial, efficiencies, avionics, match,
                      hardware, pack, built)

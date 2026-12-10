@@ -23,7 +23,9 @@ from src.tools.propulsion.matching import (
 from src.tools.propulsion.match_search import ESC_BURST_DURATION_S
 from src.tools.propulsion.prop_tables import propeller_table
 from src.tools.sizing.errors import SizingDivergenceError
+from src.tools.sizing.mission_solver import size_aircraft
 from src.tools.sizing.mission_profile import GENERATOR_MARGIN
+from tests.reference_designs import G1_ELECTRIC_FW
 
 RHO, MU, SOUND = 1.225, 1.81e-5, 340.3
 G1_MAX_CRUISE_D_M: Final[float] = 0.26  # 8 and 10 inch props only: keeps the table builds few
@@ -470,10 +472,8 @@ def test_a_pack_over_the_part_limit_on_every_bus_names_the_limit() -> None:
 
 
 def test_g1_class_hybrid_fallback_matches_a_powertrain() -> None:
-    """later-queue Task 10: the Task 9 reproduction (g1 at 4 h on auto propulsion) closes as series hybrid once the
-    sourced 6S QX-MOTOR QAA2814 rows are in the catalogue."""
-    from src.tools.sizing.mission_solver import size_aircraft
-    from tests.reference_designs import G1_ELECTRIC_FW
-
+    """later-queue Task 10: the Task 9 reproduction (g1 at 4 h on auto propulsion) closes as series hybrid on a
+    sourced 6S QX-MOTOR QAA2814 row (the genset is the estimated 0.35 kW row: no real one of 1 kW or less was found)."""
     sizing = size_aircraft(G1_ELECTRIC_FW.model_copy(update={"endurance_hours": 4.0, "propulsion_type": "auto"}))
     assert sizing.propulsion_type == "series_hybrid"
+    assert sizing.propulsion_match.cruise_motor.startswith("QX-MOTOR QAA2814-")

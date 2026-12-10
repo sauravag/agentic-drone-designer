@@ -20,18 +20,36 @@ def _least_squares_slope(rows: tuple[tuple[float, float], ...]) -> float:
     return sum((p - mean_p) * (m - mean_m) for p, m in rows) / sum((p - mean_p) ** 2 for p, _ in rows)
 
 
-# kg of genset per extra watt of generator power: the least-squares slope of mass on continuous power over the base
-# genset rows (derived from ICE_GENERATORS at import, so it follows the catalogue). Used where sizing books the marginal
-# cost of a watt of hotel load (mission_profile.hotel_energy_kg_per_w).
+# kg of genset per extra watt of generator power with no operating point known: the least-squares slope of mass on
+# continuous power over the base genset rows (derived from ICE_GENERATORS at import, so it follows the catalogue).
+# Only sizing pass 0 prices hotel load with it (mission_profile.hotel_energy_kg_per_w); every matched pass uses the
+# interpolant's local slope at its operating point (`genset_slope_kg_per_w`, ruling L-11).
 GENSET_MARGINAL_KG_PER_W: Final[float] = _least_squares_slope(_ROWS)
+
+
+def _checked(power_w: float) -> float:
+    if not math.isfinite(power_w) or power_w < 0.0:
+        raise ValueError(f"genset power must be finite and >= 0 W, got {power_w!r}")
+    return power_w
+
+
+def genset_slope_kg_per_w(power_w: float) -> float:
+    """Local slope of `genset_mass_kg` at `power_w`, taken on the side load grows into: 0 below the smallest row
+    (the floor), the segment's slope from a row up to the next, the largest row's specific power from it on."""
+    _checked(power_w)
+    if power_w < _ROWS[0][0]:
+        return 0.0
+    for (p0, m0), (p1, m1) in zip(_ROWS, _ROWS[1:]):
+        if power_w < p1:
+            return (m1 - m0) / (p1 - p0)
+    largest_w, largest_kg = _ROWS[-1]
+    return largest_kg / largest_w
 
 
 def genset_mass_kg(power_w: float) -> float:
     """Mass of a genset delivering `power_w` continuous: 0 at 0 W; the smallest row's mass up to its power;
     piecewise-linear between rows; above the largest row, power x (largest mass / largest power)."""
-    if not math.isfinite(power_w) or power_w < 0.0:
-        raise ValueError(f"genset power must be finite and >= 0 W, got {power_w!r}")
-    if power_w == 0.0:
+    if _checked(power_w) == 0.0:
         return 0.0
     smallest_w, smallest_kg = _ROWS[0]
     if power_w <= smallest_w:
