@@ -142,7 +142,7 @@ def test_parse_awg_inverts_awg_text():
 
 
 # --------------------------------------------------------------------------------------------- pricing ---
-def test_g1_wire_metres_and_connectors(designs):  # 2S (kit-fix): gauges {8, 10, 18, 26}; AS150, XT90, XT30 x4, ...
+def test_g1_wire_metres_and_connectors(designs):  # 4S8P (Task 7): gauges {8, 10, 18, 26}; AS150, XT90, XT30 x4, ...
     rows = _rows(designs, "g1")
     lines = _by_item(wiring_lines(rows, default_price_list(), routed=True))
     metres = {awg: sum(r.length_m * r.conductors for r in rows if r.gauge_awg == awg and r.connector != PM_CABLE)
@@ -157,8 +157,9 @@ def test_g1_wire_metres_and_connectors(designs):  # 2S (kit-fix): gauges {8, 10,
     counts = {item: lines[item].quantity for item in lines if item.startswith("connector:")}
     assert counts == {"connector:AS150": 1, "connector:XT90": 1, "connector:XT30": 4, "connector:JST-GH": 5,
                       "connector:servo-plug": 5}
-    assert lines["connector:AS150"].is_priced and lines["connector:XT30"].is_priced
-    assert not lines["connector:XT90"].is_priced and NO_ESTIMATE_FLAG in lines["connector:XT90"].cost_flags
+    # Task 5: the XT90 is priced (5e8be54 added the sourced XT90 rows; it was "no estimate" before)
+    assert all(lines[f"connector:{name}"].is_priced for name in ("AS150", "XT30", "XT90"))
+    assert NO_ESTIMATE_FLAG not in lines["connector:XT90"].cost_flags
     assert not lines["connector:JST-GH"].is_priced and NO_ESTIMATE_FLAG in lines["connector:JST-GH"].cost_flags
     assert lines["connector:AS150"].unit == "pair" and lines["connector:AS150"].label == "Connector AS150"
 
@@ -247,10 +248,10 @@ def test_g3_hv_connectors_grouped_by_rating(designs):
     assert sum(ln.quantity for ln in hv_lines) == len(hv_rows)
     assert len(hv_lines) == len({r.connector for r in hv_rows})
     by_amps = {round(float(ln.item.split("/")[1].split(" A")[0])): ln for ln in hv_lines}
-    # K-38 matched at own mass: g3 settles on the 50S set (50S9P, 298.15 kg): the battery feed 234 -> 237 A and the
-    # lift feeds 75 -> 76 A (210 V DC class)
-    assert by_amps[237].quantity == 1 and by_amps[237].is_priced  # SB350: 350 A within the class (50S9P, kit-fix)
-    assert by_amps[76].quantity == 4 and not by_amps[76].is_priced  # four lift feeds, one line
+    # Task 11: the genset booked from the catalogue rows (bec8198, ruling L-10) moves g3 to 289.25 kg on a 49S20P buffer
+    # pack (was 50S9P, 298.15 kg): the battery feed 237 -> 230 A and the lift feeds 76 -> 74 A (210 V DC class)
+    assert by_amps[230].quantity == 1 and by_amps[230].is_priced  # SB350: 350 A still within the class
+    assert by_amps[74].quantity == 4 and not by_amps[74].is_priced  # four lift feeds, one line
     assert all(BUILDER_SUPPLIED_FLAG in ln.cost_flags and ln.unit == "pair" for ln in hv_lines)
     assert not any(ln.item.startswith("connector:HV") for ln in lines)
 
