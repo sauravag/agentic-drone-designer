@@ -26,8 +26,8 @@ from src.tools.sizing.built_mass import BuiltMass  # noqa: E402
 from src.tools.sizing.errors import SizingDivergenceError, SparTubeError  # noqa: E402
 from src.tools.sizing.mission_solver import EPP_STRUCTURE_KEYS, component_needs, size_aircraft  # noqa: E402
 from src.tools.sizing.topology import GROUP2_UPPER_KG  # noqa: E402
-from tests.reference_designs import (G1_ELECTRIC_FW, G1_EPP_HAND, G1_VTAIL_PUSHER_FW, G3_HYBRID_VTOL,  # noqa: E402
-                                     KIT_VARIANTS, RAPTOR_EPP_HAND, REQ_FAILED)
+from tests.reference_designs import (G1_ELECTRIC_FW, G1_EPP_HAND, G1_KIT_REFUSED, G1_VTAIL_PUSHER_FW,  # noqa: E402
+                                     G3_HYBRID_VTOL, RAPTOR_EPP_HAND, REQ_FAILED)
 
 A = DEFAULT_ASSUMPTIONS
 S = DEFAULT_FABRICATION
@@ -59,8 +59,8 @@ def g1_model(db: Path) -> tuple[SizingOutput, SelectedBOM]:
 
 @pytest.fixture(scope="module")
 def vtail_closed(db: Path) -> ClosedDesign:
-    """Task 14: the brief's g1_closed tests run on g1_vtail, which settles on its own kit; g1 itself resolves a
-    kit/no-kit cycle (test_g1_resolves_its_kit_cycle_to_the_kit)."""
+    """Task 14: the brief's g1_closed tests run on g1_vtail, which settles on its own kit. (g1 resolved a kit/no-kit
+    cycle then; since later-queue Task 7 it settles on its kit too: test_g1_settles_on_its_kit.)"""
     return size_as_built(G1_VTAIL_PUSHER_FW, None, A, S, db)
 
 
@@ -114,17 +114,16 @@ def test_notes_give_the_margins_to_both_lines(vtail_closed: ClosedDesign) -> Non
     assert vtail_closed.notes[0].startswith("structure: kit built at the default wing station")
 
 
-def test_g1_resolves_its_kit_cycle_to_the_kit(g1_closed: ClosedDesign,
-                                              g1_model: tuple[SizingOutput, SelectedBOM]) -> None:
-    """g1's kit builds at its model mass; sized on that kit it is lighter (4S8P) and its smaller wing's wing-box
-    bolt fails its edge distance (the g1_kit refusal), so the next pass is the model again: the cycle resolves to the
-    kit built at the model's sized MTOW, as built 3.8 % lighter (Task 13 measured 3.5 % on `build_matched_kit`, which
-    adds the slider trays; the kit gate builds around the fixed parts only)."""
-    assert g1_closed.built is not None and g1_closed.passes == 3
-    assert g1_closed.sizing.structure_source == CYCLE_RESOLVED_KIT_SOURCE  # Task 14 fix round (M2)
-    assert g1_closed.sizing.mtow_kg == g1_model[0].mtow_kg
-    cycle = next(n for n in g1_closed.notes if n.startswith("kit/no-kit cycle resolved to the kit"))
-    assert "(-3.8%)" in cycle and "pass 2: 4.083 kg, kit no (WR-01: " in cycle and "e/d 2.43 < 2.5" in cycle
+def test_g1_settles_on_its_kit(g1_closed: ClosedDesign) -> None:
+    """Task 7 (K-36, rulings L-2/L-8): g1 used to resolve a kit/no-kit cycle (its lighter kit pass refused the OD-first
+    12x10 root at WR-01, e/d 2.43 < 2.5). The wing-root selector now builds the lighter 14x12 root that passes, so g1
+    settles on its own kit (4 passes, 4.0614 kg, pod 163.8 mm, sized = as built); the cycle rule itself is pinned on
+    synthetic states (test_a_cycle_resolves_to_the_building_state_closest_to_its_as_built_mass)."""
+    assert g1_closed.built is not None and g1_closed.sizing.structure_source == "kit" and g1_closed.passes == 4
+    assert g1_closed.sizing.mtow_kg == pytest.approx(4.0614, abs=5e-5)
+    assert g1_closed.built.pod_diameter_m == pytest.approx(0.1638, abs=5e-5)
+    assert as_built_kg_of(g1_closed) == pytest.approx(g1_closed.sizing.mtow_kg, rel=closure.BUILT_LOOP_TOL)
+    assert not any("cycle resolved" in note for note in g1_closed.notes)
 
 
 def test_epp_hand_settles_on_its_kit(epp_closed: ClosedDesign) -> None:
@@ -151,9 +150,10 @@ def test_g3_is_model_estimate(db: Path) -> None:
 
 
 def test_kit_refusal_is_no_kit_not_an_exception(db: Path) -> None:
-    closed = size_as_built(KIT_VARIANTS["g1_kit"], None, A, S, db)  # Task 12: g1_kit's plate bolt refuses (K-45)
+    # Task 7: g1_kit builds a full kit since K-36, so this runs on G1_KIT_REFUSED (G1 at 1 h), whose wing bolt refuses
+    closed = size_as_built(G1_KIT_REFUSED, None, A, S, db)
     assert closed.built is None and closed.sizing.structure_source == "model estimate" and closed.passes == 1
-    assert closed.notes[0].startswith("structure: model estimate (no kit: ")
+    assert closed.notes[0].startswith("structure: model estimate (no kit: WR-01: no wing bolt")
 
 
 # ------------------------------------------------------------------------------- K-56: the EPP spar check ---
@@ -216,6 +216,36 @@ def test_kit_cycle_at_cap_resolves_to_kit_if_any_state_builds(fake_states: list[
     assert any("resolved to the kit" in note for note in resolved.notes)
 
 
+def _building_state(base: SizingOutput, bom: SelectedBOM, mtow_kg: float, built_wing_kg: float) -> ClosureState:
+    """A kit state at `mtow_kg`, sized with a 1.0 kg wing, whose kit builds a `built_wing_kg` wing (exact binary
+    fractions, so the as-built gaps compare exactly)."""
+    breakdown = {**base.empty_mass_breakdown, "wing": 1.0}
+    sizing = base.model_copy(update={"mtow_kg": mtow_kg, "dod_group": 2, "empty_mass_breakdown": breakdown})
+    return ClosureState(sizing, bom, None, BuiltMass({"wing": built_wing_kg}, 0.16, 0.9, 0.13), 0.13, None)
+
+
+def test_a_cycle_resolves_to_the_building_state_closest_to_its_as_built_mass(
+        g1_model: tuple[SizingOutput, SelectedBOM]) -> None:
+    """Tasks 12-13 review I2 (replaces the g1_epp_hand Raptor cycle pin): of several building states, resolve_cycle
+    takes the one whose sized MTOW is closest to its as-built mass, not the heavier or the first."""
+    sizing, bom = g1_model
+    far = _building_state(sizing, bom, 8.0, built_wing_kg=2.0)  # as built 9.0 kg: +12.5 %
+    near = _building_state(sizing, bom, 4.0, built_wing_kg=0.75)  # as built 3.75 kg: -6.25 %
+    for states in ([far, near], [near, far]):
+        resolved = resolve_cycle(states)
+        assert resolved.sizing.mtow_kg == 4.0 and resolved.sizing.structure_source == CYCLE_RESOLVED_KIT_SOURCE
+        assert any("as built 3.750 kg (-6.2%)" in note for note in resolved.notes)
+
+
+def test_a_cycle_tie_on_the_as_built_gap_resolves_to_the_heavier_state(
+        g1_model: tuple[SizingOutput, SelectedBOM]) -> None:
+    sizing, bom = g1_model
+    light = _building_state(sizing, bom, 4.0, built_wing_kg=1.5)  # +12.5 %
+    heavy = _building_state(sizing, bom, 8.0, built_wing_kg=2.0)  # +12.5 %
+    assert resolve_cycle([light, heavy]).sizing.mtow_kg == 8.0
+    assert resolve_cycle([heavy, light]).sizing.mtow_kg == 8.0
+
+
 def test_kit_cycle_with_no_buildable_state_resolves_to_no_kit(fake_states_all_over: list[ClosureState]) -> None:
     resolved = resolve_cycle(fake_states_all_over)
     assert resolved.built is None and resolved.sizing.structure_source == "model estimate"
@@ -259,7 +289,7 @@ def test_an_unsettled_loop_raises_naming_its_states(monkeypatch: pytest.MonkeyPa
 # ------------------------------------------------------------------------------------------ entry points ---
 def test_evaluate_returns_failure_not_exception_and_caches(db: Path) -> None:
     assert not evaluate(REQ_FAILED, A, {}, db).closes  # a design error is a failed Evaluation, never raised
-    refusing_req = KIT_VARIANTS["g1_kit"]  # its kit refuses: no kit, never a KitUnavailable
+    refusing_req = G1_KIT_REFUSED  # its kit refuses: no kit, never a KitUnavailable (Task 7: g1_kit now builds one)
     first = evaluate(refusing_req, A, {}, db, S)  # K-73: the kit closure on the given settings
     hits = size_as_built.cache_info().hits
     second = evaluate(refusing_req, A, {}, db, S)
@@ -273,7 +303,7 @@ def test_entry_points_agree_on_mtow(db: Path, tmp_path: Path) -> None:
     update = nodes.run_sizing(state, ctx)  # type: ignore[arg-type]
     evaluated = evaluate(G1_ELECTRIC_FW, A, {}, db, S)
     assert run.sizing.mtow_kg == update["sizing_results"].mtow_kg == evaluated.mtow_kg
-    assert run.sizing.structure_source == CYCLE_RESOLVED_KIT_SOURCE  # Task 14 fix round (M2): g1 resolves a cycle
+    assert run.sizing.structure_source == "kit"  # Task 7 (K-36, L-2): g1 settles on its kit (was cycle-resolved)
 
 
 # ---------------------------------------------------------------------- Task 14 fix round (M4, M5) ---

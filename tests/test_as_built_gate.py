@@ -250,6 +250,7 @@ def test_an_agent_run_of_g1_converges_with_the_agreement_warning(tmp_path: Path,
                                                                  monkeypatch: pytest.MonkeyPatch) -> None:
     from src import pipeline
     from src.agent.graph import run_agent
+    from src.tools.as_built import closure
     from tests.agent_fakes import ScriptedLLM, agent_context, seeded_catalog
     from tests.test_flight_control import load_design
 
@@ -262,11 +263,19 @@ def test_an_agent_run_of_g1_converges_with_the_agreement_warning(tmp_path: Path,
             "as_built_mass_kg": sizing.mtow_kg * G1_CAD_RATIO, "static_margin": 0.11, "collision_count": 0,
             "kit_warning": None, "as_built_ledger": None, "built_pod_m": None, "viewer_model_path": None})
 
+    def cycle_resolved(*args: object) -> object:
+        # Task 7 (K-36, rulings L-2/L-8): the live g1 settles on its kit, so no live reference resolves a cycle any
+        # more; its closure is labelled cycle-resolved here to keep the K-64 warning path under test end to end
+        closed = real_closed(*args)
+        return replace(closed, sizing=closed.sizing.model_copy(update={"structure_source": CYCLE_RESOLVED_KIT_SOURCE}))
+
+    real_closed = closure._closed
+    monkeypatch.setattr(closure, "_closed", cycle_resolved)
     monkeypatch.setattr(pipeline, "run_aero_cad", fake_aero_cad)
     monkeypatch.setattr(critic, "_ld_gate", lambda s, a: critic.GateResult("lift_to_drag", True, "stub (K-64 test)"))
     ctx = replace(agent_context(tmp_path, seeded_catalog(tmp_path), ScriptedLLM(draft=None)), with_aero_cad=True)
     state = run_agent(ctx, requirements=G1_ELECTRIC_FW)
-    assert state["sizing_results"].structure_source == CYCLE_RESOLVED_KIT_SOURCE  # g1's K-57 cycle on the host
+    assert state["sizing_results"].structure_source == CYCLE_RESOLVED_KIT_SOURCE
     assert state["converged"]
     gate = next(g for g in state["gate_results"] if g["name"] == "as_built_agreement")
     assert gate["passed"] and "WARNING" in gate["detail"] and "sized and built disagree by -3.1 %" in gate["detail"]

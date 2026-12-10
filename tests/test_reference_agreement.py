@@ -3,9 +3,10 @@
 For each of them, the host closure (`size_as_built`) labels the sizing as kit-built, and the converged sizing's kit
 items equal `kit_ledger` of the default-station kit built from that very state, within `BUILT_LOOP_TOL` of MTOW.
 
-g1 (and g1_epp_hand on the Raptor, before later-queue Task 13) have no self-consistent kit state (rulings K-57, K-64, K-65): their sizing is the model's and is
-labelled `CYCLE_RESOLVED_KIT_SOURCE`. For them the test checks the label, that the reported ledger is the kit built at
-the resolved state, and that the gap is stated in the cycle note; their sizing breakdown is not the kit's, by design.
+Before the later queue, g1 (and g1_epp_hand on the Raptor) had no self-consistent kit state (rulings K-57, K-64,
+K-65) and were labelled `CYCLE_RESOLVED_KIT_SOURCE`. Since Task 7 (K-36) g1 settles on its kit, and since Tasks 12-13
+g1_epp_hand does too, so no live reference is cycle-resolved any more; resolve_cycle's rules are pinned on synthetic
+states in tests/test_as_built_closure.py.
 """
 
 from pathlib import Path
@@ -17,8 +18,8 @@ pytest.importorskip("build123d")
 
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS  # noqa: E402
 from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
-from src.tools.as_built.closure import (BUILT_LOOP_TOL, CYCLE_RESOLVED_KIT_SOURCE, KIT_SOURCE,  # noqa: E402
-                                        MODEL_KEYS, ClosedDesign, size_as_built)
+from src.tools.as_built.closure import (BUILT_LOOP_TOL, KIT_SOURCE, MODEL_KEYS, ClosedDesign,  # noqa: E402
+                                        size_as_built)
 from src.tools.as_built.ledger import kit_ledger  # noqa: E402
 from src.tools.database.seed_data import seed_database  # noqa: E402
 from src.tools.fabrication.kit_gate import default_station_kit  # noqa: E402
@@ -28,9 +29,8 @@ from tests.reference_designs import CASES  # noqa: E402
 # The references whose kit built at the Step 2 re-baseline (notes, "Step 2", the seven references).
 # Later-queue Tasks 12-13 (rulings L-13, L-14): g1_epp_hand, on the NightHawk2-UZ and sized first on the kit-structure
 # model, settles on its own kit (11 passes); it was cycle-resolved on the Raptor.
-SETTLED_KIT_CASES: Final[tuple[str, ...]] = ("g1_vtail", "g1_hand", "g1_epp_hand")
-CYCLE_RESOLVED_CASES: Final[tuple[str, ...]] = ("g1",)
-CYCLE_NOTE_MARK: Final[str] = "cycle resolved to the kit"
+# Task 7 (K-36, rulings L-2/L-8): g1 settles on its kit in 4 passes (was cycle-resolved), so it joins the settled cases.
+SETTLED_KIT_CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail", "g1_hand", "g1_epp_hand")
 
 
 @pytest.fixture(scope="module")
@@ -68,14 +68,3 @@ def test_a_settled_reference_is_sized_on_its_own_kit(case: str, db: Path) -> Non
     assert closed.sizing.structure_source == KIT_SOURCE
     _assert_kit_keys_match(dict(closed.sizing.empty_mass_breakdown), rebuilt, closed.sizing.mtow_kg)
 
-
-@pytest.mark.parametrize("case", CYCLE_RESOLVED_CASES)
-def test_a_cycle_resolved_reference_reports_the_kit_of_its_resolved_state(case: str, db: Path) -> None:
-    closed = _closed(case, db)
-
-    rebuilt = _rebuilt_ledger(closed)
-
-    assert closed.sizing.structure_source == CYCLE_RESOLVED_KIT_SOURCE
-    assert closed.built is not None
-    _assert_kit_keys_match(dict(closed.built.items), rebuilt, closed.sizing.mtow_kg)
-    assert any(CYCLE_NOTE_MARK in note for note in closed.warning_notes)

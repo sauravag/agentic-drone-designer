@@ -38,6 +38,13 @@ CASES: dict[str, OperationalRequirements] = {
 RAPTOR_EPP_HAND: OperationalRequirements = G1_EPP_HAND.model_copy(
     update={"payload_model": "NextVision Raptor", "payload_mass_kg": 0.64, "payload_power_w": 7.0})
 
+# A live design whose kit refuses (Tasks 12-13 review, failure 2): since later-queue Task 7 (K-36, 5fea6f6) g1_kit
+# builds a full kit, so the "a kit refusal is no kit, not an exception" tests need another input. G1 at 1 h sizes to
+# 3.24 kg, and its smaller wing's best wing bolt (M3 at 35 % chord) gives e/d 2.38 < 2.5 (WR-01) at every pod. A test
+# input only.
+G1_KIT_REFUSED: OperationalRequirements = G1_ELECTRIC_FW.model_copy(
+    update={"mission_name": "G1 kit-refusal input (1 h)", "endurance_hours": 1.0})
+
 G1_KIT_ENDURANCE_H: float = 1.75
 KIT_VARIANTS: dict[str, OperationalRequirements] = {
     "g1_kit": G1_ELECTRIC_FW.model_copy(update={"mission_name": "G1 kit variant (1.75 h)",
@@ -80,4 +87,4 @@ FPV_REFERENCE_BASIS: dict[str, dict[str, str]] = {
 
 __all__ = ["CASES", "KIT_VARIANTS", "KIT_DESIGN_CASES", "KIT_DESIGN_DIR", "saved_kit_design", "REQ_FAILED",
            "FPV_CASES", "FPV_REFERENCE_BASIS", "FPV7_SCOUT", "G1_ELECTRIC_FW", "G2_ELECTRIC_VTOL", "G3_HYBRID_VTOL",
-           "G1_VTAIL_PUSHER_FW", "G2_VTAIL_PUSHER_VTOL", "G1_HAND_LAUNCH", "G1_EPP_HAND"]
+           "G1_VTAIL_PUSHER_FW", "G2_VTAIL_PUSHER_VTOL", "G1_HAND_LAUNCH", "G1_EPP_HAND", "G1_KIT_REFUSED"]
