@@ -7,7 +7,7 @@ from typing import Any, Optional
 
 import pytest
 
-from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.schemas.fabrication import DEFAULT_FABRICATION, TubeStock
 from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import layout_from_sizing
@@ -22,6 +22,7 @@ from src.tools.fabrication.wing_stiffness import stiffen_spar, wing_stiffness
 from src.tools.sizing.epp_mass import airfoil_thickness_ratio, epp_surface_mass_kg, wing_spar_inputs
 from src.tools.sizing import mass_model
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from src.tools.structures import spar_tube
 from src.tools.structures.spar_tube import (SparTubeError, TailPanelInputs, WingSparInputs, epp_tail_spar,
                                             epp_wing_spar, foam_depth_at, spar_station_thickness_ratio)
 from src.ui.examples import G1_ELECTRIC_FW, G1_HAND_LAUNCH
@@ -107,6 +108,57 @@ def test_epp_wing_spar_mass_counts_the_cut_tubes_and_the_socket() -> None:
 def test_epp_wing_spar_refuses_naming_the_check_when_nothing_fits_and_passes() -> None:
     with pytest.raises(SparTubeError, match="too flexible.*(aileron reversal|tip deflection)"):
         epp_wing_spar(_g1_class_wing(span=8.0, area=5.3), SETTINGS)
+
+
+# K-36: a custom stock where a wider root is lighter: 27 x 24 mm (its 30 x 27 socket) beside the default 24 x 20 mm.
+# Its spar (0.78 kg) is lighter than the 24 x 20 mm one (0.82 kg); both pass R43/R44 with the tube alone (probed on
+# this branch). The joint sits between the two roots' R14 insertions (3 x 24 = 72 mm, 3 x 27 = 81 mm).
+WIDE_LIGHT_STOCK = SETTINGS.model_copy(update={"tubes": tuple(sorted(
+    (*SETTINGS.tubes, TubeStock(od_m=0.027, id_m=0.024), TubeStock(od_m=0.030, id_m=0.027)),
+    key=lambda t: (t.od_m, t.id_m)))})
+BETWEEN_INSERTIONS_JOINT_M = 0.075
+
+
+@pytest.fixture()
+def fresh_spar_cache():
+    epp_wing_spar.cache_clear()
+    yield
+    epp_wing_spar.cache_clear()
+
+
+def test_epp_spar_skips_a_root_whose_socket_cannot_be_made(monkeypatch: pytest.MonkeyPatch,
+                                                           fresh_spar_cache: None) -> None:
+    wing = _g1_class_wing()
+    first = epp_wing_spar(wing, SETTINGS).plan.segments[0].tube
+    real = spar_tube.pick_socket
+
+    def no_socket_for_the_first(root: Any, moment_nm: float, settings: Any) -> Any:
+        if root == first:
+            raise KitUnavailable("no stock tube can sleeve it (test)")
+        return real(root, moment_nm, settings)
+
+    monkeypatch.setattr(spar_tube, "pick_socket", no_socket_for_the_first)
+    epp_wing_spar.cache_clear()
+    spar = epp_wing_spar(wing, SETTINGS)
+    assert spar.plan.segments[0].tube != first and spar.plan.socket is not None
+
+
+def test_epp_spar_skips_a_root_too_long_for_the_insertion(fresh_spar_cache: None) -> None:
+    wing = dataclasses.replace(_g1_class_wing(), joint_y_m=BETWEEN_INSERTIONS_JOINT_M)
+    root = epp_wing_spar(wing, WIDE_LIGHT_STOCK, insertion=True).plan.segments[0].tube
+    assert (root.od_m, root.id_m) == (0.024, 0.020)  # the lighter 27 mm root needs 81 mm of insertion
+
+
+def test_epp_spar_returns_the_lightest_passing_spar(fresh_spar_cache: None) -> None:
+    wing = dataclasses.replace(_g1_class_wing(), joint_y_m=BETWEEN_INSERTIONS_JOINT_M)
+    spar = epp_wing_spar(wing, WIDE_LIGHT_STOCK)
+    assert (spar.plan.segments[0].tube.od_m, spar.plan.segments[0].tube.id_m) == (0.027, 0.024)
+
+
+def test_epp_spar_reports_the_insertion_when_only_it_fails(fresh_spar_cache: None) -> None:
+    wing = dataclasses.replace(_g1_class_wing(), joint_y_m=0.06)  # below 3 x every passing root's OD
+    with pytest.raises(SparTubeError, match="spar insertion"):
+        epp_wing_spar(wing, SETTINGS, insertion=True)
 
 
 def test_epp_wing_spar_refuses_when_the_foam_is_too_thin_for_any_tube() -> None:

@@ -293,19 +293,37 @@ def cantilever_deflection_m(tube: TubeStock, load_n: float, arm_m: float, settin
     return load_n * max(arm_m, 0.0) ** 3 / stiffness
 
 
+def _lift_boom_fits(max_diameter_m: float, settings: FabricationSettings) -> tuple[float, list[TubeStock]]:
+    """(cap, the stock tubes of at least MIN_BOOM_DIAMETER_M up to it): no wider than the layout boom, or the floor
+    when the layout boom is thinner, in (OD, area) order."""
+    floor_m, cap_m = MIN_BOOM_DIAMETER_M - FIT_EPS_M, max(max_diameter_m, MIN_BOOM_DIAMETER_M) + FIT_EPS_M
+    return cap_m, sorted((t for t in settings.tubes if floor_m <= t.od_m <= cap_m), key=lambda t: (t.od_m, t.area_m2))
+
+
+def lift_boom_candidates(thrust_n: float, arm_m: float, max_diameter_m: float,
+                         settings: FabricationSettings) -> list[TubeStock]:
+    """K-36: every stock tube within the layout boom (`_lift_boom_fits`) that carries one lift motor's thrust at
+    `arm_m` from the clamp within sigma_allow / safety_factor (R21) and deflects at most BOOM_DEFLECTION_FRACTION x
+    arm there (R22), lightest first (ties to the smaller OD)."""
+    moment, limit_m = thrust_n * max(arm_m, 0.0), BOOM_DEFLECTION_FRACTION * max(arm_m, 0.0)
+    _, fits = _lift_boom_fits(max_diameter_m, settings)
+    return lightest_first(t for t in fits if _passes(t, ((moment, 0.0),), settings)
+                          and cantilever_deflection_m(t, thrust_n, arm_m, settings) <= limit_m)
+
+
+def lift_boom_refusal(thrust_n: float, arm_m: float, max_diameter_m: float,
+                      settings: FabricationSettings) -> KitUnavailable:
+    """D18: the refusal when no stock lift boom passes R21 and R22 (`_lift_boom_failure`)."""
+    cap_m, fits = _lift_boom_fits(max_diameter_m, settings)
+    return KitUnavailable(_lift_boom_failure(fits, thrust_n, arm_m, cap_m, settings))
+
+
 def lift_boom_tube(thrust_n: float, arm_m: float, max_diameter_m: float, settings: FabricationSettings) -> TubeStock:
-    """The smallest stock tube (lighter wall first at equal OD) that carries one lift motor's thrust at `arm_m` from
-    the clamp within sigma_allow / safety_factor (R21) and deflects at most BOOM_DEFLECTION_FRACTION x arm there
-    (R22), no wider than the layout boom (or the MIN_BOOM_DIAMETER_M floor when the layout boom is thinner)."""
-    floor_m, moment = MIN_BOOM_DIAMETER_M - FIT_EPS_M, thrust_n * max(arm_m, 0.0)
-    cap_m = max(max_diameter_m, MIN_BOOM_DIAMETER_M) + FIT_EPS_M
-    limit_m = BOOM_DEFLECTION_FRACTION * max(arm_m, 0.0)
-    fits = sorted((t for t in settings.tubes if floor_m <= t.od_m <= cap_m), key=lambda t: (t.od_m, t.area_m2))
-    tube = next((t for t in fits if _passes(t, ((moment, 0.0),), settings)
-                 and cantilever_deflection_m(t, thrust_n, arm_m, settings) <= limit_m), None)
-    if tube is None:
-        raise KitUnavailable(_lift_boom_failure(fits, thrust_n, arm_m, cap_m, settings))
-    return tube
+    """The lightest of `lift_boom_candidates` (R21, R22); `lift_boom_refusal` when there is none."""
+    candidates = lift_boom_candidates(thrust_n, arm_m, max_diameter_m, settings)
+    if not candidates:
+        raise lift_boom_refusal(thrust_n, arm_m, max_diameter_m, settings)
+    return candidates[0]
 
 
 def _lift_boom_failure(fits: Sequence[TubeStock], thrust_n: float, arm_m: float, cap_m: float,

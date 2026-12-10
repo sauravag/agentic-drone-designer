@@ -497,10 +497,10 @@ def test_spar_note_when_the_default_stock_cannot_build_a_spar_at_the_kit_joint(
     spar = pusher.kit.spar
     real = epp_kit.epp_wing_spar
 
-    def no_default_spar_at_the_kit_joint(wing: Any, settings: Any) -> Any:
+    def no_default_spar_at_the_kit_joint(wing: Any, settings: Any, **kwargs: Any) -> Any:
         if settings == DEFAULT_FABRICATION and abs(wing.joint_y_m - spar.joint_y_m) < 1e-9:
             raise SparTubeError("no stock tube fits")
-        return real(wing, settings)
+        return real(wing, settings, **kwargs)
 
     monkeypatch.setattr(epp_kit, "epp_wing_spar", no_default_spar_at_the_kit_joint)
     (note,) = epp_kit.spar_note(pusher.sizing, spar, SETTINGS)

@@ -595,7 +595,8 @@ def stiffened_spar_plan(sizing: SizingOutput, layout: AircraftLayout, airfoil: A
     spar = wing_spar_choice(sizing, layout, airfoil, settings, strict_pin=strict_pin)
     if epp_kit.is_epp(sizing):
         return spar
-    keep_out = lift_boom_keep_out(layout, settings, sizing.vtol_thrust_per_motor_n if layout.vtol_booms else None)
+    keep_out = lift_boom_keep_out(layout, settings, sizing.vtol_thrust_per_motor_n if layout.vtol_booms else None,
+                                  spar)
     nominal = panel_rib_stations(spar.joint_y_m, layout.wing.semi_span_m)
     return dataclasses.replace(spar, rib_stations_m=clear_rib_stations(nominal, keep_out, layout.wing.semi_span_m))
 

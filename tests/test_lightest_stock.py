@@ -9,7 +9,8 @@ from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings, Tu
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME
 from src.tools.fabrication.tubes import (
-    KitUnavailable, lightest_buildable, lightest_first, pick_socket, smallest_passing,
+    KitUnavailable, lift_boom_candidates, lift_boom_tube, lightest_buildable, lightest_first, pick_socket,
+    smallest_passing,
 )
 from src.tools.structures.spar_tube import (
     TailPanelInputs, epp_tail_spar, spar_station_thickness_ratio, tail_spar_mass_kg,
@@ -153,3 +154,39 @@ def test_custom_stock_where_od_order_is_not_mass_order_builds_the_lighter_root(k
     spar = stiffened_spar_plan(sizing, layout, airfoil, NARROW_HEAVY_STOCK)
     assert (od_first.od_m, od_first.id_m) == (0.013, 0.0108)
     assert (spar.segments[0].tube.od_m, spar.segments[0].tube.id_m, spar.dbox) == (0.014, 0.012, False)
+
+
+# ------------------------------------------------------------------------ K-36: the lift boom (ruling L-3) ---
+LIFT_THRUST_N = 60.0
+LIFT_ARM_M = 0.4
+LIFT_CAP_M = 0.040
+
+
+def test_lift_boom_candidates_rank_lightest_first():
+    candidates = lift_boom_candidates(LIFT_THRUST_N, LIFT_ARM_M, LIFT_CAP_M, S)
+    assert len(candidates) > 1
+    assert candidates == lightest_first(candidates)
+    assert lift_boom_tube(LIFT_THRUST_N, LIFT_ARM_M, LIFT_CAP_M, S) == candidates[0]
+
+
+def test_lift_boom_skips_a_tube_whose_clamp_cannot_be_cut(monkeypatch: pytest.MonkeyPatch, kit_designs: dict):
+    from src.tools.fabrication import boom_parts  # CAD stack (M5)
+    from src.tools.fabrication.build_kit import stiffened_spar_plan
+    from tests.cad_helpers import _fitted_layout
+
+    sizing, bom = kit_designs["g2"]
+    real, tried = boom_parts._clamp, []
+
+    def clamp(boom, tube, *args, **kwargs):
+        tried.append(tube)
+        if tube == tried[0]:
+            raise KitUnavailable("BC-R1: no clamp for this tube (test)")
+        return real(boom, tube, *args, **kwargs)
+
+    monkeypatch.setattr(boom_parts, "_clamp", clamp)
+    layout = _fitted_layout(sizing, bom)
+    # the spar's ribs are placed for the chosen boom's own keep-out (ruling L-3), so plan it with the refusal in place
+    spar = stiffened_spar_plan(sizing, layout, load_airfoil(layout.airfoil), S, strict_pin=False)
+    _, tubes = boom_parts.boom_parts(layout, spar, S, lift_thrust_n=sizing.vtol_thrust_per_motor_n)
+    lift = [t.tube for t in tubes if t.role == "lift_boom"]
+    assert lift and tried[0] not in lift

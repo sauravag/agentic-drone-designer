@@ -27,9 +27,9 @@ from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.tubes import (
     DYNAMIC_PRESSURE_FACTOR, FIT_EPS_M, NOMINAL_PIN, RATIO_EPS, ROOT_SPAN_M, SEA_LEVEL_DENSITY_KG_M3, TAIL_CL_MAX,
-    ChordsAt, KitUnavailable, LoadCase, SparPlan, SparSegment, SparTorsion, aero_torque_nm, elliptic_root_moment_nm,
-    foam_channel_depth_m, lightest_first, load_cases, manoeuvre_dynamic_pressure_pa, pick_socket, telescoping_members,
-    tube_ratio,
+    ChordsAt, KitUnavailable, LoadCase, SparPlan, SparSegment, SparTorsion, aero_torque_nm, check_insertion,
+    elliptic_root_moment_nm, foam_channel_depth_m, lightest_buildable, lightest_first, load_cases,
+    manoeuvre_dynamic_pressure_pa, pick_socket, telescoping_members, tube_ratio,
 )
 from src.tools.fabrication.wing_stiffness import WingStiffness, failures_text, wing_stiffness
 from src.tools.sizing.errors import SparTubeError
@@ -136,8 +136,8 @@ class WingSpar:
 
 
 def _stock(settings: FabricationSettings) -> list[TubeStock]:
-    """Wing root candidates: stock tubes by OD, then lighter (the wing's insertion and socket checks, which follow
-    the pick, assume the smallest diameter; K-35 ranking for the wing awaits them folded into the pick)."""
+    """Wing root candidates: stock tubes by OD, then lighter. `epp_wing_spar` builds each and keeps the lightest
+    (K-36); this order only decides which refusal is reported when none builds."""
     return sorted(settings.tubes, key=lambda t: (t.od_m, t.area_m2))
 
 
@@ -203,13 +203,20 @@ def _centre_moment_nm(wing: WingSparInputs, settings: FabricationSettings) -> fl
     return max(m for m, _ in load_cases(wing.mtow_kg, wing.semi_span_m, ROOT_SPAN_M, None, None, settings))
 
 
+class _TooFlexible(KitUnavailable):
+    """A root whose telescoping spar fails R43/R44 with the tube alone (`epp_wing_spar` reports `_wing_failure`)."""
+
+
 @lru_cache(maxsize=WING_SPAR_CACHE_SIZE)
-def epp_wing_spar(wing: WingSparInputs, settings: FabricationSettings) -> WingSpar:
-    """The first spar, by root tube from the smallest stock up (OD, then lighter), that fits the foam depth to the
-    tip (telescoping down where needed), carries the flight bending and torque at every member's root (R24/R25) and
-    passes R44 (tip deflection <= 5 % semi-span at 1 g) and R43 (reversal > 1.15 V_NE) with the tubes alone. Raises
-    `SparTubeError` naming the failing check when none does. Memoised on the frozen inputs (the result is
-    immutable)."""
+def epp_wing_spar(wing: WingSparInputs, settings: FabricationSettings, *, insertion: bool = False) -> WingSpar:
+    """K-36: the lightest spar (`WingSpar.mass_kg`, members and sockets; ties to the smaller root OD) over every root
+    tube that fits the foam depth to the tip (telescoping down where needed), carries the flight bending and torque at
+    every member's root (R24/R25), passes R44 (tip deflection <= 5 % semi-span at 1 g) and R43 (reversal > 1.15 V_NE)
+    with the tubes alone, has a fuselage socket (`tubes.pick_socket`) and, with `insertion` (the kit, at its pod's
+    joint), reaches min_insertion_diameters x OD into it (R14). Sizing leaves `insertion` off: its analytic pod's
+    joint is not the kit's, whose pod the kit search widens. Raises `SparTubeError` naming the failing check when none
+    passes: the first socket or insertion refusal when only those failed, else `_wing_failure`. Memoised on the
+    frozen inputs (the result is immutable)."""
     if wing.semi_span_m <= wing.joint_y_m + FIT_EPS_M:
         raise SparTubeError(f"the wing's semi-span ({wing.semi_span_m:.3f} m) does not reach past the fuselage "
                             f"joint (y = {wing.joint_y_m:.3f} m)")
@@ -220,24 +227,34 @@ def epp_wing_spar(wing: WingSparInputs, settings: FabricationSettings) -> WingSp
 
     depth = foam_depth_at(wing.spar_thickness_ratio, wing.chord_at, settings)
     roots = _roots(_stock(settings), wing.joint_y_m, depth, cases, settings)
-    last: Optional[WingStiffness] = None
-    for segments in _telescoping_spars(roots, wing.joint_y_m, wing.semi_span_m, depth, cases, settings):
+    centre_moment = _centre_moment_nm(wing, settings)
+    reports: list[WingStiffness] = []  # the stiffness of each root that telescoped to the tip, in root order
+    refusals: list[KitUnavailable] = []  # socket and insertion refusals of roots that passed the stiffness checks
+
+    def build(root: TubeStock) -> WingSpar:
+        segments = telescoping_members(root, wing.joint_y_m, wing.semi_span_m, depth, cases, settings)
         plan = _checked_plan(segments, wing)
-        last = _stiffness(plan, wing, settings)
-        if last.passes:
-            socket = socket_tube(wing, segments[0].tube, settings)
-            return WingSpar(replace(plan, socket=socket, centre_moment_nm=_centre_moment_nm(wing, settings),
-                                    stiffness=last, dbox_thickness_m=None), torsion.flight_torque_at(wing.joint_y_m))
-    raise SparTubeError(_wing_failure(roots, last, wing, depth))
+        report = _stiffness(plan, wing, settings)
+        reports.append(report)
+        if not report.passes:
+            raise _TooFlexible(failures_text(report))
+        try:
+            socket = pick_socket(root, centre_moment, settings)
+            if insertion:
+                check_insertion(wing.joint_y_m, root, settings)
+        except KitUnavailable as exc:
+            refusals.append(exc)
+            raise
+        return WingSpar(replace(plan, socket=socket, centre_moment_nm=centre_moment, stiffness=report,
+                                dbox_thickness_m=None), torsion.flight_torque_at(wing.joint_y_m))
 
-
-def socket_tube(wing: WingSparInputs, spar_tube: TubeStock, settings: FabricationSettings) -> TubeStock:
-    """The fuselage socket: the lightest stock tube sleeving the root spar tube and carrying the centreline flight
-    moment (`tubes.pick_socket`, the kit's own rule)."""
     try:
-        return pick_socket(spar_tube, _centre_moment_nm(wing, settings), settings)
-    except KitUnavailable as exc:
-        raise SparTubeError(str(exc)) from exc
+        return lightest_buildable(roots, build, lambda spar: spar.mass_kg(settings),
+                                  none_fits=KitUnavailable("no root tube"))
+    except KitUnavailable:
+        if refusals:
+            raise SparTubeError(str(refusals[0])) from refusals[0]
+        raise SparTubeError(_wing_failure(roots, reports[-1] if reports else None, wing, depth)) from None
 
 
 def tail_panel_load_n(panel_area_m2: float, v_stall_ms: float, v_loiter_ms: float,
