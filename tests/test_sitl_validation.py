@@ -8,7 +8,8 @@ need the arduplane binary:
 import json
 import math
 from pathlib import Path
-from typing import Any, Optional
+from types import ModuleType
+from typing import Any, Callable, Optional
 
 import pytest
 
@@ -671,26 +672,44 @@ CRUISE_PARAMS: dict[str, float] = {"AIRSPEED_MIN": 13.0, "AIRSPEED_MAX": 21.4, "
 SCRIPTED_STEP_S: float = 0.04  # one ATTITUDE sample at 25 Hz
 
 
-class _ScriptedPilot:
-    """Duck-typed SitlPilot whose airspeed and throttle follow `profile(t) -> (airspeed, throttle_pct)` in sim time."""
+def _flight_test() -> ModuleType:
+    """Imported plainly so a broken import fails these tests loudly instead of skipping them."""
+    from src.tools.flight_control import flight_test
+    return flight_test
 
-    def __init__(self, profile: Any) -> None:
-        self._ft = pytest.importorskip("src.tools.flight_control.flight_test", exc_type=ImportError)
-        self._profile = profile
+
+class _ScriptedPilot:
+    """Duck-typed SitlPilot whose airspeed and throttle follow `profile(t) -> (airspeed, throttle_pct)` in sim time.
+    No VFR_HUD arrives before `airspeed_from_s` (airspeed reads 0.0, as on the real pilot); `texts` are
+    (t, STATUSTEXT) pairs delivered once sim time reaches t."""
+
+    def __init__(self, profile: Callable[[float], tuple[float, float]], airspeed_from_s: float = 0.0,
+                 texts: tuple[tuple[float, str], ...] = ()) -> None:
+        self._ft = _flight_test()
+        self._profile, self._airspeed_from_s, self._pending_texts = profile, airspeed_from_s, list(texts)
         self.t_s = 0.0
-        self.airspeed, _ = profile(0.0)
         self.alt_m = 100.0
         self.rc: list[int] = [1500, 1500, 1000, 1500]
         self.log = self._ft.FlightLog()
         self.mode: Optional[str] = None
+        self.airspeed, self.has_airspeed = 0.0, False
+        self._read_telemetry()
+
+    def _read_telemetry(self) -> tuple[float, float]:
+        airspeed, throttle_pct = self._profile(self.t_s)
+        if self.t_s >= self._airspeed_from_s:
+            self.airspeed, self.has_airspeed = airspeed, True
+        while self._pending_texts and self._pending_texts[0][0] <= self.t_s:
+            self.log.texts.append(self._pending_texts.pop(0))
+        return airspeed, throttle_pct
 
     def _step(self) -> None:
         self.t_s += SCRIPTED_STEP_S
-        self.airspeed, throttle_pct = self._profile(self.t_s)
+        _, throttle_pct = self._read_telemetry()
         self.log.samples.append(self._ft.Sample(self.t_s, 0.0, 2.0, 0.0, 2.0, self.alt_m, self.airspeed,
                                                 throttle_pct))
 
-    def wait(self, sim_seconds: float, until: Any = None, what: str = "") -> bool:
+    def wait(self, sim_seconds: float, until: Optional[Callable[[], bool]] = None, what: str = "") -> bool:
         start: float = self.t_s
         while self.t_s - start < sim_seconds - 1e-9:
             if until is not None and until():
@@ -698,7 +717,7 @@ class _ScriptedPilot:
             self._step()
         return until is None
 
-    def require(self, sim_seconds: float, until: Any, what: str) -> None:
+    def require(self, sim_seconds: float, until: Callable[[], bool], what: str) -> None:
         if not self.wait(sim_seconds, until, what):
             raise self._ft.SitlFlightError(f"timed out after {sim_seconds:.0f} s (sim) waiting for {what}")
 
@@ -711,24 +730,61 @@ class _ScriptedPilot:
         self.mode = name
 
 
+def _bleed_then_cruise(t: float) -> tuple[float, float]:
+    """25.9 m/s falling to 18.0 m/s over 40 s at 1 % throttle (TECS bleeding energy), then 18.0 m/s at 49 %."""
+    return 25.9 - 7.9 * min(t, 40.0) / 40.0, 1.0 if t < 40.0 else 49.0
+
+
 def test_trim_throttle_is_read_after_the_take_off_overspeed_bleeds_off() -> None:
-    ft = pytest.importorskip("src.tools.flight_control.flight_test", exc_type=ImportError)
-    # 25.9 m/s falling to 18.0 m/s over 40 s at 1 % throttle (TECS bleeding energy), then 18.0 m/s at 49 %
-    pilot = _ScriptedPilot(lambda t: (25.9 - 7.9 * min(t, 40.0) / 40.0, 1.0 if t < 40.0 else 49.0))
+    ft = _flight_test()
+    pilot = _ScriptedPilot(_bleed_then_cruise)
     ft._enter_cruise(pilot, CRUISE_PARAMS, is_quadplane=False)
     ft._hold_trim_in_fbwa(pilot, CRUISE_PARAMS)
     assert pilot.log.trim_throttle_pct == pytest.approx(49.0, abs=0.5)
 
 
-def test_a_take_off_at_cruise_speed_keeps_todays_settle_time() -> None:
-    ft = pytest.importorskip("src.tools.flight_control.flight_test", exc_type=ImportError)
+def test_a_take_off_at_cruise_speed_adds_only_the_capture_hold() -> None:
+    ft = _flight_test()
     pilot = _ScriptedPilot(lambda t: (17.5, 45.0))
     ft._enter_cruise(pilot, CRUISE_PARAMS, is_quadplane=False)
-    assert pilot.t_s == pytest.approx(ft.CRUISE_SETTLE_S, abs=0.1)
+    expected_s: float = ft.CRUISE_CAPTURE_HOLD_S + ft.CRUISE_SETTLE_S
+    assert pilot.t_s == pytest.approx(expected_s, abs=0.1)
 
 
 def test_cruise_capture_timeout_is_a_readable_flight_error() -> None:
-    ft = pytest.importorskip("src.tools.flight_control.flight_test", exc_type=ImportError)
+    ft = _flight_test()
     pilot = _ScriptedPilot(lambda t: (25.9, 1.0))
     with pytest.raises(ft.SitlFlightError, match="down to the cruise airspeed"):
         ft._enter_cruise(pilot, CRUISE_PARAMS, is_quadplane=False)
+
+
+def test_a_brief_dip_to_cruise_speed_does_not_end_the_capture() -> None:
+    ft = _flight_test()
+
+    def dip_during_the_bleed(t: float) -> tuple[float, float]:
+        airspeed, throttle_pct = _bleed_then_cruise(t)
+        return (17.0, throttle_pct) if 5.0 <= t < 5.5 else (airspeed, throttle_pct)
+
+    pilot = _ScriptedPilot(dip_during_the_bleed)
+    ft._enter_cruise(pilot, CRUISE_PARAMS, is_quadplane=False)
+    ft._hold_trim_in_fbwa(pilot, CRUISE_PARAMS)
+    assert pilot.log.trim_throttle_pct == pytest.approx(49.0, abs=0.5)
+
+
+def test_the_capture_waits_for_a_real_airspeed_reading() -> None:
+    ft = _flight_test()
+    # No VFR_HUD for the first 10 s (airspeed reads 0.0); the aircraft is meanwhile at 1 % throttle
+    pilot = _ScriptedPilot(lambda t: (18.0, 1.0 if t < 10.0 else 49.0), airspeed_from_s=10.0)
+    ft._enter_cruise(pilot, CRUISE_PARAMS, is_quadplane=False)
+    ft._hold_trim_in_fbwa(pilot, CRUISE_PARAMS)
+    assert pilot.log.trim_throttle_pct == pytest.approx(49.0, abs=0.5)
+
+
+def test_a_quadplane_captures_cruise_after_the_transition() -> None:
+    ft = _flight_test()
+    transition_done_s: float = 5.0
+    pilot = _ScriptedPilot(_bleed_then_cruise, texts=((transition_done_s, "Transition done"),))
+    ft._enter_cruise(pilot, CRUISE_PARAMS, is_quadplane=True)
+    ft._hold_trim_in_fbwa(pilot, CRUISE_PARAMS)
+    assert pilot.log.transition_end_t_s == pytest.approx(transition_done_s + ft.POST_TRANSITION_S, abs=0.1)
+    assert pilot.log.trim_throttle_pct == pytest.approx(49.0, abs=0.5)
