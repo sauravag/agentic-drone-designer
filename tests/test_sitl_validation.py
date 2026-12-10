@@ -663,3 +663,72 @@ def test_hand_launched_g1_passes_sitl(tmp_path: Path) -> None:
     report = json.loads(Path(fcs.sitl_report_path).read_text())
     truth = json.loads((tmp_path / "sitl" / f"attempt_{report['replay_attempt']}" / "jsbsim_truth.json").read_text())
     assert min(sample["agl_m"] for sample in truth) > 0.0  # never touched the ground
+
+
+# ------------------------------------------------- trim read after the take-off overspeed ---
+CRUISE_PARAMS: dict[str, float] = {"AIRSPEED_MIN": 13.0, "AIRSPEED_MAX": 21.4, "AIRSPEED_CRUISE": 18.0,
+                                   "PTCH_LIM_MAX_DEG": 20.0, "PTCH_LIM_MIN_DEG": 20.0}
+SCRIPTED_STEP_S: float = 0.04  # one ATTITUDE sample at 25 Hz
+
+
+class _ScriptedPilot:
+    """Duck-typed SitlPilot whose airspeed and throttle follow `profile(t) -> (airspeed, throttle_pct)` in sim time."""
+
+    def __init__(self, profile: Any) -> None:
+        self._ft = pytest.importorskip("src.tools.flight_control.flight_test", exc_type=ImportError)
+        self._profile = profile
+        self.t_s = 0.0
+        self.airspeed, _ = profile(0.0)
+        self.alt_m = 100.0
+        self.rc: list[int] = [1500, 1500, 1000, 1500]
+        self.log = self._ft.FlightLog()
+        self.mode: Optional[str] = None
+
+    def _step(self) -> None:
+        self.t_s += SCRIPTED_STEP_S
+        self.airspeed, throttle_pct = self._profile(self.t_s)
+        self.log.samples.append(self._ft.Sample(self.t_s, 0.0, 2.0, 0.0, 2.0, self.alt_m, self.airspeed,
+                                                throttle_pct))
+
+    def wait(self, sim_seconds: float, until: Any = None, what: str = "") -> bool:
+        start: float = self.t_s
+        while self.t_s - start < sim_seconds - 1e-9:
+            if until is not None and until():
+                return True
+            self._step()
+        return until is None
+
+    def require(self, sim_seconds: float, until: Any, what: str) -> None:
+        if not self.wait(sim_seconds, until, what):
+            raise self._ft.SitlFlightError(f"timed out after {sim_seconds:.0f} s (sim) waiting for {what}")
+
+    def set_rc(self, channel: int, pwm: int) -> float:
+        self.rc[channel] = pwm
+        self._step()
+        return self.t_s
+
+    def set_mode(self, name: str) -> None:
+        self.mode = name
+
+
+def test_trim_throttle_is_read_after_the_take_off_overspeed_bleeds_off() -> None:
+    ft = pytest.importorskip("src.tools.flight_control.flight_test", exc_type=ImportError)
+    # 25.9 m/s falling to 18.0 m/s over 40 s at 1 % throttle (TECS bleeding energy), then 18.0 m/s at 49 %
+    pilot = _ScriptedPilot(lambda t: (25.9 - 7.9 * min(t, 40.0) / 40.0, 1.0 if t < 40.0 else 49.0))
+    ft._enter_cruise(pilot, CRUISE_PARAMS, is_quadplane=False)
+    ft._hold_trim_in_fbwa(pilot, CRUISE_PARAMS)
+    assert pilot.log.trim_throttle_pct == pytest.approx(49.0, abs=0.5)
+
+
+def test_a_take_off_at_cruise_speed_keeps_todays_settle_time() -> None:
+    ft = pytest.importorskip("src.tools.flight_control.flight_test", exc_type=ImportError)
+    pilot = _ScriptedPilot(lambda t: (17.5, 45.0))
+    ft._enter_cruise(pilot, CRUISE_PARAMS, is_quadplane=False)
+    assert pilot.t_s == pytest.approx(ft.CRUISE_SETTLE_S, abs=0.1)
+
+
+def test_cruise_capture_timeout_is_a_readable_flight_error() -> None:
+    ft = pytest.importorskip("src.tools.flight_control.flight_test", exc_type=ImportError)
+    pilot = _ScriptedPilot(lambda t: (25.9, 1.0))
+    with pytest.raises(ft.SitlFlightError, match="down to the cruise airspeed"):
+        ft._enter_cruise(pilot, CRUISE_PARAMS, is_quadplane=False)
