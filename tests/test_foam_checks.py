@@ -59,7 +59,7 @@ def _panels(design: Design) -> list[PanelLoad]:
 
 
 def test_constants_are_the_controllers_calls() -> None:
-    # K-26 sourced belly sink: 7 ft/s (14 CFR 23.473(d) floor); the strokes stay unsourced estimates (K-28)
+    # K-26 sourced belly sink: 7 ft/s (14 CFR 23.473(d) floor); the strokes are cited as conservative (Xing et al. 2023, EPP_STROKE_SOURCE)
     assert (BELLY_SINK_MS, PAD_STROKE_FRACTION, NOSE_STROKE_FRACTION) == (2.1336, 0.5, 0.5)
     assert BELLY_ATTITUDE_DEG == 5.0
 
