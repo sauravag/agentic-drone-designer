@@ -21,7 +21,6 @@ from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
 from src.tools.as_built.closure import (BUILT_LOOP_TOL, KIT_SOURCE, MODEL_KEYS, ClosedDesign,  # noqa: E402
                                         size_as_built)
 from src.tools.as_built.ledger import kit_ledger  # noqa: E402
-from src.tools.database.seed_data import seed_database  # noqa: E402
 from src.tools.fabrication.kit_gate import default_station_kit  # noqa: E402
 from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m  # noqa: E402
 from tests.reference_designs import CASES  # noqa: E402
@@ -34,8 +33,9 @@ SETTLED_KIT_CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail", "g1_hand", "g1_ep
 
 
 @pytest.fixture(scope="module")
-def db(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return seed_database(tmp_path_factory.mktemp("db") / "catalog.db")
+def db(kit_closure_db: Path) -> Path:
+    """The session catalogue (conftest): the pod-density guard closes g1_epp_hand on it too (review M5)."""
+    return kit_closure_db
 
 
 def _closed(case: str, db: Path) -> ClosedDesign:

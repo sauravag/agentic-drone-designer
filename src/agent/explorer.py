@@ -41,7 +41,10 @@ ExplorerMode = Literal["closure", "airframe", "improvement", "none"]
 # confirm now run before the deadline starts; a kit-closed lever search (a reference that fails only as built) gets
 # the same budget and reports what it cut as "not evaluated (time budget)". The deadline is checked before each probe,
 # so the budget can overrun by one kit closure in flight (re-review N3): worst case about the confirm (<= 54 s cold)
-# + 55 s + one kit closure (<= 54 s), some 2.7 min.
+# + 55 s + one kit closure (<= 54 s), some 2.7 min, for a built-up kit. Stale for EPP (Tasks 12-13 review M4): since
+# later-queue Tasks 12-13 an EPP kit closure (g1_epp_hand, 11 passes) takes ~100 s cold on an idle host (Task 13b),
+# so an EPP worst case is about 100 + 55 + 100 s, some 4.3 min. Later-queue Task 15 re-measures these budgets (none
+# of the measurements above covers an EPP reference) and states the EPP worst case.
 CLOSURE_BUDGET_S: Final[float] = 55.0
 IMPROVEMENT_BUDGET_S: Final[float] = 10.0
 DISCRETE_RELATIVE_CHANGE: Final[float] = 1.0

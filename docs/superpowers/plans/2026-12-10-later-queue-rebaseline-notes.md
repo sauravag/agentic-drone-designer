@@ -46,3 +46,32 @@ One line per golden, pinned value or reference figure that moves, with the reaso
     speed pins, and the Raptor datasheet-booking tests in `test_payload_booking`.
   - `test_as_built_limits` keeps 3.563 / 4.072 kg as synthetic inputs.
   - `test_built_payload` books the NightHawk2-UZ row (0.32 kg).
+- A (Task 13b, ruling L-16, Tasks 12-13 review M1): `kit_structure.KIT_POD_AREAL_DENSITY_KG_M2` goes from 1.45 to
+  1.50 kg/m2. The model books EPP pods only (L-13), so `scripts/derive_kit_pod_density.py` now derives the constant
+  from the EPP kit pod alone (g1_epp_hand) rather than the mean of g1, g1_vtail, g1_hand and g1_epp_hand. It measures
+  1.5042 at 1.45 and 1.5042 again at 1.50, so 1.50 is self-consistent. g1_epp_hand's first pass moves from 3.460 to
+  3.486 kg (kit-model pod 132.5 mm, unchanged), and its closure is unchanged at the pinned precision: 3.8614 kg,
+  11 passes, pod 166.7 mm, sized = as built. No golden moves. Built-up designs do not use the constant.
+- A (Task 13b, Tasks 12-13 review I1): an EPP kit design's structure note states its whole budget, "(12 closure
+  passes + 1 kit-model re-size + 1 CAD re-size) x 156 sizings each = 2184 sizings". Built-up designs keep 2028.
+- A (Task 13b, Tasks 12-13 review M6): the NightHawk reference (g1_epp_hand) has two settled pack/match states of
+  the matched loop, depending on where sizing starts. Both are older than Task 12 and unchanged since 505f7d6:
+  - sized on the model: 3S4P Li-ion 18650 at 2.3238 kg;
+  - sized on frozen EPP kit items: 2S4P Li-ion 21700 at 2.3574 kg (cruise propulsion 0.100 against 0.060 kg,
+    wiring 0.237 against 0.204 kg; wing, tail and blocks identical).
+  The reference's 11-pass result may depend on its path. Later queue: find why the matched loop has two settled
+  pack states for one mission, and whether the closure should pick between them.
+- Tasks 12-13 review failures 1-7 (Task 13b), stale pins with their reasons:
+  - Task 7 (K-36, L-2/L-8): g1 settles on its kit in 4 passes (4.0614 kg), so
+    `test_g1_resolves_its_kit_cycle_to_the_kit` becomes `test_g1_settles_on_its_kit`.
+    `test_entry_points_agree_on_mtow` pins the "kit" label, and g1 moves to the settled cases of
+    `test_reference_agreement`. `CYCLE_RESOLVED_CASES` and its live test are removed: no reference is cycle-resolved
+    any more, and resolve_cycle's closest-to-as-built rule is pinned on synthetic states (review I2).
+  - Task 7: g1_kit builds a full kit, so `test_kit_refusal_is_no_kit_not_an_exception` and the evaluate cache test run
+    on a new input, `tests.reference_designs.G1_KIT_REFUSED` (G1 at 1 h, 3.238 kg; its WR-01 wing bolt gives e/d
+    2.38 < 2.5).
+  - Task 7: `test_an_agent_run_of_g1_converges_with_the_agreement_warning` labels g1's closure cycle-resolved, to keep
+    the K-64 warning path under test (a settled kit at -3.1 % fails the ±3 % gate, as it should).
+  - Task 5 (5e8be54): `test_g1_wire_metres_and_connectors` pins the XT90 as priced.
+  - Task 11 (bec8198, L-10): `test_g3_hv_connectors_grouped_by_rating` pins the 49S20P classes, with the battery
+    feed at 230 A (priced, SB350) and the lift feeds at 74 A (were 237 / 76 A on 50S9P).

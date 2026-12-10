@@ -11,7 +11,7 @@ Four items, all from the kit's own rules and stock:
   `scripts/derive_kit_pod_density.py`), over sizing's wetted area at the kit pod;
 - the tail boom is the stock tube rule R13 picks at the kit pod (`tubes.boom_tube` of `tail_boom_diameter_m`), at the
   run's carbon density;
-- the glue is the kit's `glue_fraction` of the glued structure: the pod less its ironed-on cover, the tail boom, and
+- the glue is the kit's `glue_fraction` of the glued structure: the pod less its 1.5 mm balsa sheet cover, the tail boom, and
   the wing and tail spar tubes (the foam itself is bonded with thin glue lines, `kit_mass`).
 Lift booms are untouched. All values SI.
 """
@@ -28,13 +28,13 @@ from src.tools.sizing.layouts import BoomSet, tail_boom_diameter_m
 if TYPE_CHECKING:  # mass_model imports this module
     from src.tools.sizing.mass_model import Geometry
 
-# Mean over the kit-built references at their closed state of ledger `fuselage` / (pi D L FUSELAGE_WETTED_FACTOR):
-# 3 mm birch formers, crutch, plates and bulkheads at BIRCH_DENSITY_KG_M3, balsa stringers, the 0.24 kg/m2 cover;
-# per-reference values g1 1.3218, g1_vtail 1.4715, g1_hand 1.4913, g1_epp_hand 1.5073 kg/m2 (mean 1.4480); master
-# 7cea206 (scripts/derive_kit_pod_density.py; on feat/later-queue 505f7d6, before this model: g1 1.3396, mean 1.4524,
-# the same 1.45 to 3 s.f.; after this model and the NightHawk2-UZ swap, later-queue Tasks 12-13: g1_epp_hand 1.5042,
-# mean 1.4517, still 1.45).
-KIT_POD_AREAL_DENSITY_KG_M2: Final[float] = 1.45
+# The EPP kit pod's ledger `fuselage` / (pi D L FUSELAGE_WETTED_FACTOR) at its closed state: 3 mm birch formers, crutch,
+# plates and bulkheads at BIRCH_DENSITY_KG_M3, balsa stringers and the 1.5 mm balsa sheet cover (0.24 kg/m2).
+# Ruling L-16 (Tasks 12-13 review M1): derived from the EPP pod(s) the model books (ruling L-13: EPP only), i.e.
+# g1_epp_hand, by scripts/derive_kit_pod_density.py: 1.5042 kg/m2 at 1.45, and 1.5042 again at 1.50 (self-consistent).
+# Before L-16 it was 1.45, the mean over g1 1.3218, g1_vtail 1.4715, g1_hand 1.4913 and g1_epp_hand 1.5073 (master
+# 7cea206), three of them built-up pods this model no longer books.
+KIT_POD_AREAL_DENSITY_KG_M2: Final[float] = 1.50
 TAIL_BOOM_KEY: Final[str] = "tail_boom"
 
 

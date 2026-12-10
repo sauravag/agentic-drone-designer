@@ -53,6 +53,14 @@ def catalog(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return seed_database(tmp_path_factory.mktemp("db") / "cots_catalog.db")
 
 
+@pytest.fixture(scope="session")
+def kit_closure_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """One catalogue for the tests that close the kit references (`size_as_built` caches on the DB path), so the
+    pod-density guard (test_kit_structure) and the reference agreement close each reference once per session
+    (Tasks 12-13 review M5: a g1_epp_hand closure takes ~100 s cold)."""
+    return seed_database(tmp_path_factory.mktemp("kit_closure_db") / "catalog.db")
+
+
 @pytest.fixture(scope="module")
 def designs(catalog: Path) -> dict[str, tuple[SizingOutput, SelectedBOM]]:
     out: dict[str, tuple[SizingOutput, SelectedBOM]] = {}

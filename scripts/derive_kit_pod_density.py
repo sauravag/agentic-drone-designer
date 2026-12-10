@@ -1,10 +1,15 @@
 """Derive `kit_structure.KIT_POD_AREAL_DENSITY_KG_M2` from the kit's own parts (later-queue Task 12, item A).
 
-For each kit-built reference (g1, g1_vtail, g1_hand, g1_epp_hand) the host kit/mass closure is run and, at its closed
-state, the ledger's `fuselage` item (3 mm birch formers, crutch, plates and bulkheads at BIRCH_DENSITY_KG_M3, the
-balsa stringers and the fuselage cover, as the kit builds them) is divided by the wetted area sizing books for that
-pod: pi x D x L x FUSELAGE_WETTED_FACTOR at the built pod's diameter and length. The mean over the references is the
+For each kit-built EPP (foam) reference the host kit/mass closure is run and, at its closed state, the ledger's
+`fuselage` item (3 mm birch formers, crutch, plates and bulkheads at BIRCH_DENSITY_KG_M3, the balsa stringers and the
+1.5 mm balsa sheet cover, as the kit builds them) is divided by the wetted area sizing books for that pod:
+pi x D x L x FUSELAGE_WETTED_FACTOR at the built pod's diameter and length. The mean over the references is the
 constant. Prints each reference's value and the mean.
+
+Ruling L-16 (Tasks 12-13 review M1): the kit-structure model books EPP designs only (ruling L-13), so the constant is
+derived from the EPP kit pod(s) it applies to: g1_epp_hand, the one EPP reference. (It was the mean over g1, g1_vtail,
+g1_hand and g1_epp_hand, three of them built-up pods the model no longer books.) The constant feeds g1_epp_hand's
+first closure pass, so it is re-derived until the rounded value reproduces itself.
 
     .venv/bin/python scripts/derive_kit_pod_density.py
 """
@@ -25,7 +30,7 @@ from src.tools.database.seed_data import seed_database  # noqa: E402
 from src.tools.sizing.aero_model import FUSELAGE_WETTED_FACTOR  # noqa: E402
 from tests.reference_designs import CASES  # noqa: E402
 
-KIT_REFERENCES: Final[tuple[str, ...]] = ("g1", "g1_vtail", "g1_hand", "g1_epp_hand")
+KIT_REFERENCES: Final[tuple[str, ...]] = ("g1_epp_hand",)  # the EPP kit references (ruling L-16)
 SIGNIFICANT_FIGURES: Final[int] = 3
 
 

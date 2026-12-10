@@ -128,8 +128,9 @@ def test_g1_settles_on_its_kit(g1_closed: ClosedDesign) -> None:
 
 def test_epp_hand_settles_on_its_kit(epp_closed: ClosedDesign) -> None:
     """Later-queue Tasks 12-13 (rulings L-13, L-14): on the NightHawk2-UZ, sized first on the kit-structure model,
-    g1_epp_hand climbs monotonically (3.460 -> 3.861 kg, each step about half the last) and settles on its own kit in
-    11 passes, sized = as built. Before (the Raptor on the generic model) it resolved a kit/no-kit cycle at +11.4 %."""
+    g1_epp_hand climbs monotonically (3.486 -> 3.861 kg, each step about half the last; the first pass was 3.460 kg at
+    the 1.45 pod density before ruling L-16) and settles on its own kit in 11 passes, sized = as built. Before (the
+    Raptor on the generic model) it resolved a kit/no-kit cycle at +11.4 %."""
     assert epp_closed.built is not None and epp_closed.sizing.structure_source == "kit"
     assert epp_closed.passes == 11 <= MAX_BUILT_PASSES
     assert epp_closed.sizing.mtow_kg == pytest.approx(3.8613, abs=5e-5)

@@ -9,7 +9,6 @@ from types import ModuleType
 import pytest
 
 from src.schemas.fabrication import DEFAULT_FABRICATION
-from src.tools.database.seed_data import seed_database
 from src.tools.fabrication.tubes import boom_tube
 from src.tools.sizing.aero_model import FUSELAGE_WETTED_FACTOR
 from src.tools.sizing.kit_structure import (KIT_POD_AREAL_DENSITY_KG_M2, KitStructure, kit_pod_diameter_m,
@@ -115,15 +114,12 @@ def _derivation() -> ModuleType:
     return module
 
 
-@pytest.fixture(scope="module")
-def db(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return seed_database(tmp_path_factory.mktemp("db") / "catalog.db")
-
-
-def test_pod_areal_density_matches_the_kit_pods(db: Path) -> None:
-    """Guard: the committed derivation's mean, recomputed on today's kits, is the constant to 3 s.f."""
+def test_pod_areal_density_matches_the_kit_pods(kit_closure_db: Path) -> None:
+    """Guard: the committed derivation's mean, recomputed on today's kits, is the constant to 3 s.f. Ruling L-16: on
+    the EPP kit pod only (one closure, ~100 s cold, was four at 353 s), on the session catalogue the reference
+    agreement test closes g1_epp_hand on too, so a full run closes it once (Tasks 12-13 review M5)."""
     pytest.importorskip("build123d")
     script = _derivation()
-    densities = script.kit_pod_densities(db)
-    assert set(densities) == {"g1", "g1_vtail", "g1_hand", "g1_epp_hand"}
+    densities = script.kit_pod_densities(kit_closure_db)
+    assert set(densities) == {"g1_epp_hand"}
     assert script.rounded(statistics.fmean(densities.values())) == KIT_POD_AREAL_DENSITY_KG_M2
