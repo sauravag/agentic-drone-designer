@@ -85,7 +85,7 @@ def test_m8_builder_sensing_scaling_warning_reaches_the_report(g1: tuple[SizingO
     lines = electrical_presenters.avionics_note_lines(bom, power_module_gap=gap)
     assert electrical_presenters.SCALING_LINE in lines
     assert "BATT_VOLT_MULT" in electrical_presenters.SCALING_LINE
-    assert electrical_presenters.SCALING_LINE not in electrical_presenters.avionics_note_lines(g1[1])
+    assert electrical_presenters.SCALING_LINE not in electrical_presenters.avionics_note_lines(g1[1], power_module_gap=None)
 
 
 def test_m9_a_record_without_named_avionics_shows_the_allowance(g1: tuple[SizingOutput, SelectedBOM]) -> None:

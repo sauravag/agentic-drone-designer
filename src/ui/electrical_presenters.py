@@ -65,7 +65,7 @@ def power_module_gap_of(sizing: SizingOutput) -> Optional[PowerModuleGap]:
 
 
 def avionics_note_lines(bom: SelectedBOM, rails: Sequence[str] = (), cost: Optional[CostEstimate] = None,
-                        power_module_gap: Optional[PowerModuleGap] = None) -> list[str]:
+                        *, power_module_gap: Optional[PowerModuleGap]) -> list[str]:
     """The BOM's selection and estimate notes, then what each implies for the build: the DC-DC on a pack above every
     module's voltage, the builder-supplied current sensor (priced as the run's `cost` estimate says), the scaling
     warning for either (all from the structured `power_module_gap`, never from note text), a datalink without a serial

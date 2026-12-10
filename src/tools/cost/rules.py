@@ -82,7 +82,7 @@ def comparable_price(matches: Sequence[tuple[PriceRow, float]]) -> Optional[Pric
 def caution_fallback_flags(rows: Sequence[PriceRow]) -> tuple[str, ...]:
     """CAUTION_FALLBACK_FLAG for each cautioned row a line was not priced from."""
     return _unique(CAUTION_FALLBACK_FLAG.format(product=r.product, phrase=p)
-                   for r in rows if row_is_cautioned(r) for p in CAUTION_PHRASES if p in r.notes.casefold())
+                   for r in rows for p in CAUTION_PHRASES if p in r.notes.casefold())
 
 
 def scaled(p: Priced, quantity: float) -> Priced:
@@ -108,7 +108,7 @@ def line(label: str, item: str, group: CostGroup, quantity: float, unit: str, pr
     """A cost line for `quantity` units at the per-unit `priced` (None -> a "no estimate" line, no figures)."""
     if priced is None:
         return CostLine(label=label, item=item, group=group, quantity=quantity, unit=unit,
-                        cost_flags=_unique((*flags, NO_ESTIMATE_FLAG)), bom_field=bom_field)
+                        cost_flags=_unique((*flags, NO_ESTIMATE_FLAG)), bom_field=bom_field, price_caution=False)
     total = scaled(priced, quantity)
     return CostLine(label=label, item=item, group=group, quantity=quantity, unit=unit, cost_low_usd=total.low_usd,
                     cost_high_usd=total.high_usd, cost_basis=total.basis,

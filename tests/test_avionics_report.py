@@ -76,12 +76,12 @@ def test_legacy_bom_without_named_avionics_still_lists() -> None:
     _, bom = matched_g1()
     legacy = bom.model_copy(update={f: None for f in AVIONICS_LABELS.values()} | {"avionics_notes": ()})
     parts = {r["Part"] for r in presenters.bom_rows(legacy)}
-    assert not parts & set(AVIONICS_LABELS) and electrical_presenters.avionics_note_lines(legacy) == []
+    assert not parts & set(AVIONICS_LABELS) and electrical_presenters.avionics_note_lines(legacy, power_module_gap=None) == []
 
 
 def test_note_lines_carry_every_selection_note(g1: tuple[SizingOutput, SelectedBOM]) -> None:
     _, bom = g1
-    lines = electrical_presenters.avionics_note_lines(bom)
+    lines = electrical_presenters.avionics_note_lines(bom, power_module_gap=None)
     assert all(note in lines for note in bom.avionics_notes)
 
 
@@ -152,7 +152,7 @@ def test_over_current_note_adds_the_builder_current_sensor_line(g1: tuple[Sizing
     lines = electrical_presenters.avionics_note_lines(over, power_module_gap="over_current")
     assert lines[0] == OVER_CURRENT_NOTE.format(current=250.0)
     assert electrical_presenters.current_sensor_line(None) in lines
-    assert electrical_presenters.current_sensor_line(None) not in electrical_presenters.avionics_note_lines(bom)
+    assert electrical_presenters.current_sensor_line(None) not in electrical_presenters.avionics_note_lines(bom, power_module_gap=None)
 
 
 def test_inferred_range_link_is_flagged_in_the_link_budget_and_report(tmp_path: Path,
@@ -221,7 +221,7 @@ def test_current_sensor_line_follows_the_over_current_gap(g1: tuple[SizingOutput
 
 def test_note_text_alone_no_longer_adds_the_dc_dc_line(g1: tuple[SizingOutput, SelectedBOM]) -> None:
     bom = g1[1].model_copy(update={"avionics_notes": (HV_BUS_NOTE.format(voltage=210.0),)})
-    lines = electrical_presenters.avionics_note_lines(bom)
+    lines = electrical_presenters.avionics_note_lines(bom, power_module_gap=None)
     assert electrical_presenters.dc_dc_line(None) not in lines and electrical_presenters.SCALING_LINE not in lines
 
 

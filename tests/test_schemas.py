@@ -204,16 +204,24 @@ def test_sizing_record_round_trips_its_propulsion_match() -> None:
     assert again.propulsion_match == match and again.propulsion_match.set_key == (4, "m", "p", None, None)
 
 
-SAVED_G1_BOM = Path(__file__).parent / "data" / "flight_control" / "g1" / "bom.json"
+SAVED_G1_BOM = Path(__file__).parent / "data" / "flight_control" / "g1" / "bom.json"  # a legacy record: no total
+SAVED_G1_BOM_WITH_TOTAL = Path(__file__).parent / "data" / "saved_records" / "g1_bom_with_total.json"
 
 
-def test_saved_bom_json_with_its_computed_total_loads_back() -> None:
+def test_saved_bom_json_without_a_total_loads_back() -> None:
+    assert "total_hardware_mass_kg" not in json.loads(SAVED_G1_BOM.read_text())
     bom = SelectedBOM.model_validate_json(SAVED_G1_BOM.read_text())
     assert SelectedBOM.model_validate_json(bom.model_dump_json()) == bom
 
 
+def test_saved_bom_json_with_its_computed_total_loads_back() -> None:
+    assert "total_hardware_mass_kg" in json.loads(SAVED_G1_BOM_WITH_TOTAL.read_text())
+    bom = SelectedBOM.model_validate_json(SAVED_G1_BOM_WITH_TOTAL.read_text())
+    assert SelectedBOM.model_validate_json(bom.model_dump_json()) == bom
+
+
 def test_saved_bom_with_a_different_total_is_refused() -> None:
-    data = json.loads(SelectedBOM.model_validate_json(SAVED_G1_BOM.read_text()).model_dump_json())
+    data = json.loads(SAVED_G1_BOM_WITH_TOTAL.read_text())
     data["total_hardware_mass_kg"] += 0.1
     with pytest.raises(ValidationError, match="total_hardware_mass_kg"):
         SelectedBOM.model_validate(data)
