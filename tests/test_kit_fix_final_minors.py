@@ -37,6 +37,14 @@ def test_the_closure_states_its_whole_sizing_budget() -> None:
     assert "budget_note()" in inspect.getsource(closure._structure_note)
 
 
+def test_the_closure_pass_cap_is_twelve_with_its_reason() -> None:
+    """Ruling L-14: the cap is 12 closure passes (a monotone, shrinking sequence still settling: g1_epp_hand on the
+    kit-structure model), and the budget note states it."""
+    assert closure.MAX_BUILT_PASSES == 12
+    assert "(12 closure passes + 1 CAD re-size)" in closure.budget_note()
+    assert "a monotone, shrinking sequence still settling" in inspect.getsource(closure)
+
+
 # ------------------------------------------------------------------------------------------------- M7 ---
 def test_basis_texts_do_not_describe_checks_the_skipped_tasks_never_built() -> None:
     for text in (load_case_basis.LANDING_SINK_RATE_FLOOR_MS_BASIS, load_case_basis.ENVELOPE_SPEED_BASIS,
