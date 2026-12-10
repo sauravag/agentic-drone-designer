@@ -133,7 +133,8 @@ def test_epp_hand_settles_on_its_kit(epp_closed: ClosedDesign) -> None:
     Raptor on the generic model) it resolved a kit/no-kit cycle at +11.4 %."""
     assert epp_closed.built is not None and epp_closed.sizing.structure_source == "kit"
     assert epp_closed.passes == 11 <= MAX_BUILT_PASSES
-    assert epp_closed.sizing.mtow_kg == pytest.approx(3.8613, abs=5e-5)
+    # Task 13b (ruling L-16): the EPP-derived pod density 1.50 moves the settled MTOW 3.86133 -> 3.86136 kg (+0.03 g)
+    assert epp_closed.sizing.mtow_kg == pytest.approx(3.86136, abs=5e-6)
     assert epp_closed.built.pod_diameter_m == pytest.approx(0.1667, abs=5e-5)
     assert as_built_kg_of(epp_closed) == pytest.approx(epp_closed.sizing.mtow_kg, rel=closure.BUILT_LOOP_TOL)
 

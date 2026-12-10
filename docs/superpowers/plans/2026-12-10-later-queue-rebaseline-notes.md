@@ -50,8 +50,9 @@ One line per golden, pinned value or reference figure that moves, with the reaso
   1.50 kg/m2. The model books EPP pods only (L-13), so `scripts/derive_kit_pod_density.py` now derives the constant
   from the EPP kit pod alone (g1_epp_hand) rather than the mean of g1, g1_vtail, g1_hand and g1_epp_hand. It measures
   1.5042 at 1.45 and 1.5042 again at 1.50, so 1.50 is self-consistent. g1_epp_hand's first pass moves from 3.460 to
-  3.486 kg (kit-model pod 132.5 mm, unchanged), and its closure is unchanged at the pinned precision: 3.8614 kg,
-  11 passes, pod 166.7 mm, sized = as built. No golden moves. Built-up designs do not use the constant.
+  3.486 kg (kit-model pod 132.5 mm, unchanged). Its settled MTOW moves from 3.861328 to 3.861356 kg (+0.03 g;
+  `test_epp_hand_settles_on_its_kit` re-pinned to 3.86136), with 11 passes, pod 166.7 mm, sized = as built. No golden
+  moves. Built-up designs do not use the constant.
 - A (Task 13b, Tasks 12-13 review I1): an EPP kit design's structure note states its whole budget, "(12 closure
   passes + 1 kit-model re-size + 1 CAD re-size) x 156 sizings each = 2184 sizings". Built-up designs keep 2028.
 - A (Task 13b, Tasks 12-13 review M6): the NightHawk reference (g1_epp_hand) has two settled pack/match states of
@@ -75,6 +76,12 @@ One line per golden, pinned value or reference figure that moves, with the reaso
   - Task 5 (5e8be54): `test_g1_wire_metres_and_connectors` pins the XT90 as priced.
   - Task 11 (bec8198, L-10): `test_g3_hv_connectors_grouped_by_rating` pins the 49S20P classes, with the battery
     feed at 230 A (priced, SB350) and the lift feeds at 74 A (were 237 / 76 A on 50S9P).
+- Three more Task 7 stale pins (K-36, L-2/L-8), outside the review's 8 and failing at d9f3a60 too, found in Task 13b's
+  verification run:
+  - `test_cad_rerun::test_size_from_cad_keeps_a_cycle_resolved_label` and `::test_cycle_resolved_designs_skip_the_rerun`
+    needed a cycle-resolved g1. They now run on g1's closure labelled cycle-resolved (`_cycle_resolved`).
+  - `test_fabrication_kit::test_tractor_kit_unchanged_after_generalisation` pins g1_kit's golden kit as
+    {"parts", "tubes"} (was {"no_kit"}). The golden itself was regenerated at L-2.
 - C (Task 11, found at Task 13b, Tasks 12-13 review failure 8): the 6 h Group 2 VTOL ISR mission (`SRS_PROMPT`, 3.5 kg
   EO/IR, series hybrid) no longer fits Group 2. Its genset is booked at 1.15 x 705 W = 811 W: 2.716 kg from the rows,
   against 1.040 kg at 700 W/kg. The design spirals from 21.06 to 25.96 kg (battery 3.04 -> 4.10 kg, wing
