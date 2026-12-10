@@ -109,11 +109,17 @@ def cost_summary_rows(cost: CostEstimate) -> list[dict[str, str]]:
     return rows
 
 
+def _flags_with_reason(ln: CostLine) -> tuple[str, ...]:
+    """The line's flags, then why it has no estimate (when it says)."""
+    return (*ln.cost_flags, ln.no_estimate_reason) if ln.no_estimate_reason else ln.cost_flags
+
+
 def cost_detail_rows(cost: CostEstimate) -> list[dict[str, str]]:
     """One row per cost line: figures, how they were derived, the price-list rows cited and every flag."""
     return [{"Line": f"{ln.label}: {ln.item}", "Group": ln.group, "Qty": f"{ln.quantity:g} {ln.unit}",
              COST_COLUMN: cost_text(ln.cost_low_usd, ln.cost_high_usd), "Basis": ln.cost_basis or UNKNOWN_BASIS,
-             "Sources": ", ".join(ln.cost_sources), "Flags": FLAG_SEPARATOR.join(ln.cost_flags)}
+             "Sources": ", ".join(ln.cost_sources),
+             "Flags": FLAG_SEPARATOR.join(_flags_with_reason(ln))}
             for ln in cost.lines]
 
 

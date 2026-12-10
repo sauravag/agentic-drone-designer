@@ -104,11 +104,13 @@ def source_flags(rows: Sequence[PriceRow]) -> tuple[str, ...]:
 
 
 def line(label: str, item: str, group: CostGroup, quantity: float, unit: str, priced: Optional[Priced],
-         bom_field: Optional[str] = None, flags: Sequence[str] = ()) -> CostLine:
+         bom_field: Optional[str] = None, flags: Sequence[str] = (),
+         no_estimate_reason: Optional[str] = None) -> CostLine:
     """A cost line for `quantity` units at the per-unit `priced` (None -> a "no estimate" line, no figures)."""
     if priced is None:
         return CostLine(label=label, item=item, group=group, quantity=quantity, unit=unit,
-                        cost_flags=_unique((*flags, NO_ESTIMATE_FLAG)), bom_field=bom_field, price_caution=False)
+                        cost_flags=_unique((*flags, NO_ESTIMATE_FLAG)), bom_field=bom_field, price_caution=False,
+                        no_estimate_reason=no_estimate_reason)
     total = scaled(priced, quantity)
     return CostLine(label=label, item=item, group=group, quantity=quantity, unit=unit, cost_low_usd=total.low_usd,
                     cost_high_usd=total.high_usd, cost_basis=total.basis,

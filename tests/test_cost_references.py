@@ -14,6 +14,7 @@ from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.cost.estimate import PACK_BOARD_LABEL, estimate_cost
 from src.tools.cost.kit_pricing import kit_lines
 from src.tools.cost.price_list import default_price_list
+from src.ui import cost_presenters
 from tests.reference_designs import CASES
 from tests.test_cost_estimate import load_cost
 
@@ -120,6 +121,25 @@ def test_g1_2s_motor_bms_and_xt90_lines_are_priced(designs, prices):
 def test_g1_2s_cruise_esc_stays_no_estimate(designs, prices):
     line = next(ln for ln in _estimate(designs, "g1", prices).lines if ln.bom_field == "cruise_esc")
     assert not line.is_priced and "no estimate" in line.cost_flags
+
+
+def test_g1_2s_cruise_esc_says_why_it_has_no_estimate(designs, prices, tmp_path):
+    est = _estimate(designs, "g1", prices)
+    line = next(ln for ln in est.lines if ln.bom_field == "cruise_esc")
+    reason = "no sourced 60–90 A aircraft ESC runs on a 2S pack"
+    assert line.no_estimate_reason == reason
+    row = next(r for r in cost_presenters.cost_detail_rows(est) if r["Line"].startswith("Cruise ESC"))
+    assert reason in row["Flags"]
+    assert reason in "\n".join(report.cost_section(_inputs("g1", est, designs, tmp_path)))
+    priced = next(ln for ln in est.lines if ln.bom_field == "cruise_motor")
+    assert priced.no_estimate_reason is None
+
+
+def test_a_cost_record_saved_without_a_reason_still_loads(designs, prices):
+    line = next(ln for ln in _estimate(designs, "g1", prices).lines if ln.bom_field == "cruise_esc")
+    saved = line.model_dump(mode="json")
+    saved.pop("no_estimate_reason")
+    assert CostLine.model_validate(saved).no_estimate_reason is None
 
 
 # --------------------------------------------------------------------------------------- the kit's airframe ---

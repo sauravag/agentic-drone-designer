@@ -48,6 +48,9 @@ class CostLine(BaseModel):
     bom_field: Optional[str] = None
     # A source row warns the reader off its figure (rules.row_is_cautioned). The parts-list marker reads this field.
     price_caution: bool = False
+    # Why an unpriced line has no estimate, in plain words (ruling L-1); None on a priced line and on records saved
+    # before the field.
+    no_estimate_reason: Optional[str] = None
 
     @model_validator(mode="before")
     @classmethod

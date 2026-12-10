@@ -76,7 +76,8 @@ def test_legacy_bom_without_named_avionics_still_lists() -> None:
     _, bom = matched_g1()
     legacy = bom.model_copy(update={f: None for f in AVIONICS_LABELS.values()} | {"avionics_notes": ()})
     parts = {r["Part"] for r in presenters.bom_rows(legacy)}
-    assert not parts & set(AVIONICS_LABELS) and electrical_presenters.avionics_note_lines(legacy, power_module_gap=None) == []
+    assert not parts & set(AVIONICS_LABELS)
+    assert electrical_presenters.avionics_note_lines(legacy, power_module_gap=None) == []
 
 
 def test_note_lines_carry_every_selection_note(g1: tuple[SizingOutput, SelectedBOM]) -> None:
@@ -152,7 +153,8 @@ def test_over_current_note_adds_the_builder_current_sensor_line(g1: tuple[Sizing
     lines = electrical_presenters.avionics_note_lines(over, power_module_gap="over_current")
     assert lines[0] == OVER_CURRENT_NOTE.format(current=250.0)
     assert electrical_presenters.current_sensor_line(None) in lines
-    assert electrical_presenters.current_sensor_line(None) not in electrical_presenters.avionics_note_lines(bom, power_module_gap=None)
+    no_gap_lines = electrical_presenters.avionics_note_lines(bom, power_module_gap=None)
+    assert electrical_presenters.current_sensor_line(None) not in no_gap_lines
 
 
 def test_inferred_range_link_is_flagged_in_the_link_budget_and_report(tmp_path: Path,

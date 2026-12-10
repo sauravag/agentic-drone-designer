@@ -189,4 +189,5 @@ def test_report_notes_list_the_builder_supplied_regulators(g2) -> None:
     _, bom = matched_g1()
     lines = electrical_presenters.avionics_note_lines(bom, g2.regulated_rails, power_module_gap=None)
     assert all(rail in lines for rail in g2.regulated_rails)
-    assert electrical_presenters.avionics_note_lines(bom, power_module_gap=None) == list(bom.avionics_notes)  # no rails passed: none listed
+    # no rails passed: none listed
+    assert electrical_presenters.avionics_note_lines(bom, power_module_gap=None) == list(bom.avionics_notes)

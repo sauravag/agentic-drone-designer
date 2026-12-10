@@ -30,8 +30,10 @@ BELLY_SINK_MS: Final[float] = LANDING_SINK_RATE_FLOOR_MS  # belly-landing sink s
 # fraction, and the strain was not measured at impact rates; 0.5 stays a design choice. The ARPRO 5150 datasheet
 # (60 g/l: 340 / 475 / 1000 kPa at 25 / 50 / 75 % strain, ISO 844) gives stress at fixed strains only.
 EPP_STROKE_SOURCE: Final[str] = "Xing et al., Polymers 15(9) 2059 (2023), Table 1, DOI 10.3390/polym15092059"
-PAD_STROKE_FRACTION: Final[float] = 0.5  # below the quasi-static densification strain 0.60-0.66 of 45 and 60 kg/m3 EPP (EPP_STROKE_SOURCE): conservative
-NOSE_STROKE_FRACTION: Final[float] = 0.5  # below the quasi-static densification strain 0.60-0.66 of 45 and 60 kg/m3 EPP (EPP_STROKE_SOURCE): conservative
+# Each fraction is below the quasi-static densification strain 0.60-0.66 of 45 and 60 kg/m3 EPP (EPP_STROKE_SOURCE):
+# conservative.
+PAD_STROKE_FRACTION: Final[float] = 0.5  # belly pad crush stroke, of its thickness
+NOSE_STROKE_FRACTION: Final[float] = 0.5  # nose block crush stroke, of its length
 PAD_THICKNESS_STEP_M: Final[float] = 0.0025  # belly pad thickness search step
 PAD_MAX_THICKNESS_M: Final[float] = 0.040  # thickest belly pad the kit makes
 NOSE_LENGTH_STEP_M: Final[float] = 0.005  # nose block length search step
