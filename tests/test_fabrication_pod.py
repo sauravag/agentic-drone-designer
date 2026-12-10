@@ -11,7 +11,7 @@ from src.tools.aero_cad import components
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
 from src.tools.aero_cad.layout import DEFAULT_WING_STATION, WING_STATION_SCAN, fuselage_radius_at, layout_from_sizing
-from src.tools.fabrication.build_kit import kit_spar_plan
+from src.tools.fabrication.spar_choice import kit_spar_plan
 from src.tools.fabrication.fittings import split_to_bed
 from src.tools.fabrication.fuselage_parts import fuselage_parts, wing_box_floor_m, wing_box_plate_gap_m
 from src.tools.fabrication.kit import KitPart, KitUnavailable

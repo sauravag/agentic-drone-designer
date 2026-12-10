@@ -1,0 +1,157 @@
+"""K-36 wing-root choice, fix round 1 (rulings L-6, L-7; review M2, M3, M7, M10): the pod search and the kit pick the
+same root, the chain the choice runs includes the root doubler and the wing-box plates, a legacy design keeps its pod
+floor, the choice is memoised, and the lift booms' keep-outs are the ones the kit's ribs clear."""
+
+import tempfile
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from src.schemas.fabrication import DEFAULT_FABRICATION, TubeStock
+from src.tools.aero_cad import components
+from src.tools.aero_cad.airfoil_geometry import load_airfoil
+from src.tools.aero_cad.layout import layout_from_sizing
+from src.tools.database.matcher import select_bom
+from src.tools.database.seed_data import seed_database
+from src.tools.fabrication import boom_parts, kit_pod, spar_choice
+from src.tools.fabrication.build_kit import stiffened_spar_plan
+from src.tools.fabrication.spar_choice import clear_spar_choice_cache, wing_spar_choice
+from src.tools.fabrication.tubes import KitUnavailable
+from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from tests.cad_helpers import _fitted_layout
+from tests.reference_designs import KIT_VARIANTS
+from tests.test_lightest_stock import MARGINAL_CRUISE_MS, NARROW_HEAVY_STOCK
+
+S = DEFAULT_FABRICATION
+POD_STATIONS = (0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.55)  # the review's P1 range around the default 0.30
+NARROW_ROOT_OD_M = 0.013  # NARROW_HEAVY_STOCK's 13 x 10.8 mm root (needs a D-box at MARGINAL_CRUISE_MS)
+WIDE_ROOT_OD_M = 0.014
+
+
+@pytest.fixture(autouse=True)
+def _fresh_choice_cache():
+    clear_spar_choice_cache()
+    yield
+    clear_spar_choice_cache()
+
+
+@pytest.fixture(scope="module")
+def g1_kit() -> tuple[Any, Any, float]:
+    """The g1_kit variant (the WR-01 case K-36 targets): sizing, BOM and the kit pod's diameter."""
+    req = KIT_VARIANTS["g1_kit"]
+    sizing = size_aircraft(req)
+    with tempfile.TemporaryDirectory() as tmp:
+        bom = select_bom(seed_database(Path(tmp) / "cots_catalog.db"), component_needs(sizing, req))
+    return sizing, bom, kit_pod.kit_fuselage_diameter_m(sizing, bom, S)
+
+
+def _root_od(spar: Any) -> float:
+    return spar.segments[0].tube.od_m
+
+
+# --------------------------------------------------------------------------------------- L-6 (I1) ---
+@pytest.mark.parametrize("station", POD_STATIONS)
+def test_the_pod_search_and_the_kit_pick_the_same_root_for_g1_kit(station: float, g1_kit: tuple) -> None:
+    sizing, bom, diameter = g1_kit
+    layout = layout_from_sizing(sizing, station, diameter, components.required_fuselage_length_m(sizing, bom, diameter))
+    airfoil = load_airfoil(layout.airfoil)
+    try:
+        kit = wing_spar_choice(sizing, layout, airfoil, S)  # strict, as build_kit
+    except KitUnavailable:
+        pytest.skip("the kit builds no wing spar at this station")
+    pod = wing_spar_choice(sizing, layout, airfoil, S, strict_pin=False)  # as the pod search's floor
+    assert (pod.segments[0].tube, pod.socket) == (kit.segments[0].tube, kit.socket)
+
+
+# ------------------------------------------------------------------------------------------- L-7 ---
+def _marginal_g1(kit_designs: dict) -> tuple[Any, Any, Any]:
+    sizing, bom = kit_designs["g1"]
+    sizing = sizing.model_copy(update={"v_cruise_ms": MARGINAL_CRUISE_MS})
+    layout = _fitted_layout(sizing, bom)
+    return sizing, layout, load_airfoil(layout.airfoil)
+
+
+def _refusing_for(od_m: float, real: Any, message: str) -> Any:
+    def check(layout: Any, spar: Any, *args: Any, **kwargs: Any) -> Any:
+        if abs(spar.segments[0].tube.od_m - od_m) < 1e-9:
+            raise KitUnavailable(message)
+        return real(layout, spar, *args, **kwargs)
+    return check
+
+
+def test_a_root_whose_wing_box_plates_refuse_gives_way_to_the_next(kit_designs: dict,
+                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    sizing, layout, airfoil = _marginal_g1(kit_designs)
+    assert _root_od(stiffened_spar_plan(sizing, layout, airfoil, NARROW_HEAVY_STOCK)) == WIDE_ROOT_OD_M
+    clear_spar_choice_cache()
+    monkeypatch.setattr(spar_choice, "fuselage_parts",
+                        _refusing_for(WIDE_ROOT_OD_M, spar_choice.fuselage_parts, "WM-R: no room (test)"))
+    assert _root_od(stiffened_spar_plan(sizing, layout, airfoil, NARROW_HEAVY_STOCK)) == NARROW_ROOT_OD_M
+
+
+def test_a_root_whose_root_doubler_refuses_gives_way_to_the_next(kit_designs: dict,
+                                                                 monkeypatch: pytest.MonkeyPatch) -> None:
+    sizing, layout, airfoil = _marginal_g1(kit_designs)
+    monkeypatch.setattr(spar_choice, "root_doubler",
+                        _refusing_for(WIDE_ROOT_OD_M, spar_choice.root_doubler, "WR-01: a hole breaks out (test)"))
+    assert _root_od(stiffened_spar_plan(sizing, layout, airfoil, NARROW_HEAVY_STOCK)) == NARROW_ROOT_OD_M
+
+
+def test_when_every_root_refuses_the_refusal_names_each(kit_designs: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    sizing, layout, airfoil = _marginal_g1(kit_designs)
+
+    def refuse(layout: Any, spar: Any, *args: Any, **kwargs: Any) -> Any:
+        raise KitUnavailable(f"WM-R: no room for the {_root_od(spar) * 1e3:.0f} mm socket (test)")
+    monkeypatch.setattr(spar_choice, "fuselage_parts", refuse)
+    with pytest.raises(KitUnavailable) as caught:
+        stiffened_spar_plan(sizing, layout, airfoil, NARROW_HEAVY_STOCK)
+    message = str(caught.value)
+    assert message.startswith("WM-R: no room for the 13 mm socket (test)")  # the OD-first root's, as before
+    assert "14x12 mm: WM-R: no room for the 14 mm socket (test)" in message
+
+
+# ------------------------------------------------------------------------------------------ M2 ---
+def test_a_design_without_a_cruise_speed_keeps_the_strength_plan_floor(kit_designs: dict) -> None:
+    sizing, bom = kit_designs["g1"]
+    legacy = sizing.model_copy(update={"v_cruise_ms": None})
+    diameter = kit_pod.kit_fuselage_diameter_m(sizing, bom, S)
+    assert kit_pod._wing_box_floor_m(legacy, bom, diameter, S) is not None
+
+
+# ------------------------------------------------------------------------------------------ M3 ---
+def test_the_wing_spar_choice_is_memoised(kit_designs: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    sizing, layout, airfoil = _marginal_g1(kit_designs)
+    first = wing_spar_choice(sizing, layout, airfoil, NARROW_HEAVY_STOCK)
+
+    def no_rebuild(*_: Any, **__: Any) -> Any:
+        raise AssertionError("a memoised choice must not run the chain again")
+    monkeypatch.setattr(spar_choice, "stiffen_spar", no_rebuild)
+    assert wing_spar_choice(sizing, layout, airfoil, NARROW_HEAVY_STOCK) == first
+
+
+# ---------------------------------------------------------------------------------- M7 and M10 ---
+@pytest.fixture(scope="module")
+def g2_kit(kit_designs: dict) -> tuple[Any, Any, float]:
+    sizing, bom = kit_designs["g2"]
+    layout = _fitted_layout(sizing, bom)
+    spar = stiffened_spar_plan(sizing, layout, load_airfoil(layout.airfoil), S, strict_pin=False)
+    return layout, spar, sizing.vtol_thrust_per_motor_n
+
+
+def test_the_lift_booms_are_mirrored_and_pick_the_same_tube(g2_kit: tuple) -> None:
+    layout, spar, thrust = g2_kit
+    right, left = sorted(layout.vtol_booms, key=lambda b: -b.y_m)
+    assert right.y_m == pytest.approx(-left.y_m) and right.diameter_m == left.diameter_m
+    assert (boom_parts.lift_boom_choice(right, layout, thrust, spar, S)
+            == boom_parts.lift_boom_choice(left, layout, thrust, spar, S))
+
+
+def test_the_kits_ribs_clear_the_chosen_booms_keep_out(g2_kit: tuple) -> None:
+    layout, spar, thrust = g2_kit
+    keep_out = boom_parts.lift_boom_keep_out(layout, S, thrust, spar)
+    assert keep_out and not any(zone.contains(y) for zone in keep_out for y in spar.rib_stations_m[1:])
+    _, tubes = boom_parts.boom_parts(layout, spar, S, lift_thrust_n=thrust)
+    cut: list[TubeStock] = [t.tube for t in tubes if t.role == "lift_boom"]
+    chosen = [boom_parts.lift_boom_choice(b, layout, thrust, spar, S) for b in layout.vtol_booms]
+    assert cut == chosen  # the clamps are cut for the tubes whose keep-outs the ribs clear

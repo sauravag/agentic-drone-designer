@@ -69,8 +69,8 @@ def layout_joint_y_m(layout: AircraftLayout) -> float:
 
 def epp_spar_plan(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> SparPlan:
     """The EPP wing spar plan at the layout's joint: the shared selection's members and socket with the tube-alone
-    stiffness report (no D-box), chosen among the roots that also pass the R14 insertion there (K-36), the R31 pin at the first chord station the root rib takes
-    (K-40), and the plywood root rib as the only rib station. Refused readably (`KitUnavailable`, naming the check)
+    stiffness report (no D-box), chosen among the roots that also pass the R14 insertion there (K-36), the R31 pin at
+    the first chord station the root rib takes (K-40), and the plywood root rib as the only rib station. Refused readably (`KitUnavailable`, naming the check)
     when no stock spar passes."""
     wing = dataclasses.replace(kit_wing_spar_inputs(sizing, settings), joint_y_m=layout_joint_y_m(layout))
     try:
@@ -93,16 +93,20 @@ def _stock_of(plan: SparPlan) -> tuple[object, ...]:
 
 
 def _default_reselection(booked_wing: WingSparInputs, spar: SparPlan) -> Optional[str]:
-    """Why the kit's settings select other tubes than the defaults would at the kit's joint; None when they agree.
-    The default stock may build no spar there at all (custom stock at a widened pod's joint)."""
+    """Why the kit's spar is not the one sizing's rule selects at the kit's joint; None when they agree. The kit's
+    settings may select other tubes than the defaults (or the default stock may build no spar there at all: custom
+    stock at a widened pod's joint), or (review M6) the root sizing's rule takes there, which does not check the R14
+    insertion, fails it, so the kit takes another."""
+    at_joint_wing = dataclasses.replace(booked_wing, joint_y_m=spar.joint_y_m)
     try:
-        at_joint = epp_wing_spar(dataclasses.replace(booked_wing, joint_y_m=spar.joint_y_m), DEFAULT_FABRICATION,
-                                 insertion=True)
+        at_joint = epp_wing_spar(at_joint_wing, DEFAULT_FABRICATION, insertion=True)
     except SparTubeError:
         return "selected with the kit's fabrication settings: the default stock builds no spar at this joint"
-    if _stock_of(spar) == _stock_of(at_joint.plan):
-        return None
-    return "selected with the kit's fabrication settings, not the defaults sizing booked it with"
+    if _stock_of(spar) != _stock_of(at_joint.plan):
+        return "selected with the kit's fabrication settings, not the defaults sizing booked it with"
+    if _stock_of(epp_wing_spar(at_joint_wing, DEFAULT_FABRICATION).plan) != _stock_of(spar):
+        return "reselected: the root sizing's rule takes at this joint fails the R14 insertion there"
+    return None
 
 
 def spar_note(sizing: SizingOutput, spar: SparPlan, settings: FabricationSettings) -> tuple[str, ...]:

@@ -19,7 +19,9 @@ from tests.reference_designs import G1_ELECTRIC_FW
 # (reason: docs/superpowers/plans/2026-12-10-later-queue-rebaseline-notes.md).
 # feat/later-queue Task 7 (K-36, ruling L-2): g1 sizing/layout and g1_kit kit moved: the wing root is now the lightest
 # that passes the whole kit chain, so a root refused at the pin/bolt station gives way to the next (same notes file).
-FIXED_WING_GOLDEN_DIGEST: Final[str] = "57dbe74f61569a5f9a0251d6920a3a1fbab9e5631dd2bfa8fa60653e4a327c0a"
+# Tasks 7-8 fix round 1 (ruling L-8): g1 sizing/layout moved again (+6 g): the pod search now sizes the wing box for
+# the root the kit builds (strict first, ruling L-6), so the pod widens back to 163.8 mm (same notes file).
+FIXED_WING_GOLDEN_DIGEST: Final[str] = "88ffbccedf6827b9db4cbc30ee2d96d61a0fa2ce4f6ac25073014bd08fde5c3c"
 PRE_FPV_TABLES: Final[frozenset[str]] = frozenset({
     "cruise_motors", "vtol_motors", "ice_generators", "cells", "propellers", "escs", "payloads",
     "gps_units", "airspeed_sensors", "power_modules", "rc_receivers", "telemetry_links"})
@@ -35,6 +37,8 @@ BOM_COMPUTED_KEYS: Final[frozenset[str]] = frozenset({"total_hardware_mass_kg"})
 # 4S pack, motor and ESC, while the saved flight-control G1 design keeps its 2S set; the run's powertrain is pinned by
 # the sizing golden's propulsion match instead, and every other BOM line by the saved design.
 POWERTRAIN_KEYS: Final[frozenset[str]] = frozenset({"battery", "cruise_motor", "cruise_esc"})
+# The run's battery, cruise motor and cruise ESC records (later-queue Task 7 re-baseline, ruling L-2; review M5).
+G1_RUN_POWERTRAIN: Final[Path] = Path(__file__).parent / "data" / "g1_run_powertrain.json"
 
 
 class _FixedClock(dt.datetime):
@@ -94,3 +98,5 @@ def test_fixed_wing_run_outputs_match_the_goldens(tmp_path: Path, monkeypatch: p
     assert (bom["battery"]["series"], bom["cruise_motor"]["name"], bom["cruise_esc"]["name"]) == (
         match["series"], match["cruise_motor"], match["cruise_esc"])
     assert bom["battery"]["name"] == sizing["battery_pack_name"]
+    powertrain = {k: bom[k] for k in sorted(POWERTRAIN_KEYS)}  # every value of the three records, not only names
+    assert canonical(strip_display_only(powertrain), digits=SNAPSHOT_DIGITS) == G1_RUN_POWERTRAIN.read_text().strip()

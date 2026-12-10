@@ -292,7 +292,10 @@ def lift_boom_choice(boom: Boom, layout: AircraftLayout, thrust_n: float, spar: 
                      settings: FabricationSettings) -> TubeStock:
     """K-36, ruling L-3: the first of `lift_boom_candidates` (R21/R22, lightest first) whose clamp can be cut against
     the wing ribs moved clear of that tube's own keep-out (`_ribs_clear_of`). None: `lift_boom_refusal` when no tube
-    passes R21/R22, else the clamp refusal of the tube the OD-first pick took (the smallest, then lightest)."""
+    passes R21/R22, else the clamp refusal of the tube the OD-first pick took (the smallest, then lightest).
+    The keep-out puts the candidate at every boom: the layout places lift booms in mirrored pairs (same |y|, diameter
+    and hub arms), so both sides choose the same tube and one panel's ribs serve both (review M7, pinned by
+    tests/test_root_choice.py)."""
     arm = _lift_arm_m(boom, layout)
     candidates = lift_boom_candidates(thrust_n, arm, boom.diameter_m, settings)
     if not candidates:

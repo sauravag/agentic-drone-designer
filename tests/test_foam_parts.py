@@ -8,6 +8,7 @@ is refused at its nose block (Task 5: no chin bumper that fits under the motor m
 speed, `test_foam_checks.test_epp_kits_run_the_foam_checks`), so the tractor's blocks are tested through
 `foam_blocks` itself and its kit-level geometry through the pusher's (the same panel code)."""
 
+import dataclasses
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -505,6 +506,24 @@ def test_spar_note_when_the_default_stock_cannot_build_a_spar_at_the_kit_joint(
     monkeypatch.setattr(epp_kit, "epp_wing_spar", no_default_spar_at_the_kit_joint)
     (note,) = epp_kit.spar_note(pusher.sizing, spar, SETTINGS)
     assert "the default stock builds no spar at this joint" in note and "sizing booked" in note
+
+
+def test_spar_note_when_the_insertion_reselects_the_root(pusher: EppCase, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review M6: at the kit's joint, the root sizing's rule (no insertion check) would take fails R14 there, so the kit
+    takes another; the note says why instead of staying silent."""
+    spar = pusher.kit.spar
+    real = epp_kit.epp_wing_spar
+    other_socket = TubeStock(od_m=spar.socket.od_m + 0.002, id_m=spar.socket.id_m)
+
+    def unchecked_differs(wing: Any, settings: Any, *, insertion: bool = False) -> Any:
+        chosen = real(wing, settings, insertion=insertion)
+        if insertion or abs(wing.joint_y_m - spar.joint_y_m) > 1e-9:
+            return chosen
+        return dataclasses.replace(chosen, plan=dataclasses.replace(chosen.plan, socket=other_socket))
+
+    monkeypatch.setattr(epp_kit, "epp_wing_spar", unchecked_differs)
+    (note,) = epp_kit.spar_note(pusher.sizing, spar, SETTINGS)
+    assert "R14 insertion" in note and "sizing booked" in note
 
 
 def test_block_note_when_the_built_blocks_differ_from_what_sizing_booked(light_pusher: EppCase,

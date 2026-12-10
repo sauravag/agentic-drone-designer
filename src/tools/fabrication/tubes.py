@@ -547,28 +547,48 @@ def root_candidates(depth_m: float, cases: tuple[LoadCase, ...],
 
 
 def lightest_buildable(roots: Sequence[TubeStock], build: Callable[[TubeStock], Built],
-                       mass_kg: Callable[[Built], float], *, none_fits: KitUnavailable) -> Built:
+                       mass_kg: Callable[[Built], float], *, none_fits: KitUnavailable,
+                       bound: Optional[Callable[[TubeStock], float]] = None) -> Built:
     """K-36: run the whole downstream chain (`build`) on each root and return the built result of least `mass_kg`,
-    ties to the smaller root OD. A root whose build raises KitUnavailable is skipped. When none builds, the first
-    root's refusal is re-raised (`roots` in OD order: the refusal the OD-first pick gave); with no roots at all,
-    `none_fits`. One build per root, so it is bounded by the stock list."""
+    ties to the smaller root OD. A root whose build raises KitUnavailable is skipped. With `bound` (a cheap lower
+    bound on a root's `mass_kg`, which may itself refuse the root), roots are built in bound order and the search
+    stops at the first whose bound reaches the best built mass. When none builds, the first root's refusal is raised
+    (`roots` in OD order: the refusal the OD-first pick gave), followed by every other root's (`all_refused`); with
+    no roots at all, `none_fits`. At most one build per root, so it is bounded by the stock list."""
     if not roots:
         raise none_fits
-    best: Optional[tuple[float, float, Built]] = None
-    first_refusal: Optional[KitUnavailable] = None
-    for root in roots:
+    refusals: dict[int, KitUnavailable] = {}
+    order: list[tuple[float, float, int]] = []  # (bound, OD, index into roots)
+    for k, root in enumerate(roots):
         try:
-            built = build(root)
+            order.append((bound(root) if bound is not None else 0.0, root.od_m, k))
         except KitUnavailable as exc:
-            first_refusal = first_refusal or exc
+            refusals[k] = exc
+    order.sort()
+    best: Optional[tuple[float, float, Built]] = None
+    for low, _, k in order:
+        if best is not None and bound is not None and low >= best[0]:
+            break  # this root, and every later one, weighs at least the best already built
+        try:
+            built = build(roots[k])
+        except KitUnavailable as exc:
+            refusals[k] = exc
             continue
         mass = mass_kg(built)
-        if best is None or (mass, root.od_m) < (best[0], best[1]):
-            best = (mass, root.od_m, built)
+        if best is None or (mass, roots[k].od_m) < (best[0], best[1]):
+            best = (mass, roots[k].od_m, built)
     if best is not None:
         return best[2]
-    assert first_refusal is not None  # roots is non-empty and every build refused
-    raise first_refusal
+    raise all_refused([(roots[k], refusals[k]) for k in sorted(refusals)])
+
+
+def all_refused(refusals: Sequence[tuple[TubeStock, KitUnavailable]]) -> KitUnavailable:
+    """Review M1: the first root's refusal (its type kept), followed by each other root's, named by its size."""
+    (root, first), *others = refusals
+    if not others:
+        return first
+    tried = "; ".join(f"{tube_size_label(other)}: {exc}" for other, exc in others)
+    return type(first)(f"{first} (the {tube_size_label(root)} root; the other roots tried were refused too: {tried})")
 
 
 def _stations(joint_m: float, semi_span_m: float) -> list[float]:

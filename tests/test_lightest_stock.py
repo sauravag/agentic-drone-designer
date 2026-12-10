@@ -9,8 +9,8 @@ from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings, Tu
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME
 from src.tools.fabrication.tubes import (
-    KitUnavailable, lift_boom_candidates, lift_boom_tube, lightest_buildable, lightest_first, pick_socket,
-    smallest_passing,
+    BOOM_DEFLECTION_FRACTION, KitUnavailable, cantilever_deflection_m, lift_boom_candidates, lift_boom_tube,
+    lightest_buildable, lightest_first, pick_socket, smallest_passing,
 )
 from src.tools.structures.spar_tube import (
     TailPanelInputs, epp_tail_spar, spar_station_thickness_ratio, tail_spar_mass_kg,
@@ -106,8 +106,51 @@ def test_lightest_buildable_breaks_a_mass_tie_by_the_smaller_diameter():
 def test_lightest_buildable_reraises_the_od_first_refusal():
     def build(root: TubeStock) -> TubeStock:
         raise KitUnavailable(f"refused {root.od_m * 1e3:.0f} mm")
-    with pytest.raises(KitUnavailable, match="^refused 10 mm$"):
+    with pytest.raises(KitUnavailable, match="^refused 10 mm"):  # first; M1 names the others after it
         lightest_buildable((NARROW_ROOT, WIDE_ROOT), build, lambda r: r.area_m2, none_fits=NO_ROOT)
+
+
+def test_lightest_buildable_names_every_roots_refusal():
+    def build(root: TubeStock) -> TubeStock:
+        raise KitUnavailable(f"refused {root.od_m * 1e3:.0f} mm")
+    with pytest.raises(KitUnavailable) as caught:
+        lightest_buildable((NARROW_ROOT, WIDE_ROOT), build, lambda r: r.area_m2, none_fits=NO_ROOT)
+    message = str(caught.value)
+    assert message.startswith("refused 10 mm")  # the OD-first refusal leads, as before K-36
+    assert "10x8 mm" in message and "12x10 mm: refused 12 mm" in message
+
+
+def test_lightest_buildable_keeps_the_refusal_type():
+    class Narrow(KitUnavailable):
+        pass
+
+    def build(root: TubeStock) -> TubeStock:
+        raise Narrow("narrow") if root == NARROW_ROOT else KitUnavailable("wide")
+    with pytest.raises(Narrow):
+        lightest_buildable((NARROW_ROOT, WIDE_ROOT), build, lambda r: r.area_m2, none_fits=NO_ROOT)
+
+
+def test_lightest_buildable_stops_once_the_bound_cannot_beat_the_best():
+    built: list[TubeStock] = []
+    bounds = {NARROW_ROOT.od_m: 0.1, WIDE_ROOT.od_m: 0.5}
+
+    def build(root: TubeStock) -> TubeStock:
+        built.append(root)
+        return root
+    masses = {NARROW_ROOT.od_m: 0.3, WIDE_ROOT.od_m: 0.6}
+    chosen = lightest_buildable((WIDE_ROOT, NARROW_ROOT), build, lambda r: masses[r.od_m], none_fits=NO_ROOT,
+                                bound=lambda r: bounds[r.od_m])
+    assert chosen == NARROW_ROOT and built == [NARROW_ROOT]  # 0.5 >= 0.3: the wide root is never built
+
+
+def test_lightest_buildable_skips_a_root_whose_bound_refuses():
+    def bound(root: TubeStock) -> float:
+        if root == NARROW_ROOT:
+            raise KitUnavailable("no socket")
+        return root.area_m2
+    chosen = lightest_buildable((NARROW_ROOT, WIDE_ROOT), lambda r: r, lambda r: r.area_m2, none_fits=NO_ROOT,
+                                bound=bound)
+    assert chosen == WIDE_ROOT
 
 
 def test_lightest_buildable_with_no_root_raises_the_callers_refusal():
@@ -143,7 +186,8 @@ MARGINAL_CRUISE_MS = 18.5
 
 
 def test_custom_stock_where_od_order_is_not_mass_order_builds_the_lighter_root(kit_designs: dict):
-    from src.tools.fabrication.build_kit import kit_spar_plan, stiffened_spar_plan  # CAD stack (M5)
+    from src.tools.fabrication.build_kit import stiffened_spar_plan  # CAD stack (M5)
+    from src.tools.fabrication.spar_choice import kit_spar_plan
     from tests.cad_helpers import _fitted_layout
 
     sizing, bom = kit_designs["g1"]
@@ -162,11 +206,21 @@ LIFT_ARM_M = 0.4
 LIFT_CAP_M = 0.040
 
 
-def test_lift_boom_candidates_rank_lightest_first():
+THIN_WIDE_BOOM = TubeStock(od_m=0.025, id_m=0.023)  # 75 mm^2, I = 5440 mm^4
+THICK_NARROW_BOOM = TubeStock(od_m=0.020, id_m=0.016)  # 113 mm^2, I = 4640 mm^4
+TOO_FLEXIBLE_BOOM = TubeStock(od_m=0.022, id_m=0.020)  # I = 3650 mm^4: deflects past 1 % of the arm
+
+
+def test_lift_boom_candidates_rank_a_lighter_wider_tube_first():
     candidates = lift_boom_candidates(LIFT_THRUST_N, LIFT_ARM_M, LIFT_CAP_M, S)
-    assert len(candidates) > 1
-    assert candidates == lightest_first(candidates)
-    assert lift_boom_tube(LIFT_THRUST_N, LIFT_ARM_M, LIFT_CAP_M, S) == candidates[0]
+    assert candidates.index(THIN_WIDE_BOOM) < candidates.index(THICK_NARROW_BOOM)
+    assert lift_boom_tube(LIFT_THRUST_N, LIFT_ARM_M, LIFT_CAP_M, S) == THIN_WIDE_BOOM
+
+
+def test_lift_boom_candidates_exclude_a_tube_that_fails_r22():
+    limit_m = BOOM_DEFLECTION_FRACTION * LIFT_ARM_M
+    assert cantilever_deflection_m(TOO_FLEXIBLE_BOOM, LIFT_THRUST_N, LIFT_ARM_M, S) > limit_m
+    assert TOO_FLEXIBLE_BOOM not in lift_boom_candidates(LIFT_THRUST_N, LIFT_ARM_M, LIFT_CAP_M, S)
 
 
 def test_lift_boom_skips_a_tube_whose_clamp_cannot_be_cut(monkeypatch: pytest.MonkeyPatch, kit_designs: dict):
