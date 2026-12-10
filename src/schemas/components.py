@@ -1,9 +1,10 @@
 """COTS hardware schemas. Column names follow SRS §4.2; `capacity_wh` and `bsfc_kg_kwh` are
 catalog (I/O-boundary) units and are exposed in SI via `capacity_j` / `bsfc_kg_per_j`."""
 
-from typing import Annotated, Final, Literal, Optional
+import math
+from typing import Annotated, Any, Final, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ModelWrapValidatorHandler, computed_field, model_validator
 
 from src.schemas.assumptions import Chemistry
 from src.schemas.requirements import CUBE_ORANGE_PLUS, CUSTOM_PAYLOAD, FlightControllerId
@@ -315,6 +316,11 @@ class ComponentNeeds(BaseModel):
     avionics_notes: tuple[str, ...] = ()
 
 
+HARDWARE_MASS_KEY: Final[str] = "total_hardware_mass_kg"  # SelectedBOM's computed field, written to bom.json
+# A saved total must equal the recomputed one: the JSON float round trip, the same basis as fpv_state.AIR_MASS_REL_TOL.
+HARDWARE_MASS_REL_TOL: Final[float] = 1e-9
+
+
 class SelectedBOM(BaseModel):
     """Discrete COTS bill of materials. Serialises directly to bom.json."""
 
@@ -343,6 +349,20 @@ class SelectedBOM(BaseModel):
     rc_receiver: Optional[RcReceiver] = None
     telemetry_link: Optional[TelemetryLink] = None
     avionics_notes: tuple[str, ...] = ()
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _saved_hardware_mass(cls, data: Any, handler: ModelWrapValidatorHandler["SelectedBOM"]) -> "SelectedBOM":
+        """A saved bom.json carries the computed total: accept it only when it equals the recomputed value."""
+        if not isinstance(data, dict) or HARDWARE_MASS_KEY not in data:
+            return handler(data)
+        saved = data[HARDWARE_MASS_KEY]
+        bom = handler({k: v for k, v in data.items() if k != HARDWARE_MASS_KEY})
+        if not isinstance(saved, (int, float)) or not math.isclose(
+                saved, bom.total_hardware_mass_kg, rel_tol=HARDWARE_MASS_REL_TOL):
+            raise ValueError(f"{HARDWARE_MASS_KEY} {saved!r} does not match the parts' "
+                             f"{bom.total_hardware_mass_kg!r} kg")
+        return bom
 
     @property
     def built_payload(self) -> Payload:
