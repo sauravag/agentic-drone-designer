@@ -11,8 +11,8 @@ Four items, all from the kit's own rules and stock:
   `scripts/derive_kit_pod_density.py`), over sizing's wetted area at the kit pod;
 - the tail boom is the stock tube rule R13 picks at the kit pod (`tubes.boom_tube` of `tail_boom_diameter_m`), at the
   run's carbon density;
-- the glue is the kit's `glue_fraction` of the glued structure: the pod less its 1.5 mm balsa sheet cover, the tail boom, and
-  the wing and tail spar tubes (the foam itself is bonded with thin glue lines, `kit_mass`).
+- the glue is the kit's `glue_fraction` of the glued structure: the pod less its 1.5 mm balsa sheet cover, the tail
+  boom, and the wing and tail spar tubes (the foam itself is bonded with thin glue lines, `kit_mass`).
 Lift booms are untouched. All values SI.
 """
 
