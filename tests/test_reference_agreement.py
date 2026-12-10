@@ -3,7 +3,7 @@
 For each of them, the host closure (`size_as_built`) labels the sizing as kit-built, and the converged sizing's kit
 items equal `kit_ledger` of the default-station kit built from that very state, within `BUILT_LOOP_TOL` of MTOW.
 
-g1 and g1_epp_hand have no self-consistent kit state (rulings K-57, K-64, K-65): their sizing is the model's and is
+g1 (and g1_epp_hand on the Raptor, before later-queue Task 13) have no self-consistent kit state (rulings K-57, K-64, K-65): their sizing is the model's and is
 labelled `CYCLE_RESOLVED_KIT_SOURCE`. For them the test checks the label, that the reported ledger is the kit built at
 the resolved state, and that the gap is stated in the cycle note; their sizing breakdown is not the kit's, by design.
 """
@@ -26,8 +26,10 @@ from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m  # noqa: E402
 from tests.reference_designs import CASES  # noqa: E402
 
 # The references whose kit built at the Step 2 re-baseline (notes, "Step 2", the seven references).
-SETTLED_KIT_CASES: Final[tuple[str, ...]] = ("g1_vtail", "g1_hand")
-CYCLE_RESOLVED_CASES: Final[tuple[str, ...]] = ("g1", "g1_epp_hand")
+# Later-queue Tasks 12-13 (rulings L-13, L-14): g1_epp_hand, on the NightHawk2-UZ and sized first on the kit-structure
+# model, settles on its own kit (11 passes); it was cycle-resolved on the Raptor.
+SETTLED_KIT_CASES: Final[tuple[str, ...]] = ("g1_vtail", "g1_hand", "g1_epp_hand")
+CYCLE_RESOLVED_CASES: Final[tuple[str, ...]] = ("g1",)
 CYCLE_NOTE_MARK: Final[str] = "cycle resolved to the kit"
 
 

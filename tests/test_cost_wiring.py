@@ -61,7 +61,7 @@ def test_rebuilt_estimate_run_set_matches_sizing(designs, case):  # R8, all seve
 
 
 def test_edited_named_payload_runs_use_the_booked_datasheet_power(designs):  # kit-fix K-3: sizing books datasheet
-    sizing, bom = designs["g1_epp_hand"]  # NextVision Raptor, 7 W datasheet
+    sizing, bom = designs["g1_epp_hand"]  # NextVision NightHawk2-UZ, 6 W datasheet
     edited = CASES["g1_epp_hand"].model_copy(update={"payload_power_w": 40.0})
     assert estimate_wire_runs(sizing, edited, bom.battery) == estimate_wire_runs(sizing, CASES["g1_epp_hand"],
                                                                                 bom.battery)

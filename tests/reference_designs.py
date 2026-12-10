@@ -32,6 +32,12 @@ CASES: dict[str, OperationalRequirements] = {
 # 3.93 kg on master 1b5fc51; 3.99 kg at the kit-fix Step 1 re-baseline). Kit-fix Task 12: the g1 reference (2 h)
 # carries the tractor kit geometry, and g1_kit now refuses at its wing bolt (K-45/K-47: the plate bolt sits at the
 # skin rim); its golden `kit` snapshot (tests/golden.py KIT_CASES) pins that refusal, the one test that still needs it.
+# The EPP hand-launch mission as it flew the NextVision Raptor (0.64 kg, 7 W, its datasheet values) before later-queue
+# Task 13 swapped the example to the NightHawk2-UZ (user decision 2026-12-10: the Raptor mission does not close on the
+# kit's real masses). A test input only: the EPP speed pins and the Raptor's datasheet-booking tests run on it.
+RAPTOR_EPP_HAND: OperationalRequirements = G1_EPP_HAND.model_copy(
+    update={"payload_model": "NextVision Raptor", "payload_mass_kg": 0.64, "payload_power_w": 7.0})
+
 G1_KIT_ENDURANCE_H: float = 1.75
 KIT_VARIANTS: dict[str, OperationalRequirements] = {
     "g1_kit": G1_ELECTRIC_FW.model_copy(update={"mission_name": "G1 kit variant (1.75 h)",

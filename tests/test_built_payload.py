@@ -44,7 +44,7 @@ def test_a_custom_payload_is_booked_at_its_stated_mass_and_power_in_the_class_en
 def test_a_named_payload_is_built_at_its_datasheet_row(catalog: Path) -> None:
     _, bom = _design(catalog, G1_EPP_HAND)
     assert bom.payload_booked is None
-    assert bom.built_payload == bom.payload and bom.payload.mass_kg == pytest.approx(0.64)
+    assert bom.built_payload == bom.payload and bom.payload.mass_kg == pytest.approx(0.32)  # NightHawk2-UZ row
 
 
 def test_the_placed_payload_and_the_hardware_total_carry_the_booked_mass(g1) -> None:

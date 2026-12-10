@@ -58,7 +58,8 @@ def pusher(catalog: Path) -> EppCase:
     return case
 
 
-# Step 1 re-baseline (kit-fix spec §5.1): with the Raptor booked at its 0.64 kg datasheet mass the pusher example sizes
+# Step 1 re-baseline (kit-fix spec §5.1; the example then flew the Raptor, swapped for the NightHawk2-UZ in later-queue
+# Task 13): with the Raptor booked at its 0.64 kg datasheet mass the pusher example sized
 # to 3.55 kg and an 18 mm root spar that its own sized pod cannot seat (insertion 52 mm < 54 mm; the kit builds at the
 # widened kit pod), and its kit pod sizes a shorter nose block than sizing booked. The note tests that need sizing's
 # own pod to build a spar, and the kit's blocks to equal the booked ones, run on this lighter flight (2.97 kg, 16 mm

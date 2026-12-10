@@ -13,3 +13,36 @@ One line per golden, pinned value or reference figure that moves, with the reaso
 - C (Task 11): the g1 4 h auto hybrid (Task 10) still closes with the genset booked from the rows: the genset is floored at the smallest row (0.35 kW, 1.6 kg) instead of 0.132 kg, so MTOW goes from 2.936 to 5.207 kg and the cruise motor re-matches from QAA2814-430KV to QAA2814-600KV (ESC 20A -> 30A 6S, 10x10 -> 10x8 in prop). Not a pinned reference. Caveat: this closure rests on the ESTIMATED "2-stroke genset 0.35 kW" catalogue row (its 6S regulated variant); Task 9 found no real genset of 1 kW or less, so it has no real counterpart. The motor side is sourced.
 - C (Tasks 9-11 review spot-check): g1_vtail, g1_epp_hand and g1_hand keep their motors and MTOW across Tasks 10-11. A fresh `size_aircraft` at 148b189 (before the QAA2814 rows) and at the Task 11 fix round gives the same: g1_vtail Outrunner 2212-966KV 5.0439 kg, g1_epp_hand Outrunner 2212-966KV 3.5632 kg, g1_hand Outrunner 2814-1342KV 6.9318 kg (also g1 2212-1713KV 4.2779 kg, g2 and g2_vtail 5025-203KV unchanged; standalone sizing, not the kit-closed golden run).
 - F (Task 5, ruling L-12): `tests/test_cost_rules.py::test_repo_prices_reference_pack_assemblies` pin for the 30 A 4S Li-ion pack moves from comparables [30.0] to [30.0, 100.0] and range 43.125 - 143.75 x 1.25 = 179.6875: the new Batteryspace 100 A BMS row legitimately meets the existing key. The 40 A 4S case (g1_vtail) moves from no match to that one row, for the same reason.
+- A (Task 12, rulings L-13, L-14): the kit-structure sizing model (`sizing.kit_structure`) re-sizes the closure's
+  first pass for EPP (foam) kit designs only. It books:
+  - the kit's pod floor;
+  - the plywood pod at 1.45 kg/m2, derived by `scripts/derive_kit_pod_density.py` (master 7cea206: mean 1.4480);
+  - the R13 stock tail boom;
+  - glue on the EPP structure.
+  Built-up kits keep the generic model and do not move. Their closures (g1, g1_vtail, g1_hand: sizing, BOM, built
+  ledger, pod, passes) are identical to 505f7d6, except that the budget note now reads "12 closure passes + 1 CAD
+  re-size ... = 2028 sizings" (was "8 ... = 1404", L-14). Their goldens are unchanged. `closure.MAX_BUILT_PASSES`
+  goes from 8 to 12 (L-14: a monotone, shrinking sequence still settling).
+- A (Task 13, user decision 2026-12-10): the g1_epp_hand example flies the NextVision NightHawk2-UZ (0.32 kg, 6 W,
+  payload_catalog) instead of the Raptor (0.64 kg, 7 W).
+
+  | g1_epp_hand | Before (Raptor, generic model) | After (NightHawk2-UZ, kit model) |
+  |---|---|---|
+  | Sized | 3.5632 kg | 3.8613 kg |
+  | As built | 3.9700 kg | 3.8613 kg |
+  | Gap | +11.4 % | +0.0 % |
+  | Passes | 5 (cycle-resolved) | 11 (settled on its kit) |
+  | Pod | 165.6 mm | 166.7 mm |
+  | Stall at as-built mass | 8.80 m/s | 8.33 m/s |
+  | Reserve at as-built mass | 16.1 % (gate FAIL) | 20.3 % (gate PASS) |
+
+  After the change, the first pass is 3.460 kg on a 132.5 mm kit-model pod.
+- A (Tasks 12-13), test moves:
+  - `test_as_built_closure::test_epp_hand_resolves_to_the_state_closest_to_its_as_built_mass` is replaced by
+    `test_epp_hand_settles_on_its_kit` (3.8613 kg, 11 passes, pod 166.7 mm).
+  - In `test_reference_agreement`, g1_epp_hand moves from CYCLE_RESOLVED_CASES to SETTLED_KIT_CASES.
+  - These keep their Raptor pins, unchanged, on the test input `tests.reference_designs.RAPTOR_EPP_HAND`:
+    `test_as_built_gate`'s gearless row (now "raptor_epp_hand", +14.3 %, stall-cap FAIL), the `test_epp_performance`
+    speed pins, and the Raptor datasheet-booking tests in `test_payload_booking`.
+  - `test_as_built_limits` keeps 3.563 / 4.072 kg as synthetic inputs.
+  - `test_built_payload` books the NightHawk2-UZ row (0.32 kg).

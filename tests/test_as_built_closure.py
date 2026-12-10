@@ -27,7 +27,7 @@ from src.tools.sizing.errors import SizingDivergenceError, SparTubeError  # noqa
 from src.tools.sizing.mission_solver import EPP_STRUCTURE_KEYS, component_needs, size_aircraft  # noqa: E402
 from src.tools.sizing.topology import GROUP2_UPPER_KG  # noqa: E402
 from tests.reference_designs import (G1_ELECTRIC_FW, G1_EPP_HAND, G1_VTAIL_PUSHER_FW, G3_HYBRID_VTOL,  # noqa: E402
-                                     KIT_VARIANTS, REQ_FAILED)
+                                     KIT_VARIANTS, RAPTOR_EPP_HAND, REQ_FAILED)
 
 A = DEFAULT_ASSUMPTIONS
 S = DEFAULT_FABRICATION
@@ -127,15 +127,21 @@ def test_g1_resolves_its_kit_cycle_to_the_kit(g1_closed: ClosedDesign,
     assert "(-3.8%)" in cycle and "pass 2: 4.083 kg, kit no (WR-01: " in cycle and "e/d 2.43 < 2.5" in cycle
 
 
-def test_epp_hand_resolves_to_the_state_closest_to_its_as_built_mass(db: Path) -> None:
-    """g1_epp_hand grows on each pass's heavier kit (3.56 -> 4.15 -> 5.03 -> 5.98 kg) until the kit refuses, then the
-    model returns: of the states whose kit builds, the model's is closest to its as-built mass (+11.4 %; Task 13's
-    +11.6 % was on `build_matched_kit`)."""
-    closed = size_as_built(G1_EPP_HAND, None, A, S, db)
-    assert closed.built is not None and closed.passes == 5
-    assert closed.sizing.mtow_kg == size_aircraft(G1_EPP_HAND).mtow_kg
-    cycle = next(n for n in closed.notes if n.startswith("kit/no-kit cycle resolved to the kit"))
-    assert "(+11.4%)" in cycle and "pass 4: 5.976 kg, kit no (the centreline overwrap" in cycle
+def test_epp_hand_settles_on_its_kit(epp_closed: ClosedDesign) -> None:
+    """Later-queue Tasks 12-13 (rulings L-13, L-14): on the NightHawk2-UZ, sized first on the kit-structure model,
+    g1_epp_hand climbs monotonically (3.460 -> 3.861 kg, each step about half the last) and settles on its own kit in
+    11 passes, sized = as built. Before (the Raptor on the generic model) it resolved a kit/no-kit cycle at +11.4 %."""
+    assert epp_closed.built is not None and epp_closed.sizing.structure_source == "kit"
+    assert epp_closed.passes == 11 <= MAX_BUILT_PASSES
+    assert epp_closed.sizing.mtow_kg == pytest.approx(3.8613, abs=5e-5)
+    assert epp_closed.built.pod_diameter_m == pytest.approx(0.1667, abs=5e-5)
+    assert as_built_kg_of(epp_closed) == pytest.approx(epp_closed.sizing.mtow_kg, rel=closure.BUILT_LOOP_TOL)
+
+
+def as_built_kg_of(closed: ClosedDesign) -> float:
+    assert closed.built is not None
+    breakdown = closed.sizing.empty_mass_breakdown
+    return closed.sizing.mtow_kg + sum(mass - breakdown.get(key, 0.0) for key, mass in closed.built.items.items())
 
 
 def test_g3_is_model_estimate(db: Path) -> None:
@@ -157,14 +163,16 @@ def _refuse_spar(*_: object, **__: object) -> float:
 
 def test_built_epp_structure_skips_sizing_own_spar_check(monkeypatch: pytest.MonkeyPatch) -> None:
     """Review M6 / K-56: with a built mass carrying the EPP wing, tail and blocks, the built kit's spar is the truth:
-    sizing's own spar selection (which can refuse a design whose kit built) is not run."""
-    model = size_aircraft(G1_EPP_HAND)
+    sizing's own spar selection (which can refuse a design whose kit built) is not run. On the Raptor mission (the
+    pin predates later-queue Task 13's NightHawk2-UZ swap; on the lighter NightHawk the sizing on the frozen items
+    settles 1.4 % off the model's, a concern recorded in the Task 12-13 report)."""
+    model = size_aircraft(RAPTOR_EPP_HAND)
     built = BuiltMass({key: model.empty_mass_breakdown[key] for key in EPP_STRUCTURE_KEYS},
                       model.fuselage_diameter_m, model.fuselage_length_m, model.fuselage_diameter_m)
     monkeypatch.setattr("src.tools.sizing.mass_model.epp_wing_spar_mass_kg", _refuse_spar)
     with pytest.raises(SizingDivergenceError, match="no stock spar"):
-        size_aircraft(G1_EPP_HAND)
-    on_kit = size_aircraft(G1_EPP_HAND, None, A, built)
+        size_aircraft(RAPTOR_EPP_HAND)
+    on_kit = size_aircraft(RAPTOR_EPP_HAND, None, A, built)
     assert on_kit.mtow_kg == pytest.approx(model.mtow_kg, rel=1e-9)
 
 
@@ -300,3 +308,70 @@ def test_a_kit_only_cycle_stops_early_and_resolves(monkeypatch: pytest.MonkeyPat
     resolved = closure._close(_inputs(db))
     assert len(calls) == 3 and resolved.passes == 3 and resolved.built is not None
     assert any(n.startswith("kit-only cycle resolved to the kit") for n in resolved.notes)
+
+
+# ------------------------------------------------------------- later-queue Task 12: the kit-structure model ---
+def _first_pass(db: Path, req: OperationalRequirements) -> ClosureState:
+    return closure._pass(closure._Inputs(req, {}, A, S, db), None, None)
+
+
+def _counting_sizer(monkeypatch: pytest.MonkeyPatch, group: Optional[int] = None) -> list[bool]:
+    """Wrap the closure's `size_aircraft`, recording whether each call was on the kit-structure model; with `group`,
+    a kit-model sizing is reported in that DoD group."""
+    calls: list[bool] = []
+    real = closure.size_aircraft
+
+    def sizer(*args: object, **kwargs: object) -> SizingOutput:
+        on_kit = len(args) > 4 and args[4] is not None
+        calls.append(on_kit)
+        sizing = real(*args, **kwargs)  # type: ignore[arg-type]
+        return sizing.model_copy(update={"dod_group": group}) if on_kit and group is not None else sizing
+
+    monkeypatch.setattr(closure, "size_aircraft", sizer)
+    return calls
+
+
+@pytest.fixture(scope="module")
+def epp_closed(db: Path) -> ClosedDesign:
+    return size_as_built(G1_EPP_HAND, None, A, S, db)
+
+
+def test_first_pass_resizes_kit_designs_on_the_kit_structure_model(db: Path, epp_closed: ClosedDesign) -> None:
+    first = _first_pass(db, G1_EPP_HAND)
+    assert first.kit_model_pod_m is not None and first.sized_on is None
+    assert first.sizing.empty_mass_breakdown["glue_hardware"] > 0.0
+    assert first.kit_model_pod_m > size_aircraft(G1_EPP_HAND).fuselage_diameter_m
+    assert first.anchor_m == closure._anchor_m(*_model(db, G1_EPP_HAND))  # the plain state's anchor
+    assert epp_closed.notes[0].startswith("structure: kit built at the default wing station")
+    assert epp_closed.notes[0].endswith(closure.kit_model_note(first.kit_model_pod_m))
+
+
+def test_built_up_kits_skip_the_kit_structure_resize(monkeypatch: pytest.MonkeyPatch, db: Path) -> None:
+    """Ruling L-13: the kit-structure model covers EPP designs only; a built-up kit is sized once, as before."""
+    calls = _counting_sizer(monkeypatch)
+    first = _first_pass(db, G1_VTAIL_PUSHER_FW)
+    assert calls == [False] and first.kit_model_pod_m is None
+    assert "glue_hardware" not in first.sizing.empty_mass_breakdown
+
+
+def test_group3_designs_skip_the_kit_structure_resize(monkeypatch: pytest.MonkeyPatch, db: Path) -> None:
+    calls = _counting_sizer(monkeypatch)
+    first = _first_pass(db, G3_HYBRID_VTOL)
+    assert calls == [False] and first.kit_model_pod_m is None
+    assert first.sizing.mtow_kg == size_aircraft(G3_HYBRID_VTOL).mtow_kg
+
+
+def test_kit_model_resize_past_group2_keeps_the_plain_state(monkeypatch: pytest.MonkeyPatch, db: Path) -> None:
+    """Review Focus 2: a kit-model sizing past the kit's groups is dropped; the plain state stands."""
+    calls = _counting_sizer(monkeypatch, group=3)
+    first = _first_pass(db, G1_EPP_HAND)
+    assert calls == [False, True] and first.kit_model_pod_m is None
+    assert first.sizing.mtow_kg == size_aircraft(G1_EPP_HAND).mtow_kg
+    assert "glue_hardware" not in first.sizing.empty_mass_breakdown
+
+
+def test_a_kit_model_divergence_raises(db: Path) -> None:
+    """Ruling L-13: a kit-structure sizing that does not close raises; the plain state never hides it (the Raptor
+    mission, which does not close on the kit's real masses: later-queue findings A)."""
+    with pytest.raises(SizingDivergenceError):
+        _first_pass(db, RAPTOR_EPP_HAND)
