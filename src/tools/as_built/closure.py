@@ -65,8 +65,9 @@ from src.units import MM_PER_M
 BUILT_LOOP_TOL: Final[float] = 1e-3
 # Controller's call (spec 6): the cap on closure passes. A kit design takes at least 2 (sized without its kit, then
 # on it). Ruling L-14 (later-queue A, 2026-12-10): raised from 8 (the matched loop's slowest reference, g3, 8 matched
-# passes, K-39) to 12 for a monotone, shrinking sequence still settling: g1_epp_hand on the kit-structure model climbs
-# 3.460 -> 3.847 kg with each step about half the last and was still settling at pass 8.
+# passes, K-39) to 12 for a monotone, shrinking sequence still settling: g1_epp_hand on the kit-structure model climbed
+# 3.460 -> 3.847 kg with each step about half the last and was still settling at pass 8. Since L-16 (EPP pod density
+# 1.50 kg/m2) its first pass is 3.486 kg and it settles at 3.8614 kg in 11 passes (final review M6).
 MAX_BUILT_PASSES: Final[int] = 12
 CLOSURE_CACHE_SIZE: Final[int] = 256
 MODEL_KEYS: Final[tuple[str, ...]] = ("landing_gear", "wiring")  # K7: sizing's own gear model and wiring estimate

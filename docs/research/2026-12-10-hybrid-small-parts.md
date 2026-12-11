@@ -123,7 +123,6 @@ the sizing mass curve reads it, the matcher never does.
 |---|---|---|---|
 | Loweheiser HYBGEN 32 | https://www.loweheiser.com/hybrid-drone-generators/ | "Max. electric output (continuous) 2400 W", "Weight 3,7 kg" | Output voltage "Confirm for selected configuration" (the "Supply voltage 12 S" line is not stated as the output); fuel only "1 – 3 l /hr"; no dimensions in text |
 | Foxtech NOVA-2400 | Manual V3.0 https://www.foxtechfpv.com/product/nova-2400-manual-start/NOVA-2400-manual-200120.pdf | "2.4kW(3.3hp) Continuous", "4.2kg(9.3lbs) w/o Accessories" | Fuel only "2.5L/h at 2400W output": a g/kWh figure would need an assumed fuel density, so BSFC is not sourced |
-| Foxtech Halo-2000 | Manual https://www.foxtechfpv.com/product/generator/halo-2000/Halo-2000-generator-manual-211203.pdf | "Rated Power KW 1.8", "Weight kg 4.5" (48 V, 282 x 265 x 256 mm) | Fuel only "Average Fuel Consumption L/h 1.65", at no stated power: BSFC not sourced |
 
 ### Rejected
 
@@ -137,6 +136,7 @@ the sizing mass curve reads it, the matcher never does.
 | Lowental GH-02 / LH-01 | unmannedsystemstechnology.com directory pages | Parallel hybrids (the engine drives the propeller), not series gensets; lowental.com does not resolve |
 | LaunchPoint 3 kW configuration | https://launchpointeps.com/gensets/ | "1.5 kW to 3 kW Configurations": only the 1.5 kW datasheet is published |
 | Foxtech Halo-6000, UAVHE RW1-500APU | section (a) | Over 3 kW |
+| Foxtech Halo-2000 (an anchor until the later-queue final review, M8) | Manual https://www.foxtechfpv.com/product/generator/halo-2000/Halo-2000-generator-manual-211203.pdf | "Rated Power KW 1.8", "Weight kg 4.5": "rated" is not stated as continuous, so it cannot book a continuous power; fuel only "Average Fuel Consumption L/h 1.65" at no stated power. Dropping it moved no curve point |
 
 No real genset below 1.25 kW continuous was found. The smallest real one is the LaunchPoint HPS015: 1250 W, 3.26 kg.
 
@@ -144,7 +144,7 @@ No real genset below 1.25 kW continuous was found. The smallest real one is the 
 
 Points: the estimate rows above 3 kW, the sourced rows and the anchors. A point stays only if it is the lightest
 genset delivering at least its power, so the curve never falls with power. A heavier part of no more power is never
-the lightest choice: the NOVA-2000 (1.8 kW, 4.0 kg), FD-2000W (4.5 kg), Halo-2000 (4.5 kg) and NOVA-2400 (2.4 kW,
+the lightest choice: the NOVA-2000 (1.8 kW, 4.0 kg), FD-2000W (4.5 kg) and NOVA-2400 (2.4 kW,
 4.2 kg) all lose to the HYBGEN 32 (2.4 kW, 3.7 kg). The curve is 3.26 kg flat up to 1250 W, linear to 3.7 kg at
 2400 W, then to the 4 kW estimate (7.0 kg) and on through the estimates. The estimate rows of 3 kW or less (0.35,
 0.6, 1.0, 1.5, 2 and 3 kW) are retired from the catalogue, so neither the curve nor the matcher can use them.

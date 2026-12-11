@@ -275,3 +275,12 @@ def test_a_bom_genset_other_than_the_sized_one_is_a_clear_error(tmp_path: Path) 
     assert needs.generator_booked_kg == sizing.empty_mass_breakdown["generator"]
     with pytest.raises(GensetBookingMismatchError, match="booked 1.000 kg"):
         select_bom(seed_database(tmp_path / "c.db"), needs.model_copy(update={"generator_booked_kg": 1.0}))
+
+
+# The anchors whose source states the power as continuous (HYBGEN 32: "Max. electric output (continuous) 2400 W";
+# NOVA-2400: "2.4kW(3.3hp) Continuous"). Final review M8: the Halo-2000's manual gives only "Rated Power KW 1.8".
+CONTINUOUS_POWER_ANCHORS: frozenset[str] = frozenset({"Loweheiser HYBGEN 32", "Foxtech NOVA-2400"})
+
+
+def test_every_mass_anchor_books_a_power_its_source_states_as_continuous() -> None:
+    assert {name for name, _, _ in GENSET_MASS_ANCHORS} == CONTINUOUS_POWER_ANCHORS

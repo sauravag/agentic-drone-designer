@@ -93,7 +93,8 @@ One line per golden, pinned value or reference figure that moves, with the reaso
   accepts "Does not pass").
 - Task 13c (real small gensets; catalogue 20 -> 21). Real gensets of 3 kW or less replace the estimate rows: LaunchPoint
   HPS015 (1250 W, 3.26 kg, 28 V and 50 V rows), Foxtech NOVA-2000 (1800 W, 4.0 kg, 49 V) and Gimbaluav FD-2000W
-  (1800 W, 4.5 kg, 48 V), plus three mass-only anchors (Loweheiser HYBGEN 32, Foxtech NOVA-2400, Foxtech Halo-2000).
+  (1800 W, 4.5 kg, 48 V), plus three mass-only anchors (Loweheiser HYBGEN 32, Foxtech NOVA-2400, Foxtech Halo-2000;
+  the Halo-2000 was dropped at the final review, M8: its "Rated Power KW 1.8" is not stated as continuous).
   The estimate rows of 0.35-3 kW are retired; the curve is the lightest genset delivering at least each power
   (docs/research/2026-12-10-hybrid-small-parts.md, section (c)). No real genset under 1250 W was found, so every
   smaller need books 3.26 kg. Moves (size_as_built, before -> after):
