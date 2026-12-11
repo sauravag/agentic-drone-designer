@@ -258,8 +258,8 @@ estimate genset). g2 and g2_vtail do not move. Item E: g1_vtail at 2.5 h passes 
   master 7cea206: one real bug (4c2ca49) and nine stale pins or inputs (1ebc123); none came from Tasks 14-15.
 - Docker full suite: the single-process run was too slow to finish inside its cap, so it ran as three file shards in
   parallel (nothing else running), each capped at 7 h: 1437 + 1266 + 1252 = 3955 passed, 1 skipped, 4 failed.
-  - The 4 failures: the g1 `vsp_geometry` Docker golden (2 tests in `test_layout_golden` / the digest) and
-    `test_cad_rerun_docker` x2, all stale since K-36; plus the kit-eligible explorer test (budget).
+  - The 4 failures: the g1 `vsp_geometry` Docker golden (`test_layout_golden`) and `test_cad_rerun_docker` x2, all
+    stale since K-36; plus the kit-eligible explorer test (budget).
   - All are fixed in 95a931a and 5a04826. Their files re-ran in Docker and pass: `test_cad_rerun_docker.py`,
     `test_explorer_budget.py`, `test_fpv_isolation.py`, `test_layout_golden.py`, 22 + 10 tests.
   - The first Docker attempt ended with exit 137: I stopped it with `docker kill` when it could not finish inside
