@@ -5,7 +5,8 @@ budget it stopped after 20 evaluations and cut `liion_max_c_rate`). Ruling K-39 
 so the budget is 55 s. Kit-fix Task 17 (Step 3) re-measured it with the kit closure in `evaluate`: 40.5-40.6 s (REQ_FAILED
 never closes, so no evaluation reaches a kit), and the budget stays 55 s. Ruling K-67 then put the closure explorer's
 levers on the model estimate too (the chosen option alone is closed on its kit): 40.5-40.9 s. The improvement explorer ranks on the model
-estimate (K-58): g1's ranking takes 7.1 s of its 10 s budget. The wall time itself is measured, not asserted: a
+estimate (K-58): g1's ranking takes 6.6 s and the EPP reference's 13.1 s of its 18 s budget (later-queue Task 15). The wall
+time itself is measured, not asserted: a
 loaded machine (the Docker suite) would make such a test flaky, which is why the correctness tests search without a
 clock."""
 
@@ -30,12 +31,19 @@ REQ_FAILED_CHOSEN_CLOSURES: Final[int] = 1
 # The slowest of three idle runs: 33.8 s at kit-fix Task 4 fix round 2; 41.9 s after K-38 (K-39 fix round, runs
 # 41.9 / 41.5 / 41.4 s); 40.6 s at the kit-fix Step 3 re-baseline (Task 17, runs 40.5 / 40.6 / 40.5 s, cold process,
 # 21 evaluations each, no lever cut). K-67 (levers on the model estimate): the budgeted search, up to the chosen
-# option's kit closure, 40.9 / 40.5 / 40.8 s (that closure adds 9.5-9.6 s outside the budget).
-MEASURED_FULL_SEARCH_S: Final[float] = 40.9
+# option's kit closure, 40.9 / 40.5 / 40.8 s (that closure adds 9.5-9.6 s outside the budget). Later-queue Task 15
+# (rulings L-8, L-14; cold process, idle host, 2026-12-11): 37.4 / 37.0 / 37.6 s, 8 levers, none cut (the chosen
+# option's kit closure adds 8.8-8.9 s outside the budget).
+MEASURED_FULL_SEARCH_S: Final[float] = 37.6
 # Task 17: g1's improvement ranking (the reference and six levers on the model estimate, K-58), up to the chosen
 # option's kit closure, which runs outside the budget: slowest of three idle runs 7.1 / 7.1 / 7.1 s (total with the
-# closure 10.6-10.7 s).
-MEASURED_IMPROVEMENT_RANKING_S: Final[float] = 7.1
+# closure 10.6-10.7 s). Later-queue Task 15: 6.6 / 6.6 / 6.6 s (total with the closure 16.7-16.9 s).
+MEASURED_IMPROVEMENT_RANKING_S: Final[float] = 6.6
+# Later-queue Task 15 (L-14): the EPP reference's improvement ranking (g1_epp_hand, six levers on the model estimate)
+# with no budget, up to the chosen option's kit closure: 13.0 / 13.1 / 13.1 s. Under the old 10 s budget it stopped at
+# 10.3 s and cut `liion_max_c_rate` (three runs). Its kit closures run outside the budget: two tried (the first
+# closing option stops closing as built), about 140 s each, 291-294 s in all.
+MEASURED_EPP_IMPROVEMENT_RANKING_S: Final[float] = 13.1
 BUDGET_HEADROOM: Final[float] = 1.3  # ruling K-22: about a third over the measured full search
 
 
@@ -77,6 +85,11 @@ def test_the_budget_leaves_headroom_over_the_measured_full_search() -> None:
 def test_the_improvement_budget_leaves_headroom_over_the_measured_ranking() -> None:
     """Task 17 (K-22/K-58): the ranking that the improvement budget covers keeps the same headroom."""
     assert explorer.IMPROVEMENT_BUDGET_S >= BUDGET_HEADROOM * MEASURED_IMPROVEMENT_RANKING_S
+
+
+def test_the_improvement_budget_leaves_headroom_over_the_epp_ranking() -> None:
+    """Later-queue Task 15 (L-14): the EPP reference's ranking, the slowest measured, keeps the same headroom."""
+    assert explorer.IMPROVEMENT_BUDGET_S >= BUDGET_HEADROOM * MEASURED_EPP_IMPROVEMENT_RANKING_S
 
 
 # Ruling K-67: G1 at 4 h does not close (no propulsion set matches), yet its levers' options are Group 1 designs a

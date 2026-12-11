@@ -41,12 +41,16 @@ ExplorerMode = Literal["closure", "airframe", "improvement", "none"]
 # confirm now run before the deadline starts; a kit-closed lever search (a reference that fails only as built) gets
 # the same budget and reports what it cut as "not evaluated (time budget)". The deadline is checked before each probe,
 # so the budget can overrun by one kit closure in flight (re-review N3): worst case about the confirm (<= 54 s cold)
-# + 55 s + one kit closure (<= 54 s), some 2.7 min, for a built-up kit. Stale for EPP (Tasks 12-13 review M4): since
-# later-queue Tasks 12-13 an EPP kit closure (g1_epp_hand, 11 passes) takes ~100 s cold on an idle host (Task 13b),
-# so an EPP worst case is about 100 + 55 + 100 s, some 4.3 min. Later-queue Task 15 re-measures these budgets (none
-# of the measurements above covers an EPP reference) and states the EPP worst case.
+# + 55 s + one kit closure (<= 54 s), some 2.7 min, for a built-up kit.
+# Later-queue Task 15 (rulings L-8, L-14; cold process, idle host, 2026-12-11; tests/test_explorer_budget.py):
+# - REQ_FAILED's closure search: 37.0-37.6 s, no lever cut, so 55 s stays (1.46x).
+# - g1's improvement ranking: 6.6 s. The EPP reference's (g1_epp_hand) ranking: 13.0-13.1 s with no budget; at 10 s it
+#   was cut at 10.3 s (`liion_max_c_rate` not evaluated), so IMPROVEMENT_BUDGET_S goes 10 -> 18 s (1.37x the EPP
+#   ranking). Its two tried kit closures run outside the budget, about 140 s each (291-294 s in all).
+# - EPP worst case, a kit-closed lever search (RAPTOR_EPP_HAND, which fails only as built): the search ran 63.6 s of
+#   its 55 s budget (one kit closure in flight) and cut 2 of 7 levers; 74.5 s in all with the confirm.
 CLOSURE_BUDGET_S: Final[float] = 55.0
-IMPROVEMENT_BUDGET_S: Final[float] = 10.0
+IMPROVEMENT_BUDGET_S: Final[float] = 18.0
 DISCRETE_RELATIVE_CHANGE: Final[float] = 1.0
 TIME_BUDGET_REASON: Final[str] = "not evaluated (time budget)"
 OUT_OF_RANGE_REASON: Final[str] = "does not close within range"
