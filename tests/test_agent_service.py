@@ -13,7 +13,7 @@ from src.agent.providers import LLMConfigError
 from src.schemas.state import DesignState, RunLineage
 from src.tools.sizing.mission_solver import size_aircraft
 from src.ui import agent_service
-from tests.agent_fakes import SRS_DRAFT, SRS_PROMPT, ScriptedLLM
+from tests.agent_fakes import SRS_CLOSING_DRAFT, SRS_DRAFT, SRS_PROMPT, ScriptedLLM
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.changes import AssumptionChanges, ChangeSet, KnobChanges, RequirementChanges
@@ -49,7 +49,7 @@ def test_description_without_an_api_key_is_refused_before_any_run(tmp_path: Path
 
 
 def test_description_with_an_llm_parses_iterates_and_reports(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    llm = ScriptedLLM()
+    llm = ScriptedLLM(draft=SRS_CLOSING_DRAFT)  # the 6 h SRS mission no longer closes as Group 2 (agent_fakes)
     monkeypatch.setattr(agent_service, "make_llm", lambda: llm)
     view = _run(tmp_path, prompt=f"  {SRS_PROMPT}  ")
     assert view.used_llm and view.has_design

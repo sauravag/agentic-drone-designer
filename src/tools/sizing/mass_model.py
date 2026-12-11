@@ -20,7 +20,7 @@ from src.tools.sizing.epp_mass import (
     EppFoam, epp_block_mass_kg, epp_surface_mass_kg, epp_tail_spar_mass_kg, epp_wing_spar_mass_kg, sizing_pad_end_m,
     wing_spar_inputs,
 )
-from src.tools.sizing.genset_mass import genset_mass_kg
+from src.tools.sizing.genset_mass import genset_mass_kg, matched_genset
 from src.tools.sizing.kit_structure import KitStructure, kit_pod_diameter_m, kit_structure_items
 from src.tools.sizing.layouts import (
     DEFAULT_WING_STATION,
@@ -116,6 +116,8 @@ class MatchedHardware:
     cruise_propeller_diameter_m: float
     lift_rotor_diameter_m: Optional[float] = None
     cell_chemistry: Chemistry = "li_ion"  # the matched cell's: the energy store is sized with it
+    # (end-of-reserve loaded, charged) voltage of the matched pack: a hybrid books the genset the BOM picks for it
+    bus_window_v: Optional[tuple[float, float]] = None
 
 
 @dataclass(frozen=True)
@@ -366,6 +368,15 @@ def _structure_mass(mtow_kg: float, geom: Geometry, booms: Sequence[BoomSet],
     return items if kit is None else {**items, **_kit_items(geom, booms, foam, kit)}
 
 
+def _generator_kg(loads: PropulsionLoads) -> float:
+    """Pass 0 (no matched bus): the genset mass curve. A matched pass: the genset the BOM picks for the matched bus,
+    at its catalogue mass (ruling L-17), so the sized genset is never lighter than the one the design carries."""
+    window: Optional[tuple[float, float]] = None if loads.matched is None else loads.matched.bus_window_v
+    if loads.generator_power_w == 0.0 or window is None:
+        return genset_mass_kg(MATCH_MARGIN * loads.generator_power_w)
+    return matched_genset(loads.generator_power_w, window).mass_kg
+
+
 def _propulsion_mass(loads: PropulsionLoads) -> dict[str, float]:
     """Cruise propulsor and lift motors with their props/ESCs/mounts: the matched set's real parts when there is one,
     else the power- and thrust-scaled estimates (pass 0). The lift booms are structure (`sizing_booms`)."""
@@ -378,7 +389,7 @@ def _propulsion_mass(loads: PropulsionLoads) -> dict[str, float]:
     return {
         "cruise_propulsion": cruise,
         "vtol_system": vtol,
-        "generator": genset_mass_kg(MATCH_MARGIN * loads.generator_power_w),
+        "generator": _generator_kg(loads),
         "fuel_system": FUEL_SYSTEM_FRACTION * loads.fuel_mass_kg,
     }
 

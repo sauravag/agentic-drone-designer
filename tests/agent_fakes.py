@@ -19,6 +19,11 @@ SRS_DRAFT = RequirementsDraft(
     vtol_required=True, dod_group=2,
 )
 
+# The SRS mission at 3 h: a series hybrid that closes as Group 2 (24.08 kg; 24.26 kg once the critic raises the fuel
+# reserve to 15 %). The 6 h SRS_DRAFT has sized past the 24.95 kg Group 2 line since Task 11 (26.54 kg on the real
+# gensets of Task 13c), so tests that need the agent to converge on a hybrid use this one (Task 13c round 2, L-17).
+SRS_CLOSING_DRAFT = SRS_DRAFT.model_copy(update={"endurance": Duration(value=3, unit="h")})
+
 
 class ScriptedLLM:
     """Answers each schema with a fixed object (or a callable of the prompt); records every call.

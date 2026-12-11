@@ -42,6 +42,7 @@ from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, AeroAnalysisErr
 from src.tools.database.matcher import ComponentNotFoundError
 from src.tools.electrical.placement import IncompleteAvionicsError
 from src.tools.database.seed_data import CATALOG_VERSION, DEFAULT_DB_PATH, catalog_version, seed_database
+from src.tools.sizing.genset_mass import is_estimate_genset
 from src.tools.flight_control.flight_model import FlightModelError
 from src.tools.flight_control.param_generator import ParamGenerationError
 from src.tools.flight_control.runtime import (MAX_OVERSHOOT, MAX_SETTLING_S, MAX_TRANSITION_ALT_LOSS_M,
@@ -217,6 +218,10 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
             notes.append(FOLDING_PROP_WARNING)
         if cad.viewer_model_path is None:
             notes.append("The 3D viewer mesh could not be exported; the run has no 3D viewer.")
+    genset = None if bom is None else bom.ice_generator
+    if genset is not None and is_estimate_genset(genset.name):  # ruling L-17: say when the genset is not a real part
+        notes.append(f"Genset {genset.name} ({genset.mass_kg:.2f} kg) is a catalogue estimate, not a sourced part: no "
+                     "real genset in the catalogue gives this power with its output inside this bus window.")
     return tuple(notes)
 
 

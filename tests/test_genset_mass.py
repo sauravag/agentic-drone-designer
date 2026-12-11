@@ -11,14 +11,18 @@ from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import (GENSET_MASS_ANCHORS, ICE_GENERATORS, SOURCED_ICE_GENERATORS, catalog_rows,
                                           seed_database)
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
-from src.tools.sizing.genset_mass import (GENSET_MARGINAL_KG_PER_W, genset_mass_kg, genset_slope_kg_per_w,
-                                         lightest_at_least)
-from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION, MATCH_MARGIN
+from src.tools.sizing.genset_mass import (GENSET_MARGINAL_KG_PER_W, genset_mass_kg, is_estimate_genset,
+                                         lightest_at_least, matched_genset)
+from src.tools.database.packs import bus_window_v
+from src.tools.propulsion.match_types import PropulsionMatchError
+from src.tools.sizing.errors import SizingDivergenceError
+from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION, MATCH_MARGIN, MatchedHardware, PropulsionLoads
+from src.tools.sizing.mass_model import _propulsion_mass as propulsion_mass
 from src.tools.sizing.mission_profile import GENERATOR_MARGIN, hotel_energy_kg_per_w, mission_duration_s
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.sizing.topology import select_airframe
 from src.units import KWH_TO_J
-from tests.reference_designs import G3_HYBRID_VTOL
+from tests.reference_designs import G1_ELECTRIC_FW, G2_ELECTRIC_VTOL, G3_HYBRID_VTOL
 
 LARGEST_POWER_W: float = max(row[2] for row in ICE_GENERATORS)
 LARGEST_MASS_KG: float = next(row[1] for row in ICE_GENERATORS if row[2] == LARGEST_POWER_W)
@@ -61,7 +65,6 @@ def test_genset_curve_never_falls_with_power() -> None:
     powers = [100.0 * k for k in range(1, 800)]
     masses = [genset_mass_kg(p) for p in powers]
     assert all(b >= a for a, b in zip(masses, masses[1:]))
-    assert all(genset_slope_kg_per_w(p) >= 0.0 for p in powers)
 
 
 def test_anchors_are_never_catalogue_rows() -> None:
@@ -107,45 +110,94 @@ def test_marginal_mass_is_the_least_squares_slope_of_the_curve_points() -> None:
     assert GENSET_MARGINAL_KG_PER_W == pytest.approx(slope)
 
 
-@pytest.mark.parametrize(("power_w", "slope"), [
-    (100.0, 0.0),  # on the floor: more load costs no genset mass until the smallest real genset is outgrown
-    (1250.0, (3.7 - 3.26) / (2400.0 - 1250.0)),  # at a point: the slope of the segment above (load only grows)
-    (1825.0, (3.7 - 3.26) / (2400.0 - 1250.0)),
-    (12_000.0, (19.0 - 15.5) / (15_000.0 - 10_000.0)),
-])
-def test_genset_slope_is_the_interpolants_local_slope(power_w: float, slope: float) -> None:
-    assert genset_slope_kg_per_w(power_w) == pytest.approx(slope)
+def _fuel_kg_per_w(reserve: float) -> float:
+    airframe = select_airframe(G3_HYBRID_VTOL)
+    fuel = mission_duration_s(G3_HYBRID_VTOL, airframe) * DEFAULT_ASSUMPTIONS.bsfc_kg_per_kwh / KWH_TO_J
+    return fuel * (1.0 + reserve) * (1.0 + FUEL_SYSTEM_FRACTION)
 
 
-def test_genset_slope_above_the_rows_is_the_largest_rows_specific_power() -> None:
-    assert genset_slope_kg_per_w(2.0 * LARGEST_POWER_W) == pytest.approx(LARGEST_MASS_KG / LARGEST_POWER_W)
+def test_matched_pass_prices_hotel_load_as_fuel_only() -> None:
+    """Ruling L-17 (supersedes L-11 in matched passes): a matched pass books the BOM's catalogue genset, whose mass does
+    not grow with one more watt (the next pass re-picks it if the load outgrows it), so a watt of hotel load costs its
+    fuel, fuel reserve and fuel system only."""
+    reserve = 0.2
+    price = hotel_energy_kg_per_w(G3_HYBRID_VTOL, select_airframe(G3_HYBRID_VTOL), "series_hybrid", reserve,
+                                  DEFAULT_ASSUMPTIONS, "lipo", generator_power_w=11_888.0)
+    assert price == pytest.approx(_fuel_kg_per_w(reserve))
 
 
-@pytest.mark.parametrize("power_w", [-1.0, math.nan, math.inf])
-def test_genset_slope_rejects_a_negative_or_non_finite_power(power_w: float) -> None:
-    with pytest.raises(ValueError):
-        genset_slope_kg_per_w(power_w)
+def test_pass_0_prices_hotel_load_with_the_curves_marginal_genset_mass() -> None:
+    reserve = 0.2
+    price = hotel_energy_kg_per_w(G3_HYBRID_VTOL, select_airframe(G3_HYBRID_VTOL), "series_hybrid", reserve,
+                                  DEFAULT_ASSUMPTIONS, "lipo")
+    assert price == pytest.approx(_fuel_kg_per_w(reserve)
+                                  + MATCH_MARGIN * GENERATOR_MARGIN * GENSET_MARGINAL_KG_PER_W)
 
 
-def test_hybrid_hotel_cost_uses_the_local_genset_slope_at_the_operating_point() -> None:
-    """Ruling L-11: a watt of hotel load grows the genset by the interpolant's slope where the genset is booked."""
-    req, reserve, generator_w = G3_HYBRID_VTOL, 0.2, 11_888.0
-    airframe = select_airframe(req)
-    fuel_kg_per_w = mission_duration_s(req, airframe) * DEFAULT_ASSUMPTIONS.bsfc_kg_per_kwh / KWH_TO_J
-    expected = (fuel_kg_per_w * (1.0 + reserve) * (1.0 + FUEL_SYSTEM_FRACTION)
-                + MATCH_MARGIN * GENERATOR_MARGIN * genset_slope_kg_per_w(MATCH_MARGIN * generator_w))
-    price = hotel_energy_kg_per_w(req, airframe, "series_hybrid", reserve, DEFAULT_ASSUMPTIONS, "lipo",
-                                  generator_power_w=generator_w)
-    assert price == pytest.approx(expected)
+# ------------------------------------------------------------- ruling L-17: matched passes book the BOM's genset
+
+def _window(cell_name: str, series: int) -> tuple[float, float]:
+    cell = next(c for c in catalog_rows("cells") if c.name == cell_name)
+    return bus_window_v(cell, series)
 
 
-def test_sized_genset_mass_tracks_the_matched_genset(tmp_path: Path) -> None:
-    """The sized genset is the interpolant at the BOM's own requirement, so it sits between the matched row and the
-    next lighter base row, never above the matched row."""
+def test_matched_genset_is_the_lightest_in_window_row_the_bom_would_pick() -> None:
+    genset = matched_genset(500.0, _window("LiPo pouch 1.3Ah 50C", 12))  # a 12S LiPo bus holds the HPS015 50V
+    assert (genset.name, genset.mass_kg) == ("LaunchPoint HPS015 50V", 3.26)
+
+
+def test_a_6s_bus_only_finds_an_estimate_genset_and_says_so() -> None:
+    genset = matched_genset(150.0, _window("LiPo pouch 1.3Ah 50C", 6))
+    assert (genset.name, genset.mass_kg) == ("EFI genset 4 kW 6S", 7.0)
+    assert is_estimate_genset(genset.name)
+
+
+@pytest.mark.parametrize("name", ["LaunchPoint HPS015 28V", "Foxtech NOVA-2000", "Gimbaluav FD-2000W"])
+def test_sourced_gensets_are_not_estimates(name: str) -> None:
+    assert not is_estimate_genset(name)
+
+
+def test_no_genset_in_the_window_is_a_propulsion_match_error() -> None:
+    with pytest.raises(PropulsionMatchError, match="genset"):
+        matched_genset(500.0, (1.0, 2.0))
+
+
+def test_matched_pass_books_the_matched_genset_not_the_curve() -> None:
+    window = _window("LiPo pouch 1.3Ah 50C", 6)
+    matched = MatchedHardware(0.2, 0.0, 0.3, cell_chemistry="lipo", bus_window_v=window)
+    loads = PropulsionLoads(cruise_motor_power_w=150.0, generator_power_w=150.0, matched=matched)
+    assert propulsion_mass(loads)["generator"] == 7.0  # the 4 kW 6S estimate the BOM picks; the curve says 3.26
+    pass0 = PropulsionLoads(cruise_motor_power_w=150.0, generator_power_w=150.0)
+    assert propulsion_mass(pass0)["generator"] == pytest.approx(genset_mass_kg(MATCH_MARGIN * 150.0))
+
+
+HYBRID_CASES = {
+    "g3": G3_HYBRID_VTOL,
+    "g1 4 h auto": G1_ELECTRIC_FW.model_copy(update={"endurance_hours": 4.0, "propulsion_type": "auto"}),
+    "g2 8 h auto": G2_ELECTRIC_VTOL.model_copy(update={"propulsion_type": "auto", "endurance_hours": 8.0}),
+}
+
+
+@pytest.mark.parametrize("case", sorted(HYBRID_CASES))
+def test_a_closed_hybrid_books_exactly_the_bom_genset(case: str, tmp_path: Path) -> None:
+    """L-17: never close with a BOM genset heavier than the sized one: the sized genset IS the BOM's."""
+    req = HYBRID_CASES[case]
+    try:
+        sizing = size_aircraft(req)
+    except SizingDivergenceError:
+        pytest.skip(f"{case} does not close (reported, accepted by L-17)")
+    assert sizing.propulsion_type == "series_hybrid"
+    bom = select_bom(seed_database(tmp_path / "c.db"), component_needs(sizing, req))
+    genset: IceGenerator = bom.ice_generator
+    assert sizing.empty_mass_breakdown["generator"] == genset.mass_kg
+
+
+def test_an_estimate_genset_in_the_bom_is_flagged(tmp_path: Path) -> None:
+    """L-17: a design whose genset is a catalogue estimate row says so in its warnings (g3's 15 kW genset is one)."""
+    from src import pipeline
+
     sizing = size_aircraft(G3_HYBRID_VTOL)
     bom = select_bom(seed_database(tmp_path / "c.db"), component_needs(sizing, G3_HYBRID_VTOL))
-    genset: IceGenerator = bom.ice_generator
-    sized = sizing.empty_mass_breakdown["generator"]
-    assert sized == pytest.approx(genset_mass_kg(MATCH_MARGIN * sizing.generator_power_w))
-    next_lighter = max((row[1] for row in ICE_GENERATORS if row[1] < genset.mass_kg), default=0.0)
-    assert next_lighter < sized <= genset.mass_kg
+    assert is_estimate_genset(bom.ice_generator.name)
+    notes = pipeline.design_warnings(sizing, None, None, req=G3_HYBRID_VTOL, bom=bom)
+    assert any(bom.ice_generator.name in note and "estimate" in note for note in notes)

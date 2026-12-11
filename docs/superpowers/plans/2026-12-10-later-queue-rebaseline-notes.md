@@ -110,3 +110,29 @@ One line per golden, pinned value or reference figure that moves, with the reaso
     layout goldens and FIXED_WING_GOLDEN_DIGEST all unchanged).
   - `test_database::test_generator_pick_without_window_is_the_base_row` becomes `..._is_the_lightest_row`: without
     a bus window the lightest genset can now be a sourced row with its stated voltage (HPS015 at 300-800 W).
+- Task 13c round 2 (ruling L-17): matched sizing passes book the genset the BOM picks for the matched bus
+  (`genset_mass.matched_genset`: the lightest catalogue row with SAFETY_MARGIN x the generator power and its output in
+  the bus window, the matcher's own rule). The curve books only pass 0. An estimate genset in the BOM is named in the
+  run's warnings. Moves (size_as_built, Task 13c round 1 -> round 2):
+  - g3: 289.251 -> 296.689 kg (genset 18.070 curve -> 19.000, the Rotary 15 kW 48S estimate the BOM already carried;
+    battery 51.466 -> 53.710 kg, fuel 74.564 -> 76.138 kg, generator power 11888 -> 12112 W). The g3 sizing and layout
+    goldens were regenerated (`scripts/regenerate_layout_golden.py`; only these two files moved) and
+    FIXED_WING_GOLDEN_DIGEST recomputed.
+  - g1 at 4 h, auto: 7.939 -> 13.971 kg, Group 1 -> 2. It still closes, on the 6S bus with the 4 kW 6S ESTIMATE genset
+    (7.0 kg, was booked at 3.26 kg). `test_g1_class_hybrid_fallback_matches_a_powertrain` re-pinned (6S, 7.0 kg).
+  - g2 at 8 h, auto: 16.681 -> 18.846 kg, Group 2. It now books and carries the LaunchPoint HPS015 28V (3.26 kg).
+  - 6 h SRS: 26.537 kg, Group 3, unchanged (its BOM genset, the HPS015 50V, already matched the curve floor).
+  - 4 h SRS: 24.671 kg, Group 2, unchanged.
+  - The 3 agent tests that need the SRS mission to converge (`test_agent::test_hybrid_reserve_gate_forces_one_critic_iteration`,
+    `test_agent::test_critic_and_report_outages_fall_back_to_rules_and_template`,
+    `test_agent_service::test_description_with_an_llm_parses_iterates_and_reports`) have failed since Task 11
+    because the 6 h mission sizes past Group 2. They now run `agent_fakes.SRS_CLOSING_DRAFT`, the SRS mission at 3 h:
+    24.077 kg, and 24.263 kg at the critic's 15 % reserve, Group 2 both times.
+  - `test_agent_propulsion::test_run_design_threads_custom_assumptions`: its size_aircraft spy had a stale 4-argument
+    signature; the closure passes 5 since Task 12 added the kit structure. The spy now forwards the trailing
+    arguments.
+  - `tests/data/avionics_baseline.json` G3 entry regenerated (`scripts/regenerate_avionics_baseline.py`): MTOW
+    289.251 -> 296.689 kg, same reason as the g3 golden. G1 and G2 are unchanged.
+  - Hotel-load pricing in matched passes (L-17, superseding L-11 there): the booked genset is the BOM's catalogue
+    part, which one more watt does not grow, so a matched pass prices a watt's fuel side only. Pass 0 keeps the
+    curve's least-squares slope. `genset_slope_kg_per_w` is removed; no reference moved for this.

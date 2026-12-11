@@ -27,7 +27,7 @@ from src.tools.sizing import layouts
 from src.tools.sizing.layouts import TAILED_BAND, StaticMarginBand
 from src.tools.sizing.mission_solver import SizingDivergenceError, size_aircraft
 from src.tools.sizing.topology import resolved_launch_method, select_airframe
-from tests.agent_fakes import SRS_DRAFT, SRS_PROMPT, ScriptedLLM, agent_context, seeded_catalog
+from tests.agent_fakes import SRS_CLOSING_DRAFT, SRS_DRAFT, SRS_PROMPT, ScriptedLLM, agent_context, seeded_catalog
 from tests.reference_designs import G1_ELECTRIC_FW, REQ_FAILED
 from tests.test_flight_control import load_design
 
@@ -353,7 +353,7 @@ def test_static_margin_knob_comes_from_the_layout_spec(monkeypatch: pytest.Monke
 
 # --------------------------------------------------------------------- graph ---
 def test_hybrid_reserve_gate_forces_one_critic_iteration(tmp_path: Path, db: Path) -> None:
-    llm = ScriptedLLM()
+    llm = ScriptedLLM(draft=SRS_CLOSING_DRAFT)  # the 6 h SRS mission no longer closes as Group 2 (agent_fakes)
     state = run_agent(_ctx(tmp_path, db, llm), SRS_PROMPT)
     assert state["converged"] and state["iteration_count"] == 1
     assert state["sizing_overrides"] == {"reserve_fraction": 0.15}
@@ -381,7 +381,7 @@ def test_parser_outage_is_a_fatal_error(tmp_path: Path, db: Path) -> None:
 
 
 def test_critic_and_report_outages_fall_back_to_rules_and_template(tmp_path: Path, db: Path) -> None:
-    llm = ScriptedLLM(fail_on=(CriticDecision, ReportNarrative))
+    llm = ScriptedLLM(draft=SRS_CLOSING_DRAFT, fail_on=(CriticDecision, ReportNarrative))  # converges (agent_fakes)
     state = run_agent(_ctx(tmp_path, db, llm), SRS_PROMPT)
     assert state["converged"] and "LLM error" in state["critic_log"][0]["summary"]
     assert "Narrative generated without an LLM" in Path(state["final_report_path"]).read_text()

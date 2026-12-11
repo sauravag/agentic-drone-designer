@@ -162,3 +162,15 @@ the lightest choice: the NOVA-2000 (1.8 kW, 4.0 kg), FD-2000W (4.5 kg), Halo-200
 The real small gensets are heavier than the retired estimates at every power below 1.25 kW. The 6 h mission does not
 return to Group 2. A bus of 6S or less still finds a genset in its window only on an estimate row above 3 kW: no real
 genset's stated voltage (28, 48, 49, 50 V) sits in a 6S window.
+
+After ruling L-17 (matched sizing passes book the genset the BOM picks for the matched bus; the curve books only
+pass 0):
+
+| Mission | MTOW | Group | Genset booked = BOM genset |
+|---|---|---|---|
+| 6 h SRS VTOL hybrid | 26.537 kg | 3 | LaunchPoint HPS015 50V, 3.26 kg (sourced) |
+| 4 h SRS VTOL hybrid | 24.671 kg | 2 | LaunchPoint HPS015 50V, 3.26 kg (sourced) |
+| 3 h SRS VTOL hybrid | 24.077 kg | 2 | (the agent tests' converging mission) |
+| g1 at 4 h, auto | 13.971 kg | 2 (was 1) | EFI genset 4 kW 6S, 7.0 kg (ESTIMATE: no real genset sits in a 6S window) |
+| g2 at 8 h, auto | 18.846 kg | 2 | LaunchPoint HPS015 28V, 3.26 kg (sourced) |
+| g3 | 296.689 kg | 3 | Rotary genset 15 kW 48S, 19.0 kg (ESTIMATE) |

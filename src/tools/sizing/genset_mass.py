@@ -4,12 +4,21 @@
 The curve's points (later-queue Task 13c) are every genset whose mass and continuous power are known: the estimate
 base rows in `seed_data.ICE_GENERATORS` (above 3 kW only), the sourced rows in `SOURCED_ICE_GENERATORS`, and the
 `GENSET_MASS_ANCHORS` (real gensets with a sourced mass and power that miss another row field, so they are never
-matched). The regulated output-voltage variants weigh the same as their base row, so they add nothing here."""
+matched). The regulated output-voltage variants weigh the same as their base row, so they add nothing here.
+
+Ruling L-17: the curve books the genset only in sizing pass 0. Once a propulsion set is matched, the pass books the
+genset the BOM will pick for that bus (`matched_genset`), so a design never closes on a genset lighter than its BOM's."""
 
 import math
 from typing import Final
 
-from src.tools.database.seed_data import GENSET_MASS_ANCHORS, ICE_GENERATORS, SOURCED_ICE_GENERATORS
+from src.schemas.components import IceGenerator
+from src.tools.database.matcher import SAFETY_MARGIN, generator_fits
+from src.tools.database.seed_data import GENSET_MASS_ANCHORS, ICE_GENERATORS, SOURCED_ICE_GENERATORS, catalog_rows
+from src.tools.propulsion.match_types import PropulsionMatchError
+
+# Names of the gensets whose every figure is a vendor's (later-queue Task 13c); every other row is an estimate.
+SOURCED_GENSET_NAMES: Final[frozenset[str]] = frozenset(row[0] for row in SOURCED_ICE_GENERATORS)
 
 
 def lightest_at_least(points: tuple[tuple[float, float], ...]) -> tuple[tuple[float, float], ...]:
@@ -39,8 +48,8 @@ def _least_squares_slope(rows: tuple[tuple[float, float], ...]) -> float:
 
 # kg of genset per extra watt of generator power with no operating point known: the least-squares slope of mass on
 # continuous power over the curve's points (derived from the seed data at import, so it follows the catalogue).
-# Only sizing pass 0 prices hotel load with it (mission_profile.hotel_energy_kg_per_w); every matched pass uses the
-# interpolant's local slope at its operating point (`genset_slope_kg_per_w`, ruling L-11).
+# Only sizing pass 0 prices hotel load with it (mission_profile.hotel_energy_kg_per_w). A matched pass books the BOM's
+# catalogue genset (ruling L-17), whose mass does not grow with one more watt, so it prices no genset growth.
 GENSET_MARGINAL_KG_PER_W: Final[float] = _least_squares_slope(_ROWS)
 
 
@@ -48,19 +57,6 @@ def _checked(power_w: float) -> float:
     if not math.isfinite(power_w) or power_w < 0.0:
         raise ValueError(f"genset power must be finite and >= 0 W, got {power_w!r}")
     return power_w
-
-
-def genset_slope_kg_per_w(power_w: float) -> float:
-    """Local slope of `genset_mass_kg` at `power_w`, taken on the side load grows into: 0 below the smallest row
-    (the floor), the segment's slope from a row up to the next, the largest row's specific power from it on."""
-    _checked(power_w)
-    if power_w < _ROWS[0][0]:
-        return 0.0
-    for (p0, m0), (p1, m1) in zip(_ROWS, _ROWS[1:]):
-        if power_w < p1:
-            return (m1 - m0) / (p1 - p0)
-    largest_w, largest_kg = _ROWS[-1]
-    return largest_kg / largest_w
 
 
 def genset_mass_kg(power_w: float) -> float:
@@ -76,3 +72,22 @@ def genset_mass_kg(power_w: float) -> float:
             return m0 + (m1 - m0) * (power_w - p0) / (p1 - p0)
     largest_w, largest_kg = _ROWS[-1]
     return power_w * largest_kg / largest_w
+
+
+def is_estimate_genset(name: str) -> bool:
+    """True for a catalogue estimate row (a generic class or one of its regulated variants), False for a sourced part."""
+    return name not in SOURCED_GENSET_NAMES
+
+
+def matched_genset(power_w: float, bus_window_v: tuple[float, float]) -> IceGenerator:
+    """The genset the BOM picks for this bus (ruling L-17): the lightest catalogue row with SAFETY_MARGIN x `power_w`
+    continuous and its output inside the bus window, the first listed at a mass tie (the matcher's own rule and
+    order). Raises PropulsionMatchError when no row fits, so the pass refuses rather than books a part that is not
+    there."""
+    _checked(power_w)
+    fits: list[IceGenerator] = [g for g in catalog_rows("ice_generators") if generator_fits(g, power_w, bus_window_v)]
+    if not fits:
+        low, high = bus_window_v
+        raise PropulsionMatchError(f"no genset in the catalogue gives {SAFETY_MARGIN * power_w:.0f} W continuous with "
+                                   f"its output inside the {low:.1f}-{high:.1f} V bus window")
+    return min(fits, key=lambda g: g.mass_kg)

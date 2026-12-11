@@ -24,7 +24,10 @@ from tests.reference_designs import G1_ELECTRIC_FW
 # feat/later-queue Task 11: g3 sizing/layout moved: the genset is booked from the catalogue's genset rows (interpolant),
 # not the unsourced 700 W/kg, so MTOW goes from 298.145 to 289.251 kg and the buffer pack from 50S 1.3Ah to 49S 2.2Ah
 # (same notes file).
-FIXED_WING_GOLDEN_DIGEST: Final[str] = "464b3702008c4d8e597ad949f0f8a7a619ec633737aaff0cbc27226a724e6a59"
+# feat/later-queue Task 13c round 2 (ruling L-17): g3 sizing/layout moved: matched passes book the genset the BOM
+# picks (Rotary genset 15 kW 48S, 19.0 kg) instead of the mass curve (18.07 kg), so MTOW goes from 289.251 to
+# 296.689 kg (same notes file).
+FIXED_WING_GOLDEN_DIGEST: Final[str] = "ac61d6d4dff68dd393ff98f7db8cc8ac6e4e3640624a062ef37c03cb1e46b86a"
 PRE_FPV_TABLES: Final[frozenset[str]] = frozenset({
     "cruise_motors", "vtol_motors", "ice_generators", "cells", "propellers", "escs", "payloads",
     "gps_units", "airspeed_sensors", "power_modules", "rc_receivers", "telemetry_links"})
