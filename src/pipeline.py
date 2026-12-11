@@ -39,6 +39,7 @@ from src.tools.cost.snapshot import price_run
 from src.tools.fabrication.kit import FOLDING_PROP_NOTE
 from src.tools.sizing import layouts
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, AeroAnalysisError, ld_deviations
+from src.tools.database.errors import GensetBookingMismatchError
 from src.tools.database.matcher import ComponentNotFoundError
 from src.tools.electrical.placement import IncompleteAvionicsError
 from src.tools.database.seed_data import CATALOG_VERSION, DEFAULT_DB_PATH, catalog_version, seed_database
@@ -102,6 +103,7 @@ DESIGN_ERRORS: Final[tuple[type[Exception], ...]] = (
     PipelineError, SizingDivergenceError, GroupClassificationError, ComponentNotFoundError,
     CADPackingError, AeroAnalysisError, FlightModelError, ParamGenerationError, SitlValidationError,
     IncompleteAvionicsError,  # a partial bom.json (final review M11)
+    GensetBookingMismatchError,  # the BOM's genset is not the one sizing booked (L-17; later-queue final review M2)
 )
 
 
@@ -219,9 +221,11 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
         if cad.viewer_model_path is None:
             notes.append("The 3D viewer mesh could not be exported; the run has no 3D viewer.")
     genset = None if bom is None else bom.ice_generator
-    if genset is not None and is_estimate_genset(genset.name):  # ruling L-17: say when the genset is not a real part
-        notes.append(f"Genset {genset.name} ({genset.mass_kg:.2f} kg) is a catalogue estimate, not a sourced part: no "
-                     "real genset in the catalogue gives this power with its output inside this bus window.")
+    # Ruling L-17: say when the genset is not a real part. The text states the rule the pick applies (the lightest
+    # in-window genset, `genset_preference`), not a claim that no sourced row fits (later-queue final review M4).
+    if genset is not None and is_estimate_genset(genset.name):
+        notes.append(f"Genset {genset.name} ({genset.mass_kg:.2f} kg) is a catalogue estimate, not a sourced part: it "
+                     "is the lightest genset in the catalogue for this power and bus window.")
     return tuple(notes)
 
 

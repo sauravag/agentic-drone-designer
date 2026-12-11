@@ -217,6 +217,22 @@ def test_an_estimate_genset_in_the_bom_is_flagged(tmp_path: Path) -> None:
     assert any(bom.ice_generator.name in note and "estimate" in note for note in notes)
 
 
+ESTIMATE_GENSET_RULE: str = "the lightest genset in the catalogue for this power and bus window"
+
+
+def test_the_estimate_genset_warning_states_the_rule_the_pick_applies(tmp_path: Path) -> None:
+    """Final review M4: the pick is the lightest in-window genset (`genset_preference`), so the warning says that. It
+    does not claim that no real genset fits, which holds only while every sourced row is lighter than every
+    estimate."""
+    from src import pipeline
+
+    sizing = size_aircraft(G3_HYBRID_VTOL)
+    bom = select_bom(seed_database(tmp_path / "c.db"), component_needs(sizing, G3_HYBRID_VTOL))
+    (note,) = [n for n in pipeline.design_warnings(sizing, None, None, req=G3_HYBRID_VTOL, bom=bom)
+               if bom.ice_generator.name in n]
+    assert ESTIMATE_GENSET_RULE in note and "no real genset" not in note
+
+
 def test_at_equal_mass_the_bom_and_sizing_prefer_the_sourced_genset(tmp_path: Path,
                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
     """L-19: a sourced row beats an estimate row of the same mass, in the BOM's pick and in sizing's (same rule)."""

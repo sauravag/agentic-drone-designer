@@ -186,3 +186,20 @@ def test_every_avionics_error_is_a_design_error() -> None:
 def test_the_pipeline_gate_carries_its_stage_into_the_gate_dicts() -> None:
     (gate,) = critic.gates_as_dicts([critic.pipeline_gate("aero_cad", "boom", "other")])
     assert gate["stage"] == "aero_cad"
+
+
+def test_a_genset_booking_mismatch_is_a_cots_stage_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+    """Final review M2: a BOM genset that is not the one sizing booked (L-17; a catalogue other than the one sizing
+    used) is a design error the critic sees as the cots stage's failure, not an uncaught crash of the run."""
+    from src.tools.database.errors import GensetBookingMismatchError
+
+    message = "the BOM's genset EFI genset 4 kW 6S (7.000 kg) is not the 3.260 kg sizing booked"
+
+    def mismatch(*_args: Any, **_kwargs: Any) -> Any:
+        raise GensetBookingMismatchError(message)
+
+    monkeypatch.setattr(nodes, "select_bom", mismatch)
+    monkeypatch.setattr(nodes, "component_needs", lambda *_args: None)
+    state = {"requirements": G1_ELECTRIC_FW, "sizing_results": object(), "out_dir": str(tmp_path)}
+    update = nodes.match_cots(state, agent_context(tmp_path, tmp_path / "c.db", None))  # type: ignore[arg-type]
+    assert update["stage_error"] == {"stage": "cots", "message": message, "failure_kind": "other"}
