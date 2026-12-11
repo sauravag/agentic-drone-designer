@@ -47,6 +47,9 @@ MEASURED_EPP_IMPROVEMENT_RANKING_S: Final[float] = 13.1
 # with no budget, up to the chosen options' kit closures: 54.1 / 54.4 / 54.2 s on the idle host (59.0 s in Docker).
 # Slower than REQ_FAILED: its levers are G1 designs whose model-estimate sizing now runs the K-36 pod search (L-8).
 MEASURED_KIT_ELIGIBLE_SEARCH_S: Final[float] = 54.4
+# Ruling L-21: the K-22 headroom is kept against the worst environment measured, Docker (the suite runs there, in
+# loaded shards): the same search took 59.0 s in Docker, where the old 55 s budget cut a lever.
+MEASURED_DOCKER_KIT_ELIGIBLE_SEARCH_S: Final[float] = 59.0
 BUDGET_HEADROOM: Final[float] = 1.3  # ruling K-22: about a third over the measured full search
 
 
@@ -88,6 +91,11 @@ def test_the_budget_leaves_headroom_over_the_measured_full_search() -> None:
 def test_the_closure_budget_leaves_headroom_over_the_kit_eligible_search() -> None:
     """Later-queue Task 15 (L-8): the slowest measured closure search keeps the K-22 headroom too."""
     assert explorer.CLOSURE_BUDGET_S >= BUDGET_HEADROOM * MEASURED_KIT_ELIGIBLE_SEARCH_S
+
+
+def test_the_closure_budget_leaves_headroom_over_the_docker_search() -> None:
+    """Ruling L-21: the >= 1.3x rule holds against the Docker measurement too."""
+    assert explorer.CLOSURE_BUDGET_S >= BUDGET_HEADROOM * MEASURED_DOCKER_KIT_ELIGIBLE_SEARCH_S
 
 
 def test_the_improvement_budget_leaves_headroom_over_the_measured_ranking() -> None:
