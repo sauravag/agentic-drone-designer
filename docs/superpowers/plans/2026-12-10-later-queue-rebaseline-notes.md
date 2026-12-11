@@ -158,3 +158,112 @@ One line per golden, pinned value or reference figure that moves, with the reaso
     at the critic's 15 % reserve (24.911 kg), not 0.28 kg as the old comment said (that was the 10 % figure).
   - M5: `test_genset_mass::test_the_6_h_srs_mission_honestly_sizes_as_group_3` pins 26.537 kg, Group 3.
   - No reference moved in this round.
+
+## Tasks 14-15: final re-baseline (2026-12-11)
+
+How the numbers were produced: the Docker image was rebuilt from this branch first (`docker build -t isr-forge:latest
+.`, build cache). Every reference ran through `python -m src.main --spec` with SITL on (`isr-forge:latest`,
+`-e PYTHONPATH=/app`); the specs are `CASES[name].model_dump_json()`, plus g1_vtail at 2.5 h, g1 at 4 h on auto
+propulsion and the SRS mission at 3 h (`to_requirements(SRS_CLOSING_DRAFT)`). Specs, logs and run folders sit in the
+gitignored `outputs/t15/` (logs `outputs/t15/logs/<name>.log`). g1_epp_hand ran at 98191d5; the others ran at
+1947fb7. Neither commit changes an electric reference's sizing, and 98191d5 moves no hybrid reference (checked).
+
+As-built gap = as-built / sized MTOW − 1. Pods are D × L in mm. "Before" is the kit-fix Step 3 Docker table
+(docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md).
+
+| Design | MTOW kg (group), before → after | Pack | Pod sized → built | Kit | As-built kg (gap; gate) | Closure passes | SM | Run / SITL roll, pitch: overshoot / settling (attempts) |
+|---|---|---|---|---|---|---|---|---|
+| g1 | 4.278 → **4.061** (G1) | 18650 high-drain 2.5Ah 4S8P | 137.1 → 163.8 × 877.5 | built 0.871 kg | 4.081 (+0.5 %; pass) | 4 (kit) | 0.111 | converged; pass, 7.9 % / 2.72 s, 7.3 % / 2.52 s (2) |
+| g1_vtail | 5.044 → **4.857** (G1) | 18650 power 3.0Ah 4S8P | 145.1 → 170.4 × 931.4 | built 1.071 kg | 4.868 (+0.4 %; pass) | 4 (kit) | 0.095 | converged; pass, 8.5 % / 2.84 s, 9.2 % / 2.56 s (2) |
+| g1_hand | 6.932 → **7.001** (G1) | 21700 power 4.2Ah 3S9P | 152.3 → 191.7 × 1052.1 | built 3.055 kg | 7.001 (+0.0 %; pass) | 6 (kit) | 0.110 | converged; pass, 5.9 % / 2.36 s, 6.9 % / 2.32 s (1) |
+| g1_epp_hand | 3.563 (Raptor) → **3.861** (NightHawk2-UZ, G1) | 21700 power 4.2Ah 4S3P | 107.6 → 166.7 × 862.9 | built 2.097 kg | 4.017 (**+4.0 %; gate FAILS**, first CAD kept) | 11 (kit) | 0.091 | **not converged (accepted known result, L-20)**; no SITL (needs a converged design); exit 1 |
+| g2 | 25.107 → 25.107 (G3) | 18650 high-drain 2.5Ah 12S20P | — → 266.8 × 1610.5 | none (Group 3) | 25.070 (−0.1 %; not gated) | 1 (model) | 0.110 | converged; pass, 10.8 % / 2.72 s, 8.5 % / 2.88 s (1) |
+| g2_vtail | 27.619 → 27.619 (G3) | 18650 power 3.0Ah 12S19P | — → 277.9 × 1662.5 | none (Group 3) | 27.579 (−0.1 %; not gated) | 1 (model) | 0.104 | converged; pass, 9.6 % / 2.88 s, 8.3 % / 2.76 s (1) |
+| g3 | 298.145 → **296.689** sized at defaults; 334.867 at the last critic iteration (G3) | LiPo pouch 16Ah 15C 48S3P (last iteration), genset Heavy-fuel 20 kW 48S (estimate) | — → 574.0 × 4192.1 | none (Group 3) | 334.883 (not gated) | 1 | 0.122 | **not converged (known T7-1 L/D stop)**: VSPAERO L/D 19.6 vs sizing 15.8 (+24 %), then 19.7 vs 15.3 (+29 %) after 1 critic iteration; no SITL; exit 1 |
+| g1_vtail 2.5 h (item E) | **5.788** (G1) | 21700 power 4.2Ah 3S10P | 157.8 → 182.1 × 987.5 | built 1.257 kg (1 CAD re-run) | 5.824 (+0.8 %; pass) | 5 (kit) | 0.110 | converged; pass, 8.9 % / 2.88 s, 8.4 % / 2.40 s (2) |
+| g1 4 h, auto | **8.241** at the last iteration (G1), series hybrid | LiPo pouch 1.3Ah 50C 7S1P, LaunchPoint HPS015 28V (sourced) | — → 326.0 × 1277.6 | none (F-05U: fuel-tank opening leaves a sliver of former) | 8.269 (not gated) | 1 (model) | 0.110 | **not converged**: iteration 0 the CAD could not pack the pod (critic: fuselage length ×1.15); then L/D −22 % (VSPAERO 15.6 vs sizing 20.1; CD0 0.0266 vs 0.0165, parasite drag of the 326 mm genset pod); no SITL; exit 1 |
+| SRS 3 h | **24.263** (G2) after 1 critic iteration (reserve 15 %) | LiPo pouch 1.3Ah 50C 12S10P, LaunchPoint HPS015 50V (sourced) | — → 456.4 × 1592.3 | none (WR-01 wing bolt) | 24.283 (not gated) | 1 (model) | 0.096 | converged; pass, 10.7 % / 3.00 s, 8.9 % / 2.84 s (1) |
+
+Known results, accepted:
+- g1_epp_hand (user decision, ruling L-20; the ±3 % tolerance unchanged): the host closure books the kit at
+  DEFAULT_WING_STATION 0.30, but the tail-heavy NightHawk EPP design balances in CAD only at 0.50 (SM −0.249 at
+  0.30). At 0.50 the boom is 66 g heavier (the tail follows the wing), and the routed wiring is 35 g heavier (the
+  pusher pair and the tail signal runs are 0.17 m longer; the estimate puts the battery node at sizing's CG). The
+  CAD re-size then wanted 0.55, where the 88 mm spar overwrap does not fit between wing-box plates 58 mm apart, so
+  the first CAD (4.017 kg) is kept (K-60). A scratch prototype that builds the host kit at 0.50 still fails (+4.3 %):
+  the host kit refuses at the aft station on some passes and the closure turns cycle-resolved. Later queue: let the
+  kit build at aft stations (plate spacing/overwrap, B), then a host balance-station estimate (A), or balance with
+  the pack (D). The gate reports the gap honestly; `test_as_built_gate` pins the measured row (3.861 → 4.017 kg).
+- g3: the known T7-1 L/D stop, as at every earlier re-baseline.
+- g1 at 4 h on auto: before this branch it did not close at sizing at all (Task 9 reproduction). It now sizes as a
+  series hybrid on the real HPS015 genset (L-19), then stops at the L/D gate: sizing's parasite drag does not see
+  the 326 mm pod the genset and fuel tank need. Reported, not fixed (a sizing drag-model item for the later queue).
+  The kit refuses (F-05U, fuel-tank former sliver).
+
+Before → after reasons: g1 (K-36, L-2/L-8: 4S8P, 2212-966KV); g1_vtail and g1_hand (K-36 lighter roots); g1_epp_hand
+(Tasks 12-13: NightHawk2-UZ, EPP kit model); g3 (Task 11 / L-17: genset from the catalogue, the BOM's 19.0 kg
+estimate genset). g2 and g2_vtail do not move. Item E: g1_vtail at 2.5 h passes SITL (trim 51 %).
+
+### Explorer budgets (rulings L-8, L-14; cold process, idle host, three runs each)
+
+- REQ_FAILED closure search, up to the chosen option's kit closure: 37.4 / 37.0 / 37.6 s, 8 levers, none cut (the
+  closure adds 8.8-8.9 s outside the budget).
+- The kit-eligible failing G1 design (`test_explorer_budget`'s input, G1 electric 5 h held to Group 1; G1 at 4 h closes
+  since the QAA2814 rows): 54.1 / 54.4 / 54.2 s on the host, 59.0 s in Docker, where 55 s cut `liion_max_c_rate`. Its
+  levers' G1 sizings run the K-36 pod search (the slowdown L-8 carried), so `CLOSURE_BUDGET_S` goes from 55 to 72 s
+  (1.32x the slowest; 95a931a).
+- g1 improvement ranking: 6.6 / 6.6 / 6.6 s (16.7-16.9 s with the kit closure).
+- g1_epp_hand improvement ranking (the EPP case): 13.0 / 13.1 / 13.1 s with no budget. Under 10 s it stopped at 10.3 s
+  and cut `liion_max_c_rate`, so `IMPROVEMENT_BUDGET_S` goes from 10 to 18 s (1.37x, the K-22 ≥1.3x rule; 1947fb7).
+  Its two tried kit closures run outside the budget, ~140 s each (291-294 s in all).
+- EPP worst case, a kit-closed lever search (RAPTOR_EPP_HAND fails only as built): the search ran 63.6 s against its
+  55 s budget (one kit closure in flight), cut 2 of 7 levers, 74.5 s in all (measured at 55 s; at 72 s the search may
+  run 17 s longer).
+
+### Moves in Tasks 14-15 (with reasons)
+
+- 98191d5: `matching._set_generator_w` takes `context.generator_w` when the pass gives it (the power the BOM and
+  sizing's `matched_genset` pick at); the ranking had used the set's own estimate (g3: 11902 against 12112 W), so it
+  could pick a bus whose window holds no genset at the booked power. No reference moved.
+- e2f3a8d (L-5): the g1 cost worked example prices the closed g1 (4.0614 kg, 4S8P), excl. airframe: $11,677.33 -
+  $19,216.02, 4 lines not priced (was the standalone 2S16P g1, $11,744.22 - $19,201.45, 5). The ESC 30A 4S is priced
+  from comparables; no part is newly unpriced.
+- 1947fb7: `IMPROVEMENT_BUDGET_S` 10 -> 18 s (above).
+- 4c2ca49: an auto-propulsion failure names both powertrains' reasons (the hybrid can now fail on a mass limit; the
+  message had dropped the electric design's own mass). The 7.5 m/s hand-launch cap test input moves to 8.0 m/s.
+- 1ebc123, stale pins found by the Task 15 full suite (each failing since a branch commit; all pass at master
+  7cea206):
+  - g3 HV classes 230/74 -> 235/75 A (L-17);
+  - g3 matched passes 8 -> 9 (bec8198);
+  - motor sizes keyed without rated power (L-9);
+  - FPV price rows may name fixed-wing cruise motors (cb90fda);
+  - g1_epp_hand pin 65 -> 55 % chord, 37.73 N (NightHawk);
+  - the pipeline warning text for a settled kit (K-36);
+  - the 10 km ceiling refuses at the genset, not a propeller (L-17);
+  - the explorer's kit-eligible failing input (G1 electric 5 h, Group 1), since G1 at 4 h closes;
+  - the measured g1_epp_hand gate row.
+- 95a931a: `CLOSURE_BUDGET_S` 55 -> 72 s (above).
+- 5a04826 (Docker full suite):
+  - `g1/vsp_geometry.json` regenerated in Docker (Step 2). It follows g1's layout, which moved at K-36/L-8 (span
+    2.029 -> 1.977 m) but had been regenerated only on the host. `FIXED_WING_GOLDEN_DIGEST` is updated.
+  - `test_cad_rerun_docker`: the keep-first path (K-60) now runs on g1_epp_hand, whose real re-run loses the kit at
+    station 0.55; the over-the-cap path (K-71) forces g1's trigger. g1 settles on its kit and its CAD agrees within
+    CAD_RERUN_TOL.
+- No other golden, digest or avionics baseline moved in Tasks 14-15.
+
+### Gates
+
+- Host full suite at 5a04826: 3923 passed, 34 skipped, 0 failed (2:37:49, idle host). The first host run (1947fb7,
+  while Docker and the spec runs shared the machine) had 10 failures. All 10 also failed at dc12721 and passed at
+  master 7cea206: one real bug (4c2ca49) and nine stale pins or inputs (1ebc123); none came from Tasks 14-15.
+- Docker full suite: the single-process run was too slow to finish inside its cap, so it ran as three file shards in
+  parallel (nothing else running), each capped at 7 h: 1437 + 1266 + 1252 = 3955 passed, 1 skipped, 4 failed.
+  - The 4 failures: the g1 `vsp_geometry` Docker golden (2 tests in `test_layout_golden` / the digest) and
+    `test_cad_rerun_docker` x2, all stale since K-36; plus the kit-eligible explorer test (budget).
+  - All are fixed in 95a931a and 5a04826. Their files re-ran in Docker and pass: `test_cad_rerun_docker.py`,
+    `test_explorer_budget.py`, `test_fpv_isolation.py`, `test_layout_golden.py`, 22 + 10 tests.
+  - The first Docker attempt ended with exit 137: I stopped it with `docker kill` when it could not finish inside
+    its cap while sharing the machine. It was not an out-of-memory kill.
+- Docker `--spec`, SITL on: the table above. g1, g1_vtail, g1_hand, g2, g2_vtail, g1_vtail at 2.5 h and the 3 h SRS
+  converge with SITL passing. g1_epp_hand stops at the as-built gate (accepted, L-20), g3 at its known L/D gate,
+  and g1 at 4 h on auto at the L/D gate (reported).
