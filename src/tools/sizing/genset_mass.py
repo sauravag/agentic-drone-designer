@@ -80,15 +80,22 @@ def is_estimate_genset(name: str) -> bool:
     return name not in SOURCED_GENSET_NAMES
 
 
+def in_window_genset(power_w: float, bus_window_v: tuple[float, float],
+                     rows: Optional[Sequence[IceGenerator]] = None) -> Optional[IceGenerator]:
+    """The genset the BOM picks for this bus at `power_w` (`matcher.pick_genset` over the catalogue's rows, or
+    `rows`), or None when no row in the window carries it."""
+    _checked(power_w)
+    candidates: Sequence[IceGenerator] = catalog_rows("ice_generators") if rows is None else rows
+    return pick_genset(candidates, power_w, bus_window_v)
+
+
 def matched_genset(power_w: float, bus_window_v: tuple[float, float],
                    rows: Optional[Sequence[IceGenerator]] = None) -> IceGenerator:
     """The genset the BOM picks for this bus (ruling L-17): of the rows (default: the catalogue's) with
     SAFETY_MARGIN x `power_w` continuous and their output inside the bus window, the first by `genset_preference`
     (lightest, a sourced row before an estimate at equal mass, ruling L-19), the BOM's own rule. Raises
     PropulsionMatchError when no row fits, so the pass refuses rather than books a part that is not there."""
-    _checked(power_w)
-    candidates: Sequence[IceGenerator] = catalog_rows("ice_generators") if rows is None else rows
-    genset: Optional[IceGenerator] = pick_genset(candidates, power_w, bus_window_v)
+    genset: Optional[IceGenerator] = in_window_genset(power_w, bus_window_v, rows)
     if genset is None:
         low, high = bus_window_v
         raise PropulsionMatchError(f"no genset in the catalogue gives {SAFETY_MARGIN * power_w:.0f} W continuous with "

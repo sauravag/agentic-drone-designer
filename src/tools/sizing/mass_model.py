@@ -20,7 +20,7 @@ from src.tools.sizing.epp_mass import (
     EppFoam, epp_block_mass_kg, epp_surface_mass_kg, epp_tail_spar_mass_kg, epp_wing_spar_mass_kg, sizing_pad_end_m,
     wing_spar_inputs,
 )
-from src.tools.sizing.genset_mass import genset_mass_kg, matched_genset
+from src.tools.sizing.genset_mass import genset_mass_kg, in_window_genset
 from src.tools.sizing.kit_structure import KitStructure, kit_pod_diameter_m, kit_structure_items
 from src.tools.sizing.layouts import (
     DEFAULT_WING_STATION,
@@ -370,11 +370,15 @@ def _structure_mass(mtow_kg: float, geom: Geometry, booms: Sequence[BoomSet],
 
 def _generator_kg(loads: PropulsionLoads) -> float:
     """Pass 0 (no matched bus): the genset mass curve. A matched pass: the genset the BOM picks for the matched bus,
-    at its catalogue mass (ruling L-17), so the sized genset is never lighter than the one the design carries."""
+    at its catalogue mass (ruling L-17), so the sized genset is never lighter than the one the design carries.
+    Final review M3: the bus was ranked at the previous pass's generator power; when this pass's power has grown
+    past every genset in the bus's window, the pass books the curve, as pass 0 does, and the next re-match ranks at
+    the new power and moves to a bus that carries it (or refuses there, when no bus does). A settled design never
+    keeps such a pass: the re-match leaves out the bus, and the BOM checks the booking (GensetBookingMismatchError)."""
     window: Optional[tuple[float, float]] = None if loads.matched is None else loads.matched.bus_window_v
-    if loads.generator_power_w == 0.0 or window is None:
-        return genset_mass_kg(MATCH_MARGIN * loads.generator_power_w)
-    return matched_genset(loads.generator_power_w, window).mass_kg
+    genset = None if loads.generator_power_w == 0.0 or window is None else in_window_genset(
+        loads.generator_power_w, window)
+    return genset_mass_kg(MATCH_MARGIN * loads.generator_power_w) if genset is None else genset.mass_kg
 
 
 def _propulsion_mass(loads: PropulsionLoads) -> dict[str, float]:

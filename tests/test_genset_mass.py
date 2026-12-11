@@ -8,7 +8,7 @@ import pytest
 
 from src.schemas.components import IceGenerator
 from src.tools.database.errors import GensetBookingMismatchError
-from src.tools.database.matcher import select_bom
+from src.tools.database.matcher import SAFETY_MARGIN, pick_genset, select_bom
 from src.tools.database.seed_data import (GENSET_MASS_ANCHORS, ICE_GENERATORS, SOURCED_ICE_GENERATORS, catalog_rows,
                                           seed_database)
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
@@ -169,6 +169,23 @@ def test_matched_pass_books_the_matched_genset_not_the_curve() -> None:
     assert propulsion_mass(loads)["generator"] == 7.0  # the 4 kW 6S estimate the BOM picks; the curve says 3.26
     pass0 = PropulsionLoads(cruise_motor_power_w=150.0, generator_power_w=150.0)
     assert propulsion_mass(pass0)["generator"] == pytest.approx(genset_mass_kg(MATCH_MARGIN * 150.0))
+
+
+
+def test_a_pass_past_the_matched_windows_largest_genset_books_the_curve_not_a_refusal() -> None:
+    """Final review M3: the bus is ranked at the previous pass's generator power, the pass books at its own. When a
+    pass's power grows past the largest genset in the matched bus's window, the pass books the curve (as pass 0) and
+    the next re-match moves to a bus that carries it; it must not refuse while another genset exists."""
+    window = _window("LiPo pouch 1.3Ah 50C", 12)
+    in_window = [g for g in catalog_rows("ice_generators")
+                 if g.output_voltage_v is not None and window[0] <= g.output_voltage_v <= window[1]]
+    over = 1.01 * max(g.continuous_power_w for g in in_window) / SAFETY_MARGIN
+    with pytest.raises(PropulsionMatchError):  # the matched window really holds no genset at this power
+        matched_genset(over, window)
+    assert pick_genset(catalog_rows("ice_generators"), over, None) is not None  # but a genset exists
+    matched = MatchedHardware(0.2, 0.0, 0.3, cell_chemistry="lipo", bus_window_v=window)
+    loads = PropulsionLoads(cruise_motor_power_w=over, generator_power_w=over, matched=matched)
+    assert propulsion_mass(loads)["generator"] == pytest.approx(genset_mass_kg(MATCH_MARGIN * over))
 
 
 HYBRID_CASES = {
