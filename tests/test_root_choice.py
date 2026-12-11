@@ -4,6 +4,7 @@ floor, the choice is memoised, and the lift booms' keep-outs are the ones the ki
 
 import tempfile
 import traceback
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -52,17 +53,23 @@ def _root_od(spar: Any) -> float:
 
 
 # --------------------------------------------------------------------------------------- L-6 (I1) ---
-@pytest.mark.parametrize("station", POD_STATIONS)
-def test_the_pod_search_and_the_kit_pick_the_same_root_for_g1_kit(station: float, g1_kit: tuple) -> None:
+def test_the_pod_search_and_the_kit_pick_the_same_root_for_g1_kit(g1_kit: tuple) -> None:
+    """At every pod station where the strict kit builds a wing spar, the pod search's (lenient) choice is the kit's
+    root and socket. Final review M7: at least one station must build, or the check would pass on nothing."""
     sizing, bom, diameter = g1_kit
-    layout = layout_from_sizing(sizing, station, diameter, components.required_fuselage_length_m(sizing, bom, diameter))
-    airfoil = load_airfoil(layout.airfoil)
-    try:
-        kit = wing_spar_choice(sizing, layout, airfoil, S)  # strict, as build_kit
-    except KitUnavailable:
-        pytest.skip("the kit builds no wing spar at this station")
-    pod = wing_spar_choice(sizing, layout, airfoil, S, strict_pin=False)  # as the pod search's floor
-    assert (pod.segments[0].tube, pod.socket) == (kit.segments[0].tube, kit.socket)
+    built: list[float] = []
+    for station in POD_STATIONS:
+        layout = layout_from_sizing(sizing, station, diameter,
+                                    components.required_fuselage_length_m(sizing, bom, diameter))
+        airfoil = load_airfoil(layout.airfoil)
+        try:
+            kit = wing_spar_choice(sizing, layout, airfoil, S)  # strict, as build_kit
+        except KitUnavailable:
+            continue  # the kit builds no wing spar at this station
+        pod = wing_spar_choice(sizing, layout, airfoil, S, strict_pin=False)  # as the pod search's floor
+        assert (pod.segments[0].tube, pod.socket) == (kit.segments[0].tube, kit.socket), station
+        built.append(station)
+    assert built, "no pod station builds a wing spar: the parity check would check nothing"
 
 
 # ------------------------------------------------------------------------------------------- L-7 ---
@@ -185,3 +192,61 @@ def test_a_lenient_ask_caches_its_strict_choice(kit_designs: dict, monkeypatch: 
         raise AssertionError("the strict choice a lenient ask made must be served from the memo")
     monkeypatch.setattr(spar_choice, "stiffen_spar", no_rebuild)
     assert wing_spar_choice(sizing, layout, airfoil, NARROW_HEAVY_STOCK) == lenient
+
+
+# ------------------------------------------------------------------------------------ final review M1 ---
+class _LockCheckedCache(OrderedDict):  # type: ignore[type-arg]
+    """An OrderedDict that fails when it is read or written without `spar_choice._CHOICE_LOCK` held."""
+
+    def _held(self) -> None:
+        assert spar_choice._CHOICE_LOCK.locked(), "the spar choice cache was touched without its lock"
+
+    def __contains__(self, key: object) -> bool:
+        self._held()
+        return super().__contains__(key)
+
+    def __getitem__(self, key: Any) -> Any:
+        self._held()
+        return super().__getitem__(key)
+
+    def get(self, key: Any, default: Any = None) -> Any:
+        self._held()
+        return super().get(key, default)
+
+    def __setitem__(self, key: Any, value: Any) -> None:
+        self._held()
+        super().__setitem__(key, value)
+
+    def move_to_end(self, key: Any, last: bool = True) -> None:
+        self._held()
+        super().move_to_end(key, last)
+
+    def popitem(self, last: bool = True) -> Any:
+        self._held()
+        return super().popitem(last)
+
+    def clear(self) -> None:
+        self._held()
+        super().clear()
+
+
+class _Keyed:
+    """A stand-in with what the cache key reads (`model_dump_json`, `name`, `coordinates`)."""
+
+    def __init__(self, tag: str) -> None:
+        self.tag, self.name, self.coordinates = tag, tag, ()
+
+    def model_dump_json(self) -> str:
+        return self.tag
+
+
+def test_the_spar_choice_cache_is_only_touched_under_its_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Final review M1: Streamlit sessions run on threads, so the memo's get, insert, move_to_end and eviction all run
+    under one lock (another thread's eviction between the insert and `move_to_end` raised KeyError)."""
+    monkeypatch.setattr(spar_choice, "_CHOICE_CACHE", _LockCheckedCache())
+    monkeypatch.setattr(spar_choice, "CHOICE_CACHE_SIZE", 1)  # every new key evicts the last one
+    monkeypatch.setattr(spar_choice, "_choose", lambda sizing, *_: f"plan for {sizing.tag}")
+    layout, airfoil, settings = _Keyed("layout"), _Keyed("airfoil"), _Keyed("settings")
+    for tag in ("a", "b", "a"):
+        assert wing_spar_choice(_Keyed(tag), layout, airfoil, settings) == f"plan for {tag}"  # type: ignore[arg-type]
+    clear_spar_choice_cache()

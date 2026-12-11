@@ -17,6 +17,7 @@ with their bosses. The lightest result (spar + sockets + overwrap + D-box sheet)
 """
 
 import math
+import threading
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Callable, Final, Hashable, Optional, Union
@@ -57,6 +58,9 @@ CHOICE_CACHE_SIZE: Final[int] = 64  # distinct (design, layout, settings, strict
 NO_CRUISE_SPEED_REFUSAL: Final[str] = ("the design has no cruise speed (it predates the wing stiffness checks); "
                                        "re-run it to build a kit")
 _CHOICE_CACHE: "OrderedDict[Hashable, Union[SparPlan, KitUnavailable]]" = OrderedDict()
+# Final review M1: Streamlit sessions run on threads, so every read and write of the memo holds this lock. The choice
+# itself is computed outside it: `_choose` may ask for another choice (the lenient path caches the strict one).
+_CHOICE_LOCK: Final[threading.Lock] = threading.Lock()
 
 
 def kit_spar_torsion(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> SparTorsion:
@@ -198,7 +202,26 @@ def _choose(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
 
 def clear_spar_choice_cache() -> None:
     """Forget every memoised `wing_spar_choice` (tests/conftest.py clears it before each test)."""
-    _CHOICE_CACHE.clear()
+    with _CHOICE_LOCK:
+        _CHOICE_CACHE.clear()
+
+
+def _cached_choice(key: Hashable) -> Optional[Union[SparPlan, KitUnavailable]]:
+    """The memoised choice for `key`, marked most recent, or None (under the lock)."""
+    with _CHOICE_LOCK:
+        cached = _CHOICE_CACHE.get(key)
+        if cached is not None:
+            _CHOICE_CACHE.move_to_end(key)
+        return cached
+
+
+def _remember_choice(key: Hashable, choice: Union[SparPlan, KitUnavailable]) -> None:
+    """Memoise `choice` as the most recent, evicting the oldest past CHOICE_CACHE_SIZE (under the lock)."""
+    with _CHOICE_LOCK:
+        _CHOICE_CACHE[key] = choice
+        _CHOICE_CACHE.move_to_end(key)
+        while len(_CHOICE_CACHE) > CHOICE_CACHE_SIZE:
+            _CHOICE_CACHE.popitem(last=False)
 
 
 def wing_spar_choice(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
@@ -210,16 +233,13 @@ def wing_spar_choice(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airf
     (re-raised with a fresh traceback, re-review N1)."""
     key = (sizing.model_dump_json(), repr(layout), airfoil.name, airfoil.coordinates, settings.model_dump_json(),
            strict_pin)
-    if key not in _CHOICE_CACHE:
+    cached: Optional[Union[SparPlan, KitUnavailable]] = _cached_choice(key)
+    if cached is None:
         try:
-            result: Union[SparPlan, KitUnavailable] = _choose(sizing, layout, airfoil, settings, strict_pin)
+            cached = _choose(sizing, layout, airfoil, settings, strict_pin)
         except KitUnavailable as exc:
-            result = exc.with_traceback(None)
-        _CHOICE_CACHE[key] = result
-        if len(_CHOICE_CACHE) > CHOICE_CACHE_SIZE:
-            _CHOICE_CACHE.popitem(last=False)
-    _CHOICE_CACHE.move_to_end(key)
-    cached = _CHOICE_CACHE[key]
+            cached = exc.with_traceback(None)
+        _remember_choice(key, cached)
     if isinstance(cached, KitUnavailable):
         raise cached.with_traceback(None)
     return cached
