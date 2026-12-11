@@ -27,7 +27,9 @@ from tests.reference_designs import G1_ELECTRIC_FW
 # feat/later-queue Task 13c round 2 (ruling L-17): g3 sizing/layout moved: matched passes book the genset the BOM
 # picks (Rotary genset 15 kW 48S, 19.0 kg) instead of the mass curve (18.07 kg), so MTOW goes from 289.251 to
 # 296.689 kg (same notes file).
-FIXED_WING_GOLDEN_DIGEST: Final[str] = "ac61d6d4dff68dd393ff98f7db8cc8ac6e4e3640624a062ef37c03cb1e46b86a"
+# feat/later-queue Task 15 (Step 2, Docker goldens): g1/vsp_geometry.json regenerated in Docker; it follows g1's layout,
+# which moved at Task 7 (K-36, L-2) and its fix round (L-6/L-8): span 2.029 -> 1.977 m (same notes file).
+FIXED_WING_GOLDEN_DIGEST: Final[str] = "3029312a33eef71644b44cad492909afae5533d64c2cd4d12e752d58e903cf18"
 PRE_FPV_TABLES: Final[frozenset[str]] = frozenset({
     "cruise_motors", "vtol_motors", "ice_generators", "cells", "propellers", "escs", "payloads",
     "gps_units", "airspeed_sensors", "power_modules", "rc_receivers", "telemetry_links"})

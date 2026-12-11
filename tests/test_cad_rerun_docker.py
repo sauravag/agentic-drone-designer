@@ -7,11 +7,14 @@ agree within CAD_RERUN_TOL), so each path is forced by perturbing one input, and
 - re-run kept: g1_vtail with its host built ledger lightened by FORCED_TRIGGER_FRACTION of MTOW, so the trigger fires;
   the re-size and the second CAD are real. Its final CAD also carries the K-66 end-to-end check: a real CAD ledger with
   the CAD's own gear, compared without the gear on both sides.
-- keep-first (K-60): g1 relabelled a plain kit (bypassing the K-60 cycle skip). Re-sized on its own CAD ledger it
-  re-enters its K-57 cycle at the lighter state, whose kit refuses, so the second CAD builds no kit.
-- over the cap (K-71, which replaced K-62's keep-first): g1 relabelled as above, its CAD ledger inflated by
-  FORCED_OVER_CAP_EXTRA_KG before the re-size, so the re-sized design is Group 3: it is reported without a kit and its
-  second CAD is the shell model.
+- keep-first (K-60): later-queue Tasks 14-15: g1_epp_hand (NightHawk2-UZ) needs no perturbation. Its first CAD
+  balances at wing station 0.50 and its ledger triggers the re-run; the re-sized design balances at 0.55, where the
+  spar overwrap does not fit between the wing-box plates, so the second CAD builds no kit and the first is kept
+  (the accepted known result, L-20). Until Task 7 (K-36) this ran on g1 relabelled a plain kit, which re-entered its
+  K-57 cycle; g1 now settles on its kit and its CAD agrees within CAD_RERUN_TOL.
+- over the cap (K-71, which replaced K-62's keep-first): g1 (a plain kit), its host ledger lightened as above so the
+  trigger fires, its CAD ledger inflated by FORCED_OVER_CAP_EXTRA_KG before the re-size, so the re-sized design is
+  Group 3: it is reported without a kit and its second CAD is the shell model.
 """
 
 import dataclasses
@@ -77,8 +80,9 @@ def _lightened(closed: ClosedDesign) -> ClosedDesign:
 
 
 def _as_plain_kit(closed: ClosedDesign) -> ClosedDesign:
-    """A cycle-resolved `closed` labelled a plain kit, so K-60's cycle skip does not stop the re-run."""
-    assert closed.sizing.structure_source == CYCLE_RESOLVED_KIT_SOURCE
+    """`closed` labelled a plain kit, so K-60's cycle skip does not stop the re-run. Later-queue Task 7 (K-36, L-2/L-8;
+    found at Task 15): g1 now settles on its kit, so it may already carry the plain label."""
+    assert closed.sizing.structure_source in (KIT_SOURCE, CYCLE_RESOLVED_KIT_SOURCE)
     return dataclasses.replace(closed, sizing=closed.sizing.model_copy(update={"structure_source": KIT_SOURCE}))
 
 
@@ -147,9 +151,10 @@ def test_the_gate_excludes_each_sides_own_gear_on_a_real_cad_ledger(kept_rerun) 
     assert gate.gated and gate.passed == (not agreement.blocks) and gate.detail == agreement.detail
 
 
-def test_a_forced_rerun_that_loses_the_kit_keeps_the_first_cad(db: Path, tmp_path: Path) -> None:
-    req = CASES["g1"]
-    first = _as_plain_kit(_closed("g1", db))
+def test_a_rerun_that_loses_the_kit_keeps_the_first_cad(db: Path, tmp_path: Path) -> None:
+    req = CASES["g1_epp_hand"]
+    first = _closed("g1_epp_hand", db)
+    assert first.sizing.structure_source == KIT_SOURCE
     out_dir = tmp_path / "run"
 
     closed, _, cad = _run(req, first, out_dir, _resize(req, db))
@@ -167,7 +172,7 @@ def test_a_forced_resize_past_the_group_2_line_reports_the_resized_design_withou
     """Final review I2 / K-71: past the Group 2 line the re-sized design is reported, with no kit (its second CAD
     is the shell model), and the flag says so."""
     req = CASES["g1"]
-    first = _as_plain_kit(_closed("g1", db))
+    first = _lightened(_as_plain_kit(_closed("g1", db)))  # g1's CAD agrees within CAD_RERUN_TOL: force the trigger
     real = _resize(req, db)
     out_dir = tmp_path / "run"
 
