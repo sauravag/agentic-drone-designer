@@ -9,8 +9,10 @@ import pytest
 
 from src import pipeline
 from src.agent import report
+from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.cost import CostEstimate, CostLine
 from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.tools.as_built.closure import size_as_built
 from src.tools.cost.estimate import PACK_BOARD_LABEL, estimate_cost
 from src.tools.cost.kit_pricing import kit_lines
 from src.tools.cost.price_list import default_price_list
@@ -88,8 +90,11 @@ def _figures(ln: CostLine) -> tuple[Optional[float], Optional[float]]:
     return ln.cost_low_usd, ln.cost_high_usd
 
 
-def test_g1_worked_example_matches_the_estimate(designs, prices):
-    est = _estimate(designs, "g1", prices)
+def test_g1_worked_example_matches_the_estimate(kit_closure_db, prices):
+    """Ruling L-5: the worked example prices the final g1, closed on its kit (4.0614 kg, 4S8P, `size_as_built`: the
+    design every G1 run reaches), without its kit's airframe, as the example states."""
+    closed = size_as_built(CASES["g1"], None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, kit_closure_db)
+    est = estimate_cost(CASES["g1"], closed.sizing, closed.bom, None, prices)
     text = WORKED_EXAMPLE.read_text(encoding="utf-8")
     doc = _doc_lines()
 
