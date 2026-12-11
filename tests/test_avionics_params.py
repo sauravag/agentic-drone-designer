@@ -81,7 +81,8 @@ def test_batt_monitor_and_scaling_from_power_module(g1: AvionicsSet) -> None:
 
 
 def test_builder_supplied_sensing_is_never_a_module_setting(g1: AvionicsSet) -> None:
-    module, notes = avs.select_power_module(catalog_rows("power_modules"), HV_BUS_V, 40.0)
+    choice = avs.choose_power_module(catalog_rows("power_modules"), HV_BUS_V, 40.0)
+    module, notes = choice.module, choice.notes
     hv = g1.model_copy(update={"power_module": module, "notes": notes, "builder_supplied_sensing": True})
     params = ap.avionics_params(hv)
     assert params["BATT_MONITOR"] == 4 and "BATT_VOLT_MULT" not in params and "BATT_AMP_PERVLT" not in params

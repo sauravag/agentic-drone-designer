@@ -38,7 +38,7 @@ from src.tools.database.seed_data import catalog_rows
 from src.tools.electrical.links import select_receiver, select_telemetry
 from src.tools.electrical.ampacity import PASS0_RUN_CURRENT_A
 from src.tools.propulsion.match_search import ESC_BURST_DURATION_S
-from src.tools.propulsion.match_types import CRUISE_SPEED_POINT  # noqa: F401  (re-exported: one value)
+from src.tools.propulsion.match_types import CRUISE_SPEED_POINT
 from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.mission_profile import generator_power_w
 from src.tools.sizing.propulsion_loop import HOVER_PEAK_POINT
@@ -133,14 +133,6 @@ def choose_power_module(modules: Iterable[PowerModule], bus_voltage_v: float, pe
                                 key=lambda m: (m.max_current_a, -m.mass_kg))
         return PowerModuleChoice(best, (OVER_CURRENT_NOTE.format(current=peak_current_a),), "over_current")
     return PowerModuleChoice(_lightest(eligible), (), None)
-
-
-def select_power_module(modules: Iterable[PowerModule], bus_voltage_v: float, peak_current_a: float,
-                        interfaces: Iterable[PowerInterface] = ALL_INTERFACES,
-                        loaded_bus_voltage_v: Optional[float] = None) -> tuple[PowerModule, tuple[str, ...]]:
-    """(module, notes) of `choose_power_module`."""
-    choice = choose_power_module(modules, bus_voltage_v, peak_current_a, interfaces, loaded_bus_voltage_v)
-    return choice.module, choice.notes
 
 
 def _cell(match: PropulsionMatch) -> Cell:

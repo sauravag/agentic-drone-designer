@@ -14,7 +14,7 @@ from src.schemas.components import PowerModule
 from src.schemas.requirements import ARK_JETSON_PAB, CUBE_ORANGE_PLUS, OperationalRequirements
 from src.tools.database.seed_data import catalog_rows
 from src.tools.electrical import run_set
-from src.tools.electrical.avionics_set import PowerModuleError, select_avionics, select_power_module
+from src.tools.electrical.avionics_set import PowerModuleError, choose_power_module, select_avionics
 from src.tools.flight_control import avionics_params as ap
 from src.tools.sizing.mission_solver import size_aircraft
 from src.ui.examples import G1_ELECTRIC_FW
@@ -50,12 +50,12 @@ def test_selection_only_picks_a_compatible_module() -> None:
     cube = FC_POWER_INTERFACES[CUBE_ORANGE_PLUS]
     ark = FC_POWER_INTERFACES[ARK_JETSON_PAB]
     # the I2C ARK PAB is the lightest, but a Cube cannot read it: the analog PM06 instead
-    assert select_power_module(rows, SIX_S_CHARGED_V, LIGHT_CURRENT_A, cube)[0] == _module("Holybro PM06")
-    assert select_power_module(rows, SIX_S_CHARGED_V, LIGHT_CURRENT_A, ark)[0] == _module("ARK PAB")
-    assert select_power_module(rows, 50.4, LIGHT_CURRENT_A, ark)[0] == _module("CSKY")  # above the PAB's 33 V
-    assert select_power_module(rows, HV_BUS_V, LIGHT_CURRENT_A, cube)[0].interface in cube
+    assert choose_power_module(rows, SIX_S_CHARGED_V, LIGHT_CURRENT_A, cube).module == _module("Holybro PM06")
+    assert choose_power_module(rows, SIX_S_CHARGED_V, LIGHT_CURRENT_A, ark).module == _module("ARK PAB")
+    assert choose_power_module(rows, 50.4, LIGHT_CURRENT_A, ark).module == _module("CSKY")  # above the PAB's 33 V
+    assert choose_power_module(rows, HV_BUS_V, LIGHT_CURRENT_A, cube).module.interface in cube
     with pytest.raises(PowerModuleError, match="no power module the flight controller can read"):
-        select_power_module([_module("ARK PAB")], SIX_S_CHARGED_V, LIGHT_CURRENT_A, cube)
+        choose_power_module([_module("ARK PAB")], SIX_S_CHARGED_V, LIGHT_CURRENT_A, cube)
 
 
 @pytest.mark.parametrize("case", ["g1", "g1_vtail"])

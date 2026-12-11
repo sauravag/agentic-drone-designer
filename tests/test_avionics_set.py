@@ -15,7 +15,7 @@ from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import SizingOutput
 from src.tools.electrical.avionics_set import (PITOT_TUBE_ESTIMATE_KG, PITOT_TUBING_ESTIMATE_KG, PowerModuleError,
                                                airspeed_allowance_kg, matched_bus, select_airspeed, select_avionics,
-                                               choose_power_module, select_power_module)
+                                               choose_power_module)
 from src.tools.electrical.ampacity import GAUGE_BY_AWG, WiringError
 from src.tools.electrical.run_set import Load, route_path, size_run
 from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_wiring_kg
@@ -109,9 +109,9 @@ def test_undocumented_power_counts_at_named_estimates() -> None:
 
 # --------------------------------------------------------------------------------------------- power module ---
 def test_power_module_follows_matched_current_and_voltage(g1: SizingOutput) -> None:
-    assert select_power_module(catalog_rows("power_modules"), 8.4, 40.0)[0] == _module("ARK PAB")
-    assert select_power_module(catalog_rows("power_modules"), 50.4, 40.0)[0] == _module("Holybro PM06")
-    assert select_power_module(catalog_rows("power_modules"), 50.4, 120.0)[0] == _module("CSKY")
+    assert choose_power_module(catalog_rows("power_modules"), 8.4, 40.0).module == _module("ARK PAB")
+    assert choose_power_module(catalog_rows("power_modules"), 50.4, 40.0).module == _module("Holybro PM06")
+    assert choose_power_module(catalog_rows("power_modules"), 50.4, 120.0).module == _module("CSKY")
     match = g1.propulsion_match
     assert match is not None and g1.avionics_set is not None
     voltage, current = matched_bus(match, hotel_w=g1.avionics_power_w + G1_ELECTRIC_FW.payload_power_w)
@@ -125,11 +125,13 @@ def test_power_module_follows_matched_current_and_voltage(g1: SizingOutput) -> N
 
 def test_pack_beyond_every_power_module_is_readable() -> None:
     # ruling T3-8: a current above every module is a readable note on the highest-current module, never a refusal
-    module, notes = select_power_module(catalog_rows("power_modules"), 50.4, 250.0)
+    choice = choose_power_module(catalog_rows("power_modules"), 50.4, 250.0)
+    module, notes = choice.module, choice.notes
     assert module == _module("CSKY")
     assert notes == ("no catalogue power module carries 250 A; builder supplies a higher-current sensor (e.g. "
                      "hall-effect), price not found",)
-    module, notes = select_power_module(catalog_rows("power_modules"), HV_BUS_V, 100.0)
+    choice = choose_power_module(catalog_rows("power_modules"), HV_BUS_V, 100.0)
+    module, notes = choice.module, choice.notes
     top = max(catalog_rows("power_modules"), key=lambda m: (m.max_voltage_v, m.max_current_a))
     assert module == top
     assert notes == ("no COTS power module covers the 210 V bus; builder supplies HV voltage/current sensing "
@@ -137,7 +139,7 @@ def test_pack_beyond_every_power_module_is_readable() -> None:
     hv = select_avionics(_req(), DEFAULT_ASSUMPTIONS, HV_BUS_V, 100.0)
     assert notes[0] in hv.notes and notes[0] in hv.budget_notes
     with pytest.raises(PowerModuleError, match="no power modules"):
-        select_power_module([], 8.4, 10.0)
+        choose_power_module([], 8.4, 10.0)
 
 
 # ----------------------------------------------------------------------------------------------- wiring (A2) ---
@@ -430,7 +432,6 @@ def test_choose_power_module_reports_the_hv_bus_gap() -> None:
     modules = catalog_rows("power_modules")
     choice = choose_power_module(modules, 210.0, 10.0)
     assert choice.gap == "hv_bus" and choice.notes == (HV_BUS_NOTE.format(voltage=210.0),)
-    assert select_power_module(modules, 210.0, 10.0) == (choice.module, choice.notes)
     assert choose_power_module(modules, 12.0, 5.0).gap is None
 
 
@@ -442,3 +443,9 @@ def test_legacy_avionics_set_derives_its_gap_from_its_notes() -> None:
     assert AvionicsSet.model_validate(dumped).power_module_gap is None
     dumped["notes"] = [HV_BUS_NOTE.format(voltage=210.0)]
     assert AvionicsSet.model_validate(dumped).power_module_gap == "hv_bus"
+
+
+def test_the_power_module_pick_has_one_entry_point() -> None:
+    """Later-queue final review M5: production calls `choose_power_module`; the tuple wrapper was test-only."""
+    from src.tools.electrical import avionics_set
+    assert not hasattr(avionics_set, "select_power_module")
