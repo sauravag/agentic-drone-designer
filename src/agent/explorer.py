@@ -43,13 +43,16 @@ ExplorerMode = Literal["closure", "airframe", "improvement", "none"]
 # so the budget can overrun by one kit closure in flight (re-review N3): worst case about the confirm (<= 54 s cold)
 # + 55 s + one kit closure (<= 54 s), some 2.7 min, for a built-up kit.
 # Later-queue Task 15 (rulings L-8, L-14; cold process, idle host, 2026-12-11; tests/test_explorer_budget.py):
-# - REQ_FAILED's closure search: 37.0-37.6 s, no lever cut, so 55 s stays (1.46x).
+# - REQ_FAILED's closure search: 37.0-37.6 s, no lever cut. The kit-eligible failing G1 design's search (G1 electric
+#   5 h held to Group 1; its levers' G1 sizings now run the K-36 pod search) is the slowest: 54.1-54.4 s on the host,
+#   59.0 s in Docker, so CLOSURE_BUDGET_S goes 55 -> 72 s (1.32x; K-22 rule). Worst case with the budget's one kit
+#   closure in flight grows by the same 17 s.
 # - g1's improvement ranking: 6.6 s. The EPP reference's (g1_epp_hand) ranking: 13.0-13.1 s with no budget; at 10 s it
 #   was cut at 10.3 s (`liion_max_c_rate` not evaluated), so IMPROVEMENT_BUDGET_S goes 10 -> 18 s (1.37x the EPP
 #   ranking). Its two tried kit closures run outside the budget, about 140 s each (291-294 s in all).
 # - EPP worst case, a kit-closed lever search (RAPTOR_EPP_HAND, which fails only as built): the search ran 63.6 s of
 #   its 55 s budget (one kit closure in flight) and cut 2 of 7 levers; 74.5 s in all with the confirm.
-CLOSURE_BUDGET_S: Final[float] = 55.0
+CLOSURE_BUDGET_S: Final[float] = 72.0
 IMPROVEMENT_BUDGET_S: Final[float] = 18.0
 DISCRETE_RELATIVE_CHANGE: Final[float] = 1.0
 TIME_BUDGET_REASON: Final[str] = "not evaluated (time budget)"

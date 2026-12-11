@@ -43,6 +43,10 @@ MEASURED_IMPROVEMENT_RANKING_S: Final[float] = 6.6
 # 10.3 s and cut `liion_max_c_rate` (three runs). Its kit closures run outside the budget: two tried (the first
 # closing option stops closing as built), about 140 s each, 291-294 s in all.
 MEASURED_EPP_IMPROVEMENT_RANKING_S: Final[float] = 13.1
+# Later-queue Task 15 (L-8): the kit-eligible failing design's closure search (G1 electric 5 h held to Group 1, below),
+# with no budget, up to the chosen options' kit closures: 54.1 / 54.4 / 54.2 s on the idle host (59.0 s in Docker).
+# Slower than REQ_FAILED: its levers are G1 designs whose model-estimate sizing now runs the K-36 pod search (L-8).
+MEASURED_KIT_ELIGIBLE_SEARCH_S: Final[float] = 54.4
 BUDGET_HEADROOM: Final[float] = 1.3  # ruling K-22: about a third over the measured full search
 
 
@@ -79,6 +83,11 @@ def test_the_full_search_evaluates_every_lever(counted_search: tuple[list, int])
 
 def test_the_budget_leaves_headroom_over_the_measured_full_search() -> None:
     assert explorer.CLOSURE_BUDGET_S >= BUDGET_HEADROOM * MEASURED_FULL_SEARCH_S
+
+
+def test_the_closure_budget_leaves_headroom_over_the_kit_eligible_search() -> None:
+    """Later-queue Task 15 (L-8): the slowest measured closure search keeps the K-22 headroom too."""
+    assert explorer.CLOSURE_BUDGET_S >= BUDGET_HEADROOM * MEASURED_KIT_ELIGIBLE_SEARCH_S
 
 
 def test_the_improvement_budget_leaves_headroom_over_the_measured_ranking() -> None:
