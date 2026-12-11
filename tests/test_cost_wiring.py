@@ -249,9 +249,11 @@ def test_g3_hv_connectors_grouped_by_rating(designs):
     assert len(hv_lines) == len({r.connector for r in hv_rows})
     by_amps = {round(float(ln.item.split("/")[1].split(" A")[0])): ln for ln in hv_lines}
     # Task 11: the genset booked from the catalogue rows (bec8198, ruling L-10) moves g3 to 289.25 kg on a 49S20P buffer
-    # pack (was 50S9P, 298.15 kg): the battery feed 237 -> 230 A and the lift feeds 76 -> 74 A (210 V DC class)
-    assert by_amps[230].quantity == 1 and by_amps[230].is_priced  # SB350: 350 A still within the class
-    assert by_amps[74].quantity == 4 and not by_amps[74].is_priced  # four lift feeds, one line
+    # pack (was 50S9P, 298.15 kg): the battery feed 237 -> 230 A and the lift feeds 76 -> 74 A (210 V DC class).
+    # Ruling L-17 (d10c536, found at later-queue Task 15): matched passes book the BOM's 19.0 kg genset, so g3 moves to
+    # 296.689 kg back on a 50S9P buffer pack: the battery feed 230 -> 235 A and the lift feeds 74 -> 75 A
+    assert by_amps[235].quantity == 1 and by_amps[235].is_priced  # SB350: 350 A still within the class
+    assert by_amps[75].quantity == 4 and not by_amps[75].is_priced  # four lift feeds, one line
     assert all(BUILDER_SUPPLIED_FLAG in ln.cost_flags and ln.unit == "pair" for ln in hv_lines)
     assert not any(ln.item.startswith("connector:HV") for ln in lines)
 

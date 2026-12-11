@@ -101,7 +101,9 @@ def test_warnings_flag_mass_growth_margin_and_collisions(sizing_only_run: pipeli
     # Task 16: g1 is a kit-built (cycle-resolved) design, so its mass growth is the agreement gate's line (review I2:
     # the generic total-vs-total line is for designs without a kit); heavier than sized and given no requirements, it
     # cannot be cleared at the as-built mass (final review I1), and the line still shows it
-    assert "disagree by +27.0 %" in text and "static margin" in text and "2 interference" in text
+    # Later-queue Task 7 (K-36, L-2/L-8): g1 now settles on its kit (structure "kit", not cycle-resolved), so the
+    # agreement line reads "As-built agreement: structure: kit; ... +27.0 % (tolerance ±3 %)"
+    assert "As-built agreement" in text and "+27.0 %" in text and "static margin" in text and "2 interference" in text
 
 
 def test_warnings_carry_the_folding_prop_and_the_propeller_strike(sizing_only_run: pipeline.DesignRun) -> None:

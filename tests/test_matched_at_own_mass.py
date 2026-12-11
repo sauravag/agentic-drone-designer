@@ -31,7 +31,8 @@ LIGHTEST_FIRST_MTOW_KG = 3.2712
 OD_FIRST_MTOW_KG = 3.2938
 MTOW_ABS_KG = 1e-4
 # K-39: g3's matched passes (a climb through four sets, then its record settling at its own mass), measured.
-G3_MATCHED_PASSES = 8
+# Later-queue Task 11 (bec8198, L-10): the genset booked from the catalogue rows adds one pass (8 -> 9); L-17 keeps 9.
+G3_MATCHED_PASSES = 9
 
 
 def _with_current(match: PropulsionMatch, current_a: float) -> PropulsionMatch:

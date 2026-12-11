@@ -70,7 +70,9 @@ def test_every_motor_size_has_at_least_two_windings() -> None:
     for table in ("cruise_motors", "vtol_motors"):
         by_size: dict[tuple, set[str]] = {}
         for m in catalog_rows(table):
-            by_size.setdefault((m.mass_kg, m.max_power_w, m.diameter_m, m.length_m), set()).add(m.name)
+            # Later-queue L-9 (4b4aa69): the sourced QAA2814 windings share mass and dimensions but each is rated at its
+            # own vendor test point (266 / 433 W), so a size is keyed without the rated power
+            by_size.setdefault((m.mass_kg, m.diameter_m, m.length_m), set()).add(m.name)
         assert all(len(names) >= 2 for names in by_size.values()), table
 
 

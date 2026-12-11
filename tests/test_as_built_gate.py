@@ -331,8 +331,9 @@ def test_a_ledger_without_a_gear_key_counts_as_no_cad_gear() -> None:
 
 
 def _gearless_requirements(case: str) -> OperationalRequirements:
-    """The gearless missions: g1_hand, and the EPP hand launch as it flew the Raptor (later-queue Task 13 swapped the
-    example to the NightHawk2-UZ, which settles on its kit; the Raptor row keeps the failing-gate case)."""
+    """The gearless missions: g1_hand, g1_epp_hand (NightHawk2-UZ) and the EPP hand launch as it flew the Raptor
+    (later-queue Task 13 swapped the example to the NightHawk2-UZ, which settles on its kit; the Raptor row keeps the
+    cycle-resolved failing-gate case)."""
     from tests.reference_designs import CASES, RAPTOR_EPP_HAND
 
     return RAPTOR_EPP_HAND if case == "raptor_epp_hand" else CASES[case]
@@ -344,18 +345,23 @@ def _gearless(case: str, sized: float) -> SizingOutput:
 
     sizing = size_aircraft(_gearless_requirements(case))
     assert sizing.gear_kind == "none" and sizing.empty_mass_breakdown.get("landing_gear", 0.0) == 0.0
-    source = KIT_SOURCE if case == "g1_hand" else CYCLE_RESOLVED_KIT_SOURCE
+    source = CYCLE_RESOLVED_KIT_SOURCE if case == "raptor_epp_hand" else KIT_SOURCE
     return sizing.model_copy(update={"mtow_kg": sized, "structure_source": source})
 
 
-@pytest.mark.parametrize("case, sized, built, passed, gap", [
-    ("g1_hand", 7.001, 7.001, True, "+0.0 %"),        # Task 16 Docker: kit, no gear on either side
+@pytest.mark.parametrize("case, sized, built, passed, gap, names_cap", [
+    ("g1_hand", 7.001, 7.001, True, "+0.0 %", False),        # Task 16 Docker: kit, no gear on either side (later-queue
+                                                      # Task 15 Docker: 7.001 / 7.001 kg again)
     # final review I1 / K-70: cycle-resolved and 14.3 % heavier as built, its wing (sized at the 8.333 m/s hand-launch
     # stall cap) stalls above the cap at the as-built mass, so the gate fails and names the cap (was a K-64 warning)
-    ("raptor_epp_hand", 3.563, 4.072, False, "+14.3 %"),
+    ("raptor_epp_hand", 3.563, 4.072, False, "+14.3 %", True),
+    # Later-queue Tasks 14-15 Docker (user decision L-20: accepted as a known result, the tolerance unchanged): the
+    # NightHawk EPP kit settles at 3.861 kg on the host, CAD balances it at wing station 0.50 (the host books 0.30) and
+    # builds 4.017 kg; the gate fails at +4.0 % (a settled kit: the K-70 stall-cap clause is the cycle-resolved case's)
+    ("g1_epp_hand", 3.861, 4.017, False, "+4.0 %", False),
 ])
 def test_hand_launched_kits_with_a_gearless_ledger_say_no_gear(case: str, sized: float, built: float, passed: bool,
-                                                               gap: str, tmp_path: Path) -> None:
+                                                               gap: str, names_cap: bool, tmp_path: Path) -> None:
     from src.tools.database.matcher import select_bom
     from src.tools.database.seed_data import seed_database
     from src.tools.sizing.mission_solver import component_needs
@@ -367,7 +373,7 @@ def test_hand_launched_kits_with_a_gearless_ledger_say_no_gear(case: str, sized:
     gate = critic.agreement_gate(sizing, built_cad, req, bom)
     assert gate.passed is passed and gap in gate.detail
     assert "no landing gear on either side" in gate.detail and "not separable" not in gate.detail
-    assert passed or "hand-launch stall cap" in gate.detail
+    assert ("hand-launch stall cap" in gate.detail) is names_cap
 
 
 # ---------------------------------------------------------------- re-review out-of-scope observations ---

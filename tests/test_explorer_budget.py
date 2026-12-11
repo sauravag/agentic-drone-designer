@@ -5,10 +5,9 @@ budget it stopped after 20 evaluations and cut `liion_max_c_rate`). Ruling K-39 
 so the budget is 55 s. Kit-fix Task 17 (Step 3) re-measured it with the kit closure in `evaluate`: 40.5-40.6 s (REQ_FAILED
 never closes, so no evaluation reaches a kit), and the budget stays 55 s. Ruling K-67 then put the closure explorer's
 levers on the model estimate too (the chosen option alone is closed on its kit): 40.5-40.9 s. The improvement explorer ranks on the model
-estimate (K-58): g1's ranking takes 6.6 s and the EPP reference's 13.1 s of its 18 s budget (later-queue Task 15). The wall
-time itself is measured, not asserted: a
-loaded machine (the Docker suite) would make such a test flaky, which is why the correctness tests search without a
-clock."""
+estimate (K-58): g1's ranking takes 6.6 s and the EPP reference's 13.1 s of its 18 s budget (later-queue Task 15).
+The wall time itself is measured, not asserted: a loaded machine (the Docker suite) would make such a test flaky,
+which is why the correctness tests search without a clock."""
 
 import math
 from pathlib import Path
@@ -92,17 +91,23 @@ def test_the_improvement_budget_leaves_headroom_over_the_epp_ranking() -> None:
     assert explorer.IMPROVEMENT_BUDGET_S >= BUDGET_HEADROOM * MEASURED_EPP_IMPROVEMENT_RANKING_S
 
 
-# Ruling K-67: G1 at 4 h does not close (no propulsion set matches), yet its levers' options are Group 1 designs a
+# Ruling K-67: a failing design (G1 at 4 h until later-queue Task 15) whose levers' options are Group 1 designs a
 # kit covers. Each would be a 14-54 s kit closure; on the model estimate (K-58 applied to the closure explorer) every
 # lever is evaluated inside the production budget, and only the returned closing option is closed on its kit.
-KIT_ELIGIBLE_FAILED_ENDURANCE_H: Final[float] = 4.0
+# Later-queue Task 15: since the QAA2814 rows (4b4aa69) G1 at 4 h closes, on electric too (7.93 kg), so the failing
+# input is G1 electric at 5 h held to Group 1: it sizes to 10.76 kg (Group 2) and its levers' closing options are
+# Group 1 kit designs (measured: 9 options, none cut, 161 s with the chosen options' kit closures).
+KIT_ELIGIBLE_FAILED_ENDURANCE_H: Final[float] = 5.0
+KIT_ELIGIBLE_FAILED_GROUP: Final[int] = 1
 
 
 def test_a_kit_eligible_failing_design_evaluates_every_lever_within_the_budget(tmp_path: Path) -> None:
     from src.tools.database.seed_data import seed_database
 
     db = seed_database(tmp_path / "catalog.db")
-    req = G1_ELECTRIC_FW.model_copy(update={"endurance_hours": KIT_ELIGIBLE_FAILED_ENDURANCE_H})
+    req = G1_ELECTRIC_FW.model_copy(update={"endurance_hours": KIT_ELIGIBLE_FAILED_ENDURANCE_H,
+                                            "propulsion_type": "electric",
+                                            "group_constraint": KIT_ELIGIBLE_FAILED_GROUP})
 
     options = explorer.explore_closure(req, DEFAULT_ASSUMPTIONS, db, DEFAULT_FABRICATION)  # the production budget
 
