@@ -211,8 +211,9 @@ estimate genset). g2 and g2_vtail do not move. Item E: g1_vtail at 2.5 h passes 
   closure adds 8.8-8.9 s outside the budget).
 - The kit-eligible failing G1 design (`test_explorer_budget`'s input, G1 electric 5 h held to Group 1; G1 at 4 h closes
   since the QAA2814 rows): 54.1 / 54.4 / 54.2 s on the host, 59.0 s in Docker, where 55 s cut `liion_max_c_rate`. Its
-  levers' G1 sizings run the K-36 pod search (the slowdown L-8 carried), so `CLOSURE_BUDGET_S` goes from 55 to 72 s
-  (1.32x the slowest; 95a931a).
+  levers' G1 sizings run the K-36 pod search (the slowdown L-8 carried), so `CLOSURE_BUDGET_S` went from 55 to 72 s
+  (1.32x the host figure; 95a931a), then to 77 s under ruling L-21, which holds the K-22 >= 1.3x rule against the worst
+  environment measured, Docker (1.31x 59.0 s; d3e6707, final review I1).
 - g1 improvement ranking: 6.6 / 6.6 / 6.6 s (16.7-16.9 s with the kit closure).
 - g1_epp_hand improvement ranking (the EPP case): 13.0 / 13.1 / 13.1 s with no budget. Under 10 s it stopped at 10.3 s
   and cut `liion_max_c_rate`, so `IMPROVEMENT_BUDGET_S` goes from 10 to 18 s (1.37x, the K-22 ≥1.3x rule; 1947fb7).
@@ -268,3 +269,18 @@ estimate genset). g2 and g2_vtail do not move. Item E: g1_vtail at 2.5 h passes 
 - Docker `--spec`, SITL on: the table above. g1, g1_vtail, g1_hand, g2, g2_vtail, g1_vtail at 2.5 h and the 3 h SRS
   converge with SITL passing. g1_epp_hand stops at the as-built gate (accepted, L-20), g3 at its known L/D gate,
   and g1 at 4 h on auto at the L/D gate (reported).
+
+### Final review fixes (final-review.md, one wave)
+
+- I1 / L-21 (d3e6707): `CLOSURE_BUDGET_S` 72 -> 77 s against the Docker figure (59.0 s); a Docker headroom test.
+- M9 (d3e6707): the explorer's worst-case comment covers the EPP paths (closure ~6 min, improvement up to ~7.3 min).
+- M3 (88030e4): a matched pass whose generator power has grown past every genset in the bus window books the curve
+  instead of refusing; the next re-match moves the bus. The seam was reproduced at unit level: 10.1 kW in the 12S
+  LiPo window refused while larger gensets exist. No reference design was found that crosses it end to end, and
+  none moved (the closed-hybrid booking tests pass).
+- M1, M7 (41e9146): a lock around the spar-choice memo; the L-6 parity test asserts that a station builds.
+- M2, M4 (813b143): `GensetBookingMismatchError` is a design error (a cots stage error in the agent); the
+  estimate-genset warning states the pick's rule.
+- M5 (14eff7d): the test-only `select_power_module` wrapper is gone.
+- M6, M8 (4b0babb): the MAX_BUILT_PASSES comment is corrected; the Halo-2000 anchor is dropped ("Rated Power", not
+  continuous), and no curve point moves.
