@@ -86,9 +86,16 @@ def test_sizing_failure_names_both_masses_when_over_the_edited_limit() -> None:
     assert f"{limit:g} kg" in text and f"{sized.mtow_kg:.3f} kg" in text
 
 
+# Later-queue Task 15: at a 7.5 m/s cap the electric design sizes to 10.0 kg, past the 9.07 kg hand-launch limit, and
+# only the hybrid fallback closed it, on the retired 0.35 kW estimate genset (1.6 kg). On the real gensets (Task 13c,
+# 641e695: the lightest is 3.26 kg) neither powertrain closes, so the test caps the stall at 8.0 m/s (electric,
+# 7.79 kg).
+EDITED_STALL_CAP_MS: float = 8.0
+
+
 def test_sizing_carries_the_launch_and_material_for_downstream_tools() -> None:
-    hand = size_aircraft(_hand(hand_launch_max_stall_speed_ms=7.5))
-    assert hand.hand_launch_throw_speed_ms == pytest.approx(HAND_LAUNCH_STALL_MARGIN * 7.5)
+    hand = size_aircraft(_hand(hand_launch_max_stall_speed_ms=EDITED_STALL_CAP_MS))
+    assert hand.hand_launch_throw_speed_ms == pytest.approx(HAND_LAUNCH_STALL_MARGIN * EDITED_STALL_CAP_MS)
     assert hand.wing_material == "built_up" and hand.epp_panel_density_kg_m3 is None
     runway = size_aircraft(G1_ELECTRIC_FW)
     assert runway.hand_launch_throw_speed_ms is None

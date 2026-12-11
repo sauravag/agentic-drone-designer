@@ -715,12 +715,13 @@ def _with_choice(sizing: SizingOutput, choice: PropulsionChoice) -> SizingOutput
 
 def _neither_closes(electric: Optional[SizingDivergenceError],
                     hybrid: SizingDivergenceError) -> SizingDivergenceError:
-    """The auto-propulsion failure. When the hybrid fallback failed on propulsion matching it stays a
-    PropulsionMatchError (so the critic can point at the propulsion stage), carrying both powertrains' reasons."""
-    if not isinstance(hybrid, PropulsionMatchError):
-        return NeitherPowertrainError(f"Neither powertrain closes the mission: {hybrid}")
+    """The auto-propulsion failure, carrying both powertrains' reasons when electric failed too (later-queue Task 15:
+    since small hybrids match real gensets, the hybrid can fail on a mass limit, and the message must still name the
+    electric design's own mass). When the hybrid fallback failed on propulsion matching it stays a
+    PropulsionMatchError (so the critic can point at the propulsion stage)."""
     reasons: str = f"electric: {electric}; series hybrid: {hybrid}" if electric is not None else str(hybrid)
-    return NeitherPowertrainMatchError(f"Neither powertrain closes the mission: {reasons}")
+    kind = NeitherPowertrainMatchError if isinstance(hybrid, PropulsionMatchError) else NeitherPowertrainError
+    return kind(f"Neither powertrain closes the mission: {reasons}")
 
 
 def component_needs(sizing: SizingOutput, req: OperationalRequirements) -> ComponentNeeds:
