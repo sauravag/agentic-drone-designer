@@ -291,7 +291,12 @@ def _set_objective_kg(context: MatchContext, c: Option, lo: Optional[Option], bu
 
 
 def _set_generator_w(context: MatchContext, c: Option) -> float:
-    """The generator sizing would ask of this set (`mission_profile.generator_power_w` on its cruise-speed power)."""
+    """The generator power the BOM picks this set's genset at. A pass that gives it (`context.generator_w`, the power
+    sizing books, which `component_needs` hands the BOM and sizing's `matched_genset` uses) is taken as is, so the bus
+    ranking weighs the BOM's own genset (final-review note: the set's estimate differs, g3 by 1.7 %). Without it, the
+    generator sizing would ask of this set (`mission_profile.generator_power_w` on its cruise-speed power)."""
+    if context.generator_w is not None:
+        return context.generator_w
     cruise_w: float = max((c.electrical_w(i) for i, shaft in enumerate(c.drive.shafts)
                            if shaft.point.name == CRUISE_SPEED_POINT), default=0.0)
     return generator_power_w(cruise_w, context.hotel_w)

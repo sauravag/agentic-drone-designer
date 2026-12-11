@@ -12,7 +12,7 @@ import pytest
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.components import Cell, CruiseMotor, Esc, Propeller, VtolMotor
 from src.schemas.propulsion import OperatingPoint, PropulsionMatch
-from src.tools.database.matcher import generator_fits, select_bom
+from src.tools.database.matcher import generator_fits, pick_genset, select_bom
 from src.tools.database.packs import bus_window_v, charged_voltage_v
 from src.tools.database.seed_data import catalog_rows, seed_database
 from src.tools.propulsion import match_search, matching
@@ -536,6 +536,23 @@ def test_matching_and_sizing_ask_the_same_generator_power_of_a_set() -> None:
     match = match_propulsion(context)
     assert (best.bus.series, best.names[0]) == (match.series, match.cruise_motor)
     assert matching._set_generator_w(context, best) == pytest.approx(generator_share_w(match, context.hotel_w))
+
+
+# Above the LaunchPoint HPS015's 1250 W after SAFETY_MARGIN, far above the G1 set's own cruise-speed need (~140 W).
+SIZED_GENERATOR_W: Final[float] = 1200.0
+
+
+def test_the_hybrid_bus_ranking_prices_the_genset_at_the_power_sizing_books() -> None:
+    """Final-review note (Task 13c re-review): when the pass gives the generator power sizing books
+    (`context.generator_w`, the power the BOM and sizing's `matched_genset` pick with), the bus ranking weighs the genset
+    picked at that power, not at the set's own cruise-speed estimate, so the bus it chooses carries the BOM's genset."""
+    context = _context(is_hybrid=True, chemistry="lipo", generator_w=SIZED_GENERATOR_W)
+    best, classes = _best_hybrid_set(context)
+    cells = classes[best.bus.key[:3]]
+    rows = tuple(matching.catalog_rows("ice_generators"))
+    bom_genset = pick_genset(rows, SIZED_GENERATOR_W, bus_window_v(cells[0], best.bus.series))
+    assert bom_genset is not None
+    assert matching._bus_genset(context, best, best.bus, cells, rows) == bom_genset
 
 
 def test_g1_at_4_h_leaves_the_6s_estimate_genset_for_a_real_one(tmp_path: Path) -> None:
