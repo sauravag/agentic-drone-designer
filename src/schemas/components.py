@@ -293,6 +293,9 @@ class ComponentNeeds(BaseModel):
     vtol_thrust_per_motor_n: Optional[float] = Field(default=None, gt=0)
     vtol_motor_count: int = Field(default=MIN_VTOL_ROTORS, ge=MIN_VTOL_ROTORS, le=8)
     generator_power_w: Optional[float] = Field(default=None, gt=0)
+    # The genset mass sizing booked (ruling L-17: the BOM's own pick); select_bom refuses a different one. None for an
+    # electric design and in needs built before it.
+    generator_booked_kg: Optional[float] = Field(default=None, gt=0)
     flight_controller: FlightControllerId = CUBE_ORANGE_PLUS
     companion_computer: bool = False
     payload_model: str = CUSTOM_PAYLOAD  # a catalogue name is used as-is; Custom is matched by mass

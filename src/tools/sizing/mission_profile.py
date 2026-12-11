@@ -119,6 +119,12 @@ def disk_loading_n_m2(mtow_kg: float) -> float:
     return min(max(60.0 * mtow_kg**0.35, 80.0), 600.0)
 
 
+def generator_power_w(cruise_speed_power_w: float, hotel_w: float) -> float:
+    """THE generator power a series hybrid sizes for: GENERATOR_MARGIN x (cruise-speed electrical power + hotel).
+    Sizing's matched set (`avionics_set.generator_share_w`) and the hybrid bus ranking (`matching`) both call it."""
+    return GENERATOR_MARGIN * (cruise_speed_power_w + hotel_w)
+
+
 def hotel_power_w(req: OperationalRequirements, avionics_power_w: float) -> float:
     """Payload + the named avionics' draw (`AvionicsSet.power_w`, incl. a fitted Jetson), for the whole flight."""
     return booked_mass_power(req.payload_model, req.payload_mass_kg, req.payload_power_w)[1] + avionics_power_w
@@ -185,8 +191,8 @@ def hotel_energy_kg_per_w(req: OperationalRequirements, airframe: Airframe, prop
     the generator burns for it with the fuel reserve and the fuel system (`hybrid_storage`, mass_model), plus the
     genset grown by GENERATOR_MARGIN for the extra load at the curve's least-squares slope in sizing pass 0 (no
     `generator_power_w` yet). A matched pass (`generator_power_w` given) books the BOM's catalogue genset (ruling L-17,
-    superseding L-11's local slope), which one more watt does not grow, so it prices the fuel side only. Second-order effects (fuel burn lightening the aircraft, the buffer pack's hover deficit) are
-    left out."""
+    superseding L-11's local slope), which one more watt does not grow, so it prices the fuel side only.
+    Second-order effects (fuel burn lightening the aircraft, the buffer pack's hover deficit) are left out."""
     duration: float = mission_duration_s(req, airframe)
     if propulsion != "series_hybrid":
         return duration / ((1.0 - reserve) * assumptions.specific_energy_wh_kg(chemistry) * WH_TO_J)

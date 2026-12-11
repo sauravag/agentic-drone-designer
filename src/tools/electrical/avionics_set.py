@@ -40,7 +40,7 @@ from src.tools.electrical.ampacity import PASS0_RUN_CURRENT_A
 from src.tools.propulsion.match_search import ESC_BURST_DURATION_S
 from src.tools.propulsion.match_types import CRUISE_SPEED_POINT  # noqa: F401  (re-exported: one value)
 from src.tools.sizing.errors import SizingDivergenceError
-from src.tools.sizing.mission_profile import GENERATOR_MARGIN
+from src.tools.sizing.mission_profile import generator_power_w
 from src.tools.sizing.propulsion_loop import HOVER_PEAK_POINT
 
 PASS0_BUS_VOLTAGE_V: Final[float] = 6 * 4.2  # pass-0 estimate: a fully charged 6S Li-ion pack
@@ -180,7 +180,7 @@ def generator_share_w(match: PropulsionMatch, hotel_w: float) -> float:
     hotel at the typical (mission-energy) draw as sizing books it (`AvionicsSet.energy_power_w` + payload)."""
     cruise: float = max((p.electrical_power_w for p in match.operating_points
                          if p.flight_point == CRUISE_SPEED_POINT and p.propulsor == "cruise"), default=0.0)
-    return GENERATOR_MARGIN * (cruise + hotel_w)
+    return generator_power_w(cruise, hotel_w)
 
 
 def matched_bus(match: PropulsionMatch, hotel_w: float, lift_rotor_count: int = 0, generator_w: float = 0.0,

@@ -276,9 +276,11 @@ SOURCED_GENSET_NAMES: Final[frozenset[str]] = frozenset(row[0] for row in SOURCE
 # curve (`genset_mass`) reads them. Read 2026-12-10.
 # - Loweheiser HYBGEN 32 (https://www.loweheiser.com/hybrid-drone-generators/): "Max. electric output (continuous)
 #   2400 W"; "Weight 3,7 kg". Output voltage "Confirm for selected configuration"; fuel "1 - 3 l /hr"; no dimensions.
-# - Foxtech NOVA-2400 manual V3.0 (https://www.foxtechfpv.com/product/nova-2400-manual-start/NOVA-2400-manual-200120.pdf):
+# - Foxtech NOVA-2400 manual V3.0:
+#   https://www.foxtechfpv.com/product/nova-2400-manual-start/NOVA-2400-manual-200120.pdf
 #   "2.4kW(3.3hp) Continuous"; "4.2kg(9.3lbs) w/o Accessories". Fuel only as "2.5L/h at 2400W output" (no g/kWh).
-# - Foxtech Halo-2000 manual (https://www.foxtechfpv.com/product/generator/halo-2000/Halo-2000-generator-manual-211203.pdf):
+# - Foxtech Halo-2000 manual:
+#   https://www.foxtechfpv.com/product/generator/halo-2000/Halo-2000-generator-manual-211203.pdf
 #   "Rated Power KW 1.8"; "Weight kg 4.5". Fuel only as "Average Fuel Consumption L/h 1.65" (no power stated).
 # (name, continuous_power_w, mass_kg)
 GENSET_MASS_ANCHORS: Final[list[tuple]] = [

@@ -7,18 +7,18 @@ base rows in `seed_data.ICE_GENERATORS` (above 3 kW only), the sourced rows in `
 matched). The regulated output-voltage variants weigh the same as their base row, so they add nothing here.
 
 Ruling L-17: the curve books the genset only in sizing pass 0. Once a propulsion set is matched, the pass books the
-genset the BOM will pick for that bus (`matched_genset`), so a design never closes on a genset lighter than its BOM's."""
+genset the BOM will pick for that bus (`matched_genset`), so a design never closes on a genset lighter than its
+BOM's."""
 
 import math
 from collections.abc import Sequence
 from typing import Final, Optional
 
 from src.schemas.components import IceGenerator
-from src.tools.database.matcher import SAFETY_MARGIN, generator_fits, genset_preference
+from src.tools.database.matcher import SAFETY_MARGIN, pick_genset
 from src.tools.database.seed_data import (GENSET_MASS_ANCHORS, ICE_GENERATORS, SOURCED_GENSET_NAMES,
                                           SOURCED_ICE_GENERATORS, catalog_rows)
 from src.tools.propulsion.match_types import PropulsionMatchError
-
 
 
 def lightest_at_least(points: tuple[tuple[float, float], ...]) -> tuple[tuple[float, float], ...]:
@@ -75,7 +75,8 @@ def genset_mass_kg(power_w: float) -> float:
 
 
 def is_estimate_genset(name: str) -> bool:
-    """True for a catalogue estimate row (a generic class or one of its regulated variants), False for a sourced part."""
+    """True for a catalogue estimate row (a generic class or one of its regulated variants), False for a sourced
+    part."""
     return name not in SOURCED_GENSET_NAMES
 
 
@@ -87,9 +88,9 @@ def matched_genset(power_w: float, bus_window_v: tuple[float, float],
     PropulsionMatchError when no row fits, so the pass refuses rather than books a part that is not there."""
     _checked(power_w)
     candidates: Sequence[IceGenerator] = catalog_rows("ice_generators") if rows is None else rows
-    fits: list[IceGenerator] = [g for g in candidates if generator_fits(g, power_w, bus_window_v)]
-    if not fits:
+    genset: Optional[IceGenerator] = pick_genset(candidates, power_w, bus_window_v)
+    if genset is None:
         low, high = bus_window_v
         raise PropulsionMatchError(f"no genset in the catalogue gives {SAFETY_MARGIN * power_w:.0f} W continuous with "
                                    f"its output inside the {low:.1f}-{high:.1f} V bus window")
-    return min(fits, key=genset_preference)
+    return genset

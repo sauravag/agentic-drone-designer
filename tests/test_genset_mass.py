@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from src.schemas.components import IceGenerator
+from src.tools.database.errors import GensetBookingMismatchError
 from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import (GENSET_MASS_ANCHORS, ICE_GENERATORS, SOURCED_ICE_GENERATORS, catalog_rows,
                                           seed_database)
@@ -15,7 +16,6 @@ from src.tools.sizing.genset_mass import (GENSET_MARGINAL_KG_PER_W, genset_mass_
                                          lightest_at_least, matched_genset)
 from src.tools.database.packs import bus_window_v
 from src.tools.propulsion.match_types import PropulsionMatchError
-from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION, MATCH_MARGIN, MatchedHardware, PropulsionLoads
 from src.tools.sizing.mass_model import _propulsion_mass as propulsion_mass
 from src.tools.sizing.mission_profile import GENERATOR_MARGIN, hotel_energy_kg_per_w, mission_duration_s
@@ -182,10 +182,7 @@ HYBRID_CASES = {
 def test_a_closed_hybrid_books_exactly_the_bom_genset(case: str, tmp_path: Path) -> None:
     """L-17: never close with a BOM genset heavier than the sized one: the sized genset IS the BOM's."""
     req = HYBRID_CASES[case]
-    try:
-        sizing = size_aircraft(req)
-    except SizingDivergenceError:
-        pytest.skip(f"{case} does not close (reported, accepted by L-17)")
+    sizing = size_aircraft(req)  # all three close today; re-pin with a reason if one ever stops (review M9)
     assert sizing.propulsion_type == "series_hybrid"
     bom = select_bom(seed_database(tmp_path / "c.db"), component_needs(sizing, req))
     genset: IceGenerator = bom.ice_generator
@@ -203,7 +200,8 @@ def test_an_estimate_genset_in_the_bom_is_flagged(tmp_path: Path) -> None:
     assert any(bom.ice_generator.name in note and "estimate" in note for note in notes)
 
 
-def test_at_equal_mass_the_bom_and_sizing_prefer_the_sourced_genset(tmp_path: Path) -> None:
+def test_at_equal_mass_the_bom_and_sizing_prefer_the_sourced_genset(tmp_path: Path,
+                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
     """L-19: a sourced row beats an estimate row of the same mass, in the BOM's pick and in sizing's (same rule)."""
     from src.tools.database import matcher as matcher_module
     from src.tools.database.matcher import match_ice_generator
@@ -215,8 +213,32 @@ def test_at_equal_mass_the_bom_and_sizing_prefer_the_sourced_genset(tmp_path: Pa
     assert matched_genset(500.0, window, rows).name == "LaunchPoint HPS015 50V"
     db = seed_database(tmp_path / "c.db")
     real_load = matcher_module.load_catalog
-    matcher_module.load_catalog = lambda path, table: rows if table == "ice_generators" else real_load(path, table)
-    try:
-        assert match_ice_generator(db, 500.0, window).name == "LaunchPoint HPS015 50V"
-    finally:
-        matcher_module.load_catalog = real_load
+    monkeypatch.setattr(matcher_module, "load_catalog",
+                        lambda path, table: rows if table == "ice_generators" else real_load(path, table))
+    assert match_ice_generator(db, 500.0, window).name == "LaunchPoint HPS015 50V"
+
+
+def test_the_6_h_srs_mission_honestly_sizes_as_group_3(tmp_path: Path) -> None:
+    """Review M5: since Task 11 (catalogue genset mass) and Task 13c (real gensets, none under 1.25 kW) the 6 h SRS
+    VTOL hybrid sizes past the 24.95 kg Group 2 line. This pins the honest outcome; the agent tests run the 3 h
+    `SRS_CLOSING_DRAFT` instead."""
+    from src.agent.parsing import to_requirements
+    from src.pipeline import DEFAULT_FABRICATION
+    from src.tools.as_built.closure import size_as_built
+    from tests.agent_fakes import SRS_DRAFT
+
+    db = seed_database(tmp_path / "c.db")
+    req = to_requirements(SRS_DRAFT, db).requirements
+    closed = size_as_built(req, None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, db)
+    assert closed.sizing.mtow_kg == pytest.approx(26.537, abs=1e-3)
+    assert closed.sizing.dod_group == 3
+
+
+def test_a_bom_genset_other_than_the_sized_one_is_a_clear_error(tmp_path: Path) -> None:
+    """Review M6: sizing books from the in-memory catalogue and the BOM picks from the run's database. A database
+    that is not the seeded catalogue would break L-17 silently, so select_bom refuses when the two disagree."""
+    sizing = size_aircraft(G3_HYBRID_VTOL)
+    needs = component_needs(sizing, G3_HYBRID_VTOL)
+    assert needs.generator_booked_kg == sizing.empty_mass_breakdown["generator"]
+    with pytest.raises(GensetBookingMismatchError, match="booked 1.000 kg"):
+        select_bom(seed_database(tmp_path / "c.db"), needs.model_copy(update={"generator_booked_kg": 1.0}))

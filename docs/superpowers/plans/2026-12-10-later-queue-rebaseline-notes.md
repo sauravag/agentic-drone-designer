@@ -149,3 +149,12 @@ One line per golden, pinned value or reference figure that moves, with the reaso
   - g2 at 8 h, auto: 18.846 -> 16.750 kg, Group 2 (HPS015 28V on a lighter bus/set).
   - 6 h SRS 26.537 kg (Group 3), 4 h SRS 24.671 kg, 3 h SRS 24.077 / 24.263 kg and g3 296.689 kg: unchanged.
   - No golden, digest or avionics baseline moved (both regeneration scripts re-run; no file changed).
+- Task 13c fix round 1 (review tasks-13b-13c-review.md):
+  - I1: `test_agent_e2e::test_agent_designs_the_srs_example_end_to_end` (Docker only) asserted that the 6 h SRS
+    mission converges as Group 2. That has been false since Task 11 (26.537 kg, Group 3). The test now runs the
+    closing 3 h variant: `SRS_CLOSING_PROMPT` for a live LLM, `SRS_CLOSING_DRAFT` when scripted. It pins endurance
+    3.0 h and keeps Group 2 and the reserve-gate iteration.
+  - M1: the assumptions-panel UI test runs `SRS_CLOSING_DRAFT`. Its own 4 h variant sat 39 g under the Group 2 line
+    at the critic's 15 % reserve (24.911 kg), not 0.28 kg as the old comment said (that was the 10 % figure).
+  - M5: `test_genset_mass::test_the_6_h_srs_mission_honestly_sizes_as_group_3` pins 26.537 kg, Group 3.
+  - No reference moved in this round.

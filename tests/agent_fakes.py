@@ -23,6 +23,8 @@ SRS_DRAFT = RequirementsDraft(
 # reserve to 15 %). The 6 h SRS_DRAFT has sized past the 24.95 kg Group 2 line since Task 11 (26.54 kg on the real
 # gensets of Task 13c), so tests that need the agent to converge on a hybrid use this one (Task 13c round 2, L-17).
 SRS_CLOSING_DRAFT = SRS_DRAFT.model_copy(update={"endurance": Duration(value=3, unit="h")})
+# The same request in words, for a live LLM to parse into SRS_CLOSING_DRAFT (the Docker end-to-end test).
+SRS_CLOSING_PROMPT: str = SRS_PROMPT.replace("6-hour", "3-hour")
 
 
 class ScriptedLLM:

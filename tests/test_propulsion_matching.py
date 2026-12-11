@@ -497,10 +497,45 @@ def test_hybrid_bus_choice_weighs_the_in_window_genset(monkeypatch: pytest.Monke
                                 for g in rows])
     context = _context(is_hybrid=True, chemistry="lipo")
     match = match_propulsion(context)
-    cell = next(c for c in catalog_rows("cells") if c.name == match.cell_name)
-    window = bus_window_v(cell, match.series)
-    in_window = [g for g in matching.catalog_rows("ice_generators") if generator_fits(g, 1.0, window)]
-    assert min(g.mass_kg for g in in_window) < 50.0
+    best, classes = _best_hybrid_set(context)
+    assert best.bus.series == match.series
+    genset = matching._bus_genset(context, best, best.bus, classes[best.bus.key[:3]],
+                                  tuple(matching.catalog_rows("ice_generators")))
+    assert genset is not None and not is_estimate_genset(genset.name)  # at the set's own generator power (M8)
+    assert genset.mass_kg < 50.0
+
+
+def _best_hybrid_set(context: MatchContext) -> tuple[match_search.Option, dict]:  # type: ignore[type-arg]
+    classes = matching._voltage_classes(context)
+    buses = matching._buses(context, classes)
+    ranked = matching._ranked_sets(context, buses, matching._role(context, False, buses), None, classes)
+    return ranked[0][0], classes
+
+
+def test_every_feasible_hybrid_set_has_an_in_window_genset_at_its_own_power() -> None:
+    """The sustained-cap rule (`_sustained_cap_w`) admits a bus only if its largest in-window genset carries every
+    sustained forward point after both margins, so the set's cruise-speed genset always fits: the "no genset in any
+    window" refusal is a guard that real rows cannot reach (review M7)."""
+    context = _context(is_hybrid=True, chemistry="lipo")
+    classes = matching._voltage_classes(context)
+    buses = matching._buses(context, classes)
+    cruise = matching._role(context, False, buses)
+    rows = tuple(matching.catalog_rows("ice_generators"))
+    assert cruise.best
+    for option in cruise.best.values():
+        assert matching._bus_genset(context, option, option.bus, classes[option.bus.key[:3]], rows) is not None
+
+
+def test_matching_and_sizing_ask_the_same_generator_power_of_a_set() -> None:
+    """One rule (`mission_profile.generator_power_w`) for the genset a set needs: the bus ranking's per-set power
+    equals what sizing asks of the matched set (`avionics_set.generator_share_w`), review M4."""
+    from src.tools.electrical.avionics_set import generator_share_w
+
+    context = _context(is_hybrid=True, chemistry="lipo")
+    best, _ = _best_hybrid_set(context)
+    match = match_propulsion(context)
+    assert (best.bus.series, best.names[0]) == (match.series, match.cruise_motor)
+    assert matching._set_generator_w(context, best) == pytest.approx(generator_share_w(match, context.hotel_w))
 
 
 def test_g1_at_4_h_leaves_the_6s_estimate_genset_for_a_real_one(tmp_path: Path) -> None:
@@ -515,9 +550,7 @@ def test_g1_at_4_h_leaves_the_6s_estimate_genset_for_a_real_one(tmp_path: Path) 
 
 def test_a_hybrid_with_no_genset_in_any_feasible_window_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     """L-19: when every feasible bus's window holds no genset big enough for its set, the match says so."""
-    _patched_rows(monkeypatch, "ice_generators",
-                  lambda rows: [g.model_copy(update={"continuous_power_w": 1_000_000.0}) if g.output_voltage_v is None
-                                else g for g in rows])  # bus caps stay; base rows (no window) cannot serve a bus
+    # Real rows cannot reach this refusal (see the test above), so the guard is driven through `_bus_genset` alone.
     monkeypatch.setattr(matching, "_bus_genset", lambda *args: None)
     with pytest.raises(PropulsionMatchError, match="no catalogue genset fits the bus window"):
         match_propulsion(_context(is_hybrid=True, chemistry="lipo"))

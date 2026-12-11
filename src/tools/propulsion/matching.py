@@ -26,7 +26,7 @@ from src.schemas.assumptions import Chemistry
 from src.schemas.components import Cell, Esc, IceGenerator, Propeller
 from src.schemas.propulsion import PropulsionMatch
 from src.tools.database.catalog_variants import VOLTAGE_EPS_V
-from src.tools.database.matcher import SAFETY_MARGIN, generator_fits, genset_preference
+from src.tools.database.matcher import SAFETY_MARGIN, generator_fits, genset_preference, pick_genset
 from src.tools.database.packs import LOADED_MIN_V_CELL, PackLimitError, bus_window_v, cell_current_a
 from src.tools.database.seed_data import catalog_rows
 from src.tools.propulsion.match_result import assemble_match, peak_power_w
@@ -39,7 +39,7 @@ from src.tools.propulsion.match_types import (  # noqa: F401  (re-exported: the 
     MatchContext, PropulsionMatchError,
 )
 from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION
-from src.tools.sizing.mission_profile import GENERATOR_MARGIN, HYBRID_BUFFER_SOC_FLOOR
+from src.tools.sizing.mission_profile import GENERATOR_MARGIN, HYBRID_BUFFER_SOC_FLOOR, generator_power_w
 from src.units import KWH_TO_J, WH_TO_J
 
 DIAMETER_TOL_M: Final[float] = 1e-9
@@ -291,20 +291,17 @@ def _set_objective_kg(context: MatchContext, c: Option, lo: Optional[Option], bu
 
 
 def _set_generator_w(context: MatchContext, c: Option) -> float:
-    """The generator sizing would ask of this set: GENERATOR_MARGIN x (its cruise-speed electrical power + hotel),
-    the rule `avionics_set.generator_share_w` applies to the matched set."""
+    """The generator sizing would ask of this set (`mission_profile.generator_power_w` on its cruise-speed power)."""
     cruise_w: float = max((c.electrical_w(i) for i, shaft in enumerate(c.drive.shafts)
                            if shaft.point.name == CRUISE_SPEED_POINT), default=0.0)
-    return GENERATOR_MARGIN * (cruise_w + context.hotel_w)
+    return generator_power_w(cruise_w, context.hotel_w)
 
 
 def _bus_genset(context: MatchContext, c: Option, bus: Bus, cells: tuple[Cell, ...],
                 generators: tuple[IceGenerator, ...]) -> Optional[IceGenerator]:
-    """Ruling L-19: the genset the BOM would put on this bus for this set (the matcher's fit rule and
-    `genset_preference`), or None when no in-window genset carries it (the bus cannot be built)."""
-    need_w: float = _set_generator_w(context, c)
-    fits = [g for g in generators if generator_fits(g, need_w, bus_window_v(cells[0], bus.series))]
-    return min(fits, key=genset_preference) if fits else None
+    """Ruling L-19: the genset the BOM would put on this bus for this set (`matcher.pick_genset`), or None when no
+    in-window genset carries it (the bus cannot be built)."""
+    return pick_genset(generators, _set_generator_w(context, c), bus_window_v(cells[0], bus.series))
 
 
 def _ranked_sets(context: MatchContext, buses: tuple[Bus, ...], cruise: _RoleResult, lift: Optional[_RoleResult],
