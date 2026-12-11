@@ -268,6 +268,9 @@ SOURCED_ICE_GENERATORS: Final[list[tuple]] = [
     ("Gimbaluav FD-2000W",      4.5,  1800, 0.62, "gasoline", 0.283,  0.272,  0.264,  48.0),
 ]
 
+# Names of the sourced gensets: every other genset row is a catalogue estimate (ruling L-17 flags those).
+SOURCED_GENSET_NAMES: Final[frozenset[str]] = frozenset(row[0] for row in SOURCED_ICE_GENERATORS)
+
 # Genset MASS ANCHORS (later-queue Task 13c): real gensets whose continuous power and mass are vendor figures but
 # which miss another field a catalogue row needs, so they are never matched (never in the BOM); only the sizing mass
 # curve (`genset_mass`) reads them. Read 2026-12-10.

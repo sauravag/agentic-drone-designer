@@ -136,3 +136,16 @@ One line per golden, pinned value or reference figure that moves, with the reaso
   - Hotel-load pricing in matched passes (L-17, superseding L-11 there): the booked genset is the BOM's catalogue
     part, which one more watt does not grow, so a matched pass prices a watt's fuel side only. Pass 0 keeps the
     curve's least-squares slope. `genset_slope_kg_per_w` is removed; no reference moved for this.
+- Task 13c round 3 (ruling L-19): the hybrid bus choice weighs the genset each bus carries. Every feasible bus's set
+  is ranked with the in-window genset the BOM would pick for it, at the set's own generator power
+  (GENERATOR_MARGIN x (cruise-speed power + hotel)). At equal total mass a sourced genset ranks before an estimate.
+  A bus whose window holds no genset for its set is left out, and when every bus is left out the match says so. One
+  preference (lightest, then sourced before estimate; `matcher.genset_preference`) now drives the BOM pick, sizing's
+  `matched_genset` and the bus ranking, so the sized genset stays equal to the BOM's. Moves (size_as_built, round 2 ->
+  round 3):
+  - g1 at 4 h, auto: 13.971 -> 8.010 kg, Group 2 -> 1. The bus moves from 6S (EFI 4 kW 6S ESTIMATE, 7.0 kg) to 7S
+    (LaunchPoint HPS015 28V, sourced, 3.26 kg). `test_g1_class_hybrid_fallback_matches_a_powertrain` re-pinned (7S,
+    3.26 kg).
+  - g2 at 8 h, auto: 18.846 -> 16.750 kg, Group 2 (HPS015 28V on a lighter bus/set).
+  - 6 h SRS 26.537 kg (Group 3), 4 h SRS 24.671 kg, 3 h SRS 24.077 / 24.263 kg and g3 296.689 kg: unchanged.
+  - No golden, digest or avionics baseline moved (both regeneration scripts re-run; no file changed).

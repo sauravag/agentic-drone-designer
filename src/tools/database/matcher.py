@@ -42,7 +42,7 @@ from src.tools.cost.price_list import bundle_reference_text, catalogue_price_lis
 from src.tools.database.catalog_prices import priced_rows
 from src.tools.database.errors import ComponentNotFoundError  # re-exported: callers import it from here
 from src.tools.database.packs import PackLimitError, build_pack, bus_window_v
-from src.tools.database.seed_data import CATALOG_TABLES
+from src.tools.database.seed_data import CATALOG_TABLES, SOURCED_GENSET_NAMES
 
 SAFETY_MARGIN: float = 1.15
 MTOW_TOLERANCE: float = 0.03
@@ -134,6 +134,12 @@ def generator_fits(generator: IceGenerator, required_power_w: float,
     return generator.output_voltage_v is not None and low <= generator.output_voltage_v <= high
 
 
+def genset_preference(generator: IceGenerator) -> tuple[float, bool]:
+    """How every genset picker ranks the rows that fit (ruling L-19): lightest first, and at equal mass a sourced row
+    before an estimate row. `min` keeps the first listed at a full tie, so a base row still beats its own variants."""
+    return generator.mass_kg, generator.name not in SOURCED_GENSET_NAMES
+
+
 def match_ice_generator(
     db_path: Path, required_power_w: float, bus_window_v: Optional[tuple[float, float]] = None
 ) -> IceGenerator:
@@ -148,8 +154,11 @@ def match_ice_generator(
         if not math.isfinite(high) or high < low:
             raise ValueError(f"bus window must be (low, high) with low <= high, got {bus_window_v!r}")
         requirement += f" and output voltage within {low:.1f}-{high:.1f} V"
-    return _lightest(db_path, "ice_generators", lambda g: generator_fits(g, required_power_w, bus_window_v),
-                     requirement)
+    fits: list[IceGenerator] = [g for g in load_catalog(db_path, "ice_generators")
+                                if generator_fits(g, required_power_w, bus_window_v)]
+    if not fits:
+        raise ComponentNotFoundError(f"No part in ice_generators satisfies {requirement}")
+    return min(fits, key=genset_preference)
 
 
 def match_battery(db_path: Path, cell_name: str, series: int, required_energy_j: float,

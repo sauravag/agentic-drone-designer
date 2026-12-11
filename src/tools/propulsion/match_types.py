@@ -15,6 +15,9 @@ CHEMISTRIES: Final[tuple[str, ...]] = ("li_ion", "lipo")
 MAX_POINT_NAME: Final[int] = 60
 
 
+CRUISE_SPEED_POINT: Final[str] = "Ingress"  # the cruise-speed phase sizing sizes the generator at
+
+
 class PropulsionMatchError(SizingDivergenceError):
     """No catalogue set meets every matching rule; the message names the limiting constraint(s)."""
 

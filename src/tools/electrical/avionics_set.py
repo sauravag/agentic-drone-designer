@@ -38,6 +38,7 @@ from src.tools.database.seed_data import catalog_rows
 from src.tools.electrical.links import select_receiver, select_telemetry
 from src.tools.electrical.ampacity import PASS0_RUN_CURRENT_A
 from src.tools.propulsion.match_search import ESC_BURST_DURATION_S
+from src.tools.propulsion.match_types import CRUISE_SPEED_POINT  # noqa: F401  (re-exported: one value)
 from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.mission_profile import GENERATOR_MARGIN
 from src.tools.sizing.propulsion_loop import HOVER_PEAK_POINT
@@ -60,7 +61,6 @@ AIRSPEED_ALLOWANCE_KG: Final[dict[str, float]] = {
     "sensor": PITOT_TUBE_ESTIMATE_KG + PITOT_TUBING_ESTIMATE_KG, "sensor+pitot": PITOT_TUBING_ESTIMATE_KG,
     "complete": 0.0, "unstated": 0.0,
 }
-CRUISE_SPEED_POINT: Final[str] = "Ingress"  # the cruise-speed phase sizing sizes the generator at
 _P = TypeVar("_P", GpsUnit, AirspeedSensor, PowerModule)
 ALL_INTERFACES: Final[tuple[PowerInterface, ...]] = ("analog", "i2c", "dronecan")
 

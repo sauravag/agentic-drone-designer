@@ -12,9 +12,9 @@ import pytest
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.components import Cell, CruiseMotor, Esc, Propeller, VtolMotor
 from src.schemas.propulsion import OperatingPoint, PropulsionMatch
-from src.tools.database.matcher import generator_fits
+from src.tools.database.matcher import generator_fits, select_bom
 from src.tools.database.packs import bus_window_v, charged_voltage_v
-from src.tools.database.seed_data import catalog_rows
+from src.tools.database.seed_data import catalog_rows, seed_database
 from src.tools.propulsion import match_search, matching
 from src.tools.propulsion.matching import (
     ESC_CURRENT_MARGIN, MAX_MATCH_THROTTLE, PROP_TIP_MACH_MAX, FlightPoint, MatchContext, PropulsionMatchError,
@@ -23,7 +23,8 @@ from src.tools.propulsion.matching import (
 from src.tools.propulsion.match_search import ESC_BURST_DURATION_S
 from src.tools.propulsion.prop_tables import propeller_table
 from src.tools.sizing.errors import SizingDivergenceError
-from src.tools.sizing.mission_solver import size_aircraft
+from src.tools.sizing.genset_mass import is_estimate_genset
+from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.sizing.mission_profile import GENERATOR_MARGIN
 from tests.reference_designs import G1_ELECTRIC_FW
 
@@ -477,9 +478,46 @@ def test_g1_class_hybrid_fallback_matches_a_powertrain() -> None:
     real one (LaunchPoint HPS015, 3.26 kg, was the estimated 0.35 kW row at 1.6 kg). MTOW 5.207 -> 7.939 kg, and the
     cruise point outgrows the sourced QAA2814-600KV (433 W): the match moves to the Outrunner 3520 row.
     Ruling L-17 moved it again: matched passes book the genset the BOM picks for the matched 6S bus, and the only
-    one whose output sits in a 6S window is the ESTIMATED 4 kW row (7.0 kg). MTOW 7.939 -> 13.971 kg: it still closes,
-    but now as a Group 2 aircraft on an estimate genset (the run's warnings say so)."""
+    one whose output sits in a 6S window is the ESTIMATED 4 kW row (7.0 kg). MTOW 7.939 -> 13.971 kg.
+    Ruling L-19 moved it back: the bus choice now weighs the genset each bus carries, so the match leaves 6S for a 7S
+    bus that carries the sourced LaunchPoint HPS015 28V (3.26 kg)."""
     sizing = size_aircraft(G1_ELECTRIC_FW.model_copy(update={"endurance_hours": 4.0, "propulsion_type": "auto"}))
     assert sizing.propulsion_type == "series_hybrid"
-    assert sizing.propulsion_match.series == 6
-    assert sizing.empty_mass_breakdown["generator"] == 7.0
+    assert sizing.propulsion_match.series == 7
+    assert sizing.empty_mass_breakdown["generator"] == 3.26
+
+
+# ------------------------------------------------- ruling L-19: the hybrid bus choice weighs the genset it carries
+
+def test_hybrid_bus_choice_weighs_the_in_window_genset(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With every ESTIMATE genset made 50 kg, a bus that only an estimate serves can no longer win on propulsion and
+    storage alone: the match moves to a bus whose in-window genset is a light sourced one."""
+    _patched_rows(monkeypatch, "ice_generators",
+                  lambda rows: [g if not is_estimate_genset(g.name) else g.model_copy(update={"mass_kg": 50.0})
+                                for g in rows])
+    context = _context(is_hybrid=True, chemistry="lipo")
+    match = match_propulsion(context)
+    cell = next(c for c in catalog_rows("cells") if c.name == match.cell_name)
+    window = bus_window_v(cell, match.series)
+    in_window = [g for g in matching.catalog_rows("ice_generators") if generator_fits(g, 1.0, window)]
+    assert min(g.mass_kg for g in in_window) < 50.0
+
+
+def test_g1_at_4_h_leaves_the_6s_estimate_genset_for_a_real_one(tmp_path: Path) -> None:
+    """L-19's expected effect: g1 at 4 h (auto) no longer rides a 6S bus whose only genset is the 7.0 kg estimate;
+    it carries a sourced genset, sized exactly as the BOM picks it (L-17)."""
+    req = G1_ELECTRIC_FW.model_copy(update={"endurance_hours": 4.0, "propulsion_type": "auto"})
+    sizing = size_aircraft(req)
+    bom = select_bom(seed_database(tmp_path / "c.db"), component_needs(sizing, req))
+    assert not is_estimate_genset(bom.ice_generator.name)
+    assert sizing.empty_mass_breakdown["generator"] == bom.ice_generator.mass_kg
+
+
+def test_a_hybrid_with_no_genset_in_any_feasible_window_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    """L-19: when every feasible bus's window holds no genset big enough for its set, the match says so."""
+    _patched_rows(monkeypatch, "ice_generators",
+                  lambda rows: [g.model_copy(update={"continuous_power_w": 1_000_000.0}) if g.output_voltage_v is None
+                                else g for g in rows])  # bus caps stay; base rows (no window) cannot serve a bus
+    monkeypatch.setattr(matching, "_bus_genset", lambda *args: None)
+    with pytest.raises(PropulsionMatchError, match="no catalogue genset fits the bus window"):
+        match_propulsion(_context(is_hybrid=True, chemistry="lipo"))

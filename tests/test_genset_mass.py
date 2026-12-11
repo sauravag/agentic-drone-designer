@@ -201,3 +201,22 @@ def test_an_estimate_genset_in_the_bom_is_flagged(tmp_path: Path) -> None:
     assert is_estimate_genset(bom.ice_generator.name)
     notes = pipeline.design_warnings(sizing, None, None, req=G3_HYBRID_VTOL, bom=bom)
     assert any(bom.ice_generator.name in note and "estimate" in note for note in notes)
+
+
+def test_at_equal_mass_the_bom_and_sizing_prefer_the_sourced_genset(tmp_path: Path) -> None:
+    """L-19: a sourced row beats an estimate row of the same mass, in the BOM's pick and in sizing's (same rule)."""
+    from src.tools.database import matcher as matcher_module
+    from src.tools.database.matcher import match_ice_generator
+
+    hps = next(g for g in catalog_rows("ice_generators") if g.name == "LaunchPoint HPS015 50V")
+    twin = hps.model_copy(update={"name": "2-stroke genset twin 1.25 kW 12S"})  # an estimate of the same mass
+    rows = [twin, *catalog_rows("ice_generators")]  # listed FIRST, so a plain first-at-a-tie rule would keep it
+    window = _window("LiPo pouch 1.3Ah 50C", 12)
+    assert matched_genset(500.0, window, rows).name == "LaunchPoint HPS015 50V"
+    db = seed_database(tmp_path / "c.db")
+    real_load = matcher_module.load_catalog
+    matcher_module.load_catalog = lambda path, table: rows if table == "ice_generators" else real_load(path, table)
+    try:
+        assert match_ice_generator(db, 500.0, window).name == "LaunchPoint HPS015 50V"
+    finally:
+        matcher_module.load_catalog = real_load

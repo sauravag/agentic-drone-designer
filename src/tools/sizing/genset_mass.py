@@ -10,15 +10,15 @@ Ruling L-17: the curve books the genset only in sizing pass 0. Once a propulsion
 genset the BOM will pick for that bus (`matched_genset`), so a design never closes on a genset lighter than its BOM's."""
 
 import math
-from typing import Final
+from collections.abc import Sequence
+from typing import Final, Optional
 
 from src.schemas.components import IceGenerator
-from src.tools.database.matcher import SAFETY_MARGIN, generator_fits
-from src.tools.database.seed_data import GENSET_MASS_ANCHORS, ICE_GENERATORS, SOURCED_ICE_GENERATORS, catalog_rows
+from src.tools.database.matcher import SAFETY_MARGIN, generator_fits, genset_preference
+from src.tools.database.seed_data import (GENSET_MASS_ANCHORS, ICE_GENERATORS, SOURCED_GENSET_NAMES,
+                                          SOURCED_ICE_GENERATORS, catalog_rows)
 from src.tools.propulsion.match_types import PropulsionMatchError
 
-# Names of the gensets whose every figure is a vendor's (later-queue Task 13c); every other row is an estimate.
-SOURCED_GENSET_NAMES: Final[frozenset[str]] = frozenset(row[0] for row in SOURCED_ICE_GENERATORS)
 
 
 def lightest_at_least(points: tuple[tuple[float, float], ...]) -> tuple[tuple[float, float], ...]:
@@ -79,15 +79,17 @@ def is_estimate_genset(name: str) -> bool:
     return name not in SOURCED_GENSET_NAMES
 
 
-def matched_genset(power_w: float, bus_window_v: tuple[float, float]) -> IceGenerator:
-    """The genset the BOM picks for this bus (ruling L-17): the lightest catalogue row with SAFETY_MARGIN x `power_w`
-    continuous and its output inside the bus window, the first listed at a mass tie (the matcher's own rule and
-    order). Raises PropulsionMatchError when no row fits, so the pass refuses rather than books a part that is not
-    there."""
+def matched_genset(power_w: float, bus_window_v: tuple[float, float],
+                   rows: Optional[Sequence[IceGenerator]] = None) -> IceGenerator:
+    """The genset the BOM picks for this bus (ruling L-17): of the rows (default: the catalogue's) with
+    SAFETY_MARGIN x `power_w` continuous and their output inside the bus window, the first by `genset_preference`
+    (lightest, a sourced row before an estimate at equal mass, ruling L-19), the BOM's own rule. Raises
+    PropulsionMatchError when no row fits, so the pass refuses rather than books a part that is not there."""
     _checked(power_w)
-    fits: list[IceGenerator] = [g for g in catalog_rows("ice_generators") if generator_fits(g, power_w, bus_window_v)]
+    candidates: Sequence[IceGenerator] = catalog_rows("ice_generators") if rows is None else rows
+    fits: list[IceGenerator] = [g for g in candidates if generator_fits(g, power_w, bus_window_v)]
     if not fits:
         low, high = bus_window_v
         raise PropulsionMatchError(f"no genset in the catalogue gives {SAFETY_MARGIN * power_w:.0f} W continuous with "
                                    f"its output inside the {low:.1f}-{high:.1f} V bus window")
-    return min(fits, key=lambda g: g.mass_kg)
+    return min(fits, key=genset_preference)
