@@ -472,8 +472,11 @@ def test_a_pack_over_the_part_limit_on_every_bus_names_the_limit() -> None:
 
 
 def test_g1_class_hybrid_fallback_matches_a_powertrain() -> None:
-    """later-queue Task 10: the Task 9 reproduction (g1 at 4 h on auto propulsion) closes as series hybrid on a
-    sourced 6S QX-MOTOR QAA2814 row (the genset is the estimated 0.35 kW row: no real one of 1 kW or less was found)."""
+    """later-queue Task 10: the Task 9 reproduction (g1 at 4 h on auto propulsion) closes as series hybrid.
+    Task 13c moved it: the estimate genset rows of 3 kW or less are retired, so the genset is booked at the smallest
+    real one (LaunchPoint HPS015, 3.26 kg, was the estimated 0.35 kW row at 1.6 kg). MTOW 5.207 -> 7.939 kg, and the
+    cruise point outgrows the sourced QAA2814-600KV (433 W): the match moves to the Outrunner 3520 row."""
     sizing = size_aircraft(G1_ELECTRIC_FW.model_copy(update={"endurance_hours": 4.0, "propulsion_type": "auto"}))
     assert sizing.propulsion_type == "series_hybrid"
-    assert sizing.propulsion_match.cruise_motor.startswith("QX-MOTOR QAA2814-")
+    assert sizing.propulsion_match.cruise_motor.startswith("Outrunner 3520-")
+    assert sizing.empty_mass_breakdown["generator"] == pytest.approx(3.26)

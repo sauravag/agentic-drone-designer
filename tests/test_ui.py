@@ -306,7 +306,9 @@ def test_assumptions_panel_shows_defaults_and_applies_to_description_runs(tmp_pa
     # 25.96 kg, past the Group 2 line, so the run fails and the closure explorer spends its 55 s budget (68 s here,
     # past AppTest's 60 s). This test is about the assumptions panel, not that mission, so it runs a 4 h variant that
     # still closes (23.98 kg, ~7 s); test_app_designs_from_a_description_when_claude_is_configured keeps
-    # the 6 h prompt (180 s timeout).
+    # the 6 h prompt (180 s timeout). Task 13c (real gensets of 3 kW or less, smallest 3.26 kg) does not bring the
+    # 6 h mission back: it sizes to 26.54 kg (was 25.27 kg on the same as-built path). The 4 h variant now sizes to
+    # 24.67 kg (was 23.82 kg), still Group 2 but 0.28 kg under the 24.95 kg line.
     draft = SRS_DRAFT.model_copy(update={"endurance": Duration(value=4, unit="h")})
     monkeypatch.setattr(agent_service, "make_llm", lambda: ScriptedLLM(draft=draft))
     at = _llm_app(tmp_path, monkeypatch)

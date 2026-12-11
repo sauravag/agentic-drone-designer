@@ -20,7 +20,8 @@ from src.tools.database.matcher import (
     select_bom,
 )
 from src.tools.database.packs import bus_window_v
-from src.tools.database.seed_data import CATALOG_TABLES, CATALOG_VERSION, catalog_rows, seed_database
+from src.tools.database.seed_data import (CATALOG_TABLES, CATALOG_VERSION, SOURCED_ICE_GENERATORS, catalog_rows,
+                                          seed_database)
 from src.units import WH_TO_J
 
 MIN_ROWS_PER_TABLE: int = 15
@@ -283,9 +284,10 @@ GENSET_POWERS_W: tuple[float, ...] = (300.0, 800.0, 1_800.0, 5_000.0, 12_000.0, 
 
 
 def test_generator_voltage_variants_follow_their_base_rows(db_path: Path) -> None:
+    sourced = {row[0] for row in SOURCED_ICE_GENERATORS}  # real parts: one stated voltage each, no variants
     gens = load_catalog(db_path, "ice_generators")
     bases = [g for g in gens if g.output_voltage_v is None]
-    variants = [g for g in gens if g.output_voltage_v is not None]
+    variants = [g for g in gens if g.output_voltage_v is not None and g.name not in sourced]
     assert gens[:len(bases)] == bases  # every legacy (unregulated) row first, in its original order
     labels = {g.name.rsplit(" ", 1)[-1] for g in variants}
     assert {"6S", "8S", "10S", "12S", "14S", "24S", "48S", "96S"} == labels
@@ -297,12 +299,14 @@ def test_generator_voltage_variants_follow_their_base_rows(db_path: Path) -> Non
 
 
 @pytest.mark.parametrize("required_w", GENSET_POWERS_W)
-def test_generator_pick_without_window_is_the_base_row(db_path: Path, required_w: float) -> None:
+def test_generator_pick_without_window_is_the_lightest_row(db_path: Path, required_w: float) -> None:
+    """Without a bus window the lightest genset with the power margin wins; at a mass tie the base row (listed
+    first) beats its own voltage variants. Since Task 13c that can be a sourced row with its stated voltage."""
     gen = match_ice_generator(db_path, required_w)
-    assert gen.output_voltage_v is None
-    bases = [g for g in load_catalog(db_path, "ice_generators") if g.output_voltage_v is None]
-    expected = min((g for g in bases if g.continuous_power_w >= required_w * SAFETY_MARGIN), key=lambda g: g.mass_kg)
+    gens = load_catalog(db_path, "ice_generators")
+    expected = min((g for g in gens if g.continuous_power_w >= required_w * SAFETY_MARGIN), key=lambda g: g.mass_kg)
     assert gen == expected
+    assert gen.output_voltage_v is None or gen.name in {row[0] for row in SOURCED_ICE_GENERATORS}
 
 
 def test_generator_inside_bus_window_is_matched(db_path: Path) -> None:

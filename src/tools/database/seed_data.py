@@ -57,7 +57,9 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 # 19: kit-fix merged onto the FPV catalog (ruling FR-35): above every number either branch seeded.
 # 20: sourced 6S small motors / 4S-5S small gensets, later-queue C (Task 10, ruling L-9: the QX-MOTOR QAA2814 430KV
 #     and 600KV rows; no genset at or below 1 kW with a 4S-5S output was found, so no genset rows).
-CATALOG_VERSION: Final[int] = 20
+# 21: sourced small gensets (later-queue Task 13c): LaunchPoint HPS015 (28 V and 50 V), Foxtech NOVA-2000 and
+#     Gimbaluav FD-2000W rows; the estimate genset rows of 3 kW or less are retired.
+CATALOG_VERSION: Final[int] = 21
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,
@@ -222,16 +224,13 @@ def _sourced_cruise_motors(raw: list[tuple]) -> list[CruiseMotor]:
 
 
 # (name, mass_kg, continuous_power_w, bsfc_kg_kwh, fuel_type, length_m, width_m, height_m); the regulated
-# output-voltage variants are appended by catalog_variants.generator_rows.
+# output-voltage variants are appended by catalog_variants.generator_rows. ESTIMATE rows (generic classes, not
+# datasheets). Later-queue Task 13c: the estimate rows of 3 kW or less (0.35, 0.6, 1.0, 1.5, 2 and 3 kW) are retired;
+# real gensets of 3 kW or less replace them (SOURCED_ICE_GENERATORS, GENSET_MASS_ANCHORS). Above 3 kW no real
+# genset was sourced, so the estimates stay.
 GENERATOR_FIELDS: Final[list[str]] = ["name", "mass_kg", "continuous_power_w", "bsfc_kg_kwh", "fuel_type",
                                       "length_m", "width_m", "height_m"]
 ICE_GENERATORS: Final[list[tuple]] = [
-    ("2-stroke genset 0.35 kW",   1.6,   350, 0.95, "gasoline", 0.20, 0.14, 0.14),
-    ("2-stroke genset 0.6 kW",    2.4,   600, 0.85, "gasoline", 0.25, 0.18, 0.18),
-    ("2-stroke genset 1.0 kW",    3.0,  1000, 0.78, "gasoline", 0.27, 0.19, 0.19),
-    ("2-stroke genset 1.5 kW",    3.8,  1500, 0.72, "gasoline", 0.30, 0.20, 0.20),
-    ("EFI genset 2 kW",           4.5,  2000, 0.65, "gasoline", 0.32, 0.22, 0.21),
-    ("EFI genset 3 kW",           5.8,  3000, 0.60, "gasoline", 0.35, 0.24, 0.22),
     ("EFI genset 4 kW",           7.0,  4000, 0.58, "gasoline", 0.38, 0.25, 0.24),
     ("EFI genset 6 kW",           9.5,  6000, 0.55, "gasoline", 0.42, 0.28, 0.26),
     ("Heavy-fuel genset 8 kW",   13.0,  8000, 0.52, "jp8",      0.46, 0.30, 0.28),
@@ -242,6 +241,47 @@ ICE_GENERATORS: Final[list[tuple]] = [
     ("Heavy-fuel genset 40 kW",  45.0, 40000, 0.40, "jp8",      0.75, 0.48, 0.42),
     ("Heavy-fuel genset 55 kW",  58.0, 55000, 0.38, "jp8",      0.85, 0.52, 0.46),
     ("Heavy-fuel genset 75 kW",  75.0, 75000, 0.36, "jp8",      0.95, 0.58, 0.50),
+]
+
+# SOURCED gensets (later-queue Task 13c), read 2026-12-10 (docs/research/2026-12-10-hybrid-small-parts.md, section
+# (c)). Every schema field is the vendor's own figure; each row keeps the one fixed output voltage its vendor states,
+# so catalog_variants.generator_rows adds no regulated variants for them.
+# - LaunchPoint HPS015 (https://launchpointeps.com/wp-content/uploads/2023/08/LP_DataSheetHPS015D081723.pdf, rev.A02):
+#   "Continuous Power ... 1,250" W; "Complete System Weight 3.26" kg; "Fuel Consumption EFI Estimated (1.25 kW,
+#   8,500 RPM) 600" g/kWh (the vendor's own estimate); 2-stroke, "Premix" 40:1; "Nominal Bus Voltage Options ... 28 V
+#   or 50 V" (one row per option). Envelope from the datasheet drawing (mm): top view 233.8, front view 168.3, side
+#   view 240.3 (the 131.5 x 33.9 mm controller box is separate; its mass is inside the 3.26 kg).
+# - Foxtech NOVA (NOVA-2000) manual V1.1 (https://f.foxtech.com/fpv/2106051/nova-2000-manual-1211.pdf) and V2.1
+#   (https://www.foxtechfpv.com/product/generator/NOVA-Manual-180208.pdf): "1.8kW Continuous/ 2.0kW Max. Power";
+#   "4.0kg(8.8lb) w/o Accessories/ 5.2kg(11.5lb) Total" (4.0 kg booked: the fuel system and the buffer pack are
+#   sized separately); "260 x 312 x 325 mm" (L x W x H); "Output Voltage 12 S (49V)"; "560 g/kw·h"; gasoline "#95 or
+#   above + 2T oil".
+# - FD-2000W, Gimbaluav (https://www.gimbaluav.com/product/fd-2000w-hybrid-uav-gasoline-drone-generator/): "Generator
+#   weight: 4.5kg Voltage: 48V Generator output: 1.8kw(continuous), 2kw(max) ... Size: 283x272x264mm Fuel
+#   consumption: 620g/kw.h"; "25:1(gasoline:oil)"; the 4.5 L fuel tank is a separate item.
+# (name, mass_kg, continuous_power_w, bsfc_kg_kwh, fuel_type, length_m, width_m, height_m, output_voltage_v)
+SOURCED_GENERATOR_FIELDS: Final[list[str]] = [*GENERATOR_FIELDS, "output_voltage_v"]
+SOURCED_ICE_GENERATORS: Final[list[tuple]] = [
+    ("LaunchPoint HPS015 28V",  3.26, 1250, 0.60, "gasoline", 0.2338, 0.1683, 0.2403, 28.0),
+    ("LaunchPoint HPS015 50V",  3.26, 1250, 0.60, "gasoline", 0.2338, 0.1683, 0.2403, 50.0),
+    ("Foxtech NOVA-2000",       4.0,  1800, 0.56, "gasoline", 0.260,  0.312,  0.325,  49.0),
+    ("Gimbaluav FD-2000W",      4.5,  1800, 0.62, "gasoline", 0.283,  0.272,  0.264,  48.0),
+]
+
+# Genset MASS ANCHORS (later-queue Task 13c): real gensets whose continuous power and mass are vendor figures but
+# which miss another field a catalogue row needs, so they are never matched (never in the BOM); only the sizing mass
+# curve (`genset_mass`) reads them. Read 2026-12-10.
+# - Loweheiser HYBGEN 32 (https://www.loweheiser.com/hybrid-drone-generators/): "Max. electric output (continuous)
+#   2400 W"; "Weight 3,7 kg". Output voltage "Confirm for selected configuration"; fuel "1 - 3 l /hr"; no dimensions.
+# - Foxtech NOVA-2400 manual V3.0 (https://www.foxtechfpv.com/product/nova-2400-manual-start/NOVA-2400-manual-200120.pdf):
+#   "2.4kW(3.3hp) Continuous"; "4.2kg(9.3lbs) w/o Accessories". Fuel only as "2.5L/h at 2400W output" (no g/kWh).
+# - Foxtech Halo-2000 manual (https://www.foxtechfpv.com/product/generator/halo-2000/Halo-2000-generator-manual-211203.pdf):
+#   "Rated Power KW 1.8"; "Weight kg 4.5". Fuel only as "Average Fuel Consumption L/h 1.65" (no power stated).
+# (name, continuous_power_w, mass_kg)
+GENSET_MASS_ANCHORS: Final[list[tuple]] = [
+    ("Loweheiser HYBGEN 32", 2400, 3.7),
+    ("Foxtech NOVA-2400",    2400, 4.2),
+    ("Foxtech Halo-2000",    1800, 4.5),
 ]
 
 # Cell classes packs are built from (`packs.build_pack`). ESTIMATES representative of current generic cells
@@ -330,7 +370,8 @@ def build_catalog() -> dict[str, list[BaseModel]]:
     catalog: dict[str, list[BaseModel]] = {
         "cruise_motors": cruise_motors,
         "vtol_motors": vtol_motors,
-        "ice_generators": generator_rows(_tuple_rows(IceGenerator, ICE_GENERATORS, GENERATOR_FIELDS)),
+        "ice_generators": [*generator_rows(_tuple_rows(IceGenerator, ICE_GENERATORS, GENERATOR_FIELDS)),
+                           *_tuple_rows(IceGenerator, SOURCED_ICE_GENERATORS, SOURCED_GENERATOR_FIELDS)],
         "cells": _tuple_rows(Cell, CELLS),
         "propellers": _propeller_rows(),
         "escs": esc_rows([*cruise_motors, *vtol_motors]),

@@ -91,3 +91,22 @@ One line per golden, pinned value or reference figure that moves, with the reaso
   `test_ui::test_assumptions_panel_shows_defaults_and_applies_to_description_runs` (AppTest 60 s) now runs a 4 h variant that still closes (23.98 kg, 7.3 s), and
   `test_app_designs_from_a_description_when_claude_is_configured` keeps the 6 h prompt (67 s, within its 180 s; it
   accepts "Does not pass").
+- Task 13c (real small gensets; catalogue 20 -> 21). Real gensets of 3 kW or less replace the estimate rows: LaunchPoint
+  HPS015 (1250 W, 3.26 kg, 28 V and 50 V rows), Foxtech NOVA-2000 (1800 W, 4.0 kg, 49 V) and Gimbaluav FD-2000W
+  (1800 W, 4.5 kg, 48 V), plus three mass-only anchors (Loweheiser HYBGEN 32, Foxtech NOVA-2400, Foxtech Halo-2000).
+  The estimate rows of 0.35-3 kW are retired; the curve is the lightest genset delivering at least each power
+  (docs/research/2026-12-10-hybrid-small-parts.md, section (c)). No real genset under 1250 W was found, so every
+  smaller need books 3.26 kg. Moves (size_as_built, before -> after):
+  - 6 h SRS VTOL hybrid (`SRS_DRAFT`): 25.271 -> 26.537 kg, Group 3 both; genset 2.698 -> 3.260 kg (BOM: estimated
+    1.0 kW 12S -> HPS015 50V). Still past the 24.95 kg Group 2 line, so the assumptions-panel UI test stays at 4 h.
+  - 4 h SRS variant (that UI test): 23.817 -> 24.671 kg, Group 2 (0.28 kg under the line); the test still passes.
+  - g1 at 4 h, auto: 5.207 -> 7.939 kg, still closes as series hybrid; cruise motor QAA2814-600KV -> Outrunner
+    3520-376KV (the cruise point outgrows 433 W). `test_g1_class_hybrid_fallback_matches_a_powertrain` re-pinned.
+    Its BOM genset is the 4 kW 6S ESTIMATE row (7.0 kg) against a sized 3.26 kg: no real genset's voltage sits in a
+    6S window (see the Task 13c report's concern).
+  - g2 at 8 h, auto: 13.664 -> 16.681 kg (same 6S BOM-genset gap: 4 kW 6S estimate, 7.0 kg).
+  - g3: 289.251 kg unchanged (its 11.9 kW genset lies on the estimate rows above 3 kW). The pass-0 marginal slope
+    moves 0.99 -> 0.975 g/W and the settled design does not move. No golden moved (propulsion_matching snapshots,
+    layout goldens and FIXED_WING_GOLDEN_DIGEST all unchanged).
+  - `test_database::test_generator_pick_without_window_is_the_base_row` becomes `..._is_the_lightest_row`: without
+    a bus window the lightest genset can now be a sourced row with its stated voltage (HPS015 at 300-800 W).

@@ -1,16 +1,33 @@
 """Genset mass sizing books from the catalogue's own genset rows (later-queue Task 11), replacing the unsourced
 700 W/kg specific power.
 
-The rows are the base gensets in `seed_data.ICE_GENERATORS` (catalogue estimates; the regulated output-voltage variants
-weigh the same as their base row, so they add nothing here)."""
+The curve's points (later-queue Task 13c) are every genset whose mass and continuous power are known: the estimate
+base rows in `seed_data.ICE_GENERATORS` (above 3 kW only), the sourced rows in `SOURCED_ICE_GENERATORS`, and the
+`GENSET_MASS_ANCHORS` (real gensets with a sourced mass and power that miss another row field, so they are never
+matched). The regulated output-voltage variants weigh the same as their base row, so they add nothing here."""
 
 import math
 from typing import Final
 
-from src.tools.database.seed_data import ICE_GENERATORS
+from src.tools.database.seed_data import GENSET_MASS_ANCHORS, ICE_GENERATORS, SOURCED_ICE_GENERATORS
 
-# (continuous_power_w, mass_kg) of every base genset row, sorted by power.
-_ROWS: Final[tuple[tuple[float, float], ...]] = tuple(sorted((float(r[2]), float(r[1])) for r in ICE_GENERATORS))
+
+def lightest_at_least(points: tuple[tuple[float, float], ...]) -> tuple[tuple[float, float], ...]:
+    """The (power_w, mass_kg) points that are the lightest genset delivering at least their power, sorted by power.
+    A point is dropped when another genset of the same or more power weighs no more (it would never be the lightest
+    choice; at a tie in power and mass one copy stays). The result rises strictly in power and never falls in mass,
+    so the curve between points is well defined and its slope is never negative."""
+    kept: list[tuple[float, float]] = []
+    for power_w, mass_kg in sorted(points, key=lambda pm: (-pm[0], pm[1])):  # most power first, lightest first
+        if not kept or mass_kg < kept[-1][1]:
+            kept.append((power_w, mass_kg))
+    return tuple(reversed(kept))
+
+
+# (continuous_power_w, mass_kg) of the curve: the lightest genset delivering at least each listed power.
+_ROWS: Final[tuple[tuple[float, float], ...]] = lightest_at_least(
+    tuple((float(r[2]), float(r[1])) for r in [*ICE_GENERATORS, *SOURCED_ICE_GENERATORS])
+    + tuple((float(power), float(mass)) for _, power, mass in GENSET_MASS_ANCHORS))
 
 
 def _least_squares_slope(rows: tuple[tuple[float, float], ...]) -> float:
@@ -21,7 +38,7 @@ def _least_squares_slope(rows: tuple[tuple[float, float], ...]) -> float:
 
 
 # kg of genset per extra watt of generator power with no operating point known: the least-squares slope of mass on
-# continuous power over the base genset rows (derived from ICE_GENERATORS at import, so it follows the catalogue).
+# continuous power over the curve's points (derived from the seed data at import, so it follows the catalogue).
 # Only sizing pass 0 prices hotel load with it (mission_profile.hotel_energy_kg_per_w); every matched pass uses the
 # interpolant's local slope at its operating point (`genset_slope_kg_per_w`, ruling L-11).
 GENSET_MARGINAL_KG_PER_W: Final[float] = _least_squares_slope(_ROWS)

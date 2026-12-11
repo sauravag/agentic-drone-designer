@@ -100,3 +100,65 @@ Outcome after Task 11 (genset booked from the catalogue's genset rows, ruling L-
 the ESTIMATED "2-stroke genset 0.35 kW" catalogue row (1.6 kg, matched as its 6S regulated variant for a 114.5 W
 generator). No real genset of 1 kW or less was found (section (a)), so the closure rests on an estimated genset
 row with no real counterpart; the motor side is sourced.
+
+## (c) Real gensets of 3 kW or less (later-queue Task 13c)
+
+All pages read 2026-12-10 (WebFetch, Exa page fetch, or the vendor PDF rendered page by page; no figure comes from a
+search snippet alone). The `ice_generators` schema needs, per row: mass, continuous power, BSFC (kg/kWh), fuel type,
+length, width, height and, for bus matching, the regulated output voltage. A part becomes a row only when the vendor
+states every one of them. A part with a sourced mass AND continuous power but another field missing is a mass anchor:
+the sizing mass curve reads it, the matcher never does.
+
+### Rows (catalogue 21, `seed_data.SOURCED_ICE_GENERATORS`)
+
+| Row | Source (read 2026-12-10) | Continuous power | Mass | Output voltage | BSFC | Fuel | L x W x H |
+|---|---|---|---|---|---|---|---|
+| LaunchPoint HPS015 28V / 50V | https://launchpointeps.com/wp-content/uploads/2023/08/LP_DataSheetHPS015D081723.pdf (rev.A02) | "Continuous Power (8,500 RPM, sea level, 25 °C ambient) ... 1,250" W | "Complete System Weight 3.26" kg | "Nominal Bus Voltage Options ... 28 V or 50 V" (one row per option) | "Fuel Consumption EFI Estimated (1.25 kW, 8,500 RPM) 600" g/kWh: the vendor's own estimate | 2-stroke, "Premix" 40:1 (gasoline) | 233.8 x 168.3 x 240.3 mm, read off the datasheet drawing (top, front, side view); the 131.5 x 33.9 mm controller box is separate and its mass is inside the 3.26 kg |
+| Foxtech NOVA-2000 | Manual V1.1 https://f.foxtech.com/fpv/2106051/nova-2000-manual-1211.pdf; same table in V2.1 https://www.foxtechfpv.com/product/generator/NOVA-Manual-180208.pdf | "1.8kW Continuous/ 2.0kW Max. Power" | "4.0kg(8.8lb) w/o Accessories/ 5.2kg(11.5lb) Total": 4.0 kg booked (the fuel system is booked as `FUEL_SYSTEM_FRACTION` and the buffer pack is sized, so neither belongs in the genset) | "12 S (49V)" | "560 g/kw·h (hovering 1.5 L/h)" | "Automotive #95 or above + 2T oil" (25:1) | "260 x 312 x 325 mm" |
+| Gimbaluav FD-2000W | https://www.gimbaluav.com/product/fd-2000w-hybrid-uav-gasoline-drone-generator/ (EUR 5,380) | "1.8kw(continuous), 2kw(max)" | "Generator weight: 4.5kg" (the 4.5 L tank is a separate item) | "Voltage: 48V" | "620g/kw.h" | "25:1(gasoline:oil)" | "283x272x264mm" |
+
+### Mass anchors (`seed_data.GENSET_MASS_ANCHORS`: in the mass curve, never matched)
+
+| Anchor | Source (read 2026-12-10) | Power, mass | Missing field |
+|---|---|---|---|
+| Loweheiser HYBGEN 32 | https://www.loweheiser.com/hybrid-drone-generators/ | "Max. electric output (continuous) 2400 W", "Weight 3,7 kg" | Output voltage "Confirm for selected configuration" (the "Supply voltage 12 S" line is not stated as the output); fuel only "1 – 3 l /hr"; no dimensions in text |
+| Foxtech NOVA-2400 | Manual V3.0 https://www.foxtechfpv.com/product/nova-2400-manual-start/NOVA-2400-manual-200120.pdf | "2.4kW(3.3hp) Continuous", "4.2kg(9.3lbs) w/o Accessories" | Fuel only "2.5L/h at 2400W output": a g/kWh figure would need an assumed fuel density, so BSFC is not sourced |
+| Foxtech Halo-2000 | Manual https://www.foxtechfpv.com/product/generator/halo-2000/Halo-2000-generator-manual-211203.pdf | "Rated Power KW 1.8", "Weight kg 4.5" (48 V, 282 x 265 x 256 mm) | Fuel only "Average Fuel Consumption L/h 1.65", at no stated power: BSFC not sourced |
+
+### Rejected
+
+| Candidate | URL | Why |
+|---|---|---|
+| Sky Power SP-55 FI TS generator application | https://skypower-international.com/product/sp-55-fi-ts-generator-application/ ; https://skypower.online/sp-55-fi-ts-2044/ | "maximum electrical power output of 2 kW at 48 VDC": a maximum, no continuous rating; no generator mass stated (the 2.76 kg on the SP-55 FI TS ROS page is the bare engine "without subcomponents", another product) |
+| Gimbaluav / Nuobashi FLY2400 | https://nuobashi.en.made-in-china.com/product/tfDYQUKyvLWl/... | Seller is a "Trading Company", not the maker; the page read lists no generator specifications; the 4.2 / 4.5 kg figures were search-listing text only |
+| Pegasus Aeronautics 2,000 W unit | https://www.aeroexpo.online/prod/pegasus-aeronautics/product-185767-35094.html | HTTP 403: not read |
+| Foxtech store listings (NOVA-2000, NOVA-2400, Halo-2000) | store.foxtech.com/... | HTTP 404 on every fetch; the vendor manuals above were used instead |
+| Hirth UAV generators | https://hirthengines.com/high-performance-uav-generators/ | "up to 1 kW" in general; no model, mass, voltage or BSFC |
+| Lowental GH-02 / LH-01 | unmannedsystemstechnology.com directory pages | Parallel hybrids (the engine drives the propeller), not series gensets; lowental.com does not resolve |
+| LaunchPoint 3 kW configuration | https://launchpointeps.com/gensets/ | "1.5 kW to 3 kW Configurations": only the 1.5 kW datasheet is published |
+| Foxtech Halo-6000, UAVHE RW1-500APU | section (a) | Over 3 kW |
+
+No real genset below 1.25 kW continuous was found. The smallest real one is the LaunchPoint HPS015: 1250 W, 3.26 kg.
+
+### The mass curve (`genset_mass.lightest_at_least`)
+
+Points: the estimate rows above 3 kW, the sourced rows and the anchors. A point stays only if it is the lightest
+genset delivering at least its power, so the curve never falls with power. A heavier part of no more power is never
+the lightest choice: the NOVA-2000 (1.8 kW, 4.0 kg), FD-2000W (4.5 kg), Halo-2000 (4.5 kg) and NOVA-2400 (2.4 kW,
+4.2 kg) all lose to the HYBGEN 32 (2.4 kW, 3.7 kg). The curve is 3.26 kg flat up to 1250 W, linear to 3.7 kg at
+2400 W, then to the 4 kW estimate (7.0 kg) and on through the estimates. The estimate rows of 3 kW or less (0.35,
+0.6, 1.0, 1.5, 2 and 3 kW) are retired from the catalogue, so neither the curve nor the matcher can use them.
+
+### Outcome (size_as_built, before -> after)
+
+| Mission | MTOW before | MTOW after | Group | Genset booked |
+|---|---|---|---|---|
+| 6 h SRS VTOL hybrid | 25.271 kg | 26.537 kg | 3 -> 3 (past 24.95 kg) | 2.698 -> 3.260 kg |
+| 4 h SRS VTOL hybrid | 23.817 kg | 24.671 kg | 2 -> 2 | 2.669 -> 3.260 kg |
+| g1 at 4 h, auto | 5.207 kg | 7.939 kg | 1 -> 1, closes | 1.600 -> 3.260 kg |
+| g2 at 8 h, auto | 13.664 kg | 16.681 kg | 2 -> 2 | 1.858 -> 3.260 kg |
+| g3 | 289.251 kg | 289.251 kg | 3 | 18.070 kg (estimate rows above 3 kW) |
+
+The real small gensets are heavier than the retired estimates at every power below 1.25 kW. The 6 h mission does not
+return to Group 2. A bus of 6S or less still finds a genset in its window only on an estimate row above 3 kW: no real
+genset's stated voltage (28, 48, 49, 50 V) sits in a 6S window.
