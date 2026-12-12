@@ -7,7 +7,6 @@ from typing import Final, Optional, Sequence
 
 from src.schemas.cost import CostEstimate, CostGroup, CostLine
 from src.tools.cost.price_list import PRICE_NOTE_MARKER
-from src.tools.cost.rules import CAUTION_FLAG_PREFIX
 
 COST_COLUMN: Final[str] = "Cost (USD)"
 NOT_PRICED_TEXT: Final[str] = "not priced — re-run to price"  # a design saved before cost estimates
@@ -64,7 +63,7 @@ def cost_cell(cost: Optional[CostEstimate], bom_field: str) -> str:
     if cost is None:
         return NOT_PRICED_TEXT
     lines = [ln for ln in cost.lines if ln.bom_field == bom_field]
-    cautioned = any(f.startswith(CAUTION_FLAG_PREFIX) for ln in lines for f in ln.cost_flags)
+    cautioned = any(ln.price_caution for ln in lines)
     return _range_text(lines) + (PRICE_NOTE_MARKER if cautioned else "")  # ruling F-3: the caution in the cell
 
 
@@ -110,11 +109,17 @@ def cost_summary_rows(cost: CostEstimate) -> list[dict[str, str]]:
     return rows
 
 
+def _flags_with_reason(ln: CostLine) -> tuple[str, ...]:
+    """The line's flags, then why it has no estimate (when it says)."""
+    return (*ln.cost_flags, ln.no_estimate_reason) if ln.no_estimate_reason else ln.cost_flags
+
+
 def cost_detail_rows(cost: CostEstimate) -> list[dict[str, str]]:
     """One row per cost line: figures, how they were derived, the price-list rows cited and every flag."""
     return [{"Line": f"{ln.label}: {ln.item}", "Group": ln.group, "Qty": f"{ln.quantity:g} {ln.unit}",
              COST_COLUMN: cost_text(ln.cost_low_usd, ln.cost_high_usd), "Basis": ln.cost_basis or UNKNOWN_BASIS,
-             "Sources": ", ".join(ln.cost_sources), "Flags": FLAG_SEPARATOR.join(ln.cost_flags)}
+             "Sources": ", ".join(ln.cost_sources),
+             "Flags": FLAG_SEPARATOR.join(_flags_with_reason(ln))}
             for ln in cost.lines]
 
 

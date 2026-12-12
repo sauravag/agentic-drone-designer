@@ -32,7 +32,7 @@ from src.tools.fabrication import foam_checks
 from src.tools.fabrication.foam_parts import foam_blocks, foam_panels
 from src.tools.fabrication.kit import FoamPart, KitPart, TubePart
 from src.tools.fabrication.pin_station import place_pin
-from src.tools.fabrication.tubes import KitUnavailable, SparPlan, SparSegment, check_insertion, joint_y_m
+from src.tools.fabrication.tubes import KitUnavailable, SparPlan, SparSegment, joint_y_m
 from src.tools.fabrication.wing_parts import SERVO_PLATE_LABELS, socket_axis_m
 from src.tools.sizing.epp_mass import (BlockSizes, EppFoam, airfoil_thickness_ratio, epp_block_sizes, sizing_pad_end_m,
                                       tail_panel_inputs, wing_spar_inputs)
@@ -69,15 +69,14 @@ def layout_joint_y_m(layout: AircraftLayout) -> float:
 
 def epp_spar_plan(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> SparPlan:
     """The EPP wing spar plan at the layout's joint: the shared selection's members and socket with the tube-alone
-    stiffness report (no D-box), the R14 insertion check, the R31 pin at the first chord station the root rib takes
-    (K-40), and the plywood root rib as the only rib station. Refused readably (`KitUnavailable`, naming the check)
-    when no stock spar passes."""
+    stiffness report (no D-box), chosen among the roots that also pass the R14 insertion there (K-36), the R31 pin at
+    the first chord station the root rib takes (K-40), and the plywood root rib as the only rib station. Refused
+    readably (`KitUnavailable`, naming the check) when no stock spar passes."""
     wing = dataclasses.replace(kit_wing_spar_inputs(sizing, settings), joint_y_m=layout_joint_y_m(layout))
     try:
-        spar = epp_wing_spar(wing, settings)
+        spar = epp_wing_spar(wing, settings, insertion=True)
     except SparTubeError as exc:
         raise KitUnavailable(f"EPP wing: {exc}") from exc
-    check_insertion(wing.joint_y_m, spar.plan.segments[0].tube, settings)
     plan = dataclasses.replace(spar.plan, rib_stations_m=(wing.joint_y_m,))
     return place_pin(plan, spar.root_torque_nm, layout, load_airfoil(layout.airfoil), settings)  # K-40 station
 
@@ -94,15 +93,20 @@ def _stock_of(plan: SparPlan) -> tuple[object, ...]:
 
 
 def _default_reselection(booked_wing: WingSparInputs, spar: SparPlan) -> Optional[str]:
-    """Why the kit's settings select other tubes than the defaults would at the kit's joint; None when they agree.
-    The default stock may build no spar there at all (custom stock at a widened pod's joint)."""
+    """Why the kit's spar is not the one sizing's rule selects at the kit's joint; None when they agree. The kit's
+    settings may select other tubes than the defaults (or the default stock may build no spar there at all: custom
+    stock at a widened pod's joint), or (review M6) the root sizing's rule takes there, which does not check the R14
+    insertion, fails it, so the kit takes another."""
+    at_joint_wing = dataclasses.replace(booked_wing, joint_y_m=spar.joint_y_m)
     try:
-        at_joint = epp_wing_spar(dataclasses.replace(booked_wing, joint_y_m=spar.joint_y_m), DEFAULT_FABRICATION)
+        at_joint = epp_wing_spar(at_joint_wing, DEFAULT_FABRICATION, insertion=True)
     except SparTubeError:
         return "selected with the kit's fabrication settings: the default stock builds no spar at this joint"
-    if _stock_of(spar) == _stock_of(at_joint.plan):
-        return None
-    return "selected with the kit's fabrication settings, not the defaults sizing booked it with"
+    if _stock_of(spar) != _stock_of(at_joint.plan):
+        return "selected with the kit's fabrication settings, not the defaults sizing booked it with"
+    if _stock_of(epp_wing_spar(at_joint_wing, DEFAULT_FABRICATION).plan) != _stock_of(spar):
+        return "reselected: the root sizing's rule takes at this joint fails the R14 insertion there"
+    return None
 
 
 def spar_note(sizing: SizingOutput, spar: SparPlan, settings: FabricationSettings) -> tuple[str, ...]:

@@ -1,0 +1,43 @@
+{
+ "battery": {
+  "capacity_wh": 288.0,
+  "cell_name": "Li-ion 18650 high-drain 2.5Ah",
+  "chemistry": "li_ion",
+  "height_m": 0.0635,
+  "id": null,
+  "length_m": 0.1905,
+  "mass_kg": 1.441,
+  "max_c_rate": 3.0,
+  "name": "Li-ion 18650 high-drain 2.5Ah 4S8P",
+  "parallel": 8,
+  "series": 4,
+  "voltage_v": 14.4,
+  "width_m": 0.0952
+ },
+ "cruise_esc": {
+  "burst_current_a": 45.0,
+  "continuous_current_a": 30.0,
+  "efficiency": 0.95,
+  "height_m": 0.0146,
+  "id": 16,
+  "length_m": 0.0439,
+  "mass_kg": 0.0226,
+  "max_voltage_v": 16.8,
+  "name": "ESC 30A 4S",
+  "width_m": 0.0293
+ },
+ "cruise_motor": {
+  "continuous_power_w": 200.0,
+  "diameter_m": 0.028,
+  "i0_a": 0.405405,
+  "id": 19,
+  "kv": 966.0,
+  "length_m": 0.026,
+  "mass_kg": 0.056,
+  "max_current_a": 29.55,
+  "max_power_w": 300.0,
+  "name": "Outrunner 2212-966KV",
+  "rm_ohm": 0.076664,
+  "voltage_v": 16.8
+ }
+}

@@ -286,15 +286,17 @@ def test_catalog_can_supply_every_reference_design(case: str, request: pytest.Fi
     assert (bom.ice_generator is not None) == (s.propulsion_type == "series_hybrid")
 
 
-EPP_REFERENCE_PAYLOAD_KG = 0.64  # the NextVision Raptor's datasheet mass (decision 4; the designer asked 0.5 kg)
+# The NextVision NightHawk2-UZ's datasheet mass (payload_catalog; user decision 2026-12-10, later-queue Task 13: the
+# Raptor mission does not close on the kit's real masses)
+EPP_REFERENCE_PAYLOAD_KG = 0.32
 
 
-def test_epp_reference_design_sizes_and_carries_the_raptor_at_its_datasheet_mass(g1_epp_hand: SizingOutput,
-                                                                                  tmp_path: Path) -> None:
+def test_epp_reference_design_carries_the_nighthawk2_uz_at_its_datasheet_mass(g1_epp_hand: SizingOutput,
+                                                                              tmp_path: Path) -> None:
     assert g1_epp_hand.wing_material == "epp" and g1_epp_hand.launch_method == "hand"
-    assert g1_epp_hand.payload_mass_kg == EPP_REFERENCE_PAYLOAD_KG  # decision 4: datasheet mass, not the 0.5 kg asked
+    assert g1_epp_hand.payload_mass_kg == EPP_REFERENCE_PAYLOAD_KG  # decision 4: the datasheet mass
     bom = select_bom(seed_database(tmp_path / "catalog.db"), component_needs(g1_epp_hand, CASES["g1_epp_hand"]))
-    assert bom.payload.mass_kg == EPP_REFERENCE_PAYLOAD_KG and "Raptor" in bom.payload.name
+    assert bom.payload.mass_kg == EPP_REFERENCE_PAYLOAD_KG and "NightHawk2-UZ" in bom.payload.name
 
 
 def test_reserve_fraction_override_resizes_the_energy_store() -> None:

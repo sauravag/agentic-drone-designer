@@ -30,10 +30,11 @@ from src.tools.aero_cad.layout import (
     fuselage_radius_at,
     layout_from_sizing,
 )
-from src.tools.fabrication.build_kit import kit_eligible, kit_spar_plan
+from src.tools.fabrication.build_kit import kit_eligible
+from src.tools.fabrication.spar_choice import kit_spar_plan, wing_spar_choice
 from src.tools.fabrication.fuselage_parts import wing_box_floor_m
 from src.tools.fabrication.kit_gate import kit_refusal
-from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, KitUnavailable, plate_loads
+from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, KitUnavailable, SparPlan, plate_loads
 
 logger = logging.getLogger(__name__)
 
@@ -100,16 +101,26 @@ def fits_kit(item: PlacedComponent, layout: AircraftLayout, settings: Fabricatio
     return fits_kit_formers(item, layout, settings) and crutch_rails_fit(item, layout, settings)
 
 
+def _floor_spar(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> SparPlan:
+    """The spar a wing-box floor is taken from: the one the kit builds (`wing_spar_choice`, K-36; its strict root
+    whenever one passes, ruling L-6), pin leniently placed. A legacy design with no cruise speed has no stiffness
+    checks to choose by (the kit refuses it anyway), so it keeps the strength plan the pod search used before (M2)."""
+    airfoil = load_airfoil(layout.airfoil)
+    if sizing.v_cruise_ms is None:
+        return kit_spar_plan(sizing, layout, airfoil, settings, strict_pin=False)
+    return wing_spar_choice(sizing, layout, airfoil, settings, strict_pin=False)
+
+
 def _wing_box_floor_m(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float,
                      settings: FabricationSettings) -> Optional[float]:
     """Lowest wing-box floor over every wing station the balance search may pick (stations where no wing box can be
-    built at all are skipped: no kit there anyway); None when there is none."""
+    built at all are skipped: no kit there anyway); None when there is none. Each station's spar is `_floor_spar`'s."""
     length = components.required_fuselage_length_m(sizing, bom, diameter_m)
     floors: list[float] = []
     for station in SIZING_STATIONS:
         layout = layout_from_sizing(sizing, station, diameter_m, length)
         try:
-            spar = kit_spar_plan(sizing, layout, load_airfoil(layout.airfoil), settings, strict_pin=False)
+            spar = _floor_spar(sizing, layout, settings)
             floors.append(wing_box_floor_m(layout, spar, settings, plate_loads(sizing, settings)))
         except KitUnavailable:
             continue

@@ -2,7 +2,10 @@
 
 Every entry point (pipeline, agent nodes, evaluator and so the explorer) sizes through `size_as_built`, so each gets
 the same MTOW. One pass, in a fixed order:
-1. size (`size_aircraft`, on the previous pass's built mass) and select the BOM;
+1. size (`size_aircraft`, on the previous pass's built mass) and select the BOM; on the first pass a kit-eligible
+   EPP (foam) design is re-sized once on the kit-structure model (`sizing.kit_structure`: the kit's pod floor,
+   plywood pod, R13 tail boom and glue) and its BOM re-selected, unless that sizing falls outside the kit's groups
+   (later-queue A; EPP only, ruling L-13); a kit-model sizing that does not close raises (never hidden);
 2. a design the kit does not cover (`kit_eligible`) stops there: structure "model estimate";
 3. otherwise the pod (`kit_fuselage_diameter_m`, its growth cap anchored on the first pass's pod) and the kit at
    DEFAULT_WING_STATION (`default_station_kit`); its `kit_ledger` is the next built mass. A kit refusal means no kit,
@@ -36,7 +39,7 @@ from pydantic import BaseModel
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import FabricationSettings
-from src.schemas.requirements import OperationalRequirements
+from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import CADArtifacts, SizingOutput
 from src.tools.aero_cad import components
 from src.tools.as_built.ledger import kit_ledger
@@ -50,6 +53,7 @@ from src.tools.fabrication.kit_pod import (MAX_POD_GROWTH, POD_DIAMETER_TOLERANC
                                           pod_search_start_m)
 from src.tools.sizing.built_mass import BuiltMass
 from src.tools.sizing.errors import SizingDivergenceError
+from src.tools.sizing.kit_structure import KitStructure
 from src.tools.sizing.layouts import PusherBoomClearanceError
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.sizing.pack_loop import SIZING_BUDGET
@@ -59,9 +63,12 @@ from src.units import MM_PER_M
 # Controller's call (spec 6): passes agree when |dMTOW| / MTOW is below this; 1e-3 of MTOW is 30x inside the 3 %
 # MTOW_TOLERANCE the as-built agreement gate uses, so a settled loop never moves a design across that gate.
 BUILT_LOOP_TOL: Final[float] = 1e-3
-# Controller's call (spec 6): the cap on closure passes, the budget the matched loop's slowest reference needs (g3,
-# 8 matched passes, ruling K-39). A kit design takes at least 2 (sized without its kit, then on it).
-MAX_BUILT_PASSES: Final[int] = 8
+# Controller's call (spec 6): the cap on closure passes. A kit design takes at least 2 (sized without its kit, then
+# on it). Ruling L-14 (later-queue A, 2026-12-10): raised from 8 (the matched loop's slowest reference, g3, 8 matched
+# passes, K-39) to 12 for a monotone, shrinking sequence still settling: g1_epp_hand on the kit-structure model climbed
+# 3.460 -> 3.847 kg with each step about half the last and was still settling at pass 8. Since L-16 (EPP pod density
+# 1.50 kg/m2) its first pass is 3.486 kg and it settles at 3.8614 kg in 11 passes (final review M6).
+MAX_BUILT_PASSES: Final[int] = 12
 CLOSURE_CACHE_SIZE: Final[int] = 256
 MODEL_KEYS: Final[tuple[str, ...]] = ("landing_gear", "wiring")  # K7: sizing's own gear model and wiring estimate
 # The user's "~30 kg" kit extension line (spec decision 2: the user's figure, not a sourced one). Not enabled (K-54:
@@ -86,6 +93,9 @@ CAD_POD_RERUN_TOL_M: Final[float] = POD_DIAMETER_TOLERANCE_M
 # Controller's call (plan Task 15): sizing -> BOM -> CAD re-runs at most once per CAD stage. Basis: one correction pass
 # on the balanced station's kit (each re-run is another OpenVSP balance search), recorded at the re-baseline.
 MAX_CAD_RERUNS: Final[int] = 1
+# Later-queue A (ruling L-13): an EPP (foam) kit design's first pass sizes twice, plain and then on the kit-structure
+# model (`_on_kit_model`); the closure budget counts this extra sizing for EPP designs (Tasks 12-13 review I1).
+KIT_MODEL_RESIZES: Final[int] = 1
 GEAR_KEY: Final[str] = "landing_gear"
 CAD_UNCOMPARED_KEYS: Final[tuple[str, ...]] = (GEAR_KEY,)  # K7: sizing's own gear model, in the host and on re-run
 # K-60: the flag a CAD carries when the re-run would have lost the kit the first CAD built (the reason follows it)
@@ -139,6 +149,7 @@ class ClosureState:
     anchor_m: Optional[float] = None
     refusal: Optional[str] = None
     pod_cap_m: Optional[float] = None  # the effective cap of the pod search that built `next_built`
+    kit_model_pod_m: Optional[float] = None  # the pod floor the first pass was re-sized on (kit-structure model)
 
     @property
     def key(self) -> StateKey:
@@ -198,17 +209,41 @@ def _kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float,
     return BuiltMass(ledger, layout.fuselage_diameter_m, layout.fuselage_length_m, anchor_m), None
 
 
+def _sized(inputs: _Inputs, sized_on: Optional[BuiltMass],
+           kit: Optional[KitStructure] = None) -> tuple[SizingOutput, SelectedBOM]:
+    """`req` sized (on `sized_on`, or on the kit-structure model `kit`) and its BOM."""
+    sizing = size_aircraft(inputs.req, dict(inputs.overrides), inputs.assumptions, _sizing_input(sized_on), kit)
+    return sizing, select_bom(inputs.db_path, component_needs(sizing, inputs.req), inputs.assumptions)
+
+
+def _on_kit_model(inputs: _Inputs, sizing: SizingOutput, bom: SelectedBOM,
+                  anchor_m: float) -> Optional[tuple[SizingOutput, SelectedBOM, float]]:
+    """The first pass re-sized on the kit-structure model at the kit's pod floor (later-queue A), with its BOM and
+    that floor; None when the re-sized design is past the kit's groups (the plain state then stands)."""
+    pod_m = kit_fuselage_diameter_m(sizing, bom, inputs.settings, anchor_m=anchor_m)
+    kit_sizing, kit_bom = _sized(inputs, None, KitStructure(inputs.settings, pod_m))
+    return (kit_sizing, kit_bom, pod_m) if kit_eligible(kit_sizing) else None
+
+
+def _on_foam(sizing: SizingOutput) -> bool:
+    """The kit-structure model covers EPP (foam) designs only (ruling L-13)."""
+    return sizing.wing_material == EPP_WING
+
+
 def _pass(inputs: _Inputs, sized_on: Optional[BuiltMass], anchor_m: Optional[float]) -> ClosureState:
-    """One closure pass (module docstring, steps 1-3)."""
-    sizing = size_aircraft(inputs.req, dict(inputs.overrides), inputs.assumptions, _sizing_input(sized_on))
-    bom = select_bom(inputs.db_path, component_needs(sizing, inputs.req), inputs.assumptions)
+    """One closure pass (module docstring, steps 1-3); the first re-sizes a kit design on the kit-structure model."""
+    sizing, bom = _sized(inputs, sized_on)
     if not kit_eligible(sizing):
         refusal = f"Group {sizing.dod_group}: {KIT_GROUPS_REFUSAL}"
         return ClosureState(sizing, bom, sized_on, None, anchor_m, refusal)
     anchor = _anchor_m(sizing, bom) if anchor_m is None else anchor_m
+    kit_model = _on_kit_model(inputs, sizing, bom, anchor) if sized_on is None and _on_foam(sizing) else None
+    kit_pod_m: Optional[float] = None
+    if kit_model is not None:
+        sizing, bom, kit_pod_m = kit_model
     built, refusal = _kit_built(sizing, bom, anchor, inputs.settings)
     cap = pod_search_start_m(sizing, bom, anchor) * MAX_POD_GROWTH
-    return ClosureState(sizing, bom, sized_on, built, anchor, refusal, cap)
+    return ClosureState(sizing, bom, sized_on, built, anchor, refusal, cap, kit_pod_m)
 
 
 def _pod_text(state: ClosureState) -> str:
@@ -233,20 +268,37 @@ def margin_note(mtow_kg: float) -> str:
             "the Group 2 line not enabled)")
 
 
-def budget_note() -> str:
-    """The whole sizing budget (spec 5.1, final review M4): each closure pass and the CAD re-size are one sizing, whose
-    own budget the pack loop states (SIZING_BUDGET)."""
-    sizings = MAX_BUILT_PASSES + MAX_CAD_RERUNS
-    return (f"closure budget ({MAX_BUILT_PASSES} closure passes + {MAX_CAD_RERUNS} CAD re-size) x {SIZING_BUDGET} "
-            f"sizings each = {sizings * SIZING_BUDGET} sizings")
+def budget_note(kit_model: bool = False) -> str:
+    """The whole sizing budget (spec 5.1, final review M4): each closure pass, the kit-model re-size of an EPP design's
+    first pass (`kit_model`, Tasks 12-13 review I1) and the CAD re-size are one sizing, whose own budget the pack loop
+    states (SIZING_BUDGET)."""
+    resizes = KIT_MODEL_RESIZES if kit_model else 0
+    sizings = MAX_BUILT_PASSES + resizes + MAX_CAD_RERUNS
+    kit_term = f" + {resizes} kit-model re-size" if resizes else ""
+    return (f"closure budget ({MAX_BUILT_PASSES} closure passes{kit_term} + {MAX_CAD_RERUNS} CAD re-size) x "
+            f"{SIZING_BUDGET} sizings each = {sizings * SIZING_BUDGET} sizings")
+
+
+def kit_model_note(pod_m: float) -> str:
+    """What the structure note gains when the first pass was re-sized on the kit-structure model."""
+    return f"first pass sized on the kit-structure model (pod {pod_m * MM_PER_M:.1f} mm)"
+
+
+def _with_kit_model_note(closed: ClosedDesign, first: ClosureState) -> ClosedDesign:
+    """`closed` with its structure note naming the kit-structure model the first pass was sized on (if it was)."""
+    if first.kit_model_pod_m is None:
+        return closed
+    notes = (f"{closed.notes[0]}; {kit_model_note(first.kit_model_pod_m)}", *closed.notes[1:])
+    return replace(closed, notes=notes)
 
 
 def _structure_note(state: ClosureState, built: Optional[BuiltMass], passes: int) -> str:
+    budget = budget_note(kit_model=_on_foam(state.sizing))
     if built is None or state.pod_cap_m is None:
-        return f"structure: {MODEL_ESTIMATE} (no kit: {state.refusal}); {passes} closure pass(es); {budget_note()}"
+        return f"structure: {MODEL_ESTIMATE} (no kit: {state.refusal}); {passes} closure pass(es); {budget}"
     return (f"structure: kit built at the default wing station; pod {built.pod_anchor_m * MM_PER_M:.1f} mm sized/COTS "
             f"-> {built.pod_diameter_m * MM_PER_M:.1f} mm built (cap {MAX_POD_GROWTH:g}x max(COTS-fit, anchor) = "
-            f"{state.pod_cap_m * MM_PER_M:.1f} mm); {passes} closure pass(es); {budget_note()}")
+            f"{state.pod_cap_m * MM_PER_M:.1f} mm); {passes} closure pass(es); {budget}")
 
 
 def _result(state: ClosureState, built: Optional[BuiltMass], passes: int, extra: tuple[str, ...] = (),
@@ -335,7 +387,7 @@ def _close(inputs: _Inputs) -> ClosedDesign:
         states.append(state)
         outcome = _outcome(states)
         if outcome is not None:
-            return outcome
+            return _with_kit_model_note(outcome, states[0])
         sized_on, anchor_m = state.next_built, state.anchor_m
     raise SizingDivergenceError(f"the kit/mass closure did not settle in {MAX_BUILT_PASSES} passes (MTOW within "
                                 f"{BUILT_LOOP_TOL:g} and the same kit, pack and pod): {describe_states(states)}")

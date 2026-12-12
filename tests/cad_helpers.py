@@ -117,11 +117,13 @@ class EppCase:
 
 
 def epp_requirements(layout_name: str, **overrides: Any) -> Any:
-    """The EPP reference example (src.ui.examples.G1_EPP_HAND) on `layout_name`, with `overrides`."""
+    """The EPP hand-launch mission as it flew the NextVision Raptor (`reference_designs.RAPTOR_EPP_HAND`: the foam kit
+    tests were tuned on it before later-queue Task 13 swapped the example to the NightHawk2-UZ) on `layout_name`, with
+    `overrides`."""
     from src.schemas.requirements import OperationalRequirements  # noqa: PLC0415
-    from src.ui.examples import G1_EPP_HAND  # noqa: PLC0415
+    from tests.reference_designs import RAPTOR_EPP_HAND  # noqa: PLC0415
 
-    return OperationalRequirements.model_validate({**G1_EPP_HAND.model_dump(), "airframe_layout": layout_name,
+    return OperationalRequirements.model_validate({**RAPTOR_EPP_HAND.model_dump(), "airframe_layout": layout_name,
                                                    **overrides})
 
 

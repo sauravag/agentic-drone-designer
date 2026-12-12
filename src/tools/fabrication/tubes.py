@@ -21,7 +21,7 @@ Limitations:
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Callable, Final, Iterable, Optional, Sequence
+from typing import TYPE_CHECKING, Callable, Final, Iterable, Optional, Sequence, TypeVar
 
 import numpy as np
 
@@ -162,6 +162,7 @@ class Overwrap:
 
 
 LoadCase = tuple[float, float]  # (bending moment N m, torque N m)
+Built = TypeVar("Built")  # what `lightest_buildable` builds from a root
 
 
 # ------------------------------------------------------------------------------------- stresses ---
@@ -292,19 +293,37 @@ def cantilever_deflection_m(tube: TubeStock, load_n: float, arm_m: float, settin
     return load_n * max(arm_m, 0.0) ** 3 / stiffness
 
 
+def _lift_boom_fits(max_diameter_m: float, settings: FabricationSettings) -> tuple[float, list[TubeStock]]:
+    """(cap, the stock tubes of at least MIN_BOOM_DIAMETER_M up to it): no wider than the layout boom, or the floor
+    when the layout boom is thinner, in (OD, area) order."""
+    floor_m, cap_m = MIN_BOOM_DIAMETER_M - FIT_EPS_M, max(max_diameter_m, MIN_BOOM_DIAMETER_M) + FIT_EPS_M
+    return cap_m, sorted((t for t in settings.tubes if floor_m <= t.od_m <= cap_m), key=lambda t: (t.od_m, t.area_m2))
+
+
+def lift_boom_candidates(thrust_n: float, arm_m: float, max_diameter_m: float,
+                         settings: FabricationSettings) -> list[TubeStock]:
+    """K-36: every stock tube within the layout boom (`_lift_boom_fits`) that carries one lift motor's thrust at
+    `arm_m` from the clamp within sigma_allow / safety_factor (R21) and deflects at most BOOM_DEFLECTION_FRACTION x
+    arm there (R22), lightest first (ties to the smaller OD)."""
+    moment, limit_m = thrust_n * max(arm_m, 0.0), BOOM_DEFLECTION_FRACTION * max(arm_m, 0.0)
+    _, fits = _lift_boom_fits(max_diameter_m, settings)
+    return lightest_first(t for t in fits if _passes(t, ((moment, 0.0),), settings)
+                          and cantilever_deflection_m(t, thrust_n, arm_m, settings) <= limit_m)
+
+
+def lift_boom_refusal(thrust_n: float, arm_m: float, max_diameter_m: float,
+                      settings: FabricationSettings) -> KitUnavailable:
+    """D18: the refusal when no stock lift boom passes R21 and R22 (`_lift_boom_failure`)."""
+    cap_m, fits = _lift_boom_fits(max_diameter_m, settings)
+    return KitUnavailable(_lift_boom_failure(fits, thrust_n, arm_m, cap_m, settings))
+
+
 def lift_boom_tube(thrust_n: float, arm_m: float, max_diameter_m: float, settings: FabricationSettings) -> TubeStock:
-    """The smallest stock tube (lighter wall first at equal OD) that carries one lift motor's thrust at `arm_m` from
-    the clamp within sigma_allow / safety_factor (R21) and deflects at most BOOM_DEFLECTION_FRACTION x arm there
-    (R22), no wider than the layout boom (or the MIN_BOOM_DIAMETER_M floor when the layout boom is thinner)."""
-    floor_m, moment = MIN_BOOM_DIAMETER_M - FIT_EPS_M, thrust_n * max(arm_m, 0.0)
-    cap_m = max(max_diameter_m, MIN_BOOM_DIAMETER_M) + FIT_EPS_M
-    limit_m = BOOM_DEFLECTION_FRACTION * max(arm_m, 0.0)
-    fits = sorted((t for t in settings.tubes if floor_m <= t.od_m <= cap_m), key=lambda t: (t.od_m, t.area_m2))
-    tube = next((t for t in fits if _passes(t, ((moment, 0.0),), settings)
-                 and cantilever_deflection_m(t, thrust_n, arm_m, settings) <= limit_m), None)
-    if tube is None:
-        raise KitUnavailable(_lift_boom_failure(fits, thrust_n, arm_m, cap_m, settings))
-    return tube
+    """The lightest of `lift_boom_candidates` (R21, R22); `lift_boom_refusal` when there is none."""
+    candidates = lift_boom_candidates(thrust_n, arm_m, max_diameter_m, settings)
+    if not candidates:
+        raise lift_boom_refusal(thrust_n, arm_m, max_diameter_m, settings)
+    return candidates[0]
 
 
 def _lift_boom_failure(fits: Sequence[TubeStock], thrust_n: float, arm_m: float, cap_m: float,
@@ -515,8 +534,61 @@ def foam_channel_depth_m(local_thickness_m: float, settings: FabricationSettings
     return local_thickness_m - 2.0 * FOAM_CHANNEL_WALL_M - settings.fit_clearance_m
 
 
-def _unavailable_at(y_m: float) -> KitUnavailable:
+def unavailable_at(y_m: float) -> KitUnavailable:
+    """The refusal when no stock tube fits (and carries) the wing at station y."""
     return KitUnavailable(f"no stock tube fits the wing at y = {y_m:.3f} m")
+
+
+def root_candidates(depth_m: float, cases: tuple[LoadCase, ...],
+                    settings: FabricationSettings) -> tuple[TubeStock, ...]:
+    """Every stock tube no wider than `depth_m` that carries the load cases, in `settings.tubes` (OD) order: the
+    roots a spar may start from (`plan_spar` takes the first; `lightest_buildable` chooses among them, K-36)."""
+    return tuple(t for t in settings.tubes if t.od_m <= depth_m + FIT_EPS_M and _passes(t, cases, settings))
+
+
+def lightest_buildable(roots: Sequence[TubeStock], build: Callable[[TubeStock], Built],
+                       mass_kg: Callable[[Built], float], *, none_fits: KitUnavailable,
+                       bound: Optional[Callable[[TubeStock], float]] = None) -> Built:
+    """K-36: run the whole downstream chain (`build`) on each root and return the built result of least `mass_kg`,
+    ties to the smaller root OD. A root whose build raises KitUnavailable is skipped. With `bound` (a cheap lower
+    bound on a root's `mass_kg`, which may itself refuse the root), roots are built in bound order and the search
+    stops at the first whose bound reaches the best built mass. When none builds, the first root's refusal is raised
+    (`roots` in OD order: the refusal the OD-first pick gave), followed by every other root's (`all_refused`); with
+    no roots at all, `none_fits`. At most one build per root, so it is bounded by the stock list."""
+    if not roots:
+        raise none_fits
+    refusals: dict[int, KitUnavailable] = {}
+    order: list[tuple[float, float, int]] = []  # (bound, OD, index into roots)
+    for k, root in enumerate(roots):
+        try:
+            order.append((bound(root) if bound is not None else 0.0, root.od_m, k))
+        except KitUnavailable as exc:
+            refusals[k] = exc
+    order.sort()
+    best: Optional[tuple[float, float, Built]] = None
+    for low, _, k in order:
+        if best is not None and bound is not None and low >= best[0]:
+            break  # this root, and every later one, weighs at least the best already built
+        try:
+            built = build(roots[k])
+        except KitUnavailable as exc:
+            refusals[k] = exc
+            continue
+        mass = mass_kg(built)
+        if best is None or (mass, roots[k].od_m) < (best[0], best[1]):
+            best = (mass, roots[k].od_m, built)
+    if best is not None:
+        return best[2]
+    raise all_refused([(roots[k], refusals[k]) for k in sorted(refusals)])
+
+
+def all_refused(refusals: Sequence[tuple[TubeStock, KitUnavailable]]) -> KitUnavailable:
+    """Review M1: the first root's refusal (its type kept), followed by each other root's, named by its size."""
+    (root, first), *others = refusals
+    if not others:
+        return first
+    tried = "; ".join(f"{tube_size_label(other)}: {exc}" for other, exc in others)
+    return type(first)(f"{first} (the {tube_size_label(root)} root; the other roots tried were refused too: {tried})")
 
 
 def _stations(joint_m: float, semi_span_m: float) -> list[float]:
@@ -540,7 +612,7 @@ def _step_down(
 
 def pick_socket(root: TubeStock, moment_nm: float, settings: FabricationSettings) -> TubeStock:
     """The lightest stock tube that sleeves the root member and carries the centreline moment."""
-    for tube in settings.tubes:
+    for tube in lightest_first(settings.tubes):
         sleeves = tube.id_m >= root.od_m - FIT_EPS_M and tube.id_m - root.od_m <= settings.fit_clearance_m + FIT_EPS_M
         if sleeves and _passes(tube, ((moment_nm, 0.0),), settings):
             return tube
@@ -584,10 +656,10 @@ def telescoping_members(root: TubeStock, joint_m: float, semi_span_m: float, dep
         while depth_at(y) < current.od_m - FIT_EPS_M:
             y_step = depth_limit_m(depth_at, current.od_m, start, y)
             if y_step <= start + FIT_EPS_M:
-                raise _unavailable_at(y)
+                raise unavailable_at(y)
             smaller = _step_down(current, depth_at(y_step), cases(y_step), settings)
             if smaller is None:
-                raise _unavailable_at(y)
+                raise unavailable_at(y)
             segments.append(SparSegment(current, start, y_step))
             current, start = smaller, y_step
     segments.append(SparSegment(current, start, semi_span_m))
@@ -609,11 +681,14 @@ def plan_spar(
     settings: FabricationSettings,
     torsion: Optional[SparTorsion] = None,
     pin_arm_m: Optional[float] = None,
+    root: Optional[TubeStock] = None,
 ) -> SparPlan:
     """Size a telescoping tube spar from the fuselage joint to the tip, plus its socket and anti-rotation pin. Each
     member is the tube that passes every load case (`load_cases`, with `torsion` when given) at its inboard end,
     where moment and torque are greatest; that also covers the boom clamp. The pin carries the root torque at
-    `pin_arm_m` (R31), which `torsion` requires; with no torsion there is no torque and the pin is NOMINAL_PIN."""
+    `pin_arm_m` (R31), which `torsion` requires; with no torsion there is no torque and the pin is NOMINAL_PIN.
+    A forced `root` (K-36: `lightest_buildable` trying each of `root_candidates`) replaces the first passing root
+    tube; the rest is unchanged."""
     if boom_y_m is not None and boom_y_m < 0.0:
         raise ValueError(f"boom_y_m must be a distance from the centreline, got {boom_y_m}")
     if semi_span_m <= joint_m + FIT_EPS_M:  # D8: no exposed span, so no spar member would have any length
@@ -628,10 +703,10 @@ def plan_spar(
     root_depth, root_cases = depth_at(joint_m), cases(joint_m)
     # No torsion, no torque: the nominal rod, whose stock is checked where its holes are cut (`pin_hole_m`).
     pin = NOMINAL_PIN if pin_arm_m is None else pin_for_load(max(t for _, t in root_cases) / pin_arm_m, settings)
-    root = next((t for t in settings.tubes
-                 if t.od_m <= root_depth + FIT_EPS_M and _passes(t, root_cases, settings)), None)
     if root is None:
-        raise _unavailable_at(joint_m)
+        root = next(iter(root_candidates(root_depth, root_cases, settings)), None)
+    if root is None:
+        raise unavailable_at(joint_m)
 
     segments = telescoping_members(root, joint_m, semi_span_m, depth_at, cases, settings)
     # The socket carries the bending moment "as above" (flight vs the balanced hover reaction) at the centreline.

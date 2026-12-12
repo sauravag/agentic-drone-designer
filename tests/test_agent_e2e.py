@@ -3,8 +3,10 @@ LangGraph agent - parse, size, COTS, OpenVSP/VSPAERO + Build123d CAD, critic loo
 report - that is forced through at least one critic iteration by an initially tight constraint.
 
 The tight constraint is the SRS's own: series-hybrid sizing carries a 10 % fuel reserve (Module A) while
-the critic's reserve gate demands >= 15 % (gate 4). The SRS example mission sizes to a Group 2 hybrid,
-so the first critique must fail and the critic must raise `reserve_fraction` before the design closes.
+the critic's reserve gate demands >= 15 % (gate 4). The mission is the SRS example at 3 h endurance
+(`SRS_CLOSING_PROMPT` / `SRS_CLOSING_DRAFT`), a Group 2 hybrid, so the first critique must fail and the critic must
+raise `reserve_fraction` before the design closes. The SRS's own 6 h mission has sized past the 24.95 kg Group 2 line
+since later-queue Task 11 (26.54 kg on the real gensets of Task 13c), so it can no longer converge as Group 2.
 
 Needs the Docker image (OpenVSP + arduplane):
     docker compose run --rm isr-forge pytest -q tests/test_agent_e2e.py
@@ -21,7 +23,7 @@ import pytest
 from src import pipeline
 from src.agent.graph import run_agent
 from src.agent.nodes import AgentContext
-from tests.agent_fakes import SRS_PROMPT, ScriptedLLM
+from tests.agent_fakes import SRS_CLOSING_DRAFT, SRS_CLOSING_PROMPT, ScriptedLLM
 
 REQUIRED_ARTIFACTS: tuple[str, ...] = ("oml.step", "assembly.step", "bom.json", "ardupilot.param",
                                        "sitl_report.json", "design_report.md")
@@ -35,7 +37,7 @@ def _llm(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, str]:
         for name, value in LIVE_LLM_ENV.items():  # conftest hides the keys from every other test
             monkeypatch.setenv(name, value)
         return providers.make_llm(), f"live {providers.describe()}"
-    return ScriptedLLM(), "scripted"
+    return ScriptedLLM(draft=SRS_CLOSING_DRAFT), "scripted"
 
 
 @pytest.mark.docker
@@ -45,7 +47,7 @@ def test_agent_designs_the_srs_example_end_to_end(tmp_path: Path, monkeypatch: p
     llm, kind = _llm(monkeypatch)
     ctx = AgentContext(llm=llm, outputs_root=tmp_path / "outputs", db_path=tmp_path / "catalog.db",
                        with_aero_cad=True, with_sitl=True)
-    state = run_agent(ctx, SRS_PROMPT)
+    state = run_agent(ctx, SRS_CLOSING_PROMPT)
 
     assert state.get("fatal_error") is None and state.get("clarification_needed") is None, kind
     assert state["converged"], (kind, state["critic_log"])
@@ -58,7 +60,7 @@ def test_agent_designs_the_srs_example_end_to_end(tmp_path: Path, monkeypatch: p
         assert (out / name).is_file() and (out / name).stat().st_size > 0, name
     req = state["requirements"]
     assert req.group_constraint == 2 and req.payload_mass_kg == pytest.approx(3.5)
-    assert req.endurance_hours == pytest.approx(6.0) and req.combat_radius_km == pytest.approx(80.0)
+    assert req.endurance_hours == pytest.approx(3.0) and req.combat_radius_km == pytest.approx(80.0)
     assert state["sizing_results"].dod_group == 2 and state["fcs_artifacts"].passed
     report = (out / "design_report.md").read_text()
     for heading in ("## Executive summary", "## Bill of materials", "## Aerodynamics and stability",

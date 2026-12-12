@@ -12,6 +12,7 @@ from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.sizing.payload_booking import booked_payload, sizing_requirements
 from src.ui.examples import EPP_PAYLOAD_KG, G1_ELECTRIC_FW, G1_EPP_HAND
+from tests.reference_designs import RAPTOR_EPP_HAND
 
 
 RAPTOR_KG = 0.640
@@ -26,7 +27,7 @@ def db(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 def test_named_payload_part_books_datasheet_mass_and_power(db: Path) -> None:
-    part = payload_part(db, component_needs(size_aircraft(G1_EPP_HAND), G1_EPP_HAND))
+    part = payload_part(db, component_needs(size_aircraft(RAPTOR_EPP_HAND), RAPTOR_EPP_HAND))
     assert part.mass_kg == pytest.approx(RAPTOR_KG) and part.power_w == pytest.approx(RAPTOR_W)
     assert part.name == "NextVision Raptor"  # no "(edited)" suffix
 
@@ -42,10 +43,10 @@ def test_custom_payload_books_the_stated_mass_and_power(db: Path) -> None:
 
 
 def test_sizing_books_the_selected_payload() -> None:
-    sizing = size_aircraft(G1_EPP_HAND)
+    sizing = size_aircraft(RAPTOR_EPP_HAND)
     assert sizing.payload_mass_kg == pytest.approx(RAPTOR_KG)
     assert sizing.payload_name == "NextVision Raptor"
-    assert G1_EPP_HAND.payload_mass_kg == EPP_PAYLOAD_KG  # the reference mission is unchanged (final review M1)
+    assert RAPTOR_EPP_HAND.payload_mass_kg == RAPTOR_KG  # the reference mission is unchanged (final review M1)
 
 
 def test_sizing_requirements_copies_mass_and_power_from_a_named_part() -> None:
@@ -84,16 +85,17 @@ def test_payload_warning_says_designer_mass_was_not_booked(db: Path) -> None:
 
 
 def test_the_epp_reference_states_its_payload_at_datasheet_values(db: Path) -> None:
-    """Final review M1: the EPP reference warned about an edit the designer never made; it now states the Raptor's
-    datasheet mass and power, so its runs carry no payload warning."""
+    """Final review M1: the EPP reference warned about an edit the designer never made; it now states its payload's
+    datasheet mass and power (the NightHawk2-UZ since later-queue Task 13), so its runs carry no payload warning."""
+    assert (G1_EPP_HAND.payload_mass_kg, G1_EPP_HAND.payload_power_w) == (EPP_PAYLOAD_KG, 6.0)
     assert not G1_EPP_HAND.payload_edited
     sizing = size_aircraft(G1_EPP_HAND)
     assert payload_warnings(G1_EPP_HAND, select_bom(db, component_needs(sizing, G1_EPP_HAND))) == ()
 
 
 # ---------------------------------------------------------------- K-3: one payload source ---
-EDITED_RAPTOR = G1_EPP_HAND.model_copy(update={"payload_mass_kg": 0.9, "payload_power_w": 60.0})
-UNEDITED_RAPTOR = G1_EPP_HAND.model_copy(update={"payload_mass_kg": RAPTOR_KG, "payload_power_w": RAPTOR_W})
+EDITED_RAPTOR = RAPTOR_EPP_HAND.model_copy(update={"payload_mass_kg": 0.9, "payload_power_w": 60.0})
+UNEDITED_RAPTOR = RAPTOR_EPP_HAND.model_copy(update={"payload_mass_kg": RAPTOR_KG, "payload_power_w": RAPTOR_W})
 
 
 def test_edited_named_payload_sizes_and_powers_at_datasheet() -> None:

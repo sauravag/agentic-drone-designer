@@ -12,7 +12,8 @@ from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
 from src.tools.aero_cad.cad_packer import _structure_boxes
 from src.tools.aero_cad.layout import fuselage_radius_at
-from src.tools.fabrication.build_kit import kit_spar_plan, kit_spar_torsion, stiffened_spar_plan
+from src.tools.fabrication.build_kit import stiffened_spar_plan
+from src.tools.fabrication.spar_choice import kit_spar_plan, kit_spar_torsion
 from src.tools.aero_cad import cad_packer
 from src.tools.fabrication import fuselage_parts as fuselage_parts_module
 from src.tools.fabrication.fuselage_parts import former_stations, fuselage_parts, socket_axis_m, wing_box_floor_m

@@ -5,7 +5,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Final, Literal
+from typing import Final, Literal, Optional
 
 from src.schemas.assumptions import Chemistry, DesignAssumptions
 from src.schemas.payload_catalog import booked_mass_power
@@ -13,7 +13,8 @@ from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import PhaseResult
 from src.tools.sizing.aero_model import AirfoilPolar, air_properties
 from src.tools.sizing.layouts import LayoutSpec
-from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION, GENSET_W_PER_KG, MATCH_MARGIN, Geometry
+from src.tools.sizing.genset_mass import GENSET_MARGINAL_KG_PER_W
+from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION, MATCH_MARGIN, Geometry
 from src.tools.sizing.topology import Airframe
 from src.units import G0, KWH_TO_J, WH_TO_J
 
@@ -118,6 +119,12 @@ def disk_loading_n_m2(mtow_kg: float) -> float:
     return min(max(60.0 * mtow_kg**0.35, 80.0), 600.0)
 
 
+def generator_power_w(cruise_speed_power_w: float, hotel_w: float) -> float:
+    """THE generator power a series hybrid sizes for: GENERATOR_MARGIN x (cruise-speed electrical power + hotel).
+    Sizing's matched set (`avionics_set.generator_share_w`) and the hybrid bus ranking (`matching`) both call it."""
+    return GENERATOR_MARGIN * (cruise_speed_power_w + hotel_w)
+
+
 def hotel_power_w(req: OperationalRequirements, avionics_power_w: float) -> float:
     """Payload + the named avionics' draw (`AvionicsSet.power_w`, incl. a fitted Jetson), for the whole flight."""
     return booked_mass_power(req.payload_model, req.payload_mass_kg, req.payload_power_w)[1] + avionics_power_w
@@ -177,17 +184,22 @@ def mission_duration_s(req: OperationalRequirements, airframe: Airframe) -> floa
 
 
 def hotel_energy_kg_per_w(req: OperationalRequirements, airframe: Airframe, propulsion: str, reserve: float,
-                          assumptions: DesignAssumptions, chemistry: Chemistry) -> float:
+                          assumptions: DesignAssumptions, chemistry: Chemistry,
+                          generator_power_w: Optional[float] = None) -> float:
     """The mass sizing books per watt of whole-flight hotel load (what a powered part's draw costs; ruling T3-9):
     electric - the pack energy over the mission kept above `reserve` (`electric_storage`); series hybrid - the fuel
     the generator burns for it with the fuel reserve and the fuel system (`hybrid_storage`, mass_model), plus the
-    genset grown by GENERATOR_MARGIN for the extra load. Second-order effects (fuel burn lightening the aircraft, the
-    buffer pack's hover deficit) are left out."""
+    genset grown by GENERATOR_MARGIN for the extra load at the curve's least-squares slope in sizing pass 0 (no
+    `generator_power_w` yet). A matched pass (`generator_power_w` given) books the BOM's catalogue genset (ruling L-17,
+    superseding L-11's local slope), which one more watt does not grow, so it prices the fuel side only.
+    Second-order effects (fuel burn lightening the aircraft, the buffer pack's hover deficit) are left out."""
     duration: float = mission_duration_s(req, airframe)
     if propulsion != "series_hybrid":
         return duration / ((1.0 - reserve) * assumptions.specific_energy_wh_kg(chemistry) * WH_TO_J)
     fuel_kg_per_w: float = duration * assumptions.bsfc_kg_per_kwh / KWH_TO_J
-    genset_kg_per_w: float = MATCH_MARGIN * GENERATOR_MARGIN / GENSET_W_PER_KG
+    # pass 0: the curve's marginal mass; a matched pass books a catalogue genset that one watt does not grow (L-17)
+    slope: float = GENSET_MARGINAL_KG_PER_W if generator_power_w is None else 0.0
+    genset_kg_per_w: float = MATCH_MARGIN * GENERATOR_MARGIN * slope
     return fuel_kg_per_w * (1.0 + reserve) * (1.0 + FUEL_SYSTEM_FRACTION) + genset_kg_per_w
 
 

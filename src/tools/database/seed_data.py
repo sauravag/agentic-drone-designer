@@ -24,8 +24,8 @@ from src.schemas.payload_catalog import PAYLOADS
 from src.tools.cost.price_list import catalogue_price_list
 from src.tools.database import fpv_seed
 from src.tools.database.catalog_prices import fill_reference_prices
-from src.tools.database.catalog_variants import (cruise_motor_rows, esc_rows, generator_rows, propeller_rows,
-                                                 vtol_motor_rows)
+from src.tools.database.catalog_variants import (cruise_motor_rows, esc_rows, generator_rows, motor_constants,
+                                                 propeller_rows, rated_max_voltage, vtol_motor_rows)
 from src.tools.database.sqlite_tables import rebuild_table
 
 DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "cots_catalog.db"
@@ -55,7 +55,11 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 # feat/kit-fix seeded its own 12 (SIYI UniPod NV10 mass 0.628 -> 0.498 kg, vendor page 2026-12-02) and 13
 #     (power_modules.min_voltage_v, ruling K-21); both changes are in this catalog.
 # 19: kit-fix merged onto the FPV catalog (ruling FR-35): above every number either branch seeded.
-CATALOG_VERSION: Final[int] = 19
+# 20: sourced 6S small motors / 4S-5S small gensets, later-queue C (Task 10, ruling L-9: the QX-MOTOR QAA2814 430KV
+#     and 600KV rows; no genset at or below 1 kW with a 4S-5S output was found, so no genset rows).
+# 21: sourced small gensets (later-queue Task 13c): LaunchPoint HPS015 (28 V and 50 V), Foxtech NOVA-2000 and
+#     Gimbaluav FD-2000W rows; the estimate genset rows of 3 kW or less are retired.
+CATALOG_VERSION: Final[int] = 21
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,
@@ -101,6 +105,21 @@ CRUISE_MOTORS: Final[list[tuple]] = [
     ("Axial-flux AX-40",      8.500, 40000, 30000,   60, 300.0, 0.210, 0.080),
     ("Axial-flux AX-60",     12.000, 60000, 45000,   45, 400.0, 0.240, 0.090),
     ("Axial-flux AX-90",     17.000, 90000, 70000,   35, 400.0, 0.270, 0.100),
+]
+
+# SOURCED cruise motors (later-queue Task 10, ruling L-9), not generic classes: ratings come from the vendor page,
+# never from the propulsor model, and no winding variants are generated. QX-MOTOR QAA2814, read 2026-12-10:
+# https://www.qx-motor.com/products/qx-motor-qaa2814-2814-3536-600kv-700kv-900kv-1000kv-1100kv-1250kv-brushless-motor-cw-ccw-for-rc-3d-fixed-wing-aircraft-airplane
+# (docs/research/2026-12-10-hybrid-small-parts.md). "weight(g) 92"; "No.f cells 3-6s" -> 6 x 4.2 = 25.2 V charged;
+# "Motor Dimension(Diaxl) 35*36"; stator 28 x 14 mm, 12N14P. Basis of continuous_power_w and max_current_a: vendor 6S
+# test point; no continuous rating published. They are the page's highest 22.2 V (6S) test row (430KV on APC12*38:
+# 12.0 A / 266 W; 600KV on APC11*47: 19.5 A / 433 W), a demonstrated operating point, NOT the "/10S" 700 W / 50 A
+# figure (unexplained label, likely a 10-second burst). The page gives no separate 6S max power, so max_power_w is the
+# same test point. 700KV left out: its test rows are 4S only (no 6S data).
+# (name, mass_kg, max_power_w, continuous_power_w, kv, test_voltage_v, diameter_m, length_m, max_current_a)
+SOURCED_CRUISE_MOTORS: Final[list[tuple]] = [
+    ("QX-MOTOR QAA2814-430KV", 0.092, 266, 266, 430, 22.2, 0.035, 0.036, 12.0),
+    ("QX-MOTOR QAA2814-600KV", 0.092, 433, 433, 600, 22.2, 0.035, 0.036, 19.5),
 ]
 
 # (name, mass_kg, max_thrust_n, max_power_w, voltage_v, diameter_m, length_m)
@@ -193,17 +212,25 @@ def _rated_vtol_motors(raw: list[tuple]) -> list[tuple]:
     return out
 
 
+def _sourced_cruise_motors(raw: list[tuple]) -> list[CruiseMotor]:
+    """Sourced rows as listed (one winding each). rm/i0 follow the catalogue's estimate rule
+    (`catalog_variants.motor_constants`) applied to the sourced test point; the page states neither."""
+    return [
+        CruiseMotor(name=name, mass_kg=mass, max_power_w=max_w, continuous_power_w=cont_w, kv=kv,
+                    voltage_v=rated_max_voltage(test_v), diameter_m=dia, length_m=length,
+                    **motor_constants(cont_w, max_w, test_v, imax))
+        for name, mass, max_w, cont_w, kv, test_v, dia, length, imax in raw
+    ]
+
+
 # (name, mass_kg, continuous_power_w, bsfc_kg_kwh, fuel_type, length_m, width_m, height_m); the regulated
-# output-voltage variants are appended by catalog_variants.generator_rows.
+# output-voltage variants are appended by catalog_variants.generator_rows. ESTIMATE rows (generic classes, not
+# datasheets). Later-queue Task 13c: the estimate rows of 3 kW or less (0.35, 0.6, 1.0, 1.5, 2 and 3 kW) are retired;
+# real gensets of 3 kW or less replace them (SOURCED_ICE_GENERATORS, GENSET_MASS_ANCHORS). Above 3 kW no real
+# genset was sourced, so the estimates stay.
 GENERATOR_FIELDS: Final[list[str]] = ["name", "mass_kg", "continuous_power_w", "bsfc_kg_kwh", "fuel_type",
                                       "length_m", "width_m", "height_m"]
 ICE_GENERATORS: Final[list[tuple]] = [
-    ("2-stroke genset 0.35 kW",   1.6,   350, 0.95, "gasoline", 0.20, 0.14, 0.14),
-    ("2-stroke genset 0.6 kW",    2.4,   600, 0.85, "gasoline", 0.25, 0.18, 0.18),
-    ("2-stroke genset 1.0 kW",    3.0,  1000, 0.78, "gasoline", 0.27, 0.19, 0.19),
-    ("2-stroke genset 1.5 kW",    3.8,  1500, 0.72, "gasoline", 0.30, 0.20, 0.20),
-    ("EFI genset 2 kW",           4.5,  2000, 0.65, "gasoline", 0.32, 0.22, 0.21),
-    ("EFI genset 3 kW",           5.8,  3000, 0.60, "gasoline", 0.35, 0.24, 0.22),
     ("EFI genset 4 kW",           7.0,  4000, 0.58, "gasoline", 0.38, 0.25, 0.24),
     ("EFI genset 6 kW",           9.5,  6000, 0.55, "gasoline", 0.42, 0.28, 0.26),
     ("Heavy-fuel genset 8 kW",   13.0,  8000, 0.52, "jp8",      0.46, 0.30, 0.28),
@@ -214,6 +241,52 @@ ICE_GENERATORS: Final[list[tuple]] = [
     ("Heavy-fuel genset 40 kW",  45.0, 40000, 0.40, "jp8",      0.75, 0.48, 0.42),
     ("Heavy-fuel genset 55 kW",  58.0, 55000, 0.38, "jp8",      0.85, 0.52, 0.46),
     ("Heavy-fuel genset 75 kW",  75.0, 75000, 0.36, "jp8",      0.95, 0.58, 0.50),
+]
+
+# SOURCED gensets (later-queue Task 13c), read 2026-12-10 (docs/research/2026-12-10-hybrid-small-parts.md, section
+# (c)). Every schema field is the vendor's own figure; each row keeps the one fixed output voltage its vendor states,
+# so catalog_variants.generator_rows adds no regulated variants for them.
+# - LaunchPoint HPS015 (https://launchpointeps.com/wp-content/uploads/2023/08/LP_DataSheetHPS015D081723.pdf, rev.A02):
+#   "Continuous Power ... 1,250" W; "Complete System Weight 3.26" kg; "Fuel Consumption EFI Estimated (1.25 kW,
+#   8,500 RPM) 600" g/kWh (the vendor's own estimate); 2-stroke, "Premix" 40:1; "Nominal Bus Voltage Options ... 28 V
+#   or 50 V" (one row per option). Envelope from the datasheet drawing (mm): top view 233.8, front view 168.3, side
+#   view 240.3 (the 131.5 x 33.9 mm controller box is separate; its mass is inside the 3.26 kg).
+# - Foxtech NOVA (NOVA-2000) manual V1.1 (https://f.foxtech.com/fpv/2106051/nova-2000-manual-1211.pdf) and V2.1
+#   (https://www.foxtechfpv.com/product/generator/NOVA-Manual-180208.pdf): "1.8kW Continuous/ 2.0kW Max. Power";
+#   "4.0kg(8.8lb) w/o Accessories/ 5.2kg(11.5lb) Total" (4.0 kg booked: the fuel system and the buffer pack are
+#   sized separately); "260 x 312 x 325 mm" (L x W x H); "Output Voltage 12 S (49V)"; "560 g/kw·h"; gasoline "#95 or
+#   above + 2T oil".
+# - FD-2000W, Gimbaluav (https://www.gimbaluav.com/product/fd-2000w-hybrid-uav-gasoline-drone-generator/): "Generator
+#   weight: 4.5kg Voltage: 48V Generator output: 1.8kw(continuous), 2kw(max) ... Size: 283x272x264mm Fuel
+#   consumption: 620g/kw.h"; "25:1(gasoline:oil)"; the 4.5 L fuel tank is a separate item.
+# (name, mass_kg, continuous_power_w, bsfc_kg_kwh, fuel_type, length_m, width_m, height_m, output_voltage_v)
+SOURCED_GENERATOR_FIELDS: Final[list[str]] = [*GENERATOR_FIELDS, "output_voltage_v"]
+SOURCED_ICE_GENERATORS: Final[list[tuple]] = [
+    ("LaunchPoint HPS015 28V",  3.26, 1250, 0.60, "gasoline", 0.2338, 0.1683, 0.2403, 28.0),
+    ("LaunchPoint HPS015 50V",  3.26, 1250, 0.60, "gasoline", 0.2338, 0.1683, 0.2403, 50.0),
+    ("Foxtech NOVA-2000",       4.0,  1800, 0.56, "gasoline", 0.260,  0.312,  0.325,  49.0),
+    ("Gimbaluav FD-2000W",      4.5,  1800, 0.62, "gasoline", 0.283,  0.272,  0.264,  48.0),
+]
+
+# Names of the sourced gensets: every other genset row is a catalogue estimate (ruling L-17 flags those).
+SOURCED_GENSET_NAMES: Final[frozenset[str]] = frozenset(row[0] for row in SOURCED_ICE_GENERATORS)
+
+# Genset MASS ANCHORS (later-queue Task 13c): real gensets whose continuous power and mass are vendor figures but
+# which miss another field a catalogue row needs, so they are never matched (never in the BOM); only the sizing mass
+# curve (`genset_mass`) reads them. Read 2026-12-10.
+# - Loweheiser HYBGEN 32 (https://www.loweheiser.com/hybrid-drone-generators/): "Max. electric output (continuous)
+#   2400 W"; "Weight 3,7 kg". Output voltage "Confirm for selected configuration"; fuel "1 - 3 l /hr"; no dimensions.
+# - Foxtech NOVA-2400 manual V3.0:
+#   https://www.foxtechfpv.com/product/nova-2400-manual-start/NOVA-2400-manual-200120.pdf
+#   "2.4kW(3.3hp) Continuous"; "4.2kg(9.3lbs) w/o Accessories". Fuel only as "2.5L/h at 2400W output" (no g/kWh).
+# Not an anchor (later-queue final review M8): the Foxtech Halo-2000 manual
+# (https://www.foxtechfpv.com/product/generator/halo-2000/Halo-2000-generator-manual-211203.pdf) gives "Rated Power KW
+# 1.8" and "Weight kg 4.5", and "rated" is not stated as continuous, so it books no continuous power. Dropping it moves
+# no curve point (the HYBGEN 32, 2400 W / 3.7 kg, was already the lighter choice).
+# (name, continuous_power_w, mass_kg)
+GENSET_MASS_ANCHORS: Final[list[tuple]] = [
+    ("Loweheiser HYBGEN 32", 2400, 3.7),
+    ("Foxtech NOVA-2400",    2400, 4.2),
 ]
 
 # Cell classes packs are built from (`packs.build_pack`). ESTIMATES representative of current generic cells
@@ -295,12 +368,15 @@ def _tuple_rows(model: type[BaseModel], raw: list[tuple], fields: list[str] | No
 
 def build_catalog() -> dict[str, list[BaseModel]]:
     """Return every catalog row, validated through its Pydantic schema; price text comes from `data/prices`."""
-    cruise_motors: list[CruiseMotor] = cruise_motor_rows(_rated_cruise_motors(CRUISE_MOTORS))
+    # sourced rows after every generic row (ordering contract: base rows first, ties keep the base part)
+    cruise_motors: list[CruiseMotor] = [*cruise_motor_rows(_rated_cruise_motors(CRUISE_MOTORS)),
+                                        *_sourced_cruise_motors(SOURCED_CRUISE_MOTORS)]
     vtol_motors: list[VtolMotor] = vtol_motor_rows(_rated_vtol_motors(VTOL_MOTORS))
     catalog: dict[str, list[BaseModel]] = {
         "cruise_motors": cruise_motors,
         "vtol_motors": vtol_motors,
-        "ice_generators": generator_rows(_tuple_rows(IceGenerator, ICE_GENERATORS, GENERATOR_FIELDS)),
+        "ice_generators": [*generator_rows(_tuple_rows(IceGenerator, ICE_GENERATORS, GENERATOR_FIELDS)),
+                           *_tuple_rows(IceGenerator, SOURCED_ICE_GENERATORS, SOURCED_GENERATOR_FIELDS)],
         "cells": _tuple_rows(Cell, CELLS),
         "propellers": _propeller_rows(),
         "escs": esc_rows([*cruise_motors, *vtol_motors]),

@@ -10,7 +10,8 @@ from src.tools.aero_cad.belly_landing import BELLY_ATTITUDE_DEG
 from src.tools.fabrication.tubes import FOAM_CHANNEL_WALL_M
 from src.tools.sizing.aero_model import EPP_SURFACE_DRAG_FACTOR
 from src.tools.sizing.topology import HandLaunchLimits
-from src.tools.structures.foam_impact import BELLY_SINK_MS, NOSE_STROKE_FRACTION, PAD_STROKE_FRACTION
+from src.tools.structures.foam_impact import (BELLY_SINK_MS, EPP_STROKE_SOURCE, NOSE_STROKE_FRACTION,
+                                              PAD_STROKE_FRACTION)
 from src.units import MM_PER_M
 
 __all__ = ["epp_estimates", "hand_launch_estimates"]
@@ -42,10 +43,10 @@ def epp_estimates(panel_density_kg_m3: Optional[float], block_density_kg_m3: Opt
         "surface finish and seams are not measured).",
         f"Belly landing: sink speed {BELLY_SINK_MS:.2f} m/s at take-off mass (the 7 ft/s floor of 14 CFR 23.473(d)), "
         f"{BELLY_ATTITUDE_DEG:g}° nose-up, belly pad crushing {PAD_STROKE_FRACTION * PERCENT:.0f} % of its thickness "
-        "(the crush stroke is unsourced: an estimate carried over from earlier versions).",
+        f"(conservative: below the 0.60–0.66 densification strain measured for 45–60 kg/m³ EPP, {EPP_STROKE_SOURCE}).",
         f"Nose-in landing: at the stall speed (true airspeed at the launch site), nose block crushing "
-        f"{NOSE_STROKE_FRACTION * PERCENT:.0f} % of its length (the crush stroke is unsourced: an estimate carried "
-        "over from earlier versions).",
+        f"{NOSE_STROKE_FRACTION * PERCENT:.0f} % of its length (conservative: below the 0.60–0.66 densification "
+        f"strain measured for 45–60 kg/m³ EPP, {EPP_STROKE_SOURCE}).",
         f"Foam wall around the spar channel: {FOAM_CHANNEL_WALL_M * MM_PER_M:g} mm (an estimate, and a sensitive one: "
         "a thicker wall leaves less foam depth for the spar, so a stiff enough tube may no longer fit).",
         "The foam gives no bending or torsion stiffness: the carbon spar carries all of it.",

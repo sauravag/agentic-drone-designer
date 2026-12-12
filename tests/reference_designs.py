@@ -32,6 +32,19 @@ CASES: dict[str, OperationalRequirements] = {
 # 3.93 kg on master 1b5fc51; 3.99 kg at the kit-fix Step 1 re-baseline). Kit-fix Task 12: the g1 reference (2 h)
 # carries the tractor kit geometry, and g1_kit now refuses at its wing bolt (K-45/K-47: the plate bolt sits at the
 # skin rim); its golden `kit` snapshot (tests/golden.py KIT_CASES) pins that refusal, the one test that still needs it.
+# The EPP hand-launch mission as it flew the NextVision Raptor (0.64 kg, 7 W, its datasheet values) before later-queue
+# Task 13 swapped the example to the NightHawk2-UZ (user decision 2026-12-10: the Raptor mission does not close on the
+# kit's real masses). A test input only: the EPP speed pins and the Raptor's datasheet-booking tests run on it.
+RAPTOR_EPP_HAND: OperationalRequirements = G1_EPP_HAND.model_copy(
+    update={"payload_model": "NextVision Raptor", "payload_mass_kg": 0.64, "payload_power_w": 7.0})
+
+# A live design whose kit refuses (Tasks 12-13 review, failure 2): since later-queue Task 7 (K-36, 5fea6f6) g1_kit
+# builds a full kit, so the "a kit refusal is no kit, not an exception" tests need another input. G1 at 1 h sizes to
+# 3.24 kg, and its smaller wing's best wing bolt (M3 at 35 % chord) gives e/d 2.38 < 2.5 (WR-01) at every pod. A test
+# input only.
+G1_KIT_REFUSED: OperationalRequirements = G1_ELECTRIC_FW.model_copy(
+    update={"mission_name": "G1 kit-refusal input (1 h)", "endurance_hours": 1.0})
+
 G1_KIT_ENDURANCE_H: float = 1.75
 KIT_VARIANTS: dict[str, OperationalRequirements] = {
     "g1_kit": G1_ELECTRIC_FW.model_copy(update={"mission_name": "G1 kit variant (1.75 h)",
@@ -74,4 +87,4 @@ FPV_REFERENCE_BASIS: dict[str, dict[str, str]] = {
 
 __all__ = ["CASES", "KIT_VARIANTS", "KIT_DESIGN_CASES", "KIT_DESIGN_DIR", "saved_kit_design", "REQ_FAILED",
            "FPV_CASES", "FPV_REFERENCE_BASIS", "FPV7_SCOUT", "G1_ELECTRIC_FW", "G2_ELECTRIC_VTOL", "G3_HYBRID_VTOL",
-           "G1_VTAIL_PUSHER_FW", "G2_VTAIL_PUSHER_VTOL", "G1_HAND_LAUNCH", "G1_EPP_HAND"]
+           "G1_VTAIL_PUSHER_FW", "G2_VTAIL_PUSHER_VTOL", "G1_HAND_LAUNCH", "G1_EPP_HAND", "G1_KIT_REFUSED"]

@@ -12,9 +12,9 @@ import pytest
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.components import Cell, CruiseMotor, Esc, Propeller, VtolMotor
 from src.schemas.propulsion import OperatingPoint, PropulsionMatch
-from src.tools.database.matcher import generator_fits
+from src.tools.database.matcher import generator_fits, pick_genset, select_bom
 from src.tools.database.packs import bus_window_v, charged_voltage_v
-from src.tools.database.seed_data import catalog_rows
+from src.tools.database.seed_data import catalog_rows, seed_database
 from src.tools.propulsion import match_search, matching
 from src.tools.propulsion.matching import (
     ESC_CURRENT_MARGIN, MAX_MATCH_THROTTLE, PROP_TIP_MACH_MAX, FlightPoint, MatchContext, PropulsionMatchError,
@@ -23,7 +23,10 @@ from src.tools.propulsion.matching import (
 from src.tools.propulsion.match_search import ESC_BURST_DURATION_S
 from src.tools.propulsion.prop_tables import propeller_table
 from src.tools.sizing.errors import SizingDivergenceError
+from src.tools.sizing.genset_mass import is_estimate_genset
+from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.sizing.mission_profile import GENERATOR_MARGIN
+from tests.reference_designs import G1_ELECTRIC_FW
 
 RHO, MU, SOUND = 1.225, 1.81e-5, 340.3
 G1_MAX_CRUISE_D_M: Final[float] = 0.26  # 8 and 10 inch props only: keeps the table builds few
@@ -467,3 +470,104 @@ def test_a_pack_over_the_part_limit_on_every_bus_names_the_limit() -> None:
     endless = tuple(replace(p, duration_s=p.duration_s * 2_000.0) for p in G1_POINTS)
     with pytest.raises(PropulsionMatchError, match="battery pack over the 200 kg part limit"):
         match_propulsion(_context(points=endless))
+
+
+def test_g1_class_hybrid_fallback_matches_a_powertrain() -> None:
+    """later-queue Task 10: the Task 9 reproduction (g1 at 4 h on auto propulsion) closes as series hybrid.
+    Task 13c moved it: the estimate genset rows of 3 kW or less are retired, so the genset is booked at the smallest
+    real one (LaunchPoint HPS015, 3.26 kg, was the estimated 0.35 kW row at 1.6 kg). MTOW 5.207 -> 7.939 kg, and the
+    cruise point outgrows the sourced QAA2814-600KV (433 W): the match moves to the Outrunner 3520 row.
+    Ruling L-17 moved it again: matched passes book the genset the BOM picks for the matched 6S bus, and the only
+    one whose output sits in a 6S window is the ESTIMATED 4 kW row (7.0 kg). MTOW 7.939 -> 13.971 kg.
+    Ruling L-19 moved it back: the bus choice now weighs the genset each bus carries, so the match leaves 6S for a 7S
+    bus that carries the sourced LaunchPoint HPS015 28V (3.26 kg)."""
+    sizing = size_aircraft(G1_ELECTRIC_FW.model_copy(update={"endurance_hours": 4.0, "propulsion_type": "auto"}))
+    assert sizing.propulsion_type == "series_hybrid"
+    assert sizing.propulsion_match.series == 7
+    assert sizing.empty_mass_breakdown["generator"] == 3.26
+
+
+# ------------------------------------------------- ruling L-19: the hybrid bus choice weighs the genset it carries
+
+def test_hybrid_bus_choice_weighs_the_in_window_genset(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With every ESTIMATE genset made 50 kg, a bus that only an estimate serves can no longer win on propulsion and
+    storage alone: the match moves to a bus whose in-window genset is a light sourced one."""
+    _patched_rows(monkeypatch, "ice_generators",
+                  lambda rows: [g if not is_estimate_genset(g.name) else g.model_copy(update={"mass_kg": 50.0})
+                                for g in rows])
+    context = _context(is_hybrid=True, chemistry="lipo")
+    match = match_propulsion(context)
+    best, classes = _best_hybrid_set(context)
+    assert best.bus.series == match.series
+    genset = matching._bus_genset(context, best, best.bus, classes[best.bus.key[:3]],
+                                  tuple(matching.catalog_rows("ice_generators")))
+    assert genset is not None and not is_estimate_genset(genset.name)  # at the set's own generator power (M8)
+    assert genset.mass_kg < 50.0
+
+
+def _best_hybrid_set(context: MatchContext) -> tuple[match_search.Option, dict]:  # type: ignore[type-arg]
+    classes = matching._voltage_classes(context)
+    buses = matching._buses(context, classes)
+    ranked = matching._ranked_sets(context, buses, matching._role(context, False, buses), None, classes)
+    return ranked[0][0], classes
+
+
+def test_every_feasible_hybrid_set_has_an_in_window_genset_at_its_own_power() -> None:
+    """The sustained-cap rule (`_sustained_cap_w`) admits a bus only if its largest in-window genset carries every
+    sustained forward point after both margins, so the set's cruise-speed genset always fits: the "no genset in any
+    window" refusal is a guard that real rows cannot reach (review M7)."""
+    context = _context(is_hybrid=True, chemistry="lipo")
+    classes = matching._voltage_classes(context)
+    buses = matching._buses(context, classes)
+    cruise = matching._role(context, False, buses)
+    rows = tuple(matching.catalog_rows("ice_generators"))
+    assert cruise.best
+    for option in cruise.best.values():
+        assert matching._bus_genset(context, option, option.bus, classes[option.bus.key[:3]], rows) is not None
+
+
+def test_matching_and_sizing_ask_the_same_generator_power_of_a_set() -> None:
+    """One rule (`mission_profile.generator_power_w`) for the genset a set needs: the bus ranking's per-set power
+    equals what sizing asks of the matched set (`avionics_set.generator_share_w`), review M4."""
+    from src.tools.electrical.avionics_set import generator_share_w
+
+    context = _context(is_hybrid=True, chemistry="lipo")
+    best, _ = _best_hybrid_set(context)
+    match = match_propulsion(context)
+    assert (best.bus.series, best.names[0]) == (match.series, match.cruise_motor)
+    assert matching._set_generator_w(context, best) == pytest.approx(generator_share_w(match, context.hotel_w))
+
+
+# Above the LaunchPoint HPS015's 1250 W after SAFETY_MARGIN, far above the G1 set's own cruise-speed need (~140 W).
+SIZED_GENERATOR_W: Final[float] = 1200.0
+
+
+def test_the_hybrid_bus_ranking_prices_the_genset_at_the_power_sizing_books() -> None:
+    """Final-review note (Task 13c re-review): when the pass gives the generator power sizing books
+    (`context.generator_w`, the power the BOM and sizing's `matched_genset` pick with), the bus ranking weighs the genset
+    picked at that power, not at the set's own cruise-speed estimate, so the bus it chooses carries the BOM's genset."""
+    context = _context(is_hybrid=True, chemistry="lipo", generator_w=SIZED_GENERATOR_W)
+    best, classes = _best_hybrid_set(context)
+    cells = classes[best.bus.key[:3]]
+    rows = tuple(matching.catalog_rows("ice_generators"))
+    bom_genset = pick_genset(rows, SIZED_GENERATOR_W, bus_window_v(cells[0], best.bus.series))
+    assert bom_genset is not None
+    assert matching._bus_genset(context, best, best.bus, cells, rows) == bom_genset
+
+
+def test_g1_at_4_h_leaves_the_6s_estimate_genset_for_a_real_one(tmp_path: Path) -> None:
+    """L-19's expected effect: g1 at 4 h (auto) no longer rides a 6S bus whose only genset is the 7.0 kg estimate;
+    it carries a sourced genset, sized exactly as the BOM picks it (L-17)."""
+    req = G1_ELECTRIC_FW.model_copy(update={"endurance_hours": 4.0, "propulsion_type": "auto"})
+    sizing = size_aircraft(req)
+    bom = select_bom(seed_database(tmp_path / "c.db"), component_needs(sizing, req))
+    assert not is_estimate_genset(bom.ice_generator.name)
+    assert sizing.empty_mass_breakdown["generator"] == bom.ice_generator.mass_kg
+
+
+def test_a_hybrid_with_no_genset_in_any_feasible_window_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    """L-19: when every feasible bus's window holds no genset big enough for its set, the match says so."""
+    # Real rows cannot reach this refusal (see the test above), so the guard is driven through `_bus_genset` alone.
+    monkeypatch.setattr(matching, "_bus_genset", lambda *args: None)
+    with pytest.raises(PropulsionMatchError, match="no catalogue genset fits the bus window"):
+        match_propulsion(_context(is_hybrid=True, chemistry="lipo"))

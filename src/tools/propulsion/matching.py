@@ -26,7 +26,7 @@ from src.schemas.assumptions import Chemistry
 from src.schemas.components import Cell, Esc, IceGenerator, Propeller
 from src.schemas.propulsion import PropulsionMatch
 from src.tools.database.catalog_variants import VOLTAGE_EPS_V
-from src.tools.database.matcher import SAFETY_MARGIN, generator_fits
+from src.tools.database.matcher import SAFETY_MARGIN, generator_fits, genset_preference, pick_genset
 from src.tools.database.packs import LOADED_MIN_V_CELL, PackLimitError, bus_window_v, cell_current_a
 from src.tools.database.seed_data import catalog_rows
 from src.tools.propulsion.match_result import assemble_match, peak_power_w
@@ -35,11 +35,11 @@ from src.tools.propulsion.match_search import (
     drive_for, hardest_ideal_w, option_at, propeller_shafts,
 )
 from src.tools.propulsion.match_types import (  # noqa: F401  (re-exported: the matching API lives here)
-    ESC_CURRENT_MARGIN, MAX_MATCH_THROTTLE, MAX_SAGGED_THROTTLE, PROP_TIP_MACH_MAX, FlightPoint, MatchContext,
-    PropulsionMatchError,
+    CRUISE_SPEED_POINT, ESC_CURRENT_MARGIN, MAX_MATCH_THROTTLE, MAX_SAGGED_THROTTLE, PROP_TIP_MACH_MAX, FlightPoint,
+    MatchContext, PropulsionMatchError,
 )
 from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION
-from src.tools.sizing.mission_profile import GENERATOR_MARGIN, HYBRID_BUFFER_SOC_FLOOR
+from src.tools.sizing.mission_profile import GENERATOR_MARGIN, HYBRID_BUFFER_SOC_FLOOR, generator_power_w
 from src.units import KWH_TO_J, WH_TO_J
 
 DIAMETER_TOL_M: Final[float] = 1e-9
@@ -290,18 +290,52 @@ def _set_objective_kg(context: MatchContext, c: Option, lo: Optional[Option], bu
     return sum(o.hardware_kg for o in options) + storage_kg
 
 
+def _set_generator_w(context: MatchContext, c: Option) -> float:
+    """The generator power the BOM picks this set's genset at. A pass that gives it (`context.generator_w`, the power
+    sizing books, which `component_needs` hands the BOM and sizing's `matched_genset` uses) is taken as is, so the bus
+    ranking weighs the BOM's own genset (final-review note: the set's estimate differs, g3 by 1.7 %). Without it, the
+    generator sizing would ask of this set (`mission_profile.generator_power_w` on its cruise-speed power)."""
+    if context.generator_w is not None:
+        return context.generator_w
+    cruise_w: float = max((c.electrical_w(i) for i, shaft in enumerate(c.drive.shafts)
+                           if shaft.point.name == CRUISE_SPEED_POINT), default=0.0)
+    return generator_power_w(cruise_w, context.hotel_w)
+
+
+def _bus_genset(context: MatchContext, c: Option, bus: Bus, cells: tuple[Cell, ...],
+                generators: tuple[IceGenerator, ...]) -> Optional[IceGenerator]:
+    """Ruling L-19: the genset the BOM would put on this bus for this set (`matcher.pick_genset`), or None when no
+    in-window genset carries it (the bus cannot be built)."""
+    return pick_genset(generators, _set_generator_w(context, c), bus_window_v(cells[0], bus.series))
+
+
 def _ranked_sets(context: MatchContext, buses: tuple[Bus, ...], cruise: _RoleResult, lift: Optional[_RoleResult],
                  classes: dict[VoltageClass, tuple[Cell, ...]]) -> list[tuple[Option, Optional[Option]]]:
-    """Every bus's (cruise, lift) set, best (least objective, then hardware, S, names) first."""
+    """Every bus's (cruise, lift) set, best first: least objective (a hybrid's includes the genset that bus carries,
+    ruling L-19), then a sourced genset before an estimate one, then hardware, S, names. A hybrid bus whose window
+    holds no genset for its set is left out."""
+    generators: tuple[IceGenerator, ...] = tuple(catalog_rows("ice_generators")) if context.is_hybrid else ()
     choices: list[tuple[tuple[object, ...], Option, Optional[Option]]] = []
+    unbuildable: list[str] = []  # hybrid buses whose window holds no genset for their set
     for bus in buses:
         c: Optional[Option] = cruise.best.get(bus.key)
         lo: Optional[Option] = lift.best.get(bus.key) if lift is not None else None
         if c is None or (lift is not None and lo is None):
             continue
-        total: float = _set_objective_kg(context, c, lo, bus, classes[bus.key[:3]])
+        cells: tuple[Cell, ...] = classes[bus.key[:3]]
+        total: float = _set_objective_kg(context, c, lo, bus, cells)
+        is_estimate: bool = False
+        if context.is_hybrid:
+            genset: Optional[IceGenerator] = _bus_genset(context, c, bus, cells, generators)
+            if genset is None:
+                unbuildable.append(f"{bus.series}S {bus.chemistry} ({_set_generator_w(context, c):.0f} W)")
+                continue
+            total, is_estimate = total + genset.mass_kg, genset_preference(genset)[1]
         hardware: float = c.hardware_kg + (lo.hardware_kg if lo else 0.0)
-        choices.append(((total, hardware, bus.series, c.names, lo.names if lo else ()), c, lo))
+        choices.append(((total, is_estimate, hardware, bus.series, c.names, lo.names if lo else ()), c, lo))
+    if not choices and unbuildable:
+        raise PropulsionMatchError("series hybrid: no catalogue genset fits the bus window of any feasible set: "
+                                   + ", ".join(unbuildable))
     return [(c, lo) for _, c, lo in sorted(choices, key=lambda item: item[0])]
 
 

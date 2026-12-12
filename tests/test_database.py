@@ -7,6 +7,8 @@ import pytest
 
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.components import ComponentNeeds
+from src.schemas.price_list import DEFAULT_PRICE_DIR
+from src.tools.cost.price_list import load_price_list
 from src.tools.database.matcher import (
     SAFETY_MARGIN,
     ComponentNotFoundError,
@@ -18,7 +20,8 @@ from src.tools.database.matcher import (
     select_bom,
 )
 from src.tools.database.packs import bus_window_v
-from src.tools.database.seed_data import CATALOG_TABLES, CATALOG_VERSION, catalog_rows, seed_database
+from src.tools.database.seed_data import (CATALOG_TABLES, CATALOG_VERSION, SOURCED_ICE_GENERATORS, catalog_rows,
+                                          seed_database)
 from src.units import WH_TO_J
 
 MIN_ROWS_PER_TABLE: int = 15
@@ -281,9 +284,10 @@ GENSET_POWERS_W: tuple[float, ...] = (300.0, 800.0, 1_800.0, 5_000.0, 12_000.0, 
 
 
 def test_generator_voltage_variants_follow_their_base_rows(db_path: Path) -> None:
+    sourced = {row[0] for row in SOURCED_ICE_GENERATORS}  # real parts: one stated voltage each, no variants
     gens = load_catalog(db_path, "ice_generators")
     bases = [g for g in gens if g.output_voltage_v is None]
-    variants = [g for g in gens if g.output_voltage_v is not None]
+    variants = [g for g in gens if g.output_voltage_v is not None and g.name not in sourced]
     assert gens[:len(bases)] == bases  # every legacy (unregulated) row first, in its original order
     labels = {g.name.rsplit(" ", 1)[-1] for g in variants}
     assert {"6S", "8S", "10S", "12S", "14S", "24S", "48S", "96S"} == labels
@@ -295,12 +299,14 @@ def test_generator_voltage_variants_follow_their_base_rows(db_path: Path) -> Non
 
 
 @pytest.mark.parametrize("required_w", GENSET_POWERS_W)
-def test_generator_pick_without_window_is_the_base_row(db_path: Path, required_w: float) -> None:
+def test_generator_pick_without_window_is_the_lightest_row(db_path: Path, required_w: float) -> None:
+    """Without a bus window the lightest genset with the power margin wins; at a mass tie the base row (listed
+    first) beats its own voltage variants. Since Task 13c that can be a sourced row with its stated voltage."""
     gen = match_ice_generator(db_path, required_w)
-    assert gen.output_voltage_v is None
-    bases = [g for g in load_catalog(db_path, "ice_generators") if g.output_voltage_v is None]
-    expected = min((g for g in bases if g.continuous_power_w >= required_w * SAFETY_MARGIN), key=lambda g: g.mass_kg)
+    gens = load_catalog(db_path, "ice_generators")
+    expected = min((g for g in gens if g.continuous_power_w >= required_w * SAFETY_MARGIN), key=lambda g: g.mass_kg)
     assert gen == expected
+    assert gen.output_voltage_v is None or gen.name in {row[0] for row in SOURCED_ICE_GENERATORS}
 
 
 def test_generator_inside_bus_window_is_matched(db_path: Path) -> None:
@@ -319,3 +325,37 @@ def test_generator_outside_bus_window_not_matched(db_path: Path) -> None:
 def test_generator_window_must_be_valid(db_path: Path, window: tuple[float, float]) -> None:
     with pytest.raises(ValueError):
         match_ice_generator(db_path, 1_000.0, bus_window_v=window)
+
+
+# later-queue Task 10 (ruling L-9): the sourced 6S QX-MOTOR QAA2814 rows, values from the vendor page read 2026-12-10
+# (docs/research/2026-12-10-hybrid-small-parts.md): 92 g, 3-6S (25.2 V charged), 35 x 36 mm, continuous power and max
+# current = the vendor's highest 6S test point (266 W / 12 A on the 430KV, 433 W / 19.5 A on the 600KV).
+SOURCED_SMALL_HYBRID_MOTORS: dict[str, tuple[float, float, float, float]] = {
+    "QX-MOTOR QAA2814-430KV": (430.0, 266.0, 12.0, 25.2),
+    "QX-MOTOR QAA2814-600KV": (600.0, 433.0, 19.5, 25.2),
+}
+
+
+def test_sourced_small_hybrid_rows_are_in_the_catalogue(tmp_path: Path) -> None:
+    db = seed_database(tmp_path / "c.db")
+    motors = {m.name: m for m in load_catalog(db, "cruise_motors")}
+    for name, (kv, cont_w, imax, volts) in SOURCED_SMALL_HYBRID_MOTORS.items():
+        motor = motors[name]
+        assert (motor.kv, motor.continuous_power_w, motor.max_current_a) == (kv, cont_w, imax)
+        assert motor.voltage_v == pytest.approx(volts)
+        assert (motor.mass_kg, motor.diameter_m, motor.length_m) == (0.092, 0.035, 0.036)
+        assert motor.max_power_w == cont_w  # no separate max figure at 6S: the test point bounds both
+    assert not any("QAA2814-700KV" in name for name in motors)  # no 6S data (L-9)
+    assert sum("QAA2814" in name for name in motors) == len(SOURCED_SMALL_HYBRID_MOTORS)  # no winding variants
+
+
+QAA2814_PRICE_USD: float = 29.90  # vendor list price, same page and read date as the rows (research doc)
+QAA2814_PRICE_URL: str = ("https://www.qx-motor.com/products/qx-motor-qaa2814-2814-3536-600kv-700kv-900kv-1000kv-1100kv-"
+                          "1250kv-brushless-motor-cw-ccw-for-rc-3d-fixed-wing-aircraft-airplane")
+
+
+@pytest.mark.parametrize("name", list(SOURCED_SMALL_HYBRID_MOTORS))
+def test_sourced_small_hybrid_motor_has_its_vendor_price_row(name: str) -> None:
+    rows = load_price_list(DEFAULT_PRICE_DIR).exact(name)
+    assert [(r.unit_price_usd, r.source_url, str(r.retrieved)) for r in rows] == [
+        (pytest.approx(QAA2814_PRICE_USD), QAA2814_PRICE_URL, "2026-12-10")]

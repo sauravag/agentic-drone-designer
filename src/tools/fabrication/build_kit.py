@@ -46,7 +46,6 @@ from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import (
     FUSELAGE_PROFILE,
     TAIL_AIRFOIL_NAME,
-    WING_Z_FRACTION,
     AircraftLayout,
     PlacedTailSurface,
     SurfacePlanform,
@@ -70,7 +69,6 @@ from src.tools.fabrication.fuselage_parts import (
     former_stations,
     fuselage_parts,
     socket_axis_m,
-    wing_box_plate_gap_m,
 )
 from src.tools.fabrication.kit import (
     BOOM_MOTOR_WIRING_NOTE,
@@ -81,7 +79,6 @@ from src.tools.fabrication.kit import (
     KitUnavailable,
     LinearKind,
     LinearStock,
-    Overwrap,
     TubePart,
     TubeRole,
     Vec3,
@@ -93,24 +90,13 @@ from src.tools.fabrication.rib_outline import camber_point, keeps_web, notched_p
 from src.tools.fabrication.tubes import (
     FIT_EPS_M,
     BoomTipMass,
-    PinOverload,
-    PlateLoads,
     SparPlan,
     SparSegment,
-    SparTorsion,
-    aero_torque_nm,
     boom_tube,
     depth_limit_m,
-    hover_pitch_torque_nm,
-    joint_y_m,
-    flight_dynamic_pressure_pa,
-    plan_spar,
-    size_overwrap,
     plate_loads,
-    root_torque_nm,
     tail_boom_check,
 )
-from src.tools.fabrication.pin_station import longest_pin_arm_m, overload_refusal, place_pin
 from src.tools.fabrication.wing_parts import (
     has_root_block,
     panel_planform,
@@ -134,11 +120,12 @@ from src.tools.fabrication.wing_retention import (
     bolt_length_m,
 )
 from src.tools.fabrication.wing_stiffness import (
-    WingStiffness,
     dbox_material_m2,
     dbox_web_x_m,
-    stiffen_spar,
-    wing_stiffness,
+)
+from src.tools.fabrication.spar_choice import (
+    wing_box_overwrap,
+    wing_spar_choice,
 )
 from src.tools.sizing.layouts import layout_spec
 
@@ -469,76 +456,19 @@ def kit_surfaces(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilS
 
 
 # -------------------------------------------------------------------------------------------- API ---
-def kit_spar_torsion(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> SparTorsion:
-    """R25 torque sources: the flight torque at the flight dynamic pressure (R30) with the default airfoil Cm0,
-    and hover pitch control, one lift rotor at full thrust times the longer fore/aft arm from the spar at the boom
-    station (none without lift booms)."""
-    wing, q = layout.wing, flight_dynamic_pressure_pa(sizing, settings)
-
-    def flight(y: float) -> float:
-        return aero_torque_nm(sizing.mtow_kg, wing.semi_span_m, wing.chord_at, q, y, settings)
-
-    boom_y = max((abs(b.y_m) for b in layout.vtol_booms), default=None)
-    if boom_y is None:
-        return SparTorsion(flight, hover_torque_nm=0.0, hover_thrust_n=0.0)
-    spar_x = socket_axis_m(layout, boom_y)[0]
-    arm = max(abs(x - spar_x) for x, _, _ in layout.rotor_positions)
-    thrust = sizing.vtol_thrust_per_motor_n
-    return SparTorsion(flight, hover_torque_nm=hover_pitch_torque_nm(thrust, arm), hover_thrust_n=thrust)
-
-
-def kit_spar_plan(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
-          settings: FabricationSettings, *, strict_pin: bool = True) -> SparPlan:
-    """Spar plan with the joint where the spar meets the skin at wing height (as the spar tests build it), sized
-    against bending and torsion, with its anti-rotation pin sized for the root torque at the pin's chordwise arm
-    to the wing bolt (R31, K-41), at the first chord station the root doubler takes (K-40, `place_pin`). With
-    `strict_pin` False (the pod search's wing-box floor) a pin no station takes sits at its best station instead of
-    refusing: the kit build still refuses it, but every pod no longer looks infeasible for it."""
-    radius = fuselage_radius_at(layout, socket_axis_m(layout, 0.0)[0])
-    joint = joint_y_m(radius, WING_Z_FRACTION * layout.fuselage_diameter_m)
-    boom_y = max((abs(b.y_m) for b in layout.vtol_booms), default=None)
-    depth = spar_depth_at(layout.wing, airfoil, settings, root_doubler_m=joint)
-    torsion = kit_spar_torsion(sizing, layout, settings)
-    arm = longest_pin_arm_m(layout, joint)  # the lightest pin load: plan_spar refuses only what no station bears
-    try:
-        plan = plan_spar(sizing.mtow_kg, layout.wing.semi_span_m, joint, depth, boom_y, settings, torsion=torsion,
-                         pin_arm_m=arm)
-    except PinOverload as exc:  # even the longest arm's load: no station bears it (K-41)
-        if strict_pin:
-            raise overload_refusal(exc) from exc
-        # the pod search's lenient ask: plan the spar with the pin unloaded; `place_pin` stands in its geometry
-        plan = plan_spar(sizing.mtow_kg, layout.wing.semi_span_m, joint, depth, boom_y, settings, torsion=torsion,
-                         pin_arm_m=math.inf)
-    torque = root_torque_nm(sizing.mtow_kg, layout.wing.semi_span_m, joint, boom_y, torsion, settings)  # m1
-    return place_pin(plan, torque, layout, airfoil, settings, strict_pin)
-
-
 def stiffened_spar_plan(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
                         settings: FabricationSettings, *, strict_pin: bool = True) -> SparPlan:
-    """`kit_spar_plan` plus the wing stiffness checks (R43-R45): the spar as `build_kit` plans it. Refused when the
-    design has no cruise speed. `kit_spar_plan` stays strength-only: the pod search relies on it. `strict_pin` as
-    `kit_spar_plan` (False: a pin no station takes sits at its best station; the kit build itself stays strict)."""
-    if sizing.v_cruise_ms is None:
-        raise KitUnavailable("the design has no cruise speed (it predates the wing stiffness checks); "
-                             "re-run it to build a kit")
-    v_cruise_ms = sizing.v_cruise_ms
-    if epp_kit.is_epp(sizing):  # foam wing: the shared spar sizing booked, never the D-box (spec 6.5)
-        return epp_kit.epp_spar_plan(sizing, layout, settings)
-
-    def check(spar: SparPlan, dbox_thickness_m: Optional[float]) -> WingStiffness:
-        return wing_stiffness(spar, airfoil, dbox_thickness_m, sizing.mtow_kg, layout.wing.semi_span_m,
-                              layout.wing.chord_at, sizing.aspect_ratio, v_cruise_ms, settings)
-
-    spar = stiffen_spar(kit_spar_plan(sizing, layout, airfoil, settings, strict_pin=strict_pin), check, settings)
-    keep_out = lift_boom_keep_out(layout, settings, sizing.vtol_thrust_per_motor_n if layout.vtol_booms else None)
+    """The spar as `build_kit` plans it: `wing_spar_choice` (the lightest root that passes the whole chain, with
+    the wing stiffness checks R43-R45), with the rib stations moved clear of the lift-boom clamps. Refused when the
+    design has no cruise speed. `kit_spar_plan` stays strength-only. `strict_pin` as `kit_spar_plan` (False: a pin
+    no station takes sits at its best station; the kit build itself stays strict)."""
+    spar = wing_spar_choice(sizing, layout, airfoil, settings, strict_pin=strict_pin)
+    if epp_kit.is_epp(sizing):
+        return spar
+    keep_out = lift_boom_keep_out(layout, settings, sizing.vtol_thrust_per_motor_n if layout.vtol_booms else None,
+                                  spar)
     nominal = panel_rib_stations(spar.joint_y_m, layout.wing.semi_span_m)
     return dataclasses.replace(spar, rib_stations_m=clear_rib_stations(nominal, keep_out, layout.wing.semi_span_m))
-
-
-def _overwrap(layout: AircraftLayout, spar: SparPlan, loads: PlateLoads, settings: FabricationSettings) -> Overwrap:
-    """R24 between the wing-box plates (or socket bosses) as `fuselage_parts` builds them for the same loads."""
-    return size_overwrap(spar.centre_moment_nm, spar.socket, wing_box_plate_gap_m(layout, spar, settings, loads),
-                         settings)
 
 
 def _wing_bolt(layout: AircraftLayout, spar: SparPlan, fuselage: Sequence[KitPart],
@@ -655,7 +585,7 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     ribs = surfaces.parts
     loads = plate_loads(sizing, settings)
     fuselage = fuselage_parts(layout, spar, components, settings, loads=loads)
-    overwrap = _overwrap(layout, spar, loads, settings)
+    overwrap = wing_box_overwrap(layout, spar, loads, settings)
     trays = component_plates(components, layout, settings, spar=spar)
     booms, boom_tubes = boom_parts(layout, spar, settings, components=components,
                                    lift_thrust_n=sizing.vtol_thrust_per_motor_n)

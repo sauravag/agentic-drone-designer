@@ -132,11 +132,12 @@ def test_rerun_removes_stale_foam_files(pusher: EppCase, tmp_path: Path) -> None
 
 def test_epp_estimates_match_the_model_constants() -> None:
     text = " ".join(epp_estimates(45.0, 60.0, SETTINGS))
-    # K-26 sourced belly sink: 2.13 m/s (was 1.5 m/s); K-28: the crush strokes are named as unsourced
+    # K-26 sourced belly sink: 2.13 m/s (was 1.5 m/s); the crush strokes are cited as conservative (Xing et al. 2023)
     for expected in ("45 kg/m³", "60 kg/m³", "0.21 MPa", "0.3 MPa", "1.15", "2.13 m/s", "23.473(d)", "5° nose-up",
-                     "50 %", "crush stroke is unsourced", "true airspeed", f"{FOAM_CHANNEL_WALL_M * MM_PER_M:g} mm",
+                     "50 %", "Xing et al.", "conservative", "true airspeed", f"{FOAM_CHANNEL_WALL_M * MM_PER_M:g} mm",
                      "sensitive"):
         assert expected in text, expected
+    assert "unsourced" not in text
     assert "reference example" not in text  # a property of one design belongs in its results, not every report
 
 

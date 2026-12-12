@@ -198,10 +198,21 @@ def test_size_from_cad_sizes_on_the_cad_ledger_with_routed_wiring(vtail_closed: 
     assert "CAD re-run" in rerun.notes[-1] and rerun.pod_cap_m == vtail_closed.pod_cap_m
 
 
-def test_size_from_cad_keeps_a_cycle_resolved_label(closed_g1: ClosedDesign, db: Path) -> None:
+def _cycle_resolved(closed: ClosedDesign) -> ClosedDesign:
+    """`closed` labelled cycle-resolved. Task 7 (K-36, rulings L-2/L-8): the live g1 settles on its kit, so no live
+    reference resolves a cycle any more; the K-60 / M2 cycle behaviours stay under test on g1's closure so
+    labelled."""
+    return replace(closed, sizing=closed.sizing.model_copy(
+        update={"structure_source": closure.CYCLE_RESOLVED_KIT_SOURCE}))
+
+
+def test_size_from_cad_keeps_a_cycle_resolved_label(closed_g1: ClosedDesign, db: Path,
+                                                    monkeypatch: pytest.MonkeyPatch) -> None:
     """M2: a cycle-resolved kit keeps its label (its sizing is still not the kit's own fixed point)."""
+    real_closed = closure._closed
+    monkeypatch.setattr(closure, "_closed", lambda *args: _cycle_resolved(real_closed(*args)))
     built = closed_g1.built
-    assert built is not None and closed_g1.sizing.structure_source == closure.CYCLE_RESOLVED_KIT_SOURCE
+    assert built is not None
     rerun = size_from_cad(G1_ELECTRIC_FW, None, A, S, db, dict(built.items), (built.pod_diameter_m, built.pod_length_m))
     assert rerun.sizing.structure_source == closure.CYCLE_RESOLVED_KIT_SOURCE
 
@@ -302,13 +313,14 @@ def test_no_rerun_when_the_cad_agrees_or_built_no_kit(vtail_closed: ClosedDesign
 def test_cycle_resolved_designs_skip_the_rerun(closed_g1: ClosedDesign, monkeypatch: pytest.MonkeyPatch,
                                                tmp_path: Path) -> None:
     """K-60 (a): a cycle-resolved kit has no kit fixed point; a re-run re-enters its cycle."""
-    seen = _scripted_cad(monkeypatch, [_cad(_moved_ledger(closed_g1), _host_pod(closed_g1))])
+    cycle_g1 = _cycle_resolved(closed_g1)
+    seen = _scripted_cad(monkeypatch, [_cad(_moved_ledger(cycle_g1), _host_pod(cycle_g1))])
 
     def resize(*_: object) -> ClosedDesign:
         raise AssertionError("no re-run expected")
 
-    closed, _, cad = pipeline.closed_aero_cad(G1_ELECTRIC_FW, closed_g1, tmp_path, lambda _: None, S, resize)
-    assert closed is closed_g1 and len(seen) == 1
+    closed, _, cad = pipeline.closed_aero_cad(G1_ELECTRIC_FW, cycle_g1, tmp_path, lambda _: None, S, resize)
+    assert closed is cycle_g1 and len(seen) == 1
     assert cad is not None and cad.cad_reruns == 0 and cad.cad_rerun_flag == CYCLE_SKIP_FLAG
 
 

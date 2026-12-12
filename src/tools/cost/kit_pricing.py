@@ -254,7 +254,7 @@ def kit_lines(q: KitQuantities, prices: PriceList) -> tuple[CostLine, ...]:
 def no_kit_line(reason: str) -> CostLine:
     """The airframe line of a design with no kit (or no readable quantities): why it is not priced, no figures."""
     return CostLine(label=AIRFRAME_LABEL, item=NO_KIT_ITEM.format(reason=reason), group="airframe", quantity=1,
-                    unit="kit", cost_flags=(NO_KIT_FLAG,))
+                    unit="kit", cost_flags=(NO_KIT_FLAG,), price_caution=False)
 
 
 def read_kit_quantities(kit_dir: Path) -> Optional[KitQuantities]:

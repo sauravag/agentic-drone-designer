@@ -10,7 +10,7 @@ import math
 import sqlite3
 from contextlib import closing
 from pathlib import Path
-from typing import Callable, Final, Optional, Sequence, TypeVar
+from typing import Final, Optional, Sequence, TypeVar
 
 from pydantic import BaseModel
 
@@ -41,11 +41,13 @@ from src.schemas.requirements import ARK_JETSON_PAB, CUBE_ORANGE_PLUS
 from src.tools.cost.price_list import bundle_reference_text, catalogue_price_list
 from src.tools.database.catalog_prices import priced_rows
 from src.tools.database.errors import ComponentNotFoundError  # re-exported: callers import it from here
+from src.tools.database.errors import GensetBookingMismatchError
 from src.tools.database.packs import PackLimitError, build_pack, bus_window_v
-from src.tools.database.seed_data import CATALOG_TABLES
+from src.tools.database.seed_data import CATALOG_TABLES, SOURCED_GENSET_NAMES
 
 SAFETY_MARGIN: float = 1.15
 MTOW_TOLERANCE: float = 0.03
+GENSET_BOOKING_TOL_KG: Final[float] = 1e-9  # sizing books the catalogue row's own mass
 
 # Avionics names (masses and watts are DesignAssumptions; the price text comes from data/prices, see `_stack_price`).
 # Sources: arkelectron.com, docs.px4.io, GetFPV/RobotShop/Lumenier, NVIDIA developer forum.
@@ -115,13 +117,6 @@ def part_by_name(db_path: Path, table: str, name: str, model: type[T]) -> T:
     raise ComponentNotFoundError(f"No part in {table} named {name!r}")
 
 
-def _lightest(db_path: Path, table: str, predicate: Callable[[T], bool], requirement: str) -> T:
-    candidates: list[T] = [item for item in load_catalog(db_path, table) if predicate(item)]
-    if not candidates:
-        raise ComponentNotFoundError(f"No part in {table} satisfies {requirement}")
-    return min(candidates, key=lambda item: item.mass_kg)
-
-
 def generator_fits(generator: IceGenerator, required_power_w: float,
                    bus_window_v: Optional[tuple[float, float]] = None) -> bool:
     """The BOM's genset rule: continuous power >= SAFETY_MARGIN x the required power and, with a bus window, a
@@ -132,6 +127,20 @@ def generator_fits(generator: IceGenerator, required_power_w: float,
         return True
     low, high = bus_window_v
     return generator.output_voltage_v is not None and low <= generator.output_voltage_v <= high
+
+
+def genset_preference(generator: IceGenerator) -> tuple[float, bool]:
+    """How every genset picker ranks the rows that fit (ruling L-19): lightest first, and at equal mass a sourced row
+    before an estimate row. `min` keeps the first listed at a full tie, so a base row still beats its own variants."""
+    return generator.mass_kg, generator.name not in SOURCED_GENSET_NAMES
+
+
+def pick_genset(rows: Sequence[IceGenerator], required_power_w: float,
+                bus_window_v: Optional[tuple[float, float]]) -> Optional[IceGenerator]:
+    """THE genset pick (rulings L-17, L-19): of `rows`, the ones `generator_fits` admits, first by `genset_preference`;
+    None when none fits. The BOM, sizing's matched pass and the hybrid bus ranking all call this one function."""
+    fits: list[IceGenerator] = [g for g in rows if generator_fits(g, required_power_w, bus_window_v)]
+    return min(fits, key=genset_preference) if fits else None
 
 
 def match_ice_generator(
@@ -148,8 +157,11 @@ def match_ice_generator(
         if not math.isfinite(high) or high < low:
             raise ValueError(f"bus window must be (low, high) with low <= high, got {bus_window_v!r}")
         requirement += f" and output voltage within {low:.1f}-{high:.1f} V"
-    return _lightest(db_path, "ice_generators", lambda g: generator_fits(g, required_power_w, bus_window_v),
-                     requirement)
+    genset: Optional[IceGenerator] = pick_genset(load_catalog(db_path, "ice_generators"), required_power_w,
+                                                 bus_window_v)
+    if genset is None:
+        raise ComponentNotFoundError(f"No part in ice_generators satisfies {requirement}")
+    return genset
 
 
 def match_battery(db_path: Path, cell_name: str, series: int, required_energy_j: float,
@@ -282,7 +294,13 @@ def _battery_and_generator(db_path: Path, needs: ComponentNeeds,
                                      assumptions)
     if needs.generator_power_w is None:
         return battery, None
-    return battery, match_ice_generator(db_path, needs.generator_power_w, bus_window_v(cell, series))
+    genset: IceGenerator = match_ice_generator(db_path, needs.generator_power_w, bus_window_v(cell, series))
+    booked: Optional[float] = needs.generator_booked_kg
+    if booked is not None and not math.isclose(genset.mass_kg, booked, rel_tol=0.0, abs_tol=GENSET_BOOKING_TOL_KG):
+        raise GensetBookingMismatchError(
+            f"sizing booked {booked:.3f} kg for the genset, but the catalogue at {db_path} gives {genset.name} at "
+            f"{genset.mass_kg:.3f} kg: the run's catalogue is not the one sizing used (re-seed it)")
+    return battery, genset
 
 
 # ComponentNeeds name field -> (SelectedBOM field, catalogue table, part schema) of each named avionics part.

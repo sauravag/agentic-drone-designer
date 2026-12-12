@@ -297,16 +297,22 @@ def test_assumptions_panel_shows_defaults_and_applies_to_description_runs(tmp_pa
                                                                           monkeypatch: pytest.MonkeyPatch) -> None:
     import json
 
-    from tests.agent_fakes import SRS_PROMPT, ScriptedLLM
+    from tests.agent_fakes import SRS_CLOSING_DRAFT, SRS_CLOSING_PROMPT, ScriptedLLM
 
     from src.ui import agent_service
 
-    monkeypatch.setattr(agent_service, "make_llm", lambda: ScriptedLLM())
+    # The 6 h SRS mission has sized past the Group 2 line since Task 11 (26.54 kg after Task 13c), so a run of it fails
+    # and the closure explorer spends its 55 s budget, past AppTest's 60 s. This test is about the assumptions panel,
+    # so it runs the shared closing variant (agent_fakes.SRS_CLOSING_DRAFT, 3 h: 24.08 kg, and 24.26 kg once the
+    # critic raises the reserve to 15 %, 0.69 kg under the 24.95 kg line). The 4 h variant it used before sat only
+    # 39 g under the line at 15 % (24.911 kg). test_app_designs_from_a_description_when_claude_is_configured keeps the
+    # 6 h prompt (180 s timeout).
+    monkeypatch.setattr(agent_service, "make_llm", lambda: ScriptedLLM(draft=SRS_CLOSING_DRAFT))
     at = _llm_app(tmp_path, monkeypatch)
     _quick(at)
     assert at.number_input(key="assume_liion_specific_energy_wh_kg").value == 200
     at.number_input(key="assume_liion_max_c_rate").set_value(6.0)
-    at.text_area(key="prompt").set_value(SRS_PROMPT)
+    at.text_area(key="prompt").set_value(SRS_CLOSING_PROMPT)
     at.button(key="submit_prompt").click()
     at.run()
     assert not at.exception

@@ -18,7 +18,9 @@ from tests.matched_design import matched_g1
 from tests.reference_designs import G1_ELECTRIC_FW
 
 HAND_CAP_MS: float = effective_max_stall_speed_ms(G1_HAND_LAUNCH)
-G1_EPP_SIZED_KG: float = 3.563  # kit-fix re-baseline notes, Step 3: g1_epp_hand sized
+# kit-fix re-baseline notes, Step 3: g1_epp_hand sized on the Raptor (test inputs; the example flies the NightHawk2-UZ
+# since later-queue Task 13 and settles on its kit)
+G1_EPP_SIZED_KG: float = 3.563
 G1_EPP_BUILT_KG: float = 4.072  # ... and its kit as built (+14.3 %)
 JUST_OUTSIDE_TOLERANCE: float = 1.035  # 3.5 % heavier: outside the 3 % agreement tolerance
 

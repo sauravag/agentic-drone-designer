@@ -185,6 +185,25 @@ def test_line_flags_a_not_representative_price_note() -> None:
     assert any("not representative" in f for f in line.cost_flags)
 
 
+def test_line_from_a_cautioned_row_sets_price_caution() -> None:
+    row = price_row(AvionicsPriceRow, "CubePilot Here3", 1240.0, notes="IR-Lock premium; not representative")
+    line = rules.line("GPS", "CubePilot Here3", "avionics", 1, "each", rules.exact_price((row,)))
+    assert line.price_caution is True
+
+
+def test_line_from_clean_rows_has_no_price_caution() -> None:
+    row = price_row(AvionicsPriceRow, "CubePilot Here3", 1240.0, notes="catalogue price")
+    line = rules.line("GPS", "CubePilot Here3", "avionics", 1, "each", rules.exact_price((row,)))
+    assert line.price_caution is False
+
+
+def test_legacy_cost_line_derives_price_caution_from_its_flags() -> None:
+    data = {"label": "X", "item": "X", "group": "avionics", "quantity": 1, "unit": "each",
+            "cost_flags": ["price note: refurbished (X)"]}  # a record saved before the field: no "price_caution" key
+    assert CostLine.model_validate(data).price_caution is True
+    assert CostLine.model_validate({**data, "cost_flags": ["no estimate"]}).price_caution is False
+
+
 def test_cost_line_refuses_a_figure_without_a_source() -> None:
     with pytest.raises(ValidationError):
         CostLine(label="X", item="X", group="avionics", quantity=1, unit="each", cost_low_usd=1, cost_high_usd=2,
@@ -427,11 +446,17 @@ def test_repo_prices_g1_cruise_parts_by_comparables() -> None:
 
 def test_repo_prices_reference_pack_assemblies() -> None:
     prices = default_price_list()
-    # g1 / g1_epp_hand: one 30 A ESC -> only the 30 A board; g1_vtail (40 A) and g2 (180 A) -> none
+    # g1_epp_hand: one 30 A ESC -> the 30 A board. Task 5: the 100 A Batteryspace board (added 2026-12-10 for the 2S
+    # g1) also meets the same key (4S li_ion, continuous A within the band), so the pack has two comparables, widened
+    # x0.75 / x1.25: 57.50 x 0.75 to 143.75 x 1.25. g1_vtail (40 A) now gets the 100 A board alone (the key is
+    # "at least the need"); g2 (180 A) -> none
     four = rules.comparable_price(comparables.pack_assembly_matches("li_ion", 4, 30.0, prices))
-    assert four is not None and [r.continuous_a for r in four.sources] == [30.0]  # type: ignore[attr-defined]
+    assert four is not None
+    assert sorted(r.continuous_a for r in four.sources) == [30.0, 100.0]  # type: ignore[attr-defined]
     assert four.low_usd == pytest.approx(57.50 * 0.75)
-    assert comparables.pack_assembly_matches("li_ion", 4, 40.0, prices) == ()
+    assert four.high_usd == pytest.approx(143.75 * 1.25)
+    forty = comparables.pack_assembly_matches("li_ion", 4, 40.0, prices)
+    assert [r.continuous_a for r, _ in forty] == [100.0]
     assert comparables.pack_assembly_matches("li_ion", 12, 180.0, prices) == ()
     assert len(comparables.pack_assembly_matches("li_ion", 12, 15.0, prices)) == 2
     assert comparables.pack_assembly_matches("lipo", 49, 1.0, prices) == ()

@@ -547,14 +547,14 @@ def _vtail_surface(layout):
 def test_tractor_kit_unchanged_after_generalisation():
     """The tractor kit (parts, positions, labels, tubes) still matches its golden snapshot after the tail
     generalisation (the same gate as tests/test_layout_golden.py). Kit-fix Task 12 re-baseline: the g1 reference
-    carries the tractor kit geometry again; g1_kit (1.75 h) now refuses at its wing bolt (K-45/K-47) and g2 is
-    Group 3, so their snapshots are the readable reasons."""
+    carries the tractor kit geometry again and g2 is Group 3, so its snapshot is the readable reason. Later-queue
+    Task 7 (K-36, ruling L-2): g1_kit (1.75 h) builds a full kit on the 14x12 root (it refused at its wing bolt)."""
     from tests.golden import GOLDEN_DIR, _kit_text
 
     for case in ("g1_kit", "g1", "g2"):
         assert _kit_text(case) == (GOLDEN_DIR / case / "kit.json").read_text(), case
     assert json.loads(_kit_text("g1"))["parts"]
-    assert set(json.loads(_kit_text("g1_kit"))) == {"no_kit"}
+    assert set(json.loads(_kit_text("g1_kit"))) == {"parts", "tubes"}  # Task 7: a full kit (was {"no_kit"})
 
 
 @pytest.mark.parametrize("case", VTAIL_CASES)

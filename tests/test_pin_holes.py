@@ -58,13 +58,15 @@ def test_g1_pin_passes_at_its_chosen_station(designs):
 
 
 def test_a_pin_passes_at_its_chosen_station(designs):
-    """Matched g1_epp_hand: 70 % chord is too shallow for even the 3 mm pin; at 65 % the root doubler takes it, its
-    load the root torque (9.6227 N x 45 % chord) over the 17.5 % chord arm to the wing bolt."""
+    """Matched g1_epp_hand: the 3 mm pin at its chosen chord station, its load the root torque over the chord arm to
+    the wing bolt. Later-queue Task 13 (d9f3a60, found at Task 15): the example flies the NightHawk2-UZ, so the
+    standalone design is lighter (2.324 kg) and the pin moves from 65 % (load 9.6227 N x 45 % / 17.5 %) to 55 % chord
+    (37.73 N over the 7.5 % chord arm), measured."""
     kit = build_matched_kit(designs, "g1_epp_hand")
     pin = kit.spar.pin
     assert kit.spar.bolt == BoltPlan(M3, 0.475)  # Task 7 (K-45): the smallest stock bolt at R36's station
-    assert pin.chord_fraction == pytest.approx(0.65) and pin.rod_m == pytest.approx(0.003)
-    assert pin.load_n == pytest.approx(9.6226891 * 0.45 / 0.175, rel=1e-6)
+    assert pin.chord_fraction == pytest.approx(0.55) and pin.rod_m == pytest.approx(0.003)
+    assert pin.load_n == pytest.approx(37.730686, rel=1e-6)
     assert not (pin.plate_boss or pin.root_boss)
     _assert_built_pin_holes_meet_the_edge_distance(kit)  # fix round 1 (I1/C1): was e/d 1.08 by a lightening hole
 

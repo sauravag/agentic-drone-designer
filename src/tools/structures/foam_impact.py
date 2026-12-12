@@ -24,10 +24,14 @@ from src.tools.aero_cad.layout import FUSELAGE_PROFILE
 from src.tools.fabrication.load_case_basis import LANDING_SINK_RATE_FLOOR_MS
 
 BELLY_SINK_MS: Final[float] = LANDING_SINK_RATE_FLOOR_MS  # belly-landing sink speed at the MTOW (K-26)
-# Crush strokes, ruling K-28: unsourced (pre-existing on master). Searched 2026-12-03: the ARPRO EPP datasheets
-# (e.g. ARPRO 5150 at 60 g/l: 340 / 475 / 1000 kPa at 25 / 50 / 75 % strain, ISO 844) give stress at fixed strains,
-# not a usable crush stroke, and no standard found gives one. Kept at 0.5; the build sheet names them as unsourced
-# (`foam_assumptions.epp_estimates`).
+# Crush strokes, ruling K-28 (pre-existing on master, value unchanged), cited 2026-12-10: Xing et al. measured the
+# quasi-static densification strain of 45 and 60 kg/m3 EPP at 0.602-0.664 (Table 1, 12 mm/min, 15-75 mm specimens),
+# so 0.5 sits below it: conservative (a shorter stroke gives a higher peak load). No source states a safe stroke
+# fraction, and the strain was not measured at impact rates; 0.5 stays a design choice. The ARPRO 5150 datasheet
+# (60 g/l: 340 / 475 / 1000 kPa at 25 / 50 / 75 % strain, ISO 844) gives stress at fixed strains only.
+EPP_STROKE_SOURCE: Final[str] = "Xing et al., Polymers 15(9) 2059 (2023), Table 1, DOI 10.3390/polym15092059"
+# Each fraction is below the quasi-static densification strain 0.60-0.66 of 45 and 60 kg/m3 EPP (EPP_STROKE_SOURCE):
+# conservative.
 PAD_STROKE_FRACTION: Final[float] = 0.5  # belly pad crush stroke, of its thickness
 NOSE_STROKE_FRACTION: Final[float] = 0.5  # nose block crush stroke, of its length
 PAD_THICKNESS_STEP_M: Final[float] = 0.0025  # belly pad thickness search step

@@ -9,11 +9,14 @@ import pytest
 
 from src import pipeline
 from src.agent import report
+from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.cost import CostEstimate, CostLine
 from src.schemas.fabrication import DEFAULT_FABRICATION
-from src.tools.cost.estimate import estimate_cost
+from src.tools.as_built.closure import size_as_built
+from src.tools.cost.estimate import PACK_BOARD_LABEL, estimate_cost
 from src.tools.cost.kit_pricing import kit_lines
 from src.tools.cost.price_list import default_price_list
+from src.ui import cost_presenters
 from tests.reference_designs import CASES
 from tests.test_cost_estimate import load_cost
 
@@ -87,8 +90,11 @@ def _figures(ln: CostLine) -> tuple[Optional[float], Optional[float]]:
     return ln.cost_low_usd, ln.cost_high_usd
 
 
-def test_g1_worked_example_matches_the_estimate(designs, prices):
-    est = _estimate(designs, "g1", prices)
+def test_g1_worked_example_matches_the_estimate(kit_closure_db, prices):
+    """Ruling L-5: the worked example prices the final g1, closed on its kit (4.0614 kg, 4S8P, `size_as_built`: the
+    design every G1 run reaches), without its kit's airframe, as the example states."""
+    closed = size_as_built(CASES["g1"], None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, kit_closure_db)
+    est = estimate_cost(CASES["g1"], closed.sizing, closed.bom, None, prices)
     text = WORKED_EXAMPLE.read_text(encoding="utf-8")
     doc = _doc_lines()
 
@@ -107,6 +113,38 @@ def test_g1_worked_example_matches_the_estimate(designs, prices):
     assert _money(ground.group(1)) == pytest.approx(est.totals.ground_kit_low_usd, abs=CENT_USD)
     assert _money(ground.group(2)) == pytest.approx(est.totals.ground_kit_high_usd, abs=CENT_USD)
     assert int(NOT_PRICED_PATTERN.search(text).group(1)) == est.totals.lines_not_priced
+
+
+def test_g1_2s_motor_bms_and_xt90_lines_are_priced(designs, prices):
+    est = _estimate(designs, "g1", prices)
+    for pick in (lambda ln: ln.bom_field == "cruise_motor", lambda ln: ln.label == PACK_BOARD_LABEL,
+                 lambda ln: ln.item == "connector:XT90"):
+        line = next(ln for ln in est.lines if pick(ln))
+        assert line.is_priced and line.cost_sources
+
+
+def test_g1_2s_cruise_esc_stays_no_estimate(designs, prices):
+    line = next(ln for ln in _estimate(designs, "g1", prices).lines if ln.bom_field == "cruise_esc")
+    assert not line.is_priced and "no estimate" in line.cost_flags
+
+
+def test_g1_2s_cruise_esc_says_why_it_has_no_estimate(designs, prices, tmp_path):
+    est = _estimate(designs, "g1", prices)
+    line = next(ln for ln in est.lines if ln.bom_field == "cruise_esc")
+    reason = "no sourced 60–90 A aircraft ESC runs on a 2S pack"
+    assert line.no_estimate_reason == reason
+    row = next(r for r in cost_presenters.cost_detail_rows(est) if r["Line"].startswith("Cruise ESC"))
+    assert reason in row["Flags"]
+    assert reason in "\n".join(report.cost_section(_inputs("g1", est, designs, tmp_path)))
+    priced = next(ln for ln in est.lines if ln.bom_field == "cruise_motor")
+    assert priced.no_estimate_reason is None
+
+
+def test_a_cost_record_saved_without_a_reason_still_loads(designs, prices):
+    line = next(ln for ln in _estimate(designs, "g1", prices).lines if ln.bom_field == "cruise_esc")
+    saved = line.model_dump(mode="json")
+    saved.pop("no_estimate_reason")
+    assert CostLine.model_validate(saved).no_estimate_reason is None
 
 
 # --------------------------------------------------------------------------------------- the kit's airframe ---

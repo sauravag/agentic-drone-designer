@@ -34,7 +34,40 @@ def test_user_facing_texts_carry_no_ruling_ids() -> None:
 def test_the_closure_states_its_whole_sizing_budget() -> None:
     whole = (closure.MAX_BUILT_PASSES + closure.MAX_CAD_RERUNS) * SIZING_BUDGET
     assert f"= {whole} sizings" in closure.budget_note() and f"x {SIZING_BUDGET} sizings each" in closure.budget_note()
-    assert "budget_note()" in inspect.getsource(closure._structure_note)
+    assert "budget_note(" in inspect.getsource(closure._structure_note)
+
+
+def test_an_epp_kit_closure_budget_counts_its_kit_model_resize() -> None:
+    """Tasks 12-13 review I1: an EPP kit design sizes twice on pass 1 (plain, then on the kit-structure model), so its
+    whole budget is (12 + 1 + 1) x 156 = 2184 sizings; a built-up design's stays (12 + 1) x 156 = 2028."""
+    epp_whole = (closure.MAX_BUILT_PASSES + closure.KIT_MODEL_RESIZES + closure.MAX_CAD_RERUNS) * SIZING_BUDGET
+    assert epp_whole == 2184
+    assert closure.budget_note(kit_model=True) == (
+        f"closure budget (12 closure passes + 1 kit-model re-size + 1 CAD re-size) x {SIZING_BUDGET} sizings each "
+        "= 2184 sizings")
+    assert closure.budget_note() == (
+        f"closure budget (12 closure passes + 1 CAD re-size) x {SIZING_BUDGET} sizings each = 2028 sizings")
+
+
+def test_the_structure_note_states_the_budget_of_its_own_wing_material() -> None:
+    from types import SimpleNamespace
+
+    from src.schemas.requirements import BUILT_UP_WING, EPP_WING
+
+    def note(wing_material: str) -> str:
+        state = SimpleNamespace(sizing=SimpleNamespace(wing_material=wing_material), refusal="test", pod_cap_m=None)
+        return closure._structure_note(state, None, 3)  # type: ignore[arg-type]
+
+    assert note(EPP_WING).endswith("= 2184 sizings")
+    assert note(BUILT_UP_WING).endswith("= 2028 sizings")
+
+
+def test_the_closure_pass_cap_is_twelve_with_its_reason() -> None:
+    """Ruling L-14: the cap is 12 closure passes (a monotone, shrinking sequence still settling: g1_epp_hand on the
+    kit-structure model), and the budget note states it."""
+    assert closure.MAX_BUILT_PASSES == 12
+    assert "(12 closure passes + 1 CAD re-size)" in closure.budget_note()
+    assert "a monotone, shrinking sequence still settling" in inspect.getsource(closure)
 
 
 # ------------------------------------------------------------------------------------------------- M7 ---

@@ -8,6 +8,7 @@ fabrication tests; plain helpers live in `tests/cad_helpers.py`. The LLM-env sna
 """
 
 import os
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -37,10 +38,27 @@ def _no_llm_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _fresh_spar_choice_cache() -> None:
+    """Re-review N2: no test sees a wing spar choice an earlier test memoised (a monkeypatched chain would otherwise be
+    skipped). Only when the CAD stack is already loaded: sizing-only tests must not import it (M5)."""
+    choice = sys.modules.get("src.tools.fabrication.spar_choice")
+    if choice is not None:
+        choice.clear_spar_choice_cache()
+
+
 # ---------------------------------------------------------------------------- shared design fixtures ---
 @pytest.fixture(scope="module")
 def catalog(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return seed_database(tmp_path_factory.mktemp("db") / "cots_catalog.db")
+
+
+@pytest.fixture(scope="session")
+def kit_closure_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """One catalogue for the tests that close the kit references (`size_as_built` caches on the DB path), so the
+    pod-density guard (test_kit_structure) and the reference agreement close each reference once per session
+    (Tasks 12-13 review M5: a g1_epp_hand closure takes ~100 s cold)."""
+    return seed_database(tmp_path_factory.mktemp("kit_closure_db") / "catalog.db")
 
 
 @pytest.fixture(scope="module")

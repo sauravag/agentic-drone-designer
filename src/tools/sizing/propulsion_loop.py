@@ -24,6 +24,7 @@ from typing import Any, Final, Generic, Optional, TypeVar
 from src.schemas.assumptions import Chemistry, DesignAssumptions
 from src.schemas.propulsion import OperatingPoint, PropulsionMatch, SetKey
 from src.schemas.state import PhaseResult
+from src.tools.database.packs import bus_window_v
 from src.tools.database.seed_data import catalog_rows
 from src.tools.propulsion.match_types import FlightPoint, MatchContext, PropulsionMatchError
 from src.tools.propulsion.matching import match_propulsion
@@ -159,13 +160,14 @@ def matched_hardware(match: PropulsionMatch, lift_rotor_count: int) -> MatchedHa
     cruise_d: float = _stored_or_catalogue(m.cruise_propeller_diameter_m, "propellers", m.cruise_propeller,
                                            "diameter_m")
     chemistry: str = _cell_chemistry(m)
+    window: tuple[float, float] = bus_window_v(_part("cells", m.cell_name), m.series)
     if m.lift_motor is None or m.lift_rotor is None or m.lift_esc is None or lift_rotor_count == 0:
-        return MatchedHardware(cruise_kg, 0.0, cruise_d, cell_chemistry=chemistry)
+        return MatchedHardware(cruise_kg, 0.0, cruise_d, cell_chemistry=chemistry, bus_window_v=window)
     unit: float = lift_unit_mass_kg(_stored_or_catalogue(m.lift_motor_kg, "vtol_motors", m.lift_motor, "mass_kg"),
                                     _stored_or_catalogue(m.lift_rotor_kg, "propellers", m.lift_rotor, "mass_kg"),
                                     _stored_or_catalogue(m.lift_esc_kg, "escs", m.lift_esc, "mass_kg"))
     rotor_d: float = _stored_or_catalogue(m.lift_rotor_diameter_m, "propellers", m.lift_rotor, "diameter_m")
-    return MatchedHardware(cruise_kg, lift_rotor_count * unit, cruise_d, rotor_d, chemistry)
+    return MatchedHardware(cruise_kg, lift_rotor_count * unit, cruise_d, rotor_d, chemistry, window)
 
 
 # ------------------------------------------------------------------ the loop

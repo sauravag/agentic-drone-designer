@@ -15,7 +15,21 @@ from tests.reference_designs import G1_ELECTRIC_FW
 
 # sha256 over every file under tests/data/golden/propulsion_matching and tests/data/kit_designs at the kit-fix merge
 # (feat/kit-fix 2141f60: those goldens moved there with reasons recorded in its re-baseline notes; FPV moved none).
-FIXED_WING_GOLDEN_DIGEST: Final[str] = "89b078d3068b7b1d6f5769a48fa0539683461cf43cde2eca15b9e90b7fd8c009"
+# feat/later-queue Task 4 (G3): the three sizing.json goldens gained `power_module_gap`, one line each; no value moved
+# (reason: docs/superpowers/plans/2026-12-10-later-queue-rebaseline-notes.md).
+# feat/later-queue Task 7 (K-36, ruling L-2): g1 sizing/layout and g1_kit kit moved: the wing root is now the lightest
+# that passes the whole kit chain, so a root refused at the pin/bolt station gives way to the next (same notes file).
+# Tasks 7-8 fix round 1 (ruling L-8): g1 sizing/layout moved again (+6 g): the pod search now sizes the wing box for
+# the root the kit builds (strict first, ruling L-6), so the pod widens back to 163.8 mm (same notes file).
+# feat/later-queue Task 11: g3 sizing/layout moved: the genset is booked from the catalogue's genset rows (interpolant),
+# not the unsourced 700 W/kg, so MTOW goes from 298.145 to 289.251 kg and the buffer pack from 50S 1.3Ah to 49S 2.2Ah
+# (same notes file).
+# feat/later-queue Task 13c round 2 (ruling L-17): g3 sizing/layout moved: matched passes book the genset the BOM
+# picks (Rotary genset 15 kW 48S, 19.0 kg) instead of the mass curve (18.07 kg), so MTOW goes from 289.251 to
+# 296.689 kg (same notes file).
+# feat/later-queue Task 15 (Step 2, Docker goldens): g1/vsp_geometry.json regenerated in Docker; it follows g1's layout,
+# which moved at Task 7 (K-36, L-2) and its fix round (L-6/L-8): span 2.029 -> 1.977 m (same notes file).
+FIXED_WING_GOLDEN_DIGEST: Final[str] = "3029312a33eef71644b44cad492909afae5533d64c2cd4d12e752d58e903cf18"
 PRE_FPV_TABLES: Final[frozenset[str]] = frozenset({
     "cruise_motors", "vtol_motors", "ice_generators", "cells", "propellers", "escs", "payloads",
     "gps_units", "airspeed_sensors", "power_modules", "rc_receivers", "telemetry_links"})
@@ -27,6 +41,12 @@ FIXED_WING_RUN_FILES: Final[frozenset[str]] = frozenset({"requirements.json", "f
 SAVED_G1_BOM: Final[Path] = Path(__file__).parent / "data" / "flight_control" / "g1" / "bom.json"
 # SelectedBOM's computed total, written to bom.json since it became a computed field; the saved G1 design predates it.
 BOM_COMPUTED_KEYS: Final[frozenset[str]] = frozenset({"total_hardware_mass_kg"})
+# The powertrain the matched run selects. Since later-queue Task 7 (K-36, ruling L-2) the lighter as-built G1 matches a
+# 4S pack, motor and ESC, while the saved flight-control G1 design keeps its 2S set; the run's powertrain is pinned by
+# the sizing golden's propulsion match instead, and every other BOM line by the saved design.
+POWERTRAIN_KEYS: Final[frozenset[str]] = frozenset({"battery", "cruise_motor", "cruise_esc"})
+# The run's battery, cruise motor and cruise ESC records (later-queue Task 7 re-baseline, ruling L-2; review M5).
+G1_RUN_POWERTRAIN: Final[Path] = Path(__file__).parent / "data" / "g1_run_powertrain.json"
 
 
 class _FixedClock(dt.datetime):
@@ -60,8 +80,9 @@ def test_digest_is_root_qualified_and_ignores_hidden_files(tmp_path: Path) -> No
 
 
 def _bom_text(dump: dict[str, object]) -> str:
-    """A fixed-wing bom.json as golden text: display-only and computed keys left out, canonical rounding."""
-    kept = {k: v for k, v in dump.items() if k not in BOM_COMPUTED_KEYS}
+    """A fixed-wing bom.json as golden text: display-only, computed and powertrain keys left out, canonical
+    rounding."""
+    kept = {k: v for k, v in dump.items() if k not in BOM_COMPUTED_KEYS | POWERTRAIN_KEYS}
     return canonical(strip_display_only(kept), digits=SNAPSHOT_DIGITS)
 
 
@@ -79,4 +100,11 @@ def test_fixed_wing_run_outputs_match_the_goldens(tmp_path: Path, monkeypatch: p
     sizing = {k: v for k, v in json.loads((out / "sizing.json").read_text()).items() if k not in RUN_RECORD_KEYS}
     assert canonical(strip_display_only(sizing), digits=SNAPSHOT_DIGITS) == stored_snapshot(
         (GOLDEN_DIR / "g1" / "sizing.json").read_text())
-    assert _bom_text(json.loads((out / "bom.json").read_text())) == _bom_text(json.loads(SAVED_G1_BOM.read_text()))
+    bom = json.loads((out / "bom.json").read_text())
+    assert _bom_text(bom) == _bom_text(json.loads(SAVED_G1_BOM.read_text()))
+    match = json.loads((GOLDEN_DIR / "g1" / "sizing.json").read_text())["propulsion_match"]
+    assert (bom["battery"]["series"], bom["cruise_motor"]["name"], bom["cruise_esc"]["name"]) == (
+        match["series"], match["cruise_motor"], match["cruise_esc"])
+    assert bom["battery"]["name"] == sizing["battery_pack_name"]
+    powertrain = {k: bom[k] for k in sorted(POWERTRAIN_KEYS)}  # every value of the three records, not only names
+    assert canonical(strip_display_only(powertrain), digits=SNAPSHOT_DIGITS) == G1_RUN_POWERTRAIN.read_text().strip()

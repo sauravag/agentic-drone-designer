@@ -125,11 +125,13 @@ def wing_spar_inputs(mtow_kg: float, wing_area_m2: float, wingspan_m: float, asp
         flight_q_pa=flight_q_pa(v_stall_ms, v_loiter_ms, settings))
 
 
-def epp_wing_spar_mass_kg(wing: "WingSparInputs", settings: FabricationSettings = DEFAULT_FABRICATION) -> float:
-    """Both wing panels' spar members and socket tubes as the kit cuts them [kg], from the shared selection."""
+def epp_wing_spar_mass_kg(wing: "WingSparInputs", settings: FabricationSettings = DEFAULT_FABRICATION, *,
+                          insertion: bool = False) -> float:
+    """Both wing panels' spar members and socket tubes as the kit cuts them [kg], from the shared selection
+    (`insertion`: also checking the R14 insertion at the wing's joint, as the kit does at its pod's)."""
     from src.tools.structures.spar_tube import epp_wing_spar  # noqa: PLC0415 (lazy, see above)
 
-    return epp_wing_spar(wing, settings).mass_kg(settings)
+    return epp_wing_spar(wing, settings, insertion=insertion).mass_kg(settings)
 
 
 def tail_panel_inputs(surface: TailSurface, foam: EppFoam,

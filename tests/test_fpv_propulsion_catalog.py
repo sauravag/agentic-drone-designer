@@ -23,7 +23,7 @@ from src.schemas.fpv_requirements import PROP_SIZES_IN
 from src.schemas.price_list import COMPARABLE_PREFIX, DEFAULT_PRICE_DIR
 from src.tools.database.catalog_variants import MAX_CELL_V
 from src.tools.database.fpv_seed import load_fpv_part
-from src.tools.database.seed_data import seed_database
+from src.tools.database.seed_data import catalog_rows, seed_database
 from src.tools.database.fpv_seed import registered_fpv_catalog
 from src.tools.fpv.prop_gate import offered_propellers
 from tests import fpv_fixtures as fx
@@ -188,7 +188,9 @@ def test_every_source_quotes_the_text_it_backs() -> None:  # M2: the quote is th
 
 
 def test_price_rows_name_catalogue_parts() -> None:
-    catalogue = {p.name for p in PROPULSION_PARTS}
+    # Later-queue Task 9-11 review (cb90fda): motors.csv also prices the fixed-wing QX-MOTOR QAA2814 cruise motors by
+    # their exact names, so an exact row names an FPV part or a fixed-wing cruise motor
+    catalogue = {p.name for p in PROPULSION_PARTS} | {m.name for m in catalog_rows("cruise_motors")}
     assert _exact_price_keys() <= catalogue
 
 

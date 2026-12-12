@@ -14,14 +14,14 @@ from typing import Final, Optional, Sequence
 
 from pydantic import BaseModel
 
-from src.schemas.components import Battery, Cell, SelectedBOM
+from src.schemas.components import Battery, Cell, Esc, SelectedBOM
 from src.schemas.cost import BASIS_NOTE, CostEstimate, CostGroup, CostLine, CostTotals, PriceSource
 from src.schemas.payload_catalog import custom_envelope_name
 from src.schemas.price_list import PriceRow
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import CADArtifacts, SizingOutput
 from src.tools.cost import CostEstimateError
-from src.tools.cost.comparables import pack_assembly_matches
+from src.tools.cost.comparables import esc_no_row_reason, pack_assembly_matches
 from src.tools.cost.kit_pricing import NO_KIT_FLAG, kit_lines, no_kit_line, read_kit_quantities
 from src.tools.cost.parts import pack_peak_current_a, price_key, price_part
 from src.tools.cost.price_list import PriceList
@@ -87,7 +87,10 @@ def _part_line(bom: SelectedBOM, field: str, label: str, group: CostGroup, price
     part: Optional[BaseModel] = _bom_part(bom, field)
     if part is None or quantity < 1:
         return None
-    return line(label, _item_name(bom, field, part), group, quantity, "each", price_part(part, prices), bom_field=field)
+    priced = price_part(part, prices)
+    reason = esc_no_row_reason(part) if priced is None and isinstance(part, Esc) else None
+    return line(label, _item_name(bom, field, part), group, quantity, "each", priced, bom_field=field,
+                no_estimate_reason=reason)
 
 
 def _catalogue_cell(name: Optional[str]) -> Optional[Cell]:

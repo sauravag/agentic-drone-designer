@@ -8,14 +8,13 @@ Pure functions of the saved records (no Streamlit, no catalogue lookups), so a s
 from pathlib import Path
 from typing import Any, Final, Optional, Sequence
 
-from src.schemas.avionics_set import ESTIMATE_LABEL, AvionicsSet
+from src.schemas.avionics_set import ESTIMATE_LABEL, AvionicsSet, PowerModuleGap
 from src.schemas.components import SelectedBOM
 from src.schemas.cost import CostEstimate
 from src.schemas.electrical_files import CONNECTIONS_FILE, ELECTRICAL_SUBDIR
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import CADArtifacts, SizingOutput
 from src.tools.cost.builder_supplied import CURRENT_SENSOR_LABEL, DC_DC_LABEL
-from src.tools.electrical.avionics_set import HV_BUS_NOTE, OVER_CURRENT_NOTE
 from src.tools.electrical.links import LINK_RANGE_MARGIN, RC_LOCAL_RANGE_KM, radio_horizon_km
 from src.ui.cost_presenters import NOT_PRICED_TEXT, cost_text
 
@@ -42,11 +41,6 @@ NO_CONNECTIONS_TEXT: Final[str] = (f"{CONNECTIONS_REF} is written by the CAD pac
 NOT_ROUTED_TEXT: Final[str] = "not routed (no CAD packing on this run)"
 
 
-def _template_head(template: str) -> str:
-    """The fixed text before a note template's first placeholder (what identifies the note)."""
-    return template.split("{", 1)[0]
-
-
 def _price_status(cost: Optional[CostEstimate], label: str) -> str:
     """A builder-supplied item's price as the run's estimate gives it (review M5)."""
     if cost is None:
@@ -65,17 +59,24 @@ def current_sensor_line(cost: Optional[CostEstimate]) -> str:
     return CURRENT_SENSOR_LINE.format(price=_price_status(cost, CURRENT_SENSOR_LABEL))
 
 
-def avionics_note_lines(bom: SelectedBOM, rails: Sequence[str] = (), cost: Optional[CostEstimate] = None) -> list[str]:
+def power_module_gap_of(sizing: SizingOutput) -> Optional[PowerModuleGap]:
+    """Why no catalogue power module fits this run's pack (None: one does, or the record has no named avionics)."""
+    return sizing.avionics_set.power_module_gap if sizing.avionics_set is not None else None
+
+
+def avionics_note_lines(bom: SelectedBOM, rails: Sequence[str] = (), cost: Optional[CostEstimate] = None,
+                        *, power_module_gap: Optional[PowerModuleGap]) -> list[str]:
     """The BOM's selection and estimate notes, then what each implies for the build: the DC-DC on a pack above every
-    module's voltage, the builder-supplied current sensor (priced as the run's `cost` estimate says), a datalink
-    without a serial port; then the builder-supplied regulated rails (`SizingOutput.regulated_rails`, ruling F-1).
-    Empty for a legacy BOM."""
+    module's voltage, the builder-supplied current sensor (priced as the run's `cost` estimate says), the scaling
+    warning for either (all from the structured `power_module_gap`, never from note text), a datalink without a serial
+    port; then the builder-supplied regulated rails (`SizingOutput.regulated_rails`, ruling F-1). Empty for a legacy
+    BOM."""
     notes: list[str] = list(bom.avionics_notes)
-    if any(note.startswith(_template_head(HV_BUS_NOTE)) for note in notes):
+    if power_module_gap == "hv_bus":
         notes.append(dc_dc_line(cost))
-    if any(note.startswith(_template_head(OVER_CURRENT_NOTE)) for note in notes):
+    if power_module_gap == "over_current":
         notes.append(current_sensor_line(cost))
-    if any(note.startswith(_template_head(t)) for t in (HV_BUS_NOTE, OVER_CURRENT_NOTE) for note in bom.avionics_notes):
+    if power_module_gap in ("hv_bus", "over_current"):
         notes.append(SCALING_LINE)
     if bom.telemetry_link is not None and not bom.telemetry_link.has_serial_port:
         notes.append(USB_LINK_LINE.format(name=bom.telemetry_link.name))

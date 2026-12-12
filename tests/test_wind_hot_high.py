@@ -185,7 +185,10 @@ def test_a_10_km_service_ceiling_is_never_refused_by_the_propeller_tables() -> N
     try:
         sized: SizingOutput = size_aircraft(G1_ELECTRIC_FW.model_copy(update={"service_ceiling_m": 10_000.0}))
     except SizingDivergenceError as exc:
-        assert not isinstance(exc, PropulsionMatchError) and "propeller" not in str(exc), str(exc)
+        # Later-queue L-17 (d10c536): the hybrid fallback's matched pass books the BOM's genset, and no genset gives the
+        # ~10 kW it needs in its bus window, so the auto failure is a match error on the genset, not on a propeller
+        assert "propeller" not in str(exc), str(exc)
         assert "mass spiral" in str(exc)
+        assert not isinstance(exc, PropulsionMatchError) or "no genset in the catalogue" in str(exc), str(exc)
     else:
         assert sized.propulsion_match is not None

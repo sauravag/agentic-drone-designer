@@ -245,15 +245,15 @@ def _passes_r21(tube, moment_nm, settings) -> bool:
 
 
 @pytest.mark.parametrize("thrust_n, arm_m", [(60.0, 0.4), (120.0, 0.55), (20.0, 0.2)])
-def test_lift_boom_is_the_smallest_stock_tube_that_carries_the_hub_moment(thrust_n, arm_m):
+def test_lift_boom_is_the_lightest_stock_tube_that_carries_the_hub_moment(thrust_n, arm_m):
     settings, cap = DEFAULT_FABRICATION, 0.040
     tube = lift_boom_tube(thrust_n, arm_m, cap, settings)
     moment = thrust_n * arm_m
     assert _passes_r21(tube, moment, settings)
     assert MIN_BOOM_DIAMETER_M - 1e-9 <= tube.od_m <= cap + 1e-9
-    smaller = [t for t in settings.tubes if (t.od_m, t.area_m2) < (tube.od_m, tube.area_m2)
-               and t.od_m >= MIN_BOOM_DIAMETER_M - 1e-9]
-    stiff = [t for t in smaller if _deflection_m(t, thrust_n, arm_m, settings) <= 0.01 * arm_m]  # R22 also applies
+    lighter = [t for t in settings.tubes if (t.area_m2, t.od_m) < (tube.area_m2, tube.od_m)  # K-36: lightest first
+               and MIN_BOOM_DIAMETER_M - 1e-9 <= t.od_m <= cap + 1e-9]
+    stiff = [t for t in lighter if _deflection_m(t, thrust_n, arm_m, settings) <= 0.01 * arm_m]  # R22 also applies
     assert not any(_passes_r21(t, moment, settings) for t in stiff)
 
 
@@ -279,9 +279,9 @@ def test_lift_boom_tip_deflects_at_most_one_percent_of_its_arm(thrust_n, arm_m):
     settings, cap = DEFAULT_FABRICATION, 0.040
     tube = lift_boom_tube(thrust_n, arm_m, cap, settings)
     assert _deflection_m(tube, thrust_n, arm_m, settings) <= BOOM_DEFLECTION_FRACTION * arm_m
-    smaller = [t for t in settings.tubes if (t.od_m, t.area_m2) < (tube.od_m, tube.area_m2)
-               and t.od_m >= MIN_BOOM_DIAMETER_M - 1e-9]
-    for t in smaller:
+    lighter = [t for t in settings.tubes if (t.area_m2, t.od_m) < (tube.area_m2, tube.od_m)  # K-36: lightest first
+               and MIN_BOOM_DIAMETER_M - 1e-9 <= t.od_m <= cap + 1e-9]
+    for t in lighter:
         ok = _passes_r21(t, thrust_n * arm_m, settings) and \
             _deflection_m(t, thrust_n, arm_m, settings) <= BOOM_DEFLECTION_FRACTION * arm_m
         assert not ok, t

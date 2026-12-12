@@ -402,6 +402,13 @@ def _root_rib(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, set
     return _wing_rib(0, stations[0], _servo_bay_y(stations, layout.wing), layout, airfoil, spar, settings)[0]
 
 
+def root_doubler(layout: AircraftLayout, spar: SparPlan, airfoil: AirfoilShape,
+                 settings: FabricationSettings) -> KitPart:
+    """The root doubler `WR-01` as `wing_ribs` cuts it, its hole checks run (K-36, ruling L-7: part of the chain each
+    wing root is tried through); raises `KitUnavailable` when a hole breaks out or fails its edge distance."""
+    return _root_rib(layout, airfoil, spar, settings)
+
+
 def line_lean(surface: SurfacePlanform, airfoil: AirfoilShape, fraction: float) -> float:
     """Off-normal travel per unit span (fin: per unit height) of the surface's line at `fraction` chord on the
     camber line; the line is straight because chord and dihedral height are linear in span."""

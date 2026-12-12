@@ -77,14 +77,16 @@ def test_m6_generate_and_verify_fcs_is_under_the_function_limit() -> None:
     assert fn.end_lineno - fn.lineno + 1 <= MAX_FUNCTION_LINES
 
 
-@pytest.mark.parametrize("note", [HV_BUS_NOTE.format(voltage=210.0), OVER_CURRENT_NOTE.format(current=250.0)])
+@pytest.mark.parametrize("note, gap", [(HV_BUS_NOTE.format(voltage=210.0), "hv_bus"),
+                                       (OVER_CURRENT_NOTE.format(current=250.0), "over_current")])
 def test_m8_builder_sensing_scaling_warning_reaches_the_report(g1: tuple[SizingOutput, SelectedBOM],
-                                                               note: str) -> None:
+                                                               note: str, gap: str) -> None:
     bom = g1[1].model_copy(update={"avionics_notes": (note,)})
-    lines = electrical_presenters.avionics_note_lines(bom)
+    lines = electrical_presenters.avionics_note_lines(bom, power_module_gap=gap)
     assert electrical_presenters.SCALING_LINE in lines
     assert "BATT_VOLT_MULT" in electrical_presenters.SCALING_LINE
-    assert electrical_presenters.SCALING_LINE not in electrical_presenters.avionics_note_lines(g1[1])
+    no_gap_lines = electrical_presenters.avionics_note_lines(g1[1], power_module_gap=None)
+    assert electrical_presenters.SCALING_LINE not in no_gap_lines
 
 
 def test_m9_a_record_without_named_avionics_shows_the_allowance(g1: tuple[SizingOutput, SelectedBOM]) -> None:

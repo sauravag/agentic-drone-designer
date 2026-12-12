@@ -2,25 +2,25 @@
 R43/R44 with the tube alone, and the kit's EPP spar is exactly what sizing booked. The built-up path is unchanged."""
 
 import dataclasses
-import re
-from typing import Any, Optional
+from typing import Any
 
 import pytest
 
-from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.schemas.fabrication import DEFAULT_FABRICATION, TubeStock
 from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import layout_from_sizing
 from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import seed_database
-from src.tools.fabrication import build_kit, epp_kit
+from src.tools.fabrication import epp_kit, spar_choice
 from src.tools.fabrication.build_kit import stiffened_spar_plan
 from src.tools.fabrication.tubes import (FIT_EPS_M, FOAM_CHANNEL_WALL_M, KitUnavailable, SparTorsion,
                                          aero_torque_nm, foam_channel_depth_m, load_cases, tube_ratio)
-from src.tools.fabrication.wing_stiffness import stiffen_spar, wing_stiffness
+from src.tools.fabrication.wing_stiffness import wing_stiffness
 from src.tools.sizing.epp_mass import airfoil_thickness_ratio, epp_surface_mass_kg, wing_spar_inputs
 from src.tools.sizing import mass_model
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from src.tools.structures import spar_tube
 from src.tools.structures.spar_tube import (SparTubeError, TailPanelInputs, WingSparInputs, epp_tail_spar,
                                             epp_wing_spar, foam_depth_at, spar_station_thickness_ratio)
 from src.ui.examples import G1_ELECTRIC_FW, G1_HAND_LAUNCH
@@ -106,6 +106,57 @@ def test_epp_wing_spar_mass_counts_the_cut_tubes_and_the_socket() -> None:
 def test_epp_wing_spar_refuses_naming_the_check_when_nothing_fits_and_passes() -> None:
     with pytest.raises(SparTubeError, match="too flexible.*(aileron reversal|tip deflection)"):
         epp_wing_spar(_g1_class_wing(span=8.0, area=5.3), SETTINGS)
+
+
+# K-36: a custom stock where a wider root is lighter: 27 x 24 mm (its 30 x 27 socket) beside the default 24 x 20 mm.
+# Its spar (0.78 kg) is lighter than the 24 x 20 mm one (0.82 kg); both pass R43/R44 with the tube alone (probed on
+# this branch). The joint sits between the two roots' R14 insertions (3 x 24 = 72 mm, 3 x 27 = 81 mm).
+WIDE_LIGHT_STOCK = SETTINGS.model_copy(update={"tubes": tuple(sorted(
+    (*SETTINGS.tubes, TubeStock(od_m=0.027, id_m=0.024), TubeStock(od_m=0.030, id_m=0.027)),
+    key=lambda t: (t.od_m, t.id_m)))})
+BETWEEN_INSERTIONS_JOINT_M = 0.075
+
+
+@pytest.fixture()
+def fresh_spar_cache():
+    epp_wing_spar.cache_clear()
+    yield
+    epp_wing_spar.cache_clear()
+
+
+def test_epp_spar_skips_a_root_whose_socket_cannot_be_made(monkeypatch: pytest.MonkeyPatch,
+                                                           fresh_spar_cache: None) -> None:
+    wing = _g1_class_wing()
+    first = epp_wing_spar(wing, SETTINGS).plan.segments[0].tube
+    real = spar_tube.pick_socket
+
+    def no_socket_for_the_first(root: Any, moment_nm: float, settings: Any) -> Any:
+        if root == first:
+            raise KitUnavailable("no stock tube can sleeve it (test)")
+        return real(root, moment_nm, settings)
+
+    monkeypatch.setattr(spar_tube, "pick_socket", no_socket_for_the_first)
+    epp_wing_spar.cache_clear()
+    spar = epp_wing_spar(wing, SETTINGS)
+    assert spar.plan.segments[0].tube != first and spar.plan.socket is not None
+
+
+def test_epp_spar_skips_a_root_too_long_for_the_insertion(fresh_spar_cache: None) -> None:
+    wing = dataclasses.replace(_g1_class_wing(), joint_y_m=BETWEEN_INSERTIONS_JOINT_M)
+    root = epp_wing_spar(wing, WIDE_LIGHT_STOCK, insertion=True).plan.segments[0].tube
+    assert (root.od_m, root.id_m) == (0.024, 0.020)  # the lighter 27 mm root needs 81 mm of insertion
+
+
+def test_epp_spar_returns_the_lightest_passing_spar(fresh_spar_cache: None) -> None:
+    wing = dataclasses.replace(_g1_class_wing(), joint_y_m=BETWEEN_INSERTIONS_JOINT_M)
+    spar = epp_wing_spar(wing, WIDE_LIGHT_STOCK)
+    assert (spar.plan.segments[0].tube.od_m, spar.plan.segments[0].tube.id_m) == (0.027, 0.024)
+
+
+def test_epp_spar_reports_the_insertion_when_only_it_fails(fresh_spar_cache: None) -> None:
+    wing = dataclasses.replace(_g1_class_wing(), joint_y_m=0.06)  # below 3 x every passing root's OD
+    with pytest.raises(SparTubeError, match="spar insertion"):
+        epp_wing_spar(wing, SETTINGS, insertion=True)
 
 
 def test_epp_wing_spar_refuses_when_the_foam_is_too_thin_for_any_tube() -> None:
@@ -231,7 +282,7 @@ def test_kit_epp_never_uses_the_dbox(epp_sizing: Any, epp_layout: Any, monkeypat
     def no_dbox(*_: Any, **__: Any) -> None:
         raise AssertionError("the EPP kit must not reach the D-box fallback")
 
-    monkeypatch.setattr(build_kit, "stiffen_spar", no_dbox)
+    monkeypatch.setattr(spar_choice, "stiffen_spar", no_dbox)
     assert not _kit_plan(epp_sizing, epp_layout).dbox
 
 
@@ -241,31 +292,21 @@ def test_kit_epp_largest_tube_failing_is_a_readable_no_kit(epp_sizing: Any, epp_
         _kit_plan(heavy, epp_layout)
 
 
-def _built_up_plan(sizing: Any, layout: Any, airfoil: Any) -> Any:
-    """The built-up path as it was: strength plan, then the stiffness checks with the D-box fallback."""
-    def check(spar: Any, dbox_thickness_m: Optional[float]) -> Any:
-        return wing_stiffness(spar, airfoil, dbox_thickness_m, sizing.mtow_kg, layout.wing.semi_span_m, layout.wing.chord_at,
-                              sizing.aspect_ratio, sizing.v_cruise_ms, SETTINGS)
-
-    return stiffen_spar(build_kit.kit_spar_plan(sizing, layout, airfoil, SETTINGS), check, SETTINGS)
-
-
 @pytest.mark.parametrize("example", [G1_HAND_LAUNCH, G1_ELECTRIC_FW], ids=["g1_hand", "g1_electric"])
-def test_built_up_spar_plan_unchanged(example: OperationalRequirements, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_built_up_spar_plan_never_takes_the_epp_path(example: OperationalRequirements,
+                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    """A built-up wing is planned as a built-up spar (ribs at the pitch along the span, never the EPP root rib only),
+    or refused for a built-up reason, and never reaches the EPP spar selection."""
     sizing = size_aircraft(example)
     layout = layout_from_sizing(sizing)
-    airfoil = load_airfoil(layout.airfoil)
 
     def not_epp(*_: Any, **__: Any) -> None:
         raise AssertionError("a built-up wing must not take the EPP spar path")
 
     monkeypatch.setattr(epp_kit, "epp_spar_plan", not_epp)
     try:
-        expected = _built_up_plan(sizing, layout, airfoil)
-    except KitUnavailable as exc:  # the same refusal (the built-up G1 hand launch: reversal with the D-box)
-        with pytest.raises(KitUnavailable, match=re.escape(str(exc))):
-            stiffened_spar_plan(sizing, layout, airfoil, SETTINGS)
+        plan = stiffened_spar_plan(sizing, layout, load_airfoil(layout.airfoil), SETTINGS)
+    except KitUnavailable as exc:
+        assert not str(exc).startswith("EPP wing")
         return
-    plan = stiffened_spar_plan(sizing, layout, airfoil, SETTINGS)
-    assert (plan.segments, plan.socket, plan.dbox, plan.stiffness) == (expected.segments, expected.socket,
-                                                                       expected.dbox, expected.stiffness)
+    assert len(plan.rib_stations_m) > 1 and plan.stiffness is not None

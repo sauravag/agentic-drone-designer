@@ -76,12 +76,13 @@ def test_legacy_bom_without_named_avionics_still_lists() -> None:
     _, bom = matched_g1()
     legacy = bom.model_copy(update={f: None for f in AVIONICS_LABELS.values()} | {"avionics_notes": ()})
     parts = {r["Part"] for r in presenters.bom_rows(legacy)}
-    assert not parts & set(AVIONICS_LABELS) and electrical_presenters.avionics_note_lines(legacy) == []
+    assert not parts & set(AVIONICS_LABELS)
+    assert electrical_presenters.avionics_note_lines(legacy, power_module_gap=None) == []
 
 
 def test_note_lines_carry_every_selection_note(g1: tuple[SizingOutput, SelectedBOM]) -> None:
     _, bom = g1
-    lines = electrical_presenters.avionics_note_lines(bom)
+    lines = electrical_presenters.avionics_note_lines(bom, power_module_gap=None)
     assert all(note in lines for note in bom.avionics_notes)
 
 
@@ -90,7 +91,7 @@ def test_hv_bus_note_adds_the_dc_dc_and_usb_link_notes(g1: tuple[SizingOutput, S
     assert bom.telemetry_link is not None
     hv = bom.model_copy(update={"avionics_notes": (HV_BUS_NOTE.format(voltage=210.0),),
                                 "telemetry_link": bom.telemetry_link.model_copy(update={"has_serial_port": False})})
-    text = " ".join(electrical_presenters.avionics_note_lines(hv))
+    text = " ".join(electrical_presenters.avionics_note_lines(hv, power_module_gap="hv_bus"))
     assert "DC-DC" in text and electrical_presenters.dc_dc_line(None) in text  # review M5: price from the estimate
     assert "USB/RNDIS" in text
 
@@ -149,10 +150,11 @@ def test_over_current_note_adds_the_builder_current_sensor_line(g1: tuple[Sizing
     """Ruling T5-12: no catalogue module carries the battery current, so a builder-supplied sensor takes the lead."""
     _, bom = g1
     over = bom.model_copy(update={"avionics_notes": (OVER_CURRENT_NOTE.format(current=250.0),)})
-    lines = electrical_presenters.avionics_note_lines(over)
+    lines = electrical_presenters.avionics_note_lines(over, power_module_gap="over_current")
     assert lines[0] == OVER_CURRENT_NOTE.format(current=250.0)
     assert electrical_presenters.current_sensor_line(None) in lines
-    assert electrical_presenters.current_sensor_line(None) not in electrical_presenters.avionics_note_lines(bom)
+    no_gap_lines = electrical_presenters.avionics_note_lines(bom, power_module_gap=None)
+    assert electrical_presenters.current_sensor_line(None) not in no_gap_lines
 
 
 def test_inferred_range_link_is_flagged_in_the_link_budget_and_report(tmp_path: Path,
@@ -202,3 +204,33 @@ def test_link_errors_use_the_radius_from_base_wording() -> None:
     with pytest.raises(links.LinkError) as rated:
         links.select_telemetry(G1_ELECTRIC_FW, [], "cube_orange_plus")
     assert "combat radius" not in str(rated.value)
+
+
+# --------------------------------------------------------------------------- structured power-module gap (G3) ---
+def test_dc_dc_line_follows_the_structured_hv_bus_gap(g1: tuple[SizingOutput, SelectedBOM]) -> None:
+    bom = g1[1].model_copy(update={"avionics_notes": ()})
+    lines = electrical_presenters.avionics_note_lines(bom, power_module_gap="hv_bus")
+    assert electrical_presenters.dc_dc_line(None) in lines and electrical_presenters.SCALING_LINE in lines
+    assert electrical_presenters.current_sensor_line(None) not in lines
+
+
+def test_current_sensor_line_follows_the_over_current_gap(g1: tuple[SizingOutput, SelectedBOM]) -> None:
+    bom = g1[1].model_copy(update={"avionics_notes": ()})
+    lines = electrical_presenters.avionics_note_lines(bom, power_module_gap="over_current")
+    assert electrical_presenters.current_sensor_line(None) in lines and electrical_presenters.SCALING_LINE in lines
+    assert electrical_presenters.dc_dc_line(None) not in lines
+
+
+def test_note_text_alone_no_longer_adds_the_dc_dc_line(g1: tuple[SizingOutput, SelectedBOM]) -> None:
+    bom = g1[1].model_copy(update={"avionics_notes": (HV_BUS_NOTE.format(voltage=210.0),)})
+    lines = electrical_presenters.avionics_note_lines(bom, power_module_gap=None)
+    assert electrical_presenters.dc_dc_line(None) not in lines and electrical_presenters.SCALING_LINE not in lines
+
+
+def test_power_module_gap_of_reads_the_sizing_record(g1: tuple[SizingOutput, SelectedBOM]) -> None:
+    sizing = g1[0]
+    assert sizing.avionics_set is not None
+    assert electrical_presenters.power_module_gap_of(sizing) is None
+    hv_set = sizing.avionics_set.model_copy(update={"power_module_gap": "hv_bus"})
+    assert electrical_presenters.power_module_gap_of(sizing.model_copy(update={"avionics_set": hv_set})) == "hv_bus"
+    assert electrical_presenters.power_module_gap_of(sizing.model_copy(update={"avionics_set": None})) is None

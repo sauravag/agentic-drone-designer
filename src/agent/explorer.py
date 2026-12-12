@@ -40,10 +40,24 @@ ExplorerMode = Literal["closure", "airframe", "improvement", "none"]
 # improvement ranking (K-58, model estimate) takes 7.1 s for g1. Final review I3 (K-72): the reference and its kit
 # confirm now run before the deadline starts; a kit-closed lever search (a reference that fails only as built) gets
 # the same budget and reports what it cut as "not evaluated (time budget)". The deadline is checked before each probe,
-# so the budget can overrun by one kit closure in flight (re-review N3): worst case about the confirm (<= 54 s cold)
-# + 55 s + one kit closure (<= 54 s), some 2.7 min.
-CLOSURE_BUDGET_S: Final[float] = 55.0
-IMPROVEMENT_BUDGET_S: Final[float] = 10.0
+# so the budget can overrun by one kit closure in flight (re-review N3).
+# Later-queue Task 15 (rulings L-8, L-14, L-21; cold process, 2026-12-11; tests/test_explorer_budget.py):
+# - REQ_FAILED's closure search: 37.0-37.6 s on the idle host, no lever cut. The kit-eligible failing G1 design's search
+#   (G1 electric 5 h held to Group 1; its levers' G1 sizings now run the K-36 pod search) is the slowest: 54.1-54.4 s
+#   on the idle host and 59.0 s in Docker, where 55 s cut a lever. L-21: the K-22 >= 1.3x rule is held against the
+#   worst environment measured (Docker), so CLOSURE_BUDGET_S goes 55 -> 77 s (1.31x Docker, 1.42x host).
+# - g1's improvement ranking: 6.6 s. The EPP reference's (g1_epp_hand) ranking: 13.0-13.1 s with no budget; at 10 s it
+#   was cut at 10.3 s (`liion_max_c_rate` not evaluated), so IMPROVEMENT_BUDGET_S goes 10 -> 18 s (1.37x the EPP
+#   ranking).
+# Worst-case wall times (final review M9), every kit closure outside or in flight past the budget:
+# - closure explorer, built-up kit: the confirm (<= 54 s cold) + 77 s + one kit closure in flight (<= 54 s): ~3.1 min;
+# - closure explorer, EPP kit-closed lever search (a reference that fails only as built): the confirm (an EPP kit
+#   closure, ~100-140 s cold) + 77 s + one EPP kit closure in flight (~140 s): ~6 min. Measured on RAPTOR_EPP_HAND at
+#   the old 55 s: the search ran 63.6 s and cut 2 of 7 levers, 74.5 s in all (its confirm was quick, 10.9 s);
+# - improvement explorer, EPP: 18 s + up to MAX_KIT_CLOSURE_TRIES (3) EPP kit closures at ~140 s each: ~7.3 min.
+#   Measured on g1_epp_hand: two tried closures, 291-294 s in all.
+CLOSURE_BUDGET_S: Final[float] = 77.0
+IMPROVEMENT_BUDGET_S: Final[float] = 18.0
 DISCRETE_RELATIVE_CHANGE: Final[float] = 1.0
 TIME_BUDGET_REASON: Final[str] = "not evaluated (time budget)"
 OUT_OF_RANGE_REASON: Final[str] = "does not close within range"

@@ -5,12 +5,13 @@ or no figures at all ("no estimate"). No dependencies beyond pydantic and the st
 """
 
 import datetime as dt
-from typing import Final, Literal, Optional
+from typing import Any, Final, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 CostBasis = Literal["exact", "comparables", "kit"]
 CostGroup = Literal["propulsion", "energy", "avionics", "payload", "airframe", "wiring", "ground"]
+CAUTION_FLAG_PREFIX: Final[str] = "price note: "  # the head of a cost flag naming a price-row caution
 BASIS_NOTE: Final[str] = (
     "One aircraft, retail USD, excluding shipping, tax, labour, tooling, certification and spares; the ground kit is "
     "listed separately; the RC transmitter is the operator's own."
@@ -45,6 +46,20 @@ class CostLine(BaseModel):
     cost_sources: tuple[str, ...] = ()
     cost_flags: tuple[str, ...] = ()
     bom_field: Optional[str] = None
+    # A source row warns the reader off its figure (rules.row_is_cautioned). The parts-list marker reads this field.
+    price_caution: bool = False
+    # Why an unpriced line has no estimate, in plain words (ruling L-1); None on a priced line and on records saved
+    # before the field.
+    no_estimate_reason: Optional[str] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_price_caution(cls, data: Any) -> Any:
+        """A record saved before the field: derive it once from its flags (the only place flag text is read)."""
+        if not isinstance(data, dict) or "price_caution" in data:
+            return data
+        flags = data.get("cost_flags") or ()
+        return {**data, "price_caution": any(str(f).startswith(CAUTION_FLAG_PREFIX) for f in flags)}
 
     @model_validator(mode="after")
     def _figures_are_sourced(self) -> "CostLine":

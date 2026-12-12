@@ -1,8 +1,8 @@
 """pymavlink pilot that flies the SITL acceptance sequence (SRS 4.4 Module D.2).
 
 Sequence: arm -> take off (FBWA runway take-off, or QHOVER climb for a quadplane) -> FBWB
-(quadplane: this is the transition, its altitude loss is recorded) -> trim at cruise -> FBWA with the
-trim throttle -> +15 deg roll step and back -> +10 deg pitch step and back.
+(quadplane: this is the transition, its altitude loss is recorded) -> airspeed down to cruise -> trim at
+cruise -> FBWA with the trim throttle -> +15 deg roll step and back -> +10 deg pitch step and back.
 
 Steps are injected as RC stick overrides in FBWA, where ArduPilot maps stick deflection linearly to a
 demanded angle (roll = stick * ROLL_LIMIT_DEG, pitch = stick * PTCH_LIM_MAX/MIN_DEG; STAB_PITCH_DOWN is
@@ -40,6 +40,10 @@ TRANSITION_TIMEOUT_S: Final[float] = 60.0
 TRANSITION_DONE_TEXT: Final[str] = "transition done"
 POST_TRANSITION_S: Final[float] = 3.0
 TAKEOFF_TIMEOUT_S: Final[float] = 150.0
+CRUISE_CAPTURE_TIMEOUT_S: Final[float] = TAKEOFF_TIMEOUT_S  # reuses the one-phase budget, no new figure
+# The airspeed must stay at or below cruise for one trim-averaging window: a TECS dip shorter than the window the
+# trim is read over is a transient, not cruise. Derived from THROTTLE_AVERAGE_S, no new figure.
+CRUISE_CAPTURE_HOLD_S: Final[float] = THROTTLE_AVERAGE_S
 GROUND_CONTACT_MARGIN_M: Final[float] = 0.1  # altitude above the ground at which a hand-launched flight has failed
 ARM_TIMEOUT_S: Final[float] = 120.0
 ARM_RETRY_S: Final[float] = 3.0
@@ -102,6 +106,7 @@ class SitlPilot:
         self.t_s = 0.0
         self.nav_roll = self.nav_pitch = 0.0
         self.alt_m = self.airspeed = self.throttle = 0.0
+        self.has_airspeed = False  # airspeed is a placeholder 0.0 until the first VFR_HUD
         self.armed = False
         self.mode: Optional[int] = None
         self.rc: list[int] = [PWM_TRIM, PWM_TRIM, PWM_MIN, PWM_TRIM]
@@ -129,6 +134,7 @@ class SitlPilot:
             self.alt_m = msg.relative_alt / 1000.0
         elif kind == "VFR_HUD":
             self.airspeed, self.throttle = msg.airspeed, msg.throttle
+            self.has_airspeed = True
         elif kind == "HEARTBEAT" and msg.type != mavutil.mavlink.MAV_TYPE_GCS:
             self.armed, self.mode = bool(msg.base_mode & ARMED_FLAG), msg.custom_mode
         elif kind == "PID_TUNING":
@@ -266,6 +272,23 @@ def _transition_done(log: FlightLog) -> bool:
     return any(TRANSITION_DONE_TEXT in text.lower() for _, text in log.texts)
 
 
+def _cruise_captured(pilot: SitlPilot, params: Mapping[str, float]) -> Callable[[], bool]:
+    """Condition for the end of the take-off overspeed: the full-throttle climb can leave the aircraft well above
+    AIRSPEED_CRUISE, and TECS bleeds that energy at idle throttle. Trim read before then is near idle. Holds once
+    a real airspeed reading has stayed at or below cruise for CRUISE_CAPTURE_HOLD_S."""
+    below_since: Optional[float] = None
+
+    def captured() -> bool:
+        nonlocal below_since
+        if not pilot.has_airspeed or pilot.airspeed > params["AIRSPEED_CRUISE"]:
+            below_since = None
+            return False
+        if below_since is None:
+            below_since = pilot.t_s
+        return pilot.t_s - below_since >= CRUISE_CAPTURE_HOLD_S
+    return captured
+
+
 def _enter_cruise(pilot: SitlPilot, params: Mapping[str, float], is_quadplane: bool) -> None:
     pilot.set_rc(2, cruise_stick_pwm(params))
     log = pilot.log
@@ -276,6 +299,8 @@ def _enter_cruise(pilot: SitlPilot, params: Mapping[str, float], is_quadplane: b
         pilot.require(TRANSITION_TIMEOUT_S, lambda: _transition_done(log), "the VTOL -> fixed-wing transition")
         pilot.wait(POST_TRANSITION_S)
         log.transition_end_t_s = pilot.t_s
+    pilot.require(CRUISE_CAPTURE_TIMEOUT_S, _cruise_captured(pilot, params),
+                  f"airspeed down to the cruise airspeed {params['AIRSPEED_CRUISE']} m/s after the take-off")
     pilot.wait(CRUISE_SETTLE_S)
 
 

@@ -1,9 +1,10 @@
 """COTS hardware schemas. Column names follow SRS §4.2; `capacity_wh` and `bsfc_kg_kwh` are
 catalog (I/O-boundary) units and are exposed in SI via `capacity_j` / `bsfc_kg_per_j`."""
 
-from typing import Annotated, Final, Literal, Optional
+import math
+from typing import Annotated, Any, Final, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ModelWrapValidatorHandler, computed_field, model_validator
 
 from src.schemas.assumptions import Chemistry
 from src.schemas.requirements import CUBE_ORANGE_PLUS, CUSTOM_PAYLOAD, FlightControllerId
@@ -292,6 +293,9 @@ class ComponentNeeds(BaseModel):
     vtol_thrust_per_motor_n: Optional[float] = Field(default=None, gt=0)
     vtol_motor_count: int = Field(default=MIN_VTOL_ROTORS, ge=MIN_VTOL_ROTORS, le=8)
     generator_power_w: Optional[float] = Field(default=None, gt=0)
+    # The genset mass sizing booked (ruling L-17: the BOM's own pick); select_bom refuses a different one. None for an
+    # electric design and in needs built before it.
+    generator_booked_kg: Optional[float] = Field(default=None, gt=0)
     flight_controller: FlightControllerId = CUBE_ORANGE_PLUS
     companion_computer: bool = False
     payload_model: str = CUSTOM_PAYLOAD  # a catalogue name is used as-is; Custom is matched by mass
@@ -313,6 +317,11 @@ class ComponentNeeds(BaseModel):
     rc_receiver_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     telemetry_link_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     avionics_notes: tuple[str, ...] = ()
+
+
+HARDWARE_MASS_KEY: Final[str] = "total_hardware_mass_kg"  # SelectedBOM's computed field, written to bom.json
+# A saved total must equal the recomputed one: the JSON float round trip, the same basis as fpv_state.AIR_MASS_REL_TOL.
+HARDWARE_MASS_REL_TOL: Final[float] = 1e-9
 
 
 class SelectedBOM(BaseModel):
@@ -343,6 +352,20 @@ class SelectedBOM(BaseModel):
     rc_receiver: Optional[RcReceiver] = None
     telemetry_link: Optional[TelemetryLink] = None
     avionics_notes: tuple[str, ...] = ()
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _saved_hardware_mass(cls, data: Any, handler: ModelWrapValidatorHandler["SelectedBOM"]) -> "SelectedBOM":
+        """A saved bom.json carries the computed total: accept it only when it equals the recomputed value."""
+        if not isinstance(data, dict) or HARDWARE_MASS_KEY not in data:
+            return handler(data)
+        saved = data[HARDWARE_MASS_KEY]
+        bom = handler({k: v for k, v in data.items() if k != HARDWARE_MASS_KEY})
+        if not isinstance(saved, (int, float)) or not math.isclose(
+                saved, bom.total_hardware_mass_kg, rel_tol=HARDWARE_MASS_REL_TOL):
+            raise ValueError(f"{HARDWARE_MASS_KEY} {saved!r} does not match the parts' "
+                             f"{bom.total_hardware_mass_kg!r} kg")
+        return bom
 
     @property
     def built_payload(self) -> Payload:

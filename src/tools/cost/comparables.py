@@ -24,6 +24,8 @@ STATOR_HEIGHT_TOLERANCE_MM: Final[float] = 4.0  # ±1 stator height step (12, 14
 KV_BAND: Final[float] = 0.25  # ±25 % KV: same winding class (spec: "a KV band")
 MOTOR_POWER_BAND: Final[float] = 0.30  # parts with no stator code (axial-flux): rated power ±30 %
 PROP_DP_TOLERANCE: Final[float] = 0.10  # spec §5.2: "prop D×P within ±10 %"
+LI_ION_FULL_CELL_V: Final[float] = 4.2  # a full Li-ion cell: an ESC's max voltage over this is its series count
+ESC_NO_ROW_REASON: Final[str] = "no sourced {low:g}–{high:g} A aircraft ESC runs on a {cells}S pack"
 ESC_CURRENT_BAND: Final[tuple[float, float]] = (1.0, 1.5)  # continuous A from the part's rating up to +50 %
 ESC_VOLTAGE_HEADROOM: Final[float] = 2.0  # max voltage from the part's up to 2x (one cell-count class above)
 CELL_CAPACITY_BAND: Final[float] = 0.15  # Ah ±15 % within one chemistry and format
@@ -125,6 +127,13 @@ def propeller_matches(part: Propeller, prices: PriceList) -> Matches:
                       _band(_attr(row, "pitch_in"), p_in, PROP_DP_TOLERANCE))
 
     return _matched(prices.comparables("propeller"), distance)
+
+
+def esc_no_row_reason(part: Esc) -> str:
+    """Why an ESC with no matching row has no estimate: the current band and pack size its key looks for."""
+    low, high = part.continuous_current_a * ESC_CURRENT_BAND[0], part.continuous_current_a * ESC_CURRENT_BAND[1]
+    cells = round(part.max_voltage_v / LI_ION_FULL_CELL_V)
+    return ESC_NO_ROW_REASON.format(low=low, high=high, cells=cells)
 
 
 def esc_matches(part: Esc, prices: PriceList) -> Matches:

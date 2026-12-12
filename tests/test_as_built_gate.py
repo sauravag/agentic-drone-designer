@@ -11,6 +11,7 @@ import pytest
 from src.agent import critic, nodes, report
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import UNCHECKED_KIT_LOAD_CASES_TEXT
+from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, SizingOutput
 from src.tools.as_built.agreement import AGREEMENT_TOLERANCE
 from src.tools.as_built.closure import CYCLE_RESOLVED_KIT_SOURCE, CYCLE_SKIP_FLAG, KIT_SOURCE, MODEL_ESTIMATE
@@ -249,6 +250,7 @@ def test_an_agent_run_of_g1_converges_with_the_agreement_warning(tmp_path: Path,
                                                                  monkeypatch: pytest.MonkeyPatch) -> None:
     from src import pipeline
     from src.agent.graph import run_agent
+    from src.tools.as_built import closure
     from tests.agent_fakes import ScriptedLLM, agent_context, seeded_catalog
     from tests.test_flight_control import load_design
 
@@ -261,11 +263,19 @@ def test_an_agent_run_of_g1_converges_with_the_agreement_warning(tmp_path: Path,
             "as_built_mass_kg": sizing.mtow_kg * G1_CAD_RATIO, "static_margin": 0.11, "collision_count": 0,
             "kit_warning": None, "as_built_ledger": None, "built_pod_m": None, "viewer_model_path": None})
 
+    def cycle_resolved(*args: object) -> object:
+        # Task 7 (K-36, rulings L-2/L-8): the live g1 settles on its kit, so no live reference resolves a cycle any
+        # more; its closure is labelled cycle-resolved here to keep the K-64 warning path under test end to end
+        closed = real_closed(*args)
+        return replace(closed, sizing=closed.sizing.model_copy(update={"structure_source": CYCLE_RESOLVED_KIT_SOURCE}))
+
+    real_closed = closure._closed
+    monkeypatch.setattr(closure, "_closed", cycle_resolved)
     monkeypatch.setattr(pipeline, "run_aero_cad", fake_aero_cad)
     monkeypatch.setattr(critic, "_ld_gate", lambda s, a: critic.GateResult("lift_to_drag", True, "stub (K-64 test)"))
     ctx = replace(agent_context(tmp_path, seeded_catalog(tmp_path), ScriptedLLM(draft=None)), with_aero_cad=True)
     state = run_agent(ctx, requirements=G1_ELECTRIC_FW)
-    assert state["sizing_results"].structure_source == CYCLE_RESOLVED_KIT_SOURCE  # g1's K-57 cycle on the host
+    assert state["sizing_results"].structure_source == CYCLE_RESOLVED_KIT_SOURCE
     assert state["converged"]
     gate = next(g for g in state["gate_results"] if g["name"] == "as_built_agreement")
     assert gate["passed"] and "WARNING" in gate["detail"] and "sized and built disagree by -3.1 %" in gate["detail"]
@@ -320,37 +330,50 @@ def test_a_ledger_without_a_gear_key_counts_as_no_cad_gear() -> None:
     assert gate.passed and "sizing 0.500 kg, CAD 0.000 kg" in gate.detail and "no CAD ledger" not in gate.detail
 
 
+def _gearless_requirements(case: str) -> OperationalRequirements:
+    """The gearless missions: g1_hand, g1_epp_hand (NightHawk2-UZ) and the EPP hand launch as it flew the Raptor
+    (later-queue Task 13 swapped the example to the NightHawk2-UZ, which settles on its kit; the Raptor row keeps the
+    cycle-resolved failing-gate case)."""
+    from tests.reference_designs import CASES, RAPTOR_EPP_HAND
+
+    return RAPTOR_EPP_HAND if case == "raptor_epp_hand" else CASES[case]
+
+
 def _gearless(case: str, sized: float) -> SizingOutput:
     """The reference's own (gearless, hand-launched) sizing, labelled as its closure labels it, at its closed MTOW."""
     from src.tools.sizing.mission_solver import size_aircraft
-    from tests.reference_designs import CASES
 
-    sizing = size_aircraft(CASES[case])
+    sizing = size_aircraft(_gearless_requirements(case))
     assert sizing.gear_kind == "none" and sizing.empty_mass_breakdown.get("landing_gear", 0.0) == 0.0
-    source = KIT_SOURCE if case == "g1_hand" else CYCLE_RESOLVED_KIT_SOURCE
+    source = CYCLE_RESOLVED_KIT_SOURCE if case == "raptor_epp_hand" else KIT_SOURCE
     return sizing.model_copy(update={"mtow_kg": sized, "structure_source": source})
 
 
-@pytest.mark.parametrize("case, sized, built, passed, gap", [
-    ("g1_hand", 7.001, 7.001, True, "+0.0 %"),        # Task 16 Docker: kit, no gear on either side
+@pytest.mark.parametrize("case, sized, built, passed, gap, names_cap", [
+    ("g1_hand", 7.001, 7.001, True, "+0.0 %", False),        # Task 16 Docker: kit, no gear on either side (later-queue
+                                                      # Task 15 Docker: 7.001 / 7.001 kg again)
     # final review I1 / K-70: cycle-resolved and 14.3 % heavier as built, its wing (sized at the 8.333 m/s hand-launch
     # stall cap) stalls above the cap at the as-built mass, so the gate fails and names the cap (was a K-64 warning)
-    ("g1_epp_hand", 3.563, 4.072, False, "+14.3 %"),
+    ("raptor_epp_hand", 3.563, 4.072, False, "+14.3 %", True),
+    # Later-queue Tasks 14-15 Docker (user decision L-20: accepted as a known result, the tolerance unchanged): the
+    # NightHawk EPP kit settles at 3.861 kg on the host, CAD balances it at wing station 0.50 (the host books 0.30) and
+    # builds 4.017 kg; the gate fails at +4.0 % (a settled kit: the K-70 stall-cap clause is the cycle-resolved case's)
+    ("g1_epp_hand", 3.861, 4.017, False, "+4.0 %", False),
 ])
 def test_hand_launched_kits_with_a_gearless_ledger_say_no_gear(case: str, sized: float, built: float, passed: bool,
-                                                               gap: str, tmp_path: Path) -> None:
+                                                               gap: str, names_cap: bool, tmp_path: Path) -> None:
     from src.tools.database.matcher import select_bom
     from src.tools.database.seed_data import seed_database
     from src.tools.sizing.mission_solver import component_needs
-    from tests.reference_designs import CASES
 
     sizing = _gearless(case, sized)
-    bom = select_bom(seed_database(tmp_path / "catalog.db"), component_needs(sizing, CASES[case]))
+    req = _gearless_requirements(case)
+    bom = select_bom(seed_database(tmp_path / "catalog.db"), component_needs(sizing, req))
     built_cad = cad(as_built=built, as_built_ledger={"wing": 0.5, "fuselage": 0.4})
-    gate = critic.agreement_gate(sizing, built_cad, CASES[case], bom)
+    gate = critic.agreement_gate(sizing, built_cad, req, bom)
     assert gate.passed is passed and gap in gate.detail
     assert "no landing gear on either side" in gate.detail and "not separable" not in gate.detail
-    assert passed or "hand-launch stall cap" in gate.detail
+    assert ("hand-launch stall cap" in gate.detail) is names_cap
 
 
 # ---------------------------------------------------------------- re-review out-of-scope observations ---

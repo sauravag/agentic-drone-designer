@@ -1,7 +1,7 @@
 """EPP sizing speed (final review F1) without changing its physics.
 
 The speed-ups (a vectorised torque integral reused across stations, a vectorised pad crush integral, memoised spar and
-block selections on frozen inputs) must leave the G1_EPP_HAND reference design exactly as it was sized before them:
+block selections on frozen inputs) must leave the EPP hand-launch reference design exactly as it was sized before them:
 the same tubes and block sizes, the same masses within float noise. The baseline numbers below were recorded on the
 branch before the change (a2cc1bf) and re-baselined 2026-12-02 (electrical phase 2: named avionics replace the
 avionics allowance and the systems-fraction wiring share; docs/superpowers/plans/
@@ -9,6 +9,8 @@ avionics allowance and the systems-fraction wiring share; docs/superpowers/plans
 regulated rails of ruling F-1 and the analog power module of ruling F-2; same notes file), then again 2026-12-03 for
 kit-fix Step 1 (3.015 -> 3.547 kg: the NextVision Raptor booked at its 0.64 kg datasheet mass instead of the edited
 0.5 kg, and the rounded 4S4P pack booked in sizing; docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md).
+Later-queue Task 13 (2026-12-10) swapped the example's payload to the NightHawk2-UZ; these pins stay on the Raptor
+mission (`tests.reference_designs.RAPTOR_EPP_HAND`), unchanged.
 """
 
 import time
@@ -23,7 +25,8 @@ from src.tools.fabrication import wing_stiffness
 from src.tools.sizing import epp_mass
 from src.tools.sizing.mission_solver import size_aircraft
 from src.tools.structures import foam_impact, spar_tube
-from src.ui.examples import G1_EPP_HAND, G1_HAND_LAUNCH
+from src.ui.examples import G1_HAND_LAUNCH
+from tests.reference_designs import RAPTOR_EPP_HAND
 
 FLOAT_NOISE_REL: Final[float] = 1e-9
 # Step 1 re-baseline (kit-fix spec §5.1): every value below moved with the heavier design (module docstring).
@@ -61,7 +64,7 @@ EPP_TIME_SLACK_S: Final[float] = 1.0
 
 @pytest.fixture(scope="module")
 def epp_sized() -> SizingOutput:
-    return size_aircraft(G1_EPP_HAND)
+    return size_aircraft(RAPTOR_EPP_HAND)
 
 
 def _wing_spar(s: SizingOutput) -> spar_tube.WingSpar:
@@ -116,5 +119,5 @@ def test_epp_sizing_is_within_a_small_multiple_of_built_up_sizing() -> None:
     size_aircraft(G1_HAND_LAUNCH)  # warm the shared tables and airfoil caches first
     built_up_s = _timed_sizing(G1_HAND_LAUNCH)
     _clear_epp_caches()  # time the EPP selections cold, not from a previous test's memo
-    epp_s = _timed_sizing(G1_EPP_HAND)
+    epp_s = _timed_sizing(RAPTOR_EPP_HAND)
     assert epp_s < EPP_TIME_RATIO_MAX * built_up_s + EPP_TIME_SLACK_S, (epp_s, built_up_s)

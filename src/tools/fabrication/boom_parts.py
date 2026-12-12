@@ -27,7 +27,7 @@
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final, Optional, Sequence
 
 import build123d as bd
@@ -40,11 +40,15 @@ from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.fuselage_parts import socket_axis_m, station_location
 from src.tools.fabrication.kit import KitPart, TubePart, TubeRole
 from src.tools.fabrication.rib_outline import Hole, camber_point, circle_face, drill, keeps_web, largest_face, rect_face
-from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, KitUnavailable, SparPlan, boom_tube, lift_boom_tube
+from src.tools.fabrication.tubes import (
+    FIT_EPS_M, MIN_WEB_M, KitUnavailable, SparPlan, boom_tube, lift_boom_candidates, lift_boom_refusal,
+)
 from src.tools.fabrication.wing_parts import (
     RibKeepOut,
     TailSpars,
+    clear_rib_stations,
     has_root_block,
+    panel_rib_stations,
     panel_start_m,
     spar_hole_m,
     wing_rib_stations,
@@ -168,12 +172,23 @@ def _clamp_keep_out(y_boom: float, tube: TubeStock, settings: FabricationSetting
     return RibKeepOut(y_boom, _hole_d(tube, settings) / 2.0 + MIN_WEB_M + t_rib + t_rib / 2.0)
 
 
-def lift_boom_keep_out(layout: AircraftLayout, settings: FabricationSettings,
-                       lift_thrust_n: Optional[float]) -> tuple[RibKeepOut, ...]:
-    """One keep-out zone per lift boom (none for a fixed-wing layout), from the tube R21 sizes for it."""
+def lift_boom_keep_out(layout: AircraftLayout, settings: FabricationSettings, lift_thrust_n: Optional[float],
+                       spar: SparPlan) -> tuple[RibKeepOut, ...]:
+    """One keep-out zone per lift boom (none for a fixed-wing layout), from the tube `lift_boom_choice` picks for it
+    on `spar` (K-36, ruling L-3)."""
     thrust = _lift_thrust_n(layout, lift_thrust_n)
-    return tuple(_clamp_keep_out(abs(b.y_m), _lift_tube(b, layout, thrust, settings), settings)
+    return tuple(_clamp_keep_out(abs(b.y_m), lift_boom_choice(b, layout, thrust, spar, settings), settings)
                  for b in layout.vtol_booms)
+
+
+def _ribs_clear_of(spar: SparPlan, layout: AircraftLayout, keep_out: Sequence[RibKeepOut]) -> SparPlan:
+    """`spar` with its wing ribs at the nominal pitch moved clear of `keep_out` (as `build_kit.stiffened_spar_plan`
+    places them); a wing with only its root rib (EPP, spec 6.5) has none to move."""
+    semi = layout.wing.semi_span_m
+    if len(wing_rib_stations(spar, semi)) <= 1:
+        return spar
+    nominal = panel_rib_stations(spar.joint_y_m, semi)
+    return replace(spar, rib_stations_m=clear_rib_stations(nominal, keep_out, semi))
 
 
 def _clamp(boom: Boom, tube: TubeStock, layout: AircraftLayout, spar: SparPlan,
@@ -266,12 +281,36 @@ def _tail_tubes(layout: AircraftLayout, settings: FabricationSettings) -> list[T
     return [] if boom is None else [_tube("TB-1", "tail_boom", boom_tube(boom.diameter_m, settings), boom, boom.z_m)]
 
 
-def _lift_tube(boom: Boom, layout: AircraftLayout, thrust_n: float, settings: FabricationSettings) -> TubeStock:
-    """R21: sized for one motor's thrust at the hub on this boom farthest from the clamp (the spar axis)."""
+def _lift_arm_m(boom: Boom, layout: AircraftLayout) -> float:
+    """R21 arm: from the clamp (the spar axis) to the hub on this boom farthest from it."""
     clamp_x = socket_axis_m(layout, abs(boom.y_m))[0]
     hubs = [x for x, y, _ in layout.rotor_positions if (y > 0) == (boom.y_m > 0)]
-    arm = max((abs(x - clamp_x) for x in hubs), default=0.0)
-    return lift_boom_tube(thrust_n, arm, boom.diameter_m, settings)
+    return max((abs(x - clamp_x) for x in hubs), default=0.0)
+
+
+def lift_boom_choice(boom: Boom, layout: AircraftLayout, thrust_n: float, spar: SparPlan,
+                     settings: FabricationSettings) -> TubeStock:
+    """K-36, ruling L-3: the first of `lift_boom_candidates` (R21/R22, lightest first) whose clamp can be cut against
+    the wing ribs moved clear of that tube's own keep-out (`_ribs_clear_of`). None: `lift_boom_refusal` when no tube
+    passes R21/R22, else the clamp refusal of the tube the OD-first pick took (the smallest, then lightest).
+    The keep-out puts the candidate at every boom: the layout places lift booms in mirrored pairs (same |y|, diameter
+    and hub arms), so both sides choose the same tube and one panel's ribs serve both (review M7, pinned by
+    tests/test_root_choice.py)."""
+    arm = _lift_arm_m(boom, layout)
+    candidates = lift_boom_candidates(thrust_n, arm, boom.diameter_m, settings)
+    if not candidates:
+        raise lift_boom_refusal(thrust_n, arm, boom.diameter_m, settings)
+    refusals: list[KitUnavailable] = []
+    for tube in candidates:
+        keep_out = tuple(_clamp_keep_out(abs(b.y_m), tube, settings) for b in layout.vtol_booms)
+        try:
+            _clamp(boom, tube, layout, _ribs_clear_of(spar, layout, keep_out), settings)
+        except KitUnavailable as exc:
+            refusals.append(exc)
+            continue
+        return tube
+    od_first = min(range(len(candidates)), key=lambda k: (candidates[k].od_m, candidates[k].area_m2))
+    raise refusals[od_first]
 
 
 def _lift_thrust_n(layout: AircraftLayout, lift_thrust_n: Optional[float]) -> float:
@@ -300,7 +339,7 @@ def boom_parts(
     boom_z: dict[int, float] = {}
     boom_od: dict[int, float] = {}
     for boom in layout.vtol_booms:
-        stock = _lift_tube(boom, layout, thrust, settings)
+        stock = lift_boom_choice(boom, layout, thrust, spar, settings)
         clamp = _clamp(boom, stock, layout, spar, settings)
         boom_z[clamp.side], boom_od[clamp.side] = clamp.boom.y_m, stock.od_m
         parts += _clamp_plates(clamp, settings)

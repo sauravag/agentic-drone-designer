@@ -59,7 +59,7 @@ def _panels(design: Design) -> list[PanelLoad]:
 
 
 def test_constants_are_the_controllers_calls() -> None:
-    # K-26 sourced belly sink: 7 ft/s (14 CFR 23.473(d) floor); the strokes stay unsourced estimates (K-28)
+    # K-26 sourced belly sink: 7 ft/s (14 CFR 23.473(d) floor); the strokes are cited as conservative (Xing et al. 2023, EPP_STROKE_SOURCE)
     assert (BELLY_SINK_MS, PAD_STROKE_FRACTION, NOSE_STROKE_FRACTION) == (2.1336, 0.5, 0.5)
     assert BELLY_ATTITUDE_DEG == 5.0
 
@@ -229,9 +229,9 @@ def test_epp_kits_run_the_foam_checks(catalog: Path) -> None:
     booked = epp_block_sizes(sizing.mtow_kg, sizing.fuselage_length_m, sizing.fuselage_diameter_m,
                              sizing_pad_end_m(sizing.fuselage_length_m, sizing.wing_area_m2, sizing.wingspan_m),
                              epp_kit.kit_epp_foam(sizing))
-    # Step 1 re-baseline (kit-fix spec §5.1): booked and built were both 20 / 40 mm. The heavier design (Raptor at its
-    # datasheet mass) books a 45 mm nose on its sized pod; the wider kit pod builds 40 mm (the kit's build-sheet block
-    # note says so; Step 3 feeds the kit pod back into sizing).
+    # Step 1 re-baseline (kit-fix spec §5.1; the example flew the Raptor until later-queue Task 13): booked and built
+    # were both 20 / 40 mm. The heavier design (Raptor at its datasheet mass) books a 45 mm nose on its sized pod; the
+    # wider kit pod builds 40 mm (the kit's build-sheet block note says so; Step 3 feeds the kit pod back into sizing).
     # STEP 3 (plan Task 13/14, the kit pod and built mass fed back into sizing): restore the invariant
     # `booked == built` here, (booked.pad_thickness_m, booked.nose_length_m) == approx((report.pad_thickness_m,
     # report.nose_length_m)), in place of the two pinned pairs below; Task 17's re-baseline checks it is restored.
