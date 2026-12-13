@@ -369,7 +369,7 @@ def test_first_order_step_has_no_overshoot_and_settles_in_three_tau() -> None:
     result = analyse_step(*_first_order(0.4), step_time_s=1.0, window_s=6.0)
     assert result.overshoot == 0.0 and result.step_deg == pytest.approx(15.0)
     assert result.settling_s == pytest.approx(math.log(20) * 0.4, abs=0.03)  # 5 % band
-    assert result.passes(0.2, 3.0)
+    assert result.passes(0.2, 3.0, 0.10)
 
 
 def test_underdamped_step_reports_overshoot() -> None:
@@ -380,12 +380,44 @@ def test_underdamped_step_reports_overshoot() -> None:
             + zeta / math.sqrt(1 - zeta**2) * math.sin(wd * (t - 1)))) for t in times]
     result = analyse_step(times, resp, [0.0 if t < 1 else 10.0 for t in times], 1.0, 6.0)
     assert result.overshoot == pytest.approx(math.exp(-zeta * math.pi / math.sqrt(1 - zeta**2)), abs=0.01)
-    assert not result.passes(0.2, 3.0)
+    assert not result.passes(0.2, 3.0, 0.10)
 
 
 def test_response_that_never_settles_reports_the_window() -> None:
     times, resp, ref = _first_order(5.0)
     assert analyse_step(times, resp, ref, 1.0, 6.0).settling_s == 6.0
+
+
+def _offset_step(offset: float, tau: float = 0.3, target: float = 15.0) -> tuple[list, list, list]:
+    """A first-order response that settles at target + offset (a steady bank error, as ArduPlane's P-only angle
+    loop leaves in a turn), not at the commanded target."""
+    times, response, reference = _first_order(tau, target)
+    final = target + offset
+    return times, [r * final / target for r in response], reference
+
+
+def test_settling_is_measured_around_the_response_final_value() -> None:
+    # Arrange: settles 0.8 deg past a 15 deg target (5.3 % of the step): outside a band around the target
+    times, resp, ref = _offset_step(0.8)
+    # Act
+    result = analyse_step(times, resp, ref, 1.0, 6.0)
+    # Assert: it settles (around its own final value) well inside 3 s, and the offset is reported on its own
+    assert result.settling_s < 3.0
+    assert result.final_deg == pytest.approx(15.8, abs=0.01)
+    assert result.steady_state_error == pytest.approx(0.8 / 15.0, abs=0.002)
+
+
+def test_a_steady_offset_within_the_limit_passes_and_a_large_one_fails() -> None:
+    small = analyse_step(*_offset_step(0.8), step_time_s=1.0, window_s=6.0)
+    large = analyse_step(*_offset_step(3.0), step_time_s=1.0, window_s=6.0)
+    assert small.passes(0.2, 3.0, 0.10)
+    assert large.settling_s < 3.0 and not large.passes(0.2, 3.0, 0.10)
+
+
+def test_a_response_still_drifting_at_the_end_is_not_settled() -> None:
+    times, resp, ref = _first_order(5.0)
+    result = analyse_step(times, resp, ref, 1.0, 6.0)
+    assert result.settling_s == 6.0 and result.steady_state_error > 0.10
 
 
 def test_step_analysis_rejects_missing_or_tiny_steps() -> None:

@@ -295,6 +295,9 @@ class PlantCaseResult(_Frozen):
     roll_settling_s: NonNegative
     pitch_overshoot: NonNegative
     pitch_settling_s: NonNegative
+    # fraction of the step; None on a record saved before the steady-state error was gated
+    roll_steady_state_error: Optional[NonNegative] = None
+    pitch_steady_state_error: Optional[NonNegative] = None
     error: Optional[str] = None  # set when the flight crashed; the metrics are then 0
 
 
@@ -307,6 +310,9 @@ class FCSArtifacts(_Frozen):
     pitch_overshoot: NonNegative
     roll_settling_s: NonNegative
     pitch_settling_s: NonNegative
+    # |final value - command| / step, worst over the plants; None on a record saved before it was gated
+    roll_steady_state_error: Optional[NonNegative] = None
+    pitch_steady_state_error: Optional[NonNegative] = None
     max_transition_altitude_loss_m: NonNegative
     gain_scale: Positive = 1.0
     attempts: int = Field(default=1, ge=1)

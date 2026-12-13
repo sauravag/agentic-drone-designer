@@ -46,7 +46,8 @@ from src.tools.database.seed_data import CATALOG_VERSION, DEFAULT_DB_PATH, catal
 from src.tools.sizing.genset_mass import is_estimate_genset
 from src.tools.flight_control.flight_model import FlightModelError
 from src.tools.flight_control.param_generator import ParamGenerationError
-from src.tools.flight_control.runtime import (MAX_OVERSHOOT, MAX_SETTLING_S, MAX_TRANSITION_ALT_LOSS_M,
+from src.tools.flight_control.runtime import (MAX_OVERSHOOT, MAX_SETTLING_S, MAX_STEADY_STATE_ERROR,
+                                              MAX_TRANSITION_ALT_LOSS_M,
                                               SitlValidationError, sitl_available)
 from src.tools.fpv.bom import select_fpv_bom
 from src.tools.fpv.sizing import size_fpv
@@ -161,6 +162,11 @@ def _write_json(path: Path, payload: BaseModel | dict) -> None:
     path.write_text(json.dumps(data, indent=2))
 
 
+def _offset_text(error: Optional[float]) -> str:
+    """A steady roll/pitch offset as a percentage; a record saved before it was measured says so."""
+    return "not measured" if error is None else f"{error:.0%}"
+
+
 def _governing_note(fcs: FCSArtifacts) -> str:
     """'worst case: <plant>', plus the crash when that plant never completed a flight (its metrics are zeros)."""
     crash = next((c.error for c in fcs.perturbation_cases if c.case == fcs.governing_case and c.error), None)
@@ -190,10 +196,13 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
     notes: list[str] = list(closure_notes)
     if fcs is not None and not fcs.passed:
         notes.append(f"SITL doublet test failed after {fcs.attempts} attempt(s) ({_governing_note(fcs)}): "
-                     f"roll overshoot {fcs.roll_overshoot:.0%} / settling {fcs.roll_settling_s:.1f} s, "
-                     f"pitch overshoot {fcs.pitch_overshoot:.0%} / settling {fcs.pitch_settling_s:.1f} s, "
+                     f"roll overshoot {fcs.roll_overshoot:.0%} / settling {fcs.roll_settling_s:.1f} s / "
+                     f"offset {_offset_text(fcs.roll_steady_state_error)}, "
+                     f"pitch overshoot {fcs.pitch_overshoot:.0%} / settling {fcs.pitch_settling_s:.1f} s / "
+                     f"offset {_offset_text(fcs.pitch_steady_state_error)}, "
                      f"transition altitude loss {fcs.max_transition_altitude_loss_m:.1f} m "
-                     f"(limits {MAX_OVERSHOOT:.0%}, {MAX_SETTLING_S:g} s, {MAX_TRANSITION_ALT_LOSS_M:g} m).")
+                     f"(limits {MAX_OVERSHOOT:.0%}, {MAX_SETTLING_S:g} s, {MAX_STEADY_STATE_ERROR:.0%}, "
+                     f"{MAX_TRANSITION_ALT_LOSS_M:g} m).")
     if aero is not None:
         notes.extend(_ld_notes(sizing, aero))
     if cad is not None:

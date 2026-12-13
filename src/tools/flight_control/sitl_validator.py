@@ -38,7 +38,8 @@ from src.tools.flight_control.flight_test import (PITCH_STEP_DEG, STEP_HOLD_S, F
                                                   fly_acceptance_test)
 from src.tools.flight_control.jsbsim_exporter import export_jsbsim
 from src.tools.flight_control.runtime import (ARDUPLANE_BINARY, MAX_OVERSHOOT, MAX_SETTLING_S,
-                                              MAX_TRANSITION_ALT_LOSS_M, SitlUnavailableError,
+                                              MAX_STEADY_STATE_ERROR, MAX_TRANSITION_ALT_LOSS_M,
+                                              SitlUnavailableError,
                                               SitlValidationError, sitl_available)
 from src.tools.flight_control.perturbation import NOMINAL_CASE, PERTURBED_CASES, perturbed_model
 from src.tools.flight_control.sitl_bridge import Home, JsonPhysicsBridge
@@ -194,14 +195,15 @@ def score(log: FlightLog, gain_scale: float) -> AttemptResult:
         end: float = log.transition_end_t_s if log.transition_end_t_s is not None else log.samples[-1].t_s
         segment: list[float] = [x.alt_m for x in log.samples if log.transition_start_t_s <= x.t_s <= end]
         loss = altitude_loss_m(segment, log.transition_start_alt_m)
-    passed: bool = (roll.passes(MAX_OVERSHOOT, MAX_SETTLING_S) and pitch.passes(MAX_OVERSHOOT, MAX_SETTLING_S)
+    passed: bool = (roll.passes(MAX_OVERSHOOT, MAX_SETTLING_S, MAX_STEADY_STATE_ERROR) and pitch.passes(MAX_OVERSHOOT, MAX_SETTLING_S, MAX_STEADY_STATE_ERROR)
                     and loss < MAX_TRANSITION_ALT_LOSS_M)
     return AttemptResult(gain_scale=gain_scale, passed=passed, roll=roll, pitch=pitch, transition_alt_loss_m=loss,
                          trim_throttle_pct=log.trim_throttle_pct)
 
 
 def _ratio(step: StepResponse) -> float:
-    return max(step.overshoot / MAX_OVERSHOOT, step.settling_s / MAX_SETTLING_S)
+    return max(step.overshoot / MAX_OVERSHOOT, step.settling_s / MAX_SETTLING_S,
+               step.steady_state_error / MAX_STEADY_STATE_ERROR)
 
 
 def _case_severity(result: AttemptResult) -> float:
@@ -220,7 +222,9 @@ def _worst_step(results: Sequence[AttemptResult], attr: str, governing: AttemptR
         return None
     base: StepResponse = getattr(governing, attr) or steps[0]
     return StepResponse(step_deg=base.step_deg, target_deg=base.target_deg, peak_deg=base.peak_deg,
-                        overshoot=max(s.overshoot for s in steps), settling_s=max(s.settling_s for s in steps))
+                        overshoot=max(s.overshoot for s in steps), settling_s=max(s.settling_s for s in steps),
+                        final_deg=base.final_deg,
+                        steady_state_error=max(s.steady_state_error for s in steps))
 
 
 def combine(gain_scale: float, scores: Sequence[CaseScore]) -> AttemptResult:
@@ -239,7 +243,7 @@ def combine(gain_scale: float, scores: Sequence[CaseScore]) -> AttemptResult:
     errors: list[str] = [f"{c.case}: {c.result.error}" for c in scores if c.result.error]
     all_done: bool = all(c.result.roll is not None and c.result.pitch is not None for c in scores)
     passed: bool = (all_done and roll is not None and pitch is not None
-                    and roll.passes(MAX_OVERSHOOT, MAX_SETTLING_S) and pitch.passes(MAX_OVERSHOOT, MAX_SETTLING_S)
+                    and roll.passes(MAX_OVERSHOOT, MAX_SETTLING_S, MAX_STEADY_STATE_ERROR) and pitch.passes(MAX_OVERSHOOT, MAX_SETTLING_S, MAX_STEADY_STATE_ERROR)
                     and loss < MAX_TRANSITION_ALT_LOSS_M)
     return AttemptResult(gain_scale=gain_scale, passed=passed, roll=roll, pitch=pitch, transition_alt_loss_m=loss,
                          trim_throttle_pct=nominal.trim_throttle_pct if nominal else None,
@@ -253,6 +257,7 @@ def _report(attempts: list[AttemptResult], final_log: Optional[FlightLog], param
         "replay_attempt": replay_attempt,  # attempt number whose sitl/attempt_N trace is the final flight
         "combined_step_note": COMBINED_STEP_NOTE,
         "thresholds": {"max_overshoot": MAX_OVERSHOOT, "max_settling_s": MAX_SETTLING_S,
+                       "max_steady_state_error": MAX_STEADY_STATE_ERROR,
                        "max_transition_alt_loss_m": MAX_TRANSITION_ALT_LOSS_M},
         "attempts": [asdict(a) for a in attempts],
         "final_params": params,
@@ -292,7 +297,9 @@ def _case_results(result: AttemptResult) -> tuple[PlantCaseResult, ...]:
         roll, pitch = score_.roll, score_.pitch
         return {"roll_overshoot": roll.overshoot if roll else 0.0, "roll_settling_s": roll.settling_s if roll else 0.0,
                 "pitch_overshoot": pitch.overshoot if pitch else 0.0,
-                "pitch_settling_s": pitch.settling_s if pitch else 0.0}
+                "pitch_settling_s": pitch.settling_s if pitch else 0.0,
+                "roll_steady_state_error": roll.steady_state_error if roll else 0.0,
+                "pitch_steady_state_error": pitch.steady_state_error if pitch else 0.0}
     return tuple(PlantCaseResult(case=c.case, error=c.result.error, **metrics(c.result)) for c in result.cases)
 
 
@@ -315,11 +322,15 @@ def _param_header(req: OperationalRequirements, result: AttemptResult, notes: tu
 def next_gain_scale(result: AttemptResult, scale: float, last_direction: int) -> Optional[tuple[float, int]]:
     """Gain scale and direction for the retry after a failed attempt, or None to stop.
     Overshoot at or over the limit, or a crashed plant, lowers the gains; a settling-only failure raises them.
+    A failure on the steady-state error alone stops the loop: the offset comes from the P-only angle loop (TCONST),
+    not the rate gains, so no gain scale removes it.
     Reversing the previous step means no scale on the 0.75 grid satisfies both corners, so the loop stops; so does an
     up-step past MAX_GAIN_SCALE (R41)."""
     steps: list[StepResponse] = [x for x in (result.roll, result.pitch) if x is not None]
     needs_less: bool = result.error is not None or any(x.overshoot >= MAX_OVERSHOOT for x in steps)
     needs_more: bool = not needs_less and any(x.settling_s >= MAX_SETTLING_S for x in steps)
+    if not needs_less and not needs_more and any(x.steady_state_error >= MAX_STEADY_STATE_ERROR for x in steps):
+        return None
     direction: int = DIRECTION_UP if needs_more else DIRECTION_DOWN
     if last_direction == -direction:
         return None
@@ -406,6 +417,8 @@ def generate_and_verify_fcs(req: OperationalRequirements, sizing: SizingOutput, 
                         rc_loss_script_path=str(script_path), passed=best.passed,
                         roll_overshoot=best.roll.overshoot, pitch_overshoot=best.pitch.overshoot,
                         roll_settling_s=best.roll.settling_s, pitch_settling_s=best.pitch.settling_s,
+                        roll_steady_state_error=best.roll.steady_state_error,
+                        pitch_steady_state_error=best.pitch.steady_state_error,
                         max_transition_altitude_loss_m=best.transition_alt_loss_m, gain_scale=best.gain_scale,
                         attempts=len(attempts), governing_case=best.governing_case,
                         perturbation_cases=_case_results(best))

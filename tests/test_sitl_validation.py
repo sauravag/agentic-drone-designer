@@ -36,14 +36,15 @@ def test_stick_mapping() -> None:
 
 
 def _synthetic_log(ft: Any, roll_tau: float, transition_dip_m: float = 0.0, ringing: bool = False,
-                   ring_decay_s: float = 2.0) -> Any:
-    """roll_tau 2.0 settles too slowly; ringing=True adds a ~60 % roll overshoot instead (ring_decay_s 0.5: ~15 %)."""
+                   ring_decay_s: float = 2.0, roll_final_deg: float = 15.0) -> Any:
+    """roll_tau 2.0 settles too slowly; ringing=True adds a ~60 % roll overshoot instead (ring_decay_s 0.5: ~15 %).
+    roll_final_deg settles the roll away from its 15 deg command (a steady bank offset)."""
     log = ft.FlightLog()
     for i in range(1500):
         t = i * 0.04
         d = t - 20
         roll = 0.0 if t < 20 else 15 * (1 - math.exp(-d / ring_decay_s) * math.cos(3 * d)) if ringing else (
-            0.0 if t < 20 else 15 * (1 - math.exp(-d / roll_tau)))
+            0.0 if t < 20 else roll_final_deg * (1 - math.exp(-d / roll_tau)))
         pitch = 3.0 if t < 40 else 13 - 10 * math.exp(-(t - 40) / 0.3)
         alt = 40 - (transition_dip_m if 5 < t < 8 else 0.0)
         log.samples.append(ft.Sample(t, roll, pitch, 0.0 if t < 20 else 15.0, 3.0 if t < 40 else 13.0, alt, 22, 20))
@@ -72,6 +73,18 @@ def test_next_gain_scale_goes_down_for_overshoot_and_crashes_up_for_settling() -
     assert sv.next_gain_scale(slow, 1.0, sv.DIRECTION_NONE) == (pytest.approx(1 / 0.75), sv.DIRECTION_UP)
     assert sv.next_gain_scale(crash, 1.0, sv.DIRECTION_NONE) == (pytest.approx(0.75), sv.DIRECTION_DOWN)
     assert sv.next_gain_scale(slow, 0.75, sv.DIRECTION_UP) is not None  # same direction continues
+
+
+def test_a_steady_bank_offset_within_the_limit_passes_and_a_large_one_stops_the_retries() -> None:
+    ft = pytest.importorskip("src.tools.flight_control.flight_test", exc_type=ImportError)
+    sv = pytest.importorskip("src.tools.flight_control.sitl_validator", exc_type=ImportError)
+    # 0.8 deg past a 15 deg command (the 2026-12-13 g1-foam-isr run): settles, offset 5 % of the step
+    small = sv.score(_synthetic_log(ft, 0.4, roll_final_deg=15.8), 1.0)
+    assert small.passed and small.roll.steady_state_error == pytest.approx(0.8 / 15, abs=0.003)
+    # 3 deg past: settles fast but the offset fails; more gain does not remove it, so the loop stops
+    large = sv.score(_synthetic_log(ft, 0.4, roll_final_deg=18.0), 1.0)
+    assert not large.passed and large.roll.settling_s < sv.MAX_SETTLING_S
+    assert sv.next_gain_scale(large, 1.0, sv.DIRECTION_NONE) is None
 
 
 def test_next_gain_scale_stops_when_the_step_would_reverse() -> None:
@@ -788,3 +801,16 @@ def test_a_quadplane_captures_cruise_after_the_transition() -> None:
     ft._hold_trim_in_fbwa(pilot, CRUISE_PARAMS)
     assert pilot.log.transition_end_t_s == pytest.approx(transition_done_s + ft.POST_TRANSITION_S, abs=0.1)
     assert pilot.log.trim_throttle_pct == pytest.approx(49.0, abs=0.5)
+
+
+def test_the_steady_offset_rows_show_the_limit_and_are_hidden_on_records_saved_before_it() -> None:
+    from src.schemas.state import FCSArtifacts
+    from src.ui.presenters import fcs_rows
+    base = dict(param_path="p", sitl_report_path="r", passed=False, roll_overshoot=0.07, pitch_overshoot=0.1,
+                roll_settling_s=1.0, pitch_settling_s=2.0, max_transition_altitude_loss_m=0.0)
+    old = {r["Check"] for r in fcs_rows(FCSArtifacts(**base))}
+    rows = {r["Check"]: r for r in fcs_rows(FCSArtifacts(**base, roll_steady_state_error=0.12,
+                                                         pitch_steady_state_error=0.02))}
+    assert not any("steady offset" in name for name in old)
+    assert rows["Roll steady offset"]["Pass"] == "no" and rows["Roll steady offset"]["Limit"] == "< 10%"
+    assert rows["Pitch steady offset"]["Pass"] == "yes"
