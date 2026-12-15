@@ -129,7 +129,8 @@ def parse_requirements(state: DesignState, ctx: AgentContext) -> Update:
     update: Update = {"requirements": req, "run_id": run_id, "out_dir": str(out_dir),
                       "assumptions": list(assumptions), "clarification_needed": None}
     _save(ctx, update, "requirements.json", req)  # type: ignore[arg-type]
-    _save(ctx, update, "assumptions.json", state.get("design_assumptions") or DEFAULT_ASSUMPTIONS)  # type: ignore[arg-type]
+    _save(ctx, update, "assumptions.json",  # type: ignore[arg-type]
+          state.get("design_assumptions") or DEFAULT_ASSUMPTIONS)
     _save(ctx, update, "fabrication.json", state.get("fabrication") or DEFAULT_FABRICATION)  # type: ignore[arg-type]
     return update
 

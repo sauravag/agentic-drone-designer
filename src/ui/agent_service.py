@@ -18,7 +18,8 @@ from src.agent.evaluator import evaluate_as_run
 from src.agent.explorer import ExploreOption, RunBasis, explore_improvement
 from src.agent.report import inline
 from src.agent.llm import StructuredLLM
-from src.agent.nodes import MAX_ITERATIONS, AgentContext, ArtifactCallback, non_convergence_note, run_status, run_warnings
+from src.agent.nodes import (MAX_ITERATIONS, AgentContext, ArtifactCallback, non_convergence_note, run_status,
+                             run_warnings)
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.changes import ChangeSet, apply_changes
 from src.schemas.components import SelectedBOM

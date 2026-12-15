@@ -99,6 +99,8 @@ def run_agent(ctx: AgentContext, user_prompt: str = "", requirements: Optional[O
     """Run the full design loop from a natural-language prompt (or structured requirements)."""
     if not user_prompt and requirements is None:
         raise ValueError("give a natural-language prompt or structured requirements")
+    if assumptions and requirements is None:  # the prompt path writes its own notes, so these would be dropped
+        raise ValueError("parse notes go with structured requirements")
     if isinstance(requirements, FpvRequirements):  # the agent takes FPV from step 4 (spec section 8)
         raise ValueError(FPV_NOT_IN_AGENT)
     state: DesignState = initial_state(user_prompt, requirements, sizing_overrides, design_assumptions, lineage,
