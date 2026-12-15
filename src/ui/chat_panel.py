@@ -26,13 +26,13 @@ from src.ui import agent_service, design_loop
 from src.ui.agent_service import AgentRunView
 from src.ui.change_format import change_text
 from src.ui.plain_labels import CHANGE_LABELS
+from src.ui.run_folder import CHAT_FILE
 
 logger = logging.getLogger(__name__)
 
 CHAT_INPUT_KEY: Final[str] = "design_chat"
 HISTORY_PREFIX: Final[str] = "chat_"
 PROPOSAL_PREFIX: Final[str] = "use_proposal_"
-CHAT_FILE: Final[str] = "design_chat.json"
 AIRFRAME_MODE: Final[str] = "airframe"
 AUTO_OPEN_MODES: Final[tuple[str, ...]] = ("closure", AIRFRAME_MODE)  # non-convergence opens the chat (spec 7.1)
 MAX_MESSAGE_CHARS: Final[int] = 2000
