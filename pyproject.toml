@@ -32,7 +32,7 @@ agent = [
 ]
 api = [  # the web UI's back end (src/api)
     "fastapi>=0.115",
-    "uvicorn>=0.30",
+    "uvicorn>=0.30,<1",  # src.api.server extends uvicorn.Server.handle_exit
 ]
 dev = [
     "pytest>=8.0",

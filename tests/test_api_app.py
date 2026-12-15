@@ -130,8 +130,16 @@ def test_an_unknown_path_gets_the_envelope(tmp_path, catalog):
 
 def test_a_wrong_method_gets_the_envelope(tmp_path, catalog):
     with api_client(api_settings(tmp_path, catalog)) as client:
-        response = client.post("/api/meta", json={})  # JSON, so the cross-site guard lets it reach routing
+        response = client.post("/api/meta")
     assert response.status_code == 405 and response.json()["error"] == "invalid"
+
+
+def test_an_ipv6_host_header_is_parsed(tmp_path, catalog):
+    settings = ApiSettings(outputs_root=tmp_path / "outputs", db_path=catalog, allowed_hosts=("::1",))
+    with api_client(settings) as client:
+        allowed = client.get("/api/meta", headers={"host": "[::1]:8000"})
+        foreign = client.get("/api/meta", headers={"host": "[::2]:8000"})
+    assert (allowed.status_code, foreign.status_code) == (200, 400)
 
 
 def test_a_foreign_host_gets_the_envelope(tmp_path, catalog):
