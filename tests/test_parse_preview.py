@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from src.agent.agent_schemas import Altitude, Distance, Speed, Temperature
+from src.agent.agent_schemas import Altitude, Distance, Mass, Speed, Temperature
 from src.agent.parse_preview import FPV_CLARIFICATION, preview
 from src.api.limits import RateLimiter
 from src.schemas.payload_catalog import PAYLOADS
@@ -91,3 +91,17 @@ def test_rate_limiter_is_exact_under_threads():
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(lambda _: limiter.allow(), range(400)))
     assert results.count(True) == 50
+
+
+def test_an_infinite_payload_mass_counts_as_not_stated(catalog):
+    draft = _draft(payload_mass=Mass(value=float("inf"), unit="kg"))
+    result = preview(ScriptedLLM(draft=draft), "x", catalog)
+    assert result.status == "clarification" and "payload mass" in result.clarification
+    assert "payload_mass_kg" not in result.fields
+
+
+def test_non_finite_values_never_reach_a_successful_parse(catalog):
+    draft = _draft(cruise_speed=Speed(value=float("inf"), unit="m/s"), isa_temperature_offset=float("nan"))
+    result = preview(ScriptedLLM(draft=draft), "x", catalog)
+    assert result.status == "ok"
+    assert "cruise_speed_ms" not in result.fields and "isa_temperature_offset_c" not in result.fields

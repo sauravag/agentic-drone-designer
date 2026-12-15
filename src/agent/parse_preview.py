@@ -101,12 +101,20 @@ def _is_non_finite(value: Any) -> bool:
     return isinstance(value, float) and not math.isfinite(value)
 
 
+def _without_non_finite(draft: RequirementsDraft) -> RequirementsDraft:
+    """The draft with every NaN / inf number (bare or inside a quantity) cleared, i.e. counted as not stated."""
+    cleared: dict[str, None] = {name: None for name in RequirementsDraft.model_fields
+                                if _is_non_finite(getattr(draft, name))
+                                or _is_non_finite(getattr(getattr(draft, name), "value", None))}
+    return draft.model_copy(update=cleared)
+
+
 def preview(llm: StructuredLLM, text: str, db_path: Path) -> ParsePreview:
     """Raises llm.LLMError when the LLM fails; the caller maps it."""
     if FPV_PATTERN.search(text):
         return ParsePreview("clarification", MappingProxyType({}), clarification=FPV_CLARIFICATION)
     pipeline.ensure_catalog(db_path)
-    draft: RequirementsDraft = llm.parse(PARSER_SYSTEM, text, RequirementsDraft)
+    draft: RequirementsDraft = _without_non_finite(llm.parse(PARSER_SYSTEM, text, RequirementsDraft))
     outcome: ParseOutcome = parsing.to_requirements(draft, db_path)
     if outcome.requirements is None:
         return ParsePreview("clarification", MappingProxyType(_partial_fields(draft)),

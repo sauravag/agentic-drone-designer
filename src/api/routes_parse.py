@@ -15,6 +15,7 @@ from src.ui.requirements_text import value_text
 
 router = APIRouter()
 ORIGIN_CHAT: Final[str] = "chat"
+NO_LLM_MESSAGE: Final[str] = "No LLM is configured; see the settings for how to set one up."
 RATE_LIMITED_MESSAGE: Final[str] = "Too many descriptions in a minute. Wait a moment and try again."
 
 
@@ -55,5 +56,6 @@ def post_parse(body: ParseRequest, request: Request) -> dict[str, Any]:
     if problem is not None:
         raise ApiError(HTTP_CONFLICT, "not_started", problem)
     llm = agent_service.make_llm()  # LLMConfigError (a bad model setting) is a 409 through the handler
-    assert llm is not None  # make_llm is None only when llm_problem() is set, which was handled above
+    if llm is None:  # only when the key vanished between the two calls
+        raise ApiError(HTTP_CONFLICT, "not_started", NO_LLM_MESSAGE)
     return _response(preview(llm, body.text, request.app.state.settings.db_path))  # LLMError -> 502 via the handler

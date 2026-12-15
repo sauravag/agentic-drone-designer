@@ -2,7 +2,7 @@
 import pytest
 
 from src.agent import report
-from src.agent.agent_schemas import RequirementsDraft
+from src.agent.agent_schemas import Mass, RequirementsDraft
 from src.api.limits import RateLimiter
 from src.ui import agent_service
 from src.ui.plain_labels import FIELD_LABELS
@@ -79,3 +79,11 @@ def test_the_clarification_text_is_inlined(llm_client, monkeypatch):
     monkeypatch.setattr(pp, "FPV_CLARIFICATION", "ask\n[x](http://evil) <i>")
     body = llm_client.post("/api/parse", json={"text": "an fpv quad"}).json()
     assert body["clarification"] == report.inline("ask\n[x](http://evil) <i>")
+
+
+def test_an_infinite_payload_mass_is_a_clarification_not_a_422(llm_client, monkeypatch):
+    draft = SRS_DRAFT.model_copy(update={"payload_mass": Mass(value=float("inf"), unit="kg")})
+    monkeypatch.setattr(agent_service, "make_llm", lambda: ScriptedLLM(draft=draft))
+    response = llm_client.post("/api/parse", json={"text": "x"})
+    assert response.status_code == 200 and response.json()["status"] == "clarification"
+    assert "payload_mass_kg" not in response.json()["fields"]
