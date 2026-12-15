@@ -16,7 +16,7 @@ from scipy.optimize import brentq
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, Chemistry, DesignAssumptions
 from src.schemas.avionics_set import AvionicsSet
 from src.schemas.components import Battery, ComponentNeeds, Payload
-from src.schemas.knobs import OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
+from src.schemas.knobs import CD0_CORRECTION_KEY, OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
 from src.schemas.payload_catalog import payload_spec
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import CUSTOM_PAYLOAD, EPP_WING, OperationalRequirements
@@ -248,6 +248,7 @@ def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[B
         pod_diameter, reynolds_number(rho_c, req.cruise_speed_ms, pod_length, mu_c),
         booms, VTOL_ROTOR_COUNT if is_quad else 0, rotor_d,
     )
+    cd0 += p[CD0_CORRECTION_KEY] / geom.wing_area_m2  # measured drag-area gap (0 unless VSPAERO booked one)
     return AeroState(geom, cd0, induced_drag_factor(p["aspect_ratio"]), rho_to, rho_c, disk), mu_c, booms
 
 
