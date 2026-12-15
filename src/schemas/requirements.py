@@ -99,6 +99,9 @@ class OperationalRequirements(BaseModel):
     # A catalogue payload name, or Custom. payload_mass_kg / payload_power_w stay the values sized with: a model
     # pre-fills them from its datasheet, and the designer may edit either (payload_edited).
     payload_model: str = CUSTOM_PAYLOAD
+    # What a Custom payload senses, which decides where it sits (see payload_mount); None: an internal nadir box. A
+    # named model's catalogue row wins. Defaults None so requirements saved before the field load unchanged.
+    payload_sensor_type: Optional[SensorType] = None
 
     @field_validator("payload_model")
     @classmethod

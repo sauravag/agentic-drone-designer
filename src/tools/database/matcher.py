@@ -37,6 +37,7 @@ from src.schemas.components import (
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.avionics_catalog import PRICE_NOT_FOUND
 from src.schemas.payload_catalog import payload_spec
+from src.schemas.payload_mount import custom_mount
 from src.schemas.requirements import ARK_JETSON_PAB, CUBE_ORANGE_PLUS
 from src.tools.cost.price_list import bundle_reference_text, catalogue_price_list
 from src.tools.database.catalog_prices import priced_rows
@@ -225,12 +226,15 @@ def _catalogue_price_text(db_path: Path, name: str) -> Optional[str]:
 
 
 def booked_payload_part(line: Payload, needs: ComponentNeeds) -> Optional[Payload]:
-    """The payload as sized (ruling K-17): a Custom payload's class envelope at the booked (stated) mass and power;
-    None for a named model, whose catalogue row is what sizing booked."""
+    """The payload as sized (ruling K-17): a Custom payload's class envelope at the booked (stated) mass and power,
+    carrying the stated sensor type and its mount (unstated: an internal nadir box); None for a named model, whose
+    catalogue row is what sizing booked."""
     if payload_spec(needs.payload_model) is not None:
         return None
     power: float = line.power_w if needs.payload_booked_power_w is None else needs.payload_booked_power_w
-    return line.model_copy(update={"mass_kg": needs.payload_mass_kg, "power_w": power})
+    stated = needs.payload_stated_sensor_type
+    return line.model_copy(update={"mass_kg": needs.payload_mass_kg, "power_w": power,
+                                   "sensor_type": stated or line.sensor_type, "mount": custom_mount(stated)})
 
 
 def avionics_parts(

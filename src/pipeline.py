@@ -43,7 +43,7 @@ from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, AeroAnalysisErr
 from src.tools.database.errors import GensetBookingMismatchError
 from src.tools.database.matcher import ComponentNotFoundError
 from src.tools.electrical.placement import IncompleteAvionicsError
-from src.tools.database.seed_data import CATALOG_VERSION, DEFAULT_DB_PATH, catalog_version, seed_database
+from src.tools.database.seed_data import DEFAULT_DB_PATH, ensure_catalog
 from src.tools.sizing.genset_mass import is_estimate_genset
 from src.tools.flight_control.flight_model import FlightModelError
 from src.tools.flight_control.param_generator import ParamGenerationError
@@ -75,10 +75,8 @@ FPV_LATER_STEPS_NOTE: Final[str] = ("FPV quad: step 1 only (requirements, catalo
 FPV_MASS_REL_TOL: Final[float] = 1e-9
 FPV_STAGES: Final[dict[str, bool]] = {"aero_cad": False, "sitl": False}  # FPV step 1 runs neither stage
 
-# OpenVSP is a process-wide singleton: serialise runs from concurrent web sessions. The catalog is
-# seeded at most once per process even if several sessions start their first run together.
+# OpenVSP is a process-wide singleton: serialise runs from concurrent web sessions.
 _OPENVSP_LOCK: Final = threading.Lock()
-_SEED_LOCK: Final = threading.Lock()
 
 Progress = Callable[[str], None]
 # Progress lines the UI maps onto its step list (src/ui/progress.py); the text is matched, so change it only here.
@@ -264,12 +262,6 @@ def payload_warnings(req: OperationalRequirements, bom: Optional[SelectedBOM]) -
 
 def _noop(_: str) -> None:
     return None
-
-
-def ensure_catalog(db_path: Path) -> None:
-    with _SEED_LOCK:
-        if not db_path.is_file() or catalog_version(db_path) != CATALOG_VERSION:  # stale: rebuilt in place
-            seed_database(db_path)
 
 
 def run_aero_cad(sizing: SizingOutput, bom: SelectedBOM, req: OperationalRequirements, out_dir: Path,

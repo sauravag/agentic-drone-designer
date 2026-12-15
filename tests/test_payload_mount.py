@@ -1,15 +1,25 @@
 """Payload mount: derived from the sensor type, with the SAR/GMTI pod's explicit external override."""
 
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import get_args
 
+import pytest
+
+from src.agent.evaluator import evaluate
+from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.components import SelectedBOM
 from src.schemas.payload_catalog import PAYLOADS, payload_spec
-from src.schemas.payload_mount import SENSOR_MOUNTS, custom_mount, mount_of
-from src.schemas.requirements import SensorType
-from src.tools.database.matcher import load_catalog
-from src.tools.database.seed_data import seed_database
+from src.schemas.payload_mount import SENSOR_MOUNTS, custom_mount, mount_of, requirement_mount
+from src.schemas.requirements import OperationalRequirements, SensorType
+from src.tools.as_built.closure import size_as_built
+from src.tools.database.matcher import load_catalog, select_bom
+from src.tools.database.seed_data import CATALOG_VERSION, catalog_version, seed_database
+from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.ui.examples import G1_ELECTRIC_FW, G1_EPP_HAND
 
 KIT_BOM: Path = Path(__file__).parent / "data" / "kit_designs" / "g1" / "bom.json"
 
@@ -43,3 +53,73 @@ def test_catalogue_db_carries_the_mount_column(tmp_path: Path) -> None:
     db: Path = seed_database(tmp_path / "catalog.db")
     rows = {p.name: p for p in load_catalog(db, "payloads")}
     assert rows["SAR/GMTI pod"].mount == "external"
+
+
+KIT_REQUIREMENTS: Path = Path(__file__).parent / "data" / "kit_designs" / "g1" / "requirements.json"
+STALE_CATALOG_VERSION: int = CATALOG_VERSION - 1
+
+
+@pytest.fixture(scope="module")
+def db(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return seed_database(tmp_path_factory.mktemp("mount") / "catalog.db")
+
+
+def _booked(req: OperationalRequirements, db: Path) -> SelectedBOM:
+    return select_bom(db, component_needs(size_aircraft(req), req), DEFAULT_ASSUMPTIONS)
+
+
+def _set_user_version(db: Path, version: int) -> None:
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute(f"PRAGMA user_version = {version}")
+
+
+def test_sensor_type_is_re_exported_from_components() -> None:
+    from src.schemas.components import SensorType as reexported
+
+    assert reexported is SensorType
+
+
+def test_requirements_saved_before_sensor_type_load() -> None:
+    req = OperationalRequirements.model_validate_json(KIT_REQUIREMENTS.read_text())
+    assert req.payload_sensor_type is None
+
+
+def test_stated_type_rides_to_the_booked_part(db: Path) -> None:
+    req = G1_ELECTRIC_FW.model_copy(update={"payload_sensor_type": "multispectral"})
+    bom = _booked(req, db)
+    assert bom.payload_booked.sensor_type == "multispectral"
+    assert bom.payload_booked.mount == "internal_window"
+    assert bom.payload.name == "LiDAR mapping unit"  # the class match is by mass only, unchanged
+
+
+def test_unstated_custom_books_an_internal_nadir_box(db: Path) -> None:
+    assert _booked(G1_ELECTRIC_FW, db).payload_booked.mount == "internal_window"
+
+
+def test_named_model_needs_no_stated_type(db: Path) -> None:
+    needs = component_needs(size_aircraft(G1_EPP_HAND), G1_EPP_HAND)
+    assert needs.payload_stated_sensor_type is None
+    assert _booked(G1_EPP_HAND, db).payload_booked is None
+
+
+def test_requirement_mount() -> None:
+    assert requirement_mount(G1_ELECTRIC_FW) == "internal_window"
+    assert requirement_mount(G1_EPP_HAND) == "external"  # NightHawk2-UZ: an eo_ir gimbal
+    assert requirement_mount(G1_ELECTRIC_FW.model_copy(update={"payload_sensor_type": "eo_ir"})) == "external"
+
+
+def test_named_model_ignores_a_stated_sensor_type() -> None:
+    req = G1_EPP_HAND.model_copy(update={"payload_sensor_type": "sar"})
+    assert requirement_mount(req) == "external"
+    assert component_needs(size_aircraft(req), req).payload_stated_sensor_type is None
+
+
+@pytest.mark.parametrize("entry", ["size_as_built", "evaluate"])
+def test_stale_catalogue_is_reseeded_before_sizing(tmp_path: Path, entry: str) -> None:
+    db: Path = seed_database(tmp_path / "catalog.db")
+    _set_user_version(db, STALE_CATALOG_VERSION)
+    if entry == "size_as_built":
+        size_as_built(G1_ELECTRIC_FW, None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, db)
+    else:
+        evaluate(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, {}, db)
+    assert catalog_version(db) == CATALOG_VERSION

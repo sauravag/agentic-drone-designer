@@ -44,7 +44,7 @@ from src.schemas.state import CADArtifacts, SizingOutput
 from src.tools.aero_cad import components
 from src.tools.as_built.ledger import kit_ledger
 from src.tools.database.matcher import select_bom
-from src.tools.database.seed_data import CATALOG_VERSION, catalog_version
+from src.tools.database.seed_data import CATALOG_VERSION, catalog_version, ensure_catalog
 from src.tools.fabrication.build_kit import KIT_GROUPS_REFUSAL
 from src.tools.fabrication.kit import KitUnavailable
 from src.tools.fabrication.kit_gate import (DIAMETER_KEY_DECIMALS, default_station_kit, default_station_layout,
@@ -427,6 +427,7 @@ class _SizeAsBuilt:
     def __call__(self, req: OperationalRequirements, overrides: Optional[Mapping[str, float]],
                  assumptions: DesignAssumptions, settings: FabricationSettings, db_path: Path) -> ClosedDesign:
         """Size `req` closed on its as-built kit mass and pod (module docstring). Cached; deterministic."""
+        ensure_catalog(db_path)  # a pre-current catalogue is rebuilt before the cache key reads its version
         inputs = _Inputs(req, dict(overrides or {}), assumptions, settings, db_path)
         return _copy(_closed(_Keyed(_cache_key(inputs), inputs), CATALOG_VERSION))
 

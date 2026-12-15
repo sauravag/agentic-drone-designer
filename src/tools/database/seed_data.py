@@ -9,6 +9,7 @@ Run directly: `python -m src.tools.database.seed_data`
 import functools
 import math
 import sqlite3
+import threading
 from contextlib import closing
 from pathlib import Path
 from typing import Final, Optional
@@ -421,6 +422,17 @@ def catalog_version(db_path: Path) -> int:
     """The catalog's schema/content version (SQLite user_version); 0 for a catalog seeded before versioning."""
     with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)) as conn:
         return int(conn.execute("PRAGMA user_version").fetchone()[0])
+
+
+_SEED_LOCK: Final = threading.Lock()  # the catalog is rebuilt by one session at a time, even if several start together
+
+
+def ensure_catalog(db_path: Path) -> None:
+    """Seed `db_path` if it is missing, or rebuild it in place if it is a stale version. Every entry point that reads
+    the catalogue calls this first, so an older database can never be read."""
+    with _SEED_LOCK:
+        if not db_path.is_file() or catalog_version(db_path) != CATALOG_VERSION:
+            seed_database(db_path)
 
 
 if __name__ == "__main__":

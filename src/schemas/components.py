@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, ModelWrapValidatorHandler, co
 
 from src.schemas.assumptions import Chemistry
 from src.schemas.requirements import CUBE_ORANGE_PLUS, CUSTOM_PAYLOAD, FlightControllerId
-from src.schemas.requirements import SensorType  # noqa: F401  (lives in requirements; re-exported from here)
+from src.schemas.requirements import SensorType  # noqa: F401  (defined in requirements to avoid a cycle; components.SensorType stays importable)
 from src.units import KWH_TO_J, WH_TO_J
 
 # Any length >= 3 m on a single component almost certainly means a mm/inch unit leak.
@@ -291,6 +291,9 @@ class ComponentNeeds(BaseModel):
     # The power sizing booked for a Custom payload (its stated power, ruling K-17); None for a named model (booked at
     # its datasheet row) and in needs built before it
     payload_booked_power_w: Optional[float] = Field(default=None, ge=0)
+    # The sensor type the user stated for a Custom payload (sets the booked part's sensor and mount); None for a named
+    # model and when unstated. Distinct from `payload_sensor_type`, the class-match filter, which stays unset.
+    payload_stated_sensor_type: Optional[SensorType] = None
     battery_chemistry: Optional[Literal["li_ion", "lipo"]] = None
     vtol_thrust_per_motor_n: Optional[float] = Field(default=None, gt=0)
     vtol_motor_count: int = Field(default=MIN_VTOL_ROTORS, ge=MIN_VTOL_ROTORS, le=8)
