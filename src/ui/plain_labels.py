@@ -59,3 +59,10 @@ GROUPS: Final[tuple[int, ...]] = get_args(next(
 CHANGE_WORDS: Final[dict[str, dict[Any, str]]] = {
     **CHOICE_LABELS, "group_constraint": {None: AUTO, **{group: f"Group {group}" for group in GROUPS}},
 }
+
+
+def choice_label(field: str, value: Any) -> str:
+    """A selectbox option as plain words (the form's own labels), falling back to the value."""
+    if field == "group_constraint":
+        return AUTO if value == AUTO else f"Group {value}"
+    return str(CHOICE_LABELS.get(field, {}).get(value, value))

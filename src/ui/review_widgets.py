@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from src.schemas.changes import AssumptionChanges, KnobChanges, RequirementChanges
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec
-from src.ui.plain_labels import AUTO, CHANGE_LABELS, CHOICE_LABELS
+from src.ui.plain_labels import CHANGE_LABELS, choice_label  # noqa: F401 (choice_label re-exported)
 
 REVIEW_PREFIX: Final[str] = "review_"
 SECTIONS: Final[dict[str, type[BaseModel]]] = {
@@ -52,13 +52,6 @@ def fill_review_payload() -> None:
     for field, value in (("payload_mass_kg", spec.mass_kg), ("payload_power_w", spec.power_w)):
         if review_key("requirements", field) in st.session_state:
             st.session_state[review_key("requirements", field)] = value
-
-
-def choice_label(field: str, value: Any) -> str:
-    """A selectbox option as plain words (the form's own labels), falling back to the value."""
-    if field == "group_constraint":
-        return AUTO if value == AUTO else f"Group {value}"
-    return str(CHOICE_LABELS.get(field, {}).get(value, value))
 
 
 def edit_widget(section: str, field: str, value: Any) -> None:

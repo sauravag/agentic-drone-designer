@@ -9,8 +9,38 @@ import pytest
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[1]
 STREAMLIT_FREE: list[str] = ["src.api.app"]  # each later task appends its new modules here
 
+STREAMLIT_FREE += ["src.ui.form_choices", "src.ui.depth_rules", "src.ui.requirements_text",
+                   "src.ui.assumption_fields", "src.ui.plain_labels"]
+
 
 @pytest.mark.parametrize("module", STREAMLIT_FREE)
 def test_module_never_imports_streamlit(module: str) -> None:
     code = f"import sys, {module}; assert 'streamlit' not in sys.modules"
     assert subprocess.run([sys.executable, "-c", code], cwd=REPO_ROOT).returncode == 0
+
+
+def test_streamlit_modules_reuse_the_moved_names() -> None:
+    from src.ui import (assumption_fields, assumptions_panel, depth_rules, form_choices, history, plain_labels,
+                        requirements_form, requirements_text, review_widgets, run_depth)
+    assert requirements_form.LAYOUTS is form_choices.LAYOUTS and requirements_form.GROUPS is form_choices.GROUPS
+    assert review_widgets.choice_label is plain_labels.choice_label
+    assert run_depth.stage_flags is depth_rules.stage_flags and run_depth.run_depth_of is depth_rules.run_depth_of
+    assert history.requirements_diff is requirements_text.requirements_diff
+    assert assumptions_panel.GROUPS is assumption_fields.ASSUMPTION_GROUPS
+
+
+def test_depth_options_follow_the_toolchain() -> None:
+    from src.ui import depth_rules
+    from src.ui.depth_rules import DOCKER_HINT, NO_SITL_HINT
+    host = depth_rules.depth_options(False, False)
+    assert [(o["id"], o["available"], o["hint"]) for o in host] == [
+        ("quick", True, None), ("full_no_flight", False, DOCKER_HINT), ("full", False, DOCKER_HINT)]
+    no_sitl = depth_rules.depth_options(True, False)
+    assert [(o["available"], o["hint"]) for o in no_sitl[1:]] == [(True, None), (False, NO_SITL_HINT)]
+    assert all(o["available"] for o in depth_rules.depth_options(True, True))
+
+
+def test_depth_of_stages_reads_the_stamp() -> None:
+    from src.ui import depth_rules
+    assert depth_rules.depth_of_stages({"aero_cad": True, "sitl": False}) == "full_no_flight"
+    assert depth_rules.depth_of_stages(None) is None

@@ -6,17 +6,15 @@ run remembers which run's inputs the form showed when Design was pressed.
 """
 
 from dataclasses import dataclass
-from typing import Any, Final, Literal, Mapping, Optional, Sequence
+from typing import Final, Literal, Mapping, Optional, Sequence
 
 import streamlit as st
 
 from src.agent.report import inline
-from src.schemas.requirements import OperationalRequirements
 from src.ui import fabrication_panel, finish_line, form_sync
 from src.ui.agent_service import AgentRunView
 from src.ui.change_format import change_text
-from src.ui.plain_labels import CHOICE_LABELS, FIELD_LABELS
-from src.ui.review_widgets import choice_label
+from src.ui.requirements_text import requirements_diff, value_text  # noqa: F401 (re-exported)
 from src.ui.results_summary import (VERDICT_LABELS, parts_cost_text, run_number, time_on_station_text, verdict,
                                     weight_text)
 from src.ui.run_depth import RESULT_DEPTH_LABELS, run_depth_of
@@ -43,25 +41,6 @@ COLUMN_WIDTHS: Final[list[int]] = [1, 6, 2, 3, 2, 3, 4, 2]  # the seven columns,
 class RunOrigin:
     kind: Literal["form", "description", "rerun"]
     form_parent_run_id: Optional[str] = None  # the run whose inputs the form showed when Design was pressed
-
-
-def _value_text(field: str, value: Any) -> str:
-    """A requirement as the form words it: plain choice words, `g` numbers, yes/no flags."""
-    if isinstance(value, bool):
-        return "yes" if value else "no"
-    if field in CHOICE_LABELS or field == "group_constraint":
-        return choice_label(field, "auto" if value is None else value)
-    if value is None:
-        return "default"
-    return f"{value:g}" if isinstance(value, (int, float)) else str(value)
-
-
-def requirements_diff(old: OperationalRequirements,
-                      new: OperationalRequirements) -> tuple[tuple[str, str, str], ...]:
-    """(form label, old, new) for every input that differs, in the form's order."""
-    return tuple((label, _value_text(field, getattr(old, field)), _value_text(field, getattr(new, field)))
-                 for field, label in FIELD_LABELS.items()
-                 if hasattr(old, field) and getattr(old, field) != getattr(new, field))
 
 
 def _lineage_text(view: AgentRunView, runs: Sequence[AgentRunView]) -> str:
