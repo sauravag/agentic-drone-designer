@@ -3,6 +3,7 @@
 The engine's own conversion (`parsing.to_requirements`) does the unit maths and the validation; this module only
 picks which of its results the text stated. FPV requests are answered with a clarification, without an LLM call.
 """
+import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +16,7 @@ from src.agent.agent_schemas import RequirementsDraft
 from src.agent.llm import StructuredLLM
 from src.agent.parsing import ParseOutcome
 from src.agent.prompts import PARSER_SYSTEM
+from src.schemas.requirements import MISSION_NAME_MAX_CHARS
 
 FPV_PATTERN: Final[re.Pattern[str]] = re.compile(r"\b(fpv|quad ?copters?|multi ?rotors?|cinewhoops?)\b", re.IGNORECASE)
 FPV_CLARIFICATION: Final[str] = ("FPV quadcopters are not designed here yet. "
@@ -40,8 +42,13 @@ def _as_drafted(value: Any) -> Any:
     return value
 
 
+def _capped_name(value: str) -> str:
+    """The validated requirements cap the name; a clarification must not send a longer one."""
+    return value[:MISSION_NAME_MAX_CHARS]
+
+
 RULES: Final[tuple[Rule, ...]] = (
-    Rule("mission_name", ("mission_name",), ("mission_name", _as_drafted)),
+    Rule("mission_name", ("mission_name",), ("mission_name", _capped_name)),
     Rule("payload_mass", ("payload_mass_kg",), ("payload_mass_kg", parsing.kg)),
     Rule("payload_power", ("payload_power_w",), ("payload_power_w", parsing.watts)),
     Rule("payload_model", ("payload_model", "payload_mass_kg", "payload_power_w"), None),
@@ -84,8 +91,14 @@ def _parsed_fields(draft: RequirementsDraft, outcome: ParseOutcome) -> dict[str,
 
 def _partial_fields(draft: RequirementsDraft) -> dict[str, Any]:
     """What can be said without the engine's validation: each stated value converted to the sheet's unit."""
-    return {rule.partial[0]: rule.partial[1](value) for rule in RULES
-            if rule.partial is not None and (value := _stated(draft, rule)) is not None}
+    converted: dict[str, Any] = {rule.partial[0]: rule.partial[1](value) for rule in RULES
+                                 if rule.partial is not None and (value := _stated(draft, rule)) is not None}
+    # Nothing validated these numbers: NaN / inf cannot be sent as JSON, so they are not stated fields.
+    return {name: value for name, value in converted.items() if not _is_non_finite(value)}
+
+
+def _is_non_finite(value: Any) -> bool:
+    return isinstance(value, float) and not math.isfinite(value)
 
 
 def preview(llm: StructuredLLM, text: str, db_path: Path) -> ParsePreview:

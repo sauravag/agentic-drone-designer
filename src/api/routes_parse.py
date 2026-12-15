@@ -1,5 +1,5 @@
 """POST /api/parse: a mission description in, the sheet fields it stated out (chips, origins, "assumed" notes)."""
-from typing import Any, Final
+from typing import Any, Final, Optional
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -51,7 +51,9 @@ def post_parse(body: ParseRequest, request: Request) -> dict[str, Any]:
     limiter: RateLimiter = request.app.state.parse_limiter
     if not limiter.allow():
         raise ApiError(HTTP_TOO_MANY_REQUESTS, "rate_limited", RATE_LIMITED_MESSAGE)
+    problem: Optional[str] = agent_service.llm_problem()
+    if problem is not None:
+        raise ApiError(HTTP_CONFLICT, "not_started", problem)
     llm = agent_service.make_llm()  # LLMConfigError (a bad model setting) is a 409 through the handler
-    if llm is None:
-        raise ApiError(HTTP_CONFLICT, "not_started", agent_service.llm_problem() or "No LLM is configured.")
+    assert llm is not None  # make_llm is None only when llm_problem() is set, which was handled above
     return _response(preview(llm, body.text, request.app.state.settings.db_path))  # LLMError -> 502 via the handler

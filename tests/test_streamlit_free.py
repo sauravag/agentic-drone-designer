@@ -9,8 +9,8 @@ import pytest
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[1]
 STREAMLIT_FREE: list[str] = ["src.api.app"]  # each later task appends its new modules here
 
-STREAMLIT_FREE += ["src.agent.parse_preview", "src.api.limits", "src.api.schema_payload", "src.ui.form_choices", "src.ui.depth_rules", "src.ui.requirements_text",
-                   "src.ui.assumption_fields", "src.ui.plain_labels", "src.ui.run_folder"]
+STREAMLIT_FREE += ["src.agent.parse_preview", "src.api.limits", "src.api.schema_payload", "src.ui.form_choices",
+                   "src.ui.depth_rules", "src.ui.requirements_text", "src.ui.assumption_fields", "src.ui.plain_labels", "src.ui.run_folder"]
 
 
 @pytest.mark.parametrize("module", STREAMLIT_FREE)

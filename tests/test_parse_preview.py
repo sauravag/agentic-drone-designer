@@ -1,6 +1,13 @@
 """parse_preview: the LLM's reading of a mission, as only the fields the text stated; FPV; the rate limiter."""
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+from src.agent.agent_schemas import Altitude, Distance, Speed, Temperature
 from src.agent.parse_preview import FPV_CLARIFICATION, preview
 from src.api.limits import RateLimiter
+from src.schemas.payload_catalog import PAYLOADS
+from src.schemas.requirements import MISSION_NAME_MAX_CHARS
 from tests.agent_fakes import SRS_DRAFT, SRS_PROMPT, ScriptedLLM
 
 
@@ -35,3 +42,52 @@ def test_rate_limiter_allows_limit_per_window():
     assert [limiter.allow(), limiter.allow(), limiter.allow()] == [True, True, False]
     now[0] = 60.1
     assert limiter.allow() is True
+
+
+def _draft(**changes):
+    return SRS_DRAFT.model_copy(update=changes)
+
+
+def test_non_finite_numbers_are_dropped_from_a_clarification(catalog):
+    draft = _draft(endurance=None, isa_temperature_offset=float("nan"),
+                   cruise_speed=Speed(value=float("inf"), unit="m/s"))
+    result = preview(ScriptedLLM(draft=draft), "x", catalog)
+    assert result.status == "clarification"
+    assert "isa_temperature_offset_c" not in result.fields and "cruise_speed_ms" not in result.fields
+    assert result.fields["combat_radius_km"] == 80.0
+
+
+def test_a_clarification_caps_the_mission_name(catalog):
+    draft = _draft(endurance=None, mission_name="n" * (MISSION_NAME_MAX_CHARS + 50))
+    assert len(preview(ScriptedLLM(draft=draft), "x", catalog).fields["mission_name"]) == MISSION_NAME_MAX_CHARS
+
+
+def test_auto_propulsion_is_not_a_stated_field(catalog):
+    assert "propulsion_type" not in preview(ScriptedLLM(draft=SRS_DRAFT), "x", catalog).fields
+    stated = _draft(propulsion="series_hybrid")
+    assert preview(ScriptedLLM(draft=stated), "x", catalog).fields["propulsion_type"] == "series_hybrid"
+
+
+def test_derived_values_appear_when_the_engine_derived_them(catalog):
+    draft = _draft(radius=None, total_range=Distance(value=160, unit="km"), vtol_required=None,
+                   runway_available=True, takeoff_altitude=Altitude(value=1000, unit="m"),
+                   takeoff_air_temperature=Temperature(value=35, unit="C"))
+    fields = preview(ScriptedLLM(draft=draft), "x", catalog).fields
+    assert fields["combat_radius_km"] == 80.0
+    assert fields["isa_temperature_offset_c"] == pytest.approx(35.0 - (15.0 - 6.5))
+    assert fields["runway_available"] is True and "airframe_topology" not in fields
+
+
+def test_a_named_payload_fills_model_mass_and_power(catalog):
+    spec = PAYLOADS[0]
+    draft = _draft(payload_model=spec.name, payload_mass=None)
+    fields = preview(ScriptedLLM(draft=draft), "x", catalog).fields
+    assert (fields["payload_model"], fields["payload_mass_kg"], fields["payload_power_w"]) == (
+        spec.name, spec.mass_kg, spec.power_w)
+
+
+def test_rate_limiter_is_exact_under_threads():
+    limiter = RateLimiter(50, 60.0, clock=lambda: 0.0)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(lambda _: limiter.allow(), range(400)))
+    assert results.count(True) == 50

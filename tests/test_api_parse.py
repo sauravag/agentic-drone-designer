@@ -59,3 +59,23 @@ def test_an_llm_failure_is_502(llm_client, monkeypatch):
 def test_an_fpv_request_is_a_clarification_response(llm_client):
     body = llm_client.post("/api/parse", json={"text": "a 5 inch FPV quad"}).json()
     assert body["status"] == "clarification" and body["fields"] == {} and body["chips"] == []
+
+
+def test_notes_and_the_clarification_come_back_defanged(llm_client, monkeypatch):
+    evil = "[x](http://evil)\n<b>hi</b>"
+    asked = SRS_DRAFT.model_copy(update={"ambiguities": [evil]})
+    monkeypatch.setattr(agent_service, "make_llm", lambda: ScriptedLLM(draft=asked))
+    notes = llm_client.post("/api/parse", json={"text": "x"}).json()["notes"]
+    assert report.inline(f"Ambiguity noted by the parser: {evil}") in notes
+    assert all("<b>" not in n and "\n" not in n for n in notes)
+    huge = SRS_DRAFT.model_copy(update={"endurance": None, "isa_temperature_offset": float("nan")})
+    monkeypatch.setattr(agent_service, "make_llm", lambda: ScriptedLLM(draft=huge))
+    response = llm_client.post("/api/parse", json={"text": "x"})
+    assert response.status_code == 200 and "isa_temperature_offset_c" not in response.json()["fields"]
+
+
+def test_the_clarification_text_is_inlined(llm_client, monkeypatch):
+    import src.agent.parse_preview as pp
+    monkeypatch.setattr(pp, "FPV_CLARIFICATION", "ask\n[x](http://evil) <i>")
+    body = llm_client.post("/api/parse", json={"text": "an fpv quad"}).json()
+    assert body["clarification"] == report.inline("ask\n[x](http://evil) <i>")
