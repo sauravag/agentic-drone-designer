@@ -19,7 +19,7 @@
 - Never invent a figure.
 - Host tests: in every "Run:" line below, `pytest` means
   `PROP_TABLE_CACHE_DIR=/Users/sauravagarwal/Engineering/agentic-drone-designer/.cache/prop_tables /Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python -m pytest -q -p no:cacheprovider <files>`.
-- Docker tests: `docker run --rm -v "$PWD":/app -w /app isr-forge:latest python -m pytest -q -p no:cacheprovider <files>` (Phase 1 only: prefix a `pip install` of the API packages, see Task 8 Step 5, because the image gets the `api` extra in Phase 6).
+- Docker tests: `docker run --rm -v "$PWD":/app -w /app isr-forge:latest python -m pytest -q -p no:cacheprovider <files>` (Phase 1 only: install the API packages first, see Task 8 Step 5, because the image gets the `api` extra in Phase 6; the image's venv is root-owned, so the install runs as root and pytest as the image user `forge`).
 - Every commit message ends with:
   ```
   Co-Authored-By: WOZCODE <contact@withwoz.com>
@@ -976,7 +976,7 @@ Expected: all PASS; `test_api_runs_docker.py` is SKIPPED on the host.
 
 - [ ] **Step 5: Run the full-depth check in Docker** (the image has no `api` extra until Phase 6, so install the two packages into the throwaway container)
 
-Run: `docker run --rm -v "$PWD":/app -w /app isr-forge:latest sh -c 'pip install -q "fastapi>=0.115" "httpx>=0.27" && python -m pytest -q -p no:cacheprovider tests/test_api_runs_docker.py tests/test_api_runs.py'`
+Run: `docker run --rm --user root -v "$PWD":/app -w /app isr-forge:latest sh -c 'pip install -q --root-user-action=ignore "fastapi>=0.115" "httpx>=0.27" && runuser -u forge -- env PATH="$PATH" python -m pytest -q -p no:cacheprovider tests/test_api_runs_docker.py tests/test_api_runs.py'`
 Expected: all PASS (the full run takes minutes).
 
 - [ ] **Step 6: Commit**
@@ -1237,7 +1237,7 @@ Expected: no failures (Docker-only tests skipped as before).
 
 - [ ] **Step 2: Whole Docker suite with the API packages**
 
-Run: `docker run --rm -v "$PWD":/app -w /app isr-forge:latest sh -c 'pip install -q "fastapi>=0.115" "httpx>=0.27" && python -m pytest -q -p no:cacheprovider tests'`
+Run: `docker run --rm --user root -v "$PWD":/app -w /app isr-forge:latest sh -c 'pip install -q --root-user-action=ignore "fastapi>=0.115" "httpx>=0.27" && runuser -u forge -- env PATH="$PATH" python -m pytest -q -p no:cacheprovider tests'`
 Expected: no failures.
 
 - [ ] **Step 3: Smoke-start the server**
