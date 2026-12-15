@@ -129,6 +129,16 @@ def test_zip_replaces_a_stray_design_json(tmp_path: Path) -> None:
     assert DesignRecord.model_validate_json(archive.read("r1/design.json")).run_id == "r1"
 
 
+def test_zip_skips_half_written_atomic_temp_files(tmp_path: Path) -> None:
+    run_dir = _run_folder(tmp_path)
+    (run_dir / ".origin.json.abc123.tmp").write_text("{half")  # fs_atomic.write_text_atomic's temp file
+    (run_dir / "sitl" / ".report.json.x.tmp").write_text("{")
+    (run_dir / "notes.tmp").write_text("kept")  # not the atomic writer's pattern
+    names = _zip(_view(run_dir)).namelist()
+    assert not any(name.endswith(".tmp") and "/." in name for name in names)
+    assert "r1/notes.tmp" in names
+
+
 def test_zip_needs_an_existing_folder(tmp_path: Path) -> None:
     run_dir = _run_folder(tmp_path)
     shutil.rmtree(run_dir)

@@ -109,14 +109,21 @@ def zip_name(view: AgentRunView) -> str:
     return f"{view.run_id}.zip"
 
 
+def _is_atomic_temp(path: Path) -> bool:
+    """`fs_atomic.write_text_atomic`'s temp file (`.<name>.<random>.tmp`), present only while a write is under way."""
+    return path.name.startswith(".") and path.name.endswith(".tmp")
+
+
 def _run_files(root: Path) -> list[Path]:
     """Regular files under the run folder, recursively; symlinks (and anything beneath a symlinked folder, or
-    resolving outside the folder) are skipped. The folder's own design.json is replaced by the fresh record."""
+    resolving outside the folder) and half-written `fs_atomic` temp files are skipped. The folder's own design.json
+    is replaced by the fresh record."""
     files: list[Path] = []
     for path in sorted(root.rglob("*")):
         relative: Path = path.relative_to(root)
         under_link: bool = any((root / Path(*relative.parts[:i])).is_symlink() for i in range(1, len(relative.parts)))
-        if path.is_symlink() or under_link or not path.is_file() or relative == Path(RECORD_FILE):
+        if path.is_symlink() or under_link or not path.is_file() or relative == Path(RECORD_FILE) \
+                or _is_atomic_temp(path):
             continue
         if path.resolve().is_relative_to(root):
             files.append(path)
