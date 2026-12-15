@@ -8,8 +8,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import Receive, Scope, Send
 
 from src import pipeline
-from src.api import routes_meta
+from src.api import routes_meta, routes_parse
 from src.api.errors import HTTP_BAD_REQUEST, install_handlers, respond
+from src.api.limits import MINUTE_S, PARSE_CALLS_PER_MINUTE, RateLimiter
 from src.api.settings import ApiSettings
 
 # Task 8 narrows this to Callable[[RunSpec, ApiSettings, RunHooks], AgentRunView]; accepted and unused until then.
@@ -44,7 +45,9 @@ def create_app(settings: Optional[ApiSettings] = None, runner: Optional[DesignRu
     application = FastAPI(title="ISR-Forge", lifespan=lifespan)
     application.add_middleware(EnvelopeTrustedHostMiddleware, allowed_hosts=list(resolved.allowed_hosts))
     install_handlers(application)
+    application.state.parse_limiter = RateLimiter(PARSE_CALLS_PER_MINUTE, MINUTE_S)
     application.include_router(routes_meta.router)
+    application.include_router(routes_parse.router)
     return application
 
 
