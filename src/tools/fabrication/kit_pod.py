@@ -9,6 +9,9 @@ Every slider also leaves crutch side rails of at least crutch_rail_min_m beside 
 `crutch_rails_fit`), and the wing box's floor includes the centreline overwrap at its wrapped OD (R24) and the
 socket bosses when the plate loads need them (R32).
 Group 3+ designs keep the COTS-fit diameter. One diameter flows through the whole pipeline (OpenVSP included).
+The COTS-fit diameter (`components.required_fuselage_diameter_m`) includes an internal payload, so the search starts
+from a pod that already houses it: growth for the payload is not capped by MAX_POD_GROWTH, which bounds only the kit's
+widening beyond that start (Decision 4).
 """
 
 import dataclasses

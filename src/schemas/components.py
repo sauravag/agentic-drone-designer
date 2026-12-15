@@ -8,7 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, ModelWrapValidatorHandler, co
 
 from src.schemas.assumptions import Chemistry
 from src.schemas.requirements import CUBE_ORANGE_PLUS, CUSTOM_PAYLOAD, FlightControllerId
-from src.schemas.requirements import SensorType  # noqa: F401  (defined in requirements to avoid a cycle; components.SensorType stays importable)
+# SensorType is defined in requirements to avoid an import cycle; components.SensorType stays importable.
+from src.schemas.requirements import SensorType  # noqa: F401  (re-exported)
 from src.units import KWH_TO_J, WH_TO_J
 
 # Any length >= 3 m on a single component almost certainly means a mm/inch unit leak.

@@ -8,9 +8,12 @@ from typing import get_args
 
 import pytest
 
+from src.agent.agent_schemas import Mass, RequirementsDraft
 from src.agent.evaluator import evaluate
+from src.agent.parsing import to_requirements
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.components import SelectedBOM
+from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.payload_catalog import PAYLOADS, payload_spec
 from src.schemas.payload_mount import SENSOR_MOUNTS, custom_mount, mount_of, requirement_mount
 from src.schemas.requirements import OperationalRequirements, SensorType
@@ -18,7 +21,6 @@ from src.tools.as_built.closure import size_as_built
 from src.tools.database.matcher import load_catalog, select_bom
 from src.tools.database.seed_data import CATALOG_VERSION, catalog_version, seed_database
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
-from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.ui.examples import G1_ELECTRIC_FW, G1_EPP_HAND
 
 KIT_BOM: Path = Path(__file__).parent / "data" / "kit_designs" / "g1" / "bom.json"
@@ -114,12 +116,19 @@ def test_named_model_ignores_a_stated_sensor_type() -> None:
     assert component_needs(size_aircraft(req), req).payload_stated_sensor_type is None
 
 
-@pytest.mark.parametrize("entry", ["size_as_built", "evaluate"])
+# A Custom payload with no stated power: the parser reads the catalogue for the class match's power.
+UNPOWERED_DRAFT: RequirementsDraft = RequirementsDraft(mission_name="Stale catalogue parse",
+                                                       payload_mass=Mass(value=1, unit="kg"))
+
+
+@pytest.mark.parametrize("entry", ["size_as_built", "evaluate", "to_requirements"])
 def test_stale_catalogue_is_reseeded_before_sizing(tmp_path: Path, entry: str) -> None:
     db: Path = seed_database(tmp_path / "catalog.db")
     _set_user_version(db, STALE_CATALOG_VERSION)
     if entry == "size_as_built":
         size_as_built(G1_ELECTRIC_FW, None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, db)
-    else:
+    elif entry == "evaluate":
         evaluate(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, {}, db)
+    else:
+        to_requirements(UNPOWERED_DRAFT, db)
     assert catalog_version(db) == CATALOG_VERSION

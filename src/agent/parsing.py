@@ -17,6 +17,7 @@ from src.schemas.payload_catalog import SENSOR_LABELS, is_custom_name, payload_s
 from src.schemas.requirements import (ARK_JETSON_PAB, CUBE_ORANGE_PLUS, CUSTOM_PAYLOAD, LAYOUT_LABELS,
                                       OperationalRequirements)
 from src.tools.database.matcher import ComponentNotFoundError, match_payload
+from src.tools.database.seed_data import ensure_catalog
 from src.units import (DAY_TO_S, FT_TO_M, G_TO_KG, HOUR_TO_S, KM_TO_M, KMH_TO_MS, KNOT_TO_MS, KW_TO_W, LB_TO_KG,
                        MILE_TO_M, MIN_TO_S, MPH_TO_MS, NMI_TO_M, OZ_TO_KG, FAHRENHEIT_OFFSET,
                        FAHRENHEIT_PER_CELSIUS, ISA_LAPSE_RATE_C_PER_M, ISA_SEA_LEVEL_TEMPERATURE_C)
@@ -84,6 +85,7 @@ def _radius_km(draft: RequirementsDraft, notes: list[str]) -> float:
 def _payload_power_w(draft: RequirementsDraft, payload_kg: float, db_path: Path, notes: list[str]) -> float:
     if draft.payload_power is not None:
         return watts(draft.payload_power)
+    ensure_catalog(db_path)  # a pre-current catalogue is rebuilt before it is read
     try:
         part = match_payload(db_path, payload_kg, draft.payload_sensor)
     except ComponentNotFoundError:
