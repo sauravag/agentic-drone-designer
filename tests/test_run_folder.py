@@ -7,11 +7,12 @@ from typing import Any, Optional
 
 import pytest
 
+from src.schemas.state import CADArtifacts, FCSArtifacts
 from src.ui import agent_service
 from src.ui.agent_service import STATUS_ERROR, AgentRunView
-from src.schemas.state import CADArtifacts, FCSArtifacts
-from src.ui.run_folder import (CAD_PATH_FIELDS, RUN_ID_PATTERN, CHAT_FILE, FAILED_RUN_MESSAGE, FCS_PATH_FIELDS, STATUS_INTERRUPTED, OriginRecord, UnsupportedRunError,
-                               load_run_view, read_chat, read_origin, rebase_artifact_path, run_dir_for, write_origin)
+from src.ui.run_folder import (CAD_PATH_FIELDS, CHAT_FILE, FAILED_RUN_MESSAGE, FCS_PATH_FIELDS, RUN_ID_PATTERN,
+                               STATUS_INTERRUPTED, OriginRecord, UnsupportedRunError, load_run_view, read_chat,
+                               read_origin, rebase_artifact_path, run_dir_for, write_origin)
 from tests.reference_designs import FPV7_SCOUT, G1_ELECTRIC_FW
 
 RUN_ID = "20261214T115305Z-demo"
@@ -84,7 +85,8 @@ def test_run_dir_for_rejects_anything_but_a_run_folder(tmp_path: Path) -> None:
     (root / f"{RUN_ID}.first-cad").mkdir()
     (root / "20261214T115306Z-link").symlink_to(tmp_path)
     assert run_dir_for(root, RUN_ID) == root / RUN_ID
-    for bad in ("٢٠٢٦١٢١٤T115305Z-demo", f"{RUN_ID}.first-cad", "20261214T115306Z-link", "..", "debug-roll", "../o/x", f"{RUN_ID}/..", ""):
+    for bad in ("٢٠٢٦١٢١٤T115305Z-demo", f"{RUN_ID}.first-cad", "20261214T115306Z-link", "..", "debug-roll",
+                "../o/x", f"{RUN_ID}/..", ""):
         assert run_dir_for(root, bad) is None
 
 
@@ -122,3 +124,43 @@ def test_a_rebased_path_that_escapes_the_run_folder_is_none(tmp_path: Path) -> N
 
 def test_run_id_pattern_rejects_non_ascii_digits() -> None:
     assert RUN_ID_PATTERN.fullmatch(RUN_ID) and not RUN_ID_PATTERN.fullmatch("٢٠٢٦١٢١٤T115305Z-demo")
+
+
+CAD_RECORD: dict[str, Any] = {
+    "oml_vsp3_path": "oml.vsp3", "oml_step_path": "oml.step", "assembly_step_path": "asm.step", "x_cg_m": 0.1,
+    "static_margin": 0.1, "collision_count": 0, "as_built_mass_kg": 1.0, "ixx_kgm2": 0.1, "iyy_kgm2": 0.1,
+    "izz_kgm2": 0.1, "ixz_kgm2": 0.0, "viewer_model_path": "viewer.glb"}
+FCS_RECORD: dict[str, Any] = {
+    "param_path": "fcs.param", "sitl_report_path": "sitl.json", "passed": True, "roll_overshoot": 0.1,
+    "pitch_overshoot": 0.1, "roll_settling_s": 1.0, "pitch_settling_s": 1.0, "max_transition_altitude_loss_m": 0.0,
+    "rc_loss_script_path": "rc.py"}
+
+
+def _view_with(tmp_path: Path, name: str, record: dict[str, Any]) -> AgentRunView:
+    run = _folder(tmp_path / RUN_ID, summary={"status": "converged"})
+    (run / name).write_text(json.dumps(record))
+    return load_run_view(run)
+
+
+def test_a_cad_block_with_an_escaping_required_path_is_dropped(tmp_path: Path) -> None:
+    assert _view_with(tmp_path, "cad.json", CAD_RECORD | {"oml_step_path": "../../x.step"}).cad is None
+
+
+def test_an_escaping_optional_cad_path_becomes_none_and_the_block_is_kept(tmp_path: Path) -> None:
+    cad = _view_with(tmp_path, "cad.json", CAD_RECORD | {"viewer_model_path": "../../v.glb"}).cad
+    assert cad is not None and cad.viewer_model_path is None and cad.oml_step_path == str(tmp_path / RUN_ID / "oml.step")
+
+
+def test_an_fcs_block_with_an_escaping_required_path_is_dropped(tmp_path: Path) -> None:
+    assert _view_with(tmp_path, "fcs.json", FCS_RECORD | {"param_path": "../../p"}).fcs is None
+
+
+def test_an_escaping_optional_fcs_path_becomes_none_and_the_block_is_kept(tmp_path: Path) -> None:
+    fcs = _view_with(tmp_path, "fcs.json", FCS_RECORD | {"rc_loss_script_path": "../../rc.py"}).fcs
+    assert fcs is not None and fcs.rc_loss_script_path is None
+
+
+def test_a_non_normalised_run_folder_still_accepts_its_own_paths(tmp_path: Path) -> None:
+    run = tmp_path / "o" / ".." / "o" / RUN_ID
+    assert rebase_artifact_path("kit/a.dxf", run) == str(run / "kit" / "a.dxf")
+    assert rebase_artifact_path("../../x", run) is None

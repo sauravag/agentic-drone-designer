@@ -13,7 +13,7 @@ import logging
 import os
 import re
 from pathlib import Path
-from typing import Any, Callable, Final, Literal, Mapping, Optional, TypeVar
+from typing import Any, Final, Literal, Mapping, Optional, TypeVar
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
@@ -84,8 +84,8 @@ def rebase_artifact_path(value: str, run_dir: Path) -> Optional[str]:
 
 def _inside(candidate: Path, run_dir: Path) -> Optional[str]:
     """`candidate` as text when its normalised form stays under `run_dir` (the text itself is kept as joined)."""
-    normal = Path(os.path.normpath(candidate))
-    return str(candidate) if normal == run_dir or run_dir in normal.parents else None
+    root, normal = Path(os.path.normpath(run_dir)), Path(os.path.normpath(candidate))
+    return str(candidate) if normal == root or root in normal.parents else None
 
 
 # ------------------------------------------------------------- tolerant file reading ---
@@ -98,21 +98,6 @@ def _read_json(path: Path) -> Optional[Any]:
     except (OSError, ValueError):
         logger.warning("could not read %s", path, exc_info=True)
         return None
-
-
-def _optional(run_dir: Path, name: str, build: Callable[[Any], _Model]) -> Optional[_Model]:
-    data = _read_json(run_dir / name)
-    if data is None:
-        return None
-    try:
-        return build(data)
-    except (ValidationError, ValueError, TypeError):
-        logger.warning("%s in %s does not validate; ignoring it", name, run_dir, exc_info=True)
-        return None
-
-
-def _mapping(data: Any) -> Mapping[str, Any]:
-    return data if isinstance(data, dict) else {}
 
 
 def _strings(data: Any) -> tuple[str, ...]:
@@ -128,17 +113,37 @@ CAD_PATH_FIELDS: Final[tuple[str, ...]] = ("oml_vsp3_path", "oml_step_path", "as
 FCS_PATH_FIELDS: Final[tuple[str, ...]] = ("param_path", "sitl_report_path", "rc_loss_script_path")
 
 
-def _rebased(model: _Model, run_dir: Path, fields: tuple[str, ...]) -> _Model:
-    """A copy of `model` whose path fields (when set) point into `run_dir`."""
-    updates = {name: rebase_artifact_path(value, run_dir) for name in fields  # an escaping path becomes None
-               if isinstance(value := getattr(model, name), str) and value}
-    return model.model_copy(update=updates)
+def _rebased_record(data: dict[str, Any], run_dir: Path, model: type[_Model],
+                    fields: tuple[str, ...]) -> Optional[dict[str, Any]]:
+    """`data` with its path fields rebased into `run_dir`. A set field that would leave the folder becomes None when
+    the schema allows it; when it is required the whole record is rejected (None), never half-valid."""
+    updates: dict[str, Any] = {}
+    for name in fields:
+        value = data.get(name)
+        if not isinstance(value, str) or not value:
+            continue
+        rebased = rebase_artifact_path(value, run_dir)
+        if rebased is None and model.model_fields[name].is_required():
+            logger.warning("%s in %s points outside the run folder; dropping the block", name, run_dir)
+            return None
+        updates[name] = rebased
+    return data | updates
 
 
-def _load_stage(run_dir: Path, name: str, build: Callable[[Any], _Model],
-                path_fields: tuple[str, ...] = ()) -> Optional[_Model]:
-    model = _optional(run_dir, name, build)
-    return None if model is None else _rebased(model, run_dir, path_fields)
+def _load_stage(run_dir: Path, name: str, model: type[_Model], path_fields: tuple[str, ...] = ()) -> Optional[_Model]:
+    """The stage file validated as `model` (through normal validation, after rebasing its path fields)."""
+    data = _read_json(run_dir / name)
+    if data is None:
+        return None
+    if path_fields and isinstance(data, dict):
+        data = _rebased_record(data, run_dir, model, path_fields)
+        if data is None:
+            return None
+    try:
+        return model.model_validate(data)
+    except ValidationError:
+        logger.warning("%s in %s does not validate; ignoring it", name, run_dir, exc_info=True)
+        return None
 
 
 # ------------------------------------------------------------- the run view ---
@@ -215,23 +220,23 @@ def load_run_view(run_dir: Path) -> AgentRunView:
         status=STATUS_ERROR if status == SUMMARY_FAILED else status,
         message=FAILED_RUN_MESSAGE if status == SUMMARY_FAILED else None,
         run_id=run_dir.name, out_dir=run_dir, requirements=requirements,
-        sizing=_load_stage(run_dir, "sizing.json", SizingOutput.model_validate),
-        bom=_load_stage(run_dir, "bom.json", SelectedBOM.model_validate),
-        aero=_load_stage(run_dir, "aero.json", AeroStabilityOutput.model_validate),
-        cad=_load_stage(run_dir, "cad.json", CADArtifacts.model_validate, CAD_PATH_FIELDS),
-        fcs=_load_stage(run_dir, "fcs.json", FCSArtifacts.model_validate, FCS_PATH_FIELDS),
+        sizing=_load_stage(run_dir, "sizing.json", SizingOutput),
+        bom=_load_stage(run_dir, "bom.json", SelectedBOM),
+        aero=_load_stage(run_dir, "aero.json", AeroStabilityOutput),
+        cad=_load_stage(run_dir, "cad.json", CADArtifacts, CAD_PATH_FIELDS),
+        fcs=_load_stage(run_dir, "fcs.json", FCSArtifacts, FCS_PATH_FIELDS),
         iterations=_count(facts.get("iterations")), warnings=_strings(facts.get("warnings")),
         assumptions=_strings(facts.get("assumption_notes")), gates=gates, critic_log=log,
         report_path=run_dir / report_name if report_name else None, used_llm=bool(facts.get("used_llm", False)),
-        design_assumptions=(_load_stage(run_dir, "assumptions.json", DesignAssumptions.model_validate)
+        design_assumptions=(_load_stage(run_dir, "assumptions.json", DesignAssumptions)
                             or DEFAULT_ASSUMPTIONS),
-        fabrication=(_load_stage(run_dir, "fabrication.json", FabricationSettings.model_validate)
+        fabrication=(_load_stage(run_dir, "fabrication.json", FabricationSettings)
                      or DEFAULT_FABRICATION),
         explorer_mode=_optional_text(facts.get("explorer_mode")) or "none",
         options=_dicts(_read_json(run_dir / "options.json")),
         options_explanation=_optional_text(facts.get("options_explanation")),
         explorer_note=_optional_text(facts.get("explorer_note")), lineage=_lineage(facts),
-        cost=_load_stage(run_dir, "cost.json", CostEstimate.model_validate), sizing_overrides=_overrides(facts),
+        cost=_load_stage(run_dir, "cost.json", CostEstimate), sizing_overrides=_overrides(facts),
         run_stages=_run_stages(facts), non_convergence=_optional_text(facts.get("non_convergence")),
         validation_errors=_strings(facts.get("validation_errors")))
 
