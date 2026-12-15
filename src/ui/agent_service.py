@@ -8,7 +8,7 @@ and model come only from the environment (.env) via src/agent/providers.py; the 
 
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Final, Literal, Mapping, Optional
+from typing import Any, Callable, Final, Literal, Mapping, Optional, Sequence
 
 from src import pipeline
 from src.agent.graph import run_agent
@@ -18,7 +18,7 @@ from src.agent.evaluator import evaluate_as_run
 from src.agent.explorer import ExploreOption, RunBasis, explore_improvement
 from src.agent.report import inline
 from src.agent.llm import StructuredLLM
-from src.agent.nodes import MAX_ITERATIONS, AgentContext, non_convergence_note, run_status, run_warnings
+from src.agent.nodes import MAX_ITERATIONS, AgentContext, ArtifactCallback, non_convergence_note, run_status, run_warnings
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.changes import ChangeSet, apply_changes
 from src.schemas.components import SelectedBOM
@@ -127,36 +127,44 @@ class NoChangeError(ValueError):
 def _run_agent(ctx_args: dict[str, Any], prompt: str, requirements: Optional[OperationalRequirements],
                sizing_overrides: Optional[dict[str, float]], design_assumptions: Optional[DesignAssumptions],
                lineage: Optional[RunLineage], llm: Optional[StructuredLLM],
-               fabrication: Optional[FabricationSettings] = None) -> AgentRunView:
+               fabrication: Optional[FabricationSettings] = None,
+               parse_notes: Sequence[str] = ()) -> AgentRunView:
     ctx = AgentContext(llm=llm, **ctx_args)
-    view = to_view(run_agent(ctx, prompt, requirements, sizing_overrides, design_assumptions, lineage, fabrication),
+    view = to_view(run_agent(ctx, prompt, requirements, sizing_overrides, design_assumptions, lineage, fabrication,
+                             parse_notes),
                    used_llm=llm is not None)
     return replace(view, run_stages={"aero_cad": ctx.with_aero_cad, "sitl": ctx.with_sitl})
 
 
 def _context_args(outputs_root: Path, db_path: Path, with_aero_cad: Optional[bool], with_sitl: Optional[bool],
-                  progress: Callable[[str], None], max_iterations: int) -> dict[str, Any]:
+                  progress: Callable[[str], None], max_iterations: int,
+                  on_artifact: Optional[ArtifactCallback] = None) -> dict[str, Any]:
     stages: dict[str, bool] = pipeline.resolve_stages(with_aero_cad, with_sitl)
     return {"outputs_root": outputs_root, "db_path": db_path, "with_aero_cad": stages["aero_cad"],
-            "with_sitl": stages["sitl"], "max_iterations": max_iterations, "progress": progress}
+            "with_sitl": stages["sitl"], "max_iterations": max_iterations, "progress": progress,
+            "on_artifact": on_artifact}
 
 
 def run(outputs_root: Path, db_path: Path, with_aero_cad: Optional[bool], with_sitl: Optional[bool],
         progress: Callable[[str], None], prompt: str = "", requirements: Optional[OperationalRequirements] = None,
         max_iterations: int = MAX_ITERATIONS,
         design_assumptions: Optional[DesignAssumptions] = None,
-        fabrication: Optional[FabricationSettings] = None) -> AgentRunView:
+        fabrication: Optional[FabricationSettings] = None,
+        parse_notes: Sequence[str] = (), on_artifact: Optional[ArtifactCallback] = None) -> AgentRunView:
     """Run the agent on a description (`prompt`) or on validated form input (`requirements`), with the
     designer's `design_assumptions` and validated laser-cut `fabrication` settings (defaults when omitted).
     Raises pipeline.PipelineError when a requested stage's toolchain is missing and
     providers.LLMConfigError for an invalid provider or model setting."""
     if bool(prompt.strip()) == (requirements is not None):
         raise ValueError("give either a description or structured requirements")
-    args = _context_args(outputs_root, db_path, with_aero_cad, with_sitl, progress, max_iterations)
+    if parse_notes and requirements is None:
+        raise ValueError("parse notes go with structured requirements")
+    args = _context_args(outputs_root, db_path, with_aero_cad, with_sitl, progress, max_iterations, on_artifact)
     llm: Optional[StructuredLLM] = make_llm()
     if requirements is None and llm is None:
         return AgentRunView(STATUS_ERROR, llm_problem())
-    return _run_agent(args, prompt.strip(), requirements, None, design_assumptions, None, llm, fabrication)
+    return _run_agent(args, prompt.strip(), requirements, None, design_assumptions, None, llm, fabrication,
+                      parse_notes)
 
 
 def rerun(view: AgentRunView, change: ChangeSet, source: Literal["option", "chat", "manual"], outputs_root: Path,

@@ -1,0 +1,59 @@
+"""Engine hooks the web UI relies on: the artifact callback, parse-notes passthrough and the reopen fields in
+run_summary.json. All behaviour-neutral when no callback or notes are given."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from src.agent.graph import run_agent
+from src.agent.nodes import AgentContext, run_status
+from src.ui import agent_service
+from tests.reference_designs import G1_ELECTRIC_FW
+
+
+def _quick_ctx(root: Path, catalog: Path, **kw: object) -> AgentContext:
+    return AgentContext(llm=None, outputs_root=root, db_path=catalog, with_aero_cad=False, with_sitl=False, **kw)
+
+
+def test_every_stage_file_is_announced_once_written(tmp_path, catalog):
+    seen: list[tuple[str, str]] = []
+    state = run_agent(_quick_ctx(tmp_path, catalog, on_artifact=lambda rid, name: seen.append((rid, name))),
+                      requirements=G1_ELECTRIC_FW)
+    names = [name for _, name in seen]
+    assert names[:3] == ["requirements.json", "assumptions.json", "fabrication.json"]
+    assert {"sizing.json", "bom.json", "critic_log.json", "run_summary.json"} <= set(names)
+    assert {rid for rid, _ in seen} == {state["run_id"]}
+    assert all((Path(state["out_dir"]) / name).is_file() for name in names)
+
+
+def test_a_failing_callback_never_changes_the_run(tmp_path, catalog):
+    def boom(run_id: str, name: str) -> None:
+        raise RuntimeError("ui hook broke")
+    quiet = run_agent(_quick_ctx(tmp_path / "a", catalog), requirements=G1_ELECTRIC_FW)
+    loud = run_agent(_quick_ctx(tmp_path / "b", catalog, on_artifact=boom), requirements=G1_ELECTRIC_FW)
+    assert run_status(loud) == run_status(quiet) and loud["sizing_results"] == quiet["sizing_results"]
+
+
+def test_parse_notes_travel_with_a_structured_run(tmp_path, catalog):
+    note = "Cruise speed not stated: assumed 22 m/s."
+    view = agent_service.run(tmp_path / "o", catalog, False, False, lambda m: None,
+                             requirements=G1_ELECTRIC_FW, parse_notes=(note,))
+    assert view.assumptions == (note,)
+    assert note in (view.out_dir / "design_report.md").read_text()
+    assert json.loads((view.out_dir / "run_summary.json").read_text())["assumption_notes"] == [note]
+
+
+def test_parse_notes_without_requirements_are_refused(tmp_path, catalog):
+    with pytest.raises(ValueError, match="parse notes"):
+        agent_service.run(tmp_path, catalog, False, False, lambda m: None, prompt="a drone", parse_notes=("x",))
+
+
+def test_run_summary_carries_what_a_reopened_run_needs(tmp_path, catalog):
+    view = agent_service.run(tmp_path / "o", catalog, False, False, lambda m: None, requirements=G1_ELECTRIC_FW)
+    summary = json.loads((view.out_dir / "run_summary.json").read_text())
+    assert summary["explorer_mode"] == view.explorer_mode
+    assert summary["warnings"] == list(view.warnings)
+    assert summary["non_convergence"] == view.non_convergence
+    assert summary["validation_errors"] == list(view.validation_errors)
+    assert summary["options_explanation"] == view.options_explanation and summary["used_llm"] is False
