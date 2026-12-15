@@ -23,4 +23,5 @@ def _llm_block() -> dict[str, Any]:
 @router.get("/api/meta")
 def get_meta() -> dict[str, Any]:
     aero, sitl = pipeline.aero_cad_available(), pipeline.sitl_available()
-    return {"llm": _llm_block(), "toolchain": {"aero_cad": aero, "sitl": sitl}, "depths": list(depth_rules.depth_options(aero, sitl))}
+    return {"llm": _llm_block(), "toolchain": {"aero_cad": aero, "sitl": sitl},
+            "depths": list(depth_rules.depth_options(aero, sitl))}

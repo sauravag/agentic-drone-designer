@@ -1,6 +1,6 @@
 """How thorough a run is: the depth names, labels, hints and the depth <-> stage-flag mapping (Streamlit-free, shared
 by the Streamlit page and the API)."""
-from typing import TYPE_CHECKING, Any, Final, Literal, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Final, Literal, Mapping, Optional, get_args
 
 if TYPE_CHECKING:
     from src.ui.agent_service import AgentRunView
@@ -18,7 +18,7 @@ RESULT_DEPTH_LABELS: Final[dict[RunDepth, str]] = {"quick": "Quick", "full_no_fl
                                                    "full": "Full"}
 UNKNOWN_DEPTH_CAPTION: Final[str] = ("This run does not record how thorough it was, so the re-run uses the current "
                                     "'How thorough?' setting.")
-DEPTH_IDS: Final[tuple[RunDepth, ...]] = ("quick", "full_no_flight", "full")
+DEPTH_IDS: Final[tuple[RunDepth, ...]] = get_args(RunDepth)
 
 
 def stage_flags(depth: str, skip_flight: bool, aero_available: bool, sitl_available: bool) -> tuple[bool, bool]:
@@ -64,8 +64,8 @@ def depth_flags(depth: RunDepth) -> tuple[bool, bool]:
 
 def depth_options(aero_available: bool, sitl_available: bool) -> tuple[dict[str, Any], ...]:
     """One row per depth for the API: id, label, whether this machine can run it, and why not (hint)."""
-    full_hint: Optional[str] = DOCKER_HINT if not aero_available else (None if sitl_available else NO_SITL_HINT)
-    labels = {"quick": DEPTH_LABELS[QUICK], "full_no_flight": FULL_NO_FLIGHT_LABEL, "full": DEPTH_LABELS[FULL]}
-    available = {"quick": True, "full_no_flight": aero_available, "full": aero_available and sitl_available}
-    hints = {"quick": None, "full_no_flight": None if aero_available else DOCKER_HINT, "full": full_hint}
-    return tuple({"id": d, "label": labels[d], "available": available[d], "hint": hints[d]} for d in DEPTH_IDS)
+    flight_hint = skip_flight_hint(aero_available, sitl_available)
+    rows = {"quick": (DEPTH_LABELS[QUICK], True, None),
+            "full_no_flight": (FULL_NO_FLIGHT_LABEL, aero_available, None if aero_available else DOCKER_HINT),
+            "full": (DEPTH_LABELS[FULL], aero_available and sitl_available, flight_hint)}
+    return tuple({"id": d, "label": rows[d][0], "available": rows[d][1], "hint": rows[d][2]} for d in DEPTH_IDS)
