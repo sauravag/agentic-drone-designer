@@ -14,12 +14,12 @@ even if the LLM's choice is poor (SRS Zero-LLM-Math: the model never picks a num
 """
 
 from dataclasses import asdict, dataclass
-from typing import Final, Literal, Optional
+from typing import TYPE_CHECKING, Final, Literal, Optional
 
 from src.agent.agent_schemas import Adjustment, Knob
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM
-from src.schemas.knobs import OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
+from src.schemas.knobs import CD0_CORRECTION_KEY, OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, FailureKind, SizingOutput
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, ld_deviations
@@ -29,6 +29,9 @@ from src.tools.sizing.layouts import StaticMarginBand
 from src.tools.sizing.mission_solver import reserve_fraction
 from src.tools.sizing.reserve import RESERVE_MIN, installed_reserve  # re-exported: the critic's gate 4
 from src.tools.sizing.topology import GROUP1_UPPER_KG, GROUP2_UPPER_KG, GROUP3_UPPER_KG
+
+if TYPE_CHECKING:  # drag_correction reads GateResult from here
+    from src.agent.drag_correction import DragCorrection
 
 GROUP_UPPER_KG: Final[dict[int, float]] = {1: GROUP1_UPPER_KG, 2: GROUP2_UPPER_KG, 3: GROUP3_UPPER_KG}
 # (operation, step) per knob: multiplicative for geometric ratios, additive for coefficients/fractions
@@ -77,12 +80,13 @@ class AppliedChange:
     direction: str
     old: float
     new: float
-    source: Literal["llm", "rule"]
+    source: Literal["llm", "rule", "measured"]
     reason: str
 
 
 def evaluate_gates(req: OperationalRequirements, sizing: SizingOutput, bom: SelectedBOM,
-                   aero: AeroStabilityOutput, cad: CADArtifacts) -> list[GateResult]:
+                   aero: AeroStabilityOutput, cad: CADArtifacts,
+                   correction_area_m2: float = 0.0) -> list[GateResult]:
     sm: float = cad.static_margin
     band: StaticMarginBand = layouts.static_margin_band(sizing.airframe_layout)
     group: int = req.group_constraint or sizing.dod_group
@@ -91,7 +95,7 @@ def evaluate_gates(req: OperationalRequirements, sizing: SizingOutput, bom: Sele
     return [
         GateResult("static_margin", band.minimum <= sm <= band.maximum,
                    f"SM {sm:.3f} (band {band.minimum}-{band.maximum})"),
-        _ld_gate(sizing, aero),
+        _ld_gate(sizing, aero, correction_area_m2),
         GateResult("collisions_and_group", cad.collision_count == 0 and cad.as_built_mass_kg < limit,
                    f"{cad.collision_count} collision(s); as-built mass {cad.as_built_mass_kg:.2f} kg vs Group {group} "
                    f"limit {limit} kg" + _prop_strike_note(cad) + _missing_kit_chain(cad, group, limit)),
@@ -127,7 +131,7 @@ def _missing_kit_chain(cad: CADArtifacts, group: int, limit: float) -> str:
             f"Group {group} limit of {limit} kg")
 
 
-def _ld_gate(sizing: SizingOutput, aero: AeroStabilityOutput) -> GateResult:
+def _ld_gate(sizing: SizingOutput, aero: AeroStabilityOutput, correction_area_m2: float = 0.0) -> GateResult:
     """Gate 2: VSPAERO and sizing L/D agree within the tolerance, either side, at both CLs. A low VSPAERO L/D also
     names its driver at the worst point: VSPAERO's extra zero-lift drag (CD0) against its extra induced drag
     (k CL^2). Only an induced gap is one a higher aspect ratio can close."""
@@ -136,6 +140,9 @@ def _ld_gate(sizing: SizingOutput, aero: AeroStabilityOutput) -> GateResult:
     detail: str = "; ".join(f"{p.name} (CL {p.cl:.2f}): VSPAERO L/D {p.vspaero_ld:.1f} vs sizing {p.sizing_ld:.1f} "
                             f"({p.deviation:+.0%})" for p in points)
     detail += f" (band +-{LD_DEVIATION_TOLERANCE:.0%})"
+    if correction_area_m2 != 0:
+        detail += (f" (sizing includes a VSPAERO drag correction of +{correction_area_m2:.3f} m\u00b2 drag area, "
+                   f"+{correction_area_m2 / sizing.wing_area_m2:.4f} CD0)")
     if not failed:
         return GateResult("lift_to_drag", True, detail)
     if not any(p.deviation < 0 for p in failed):
@@ -228,11 +235,12 @@ def apply_adjustments(overrides: dict[str, float], propulsion: str, llm_choices:
                       gates: list[GateResult], cad: Optional[CADArtifacts],
                       stage: Optional[str] = None,
                       assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS, *,
-                      band: Optional[StaticMarginBand], sm_knob: str) -> tuple[dict[str, float], list[AppliedChange]]:
+                      band: Optional[StaticMarginBand], sm_knob: str,
+                      measured: Optional["DragCorrection"] = None) -> tuple[dict[str, float], list[AppliedChange]]:
     """New overrides (a copy) plus the changes made. One move per knob. The rule table wins on every knob
     a failed gate governs (so a poor or prompt-injected LLM choice cannot push a knob the wrong way); the
     LLM may add moves on other knobs. The designer's reserve is a floor: a reserve step that would cross
-    it is dropped (the critic may only raise the reserve)."""
+    it is dropped (the critic may only raise the reserve). A non-refused `measured` drag correction is applied first."""
     chosen: dict[Knob, tuple[Adjustment, Literal["llm", "rule"]]] = {}
     for adj in _rule_fixes(gates, cad, stage, band, sm_knob):
         chosen.setdefault(adj.knob, (adj, "rule"))
@@ -241,6 +249,11 @@ def apply_adjustments(overrides: dict[str, float], propulsion: str, llm_choices:
             chosen.setdefault(adj.knob, (adj, "llm"))
     updated: dict[str, float] = dict(overrides)
     changes: list[AppliedChange] = []
+    if measured is not None and measured.moves:
+        updated[CD0_CORRECTION_KEY] = measured.new_area_m2
+        changes.append(AppliedChange(CD0_CORRECTION_KEY, "increase" if measured.new_area_m2 > measured.old_area_m2
+                                     else "decrease", measured.old_area_m2, measured.new_area_m2, "measured",
+                                     measured.reason))
     for knob, (adj, source) in chosen.items():
         old: float = _current(knob, overrides, propulsion, assumptions)
         new: float = _step(knob, adj.direction, old)
@@ -262,9 +275,13 @@ def _refused(adj: Adjustment, gates: list[GateResult]) -> bool:
 
 
 def unfixable(gates: list[GateResult], cad: Optional[CADArtifacts], stage: Optional[str],
-              *, band: Optional[StaticMarginBand], sm_knob: str) -> list[str]:
-    """Failed gates the rule table has no automatic fix for (e.g. a mass overrun, a sizing divergence)."""
+              *, band: Optional[StaticMarginBand], sm_knob: str,
+              measured: Optional["DragCorrection"] = None) -> list[str]:
+    """Failed gates the rule table has no automatic fix for (e.g. a mass overrun, a sizing divergence). A measured
+    drag correction that moves (not refused, area changes) fixes the L/D gate."""
     fixed_by_rule: set[str] = set()
+    if measured is not None and measured.moves:
+        fixed_by_rule.add("lift_to_drag")
     for gate in (g for g in gates if not g.passed):
         if _rule_fixes([gate], cad, stage, band, sm_knob):
             fixed_by_rule.add(gate.name)

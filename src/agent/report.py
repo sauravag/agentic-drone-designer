@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Final, Optional, Sequence
+from typing import Any, Final, Mapping, Optional, Sequence
 
 from src.agent import critic
 from src.agent.agent_schemas import OptionsExplanation, ReportNarrative
@@ -109,6 +109,7 @@ class ReportInputs:
     cost: Optional[CostEstimate] = None  # the run's cost.json snapshot; None shows "not priced"
     # the closed design's warning notes (cycle resolution, CAD re-run; `ClosedDesign.warning_notes`)
     closure_notes: Sequence[str] = ()
+    sizing_overrides: Mapping[str, float] = field(default_factory=dict)  # the critic knobs the design was sized with
 
 
 def cell(value: Any) -> str:
@@ -334,6 +335,11 @@ def cost_facts(cost: CostEstimate) -> dict[str, Any]:
             "cost_ground_kit": cost_presenters.ground_text(cost)}
 
 
+def _sizing_rows(inputs: ReportInputs, sizing: SizingOutput) -> list[tuple[str, str]]:
+    """The sizing table rows, with the run's booked VSPAERO drag correction shown as its own CD0 row."""
+    return presenters.sizing_summary(sizing, presenters.correction_area_m2(inputs.sizing_overrides))
+
+
 def facts(inputs: ReportInputs) -> str:
     """Compact JSON of the computed results, given to the LLM as the only source of numbers."""
     data: dict[str, Any] = {"requirements": inputs.requirements.to_context_json(),
@@ -344,7 +350,7 @@ def facts(inputs: ReportInputs) -> str:
                                                                inputs.design_assumptions.non_default().items()},
                             "warnings": list(inputs.warnings)}
     if inputs.sizing:
-        data["sizing"] = dict(presenters.sizing_summary(inputs.sizing))
+        data["sizing"] = dict(_sizing_rows(inputs, inputs.sizing))
     if inputs.bom:
         data["bom_total_mass_kg"] = round(inputs.bom.total_hardware_mass_kg, 3)
     if inputs.cost:
@@ -416,7 +422,7 @@ def _sections(inputs: ReportInputs) -> list[str]:
     s += ["### Critic iterations\n", table([{"Iteration": c["iteration"], "Failed gates": ", ".join(c["failed"]) or "-",
                                              "Changes": "; ".join(c["changes"]) or "-"} for c in inputs.critic_log])]
     if inputs.sizing:
-        s += [f"## {SECTION_SIZING}\n", pairs(presenters.sizing_summary(inputs.sizing))]
+        s += [f"## {SECTION_SIZING}\n", pairs(_sizing_rows(inputs, inputs.sizing))]
         s += [f"## {SECTION_ENERGY}\n", table(presenters.phase_rows(inputs.sizing))]
         s += propulsion_section(inputs.sizing)
         s += epp_section(inputs.sizing, run_fabrication_settings(inputs.out_dir))

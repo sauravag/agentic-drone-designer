@@ -72,7 +72,7 @@ def _cost_panel(view: AgentRunView) -> None:
 def _design_tabs(view: AgentRunView, sizing_tab: Any, parts_tab: Any, aero_tab: Any, viewer_tab: Any,
                   fcs_tab: Any) -> None:
     with sizing_tab:
-        _table(presenters.sizing_summary(view.sizing))
+        _table(presenters.sizing_summary(view.sizing, presenters.correction_area_m2(view.sizing_overrides)))
         st.subheader("Mission phases")
         st.dataframe(presenters.phase_rows(view.sizing), hide_index=True, width="stretch")
     with parts_tab:

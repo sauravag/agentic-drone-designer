@@ -24,14 +24,13 @@ from src.schemas.state import CADArtifacts
 from src.tools.aero_cad import stability
 from src.main import EXIT_CLARIFY, EXIT_CONVERGED, EXIT_ERROR, EXIT_NOT_CONVERGED, main
 from src.tools.sizing import layouts
-from src.tools.sizing.layouts import TAILED_BAND, StaticMarginBand
+from src.tools.sizing.layouts import StaticMarginBand
 from src.tools.sizing.mission_solver import SizingDivergenceError, size_aircraft
 from src.tools.sizing.topology import resolved_launch_method, select_airframe
-from tests.agent_fakes import SRS_CLOSING_DRAFT, SRS_DRAFT, SRS_PROMPT, ScriptedLLM, agent_context, seeded_catalog
+from tests.agent_fakes import (SRS_CLOSING_DRAFT, SRS_DRAFT, SRS_PROMPT, TAILED_BAND, TAILED_KNOB, ScriptedLLM,
+                              agent_context, seeded_catalog)
 from tests.reference_designs import G1_ELECTRIC_FW, REQ_FAILED
 from tests.test_flight_control import load_design
-
-TAILED_KNOB = critic.TAILED_SM_KNOB
 
 
 @pytest.fixture(scope="module")

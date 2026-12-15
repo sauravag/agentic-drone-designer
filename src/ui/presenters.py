@@ -6,7 +6,7 @@ Kept free of Streamlit so they are unit-testable; app.py only lays out widgets a
 import re
 from collections import Counter
 from pathlib import Path
-from typing import Any, Final, Optional, Sequence
+from typing import Any, Final, Mapping, Optional, Sequence
 
 from pydantic import ValidationError
 
@@ -15,11 +15,11 @@ from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W
 from src.schemas.components import SelectedBOM
 from src.schemas.cost import CostEstimate
 from src.schemas.fabrication import UNCHECKED_KIT_LOAD_CASES_TEXT, FabricationSettings
-from src.schemas.propulsion import OperatingPoint, PropulsionMatch
-from src.ui.cost_presenters import COST_COLUMN, cost_cell, cost_total_cell
 from src.schemas.kit_files import SHEET_GLOB, SHEETS_DIR, stock_slug
+from src.schemas.knobs import CD0_CORRECTION_KEY, cd0_buildup
 from src.schemas.payload_catalog import (booked_mass_power, custom_envelope_name, payload_booking_note,
                                          payload_display_name)
+from src.schemas.propulsion import OperatingPoint, PropulsionMatch
 from src.schemas.requirements import (ARK_JETSON_PAB, GROUND_ANTENNA_MAX_M, GROUND_ANTENNA_MIN_M,
                                       HAND_LAUNCH_DEFAULTS, HAND_LAUNCH_MTOW_CEILING_KG, LAYOUT_LABELS,
                                       MAX_HAND_LAUNCH_STALL_CAP_MS, OperationalRequirements)
@@ -27,9 +27,10 @@ from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, P
 from src.tools.flight_control.runtime import (MAX_OVERSHOOT, MAX_SETTLING_S, MAX_STEADY_STATE_ERROR,
                                               MAX_TRANSITION_ALT_LOSS_M)
 from src.tools.sizing.topology import EXPERIMENTAL_GROUP_NOTE, is_experimental_group
-from src.units import WH_TO_J
+from src.ui.cost_presenters import COST_COLUMN, cost_cell, cost_total_cell
 from src.ui.plain_labels import FIELD_LABELS, FLIGHT_CONTROLLER_NAMES  # noqa: F401 (re-exported: the form's labels)
 from src.ui.run_files import downloadable_files, read_report  # noqa: F401 (re-exported: the run folder's files)
+from src.units import WH_TO_J
 
 # The two avionics inputs; the form-fill test sets them before the other fields.
 HARDWARE_KEYS: Final[tuple[str, ...]] = ("flight_controller", "companion_computer")
@@ -150,8 +151,24 @@ def experimental_banner(s: SizingOutput) -> Optional[str]:
     return EXPERIMENTAL_GROUP_NOTE if is_experimental_group(s.dod_group) else None
 
 
-def sizing_summary(s: SizingOutput) -> list[tuple[str, str]]:
-    """Headline sizing results as (label, formatted value) pairs."""
+def correction_area_m2(overrides: Mapping[str, float]) -> float:
+    """The booked VSPAERO drag-area correction (m²) among a run's sizing overrides; 0.0 when none."""
+    return overrides.get(CD0_CORRECTION_KEY, 0.0)
+
+
+def cd0_rows(s: SizingOutput, correction_area_m2: float) -> list[tuple[str, str]]:
+    """The zero-lift drag split into sizing's build-up and VSPAERO's measured correction; empty without one."""
+    if correction_area_m2 == 0.0:
+        return []
+    buildup: float = cd0_buildup(s, {CD0_CORRECTION_KEY: correction_area_m2})
+    correction: float = correction_area_m2 / s.wing_area_m2
+    return [("Zero-lift drag CD0",
+             f"build-up {buildup:.4f} + VSPAERO correction {correction:.4f} = {s.cd0:.4f}")]
+
+
+def sizing_summary(s: SizingOutput, correction_area_m2: float = 0.0) -> list[tuple[str, str]]:
+    """Headline sizing results as (label, formatted value) pairs; `correction_area_m2` is the booked VSPAERO
+    drag-area correction the sizing was run with (shown as its own CD0 row)."""
     return [
         ("MTOW", f"{s.mtow_kg:.2f} kg"),
         ("Size class (US DoD group)", f"Group {s.dod_group}"),
@@ -165,6 +182,7 @@ def sizing_summary(s: SizingOutput) -> list[tuple[str, str]]:
         ("Aspect ratio", f"{s.aspect_ratio:.1f}"),
         ("Fuselage (L × D)", f"{s.fuselage_length_m:.2f} × {s.fuselage_diameter_m:.2f} m"),
         ("Cruise L/D", f"{s.assumed_ld_cruise:.1f}"),
+        *cd0_rows(s, correction_area_m2),
         ("Stall speed (SL)", f"{s.v_stall_ms:.1f} m/s"),
         *([("Stall speed at take-off site", f"{s.v_stall_takeoff_ms:.1f} m/s")]
           if s.v_stall_takeoff_ms is not None else []),
