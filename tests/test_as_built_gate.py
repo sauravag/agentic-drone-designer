@@ -272,7 +272,8 @@ def test_an_agent_run_of_g1_converges_with_the_agreement_warning(tmp_path: Path,
     real_closed = closure._closed
     monkeypatch.setattr(closure, "_closed", cycle_resolved)
     monkeypatch.setattr(pipeline, "run_aero_cad", fake_aero_cad)
-    monkeypatch.setattr(critic, "_ld_gate", lambda s, a, c=0.0: critic.GateResult("lift_to_drag", True, "stub (K-64 test)"))
+    monkeypatch.setattr(critic, "_ld_gate",
+                        lambda s, a, c=0.0: critic.GateResult("lift_to_drag", True, "stub (K-64 test)"))
     ctx = replace(agent_context(tmp_path, seeded_catalog(tmp_path), ScriptedLLM(draft=None)), with_aero_cad=True)
     state = run_agent(ctx, requirements=G1_ELECTRIC_FW)
     assert state["sizing_results"].structure_source == CYCLE_RESOLVED_KIT_SOURCE

@@ -13,8 +13,8 @@ from src.schemas.knobs import CD0_CORRECTION_KEY, cd0_buildup
 from src.schemas.state import AeroStabilityOutput, SizingOutput
 from src.tools.sizing import mission_solver
 from src.tools.sizing.mission_solver import size_aircraft
+from tests.agent_fakes import TAILED_BAND, TAILED_KNOB
 from tests.reference_designs import G1_ELECTRIC_FW
-from tests.test_agent import TAILED_BAND, TAILED_KNOB
 from tests.test_flight_control import load_design
 
 CORRECTION_M2: float = 0.01
@@ -78,27 +78,28 @@ WING_AREA_M2: float = 0.6
 BUILDUP_CD0: float = 0.0165
 
 
-def _scenario(aero_cd0: float, correction: float = 0.0, buildup: float = BUILDUP_CD0
-              ) -> tuple[SizingOutput, AeroStabilityOutput, dict[str, float]]:
+def _scenario(aero_cd0: float, correction: float = 0.0, buildup: float = BUILDUP_CD0,
+              wing_area: float = WING_AREA_M2) -> tuple[SizingOutput, AeroStabilityOutput, dict[str, float]]:
     """A synthetic design: sizing's CD0 is its build-up plus the booked correction over S; VSPAERO's is `aero_cd0`."""
     _, sizing, _, aero, _ = load_design("g2")
-    sized = sizing.model_copy(update={"wing_area_m2": WING_AREA_M2, "cd0": buildup + correction / WING_AREA_M2})
+    sized = sizing.model_copy(update={"wing_area_m2": wing_area, "cd0": buildup + correction / wing_area})
     return sized, aero.model_copy(update={"cd0": aero_cd0}), ({CD0_CORRECTION_KEY: correction} if correction else {})
 
 
-def _ld_failure(sizing: SizingOutput, aero: AeroStabilityOutput, correction: float = 0.0) -> critic.GateResult:
+def _ld_gate_for(sizing: SizingOutput, aero: AeroStabilityOutput, correction: float = 0.0) -> critic.GateResult:
+    """The real L/D gate for a synthetic design (it may pass; callers that need a failure assert it)."""
     return critic._ld_gate(sizing, aero, correction)
 
 
 def _measure(aero_cd0: float, correction: float = 0.0) -> tuple[DragCorrection | None, SizingOutput]:
     sizing, aero, overrides = _scenario(aero_cd0, correction)
-    return measure_drag_correction(_ld_failure(sizing, aero, correction), sizing, aero, overrides), sizing
+    return measure_drag_correction(_ld_gate_for(sizing, aero, correction), sizing, aero, overrides), sizing
 
 
 def test_sets_the_measured_gap_as_a_drag_area() -> None:
     gap = 0.0266 - BUILDUP_CD0
     sizing, aero, overrides = _scenario(0.0266)
-    gate = _ld_failure(sizing, aero)
+    gate = _ld_gate_for(sizing, aero)
     measured = measure_drag_correction(gate, sizing, aero, overrides)
     assert (gate.passed, gate.driver) == (False, "parasite")
     assert measured is not None and not measured.refused
@@ -155,7 +156,7 @@ def test_induced_gap_without_correction_is_left_to_aspect_ratio() -> None:
 
 def test_measured_move_is_applied_first_and_other_gates_still_move() -> None:
     sizing, aero, overrides = _scenario(0.0266)
-    gates = [critic.GateResult("reserve", False, ""), _ld_failure(sizing, aero)]
+    gates = [critic.GateResult("reserve", False, ""), _ld_gate_for(sizing, aero)]
     measured = measure_drag_correction(gates[1], sizing, aero, overrides)
     updated, changes = critic.apply_adjustments(overrides, "electric", [], gates, None, band=None,
                                                 sm_knob=TAILED_KNOB, measured=measured)
@@ -179,7 +180,7 @@ def test_gate_detail_names_a_nonzero_correction() -> None:
     detail = critic._ld_gate(sizing, aero, 0.006).detail
     expected = f"sizing includes a VSPAERO drag correction of +0.006 m\u00b2 drag area, +{0.006 / WING_AREA_M2:.4f} CD0"
     assert expected in detail
-    assert "drag correction" not in _ld_failure(*_scenario(0.0266)[:2]).detail
+    assert "drag correction" not in _ld_gate_for(*_scenario(0.0266)[:2]).detail
 
 
 def test_synthetic_gap_sequence_converges_within_the_cap() -> None:
@@ -187,11 +188,49 @@ def test_synthetic_gap_sequence_converges_within_the_cap() -> None:
         correction = 0.0
         for _ in range(8):
             sizing, aero, overrides = _scenario(aero_cd0, correction)
-            gate = _ld_failure(sizing, aero, correction) if abs(aero_cd0 - sizing.cd0) > 1e-6 else None
-            measured = gate and measure_drag_correction(gate, sizing, aero, overrides)
+            if abs(aero_cd0 - sizing.cd0) <= 1e-6:
+                break
+            measured = measure_drag_correction(_ld_gate_for(sizing, aero, correction), sizing, aero, overrides)
             if measured is None:
                 break
             assert not measured.refused
             correction = measured.new_area_m2
         sizing, aero, _ = _scenario(aero_cd0, correction)
         assert abs(aero_cd0 - sizing.cd0) < 1e-6
+
+
+def test_a_converged_correction_is_not_a_fix() -> None:
+    sizing, aero, overrides = _scenario(BUILDUP_CD0 + 0.006 / WING_AREA_M2, correction=0.006)  # aero.cd0 == sizing.cd0
+    high = critic.GateResult("lift_to_drag", False, "", "high")
+    measured = measure_drag_correction(high, sizing, aero, overrides)
+    assert measured is not None and not measured.refused and not measured.moves
+    updated, changes = critic.apply_adjustments(overrides, "electric", [], [high], None, band=None,
+                                                sm_knob=TAILED_KNOB, measured=measured)
+    assert changes == [] and updated == overrides
+    assert critic.unfixable([high], None, None, band=None, sm_knob=TAILED_KNOB, measured=measured) == ["lift_to_drag"]
+
+
+def test_gap_sequence_converges_when_vspaero_cd0_moves_with_the_wing() -> None:
+    """VSPAERO's CD0 is a fixed drag area over the wing it measures; the wing grows as the correction is booked."""
+    def wing_area(correction: float) -> float:
+        return WING_AREA_M2 * (1.0 + 20.0 * correction)
+
+    def aero_cd0(area: float) -> float:
+        return 0.0200 + 0.003 / area
+
+    correction, first_gap, gap = 0.0, None, 0.0
+    for _ in range(8):
+        area = wing_area(correction)
+        sizing, aero, overrides = _scenario(aero_cd0(area), correction, wing_area=area)
+        gap = abs(aero.cd0 - sizing.cd0)
+        first_gap = gap if first_gap is None else first_gap
+        if gap <= 1e-6:
+            break
+        gate = _ld_gate_for(sizing, aero, correction)
+        measured = measure_drag_correction(gate, sizing, aero, overrides)
+        if measured is None:  # the rule stops once the L/D gate passes
+            assert gate.passed
+            break
+        assert not measured.refused
+        correction = measured.new_area_m2
+    assert gap < 0.01 * first_gap or gate.passed

@@ -15,6 +15,7 @@ from src.schemas.knobs import CD0_CORRECTION_KEY, cd0_buildup
 from src.schemas.state import AeroStabilityOutput, SizingOutput
 
 REFUSAL_FACTOR: Final[float] = 2.0  # a corrected CD0 above this many build-ups is a geometry fault, not a correction
+MOVE_TOLERANCE: Final[float] = 1e-9  # a smaller area change is no change
 TRUST_REGION: Final[float] = 1.0  # one iteration moves the drag area by at most this many build-ups x S_wing
 
 
@@ -24,6 +25,11 @@ class DragCorrection:
     new_area_m2: float  # equals old_area_m2 when refused
     refused: bool
     reason: str  # "VSPAERO CD0 x.xxxx vs sizing y.yyyy" or the refusal sentence
+
+    @property
+    def moves(self) -> bool:
+        """Whether this correction is a fix: not refused, and the booked area actually changes."""
+        return not self.refused and abs(self.new_area_m2 - self.old_area_m2) > MOVE_TOLERANCE
 
 
 def measure_drag_correction(gate: GateResult, sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
@@ -39,7 +45,7 @@ def measure_drag_correction(gate: GateResult, sizing: SizingOutput, aero: Option
     target: float = max(0.0, current + (aero.cd0 - sizing.cd0) * wing_area)
     if target / wing_area > REFUSAL_FACTOR * buildup:
         return DragCorrection(current, current, True,
-                              f"VSPAERO's zero-lift drag is {aero.cd0 / buildup:.1f}x sizing's; check the geometry "
+                              f"VSPAERO's zero-lift drag is {aero.cd0 / buildup:.1f}\u00d7 sizing's; check the geometry "
                               "before trusting either")
     cap: float = TRUST_REGION * buildup * wing_area
     new: float = current + min(max(target - current, -cap), cap)

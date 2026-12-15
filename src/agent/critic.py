@@ -249,8 +249,7 @@ def apply_adjustments(overrides: dict[str, float], propulsion: str, llm_choices:
             chosen.setdefault(adj.knob, (adj, "llm"))
     updated: dict[str, float] = dict(overrides)
     changes: list[AppliedChange] = []
-    if (measured is not None and not measured.refused
-            and abs(measured.new_area_m2 - measured.old_area_m2) > VALUE_TOLERANCE):
+    if measured is not None and measured.moves:
         updated[CD0_CORRECTION_KEY] = measured.new_area_m2
         changes.append(AppliedChange(CD0_CORRECTION_KEY, "increase" if measured.new_area_m2 > measured.old_area_m2
                                      else "decrease", measured.old_area_m2, measured.new_area_m2, "measured",
@@ -278,10 +277,10 @@ def _refused(adj: Adjustment, gates: list[GateResult]) -> bool:
 def unfixable(gates: list[GateResult], cad: Optional[CADArtifacts], stage: Optional[str],
               *, band: Optional[StaticMarginBand], sm_knob: str,
               measured: Optional["DragCorrection"] = None) -> list[str]:
-    """Failed gates the rule table has no automatic fix for (e.g. a mass overrun, a sizing divergence). A usable
-    (not refused) measured drag correction fixes the L/D gate."""
+    """Failed gates the rule table has no automatic fix for (e.g. a mass overrun, a sizing divergence). A measured
+    drag correction that moves (not refused, area changes) fixes the L/D gate."""
     fixed_by_rule: set[str] = set()
-    if measured is not None and not measured.refused:
+    if measured is not None and measured.moves:
         fixed_by_rule.add("lift_to_drag")
     for gate in (g for g in gates if not g.passed):
         if _rule_fixes([gate], cad, stage, band, sm_knob):

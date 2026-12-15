@@ -9,7 +9,11 @@ from src.agent.agent_schemas import (CriticDecision, DesignerTurn, Distance, Dur
                                      ReportNarrative, RequirementsDraft)
 from src.agent.llm import LLMError
 from src.agent.nodes import AgentContext
+from src.agent import critic
 from src.tools.database.seed_data import seed_database
+from src.tools.sizing.layouts import TAILED_BAND  # re-exported for the critic tests
+
+TAILED_KNOB: str = critic.TAILED_SM_KNOB
 
 SRS_PROMPT: str = ("Design a runway-independent Group 2 VTOL ISR drone with a 3.5 kg EO/IR gimbal, 6-hour "
                    "endurance, and 80 km datalink radius")
