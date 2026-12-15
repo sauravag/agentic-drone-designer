@@ -63,6 +63,8 @@ class DesignRecord(BaseModel):
     explorer_note: Optional[str] = None
     lineage: Optional[RunLineage] = None
     cost: Optional[CostEstimate] = None  # absent in records made before cost estimates
+    sizing_overrides: dict[str, float] = {}  # the critic knobs the run was sized with (absent in older records)
+    propulsion_pinned: Optional[str] = None  # an "auto" run's powertrain once a drag correction is booked
 
 
 def _relative(path: str | Path, root: Path) -> str:
@@ -97,7 +99,8 @@ def design_record(view: AgentRunView, now: Optional[datetime] = None) -> DesignR
         used_llm=view.used_llm, design_assumptions=view.design_assumptions, fabrication=view.fabrication,
         explorer_mode=view.explorer_mode,
         options=view.options, options_explanation=view.options_explanation, explorer_note=view.explorer_note,
-        lineage=view.lineage, cost=view.cost,
+        lineage=view.lineage, cost=view.cost, sizing_overrides=dict(view.sizing_overrides),
+        propulsion_pinned=view.propulsion_pinned,
     )
 
 

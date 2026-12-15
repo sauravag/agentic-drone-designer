@@ -156,6 +156,15 @@ def pinned_requirements(req: OperationalRequirements, pinned: Optional[str]) -> 
     return req if pinned is None else req.model_copy(update={"propulsion_type": pinned})
 
 
+def _with_pinned_choice(state: DesignState, sizing: SizingOutput) -> SizingOutput:
+    """`sizing` carrying why "auto" chose the pinned powertrain: sizing on an explicit (pinned) powertrain records no
+    choice, so the booking sizing's is re-attached. Unchanged when nothing is pinned or sizing recorded its own."""
+    choice = state.get("propulsion_choice_pinned")
+    if state.get("propulsion_pinned") is None or choice is None or sizing.propulsion_choice is not None:
+        return sizing
+    return sizing.model_copy(update={"propulsion_choice": choice})
+
+
 def run_sizing(state: DesignState, ctx: AgentContext) -> Update:
     _require(state, "requirements")
     req = _sizing_requirements(state)
@@ -169,8 +178,9 @@ def run_sizing(state: DesignState, ctx: AgentContext) -> Update:
     except pipeline.DESIGN_ERRORS as exc:
         failure: StageError = {"stage": _sizing_stage(exc), "message": str(exc), "failure_kind": failure_kind_of(exc)}
         return cleared | {"sizing_results": None, "stage_error": failure, "closure_notes": []}
-    _write(state, "sizing.json", closed.sizing)
-    return cleared | {"sizing_results": closed.sizing, "closure_notes": list(closed.warning_notes)}
+    sizing = _with_pinned_choice(state, closed.sizing)
+    _write(state, "sizing.json", sizing)
+    return cleared | {"sizing_results": sizing, "closure_notes": list(closed.warning_notes)}
 
 
 def match_cots(state: DesignState, ctx: AgentContext) -> Update:
@@ -212,9 +222,10 @@ def build_aero_cad(state: DesignState, ctx: AgentContext) -> Update:
         return {"stage_error": {"stage": "aero_cad", "message": str(exc), "failure_kind": failure_kind_of(exc)}}
     update: Update = {"aero_stability": aero, "cad_artifacts": cad, "closure_notes": list(closed.warning_notes)}
     if cad is not None and cad.cad_reruns:
-        _write(state, "sizing.json", closed.sizing)
+        resized = _with_pinned_choice(state, closed.sizing)
+        _write(state, "sizing.json", resized)
         _write(state, "bom.json", closed.bom)
-        update |= {"sizing_results": closed.sizing, "selected_bom": closed.bom}
+        update |= {"sizing_results": resized, "selected_bom": closed.bom}
     _write(state, "aero.json", aero)
     _write(state, "cad.json", cad)
     return update
@@ -326,9 +337,19 @@ def _adjust(state: DesignState, gates: list[critic.GateResult], failed: list[cri
     if not changes:
         return {"critic_exhausted": True}
     update: Update = {"sizing_overrides": overrides, "iteration_count": state.get("iteration_count", 0) + 1}
-    if _books_correction(state.get("requirements"), sizing, overrides, measured):
-        update |= {"propulsion_pinned": sizing.propulsion_type}
-    return update
+    return update | _pin_update(state.get("requirements"), sizing, overrides, measured)
+
+
+def _pin_update(req: Optional[OperationalRequirements], sizing: Optional[SizingOutput], overrides: dict[str, float],
+                measured: Optional[DragCorrection]) -> Update:
+    """The pin after this pass: booking a correction pins the measured powertrain and why "auto" chose it; a take-back
+    to zero unpins it (no correction is left to hold the powertrain); anything else leaves the pin as it is."""
+    if _books_correction(req, sizing, overrides, measured):
+        return {"propulsion_pinned": sizing.propulsion_type,  # type: ignore[union-attr]  # checked in _books_correction
+                "propulsion_choice_pinned": sizing.propulsion_choice}  # type: ignore[union-attr]
+    if measured is not None and measured.moves and overrides.get(CD0_CORRECTION_KEY, 0.0) == 0.0:
+        return {"propulsion_pinned": None, "propulsion_choice_pinned": None}
+    return {}
 
 
 def _books_correction(req: Optional[OperationalRequirements], sizing: Optional[SizingOutput],
@@ -373,11 +394,7 @@ def run_warnings(state: DesignState, include_non_convergence: bool = True) -> li
                                                          show_blocking=False)) if sizing else [])
     if req is not None:
         warnings += pipeline.payload_warnings(req, bom)
-    area: float = (state.get("sizing_overrides") or {}).get(CD0_CORRECTION_KEY, 0.0)
-    if sizing is not None and area != 0.0:
-        warnings.append(f"Re-sized on VSPAERO's parasite drag: sizing's CD0 "
-                        f"{cd0_buildup(sizing, state['sizing_overrides']):.4f} plus a measured correction of "
-                        f"{area / sizing.wing_area_m2:.4f} ({area:.3f} m\u00b2 drag area).")
+    warnings += _correction_warnings(state)
     note = non_convergence_note(state)
     if note is not None and include_non_convergence:
         warnings.insert(0, note)
@@ -388,6 +405,22 @@ def run_warnings(state: DesignState, include_non_convergence: bool = True) -> li
     if state.get("cost_error"):
         warnings.append(state["cost_error"])
     return warnings
+
+
+def correction_area(state: DesignState) -> float:
+    """The run's booked VSPAERO drag correction (m^2 drag area); 0.0 when none is booked."""
+    return (state.get("sizing_overrides") or {}).get(CD0_CORRECTION_KEY, 0.0)
+
+
+def _correction_warnings(state: DesignState) -> list[str]:
+    """The note on a booked drag correction: what sizing booked on it, or that sizing did not close with it."""
+    area, sizing = correction_area(state), state.get("sizing_results")
+    if area == 0.0:
+        return []
+    if sizing is None:
+        return [f"Sizing did not close with the measured drag correction of {area:.3f} m\u00b2 drag area."]
+    return [f"Re-sized on VSPAERO's parasite drag: sizing's CD0 {cd0_buildup(sizing, state['sizing_overrides']):.4f} "
+            f"plus a measured correction of {area / sizing.wing_area_m2:.4f} ({area:.3f} m\u00b2 drag area)."]
 
 
 def _build_viewer(state: DesignState) -> DesignState:
@@ -445,6 +478,13 @@ def _explain_options(ctx: AgentContext, facts: str) -> Optional[OptionsExplanati
         return None
 
 
+def _closure_basis(state: DesignState) -> tuple[OperationalRequirements, dict[str, float]]:
+    """What the closure explorer starts from: the user's requirements on the run's pinned powertrain, and default
+    knobs plus the run's measured drag correction (the explorers carry it, spec "Lifetime of a correction")."""
+    area: float = correction_area(state)
+    return _sizing_requirements(state), ({CD0_CORRECTION_KEY: area} if area != 0.0 else {})
+
+
 def compile_report(state: DesignState, ctx: AgentContext) -> Update:
     state = _build_viewer(state)  # before the report inputs, so the report sees any viewer warning
     state = _price(state)  # likewise: the cost warning joins the run warnings (ReportInputs.cost carries the estimate)
@@ -454,12 +494,13 @@ def compile_report(state: DesignState, ctx: AgentContext) -> Update:
     explanation: Optional[OptionsExplanation] = None
     note: Optional[str] = None
     settings = state.get("fabrication") or DEFAULT_FABRICATION  # the run's kit settings (K-73)
-    if mode == "closure" and unchanged_closes(inputs.requirements, inputs.design_assumptions, ctx.db_path, settings):
+    req, knobs = _closure_basis(state)
+    if mode == "closure" and unchanged_closes(req, inputs.design_assumptions, ctx.db_path, settings, knobs=knobs):
         mode, note = "airframe", unchanged_closes_note(state)  # no closure option would be a real fix
         inputs = replace(inputs, explorer_note=note)
     if mode == "closure":
         _tool(ctx, EXPLORING_MESSAGE)
-        options = explore_closure(inputs.requirements, inputs.design_assumptions, ctx.db_path, settings)
+        options = explore_closure(req, inputs.design_assumptions, ctx.db_path, settings, knobs=knobs)
         _write(state, "options.json", [option.to_json() for option in options])
         facts = _options_facts(options, state)
         explanation = _explain_options(ctx, facts) if options else None

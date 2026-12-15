@@ -16,7 +16,7 @@ searched on the kit closure instead (the bisect needs a failing request, which o
 
 import math
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable, Final, Literal, Mapping, Optional
 
@@ -26,6 +26,7 @@ from src.schemas.assumptions import SERIES_HYBRID, DesignAssumptions
 from src.schemas.changes import (FIELD_LABELS, AssumptionChanges, ChangeSet, KnobChanges, RequirementChanges,
                                  apply_changes)
 from src.schemas.fabrication import FabricationSettings
+from src.schemas.knobs import CD0_CORRECTION_KEY
 from src.schemas.requirements import CUSTOM_PAYLOAD, OperationalRequirements
 from src.schemas.state import DesignState
 from src.tools.sizing.topology import resolved_launch_method
@@ -73,6 +74,8 @@ COLLISIONS_AND_GROUP_GATE: Final[str] = "collisions_and_group"
 RESERVE_GATE: Final[str] = "reserve"
 REFERENCE_LABEL: Final[str] = "Unchanged design"
 UNCHANGED_CLOSES_NOTE: Final[str] = "Sizing + catalog close unchanged; the failure is in {where}"
+CORRECTED_CLOSES_NOTE: Final[str] = ("Sizing + catalog close with the run's measured drag correction ({area:.3f} m\u00b2 "
+                                     "drag area); the failure is in {where}")
 # Readable names for stage_error stages whose code name is not plain words (others read "the <stage> stage").
 STAGE_LABELS: Final[dict[str, str]] = {PROPULSION_STAGE: "the propulsion matching step"}
 BATTERY_LEVERS: Final[frozenset[str]] = frozenset({"liion_specific_energy", "liion_max_c_rate"})
@@ -165,6 +168,7 @@ class _Search:
     deadline: float  # time.monotonic() value
     settings: FabricationSettings  # the run's kit settings, for every kit closure (K-73)
     kit_closure: bool = False  # True: closed on the kit (`settings`); False: the plain sizing (K-58)
+    base_knobs: Mapping[str, float] = field(default_factory=dict)  # knobs under every change (the run's correction)
 
     def probe(self, change: ChangeSet) -> Optional[Evaluation]:
         """Evaluate one change set; None once the time budget is spent."""
@@ -174,7 +178,8 @@ class _Search:
             req, assumptions, knobs = apply_changes(self.req, self.assumptions, change)
         except ValueError as exc:  # pydantic ValidationError is a ValueError
             return Evaluation(False, None, None, None, None, None, f"invalid change: {exc}")
-        return evaluate(req, assumptions, knobs, self.db_path, self.settings if self.kit_closure else None)
+        return evaluate(req, assumptions, {**self.base_knobs, **knobs}, self.db_path,
+                        self.settings if self.kit_closure else None)
 
 
 # ------------------------------------------------------------------ mode ---
@@ -198,18 +203,23 @@ def explorer_mode(state: DesignState) -> ExplorerMode:
 
 
 def unchanged_closes(req: OperationalRequirements, assumptions: DesignAssumptions, db_path: Path,
-                     settings: FabricationSettings) -> bool:
-    """True when the design closes with sizing + catalog as it stands (default knobs, floored reserve), closed on its
-    kit with the run's `settings`: its failure then lies outside what the closure explorer can change."""
-    return evaluate(req, assumptions, {}, db_path, settings).closes
+                     settings: FabricationSettings, knobs: Optional[Mapping[str, float]] = None) -> bool:
+    """True when the design closes with sizing + catalog as it stands (default knobs plus `knobs`, the run's measured
+    drag correction if any; floored reserve), closed on its kit with the run's `settings`: its failure then lies
+    outside what the closure explorer can change."""
+    return evaluate(req, assumptions, dict(knobs or {}), db_path, settings).closes
 
 
 def unchanged_closes_note(state: DesignState) -> str:
-    """Says where the failure is for a design that closes unchanged: the failed stage, else the failed gates."""
+    """Says where the failure is for a design that closes as it stands: the failed stage, else the failed gates. A run
+    with a measured drag correction closed with it, so the note names it rather than "unchanged"."""
     stage_error = state.get("stage_error")
     failed = [f"{gate['name']} ({gate['detail']})" if gate.get("detail") else gate["name"]
               for gate in state.get("gate_results") or [] if not gate["passed"]]
     where = _stage_label(stage_error["stage"]) if stage_error else "; ".join(failed) or "the final checks"
+    area: float = (state.get("sizing_overrides") or {}).get(CD0_CORRECTION_KEY, 0.0)
+    if area != 0.0:
+        return CORRECTED_CLOSES_NOTE.format(area=area, where=where)
     return UNCHANGED_CLOSES_NOTE.format(where=where)
 
 
@@ -399,14 +409,16 @@ def _kit_searched(option: ExploreOption) -> ExploreOption:
 
 
 def explore_closure(req: OperationalRequirements, assumptions: DesignAssumptions, db_path: Path,
-                    settings: FabricationSettings, time_budget_s: float = CLOSURE_BUDGET_S) -> list[ExploreOption]:
+                    settings: FabricationSettings, time_budget_s: float = CLOSURE_BUDGET_S,
+                    knobs: Optional[Mapping[str, float]] = None) -> list[ExploreOption]:
     """Single changes that make `req` close; closing first by relative change, then non-closing. None when the
     unchanged design already closes (any option would only look like a fix; see `unchanged_closes`).
     The reference is sized on the model estimate, outside the budget. If it fails there, the levers are searched on
     the model estimate (K-67) and the first-ranked closing option is closed on its kit (`_close_chosen`, as K-58). If it
     closes there, it is kit-closed once to confirm (K-69), outside the budget (K-72); failing as built, its levers are
-    then bisected on the kit closure within the budget (K-72), each option kit-closed. Kit closures use `settings`."""
-    unbounded = _Search(req, assumptions, db_path, math.inf, settings)
+    then bisected on the kit closure within the budget (K-72), each option kit-closed. Kit closures use `settings`.
+    `knobs` (the run's measured drag correction, if any) sit under every evaluation."""
+    unbounded = _Search(req, assumptions, db_path, math.inf, settings, base_knobs=dict(knobs or {}))
     reference = unbounded.probe(_change(REFERENCE_LABEL))
     fails_only_as_built = reference is not None and reference.closes
     if fails_only_as_built and _closes_as_built(unbounded):

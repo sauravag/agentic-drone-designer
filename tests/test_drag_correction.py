@@ -112,10 +112,15 @@ def test_sets_the_measured_gap_as_a_drag_area() -> None:
 
 
 def test_step_is_capped_by_the_trust_region() -> None:
-    aero_cd0 = BUILDUP_CD0 * 2.9  # target/S = 1.9 x buildup: under the refusal limit, over the one-step cap
-    measured, sizing = _measure(aero_cd0)
-    assert measured is not None and not measured.refused
-    assert measured.new_area_m2 - measured.old_area_m2 == pytest.approx(cd0_buildup(sizing, {}) * WING_AREA_M2)
+    # An increase is at most one build-up (the refusal stops VSPAERO above two), so only a take-back of a correction
+    # larger than the build-up meets the cap: 1.5 build-ups x S booked, VSPAERO at half the build-up.
+    booked = 1.5 * BUILDUP_CD0 * WING_AREA_M2
+    sizing, aero, overrides = _scenario(0.5 * BUILDUP_CD0, correction=booked)
+    gate = _ld_gate_for(sizing, aero, booked)
+    assert (gate.passed, gate.side) == (False, "high")
+    measured = measure_drag_correction(gate, sizing, aero, overrides)
+    assert measured is not None and not measured.refused and measured.moves
+    assert measured.new_area_m2 - measured.old_area_m2 == pytest.approx(-cd0_buildup(sizing, overrides) * WING_AREA_M2)
 
 
 def test_overshoot_is_taken_back_and_floored_at_zero() -> None:
@@ -132,11 +137,18 @@ def test_overshoot_is_taken_back_and_floored_at_zero() -> None:
     assert [(c.knob, c.direction, c.new) for c in changes] == [(CD0_CORRECTION_KEY, "decrease", 0.0)]
 
 
-def test_refuses_beyond_twice_the_buildup() -> None:
-    measured, _ = _measure(BUILDUP_CD0 * 3.2)  # target/S = 2.2 x buildup
+@pytest.mark.parametrize("ratio", [2.5, 3.2])  # VSPAERO CD0 in build-ups: clearly above the 2x limit
+def test_refuses_when_vspaero_cd0_is_above_twice_the_buildup(ratio: float) -> None:
+    measured, _ = _measure(BUILDUP_CD0 * ratio)
     assert measured is not None and measured.refused
     assert measured.new_area_m2 == measured.old_area_m2 == 0.0
+    assert f"VSPAERO's zero-lift drag is {ratio:.1f}× sizing's" in measured.reason
     assert "check the geometry" in measured.reason
+
+
+def test_does_not_refuse_below_twice_the_buildup() -> None:
+    measured, _ = _measure(BUILDUP_CD0 * 1.5)  # clearly under the 2x limit
+    assert measured is not None and not measured.refused and measured.moves
 
 
 def test_no_aero_means_no_correction() -> None:
@@ -184,7 +196,7 @@ def test_gate_detail_names_a_nonzero_correction() -> None:
 
 
 def test_synthetic_gap_sequence_converges_within_the_cap() -> None:
-    for aero_cd0 in (0.0266, BUILDUP_CD0 * 2.9):  # one step, and one that needs the trust region twice
+    for aero_cd0 in (0.0266, BUILDUP_CD0 * 1.9):  # one step each (an increase never meets the trust region)
         correction = 0.0
         for _ in range(8):
             sizing, aero, overrides = _scenario(aero_cd0, correction)
@@ -203,11 +215,39 @@ def test_a_converged_correction_is_not_a_fix() -> None:
     sizing, aero, overrides = _scenario(BUILDUP_CD0 + 0.006 / WING_AREA_M2, correction=0.006)  # aero.cd0 == sizing.cd0
     high = critic.GateResult("lift_to_drag", False, "", "high")
     measured = measure_drag_correction(high, sizing, aero, overrides)
-    assert measured is not None and not measured.refused and not measured.moves
+    assert measured is None or not measured.moves
     updated, changes = critic.apply_adjustments(overrides, "electric", [], [high], None, band=None,
                                                 sm_knob=TAILED_KNOB, measured=measured)
     assert changes == [] and updated == overrides
     assert critic.unfixable([high], None, None, band=None, sm_knob=TAILED_KNOB, measured=measured) == ["lift_to_drag"]
+
+
+def _assert_no_measured_fix(gate: critic.GateResult, aero_cd0: float, correction: float) -> None:
+    """`gate` fails, yet the rule books no measured change and the L/D gate stays unfixable."""
+    sizing, aero, overrides = _scenario(aero_cd0, correction=correction)
+    measured = measure_drag_correction(gate, sizing, aero, overrides)
+    assert measured is None or not measured.moves
+    updated, changes = critic.apply_adjustments(overrides, "electric", [], [gate], None, band=None,
+                                                sm_knob=TAILED_KNOB, measured=measured)
+    assert [c for c in changes if c.source == "measured"] == [] and updated == overrides
+    assert critic.unfixable([gate], None, None, band=None, sm_knob=TAILED_KNOB, measured=measured) == ["lift_to_drag"]
+
+
+def test_a_high_failure_with_vspaero_cd0_above_sizings_is_not_a_measured_fix() -> None:
+    # sizing 0.0165 + 0.006 / 0.6 = 0.0265 against VSPAERO 0.0266: the CD0 gap points up while L/D fails high
+    _assert_no_measured_fix(critic.GateResult("lift_to_drag", False, "", "high"), 0.0266, 0.006)
+
+
+def test_a_take_back_below_the_move_tolerance_is_not_a_fix() -> None:
+    # VSPAERO 0.0001 under sizing's 0.0265: a 6e-5 m^2 take-back, under 1 % of build-up x S (9.9e-5 m^2)
+    _assert_no_measured_fix(critic.GateResult("lift_to_drag", False, "", "high"), 0.0264, 0.006)
+
+
+@pytest.mark.parametrize("driver", ["induced", ""])
+def test_a_low_failure_that_is_not_parasite_makes_no_measured_move(driver: str) -> None:
+    gate = critic.GateResult("lift_to_drag", False, "", "low", driver)  # type: ignore[arg-type]
+    sizing, aero, overrides = _scenario(0.0300, correction=0.006)  # a booked correction, VSPAERO above sizing
+    assert measure_drag_correction(gate, sizing, aero, overrides) is None
 
 
 def test_gap_sequence_converges_when_vspaero_cd0_moves_with_the_wing() -> None:

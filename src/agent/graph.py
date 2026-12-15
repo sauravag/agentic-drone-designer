@@ -78,7 +78,7 @@ def initial_state(user_prompt: str, requirements: Optional[OperationalRequiremen
                   fabrication: Optional[FabricationSettings] = None) -> DesignState:
     return DesignState(
         user_prompt=user_prompt, requirements=requirements, clarification_needed=None, iteration_count=0,
-        sizing_overrides=dict(sizing_overrides or {}), propulsion_pinned=None,
+        sizing_overrides=dict(sizing_overrides or {}), propulsion_pinned=None, propulsion_choice_pinned=None,
         sizing_results=None, selected_bom=None, aero_stability=None,
         cad_artifacts=None, fcs_artifacts=None, validation_errors=[], final_report_path=None, run_id=None,
         out_dir=None, assumptions=[], design_assumptions=design_assumptions or DEFAULT_ASSUMPTIONS,

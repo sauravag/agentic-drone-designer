@@ -13,13 +13,14 @@ import pytest
 
 from src.agent import critic, nodes
 from src.agent.drag_correction import REFUSAL_FACTOR
-from src.agent.graph import run_agent
+from src.agent.graph import initial_state, run_agent
 from src.schemas.changes import AssumptionChanges, ChangeSet, KnobChanges, RequirementChanges
 from src.schemas.knobs import CD0_CORRECTION_KEY, cd0_buildup
-from src.schemas.state import DesignState
+from src.schemas.state import DesignState, PropulsionChoice
+from src.tools.as_built.closure import ClosedDesign
 from src.tools.sizing.errors import MassSpiralError
 from src.tools.sizing.mission_solver import size_aircraft
-from src.ui import agent_service
+from src.ui import agent_service, results_summary
 from tests.agent_fakes import ScriptedLLM, agent_context, seeded_catalog
 from tests.reference_designs import G1_ELECTRIC_FW
 from tests.test_flight_control import load_design
@@ -174,9 +175,9 @@ def test_re_running_a_saved_run_whose_overrides_include_the_correction_works(tmp
 
 def test_a_refused_correction_puts_the_refusal_in_the_failing_gate_detail(
         tmp_path: Path, db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # The correction is (gap - 1) build-ups, refused above REFUSAL_FACTOR: a gap of REFUSAL_FACTOR + 1.0 sits exactly on
-    # the limit, where the last bit of the sizing's float decides (it refused on the host, not in Docker).
-    _install_vspaero(monkeypatch, REFUSAL_FACTOR + 1.5)
+    # VSPAERO's CD0 is refused above REFUSAL_FACTOR build-ups; half a build-up over it keeps the input clearly off the
+    # limit (on it, the last bit of the sizing's float decides) and inside the band the old 3x limit let through.
+    _install_vspaero(monkeypatch, REFUSAL_FACTOR + 0.5)
     state = _run(tmp_path, db)
     assert not state["converged"] and CD0_CORRECTION_KEY not in state["sizing_overrides"]
     sentence = "VSPAERO's zero-lift drag is"
@@ -200,3 +201,105 @@ def test_the_pinned_powertrain_is_saved_and_used_when_a_run_is_re_sized_from_its
     monkeypatch.setattr(agent_service, "explore_improvement", spy)
     agent_service.explore(view, db)
     assert seen == ["electric"]
+
+
+# --- final review: the pin keeps its PropulsionChoice, a take-back to zero unpins, the explorers carry the correction
+
+HYBRID_CHOICE: PropulsionChoice = PropulsionChoice(chosen="series_hybrid", reason="outside_electric_envelope",
+                                                   limit_tripped="endurance", electric_mtow_kg=6.5, max_mtow_kg=25.0,
+                                                   max_endurance_h=3.0)
+BOOKED_M2: float = 0.006
+
+
+def _hybrid_state(tmp_path: Path, correction: float, aero_factor: float, **extra: Any) -> DesignState:
+    """An "auto" run whose sizing chose a series hybrid (with its reason) and carries `correction`; VSPAERO's CD0 is
+    `aero_factor` times sizing's."""
+    _, saved, _, aero, cad = load_design("g1")
+    sizing = saved.model_copy(update={"propulsion_type": "series_hybrid", "propulsion_choice": HYBRID_CHOICE})
+    sizing = sizing.model_copy(update={"cd0": sizing.cd0 + correction / sizing.wing_area_m2})
+    state = initial_state("", G1_ELECTRIC_FW, {CD0_CORRECTION_KEY: correction} if correction else {})
+    return {**state, "sizing_results": sizing, "aero_stability": aero.model_copy(update={"cd0": aero_factor * sizing.cd0}),
+            "cad_artifacts": cad, "out_dir": str(tmp_path), "run_id": "r1", **extra}  # type: ignore[typeddict-item]
+
+
+def _adjust(state: DesignState, gate: critic.GateResult, tmp_path: Path, db: Path) -> dict[str, Any]:
+    return nodes._adjust(state, [gate], [gate], {}, agent_context(tmp_path, db, None))
+
+
+def test_a_series_hybrid_pin_keeps_the_booking_sizings_propulsion_choice(tmp_path: Path, db: Path,
+                                                                        monkeypatch: pytest.MonkeyPatch) -> None:
+    state = _hybrid_state(tmp_path, 0.0, 1.5)
+    update = _adjust(state, critic.GateResult("lift_to_drag", False, "", "low", "parasite"), tmp_path, db)
+    assert update["sizing_overrides"][CD0_CORRECTION_KEY] > 0
+    assert update["propulsion_pinned"] == "series_hybrid" and update["propulsion_choice_pinned"] == HYBRID_CHOICE
+    seen: list[str] = []
+
+    def explicit_sizing(req: Any, *args: Any, **kwargs: Any) -> Any:  # explicit propulsion: sizing records no choice
+        seen.append(req.propulsion_type)
+        sizing = state["sizing_results"].model_copy(update={"propulsion_choice": None})
+        return ClosedDesign(sizing=sizing, bom=None, built=None, passes=1, notes=())  # type: ignore[arg-type]
+
+    monkeypatch.setattr(nodes, "size_as_built", explicit_sizing)
+    resized = nodes.run_sizing({**state, **update}, agent_context(tmp_path, db, None))["sizing_results"]
+    assert seen == ["series_hybrid"] and resized.propulsion_choice == HYBRID_CHOICE
+    assert results_summary.envelope_reason(HYBRID_CHOICE) in results_summary._propulsion_got(G1_ELECTRIC_FW, resized)
+
+
+def test_a_take_back_to_zero_clears_the_pin(tmp_path: Path, db: Path) -> None:
+    state = _hybrid_state(tmp_path, BOOKED_M2, 0.5, propulsion_pinned="series_hybrid",
+                          propulsion_choice_pinned=HYBRID_CHOICE)
+    update = _adjust(state, critic.GateResult("lift_to_drag", False, "", "high"), tmp_path, db)
+    assert update["sizing_overrides"][CD0_CORRECTION_KEY] == 0.0
+    assert update["propulsion_pinned"] is None and update["propulsion_choice_pinned"] is None
+
+
+def test_a_correction_whose_sizing_failed_is_still_reported(tmp_path: Path) -> None:
+    state = {**initial_state("", G1_ELECTRIC_FW, {CD0_CORRECTION_KEY: BOOKED_M2}), "sizing_results": None}
+    warnings = nodes.run_warnings(state)  # type: ignore[arg-type]
+    assert f"Sizing did not close with the measured drag correction of {BOOKED_M2:.3f} m² drag area." in warnings
+
+
+def _failed_sizing_state(tmp_path: Path, overrides: dict[str, float], pinned: Any) -> DesignState:
+    state = initial_state("", G1_ELECTRIC_FW, overrides)
+    failure = {"stage": "sizing", "message": "mass spiral", "failure_kind": "mass_spiral"}
+    return {**state, "run_id": "r1", "out_dir": str(tmp_path), "stage_error": failure, "propulsion_pinned": pinned,
+            "validation_errors": ["sizing failed: mass spiral"],
+            "gate_results": critic.gates_as_dicts([critic.pipeline_gate("sizing", "mass spiral")])}  # type: ignore
+
+
+@pytest.mark.parametrize("closes", [False, True])
+def test_the_closure_explorer_runs_on_the_runs_correction_and_pin(tmp_path: Path, db: Path, closes: bool,
+                                                                  monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str, str, dict[str, float]]] = []
+
+    def spy(name: str, result: Any) -> Callable[..., Any]:
+        def record(req: Any, *args: Any, knobs: Any = None, **kwargs: Any) -> Any:
+            calls.append((name, req.propulsion_type, dict(knobs or {})))
+            return result
+        return record
+
+    monkeypatch.setattr(nodes, "unchanged_closes", spy("unchanged_closes", closes))
+    monkeypatch.setattr(nodes, "explore_closure", spy("explore_closure", []))
+    state = _failed_sizing_state(tmp_path, {CD0_CORRECTION_KEY: BOOKED_M2, "reserve_fraction": 0.2}, "electric")
+    update = nodes.compile_report(state, agent_context(tmp_path, db, None))
+    expected = [("unchanged_closes", "electric", {CD0_CORRECTION_KEY: BOOKED_M2})]
+    if closes:
+        assert "close unchanged" not in update["explorer_note"]
+        assert f"measured drag correction ({BOOKED_M2:.3f} m² drag area)" in update["explorer_note"]
+    else:
+        expected.append(("explore_closure", "electric", {CD0_CORRECTION_KEY: BOOKED_M2}))
+    assert calls == expected
+
+
+def test_the_closure_explorer_of_a_run_without_a_correction_is_unchanged(tmp_path: Path, db: Path,
+                                                                         monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str, dict[str, float]]] = []
+
+    def record(req: Any, *args: Any, knobs: Any = None, **kwargs: Any) -> bool:
+        calls.append((req.propulsion_type, dict(knobs or {})))
+        return True
+
+    monkeypatch.setattr(nodes, "unchanged_closes", record)
+    update = nodes.compile_report(_failed_sizing_state(tmp_path, {}, None), agent_context(tmp_path, db, None))
+    assert calls == [("auto", {})]
+    assert update["explorer_note"].startswith("Sizing + catalog close unchanged; the failure is in")

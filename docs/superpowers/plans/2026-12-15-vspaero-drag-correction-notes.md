@@ -66,3 +66,14 @@ Two Docker failures on the first pass:
 
 `tests/test_cad_rerun_docker.py` and `tests/test_epp_vspaero_docker.py` run only in Docker: on the host they select
 nothing or skip (pytest exit 5), in Docker they passed (4 and 2 tests). No golden, digest or pin changed.
+
+## Final review: refusal threshold aligned to the spec
+
+The plan's formula (`target / S > 2 x build-up`, with `target / S` = VSPAERO CD0 − build-up) refused only when
+VSPAERO's CD0 exceeded 3 × sizing's build-up. The final review aligned the rule to the approved spec's prose: the
+correction is refused when **VSPAERO's CD0 > 2 × sizing's build-up** (`REFUSAL_FACTOR` = 2.0, compared with VSPAERO's
+CD0 directly); the message still states N = VSPAERO CD0 / build-up. The figures above predate the change: the
+boundary discussion under "Suites" (a CD0 of exactly 3 × on the old limit) describes the old rule, and the refusal test
+now feeds `REFUSAL_FACTOR + 0.5` = 2.5 × (clearly off the new limit, inside the band the old one let through). The
+G1 4 h hybrid's measured gap (VSPAERO 0.0266 against a 0.0165 build-up, 1.6 ×) is under either limit, so its run is
+unaffected.

@@ -229,3 +229,20 @@ def test_zip_includes_kit_folder(tmp_path: Path) -> None:
     (run_dir / "kit" / "build_sheet.md").write_text("# build")
     names = _zip(_view(run_dir)).namelist()
     assert "r1/kit/sheets/birch-ply-1-5-mm-1.dxf" in names and "r1/kit/build_sheet.md" in names
+
+
+def test_record_carries_the_runs_overrides_and_pinned_powertrain(tmp_path: Path) -> None:
+    overrides = {"cd0_correction_area_m2": 0.006, "reserve_fraction": 0.15}
+    rec = design_record(_view(tmp_path, sizing_overrides=overrides, propulsion_pinned="series_hybrid"))
+    assert rec.sizing_overrides == overrides and rec.propulsion_pinned == "series_hybrid"
+    assert DesignRecord.model_validate_json(rec.model_dump_json()) == rec
+    plain = design_record(_view(tmp_path))
+    assert plain.sizing_overrides == {} and plain.propulsion_pinned is None
+
+
+def test_old_record_without_overrides_or_pin_validates(tmp_path: Path) -> None:
+    payload = json.loads(design_record(_view(tmp_path)).model_dump_json())
+    payload.pop("sizing_overrides", None)
+    payload.pop("propulsion_pinned", None)
+    old = DesignRecord.model_validate_json(json.dumps(payload))
+    assert old.sizing_overrides == {} and old.propulsion_pinned is None
