@@ -1,6 +1,6 @@
 """The FastAPI app: `create_app` for tests, `app` for uvicorn (settings come from the environment at start-up)."""
 from contextlib import asynccontextmanager
-from typing import Any, AsyncIterator, Callable, Optional
+from typing import AsyncIterator, Callable, Optional
 
 from fastapi import FastAPI
 from starlette.datastructures import Headers
@@ -8,14 +8,15 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import Receive, Scope, Send
 
 from src import pipeline
-from src.api import routes_meta, routes_parse
+from src.api import routes_meta, routes_parse, routes_runs
 from src.api.errors import HTTP_BAD_REQUEST, install_handlers, respond
-from src.api.jobs import JobManager
+from src.api.jobs import JobManager, RunHooks
 from src.api.limits import MINUTE_S, PARSE_CALLS_PER_MINUTE, RateLimiter
+from src.api.run_service import RunSpec, run_design
 from src.api.settings import ApiSettings
+from src.ui.agent_service import AgentRunView
 
-# Task 8 narrows this to Callable[[RunSpec, ApiSettings, RunHooks], AgentRunView]; accepted and unused until then.
-DesignRunner = Callable[..., Any]
+DesignRunner = Callable[[RunSpec, ApiSettings, RunHooks], AgentRunView]  # tests swap in a fake engine
 
 
 class EnvelopeTrustedHostMiddleware(TrustedHostMiddleware):
@@ -52,8 +53,10 @@ def create_app(settings: Optional[ApiSettings] = None, runner: Optional[DesignRu
     application.add_middleware(EnvelopeTrustedHostMiddleware, allowed_hosts=list(resolved.allowed_hosts))
     install_handlers(application)
     application.state.parse_limiter = RateLimiter(PARSE_CALLS_PER_MINUTE, MINUTE_S)
+    application.state.runner = runner if runner is not None else run_design
     application.include_router(routes_meta.router)
     application.include_router(routes_parse.router)
+    application.include_router(routes_runs.router)
     return application
 
 

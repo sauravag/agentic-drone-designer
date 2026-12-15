@@ -1,0 +1,157 @@
+"""POST /api/runs and GET /api/jobs/{id}/events: real quick-depth runs on the host, plus fake runners for the queue,
+the depth checks and the wiring of the run spec."""
+import json
+import threading
+from typing import Any, Final
+
+from src import pipeline
+from src.agent.parse_preview import FPV_CLARIFICATION
+from src.api.jobs import MAX_QUEUED_JOBS, RunHooks
+from src.api.run_service import PARSE_NOTE_MAX_CHARS, PARSE_NOTES_MAX, RunSpec
+from src.api.settings import ApiSettings
+from src.ui.agent_service import AgentRunView
+from src.ui.depth_rules import DOCKER_HINT, NO_SITL_HINT
+from src.ui.examples import G1_ELECTRIC_FW
+from src.ui.plain_labels import FIELD_LABELS
+from src.ui.presenters import form_defaults
+from tests.api_helpers import api_client, api_settings, job_events
+
+TIMEOUT_S: Final[float] = 10.0
+
+
+def _start(client, **extra) -> str:
+    return client.post("/api/runs", json={"requirements": form_defaults(G1_ELECTRIC_FW), "depth": "quick",
+                                          **extra}).json()["job_id"]
+
+
+def _sheet(**changes: Any) -> dict[str, Any]:
+    return {**form_defaults(G1_ELECTRIC_FW), **changes}
+
+
+def test_a_quick_run_streams_steps_stages_and_done(tmp_path, catalog):
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        start = client.post("/api/runs", json={"requirements": form_defaults(G1_ELECTRIC_FW), "depth": "quick"})
+        assert start.status_code == 202 and start.json()["clarification"] is None
+        events = job_events(client, start.json()["job_id"])
+    kinds = [k for k, _ in events]
+    assert kinds[:2] == ["queued", "started"] and kinds[-1] == "done"
+    steps = [d for k, d in events if k == "step"]
+    assert steps[0]["step_id"] == "size" and {s["total"] for s in steps} == {4}
+    stages = [d["name"] for k, d in events if k == "stage"]
+    assert stages[0] == "requirements.json" and "sizing.json" in stages
+    done = events[-1][1]
+    assert done["status"] in ("converged", "not_converged")
+    run_dir = tmp_path / "outputs" / done["run_id"]
+    assert json.loads((run_dir / "origin.json").read_text()) == {"kind": "form", "parent_run_id": None}
+
+
+def test_reconnect_replays_from_the_start(tmp_path, catalog):  # Review Focus 5
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        job_id = _start(client)
+        assert job_events(client, job_id) == job_events(client, job_id)
+
+
+def test_parse_notes_and_origin_travel_with_the_run(tmp_path, catalog):
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        job_id = _start(client, parse_notes=["Cruise speed assumed."], source="description")
+        run_id = job_events(client, job_id)[-1][1]["run_id"]
+    run_dir = tmp_path / "outputs" / run_id
+    assert json.loads((run_dir / "run_summary.json").read_text())["assumption_notes"] == ["Cruise speed assumed."]
+    assert json.loads((run_dir / "origin.json").read_text())["kind"] == "description"
+
+
+def test_invalid_sheet_values_are_422_with_form_labels(tmp_path, catalog):
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        response = client.post("/api/runs", json={"requirements": _sheet(endurance_hours=99.0), "depth": "quick"})
+    assert response.status_code == 422
+    assert response.json()["field_errors"][0].startswith(FIELD_LABELS["endurance_hours"])
+
+
+def test_a_non_number_hand_launch_limit_is_422_not_500(tmp_path, catalog):
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        response = client.post("/api/runs", json={"requirements": _sheet(hand_launch_max_mtow_kg="heavy"),
+                                                  "depth": "quick"})
+    assert response.status_code == 422
+    assert response.json()["field_errors"][0].startswith(FIELD_LABELS["hand_launch_max_mtow_kg"])
+
+
+def test_full_depth_without_openvsp_is_409_before_a_folder_exists(tmp_path, catalog, monkeypatch):
+    monkeypatch.setattr(pipeline, "aero_cad_available", lambda: False)
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        response = client.post("/api/runs", json={"requirements": form_defaults(G1_ELECTRIC_FW), "depth": "full"})
+    assert (response.status_code, response.json()["error"], response.json()["message"]) == \
+        (409, "not_started", DOCKER_HINT)
+    assert not any((tmp_path / "outputs").glob("*"))
+
+
+def test_full_depth_without_sitl_is_409_with_the_sitl_hint(tmp_path, catalog, monkeypatch):
+    monkeypatch.setattr(pipeline, "aero_cad_available", lambda: True)
+    monkeypatch.setattr(pipeline, "sitl_available", lambda: False)
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        response = client.post("/api/runs", json={"requirements": form_defaults(G1_ELECTRIC_FW), "depth": "full"})
+    assert (response.status_code, response.json()["message"]) == (409, NO_SITL_HINT)
+
+
+def test_the_runner_gets_the_spec_and_the_steps_match_the_depth(tmp_path, catalog, monkeypatch):
+    monkeypatch.setattr(pipeline, "aero_cad_available", lambda: True)
+    seen: list[RunSpec] = []
+    def runner(spec: RunSpec, settings: ApiSettings, hooks: RunHooks) -> AgentRunView:
+        seen.append(spec)
+        hooks.progress("run_sizing (iteration 0, overrides none)")
+        return AgentRunView("converged", run_id=None)
+    with api_client(api_settings(tmp_path, catalog), runner) as client:
+        job_id = _start(client, depth="full_no_flight", parse_notes=["[x](http://evil)\nassumed"])
+        events = job_events(client, job_id)
+    spec = seen[0]
+    assert (spec.with_aero_cad, spec.with_sitl) == (True, False)
+    assert spec.requirements.mission_name == G1_ELECTRIC_FW.mission_name
+    assert spec.parse_notes == ("\\[x\\](http://evil) assumed",)
+    assert [d["total"] for k, d in events if k == "step"] == [5]
+
+
+def test_an_fpv_request_comes_back_as_a_clarification(tmp_path, catalog):
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        response = client.post("/api/runs", json={"requirements": {"airframe_topology": "fpv_quad"}, "depth": "quick"})
+    assert response.status_code == 200 and response.json() == {"job_id": None, "clarification": FPV_CLARIFICATION}
+
+
+def test_too_many_parse_notes_are_422(tmp_path, catalog):
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        too_many = client.post("/api/runs", json={"requirements": form_defaults(G1_ELECTRIC_FW), "depth": "quick",
+                                                  "parse_notes": ["n"] * (PARSE_NOTES_MAX + 1)})
+        too_long = client.post("/api/runs", json={"requirements": form_defaults(G1_ELECTRIC_FW), "depth": "quick",
+                                                  "parse_notes": ["n" * (PARSE_NOTE_MAX_CHARS + 1)]})
+    assert (too_many.status_code, too_long.status_code) == (422, 422)
+
+
+def test_a_bad_parent_run_id_or_extra_key_is_422(tmp_path, catalog):
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        bad_parent = client.post("/api/runs", json={"requirements": form_defaults(G1_ELECTRIC_FW), "depth": "quick",
+                                                    "parent_run_id": "../etc"})
+        extra = client.post("/api/runs", json={"requirements": form_defaults(G1_ELECTRIC_FW), "depth": "quick",
+                                               "prompt": "a plane"})
+    assert (bad_parent.status_code, extra.status_code) == (422, 422)
+
+
+def test_a_full_queue_is_409_busy(tmp_path, catalog):
+    entered, gate = threading.Event(), threading.Event()
+    def runner(spec: RunSpec, settings: ApiSettings, hooks: RunHooks) -> AgentRunView:
+        entered.set()
+        gate.wait(TIMEOUT_S)
+        return AgentRunView("converged", run_id=None)
+    with api_client(api_settings(tmp_path, catalog), runner) as client:
+        try:
+            assert client.post("/api/runs", json={"requirements": _sheet(), "depth": "quick"}).status_code == 202
+            assert entered.wait(TIMEOUT_S)  # the first job is running, so the next ones wait
+            for _ in range(MAX_QUEUED_JOBS):
+                assert client.post("/api/runs", json={"requirements": _sheet(), "depth": "quick"}).status_code == 202
+            response = client.post("/api/runs", json={"requirements": _sheet(), "depth": "quick"})
+        finally:
+            gate.set()
+    assert (response.status_code, response.json()["error"]) == (409, "busy")
+
+
+def test_unknown_job_is_404(tmp_path, catalog):
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        response = client.get("/api/jobs/nope/events")
+    assert (response.status_code, response.json()["error"]) == (404, "not_found")

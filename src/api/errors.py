@@ -20,7 +20,7 @@ from src.ui.plain_labels import FIELD_LABELS
 
 logger = logging.getLogger(__name__)
 
-ErrorCode = Literal["not_started", "invalid", "rate_limited", "llm_failed", "not_found", "internal"]
+ErrorCode = Literal["not_started", "busy", "invalid", "rate_limited", "llm_failed", "not_found", "internal"]
 INTERNAL_MESSAGE: Final[str] = "Something went wrong on the server; details are in the server log."
 HTTP_CONFLICT: Final[int] = 409
 HTTP_TOO_MANY_REQUESTS: Final[int] = 429
