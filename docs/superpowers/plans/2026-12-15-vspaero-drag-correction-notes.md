@@ -1,0 +1,68 @@
+# VSPAERO drag correction: integration results
+
+Branch `research/rumoca-cfd`, Task 5 (base `22ed8f7`). Runs in Docker (`isr-forge:latest`) with SITL on, through
+`python -m src.main --spec FILE`; the spec files are the `src/ui/examples.py` missions dumped to JSON (`g1`,
+`g1_vtail`, `g2_vtail`) and the G1 mission with `endurance_hours = 4.0` (propulsion `auto`, the default). Run folders
+sit under `outputs/task5/` (`runs_<name>/<run id>/`), not committed.
+
+## `--spec` runs
+
+| Spec | Run id | Status | Iterations | MTOW kg | Wing m² | CD0 | Correction | SITL |
+|---|---|---|---|---|---|---|---|---|
+| g1 | 20261215T050418Z-g1-electric-fixed-wing | converged | 0 | 4.061 | 0.3258 | 0.0220 | none | pass |
+| g1_vtail | 20261215T050743Z-g1-v-tail-pusher-fixed-wing | converged | 0 | 4.857 | 0.3896 | 0.0205 | none | pass |
+| g2_vtail | 20261215T051100Z-g2-v-tail-pusher-quadplane | converged | 0 | 27.619 | 1.551 | 0.0215 | none | pass |
+| G1 4 h auto hybrid | 20261215T044755Z-g1-4-h-auto-hybrid | converged | 2 | 8.332 | 0.6662 | 0.0265 | +0.00666 m² (+0.0100 CD0) | pass |
+
+The three reference runs have empty `final_overrides` and no correction line in their reports: unchanged in kind.
+For g1 the figure is also unchanged in value: the same spec run on the base commit `12d91cb` (Docker, same command;
+folder `outputs/task5/base_12d91cb/outputs/20261215T051426Z-g1-electric-fixed-wing`) sizes 4.061 kg and CD0
+0.022033, identical to the branch's. g1_vtail (4.857 kg) and g2_vtail (27.619 kg) match the README reference table's
+sized MTOW.
+
+## The G1 4 h auto hybrid, run 20261215T044755Z-g1-4-h-auto-hybrid
+
+Powertrain: series hybrid (`propulsion_pinned`, set when the correction was booked). Exit 0, 984 s.
+
+| Critic iteration | Failed gates | Moves |
+|---|---|---|
+| 0 | pipeline: the OML STEP has no solid (not watertight) | `fuselage_length_factor` 1 -> 1.15 (rule) |
+| 1 | `lift_to_drag`: VSPAERO L/D 15.6 against sizing's 20.1 (-22 %), cruise CL 0.65, parasite-driven (CD0 VSPAERO 0.0266 vs sizing 0.0165); `reserve`: 10 % against 15 % | `cd0_correction_area_m2` 0 -> 0.00666 (measured); `reserve_fraction` 0.10 -> 0.15 (rule) |
+| 2 | none | none |
+
+- Correction: drag area 0.00666 m² (0.007 m² as printed), +0.0100 CD0 on the 0.666 m² wing, so CD0 is
+  0.0165 build-up + 0.0100 correction = 0.0265 (report, section on drag).
+- Final gates (iteration 2): static margin 0.110 (band 0.08 to 0.14); L/D cruise 15.4 vs sizing 15.3 (+0 %), loiter
+  16.1 vs 15.9 (+1 %), detail states the correction; as-built mass 8.36 kg against the Group 1 limit 9.07 kg, 0
+  collisions; reserve 15 % (min 15 %); as-built agreement not gated (no kit).
+- Final MTOW 8.33 kg (Group 1). Final overrides: `fuselage_length_factor` 1.15, `cd0_correction_area_m2`
+  0.006657811909927573, `reserve_fraction` 0.15.
+- SITL: passed (rate-gain scale 1.333, 2 attempts; worst plant "sluggish": roll 12 % / 2.8 s, pitch 8 % / 2.6 s;
+  limits 20 % and 3.0 s). The report carries the warning "Re-sized on VSPAERO's parasite drag".
+- Acceptance: it passes the L/D gate with a reported correction. The run does not end on "parasite gap, no fix".
+
+## Suites
+
+Both suites were run sharded by file (host: `.venv` Python; Docker: `isr-forge:latest`), 7 files at a time each,
+so the machine was loaded (two other jobs besides). Logs: `outputs/task5/shards/{host,docker}/`.
+
+| Suite | Passed | Failed | Skipped |
+|---|---|---|---|
+| Host | 3964 | 0 | 35 |
+| Docker | 4000 | 2 on the first pass, both explained below | 1 |
+
+Two Docker failures on the first pass:
+
+1. `tests/test_drag_correction_agent.py::test_a_refused_correction_puts_the_refusal_in_the_failing_gate_detail`
+   failed in Docker (twice, reproducible) and passed on the host. The test fed a VSPAERO CD0 of exactly
+   `REFUSAL_FACTOR + 1.0` = 3 times sizing's, which puts the correction on the refusal limit (`target / S > 2 x
+   build-up`, strict); the last float bit decides it: Docker computes 0.03780165083939953 against a limit of
+   0.037801650839399535 (not refused), the host 0.03780165083939972 against 0.037801650839399716 (refused). The
+   rule matches the spec; the test input was on the knife edge. Fixed in the test (`REFUSAL_FACTOR + 1.5`, commit
+   `35dc4b8`); it passes on both after the change. The other nine tests of the file passed in both.
+2. `tests/test_ui.py::test_app_runs_a_sizing_only_design_headlessly` failed in Docker with "AppTest script run
+   timed out after 120(s)" while the machine ran about 14 test processes. Re-run alone: passed in 104 s. The test
+   has a 120 s timeout and takes 104 s unloaded in Docker, so it is close to its limit.
+
+`tests/test_cad_rerun_docker.py` and `tests/test_epp_vspaero_docker.py` collect nothing on the host (exit 5) and
+nothing is selected in the Docker run either; no golden, digest or pin changed.
