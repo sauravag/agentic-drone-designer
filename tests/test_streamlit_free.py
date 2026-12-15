@@ -9,7 +9,7 @@ import pytest
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[1]
 STREAMLIT_FREE: list[str] = ["src.api.app"]  # each later task appends its new modules here
 
-STREAMLIT_FREE += ["src.ui.form_choices", "src.ui.depth_rules", "src.ui.requirements_text",
+STREAMLIT_FREE += ["src.api.schema_payload", "src.ui.form_choices", "src.ui.depth_rules", "src.ui.requirements_text",
                    "src.ui.assumption_fields", "src.ui.plain_labels"]
 
 
