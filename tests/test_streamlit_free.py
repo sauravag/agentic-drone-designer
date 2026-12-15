@@ -44,3 +44,10 @@ def test_depth_of_stages_reads_the_stamp() -> None:
     from src.ui import depth_rules
     assert depth_rules.depth_of_stages({"aero_cad": True, "sitl": False}) == "full_no_flight"
     assert depth_rules.depth_of_stages(None) is None
+
+
+def test_assumption_groups_cover_every_design_assumption_field() -> None:
+    from src.schemas.assumptions import DesignAssumptions
+    from src.ui.assumption_fields import ASSUMPTION_GROUPS, EPP_ASSUMPTION_GROUP
+    listed = [key for fields in (*ASSUMPTION_GROUPS.values(), EPP_ASSUMPTION_GROUP[1]) for key, _ in fields]
+    assert sorted(listed) == sorted(DesignAssumptions.model_fields) and len(listed) == 16

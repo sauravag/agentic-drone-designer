@@ -8,7 +8,7 @@ from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec
 from src.schemas.requirements import LAYOUT_LABELS, WING_MATERIAL_LABELS
 from src.ui import form_choices, presenters
-from src.ui.assumption_fields import ASSUMPTION_GROUP_HELP, ASSUMPTION_GROUPS
+from src.ui.assumption_fields import ASSUMPTION_GROUP_HELP, ASSUMPTION_GROUPS, EPP_ASSUMPTION_GROUP
 from src.ui.examples import EXAMPLE_MISSIONS
 from src.ui.plain_labels import FIELD_LABELS, FLIGHT_CONTROLLER_NAMES, choice_label
 
@@ -24,11 +24,6 @@ REFERENCE_IMAGES: Final[dict[str, str]] = {
     "G1 hand-launched fixed-wing (reference)": "g1_hand.png",
     "G1 hand-launched EPP fixed-wing (reference)": "g1_epp.png",
 }
-# The two EPP densities are model fields the Streamlit panel does not list; the API still sends all 16 assumptions.
-EPP_GROUP: Final[tuple[str, tuple[tuple[str, str], ...]]] = (
-    "EPP foam wing", (("epp_panel_density_kg_m3", "EPP panel density (kg/m³)"),
-                      ("epp_block_density_kg_m3", "EPP block density (kg/m³)")))
-EPP_GROUP_HELP: Final[str] = "Used for the hand-launched EPP foam wing (research estimates, flagged)."
 _NON_SLUG: Final[re.Pattern[str]] = re.compile(r"[^a-z0-9]+")
 
 
@@ -72,11 +67,10 @@ def _sections() -> list[dict[str, Any]]:
 
 def _assumption_groups() -> list[dict[str, Any]]:
     defaults: dict[str, Any] = DEFAULT_ASSUMPTIONS.model_dump()
-    groups: dict[str, tuple[tuple[str, str], ...]] = {**ASSUMPTION_GROUPS, EPP_GROUP[0]: EPP_GROUP[1]}
-    helps: dict[str, str] = {**ASSUMPTION_GROUP_HELP, EPP_GROUP[0]: EPP_GROUP_HELP}
-    return [{"title": title, "help": helps.get(title, ""),
+    groups = (*ASSUMPTION_GROUPS.items(), EPP_ASSUMPTION_GROUP)
+    return [{"title": title, "help": ASSUMPTION_GROUP_HELP.get(title, ""),
              "fields": [{"key": key, "label": label, "default": defaults[key]} for key, label in fields]}
-            for title, fields in groups.items()]
+            for title, fields in groups]
 
 
 def build_schema() -> dict[str, Any]:

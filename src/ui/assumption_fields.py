@@ -29,7 +29,13 @@ ASSUMPTION_GROUPS: Final[dict[str, tuple[tuple[str, str], ...]]] = {
         ("jetson_power_w", "Jetson power (W)"),
     ),
 }
+# The two EPP foam densities: model fields the Streamlit panel does not list (ASSUMPTION_GROUPS stays as the panel
+# draws it); the API sends ASSUMPTION_GROUPS plus this entry, so all DesignAssumptions fields are covered.
+EPP_ASSUMPTION_GROUP: Final[tuple[str, tuple[tuple[str, str], ...]]] = (
+    "EPP foam wing", (("epp_panel_density_kg_m3", "EPP panel density (kg/m³)"),
+                      ("epp_block_density_kg_m3", "EPP block density (kg/m³)")))
 ASSUMPTION_GROUP_HELP: Final[dict[str, str]] = {
+    "EPP foam wing": "Used for the hand-launched EPP foam wing (research estimates, flagged).",
     "Battery (electric, Li-ion)": "Used for battery-electric designs (the sizing code sizes the electric pack as Li-ion).",
     "Hybrid buffer pack (LiPo)": "Used for the hybrid's buffer pack (the sizing code sizes it as LiPo).",
     "Avionics": ("Avionics mass = the chosen flight-controller stack (Cube or ARK) + the Jetson companion (Cube "
