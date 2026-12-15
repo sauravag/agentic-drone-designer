@@ -425,7 +425,8 @@ def _report_inputs(state: DesignState) -> report.ReportInputs:
         iterations=state.get("iteration_count", 0), final_gates=state.get("gate_results", []),
         critic_log=state.get("critic_log", []), assumptions=state.get("assumptions", []), design_assumptions=_assumptions(state),
         warnings=tuple(warnings), lineage=state.get("lineage"), cost=state.get("cost_estimate"),
-        closure_notes=tuple(state.get("closure_notes") or ()))
+        closure_notes=tuple(state.get("closure_notes") or ()),
+        sizing_overrides=dict(state.get("sizing_overrides") or {}))
 
 
 def _options_facts(options: list[ExploreOption], state: DesignState) -> str:
