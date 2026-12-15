@@ -21,7 +21,7 @@ OVERRIDE_BOUNDS: Final[dict[str, tuple[float, float]]] = {
     "fuselage_length_factor": (0.6, 2.5),
     # end-of-mission energy reserve: battery SoC (electric) or fuel fraction (series hybrid); default by powertrain
     "reserve_fraction": (0.10, 0.40),
-    CD0_CORRECTION_KEY: (-1.0, 5.0),
+    CD0_CORRECTION_KEY: (0.0, 5.0),
 }
 OVERRIDE_DEFAULTS: Final[dict[str, float]] = {
     "aspect_ratio": DEFAULT_ASPECT_RATIO,
