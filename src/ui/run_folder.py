@@ -41,8 +41,9 @@ STATUS_INTERRUPTED: Final[str] = "interrupted"
 STATUS_RUNNING: Final[str] = "running"
 FAILED_RUN_MESSAGE: Final[str] = "This run stopped with an internal error; details are in the server log."
 SUMMARY_FAILED: Final[str] = "failed"
+SUMMARY_OK: Final[str] = "ok"  # a completed pipeline.run (the non-agent path)
 KNOWN_SUMMARY_STATUSES: Final[frozenset[str]] = frozenset(
-    {"converged", "converged_sitl_failed", "not_converged", SUMMARY_FAILED})  # what nodes.run_status and the failure paths write
+    {"converged", "converged_sitl_failed", "not_converged", SUMMARY_FAILED, SUMMARY_OK})  # every status nodes.run_status and pipeline._summary write
 
 _Model = TypeVar("_Model", bound=BaseModel)
 

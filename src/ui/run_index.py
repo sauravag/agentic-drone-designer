@@ -18,13 +18,14 @@ from src.agent.report import inline
 from src.schemas.fpv_requirements import FpvRequirements, load_requirements
 from src.ui.depth_rules import RunDepth, depth_of_stages
 from src.ui.results_summary import VERDICT_LABELS
-from src.ui.run_folder import (REQUIREMENTS_FILE, STATUS_INTERRUPTED, STATUS_RUNNING, SUMMARY_FILE, is_regular_file,
+from src.ui.run_folder import (REQUIREMENTS_FILE, STATUS_INTERRUPTED, STATUS_RUNNING, SUMMARY_FILE, SUMMARY_OK, is_regular_file,
                                read_json, run_dir_for, run_stages_of, summary_status, warn_once)
 
 RUNS_PAGE_SIZE: Final[int] = 50
 STATUS_LABELS: Final[dict[str, str]] = {
     "converged": VERDICT_LABELS["works"], "converged_sitl_failed": VERDICT_LABELS["flight_test_failed"],
     "not_converged": VERDICT_LABELS["does_not_close"], "failed": VERDICT_LABELS["error"],
+    SUMMARY_OK: "Completed",
     STATUS_INTERRUPTED: "Interrupted", STATUS_RUNNING: "Running"}
 _STAMP_FORMAT: Final[str] = "%Y%m%dT%H%M%SZ"
 _STAMP_LENGTH: Final[int] = len("20261214T115305Z")

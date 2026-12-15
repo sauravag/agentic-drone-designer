@@ -164,3 +164,9 @@ def test_a_non_normalised_run_folder_still_accepts_its_own_paths(tmp_path: Path)
     run = tmp_path / "o" / ".." / "o" / RUN_ID
     assert rebase_artifact_path("kit/a.dxf", run) == str(run / "kit" / "a.dxf")
     assert rebase_artifact_path("../../x", run) is None
+
+
+def test_a_summary_written_by_the_pipeline_is_completed_not_interrupted(tmp_path: Path) -> None:
+    from src import pipeline
+    summary = pipeline._summary(RUN_ID, {"aero_cad": False, "sitl": False}, "ok", warnings=[])
+    assert load_run_view(_folder(tmp_path / RUN_ID, summary=summary)).status == "ok"

@@ -153,3 +153,11 @@ def test_the_endpoint_marks_only_the_active_run_as_running(tmp_path, catalog):
         finally:
             gate.set()
     assert rows == {active: "running", stale: "interrupted"}
+
+
+@pytest.mark.parametrize("status, label", [("ok", "Completed"), ("failed", "Error")])
+def test_summaries_written_by_the_pipeline_keep_their_status(tmp_path, status, label):
+    summary = pipeline._summary("20261214T115305Z-b", {"aero_cad": False, "sitl": False}, status)
+    _write_run(tmp_path, "20261214T115305Z-b", summary=summary)
+    item = list_runs(tmp_path).items[0]
+    assert (item.status, item.status_label) == (status, label)
