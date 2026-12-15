@@ -33,6 +33,8 @@ agent = [
 api = [  # the web UI's back end (src/api)
     "fastapi>=0.115",
     "uvicorn>=0.30,<1",  # src.api.server extends uvicorn.Server.handle_exit
+    # src.api.app's EnvelopeTrustedHostMiddleware reads TrustedHostMiddleware's app / allowed_hosts / allow_any
+    "starlette>=1.0",
 ]
 dev = [
     "pytest>=8.0",

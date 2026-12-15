@@ -170,3 +170,18 @@ def test_a_foreign_host_gets_the_envelope(tmp_path, catalog):
         response = client.get("/api/meta", headers={"host": "evil.example"})
     assert response.status_code == 400 and response.json()["error"] == "invalid"
     assert response.headers["content-type"].startswith("application/json")
+
+
+def test_the_api_extra_pins_the_starlette_major_the_host_middleware_relies_on():
+    """EnvelopeTrustedHostMiddleware reads TrustedHostMiddleware's attributes, which are not public API."""
+    import tomllib
+    from importlib.metadata import version
+
+    from packaging.requirements import Requirement
+
+    extra = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text())
+    starlette = [Requirement(r) for r in extra["project"]["optional-dependencies"]["api"]
+                 if Requirement(r).name == "starlette"]
+    major = version("starlette").split(".")[0]
+    assert len(starlette) == 1 and starlette[0].specifier.contains(version("starlette"))
+    assert f">={major}" in str(starlette[0].specifier) or f">={major}.0" in str(starlette[0].specifier)
