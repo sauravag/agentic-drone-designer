@@ -369,14 +369,16 @@ def run_warnings(state: DesignState, include_non_convergence: bool = True) -> li
     return warnings
 
 
-def _build_viewer(state: DesignState) -> DesignState:
-    """Write viewer.html when the final design's CAD stage exported a mesh; a failure becomes a run warning."""
+def _build_viewer(state: DesignState) -> tuple[DesignState, bool]:
+    """Write viewer.html when the final design's CAD stage exported a mesh; a failure becomes a run warning.
+    The flag says whether this call wrote a fresh viewer.html."""
     if not state.get("out_dir"):
-        return state
+        return state, False
     cad = state.get("cad_artifacts")
     if cad is None or cad.viewer_model_path is None:
-        return {**state, "viewer_error": None}  # never build from a stale mesh of an earlier iteration
-    return {**state, "viewer_error": viewer_warning(Path(state["out_dir"]))}
+        return {**state, "viewer_error": None}, False  # never build from a stale mesh of an earlier iteration
+    error: Optional[str] = viewer_warning(Path(state["out_dir"]))
+    return {**state, "viewer_error": error}, error is None
 
 
 def _price(state: DesignState) -> DesignState:
@@ -424,8 +426,9 @@ def _explain_options(ctx: AgentContext, facts: str) -> Optional[OptionsExplanati
 
 
 def compile_report(state: DesignState, ctx: AgentContext) -> Update:
-    state = _build_viewer(state)  # before the report inputs, so the report sees any viewer warning
-    _notify_if_file(ctx, state, "viewer.html")
+    state, viewer_built = _build_viewer(state)  # before the report inputs, so the report sees any viewer warning
+    if viewer_built:  # a viewer.html an earlier iteration left behind is not announced as this run's
+        _notify_if_file(ctx, state, "viewer.html")
     state = _price(state)  # likewise: the cost warning joins the run warnings (ReportInputs.cost carries the estimate)
     _notify_if_file(ctx, state, "cost.json")
     inputs = _report_inputs(state)
