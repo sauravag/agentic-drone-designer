@@ -1,4 +1,6 @@
 """POST /api/parse: a mission description in, the sheet fields it stated out (chips, origins, "assumed" notes)."""
+import asyncio
+from functools import partial
 from typing import Any, Final, Optional
 
 from fastapi import APIRouter, Request
@@ -7,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from src.agent.parse_preview import ParsePreview, preview
 from src.agent.report import inline
 from src.api.errors import HTTP_CONFLICT, HTTP_TOO_MANY_REQUESTS, ApiError
+from src.api.jobs import JobManager
 from src.api.limits import RateLimiter
 from src.api.schema_payload import PARSE_MAX_CHARS
 from src.ui import agent_service
@@ -47,8 +50,8 @@ def _response(result: ParsePreview) -> dict[str, Any]:
 
 
 @router.post("/api/parse")
-def post_parse(body: ParseRequest, request: Request) -> dict[str, Any]:
-    # A plain `def` route: FastAPI runs it in its thread pool, so the blocking LLM call never stalls the event loop.
+async def post_parse(body: ParseRequest, request: Request) -> dict[str, Any]:
+    # The blocking LLM call runs on the job manager's side pool, never on the event loop or the design worker.
     limiter: RateLimiter = request.app.state.parse_limiter
     if not limiter.allow():
         raise ApiError(HTTP_TOO_MANY_REQUESTS, "rate_limited", RATE_LIMITED_MESSAGE)
@@ -58,4 +61,7 @@ def post_parse(body: ParseRequest, request: Request) -> dict[str, Any]:
     llm = agent_service.make_llm()  # LLMConfigError (a bad model setting) is a 409 through the handler
     if llm is None:  # only when the key vanished between the two calls
         raise ApiError(HTTP_CONFLICT, "not_started", NO_LLM_MESSAGE)
-    return _response(preview(llm, body.text, request.app.state.settings.db_path))  # LLMError -> 502 via the handler
+    jobs: JobManager = request.app.state.jobs
+    result: ParsePreview = await asyncio.wrap_future(
+        jobs.run_side(partial(preview, llm, body.text, request.app.state.settings.db_path)))
+    return _response(result)  # an LLMError raised in the pool re-raises here: 502 via the handler

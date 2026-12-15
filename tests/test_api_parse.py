@@ -87,3 +87,16 @@ def test_an_infinite_payload_mass_is_a_clarification_not_a_422(llm_client, monke
     response = llm_client.post("/api/parse", json={"text": "x"})
     assert response.status_code == 200 and response.json()["status"] == "clarification"
     assert "payload_mass_kg" not in response.json()["fields"]
+
+
+def test_parse_runs_on_the_side_pool_not_the_design_worker(llm_client, monkeypatch):
+    import threading
+    from src.api import routes_parse
+    threads: list[str] = []
+    real_preview = routes_parse.preview
+    def recording_preview(*args, **kwargs):
+        threads.append(threading.current_thread().name)
+        return real_preview(*args, **kwargs)
+    monkeypatch.setattr(routes_parse, "preview", recording_preview)
+    assert llm_client.post("/api/parse", json={"text": SRS_PROMPT}).status_code == 200
+    assert len(threads) == 1 and threads[0].startswith("side")

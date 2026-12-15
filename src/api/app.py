@@ -10,6 +10,7 @@ from starlette.types import Receive, Scope, Send
 from src import pipeline
 from src.api import routes_meta, routes_parse
 from src.api.errors import HTTP_BAD_REQUEST, install_handlers, respond
+from src.api.jobs import JobManager
 from src.api.limits import MINUTE_S, PARSE_CALLS_PER_MINUTE, RateLimiter
 from src.api.settings import ApiSettings
 
@@ -40,7 +41,12 @@ def create_app(settings: Optional[ApiSettings] = None, runner: Optional[DesignRu
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         pipeline.ensure_catalog(resolved.db_path)
         application.state.settings = resolved
-        yield
+        jobs = JobManager()  # after the catalog is seeded, so no worker starts before it exists
+        application.state.jobs = jobs
+        try:
+            yield
+        finally:
+            jobs.shutdown()
 
     application = FastAPI(title="ISR-Forge", lifespan=lifespan)
     application.add_middleware(EnvelopeTrustedHostMiddleware, allowed_hosts=list(resolved.allowed_hosts))
