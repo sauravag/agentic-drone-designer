@@ -1,12 +1,18 @@
 """The history listing: built from run_summary.json and requirements.json only, newest first, 50 per page."""
 import json
+import logging
 import shutil
+import threading
 from pathlib import Path
 from typing import Any, Optional
 
 from src import pipeline
+import pytest
+
 from src.agent import report
+from src.ui.agent_service import AgentRunView
 from src.ui.examples import FPV7_SCOUT, G1_ELECTRIC_FW
+from src.ui.presenters import form_defaults
 from src.ui.run_index import list_runs
 from tests.api_helpers import api_client, api_settings
 
@@ -87,3 +93,63 @@ def test_the_endpoint_pages_and_validates(tmp_path, catalog):
         assert client.get("/api/runs?page=abc").status_code == 422
         assert client.get("/api/runs?page=99999999999999999999").status_code == 422
         assert client.get("/api/runs?page=2").json()["items"] == []
+
+
+@pytest.mark.parametrize("status", ["<script>alert(1)</script>", "", 42, None])
+def test_an_unknown_status_in_the_summary_reads_as_interrupted(tmp_path, status):
+    _write_run(tmp_path, "20261214T115305Z-b", summary={"status": status})
+    item = list_runs(tmp_path).items[0]
+    assert (item.status, item.status_label) == ("interrupted", "Interrupted")
+
+
+def test_a_symlinked_summary_or_requirements_file_skips_the_run(tmp_path):
+    outside = tmp_path / "outside.json"
+    outside.write_text(json.dumps({"status": "converged"}))
+    runs = tmp_path / "runs"
+    _write_run(runs, "20261214T115305Z-b")
+    _write_run(runs, "20261214T115306Z-c", summary=None)
+    (runs / "20261214T115306Z-c" / "run_summary.json").symlink_to(outside)
+    _write_run(runs, "20261214T115307Z-d", summary=None)
+    (runs / "20261214T115307Z-d" / "requirements.json").unlink()
+    (runs / "20261214T115307Z-d" / "requirements.json").symlink_to(outside)
+    assert [i.run_id for i in list_runs(runs).items] == ["20261214T115305Z-b"]
+
+
+def test_a_symlinked_run_folder_is_skipped(tmp_path):
+    runs, elsewhere = tmp_path / "runs", tmp_path / "elsewhere"
+    _write_run(elsewhere, "20261214T115305Z-b")
+    runs.mkdir()
+    (runs / "20261214T115305Z-b").symlink_to(elsewhere / "20261214T115305Z-b")
+    assert list_runs(runs).items == ()
+
+
+def test_a_corrupt_folder_warns_once_not_on_every_request(tmp_path, caplog):
+    _write_run(tmp_path, "20261214T115306Z-c")
+    (tmp_path / "20261214T115306Z-c" / "run_summary.json").write_text("{oops")
+    with caplog.at_level(logging.WARNING):
+        list_runs(tmp_path)
+        list_runs(tmp_path)
+    assert len([r for r in caplog.records if "20261214T115306Z-c" in r.getMessage()]) == 1
+
+
+def test_the_endpoint_marks_only_the_active_run_as_running(tmp_path, catalog):
+    entered, gate = threading.Event(), threading.Event()
+    settings = api_settings(tmp_path, catalog)
+    active, stale = "20261214T115305Z-act", "20261214T115306Z-old"
+
+    def runner(spec, settings, hooks):
+        _write_run(settings.outputs_root, active, summary=None)
+        hooks.on_artifact(active, "requirements.json")
+        entered.set()
+        gate.wait(10.0)
+        return AgentRunView("converged", run_id=None)
+
+    _write_run(settings.outputs_root, stale, summary=None)
+    with api_client(settings, runner) as client:
+        try:
+            client.post("/api/runs", json={"requirements": form_defaults(G1_ELECTRIC_FW), "depth": "quick"})
+            assert entered.wait(10.0)
+            rows = {i["run_id"]: i["status"] for i in client.get("/api/runs").json()["items"]}
+        finally:
+            gate.set()
+    assert rows == {active: "running", stale: "interrupted"}

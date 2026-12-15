@@ -154,3 +154,18 @@ def test_a_bad_design_runner_is_a_one_line_error_not_a_traceback():
         done = _run_server_cli("--design-runner", target)
         assert done.returncode != 0 and "Traceback" not in done.stderr, done.stderr
         assert len(done.stderr.strip().splitlines()) <= 2 and "--design-runner" in done.stderr
+
+
+def test_any_failure_loading_the_runner_or_a_non_callable_is_a_one_line_error():
+    for target in ("tests.api_helpers:TEST_HOSTS", "tests.fpv_fixtures:no_such_thing", "os:path:x"):
+        done = _run_server_cli("--design-runner", target)
+        assert done.returncode != 0 and "Traceback" not in done.stderr, done.stderr
+        assert len(done.stderr.strip().splitlines()) == 1
+
+
+def test_a_runner_module_that_raises_on_import_is_a_one_line_error(tmp_path):
+    (tmp_path / "boom_runner.py").write_text("raise RuntimeError('boom at import')\n")
+    done = subprocess.run([sys.executable, "-m", "src.api.server", "--design-runner", "boom_runner:run"], cwd=REPO_ROOT,
+                          env={**os.environ, "PYTHONPATH": str(tmp_path)}, capture_output=True, text=True,
+                          timeout=TIMEOUT_S)
+    assert done.returncode != 0 and "Traceback" not in done.stderr and len(done.stderr.strip().splitlines()) == 1

@@ -5,7 +5,6 @@ Kept free of Streamlit. Folder names come from the disk, never from the browser;
 checked here as well as at the route. A folder that cannot be read or is not an operational design is skipped with a
 warning, so one corrupt run never hides the others.
 """
-import logging
 import os
 from dataclasses import dataclass
 from datetime import datetime
@@ -19,10 +18,8 @@ from src.agent.report import inline
 from src.schemas.fpv_requirements import FpvRequirements, load_requirements
 from src.ui.depth_rules import RunDepth, depth_of_stages
 from src.ui.results_summary import VERDICT_LABELS
-from src.ui.run_folder import (REQUIREMENTS_FILE, STATUS_INTERRUPTED, STATUS_RUNNING, SUMMARY_FILE, read_json,
-                               run_dir_for)
-
-logger = logging.getLogger(__name__)
+from src.ui.run_folder import (REQUIREMENTS_FILE, STATUS_INTERRUPTED, STATUS_RUNNING, SUMMARY_FILE, is_regular_file,
+                               read_json, run_dir_for, run_stages_of, summary_status, warn_once)
 
 RUNS_PAGE_SIZE: Final[int] = 50
 STATUS_LABELS: Final[dict[str, str]] = {
@@ -78,7 +75,8 @@ def _mission_name(run_dir: Path) -> Optional[str]:
     try:
         record = load_requirements(data)
     except (ValidationError, ValueError):
-        logger.warning("%s in %s does not validate; skipping the run", REQUIREMENTS_FILE, run_dir)
+        warn_once(run_dir / REQUIREMENTS_FILE, "%s in %s does not validate; skipping the run", REQUIREMENTS_FILE,
+                  run_dir.name)
         return None
     return None if isinstance(record, FpvRequirements) else inline(record.mission_name)
 
@@ -93,25 +91,24 @@ def _item(run_dir: Path, active_run_id: Optional[str]) -> Optional[RunListItem]:
         return None
     raw = read_json(run_dir / SUMMARY_FILE)
     if raw is not None and not isinstance(raw, dict):
-        logger.warning("%s in %s is not an object; skipping the run", SUMMARY_FILE, run_dir)
+        warn_once(run_dir / SUMMARY_FILE, "%s in %s is not an object; skipping the run", SUMMARY_FILE, run_dir.name)
         return None
     run_id = run_dir.name
     if raw is None:
-        if (run_dir / SUMMARY_FILE).exists():  # present but unreadable (read_json logged it)
+        if os.path.lexists(run_dir / SUMMARY_FILE):  # present but unreadable or not a regular file (logged once)
             return None
         status = STATUS_RUNNING if run_id == active_run_id else STATUS_INTERRUPTED
     else:
-        status = raw.get("status") if isinstance(raw.get("status"), str) else STATUS_INTERRUPTED
+        status = summary_status(raw)
     summary: dict[str, Any] = raw or {}
-    stages, lineage = summary.get("run_stages"), summary.get("lineage")
+    lineage = summary.get("lineage")
     lineage = lineage if isinstance(lineage, dict) else {}
     change_set = lineage.get("change_set")
     iterations = summary.get("iterations")
     return RunListItem(
         run_id=run_id, mission_name=name, created_utc=_created_utc(run_id), status=status,
         status_label=STATUS_LABELS.get(status, status),
-        depth=depth_of_stages({k: bool(stages.get(k, False)) for k in ("aero_cad", "sitl")})
-        if isinstance(stages, dict) else None,
+        depth=depth_of_stages(run_stages_of(summary)),
         iterations=iterations if isinstance(iterations, int) and not isinstance(iterations, bool) else None,
         parent_run_id=_text(lineage.get("parent_run_id")),
         change_label=_text(change_set.get("label")) if isinstance(change_set, dict) else None)
@@ -124,7 +121,7 @@ def _candidate_ids(outputs_root: Path) -> list[str]:
     except OSError:
         return []
     ids = [n for n in names if not n.endswith(_SIBLING_SUFFIXES) and run_dir_for(outputs_root, n) is not None
-           and (outputs_root / n / REQUIREMENTS_FILE).is_file()]
+           and is_regular_file(outputs_root / n / REQUIREMENTS_FILE)]
     return sorted(ids, reverse=True)
 
 

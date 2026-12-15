@@ -12,6 +12,7 @@ from typing import Any, Callable, Final, Optional
 from pydantic import BaseModel
 
 from src import pipeline
+from src.fs_atomic import write_text_atomic
 from src.agent import critic, report, report_pdf
 from src.agent.agent_schemas import CriticDecision, OptionsExplanation, ReportNarrative, RequirementsDraft
 from src.agent.llm import LLMError, StructuredLLM
@@ -77,7 +78,7 @@ def _require(state: DesignState, *keys: str) -> list[Any]:
 def _write(state: DesignState, name: str, payload: BaseModel | list | dict) -> None:
     (out_dir,) = _require(state, "out_dir")
     data = payload.model_dump(mode="json") if isinstance(payload, BaseModel) else payload
-    (Path(out_dir) / name).write_text(json.dumps(data, indent=2))
+    write_text_atomic(Path(out_dir) / name, json.dumps(data, indent=2))
 
 
 def _notify(ctx: AgentContext, state: DesignState, name: str) -> None:

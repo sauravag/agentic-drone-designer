@@ -18,6 +18,7 @@ from langgraph.graph import END, START, StateGraph
 
 from src.agent import nodes
 from src.agent.nodes import AgentContext
+from src.fs_atomic import write_text_atomic
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.fpv_requirements import FPV_NOT_IN_AGENT, FpvRequirements
@@ -121,5 +122,5 @@ def _write_failed_summary(state: DesignState, exc: Exception) -> None:
         return
     summary = {"run_id": state.get("run_id"), "status": "failed", "error": f"{type(exc).__name__}: {exc}",
                "iterations": state.get("iteration_count", 0)}
-    (Path(out_dir) / "run_summary.json").write_text(json.dumps(summary, indent=2))
+    write_text_atomic(Path(out_dir) / "run_summary.json", json.dumps(summary, indent=2))
     logger.error("agent run %s failed: %s", state.get("run_id"), exc)

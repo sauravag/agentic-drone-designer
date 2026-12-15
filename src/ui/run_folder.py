@@ -12,11 +12,14 @@ import json
 import logging
 import os
 import re
+import stat
+import threading
 from pathlib import Path
 from typing import Any, Final, Literal, Mapping, Optional, TypeVar
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from src.fs_atomic import write_text_atomic
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM
 from src.schemas.cost import CostEstimate
@@ -38,6 +41,8 @@ STATUS_INTERRUPTED: Final[str] = "interrupted"
 STATUS_RUNNING: Final[str] = "running"
 FAILED_RUN_MESSAGE: Final[str] = "This run stopped with an internal error; details are in the server log."
 SUMMARY_FAILED: Final[str] = "failed"
+KNOWN_SUMMARY_STATUSES: Final[frozenset[str]] = frozenset(
+    {"converged", "converged_sitl_failed", "not_converged", SUMMARY_FAILED})  # what nodes.run_status and the failure paths write
 
 _Model = TypeVar("_Model", bound=BaseModel)
 
@@ -89,14 +94,46 @@ def _inside(candidate: Path, run_dir: Path) -> Optional[str]:
 
 
 # ------------------------------------------------------------- tolerant file reading ---
+def is_regular_file(path: Path) -> bool:
+    """A plain file that is not a symlink (a link or FIFO planted in a run folder is never opened)."""
+    try:
+        return stat.S_ISREG(path.lstat().st_mode)
+    except OSError:
+        return False
+
+
+_warned: set[tuple[str, int]] = set()  # (path, mtime_ns) of the files already warned about
+_warned_lock = threading.Lock()
+
+
+def warn_once(path: Path, message: str, *args: object, exc_info: bool = False) -> None:
+    """Log a warning about `path`, once per file version: a listing re-reads every folder on each request, and a
+    corrupt folder must not fill the log."""
+    try:
+        key = (str(path), path.lstat().st_mtime_ns)
+    except OSError:
+        key = (str(path), 0)
+    with _warned_lock:
+        if key in _warned:
+            return
+        _warned.add(key)
+    logger.warning(message, *args, exc_info=exc_info)
+
+
 def read_json(path: Path) -> Optional[Any]:
-    """The parsed file, or None when it is absent. An unreadable file is logged and also reads as None."""
+    """The parsed file, or None when it is absent. A symlink, FIFO or unreadable file is logged (once) and also
+    reads as None; nothing but a regular file is opened."""
+    if not os.path.lexists(path):
+        return None
+    if not is_regular_file(path):
+        warn_once(path, "%s is not a regular file; ignoring it", path)
+        return None
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
     except (OSError, ValueError):
-        logger.warning("could not read %s", path, exc_info=True)
+        warn_once(path, "could not read %s", path, exc_info=True)
         return None
 
 
@@ -177,7 +214,7 @@ def _lineage(summary: Mapping[str, Any]) -> Optional[RunLineage]:
         return None
 
 
-def _run_stages(summary: Mapping[str, Any]) -> Optional[dict[str, bool]]:
+def run_stages_of(summary: Mapping[str, Any]) -> Optional[dict[str, bool]]:
     raw = summary.get("run_stages")
     if not isinstance(raw, dict):
         return None
@@ -199,11 +236,11 @@ def _overrides(summary: Mapping[str, Any]) -> dict[str, float]:
     return {str(k): float(v) for k, v in raw.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
 
 
-def _summary_status(summary: Optional[Mapping[str, Any]]) -> str:
-    if summary is None:
-        return STATUS_INTERRUPTED
-    status = summary.get("status")
-    return status if isinstance(status, str) and status else STATUS_INTERRUPTED
+def summary_status(summary: Optional[Mapping[str, Any]]) -> str:
+    """The summary's status when it is one the pipeline writes; anything else (absent, empty, hostile text, a
+    non-string) reads as STATUS_INTERRUPTED, so only known words ever reach a caller."""
+    status = None if summary is None else summary.get("status")
+    return status if isinstance(status, str) and status in KNOWN_SUMMARY_STATUSES else STATUS_INTERRUPTED
 
 
 def load_run_view(run_dir: Path) -> AgentRunView:
@@ -212,7 +249,7 @@ def load_run_view(run_dir: Path) -> AgentRunView:
     requirements = _requirements(run_dir)
     raw_summary = read_json(run_dir / SUMMARY_FILE)
     summary: Optional[Mapping[str, Any]] = raw_summary if isinstance(raw_summary, dict) else None
-    status = _summary_status(summary)
+    status = summary_status(summary)
     facts: Mapping[str, Any] = summary or {}
     log, gates = _last_gates(run_dir)
     report_name = _optional_text(facts.get("report"))
@@ -237,7 +274,7 @@ def load_run_view(run_dir: Path) -> AgentRunView:
         options_explanation=_optional_text(facts.get("options_explanation")),
         explorer_note=_optional_text(facts.get("explorer_note")), lineage=_lineage(facts),
         cost=_load_stage(run_dir, "cost.json", CostEstimate), sizing_overrides=_overrides(facts),
-        run_stages=_run_stages(facts), non_convergence=_optional_text(facts.get("non_convergence")),
+        run_stages=run_stages_of(facts), non_convergence=_optional_text(facts.get("non_convergence")),
         validation_errors=_strings(facts.get("validation_errors")))
 
 
@@ -262,6 +299,4 @@ def read_origin(run_dir: Path) -> Optional[OriginRecord]:
 def write_origin(run_dir: Path, origin: OriginRecord) -> None:
     """Rewrite origin.json (temp file + rename, so a reader never sees half a file)."""
     target = run_dir / ORIGIN_FILE
-    temp = target.with_suffix(".json.tmp")
-    temp.write_text(json.dumps(origin.model_dump(mode="json"), indent=2), encoding="utf-8")
-    temp.replace(target)
+    write_text_atomic(target, json.dumps(origin.model_dump(mode="json"), indent=2))

@@ -54,7 +54,10 @@ def load_runner(target: str) -> "DesignRunner":
     module_name, _, attribute = target.partition(":")
     if not module_name or not attribute:
         raise ValueError(f"--design-runner must look like package.module:function, got {target!r}")
-    return getattr(importlib.import_module(module_name), attribute)
+    runner = getattr(importlib.import_module(module_name), attribute)
+    if not callable(runner):
+        raise TypeError(f"{target!r} is not callable")
+    return runner
 
 
 def main(argv: Optional[Sequence[str]] = None) -> None:
@@ -67,8 +70,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     from src.api.app import create_app  # here, not at import: building the app reads the settings from the environment
     try:
         runner = None if args.design_runner is None else load_runner(args.design_runner)
-    except (ValueError, ImportError, AttributeError) as exc:  # a one-line message and a non-zero exit, no traceback
-        raise SystemExit(f"--design-runner {args.design_runner!r} cannot be loaded: {exc}") from None
+    except Exception as exc:  # whatever importing the target raises: a one-line message and a non-zero exit, no traceback
+        raise SystemExit(f"--design-runner {args.design_runner!r} cannot be loaded: {type(exc).__name__}: {exc}".splitlines()[0]) from None
     application = create_app(runner=runner)
     try:
         StreamClosingServer(uvicorn.Config(application, host=args.host, port=args.port), application).run()

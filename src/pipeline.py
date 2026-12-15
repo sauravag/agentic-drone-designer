@@ -22,6 +22,7 @@ from typing import Callable, Final, Mapping, Optional, Sequence, TypeVar, Union,
 
 from pydantic import BaseModel
 
+from src.fs_atomic import write_text_atomic
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM
 from src.schemas.cost import CostEstimate
@@ -159,7 +160,7 @@ def create_run_dir(outputs_root: Path, run_id: str) -> tuple[str, Path]:
 
 def _write_json(path: Path, payload: BaseModel | dict) -> None:
     data = payload.model_dump(mode="json") if isinstance(payload, BaseModel) else payload
-    path.write_text(json.dumps(data, indent=2))
+    write_text_atomic(path, json.dumps(data, indent=2))
 
 
 def _offset_text(error: Optional[float]) -> str:
