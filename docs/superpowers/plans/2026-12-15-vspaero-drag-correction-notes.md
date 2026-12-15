@@ -57,11 +57,11 @@ Two Docker failures on the first pass:
    failed in Docker (twice, reproducible) and passed on the host. The test fed a VSPAERO CD0 of exactly
    `REFUSAL_FACTOR + 1.0` = 3 times sizing's, which puts the correction on the refusal limit (`target / S > 2 x
    build-up`, strict); the last float bit decides it: Docker computes 0.03780165083939953 against a limit of
-   0.037801650839399535 (not refused), the host 0.03780165083939972 against 0.037801650839399716 (refused). The
+   0.037801650839399535 (not refused), the host 0.03780165083939972 against 0.037801650839399716 (refused) (`outputs/task5/boundary_docker.log`, `boundary_host.log`). The
    rule matches the spec; the test input was on the knife edge. Fixed in the test (`REFUSAL_FACTOR + 1.5`, commit
-   `35dc4b8`); it passes on both after the change. The other nine tests of the file passed in both.
+   `35dc4b8`); at HEAD it passes on both: host `1 passed in 78.53s` (`outputs/task5/refusal_after_fix_host.log`), Docker `1 passed in 107.64s` (`outputs/task5/refusal_after_fix_docker.log`). The other nine tests of the file passed in both.
 2. `tests/test_ui.py::test_app_runs_a_sizing_only_design_headlessly` failed in Docker with "AppTest script run
-   timed out after 120(s)" while the machine ran about 14 test processes. Re-run alone: passed in 104 s. The test
+   timed out after 120(s)" while the machine ran the sharded suites in parallel. Re-run alone (`outputs/task5/ui_rerun.log`): `1 passed in 103.89s`. The test
    has a 120 s timeout and takes 104 s unloaded in Docker, so it is close to its limit.
 
 `tests/test_cad_rerun_docker.py` and `tests/test_epp_vspaero_docker.py` run only in Docker: on the host they select
