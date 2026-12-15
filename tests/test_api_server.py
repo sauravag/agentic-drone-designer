@@ -169,3 +169,10 @@ def test_a_runner_module_that_raises_on_import_is_a_one_line_error(tmp_path):
                           env={**os.environ, "PYTHONPATH": str(tmp_path)}, capture_output=True, text=True,
                           timeout=TIMEOUT_S)
     assert done.returncode != 0 and "Traceback" not in done.stderr and len(done.stderr.strip().splitlines()) == 1
+
+
+def test_the_server_listens_on_port_8090_by_default() -> None:
+    """Port 8000 is taken on the developer's Mac (OrbStack); the app's default is 8090."""
+    from src.api.server import DEFAULT_PORT
+
+    assert DEFAULT_PORT == 8090

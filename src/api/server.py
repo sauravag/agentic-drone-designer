@@ -13,7 +13,7 @@ What happens to a design that is running at that moment (OpenVSP and SITL cannot
 - SIGTERM (`docker stop`): after the same graceful shutdown uvicorn re-raises SIGTERM with its default action, which
   ends the process at once, without waiting for the design (its folder is listed as interrupted).
 
-    python -m src.api.server --host 127.0.0.1 --port 8000
+    python -m src.api.server --host 127.0.0.1 --port 8090
 """
 import argparse
 import importlib
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from src.api.app import DesignRunner
 
 DEFAULT_HOST: Final[str] = "127.0.0.1"
-DEFAULT_PORT: Final[int] = 8000
+DEFAULT_PORT: Final[int] = 8090
 
 
 class StreamClosingServer(uvicorn.Server):

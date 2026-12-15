@@ -108,7 +108,7 @@ through setup → designing → results by itself.
 - `pyproject`: an `api` extra (fastapi, uvicorn, an SSE helper).
 - Dockerfile: a Node build stage builds `web/` once; the runtime image carries the built assets (no Node at run
   time).
-- docker-compose: a new `web` service on `127.0.0.1:8000`, same image, same volumes, single worker. The `ui`
+- docker-compose: a new `web` service on `127.0.0.1:8090` (port 8000 is taken by OrbStack on the development Mac), same image, same volumes, single worker. The `ui`
   (Streamlit) service stays.
 
 ## Phases (each ships working, tested software)
@@ -183,7 +183,7 @@ through setup → designing → results by itself.
     message arrives, so the Streamlit viewer is unchanged. Fonts are bundled with the web build; nothing loads from
     a CDN at run time.
 11. **Docker:** a pinned Node 20 build stage (amd64 and arm64, like today); the `api` extra installed in the runtime
-    image; the `web` service runs uvicorn on 0.0.0.0:8000 inside the container, published on 127.0.0.1:8000.
+    image; the `web` service runs uvicorn on 0.0.0.0:8090 inside the container, published on 127.0.0.1:8090.
     End-to-end browser tests (Playwright) run on the host against the compose service.
 12. **Smaller points:** the catalog is seeded once at API start-up, before any worker; an FPV request comes back as
     a clarification, not an error; the Report tab renders markdown with raw HTML disabled; `/parse` and `/chat` cap

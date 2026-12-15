@@ -1242,7 +1242,7 @@ Expected: no failures.
 
 - [ ] **Step 3: Smoke-start the server**
 
-Run: `/Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python -m src.api.server --host 127.0.0.1 --port 8000` in the background, then `curl -s http://127.0.0.1:8000/api/meta`, then stop the server with Ctrl-C (SIGINT) and check it exits.
+Run: `/Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python -m src.api.server --host 127.0.0.1 --port 8090` in the background, then `curl -s http://127.0.0.1:8090/api/meta`, then stop the server with Ctrl-C (SIGINT) and check it exits.
 Expected: a JSON body with `"llm"`, `"toolchain"` and three `"depths"`.
 
 - [ ] **Step 4: Commit only if a step forced a fix** (same trailer lines).
