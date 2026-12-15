@@ -89,3 +89,53 @@ def test_a_bad_query_parameter_gets_a_labelled_field_error(tmp_path, catalog):
     body = response.json()
     assert response.status_code == 422 and body["error"] == "invalid"
     assert body["field_errors"] and body["field_errors"][0].startswith("wing_span_m: ")
+
+
+def test_meta_text_is_defanged(tmp_path, catalog, monkeypatch):
+    monkeypatch.setattr(agent_service, "llm_problem", lambda: "see [x](http://evil) <b>")
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        problem = client.get("/api/meta").json()["llm"]["problem"]
+    assert "[" not in problem.replace("\\[", "") and "<b>" not in problem
+
+
+def test_meta_label_is_inlined(tmp_path, catalog, monkeypatch):
+    monkeypatch.setattr(agent_service, "llm_problem", lambda: None)
+    monkeypatch.setattr(agent_service, "llm_label", lambda: "p\n[x](http://evil)")
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        label = client.get("/api/meta").json()["llm"]["label"]
+    assert "\n" not in label and label == "p \\[x\\](http://evil)"
+
+
+def test_settings_are_resolved_once_when_none_are_passed(tmp_path, catalog, monkeypatch):
+    calls: list[int] = []
+    real = ApiSettings.from_env.__func__
+
+    def counting(cls, env=None):
+        calls.append(1)
+        return real(cls, {"ISR_FORGE_DB": str(catalog), "ISR_FORGE_ALLOWED_HOSTS": "testserver"})
+    monkeypatch.setattr(ApiSettings, "from_env", classmethod(counting))
+    application = create_app()
+    with TestClient(application) as client:
+        assert client.get("/api/meta").status_code == 200
+        assert application.state.settings.allowed_hosts == ("testserver",)
+    assert len(calls) == 1
+
+
+def test_an_unknown_path_gets_the_envelope(tmp_path, catalog):
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        response = client.get("/api/nope")
+    assert response.status_code == 404 and response.json()["error"] == "not_found"
+    assert set(response.json()) == {"error", "message", "field_errors"}
+
+
+def test_a_wrong_method_gets_the_envelope(tmp_path, catalog):
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        response = client.post("/api/meta")
+    assert response.status_code == 405 and response.json()["error"] == "invalid"
+
+
+def test_a_foreign_host_gets_the_envelope(tmp_path, catalog):
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        response = client.get("/api/meta", headers={"host": "evil.example"})
+    assert response.status_code == 400 and response.json()["error"] == "invalid"
+    assert response.headers["content-type"].startswith("application/json")

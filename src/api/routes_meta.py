@@ -5,7 +5,7 @@ from fastapi import APIRouter
 
 from src import pipeline
 from src.agent.providers import LLMConfigError
-from src.agent.report import defang
+from src.agent.report import defang, inline
 from src.ui import agent_service
 
 router = APIRouter()
@@ -32,9 +32,9 @@ def _depth_rows(aero: bool, sitl: bool) -> list[dict[str, Any]]:
 def _llm_block() -> dict[str, Any]:
     problem: Optional[str] = agent_service.llm_problem()
     if problem is not None:
-        return {"available": False, "label": None, "problem": problem}
+        return {"available": False, "label": None, "problem": defang(problem)}
     try:
-        return {"available": True, "label": agent_service.llm_label(), "problem": None}
+        return {"available": True, "label": inline(agent_service.llm_label()), "problem": None}
     except LLMConfigError as exc:
         return {"available": False, "label": None, "problem": defang(str(exc))}
 

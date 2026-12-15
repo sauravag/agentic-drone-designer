@@ -4,12 +4,13 @@ Messages pass through `report.defang` (they can carry user or LLM text); an unex
 and answered with a fixed generic message, never its text.
 """
 import logging
-from typing import Final, Literal, Sequence
+from typing import Final, Literal, Mapping, Optional, Sequence, cast
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src import pipeline
 from src.agent import llm, providers
@@ -25,6 +26,8 @@ HTTP_CONFLICT: Final[int] = 409
 HTTP_UNPROCESSABLE: Final[int] = 422
 HTTP_BAD_GATEWAY: Final[int] = 502
 HTTP_INTERNAL: Final[int] = 500
+HTTP_NOT_FOUND: Final[int] = 404
+HTTP_BAD_REQUEST: Final[int] = 400
 
 
 class ErrorBody(BaseModel):
@@ -42,9 +45,10 @@ class ApiError(Exception):
         self.field_errors: tuple[str, ...] = tuple(field_errors)
 
 
-def _respond(status: int, code: ErrorCode, message: str, field_errors: Sequence[str] = ()) -> JSONResponse:
+def respond(status: int, code: ErrorCode, message: str, field_errors: Sequence[str] = (),
+            headers: Optional[Mapping[str, str]] = None) -> JSONResponse:
     body = ErrorBody(error=code, message=defang(message), field_errors=[defang(e) for e in field_errors])
-    return JSONResponse(status_code=status, content=body.model_dump())
+    return JSONResponse(status_code=status, content=body.model_dump(), headers=dict(headers or {}))
 
 
 def _field_error(error: dict) -> str:
@@ -54,30 +58,37 @@ def _field_error(error: dict) -> str:
 
 
 async def _on_api_error(_: Request, exc: ApiError) -> JSONResponse:
-    return _respond(exc.status, exc.code, exc.message, exc.field_errors)
+    return respond(exc.status, exc.code, exc.message, exc.field_errors)
 
 
 async def _on_not_started(_: Request, exc: Exception) -> JSONResponse:
-    return _respond(HTTP_CONFLICT, "not_started", str(exc))
+    return respond(HTTP_CONFLICT, "not_started", str(exc))
 
 
 async def _on_invalid(_: Request, exc: Exception) -> JSONResponse:
-    return _respond(HTTP_UNPROCESSABLE, "invalid", str(exc))
+    return respond(HTTP_UNPROCESSABLE, "invalid", str(exc))
 
 
 async def _on_request_validation(_: Request, exc: Exception) -> JSONResponse:
-    assert isinstance(exc, RequestValidationError)
-    return _respond(HTTP_UNPROCESSABLE, "invalid", "The request is not valid.",
-                    [_field_error(e) for e in exc.errors()])
+    validation = cast(RequestValidationError, exc)
+    return respond(HTTP_UNPROCESSABLE, "invalid", "The request is not valid.",
+                    [_field_error(e) for e in validation.errors()])
+
+
+async def _on_http_error(_: Request, exc: Exception) -> JSONResponse:
+    """Starlette's own 404 / 405 (unknown path, wrong method) in the same envelope."""
+    http_exc = cast(StarletteHTTPException, exc)
+    code: ErrorCode = "not_found" if http_exc.status_code == HTTP_NOT_FOUND else "invalid"
+    return respond(http_exc.status_code, code, str(http_exc.detail), headers=http_exc.headers)
 
 
 async def _on_llm_error(_: Request, exc: Exception) -> JSONResponse:
-    return _respond(HTTP_BAD_GATEWAY, "llm_failed", str(exc))
+    return respond(HTTP_BAD_GATEWAY, "llm_failed", str(exc))
 
 
 async def _on_unexpected(request: Request, exc: Exception) -> JSONResponse:
     logger.error("Unhandled error on %s %s", request.method, request.url.path, exc_info=exc)
-    return _respond(HTTP_INTERNAL, "internal", INTERNAL_MESSAGE)
+    return respond(HTTP_INTERNAL, "internal", INTERNAL_MESSAGE)
 
 
 def install_handlers(app: FastAPI) -> None:
@@ -89,5 +100,6 @@ def install_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ValueError, _on_invalid)
     app.add_exception_handler(ValidationError, _on_invalid)
     app.add_exception_handler(RequestValidationError, _on_request_validation)
+    app.add_exception_handler(StarletteHTTPException, _on_http_error)
     app.add_exception_handler(llm.LLMError, _on_llm_error)
     app.add_exception_handler(Exception, _on_unexpected)

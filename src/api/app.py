@@ -3,29 +3,46 @@ from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Callable, Optional
 
 from fastapi import FastAPI
+from starlette.datastructures import Headers
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.types import Receive, Scope, Send
 
 from src import pipeline
 from src.api import routes_meta
-from src.api.errors import install_handlers
+from src.api.errors import HTTP_BAD_REQUEST, install_handlers, respond
 from src.api.settings import ApiSettings
 
 # Task 8 narrows this to Callable[[RunSpec, ApiSettings, RunHooks], AgentRunView]; accepted and unused until then.
 DesignRunner = Callable[..., Any]
 
 
+class EnvelopeTrustedHostMiddleware(TrustedHostMiddleware):
+    """TrustedHostMiddleware whose rejection is the JSON error envelope instead of plain text."""
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if self.allow_any or scope["type"] not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        host: str = Headers(scope=scope).get("host", "").split(":")[0]
+        if any(host == p or (p.startswith("*.") and host.endswith(p[1:])) for p in self.allowed_hosts):
+            await self.app(scope, receive, send)
+            return
+        response = respond(HTTP_BAD_REQUEST, "invalid", "Invalid host header")
+        await response(scope, receive, send)
+
+
 def create_app(settings: Optional[ApiSettings] = None, runner: Optional[DesignRunner] = None) -> FastAPI:
+    # Resolved once: the host middleware needs the hosts at construction, the lifespan uses the same object.
+    resolved: ApiSettings = settings if settings is not None else ApiSettings.from_env()
+
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        resolved = settings if settings is not None else ApiSettings.from_env()
         pipeline.ensure_catalog(resolved.db_path)
         application.state.settings = resolved
         yield
 
     application = FastAPI(title="ISR-Forge", lifespan=lifespan)
-    # The host check needs the settings before the lifespan runs, so resolve them for the middleware here too.
-    allowed = (settings if settings is not None else ApiSettings.from_env()).allowed_hosts
-    application.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed))
+    application.add_middleware(EnvelopeTrustedHostMiddleware, allowed_hosts=list(resolved.allowed_hosts))
     install_handlers(application)
     application.include_router(routes_meta.router)
     return application
