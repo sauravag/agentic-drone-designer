@@ -2,6 +2,7 @@
 (GET /api/runs), one run's JSON, its whitelisted file downloads and its sandboxed 3D viewer."""
 import logging
 import os
+import weakref
 from functools import partial
 from pathlib import Path
 from typing import Final, Iterator
@@ -9,6 +10,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
+from starlette.background import BackgroundTask
 
 from src import pipeline
 from src.agent.report import inline
@@ -117,18 +119,40 @@ def get_run(run_id: str, request: Request) -> dict:
         logger.warning("run %s cannot be opened: %s", run_id, exc)
         raise ApiError(HTTP_NOT_FOUND, "not_found", UNKNOWN_RUN_MESSAGE) from None
     except ValueError:  # a record that does not validate (pydantic) or a bug: a server fault, not a missing run
+        if is_active:  # the run is still writing its files; a half-written one reads as running
+            logger.warning("active run %s does not read yet", run_id, exc_info=True)
+            return running_placeholder(run_id)
         logger.exception("run %s could not be turned into its JSON", run_id)
         raise ApiError(HTTP_INTERNAL, "internal", INTERNAL_MESSAGE) from None
     return {**body, "status": STATUS_RUNNING} if is_active else body
 
 
-def _chunks(opened: RunFile) -> Iterator[bytes]:
-    """The open file's bytes; the descriptor is closed when the response ends (or is abandoned)."""
-    try:
-        while chunk := os.read(opened.fd, READ_CHUNK_BYTES):
-            yield chunk
-    finally:
-        os.close(opened.fd)
+def close_fd(fd: int) -> None:
+    os.close(fd)
+
+
+def _close_later(fd: int) -> None:
+    close_fd(fd)  # looked up at call time
+
+
+class FdStream:
+    """Owns an open file descriptor for one response: closed exactly once, whether the body is streamed to the end,
+    abandoned part-way, or never iterated at all (the response's background task, the generator's `finally` and,
+    for a response dropped before it was sent, garbage collection all call the same idempotent close)."""
+
+    def __init__(self, fd: int) -> None:
+        self._fd: int = fd
+        self._finalizer = weakref.finalize(self, _close_later, fd)  # runs at most once
+
+    def close(self) -> None:
+        self._finalizer()
+
+    def chunks(self) -> Iterator[bytes]:
+        try:
+            while chunk := os.read(self._fd, READ_CHUNK_BYTES):
+                yield chunk
+        finally:
+            self.close()
 
 
 def _attachment(name: str) -> str:
@@ -138,7 +162,8 @@ def _attachment(name: str) -> str:
 
 
 def _stream(opened: RunFile, media_type: str, headers: dict[str, str]) -> StreamingResponse:
-    return StreamingResponse(_chunks(opened), media_type=media_type,
+    stream = FdStream(opened.fd)
+    return StreamingResponse(stream.chunks(), media_type=media_type, background=BackgroundTask(stream.close),
                              headers={**headers, "Content-Length": str(opened.size)})
 
 

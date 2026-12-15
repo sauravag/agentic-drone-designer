@@ -1,5 +1,6 @@
 """GET /api/runs/{id} (record, presenter tables, texts, files, raw chart arrays), whitelisted downloads and the
 sandboxed viewer, against one real quick G1 run on the host."""
+import gc
 import json
 import os
 import shutil
@@ -328,3 +329,38 @@ def test_the_active_run_before_its_requirements_reads_running(tmp_path, catalog)
     body = _running(tmp_path, catalog, "20261214T000021Z-early", write_requirements=False)
     assert (body["run_id"], body["status"], body["record"], body["files"]) == \
         ("20261214T000021Z-early", "running", None, [])
+
+
+def _invalid_record(_view):
+    return DesignRecord.model_validate({})  # a ValidationError, as a half-written stage file could raise
+
+
+def test_a_half_written_active_run_reads_running_not_500(tmp_path, catalog, monkeypatch):
+    monkeypatch.setattr(run_detail, "design_record", _invalid_record)
+    body = _running(tmp_path, catalog, "20261214T000022Z-partial", write_requirements=True)
+    assert (body["status"], body["record"]) == ("running", None)
+
+
+def test_an_unstarted_download_closes_its_descriptor(quick_run):
+    _client, _run_id, run_dir = quick_run
+    opened = open_run_file(run_dir, "requirements.json")
+    response = routes_runs._stream(opened, "application/json", {})
+    del response
+    gc.collect()
+    with pytest.raises(OSError):
+        os.fstat(opened.fd)  # EBADF: closed although the body was never iterated
+
+
+def test_a_streamed_download_closes_its_descriptor_once(quick_run, monkeypatch):
+    client, run_id, _run_dir = quick_run
+    closed: list[int] = []
+    real_close = routes_runs.close_fd
+
+    def counting_close(fd: int) -> None:
+        closed.append(fd)
+        real_close(fd)
+
+    monkeypatch.setattr(routes_runs, "close_fd", counting_close)
+    assert client.get(f"/api/runs/{run_id}/files/requirements.json").status_code == 200
+    gc.collect()
+    assert len(closed) == 1
