@@ -5,12 +5,17 @@ import typing
 
 import pytest
 
-from src.agent.agent_schemas import Knob
+from src.agent import critic
+from src.agent.agent_schemas import Adjustment, Knob
+from src.agent.drag_correction import DragCorrection, measure_drag_correction
 from src.schemas.changes import KnobChanges
 from src.schemas.knobs import CD0_CORRECTION_KEY, cd0_buildup
+from src.schemas.state import AeroStabilityOutput, SizingOutput
 from src.tools.sizing import mission_solver
 from src.tools.sizing.mission_solver import size_aircraft
 from tests.reference_designs import G1_ELECTRIC_FW
+from tests.test_agent import TAILED_BAND, TAILED_KNOB
+from tests.test_flight_control import load_design
 
 CORRECTION_M2: float = 0.01
 
@@ -65,3 +70,128 @@ def test_correction_bounds_accept_edges(value: float) -> None:
 def test_correction_bounds_reject_outside(value: float) -> None:
     with pytest.raises(ValueError):
         mission_solver._validate_overrides({CD0_CORRECTION_KEY: value})
+
+
+# --- the measured rule: VSPAERO's parasite-drag gap booked as a drag-area correction ---------------------------
+
+WING_AREA_M2: float = 0.6
+BUILDUP_CD0: float = 0.0165
+
+
+def _scenario(aero_cd0: float, correction: float = 0.0, buildup: float = BUILDUP_CD0
+              ) -> tuple[SizingOutput, AeroStabilityOutput, dict[str, float]]:
+    """A synthetic design: sizing's CD0 is its build-up plus the booked correction over S; VSPAERO's is `aero_cd0`."""
+    _, sizing, _, aero, _ = load_design("g2")
+    sized = sizing.model_copy(update={"wing_area_m2": WING_AREA_M2, "cd0": buildup + correction / WING_AREA_M2})
+    return sized, aero.model_copy(update={"cd0": aero_cd0}), ({CD0_CORRECTION_KEY: correction} if correction else {})
+
+
+def _ld_failure(sizing: SizingOutput, aero: AeroStabilityOutput, correction: float = 0.0) -> critic.GateResult:
+    return critic._ld_gate(sizing, aero, correction)
+
+
+def _measure(aero_cd0: float, correction: float = 0.0) -> tuple[DragCorrection | None, SizingOutput]:
+    sizing, aero, overrides = _scenario(aero_cd0, correction)
+    return measure_drag_correction(_ld_failure(sizing, aero, correction), sizing, aero, overrides), sizing
+
+
+def test_sets_the_measured_gap_as_a_drag_area() -> None:
+    gap = 0.0266 - BUILDUP_CD0
+    sizing, aero, overrides = _scenario(0.0266)
+    gate = _ld_failure(sizing, aero)
+    measured = measure_drag_correction(gate, sizing, aero, overrides)
+    assert (gate.passed, gate.driver) == (False, "parasite")
+    assert measured is not None and not measured.refused
+    assert (measured.old_area_m2, measured.new_area_m2) == (0.0, pytest.approx(gap * WING_AREA_M2))
+    assert measured.reason == "VSPAERO CD0 0.0266 vs sizing 0.0165"
+    _, changes = critic.apply_adjustments({}, "electric", [], [gate], None, band=None, sm_knob=TAILED_KNOB,
+                                          measured=measured)
+    assert [(c.knob, c.direction, c.source) for c in changes] == [(CD0_CORRECTION_KEY, "increase", "measured")]
+    assert changes[0].new == pytest.approx(gap * WING_AREA_M2)
+
+
+def test_step_is_capped_by_the_trust_region() -> None:
+    aero_cd0 = BUILDUP_CD0 * 2.9  # target/S = 1.9 x buildup: under the refusal limit, over the one-step cap
+    measured, sizing = _measure(aero_cd0)
+    assert measured is not None and not measured.refused
+    assert measured.new_area_m2 - measured.old_area_m2 == pytest.approx(cd0_buildup(sizing, {}) * WING_AREA_M2)
+
+
+def test_overshoot_is_taken_back_and_floored_at_zero() -> None:
+    sizing, aero, overrides = _scenario(0.0200, correction=0.0060)  # sizing carries +0.01 CD0; VSPAERO is 0.0065 under
+    high = critic.GateResult("lift_to_drag", False, "", "high")
+    back = measure_drag_correction(high, sizing, aero, overrides)
+    assert back is not None and back.new_area_m2 == pytest.approx(0.0060 + (0.0200 - sizing.cd0) * WING_AREA_M2)
+    assert 0.0 < back.new_area_m2 < 0.0060
+    far = aero.model_copy(update={"cd0": 0.001})  # a gap bigger than the correction: stop at zero, not below
+    floored = measure_drag_correction(high, sizing, far, overrides)
+    assert floored is not None and floored.new_area_m2 == 0.0
+    _, changes = critic.apply_adjustments(overrides, "electric", [], [high], None, band=None, sm_knob=TAILED_KNOB,
+                                          measured=floored)
+    assert [(c.knob, c.direction, c.new) for c in changes] == [(CD0_CORRECTION_KEY, "decrease", 0.0)]
+
+
+def test_refuses_beyond_twice_the_buildup() -> None:
+    measured, _ = _measure(BUILDUP_CD0 * 3.2)  # target/S = 2.2 x buildup
+    assert measured is not None and measured.refused
+    assert measured.new_area_m2 == measured.old_area_m2 == 0.0
+    assert "check the geometry" in measured.reason
+
+
+def test_no_aero_means_no_correction() -> None:
+    sizing, _, overrides = _scenario(0.0266)
+    parasite = critic.GateResult("lift_to_drag", False, "", "low", "parasite")
+    assert measure_drag_correction(parasite, sizing, None, overrides) is None
+
+
+def test_induced_gap_without_correction_is_left_to_aspect_ratio() -> None:
+    _, sizing, _, aero, cad = load_design("g2")
+    gate = critic._ld_gate(sizing, aero.model_copy(update={"induced_drag_factor": 2.0 * aero.induced_drag_factor}))
+    assert gate.driver == "induced"
+    assert measure_drag_correction(gate, sizing, aero, {}) is None
+    _, changes = critic.apply_adjustments({}, "electric", [], [gate], cad, band=TAILED_BAND, sm_knob=TAILED_KNOB)
+    assert [(c.knob, c.source) for c in changes] == [("aspect_ratio", "rule")]
+
+
+def test_measured_move_is_applied_first_and_other_gates_still_move() -> None:
+    sizing, aero, overrides = _scenario(0.0266)
+    gates = [critic.GateResult("reserve", False, ""), _ld_failure(sizing, aero)]
+    measured = measure_drag_correction(gates[1], sizing, aero, overrides)
+    updated, changes = critic.apply_adjustments(overrides, "electric", [], gates, None, band=None,
+                                                sm_knob=TAILED_KNOB, measured=measured)
+    assert [(c.knob, c.source) for c in changes] == [(CD0_CORRECTION_KEY, "measured"), ("reserve_fraction", "rule")]
+    assert updated[CD0_CORRECTION_KEY] == pytest.approx(measured.new_area_m2) and "reserve_fraction" in updated
+
+
+def test_refused_correction_leaves_lift_to_drag_unfixable() -> None:
+    measured, sizing = _measure(BUILDUP_CD0 * 3.2)
+    gate = critic.GateResult("lift_to_drag", False, "", "low", "parasite")
+    _, changes = critic.apply_adjustments({}, "electric", [], [gate], None, band=None, sm_knob=TAILED_KNOB,
+                                          measured=measured)
+    assert changes == []
+    assert critic.unfixable([gate], None, None, band=None, sm_knob=TAILED_KNOB, measured=measured) == ["lift_to_drag"]
+    ok, _ = _measure(0.0266)
+    assert critic.unfixable([gate], None, None, band=None, sm_knob=TAILED_KNOB, measured=ok) == []
+
+
+def test_gate_detail_names_a_nonzero_correction() -> None:
+    sizing, aero, _ = _scenario(0.0266, correction=0.006)
+    detail = critic._ld_gate(sizing, aero, 0.006).detail
+    expected = f"sizing includes a VSPAERO drag correction of +0.006 m\u00b2 drag area, +{0.006 / WING_AREA_M2:.4f} CD0"
+    assert expected in detail
+    assert "drag correction" not in _ld_failure(*_scenario(0.0266)[:2]).detail
+
+
+def test_synthetic_gap_sequence_converges_within_the_cap() -> None:
+    for aero_cd0 in (0.0266, BUILDUP_CD0 * 2.9):  # one step, and one that needs the trust region twice
+        correction = 0.0
+        for _ in range(8):
+            sizing, aero, overrides = _scenario(aero_cd0, correction)
+            gate = _ld_failure(sizing, aero, correction) if abs(aero_cd0 - sizing.cd0) > 1e-6 else None
+            measured = gate and measure_drag_correction(gate, sizing, aero, overrides)
+            if measured is None:
+                break
+            assert not measured.refused
+            correction = measured.new_area_m2
+        sizing, aero, _ = _scenario(aero_cd0, correction)
+        assert abs(aero_cd0 - sizing.cd0) < 1e-6

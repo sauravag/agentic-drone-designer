@@ -128,7 +128,7 @@ def test_a_kit_design_whose_cad_built_no_kit_is_not_gated_and_says_so() -> None:
 
 def test_evaluate_gates_includes_the_agreement_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     sizing, bom = matched_g1()
-    monkeypatch.setattr(critic, "_ld_gate", lambda s, a: critic.GateResult("lift_to_drag", True, "stub"))
+    monkeypatch.setattr(critic, "_ld_gate", lambda s, a, c=0.0: critic.GateResult("lift_to_drag", True, "stub"))
     gates = critic.evaluate_gates(G1_ELECTRIC_FW, sizing.model_copy(update={"structure_source": KIT_SOURCE}), bom,
                                   _aero(), cad(as_built=sizing.mtow_kg * 1.1))
     gate = next(g for g in gates if g.name == "as_built_agreement")
@@ -272,7 +272,7 @@ def test_an_agent_run_of_g1_converges_with_the_agreement_warning(tmp_path: Path,
     real_closed = closure._closed
     monkeypatch.setattr(closure, "_closed", cycle_resolved)
     monkeypatch.setattr(pipeline, "run_aero_cad", fake_aero_cad)
-    monkeypatch.setattr(critic, "_ld_gate", lambda s, a: critic.GateResult("lift_to_drag", True, "stub (K-64 test)"))
+    monkeypatch.setattr(critic, "_ld_gate", lambda s, a, c=0.0: critic.GateResult("lift_to_drag", True, "stub (K-64 test)"))
     ctx = replace(agent_context(tmp_path, seeded_catalog(tmp_path), ScriptedLLM(draft=None)), with_aero_cad=True)
     state = run_agent(ctx, requirements=G1_ELECTRIC_FW)
     assert state["sizing_results"].structure_source == CYCLE_RESOLVED_KIT_SOURCE
