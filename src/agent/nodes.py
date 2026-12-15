@@ -13,8 +13,8 @@ from pydantic import BaseModel
 
 from src import pipeline
 from src.agent import critic, report, report_pdf
-from src.agent.drag_correction import DragCorrection, measure_drag_correction
 from src.agent.agent_schemas import CriticDecision, OptionsExplanation, ReportNarrative, RequirementsDraft
+from src.agent.drag_correction import DragCorrection, measure_drag_correction
 from src.agent.llm import LLMError, StructuredLLM
 from src.agent.parsing import to_requirements
 from src.agent.explorer import (AERO_CAD_STAGE, ExploreOption, explore_closure, explorer_mode, unchanged_closes,
@@ -24,7 +24,7 @@ from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.knobs import CD0_CORRECTION_KEY, cd0_buildup
 from src.schemas.requirements import OperationalRequirements
-from src.schemas.state import DesignState, FailureKind, StageError
+from src.schemas.state import DesignState, FailureKind, SizingOutput, StageError
 from src.tools.cost.estimate import NO_CAD_REASON
 from src.tools.cost.snapshot import price_run
 from src.tools.as_built.closure import ClosedDesign, size_as_built
@@ -148,8 +148,11 @@ def _sizing_requirements(state: DesignState) -> OperationalRequirements:
     """The requirements sizing runs on: the user's, with an "auto" powertrain replaced by the one pinned when the
     measured drag correction was booked (a correction is only valid for the powertrain it was measured on).
     `state["requirements"]` itself never changes."""
-    req: OperationalRequirements = state["requirements"]
-    pinned: Optional[str] = state.get("propulsion_pinned")
+    return pinned_requirements(state["requirements"], state.get("propulsion_pinned"))
+
+
+def pinned_requirements(req: OperationalRequirements, pinned: Optional[str]) -> OperationalRequirements:
+    """`req` sized on the pinned powertrain (unchanged when nothing is pinned)."""
     return req if pinned is None else req.model_copy(update={"propulsion_type": pinned})
 
 
@@ -238,8 +241,20 @@ def _gates(state: DesignState) -> list[critic.GateResult]:
     aero, cad = state.get("aero_stability"), state.get("cad_artifacts")
     if aero is None or cad is None:
         return critic.evaluate_sizing_gates(req, sizing, bom)
-    return critic.evaluate_gates(req, sizing, bom, aero, cad,
-                                 correction_area_m2=(state.get("sizing_overrides") or {}).get(CD0_CORRECTION_KEY, 0.0))
+    gates = critic.evaluate_gates(req, sizing, bom, aero, cad,
+                                  correction_area_m2=(state.get("sizing_overrides") or {}).get(CD0_CORRECTION_KEY, 0.0))
+    return [_with_refusal(state, gate) for gate in gates]
+
+
+def _with_refusal(state: DesignState, gate: critic.GateResult) -> critic.GateResult:
+    """The L/D gate with the drag correction's refusal reason appended, so the failure tells the user why no fix ran."""
+    sizing = state.get("sizing_results")
+    if gate.name != "lift_to_drag" or sizing is None:
+        return gate
+    measured = measure_drag_correction(gate, sizing, state.get("aero_stability"), state.get("sizing_overrides") or {})
+    if measured is None or not measured.refused:
+        return gate
+    return replace(gate, detail=f"{gate.detail}; {measured.reason}")
 
 
 def _critic_prompt(state: DesignState, failed: list[critic.GateResult]) -> str:
@@ -311,14 +326,14 @@ def _adjust(state: DesignState, gates: list[critic.GateResult], failed: list[cri
     if not changes:
         return {"critic_exhausted": True}
     update: Update = {"sizing_overrides": overrides, "iteration_count": state.get("iteration_count", 0) + 1}
-    if _books_correction(state, overrides, measured):
+    if _books_correction(state.get("requirements"), sizing, overrides, measured):
         update |= {"propulsion_pinned": sizing.propulsion_type}
     return update
 
 
-def _books_correction(state: DesignState, overrides: dict[str, float], measured: Optional[DragCorrection]) -> bool:
+def _books_correction(req: Optional[OperationalRequirements], sizing: Optional[SizingOutput],
+                      overrides: dict[str, float], measured: Optional[DragCorrection]) -> bool:
     """Whether this pass applied a non-zero measured correction to a run whose powertrain the user left on "auto"."""
-    req, sizing = state.get("requirements"), state.get("sizing_results")
     return (measured is not None and measured.moves and overrides.get(CD0_CORRECTION_KEY, 0.0) != 0.0
             and req is not None and req.propulsion_type == "auto" and sizing is not None)
 
@@ -465,6 +480,7 @@ def compile_report(state: DesignState, ctx: AgentContext) -> Update:
         "run_id": inputs.run_id, "status": run_status(state), "converged": inputs.converged,
         "sitl_passed": sitl_passed(state), "iterations": inputs.iterations,
         "final_overrides": state.get("sizing_overrides") or {}, "report": path.name,
+        "propulsion_pinned": state.get("propulsion_pinned"),  # an "auto" run's powertrain once a correction is booked
         "run_stages": {"aero_cad": ctx.with_aero_cad, "sitl": ctx.with_sitl},  # reread on Open (run depth)
         "report_pdf": pdf.name if pdf else None,
         "non_default_assumptions": {k: list(v) for k, v in inputs.design_assumptions.non_default().items()},

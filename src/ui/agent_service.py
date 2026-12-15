@@ -18,7 +18,8 @@ from src.agent.evaluator import evaluate_as_run
 from src.agent.explorer import ExploreOption, RunBasis, explore_improvement
 from src.agent.report import inline
 from src.agent.llm import StructuredLLM
-from src.agent.nodes import MAX_ITERATIONS, AgentContext, non_convergence_note, run_status, run_warnings
+from src.agent.nodes import (MAX_ITERATIONS, AgentContext, non_convergence_note, pinned_requirements, run_status,
+                              run_warnings)
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.changes import ChangeSet, apply_changes
 from src.schemas.components import SelectedBOM
@@ -63,6 +64,7 @@ class AgentRunView:
     lineage: Optional[RunLineage] = None
     cost: Optional[CostEstimate] = None  # the run's cost.json snapshot; None for a design saved before costs
     sizing_overrides: Mapping[str, float] = field(default_factory=dict)  # the critic knobs the run was sized with
+    propulsion_pinned: Optional[str] = None  # the "auto" run's powertrain, once pinned
     # {"aero_cad", "sitl"}: the stages the run was asked to do; None when unknown (a design saved before this)
     run_stages: Optional[Mapping[str, bool]] = None
     non_convergence: Optional[str] = None  # the critic's raw "did not pass every gate" note; shown as technical detail
@@ -117,6 +119,7 @@ def to_view(state: DesignState, used_llm: bool) -> AgentRunView:
         options_explanation=state.get("options_explanation"), explorer_note=state.get("explorer_note"),
         lineage=state.get("lineage"), fabrication=state.get("fabrication") or DEFAULT_FABRICATION,
         cost=state.get("cost_estimate"), sizing_overrides=dict(state.get("sizing_overrides") or {}),
+        propulsion_pinned=state.get("propulsion_pinned"),
     )
 
 
@@ -186,9 +189,10 @@ def explore(view: AgentRunView, db_path: Path) -> tuple[ExploreOption, ...]:
     """On-demand improvement mode: what shrinks a converged design the most per stated step."""
     if view.status != STATUS_CONVERGED or view.requirements is None or view.sizing is None:
         raise ValueError("improvement options need a converged design with sizing results")
-    closed_mtow = _host_closed_mtow_kg(view, view.requirements, view.sizing, db_path)
+    req = pinned_requirements(view.requirements, view.propulsion_pinned)  # a correction holds only on its powertrain
+    closed_mtow = _host_closed_mtow_kg(view, req, view.sizing, db_path)
     basis = RunBasis(view.sizing_overrides, closed_mtow)
-    return tuple(explore_improvement(view.requirements, view.design_assumptions, db_path, view.fabrication,
+    return tuple(explore_improvement(req, view.design_assumptions, db_path, view.fabrication,
                                      run_basis=basis))
 
 
