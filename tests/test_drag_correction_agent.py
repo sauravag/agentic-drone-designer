@@ -174,7 +174,9 @@ def test_re_running_a_saved_run_whose_overrides_include_the_correction_works(tmp
 
 def test_a_refused_correction_puts_the_refusal_in_the_failing_gate_detail(
         tmp_path: Path, db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _install_vspaero(monkeypatch, REFUSAL_FACTOR + 1.0)
+    # The correction is (gap - 1) build-ups, refused above REFUSAL_FACTOR: a gap of REFUSAL_FACTOR + 1.0 sits exactly on
+    # the limit, where the last bit of the sizing's float decides (it refused on the host, not in Docker).
+    _install_vspaero(monkeypatch, REFUSAL_FACTOR + 1.5)
     state = _run(tmp_path, db)
     assert not state["converged"] and CD0_CORRECTION_KEY not in state["sizing_overrides"]
     sentence = "VSPAERO's zero-lift drag is"
