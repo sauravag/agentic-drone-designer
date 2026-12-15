@@ -52,6 +52,8 @@ STATUS_LABELS: Final[dict[str, str]] = {
     "converged": VERDICT_LABELS["works"], "converged_sitl_failed": VERDICT_LABELS["flight_test_failed"],
     "not_converged": VERDICT_LABELS["does_not_close"], STATUS_ERROR: VERDICT_LABELS["error"],
     SUMMARY_OK: "Completed", STATUS_INTERRUPTED: "Interrupted", STATUS_RUNNING: "Running"}
+# The powertrains a drag correction can pin ("auto" itself is never pinned).
+PINNABLE_POWERTRAINS: Final[frozenset[str]] = frozenset({"electric", "series_hybrid"})
 FINISHED_DESIGN_STATUSES: Final[frozenset[str]] = frozenset(
     {"converged", "converged_sitl_failed", "not_converged", SUMMARY_OK})  # a design came out: the run has a summary
 
@@ -252,6 +254,18 @@ def _overrides(summary: Mapping[str, Any]) -> dict[str, float]:
     return {str(k): float(v) for k, v in raw.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
 
 
+def _pinned_powertrain(summary: Mapping[str, Any]) -> Optional[str]:
+    """The powertrain the run's drag correction pinned; None when unset or not a real powertrain (the value re-sizes
+    the design in explore and re-runs, so an unknown word is dropped rather than trusted)."""
+    raw = summary.get("propulsion_pinned")
+    if raw is None:
+        return None
+    if not isinstance(raw, str) or raw not in PINNABLE_POWERTRAINS:
+        logger.warning("the summary's propulsion_pinned %r is not a powertrain; ignoring it", raw)
+        return None
+    return raw
+
+
 def summary_status(summary: Optional[Mapping[str, Any]]) -> str:
     """The run's status (a STATUS_LABELS key) from the summary the pipeline wrote: "failed" reads as STATUS_ERROR;
     anything unknown (absent, empty, hostile text, a non-string) reads as STATUS_INTERRUPTED, so only known words
@@ -292,6 +306,7 @@ def load_run_view(run_dir: Path) -> AgentRunView:
         options_explanation=_optional_text(facts.get("options_explanation")),
         explorer_note=_optional_text(facts.get("explorer_note")), lineage=_lineage(facts),
         cost=_load_stage(run_dir, "cost.json", CostEstimate), sizing_overrides=_overrides(facts),
+        propulsion_pinned=_pinned_powertrain(facts),
         run_stages=run_stages_of(facts), non_convergence=_optional_text(facts.get("non_convergence")),
         validation_errors=_strings(facts.get("validation_errors")))
 

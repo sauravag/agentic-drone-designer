@@ -180,3 +180,46 @@ def test_a_pipeline_summary_gives_run_stages_from_its_flat_flags() -> None:
     assert run_stages_of({"status": "converged"}) is None
     nested = {"run_stages": {"aero_cad": False, "sitl": False}, "aero_cad": True, "sitl": True}
     assert run_stages_of(nested) == {"aero_cad": False, "sitl": False}  # the agent's stamp wins
+
+
+# --- a reopened run keeps the powertrain its drag correction pinned (drag correction x web UI)
+
+@pytest.fixture
+def pinned_run(tmp_path: Path, catalog: Path, monkeypatch: pytest.MonkeyPatch) -> AgentRunView:
+    """A live "auto" run whose VSPAERO parasite gap books a measured correction, which pins its powertrain."""
+    from tests.test_drag_correction_agent import PARASITE_GAP, _install_vspaero
+    _install_vspaero(monkeypatch, PARASITE_GAP)
+    live = agent_service.run(tmp_path / "o", catalog, False, False, lambda m: None, requirements=G1_ELECTRIC_FW)
+    assert live.propulsion_pinned == "electric" and live.requirements.propulsion_type == "auto"
+    return live
+
+
+def test_a_reopened_run_with_a_pinned_powertrain_equals_the_live_view(pinned_run: AgentRunView) -> None:
+    reopened = load_run_view(pinned_run.out_dir)
+    assert reopened.propulsion_pinned == "electric"
+    # the VSPAERO fake returns another saved design's aero/CAD and writes no aero.json / cad.json, so only those two
+    # blocks cannot round-trip here (the cad.json / fcs.json tests below cover reading those files)
+    assert (reopened.aero, reopened.cad) == (None, None)
+    assert _normalised(reopened) == _normalised(replace(pinned_run, aero=None, cad=None))
+
+
+def test_explore_on_a_reopened_run_sizes_the_pinned_powertrain(pinned_run: AgentRunView, catalog: Path,
+                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str] = []
+
+    def spy(req: Any, *args: Any, **kwargs: Any) -> tuple[()]:
+        seen.append(req.propulsion_type)
+        return ()
+
+    monkeypatch.setattr(agent_service, "explore_improvement", spy)
+    agent_service.explore(load_run_view(pinned_run.out_dir), catalog)
+    assert seen == ["electric"]
+
+
+def test_an_unknown_pinned_powertrain_reads_as_unpinned(tmp_path: Path) -> None:
+    for value in ("auto", "rocket", 3, ["electric"]):
+        run = _folder(tmp_path / f"{RUN_ID}-{len(str(value))}{type(value).__name__}",
+                      summary={"status": "converged", "propulsion_pinned": value})
+        assert load_run_view(run).propulsion_pinned is None
+    pinned = _folder(tmp_path / RUN_ID, summary={"status": "converged", "propulsion_pinned": "series_hybrid"})
+    assert load_run_view(pinned).propulsion_pinned == "series_hybrid"
