@@ -45,7 +45,7 @@ def _payloads() -> list[dict[str, Any]]:
     return rows
 
 
-def _choices() -> dict[str, list[dict[str, Any]]]:
+def _choices(payloads: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     return {
         "airframe_topology": _options("airframe_topology", form_choices.AIRFRAMES),
         "airframe_layout": [{"value": v, "label": LAYOUT_LABELS[v]} for v in form_choices.LAYOUTS],
@@ -54,7 +54,7 @@ def _choices() -> dict[str, list[dict[str, Any]]]:
         "group_constraint": _options("group_constraint", form_choices.GROUPS),
         "wing_material": [{"value": v, "label": label} for v, label in WING_MATERIAL_LABELS.items()],
         "flight_controller": [{"value": v, "label": label} for v, label in FLIGHT_CONTROLLER_NAMES.items()],
-        "payload_model": [{"value": row["value"], "label": row["label"]} for row in _payloads()],
+        "payload_model": [{"value": row["value"], "label": row["label"]} for row in payloads],
     }
 
 
@@ -75,10 +75,11 @@ def _assumption_groups() -> list[dict[str, Any]]:
 
 def build_schema() -> dict[str, Any]:
     first = next(iter(EXAMPLE_MISSIONS.values()))
+    payloads: list[dict[str, Any]] = _payloads()
     return {
         "sections": _sections(),
-        "choices": _choices(),
-        "payloads": _payloads(),
+        "choices": _choices(payloads),
+        "payloads": payloads,
         "labels": dict(FIELD_LABELS),
         "defaults": presenters.form_defaults(first),
         "assumptions": {"groups": _assumption_groups(), "json_schema": DesignAssumptions.model_json_schema()},

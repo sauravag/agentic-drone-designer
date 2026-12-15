@@ -26,6 +26,14 @@ def test_schema_sections_mirror_the_form_bounds(client):
     assert [s["title"] for s in body["sections"]] == list(NUMBER_FIELDS)
 
 
+def test_every_number_field_appears_with_its_bounds_and_format(client):
+    sections = {s["title"]: s["fields"] for s in client.get("/api/schema").json()["sections"]}
+    for title, fields in NUMBER_FIELDS.items():
+        expected = [{"key": k, "label": FIELD_LABELS[k], "min": lo, "max": hi, "step": st, "format": fmt}
+                    for k, lo, hi, st, fmt in fields]
+        assert sections[title] == expected
+
+
 def test_schema_choices_use_the_form_lists_and_words(client):
     choices = client.get("/api/schema").json()["choices"]
     assert [c["value"] for c in choices["airframe_layout"]] == list(form_choices.LAYOUTS)
@@ -75,3 +83,10 @@ def test_reference_id_slugs_the_name():
 def test_reference_images_map_every_example_to_a_file_on_disk():
     assert list(schema_payload.REFERENCE_IMAGES) == list(EXAMPLE_MISSIONS)
     assert all((schema_payload.IMAGES_DIR / f).is_file() for f in schema_payload.REFERENCE_IMAGES.values())
+
+
+def test_a_missing_image_file_gives_no_url_and_a_404(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(schema_payload, "IMAGES_DIR", tmp_path)  # none of the seven files exist here
+    assert all(r["image_url"] is None for r in client.get("/api/references").json())
+    response = client.get("/api/references/g1-electric-fixed-wing-reference/image")
+    assert response.status_code == 404 and response.json()["error"] == "not_found"
