@@ -78,3 +78,9 @@ def test_legacy_assumption_changes_with_efficiency_keys_load() -> None:
 def test_unknown_keys_are_still_rejected_next_to_legacy_ones() -> None:
     with pytest.raises(ValidationError):
         DesignAssumptions.model_validate({"drivetrain_efficiency": 0.7, "bogus": 1})
+
+
+def test_assumption_groups_cover_every_design_assumption_field() -> None:
+    from src.ui.assumption_fields import ASSUMPTION_GROUPS, EPP_ASSUMPTION_GROUP
+    listed = [key for fields in (*ASSUMPTION_GROUPS.values(), EPP_ASSUMPTION_GROUP[1]) for key, _ in fields]
+    assert sorted(listed) == sorted(DesignAssumptions.model_fields) and len(listed) == 16

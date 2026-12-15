@@ -6,6 +6,7 @@ never changes them. Raw lines stay in the server log, and show in the box only w
 """
 import logging
 import time
+from dataclasses import dataclass
 from typing import Any, Callable, Final, Literal, Optional, Sequence
 
 from src import pipeline
@@ -69,6 +70,17 @@ def format_elapsed(seconds: float) -> str:
     return f"{minutes}:{secs:02d}"
 
 
+@dataclass(frozen=True)
+class StepUpdate:
+    """One step change: where the run is, in words and numbers; `label` is the status-box string."""
+    step_id: StepId
+    index: int  # 1-based position in the plan
+    total: int
+    text: str
+    elapsed_s: float
+    label: str
+
+
 class StepTracker:
     """Turns progress lines into labels. The one mutable object: it remembers the clock start and the attempt."""
 
@@ -83,6 +95,11 @@ class StepTracker:
 
     def on_message(self, message: str) -> Optional[str]:
         """The new label, or None to keep the current one (an unknown line, or a step outside this plan)."""
+        update = self.step_update(message)
+        return None if update is None else update.label
+
+    def step_update(self, message: str) -> Optional[StepUpdate]:
+        """The step this line moves to, or None (an unknown line, or a step outside this plan)."""
         step = step_of(message)
         if step is None:
             logger.debug("progress line outside the step list: %s", message)
@@ -97,7 +114,10 @@ class StepTracker:
         if step in SLOW_STEPS:
             text += f" ({SLOW_HINT})"
         position = self._steps.index(step) + 1
-        return f"Step {position} of {len(self._steps)}: {text}{ELAPSED_SEP}{format_elapsed(self.elapsed_s())}"
+        total = len(self._steps)
+        elapsed = self.elapsed_s()  # read the clock once, so the label and the number agree
+        label = f"Step {position} of {total}: {text}{ELAPSED_SEP}{format_elapsed(elapsed)}"
+        return StepUpdate(step_id=step, index=position, total=total, text=text, elapsed_s=elapsed, label=label)
 
 
 def finished_label(number: Optional[int], result: str, elapsed_s: float) -> str:

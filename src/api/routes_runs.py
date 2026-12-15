@@ -1,0 +1,188 @@
+"""POST /api/runs (start a design on the worker), GET /api/jobs/{job_id}/events (its server-sent events), the history
+(GET /api/runs), one run's JSON, its whitelisted file downloads and its sandboxed 3D viewer."""
+import logging
+import os
+import weakref
+from functools import partial
+from pathlib import Path
+from typing import Final, Iterator
+from urllib.parse import quote
+
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+from starlette.background import BackgroundTask
+
+from src import pipeline
+from src.api.errors import HTTP_CONFLICT, HTTP_INTERNAL, HTTP_NOT_FOUND, INTERNAL_MESSAGE, ApiError
+from src.api.jobs import JobManager, JobQueueFull
+from src.api.run_detail import running_placeholder, run_detail
+from src.api.run_service import ClarificationNeeded, RunRequest, RunSpec, build_spec
+from src.api.settings import ApiSettings
+from src.api.sse import job_stream
+from src.ui.progress import plan_steps
+from src.ui.run_files import RunFile, open_run_file, resolve_download
+from src.ui.run_folder import (STATUS_RUNNING, UnsupportedRunError, load_run_view, read_chat, read_origin,
+                               run_dir_for, write_origin)
+from src.ui.run_index import RUNS_PAGE_SIZE, list_runs
+from src.viewer.build import VIEWER_FILE
+
+logger = logging.getLogger(__name__)
+router = APIRouter()
+HTTP_ACCEPTED: Final[int] = 202
+QUEUE_FULL_MESSAGE: Final[str] = "Too many designs are waiting for the current run. Try again when one finishes."
+UNKNOWN_JOB_MESSAGE: Final[str] = "No such job (the server may have restarted since it was started)."
+MAX_PAGE: Final[int] = 1_000_000  # far past any real history; keeps the offset arithmetic small
+SSE_HEADERS: Final[dict[str, str]] = {"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
+UNKNOWN_RUN_MESSAGE: Final[str] = "No such run (it may have been moved or deleted, or it cannot be opened here)."
+UNKNOWN_FILE_MESSAGE: Final[str] = "No such file in this run."
+NO_VIEWER_MESSAGE: Final[str] = "This run has no 3D viewer."
+NOSNIFF: Final[dict[str, str]] = {"X-Content-Type-Options": "nosniff"}
+# Decision 10: an opaque origin even when the page is opened directly (the iframe adds its own sandbox in Phase 4),
+# and nothing loads from anywhere: the page is self-contained (inline script and style, three.js as data: modules
+# through its import map, the model inlined as JSON), so no fetch, beacon or CDN request can leave it.
+VIEWER_CSP: Final[str] = ("sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' data:; "
+                          "style-src 'unsafe-inline'; img-src data: blob:")
+VIEWER_HEADERS: Final[dict[str, str]] = {"Content-Security-Policy": VIEWER_CSP, **NOSNIFF,
+                                         "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
+READ_CHUNK_BYTES: Final[int] = 1 << 16
+VIEWER_MEDIA_TYPE: Final[str] = "text/html; charset=utf-8"
+DEFAULT_DOWNLOAD_TYPE: Final[str] = "application/octet-stream"
+DOWNLOAD_MEDIA_TYPES: Final[dict[str, str]] = {".json": "application/json", ".md": "text/markdown; charset=utf-8",
+                                               ".pdf": "application/pdf"}
+
+
+def _write_origin(outputs_root: Path, spec: RunSpec, run_id: str) -> None:
+    write_origin(outputs_root / run_id, spec.origin)
+
+
+@router.post("/api/runs")
+def post_run(body: RunRequest, request: Request) -> JSONResponse:
+    """202 with the job id, or 200 with a clarification (FPV). Toolchain and sheet problems never reach the queue."""
+    try:
+        spec = build_spec(body, pipeline.aero_cad_available(), pipeline.sitl_available())
+    except ClarificationNeeded as question:
+        return JSONResponse({"job_id": None, "clarification": question.message})
+    settings: ApiSettings = request.app.state.settings
+    jobs: JobManager = request.app.state.jobs
+    try:
+        # origin.json is written with the run's first file, so even an interrupted run keeps it
+        job_id = jobs.submit(partial(request.app.state.runner, spec, settings),
+                             plan_steps(False, spec.with_aero_cad, spec.with_sitl),
+                             on_run_folder=partial(_write_origin, settings.outputs_root, spec))
+    except JobQueueFull:
+        raise ApiError(HTTP_CONFLICT, "busy", QUEUE_FULL_MESSAGE) from None
+    return JSONResponse({"job_id": job_id, "clarification": None}, status_code=HTTP_ACCEPTED)
+
+
+@router.get("/api/runs")
+def get_runs(request: Request, page: int = Query(1, ge=1, le=MAX_PAGE)) -> dict:
+    """The history, newest first, 50 per page (a malformed or out-of-range `page` is a 422)."""
+    settings: ApiSettings = request.app.state.settings
+    jobs: JobManager = request.app.state.jobs
+    listing = list_runs(settings.outputs_root, page, RUNS_PAGE_SIZE, jobs.active_run_id())
+    return {"items": [item.to_json() for item in listing.items], "page": listing.page,
+            "page_size": listing.page_size, "total": listing.total, "has_more": listing.has_more}
+
+
+@router.get("/api/jobs/{job_id}/events")
+async def get_job_events(job_id: str, request: Request) -> StreamingResponse:
+    jobs: JobManager = request.app.state.jobs
+    job = jobs.get(job_id)
+    if job is None:
+        raise ApiError(HTTP_NOT_FOUND, "not_found", UNKNOWN_JOB_MESSAGE)
+    return StreamingResponse(job_stream(job, request.is_disconnected), media_type="text/event-stream",
+                             headers=SSE_HEADERS)
+
+
+def _run_dir(request: Request, run_id: str, message: str = UNKNOWN_RUN_MESSAGE) -> Path:
+    """The run's folder (only a well-formed id naming a real folder directly under the outputs root), else 404."""
+    settings: ApiSettings = request.app.state.settings
+    run_dir = run_dir_for(settings.outputs_root, run_id)
+    if run_dir is None:
+        raise ApiError(HTTP_NOT_FOUND, "not_found", message)
+    return run_dir
+
+
+@router.get("/api/runs/{run_id}")
+def get_run(run_id: str, request: Request) -> dict:
+    """The run JSON; the active job's folder reads "running" whatever its files say so far (before its
+    requirements.json exists, a minimal running body)."""
+    run_dir = _run_dir(request, run_id)
+    jobs: JobManager = request.app.state.jobs
+    is_active = jobs.active_run_id() == run_id
+    try:
+        body = run_detail(load_run_view(run_dir), read_origin(run_dir), read_chat(run_dir))
+    except UnsupportedRunError as exc:
+        if is_active:
+            return running_placeholder(run_id)
+        logger.warning("run %s cannot be opened: %s", run_id, exc)
+        raise ApiError(HTTP_NOT_FOUND, "not_found", UNKNOWN_RUN_MESSAGE) from None
+    except ValueError:  # a record that does not validate (pydantic) or a bug: a server fault, not a missing run
+        if is_active:  # the run is still writing its files; a half-written one reads as running
+            logger.warning("active run %s does not read yet", run_id, exc_info=True)
+            return running_placeholder(run_id)
+        logger.exception("run %s could not be turned into its JSON", run_id)
+        raise ApiError(HTTP_INTERNAL, "internal", INTERNAL_MESSAGE) from None
+    return {**body, "status": STATUS_RUNNING} if is_active else body
+
+
+def close_fd(fd: int) -> None:
+    os.close(fd)
+
+
+def _close_later(fd: int) -> None:
+    close_fd(fd)  # looked up at call time
+
+
+class FdStream:
+    """Owns an open file descriptor for one response: closed exactly once, whether the body is streamed to the end,
+    abandoned part-way, or never iterated at all (the response's background task, the generator's `finally` and,
+    for a response dropped before it was sent, garbage collection all call the same idempotent close)."""
+
+    def __init__(self, fd: int) -> None:
+        self._fd: int = fd
+        self._finalizer = weakref.finalize(self, _close_later, fd)  # runs at most once
+
+    def close(self) -> None:
+        self._finalizer()
+
+    def chunks(self) -> Iterator[bytes]:
+        try:
+            while chunk := os.read(self._fd, READ_CHUNK_BYTES):
+                yield chunk
+        finally:
+            self.close()
+
+
+def _attachment(name: str) -> str:
+    """Content-Disposition for a download (RFC 6266 filename* when the name is not plain ASCII)."""
+    quoted = quote(name)
+    return f'attachment; filename="{name}"' if quoted == name else f"attachment; filename*=utf-8''{quoted}"
+
+
+def _stream(opened: RunFile, media_type: str, headers: dict[str, str]) -> StreamingResponse:
+    stream = FdStream(opened.fd)
+    return StreamingResponse(stream.chunks(), media_type=media_type, background=BackgroundTask(stream.close),
+                             headers={**headers, "Content-Length": str(opened.size)})
+
+
+@router.get("/api/runs/{run_id}/files/{path:path}")
+def get_run_file(run_id: str, path: str, request: Request) -> StreamingResponse:
+    """A listed download only (whitelist by equality), streamed from the descriptor that was checked (no link, a
+    regular file), as an attachment that is never sniffed into HTML."""
+    run_dir = _run_dir(request, run_id, UNKNOWN_FILE_MESSAGE)
+    listed = resolve_download(run_dir, path)
+    opened = open_run_file(run_dir, path) if listed is not None else None
+    if listed is None or opened is None:
+        raise ApiError(HTTP_NOT_FOUND, "not_found", UNKNOWN_FILE_MESSAGE)
+    return _stream(opened, DOWNLOAD_MEDIA_TYPES.get(listed.suffix, DEFAULT_DOWNLOAD_TYPE),
+                   {**NOSNIFF, "Content-Disposition": _attachment(listed.name)})
+
+
+@router.get("/api/runs/{run_id}/viewer")
+def get_run_viewer(run_id: str, request: Request) -> StreamingResponse:
+    """viewer.html (a regular file, never through a link, never a FIFO) in a sandbox with an opaque origin."""
+    opened = open_run_file(_run_dir(request, run_id, NO_VIEWER_MESSAGE), VIEWER_FILE)
+    if opened is None:
+        raise ApiError(HTTP_NOT_FOUND, "not_found", NO_VIEWER_MESSAGE)
+    return _stream(opened, VIEWER_MEDIA_TYPE, VIEWER_HEADERS)

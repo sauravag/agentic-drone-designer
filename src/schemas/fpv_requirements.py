@@ -9,7 +9,8 @@ from typing import Any, Final, Literal, Mapping, Optional, Union
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.schemas.requirements import (HAND_LAUNCH_MTOW_CEILING_KG, ISA_OFFSET_MAX_C, ISA_OFFSET_MIN_C,
-                                      MAX_TAKEOFF_ALTITUDE_M, OperationalRequirements)
+                                      MAX_TAKEOFF_ALTITUDE_M, MISSION_NAME_MAX_CHARS,
+                                      OperationalRequirements)
 
 FPV_QUAD: Final[str] = "fpv_quad"
 FpvProfile = Literal["scout", "freestyle"]
@@ -36,7 +37,7 @@ class FpvRequirements(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    mission_name: str = Field(..., min_length=1, max_length=200)
+    mission_name: str = Field(..., min_length=1, max_length=MISSION_NAME_MAX_CHARS)
     airframe_topology: Literal["fpv_quad"] = "fpv_quad"
     fpv_profile: FpvProfile
     prop_size_in: PropSizeChoice = "auto"

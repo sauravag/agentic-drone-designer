@@ -30,8 +30,15 @@ agent = [
     "anthropic>=2.8",  # structured outputs + server-side refusal fallback (beta.messages.parse)
     "openai>=1.99",  # OpenRouter's OpenAI-compatible API (chat.completions.parse with strict JSON schema)
 ]
+api = [  # the web UI's back end (src/api)
+    "fastapi>=0.115",
+    "uvicorn>=0.30,<1",  # src.api.server extends uvicorn.Server.handle_exit
+    # src.api.app's EnvelopeTrustedHostMiddleware reads TrustedHostMiddleware's app / allowed_hosts / allow_any
+    "starlette>=1.0",
+]
 dev = [
     "pytest>=8.0",
+    "httpx>=0.27",  # fastapi.testclient.TestClient
     "pytest-cov>=5.0",
     "lupa>=2.2",  # runs the RC-loss Lua script on Lua 5.3, ArduPilot's version (tests/test_rc_loss_script.py)
 ]

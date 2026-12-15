@@ -12,12 +12,13 @@ import json
 import logging
 from functools import partial
 from pathlib import Path
-from typing import Any, Callable, Final, Optional
+from typing import Any, Callable, Final, Optional, Sequence
 
 from langgraph.graph import END, START, StateGraph
 
 from src.agent import nodes
 from src.agent.nodes import AgentContext
+from src.fs_atomic import write_text_atomic
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.fpv_requirements import FPV_NOT_IN_AGENT, FpvRequirements
@@ -75,13 +76,14 @@ def initial_state(user_prompt: str, requirements: Optional[OperationalRequiremen
                   sizing_overrides: Optional[dict[str, float]] = None,
                   design_assumptions: Optional[DesignAssumptions] = None,
                   lineage: Optional[RunLineage] = None,
-                  fabrication: Optional[FabricationSettings] = None) -> DesignState:
+                  fabrication: Optional[FabricationSettings] = None,
+                  assumptions: Sequence[str] = ()) -> DesignState:
     return DesignState(
         user_prompt=user_prompt, requirements=requirements, clarification_needed=None, iteration_count=0,
         sizing_overrides=dict(sizing_overrides or {}), propulsion_pinned=None, propulsion_choice_pinned=None,
         sizing_results=None, selected_bom=None, aero_stability=None,
         cad_artifacts=None, fcs_artifacts=None, validation_errors=[], final_report_path=None, run_id=None,
-        out_dir=None, assumptions=[], design_assumptions=design_assumptions or DEFAULT_ASSUMPTIONS,
+        out_dir=None, assumptions=list(assumptions), design_assumptions=design_assumptions or DEFAULT_ASSUMPTIONS,
         fabrication=fabrication or DEFAULT_FABRICATION,
         gate_results=[], critic_log=[], stage_error=None, converged=False,
         critic_exhausted=False, fatal_error=None, sitl_error=None,
@@ -94,14 +96,17 @@ def run_agent(ctx: AgentContext, user_prompt: str = "", requirements: Optional[O
               sizing_overrides: Optional[dict[str, float]] = None,
               design_assumptions: Optional[DesignAssumptions] = None,
               lineage: Optional[RunLineage] = None,
-              fabrication: Optional[FabricationSettings] = None) -> DesignState:
+              fabrication: Optional[FabricationSettings] = None,
+              assumptions: Sequence[str] = ()) -> DesignState:
     """Run the full design loop from a natural-language prompt (or structured requirements)."""
     if not user_prompt and requirements is None:
         raise ValueError("give a natural-language prompt or structured requirements")
+    if assumptions and requirements is None:  # the prompt path writes its own notes, so these would be dropped
+        raise ValueError("parse notes go with structured requirements")
     if isinstance(requirements, FpvRequirements):  # the agent takes FPV from step 4 (spec section 8)
         raise ValueError(FPV_NOT_IN_AGENT)
     state: DesignState = initial_state(user_prompt, requirements, sizing_overrides, design_assumptions, lineage,
-                                    fabrication)
+                                    fabrication, assumptions)
     limit: int = NODES_PER_ITERATION * (ctx.max_iterations + 1) + FIXED_NODES
     try:
         for snapshot in build_graph(ctx).stream(state, {"recursion_limit": limit}, stream_mode="values"):
@@ -118,5 +123,5 @@ def _write_failed_summary(state: DesignState, exc: Exception) -> None:
         return
     summary = {"run_id": state.get("run_id"), "status": "failed", "error": f"{type(exc).__name__}: {exc}",
                "iterations": state.get("iteration_count", 0)}
-    (Path(out_dir) / "run_summary.json").write_text(json.dumps(summary, indent=2))
+    write_text_atomic(Path(out_dir) / "run_summary.json", json.dumps(summary, indent=2))
     logger.error("agent run %s failed: %s", state.get("run_id"), exc)

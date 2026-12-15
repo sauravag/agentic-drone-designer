@@ -8,19 +8,13 @@ import streamlit as st
 
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec
 from src.schemas.requirements import (
-    ARK_JETSON_PAB, BUILT_UP_WING, ENABLED_LAYOUTS, EPP_LAYOUTS, LAYOUT_LABELS, WING_MATERIAL_LABELS)
+    ARK_JETSON_PAB, BUILT_UP_WING, EPP_LAYOUTS, LAYOUT_LABELS, WING_MATERIAL_LABELS)
 from src.ui import form_sync, presenters
 from src.ui.field_help import FIELD_HELP
+from src.ui.form_choices import AIRFRAMES, GROUPS, LAUNCHES, LAYOUTS, PROPULSION  # noqa: F401 (re-exported)
 from src.ui.review_widgets import choice_label
 from src.ui.session_keys import RUNS_KEY
 
-AIRFRAMES: Final[tuple[str, ...]] = ("auto", "fixed_wing", "quadplane_vtol")
-LAUNCHES: Final[tuple[str, ...]] = ("auto", "runway", "hand")
-# Layouts built for at least one topology, in LAYOUT_LABELS order; validation explains a topology it lacks.
-LAYOUTS: Final[tuple[str, ...]] = tuple(name for name in LAYOUT_LABELS
-                                        if any(name == built for built, _ in ENABLED_LAYOUTS))
-PROPULSION: Final[tuple[str, ...]] = ("auto", "electric", "series_hybrid")
-GROUPS: Final[tuple[int | str, ...]] = ("auto", 1, 2, 3)
 COMPANION_CUBE_KEY: Final[str] = presenters.COMPANION_CUBE_KEY
 COMPANION_ARK_KEY: Final[str] = "companion_computer_ark"  # greyed, ticked box shown for the ARK stack
 

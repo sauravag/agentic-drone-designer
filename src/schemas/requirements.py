@@ -52,13 +52,16 @@ GROUND_ANTENNA_MAX_M: Final[float] = 30.0
 PAYLOAD_EDIT_TOLERANCE: Final[float] = 1e-6  # kg and W: typed back to the datasheet value counts as unedited
 
 
+MISSION_NAME_MAX_CHARS: Final[int] = 200
+
+
 class OperationalRequirements(BaseModel):
     """User mission requirements. Field units follow the SRS (hours, km) at this I/O boundary;
     use the `*_s` / `*_m` properties inside physics code."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    mission_name: str = Field(..., min_length=1, max_length=200)
+    mission_name: str = Field(..., min_length=1, max_length=MISSION_NAME_MAX_CHARS)
     group_constraint: Optional[Literal[1, 2, 3]] = None  # auto-assigned if None
     propulsion_type: Literal["electric", "series_hybrid", "auto"] = "auto"
     airframe_topology: Literal["fixed_wing", "quadplane_vtol", "auto"] = "auto"

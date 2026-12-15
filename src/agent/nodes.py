@@ -12,6 +12,7 @@ from typing import Any, Callable, Final, Optional
 from pydantic import BaseModel
 
 from src import pipeline
+from src.fs_atomic import write_text_atomic
 from src.agent import critic, report, report_pdf
 from src.agent.agent_schemas import CriticDecision, OptionsExplanation, ReportNarrative, RequirementsDraft
 from src.agent.drag_correction import DragCorrection, measure_drag_correction
@@ -49,6 +50,7 @@ REPORT_MESSAGE: Final[str] = "compile_report: writing design_report.md"
 PDF_MESSAGE: Final[str] = "compile_report: writing design_report.pdf"
 CAD_FAILED_REASON: Final[str] = "aero/CAD stage failed"  # the airframe cost line when the final CAD stage failed
 Update = dict[str, Any]
+ArtifactCallback = Callable[[str, str], None]
 
 
 class AgentStateError(RuntimeError):
@@ -64,6 +66,7 @@ class AgentContext:
     with_sitl: bool = True
     max_iterations: int = MAX_ITERATIONS
     progress: Callable[[str], None] = field(default=lambda message: None)
+    on_artifact: Optional[ArtifactCallback] = None  # (run_id, file_name), fired once a file is written
 
 
 def _require(state: DesignState, *keys: str) -> list[Any]:
@@ -77,7 +80,29 @@ def _require(state: DesignState, *keys: str) -> list[Any]:
 def _write(state: DesignState, name: str, payload: BaseModel | list | dict) -> None:
     (out_dir,) = _require(state, "out_dir")
     data = payload.model_dump(mode="json") if isinstance(payload, BaseModel) else payload
-    (Path(out_dir) / name).write_text(json.dumps(data, indent=2))
+    write_text_atomic(Path(out_dir) / name, json.dumps(data, indent=2))
+
+
+def _notify(ctx: AgentContext, state: DesignState, name: str) -> None:
+    """Announce a written file to the UI hook. A hook failure is logged and never fails the run."""
+    if ctx.on_artifact is None or not state.get("run_id"):
+        return
+    try:
+        ctx.on_artifact(state["run_id"], name)
+    except Exception:
+        logger.exception("artifact callback failed for %s", name)
+
+
+def _notify_if_file(ctx: AgentContext, state: DesignState, name: str) -> None:
+    """Announce a file some other module wrote, only if it landed."""
+    out_dir = state.get("out_dir")
+    if out_dir and (Path(out_dir) / name).is_file():
+        _notify(ctx, state, name)
+
+
+def _save(ctx: AgentContext, state: DesignState, name: str, payload: BaseModel | list | dict) -> None:
+    _write(state, name, payload)
+    _notify(ctx, state, name)
 
 
 def _tool(ctx: AgentContext, message: str) -> None:
@@ -90,7 +115,7 @@ def parse_requirements(state: DesignState, ctx: AgentContext) -> Update:
     """LLM -> RequirementsDraft -> deterministic SI conversion. Structured requirements skip the LLM."""
     pipeline.ensure_catalog(ctx.db_path)
     req: Optional[OperationalRequirements] = state.get("requirements")
-    assumptions: tuple[str, ...] = ()
+    assumptions: tuple[str, ...] = tuple(state.get("assumptions") or ())  # notes of a structured run
     if req is None:
         if ctx.llm is None:
             return {"fatal_error": "No LLM configured to parse a natural-language request."}
@@ -106,9 +131,10 @@ def parse_requirements(state: DesignState, ctx: AgentContext) -> Update:
     run_id, out_dir = pipeline.create_run_dir(ctx.outputs_root, pipeline.new_run_id(req.mission_name))
     update: Update = {"requirements": req, "run_id": run_id, "out_dir": str(out_dir),
                       "assumptions": list(assumptions), "clarification_needed": None}
-    _write(update, "requirements.json", req)  # type: ignore[arg-type]
-    _write(update, "assumptions.json", state.get("design_assumptions") or DEFAULT_ASSUMPTIONS)  # type: ignore[arg-type]
-    _write(update, "fabrication.json", state.get("fabrication") or DEFAULT_FABRICATION)  # type: ignore[arg-type]
+    _save(ctx, update, "requirements.json", req)  # type: ignore[arg-type]
+    design_assumptions = state.get("design_assumptions") or DEFAULT_ASSUMPTIONS
+    _save(ctx, update, "assumptions.json", design_assumptions)  # type: ignore[arg-type]
+    _save(ctx, update, "fabrication.json", state.get("fabrication") or DEFAULT_FABRICATION)  # type: ignore[arg-type]
     return update
 
 
@@ -179,7 +205,7 @@ def run_sizing(state: DesignState, ctx: AgentContext) -> Update:
         failure: StageError = {"stage": _sizing_stage(exc), "message": str(exc), "failure_kind": failure_kind_of(exc)}
         return cleared | {"sizing_results": None, "stage_error": failure, "closure_notes": []}
     sizing = _with_pinned_choice(state, closed.sizing)
-    _write(state, "sizing.json", sizing)
+    _save(ctx, state, "sizing.json", sizing)
     return cleared | {"sizing_results": sizing, "closure_notes": list(closed.warning_notes)}
 
 
@@ -190,7 +216,7 @@ def match_cots(state: DesignState, ctx: AgentContext) -> Update:
         bom = select_bom(ctx.db_path, component_needs(sizing, req), _assumptions(state))
     except pipeline.DESIGN_ERRORS as exc:
         return {"stage_error": {"stage": "cots", "message": str(exc), "failure_kind": failure_kind_of(exc)}}
-    _write(state, "bom.json", bom)
+    _save(ctx, state, "bom.json", bom)
     return {"selected_bom": bom}
 
 
@@ -223,11 +249,11 @@ def build_aero_cad(state: DesignState, ctx: AgentContext) -> Update:
     update: Update = {"aero_stability": aero, "cad_artifacts": cad, "closure_notes": list(closed.warning_notes)}
     if cad is not None and cad.cad_reruns:
         resized = _with_pinned_choice(state, closed.sizing)
-        _write(state, "sizing.json", resized)
-        _write(state, "bom.json", closed.bom)
+        _save(ctx, state, "sizing.json", resized)
+        _save(ctx, state, "bom.json", closed.bom)
         update |= {"sizing_results": resized, "selected_bom": closed.bom}
-    _write(state, "aero.json", aero)
-    _write(state, "cad.json", cad)
+    _save(ctx, state, "aero.json", aero)
+    _save(ctx, state, "cad.json", cad)
     return update
 
 
@@ -237,8 +263,10 @@ def generate_and_verify_fcs(state: DesignState, ctx: AgentContext) -> Update:
     try:
         fcs = pipeline.run_sitl(req, sizing, bom, aero, cad, Path(out_dir), ctx.progress, _assumptions(state))
     except pipeline.DESIGN_ERRORS as exc:
+        _notify_if_file(ctx, state, "sitl_report.json")
         return {"sitl_error": f"flight control / SITL could not complete: {exc}"}
-    _write(state, "fcs.json", fcs)
+    _notify_if_file(ctx, state, "sitl_report.json")
+    _save(ctx, state, "fcs.json", fcs)
     return {"fcs_artifacts": fcs}
 
 
@@ -304,7 +332,7 @@ def design_critic(state: DesignState, ctx: AgentContext) -> Update:
         update |= _adjust(state, gates, failed, entry, ctx)
     logger.info("design_critic: iteration %s, failed gates %s", iteration, entry["failed"] or "none")
     log: list[dict[str, Any]] = [*state.get("critic_log", []), entry]
-    _write(state, "critic_log.json", log)
+    _save(ctx, state, "critic_log.json", log)
     return update | {"critic_log": log}
 
 
@@ -423,14 +451,16 @@ def _correction_warnings(state: DesignState) -> list[str]:
             f"plus a measured correction of {area / sizing.wing_area_m2:.4f} ({area:.3f} m\u00b2 drag area)."]
 
 
-def _build_viewer(state: DesignState) -> DesignState:
-    """Write viewer.html when the final design's CAD stage exported a mesh; a failure becomes a run warning."""
+def _build_viewer(state: DesignState) -> tuple[DesignState, bool]:
+    """Write viewer.html when the final design's CAD stage exported a mesh; a failure becomes a run warning.
+    The flag says whether this call wrote a fresh viewer.html."""
     if not state.get("out_dir"):
-        return state
+        return state, False
     cad = state.get("cad_artifacts")
     if cad is None or cad.viewer_model_path is None:
-        return {**state, "viewer_error": None}  # never build from a stale mesh of an earlier iteration
-    return {**state, "viewer_error": viewer_warning(Path(state["out_dir"]))}
+        return {**state, "viewer_error": None}, False  # never build from a stale mesh of an earlier iteration
+    error: Optional[str] = viewer_warning(Path(state["out_dir"]))
+    return {**state, "viewer_error": error}, error is None
 
 
 def _price(state: DesignState) -> DesignState:
@@ -486,8 +516,11 @@ def _closure_basis(state: DesignState) -> tuple[OperationalRequirements, dict[st
 
 
 def compile_report(state: DesignState, ctx: AgentContext) -> Update:
-    state = _build_viewer(state)  # before the report inputs, so the report sees any viewer warning
+    state, viewer_built = _build_viewer(state)  # before the report inputs, so the report sees any viewer warning
+    if viewer_built:  # a viewer.html an earlier iteration left behind is not announced as this run's
+        _notify_if_file(ctx, state, "viewer.html")
     state = _price(state)  # likewise: the cost warning joins the run warnings (ReportInputs.cost carries the estimate)
+    _notify_if_file(ctx, state, "cost.json")
     inputs = _report_inputs(state)
     mode = explorer_mode(state)
     options: list[ExploreOption] = []
@@ -501,7 +534,7 @@ def compile_report(state: DesignState, ctx: AgentContext) -> Update:
     if mode == "closure":
         _tool(ctx, EXPLORING_MESSAGE)
         options = explore_closure(req, inputs.design_assumptions, ctx.db_path, settings, knobs=knobs)
-        _write(state, "options.json", [option.to_json() for option in options])
+        _save(ctx, state, "options.json", [option.to_json() for option in options])
         facts = _options_facts(options, state)
         explanation = _explain_options(ctx, facts) if options else None
         inputs = replace(inputs, options=tuple(options), options_explanation=explanation, options_facts=facts)
@@ -518,7 +551,9 @@ def compile_report(state: DesignState, ctx: AgentContext) -> Update:
     _tool(ctx, PDF_MESSAGE)
     pdf: Optional[Path] = report_pdf.write_pdf_report(inputs, path)
     lineage = state.get("lineage")
-    _write(state, "run_summary.json", {
+    options_explanation: Optional[str] = (None if explanation is None else
+                                          f"{explanation.why_it_failed}\n\n{explanation.trade_offs}")
+    _save(ctx, state, "run_summary.json", {
         "run_id": inputs.run_id, "status": run_status(state), "converged": inputs.converged,
         "sitl_passed": sitl_passed(state), "iterations": inputs.iterations,
         "final_overrides": state.get("sizing_overrides") or {}, "report": path.name,
@@ -526,10 +561,13 @@ def compile_report(state: DesignState, ctx: AgentContext) -> Update:
         "run_stages": {"aero_cad": ctx.with_aero_cad, "sitl": ctx.with_sitl},  # reread on Open (run depth)
         "report_pdf": pdf.name if pdf else None,
         "non_default_assumptions": {k: list(v) for k, v in inputs.design_assumptions.non_default().items()},
-        "explorer_note": note, "lineage": lineage.model_dump(mode="json") if lineage else None})
+        "explorer_note": note, "lineage": lineage.model_dump(mode="json") if lineage else None,
+        "explorer_mode": mode, "options_explanation": options_explanation,  # reread on Open (web UI)
+        "warnings": run_warnings(state, include_non_convergence=False), "non_convergence": non_convergence_note(state),
+        "validation_errors": state.get("validation_errors", []), "assumption_notes": state.get("assumptions", []),
+        "used_llm": ctx.llm is not None})
     return {"final_report_path": str(path), "viewer_error": state.get("viewer_error"),
             "cost_estimate": state.get("cost_estimate"), "cost_error": state.get("cost_error"),
             "explorer_mode": mode, "explorer_note": note,
             "explore_options": [option.to_json() for option in options],
-            "options_explanation": None if explanation is None else
-            f"{explanation.why_it_failed}\n\n{explanation.trade_offs}"}
+            "options_explanation": options_explanation}

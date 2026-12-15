@@ -31,6 +31,10 @@ _CAD_PATHS: Final[tuple[str, ...]] = ("oml_vsp3_path", "oml_step_path", "assembl
 _FCS_PATHS: Final[tuple[str, ...]] = ("param_path", "sitl_report_path", "rc_loss_script_path")
 
 
+class OutsideRunFolderError(ValueError):
+    """A report or artifact path of the view resolves outside its run folder."""
+
+
 class DesignRecord(BaseModel):
     """Everything the results view shows for one design; `out_dir` is omitted and paths are run-folder relative."""
 
@@ -68,11 +72,11 @@ class DesignRecord(BaseModel):
 
 
 def _relative(path: str | Path, root: Path) -> str:
-    """`path` as a POSIX path relative to the run folder; ValueError if it lies outside it."""
+    """`path` as a POSIX path relative to the run folder; OutsideRunFolderError if it lies outside it."""
     try:
         return Path(path).resolve().relative_to(root).as_posix()
     except ValueError:
-        raise ValueError(f"{Path(path).name} is outside the run folder") from None
+        raise OutsideRunFolderError(f"{Path(path).name} is outside the run folder") from None
 
 
 def _relative_paths(model: Optional[BaseModel], fields: tuple[str, ...], root: Path) -> Optional[BaseModel]:
@@ -108,14 +112,21 @@ def zip_name(view: AgentRunView) -> str:
     return f"{view.run_id}.zip"
 
 
+def _is_atomic_temp(path: Path) -> bool:
+    """`fs_atomic.write_text_atomic`'s temp file (`.<name>.<random>.tmp`), present only while a write is under way."""
+    return path.name.startswith(".") and path.name.endswith(".tmp")
+
+
 def _run_files(root: Path) -> list[Path]:
     """Regular files under the run folder, recursively; symlinks (and anything beneath a symlinked folder, or
-    resolving outside the folder) are skipped. The folder's own design.json is replaced by the fresh record."""
+    resolving outside the folder) and half-written `fs_atomic` temp files are skipped. The folder's own design.json
+    is replaced by the fresh record."""
     files: list[Path] = []
     for path in sorted(root.rglob("*")):
         relative: Path = path.relative_to(root)
         under_link: bool = any((root / Path(*relative.parts[:i])).is_symlink() for i in range(1, len(relative.parts)))
-        if path.is_symlink() or under_link or not path.is_file() or relative == Path(RECORD_FILE):
+        if path.is_symlink() or under_link or not path.is_file() or relative == Path(RECORD_FILE) \
+                or _is_atomic_temp(path):
             continue
         if path.resolve().is_relative_to(root):
             files.append(path)

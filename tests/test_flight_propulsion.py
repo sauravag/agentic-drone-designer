@@ -269,7 +269,7 @@ def test_pipeline_and_agent_hand_the_assumptions_to_sitl(monkeypatch: pytest.Mon
     monkeypatch.setattr(nodes, "_write", lambda *args: None)
     state = {"requirements": req, "sizing_results": sizing, "selected_bom": bom, "aero_stability": aero,
              "cad_artifacts": cad, "out_dir": str(tmp_path), "design_assumptions": lossy}
-    ctx = type("Ctx", (), {"progress": staticmethod(lambda _: None)})()
+    ctx = type("Ctx", (), {"progress": staticmethod(lambda _: None), "on_artifact": None})()
     assert nodes.generate_and_verify_fcs(state, ctx) == {"fcs_artifacts": "fcs"}
     assert seen == [lossy, lossy]
 
