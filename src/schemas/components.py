@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, ModelWrapValidatorHandler, co
 
 from src.schemas.assumptions import Chemistry
 from src.schemas.requirements import CUBE_ORANGE_PLUS, CUSTOM_PAYLOAD, FlightControllerId
+from src.schemas.requirements import SensorType  # noqa: F401  (lives in requirements; re-exported from here)
 from src.units import KWH_TO_J, WH_TO_J
 
 # Any length >= 3 m on a single component almost certainly means a mm/inch unit leak.
@@ -154,7 +155,7 @@ class Propeller(_Component):
     is_folding: bool = False
 
 
-SensorType = Literal["eo", "eo_ir", "sar", "lidar", "multispectral", "hyperspectral", "sigint", "comms_relay"]
+PayloadMount = Literal["external", "internal", "internal_window"]
 
 
 class _SupplyRange(BaseModel):
@@ -173,6 +174,7 @@ class _SupplyRange(BaseModel):
 
 class Payload(_Component, _SupplyRange):
     sensor_type: SensorType
+    mount: Optional[PayloadMount] = None  # None: derived from sensor_type (payload_mount.mount_of)
     power_w: float = Field(..., ge=0, le=5_000.0)
     length_m: Length
     width_m: Length

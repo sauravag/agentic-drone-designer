@@ -86,9 +86,14 @@ def _gimbal(vendor: str, model: str, sensor: str, mass: float, power: float, len
                    length_m=length_mm * MM_TO_M, width_m=width_mm * MM_TO_M, height_m=height_mm * MM_TO_M)
 
 
+# Generic rows mounted outside although their sensor type mounts inside (Decision 1: the SAR/GMTI pod is a pod;
+# Mini SAR shares the `sar` type and stays internal).
+EXTERNAL_GENERIC: Final[frozenset[str]] = frozenset({"SAR/GMTI pod"})
+
+
 def _generic(name: str, sensor: str, mass: float, power: float, length: float, width: float, height: float) -> Payload:
     return Payload(name=name, sensor_type=sensor, mass_kg=mass, power_w=power, length_m=length, width_m=width,
-                   height_m=height)
+                   height_m=height, mount="external" if name in EXTERNAL_GENERIC else None)
 
 
 PAYLOADS: Final[tuple[Payload, ...]] = (
