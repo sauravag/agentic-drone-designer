@@ -178,8 +178,15 @@ class _Search:
             req, assumptions, knobs = apply_changes(self.req, self.assumptions, change)
         except ValueError as exc:  # pydantic ValidationError is a ValueError
             return Evaluation(False, None, None, None, None, None, f"invalid change: {exc}")
-        return evaluate(req, assumptions, {**self.base_knobs, **knobs}, self.db_path,
+        return evaluate(req, assumptions, {**self._base_knobs_for(change), **knobs}, self.db_path,
                         self.settings if self.kit_closure else None)
+
+    def _base_knobs_for(self, change: ChangeSet) -> Mapping[str, float]:
+        """`base_knobs` under `change`: a change of powertrain drops the measured drag correction, which holds only on
+        the powertrain it was measured on (the run's pinned one)."""
+        if change.requirements.propulsion_type is None:
+            return self.base_knobs
+        return {k: v for k, v in self.base_knobs.items() if k != CD0_CORRECTION_KEY}
 
 
 # ------------------------------------------------------------------ mode ---

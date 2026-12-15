@@ -326,3 +326,27 @@ def test_correction_area_reads_the_booked_override_and_defaults_to_zero() -> Non
     from src.ui import presenters
     assert presenters.correction_area_m2({CD0_CORRECTION_KEY: 0.006, "other": 1.0}) == 0.006
     assert presenters.correction_area_m2({}) == 0.0
+
+
+def test_the_closure_explorers_powertrain_flip_drops_the_correction(monkeypatch: pytest.MonkeyPatch,
+                                                                    tmp_path) -> None:
+    """The correction holds only on the powertrain it was measured on: the propulsion lever's option is evaluated
+    without it, every other option keeps it."""
+    from src.agent import explorer
+    from src.agent.evaluator import Evaluation
+    from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
+    from src.schemas.fabrication import DEFAULT_FABRICATION
+    seen: list[tuple[str, dict[str, float]]] = []
+
+    def spy(req, assumptions, knobs, db_path, settings=None) -> Evaluation:  # every probe fails: all levers searched
+        seen.append((req.propulsion_type, dict(knobs)))
+        return Evaluation(False, None, None, None, None, None, "fails")
+
+    monkeypatch.setattr(explorer, "evaluate", spy)
+    pinned = G1_ELECTRIC_FW.model_copy(update={"propulsion_type": "electric"})
+    explorer.explore_closure(pinned, DEFAULT_ASSUMPTIONS, tmp_path / "db", DEFAULT_FABRICATION,
+                             knobs={CD0_CORRECTION_KEY: 0.006})
+    flipped = [knobs for propulsion, knobs in seen if propulsion == "series_hybrid"]
+    kept = [knobs for propulsion, knobs in seen if propulsion == "electric"]
+    assert len(flipped) == 1 and CD0_CORRECTION_KEY not in flipped[0]
+    assert len(kept) > 1 and all(knobs.get(CD0_CORRECTION_KEY) == 0.006 for knobs in kept)
