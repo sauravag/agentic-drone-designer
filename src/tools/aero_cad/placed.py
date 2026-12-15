@@ -5,7 +5,7 @@ get it."""
 
 import math
 from dataclasses import dataclass, replace
-from typing import Final, Literal, Sequence
+from typing import Final, Literal, Optional, Sequence
 
 import build123d as bd
 
@@ -100,40 +100,56 @@ def _longest_free_run_m(blocked: Sequence[Band], x0: float, x1: float) -> float:
     return max(best, x1 - cursor)
 
 
-def _station_candidates(lo: float, hi: float, centre: float) -> list[float]:
-    """PAYLOAD_SCAN_POINTS stations over [lo, hi] plus the (clipped) centre, nearest the centre first."""
+def internal_payload_stations(length_m: float, layout: AircraftLayout) -> list[float]:
+    """Candidate centre x of an internal payload `length_m` long, nearest the constant section's centre first: the
+    centre and PAYLOAD_SCAN_POINTS stations spread over the section with COMPONENT_GAP_M kept at its ends. Only the
+    centre when the payload is longer than the section (fits_radially / containment report it)."""
+    gap: float = COMPONENT_GAP_M
+    x0, x1 = (f * layout.fuselage_length_m for f in FUSELAGE_CONSTANT_SECTION)
+    centre, half = (x0 + x1) / 2, length_m / 2
+    lo, hi = x0 + gap + half, x1 - gap - half
+    if hi < lo:
+        return [centre]
     step: float = (hi - lo) / (PAYLOAD_SCAN_POINTS - 1)
     stations = [lo + i * step for i in range(PAYLOAD_SCAN_POINTS)] + [min(max(centre, lo), hi)]
     return sorted(stations, key=lambda x: (abs(x - centre), x))
 
 
 def internal_payload_x_m(length_m: float, layout: AircraftLayout, keep_clear: Sequence[PlacedComponent],
-                         reserve_m: float) -> float:
-    """Centre x of an internal payload `length_m` long in the constant section: the station nearest the section's
-    centre that clears every internal `keep_clear` part by a gap and leaves a free run of at least `reserve_m` (the
-    sliders' run), else the nearest clear one, else the centre (it does not fit: the collision count reports it)."""
+                         reserve_m: float, stations: Optional[Sequence[float]] = None) -> float:
+    """Centre x of an internal payload `length_m` long in the constant section: of `stations` (default
+    `internal_payload_stations`, nearest the centre first) the first that clears every internal `keep_clear` part by
+    a gap and leaves a free run of at least `reserve_m` (the sliders' run), else the first clear one, else the first
+    station (it does not fit: the collision count reports it)."""
     gap: float = COMPONENT_GAP_M
     x0, x1 = (f * layout.fuselage_length_m for f in FUSELAGE_CONSTANT_SECTION)
-    centre, half = (x0 + x1) / 2, length_m / 2
-    lo, hi = x0 + gap + half, x1 - gap - half
-    if hi < lo:
-        return centre  # longer than the section: fits_radially / containment report it
+    half: float = length_m / 2
+    candidates = internal_payload_stations(length_m, layout) if stations is None else list(stations)
     bands: list[Band] = [(o.x_min - gap, o.x_max + gap) for o in keep_clear if o.is_internal]
-    clear = [x for x in _station_candidates(lo, hi, centre)
-             if not any(_overlaps(b, (x - half, x + half)) for b in bands)]
+    clear = [x for x in candidates if not any(_overlaps(b, (x - half, x + half)) for b in bands)]
     roomy = (x for x in clear if _longest_free_run_m([*bands, (x - half - gap, x + half + gap)], x0, x1) >= reserve_m)
-    return next(roomy, clear[0] if clear else centre)
+    return next(roomy, clear[0] if clear else candidates[0])
 
 
-def payload(bom: SelectedBOM, layout: AircraftLayout, keep_clear: Sequence[PlacedComponent] = (),
-            reserve_m: float = 0.0) -> PlacedComponent:
-    """The payload at the booked mass (ruling K-17), in its catalogue envelope: an internal one on the axis in the
-    constant section (`internal_payload_x_m`, clear of `keep_clear` with `reserve_m` left for the sliders), looking
-    out through a belly window when its sensor needs one; an external one at the chin (`chin_payload`)."""
+def internal_payload_box(bom: SelectedBOM) -> Optional[PlacedComponent]:
+    """The payload's box on the axis at x = 0 when it rides inside the pod (looking out through a belly window when
+    its sensor needs one), else None (an external turret: `chin_payload`)."""
     p = bom.built_payload
     mount = mount_of(p)
     if not is_internal_mount(mount):
-        return chin_payload(bom, layout)
-    x: float = internal_payload_x_m(p.length_m, layout, keep_clear, reserve_m)
-    return PlacedComponent("payload", "box", p.mass_kg, (p.length_m, p.width_m, p.height_m), (x, 0.0, 0.0),
+        return None
+    return PlacedComponent("payload", "box", p.mass_kg, (p.length_m, p.width_m, p.height_m), (0.0, 0.0, 0.0),
                            is_internal=True, has_window=mount_has_window(mount))
+
+
+def payload(bom: SelectedBOM, layout: AircraftLayout, keep_clear: Sequence[PlacedComponent] = (),
+            reserve_m: float = 0.0, x_m: Optional[float] = None) -> PlacedComponent:
+    """The payload at the booked mass (ruling K-17), in its catalogue envelope: an internal one on the axis in the
+    constant section, at `x_m` when given (the station the packer solved), else at `internal_payload_x_m` (clear of
+    `keep_clear` with `reserve_m` left for the sliders); an external one at the chin (`chin_payload`, whatever
+    `x_m`: the turret's station is fixed)."""
+    box = internal_payload_box(bom)
+    if box is None:
+        return chin_payload(bom, layout)
+    x: float = internal_payload_x_m(box.size_m[0], layout, keep_clear, reserve_m) if x_m is None else x_m
+    return box.at_x(x)

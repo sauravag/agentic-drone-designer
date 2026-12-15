@@ -320,8 +320,9 @@ def test_real_components_never_intersect_a_fuselage_part(case, kit_designs, requ
 
 def test_firewall_moves_ahead_of_the_foremost_component_in_the_pod(kit_designs, g1_kit_inputs):
     layout, settings = g1_kit_inputs[0], g1_kit_inputs[3]
-    payload = components.payload(kit_designs["g1"][1], layout)
-    parts = ribs_by_label(_fuselage(g1_kit_inputs, components=real_components(kit_designs, "g1", layout)))
+    placed = real_components(kit_designs, "g1", layout)
+    payload = placed[0]
+    parts = ribs_by_label(_fuselage(g1_kit_inputs, components=placed))
     t = settings.sheet_for("bulkhead").thickness_m
     station = min(FIRST_FORMER_FRACTION * layout.fuselage_length_m, payload.x_min - COMPONENT_GAP_M - 2 * t)
     assert parts["FW-1a"].location.position.X == pytest.approx(station, abs=1e-9)

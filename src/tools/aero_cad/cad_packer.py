@@ -1,8 +1,10 @@
 """Collision-free internal packaging solved for static margin, plus full-aircraft inertia (SRS 4.3).
 
-Fixed stations come from `components` (tractor motor, chin gimbal, tank on the neutral point so fuel
-burn causes no CG shift, generator aft of the tank; the external avionics - GPS mast, pitot - from `electrical.placement`). The battery and
-avionics bay (the named avionics boxes; a pre-avionics BOM's lumped tray) slide along x
+Fixed stations come from `components` (tractor motor, an external payload's chin turret, tank on the neutral point so
+fuel burn causes no CG shift, generator aft of the tank; the external avionics - GPS mast, pitot - from
+`electrical.placement`). An internal payload's station in the constant section is solved jointly with the sliders
+(`_solved_payload`: the first candidate, centre outwards and clear of the hybrid stack and the kit structure, where
+they find slots with the margin in band). The battery and avionics bay (the named avionics boxes; a pre-avionics BOM's lumped tray) slide along x
 independently - tray scanned, battery solved with scipy `minimize_scalar` inside each free interval -
 until SM = (X_np - X_cg) / MAC is centred in the layout's static-margin band. A slot is free only if the part
 clears every other part and boom and fits the local skin radius; the final OML-solid containment check counts any
@@ -52,11 +54,12 @@ from src.tools.electrical.wiring import (WIRING_ITEM_PREFIX, WireRun, electrical
 from src.schemas.electrical_files import CONNECTIONS_FILE, ELECTRICAL_SUBDIR
 from src.tools.aero_cad.structure import COMPOSITE_DENSITY_KG_M3, WingStructure, build_wing_structure
 from src.tools.fabrication.build_kit import build_kit, kit_eligible
-from src.tools.fabrication.kit import Kit, KitPart, KitUnavailable, TubePart, with_clearance_notes
+from src.tools.fabrication.kit import Kit, KitUnavailable, with_clearance_notes
 from src.tools.fabrication.kit_export import KitFiles, KitSolids, export_kit, kit_solid_sets, remove_kit_files
 from src.tools.as_built.ledger import ledger_from_entries
 from src.tools.fabrication.kit_mass import GEAR_NAME, KitMassEntry, kit_mass_entries, residual_gear_item
-from src.tools.fabrication.kit_pod import STRUCTURE_CLEARANCE_M, fits_kit, seat_low
+from src.tools.fabrication.kit_pod import fits_kit, seat_low
+from src.tools.fabrication.kit_structure import Box3, clear_payload_stations, clear_of_structure, structure_boxes
 from src.tools.sizing import layouts
 from src.tools.sizing.layouts import StaticMarginBand
 from src.tools.gear import GearGeometry, PropellerDisc
@@ -71,15 +74,10 @@ WIRING_RESOLVE_MAX_PASSES: Final[int] = 3  # re-solves with the routed wiring he
 WIRING_RESOLVE_TOL_M: Final[float] = 1e-3  # converged when no slider moves more than this between solves
 TRAY_SCAN_POINTS: Final[int] = 80
 STEP_IMPORT_TO_M: Final[float] = 1e-3  # OCC's STEP reader always returns millimetres
-STRUCTURE_PART_PREFIXES: Final[tuple[str, ...]] = ("WM-", "FW-", "BM-")  # wing-box plates, firewall, boom mounts
-STRUCTURE_TUBE_ROLES: Final[tuple[str, ...]] = ("socket",)
 KIT_FILES_PREFIX: Final[str] = "kit files could not be written: "
 KIT_SOLIDS_PREFIX: Final[str] = "kit solids could not be built: "
 KIT_CLEANUP_PREFIX: Final[str] = "stale kit files could not be removed: "
 WARNING_SEPARATOR: Final[str] = "; "
-
-Box3 = tuple[tuple[float, float, float], tuple[float, float, float]]  # axis-aligned (min corner, max corner)
-
 
 class CADPackingError(RuntimeError):
     """The aircraft cannot be packaged (e.g. no airframe mass left, or no collision-free slot)."""
@@ -137,20 +135,6 @@ class _Balance:
         return ((self.x_np - x_cg) / self.mac - self.target) ** 2
 
 
-def _component_box(item: PlacedComponent) -> Box3:
-    (x, y, z), (lx, ly, lz) = item.center_m, item.size_m
-    return (x - lx / 2, y - ly / 2, z - lz / 2), (x + lx / 2, y + ly / 2, z + lz / 2)
-
-
-def _clear_of_structure(item: PlacedComponent, boxes: Sequence[Box3]) -> bool:
-    """Kit structure blocks in 3D: the item's box must keep STRUCTURE_CLEARANCE_M from each structure box along at
-    least one axis, so a part may pass beneath the socket (unlike the x-only rule between components) without the
-    kit having to cut the wing-box plates."""
-    lo, hi = _component_box(item)
-    c = STRUCTURE_CLEARANCE_M
-    return all(any(hi[k] + c <= b_lo[k] or b_hi[k] + c <= lo[k] for k in range(3)) for b_lo, b_hi in boxes)
-
-
 @dataclass(frozen=True)
 class _KitRules:
     """Slot rules when the airframe is a kit: structure boxes to clear, former openings and crutch rails to fit
@@ -168,7 +152,7 @@ def _is_clear(item: PlacedComponent, obstacles: Sequence[PlacedComponent], layou
     clear_x: bool = all(item.x_max + gap <= o.x_min or item.x_min >= o.x_max + gap for o in obstacles)
     if kit is None:
         return clear_x and parts.fits_radially(item, layout)
-    return clear_x and _clear_of_structure(item, kit.boxes) and fits_kit(item, layout, kit.settings)
+    return clear_x and clear_of_structure(item, kit.boxes) and fits_kit(item, layout, kit.settings)
 
 
 def _center_bounds(item: PlacedComponent, layout: AircraftLayout) -> tuple[float, float]:
@@ -313,30 +297,6 @@ def _shell_airframe(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airfo
                      shell_areal_density_kg_m2=areal)
 
 
-def _part_box(part: KitPart, settings: FabricationSettings) -> Box3:
-    thickness: float = settings.sheet_for(part.family).thickness_m
-    box = bd.extrude(part.outline, amount=thickness, dir=(0, 0, 1)).moved(part.location).bounding_box()
-    return (box.min.X, box.min.Y, box.min.Z), (box.max.X, box.max.Y, box.max.Z)
-
-
-def _tube_box(tube: TubePart) -> Box3:
-    """Axis-aligned box around the tube: its axis segment grown by the outer radius (conservative when oblique)."""
-    end = np.asarray(tube.start_m) + tube.length_m * np.asarray(tube.axis)
-    radius: float = tube.tube.od_m / 2
-    lo = np.minimum(tube.start_m, end) - radius
-    hi = np.maximum(tube.start_m, end) + radius
-    return (float(lo[0]), float(lo[1]), float(lo[2])), (float(hi[0]), float(hi[1]), float(hi[2]))
-
-
-def _structure_boxes(kit: Kit, settings: FabricationSettings) -> tuple[Box3, ...]:
-    """Kit structure no component may cross: socket tubes and their centreline overwrap (at its wrapped OD),
-    wing-box plates and socket bosses, firewall and boom-mount bulkheads (formers, crutch and trays take openings or
-    belong to components)."""
-    plates = [_part_box(p, settings) for p in kit.parts if p.label.startswith(STRUCTURE_PART_PREFIXES)]
-    tubes = [t for t in kit.tubes if t.role in STRUCTURE_TUBE_ROLES]
-    return (*plates, *(_tube_box(t) for t in (*tubes, *kit.overwrap_halves())))
-
-
 def _gear_items(sizing: SizingOutput, layout: AircraftLayout, gear: GearGeometry) -> tuple[mp.MassItem, ...]:
     """The residual landing-gear item the kit does not cut (none for a gearless design)."""
     item = residual_gear_item(sizing, layout, gear)
@@ -349,7 +309,7 @@ def _kit_airframe(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airfoil
     kit: Kit = build_kit(sizing, layout, airfoil, placed, settings)
     entries = tuple(kit_mass_entries(kit, settings))
     kit_items = tuple(e.item for e in entries)
-    return _Airframe((*kit_items, *_gear_items(sizing, layout, gear)), _structure_boxes(kit, settings),
+    return _Airframe((*kit_items, *_gear_items(sizing, layout, gear)), structure_boxes(kit, settings),
                      kit=kit, kit_items=kit_items, kit_entries=entries)
 
 
@@ -480,16 +440,91 @@ def _expanded(groups: tuple[placement.AvionicsBay, placement.AvionicsBay],
             bay.systems_items(envelope.center_m))
 
 
+# ------------------------------------------------------------------------------ payload station ---
+_Others = tuple[PlacedComponent, Sequence[PlacedComponent], Sequence[PlacedComponent]]  # (motor, hybrid, lift motors)
+_Design = tuple[SizingOutput, SelectedBOM, AeroStabilityOutput, AircraftLayout]
+
+
+def _fixed_parts(bom: SelectedBOM, layout: AircraftLayout, item: PlacedComponent,
+                 others: _Others) -> list[PlacedComponent]:
+    """Every part at a fixed station with the payload `item` where it was placed (the GPS mast keeps clear of it)."""
+    motor, hybrid, lift = others
+    return [motor, item, *hybrid, *lift, *placement.external_avionics(bom, layout, item)]
+
+
+def _screening_airframe(design: _Design, shape: tuple[bd.Shape, AirfoilShape, GearGeometry],
+                        placed: Sequence[PlacedComponent], settings: FabricationSettings) -> _Airframe:
+    """The airframe payload stations are screened against: the kit built around `placed` (every fixed part but the
+    payload; its structure is the payload's keep-out), else the shell model. Quiet: pass 1 reports any refusal."""
+    sizing, _, _, layout = design
+    oml, airfoil, gear = shape
+    try:
+        return _kit_airframe(sizing, layout, airfoil, placed, settings, gear)
+    except Exception as exc:  # noqa: BLE001 - as `_airframe`; the pass-1 build that follows logs and warns about it
+        logger.debug("payload stations screened without a kit (%s: %s)", type(exc).__name__, exc)
+        return _shell_airframe(sizing, layout, airfoil, oml, f"{NO_KIT_PREFIX}{exc}")
+
+
+def _screened_margin(design: _Design, fixed: Sequence[PlacedComponent], airframe: _Airframe,
+                     settings: FabricationSettings, band: StaticMarginBand) -> float:
+    """Static margin with battery + bay solved against `airframe` (no wiring re-solve); raises PackingSlotError when
+    they find no slot."""
+    sizing, bom, aero, layout = design
+    groups = (placement.battery_group(sizing, bom), placement.avionics_bay(sizing, bom))
+    placed, extra = _expanded(groups, _place_sliders(sizing, bom, aero, layout, fixed, airframe, settings, band))
+    items = [*airframe.items, *(c.mass_item() for c in (*fixed, *placed)), *extra]
+    return (aero.x_np_m - mp.combine(items).cg_m[0]) / layout.wing.mac_m
+
+
+def _payload_stations(design: _Design, hybrid: Sequence[PlacedComponent], airframe: _Airframe) -> list[float]:
+    """`clear_payload_stations` (centre outwards, clear of the hybrid stack and the kit structure), or the station
+    rule's single fallback when none is clear (the collision count then reports the overlap)."""
+    sizing, bom, _, layout = design
+    stations = clear_payload_stations(bom, layout, hybrid, airframe.boxes)
+    return stations or [parts.internal_payload_x_m(bom.built_payload.length_m, layout, hybrid,
+                                                   parts.slider_run_m(sizing, bom))]
+
+
+def _solved_payload(design: _Design, shape: tuple[bd.Shape, AirfoilShape, GearGeometry], others: _Others,
+                    settings: FabricationSettings, band: StaticMarginBand) -> PlacedComponent:
+    """The payload solved jointly with the sliders (ledger ruling, Task 3): an internal one at the first candidate
+    station (`_payload_stations`) where the battery and avionics bay find slots with the static margin in band, else
+    at the one whose margin comes nearest the band's target (the balance search moves the wing from there); an
+    external one at the chin. Raises PackingSlotError when no station leaves the sliders a slot (the critic then
+    lengthens the pod)."""
+    _, bom, _, layout = design
+    if parts.internal_payload_box(bom) is None:
+        return parts.payload(bom, layout)
+    motor, hybrid, lift = others
+    screen = _screening_airframe(design, shape, [motor, *hybrid, *lift], settings)
+    best: Optional[tuple[float, PlacedComponent]] = None
+    for x in _payload_stations(design, hybrid, screen):
+        item = parts.payload(bom, layout, x_m=x)
+        try:
+            margin = _screened_margin(design, _fixed_parts(bom, layout, item, others), screen, settings, band)
+        except PackingSlotError:
+            continue
+        if band.minimum <= margin <= band.maximum:
+            return item
+        if best is None or abs(margin - band.target) < best[0]:
+            best = (abs(margin - band.target), item)
+    if best is None:
+        raise PackingSlotError("no free fuselage slots for the battery and avionics bay at any payload station")
+    return best[1]
+
+
 def _pack_parts(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutput, layout: AircraftLayout,
                 shape: tuple[bd.Shape, AirfoilShape, GearGeometry], settings: FabricationSettings,
                 band: StaticMarginBand) -> _Packed:
-    """Fixed parts (incl. the external avionics), then battery + avionics bay solved against the pass-1 airframe;
-    pass 2 rebuilds a kit around every placed part, and the sliders are re-solved if it falls back to the shell.
-    `shape` = (OML, airfoil, the residual gear at the target CG)."""
+    """Fixed parts (incl. the external avionics, the payload solved with the sliders: `_solved_payload`), then
+    battery + avionics bay solved against the pass-1 airframe; pass 2 rebuilds a kit around every placed part, and
+    the sliders are re-solved if it falls back to the shell. `shape` = (OML, airfoil, the residual gear at the target
+    CG)."""
     oml, airfoil, target_gear = shape
-    fixed = [parts.cruise_motor(bom, layout), parts.payload(bom, layout),
-             *parts.hybrid_parts(sizing, bom, layout, aero.x_np_m), *parts.vtol_motors(bom, layout),
-             *placement.external_avionics(bom, layout)]
+    others: _Others = (parts.cruise_motor(bom, layout), parts.hybrid_parts(sizing, bom, layout, aero.x_np_m),
+                       parts.vtol_motors(bom, layout))
+    item = _solved_payload((sizing, bom, aero, layout), shape, others, settings, band)
+    fixed = _fixed_parts(bom, layout, item, others)
     estimate: _Airframe = _airframe(sizing, layout, airfoil, oml, fixed, settings, target_gear)
     inputs = (sizing, bom, aero, layout, fixed)
     sliders, extra = _wired_sliders(inputs, estimate, settings, band)

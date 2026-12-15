@@ -14,6 +14,7 @@ import pytest
 
 build123d = pytest.importorskip("build123d")
 
+from src.schemas.components import SelectedBOM  # noqa: E402
 from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
 from src.schemas.state import NO_KIT_PREFIX  # noqa: E402
 from src.tools.aero_cad import build, cad_packer, components, mass_properties, stability, structure  # noqa: E402
@@ -23,7 +24,7 @@ from src.tools.electrical.avionics_set import airspeed_allowance_kg  # noqa: E40
 from src.tools.electrical import placement  # noqa: E402
 from src.tools.electrical.placement import SYSTEMS_ITEM, WIRING_ITEM  # noqa: E402
 from src.tools.electrical.wiring import WIRING_ITEM_PREFIX  # noqa: E402
-from src.tools.fabrication import kit_export  # noqa: E402
+from src.tools.fabrication import kit_export, kit_structure  # noqa: E402
 from src.tools.fabrication.kit import (BOOM_MOTOR_WIRING_NOTE, FOLDING_PROP_NOTE, TAIL_CONE_SLOT_NOTE,  # noqa: E402
                                        KitUnavailable)
 from src.tools.fabrication.kit_mass import GEAR_NAME, GLUE_NAME, kit_mass_kg, residual_gear_item  # noqa: E402
@@ -275,8 +276,9 @@ def _synthetic_analyser(tmp_path: Path, np_offset_mac: float = 0.25):
 # Kit-fix ruling K-17 (Task 4 fix round 1): g3 now places its 20 kg booked payload, not the 28 kg catalogue class, at
 # the chin; the lighter nose leaves its synthetic search at a packing jump (SM 0.030 at wing station 0.425, 0.352 at
 # 0.431; with the class payload it balanced at 0.425, SM 0.095). Recorded, not forced (ledger: G3 is experimental).
-SYNTHETIC_UNBALANCED_CASES: frozenset[str] = frozenset({"g3"})
-G3_JUMP_STATIONS: tuple[float, float] = (0.40, 0.45)  # the search ends between these evaluated stations
+# Payload placement Phase A (Task 4): its untyped Custom payload now rides inside, its station solved with the sliders,
+# and the synthetic search balances g3 again (SM 0.115): no reference case is left unbalanced.
+SYNTHETIC_UNBALANCED_CASES: frozenset[str] = frozenset()
 
 
 # Task 7 (K-40..K-42): the packer's warnings wrap the kit's own refusals (tests/test_fabrication_kit.py).
@@ -311,9 +313,16 @@ def test_balancing_hits_static_margin_without_collisions(case: str, kit_designs:
     assert ("fuel_tank" in names) == (sizing.propulsion_type == "series_hybrid")
 
 
+def _as_chin_turret(bom: SelectedBOM) -> SelectedBOM:
+    """The BOM with its payload stated external (a Custom stated eo / eo_ir keeps today's chin turret)."""
+    turret = bom.built_payload.model_copy(update={"mount": "external"})
+    return bom.model_copy(update={"payload_booked" if bom.payload_booked else "payload": turret})
+
+
 def test_wing_slides_aft_when_battery_cannot_balance(designs: dict, tmp_path: Path) -> None:
-    sizing, bom = designs["g3"]  # 28 kg catalog turret + conformal tank leave no forward battery slot at 0.30
-    design = build.balance_design(sizing, bom, _synthetic_analyser(tmp_path))
+    sizing, bom = designs["g3"]  # its 20 kg payload as a chin turret + conformal tank leave no forward battery slot
+    # at 0.30 (payload placement Phase A: an untyped Custom rides inside, where g3 balances at 0.30)
+    design = build.balance_design(sizing, _as_chin_turret(bom), _synthetic_analyser(tmp_path))
     assert design.iterations > 1
     assert design.layout.wing_station > layout_from_sizing(sizing).wing_station
 
@@ -424,10 +433,8 @@ def test_open_oml_surface_is_rejected(designs: dict, tmp_path: Path) -> None:
 def test_search_does_not_extrapolate_across_a_packing_jump(designs: dict, tmp_path: Path) -> None:
     sizing, bom = designs["g3"]  # battery flips fore/aft of the tank as the wing moves
     design = build.balance_design(sizing, bom, _synthetic_analyser(tmp_path))
-    # K-17 (see SYNTHETIC_UNBALANCED_CASES): the jump now straddles the band; the search brackets it instead of
-    # extrapolating past it, stays within its budget and reports the design unbalanced
-    assert not design.packing.is_balanced
-    assert G3_JUMP_STATIONS[0] < design.layout.wing_station < G3_JUMP_STATIONS[1]
+    # Phase A Task 4 (see SYNTHETIC_UNBALANCED_CASES): balanced again, as before K-17, within the search budget
+    assert design.packing.is_balanced
     assert design.total_iterations <= build.MAX_BALANCE_ITERATIONS
 
 def test_fuel_tank_centroid_sits_on_neutral_point(designs: dict, tmp_path: Path) -> None:
@@ -534,9 +541,11 @@ def test_as_built_mass_is_kit_plus_gear_plus_components(case: str, kit_designs: 
 
 
 @pytest.mark.parametrize("case", PACKED_KIT_CASES)
-def test_kit_designs_pack_with_the_kit_and_a_positive_margin(case: str, packed) -> None:
-    """R23 acceptance: widened pod, sliders seated low, kit rebuilt around them, SM > 0."""
-    r = packed(case)
+def test_kit_designs_pack_with_the_kit_and_a_positive_margin(case: str, kit_designs: dict, tmp_path: Path) -> None:
+    """R23 acceptance: widened pod, sliders seated low, kit rebuilt around them, SM > 0. Payload placement Phase A:
+    the LiDAR now rides inside the pod, so these designs balance aft of the test station 0.30 (where the payload must
+    sit aft of the wing box): the balance search's station is packed."""
+    r = build.balance_design(*kit_designs[case], _synthetic_analyser(tmp_path)).packing
     assert r.kit is not None, r.kit_warning
     assert r.static_margin > 0.0 and r.interference_count == 0
     battery = next(c for c in r.components if c.name == "battery")
@@ -561,7 +570,7 @@ def test_battery_never_overlaps_the_socket(case: str, packed) -> None:
         c = next(p for p in r.components if p.name == name)
         lo, hi = _box(c)
         for tube in sockets:
-            t_lo, t_hi = (np.asarray(corner) for corner in cad_packer._tube_box(tube))
+            t_lo, t_hi = (np.asarray(corner) for corner in kit_structure.tube_box(tube))
             gap = np.maximum(t_lo - hi, lo - t_hi)  # per-axis separation (negative = overlap)
             assert gap.max() >= STRUCTURE_CLEARANCE_M - 1e-9, f"{name} box is within 5 mm of the {tube.label} box"
             assert cad_packer.overlap_volume_m3(c.solid(), tube_solid(tube)) < SOLID_TOL_M3
@@ -588,10 +597,10 @@ def test_structure_boxes_block_in_3d_not_by_x_alone() -> None:
     beneath = components.PlacedComponent("b", "box", 1.0, (0.10, 0.05, 0.04), (0.42, 0.0, -0.01))
     through = components.PlacedComponent("t", "box", 1.0, (0.10, 0.05, 0.08), (0.42, 0.0, 0.0))
     too_close = components.PlacedComponent("c", "box", 1.0, (0.10, 0.05, 0.04), (0.42, 0.0, 0.007))  # top 3 mm under
-    assert cad_packer._clear_of_structure(beneath, (socket,))
-    assert not cad_packer._clear_of_structure(through, (socket,))
-    assert not cad_packer._clear_of_structure(too_close, (socket,))
-    assert cad_packer._clear_of_structure(through, ())
+    assert kit_structure.clear_of_structure(beneath, (socket,))
+    assert not kit_structure.clear_of_structure(through, (socket,))
+    assert not kit_structure.clear_of_structure(too_close, (socket,))
+    assert kit_structure.clear_of_structure(through, ())
 
 
 def test_kit_rebuild_failure_falls_back_to_the_shell(kit_designs: dict, tmp_path: Path,

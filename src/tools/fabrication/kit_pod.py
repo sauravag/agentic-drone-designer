@@ -37,11 +37,11 @@ from src.tools.fabrication.build_kit import kit_eligible
 from src.tools.fabrication.spar_choice import kit_spar_plan, wing_spar_choice
 from src.tools.fabrication.fuselage_parts import wing_box_floor_m
 from src.tools.fabrication.kit_gate import kit_refusal
+from src.tools.fabrication.kit_structure import STRUCTURE_CLEARANCE_M
 from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, KitUnavailable, SparPlan, plate_loads
 
 logger = logging.getLogger(__name__)
 
-STRUCTURE_CLEARANCE_M: Final[float] = COMPONENT_GAP_M / 2.0  # = the kit's opening allowance round a component
 POD_GROWTH_STEP: Final[float] = 0.02  # fractional diameter step while looking for a pod the battery fits under
 MAX_POD_GROWTH: Final[float] = 1.5  # never widen a pod by more than half for the kit
 # A standalone signed value in a kit refusal ("-0.012", "48", "1.5e-3", "47mm"), not part of an identifier: no

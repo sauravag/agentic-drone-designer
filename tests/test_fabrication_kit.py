@@ -37,7 +37,7 @@ from src.tools.fabrication.wing_stiffness import dbox_material_m2, dbox_web_x_m
 from src.tools.gear import GEAR_FRACTION, GearGeometry
 from tests.sizing_helpers import sizing_output_gear
 from tests.cad_helpers import _fitted_layout, hole_diameters, part_solid, tube_solid
-from tests.cad_helpers import _test_battery, real_components
+from tests.cad_helpers import _placed_with_battery, _test_battery, real_components
 from tests.test_fabrication_fuselage import _assert_no_intersections
 
 SETTINGS = DEFAULT_FABRICATION
@@ -157,9 +157,9 @@ def test_every_part_fits_the_bed(g1_kit, g1_hand_kit):
 
 def test_joins_describe_every_split(g1_kit, g1_hand_kit):
     # Task 7: saved g2's kit refuses at WR-01 (`test_saved_g2_kit_refuses_at_its_root_doubler`).
-    # Task 8: K-51 -- g1's crutch fits the bed whole now (its nose rail slivers are trimmed: 601.0 -> 586.8 mm), so
-    # g1 has no joins; g1_hand's crutch still splits and keeps this covered
-    assert g1_kit.joins == () and "C-1" in {p.label for p in g1_kit.parts}
+    # Task 8: K-51 -- g1's crutch fit the bed whole (its nose rail slivers trimmed: 601.0 -> 586.8 mm). Payload
+    # placement Phase A: the pod now also houses g1's LiDAR end to end with the sliders, so its crutch splits again
+    assert g1_kit.joins
     for kit in (g1_kit, g1_hand_kit):
         assert kit.joins == join_notes(kit.parts) and len({p.label for p in kit.parts}) == len(kit.parts)
     assert g1_hand_kit.joins
@@ -496,10 +496,8 @@ class VTailCase:
     kit: Kit
 
 
-def _vtail_placed(bom, layout) -> tuple:
-    battery = _test_battery(layout).at_x(socket_axis_m(layout, 0.0)[0])
-    return (components.payload(bom, layout), components.cruise_motor(bom, layout), battery,
-            *components.vtol_motors(bom, layout))
+def _vtail_placed(sizing, bom, layout, settings) -> tuple:
+    return (*_placed_with_battery(sizing, bom, layout, settings), *components.vtol_motors(bom, layout))
 
 
 # Before Task 6 (kit-fix) the heavier G2 V-tail (21.5 kg) failed two wing rules (the R31 pin on a 5 mm rod; reversal
@@ -515,7 +513,7 @@ def _vtail_layout(design, case: str):
 def _vtail_case(design, case: str) -> VTailCase:
     sizing, bom = design
     layout = _vtail_layout(design, case)
-    placed = _vtail_placed(bom, layout)
+    placed = _vtail_placed(sizing, bom, layout, VTAIL_SETTINGS[case])
     kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, VTAIL_SETTINGS[case])
     return VTailCase(sizing, bom, layout, placed, kit)
 
@@ -536,7 +534,8 @@ def test_g2_vtail_kit_refuses_at_its_root_doubler(vtail_g2):
     kit refuses naming the root doubler."""
     layout = _vtail_layout(vtail_g2, "g2")
     with pytest.raises(KitUnavailable) as err:
-        build_kit(vtail_g2[0], layout, load_airfoil(layout.airfoil), _vtail_placed(vtail_g2[1], layout), SETTINGS)
+        build_kit(vtail_g2[0], layout, load_airfoil(layout.airfoil), _vtail_placed(*vtail_g2, layout, SETTINGS),
+                  SETTINGS)
     assert str(err.value) == G2_VTAIL_PIN_REFUSAL
 
 
@@ -728,7 +727,8 @@ def test_skin_governed_vtail_root_still_meets_its_root_block(vtail_g1):
     layout = _fitted_layout(sizing, bom, 0.30, with_propeller=True)
     surface = _vtail_surface(layout)
     assert panel_start_m(layout, surface, SETTINGS) > root_block_face_m(layout, SETTINGS) + 0.01  # the skin governs
-    kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), _vtail_placed(bom, layout), SETTINGS)
+    placed = _vtail_placed(sizing, bom, layout, SETTINGS)
+    kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, SETTINGS)
     parts, tubes = {p.label: p for p in kit.parts}, {t.label: t for t in kit.tubes}
     block = part_solid(parts["VR-1"], SETTINGS)
     for rib, spar in (("VR-01", "TS-VR"), ("VL-01", "TS-VL")):
@@ -745,7 +745,7 @@ def test_vtail_root_block_in_the_tail_cone_clears_every_part(case, station, in_p
     blended root) and the build sheet says to slot the tail-cone covering; at 0.35 it is already aft of the pod."""
     sizing, bom = request.getfixturevalue(f"vtail_{case}")
     layout = _fitted_layout(sizing, bom, station, with_propeller=True)
-    placed = _vtail_placed(bom, layout)
+    placed = _vtail_placed(sizing, bom, layout, VTAIL_SETTINGS[case])
     kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, VTAIL_SETTINGS[case])
     block = next(p for p in kit.parts if p.label == "VR-1")
     assert (block.location.position.X < layout.fuselage_length_m) == in_pod

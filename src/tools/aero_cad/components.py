@@ -10,12 +10,11 @@ in the airframe shell).
 """
 
 import math
-from typing import Final, Optional, Sequence
+from typing import Final, Sequence
 
 import build123d as bd
 
 from src.schemas.components import SelectedBOM
-from src.schemas.payload_mount import is_internal_mount, mount_of
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import CONSTANT_SECTION_FRACTION, AircraftLayout, fuselage_radius_at
 from src.tools.aero_cad.placed import (  # noqa: F401  (re-exported: callers import these from here)
@@ -24,6 +23,9 @@ from src.tools.aero_cad.placed import (  # noqa: F401  (re-exported: callers imp
     Kind,
     PlacedComponent,
     chin_payload,
+    internal_payload_box,
+    internal_payload_stations,
+    internal_payload_x_m,
     overlap_volume_m3,
     payload,
 )
@@ -136,14 +138,6 @@ def slider_run_m(sizing: SizingOutput, bom: SelectedBOM) -> float:
     return battery.size_m[0] + bay.size_m[0] + 3 * COMPONENT_GAP_M
 
 
-def _internal_payload_box(bom: SelectedBOM) -> Optional[PlacedComponent]:
-    """The payload's box on the axis when it rides inside the pod, else None (an external turret sizes nothing)."""
-    p = bom.built_payload
-    if not is_internal_mount(mount_of(p)):
-        return None
-    return PlacedComponent("payload", "box", p.mass_kg, (p.length_m, p.width_m, p.height_m), (0.0, 0.0, 0.0))
-
-
 def required_fuselage_diameter_m(sizing: SizingOutput, bom: SelectedBOM, include_payload: bool = True) -> float:
     """Smallest pod diameter whose constant section houses the internal COTS parts, an internal payload included
     unless `include_payload` is False (the conformal tank scales with the pod, so it never sets the diameter)."""
@@ -152,7 +146,7 @@ def required_fuselage_diameter_m(sizing: SizingOutput, bom: SelectedBOM, include
     if gen is not None:
         internal.append(PlacedComponent("generator", "box", gen.mass_kg,
                                         (gen.length_m, gen.width_m, gen.height_m), (0.0, 0.0, 0.0)))
-    payload_box = _internal_payload_box(bom) if include_payload else None
+    payload_box = internal_payload_box(bom) if include_payload else None
     if payload_box is not None:
         internal.append(payload_box)
     return 2 * max(c.radial_extent_m for c in internal) / RADIAL_FIT_MARGIN
@@ -165,12 +159,16 @@ def _tank_length_m(sizing: SizingOutput, fuselage_diameter_m: float) -> float:
 
 def required_fuselage_length_m(sizing: SizingOutput, bom: SelectedBOM, fuselage_diameter_m: float,
                                include_payload: bool = True) -> float:
-    """Pod length whose constant section can hold the internal parts end to end, an internal payload included unless
-    `include_payload` is False."""
+    """Pod length whose constant section can hold the internal parts end to end with a gap before, between and after
+    them, an internal payload included unless `include_payload` is False. The payload counts one gap more: it stands
+    between the sliders' run (`slider_run_m`, its own end gaps) and the section end with a gap each side, as
+    `internal_payload_x_m` keeps it, so the sliders have room to slide for balance rather than one exact abutment."""
     lengths: list[float] = [c.size_m[0] for c in sliders(sizing, bom)]
     if bom.ice_generator is not None and sizing.fuel_mass_kg > 0:
         lengths += [bom.ice_generator.length_m, _tank_length_m(sizing, fuselage_diameter_m)]
-    payload_box = _internal_payload_box(bom) if include_payload else None
+    gaps: int = len(lengths) + 1
+    payload_box = internal_payload_box(bom) if include_payload else None
     if payload_box is not None:
         lengths.append(payload_box.size_m[0])
-    return (sum(lengths) + (len(lengths) + 1) * COMPONENT_GAP_M) / CONSTANT_SECTION_FRACTION
+        gaps += 2
+    return (sum(lengths) + gaps * COMPONENT_GAP_M) / CONSTANT_SECTION_FRACTION

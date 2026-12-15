@@ -10,11 +10,11 @@ import pytest
 from src.schemas.fabrication import DEFAULT_FABRICATION, TubeStock
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
-from src.tools.aero_cad.cad_packer import _structure_boxes
+from src.tools.fabrication.kit_structure import structure_boxes
 from src.tools.aero_cad.layout import fuselage_radius_at
 from src.tools.fabrication.build_kit import stiffened_spar_plan
 from src.tools.fabrication.spar_choice import kit_spar_plan, kit_spar_torsion
-from src.tools.aero_cad import cad_packer
+from src.tools.aero_cad import build, cad_packer
 from src.tools.fabrication import fuselage_parts as fuselage_parts_module
 from src.tools.fabrication.fuselage_parts import former_stations, fuselage_parts, socket_axis_m, wing_box_floor_m
 from src.tools.fabrication.wing_box_bosses import (
@@ -174,7 +174,7 @@ def test_kit_has_an_overwrap_and_its_mass_counts(g1_kit):
 def test_overwrap_is_a_packing_obstacle_at_its_wrapped_od(g1_kit, g1_kit_inputs):
     layout, wrap = g1_kit_inputs[0], g1_kit.overwrap  # Task 7: g1's kit (g2's refuses at WR-01)
     centre_z = socket_axis_m(layout, 0.0)[1]
-    lowest = min(lo[2] for lo, hi in _structure_boxes(g1_kit, SETTINGS) if lo[1] < 0.0 < hi[1])
+    lowest = min(lo[2] for lo, hi in structure_boxes(g1_kit, SETTINGS) if lo[1] < 0.0 < hi[1])
     assert lowest <= centre_z - wrap.od_m / 2 + 1e-9
 
 
@@ -314,12 +314,20 @@ def test_pod_sizing_checks_the_crutch_rails(g1_kit_inputs):
 
 
 # ------------------------------------------------------------------------------------ the kits ---
+def _synthetic_analyser(tmp_path):
+    def analyse(layout):
+        step = _synthetic_oml(layout, tmp_path / f"oml_{layout.wing_station:.4f}.step")
+        return build.OmlAnalysis(_synthetic_aero(layout), tmp_path / "oml.vsp3", step)
+    return analyse
+
+
 @pytest.mark.parametrize("case", ["g1"])  # Task 7: g2's kit refuses at WR-01 (`test_g2_packs_no_kit_and_says_why`)
 def test_g1_g2_still_build_kits_with_positive_margin(case, kit_designs, tmp_path):
     sizing, bom = kit_designs[case]
-    layout = _fitted_layout(sizing, bom)
-    result = cad_packer.pack_layout(sizing, bom, _synthetic_aero(layout), layout,
-                                    _synthetic_oml(layout, tmp_path / "oml.step"))
+    # Payload placement Phase A: g1's LiDAR now rides inside the pod, so the wing no longer balances at the test
+    # station 0.30 (the payload has to sit aft of the wing box there): the balance search's station is packed
+    design = build.balance_design(sizing, bom, _synthetic_analyser(tmp_path))
+    layout, result = design.layout, design.packing
     assert result.kit is not None, result.kit_warning
     assert result.band.minimum <= result.static_margin <= result.band.maximum and result.static_margin > 0.0
     assert result.interference_count == 0
