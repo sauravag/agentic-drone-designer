@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from src import pipeline
 from src.agent import critic, report, report_pdf
+from src.agent.drag_correction import DragCorrection, measure_drag_correction
 from src.agent.agent_schemas import CriticDecision, OptionsExplanation, ReportNarrative, RequirementsDraft
 from src.agent.llm import LLMError, StructuredLLM
 from src.agent.parsing import to_requirements
@@ -21,6 +22,7 @@ from src.agent.explorer import (AERO_CAD_STAGE, ExploreOption, explore_closure, 
 from src.agent.prompts import CRITIC_SYSTEM, OPTIONS_SYSTEM, PARSER_SYSTEM, REPORT_SYSTEM
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.schemas.knobs import CD0_CORRECTION_KEY, cd0_buildup
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import DesignState, FailureKind, StageError
 from src.tools.cost.estimate import NO_CAD_REASON
@@ -142,8 +144,18 @@ def failure_kind_of(exc: Exception) -> FailureKind:
     return "other"
 
 
+def _sizing_requirements(state: DesignState) -> OperationalRequirements:
+    """The requirements sizing runs on: the user's, with an "auto" powertrain replaced by the one pinned when the
+    measured drag correction was booked (a correction is only valid for the powertrain it was measured on).
+    `state["requirements"]` itself never changes."""
+    req: OperationalRequirements = state["requirements"]
+    pinned: Optional[str] = state.get("propulsion_pinned")
+    return req if pinned is None else req.model_copy(update={"propulsion_type": pinned})
+
+
 def run_sizing(state: DesignState, ctx: AgentContext) -> Update:
-    (req,) = _require(state, "requirements")
+    _require(state, "requirements")
+    req = _sizing_requirements(state)
     overrides: dict[str, float] = state.get("sizing_overrides") or {}
     _tool(ctx, f"run_sizing (iteration {state.get('iteration_count', 0)}, overrides {overrides or 'none'})")
     cleared: Update = {"selected_bom": None, "aero_stability": None, "cad_artifacts": None, "fcs_artifacts": None,
@@ -171,15 +183,15 @@ def match_cots(state: DesignState, ctx: AgentContext) -> Update:
 
 def _host_closed(state: DesignState, ctx: AgentContext) -> ClosedDesign:
     """The run's host closure (cached: run_sizing made it), with the BOM match_cots selected."""
-    req, bom = _require(state, "requirements", "selected_bom")
-    closed = size_as_built(req, state.get("sizing_overrides") or {}, _assumptions(state),
+    (bom,) = _require(state, "selected_bom")
+    closed = size_as_built(_sizing_requirements(state), state.get("sizing_overrides") or {}, _assumptions(state),
                            state.get("fabrication") or DEFAULT_FABRICATION, ctx.db_path)
     return replace(closed, bom=bom)
 
 
 def _cad_resize(state: DesignState, ctx: AgentContext) -> pipeline.Resize:
     """`closure.size_from_cad` bound to the run's inputs."""
-    return pipeline.cad_resize(state["requirements"], state.get("sizing_overrides") or {}, _assumptions(state),
+    return pipeline.cad_resize(_sizing_requirements(state), state.get("sizing_overrides") or {}, _assumptions(state),
                                state.get("fabrication") or DEFAULT_FABRICATION, ctx.db_path)
 
 
@@ -190,7 +202,7 @@ def build_aero_cad(state: DesignState, ctx: AgentContext) -> Update:
     req, sizing, out_dir = _require(state, "requirements", "sizing_results", "out_dir")
     try:
         closed = replace(_host_closed(state, ctx), sizing=sizing)
-        closed, aero, cad = pipeline.closed_aero_cad(req, closed, Path(out_dir), ctx.progress,
+        closed, aero, cad = pipeline.closed_aero_cad(_sizing_requirements(state), closed, Path(out_dir), ctx.progress,
                                                      state.get("fabrication") or DEFAULT_FABRICATION,
                                                      _cad_resize(state, ctx))
     except pipeline.DESIGN_ERRORS as exc:
@@ -226,7 +238,8 @@ def _gates(state: DesignState) -> list[critic.GateResult]:
     aero, cad = state.get("aero_stability"), state.get("cad_artifacts")
     if aero is None or cad is None:
         return critic.evaluate_sizing_gates(req, sizing, bom)
-    return critic.evaluate_gates(req, sizing, bom, aero, cad)
+    return critic.evaluate_gates(req, sizing, bom, aero, cad,
+                                 correction_area_m2=(state.get("sizing_overrides") or {}).get(CD0_CORRECTION_KEY, 0.0))
 
 
 def _critic_prompt(state: DesignState, failed: list[critic.GateResult]) -> str:
@@ -282,16 +295,32 @@ def _adjust(state: DesignState, gates: list[critic.GateResult], failed: list[cri
     stage = (state.get("stage_error") or {}).get("stage")
     cad, sizing = state.get("cad_artifacts"), state.get("sizing_results")
     band, knob = (None, critic.TAILED_SM_KNOB) if sizing is None else critic.static_margin_basis(sizing.airframe_layout)
-    overrides, changes = critic.apply_adjustments(state.get("sizing_overrides") or {}, _propulsion(state),
-                                                  decision.adjustments, gates, cad, stage,
-                                                  _assumptions(state), band=band, sm_knob=knob)
-    stuck: list[str] = critic.unfixable(gates, cad, stage, band=band, sm_knob=knob)
+    current: dict[str, float] = state.get("sizing_overrides") or {}
+    ld_gate = next((g for g in gates if g.name == "lift_to_drag"), None)
+    measured = (measure_drag_correction(ld_gate, sizing, state.get("aero_stability"), current)
+                if ld_gate is not None and sizing is not None else None)
+    overrides, changes = critic.apply_adjustments(current, _propulsion(state), decision.adjustments, gates, cad,
+                                                  stage, _assumptions(state), band=band, sm_knob=knob,
+                                                  measured=measured)
+    stuck: list[str] = critic.unfixable(gates, cad, stage, band=band, sm_knob=knob, measured=measured)
     entry["summary"] = decision.summary + (f" No automatic fix for: {', '.join(stuck)}." if stuck else "")
+    if measured is not None and measured.refused:
+        entry["summary"] += f" {measured.reason}."
     entry["changes"] = [f"{c.knob} {c.old:.3g} -> {c.new:.3g} ({c.source}: {c.reason})" for c in changes]
     entry["applied"] = [asdict(c) for c in changes]
     if not changes:
         return {"critic_exhausted": True}
-    return {"sizing_overrides": overrides, "iteration_count": state.get("iteration_count", 0) + 1}
+    update: Update = {"sizing_overrides": overrides, "iteration_count": state.get("iteration_count", 0) + 1}
+    if _books_correction(state, overrides, measured):
+        update |= {"propulsion_pinned": sizing.propulsion_type}
+    return update
+
+
+def _books_correction(state: DesignState, overrides: dict[str, float], measured: Optional[DragCorrection]) -> bool:
+    """Whether this pass applied a non-zero measured correction to a run whose powertrain the user left on "auto"."""
+    req, sizing = state.get("requirements"), state.get("sizing_results")
+    return (measured is not None and measured.moves and overrides.get(CD0_CORRECTION_KEY, 0.0) != 0.0
+            and req is not None and req.propulsion_type == "auto" and sizing is not None)
 
 
 # ----------------------------------------------------------------- report ---
@@ -329,6 +358,11 @@ def run_warnings(state: DesignState, include_non_convergence: bool = True) -> li
                                                          show_blocking=False)) if sizing else [])
     if req is not None:
         warnings += pipeline.payload_warnings(req, bom)
+    area: float = (state.get("sizing_overrides") or {}).get(CD0_CORRECTION_KEY, 0.0)
+    if sizing is not None and area != 0.0:
+        warnings.append(f"Re-sized on VSPAERO's parasite drag: sizing's CD0 "
+                        f"{cd0_buildup(sizing, state['sizing_overrides']):.4f} plus a measured correction of "
+                        f"{area / sizing.wing_area_m2:.4f} ({area:.3f} m\u00b2 drag area).")
     note = non_convergence_note(state)
     if note is not None and include_non_convergence:
         warnings.insert(0, note)

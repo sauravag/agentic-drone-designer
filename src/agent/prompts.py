@@ -43,6 +43,8 @@ Knobs:
 - reserve_fraction: end-of-mission energy reserve (battery state of charge or fuel fraction) the \
 energy store is sized for.
 
+cd0_correction_area_m2 in the current overrides is measured from VSPAERO by the tools; never propose it.
+
 Address every failed gate, prefer the smallest set of moves, and do not move knobs that a passing \
 gate depends on unless needed. If no knob can help (for example the design is fundamentally over \
 its weight-group limit), return no adjustments and say why."""

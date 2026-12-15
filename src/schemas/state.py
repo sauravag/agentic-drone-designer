@@ -336,6 +336,7 @@ class DesignState(TypedDict):
     clarification_needed: Optional[str]
     iteration_count: int  # hard cap: 8
     sizing_overrides: dict[str, float]
+    propulsion_pinned: Optional[str]  # the powertrain an "auto" run is sized on once a drag correction is booked
     sizing_results: Optional[SizingOutput]
     selected_bom: Optional[SelectedBOM]
     aero_stability: Optional[AeroStabilityOutput]

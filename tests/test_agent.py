@@ -33,7 +33,6 @@ from tests.reference_designs import G1_ELECTRIC_FW, REQ_FAILED
 from tests.test_flight_control import load_design
 
 
-
 @pytest.fixture(scope="module")
 def db(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return seeded_catalog(tmp_path_factory.mktemp("db"))
