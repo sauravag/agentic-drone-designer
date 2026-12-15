@@ -130,7 +130,7 @@ def test_an_unknown_path_gets_the_envelope(tmp_path, catalog):
 
 def test_a_wrong_method_gets_the_envelope(tmp_path, catalog):
     with api_client(api_settings(tmp_path, catalog)) as client:
-        response = client.post("/api/meta")
+        response = client.post("/api/meta", json={})  # JSON, so the cross-site guard lets it reach routing
     assert response.status_code == 405 and response.json()["error"] == "invalid"
 
 

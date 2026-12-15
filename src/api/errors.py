@@ -20,7 +20,8 @@ from src.ui.plain_labels import FIELD_LABELS
 
 logger = logging.getLogger(__name__)
 
-ErrorCode = Literal["not_started", "busy", "invalid", "rate_limited", "llm_failed", "not_found", "internal"]
+ErrorCode = Literal["not_started", "busy", "invalid", "forbidden", "unsupported_media_type", "rate_limited",
+                    "llm_failed", "not_found", "internal"]
 INTERNAL_MESSAGE: Final[str] = "Something went wrong on the server; details are in the server log."
 HTTP_CONFLICT: Final[int] = 409
 HTTP_TOO_MANY_REQUESTS: Final[int] = 429
@@ -29,6 +30,8 @@ HTTP_BAD_GATEWAY: Final[int] = 502
 HTTP_INTERNAL: Final[int] = 500
 HTTP_NOT_FOUND: Final[int] = 404
 HTTP_BAD_REQUEST: Final[int] = 400
+HTTP_FORBIDDEN: Final[int] = 403
+HTTP_UNSUPPORTED_MEDIA_TYPE: Final[int] = 415
 
 
 class ErrorBody(BaseModel):

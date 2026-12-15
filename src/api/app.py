@@ -13,6 +13,7 @@ from src.api.errors import HTTP_BAD_REQUEST, install_handlers, respond
 from src.api.jobs import JobManager, RunHooks
 from src.api.limits import MINUTE_S, PARSE_CALLS_PER_MINUTE, RateLimiter
 from src.api.run_service import RunSpec, run_design
+from src.api.request_guard import CrossSiteGuardMiddleware, host_allowed
 from src.api.settings import ApiSettings
 from src.ui.agent_service import AgentRunView
 
@@ -27,7 +28,7 @@ class EnvelopeTrustedHostMiddleware(TrustedHostMiddleware):
             await self.app(scope, receive, send)
             return
         host: str = Headers(scope=scope).get("host", "").split(":")[0]
-        if any(host == p or (p.startswith("*.") and host.endswith(p[1:])) for p in self.allowed_hosts):
+        if host_allowed(host, self.allowed_hosts):
             await self.app(scope, receive, send)
             return
         response = respond(HTTP_BAD_REQUEST, "invalid", "Invalid host header")
@@ -50,6 +51,8 @@ def create_app(settings: Optional[ApiSettings] = None, runner: Optional[DesignRu
             jobs.shutdown()
 
     application = FastAPI(title="ISR-Forge", lifespan=lifespan)
+    # Added first, so it runs inside the host check (Starlette runs the last-added middleware outermost).
+    application.add_middleware(CrossSiteGuardMiddleware, allowed_hosts=resolved.allowed_hosts)
     application.add_middleware(EnvelopeTrustedHostMiddleware, allowed_hosts=list(resolved.allowed_hosts))
     install_handlers(application)
     application.state.parse_limiter = RateLimiter(PARSE_CALLS_PER_MINUTE, MINUTE_S)

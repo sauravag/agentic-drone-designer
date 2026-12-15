@@ -12,7 +12,7 @@ STREAMLIT_FREE: list[str] = ["src.api.app"]  # each later task appends its new m
 STREAMLIT_FREE += ["src.agent.parse_preview", "src.api.limits", "src.api.schema_payload", "src.ui.form_choices",
                    "src.ui.depth_rules", "src.ui.requirements_text", "src.ui.assumption_fields", "src.ui.plain_labels", "src.ui.run_folder"]
 STREAMLIT_FREE += ["src.api.jobs", "src.api.sse"]
-STREAMLIT_FREE += ["src.api.run_service", "src.api.routes_runs", "src.api.server"]
+STREAMLIT_FREE += ["src.api.run_service", "src.api.routes_runs", "src.api.server", "src.api.request_guard"]
 
 
 @pytest.mark.parametrize("module", STREAMLIT_FREE)
