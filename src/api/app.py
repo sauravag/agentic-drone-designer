@@ -1,4 +1,7 @@
-"""The FastAPI app: `create_app` for tests, `app` for uvicorn (settings come from the environment at start-up)."""
+"""The FastAPI app: `create_app` for tests and `src.api.server`; `app` for `uvicorn src.api.app:app`, built (with the
+settings from the environment) on first access, not at import.
+"""
+import threading
 from contextlib import asynccontextmanager
 from typing import AsyncIterator, Callable, Optional
 
@@ -21,7 +24,10 @@ DesignRunner = Callable[[RunSpec, ApiSettings, RunHooks], AgentRunView]  # tests
 
 
 class EnvelopeTrustedHostMiddleware(TrustedHostMiddleware):
-    """TrustedHostMiddleware whose rejection is the JSON error envelope instead of plain text."""
+    """TrustedHostMiddleware whose rejection is the JSON error envelope instead of plain text.
+
+    Relies on attributes Starlette's TrustedHostMiddleware.__init__ sets (not public API, hence the starlette floor in
+    pyproject's `api` extra): `self.app`, `self.allowed_hosts` and `self.allow_any`."""
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if self.allow_any or scope["type"] not in ("http", "websocket"):
@@ -63,4 +69,16 @@ def create_app(settings: Optional[ApiSettings] = None, runner: Optional[DesignRu
     return application
 
 
-app: FastAPI = create_app()
+_app: Optional[FastAPI] = None
+_app_lock = threading.Lock()
+
+
+def __getattr__(name: str) -> FastAPI:
+    """`app`, built once on first access (PEP 562), so importing this module never builds or discards an app."""
+    global _app
+    if name != "app":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    with _app_lock:
+        if _app is None:
+            _app = create_app()
+        return _app

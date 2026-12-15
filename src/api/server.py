@@ -18,15 +18,13 @@ What happens to a design that is running at that moment (OpenVSP and SITL cannot
 import argparse
 import importlib
 from types import FrameType
-from typing import TYPE_CHECKING, Final, Optional, Sequence
+from typing import Final, Optional, Sequence
 
 import uvicorn
 from fastapi import FastAPI
 
+from src.api.app import DesignRunner, create_app  # importing builds no app (`app.app` is built on first access)
 from src.api.jobs import JobManager
-
-if TYPE_CHECKING:
-    from src.api.app import DesignRunner
 
 DEFAULT_HOST: Final[str] = "127.0.0.1"
 DEFAULT_PORT: Final[int] = 8090
@@ -49,7 +47,7 @@ class StreamClosingServer(uvicorn.Server):
         super().handle_exit(sig, frame)
 
 
-def load_runner(target: str) -> "DesignRunner":
+def load_runner(target: str) -> DesignRunner:
     """`package.module:function` → the function (a design runner that stands in for the engine, e.g. in tests)."""
     module_name, _, attribute = target.partition(":")
     if not module_name or not attribute:
@@ -67,12 +65,12 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser.add_argument("--design-runner", default=None,
                         help=argparse.SUPPRESS)  # tests only: package.module:function stands in for the engine
     args = parser.parse_args(argv)
-    from src.api.app import create_app  # here, not at import: building the app reads the settings from the environment
     try:
         runner = None if args.design_runner is None else load_runner(args.design_runner)
-    except Exception as exc:  # whatever importing the target raises: a one-line message and a non-zero exit, no traceback
-        raise SystemExit(f"--design-runner {args.design_runner!r} cannot be loaded: {type(exc).__name__}: {exc}".splitlines()[0]) from None
-    application = create_app(runner=runner)
+    except Exception as exc:  # whatever importing the target raises: one line and a non-zero exit, no traceback
+        message = f"--design-runner {args.design_runner!r} cannot be loaded: {type(exc).__name__}: {exc}"
+        raise SystemExit(message.splitlines()[0]) from None
+    application = create_app(runner=runner)  # the one app: settings from the environment, read here
     try:
         StreamClosingServer(uvicorn.Config(application, host=args.host, port=args.port), application).run()
     except KeyboardInterrupt:  # uvicorn re-raises the Ctrl-C after its graceful shutdown; that is a normal exit

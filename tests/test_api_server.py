@@ -176,3 +176,31 @@ def test_the_server_listens_on_port_8090_by_default() -> None:
     from src.api.server import DEFAULT_PORT
 
     assert DEFAULT_PORT == 8090
+
+
+# Counts ApiSettings.from_env calls (one per app built from the environment) in a fresh interpreter.
+_COUNT_APPS: Final[str] = """
+import src.api.settings as settings
+CALLS = []
+_real = settings.ApiSettings.from_env.__func__
+settings.ApiSettings.from_env = classmethod(lambda cls, *a, **k: (CALLS.append(1), _real(cls, *a, **k))[1])
+"""
+
+
+def _run_python(code: str) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, "-c", _COUNT_APPS + code], cwd=REPO_ROOT, capture_output=True, text=True,
+                          timeout=TIMEOUT_S)
+
+
+def test_importing_the_app_module_builds_no_app_until_uvicorn_reads_app():
+    done = _run_python("import src.api.app as m\nassert CALLS == [], CALLS\n"
+                       "first, second = m.app, m.app\nassert first is second and len(CALLS) == 1, CALLS\n"
+                       "from fastapi import FastAPI\nassert isinstance(first, FastAPI)\nprint('ok')")
+    assert done.returncode == 0 and done.stdout.strip() == "ok", done.stderr
+
+
+def test_the_entry_point_builds_exactly_one_app():
+    done = _run_python("import src.api.server as server\n"
+                       "server.StreamClosingServer.run = lambda self, sockets=None: None\n"
+                       "server.main([])\nassert len(CALLS) == 1, CALLS\nprint('ok')")
+    assert done.returncode == 0 and done.stdout.strip() == "ok", done.stderr
