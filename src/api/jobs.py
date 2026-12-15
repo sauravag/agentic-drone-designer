@@ -30,6 +30,8 @@ JobState = Literal["queued", "running", "done", "error"]
 TERMINAL_KINDS: Final[frozenset[str]] = frozenset({"done", "error"})
 SIDE_POOL_WORKERS: Final[int] = 2
 MAX_FINISHED_JOBS: Final[int] = 20
+MAX_QUEUED_JOBS: Final[int] = 5  # waiting, not counting the running job
+SERVER_STOPPED_MESSAGE: Final[str] = "The server stopped before this run finished."
 _STATE_OF_KIND: Final[Mapping[str, JobState]] = MappingProxyType({
     "queued": "queued", "started": "running", "step": "running", "stage": "running", "done": "done",
     "error": "error"})
@@ -52,6 +54,10 @@ class RunHooks:
 DesignWork = Callable[[RunHooks], AgentRunView]
 
 
+class JobQueueFull(Exception):
+    """MAX_QUEUED_JOBS designs already wait for the worker."""
+
+
 def _noop(_: str) -> None:
     return None
 
@@ -59,8 +65,9 @@ def _noop(_: str) -> None:
 class Job:
     """One design run's event log. Thread-safe: the worker appends while stream readers replay."""
 
-    def __init__(self, job_id: str) -> None:
+    def __init__(self, job_id: str, closed: Optional[threading.Event] = None) -> None:
         self.job_id: str = job_id
+        self._closed: threading.Event = closed if closed is not None else threading.Event()
         self._cond: threading.Condition = threading.Condition()
         self._events: list[JobEvent] = []
         self._run_id: Optional[str] = None
@@ -69,6 +76,11 @@ class Job:
     def state(self) -> JobState:
         with self._cond:
             return _STATE_OF_KIND[self._events[-1].kind]  # never empty: `queued` is appended at submit
+
+    @property
+    def server_stopped(self) -> bool:
+        """True once the manager has shut down: an open stream should end even if the job has not."""
+        return self._closed.is_set()
 
     @property
     def run_id(self) -> Optional[str]:
@@ -106,8 +118,8 @@ class JobManager:
     """The single design worker, a side pool, and the jobs they ran (all finished ones up to `max_finished`)."""
 
     def __init__(self, side_workers: int = SIDE_POOL_WORKERS, max_finished: int = MAX_FINISHED_JOBS) -> None:
-        if max_finished < 0:
-            raise ValueError(f"max_finished must be >= 0, got {max_finished}")
+        if max_finished < 1:  # 0 would evict a finishing job before its stream sees the terminal event
+            raise ValueError(f"max_finished must be >= 1, got {max_finished}")
         self._design: ThreadPoolExecutor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="design")
         self._side: ThreadPoolExecutor = ThreadPoolExecutor(max_workers=side_workers, thread_name_prefix="side")
         self._max_finished: int = max_finished
@@ -117,16 +129,23 @@ class JobManager:
         self._finished: deque[str] = deque()
         self._pending: int = 0  # queued plus running
         self._running: Optional[Job] = None
+        self._closed: threading.Event = threading.Event()
 
     def submit(self, work: DesignWork, steps: tuple[StepId, ...],
                on_run_folder: Callable[[str], None] = _noop) -> str:
-        job = Job(uuid.uuid4().hex)
+        """Queue a design; JobQueueFull when MAX_QUEUED_JOBS already wait (RuntimeError once shut down)."""
+        job = Job(uuid.uuid4().hex, self._closed)
         with self._lock:
+            waiting = self._pending - (0 if self._running is None else 1)
+            if waiting >= MAX_QUEUED_JOBS:
+                raise JobQueueFull(f"{waiting} designs are already waiting for the current run.")
             # `queued` goes in before the worker can see the job, so it is always seq 0
             job._append("queued", {"position": self._pending})
-            self._design.submit(self._run, job, work, steps, on_run_folder)  # raises once shut down
+            future = self._design.submit(self._run, job, work, steps, on_run_folder)  # raises once shut down
             self._pending += 1
             self._jobs[job.job_id] = job
+        # Outside the lock: a future already cancelled runs the callback here, and the callback takes the lock.
+        future.add_done_callback(partial(self._on_cancelled, job))
         return job.job_id
 
     def get(self, job_id: str) -> Optional[Job]:
@@ -140,10 +159,23 @@ class JobManager:
     def run_side(self, fn: Callable[[], T]) -> "Future[T]":
         return self._side.submit(fn)
 
+    @property
+    def closed(self) -> threading.Event:
+        """Set by `shutdown`; open job streams end at their next poll."""
+        return self._closed
+
     def shutdown(self, wait: bool = False) -> None:
-        """Stop taking work and drop queued jobs. A running design is not interrupted (OpenVSP cannot be)."""
-        self._design.shutdown(wait=wait, cancel_futures=True)
-        self._side.shutdown(wait=wait, cancel_futures=True)
+        """Stop taking work, end queued jobs with an error, and signal open streams to close.
+
+        A running design is not interrupted (OpenVSP cannot be); with `wait` this blocks until it finishes.
+        """
+        # Cancelling first gives queued jobs their real terminal event before the streams are told to stop.
+        self._design.shutdown(wait=False, cancel_futures=True)
+        self._side.shutdown(wait=False, cancel_futures=True)
+        self._closed.set()
+        if wait:
+            self._design.shutdown(wait=True)
+            self._side.shutdown(wait=True)
 
     def _run(self, job: Job, work: DesignWork, steps: tuple[StepId, ...],
              on_run_folder: Callable[[str], None]) -> None:
@@ -160,20 +192,26 @@ class JobManager:
             kind, data = "done", _done_data(work(hooks))
         except (pipeline.PipelineError, providers.LLMConfigError) as exc:
             kind, data = "error", {"error": "not_started", "message": defang(str(exc))}
-        except Exception:
-            logger.exception("Design job %s failed", job.job_id)
+        except BaseException as exc:  # SystemExit / KeyboardInterrupt too: logged, and the job still ends
+            logger.exception("Design job %s failed (%s)", job.job_id, type(exc).__name__)
         finally:
             self._finish(job, kind, data)
 
     def _finish(self, job: Job, kind: EventKind, data: Mapping[str, Any]) -> None:
         with self._lock:
-            self._running = None
+            if self._running is job:
+                self._running = None
             self._pending -= 1
             self._finished.append(job.job_id)
             while len(self._finished) > self._max_finished:
                 self._jobs.pop(self._finished.popleft(), None)
         # Last, so a reader that sees the terminal event also sees the bookkeeping above.
         job._append(kind, data)
+
+    def _on_cancelled(self, job: Job, future: "Future[None]") -> None:
+        """A queued job dropped by `shutdown` never ran: give it its terminal event."""
+        if future.cancelled():
+            self._finish(job, "error", {"error": "internal", "message": SERVER_STOPPED_MESSAGE})
 
     @staticmethod
     def _on_progress(job: Job, tracker: StepTracker, message: str) -> None:

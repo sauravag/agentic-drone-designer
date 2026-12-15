@@ -3,13 +3,16 @@
 Deterministic by construction: every wait is an Event / join / `wait_finished` with a timeout, never a sleep.
 """
 import asyncio
+import logging
 import threading
 from typing import Final
+
+import pytest
 
 from src import pipeline
 from src.agent import providers
 from src.api.errors import INTERNAL_MESSAGE
-from src.api.jobs import Job, JobEvent, JobManager, RunHooks
+from src.api.jobs import MAX_QUEUED_JOBS, SERVER_STOPPED_MESSAGE, Job, JobEvent, JobManager, JobQueueFull, RunHooks
 from src.api.sse import HEARTBEAT, format_sse, job_stream
 from src.ui.agent_service import AgentRunView
 from src.ui.progress import StepTracker, plan_steps
@@ -257,3 +260,80 @@ def test_stream_sends_live_events_and_heartbeats_and_stops_on_disconnect():
     gate.set()
     _wait(job)
     jobs.shutdown(wait=True)
+
+
+# --- fix round 1: shutdown, bounds, logging -------------------------------------------------------------------
+
+def _blocked_manager() -> tuple[JobManager, Job, threading.Event]:
+    """A manager whose design worker is busy on a job that runs until `gate` is set."""
+    gate, entered = threading.Event(), threading.Event()
+    def blocking(h: RunHooks) -> AgentRunView:
+        entered.set()
+        gate.wait(TIMEOUT_S)
+        return VIEW
+    jobs = JobManager()
+    running = jobs.get(jobs.submit(blocking, QUICK))
+    assert entered.wait(TIMEOUT_S)
+    return jobs, running, gate
+
+
+def test_an_open_stream_ends_when_the_manager_shuts_down():  # M1
+    jobs, running, gate = _blocked_manager()
+    async def shut_down_on_first_poll() -> bool:
+        jobs.shutdown(wait=False)
+        return False  # the client never disconnects; only the shutdown can end the stream
+    async def collect() -> list[str]:
+        return [c async for c in job_stream(running, shut_down_on_first_poll, poll_s=0.0)]
+    try:
+        chunks = asyncio.run(asyncio.wait_for(collect(), TIMEOUT_S))
+    finally:
+        gate.set()
+    last = chunks[-1]
+    assert last.startswith("id: 2\nevent: error\n") and SERVER_STOPPED_MESSAGE in last and '"internal"' in last
+    jobs.shutdown(wait=True)
+    assert running.state == "done"  # the running design is not interrupted (no-cancel non-goal)
+
+
+def test_queued_jobs_cancelled_at_shutdown_end_with_an_error():  # M2
+    jobs, running, gate = _blocked_manager()
+    queued = jobs.get(jobs.submit(lambda h: VIEW, QUICK))
+    jobs.shutdown(wait=False)
+    try:
+        assert queued.wait_finished(TIMEOUT_S) and queued.state == "error"
+        assert [e.kind for e in queued.events_after(-1)] == ["queued", "error"]
+        assert dict(queued.events_after(-1)[-1].data) == {"error": "internal", "message": SERVER_STOPPED_MESSAGE}
+    finally:
+        gate.set()
+    jobs.shutdown(wait=True)
+    assert _wait(running)[-1].kind == "done" and jobs.active_run_id() is None
+
+
+def test_max_finished_must_keep_at_least_one_job():  # M3
+    with pytest.raises(ValueError):
+        JobManager(max_finished=0)
+
+
+def test_the_design_queue_is_capped():  # M4
+    jobs, running, gate = _blocked_manager()
+    try:
+        waiting = [jobs.submit(lambda h: VIEW, QUICK) for _ in range(MAX_QUEUED_JOBS)]
+        with pytest.raises(JobQueueFull):
+            jobs.submit(lambda h: VIEW, QUICK)
+    finally:
+        gate.set()
+    assert all(_wait(jobs.get(job_id))[-1].kind == "done" for job_id in waiting)
+    jobs.submit(lambda h: VIEW, QUICK)  # room again once the queue drains
+    jobs.shutdown(wait=True)
+
+
+@pytest.mark.parametrize("exc_type", [SystemExit, KeyboardInterrupt])
+def test_a_base_exception_in_a_job_is_logged_and_ends_the_job(exc_type, caplog):  # M6
+    def work(h: RunHooks) -> AgentRunView:
+        raise exc_type()
+    jobs = JobManager()
+    with caplog.at_level(logging.ERROR, logger="src.api.jobs"):
+        job = jobs.get(jobs.submit(work, QUICK))
+        last = _wait(job)[-1]
+        jobs.shutdown(wait=True)
+    assert dict(last.data) == {"error": "internal", "message": INTERNAL_MESSAGE}
+    assert exc_type.__name__ in caplog.text
