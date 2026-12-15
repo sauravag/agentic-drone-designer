@@ -17,7 +17,6 @@ from typing import Any, Callable, Final, Literal, Mapping, Optional, TypeVar
 from src import pipeline
 from src.agent import providers
 from src.agent.nodes import ArtifactCallback
-from src.agent.report import defang, inline
 from src.api.errors import INTERNAL_MESSAGE
 from src.ui.agent_service import AgentRunView
 from src.ui.progress import StepId, StepTracker
@@ -191,7 +190,7 @@ class JobManager:
                              on_artifact=partial(self._on_artifact, job, on_run_folder))
             kind, data = "done", _done_data(work(hooks))
         except (pipeline.PipelineError, providers.LLMConfigError) as exc:
-            kind, data = "error", {"error": "not_started", "message": defang(str(exc))}
+            kind, data = "error", {"error": "not_started", "message": str(exc)}
         except BaseException as exc:  # SystemExit / KeyboardInterrupt too: logged, and the job still ends
             logger.exception("Design job %s failed (%s)", job.job_id, type(exc).__name__)
         finally:
@@ -220,7 +219,7 @@ class JobManager:
             return
         job._append("step", {"step_id": update.step_id, "index": update.index, "total": update.total,
                              "label": update.label, "text": update.text, "elapsed_s": update.elapsed_s,
-                             "raw": inline(message)})
+                             "raw": message})
 
     @staticmethod
     def _on_artifact(job: Job, on_run_folder: Callable[[str], None], run_id: str, name: str) -> None:
@@ -233,5 +232,5 @@ class JobManager:
 
 
 def _done_data(view: AgentRunView) -> dict[str, Any]:
-    message: Optional[str] = None if view.message is None else (inline(view.message) or None)
+    message: Optional[str] = view.message or None
     return {"run_id": view.run_id, "status": view.status, "message": message}

@@ -7,7 +7,6 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.agent.parse_preview import ParsePreview, preview
-from src.agent.report import inline
 from src.api.errors import HTTP_CONFLICT, HTTP_TOO_MANY_REQUESTS, ApiError
 from src.api.jobs import JobManager
 from src.api.limits import RateLimiter
@@ -34,19 +33,13 @@ class ParseRequest(BaseModel):
         return text.strip()
 
 
-def _safe_fields(fields: dict[str, Any]) -> dict[str, Any]:
-    """The only free text among the fields is the mission name (the rest are numbers, flags and fixed words)."""
-    return {name: inline(value) if name == "mission_name" else value for name, value in fields.items()}
-
-
 def _response(result: ParsePreview) -> dict[str, Any]:
-    fields: dict[str, Any] = _safe_fields(dict(result.fields))
+    fields: dict[str, Any] = dict(result.fields)  # text verbatim: clients render it as text
     ordered: list[str] = [name for name in FIELD_LABELS if name in fields]
     return {"status": result.status, "fields": fields, "origins": {name: ORIGIN_CHAT for name in ordered},
             "chips": [{"field": name, "label": FIELD_LABELS[name], "text": value_text(name, fields[name])}
                       for name in ordered],
-            "notes": [inline(note) for note in result.notes],
-            "clarification": None if result.clarification is None else inline(result.clarification)}
+            "notes": list(result.notes), "clarification": result.clarification}
 
 
 @router.post("/api/parse")

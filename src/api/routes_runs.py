@@ -13,7 +13,6 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
 from src import pipeline
-from src.agent.report import inline
 from src.api.errors import HTTP_CONFLICT, HTTP_INTERNAL, HTTP_NOT_FOUND, INTERNAL_MESSAGE, ApiError
 from src.api.jobs import JobManager, JobQueueFull
 from src.api.run_detail import running_placeholder, run_detail
@@ -62,7 +61,7 @@ def post_run(body: RunRequest, request: Request) -> JSONResponse:
     try:
         spec = build_spec(body, pipeline.aero_cad_available(), pipeline.sitl_available())
     except ClarificationNeeded as question:
-        return JSONResponse({"job_id": None, "clarification": inline(question.message)})
+        return JSONResponse({"job_id": None, "clarification": question.message})
     settings: ApiSettings = request.app.state.settings
     jobs: JobManager = request.app.state.jobs
     try:

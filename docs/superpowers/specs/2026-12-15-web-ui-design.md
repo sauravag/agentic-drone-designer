@@ -86,7 +86,8 @@ through setup → designing → results by itself.
   suffixes are skipped; old runs missing newer files still load (fields absent).
 - **Errors:** `PipelineError` / `LLMConfigError` → 409 "not started"; `NoChangeError`, `ValueError`,
   `ValidationError` → 422 with field errors; anything else → 500 with a generic message, details in the log. User
-  and LLM text pass through `report.defang` / `report.inline` before they reach the browser.
+  and LLM text: the API returns text verbatim; every client renders strings as text nodes; only report_markdown is
+  rendered as markdown with raw HTML disabled (see decision 12).
 
 ### Front end: `web/` (React)
 
@@ -186,8 +187,9 @@ through setup → designing → results by itself.
     image; the `web` service runs uvicorn on 0.0.0.0:8090 inside the container, published on 127.0.0.1:8090.
     End-to-end browser tests (Playwright) run on the host against the compose service.
 12. **Smaller points:** the catalog is seeded once at API start-up, before any worker; an FPV request comes back as
-    a clarification, not an error; the Report tab renders markdown with raw HTML disabled; `/parse` and `/chat` cap
-    input at 2,000 characters and limit calls per minute.
+    a clarification, not an error; the API returns text verbatim; every client renders strings as text nodes; only
+    report_markdown is rendered as markdown with raw HTML disabled (user and LLM text is never escaped for markdown
+    in the API); `/parse` and `/chat` cap input at 2,000 characters and limit calls per minute.
 
 ## Left to the builder
 

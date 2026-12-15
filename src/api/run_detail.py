@@ -2,7 +2,8 @@
 and raw arrays for the charts (decision 9).
 
 Every figure shown as text comes from an existing presenter; chart values are copied from the run's records, never
-summed or derived. User and LLM text passes through `report.inline` / `report.defang`. Kept free of Streamlit.
+summed or derived. User and LLM text is returned verbatim (every client renders strings as text nodes; only
+`report_markdown` goes through a markdown renderer, with raw HTML disabled). Kept free of Streamlit.
 """
 import logging
 from dataclasses import replace
@@ -10,14 +11,13 @@ from pathlib import Path
 from typing import Any, Final, Optional
 from urllib.parse import quote
 
-from src.agent.report import defang, inline
 from src.api.tables import pairs, table
 from src.ui import presenters
 from src.ui.agent_service import AgentRunView
 from src.ui.cost_presenters import GROUP_LABELS, cost_detail_rows, cost_footnote, cost_summary_rows
 from src.ui.depth_rules import run_depth_of
 from src.ui.design_archive import OutsideRunFolderError, design_record
-from src.ui.results_summary import (VERDICT_LABELS, asked_got_rows, checks_line, parts_cost_text,
+from src.ui.results_summary import (VERDICT_LABELS, asked_got_rows, checks_line, closing_fix_texts, parts_cost_text,
                                     time_on_station_text, verdict, weight_text)
 from src.ui.run_files import downloadable_files, read_report
 from src.ui.run_folder import STATUS_RUNNING, OriginRecord, UnsupportedRunError, is_regular_file, read_json
@@ -55,7 +55,8 @@ def _summary(view: AgentRunView) -> Optional[dict[str, Any]]:
         return None
     result = verdict(view)
     return {"verdict": {"kind": result.kind, "label": VERDICT_LABELS[result.kind], "sentence": result.sentence,
-                        "bullets": [inline(bullet) for bullet in result.bullets], "fixes": list(result.fixes)},
+                        "bullets": list(result.bullets),
+                        "fixes": list(closing_fix_texts(view)) if result.fixes else []},
             "weight": weight_text(view), "time_on_station": time_on_station_text(view),
             "parts_cost": parts_cost_text(view), "checks": checks_line(view),
             "asked_got": table(asked_got_rows(view))}
@@ -83,12 +84,12 @@ def _texts(view: AgentRunView) -> dict[str, Any]:
     return {
         "experimental_banner": presenters.experimental_banner(view.sizing) if view.sizing else None,
         "kit_summary": presenters.kit_summary(view.cad, view.fabrication) if view.cad else None,
-        "cost_footnote": defang(cost_footnote(view.cost)) if view.cost else None,
+        "cost_footnote": cost_footnote(view.cost) if view.cost else None,
         "payload_summary": presenters.payload_summary(req) if req else None,
         "avionics_summary": presenters.avionics_summary(req, view.design_assumptions) if req else None,
-        "non_convergence": inline(view.non_convergence) if view.non_convergence else None,
-        "warnings": [inline(text) for text in view.warnings],
-        "assumptions": [inline(text) for text in view.assumptions],
+        "non_convergence": view.non_convergence or None,
+        "warnings": list(view.warnings),
+        "assumptions": list(view.assumptions),
     }
 
 
@@ -144,8 +145,8 @@ def _charts(view: AgentRunView, out_dir: Path) -> dict[str, Any]:
 
 
 def _chat(chat: tuple[dict[str, Any], ...]) -> list[dict[str, str]]:
-    """Role and defanged text of each saved message (the full records stay on disk for Phase 5)."""
-    return [{"role": inline(message["role"]), "text": defang(message["text"])} for message in chat
+    """Role and text of each saved message (the full records stay on disk for Phase 5)."""
+    return [{"role": message["role"], "text": message["text"]} for message in chat
             if isinstance(message.get("role"), str) and isinstance(message.get("text"), str)]
 
 
@@ -158,7 +159,7 @@ def run_detail(view: AgentRunView, origin: Optional[OriginRecord],
     view = _without_stray_report(view)
     out_dir, run_id = Path(view.out_dir), view.run_id
     return {
-        "run_id": run_id, "status": view.status, "message": inline(view.message) if view.message else None,
+        "run_id": run_id, "status": view.status, "message": view.message or None,
         "depth": run_depth_of(view), "origin": origin.model_dump(mode="json") if origin else None,
         "chat": _chat(chat), "record": _record(view), "summary": _summary(view),
         "tables": _tables(view), "texts": _texts(view),

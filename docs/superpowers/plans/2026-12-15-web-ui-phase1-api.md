@@ -26,7 +26,7 @@
   Claude-Session: https://claude.ai/code/session_01RJfaxdHYf7KowUaPPCoa8G
   ```
 - Modules under `src/api/` and every new `src/ui/*.py` / `src/agent/*.py` module never import `streamlit` (pinned by a subprocess test in Task 1, extended in each task).
-- User and LLM text reaching the browser passes through `src.agent.report.inline` (single line) or `src.agent.report.defang` (multi-line) first.
+- User and LLM text (length-capped where the API caps it): the API returns text verbatim; every client renders strings as text nodes; only report_markdown is rendered as markdown with raw HTML disabled. `report.inline` / `report.defang` stay in the Streamlit app and the markdown report only; no API output passes through them. (Final-review ruling, 2026-12-15: this supersedes every "through `report.inline`" / "defanged" mention in the tasks below.)
 - Out of scope here: chat / explore / rerun endpoints (Phase 5), Docker/compose changes (Phase 6), the viewer postMessage add-on (Phase 4), any front-end code.
 
 ## Review Focus
@@ -34,7 +34,7 @@
 1. **Hostile file paths** (`..`, `%2e%2e`, absolute paths, a symlink planted in a run folder, a run id that is a sibling folder like `x.first-cad`): every one is a 404, never a file outside the run folder. Test: Task 10 `test_file_paths_outside_the_whitelist_are_404`.
 2. **Old run folders** (no `cost.json`, a `run_summary.json` without the new keys, Docker-absolute artifact paths `/app/outputs/<id>/...`, corrupt JSON in one stage file): open with those fields absent, paths rebased into the folder, never a 500. Tests: Task 5 `test_an_old_folder_without_new_files_still_loads`, `test_docker_absolute_paths_are_rebased`; Task 9 `test_a_corrupt_folder_is_skipped_not_fatal`.
 3. **A run that raises a non-design exception mid-way**: the job ends with a generic `error` event (no traceback text), and the worker runs the next queued job. Test: Task 7 `test_unexpected_exception_is_generic_and_the_worker_survives`.
-4. **LLM or user text with markdown links / HTML** (mission name `"[x](http://evil)"`, a change label with `<b>`): defanged in parse responses, the runs list and the run JSON. Tests: Task 6 `test_parse_text_is_defanged`, Task 9 `test_lineage_and_mission_names_are_inlined`.
+4. **LLM or user text with markdown links / HTML** (mission name `"[x](http://evil)"`, `Recon [north] <A> \\ *x*`, a change label with `<b>`): the API returns text verbatim; every client renders strings as text nodes; only report_markdown is rendered as markdown with raw HTML disabled. The exact text comes back from parse, the runs list and the run JSON. Tests: Task 6 `test_parse_text_comes_back_verbatim`, Task 9 `test_lineage_and_mission_names_come_back_verbatim`, `test_api_runs.py::test_hostile_text_round_trips_verbatim_through_parse_run_list_and_detail`.
 5. **A page refreshed mid-run / a second run started while one is running**: the stream replays every event from seq 0, and the second job shows `queued` (position 1) until the first finishes. Tests: Task 7 `test_second_job_waits_in_queue`, Task 8 `test_reconnect_replays_from_the_start`.
 
 
@@ -109,7 +109,7 @@ Tests (flat, like the repo): `tests/api_helpers.py`, `tests/test_api_app.py`, `t
   - `errors.INTERNAL_MESSAGE: Final[str] = "Something went wrong on the server; details are in the server log."`
   - `errors.install_handlers(app: FastAPI) -> None`: `ApiError` → its status; `pipeline.PipelineError`, `providers.LLMConfigError` → 409 `not_started`; `agent_service.NoChangeError`, `ValueError`, `pydantic.ValidationError` → 422 `invalid`; `RequestValidationError` → 422 `invalid` with `field_errors` as `"<FIELD_LABELS label or field name>: <msg>"` from each error's last string `loc` element; `llm.LLMError` → 502 `llm_failed`; any other `Exception` → 500 `internal` with `INTERNAL_MESSAGE` and `logger.exception`. Every message passes through `report.defang`. (Starlette picks the handler by the exception's MRO, so `LLMConfigError`, a `ValueError`, still gets 409.)
   - `app.create_app(settings: Optional[ApiSettings] = None, runner: Optional[DesignRunner] = None) -> FastAPI` (`runner` is wired in Task 8; until then it is accepted and unused). Lifespan: `pipeline.ensure_catalog(settings.db_path)` first, then stores `app.state.settings` (Task 7 adds `app.state.jobs`). Adds `TrustedHostMiddleware(allowed_hosts=list(settings.allowed_hosts))`; no CORS (same origin; Vite proxies `/api` in development).
-  - `app.app: FastAPI = create_app()` (settings from the environment, resolved in the lifespan, not at import). Run command in the `src/api/__init__.py` docstring: `python -m uvicorn src.api.app:app --host 127.0.0.1 --port 8000 --workers 1` (superseded in Task 8 by `python -m src.api.server`, which ends open job streams on Ctrl-C).
+  - `app.app: FastAPI = create_app()` (settings from the environment, resolved in the lifespan, not at import). Run command in the `src/api/__init__.py` docstring: `python -m uvicorn src.api.app:app --host 127.0.0.1 --port 8090 --workers 1` (superseded in Task 8 by `python -m src.api.server --port 8090`, which ends open job streams on Ctrl-C; `app` is built on first access, not at import).
   - `GET /api/meta` →
     ```
     {"llm": {"available": bool, "label": str | None, "problem": str | None},

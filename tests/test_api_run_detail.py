@@ -260,15 +260,29 @@ def test_a_report_path_outside_the_folder_opens_without_a_report(quick_run):
     assert response.status_code == 200 and response.json()["report_markdown"] is None
 
 
-def test_user_text_in_the_run_json_is_defanged(quick_run):
+def test_user_text_in_the_run_json_comes_back_verbatim(quick_run):
     client, _run_id, run_dir = quick_run
     copy = _copy_run(run_dir, "20261214T000002Z-hostile")
-    _edit_summary(copy, warnings=["[x](http://evil)\nnext"], assumption_notes=["<b>bold</b>"])
+    _edit_summary(copy, warnings=["[x](http://evil)\nnext"], assumption_notes=["<b>bold</b>"],
+                  non_convergence="did not close \\ *x*")
     (copy / "design_chat.json").write_text(json.dumps({"messages": [{"role": "user", "text": "![](http://e)"}]}))
     body = client.get("/api/runs/20261214T000002Z-hostile").json()
-    assert body["texts"]["warnings"] == ["\\[x\\](http://evil) next"]
-    assert body["texts"]["assumptions"] == ["&lt;b>bold&lt;/b>"]
-    assert body["chat"] == [{"role": "user", "text": "!\\[\\](http://e)"}]
+    assert body["texts"]["warnings"] == ["[x](http://evil)\nnext"]
+    assert body["texts"]["assumptions"] == ["<b>bold</b>"]
+    assert body["texts"]["non_convergence"] == "did not close \\ *x*"
+    assert body["chat"] == [{"role": "user", "text": "![](http://e)"}]
+
+
+def test_verdict_fixes_and_bullets_come_back_verbatim(quick_run):
+    client, _run_id, run_dir = quick_run
+    copy = _copy_run(run_dir, "20261214T000004Z-fixes")
+    (copy / "sizing.json").unlink()  # a refusal: the verdict lists the closing options
+    _edit_summary(copy, status="not_converged")
+    label = "Try <b>[x](http://e)</b> \\ *y*"
+    (copy / "options.json").write_text(json.dumps([{"closes": True, "change": {
+        "label": label, "requirements": {}, "assumptions": {}, "knobs": {}}}]))
+    body = client.get("/api/runs/20261214T000004Z-fixes").json()
+    assert body["summary"]["verdict"]["fixes"] == [label]
 
 
 def test_an_unsupported_folder_is_404(quick_run):

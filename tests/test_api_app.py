@@ -1,4 +1,5 @@
 """API skeleton: settings from the environment, the error envelope, the host check, start-up seeding, /api/meta."""
+import logging
 from pathlib import Path
 
 import pytest
@@ -8,9 +9,10 @@ from src import pipeline
 from src.agent import providers
 from src.agent.llm import LLMError
 from src.api.app import create_app
-from src.api.errors import INTERNAL_MESSAGE
+from src.api.errors import INTERNAL_MESSAGE, INVALID_MESSAGE
 from src.api.settings import ApiSettings
 from src.ui import agent_service
+from src.ui.run_folder import OriginRecord
 from tests.api_helpers import api_client, api_settings
 
 
@@ -50,14 +52,14 @@ def test_a_foreign_host_header_is_rejected(tmp_path, catalog):
         assert client.get("/api/meta", headers={"host": "evil.example"}).status_code == 400
 
 
-@pytest.mark.parametrize("exc, status, code", [
-    (pipeline.PipelineError("no OpenVSP"), 409, "not_started"),
-    (providers.LLMConfigError("bad model"), 409, "not_started"),
-    (agent_service.NoChangeError("nothing"), 422, "invalid"),
-    (ValueError("bad <b>value</b>"), 422, "invalid"),
-    (LLMError("timeout"), 502, "llm_failed"),
-    (RuntimeError("secret /etc/path"), 500, "internal")])
-def test_errors_map_to_the_envelope(tmp_path, catalog, exc, status, code):
+@pytest.mark.parametrize("exc, status, code, message", [
+    (pipeline.PipelineError("no <OpenVSP> [x](y)"), 409, "not_started", "no <OpenVSP> [x](y)"),
+    (providers.LLMConfigError("bad model [x]"), 409, "not_started", "bad model [x]"),
+    (agent_service.NoChangeError("'<b>' changes nothing"), 422, "invalid", "'<b>' changes nothing"),
+    (ValueError("secret /etc/path <b>value</b>"), 422, "invalid", INVALID_MESSAGE),
+    (LLMError("timeout"), 502, "llm_failed", "timeout"),
+    (RuntimeError("secret /etc/path"), 500, "internal", INTERNAL_MESSAGE)])
+def test_errors_map_to_the_envelope(tmp_path, catalog, exc, status, code, message):
     app = create_app(api_settings(tmp_path, catalog))
 
     def boom() -> None:
@@ -65,10 +67,31 @@ def test_errors_map_to_the_envelope(tmp_path, catalog, exc, status, code):
     app.add_api_route("/boom", boom)
     with TestClient(app, raise_server_exceptions=False) as client:
         response = client.get("/boom")
-    assert response.status_code == status and response.json()["error"] == code
-    assert "<b>" not in response.json()["message"]
-    if code == "internal":
-        assert response.json()["message"] == INTERNAL_MESSAGE
+    assert (response.status_code, response.json()["error"]) == (status, code)
+    assert response.json()["message"] == message  # verbatim, or a fixed text for an exception of unknown origin
+
+
+def test_a_stray_value_error_is_logged_and_answered_with_a_fixed_message(tmp_path, catalog, caplog):
+    app = create_app(api_settings(tmp_path, catalog))
+
+    def boom() -> None:
+        raise ValueError("internal detail /srv/x")
+    app.add_api_route("/boom", boom)
+    with caplog.at_level(logging.ERROR, logger="src.api.errors"), TestClient(app) as client:
+        body = client.get("/boom").json()
+    assert body == {"error": "invalid", "message": INVALID_MESSAGE, "field_errors": []}
+    assert "internal detail /srv/x" in caplog.text  # the traceback goes to the log
+
+
+def test_a_pydantic_error_in_a_route_keeps_labelled_field_errors(tmp_path, catalog):
+    app = create_app(api_settings(tmp_path, catalog))
+
+    def boom() -> None:
+        OriginRecord.model_validate({"kind": "elsewhere"})
+    app.add_api_route("/boom", boom)
+    with TestClient(app) as client:
+        body = client.get("/boom").json()
+    assert body["error"] == "invalid" and body["message"] == INVALID_MESSAGE and body["field_errors"]
 
 
 def test_settings_read_the_streamlit_environment_names():
@@ -91,19 +114,19 @@ def test_a_bad_query_parameter_gets_a_labelled_field_error(tmp_path, catalog):
     assert body["field_errors"] and body["field_errors"][0].startswith("wing_span_m: ")
 
 
-def test_meta_text_is_defanged(tmp_path, catalog, monkeypatch):
+def test_meta_text_comes_back_verbatim(tmp_path, catalog, monkeypatch):
     monkeypatch.setattr(agent_service, "llm_problem", lambda: "see [x](http://evil) <b>")
     with api_client(api_settings(tmp_path, catalog)) as client:
         problem = client.get("/api/meta").json()["llm"]["problem"]
-    assert "[" not in problem.replace("\\[", "") and "<b>" not in problem
+    assert problem == "see [x](http://evil) <b>"  # every client renders strings as text nodes
 
 
-def test_meta_label_is_inlined(tmp_path, catalog, monkeypatch):
+def test_meta_label_comes_back_verbatim(tmp_path, catalog, monkeypatch):
     monkeypatch.setattr(agent_service, "llm_problem", lambda: None)
     monkeypatch.setattr(agent_service, "llm_label", lambda: "p\n[x](http://evil)")
     with api_client(api_settings(tmp_path, catalog)) as client:
         label = client.get("/api/meta").json()["llm"]["label"]
-    assert "\n" not in label and label == "p \\[x\\](http://evil)"
+    assert label == "p\n[x](http://evil)"
 
 
 def test_settings_are_resolved_once_when_none_are_passed(tmp_path, catalog, monkeypatch):

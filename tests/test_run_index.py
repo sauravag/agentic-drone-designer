@@ -9,7 +9,6 @@ from typing import Any, Optional
 from src import pipeline
 import pytest
 
-from src.agent import report
 from src.ui.agent_service import AgentRunView
 from src.ui.examples import FPV7_SCOUT, G1_ELECTRIC_FW
 from src.ui.presenters import form_defaults
@@ -70,13 +69,13 @@ def test_pages_hold_fifty(tmp_path):
     assert list_runs(tmp_path, page=3).items == ()
 
 
-def test_lineage_and_mission_names_are_inlined(tmp_path):
+def test_lineage_and_mission_names_come_back_verbatim(tmp_path):
     _write_run(tmp_path, "20261214T115305Z-b", name="[x](http://evil)\nsecond line",
                summary={"status": "converged", "lineage": {"parent_run_id": "20261213T035849Z-a",
                         "change_source": "chat", "change_set": {"label": "Longer <b>wing</b>"}}})
     item = list_runs(tmp_path).items[0]
-    assert item.mission_name == report.inline("[x](http://evil)\nsecond line")
-    assert item.parent_run_id == "20261213T035849Z-a" and "<b>" not in item.change_label
+    assert item.mission_name == "[x](http://evil)\nsecond line"
+    assert item.parent_run_id == "20261213T035849Z-a" and item.change_label == "Longer <b>wing</b>"
 
 
 def test_a_missing_outputs_root_lists_nothing(tmp_path):

@@ -6,7 +6,6 @@ from fastapi.responses import FileResponse, Response
 
 from src import pipeline
 from src.agent.providers import LLMConfigError
-from src.agent.report import defang, inline
 from src.api import schema_payload
 from src.api.errors import HTTP_NOT_FOUND, respond
 from src.ui import agent_service, depth_rules
@@ -16,11 +15,11 @@ router = APIRouter()
 def _llm_block() -> dict[str, Any]:
     problem: Optional[str] = agent_service.llm_problem()
     if problem is not None:
-        return {"available": False, "label": None, "problem": defang(problem)}
+        return {"available": False, "label": None, "problem": problem}
     try:
-        return {"available": True, "label": inline(agent_service.llm_label()), "problem": None}
+        return {"available": True, "label": agent_service.llm_label(), "problem": None}
     except LLMConfigError as exc:
-        return {"available": False, "label": None, "problem": defang(str(exc))}
+        return {"available": False, "label": None, "problem": str(exc)}
 
 
 @router.get("/api/meta")

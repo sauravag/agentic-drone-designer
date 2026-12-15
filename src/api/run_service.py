@@ -8,7 +8,6 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from src import pipeline
 from src.agent.parse_preview import FPV_CLARIFICATION
-from src.agent.report import inline
 from src.api.errors import HTTP_UNPROCESSABLE, ApiError
 from src.api.jobs import RunHooks
 from src.api.settings import ApiSettings
@@ -90,7 +89,7 @@ def build_spec(request: RunRequest, aero_available: bool, sitl_available: bool) 
     _check_toolchain(with_aero_cad, with_sitl, aero_available, sitl_available)
     return RunSpec(requirements=requirements, with_aero_cad=with_aero_cad, with_sitl=with_sitl,
                    design_assumptions=request.design_assumptions, fabrication=request.fabrication,
-                   parse_notes=tuple(inline(note) for note in request.parse_notes),
+                   parse_notes=tuple(request.parse_notes),
                    origin=OriginRecord(kind=request.source, parent_run_id=request.parent_run_id))
 
 

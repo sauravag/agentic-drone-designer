@@ -128,7 +128,8 @@ def test_a_pipeline_error_is_not_started():
     jobs = JobManager()
     job = jobs.get(jobs.submit(work, QUICK))
     last = _wait(job)[-1]
-    assert last.kind == "error" and last.data["error"] == "not_started" and "<OpenVSP>" not in last.data["message"]
+    assert last.kind == "error" and last.data["error"] == "not_started"
+    assert last.data["message"] == "aero/CAD needs <OpenVSP>"
     assert job.state == "error"
     jobs.shutdown(wait=True)
 
@@ -138,7 +139,7 @@ def test_an_llm_config_error_is_not_started():
         raise providers.LLMConfigError("bad model [x](http://evil)")
     jobs = JobManager()
     last = _wait(jobs.get(jobs.submit(work, QUICK)))[-1]
-    assert last.data["error"] == "not_started" and "[x]" not in last.data["message"]
+    assert last.data["error"] == "not_started" and last.data["message"] == "bad model [x](http://evil)"
     jobs.shutdown(wait=True)
 
 
@@ -152,11 +153,11 @@ def test_unexpected_exception_is_generic_and_the_worker_survives():  # Review Fo
     jobs.shutdown(wait=True)
 
 
-def test_done_message_is_inlined():
+def test_done_message_comes_back_verbatim():
     view = AgentRunView("clarification", message="Which [x](http://evil)\nrange?")
     jobs = JobManager()
     last = _wait(jobs.get(jobs.submit(lambda h: view, QUICK)))[-1]
-    assert dict(last.data) == {"run_id": None, "status": "clarification", "message": "Which \\[x\\](http://evil) range?"}
+    assert dict(last.data) == {"run_id": None, "status": "clarification", "message": "Which [x](http://evil)\nrange?"}
     jobs.shutdown(wait=True)
 
 

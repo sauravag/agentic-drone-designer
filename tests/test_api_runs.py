@@ -9,11 +9,13 @@ from src.agent.parse_preview import FPV_CLARIFICATION
 from src.api.jobs import MAX_QUEUED_JOBS, RunHooks
 from src.api.run_service import PARSE_NOTE_MAX_CHARS, PARSE_NOTES_MAX, RunSpec
 from src.api.settings import ApiSettings
+from src.ui import agent_service
 from src.ui.agent_service import AgentRunView
 from src.ui.depth_rules import DOCKER_HINT, NO_SITL_HINT
 from src.ui.examples import G1_ELECTRIC_FW
 from src.ui.plain_labels import FIELD_LABELS
 from src.ui.presenters import form_defaults
+from tests.agent_fakes import SRS_DRAFT, SRS_PROMPT, ScriptedLLM
 from tests.api_helpers import api_client, api_settings, job_events
 
 TIMEOUT_S: Final[float] = 10.0
@@ -105,8 +107,29 @@ def test_the_runner_gets_the_spec_and_the_steps_match_the_depth(tmp_path, catalo
     spec = seen[0]
     assert (spec.with_aero_cad, spec.with_sitl) == (True, False)
     assert spec.requirements.mission_name == G1_ELECTRIC_FW.mission_name
-    assert spec.parse_notes == ("\\[x\\](http://evil) assumed",)
+    assert spec.parse_notes == ("[x](http://evil)\nassumed",)
     assert [d["total"] for k, d in events if k == "step"] == [5]
+
+
+def test_hostile_text_round_trips_verbatim_through_parse_run_list_and_detail(tmp_path, catalog, monkeypatch):
+    # The API returns text verbatim; every client renders strings as text nodes (spec decision 12).
+    name = "Recon [north] <A> \\ *x*"
+    note = "Ambiguity noted by the parser: [y](http://e) <b>z</b> \\ *w*"
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    draft = SRS_DRAFT.model_copy(update={"mission_name": name, "ambiguities": ["[y](http://e) <b>z</b> \\ *w*"]})
+    monkeypatch.setattr(agent_service, "make_llm", lambda: ScriptedLLM(draft=draft))
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        parsed = client.post("/api/parse", json={"text": SRS_PROMPT}).json()
+        assert parsed["fields"]["mission_name"] == name and note in parsed["notes"]
+        monkeypatch.setattr(agent_service, "make_llm", lambda: None)  # the design itself runs without an LLM
+        job_id = _start(client, requirements=_sheet(mission_name=parsed["fields"]["mission_name"]),
+                        parse_notes=[note], source="description")
+        run_id = job_events(client, job_id)[-1][1]["run_id"]
+        listed = client.get("/api/runs").json()["items"]
+        detail = client.get(f"/api/runs/{run_id}").json()
+    assert [item["mission_name"] for item in listed if item["run_id"] == run_id] == [name]
+    assert detail["record"]["requirements"]["mission_name"] == name
+    assert detail["record"]["assumptions"] == [note] and detail["texts"]["assumptions"] == [note]
 
 
 def test_an_fpv_request_comes_back_as_a_clarification(tmp_path, catalog):

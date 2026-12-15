@@ -81,9 +81,14 @@ def _works(view: AgentRunView) -> Verdict:
                             f"{req.combat_radius_km:g} km radius. {power}, {LAUNCH_WORDS[sizing.launch_method]}.")
 
 
-def _closing_fixes(view: AgentRunView) -> tuple[str, ...]:
+def closing_fix_texts(view: AgentRunView) -> tuple[str, ...]:
+    """The closing options' text, unescaped (the web API returns it verbatim; `Verdict.fixes` is the markdown form)."""
     closing = [o for o in view.options if o.get("closes")][:TOP_FIXES]
-    return tuple(inline(change_text(ChangeSet.model_validate(o["change"]), view, plain=True)) for o in closing)
+    return tuple(change_text(ChangeSet.model_validate(o["change"]), view, plain=True) for o in closing)
+
+
+def _closing_fixes(view: AgentRunView) -> tuple[str, ...]:
+    return tuple(inline(text) for text in closing_fix_texts(view))
 
 
 def _refusal(view: AgentRunView) -> Verdict:

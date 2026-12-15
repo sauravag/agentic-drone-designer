@@ -1,7 +1,8 @@
 """One error envelope for every failure: {"error": code, "message": text, "field_errors": [...]}.
 
-Messages pass through `report.defang` (they can carry user or LLM text); an unexpected exception is logged in full
-and answered with a fixed generic message, never its text.
+Messages are returned verbatim (every client renders them as text nodes). Only exceptions the API raises on purpose
+(ApiError, PipelineError, LLMConfigError, NoChangeError, LLMError) carry their own text; any other exception, a stray
+ValueError included, is logged in full and answered with a fixed message, never its text.
 """
 import logging
 from typing import Final, Literal, Mapping, Optional, Sequence, cast
@@ -14,7 +15,6 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src import pipeline
 from src.agent import llm, providers
-from src.agent.report import defang
 from src.ui import agent_service
 from src.ui.plain_labels import FIELD_LABELS
 
@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 ErrorCode = Literal["not_started", "busy", "invalid", "forbidden", "unsupported_media_type", "rate_limited",
                     "llm_failed", "not_found", "internal"]
 INTERNAL_MESSAGE: Final[str] = "Something went wrong on the server; details are in the server log."
+INVALID_MESSAGE: Final[str] = "The request is not valid."
 HTTP_CONFLICT: Final[int] = 409
 HTTP_TOO_MANY_REQUESTS: Final[int] = 429
 HTTP_UNPROCESSABLE: Final[int] = 422
@@ -51,7 +52,7 @@ class ApiError(Exception):
 
 def respond(status: int, code: ErrorCode, message: str, field_errors: Sequence[str] = (),
             headers: Optional[Mapping[str, str]] = None) -> JSONResponse:
-    body = ErrorBody(error=code, message=defang(message), field_errors=[defang(e) for e in field_errors])
+    body = ErrorBody(error=code, message=message, field_errors=list(field_errors))
     return JSONResponse(status_code=status, content=body.model_dump(), headers=dict(headers or {}))
 
 
@@ -69,13 +70,26 @@ async def _on_not_started(_: Request, exc: Exception) -> JSONResponse:
     return respond(HTTP_CONFLICT, "not_started", str(exc))
 
 
-async def _on_invalid(_: Request, exc: Exception) -> JSONResponse:
+async def _on_no_change(_: Request, exc: Exception) -> JSONResponse:
     return respond(HTTP_UNPROCESSABLE, "invalid", str(exc))
+
+
+async def _on_value_error(request: Request, exc: Exception) -> JSONResponse:
+    """A ValueError the API did not raise on purpose: its text may carry paths or internals, so it stays in the log."""
+    logger.error("ValueError on %s %s", request.method, request.url.path, exc_info=exc)
+    return respond(HTTP_UNPROCESSABLE, "invalid", INVALID_MESSAGE)
+
+
+async def _on_validation_error(request: Request, exc: Exception) -> JSONResponse:
+    """A pydantic model built inside a route: labelled field errors (field name and message, never the input)."""
+    logger.warning("Validation error on %s %s", request.method, request.url.path, exc_info=exc)
+    return respond(HTTP_UNPROCESSABLE, "invalid", INVALID_MESSAGE,
+                   [_field_error(dict(e)) for e in cast(ValidationError, exc).errors()])
 
 
 async def _on_request_validation(_: Request, exc: Exception) -> JSONResponse:
     validation = cast(RequestValidationError, exc)
-    return respond(HTTP_UNPROCESSABLE, "invalid", "The request is not valid.",
+    return respond(HTTP_UNPROCESSABLE, "invalid", INVALID_MESSAGE,
                     [_field_error(e) for e in validation.errors()])
 
 
@@ -100,9 +114,9 @@ def install_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ApiError, _on_api_error)
     app.add_exception_handler(pipeline.PipelineError, _on_not_started)
     app.add_exception_handler(providers.LLMConfigError, _on_not_started)
-    app.add_exception_handler(agent_service.NoChangeError, _on_invalid)
-    app.add_exception_handler(ValueError, _on_invalid)
-    app.add_exception_handler(ValidationError, _on_invalid)
+    app.add_exception_handler(agent_service.NoChangeError, _on_no_change)
+    app.add_exception_handler(ValueError, _on_value_error)
+    app.add_exception_handler(ValidationError, _on_validation_error)
     app.add_exception_handler(RequestValidationError, _on_request_validation)
     app.add_exception_handler(StarletteHTTPException, _on_http_error)
     app.add_exception_handler(llm.LLMError, _on_llm_error)

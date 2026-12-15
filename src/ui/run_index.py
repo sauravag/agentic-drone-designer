@@ -14,7 +14,6 @@ from typing import Any, Final, Optional
 from pydantic import ValidationError
 
 from src import pipeline
-from src.agent.report import inline
 from src.schemas.fpv_requirements import FpvRequirements, load_requirements
 from src.ui.depth_rules import RunDepth, depth_of_stages
 from src.ui.results_summary import VERDICT_LABELS
@@ -69,7 +68,7 @@ def _created_utc(run_id: str) -> Optional[str]:
 
 
 def _mission_name(run_dir: Path) -> Optional[str]:
-    """The inlined mission name, or None when the folder is not a readable operational design."""
+    """The mission name (verbatim), or None when the folder is not a readable operational design."""
     data = read_json(run_dir / REQUIREMENTS_FILE)
     if not isinstance(data, dict):
         return None
@@ -79,11 +78,11 @@ def _mission_name(run_dir: Path) -> Optional[str]:
         warn_once(run_dir / REQUIREMENTS_FILE, "%s in %s does not validate; skipping the run", REQUIREMENTS_FILE,
                   run_dir.name)
         return None
-    return None if isinstance(record, FpvRequirements) else inline(record.mission_name)
+    return None if isinstance(record, FpvRequirements) else record.mission_name
 
 
 def _text(value: Any) -> Optional[str]:
-    return inline(value) if isinstance(value, str) and value.strip() else None
+    return value if isinstance(value, str) and value.strip() else None
 
 
 def _item(run_dir: Path, active_run_id: Optional[str]) -> Optional[RunListItem]:
