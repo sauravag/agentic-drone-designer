@@ -87,7 +87,8 @@ def test_the_final_overrides_are_the_ones_that_produced_the_final_sizing(tmp_pat
     state = _run(tmp_path, db)
     sizing, overrides = state["sizing_results"], state["sizing_overrides"]
     assert overrides[CD0_CORRECTION_KEY] > 0
-    resized = size_aircraft(nodes.pinned_requirements(state["requirements"], state["propulsion_pinned"]), overrides)
+    ctx = agent_context(tmp_path, db, ScriptedLLM())
+    resized = nodes._host_closed(state, ctx).sizing  # the closure run_sizing used, on the final state's overrides
     assert (resized.cd0, resized.wing_area_m2) == pytest.approx((sizing.cd0, sizing.wing_area_m2))
     assert cd0_buildup(sizing, overrides) + overrides[CD0_CORRECTION_KEY] / sizing.wing_area_m2 == \
         pytest.approx(sizing.cd0)
