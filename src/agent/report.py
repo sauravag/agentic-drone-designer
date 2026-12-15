@@ -16,7 +16,6 @@ from typing import Any, Final, Mapping, Optional, Sequence
 from src.agent import critic
 from src.agent.agent_schemas import OptionsExplanation, ReportNarrative
 from src.agent.explorer import ExploreOption
-from src.schemas.knobs import CD0_CORRECTION_KEY
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM
@@ -336,9 +335,9 @@ def cost_facts(cost: CostEstimate) -> dict[str, Any]:
             "cost_ground_kit": cost_presenters.ground_text(cost)}
 
 
-def _correction_area(inputs: ReportInputs) -> float:
-    """The booked VSPAERO drag-area correction (m²), 0.0 when none."""
-    return inputs.sizing_overrides.get(CD0_CORRECTION_KEY, 0.0)
+def _sizing_rows(inputs: ReportInputs, sizing: SizingOutput) -> list[tuple[str, str]]:
+    """The sizing table rows, with the run's booked VSPAERO drag correction shown as its own CD0 row."""
+    return presenters.sizing_summary(sizing, presenters.correction_area_m2(inputs.sizing_overrides))
 
 
 def facts(inputs: ReportInputs) -> str:
@@ -351,7 +350,7 @@ def facts(inputs: ReportInputs) -> str:
                                                                inputs.design_assumptions.non_default().items()},
                             "warnings": list(inputs.warnings)}
     if inputs.sizing:
-        data["sizing"] = dict(presenters.sizing_summary(inputs.sizing, _correction_area(inputs)))
+        data["sizing"] = dict(_sizing_rows(inputs, inputs.sizing))
     if inputs.bom:
         data["bom_total_mass_kg"] = round(inputs.bom.total_hardware_mass_kg, 3)
     if inputs.cost:
@@ -423,7 +422,7 @@ def _sections(inputs: ReportInputs) -> list[str]:
     s += ["### Critic iterations\n", table([{"Iteration": c["iteration"], "Failed gates": ", ".join(c["failed"]) or "-",
                                              "Changes": "; ".join(c["changes"]) or "-"} for c in inputs.critic_log])]
     if inputs.sizing:
-        s += [f"## {SECTION_SIZING}\n", pairs(presenters.sizing_summary(inputs.sizing, _correction_area(inputs)))]
+        s += [f"## {SECTION_SIZING}\n", pairs(_sizing_rows(inputs, inputs.sizing))]
         s += [f"## {SECTION_ENERGY}\n", table(presenters.phase_rows(inputs.sizing))]
         s += propulsion_section(inputs.sizing)
         s += epp_section(inputs.sizing, run_fabrication_settings(inputs.out_dir))

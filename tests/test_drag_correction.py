@@ -239,27 +239,50 @@ def test_gap_sequence_converges_when_vspaero_cd0_moves_with_the_wing() -> None:
 CD0_LABEL: str = "Zero-lift drag CD0"
 
 
-def _corrected_sizing(correction_m2: float = 0.006, wing_area_m2: float = 0.6, total_cd0: float = 0.04) -> SizingOutput:
+def _sizing_with_cd0_and_area(wing_area_m2: float = 0.6, total_cd0: float = 0.04) -> SizingOutput:
+    """G1's sizing with `cd0` and `wing_area_m2` overridden (the rest is unchanged)."""
     return size_aircraft(G1_ELECTRIC_FW, {}).model_copy(update={"wing_area_m2": wing_area_m2, "cd0": total_cd0})
 
 
 def test_sizing_summary_without_a_correction_has_no_cd0_row() -> None:
     from src.ui import presenters
-    sizing = _corrected_sizing()
+    sizing = _sizing_with_cd0_and_area()
     assert presenters.sizing_summary(sizing) == presenters.sizing_summary(sizing, 0.0)
     assert CD0_LABEL not in dict(presenters.sizing_summary(sizing))
 
 
 def test_sizing_summary_shows_build_up_plus_correction() -> None:
     from src.ui import presenters
-    row = dict(presenters.sizing_summary(_corrected_sizing(), 0.006))[CD0_LABEL]
+    row = dict(presenters.sizing_summary(_sizing_with_cd0_and_area(), 0.006))[CD0_LABEL]
     assert row == "build-up 0.0300 + VSPAERO correction 0.0100 = 0.0400"
 
 
 def test_report_sizing_table_shows_the_correction_row(tmp_path) -> None:
     from src.agent import report
-    sizing = _corrected_sizing()
+    sizing = _sizing_with_cd0_and_area()
     inputs = report.ReportInputs(run_id="r", out_dir=tmp_path, requirements=G1_ELECTRIC_FW, sizing=sizing, bom=None,
                                  aero=None, cad=None, fcs=None, converged=True, iterations=1,
                                  sizing_overrides={CD0_CORRECTION_KEY: 0.006})
     assert "VSPAERO correction 0.0100" in "\n".join(report._sections(inputs))
+
+
+def test_report_facts_sizing_includes_the_cd0_row_when_corrected(tmp_path) -> None:
+    import json
+    from src.agent import report
+    inputs = report.ReportInputs(run_id="r", out_dir=tmp_path, requirements=G1_ELECTRIC_FW,
+                                 sizing=_sizing_with_cd0_and_area(), bom=None, aero=None, cad=None, fcs=None,
+                                 converged=True, iterations=1, sizing_overrides={CD0_CORRECTION_KEY: 0.006})
+    assert json.loads(report.facts(inputs))["sizing"][CD0_LABEL] == "build-up 0.0300 + VSPAERO correction 0.0100 = 0.0400"
+
+
+def test_the_agent_report_inputs_carry_the_sizing_overrides(tmp_path) -> None:
+    from src.agent import nodes
+    state = {"requirements": G1_ELECTRIC_FW, "run_id": "r1", "out_dir": str(tmp_path),
+             "sizing_overrides": {CD0_CORRECTION_KEY: 0.006}}
+    assert nodes._report_inputs(state).sizing_overrides == {CD0_CORRECTION_KEY: 0.006}
+
+
+def test_correction_area_reads_the_booked_override_and_defaults_to_zero() -> None:
+    from src.ui import presenters
+    assert presenters.correction_area_m2({CD0_CORRECTION_KEY: 0.006, "other": 1.0}) == 0.006
+    assert presenters.correction_area_m2({}) == 0.0

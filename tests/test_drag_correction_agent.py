@@ -15,7 +15,7 @@ from src.agent import critic, nodes
 from src.agent.drag_correction import REFUSAL_FACTOR
 from src.agent.graph import run_agent
 from src.schemas.changes import AssumptionChanges, ChangeSet, KnobChanges, RequirementChanges
-from src.schemas.knobs import CD0_CORRECTION_KEY
+from src.schemas.knobs import CD0_CORRECTION_KEY, cd0_buildup
 from src.schemas.state import DesignState
 from src.tools.sizing.errors import MassSpiralError
 from src.tools.sizing.mission_solver import size_aircraft
@@ -80,6 +80,17 @@ def test_a_parasite_gap_is_booked_as_a_measured_change_and_sizing_re_runs_on_it(
     assert any(w.startswith(WARNING_PREFIX) for w in nodes.run_warnings(state))
     assert json.loads((Path(state["out_dir"]) / "run_summary.json").read_text())["final_overrides"][
         CD0_CORRECTION_KEY] == state["sizing_overrides"][CD0_CORRECTION_KEY]
+
+
+def test_the_final_overrides_are_the_ones_that_produced_the_final_sizing(tmp_path: Path, db: Path,
+                                                                        vspaero: None) -> None:
+    state = _run(tmp_path, db)
+    sizing, overrides = state["sizing_results"], state["sizing_overrides"]
+    assert overrides[CD0_CORRECTION_KEY] > 0
+    resized = size_aircraft(nodes.pinned_requirements(state["requirements"], state["propulsion_pinned"]), overrides)
+    assert (resized.cd0, resized.wing_area_m2) == pytest.approx((sizing.cd0, sizing.wing_area_m2))
+    assert cd0_buildup(sizing, overrides) + overrides[CD0_CORRECTION_KEY] / sizing.wing_area_m2 == \
+        pytest.approx(sizing.cd0)
 
 
 def test_the_warning_states_sizings_build_up_and_the_measured_correction(tmp_path: Path, db: Path,

@@ -6,7 +6,7 @@ Kept free of Streamlit so they are unit-testable; app.py only lays out widgets a
 import re
 from collections import Counter
 from pathlib import Path
-from typing import Any, Final, Optional, Sequence
+from typing import Any, Final, Mapping, Optional, Sequence
 
 from pydantic import ValidationError
 
@@ -149,6 +149,11 @@ def avionics_summary(req: OperationalRequirements, assumptions: DesignAssumption
 def experimental_banner(s: SizingOutput) -> Optional[str]:
     """The warning to show above a Group 3 result, else None."""
     return EXPERIMENTAL_GROUP_NOTE if is_experimental_group(s.dod_group) else None
+
+
+def correction_area_m2(overrides: Mapping[str, float]) -> float:
+    """The booked VSPAERO drag-area correction (m²) among a run's sizing overrides; 0.0 when none."""
+    return overrides.get(CD0_CORRECTION_KEY, 0.0)
 
 
 def cd0_rows(s: SizingOutput, correction_area_m2: float) -> list[tuple[str, str]]:

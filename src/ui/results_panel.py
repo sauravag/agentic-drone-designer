@@ -11,7 +11,6 @@ import streamlit as st
 from src.agent.report import defang, inline
 from src.ui import (agent_service, chat_panel, cost_presenters, design_archive, design_loop, edit_panel,
                     electrical_presenters, presenters, results_summary, run_files, viewer_panel)
-from src.schemas.knobs import CD0_CORRECTION_KEY
 from src.ui.agent_service import AgentRunView
 from src.ui.session_keys import RUNS_KEY
 
@@ -73,7 +72,7 @@ def _cost_panel(view: AgentRunView) -> None:
 def _design_tabs(view: AgentRunView, sizing_tab: Any, parts_tab: Any, aero_tab: Any, viewer_tab: Any,
                   fcs_tab: Any) -> None:
     with sizing_tab:
-        _table(presenters.sizing_summary(view.sizing, view.sizing_overrides.get(CD0_CORRECTION_KEY, 0.0)))
+        _table(presenters.sizing_summary(view.sizing, presenters.correction_area_m2(view.sizing_overrides)))
         st.subheader("Mission phases")
         st.dataframe(presenters.phase_rows(view.sizing), hide_index=True, width="stretch")
     with parts_tab:
