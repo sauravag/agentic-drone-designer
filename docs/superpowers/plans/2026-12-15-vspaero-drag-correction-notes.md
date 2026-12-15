@@ -77,3 +77,31 @@ boundary discussion under "Suites" (a CD0 of exactly 3 × on the old limit) desc
 now feeds `REFUSAL_FACTOR + 0.5` = 2.5 × (clearly off the new limit, inside the band the old one let through). The
 G1 4 h hybrid's measured gap (VSPAERO 0.0266 against a 0.0165 build-up, 1.6 ×) is under either limit, so its run is
 unaffected.
+
+## Re-run after the final fixes (a166e4c) — 2026-12-15
+
+The G1 4 h auto hybrid spec (`outputs/task5/specs/g1_4h_auto.json`) re-run at `a166e4c` in Docker
+(`isr-forge:latest`, SITL on, same command as above, outputs under `outputs/task5-rerun/`), run
+`20261215T133316Z-g1-4-h-auto-hybrid`. Exit 0, 953 s.
+
+| Critic iteration | Failed gates | Moves |
+|---|---|---|
+| 0 | pipeline | `fuselage_length_factor` 1 -> 1.15 (rule) |
+| 1 | `lift_to_drag`, `reserve` | `cd0_correction_area_m2` 0 -> 0.00666 (measured: VSPAERO CD0 0.0266 vs sizing 0.0165); `reserve_fraction` 0.1 -> 0.15 (rule) |
+| 2 | none | none |
+
+- Status converged after 2 critic iterations; `propulsion_pinned` series_hybrid.
+- Correction: 0.006657811909927573 m² drag area (+0.0100 CD0); sizing CD0 0.0265 (build-up 0.0165 + 0.0100) on a
+  0.666 m² wing; VSPAERO CD0 0.0271.
+- MTOW 8.33 kg (series hybrid). Final overrides: `fuselage_length_factor` 1.15, `cd0_correction_area_m2`
+  0.006657811909927573, `reserve_fraction` 0.15.
+- Final gates: static margin 0.110 (band 0.08-0.14); L/D cruise 15.4 vs 15.3 (+0 %), loiter 16.1 vs 15.9 (+1 %),
+  detail states the correction; 0 collisions, as-built 8.36 kg vs Group 1 limit 9.07 kg; reserve 15 % (min 15 %);
+  as-built agreement not gated (no kit).
+- SITL: passed (gain scale 1.333, 2 attempts; governing case "sluggish": roll overshoot 12 % / 2.8 s, pitch 8 % /
+  2.56 s).
+- The pinned sizing keeps why "auto" chose the hybrid: `sizing.json` carries the propulsion choice
+  (`outside_electric_envelope`, limit `endurance`, electric closes at 8.46 kg), and the results summary's propulsion
+  row reads "series hybrid (petrol generator) · chosen: battery-electric closes at 8.5 kg but is outside the electric
+  envelope (over 3 h)" (`outputs/task5-rerun/propulsion_row.txt`).
+- Same figures as the first run (`20261215T044755Z`); it does not end on "parasite gap, no fix".
