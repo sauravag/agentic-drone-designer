@@ -15,12 +15,11 @@ from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W
 from src.schemas.components import SelectedBOM
 from src.schemas.cost import CostEstimate
 from src.schemas.fabrication import UNCHECKED_KIT_LOAD_CASES_TEXT, FabricationSettings
-from src.schemas.propulsion import OperatingPoint, PropulsionMatch
-from src.ui.cost_presenters import COST_COLUMN, cost_cell, cost_total_cell
 from src.schemas.kit_files import SHEET_GLOB, SHEETS_DIR, stock_slug
+from src.schemas.knobs import CD0_CORRECTION_KEY, cd0_buildup
 from src.schemas.payload_catalog import (booked_mass_power, custom_envelope_name, payload_booking_note,
                                          payload_display_name)
-from src.schemas.knobs import CD0_CORRECTION_KEY, cd0_buildup
+from src.schemas.propulsion import OperatingPoint, PropulsionMatch
 from src.schemas.requirements import (ARK_JETSON_PAB, GROUND_ANTENNA_MAX_M, GROUND_ANTENNA_MIN_M,
                                       HAND_LAUNCH_DEFAULTS, HAND_LAUNCH_MTOW_CEILING_KG, LAYOUT_LABELS,
                                       MAX_HAND_LAUNCH_STALL_CAP_MS, OperationalRequirements)
@@ -28,9 +27,10 @@ from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, P
 from src.tools.flight_control.runtime import (MAX_OVERSHOOT, MAX_SETTLING_S, MAX_STEADY_STATE_ERROR,
                                               MAX_TRANSITION_ALT_LOSS_M)
 from src.tools.sizing.topology import EXPERIMENTAL_GROUP_NOTE, is_experimental_group
-from src.units import WH_TO_J
+from src.ui.cost_presenters import COST_COLUMN, cost_cell, cost_total_cell
 from src.ui.plain_labels import FIELD_LABELS, FLIGHT_CONTROLLER_NAMES  # noqa: F401 (re-exported: the form's labels)
 from src.ui.run_files import downloadable_files, read_report  # noqa: F401 (re-exported: the run folder's files)
+from src.units import WH_TO_J
 
 # The two avionics inputs; the form-fill test sets them before the other fields.
 HARDWARE_KEYS: Final[tuple[str, ...]] = ("flight_controller", "companion_computer")
