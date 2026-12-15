@@ -170,3 +170,13 @@ def test_a_summary_written_by_the_pipeline_is_completed_not_interrupted(tmp_path
     from src import pipeline
     summary = pipeline._summary(RUN_ID, {"aero_cad": False, "sitl": False}, "ok", warnings=[])
     assert load_run_view(_folder(tmp_path / RUN_ID, summary=summary)).status == "ok"
+
+
+def test_a_pipeline_summary_gives_run_stages_from_its_flat_flags() -> None:
+    from src import pipeline
+    from src.ui.run_folder import run_stages_of
+    flat = pipeline._summary(RUN_ID, {"aero_cad": True, "sitl": False}, "ok")
+    assert run_stages_of(flat) == {"aero_cad": True, "sitl": False}
+    assert run_stages_of({"status": "converged"}) is None
+    nested = {"run_stages": {"aero_cad": False, "sitl": False}, "aero_cad": True, "sitl": True}
+    assert run_stages_of(nested) == {"aero_cad": False, "sitl": False}  # the agent's stamp wins

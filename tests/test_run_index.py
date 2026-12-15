@@ -161,3 +161,11 @@ def test_summaries_written_by_the_pipeline_keep_their_status(tmp_path, status, l
     _write_run(tmp_path, "20261214T115305Z-b", summary=summary)
     item = list_runs(tmp_path).items[0]
     assert (item.status, item.status_label) == (status, label)
+
+
+@pytest.mark.parametrize("stages, depth", [({"aero_cad": False, "sitl": False}, "quick"),
+                                           ({"aero_cad": True, "sitl": False}, "full_no_flight"),
+                                           ({"aero_cad": True, "sitl": True}, "full")])
+def test_a_pipeline_summary_gives_its_depth_from_the_flat_stage_flags(tmp_path, stages, depth):
+    _write_run(tmp_path, "20261214T115305Z-b", summary=pipeline._summary("20261214T115305Z-b", stages, "ok"))
+    assert list_runs(tmp_path).items[0].depth == depth

@@ -216,8 +216,13 @@ def _lineage(summary: Mapping[str, Any]) -> Optional[RunLineage]:
 
 
 def run_stages_of(summary: Mapping[str, Any]) -> Optional[dict[str, bool]]:
+    """The stages the run executed: the agent's `run_stages` stamp, else the flat `aero_cad` / `sitl` flags that
+    `pipeline._summary` writes for a non-agent run; None when the summary has neither."""
     raw = summary.get("run_stages")
     if not isinstance(raw, dict):
+        flat = {key: summary.get(key) for key in ("aero_cad", "sitl")}
+        raw = flat if all(isinstance(value, bool) for value in flat.values()) else None
+    if raw is None:
         return None
     return {key: bool(raw.get(key, False)) for key in ("aero_cad", "sitl")}
 
