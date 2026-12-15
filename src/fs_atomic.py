@@ -4,9 +4,17 @@ import tempfile
 from pathlib import Path
 from typing import Final
 
-# mkstemp creates 0600; a run file is read by other processes (e.g. the host reading a Docker run's folder), so it
-# gets the mode `write_text` gave it under the usual 022 umask.
-FILE_MODE: Final[int] = 0o644
+
+def _process_umask() -> int:
+    """The process umask. Reading it means setting it, which races other threads; so it is read once, at import
+    (imports run before the API starts any worker)."""
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
+
+
+# mkstemp creates 0600; a run file gets the mode a plain `write_text` would have given it.
+FILE_MODE: Final[int] = 0o666 & ~_process_umask()
 
 
 def write_text_atomic(path: Path, text: str) -> None:
@@ -16,9 +24,15 @@ def write_text_atomic(path: Path, text: str) -> None:
     fd, temp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     temp = Path(temp_name)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        os.fchmod(fd, FILE_MODE)
+        handle = os.fdopen(fd, "w", encoding="utf-8")
+    except BaseException:
+        os.close(fd)
+        temp.unlink(missing_ok=True)
+        raise
+    try:
+        with handle:
             handle.write(text)
-        os.chmod(temp, FILE_MODE)
         os.replace(temp, path)
     except BaseException:
         temp.unlink(missing_ok=True)

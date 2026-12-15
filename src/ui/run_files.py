@@ -1,14 +1,21 @@
 """The run folder's files the page shows: the design report and the downloads (split out of presenters, which
 re-exports both). Only regular files directly in the run folder or its kit / electrical folders, never a symlink."""
 
+import errno
+import os
+import stat
 from pathlib import Path
-from typing import Final, Optional
+from typing import Final, NamedTuple, Optional
 
 from src.schemas.electrical_files import ELECTRICAL_DOWNLOADS, ELECTRICAL_SUBDIR
 from src.schemas.kit_files import KIT_DOWNLOADS, KIT_SUBDIR, SHEET_GLOB, SHEETS_DIR
 
 DOWNLOAD_SUFFIXES: Final[frozenset[str]] = frozenset({".json", ".step", ".vsp3", ".param", ".md", ".pdf", ".xml",
                                                       ".lua"})
+DIR_FLAGS: Final[int] = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+FILE_FLAGS: Final[int] = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+# ENOENT: gone; ELOOP: a symlink met with O_NOFOLLOW; ENOTDIR: a file (or link) where a folder should be.
+MISSING_ERRNOS: Final[frozenset[int]] = frozenset({errno.ENOENT, errno.ELOOP, errno.ENOTDIR})
 
 
 def read_report(out_dir: Optional[Path], report_path: Optional[Path]) -> Optional[str]:
@@ -68,3 +75,65 @@ def resolve_download(out_dir: Path, relative: str) -> Optional[Path]:
         if path.relative_to(root).as_posix() == relative:
             return path
     return None
+
+
+class RunFile(NamedTuple):
+    """An open, regular run file: the caller owns `fd` and must close it."""
+
+    fd: int
+    size: int
+
+
+def _open_or_none(name: str, flags: int, dir_fd: Optional[int]) -> Optional[int]:
+    """`os.open`, with "not there / a link / not a folder" as None; any other error propagates (a real fault)."""
+    try:
+        return os.open(name, flags, dir_fd=dir_fd)
+    except OSError as exc:
+        if exc.errno in MISSING_ERRNOS:
+            return None
+        raise
+
+
+def _open_leaf(root_fd: int, parts: list[str]) -> Optional[int]:
+    """Walk `parts[:-1]` from `root_fd` one real folder at a time, then open the leaf; never through a link."""
+    dir_fd = root_fd
+    try:
+        for part in parts[:-1]:
+            next_fd = _open_or_none(part, DIR_FLAGS, dir_fd)
+            if next_fd is None:
+                return None
+            if dir_fd != root_fd:
+                os.close(dir_fd)
+            dir_fd = next_fd
+        return _open_or_none(parts[-1], FILE_FLAGS, dir_fd)
+    finally:
+        if dir_fd != root_fd:
+            os.close(dir_fd)
+
+
+def open_run_file(out_dir: Path, relative: str) -> Optional[RunFile]:
+    """Open `relative` (a POSIX path inside the run folder) for reading, so what is served is exactly what was
+    checked: every folder is opened with O_NOFOLLOW from its parent's descriptor, the file with O_NOFOLLOW |
+    O_NONBLOCK (a FIFO never blocks), and the open file must be a regular file. None when it is missing, is or passes
+    through a symlink, or is not a regular file."""
+    parts = relative.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return None
+    root_fd = _open_or_none(str(out_dir), DIR_FLAGS, None)
+    if root_fd is None:
+        return None
+    try:
+        fd = _open_leaf(root_fd, parts)
+    finally:
+        os.close(root_fd)
+    if fd is None:
+        return None
+    try:
+        info = os.fstat(fd)
+    except OSError:
+        os.close(fd)
+        raise
+    if not stat.S_ISREG(info.st_mode):
+        os.close(fd)
+        return None
+    return RunFile(fd, info.st_size)

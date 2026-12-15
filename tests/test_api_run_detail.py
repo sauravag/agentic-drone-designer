@@ -1,21 +1,32 @@
 """GET /api/runs/{id} (record, presenter tables, texts, files, raw chart arrays), whitelisted downloads and the
 sandboxed viewer, against one real quick G1 run on the host."""
 import json
+import os
 import shutil
+import threading
 from pathlib import Path
-from typing import Iterator
+from typing import Final, Iterator
 
 import pytest
 from fastapi.testclient import TestClient
 
+from src.api import routes_runs, run_detail
 from src.api.tables import cell_text, pairs, table
+from src.schemas.kit_files import BUILD_SHEET_FILE, KIT_SUBDIR
+from src.ui.agent_service import AgentRunView
+from src.ui.design_archive import DesignRecord, OutsideRunFolderError
 from src.ui.cost_presenters import GROUP_LABELS
 from src.ui.examples import G1_ELECTRIC_FW
 from src.ui.presenters import bom_rows, form_defaults, sizing_summary
 from src.ui.results_summary import VERDICT_LABELS, verdict, weight_text
-from src.ui.run_files import downloadable_files, resolve_download
+from src.ui.run_files import downloadable_files, open_run_file, resolve_download
 from src.ui.run_folder import load_run_view
 from tests.api_helpers import api_client, api_settings, job_events
+
+HANG_LIMIT_S: Final[float] = 5.0  # a blocked open on a FIFO would never return
+VIEWER_CSP: Final[str] = ("sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' data:; "
+                          "style-src 'unsafe-inline'; img-src data: blob:")
+CSP_KEYWORDS: Final[frozenset[str]] = frozenset({"'none'", "'unsafe-inline'", "data:", "blob:", "allow-scripts"})
 
 
 @pytest.fixture(scope="module")
@@ -99,17 +110,19 @@ def test_downloads_carry_the_media_type_of_their_suffix(quick_run):
 
 
 def test_file_paths_outside_the_whitelist_are_404(quick_run, tmp_path):
-    client, run_id, run_dir = quick_run
+    client, original_id, original_dir = quick_run
+    run_id = "20261214T000010Z-planted"
+    run_dir = _copy_run(original_dir, run_id)
     (tmp_path / "secret.json").write_text("{}")
     (run_dir / "planted.json").symlink_to(tmp_path / "secret.json")
     # httpx folds a literal "a/../b" to "b" before sending (a listed file, rightly 200), so the dot segment inside a
     # path goes percent-encoded to reach the server unfolded
     for path in ("../../secret.json", "%2e%2e/%2e%2e/secret.json", "/etc/passwd", "planted.json",
-                 "assumptions.json/%2e%2e/requirements.json", "design.zip"):
+                 "assumptions.json/%2e%2e/requirements.json", "design.zip", "%252e%252e/%252e%252e/secret.json",
+                 "%252e%252e%252frequirements.json"):
         assert client.get(f"/api/runs/{run_id}/files/{path}").status_code == 404
-    for bad_id in ("..", f"{run_id}.first-cad", "debug-roll"):
+    for bad_id in ("..", f"{original_id}.first-cad", "debug-roll"):
         assert client.get(f"/api/runs/{bad_id}").status_code == 404
-    (run_dir / "planted.json").unlink()
 
 
 def test_resolve_download_is_equality_with_the_listing(quick_run, tmp_path):
@@ -121,24 +134,113 @@ def test_resolve_download_is_equality_with_the_listing(quick_run, tmp_path):
 
 
 def test_the_viewer_is_sandboxed(quick_run):
-    client, run_id, run_dir = quick_run
-    (run_dir / "viewer.html").write_text("<html><script>1</script></html>")
+    client, _run_id, original_dir = quick_run
+    run_id = "20261214T000011Z-viewer"
+    (_copy_run(original_dir, run_id) / "viewer.html").write_text("<html><script>1</script></html>")
     response = client.get(f"/api/runs/{run_id}/viewer")
-    assert response.headers["content-security-policy"] == "sandbox allow-scripts; frame-ancestors 'self'"
+    assert response.headers["content-security-policy"] == VIEWER_CSP
     assert response.headers["content-type"].startswith("text/html")
     assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.text == "<html><script>1</script></html>"
     assert client.get(f"/api/runs/{run_id}").json()["viewer_url"] == f"/api/runs/{run_id}/viewer"
-    (run_dir / "viewer.html").unlink()
+
+
+def test_the_viewer_csp_names_no_host():
+    csp = routes_runs.VIEWER_HEADERS["Content-Security-Policy"]
+    sources = [token for directive in csp.split(";") for token in directive.split()[1:]]
+    assert sources and set(sources) <= CSP_KEYWORDS  # no http(s) host, no wildcard, no 'self'
 
 
 def test_a_missing_or_linked_viewer_is_404(quick_run, tmp_path):
-    client, run_id, run_dir = quick_run
+    client, _run_id, original_dir = quick_run
+    run_id = "20261214T000012Z-linked"
+    run_dir = _copy_run(original_dir, run_id)
     assert client.get(f"/api/runs/{run_id}/viewer").status_code == 404
     (tmp_path / "page.html").write_text("<html></html>")
     (run_dir / "viewer.html").symlink_to(tmp_path / "page.html")
     assert client.get(f"/api/runs/{run_id}/viewer").status_code == 404
     assert client.get(f"/api/runs/{run_id}").json()["viewer_url"] is None
-    (run_dir / "viewer.html").unlink()
+
+
+def _bounded(call):
+    """`call()` in a thread; fails the test (instead of hanging it) when it has not returned in HANG_LIMIT_S."""
+    result: list = []
+    worker = threading.Thread(target=lambda: result.append(call()), daemon=True)
+    worker.start()
+    worker.join(HANG_LIMIT_S)
+    assert not worker.is_alive(), "blocked on a FIFO"
+    return result[0]
+
+
+def test_a_fifo_viewer_is_404_without_hanging(quick_run):
+    client, _run_id, original_dir = quick_run
+    run_id = "20261214T000013Z-fifo"
+    os.mkfifo(_copy_run(original_dir, run_id) / "viewer.html")
+    assert _bounded(lambda: client.get(f"/api/runs/{run_id}/viewer").status_code) == 404
+
+
+def test_a_viewer_swapped_for_a_fifo_after_the_check_is_404(quick_run, monkeypatch):
+    client, _run_id, original_dir = quick_run
+    run_id = "20261214T000014Z-fifo-swap"
+    run_dir = _copy_run(original_dir, run_id)
+    (run_dir / "viewer.html").write_text("<html></html>")
+    real_open = routes_runs.open_run_file
+
+    def swap_then_open(out_dir: Path, relative: str):
+        (run_dir / "viewer.html").unlink()
+        os.mkfifo(run_dir / "viewer.html")
+        return real_open(out_dir, relative)
+
+    monkeypatch.setattr(routes_runs, "open_run_file", swap_then_open)
+    assert _bounded(lambda: client.get(f"/api/runs/{run_id}/viewer").status_code) == 404
+
+
+def test_a_download_swapped_for_a_symlink_after_listing_is_404(quick_run, tmp_path, monkeypatch):
+    client, _run_id, original_dir = quick_run
+    run_id = "20261214T000015Z-swap"
+    run_dir = _copy_run(original_dir, run_id)
+    (tmp_path / "secret.json").write_text('{"secret": true}')
+    real_resolve = routes_runs.resolve_download
+
+    def resolve_then_swap(out_dir: Path, relative: str):
+        found = real_resolve(out_dir, relative)
+        (run_dir / "requirements.json").unlink()
+        (run_dir / "requirements.json").symlink_to(tmp_path / "secret.json")
+        return found
+
+    monkeypatch.setattr(routes_runs, "resolve_download", resolve_then_swap)
+    assert client.get(f"/api/runs/{run_id}/files/requirements.json").status_code == 404
+
+
+def test_a_kit_subfolder_file_downloads(quick_run):
+    client, _run_id, original_dir = quick_run
+    run_id = "20261214T000016Z-kit"
+    kit = _copy_run(original_dir, run_id) / KIT_SUBDIR
+    kit.mkdir()
+    (kit / BUILD_SHEET_FILE).write_text("build sheet")
+    files = {f["path"]: f for f in client.get(f"/api/runs/{run_id}").json()["files"]}
+    entry = files[f"{KIT_SUBDIR}/{BUILD_SHEET_FILE}"]
+    response = client.get(entry["url"])
+    assert response.status_code == 200 and response.text == "build sheet"
+    assert response.headers["content-length"] == str(entry["size_bytes"])
+    assert response.headers["content-disposition"] == f'attachment; filename="{BUILD_SHEET_FILE}"'
+
+
+def test_open_run_file_refuses_links_fifos_and_escapes(quick_run, tmp_path):
+    _client, _run_id, original_dir = quick_run
+    run_dir = _copy_run(original_dir, "20261214T000017Z-open")
+    opened = open_run_file(run_dir, "requirements.json")
+    assert opened is not None and opened.size == (run_dir / "requirements.json").stat().st_size
+    os.close(opened.fd)
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (outside / "x.json").write_text("{}")
+    (run_dir / "linked").symlink_to(outside)
+    (run_dir / "leaf.json").symlink_to(outside / "x.json")
+    os.mkfifo(run_dir / "pipe.json")
+    for relative in ("linked/x.json", "leaf.json", "pipe.json", "missing.json", "requirements.json/x",
+                     "../x.json", "./requirements.json", "", "kit//x"):
+        assert _bounded(lambda: open_run_file(run_dir, relative)) is None, relative
 
 
 def test_an_interrupted_run_opens_without_a_verdict(quick_run):
@@ -172,3 +274,57 @@ def test_an_unsupported_folder_is_404(quick_run):
     client, _run_id, run_dir = quick_run
     (run_dir.parent / "20261214T000003Z-empty").mkdir()
     assert client.get("/api/runs/20261214T000003Z-empty").status_code == 404
+
+
+def test_a_record_outside_the_folder_is_404_but_a_bug_is_500(quick_run, monkeypatch):
+    client, run_id, _run_dir = quick_run
+
+    def outside(_view):
+        raise OutsideRunFolderError("model.step is outside the run folder")
+
+    def invalid(_view):
+        return DesignRecord.model_validate({})  # a ValidationError: a bug, not a missing run
+
+    monkeypatch.setattr(run_detail, "design_record", outside)
+    assert client.get(f"/api/runs/{run_id}").status_code == 404
+    monkeypatch.setattr(run_detail, "design_record", invalid)
+    response = client.get(f"/api/runs/{run_id}")
+    assert (response.status_code, response.json()["error"]) == (500, "internal")
+
+
+def _running(tmp_path: Path, catalog: Path, run_id: str, write_requirements: bool) -> dict:
+    """GET /api/runs/{run_id} while a fake design holds the worker with `run_id` as its folder."""
+    entered, gate = threading.Event(), threading.Event()
+    settings = api_settings(tmp_path, catalog)
+
+    def runner(spec, settings, hooks):
+        run_dir = settings.outputs_root / run_id
+        run_dir.mkdir(parents=True)
+        if write_requirements:
+            (run_dir / "requirements.json").write_text(G1_ELECTRIC_FW.model_dump_json())
+        hooks.on_artifact(run_id, "requirements.json")
+        entered.set()
+        gate.wait(HANG_LIMIT_S)
+        return AgentRunView("converged", run_id=None)
+
+    with api_client(settings, runner) as client:
+        try:
+            client.post("/api/runs", json={"requirements": form_defaults(G1_ELECTRIC_FW), "depth": "quick"})
+            assert entered.wait(HANG_LIMIT_S)
+            response = client.get(f"/api/runs/{run_id}")
+        finally:
+            gate.set()
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_the_active_run_reads_running(tmp_path, catalog):
+    body = _running(tmp_path, catalog, "20261214T000020Z-live", write_requirements=True)
+    assert body["status"] == "running" and body["summary"] is None
+    assert body["record"]["requirements"]["mission_name"] == G1_ELECTRIC_FW.mission_name
+
+
+def test_the_active_run_before_its_requirements_reads_running(tmp_path, catalog):
+    body = _running(tmp_path, catalog, "20261214T000021Z-early", write_requirements=False)
+    assert (body["run_id"], body["status"], body["record"], body["files"]) == \
+        ("20261214T000021Z-early", "running", None, [])

@@ -16,11 +16,11 @@ from src.ui import presenters
 from src.ui.agent_service import AgentRunView
 from src.ui.cost_presenters import GROUP_LABELS, cost_detail_rows, cost_footnote, cost_summary_rows
 from src.ui.depth_rules import run_depth_of
-from src.ui.design_archive import design_record
+from src.ui.design_archive import OutsideRunFolderError, design_record
 from src.ui.results_summary import (VERDICT_LABELS, asked_got_rows, checks_line, parts_cost_text,
                                     time_on_station_text, verdict, weight_text)
 from src.ui.run_files import downloadable_files, read_report
-from src.ui.run_folder import OriginRecord, UnsupportedRunError, is_regular_file, read_json
+from src.ui.run_folder import STATUS_RUNNING, OriginRecord, UnsupportedRunError, is_regular_file, read_json
 from src.viewer.build import SITL_REPORT_FILE, VIEWER_FILE, ViewerError, load_trace
 
 logger = logging.getLogger(__name__)
@@ -45,7 +45,7 @@ def _without_stray_report(view: AgentRunView) -> AgentRunView:
 def _record(view: AgentRunView) -> dict[str, Any]:
     try:
         return design_record(view).model_dump(mode="json")
-    except ValueError as exc:  # an artifact path resolves outside the folder (e.g. through a planted symlink)
+    except OutsideRunFolderError as exc:  # an artifact path resolves outside it (e.g. through a planted link)
         raise UnsupportedRunError(f"{view.run_id}: {exc}") from exc
 
 
@@ -166,3 +166,10 @@ def run_detail(view: AgentRunView, origin: Optional[OriginRecord],
         "viewer_url": f"{run_url(run_id)}/viewer" if is_regular_file(out_dir / VIEWER_FILE) else None,
         "charts": _charts(view, out_dir),
     }
+
+
+def running_placeholder(run_id: str) -> dict[str, Any]:
+    """The run JSON of the active run before its requirements.json exists: every key, nothing loaded yet."""
+    return {"run_id": run_id, "status": STATUS_RUNNING, "message": None, "depth": None, "origin": None, "chat": [],
+            "record": None, "summary": None, "tables": None, "texts": None, "report_markdown": None, "files": [],
+            "viewer_url": None, "charts": None}

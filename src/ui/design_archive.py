@@ -31,6 +31,10 @@ _CAD_PATHS: Final[tuple[str, ...]] = ("oml_vsp3_path", "oml_step_path", "assembl
 _FCS_PATHS: Final[tuple[str, ...]] = ("param_path", "sitl_report_path", "rc_loss_script_path")
 
 
+class OutsideRunFolderError(ValueError):
+    """A report or artifact path of the view resolves outside its run folder."""
+
+
 class DesignRecord(BaseModel):
     """Everything the results view shows for one design; `out_dir` is omitted and paths are run-folder relative."""
 
@@ -66,11 +70,11 @@ class DesignRecord(BaseModel):
 
 
 def _relative(path: str | Path, root: Path) -> str:
-    """`path` as a POSIX path relative to the run folder; ValueError if it lies outside it."""
+    """`path` as a POSIX path relative to the run folder; OutsideRunFolderError if it lies outside it."""
     try:
         return Path(path).resolve().relative_to(root).as_posix()
     except ValueError:
-        raise ValueError(f"{Path(path).name} is outside the run folder") from None
+        raise OutsideRunFolderError(f"{Path(path).name} is outside the run folder") from None
 
 
 def _relative_paths(model: Optional[BaseModel], fields: tuple[str, ...], root: Path) -> Optional[BaseModel]:

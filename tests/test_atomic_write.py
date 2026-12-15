@@ -1,5 +1,6 @@
 """run_summary.json (and the other stage files) are replaced whole: a reader never sees half a file."""
 import os
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -63,3 +64,35 @@ def test_a_failed_write_leaves_another_writers_temp_file_alone(tmp_path, monkeyp
         write_text_atomic(target, "new")
     assert other.read_text() == "another writer's half file"
     assert sorted(p.name for p in tmp_path.iterdir()) == [".run_summary.json.tmp"]
+
+
+def _umask() -> int:
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
+
+
+def test_the_file_mode_honours_the_umask_read_at_import():
+    assert FILE_MODE == 0o666 & ~_umask()
+
+
+def test_a_failed_fdopen_closes_the_descriptor_and_removes_the_temp(tmp_path, monkeypatch):
+    target = tmp_path / "run_summary.json"
+    opened: list[int] = []
+    real_mkstemp = tempfile.mkstemp
+
+    def recording_mkstemp(*args, **kwargs):
+        fd, name = real_mkstemp(*args, **kwargs)
+        opened.append(fd)
+        return fd, name
+
+    def failing_fdopen(*_args, **_kwargs):
+        raise OSError("no file objects left")
+
+    monkeypatch.setattr(tempfile, "mkstemp", recording_mkstemp)
+    monkeypatch.setattr(os, "fdopen", failing_fdopen)
+    with pytest.raises(OSError):
+        write_text_atomic(target, "new")
+    with pytest.raises(OSError):
+        os.fstat(opened[0])  # closed
+    assert list(tmp_path.iterdir()) == []

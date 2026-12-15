@@ -1,25 +1,27 @@
 """POST /api/runs (start a design on the worker), GET /api/jobs/{job_id}/events (its server-sent events), the history
 (GET /api/runs), one run's JSON, its whitelisted file downloads and its sandboxed 3D viewer."""
 import logging
+import os
 from functools import partial
 from pathlib import Path
-from typing import Final
+from typing import Final, Iterator
+from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from src import pipeline
 from src.agent.report import inline
-from src.api.errors import HTTP_CONFLICT, HTTP_NOT_FOUND, ApiError
+from src.api.errors import HTTP_CONFLICT, HTTP_INTERNAL, HTTP_NOT_FOUND, INTERNAL_MESSAGE, ApiError
 from src.api.jobs import JobManager, JobQueueFull
-from src.api.run_detail import run_detail
+from src.api.run_detail import running_placeholder, run_detail
 from src.api.run_service import ClarificationNeeded, RunRequest, RunSpec, build_spec
 from src.api.settings import ApiSettings
 from src.api.sse import job_stream
 from src.ui.progress import plan_steps
-from src.ui.run_files import resolve_download
-from src.ui.run_folder import (STATUS_RUNNING, UnsupportedRunError, is_regular_file, load_run_view,
-                                 read_chat, read_origin, run_dir_for, write_origin)
+from src.ui.run_files import RunFile, open_run_file, resolve_download
+from src.ui.run_folder import (STATUS_RUNNING, UnsupportedRunError, load_run_view, read_chat, read_origin,
+                               run_dir_for, write_origin)
 from src.ui.run_index import RUNS_PAGE_SIZE, list_runs
 from src.viewer.build import VIEWER_FILE
 
@@ -34,9 +36,14 @@ UNKNOWN_RUN_MESSAGE: Final[str] = "No such run (it may have been moved or delete
 UNKNOWN_FILE_MESSAGE: Final[str] = "No such file in this run."
 NO_VIEWER_MESSAGE: Final[str] = "This run has no 3D viewer."
 NOSNIFF: Final[dict[str, str]] = {"X-Content-Type-Options": "nosniff"}
-# Decision 10: an opaque origin even when the page is opened directly; the iframe adds its own sandbox (Phase 4).
-VIEWER_HEADERS: Final[dict[str, str]] = {"Content-Security-Policy": "sandbox allow-scripts; frame-ancestors 'self'",
-                                         **NOSNIFF, "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
+# Decision 10: an opaque origin even when the page is opened directly (the iframe adds its own sandbox in Phase 4),
+# and nothing loads from anywhere: the page is self-contained (inline script and style, three.js as data: modules
+# through its import map, the model inlined as JSON), so no fetch, beacon or CDN request can leave it.
+VIEWER_CSP: Final[str] = ("sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' data:; "
+                          "style-src 'unsafe-inline'; img-src data: blob:")
+VIEWER_HEADERS: Final[dict[str, str]] = {"Content-Security-Policy": VIEWER_CSP, **NOSNIFF,
+                                         "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
+READ_CHUNK_BYTES: Final[int] = 1 << 16
 VIEWER_MEDIA_TYPE: Final[str] = "text/html; charset=utf-8"
 DEFAULT_DOWNLOAD_TYPE: Final[str] = "application/octet-stream"
 DOWNLOAD_MEDIA_TYPES: Final[dict[str, str]] = {".json": "application/json", ".md": "text/markdown; charset=utf-8",
@@ -97,35 +104,61 @@ def _run_dir(request: Request, run_id: str, message: str = UNKNOWN_RUN_MESSAGE) 
 
 @router.get("/api/runs/{run_id}")
 def get_run(run_id: str, request: Request) -> dict:
-    """The run JSON; the active job's folder reads "running" whatever its files say so far."""
+    """The run JSON; the active job's folder reads "running" whatever its files say so far (before its
+    requirements.json exists, a minimal running body)."""
     run_dir = _run_dir(request, run_id)
+    jobs: JobManager = request.app.state.jobs
+    is_active = jobs.active_run_id() == run_id
     try:
         body = run_detail(load_run_view(run_dir), read_origin(run_dir), read_chat(run_dir))
     except UnsupportedRunError as exc:
+        if is_active:
+            return running_placeholder(run_id)
         logger.warning("run %s cannot be opened: %s", run_id, exc)
         raise ApiError(HTTP_NOT_FOUND, "not_found", UNKNOWN_RUN_MESSAGE) from None
-    jobs: JobManager = request.app.state.jobs
-    return {**body, "status": STATUS_RUNNING} if jobs.active_run_id() == run_id else body
+    except ValueError:  # a record that does not validate (pydantic) or a bug: a server fault, not a missing run
+        logger.exception("run %s could not be turned into its JSON", run_id)
+        raise ApiError(HTTP_INTERNAL, "internal", INTERNAL_MESSAGE) from None
+    return {**body, "status": STATUS_RUNNING} if is_active else body
+
+
+def _chunks(opened: RunFile) -> Iterator[bytes]:
+    """The open file's bytes; the descriptor is closed when the response ends (or is abandoned)."""
+    try:
+        while chunk := os.read(opened.fd, READ_CHUNK_BYTES):
+            yield chunk
+    finally:
+        os.close(opened.fd)
+
+
+def _attachment(name: str) -> str:
+    """Content-Disposition for a download (RFC 6266 filename* when the name is not plain ASCII)."""
+    quoted = quote(name)
+    return f'attachment; filename="{name}"' if quoted == name else f"attachment; filename*=utf-8''{quoted}"
+
+
+def _stream(opened: RunFile, media_type: str, headers: dict[str, str]) -> StreamingResponse:
+    return StreamingResponse(_chunks(opened), media_type=media_type,
+                             headers={**headers, "Content-Length": str(opened.size)})
 
 
 @router.get("/api/runs/{run_id}/files/{path:path}")
-def get_run_file(run_id: str, path: str, request: Request) -> FileResponse:
-    """A listed download only (whitelist by equality), as an attachment that is never sniffed into HTML."""
-    target = resolve_download(_run_dir(request, run_id, UNKNOWN_FILE_MESSAGE), path)
-    if target is None:
+def get_run_file(run_id: str, path: str, request: Request) -> StreamingResponse:
+    """A listed download only (whitelist by equality), streamed from the descriptor that was checked (no link, a
+    regular file), as an attachment that is never sniffed into HTML."""
+    run_dir = _run_dir(request, run_id, UNKNOWN_FILE_MESSAGE)
+    listed = resolve_download(run_dir, path)
+    opened = open_run_file(run_dir, path) if listed is not None else None
+    if listed is None or opened is None:
         raise ApiError(HTTP_NOT_FOUND, "not_found", UNKNOWN_FILE_MESSAGE)
-    return FileResponse(target, media_type=DOWNLOAD_MEDIA_TYPES.get(target.suffix, DEFAULT_DOWNLOAD_TYPE),
-                        filename=target.name, content_disposition_type="attachment", headers=NOSNIFF)
+    return _stream(opened, DOWNLOAD_MEDIA_TYPES.get(listed.suffix, DEFAULT_DOWNLOAD_TYPE),
+                   {**NOSNIFF, "Content-Disposition": _attachment(listed.name)})
 
 
 @router.get("/api/runs/{run_id}/viewer")
-def get_run_viewer(run_id: str, request: Request) -> Response:
-    """viewer.html (a plain file only) in a sandbox with an opaque origin."""
-    page = _run_dir(request, run_id, NO_VIEWER_MESSAGE) / VIEWER_FILE
-    if not is_regular_file(page):
+def get_run_viewer(run_id: str, request: Request) -> StreamingResponse:
+    """viewer.html (a regular file, never through a link, never a FIFO) in a sandbox with an opaque origin."""
+    opened = open_run_file(_run_dir(request, run_id, NO_VIEWER_MESSAGE), VIEWER_FILE)
+    if opened is None:
         raise ApiError(HTTP_NOT_FOUND, "not_found", NO_VIEWER_MESSAGE)
-    try:
-        content = page.read_bytes()
-    except OSError:  # removed since the check
-        raise ApiError(HTTP_NOT_FOUND, "not_found", NO_VIEWER_MESSAGE) from None
-    return Response(content, media_type=VIEWER_MEDIA_TYPE, headers=VIEWER_HEADERS)
+    return _stream(opened, VIEWER_MEDIA_TYPE, VIEWER_HEADERS)
