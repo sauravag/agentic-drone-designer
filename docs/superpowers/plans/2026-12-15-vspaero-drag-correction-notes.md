@@ -64,5 +64,5 @@ Two Docker failures on the first pass:
    timed out after 120(s)" while the machine ran about 14 test processes. Re-run alone: passed in 104 s. The test
    has a 120 s timeout and takes 104 s unloaded in Docker, so it is close to its limit.
 
-`tests/test_cad_rerun_docker.py` and `tests/test_epp_vspaero_docker.py` collect nothing on the host (exit 5) and
-nothing is selected in the Docker run either; no golden, digest or pin changed.
+`tests/test_cad_rerun_docker.py` and `tests/test_epp_vspaero_docker.py` run only in Docker: on the host they select
+nothing or skip (pytest exit 5), in Docker they passed (4 and 2 tests). No golden, digest or pin changed.
