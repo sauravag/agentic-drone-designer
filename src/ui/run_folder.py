@@ -89,7 +89,7 @@ def _inside(candidate: Path, run_dir: Path) -> Optional[str]:
 
 
 # ------------------------------------------------------------- tolerant file reading ---
-def _read_json(path: Path) -> Optional[Any]:
+def read_json(path: Path) -> Optional[Any]:
     """The parsed file, or None when it is absent. An unreadable file is logged and also reads as None."""
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -132,7 +132,7 @@ def _rebased_record(data: dict[str, Any], run_dir: Path, model: type[_Model],
 
 def _load_stage(run_dir: Path, name: str, model: type[_Model], path_fields: tuple[str, ...] = ()) -> Optional[_Model]:
     """The stage file validated as `model` (through normal validation, after rebasing its path fields)."""
-    data = _read_json(run_dir / name)
+    data = read_json(run_dir / name)
     if data is None:
         return None
     if path_fields and isinstance(data, dict):
@@ -148,7 +148,7 @@ def _load_stage(run_dir: Path, name: str, model: type[_Model], path_fields: tupl
 
 # ------------------------------------------------------------- the run view ---
 def _requirements(run_dir: Path) -> OperationalRequirements:
-    data = _read_json(run_dir / REQUIREMENTS_FILE)
+    data = read_json(run_dir / REQUIREMENTS_FILE)
     if not isinstance(data, dict):
         raise UnsupportedRunError(f"{run_dir.name} has no readable {REQUIREMENTS_FILE}")
     try:
@@ -162,7 +162,7 @@ def _requirements(run_dir: Path) -> OperationalRequirements:
 
 def _last_gates(run_dir: Path) -> tuple[tuple[dict[str, Any], ...], tuple[dict[str, Any], ...]]:
     """(critic_log, gates): the log entries and the last entry's gate results."""
-    log = _dicts(_read_json(run_dir / "critic_log.json"))
+    log = _dicts(read_json(run_dir / "critic_log.json"))
     return log, (_dicts(log[-1].get("gates")) if log else ())
 
 
@@ -210,7 +210,7 @@ def load_run_view(run_dir: Path) -> AgentRunView:
     """The view the live run produced, rebuilt from the folder. Raises UnsupportedRunError for a folder without
     readable operational requirements. No run_summary.json means the run never finished (STATUS_INTERRUPTED)."""
     requirements = _requirements(run_dir)
-    raw_summary = _read_json(run_dir / SUMMARY_FILE)
+    raw_summary = read_json(run_dir / SUMMARY_FILE)
     summary: Optional[Mapping[str, Any]] = raw_summary if isinstance(raw_summary, dict) else None
     status = _summary_status(summary)
     facts: Mapping[str, Any] = summary or {}
@@ -233,7 +233,7 @@ def load_run_view(run_dir: Path) -> AgentRunView:
         fabrication=(_load_stage(run_dir, "fabrication.json", FabricationSettings)
                      or DEFAULT_FABRICATION),
         explorer_mode=_optional_text(facts.get("explorer_mode")) or "none",
-        options=_dicts(_read_json(run_dir / "options.json")),
+        options=_dicts(read_json(run_dir / "options.json")),
         options_explanation=_optional_text(facts.get("options_explanation")),
         explorer_note=_optional_text(facts.get("explorer_note")), lineage=_lineage(facts),
         cost=_load_stage(run_dir, "cost.json", CostEstimate), sizing_overrides=_overrides(facts),
@@ -244,12 +244,12 @@ def load_run_view(run_dir: Path) -> AgentRunView:
 # ------------------------------------------------------------- origin and chat files ---
 def read_chat(run_dir: Path) -> tuple[dict[str, Any], ...]:
     """The saved design chat's messages (the format chat_panel._save writes); () when absent or unreadable."""
-    data = _read_json(run_dir / CHAT_FILE)
+    data = read_json(run_dir / CHAT_FILE)
     return _dicts(data.get("messages")) if isinstance(data, dict) else ()
 
 
 def read_origin(run_dir: Path) -> Optional[OriginRecord]:
-    data = _read_json(run_dir / ORIGIN_FILE)
+    data = read_json(run_dir / ORIGIN_FILE)
     if data is None:
         return None
     try:

@@ -137,3 +137,20 @@ def test_sigint_to_the_entry_point_ends_the_stream_then_waits_for_the_design(tmp
         if process.poll() is None:
             process.kill()
         process.wait(TIMEOUT_S)
+
+
+def _run_server_cli(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, "-m", "src.api.server", *args], cwd=REPO_ROOT, capture_output=True,
+                          text=True, timeout=TIMEOUT_S)
+
+
+def test_the_test_only_runner_flag_is_hidden_from_help():
+    help_text = _run_server_cli("--help").stdout
+    assert "--port" in help_text and "design-runner" not in help_text
+
+
+def test_a_bad_design_runner_is_a_one_line_error_not_a_traceback():
+    for target in ("no_such_module_xyz:run", "tests.slow_design_runner:missing", "no-colon"):
+        done = _run_server_cli("--design-runner", target)
+        assert done.returncode != 0 and "Traceback" not in done.stderr, done.stderr
+        assert len(done.stderr.strip().splitlines()) <= 2 and "--design-runner" in done.stderr

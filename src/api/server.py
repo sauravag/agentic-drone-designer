@@ -62,10 +62,13 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser.add_argument("--host", default=DEFAULT_HOST)
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--design-runner", default=None,
-                        help="package.module:function to run designs instead of the engine (tests only)")
+                        help=argparse.SUPPRESS)  # tests only: package.module:function stands in for the engine
     args = parser.parse_args(argv)
     from src.api.app import create_app  # here, not at import: building the app reads the settings from the environment
-    runner = None if args.design_runner is None else load_runner(args.design_runner)
+    try:
+        runner = None if args.design_runner is None else load_runner(args.design_runner)
+    except (ValueError, ImportError, AttributeError) as exc:  # a one-line message and a non-zero exit, no traceback
+        raise SystemExit(f"--design-runner {args.design_runner!r} cannot be loaded: {exc}") from None
     application = create_app(runner=runner)
     try:
         StreamClosingServer(uvicorn.Config(application, host=args.host, port=args.port), application).run()

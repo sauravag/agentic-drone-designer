@@ -1,0 +1,89 @@
+"""The history listing: built from run_summary.json and requirements.json only, newest first, 50 per page."""
+import json
+import shutil
+from pathlib import Path
+from typing import Any, Optional
+
+from src import pipeline
+from src.agent import report
+from src.ui.examples import FPV7_SCOUT, G1_ELECTRIC_FW
+from src.ui.run_index import list_runs
+from tests.api_helpers import api_client, api_settings
+
+
+def _write_run(root: Path, run_id: str, *, name: str = "Demo", summary: Optional[dict[str, Any]] = {"status": "converged"},
+               requirements: Optional[dict[str, Any]] = None) -> Path:
+    run_dir = root / run_id
+    run_dir.mkdir(parents=True)
+    sheet = requirements or G1_ELECTRIC_FW.model_copy(update={"mission_name": name}).model_dump(mode="json")
+    (run_dir / "requirements.json").write_text(json.dumps(sheet))
+    if summary is not None:
+        (run_dir / "run_summary.json").write_text(json.dumps(summary))
+    return run_dir
+
+
+def test_runs_are_newest_first_from_summary_and_requirements(tmp_path):
+    _write_run(tmp_path, "20261213T035849Z-a", summary={"status": "converged", "iterations": 1,
+                                                       "run_stages": {"aero_cad": False, "sitl": False}})
+    _write_run(tmp_path, "20261214T115305Z-b", summary={"status": "not_converged", "iterations": 8,
+                                                       "run_stages": {"aero_cad": True, "sitl": True}})
+    page = list_runs(tmp_path)
+    assert [i.run_id for i in page.items] == ["20261214T115305Z-b", "20261213T035849Z-a"]
+    assert (page.items[0].status_label, page.items[0].depth, page.items[0].iterations) == ("Does not close", "full", 8)
+    assert page.items[1].created_utc == "2026-12-13T03:58:49Z" and (page.total, page.has_more) == (2, False)
+
+
+def test_a_folder_without_summary_is_interrupted_or_running(tmp_path):
+    _write_run(tmp_path, "20261214T115305Z-b", summary=None)
+    assert list_runs(tmp_path).items[0].status == "interrupted"
+    assert list_runs(tmp_path, active_run_id="20261214T115305Z-b").items[0].status == "running"
+
+
+def test_cad_rerun_siblings_and_non_run_folders_are_skipped(tmp_path):
+    _write_run(tmp_path, "20261214T115305Z-b")
+    for suffix in (pipeline.FIRST_CAD_SUFFIX, pipeline.DISCARDED_CAD_SUFFIX):
+        shutil.copytree(tmp_path / "20261214T115305Z-b", tmp_path / f"20261214T115305Z-b{suffix}")
+    (tmp_path / "debug-roll").mkdir()
+    (tmp_path / "20261214T115306Z-empty").mkdir()
+    _write_run(tmp_path, "20261214T115307Z-fpv", requirements=FPV7_SCOUT.model_dump(mode="json"))
+    assert [i.run_id for i in list_runs(tmp_path).items] == ["20261214T115305Z-b"]
+
+
+def test_a_corrupt_folder_is_skipped_not_fatal(tmp_path):
+    _write_run(tmp_path, "20261214T115305Z-b")
+    _write_run(tmp_path, "20261214T115306Z-c")
+    (tmp_path / "20261214T115306Z-c" / "run_summary.json").write_text("{oops")
+    assert [i.run_id for i in list_runs(tmp_path).items] == ["20261214T115305Z-b"]
+
+
+def test_pages_hold_fifty(tmp_path):
+    for n in range(51):
+        _write_run(tmp_path, f"20261214T{n:06d}Z-r")
+    first, second = list_runs(tmp_path), list_runs(tmp_path, page=2)
+    assert (len(first.items), first.has_more, len(second.items), second.has_more, first.total) == (50, True, 1, False, 51)
+    assert list_runs(tmp_path, page=3).items == ()
+
+
+def test_lineage_and_mission_names_are_inlined(tmp_path):
+    _write_run(tmp_path, "20261214T115305Z-b", name="[x](http://evil)\nsecond line",
+               summary={"status": "converged", "lineage": {"parent_run_id": "20261213T035849Z-a",
+                        "change_source": "chat", "change_set": {"label": "Longer <b>wing</b>"}}})
+    item = list_runs(tmp_path).items[0]
+    assert item.mission_name == report.inline("[x](http://evil)\nsecond line")
+    assert item.parent_run_id == "20261213T035849Z-a" and "<b>" not in item.change_label
+
+
+def test_a_missing_outputs_root_lists_nothing(tmp_path):
+    assert list_runs(tmp_path / "nope").total == 0
+
+
+def test_the_endpoint_pages_and_validates(tmp_path, catalog):
+    settings = api_settings(tmp_path, catalog)
+    _write_run(settings.outputs_root, "20261214T115305Z-b")
+    with api_client(settings) as client:
+        body = client.get("/api/runs").json()
+        assert body["items"][0]["run_id"] == "20261214T115305Z-b" and body["page_size"] == 50
+        assert client.get("/api/runs?page=0").status_code == 422
+        assert client.get("/api/runs?page=abc").status_code == 422
+        assert client.get("/api/runs?page=99999999999999999999").status_code == 422
+        assert client.get("/api/runs?page=2").json()["items"] == []

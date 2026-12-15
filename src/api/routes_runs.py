@@ -3,7 +3,7 @@ from functools import partial
 from pathlib import Path
 from typing import Final
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from src import pipeline
@@ -15,11 +15,13 @@ from src.api.settings import ApiSettings
 from src.api.sse import job_stream
 from src.ui.progress import plan_steps
 from src.ui.run_folder import write_origin
+from src.ui.run_index import RUNS_PAGE_SIZE, list_runs
 
 router = APIRouter()
 HTTP_ACCEPTED: Final[int] = 202
 QUEUE_FULL_MESSAGE: Final[str] = "Too many designs are waiting for the current run. Try again when one finishes."
 UNKNOWN_JOB_MESSAGE: Final[str] = "No such job (the server may have restarted since it was started)."
+MAX_PAGE: Final[int] = 1_000_000  # far past any real history; keeps the offset arithmetic small
 SSE_HEADERS: Final[dict[str, str]] = {"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
 
 
@@ -44,6 +46,16 @@ def post_run(body: RunRequest, request: Request) -> JSONResponse:
     except JobQueueFull:
         raise ApiError(HTTP_CONFLICT, "busy", QUEUE_FULL_MESSAGE) from None
     return JSONResponse({"job_id": job_id, "clarification": None}, status_code=HTTP_ACCEPTED)
+
+
+@router.get("/api/runs")
+def get_runs(request: Request, page: int = Query(1, ge=1, le=MAX_PAGE)) -> dict:
+    """The history, newest first, 50 per page (a malformed or out-of-range `page` is a 422)."""
+    settings: ApiSettings = request.app.state.settings
+    jobs: JobManager = request.app.state.jobs
+    listing = list_runs(settings.outputs_root, page, RUNS_PAGE_SIZE, jobs.active_run_id())
+    return {"items": [item.to_json() for item in listing.items], "page": listing.page,
+            "page_size": listing.page_size, "total": listing.total, "has_more": listing.has_more}
 
 
 @router.get("/api/jobs/{job_id}/events")
