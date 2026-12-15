@@ -10,6 +10,7 @@ logs a warning, because old folders predate some files. Only `requirements.json`
 
 import json
 import logging
+import os
 import re
 from pathlib import Path
 from typing import Any, Callable, Final, Literal, Mapping, Optional, TypeVar
@@ -32,7 +33,7 @@ ORIGIN_FILE: Final[str] = "origin.json"
 SUMMARY_FILE: Final[str] = "run_summary.json"
 REQUIREMENTS_FILE: Final[str] = "requirements.json"
 # `pipeline.new_run_id` plus `create_run_dir`'s `-n`; never a `.first-cad` / `.discarded-cad` sibling.
-RUN_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^\d{8}T\d{6}Z-[a-z0-9]+(?:-[a-z0-9]+)*$")
+RUN_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[a-z0-9]+(?:-[a-z0-9]+)*$")
 STATUS_INTERRUPTED: Final[str] = "interrupted"
 STATUS_RUNNING: Final[str] = "running"
 FAILED_RUN_MESSAGE: Final[str] = "This run stopped with an internal error; details are in the server log."
@@ -68,16 +69,23 @@ def run_dir_for(outputs_root: Path, run_id: str) -> Optional[Path]:
     return candidate
 
 
-def rebase_artifact_path(value: str, run_dir: Path) -> str:
-    """Point a path stored in a run's JSON into `run_dir` (the folder may have moved, e.g. out of Docker's /app)."""
+def rebase_artifact_path(value: str, run_dir: Path) -> Optional[str]:
+    """Point a path stored in a run's JSON into `run_dir` (the folder may have moved, e.g. out of Docker's /app).
+    None when a relative value would resolve outside the folder."""
     path = Path(value)
     if not path.is_absolute():
-        return str(run_dir / value)
+        return _inside(run_dir / value, run_dir)
     parts = path.parts
     if run_dir.name in parts:
         last = len(parts) - 1 - parts[::-1].index(run_dir.name)
-        return str(run_dir.joinpath(*parts[last + 1:]))
-    return str(run_dir / path.name)
+        return _inside(run_dir.joinpath(*parts[last + 1:]), run_dir)
+    return _inside(run_dir / path.name, run_dir)
+
+
+def _inside(candidate: Path, run_dir: Path) -> Optional[str]:
+    """`candidate` as text when its normalised form stays under `run_dir` (the text itself is kept as joined)."""
+    normal = Path(os.path.normpath(candidate))
+    return str(candidate) if normal == run_dir or run_dir in normal.parents else None
 
 
 # ------------------------------------------------------------- tolerant file reading ---
@@ -122,7 +130,7 @@ FCS_PATH_FIELDS: Final[tuple[str, ...]] = ("param_path", "sitl_report_path", "rc
 
 def _rebased(model: _Model, run_dir: Path, fields: tuple[str, ...]) -> _Model:
     """A copy of `model` whose path fields (when set) point into `run_dir`."""
-    updates = {name: rebase_artifact_path(value, run_dir) for name in fields
+    updates = {name: rebase_artifact_path(value, run_dir) for name in fields  # an escaping path becomes None
                if isinstance(value := getattr(model, name), str) and value}
     return model.model_copy(update=updates)
 
@@ -175,6 +183,10 @@ def _optional_text(value: Any) -> Optional[str]:
     return value if isinstance(value, str) else None
 
 
+def _count(value: Any) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
 def _overrides(summary: Mapping[str, Any]) -> dict[str, float]:
     raw = summary.get("final_overrides")
     if not isinstance(raw, dict):
@@ -208,7 +220,7 @@ def load_run_view(run_dir: Path) -> AgentRunView:
         aero=_load_stage(run_dir, "aero.json", AeroStabilityOutput.model_validate),
         cad=_load_stage(run_dir, "cad.json", CADArtifacts.model_validate, CAD_PATH_FIELDS),
         fcs=_load_stage(run_dir, "fcs.json", FCSArtifacts.model_validate, FCS_PATH_FIELDS),
-        iterations=int(facts.get("iterations") or 0), warnings=_strings(facts.get("warnings")),
+        iterations=_count(facts.get("iterations")), warnings=_strings(facts.get("warnings")),
         assumptions=_strings(facts.get("assumption_notes")), gates=gates, critic_log=log,
         report_path=run_dir / report_name if report_name else None, used_llm=bool(facts.get("used_llm", False)),
         design_assumptions=(_load_stage(run_dir, "assumptions.json", DesignAssumptions.model_validate)

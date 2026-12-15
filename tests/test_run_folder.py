@@ -9,8 +9,8 @@ import pytest
 
 from src.ui import agent_service
 from src.ui.agent_service import STATUS_ERROR, AgentRunView
-from src.ui.chat_panel import CHAT_FILE
-from src.ui.run_folder import (FAILED_RUN_MESSAGE, STATUS_INTERRUPTED, OriginRecord, UnsupportedRunError,
+from src.schemas.state import CADArtifacts, FCSArtifacts
+from src.ui.run_folder import (CAD_PATH_FIELDS, RUN_ID_PATTERN, CHAT_FILE, FAILED_RUN_MESSAGE, FCS_PATH_FIELDS, STATUS_INTERRUPTED, OriginRecord, UnsupportedRunError,
                                load_run_view, read_chat, read_origin, rebase_artifact_path, run_dir_for, write_origin)
 from tests.reference_designs import FPV7_SCOUT, G1_ELECTRIC_FW
 
@@ -84,7 +84,7 @@ def test_run_dir_for_rejects_anything_but_a_run_folder(tmp_path: Path) -> None:
     (root / f"{RUN_ID}.first-cad").mkdir()
     (root / "20261214T115306Z-link").symlink_to(tmp_path)
     assert run_dir_for(root, RUN_ID) == root / RUN_ID
-    for bad in (f"{RUN_ID}.first-cad", "20261214T115306Z-link", "..", "debug-roll", "../o/x", f"{RUN_ID}/..", ""):
+    for bad in ("٢٠٢٦١٢١٤T115305Z-demo", f"{RUN_ID}.first-cad", "20261214T115306Z-link", "..", "debug-roll", "../o/x", f"{RUN_ID}/..", ""):
         assert run_dir_for(root, bad) is None
 
 
@@ -100,3 +100,25 @@ def test_unreadable_origin_and_chat_are_absent(tmp_path: Path) -> None:
     (tmp_path / "origin.json").write_text("{nope")
     (tmp_path / CHAT_FILE).write_text(json.dumps({"messages": "not a list"}))
     assert read_origin(tmp_path) is None and read_chat(tmp_path) == ()
+
+
+def test_path_field_lists_cover_every_path_field_of_the_schemas() -> None:
+    def paths(model: type) -> set[str]:
+        return {name for name in model.model_fields if name.endswith(("_path", "_dir"))}
+    assert set(CAD_PATH_FIELDS) == paths(CADArtifacts) and set(FCS_PATH_FIELDS) == paths(FCSArtifacts)
+
+
+def test_a_non_numeric_iteration_count_reads_as_zero(tmp_path: Path) -> None:
+    view = load_run_view(_folder(tmp_path / RUN_ID, summary={"status": "converged", "iterations": "many"}))
+    assert (view.status, view.iterations) == ("converged", 0)
+
+
+def test_a_rebased_path_that_escapes_the_run_folder_is_none(tmp_path: Path) -> None:
+    run = tmp_path / RUN_ID
+    assert rebase_artifact_path("../../etc/passwd", run) is None
+    assert rebase_artifact_path("kit/../../x", run) is None
+    assert rebase_artifact_path("kit/../ok.step", run) == str(run / "kit" / ".." / "ok.step")
+
+
+def test_run_id_pattern_rejects_non_ascii_digits() -> None:
+    assert RUN_ID_PATTERN.fullmatch(RUN_ID) and not RUN_ID_PATTERN.fullmatch("٢٠٢٦١٢١٤T115305Z-demo")
