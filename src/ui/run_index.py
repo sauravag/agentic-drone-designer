@@ -16,16 +16,10 @@ from pydantic import ValidationError
 from src import pipeline
 from src.schemas.fpv_requirements import FpvRequirements, load_requirements
 from src.ui.depth_rules import RunDepth, depth_of_stages
-from src.ui.results_summary import VERDICT_LABELS
-from src.ui.run_folder import (REQUIREMENTS_FILE, STATUS_INTERRUPTED, STATUS_RUNNING, SUMMARY_FILE, SUMMARY_OK, is_regular_file,
-                               read_json, run_dir_for, run_stages_of, summary_status, warn_once)
+from src.ui.run_folder import (REQUIREMENTS_FILE, STATUS_INTERRUPTED, STATUS_LABELS, STATUS_RUNNING, SUMMARY_FILE,
+                               is_regular_file, read_json, run_dir_for, run_stages_of, summary_status, warn_once)
 
 RUNS_PAGE_SIZE: Final[int] = 50
-STATUS_LABELS: Final[dict[str, str]] = {
-    "converged": VERDICT_LABELS["works"], "converged_sitl_failed": VERDICT_LABELS["flight_test_failed"],
-    "not_converged": VERDICT_LABELS["does_not_close"], "failed": VERDICT_LABELS["error"],
-    SUMMARY_OK: "Completed",
-    STATUS_INTERRUPTED: "Interrupted", STATUS_RUNNING: "Running"}
 _STAMP_FORMAT: Final[str] = "%Y%m%dT%H%M%SZ"
 _STAMP_LENGTH: Final[int] = len("20261214T115305Z")
 _SIBLING_SUFFIXES: Final[tuple[str, ...]] = (pipeline.FIRST_CAD_SUFFIX, pipeline.DISCARDED_CAD_SUFFIX)
@@ -107,7 +101,7 @@ def _item(run_dir: Path, active_run_id: Optional[str]) -> Optional[RunListItem]:
     iterations = summary.get("iterations")
     return RunListItem(
         run_id=run_id, mission_name=name, created_utc=_created_utc(run_id), status=status,
-        status_label=STATUS_LABELS.get(status, status),
+        status_label=STATUS_LABELS[status],
         depth=depth_of_stages(run_stages_of(summary)),
         iterations=iterations if isinstance(iterations, int) and not isinstance(iterations, bool) else None,
         parent_run_id=_text(lineage.get("parent_run_id")),

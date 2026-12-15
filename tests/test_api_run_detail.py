@@ -21,7 +21,7 @@ from src.ui.examples import G1_ELECTRIC_FW
 from src.ui.presenters import bom_rows, form_defaults, sizing_summary
 from src.ui.results_summary import VERDICT_LABELS, verdict, weight_text
 from src.ui.run_files import downloadable_files, open_run_file, resolve_download
-from src.ui.run_folder import load_run_view
+from src.ui.run_folder import STATUS_LABELS, load_run_view
 from tests.api_helpers import api_client, api_settings, job_events
 
 HANG_LIMIT_S: Final[float] = 5.0  # a blocked open on a FIFO would never return
@@ -251,6 +251,23 @@ def test_an_interrupted_run_opens_without_a_verdict(quick_run):
     (copy / "run_summary.json").unlink()
     body = client.get("/api/runs/20261214T000000Z-copy").json()
     assert body["status"] == "interrupted" and body["summary"] is None and body["tables"]["sizing"] is not None
+
+
+@pytest.mark.parametrize("written, status, has_summary", [
+    ("converged", "converged", True), ("not_converged", "not_converged", True),
+    ("converged_sitl_failed", "converged_sitl_failed", True), ("ok", "ok", True),
+    ("failed", "error", False), ("<b>bogus</b>", "interrupted", False)])
+def test_the_list_and_the_detail_use_the_same_status_words(quick_run, written, status, has_summary):
+    client, _run_id, run_dir = quick_run
+    run_id = f"20261214T000010Z-status-{''.join(c for c in written if c.isalpha())}"
+    _edit_summary(_copy_run(run_dir, run_id), status=written)
+    detail = client.get(f"/api/runs/{run_id}").json()
+    listed = {item["run_id"]: item for item in client.get("/api/runs").json()["items"]}[run_id]
+    assert detail["status"] == listed["status"] == status
+    assert listed["status_label"] == STATUS_LABELS[status]
+    assert (detail["summary"] is not None) == has_summary
+    if status == "ok":  # a completed pipeline run: the list's word is the verdict's label
+        assert detail["summary"]["verdict"]["label"] == STATUS_LABELS["ok"]
 
 
 def test_a_report_path_outside_the_folder_opens_without_a_report(quick_run):

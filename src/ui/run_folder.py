@@ -28,6 +28,7 @@ from src.schemas.fpv_requirements import FpvRequirements, load_requirements
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, RunLineage, SizingOutput
 from src.ui.agent_service import STATUS_ERROR, AgentRunView
+from src.ui.results_summary import VERDICT_LABELS
 
 logger = logging.getLogger(__name__)
 
@@ -42,8 +43,17 @@ STATUS_RUNNING: Final[str] = "running"
 FAILED_RUN_MESSAGE: Final[str] = "This run stopped with an internal error; details are in the server log."
 SUMMARY_FAILED: Final[str] = "failed"
 SUMMARY_OK: Final[str] = "ok"  # a completed pipeline.run (the non-agent path)
+# Every status nodes.run_status and pipeline._summary write.
 KNOWN_SUMMARY_STATUSES: Final[frozenset[str]] = frozenset(
-    {"converged", "converged_sitl_failed", "not_converged", SUMMARY_FAILED, SUMMARY_OK})  # every status nodes.run_status and pipeline._summary write
+    {"converged", "converged_sitl_failed", "not_converged", SUMMARY_FAILED, SUMMARY_OK})
+# The one status vocabulary of a run, shared by the history list and the run JSON: the view's words (a summary's
+# "failed" reads as STATUS_ERROR), with the label each shows.
+STATUS_LABELS: Final[dict[str, str]] = {
+    "converged": VERDICT_LABELS["works"], "converged_sitl_failed": VERDICT_LABELS["flight_test_failed"],
+    "not_converged": VERDICT_LABELS["does_not_close"], STATUS_ERROR: VERDICT_LABELS["error"],
+    SUMMARY_OK: "Completed", STATUS_INTERRUPTED: "Interrupted", STATUS_RUNNING: "Running"}
+FINISHED_DESIGN_STATUSES: Final[frozenset[str]] = frozenset(
+    {"converged", "converged_sitl_failed", "not_converged", SUMMARY_OK})  # a design came out: the run has a summary
 
 _Model = TypeVar("_Model", bound=BaseModel)
 
@@ -243,10 +253,13 @@ def _overrides(summary: Mapping[str, Any]) -> dict[str, float]:
 
 
 def summary_status(summary: Optional[Mapping[str, Any]]) -> str:
-    """The summary's status when it is one the pipeline writes; anything else (absent, empty, hostile text, a
-    non-string) reads as STATUS_INTERRUPTED, so only known words ever reach a caller."""
+    """The run's status (a STATUS_LABELS key) from the summary the pipeline wrote: "failed" reads as STATUS_ERROR;
+    anything unknown (absent, empty, hostile text, a non-string) reads as STATUS_INTERRUPTED, so only known words
+    ever reach a caller."""
     status = None if summary is None else summary.get("status")
-    return status if isinstance(status, str) and status in KNOWN_SUMMARY_STATUSES else STATUS_INTERRUPTED
+    if not isinstance(status, str) or status not in KNOWN_SUMMARY_STATUSES:
+        return STATUS_INTERRUPTED
+    return STATUS_ERROR if status == SUMMARY_FAILED else status
 
 
 def load_run_view(run_dir: Path) -> AgentRunView:
@@ -260,8 +273,7 @@ def load_run_view(run_dir: Path) -> AgentRunView:
     log, gates = _last_gates(run_dir)
     report_name = _optional_text(facts.get("report"))
     return AgentRunView(
-        status=STATUS_ERROR if status == SUMMARY_FAILED else status,
-        message=FAILED_RUN_MESSAGE if status == SUMMARY_FAILED else None,
+        status=status, message=FAILED_RUN_MESSAGE if status == STATUS_ERROR else None,
         run_id=run_dir.name, out_dir=run_dir, requirements=requirements,
         sizing=_load_stage(run_dir, "sizing.json", SizingOutput),
         bom=_load_stage(run_dir, "bom.json", SelectedBOM),

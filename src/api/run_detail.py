@@ -8,7 +8,7 @@ summed or derived. User and LLM text is returned verbatim (every client renders 
 import logging
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Final, Optional
+from typing import Any, Optional
 from urllib.parse import quote
 
 from src.api.tables import pairs, table
@@ -20,13 +20,11 @@ from src.ui.design_archive import OutsideRunFolderError, design_record
 from src.ui.results_summary import (VERDICT_LABELS, asked_got_rows, checks_line, closing_fix_texts, parts_cost_text,
                                     time_on_station_text, verdict, weight_text)
 from src.ui.run_files import downloadable_files, read_report
-from src.ui.run_folder import STATUS_RUNNING, OriginRecord, UnsupportedRunError, is_regular_file, read_json
+from src.ui.run_folder import (FINISHED_DESIGN_STATUSES, STATUS_LABELS, STATUS_RUNNING, SUMMARY_OK, OriginRecord,
+                               UnsupportedRunError, is_regular_file, read_json)
 from src.viewer.build import SITL_REPORT_FILE, VIEWER_FILE, ViewerError, load_trace
 
 logger = logging.getLogger(__name__)
-
-SUMMARY_STATUSES: Final[frozenset[str]] = frozenset({"converged", "not_converged", "converged_sitl_failed"})
-
 
 def run_url(run_id: str) -> str:
     return f"/api/runs/{quote(run_id)}"
@@ -49,14 +47,20 @@ def _record(view: AgentRunView) -> dict[str, Any]:
         raise UnsupportedRunError(f"{view.run_id}: {exc}") from exc
 
 
-def _summary(view: AgentRunView) -> Optional[dict[str, Any]]:
-    """The verdict block, only for the statuses a finished design run writes."""
-    if view.status not in SUMMARY_STATUSES:
-        return None
+def _verdict(view: AgentRunView) -> dict[str, Any]:
+    if view.status == SUMMARY_OK:  # a completed pipeline.run has no critic verdict: the history's word, nothing more
+        label = STATUS_LABELS[SUMMARY_OK]
+        return {"kind": SUMMARY_OK, "label": label, "sentence": label, "bullets": [], "fixes": []}
     result = verdict(view)
-    return {"verdict": {"kind": result.kind, "label": VERDICT_LABELS[result.kind], "sentence": result.sentence,
-                        "bullets": list(result.bullets),
-                        "fixes": list(closing_fix_texts(view)) if result.fixes else []},
+    return {"kind": result.kind, "label": VERDICT_LABELS[result.kind], "sentence": result.sentence,
+            "bullets": list(result.bullets), "fixes": list(closing_fix_texts(view)) if result.fixes else []}
+
+
+def _summary(view: AgentRunView) -> Optional[dict[str, Any]]:
+    """The verdict block, only for a run that produced a design (run_folder.FINISHED_DESIGN_STATUSES)."""
+    if view.status not in FINISHED_DESIGN_STATUSES:
+        return None
+    return {"verdict": _verdict(view),
             "weight": weight_text(view), "time_on_station": time_on_station_text(view),
             "parts_cost": parts_cost_text(view), "checks": checks_line(view),
             "asked_got": table(asked_got_rows(view))}
