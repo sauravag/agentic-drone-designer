@@ -14,6 +14,7 @@ STREAMLIT_FREE += ["src.agent.parse_preview", "src.api.limits", "src.api.schema_
 STREAMLIT_FREE += ["src.api.jobs", "src.api.sse"]
 STREAMLIT_FREE += ["src.api.run_service", "src.api.routes_runs", "src.api.server", "src.api.request_guard",
                     "src.ui.run_index"]
+STREAMLIT_FREE += ["src.api.run_detail", "src.api.tables"]
 
 
 @pytest.mark.parametrize("module", STREAMLIT_FREE)

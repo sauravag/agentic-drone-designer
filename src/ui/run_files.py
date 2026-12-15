@@ -58,3 +58,13 @@ def downloadable_files(out_dir: Path) -> list[Path]:
         return []
     files = sorted(p for p in root.iterdir() if p.suffix in DOWNLOAD_SUFFIXES and _is_plain_file_in(p, root))
     return [*files, *_electrical_files(root / ELECTRICAL_SUBDIR), *_kit_files(root / KIT_SUBDIR)]
+
+
+def resolve_download(out_dir: Path, relative: str) -> Optional[Path]:
+    """The listed file whose run-folder-relative POSIX path equals `relative`, else None. A whitelist by equality with
+    `downloadable_files`, so `..`, absolute paths, symlinks and unlisted types never resolve."""
+    root: Path = out_dir.resolve()
+    for path in downloadable_files(out_dir):
+        if path.relative_to(root).as_posix() == relative:
+            return path
+    return None

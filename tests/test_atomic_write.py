@@ -7,7 +7,7 @@ import pytest
 from src import pipeline
 from src.agent import graph
 from src.agent.nodes import _write
-from src.fs_atomic import write_text_atomic
+from src.fs_atomic import FILE_MODE, write_text_atomic
 
 
 def _failing_replace(*_args, **_kwargs):
@@ -34,3 +34,32 @@ def test_every_run_summary_writer_goes_through_the_atomic_write(tmp_path, monkey
     with pytest.raises(OSError):
         graph._write_failed_summary({"out_dir": str(tmp_path), "run_id": "x"}, RuntimeError("boom"))
     assert target.read_text() == "old"
+
+
+def test_each_write_uses_its_own_temp_file_in_the_target_folder(tmp_path, monkeypatch):
+    target = tmp_path / "run_summary.json"
+    sources: list[Path] = []
+    real_replace = os.replace
+
+    def recording_replace(src, dst):
+        sources.append(Path(src))
+        real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", recording_replace)
+    write_text_atomic(target, "one")
+    write_text_atomic(target, "two")
+    assert target.read_text() == "two" and len(set(sources)) == 2
+    assert (target.stat().st_mode & 0o777) == FILE_MODE  # readable like a plain write_text file, not 0600
+    assert all(p.parent == tmp_path and p.name.startswith(".run_summary.json.") and p.suffix == ".tmp"
+               for p in sources)
+
+
+def test_a_failed_write_leaves_another_writers_temp_file_alone(tmp_path, monkeypatch):
+    target = tmp_path / "run_summary.json"
+    other = tmp_path / ".run_summary.json.tmp"  # the fixed name an earlier version used for every writer
+    other.write_text("another writer's half file")
+    monkeypatch.setattr(os, "replace", _failing_replace)
+    with pytest.raises(OSError):
+        write_text_atomic(target, "new")
+    assert other.read_text() == "another writer's half file"
+    assert sorted(p.name for p in tmp_path.iterdir()) == [".run_summary.json.tmp"]
