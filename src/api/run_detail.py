@@ -26,6 +26,7 @@ from src.viewer.build import SITL_REPORT_FILE, VIEWER_FILE, ViewerError, load_tr
 
 logger = logging.getLogger(__name__)
 
+
 def run_url(run_id: str) -> str:
     return f"/api/runs/{quote(run_id)}"
 

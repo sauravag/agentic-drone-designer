@@ -12,6 +12,7 @@ from src.ui import agent_service, depth_rules
 
 router = APIRouter()
 
+
 def _llm_block() -> dict[str, Any]:
     problem: Optional[str] = agent_service.llm_problem()
     if problem is not None:
