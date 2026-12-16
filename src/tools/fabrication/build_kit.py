@@ -140,6 +140,7 @@ from src.tools.fabrication.spar_choice import (
     wing_spar_choice,
 )
 from src.tools.sizing.layouts import layout_spec
+from src.tools.structures.foam_impact import belly_pad_cap_m
 
 MAX_DOD_GROUP: Final[int] = 2
 KIT_GROUPS_REFUSAL: Final[str] = "laser-cut construction covers Group 1–2 designs only"
@@ -589,7 +590,8 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
         label: str = LAYOUT_LABELS.get(sizing.airframe_layout, sizing.airframe_layout)
         raise KitUnavailable(f"the laser-cut kit has no parts for the {label} layout yet ({spec.tail} tail, "
                              f"{spec.propeller} propeller, {spec.booms} booms)")
-    columns = view_columns(components, layout)  # the belly windows' views: the formers and the pad open for them
+    pad_cap = belly_pad_cap_m(settings.epp_belly_pad_thickness_m)
+    columns = view_columns(components, layout, pad_cap)  # the belly windows' views: the formers and the pad open
     kit_components = (*components, *columns)
     windows = belly_windows(components)
     boom_end = spec.propeller == BOOM_END_PROPELLER

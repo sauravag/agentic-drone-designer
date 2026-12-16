@@ -126,28 +126,43 @@ CRUSH_SAMPLES: Final[int] = 40  # midpoint steps of the crush integral
 HALF_STRIP: Final[float] = 0.5  # a midpoint sits half a strip in
 
 
-def _pad_strips(pad: Sequence[Point], pitch_rad: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _pad_strips(pad: Sequence[Point], pitch_rad: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """The patch integral's midpoint strips over every segment of the pad line: each strip's section radius (-z),
-    its pitched height and its x-width."""
+    its pitched height, its x-width and its station x."""
     f = (np.arange(PATCH_SAMPLES_PER_SEGMENT) + HALF_STRIP) / PATCH_SAMPLES_PER_SEGMENT
     (x0, z0), (x1, z1) = (np.array(pad[:-1], dtype=float).T, np.array(pad[1:], dtype=float).T)
     x = x0[:, None] + f[None, :] * (x1 - x0)[:, None]
     z = z0[:, None] + f[None, :] * (z1 - z0)[:, None]
     dx = np.broadcast_to(((x1 - x0) / PATCH_SAMPLES_PER_SEGMENT)[:, None], x.shape)
     heights = z * math.cos(pitch_rad) - x * math.sin(pitch_rad)  # `pitched_height_m`, element by element
-    return -z.ravel(), heights.ravel(), dx.ravel()
+    return -z.ravel(), heights.ravel(), dx.ravel(), x.ravel()
 
 
-def _patch_areas_m2(pad: Sequence[Point], width_m: float, crushes_m: np.ndarray, attitude_deg: float) -> np.ndarray:
+Hole = tuple[float, float, float, float]  # a hole through the pad (a belly window): (x0, x1, y centre, half-width)
+
+
+def _hole_overlap_m(x: np.ndarray, half: np.ndarray, holes: Sequence[Hole]) -> np.ndarray:
+    """Width of each strip's contact chord (y within +-half) that falls in a hole at that strip's station."""
+    cut = np.zeros_like(half)
+    for x0, x1, y, h in holes:
+        overlap = np.clip(np.minimum(half, y + h) - np.maximum(-half, y - h), 0.0, None)
+        cut = cut + np.where(((x >= x0) & (x <= x1))[None, :], overlap, 0.0)
+    return cut
+
+
+def _patch_areas_m2(pad: Sequence[Point], width_m: float, crushes_m: np.ndarray, attitude_deg: float,
+                    holes: Sequence[Hole] = ()) -> np.ndarray:
     """The pad's contact area at each crush in `crushes_m` (module docstring): each strip's flattened chord
-    (a circle of the strip's radius flattened by the crush, capped at the pad's width) times its width, summed."""
+    (a circle of the strip's radius flattened by the crush, capped at the pad's width, less any hole through the pad
+    at that station) times its width, summed."""
     pitch = math.radians(attitude_deg)
-    radius, heights, dx = _pad_strips(pad, pitch)
+    radius, heights, dx, x = _pad_strips(pad, pitch)
     limits = min(_heights(pad, pitch)) + crushes_m
     normal = (limits[:, None] - heights[None, :]) / math.cos(pitch)
     depth = np.minimum(normal, radius[None, :])
     chord = np.sqrt(np.maximum(radius[None, :] ** 2 - (radius[None, :] - depth) ** 2, 0.0))
-    widths = np.where(normal > 0.0, np.minimum(2.0 * chord, width_m), 0.0)
+    half = np.minimum(chord, width_m / 2.0)
+    widths = np.where(normal > 0.0, 2.0 * half - _hole_overlap_m(x, half, holes), 0.0)
     return np.sum(widths * dx[None, :], axis=1)
 
 
@@ -158,9 +173,10 @@ def pad_patch_area_m2(pad: Sequence[Point], width_m: float, crush_m: float,
 
 
 def pad_crushed_volume_m3(pad: Sequence[Point], width_m: float, stroke_m: float,
-                          attitude_deg: float = BELLY_ATTITUDE_DEG) -> float:
+                          attitude_deg: float = BELLY_ATTITUDE_DEG, holes: Sequence[Hole] = ()) -> float:
     """Integral of the contact area over the crush from 0 to `stroke_m`: the foam volume crushed (the energy the pad
-    absorbs at a crush stress sigma is sigma times this). Midpoint steps of the crush, every step's patch at once."""
+    absorbs at a crush stress sigma is sigma times this), net of `holes` through the pad. Midpoint steps of the crush,
+    every step's patch at once."""
     step = stroke_m / CRUSH_SAMPLES
     crushes = (np.arange(CRUSH_SAMPLES) + HALF_STRIP) * step
-    return float(np.sum(_patch_areas_m2(pad, width_m, crushes, attitude_deg)) * step)
+    return float(np.sum(_patch_areas_m2(pad, width_m, crushes, attitude_deg, holes)) * step)

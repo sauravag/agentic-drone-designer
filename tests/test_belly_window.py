@@ -25,6 +25,11 @@ from src.tools.fabrication.fuselage_parts import STRINGER_COUNT  # noqa: E402
 from src.tools.fabrication.kit import Kit, KitPart, LinearStock, part_solid  # noqa: E402
 from src.tools.fabrication.kit_export import build_sheet_text  # noqa: E402
 from tests.cad_helpers import _fitted_layout, real_components  # noqa: E402
+from src.tools.aero_cad.belly_landing import pad_crushed_volume_m3  # noqa: E402
+from src.tools.fabrication.belly_window import belly_windows  # noqa: E402
+from src.tools.fabrication.foam_checks import belly_pad_energy_check  # noqa: E402
+from src.tools.fabrication.foam_parts import belly_pad_span_m  # noqa: E402
+from src.tools.structures.foam_impact import PAD_MAX_THICKNESS_M  # noqa: E402
 
 Design = tuple[SizingOutput, SelectedBOM]
 Built = tuple[Kit, AircraftLayout, tuple[PlacedComponent, ...]]
@@ -190,3 +195,52 @@ def test_a_stringer_wholly_inside_the_window_is_dropped_and_others_pass_through(
                              _stringer("ST-3", 0.1, 0.9, y=-0.03, z=0.07))
     assert split_stringers([inside, beside, above], [WINDOW], 0.003) == [beside, above]
     assert crossing_stringers([inside, beside, above], WINDOW, 0.003) == ["ST-6"]
+
+
+# ------------------------------------------------------------------------------- fix round 1 (M1-M3) ---
+def test_a_window_off_the_axis_splits_the_stringers_under_it() -> None:
+    """M1: the window carries its y centre; the stringer rule measures from it, as the tray and the column do."""
+    window = BellyWindow("BW-1", "payload", 0.40, 0.55, 0.02, y_m=0.05)
+    under, beside = _stringer("ST-6", 0.1, 0.9, y=0.05), _stringer("ST-7", 0.1, 0.9, y=0.0)
+    assert [s.label for s in split_stringers([under, beside], [window], 0.003)] == ["ST-6a", "ST-6b", "ST-7"]
+    off_axis = PlacedComponent("payload", "box", 1.0, (0.15, 0.10, 0.10), (0.5, 0.03, 0.0), has_window=True)
+    assert belly_windows([off_axis])[0].y_m == 0.03
+
+
+def test_the_view_column_reaches_past_the_thickest_belly_pad(lidar: Built) -> None:
+    """M2: the column runs below the skin plus the pad cap, also on a pod thinner than twice the cap."""
+    _, layout, placed = lidar
+    thin = dataclasses.replace(layout, fuselage_diameter_m=0.06)  # radius 30 mm < the 40 mm pad cap
+    for pod in (layout, thin):
+        column = view_columns(placed, pod)[0]
+        bottom = column.center_m[2] - column.size_m[2] / 2.0
+        assert bottom < -(pod.fuselage_diameter_m / 2.0 + PAD_MAX_THICKNESS_M)
+
+
+def test_the_belly_pad_starts_aft_of_the_view(lidar: Built) -> None:
+    """M3: the EPP belly pad runs from the payload bay's aft end (`belly_pad_span_m`), so today it never meets the
+    view column (the column, an obstacle of the pad, would cut it where it did). Pinned with the payload ahead of the
+    wing's trailing edge: g1's internal LiDAR sits aft of it, where today's pad refuses outright (Task 7 re-anchors
+    the pad on the nose bay)."""
+    _, layout, placed = lidar
+    payload = next(c for c in placed if c.name == "payload").at_x(layout.wing.x_le_root_m)
+    assert belly_pad_span_m(layout, payload)[0] >= view_columns((payload,), layout)[0].x_max
+
+
+PAD_LINE = ((0.30, -0.10), (0.60, -0.10))  # a flat pad bottom 300 mm long, 100 mm below the axis
+PAD_WIDTH_M, PAD_T_M = 0.08, 0.02
+
+
+def test_the_pad_crushed_volume_is_net_of_a_window_hole() -> None:
+    """M3: a hole through the pad removes its width from the crushed volume over the hole's x range."""
+    full = pad_crushed_volume_m3(PAD_LINE, PAD_WIDTH_M, PAD_T_M / 2.0)
+    holed = pad_crushed_volume_m3(PAD_LINE, PAD_WIDTH_M, PAD_T_M / 2.0, holes=((0.40, 0.50, 0.0, 0.02),))
+    whole_span = pad_crushed_volume_m3(PAD_LINE, PAD_WIDTH_M, PAD_T_M / 2.0, holes=((0.0, 1.0, 0.0, 0.05),))
+    assert 0.0 < holed < full and whole_span == 0.0
+
+
+def test_the_pad_energy_check_counts_the_window_hole() -> None:
+    plain = belly_pad_energy_check(2.0, PAD_LINE, PAD_WIDTH_M, PAD_T_M, DEFAULT_FABRICATION)
+    holed = belly_pad_energy_check(2.0, PAD_LINE, PAD_WIDTH_M, PAD_T_M, DEFAULT_FABRICATION,
+                                   holes=((0.40, 0.50, 0.0, 0.02),))
+    assert holed.value_pa > plain.value_pa
