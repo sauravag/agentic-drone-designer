@@ -83,7 +83,11 @@ def flutter_speed_ms(g_e_pa: float, panel: PanelGeometry, altitude_m: float) -> 
 
 
 def in_calibrated_range(panel: PanelGeometry) -> bool:
-    """True when the panel AR and t/c lie inside TN 4197's Fig. 4 ranges (inclusive at both ends)."""
+    """True when the panel AR and t/c lie inside TN 4197's Fig. 4 ranges (inclusive at both ends).
+
+    The comparison is exact on purpose: a tolerance would silently widen the TN's calibrated range, and an edge panel
+    whose AR is exactly representable (e.g. 0.75 m / 0.25 m = 3.0) lands on the edge.
+    """
     ar_min, ar_max = TN4197_PANEL_AR_RANGE
     t_min, t_max = TN4197_THICKNESS_RANGE
     return ar_min <= panel.aspect_ratio <= ar_max and t_min <= panel.thickness_ratio <= t_max
@@ -125,6 +129,8 @@ class FlutterEstimate:
 def estimate_flutter(surface: str, gj_nm2: float, panel: PanelGeometry, v_cruise_ms: float,
                      altitude_m: float) -> FlutterEstimate:
     """G_E from GJ at the panel's mid chord and thickness, then Eq. 18 against 1.22 V_D (TAS at the altitude)."""
+    if not math.isfinite(altitude_m):
+        raise ValueError(f"The altitude must be a finite number, got {altitude_m!r} m.")
     g_e = effective_shear_modulus_pa(gj_nm2, panel.mid_chord_m, panel.thickness_ratio * panel.mid_chord_m)
     return FlutterEstimate(
         surface=surface,

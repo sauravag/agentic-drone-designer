@@ -68,15 +68,15 @@ def test_required_speed_is_1_22_vd_in_tas():
     assert required_flutter_speed_ms(v_cruise, 3000.0) > sea_level
 
 
-def _panel(length_m=0.6, thickness_ratio=0.10):
-    return PanelGeometry(length_m=length_m, mid_chord_m=0.2, thickness_ratio=thickness_ratio, taper_ratio=1.0)
+def _panel(length_m=0.75, thickness_ratio=0.10):  # chord 0.25 m: 0.75/0.25 is exactly 3.0 in binary floating point
+    return PanelGeometry(length_m=length_m, mid_chord_m=0.25, thickness_ratio=thickness_ratio, taper_ratio=1.0)
 
 
 def test_range_edges_are_inclusive():
-    assert in_calibrated_range(_panel(length_m=0.6))  # AR 3.0, t/c 0.10
-    assert not in_calibrated_range(_panel(length_m=0.602))  # AR 3.01
-    assert in_calibrated_range(_panel(length_m=0.1))  # AR 0.5
-    assert not in_calibrated_range(_panel(length_m=0.09))  # AR 0.45
+    assert in_calibrated_range(_panel(length_m=0.75))  # AR exactly 3.0, t/c 0.10
+    assert not in_calibrated_range(_panel(length_m=0.7525))  # AR 3.01
+    assert in_calibrated_range(_panel(length_m=0.125))  # AR exactly 0.5
+    assert not in_calibrated_range(_panel(length_m=0.1125))  # AR 0.45
     assert in_calibrated_range(_panel(thickness_ratio=0.01))
     assert not in_calibrated_range(_panel(thickness_ratio=0.009))
     assert not in_calibrated_range(_panel(thickness_ratio=0.11))
@@ -106,3 +106,9 @@ def test_estimate_reports_margin_and_shortfall():
     assert not soft.passes and soft.margin < 1.0
     assert soft.shortfall_ms == pytest.approx(soft.required_ms - soft.flutter_speed_ms)
     assert not estimate_flutter("wing", 1.0, _panel(length_m=2.0), 20.0, 0.0).gated
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+def test_non_finite_altitude_raises(bad):
+    with pytest.raises(ValueError):
+        estimate_flutter("wing", 1.0, PANEL, 20.0, bad)
