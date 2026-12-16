@@ -194,6 +194,11 @@ def bending_stress_pa(tube: TubeStock, moment_nm: float) -> float:
     return moment_nm * (tube.od_m / 2.0) / tube.second_moment_m4
 
 
+def tube_torsional_stiffness_nm2(tube: TubeStock, settings: FabricationSettings) -> float:
+    """GJ of a carbon tube or rod: the stock's shear modulus times the section's polar moment."""
+    return settings.carbon_shear_modulus_pa * tube.polar_moment_m4
+
+
 def torsion_stress_pa(tube: TubeStock, torque_nm: float) -> float:
     """Outer-fibre shear stress of a tube under a torque: tau = T (OD / 2) / J."""
     return abs(torque_nm) * (tube.od_m / 2.0) / tube.polar_moment_m4

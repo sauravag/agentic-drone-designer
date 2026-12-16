@@ -12,7 +12,7 @@ Limitations (not modelled):
   true airspeed at altitude; the comparison is therefore conservative at altitude.
 - The D-cell's shear centre lies a little ahead of its web, so with the D-box the elastic axis sits slightly forward
   of the aerodynamic centre: a small divergence tendency that is not modelled.
-- Flutter and gust loads are not modelled.
+- Flutter and gust loads are not modelled here (`structure_checks` uses `torsional_stiffness_nm2_at`).
 """
 import math
 from dataclasses import dataclass, replace
@@ -27,7 +27,7 @@ from src.tools.aero_cad.layout import AILERON_CHORD_FRACTION, AILERON_ETA
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.tubes import (
     DYNAMIC_PRESSURE_FACTOR, FIT_EPS_M, MIN_WEB_M, SEA_LEVEL_DENSITY_KG_M3, KitUnavailable, SparPlan,
-    elliptic_moment_nm, spar_member_at,
+    elliptic_moment_nm, spar_member_at, tube_torsional_stiffness_nm2,
 )
 from src.tools.sizing.aero_model import VNE_TO_CRUISE, helmbold_lift_slope
 
@@ -214,6 +214,29 @@ def _dbox_gj_at(airfoil: AirfoilShape, chord_at: Callable[[float], float], od_m:
     return dbox_gj_nm2(dbox_cell_at(airfoil, chord, od_m, y_m, settings), chord, thickness_m, settings)
 
 
+def torsional_stiffness_nm2_at(spar: SparPlan, airfoil: AirfoilShape, dbox_thickness_m: Optional[float],
+                               chord_at: Callable[[float], float], y_m: float, settings: FabricationSettings) -> float:
+    """GJ of the built wing at station y: the spar member there (the inboard one on a step), plus the balsa D-box
+    of `dbox_thickness_m` sheet when it is not None. The same arithmetic as `strip_gj_nm2`, one station at a time."""
+    tube = spar_member_at(spar, y_m)
+    gj = tube_torsional_stiffness_nm2(tube, settings)
+    if dbox_thickness_m is None:
+        return gj
+    return gj + _dbox_gj_at(airfoil, chord_at, tube.od_m, y_m, dbox_thickness_m, settings)
+
+
+def strip_gj_nm2(spar: SparPlan, airfoil: AirfoilShape, dbox_thickness_m: Optional[float],
+                 chord_at: Callable[[float], float], y: np.ndarray, settings: FabricationSettings) -> np.ndarray:
+    """GJ at each station of `y` (vectorised over the spar's members): what `wing_stiffness` integrates."""
+    member = _member_index(spar, y)
+    tubes = [segment.tube for segment in spar.segments]
+    gj = np.array([tube_torsional_stiffness_nm2(tube, settings) for tube in tubes])[member]
+    if dbox_thickness_m is not None:
+        gj = gj + np.array([_dbox_gj_at(airfoil, chord_at, tubes[k].od_m, v, dbox_thickness_m, settings)
+                            for v, k in zip(y, member)])
+    return gj
+
+
 def wing_stiffness(spar: SparPlan, airfoil: AirfoilShape, dbox_thickness_m: Optional[float], mtow_kg: float,
                    semi_span_m: float, chord_at: Callable[[float], float], aspect_ratio: float, v_cruise_ms: float,
                    settings: FabricationSettings) -> WingStiffness:
@@ -223,10 +246,7 @@ def wing_stiffness(spar: SparPlan, airfoil: AirfoilShape, dbox_thickness_m: Opti
     member = _member_index(spar, y)
     tubes = [segment.tube for segment in spar.segments]
     ei = settings.carbon_modulus_pa * np.array([tube.second_moment_m4 for tube in tubes])[member]
-    gj = settings.carbon_shear_modulus_pa * np.array([tube.polar_moment_m4 for tube in tubes])[member]
-    if dbox_thickness_m is not None:
-        gj = gj + np.array([_dbox_gj_at(airfoil, chord_at, tubes[k].od_m, v, dbox_thickness_m, settings)
-                            for v, k in zip(y, member)])
+    gj = strip_gj_nm2(spar, airfoil, dbox_thickness_m, chord_at, y, settings)
     chord = np.array([chord_at(v) for v in y])
     lift_slope = helmbold_lift_slope(aspect_ratio)
     cl_delta, cm_delta = flap_derivatives(AILERON_CHORD_FRACTION, lift_slope)
