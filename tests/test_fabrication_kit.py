@@ -266,14 +266,19 @@ def test_stringers_run_between_the_first_and_last_former(kit_designs, g1_kit, g1
     layout, _, spar, _ = g1_kit_inputs
     stations = former_stations(layout, spar, SETTINGS, _placed(kit_designs, "g1", layout))
     stringers = [s for s in g1_kit.linear if s.kind == "stringer"]
-    assert len(stringers) == STRINGER_COUNT
+    runs: dict[str, list] = {}  # Phase A Task 6: a stringer under g1's LiDAR belly window comes in pieces a, b
+    for s in stringers:
+        runs.setdefault(s.label.rstrip("ab"), []).append(s)
+    assert len(runs) == STRINGER_COUNT
     t_former, side = SETTINGS.sheet_for("former").thickness_m, SETTINGS.stringer_side_m
     first, last = stations[1], stations[-1] + t_former
-    for s in stringers:
-        assert s.start_m[0] == pytest.approx(first) and s.end_m[0] == pytest.approx(last)
-        for x, (_, y, z) in ((first, s.start_m), (last, s.end_m)):
+    for pieces in runs.values():
+        start, end = min(pieces, key=lambda s: s.start_m[0]).start_m, max(pieces, key=lambda s: s.end_m[0]).end_m
+        assert start[0] == pytest.approx(first) and end[0] == pytest.approx(last)
+        for x, (_, y, z) in ((first, start), (last, end)):
             r_in = fuselage_radius_at(layout, x) - SETTINGS.fuselage_cover_thickness_m
             assert math.hypot(y, z) == pytest.approx(r_in - side / 2.0, abs=1e-9)
+    for s in stringers:
         assert s.section_area_m2 == pytest.approx(side**2)
         assert s.length_m == pytest.approx(math.dist(s.start_m, s.end_m))
 
@@ -333,7 +338,8 @@ def test_kit_mass_is_sum_of_parts_tubes_stock_covering_and_glue(case, request):
     assert glue.cg_m == pytest.approx(mp.combine(structure).cg_m, abs=1e-12)
     assert kit.film_area_m2 == pytest.approx(2.0 * _exposed_planform_m2(layout, kit), rel=1e-9)  # M3
     assert kit.film_area_m2 < 2.0 * (layout.wing.area_m2 + layout.htail.area_m2 + layout.vtail.area_m2)
-    assert kit.fuselage_cover_area_m2 == pytest.approx(_frustum_area(layout), rel=1e-6)
+    windows_m2 = sum(w.area_m2 for w in kit.windows)  # Phase A Task 6: g1's LiDAR belly window is cut out
+    assert kit.fuselage_cover_area_m2 == pytest.approx(_frustum_area(layout) - windows_m2, rel=1e-6)
     film = sum(i.mass_kg for n, i in by.items() if n.startswith("film_"))
     assert film == pytest.approx(SETTINGS.film_kg_m2 * kit.film_area_m2, rel=1e-9)
     cover = SETTINGS.fuselage_cover_kg_m2 * kit.fuselage_cover_area_m2
@@ -673,7 +679,9 @@ def test_boom_end_motor_reaching_back_into_its_plate_is_unavailable(vtail_kits):
 
 def test_boom_end_pusher_notes_the_motor_wiring(vtail_kits, g1_kit):
     assert BOOM_MOTOR_WIRING_NOTE in vtail_kits["g1"].kit.notes
-    assert g1_kit.notes == ()  # the tractor's build sheet is unchanged
+    # the tractor's build sheet is unchanged, bar the belly window under g1's LiDAR (Phase A Task 6)
+    assert BOOM_MOTOR_WIRING_NOTE not in g1_kit.notes
+    assert [n.split(":")[0] for n in g1_kit.notes] == ["Belly window BW-1"]
 
 
 def test_folding_prop_note_for_hand_launched_pusher(vtail_kits):
@@ -688,7 +696,7 @@ def test_folding_prop_note_for_hand_launched_pusher(vtail_kits):
 
 def test_folding_prop_note_follows_the_flag_for_a_tractor_too(g1_kit):
     """Controller ruling (Task 6): any hand-launched aircraft whose tip is below the belly line folds its prop."""
-    assert with_clearance_notes(g1_kit, True).notes == (FOLDING_PROP_NOTE,)
+    assert with_clearance_notes(g1_kit, True).notes == (*g1_kit.notes, FOLDING_PROP_NOTE)  # after the window note
     assert with_clearance_notes(g1_kit, False) == g1_kit
 
 

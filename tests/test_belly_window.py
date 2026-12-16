@@ -1,0 +1,192 @@
+"""Phase A Task 6: the belly window in the laser-cut kit. A payload that looks out of the pod (`has_window`) gets its
+tray cut into a window frame, a zero-mass view column notches the formers below it, the fuselage cover loses the
+window's area, stringers crossing the window are split, and the build sheet carries a note."""
+
+import dataclasses
+import math
+
+import pytest
+
+build123d = pytest.importorskip("build123d")
+
+from src.schemas.components import SelectedBOM  # noqa: E402
+from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
+from src.schemas.payload_catalog import payload_spec  # noqa: E402
+from src.schemas.state import SizingOutput  # noqa: E402
+from src.tools.aero_cad import components  # noqa: E402
+from src.tools.aero_cad.airfoil_geometry import load_airfoil  # noqa: E402
+from src.tools.aero_cad.components import PlacedComponent, overlap_volume_m3  # noqa: E402
+from src.tools.aero_cad.layout import AircraftLayout  # noqa: E402
+from src.tools.fabrication.belly_window import (WINDOW_LEDGE_M, BellyWindow, crossing_stringers,  # noqa: E402
+                                                 split_stringers, view_columns, window_note)
+from src.tools.fabrication.build_kit import build_kit  # noqa: E402
+from src.tools.fabrication.fittings import VOLUME_EPS_M3  # noqa: E402
+from src.tools.fabrication.fuselage_parts import STRINGER_COUNT  # noqa: E402
+from src.tools.fabrication.kit import Kit, KitPart, LinearStock, part_solid  # noqa: E402
+from src.tools.fabrication.kit_export import build_sheet_text  # noqa: E402
+from tests.cad_helpers import _fitted_layout, real_components  # noqa: E402
+
+Design = tuple[SizingOutput, SelectedBOM]
+Built = tuple[Kit, AircraftLayout, tuple[PlacedComponent, ...]]
+LIDAR, MINI_SAR, ZT30 = "LiDAR mapping unit", "Mini SAR", "SIYI ZT30"
+LIDAR_LENGTH_M, LIDAR_WIDTH_M = 0.15, 0.10  # the catalogue envelope (payload_catalog), x by y
+BOX_TOL_M = 1e-6
+AREA_TOL_M2 = 1e-9
+LOWEST_PAIR = ["ST-6", "ST-7"]  # the stringers either side of the bottom centreline (fuselage_parts angles)
+
+
+def _with_payload(design: Design, model: str) -> Design:
+    sizing, bom = design
+    return sizing, bom.model_copy(update={"payload": payload_spec(model), "payload_booked": None})
+
+
+def _placed(design: Design, layout: AircraftLayout) -> tuple[PlacedComponent, ...]:
+    """As tests/golden.py `_kit_text`: the payload, cruise motor and test battery, plus the VTOL motors."""
+    return (*real_components({"g1": design}, "g1", layout), *components.vtol_motors(design[1], layout))
+
+
+def _built(design: Design, windowed: bool = True) -> Built:
+    layout = _fitted_layout(*design)
+    placed = _placed(design, layout)
+    if not windowed:
+        placed = tuple(dataclasses.replace(c, has_window=False) for c in placed)
+    return build_kit(design[0], layout, load_airfoil(layout.airfoil), placed, DEFAULT_FABRICATION), layout, placed
+
+
+@pytest.fixture(scope="module")
+def lidar_design(kit_designs: dict) -> Design:
+    return _with_payload(kit_designs["g1"], LIDAR)
+
+
+@pytest.fixture(scope="module")
+def lidar(lidar_design: Design) -> Built:
+    return _built(lidar_design)
+
+
+def _part(kit: Kit, label: str) -> KitPart:
+    return next(p for p in kit.parts if p.label == label)
+
+
+def _fuselage_cover_m2(kit: Kit) -> float:
+    return sum(c.area_m2 for c in kit.covering if c.kind == "fuselage")
+
+
+def test_lidar_kit_has_one_belly_window(lidar: Built) -> None:
+    kit = lidar[0]
+    assert len(kit.windows) == 1
+    window = kit.windows[0]
+    assert window.label == "BW-1" and window.component == "payload"
+    assert 2.0 * window.half_width_m == pytest.approx(LIDAR_WIDTH_M - 2.0 * WINDOW_LEDGE_M, abs=BOX_TOL_M)
+    assert window.x1_m - window.x0_m == pytest.approx(LIDAR_LENGTH_M - 2.0 * WINDOW_LEDGE_M, abs=BOX_TOL_M)
+
+
+def test_payload_tray_is_the_window_frame(lidar: Built) -> None:
+    kit = lidar[0]
+    window = kit.windows[0]
+    tray = _part(kit, "P-payload")
+    inner = tray.outline.inner_wires()
+    assert len(inner) == 1
+    box = inner[0].bounding_box()
+    at = tray.location.position  # the tray's local origin is the component centre (x, y)
+    assert (box.min.X + at.X, box.max.X + at.X) == pytest.approx((window.x0_m, window.x1_m), abs=BOX_TOL_M)
+    assert (box.min.Y + at.Y, box.max.Y + at.Y) == pytest.approx((-window.half_width_m, window.half_width_m),
+                                                                 abs=BOX_TOL_M)
+
+
+def test_no_ply_part_or_stringer_blocks_the_view(lidar: Built) -> None:
+    kit, layout, placed = lidar
+    window = kit.windows[0]
+    column = view_columns(placed, layout)[0].solid()
+    blocking = [p.label for p in kit.parts if overlap_volume_m3(part_solid(p, DEFAULT_FABRICATION), column)
+                > VOLUME_EPS_M3]
+    assert blocking == []
+    for s in kit.linear:
+        if s.kind != "stringer":
+            continue
+        lo, hi = sorted((s.start_m[0], s.end_m[0]))
+        misses_x = hi <= window.x0_m + BOX_TOL_M or lo >= window.x1_m - BOX_TOL_M
+        clears_y = min(abs(s.start_m[1]), abs(s.end_m[1])) > window.half_width_m
+        above = min(s.start_m[2], s.end_m[2]) > 0.0  # over the top of the pod: not in a belly window's view
+        assert misses_x or clears_y or above, s.label
+
+
+def test_cover_area_loses_the_window(lidar_design: Design, lidar: Built) -> None:
+    kit = lidar[0]
+    windowless = _built(lidar_design, windowed=False)[0]
+    assert windowless.windows == ()
+    assert _fuselage_cover_m2(kit) == pytest.approx(_fuselage_cover_m2(windowless) - kit.windows[0].area_m2,
+                                                    abs=AREA_TOL_M2)
+
+
+def test_split_stringers_keep_their_line(lidar: Built) -> None:
+    """The split pieces of a stringer lie on its straight line, ending at the window's x0 and starting at its x1."""
+    kit = lidar[0]
+    window = kit.windows[0]
+    pieces = {s.label: s for s in kit.linear if s.kind == "stringer"}
+    split = sorted(label[:-1] for label in pieces if label.endswith("a"))
+    assert split, "the lowest stringer pair crosses the window"
+    for base in split:
+        a, b = pieces[f"{base}a"], pieces[f"{base}b"]
+        assert a.end_m[0] == pytest.approx(window.x0_m) and b.start_m[0] == pytest.approx(window.x1_m)
+        assert a.length_m == pytest.approx(math.dist(a.start_m, a.end_m))
+        assert b.length_m == pytest.approx(math.dist(b.start_m, b.end_m))
+
+
+def test_only_the_stringers_under_the_window_are_split(lidar: Built) -> None:
+    """The window is in the belly: a stringer over the top of the pod, at the same |y|, keeps its full length."""
+    stringers = [s for s in lidar[0].linear if s.kind == "stringer"]
+    whole = {f"ST-{k}" for k in range(1, STRINGER_COUNT + 1)}
+    split = sorted({s.label[:-1] for s in stringers if s.label not in whole})
+    assert split == LOWEST_PAIR  # 247.5 and 292.5 deg: y = +-0.38 r, under the payload
+    assert all(s.label in whole for s in stringers if s.start_m[2] > 0.0)
+
+
+def test_window_note_is_on_the_build_sheet(lidar: Built) -> None:
+    notes = [n for n in lidar[0].notes if n.startswith("Belly window BW-1:")]
+    assert len(notes) == 1 and "not checked" in notes[0]
+    sheet = build_sheet_text(lidar[0], DEFAULT_FABRICATION, {})
+    assert f"**Note:** {notes[0]}." in sheet and "checked.." not in sheet  # the sheet adds the full stop
+
+
+def test_window_note_names_the_cut_and_the_split_stringers() -> None:
+    window = BellyWindow("BW-1", "payload", 0.4732, 0.6192, 0.048)
+    assert window_note(window, ["ST-6", "ST-7"]) == (
+        "Belly window BW-1: cut 146 x 96 mm in the fuselage cover under the payload (x = 473-619 mm); P-payload is its "
+        "frame (2 mm ledge, an estimate); stringers ST-6, ST-7 end at the window; window mounting and the stringer "
+        "load path are not checked")
+    assert "stringers none end" in window_note(window, [])
+
+
+@pytest.mark.parametrize("model", [MINI_SAR, ZT30])
+def test_no_window_for_rf_or_external_payloads(kit_designs: dict, model: str) -> None:
+    kit = _built(_with_payload(kit_designs["g1"], model))[0]
+    assert kit.windows == ()
+    if model == MINI_SAR:
+        assert _part(kit, "P-payload").outline.inner_wires() == []
+
+
+def _stringer(label: str, x0: float, x1: float, y: float = -0.03, z: float = -0.07) -> LinearStock:
+    return LinearStock(label, "stringer", 9e-6, 160.0, x1 - x0, (x0, y, z), (x1, y, z))
+
+
+WINDOW = BellyWindow("BW-1", "payload", 0.40, 0.55, 0.048)
+
+
+def test_a_stringer_starting_inside_the_window_keeps_only_its_aft_piece() -> None:
+    """The window may start ahead of the first former after the firewall (where the stringers start): the stringer
+    is cut back to the window's aft edge, not refused (a refusal would grow the pod in the kit gate)."""
+    (aft,) = split_stringers([_stringer("ST-6", 0.45, 0.90)], [WINDOW], 0.003)
+    assert (aft.label, aft.start_m[0], aft.end_m[0]) == ("ST-6b", 0.55, 0.90)
+    assert aft.length_m == pytest.approx(0.35)
+
+
+def test_a_stringer_ending_inside_the_window_keeps_only_its_fore_piece() -> None:
+    (fore,) = split_stringers([_stringer("ST-7", 0.10, 0.50)], [WINDOW], 0.003)
+    assert (fore.label, fore.start_m[0], fore.end_m[0]) == ("ST-7a", 0.10, 0.40)
+
+
+def test_a_stringer_wholly_inside_the_window_is_dropped_and_others_pass_through() -> None:
+    inside, beside, above = (_stringer("ST-6", 0.42, 0.53), _stringer("ST-8", 0.1, 0.9, y=-0.07, z=-0.03),
+                             _stringer("ST-3", 0.1, 0.9, y=-0.03, z=0.07))
+    assert split_stringers([inside, beside, above], [WINDOW], 0.003) == [beside, above]
+    assert crossing_stringers([inside, beside, above], WINDOW, 0.003) == ["ST-6"]
