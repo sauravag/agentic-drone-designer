@@ -19,8 +19,7 @@ from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
 from src.schemas.state import NO_KIT_PREFIX  # noqa: E402
 from src.tools.aero_cad import build, cad_packer, components, mass_properties, stability, structure  # noqa: E402
 from src.tools.aero_cad.airfoil_geometry import camber_at, load_airfoil, write_selig_dat  # noqa: E402
-from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, FUSELAGE_PROFILE, AircraftLayout,  # noqa: E402
-                                       layout_from_sizing)
+from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
 from src.tools.electrical.avionics_set import airspeed_allowance_kg  # noqa: E402
 from src.tools.electrical import placement  # noqa: E402
 from src.tools.electrical.placement import SYSTEMS_ITEM, WIRING_ITEM  # noqa: E402
@@ -430,28 +429,6 @@ def test_open_oml_surface_is_rejected(designs: dict, tmp_path: Path) -> None:
     build123d.export_step(build123d.Box(1, 1, 1).faces()[0], str(open_shell), unit=build123d.Unit.M)
     with pytest.raises(cad_packer.CADPackingError, match="not watertight"):
         cad_packer.pack_layout(sizing, bom, _synthetic_aero(lay), lay, open_shell)
-
-
-def test_search_keeps_the_wing_root_off_the_fuselage_section_breaks(designs: dict, tmp_path: Path) -> None:
-    """OpenVSP's surface intersection leaves no solid OML when the wing root's leading edge lands on a fuselage
-    cross-section (g1 at scan station 0.15: its LE on the 0.15 L profile break, 2026-12-16 Docker run). The search
-    evaluates the nearest station aft that keeps the root's LE and TE clear of every break instead."""
-    sizing, bom = designs["g1"]
-    analysed: list[AircraftLayout] = []
-    synthetic = _synthetic_analyser(tmp_path)
-
-    def analyse(layout: AircraftLayout) -> build.OmlAnalysis:
-        analysed.append(layout)
-        return synthetic(layout)
-
-    search = build._Search(sizing, bom, analyse)
-    on_break = layout_from_sizing(sizing, FUSELAGE_PROFILE[0][0], search.min_diameter, search.min_length)
-    assert not build.wing_root_clear_of_section_breaks(on_break)
-    search.evaluate(FUSELAGE_PROFILE[0][0])
-    assert len(analysed) == 1 and build.wing_root_clear_of_section_breaks(analysed[0])
-    assert FUSELAGE_PROFILE[0][0] < analysed[0].wing_station <= FUSELAGE_PROFILE[0][0] + build.SECTION_BREAK_CLEARANCE
-    search.evaluate(DEFAULT_WING_STATION)
-    assert analysed[1].wing_station == DEFAULT_WING_STATION  # a station clear of the breaks is not moved
 
 
 def test_search_does_not_extrapolate_across_a_packing_jump(designs: dict, tmp_path: Path) -> None:

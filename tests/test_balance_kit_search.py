@@ -67,3 +67,51 @@ def test_no_kit_anywhere_returns_the_first_balanced_station_within_the_hunt_budg
 def test_group_3_stops_at_the_first_balanced_station(monkeypatch: pytest.MonkeyPatch) -> None:
     design = _run(monkeypatch, SHELL_GROUP, {0.35})
     assert design.layout.wing_station == FIRST_STATION and design.total_iterations == 1
+
+
+# ------------------------------------------------- OML trim failure at a fuselage section break (fix round 2) ---
+BREAK: float = 0.15  # FUSELAGE_PROFILE's first section break; the stub pod is 1 m, so the wing LE fraction = station
+
+
+def _trim_search(monkeypatch: pytest.MonkeyPatch, fails: callable) -> tuple[build._Search, list[float]]:
+    """A search whose stub OpenVSP export leaves no solid OML at the stations `fails` names (as g1 at 0.15 did,
+    Docker 2026-12-16); every other station packs at the band's target margin. Returns the search and the stations
+    analysed, in order."""
+    monkeypatch.setattr(build, "kit_fuselage_diameter_m", lambda *_, **__: 0.1)
+    monkeypatch.setattr(build, "required_fuselage_length_m", lambda *_: 1.0)
+    monkeypatch.setattr(build, "layout_from_sizing", lambda _s, station, *_a, **_k: _layout(station))
+    monkeypatch.setattr(build, "pack_layout", lambda *_a, **_k: _packing(BAND.target, False))
+    analysed: list[float] = []
+
+    def analyse(layout: SimpleNamespace) -> build.OmlAnalysis:
+        analysed.append(layout.wing_station)
+        if fails(layout.wing_station):
+            raise build.OmlNotWatertightError("OML STEP oml.step has no solid: the surface is not watertight")
+        return build.OmlAnalysis(None, Path("oml.vsp3"), Path("oml.step"))  # type: ignore[arg-type]
+
+    sizing = SimpleNamespace(dod_group=SHELL_GROUP, fuselage_diameter_m=0.1, kit_pod_anchor_m=None)
+    bom = SimpleNamespace(cruise_propeller=SimpleNamespace(diameter_m=0.3))
+    return build._Search(sizing, bom, analyse), analysed  # type: ignore[arg-type]
+
+
+def test_an_untrimmable_station_is_retried_once_at_the_nearest_station_clear_of_the_breaks(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    search, analysed = _trim_search(monkeypatch, lambda station: station == BREAK)
+    design = search.evaluate(BREAK)
+    retry: float = BREAK + build.SECTION_BREAK_CLEARANCE  # 0.145 and 0.155 are equally near: aft is taken
+    assert design is not None and design.layout.wing_station == pytest.approx(retry)
+    assert analysed == [BREAK, pytest.approx(retry)]
+    assert search.evaluate(retry) is design and len(analysed) == 2  # cached under the station actually built
+
+
+def test_a_station_on_a_break_that_trims_is_built_unmoved(monkeypatch: pytest.MonkeyPatch) -> None:
+    search, analysed = _trim_search(monkeypatch, lambda station: False)
+    design = search.evaluate(0.25)  # the LE on the 0.25 break: OpenVSP trims it, so the search keeps it
+    assert design is not None and design.layout.wing_station == 0.25 and analysed == [0.25]
+
+
+def test_an_unbuildable_station_is_booked_and_the_search_goes_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    search, analysed = _trim_search(monkeypatch, lambda station: abs(station - BREAK) < 0.02)
+    assert search.evaluate(BREAK) is None  # its retry station fails too: booked, not raised
+    assert "OmlNotWatertightError" in search.reasons
+    assert search.evaluate(0.30) is not None  # the search continues

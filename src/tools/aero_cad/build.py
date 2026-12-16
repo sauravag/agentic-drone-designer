@@ -10,13 +10,14 @@ testable without OpenVSP.
 import logging
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Callable, Final
+from typing import Callable, Final, Optional
 
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, SizingOutput
 from src.tools.aero_cad.cad_packer import (
     CADPackingError,
+    OmlNotWatertightError,
     PackingResult,
     PackingSlotError,
     export_artifacts,
@@ -45,10 +46,13 @@ STATION_DECIMALS: Final[int] = 6  # evaluated stations are keyed rounded to this
 # many halvings, and never of a gap narrower than JUMP_MIN_WIDTH (fraction of fuselage length).
 MAX_JUMP_BISECTIONS: Final[int] = 3
 JUMP_MIN_WIDTH: Final[float] = 0.01
-# OpenVSP's surface intersection leaves no solid OML when the wing root's leading or trailing edge lands on a fuselage
-# cross-section (g1, Docker 2026-12-16: LE on the 0.15 L profile break gave 0 solids; 0.14, 0.155 and 0.16 gave 1).
-# The search keeps both this far (fraction of fuselage length) off every break: an estimate, the smallest step tried.
+# OpenVSP's surface intersection can leave no solid OML when the wing root's leading edge lands on a fuselage
+# cross-section (g1, Docker 2026-12-16: LE on the 0.15 L profile break gave 0 solids; 0.14, 0.155 and 0.16 gave 1; the
+# LE on the 0.25 L break trimmed). When a station's OML has no solid, the search retries once at the nearest station
+# whose root LE and TE keep this far (fraction of fuselage length) off every break: an estimate, the smallest step
+# tried.
 SECTION_BREAK_CLEARANCE: Final[float] = 0.005
+RETRY_STATION_STEP: Final[float] = 0.001  # stations tried either side of an untrimmable one, nearest first
 SECTION_BREAKS: Final[tuple[float, ...]] = tuple(x for x, _ in FUSELAGE_PROFILE)
 
 
@@ -141,25 +145,53 @@ class _Search:
         return layout_from_sizing(self.sizing, station, self.min_diameter, self.min_length,
                                   propeller_diameter_m=self.bom.cruise_propeller.diameter_m)
 
-    def _layout_off_section_breaks(self, station: float) -> AircraftLayout:
-        """The layout at `station`, or at the nearest station aft (in SECTION_BREAK_CLEARANCE steps, within the
-        station bounds) whose wing root clears the fuselage section breaks (`wing_root_clear_of_section_breaks`)."""
-        layout = self._layout(station)
-        steps: int = 2 * len(SECTION_BREAKS)  # each break can push the LE and then the TE once
-        for i in range(1, steps + 1):
-            moved = round(station + i * SECTION_BREAK_CLEARANCE, STATION_DECIMALS)
-            if wing_root_clear_of_section_breaks(layout) or moved > WING_STATION_BOUNDS[1]:
-                break
-            layout = self._layout(moved)
-        return layout
+    def _clear_station_near(self, station: float) -> Optional[float]:
+        """The station nearest `station` (aft first on a tie, within WING_STATION_BOUNDS) whose wing root clears
+        every fuselage section break (`wing_root_clear_of_section_breaks`); None when there is none."""
+        lo, hi = WING_STATION_BOUNDS
+        for k in range(1, int(round((hi - lo) / RETRY_STATION_STEP)) + 1):
+            for candidate in (station + k * RETRY_STATION_STEP, station - k * RETRY_STATION_STEP):
+                candidate = round(candidate, STATION_DECIMALS)
+                if not lo <= candidate <= hi:
+                    continue
+                try:
+                    if wing_root_clear_of_section_breaks(self._layout(candidate)):
+                        return candidate
+                except PusherBoomClearanceError:
+                    continue
+        return None
+
+    def _retry_off_breaks(self, station: float, exc: OmlNotWatertightError) -> BalancedDesign | None:
+        """`station`'s OML has no solid: book it unbuildable and evaluate, once, the nearest station whose wing root
+        clears the section breaks (cached under the station built). A retry that fails too is booked, not raised."""
+        retry = self._clear_station_near(station)
+        if retry is None:
+            return self._infeasible(len(self.evaluated) + 1, station, exc)
+        logger.info("[Tool] build_aero_cad: wing station %.3f -> %s; retrying at %.3f", station, exc, retry)
+        self.evaluated[station] = None  # it cost a run; nothing to bracket with
+        if retry in self.evaluated:
+            return self.evaluated[retry]
+        try:
+            return self._build(retry)
+        except OmlNotWatertightError as again:
+            return self._infeasible(len(self.evaluated) + 1, retry, again)
 
     def evaluate(self, station: float) -> BalancedDesign | None:
+        """The design at `station` (cached), None when it is infeasible; an untrimmable OML is retried once beside
+        it (`_retry_off_breaks`)."""
         station = round(station, STATION_DECIMALS)
         if station in self.evaluated:
             return self.evaluated[station]
+        try:
+            return self._build(station)
+        except OmlNotWatertightError as exc:
+            return self._retry_off_breaks(station, exc)
+
+    def _build(self, station: float) -> BalancedDesign | None:
+        """Analyse and pack the layout at `station`; raises OmlNotWatertightError when its OML has no solid."""
         n: int = len(self.evaluated) + 1
         try:
-            layout = self._layout_off_section_breaks(station)
+            layout = self._layout(station)
         except PusherBoomClearanceError as exc:  # floored pod, forward station: the boom cannot reach past its root
             return self._infeasible(n, station, exc)
         analysis = self.analyse(layout)
@@ -268,6 +300,8 @@ def _infeasibility(search: _Search) -> str:
         causes.append(f"wiring ({search.reasons[WiringError.__name__]})")
     if PusherBoomClearanceError.__name__ in search.reasons:
         causes.append(f"pusher boom clearance ({search.reasons[PusherBoomClearanceError.__name__]})")
+    if OmlNotWatertightError.__name__ in search.reasons:
+        causes.append(f"OML not trimmed ({search.reasons[OmlNotWatertightError.__name__]})")
     return "; ".join(causes) or "no station evaluated"
 
 

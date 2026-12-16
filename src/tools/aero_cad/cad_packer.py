@@ -83,6 +83,10 @@ class CADPackingError(RuntimeError):
     """The aircraft cannot be packaged (e.g. no airframe mass left, or no collision-free slot)."""
 
 
+class OmlNotWatertightError(CADPackingError):
+    """OpenVSP's trimmed OML STEP holds no solid (it could not trim the surfaces into a closed shell)."""
+
+
 class PackingSlotError(CADPackingError):
     """No collision-free, skin-contained fuselage slot for the battery or avionics bay."""
 
@@ -233,7 +237,7 @@ def _load_oml(oml_step: Path) -> bd.Shape:
     imported: bd.Shape = bd.import_step(str(oml_step)).scale(STEP_IMPORT_TO_M)
     solids = imported.solids()
     if not solids:
-        raise CADPackingError(f"OML STEP {oml_step} has no solid: the surface is not watertight")
+        raise OmlNotWatertightError(f"OML STEP {oml_step} has no solid: the surface is not watertight")
     # Solids only: OpenVSP's trimmed STEP also carries wire-edge compounds, and a boolean against the whole compound
     # returns the probe itself (every part would look inside the OML: interference and containment checks break).
     # Several solids are fused, so an overlap (an unfused wing root in the pod) is counted once, never summed.
