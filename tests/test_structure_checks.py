@@ -3,17 +3,24 @@
 import numpy as np
 import pytest
 
-from src.schemas.fabrication import DEFAULT_FABRICATION, TubeStock
+from src.schemas.fabrication import DEFAULT_CARBON_SHEAR_MODULUS_PA_BASIS, DEFAULT_FABRICATION, TubeStock
 from src.schemas.structure import FlutterRecord, StructureChecks
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME
 from src.tools.fabrication.spar_choice import wing_spar_choice
 from src.tools.fabrication.structure_checks import (
-    NO_BALANCING_NOTE, TAIL_TORSION_NOTE, member_at, section_thickness_ratio, structure_checks, tail_flutter,
-    tail_gust_records, tail_members_from_tubes, tail_panel_geometry, wing_flutter, wing_panel_geometry,
+    NO_BALANCING_NOTE, TAIL_TORSION_NOTE, SparEndsInboard, member_at, section_thickness_ratio, structure_checks,
+    tail_flutter, tail_gust_records, tail_members_from_tubes, tail_panel_geometry, wing_flutter, wing_panel_geometry,
 )
-from src.tools.fabrication.tubes import SparSegment, tail_panel_load_n, tube_torsional_stiffness_nm2
-from src.tools.fabrication.wing_parts import panel_planform, panel_start_m, tail_spar_tubes
+from src.tools.fabrication.tubes import (
+    FIT_EPS_M, SparSegment, spar_member_at, tail_panel_count, tail_panel_load_n, tube_torsional_stiffness_nm2,
+)
+from src.tools.fabrication.wing_parts import (
+    first_rib_without_hole, panel_planform, panel_start_m, spar_depth_at, tail_spar_tubes,
+)
+from src.tools.structures.gust_loads import (
+    panel_gust_load_n, tail_lift_slope_per_rad, wing_gust_basis, wing_gust_cases,
+)
 from src.tools.fabrication.wing_stiffness import strip_gj_nm2, torsional_stiffness_nm2_at
 from src.tools.structures.flutter import in_calibrated_range
 from src.tools.structures.gust_basis import default_service_ceiling_m
@@ -31,8 +38,20 @@ def g1():
     layout = fitted_layout(sizing, bom)
     airfoil, tail_airfoil = load_airfoil(layout.airfoil), load_airfoil(TAIL_AIRFOIL_NAME)
     spar = wing_spar_choice(sizing, layout, airfoil, SETTINGS)
-    members = tail_members_from_tubes(layout, tail_spar_tubes(sizing, layout, tail_airfoil, SETTINGS), SETTINGS)
+    members = tail_members_from_tubes(layout, tail_spar_tubes(sizing, layout, tail_airfoil, SETTINGS), tail_airfoil,
+                                      SETTINGS)
     return sizing, layout, airfoil, tail_airfoil, spar, members
+
+
+@pytest.fixture(scope="module")
+def g2_vtail():
+    """(sizing, layout, tail airfoil, tail members) of the saved g2_vtail kit design (V-tail on a root block)."""
+    _, sizing, bom = saved_kit_design("g2_vtail")
+    layout = fitted_layout(sizing, bom, with_propeller=True)
+    tail_airfoil = load_airfoil(TAIL_AIRFOIL_NAME)
+    members = tail_members_from_tubes(layout, tail_spar_tubes(sizing, layout, tail_airfoil, SETTINGS), tail_airfoil,
+                                      SETTINGS)
+    return sizing, layout, tail_airfoil, members
 
 
 @pytest.fixture(scope="module")
@@ -67,6 +86,18 @@ def test_member_at_takes_the_inboard_member_and_refuses_a_station_off_the_spar()
     assert member_at(segments, 0.10) == inner and member_at(segments, 0.15) == outer
     with pytest.raises(ValueError):
         member_at(segments, 0.25)
+
+
+def test_spar_member_at_refuses_a_station_off_the_spar_with_a_value_error(g1):
+    spar = g1[4]
+    assert spar_member_at(spar, spar.joint_y_m) == spar.segments[0].tube
+    with pytest.raises(ValueError):
+        spar_member_at(spar, spar.segments[-1].y_end_m + 0.01)
+
+
+def test_carbon_shear_modulus_carries_its_basis():
+    assert "Rock West" in DEFAULT_CARBON_SHEAR_MODULUS_PA_BASIS
+    assert "800,000 psi" in DEFAULT_CARBON_SHEAR_MODULUS_PA_BASIS
 
 
 def test_naca_four_digit_sections_take_their_designated_thickness():
@@ -106,12 +137,60 @@ def test_g1_tails_are_inside_the_range_and_gated(g1):
         assert estimate.gj_nm2 == tube_torsional_stiffness_nm2(tube, SETTINGS)
 
 
-def test_tail_members_run_from_the_panel_start_to_the_tip(g1):
-    _, layout, _, _, _, members = g1
+def _assert_ends_where_the_kit_spar_fits(layout, surface, tail_airfoil, segment):
+    plan, start = panel_planform(surface), panel_start_m(layout, surface, SETTINGS)
+    assert segment.y_start_m == start and start < segment.y_end_m <= plan.semi_span_m
+    depth = spar_depth_at(plan, tail_airfoil, SETTINGS, root_doubler_m=None)
+    assert depth(segment.y_end_m) >= segment.tube.od_m - FIT_EPS_M  # the depth still admits the tube there
+    blocked = first_rib_without_hole(plan, start, tail_airfoil, segment.tube, SETTINGS)
+    assert blocked is None or segment.y_end_m < blocked  # inboard of the first rib that cannot carry its hole
+
+
+def test_tail_members_run_from_the_panel_start_to_where_the_spar_fits(g1):
+    _, layout, _, tail_airfoil, _, members = g1
     for surface in layout.tail_surfaces:
         (segment,) = members[surface.name]
-        assert segment.y_start_m == panel_start_m(layout, surface, SETTINGS)
-        assert segment.y_end_m == panel_planform(surface).semi_span_m
+        _assert_ends_where_the_kit_spar_fits(layout, surface, tail_airfoil, segment)
+
+
+def test_a_tail_spar_too_thick_for_the_outboard_ribs_gets_no_flutter_credit(g1):
+    sizing, layout, airfoil, tail_airfoil, spar, members = g1
+    htail = next(t for t in layout.tail_surfaces if t.name == "htail")
+    thick = TubeStock(od_m=0.008, id_m=0.006)  # fits the root ribs, not the thin outboard ones
+    short = tail_members_from_tubes(layout, {**{k: v[0].tube for k, v in members.items()}, "htail": thick},
+                                    tail_airfoil, SETTINGS)
+    (segment,) = short["htail"]
+    _assert_ends_where_the_kit_spar_fits(layout, htail, tail_airfoil, segment)
+    panel = tail_panel_geometry(layout, htail, tail_airfoil, SETTINGS)
+    mid = panel_start_m(layout, htail, SETTINGS) + 0.5 * panel.length_m
+    assert segment.y_end_m < mid
+    with pytest.raises(SparEndsInboard):
+        tail_flutter(layout, htail, short["htail"], tail_airfoil, SETTINGS, sizing.v_cruise_ms, ALTITUDE_M)
+    result = structure_checks(sizing, layout, airfoil, spar, short, SETTINGS, ALTITUDE_M)
+    record = next(r for r in result.flutter if r.surface == "htail")
+    assert record.gated and not record.passed and record.flutter_speed_ms == 0.0
+    assert "inboard of the 50 % station" in record.note and f"{segment.y_end_m:.3f}" in record.note
+    assert record in result.flutter_shortfalls
+
+
+def test_v_tail_panels_take_the_panel_normal_gust_and_their_own_spar(g2_vtail):
+    sizing, layout, tail_airfoil, members = g2_vtail
+    (surface,) = layout.tail_surfaces
+    assert surface.planform.is_symmetric and 0.0 < surface.dihedral_deg < 90.0
+    plan = surface.planform
+    slope = tail_lift_slope_per_rad(2.0 * plan.semi_span_m, plan.area_m2, is_fin=False)
+    expected = max(panel_gust_load_n(case, surface.dihedral_deg, plan.area_m2 / tail_panel_count(surface), slope)
+                   for case in wing_gust_cases(wing_gust_basis(sizing)))
+    (record,) = tail_gust_records(sizing, layout, SETTINGS)
+    assert record.surface == surface.name and record.gust_panel_load_n == pytest.approx(expected)
+    assert record.r35_panel_load_n == pytest.approx(tail_panel_load_n(sizing, surface, SETTINGS))
+    (segment,) = members[surface.name]
+    _assert_ends_where_the_kit_spar_fits(layout, surface, tail_airfoil, segment)
+    estimate = tail_flutter(layout, surface, members[surface.name], tail_airfoil, SETTINGS, sizing.v_cruise_ms,
+                            ALTITUDE_M)
+    assert estimate.gated and estimate.panel.thickness_ratio == 0.10
+    assert estimate.panel.length_m == pytest.approx(plan.semi_span_m - panel_start_m(layout, surface, SETTINGS))
+    assert estimate.gj_nm2 == tube_torsional_stiffness_nm2(segment.tube, SETTINGS)
 
 
 def test_structure_checks_lists_both_wing_gust_cases_and_every_tail(g1, checks):

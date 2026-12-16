@@ -113,6 +113,10 @@ FABRICATION_GLUE_DESCRIPTION: Final[str] = "Adhesive mass as a fraction of struc
 DEFAULT_CARBON_DENSITY_KG_M3: Final[float] = 1600.0
 DEFAULT_CARBON_MODULUS_PA: Final[float] = 70e9
 DEFAULT_CARBON_SHEAR_MODULUS_PA: Final[float] = 5e9
+DEFAULT_CARBON_SHEAR_MODULUS_PA_BASIS: Final[str] = (
+    "Conservative round-down of Rock West's classical-lamination estimate GXY = 800,000 psi (about 5.52 GPa) for a "
+    "pultruded unidirectional carbon tube: a vendor estimate, not tested; no tested hobby-tube G was found "
+    "(docs/research/2026-12-16-carbon-tube-shear-modulus-sources.md).")
 DEFAULT_BALSA_SHEAR_MODULUS_PA: Final[float] = 0.13e9
 # The D-box sheet ladder (R45): the stiffness check tries each, thinnest first, and fits the first that passes.
 DEFAULT_DBOX_SHEET_THICKNESSES_M: Final[tuple[float, ...]] = (0.0015, 0.002, 0.0025, 0.003)

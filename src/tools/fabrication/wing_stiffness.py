@@ -228,7 +228,13 @@ def torsional_stiffness_nm2_at(spar: SparPlan, airfoil: AirfoilShape, dbox_thick
 def strip_gj_nm2(spar: SparPlan, airfoil: AirfoilShape, dbox_thickness_m: Optional[float],
                  chord_at: Callable[[float], float], y: np.ndarray, settings: FabricationSettings) -> np.ndarray:
     """GJ at each station of `y` (vectorised over the spar's members): what `wing_stiffness` integrates."""
-    member = _member_index(spar, y)
+    return _gj_strips(spar, airfoil, dbox_thickness_m, chord_at, y, _member_index(spar, y), settings)
+
+
+def _gj_strips(spar: SparPlan, airfoil: AirfoilShape, dbox_thickness_m: Optional[float],
+               chord_at: Callable[[float], float], y: np.ndarray, member: np.ndarray,
+               settings: FabricationSettings) -> np.ndarray:
+    """`strip_gj_nm2` on the stations' member indices (`_member_index`)."""
     tubes = [segment.tube for segment in spar.segments]
     gj = np.array([tube_torsional_stiffness_nm2(tube, settings) for tube in tubes])[member]
     if dbox_thickness_m is not None:
@@ -246,7 +252,7 @@ def wing_stiffness(spar: SparPlan, airfoil: AirfoilShape, dbox_thickness_m: Opti
     member = _member_index(spar, y)
     tubes = [segment.tube for segment in spar.segments]
     ei = settings.carbon_modulus_pa * np.array([tube.second_moment_m4 for tube in tubes])[member]
-    gj = strip_gj_nm2(spar, airfoil, dbox_thickness_m, chord_at, y, settings)
+    gj = _gj_strips(spar, airfoil, dbox_thickness_m, chord_at, y, member, settings)
     chord = np.array([chord_at(v) for v in y])
     lift_slope = helmbold_lift_slope(aspect_ratio)
     cl_delta, cm_delta = flap_derivatives(AILERON_CHORD_FRACTION, lift_slope)

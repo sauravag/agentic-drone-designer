@@ -108,9 +108,17 @@ class SparPlan:
         return self.dbox_thickness_m is not None
 
 
+def member_at(segments: Sequence[SparSegment], s_m: float) -> TubeStock:
+    """The member at station s (the inboard one on a step); ValueError when no segment holds it."""
+    for segment in segments:
+        if segment.y_start_m - FIT_EPS_M <= s_m <= segment.y_end_m + FIT_EPS_M:
+            return segment.tube
+    raise ValueError(f"no spar member at s = {s_m:.4f} m")
+
+
 def spar_member_at(spar: SparPlan, y_m: float) -> TubeStock:
     """The spar member at y (the inboard one on a step); the socket stays inside the fuselage."""
-    return next(s for s in spar.segments if s.y_start_m - FIT_EPS_M <= y_m <= s.y_end_m + FIT_EPS_M).tube
+    return member_at(spar.segments, y_m)
 
 
 @dataclass(frozen=True)

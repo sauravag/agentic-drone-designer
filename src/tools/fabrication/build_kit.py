@@ -86,14 +86,13 @@ from src.tools.fabrication.kit import (
     part_solid,
     tube_solid,
 )
-from src.tools.fabrication.rib_outline import camber_point, keeps_web, notched_profile
+from src.tools.fabrication.rib_outline import camber_point
 from src.tools.fabrication.tubes import (
     FIT_EPS_M,
     BoomTipMass,
     SparPlan,
     SparSegment,
     boom_tube,
-    depth_limit_m,
     plate_loads,
     tail_boom_check,
 )
@@ -102,11 +101,11 @@ from src.tools.fabrication.wing_parts import (
     panel_planform,
     panel_point,
     panel_start_m,
-    spar_depth_at,
     tail_panels,
     tail_ribs,
     TailSpars,
-    tail_spar_hole,
+    first_rib_without_hole,
+    tail_spar_depth_end_m,
     tail_spar_tubes,
     clear_rib_stations,
     fin_mounts,
@@ -227,25 +226,13 @@ def _socket_and_pins(layout: AircraftLayout, spar: SparPlan, fuselage: Sequence[
     return sockets + pins
 
 
-def _first_rib_without_hole(surface: SurfacePlanform, start_m: float, airfoil: AirfoilShape, tube: TubeStock,
-                            settings: FabricationSettings) -> Optional[float]:
-    """Station of the first rib too thin to carry the spar hole with the minimum web (the rule `tail_ribs`
-    drills by), or None when every rib carries it."""
-    for index, s in enumerate(panel_rib_stations(start_m, surface.semi_span_m)):
-        hole = tail_spar_hole(surface, airfoil, tube, index, s, settings)
-        if not keeps_web(notched_profile(airfoil, surface.chord_at(s), settings), hole, []):
-            return s
-    return None
-
-
 def _tail_spar(label: str, surface: SurfacePlanform, line: Line, root: float, below_m: float, tube: TubeStock,
                airfoil: AirfoilShape, settings: FabricationSettings) -> TubePart:
     """From just off the root surface (rim clear) out to the tip or where the depth stops admitting the tube, and
     short of the first rib without a hole (rim clear of its inner face, `below_m` inboard of its station)."""
-    depth = spar_depth_at(surface, airfoil, settings, root_doubler_m=None)
-    tip, radius = surface.semi_span_m, tube.od_m / 2.0
-    end = tip if depth(tip) >= tube.od_m - FIT_EPS_M else depth_limit_m(depth, tube.od_m, root, tip)
-    blocked = _first_rib_without_hole(surface, root, airfoil, tube, settings)
+    radius = tube.od_m / 2.0
+    end = tail_spar_depth_end_m(surface, root, tube, airfoil, settings)
+    blocked = first_rib_without_hole(surface, root, airfoil, tube, settings)
     if blocked is not None:
         end = min(end, blocked - below_m - _rim_clearance(line, root, end, radius))
     return _tube_on(label, "tail_spar", tube, line, root + _rim_clearance(line, root, end, radius), end)

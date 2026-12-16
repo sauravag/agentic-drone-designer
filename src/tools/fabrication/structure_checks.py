@@ -5,7 +5,10 @@
   load. No trim balancing load exists when the kit is planned, so the increment stands alone (NO_BALANCING_NOTE).
 - Flutter: NACA TN 4197 on each surface's exposed panel, GJ at the panel's 50 % station from its built structure. The
   wing's GJ is the stiffness check's (spar member plus the balsa D-box when fitted). A tail's GJ is its carbon member
-  only: ribs, film and foam are credited with none (TAIL_TORSION_NOTE), as `foam_assumptions` treats foam.
+  only: ribs, film and foam are credited with none (TAIL_TORSION_NOTE), as `foam_assumptions` treats foam. A tail
+  spar ends at the last rib that carries its hole (the kit's own rule, `first_rib_without_hole`) or where the depth
+  stops admitting it; when that is inboard of the 50 % station, no GJ is credited and the surface is recorded as a
+  gated failure (conservative: an unassessed tail never passes the flutter gate).
 
 Material properties are the fabrication settings' (`carbon_shear_modulus_pa`, `balsa_shear_modulus_pa`), the same
 figures the R43-R45 stiffness checks use.
@@ -20,19 +23,21 @@ from src.schemas.structure import FlutterRecord, GustLoadRecord, StructureChecks
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape, load_airfoil
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME, AircraftLayout, PlacedTailSurface, SurfacePlanform
 from src.tools.fabrication.tubes import (
-    FIT_EPS_M, SparPlan, SparSegment, tail_panel_count, tail_panel_load_n, tube_torsional_stiffness_nm2,
+    FIT_EPS_M, SparPlan, SparSegment, member_at, tail_panel_count, tail_panel_load_n, tube_torsional_stiffness_nm2,
 )
-from src.tools.fabrication.wing_parts import panel_planform, panel_start_m
+from src.tools.fabrication.wing_parts import (
+    first_rib_without_hole, panel_planform, panel_rib_stations, panel_start_m, tail_spar_depth_end_m,
+)
 from src.tools.fabrication.wing_stiffness import torsional_stiffness_nm2_at
-from src.tools.structures.flutter import FlutterEstimate, PanelGeometry, estimate_flutter
+from src.tools.structures.flutter import FlutterEstimate, PanelGeometry, estimate_flutter, required_flutter_speed_ms
 from src.tools.structures.gust_loads import (
     WingGustCase, panel_gust_load_n, tail_lift_slope_per_rad, wing_gust_basis, wing_gust_cases,
 )
 
 __all__ = [
-    "NACA_FOUR_DIGIT_BASIS", "NO_BALANCING_NOTE", "TAIL_TORSION_NOTE", "WING_SURFACE", "flutter_record",
-    "member_at", "section_thickness_ratio", "structure_checks", "tail_flutter", "tail_gust_records",
-    "tail_members_from_tubes", "tail_panel_geometry", "wing_flutter", "wing_panel_geometry",
+    "NACA_FOUR_DIGIT_BASIS", "NO_BALANCING_NOTE", "TAIL_TORSION_NOTE", "WING_SURFACE", "SparEndsInboard",
+    "flutter_record", "member_at", "section_thickness_ratio", "structure_checks", "tail_flutter", "tail_gust_records",
+    "tail_members_from_tubes", "tail_panel_geometry", "tail_spar_end_m", "wing_flutter", "wing_panel_geometry",
 ]
 
 NO_BALANCING_NOTE: Final[str] = (
@@ -79,12 +84,26 @@ def tail_panel_geometry(layout: AircraftLayout, surface: PlacedTailSurface, tail
     return _panel(panel_planform(surface), panel_start_m(layout, surface, settings), tail_airfoil)[0]
 
 
-def member_at(segments: Sequence[SparSegment], s_m: float) -> TubeStock:
-    """The member at station s (the inboard one on a step); ValueError when no segment holds it."""
-    for segment in segments:
-        if segment.y_start_m - FIT_EPS_M <= s_m <= segment.y_end_m + FIT_EPS_M:
-            return segment.tube
-    raise ValueError(f"no spar member at s = {s_m:.4f} m")
+class SparEndsInboard(ValueError):
+    """A tail spar that stops inboard of its panel's 50 % station: TN 4197 has no GJ to credit there."""
+
+    def __init__(self, spar_end_m: float, mid_m: float) -> None:
+        super().__init__(f"spar ends at s = {spar_end_m:.3f} m, inboard of the 50 % station (s = {mid_m:.3f} m): "
+                         f"no torsional stiffness credited")
+        self.spar_end_m = spar_end_m
+        self.mid_m = mid_m
+
+
+def tail_spar_end_m(surface: SurfacePlanform, start_m: float, tube: TubeStock, airfoil: AirfoilShape,
+                    settings: FabricationSettings) -> float:
+    """Where a built-up tail spar ends, by the kit's rules: where the depth stops admitting it, and no farther than
+    the last rib that carries its hole (the stub the kit runs past that rib into the bay is not credited)."""
+    end = tail_spar_depth_end_m(surface, start_m, tube, airfoil, settings)
+    blocked = first_rib_without_hole(surface, start_m, airfoil, tube, settings)
+    if blocked is None:
+        return end
+    last_held = max((s for s in panel_rib_stations(start_m, surface.semi_span_m) if s < blocked), default=start_m)
+    return min(end, last_held)
 
 
 def wing_flutter(spar: SparPlan, layout: AircraftLayout, airfoil: AirfoilShape, settings: FabricationSettings,
@@ -98,17 +117,27 @@ def wing_flutter(spar: SparPlan, layout: AircraftLayout, airfoil: AirfoilShape, 
 def tail_flutter(layout: AircraftLayout, surface: PlacedTailSurface, members: Sequence[SparSegment],
                  tail_airfoil: AirfoilShape, settings: FabricationSettings, v_cruise_ms: float,
                  altitude_m: float) -> FlutterEstimate:
-    """TN 4197 on one tail panel; GJ is the carbon member at the 50 % station only (TAIL_TORSION_NOTE)."""
+    """TN 4197 on one tail panel; GJ is the carbon member at the 50 % station only (TAIL_TORSION_NOTE).
+    SparEndsInboard when the members stop inboard of that station."""
     panel, mid = _panel(panel_planform(surface), panel_start_m(layout, surface, settings), tail_airfoil)
+    spar_end = max(segment.y_end_m for segment in members)
+    if mid > spar_end + FIT_EPS_M:
+        raise SparEndsInboard(spar_end, mid)
     gj = tube_torsional_stiffness_nm2(member_at(members, mid), settings)
     return estimate_flutter(surface.name, gj, panel, v_cruise_ms, altitude_m)
 
 
-def tail_members_from_tubes(layout: AircraftLayout, tubes: Mapping[str, TubeStock],
+def _tail_member(layout: AircraftLayout, surface: PlacedTailSurface, tube: TubeStock, tail_airfoil: AirfoilShape,
+                 settings: FabricationSettings) -> SparSegment:
+    start = panel_start_m(layout, surface, settings)
+    return SparSegment(tube, start, tail_spar_end_m(panel_planform(surface), start, tube, tail_airfoil, settings))
+
+
+def tail_members_from_tubes(layout: AircraftLayout, tubes: Mapping[str, TubeStock], tail_airfoil: AirfoilShape,
                             settings: FabricationSettings) -> dict[str, tuple[SparSegment, ...]]:
-    """A built-up tail's one stock tube per surface, as a single segment from its root rib to the tip."""
-    return {t.name: (SparSegment(tubes[t.name], panel_start_m(layout, t, settings), panel_planform(t).semi_span_m),)
-            for t in layout.tail_surfaces}
+    """A built-up tail's one stock tube per surface, as a single segment from its root rib to where it ends
+    (`tail_spar_end_m`)."""
+    return {t.name: (_tail_member(layout, t, tubes[t.name], tail_airfoil, settings),) for t in layout.tail_surfaces}
 
 
 def _tail_gust_record(sizing: SizingOutput, surface: PlacedTailSurface, cases: Sequence[WingGustCase],
@@ -127,7 +156,11 @@ def _tail_gust_record(sizing: SizingOutput, surface: PlacedTailSurface, cases: S
 def tail_gust_records(sizing: SizingOutput, layout: AircraftLayout,
                       settings: FabricationSettings) -> tuple[TailGustRecord, ...]:
     """Per tail surface: the larger panel gust load over both wing gust cases against its R35 load."""
-    cases = wing_gust_cases(wing_gust_basis(sizing))
+    return _tail_gust_records(sizing, layout, wing_gust_cases(wing_gust_basis(sizing)), settings)
+
+
+def _tail_gust_records(sizing: SizingOutput, layout: AircraftLayout, cases: Sequence[WingGustCase],
+                       settings: FabricationSettings) -> tuple[TailGustRecord, ...]:
     return tuple(_tail_gust_record(sizing, t, cases, settings) for t in layout.tail_surfaces)
 
 
@@ -136,6 +169,24 @@ def flutter_record(estimate: FlutterEstimate) -> FlutterRecord:
                          required_ms=estimate.required_ms, gated=estimate.gated,
                          panel_aspect_ratio=estimate.panel.aspect_ratio,
                          thickness_ratio=estimate.panel.thickness_ratio, passed=estimate.passes)
+
+
+def _unassessed_record(surface: str, panel: PanelGeometry, required_ms: float, reason: str) -> FlutterRecord:
+    """A surface with no GJ to credit: recorded as a gated failure (conservative), with the reason."""
+    return FlutterRecord(surface=surface, flutter_speed_ms=0.0, required_ms=required_ms, gated=True,
+                         panel_aspect_ratio=panel.aspect_ratio, thickness_ratio=panel.thickness_ratio, passed=False,
+                         note=reason)
+
+
+def _tail_flutter_record(layout: AircraftLayout, surface: PlacedTailSurface, members: Sequence[SparSegment],
+                         tail_airfoil: AirfoilShape, settings: FabricationSettings, v_cruise_ms: float,
+                         altitude_m: float) -> FlutterRecord:
+    try:
+        return flutter_record(tail_flutter(layout, surface, members, tail_airfoil, settings, v_cruise_ms,
+                                           altitude_m))
+    except SparEndsInboard as exc:
+        return _unassessed_record(surface.name, tail_panel_geometry(layout, surface, tail_airfoil, settings),
+                                  required_flutter_speed_ms(v_cruise_ms, altitude_m), str(exc))
 
 
 def _gust_record(case: WingGustCase) -> GustLoadRecord:
@@ -149,14 +200,15 @@ def structure_checks(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airf
     """The built airframe's wing gust cases, tail gust loads and flutter estimates (the wing, then each tail) at
     `altitude_m`. ValueError when the sizing record carries no cruise speed."""
     basis = wing_gust_basis(sizing)
+    cases = wing_gust_cases(basis)
     tail_airfoil = load_airfoil(TAIL_AIRFOIL_NAME)
-    wing = wing_flutter(spar, layout, airfoil, settings, basis.v_cruise_ms, altitude_m)
-    tails = tuple(tail_flutter(layout, t, tail_members[t.name], tail_airfoil, settings, basis.v_cruise_ms,
-                               altitude_m) for t in layout.tail_surfaces)
+    wing = flutter_record(wing_flutter(spar, layout, airfoil, settings, basis.v_cruise_ms, altitude_m))
+    tails = tuple(_tail_flutter_record(layout, t, tail_members[t.name], tail_airfoil, settings, basis.v_cruise_ms,
+                                       altitude_m) for t in layout.tail_surfaces)
     return StructureChecks(
         altitude_m=altitude_m,
-        wing_gust=tuple(_gust_record(case) for case in wing_gust_cases(basis)),
-        tail_gust=tail_gust_records(sizing, layout, settings),
-        flutter=tuple(flutter_record(e) for e in (wing, *tails)),
+        wing_gust=tuple(_gust_record(case) for case in cases),
+        tail_gust=_tail_gust_records(sizing, layout, cases, settings),
+        flutter=(wing, *tails),
         notes=(NO_BALANCING_NOTE, TAIL_TORSION_NOTE),
     )

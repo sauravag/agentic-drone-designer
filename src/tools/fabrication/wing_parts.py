@@ -67,6 +67,7 @@ from src.tools.fabrication.tubes import (
     KitUnavailable,
     SparPlan,
     boom_tube,
+    depth_limit_m,
     elliptic_root_moment_nm,
     smallest_passing,
     spar_member_at,
@@ -718,6 +719,25 @@ def tail_spar_hole(surface: SurfacePlanform, airfoil: AirfoilShape, tube: TubeSt
     t = settings.sheet_for("rib").thickness_m
     mid = tail_rib_mid_m(surface, index, span_m, t)
     return oblique_hole(surface, airfoil, SPAR_CHORD_STATION, span_m, mid, tube.od_m, t, settings)
+
+
+def first_rib_without_hole(surface: SurfacePlanform, start_m: float, airfoil: AirfoilShape, tube: TubeStock,
+                           settings: FabricationSettings) -> Optional[float]:
+    """Station of the first tail rib too thin to carry the spar hole with the minimum web (the rule
+    `_tail_surface_ribs` drills by), or None when every rib carries it."""
+    for index, s in enumerate(panel_rib_stations(start_m, surface.semi_span_m)):
+        hole = tail_spar_hole(surface, airfoil, tube, index, s, settings)
+        if not keeps_web(notched_profile(airfoil, surface.chord_at(s), settings), hole, []):
+            return s
+    return None
+
+
+def tail_spar_depth_end_m(surface: SurfacePlanform, start_m: float, tube: TubeStock, airfoil: AirfoilShape,
+                          settings: FabricationSettings) -> float:
+    """Outermost station where the tail's spar depth still admits `tube`: the tip, or the depth limit inboard of it."""
+    depth = spar_depth_at(surface, airfoil, settings, root_doubler_m=None)
+    tip = surface.semi_span_m
+    return tip if depth(tip) >= tube.od_m - FIT_EPS_M else depth_limit_m(depth, tube.od_m, start_m, tip)
 
 
 def _fin_mount(layout: AircraftLayout, fin: SurfacePlanform) -> tuple[KitPart, ...]:

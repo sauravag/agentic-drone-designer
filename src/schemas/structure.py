@@ -5,7 +5,7 @@ Report records only: the gust maths lives in `src.tools.structures.gust_loads`, 
 `src.tools`.
 """
 
-from typing import Literal
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -42,12 +42,14 @@ class FlutterRecord(BaseModel):
     model_config = _RECORD_CONFIG
 
     surface: str = Field(description="'wing' or the tail surface name.")
-    flutter_speed_ms: float = Field(gt=0.0, description="TN 4197 Eq. 18 flutter speed (m/s TAS).")
+    flutter_speed_ms: float = Field(ge=0.0, description="TN 4197 Eq. 18 flutter speed (m/s TAS); 0 when the surface "
+                                                        "could not be assessed (`note` says why).")
     required_ms: float = Field(gt=0.0, description="AEP-83 UL.8: 1.22 V_D as TAS at the altitude (m/s).")
     gated: bool = Field(description="True inside TN 4197's calibrated range; False: an advisory estimate.")
     panel_aspect_ratio: float = Field(gt=0.0, description="TN 4197 panel aspect ratio L / c(0.50).")
     thickness_ratio: float = Field(gt=0.0, description="Section thickness ratio t/c.")
     passed: bool = Field(description="Flutter speed at or above the requirement.")
+    note: Optional[str] = Field(None, description="Why the surface was not assessed (it then counts as failing).")
 
 
 class StructureChecks(BaseModel):
