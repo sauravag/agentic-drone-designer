@@ -172,10 +172,10 @@ def narrow_band(monkeypatch: pytest.MonkeyPatch) -> StaticMarginBand:
 def test_every_reader_uses_the_layout_band(narrow_band: StaticMarginBand, designs: dict, tmp_path: Path) -> None:
     from src import pipeline
     from src.agent import critic
-    from src.tools.aero_cad import cad_packer
+    from src.tools.aero_cad import build
     from src.tools.flight_control.flight_model import build_flight_model
     from src.tools.flight_control.perturbation import HOT, SLUGGISH, perturbed_model
-    from tests.cad_helpers import _fitted_layout, _synthetic_aero, _synthetic_oml
+    from tests.cad_helpers import _synthetic_aero, _synthetic_oml
     from tests.test_flight_control import load_design
 
     req, sizing, bom, aero, cad = load_design("g2")
@@ -193,10 +193,14 @@ def test_every_reader_uses_the_layout_band(narrow_band: StaticMarginBand, design
     assert perturbed_model(flight_model, HOT, narrow_band).static_margin == 0.05
     assert perturbed_model(flight_model, SLUGGISH, narrow_band).static_margin == 0.10
 
+    # Payload placement Phase A: g1's LiDAR rides inside the pod and must sit aft of the wing box at the test station
+    # 0.30, where no packing reaches the band; the balance search (a reader of the band too) picks the station
+    def analyse(layout):
+        step = _synthetic_oml(layout, tmp_path / f"oml_{layout.wing_station:.4f}.step")
+        return build.OmlAnalysis(_synthetic_aero(layout), tmp_path / "oml.vsp3", step)
+
     g1_sizing, g1_bom = designs["g1"]
-    layout = _fitted_layout(g1_sizing, g1_bom)
-    packed = cad_packer.pack_layout(g1_sizing, g1_bom, _synthetic_aero(layout), layout,
-                                    _synthetic_oml(layout, tmp_path / "oml.step"))
+    packed = build.balance_design(g1_sizing, g1_bom, analyse).packing
     assert packed.band == narrow_band
     assert packed.static_margin == pytest.approx(narrow_band.target, abs=BAND_TOLERANCE)
 

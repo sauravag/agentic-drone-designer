@@ -4,11 +4,11 @@ Fixed stations come from `components` (tractor motor, an external payload's chin
 fuel burn causes no CG shift, generator aft of the tank; the external avionics - GPS mast, pitot - from
 `electrical.placement`). An internal payload's station in the constant section is solved jointly with the sliders
 (`_solved_payload`: the first candidate, centre outwards and clear of the hybrid stack and the kit structure, where
-they find slots with the margin in band). The battery and avionics bay (the named avionics boxes; a pre-avionics BOM's lumped tray) slide along x
-independently - tray scanned, battery solved with scipy `minimize_scalar` inside each free interval -
-until SM = (X_np - X_cg) / MAC is centred in the layout's static-margin band. A slot is free only if the part
-clears every other part and boom and fits the local skin radius; the final OML-solid containment check counts any
-skin interference as a collision.
+they find slots with the margin in band). The battery and avionics bay (the named avionics boxes; a pre-avionics
+BOM's lumped tray) slide along x independently - tray scanned, battery solved with scipy `minimize_scalar` inside
+each free interval - until SM = (X_np - X_cg) / MAC is centred in the layout's static-margin band. A slot is free
+only if the part clears every other part and boom and fits the local skin radius; the final OML-solid containment
+check counts any skin interference as a collision.
 
 Airframe mass comes from the laser-cut kit when one can be built (Group 1-2): kit parts, tubes, stock,
 covering and glue plus the residual landing gear. Two passes: the kit is first built around the fixed parts
@@ -467,8 +467,8 @@ def _screening_airframe(design: _Design, shape: tuple[bd.Shape, AirfoilShape, Ge
 
 def _screened_margin(design: _Design, fixed: Sequence[PlacedComponent], airframe: _Airframe,
                      settings: FabricationSettings, band: StaticMarginBand) -> float:
-    """Static margin with battery + bay solved against `airframe` (no wiring re-solve); raises PackingSlotError when
-    they find no slot."""
+    """Static margin with battery + bay solved against `airframe` (no wiring re-solve): an approximation of the
+    packed margin, good enough to rank payload stations; raises PackingSlotError when they find no slot."""
     sizing, bom, aero, layout = design
     groups = (placement.battery_group(sizing, bom), placement.avionics_bay(sizing, bom))
     placed, extra = _expanded(groups, _place_sliders(sizing, bom, aero, layout, fixed, airframe, settings, band))
@@ -491,7 +491,8 @@ def _solved_payload(design: _Design, shape: tuple[bd.Shape, AirfoilShape, GearGe
     station (`_payload_stations`) where the battery and avionics bay find slots with the static margin in band, else
     at the one whose margin comes nearest the band's target (the balance search moves the wing from there); an
     external one at the chin. Raises PackingSlotError when no station leaves the sliders a slot (the critic then
-    lengthens the pod)."""
+    lengthens the pod). The screened margin approximates the packed one: it is taken against a kit built without the
+    payload and without the routed-wiring re-solve, so the packed margin can differ slightly from it."""
     _, bom, _, layout = design
     if parts.internal_payload_box(bom) is None:
         return parts.payload(bom, layout)

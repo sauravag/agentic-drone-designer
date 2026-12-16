@@ -255,7 +255,7 @@ def test_trays_intersect_no_fuselage_part_tube_or_component(case, kit_designs, r
 def test_tray_thicker_than_half_the_gap_is_unavailable(g1_kit_inputs, kit_designs):
     layout, _, _, settings = g1_kit_inputs
     thick = [s.model_copy(update={"thickness_m": 0.006}) for s in settings.sheets]
-    with pytest.raises(KitUnavailable, match=r"P-\w+: a 6\.0 mm tray does not fit"):  # payload or battery
+    with pytest.raises(KitUnavailable, match=r"P-payload: a 6\.0 mm tray does not fit"):  # Phase A: the payload's tray fails first
         component_plates(real_components(kit_designs, "g1", layout), layout,
                          settings.model_copy(update={"sheets": tuple(thick)}))
 

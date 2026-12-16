@@ -31,7 +31,9 @@ BALANCED_CASES: tuple[str, ...] = ("g1", "g3")  # the widest gap before T5-1 (g1
 # Kit-fix ruling K-17 (Task 4 fix round 1): with the 20 kg booked payload placed instead of the 28 kg class, g3's
 # synthetic balance search ends at its packing jump (SM 0.030 at station 0.425, 0.352 at 0.431), as the real-OML
 # pipeline already does at default settings (test_aero_cad.UNBALANCED_CASES); its wiring is still compared there.
-UNBALANCED_SEARCH_CASES: frozenset[str] = frozenset({"g3"})
+# Payload placement Phase A (Task 4): g3's untyped Custom payload now rides inside, its station solved with the
+# sliders, and its synthetic search balances again: no case is left unbalanced.
+UNBALANCED_SEARCH_CASES: frozenset[str] = frozenset()
 KIT_CASE: str = "g1_epp_hand"  # builds its EPP kit
 RATING_SLACK: float = 1.0 + 1e-9  # a pack at exactly a part's rating (series x 4.2 V) rounds past it
 

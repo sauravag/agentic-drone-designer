@@ -154,7 +154,8 @@ def test_no_clear_station_is_left_to_the_collision_count(designs: dict) -> None:
 def test_clear_station_without_room_falls_back_to_the_clear_one_nearest_the_centre(designs: dict) -> None:
     sizing, bom = _with_payload(designs["g1"], "LiDAR mapping unit")
     fitted = _fitted(sizing, bom)
-    layout = layout_from_sizing(sizing, 0.30, fitted.fuselage_diameter_m, CROWDED_POD_STRETCH * fitted.fuselage_length_m)
+    stretched: float = CROWDED_POD_STRETCH * fitted.fuselage_length_m
+    layout = layout_from_sizing(sizing, 0.30, fitted.fuselage_diameter_m, stretched)
     x0, x1 = _section(layout)
     third: float = (x1 - x0) / 3
     blocker = _blocker(x0 + third, x1 - third)

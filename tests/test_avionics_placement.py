@@ -75,7 +75,11 @@ def test_gps_mast_on_pod_top_clear_of_prop_and_payload(case: str, placed_designs
     length = layout.fuselage_length_m
     assert CONSTANT_SECTION[0] * length <= gps.x_min and gps.x_max <= CONSTANT_SECTION[1] * length
     payload = components.payload(bom, layout)
-    assert payload.is_internal or _x_clear(gps, payload.x_min, payload.x_max)  # inside, it sits below the mast
+    base_z: float = layout.fuselage_diameter_m / 2.0 + placement.GPS_MAST_FOOT_M
+    if payload.is_internal:  # below the mast's foot, it blocks no band of the pod top
+        assert not placement._reaches_the_mast(payload, base_z)
+    else:
+        assert _x_clear(gps, payload.x_min, payload.x_max)
     wing = layout.wing
     assert _x_clear(gps, wing.x_le_root_m, wing.x_le_root_m + wing.root_chord_m)
     prop = layout.propeller

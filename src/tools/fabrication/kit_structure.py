@@ -4,7 +4,8 @@ stations clear of it.
 Socket tubes and their centreline overwrap, wing-box plates and socket bosses, firewall and boom-mount bulkheads take
 no openings for components: a part must keep STRUCTURE_CLEARANCE_M from each along at least one axis (it may pass
 beneath the socket). Both the packer (`cad_packer`, the slider rules) and the kit gate (`kit_gate`, pod sizing) keep
-the payload out of that structure with the same rule, so both offer the payload the same stations.
+the payload out of that structure with the same rule, so both offer the payload the same stations. The gate takes the
+first of them as a stand-in (it places no sliders); the packer may settle on another one when it balances.
 """
 
 from typing import Final, Sequence

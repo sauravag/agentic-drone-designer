@@ -47,8 +47,9 @@ def clear_payload(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout
     """The payload where a kit built around `others` can take it, for callers that place no sliders (pod sizing, kit
     tests): an internal one at the first of `clear_payload_stations` (clear of `keep_clear` and of that kit's
     structure, nearest the constant section's centre) leaving the sliders' run free, else the first of them, else
-    `internal_payload_x_m`'s station (the collision count reports it); an external one at the chin. The packer
-    chooses among the same stations by balancing the sliders (`cad_packer`)."""
+    `internal_payload_x_m`'s station (the collision count reports it); an external one at the chin. A stand-in: the
+    packer chooses among the same stations by balancing the sliders (`cad_packer`), so the packed station may
+    differ."""
     if components.internal_payload_box(bom) is None:
         return components.payload(bom, layout)
     stations = clear_payload_stations(bom, layout, keep_clear, _structure_of(sizing, layout, others, settings))

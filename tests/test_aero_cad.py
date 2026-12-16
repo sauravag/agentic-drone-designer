@@ -279,6 +279,7 @@ def _synthetic_analyser(tmp_path: Path, np_offset_mac: float = 0.25):
 # Payload placement Phase A (Task 4): its untyped Custom payload now rides inside, its station solved with the sliders,
 # and the synthetic search balances g3 again (SM 0.115): no reference case is left unbalanced.
 SYNTHETIC_UNBALANCED_CASES: frozenset[str] = frozenset()
+G3_JUMP_STATIONS: tuple[float, float] = (0.40, 0.45)  # g3 as a chin turret: the search ends between these
 
 
 # Task 7 (K-40..K-42): the packer's warnings wrap the kit's own refusals (tests/test_fabrication_kit.py).
@@ -432,9 +433,12 @@ def test_open_oml_surface_is_rejected(designs: dict, tmp_path: Path) -> None:
 
 def test_search_does_not_extrapolate_across_a_packing_jump(designs: dict, tmp_path: Path) -> None:
     sizing, bom = designs["g3"]  # battery flips fore/aft of the tank as the wing moves
-    design = build.balance_design(sizing, bom, _synthetic_analyser(tmp_path))
-    # Phase A Task 4 (see SYNTHETIC_UNBALANCED_CASES): balanced again, as before K-17, within the search budget
-    assert design.packing.is_balanced
+    # K-17: with its payload as the chin turret (Phase A puts an untyped Custom inside, where g3 balances) the jump
+    # straddles the band; the search brackets it instead of extrapolating past it, stays within its budget and
+    # reports the design unbalanced
+    design = build.balance_design(sizing, _as_chin_turret(bom), _synthetic_analyser(tmp_path))
+    assert not design.packing.is_balanced
+    assert G3_JUMP_STATIONS[0] < design.layout.wing_station < G3_JUMP_STATIONS[1]
     assert design.total_iterations <= build.MAX_BALANCE_ITERATIONS
 
 def test_fuel_tank_centroid_sits_on_neutral_point(designs: dict, tmp_path: Path) -> None:
