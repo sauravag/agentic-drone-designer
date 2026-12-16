@@ -1,0 +1,69 @@
+# Epoxy lap-shear strength: sourced findings (read 2026-12-17)
+
+Purpose: source `DEFAULT_EPOXY_LAP_SHEAR_PA` (15 MPa). It sizes the centreline overwrap lap (`tubes.py`) and the
+bonded spar insert's development length (`spar_inserts.py`, wing root capacity addendum of
+`docs/superpowers/specs/2026-12-16-gust-flutter-design.md`). Until now the value was unsourced: the materials note lists
+it under "what the tool models today".
+
+## Primary source (used)
+
+| Field | Value |
+|---|---|
+| Product | 3M Scotch-Weld Epoxy Adhesive DP460 Off-White: a two-part epoxy (amine accelerator) that cures at room temperature |
+| Document | 3M "Technical Data Sheet, 3M Scotch-Weld Epoxy Adhesive DP460 Off White", English-US, "Last Revision Date: June, 2024", "Supersedes: May, 2022", 5 pages |
+| URL | https://assets.rs-online.com/v1725877262/Datasheets/45319d1a6203ffcf3b04af36acd3395d.pdf (3M's data sheet as hosted by RS Components; file MD5 45319d1a6203ffcf3b04af36acd3395d) |
+| Date read | 2026-12-17 (the PDF was downloaded, and its text was extracted with macOS PDFKit and read) |
+| Test standard | "Test Method: ASTM D1002, ISO 4587" |
+| Value used | Aluminum, MEK/Abrade/MEK: **3,500 lb/in² = 24.1 MPa** |
+| Substrate | Aluminium, 25 mm (1 in) wide, 12.7 mm (1/2 in) overlap, 25 × 102 mm substrates, metal 1.3–1.6 mm thick, jaw separation 2.5 mm/min |
+| Surface preparation | MEK wipe, abrade, MEK wipe (the TDS's surface preparation "C") |
+| Cure | "Dwell Time: 7 d" at "Temperature: 22 °C (72 °F)", tested at 22 °C |
+
+Quoted (TDS page 2, "Typical Performance Characteristics"): "Overlap Shear Strength / Temperature: 22 °C (72 °F) /
+Dwell Time: 7 d / Test Method: ASTM D1002, ISO 4587 / Substrate Surface Prep Value / Aluminum MEK/Abrade/MEK 3,500
+lb/in²". The same page says: "The following technical information and data should be considered representative or
+typical only and should not be used for specification purposes."
+
+The May 2022 revision says the same (3,500 lb/in², ASTM D1002). It was read from
+https://cdn.shopify.com/s/files/1/0075/5580/9346/files/datasheet_2565785105.pdf on 2026-12-17.
+
+## Corroborating source (older revision, also lists DP460 NS)
+
+3M "Scotch-Weld Epoxy Adhesives DP460 Off-White • DP460 NS, Technical Data March, 2004", hosted by DragonPlate, a carbon
+tube and plate maker: https://DragonPlate.com/Images/uploaded/PDFs/3m%20DP460NS_Data_Sheet.pdf (read 2026-12-17). The
+sheet tests to ASTM D 1002-72, on a 0.005–0.008 in bondline. Its cure section says "all bonds, were cured 7 days at 73°F
+(23°C) at 50% RH". Results at 73 °F:
+
+| Substrate / prep | DP460 Off-White | DP460 NS |
+|---|---|---|
+| Aluminium, etched | 4500 psi (31.0 MPa) | 4500 psi (31.0 MPa) |
+| Aluminium, MEK/abrade/MEK | 3500 psi (24.1 MPa) | 2670 psi (18.4 MPa) |
+| FRP, IPA/abrade/IPA | 1000 psi (6.9 MPa), substrate failure | 1379 psi (9.5 MPa), substrate failure |
+
+## Ruling (the spec's rule)
+
+The lowest sourced metal-substrate value for a room-temperature cure is 18.4 MPa (DP460 NS, MEK/abrade/MEK, 2004
+sheet). The value used, from the current revision, is 24.1 MPa. Both are at least 15 MPa, so **15 MPa stays**, as a
+conservative round-down. `EPOXY_LAP_SHEAR_SOURCED = True`. The overwrap lap does not move, and there are no golden moves.
+
+## Knock-downs
+
+The task brief names no knock-down factors, so none was applied beyond the round-down. These points are recorded
+for the reviewer. None of them changes the value under the spec's rule:
+
+- **Typical, not minimum.** 3M gives typical values, "not for specification purposes". No A- or B-basis allowable
+  was found.
+- **Composite substrate.** The only composite row, "Fiber-Reinforced Plastic", failed in the substrate at 6.9 MPa
+  (Off-White) and 9.5 MPa (NS). So the adhesive is stronger than that figure, and the plastic laminate failed first.
+  The sheet does not say what FRP was tested. Its thickness was 3.2 mm, and it was most likely a glass laminate. No
+  carbon-tube lap-shear value was found. For a bonded carbon insert, the limit may be the tube's interlaminar or
+  surface-ply shear, not the epoxy. This is unverified.
+- **Temperature.** On etched aluminium (2004 sheet), DP460 Off-White falls from 4500 psi at 23 °C to 700–2500 psi at
+  82 °C, depending on soak time (4.8–17.2 MPa). All of the tool's checks are at room temperature.
+- **Uniform-shear model.** `spar_inserts.insert_bond_length_m` assumes the shear is uniform along the bond. Real lap
+  joints peak at their ends (Volkersen). The spec covers this with the 3 × OD minimum development length, and it is
+  flagged as an estimate in the module docstring.
+
+## Not used
+
+- West System, Loctite/Hysol and Araldite data sheets were not read in this pass. DP460 alone is enough for the rule.
