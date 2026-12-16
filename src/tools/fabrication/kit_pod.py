@@ -136,9 +136,13 @@ def _wing_box_floor_m(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float,
 def pod_fits_kit(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float, settings: FabricationSettings) -> bool:
     """Every seated slider opens in the formers of the constant section with crutch rails to spare, and the seated
     battery passes under the wing box (its overwrap included) with STRUCTURE_CLEARANCE_M, at the worst wing station
-    the balance search may choose."""
+    the balance search may choose. A pod on which a boom-end pusher's boom would end ahead of its root even at
+    DEFAULT_WING_STATION does not fit (a station balancing books infeasible)."""
     length = components.required_fuselage_length_m(sizing, bom, diameter_m)
-    layout = layout_from_sizing(sizing, DEFAULT_WING_STATION, diameter_m, length)
+    try:
+        layout = layout_from_sizing(sizing, DEFAULT_WING_STATION, diameter_m, length)
+    except PusherBoomClearanceError:
+        return False
     seated = [seat_low(s, diameter_m, settings) for s in components.sliders(sizing, bom)]
     middle = 0.5 * layout.fuselage_length_m
     if not all(fits_kit(s.at_x(middle), layout, settings) for s in seated):
