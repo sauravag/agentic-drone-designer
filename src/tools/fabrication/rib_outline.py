@@ -21,6 +21,7 @@ MIN_LIGHTENING_DIAMETER_M: Final[float] = 0.006  # smaller holes save too little
 # up to about 0.4 mm (seen at the D-box step of outboard g2 ribs); the spar web is re-checked on the final outline.
 MIN_OUTLINE_EDGE_M: Final[float] = 0.0003
 CUTTER_REACH_FACTOR: Final[float] = 2.0  # cutting rectangles extend this many chords past the rib
+NOTCH_AREA_EPS_M2: Final[float] = 1e-10  # a boolean remainder below this is numerical noise (as fuselage_parts)
 
 
 @dataclass(frozen=True)
@@ -190,3 +191,19 @@ def single_face(shape: bd.Shape, label: str) -> bd.Face:
     if len(faces) != 1:
         raise KitUnavailable(f"part {label} falls apart into {len(faces)} pieces")
     return faces[0]
+
+
+def through_rim(cut: bd.Face, rim: bd.Face) -> bd.Face:
+    """`cut`, extended through `rim` on each side that comes within MIN_WEB_M of it: no web fits between the opening
+    and the rim there, so it is a notch (a payload opening flush with the crutch end is one, not a hole with a 2 mm
+    web). Only a rectangular opening is extended, and only straight out of its own sides."""
+    if shape_area(cut.cut(rim)) > NOTCH_AREA_EPS_M2:  # already a notch
+        return cut
+    box = cut.bounding_box()
+    if abs(cut.area - box.size.X * box.size.Y) > NOTCH_AREA_EPS_M2:
+        return cut
+    x0, y0, x1, y1, w = box.min.X, box.min.Y, box.max.X, box.max.Y, MIN_WEB_M
+    strips = (rect_face(x1, y0, x1 + w, y1), rect_face(x0 - w, y0, x0, y1),
+              rect_face(x0, y1, x1, y1 + w), rect_face(x0, y0 - w, x1, y0))
+    reaching = [strip for strip in strips if shape_area(strip.cut(rim)) > NOTCH_AREA_EPS_M2]  # a gap under MIN_WEB_M
+    return single_face(cut.fuse(*reaching).clean(), "opening") if reaching else cut

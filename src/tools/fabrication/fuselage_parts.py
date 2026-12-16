@@ -43,11 +43,7 @@ import build123d as bd
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
-from src.tools.aero_cad.layout import (
-    TAIL_BOOM_START_FRACTION,
-    AircraftLayout,
-    fuselage_radius_at,
-)
+from src.tools.aero_cad.layout import TAIL_BOOM_START_FRACTION, AircraftLayout, fuselage_radius_at
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION, STATION_EPS
 from src.tools.fabrication.crutch_rails import check_rails, plan_rails, tab_filled
 from src.tools.fabrication.kit import Box2, KitPart, Vec3
@@ -62,6 +58,7 @@ from src.tools.fabrication.rib_outline import (
     rect_face,
     shape_area,
     single_face,
+    through_rim,
 )
 from src.tools.fabrication.skin import max_skin_radius_m, min_skin_radius_m, profile_corners
 from src.tools.fabrication.tubes import (
@@ -76,11 +73,7 @@ from src.tools.fabrication.tubes import (
     size_overwrap,
 )
 from src.tools.fabrication.pin_holes import hole_tab_bottom_m, hole_tabs
-from src.tools.fabrication.wing_parts import (
-    line_lean,
-    pin_hole_m,
-    socket_axis_m,
-)
+from src.tools.fabrication.wing_parts import line_lean, pin_hole_m, socket_axis_m
 from src.tools.fabrication.wing_box_bosses import (
     BOSS_LABELS,
     PIN_BOSS_LABELS,
@@ -205,26 +198,10 @@ def _assert_web(result: bd.Shape, cut: bd.Face, voids: Sequence[bd.Face], region
         raise KitUnavailable(message)
 
 
-def _through_rim(cut: bd.Face, rim: bd.Face) -> bd.Face:
-    """`cut`, extended through `rim` on each side that comes within MIN_WEB_M of it: no web fits between the opening
-    and the rim there, so it is a notch (a payload opening flush with the crutch end is one, not a hole with a 2 mm
-    web). Only a rectangular opening is extended, and only straight out of its own sides."""
-    if shape_area(cut.cut(rim)) > AREA_EPS_M2:  # already a notch
-        return cut
-    box = cut.bounding_box()
-    if abs(cut.area - box.size.X * box.size.Y) > AREA_EPS_M2:
-        return cut
-    x0, y0, x1, y1, w = box.min.X, box.min.Y, box.max.X, box.max.Y, MIN_WEB_M
-    strips = (rect_face(x1, y0, x1 + w, y1), rect_face(x0 - w, y0, x0, y1),
-              rect_face(x0, y1, x1, y1 + w), rect_face(x0, y0 - w, x1, y0))
-    reaching = [strip for strip in strips if shape_area(strip.cut(rim)) > AREA_EPS_M2]  # a gap under MIN_WEB_M
-    return single_face(cut.fuse(*reaching).clean(), "opening") if reaching else cut
-
-
 def _cut_crutch_openings(outline: bd.Face, cuts: Sequence[Cut]) -> list[bd.Face]:
-    """`_cut_openings` for the crutch, whose openings within MIN_WEB_M of its outline are notches (`_through_rim`).
+    """`_cut_openings` for the crutch, whose openings within MIN_WEB_M of its outline are notches (`through_rim`).
     Formers and plates keep the closed-hole web rule: their notches also pass the D15 sliver check."""
-    return _cut_openings(outline, outline, [(name, _through_rim(face, outline)) for name, face in cuts],
+    return _cut_openings(outline, outline, [(name, through_rim(face, outline)) for name, face in cuts],
                          None, (), "C-1", "crutch")
 
 
