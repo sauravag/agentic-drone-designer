@@ -335,15 +335,18 @@ All seven carry no Jetson.
 | Example | MTOW kg (group) | Laser kit | As built kg, gap | Result |
 |---|---|---|---|---|
 | G1 electric fixed-wing | 4.278 (G1) | built | 4.144, −3.3 % | converged; SITL pass. The kit is lighter than sized, so the gate passes with a warning. |
-| G1 V-tail pusher fixed-wing | 4.857 (G1) | built | 4.868, +0.4 % | converged; SITL pass |
-| G1 hand-launched fixed-wing | 7.001 (G1) | built | 7.001, +0.0 % | converged; SITL pass |
+| G1 V-tail pusher fixed-wing | 4.954 (G1) | built | 4.963, +0.4 % | Re-run without SITL after payload placement: the CAD re-run (4.844 -> 4.954 kg) ends at static margin 0.071, outside the 0.08-0.14 band. |
+| G1 hand-launched fixed-wing | 7.331 (G1) | built | 7.480, +2.0 % | Re-run without SITL after payload placement: the CAD re-run (7.010 -> 7.331 kg) ends at static margin 0.080, inside the band. |
 | G1 hand-launched EPP fixed-wing | 3.563 (G1) | built | 4.072, +14.3 % | **NOT CONVERGED.** As built, it stalls at 8.91 m/s, above the 8.33 m/s hand-launch cap, and its reserve falls to 14 % against the 15 % minimum. This is the intended, honest outcome: the kit it builds is too heavy for the mission. |
-| G2 electric quadplane | 25.107 (**G3**) | refused (Group 3) | 25.070, not gated | converged; SITL pass. It sizes 0.157 kg over the Group 2 line, so it is reported as Group 3. |
-| G2 V-tail pusher quadplane | 27.619 (**G3**) | refused (Group 3) | 27.579, not gated | converged; SITL pass |
+| G2 electric quadplane | 25.089 (**G3**) | refused (Group 3) | 25.097, not gated | converged; SITL pass. It sizes 0.139 kg over the Group 2 line, so it is reported as Group 3. |
+| G2 V-tail pusher quadplane | 27.601 (**G3**) | refused (Group 3) | 27.623, not gated | converged; SITL pass |
 | G3 hybrid quadplane (experimental) | 320.079 at the last iteration (G3) | refused (Group 3) | 323.79, not gated | not converged: VSPAERO L/D 19.5 against sizing's 15.0, outside the ±15 % gate. No SITL. |
 
-The G1 V-tail pusher row was reproduced for this README on master: the same 4.857 kg sized, 4.868 kg built and +0.4 %
-agreement, with SITL passing in 2 attempts.
+The G1 V-tail pusher, G1 hand-launched and both G2 rows were re-run after payload placement Phase A, which puts their
+untyped Custom payload inside the pod. Each was one Docker run with aero/CAD on and SITL off
+([docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md](docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md)).
+Before the change, the same run reproduced the earlier figures exactly (G1 V-tail: 4.857 kg sized, 4.868 kg built and
+a +0.4 % gap). The G2 rows' SITL result is from the earlier run.
 
 ### Sample designs
 

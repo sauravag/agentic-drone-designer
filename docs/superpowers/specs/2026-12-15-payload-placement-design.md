@@ -47,7 +47,9 @@ sensor type of a custom payload is never known. The geometry the goldens lock in
   sit above a landing line (a named clearance); if it cannot, the design reports it rather than silently building it.
 - **Turret drag** uses a drag coefficient from a cited source (e.g. Hoerner's bluff-body data), recorded with its source;
   if no source is found it is a flagged research estimate, per "never invent a figure".
-- **Kit window**: a rectangular cut-out in the belly panel sized to the sensor footprint plus a margin, with a frame.
+- **Kit window**: a rectangular cut-out under the sensor, framed by the sensor's own tray (the kit has no belly
+  panel). The aperture is the sensor footprint less a ledge each side (the kit's minimum web, a flagged estimate), on
+  which the sensor rests; the cover loses the same rectangle and the stringers crossing it are split.
 
 ## Approach (per phase)
 
