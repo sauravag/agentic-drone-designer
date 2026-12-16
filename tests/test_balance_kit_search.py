@@ -23,6 +23,15 @@ def _packing(margin: float, has_kit: bool) -> SimpleNamespace:
                            kit=object() if has_kit else None, components=(), clearance=SimpleNamespace(strikes=False))
 
 
+STUB_ROOT_CHORD: float = 0.2  # of the stub's 1 m pod: the root's TE meets no section break at the stations used
+
+
+def _layout(station: float) -> SimpleNamespace:
+    """A stub layout: a 1 m pod whose wing root starts at `station` (the search keeps the root off section breaks)."""
+    wing = SimpleNamespace(x_le_root_m=station, root_chord_m=STUB_ROOT_CHORD)
+    return SimpleNamespace(wing_station=round(station, 6), wing=wing, fuselage_length_m=1.0)
+
+
 def _run(monkeypatch: pytest.MonkeyPatch, group: int, kit_stations: set[float],
          margins: Optional[dict[float, float]] = None) -> build.BalancedDesign:
     """Balance a fake design: every station balanced at the target margin (or `margins`), a kit only at
@@ -30,8 +39,7 @@ def _run(monkeypatch: pytest.MonkeyPatch, group: int, kit_stations: set[float],
     margins = margins or {}
     monkeypatch.setattr(build, "kit_fuselage_diameter_m", lambda *_, **__: 0.1)  # Task 15: the anchor is a keyword
     monkeypatch.setattr(build, "required_fuselage_length_m", lambda *_: 1.0)
-    monkeypatch.setattr(build, "layout_from_sizing",
-                        lambda _s, station, *_a, **_k: SimpleNamespace(wing_station=round(station, 6)))
+    monkeypatch.setattr(build, "layout_from_sizing", lambda _s, station, *_a, **_k: _layout(station))
     monkeypatch.setattr(build, "pack_layout", lambda _s, _b, _a, layout, *_r: _packing(
         margins.get(layout.wing_station, BAND.target), layout.wing_station in kit_stations))
     sizing = SimpleNamespace(dod_group=group, fuselage_diameter_m=0.1,
