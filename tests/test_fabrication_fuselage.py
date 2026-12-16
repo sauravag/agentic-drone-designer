@@ -533,11 +533,13 @@ def test_a_component_notching_a_former_into_a_sliver_is_unavailable(g1_kit_input
 # ------------------------------------------------ an opening at the rim is a notch, not a hole with a web ---
 def _plate_openings(*boxes, protected=()):
     """`_cut_openings` on a 0.70 x 0.10 m plate (its own rim) with rectangular openings (x0, y0, x1, y1)."""
-    from src.tools.fabrication.fuselage_parts import _cut_openings  # noqa: PLC0415
+    from src.tools.fabrication.fuselage_parts import _cut_crutch_openings, _cut_openings  # noqa: PLC0415
 
     plate = rect_face(0.0, -0.05, 0.70, 0.05)
     cuts = [(f"part{i}", rect_face(*box)) for i, box in enumerate(boxes)]
-    return _cut_openings(plate, plate, cuts, None, protected, "C-1", "crutch")
+    if protected:
+        return _cut_openings(plate, plate, cuts, None, protected, "C-1", "crutch")
+    return _cut_crutch_openings(plate, cuts)
 
 
 @pytest.mark.parametrize("aft_edge_m", [0.70, 0.6995, 0.70 - MIN_WEB_M + 1e-4])
@@ -552,3 +554,15 @@ def test_an_opening_clearly_inside_keeps_its_web_rule():
     assert _plate_openings((0.20, -0.02, 0.40, 0.02))  # a hole with its web: accepted
     with pytest.raises(KitUnavailable, match="leaves less than"):  # 1 mm from a protected tab: refused
         _plate_openings((0.311, -0.02, 0.40, 0.02), protected=(tab,))
+
+
+@pytest.mark.parametrize("label, part", [("F-01U", "former"), ("WM-L", "plate")])
+def test_a_former_or_plate_opening_1_5_mm_from_its_rim_is_still_refused(label, part):
+    """Only the crutch turns a near-rim opening into a notch: a former's would skip the D15 sliver check."""
+    from src.tools.fabrication.fuselage_parts import _cut_openings, _disc  # noqa: PLC0415
+
+    radius = 0.07
+    rim = _disc(radius)
+    cut = rect_face(0.01, 0.0, 0.04, math.sqrt(radius**2 - 0.04**2) - 0.0015)  # corner 1.5 mm inside the rim
+    with pytest.raises(KitUnavailable, match=f"{label}: the opening for the cam leaves less than 2 mm of the {part}"):
+        _cut_openings(rim, rim, [("cam", cut)], None, (), label, part)

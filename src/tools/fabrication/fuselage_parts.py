@@ -221,16 +221,22 @@ def _through_rim(cut: bd.Face, rim: bd.Face) -> bd.Face:
     return single_face(cut.fuse(*reaching).clean(), "opening") if reaching else cut
 
 
+def _cut_crutch_openings(outline: bd.Face, cuts: Sequence[Cut]) -> list[bd.Face]:
+    """`_cut_openings` for the crutch, whose openings within MIN_WEB_M of its outline are notches (`_through_rim`).
+    Formers and plates keep the closed-hole web rule: their notches also pass the D15 sliver check."""
+    return _cut_openings(outline, outline, [(name, _through_rim(face, outline)) for name, face in cuts],
+                         None, (), "C-1", "crutch")
+
+
 def _cut_openings(base: bd.Face, rim: bd.Face, cuts: Sequence[Cut], region: Optional[bd.Face],
                   protected: Sequence[bd.Face], label: str, part: str) -> list[bd.Face]:
     """Cut every opening from `base`; return the resulting pieces.
 
     An opening inside `rim` is a closed hole and must keep a MIN_WEB_M band of material (within `region`) all
-    round. An opening breaking through `rim`, or coming within MIN_WEB_M of it, is a notch. Every opening must stay MIN_WEB_M clear of each
+    round. An opening breaking through `rim` is a notch. Every opening must stay MIN_WEB_M clear of each
     `protected` feature (tabs). Openings may merge with each other."""
     if not cuts:
         return [base]
-    cuts = [(name, _through_rim(face, rim)) for name, face in cuts]
     voids = [face for _, face in cuts]
     result = base.cut(*voids)
     for name, cut in cuts:
@@ -756,7 +762,7 @@ def _tab_footprints(frame: _Frame) -> list[bd.Face]:
 def _crutch_body(frame: _Frame, outline: bd.Face, openings: Sequence[Cut]) -> bd.Face:
     """The crutch after its component openings. A component spanning the whole width near the nose (a chin
     payload) leaves only scraps ahead of it; those are dropped, so the crutch then starts behind it."""
-    pieces = sorted(_cut_openings(outline, outline, openings, None, (), "C-1", "crutch"), key=lambda f: f.area)
+    pieces = sorted(_cut_crutch_openings(outline, openings), key=lambda f: f.area)
     body = pieces[-1]
     start = body.bounding_box().min.X
     if any(p.bounding_box().max.X > start + STATION_EPS for p in pieces[:-1]):
