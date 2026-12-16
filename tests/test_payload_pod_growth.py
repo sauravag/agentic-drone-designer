@@ -14,7 +14,9 @@ from src.schemas.components import SelectedBOM  # noqa: E402
 from src.schemas.requirements import OperationalRequirements  # noqa: E402
 from src.schemas.state import SizingOutput  # noqa: E402
 from src.tools.aero_cad.components import RADIAL_FIT_MARGIN  # noqa: E402
-from src.tools.aero_cad.payload_fit import payload_pod_growth, pod_growth_text  # noqa: E402
+from src.tools.aero_cad.payload_fit import (PodGrowth, payload_pod_growth, pod_growth_row_text,  # noqa: E402
+                                            pod_growth_text)
+from src.tools.sizing.mass_model import pod_shell_kg  # noqa: E402
 from src.schemas.payload_catalog import payload_spec  # noqa: E402
 from src.schemas.payload_mount import mount_of  # noqa: E402
 from src.tools.database.matcher import booked_payload_part, select_bom  # noqa: E402
@@ -74,7 +76,7 @@ def test_pod_growth_is_reported_past_the_kit_cap(designs: dict) -> None:
     assert CAP_PHRASE in text and "no kit closure" in text and text.startswith("payload pod: ")
     assert "sizing flies and weighs the built pod" in pod_growth_text(growth, flown_by_closure=True)
     (line,) = [w for w in payload_warnings(req, bom, sizing=sizing) if "payload pod" in w]
-    assert line.startswith("Payload Custom payload: payload pod: ")
+    assert line.startswith("payload pod: the Custom payload inside")  # one prefix, not "Payload X: payload pod:"
 
 
 def test_g3_growth_is_reported_but_stays_under_the_cap(designs: dict) -> None:
@@ -92,3 +94,69 @@ def test_report_as_built_section_states_the_pod_growth(designs: dict, tmp_path: 
                                  cad=None, fcs=None, converged=True, iterations=1)
     section = "\n".join(report.as_built_section(inputs))
     assert "payload pod: " in section
+
+
+def test_growth_carries_the_pod_shell_mass_cost(designs: dict) -> None:
+    req, (sizing, bom) = _hyperspectral(designs)
+    growth = payload_pod_growth(sizing, bom, req)
+    assert growth is not None
+    base = pod_shell_kg(sizing.mtow_kg, *growth.base_m, kit_built=False)
+    grown = pod_shell_kg(sizing.mtow_kg, *growth.with_payload_m, kit_built=False)
+    assert growth.mass_delta_kg == pytest.approx(grown - base) and growth.mass_delta_kg > 0
+    assert f"pod shell mass +{growth.mass_delta_kg * 1000:.0f} g" in pod_growth_text(growth, False)
+
+
+def test_pod_shell_mass_is_the_models_fuselage_item(designs: dict) -> None:
+    sizing = designs["g1"][0]
+    shell = pod_shell_kg(sizing.mtow_kg, sizing.fuselage_diameter_m, sizing.fuselage_length_m, kit_built=False)
+    assert shell == pytest.approx(sizing.empty_mass_breakdown["fuselage"], rel=0.05)
+
+
+def test_flown_pod_quotes_the_built_pod(designs: dict) -> None:
+    req, (sizing, bom) = _hyperspectral(designs)
+    free = payload_pod_growth(sizing, bom, req)
+    built = sizing.model_copy(update={"built_pod_diameter_m": 1.2 * free.base_m[0],
+                                      "built_pod_length_m": free.with_payload_m[1]})
+    flown = payload_pod_growth(built, bom, req)
+    assert flown.with_payload_m == (1.2 * free.base_m[0], free.with_payload_m[1])
+    assert flown.drag_area_ratio < free.drag_area_ratio and flown.diameter_ratio == pytest.approx(1.2)
+    assert "is built at" in pod_growth_text(flown, True) and CAP_PHRASE not in pod_growth_text(flown, True)
+
+
+def _growth(d_ratio: float, l_ratio: float) -> PodGrowth:
+    return PodGrowth("Custom payload", (0.1, 1.0), (0.1 * d_ratio, 1.0 * l_ratio), 1.1, 1.1, 0.5, 0.52)
+
+
+def test_row_text_shows_only_the_dimension_that_grows() -> None:
+    assert "×1.00" not in pod_growth_row_text(_growth(1.0, 1.2))
+    assert pod_growth_row_text(_growth(1.0, 1.2)).startswith("pod ×1.20 L")
+    assert pod_growth_row_text(_growth(1.1, 1.05)).startswith("pod ×1.10 D, ×1.05 L")
+
+
+def test_length_growth_past_the_cap_is_stated_and_warned(designs: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    import src.pipeline as pipeline
+
+    text = pod_growth_text(_growth(1.0, 1.6), False)
+    assert "length past the 1.5× kit pod-growth cap" in text
+    req, (sizing, bom) = _hyperspectral(designs)
+    monkeypatch.setattr(pipeline, "payload_pod_growth", lambda *a: _growth(1.0, 1.6))
+    assert [w for w in payload_warnings(req, bom, sizing=sizing) if w.startswith("payload pod: ")]
+
+
+def test_no_bom_means_no_growth_line(designs: dict, tmp_path: Path) -> None:
+    req, (sizing, _) = _hyperspectral(designs)
+    sizing = sizing.model_copy(update={"structure_source": "model estimate"})
+    inputs = report.ReportInputs(run_id="r", out_dir=tmp_path, requirements=req, sizing=sizing, bom=None, aero=None,
+                                 cad=None, fcs=None, converged=True, iterations=1)
+    assert "payload pod" not in "\n".join(report.as_built_section(inputs))
+
+
+def test_closure_flown_report_line_names_the_built_pod(designs: dict, tmp_path: Path) -> None:
+    req, (sizing, bom) = _hyperspectral(designs)
+    free = payload_pod_growth(sizing, bom, req)
+    sizing = sizing.model_copy(update={"structure_source": "kit", "built_pod_diameter_m": 1.2 * free.base_m[0],
+                                       "built_pod_length_m": free.with_payload_m[1]})
+    inputs = report.ReportInputs(run_id="r", out_dir=tmp_path, requirements=req, sizing=sizing, bom=bom, aero=None,
+                                 cad=None, fcs=None, converged=True, iterations=1)
+    section = "\n".join(report.as_built_section(inputs))
+    assert "is built at" in section and "sizing flies and weighs the built pod" in section

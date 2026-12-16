@@ -39,7 +39,6 @@ from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_FAILED_FLAG, CAD_KEPT_
                                        size_from_cad)
 from src.tools.cost.snapshot import price_run
 from src.tools.fabrication.kit import FOLDING_PROP_NOTE
-from src.tools.fabrication.kit_pod import MAX_POD_GROWTH
 from src.tools.sizing import layouts
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, AeroAnalysisError, ld_deviations
 from src.tools.database.errors import GensetBookingMismatchError
@@ -240,11 +239,12 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
 
 
 def _pod_growth_warnings(req: OperationalRequirements, bom: SelectedBOM, sizing: Optional[SizingOutput]) -> list[str]:
-    """Warn when the internal payload widens the pod past the kit's growth cap (spec decision 4)."""
+    """Warn when the internal payload takes the pod's diameter or length past the kit's growth cap (MAX_POD_GROWTH);
+    the text states the cap (spec decision 4)."""
     growth = None if sizing is None else payload_pod_growth(sizing, bom, req)
-    if growth is None or growth.diameter_ratio <= MAX_POD_GROWTH:
+    if growth is None or not growth.past_cap:
         return []
-    return [f"Payload {growth.payload_name}: {pod_growth_text(growth, sizing.built_pod_diameter_m is not None)}"]
+    return [pod_growth_text(growth, sizing.built_pod_diameter_m is not None)]
 
 
 def payload_warnings(req: OperationalRequirements, bom: Optional[SelectedBOM], *,

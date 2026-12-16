@@ -271,7 +271,16 @@ def test_the_service_records_which_stages_the_run_was_asked_to_do(monkeypatch: p
 
 
 def test_payload_row_says_where_the_payload_is(run_view: AgentRunView) -> None:
+    pytest.importorskip("build123d")
     got = {r["Row"]: r for r in asked_got_rows(run_view)}["Payload"]["Got"]
     assert "inside the pod, belly window" in got  # G1's untyped Custom payload rides inside, looking out a window
     epp = AgentRunView("converged", run_id="e1", requirements=G1_EPP_HAND, sizing=size_aircraft(G1_EPP_HAND))
     assert "external chin turret" in {r["Row"]: r for r in asked_got_rows(epp)}["Payload"]["Got"]
+
+
+def test_payload_row_states_the_pod_growth_and_none_without_a_bom(run_view: AgentRunView) -> None:
+    pytest.importorskip("build123d")
+    got = {r["Row"]: r for r in asked_got_rows(run_view)}["Payload"]["Got"]
+    assert "pod ×" in got and "for it" in got
+    no_bom = replace(run_view, bom=None)
+    assert "pod ×" not in {r["Row"]: r for r in asked_got_rows(no_bom)}["Payload"]["Got"]

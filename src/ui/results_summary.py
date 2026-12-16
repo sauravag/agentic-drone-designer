@@ -14,7 +14,7 @@ from src.schemas.payload_catalog import booked_mass_power
 from src.schemas.payload_mount import is_internal_mount, mount_has_window, requirement_mount
 from src.schemas.requirements import LAYOUT_LABELS, OperationalRequirements
 from src.schemas.state import PropulsionChoice, SizingOutput
-from src.tools.aero_cad.payload_fit import payload_pod_growth
+from src.tools.aero_cad.payload_fit import payload_pod_growth, pod_growth_row_text
 from src.tools.sizing.reserve import installed_reserve
 from src.tools.sizing.topology import effective_max_stall_speed_ms
 from src.ui.agent_service import STATUS_CLARIFY, STATUS_ERROR, AgentRunView
@@ -157,7 +157,7 @@ def _payload_place_text(view: AgentRunView) -> str:
         return "; external chin turret"
     place = "; inside the pod, belly window" if mount_has_window(mount) else "; inside the pod"
     growth = None if view.bom is None else payload_pod_growth(view.sizing, view.bom, view.requirements)
-    return place if growth is None else f"{place}; pod ×{growth.diameter_ratio:.2f} for it"
+    return place if growth is None else f"{place}; {pod_growth_row_text(growth)}"
 
 
 def _row_payload(view: AgentRunView) -> dict[str, str]:

@@ -21,7 +21,8 @@ from src.tools.sizing.epp_mass import (
     wing_spar_inputs,
 )
 from src.tools.sizing.genset_mass import genset_mass_kg, in_window_genset
-from src.tools.sizing.kit_structure import KitStructure, kit_pod_diameter_m, kit_structure_items
+from src.tools.sizing.kit_structure import (KIT_POD_AREAL_DENSITY_KG_M2, KitStructure, kit_pod_diameter_m,
+                                            kit_structure_items)
 from src.tools.sizing.layouts import (
     DEFAULT_WING_STATION,
     HTAIL_ASPECT_RATIO,
@@ -348,6 +349,15 @@ def _kit_items(geom: Geometry, booms: Sequence[BoomSet], epp: Optional[EppStruct
                                epp.tail_spar_kg, kit)
 
 
+def pod_shell_kg(mtow_kg: float, diameter_m: float, length_m: float, kit_built: bool) -> float:
+    """The pod shell's mass: the generic model's `fuselage` item, or the kit's pod areal density for a kit-built pod
+    (`kit_structure_items`, before its pod-diameter adjustment)."""
+    wetted: float = math.pi * diameter_m * length_m * FUSELAGE_WETTED_FACTOR
+    areal: float = (KIT_POD_AREAL_DENSITY_KG_M2 if kit_built
+                    else FUSELAGE_AREAL_DENSITY_BASE + FUSELAGE_AREAL_DENSITY_PER_KG * mtow_kg)
+    return areal * wetted
+
+
 def _structure_mass(mtow_kg: float, geom: Geometry, booms: Sequence[BoomSet],
                     epp: Optional[EppFoam] = None, kit: Optional[KitStructure] = None) -> dict[str, float]:
     """The structure items: the built-up estimate, with the EPP wing, tail and blocks for a foam wing (`epp`) and
@@ -356,11 +366,10 @@ def _structure_mass(mtow_kg: float, geom: Geometry, booms: Sequence[BoomSet],
     sigma_wing: float = (WING_AREAL_DENSITY_BASE + WING_AREAL_DENSITY_PER_LOADING * wing_loading) * (
         geom.aspect_ratio / WING_AR_REFERENCE
     ) ** WING_AR_EXPONENT
-    fus_wetted: float = math.pi * geom.fuselage_diameter_m * geom.fuselage_length_m * FUSELAGE_WETTED_FACTOR
     built_up: dict[str, float] = {
         "wing": sigma_wing * geom.wing_area_m2,
         "tail": TAIL_DENSITY_FACTOR * sigma_wing * geom.tail_area_m2,
-        "fuselage": (FUSELAGE_AREAL_DENSITY_BASE + FUSELAGE_AREAL_DENSITY_PER_KG * mtow_kg) * fus_wetted,
+        "fuselage": pod_shell_kg(mtow_kg, geom.fuselage_diameter_m, geom.fuselage_length_m, kit_built=False),
         **{boom.name: boom_mass_kg(boom) for boom in booms},
     }
     foam: Optional[EppStructure] = None if epp is None else _epp_structure_mass(mtow_kg, geom, epp, kit)
