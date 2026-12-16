@@ -35,7 +35,9 @@ FORCE_NEEDING_6MM_PLAIN = 0.95 * PIN_ALLOW * 0.006 * THINNEST_PIN_SHEET_M
 # e/d 1.22. Its wing bolt is now an M3 at 37.5 % chord (the M5 at 47.5 % broke the sourced e/d) and its pin passes at
 # 45 % on the 3 mm rod, the load being the root torque (11.2525 N x 45 % chord) over the 7.5 % chord lever to the bolt.
 G1_BOLT = BoltPlan(M3, 0.375)
-G1_PIN = PinPlan(rod_m=0.003, load_n=pytest.approx(11.252450677 * 0.45 / 0.075, rel=1e-6), plate_boss=False,
+# Payload placement Phase A Task 5 (4197bd1): the internal payload's feed runs from the constant section, so g1's wiring
+# and MTOW drop 0.26 % (4.2779 -> 4.2670 kg) and the root torque with them (11.2525 -> 11.2246 N).
+G1_PIN = PinPlan(rod_m=0.003, load_n=pytest.approx(11.224636506 * 0.45 / 0.075, rel=1e-6), plate_boss=False,
                  root_boss=False, chord_fraction=0.45)
 
 

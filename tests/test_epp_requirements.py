@@ -142,8 +142,11 @@ EPP_FABRICATION_FIELDS = frozenset({"epp_max_panel_length_m", "epp_belly_pad_thi
 # and again 2026-12-02 for the final-review fixes (rails of ruling F-1, analog module of F-2: 4.114 -> 4.199 kg).
 # Step 1 re-baseline (kit-fix spec §5.1): 4.199 -> 4.278 kg; sizing books the rounded pack (18650 high-drain 2S16P,
 # 1.441 kg, on the 2S set the match now settles on) instead of the continuous 1.412 kg estimate.
-LEGACY_MASTER_MTOW_KG = 4.277898404085395
-LEGACY_MASTER_EMPTY_KG = 1.8368984040853948
+# Payload placement Phase A Task 5 (4197bd1): 4.278 -> 4.267 kg. The record's untyped Custom 1 kg payload matches the
+# LiDAR class, which is internal, so the wiring estimate runs its feed from the constant section, not the nose bay
+# (wiring 0.1975 -> 0.1899 kg); the pack and BOM do not change.
+LEGACY_MASTER_MTOW_KG = 4.266959079127029
+LEGACY_MASTER_EMPTY_KG = 1.8259590791270293
 LEGACY_MASTER_BATTERY_KG = 1.441
 LEGACY_MASTER_BOM = {
     "battery": ("Li-ion 18650 high-drain 2.5Ah 2S16P", 1.441), "cruise_esc": ("ESC 60A 2S", 0.0226),

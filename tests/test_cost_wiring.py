@@ -184,7 +184,9 @@ def test_wire_and_connectors_are_bought_in_whole_units(designs):  # ruling C-17;
     totals = [math.ceil(wire.quantity / r.unit_qty) * r.price_usd for r in close]
     assert wire.cost_low_usd == pytest.approx(min(totals)) and wire.cost_high_usd == pytest.approx(max(totals))
     assert wire.cost_low_usd == pytest.approx(7.20) and wire.cost_high_usd == pytest.approx(12.87)  # 3 x two 1 m listings
-    assert any(f.startswith("bought 3 m (3 x 1)") and "need 2.061" in f for f in wire.cost_flags), wire.cost_flags
+    # Payload placement Phase A Task 5 (4197bd1): the internal payload is wired from the constant section, not the nose
+    # bay, so the 12 AWG need drops from 2.061 to 2.059 m (still 3 x 1 m bought)
+    assert any(f.startswith("bought 3 m (3 x 1)") and "need 2.059" in f for f in wire.cost_flags), wire.cost_flags
     assert not any("30.48" in f for f in wire.cost_flags)  # review M1: the 100 ft spool is not one aircraft's buy
     assert wire.cost_basis == "exact"
     xt60 = lines["connector:XT60"]  # a 5-set pack for two pairs
@@ -216,11 +218,15 @@ def test_connection_table_feeds_wiring_lines_end_to_end(tmp_path):
 
 
 def test_zero_length_runs_and_module_cable_add_no_lines(designs):  # Review Focus 4
-    # g3: its only 12 AWG run (DC-DC -> power module) is 0 m. (g2's 0 m 6 AWG battery lead now has the half-pack
-    # length: the node sits at the booked pack's forward face, kit-fix K-11.)
+    # g3: its 12 AWG DC-DC -> power module run is 0 m. (g2's 0 m 6 AWG battery lead now has the half-pack length: the
+    # node sits at the booked pack's forward face, kit-fix K-11.) Payload placement Phase A Task 5 (4197bd1): the
+    # internal payload's 25 A feed from its regulator now runs from the constant section, 0.576 m, so it is 12 AWG too;
+    # the 12 AWG line is that feed alone and the 0 m run adds nothing to it.
     zero = _rows(designs, "g3")
-    assert [r.length_m for r in zero if r.gauge_awg == 12] == [0.0]
-    assert "wire:silicone:12" not in {ln.item for ln in wiring_lines(zero, default_price_list(), routed=True)}
+    twelve = [r for r in zero if r.gauge_awg == 12]
+    assert [r.length_m for r in twelve] == [0.0, pytest.approx(0.5764569660194159)]
+    zero_lines = _by_item(wiring_lines(zero, default_price_list(), routed=True))
+    assert zero_lines["wire:silicone:12"].quantity == pytest.approx(sum(r.length_m * r.conductors for r in twelve))
     rows = _rows(designs, "g2")  # g2: a module cable with length
     lines = wiring_lines(rows, default_price_list(), routed=True)
     assert not any(PM_CABLE in ln.item or PM_CABLE in ln.label for ln in lines)
@@ -264,8 +270,10 @@ def test_g3_hv_connectors_grouped_by_rating(designs):
     # pack (was 50S9P, 298.15 kg): the battery feed 237 -> 230 A and the lift feeds 76 -> 74 A (210 V DC class).
     # Ruling L-17 (d10c536, found at later-queue Task 15): matched passes book the BOM's 19.0 kg genset, so g3 moves to
     # 296.689 kg back on a 50S9P buffer pack: the battery feed 230 -> 235 A and the lift feeds 74 -> 75 A
-    assert by_amps[235].quantity == 1 and by_amps[235].is_priced  # SB350: 350 A still within the class
-    assert by_amps[75].quantity == 4 and not by_amps[75].is_priced  # four lift feeds, one line
+    # Payload placement Phase A Task 5 (4197bd1): the internal payload's shorter wiring takes g3 to 290.065 kg on a
+    # 49S20P 2.2Ah buffer pack: the battery feed 235 -> 231 A and the lift feeds 75 -> 74 A
+    assert by_amps[231].quantity == 1 and by_amps[231].is_priced  # SB350: 350 A still within the class
+    assert by_amps[74].quantity == 4 and not by_amps[74].is_priced  # four lift feeds, one line
     assert all(BUILDER_SUPPLIED_FLAG in ln.cost_flags and ln.unit == "pair" for ln in hv_lines)
     assert not any(ln.item.startswith("connector:HV") for ln in lines)
 
