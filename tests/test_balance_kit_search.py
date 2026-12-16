@@ -104,6 +104,14 @@ def test_an_untrimmable_station_is_retried_once_at_the_nearest_station_clear_of_
     assert search.evaluate(retry) is design and len(analysed) == 2  # cached under the station actually built
 
 
+def test_a_repeat_evaluation_of_an_untrimmable_station_returns_the_same_retry_design(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    search, analysed = _trim_search(monkeypatch, lambda station: station == BREAK)
+    first = search.evaluate(BREAK)
+    assert first is not None
+    assert search.evaluate(BREAK) is first and len(analysed) == 2  # same answer, no further run
+
+
 def test_a_station_on_a_break_that_trims_is_built_unmoved(monkeypatch: pytest.MonkeyPatch) -> None:
     search, analysed = _trim_search(monkeypatch, lambda station: False)
     design = search.evaluate(0.25)  # the LE on the 0.25 break: OpenVSP trims it, so the search keeps it

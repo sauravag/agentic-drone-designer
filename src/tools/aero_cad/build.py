@@ -107,6 +107,7 @@ class _Search:
         self.min_diameter: float = kit_fuselage_diameter_m(sizing, bom, settings, anchor_m=sizing.kit_pod_anchor_m)
         self.min_length: float = required_fuselage_length_m(sizing, bom, max(self.min_diameter, sizing.fuselage_diameter_m))
         self.evaluated: dict[float, BalancedDesign | None] = {}
+        self.retried: dict[float, BalancedDesign | None] = {}  # a section-break station's answer: its retry design
         self.best: BalancedDesign | None = None
         self.kit_eligible: bool = kit_eligible(sizing)
         self.first_balanced: BalancedDesign | None = None  # kept apart from `best` (ruling T4-2)
@@ -180,12 +181,15 @@ class _Search:
         """The design at `station` (cached), None when it is infeasible; an untrimmable OML is retried once beside
         it (`_retry_off_breaks`)."""
         station = round(station, STATION_DECIMALS)
+        if station in self.retried:  # booked None in `evaluated` (nothing to bracket with); the answer is the retry
+            return self.retried[station]
         if station in self.evaluated:
             return self.evaluated[station]
         try:
             return self._build(station)
         except OmlNotWatertightError as exc:
-            return self._retry_off_breaks(station, exc)
+            self.retried[station] = self._retry_off_breaks(station, exc)
+            return self.retried[station]
 
     def _build(self, station: float) -> BalancedDesign | None:
         """Analyse and pack the layout at `station`; raises OmlNotWatertightError when its OML has no solid."""

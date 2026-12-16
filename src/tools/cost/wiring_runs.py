@@ -15,6 +15,7 @@ from typing import Final, Optional, Sequence, get_args
 
 from src.schemas.components import Battery
 from src.schemas.payload_catalog import booked_mass_power, payload_spec
+from src.schemas.payload_mount import is_internal_mount, requirement_mount
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import SizingOutput
 from src.tools.cost import CostEstimateError
@@ -76,7 +77,8 @@ def estimate_wire_runs(sizing: SizingOutput, req: OperationalRequirements, batte
     propeller_d: float = matched_hardware(match, rotors).cruise_propeller_diameter_m
     booms = sizing_booms(geom, spec, sizing.rotor_diameter_m, propeller_d)
     pack_length: float = battery.length_m if sizing.battery_pack_name is not None else 0.0
-    wiring = wiring_geometry(geom, booms, spec, rotors, sizing.rotor_diameter_m, propeller_d, pack_length)
+    wiring = wiring_geometry(geom, booms, spec, rotors, sizing.rotor_diameter_m, propeller_d, pack_length,
+                              is_internal_mount(requirement_mount(req)))
     payload_w: float = booked_mass_power(req.payload_model, req.payload_mass_kg, req.payload_power_w)[1]
     return estimated_runs(wiring, match, avionics, payload_w, sizing.propulsion_type == HYBRID_PROPULSION,
                           False, supply_of(payload_spec(req.payload_model)))
