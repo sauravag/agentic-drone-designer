@@ -21,6 +21,7 @@ from src.tools.fabrication.spar_inserts import (
     MAX_INSERTS_PER_MEMBER,
     UNVERIFIED_BOND_WARNING,
     SparInsert,
+    bond_share,
     bonded_section,
     development_length_m,
     flush_insert,
@@ -145,13 +146,40 @@ def test_a_down_load_needs_the_same_bond_as_an_up_load():
         insert_bond_length_m(45.7, 3.0, host, inserts, S), rel=1e-12)
 
 
-def test_bond_length_is_the_largest_over_the_inserts():
+def test_bond_share_is_the_sum_of_the_inserts_it_loads():
+    # The inner insert takes load only through the outer insert's bond (ruling 2026-12-17).
     host, inserts = T(14, 12), (T(12, 10), T(10, 8))
-    total = 14**4 - 8**4
-    fs, tau = S.safety_factor, INSERT_BOND_SHEAR_PA
-    outer = fs * 45.7 * (12**4 - 10**4) / total / (math.pi * 0.006**2) / tau
-    inner = fs * 45.7 * (10**4 - 8**4) / total / (math.pi * 0.005**2) / tau
-    assert insert_bond_length_m(45.7, 0.0, host, inserts, S) == pytest.approx(max(outer, inner), rel=1e-9)
+    assert bond_share(host, inserts, 0) == pytest.approx((12**4 - 8**4) / (14**4 - 8**4), rel=1e-12)  # 0.484848
+    assert bond_share(host, inserts, 1) == pytest.approx(insert_share(host, inserts, 1), rel=1e-12)  # 0.172028
+    assert bond_share(host, inserts, 0) == pytest.approx(0.4848, abs=1e-4)
+
+
+def test_nested_bond_length_hand_worked():
+    # 14x12 host + 12x10 + 10x8; M = 45.7 N·m, T = 0; FS 1.5; τ = 1,000 psi × 6,894.757 = 6.894757 MPa.
+    # ΣI ∝ 14^4 - 8^4 = 34320.
+    # Outer bond (r 6 mm) carries both inserts: (12^4 - 8^4) / 34320 = 16640 / 34320 = 0.484848
+    #   M_b = 45.7 × 0.484848 = 22.1576 N·m;  M_b / (π × 0.006²) = 195,916 N/m
+    #   L = 1.5 × 195,916 / 6.894757e6 = 42.62 mm
+    # Inner bond (r 5 mm) carries the 10x8 only: (10^4 - 8^4) / 34320 = 5904 / 34320 = 0.172028
+    #   M_b = 45.7 × 0.172028 = 7.8617 N·m;  M_b / (π × 0.005²) = 100,098 N/m
+    #   L = 1.5 × 100,098 / 6.894757e6 = 21.78 mm
+    # The required length is the larger: 42.62 mm (the outer bond).
+    s = S.model_copy(update={"safety_factor": 1.5})
+    assert insert_bond_length_m(45.7, 0.0, T(14, 12), (T(12, 10), T(10, 8)), s) == pytest.approx(0.042623, rel=1e-4)
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+def test_a_non_finite_load_is_refused(bad):
+    host, inserts = T(14, 12), (T(12, 10),)
+    with pytest.raises(ValueError, match="finite"):
+        insert_bond_length_m(bad, 0.0, host, inserts, S)
+    with pytest.raises(ValueError, match="finite"):
+        development_length_m(0.0, bad, host, inserts, S)
+
+
+def test_bond_length_without_an_insert_is_a_clear_error():
+    with pytest.raises(ValueError, match="at least one insert"):
+        insert_bond_length_m(45.7, 0.0, T(14, 12), (), S)
 
 
 def test_development_length_is_at_least_three_host_diameters():

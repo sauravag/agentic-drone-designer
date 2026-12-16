@@ -1,9 +1,12 @@
 # Epoxy lap-shear strength: sourced findings (read 2026-12-17)
 
-Purpose: source `DEFAULT_EPOXY_LAP_SHEAR_PA` (15 MPa). It sizes the centreline overwrap lap (`tubes.py`) and the
-bonded spar insert's development length (`spar_inserts.py`, wing root capacity addendum of
-`docs/superpowers/specs/2026-12-16-gust-flutter-design.md`). Until now the value was unsourced: the materials note lists
-it under "what the tool models today".
+Purpose: source two epoxy lap-shear allowables, which come from different rows of the same datasheet.
+
+- `DEFAULT_EPOXY_LAP_SHEAR_PA` (15 MPa, from the aluminium row) sizes the centreline overwrap lap (`tubes.py`).
+  Until now it was unsourced: the materials note lists it under "what the tool models today".
+- `spar_inserts.INSERT_BOND_SHEAR_PA` (6.89 MPa, from the FRP row) sizes the bonded spar insert's development length.
+  It comes from the wing root capacity addendum of `docs/superpowers/specs/2026-12-16-gust-flutter-design.md`, and
+  the ruling of 2026-12-17 below.
 
 ## Primary source (used)
 
@@ -50,8 +53,9 @@ conservative round-down. `EPOXY_LAP_SHEAR_SOURCED = True`. The overwrap lap does
 
 The spar insert is bonded carbon to carbon, so its allowable comes from the composite row of the same June 2024
 sheet, not from the aluminium row or the 15 MPa round-down. The row reads "Fiber-Reinforced Plastic, IPA
-Wipe/Abrade/IPA Wipe: 1000 lb/in² (SF)", where SF means substrate failure. This is the lower of the sheet's composite
-values: DP460 NS gave 1379 lb/in² on FRP in the March 2004 sheet.
+Wipe/Abrade/IPA Wipe: 1000 lb/in² (SF)", where SF means substrate failure. It is the June 2024 sheet's only FRP row.
+It is also lower than the only other composite value found, which is DP460 NS at 1379 lb/in² on FRP, from the
+March 2004 sheet.
 
 - `spar_inserts.INSERT_BOND_SHEAR_PA` = 1000 × 6,894.757 Pa/psi = **6.89 MPa**. It is substrate-limited: the
   laminate failed, not the epoxy.
@@ -59,6 +63,9 @@ values: DP460 NS gave 1379 lb/in² on FRP in the March 2004 sheet.
   sourced.
 - With this value, the g1 hand case (45.7 N·m, one 12×10 insert in a 14×12, FS 1.5) needs a 33.2 mm bond. That is
   still below the 3 × OD minimum of 42 mm.
+- With two inserts (12×10 and 10×8 in a 14×12), the outer bond carries both inserts' share, 0.4848 (corrected
+  2026-12-17: the inner insert loads through the outer bond). At the same load it needs 42.6 mm, slightly more than
+  the 42 mm minimum.
 
 **The overwrap also bonds carbon.** The centreline overwrap's lap (`DEFAULT_EPOXY_LAP_SHEAR_PA`, 15 MPa from the
 aluminium row) joins carbon cloth to carbon tube, so the same composite row could apply to it. It is left at 15 MPa in
@@ -66,14 +73,16 @@ this task, and the user is being asked about it separately.
 
 ## Knock-downs
 
-The task brief names no knock-down factors, so none was applied beyond the round-down. These points are recorded
-for the reviewer. None of them changes the value under the spec's rule:
+The task brief named no knock-down factors. These points were recorded for the reviewer. The first review
+(2026-12-17) acted on the composite-substrate point: the insert bond now uses the FRP row (see above). The
+overwrap's 15 MPa is left for the user. No temperature knock-down is applied, because none is sourced.
 
 - **Typical, not minimum.** 3M gives typical values, "not for specification purposes". No A- or B-basis allowable
   was found.
 - **Composite substrate.** The only composite row, "Fiber-Reinforced Plastic", failed in the substrate at 6.9 MPa
   (Off-White) and 9.5 MPa (NS). So the adhesive is stronger than that figure, and the plastic laminate failed first.
-  The sheet does not say what FRP was tested. Its thickness was 3.2 mm, and it was most likely a glass laminate. No
+  The sheet does not say what FRP was tested. It was 3.2 mm thick. (My unsourced guess is a glass laminate, but the
+  sheet does not say.) No
   carbon-tube lap-shear value was found. For a bonded carbon insert, the limit may be the tube's interlaminar or
   surface-ply shear, not the epoxy. This is unverified.
 - **Temperature.** On etched aluminium (2004 sheet), DP460 Off-White falls from 4500 psi at 23 °C to 700–2500 psi at

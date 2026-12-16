@@ -5,9 +5,12 @@ the host and its inserts are checked as one tube: the host's OD and the innermos
 bond with shared strain, so the bond is checked over each development length:
 
 - Each insert carries M_i = M · I_i / ΣI and T_i = T · J_i / ΣJ (for tubes J = 2I, so the shares are equal).
-- Through a thin bond at r = the insert's OD / 2, the peak circumferential shear is M_i / (π r² L), plus
-  T_i / (2π r² L) from torsion, with the shear taken as uniform along the bond.
-- Required: L ≥ FS · (M_i / (π r²) + T_i / (2π r²)) / τ_lap.
+- An inner insert takes its load only through the bonds outside it, so bond j (between insert j and the tube
+  outside it, at r_j = insert j's OD / 2) carries M_b = Σ_{k ≥ j} M_k and T_b = Σ_{k ≥ j} T_k (corrected
+  2026-12-17: the inner insert loads through the outer bond).
+- With the shear taken as uniform along the bond, the peak circumferential shear is M_b / (π r_j² L) plus
+  T_b / (2π r_j² L) from torsion.
+- Required: L ≥ FS · (M_b / (π r_j²) + T_b / (2π r_j²)) / τ_lap, taking the largest over the bonds.
 
 This is a flagged estimate (the spec's own call): a real lap joint peaks at its ends (Volkersen), which the formula
 ignores; that is why the development length is never below min_insertion_diameters × the host OD. The bond is
@@ -37,8 +40,8 @@ INSERT_BOND_SHEAR_PA_BASIS: Final[str] = (
     "docs/research/2026-12-16-epoxy-lap-shear-sources.md), 'Overlap Shear Strength', ASTM D1002 / ISO 4587, "
     "7 d dwell at 22 °C, row 'Fiber-Reinforced Plastic, IPA Wipe/Abrade/IPA Wipe: 1000 lb/in² (SF)': 6.89 MPa, "
     "substrate failure. The insert bonds carbon to carbon, so the composite row governs, not the 3,500 lb/in² "
-    "aluminium row: the value is substrate-limited (the laminate failed before the epoxy). It is the lower of the "
-    "sheet's composite values (DP460 NS gave 1379 lb/in² on FRP in the March 2004 sheet). A typical value at "
+    "aluminium row: the value is substrate-limited (the laminate failed before the epoxy). It is the June 2024 "
+    "sheet's only FRP row, and lower than the March 2004 sheet's DP460 NS FRP value (1379 lb/in²). A typical value at "
     "22 °C, not a specification minimum; no temperature knock-down is applied because none is sourced.")
 
 
@@ -109,12 +112,22 @@ def insert_share(host: TubeStock, inserts: Sequence[TubeStock], index: int) -> f
     return inserts[index].second_moment_m4 / total
 
 
+def bond_share(host: TubeStock, inserts: Sequence[TubeStock], index: int) -> float:
+    """Bond `index`'s share of the stack's moment and torque: the summed shares of inserts index .. n, since an inner
+    insert loads only through the bonds outside it."""
+    return sum(insert_share(host, inserts, k) for k in range(index, len(inserts)))
+
+
 def insert_bond_length_m(moment_nm: float, torque_nm: float, host: TubeStock, inserts: Sequence[TubeStock],
                          settings: FabricationSettings) -> float:
-    """The bond length each insert needs (flagged estimate, see the module docstring); the largest over inserts."""
+    """The bond length the stack needs (flagged estimate, see the module docstring); the largest over its bonds."""
+    if not (math.isfinite(moment_nm) and math.isfinite(torque_nm)):
+        raise ValueError(f"bond loads must be finite: moment {moment_nm} N·m, torque {torque_nm} N·m")
+    if not inserts:
+        raise ValueError("a bond length needs at least one insert")
     lengths = []
     for index, tube in enumerate(inserts):
-        share = insert_share(host, inserts, index)
+        share = bond_share(host, inserts, index)
         radius = tube.od_m / 2.0
         bond_area_per_length = math.pi * radius**2
         demand = share * (abs(moment_nm) / bond_area_per_length + abs(torque_nm) / (2.0 * bond_area_per_length))

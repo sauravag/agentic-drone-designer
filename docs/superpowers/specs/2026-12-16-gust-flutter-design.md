@@ -209,9 +209,13 @@ Each lever runs only when the one before it still leaves the wing refused.
 - **Bond check** (in each insert's development lengths, inboard and outboard) **(my call: the formula is a flagged
   estimate)**:
   - The insert's share of the moment is M_i = M · I_i / ΣI, and its share of the torque is T_i = T · J_i / ΣJ.
-  - Through a thin bond at radius r (the insert's OD/2), the peak shear stress around the circumference is
-    M_i / (π r² L), assuming shear stays uniform along the bond. The torque adds T_i / (2π r² L).
-  - Required: L ≥ FS · (M_i / (π r²) + T_i / (2π r²)) / τ_lap.
+  - An inner insert takes its load only through the bond outside it. So bond j, between insert j and the tube
+    outside it, carries the summed shares of inserts j to n: M_b = Σ_{k ≥ j} M_k and T_b = Σ_{k ≥ j} T_k.
+    With one insert, M_b = M_i. **Corrected 2026-12-17: the inner insert loads through the outer bond.** The text
+    before had each bond carry only its own insert's share.
+  - Through a thin bond at radius r_j (insert j's OD/2), the peak shear stress around the circumference is
+    M_b / (π r_j² L), assuming shear stays uniform along the bond. The torque adds T_b / (2π r_j² L).
+  - Required: L ≥ FS · (M_b / (π r_j²) + T_b / (2π r_j²)) / τ_lap, the largest over the bonds.
   - A real lap joint peaks at its ends (Volkersen), and this formula ignores that. This is why the 3 × OD minimum
     applies even when the formula asks for less.
   - Hand estimate for g1 at the joint (not code output): M 45.7 N·m and a share of 0.378 give M_i ≈ 17 N·m and

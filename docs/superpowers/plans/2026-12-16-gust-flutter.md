@@ -460,9 +460,11 @@ git switch feat/gust-flutter        # the six files return to 5887df5; record th
     - `insert_share(host: TubeStock, inserts: Sequence[TubeStock], index: int) -> float`: I_index / ΣI. For tubes
       it is the J share too.
     - `insert_bond_length_m(moment_nm: float, torque_nm: float, host: TubeStock, inserts: Sequence[TubeStock],
-      settings) -> float`: the largest, over the inserts, of FS·(M_i/(π r²) + T_i/(2π r²)) / epoxy_lap_shear_pa,
-      with r = that insert's OD/2. This is the spec's flagged estimate: peak circumferential shear, uniform along
-      the bond.
+      settings) -> float`: the largest, over the bonds, of FS·(M_b/(π r²) + T_b/(2π r²)) / τ_lap, with
+      r = that insert's OD/2. M_b and T_b are the summed shares of inserts j to n (`bond_share`).
+      **Corrected 2026-12-17: the inner insert loads through the outer bond.** τ_lap is
+      `spar_inserts.INSERT_BOND_SHEAR_PA` (fix round 1). This is the spec's flagged estimate: peak circumferential
+      shear, uniform along the bond.
     - `development_length_m(moment_nm, torque_nm, host, inserts, settings) -> float`:
       max(min_insertion_diameters × host OD, `insert_bond_length_m`).
 
