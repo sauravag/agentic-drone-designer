@@ -205,15 +205,32 @@ def _assert_web(result: bd.Shape, cut: bd.Face, voids: Sequence[bd.Face], region
         raise KitUnavailable(message)
 
 
+def _through_rim(cut: bd.Face, rim: bd.Face) -> bd.Face:
+    """`cut`, extended through `rim` on each side that comes within MIN_WEB_M of it: no web fits between the opening
+    and the rim there, so it is a notch (a payload opening flush with the crutch end is one, not a hole with a 2 mm
+    web). Only a rectangular opening is extended, and only straight out of its own sides."""
+    if shape_area(cut.cut(rim)) > AREA_EPS_M2:  # already a notch
+        return cut
+    box = cut.bounding_box()
+    if abs(cut.area - box.size.X * box.size.Y) > AREA_EPS_M2:
+        return cut
+    x0, y0, x1, y1, w = box.min.X, box.min.Y, box.max.X, box.max.Y, MIN_WEB_M
+    strips = (rect_face(x1, y0, x1 + w, y1), rect_face(x0 - w, y0, x0, y1),
+              rect_face(x0, y1, x1, y1 + w), rect_face(x0, y0 - w, x1, y0))
+    reaching = [strip for strip in strips if shape_area(strip.cut(rim)) > AREA_EPS_M2]  # a gap under MIN_WEB_M
+    return single_face(cut.fuse(*reaching).clean(), "opening") if reaching else cut
+
+
 def _cut_openings(base: bd.Face, rim: bd.Face, cuts: Sequence[Cut], region: Optional[bd.Face],
                   protected: Sequence[bd.Face], label: str, part: str) -> list[bd.Face]:
     """Cut every opening from `base`; return the resulting pieces.
 
     An opening inside `rim` is a closed hole and must keep a MIN_WEB_M band of material (within `region`) all
-    round. An opening breaking through `rim` is a notch. Every opening must stay MIN_WEB_M clear of each
+    round. An opening breaking through `rim`, or coming within MIN_WEB_M of it, is a notch. Every opening must stay MIN_WEB_M clear of each
     `protected` feature (tabs). Openings may merge with each other."""
     if not cuts:
         return [base]
+    cuts = [(name, _through_rim(face, rim)) for name, face in cuts]
     voids = [face for _, face in cuts]
     result = base.cut(*voids)
     for name, cut in cuts:

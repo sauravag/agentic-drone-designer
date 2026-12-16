@@ -159,6 +159,7 @@ def test_internal_payload_wires_from_the_constant_section_centre(wired: dict[str
     from src.tools.aero_cad.layout import NOSE_BAY_START_FRACTION  # noqa: PLC0415
     from src.tools.electrical.wiring_estimate import (INTERNAL_PAYLOAD_FRACTION, WiringGeometry,  # noqa: PLC0415
                                                       nominal_positions, wiring_geometry)
+    from src.tools.cost.wiring_runs import _geometry  # noqa: PLC0415
     from src.tools.sizing.layouts import layout_spec  # noqa: PLC0415
 
     assert INTERNAL_PAYLOAD_FRACTION == pytest.approx(0.525)
@@ -167,17 +168,12 @@ def test_internal_payload_wires_from_the_constant_section_centre(wired: dict[str
     assert nominal_positions(internal)["payload"][0] == pytest.approx(0.525)
     assert nominal_positions(nose)["payload"][0] == pytest.approx(NOSE_BAY_START_FRACTION)
     sizing, _ = wired["g1"]
-    geom = run_set_geometry(sizing)
+    geom = _geometry(sizing)
     spec = layout_spec("pod_boom_tractor")
     inside = wiring_geometry(geom, (), spec, 0, 0.0, payload_internal=True)
     outside = wiring_geometry(geom, (), spec, 0, 0.0)
     assert inside.payload_x_m == pytest.approx(0.525 * geom.fuselage_length_m)
     assert outside.payload_x_m is None
-
-
-def run_set_geometry(sizing: SizingOutput):  # noqa: ANN201
-    from src.tools.cost.wiring_runs import _geometry  # noqa: PLC0415
-    return _geometry(sizing)
 
 
 def test_sizing_refuses_what_routing_refuses(wired: dict[str, Design]) -> None:

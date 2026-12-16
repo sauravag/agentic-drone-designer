@@ -32,6 +32,18 @@ def _rows(designs: dict, case: str) -> tuple[RunRow, ...]:
     return estimate_run_rows(sizing, CASES[case], bom.battery)
 
 
+def _payload_run_m(designs: dict, model: str) -> float:
+    """The g1 airframe's payload feed length when its requirement names `model` (the mount decides the station)."""
+    sizing, bom = designs["g1"]
+    runs = estimate_wire_runs(sizing, CASES["g1"].model_copy(update={"payload_model": model}), bom.battery)
+    return max(r.length_m for r in runs if r.to_part == "payload")
+
+
+def test_an_external_payload_keeps_the_nose_bay_run(designs):  # Task 5: only an internal payload moves to 0.525 L
+    external, internal = _payload_run_m(designs, "NextVision X80"), _payload_run_m(designs, "Mini SAR")
+    assert external > internal > 0.0  # the nose bay is farther from the avionics bay than the section centre
+
+
 def _by_item(lines: tuple) -> dict:
     return {ln.item: ln for ln in lines}
 

@@ -10,7 +10,8 @@ DC-DC) and the generator POD_SPREAD_FRACTION of the length aft of the pod centre
 two parts placed independently along the pod's constant section (a third of its length; an estimate, since the packer
 solves the bay and battery for balance; measured from the battery station instead, the estimate fell further below the
 routed wiring on g1, g3 and the EPP reference); the payload at the nose bay, or for an internal payload at the centre of the constant section
-(`INTERNAL_PAYLOAD_FRACTION`, where the packer prefers to place it); the cruise motor at its pod end, or for a
+(`INTERNAL_PAYLOAD_FRACTION`, where the packer prefers to place it: a sizing-time nominal, since the packer solves
+the station jointly with the balance and the placed one may differ); the cruise motor at its pod end, or for a
 boom-end pusher at sizing's propeller disc (`mass_model.sizing_propeller_x_m`); each lift motor its lift run out from
 the node (fuselage radius + rotor clearance, then half the boom); the aileron servos at AILERON_SERVO_SPAN_FRACTION of
 each semi-span and the tail servos one tail arm aft, both from the battery station (the wing sits over the CG); the
@@ -36,7 +37,7 @@ from src.tools.sizing.mass_model import Geometry, sizing_cg_x_m, sizing_propelle
 
 POD_CENTRE_FRACTION: Final[float] = 0.5  # the battery / distribution node, fraction of the pod length from the nose
 DEFAULT_TAIL_SERVOS: Final[tuple[str, ...]] = ("htail_servo", "vtail_servo")  # a geometry without tail surfaces
-INTERNAL_PAYLOAD_FRACTION: Final[float] = sum(FUSELAGE_CONSTANT_SECTION) / 2  # 0.525: where an internal payload sits
+INTERNAL_PAYLOAD_FRACTION: Final[float] = sum(FUSELAGE_CONSTANT_SECTION) / 2  # 0.525: sizing-time nominal station of an internal payload (the packer's solved station may differ)
 POD_SPREAD_FRACTION: Final[float] = (FUSELAGE_CONSTANT_SECTION[1] - FUSELAGE_CONSTANT_SECTION[0]) / 3.0
 NODE_PARTS: Final[tuple[str, ...]] = (DISTRIBUTION, CURRENT_SENSOR)  # at the pack's forward face
 BATTERY_STATION_PARTS: Final[tuple[str, ...]] = (BATTERY, "gps")

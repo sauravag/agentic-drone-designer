@@ -528,3 +528,27 @@ def test_a_component_notching_a_former_into_a_sliver_is_unavailable(g1_kit_input
                           is_internal=False)  # sits on top: no crutch opening
     with pytest.raises(KitUnavailable, match="sliver"):
         _fuselage(g1_kit_inputs, components=(box,))
+
+
+# ------------------------------------------------ an opening at the rim is a notch, not a hole with a web ---
+def _plate_openings(*boxes, protected=()):
+    """`_cut_openings` on a 0.70 x 0.10 m plate (its own rim) with rectangular openings (x0, y0, x1, y1)."""
+    from src.tools.fabrication.fuselage_parts import _cut_openings  # noqa: PLC0415
+
+    plate = rect_face(0.0, -0.05, 0.70, 0.05)
+    cuts = [(f"part{i}", rect_face(*box)) for i, box in enumerate(boxes)]
+    return _cut_openings(plate, plate, cuts, None, protected, "C-1", "crutch")
+
+
+@pytest.mark.parametrize("aft_edge_m", [0.70, 0.6995, 0.70 - MIN_WEB_M + 1e-4])
+def test_an_opening_within_the_web_of_the_rim_is_a_notch(aft_edge_m):
+    """The 4S8P payload opening ended 0.1 mm short of the crutch end and was refused as a hole with no web."""
+    pieces = _plate_openings((0.50, -0.02, aft_edge_m, 0.02))
+    assert sum(p.area for p in pieces) == pytest.approx(0.70 * 0.10 - 0.20 * 0.04, abs=2e-5)  # open to the end (the 2 mm corners of the web band go too)
+
+
+def test_an_opening_clearly_inside_keeps_its_web_rule():
+    tab = rect_face(0.30, -0.01, 0.31, 0.01)
+    assert _plate_openings((0.20, -0.02, 0.40, 0.02))  # a hole with its web: accepted
+    with pytest.raises(KitUnavailable, match="leaves less than"):  # 1 mm from a protected tab: refused
+        _plate_openings((0.311, -0.02, 0.40, 0.02), protected=(tab,))
