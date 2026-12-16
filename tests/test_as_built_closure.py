@@ -118,10 +118,13 @@ def test_g1_settles_on_its_kit(g1_closed: ClosedDesign) -> None:
     """Task 7 (K-36, rulings L-2/L-8): g1 used to resolve a kit/no-kit cycle (its lighter kit pass refused the OD-first
     12x10 root at WR-01, e/d 2.43 < 2.5). The wing-root selector now builds the lighter 14x12 root that passes, so g1
     settles on its own kit (4 passes, 4.0614 kg, pod 163.8 mm, sized = as built); the cycle rule itself is pinned on
-    synthetic states (test_a_cycle_resolves_to_the_building_state_closest_to_its_as_built_mass)."""
+    synthetic states (test_a_cycle_resolves_to_the_building_state_closest_to_its_as_built_mass).
+    Payload placement Phase A (Tasks 3-6): the LiDAR now rides inside the pod with a belly window, so g1 settles at
+    4.0686 kg (was 4.0614): the pod grows to fit it (163.9 x 882.7 mm, was 163.8 x 877.6), its wiring runs from the
+    constant section, and the window takes the tray, cover and stringer span under it."""
     assert g1_closed.built is not None and g1_closed.sizing.structure_source == "kit" and g1_closed.passes == 4
-    assert g1_closed.sizing.mtow_kg == pytest.approx(4.0614, abs=5e-5)
-    assert g1_closed.built.pod_diameter_m == pytest.approx(0.1638, abs=5e-5)
+    assert g1_closed.sizing.mtow_kg == pytest.approx(4.06861, abs=5e-5)
+    assert g1_closed.built.pod_diameter_m == pytest.approx(0.1639, abs=5e-5)
     assert as_built_kg_of(g1_closed) == pytest.approx(g1_closed.sizing.mtow_kg, rel=closure.BUILT_LOOP_TOL)
     assert not any("cycle resolved" in note for note in g1_closed.notes)
 

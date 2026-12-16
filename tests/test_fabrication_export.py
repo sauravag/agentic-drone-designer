@@ -154,8 +154,10 @@ def test_short_parts_fill_the_strip_beside_a_tall_part():
     _assert_on_bed_and_apart(placements)
 
 
-def test_g1_three_mm_parts_fit_two_sheets(kit):
-    assert max(p.sheet for p in nest(kit.parts, S)["Birch ply 3 mm"]) == 2
+def test_g1_three_mm_parts_fit_three_sheets(kit):
+    # Payload placement Phase A (Tasks 3-4): the saved g1 kit design's LiDAR is now inside the pod, which grows from
+    # 0.884 to 1.040 m long, so its crutch and formers need a third 3 mm sheet (was 2)
+    assert max(p.sheet for p in nest(kit.parts, S)["Birch ply 3 mm"]) == 3
 
 
 def test_quantity_places_copies_and_overflows_to_more_sheets():

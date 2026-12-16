@@ -28,7 +28,9 @@ def kit(kit_designs, g1_kit_inputs):
 
 def test_g1_kit_quantities_match_its_nesting(kit):
     q = kit_quantities(kit, S, nest(kit.parts, S))
-    assert {s.stock: s.nested_sheets for s in q.sheets}["Birch ply 3 mm"] == 2
+    # Payload placement Phase A (Tasks 3-4): the saved g1 kit design's LiDAR is now inside the pod, which grows from
+    # 0.884 to 1.040 m long, so its crutch and formers need a third 3 mm sheet (was 2)
+    assert {s.stock: s.nested_sheets for s in q.sheets}["Birch ply 3 mm"] == 3
     assert sum(t.length_m for t in q.tubes) == pytest.approx(sum(t.length_m for t in kit.tubes))
     assert (q.bed_width_m, q.bed_height_m) == (S.bed_width_m, S.bed_height_m)
 
@@ -65,7 +67,9 @@ def test_g1_kit_lines_with_the_default_price_list(kit):
     assert [ln.label for ln in lines.values() if not ln.is_priced] == []
     assert all(ln.group == "airframe" and ln.cost_basis in (None, "kit") for ln in lines.values())
     # Task 7: g1's anti-rotation pins moved to the 3 mm rod (K-42), so the 4 mm rod line shrank to its other uses
-    assert lines["Carbon rod 4 mm"].cost_low_usd == pytest.approx(0.264260272245577 * 4.31)
+    # Payload placement Phase A (Tasks 3-4): with the pod 0.884 -> 1.040 m long for the internal LiDAR, the tail boom
+    # TB-1 shortens 0.2254 -> 0.1318 m and the fin spar TS-V 0.2189 -> 0.1941 m (the 4 mm rod's other uses unchanged)
+    assert lines["Carbon rod 4 mm"].cost_low_usd == pytest.approx(0.2394392284277196 * 4.31)
     assert lines["Carbon rod 3 mm"].is_priced
     assert lines["Glue allowance"].cost_low_usd == pytest.approx(27.78)
 

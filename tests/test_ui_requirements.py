@@ -201,7 +201,11 @@ def test_hand_limit_boxes_show_the_defaults_and_form_keeps_them_unedited(tmp_pat
     assert edited is not None and edited.hand_launch_max_stall_speed_ms == 7.0
 
 
-G1_VTAIL_REFERENCE_MTOW_KG: Final[float] = 4.857  # the G1 V-tail example as sized by size_as_built (no Jetson)
+# The G1 V-tail example as sized by size_as_built (no Jetson). Payload placement Phase A: 4.857 -> 4.844 kg. Its
+# untyped Custom 1 kg payload (the LiDAR class) is now internal, so the pod is sized for it, its wiring runs from the
+# constant section, and the kit cuts a belly window under it (Tasks 3-6). The README row shows 4.954 kg: the full
+# run's CAD re-run on top of this figure.
+G1_VTAIL_REFERENCE_MTOW_KG: Final[float] = 4.844
 
 
 def test_vtail_example_from_the_picker_sizes_to_its_reference_mtow(tmp_path: Path,

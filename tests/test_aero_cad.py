@@ -1155,8 +1155,11 @@ def test_packed_kit_notes_the_folding_prop_when_the_clearance_needs_one(vtail_g1
     lay = _pusher_layout(sizing, bom, KIT_BUILDING_VTAIL_STATION)
     result = cad_packer.pack_layout(sizing, bom, _synthetic_aero(lay), lay, _synthetic_oml(lay, tmp_path / "oml.step"))
     assert result.kit is not None, result.kit_warning
-    # station 0.30: boom-end motor, VR-1 inside the tail cone, then the packer's folding-prop note
-    assert result.kit.notes == (BOOM_MOTOR_WIRING_NOTE, TAIL_CONE_SLOT_NOTE, FOLDING_PROP_NOTE)
+    # station 0.30: boom-end motor, VR-1 inside the tail cone, then (payload placement Phase A Task 6, b5726ac) the
+    # internal LiDAR's belly-window note, then the packer's folding-prop note
+    notes = result.kit.notes
+    assert len(notes) == 4 and notes[2].startswith("Belly window BW-1: ")
+    assert (*notes[:2], notes[3]) == (BOOM_MOTOR_WIRING_NOTE, TAIL_CONE_SLOT_NOTE, FOLDING_PROP_NOTE)
 
 
 def test_packing_carries_the_real_gear_and_clearance(kit_designs: dict, packed) -> None:
