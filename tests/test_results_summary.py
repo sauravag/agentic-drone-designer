@@ -17,7 +17,7 @@ from src.ui.gate_text import failure_sentence, gate_sentence
 from src.ui.results_summary import (NOT_COMPUTED, TOP_FIXES, asked_got_rows, checks_line, run_caption, run_number,
                                     time_on_station_text, verdict)
 from tests.gate_fixtures import cad_artifacts
-from tests.reference_designs import G1_ELECTRIC_FW, G2_ELECTRIC_VTOL, REQ_FAILED
+from tests.reference_designs import G1_ELECTRIC_FW, G1_EPP_HAND, G2_ELECTRIC_VTOL, REQ_FAILED
 
 QUICK_STAGES = {"aero_cad": False, "sitl": False}
 PASSED_GATES = tuple({"name": name, "passed": True, "status": "pass", "detail": ""}
@@ -268,3 +268,10 @@ def test_the_service_records_which_stages_the_run_was_asked_to_do(monkeypatch: p
             "max_iterations": 1, "progress": lambda _: None}
     view = agent_service._run_agent(args, "", G1_ELECTRIC_FW, None, None, None, None)
     assert view.run_stages == {"aero_cad": True, "sitl": False}
+
+
+def test_payload_row_says_where_the_payload_is(run_view: AgentRunView) -> None:
+    got = {r["Row"]: r for r in asked_got_rows(run_view)}["Payload"]["Got"]
+    assert "inside the pod, belly window" in got  # G1's untyped Custom payload rides inside, looking out a window
+    epp = AgentRunView("converged", run_id="e1", requirements=G1_EPP_HAND, sizing=size_aircraft(G1_EPP_HAND))
+    assert "external chin turret" in {r["Row"]: r for r in asked_got_rows(epp)}["Payload"]["Got"]

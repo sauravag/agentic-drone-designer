@@ -32,12 +32,14 @@ from src.schemas.fpv_state import FpvBOM, FpvSizingOutput
 from src.schemas.requirements import CUSTOM_PAYLOAD, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, SizingOutput
 from src.tools.aero_cad.cad_packer import CADPackingError
+from src.tools.aero_cad.payload_fit import payload_pod_growth, pod_growth_text
 from src.tools.as_built.agreement import as_built_agreement
 from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_FAILED_FLAG, CAD_KEPT_FLAG, CYCLE_SKIP_FLAG, MAX_CAD_RERUNS,
                                        ClosedDesign, cad_moved, cap_reason, rerun_skipped, size_as_built,
                                        size_from_cad)
 from src.tools.cost.snapshot import price_run
 from src.tools.fabrication.kit import FOLDING_PROP_NOTE
+from src.tools.fabrication.kit_pod import MAX_POD_GROWTH
 from src.tools.sizing import layouts
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, AeroAnalysisError, ld_deviations
 from src.tools.database.errors import GensetBookingMismatchError
@@ -237,13 +239,23 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
     return tuple(notes)
 
 
-def payload_warnings(req: OperationalRequirements, bom: Optional[SelectedBOM]) -> tuple[str, ...]:
+def _pod_growth_warnings(req: OperationalRequirements, bom: SelectedBOM, sizing: Optional[SizingOutput]) -> list[str]:
+    """Warn when the internal payload widens the pod past the kit's growth cap (spec decision 4)."""
+    growth = None if sizing is None else payload_pod_growth(sizing, bom, req)
+    if growth is None or growth.diameter_ratio <= MAX_POD_GROWTH:
+        return []
+    return [f"Payload {growth.payload_name}: {pod_growth_text(growth, sizing.built_pod_diameter_m is not None)}"]
+
+
+def payload_warnings(req: OperationalRequirements, bom: Optional[SelectedBOM], *,
+                     sizing: Optional[SizingOutput] = None) -> tuple[str, ...]:
     """A named model is booked at its datasheet mass and power: say so when the designer's edit was ignored. A Custom
     payload is sized and built at its stated mass and power (ruling K-17); the catalog class the parts list shows is a
     size and power reference only, so say when it differs."""
     if bom is None:
         return ()
     part, notes = bom.payload, []
+    notes.extend(_pod_growth_warnings(req, bom, sizing))
     if req.payload_model != CUSTOM_PAYLOAD:
         if req.payload_edited:
             notes.append(f"{part.name}: booked at datasheet {part.mass_kg:.2f} kg / {part.power_w:.0f} W "
@@ -448,7 +460,7 @@ def _execute(req: OperationalRequirements, run_id: str, out_dir: Path, db_path: 
     progress("Estimating the BOM cost from the price list")
     cost, cost_warning = price_run(out_dir, req, sizing, bom, cad)  # last: after CAD wrote the kit and wiring table
     warnings = design_warnings(sizing, aero, cad, fcs, closed.warning_notes, req=req, bom=bom)
-    warnings = warnings + payload_warnings(req, bom)
+    warnings = warnings + payload_warnings(req, bom, sizing=sizing)
     warnings = warnings + ((cost_warning,) if cost_warning else ())
     viewer_error: Optional[str] = (viewer_warning(out_dir)
                                    if cad is not None and cad.viewer_model_path is not None else None)

@@ -25,6 +25,7 @@ from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, RunLineage, SizingOutput
 from src.tools.as_built.agreement import KIT_BUILT_SOURCES
 from src.tools.as_built.closure import CAD_CAP_FLAG, CYCLE_SKIP_FLAG, margin_note
+from src.tools.aero_cad.payload_fit import payload_pod_growth, pod_growth_text
 from src.tools.fabrication.foam_assumptions import epp_estimates, hand_launch_estimates
 from src.tools.fabrication.kit import UNCHECKED_LOAD_CASES_NOTE
 from src.tools.fabrication.load_case_basis import GUST_METHOD_BASIS
@@ -307,6 +308,17 @@ def _scope_notes(sizing: SizingOutput) -> list[str]:
     return [UNCHECKED_LOAD_CASES_NOTE, TAIL_GUST_SCOPE_NOTE, *fatigue]
 
 
+def _pod_growth_lines(inputs: ReportInputs) -> list[str]:
+    """The payload-pod growth line (spec decision 4), when an internal payload grows the pod."""
+    sizing, bom = inputs.sizing, inputs.bom
+    if sizing is None or bom is None or inputs.requirements is None:
+        return []
+    growth = payload_pod_growth(sizing, bom, inputs.requirements)
+    if growth is None:
+        return []
+    return [pod_growth_text(growth, flown_by_closure=sizing.built_pod_diameter_m is not None)]
+
+
 def as_built_section(inputs: ReportInputs) -> list[str]:
     """Sized vs built (kit-fix spec 5.2): structure, pods, passes, pack and reserve, the agreement gate, the cycle and
     re-run notes, the margins to the lines and the scope notes. Empty for a design sized before the closure."""
@@ -320,7 +332,7 @@ def as_built_section(inputs: ReportInputs) -> list[str]:
         f"sized pod (D × L): {_pod_mm(sizing.fuselage_diameter_m, sizing.fuselage_length_m)}",
         _built_pod_line(sizing, cad),
         f"passes: pack {sizing.pack_passes or '-'}, built {sizing.built_mass_passes or '-'}, {_rerun_text(cad)}",
-        _pack_line(sizing, inputs.bom), agreement,
+        _pack_line(sizing, inputs.bom), agreement, *_pod_growth_lines(inputs),
         f"cycle and re-run notes: {'; '.join(inputs.closure_notes) or 'none'}",
         margin_note(sizing.mtow_kg), *_scope_notes(sizing)]
     return [f"## {SECTION_AS_BUILT}\n", "\n".join(f"- {inline(line)}" for line in lines) + "\n"]

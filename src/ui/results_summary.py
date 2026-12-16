@@ -11,8 +11,10 @@ from src.agent.critic import GROUP_UPPER_KG, GateName
 from src.agent.report import inline
 from src.schemas.changes import ChangeSet
 from src.schemas.payload_catalog import booked_mass_power
+from src.schemas.payload_mount import is_internal_mount, mount_has_window, requirement_mount
 from src.schemas.requirements import LAYOUT_LABELS, OperationalRequirements
 from src.schemas.state import PropulsionChoice, SizingOutput
+from src.tools.aero_cad.payload_fit import payload_pod_growth
 from src.tools.sizing.reserve import installed_reserve
 from src.tools.sizing.topology import effective_max_stall_speed_ms
 from src.ui.agent_service import STATUS_CLARIFY, STATUS_ERROR, AgentRunView
@@ -148,6 +150,16 @@ def _row_range(view: AgentRunView) -> dict[str, str]:
     return _row("Range", asked, "sized for it" if view.sizing is not None else NOT_COMPUTED)
 
 
+def _payload_place_text(view: AgentRunView) -> str:
+    """Where the payload sits, and what that does to the pod when it is inside (spec decision 4)."""
+    mount = requirement_mount(view.requirements)
+    if not is_internal_mount(mount):
+        return "; external chin turret"
+    place = "; inside the pod, belly window" if mount_has_window(mount) else "; inside the pod"
+    growth = None if view.bom is None else payload_pod_growth(view.sizing, view.bom, view.requirements)
+    return place if growth is None else f"{place}; pod ×{growth.diameter_ratio:.2f} for it"
+
+
 def _row_payload(view: AgentRunView) -> dict[str, str]:
     req, sizing, bom = view.requirements, view.sizing, view.bom
     if req is None:
@@ -161,7 +173,7 @@ def _row_payload(view: AgentRunView) -> dict[str, str]:
         part = bom.payload
         got += (f" (parts list uses the {part.name} class ({part.mass_kg:g} kg, {part.power_w:g} W) "
                 "as a size reference)")
-    return _row("Payload", asked, got)
+    return _row("Payload", asked, got + _payload_place_text(view))
 
 
 def _row_stall(view: AgentRunView) -> dict[str, str]:

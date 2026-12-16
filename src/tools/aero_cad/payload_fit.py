@@ -1,0 +1,81 @@
+"""What an internal payload costs the pod: the pod the other parts and the sized pod need against the pod that also
+houses the payload, as diameter, length, fuselage drag area and skin (wetted) area ratios (spec decision 4). Pure: it
+measures and words the growth for the report, the results row and the warnings; it changes no design."""
+
+from dataclasses import dataclass
+from typing import Final, Optional
+
+from src.schemas.components import SelectedBOM
+from src.schemas.payload_catalog import payload_display_name
+from src.schemas.requirements import OperationalRequirements
+from src.schemas.state import SizingOutput
+from src.tools.aero_cad.components import required_fuselage_diameter_m, required_fuselage_length_m
+from src.tools.aero_cad.placed import internal_payload_box
+from src.tools.fabrication.kit_pod import MAX_POD_GROWTH, POD_DIAMETER_TOLERANCE_M
+from src.tools.sizing.aero_model import air_properties, fuselage_drag_area_m2, reynolds_number
+from src.units import MM_PER_M
+
+PodSize = tuple[float, float]  # (diameter m, length m)
+PAST_CAP_TEXT: Final[str] = f", past the {MAX_POD_GROWTH:g}× kit pod-growth cap"
+FLOWN_BASIS: Final[str] = "sizing flies and weighs the built pod (kit closure)"
+NOT_FLOWN_BASIS: Final[str] = ("not in sizing's drag or mass (no kit closure); the CAD and VSPAERO see the grown "
+                               "pod")
+
+
+@dataclass(frozen=True)
+class PodGrowth:
+    payload_name: str
+    base_m: PodSize
+    with_payload_m: PodSize
+    drag_area_ratio: float
+    wetted_area_ratio: float
+
+    @property
+    def diameter_ratio(self) -> float:
+        return self.with_payload_m[0] / self.base_m[0]
+
+    @property
+    def length_ratio(self) -> float:
+        return self.with_payload_m[1] / self.base_m[1]
+
+
+def _pod_m(sizing: SizingOutput, bom: SelectedBOM, include_payload: bool) -> PodSize:
+    """The pod the parts need, never smaller than the sized pod."""
+    diameter: float = max(required_fuselage_diameter_m(sizing, bom, include_payload), sizing.fuselage_diameter_m)
+    length: float = max(required_fuselage_length_m(sizing, bom, diameter, include_payload),
+                        sizing.fuselage_length_m)
+    return diameter, length
+
+
+def _drag_area_m2(pod: PodSize, req: OperationalRequirements) -> float:
+    """The pod's drag area at sizing's own cruise condition (`mission_solver._aero_state`)."""
+    rho, mu = air_properties(req.service_ceiling_m, req.isa_temperature_offset_c)
+    diameter, length = pod
+    return fuselage_drag_area_m2(length, diameter, reynolds_number(rho, req.cruise_speed_ms, length, mu))
+
+
+def payload_pod_growth(sizing: SizingOutput, bom: SelectedBOM, req: OperationalRequirements) -> Optional[PodGrowth]:
+    """The growth the internal payload causes, or None for an external payload or one that grows neither dimension
+    by more than the pod search's resolution."""
+    if internal_payload_box(bom) is None:
+        return None
+    base: PodSize = _pod_m(sizing, bom, include_payload=False)
+    grown: PodSize = _pod_m(sizing, bom, include_payload=True)
+    if all(g - b <= POD_DIAMETER_TOLERANCE_M for g, b in zip(grown, base)):
+        return None
+    return PodGrowth(payload_name=payload_display_name(req.payload_model), base_m=base, with_payload_m=grown,
+                     drag_area_ratio=_drag_area_m2(grown, req) / _drag_area_m2(base, req),
+                     wetted_area_ratio=grown[0] * grown[1] / (base[0] * base[1]))
+
+
+def _mm(pod: PodSize) -> str:
+    return f"{pod[0] * MM_PER_M:.0f}×{pod[1] * MM_PER_M:.0f} mm"
+
+
+def pod_growth_text(growth: PodGrowth, flown_by_closure: bool) -> str:
+    past: str = PAST_CAP_TEXT if growth.diameter_ratio > MAX_POD_GROWTH else ""
+    basis: str = FLOWN_BASIS if flown_by_closure else NOT_FLOWN_BASIS
+    return (f"payload pod: the {growth.payload_name} inside needs {_mm(growth.with_payload_m)} where the other parts "
+            f"and the sized pod need {_mm(growth.base_m)} (diameter ×{growth.diameter_ratio:.2f}, length "
+            f"×{growth.length_ratio:.2f}{past}); fuselage drag area {growth.drag_area_ratio - 1:+.0%}, pod skin area "
+            f"{growth.wetted_area_ratio - 1:+.0%}; {basis}")
