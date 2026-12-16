@@ -28,7 +28,7 @@ from tests.cad_helpers import _fitted_layout, real_components  # noqa: E402
 from src.tools.aero_cad.belly_landing import pad_crushed_volume_m3  # noqa: E402
 from src.tools.fabrication.belly_window import belly_windows  # noqa: E402
 from src.tools.fabrication.foam_checks import belly_pad_energy_check  # noqa: E402
-from src.tools.fabrication.foam_parts import belly_pad_span_m  # noqa: E402
+from src.tools.fabrication.foam_parts import belly_pad_span_m, nose_bay_m  # noqa: E402
 from src.tools.structures.foam_impact import PAD_MAX_THICKNESS_M  # noqa: E402
 
 Design = tuple[SizingOutput, SelectedBOM]
@@ -217,14 +217,15 @@ def test_the_view_column_reaches_past_the_thickest_belly_pad(lidar: Built) -> No
         assert bottom < -(pod.fuselage_diameter_m / 2.0 + PAD_MAX_THICKNESS_M)
 
 
-def test_the_belly_pad_starts_aft_of_the_view(lidar: Built) -> None:
-    """M3: the EPP belly pad runs from the payload bay's aft end (`belly_pad_span_m`), so today it never meets the
-    view column (the column, an obstacle of the pad, would cut it where it did). Pinned with the payload ahead of the
-    wing's trailing edge: g1's internal LiDAR sits aft of it, where today's pad refuses outright (Task 7 re-anchors
-    the pad on the nose bay)."""
+def test_the_belly_pad_runs_from_the_nose_bay_under_the_view(lidar: Built) -> None:
+    """M3, Task 7: the EPP belly pad of an internal payload runs from the nose bay (`nose_bay_m`), so a payload on the
+    pad has its view column cut through it (the pad's crush check counts the hole). Was: the pad ran from the payload's
+    aft end, and g1's internal LiDAR, aft of the wing's trailing edge, refused it outright."""
     _, layout, placed = lidar
     payload = next(c for c in placed if c.name == "payload").at_x(layout.wing.x_le_root_m)
-    assert belly_pad_span_m(layout, payload)[0] >= view_columns((payload,), layout)[0].x_max
+    column = view_columns((payload,), layout)[0]
+    x0, x1 = belly_pad_span_m(layout, nose_bay_m((payload,), layout))
+    assert x0 < column.x_min < column.x_max < x1
 
 
 PAD_LINE = ((0.30, -0.10), (0.60, -0.10))  # a flat pad bottom 300 mm long, 100 mm below the axis
@@ -244,3 +245,30 @@ def test_the_pad_energy_check_counts_the_window_hole() -> None:
     holed = belly_pad_energy_check(2.0, PAD_LINE, PAD_WIDTH_M, PAD_T_M, DEFAULT_FABRICATION,
                                    holes=((0.40, 0.50, 0.0, 0.02),))
     assert holed.value_pa > plain.value_pa
+
+
+# ------------------------------------------------------------------- Task 7: overlapping window holes ---
+def test_overlapping_holes_are_counted_once() -> None:
+    """Carried from Task 6: two holes over the same foam must not take it off twice (the hole widths at a strip are
+    their union, so the crushed volume never goes below the one hole's, nor below zero)."""
+    one = pad_crushed_volume_m3(PAD_LINE, PAD_WIDTH_M, PAD_T_M / 2.0, holes=((0.40, 0.50, 0.0, 0.02),))
+    twice = pad_crushed_volume_m3(PAD_LINE, PAD_WIDTH_M, PAD_T_M / 2.0,
+                                  holes=((0.40, 0.50, 0.0, 0.02), (0.40, 0.50, 0.0, 0.02)))
+    union = pad_crushed_volume_m3(PAD_LINE, PAD_WIDTH_M, PAD_T_M / 2.0, holes=((0.40, 0.50, -0.01, 0.03),))
+    overlapping = pad_crushed_volume_m3(PAD_LINE, PAD_WIDTH_M, PAD_T_M / 2.0,
+                                        holes=((0.40, 0.50, -0.02, 0.02), (0.40, 0.50, 0.0, 0.02)))
+    wide = pad_crushed_volume_m3(PAD_LINE, PAD_WIDTH_M, PAD_T_M / 2.0,
+                                 holes=((0.0, 1.0, 0.0, 0.05), (0.0, 1.0, 0.01, 0.05)))
+    assert twice == pytest.approx(one, rel=1e-12)
+    assert overlapping == pytest.approx(union, rel=1e-12)
+    assert wide == 0.0
+
+
+def test_an_internal_payload_is_no_turret_strike(lidar: Built, lidar_design: Design) -> None:
+    """The belly-landing strike candidates name a gimbal turret only for an external payload: an internal one sits
+    inside the pod, behind the pad and the skin."""
+    from src.tools.fabrication.foam_checks import belly_geometry, pad_line  # noqa: PLC0415
+
+    _, layout, placed = lidar
+    line = pad_line(layout, belly_pad_span_m(layout, nose_bay_m(placed, layout)), PAD_T_M)
+    assert belly_geometry(lidar_design[0], layout, placed, line).turret == ()

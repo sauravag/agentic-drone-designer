@@ -142,11 +142,15 @@ Hole = tuple[float, float, float, float]  # a hole through the pad (a belly wind
 
 
 def _hole_overlap_m(x: np.ndarray, half: np.ndarray, holes: Sequence[Hole]) -> np.ndarray:
-    """Width of each strip's contact chord (y within +-half) that falls in a hole at that strip's station."""
+    """Width of each strip's contact chord (y within +-half) that falls in a hole at that strip's station: the union of
+    the holes there, so foam under two overlapping holes is taken off once (never more than the chord)."""
     cut = np.zeros_like(half)
-    for x0, x1, y, h in holes:
-        overlap = np.clip(np.minimum(half, y + h) - np.maximum(-half, y - h), 0.0, None)
-        cut = cut + np.where(((x >= x0) & (x <= x1))[None, :], overlap, 0.0)
+    reach = -half  # how far in y the holes swept so far (in order of their low edge) cover the chord
+    for x0, x1, y, h in sorted(holes, key=lambda hole: hole[2] - hole[3]):
+        active = ((x >= x0) & (x <= x1))[None, :]
+        lo, hi = np.maximum(-half, y - h), np.minimum(half, y + h)
+        cut = cut + np.where(active, np.clip(hi - np.maximum(lo, reach), 0.0, None), 0.0)
+        reach = np.where(active, np.maximum(reach, hi), reach)
     return cut
 
 

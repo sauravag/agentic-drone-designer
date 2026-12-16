@@ -123,11 +123,12 @@ class FoamPart:
     `root_chord_m` / `tip_chord_m` the chords of the sections it is cut from at its two ends, `root_profile` /
     `tip_profile` its end faces (with the spar channel), `channel_od_m` the spar channel's diameter at the root end
     (0 for a control surface), `hinge_fraction` the chord fraction of its control surface's hinge line (None when the
-    part has none). Blocks: `span_m` their length along x, the chords their width, no profiles or channel."""
+    part has none). Blocks: `span_m` their length along x, the chords their width, no profiles or channel; a belly pad
+    that a belly window wider than it splits is a compound of its pieces (`foam_parts`)."""
 
     label: str
     kind: FoamKind
-    solid: bd.Solid
+    solid: bd.Solid | bd.Compound
     density_kg_m3: float
     root_profile: Optional[bd.Face]
     tip_profile: Optional[bd.Face]

@@ -24,7 +24,8 @@ pass (to named caps; nothing passing is a readable no-kit naming the block, the 
 - Belly pad (`pad_thickness_m`, analytic: its bottom line is the pod profile offset by the thickness): sink
   BELLY_SINK_MS at the MTOW, stroke PAD_STROKE_FRACTION of the thickness over the round pad's real contact patch at
   the belly-landing attitude; and the belly-landing clearances taken with the pad crushed by that stroke (the pad
-  touches first; the turret, the propeller tip unless it folds, the tail, the booms and the pod skin aft clear).
+  touches first; an external payload's turret, the propeller tip unless it folds, the tail, the booms and the pod
+  skin aft clear).
 - Nose block (`nose_failure`, run on each built block by `foam_parts.foam_blocks`): nose-in at the stall speed as a
   true airspeed at the take-off site (`foam_impact.nose_speed_ms`), stroke NOSE_STROKE_FRACTION of the length
   built, V_crushed the block's own foam in that first stroke (`foam_parts.front_slice_volume_m3`).
@@ -44,8 +45,9 @@ from src.tools.aero_cad.layout import (AILERON_CHORD_FRACTION, AILERON_ETA, FUSE
                                        PlacedTailSurface, fuselage_radius_at)
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.foam_parts import (BELLY_LABEL, NOSE_LABEL, WING_PANEL_NAME, NoseFailure, belly_pad_span_m,
-                                              channel_diameter_m, front_slice_volume_m3, gimbal_of, member_od_along,
-                                              panel_spans, profile_stations, wing_panel_start_m)
+                                              channel_diameter_m, external_payload_of, front_slice_volume_m3,
+                                              member_od_along, nose_bay_m, panel_spans, profile_stations,
+                                              wing_panel_start_m)
 from src.tools.fabrication.belly_window import belly_windows, pad_holes
 from src.tools.fabrication.kit import FoamPart, KitUnavailable
 from src.tools.fabrication.tubes import (AC_CHORD_FRACTION, ELLIPTIC_LIFT_FACTOR, HALF_WING_FRACTION, SparPlan,
@@ -303,7 +305,12 @@ def _tail_points(surface: PlacedTailSurface) -> list[Point]:
             (x_tip, z_tip), (x_tip + plan.tip_chord_m, z_tip)]
 
 
-def _turret(gimbal: PlacedComponent) -> tuple[Point, ...]:
+def _turret(components: Sequence[PlacedComponent]) -> tuple[Point, ...]:
+    """The external gimbal's bottom edge, fore and aft; none for a payload inside the pod (the pad and the skin are
+    below it)."""
+    gimbal = external_payload_of(components)
+    if gimbal is None:
+        return ()
     low = gimbal.center_m[2] - gimbal.size_m[2] / 2.0
     return ((gimbal.x_min, low), (gimbal.x_max, low))
 
@@ -316,7 +323,7 @@ def belly_geometry(sizing: SizingOutput, layout: AircraftLayout, components: Seq
     booms = [(x, b.z_m - b.diameter_m / 2.0) for b in layout.tail_booms for x in (b.x_start_m, b.x_end_m)]
     prop = layout.propeller
     tip: Optional[Point] = (prop.x_m, prop.z_m - prop.diameter_m / 2.0) if prop.diameter_m > 0.0 else None
-    return BellyGeometry(pad=line, turret=_turret(gimbal_of(components)),
+    return BellyGeometry(pad=line, turret=_turret(components),
                          tail=tuple(p for s in layout.tail_surfaces for p in _tail_points(s)),
                          tail_booms=tuple(booms), pod=tuple(pod), prop_tip=tip,
                          prop_folds=always_folds_propeller(prop, sizing.launch_method, epp_wing=True))
@@ -340,11 +347,12 @@ class PadResult:
 
 def pad_result(sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
                thickness_m: float, settings: FabricationSettings) -> PadResult:
-    line = pad_line(layout, belly_pad_span_m(layout, gimbal_of(components)), thickness_m)
+    windows = belly_windows(components)
+    line = pad_line(layout, belly_pad_span_m(layout, nose_bay_m(components, layout), windows), thickness_m)
     width = BLOCK_WIDTH_FRACTION * layout.fuselage_diameter_m
     contact = belly_landing_clearance(belly_geometry(sizing, layout, components, line),
                                       crush_m=PAD_STROKE_FRACTION * thickness_m)
-    holes = pad_holes(belly_windows(components))
+    holes = pad_holes(windows)
     return PadResult(thickness_m, line, belly_pad_energy_check(sizing.mtow_kg, line, width, thickness_m, settings,
                                                                holes), contact)
 
