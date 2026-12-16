@@ -46,6 +46,24 @@ The lowest sourced metal-substrate value for a room-temperature cure is 18.4 MPa
 sheet). The value used, from the current revision, is 24.1 MPa. Both are at least 15 MPa, so **15 MPa stays**, as a
 conservative round-down. `EPOXY_LAP_SHEAR_SOURCED = True`. The overwrap lap does not move, and there are no golden moves.
 
+## Insert bond allowable (coordinator ruling, 2026-12-17, Task 6a fix round 1)
+
+The spar insert is bonded carbon to carbon, so its allowable comes from the composite row of the same June 2024
+sheet, not from the aluminium row or the 15 MPa round-down. The row reads "Fiber-Reinforced Plastic, IPA
+Wipe/Abrade/IPA Wipe: 1000 lb/in² (SF)", where SF means substrate failure. This is the lower of the sheet's composite
+values: DP460 NS gave 1379 lb/in² on FRP in the March 2004 sheet.
+
+- `spar_inserts.INSERT_BOND_SHEAR_PA` = 1000 × 6,894.757 Pa/psi = **6.89 MPa**. It is substrate-limited: the
+  laminate failed, not the epoxy.
+- It is a typical value at 22 °C, not a specification minimum. No temperature knock-down is applied, because none is
+  sourced.
+- With this value, the g1 hand case (45.7 N·m, one 12×10 insert in a 14×12, FS 1.5) needs a 33.2 mm bond. That is
+  still below the 3 × OD minimum of 42 mm.
+
+**The overwrap also bonds carbon.** The centreline overwrap's lap (`DEFAULT_EPOXY_LAP_SHEAR_PA`, 15 MPa from the
+aluminium row) joins carbon cloth to carbon tube, so the same composite row could apply to it. It is left at 15 MPa in
+this task, and the user is being asked about it separately.
+
 ## Knock-downs
 
 The task brief names no knock-down factors, so none was applied beyond the round-down. These points are recorded

@@ -10,8 +10,9 @@ bond with shared strain, so the bond is checked over each development length:
 - Required: L ≥ FS · (M_i / (π r²) + T_i / (2π r²)) / τ_lap.
 
 This is a flagged estimate (the spec's own call): a real lap joint peaks at its ends (Volkersen), which the formula
-ignores; that is why the development length is never below min_insertion_diameters × the host OD. τ_lap is
-`FabricationSettings.epoxy_lap_shear_pa`, whose basis is `EPOXY_LAP_SHEAR_BASIS`.
+ignores; that is why the development length is never below min_insertion_diameters × the host OD. The bond is
+carbon to carbon, so τ_lap is `INSERT_BOND_SHEAR_PA`: the datasheet's composite (substrate-limited) row, not the
+metal-substrate `FabricationSettings.epoxy_lap_shear_pa` that sizes the overwrap.
 """
 
 import math
@@ -19,6 +20,7 @@ from dataclasses import dataclass
 from typing import Final, Optional, Sequence
 
 from src.schemas.fabrication import FabricationSettings, TubeStock
+from src.tools.fabrication.load_case_basis import PSI_TO_PA
 
 # Up to two inserts per member (user decision, 2026-12-16).
 MAX_INSERTS_PER_MEMBER: Final[int] = 2
@@ -26,6 +28,18 @@ MAX_INSERTS_PER_MEMBER: Final[int] = 2
 UNVERIFIED_BOND_WARNING: Final[str] = "relies on a bonded insert (unverified bond)"
 # Catalogue sizes are rounded to 1e-9 m (`STOCK_DECIMALS`), so a flush fit is an equality within that dust.
 FLUSH_EPS_M: Final[float] = 1e-9
+
+# The insert bond's lap-shear allowable (coordinator ruling, Task 6a fix round 1).
+INSERT_BOND_SHEAR_PSI: Final[float] = 1000.0
+INSERT_BOND_SHEAR_PA: Final[float] = INSERT_BOND_SHEAR_PSI * PSI_TO_PA  # 6.89 MPa
+INSERT_BOND_SHEAR_PA_BASIS: Final[str] = (
+    "3M Scotch-Weld DP460 Off-White Technical Data Sheet, English-US, last revision June 2024 (read 2026-12-17; "
+    "docs/research/2026-12-16-epoxy-lap-shear-sources.md), 'Overlap Shear Strength', ASTM D1002 / ISO 4587, "
+    "7 d dwell at 22 °C, row 'Fiber-Reinforced Plastic, IPA Wipe/Abrade/IPA Wipe: 1000 lb/in² (SF)': 6.89 MPa, "
+    "substrate failure. The insert bonds carbon to carbon, so the composite row governs, not the 3,500 lb/in² "
+    "aluminium row: the value is substrate-limited (the laminate failed before the epoxy). It is the lower of the "
+    "sheet's composite values (DP460 NS gave 1379 lb/in² on FRP in the March 2004 sheet). A typical value at "
+    "22 °C, not a specification minimum; no temperature knock-down is applied because none is sourced.")
 
 
 @dataclass(frozen=True)
@@ -104,7 +118,7 @@ def insert_bond_length_m(moment_nm: float, torque_nm: float, host: TubeStock, in
         radius = tube.od_m / 2.0
         bond_area_per_length = math.pi * radius**2
         demand = share * (abs(moment_nm) / bond_area_per_length + abs(torque_nm) / (2.0 * bond_area_per_length))
-        lengths.append(settings.safety_factor * demand / settings.epoxy_lap_shear_pa)
+        lengths.append(settings.safety_factor * demand / INSERT_BOND_SHEAR_PA)
     return max(lengths)
 
 

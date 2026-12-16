@@ -139,7 +139,8 @@ EPOXY_LAP_SHEAR_BASIS: Final[str] = (
     "Conservative round-down of 3M Scotch-Weld DP460 Off-White (two-part room-temperature-cure structural epoxy), "
     "Technical Data Sheet English-US, last revision June 2024: overlap shear 3,500 lb/in² (24.1 MPa) on aluminium, "
     "MEK/abrade/MEK, 7 days at 22 °C, tested at 22 °C, ASTM D1002 / ISO 4587. A typical value, not a specification "
-    "minimum; on a metal substrate, not carbon (docs/research/2026-12-16-epoxy-lap-shear-sources.md).")
+    "minimum; on a metal substrate, not carbon (docs/research/2026-12-16-epoxy-lap-shear-sources.md). Sizes the "
+    "overwrap lap only; the spar insert bond uses the sheet's composite row (spar_inserts.INSERT_BOND_SHEAR_PA).")
 DEFAULT_CRUTCH_RAIL_MIN_M: Final[float] = 0.008
 # EPP foam wing (research estimates, flagged: spec 6.3; the foam densities live in DesignAssumptions, ruling P1)
 DEFAULT_EPP_MAX_PANEL_LENGTH_M: Final[float] = 1.0
@@ -260,7 +261,7 @@ class FabricationSettings(BaseModel):
     )
     epoxy_lap_shear_pa: float = Field(
         DEFAULT_EPOXY_LAP_SHEAR_PA, gt=0.0,
-        description="Epoxy lap-shear strength (Pa); sizes the wrap lap and the spar insert bond.",
+        description="Epoxy lap-shear strength (Pa); sizes the wrap lap.",
     )
     crutch_rail_min_m: float = Field(
         DEFAULT_CRUTCH_RAIL_MIN_M, gt=0.0, description="Minimum crutch side-rail width beside a component opening (m)."

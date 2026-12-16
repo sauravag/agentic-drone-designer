@@ -12,8 +12,12 @@ from src.schemas.fabrication import (
     STOCK_DECIMALS,
     TubeStock,
 )
+from src.tools.fabrication.load_case_basis import PSI_TO_PA
 from src.tools.fabrication.spar_inserts import (
     FLUSH_EPS_M,
+    INSERT_BOND_SHEAR_PA,
+    INSERT_BOND_SHEAR_PA_BASIS,
+    INSERT_BOND_SHEAR_PSI,
     MAX_INSERTS_PER_MEMBER,
     UNVERIFIED_BOND_WARNING,
     SparInsert,
@@ -105,9 +109,28 @@ def test_insert_share_is_the_second_moment_fraction():
 
 
 def test_bond_length_hand_worked():
-    # 45.7 N·m (g1 joint, V_C gust); share (12^4-10^4)/(14^4-10^4) = 0.37782; FS 1.5; 15 MPa; r 6 mm -> 15.27 mm
-    s = S.model_copy(update={"epoxy_lap_shear_pa": 15e6, "safety_factor": 1.5})
-    assert insert_bond_length_m(45.7, 0.0, T(14, 12), (T(12, 10),), s) == pytest.approx(0.015267, rel=1e-3)
+    # g1 joint, V_C gust: M = 45.7 N·m, T = 0.
+    # share = (12^4 - 10^4) / (14^4 - 10^4) = 10736 / 28416 = 0.377815
+    # M_i = 45.7 × 0.377815 = 17.2661 N·m;  π r² = π × 0.006² = 1.130973e-4 m²  ->  M_i / (π r²) = 152,665 N/m
+    # τ = 1,000 psi × 6,894.757 Pa/psi = 6.894757 MPa (DP460 Off-White on FRP, substrate failure)
+    # L = 1.5 × 152,665 / 6.894757e6 = 0.033214 m (33.2 mm; below 3 × 14 mm = 42 mm, so L_dev stays 42 mm)
+    s = S.model_copy(update={"safety_factor": 1.5})
+    assert insert_bond_length_m(45.7, 0.0, T(14, 12), (T(12, 10),), s) == pytest.approx(0.033214, rel=1e-4)
+    assert development_length_m(45.7, 0.0, T(14, 12), (T(12, 10),), s) == pytest.approx(0.042)
+
+
+def test_insert_bond_uses_the_composite_allowable_not_the_overwrap_lap_shear():
+    host, inserts = T(14, 12), (T(12, 10),)
+    other = S.model_copy(update={"epoxy_lap_shear_pa": 30e6})
+    assert insert_bond_length_m(45.7, 0.0, host, inserts, other) == insert_bond_length_m(45.7, 0.0, host, inserts, S)
+
+
+def test_insert_bond_allowable_is_the_sourced_composite_row():
+    assert INSERT_BOND_SHEAR_PSI == 1000.0
+    assert INSERT_BOND_SHEAR_PA == pytest.approx(1000.0 * PSI_TO_PA)  # 6.89 MPa
+    for phrase in ("DP460 Off-White", "Fiber-Reinforced Plastic", "substrate failure", "substrate-limited",
+                   "typical", "22 °C", "no temperature knock-down", "ASTM D1002"):
+        assert phrase in INSERT_BOND_SHEAR_PA_BASIS, phrase
 
 
 def test_torque_counts_half_as_much_as_moment():
@@ -125,7 +148,7 @@ def test_a_down_load_needs_the_same_bond_as_an_up_load():
 def test_bond_length_is_the_largest_over_the_inserts():
     host, inserts = T(14, 12), (T(12, 10), T(10, 8))
     total = 14**4 - 8**4
-    fs, tau = S.safety_factor, DEFAULT_EPOXY_LAP_SHEAR_PA
+    fs, tau = S.safety_factor, INSERT_BOND_SHEAR_PA
     outer = fs * 45.7 * (12**4 - 10**4) / total / (math.pi * 0.006**2) / tau
     inner = fs * 45.7 * (10**4 - 8**4) / total / (math.pi * 0.005**2) / tau
     assert insert_bond_length_m(45.7, 0.0, host, inserts, S) == pytest.approx(max(outer, inner), rel=1e-9)
@@ -136,10 +159,9 @@ def test_development_length_is_at_least_three_host_diameters():
 
 
 def test_development_length_is_the_bond_length_when_that_is_longer():
-    weak = S.model_copy(update={"epoxy_lap_shear_pa": 1e6})
-    bond = insert_bond_length_m(45.7, 0.0, T(14, 12), (T(12, 10),), weak)
+    bond = insert_bond_length_m(100.0, 0.0, T(14, 12), (T(12, 10),), S)  # 72.7 mm at 6.89 MPa
     assert bond > 3 * 0.014
-    assert development_length_m(45.7, 0.0, T(14, 12), (T(12, 10),), weak) == pytest.approx(bond)
+    assert development_length_m(100.0, 0.0, T(14, 12), (T(12, 10),), S) == pytest.approx(bond)
 
 
 def test_spar_insert_records_its_extent_and_credit():
