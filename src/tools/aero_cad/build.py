@@ -24,7 +24,8 @@ from src.tools.aero_cad.cad_packer import (
     pack_layout,
 )
 from src.tools.aero_cad.components import required_fuselage_length_m
-from src.tools.aero_cad.layout import DEFAULT_WING_STATION, WING_STATION_SCAN, AircraftLayout, layout_from_sizing
+from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, FUSELAGE_PROFILE, WING_STATION_BOUNDS, WING_STATION_SCAN,
+                                       AircraftLayout, layout_from_sizing)
 from src.tools.electrical.ampacity import WiringError
 from src.tools.electrical.placement import AvionicsPlacementError
 from src.tools.fabrication.build_kit import kit_eligible
@@ -44,6 +45,19 @@ STATION_DECIMALS: Final[int] = 6  # evaluated stations are keyed rounded to this
 # many halvings, and never of a gap narrower than JUMP_MIN_WIDTH (fraction of fuselage length).
 MAX_JUMP_BISECTIONS: Final[int] = 3
 JUMP_MIN_WIDTH: Final[float] = 0.01
+# OpenVSP's surface intersection leaves no solid OML when the wing root's leading or trailing edge lands on a fuselage
+# cross-section (g1, Docker 2026-12-16: LE on the 0.15 L profile break gave 0 solids; 0.14, 0.155 and 0.16 gave 1).
+# The search keeps both this far (fraction of fuselage length) off every break: an estimate, the smallest step tried.
+SECTION_BREAK_CLEARANCE: Final[float] = 0.005
+SECTION_BREAKS: Final[tuple[float, ...]] = tuple(x for x, _ in FUSELAGE_PROFILE)
+
+
+def wing_root_clear_of_section_breaks(layout: AircraftLayout) -> bool:
+    """The wing root's leading and trailing edges keep SECTION_BREAK_CLEARANCE (fraction of the pod length) off every
+    fuselage cross-section break, where OpenVSP cannot trim the wing into the pod."""
+    wing, length = layout.wing, layout.fuselage_length_m
+    edges = (wing.x_le_root_m / length, (wing.x_le_root_m + wing.root_chord_m) / length)
+    return all(abs(e - b) >= SECTION_BREAK_CLEARANCE - 1e-12 for e in edges for b in SECTION_BREAKS)
 
 
 @dataclass(frozen=True)
@@ -123,14 +137,29 @@ class _Search:
         self.evaluated[station] = None
         self.reasons[type(exc).__name__] = str(exc)
 
+    def _layout(self, station: float) -> AircraftLayout:
+        return layout_from_sizing(self.sizing, station, self.min_diameter, self.min_length,
+                                  propeller_diameter_m=self.bom.cruise_propeller.diameter_m)
+
+    def _layout_off_section_breaks(self, station: float) -> AircraftLayout:
+        """The layout at `station`, or at the nearest station aft (in SECTION_BREAK_CLEARANCE steps, within the
+        station bounds) whose wing root clears the fuselage section breaks (`wing_root_clear_of_section_breaks`)."""
+        layout = self._layout(station)
+        steps: int = 2 * len(SECTION_BREAKS)  # each break can push the LE and then the TE once
+        for i in range(1, steps + 1):
+            moved = round(station + i * SECTION_BREAK_CLEARANCE, STATION_DECIMALS)
+            if wing_root_clear_of_section_breaks(layout) or moved > WING_STATION_BOUNDS[1]:
+                break
+            layout = self._layout(moved)
+        return layout
+
     def evaluate(self, station: float) -> BalancedDesign | None:
         station = round(station, STATION_DECIMALS)
         if station in self.evaluated:
             return self.evaluated[station]
         n: int = len(self.evaluated) + 1
         try:
-            layout = layout_from_sizing(self.sizing, station, self.min_diameter, self.min_length,
-                                        propeller_diameter_m=self.bom.cruise_propeller.diameter_m)
+            layout = self._layout_off_section_breaks(station)
         except PusherBoomClearanceError as exc:  # floored pod, forward station: the boom cannot reach past its root
             return self._infeasible(n, station, exc)
         analysis = self.analyse(layout)
