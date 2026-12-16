@@ -218,8 +218,10 @@ Each lever runs only when the one before it still leaves the wing refused.
   - Required: L ≥ FS · (M_b / (π r_j²) + T_b / (2π r_j²)) / τ_lap, the largest over the bonds.
   - A real lap joint peaks at its ends (Volkersen), and this formula ignores that. This is why the 3 × OD minimum
     applies even when the formula asks for less.
-  - Hand estimate for g1 at the joint (not code output): M 45.7 N·m and a share of 0.378 give M_i ≈ 17 N·m and
-    L ≈ 15 mm at 15 MPa, against 42 mm of overlap and ~60 mm of insertion.
+  - Hand estimate for g1 at the joint: M 45.7 N·m and a share of 0.378 give M_i ≈ 17.3 N·m and L ≈ 33.2 mm at
+    6.89 MPa (`spar_inserts.INSERT_BOND_SHEAR_PA`, the DP460 sheet's composite row), so the development length is
+    42 mm (3 × the 14 mm OD still governs), against ~60 mm of insertion. **Corrected 2026-12-17:** the estimate
+    before used the 15 MPa metal-substrate value (L ≈ 15 mm); the insert bond is carbon to carbon (Task 6a ruling).
 - **Bond strength.** `epoxy_lap_shear_pa` is 15 MPa today. It is unsourced: the materials note lists it under "what
   the tool models today".
   - A primary source is required: a datasheet lap-shear value (ASTM D1002 or ISO 4587) for a room-temperature-cure
