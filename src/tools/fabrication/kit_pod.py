@@ -39,6 +39,7 @@ from src.tools.fabrication.fuselage_parts import wing_box_floor_m
 from src.tools.fabrication.kit_gate import kit_refusal
 from src.tools.fabrication.kit_structure import STRUCTURE_CLEARANCE_M
 from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, KitUnavailable, SparPlan, plate_loads
+from src.tools.sizing.layouts import PusherBoomClearanceError
 
 logger = logging.getLogger(__name__)
 
@@ -117,15 +118,17 @@ def _floor_spar(sizing: SizingOutput, layout: AircraftLayout, settings: Fabricat
 def _wing_box_floor_m(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float,
                      settings: FabricationSettings) -> Optional[float]:
     """Lowest wing-box floor over every wing station the balance search may pick (stations where no wing box can be
-    built at all are skipped: no kit there anyway); None when there is none. Each station's spar is `_floor_spar`'s."""
+    built at all are skipped: no kit there anyway, nor where a boom-end pusher's boom would end ahead of its root on
+    this pod, a station balancing books infeasible); None when there is none. Each station's spar is
+    `_floor_spar`'s."""
     length = components.required_fuselage_length_m(sizing, bom, diameter_m)
     floors: list[float] = []
     for station in SIZING_STATIONS:
-        layout = layout_from_sizing(sizing, station, diameter_m, length)
         try:
+            layout = layout_from_sizing(sizing, station, diameter_m, length)
             spar = _floor_spar(sizing, layout, settings)
             floors.append(wing_box_floor_m(layout, spar, settings, plate_loads(sizing, settings)))
-        except KitUnavailable:
+        except (KitUnavailable, PusherBoomClearanceError):
             continue
     return min(floors) if floors else None
 
