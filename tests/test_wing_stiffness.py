@@ -3,6 +3,8 @@ import math
 from typing import Optional
 
 import pytest
+
+from src.tools.sizing.aero_model import helmbold_lift_slope
 from scipy.integrate import quad
 
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
@@ -13,7 +15,7 @@ from src.tools.fabrication.build_kit import stiffened_spar_plan
 from src.tools.fabrication.spar_choice import kit_spar_plan
 from src.tools.fabrication.tubes import SEA_LEVEL_DENSITY_KG_M3, KitUnavailable, SparPlan, spar_member_at
 from src.tools.fabrication.wing_stiffness import (
-    DCell, d_cell, dbox_cell_at, dbox_gj_nm2, dbox_material_m2, dbox_web_x_m, flap_derivatives, lift_slope_per_rad,
+    DCell, d_cell, dbox_cell_at, dbox_gj_nm2, dbox_material_m2, dbox_web_x_m, flap_derivatives,
     reversal_speed_ms, WingStiffness, stiffen_spar, tip_deflection_m, wing_stiffness,
 )
 from tests.cad_helpers import _fitted_layout
@@ -85,7 +87,7 @@ def test_flap_theory_at_quarter_chord_aileron():
 
 
 def test_helmbold_lift_slope():
-    assert lift_slope_per_rad(10.0) == pytest.approx(2 * math.pi * 10 / (2 + math.sqrt(104)))
+    assert helmbold_lift_slope(10.0) == pytest.approx(2 * math.pi * 10 / (2 + math.sqrt(104)))
 
 
 def test_reversal_matches_closed_form_for_a_uniform_full_span_aileron():

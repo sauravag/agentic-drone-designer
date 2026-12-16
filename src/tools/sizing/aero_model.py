@@ -109,6 +109,18 @@ def profile_drag_cd(name: str, reynolds: float, laminar_fraction: Optional[float
     return float(np.min(aero["CD"]))
 
 
+HELMBOLD_DENOMINATOR_OFFSET: Final[float] = 2.0  # a = 2 pi AR / (2 + sqrt(AR^2 + 4))
+HELMBOLD_SQUARE_OFFSET: Final[float] = 4.0
+
+
+def helmbold_lift_slope(aspect_ratio: float) -> float:
+    """Finite-wing lift-curve slope per rad (Helmbold, low sweep); the aspect ratio must be finite and positive."""
+    if not (math.isfinite(aspect_ratio) and aspect_ratio > 0.0):
+        raise ValueError(f"The aspect ratio must be a finite positive number, got {aspect_ratio!r}.")
+    root = math.sqrt(aspect_ratio**2 + HELMBOLD_SQUARE_OFFSET)
+    return 2.0 * math.pi * aspect_ratio / (HELMBOLD_DENOMINATOR_OFFSET + root)
+
+
 def air_properties(altitude_m: float, temperature_offset_c: float = 0.0) -> tuple[float, float]:
     """(density kg/m^3, dynamic viscosity Pa*s) at altitude in an ISA atmosphere shifted by temperature_offset_c
     (an ISA+20 day is 20 degC warmer at every altitude, at the same pressure)."""

@@ -29,7 +29,7 @@ from src.tools.fabrication.tubes import (
     DYNAMIC_PRESSURE_FACTOR, FIT_EPS_M, MIN_WEB_M, SEA_LEVEL_DENSITY_KG_M3, KitUnavailable, SparPlan,
     elliptic_moment_nm, spar_member_at,
 )
-from src.tools.sizing.aero_model import VNE_TO_CRUISE
+from src.tools.sizing.aero_model import VNE_TO_CRUISE, helmbold_lift_slope
 
 REVERSAL_MARGIN: Final[float] = 1.15  # R43: reversal speed must exceed this x V_NE
 TIP_DEFLECTION_FRACTION: Final[float] = 0.05  # R44: tip deflection limit, fraction of the semi-span
@@ -40,8 +40,6 @@ HALF: Final[float] = 0.5
 # Memoised 1 g moment strips: the EPP spar selection checks several root tubes on the same wing
 MOMENT_STRIP_CACHE_SIZE: Final[int] = 1024
 BREDT_FACTOR: Final[float] = 4.0  # GJ = 4 A_m^2 G t / p
-HELMBOLD_SQUARE_OFFSET: Final[float] = 4.0  # a = 2 pi AR / (2 + sqrt(AR^2 + 4))
-HELMBOLD_DENOMINATOR_OFFSET: Final[float] = 2.0
 HINGE_COS_OFFSET: Final[float] = 1.0  # theta_h = acos(2E - 1)
 HINGE_COS_FACTOR: Final[float] = 2.0
 
@@ -139,12 +137,6 @@ def strip_moments_nm(mtow_kg: float, semi_span_m: float, root_m: float) -> np.nd
     return moments
 
 
-def lift_slope_per_rad(aspect_ratio: float) -> float:
-    """Helmbold finite-wing lift slope."""
-    root = math.sqrt(aspect_ratio**2 + HELMBOLD_SQUARE_OFFSET)
-    return 2.0 * math.pi * aspect_ratio / (HELMBOLD_DENOMINATOR_OFFSET + root)
-
-
 def flap_derivatives(chord_fraction: float, lift_slope: float) -> tuple[float, float]:
     """Thin-airfoil flap theory: (C_L,delta, C_m,delta about the quarter chord) per radian."""
     theta = math.acos(HINGE_COS_FACTOR * chord_fraction - HINGE_COS_OFFSET)
@@ -236,7 +228,7 @@ def wing_stiffness(spar: SparPlan, airfoil: AirfoilShape, dbox_thickness_m: Opti
         gj = gj + np.array([_dbox_gj_at(airfoil, chord_at, tubes[k].od_m, v, dbox_thickness_m, settings)
                             for v, k in zip(y, member)])
     chord = np.array([chord_at(v) for v in y])
-    lift_slope = lift_slope_per_rad(aspect_ratio)
+    lift_slope = helmbold_lift_slope(aspect_ratio)
     cl_delta, cm_delta = flap_derivatives(AILERON_CHORD_FRACTION, lift_slope)
     aileron = (AILERON_ETA[0] * semi_span_m, AILERON_ETA[1] * semi_span_m)
     return WingStiffness(

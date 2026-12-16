@@ -10,13 +10,14 @@ import math
 import pytest
 
 from src.tools.flight_control.flight_model import VTAIL_EFFECTIVE_ASPECT
-from src.tools.sizing.aero_model import air_properties
+from src.tools.sizing.aero_model import air_properties, helmbold_lift_slope
 from src.tools.structures.gust_basis import GUST_UDE_AT_VC_MS, GUST_UDE_AT_VCMAX_MS, KG_NUMERATOR
 from src.tools.structures.gust_loads import (
     DOWNWASH_FACTOR,
     FIN_END_PLATE_FACTOR,
     KGT_UPPER_BOUND,
     WingGustBasis,
+    WingGustCase,
     gust_alleviation_factor,
     gust_load_factor,
     gust_mass_ratio,
@@ -130,3 +131,18 @@ def test_fin_end_plate_factor_keeps_the_flight_model_value():
     assert FIN_END_PLATE_FACTOR == 1.55
     assert VTAIL_EFFECTIVE_ASPECT == pytest.approx(2.325)
     assert GUST_UDE_AT_VCMAX_MS == 7.6
+
+
+def test_tail_increments_are_signed_and_the_panel_load_is_a_magnitude():
+    vc, _ = wing_gust_cases(BASIS)
+    assert htail_gust_increment_n(vc, 4.0, 0.06, gust_ms=-15.2) == pytest.approx(-htail_gust_increment_n(vc, 4.0, 0.06))
+    assert vtail_gust_increment_n(vc, 4.0, 0.06, gust_ms=-15.2) == pytest.approx(-vtail_gust_increment_n(vc, 4.0, 0.06))
+    down = WingGustCase("V_C", vc.speed_ms, -vc.gust_ms, vc.load_factor, vc.alleviation)
+    assert panel_gust_load_n(down, 30.0, 0.05, 4.0) == pytest.approx(panel_gust_load_n(vc, 30.0, 0.05, 4.0))
+    assert panel_gust_load_n(down, 30.0, 0.05, 4.0) > 0.0
+
+
+def test_helmbold_lift_slope_is_validated():
+    for bad in (0.0, -1.0, float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            helmbold_lift_slope(bad)

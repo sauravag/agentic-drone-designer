@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Final, Literal, Optional
 
 from src.schemas.state import SizingOutput
-from src.tools.sizing.aero_model import air_properties
+from src.tools.sizing.aero_model import air_properties, helmbold_lift_slope
 from src.tools.structures.gust_basis import (
     GUST_UDE_AT_VC_MS,
     GUST_UDE_AT_VCMAX_MS,
@@ -33,18 +33,8 @@ DOWNWASH_FACTOR: Final[float] = 1.0
 # FLAGGED ESTIMATE: CS-VLA 443 K_gt = 0.88 mu_gt/(5.3 + mu_gt) tends to its numerator as mu_gt -> infinity. No layout
 # inertia estimate exists when the kit is planned (the CAD inertia comes after it), so the conservative bound is used.
 KGT_UPPER_BOUND: Final[float] = KG_NUMERATOR
-_HELMBOLD_OFFSET: Final[float] = 2.0  # a = 2 pi AR / (2 + sqrt(AR^2 + 4)), Helmbold, low sweep
-_HELMBOLD_SQUARE_OFFSET: Final[float] = 4.0
 _HALF: Final[float] = 0.5
 _MU_NUMERATOR: Final[float] = 2.0  # mu_g = 2 (M/S) / (rho c a)
-
-
-def _helmbold_slope(aspect_ratio: float) -> float:
-    """Finite-wing lift slope per rad (Helmbold, low sweep)."""
-    if not (math.isfinite(aspect_ratio) and aspect_ratio > 0.0):
-        raise ValueError(f"The aspect ratio must be a finite positive number, got {aspect_ratio!r}.")
-    root = math.sqrt(aspect_ratio**2 + _HELMBOLD_SQUARE_OFFSET)
-    return 2.0 * math.pi * aspect_ratio / (_HELMBOLD_OFFSET + root)
 
 
 @dataclass(frozen=True)
@@ -60,7 +50,7 @@ class WingGustBasis:
     @property
     def lift_slope_per_rad(self) -> float:
         """Wing-only slope (Helmbold): CS-VLA 341 allows it when the tails are treated separately."""
-        return _helmbold_slope(self.aspect_ratio)
+        return helmbold_lift_slope(self.aspect_ratio)
 
     @property
     def wing_loading_kg_m2(self) -> float:
@@ -84,11 +74,16 @@ def gust_alleviation_factor(mass_ratio: float) -> float:
     return KG_NUMERATOR * mass_ratio / (KG_DENOMINATOR_OFFSET + mass_ratio)
 
 
+def _pratt_n(kg: float, wing_loading_kg_m2: float, lift_slope_per_rad: float, speed_ms: float,
+             gust_ms: float) -> float:
+    return 1.0 + _HALF * RHO0 * speed_ms * lift_slope_per_rad * kg * gust_ms / (wing_loading_kg_m2 * G0)
+
+
 def pratt_load_factor(wing_loading_kg_m2: float, mean_chord_m: float, lift_slope_per_rad: float, speed_ms: float,
                       gust_ms: float) -> float:
     """n = 1 + 0.5 rho0 V a K_g U / (M g / S) (CS-VLA 341), V taken as EAS."""
     kg = gust_alleviation_factor(gust_mass_ratio(wing_loading_kg_m2, mean_chord_m, lift_slope_per_rad))
-    return 1.0 + _HALF * RHO0 * speed_ms * lift_slope_per_rad * kg * gust_ms / (wing_loading_kg_m2 * G0)
+    return _pratt_n(kg, wing_loading_kg_m2, lift_slope_per_rad, speed_ms, gust_ms)
 
 
 def gust_load_factor(basis: WingGustBasis, speed_ms: float, gust_ms: float) -> float:
@@ -119,7 +114,8 @@ class WingGustCase:
 def _case(basis: WingGustBasis, label: Literal["V_C", "V_Cmax"], speed_ms: float, gust_ms: float) -> WingGustCase:
     kg = gust_alleviation_factor(
         gust_mass_ratio(basis.wing_loading_kg_m2, basis.mean_chord_m, basis.lift_slope_per_rad))
-    return WingGustCase(label, speed_ms, gust_ms, gust_load_factor(basis, speed_ms, gust_ms), kg)
+    n = _pratt_n(kg, basis.wing_loading_kg_m2, basis.lift_slope_per_rad, speed_ms, gust_ms)
+    return WingGustCase(label, speed_ms, gust_ms, n, kg)
 
 
 def wing_gust_cases(basis: WingGustBasis) -> tuple[WingGustCase, WingGustCase]:
@@ -137,25 +133,28 @@ def _tail_increment_n(kg: float, case: WingGustCase, lift_slope_per_rad: float, 
 
 def htail_gust_increment_n(case: WingGustCase, lift_slope_per_rad: float, area_m2: float,
                            gust_ms: Optional[float] = None) -> float:
-    """CS-VLA 425 in SI: 0.5 rho0 K_g U V a_ht S_ht (1 - d eps/d alpha), K_g the wing's."""
+    """CS-VLA 425 in SI: 0.5 rho0 K_g U V a_ht S_ht (1 - d eps/d alpha), K_g the wing's.
+
+    Signed: a negative `gust_ms` (a down gust) gives a negative increment."""
     return _tail_increment_n(case.alleviation, case, lift_slope_per_rad, area_m2, gust_ms) * DOWNWASH_FACTOR
 
 
 def vtail_gust_increment_n(case: WingGustCase, lift_slope_per_rad: float, area_m2: float,
                            gust_ms: Optional[float] = None) -> float:
-    """CS-VLA 443 with K_gt = KGT_UPPER_BOUND."""
+    """CS-VLA 443 with K_gt = KGT_UPPER_BOUND. Signed like `htail_gust_increment_n`."""
     return _tail_increment_n(KGT_UPPER_BOUND, case, lift_slope_per_rad, area_m2, gust_ms)
 
 
 def tail_lift_slope_per_rad(span_m: float, area_m2: float, is_fin: bool) -> float:
     """Helmbold on span^2/area; a fin's aspect ratio is multiplied by FIN_END_PLATE_FACTOR."""
     aspect = span_m**2 / area_m2
-    return _helmbold_slope(FIN_END_PLATE_FACTOR * aspect if is_fin else aspect)
+    return helmbold_lift_slope(FIN_END_PLATE_FACTOR * aspect if is_fin else aspect)
 
 
 def panel_gust_load_n(case: WingGustCase, dihedral_deg: float, panel_area_m2: float,
                       lift_slope_per_rad: float) -> float:
-    """Panel-normal gust load: max(425 on U |cos G|, 443 on U |sin G|); a flat panel is pure 425, a fin pure 443."""
+    """Panel-normal gust load magnitude: max(425 on U |cos G|, 443 on U |sin G|); a flat panel is pure 425, a fin
+    pure 443. The sign of the case gust is ignored (always >= 0)."""
     gamma = math.radians(dihedral_deg)
     horizontal = htail_gust_increment_n(case, lift_slope_per_rad, panel_area_m2, abs(math.cos(gamma)) * case.gust_ms)
     vertical = vtail_gust_increment_n(case, lift_slope_per_rad, panel_area_m2, abs(math.sin(gamma)) * case.gust_ms)
