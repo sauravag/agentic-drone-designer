@@ -38,6 +38,7 @@ from src.tools.flight_control.propulsion_plant import plant_propulsor
 from src.tools.gear import GearGeometry, PropellerDisc
 from src.tools.propulsion.propulsor import Propulsor
 from src.tools.sizing.aero_model import VNE_TO_CRUISE, air_properties, induced_drag_factor, speed_of_sound_ms
+from src.tools.structures.gust_loads import FIN_END_PLATE_FACTOR
 from src.tools.sizing.topology import HAND_LAUNCH_SPEED_MS
 from src.tools.sizing.layouts import layout_spec
 from src.tools.sizing.mass_model import as_built_gear
@@ -45,7 +46,7 @@ from src.units import G0
 
 SITL_ALTITUDE_M: Final[float] = 0.0  # SITL flies near sea level; gains are scheduled with airspeed
 HTAIL_ASPECT_RATIO: Final[float] = 4.0  # matches the M3 layout
-VTAIL_EFFECTIVE_ASPECT: Final[float] = 1.55 * 1.5  # Raymer end-plate factor x fin AR
+VTAIL_EFFECTIVE_ASPECT: Final[float] = FIN_END_PLATE_FACTOR * 1.5  # Raymer end-plate factor x fin AR
 TAIL_EFFICIENCY: Final[float] = 0.9  # dynamic-pressure ratio at the tail
 FUSELAGE_DAMPING_FACTOR: Final[float] = 1.1  # fuselage/wing contribution to Cmq (Nelson)
 ROLL_YAW_CL_FACTOR_CLR: Final[float] = 0.25  # Clr ~ CL/4 (strip theory)
