@@ -23,7 +23,9 @@ start), sized by the impact rules (`structures.foam_impact`; the settings' sizes
   the pad leaves one pad round the hole; one as wide splits it into pieces fore and aft of the window, still the one
   part FB-BELLY (its crush check counts only the foam left, `foam_checks.pad_result`); and a full-width window over
   an end of the span stops the pad short of the window (the span ends there, so the checks read the pad as built).
-- Nose block, ahead of the bay (at least to the pod's nose tip) and reaching down to the belly pad's line, relieved
+  One over the pad's front end, at the nose bay, so leaves a gap the window's length between FB-NOSE and FB-BELLY.
+- Nose block, ahead of the bay (a belly window reaching into it is a readable no-kit naming the window: the crash
+  block is not cut open) (at least to the pod's nose tip) and reaching down to the belly pad's line, relieved
   for the pod: a pusher's is a disc over the pod nose; a tractor's a chin bumper under the motor mount, half the
   pod's diameter wide, from the axis down. Its length steps up from `epp_nose_block_length_m` by NOSE_LENGTH_STEP_M,
   the block rebuilt at each step, until the nose-in check the caller passes holds; the cap is NOSE_MAX_LENGTH_M, and
@@ -475,12 +477,13 @@ def _nose_envelope(layout: AircraftLayout, x0: float, x1: float, pad_thickness_m
 @dataclass(frozen=True)
 class _BlockSite:
     """What the blocks are fitted to (the nose bay's x range, the belly windows) and cut clear of: `obstacles` keep
-    each block one piece, the belly windows' `views` may split the pad (module docstring)."""
+    each block one piece, the belly windows' `views` (each window with its view column's solid) may split the pad and
+    must not reach the nose block (module docstring)."""
 
     bay_m: tuple[float, float]
     windows: tuple[BellyWindow, ...]
     obstacles: tuple[bd.Solid, ...]
-    views: tuple[bd.Solid, ...]
+    views: tuple[tuple[BellyWindow, bd.Solid], ...]
     pod: bd.Solid
 
 
@@ -490,8 +493,20 @@ def _nose_block(layout: AircraftLayout, site: _BlockSite, length_m: float, pad_t
     pod's bay starts well aft of the tip, which the block must still cover) to the bay."""
     x1 = site.bay_m[0]
     envelope = _nose_envelope(layout, min(x1 - length_m, 0.0), x1, pad_thickness_m)
-    cutters = [site.pod, *(s for s in (*site.obstacles, *site.views) if _boxes_overlap(envelope, s))]
+    _require_clear_of_views(envelope, site.views)
+    cutters = [site.pod, *(s for s in site.obstacles if _boxes_overlap(envelope, s))]
     return _block(NOSE_LABEL, "nose_block", _one_solid(envelope.cut(*cutters), NOSE_LABEL), density_kg_m3)
+
+
+def _require_clear_of_views(envelope: bd.Solid, views: Sequence[tuple[BellyWindow, bd.Solid]]) -> None:
+    """A readable no-kit when a belly window's view column reaches into the nose block (module docstring)."""
+    for window, view in views:
+        if _boxes_overlap(envelope, view) and sum(s.volume for s in _solids(envelope.intersect(view))) > PIECE_EPS_M3:
+            x0, x1 = window.x0_m * MM_PER_M, window.x1_m * MM_PER_M
+            raise KitUnavailable(f"EPP foam part {NOSE_LABEL}: the belly window {window.label} under the "
+                                 f"{window.component} (x = {x0:.0f}-{x1:.0f} mm) reaches into the nose block, which "
+                                 f"ends at x = "
+                                 f"{envelope.bounding_box().max.X * MM_PER_M:.0f} mm; the payload must sit aft of it")
 
 
 def nose_length_cap_m(layout: AircraftLayout, bay_m: tuple[float, float],
@@ -591,11 +606,18 @@ def _belly_pad(layout: AircraftLayout, site: _BlockSite, pad_thickness_m: float,
     pad = _one_solid(ring.intersect(keep), BELLY_LABEL)
     cutters = [s for s in site.obstacles if _boxes_overlap(pad, s)]
     pad = _one_solid(pad.cut(*cutters), BELLY_LABEL) if cutters else pad
-    return _block(BELLY_LABEL, "belly_pad", _pad_pieces(pad, site.views), density_kg_m3)
+    return _block(BELLY_LABEL, "belly_pad", _pad_pieces(pad, [view for _, view in site.views]), density_kg_m3)
 
 
 def _is_view(c: PlacedComponent) -> bool:
     return c.name.endswith(VIEW_COLUMN_SUFFIX)
+
+
+def _views(components: Sequence[PlacedComponent],
+           windows: Sequence[BellyWindow]) -> tuple[tuple[BellyWindow, bd.Solid], ...]:
+    """Each view column's solid with its window (matched by the windowed component's name)."""
+    by_component = {f"{w.component}{VIEW_COLUMN_SUFFIX}": w for w in windows}
+    return tuple((by_component[c.name], c.solid()) for c in components if _is_view(c))
 
 
 def _obstacles(components: Sequence[PlacedComponent], parts: Sequence[KitPart], tubes: Sequence[TubePart],
@@ -614,8 +636,8 @@ def foam_blocks(layout: AircraftLayout, components: Sequence[PlacedComponent], p
     """The nose block and the belly pad (module docstring), fitted to the nose bay and cut clear of the components,
     the belly windows' view columns and the kit's parts and tubes: the pad at `pad_thickness_m`, the nose block the
     shortest whose `nose_failure` check holds."""
-    site = _BlockSite(nose_bay_m(components, layout), belly_windows(components),
-                      _obstacles(components, parts, tubes, settings),
-                      tuple(c.solid() for c in components if _is_view(c)), _pod_solid(layout))
+    windows = belly_windows(components)
+    site = _BlockSite(nose_bay_m(components, layout), windows, _obstacles(components, parts, tubes, settings),
+                      _views(components, windows), _pod_solid(layout))
     return (_sized_nose_block(layout, components, site, pad_thickness_m, density_kg_m3, nose_failure, settings),
             _belly_pad(layout, site, pad_thickness_m, density_kg_m3))

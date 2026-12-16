@@ -347,6 +347,8 @@ class PadResult:
 
 def pad_result(sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
                thickness_m: float, settings: FabricationSettings) -> PadResult:
+    # A window splitting the pad leaves the pod skin (and the window) inside the gap t above the pad line, and the
+    # pieces either side carry the ground there: crushed by PAD_STROKE_FRACTION (< 1) of t, the line never reaches it.
     windows = belly_windows(components)
     line = pad_line(layout, belly_pad_span_m(layout, nose_bay_m(components, layout), windows), thickness_m)
     width = BLOCK_WIDTH_FRACTION * layout.fuselage_diameter_m

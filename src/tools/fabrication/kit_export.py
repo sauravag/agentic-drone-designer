@@ -193,10 +193,10 @@ class KitSolids:
 
     ply: tuple[bd.Solid, ...]
     carbon: tuple[bd.Solid, ...]
-    foam: tuple[bd.Solid, ...] = ()  # EPP foam parts (none on a built-up kit)
+    foam: tuple[bd.Solid | bd.Compound, ...] = ()  # EPP foam parts (none on a built-up kit; a split pad: a compound)
 
     @property
-    def all(self) -> list[bd.Solid]:
+    def all(self) -> list[bd.Solid | bd.Compound]:
         return [*self.ply, *self.carbon, *self.foam]
 
 
