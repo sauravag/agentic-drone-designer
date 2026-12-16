@@ -10,3 +10,6 @@ outputs/*
 data/cots_catalog.db
 # propeller CT/CP tables built on first use (src/tools/propulsion/prop_tables.py)
 .cache/
+
+# Local git worktrees, mock-ups and launch assets (never committed)
+.worktrees/
