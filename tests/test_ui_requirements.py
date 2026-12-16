@@ -268,3 +268,35 @@ def _progress_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, show_log: b
 def test_show_technical_log_writes_the_raw_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert RAW_LINE not in _progress_lines(tmp_path, monkeypatch, show_log=False)
     assert RAW_LINE in _progress_lines(tmp_path / "log", monkeypatch, show_log=True)
+
+
+# ------------------------------------------------------------ sensor type (Task 9) ---
+def test_sensor_type_select_round_trips() -> None:
+    from src.ui.presenters import form_defaults, parse_form
+    g1 = EXAMPLE_MISSIONS[next(iter(EXAMPLE_MISSIONS))]
+    assert form_defaults(g1)["payload_sensor_type"] == "unstated"
+    req, errors = parse_form({**form_defaults(g1), "payload_sensor_type": "lidar"})
+    assert not errors and req is not None and req.payload_sensor_type == "lidar"
+    req, _ = parse_form(form_defaults(g1))
+    assert req is not None and req.payload_sensor_type is None
+
+
+def test_named_model_drops_a_stale_sensor_type() -> None:
+    from src.ui.presenters import form_defaults, parse_form
+    from tests.reference_designs import G1_EPP_HAND
+    req, errors = parse_form({**form_defaults(G1_EPP_HAND), "payload_sensor_type": "lidar"})
+    assert not errors and req is not None and req.payload_sensor_type is None
+
+
+def test_every_sensor_type_has_plain_words() -> None:
+    from src.ui.form_choices import SENSOR_TYPES
+    from src.ui.plain_labels import CHOICE_LABELS, SENSOR_TYPE_WORDS
+    assert set(SENSOR_TYPE_WORDS) == set(SENSOR_TYPES) and CHOICE_LABELS["payload_sensor_type"] is SENSOR_TYPE_WORDS
+    assert all("_" not in label for label in SENSOR_TYPE_WORDS.values())
+
+
+def test_a_bad_sensor_type_is_a_labelled_field_error() -> None:
+    from src.ui.presenters import form_defaults, parse_form
+    g1 = EXAMPLE_MISSIONS[next(iter(EXAMPLE_MISSIONS))]
+    req, errors = parse_form({**form_defaults(g1), "payload_sensor_type": "radar"})
+    assert req is None and errors[0].startswith("Sensor type (Custom payload):")

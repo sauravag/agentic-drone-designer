@@ -90,3 +90,10 @@ def test_a_missing_image_file_gives_no_url_and_a_404(client, monkeypatch, tmp_pa
     assert all(r["image_url"] is None for r in client.get("/api/references").json())
     response = client.get("/api/references/g1-electric-fixed-wing-reference/image")
     assert response.status_code == 404 and response.json()["error"] == "not_found"
+
+
+def test_schema_offers_the_sensor_types(client):
+    body = client.get("/api/schema").json()
+    assert [o["value"] for o in body["choices"]["payload_sensor_type"]] == list(form_choices.SENSOR_TYPES)
+    assert body["choices"]["payload_sensor_type"][0]["label"].startswith("Not stated")
+    assert body["defaults"]["payload_sensor_type"] == "unstated"

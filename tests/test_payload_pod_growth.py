@@ -3,6 +3,7 @@ parts and sizing need) and stated in the report, the results row and the warning
 
 import math
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -160,3 +161,15 @@ def test_closure_flown_report_line_names_the_built_pod(designs: dict, tmp_path: 
                                  cad=None, fcs=None, converged=True, iterations=1)
     section = "\n".join(report.as_built_section(inputs))
     assert "is built at" in section and "sizing flies and weighs the built pod" in section
+
+
+def test_half_built_pod_is_not_flown_in_the_warning_or_the_report(designs: dict) -> None:
+    """Only a diameter (no length) built: payload_fit treats the pod as not flown, so the warning and the report
+    line must say "needs", not "is built at" (one shared predicate)."""
+    req, (sizing, bom) = _hyperspectral(designs)
+    half = sizing.model_copy(update={"built_pod_diameter_m": 0.3, "built_pod_length_m": None})
+    warnings = payload_warnings(req, bom, sizing=half)
+    assert any("needs" in w and "is built at" not in w for w in warnings if "pod" in w)
+    inputs = SimpleNamespace(sizing=half, bom=bom, requirements=req)
+    lines = report._pod_growth_lines(inputs)
+    assert lines and "is built at" not in lines[0]

@@ -51,6 +51,7 @@ RULES: Final[tuple[Rule, ...]] = (
     Rule("mission_name", ("mission_name",), ("mission_name", _capped_name)),
     Rule("payload_mass", ("payload_mass_kg",), ("payload_mass_kg", parsing.kg)),
     Rule("payload_power", ("payload_power_w",), ("payload_power_w", parsing.watts)),
+    Rule("payload_sensor", ("payload_sensor_type",), ("payload_sensor_type", _as_drafted)),
     Rule("payload_model", ("payload_model", "payload_mass_kg", "payload_power_w"), None),
     Rule("endurance", ("endurance_hours",), ("endurance_hours", parsing.hours)),
     Rule("radius", ("combat_radius_km",), ("combat_radius_km", parsing.km)),

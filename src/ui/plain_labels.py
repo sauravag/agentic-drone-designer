@@ -6,6 +6,7 @@ from typing import Any, Final, get_args
 
 from src.schemas.changes import FIELD_LABELS as REPORT_LABELS
 from src.schemas.changes import RequirementChanges
+from src.ui.form_choices import UNSTATED
 from src.schemas.requirements import ARK_JETSON_PAB, CUBE_ORANGE_PLUS, LAYOUT_LABELS, WING_MATERIAL_LABELS
 
 AUTO: Final[str] = "auto"
@@ -16,6 +17,7 @@ FIELD_LABELS: Final[dict[str, str]] = {
     "airframe_topology": "Airframe",
     "airframe_layout": "Airframe layout",
     "payload_model": "Payload",
+    "payload_sensor_type": "Sensor type (Custom payload)",
     "payload_mass_kg": "Payload mass (kg)",
     "payload_power_w": "Payload power (W)",
     "endurance_hours": "Endurance (h)",
@@ -42,10 +44,22 @@ AIRFRAME_WORDS: Final[dict[str, str]] = {"fixed_wing": "fixed-wing", "quadplane_
 LAUNCH_WORDS: Final[dict[str, str]] = {"runway": "runway take-off", "hand": "hand launch",
                                        "vertical": "vertical take-off"}
 PROPULSION_ASKED: Final[dict[str, str]] = {"electric": "electric", "series_hybrid": "series hybrid"}
+# The mount each sensor type implies (src.schemas.payload_mount.SENSOR_MOUNTS), in words
+SENSOR_TYPE_WORDS: Final[dict[str, str]] = {
+    UNSTATED: "Not stated: inside the pod, looking down (default)",
+    "eo": "EO camera (outside, chin turret)",
+    "eo_ir": "EO/IR gimbal (outside, chin turret)",
+    "sar": "SAR radar (inside)",
+    "lidar": "LiDAR (inside, belly window)",
+    "multispectral": "Multispectral imager (inside, belly window)",
+    "hyperspectral": "Hyperspectral imager (inside, belly window)",
+    "sigint": "SIGINT receiver (inside)",
+    "comms_relay": "Communications relay (inside)",
+}
 # Plain words for every select whose values are identifiers (the form and the review / edit panels share them).
 CHOICE_LABELS: Final[dict[str, dict[str, str]]] = {
     "airframe_layout": LAYOUT_LABELS, "wing_material": WING_MATERIAL_LABELS,
-    "flight_controller": FLIGHT_CONTROLLER_NAMES,
+    "flight_controller": FLIGHT_CONTROLLER_NAMES, "payload_sensor_type": SENSOR_TYPE_WORDS,
     "propulsion_type": {AUTO: AUTO, **PROPULSION_ASKED},
     "airframe_topology": {AUTO: AUTO, **AIRFRAME_WORDS},
     "launch_method": {AUTO: AUTO, **LAUNCH_WORDS},

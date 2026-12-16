@@ -25,7 +25,7 @@ from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, RunLineage, SizingOutput
 from src.tools.as_built.agreement import KIT_BUILT_SOURCES
 from src.tools.as_built.closure import CAD_CAP_FLAG, CYCLE_SKIP_FLAG, margin_note
-from src.tools.aero_cad.payload_fit import payload_pod_growth, pod_growth_text
+from src.tools.aero_cad.payload_fit import is_flown, payload_pod_growth, pod_growth_text
 from src.tools.fabrication.foam_assumptions import epp_estimates, hand_launch_estimates
 from src.tools.fabrication.kit import UNCHECKED_LOAD_CASES_NOTE
 from src.tools.fabrication.load_case_basis import GUST_METHOD_BASIS
@@ -316,7 +316,7 @@ def _pod_growth_lines(inputs: ReportInputs) -> list[str]:
     growth = payload_pod_growth(sizing, bom, inputs.requirements)
     if growth is None:
         return []
-    return [pod_growth_text(growth, flown_by_closure=sizing.built_pod_diameter_m is not None)]
+    return [pod_growth_text(growth, flown_by_closure=is_flown(sizing))]
 
 
 def as_built_section(inputs: ReportInputs) -> list[str]:

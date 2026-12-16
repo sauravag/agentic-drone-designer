@@ -107,7 +107,8 @@ def _payload_fields(draft: RequirementsDraft, db_path: Path, notes: list[str]) -
             return None
         mass: float = kg(draft.payload_mass)
         return {"payload_model": CUSTOM_PAYLOAD, "payload_mass_kg": mass,
-                "payload_power_w": _payload_power_w(draft, mass, db_path, notes)}
+                "payload_power_w": _payload_power_w(draft, mass, db_path, notes),
+                "payload_sensor_type": draft.payload_sensor}
     notes += _model_notes(draft, spec)
     return {"payload_model": spec.name,
             "payload_mass_kg": spec.mass_kg if draft.payload_mass is None else kg(draft.payload_mass),

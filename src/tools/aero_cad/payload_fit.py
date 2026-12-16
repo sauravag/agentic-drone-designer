@@ -76,7 +76,8 @@ def _drag_area_m2(pod: PodSize, req: OperationalRequirements) -> float:
     return fuselage_drag_area_m2(length, diameter, reynolds_number(rho, req.cruise_speed_ms, length, mu))
 
 
-def _is_flown(sizing: SizingOutput) -> bool:
+def is_flown(sizing: SizingOutput) -> bool:
+    """True when the kit closure flew a built pod (both built dimensions are set)."""
     return sizing.built_pod_diameter_m is not None and sizing.built_pod_length_m is not None
 
 
@@ -87,7 +88,7 @@ def payload_pod_growth(sizing: SizingOutput, bom: SelectedBOM, req: OperationalR
     if internal_payload_box(bom) is None:
         return None
     base: PodSize = _pod_m(sizing, bom, include_payload=False)
-    flown: bool = _is_flown(sizing)
+    flown: bool = is_flown(sizing)
     grown: PodSize = ((sizing.built_pod_diameter_m, sizing.built_pod_length_m) if flown
                       else _pod_m(sizing, bom, include_payload=True))
     if all(g - b <= POD_DIAMETER_TOLERANCE_M for g, b in zip(grown, base)):

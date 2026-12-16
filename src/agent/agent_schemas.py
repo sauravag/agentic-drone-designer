@@ -65,7 +65,7 @@ class RequirementsDraft(BaseModel):
     mission_name: str = Field(description="Short descriptive name for the mission (3-8 words)")
     payload_mass: Optional[Mass] = Field(default=None, description="Mass of the sensor payload")
     payload_power: Optional[Power] = Field(default=None, description="Continuous electrical power of the payload")
-    payload_sensor: Optional[SensorType] = Field(default=None, description="Sensor class, e.g. eo_ir for an EO/IR gimbal")
+    payload_sensor: Optional[SensorType] = Field(default=None, description="Sensor class, only when the user states it (never infer it), e.g. eo_ir for an EO/IR gimbal; used for a custom payload")
     payload_model: Optional[str] = Field(
         default=None, description="The payload's model name if the user names a specific product "
                                   "(e.g. 'SIYI ZT30', 'NextVision Raptor')")

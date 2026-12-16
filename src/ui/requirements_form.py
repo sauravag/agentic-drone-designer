@@ -8,10 +8,10 @@ import streamlit as st
 
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec
 from src.schemas.requirements import (
-    ARK_JETSON_PAB, BUILT_UP_WING, EPP_LAYOUTS, LAYOUT_LABELS, WING_MATERIAL_LABELS)
+    ARK_JETSON_PAB, BUILT_UP_WING, CUSTOM_PAYLOAD, EPP_LAYOUTS, LAYOUT_LABELS, WING_MATERIAL_LABELS)
 from src.ui import form_sync, presenters
 from src.ui.field_help import FIELD_HELP
-from src.ui.form_choices import AIRFRAMES, GROUPS, LAUNCHES, LAYOUTS, PROPULSION  # noqa: F401 (re-exported)
+from src.ui.form_choices import AIRFRAMES, GROUPS, LAUNCHES, LAYOUTS, PROPULSION, SENSOR_TYPES  # noqa: F401 (re-exported)
 from src.ui.review_widgets import choice_label
 from src.ui.session_keys import RUNS_KEY
 
@@ -38,6 +38,9 @@ def _payload_inputs() -> None:
     st.subheader("Payload")
     st.selectbox(presenters.FIELD_LABELS["payload_model"], payload_choices(), key="payload_model",
                  format_func=payload_label, on_change=_fill_payload, help=FIELD_HELP["payload_model"])
+    st.selectbox(presenters.FIELD_LABELS["payload_sensor_type"], SENSOR_TYPES, key="payload_sensor_type",
+                 format_func=lambda v: choice_label("payload_sensor_type", v),
+                 disabled=st.session_state["payload_model"] != CUSTOM_PAYLOAD, help=FIELD_HELP["payload_sensor_type"])
     _number_inputs("Payload")
     st.caption(presenters.PAYLOAD_CAPTION)
 

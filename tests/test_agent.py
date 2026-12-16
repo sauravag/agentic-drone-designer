@@ -54,6 +54,16 @@ def test_draft_units_are_converted_to_si(db: Path) -> None:
     assert req.cruise_speed_ms == pytest.approx(25.72, abs=0.01) and req.runway_available
 
 
+def test_parser_carries_a_custom_payload_sensor(db: Path) -> None:
+    draft = RequirementsDraft(mission_name="Lidar", payload_mass=Mass(value=2, unit="kg"), payload_sensor="lidar",
+                              endurance=Duration(value=2, unit="h"), radius=Distance(value=10, unit="km"),
+                              runway_available=True)
+    req = to_requirements(draft, db).requirements
+    assert req is not None and req.payload_sensor_type == "lidar"
+    named = to_requirements(draft.model_copy(update={"payload_model": "SIYI ZT30"}), db).requirements
+    assert named is not None and named.payload_sensor_type is None
+
+
 def test_parse_hand_launch_phrase(db: Path) -> None:
     """'hand-launched Group 1 drone, 1 kg camera, 2 h': the LLM drafts launch_method=hand and leaves the runway open."""
     draft = SRS_DRAFT.model_copy(update={"launch_method": "hand", "runway_available": None, "vtol_required": None,

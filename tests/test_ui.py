@@ -348,7 +348,7 @@ def test_assumptions_apply_to_the_structured_form_too(tmp_path: Path, monkeypatc
 
 
 SELECT_FIELDS = ("airframe_topology", "airframe_layout", "launch_method", "propulsion_type", "group_constraint",
-                 "wing_material")
+                 "wing_material", "payload_sensor_type")
 NO_LLM_PROBLEM = "no LLM in this test"
 
 
@@ -360,6 +360,8 @@ def _fill_form_widget(at: Any, key: str, value: object) -> None:
         widget = at.selectbox(key=key) if key == "wing_material" else at.number_input(key=key)
         if widget.disabled:
             return
+    if key == "payload_sensor_type" and at.selectbox(key=key).disabled:  # Custom only: a named model greys it out
+        return
     if key in ("flight_controller", "payload_model"):  # these redraw (Jetson box) or refill (mass, power) others
         at.selectbox(key=key).set_value(value)
         at.run()
