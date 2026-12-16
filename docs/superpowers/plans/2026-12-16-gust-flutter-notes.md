@@ -1,6 +1,6 @@
 # Gust loads and flutter — results notes
 
-**User decision on the gate semantics (Task 5 STOP):** _pending — to be recorded here verbatim before Task 6 starts._
+**User decision on the gate semantics (Task 5 STOP):** 2026-12-16, verbatim: gates — "Yes, as designed (Recommended)" (gust loads as extra spar/tail load cases; tail flutter gated inside TN 4197's range; wing flutter advisory); Group 3 designs without a kit — "Mark 'not assessed' (Recommended)".
 
 ## Task 5: reference margins (not gated)
 
