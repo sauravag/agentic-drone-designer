@@ -81,7 +81,8 @@ KG_NUMERATOR_BASIS: Final[str] = (
 KG_DENOMINATOR_OFFSET: Final[float] = 5.3
 KG_DENOMINATOR_OFFSET_BASIS: Final[str] = (
     "CS-VLA Amdt 1 (EASA, Nov 2018) 341 (gust loads, Pratt): Kg = 0.88 mu_g/(5.3 + mu_g). 5.3 is the offset added to "
-    "mu_g in the denominator. CS-VLA 425 (horizontal tail) uses Kg; only 443 (vertical tail) uses Kgt = 0.88 mu_gt/(5.3 + mu_gt), the same form."
+    "mu_g in the denominator. CS-VLA 425 (horizontal tail) uses Kg; only 443 (vertical tail) "
+    "uses Kgt = 0.88 mu_gt/(5.3 + mu_gt), the same form."
 )
 GUST_GRADIENT_CHORDS: Final[float] = 12.5
 GUST_GRADIENT_CHORDS_BASIS: Final[str] = (
@@ -95,8 +96,8 @@ KNOT_MS_BASIS: Final[str] = "Definition of the knot: 1 kt = 1 nautical mile (185
 CROSSWIND_KT: Final[float] = 10.0
 CROSSWIND_KT_BASIS: Final[str] = (
     "CS-VLA 233(a) (Amdt 1, EASA, Nov 2018): no uncontrollable ground looping in 90 degree crosswinds up to "
-    "18.5 km/h (10 kt); borrowed: no small-UAS flight-test value was found (ASTM F38 and STANAG 4671 not checked); AEP-83 asks only for a declared "
-    "maximum allowable crosswind component, with no number. MIL-F-8785C Table XI (20 or 30 kt, take-off and "
+    "18.5 km/h (10 kt); borrowed: no small-UAS flight-test value was found (ASTM F38 and STANAG 4671 not checked); "
+    "AEP-83 asks only for a declared maximum allowable crosswind component, with no number. MIL-F-8785C Table XI (20 or 30 kt, take-off and "
     "landing) is a manned-aircraft "
     "figure and is not used."
 )
