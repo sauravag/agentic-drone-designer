@@ -156,6 +156,7 @@ def panel_gust_load_n(case: WingGustCase, dihedral_deg: float, panel_area_m2: fl
     """Panel-normal gust load magnitude: max(425 on U |cos G|, 443 on U |sin G|); a flat panel is pure 425, a fin
     pure 443. The sign of the case gust is ignored (always >= 0)."""
     gamma = math.radians(dihedral_deg)
-    horizontal = htail_gust_increment_n(case, lift_slope_per_rad, panel_area_m2, abs(math.cos(gamma)) * case.gust_ms)
-    vertical = vtail_gust_increment_n(case, lift_slope_per_rad, panel_area_m2, abs(math.sin(gamma)) * case.gust_ms)
+    gust = abs(case.gust_ms)
+    horizontal = htail_gust_increment_n(case, lift_slope_per_rad, panel_area_m2, abs(math.cos(gamma)) * gust)
+    vertical = vtail_gust_increment_n(case, lift_slope_per_rad, panel_area_m2, abs(math.sin(gamma)) * gust)
     return max(horizontal, vertical)
