@@ -81,7 +81,7 @@ KG_NUMERATOR_BASIS: Final[str] = (
 KG_DENOMINATOR_OFFSET: Final[float] = 5.3
 KG_DENOMINATOR_OFFSET_BASIS: Final[str] = (
     "CS-VLA Amdt 1 (EASA, Nov 2018) 341 (gust loads, Pratt): Kg = 0.88 mu_g/(5.3 + mu_g). 5.3 is the offset added to "
-    "mu_g in the denominator. Tail gust factors (CS-VLA 425, 443) use the same form with mu_g replaced by mu_gt."
+    "mu_g in the denominator. CS-VLA 425 (horizontal tail) uses Kg; only 443 (vertical tail) uses Kgt = 0.88 mu_gt/(5.3 + mu_gt), the same form."
 )
 GUST_GRADIENT_CHORDS: Final[float] = 12.5
 GUST_GRADIENT_CHORDS_BASIS: Final[str] = (
@@ -95,7 +95,7 @@ KNOT_MS_BASIS: Final[str] = "Definition of the knot: 1 kt = 1 nautical mile (185
 CROSSWIND_KT: Final[float] = 10.0
 CROSSWIND_KT_BASIS: Final[str] = (
     "CS-VLA 233(a) (Amdt 1, EASA, Nov 2018): no uncontrollable ground looping in 90 degree crosswinds up to "
-    "18.5 km/h (10 kt); borrowed: no small-UAS flight-test value exists; AEP-83 asks only for a declared "
+    "18.5 km/h (10 kt); borrowed: no small-UAS flight-test value was found (ASTM F38 and STANAG 4671 not checked); AEP-83 asks only for a declared "
     "maximum allowable crosswind component, with no number. MIL-F-8785C Table XI (20 or 30 kt, take-off and "
     "landing) is a manned-aircraft "
     "figure and is not used."
@@ -116,12 +116,12 @@ TN4197_X_COEFF_PSI_BASIS: Final[str] = (
 TN4197_GE_FACTOR: Final[float] = 6.0
 TN4197_GE_FACTOR_BASIS: Final[str] = (
     "NACA TN 4197 (D.J. Martin, Feb 1958) Eq. 12: effective shear modulus G_E = 6 (JG)measured/(c t^3) (psi), with "
-    "(JG) the measured torsional stiffness, c the chord and t the thickness. 6 is the factor."
+    "(JG) measured. 6 is the factor."
 )
 TN4197_PANEL_AR_RANGE: Final[tuple[float, float]] = (0.5, 3.0)
 TN4197_PANEL_AR_RANGE_BASIS: Final[str] = (
     "NACA TN 4197 Fig. 4 covers panel aspect ratio 0.5 to 3.0; the estimate is gated at both ends inclusive. "
-    "Applying it outside the data, or to swept or tapered panels, is 'admittedly stretching the basic formula' (p. 5)."
+    "Applying it to low-AR, swept or tapered panels is 'admittedly stretching the basic formula' (p. 5)."
 )
 TN4197_THICKNESS_RANGE: Final[tuple[float, float]] = (0.01, 0.10)
 TN4197_THICKNESS_RANGE_BASIS: Final[str] = (
@@ -132,8 +132,8 @@ TN4197_THICKNESS_RANGE_BASIS: Final[str] = (
 # ------------------------------------------------------------------------------------------------------- ISA ---
 ISA_SEA_LEVEL_PRESSURE_PA: Final[float] = 101325.0
 ISA_SEA_LEVEL_PRESSURE_PA_BASIS: Final[str] = (
-    "ISA (International Standard Atmosphere) sea-level pressure 101325 Pa, by definition; the p0 of NACA TN 4197 "
-    "Eq. 18 (p/p0 dimensionless)."
+    "ISA standard sea-level pressure, 101325 Pa (ICAO standard atmosphere; not stated in TN 4197). Used as the p0 of "
+    "NACA TN 4197 Eq. 18, where p/p0 is dimensionless."
 )
 
 
