@@ -102,12 +102,12 @@ class WingSparInputs:
 def panel_tube_volume_m3(segments: Sequence[SparSegment], root_start_m: float, settings: FabricationSettings) -> float:
     """Carbon volume of one panel's spar members as the kit cuts them: the root member from `root_start_m` (the
     centreline for a wing, inside its socket) to its step, each outer member over its segment plus its R18 overlap
-    of min_insertion_diameters x OD into the member inboard."""
+    of min_insertion_diameters x OD into the member inboard, plus each bonded insert over its physical extent."""
     root, *outer = segments
     volume = root.tube.area_m2 * (root.y_end_m - root_start_m)
     for seg in outer:
         volume += seg.tube.area_m2 * (seg.y_end_m - seg.y_start_m + settings.min_insertion_diameters * seg.tube.od_m)
-    return volume
+    return volume + sum(i.tube.area_m2 * (i.y_end_m - i.y_start_m) for seg in segments for i in seg.inserts)
 
 
 def wing_spar_mass_kg(plan: SparPlan, settings: FabricationSettings) -> float:

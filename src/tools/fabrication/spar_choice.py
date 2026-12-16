@@ -38,8 +38,10 @@ from src.tools.fabrication.tubes import (
     SparPlan,
     SparTorsion,
     aero_torque_nm,
+    capacity_refusal,
     flight_dynamic_pressure_pa,
     hover_pitch_torque_nm,
+    insert_roots,
     joint_y_m,
     lightest_buildable,
     load_cases,
@@ -48,7 +50,6 @@ from src.tools.fabrication.tubes import (
     root_candidates,
     root_torque_nm,
     size_overwrap,
-    unavailable_at,
 )
 from src.tools.fabrication.wing_parts import root_doubler, spar_depth_at
 from src.tools.fabrication.wing_stiffness import WingStiffness, dbox_material_m2, stiffen_spar, wing_stiffness
@@ -181,9 +182,10 @@ def _lightest_root(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airfoi
         return spar, overwrap
 
     cases = load_cases(sizing.mtow_kg, wing.semi_span_m, inputs.joint_m, inputs.boom_y_m, inputs.torsion, settings)
-    roots = root_candidates(inputs.depth_at(inputs.joint_m), cases, settings)
+    depth = inputs.depth_at(inputs.joint_m)
+    roots = root_candidates(depth, cases, settings) or insert_roots(depth, cases, settings)  # inserts: fallback only
     spar, _ = lightest_buildable(roots, build, lambda b: _built_up_spar_mass_kg(*b, layout, airfoil, settings),
-                                 none_fits=unavailable_at(inputs.joint_m), bound=bound)
+                                 none_fits=capacity_refusal(inputs.joint_m, depth, cases, settings), bound=bound)
     return spar
 
 
