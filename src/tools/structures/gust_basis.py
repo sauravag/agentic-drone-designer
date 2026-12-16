@@ -97,9 +97,8 @@ CROSSWIND_KT: Final[float] = 10.0
 CROSSWIND_KT_BASIS: Final[str] = (
     "CS-VLA 233(a) (Amdt 1, EASA, Nov 2018): no uncontrollable ground looping in 90 degree crosswinds up to "
     "18.5 km/h (10 kt); borrowed: no small-UAS flight-test value was found (ASTM F38 and STANAG 4671 not checked); "
-    "AEP-83 asks only for a declared maximum allowable crosswind component, with no number. MIL-F-8785C Table XI (20 or 30 kt, take-off and "
-    "landing) is a manned-aircraft "
-    "figure and is not used."
+    "AEP-83 asks only for a declared maximum allowable crosswind component, with no number. "
+    "MIL-F-8785C Table XI (20 or 30 kt, take-off and landing) is a manned-aircraft figure and is not used."
 )
 CROSSWIND_MS: Final[float] = CROSSWIND_KT * KNOT_MS
 CROSSWIND_MS_BASIS: Final[str] = (
