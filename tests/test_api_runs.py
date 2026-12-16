@@ -178,3 +178,32 @@ def test_unknown_job_is_404(tmp_path, catalog):
     with api_client(api_settings(tmp_path, catalog)) as client:
         response = client.get("/api/jobs/nope/events")
     assert (response.status_code, response.json()["error"]) == (404, "not_found")
+
+
+def _spec_of(client_args, requirements, **extra) -> RunSpec:
+    tmp_path, catalog = client_args
+    seen: list[RunSpec] = []
+
+    def runner(spec: RunSpec, settings: ApiSettings, hooks: RunHooks) -> AgentRunView:
+        seen.append(spec)
+        return AgentRunView("converged", run_id=None)
+
+    with api_client(api_settings(tmp_path, catalog), runner) as client:
+        resp = client.post("/api/runs", json={"requirements": requirements, "depth": "quick", **extra})
+        assert resp.status_code == 202
+        job_events(client, resp.json()["job_id"])
+    return seen[0]
+
+
+def test_a_run_without_payload_model_keeps_the_stated_sensor(tmp_path, catalog):
+    sheet = {k: v for k, v in _sheet().items() if k != "payload_model"}
+    spec = _spec_of((tmp_path, catalog), {**sheet, "payload_sensor_type": "lidar"})
+    assert spec.requirements.payload_sensor_type == "lidar"
+
+
+def test_a_dropped_sensor_travels_as_a_run_note(tmp_path, catalog):
+    from src.ui.presenters import SENSOR_DROPPED_NOTE
+    sheet = _sheet(payload_model="SIYI ZT30", payload_sensor_type="lidar")
+    spec = _spec_of((tmp_path, catalog), sheet, parse_notes=["kept"])
+    assert spec.requirements.payload_sensor_type is None
+    assert spec.parse_notes == ("kept", SENSOR_DROPPED_NOTE)

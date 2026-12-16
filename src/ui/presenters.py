@@ -78,12 +78,27 @@ PAYLOAD_CAPTION: Final[str] = ("Masses and powers are datasheet values (typical 
                                 "probably the bare camera, so add your mount if it's separate.")
 
 
+SENSOR_DROPPED_NOTE: Final[str] = ("The sensor type was ignored: a named payload brings its own sensor and mount. "
+                                   "Choose Custom payload to set the sensor type yourself.")
+
+
+def _is_custom_sheet(values: Mapping[str, Any]) -> bool:
+    """A sheet that omits the payload model gets the schema default (Custom)."""
+    return values.get("payload_model", CUSTOM_PAYLOAD) == CUSTOM_PAYLOAD
+
+
+def dropped_sensor_note(values: Mapping[str, Any]) -> Optional[str]:
+    """The plain-language note when a stated sensor type is dropped because a named payload model is chosen."""
+    stated: Any = values.get("payload_sensor_type")
+    return None if stated in (None, UNSTATED) or _is_custom_sheet(values) else SENSOR_DROPPED_NOTE
+
+
 def parse_form(values: dict[str, Any]) -> tuple[Optional[OperationalRequirements], list[str]]:
     """Validate raw widget values against the requirements schema; errors use form labels."""
     cleaned: dict[str, Any] = dict(values)
     if cleaned.get("group_constraint") == AUTO:
         cleaned["group_constraint"] = None
-    if cleaned.get("payload_sensor_type") == UNSTATED or cleaned.get("payload_model") != CUSTOM_PAYLOAD:
+    if cleaned.get("payload_sensor_type") == UNSTATED or not _is_custom_sheet(cleaned):
         cleaned["payload_sensor_type"] = None  # a named model's sensor is its catalogue row's, never the sheet's
     for name, default in HAND_LAUNCH_DEFAULTS.items():  # unedited limits stay None, so other designs are unchanged
         value = cleaned.get(name)

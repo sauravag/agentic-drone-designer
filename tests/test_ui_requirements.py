@@ -300,3 +300,22 @@ def test_a_bad_sensor_type_is_a_labelled_field_error() -> None:
     g1 = EXAMPLE_MISSIONS[next(iter(EXAMPLE_MISSIONS))]
     req, errors = parse_form({**form_defaults(g1), "payload_sensor_type": "radar"})
     assert req is None and errors[0].startswith("Sensor type (Custom payload):")
+
+
+def test_a_sheet_without_payload_model_keeps_a_stated_sensor() -> None:
+    from src.ui.presenters import form_defaults, parse_form
+    values = {k: v for k, v in form_defaults(EXAMPLE_MISSIONS[next(iter(EXAMPLE_MISSIONS))]).items()
+                if k != "payload_model"}
+    req, errors = parse_form({**values, "payload_sensor_type": "lidar"})
+    assert not errors and req is not None and req.payload_sensor_type == "lidar"
+
+
+def test_a_dropped_sensor_is_explained() -> None:
+    from src.ui.presenters import SENSOR_DROPPED_NOTE, dropped_sensor_note, form_defaults
+    from tests.reference_designs import G1_EPP_HAND
+    named = {**form_defaults(G1_EPP_HAND), "payload_sensor_type": "lidar"}
+    assert dropped_sensor_note(named) == SENSOR_DROPPED_NOTE and "_" not in SENSOR_DROPPED_NOTE
+    assert dropped_sensor_note({**named, "payload_sensor_type": "unstated"}) is None
+    assert dropped_sensor_note(form_defaults(G1_EPP_HAND)) is None
+    custom = {**form_defaults(EXAMPLE_MISSIONS[next(iter(EXAMPLE_MISSIONS))]), "payload_sensor_type": "lidar"}
+    assert dropped_sensor_note(custom) is None

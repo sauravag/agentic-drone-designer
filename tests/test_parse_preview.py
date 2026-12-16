@@ -37,6 +37,14 @@ def test_preview_lists_the_stated_sensor(catalog):
     assert "payload_sensor_type" not in preview(ScriptedLLM(draft=unstated), SRS_PROMPT, catalog).fields
 
 
+def test_a_named_model_does_not_state_a_sensor_type(catalog):
+    named = SRS_DRAFT.model_copy(update={"payload_model": "SIYI ZT30", "payload_sensor": "lidar"})
+    result = preview(ScriptedLLM(draft=named), SRS_PROMPT, catalog)
+    assert "payload_sensor_type" not in result.fields
+    incomplete = named.model_copy(update={"endurance": None})
+    assert "payload_sensor_type" not in preview(ScriptedLLM(draft=incomplete), "x", catalog).fields
+
+
 def test_an_fpv_request_is_a_clarification_without_an_llm_call(catalog):
     llm = ScriptedLLM()
     result = preview(llm, "Design a 7-inch FPV quad for scouting", catalog)

@@ -41,6 +41,8 @@ def _payload_inputs() -> None:
     st.selectbox(presenters.FIELD_LABELS["payload_sensor_type"], SENSOR_TYPES, key="payload_sensor_type",
                  format_func=lambda v: choice_label("payload_sensor_type", v),
                  disabled=st.session_state["payload_model"] != CUSTOM_PAYLOAD, help=FIELD_HELP["payload_sensor_type"])
+    if (note := presenters.dropped_sensor_note(st.session_state)) is not None:
+        st.caption(note)
     _number_inputs("Payload")
     st.caption(presenters.PAYLOAD_CAPTION)
 

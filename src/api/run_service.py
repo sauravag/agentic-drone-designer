@@ -19,7 +19,7 @@ from src.ui import agent_service
 from src.ui.agent_service import AgentRunView
 from src.ui.depth_rules import DOCKER_HINT, NO_SITL_HINT, RunDepth, depth_flags
 from src.ui.plain_labels import FIELD_LABELS
-from src.ui.presenters import parse_form
+from src.ui.presenters import dropped_sensor_note, parse_form
 from src.ui.run_folder import RUN_ID_PATTERN, OriginRecord
 
 PARSE_NOTES_MAX: Final[int] = 20
@@ -86,10 +86,12 @@ def build_spec(request: RunRequest, aero_available: bool, sitl_available: bool) 
     if requirements is None:
         raise ApiError(HTTP_UNPROCESSABLE, "invalid", INVALID_SHEET_MESSAGE, errors)
     with_aero_cad, with_sitl = depth_flags(request.depth)
+    dropped: Optional[str] = dropped_sensor_note(request.requirements)
+    notes: tuple[str, ...] = (*request.parse_notes, *(() if dropped is None else (dropped,)))
     _check_toolchain(with_aero_cad, with_sitl, aero_available, sitl_available)
     return RunSpec(requirements=requirements, with_aero_cad=with_aero_cad, with_sitl=with_sitl,
                    design_assumptions=request.design_assumptions, fabrication=request.fabrication,
-                   parse_notes=tuple(request.parse_notes),
+                   parse_notes=notes,
                    origin=OriginRecord(kind=request.source, parent_run_id=request.parent_run_id))
 
 
