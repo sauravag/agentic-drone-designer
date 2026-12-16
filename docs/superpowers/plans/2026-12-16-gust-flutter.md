@@ -382,7 +382,557 @@ def test_checks_round_trip_through_json(): ...
   tails gated inside TN 4197's range, gust as extra load cases) before Task 6. Do not start Task 6 without their
   reply; record their decision verbatim at the top of the notes file.
 
-### Task 6: Wing gust load cases (built-up kit and the shared EPP selection)
+## Addendum (2026-12-16): wing root capacity — Tasks 6a–6g, then Task 6 resumes
+
+Spec: "Wing root capacity (addendum, 2026-12-16)" in the design doc. Its user decisions are binding. Its "(my call)"
+items are flagged there.
+
+**Why these tasks run before Task 6.** Task 6 was implemented and is BLOCKED, uncommitted: switching on the V_C gust
+refuses the g1 and g1_vtail kits and stops g1_epp_hand sizing (see the Task 6 report). Tasks 6a–6g add the capacity.
+Task 6 then resumes on top of them and must pass for g1, g1_vtail and g1_epp_hand.
+
+**Before Task 6a (controller, once): set the Task 6 WIP aside without losing it.** Do not use a bare `git stash`, and
+do not discard anything.
+
+```bash
+git switch -c wip/task6-gust-cases
+git add scripts/gust_flutter_margins.py src/tools/fabrication/spar_choice.py src/tools/fabrication/tubes.py \
+        src/tools/structures/spar_tube.py tests/test_gust_flutter_margins.py tests/test_wing_gust_cases.py
+git commit -m "wip: task 6 wing gust load cases (blocked; resumes after task 6g)"   # + the two attribution lines
+git switch feat/gust-flutter        # the six files return to 5887df5; record the WIP sha in the ledger
+```
+
+**Amended Global Constraints (these tasks and every later one):**
+- "New knobs: none" now has one exception: `root_thickness_scale`. Only the critic's `wing_capacity` rule moves it,
+  and an LLM proposal on it is dropped.
+- Inserts are a fallback only. A wing whose plain stock tube passes keeps exactly today's spar, so Tasks 6a–6g move
+  no golden at HEAD loads. Task 6 is where they first act on the reference designs.
+- The insert's bond strength is sourced, or the warning `"relies on a bonded insert (unverified bond)"` is carried
+  everywhere the insert is.
+- At `root_thickness_scale == 1.0`, every path (sizing polar, layout, ribs, OpenVSP model) is byte-identical to
+  today.
+
+**New files:**
+- `src/tools/fabrication/spar_inserts.py` holds the insert maths. It imports nothing from `tubes` (tubes imports it).
+- `src/tools/aero_cad/root_blend.py` holds the blend law and the scaled section. It imports nothing from
+  `src.tools.sizing`.
+- `docs/research/2026-12-16-epoxy-lap-shear-sources.md`.
+- Tests: `tests/test_spar_inserts.py`, `tests/test_spar_insert_plan.py`, `tests/test_epp_spar_inserts.py`,
+  `tests/test_kit_spar_inserts.py`, `tests/test_root_blend.py`, `tests/test_root_blend_geometry.py`,
+  `tests/test_wing_capacity_gate.py`.
+
+**Addendum review focus** (each line has its test in the owning task):
+1. A design that passes today must not gain an insert or move a byte (Tasks 6b, 6c, 6d, 6e, 6f).
+2. An insert must never share the bore with the next member's R18 overlap (Task 6b).
+3. Old records (no `root_thickness_scale`, no `wing_capacity_multiplier`, no `spar_insert_note`) must load and render
+   (Tasks 6d, 6e, 6g).
+4. The critic loop must terminate: at the t/c cap and AR 4.0, the gate is unfixable and reports its multiplier
+   (Task 6g).
+
+### Task 6a: The sourced epoxy lap shear and the bonded-insert maths
+
+**Files:**
+- Create: `docs/research/2026-12-16-epoxy-lap-shear-sources.md`, `src/tools/fabrication/spar_inserts.py`
+- Modify: `src/schemas/fabrication.py` (`DEFAULT_EPOXY_LAP_SHEAR_PA` and its basis)
+- Test: `tests/test_spar_inserts.py`
+
+**Interfaces:**
+- Produces:
+  - In `src/schemas/fabrication.py`:
+    - `EPOXY_LAP_SHEAR_BASIS: Final[str]`
+    - `EPOXY_LAP_SHEAR_SOURCED: Final[bool]`
+    - `DEFAULT_EPOXY_LAP_SHEAR_PA` follows the sourcing rule in Step 1.
+  - In `spar_inserts.py`:
+    - `MAX_INSERTS_PER_MEMBER: Final[int] = 2` (user decision, 2026-12-16).
+    - `UNVERIFIED_BOND_WARNING: Final[str] = "relies on a bonded insert (unverified bond)"`.
+    - `FLUSH_EPS_M: Final[float] = 1e-9`.
+    - `@dataclass(frozen=True) class SparInsert: tube: TubeStock; y_start_m: float; y_end_m: float;
+      credited_to_m: float`. The physical extent is `y_start_m`..`y_end_m`. The bonded section is credited from the
+      member's inboard station to `credited_to_m`.
+    - `flush_insert(host: TubeStock, settings: FabricationSettings) -> Optional[TubeStock]`: the stock tube whose OD
+      equals `host.id_m` (within `FLUSH_EPS_M`), the one with the smallest ID when several qualify. It is None for a
+      rod, or when no stock tube matches.
+    - `insert_chain(host: TubeStock, count: int, settings) -> Optional[tuple[TubeStock, ...]]`: `count` nested
+      `flush_insert`s, or None when the chain breaks.
+    - `bonded_section(host: TubeStock, inserts: Sequence[TubeStock]) -> TubeStock`: returns
+      `TubeStock(od_m=host.od_m, id_m=inserts[-1].id_m)`. It raises ValueError when an insert is not flush in the
+      one outside it.
+    - `insert_share(host: TubeStock, inserts: Sequence[TubeStock], index: int) -> float`: I_index / ΣI. For tubes
+      it is the J share too.
+    - `insert_bond_length_m(moment_nm: float, torque_nm: float, host: TubeStock, inserts: Sequence[TubeStock],
+      settings) -> float`: the largest, over the inserts, of FS·(M_i/(π r²) + T_i/(2π r²)) / epoxy_lap_shear_pa,
+      with r = that insert's OD/2. This is the spec's flagged estimate: peak circumferential shear, uniform along
+      the bond.
+    - `development_length_m(moment_nm, torque_nm, host, inserts, settings) -> float`:
+      max(min_insertion_diameters × host OD, `insert_bond_length_m`).
+
+- [ ] **Step 1: Source the bond strength.**
+  - Find a primary manufacturer's technical datasheet giving a lap-shear strength (ASTM D1002 or ISO 4587) for a
+    room-temperature-cure laminating or structural epoxy that is used to bond carbon tubes.
+  - Record it in the research doc: product, document title and revision, URL, date read, value, substrate, surface
+    preparation and cure, and the sentence quoted.
+  - Rule (the spec's): a sourced value of 15 MPa or more keeps `15e6`, as a conservative round-down. A lower sourced
+    value replaces it, and the overwrap lap will move, so add "Expected golden moves" lines for it. With no source,
+    keep `15e6`, set `EPOXY_LAP_SHEAR_SOURCED = False`, and write a basis saying "estimate, unsourced".
+  - Never invent a value or a citation.
+- [ ] **Step 2: Write the failing tests**
+
+```python
+def test_flush_insert_of_a_14x12_is_the_12x10(): assert flush_insert(T(14, 12), S) == T(12, 10)
+def test_a_rod_has_no_insert(): assert flush_insert(T(4, 0), S) is None
+def test_bonded_section_is_the_host_od_and_the_innermost_id():
+    assert bonded_section(T(14, 12), (T(12, 10),)) == T(14, 10)
+    assert bonded_section(T(14, 12), insert_chain(T(14, 12), 2, S)) == T(14, 8)
+def test_section_modulus_gains_match_the_study():
+    z = lambda t: t.second_moment_m4 / (t.od_m / 2)
+    assert z(T(14, 10)) / z(T(14, 12)) == pytest.approx(1.607, rel=1e-3)
+    assert z(T(18, 14)) / z(T(18, 16)) == pytest.approx(1.688, rel=1e-3)
+def test_a_loose_insert_is_refused(): ...  # bonded_section(T(14, 12), (T(10, 8),)) -> ValueError
+def test_bond_length_hand_worked():
+    # 45.7 N·m (g1 joint, V_C gust); share (12^4-10^4)/(14^4-10^4) = 0.37782; FS 1.5; 15 MPa; r 6 mm -> 15.27 mm
+    s = S.model_copy(update={"epoxy_lap_shear_pa": 15e6, "safety_factor": 1.5})
+    assert insert_bond_length_m(45.7, 0.0, T(14, 12), (T(12, 10),), s) == pytest.approx(0.015267, rel=1e-3)
+def test_torque_counts_half_as_much_as_moment(): ...  # (0, 2T) gives the same length as (T, 0)
+def test_development_length_is_at_least_three_host_diameters():
+    assert development_length_m(0.1, 0.0, T(14, 12), (T(12, 10),), S) == pytest.approx(3 * 0.014)
+def test_lap_shear_basis_names_its_source_or_flags_it():
+    assert (("ASTM D1002" in EPOXY_LAP_SHEAR_BASIS or "ISO 4587" in EPOXY_LAP_SHEAR_BASIS)
+            if EPOXY_LAP_SHEAR_SOURCED else "estimate" in EPOXY_LAP_SHEAR_BASIS)
+```
+
+  (`T(od_mm, id_mm)` is a test helper; `S = DEFAULT_FABRICATION`.)
+- [ ] **Step 3: Run** `HOST tests/test_spar_inserts.py`. Expect FAIL (`ModuleNotFoundError`).
+- [ ] **Step 4: Implement** the module and the basis constants.
+- [ ] **Step 5: Run** `HOST tests/test_spar_inserts.py tests/test_fabrication_tubes.py tests/test_schemas.py`. Expect
+  PASS.
+- [ ] **Step 6: Commit** `feat: bonded spar insert maths and the sourced epoxy lap shear`.
+
+**Golden impact:** none if the value stays 15 MPa. A lower sourced value moves every kit's overwrap lap and mass;
+record those moves for Task 17.
+
+### Task 6b: Inserts in the built-up spar plan, and the refusal with its multiplier
+
+**Files:**
+- Modify: `src/tools/fabrication/tubes.py`:
+  - `SparSegment` gains `inserts`;
+  - new `segment_section_at`, `bending_multiplier_needed`, `WingCapacityRefusal`, `capacity_refusal`,
+    `insert_roots`, `attach_inserts`;
+  - `telescoping_members` and `plan_spar` use them.
+- Modify: `src/tools/fabrication/spar_choice.py` (`_lightest_root`), `src/tools/structures/spar_tube.py`
+  (`panel_tube_volume_m3`).
+- Test: `tests/test_spar_insert_plan.py`
+
+**Interfaces:**
+- Consumes: Task 6a.
+- Produces (tubes.py):
+  - `SparSegment.inserts: tuple[SparInsert, ...] = ()`.
+  - `segment_section_at(segment: SparSegment, y_m: float) -> TubeStock`: `bonded_section` of the member and its
+    inserts when `y_m <= credited_to_m`, else the plain tube.
+  - `bending_multiplier_needed(section: TubeStock, cases: tuple[LoadCase, ...], settings) -> float`: the largest,
+    over the cases, of (σ/σ_allow) / √(1/FS² − (τ/τ_allow)²). It is `math.inf` when torsion alone fails. In pure
+    bending it equals `tube_ratio`.
+  - `class WingCapacityRefusal(KitUnavailable)` with attributes `y_m`, `od_m`, `multiplier`. Its text is
+    `str(unavailable_at(y))` followed by
+    `f" (the {od_mm:.0f} mm tube with {MAX_INSERTS_PER_MEMBER} bonded inserts needs ×{multiplier:.2f} its bending capacity)"`.
+  - `capacity_refusal(y_m, depth_m, cases, settings) -> WingCapacityRefusal`: uses the deepest stock tube that fits
+    `depth_m`, with its longest flush chain (at most 2).
+  - `insert_roots(depth_m, cases, settings) -> tuple[TubeStock, ...]`: the stock tubes that fit the depth and pass
+    the cases with 1, or else 2, flush inserts, in OD order. It is used only when `root_candidates` is empty.
+  - `attach_inserts(segments, joint_m, cases: Callable[[float], tuple[LoadCase, ...]], settings) ->
+    tuple[SparSegment, ...]`. For each member whose plain tube fails at its inboard station (`y_start_m`):
+    1. The fewest inserts (1, then 2) whose bonded section passes there.
+    2. `y_alone` = the outermost y in the member where the plain tube fails. Find it by bisection with
+       `BISECTION_ITERATIONS`, assuming the ratio falls outboard. This becomes `credited_to_m`.
+    3. Physical start: 0.0 (the centreline, through the socket) for the root member; for an outboard member,
+       `y_start_m − min_insertion_diameters × member OD` (its R18 overlap start).
+    4. Physical end: `y_alone + development_length_m(M, T at y_alone)`.
+    5. Every station from `y_start_m` to `credited_to_m` must pass with the bonded section.
+    6. The inboard development (the joint distance for the root, the R18 overlap otherwise) must be at least
+       `insert_bond_length_m` at `y_start_m`.
+    7. The physical end must not exceed `y_end_m − min_insertion_diameters × next member OD`, or `y_end_m` for the
+       tip member. The insert must not reach into the next member's overlap.
+    Any of rules 5–7 broken: raise `capacity_refusal` at that member's inboard station.
+  - `telescoping_members`: when `_step_down` finds no plain nested tube that passes, it takes the deepest nested
+    tube that fits and passes with flush inserts. With none, it raises `capacity_refusal(y_step, ...)` instead of
+    `unavailable_at`.
+  - `plan_spar`:
+    1. Roots: `root_candidates`, or else `insert_roots`. With neither, raise `capacity_refusal` at the joint.
+    2. Then `telescoping_members`, then `attach_inserts`.
+    3. The socket, insertion and pin are unchanged; they size on the host OD.
+- Produces (spar_choice.py, spar_tube.py):
+  - `_lightest_root`: `roots = root_candidates(...) or insert_roots(...)`, with
+    `none_fits=capacity_refusal(joint, ...)`.
+  - `panel_tube_volume_m3` adds each insert's `area_m2 × (y_end_m − y_start_m)`.
+  - The stiffness and flutter paths keep `spar_member_at` (the plain tube), so the insert is not credited there
+    (the spec's call).
+
+- [ ] **Step 1: Write the failing tests.** They use saved g1 (`saved_kit_design("g1")`, `_fitted_layout`) and
+  `OVER = DEFAULT_FABRICATION.model_copy(update={"n_limit": 6.3})`. 6.3 stands in for the V_C gust's n 6.227,
+  rounded up, so these tests need no gust code.
+
+```python
+def test_a_design_that_passes_gets_no_inserts(): ...  # g1, default settings: every segment.inserts == ()
+def test_the_overloaded_root_takes_one_flush_insert_through_the_socket():
+    plan = kit_spar_plan(sizing, layout, airfoil, OVER)
+    root = plan.segments[0]
+    assert (root.tube, root.inserts[0].tube) == (T(14, 12), T(12, 10)) and len(root.inserts) == 1
+    assert root.inserts[0].y_start_m == 0.0 and root.inserts[0].credited_to_m >= plan.joint_y_m
+    assert root.inserts[0].y_end_m - root.inserts[0].credited_to_m >= 3 * 0.014 - 1e-9
+def test_every_station_passes_with_its_credited_section(): ...
+    # for y in _stations(joint, semi): tube_ratio(segment_section_at(seg_at(y), y), cases(y), OVER) <= 1 + RATIO_EPS
+def test_an_outboard_member_that_fails_gets_its_own_insert_from_its_overlap(): ...
+    # any k >= 1 whose plain tube fails at y_start: inserts[0].y_start_m == y_start - 3 * od
+def test_no_insert_reaches_into_the_next_members_overlap(): ...
+    # y_end_m <= seg.y_end_m - 3 * next.od + 1e-9
+def test_spar_mass_counts_the_inserts(): ...
+    # wing_spar_mass_kg(plan) - wing_spar_mass_kg(plan stripped of inserts) == 2 * sum(area * length) * density
+def test_a_wing_no_insert_saves_refuses_with_its_multiplier():
+    with pytest.raises(WingCapacityRefusal) as info:
+        kit_spar_plan(sizing, layout, airfoil, DEFAULT_FABRICATION.model_copy(update={"n_limit": 20.0}))
+    assert str(info.value).startswith("no stock tube fits the wing at y = ")
+    assert "bonded inserts needs ×" in str(info.value) and info.value.multiplier > 1.0
+def test_multiplier_equals_the_ratio_in_pure_bending(): ...  # cases ((M, 0.0),)
+def test_lightest_root_uses_inserts_only_when_no_plain_root_passes(): ...
+    # default g1: _lightest_root's roots == root_candidates(...) (monkeypatch insert_roots to raise if called)
+```
+
+- [ ] **Step 2: Run** `HOST tests/test_spar_insert_plan.py`. Expect FAIL (import error).
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** `HOST tests/test_spar_insert_plan.py tests/test_fabrication_tubes.py tests/test_root_choice.py
+  tests/test_lightest_stock.py tests/test_fabrication_structure.py tests/test_layout_golden.py`. Expect PASS, with
+  no golden or pin moved.
+- [ ] **Step 5: Commit** `feat: bonded nested spar inserts where the depth-capped tube falls short`.
+
+**Golden impact:** none. Every reference design passes plain at HEAD loads, and the last test pins that inserts are
+a fallback only.
+
+### Task 6c: Inserts in the EPP wing spar, and the insertion note
+
+**Files:**
+- Modify: `src/tools/structures/spar_tube.py` (`epp_wing_spar`, `WingSpar`), `src/tools/sizing/errors.py`
+  (`SparTubeError`)
+- Test: `tests/test_epp_spar_inserts.py`
+
+**Interfaces:**
+- Consumes: Task 6b (`insert_roots`, `attach_inserts`, `capacity_refusal`, `WingCapacityRefusal`).
+- Produces:
+  - `epp_wing_spar`:
+    1. First, the plain roots, exactly as today.
+    2. When `lightest_buildable` refuses them all (for strength, socket or insertion), it retries over
+       `insert_roots(depth(joint), cases(joint), settings)`. Each candidate is built by `telescoping_members` then
+       `attach_inserts`. Insertion and socket are checked on the host OD.
+    3. When that refuses too, the `SparTubeError` carries `bending_multiplier`, from the `WingCapacityRefusal` when
+       there was one.
+  - `SparTubeError.__init__(self, message: str, *, bending_multiplier: Optional[float] = None)`, which stores the
+    attribute.
+  - `TIGHT_INSERTION_FACTOR: Final[float] = 1.05`. A flagged call: "tight" means the available insertion is below
+    1.05 × the needed insertion.
+  - `WingSpar.insertion_note(settings) -> Optional[str]`. None without inserts. Otherwise, for example:
+    `"spar root 18 mm with a bonded 16x14 mm insert: insertion 55 mm of 54 mm needed (tight)"`. The joint distance
+    is the insertion available; `min_insertion_diameters` × host OD is the insertion needed.
+  - `WingSpar.mass_kg` counts inserts through Task 6b's `panel_tube_volume_m3`, so sizing's EPP structure mass books
+    them.
+
+- [ ] **Step 1: Write the failing tests.** They use g1_epp_hand's `kit_wing_spar_inputs`, and `OVER_EPP` = settings
+  whose `n_limit` gives the plain 18×16 a ratio near 1.15 at the joint. Compute it in the test as
+  4 × 1.15 / ratio(n_limit 4). That is inside the ×1.69 a 16×14 insert gives.
+
+```python
+def test_epp_without_overload_is_unchanged(): ...  # default: no inserts; same spar as plain lightest_buildable
+def test_epp_with_insertion_takes_an_18mm_root_with_a_16mm_insert():
+    spar = epp_wing_spar(wing, OVER_EPP, insertion=True)
+    root = spar.plan.segments[0]
+    assert (root.tube, tuple(i.tube for i in root.inserts)) == (T(18, 16), (T(16, 14),))
+    assert "insertion 55 mm of 54 mm needed (tight)" in spar.insertion_note(OVER_EPP)
+def test_epp_spar_mass_counts_the_insert(): ...
+def test_epp_refusal_carries_the_multiplier(): ...  # n_limit 20 -> SparTubeError, bending_multiplier > 1
+def test_spar_tube_error_without_a_multiplier_is_unchanged(): ...  # SparTubeError("x").bending_multiplier is None
+```
+
+  (The 55/54 figures come from the Task 6 report and the study. If the fixture's joint distance differs, assert the
+  computed values, and update this note in the commit message.)
+- [ ] **Step 2: Run** `HOST tests/test_epp_spar_inserts.py`. Expect FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** `HOST tests/test_epp_spar_inserts.py tests/test_epp_sizing.py tests/test_epp_stiffness.py
+  tests/test_layout_golden.py`. Expect PASS, with no golden moved.
+- [ ] **Step 5: Commit** `feat: EPP wing spar falls back to a bonded insert; tight insertion reported`.
+
+**Golden impact:** none at HEAD. The EPP wing passes plain today.
+
+### Task 6d: Inserts in the kit: parts, cut list, build sheet, mass and warnings
+
+**Files:**
+- Modify: `src/tools/fabrication/kit.py` (`TubeRole` adds `"spar_insert"`);
+  `src/tools/fabrication/build_kit.py` (`spar_tubes` emits insert tubes; the clash check skips an insert against
+  its own host); `src/tools/fabrication/epp_kit.py` (the EPP spar's tube parts, the same way);
+  `src/tools/fabrication/spar_inserts.py` (`insert_notes`); `src/tools/fabrication/kit_export.py` (`_notes` prints
+  `Kit.notes`; verify that the parts list includes the role).
+- Modify: `src/schemas/state.py` (`CADArtifacts.spar_insert_note: Optional[str] = None`),
+  `src/tools/aero_cad/cad_packer.py` (sets it from the kit), `src/pipeline.py` (`design_warnings`).
+- Test: `tests/test_kit_spar_inserts.py`
+
+**Interfaces:**
+- Consumes: Tasks 6b–6c.
+- Produces:
+  - Insert tube parts, labelled `f"SP-{name}{k + 1}-I{j + 1}"`, role `"spar_insert"`, on the member's line from
+    `y_start_m` to `y_end_m`. For the root member, that runs from the centreline through the socket.
+  - `insert_notes(spar: SparPlan, settings) -> tuple[str, ...]`. One build-sheet line per insert size, for example
+    `"Bond the 12x10 mm inserts SP-L1-I1 / SP-R1-I1 inside SP-L1 / SP-R1 from the root end to 182 mm (full-length
+    epoxy) before the member goes in; they carry part of the root bending."`. Then
+    `UNVERIFIED_BOND_WARNING` when `not EPOXY_LAP_SHEAR_SOURCED`, then the EPP `insertion_note` when there is one.
+    `build_kit` appends them to `Kit.notes`.
+  - `CADArtifacts.spar_insert_note` is `"; ".join(insert_notes(...))`, or None without inserts.
+    `pipeline.design_warnings` appends it (so it reaches the report and `run_warnings`) when it holds
+    `UNVERIFIED_BOND_WARNING` or "(tight)".
+  - Kit mass counts the insert parts (`kit_mass._tube`), so the as-built ledger's `"wing"` item, and the sizing
+    closure on top of it, book them (spec decision 3). No sizing code changes.
+
+- [ ] **Step 1: Write the failing tests.** They use the overloaded g1 kit, `build_kit` with Task 6b's `OVER`.
+
+```python
+def test_kit_lists_the_insert_tubes(): ...
+    # role "spar_insert", labels SP-L1-I1 / SP-R1-I1, tube 12x10, length == y_end - y_start, both sides
+def test_kit_mass_counts_the_inserts(): ...  # kit_mass_kg(kit) - kit_mass_kg(kit without insert tubes) == their masses
+def test_build_sheet_tells_the_builder_to_bond_the_insert(tmp_path): ...  # "Bond the 12x10 mm inserts" in the sheet
+def test_unverified_bond_warning_reaches_the_run_warnings(monkeypatch): ...
+    # EPOXY_LAP_SHEAR_SOURCED False -> UNVERIFIED_BOND_WARNING in design_warnings(...)
+def test_a_kit_without_inserts_is_unchanged(): ...  # default g1: no spar_insert tubes, Kit.notes as before
+def test_inserts_do_not_count_as_clashes(): ...  # build_kit succeeds; no clash reported between SP-L1 and SP-L1-I1
+def test_old_cad_records_load_without_the_note(): ...  # dict without the key -> spar_insert_note None
+```
+
+- [ ] **Step 2: Run** `HOST tests/test_kit_spar_inserts.py`. Expect FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** `HOST tests/test_kit_spar_inserts.py tests/test_fabrication_kit.py tests/test_fabrication_export.py
+  tests/test_as_built_gate.py tests/test_layout_golden.py`. Expect PASS, with no golden moved.
+- [ ] **Step 5: Commit** `feat: spar inserts in the kit parts, cut list, build sheet and as-built mass`.
+
+**Golden impact:** none at HEAD. `CADArtifacts` gains an optional field whose default is None. If a CAD snapshot
+serialises defaults, record the new key under "Expected golden moves".
+
+### Task 6e: The root-section blend law, the knob and the sizing polar
+
+**Files:**
+- Create: `src/tools/aero_cad/root_blend.py`
+- Modify:
+  - `src/schemas/knobs.py`: `ROOT_THICKNESS_SCALE_KEY`, `ROOT_THICKNESS_STEP`, `ROOT_THICKNESS_CAP`, the bounds and
+    the default.
+  - `src/agent/agent_schemas.py`: `Knob`.
+  - `src/agent/critic.py`: the `STEPS` entry only; the rule arrives in Task 6g.
+  - `src/schemas/state.py`: `SizingOutput.root_thickness_scale`.
+  - `src/tools/sizing/aero_model.py`: `section_cd_min`, `wing_profile_drag_delta`, and `parasite_drag_coefficient`
+    gains `wing_profile_delta`.
+  - `src/tools/sizing/mission_solver.py`: `_aero_state`, both `SizingOutput` sites, and the EPP guard.
+- Test: `tests/test_root_blend.py`
+
+**Interfaces:**
+- Produces:
+  - In `knobs.py` (a leaf):
+    - `ROOT_THICKNESS_SCALE_KEY = "root_thickness_scale"`, `ROOT_THICKNESS_STEP: Final[float] = 0.03`,
+      `ROOT_THICKNESS_CAP: Final[float] = 1.15`. The comment carries the spec's basis: g1 probes, ×1.04 refuses,
+      ×1.06 faded by y = 0.4 m builds, the 0.25 m fade needs ×1.14; a flagged call.
+    - `OVERRIDE_BOUNDS[key] = (1.0, ROOT_THICKNESS_CAP)`, `OVERRIDE_DEFAULTS[key] = 1.0`.
+    - `critic.STEPS[key] = ("add", ROOT_THICKNESS_STEP)`.
+  - `root_blend.py`:
+    - `ROOT_HOLD_ETA: Final[float] = 0.10`, `ROOT_FADE_END_ETA: Final[float] = 0.40`, and `ROOT_BLEND_BASIS: Final[str]`
+      (the spec's flagged call).
+    - `thickness_scale_at(eta: float, root_scale: float) -> float`: s_root up to η 0.10, linear to 1 at η 0.40, 1
+      outboard. ValueError when `root_scale` is < 1 or not finite, or η is outside [0, 1].
+    - `scaled_section(shape: AirfoilShape, scale: float) -> AirfoilShape`: memoised. The local thickness is scaled
+      about the camber line, with camber kept, at the shape's own x stations. The name is
+      `f"{shape.name}_t{scale:.2f}"`, and `thickness_ratio` is recomputed. It returns `shape` itself when
+      `scale == 1.0`.
+    - `section_at(shape: AirfoilShape, semi_span_m: float, y_m: float, root_scale: float) -> AirfoilShape`.
+    - `blend_span_weight(taper_ratio: float) -> float`: ∫ w(η) c(η) dη / ∫ c(η) dη, where w is 1 to η 0.10 then
+      falls linearly to 0 at η 0.40, for a straight taper.
+  - In `aero_model.py`:
+    - `section_cd_min(name: str, reynolds: float, laminar_fraction: Optional[float], thickness_scale: float = 1.0)
+      -> float`. At 1.0 it is exactly `profile_drag_cd(name, reynolds, laminar_fraction)`. Otherwise it runs the
+      same NeuralFoil sweep on `scaled_section(load_airfoil(name), s).to_asb()`. Memoised.
+    - `wing_profile_drag_delta(name, reynolds, laminar_fraction, root_scale: float, taper_ratio: float) -> float`
+      = (`section_cd_min`(s) − `section_cd_min`(1)) × `blend_span_weight(taper_ratio)`. It is 0.0 exactly at 1.0
+      (cd linear in the scale: the spec's flagged call).
+    - `parasite_drag_coefficient(..., wing_profile_delta: float = 0.0)`: lifting = profile_cd·(S_w + S_t)/S_w +
+      wing_profile_delta, inside the existing misc factor.
+  - `mission_solver._aero_state`: the delta at `p[ROOT_THICKNESS_SCALE_KEY]` with the wing's taper constant, times
+    `surface_drag_factor`. CL_max stays the base polar's. The tails keep the base polar.
+  - `SizingOutput.root_thickness_scale: float = Field(1.0, ge=1.0)` is set at both construction sites. An EPP wing
+    with a scale other than 1 raises `ValueError("root thickness blending is not supported on an EPP foam wing")`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+def test_scale_holds_to_eta_0_10_then_fades_to_one_at_0_40():
+    assert [thickness_scale_at(e, 1.06) for e in (0.05, 0.10, 0.25, 0.40, 0.9)] == pytest.approx([1.06, 1.06, 1.03, 1.0, 1.0])
+@pytest.mark.parametrize("bad", [0.99, math.nan, math.inf])
+def test_a_bad_root_scale_raises(bad): ...
+def test_scaled_section_keeps_camber_and_scales_thickness():
+    base = load_airfoil("sd7037"); thick = scaled_section(base, 1.06)
+    assert thick.thickness_ratio == pytest.approx(1.06 * base.thickness_ratio, rel=2e-3)
+    assert camber_at(thick, 0.25) == pytest.approx(camber_at(base, 0.25), abs=1e-6)
+def test_scale_one_is_the_same_shape(): assert scaled_section(base, 1.0) is base
+def test_blend_weight_matches_quadrature(): ...  # numpy trapezoid on 10 001 points, rel 1e-4, taper 0.5 and 1.0
+def test_knob_bounds_and_five_steps_to_the_cap(): ...  # (1.0, 1.15); _step x5 from 1.0 == 1.15; a sixth stays 1.15
+def test_wing_drag_delta_is_zero_at_one_and_small_and_positive_above():
+    d = wing_profile_drag_delta("sd7037", 1.97e5, None, 1.06, 0.5)
+    assert wing_profile_drag_delta("sd7037", 1.97e5, None, 1.0, 0.5) == 0.0
+    assert 0.0 < d < 0.1 * section_cd_min("sd7037", 1.97e5, None)
+def test_old_sizing_records_default_to_scale_one(): ...  # validate a dict without the key -> 1.0
+def test_an_epp_wing_refuses_a_blended_root(): ...  # g1_epp_hand requirement, override 1.03 -> ValueError
+```
+
+- [ ] **Step 2: Run** `HOST tests/test_root_blend.py`. Expect FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** `HOST tests/test_root_blend.py tests/test_sizing.py tests/test_epp_sizing.py tests/test_agent.py
+  tests/test_layout_golden.py`. Expect PASS. The only allowed golden move is the new `root_thickness_scale: 1.0` key
+  in sizing snapshots; record it.
+- [ ] **Step 5: Commit** `feat: root thickness blend law, the root_thickness_scale knob and its sizing drag`.
+
+**Golden impact:** values are unchanged at 1.0. Sizing snapshots gain `root_thickness_scale` (recorded for Task 17,
+like Task 9's `service_ceiling_m`).
+
+### Task 6f: The blended root in the geometry: layout, ribs, spar depth, D-box and OpenVSP sections
+
+**Files:**
+- Modify:
+  - `src/tools/aero_cad/layout.py`: `AircraftLayout.root_thickness_scale: float = 1.0`, and `layout_from_sizing`
+    copies it.
+  - `src/tools/fabrication/wing_parts.py`: `spar_depth_at` gains `root_scale`; `_wing_rib`, the root rib and doubler,
+    the root holes and the nut plate use the section at their station.
+  - `src/tools/fabrication/wing_stiffness.py`: D-box cells and station GJ at the section of y.
+  - `src/tools/fabrication/spar_choice.py`: `_spar_inputs` passes the layout's scale.
+  - `src/tools/fabrication/structure_checks.py`: `wing_panel_geometry` takes t/c at its 50 % station.
+  - `src/tools/aero_cad/openvsp_builder.py`: `wing_sections`, and `_add_surface` builds sections.
+  - `src/tools/fabrication/epp_kit.py`: refuses a scale other than 1.
+- Test: `tests/test_root_blend_geometry.py`
+
+**Interfaces:**
+- Consumes: Task 6e (`thickness_scale_at`, `section_at`, `scaled_section`).
+- Produces:
+  - `spar_depth_at(surface, airfoil, settings, *, root_doubler_m, root_scale: float = 1.0)`: the existing depth with
+    `ratio × thickness_scale_at(y / semi_span, root_scale)`. `line_lean` is unchanged, because camber is kept.
+  - `openvsp_builder.wing_sections(layout: AircraftLayout) -> tuple[tuple[float, float], ...]` gives (η, scale) per
+    section:
+    - `((0.0, 1.0), (1.0, 1.0))` at scale 1.0, which keeps today's single-segment wing byte for byte;
+    - otherwise `((0.0, s), (ROOT_HOLD_ETA, s), (ROOT_FADE_END_ETA, 1.0), (1.0, 1.0))`.
+    `_add_surface(name, p, airfoil_dat, vertical=False, sections=None)` inserts the extra XSecs with each segment's
+    span and its root and tip chords from `p.chord_at`. A section with scale s reads
+    `write_selig_dat(scaled_section(shape, s), .../f"{shape.name}_t{s:.2f}.dat")`.
+  - Ribs, the D-box cell (`dbox_cell_at`) and `torsional_stiffness_nm2_at` take
+    `section_at(airfoil, semi_span, y, layout.root_thickness_scale)` at their own y. Their signatures keep
+    `airfoil: AirfoilShape`; the caller passes the station's section.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+def test_layout_carries_the_scale_from_sizing(): ...  # sizing.model_copy(root_thickness_scale=1.06) -> layout 1.06
+def test_g1_joint_depth_admits_a_16mm_tube_at_1_06():
+    # study: 15.3 mm at 1.00 (14 mm max); x1.06 -> >= 16 mm
+    assert depth_100(joint) < 0.016 <= depth_106(joint)
+    assert depth_106(0.5 * semi) == depth_100(0.5 * semi)  # outboard of eta 0.40: unchanged
+def test_root_rib_is_thicker_and_tip_rib_unchanged(): ...  # rib face z-extent at the root ~x1.06; tip face area equal
+def test_scale_one_layout_and_ribs_are_unchanged(): ...  # wing_ribs at 1.0 == wing_ribs without the field (same faces)
+def test_wing_panel_t_over_c_is_the_section_at_its_mid_station(): ...
+def test_vsp_wing_has_one_segment_at_one_and_three_when_blended(tmp_path):
+    pytest.importorskip("openvsp")  # Docker
+    ...  # GetNumXSec of the wing surface: 2 at 1.0; 4 at 1.06; the root .dat's thickness ratio ~1.06x base
+def test_an_epp_kit_refuses_a_blended_root(): ...
+```
+
+- [ ] **Step 2: Run** `HOST tests/test_root_blend_geometry.py`. Expect FAIL. The VSP test skips on the host.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** `HOST tests/test_root_blend_geometry.py tests/test_layouts.py tests/test_fabrication_structure.py
+  tests/test_wing_stiffness.py tests/test_structure_checks.py tests/test_layout_golden.py`, then
+  `DOCKER tests/test_root_blend_geometry.py tests/test_layout_golden.py`. Expect PASS. Goldens are unchanged at 1.0,
+  except that a layout snapshot which serialises every field gains `root_thickness_scale`; record that.
+- [ ] **Step 5: Commit** `feat: blended thicker wing root in the layout, ribs, spar depth, D-box and OpenVSP sections`.
+
+**Golden impact:** none in value at 1.0. A layout snapshot may gain the key, which is recorded. Any design moved to
+a scale above 1 by the critic is a run result, not a golden.
+
+### Task 6g: The wing-capacity gate and its critic lever
+
+**Files:**
+- Modify:
+  - `src/agent/critic.py`: `GateName`, `wing_capacity_gate`, `_rule_fixes` (gains `sizing`), `_refused`,
+    `evaluate_gates`.
+  - `src/schemas/state.py`: `CADArtifacts.wing_capacity_multiplier: Optional[float] = None`, and `FailureKind` adds
+    `"wing_capacity"`.
+  - `src/tools/aero_cad/cad_packer.py`: `_airframe` records the multiplier.
+  - `src/agent/nodes.py`: `failure_kind_of`.
+  - `src/ui/gate_text.py`: the gate sentence.
+- Test: `tests/test_wing_capacity_gate.py`
+
+**Interfaces:**
+- Consumes: `WingCapacityRefusal` (6b), `SparTubeError.bending_multiplier` (6c), the knob (6e).
+- Produces:
+  - `_airframe`: on `WingCapacityRefusal`, sets `wing_capacity_multiplier = exc.multiplier`. The `kit_warning` text
+    is unchanged.
+  - `failure_kind_of`: walks `exc` and its `__cause__` chain. A `SparTubeError` with `bending_multiplier` not None
+    gives `"wing_capacity"`. This is checked before `NeitherPowertrainError`, which wraps it in the EPP closure.
+  - `wing_capacity_gate(cad: CADArtifacts) -> GateResult`:
+    - It is `gated=False` and passes when the multiplier is None.
+    - Otherwise it fails with the detail `f"the wing spar needs ×{m:.2f} its bending capacity after
+      {MAX_INSERTS_PER_MEMBER} bonded inserts ({reason})"`, where the reason is the kit refusal text.
+    - `evaluate_gates` appends it.
+  - `_rule_fixes(gates, cad, stage, band, knob, sizing: Optional[SizingOutput] = None)` applies, for a failed
+    `wing_capacity` gate or a `pipeline` gate with `failure_kind == "wing_capacity"`:
+    1. `root_thickness_scale` increase ("a thicker root admits a deeper spar tube"), when the wing is not
+       `EPP_WING` and `sizing.root_thickness_scale < ROOT_THICKNESS_CAP`;
+    2. otherwise `aspect_ratio` decrease ("a lower aspect ratio cuts the root moment and deepens the root"), when
+       `sizing.aspect_ratio > OVERRIDE_BOUNDS["aspect_ratio"][0]`;
+    3. otherwise nothing, so `unfixable` lists `"wing_capacity"` and the detail keeps the multiplier.
+  - Precedence: in the same iteration, the capacity gate's `aspect_ratio` decrease wins over the L/D gate's increase.
+    A test pins that the applied override goes down.
+  - `_refused`: an LLM `Adjustment` on `root_thickness_scale` is dropped. Only the rule moves it.
+  - Gate sentence: "The wing spar cannot carry the gust at the root even with bonded inserts: …".
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+def test_no_refusal_no_gate(): ...  # multiplier None -> passed, gate_status "not gated"
+def test_the_first_fix_is_the_root_thickness_step(): ...  # scale 1.00 -> Adjustment("root_thickness_scale", "increase")
+def test_at_the_cap_the_fix_lowers_the_aspect_ratio(): ...  # scale 1.15 -> aspect_ratio decrease
+def test_an_epp_wing_skips_the_thickness_step(): ...  # EPP sizing -> aspect_ratio decrease first
+def test_at_both_bounds_the_gate_is_unfixable_and_keeps_its_multiplier(): ...  # 1.15 and AR 4.0 -> "×1.12" in detail
+def test_the_capacity_ar_decrease_beats_the_ld_increase(): ...  # both failing -> applied AR < previous AR
+def test_the_llm_cannot_move_the_root_thickness(): ...  # llm_choices with root_thickness_scale -> not applied
+def test_the_packer_records_the_multiplier(monkeypatch): ...  # _kit_airframe raises WingCapacityRefusal(m=1.12)
+def test_an_epp_spar_sizing_failure_is_kind_wing_capacity(): ...
+    # NeitherPowertrainError raised from SparTubeError(bending_multiplier=1.3) -> "wing_capacity"; without -> "neither_powertrain"
+def test_old_cad_records_load_without_the_multiplier(): ...
+```
+
+- [ ] **Step 2: Run** `HOST tests/test_wing_capacity_gate.py`. Expect FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** `HOST tests/test_wing_capacity_gate.py tests/test_agent.py tests/test_evaluator.py
+  tests/test_gate_text.py tests/test_agent_e2e.py`. Expect PASS. Update a test that pins the exact gate list only by
+  adding the new gate; record it.
+- [ ] **Step 5: Commit** `feat: wing-capacity gate; critic steps root thickness, then aspect ratio, then reports the multiplier`.
+
+**Golden impact:** the gate list gains `wing_capacity`, which is not gated on every reference design at HEAD.
+Report or agent snapshots that list the gates gain one "not gated" row; record them.
+
+**Then Task 6 resumes** (next section). It brings back the WIP and must pass for g1, g1_vtail and g1_epp_hand.
+
+### Task 6: Wing gust load cases (built-up kit and the shared EPP selection) — RESUMES after Task 6g
+
+**Resume (2026-12-16 addendum).**
+- This task's code already exists on `wip/task6-gust-cases` (see the addendum before Task 6a).
+- Do not re-implement it. Step 0 brings it back on top of Tasks 6a–6g.
+- The gust cases enter `load_cases`, so the insert planning (6b, 6c) and the wing-capacity gate (6g) see them with
+  no further change.
+- This task then must pass for **g1, g1_vtail and g1_epp_hand**.
+
+- [ ] **Step 0: Re-apply the WIP.**
+  - Run `git cherry-pick --no-commit <wip sha from the ledger>`.
+  - Resolve the conflicts in `tubes.py`, `spar_choice.py` and `spar_tube.py` by keeping both sides: the gust
+    `gusts=` arguments go into the 6b/6c insert paths, and `attach_inserts` gets the same `cases(y)` closure, gusts
+    included.
+  - The WIP's `test_gust_governed_spar_is_no_lighter_than_without_gusts` compares spar mass with
+    `wing_spar_mass_kg`, which now counts inserts. Keep that assertion.
+  - Then continue with Step 1, which adds the acceptance tests below to the WIP's `tests/test_wing_gust_cases.py`.
+
 
 **Files:**
 - Modify: `src/tools/fabrication/tubes.py` (`aero_torque_nm`, `SparTorsion`, `load_cases`, `plan_spar`,
@@ -423,7 +973,14 @@ def test_gust_governed_spar_is_no_lighter_than_without_gusts(monkeypatch): ...
     # g1: baseline with wing_gust_cases monkeypatched to (); root tube area with gusts >= baseline
 def test_plate_loads_take_the_larger_of_n_limit_and_the_gust(): ...
 def test_a_gust_no_stock_tube_carries_refuses_with_the_existing_message(): ...
-    # settings whose stock is the smallest tube only: KitUnavailable text == str(unavailable_at(joint))
+    # settings whose stock is the smallest tube only: the KitUnavailable text starts with str(unavailable_at(joint))
+    # (6b appends the multiplier)
+@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
+def test_reference_wings_build_under_the_gust_cases(case): ...
+    # live closure layout as scripts/gust_flutter_margins.py builds it: wing_spar_choice returns a plan (no
+    # KitUnavailable); the root member has >= 1 insert; every station passes with segment_section_at
+def test_g1_epp_hand_sizes_and_builds_with_an_18mm_insert(tmp_path): ...
+    # size_as_built closes; the kit's EPP spar root is 18x16 with a 16x14 insert; its insertion_note says "(tight)"
 ```
 
 - [ ] **Step 2: Run** `HOST tests/test_wing_gust_cases.py` — FAIL.
@@ -432,7 +989,21 @@ def test_a_gust_no_stock_tube_carries_refuses_with_the_existing_message(): ...
 - [ ] **Step 4: Run** `HOST tests/test_wing_gust_cases.py tests/test_fabrication_tubes.py tests/test_fabrication_structure.py
   tests/test_epp_sizing.py tests/test_epp_stiffness.py tests/test_root_choice.py tests/test_lightest_stock.py` — the new
   tests PASS; record expected golden/pin moves in the notes.
+- [ ] **Step 4b: Run** `scripts/gust_flutter_margins.py` (Task 5's command). g1, g1_vtail and g1_epp_hand must
+  print spar rows (kits), not refusals. Append the new tables to the notes under "Task 6: margins with the gust cases
+  and inserts".
+- [ ] **Step 4c: STOP (conditional).** If any of g1, g1_vtail or g1_epp_hand still refuses at the default knobs, do
+  not commit and do not soften the gate. Send the user the refusal text, its multiplier and the margins table. In a
+  full run, the root-t/c lever only acts through the critic (Task 18).
 - [ ] **Step 5: Commit** `feat: wing gust load cases at V_C and V_Cmax in the spar, socket, pin and plates`.
+
+**Golden impact (Task 6 with the addendum):**
+- g1 and g1_vtail: the kit spar gains the 12x10 inserts (and any outboard insert), and the kit and as-built mass
+  rise.
+- g1_epp_hand: the EPP spar becomes 18x16 + 16x14, and the sizing, MTOW and kit move.
+- R27/R32 plate loads take the gust n.
+- Every pin that a saved g1/g2 fixture fed (the Task 6 report's ~48 tests) is re-pinned in Task 17, with "V_C gust,
+  bonded insert (Task 6/6b)" as the reason.
 
 ### Task 7: Tail gust loads (H-tail, V-tail panels, fin, tail boom, EPP tail spars)
 
@@ -911,8 +1482,10 @@ def test_api_run_detail_returns_the_new_tables_verbatim(): ...  # in tests/test_
   must be in "Expected golden moves"; anything else goes back to its task and is fixed first.
 - [ ] **Step 2: Record each moved golden or pin with its reason**, before → after and the load case that governs
   (shape: "g1 wing root tube A → B: V_C gust n > n_limit (Task 6)"; "g1 htail spar C → D: gust panel load > R35
-  (Task 7)"; "sizing snapshots gain `service_ceiling_m` (Task 9)"). Figures come from the regenerated snapshots, never
-  estimates.
+  (Task 7)"; "sizing snapshots gain `service_ceiling_m` (Task 9)"; "g1 root 14x12 gains a bonded 12x10 insert: V_C gust,
+  capacity addendum (Tasks 6/6b)"; "g1_epp_hand spar 18x16 + 16x14 insert, MTOW A → B (Tasks 6/6c)"; "snapshots gain
+  `root_thickness_scale` / the `wing_capacity` gate row (Tasks 6e/6g)"). Figures come from the regenerated snapshots,
+  never estimates.
 - [ ] **Step 3: Regenerate** with `/Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python scripts/regenerate_layout_golden.py`
   on the host, then `vsp_geometry` in Docker (the same script in the image); update the digest pin and the listed pins.
 - [ ] **Step 4: Run** `HOST tests/test_layout_golden.py tests/test_fpv_isolation.py tests/test_fpv_golden.py`, then the
@@ -978,4 +1551,15 @@ def test_gust_cases_fly_on_every_plant(case, tmp_path): ...
    (Task 14) in Tasks 15–16; `GateResult.failed_cases` (Task 11) in Task 15; `tail_panel_load_n` keeps its signature
    (Task 7) and `r35_panel_load_n` holds the old body for Task 4's comparison.
 4. **Review Focus.** Five lines, each with its test in the owning task (Tasks 3; 9/10/14/16; 11; 13/14; 15).
+   The addendum adds four lines, each with its test in Tasks 6b–6g.
+6. **Root-capacity addendum (2026-12-16) coverage.**
+   - Sourced lap shear or the unverified-bond warning: Tasks 6a and 6d.
+   - Flush inserts with the full section and the bond check: 6a and 6b.
+   - Insert mass booked through the as-built closure: 6b, 6c and 6d.
+   - The EPP 18 mm insert and the tight-insertion note: 6c.
+   - The blended root in sizing, layout, ribs and OpenVSP: 6e and 6f.
+   - The lever order (inserts, t/c to 1.15, AR down, refuse with the multiplier): 6b and 6g.
+   - Task 6 resumes and must pass for g1, g1_vtail and g1_epp_hand, with a conditional STOP at Step 4c.
+   - Types: `SparInsert`/`SparSegment.inserts` (6a, 6b) are used in 6c, 6d and 6; `WingCapacityRefusal` (6b) in 6c
+     and 6g; `SparTubeError.bending_multiplier` (6c) in 6g; `root_thickness_scale` (6e) in 6f and 6g.
 5. **Proportion.** Signatures, values and assertions only; no function bodies beyond the hand-worked numbers.

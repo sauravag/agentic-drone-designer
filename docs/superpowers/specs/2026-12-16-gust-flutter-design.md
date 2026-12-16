@@ -109,3 +109,204 @@ step); gust loads on fuselage, booms and VTOL lift rotors; ground-handling cross
 
 Where the gust and crosswind are injected in the JSBSim export (atmosphere wind properties vs scripted events), the exact
 recovery thresholds, and how results appear in the Flight test and Critic tabs.
+
+## Wing root capacity (addendum, 2026-12-16)
+
+Status: the user's decisions below are binding (2026-12-16). Items marked **(my call)** have not been checked by the
+user yet. Evidence: the Task 6 report (`.superpowers/sdd/2026-12-16-gust-flutter/task-6-report.md`) and the options
+study's read-only probes (`root_cap.py`, `root_tc.py`, `nest.py`, `base_mass.py`). The probes ran the repo's own code
+with the uncommitted Task 6 gust cases on saved g1 (`tests/data/kit_designs/g1`, fitted pod).
+
+### Why
+
+Task 6 is blocked. When the wing gust cases are switched on, the kits of the reference designs are refused. The cause
+is the spar depth at the wing joint: it caps the root tube's OD, and the V_C gust (U_de 15.2 m/s, AEP-83 Ed A UL5.3)
+sets g1's load factor to n = 6.227 up and −4.227 down, against n_limit 4 (Task 5 notes). R25 interaction ratio of the
+stiffest stock tube that fits the joint depth (above 1 fails):
+
+| design | depth at joint | tube | existing cases | with gusts |
+|---|---|---|---|---|
+| saved g1 | 15.3 mm | 14×12 | 0.720 | 1.107 |
+| saved g2 | 29.6 mm | 28×24 | 0.805 | 1.045 |
+| saved g2_vtail | 30.9 mm | 28×24 | 0.897 | 1.154 |
+| saved g1_hand | 31.7 mm | 28×24 | 0.258 | 0.561 (passes) |
+
+The live references fail as follows. g1 and g1_vtail lose their kits ("no stock tube fits the wing at y = 0.059 /
+0.063 m"). g1_epp_hand no longer sizes: the closure checks insertion, and the 55 mm from skin to centreline is less
+than 3 × OD for a 20 mm tube, while the 18 mm tube that does fit is too weak. Three findings shape the fix:
+
+- **The shortfall extends past the root.** On g1, the deepest stock tube that fits also fails at y ≈ 0.217 m (12×10,
+  ratio 1.030). A fix at the root alone moves the refusal outboard (seen at y = 0.267 m).
+- **Only a member that crosses the skin carries the joint moment.** The wing detaches, and its root tube plugs into
+  the fuselage socket. Spar caps, a twin spar or a D-box all end at the root rib, so they add nothing at the station
+  where g1 fails.
+- **The bending capacity each design needs** (multiplier on the deepest fitting tube; an estimate, since the ratio
+  is close to the multiplier when bending dominates): g1 1.107 on 14×12, g1_vtail ≈ 1.375, g1_epp_hand ≈ 1.425 on
+  18×16.
+
+### Decisions (user, 2026-12-16)
+
+1. **Add structure capacity.** Do not accept lost kits, and do not soften the gust gate.
+2. **Bonded nested insert.** The next-smaller stock tube is bonded inside the tube that the depth caps. At the root it
+   runs through the skin into the socket. It needs an overlap of at least 3 × OD, and a member may have up to 2
+   inserts. The **full combined section** is credited, but only with an epoxy lap-shear strength check over the
+   overlap, and that strength must be **sourced**. If no source is found, the insert is still credited, as an
+   estimate, and the report warns: "relies on a bonded insert (unverified bond)".
+3. **Book the insert mass in sizing**, through the existing as-built closure.
+4. **EPP hand-launch wing: an 18 mm insert.** The 18×16 tube takes a 16×14 insert. The insertion is tight (54 mm
+   needed of 55 mm available), and the report says so.
+5. **Build the thicker root section now, as the second lever.** The root t/c blends to the base section along the
+   span. The code does not support this today: each layout has one airfoil, one rib shape, one depth ratio, one
+   OpenVSP .dat and one sizing polar. The work touches the layout, the ribs, the OpenVSP wing sections, VSPAERO, the
+   sizing drag polar (NeuralFoil per section) and the goldens.
+
+### Lever order
+
+Each lever runs only when the one before it still leaves the wing refused.
+
+1. **Bonded nested inserts** (in the kit and the EPP spar choice, with no knob). A plain stock tube is tried first.
+   Only when no plain tube fits and carries the loads at a member's inboard station does the member get one flush
+   insert, then a second one nested inside the first. A design that passes today therefore keeps its spar.
+   The probes give these numbers:
+   - g1: 0.689 at the joint and 0.664 at y = 0.217 m, with one insert.
+   - Section modulus: 14×10 is ×1.61 over 14×12, and 18×14 is ×1.69 over 18×16. That covers the multipliers g1_vtail
+     (≈ 1.375) and the EPP wing (≈ 1.425) need.
+   - Mass: about +25 g of spar on g1 (an estimate).
+2. **Root t/c step**, a new critic knob `root_thickness_scale` (it multiplies the base section's thickness).
+   - Step: **+0.03 per step, from 1.00 up to a cap of 1.15** (five steps).
+   - Basis (probes on g1, with no inserts): ×1.04 at the joint, faded to the base section by y = 0.4 m, still refuses.
+     ×1.06 (t/c 9.2 → ~9.75 %) builds: 16×14 root, 18×16 socket, spar 120 g against 110 g for the no-gust plan.
+   - A shorter fade, ending at y = 0.25 m, needs ×1.14. The 1.15 cap covers that worst probed case.
+   - Drag: NeuralFoil cd_min at Re 1.97e5 is 0.00911 at ×1.0, 0.00921 at ×1.04 and 0.00949 at ×1.137. Area-weighted
+     over the blend, ΔCD0 is below 0.5 % (an estimate).
+   - Scope: built-up wings only. It does not help the EPP wing, whose limit is insertion, not depth.
+3. **Aspect ratio down**: one step of the existing aspect_ratio knob (÷1.15) per critic iteration, down to its bound
+   of 4.0. A lower AR lowers the root moment (∝ √AR) and deepens the root (∝ 1/√AR).
+   **Correction to the study:** the study called this the "existing" rule, but no such rule exists today.
+   `critic._rule_fixes`, read on 2026-12-16, only raises AR, for the L/D gate. This addendum adds the rule.
+4. **Refuse**, with the existing text "no stock tube fits the wing at y = … m", followed by the bending-capacity
+   multiplier that the deepest fitting tube still needs with two inserts. For example: "… (the 14 mm tube with 2
+   bonded inserts needs ×1.12 its bending capacity)". The multiplier is k = (σ/σ_allow) / √(1/FS² − (τ/τ_allow)²),
+   the R25 interaction solved for the bending term.
+
+### The insert model
+
+- **Section.** An insert is a stock tube whose OD equals its host's ID. Every thin-wall catalogue ID equals the next
+  OD, and the socket and step sleeves already rely on this. Bonded flush, the host and its inserts are checked as one
+  tube with the host's OD and the innermost insert's ID. This assumes a perfect bond with shared strain, which is why
+  the lap-shear check below is required.
+- **Torsion.** J is combined the same way.
+- **Stiffness is not credited** (R43/R44, reversal, flutter). This is conservative, because the insert only adds
+  stiffness. **(my call)**
+- **Extent.** All of a member's inserts share one extent **(my call)**:
+  - Inboard, the insert starts where the member does. For the root member that is the centreline, so the insert runs
+    through the skin into the socket, with a development length equal to the insertion. For an outboard member it is
+    the member's R18 overlap start, with a development length of min_insertion_diameters × that member's OD.
+  - Outboard, it runs to the last station where the plain member fails, plus a development length L_dev.
+    L_dev = max(min_insertion_diameters × host OD, the lap-shear length below), which gives the user's "≥ 3 × OD".
+  - The insert must end before the next member's R18 overlap begins, because both would occupy the host's bore.
+    If it cannot, that configuration is refused and the next lever runs.
+- **Bond check** (in each insert's development lengths, inboard and outboard) **(my call: the formula is a flagged
+  estimate)**:
+  - The insert's share of the moment is M_i = M · I_i / ΣI, and its share of the torque is T_i = T · J_i / ΣJ.
+  - Through a thin bond at radius r (the insert's OD/2), the peak shear stress around the circumference is
+    M_i / (π r² L), assuming shear stays uniform along the bond. The torque adds T_i / (2π r² L).
+  - Required: L ≥ FS · (M_i / (π r²) + T_i / (2π r²)) / τ_lap.
+  - A real lap joint peaks at its ends (Volkersen), and this formula ignores that. This is why the 3 × OD minimum
+    applies even when the formula asks for less.
+  - Hand estimate for g1 at the joint (not code output): M 45.7 N·m and a share of 0.378 give M_i ≈ 17 N·m and
+    L ≈ 15 mm at 15 MPa, against 42 mm of overlap and ~60 mm of insertion.
+- **Bond strength.** `epoxy_lap_shear_pa` is 15 MPa today. It is unsourced: the materials note lists it under "what
+  the tool models today".
+  - A primary source is required: a datasheet lap-shear value (ASTM D1002 or ISO 4587) for a room-temperature-cure
+    laminating or structural epoxy, recorded in `docs/research/`.
+  - If the source gives 15 MPa or more, 15 MPa stays, as a conservative round-down, like the carbon-G ruling. The
+    overwrap lap then does not move.
+  - If the source is lower, the default drops to the sourced value, and the overwrap lap moves too, with the reason
+    recorded.
+  - If no source is found, 15 MPa stays, flagged as an estimate. Every design with an insert then carries the
+    "relies on a bonded insert (unverified bond)" warning in the build sheet, the run warnings and the report.
+- **Mass and kit.** Each insert is a cut tube in the kit: role `spar_insert`, label `SP-<side><k>-I<j>`. It is in
+  the parts list, the cut list and the build sheet (bond it before the member goes in). Kit mass counts it, so the
+  as-built closure books it in sizing (decision 3). The EPP spar's `mass_kg` counts it too.
+- **EPP.** The EPP spar choice (`epp_wing_spar`) applies the same fallback, so the closure's insertion-checked path
+  finds 18×16 + 16×14 (insertion 54 of 55 mm). The run reports the tight insertion as a note.
+
+### The blended root section
+
+- **Blend law** **(my call)**:
+  - In terms of η = y / semi-span, the scale is s(η) = s_root for η ≤ 0.10. It falls linearly to 1 at η = 0.40, and
+    stays 1 outboard.
+  - The joint of every reference design lies inside η 0.10 (g1 ≈ 0.06), so the joint gets the full scale. g1's
+    fade ends at 0.40 m, as in the probe.
+  - The law depends only on the planform, so sizing, the layout, OpenVSP and the kit all see the same wing.
+- **Section.** The base section's thickness distribution is scaled about its own camber line, and the camber is
+  kept, as the probe did. The camber line, and so the spar line's lean, does not change.
+- **Sizing.** The wing's profile drag is the base cd_min plus (cd_min(s_root) − cd_min(1)) × the blend's
+  chord-weighted span fraction **(my call: cd is linear in the scale between the two NeuralFoil polars; the probes
+  show it is close to linear)**. CL_max stays the base section's (conservative). The tails keep the base polar.
+- **Geometry.**
+  - The layout carries `root_thickness_scale`.
+  - Ribs, the spar depth, the D-box cell and the root fittings use the section at their own station.
+  - OpenVSP gets three wing segments (sections at η 0, 0.10, 0.40 and the tip) with a thickened .dat file at the two
+    inboard sections. VSPAERO and ParasiteDrag run on that model.
+  - **At scale 1.00 every path is byte-identical to today**: a single segment, no extra polar, the same ribs.
+- **Not applied** to EPP foam wings (the knob is not moved there; the EPP paths reject a scale other than 1) or to
+  tails.
+
+### The critic lever
+
+- A new gate, `wing_capacity`, fails when the kit is refused by the wing spar's station refusal. The packer records
+  the refusal's multiplier in `CADArtifacts.wing_capacity_multiplier`.
+- An EPP sizing that fails because no spar works (its `SparTubeError` carries the multiplier) becomes a sizing-stage
+  failure of kind `wing_capacity`, with the same fixes minus the t/c step.
+- Its rule fix steps `root_thickness_scale` (built-up wings below the cap), then decreases `aspect_ratio`.
+- When neither can move, the gate is unfixable, and the run ends not converged, with the multiplier in the detail.
+- **(my call)** The knob is moved by this rule only: an LLM proposal on it is dropped. This keeps "the LLM never
+  does the maths".
+- **(my call)** When both gates fail in the same iteration, the structural AR decrease takes precedence over the L/D
+  gate's AR increase.
+- Kit export is still blocked only by `KitUnavailable`, and now only after two inserts.
+
+### Non-goals
+
+- Spar caps, a twin spar, or crediting the D-box in bending (none of them crosses the joint).
+- Thicker-wall stock: no sourced tube of 18 mm OD or less has a wall over 1 mm, except 16×13, which needs 16 mm of
+  depth.
+- Moving the joint, a centre section, or a wider EPP pod.
+- Insert stiffness credit.
+- Blended roots on EPP wings or on tails.
+- Re-choosing the airfoil.
+- g2, g2_vtail and g3 get inserts automatically through the same spar code, but they are Group 3 with no kit for
+  other reasons, so there is no acceptance for them.
+
+### Calls made without asking (check these)
+
+- Up to 2 inserts **per member**, all sharing one extent.
+- Inserts are only a fallback: they are tried when no plain tube works, so designs that pass are unchanged.
+- The bond formula, and L_dev = max(min_insertion_diameters × host OD, the lap-shear length).
+- Inserts are not credited in stiffness or flutter.
+- The blend law: hold to η 0.10, fade to η 0.40.
+- The root t/c step of +0.03 and the cap of 1.15.
+- cd is linear in the scale between the two polars, and CL_max is the base section's.
+- No blending on EPP wings or tails.
+- The AR-down rule is new, not existing, and it takes precedence over the L/D AR increase.
+- The new gate is `wing_capacity`, and its knob is moved by the rule only.
+- This amends the plan's "new knobs: none" for `root_thickness_scale` alone.
+
+### Acceptance
+
+- With the Task 6 gust cases on, at the default knobs: g1 and g1_vtail build kits again, and g1_epp_hand sizes and
+  builds through the closure. Each wing has at least one insert where the plain tube fails, and the EPP note states
+  the 54/55 mm insertion.
+- Unit tests:
+  - the flush composite section (14×12 + 12×10 checked as 14×10);
+  - the bond length against a hand-worked case;
+  - the fallback-only rule (a passing design's spar is unchanged);
+  - the refusal text with its multiplier;
+  - the blend law and the scaled section (camber unchanged, thickness × s);
+  - scale 1.00 byte-identical (layout, ribs, VSP sections, sizing polar);
+  - the critic order: inserts, then t/c to 1.15, then AR, then unfixable.
+- Every figure is sourced or flagged: the lap-shear source, or the unverified-bond warning; the blend and step
+  values as flagged calls.
+- Golden moves are recorded with their reasons (Task 17).
