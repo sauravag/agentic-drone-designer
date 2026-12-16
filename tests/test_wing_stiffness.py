@@ -4,7 +4,6 @@ from typing import Optional
 
 import pytest
 
-from src.tools.sizing.aero_model import helmbold_lift_slope
 from scipy.integrate import quad
 
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
@@ -18,6 +17,7 @@ from src.tools.fabrication.wing_stiffness import (
     DCell, d_cell, dbox_cell_at, dbox_gj_nm2, dbox_material_m2, dbox_web_x_m, flap_derivatives,
     reversal_speed_ms, WingStiffness, stiffen_spar, tip_deflection_m, wing_stiffness,
 )
+from src.tools.sizing.aero_model import helmbold_lift_slope
 from tests.cad_helpers import _fitted_layout
 
 

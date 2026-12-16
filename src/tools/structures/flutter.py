@@ -1,0 +1,137 @@
+"""NACA TN 4197 (Martin, 1958) flutter estimate checked against AEP-83 UL.8 (1.22 V_D).
+
+Eq. 12 gives the effective shear modulus G_E of a panel from its measured GJ, Eq. 19 the flutter parameter X, and
+Eq. 18 the flutter speed: (Vf/a)^2 = G_E / [X (lambda + 1)/2 (p/p0)]. The figures live in gust_basis.
+"""
+
+import math
+from dataclasses import dataclass
+
+import aerosandbox as asb
+
+from src.tools.fabrication.load_case_basis import PSI_TO_PA
+from src.tools.sizing.aero_model import air_properties, speed_of_sound_ms
+from src.tools.structures.gust_basis import (
+    FLUTTER_MARGIN_ON_VD,
+    ISA_SEA_LEVEL_PRESSURE_PA,
+    TN4197_GE_FACTOR,
+    TN4197_PANEL_AR_RANGE,
+    TN4197_THICKNESS_RANGE,
+    TN4197_X_COEFF_PSI,
+    design_speeds,
+)
+
+__all__ = [
+    "FlutterEstimate", "PanelGeometry", "effective_shear_modulus_pa", "estimate_flutter", "flutter_parameter_pa",
+    "flutter_speed_ms", "in_calibrated_range", "pressure_ratio", "required_flutter_speed_ms",
+]
+
+X_AR_OFFSET: float = 2.0  # Eq. 19: X = 39.3 A^3 / ((t/c)^3 (A + 2))
+
+
+def _require_positive(name: str, value: float) -> None:
+    if not (math.isfinite(value) and value > 0.0):
+        raise ValueError(f"{name} must be a finite positive number, got {value!r}.")
+
+
+@dataclass(frozen=True)
+class PanelGeometry:
+    """One exposed panel: span `length_m`, chord at mid-span `mid_chord_m`, thickness ratio and taper ratio."""
+
+    length_m: float
+    mid_chord_m: float
+    thickness_ratio: float
+    taper_ratio: float
+
+    def __post_init__(self) -> None:
+        for name in ("length_m", "mid_chord_m", "thickness_ratio", "taper_ratio"):
+            _require_positive(name, getattr(self, name))
+
+    @property
+    def aspect_ratio(self) -> float:
+        """TN 4197's panel aspect ratio A = L / c(0.50)."""
+        return self.length_m / self.mid_chord_m
+
+
+def effective_shear_modulus_pa(gj_nm2: float, chord_m: float, thickness_m: float) -> float:
+    """Eq. 12: G_E = 6 GJ / (c t^3), in Pa."""
+    for name, value in (("gj_nm2", gj_nm2), ("chord_m", chord_m), ("thickness_m", thickness_m)):
+        _require_positive(name, value)
+    return TN4197_GE_FACTOR * gj_nm2 / (chord_m * thickness_m**3)
+
+
+def flutter_parameter_pa(aspect_ratio: float, thickness_ratio: float) -> float:
+    """Eq. 19: X = 39.3 A^3 / ((t/c)^3 (A + 2)), converted from psi to Pa."""
+    _require_positive("aspect_ratio", aspect_ratio)
+    _require_positive("thickness_ratio", thickness_ratio)
+    x_psi = TN4197_X_COEFF_PSI * aspect_ratio**3 / (thickness_ratio**3 * (aspect_ratio + X_AR_OFFSET))
+    return x_psi * PSI_TO_PA
+
+
+def pressure_ratio(altitude_m: float) -> float:
+    """ISA p/p0 at the altitude."""
+    return float(asb.Atmosphere(altitude=altitude_m).pressure()) / ISA_SEA_LEVEL_PRESSURE_PA
+
+
+def flutter_speed_ms(g_e_pa: float, panel: PanelGeometry, altitude_m: float) -> float:
+    """Eq. 18 flutter speed (true airspeed, m/s) at the altitude, from the ISA speed of sound and p/p0."""
+    _require_positive("g_e_pa", g_e_pa)
+    x_pa = flutter_parameter_pa(panel.aspect_ratio, panel.thickness_ratio)
+    taper_term = (panel.taper_ratio + 1.0) / 2.0
+    mach_squared = g_e_pa / (x_pa * taper_term * pressure_ratio(altitude_m))
+    return speed_of_sound_ms(altitude_m) * math.sqrt(mach_squared)
+
+
+def in_calibrated_range(panel: PanelGeometry) -> bool:
+    """True when the panel AR and t/c lie inside TN 4197's Fig. 4 ranges (inclusive at both ends)."""
+    ar_min, ar_max = TN4197_PANEL_AR_RANGE
+    t_min, t_max = TN4197_THICKNESS_RANGE
+    return ar_min <= panel.aspect_ratio <= ar_max and t_min <= panel.thickness_ratio <= t_max
+
+
+def required_flutter_speed_ms(v_cruise_ms: float, altitude_m: float) -> float:
+    """1.22 V_D (V_D as EAS) converted to true airspeed at the altitude by sqrt(rho0 / rho)."""
+    v_d_eas = design_speeds(v_cruise_ms).v_d_ms
+    rho_sea_level, _ = air_properties(0.0)
+    rho, _ = air_properties(altitude_m)
+    return FLUTTER_MARGIN_ON_VD * v_d_eas * math.sqrt(rho_sea_level / rho)
+
+
+@dataclass(frozen=True)
+class FlutterEstimate:
+    """One surface's flutter speed against its requirement; `gated` is True inside the TN's calibrated range."""
+
+    surface: str
+    flutter_speed_ms: float
+    required_ms: float
+    gated: bool
+    panel: PanelGeometry
+    gj_nm2: float
+    altitude_m: float
+
+    @property
+    def margin(self) -> float:
+        return self.flutter_speed_ms / self.required_ms
+
+    @property
+    def passes(self) -> bool:
+        return self.flutter_speed_ms >= self.required_ms
+
+    @property
+    def shortfall_ms(self) -> float:
+        return max(0.0, self.required_ms - self.flutter_speed_ms)
+
+
+def estimate_flutter(surface: str, gj_nm2: float, panel: PanelGeometry, v_cruise_ms: float,
+                     altitude_m: float) -> FlutterEstimate:
+    """G_E from GJ at the panel's mid chord and thickness, then Eq. 18 against 1.22 V_D (TAS at the altitude)."""
+    g_e = effective_shear_modulus_pa(gj_nm2, panel.mid_chord_m, panel.thickness_ratio * panel.mid_chord_m)
+    return FlutterEstimate(
+        surface=surface,
+        flutter_speed_ms=flutter_speed_ms(g_e, panel, altitude_m),
+        required_ms=required_flutter_speed_ms(v_cruise_ms, altitude_m),
+        gated=in_calibrated_range(panel),
+        panel=panel,
+        gj_nm2=gj_nm2,
+        altitude_m=altitude_m,
+    )
