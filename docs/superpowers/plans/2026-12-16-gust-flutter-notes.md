@@ -4,8 +4,8 @@
 
 ## Task 5: reference margins (not gated)
 
-Computed on branch `feat/gust-flutter` at `25843c4` (Tasks 1–4 complete) with `scripts/gust_flutter_margins.py`,
-committed together with these notes; no `src/` file changed. Command:
+Computed on branch `feat/gust-flutter` at `25843c4` (Tasks 1–4 complete) plus `01b7826` (this script, its test and
+these notes; no `src/` change), with `scripts/gust_flutter_margins.py`. Command:
 
     PROP_TABLE_CACHE_DIR=/Users/sauravagarwal/Engineering/agentic-drone-designer/.cache/prop_tables \
       .venv/bin/python scripts/gust_flutter_margins.py
@@ -165,12 +165,15 @@ on what the flutter fix adds.
 
 Carbon-G sensitivity: no gated verdict changes between G = 4 GPa and 5.5 GPa — the three failing tails still fail at
 5.5 GPa (29.97, 29.27, 20.54 m/s against 31.50) and the g1_vtail V-tail still passes at 4 GPa (34.15 m/s). The
-tube-only margins move by about ±5 % across that range (V_f ∝ √G).
+tube-only margins move by about −10 % / +5 % across that range (V_f ∝ √G; e.g. g1 wing 25.24 m/s at 5 GPa,
+22.57 at 4 GPa, 26.47 at 5.5 GPa), since 4 GPa is 20 % below the 5 GPa default and 5.5 GPa 10 % above it.
 
 Caveats for the review:
 - The tails' GJ credits the carbon member alone (TAIL_TORSION_NOTE); a covered, ribbed tail is stiffer, so the tail
   margins are conservative.
-- The EPP spar's "existing cases" ratio uses the built-up kit's torsion source (`kit_spar_torsion`); the EPP
+- The EPP spar's ratios — "existing cases" (0.607) and the gust ratios (V_C 1.425, V_Cmax 0.965), whose torque
+  comes from the same `aero_torque_nm` on the layout's chord — use the built-up kit's torsion source
+  (`kit_spar_torsion`); the EPP
   sizing's own torque (`spar_tube._wing_torsion`) uses the same R30 `aero_torque_nm` and the same q formula
   (`flight_q_pa`), but on its inputs' tapered chord rather than the layout's, so the two may differ slightly; this
   script does not call the EPP path itself.
