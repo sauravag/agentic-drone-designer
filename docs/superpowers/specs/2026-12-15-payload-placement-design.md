@@ -58,6 +58,12 @@ sensor type of a custom payload is never known. The geometry the goldens lock in
   sit above a landing line (a named clearance); if it cannot, the design reports it rather than silently building it.
 - **Turret drag** uses a drag coefficient from a cited source (e.g. Hoerner's bluff-body data), recorded with its source;
   if no source is found it is a flagged research estimate, per "never invent a figure".
+- **An untyped Custom payload's envelope** (Task 11c, controller ruling under Decision 2): it is an internal nadir
+  box, so its size reference is the lightest *internal-mount* generic class at or above its mass (1.0 kg: the Comms
+  relay radio, 0.18 x 0.12 x 0.06 m; not the EO/IR 30x zoom gimbal), and its booked part keeps no sensor type (never
+  the class's: no EO/IR label or EO/IR price comparables). When no internal class is at or above its mass (the
+  heaviest is the 3 kg Hyperspectral imager; G3's 20 kg payload), the match falls back to every class, as before;
+  the booked part stays an unstated internal nadir box.
 - **Kit window**: a rectangular cut-out under the sensor, framed by the sensor's own tray (the kit has no belly
   panel). The aperture is the sensor footprint less a ledge each side (the kit's minimum web, a flagged estimate), on
   which the sensor rests; the cover loses the same rectangle. A stringer that partly overlaps the window is cut back at

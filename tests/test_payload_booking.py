@@ -17,7 +17,8 @@ from tests.reference_designs import G1_CUSTOM_PAYLOAD, RAPTOR_EPP_HAND
 
 RAPTOR_KG = 0.640
 RAPTOR_W = 7.0
-CUSTOM_CLASS_KG = 1.4  # EO/IR 30x zoom + LRF gimbal, the class a 1.0 kg Custom rounds up to
+# the lightest internal-mount class at or above a 1.0 kg untyped Custom (Task 11c ruling): the Comms relay radio
+CUSTOM_CLASS_KG = 1.5
 OVER_HAND_LAUNCH_PAYLOAD_KG = 3.0
 
 
@@ -37,7 +38,8 @@ def test_custom_payload_books_the_stated_mass_and_power(db: Path) -> None:
     sizing = size_aircraft(G1_CUSTOM_PAYLOAD)
     assert sizing.payload_mass_kg == pytest.approx(G1_CUSTOM_PAYLOAD.payload_mass_kg)
     assert sizing.payload_name is None
-    # the parts list still shows the generic class it rounds to (1.0 kg asked -> EO/IR 30x zoom class), as a reference only
+    # the parts list still shows the generic class it rounds to (1.0 kg asked -> the Comms relay radio class), as a
+    # reference only
     part = payload_part(db, component_needs(sizing, G1_CUSTOM_PAYLOAD))
     assert part.mass_kg == pytest.approx(CUSTOM_CLASS_KG)
 

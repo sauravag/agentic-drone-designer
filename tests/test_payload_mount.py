@@ -135,3 +135,28 @@ def test_stale_catalogue_is_reseeded_before_sizing(tmp_path: Path, entry: str) -
     else:
         to_requirements(UNPOWERED_DRAFT, db)
     assert catalog_version(db) == CATALOG_VERSION
+
+
+# ------------------------------------------------- Task 11c round 1: the untyped Custom envelope (Decision 2) ---
+def test_an_untyped_custom_gets_an_internal_envelope_and_no_sensor_type(db: Path) -> None:
+    """Decision 2: an untyped Custom payload is an internal nadir box. Its envelope is the lightest internal-mount
+    generic class at or above its mass (1.0 kg: not the EO/IR 30x zoom gimbal), and the booked part never takes that
+    class's sensor type."""
+    bom = _booked(G1_CUSTOM_PAYLOAD, db)
+    assert mount_of(bom.payload) != "external" and bom.payload.mass_kg >= G1_CUSTOM_PAYLOAD.payload_mass_kg
+    assert bom.payload_booked.sensor_type is None and bom.payload_booked.mount == "internal_window"
+    assert mount_of(bom.built_payload) == "internal_window"
+
+
+def test_an_untyped_custom_heavier_than_every_internal_class_keeps_the_all_class_match(db: Path) -> None:
+    """No internal class is at or above 20 kg (the heaviest, the Hyperspectral imager, is 3 kg): the envelope stays
+    today's lightest class at or above the mass, still booked with no sensor type, as an internal nadir box."""
+    heavy = G1_CUSTOM_PAYLOAD.model_copy(update={"payload_mass_kg": 20.0, "payload_power_w": 300.0})
+    bom = _booked(heavy, db)
+    assert bom.payload.mass_kg >= 20.0
+    assert bom.payload_booked.sensor_type is None and bom.payload_booked.mount == "internal_window"
+
+
+def test_a_stated_sensor_type_is_kept_on_the_booked_part(db: Path) -> None:
+    bom = _booked(G1_CUSTOM_PAYLOAD.model_copy(update={"payload_sensor_type": "sar"}), db)
+    assert bom.payload_booked.sensor_type == "sar" and bom.payload_booked.mount == "internal"

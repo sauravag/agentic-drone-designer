@@ -127,18 +127,32 @@ def g1_custom(catalog):
 
 
 LIGHT_CUSTOM_KG = 0.35  # no eo_ir comparable inside 0.35 kg ±40 % (SIYI ZT6 0.197, UniPod MT11 0.5335)
+# A Custom payload stated as an EO/IR gimbal: comparables key on its sensor type and booked mass (an untyped Custom
+# keeps no sensor type, Task 11c, so it is priced from no class's rows)
+EO_IR_CUSTOM = G1_CUSTOM_PAYLOAD.model_copy(update={"payload_sensor_type": "eo_ir"})
 
 
-def test_custom_payload_is_priced_at_its_booked_mass(g1_custom, prices):  # kit-fix K-17: the payload as built
-    sizing, bom = g1_custom  # Custom 1.0 kg in the EO/IR 30x zoom class envelope (1.4 kg); comparables key on mass ±40 %
-    assert bom.payload_booked is not None
-    light = bom.model_copy(update={"payload_booked": bom.payload_booked.model_copy(update={"mass_kg": LIGHT_CUSTOM_KG})})
-    (priced,) = [ln for ln in estimate_cost(G1_CUSTOM_PAYLOAD, sizing, bom, None, prices).lines
-                 if ln.bom_field == "payload"]
-    (unpriced,) = [ln for ln in estimate_cost(G1_CUSTOM_PAYLOAD, sizing, light, None, prices).lines
-                   if ln.bom_field == "payload"]
-    assert priced.is_priced  # the 0.854-0.920 kg eo_ir comparables are inside 1.0 kg ±40 %
-    assert not unpriced.is_priced  # ... but not inside 0.35 kg ±40 %, although the class row is 1.4 kg
+def _payload_line(req, sizing, bom, prices):
+    (line,) = [ln for ln in estimate_cost(req, sizing, bom, None, prices).lines if ln.bom_field == "payload"]
+    return line
+
+
+def test_custom_payload_is_priced_at_its_booked_mass(catalog, prices):  # kit-fix K-17: the payload as built
+    sizing = size_aircraft(EO_IR_CUSTOM)
+    bom = select_bom(catalog, component_needs(sizing, EO_IR_CUSTOM))  # 1.0 kg in the EO/IR 30x zoom envelope (1.4 kg)
+    assert bom.payload_booked is not None and bom.payload_booked.sensor_type == "eo_ir"
+    lighter = bom.payload_booked.model_copy(update={"mass_kg": LIGHT_CUSTOM_KG})
+    light = bom.model_copy(update={"payload_booked": lighter})
+    assert _payload_line(EO_IR_CUSTOM, sizing, bom, prices).is_priced  # 0.854-0.920 kg eo_ir rows in 1.0 kg ±40 %
+    assert not _payload_line(EO_IR_CUSTOM, sizing, light, prices).is_priced  # none in 0.35 kg ±40 %
+
+
+def test_an_untyped_custom_payload_is_not_priced_from_a_class_s_sensor(g1_custom, prices):
+    """Task 11c ruling (Decision 2): an untyped Custom payload keeps no sensor type, so no class's comparables (no
+    EO/IR prices) stand in for it: its line has no estimate."""
+    sizing, bom = g1_custom
+    assert bom.payload_booked.sensor_type is None
+    assert not _payload_line(G1_CUSTOM_PAYLOAD, sizing, bom, prices).is_priced
 
 
 def test_custom_payload_cost_line_is_named_like_its_bom_row(g1_custom, prices):  # review M3: not the class product

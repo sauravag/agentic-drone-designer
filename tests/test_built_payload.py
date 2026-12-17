@@ -19,8 +19,10 @@ from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.ui import presenters
 from tests.reference_designs import G1_CUSTOM_PAYLOAD, G1_EPP_HAND
 
-# The generic class a 1.0 kg Custom payload is matched to (1.4 kg; the 1.2 kg LiDAR class was removed 2026-12-17)
-G1_CLASS: Final[str] = "EO/IR 30x zoom + LRF gimbal"
+# The generic class a 1.0 kg untyped Custom payload is matched to: the lightest internal-mount class at or above its
+# mass (Task 11c ruling, Decision 2: an internal nadir box), the Comms relay radio, 1.5 kg (was the LiDAR class, 1.2 kg,
+# removed 2026-12-17)
+G1_CLASS: Final[str] = "Comms relay radio"
 
 
 def _design(catalog: Path, req: OperationalRequirements) -> tuple[SizingOutput, SelectedBOM]:

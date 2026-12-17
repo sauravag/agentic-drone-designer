@@ -192,9 +192,11 @@ def test_named_model_bom_line(catalog: Path) -> None:
 
 def test_custom_bom_line_matches_today(catalog: Path) -> None:
     part = payload_part(catalog, _payload_needs(model=CUSTOM_PAYLOAD, mass=1.0))
-    assert part == match_payload(catalog, 1.0)  # Custom: today's lightest-generic-at-or-above match
-    # the LiDAR class (1.20 kg) was removed on 2026-12-17, so 1.0 kg rounds up to the next class
-    assert (part.name, part.mass_kg) == ("EO/IR 30x zoom + LRF gimbal", 1.40)
+    # an untyped Custom: the lightest internal-mount generic class at or above its mass (Task 11c ruling, Decision 2);
+    # the LiDAR class (1.20 kg) was removed on 2026-12-17, and the EO/IR 30x zoom gimbal (1.40 kg) is external
+    assert part == match_payload(catalog, 1.0, internal_first=True)
+    assert (part.name, part.mass_kg) == ("Comms relay radio", 1.50)
+    assert match_payload(catalog, 1.0).name == "EO/IR 30x zoom + LRF gimbal"  # without the flag: every class
 
 
 def test_component_needs_copies_payload_model() -> None:
