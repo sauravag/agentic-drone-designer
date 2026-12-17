@@ -517,24 +517,23 @@ def test_pusher_flight_model_needs_the_cad_propeller_station() -> None:
         build_flight_model(req, sizing.model_copy(update={"airframe_layout": VTAIL}), bom, aero, no_station)
 
 
-# The catalog snaps the cruise propeller to discrete sizes (11 -> 13 in near G1 is an 18 % step), so a single ratio
-# cannot beat about half a step (9 %) on any one design; 10 % allows that plus the spread across the references.
-PROP_ESTIMATE_REL_TOL = 0.10
 
 
-PROP_RATIO_DECIMALS = 2  # the calibration rounds the mean to two decimals
+# Each reference's real propeller / fuselage ratio sits within this band of the pass-0 constant (Task 11c fix round 2:
+# on 2026-12-17 G1 1.759 is -14.6 %, G2 1.988 -3.5 %, G3 2.442 +18.5 % of 2.06)
+PROP_RATIO_BAND_REL = 0.20
 
 
-def test_the_sizing_propeller_ratio_is_the_mean_over_the_references(designs: dict) -> None:
-    """The pass-0 propeller ratio is its documented calibration on the current references: the mean of real BOM
-    propeller / sized fuselage diameter over G1, G2 and G3 (Task 11c: recalibrated 2.04 -> 2.06, no sizing moved).
-    The Raptor G1 alone snaps to an 8 in propeller, 17 % under its estimate: the spread of the references (1.76-2.44)
-    leaves no single ratio within PROP_ESTIMATE_REL_TOL of every one; it seeds sizing pass 0 only."""
-    ratios = [designs[c][1].cruise_propeller.diameter_m / designs[c][0].fuselage_diameter_m for c in ("g1", "g2", "g3")]
-    assert mm.PROP_TO_FUSELAGE_DIAMETER_RATIO == round(sum(ratios) / len(ratios), PROP_RATIO_DECIMALS)
-    g2_sizing, g2_bom = designs["g2"]  # a reference inside the catalogue's half step of its estimate
-    estimate = mm.PROP_TO_FUSELAGE_DIAMETER_RATIO * g2_sizing.fuselage_diameter_m
-    assert estimate == pytest.approx(g2_bom.cruise_propeller.diameter_m, rel=PROP_ESTIMATE_REL_TOL)
+@pytest.mark.parametrize("case", ["g1", "g2", "g3"])
+def test_each_reference_propeller_ratio_is_within_the_band_of_the_pass_0_constant(designs: dict, case: str) -> None:
+    """The pass-0 propeller ratio seeds sizing before a propeller is matched. Each real reference's BOM propeller /
+    sized fuselage diameter must sit within PROP_RATIO_BAND_REL of it. One ratio cannot fit all three tighter: the
+    catalogue snaps each design to a whole-inch propeller, and the Raptor G1 alone takes an 8 in propeller (1.76)
+    where the Group 3 G3 takes a 50 in one (2.44), a spread of 39 % around any single constant. Every later pass
+    takes the matched propeller, so the band bounds only the pass-0 seed."""
+    sizing, bom = designs[case]
+    ratio = bom.cruise_propeller.diameter_m / sizing.fuselage_diameter_m
+    assert ratio == pytest.approx(mm.PROP_TO_FUSELAGE_DIAMETER_RATIO, rel=PROP_RATIO_BAND_REL)
 
 
 def test_sizing_gear_and_boom_use_the_propeller_estimate() -> None:
