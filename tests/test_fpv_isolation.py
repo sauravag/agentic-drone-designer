@@ -33,8 +33,9 @@ from tests.reference_designs import G1_ELECTRIC_FW
 # internal payload is placed and wired in the pod and the kit cuts its belly window
 # (docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md). Task 11c: g1 sizing, layout, params,
 # jsbsim, vsp_geometry and kit, and g1_kit's kit, moved: G1 carries the NextVision Raptor (user decision 2026-12-17)
-# and its shallow root takes the WR-01 fallbacks (same notes file).
-FIXED_WING_GOLDEN_DIGEST: Final[str] = "0b3ffce4fdcd6166d46437130c5c1097a768a23536cdcb1f818aedb74ed48e4f"
+# and its shallow root takes the WR-01 fallbacks (same notes file); then the saved kit designs gained the
+# g1_hand_custom record (the old g1_hand, kept for the two pod tests calibrated on it) and its README note.
+FIXED_WING_GOLDEN_DIGEST: Final[str] = "7277413fcc77715f086f431f97059da70128c1d74610c38d4d33e0988417ac07"
 PRE_FPV_TABLES: Final[frozenset[str]] = frozenset({
     "cruise_motors", "vtol_motors", "ice_generators", "cells", "propellers", "escs", "payloads",
     "gps_units", "airspeed_sensors", "power_modules", "rc_receivers", "telemetry_links"})
