@@ -240,3 +240,81 @@ def test_the_llm_cannot_move_the_root_thickness() -> None:
     proposal = Adjustment(knob=ROOT_THICKNESS_SCALE_KEY, direction="increase", reason="thicker root")
     assert _refused(proposal, [])
     assert not _refused(Adjustment(knob="aspect_ratio", direction="increase", reason="L/D"), [])
+
+
+# ------------------------------------------------------------------------------ fix round 1 (6e review) ---
+def test_sizing_selects_the_epp_spar_on_the_blended_envelope_and_the_kit_selects_the_same(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sizing's own path (mass_model -> epp_wing_spar_mass_kg) sees the scale, and the kit's inputs built from the
+    sized output select the same spar with the same mass."""
+    from src.tools.sizing import mass_model
+    from src.tools.structures.spar_tube import epp_wing_spar
+
+    seen: list[tuple[WingSparInputs, float]] = []
+    real = mass_model.epp_wing_spar_mass_kg
+
+    def spy(wing: WingSparInputs, *args: object, **kwargs: object) -> float:
+        seen.append((wing, real(wing, *args, **kwargs)))
+        return seen[-1][1]
+
+    monkeypatch.setattr(mass_model, "epp_wing_spar_mass_kg", spy)
+    sized = size_aircraft(G1_EPP_HAND, {ROOT_THICKNESS_SCALE_KEY: 1.06})
+    assert seen and all(wing.root_thickness_scale == 1.06 for wing, _ in seen)
+    last_wing, last_kg = seen[-1]
+    kit_wing = kit_wing_spar_inputs(sized, SETTINGS)
+    assert kit_wing.root_thickness_scale == 1.06
+    kit_spar = epp_wing_spar(kit_wing, SETTINGS)
+    # sizing's last evaluation and its output differ in MTOW by ~1e-12 relative, so compare the stock layout
+    assert _stock(kit_spar.plan) == _stock(epp_wing_spar(last_wing, SETTINGS).plan)
+    assert kit_spar.mass_kg(SETTINGS) == pytest.approx(last_kg, rel=1e-6)
+
+
+def _stock(plan: object) -> tuple[object, ...]:
+    return (*((s.tube, tuple(i.tube for i in s.inserts), s.sleeved) for s in plan.segments), plan.socket)
+
+
+def test_the_root_drag_enters_cd0_times_the_finish_and_misc_factors(monkeypatch: pytest.MonkeyPatch,
+                                                                    epp_sized: SizingOutput) -> None:
+    from src.tools.sizing import mission_solver
+    from src.tools.sizing.aero_model import EPP_SURFACE_DRAG_FACTOR, MISC_DRAG_FACTOR
+
+    raw: list[float] = []
+    real = mission_solver.wing_profile_drag_delta
+
+    def spy(*args: object) -> float:
+        raw.append(real(*args))
+        return raw[-1]
+
+    monkeypatch.setattr(mission_solver, "wing_profile_drag_delta", spy)
+    blended = size_aircraft(G1_EPP_HAND, {ROOT_THICKNESS_SCALE_KEY: 1.06})
+    # the same geometry (MTOW equal to ~1e-12 relative: the pack and every part are unchanged)
+    assert blended.wing_area_m2 == pytest.approx(epp_sized.wing_area_m2, rel=1e-9)
+    assert raw[-1] > 0.0
+    assert blended.cd0 - epp_sized.cd0 == pytest.approx(MISC_DRAG_FACTOR * EPP_SURFACE_DRAG_FACTOR * raw[-1],
+                                                        rel=1e-6)
+
+
+def test_the_epp_foam_reach_of_the_18mm_sleeve_at_the_reference_scales(epp_wing: WingSparInputs) -> None:
+    """Pinned (spec addendum, decision 2026-12-17, the lever order): g1_epp_hand at the 55 mm kit joint."""
+    def reach(scale: float) -> float:
+        wing = dataclasses.replace(epp_wing, root_thickness_scale=scale)
+        return depth_limit_m(wing_foam_depth_at(wing, SETTINGS), SLEEVE_OD_M, KIT_JOINT_M, wing.semi_span_m)
+
+    assert [round(reach(s) * 1e3, 1) for s in (1.0, 1.06, ROOT_THICKNESS_CAP)] == [154.8, 237.3, 300.2]
+
+
+def test_one_root_scale_check_serves_the_blend_and_the_polar() -> None:
+    from src.tools.aero_cad.root_blend import check_root_scale
+
+    with pytest.raises(ValueError) as by_blend:
+        check_root_scale(0.99)
+    with pytest.raises(ValueError) as by_polar:
+        wing_profile_drag_delta("sd7037", RE_G1, None, 0.99, 0.5)
+    assert str(by_polar.value) == str(by_blend.value)
+    check_root_scale(1.0)  # no raise
+
+
+def test_the_kit_epp_foam_carries_the_root_scale(epp_blended: SizingOutput) -> None:
+    from src.tools.fabrication.epp_kit import kit_epp_foam
+
+    assert kit_epp_foam(epp_blended).root_thickness_scale == 1.06

@@ -25,7 +25,9 @@ ROOT_BLEND_BASIS: Final[str] = (
 SCALED_SECTION_CACHE_SIZE: Final[int] = 512
 
 
-def _check_root_scale(root_scale: float) -> None:
+def check_root_scale(root_scale: float) -> None:
+    """Raise ValueError unless `root_scale` is a finite root thickness scale of at least 1 (the one check the blend
+    law and the sizing polar share)."""
     if not (math.isfinite(root_scale) and root_scale >= 1.0):
         raise ValueError(f"the root thickness scale must be a finite number >= 1, got {root_scale!r}")
 
@@ -33,7 +35,7 @@ def _check_root_scale(root_scale: float) -> None:
 def thickness_scale_at(eta: float, root_scale: float) -> float:
     """The section's thickness scale at span fraction `eta`: `root_scale` to ROOT_HOLD_ETA, linear to 1 at
     ROOT_FADE_END_ETA, 1 outboard. Exactly 1.0 everywhere when `root_scale` is 1."""
-    _check_root_scale(root_scale)
+    check_root_scale(root_scale)
     if not 0.0 <= eta <= 1.0:  # also refuses NaN
         raise ValueError(f"the span fraction eta must lie in [0, 1], got {eta!r}")
     if eta <= ROOT_HOLD_ETA:

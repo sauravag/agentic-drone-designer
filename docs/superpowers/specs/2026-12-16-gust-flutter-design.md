@@ -178,7 +178,10 @@ Each lever runs only when the one before it still leaves the wing refused.
      ×1.06 (t/c 9.2 → ~9.75 %) builds: 16×14 root, 18×16 socket, spar 120 g against 110 g for the no-gust plan.
    - A shorter fade, ending at y = 0.25 m, needs ×1.14. The 1.15 cap covers that worst probed case.
    - Drag: NeuralFoil cd_min at Re 1.97e5 is 0.00911 at ×1.0, 0.00921 at ×1.04 and 0.00949 at ×1.137. Area-weighted
-     over the blend, ΔCD0 is below 0.5 % (an estimate).
+     over the blend, ΔCD0 is below 0.5 % (an estimate). **Measured (Task 6e sizing probe; the form, CD0 rises by
+     MISC_DRAG_FACTOR × surface finish × the blend-weighted Δcd_min, is pinned by `tests/test_root_blend.py::
+     test_the_root_drag_enters_cd0_times_the_finish_and_misc_factors`):** g1's CD0 rises +0.27 % at ×1.06 and +0.78 % at
+     ×1.15 (0.018901 → 0.018953 → 0.019049), so the cap exceeds the 0.5 % estimate.
    - Scope: built-up wings only. It does not help the EPP wing, whose limit is insertion, not depth.
      **Superseded 2026-12-17** (decision "the lever order" below): the EPP wing's limit became the sleeve's foam
      reach, which the thicker root extends, so the EPP wing takes this lever too.
@@ -202,9 +205,12 @@ Each lever runs only when the one before it still leaves the wing refused.
   1. bonded inserts (Tasks 6a–6d; no knob);
   2. the thicker root, `root_thickness_scale`, to its cap (Tasks 6e/6f; rule-only, not a user setting). It applies
      to the EPP wing too (see below);
-  3. the pod widened just enough for the centreline overwrap between the wing-box plates (Task 6f2): the smallest
-     pod-width growth that gives the overwrap room, reported with its drag and mass cost through the existing
-     pod-growth reporting, and applied only after the thicker root;
+  3. the pod widened just enough for the centreline overwrap between the wing-box plates (Task 6f2). **Ruling
+     (controller, Task 6e review):** the kit never decides. It refuses with cause `overwrap_gap`, giving the needed
+     vs available mm between the wing-box plates. 6f2 adds a rule-only sizing parameter, the minimum pod width for
+     the overwrap; the pod sizing honours it, and the growth is reported, with its drag and mass cost, through the
+     existing pod-growth reporting. The critic (6g `_rule_fixes`) sets it only when `root_thickness_scale` is at
+     its 1.15 cap and the overwrap still does not fit;
   4. aspect ratio down (the existing knob, to its bound);
   5. refuse, with the multiplier.
 - **One bond constant**: `DEFAULT_EPOXY_LAP_SHEAR_PA` = 1000 psi (Task 6c2) for the overwrap, the inserts and the
@@ -213,9 +219,9 @@ Each lever runs only when the one before it still leaves the wing refused.
   foam wings" below).** The EPP root is the continuous tube with the bonded sleeve (decision above). At ×1.425 it is
   refused because the foam admits the 18 mm sleeve only to y = 154.8 mm; a thicker root is exactly what extends that
   reach. So the blend law also scales the EPP wing's foam depth envelope (`spar_tube.wing_foam_depth_at`, Task 6e),
-  sizing selects the EPP spar on it, and the critic's thickness step is open to the EPP wing. Task 6e's probe
-  (task6e-logs/probe_polar.log): the 18 mm foam reach on g1_epp_hand at the 55 mm joint is 154.8 mm at ×1.00,
-  237.3 mm at ×1.06 and 300.2 mm at ×1.15 (the cap).
+  sizing selects the EPP spar on it, and the critic's thickness step is open to the EPP wing. Pinned by
+  `tests/test_root_blend.py::test_the_epp_foam_reach_of_the_18mm_sleeve_at_the_reference_scales`: the 18 mm foam
+  reach on g1_epp_hand at the 55 mm joint is 154.8 mm at ×1.00, 237.3 mm at ×1.06 and 300.2 mm at ×1.15 (the cap).
 
 ### The insert model
 

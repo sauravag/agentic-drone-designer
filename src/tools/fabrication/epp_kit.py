@@ -168,7 +168,8 @@ def block_note(sizing: SizingOutput, pad_m: float, nose_m: float, settings: Fabr
 
 
 def kit_epp_foam(sizing: SizingOutput) -> EppFoam:
-    """The foam inputs sizing used, from its output (the densities it carries, the airfoils' t/c and its speeds)."""
+    """The foam inputs sizing used, from its output (the densities it carries, the airfoils' t/c, its speeds and the
+    root thickness scale of the wing spar's foam envelope)."""
     panel, block = sizing.epp_panel_density_kg_m3, sizing.epp_block_density_kg_m3
     if panel is None or block is None or sizing.v_cruise_ms is None:
         raise KitUnavailable(f"the EPP design does not carry the foam densities and speeds it was sized with; "
@@ -176,7 +177,8 @@ def kit_epp_foam(sizing: SizingOutput) -> EppFoam:
     return EppFoam(panel, block, airfoil_thickness_ratio(sizing.airfoil), airfoil_thickness_ratio(TAIL_AIRFOIL_NAME),
                    v_cruise_ms=sizing.v_cruise_ms, v_stall_ms=sizing.v_stall_ms, v_loiter_ms=sizing.v_loiter_ms,
                    wing_airfoil=sizing.airfoil, v_stall_takeoff_ms=sizing.v_stall_takeoff_ms,
-                   is_pusher=layout_spec(sizing.airframe_layout).propeller != TRACTOR_PROPELLER)
+                   is_pusher=layout_spec(sizing.airframe_layout).propeller != TRACTOR_PROPELLER,
+                   root_thickness_scale=sizing.root_thickness_scale)
 
 
 def epp_tail_spars(sizing: SizingOutput, settings: FabricationSettings) -> TailSparMembers:

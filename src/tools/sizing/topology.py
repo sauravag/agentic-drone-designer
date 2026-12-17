@@ -27,6 +27,7 @@ HAND_LAUNCH_PITCH_DEG: Final[float] = 10.0  # nose-up attitude at release
 # 2026-11-24): sizing trips NeuralFoil at this chord fraction and VSPAERO's ParasiteDrag runs this laminar fraction,
 # so both models describe the same aircraft. Runway and VTOL designs keep their models' defaults.
 HAND_LAUNCH_LAMINAR_FRACTION: Final[float] = 0.30
+VTOL_ROTOR_COUNT: Final[int] = 4  # a quadplane's lift rotors
 ELECTRIC_MAX_MTOW_KG: Final[float] = 15.0
 ELECTRIC_MAX_ENDURANCE_H: Final[float] = 3.0
 

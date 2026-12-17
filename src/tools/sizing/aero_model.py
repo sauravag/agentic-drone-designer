@@ -12,7 +12,7 @@ import numpy as np
 
 from src.schemas.requirements import EPP_WING
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
-from src.tools.aero_cad.root_blend import blend_span_weight, scaled_section
+from src.tools.aero_cad.root_blend import blend_span_weight, check_root_scale, scaled_section
 from src.tools.sizing.layouts import BoomSet
 
 RE_LOW_MAX: Final[float] = 3e5  # below: SD7037
@@ -144,8 +144,7 @@ def wing_profile_drag_delta(name: str, reynolds: float, laminar_fraction: Option
     blend's chord-weighted span fraction): (cd_min(s_root) - cd_min(1)) x `blend_span_weight(taper_ratio)`. Both
     polars are taken on the repanelled section, so the difference carries no repanelling offset against the base
     polar (up to 9e-6 on mh32 at Re 1.97e5, probed in Task 6e). 0.0 exactly at a scale of 1."""
-    if not (math.isfinite(root_scale) and root_scale >= 1.0):
-        raise ValueError(f"the root thickness scale must be a finite number >= 1, got {root_scale!r}")
+    check_root_scale(root_scale)
     if root_scale == 1.0:
         return 0.0
     rise: float = (_scaled_cd_min(name, reynolds, laminar_fraction, root_scale)

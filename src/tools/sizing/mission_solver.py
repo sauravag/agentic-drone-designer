@@ -15,11 +15,11 @@ from scipy.optimize import brentq
 
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, Chemistry, DesignAssumptions
 from src.schemas.avionics_set import AvionicsSet
-from src.schemas.components import Battery, ComponentNeeds, Payload
+from src.schemas.components import Battery, Payload
 from src.schemas.knobs import CD0_CORRECTION_KEY, OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS, ROOT_THICKNESS_SCALE_KEY
 from src.schemas.payload_catalog import payload_spec
 from src.schemas.propulsion import PropulsionMatch
-from src.schemas.requirements import CUSTOM_PAYLOAD, EPP_WING, OperationalRequirements
+from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import ChoiceReason, PropulsionChoice, SizingOutput, TrippedLimit
 from src.tools.sizing.aero_model import (
     AirfoilPolar,
@@ -48,6 +48,7 @@ from src.tools.sizing.epp_mass import EppFoam, SparTubeError, airfoil_thickness_
 from src.tools.sizing.errors import BeyondGroup3Error, MassSpiralError, NeitherPowertrainError
 from src.tools.sizing.errors import SizingDivergenceError  # re-exported: callers import it from here
 from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME, TRACTOR_PROPELLER, WING_TAPER_RATIO, BoomSet, layout_spec
+from src.tools.sizing.matcher_needs import component_needs  # noqa: F401 (re-exported: callers import it here)
 from src.tools.sizing.mass_model import (
     Geometry,
     MatchedHardware,
@@ -83,6 +84,7 @@ from src.tools.sizing.mission_profile import (
 from src.tools.sizing.propulsion_loop import MatchedSizing, flight_points, match_context, matched_hardware, \
     size_with_matching
 from src.tools.sizing import topology
+from src.tools.sizing.topology import VTOL_ROTOR_COUNT  # re-exported: cad_packer and wiring_runs import it here
 from src.tools.sizing.topology import (Airframe, HandLaunchLimits,
                                        GroupClassificationError, LaunchMethod, Propulsion, classify_group,
                                        effective_max_stall_speed_ms,
@@ -106,7 +108,6 @@ DIVERGENCE_MTOW_KG: Final[float] = 3 * 599.0
 MAX_AIRFOIL_PASSES: Final[int] = 5
 RE_REFRESH_TOL: Final[float] = 0.10
 INITIAL_AIRFOIL: Final[tuple[str, float]] = ("sd7037", 2e5)
-VTOL_ROTOR_COUNT: Final[int] = 4
 SEED_FIXED_MASS_FACTOR: Final[float] = 4.0  # fixed mass is about a quarter of MTOW at the first guess
 SEED_OFFSET_KG: Final[float] = 1.0
 EXCESS_DECIMALS: Final[int] = 2  # a mass over a ceiling, in kg (K-74)
@@ -730,57 +731,3 @@ def _neither_closes(electric: Optional[SizingDivergenceError],
     reasons: str = f"electric: {electric}; series hybrid: {hybrid}" if electric is not None else str(hybrid)
     kind = NeitherPowertrainMatchError if isinstance(hybrid, PropulsionMatchError) else NeitherPowertrainError
     return kind(f"Neither powertrain closes the mission: {reasons}")
-
-
-def component_needs(sizing: SizingOutput, req: OperationalRequirements) -> ComponentNeeds:
-    """Translate a converged design into SI hardware requirements for the COTS matcher."""
-    is_quad: bool = sizing.airframe_topology == "quadplane_vtol"
-    is_hybrid: bool = sizing.propulsion_type == "series_hybrid"
-    match: Optional[PropulsionMatch] = sizing.propulsion_match
-    return ComponentNeeds(
-        cruise_power_w=sizing.cruise_motor_power_w,
-        battery_energy_j=sizing.battery_energy_j,
-        battery_peak_power_w=sizing.battery_peak_power_w,
-        battery_chemistry="lipo" if is_hybrid else None,  # hybrid buffer needs 25C discharge
-        payload_mass_kg=sizing.payload_mass_kg,  # the booked mass, so a Custom re-match is idempotent
-        vtol_thrust_per_motor_n=sizing.vtol_thrust_per_motor_n if is_quad else None,
-        vtol_motor_count=VTOL_ROTOR_COUNT,
-        generator_power_w=sizing.generator_power_w if is_hybrid else None,
-        generator_booked_kg=sizing.empty_mass_breakdown.get("generator") if is_hybrid else None,
-        flight_controller=req.flight_controller,
-        companion_computer=req.companion_computer,
-        payload_model=req.payload_model,
-        # A named model carries the designer's power; Custom keeps matching by mass alone, as before.
-        payload_power_w=None if req.payload_model == CUSTOM_PAYLOAD else req.payload_power_w,
-        payload_booked_power_w=req.payload_power_w if req.payload_model == CUSTOM_PAYLOAD else None,
-        **{**_matched_names(match, is_quad), **_pack_names(sizing)},  # the booked pack's cell wins
-        **_avionics_names(sizing.avionics_set),
-    )
-
-
-def _pack_names(sizing: SizingOutput) -> dict[str, object]:
-    """The cell and series of the pack sizing booked (kit-fix 5.1); a record sized before the pack loop keeps the
-    match's (from `_matched_names`)."""
-    if sizing.battery_cell_name is None or sizing.battery_series is None:
-        return {}
-    return {"cell_name": sizing.battery_cell_name, "battery_series": sizing.battery_series}
-
-
-def _avionics_names(avionics: Optional[AvionicsSet]) -> dict[str, object]:
-    """The ComponentNeeds names of the named avionics sizing chose (none for a record sized before them)."""
-    if avionics is None:
-        return {}
-    return {"gps_name": avionics.gps.name, "airspeed_sensor_name": avionics.airspeed.name if avionics.airspeed else None,
-            "power_module_name": avionics.power_module.name, "rc_receiver_name": avionics.receiver.name,
-            "telemetry_link_name": avionics.telemetry.name, "avionics_notes": avionics.budget_notes}
-
-
-def _matched_names(match: Optional[PropulsionMatch], is_quad: bool) -> dict[str, object]:
-    """The ComponentNeeds part names of the matched set (none for a record sized before matching)."""
-    if match is None:
-        return {}
-    lift: dict[str, object] = ({"vtol_motor_name": match.lift_motor, "vtol_propeller_name": match.lift_rotor,
-                                "vtol_esc_name": match.lift_esc} if is_quad else {})
-    return {"cruise_motor_name": match.cruise_motor, "cruise_propeller_name": match.cruise_propeller,
-            "cruise_esc_name": match.cruise_esc, "cell_name": match.cell_name, "battery_series": match.series,
-            **lift}

@@ -209,3 +209,4 @@ delta is exactly 0.0, and `parasite_drag_coefficient` adds it as `+ 0.0`). Left 
 | `tests/test_layout_golden.py::test_reference_outputs_unchanged[g1-sizing]` | Task 6e | new key `"root_thickness_scale": 1.0`, no value change |
 | `tests/test_layout_golden.py::test_reference_outputs_unchanged[g2-sizing]` | Task 6e | the same |
 | `tests/test_layout_golden.py::test_reference_outputs_unchanged[g3-sizing]` | Task 6e | the same |
+| `tests/test_fpv_isolation.py::test_fixed_wing_run_outputs_match_the_goldens` | Task 6e | the same (it compares g1's sizing snapshot) |
