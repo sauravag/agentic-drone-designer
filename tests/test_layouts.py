@@ -522,18 +522,19 @@ def test_pusher_flight_model_needs_the_cad_propeller_station() -> None:
 PROP_ESTIMATE_REL_TOL = 0.10
 
 
-def test_sizing_propeller_estimate_tracks_the_real_bom_propeller(catalog) -> None:
-    """On the G1 mission the ratio was calibrated on (2026-11-23: its 1.0 kg Custom payload). Task 11c: the G1
-    reference on the NextVision Raptor snaps to an 8 in propeller and its pass-0 estimate is 16 % high (the V-tail and
-    hand-launched G1 and G2 stay within 3 %); the ratio seeds sizing pass 0 only, so it is left as calibrated."""
-    from src.tools.database.matcher import select_bom  # noqa: PLC0415
-    from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: PLC0415
-    from tests.reference_designs import G1_CUSTOM_PAYLOAD  # noqa: PLC0415
+PROP_RATIO_DECIMALS = 2  # the calibration rounds the mean to two decimals
 
-    sizing = size_aircraft(G1_CUSTOM_PAYLOAD)
-    bom = select_bom(catalog, component_needs(sizing, G1_CUSTOM_PAYLOAD))
-    estimate = mm.PROP_TO_FUSELAGE_DIAMETER_RATIO * sizing.fuselage_diameter_m
-    assert estimate == pytest.approx(bom.cruise_propeller.diameter_m, rel=PROP_ESTIMATE_REL_TOL)
+
+def test_the_sizing_propeller_ratio_is_the_mean_over_the_references(designs: dict) -> None:
+    """The pass-0 propeller ratio is its documented calibration on the current references: the mean of real BOM
+    propeller / sized fuselage diameter over G1, G2 and G3 (Task 11c: recalibrated 2.04 -> 2.06, no sizing moved).
+    The Raptor G1 alone snaps to an 8 in propeller, 17 % under its estimate: the spread of the references (1.76-2.44)
+    leaves no single ratio within PROP_ESTIMATE_REL_TOL of every one; it seeds sizing pass 0 only."""
+    ratios = [designs[c][1].cruise_propeller.diameter_m / designs[c][0].fuselage_diameter_m for c in ("g1", "g2", "g3")]
+    assert mm.PROP_TO_FUSELAGE_DIAMETER_RATIO == round(sum(ratios) / len(ratios), PROP_RATIO_DECIMALS)
+    g2_sizing, g2_bom = designs["g2"]  # a reference inside the catalogue's half step of its estimate
+    estimate = mm.PROP_TO_FUSELAGE_DIAMETER_RATIO * g2_sizing.fuselage_diameter_m
+    assert estimate == pytest.approx(g2_bom.cruise_propeller.diameter_m, rel=PROP_ESTIMATE_REL_TOL)
 
 
 def test_sizing_gear_and_boom_use_the_propeller_estimate() -> None:

@@ -82,11 +82,12 @@ FUEL_SYSTEM_FRACTION: Final[float] = 0.15  # tank + lines + pump, of fuel mass
 CF_TUBE_WALL_KG_M2: Final[float] = 1.6
 LIFT_BOOM_COUNT: Final[int] = 2  # two longitudinal booms, two lift rotors each
 # Sizing's cruise-propeller diameter estimate (the propeller is not chosen until the BOM), as a multiple of the sized
-# fuselage diameter. Calibrated 2026-11-23 as the mean of real BOM propeller / sized fuselage diameter over the
-# reference designs (fresh size_aircraft + select_bom on the seed catalog): G1 0.2794/0.1263 = 2.211,
-# G2 0.4064/0.2128 = 1.909, G3 0.8128/0.4046 = 2.009; mean 2.043, rounded to 2.04.
+# fuselage diameter: the mean of real BOM propeller / sized fuselage diameter over the reference designs (fresh
+# size_aircraft + select_bom on the seed catalog). Recalibrated 2026-12-17 (Task 11c, G1 on the NextVision Raptor):
+# G1 0.2032/0.1156 = 1.759, G2 0.4572/0.2300 = 1.988, G3 1.2700/0.5201 = 2.442; mean 2.063, rounded to 2.06. (Was
+# 2.04, 2026-11-23: G1 2.211, G2 1.909, G3 2.009.) No reference's sizing moved: it seeds pass 0 only.
 # Used on sizing pass 0 only: every later pass takes the matched cruise propeller's diameter (spec 6.5).
-PROP_TO_FUSELAGE_DIAMETER_RATIO: Final[float] = 2.04
+PROP_TO_FUSELAGE_DIAMETER_RATIO: Final[float] = 2.06
 
 
 @dataclass(frozen=True)
