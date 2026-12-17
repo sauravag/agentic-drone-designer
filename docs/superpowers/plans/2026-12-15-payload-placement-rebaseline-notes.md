@@ -168,6 +168,8 @@ Task 12 (2026-12-17, Docker `isr-forge:latest`, branch `feat/payload-placement`,
 `python -m src.main --spec outputs/payload_a/g2_hyperspectral.json --outputs outputs/payload_a/runs` (aero/CAD and
 SITL on). Run `20261217T183039Z-g2-hyperspectral`: exit 0, converged after 0 critic iterations, SITL passed (replay
 attempt 2). MTOW 25.089 kg (Group 3), as built 25.097 kg, static margin 0.096 (band 0.08-0.14, wing station 0.35).
+Pod, sized -> built: 230 x 1610 mm -> 267 x 1610 mm (+37 mm diameter, +0 mm length; the 12S20P pack sets it, the payload
+needs 267 mm at 1.396 m so it adds nothing).
 - Holds: the payload part's vertices lie at most 0.106 m from the axis in a 0.133 m pod radius, x 0.787-1.037 m of
   1.610 m; `collision_count == 0`; the headline row reads "inside the pod, belly window".
 - Does not hold: no kit (`kit_dir` None), so no `Belly window BW-1:` build-sheet line; the report has no `payload pod: the `
@@ -186,6 +188,16 @@ static margin 0.135, `collision_count == 0`, kit built, payload 0.106 m from the
 - `kit/build_sheet.md`: "Belly window BW-1: cut 246 x 146 mm in the fuselage cover under the payload (x = 312-558 mm); P-payload is its frame (2 mm ledge, an estimate); stringers ST-6, ST-7 end at the window; window mounting and the stringer load path are not checked."
 - `design_report.md`: "payload pod: the Custom payload inside is built at 236×1156 mm where the other parts and the sized pod need 173×1171 mm (diameter ×1.37, length ×0.99); fuselage drag area +70%, pod skin area +35%, pod shell mass +249 g (+35%); sizing flies and weighs the built pod (kit closure)".
 - Headline row: "inside the pod, belly window; pod ×1.37 D for it (drag area +70%, shell mass +249 g (+35%))".
+
+**G1 V-tail with the Mini SAR (Task 10 ruling: the Mini SAR stays in the catalogue).** `G1_VTAIL_PUSHER_FW` with
+payload model "Mini SAR" (1.8 kg, 60 W), `python -m src.main --spec outputs/payload_a/g1_vtail_minisar.json --no-sitl`,
+Docker. Run `20261217T220321Z-g1-v-tail-mini-sar`: no crash, exit 1, NOT CONVERGED on one named gate. MTOW 9.01 kg,
+as built 9.100 kg, static margin 0.104 (pass; the balance search ran from SM -0.65 to 0.10), lift_to_drag pass (-12 %),
+reserve pass (21 %), 0 collisions, containment clean, but collisions_and_group FAIL: no laser kit (the centreline overwrap,
+88 mm, does not fit between the 65 mm wing-box plates on the 20x16 mm root, and the larger roots are refused too) and
+the kit-less as-built mass 9.10 kg is over the Group 1 limit 9.07 kg. Report line: "payload pod: the Mini SAR inside
+is built at 202x1180 mm where the other parts and the sized pod need 179x1145 mm (diameter x1.13, length x1.03);
+fuselage drag area +22%, pod skin area +16%, pod shell mass +117 g (+16%)". The design balances; it is reported, not built.
 
 **G3 confirmation (20 kg untyped Custom).** `python -m src.main --spec outputs/payload_a/g3.json` (SITL on; not
 converged, so none flown). Run `20261217T184234Z-g3-hybrid-quadplane`: MTOW 335.55 kg, as built 335.89 kg, static
@@ -206,7 +218,18 @@ owning layer, `as_built.closure._fly_payload_pod`: when the BOM's internal paylo
 (`payload_fit.payload_pod_needed_m`), a no-kit design is re-sized on a pod-only `BuiltMass` (the pod's drag, and a
 `fuselage` item of `pod_shell_kg` at that size) until the pod and MTOW repeat. The design stays the model estimate (no
 kit, `built` None; `kit_pod_anchor_m` None). A design whose payload does not grow the pod, and every kit design, are
-unchanged.
+unchanged. Fix round 1: if a re-size lifts the parts' pod to the payload's or past it (G2 hyperspectral sits on that
+boundary, 267/267 mm), sizing settles on the larger of the two pods with a note instead of failing; the pod passes
+count inside the closure's budget (MAX_BUILT_PASSES); an EPP design whose first pass went through the kit-structure
+model is skipped (its sizing carries the kit model's structure).
+
+Why the rise is what it is, measured (g3, host, same sizing, flown against unflown): at the first closure pass
+(reserve 0.10, what the golden stores) 290.065 kg on the model pod (520 x 3641 mm) -> 296.94 kg on the pod the other
+parts need (524 x 3980 mm; +6.9 kg, +2.4 %: the parts-vs-model pod gap, present on master too) -> 339.341 kg on the pod
+the payload needs (716 x 4370 mm; a further +42.4 kg, +14.3 %): +17.0 % in all. In the pipeline the critic raises the
+reserve to 0.15 first, which moves the base: unflown 335.548 kg, flown 364.356 kg, +8.6 % (+28.8 kg). The same pod costs
+a smaller share of the heavier, more energy-laden 0.15 design, so the golden moves +17 % and the pipeline +8.6 %; the
+two compare different bases, not different code.
 
 Moved (old -> new, reason: the pod is flown and weighed):
 - `g3/sizing.json`, `g3/layout.json`: MTOW 290.065 -> 339.341 kg, 4 closure passes (was 1), pod 716 x 4370 mm flown,

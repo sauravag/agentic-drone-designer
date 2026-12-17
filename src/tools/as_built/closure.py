@@ -42,7 +42,7 @@ from src.schemas.fabrication import FabricationSettings
 from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import CADArtifacts, SizingOutput
 from src.tools.aero_cad import components
-from src.tools.aero_cad.payload_fit import payload_pod_needed_m
+from src.tools.aero_cad.payload_fit import parts_pod_m, payload_pod_needed_m
 from src.tools.as_built.ledger import kit_ledger
 from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import CATALOG_VERSION, catalog_version, ensure_catalog
@@ -396,25 +396,48 @@ def _fly_payload_pod(inputs: _Inputs, closed: ClosedDesign, refusal: Optional[st
     if pod_m is None:
         return closed
     passes = closed.passes
-    for _ in range(MAX_BUILT_PASSES):
+    for _ in range(max(MAX_BUILT_PASSES - passes, 0)):  # the closure's stated budget covers these passes too (M1)
         built = _payload_pod_built(sizing, pod_m)
         new_sizing, new_bom = _sized(inputs, built)
         passes += 1
         new_pod_m = payload_pod_needed_m(new_sizing, new_bom)
-        if new_pod_m is None:
-            raise SizingDivergenceError(f"the payload pod closure: the payload no longer grows the pod at "
-                                        f"{new_sizing.mtow_kg:.3f} kg (it grew it at {sizing.mtow_kg:.3f} kg)")
+        if new_pod_m is None:  # the re-size lifted the parts' pod to the payload's or past it (I1)
+            return _settled_on_larger_pod(inputs, closed, new_sizing, new_bom, built, passes, refusal)
         moved = abs(new_sizing.mtow_kg - sizing.mtow_kg) / new_sizing.mtow_kg
         pod_moved = any(abs(a - b) > POD_DIAMETER_TOLERANCE_M for a, b in zip(new_pod_m, pod_m))
         sizing, bom, pod_m = new_sizing, new_bom, new_pod_m
         if moved < BUILT_LOOP_TOL and not pod_moved:
-            state = ClosureState(sizing, bom, built, None, None, refusal)
-            update = {"structure_source": MODEL_ESTIMATE, "built_mass_passes": passes, "kit_pod_anchor_m": None}
-            notes = (_structure_note(state, None, passes), margin_note(sizing.mtow_kg), *closed.notes[REPORT_NOTE_COUNT:])
-            return ClosedDesign(sizing.model_copy(update=update), bom, None, passes, notes)
+            return _pod_closed(closed, sizing, bom, built, passes, refusal)
     raise SizingDivergenceError(f"the payload pod closure did not settle in {MAX_BUILT_PASSES} passes (MTOW within "
                                 f"{BUILT_LOOP_TOL:g} and the same pod): last {sizing.mtow_kg:.3f} kg, pod "
                                 f"{pod_m[0] * MM_PER_M:.1f} x {pod_m[1] * MM_PER_M:.1f} mm")
+
+
+def _pod_closed(closed: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM, built: BuiltMass, passes: int,
+                refusal: Optional[str], extra: tuple[str, ...] = ()) -> ClosedDesign:
+    """The model-estimate design sized on the pod-only `built` mass (no kit, no built ledger)."""
+    state = ClosureState(sizing, bom, built, None, None, refusal)
+    update = {"structure_source": MODEL_ESTIMATE, "built_mass_passes": passes, "kit_pod_anchor_m": None}
+    notes = (_structure_note(state, None, passes), margin_note(sizing.mtow_kg), *closed.notes[REPORT_NOTE_COUNT:],
+             *extra)
+    return ClosedDesign(sizing.model_copy(update=update), bom, None, passes, notes)
+
+
+def _settled_on_larger_pod(inputs: _Inputs, closed: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM,
+                           built: BuiltMass, passes: int, refusal: Optional[str]) -> ClosedDesign:
+    """I1: the payload no longer grows the pod at this MTOW (the parts' pod met or passed the payload's). The design
+    is flown on the larger of the pod it was sized on and the parts' pod, with a note; never an error. A parts' pod
+    larger than the one flown is booked by one more re-size on it."""
+    parts = parts_pod_m(sizing, bom)
+    larger = (max(built.pod_diameter_m, parts[0]), max(built.pod_length_m, parts[1]))
+    if any(abs(a - b) > POD_DIAMETER_TOLERANCE_M for a, b in zip(larger, (built.pod_diameter_m, built.pod_length_m))):
+        built = _payload_pod_built(sizing, larger)
+        sizing, bom = _sized(inputs, built)
+        passes += 1
+    note = (f"payload pod: the parts' pod ({parts[0] * MM_PER_M:.0f} x {parts[1] * MM_PER_M:.0f} mm) met the pod the "
+            f"payload needs, so sizing flies the larger, {built.pod_diameter_m * MM_PER_M:.0f} x "
+            f"{built.pod_length_m * MM_PER_M:.0f} mm")
+    return _pod_closed(closed, sizing, bom, built, passes, refusal, (note,))
 
 
 def _close(inputs: _Inputs) -> ClosedDesign:
@@ -427,6 +450,9 @@ def _close(inputs: _Inputs) -> ClosedDesign:
         outcome = _outcome(states)
         if outcome is not None:
             outcome = _with_kit_model_note(outcome, states[0])
+            # An EPP design whose first pass was re-sized on the kit-structure model (a kit sizing that the kit then
+            # refused) is left as it is: its sizing carries the kit model's structure, which a pod-only built mass
+            # would replace. No reference design is both EPP, kit-refused and carrying a pod-growing payload.
             no_kit_on_model = outcome.built is None and states[0].kit_model_pod_m is None
             return _fly_payload_pod(inputs, outcome, state.refusal) if no_kit_on_model else outcome
         sized_on, anchor_m = state.next_built, state.anchor_m

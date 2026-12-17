@@ -83,6 +83,11 @@ def is_flown(sizing: SizingOutput) -> bool:
     return sizing.built_pod_diameter_m is not None and sizing.built_pod_length_m is not None
 
 
+def parts_pod_m(sizing: SizingOutput, bom: SelectedBOM) -> PodSize:
+    """The pod the other parts and sizing need, whatever the payload (never smaller than the sized pod)."""
+    return _pod_m(sizing, bom, include_payload=False)
+
+
 def is_flown_by_kit(sizing: SizingOutput) -> bool:
     """True when the flown pod is a kit's (the kit closure anchors it); a no-kit design flies the payload's pod."""
     return is_flown(sizing) and sizing.kit_pod_anchor_m is not None
