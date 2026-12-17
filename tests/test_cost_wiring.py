@@ -156,8 +156,10 @@ def test_parse_awg_inverts_awg_text():
 
 
 # --------------------------------------------------------------------------------------------- pricing ---
-# Task 11c: the G1 reference carries the NextVision Raptor and flies a 3S8P pack (was 4S8P: gauges {8, 10, 18, 26},
-# AS150, XT90): gauges {12, 18, 26}; XT60 x2, XT30 x4, JST-GH x5, servo plugs x5.
+# Task 11c: the `designs` fixture's g1 is the standalone-sized G1 reference (size_aircraft), which on the NextVision
+# Raptor flies an 18650 3S8P pack (the 1.0 kg Custom G1 before it flew 18650 2S16P: gauges {8, 10, 18, 26}, AS150,
+# XT90); closed on its kit (the golden, the README) the Raptor G1 flies a 21700 3S5P instead. Its gauges are
+# {12, 18, 26}; XT60 x2, XT30 x4, JST-GH x5, servo plugs x5.
 def test_g1_wire_metres_and_connectors(designs):
     rows = _rows(designs, "g1")
     lines = _by_item(wiring_lines(rows, default_price_list(), routed=True))
@@ -177,8 +179,8 @@ def test_g1_wire_metres_and_connectors(designs):
 
 
 def test_the_heavy_pack_connectors_are_priced_by_the_pair(catalog):
-    """The AS150 and XT90 lines of a 4S8P G1 (the G1 mission with its 1.0 kg Custom payload, which still flies that
-    pack: the Raptor G1 is a 3S8P on XT60s). Task 5: the XT90 is priced (5e8be54 added the sourced XT90 rows)."""
+    """The AS150 and XT90 lines of the standalone-sized G1 mission with its 1.0 kg Custom payload (an 18650 2S16P pack;
+    the standalone Raptor G1 is an 18650 3S8P on XT60s). Task 5: the XT90 is priced (5e8be54 added the XT90 rows)."""
     sizing = size_aircraft(G1_CUSTOM_PAYLOAD)
     bom = select_bom(catalog, component_needs(sizing, G1_CUSTOM_PAYLOAD))
     rows = estimate_run_rows(sizing, G1_CUSTOM_PAYLOAD, bom.battery)
@@ -195,9 +197,10 @@ def test_wire_and_connectors_are_bought_in_whole_units(designs):  # ruling C-17;
     close = [r for r in prices.exact("wire:silicone:12") if r.unit_qty <= OVERSIZED_LISTING_FACTOR * wire.quantity]
     totals = [math.ceil(wire.quantity / r.unit_qty) * r.price_usd for r in close]
     assert wire.cost_low_usd == pytest.approx(min(totals)) and wire.cost_high_usd == pytest.approx(max(totals))
-    assert wire.cost_low_usd == pytest.approx(4.80) and wire.cost_high_usd == pytest.approx(8.58)  # 2 x two 1 m listings
-    # Task 11c: the G1 V-tail carries the NextVision Raptor (4S5P), so its 12 AWG need is 1.848 m (was 2.059 m with the
-    # 1.0 kg internal Custom payload): 2 x 1 m bought
+    # two 1 m listings, 2 of each
+    assert wire.cost_low_usd == pytest.approx(4.80) and wire.cost_high_usd == pytest.approx(8.58)
+    # Task 11c: the standalone G1 V-tail carries the NextVision Raptor (18650 4S5P), so its 12 AWG need is 1.848 m
+    # (was 2.059 m with the 1.0 kg internal Custom payload): 2 x 1 m bought
     assert any(f.startswith("bought 2 m (2 x 1)") and "need 1.848" in f for f in wire.cost_flags), wire.cost_flags
     assert not any("30.48" in f for f in wire.cost_flags)  # review M1: the 100 ft spool is not one aircraft's buy
     assert wire.cost_basis == "exact"

@@ -83,6 +83,7 @@ def test_cruise_thrust_falls_with_speed_and_rises_with_throttle(design: Any) -> 
     speeds = [5.0 + i * (2.0 * m.v_cruise_ms - 5.0) / 20 for i in range(21)]
     full = [m.cruise_thrust_n(1.0, v) for v in speeds]
     peak = full.index(max(full))
+    assert speeds[peak] <= m.v_cruise_ms  # at cruise the aircraft is already past its thrust peak
     assert peak < len(full) - 1 and all(b < a for a, b in zip(full[peak:], full[peak + 1:]))
     thrusts = [m.cruise_thrust_n(i / 10, 10.0) for i in range(11)]
     # Flat once the rpm reaches tip Mach 0.80 (the re-baselined 4S G1 does from 80 % throttle at 10 m/s); on that
