@@ -154,7 +154,10 @@ def as_built_kg_of(closed: ClosedDesign) -> float:
 def test_g3_is_model_estimate(db: Path) -> None:
     closed = size_as_built(G3_HYBRID_VTOL, None, A, S, db)
     assert closed.sizing.structure_source == "model estimate"
-    assert closed.built is None and closed.passes == 1 and closed.sizing.kit_pod_anchor_m is None
+    # Task 12b: g3's 20 kg untyped Custom rides inside and grows the pod, so with no kit its closure re-sizes on the
+    # pod the payload needs (test_payload_pod_closure): more than one pass, a flown pod, still no kit anchor
+    assert closed.built is None and closed.passes > 1 and closed.sizing.kit_pod_anchor_m is None
+    assert closed.sizing.built_pod_diameter_m is not None
 
 
 def test_kit_refusal_is_no_kit_not_an_exception(db: Path) -> None:

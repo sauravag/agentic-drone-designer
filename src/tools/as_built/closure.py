@@ -42,6 +42,7 @@ from src.schemas.fabrication import FabricationSettings
 from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import CADArtifacts, SizingOutput
 from src.tools.aero_cad import components
+from src.tools.aero_cad.payload_fit import payload_pod_needed_m
 from src.tools.as_built.ledger import kit_ledger
 from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import CATALOG_VERSION, catalog_version, ensure_catalog
@@ -55,6 +56,7 @@ from src.tools.sizing.built_mass import BuiltMass
 from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.kit_structure import KitStructure
 from src.tools.sizing.layouts import PusherBoomClearanceError
+from src.tools.sizing.mass_model import pod_shell_kg
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.sizing.pack_loop import SIZING_BUDGET
 from src.tools.sizing.topology import GROUP2_UPPER_KG
@@ -378,6 +380,43 @@ def _outcome(states: Sequence[ClosureState]) -> Optional[ClosedDesign]:
     return None if cycle is None else resolve_cycle(cycle, len(states))
 
 
+def _payload_pod_built(sizing: SizingOutput, pod_m: tuple[float, float]) -> BuiltMass:
+    """The pod an internal payload needs as a built mass: the model's pod shell at that size (the one item a no-kit
+    design's built mass carries) and the pod's diameter and length, which set the fuselage drag."""
+    shell = pod_shell_kg(sizing.mtow_kg, *pod_m, kit_built=False)
+    return BuiltMass({"fuselage": shell}, pod_m[0], pod_m[1], pod_m[0])
+
+
+def _fly_payload_pod(inputs: _Inputs, closed: ClosedDesign, refusal: Optional[str]) -> ClosedDesign:
+    """Spec decision 4 for a design without a kit: when an internal payload grows the pod the parts and sizing need,
+    sizing flies and weighs the pod it needs, as the kit closure does for a kit's pod. Re-sizes on that pod (drag and
+    shell mass) until the pod and MTOW repeat; the design stays the model estimate (no kit, no built ledger)."""
+    sizing, bom = closed.sizing, closed.bom
+    pod_m = payload_pod_needed_m(sizing, bom)
+    if pod_m is None:
+        return closed
+    passes = closed.passes
+    for _ in range(MAX_BUILT_PASSES):
+        built = _payload_pod_built(sizing, pod_m)
+        new_sizing, new_bom = _sized(inputs, built)
+        passes += 1
+        new_pod_m = payload_pod_needed_m(new_sizing, new_bom)
+        if new_pod_m is None:
+            raise SizingDivergenceError(f"the payload pod closure: the payload no longer grows the pod at "
+                                        f"{new_sizing.mtow_kg:.3f} kg (it grew it at {sizing.mtow_kg:.3f} kg)")
+        moved = abs(new_sizing.mtow_kg - sizing.mtow_kg) / new_sizing.mtow_kg
+        pod_moved = any(abs(a - b) > POD_DIAMETER_TOLERANCE_M for a, b in zip(new_pod_m, pod_m))
+        sizing, bom, pod_m = new_sizing, new_bom, new_pod_m
+        if moved < BUILT_LOOP_TOL and not pod_moved:
+            state = ClosureState(sizing, bom, built, None, None, refusal)
+            update = {"structure_source": MODEL_ESTIMATE, "built_mass_passes": passes, "kit_pod_anchor_m": None}
+            notes = (_structure_note(state, None, passes), margin_note(sizing.mtow_kg), *closed.notes[REPORT_NOTE_COUNT:])
+            return ClosedDesign(sizing.model_copy(update=update), bom, None, passes, notes)
+    raise SizingDivergenceError(f"the payload pod closure did not settle in {MAX_BUILT_PASSES} passes (MTOW within "
+                                f"{BUILT_LOOP_TOL:g} and the same pod): last {sizing.mtow_kg:.3f} kg, pod "
+                                f"{pod_m[0] * MM_PER_M:.1f} x {pod_m[1] * MM_PER_M:.1f} mm")
+
+
 def _close(inputs: _Inputs) -> ClosedDesign:
     states: list[ClosureState] = []
     sized_on: Optional[BuiltMass] = None
@@ -387,7 +426,9 @@ def _close(inputs: _Inputs) -> ClosedDesign:
         states.append(state)
         outcome = _outcome(states)
         if outcome is not None:
-            return _with_kit_model_note(outcome, states[0])
+            outcome = _with_kit_model_note(outcome, states[0])
+            no_kit_on_model = outcome.built is None and states[0].kit_model_pod_m is None
+            return _fly_payload_pod(inputs, outcome, state.refusal) if no_kit_on_model else outcome
         sized_on, anchor_m = state.next_built, state.anchor_m
     raise SizingDivergenceError(f"the kit/mass closure did not settle in {MAX_BUILT_PASSES} passes (MTOW within "
                                 f"{BUILT_LOOP_TOL:g} and the same kit, pack and pod): {describe_states(states)}")

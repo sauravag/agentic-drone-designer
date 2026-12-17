@@ -156,8 +156,10 @@ def test_no_bom_means_no_growth_line(designs: dict, tmp_path: Path) -> None:
 def test_closure_flown_report_line_names_the_built_pod(designs: dict, tmp_path: Path) -> None:
     req, (sizing, bom) = _hyperspectral(designs)
     free = payload_pod_growth(sizing, bom, req)
+    # a kit's flown pod always carries its growth-cap anchor (a no-kit design's, Task 12b, has none)
     sizing = sizing.model_copy(update={"structure_source": "kit", "built_pod_diameter_m": 1.2 * free.base_m[0],
-                                       "built_pod_length_m": free.with_payload_m[1]})
+                                       "built_pod_length_m": free.with_payload_m[1],
+                                       "kit_pod_anchor_m": free.base_m[0]})
     inputs = report.ReportInputs(run_id="r", out_dir=tmp_path, requirements=req, sizing=sizing, bom=bom, aero=None,
                                  cad=None, fcs=None, converged=True, iterations=1)
     section = "\n".join(report.as_built_section(inputs))

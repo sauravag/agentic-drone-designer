@@ -25,7 +25,8 @@ from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, RunLineage, SizingOutput
 from src.tools.as_built.agreement import KIT_BUILT_SOURCES
 from src.tools.as_built.closure import CAD_CAP_FLAG, CYCLE_SKIP_FLAG, margin_note
-from src.tools.aero_cad.payload_fit import is_flown, payload_pod_growth, pod_growth_text
+from src.tools.aero_cad.payload_fit import (is_flown, is_flown_by_kit, no_growth_text, payload_fits_without_growth,
+                                            payload_pod_growth, pod_growth_text)
 from src.tools.fabrication.foam_assumptions import epp_estimates, hand_launch_estimates
 from src.tools.fabrication.kit import UNCHECKED_LOAD_CASES_NOTE
 from src.tools.fabrication.load_case_basis import GUST_METHOD_BASIS
@@ -274,6 +275,9 @@ def _built_pod_line(sizing: SizingOutput, cad: Optional[CADArtifacts]) -> str:
     """The built pod the closure sized on and, when the CAD packed a kit, the CAD's (balanced wing station)."""
     if sizing.built_pod_diameter_m is None or sizing.built_pod_length_m is None:
         return "built pod: none (no kit)"
+    if sizing.kit_pod_anchor_m is None:  # no kit: sizing flies the pod an internal payload needs (payload_fit)
+        return (f"built pod: none (no kit); flown pod (D × L): "
+                f"{_pod_mm(sizing.built_pod_diameter_m, sizing.built_pod_length_m)} (the pod the payload needs)")
     line = f"built pod (D × L): {_pod_mm(sizing.built_pod_diameter_m, sizing.built_pod_length_m)} (sizing closure)"
     if cad is not None and cad.built_pod_m is not None:
         line += f"; {_pod_mm(*cad.built_pod_m)} (CAD)"
@@ -309,14 +313,15 @@ def _scope_notes(sizing: SizingOutput) -> list[str]:
 
 
 def _pod_growth_lines(inputs: ReportInputs) -> list[str]:
-    """The payload-pod growth line (spec decision 4), when an internal payload grows the pod."""
+    """The payload-pod line (spec decision 4): the growth when an internal payload grows the pod, else that it fits."""
     sizing, bom = inputs.sizing, inputs.bom
     if sizing is None or bom is None or inputs.requirements is None:
         return []
     growth = payload_pod_growth(sizing, bom, inputs.requirements)
     if growth is None:
-        return []
-    return [pod_growth_text(growth, flown_by_closure=is_flown(sizing))]
+        return [no_growth_text(inputs.requirements)] if payload_fits_without_growth(sizing, bom,
+                                                                                    inputs.requirements) else []
+    return [pod_growth_text(growth, flown_by_closure=is_flown(sizing), kit_built=is_flown_by_kit(sizing))]
 
 
 def as_built_section(inputs: ReportInputs) -> list[str]:
