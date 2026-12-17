@@ -331,13 +331,15 @@ propeller tip would hit the ground in a belly landing, the build sheet calls for
 ## Reference designs
 
 The seven examples in the form are the reference designs the test suite uses. All seven carry no Jetson. The rows
-come from three runs:
+come from four runs:
 
 - G1 electric, G1 V-tail pusher and G1 hand-launched: the Task 11c runs (2026-12-17, Docker, aero/CAD on, SITL off),
   after the G1 examples moved to the NextVision Raptor;
 - G2 electric and G2 V-tail pusher: the payload placement Phase A re-run (Docker, aero/CAD on, SITL off); their SITL
   result is from the kit-fix review run;
-- G1 hand-launched EPP and G3 hybrid: the final kit-fix review run (Docker, SITL on), from
+- G3 hybrid: the payload placement Task 12b run (2026-12-17, Docker, full pipeline, SITL off; it does not converge,
+  so none would fly);
+- G1 hand-launched EPP: the final kit-fix review run (Docker, SITL on), from
   [docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md](docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md).
 
 | Example | MTOW kg (group) | Laser kit | As built kg, gap | Result |
@@ -348,7 +350,7 @@ come from three runs:
 | G1 hand-launched EPP fixed-wing | 3.563 (G1) | built | 4.072, +14.3 % | **NOT CONVERGED.** As built, it stalls at 8.91 m/s, above the 8.33 m/s hand-launch cap, and its reserve falls to 14 % against the 15 % minimum. This is the intended, honest outcome: the kit it builds is too heavy for the mission. |
 | G2 electric quadplane | 25.089 (**G3**) | refused (Group 3) | 25.097, not gated | converged; SITL pass. It sizes 0.139 kg over the Group 2 line, so it is reported as Group 3. |
 | G2 V-tail pusher quadplane | 27.601 (**G3**) | refused (Group 3) | 27.623, not gated | converged; SITL pass |
-| G3 hybrid quadplane (experimental) | 320.079 at the last iteration (G3) | refused (Group 3) | 323.79, not gated | not converged: VSPAERO L/D 19.5 against sizing's 15.0, outside the ±15 % gate. No SITL. |
+| G3 hybrid quadplane (experimental) | 364.36 at the last iteration (G3) | refused (Group 3) | 364.72, not gated | not converged: VSPAERO L/D 19.2 against sizing's 15.1 (+27 %), outside the ±15 % gate; static margin 0.110. Its 20 kg untyped Custom payload rides inside the pod behind a belly window and grows the pod to 716 × 4512 mm (diameter ×1.25 against the 574 × 4375 mm the other parts need); sizing flies and weighs that pod. No SITL. |
 
 Each Docker re-run is one `run_design` call with aero/CAD on and SITL off
 ([docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md](docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md)).
