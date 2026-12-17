@@ -56,6 +56,12 @@ Columns: group, line, quantity, rule, sources (CSV row), arithmetic, low, high.
 The wire and connector quantities are the estimate run set's (sizing's wiring run set, flagged "estimate run set"
 because this example uses no routed connection table).
 
+**The three wire lines (12, 18 and 26 AWG) take their run lengths as inputs; they are not derived by hand.** Each
+length in the "Basis" column (for example 0.0879 m and 0.1783 m for the 12 AWG runs) is copied from the run set the
+code lays out on the closed design's geometry (`wiring_estimate.estimated_runs`, rebuilt for pricing by
+`estimate_run_rows`). The hand check covers what is done with those lengths: the sum per gauge, the whole retail
+units bought and the prices. It does not re-derive where a run starts and ends.
+
 ## Subtotals
 
 | Subtotal | Arithmetic | Low | High |
