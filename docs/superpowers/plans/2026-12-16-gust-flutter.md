@@ -881,22 +881,27 @@ def test_an_epp_kit_builds_on_the_blended_root(): ...  # g1_epp_hand: the kit's 
 **Golden impact:** none in value at 1.0. A layout snapshot may gain the key, which is recorded. Any design moved to
 a scale above 1 by the critic is a run result, not a golden.
 
-### Task 6f2: Widen the pod for the centreline overwrap (stub; user decision 2026-12-17)
+### Task 6f2: Make the overwrap's pod growth visible; the EPP minimum pod width (ruling 2026-12-18)
 
-Runs after 6f and before 6g. Spec: "Decision 2026-12-17: the lever order".
+Runs after 6f and before 6g. Spec: "Decision 2026-12-17: the lever order", lever 3 (ruling 2026-12-18). The
+2026-12-17 "the kit never decides" wording is **superseded**: the 6f2 probe found the kit pod search already widens
+the pod for the overwrap (R24 / T4-1) and sets g1_hand's default pod with it (191.0 mm; 174.3 mm without).
 
-- **Ruling (controller, Task 6e review): the kit never decides.**
-  - The kit refuses with cause `overwrap_gap`, giving the needed vs available mm between the wing-box plates.
-  - 6f2 adds a rule-only sizing parameter: the minimum pod width for the overwrap. It is not a user setting, and an
-    LLM proposal on it is dropped.
-  - The pod sizing honours it. The growth is reported, with its drag and mass cost, through the existing pod-growth
-    reporting.
-  - The critic (6g `_rule_fixes`) sets it, to the width the `overwrap_gap` refusal names, only when
-    `root_thickness_scale` is at its 1.15 cap and the overwrap still does not fit.
-- **Tests (to write).** The `overwrap_gap` refusal with its needed and available mm; no refusal when the overwrap
-  fits; the pod sized to the parameter with the drag/mass cost reported; not set while the root is below its cap.
-  The Task 6d tests' constructed widened pods are replaced by this rule.
-- Files, interfaces and steps: to be written by the controller before dispatch.
+- **Keep the automatic overwrap widening** (defaults byte-identical). Make it visible:
+  - `overwrap.OverwrapGap` (cause `overwrap_gap`, `needed_m`, `available_m`; the text unchanged) wherever the
+    overwrap does not fit (`size_overwrap`); `kit_gate.kit_refusal_cause` reads a refusal's cause.
+  - `kit_pod.overwrap_free_pod_m`: the same pod search with the overwrap's fit unchecked (`fit_overwrap=False`,
+    threaded through `pod_fits_kit`, `wing_spar_choice`, `wing_box_floor_m`, `build_kit` and the kit gate).
+  - `as_built.pod_growth.overwrap_pod_growth`: built pod less that pod, with pod mass (estimate: the built pod's
+    ledger mass per wetted area) and CD0 (`aero_model.fuselage_drag_ratio`) cost, booked by the closure on
+    `SizingOutput.overwrap_pod_growth` (left out of the record when None). The pod rows (report, results panel) and
+    the run warnings show it. 6g's critic reads `overwrap_pod_growth.growth_m`.
+- **EPP: the rule-only minimum pod width** `knobs.MIN_POD_DIAMETER_KEY` ("min_pod_diameter_m", 0 = unset). Sizing's
+  pod honours it; the kit pod and the EPP kit's spar inputs follow from sizing's pod. Not in `KnobChanges` and not an
+  agent `Knob` (users and the LLM cannot set it).
+- **Tests:** `tests/test_overwrap_gap.py`, `tests/test_overwrap_pod_growth.py`, `tests/test_min_pod_width.py`; the
+  Task 6d g1 tests use the real pod search at `OVER` (182.7 mm) instead of the constructed ×1.1 widening; the EPP
+  tests stay constructed (their overload is scaled allowables, which no pod search sees).
 
 ### Task 6g: The wing-capacity gate and its critic lever
 
@@ -925,22 +930,26 @@ Runs after 6f and before 6g. Spec: "Decision 2026-12-17: the lever order".
     - `evaluate_gates` appends it.
   - `_rule_fixes(gates, cad, stage, band, knob, sizing: Optional[SizingOutput] = None)` applies, for a failed
     `wing_capacity` gate or a `pipeline` gate with `failure_kind == "wing_capacity"`:
-    The lever order is the user's (decision 2026-12-17): inserts (already in the spar code) → thicker root → the
-    minimum pod width for the overwrap (Task 6f2's rule-only sizing parameter; the kit never decides) → aspect ratio
-    down → refuse.
+    The lever order is the user's (decision 2026-12-17; lever 3 as ruled 2026-12-18): inserts (already in the spar
+    code) → thicker root → wider pod (the kit pod search widens it for the overwrap by itself; the EPP minimum pod
+    width) → aspect ratio down → refuse. The critic, not the kit, honours "thicker root before wider pod":
     1. `root_thickness_scale` increase ("a thicker root admits a deeper spar tube"), when
        `sizing.root_thickness_scale < ROOT_THICKNESS_CAP`, on built-up and EPP wings alike (the EPP foam's reach
-       grows with the root);
-    2. otherwise, when the kit refused with cause `overwrap_gap` and `root_thickness_scale` is at its 1.15 cap, set
-       the Task 6f2 minimum pod width for the overwrap to the width the refusal names (the needed mm between the
-       wing-box plates); the pod sizing honours it and the growth is reported through the pod-growth reporting;
+       grows with the root), also when the gate passed but the pod grew for the overwrap
+       (`sizing.overwrap_pod_growth` set). A step is kept only if it reduces that growth (`growth_m`) or the
+       capacity shortfall (the multiplier); otherwise it is undone and the critic goes on to the next lever;
+    2. otherwise, for an EPP wing at the 1.15 cap whose spar is still refused at the root (the centreline socket,
+       or the insert's reach, at a joint the narrow pod puts inboard), raise Task 6f2's `min_pod_diameter_m` (6g sets
+       the step and the trigger; 6f2 measured, at the sizing model: 145.8 mm builds g1_epp_hand at ×1.425 and root
+       1.15, MTOW 2.489 → 2.822 kg. The closed design already sits on a 166.7 mm kit pod: re-derive on it with Task
+       6's gust cases); the overwrap's own pod growth needs no rule (the pod search does it, shown in the pod rows);
     3. otherwise `aspect_ratio` decrease ("a lower aspect ratio cuts the root moment and deepens the root"), when
        `sizing.aspect_ratio > OVERRIDE_BOUNDS["aspect_ratio"][0]`;
     4. otherwise nothing, so `unfixable` lists `"wing_capacity"` and the detail keeps the multiplier.
   - Precedence: in the same iteration, the capacity gate's `aspect_ratio` decrease wins over the L/D gate's increase.
     A test pins that the applied override goes down.
   - `_refused`: an LLM `Adjustment` on `root_thickness_scale` is dropped (already done in Task 6e; keep it). Only the
-    rule moves it. The same holds for 6f2's minimum pod width.
+    rule moves it. 6f2's `min_pod_diameter_m` is not an agent `Knob` at all, so the LLM cannot propose it.
   - Gate sentence: "The wing spar cannot carry the gust at the root even with bonded inserts: …".
 
 - [ ] **Step 1: Write the failing tests**

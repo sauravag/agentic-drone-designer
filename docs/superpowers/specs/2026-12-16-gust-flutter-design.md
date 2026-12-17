@@ -205,12 +205,30 @@ Each lever runs only when the one before it still leaves the wing refused.
   1. bonded inserts (Tasks 6a–6d; no knob);
   2. the thicker root, `root_thickness_scale`, to its cap (Tasks 6e/6f; rule-only, not a user setting). It applies
      to the EPP wing too (see below);
-  3. the pod widened just enough for the centreline overwrap between the wing-box plates (Task 6f2). **Ruling
-     (controller, Task 6e review):** the kit never decides. It refuses with cause `overwrap_gap`, giving the needed
-     vs available mm between the wing-box plates. 6f2 adds a rule-only sizing parameter, the minimum pod width for
-     the overwrap; the pod sizing honours it, and the growth is reported, with its drag and mass cost, through the
-     existing pod-growth reporting. The critic (6g `_rule_fixes`) sets it only when `root_thickness_scale` is at
-     its 1.15 cap and the overwrap still does not fit;
+  3. the pod widened just enough for the centreline overwrap between the wing-box plates (Task 6f2).
+     **Ruling 2026-12-18 (controller, after the Task 6f2 probe; supersedes the Task 6e review's "the kit never
+     decides" wording):** the kit pod search keeps widening the pod for the overwrap automatically (R24 / T4-1), as
+     it already did, so defaults stay byte-identical (it already sets g1_hand's default pod: 191.0 mm, 174.3 mm
+     without it). Task 6f2 makes the widening visible:
+     - an overwrap that does not fit refuses with cause `overwrap_gap` (`overwrap.OverwrapGap`), with the needed vs
+       the available mm between the plates (the text is unchanged);
+     - the growth it drives (the built pod less the pod the same search gives with the overwrap's fit unchecked) is
+       booked on `SizingOutput.overwrap_pod_growth` with its cost: pod mass (an estimate, the built pod's ledger mass
+       per wetted area) and CD0 (sizing's fuselage term). The pod rows (report and results panel) and the run
+       warnings show it; it is reporting only.
+     The order "thicker root before wider pod" is the critic's (Task 6g): when the pod grew for the overwrap, or the
+     spar capacity fell short, it steps `root_thickness_scale` first and keeps a step only if it reduces that growth
+     (`overwrap_pod_growth.growth_m`) or shortfall. Probe (n 6.3 on g1): the search alone gives 182.7 mm at ×1.00;
+     ×1.06 gives 166.3 mm. **EPP:** at the sizing model (`size_aircraft`), g1_epp_hand at the ×1.425 gust need is
+     refused at the root-thickness cap, not by the overwrap (on sizing's own 106.5 mm pod the insert's overlap reach;
+     at the 57.4 mm joint of a 132.5 mm pod the centreline socket, "no stock tube can sleeve the 22 mm spar tube as a
+     fuselage socket and carry the 113 N·m centreline moment"); a wider pod moves the joint outboard, and with a
+     145.8 mm pod the spar builds (MTOW 2.489 → 2.822 kg, CD0 +4.5 %). So 6f2 adds a rule-only `min_pod_diameter_m`
+     (sizing's pod honours it; the kit pod and the EPP kit's spar inputs follow from sizing's pod; not a user setting;
+     the LLM cannot propose it; 0 = unset, byte-identical). The critic (6g) sets it only when the root is at its 1.15
+     cap and the EPP spar refusal at the root persists. Caveat (6f2 report): the closed g1_epp_hand (3.86 kg) is
+     built on a 166.7 mm kit pod already, so 6g must re-derive the trigger and the width on the closed design with
+     Task 6's real gust cases;
   4. aspect ratio down (the existing knob, to its bound);
   5. refuse, with the multiplier.
 - **One bond constant**: `DEFAULT_EPOXY_LAP_SHEAR_PA` = 1000 psi (Task 6c2) for the overwrap, the inserts and the
