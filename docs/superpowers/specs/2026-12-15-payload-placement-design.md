@@ -10,7 +10,7 @@ Every payload is placed as an external chin turret at x = 0.04·L, flush with th
 (`placed.py`), marked `is_internal=False` and skipped by the containment check (`components.py`). At that station the
 nose radius is about 0.12·D, so every catalogue payload pierces the g1/g2/g3 pods by roughly 50–280 mm. The pod is also
 sized without the payload (`required_fuselage_diameter_m` / `_length_m`), the turret's drag is only covered by the
-generic misc factor, and the saved g1/g2 designs carry a LiDAR and a hyperspectral imager drawn as turrets because the
+generic misc factor, and the saved g1/g2 designs carry a LiDAR (since removed, Decision 5) and a hyperspectral imager drawn as turrets because the
 sensor type of a custom payload is never known. The geometry the goldens lock in cannot be built.
 
 ## Goals
@@ -29,7 +29,7 @@ sensor type of a custom payload is never known. The geometry the goldens lock in
 ## Decisions (user, 2026-12-15)
 
 1. **Placement by type, internal first.** A `mount` property is derived from the payload's sensor type:
-   - *internal*: nadir sensors (mapping/multispectral/hyperspectral camera, LiDAR), Mini SAR, SIGINT, comms relay —
+   - *internal*: nadir sensors (mapping/multispectral/hyperspectral camera), Mini SAR, SIGINT, comms relay —
      inside the pod, centred in the constant section, looking out through a belly window where the sensor needs one;
    - *external*: EO / EO-IR gimbals and turrets, and the SAR/GMTI pod.
    Phase A (internal) is built and merged first; Phase B (external turret) second.
@@ -41,6 +41,17 @@ sensor type of a custom payload is never known. The geometry the goldens lock in
 4. **The pod grows to fit an internal payload**, past `MAX_POD_GROWTH` if needed; the report and results show the
    growth and its drag/mass cost.
 
+## Decisions (user, 2026-12-17)
+
+5. **The LiDAR is removed from the payload catalogue and the sensor types.** "Only the LiDAR should be removed. EO and
+   EO/IR should be kept": every other catalogue payload stays. A saved record that names the LiDAR (its model, a
+   Custom payload's sensor type, or a parts-list row) still loads, read as a Custom payload with no sensor type stated
+   (an internal nadir box, the mount the LiDAR had), and the reader says so in a plain note
+   (`src/schemas/retired_payloads.py`).
+6. **The G1, G1 V-tail and G1 hand-launched reference designs carry the NextVision Raptor** (catalogue, 0.64 kg, 7 W,
+   eo_ir): an external chin gimbal, as before Phase A; Phase B models turrets. They no longer carry an internal
+   payload, so the Phase A acceptance run moves to G2, whose hyperspectral imager is internal.
+
 ## Calls made without asking (check these)
 
 - **Belly-landed / hand-launched airframes with an external gimbal**: the gimbal is mid-belly and its lowest point must
@@ -49,7 +60,8 @@ sensor type of a custom payload is never known. The geometry the goldens lock in
   if no source is found it is a flagged research estimate, per "never invent a figure".
 - **Kit window**: a rectangular cut-out under the sensor, framed by the sensor's own tray (the kit has no belly
   panel). The aperture is the sensor footprint less a ledge each side (the kit's minimum web, a flagged estimate), on
-  which the sensor rests; the cover loses the same rectangle and the stringers crossing it are split.
+  which the sensor rests; the cover loses the same rectangle. A stringer that partly overlaps the window is cut back at
+  its edges (split into pieces either side); one wholly inside it is dropped.
 
 ## Approach (per phase)
 
@@ -71,7 +83,8 @@ kit and the report.
 - Unit tests: sensor type → mount; layout → gimbal station; turret drag term.
 - Goldens that change (g1/g2/g3 sizing and layout; g1/g2 kit, params, jsbsim, vsp_geometry; g1_kit) are re-baselined
   with the reason recorded in `tests/golden.py`, as earlier re-baselines were.
-- A fresh g1 mapping run shows the LiDAR inside the pod with a belly window, and the report states the pod growth.
+- A fresh g2 run shows the Hyperspectral imager inside the pod with a belly window, and the report states the pod
+  growth (Decision 6: the g1 mapping run with the LiDAR is retired).
 
 ## Left to the builder
 

@@ -1,5 +1,8 @@
 # G1 electric fixed-wing: hand-checked cost estimate (excluding airframe)
 
+Note (2026-12-17, Task 11c): the G1 reference now carries the NextVision Raptor (user decision). This example still
+prices the G1 mission with its earlier 1.0 kg Custom payload; the test reads it as `G1_CUSTOM_PAYLOAD`.
+
 Design: the final `G1_ELECTRIC_FW`, closed on its kit (`size_as_built`, later-queue ruling L-5): MTOW 4.0614 kg, the
 4S8P Li-ion 18650 pack, cruise motor Outrunner 2212-966KV, ESC 30A 4S, Custom payload booked at its stated 1.0 kg.
 The kit's airframe is **not** priced here ("excludes airframe"), so the table holds the bought parts only. Basis: one

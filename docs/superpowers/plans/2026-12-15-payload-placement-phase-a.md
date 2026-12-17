@@ -373,18 +373,23 @@ return first x with clear(x) and room(x) >= reserve_m, else first clear(x), else
 - [ ] **Step 5: Run the full gate.** Run `HOST_PYTEST tests` and `DOCKER_PYTEST tests/test_layout_golden.py tests/test_payload_containment_docker.py tests/test_api_runs_docker.py tests/test_cad_rerun_docker.py`. Expected: PASS.
 - [ ] **Step 6: Commit** `test: re-baseline goldens for internal payload placement` (the notes file included).
 
-### Task 12: Docker acceptance run (g1 mapping)
+### Task 12: Docker acceptance run (g2 hyperspectral)
+
+User decision 2026-12-17 (spec Decisions 5-6): the LiDAR is removed and the G1 references carry the NextVision Raptor
+(an external chin gimbal), so the acceptance run is G2, whose 3 kg Custom payload is booked in the Hyperspectral
+imager's class envelope and rides inside the pod with a belly window.
 
 **Files:**
 - Modify: `docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md` (an "Acceptance run" section)
 - Run output: `outputs/payload_a/` (not committed)
 
-- [ ] **Step 1: Write the spec.** Run `mkdir -p outputs/payload_a && chmod a+w outputs/payload_a`. Then write `outputs/payload_a/g1_mapping.json` = `G1_ELECTRIC_FW.model_copy(update={"mission_name": "G1 mapping (LiDAR)", "payload_sensor_type": "lidar"}).model_dump_json()`.
-- [ ] **Step 2: Run** `docker run --rm --user root -v "$PWD":/app -w /app isr-forge:latest sh -c 'runuser -u forge -- env PATH="$PATH" python -m src.main --spec outputs/payload_a/g1_mapping.json --outputs outputs/payload_a/runs'`. Expected: exit 0.
+- [ ] **Step 1: Write the spec.** Run `mkdir -p outputs/payload_a && chmod a+w outputs/payload_a`. Then write `outputs/payload_a/g2_hyperspectral.json` = `G2_ELECTRIC_VTOL.model_copy(update={"mission_name": "G2 hyperspectral", "payload_sensor_type": "hyperspectral"}).model_dump_json()`.
+- [ ] **Step 2: Run** `docker run --rm --user root -v "$PWD":/app -w /app isr-forge:latest sh -c 'runuser -u forge -- env PATH="$PATH" python -m src.main --spec outputs/payload_a/g2_hyperspectral.json --outputs outputs/payload_a/runs'`. Expected: exit 0.
 - [ ] **Step 3: Check** the run folder with a short script. Expected:
   - `viewer_model.json`: the part `"payload"`'s vertices all lie within the pod radius at their x;
   - `cad.json`: `collision_count == 0`;
-  - `kit/build_sheet.md`: contains `"Belly window BW-1:"`;
+  - `kit/build_sheet.md` (when the run builds a kit; otherwise the run's no-kit reason is recorded): contains
+    `"Belly window BW-1:"`;
   - `design_report.md`: contains `"payload pod: the "`;
   - the results headline payload row: contains `"inside the pod, belly window"`.
 - [ ] **Step 4: Record the run.** Add the run id, MTOW, sized → built pod, the window size, the growth line quoted verbatim, the SITL result and the command to the notes file. Commit `docs: payload placement Phase A acceptance run`.

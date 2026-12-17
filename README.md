@@ -17,7 +17,9 @@ the computed results is flagged in the report.
 *The results view for the G1 V-tail pusher example. The verdict comes first ("Works: 1 kg for 2 h on station, 15 km
 radius. Electric, runway take-off."), then what you asked for against what you got: 2.0 h on station with a 22 %
 reserve, Group 1, 4.87 kg as built, and all five checks and the simulated flight passed. The Sizing tab gives the
-take-off mass as 4.86 kg, and the Aero & CAD tab gives cruise L/D 16.5 and static margin 9.5 %.*
+take-off mass as 4.86 kg, and the Aero & CAD tab gives cruise L/D 16.5 and static margin 9.5 %. The screenshot predates
+the 2026-12-17 switch of the G1 examples to the 0.64 kg NextVision Raptor; the reference table below has the current
+figures.*
 
 ![Animated replay of the simulated flight on the 3D model](docs/images/sitl-flight-replay.gif)
 
@@ -139,8 +141,9 @@ guessed.*
 
 ![The As built section of the design report](docs/images/ui-as-built.png)
 
-*Report, "As built: sized vs built": this design sized at 5.022 kg and built at 5.041 kg, +0.5 % without the landing
-gear, inside the ±3 % tolerance. The section also lists the load cases the kit is not checked for.*
+*Report, "As built: sized vs built": the G1 V-tail example now sizes at 3.754 kg and builds at 3.755 kg, +0.1 % without
+the landing gear, inside the ±3 % tolerance (the screenshot shows the earlier 1 kg-payload run). The section also lists
+the load cases the kit is not checked for.*
 
 ![The 3D viewer showing the outer shape of the aircraft with the replay controls](docs/images/ui-3d-viewer.png)
 
@@ -226,7 +229,7 @@ weight, the time on station and the cost. Each change is described against its p
 
 *A session of three runs. #1 is the G1 V-tail pusher example (Full, works, 4.9 kg). #2 is an edit of #1, endurance
 2 → 2.5 h (Full, 5.8 kg); it sizes and passes the five checks, but its simulated flight fails. #3 comes from the form,
-endurance 2.5 → 3 h as a quick check (Quick, works, 7.2 kg).*
+endurance 2.5 → 3 h as a quick check (Quick, works, 7.2 kg). Taken with the earlier 1 kg G1 V-tail example.*
 
 ### Avionics stack
 
@@ -244,7 +247,7 @@ design spec lists them in full.
 
 ### Payload catalogue
 
-The **Payload** column picks a researched NextVision or SIYI gimbal, a generic sensor class (SAR, LiDAR, relay,
+The **Payload** column picks a researched NextVision or SIYI gimbal, a generic sensor class (SAR, imagers, relay,
 heavy turrets and others), or **Custom payload**. A named model is always sized, built and wired at its datasheet
 mass and power. To use other numbers, choose **Custom payload**: it is sized and built at the mass and power you
 state, and the parts list shows the matching generic class as a size and power reference. A description can name a
@@ -327,26 +330,31 @@ propeller tip would hit the ground in a belly landing, the build sheet calls for
 
 ## Reference designs
 
-The seven examples in the form are the reference designs the test suite uses. These are the results of the final
-kit-fix review run (Docker, SITL on), from
-[docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md](docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md).
-All seven carry no Jetson.
+The seven examples in the form are the reference designs the test suite uses. All seven carry no Jetson. The rows
+come from three runs:
+
+- G1 electric, G1 V-tail pusher and G1 hand-launched: the Task 11c runs (2026-12-17, Docker, aero/CAD on, SITL off),
+  after the G1 examples moved to the NextVision Raptor;
+- G2 electric and G2 V-tail pusher: the payload placement Phase A re-run (Docker, aero/CAD on, SITL off); their SITL
+  result is from the kit-fix review run;
+- G1 hand-launched EPP and G3 hybrid: the final kit-fix review run (Docker, SITL on), from
+  [docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md](docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md).
 
 | Example | MTOW kg (group) | Laser kit | As built kg, gap | Result |
 |---|---|---|---|---|
-| G1 electric fixed-wing | 4.278 (G1) | built | 4.144, −3.3 % | converged; SITL pass. The kit is lighter than sized, so the gate passes with a warning. |
-| G1 V-tail pusher fixed-wing | 5.022 (G1) | built | 5.041, +0.4 % | Re-run without SITL after payload placement: with the LiDAR inside the pod the wing balances at 0.60 of the pod length (0.35 before), and the CAD re-run (4.844 -> 5.022 kg) ends at static margin 0.122, inside the 0.08-0.14 band. |
-| G1 hand-launched fixed-wing | 7.331 (G1) | built | 7.480, +2.0 % | Re-run without SITL after payload placement: the CAD re-run (7.010 -> 7.331 kg) ends at static margin 0.088, inside the band. |
+| G1 electric fixed-wing | 3.277 (G1) | built | 3.281, +0.1 % | NextVision Raptor (external chin gimbal). The CAD re-run (3.241 -> 3.277 kg) ends at static margin 0.113, inside the 0.08-0.14 band. Its shallow wing root takes the small-root fallbacks (an M2.5 wing bolt and a 2 mm pin rod). |
+| G1 V-tail pusher fixed-wing | 3.754 (G1) | built | 3.755, +0.0 % | NextVision Raptor. The CAD re-run (3.677 -> 3.754 kg) ends at static margin 0.112, inside the band. |
+| G1 hand-launched fixed-wing | 4.659 (G1) | built | 4.681, +0.5 % | NextVision Raptor. The CAD re-run (4.595 -> 4.659 kg) ends at static margin 0.111, inside the band; the build sheet calls for a folding propeller. |
 | G1 hand-launched EPP fixed-wing | 3.563 (G1) | built | 4.072, +14.3 % | **NOT CONVERGED.** As built, it stalls at 8.91 m/s, above the 8.33 m/s hand-launch cap, and its reserve falls to 14 % against the 15 % minimum. This is the intended, honest outcome: the kit it builds is too heavy for the mission. |
 | G2 electric quadplane | 25.089 (**G3**) | refused (Group 3) | 25.097, not gated | converged; SITL pass. It sizes 0.139 kg over the Group 2 line, so it is reported as Group 3. |
 | G2 V-tail pusher quadplane | 27.601 (**G3**) | refused (Group 3) | 27.623, not gated | converged; SITL pass |
 | G3 hybrid quadplane (experimental) | 320.079 at the last iteration (G3) | refused (Group 3) | 323.79, not gated | not converged: VSPAERO L/D 19.5 against sizing's 15.0, outside the ±15 % gate. No SITL. |
 
-The G1 V-tail pusher, G1 hand-launched and both G2 rows were re-run after payload placement Phase A, which puts their
-untyped Custom payload inside the pod. Each was one Docker run with aero/CAD on and SITL off
+Each Docker re-run is one `run_design` call with aero/CAD on and SITL off
 ([docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md](docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md)).
-Before the change, the same run reproduced the earlier figures exactly (G1 V-tail: 4.857 kg sized, 4.868 kg built and
-a +0.4 % gap). The G2 rows' SITL result is from the earlier run.
+Before payload placement, the same run reproduced the earlier figures exactly (G1 V-tail: 4.857 kg sized, 4.868 kg
+built, a +0.4 % gap). The G1 rows were sized for a 1.0 kg Custom payload until 2026-12-17, when the user moved the G1
+examples to the NextVision Raptor (0.64 kg, 7 W) and the LiDAR left the catalogue.
 
 ### Sample designs
 
@@ -485,8 +493,8 @@ built when you download and exists only inside the zip.
 
 - **Group 3 is experimental**, and the Group 3 reference does not converge (L/D gate). See "What it will and won't
   design".
-- **Two G1 kits do not agree exactly.** The G1 electric fixed-wing kit builds 3.3 % lighter than sized (a warning),
-  and the EPP hand-launch kit builds 14.3 % heavier, which fails the run. Neither has a self-consistent kit state yet.
+- **The EPP hand-launch kit does not agree.** It builds 14.3 % heavier than sized, which fails the run; it has no
+  self-consistent kit state yet.
 - **Kit load cases are incomplete**: cruise-speed torsion, tail gust and landing loads are not checked.
 - **Both G2 examples size just over the Group 2 line**, so they are reported as Group 3 and get no kit.
 - **FPV quads** are sizing and parts list only, 7-inch only, and pipeline only.
