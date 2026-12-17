@@ -19,7 +19,7 @@ from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Final, Literal, Optional
 
 from src.agent.agent_schemas import Adjustment, Knob
-from src.agent.wing_levers import CapacityPlan, plan_capacity, reading_from_cad
+from src.agent.wing_levers import CapacityPlan, plan_capacity, pod_grew, reading_from_cad
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM
 from src.schemas.knobs import (CD0_CORRECTION_KEY, MIN_POD_DIAMETER_KEY, OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS,
@@ -123,7 +123,7 @@ def wing_capacity_gate(cad: CADArtifacts, growth: Optional[OverwrapPodGrowth] = 
                        growth_blocks: bool = True) -> GateResult:
     """Gate 6 (Task 6g): fails when the kit is refused by the wing spar (`CADArtifacts.wing_capacity_*`), quoting the
     bending multiplier of a strength refusal and never one for a geometric refusal (bond, reach, socket, insertion,
-    overwrap gap). A pod the overwrap grew fails it while a thicker root may still help (`growth_blocks`, set by the
+    overwrap gap). A pod the overwrap grew (`pod_grew`) fails it while a thicker root may still help (`growth_blocks`, set by the
     lever state), else passes as a warning; with neither it is not gated."""
     reason: str = (cad.kit_warning or "").removeprefix(NO_KIT_PREFIX)
     multiplier = cad.wing_capacity_multiplier
@@ -133,7 +133,7 @@ def wing_capacity_gate(cad: CADArtifacts, growth: Optional[OverwrapPodGrowth] = 
     if cad.wing_capacity_cause is not None:
         return GateResult(CAPACITY_GATE, False, "the wing spar is refused at the root even with up to "
                           f"{MAX_INSERTS_PER_MEMBER} bonded inserts ({reason})")
-    if growth is None or growth.growth_m <= 0.0:
+    if growth is None or not pod_grew(growth.growth_m):
         return GateResult(CAPACITY_GATE, True, "the wing spar carries the loads at the root", gated=False)
     grew = (f"the pod grew {growth.growth_m * 1e3:.1f} mm ({growth.pod_without_m * 1e3:.1f} → "
             f"{growth.pod_m * 1e3:.1f} mm) for the centreline overwrap")

@@ -555,3 +555,14 @@ def test_the_llm_cannot_raise_the_aspect_ratio_while_the_wing_capacity_fails(g1,
                                                   band=BAND, sm_knob=SM_KNOB, sizing=sized)
     assert overrides["aspect_ratio"] == 12.0
     assert all(c.knob != "aspect_ratio" for c in changes)
+
+
+# ---------------------------------------------------------------- review I5: one growth predicate for both ---
+@pytest.mark.parametrize("mm", [0.3, 0.5])
+def test_a_growth_within_the_pod_search_resolution_fails_nothing(g1, mm: float) -> None:
+    """A growth in (0, 0.5] mm (the pod search's own resolution) is no growth to the gate or to the reading, so it never
+    fails the gate with no lever to move."""
+    gate = critic.wing_capacity_gate(cad_artifacts(), _growth(mm))
+    assert gate.passed and not gate.gated
+    reading = reading_from_cad(g1.model_copy(update={"overwrap_pod_growth": _growth(mm)}), cad_artifacts(), {})
+    assert reading.clean and not reading.grew

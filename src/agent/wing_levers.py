@@ -36,6 +36,12 @@ Move = Literal["", "root", "pod_width", "aspect_ratio"]
 Verdict = Literal["", "kept", "undone"]
 
 
+def pod_grew(growth_m: float) -> bool:
+    """Whether the overwrap grew the pod: more than the pod search's own resolution (VALUE_TOLERANCE absorbs float
+    noise at exactly that). The one predicate the gate and the reading share (6g review I5)."""
+    return growth_m > GROWTH_TOLERANCE_M + VALUE_TOLERANCE
+
+
 @dataclass(frozen=True)
 class CapacityReading:
     """One pass's wing capacity: the levers' positions (root scale, aspect ratio, the EPP minimum pod width in force)
@@ -60,7 +66,7 @@ class CapacityReading:
 
     @property
     def grew(self) -> bool:
-        return self.growth_m > GROWTH_TOLERANCE_M
+        return pod_grew(self.growth_m)
 
     @property
     def clean(self) -> bool:
