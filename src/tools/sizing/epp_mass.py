@@ -2,7 +2,10 @@
 
 A foam surface is its foam volume times the panel density, plus its carbon spar tube(s); there is no film, rib,
 stringer or D-box share. Foam volume per unit planform area is `FOAM_VOLUME_FACTOR` x t/c x mean chord (research
-6.1: the section area of a thin cambered airfoil is about 0.68 of the t x c rectangle). The spar tubes come from the
+6.1: the section area of a thin cambered airfoil is about 0.68 of the t x c rectangle). The wing foam is booked over
+the gross planform, the pod's share included, as the EPP spec's formula has it (2026-11-24-epp-foam-wing-design.md,
+6.4 Sizing); the kit's panels start at the root rib, so it builds about 0.87 x the booked foam (g1_epp_hand at scale
+1.0: 215.6 g against 249.0 g, Task 6f). The spar tubes come from the
 SAME selection the kit uses (`structures.spar_tube`: strength + tube-alone stiffness for the wing, strength for the
 tails), with the fabrication default stock and carbon properties. The belly pad and nose block (60 kg/m^3 blocks)
 are booked as one `foam_blocks` item, sized with the kit's own impact rules (`structures.foam_impact`: the default
@@ -77,7 +80,9 @@ def epp_wing_foam_mass_kg(area_m2: float, mean_chord_m: float, thickness_ratio: 
                           root_thickness_scale: float = 1.0) -> float:
     """The wing's foam mass [kg] on its blended section (`aero_cad.root_blend`): `epp_surface_mass_kg` of the base
     section, plus (s_root - 1) times the blend's share of the volume (`blend_volume_weight` at the wing's taper),
-    the foam the kit's thicker root panels carry. Exactly `epp_surface_mass_kg` at a scale of 1."""
+    the foam the kit's thicker root panels carry. Exactly `epp_surface_mass_kg` at a scale of 1. Booked over the
+    gross planform like the base foam (module docstring), so the blend's share inside the pod is booked too: the kit
+    builds about 0.8 x the booked addition (g1_epp_hand: 4.7 g of 5.7 g at x1.06, 12.4 g of 15.4 g at x1.15)."""
     base: float = epp_surface_mass_kg(area_m2, mean_chord_m, thickness_ratio, density_kg_m3)
     if root_thickness_scale == 1.0:
         return base

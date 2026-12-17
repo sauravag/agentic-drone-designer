@@ -16,6 +16,7 @@ with their bosses. The lightest result (spar + sockets + overwrap + D-box sheet)
   same layouts again.
 """
 
+import functools
 import math
 import threading
 from collections import OrderedDict
@@ -154,7 +155,7 @@ def _built_up_spar_mass_kg(spar: SparPlan, overwrap: Overwrap, layout: AircraftL
         return mass
     wing = layout.wing
     area_m2 = dbox_material_m2(spar, airfoil, wing.semi_span_m, wing.chord_at, settings,
-                               root_scale=layout.root_thickness_scale)
+                               section_of=functools.partial(layout.wing_section_at, airfoil))
     return mass + areal_density_kg_m2("dbox", settings, spar.dbox_thickness_m) * area_m2
 
 
@@ -168,7 +169,8 @@ def _lightest_root(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airfoi
 
     def check(spar: SparPlan, dbox_thickness_m: Optional[float]) -> WingStiffness:
         return wing_stiffness(spar, airfoil, dbox_thickness_m, sizing.mtow_kg, wing.semi_span_m, wing.chord_at,
-                              sizing.aspect_ratio, v_cruise_ms, settings, root_scale=layout.root_thickness_scale)
+                              sizing.aspect_ratio, v_cruise_ms, settings,
+                              section_of=functools.partial(layout.wing_section_at, airfoil))
 
     def bound(root: TubeStock) -> float:  # members and sockets only: the stiffness and pin never change a tube
         return wing_spar_mass_kg(_strength_plan(sizing, layout, inputs, settings, math.inf, root), settings)

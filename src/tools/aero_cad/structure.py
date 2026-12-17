@@ -66,8 +66,12 @@ def _profile_points(layout: AircraftLayout, shape: AirfoilShape, y: float) -> li
 
 def _rib(layout: AircraftLayout, shape: AirfoilShape, y: float, spar_axis: bd.Vector) -> bd.Solid:
     """Airfoil slab with the spar cut-out drilled along the spar axis (not the rib normal), so the
-    dihedral/taper-tilted spar stays coaxial with its hole through the full rib thickness."""
-    face = bd.Face(bd.Wire.make_polygon(_profile_points(layout, shape, y), close=True))
+    dihedral/taper-tilted spar stays coaxial with its hole through the full rib thickness. The slab is the wing's
+    section at y (the blended root, `AircraftLayout.wing_section_at`); the spar line, its cut-out and the frustum
+    stay on the base `shape` (the blend keeps the camber line, and a frustum sized on the blended thickness would
+    overlap the fade's ribs, whose cut-outs shrink faster than linearly)."""
+    section: AirfoilShape = layout.wing_section_at(shape, y)
+    face = bd.Face(bd.Wire.make_polygon(_profile_points(layout, section, y), close=True))
     slab = bd.extrude(face, amount=RIB_THICKNESS_M / 2, dir=(0, 1, 0), both=True)
     radius: float = spar_diameter_m(layout.wing.chord_at(y), shape.thickness_ratio) / 2
     cutter_len: float = CUTTER_LENGTH_FACTOR * RIB_THICKNESS_M

@@ -173,17 +173,31 @@ def _polygon(points: Sequence[tuple[float, float]]) -> bd.Wire:
     return bd.Wire.make_polygon([(x, y, 0.0) for x, y in points], close=True)
 
 
+def ruled_loft(wires: Sequence[bd.Wire]) -> bd.Solid:
+    """The ruled solid through `wires`: `Solid.loft` (build123d 0.14, where `Solid.make_loft` is deprecated and
+    delegates to it), or `Solid.make_loft` where `loft` does not exist yet (0.13); the same OCC loft either way."""
+    loft = getattr(bd.Solid, "loft", None)
+    if loft is None:
+        return bd.Solid.make_loft(wires, ruled=True)
+    return loft(wires, ruled=True)
+
+
 def _prism(panel: _Panel, span: tuple[float, float], outline: Outline) -> bd.Solid:
     """Ruled solid between the outline's polygons on the sections at the span's two stations."""
-    return bd.Solid.make_loft([_polygon(outline(s)).moved(panel.section(s)) for s in span], ruled=True)
+    return ruled_loft([_polygon(outline(s)).moved(panel.section(s)) for s in span])
 
 
 def _core(panel: _Panel, s0: float, s1: float) -> bd.Solid:
-    """The segment's foam core: its sections ruled from `s0` to `s1`, through the blend law's kinks between them."""
+    """The segment's foam core: its sections ruled from `s0` to `s1`, through the blend law's kinks between them.
+
+    Across the fade (eta 0.10 to 0.40) the local thickness is chord x scale, both linear in span, so quadratic; the
+    ruled loft is linear between the fade's end sections, which overstates it by about dc x ds / 4 at mid-fade (dc,
+    ds: the relative chord and scale changes across the fade): about 0.25 % at x1.06 and 0.6 % at the x1.15 cap on a
+    taper-0.5 wing. The foam is thicker than the law there, so the channel keeps at least its wall (conservative)."""
     inside = tuple(b for b in panel.section_breaks if s0 + FIT_EPS_M < b < s1 - FIT_EPS_M)
     wires = [airfoil_face(panel.section_at(s), panel.plan.chord_at(s)).outer_wire().moved(panel.section(s))
              for s in (s0, *inside, s1)]
-    return bd.Solid.make_loft(wires, ruled=True)
+    return ruled_loft(wires)
 
 
 def _reach(ends: tuple[float, float], lo: float, hi: float) -> tuple[float, float]:

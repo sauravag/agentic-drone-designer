@@ -76,8 +76,8 @@ from src.tools.fabrication.tubes import (
     size_overwrap,
 )
 from src.tools.fabrication.pin_holes import hole_tab_bottom_m, hole_tabs
+from src.tools.fabrication.surface_holes import line_lean
 from src.tools.fabrication.wing_parts import (
-    line_lean,
     pin_hole_m,
     socket_axis_m,
 )

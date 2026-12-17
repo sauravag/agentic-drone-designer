@@ -14,11 +14,11 @@ from src.tools.aero_cad.structure import RIB_PITCH_M
 from src.tools.fabrication.kit import KitPart, KitUnavailable
 from src.tools.fabrication.rib_outline import notched_profile
 from src.tools.fabrication.skin import max_skin_radius_m
+from src.tools.fabrication.surface_holes import line_lean
 from src.tools.fabrication.tubes import MIN_WEB_M, SparPlan, SparSegment, plan_spar, spar_member_at
 from src.tools.fabrication.wing_parts import (
     AILERON_HINGE_FRACTION,
     TAIL_HINGE_FRACTION,
-    line_lean,
     socket_axis_m,
     spar_depth_at,
     tail_ribs,

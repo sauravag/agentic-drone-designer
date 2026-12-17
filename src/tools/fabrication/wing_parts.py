@@ -61,7 +61,7 @@ from src.tools.fabrication.rib_outline import (
     split_at,
 )
 from src.tools.fabrication.skin import max_skin_radius_m
-from src.tools.fabrication.surface_holes import (  # noqa: F401  (line_lean: re-exported for its importers)
+from src.tools.fabrication.surface_holes import (
     checked_hole,
     line_lean,
     oblique_hole,
@@ -128,7 +128,9 @@ def spar_depth_at(surface: SurfacePlanform, airfoil: AirfoilShape, settings: Fab
     (taper, dihedral), so the depth is also reduced to the tube whose R19 oblique rib hole still fits. At
     `root_doubler_m` (the wing's root station, None for tails) the rib is the thicker root doubler. A blended
     root (`root_scale`, the layout's) scales that thickness by the blend law at y (`root_blend.thickness_scale_at`;
-    the section is scaled about its camber line, so the spar line's lean is unchanged).
+    the section is scaled about its camber line, so the spar line's lean is unchanged). Scaling the base section's
+    inscribed-circle ratio approximates the scaled section's own: on sd7037 the law reads +0.004 % at x1.06 and
+    +0.009 % at x1.15 (measured, Task 6f review): unconservative, but negligible beside the 0.5 mm stock steps.
     """
     check_root_scale(root_scale)
     centre = bd.Vertex(*camber_point(airfoil, 1.0, SPAR_CHORD_STATION), 0.0)
