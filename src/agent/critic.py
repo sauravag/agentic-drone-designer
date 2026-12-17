@@ -5,8 +5,10 @@ sizing cruise and loiter CLs (VSPAERO with the viscous lift-dependent drag, stab
 collisions and the as-built mass inside the DoD group limit; (4) end-of-mission energy reserve >= 15 %
 (installed battery margin for electric, fuel reserve for series hybrid); (5) a kit-built design's sized MTOW and
 CAD as-built mass agree within MTOW_TOLERANCE (kit-fix spec 5.2; no rule-table fix; a cycle-resolved kit's gap
-is a non-blocking warning, K-64, unless its heavier as-built mass breaks a mission limit, K-70). A failed tool stage (e.g. the
-CAD cannot be packed) is reported as a failed "pipeline" gate so the critic can react to it too.
+is a non-blocking warning, K-64, unless its heavier as-built mass breaks a mission limit, K-70); (6) the wing spar
+carries the loads at the root (Task 6g): the kit is not refused by the wing spar, and the pod did not grow for the
+centreline overwrap while a thicker root may still help (`wing_levers`). A failed tool stage (e.g. the CAD cannot be
+packed) is reported as a failed "pipeline" gate so the critic can react to it too.
 
 The LLM proposes knob/direction pairs; this module applies fixed step sizes within the solver's
 override bounds, and adds the rule-table fix for every failed gate so each iteration makes progress
@@ -17,14 +19,17 @@ from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Final, Literal, Optional
 
 from src.agent.agent_schemas import Adjustment, Knob
+from src.agent.wing_levers import CapacityPlan, plan_capacity, reading_from_cad
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM
-from src.schemas.knobs import (CD0_CORRECTION_KEY, OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS, ROOT_THICKNESS_SCALE_KEY,
-                               ROOT_THICKNESS_STEP)
+from src.schemas.knobs import (CD0_CORRECTION_KEY, MIN_POD_DIAMETER_KEY, OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS,
+                               ROOT_THICKNESS_CAP, ROOT_THICKNESS_SCALE_KEY, ROOT_THICKNESS_STEP)
 from src.schemas.requirements import OperationalRequirements
-from src.schemas.state import NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, FailureKind, SizingOutput
+from src.schemas.state import (NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, FailureKind, OverwrapPodGrowth,
+                               SizingOutput)
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, ld_deviations
 from src.tools.as_built.agreement import as_built_agreement
+from src.tools.fabrication.spar_inserts import MAX_INSERTS_PER_MEMBER
 from src.tools.sizing import layouts
 from src.tools.sizing.layouts import StaticMarginBand
 from src.tools.sizing.mission_solver import reserve_fraction
@@ -48,7 +53,13 @@ STEP_DECIMALS: Final[int] = 6
 GateStatus = Literal["pass", "fail", "not gated"]
 NOT_GATED: Final[GateStatus] = "not gated"
 GateName = Literal["static_margin", "lift_to_drag", "collisions_and_group", "reserve", "as_built_agreement",
-                   "pipeline"]
+                   "wing_capacity", "pipeline"]
+CAPACITY_GATE: Final[GateName] = "wing_capacity"
+CAPACITY_KIND: Final[FailureKind] = "wing_capacity"
+ROOT_REASON: Final[str] = "a thicker root admits a deeper spar tube"
+AR_DOWN_REASON: Final[str] = "a lower aspect ratio cuts the root moment and deepens the root"
+POD_WIDTH_REASON: Final[str] = ("a wider pod moves the wing joint outboard (the EPP root's socket, insertion, bond and "
+                                "reach)")
 
 
 @dataclass(frozen=True)
@@ -103,7 +114,32 @@ def evaluate_gates(req: OperationalRequirements, sizing: SizingOutput, bom: Sele
                    f"limit {limit} kg" + _prop_strike_note(cad) + _missing_kit_chain(cad, group, limit)),
         GateResult("reserve", reserve >= RESERVE_MIN, f"energy reserve {reserve:.0%} (min {RESERVE_MIN:.0%})"),
         agreement_gate(sizing, cad, req, bom),
+        wing_capacity_gate(cad, sizing.overwrap_pod_growth,
+                           growth_blocks=sizing.root_thickness_scale < ROOT_THICKNESS_CAP - VALUE_TOLERANCE),
     ]
+
+
+def wing_capacity_gate(cad: CADArtifacts, growth: Optional[OverwrapPodGrowth] = None, *,
+                       growth_blocks: bool = True) -> GateResult:
+    """Gate 6 (Task 6g): fails when the kit is refused by the wing spar (`CADArtifacts.wing_capacity_*`), quoting the
+    bending multiplier of a strength refusal and never one for a geometric refusal (bond, reach, socket, insertion,
+    overwrap gap). A pod the overwrap grew fails it while a thicker root may still help (`growth_blocks`, set by the
+    lever state), else passes as a warning; with neither it is not gated."""
+    reason: str = (cad.kit_warning or "").removeprefix(NO_KIT_PREFIX)
+    multiplier = cad.wing_capacity_multiplier
+    if multiplier is not None:
+        return GateResult(CAPACITY_GATE, False, f"the wing spar needs ×{multiplier:.2f} its bending capacity "
+                          f"after {MAX_INSERTS_PER_MEMBER} bonded inserts ({reason})")
+    if cad.wing_capacity_cause is not None:
+        return GateResult(CAPACITY_GATE, False, "the wing spar is refused at the root even with up to "
+                          f"{MAX_INSERTS_PER_MEMBER} bonded inserts ({reason})")
+    if growth is None or growth.growth_m <= 0.0:
+        return GateResult(CAPACITY_GATE, True, "the wing spar carries the loads at the root", gated=False)
+    grew = (f"the pod grew {growth.growth_m * 1e3:.1f} mm ({growth.pod_without_m * 1e3:.1f} → "
+            f"{growth.pod_m * 1e3:.1f} mm) for the centreline overwrap")
+    if growth_blocks:
+        return GateResult(CAPACITY_GATE, False, f"{grew}; a thicker root is tried first")
+    return GateResult(CAPACITY_GATE, True, f"{grew}; a thicker root does not reduce it", warned=True)
 
 
 def agreement_gate(sizing: SizingOutput, cad: CADArtifacts, req: Optional[OperationalRequirements],
@@ -189,11 +225,47 @@ def static_margin_basis(layout: str) -> tuple[StaticMarginBand, str]:
     return spec.static_margin, spec.static_margin_knob
 
 
-def _rule_fixes(gates: list[GateResult], cad: Optional[CADArtifacts], stage: Optional[str],
-                band: Optional[StaticMarginBand], knob: str) -> list[Adjustment]:
-    """Textbook response to each failed gate (the safety net under the LLM's choices). `knob` is the layout's
-    static-margin knob; one the step table cannot move yet is an error, not a silent no-op."""
+def is_capacity_failure(gate: GateResult) -> bool:
+    """A failed wing-capacity gate, or a stage that failed on the wing spar (an EPP sizing)."""
+    return not gate.passed and (gate.name == CAPACITY_GATE
+                                or (gate.name == "pipeline" and gate.failure_kind == CAPACITY_KIND))
+
+
+def _capacity_fixes(gates: list[GateResult], cad: Optional[CADArtifacts], sizing: Optional[SizingOutput],
+                    capacity: Optional[CapacityPlan]) -> list[Adjustment]:
+    """The wing-capacity levers on the agent knobs (`wing_levers.plan_capacity`): undo a root step that did not help,
+    step the root, or lower the aspect ratio. Without a plan (no history), the plan of `sizing` and `cad` alone. The
+    EPP pod width is not an agent knob: `apply_adjustments` sets it from the plan."""
+    if not any(is_capacity_failure(g) for g in gates):
+        return []
+    plan = capacity if capacity is not None else _stateless_plan(sizing, cad)
+    if plan is None:
+        return []
     fixes: list[Adjustment] = []
+    if plan.undo_root:
+        fixes.append(Adjustment(knob=ROOT_THICKNESS_SCALE_KEY, direction="decrease",
+                                reason=f"undo the root step: it did not reduce the pod growth or the shortfall "
+                                       f"({plan.cost})"))
+    if plan.move == "root":
+        fixes.append(Adjustment(knob=ROOT_THICKNESS_SCALE_KEY, direction="increase", reason=ROOT_REASON))
+    elif plan.move == "aspect_ratio":
+        fixes.append(Adjustment(knob="aspect_ratio", direction="decrease", reason=AR_DOWN_REASON))
+    return fixes
+
+
+def _stateless_plan(sizing: Optional[SizingOutput], cad: Optional[CADArtifacts]) -> Optional[CapacityPlan]:
+    if sizing is None or cad is None:
+        return None
+    return plan_capacity(reading_from_cad(sizing, cad, {}), ())
+
+
+def _rule_fixes(gates: list[GateResult], cad: Optional[CADArtifacts], stage: Optional[str],
+                band: Optional[StaticMarginBand], knob: str, sizing: Optional[SizingOutput] = None,
+                capacity: Optional[CapacityPlan] = None) -> list[Adjustment]:
+    """Textbook response to each failed gate (the safety net under the LLM's choices). `knob` is the layout's
+    static-margin knob; one the step table cannot move yet is an error, not a silent no-op. The wing-capacity levers
+    come first: their aspect-ratio decrease wins over the L/D gate's increase (spec addendum, my call)."""
+    fixes: list[Adjustment] = _capacity_fixes(gates, cad, sizing, capacity)
     for gate in (g for g in gates if not g.passed):
         if gate.name == "static_margin" and cad is not None:
             if band is None:
@@ -238,13 +310,15 @@ def apply_adjustments(overrides: dict[str, float], propulsion: str, llm_choices:
                       stage: Optional[str] = None,
                       assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS, *,
                       band: Optional[StaticMarginBand], sm_knob: str,
-                      measured: Optional["DragCorrection"] = None) -> tuple[dict[str, float], list[AppliedChange]]:
+                      measured: Optional["DragCorrection"] = None, sizing: Optional[SizingOutput] = None,
+                      capacity: Optional[CapacityPlan] = None) -> tuple[dict[str, float], list[AppliedChange]]:
     """New overrides (a copy) plus the changes made. One move per knob. The rule table wins on every knob
     a failed gate governs (so a poor or prompt-injected LLM choice cannot push a knob the wrong way); the
     LLM may add moves on other knobs. The designer's reserve is a floor: a reserve step that would cross
-    it is dropped (the critic may only raise the reserve). A non-refused `measured` drag correction is applied first."""
+    it is dropped (the critic may only raise the reserve). A non-refused `measured` drag correction is applied first,
+    then the wing-capacity plan's EPP pod width (`capacity`; rule-only, not an agent knob)."""
     chosen: dict[Knob, tuple[Adjustment, Literal["llm", "rule"]]] = {}
-    for adj in _rule_fixes(gates, cad, stage, band, sm_knob):
+    for adj in _rule_fixes(gates, cad, stage, band, sm_knob, sizing, capacity):
         chosen.setdefault(adj.knob, (adj, "rule"))
     for adj in llm_choices:
         if not _refused(adj, gates):
@@ -256,6 +330,10 @@ def apply_adjustments(overrides: dict[str, float], propulsion: str, llm_choices:
         changes.append(AppliedChange(CD0_CORRECTION_KEY, "increase" if measured.new_area_m2 > measured.old_area_m2
                                      else "decrease", measured.old_area_m2, measured.new_area_m2, "measured",
                                      measured.reason))
+    width = _pod_width_change(gates, capacity, overrides)
+    if width is not None:
+        updated[MIN_POD_DIAMETER_KEY] = width.new
+        changes.append(width)
     for knob, (adj, source) in chosen.items():
         old: float = _current(knob, overrides, propulsion, assumptions)
         new: float = _step(knob, adj.direction, old)
@@ -266,29 +344,49 @@ def apply_adjustments(overrides: dict[str, float], propulsion: str, llm_choices:
     return updated, changes
 
 
+def _pod_width_change(gates: list[GateResult], capacity: Optional[CapacityPlan],
+                      overrides: dict[str, float]) -> Optional[AppliedChange]:
+    """The EPP minimum pod width the wing-capacity plan sets (Task 6f2's rule-only parameter), when a capacity gate
+    failed and the plan's lever is the pod; None otherwise."""
+    if capacity is None or capacity.move != "pod_width" or capacity.pod_width_m is None:
+        return None
+    if not any(is_capacity_failure(g) for g in gates):
+        return None
+    old: float = overrides.get(MIN_POD_DIAMETER_KEY, OVERRIDE_DEFAULTS[MIN_POD_DIAMETER_KEY])
+    low, high = OVERRIDE_BOUNDS[MIN_POD_DIAMETER_KEY]
+    new: float = round(min(max(capacity.pod_width_m, low), high), STEP_DECIMALS)
+    if new <= old + VALUE_TOLERANCE:
+        return None
+    return AppliedChange(MIN_POD_DIAMETER_KEY, "increase", old, new, "rule", POD_WIDTH_REASON)
+
+
 def _refused(adj: Adjustment, gates: list[GateResult]) -> bool:
-    """An LLM move the gates rule out: any knob against a propulsion no-match (no knob fixes the catalogue), and a
+    """An LLM move the gates rule out: any knob against a propulsion no-match (no knob fixes the catalogue), a
     higher aspect ratio against a parasite-driven L/D gap (it cannot close it and walks the wing toward its
-    stiffness limits). The root thickness is rule-only (user decision 2026-12-17): an LLM move on it is always
-    refused."""
+    stiffness limits) or against a wing-capacity failure (it raises the root moment). The root thickness is rule-only
+    (user decision 2026-12-17): an LLM move on it is always refused."""
     if adj.knob == ROOT_THICKNESS_SCALE_KEY:
         return True
     if any(g.name == "pipeline" and not g.passed and g.driver == "propulsion" for g in gates):
         return True
     parasite_gap: bool = any(g.name == "lift_to_drag" and not g.passed and g.driver == "parasite" for g in gates)
-    return parasite_gap and adj.knob == "aspect_ratio" and adj.direction == "increase"
+    capacity_gap: bool = any(is_capacity_failure(g) for g in gates)
+    return (parasite_gap or capacity_gap) and adj.knob == "aspect_ratio" and adj.direction == "increase"
 
 
 def unfixable(gates: list[GateResult], cad: Optional[CADArtifacts], stage: Optional[str],
               *, band: Optional[StaticMarginBand], sm_knob: str,
-              measured: Optional["DragCorrection"] = None) -> list[str]:
+              measured: Optional["DragCorrection"] = None, sizing: Optional[SizingOutput] = None,
+              capacity: Optional[CapacityPlan] = None) -> list[str]:
     """Failed gates the rule table has no automatic fix for (e.g. a mass overrun, a sizing divergence). A measured
-    drag correction that moves (not refused, area changes) fixes the L/D gate."""
+    drag correction that moves (not refused, area changes) fixes the L/D gate; the wing-capacity plan's pod width
+    fixes a capacity failure."""
     fixed_by_rule: set[str] = set()
     if measured is not None and measured.moves:
         fixed_by_rule.add("lift_to_drag")
     for gate in (g for g in gates if not g.passed):
-        if _rule_fixes([gate], cad, stage, band, sm_knob):
+        if (_rule_fixes([gate], cad, stage, band, sm_knob, sizing, capacity)
+                or _pod_width_change([gate], capacity, {}) is not None):
             fixed_by_rule.add(gate.name)
     return [g.name for g in gates if not g.passed and g.name not in fixed_by_rule]
 

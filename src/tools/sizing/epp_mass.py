@@ -145,6 +145,14 @@ def wing_spar_inputs(mtow_kg: float, wing_area_m2: float, wingspan_m: float, asp
         flight_q_pa=flight_q_pa(v_stall_ms, v_loiter_ms, settings), root_thickness_scale=root_thickness_scale)
 
 
+def pod_diameter_for_joint_m(joint_m: float) -> float:
+    """The pod whose spar joint (`wing_spar_inputs`, linear in the diameter) is `joint_m`: Task 6g's critic reads the
+    pod an EPP spar refusal was selected at from the refusal's joint."""
+    from src.tools.fabrication.tubes import joint_y_m  # noqa: PLC0415 (lazy, as `wing_spar_inputs`)
+
+    return joint_m / joint_y_m(POD_WIDEST_RADIUS_FRACTION, WING_Z_FRACTION)
+
+
 def epp_wing_spar_mass_kg(wing: "WingSparInputs", settings: FabricationSettings = DEFAULT_FABRICATION, *,
                           insertion: bool = False) -> float:
     """Both wing panels' spar members and socket tubes as the kit cuts them [kg], from the shared selection

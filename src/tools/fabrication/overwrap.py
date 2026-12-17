@@ -11,7 +11,7 @@ from typing import Final
 
 from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.tools.fabrication.tubes import (FIT_EPS_M, RATIO_EPS, WRAP_LAP_DIAMETERS, WRAP_SIDES, KitUnavailable,
-                                         Overwrap)
+                                         Overwrap, rollup_state)
 
 OVERWRAP_GAP_CAUSE: Final[str] = "overwrap_gap"
 
@@ -31,7 +31,7 @@ class OverwrapGap(KitUnavailable):
         return OverwrapGap(message, needed_m=self.needed_m, available_m=self.available_m)
 
     def __reduce__(self) -> tuple:  # copy and pickle: the keyword-only attributes are not in `args`
-        return _rebuilt_gap, (str(self), self.needed_m, self.available_m)
+        return _rebuilt_gap, (str(self), self.needed_m, self.available_m), rollup_state(self)
 
 
 def _rebuilt_gap(message: str, needed_m: float, available_m: float) -> OverwrapGap:

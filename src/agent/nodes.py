@@ -21,14 +21,16 @@ from src.agent.parsing import to_requirements
 from src.agent.explorer import (AERO_CAD_STAGE, ExploreOption, explore_closure, explorer_mode, unchanged_closes,
                                 unchanged_closes_note)
 from src.agent.prompts import CRITIC_SYSTEM, OPTIONS_SYSTEM, PARSER_SYSTEM, REPORT_SYSTEM
+from src.agent.wing_levers import CapacityPlan, CapacityReading, plan_capacity, reading_from_cad, reading_from_stage
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.fabrication import DEFAULT_FABRICATION
-from src.schemas.knobs import CD0_CORRECTION_KEY, cd0_buildup
-from src.schemas.requirements import OperationalRequirements
-from src.schemas.state import DesignState, FailureKind, SizingOutput, StageError
+from src.schemas.knobs import CD0_CORRECTION_KEY, ROOT_THICKNESS_CAP, ROOT_THICKNESS_STEP, cd0_buildup
+from src.schemas.requirements import EPP_WING, OperationalRequirements
+from src.schemas.state import DesignState, FailureKind, SizingOutput, StageError, WingCapacityFailure
 from src.tools.cost.estimate import NO_CAD_REASON
 from src.tools.cost.snapshot import price_run
 from src.tools.as_built.closure import ClosedDesign, size_as_built
+from src.tools.as_built.pod_growth import forecast_overwrap_growth
 from src.tools.database.matcher import ComponentNotFoundError, select_bom
 from src.tools.database.seed_data import DEFAULT_DB_PATH
 from src.tools.electrical.ampacity import WiringError
@@ -36,7 +38,9 @@ from src.tools.electrical.avionics_set import PowerModuleError
 from src.tools.electrical.links import LinkError
 from src.tools.electrical.placement import IncompleteAvionicsError
 from src.tools.propulsion.match_types import PropulsionMatchError
-from src.tools.sizing.errors import BeyondGroup3Error, MassSpiralError, NeitherPowertrainError
+from src.tools.fabrication.spar_insert_plan import CAPACITY_CAUSES
+from src.tools.sizing.epp_mass import pod_diameter_for_joint_m
+from src.tools.sizing.errors import BeyondGroup3Error, MassSpiralError, NeitherPowertrainError, SparTubeError
 from src.tools.sizing.topology import GroupClassificationError
 from src.tools.sizing.mission_solver import component_needs
 from src.viewer.build import viewer_warning
@@ -154,9 +158,22 @@ AVIONICS_ERRORS: Final[tuple[type[Exception], ...]] = (WiringError, LinkError, P
                                                        IncompleteAvionicsError)
 
 
+def _wing_spar_refusal(exc: BaseException) -> Optional[SparTubeError]:
+    """The wing spar's refusal in `exc` or its `__cause__` chain (an EPP sizing wraps it in the closure's divergence
+    and the neither-powertrain error): a `SparTubeError` with a bending multiplier or a capacity cause; None else."""
+    seen: Optional[BaseException] = exc
+    while seen is not None:
+        if isinstance(seen, SparTubeError) and (seen.bending_multiplier is not None or seen.cause in CAPACITY_CAUSES):
+            return seen
+        seen = seen.__cause__
+    return None
+
+
 def failure_kind_of(exc: Exception) -> FailureKind:
-    """The kind of a failed stage, from the exception's type (never its message). Order matters: the
-    neither-powertrain match error is also a propulsion match error."""
+    """The kind of a failed stage, from the exception's type (never its message). Order matters: the wing spar's
+    refusal (Task 6g) is wrapped by the neither-powertrain error, which is also a propulsion match error."""
+    if _wing_spar_refusal(exc) is not None:
+        return "wing_capacity"
     if isinstance(exc, NeitherPowertrainError):
         return "neither_powertrain"
     if isinstance(exc, (BeyondGroup3Error, GroupClassificationError)):
@@ -168,6 +185,17 @@ def failure_kind_of(exc: Exception) -> FailureKind:
     if isinstance(exc, MassSpiralError):  # an untyped divergence (pack, spar, hand launch...) is "other"
         return "mass_spiral"
     return "other"
+
+
+def stage_failure(stage: str, exc: Exception) -> StageError:
+    """The stage error a failed tool node records; a wing spar refusal carries its record for the critic's levers."""
+    failure: StageError = {"stage": stage, "message": str(exc), "failure_kind": failure_kind_of(exc)}
+    spar = _wing_spar_refusal(exc)
+    if spar is not None:
+        failure["wing_capacity"] = WingCapacityFailure(
+            cause=spar.cause, multiplier=spar.bending_multiplier, shortfall=spar.shortfall,
+            pod_m=None if spar.joint_y_m is None else pod_diameter_for_joint_m(spar.joint_y_m))
+    return failure
 
 
 def _sizing_requirements(state: DesignState) -> OperationalRequirements:
@@ -202,8 +230,8 @@ def run_sizing(state: DesignState, ctx: AgentContext) -> Update:
         closed = size_as_built(req, overrides, _assumptions(state), state.get("fabrication") or DEFAULT_FABRICATION,
                                ctx.db_path)
     except pipeline.DESIGN_ERRORS as exc:
-        failure: StageError = {"stage": _sizing_stage(exc), "message": str(exc), "failure_kind": failure_kind_of(exc)}
-        return cleared | {"sizing_results": None, "stage_error": failure, "closure_notes": []}
+        return cleared | {"sizing_results": None, "stage_error": stage_failure(_sizing_stage(exc), exc),
+                          "closure_notes": []}
     sizing = _with_pinned_choice(state, closed.sizing)
     _save(ctx, state, "sizing.json", sizing)
     return cleared | {"sizing_results": sizing, "closure_notes": list(closed.warning_notes)}
@@ -215,7 +243,7 @@ def match_cots(state: DesignState, ctx: AgentContext) -> Update:
     try:
         bom = select_bom(ctx.db_path, component_needs(sizing, req), _assumptions(state))
     except pipeline.DESIGN_ERRORS as exc:
-        return {"stage_error": {"stage": "cots", "message": str(exc), "failure_kind": failure_kind_of(exc)}}
+        return {"stage_error": stage_failure("cots", exc)}
     _save(ctx, state, "bom.json", bom)
     return {"selected_bom": bom}
 
@@ -245,7 +273,7 @@ def build_aero_cad(state: DesignState, ctx: AgentContext) -> Update:
                                                      state.get("fabrication") or DEFAULT_FABRICATION,
                                                      _cad_resize(state, ctx))
     except pipeline.DESIGN_ERRORS as exc:
-        return {"stage_error": {"stage": "aero_cad", "message": str(exc), "failure_kind": failure_kind_of(exc)}}
+        return {"stage_error": stage_failure("aero_cad", exc)}
     update: Update = {"aero_stability": aero, "cad_artifacts": cad, "closure_notes": list(closed.warning_notes)}
     if cad is not None and cad.cad_reruns:
         resized = _with_pinned_choice(state, closed.sizing)
@@ -315,21 +343,69 @@ def _llm_choices(state: DesignState, failed: list[critic.GateResult], ctx: Agent
         return CriticDecision(summary=f"rule-table adjustments only (LLM error: {exc})")
 
 
+def _capacity_plan(state: DesignState) -> Optional[CapacityPlan]:
+    """This pass's wing-capacity plan (`wing_levers`): from the wing spar refusal a stage failed on, or from the packed
+    design's kit refusal and overwrap growth, judged against the critic log. None for a design with neither and no
+    root step to judge (its run is unchanged)."""
+    overrides: dict[str, float] = state.get("sizing_overrides") or {}
+    stage_error = state.get("stage_error")
+    if stage_error:
+        failure = stage_error.get("wing_capacity")
+        if failure is None:
+            return None
+        req = state.get("requirements")
+        reading = reading_from_stage(failure, overrides, req is not None and req.wing_material == EPP_WING)
+    else:
+        sizing, cad = state.get("sizing_results"), state.get("cad_artifacts")
+        if sizing is None or cad is None:
+            return None
+        reading = reading_from_cad(sizing, cad, overrides)
+    plan = plan_capacity(reading, state.get("critic_log", []), _growth_forecast(state, reading))
+    return None if reading.clean and not plan.verdict else plan
+
+
+def _growth_forecast(state: DesignState, reading: CapacityReading) -> Optional[tuple[float, float]]:
+    """The overwrap growth now and one root step on, from the kit pod search alone (ruling on 6g concern 1), for a kit
+    that builds with a grown pod while the root can still step; None otherwise."""
+    bom, sizing = state.get("selected_bom"), state.get("sizing_results")
+    if reading.refused or not reading.grew or bom is None or sizing is None:
+        return None
+    if reading.root_scale >= ROOT_THICKNESS_CAP - 1e-9:
+        return None
+    next_scale = round(min(reading.root_scale + ROOT_THICKNESS_STEP, ROOT_THICKNESS_CAP), 6)
+    return forecast_overwrap_growth(sizing, bom, state.get("fabrication") or DEFAULT_FABRICATION, next_scale)
+
+
+def _with_capacity(state: DesignState, gates: list[critic.GateResult],
+                   plan: Optional[CapacityPlan]) -> list[critic.GateResult]:
+    """The capacity gate judged with the lever state: an overwrap growth blocks only while the root may still help
+    (or a step must be undone)."""
+    sizing, cad = state.get("sizing_results"), state.get("cad_artifacts")
+    if plan is None or sizing is None or cad is None:
+        return gates
+    return [critic.wing_capacity_gate(cad, sizing.overwrap_pod_growth, growth_blocks=plan.blocks)
+            if gate.name == critic.CAPACITY_GATE else gate for gate in gates]
+
+
 def design_critic(state: DesignState, ctx: AgentContext) -> Update:
     iteration: int = state.get("iteration_count", 0)
     _tool(ctx, f"design_critic: checking iteration {iteration}")  # first, so the UI sees the step start
-    gates = _gates(state)
+    capacity = _capacity_plan(state)
+    gates = _with_capacity(state, _gates(state), capacity)
     failed = [g for g in gates if not g.passed]
     entry: dict[str, Any] = {"iteration": iteration, "gates": critic.gates_as_dicts(gates),
                              "failed": [g.name for g in failed], "changes": [], "summary": ""}
+    if capacity is not None:
+        entry["wing_capacity"] = capacity.record()
     update: Update = {"gate_results": critic.gates_as_dicts(gates), "validation_errors": [g.detail for g in failed]}
     if not failed:
         update |= {"converged": True}
+        entry["summary"] = "" if capacity is None else capacity.summary()
     elif iteration >= ctx.max_iterations:
         update |= {"critic_exhausted": True}
         entry["summary"] = f"iteration cap ({ctx.max_iterations}) reached"
     else:
-        update |= _adjust(state, gates, failed, entry, ctx)
+        update |= _adjust(state, gates, failed, entry, ctx, capacity)
     logger.info("design_critic: iteration %s, failed gates %s", iteration, entry["failed"] or "none")
     log: list[dict[str, Any]] = [*state.get("critic_log", []), entry]
     _save(ctx, state, "critic_log.json", log)
@@ -344,7 +420,7 @@ def _propulsion(state: DesignState) -> str:
 
 
 def _adjust(state: DesignState, gates: list[critic.GateResult], failed: list[critic.GateResult],
-            entry: dict[str, Any], ctx: AgentContext) -> Update:
+            entry: dict[str, Any], ctx: AgentContext, capacity: Optional[CapacityPlan] = None) -> Update:
     decision = _llm_choices(state, failed, ctx)
     stage = (state.get("stage_error") or {}).get("stage")
     cad, sizing = state.get("cad_artifacts"), state.get("sizing_results")
@@ -355,9 +431,12 @@ def _adjust(state: DesignState, gates: list[critic.GateResult], failed: list[cri
                 if ld_gate is not None and sizing is not None else None)
     overrides, changes = critic.apply_adjustments(current, _propulsion(state), decision.adjustments, gates, cad,
                                                   stage, _assumptions(state), band=band, sm_knob=knob,
-                                                  measured=measured)
-    stuck: list[str] = critic.unfixable(gates, cad, stage, band=band, sm_knob=knob, measured=measured)
+                                                  measured=measured, sizing=sizing, capacity=capacity)
+    stuck: list[str] = critic.unfixable(gates, cad, stage, band=band, sm_knob=knob, measured=measured, sizing=sizing,
+                                        capacity=capacity)
     entry["summary"] = decision.summary + (f" No automatic fix for: {', '.join(stuck)}." if stuck else "")
+    if capacity is not None and capacity.summary():
+        entry["summary"] += f" {capacity.summary()}"
     if measured is not None and measured.refused:
         entry["summary"] += f" {measured.reason}."
     entry["changes"] = [f"{c.knob} {c.old:.3g} -> {c.new:.3g} ({c.source}: {c.reason})" for c in changes]

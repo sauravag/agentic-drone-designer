@@ -61,6 +61,25 @@ def overwrap_pod_growth(sizing: SizingOutput, bom: SelectedBOM, req: Operational
                              cd0_delta=cd0)
 
 
+def forecast_overwrap_growth(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings,
+                             root_scale: float) -> tuple[float, float]:
+    """(the growth now, the growth at `root_scale`): the kit pod search with and without the overwrap's fit checked, on
+    `sizing` as it is and with only its root scale changed (Task 6g ruling on concern 1: the critic forecasts a root
+    step's effect on the overwrap growth this cheaply, with no full pipeline, before it takes the step). Both from the
+    same search, so the comparison carries no bias of the method."""
+    return _search_growth_m(sizing, bom, settings), _search_growth_m(
+        sizing.model_copy(update={"root_thickness_scale": root_scale}), bom, settings)
+
+
+def _search_growth_m(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings) -> float:
+    from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m, overwrap_free_pod_m  # noqa: PLC0415
+
+    anchor_m = max(components.required_fuselage_diameter_m(sizing, bom), sizing.fuselage_diameter_m)  # the closure's
+    pod_m = kit_fuselage_diameter_m(sizing, bom, settings, anchor_m=anchor_m)
+    without_m = max(overwrap_free_pod_m(sizing, bom, settings, pod_m, anchor_m), sizing.fuselage_diameter_m)
+    return max(pod_m - without_m, 0.0)
+
+
 def overwrap_growth_text(growth: OverwrapPodGrowth, cd0: float) -> str:
     """Both pods, the growth and its cost; `cd0` is the design's, which the CD0 share is of."""
     return (f"{growth.pod_without_m * MM_PER_M:.1f} → {growth.pod_m * MM_PER_M:.1f} mm "

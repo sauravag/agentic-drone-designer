@@ -11,7 +11,7 @@ and bond rules as an insert. The built-up plan does not use it.
 """
 
 import math
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Callable, Final, Literal, Optional, Sequence, TypeVar
 
 from src.schemas.fabrication import FabricationSettings, TubeStock
@@ -37,10 +37,12 @@ from src.tools.fabrication.tubes import (
     bending_stress_pa,
     depth_limit_m,
     refusal_rank,
+    rollup_state,
     telescoping_members,
     torsion_stress_pa,
     unavailable_at,
 )
+from src.tools.fabrication.overwrap import OVERWRAP_GAP_CAUSE
 
 
 RefusalCause = Literal["strength", "torsion", "bond_length", "overlap_reach", "sleeve_reach", "socket",
@@ -59,26 +61,73 @@ class WingCapacityRefusal(KitUnavailable):
     refusal only (None otherwise)."""
 
     def __init__(self, message: str, *, y_m: float, cause: RefusalCause, od_m: Optional[float] = None,
-                 multiplier: Optional[float] = None) -> None:
+                 multiplier: Optional[float] = None, needed_m: Optional[float] = None,
+                 available_m: Optional[float] = None) -> None:
         super().__init__(message)
         self.y_m, self.cause, self.od_m, self.multiplier = y_m, cause, od_m, multiplier
+        # a geometric refusal's own limit (bond, reach): what it needs against what it has, the figures its text names
+        self.needed_m, self.available_m = needed_m, available_m
 
     @property
     def rank(self) -> int:
         return CAUSE_RANK[self.cause]
 
+    @property
+    def shortfall(self) -> Optional[float]:
+        """needed / available of a geometric refusal (Task 6g's critic compares it across a root step); else None."""
+        return shortfall_ratio(self.needed_m, self.available_m)
+
     def with_message(self, message: str) -> "WingCapacityRefusal":
         """The same refusal with a longer text (`all_refused`)."""
         return WingCapacityRefusal(message, y_m=self.y_m, cause=self.cause, od_m=self.od_m,
-                                   multiplier=self.multiplier)
+                                   multiplier=self.multiplier, needed_m=self.needed_m, available_m=self.available_m)
 
     def __reduce__(self) -> tuple:  # copy and pickle: the keyword-only attributes are not in `args`
-        return _rebuilt_refusal, (str(self), self.y_m, self.cause, self.od_m, self.multiplier)
+        return _rebuilt_refusal, (str(self), self.y_m, self.cause, self.od_m, self.multiplier, self.needed_m,
+                                  self.available_m), rollup_state(self)
 
 
 def _rebuilt_refusal(message: str, y_m: float, cause: RefusalCause, od_m: Optional[float],
-                     multiplier: Optional[float]) -> WingCapacityRefusal:
-    return WingCapacityRefusal(message, y_m=y_m, cause=cause, od_m=od_m, multiplier=multiplier)
+                     multiplier: Optional[float], needed_m: Optional[float] = None,
+                     available_m: Optional[float] = None) -> WingCapacityRefusal:
+    return WingCapacityRefusal(message, y_m=y_m, cause=cause, od_m=od_m, multiplier=multiplier, needed_m=needed_m,
+                               available_m=available_m)
+
+
+def shortfall_ratio(needed_m: Optional[float], available_m: Optional[float]) -> Optional[float]:
+    """needed / available, or None when either is missing (or nothing is available)."""
+    if needed_m is None or available_m is None or available_m <= 0.0:
+        return None
+    return needed_m / available_m
+
+
+# Every cause that says the wing spar cannot be built at the root (Task 6g's gate): the refusal causes above, the
+# centreline overwrap that does not fit between the wing-box plates, and the R14 insertion (`tubes.InsertionRefusal`).
+CAPACITY_CAUSES: Final[frozenset[str]] = frozenset({*CAUSE_RANK, OVERWRAP_GAP_CAUSE, "insertion"})
+
+
+@dataclass(frozen=True)
+class CapacityRecord:
+    """What a wing spar refusal tells the critic (Task 6g): its cause, the bending multiplier of a strength refusal,
+    and the needed / available ratio of a geometric one (None where the refusal names none)."""
+
+    cause: str
+    multiplier: Optional[float] = None
+    shortfall: Optional[float] = None
+
+
+def refusal_capacity(exc: BaseException) -> Optional[CapacityRecord]:
+    """The capacity record of a kit or spar refusal; None when it is not a wing spar refusal (a wing bolt, a Group 3
+    design...). The lead refusal's own record when its cause is a capacity cause; else, review M-4 (6f2), another
+    root's overwrap gap (`tubes.all_refused` keeps each root's cause), then any other root's capacity cause."""
+    lead = getattr(exc, "cause", None)
+    if lead in CAPACITY_CAUSES:
+        return CapacityRecord(lead, getattr(exc, "multiplier", None), getattr(exc, "shortfall", None))
+    others = tuple(getattr(exc, "root_causes", ()))
+    if OVERWRAP_GAP_CAUSE in others:
+        return CapacityRecord(OVERWRAP_GAP_CAUSE)
+    other = next((cause for cause in others if cause in CAPACITY_CAUSES), None)
+    return None if other is None else CapacityRecord(other)
 
 
 def segment_section_at(segment: SparSegment, y_m: float) -> TubeStock:
@@ -279,14 +328,16 @@ def _strength_refusal(host: TubeStock, stations: Sequence[float], cases: Callabl
 def _bond_refusal(y_m: float, host: TubeStock, needed_m: float, available_m: float) -> WingCapacityRefusal:
     text = (f"{unavailable_at(y_m)} (the bonded insert in the {host.od_m * 1e3:.0f} mm tube needs "
             f"{needed_m * 1e3:.1f} mm of bond; {available_m * 1e3:.1f} mm is available)")
-    return WingCapacityRefusal(text, y_m=y_m, cause="bond_length", od_m=host.od_m)
+    return WingCapacityRefusal(text, y_m=y_m, cause="bond_length", od_m=host.od_m, needed_m=needed_m,
+                               available_m=available_m)
 
 
 def _reach_refusal(y_m: float, host: TubeStock, reach_m: float, room_m: float, is_tip: bool) -> WingCapacityRefusal:
     limit = "the tip" if is_tip else "the next member's overlap"
     text = (f"{unavailable_at(y_m)} (the bonded insert in the {host.od_m * 1e3:.0f} mm tube needs "
             f"{reach_m * 1e3:.1f} mm of the member; {room_m * 1e3:.1f} mm is clear before {limit})")
-    return WingCapacityRefusal(text, y_m=y_m, cause="overlap_reach", od_m=host.od_m)
+    return WingCapacityRefusal(text, y_m=y_m, cause="overlap_reach", od_m=host.od_m, needed_m=reach_m,
+                               available_m=room_m)
 
 
 def _member_inserts(k: int, segments: Sequence[SparSegment], joint_m: float,
@@ -339,14 +390,16 @@ def _sleeve_reach_refusal(y_m: float, sleeve: TubeStock, inner: TubeStock, end_m
         limit = f"the foam admits {sleeve.od_m * 1e3:.0f} mm only to y = {foam_reach_m * 1e3:.1f} mm"
     text = (f"the {sleeve.od_m * 1e3:.0f} mm sleeve has to reach y = {end_m * 1e3:.1f} mm for the continuous "
             f"{inner.od_m * 1e3:.0f} mm tube to carry alone; {limit}")
-    return WingCapacityRefusal(text, y_m=y_m, cause="sleeve_reach", od_m=sleeve.od_m)
+    return WingCapacityRefusal(text, y_m=y_m, cause="sleeve_reach", od_m=sleeve.od_m, needed_m=end_m,
+                               available_m=min(foam_reach_m, inner_end_m))
 
 
 def _sleeve_bond_refusal(y_m: float, sleeve: TubeStock, inner: TubeStock, needed_m: float,
                          available_m: float) -> WingCapacityRefusal:
     text = (f"the bonded {sleeve.od_m * 1e3:.0f} mm sleeve needs {needed_m * 1e3:.1f} mm of bond over the continuous "
             f"{inner.od_m * 1e3:.0f} mm tube; the joint gives {available_m * 1e3:.1f} mm (skin to centreline)")
-    return WingCapacityRefusal(text, y_m=y_m, cause="bond_length", od_m=sleeve.od_m)
+    return WingCapacityRefusal(text, y_m=y_m, cause="bond_length", od_m=sleeve.od_m, needed_m=needed_m,
+                               available_m=available_m)
 
 
 def sleeved_members(root: TubeStock, joint_m: float, semi_span_m: float, depth_at: Callable[[float], float],

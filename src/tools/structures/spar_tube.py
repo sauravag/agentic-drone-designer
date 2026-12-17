@@ -269,16 +269,29 @@ def _stiffness(plan: SparPlan, wing: WingSparInputs, settings: FabricationSettin
                           wing.v_cruise_ms, settings)
 
 
-def _wing_failure(roots: Sequence[TubeStock], last: Optional[WingStiffness], wing: WingSparInputs,
-                  depth: DepthAt) -> str:
-    """Why no wing spar works, naming the check (strength in the foam, the depth to the tip, or stiffness)."""
+def _wing_failure(roots: Sequence[TubeStock], last: Optional[WingStiffness], search: "_WingSearch") -> str:
+    """Why no wing spar works, naming the check (strength in the foam, the step-down toward the tip, or stiffness).
+    A root that fits the joint but cannot step down names the station where it stops (Task 6g): on a blended root
+    that is inside the blend's fade, not at the tip."""
+    wing, depth = search.wing, search.depth
     if not roots:
         return (f"no stock tube carries the wing bending and torsion (R24/R25) within the "
                 f"{depth(wing.joint_y_m) * MM_PER_M:.1f} mm foam depth at the wing root")
     if last is None:
-        return (f"no telescoping stock spar steps down to fit the {depth(wing.semi_span_m) * MM_PER_M:.1f} mm foam "
-                f"depth at the wing tip")
+        return ("no telescoping stock spar steps down through the foam to the tip "
+                f"({_step_down_refusals(search, roots)})")
     return f"even the largest stock spar that fits the foam is too flexible: {failures_text(last)}"
+
+
+def _step_down_refusals(search: "_WingSearch", roots: Sequence[TubeStock]) -> str:
+    """Each root's own step-down refusal (`telescoping_members`: the station where no tube fits and carries)."""
+    wing, texts = search.wing, []
+    for root in roots:
+        try:
+            telescoping_members(root, wing.joint_y_m, wing.semi_span_m, search.depth, search.cases, search.settings)
+        except KitUnavailable as exc:
+            texts.append(f"the {tube_size_label(root)} root: {exc}")
+    return "; ".join(texts)
 
 
 def _centre_moment_nm(wing: WingSparInputs, settings: FabricationSettings) -> float:
@@ -429,13 +442,14 @@ def epp_wing_spar(wing: WingSparInputs, settings: FabricationSettings, *, insert
     try:
         return lightest_buildable(roots, build, search.mass_kg, none_fits=KitUnavailable("no root tube"))
     except KitUnavailable:
-        plain = str(refusals[0]) if refusals else _wing_failure(roots, reports[-1] if reports else None, wing,
-                                                                search.depth)
+        plain = str(refusals[0]) if refusals else _wing_failure(roots, reports[-1] if reports else None, search)
     try:
         return _insert_spar(search)
     except KitUnavailable as fallback:
         raise SparTubeError(f"{plain}; with bonded inserts: {fallback}",
-                            bending_multiplier=getattr(fallback, "multiplier", None)) from fallback
+                            bending_multiplier=getattr(fallback, "multiplier", None),
+                            cause=getattr(fallback, "cause", None), shortfall=getattr(fallback, "shortfall", None),
+                            joint_y_m=wing.joint_y_m) from fallback
 
 
 def tail_panel_load_n(panel_area_m2: float, v_stall_ms: float, v_loiter_ms: float,

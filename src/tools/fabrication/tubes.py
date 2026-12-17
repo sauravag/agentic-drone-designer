@@ -73,6 +73,41 @@ class KitUnavailable(Exception):
     """The airframe cannot be built from stock; the message is user-facing."""
 
 
+def rollup_state(refusal: KitUnavailable) -> Optional[dict[str, tuple]]:
+    """The state `all_refused` adds to a refusal (each other root's cause, `root_causes`), for the custom
+    `__reduce__` of a refusal with keyword-only attributes: pickle and copy restore it (Task 6g ruling); None
+    without."""
+    causes = getattr(refusal, "root_causes", None)
+    return None if causes is None else {"root_causes": causes}
+
+
+class InsertionRefusal(KitUnavailable):
+    """R14: the spar root does not reach far enough into its socket (`check_insertion`). `cause` "insertion" and the
+    needed vs available insertion (skin to centreline) let Task 6g's critic read it as a wing spar refusal at the root,
+    which a wider pod relieves."""
+
+    cause: Final[str] = "insertion"
+
+    def __init__(self, message: str, *, needed_m: float, available_m: float) -> None:
+        super().__init__(message)
+        self.needed_m, self.available_m = needed_m, available_m
+
+    @property
+    def shortfall(self) -> float:
+        return self.needed_m / self.available_m if self.available_m > 0.0 else math.inf
+
+    def with_message(self, message: str) -> "InsertionRefusal":
+        """The same refusal with a longer text (`all_refused`)."""
+        return InsertionRefusal(message, needed_m=self.needed_m, available_m=self.available_m)
+
+    def __reduce__(self) -> tuple:  # copy and pickle: the keyword-only attributes are not in `args`
+        return _rebuilt_insertion, (str(self), self.needed_m, self.available_m), rollup_state(self)
+
+
+def _rebuilt_insertion(message: str, needed_m: float, available_m: float) -> InsertionRefusal:
+    return InsertionRefusal(message, needed_m=needed_m, available_m=available_m)
+
+
 class StationRefusal(KitUnavailable):
     """A wing-box refusal that depends on the pin and bolt stations (the station search tries the next one)."""
 
@@ -580,7 +615,11 @@ def all_refused(refusals: Sequence[tuple[TubeStock, KitUnavailable]]) -> KitUnav
     tried = "; ".join(f"{tube_size_label(other)}: {exc}" for other, exc in others)
     text = f"{first} (the {tube_size_label(root)} root; the other roots tried were refused too: {tried})"
     rebuild = getattr(first, "with_message", None)  # a `WingCapacityRefusal` keeps its cause and multiplier
-    return rebuild(text) if rebuild is not None else type(first)(text)
+    combined = rebuild(text) if rebuild is not None else type(first)(text)
+    # each other root's cause (review M-4, 6f2): an overwrap gap behind a plain lead still reaches Task 6g's critic
+    # (`spar_insert_plan.refusal_capacity`); read in process, right after the kit is refused
+    combined.root_causes = tuple(getattr(exc, "cause", None) for _, exc in others)
+    return combined
 
 
 def _stations(joint_m: float, semi_span_m: float) -> list[float]:
@@ -627,10 +666,9 @@ def check_insertion(insertion_m: float, root: TubeStock, settings: FabricationSe
     needed = settings.min_insertion_diameters * root.od_m
     if insertion_m < needed - FIT_EPS_M:
         shown, limit = limit_texts(insertion_m * 1e3, needed * 1e3, 0, 0)
-        raise KitUnavailable(
+        raise InsertionRefusal(
             f"spar insertion {shown} mm (fuselage skin to centreline) is shorter than the "
-            f"{limit} mm needed for the {root.od_m * 1e3:.0f} mm spar tube"
-        )
+            f"{limit} mm needed for the {root.od_m * 1e3:.0f} mm spar tube", needed_m=needed, available_m=insertion_m)
 
 
 def depth_limit_m(depth_at: Callable[[float], float], od_m: float, inboard_m: float, outboard_m: float) -> float:

@@ -33,6 +33,7 @@ FAILURE_SENTENCES: Final[dict[str, str]] = {
     "neither_powertrain": "Neither battery-electric nor hybrid closes this mission.",
     "no_propulsion_match": "No motor and propeller in the catalogue match this aircraft; no sizing change can fix that.",
     "avionics_wiring": "The avionics cannot be wired or powered as specified (wiring, datalink or power module).",
+    "wing_capacity": "The wing spar cannot carry the gust at the root even with bonded inserts.",
     "other": "Sizing did not close.",
 }
 MASS_SPIRAL_TEMPLATE: Final[str] = ("ISR-Forge found no {propulsion} {airframe} that does {E:g} h with {P:g} kg: "
@@ -168,6 +169,36 @@ def _as_built_agreement(gate: Mapping[str, Any], view: AgentRunView) -> str:
     return "The laser-cut kit's built weight matches the sizing."
 
 
+WING_CAPACITY_LEAD: Final[str] = "The wing spar cannot carry the gust at the root even with bonded inserts: "
+# What each wing spar refusal cause means (`spar_insert_plan.CAPACITY_CAUSES`); a geometric cause quotes no multiplier.
+CAPACITY_CAUSE_WORDS: Final[dict[str, str]] = {
+    "strength": "it is too weak in bending", "torsion": "it fails in torsion", "no_tube_fits": "no stock tube fits",
+    "bond_length": "a bonded insert or sleeve has too little bond length",
+    "overlap_reach": "a bonded insert cannot reach far enough along its tube",
+    "sleeve_reach": "the bonded sleeve cannot reach far enough into the foam",
+    "socket": "no fuselage socket carries the centreline moment",
+    "insertion": "the spar does not reach far enough into its fuselage socket",
+    "overwrap_gap": "the centreline overwrap does not fit between the wing-box plates",
+}
+
+
+def _wing_capacity(gate: Mapping[str, Any], view: AgentRunView) -> str:
+    """The kit's wing spar refusal (its multiplier or cause, from the CAD record), or the pod the overwrap grew."""
+    cad, sizing = view.cad, view.sizing
+    growth = None if sizing is None else sizing.overwrap_pod_growth
+    if gate.get("gated") is False or gate.get("status") == "not gated":
+        return "The wing spar carries the loads at the root."
+    if cad is not None and cad.wing_capacity_multiplier is not None:
+        return f"{WING_CAPACITY_LEAD}it needs ×{cad.wing_capacity_multiplier:.2f} its bending capacity."
+    if cad is not None and cad.wing_capacity_cause is not None:
+        return f"{WING_CAPACITY_LEAD}{CAPACITY_CAUSE_WORDS.get(cad.wing_capacity_cause, 'it is refused')}."
+    size = "" if growth is None else f" {growth.growth_m * 1e3:.1f} mm"
+    grew = f"The pod grew{size} for the centreline overwrap"
+    if gate.get("passed"):
+        return f"{grew}; a thicker wing root did not reduce it."
+    return f"{grew}; a thicker wing root is tried first."
+
+
 def _pipeline(gate: Mapping[str, Any], view: AgentRunView) -> str:
     if gate.get("stage") == AERO_CAD_STAGE:
         return AERO_CAD_SENTENCE
@@ -176,7 +207,8 @@ def _pipeline(gate: Mapping[str, Any], view: AgentRunView) -> str:
 
 GATE_WRITERS: Final[dict[str, Callable[[Mapping[str, Any], AgentRunView], str]]] = {
     "static_margin": _static_margin, "lift_to_drag": _lift_to_drag, "collisions_and_group": _collisions_and_group,
-    "reserve": _reserve, "as_built_agreement": _as_built_agreement, "pipeline": _pipeline,
+    "reserve": _reserve, "as_built_agreement": _as_built_agreement, "wing_capacity": _wing_capacity,
+    "pipeline": _pipeline,
 }
 
 

@@ -2,7 +2,7 @@
 
 import math
 from collections.abc import Sequence
-from typing import Annotated, Final, Literal, Optional, TypedDict
+from typing import Annotated, Final, Literal, NotRequired, Optional, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -21,14 +21,26 @@ Finite = Annotated[float, Field(allow_inf_nan=False)]
 
 
 FailureKind = Literal["mass_spiral", "beyond_group3", "neither_powertrain", "no_propulsion_match", "avionics_wiring",
-                      "other"]  # why a stage failed, from the exception's type (never its message)
+                      "wing_capacity", "other"]  # why a stage failed, from the exception's type (never its message)
+
+
+class WingCapacityFailure(TypedDict):
+    """A stage failed because the wing spar is refused at the root (Task 6g): the refusal's cause, the bending
+    multiplier of a strength refusal, the needed / available ratio of a geometric one, and the pod the spar was
+    selected at (from its joint); None where the refusal names none."""
+    cause: Optional[str]
+    multiplier: Optional[float]
+    shortfall: Optional[float]
+    pod_m: Optional[float]
 
 
 class StageError(TypedDict):
-    """A tool node that failed this iteration: the stage, the user-facing message and the kind of failure."""
+    """A tool node that failed this iteration: the stage, the user-facing message and the kind of failure (with the
+    wing spar refusal's record when the kind is "wing_capacity")."""
     stage: str
     message: str
     failure_kind: FailureKind
+    wing_capacity: NotRequired[WingCapacityFailure]
 
 
 NO_KIT_PREFIX: Final[str] = "No laser kit: "  # CADArtifacts.kit_warning when the packer could not build a kit
@@ -311,6 +323,13 @@ class CADArtifacts(_Frozen):
     # The kit's spar insert lines joined with "; " (`cad_packer.spar_insert_note`: bonding lines, an unverified-bond
     # warning, an EPP spar's insertion); None without a kit, without an insert or sleeve, and in older records.
     spar_insert_note: Optional[str] = None
+    # The wing spar refusal that left the design without a kit (Task 6g's gate, `spar_insert_plan.refusal_capacity`):
+    # the bending capacity the deepest fitting tube with its bonded inserts still needs (a strength refusal), the
+    # refusal's cause, and the needed / available ratio of a geometric refusal. None (left out of the record) with a
+    # kit, for any other refusal and in older records.
+    wing_capacity_multiplier: Optional[float] = Field(None, exclude_if=lambda value: value is None)
+    wing_capacity_cause: Optional[str] = Field(None, exclude_if=lambda value: value is None)
+    wing_capacity_shortfall: Optional[float] = Field(None, exclude_if=lambda value: value is None)
 
 
 class PlantCaseResult(_Frozen):
