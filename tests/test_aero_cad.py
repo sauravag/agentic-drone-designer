@@ -286,12 +286,12 @@ G3_JUMP_STATIONS: tuple[float, float] = (0.40, 0.45)  # g3 as a chin turret: the
 # Fix round 2 (K-45): the wing bolt is searched with the pin; no pair passes in g2's or the g2 V-tail's root doubler.
 # Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
 G2_BALANCED_REFUSAL = "No laser kit: " + (
-    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5 at 27.5 to 50 % searched), passes; pin: no station from "
+    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5, then M2.5 at 27.5 to 50 % searched), passes; pin: no station from "
     "70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.50 (anti-rotation pin hole edge distance 9.8 mm < "
     "16.3 mm (e/d 1.50 < 2.5, ANC-18 2.9050))")
 # Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
 G2_VTAIL_PACK_REFUSAL = "No laser kit: " + (
-    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5 at 27.5 to 50 % searched), passes; pin: no station from "
+    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5, then M2.5 at 27.5 to 50 % searched), passes; pin: no station from "
     "70 % to 20 % chord passes, the best, 65 % chord, gives e/d 1.37 (anti-rotation pin hole edge distance 11.7 mm < "
     "21.2 mm (e/d 1.37 < 2.5, ANC-18 2.9050))")
 
@@ -1155,11 +1155,9 @@ def test_packed_kit_notes_the_folding_prop_when_the_clearance_needs_one(vtail_g1
     lay = _pusher_layout(sizing, bom, KIT_BUILDING_VTAIL_STATION)
     result = cad_packer.pack_layout(sizing, bom, _synthetic_aero(lay), lay, _synthetic_oml(lay, tmp_path / "oml.step"))
     assert result.kit is not None, result.kit_warning
-    # station 0.30: boom-end motor, VR-1 inside the tail cone, then (payload placement Phase A Task 6, b5726ac) the
-    # internal LiDAR's belly-window note, then the packer's folding-prop note
-    notes = result.kit.notes
-    assert len(notes) == 4 and notes[2].startswith("Belly window BW-1: ")
-    assert (*notes[:2], notes[3]) == (BOOM_MOTOR_WIRING_NOTE, TAIL_CONE_SLOT_NOTE, FOLDING_PROP_NOTE)
+    # station 0.30: boom-end motor, VR-1 inside the tail cone, then the packer's folding-prop note. Since Task 11c the
+    # G1 V-tail carries the external NextVision Raptor, so no belly-window note (test_belly_window pins that note whole)
+    assert result.kit.notes == (BOOM_MOTOR_WIRING_NOTE, TAIL_CONE_SLOT_NOTE, FOLDING_PROP_NOTE)
 
 
 def test_packing_carries_the_real_gear_and_clearance(kit_designs: dict, packed) -> None:

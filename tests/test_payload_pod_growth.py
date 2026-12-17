@@ -25,7 +25,7 @@ from src.tools.fabrication.kit_pod import MAX_POD_GROWTH  # noqa: E402
 from src.tools.sizing.aero_model import (MISC_DRAG_FACTOR, air_properties, fuselage_drag_area_m2,  # noqa: E402
                                          parasite_drag_coefficient, reynolds_number)
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
-from tests.reference_designs import G1_ELECTRIC_FW, G1_EPP_HAND, G3_HYBRID_VTOL  # noqa: E402
+from tests.reference_designs import G1_CUSTOM_PAYLOAD, G1_EPP_HAND, G3_HYBRID_VTOL  # noqa: E402
 
 Design = tuple[SizingOutput, SelectedBOM]
 CAP_PHRASE = "past the 1.5× kit pod-growth cap"
@@ -33,8 +33,9 @@ CAP_PHRASE = "past the 1.5× kit pod-growth cap"
 
 def _hyperspectral(designs: dict) -> tuple[OperationalRequirements, Design]:
     """g1 with a Custom payload stated as a hyperspectral imager: the imager's class box (0.25 x 0.15 x 0.15 m)
-    booked at the stated mass and power, inside behind a belly window."""
-    req = G1_ELECTRIC_FW.model_copy(update={"payload_sensor_type": "hyperspectral"})
+    booked at the stated mass and power, inside behind a belly window (the G1 mission's 1.0 kg Custom: the G1
+    reference carries the named Raptor since Task 11c, which books no Custom part)."""
+    req = G1_CUSTOM_PAYLOAD.model_copy(update={"payload_sensor_type": "hyperspectral"})
     sizing, bom = designs["g1"]
     needs = component_needs(sizing, req)
     line = payload_spec("Hyperspectral imager")

@@ -112,8 +112,9 @@ def test_g1_insertion_clears_three_spar_diameters():
     assert plan.insertion_m == pytest.approx(joint)
     # Step 1 re-baseline (kit-fix spec §5.1): 3.94 (G1 4.199 -> 4.278 kg, the rounded pack booked: a wider pod);
     # 54.5 mm / 14 mm since the 2026-12-02 electrical re-baseline (individually placed avionics: a slimmer pod);
-    # 56 mm / 14 mm after the 2026-11-25 matched-propulsion re-baseline, 54 mm / 14 mm before it
-    assert plan.insertion_m / plan.segments[0].tube.od_m == pytest.approx(3.94, abs=0.05)
+    # 56 mm / 14 mm after the 2026-11-25 matched-propulsion re-baseline, 54 mm / 14 mm before it. Task 11c: 4.17, G1 on
+    # the NextVision Raptor (4.27 -> 3.18 kg) takes a 12 mm root tube
+    assert plan.insertion_m / plan.segments[0].tube.od_m == pytest.approx(4.17, abs=0.05)
 
 
 def test_insertion_shorter_than_three_diameters_is_unavailable():
@@ -189,8 +190,9 @@ def _wing_depth(case: str):
     return sizing, layout, depth, joint, boom_y
 
 
-# G2's root tube 28/24 -> 32/28 mm at the 2026-11-25 matched-propulsion re-baseline (19.9 -> 24.8 kg)
-@pytest.mark.parametrize("case, root_mm", [("g1", (14, 12)), ("g2", (32, 28))])
+# G2's root tube 28/24 -> 32/28 mm at the 2026-11-25 matched-propulsion re-baseline (19.9 -> 24.8 kg); G1's 14/12 ->
+# 12/10 mm in Task 11c (the NextVision Raptor: 4.27 -> 3.18 kg)
+@pytest.mark.parametrize("case, root_mm", [("g1", (12, 10)), ("g2", (32, 28))])
 def test_reference_designs_get_a_spar(case, root_mm):
     sizing, layout, depth, joint, boom_y = _wing_depth(case)
     semi = layout.wing.semi_span_m

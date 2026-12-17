@@ -31,8 +31,10 @@ from tests.reference_designs import G1_ELECTRIC_FW
 # which moved at Task 7 (K-36, L-2) and its fix round (L-6/L-8): span 2.029 -> 1.977 m (same notes file).
 # Payload placement Phase A (Task 11): g1/g2/g3 sizing + layout, g1/g2 vsp_geometry and g1/g1_kit kit moved: the
 # internal payload is placed and wired in the pod and the kit cuts its belly window
-# (docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md).
-FIXED_WING_GOLDEN_DIGEST: Final[str] = "32eed14e4a27d5d88f63176a109ab4664ae8cadecbd5255243c0352777c2c51a"
+# (docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md). Task 11c: g1 sizing, layout, params,
+# jsbsim, vsp_geometry and kit, and g1_kit's kit, moved: G1 carries the NextVision Raptor (user decision 2026-12-17)
+# and its shallow root takes the WR-01 fallbacks (same notes file).
+FIXED_WING_GOLDEN_DIGEST: Final[str] = "0b3ffce4fdcd6166d46437130c5c1097a768a23536cdcb1f818aedb74ed48e4f"
 PRE_FPV_TABLES: Final[frozenset[str]] = frozenset({
     "cruise_motors", "vtol_motors", "ice_generators", "cells", "propellers", "escs", "payloads",
     "gps_units", "airspeed_sensors", "power_modules", "rc_receivers", "telemetry_links"})
@@ -48,8 +50,6 @@ BOM_COMPUTED_KEYS: Final[frozenset[str]] = frozenset({"total_hardware_mass_kg"})
 # 4S pack, motor and ESC, while the saved flight-control G1 design keeps its 2S set; the run's powertrain is pinned by
 # the sizing golden's propulsion match instead, and every other BOM line by the saved design.
 POWERTRAIN_KEYS: Final[frozenset[str]] = frozenset({"battery", "cruise_motor", "cruise_esc"})
-# The BOM's payload records: the catalogue part shown in the parts list and the part the design is booked on.
-PAYLOAD_KEYS: Final[tuple[str, ...]] = ("payload", "payload_booked")
 # The run's battery, cruise motor and cruise ESC records (later-queue Task 7 re-baseline, ruling L-2; review M5).
 G1_RUN_POWERTRAIN: Final[Path] = Path(__file__).parent / "data" / "g1_run_powertrain.json"
 
@@ -106,12 +106,10 @@ def test_fixed_wing_run_outputs_match_the_goldens(tmp_path: Path, monkeypatch: p
     assert canonical(strip_display_only(sizing), digits=SNAPSHOT_DIGITS) == stored_snapshot(
         (GOLDEN_DIR / "g1" / "sizing.json").read_text())
     bom = json.loads((out / "bom.json").read_text())
-    # Payload placement Phase A Tasks 1-2 (634b294, fa53290): a payload record carries `mount`, which the saved G1
-    # design predates. The catalogue LiDAR row has no override (None: derived from its sensor type) and the booked
-    # untyped Custom is internal with a window (Decision 2); the rest of each record is the saved design's.
-    assert (bom["payload"]["mount"], bom["payload_booked"]["mount"]) == (None, "internal_window")
-    without_mount = {**bom, **{k: {f: v for f, v in bom[k].items() if f != "mount"} for k in PAYLOAD_KEYS}}
-    assert _bom_text(without_mount) == _bom_text(json.loads(SAVED_G1_BOM.read_text()))
+    # Task 11c: G1 carries the named NextVision Raptor, booked at its catalogue row (no booked Custom part; no mount
+    # override: eo_ir, external), and the saved G1 design was regenerated with it (`mount` included)
+    assert bom["payload_booked"] is None and bom["payload"]["mount"] is None
+    assert _bom_text(bom) == _bom_text(json.loads(SAVED_G1_BOM.read_text()))
     match = json.loads((GOLDEN_DIR / "g1" / "sizing.json").read_text())["propulsion_match"]
     assert (bom["battery"]["series"], bom["cruise_motor"]["name"], bom["cruise_esc"]["name"]) == (
         match["series"], match["cruise_motor"], match["cruise_esc"])

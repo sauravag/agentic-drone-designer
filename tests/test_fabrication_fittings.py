@@ -255,8 +255,8 @@ def test_trays_intersect_no_fuselage_part_tube_or_component(case, kit_designs, r
 def test_tray_thicker_than_half_the_gap_is_unavailable(g1_kit_inputs, kit_designs):
     layout, _, _, settings = g1_kit_inputs
     thick = [s.model_copy(update={"thickness_m": 0.006}) for s in settings.sheets]
-    # Phase A: the payload's tray is checked first
-    with pytest.raises(KitUnavailable, match=r"P-payload: a 6\.0 mm tray does not fit"):
+    # the battery's tray is checked first (Task 11c: saved g1 carries the external Raptor, so no payload tray inside)
+    with pytest.raises(KitUnavailable, match=r"P-battery: a 6\.0 mm tray does not fit"):
         component_plates(real_components(kit_designs, "g1", layout), layout,
                          settings.model_copy(update={"sheets": tuple(thick)}))
 
@@ -531,9 +531,10 @@ def test_rib_with_no_clear_spaced_station_is_dropped_with_a_warning(caplog):
     assert "rib dropped" in caplog.text
 
 
-def test_a_dropped_rib_renumbers_the_ribs_and_places_the_servo_bay_from_the_rest(g1_kit_inputs):
-    """Documented behaviour: labels stay contiguous (WR-01..WR-n-1) and the servo bay follows the remaining ribs."""
-    layout, airfoil, spar, settings = g1_kit_inputs
+def test_a_dropped_rib_renumbers_the_ribs_and_places_the_servo_bay_from_the_rest(g1_hand_kit_inputs):
+    """Documented behaviour: labels stay contiguous (WR-01..WR-n-1) and the servo bay follows the remaining ribs. On
+    saved g1_hand (8 ribs): since Task 11c saved g1 carries the Raptor and its smaller wing has only 4."""
+    layout, airfoil, spar, settings = g1_hand_kit_inputs
     nominal = wing_rib_stations(spar, layout.wing.semi_span_m)
     reduced = (*nominal[:3], *nominal[4:])
     ribs = wing_ribs(layout, airfoil, dataclasses.replace(spar, rib_stations_m=reduced), settings)

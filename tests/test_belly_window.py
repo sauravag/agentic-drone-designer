@@ -33,8 +33,9 @@ from src.tools.structures.foam_impact import PAD_MAX_THICKNESS_M  # noqa: E402
 
 Design = tuple[SizingOutput, SelectedBOM]
 Built = tuple[Kit, AircraftLayout, tuple[PlacedComponent, ...]]
-LIDAR, MINI_SAR, ZT30 = "LiDAR mapping unit", "Mini SAR", "SIYI ZT30"
-LIDAR_LENGTH_M, LIDAR_WIDTH_M = 0.15, 0.10  # the catalogue envelope (payload_catalog), x by y
+# The belly-window payload these tests build: the Hyperspectral imager stands in for the LiDAR (removed from the
+# catalogue 2026-12-17); at 0.25 x 0.15 m its window is longer and wider than the LiDAR's 0.15 x 0.10 m was.
+WINDOW_MODEL, MINI_SAR, ZT30 = "Hyperspectral imager", "Mini SAR", "SIYI ZT30"
 BOX_TOL_M = 1e-6
 AREA_TOL_M2 = 1e-9
 LOWEST_PAIR = ["ST-6", "ST-7"]  # the stringers either side of the bottom centreline (fuselage_parts angles)
@@ -59,13 +60,15 @@ def _built(design: Design, windowed: bool = True) -> Built:
 
 
 @pytest.fixture(scope="module")
-def lidar_design(kit_designs: dict) -> Design:
-    return _with_payload(kit_designs["g1"], LIDAR)
+def windowed_design(kit_designs: dict) -> Design:
+    """Saved g1_hand with the window payload: since Task 11c the saved g1 carries the 0.64 kg Raptor, and its smaller
+    wing (3.06 kg) leaves rib WR-03 no room for the spar hole once the 0.25 m imager sizes the pod."""
+    return _with_payload(kit_designs["g1_hand"], WINDOW_MODEL)
 
 
 @pytest.fixture(scope="module")
-def lidar(lidar_design: Design) -> Built:
-    return _built(lidar_design)
+def windowed(windowed_design: Design) -> Built:
+    return _built(windowed_design)
 
 
 def _part(kit: Kit, label: str) -> KitPart:
@@ -76,17 +79,18 @@ def _fuselage_cover_m2(kit: Kit) -> float:
     return sum(c.area_m2 for c in kit.covering if c.kind == "fuselage")
 
 
-def test_lidar_kit_has_one_belly_window(lidar: Built) -> None:
-    kit = lidar[0]
+def test_a_window_payload_kit_has_one_belly_window(windowed: Built) -> None:
+    kit = windowed[0]
+    spec = payload_spec(WINDOW_MODEL)  # the catalogue envelope, x by y
     assert len(kit.windows) == 1
     window = kit.windows[0]
     assert window.label == "BW-1" and window.component == "payload"
-    assert 2.0 * window.half_width_m == pytest.approx(LIDAR_WIDTH_M - 2.0 * WINDOW_LEDGE_M, abs=BOX_TOL_M)
-    assert window.x1_m - window.x0_m == pytest.approx(LIDAR_LENGTH_M - 2.0 * WINDOW_LEDGE_M, abs=BOX_TOL_M)
+    assert 2.0 * window.half_width_m == pytest.approx(spec.width_m - 2.0 * WINDOW_LEDGE_M, abs=BOX_TOL_M)
+    assert window.x1_m - window.x0_m == pytest.approx(spec.length_m - 2.0 * WINDOW_LEDGE_M, abs=BOX_TOL_M)
 
 
-def test_payload_tray_is_the_window_frame(lidar: Built) -> None:
-    kit = lidar[0]
+def test_payload_tray_is_the_window_frame(windowed: Built) -> None:
+    kit = windowed[0]
     window = kit.windows[0]
     tray = _part(kit, "P-payload")
     inner = tray.outline.inner_wires()
@@ -98,8 +102,8 @@ def test_payload_tray_is_the_window_frame(lidar: Built) -> None:
                                                                  abs=BOX_TOL_M)
 
 
-def test_no_ply_part_or_stringer_blocks_the_view(lidar: Built) -> None:
-    kit, layout, placed = lidar
+def test_no_ply_part_or_stringer_blocks_the_view(windowed: Built) -> None:
+    kit, layout, placed = windowed
     window = kit.windows[0]
     column = view_columns(placed, layout)[0].solid()
     blocking = [p.label for p in kit.parts if overlap_volume_m3(part_solid(p, DEFAULT_FABRICATION), column)
@@ -115,17 +119,17 @@ def test_no_ply_part_or_stringer_blocks_the_view(lidar: Built) -> None:
         assert misses_x or clears_y or above, s.label
 
 
-def test_cover_area_loses_the_window(lidar_design: Design, lidar: Built) -> None:
-    kit = lidar[0]
-    windowless = _built(lidar_design, windowed=False)[0]
+def test_cover_area_loses_the_window(windowed_design: Design, windowed: Built) -> None:
+    kit = windowed[0]
+    windowless = _built(windowed_design, windowed=False)[0]
     assert windowless.windows == ()
     assert _fuselage_cover_m2(kit) == pytest.approx(_fuselage_cover_m2(windowless) - kit.windows[0].area_m2,
                                                     abs=AREA_TOL_M2)
 
 
-def test_split_stringers_keep_their_line(lidar: Built) -> None:
+def test_split_stringers_keep_their_line(windowed: Built) -> None:
     """The split pieces of a stringer lie on its straight line, ending at the window's x0 and starting at its x1."""
-    kit = lidar[0]
+    kit = windowed[0]
     window = kit.windows[0]
     pieces = {s.label: s for s in kit.linear if s.kind == "stringer"}
     split = sorted(label[:-1] for label in pieces if label.endswith("a"))
@@ -137,19 +141,24 @@ def test_split_stringers_keep_their_line(lidar: Built) -> None:
         assert b.length_m == pytest.approx(math.dist(b.start_m, b.end_m))
 
 
-def test_only_the_stringers_under_the_window_are_split(lidar: Built) -> None:
+def test_only_the_stringers_under_the_window_are_split(windowed: Built) -> None:
     """The window is in the belly: a stringer over the top of the pod, at the same |y|, keeps its full length."""
-    stringers = [s for s in lidar[0].linear if s.kind == "stringer"]
+    stringers = [s for s in windowed[0].linear if s.kind == "stringer"]
     whole = {f"ST-{k}" for k in range(1, STRINGER_COUNT + 1)}
     split = sorted({s.label[:-1] for s in stringers if s.label not in whole})
     assert split == LOWEST_PAIR  # 247.5 and 292.5 deg: y = +-0.38 r, under the payload
     assert all(s.label in whole for s in stringers if s.start_m[2] > 0.0)
 
 
-def test_window_note_is_on_the_build_sheet(lidar: Built) -> None:
-    notes = [n for n in lidar[0].notes if n.startswith("Belly window BW-1:")]
-    assert len(notes) == 1 and "not checked" in notes[0]
-    sheet = build_sheet_text(lidar[0], DEFAULT_FABRICATION, {})
+def test_window_note_is_on_the_build_sheet(windowed: Built) -> None:
+    """The kit's own note, pinned whole (Task 11 review Minor 2): the window cut, its x range, the frame, the split
+    stringers and what is not checked."""
+    notes = [n for n in windowed[0].notes if n.startswith("Belly window BW-1:")]
+    assert notes == [
+        "Belly window BW-1: cut 246 x 146 mm in the fuselage cover under the payload (x = 646-892 mm); P-payload is its "
+        "frame (2 mm ledge, an estimate); stringers ST-6, ST-7 end at the window; window mounting and the stringer "
+        "load path are not checked"]
+    sheet = build_sheet_text(windowed[0], DEFAULT_FABRICATION, {})
     assert f"**Note:** {notes[0]}." in sheet and "checked.." not in sheet  # the sheet adds the full stop
 
 
@@ -207,9 +216,9 @@ def test_a_window_off_the_axis_splits_the_stringers_under_it() -> None:
     assert belly_windows([off_axis])[0].y_m == 0.03
 
 
-def test_the_view_column_reaches_past_the_thickest_belly_pad(lidar: Built) -> None:
+def test_the_view_column_reaches_past_the_thickest_belly_pad(windowed: Built) -> None:
     """M2: the column runs below the skin plus the pad cap, also on a pod thinner than twice the cap."""
-    _, layout, placed = lidar
+    _, layout, placed = windowed
     thin = dataclasses.replace(layout, fuselage_diameter_m=0.06)  # radius 30 mm < the 40 mm pad cap
     for pod in (layout, thin):
         column = view_columns(placed, pod)[0]
@@ -217,11 +226,11 @@ def test_the_view_column_reaches_past_the_thickest_belly_pad(lidar: Built) -> No
         assert bottom < -(pod.fuselage_diameter_m / 2.0 + PAD_MAX_THICKNESS_M)
 
 
-def test_the_belly_pad_runs_from_the_nose_bay_under_the_view(lidar: Built) -> None:
+def test_the_belly_pad_runs_from_the_nose_bay_under_the_view(windowed: Built) -> None:
     """M3, Task 7: the EPP belly pad of an internal payload runs from the nose bay (`nose_bay_m`), so a payload on the
     pad has its view column cut through it (the pad's crush check counts the hole). Was: the pad ran from the payload's
-    aft end, and g1's internal LiDAR, aft of the wing's trailing edge, refused it outright."""
-    _, layout, placed = lidar
+    aft end, and g1's internal LiDAR (then), aft of the wing's trailing edge, refused it outright."""
+    _, layout, placed = windowed
     payload = next(c for c in placed if c.name == "payload").at_x(layout.wing.x_le_root_m)
     column = view_columns((payload,), layout)[0]
     x0, x1 = belly_pad_span_m(layout, nose_bay_m((payload,), layout))
@@ -264,11 +273,11 @@ def test_overlapping_holes_are_counted_once() -> None:
     assert wide == 0.0
 
 
-def test_an_internal_payload_is_no_turret_strike(lidar: Built, lidar_design: Design) -> None:
+def test_an_internal_payload_is_no_turret_strike(windowed: Built, windowed_design: Design) -> None:
     """The belly-landing strike candidates name a gimbal turret only for an external payload: an internal one sits
     inside the pod, behind the pad and the skin."""
     from src.tools.fabrication.foam_checks import belly_geometry, pad_line  # noqa: PLC0415
 
-    _, layout, placed = lidar
+    _, layout, placed = windowed
     line = pad_line(layout, belly_pad_span_m(layout, nose_bay_m(placed, layout)), PAD_T_M)
-    assert belly_geometry(lidar_design[0], layout, placed, line).turret == ()
+    assert belly_geometry(windowed_design[0], layout, placed, line).turret == ()

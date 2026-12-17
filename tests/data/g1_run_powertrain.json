@@ -1,43 +1,43 @@
 {
  "battery": {
-  "capacity_wh": 288.0,
-  "cell_name": "Li-ion 18650 high-drain 2.5Ah",
+  "capacity_wh": 226.5,
+  "cell_name": "Li-ion 21700 power 4.2Ah",
   "chemistry": "li_ion",
-  "height_m": 0.0635,
+  "height_m": 0.0586,
   "id": null,
-  "length_m": 0.1905,
-  "mass_kg": 1.441,
+  "length_m": 0.1758,
+  "mass_kg": 1.133,
   "max_c_rate": 3.0,
-  "name": "Li-ion 18650 high-drain 2.5Ah 4S8P",
-  "parallel": 8,
-  "series": 4,
-  "voltage_v": 14.4,
-  "width_m": 0.0952
+  "name": "Li-ion 21700 power 4.2Ah 3S5P",
+  "parallel": 5,
+  "series": 3,
+  "voltage_v": 10.8,
+  "width_m": 0.0879
  },
  "cruise_esc": {
   "burst_current_a": 45.0,
   "continuous_current_a": 30.0,
   "efficiency": 0.95,
-  "height_m": 0.0146,
-  "id": 16,
-  "length_m": 0.0439,
-  "mass_kg": 0.0226,
-  "max_voltage_v": 16.8,
-  "name": "ESC 30A 4S",
-  "width_m": 0.0293
+  "height_m": 0.0139,
+  "id": 9,
+  "length_m": 0.0418,
+  "mass_kg": 0.0195,
+  "max_voltage_v": 12.6,
+  "name": "ESC 30A 3S",
+  "width_m": 0.0279
  },
  "cruise_motor": {
   "continuous_power_w": 200.0,
   "diameter_m": 0.028,
-  "i0_a": 0.405405,
-  "id": 19,
-  "kv": 966.0,
+  "i0_a": 0.540541,
+  "id": 2,
+  "kv": 1288.0,
   "length_m": 0.026,
   "mass_kg": 0.056,
-  "max_current_a": 29.55,
+  "max_current_a": 39.4,
   "max_power_w": 300.0,
-  "name": "Outrunner 2212-966KV",
-  "rm_ohm": 0.076664,
-  "voltage_v": 16.8
+  "name": "Outrunner 2212-1288KV",
+  "rm_ohm": 0.043124,
+  "voltage_v": 12.6
  }
 }

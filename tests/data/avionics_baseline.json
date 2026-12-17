@@ -1,10 +1,10 @@
 {
  "G1 electric fixed-wing": {
-  "mtow_kg": 4.266959079127029,
-  "empty_mass_kg": 1.8259590791270293,
-  "battery_mass_kg": 1.441,
+  "mtow_kg": 3.181162959354561,
+  "empty_mass_kg": 1.460162959354561,
+  "battery_mass_kg": 1.081,
   "fuel_mass_kg": 0.0,
-  "cruise_power_w": 88.3319330644357,
+  "cruise_power_w": 66.55646047864843,
   "hover_power_w": 0.0
  },
  "G2 electric quadplane": {

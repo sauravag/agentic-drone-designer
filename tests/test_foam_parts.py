@@ -579,7 +579,12 @@ def test_servo_pocket_keeps_a_web_to_the_spar_channel(pusher: EppCase) -> None:
 # say whether a drift is the anchoring (this task) or the sizing.
 G1_EPP_NOSE_M3 = 0.0008222348270955964
 G1_EPP_PAD_M3 = 0.00039758034241940243
-LIDAR = "LiDAR mapping unit"  # internal_window: 0.15 x 0.10 m, so its window (96 mm) is wider than g1_epp's pad
+# The window payload these tests place: the Multispectral 5-band camera (internal_window, 0.09 m long) stands in for the
+# LiDAR, removed from the catalogue 2026-12-17. No catalogue window payload is as wide as the LiDAR was (0.10 m): the
+# camera is 0.06 m, narrower than g1_epp's pad (half the fitted 132.5 mm pod), the Hyperspectral imager 0.15 m, wider
+# than the pod. So it is placed at the LiDAR's width, WIDE_PAYLOAD_WIDTH_M, whose window (96 mm) is wider than the pad.
+WINDOW_MODEL = "Multispectral 5-band camera"
+WIDE_PAYLOAD_WIDTH_M = 0.10
 NARROW_PAYLOAD_WIDTH_M = 0.04  # a window narrower than the pad: the pad keeps one piece round it
 
 
@@ -606,9 +611,9 @@ def g1_epp(catalog: Path) -> NoseBayCase:
     return NoseBayCase(sizing, bom, layout, _placed_with_battery(sizing, bom, layout, SETTINGS))
 
 
-def _internal(case: NoseBayCase, x_m: float, model: str = LIDAR,
-              width_m: Optional[float] = None) -> tuple[components.PlacedComponent, ...]:
-    """The case's parts with `model` inside the pod at station `x_m` (optionally narrowed to `width_m`) in place of
+def _internal(case: NoseBayCase, x_m: float, model: str = WINDOW_MODEL,
+              width_m: Optional[float] = WIDE_PAYLOAD_WIDTH_M) -> tuple[components.PlacedComponent, ...]:
+    """The case's parts with `model` inside the pod at station `x_m` (at width `width_m`; None: its own) in place of
     its gimbal, plus the view column the kit adds under a windowed payload."""
     from src.schemas.payload_catalog import payload_spec  # noqa: PLC0415
     from src.tools.aero_cad.placed import internal_payload_box  # noqa: PLC0415
@@ -648,7 +653,7 @@ def test_internal_payload_leaves_the_blocks_at_the_nose_bay(g1_epp: NoseBayCase)
 
 
 def test_belly_pad_has_the_window_hole(g1_epp: NoseBayCase) -> None:
-    """The LiDAR on the pad: its view column cuts the pad. Its window (96 mm) is wider than the pad (half the pod's
+    """A window payload on the pad: its view column cuts the pad. Its window (96 mm) is wider than the pad (half the pod's
     diameter), so the pad is two pieces, fore and aft of the window, one part FB-BELLY."""
     layout = g1_epp.layout
     placed = _internal(g1_epp, layout.wing.x_le_root_m)
@@ -673,7 +678,7 @@ def test_a_window_narrower_than_the_pad_leaves_one_ringed_pad(g1_epp: NoseBayCas
 
 
 def test_internal_payload_aft_of_the_wing_trailing_edge_keeps_the_pad(g1_epp: NoseBayCase) -> None:
-    """Carried from Task 6: g1's internal LiDAR sits aft of the wing's trailing edge, where the gimbal-anchored pad
+    """Carried from Task 6: g1's internal LiDAR (then) sat aft of the wing's trailing edge, where the gimbal-anchored pad
     refused outright. Anchored on the nose bay the pad runs to the trailing edge, clear of the window."""
     layout = g1_epp.layout
     placed = _internal(g1_epp, _wing_te_m(layout) + 0.1)

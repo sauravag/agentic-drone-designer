@@ -74,13 +74,13 @@ KIT_CASES: list[str] = ["g1"]
 # lever it bears), no bolt and pin pair meets the sourced e/d in its root doubler: the best pin hole is at e/d 1.50.
 # Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
 G2_PIN_REFUSAL = (
-    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5 at 27.5 to 50 % searched), passes; pin: no station from "
+    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5, then M2.5 at 27.5 to 50 % searched), passes; pin: no station from "
     "70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.50 (anti-rotation pin hole edge distance 9.8 mm < "
     "16.3 mm (e/d 1.50 < 2.5, ANC-18 2.9050))")
 # Task 7 (K-40..K-45): the same for saved g2_vtail (best e/d 1.37).
 # Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
 G2_VTAIL_PIN_REFUSAL = (
-    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5 at 27.5 to 50 % searched), passes; pin: no station from "
+    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5, then M2.5 at 27.5 to 50 % searched), passes; pin: no station from "
     "70 % to 20 % chord passes, the best, 65 % chord, gives e/d 1.37 (anti-rotation pin hole edge distance 11.7 mm < "
     "21.2 mm (e/d 1.37 < 2.5, ANC-18 2.9050))")
 
@@ -229,9 +229,10 @@ def test_pins_run_from_the_plate_to_past_the_root_doubler(g1_kit, g1_kit_inputs)
     outer = spar.joint_y_m + t_doubler + PIN_REACH_M
     for side, name in ((1.0, "R"), (-1.0, "L")):
         pin = by[f"PN-{name}"]
-        # Task 7: K-42's 3 mm rod, on the pin's chosen station (45 % chord for g1, behind its M3 bolt at 37.5 %, K-45)
-        assert pin.role == "pin" and (pin.tube.od_m, pin.tube.id_m) == (0.003, 0.0)
-        assert spar.pin.chord_fraction == pytest.approx(0.45)
+        # Task 7: K-42's 3 mm rod at 45 % chord behind an M3 bolt (K-45). Task 11c: saved g1 on the NextVision Raptor has
+        # a root too shallow for them at e/d 2.5, so it takes the fallbacks: a 2 mm rod at 50 %, behind an M2.5 at 40 %
+        assert pin.role == "pin" and (pin.tube.od_m, pin.tube.id_m) == (0.002, 0.0)
+        assert spar.pin.chord_fraction == pytest.approx(0.50)
         station = spar.pin.chord_fraction
         assert pin.start_m == pytest.approx(tuple(_axis_point(layout, side, inner, station)), abs=1e-9)
         assert _tube_end(pin) == pytest.approx(_axis_point(layout, side, outer, station), abs=1e-9)
@@ -679,9 +680,7 @@ def test_boom_end_motor_reaching_back_into_its_plate_is_unavailable(vtail_kits):
 
 def test_boom_end_pusher_notes_the_motor_wiring(vtail_kits, g1_kit):
     assert BOOM_MOTOR_WIRING_NOTE in vtail_kits["g1"].kit.notes
-    # the tractor's build sheet is unchanged, bar the belly window under g1's LiDAR (Phase A Task 6)
-    assert BOOM_MOTOR_WIRING_NOTE not in g1_kit.notes
-    assert [n.split(":")[0] for n in g1_kit.notes] == ["Belly window BW-1"]
+    assert g1_kit.notes == ()  # the tractor's build sheet is unchanged (Task 11c: saved g1's Raptor is outside: no window)
 
 
 def test_folding_prop_note_for_hand_launched_pusher(vtail_kits):
@@ -696,7 +695,7 @@ def test_folding_prop_note_for_hand_launched_pusher(vtail_kits):
 
 def test_folding_prop_note_follows_the_flag_for_a_tractor_too(g1_kit):
     """Controller ruling (Task 6): any hand-launched aircraft whose tip is below the belly line folds its prop."""
-    assert with_clearance_notes(g1_kit, True).notes == (*g1_kit.notes, FOLDING_PROP_NOTE)  # after the window note
+    assert with_clearance_notes(g1_kit, True).notes == (*g1_kit.notes, FOLDING_PROP_NOTE)
     assert with_clearance_notes(g1_kit, False) == g1_kit
 
 

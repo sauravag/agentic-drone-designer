@@ -118,3 +118,43 @@ Root causes, evidence and the options are in `.superpowers/sdd/2026-12-15-payloa
   CAD re-run takes the design over a spar step and the pod grows from 191 to 214 mm. Not fixed: the fix needs a
   design decision (see the report).
 - Re-pinned for Task 11b: the README's G1 V-tail row and its as-built caption.
+
+## Task 11c: the LiDAR removed, the G1 references on the NextVision Raptor, WR-01 at small wings
+
+User decisions 2026-12-17: only the LiDAR leaves the catalogue; G1, G1 V-tail and G1 hand-launched carry the
+NextVision Raptor (0.64 kg, 7 W, eo_ir, an external chin gimbal). The report with the evidence is
+`.superpowers/sdd/2026-12-15-payload-placement-phase-a/task-11c-report.md`.
+
+Code changes behind the moves:
+- LiDAR removed (CATALOG_VERSION 23); saved records naming it load as an unstated Custom with a note.
+- WR-01 at small wings: the Raptor G1s' roots (187-202 mm) are too shallow for the M3's 3.4 mm hole and the 3 mm pin
+  rod's hole at e/d 2.5, so the kit falls back to an M2.5 bolt (ISO 273 / DIN 934 / ISO 7089 / ISO 261) and a 2 mm pin
+  rod, each tried only after every stock bolt and rod fails; the 2.5 is unchanged. No kit that built before changes
+  (g2/g3 goldens byte-identical; the bolt candidates list M3-M5 first).
+- The D-box nose is offset after its cut sliver is closed up (a Docker CAD re-run of the Raptor G1 crashed in the
+  kernel's 2D offset; reproduced on the host, test-first).
+- The payload-station screen books the routed wiring (Task 11b's finding; G2 goldens unchanged).
+- An exact-fit pod leaves the sliders their run (float tolerance on the free run).
+
+Moved goldens and pins (old -> new, reason: G1 payload 1.0 kg Custom, internal -> NextVision Raptor, external chin
+gimbal, 0.64 kg, user decision 2026-12-17, unless stated):
+- layout_golden g1 sizing/layout/params/jsbsim/vsp_geometry/kit: MTOW 4.0686 -> 3.2408 kg (closed on its kit, 4 passes),
+  18650 4S8P -> 21700 3S5P, 2212-966KV -> 2212-1288KV; the kit builds with the WR-01 fallbacks.
+- layout_golden g1_kit kit: 57 -> 47 parts (the 1.75 h variant on the Raptor: a smaller airframe).
+- fpv_isolation digest 32eed14e... -> 0b3ffce4...; g1_run_powertrain.json (3S); the saved G1 BOM comparison is whole
+  (the regenerated fixture carries `mount`).
+- avionics baseline G1: 4.2670 -> 3.1812 kg standalone.
+- flight_control fixtures g1 / g1_vtail regenerated in Docker: as built 3.203 kg SM 0.113 / 3.715 kg SM 0.112, kits built.
+- kit_designs g1 and g1_hand re-written at df94b76 with the Raptor (tests/data/kit_designs/README.txt); the old g1
+  record kept as g1_custom for the one test calibrated on it.
+- as_built_closure g1: 4.06861 -> 3.24084 kg, pod 163.9 -> 154.5 mm. G1_KIT_REFUSED's refusal: WR-01 -> its wing spar.
+- ui_requirements G1 V-tail picker MTOW 4.844 -> 3.6769 kg (closes on its kit).
+- fabrication pins: saved g1's pin 3 mm at 45 % -> 2 mm at 50 % behind an M2.5 at 40 %; matched g1 M3 37.5 % / 3 mm 45 %
+  -> M2.5 42.5 % / 2 mm 55 % (29.946 N); export hardware lines, 3 mm sheets 3 -> 2, spar root 14x12 -> 12x10,
+  reference roots one tube step down; kit_quantities: the 2 mm rod line is unpriced (no sourced row yet).
+- cost_wiring g1 gauges {8,10,18,26} -> {12,18,26}; g1_vtail 12 AWG need 2.059 -> 1.848 m (2 x 1 m).
+- From the LiDAR removal alone: a 1.0 kg untyped Custom matches EO/IR 30x zoom + LRF (1.40 kg; 0.13 x 0.13 x 0.17 m)
+  instead of the LiDAR class (1.20 kg; 0.15 x 0.10 x 0.10 m); legacy_g1's re-run payload line; catalogue 35 -> 34 rows;
+  DDL digest (payloads.sensor_type nullable). The taller envelope grows the old G1 mission's pod: it now closes at
+  5.07 kg (was 4.07), so the 2026-12-02 cost worked example no longer matches any design (strict xfail; the doc needs a
+  hand re-check).

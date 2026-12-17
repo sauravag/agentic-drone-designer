@@ -17,7 +17,9 @@ from src.tools.cost.wiring_runs import (RunRow, estimate_run_rows, estimate_wire
 from src.tools.electrical.ampacity import awg_text
 from src.tools.electrical.run_set import CURRENT_SENSOR, PM_CABLE
 from src.tools.electrical.wiring import CONNECTIONS_COLUMNS, write_connections_csv
-from tests.reference_designs import CASES
+from src.tools.database.matcher import select_bom
+from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from tests.reference_designs import CASES, G1_CUSTOM_PAYLOAD
 from tests.test_cost_rules import price_row
 
 HV_TEXT = ("HV connector — builder supplies, touch-protected, rated >= 206 V DC / 232 A continuous (232 A peak), "
@@ -154,12 +156,14 @@ def test_parse_awg_inverts_awg_text():
 
 
 # --------------------------------------------------------------------------------------------- pricing ---
-def test_g1_wire_metres_and_connectors(designs):  # 4S8P (Task 7): gauges {8, 10, 18, 26}; AS150, XT90, XT30 x4, ...
+# Task 11c: the G1 reference carries the NextVision Raptor and flies a 3S8P pack (was 4S8P: gauges {8, 10, 18, 26},
+# AS150, XT90): gauges {12, 18, 26}; XT60 x2, XT30 x4, JST-GH x5, servo plugs x5.
+def test_g1_wire_metres_and_connectors(designs):
     rows = _rows(designs, "g1")
     lines = _by_item(wiring_lines(rows, default_price_list(), routed=True))
     metres = {awg: sum(r.length_m * r.conductors for r in rows if r.gauge_awg == awg and r.connector != PM_CABLE)
-              for awg in (8, 10, 18, 26)}
-    assert {int(k.rsplit(":", 1)[1]) for k in lines if k.startswith("wire:silicone:")} == {8, 10, 18, 26}
+              for awg in (12, 18, 26)}
+    assert {int(k.rsplit(":", 1)[1]) for k in lines if k.startswith("wire:silicone:")} == {12, 18, 26}
     for awg, expected in metres.items():
         line = lines[f"wire:silicone:{awg}"]
         assert line.quantity == pytest.approx(expected) and line.unit == "m" and line.group == "wiring"
@@ -167,12 +171,20 @@ def test_g1_wire_metres_and_connectors(designs):  # 4S8P (Task 7): gauges {8, 10
     all_26 = sum(r.length_m * r.conductors for r in rows if r.gauge_awg == 26)
     assert lines["wire:silicone:26"].quantity < all_26  # the module cable's wire is not bought
     counts = {item: lines[item].quantity for item in lines if item.startswith("connector:")}
-    assert counts == {"connector:AS150": 1, "connector:XT90": 1, "connector:XT30": 4, "connector:JST-GH": 5,
-                      "connector:servo-plug": 5}
-    # Task 5: the XT90 is priced (5e8be54 added the sourced XT90 rows; it was "no estimate" before)
-    assert all(lines[f"connector:{name}"].is_priced for name in ("AS150", "XT30", "XT90"))
-    assert NO_ESTIMATE_FLAG not in lines["connector:XT90"].cost_flags
+    assert counts == {"connector:XT60": 2, "connector:XT30": 4, "connector:JST-GH": 5, "connector:servo-plug": 5}
+    assert all(lines[f"connector:{name}"].is_priced for name in ("XT60", "XT30"))
     assert not lines["connector:JST-GH"].is_priced and NO_ESTIMATE_FLAG in lines["connector:JST-GH"].cost_flags
+
+
+def test_the_heavy_pack_connectors_are_priced_by_the_pair(catalog):
+    """The AS150 and XT90 lines of a 4S8P G1 (the G1 mission with its 1.0 kg Custom payload, which still flies that
+    pack: the Raptor G1 is a 3S8P on XT60s). Task 5: the XT90 is priced (5e8be54 added the sourced XT90 rows)."""
+    sizing = size_aircraft(G1_CUSTOM_PAYLOAD)
+    bom = select_bom(catalog, component_needs(sizing, G1_CUSTOM_PAYLOAD))
+    rows = estimate_run_rows(sizing, G1_CUSTOM_PAYLOAD, bom.battery)
+    lines = _by_item(wiring_lines(rows, default_price_list(), routed=True))
+    assert all(lines[f"connector:{name}"].is_priced for name in ("AS150", "XT90"))
+    assert NO_ESTIMATE_FLAG not in lines["connector:XT90"].cost_flags
     assert lines["connector:AS150"].unit == "pair" and lines["connector:AS150"].label == "Connector AS150"
 
 
@@ -183,10 +195,10 @@ def test_wire_and_connectors_are_bought_in_whole_units(designs):  # ruling C-17;
     close = [r for r in prices.exact("wire:silicone:12") if r.unit_qty <= OVERSIZED_LISTING_FACTOR * wire.quantity]
     totals = [math.ceil(wire.quantity / r.unit_qty) * r.price_usd for r in close]
     assert wire.cost_low_usd == pytest.approx(min(totals)) and wire.cost_high_usd == pytest.approx(max(totals))
-    assert wire.cost_low_usd == pytest.approx(7.20) and wire.cost_high_usd == pytest.approx(12.87)  # 3 x two 1 m listings
-    # Payload placement Phase A Task 5 (4197bd1): the internal payload is wired from the constant section, not the nose
-    # bay, so the 12 AWG need drops from 2.061 to 2.059 m (still 3 x 1 m bought)
-    assert any(f.startswith("bought 3 m (3 x 1)") and "need 2.059" in f for f in wire.cost_flags), wire.cost_flags
+    assert wire.cost_low_usd == pytest.approx(4.80) and wire.cost_high_usd == pytest.approx(8.58)  # 2 x two 1 m listings
+    # Task 11c: the G1 V-tail carries the NextVision Raptor (4S5P), so its 12 AWG need is 1.848 m (was 2.059 m with the
+    # 1.0 kg internal Custom payload): 2 x 1 m bought
+    assert any(f.startswith("bought 2 m (2 x 1)") and "need 1.848" in f for f in wire.cost_flags), wire.cost_flags
     assert not any("30.48" in f for f in wire.cost_flags)  # review M1: the 100 ft spool is not one aircraft's buy
     assert wire.cost_basis == "exact"
     xt60 = lines["connector:XT60"]  # a 5-set pack for two pairs

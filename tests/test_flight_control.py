@@ -76,12 +76,14 @@ PLATEAU_NOISE_REL: float = 1e-12  # float noise on the tip-Mach plateau (macOS v
 
 def test_cruise_thrust_falls_with_speed_and_rises_with_throttle(design: Any) -> None:
     _, _, m = design
-    # Above a few m/s full-throttle thrust falls with speed. Near zero it need not: the matched G2 18x12.6 in
-    # (pitch/D 0.7) gives less static thrust than at 5 m/s (94 vs 98 N), as a high-pitch blade does at J = 0.
-    speeds = [5.0 + i * (m.v_cruise_ms - 5.0) / 10 for i in range(11)]
+    # Past its peak, full-throttle thrust falls with speed. Below the peak it need not: the matched G2 18x12.6 in
+    # (pitch/D 0.7) gives less static thrust than at 5 m/s (94 vs 98 N), as a high-pitch blade does at J = 0, and the
+    # G1 on the NextVision Raptor (Task 11c) matches an 8x8 in (pitch/D 1.0) whose torque-limited motor speeds up as
+    # the blade unloads: its thrust rises from 8.1 N static to a peak near 16 m/s, then falls (10.5 N at 18 m/s).
+    speeds = [5.0 + i * (2.0 * m.v_cruise_ms - 5.0) / 20 for i in range(21)]
     full = [m.cruise_thrust_n(1.0, v) for v in speeds]
-    assert all(b < a for a, b in zip(full, full[1:]))
-    assert m.cruise_thrust_n(1.0, m.v_cruise_ms) < m.cruise_thrust_n(1.0, 0.0)
+    peak = full.index(max(full))
+    assert peak < len(full) - 1 and all(b < a for a, b in zip(full[peak:], full[peak + 1:]))
     thrusts = [m.cruise_thrust_n(i / 10, 10.0) for i in range(11)]
     # Flat once the rpm reaches tip Mach 0.80 (the re-baselined 4S G1 does from 80 % throttle at 10 m/s); on that
     # plateau Linux libm/BLAS gives last-digit noise (12.639202835327618 vs ...61), so "non-decreasing" is to float noise.

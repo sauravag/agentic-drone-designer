@@ -277,7 +277,7 @@ def _with_payload(design: Design, model: str) -> Design:
 
 
 def test_internal_payload_does_not_block_the_gps_mast(kit_designs: dict) -> None:
-    sizing, bom = kit_designs["g1"]  # its LiDAR rides inside the pod, below the mast's foot
+    sizing, bom = _with_payload(kit_designs["g1"], "Multispectral 5-band camera")  # inside, below the mast's foot
     layout = _layout((sizing, bom))
     base_z: float = layout.fuselage_diameter_m / 2.0 + placement.GPS_MAST_FOOT_M
     assert "payload" not in {what for what, _, _ in placement._blocked_bands(bom, layout, base_z)}

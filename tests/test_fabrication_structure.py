@@ -208,8 +208,9 @@ def test_hover_pitch_torque_checked_at_boom_station(kit_designs, g2_kit_inputs):
 
 
 # ------------------------------------------------------------------------------------ tail boom ---
-def test_tail_boom_too_weak_falls_back(kit_designs, g1_kit_inputs):
-    sizing, layout = kit_designs["g1"][0], g1_kit_inputs[0]
+def test_tail_boom_too_weak_falls_back(kit_designs, g1_hand_kit_inputs):
+    # Task 11c: on saved g1_hand (saved g1 on the Raptor is light enough for even a 10x tail on the thinnest boom)
+    sizing, layout = kit_designs["g1_hand"][0], g1_hand_kit_inputs[0]
     scale = 10.0  # each tail surface's chords: ten times the area, and the load
     big = tuple(dataclasses.replace(t, planform=dataclasses.replace(
         t.planform, root_chord_m=scale * t.planform.root_chord_m, tip_chord_m=scale * t.planform.tip_chord_m))
@@ -366,34 +367,38 @@ def test_pin_beyond_bosses_is_unavailable():
         size_pin(5.0 * PIN_ALLOW * 0.005 * PLATE_T * 0.1, 0.1, SETTINGS)
 
 
-def test_kit_spar_plan_sizes_the_pin_for_the_root_torque(kit_designs, g1_kit_inputs):
-    """Task 7 (K-41; on g1, whose pin a station takes): the pin reacts the root torque as a couple with the wing bolt,
-    so its load is the torque over its arm to the bolt at its chosen station."""
-    sizing, (layout, airfoil) = kit_designs["g1"][0], g1_kit_inputs[:2]
+def test_kit_spar_plan_sizes_the_pin_for_the_root_torque(kit_designs, g1_hand_kit_inputs):
+    """Task 7 (K-41; on a design whose stock pin a station takes: saved g1_hand since Task 11c, saved g1 on the Raptor
+    taking the fallbacks): the pin reacts the root torque as a couple with the wing bolt, so its load is the torque
+    over its arm to the bolt at its chosen station."""
+    sizing, (layout, airfoil) = kit_designs["g1_hand"][0], g1_hand_kit_inputs[:2]
     spar = kit_spar_plan(sizing, layout, airfoil, SETTINGS)
     torsion = kit_spar_torsion(sizing, layout, SETTINGS)
     torque = max(torsion.hover_torque_nm, torsion.flight_torque_at(spar.joint_y_m))
-    station = spar.pin.chord_fraction  # Task 7 (K-45): 45 %, its lever to the chosen M3 bolt at 37.5 %
+    station = spar.pin.chord_fraction  # g1_hand: 70 % (the first station), its lever to the M3 bolt at 47.5 %
     arm = abs(station - spar.bolt.chord_fraction) * layout.wing.chord_at(spar.joint_y_m)
-    assert (station, spar.bolt.chord_fraction) == pytest.approx((0.45, 0.375))
+    assert (station, spar.bolt.chord_fraction, spar.bolt.size.name) == (pytest.approx(0.70), pytest.approx(0.475), "M3")
     assert spar.pin.load_n == pytest.approx(torque / arm)
     assert spar.pin == dataclasses.replace(size_pin(torque, arm, SETTINGS), chord_fraction=station)
 
 
-def test_g1_pin_is_a_plain_3_mm_rod_and_bossed_pins_cut_their_bosses(g1_kit, g1_kit_inputs):
+def test_g1_pin_is_a_plain_rod_and_bossed_pins_cut_their_bosses(g1_kit, g1_kit_inputs):
     """Task 7 (was "g2's pin is a bossed 5 mm rod"; g2's kit refuses at WR-01): g1's pin is the plain 3 mm rod (K-42).
     A pin calling for bosses gets the plate bosses `WM-RPD`/`WM-LPD`, each one drilled hole; a root boss that crowds
-    the nut plate is refused."""
-    assert g1_kit.spar.pin.rod_m == pytest.approx(0.003) and not g1_kit.spar.pin.plate_boss
+    the nut plate is refused. Task 11c: saved g1 on the Raptor takes the plain 2 mm fallback rod (its root is too
+    shallow for the 3 mm rod's hole at e/d 2.5)."""
+    assert g1_kit.spar.pin.rod_m == pytest.approx(0.002) and not g1_kit.spar.pin.plate_boss
     assert not [p for p in g1_kit.parts if p.label in (*PIN_BOSS_LABELS, "WR-PD", "WL-PD")]
-    assert [t.tube.od_m for t in g1_kit.tubes if t.role == "pin"] == pytest.approx([0.003, 0.003])
+    assert [t.tube.od_m for t in g1_kit.tubes if t.role == "pin"] == pytest.approx([0.002, 0.002])
     layout, airfoil, spar, settings = g1_kit_inputs
     labels = {p.label: p for p in fuselage_parts(layout, _bossed(spar), (), settings, loads=NO_PLATE_LOADS)}
     for label in PIN_BOSS_LABELS:
         assert label in labels and len(labels[label].outline.inner_wires()) == 1
-    # The root boss's ring, (e/d - 1/2) d wide, would crowd g1's nut plate at 40 % chord: refused, never cut
+    # A root boss's ring, (e/d - 1/2) d wide, that crowds the nut plate is refused, never cut. Task 11c: g1's pin at
+    # 50 % clears its M2.5 nut plate at 40 %, so the ring is brought to it: the pin 5 % chord aft of the bolt
+    near = dataclasses.replace(spar, pin=dataclasses.replace(spar.pin, chord_fraction=spar.bolt.chord_fraction + 0.05))
     with pytest.raises(KitUnavailable, match=r"^wing bolt: NP-R comes within 2 mm of the spar, the pin or its boss"):
-        wing_ribs(layout, airfoil, _bossed(spar), settings)
+        wing_ribs(layout, airfoil, _bossed(near), settings)
 
 
 # ------------------------------------------------------------------------- downward socket web ---
@@ -573,7 +578,7 @@ def test_vtail_boom_check_includes_motor_mass(vtail_g1):
 # Task 7: the packer's warning wraps the kit's own refusal (`G2_PIN_REFUSAL` in tests/test_fabrication_kit.py)
 # Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
 G2_PACK_REFUSAL = "No laser kit: " + (  # fix round 2 (K-45): no wing bolt and pin pair passes
-    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5 at 27.5 to 50 % searched), passes; pin: no station from "
+    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5, then M2.5 at 27.5 to 50 % searched), passes; pin: no station from "
     "70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.50 (anti-rotation pin hole edge distance 9.8 mm < "
     "16.3 mm (e/d 1.50 < 2.5, ANC-18 2.9050))")
 

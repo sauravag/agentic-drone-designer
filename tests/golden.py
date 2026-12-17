@@ -8,7 +8,9 @@ docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md), and the kit snap
 2026-12-05: pin and bolt stations, crutch rail trimming, plain-rib sliver cleanup; same notes, section "Step 2"), then
 the sizing snapshots for kit-fix Step 3 (Task 17, 2026-12-06: sized through the kit/mass closure, every key compared;
 same notes, section "Step 3"), and for payload placement Phase A (2026-12-15: internal payloads inside the pod, the pod
-sized for them, the kit's belly window; docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md).
+sized for them, the kit's belly window; docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md), and
+for Task 11c (2026-12-17: the G1 references carry the NextVision Raptor, and a shallow wing root takes the WR-01
+fallback bolt and pin; same notes, section "Task 11c").
 
 `snapshot(case)` returns one canonical text per output key; `tests/test_layout_golden.py` compares each with the file
 stored under `tests/data/golden/propulsion_matching/<case>/<key>.json`. A changed snapshot means the code is wrong.

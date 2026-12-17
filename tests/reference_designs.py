@@ -50,7 +50,8 @@ G1_VTAIL_CUSTOM_PAYLOAD: OperationalRequirements = OperationalRequirements.model
 # A live design whose kit refuses (Tasks 12-13 review, failure 2): since later-queue Task 7 (K-36, 5fea6f6) g1_kit
 # builds a full kit, so the "a kit refusal is no kit, not an exception" tests need another input. G1 at 1 h sizes to
 # 3.24 kg, and its smaller wing's best wing bolt (M3 at 35 % chord) gives e/d 2.38 < 2.5 (WR-01) at every pod. A test
-# input only.
+# input only. Task 11c: on the Raptor it sizes to 2.43 kg and is refused by its wing spar (no stock tube fits the wing
+# outboard), the WR-01 fallbacks having passed its root.
 G1_KIT_REFUSED: OperationalRequirements = G1_ELECTRIC_FW.model_copy(
     update={"mission_name": "G1 kit-refusal input (1 h)", "endurance_hours": 1.0})
 
