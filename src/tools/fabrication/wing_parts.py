@@ -56,11 +56,16 @@ from src.tools.fabrication.rib_outline import (
     keeps_web,
     lightening_holes,
     notched_profile,
-    oblique_diameter_m,
     rect_face,
     split_at,
 )
 from src.tools.fabrication.skin import max_skin_radius_m
+from src.tools.fabrication.surface_holes import (  # noqa: F401  (line_lean: re-exported for its importers)
+    checked_hole,
+    line_lean,
+    oblique_hole,
+    placed_hole,
+)
 from src.tools.fabrication.tubes import (
     FIT_EPS_M,
     MIN_WEB_M,
@@ -290,10 +295,10 @@ def _wing_rib(
     mid = y + t / 2.0 if is_root else y  # slab mid-plane (R8)
     member = spar_member_at(spar, y)
     profile = _wing_rib_profile(airfoil, chord, member, spar, settings)
-    holes = [_checked(profile, oblique_hole(wing, airfoil, SPAR_CHORD_STATION, y, mid, member.od_m, t, settings), [], label)]
+    holes = [checked_hole(profile, oblique_hole(wing, airfoil, SPAR_CHORD_STATION, y, mid, member.od_m, t, settings), [], label)]
     keep_out = _root_holes(profile, layout, airfoil, spar, settings, holes, label) if is_root else []
     if y < servo_y:  # aileron servo leads run inboard from the servo bay, clear of the nut plate
-        holes.append(_placed_hole(profile, airfoil, chord, WIRING_CHORD_FRACTIONS, WIRING_HOLE_DIAMETER_M,
+        holes.append(placed_hole(profile, airfoil, chord, WIRING_CHORD_FRACTIONS, WIRING_HOLE_DIAMETER_M,
                                   [*holes, *keep_out], label))
     hinge = AILERON_HINGE_FRACTION * chord if _in_span(y / wing.semi_span_m, AILERON_ETA) else None
     location = _rib_location(wing.x_le_root_m, y, wing.z_at(y), t, is_root)
@@ -323,10 +328,10 @@ def _root_holes(profile: bd.Face, layout: AircraftLayout, airfoil: AirfoilShape,
     plate's footprint and the pin's and the bolt's keep-out circles (C1/K-45, `edge_keep_out`)."""
     t = settings.sheet_for("doubler").thickness_m
     pin_hole_m(spar.pin.rod_m, settings)  # the pin rod must be in stock
-    pin = _checked(profile, _root_hole(layout, airfoil, spar, settings, spar.pin.chord_fraction, spar.pin.rod_m),
+    pin = checked_hole(profile, _root_hole(layout, airfoil, spar, settings, spar.pin.chord_fraction, spar.pin.rod_m),
                    holes, label)
     holes.append(pin)
-    bolt = _checked(profile, _root_bolt_hole(layout, airfoil, spar, settings), holes, label)
+    bolt = checked_hole(profile, _root_bolt_hole(layout, airfoil, spar, settings), holes, label)
     holes.append(bolt)
     check_pin_hole(label, pin, drill(profile, holes, label), spar.pin.load_n,
                    pin_stack_thickness_m(t, spar.pin.root_boss), settings)
@@ -408,51 +413,6 @@ def root_doubler(layout: AircraftLayout, spar: SparPlan, airfoil: AirfoilShape,
     """The root doubler `WR-01` as `wing_ribs` cuts it, its hole checks run (K-36, ruling L-7: part of the chain each
     wing root is tried through); raises `KitUnavailable` when a hole breaks out or fails its edge distance."""
     return _root_rib(layout, airfoil, spar, settings)
-
-
-def line_lean(surface: SurfacePlanform, airfoil: AirfoilShape, fraction: float) -> float:
-    """Off-normal travel per unit span (fin: per unit height) of the surface's line at `fraction` chord on the
-    camber line; the line is straight because chord and dihedral height are linear in span."""
-    span = surface.semi_span_m
-    (x0, v0), (x1, v1) = (camber_point(airfoil, surface.chord_at(s), fraction) for s in (0.0, span))
-    rise = surface.z_at(span) - surface.z_at(0.0) if surface.is_symmetric else 0.0
-    return math.hypot(x1 - x0, v1 - v0 + rise) / span
-
-
-def oblique_hole(surface: SurfacePlanform, airfoil: AirfoilShape, fraction: float, station_m: float, mid_m: float,
-                 rod_od_m: float, thickness_m: float, settings: FabricationSettings,
-                 clearance_m: Optional[float] = None) -> Hole:
-    """R19: rib-local hole for a rod on the surface's `fraction` line through a rib at `station_m` whose slab
-    mid-plane is at `mid_m`: centred where the line crosses the mid-plane, OD/cos + t tan + clearance across (the
-    settings' fit clearance unless `clearance_m` is given, e.g. 0 for a bolt's own clearance hole)."""
-    dx, dv = camber_point(airfoil, surface.chord_at(mid_m), fraction)
-    if surface.is_symmetric:  # the rib is placed at its station's dihedral height
-        dv += surface.z_at(mid_m) - surface.z_at(station_m)
-    lean = line_lean(surface, airfoil, fraction)
-    clearance = settings.fit_clearance_m if clearance_m is None else clearance_m
-    return Hole(dx, dv, oblique_diameter_m(rod_od_m, thickness_m, lean) + clearance)
-
-
-def _checked(profile: bd.Face, hole: Hole, others: Sequence[Hole], label: str) -> Hole:
-    if not keeps_web(profile, hole, others):
-        raise KitUnavailable(
-            f"no room for a {hole.diameter_m * 1e3:.1f} mm hole with a {MIN_WEB_M * 1e3:.0f} mm web in rib {label}"
-        )
-    return hole
-
-
-def _placed_hole(
-    profile: bd.Face, airfoil: AirfoilShape, chord: float, fractions: Sequence[float], diameter_m: float,
-    others: Sequence[Hole], label: str,
-) -> Hole:
-    """First camber-line station in `fractions` where the hole keeps the minimum web."""
-    for fraction in fractions:
-        hole = Hole(*camber_point(airfoil, chord, fraction), diameter_m)
-        if keeps_web(profile, hole, others):
-            return hole
-    raise KitUnavailable(
-        f"no room for a {diameter_m * 1e3:.1f} mm hole with a {MIN_WEB_M * 1e3:.0f} mm web in rib {label}"
-    )
 
 
 def pin_hole_m(rod_m: float, settings: FabricationSettings) -> float:
