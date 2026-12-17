@@ -10,7 +10,7 @@ import pytest
 from src.agent import critic, nodes
 from src.agent.agent_schemas import Adjustment
 from src.agent.wing_levers import CapacityReading, plan_capacity, reading_from_cad
-from src.schemas.fabrication import TubeStock
+from src.schemas.fabrication import DEFAULT_FABRICATION as DEFAULT_SETTINGS, TubeStock
 from src.schemas.knobs import MIN_POD_DIAMETER_KEY, OVERRIDE_BOUNDS, ROOT_THICKNESS_CAP, ROOT_THICKNESS_SCALE_KEY
 from src.schemas.state import CADArtifacts, OverwrapPodGrowth
 from src.tools.aero_cad import cad_packer
@@ -464,3 +464,48 @@ def test_the_other_roots_causes_survive_pickle_and_copy(lead: KitUnavailable) ->
         assert type(clone) is type(combined) and str(clone) == str(combined)
         assert clone.root_causes == combined.root_causes
         assert refusal_capacity(clone) == refusal_capacity(combined)
+
+
+# ----------------------------------------------- ruling on concern 3: a plain socket refusal; the levers' end ---
+def test_a_plain_socket_refusal_is_a_capacity_refusal_with_no_multiplier() -> None:
+    """A root with no insert whose fuselage socket cannot carry the centreline moment (`tubes.pick_socket`): cause
+    'socket', no multiplier; it still ranks as a plain refusal in `all_refused` (rank 0)."""
+    from src.tools.fabrication.tubes import pick_socket, refusal_rank
+
+    with pytest.raises(KitUnavailable) as refused:
+        pick_socket(TubeStock(od_m=0.040, id_m=0.036), 595.0, DEFAULT_SETTINGS)
+    assert refusal_capacity(refused.value) == refusal_capacity(refused.value).__class__("socket")
+    assert refusal_rank(refused.value) == 0
+    assert nodes.failure_kind_of(_wrapped(SparTubeError("x", cause="socket"))) == "wing_capacity"
+
+
+def test_when_the_levers_run_out_the_stage_gate_says_where_they_ended() -> None:
+    """EPP at the x1.425 stand-in (task6g-logs/lever-walk-g1_epp_hand.log): the closure spirals to 7.4 kg. At the
+    levers' end the gate stays refused and names the root, the pod and the aspect ratio, not "neither powertrain"."""
+    spar = SparTubeError("at 7.4 kg no stock spar works", cause="socket", joint_y_m=0.07, mtow_kg=7.4)
+    exc = _wrapped(spar, divergence=True)
+    failure = nodes.stage_failure("sizing", exc)
+    assert failure["failure_kind"] == "wing_capacity" and failure["wing_capacity"]["diverged"]
+    overrides = {ROOT_THICKNESS_SCALE_KEY: 1.03, MIN_POD_DIAMETER_KEY: 0.163, "aspect_ratio": AR_MIN}
+    state = {"stage_error": failure, "sizing_overrides": overrides, "critic_log": [],
+             "requirements": saved_kit_design("g1")[0].model_copy(update={"wing_material": "epp"})}
+    first_pod = {"wing_capacity": {"reading": {"root_scale": 1.0, "aspect_ratio": 12.0, "pod_m": 0.10},
+                                   "verdict": "undone"}}  # the root lever was spent at x1.06 -> x1.03
+    state["critic_log"] = [first_pod]
+    plan = nodes._capacity_plan(state)
+    assert plan.lever == "" and plan.blocks
+    gate = nodes._with_capacity(state, [critic.pipeline_gate("sizing", str(exc), "wing_capacity")], plan)[0]
+    assert not gate.passed and gate.failure_kind == "wing_capacity"
+    assert gate.detail.startswith("mass spiral after root ×1.03, pod 163 mm, AR 4.0 (the spar is refused at 7.4 kg): ")
+
+
+def _wrapped(spar: SparTubeError, divergence: bool = False) -> NeitherPowertrainError:
+    from src.tools.sizing.errors import SizingDivergenceError
+
+    try:
+        try:
+            raise SizingDivergenceError("does not close") from spar
+        except SizingDivergenceError as inner:
+            raise NeitherPowertrainError("neither closes") from (inner if divergence else spar)
+    except NeitherPowertrainError as exc:
+        return exc

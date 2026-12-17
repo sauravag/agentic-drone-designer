@@ -21,7 +21,8 @@ from src.agent.parsing import to_requirements
 from src.agent.explorer import (AERO_CAD_STAGE, ExploreOption, explore_closure, explorer_mode, unchanged_closes,
                                 unchanged_closes_note)
 from src.agent.prompts import CRITIC_SYSTEM, OPTIONS_SYSTEM, PARSER_SYSTEM, REPORT_SYSTEM
-from src.agent.wing_levers import CapacityPlan, CapacityReading, plan_capacity, reading_from_cad, reading_from_stage
+from src.agent.wing_levers import (CapacityPlan, CapacityReading, levers_end_text, plan_capacity, reading_from_cad,
+                                   reading_from_stage)
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.knobs import CD0_CORRECTION_KEY, ROOT_THICKNESS_CAP, ROOT_THICKNESS_STEP, cd0_buildup
@@ -40,7 +41,8 @@ from src.tools.electrical.placement import IncompleteAvionicsError
 from src.tools.propulsion.match_types import PropulsionMatchError
 from src.tools.fabrication.spar_insert_plan import CAPACITY_CAUSES
 from src.tools.sizing.epp_mass import pod_diameter_for_joint_m
-from src.tools.sizing.errors import BeyondGroup3Error, MassSpiralError, NeitherPowertrainError, SparTubeError
+from src.tools.sizing.errors import (BeyondGroup3Error, MassSpiralError, NeitherPowertrainError, SizingDivergenceError,
+                                     SparTubeError)
 from src.tools.sizing.topology import GroupClassificationError
 from src.tools.sizing.mission_solver import component_needs
 from src.viewer.build import viewer_warning
@@ -194,8 +196,19 @@ def stage_failure(stage: str, exc: Exception) -> StageError:
     if spar is not None:
         failure["wing_capacity"] = WingCapacityFailure(
             cause=spar.cause, multiplier=spar.bending_multiplier, shortfall=spar.shortfall,
-            pod_m=None if spar.joint_y_m is None else pod_diameter_for_joint_m(spar.joint_y_m))
+            pod_m=None if spar.joint_y_m is None else pod_diameter_for_joint_m(spar.joint_y_m),
+            refused_at_kg=spar.mtow_kg, diverged=_diverged(exc))
     return failure
+
+
+def _diverged(exc: BaseException) -> bool:
+    """Whether the sizing's mass iteration diverged on the way to `exc` (a `SizingDivergenceError` in its chain)."""
+    seen: Optional[BaseException] = exc
+    while seen is not None:
+        if isinstance(seen, SizingDivergenceError) and not isinstance(seen, NeitherPowertrainError):
+            return True
+        seen = seen.__cause__
+    return False
 
 
 def _sizing_requirements(state: DesignState) -> OperationalRequirements:
@@ -379,9 +392,16 @@ def _growth_forecast(state: DesignState, reading: CapacityReading) -> Optional[t
 def _with_capacity(state: DesignState, gates: list[critic.GateResult],
                    plan: Optional[CapacityPlan]) -> list[critic.GateResult]:
     """The capacity gate judged with the lever state: an overwrap growth blocks only while the root may still help
-    (or a step must be undone)."""
+    (or a step must be undone); a stage that stays refused once the levers ran out names where they ended."""
+    if plan is None:
+        return gates
+    if state.get("stage_error"):
+        if plan.lever or not plan.reading.refused:
+            return gates
+        return [replace(gate, detail=f"{levers_end_text(plan.reading)}: {gate.detail}")
+                if critic.is_capacity_failure(gate) else gate for gate in gates]
     sizing, cad = state.get("sizing_results"), state.get("cad_artifacts")
-    if plan is None or sizing is None or cad is None:
+    if sizing is None or cad is None:
         return gates
     return [critic.wing_capacity_gate(cad, sizing.overwrap_pod_growth, growth_blocks=plan.blocks)
             if gate.name == critic.CAPACITY_GATE else gate for gate in gates]

@@ -26,12 +26,15 @@ FailureKind = Literal["mass_spiral", "beyond_group3", "neither_powertrain", "no_
 
 class WingCapacityFailure(TypedDict):
     """A stage failed because the wing spar is refused at the root (Task 6g): the refusal's cause, the bending
-    multiplier of a strength refusal, the needed / available ratio of a geometric one, and the pod the spar was
-    selected at (from its joint); None where the refusal names none."""
+    multiplier of a strength refusal, the needed / available ratio of a geometric one, the pod the spar was selected at
+    (from its joint) and the mass it was selected for (None where the refusal names none), and whether the sizing's
+    mass iteration diverged on it."""
     cause: Optional[str]
     multiplier: Optional[float]
     shortfall: Optional[float]
     pod_m: Optional[float]
+    refused_at_kg: NotRequired[Optional[float]]
+    diverged: NotRequired[bool]
 
 
 class StageError(TypedDict):

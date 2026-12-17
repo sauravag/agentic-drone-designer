@@ -449,7 +449,7 @@ def epp_wing_spar(wing: WingSparInputs, settings: FabricationSettings, *, insert
         raise SparTubeError(f"{plain}; with bonded inserts: {fallback}",
                             bending_multiplier=getattr(fallback, "multiplier", None),
                             cause=getattr(fallback, "cause", None), shortfall=getattr(fallback, "shortfall", None),
-                            joint_y_m=wing.joint_y_m) from fallback
+                            joint_y_m=wing.joint_y_m, mtow_kg=wing.mtow_kg) from fallback
 
 
 def tail_panel_load_n(panel_area_m2: float, v_stall_ms: float, v_loiter_ms: float,

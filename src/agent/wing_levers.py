@@ -55,6 +55,8 @@ class CapacityReading:
     cd0: Optional[float] = None
     epp: bool = False
     pod_width_m: float = 0.0
+    diverged: bool = False  # the sizing's mass iteration diverged on the refused spar
+    refused_at_kg: Optional[float] = None  # the mass the refused spar was selected for
 
     @property
     def grew(self) -> bool:
@@ -90,7 +92,18 @@ def reading_from_stage(failure: WingCapacityFailure, overrides: Mapping[str, flo
         root_scale=overrides.get(ROOT_THICKNESS_SCALE_KEY, 1.0),
         aspect_ratio=overrides.get("aspect_ratio", DEFAULT_ASPECT_RATIO), refused=True,
         multiplier=failure["multiplier"], cause=failure["cause"], shortfall=failure["shortfall"],
-        pod_m=failure["pod_m"], epp=epp, pod_width_m=overrides.get(MIN_POD_DIAMETER_KEY, 0.0))
+        pod_m=failure["pod_m"], epp=epp, pod_width_m=overrides.get(MIN_POD_DIAMETER_KEY, 0.0),
+        diverged=failure.get("diverged", False), refused_at_kg=failure.get("refused_at_kg"))
+
+
+def levers_end_text(reading: CapacityReading) -> str:
+    """Where the levers ended on a wing that stays refused (Task 6g ruling on concern 3), e.g. "mass spiral after root
+    ×1.03, pod 163 mm, AR 4.0 (the spar is refused at 7.4 kg)"."""
+    pod_m = max(reading.pod_width_m, reading.pod_m or 0.0)
+    pod = f", pod {pod_m * 1e3:.0f} mm" if pod_m > 0.0 else ""
+    head = "mass spiral" if reading.diverged else "refused"
+    mass = "" if reading.refused_at_kg is None else f" (the spar is refused at {reading.refused_at_kg:.1f} kg)"
+    return f"{head} after root ×{reading.root_scale:.2f}{pod}, AR {reading.aspect_ratio:.1f}{mass}"
 
 
 def step_helped(before: CapacityReading, after: CapacityReading) -> bool:

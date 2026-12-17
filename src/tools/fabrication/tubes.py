@@ -108,6 +108,14 @@ def _rebuilt_insertion(message: str, needed_m: float, available_m: float) -> Ins
     return InsertionRefusal(message, needed_m=needed_m, available_m=available_m)
 
 
+class SocketRefusal(KitUnavailable):
+    """No stock tube sleeves the spar root as a fuselage socket and carries the centreline moment (`pick_socket`).
+    Cause "socket" with no multiplier (Task 6g ruling on concern 3: under overload it is a wing capacity refusal); it
+    ranks as a plain refusal in `all_refused` (an insert root's is `spar_insert_plan.socket_refusal`, rank 1)."""
+
+    cause: Final[str] = "socket"
+
+
 class StationRefusal(KitUnavailable):
     """A wing-box refusal that depends on the pin and bolt stations (the station search tries the next one)."""
 
@@ -655,7 +663,7 @@ def pick_socket(root: TubeStock, moment_nm: float, settings: FabricationSettings
         sleeves = tube.id_m >= root.od_m - FIT_EPS_M and tube.id_m - root.od_m <= settings.fit_clearance_m + FIT_EPS_M
         if sleeves and _passes(tube, ((moment_nm, 0.0),), settings):
             return tube
-    raise KitUnavailable(
+    raise SocketRefusal(
         f"no stock tube can sleeve the {root.od_m * 1e3:.0f} mm spar tube as a fuselage socket and carry the "
         f"{moment_nm:.0f} N·m centreline moment"
     )
