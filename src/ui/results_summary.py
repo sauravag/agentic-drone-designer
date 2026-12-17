@@ -14,7 +14,7 @@ from src.schemas.payload_catalog import booked_mass_power
 from src.schemas.payload_mount import is_internal_mount, mount_has_window, requirement_mount
 from src.schemas.requirements import LAYOUT_LABELS, OperationalRequirements
 from src.schemas.state import PropulsionChoice, SizingOutput
-from src.tools.aero_cad.payload_fit import (NO_GROWTH_ROW_TEXT, payload_fits_without_growth, payload_pod_growth,
+from src.tools.aero_cad.payload_fit import (no_growth_row_text, payload_fits_without_growth, payload_pod_growth,
                                             pod_growth_row_text)
 from src.tools.sizing.reserve import installed_reserve
 from src.tools.sizing.topology import effective_max_stall_speed_ms
@@ -162,8 +162,8 @@ def _payload_place_text(view: AgentRunView) -> str:
     growth = payload_pod_growth(view.sizing, view.bom, view.requirements)
     if growth is not None:
         return f"{place}; {pod_growth_row_text(growth)}"
-    return f"{place}; {NO_GROWTH_ROW_TEXT}" if payload_fits_without_growth(view.sizing, view.bom,
-                                                                           view.requirements) else place
+    return f"{place}; {no_growth_row_text(view.sizing, view.bom)}" if payload_fits_without_growth(
+        view.sizing, view.bom, view.requirements) else place
 
 
 def _row_payload(view: AgentRunView) -> dict[str, str]:

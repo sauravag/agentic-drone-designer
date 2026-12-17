@@ -32,7 +32,7 @@ from src.schemas.fpv_state import FpvBOM, FpvSizingOutput
 from src.schemas.requirements import CUSTOM_PAYLOAD, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, SizingOutput
 from src.tools.aero_cad.cad_packer import CADPackingError
-from src.tools.aero_cad.payload_fit import is_flown, is_flown_by_kit, payload_pod_growth, pod_growth_text
+from src.tools.aero_cad.payload_fit import growth_text, payload_pod_growth
 from src.tools.as_built.agreement import as_built_agreement
 from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_FAILED_FLAG, CAD_KEPT_FLAG, CYCLE_SKIP_FLAG, MAX_CAD_RERUNS,
                                        ClosedDesign, cad_moved, cap_reason, rerun_skipped, size_as_built,
@@ -244,7 +244,7 @@ def _pod_growth_warnings(req: OperationalRequirements, bom: SelectedBOM, sizing:
     growth = None if sizing is None else payload_pod_growth(sizing, bom, req)
     if growth is None or not growth.past_cap:
         return []
-    return [pod_growth_text(growth, is_flown(sizing), is_flown_by_kit(sizing))]
+    return [growth_text(growth, sizing)]
 
 
 def payload_warnings(req: OperationalRequirements, bom: Optional[SelectedBOM], *,
