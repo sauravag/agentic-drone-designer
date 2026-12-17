@@ -650,6 +650,14 @@ def _export_connections(result: PackingResult, out_dir: Path) -> Optional[Path]:
     return write_connections_csv(result.wiring, path)
 
 
+def spar_insert_note(kit: Optional[Kit]) -> Optional[str]:
+    """The kit's spar insert lines (`Kit.spar_insert_notes`) joined for the CAD record; None without a kit or
+    without an insert or sleeve."""
+    if kit is None or not kit.spar_insert_notes:
+        return None
+    return WARNING_SEPARATOR.join(kit.spar_insert_notes)
+
+
 def _kit_warning(*warnings: Optional[str]) -> Optional[str]:
     present = [w for w in warnings if w]
     return WARNING_SEPARATOR.join(present) if present else None
@@ -676,6 +684,7 @@ def export_artifacts(result: PackingResult, oml_vsp3: Path, oml_step: Path, out_
         kit_warning=_kit_warning(result.kit_warning, files_warning, solids_warning),
         propeller_x_m=result.propeller.x_m, propeller_z_m=result.propeller.z_m,
         prop_strike=result.clearance.strike_description, needs_folding_prop=result.clearance.needs_folding_prop,
+        spar_insert_note=spar_insert_note(result.kit),
         connections_path=str(connections) if connections else None,
         routed_wiring_kg=sum(r.mass_kg for r in result.wiring) if result.wiring else None,
         routed_regulator_kg=sum(r.device_kg for r in result.wiring) if result.wiring else None,

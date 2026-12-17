@@ -40,7 +40,7 @@ from src.tools.fabrication.tubes import (
 )
 from src.tools.fabrication.spar_insert_plan import (attach_inserts, capacity_refusal, first_group_that_builds,
                                                     insert_root_groups, sleeved_members, socket_refusal)
-from src.tools.fabrication.spar_inserts import SparInsert
+from src.tools.fabrication.spar_inserts import TIGHT_INSERTION_MARK, SparInsert
 from src.tools.fabrication.wing_stiffness import WingStiffness, failures_text, wing_stiffness
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import WING_TAPER_RATIO
@@ -152,36 +152,47 @@ class WingSpar:
         return wing_spar_mass_kg(self.plan, settings)
 
     def insertion_note(self, settings: FabricationSettings) -> Optional[str]:
-        """The root's insertion when it carries bonded inserts or is a sleeve: the joint distance (skin to
-        centreline) available against min_insertion_diameters x the host OD needed, "(tight)" below
-        TIGHT_INSERTION_FACTOR x needed. None when the root member has no insert (`insert_notes` names an outer
-        member's)."""
-        root = self.plan.segments[0]
-        if not root.inserts:
-            return None
-        available, needed = self.plan.joint_y_m, settings.min_insertion_diameters * root.tube.od_m
-        tight = " (tight)" if available < TIGHT_INSERTION_FACTOR * needed else ""
-        insertion = f"insertion {available * MM_PER_M:.0f} mm of {needed * MM_PER_M:.0f} mm needed{tight}"
-        if root.sleeved:
-            continuous, *inside = root.inserts
-            extra = f" ({_inserts_text(inside)} inside it)" if inside else ""
-            return (f"spar root: a {tube_size_label(continuous.tube)} tube continuous from the centreline{extra} "
-                    f"with a bonded {tube_size_label(root.tube)} sleeve to y = {root.y_end_m * MM_PER_M:.0f} mm: "
-                    f"{insertion}")
-        return f"spar root {root.tube.od_m * MM_PER_M:.0f} mm with {_inserts_text(root.inserts)}: {insertion}"
+        """`root_insertion_note` of the plan."""
+        return root_insertion_note(self.plan, settings)
 
     def insert_notes(self, settings: FabricationSettings) -> tuple[str, ...]:
-        """Every bonded insert or sleeve on the spar: the root's `insertion_note`, then one note per outer member
-        with inserts (its size and span, and where its inserts run)."""
-        root_note = self.insertion_note(settings)
-        notes = [] if root_note is None else [root_note]
-        for k, seg in enumerate(self.plan.segments[1:], start=2):
-            if seg.inserts:
-                start, end = seg.inserts[0].y_start_m, seg.inserts[0].y_end_m
-                notes.append(f"spar member {k} ({tube_size_label(seg.tube)}, y = {seg.y_start_m * MM_PER_M:.0f}-"
-                             f"{seg.y_end_m * MM_PER_M:.0f} mm) with {_inserts_text(seg.inserts)} from y = "
-                             f"{start * MM_PER_M:.0f} to {end * MM_PER_M:.0f} mm")
-        return tuple(notes)
+        """`spar_insert_notes` of the plan."""
+        return spar_insert_notes(self.plan, settings)
+
+
+def root_insertion_note(plan: SparPlan, settings: FabricationSettings) -> Optional[str]:
+    """The root's insertion when it carries bonded inserts or is a sleeve: the joint distance (skin to centreline)
+    available against min_insertion_diameters x the host OD needed, TIGHT_INSERTION_MARK below
+    TIGHT_INSERTION_FACTOR x needed. None when the root member has no insert (`spar_insert_notes` names an outer
+    member's)."""
+    root = plan.segments[0]
+    if not root.inserts:
+        return None
+    available, needed = plan.joint_y_m, settings.min_insertion_diameters * root.tube.od_m
+    tight = f" {TIGHT_INSERTION_MARK}" if available < TIGHT_INSERTION_FACTOR * needed else ""
+    insertion = f"insertion {available * MM_PER_M:.0f} mm of {needed * MM_PER_M:.0f} mm needed{tight}"
+    if root.sleeved:
+        continuous, *inside = root.inserts
+        extra = f" ({_inserts_text(inside)} inside it)" if inside else ""
+        return (f"spar root: a {tube_size_label(continuous.tube)} tube continuous from the centreline{extra} "
+                f"with a bonded {tube_size_label(root.tube)} sleeve to y = {root.y_end_m * MM_PER_M:.0f} mm: "
+                f"{insertion}")
+    return f"spar root {root.tube.od_m * MM_PER_M:.0f} mm with {_inserts_text(root.inserts)}: {insertion}"
+
+
+def spar_insert_notes(plan: SparPlan, settings: FabricationSettings) -> tuple[str, ...]:
+    """Every bonded insert or sleeve on the spar: the root's `root_insertion_note`, then one note per outer member
+    with inserts (its size and span, and where its inserts run). The EPP kit's build sheet carries them after its
+    bonding lines (`spar_inserts.insert_notes`)."""
+    root_note = root_insertion_note(plan, settings)
+    notes = [] if root_note is None else [root_note]
+    for k, seg in enumerate(plan.segments[1:], start=2):
+        if seg.inserts:
+            start, end = seg.inserts[0].y_start_m, seg.inserts[0].y_end_m
+            notes.append(f"spar member {k} ({tube_size_label(seg.tube)}, y = {seg.y_start_m * MM_PER_M:.0f}-"
+                         f"{seg.y_end_m * MM_PER_M:.0f} mm) with {_inserts_text(seg.inserts)} from y = "
+                         f"{start * MM_PER_M:.0f} to {end * MM_PER_M:.0f} mm")
+    return tuple(notes)
 
 
 def _inserts_text(inserts: Sequence[SparInsert]) -> str:

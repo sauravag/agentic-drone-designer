@@ -1,7 +1,8 @@
 """The EPP (foam wing) kit path (spec 6.5). `build_kit` dispatches here with one branch (ruling E2), so the built-up
 path stays untouched.
 
-Wing spar: exactly the spar sizing booked. Both build the selection's inputs with `epp_mass.wing_spar_inputs` from
+Wing spar: exactly the spar sizing booked (its bonded inserts or root sleeve too: `build_kit.spar_tubes` cuts them,
+`insert_notes` gives the build sheet's lines). Both build the selection's inputs with `epp_mass.wing_spar_inputs` from
 the same numbers (the kit from the `SizingOutput`) and call the shared `structures.spar_tube.epp_wing_spar`: strength
 with the aerodynamic torque (R24/R25, R30), the foam depth bound (telescoping down where a uniform tube does not fit
 the outer panel) and the tube-alone stiffness checks (R43/R44). There is never a D-box on EPP; when no stock spar
@@ -28,7 +29,7 @@ from src.schemas.state import SizingOutput
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape, load_airfoil
 from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME, WING_Z_FRACTION, AircraftLayout, fuselage_radius_at
-from src.tools.fabrication import foam_checks
+from src.tools.fabrication import foam_checks, spar_inserts
 from src.tools.fabrication.foam_parts import foam_blocks, foam_panels
 from src.tools.fabrication.kit import FoamPart, KitPart, TubePart
 from src.tools.fabrication.pin_station import place_pin
@@ -38,7 +39,8 @@ from src.tools.sizing.epp_mass import (BlockSizes, EppFoam, airfoil_thickness_ra
                                       tail_panel_inputs, wing_spar_inputs)
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import TRACTOR_PROPELLER, layout_spec
-from src.tools.structures.spar_tube import WingSparInputs, epp_tail_spar, epp_wing_spar, wing_spar_mass_kg
+from src.tools.structures.spar_tube import (WingSparInputs, epp_tail_spar, epp_wing_spar, spar_insert_notes,
+                                            wing_spar_mass_kg)
 from src.units import MM_PER_M
 
 TailSparMembers = dict[str, tuple[SparSegment, ...]]  # each tail surface's panel spar members, by surface name
@@ -85,6 +87,13 @@ def spar_mass_kg(spar: SparPlan, settings: FabricationSettings) -> float:
     """Carbon mass of the kit's EPP wing spar plan as cut (both panels' members and sockets). It equals what sizing
     booked when the kit's pod joint is sizing's; a widened pod moves the joint (`spar_note`)."""
     return wing_spar_mass_kg(spar, settings)
+
+
+def insert_notes(spar: SparPlan, settings: FabricationSettings) -> tuple[str, ...]:
+    """The EPP spar's build-sheet insert lines: the bonding lines (`spar_inserts.insert_notes`), then the spar's own
+    notes (`spar_tube.spar_insert_notes`: the root's insertion, "(tight)" when it is, and each outer member's
+    inserts). Empty without an insert or sleeve."""
+    return spar_inserts.insert_notes(spar, settings, spar_notes=spar_insert_notes(spar, settings))
 
 
 def _stock_of(plan: SparPlan) -> tuple[object, ...]:

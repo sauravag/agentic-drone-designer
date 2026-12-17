@@ -285,6 +285,9 @@ class CADArtifacts(_Frozen):
     # records saved before it existed. needs_folding_prop: shown with or without a kit (False in older records).
     prop_strike: Optional[str] = None
     needs_folding_prop: bool = False
+    # The kit's spar insert lines joined with "; " (`cad_packer.spar_insert_note`: bonding lines, an unverified-bond
+    # warning, an EPP spar's insertion); None without a kit, without an insert or sleeve, and in older records.
+    spar_insert_note: Optional[str] = None
 
 
 class PlantCaseResult(_Frozen):

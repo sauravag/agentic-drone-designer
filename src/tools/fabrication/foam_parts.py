@@ -84,7 +84,8 @@ CUT_MARGIN_M: Final[float] = 0.010  # cutting solids reach this far past the fac
 SPLIT_EPS: Final[float] = 1e-9  # a half exactly n x the panel limit splits into n segments, not n + 1
 PIECE_EPS_M3: Final[float] = 1e-9  # a boolean sliver below this volume is not a second piece of foam
 PLANE_TOL_M: Final[float] = 1e-7  # an end face lies on its section plane to this tolerance
-CHANNEL_ROLES: Final[frozenset[str]] = frozenset({"spar", "pin", "tail_spar"})  # tubes that run through the foam
+# Tubes that run through the foam: an EPP root sleeve is the widest tube there (its inserts sit inside a host).
+CHANNEL_ROLES: Final[frozenset[str]] = frozenset({"spar", "spar_sleeve", "pin", "tail_spar"})
 ROOT_FITTING_LABELS: Final[frozenset[str]] = frozenset({ROOT_PIN_BOSS_LABEL, "WL-PD", *NUT_PLATE_LABELS.values()})
 PAYLOAD_NAME: Final[str] = "payload"
 NOSE_LABEL: Final[str] = "FB-NOSE"

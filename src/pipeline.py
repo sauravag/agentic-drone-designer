@@ -38,6 +38,7 @@ from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_FAILED_FLAG, CAD_KEPT_
                                        size_from_cad)
 from src.tools.cost.snapshot import price_run
 from src.tools.fabrication.kit import FOLDING_PROP_NOTE
+from src.tools.fabrication.spar_inserts import TIGHT_INSERTION_MARK, UNVERIFIED_BOND_WARNING
 from src.tools.sizing import layouts
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, AeroAnalysisError, ld_deviations
 from src.tools.database.errors import GensetBookingMismatchError
@@ -65,6 +66,7 @@ MASS_CONVERGENCE_TOLERANCE: Final[float] = 0.03  # SRS 4.2: as-built vs sized MT
 FOLDING_PROP_WARNING: Final[str] = (f"{FOLDING_PROP_NOTE}: the propeller tip would touch down on a belly landing, so "
                                     "fit a folding propeller.")
 PAYLOAD_TOLERANCE: Final[float] = 0.05  # catalog sensor vs the mass/power the sizing budgeted
+SPAR_INSERT_WARNING_PREFIX: Final[str] = "Wing spar inserts: "
 # FPV step 1 stops after the parts list: the first warning of every FPV run, and the refusal of aero/CAD or SITL.
 FPV_LATER_STEPS_NOTE: Final[str] = ("FPV quad: step 1 only (requirements, catalogue, sizing, parts list). Step 1 "
                                     "sizes 7-inch props only; 3-6 in have no calibrated propeller (declared gaps, "
@@ -185,6 +187,12 @@ def _ld_notes(sizing: SizingOutput, aero: AeroStabilityOutput) -> list[str]:
             if abs(p.deviation) > LD_DEVIATION_TOLERANCE]
 
 
+def _spar_insert_warns(note: Optional[str]) -> bool:
+    """The kit's spar insert note is a run warning when it carries the unverified-bond warning or a tight insertion
+    (spec addendum: "relies on a bonded insert (unverified bond)" everywhere the insert is; decision 4)."""
+    return note is not None and (UNVERIFIED_BOND_WARNING in note or TIGHT_INSERTION_MARK in note)
+
+
 def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
                     cad: Optional[CADArtifacts], fcs: Optional[FCSArtifacts] = None,
                     closure_notes: Sequence[str] = (), *, req: Optional[OperationalRequirements] = None,
@@ -218,6 +226,8 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
                          f"enlarged pod differ from the sizing estimate).")
         if cad.kit_warning:
             notes.append(f"Laser-cut kit: {cad.kit_warning}")
+        if _spar_insert_warns(cad.spar_insert_note):
+            notes.append(f"{SPAR_INSERT_WARNING_PREFIX}{cad.spar_insert_note}")
         if cad.cad_rerun_flag:
             notes.append(f"CAD re-run: {cad.cad_rerun_flag}")
         band = layouts.static_margin_band(sizing.airframe_layout)

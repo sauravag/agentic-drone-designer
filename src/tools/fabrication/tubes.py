@@ -31,7 +31,7 @@ from src.tools.aero_cad.layout import MIN_BOOM_DIAMETER_M, QUARTER_CHORD, Aircra
 from src.tools.aero_cad.structure import RIB_PITCH_M, SPAR_CHORD_STATION
 from src.tools.fabrication.bolt_stock import DEFAULT_BOLT, BoltPlan
 from src.tools.fabrication.limit_text import limit_texts
-from src.tools.fabrication.spar_inserts import SparInsert
+from src.tools.fabrication.spar_inserts import SparInsert, tube_size_label
 from src.tools.sizing.aero_model import air_properties
 from src.units import G0
 
@@ -364,11 +364,6 @@ def _lift_boom_failure(fits: Sequence[TubeStock], thrust_n: float, arm_m: float,
     deflection = cantilever_deflection_m(stiffest, thrust_n, arm_m, settings)
     return (f"{head}: too flexible: even {tube_size_label(stiffest)} deflects {deflection * 1e3:.1f} mm at the hub "
             f"(limit {limit_m * 1e3:.1f} mm)")
-
-
-def tube_size_label(tube: TubeStock) -> str:
-    """'OD x ID mm' label of a stock tube."""
-    return f"{tube.od_m * 1e3:.0f}x{tube.id_m * 1e3:.0f} mm"
 
 
 def tail_surface_load_n(sizing: SizingOutput, area_m2: float, settings: FabricationSettings) -> float:

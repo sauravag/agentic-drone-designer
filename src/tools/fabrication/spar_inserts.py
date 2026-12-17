@@ -17,13 +17,22 @@ ignores; that is why the development length is never below min_insertion_diamete
 carbon to carbon, so τ_lap is `DEFAULT_EPOXY_LAP_SHEAR_PA` (schemas.fabrication): the datasheet's composite
 (substrate-limited) row, the same constant that sizes the overwrap lap. A user's `FabricationSettings.epoxy_lap_shear_pa`
 overrides the overwrap only; the insert and sleeve bonds ignore it (kept from Task 6a).
+
+Kit labels and build-sheet lines (Task 6d): member k of a wing side is `SP-<side><k+1>`, its insert j
+`SP-<side><k+1>-I<j+1>`; `insert_notes` gives the bonding lines. The kit cuts a sleeved root's first insert (the
+continuous next member) under that member's own label, not as an insert.
 """
 
 import math
 from dataclasses import dataclass
-from typing import Final, Optional, Sequence
+from typing import TYPE_CHECKING, Callable, Final, Optional, Sequence
 
-from src.schemas.fabrication import DEFAULT_EPOXY_LAP_SHEAR_PA, FabricationSettings, TubeStock
+from src.schemas.fabrication import (DEFAULT_EPOXY_LAP_SHEAR_PA, EPOXY_LAP_SHEAR_SOURCED, FabricationSettings,
+                                     TubeStock)
+from src.units import MM_PER_M
+
+if TYPE_CHECKING:  # tubes imports this module
+    from src.tools.fabrication.tubes import SparPlan, SparSegment
 
 # Up to two inserts per member (user decision, 2026-12-16).
 MAX_INSERTS_PER_MEMBER: Final[int] = 2
@@ -31,6 +40,24 @@ MAX_INSERTS_PER_MEMBER: Final[int] = 2
 UNVERIFIED_BOND_WARNING: Final[str] = "relies on a bonded insert (unverified bond)"
 # Catalogue sizes are rounded to 1e-9 m (`STOCK_DECIMALS`), so a flush fit is an equality within that dust.
 FLUSH_EPS_M: Final[float] = 1e-9
+# What an insertion note says when the insertion is tight (`spar_tube.TIGHT_INSERTION_FACTOR`); the run warns on it.
+TIGHT_INSERTION_MARK: Final[str] = "(tight)"
+SPAR_SIDE_NAMES: Final[tuple[str, ...]] = ("L", "R")  # the order the build sheet lists a pair of labels in
+
+
+def tube_size_label(tube: TubeStock) -> str:
+    """'OD x ID mm' label of a stock tube."""
+    return f"{tube.od_m * MM_PER_M:.0f}x{tube.id_m * MM_PER_M:.0f} mm"
+
+
+def spar_member_label(side: str, k: int) -> str:
+    """The kit label of wing spar member k (0 = root) on `side` ("R" or "L")."""
+    return f"SP-{side}{k + 1}"
+
+
+def insert_label(side: str, k: int, j: int) -> str:
+    """The kit label of member k's insert j (0 = outermost) on `side`."""
+    return f"{spar_member_label(side, k)}-I{j + 1}"
 
 
 @dataclass(frozen=True)
@@ -128,3 +155,53 @@ def development_length_m(moment_nm: float, torque_nm: float, host: TubeStock, in
     """L_dev = max(min_insertion_diameters × host OD, the bond length)."""
     return max(settings.min_insertion_diameters * host.od_m,
                insert_bond_length_m(moment_nm, torque_nm, host, inserts, settings))
+
+
+# ------------------------------------------------------------------------------------ build sheet ---
+def _pair(label_of: Callable[[str], str]) -> str:
+    return " / ".join(label_of(side) for side in SPAR_SIDE_NAMES)
+
+
+def _bent_where(k: int, segment: "SparSegment") -> str:
+    return "the root bending" if k == 0 else f"the bending at the step at y = {segment.y_start_m * MM_PER_M:.0f} mm"
+
+
+def _host_label(side: str, k: int, j: int, sleeved: bool) -> str:
+    """What insert j of member k sits inside: the member, the insert outside it, or, in a sleeve, the continuous
+    next member (which the sleeve's first insert is)."""
+    if j == 0:
+        return spar_member_label(side, k)
+    if sleeved and j == 1:
+        return spar_member_label(side, k + 1)
+    return insert_label(side, k, j - 1)
+
+
+def _segment_lines(k: int, segment: "SparSegment") -> list[str]:
+    """Member k's bonding lines (both sides): a sleeve's over its continuous member, then each insert's."""
+    lines = []
+    for j, insert in enumerate(segment.inserts):
+        extent = f"from the root end to {(insert.y_end_m - insert.y_start_m) * MM_PER_M:.0f} mm (full-length epoxy)"
+        carry = f"they carry part of {_bent_where(k, segment)}."
+        if segment.sleeved and j == 0:
+            lines.append(f"Bond the {tube_size_label(segment.tube)} sleeves {_pair(lambda s: spar_member_label(s, k))} "
+                         f"over {_pair(lambda s: spar_member_label(s, k + 1))} {extent} before the spar goes in; "
+                         f"{carry}")
+            continue
+        lines.append(f"Bond the {tube_size_label(insert.tube)} inserts {_pair(lambda s: insert_label(s, k, j))} "
+                     f"inside {_pair(lambda s: _host_label(s, k, j, segment.sleeved))} {extent} before the member "
+                     f"goes in; {carry}")
+    return lines
+
+
+def insert_notes(spar: "SparPlan", settings: FabricationSettings, *,
+                 spar_notes: Sequence[str] = ()) -> tuple[str, ...]:
+    """The build sheet's spar insert lines, empty without an insert or sleeve: one bonding line per member insert
+    (both sides; a sleeve's line bonds it over its continuous member), then UNVERIFIED_BOND_WARNING when the bond
+    strength is not sourced (`EPOXY_LAP_SHEAR_SOURCED`), then `spar_notes` (an EPP spar's own notes,
+    `spar_tube.spar_insert_notes`: the root's insertion and each outer member's inserts). The lines read the plan's
+    extents alone; `settings` is the kit's, as for the spar notes."""
+    lines = [line for k, segment in enumerate(spar.segments) for line in _segment_lines(k, segment)]
+    if not lines:
+        return ()
+    warning = () if EPOXY_LAP_SHEAR_SOURCED else (UNVERIFIED_BOND_WARNING,)
+    return (*lines, *warning, *spar_notes)
