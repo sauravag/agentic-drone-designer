@@ -1,18 +1,22 @@
 """Task 6d: bonded spar inserts and the EPP root sleeve in the kit: parts, cut list, build sheet, mass and warnings.
 
 The overloaded kits (test stand-ins; no gust code):
-- g1: saved g1 at Task 6b's `OVER` (n_limit 6.3, the V_C gust's n 6.227 rounded up). On the fitted pod (plates 92 mm
-  apart) the centreline overwrap no longer fits at 6.3 (106 mm, task6d-logs/probe-g1.log), so the pod is widened 10 %
-  (182 mm), which the kit's own pod search may do; the spar is then the 6b plan: a 14x12 root with a 12x10 insert
-  through the socket, a 12x10 member with a 10x8 insert.
-- g1_epp_hand: its kit pod widened 20 %, with the carbon allowables scaled down so the deepest tube that fits the
-  joint (18x16) is `EPP_OVERLOAD` x over its capacity there. Raising n_limit instead also grows the centreline
-  overwrap past this narrow pod's plates (task6d-logs/probe-epp.log); the allowables load the spar alone. At x1.15
-  the lightest spar is a 16x14 root with a 14x12 insert; at x1.01, with the insert layout refused, it is a 16x14
-  sleeve over a 14x12 tube continuous from the centreline (the user's 2026-12-17 option A).
+- g1: saved g1 at Task 6b's `OVER` (n_limit 6.3, the V_C gust's n 6.227 rounded up), on the pod the kit's own pod
+  search sizes at `OVER` (Task 6f2, ruling 2026-12-18; no constructed widening): on the default loads' pod (plates
+  92 mm apart) the centreline overwrap no longer fits at 6.3 (106 mm, task6d-logs/probe-g1.log), so the search
+  widens the pod to 182.7 mm (task6f2-logs/probe-pod-search.log). The spar is then the 6b plan: a 14x12 root with a
+  12x10 insert through the socket, a 12x10 member with a 10x8 insert.
+- g1_epp_hand stays a constructed case: its kit pod widened 20 %, with the carbon allowables scaled down so the
+  deepest tube that fits the joint (18x16) is `EPP_OVERLOAD` x over its capacity there. The scaled allowables load
+  the spar alone; no real load gives these overloads (raising n_limit also grows the centreline overwrap past this
+  narrow pod's plates, task6d-logs/probe-epp.log, and at the x1.425 gust need the real sizing refuses the spar before
+  any kit pod search runs, task6f2-logs/probe-epp-wider-pod.log), so the pod search cannot size this pod for them.
+  At x1.15 the lightest spar is a 16x14 root with a 14x12 insert; at x1.01, with the insert layout refused, it is a
+  16x14 sleeve over a 14x12 tube continuous from the centreline (the user's 2026-12-17 option A).
 """
 
 import dataclasses
+import functools
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Final, Iterator
@@ -37,6 +41,7 @@ from src.tools.fabrication.spar_inserts import SparInsert
 from src.tools.fabrication.tubes import NOMINAL_PIN, SparPlan, SparSegment
 from src.tools.fabrication.kit_export import build_sheet_text
 from src.tools.fabrication.kit_mass import _tube, kit_mass_kg
+from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
 from src.tools.fabrication.spar_inserts import UNVERIFIED_BOND_WARNING, insert_notes
 from src.tools.fabrication.tubes import KitUnavailable, load_cases, tube_ratio
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
@@ -49,8 +54,7 @@ from tests.reference_designs import saved_kit_design
 
 S: Final[FabricationSettings] = DEFAULT_FABRICATION
 OVER: Final[FabricationSettings] = S.model_copy(update={"n_limit": 6.3})  # Task 6b's
-G1_POD_WIDENING: Final[float] = 1.1  # the overwrap at OVER fits the plates of a 10 % wider pod (module docstring)
-EPP_POD_WIDENING: Final[float] = 1.2
+EPP_POD_WIDENING: Final[float] = 1.2  # constructed (module docstring)
 EPP_OVERLOAD: Final[float] = 1.15  # the plan's Task 6c OVER_EPP factor
 EPP_SLEEVE_OVERLOAD: Final[float] = 1.01  # probed: the 16 mm sleeve builds here on the widened pod
 STATION_LAYOUT: Final[float] = 0.30  # the tests' default wing station (`cad_helpers._fitted_layout`)
@@ -74,26 +78,31 @@ def _widened(sizing, bom, factor: float, with_propeller: bool) -> AircraftLayout
                               propeller_diameter_m=propeller)
 
 
-def _g1_layout(widening: float) -> AircraftLayout:
+@functools.cache
+def _g1_layout(n_limit: float) -> AircraftLayout:
+    """Saved g1 on the pod the kit pod search sizes at `n_limit` (`cad_helpers._fitted_layout`, at those settings)."""
     _, sizing, bom = saved_kit_design("g1")
-    return _widened(sizing, bom, widening, with_propeller=False)
+    diameter = max(sizing.fuselage_diameter_m,
+                   kit_fuselage_diameter_m(sizing, bom, S.model_copy(update={"n_limit": n_limit})))
+    return layout_from_sizing(sizing, STATION_LAYOUT, diameter,
+                              components.required_fuselage_length_m(sizing, bom, diameter))
 
 
-def _g1_kit(settings: FabricationSettings, widening: float) -> Kit:
+def _g1_kit(settings: FabricationSettings) -> Kit:
     _, sizing, bom = saved_kit_design("g1")
-    layout = _g1_layout(widening)
+    layout = _g1_layout(settings.n_limit)
     placed = real_components({"g1": (sizing, bom)}, "g1", layout)
     return build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, settings)
 
 
 @pytest.fixture(scope="module")
 def g1_over() -> Kit:
-    return _g1_kit(OVER, G1_POD_WIDENING)
+    return _g1_kit(OVER)
 
 
 @pytest.fixture(scope="module")
 def g1_plain() -> Kit:
-    return _g1_kit(S, 1.0)
+    return _g1_kit(S)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -251,7 +260,7 @@ def test_inserts_sit_against_the_rib_trimmed_member_ends(g1_over: Kit) -> None:
     """Review C4: member 2 is cut from member 1's trimmed end less its overlap; its insert starts there too, and the
     build sheet's length is the cut length."""
     spar = _trimmed_at_the_first_step(g1_over.spar, 1e-3)
-    tubes = {t.label: t for t in spar_tubes(_g1_layout(G1_POD_WIDENING), spar, OVER)}
+    tubes = {t.label: t for t in spar_tubes(_g1_layout(OVER.n_limit), spar, OVER)}
     assert _y_extent(tubes["SP-R1"])[1] < spar.segments[0].y_end_m - 1e-4  # the rib trimmed member 1
     for side in "LR":
         insert, host = tubes[f"SP-{side}2-I1"], tubes[f"SP-{side}2"]
@@ -270,7 +279,7 @@ def test_an_insert_reaching_a_trimmed_overlap_is_refused(g1_over: Kit) -> None:
     stretched = dataclasses.replace(root, inserts=(dataclasses.replace(root.inserts[0], y_end_m=limit),))
     spar = dataclasses.replace(spar, segments=(stretched, *spar.segments[1:]))
     with pytest.raises(KitUnavailable, match="SP-R1-I1 reaches into SP-R2's overlap"):
-        spar_tubes(_g1_layout(G1_POD_WIDENING), spar, OVER)
+        spar_tubes(_g1_layout(OVER.n_limit), spar, OVER)
 
 
 def test_the_kit_carries_its_insert_notes_in_order(g1_over: Kit) -> None:
