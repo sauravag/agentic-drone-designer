@@ -66,7 +66,7 @@ def forecast_overwrap_growth(sizing: SizingOutput, bom: SelectedBOM, settings: F
     """(the growth now, the growth at `root_scale`): the kit pod search with and without the overwrap's fit checked, on
     `sizing` as it is and with only its root scale changed (Task 6g ruling on concern 1: the critic forecasts a root
     step's effect on the overwrap growth this cheaply, with no full pipeline, before it takes the step). Both from the
-    same search, so the comparison carries no bias of the method."""
+    same search, from the closure's anchor pod, so the comparison carries no bias of the method."""
     return _search_growth_m(sizing, bom, settings), _search_growth_m(
         sizing.model_copy(update={"root_thickness_scale": root_scale}), bom, settings)
 
@@ -74,7 +74,11 @@ def forecast_overwrap_growth(sizing: SizingOutput, bom: SelectedBOM, settings: F
 def _search_growth_m(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings) -> float:
     from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m, overwrap_free_pod_m  # noqa: PLC0415
 
-    anchor_m = max(components.required_fuselage_diameter_m(sizing, bom), sizing.fuselage_diameter_m)  # the closure's
+    # The closure's own search (6g review I4): from its first-pass pod, `kit_pod_anchor_m`, as the closure and the CAD
+    # build search; a sizing that carries none (no kit closure) starts where `kit_pod.pod_search_start_m` would.
+    anchor_m = sizing.kit_pod_anchor_m
+    if anchor_m is None:
+        anchor_m = max(components.required_fuselage_diameter_m(sizing, bom), sizing.fuselage_diameter_m)
     pod_m = kit_fuselage_diameter_m(sizing, bom, settings, anchor_m=anchor_m)
     without_m = max(overwrap_free_pod_m(sizing, bom, settings, pod_m, anchor_m), sizing.fuselage_diameter_m)
     return max(pod_m - without_m, 0.0)

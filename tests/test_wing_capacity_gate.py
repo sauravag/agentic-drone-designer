@@ -586,3 +586,24 @@ def test_a_growth_within_the_pod_search_resolution_fails_nothing(g1, mm: float) 
     assert gate.passed and not gate.gated
     reading = reading_from_cad(g1.model_copy(update={"overwrap_pod_growth": _growth(mm)}), cad_artifacts(), {})
     assert reading.clean and not reading.grew
+
+
+# ------------------------------------------------------------------ review I4: the forecast's pod search anchor ---
+@pytest.mark.parametrize("anchor", [0.1371, None])
+def test_the_forecast_searches_from_the_closures_anchor(monkeypatch: pytest.MonkeyPatch, g1, anchor) -> None:
+    """The forecast is the closure's own search: it starts at `sizing.kit_pod_anchor_m` (the closure's first-pass
+    pod), and only without one at max(COTS-fit pod, sizing's pod), at both root scales."""
+    from src.tools.aero_cad import components
+    from src.tools.as_built import pod_growth
+    from src.tools.fabrication import kit_pod
+
+    seen: list[tuple[str, float, float]] = []
+    monkeypatch.setattr(kit_pod, "kit_fuselage_diameter_m", lambda sizing, bom, settings, anchor_m=None: (
+        seen.append(("built", sizing.root_thickness_scale, anchor_m)) or 0.170))
+    monkeypatch.setattr(kit_pod, "overwrap_free_pod_m", lambda sizing, bom, settings, built_m, anchor_m=None: (
+        seen.append(("free", sizing.root_thickness_scale, anchor_m)) or 0.160))
+    monkeypatch.setattr(components, "required_fuselage_diameter_m", lambda sizing, bom: 0.090)
+    sizing = g1.model_copy(update={"kit_pod_anchor_m": anchor, "fuselage_diameter_m": 0.120})
+    assert pod_growth.forecast_overwrap_growth(sizing, None, DEFAULT_SETTINGS, 1.03) == pytest.approx((0.010, 0.010))
+    want = 0.120 if anchor is None else anchor
+    assert seen == [("built", 1.0, want), ("free", 1.0, want), ("built", 1.03, want), ("free", 1.03, want)]
