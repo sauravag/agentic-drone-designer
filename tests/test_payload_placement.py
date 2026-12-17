@@ -24,6 +24,11 @@ from tests.cad_helpers import _fitted_layout, _synthetic_aero, _synthetic_oml  #
 Design = tuple[SizingOutput, SelectedBOM]
 
 
+# The internal nadir payload these tests place (a belly-window sensor; it stands in for the LiDAR, removed from the
+# catalogue on 2026-12-17): 0.25 x 0.15 x 0.15 m, so it is longer and wider than the LiDAR was (0.15 x 0.10 x 0.10 m).
+INTERNAL_WINDOW_MODEL: str = "Hyperspectral imager"
+
+
 def _with_payload(design: Design, model: str) -> Design:
     sizing, bom = design
     return sizing, bom.model_copy(update={"payload": payload_spec(model), "payload_booked": None})
@@ -63,7 +68,7 @@ def _a_run_fits(run_m: float, obstacles: tuple[PlacedComponent, ...], x0: float,
 
 
 def test_internal_payload_sits_on_the_axis_in_the_constant_section(designs: dict) -> None:
-    sizing, bom = _with_payload(designs["g1"], "LiDAR mapping unit")
+    sizing, bom = _with_payload(designs["g1"], INTERNAL_WINDOW_MODEL)
     layout = _fitted(sizing, bom)
     item = components.payload(bom, layout)
     x0, x1 = _section(layout)
@@ -123,11 +128,11 @@ def test_slider_run_is_the_battery_and_bay_end_to_end(designs: dict) -> None:
     assert slider_run_m(sizing, bom) == pytest.approx(battery.size_m[0] + bay.size_m[0] + 3 * COMPONENT_GAP_M)
 
 
-CROWDED_POD_STRETCH: float = 1.5  # a third of the fitted pod's section is shorter than the LiDAR and its gaps
+CROWDED_POD_STRETCH: float = 1.5  # a third of the fitted pod's section is shorter than the payload and its gaps
 
 
 def test_crowded_section_moves_the_payload_off_centre(designs: dict) -> None:
-    sizing, bom = _with_payload(designs["g1"], "LiDAR mapping unit")
+    sizing, bom = _with_payload(designs["g1"], INTERNAL_WINDOW_MODEL)
     fitted = _fitted(sizing, bom)
     stretched: float = CROWDED_POD_STRETCH * fitted.fuselage_length_m
     layout = layout_from_sizing(sizing, 0.30, fitted.fuselage_diameter_m, stretched)
@@ -142,7 +147,7 @@ def test_crowded_section_moves_the_payload_off_centre(designs: dict) -> None:
 
 
 def test_no_clear_station_is_left_to_the_collision_count(designs: dict) -> None:
-    sizing, bom = _with_payload(designs["g1"], "LiDAR mapping unit")
+    sizing, bom = _with_payload(designs["g1"], INTERNAL_WINDOW_MODEL)
     layout = _fitted(sizing, bom)
     x0, x1 = _section(layout)
     blocker = _blocker(x0, x1)
@@ -152,7 +157,7 @@ def test_no_clear_station_is_left_to_the_collision_count(designs: dict) -> None:
 
 
 def test_clear_station_without_room_falls_back_to_the_clear_one_nearest_the_centre(designs: dict) -> None:
-    sizing, bom = _with_payload(designs["g1"], "LiDAR mapping unit")
+    sizing, bom = _with_payload(designs["g1"], INTERNAL_WINDOW_MODEL)
     fitted = _fitted(sizing, bom)
     stretched: float = CROWDED_POD_STRETCH * fitted.fuselage_length_m
     layout = layout_from_sizing(sizing, 0.30, fitted.fuselage_diameter_m, stretched)
@@ -168,7 +173,7 @@ def test_clear_station_without_room_falls_back_to_the_clear_one_nearest_the_cent
 
 
 def test_candidate_stations_run_from_the_centre_outwards(designs: dict) -> None:
-    sizing, bom = _with_payload(designs["g1"], "LiDAR mapping unit")
+    sizing, bom = _with_payload(designs["g1"], INTERNAL_WINDOW_MODEL)
     layout = _fitted(sizing, bom)
     x0, x1 = _section(layout)
     length: float = bom.built_payload.length_m
@@ -201,9 +206,9 @@ def _slider_names(sizing: SizingOutput, bom: SelectedBOM) -> set[str]:
     return {m.name for g in groups for m in g.members}
 
 
-def test_packed_lidar_is_inside_and_contained(kit_designs: dict, tmp_path: Path) -> None:
-    sizing, bom = kit_designs["g1"]
-    assert bom.built_payload.name == "LiDAR mapping unit"
+def test_packed_internal_payload_is_inside_and_contained(kit_designs: dict, tmp_path: Path) -> None:
+    sizing, bom = _with_payload(kit_designs["g1"], "Multispectral 5-band camera")  # an internal window payload
+    assert mount_of(bom.built_payload) == "internal_window"
     result = build.balance_design(sizing, bom, _synthetic_analyser(tmp_path)).packing
     by_name = {c.name: c for c in result.components}
     item = by_name["payload"]
@@ -215,7 +220,7 @@ def test_packed_lidar_is_inside_and_contained(kit_designs: dict, tmp_path: Path)
 
 
 def test_packer_refuses_when_no_payload_station_leaves_the_sliders_a_slot(kit_designs: dict, tmp_path: Path) -> None:
-    sizing, bom = kit_designs["g1"]
+    sizing, bom = _with_payload(kit_designs["g1"], "Multispectral 5-band camera")  # an internal payload in saved g1
     roomy = _fitted_layout(sizing, bom)
     bare: float = components.required_fuselage_length_m(sizing, bom, roomy.fuselage_diameter_m, include_payload=False)
     short = layout_from_sizing(sizing.model_copy(update={"fuselage_length_m": bare}), 0.30,
@@ -231,3 +236,16 @@ def test_kit_gate_places_the_payload_clear_of_the_hybrid_stack(designs: dict) ->
     item = by_name["payload"]
     assert item.is_internal
     assert _x_clear(item, by_name["fuel_tank"]) and _x_clear(item, by_name["generator"])
+
+
+def test_a_pod_sized_exactly_for_the_payload_leaves_the_sliders_their_run(designs: dict) -> None:
+    """Task 11c: `required_fuselage_length_m` sizes the section to the payload, the sliders' run and their gaps with no
+    slack, so the station at a section end leaves exactly `slider_run_m`. Float rounding (1e-16 short on g1 + the SIGINT
+    receiver) made it fail the run check, and the payload fell back to the centre, splitting the run in two halves."""
+    sizing, bom = _with_payload(designs["g1"], "SIGINT receiver")
+    layout = _fitted(sizing, bom)
+    x0, x1 = _section(layout)
+    reserve: float = slider_run_m(sizing, bom)
+    item = components.payload(bom, layout, (), reserve)
+    beside: float = max(item.x_min - x0, x1 - item.x_max) - COMPONENT_GAP_M  # the run left beside it, its gap off
+    assert beside == pytest.approx(reserve, abs=1e-9)  # exactly the sliders' run (was: 0.198 m of 0.375 m)

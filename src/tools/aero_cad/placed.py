@@ -20,6 +20,9 @@ from src.tools.aero_cad.layout import (  # noqa: F401  (NOSE_BAY_START_FRACTION 
 
 COMPONENT_GAP_M: Final[float] = 0.01
 PAYLOAD_SCAN_POINTS: Final[int] = 200  # candidate internal-payload stations across the constant section
+# Float tolerance on the sliders' free run (Task 11c): required_fuselage_length_m sizes the section exactly, so the run
+# beside a payload at a section end equals the reserve and rounding left it 1e-16 short (g1 + SIGINT receiver).
+RUN_TOL_M: Final[float] = 1e-9
 
 Kind = Literal["box", "cylinder"]
 
@@ -127,7 +130,8 @@ def internal_payload_x_m(length_m: float, layout: AircraftLayout, keep_clear: Se
     candidates = internal_payload_stations(length_m, layout) if stations is None else list(stations)
     bands: list[Band] = [(o.x_min - gap, o.x_max + gap) for o in keep_clear if o.is_internal]
     clear = [x for x in candidates if not any(_overlaps(b, (x - half, x + half)) for b in bands)]
-    roomy = (x for x in clear if _longest_free_run_m([*bands, (x - half - gap, x + half + gap)], x0, x1) >= reserve_m)
+    roomy = (x for x in clear  # RUN_TOL_M: a pod sized exactly for the payload and the sliders has no slack to round
+             if _longest_free_run_m([*bands, (x - half - gap, x + half + gap)], x0, x1) + RUN_TOL_M >= reserve_m)
     return next(roomy, clear[0] if clear else candidates[0])
 
 
