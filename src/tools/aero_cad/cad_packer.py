@@ -471,12 +471,15 @@ def _screening_airframe(design: _Design, shape: tuple[bd.Shape, AirfoilShape, Ge
 
 def _screened_margin(design: _Design, fixed: Sequence[PlacedComponent], airframe: _Airframe,
                      settings: FabricationSettings, band: StaticMarginBand) -> float:
-    """Static margin with battery + bay solved against `airframe` (no wiring re-solve): an approximation of the
-    packed margin, good enough to rank payload stations; raises PackingSlotError when they find no slot."""
+    """Static margin with battery + bay solved against `airframe` as the packing solves them (`_wired_sliders`) and
+    the routed runs booked in place of sizing's wiring estimate, as `pack_layout` books them: the estimate sits at the
+    avionics bay, and on a pusher whose bay is forward that misjudged the margin by about 0.1 (Tasks 11b, 11c).
+    Differs from the packed margin by the kit's payload parts (the screening kit is built without the payload);
+    raises PackingSlotError when the sliders find no slot."""
     sizing, bom, aero, layout = design
-    groups = (placement.battery_group(sizing, bom), placement.avionics_bay(sizing, bom))
-    placed, extra = _expanded(groups, _place_sliders(sizing, bom, aero, layout, fixed, airframe, settings, band))
-    items = [*airframe.items, *(c.mass_item() for c in (*fixed, *placed)), *extra]
+    placed, extra = _wired_sliders((sizing, bom, aero, layout, fixed), airframe, settings, band, logging.DEBUG)
+    runs = routed_wiring(sizing, bom, layout, (*fixed, *placed))
+    items = [*airframe.items, *(c.mass_item() for c in (*fixed, *placed)), *_with_routed_wiring(extra, runs)]
     return (aero.x_np_m - mp.combine(items).cg_m[0]) / layout.wing.mac_m
 
 
@@ -495,8 +498,8 @@ def _solved_payload(design: _Design, shape: tuple[bd.Shape, AirfoilShape, GearGe
     station (`_payload_stations`) where the battery and avionics bay find slots with the static margin in band, else
     at the one whose margin comes nearest the band's target (the balance search moves the wing from there); an
     external one at the chin. Raises PackingSlotError when no station leaves the sliders a slot (the critic then
-    lengthens the pod). The screened margin approximates the packed one: it is taken against a kit built without the
-    payload and without the routed-wiring re-solve, so the packed margin can differ slightly from it."""
+    lengthens the pod). The screened margin is taken against a kit built without the payload, so the packed margin can
+    differ slightly from it."""
     _, bom, _, layout = design
     if parts.internal_payload_box(bom) is None:
         return parts.payload(bom, layout)
@@ -544,11 +547,13 @@ _SliderInputs = tuple[SizingOutput, SelectedBOM, AeroStabilityOutput, AircraftLa
 
 
 def _wired_sliders(inputs: _SliderInputs, airframe: _Airframe, settings: FabricationSettings,
-                   band: StaticMarginBand) -> tuple[tuple[PlacedComponent, ...], tuple[mp.MassItem, ...]]:
+                   band: StaticMarginBand, cap_log_level: int = logging.WARNING,
+                   ) -> tuple[tuple[PlacedComponent, ...], tuple[mp.MassItem, ...]]:
     """Battery + bay solved with the bay carrying sizing's wiring estimate, then (when the design routes its wiring)
     re-solved with the runs routed from the previous solve held as fixed masses until neither slider moves more than
     WIRING_RESOLVE_TOL_M (at most WIRING_RESOLVE_MAX_PASSES re-solves), so the routed wiring's CG is in the balance
-    (rulings A2, M5). The final runs are routed again from the returned positions."""
+    (rulings A2, M5). The final runs are routed again from the returned positions. A re-solve stopped at the cap is
+    logged at `cap_log_level` (the payload-station screen runs it quietly: only the packing's own solve warns)."""
     sizing, bom, aero, layout, fixed = inputs
     groups = (placement.battery_group(sizing, bom), placement.avionics_bay(sizing, bom))
     sliders = _place_sliders(sizing, bom, aero, layout, fixed, airframe, settings, band)
@@ -562,9 +567,9 @@ def _wired_sliders(inputs: _SliderInputs, airframe: _Airframe, settings: Fabrica
         if shift < WIRING_RESOLVE_TOL_M:
             break
     else:
-        logger.warning("routed-wiring re-solve stopped at its cap of %d passes without converging (last slider "
-                       "shift %.4f m > %.4f m): the static margin carries the last solve", WIRING_RESOLVE_MAX_PASSES,
-                       shift, WIRING_RESOLVE_TOL_M)
+        logger.log(cap_log_level, "routed-wiring re-solve stopped at its cap of %d passes without converging (last "
+                   "slider shift %.4f m > %.4f m): the static margin carries the last solve", WIRING_RESOLVE_MAX_PASSES,
+                   shift, WIRING_RESOLVE_TOL_M)
     return _expanded(groups, sliders)
 
 

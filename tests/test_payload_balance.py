@@ -1,8 +1,14 @@
-"""Balancing a design with an internal payload (Task 11b: the G1 V-tail pusher no longer balanced in the full CAD
-run). With the LiDAR inside the pod rather than in the chin, g1_vtail's margin first reaches the 0.08-0.14 band near
-wing station 0.59; the balance scan stopped at 0.55, so no evaluated pair straddled the target and the search ended
-unbalanced at 0.500 (SM 0.066). The scan now reaches 0.60 and 0.65, inside WING_STATION_BOUNDS, with the evaluation
-budget grown by the same two stations.
+"""Balancing a design with an internal payload.
+
+- Task 11b: the G1 V-tail pusher no longer balanced in the full CAD run. With its 1 kg internal payload (then the
+  LiDAR class) inside the pod rather than in the chin, g1_vtail's margin first reached the 0.08-0.14 band near wing
+  station 0.59; the balance scan stopped at 0.55, so no evaluated pair straddled the target and the search ended
+  unbalanced at 0.500 (SM 0.066). The scan now reaches 0.60 and 0.65, inside WING_STATION_BOUNDS, with the
+  evaluation budget grown by the same two stations.
+- Task 11c: the payload-station screen booked sizing's wiring estimate at the avionics bay. On a pusher whose bay
+  sits forward, the routed power run goes aft to the boom-end motor, so the screened margin was about 0.1 above the
+  packed one and the screen took stations whose packed margin was far from the band. It now solves the sliders as
+  the packing does and books the routed runs.
 """
 
 from pathlib import Path
@@ -13,8 +19,14 @@ import pytest
 
 pytest.importorskip("build123d")
 
-from src.tools.aero_cad import build  # noqa: E402
+from src.schemas.components import SelectedBOM  # noqa: E402
+from src.schemas.state import SizingOutput  # noqa: E402
+from src.tools.aero_cad import build, cad_packer  # noqa: E402
 from src.tools.aero_cad.layout import WING_STATION_BOUNDS  # noqa: E402
+from src.tools.database.matcher import select_bom  # noqa: E402
+from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
+from tests.cad_helpers import _synthetic_aero, _synthetic_oml  # noqa: E402
+from tests.reference_designs import G1_VTAIL_CUSTOM_PAYLOAD  # noqa: E402
 
 BAND = SimpleNamespace(minimum=0.08, maximum=0.14, target=0.11)
 AFT_BALANCE_STATION: float = 0.59  # where the stub's margin meets the band's target: aft of every pre-11b station
@@ -60,3 +72,32 @@ def test_scan_stations_stay_inside_the_wing_station_bounds() -> None:
 
 def test_the_budget_keeps_three_refining_evaluations_after_a_full_scan() -> None:
     assert build.MAX_BALANCE_ITERATIONS == 1 + len(build.SCAN_STATIONS) + 3
+
+
+# ------------------------------------------------------------------------------- station screen ---
+PUSHER_STATION: float = 0.55  # g1_vtail with an internal payload: the screen read the bay's wiring wrongly here
+SCREEN_TOLERANCE: float = 0.02  # a third of the 0.08-0.14 band: the screen must rank stations well inside it
+
+
+def test_the_payload_station_screen_books_the_routed_wiring(catalog: Path, tmp_path: Path,
+                                                            monkeypatch: pytest.MonkeyPatch) -> None:
+    """The margin screened at the payload station the packing takes equals the packed margin (before the fix:
+    0.215 screened against 0.126 packed), on a pusher whose avionics bay sits forward of the payload."""
+    sizing: SizingOutput = size_aircraft(G1_VTAIL_CUSTOM_PAYLOAD)
+    bom: SelectedBOM = select_bom(catalog, component_needs(sizing, G1_VTAIL_CUSTOM_PAYLOAD))
+    layout = build._Search(sizing, bom, analyse=None)._layout(PUSHER_STATION)  # type: ignore[arg-type]
+    screened: dict[float, float] = {}
+    screen = cad_packer._screened_margin
+
+    def record(design: tuple, fixed: list, airframe: object, settings: object, band: object) -> float:
+        margin = screen(design, fixed, airframe, settings, band)
+        screened[next(c for c in fixed if c.name == "payload").center_m[0]] = margin
+        return margin
+
+    monkeypatch.setattr(cad_packer, "_screened_margin", record)
+    result = cad_packer.pack_layout(sizing, bom, _synthetic_aero(layout), layout,
+                                    _synthetic_oml(layout, tmp_path / "oml.step"))
+    payload = next(c for c in result.components if c.name == "payload")
+    assert result.kit is not None, result.kit_warning
+    assert payload.is_internal
+    assert screened[payload.center_m[0]] == pytest.approx(result.static_margin, abs=SCREEN_TOLERANCE)
