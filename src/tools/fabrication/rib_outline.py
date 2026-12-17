@@ -75,10 +75,12 @@ def inset_airfoil_face(airfoil: AirfoilShape, chord_m: float, inset_m: float, en
 
     (airfoil, x >= end) joined to (nose, x < end); the nose is the airfoil cut at end + 2 inset and offset inward by
     inset. Only the nose is offset: an inward offset of the whole airfoil self-intersects at the sharp trailing edge.
+    The cut can land a hair from an airfoil vertex; that sliver edge is closed up before the offset, which the kernel
+    cannot take round it (Task 11c: the Raptor G1's sd7037 root, a 0.137 mm edge, "2D offset failed").
     """
     reach = CUTTER_REACH_FACTOR * chord_m
     full = airfoil_face(airfoil, chord_m)
-    nose_cut = largest_face(full.cut(rect_face(end_x_m + 2.0 * inset_m, -reach, reach, reach)))
+    nose_cut = without_slivers(largest_face(full.cut(rect_face(end_x_m + 2.0 * inset_m, -reach, reach, reach))))
     nose = largest_face(bd.offset(nose_cut, amount=-inset_m))
     inset_nose = largest_face(nose.cut(rect_face(end_x_m, -reach, reach, reach)))
     aft = largest_face(full.cut(rect_face(-reach, -reach, end_x_m, reach)))
