@@ -223,6 +223,20 @@ def test_an_unsettled_pod_flight_raises_a_named_divergence(g1_closed, db: Path, 
     assert len(flown) == POD_FLIGHT_PASSES
 
 
+def test_a_pack_driven_pod_cycle_settles_on_the_larger_pod(g1_closed, db: Path, monkeypatch) -> None:
+    """G2 V-tail: the pack flips between one that needs a 280 mm pod and one that needs 263 mm, each chosen on the
+    other's pod drag. The flown pod never shrinks, so the cycle settles on the larger pod (with a note naming the
+    smaller need), never a divergence (the Task 12b ruling: settle on the larger pod)."""
+    base = sized_pod_m(g1_closed.sizing)
+    large, small = (base[0] * 1.3, base[1]), (base[0] * 1.1, base[1])
+    flown = _fake_needs(monkeypatch, large, [small] * (POD_FLIGHT_PASSES + 1))
+    closed = closure._fly_needed_pod(_inputs(db), g1_closed, "no kit")
+    assert all(pod == large for pod in flown)  # never shrunk to the smaller need
+    assert (closed.sizing.built_pod_diameter_m, closed.sizing.built_pod_length_m) == large
+    assert closed.passes <= g1_closed.passes + POD_FLIGHT_PASSES
+    assert any(n.startswith("payload pod: sizing flies the larger pod") for n in closed.notes)
+
+
 def test_nothing_is_flown_when_the_sized_pod_houses_everything(g1_closed, db: Path, monkeypatch) -> None:
     flown = _fake_needs(monkeypatch, None, [])
     assert closure._fly_needed_pod(_inputs(db), g1_closed, "no kit") is g1_closed and flown == []
@@ -251,6 +265,34 @@ def test_budget_note_states_the_pod_flight_passes() -> None:
         f"x {SIZING_BUDGET} sizings each = {whole} sizings")
 
 
+def _flown_larger(sizing, bom, scale: float = 1.1):
+    """`sizing` flown (no kit) on a pod larger than the design needs, as the pack-driven settle can leave it."""
+    needed = needed_pod_m(sizing, bom)
+    return sizing.model_copy(update={"built_pod_diameter_m": needed[0] * scale, "built_pod_length_m": needed[1],
+                                     "kit_pod_anchor_m": None})
+
+
+def test_a_larger_flown_pod_is_not_called_the_payloads_need(g3_closed) -> None:
+    """G2 V-tail: a no-kit design settled on a pod larger than it needs. The growth is the payload's own need; the
+    larger flown pod is named as such, never as what the payload needs."""
+    sizing = _flown_larger(g3_closed.sizing, g3_closed.bom)
+    growth = payload_pod_growth(sizing, g3_closed.bom, G3_HYBRID_VTOL)
+    needed = needed_pod_m(sizing, g3_closed.bom)
+    assert growth.with_payload_m == pytest.approx(needed)
+    text = payload_fit.growth_text(growth, sizing)
+    flown_mm = f"{sizing.built_pod_diameter_m * 1e3:.0f} × {sizing.built_pod_length_m * 1e3:.0f} mm"
+    assert f"needs {needed[0] * 1e3:.0f} × {needed[1] * 1e3:.0f} mm" in text
+    assert f"sizing flies and weighs the larger {flown_mm} pod" in text
+
+
+def test_a_larger_flown_pod_is_named_in_the_fit_line_and_built_pod_line(g2h_closed, tmp_path: Path) -> None:
+    sizing = _flown_larger(g2h_closed.sizing, g2h_closed.bom)
+    text = no_growth_text(sizing, g2h_closed.bom, G2_HYPERSPECTRAL)
+    flown_mm = f"{sizing.built_pod_diameter_m * 1e3:.0f} × {sizing.built_pod_length_m * 1e3:.0f} mm"
+    assert text.endswith(f"; sizing flies the larger {flown_mm} pod")
+    assert "larger than the pod the design needs" in payload_fit.flown_pod_name(sizing, g2h_closed.bom)
+
+
 # ------------------------------------------------------------------------- texts (M2, M3) ---
 def test_no_kit_texts(g3_closed) -> None:
     """Task 12b M3: the no-kit wording: 'needs' (not 'is built at') and the no-kit basis."""
@@ -274,7 +316,8 @@ def test_past_cap_growth_appears_once_in_the_report(g3_closed, tmp_path: Path) -
     """M3: the past-cap sentence is a run warning and an as-built line; the report prints it once."""
     sizing, bom = g3_closed.sizing, g3_closed.bom
     base = parts_pod_m(sizing, bom)
-    grown = sizing.model_copy(update={"built_pod_diameter_m": base[0] * 1.6, "built_pod_length_m": base[1]})
+    grown = sizing.model_copy(update={"built_pod_diameter_m": base[0] * 1.6, "built_pod_length_m": base[1],
+                                      "kit_pod_anchor_m": base[0]})  # a kit's built pod past the growth cap
     from src.pipeline import payload_warnings
 
     warnings = payload_warnings(G3_HYBRID_VTOL, bom, sizing=grown)

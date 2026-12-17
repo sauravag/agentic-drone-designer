@@ -118,7 +118,8 @@ def test_flown_pod_quotes_the_built_pod(designs: dict) -> None:
     req, (sizing, bom) = _hyperspectral(designs)
     free = payload_pod_growth(sizing, bom, req)
     built = sizing.model_copy(update={"built_pod_diameter_m": 1.2 * free.base_m[0],
-                                      "built_pod_length_m": free.with_payload_m[1]})
+                                      "built_pod_length_m": free.with_payload_m[1],
+                                      "kit_pod_anchor_m": free.base_m[0]})  # a kit's built pod carries its anchor
     flown = payload_pod_growth(built, bom, req)
     assert flown.with_payload_m == (1.2 * free.base_m[0], free.with_payload_m[1])
     assert flown.drag_area_ratio < free.drag_area_ratio and flown.diameter_ratio == pytest.approx(1.2)

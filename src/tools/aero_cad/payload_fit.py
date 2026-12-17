@@ -34,7 +34,8 @@ G_PER_KG: Final[float] = 1e3
 @dataclass(frozen=True)
 class PodGrowth:
     """`with_payload_m` is the pod the payload needs, or the pod the kit closure built when sizing flies one.
-    `base_by_parts`: the other parts need a pod larger than the sized one (`base_m` is theirs, not the sized pod)."""
+    `base_by_parts`: the other parts need a pod larger than the sized one (`base_m` is theirs, not the sized pod).
+    `larger_flown_m`: the pod a no-kit design flies when it is larger than the one it needs (the closure's settle)."""
     payload_name: str
     base_m: PodSize
     with_payload_m: PodSize
@@ -43,6 +44,7 @@ class PodGrowth:
     base_shell_kg: float
     with_shell_kg: float
     base_by_parts: bool = False
+    larger_flown_m: Optional[PodSize] = None  # a no-kit design flown on a pod larger than `with_payload_m` (settle)
 
     @property
     def diameter_ratio(self) -> float:
@@ -156,6 +158,8 @@ def _fit_basis(sizing: SizingOutput, base: PodSize) -> str:
     if is_cad_flown(sizing):
         return CAD_FLOWN_BASIS
     if flown is not None:
+        if _exceeds(flown, base):
+            return f"sizing flies the larger {_mm(flown)} pod"
         return "sizing flies that pod" if not _differs(flown, base) else f"sizing flies the {_mm(flown)} pod"
     if _exceeds(base, sized_pod_m(sizing)):
         return f"sizing flies only the sized {_mm(sized_pod_m(sizing))} pod (the larger pod is not in its drag or mass)"
@@ -183,13 +187,18 @@ def no_growth_row_text(sizing: SizingOutput, bom: SelectedBOM) -> str:
 def payload_pod_growth(sizing: SizingOutput, bom: SelectedBOM, req: OperationalRequirements) -> Optional[PodGrowth]:
     """The growth the internal payload causes, or None for an external payload or one that grows neither dimension
     by more than the pod search's resolution. When the closure flew a built or needed pod, that pod is the grown pod,
-    so the ratios and the mass cost describe what sizing flew (a kit's is capped at MAX_POD_GROWTH)."""
+    so the ratios and the mass cost describe what sizing flew (a kit's is capped at MAX_POD_GROWTH). A no-kit design
+    is measured on the pod its payload needs; a larger pod it flies is carried as `larger_flown_m`."""
     if internal_payload_box(bom) is None:
         return None
     base: PodSize = parts_pod_m(sizing, bom)
     flown = _flown_m(sizing)
     kit_flown: bool = is_flown_by_kit(sizing)
-    grown: PodSize = flown if flown is not None else needed_pod_m(sizing, bom)
+    needed: PodSize = needed_pod_m(sizing, bom)
+    # what sizing flew, unless a no-kit design flies a pod larger than it needs (then the need, and the larger pod)
+    larger: Optional[PodSize] = flown if flown is not None and not kit_flown and _exceeds(flown, needed) else None
+    grown: PodSize = flown if flown is not None and larger is None and (kit_flown or not _differs(flown, needed)) \
+        else needed
     if not _exceeds(grown, base):
         return None
     return PodGrowth(payload_name=payload_display_name(req.payload_model), base_m=base, with_payload_m=grown,
@@ -197,7 +206,7 @@ def payload_pod_growth(sizing: SizingOutput, bom: SelectedBOM, req: OperationalR
                      wetted_area_ratio=grown[0] * grown[1] / (base[0] * base[1]),
                      base_shell_kg=pod_shell_kg(sizing.mtow_kg, *base, kit_built=kit_flown),
                      with_shell_kg=pod_shell_kg(sizing.mtow_kg, *grown, kit_built=kit_flown),
-                     base_by_parts=_exceeds(base, sized_pod_m(sizing)))
+                     base_by_parts=_exceeds(base, sized_pod_m(sizing)), larger_flown_m=larger)
 
 
 def _mm(pod: PodSize) -> str:
@@ -215,6 +224,8 @@ def pod_growth_text(growth: PodGrowth, flown_by_closure: bool, kit_built: bool =
     past = past.replace(f", diameter {CAP_PHRASE}", f", {CAP_PHRASE}")  # a diameter-only overshoot keeps the short form
     basis: str = (CAD_FLOWN_BASIS if cad_flown else
                   (NO_KIT_FLOWN_BASIS if not kit_built else FLOWN_BASIS) if flown_by_closure else NOT_FLOWN_BASIS)
+    if growth.larger_flown_m is not None and not cad_flown:
+        basis = f"sizing flies and weighs the larger {_mm(growth.larger_flown_m)} pod (no kit; see the closure notes)"
     verb: str = "is built at" if flown_by_closure and kit_built and not cad_flown else "needs"
     where: str = (f"the other parts need {_mm(growth.base_m)}" if growth.base_by_parts
                   else f"the other parts fit the sized {_mm(growth.base_m)} pod")
@@ -234,6 +245,9 @@ def flown_pod_name(sizing: SizingOutput, bom: Optional[SelectedBOM]) -> str:
     other parts'."""
     if bom is None:
         return "the pod the closure flew"
+    flown = _flown_m(sizing)
+    if flown is not None and _exceeds(flown, needed_pod_m(sizing, bom)):
+        return "larger than the pod the design needs; see the closure notes"
     grows: bool = internal_payload_box(bom) is not None and _exceeds(needed_pod_m(sizing, bom), parts_pod_m(sizing, bom))
     return "the pod the payload needs" if grows else "the pod the other parts need"
 

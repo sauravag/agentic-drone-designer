@@ -393,9 +393,14 @@ def _pod_built(sizing: SizingOutput, pod_m: tuple[float, float]) -> BuiltMass:
 def _fly_needed_pod(inputs: _Inputs, closed: ClosedDesign, refusal: Optional[str]) -> ClosedDesign:
     """Spec decision 4, final review I1, for a design without a kit: when the pod it needs (the larger of the pod an
     internal payload needs and the pod the other parts need) is larger than the sized pod, sizing flies and weighs
-    that pod, as the kit closure does for a kit's pod. Re-sizes on it (drag and shell mass) until the needed pod and
-    the MTOW repeat, each re-size checked (M1), within POD_FLIGHT_PASSES of its own (stated in the budget note); the
-    design stays the model estimate (no kit, no built ledger). Unchanged when the sized pod houses everything."""
+    that pod, as the kit closure does for a kit's pod. Re-sizes on it (drag and shell mass) until the pod and the MTOW
+    repeat, each re-size checked (M1), within POD_FLIGHT_PASSES of its own (stated in the budget note); the design
+    stays the model estimate (no kit, no built ledger). Unchanged when the sized pod houses everything.
+
+    The flown pod never shrinks: a re-size whose parts need a smaller pod keeps the larger one (`_larger_pod`). The
+    pack is chosen on the pod's drag, so a smaller pod can bring back a pack that needs the larger one (g2 V-tail:
+    12S13P at 280 mm, 16S2P at 263 mm, alternating); keeping the larger pod settles that cycle on it (the Task 12b
+    ruling), and a note says so."""
     sizing, bom = closed.sizing, closed.bom
     pod_m = flown_pod_needed_m(sizing, bom)
     if pod_m is None:
@@ -405,25 +410,40 @@ def _fly_needed_pod(inputs: _Inputs, closed: ClosedDesign, refusal: Optional[str
         built = _pod_built(sizing, pod_m)
         new_sizing, new_bom = _sized(inputs, built)
         passes += 1
-        new_pod_m = needed_pod_m(new_sizing, new_bom)
+        needed = needed_pod_m(new_sizing, new_bom)
+        larger = _larger_pod(pod_m, needed)
         moved = abs(new_sizing.mtow_kg - sizing.mtow_kg) / new_sizing.mtow_kg
-        pod_moved = any(abs(a - b) > POD_DIAMETER_TOLERANCE_M for a, b in zip(new_pod_m, pod_m))
+        pod_moved = any(abs(a - b) > POD_DIAMETER_TOLERANCE_M for a, b in zip(larger, pod_m))
         sizing, bom = new_sizing, new_bom
         if moved < BUILT_LOOP_TOL and not pod_moved:
-            return _pod_closed(closed, sizing, bom, built, passes, refusal)
-        pod_m = new_pod_m
+            return _pod_closed(closed, sizing, bom, built, passes, refusal, _larger_pod_notes(pod_m, needed))
+        pod_m = larger
     raise SizingDivergenceError(f"the needed-pod closure did not settle in {POD_FLIGHT_PASSES} pod-flight passes "
                                 f"(MTOW within {BUILT_LOOP_TOL:g} and the same pod): last {sizing.mtow_kg:.3f} kg, pod "
                                 f"{pod_m[0] * MM_PER_M:.1f} x {pod_m[1] * MM_PER_M:.1f} mm")
 
 
+def _larger_pod(pod_m: tuple[float, float], needed: tuple[float, float]) -> tuple[float, float]:
+    return max(pod_m[0], needed[0]), max(pod_m[1], needed[1])
+
+
+def _larger_pod_notes(flown: tuple[float, float], needed: tuple[float, float]) -> tuple[str, ...]:
+    """The note when the settled design's parts need a smaller pod than the one flown (none when they need it)."""
+    if not any(f - n > POD_DIAMETER_TOLERANCE_M for f, n in zip(flown, needed)):
+        return ()
+    return (f"payload pod: sizing flies the larger pod, {flown[0] * MM_PER_M:.0f} x {flown[1] * MM_PER_M:.0f} mm, "
+            f"where the settled design needs {needed[0] * MM_PER_M:.0f} x {needed[1] * MM_PER_M:.0f} mm (the flown pod "
+            "never shrinks: the pack is chosen on the pod's drag, so a smaller pod can bring back a pack that needs "
+            "the larger one)",)
+
+
 def _pod_closed(closed: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM, built: BuiltMass, passes: int,
-                refusal: Optional[str]) -> ClosedDesign:
+                refusal: Optional[str], extra: tuple[str, ...] = ()) -> ClosedDesign:
     """The model-estimate design sized on the pod-only `built` mass (no kit, no built ledger)."""
     state = ClosureState(sizing, bom, built, None, None, refusal)
     update = {"structure_source": MODEL_ESTIMATE, "built_mass_passes": passes, "kit_pod_anchor_m": None}
     notes = (_structure_note(state, None, passes, pod_flight=True), margin_note(sizing.mtow_kg),
-             *closed.notes[REPORT_NOTE_COUNT:])
+             *closed.notes[REPORT_NOTE_COUNT:], *extra)
     return ClosedDesign(sizing.model_copy(update=update), bom, None, passes, notes)
 
 
