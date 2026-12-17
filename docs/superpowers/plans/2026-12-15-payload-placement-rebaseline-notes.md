@@ -93,11 +93,28 @@ task11-logs/readme/`):
 
 | Example | Before: sized, built | After: sized, built | Note |
 |---|---|---|---|
-| G1 V-tail pusher | 4.857, 4.868 (+0.4 %) | 4.954, 4.963 (+0.4 %) | The closure gives 4.844 kg, then the CAD re-run (balanced station, pod 170.5 x 930.6 mm) raises it to 4.954 kg. Final static margin 0.071, outside 0.08-0.14: the balance search (9 evaluations) did not reach the band. |
-| G1 hand-launched | 7.001, 7.001 (+0.0 %) | 7.331, 7.480 (+2.0 %) | The closure gives 7.010 kg, then the CAD re-run (pod 191.5 x 1052.6 mm) raises it to 7.331 kg. Static margin 0.080. The routed-wiring re-solve stopped at its 3-pass cap. |
+| G1 V-tail pusher | 4.857, 4.868 (+0.4 %) | 5.022, 5.041 (+0.4 %) after Task 11b (4.954, 4.963 before it) | The closure gives 4.844 kg. Before Task 11b the balance search (9 evaluations) ended unbalanced at station 0.50, SM 0.066, and the CAD re-run gave 4.954 kg at SM 0.071. After it (scan to 0.65) both searches balance at station 0.60, and the CAD re-run (pod 170.5 x 930.6 mm) gives 5.022 kg at SM 0.122. |
+| G1 hand-launched | 7.001, 7.001 (+0.0 %) | 7.331, 7.480 (+2.0 %) | The closure gives 7.010 kg, then the CAD re-run (pod 191.5 x 1052.6 mm) raises it to 7.331 kg. Final static margin 0.088 at station 0.469 (Task 11b's logged run: the 0.080 and the routed-wiring 3-pass cap belong to evaluations the search discarded). Unchanged by Task 11b. |
 | G2 electric quadplane | 25.107, 25.070 | 25.089, 25.097 | Wiring only (model estimate, not gated). |
 | G2 V-tail pusher | 27.619, 27.579 | 27.601, 27.623 | Wiring only (model estimate, not gated). |
 
 The G1 electric, G1 EPP and G3 rows were already off master's figures before this change. They come from the kit-fix
 review run, and the later-queue work moved them: master's closure gives g1 4.0614 kg, not 4.278. They were not
 re-run, so they are left as they were.
+
+## Task 11b: the G1 V-tail and G1 hand-launched regressions
+
+Root causes, evidence and the options are in `.superpowers/sdd/2026-12-15-payload-placement-phase-a/task-11b-report.md`.
+
+- G1 V-tail pusher: the LiDAR (1.0 kg) moved from the chin, 0.04-0.19 m from the nose, to the constant section. The
+  100 mm box on the axis cannot pass beneath the wing box in the 170.5 mm pod, and the section has about 70 mm of
+  slack, so the payload sits ahead of or behind the wing box. The CG moves aft by about 0.09 m (station 0.30:
+  SM -0.094 on master, -0.583 on the branch), and the margin first reaches the band near station 0.59. The scan
+  stopped at 0.55. `WING_STATION_SCAN` now runs to 0.65 (inside `WING_STATION_BOUNDS`), and `MAX_BALANCE_ITERATIONS`
+  is 1 + the scan + 3 = 14 (12 before, with 8 scan stations). The pod is unchanged (930.6 vs 931.4 mm on master). The
+  kitless stations 0.15, 0.20 and 0.25 refuse with no payload at all, so Phase A does not cause them.
+- G1 hand-launched: the payload sits aft of the wing box, so the wing balances at 0.45-0.475 (0.35 on master). The kit
+  there is 0.24 kg heavier than the host closure's kit at the default station (tail, boom, fuselage, wiring), so the
+  CAD re-run takes the design over a spar step and the pod grows from 191 to 214 mm. Not fixed: the fix needs a
+  design decision (see the report).
+- Re-pinned for Task 11b: the README's G1 V-tail row and its as-built caption.

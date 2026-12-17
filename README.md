@@ -139,7 +139,7 @@ guessed.*
 
 ![The As built section of the design report](docs/images/ui-as-built.png)
 
-*Report, "As built: sized vs built": this design sized at 4.857 kg and built at 4.868 kg, +0.4 % without the landing
+*Report, "As built: sized vs built": this design sized at 5.022 kg and built at 5.041 kg, +0.5 % without the landing
 gear, inside the ±3 % tolerance. The section also lists the load cases the kit is not checked for.*
 
 ![The 3D viewer showing the outer shape of the aircraft with the replay controls](docs/images/ui-3d-viewer.png)
@@ -335,8 +335,8 @@ All seven carry no Jetson.
 | Example | MTOW kg (group) | Laser kit | As built kg, gap | Result |
 |---|---|---|---|---|
 | G1 electric fixed-wing | 4.278 (G1) | built | 4.144, −3.3 % | converged; SITL pass. The kit is lighter than sized, so the gate passes with a warning. |
-| G1 V-tail pusher fixed-wing | 4.954 (G1) | built | 4.963, +0.4 % | Re-run without SITL after payload placement: the CAD re-run (4.844 -> 4.954 kg) ends at static margin 0.071, outside the 0.08-0.14 band. |
-| G1 hand-launched fixed-wing | 7.331 (G1) | built | 7.480, +2.0 % | Re-run without SITL after payload placement: the CAD re-run (7.010 -> 7.331 kg) ends at static margin 0.080, inside the band. |
+| G1 V-tail pusher fixed-wing | 5.022 (G1) | built | 5.041, +0.4 % | Re-run without SITL after payload placement: with the LiDAR inside the pod the wing balances at 0.60 of the pod length (0.35 before), and the CAD re-run (4.844 -> 5.022 kg) ends at static margin 0.122, inside the 0.08-0.14 band. |
+| G1 hand-launched fixed-wing | 7.331 (G1) | built | 7.480, +2.0 % | Re-run without SITL after payload placement: the CAD re-run (7.010 -> 7.331 kg) ends at static margin 0.088, inside the band. |
 | G1 hand-launched EPP fixed-wing | 3.563 (G1) | built | 4.072, +14.3 % | **NOT CONVERGED.** As built, it stalls at 8.91 m/s, above the 8.33 m/s hand-launch cap, and its reserve falls to 14 % against the 15 % minimum. This is the intended, honest outcome: the kit it builds is too heavy for the mission. |
 | G2 electric quadplane | 25.089 (**G3**) | refused (Group 3) | 25.097, not gated | converged; SITL pass. It sizes 0.139 kg over the Group 2 line, so it is reported as Group 3. |
 | G2 V-tail pusher quadplane | 27.601 (**G3**) | refused (Group 3) | 27.623, not gated | converged; SITL pass |
