@@ -155,9 +155,9 @@ def test_window_note_is_on_the_build_sheet(windowed: Built) -> None:
     stringers and what is not checked."""
     notes = [n for n in windowed[0].notes if n.startswith("Belly window BW-1:")]
     assert notes == [
-        "Belly window BW-1: cut 246 x 146 mm in the fuselage cover under the payload (x = 646-892 mm); P-payload is its "
-        "frame (2 mm ledge, an estimate); stringers ST-6, ST-7 end at the window; window mounting and the stringer "
-        "load path are not checked"]
+        "Belly window BW-1: cut 246 x 146 mm in the fuselage cover under the payload (x = 646-892 mm); "
+        "P-payload is its frame (2 mm ledge, an estimate); stringers ST-6, ST-7 end at the window; window mounting "
+        "and the stringer load path are not checked"]
     sheet = build_sheet_text(windowed[0], DEFAULT_FABRICATION, {})
     assert f"**Note:** {notes[0]}." in sheet and "checked.." not in sheet  # the sheet adds the full stop
 

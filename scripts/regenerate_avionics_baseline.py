@@ -1,7 +1,7 @@
 """Write tests/data/avionics_baseline.json (the G1/G2/G3 sizing fields `tests/test_avionics.py` pins) from the current
 code. Only for a deliberate re-baseline (the last: 2026-12-17, Task 11c, the G1 mission on the NextVision Raptor;
-before it 2026-12-15, payload placement Phase A, the internal payload's wiring; before it 2026-12-02, named avionics, and 2026-11-25, matched propulsion); otherwise a changed value means
-the code is wrong.
+before it 2026-12-15, payload placement Phase A, the internal payload's wiring; before it 2026-12-02, named avionics,
+and 2026-11-25, matched propulsion); otherwise a changed value means the code is wrong.
 
     .venv/bin/python scripts/regenerate_avionics_baseline.py
 """

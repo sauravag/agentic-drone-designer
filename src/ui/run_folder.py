@@ -305,7 +305,8 @@ def load_run_view(run_dir: Path) -> AgentRunView:
         cad=_load_stage(run_dir, "cad.json", CADArtifacts, CAD_PATH_FIELDS),
         fcs=_load_stage(run_dir, "fcs.json", FCSArtifacts, FCS_PATH_FIELDS),
         iterations=_count(facts.get("iterations")), warnings=_strings(facts.get("warnings")),
-        assumptions=(*_retired_payload_notes(run_dir), *_strings(facts.get("assumption_notes"))), gates=gates, critic_log=log,
+        assumptions=(*_retired_payload_notes(run_dir), *_strings(facts.get("assumption_notes"))), gates=gates,
+        critic_log=log,
         report_path=run_dir / report_name if report_name else None, used_llm=bool(facts.get("used_llm", False)),
         design_assumptions=(_load_stage(run_dir, "assumptions.json", DesignAssumptions)
                             or DEFAULT_ASSUMPTIONS),

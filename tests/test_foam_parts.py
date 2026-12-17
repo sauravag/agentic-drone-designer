@@ -653,8 +653,8 @@ def test_internal_payload_leaves_the_blocks_at_the_nose_bay(g1_epp: NoseBayCase)
 
 
 def test_belly_pad_has_the_window_hole(g1_epp: NoseBayCase) -> None:
-    """A window payload on the pad: its view column cuts the pad. Its window (96 mm) is wider than the pad (half the pod's
-    diameter), so the pad is two pieces, fore and aft of the window, one part FB-BELLY."""
+    """A window payload on the pad: its view column cuts the pad. Its window (96 mm) is wider than the pad (half the
+    pod's diameter), so the pad is two pieces, fore and aft of the window, one part FB-BELLY."""
     layout = g1_epp.layout
     placed = _internal(g1_epp, layout.wing.x_le_root_m)
     column = _column(placed)
@@ -678,8 +678,8 @@ def test_a_window_narrower_than_the_pad_leaves_one_ringed_pad(g1_epp: NoseBayCas
 
 
 def test_internal_payload_aft_of_the_wing_trailing_edge_keeps_the_pad(g1_epp: NoseBayCase) -> None:
-    """Carried from Task 6: g1's internal LiDAR (then) sat aft of the wing's trailing edge, where the gimbal-anchored pad
-    refused outright. Anchored on the nose bay the pad runs to the trailing edge, clear of the window."""
+    """Carried from Task 6: g1's internal LiDAR (then) sat aft of the wing's trailing edge, where the gimbal-anchored
+    pad refused outright. Anchored on the nose bay the pad runs to the trailing edge, clear of the window."""
     layout = g1_epp.layout
     placed = _internal(g1_epp, _wing_te_m(layout) + 0.1)
     _, pad = _blocks(g1_epp, layout, placed)  # type: ignore[arg-type]
