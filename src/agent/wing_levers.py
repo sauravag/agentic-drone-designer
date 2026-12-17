@@ -128,12 +128,19 @@ def step_helped(before: CapacityReading, after: CapacityReading) -> bool:
 
 
 def step_cost(before: CapacityReading, after: CapacityReading) -> str:
-    """What the root step cost (or saved): MTOW and CD0 before and after, as sizing gives them."""
+    """What the root step cost (or saved): MTOW and CD0 before and after, as sizing gives them, like with like only
+    (6g review I3). A refused kit is sized on the no-kit model (the analytic pod, the shell wing) and a kit that
+    builds on the built kit pod, so when the step changes that basis no before -> after figure is given (on g1 the
+    +14 % CD0 between them is the kit pod, not the root): only the new basis's own figures."""
     if after.mtow_kg is None or after.cd0 is None:
         return f"cost not known: the design does not size at root ×{after.root_scale:.2f}"
     if before.mtow_kg is None or before.cd0 is None:
         return (f"MTOW {after.mtow_kg:.3f} kg, CD0 {after.cd0:.5f} at root ×{after.root_scale:.2f} (the design did "
                 f"not size at ×{before.root_scale:.2f})")
+    if before.refused != after.refused:
+        basis = "the no-kit model" if after.refused else "the kit"
+        return (f"basis changed (kit now {'refused' if after.refused else 'builds'}): no like-for-like cost; on "
+                f"{basis} at root ×{after.root_scale:.2f}, MTOW {after.mtow_kg:.3f} kg, CD0 {after.cd0:.5f}")
     return (f"MTOW {before.mtow_kg:.3f} → {after.mtow_kg:.3f} kg ({_percent(before.mtow_kg, after.mtow_kg)}), "
             f"CD0 {before.cd0:.5f} → {after.cd0:.5f} ({_percent(before.cd0, after.cd0)})")
 

@@ -145,13 +145,32 @@ def test_a_root_step_that_does_not_reduce_the_growth_is_undone_and_the_growth_ac
     assert settled.lever == "" and not settled.blocks  # growth accepted: lever 3 is the pod search's own
 
 
-def test_a_root_step_that_clears_the_refusal_is_kept_with_its_cost() -> None:
-    """g1 at n 6.3: the socket refusal at 1.00 and 1.03 clears at 1.06 (task6g-logs/probe-readings-g1.log)."""
+def test_a_root_step_that_clears_the_refusal_is_kept_and_its_cost_names_the_basis_change() -> None:
+    """g1 at n 6.3: the socket refusal at 1.00 and 1.03 clears at 1.06 (task6g-logs/probe-readings-g1.log). Review I3:
+    at x1.03 sizing booked the no-kit model's analytic pod, at x1.06 the built kit pod, so the +14 % CD0 between them
+    is the basis, not the root's cost: no before -> after figure is given."""
     before = _reading(1.03, refused=True, cause="socket", mtow_kg=4.2779, cd0=0.018926)
     after = _reading(1.06, mtow_kg=4.1058, cd0=0.021632)
     plan = plan_capacity(after, [_entry(before, "root")])
     assert plan.verdict == "kept" and plan.lever == "" and not plan.blocks
-    assert "MTOW 4.278 → 4.106 kg" in plan.cost and "CD0 0.01893 → 0.02163" in plan.cost
+    assert plan.cost.startswith("basis changed (kit now builds)")
+    assert "→" not in plan.cost and "%" not in plan.cost and "0.01893" not in plan.cost
+    assert "MTOW 4.106 kg, CD0 0.02163" in plan.cost
+
+
+def test_a_step_on_the_same_basis_reports_its_cost() -> None:
+    before = _reading(1.03, mtow_kg=4.9720, cd0=0.020000, growth_m=0.0183)
+    after = _reading(1.06, mtow_kg=4.9150, cd0=0.020320)
+    plan = plan_capacity(after, [_entry(before, "root")])
+    assert plan.cost == "MTOW 4.972 → 4.915 kg (-1.1 %), CD0 0.02000 → 0.02032 (+1.6 %)"
+
+
+def test_a_step_that_refuses_a_kit_that_built_names_the_basis_change() -> None:
+    before = _reading(1.0, mtow_kg=4.10, cd0=0.0216, growth_m=0.0183)
+    after = _reading(1.03, refused=True, cause="socket", mtow_kg=4.28, cd0=0.0189)
+    plan = plan_capacity(after, [_entry(before, "root")])
+    assert plan.verdict == "undone" and plan.cost.startswith("basis changed (kit now refused)")
+    assert "→" not in plan.cost
 
 
 def test_a_persisting_refusal_with_no_measure_keeps_stepping_toward_the_cap() -> None:
@@ -388,7 +407,8 @@ def test_the_loop_steps_the_root_until_the_refusal_clears(tmp_path, monkeypatch)
     state = _run(tmp_path, monkeypatch, lambda s: refused if s < 1.06 else {}, lambda s: None)
     assert _levers(state) == [("", "root"), ("kept", "root"), ("kept", "")]
     assert state["converged"] and state["sizing_overrides"][ROOT_THICKNESS_SCALE_KEY] == pytest.approx(1.06)
-    assert "MTOW 5.030 → 5.060 kg" in state["critic_log"][-1]["wing_capacity"]["cost"]
+    assert state["critic_log"][-1]["wing_capacity"]["cost"].startswith("basis changed (kit now builds)")
+    assert "MTOW 5.000 → 5.030 kg" in state["critic_log"][-2]["wing_capacity"]["cost"]  # both refused: same basis
     assert "was kept" in state["critic_log"][-1]["summary"]
 
 
