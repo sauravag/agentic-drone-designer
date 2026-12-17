@@ -62,6 +62,7 @@ from src.tools.fabrication.rib_outline import (
 )
 from src.tools.fabrication.skin import max_skin_radius_m, min_skin_radius_m, profile_corners
 from src.tools.fabrication.tubes import (
+    AREA_EPS_M2,
     BISECTION_ITERATIONS,
     MIN_WEB_M,
     KitUnavailable,
@@ -105,7 +106,6 @@ MOUNT_TAB_INSET_M: Final[float] = 0.004  # wing-box tabs are this much shorter t
 MOUNT_TAB_MIN_HEIGHT_M: Final[float] = 0.004
 BOOM_MOUNT_MIN_SPACING_M: Final[float] = 0.030
 LIGHTENING_POLAR: Final[tuple[tuple[float, float], ...]] = ((0.50, 90.0), (0.62, 35.0), (0.62, 145.0))  # (r/R, deg)
-AREA_EPS_M2: Final[float] = 1e-10
 REACH_FACTOR: Final[float] = 2.0  # half-plane cutters extend this many radii
 UP: Final[int] = 1
 DOWN: Final[int] = -1

@@ -62,6 +62,7 @@ from src.tools.fabrication.rib_outline import (
 )
 from src.tools.fabrication.skin import max_skin_radius_m
 from src.tools.fabrication.tubes import (
+    AREA_EPS_M2,
     FIT_EPS_M,
     MIN_WEB_M,
     KitUnavailable,
@@ -91,7 +92,6 @@ WIRING_CHORD_FRACTIONS: Final[tuple[float, ...]] = (0.50, 0.45, 0.40, 0.35, 0.55
 WIRING_HOLE_DIAMETER_M: Final[float] = 0.008
 ROOT_PIN_BOSS_LABEL: Final[str] = "WR-PD"
 ROOT_BOSS_MID_SLABS: Final[float] = 1.5  # the root pin boss slab [y + t, y + 2t] has its mid-plane 1.5 t outboard
-AREA_EPS_M2: Final[float] = 1e-10
 FIT_PROFILE_CACHE_SIZE: Final[int] = 64  # root profiles per session (one per pod joint)
 LIGHTENING_CHORD_FRACTIONS: Final[tuple[float, ...]] = (0.38, 0.62)  # either side of the wiring hole
 SERVO_PLATE_CHORD_M: Final[float] = 0.040

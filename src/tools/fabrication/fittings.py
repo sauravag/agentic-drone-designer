@@ -49,7 +49,7 @@ from src.tools.fabrication.fuselage_parts import firewall_station, station_locat
 from src.tools.fabrication.kit import Box2, KitPart
 from src.tools.fabrication.rib_outline import Hole, circle_face, drill, rect_face
 from src.tools.fabrication.skin import profile_corners
-from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, KitUnavailable, SparPlan, boom_tube
+from src.tools.fabrication.tubes import AREA_EPS_M2, FIT_EPS_M, MIN_WEB_M, KitUnavailable, SparPlan, boom_tube
 from src.tools.fabrication.wing_parts import socket_axis_m
 
 __all__ = ["boom_parts", "component_plates", "cruise_motor_plate", "join_notes", "split_to_bed"]
@@ -69,7 +69,6 @@ SPAN_EPS_M: Final[float] = 1e-6  # a hole edge on a rail edge does not count as 
 CRUISE_MOTOR_NAME: Final[str] = "cruise_motor"
 BOOM_MOTOR_PLATE_LABEL: Final[str] = "MP-B"
 BOOM_MOTOR_CLAMP_LABEL: Final[str] = "MC-B"
-AREA_EPS_M2: Final[float] = 1e-10
 VOLUME_EPS_M3: Final[float] = 1e-12
 REACH_M: Final[float] = 10.0  # cutter half-planes extend this far past any part
 ROTATE_TO_X_DEG: Final[float] = -90.0  # turns a part whose long axis is local Y onto X

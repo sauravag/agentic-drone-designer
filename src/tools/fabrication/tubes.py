@@ -42,6 +42,7 @@ MIN_WEB_M: Final[float] = 0.002  # wood left above and below the spar tube
 # taped over, and no bending or torsion is credited to the foam either way).
 FOAM_CHANNEL_WALL_M: Final[float] = 0.002
 FIT_EPS_M: Final[float] = 1e-9  # float tolerance on diameter comparisons
+AREA_EPS_M2: Final[float] = 1e-10  # a 2D boolean remainder below this is numerical noise (every kit part shares it)
 RATIO_EPS: Final[float] = 1e-9  # float tolerance on the interaction ratio's limit of 1
 HALF_WING_FRACTION: Final[float] = 0.5  # one wing carries half the weight
 ELLIPTIC_MOMENT_FACTOR: Final[float] = 2.0 / (3.0 * math.pi)  # prefactor of the exact elliptic moment
