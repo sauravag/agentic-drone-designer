@@ -109,3 +109,21 @@ def test_screening_airframe_logs_only_unexpected_errors(monkeypatch, caplog, err
     assert got == "shell"
     errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
     assert bool(errors) is logged
+
+
+# ----------------------------------------------------------------- M10: a catalogue without the mount column ---
+PRE_MOUNT_CATALOG_VERSION: int = 21  # the version before payloads.mount (seed_data: 22)
+
+
+def test_catalogue_without_the_mount_column_is_rebuilt(tmp_path: Path) -> None:
+    db = seed_database(tmp_path / "catalog.db")
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("ALTER TABLE payloads DROP COLUMN mount")
+        conn.execute(f"PRAGMA user_version = {PRE_MOUNT_CATALOG_VERSION}")
+    with closing(sqlite3.connect(db)) as conn:
+        assert "mount" not in {row[1] for row in conn.execute("PRAGMA table_info(payloads)")}
+    ensure_catalog(db)
+    assert catalog_version(db) == CATALOG_VERSION
+    with closing(sqlite3.connect(db)) as conn:
+        assert "mount" in {row[1] for row in conn.execute("PRAGMA table_info(payloads)")}
+    assert {p.name: p for p in load_catalog(db, "payloads")}["SAR/GMTI pod"].mount == "external"
