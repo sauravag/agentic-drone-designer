@@ -351,7 +351,8 @@ def test_a_kit_without_inserts_is_unchanged(g1_plain: Kit) -> None:
     labels = [t.label for t in g1_plain.tubes if t.role == "spar"]
     assert labels == [f"SP-{side}{k + 1}" for side in "RL" for k in range(len(g1_plain.spar.segments))]
     # before Task 6d (07e5be4) build_kit's notes were the boom-end wiring and V-tail tail-cone notes only, and g1 (a
-    # nose tractor with a conventional tail) carries neither (task6d-logs/plain-notes-before.log)
+    # nose tractor with a conventional tail) carries neither (`git show 07e5be4:src/tools/fabrication/build_kit.py`,
+    # the `notes = ...` line in `build_kit`)
     assert g1_plain.notes == ()
 
 

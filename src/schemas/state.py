@@ -183,6 +183,9 @@ class SizingOutput(_Frozen):
     built_mass_passes: Optional[int] = Field(None, ge=1)
     structure_source: Optional[Literal["kit", "kit (cycle-resolved; model breakdown)", "model estimate",
                                        "re-sized on the as-built ledger; no kit"]] = None
+    # The wing root's thickness scale the design was sized with (`knobs.ROOT_THICKNESS_SCALE_KEY`; the blend law in
+    # `aero_cad.root_blend`). 1.0, the base section everywhere, in records that predate it.
+    root_thickness_scale: float = Field(1.0, ge=1.0)
 
     @model_validator(mode="after")
     def _mass_closure(self) -> "SizingOutput":

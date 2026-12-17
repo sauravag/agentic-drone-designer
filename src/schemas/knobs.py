@@ -13,6 +13,15 @@ DEFAULT_TAIL_VOLUME_V: Final[float] = 0.04
 DEFAULT_FUSELAGE_LENGTH_FACTOR: Final[float] = 1.0
 # Drag-area (m^2) booked on top of sizing's own parasite drag. Set only from a measured VSPAERO gap, never by the LLM.
 CD0_CORRECTION_KEY: Final[str] = "cd0_correction_area_m2"
+# The wing root's thickness scale (spec addendum, wing root capacity, lever 2): it multiplies the base section's
+# thickness at the root, blended to the base section along the span (`aero_cad.root_blend`). Rule-only: the critic's
+# wing-capacity rule moves it, never the LLM or the user (user decision 2026-12-17). Step and cap are a flagged call,
+# not a sourced figure: the options-study probes on g1 (no inserts) found x1.04 at the joint, faded to the base
+# section by y = 0.4 m, still refuses; x1.06 (t/c 9.2 -> ~9.75 %) builds; a shorter fade ending at y = 0.25 m needs
+# x1.14, so the cap of 1.15 (five steps of 0.03) covers the worst probed case.
+ROOT_THICKNESS_SCALE_KEY: Final[str] = "root_thickness_scale"
+ROOT_THICKNESS_STEP: Final[float] = 0.03
+ROOT_THICKNESS_CAP: Final[float] = 1.15
 
 OVERRIDE_BOUNDS: Final[dict[str, tuple[float, float]]] = {
     "aspect_ratio": (4.0, 25.0),
@@ -22,6 +31,7 @@ OVERRIDE_BOUNDS: Final[dict[str, tuple[float, float]]] = {
     # end-of-mission energy reserve: battery SoC (electric) or fuel fraction (series hybrid); default by powertrain
     "reserve_fraction": (0.10, 0.40),
     CD0_CORRECTION_KEY: (0.0, 5.0),
+    ROOT_THICKNESS_SCALE_KEY: (1.0, ROOT_THICKNESS_CAP),
 }
 OVERRIDE_DEFAULTS: Final[dict[str, float]] = {
     "aspect_ratio": DEFAULT_ASPECT_RATIO,
@@ -29,6 +39,7 @@ OVERRIDE_DEFAULTS: Final[dict[str, float]] = {
     "tail_volume_v": DEFAULT_TAIL_VOLUME_V,
     "fuselage_length_factor": DEFAULT_FUSELAGE_LENGTH_FACTOR,
     CD0_CORRECTION_KEY: 0.0,
+    ROOT_THICKNESS_SCALE_KEY: 1.0,
 }
 
 

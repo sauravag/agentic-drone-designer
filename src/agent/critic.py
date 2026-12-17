@@ -19,7 +19,8 @@ from typing import TYPE_CHECKING, Final, Literal, Optional
 from src.agent.agent_schemas import Adjustment, Knob
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM
-from src.schemas.knobs import CD0_CORRECTION_KEY, OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
+from src.schemas.knobs import (CD0_CORRECTION_KEY, OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS, ROOT_THICKNESS_SCALE_KEY,
+                               ROOT_THICKNESS_STEP)
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, FailureKind, SizingOutput
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, ld_deviations
@@ -38,6 +39,7 @@ GROUP_UPPER_KG: Final[dict[int, float]] = {1: GROUP1_UPPER_KG, 2: GROUP2_UPPER_K
 STEPS: Final[dict[str, tuple[Literal["mul", "add"], float]]] = {
     "aspect_ratio": ("mul", 1.15), "fuselage_length_factor": ("mul", 1.15),
     "tail_volume_h": ("add", 0.10), "tail_volume_v": ("add", 0.01), "reserve_fraction": ("add", 0.05),
+    ROOT_THICKNESS_SCALE_KEY: ("add", ROOT_THICKNESS_STEP),
 }
 TAILED_SM_KNOB: Final[str] = "tail_volume_h"  # the static-margin knob of the tailed layouts
 VALUE_TOLERANCE: Final[float] = 1e-9
@@ -267,7 +269,10 @@ def apply_adjustments(overrides: dict[str, float], propulsion: str, llm_choices:
 def _refused(adj: Adjustment, gates: list[GateResult]) -> bool:
     """An LLM move the gates rule out: any knob against a propulsion no-match (no knob fixes the catalogue), and a
     higher aspect ratio against a parasite-driven L/D gap (it cannot close it and walks the wing toward its
-    stiffness limits)."""
+    stiffness limits). The root thickness is rule-only (user decision 2026-12-17): an LLM move on it is always
+    refused."""
+    if adj.knob == ROOT_THICKNESS_SCALE_KEY:
+        return True
     if any(g.name == "pipeline" and not g.passed and g.driver == "propulsion" for g in gates):
         return True
     parasite_gap: bool = any(g.name == "lift_to_drag" and not g.passed and g.driver == "parasite" for g in gates)

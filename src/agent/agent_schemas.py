@@ -108,7 +108,9 @@ class RequirementsDraft(BaseModel):
     ambiguities: list[str] = Field(default_factory=list, description="Anything unclear or contradictory")
 
 
-Knob = Literal["aspect_ratio", "tail_volume_h", "tail_volume_v", "fuselage_length_factor", "reserve_fraction"]
+# root_thickness_scale is rule-only: the critic drops an LLM adjustment on it (Task 6g), and it is not a user setting.
+Knob = Literal["aspect_ratio", "tail_volume_h", "tail_volume_v", "fuselage_length_factor", "reserve_fraction",
+               "root_thickness_scale"]
 
 
 class Adjustment(BaseModel):

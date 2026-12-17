@@ -196,3 +196,16 @@ model estimate) and g1_epp_hand (lap held at the 2·OD floor, 40 mm) did not mov
 | `tests/test_as_built_closure.py::test_g1_settles_on_its_kit` | 4.0614 | 4.0618 |
 | `tests/test_ui_requirements.py` G1_VTAIL_REFERENCE_MTOW_KG | 4.857 | 4.868 |
 | `tests/test_fpv_isolation.py` FIXED_WING_GOLDEN_DIGEST | 3029312a...cf18 | 5fb74f17...17e3 |
+
+### Task 6e (2026-12-17): sizing snapshots gain `root_thickness_scale`
+
+Reason: `SizingOutput.root_thickness_scale` (default 1.0) is new, and the sizing snapshots compare every key. No
+value moved: at scale 1.0 the polar, the EPP depth envelope and every sizing figure are unchanged (the wing drag
+delta is exactly 0.0, and `parasite_drag_coefficient` adds it as `+ 0.0`). Left for Task 17, like Task 9's
+`service_ceiling_m`.
+
+| test id | moved by | why |
+|---|---|---|
+| `tests/test_layout_golden.py::test_reference_outputs_unchanged[g1-sizing]` | Task 6e | new key `"root_thickness_scale": 1.0`, no value change |
+| `tests/test_layout_golden.py::test_reference_outputs_unchanged[g2-sizing]` | Task 6e | the same |
+| `tests/test_layout_golden.py::test_reference_outputs_unchanged[g3-sizing]` | Task 6e | the same |

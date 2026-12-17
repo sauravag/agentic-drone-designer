@@ -168,9 +168,9 @@ def test_drag_factor_multiplies_wing_and_tail_profile_drag_in_sizing(monkeypatch
     seen: list[float] = []
     real = aero_model.parasite_drag_coefficient
 
-    def spy(wing_area_m2, tail_area_m2, profile_cd, *rest):  # noqa: ANN001, ANN002, ANN202
+    def spy(wing_area_m2, tail_area_m2, profile_cd, *rest, **kwargs):  # noqa: ANN001, ANN002, ANN003, ANN202
         seen.append(profile_cd)
-        return real(wing_area_m2, tail_area_m2, profile_cd, *rest)
+        return real(wing_area_m2, tail_area_m2, profile_cd, *rest, **kwargs)  # wing_profile_delta since Task 6e
 
     from src.tools.sizing import mission_solver
     raw: list[float] = []

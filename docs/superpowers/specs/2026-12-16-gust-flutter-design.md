@@ -180,6 +180,8 @@ Each lever runs only when the one before it still leaves the wing refused.
    - Drag: NeuralFoil cd_min at Re 1.97e5 is 0.00911 at ×1.0, 0.00921 at ×1.04 and 0.00949 at ×1.137. Area-weighted
      over the blend, ΔCD0 is below 0.5 % (an estimate).
    - Scope: built-up wings only. It does not help the EPP wing, whose limit is insertion, not depth.
+     **Superseded 2026-12-17** (decision "the lever order" below): the EPP wing's limit became the sleeve's foam
+     reach, which the thicker root extends, so the EPP wing takes this lever too.
 3. **Aspect ratio down**: one step of the existing aspect_ratio knob (÷1.15) per critic iteration, down to its bound
    of 4.0. A lower AR lowers the root moment (∝ √AR) and deepens the root (∝ 1/√AR).
    **Correction to the study:** the study called this the "existing" rule, but no such rule exists today.
@@ -188,6 +190,32 @@ Each lever runs only when the one before it still leaves the wing refused.
    multiplier that the deepest fitting tube still needs with two inserts. For example: "… (the 14 mm tube with 2
    bonded inserts needs ×1.12 its bending capacity)". The multiplier is k = (σ/σ_allow) / √(1/FS² − (τ/τ_allow)²),
    the R25 interaction solved for the bending term.
+
+#### Decision 2026-12-17: the lever order, with the pod widened for the centreline overwrap
+
+- **Why.** Task 6d found that under overload the centreline overwrap (106 mm on g1 at the 6.89 MPa composite row)
+  no longer fits between the wing-box plates (92 mm). An internal joiner was considered and **dropped**: the two
+  half-axes meet at ~6.5°, so a straight joiner is 17.7 mm off at its far end, and the joiner alone would need ×1.93
+  / ×1.22 its capacity. The centreline overwrap stays.
+- **Decision (user).** The capacity fix comes before the L/D gate's AR increase. The levers run in this order, each
+  only when the one before it still leaves the wing refused:
+  1. bonded inserts (Tasks 6a–6d; no knob);
+  2. the thicker root, `root_thickness_scale`, to its cap (Tasks 6e/6f; rule-only, not a user setting). It applies
+     to the EPP wing too (see below);
+  3. the pod widened just enough for the centreline overwrap between the wing-box plates (Task 6f2): the smallest
+     pod-width growth that gives the overwrap room, reported with its drag and mass cost through the existing
+     pod-growth reporting, and applied only after the thicker root;
+  4. aspect ratio down (the existing knob, to its bound);
+  5. refuse, with the multiplier.
+- **One bond constant**: `DEFAULT_EPOXY_LAP_SHEAR_PA` = 1000 psi (Task 6c2) for the overwrap, the inserts and the
+  sleeve.
+- **The EPP wing takes the thicker root (supersedes "Scope: built-up wings only" in lever 2 and "Not applied to EPP
+  foam wings" below).** The EPP root is the continuous tube with the bonded sleeve (decision above). At ×1.425 it is
+  refused because the foam admits the 18 mm sleeve only to y = 154.8 mm; a thicker root is exactly what extends that
+  reach. So the blend law also scales the EPP wing's foam depth envelope (`spar_tube.wing_foam_depth_at`, Task 6e),
+  sizing selects the EPP spar on it, and the critic's thickness step is open to the EPP wing. Task 6e's probe
+  (task6e-logs/probe_polar.log): the 18 mm foam reach on g1_epp_hand at the 55 mm joint is 154.8 mm at ×1.00,
+  237.3 mm at ×1.06 and 300.2 mm at ×1.15 (the cap).
 
 ### The insert model
 
@@ -301,16 +329,19 @@ Each lever runs only when the one before it still leaves the wing refused.
   - OpenVSP gets three wing segments (sections at η 0, 0.10, 0.40 and the tip) with a thickened .dat file at the two
     inboard sections. VSPAERO and ParasiteDrag run on that model.
   - **At scale 1.00 every path is byte-identical to today**: a single segment, no extra polar, the same ribs.
-- **Not applied** to EPP foam wings (the knob is not moved there; the EPP paths reject a scale other than 1) or to
-  tails.
+- **Not applied** to tails. **Superseded for EPP wings (2026-12-17, see the lever-order decision):** the blend law
+  applies to the EPP wing's foam depth envelope and its sizing polar too.
 
 ### The critic lever
 
 - A new gate, `wing_capacity`, fails when the kit is refused by the wing spar's station refusal. The packer records
   the refusal's multiplier in `CADArtifacts.wing_capacity_multiplier`.
 - An EPP sizing that fails because no spar works (its `SparTubeError` carries the multiplier) becomes a sizing-stage
-  failure of kind `wing_capacity`, with the same fixes minus the t/c step.
+  failure of kind `wing_capacity`, with the same fixes minus the t/c step. **Superseded 2026-12-17:** with the t/c
+  step too (the lever-order decision).
 - Its rule fix steps `root_thickness_scale` (built-up wings below the cap), then decreases `aspect_ratio`.
+  **Superseded 2026-12-17** (the lever-order decision): `root_thickness_scale` below the cap on any wing, then the
+  pod widened for the centreline overwrap (Task 6f2), then `aspect_ratio`.
 - When neither can move, the gate is unfixable, and the run ends not converged, with the multiplier in the detail.
 - **(my call)** The knob is moved by this rule only: an LLM proposal on it is dropped. This keeps "the LLM never
   does the maths".
@@ -339,7 +370,8 @@ Each lever runs only when the one before it still leaves the wing refused.
 - The blend law: hold to η 0.10, fade to η 0.40.
 - The root t/c step of +0.03 and the cap of 1.15.
 - cd is linear in the scale between the two polars, and CL_max is the base section's.
-- No blending on EPP wings or tails.
+- No blending on EPP wings or tails. **Superseded 2026-12-17 for EPP wings** (user decision, lever order): tails
+  only.
 - The AR-down rule is new, not existing, and it takes precedence over the L/D AR increase.
 - The new gate is `wing_capacity`, and its knob is moved by the rule only.
 - This amends the plan's "new knobs: none" for `root_thickness_scale` alone.

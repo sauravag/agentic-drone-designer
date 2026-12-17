@@ -31,6 +31,7 @@ import aerosandbox as asb
 import numpy as np
 
 from src.schemas.fabrication import FabricationSettings, TubeStock
+from src.tools.aero_cad.root_blend import thickness_scale_at
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.tubes import (
     DYNAMIC_PRESSURE_FACTOR, FIT_EPS_M, NOMINAL_PIN, RATIO_EPS, ROOT_SPAN_M, SEA_LEVEL_DENSITY_KG_M3, TAIL_CL_MAX,
@@ -77,6 +78,19 @@ def foam_depth_at(thickness_ratio: float, chord_at: DepthAt, settings: Fabricati
     return depth
 
 
+def wing_foam_depth_at(wing: "WingSparInputs", settings: FabricationSettings) -> DepthAt:
+    """The wing's foam channel depth envelope: `foam_depth_at` with the spar-station thickness ratio scaled by the
+    blend law at each station (`root_blend.thickness_scale_at`; the scaled section's local thickness is the base's
+    times the scale at every chord station). Exactly `foam_depth_at` at a scale of 1."""
+    if wing.root_thickness_scale == 1.0:
+        return foam_depth_at(wing.spar_thickness_ratio, wing.chord_at, settings)
+
+    def depth(y_m: float) -> float:
+        scale: float = thickness_scale_at(min(abs(y_m) / wing.semi_span_m, 1.0), wing.root_thickness_scale)
+        return foam_channel_depth_m(scale * wing.spar_thickness_ratio * wing.chord_at(y_m), settings)
+    return depth
+
+
 def _taper_chord(root_chord_m: float, taper_ratio: float, semi_span_m: float, y_m: float) -> float:
     frac = min(abs(y_m) / semi_span_m, 1.0)
     return root_chord_m * (1.0 + (taper_ratio - 1.0) * frac)
@@ -93,7 +107,8 @@ class WingSparInputs:
     """The wing facts the spar selection needs (all SI): `joint_y_m` is where the spar meets the fuselage skin,
     `aspect_ratio` and `v_cruise_ms` feed the reversal check, `spar_thickness_ratio` (airfoil thickness at the spar
     station / chord) bounds the tube by the foam, `flight_q_pa` sets the aerodynamic torque (R30). The planform is a
-    straight taper of `taper_ratio`."""
+    straight taper of `taper_ratio`. `root_thickness_scale` thickens the root section by the blend law
+    (`aero_cad.root_blend`, user decision 2026-12-17: the EPP foam's depth envelope follows the blended root too)."""
 
     mtow_kg: float
     semi_span_m: float
@@ -104,6 +119,7 @@ class WingSparInputs:
     spar_thickness_ratio: float
     flight_q_pa: float
     taper_ratio: float = WING_TAPER_RATIO
+    root_thickness_scale: float = 1.0
 
     def chord_at(self, y_m: float) -> float:
         return _taper_chord(self.root_chord_m, self.taper_ratio, self.semi_span_m, y_m)
@@ -401,7 +417,7 @@ def epp_wing_spar(wing: WingSparInputs, settings: FabricationSettings, *, insert
         raise SparTubeError(f"the wing's semi-span ({wing.semi_span_m:.3f} m) does not reach past the fuselage "
                             f"joint (y = {wing.joint_y_m:.3f} m)")
     search = _WingSearch(wing, settings, insertion, _wing_torsion(wing, settings),
-                         foam_depth_at(wing.spar_thickness_ratio, wing.chord_at, settings),
+                         wing_foam_depth_at(wing, settings),
                          _centre_moment_nm(wing, settings))
     roots = _roots(_stock(settings), wing.joint_y_m, search.depth, search.cases, settings)
     reports: list[WingStiffness] = []  # the stiffness of each root that telescoped to the tip, in root order

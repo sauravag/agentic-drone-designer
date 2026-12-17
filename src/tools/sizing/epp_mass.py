@@ -58,6 +58,7 @@ class EppFoam:
     tail_airfoil: str = TAIL_AIRFOIL_NAME
     v_stall_takeoff_ms: Optional[float] = None  # the stall true airspeed at the take-off site (the nose-in speed)
     is_pusher: bool = False  # the nose block's shape: a pusher's nose cap, a tractor's chin bumper
+    root_thickness_scale: float = 1.0  # the blended root (`aero_cad.root_blend`): the wing spar's foam depth envelope
 
 
 @lru_cache(maxsize=64)
@@ -107,11 +108,12 @@ def epp_block_mass_kg(mtow_kg: float, fuselage_length_m: float, fuselage_diamete
 
 def wing_spar_inputs(mtow_kg: float, wing_area_m2: float, wingspan_m: float, aspect_ratio: float,
                      fuselage_diameter_m: float, v_cruise_ms: float, airfoil_name: str, *, v_stall_ms: float,
-                     v_loiter_ms: float, settings: FabricationSettings = DEFAULT_FABRICATION) -> "WingSparInputs":
+                     v_loiter_ms: float, settings: FabricationSettings = DEFAULT_FABRICATION,
+                     root_thickness_scale: float = 1.0) -> "WingSparInputs":
     """The wing's spar-selection inputs from sizing geometry: the CAD wing's taper and root chord, the joint where the
     spar meets a pod of this diameter at wing height (`tubes.joint_y_m`), the airfoil's thickness at the spar station
-    (the foam depth bound) and the R30 dynamic pressure of the aerodynamic torque. Sizing and the kit both build the
-    inputs here, so they select the same spar."""
+    (the foam depth bound, blended by `root_thickness_scale`) and the R30 dynamic pressure of the aerodynamic torque.
+    Sizing and the kit both build the inputs here, so they select the same spar."""
     from src.tools.fabrication.tubes import joint_y_m  # noqa: PLC0415 (lazy: the CAD stack is optional for sizing)
     from src.tools.structures.spar_tube import (  # noqa: PLC0415
         WingSparInputs, flight_q_pa, spar_station_thickness_ratio)
@@ -122,7 +124,7 @@ def wing_spar_inputs(mtow_kg: float, wing_area_m2: float, wingspan_m: float, asp
         joint_y_m=joint_y_m(radius, WING_Z_FRACTION * fuselage_diameter_m),
         root_chord_m=trapezoid_root_chord_m(wing_area_m2, wingspan_m, WING_TAPER_RATIO), aspect_ratio=aspect_ratio,
         v_cruise_ms=v_cruise_ms, spar_thickness_ratio=spar_station_thickness_ratio(airfoil_name),
-        flight_q_pa=flight_q_pa(v_stall_ms, v_loiter_ms, settings))
+        flight_q_pa=flight_q_pa(v_stall_ms, v_loiter_ms, settings), root_thickness_scale=root_thickness_scale)
 
 
 def epp_wing_spar_mass_kg(wing: "WingSparInputs", settings: FabricationSettings = DEFAULT_FABRICATION, *,

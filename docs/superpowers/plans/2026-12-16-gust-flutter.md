@@ -740,7 +740,11 @@ serialises defaults, record the new key under "Expected golden moves".
   - `src/schemas/state.py`: `SizingOutput.root_thickness_scale`.
   - `src/tools/sizing/aero_model.py`: `section_cd_min`, `wing_profile_drag_delta`, and `parasite_drag_coefficient`
     gains `wing_profile_delta`.
-  - `src/tools/sizing/mission_solver.py`: `_aero_state`, both `SizingOutput` sites, and the EPP guard.
+  - `src/tools/sizing/mission_solver.py`: `_aero_state`, both `SizingOutput` sites, and the EPP scale (no guard; see
+    below).
+  - EPP (user decision 2026-12-17, superseding the EPP guard): `structures/spar_tube.py` (`WingSparInputs.
+    root_thickness_scale`, `wing_foam_depth_at`), `sizing/epp_mass.py` (`EppFoam` and `wing_spar_inputs` carry the
+    scale), `sizing/mass_model.py` and `fabrication/epp_kit.py` (`kit_wing_spar_inputs`) pass it.
 - Test: `tests/test_root_blend.py`
 
 **Interfaces:**
@@ -774,8 +778,12 @@ serialises defaults, record the new key under "Expected golden moves".
       wing_profile_delta, inside the existing misc factor.
   - `mission_solver._aero_state`: the delta at `p[ROOT_THICKNESS_SCALE_KEY]` with the wing's taper constant, times
     `surface_drag_factor`. CL_max stays the base polar's. The tails keep the base polar.
-  - `SizingOutput.root_thickness_scale: float = Field(1.0, ge=1.0)` is set at both construction sites. An EPP wing
-    with a scale other than 1 raises `ValueError("root thickness blending is not supported on an EPP foam wing")`.
+  - `SizingOutput.root_thickness_scale: float = Field(1.0, ge=1.0)` is set at both construction sites.
+  - **Superseded 2026-12-17 (user decision; spec, "the lever order"):** an EPP wing is not refused. The blend law
+    scales its foam depth envelope (`spar_tube.wing_foam_depth_at(wing, settings)`: the spar-station thickness ratio
+    times `thickness_scale_at(|y| / semi-span, s)`; exactly `foam_depth_at` at 1.0), and sizing selects the EPP spar
+    on it. The test `test_an_epp_wing_refuses_a_blended_root` becomes `test_an_epp_wing_sizes_with_a_blended_root`
+    plus the depth-envelope and foam-reach tests.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -821,7 +829,9 @@ like Task 9's `service_ceiling_m`).
   - `src/tools/fabrication/spar_choice.py`: `_spar_inputs` passes the layout's scale.
   - `src/tools/fabrication/structure_checks.py`: `wing_panel_geometry` takes t/c at its 50 % station.
   - `src/tools/aero_cad/openvsp_builder.py`: `wing_sections`, and `_add_surface` builds sections.
-  - `src/tools/fabrication/epp_kit.py`: refuses a scale other than 1.
+  - `src/tools/fabrication/epp_kit.py`: the EPP foam wing's geometry at the blended section (user decision
+    2026-12-17: not refused; its spar inputs already carry the scale since Task 6e), so this task can show
+    g1_epp_hand's result with the thicker root.
 - Test: `tests/test_root_blend_geometry.py`
 
 **Interfaces:**
@@ -854,7 +864,7 @@ def test_wing_panel_t_over_c_is_the_section_at_its_mid_station(): ...
 def test_vsp_wing_has_one_segment_at_one_and_three_when_blended(tmp_path):
     pytest.importorskip("openvsp")  # Docker
     ...  # GetNumXSec of the wing surface: 2 at 1.0; 4 at 1.06; the root .dat's thickness ratio ~1.06x base
-def test_an_epp_kit_refuses_a_blended_root(): ...
+def test_an_epp_kit_builds_on_the_blended_root(): ...  # g1_epp_hand: the kit's foam and spar at the section of y
 ```
 
 - [ ] **Step 2: Run** `HOST tests/test_root_blend_geometry.py`. Expect FAIL. The VSP test skips on the host.
@@ -867,6 +877,19 @@ def test_an_epp_kit_refuses_a_blended_root(): ...
 
 **Golden impact:** none in value at 1.0. A layout snapshot may gain the key, which is recorded. Any design moved to
 a scale above 1 by the critic is a run result, not a golden.
+
+### Task 6f2: Widen the pod for the centreline overwrap (stub; user decision 2026-12-17)
+
+Runs after 6f and before 6g. Spec: "Decision 2026-12-17: the lever order".
+
+- **Rule.** When the centreline overwrap does not fit between the wing-box plates, the pod grows by the smallest
+  width that gives the overwrap room between the plates.
+- **Reporting.** The growth is reported with its drag and mass cost through the existing pod-growth reporting.
+- **Order.** It is applied only after the thicker root (6e/6f): a root that the thickness step can still fix does not
+  widen the pod.
+- **Tests (to write).** The smallest growth that fits; no growth when the overwrap fits; the drag/mass cost reported;
+  not applied while the root is below its cap. The Task 6d tests' constructed widened pods are replaced by this rule.
+- Files, interfaces and steps: to be written by the controller before dispatch.
 
 ### Task 6g: The wing-capacity gate and its critic lever
 
@@ -895,11 +918,16 @@ a scale above 1 by the critic is a run result, not a golden.
     - `evaluate_gates` appends it.
   - `_rule_fixes(gates, cad, stage, band, knob, sizing: Optional[SizingOutput] = None)` applies, for a failed
     `wing_capacity` gate or a `pipeline` gate with `failure_kind == "wing_capacity"`:
-    1. `root_thickness_scale` increase ("a thicker root admits a deeper spar tube"), when the wing is not
-       `EPP_WING` and `sizing.root_thickness_scale < ROOT_THICKNESS_CAP`;
-    2. otherwise `aspect_ratio` decrease ("a lower aspect ratio cuts the root moment and deepens the root"), when
+    The lever order is the user's (decision 2026-12-17): inserts (already in the spar code) → thicker root → the pod
+    widened for the centreline overwrap (Task 6f2, applied in the kit after the thicker root) → aspect ratio down →
+    refuse.
+    1. `root_thickness_scale` increase ("a thicker root admits a deeper spar tube"), when
+       `sizing.root_thickness_scale < ROOT_THICKNESS_CAP`, on built-up and EPP wings alike (the EPP foam's reach
+       grows with the root);
+    2. otherwise, when the refusal is the centreline overwrap's fit, the Task 6f2 pod growth (no knob);
+    3. otherwise `aspect_ratio` decrease ("a lower aspect ratio cuts the root moment and deepens the root"), when
        `sizing.aspect_ratio > OVERRIDE_BOUNDS["aspect_ratio"][0]`;
-    3. otherwise nothing, so `unfixable` lists `"wing_capacity"` and the detail keeps the multiplier.
+    4. otherwise nothing, so `unfixable` lists `"wing_capacity"` and the detail keeps the multiplier.
   - Precedence: in the same iteration, the capacity gate's `aspect_ratio` decrease wins over the L/D gate's increase.
     A test pins that the applied override goes down.
   - `_refused`: an LLM `Adjustment` on `root_thickness_scale` is dropped. Only the rule moves it.
@@ -911,7 +939,7 @@ a scale above 1 by the critic is a run result, not a golden.
 def test_no_refusal_no_gate(): ...  # multiplier None -> passed, gate_status "not gated"
 def test_the_first_fix_is_the_root_thickness_step(): ...  # scale 1.00 -> Adjustment("root_thickness_scale", "increase")
 def test_at_the_cap_the_fix_lowers_the_aspect_ratio(): ...  # scale 1.15 -> aspect_ratio decrease
-def test_an_epp_wing_skips_the_thickness_step(): ...  # EPP sizing -> aspect_ratio decrease first
+def test_an_epp_wing_takes_the_thickness_step_too(): ...  # EPP sizing at 1.00 -> root_thickness_scale increase
 def test_at_both_bounds_the_gate_is_unfixable_and_keeps_its_multiplier(): ...  # 1.15 and AR 4.0 -> "×1.12" in detail
 def test_the_capacity_ar_decrease_beats_the_ld_increase(): ...  # both failing -> applied AR < previous AR
 def test_the_llm_cannot_move_the_root_thickness(): ...  # llm_choices with root_thickness_scale -> not applied

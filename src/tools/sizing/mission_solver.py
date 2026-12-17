@@ -16,7 +16,7 @@ from scipy.optimize import brentq
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, Chemistry, DesignAssumptions
 from src.schemas.avionics_set import AvionicsSet
 from src.schemas.components import Battery, ComponentNeeds, Payload
-from src.schemas.knobs import CD0_CORRECTION_KEY, OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
+from src.schemas.knobs import CD0_CORRECTION_KEY, OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS, ROOT_THICKNESS_SCALE_KEY
 from src.schemas.payload_catalog import payload_spec
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import CUSTOM_PAYLOAD, EPP_WING, OperationalRequirements
@@ -33,6 +33,7 @@ from src.tools.sizing.aero_model import (
     reynolds_number,
     select_airfoil,
     surface_drag_factor,
+    wing_profile_drag_delta,
 )
 from src.tools.electrical.avionics_set import avionics_for_pass, generator_share_w
 from src.tools.electrical.supply_rails import rail_summary, supply_of
@@ -46,7 +47,7 @@ from src.tools.sizing.kit_structure import KitStructure, kit_pod_diameter_m
 from src.tools.sizing.epp_mass import EppFoam, SparTubeError, airfoil_thickness_ratio
 from src.tools.sizing.errors import BeyondGroup3Error, MassSpiralError, NeitherPowertrainError
 from src.tools.sizing.errors import SizingDivergenceError  # re-exported: callers import it from here
-from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME, TRACTOR_PROPELLER, BoomSet, layout_spec
+from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME, TRACTOR_PROPELLER, WING_TAPER_RATIO, BoomSet, layout_spec
 from src.tools.sizing.mass_model import (
     Geometry,
     MatchedHardware,
@@ -241,12 +242,16 @@ def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[B
     laminar = surface_laminar_fraction(resolved_launch_method(req))
     profile_cd: float = (design.cruise_polar.cd_min if laminar is None
                          else profile_drag_cd(design.cruise_polar.name, design.cruise_polar.reynolds, laminar))
-    profile_cd *= surface_drag_factor(req.wing_material)  # bare foam (EPP) vs film-covered built-up
+    finish: float = surface_drag_factor(req.wing_material)  # bare foam (EPP) vs film-covered built-up
+    profile_cd *= finish
+    # the blended root's profile drag (wing only; CL_max and the tails keep the base polar)
+    root_delta: float = finish * wing_profile_drag_delta(design.cruise_polar.name, design.cruise_polar.reynolds,
+                                                         laminar, p[ROOT_THICKNESS_SCALE_KEY], WING_TAPER_RATIO)
     pod_length, pod_diameter = _drag_pod_m(geom, design.built, design.kit_structure)
     cd0: float = parasite_drag_coefficient(
         geom.wing_area_m2, geom.tail_area_m2, profile_cd, pod_length,
         pod_diameter, reynolds_number(rho_c, req.cruise_speed_ms, pod_length, mu_c),
-        booms, VTOL_ROTOR_COUNT if is_quad else 0, rotor_d,
+        booms, VTOL_ROTOR_COUNT if is_quad else 0, rotor_d, wing_profile_delta=root_delta,
     )
     cd0 += p[CD0_CORRECTION_KEY] / geom.wing_area_m2  # measured drag-area gap (0 unless VSPAERO booked one)
     return AeroState(geom, cd0, induced_drag_factor(p["aspect_ratio"]), rho_to, rho_c, disk), mu_c, booms
@@ -266,7 +271,8 @@ def _epp_foam(design: _Design, mtow: float, aero: AeroState) -> Optional[EppFoam
         v_loiter_ms=loiter_speed(weight, aero, design.cruise_polar.cl_max_3d), wing_airfoil=design.cruise_polar.name,
         v_stall_takeoff_ms=math.sqrt(2.0 * weight / (aero.rho_takeoff * aero.geom.wing_area_m2
                                                      * design.stall_polar.cl_max_3d)),
-        is_pusher=layout_spec(design.req.airframe_layout).propeller != TRACTOR_PROPELLER)
+        is_pusher=layout_spec(design.req.airframe_layout).propeller != TRACTOR_PROPELLER,
+        root_thickness_scale=design.params[ROOT_THICKNESS_SCALE_KEY])
 
 
 def _model_epp_foam(design: _Design, mtow: float, aero: AeroState) -> Optional[EppFoam]:
@@ -594,6 +600,7 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
         vtol_thrust_per_motor_n=VTOL_THRUST_TO_WEIGHT * weight / VTOL_ROTOR_COUNT if is_quad else 0.0,
         rotor_diameter_m=_rotor_diameter_m(aero.disk_area_m2),
         energy_reserve_fraction=reserve_fraction(design.params, design.propulsion, design.assumptions),
+        root_thickness_scale=design.params[ROOT_THICKNESS_SCALE_KEY],
         phases=ev.trace.phases,
         avionics_mass_kg=design.avionics.mass_kg, avionics_power_w=design.avionics.energy_power_w,
         avionics_set=design.avionics, estimated_wiring_kg=ev.empty_breakdown["wiring"],
