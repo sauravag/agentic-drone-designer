@@ -21,8 +21,8 @@ from src.agent.parsing import to_requirements
 from src.agent.explorer import (AERO_CAD_STAGE, ExploreOption, explore_closure, explorer_mode, unchanged_closes,
                                 unchanged_closes_note)
 from src.agent.prompts import CRITIC_SYSTEM, OPTIONS_SYSTEM, PARSER_SYSTEM, REPORT_SYSTEM
-from src.agent.wing_levers import (CapacityPlan, CapacityReading, levers_end_text, plan_capacity, reading_from_cad,
-                                   reading_from_stage)
+from src.agent.wing_levers import (CapacityPlan, CapacityReading, hard_mass_limit, levers_end_text, plan_capacity,
+                                   reading_from_cad, reading_from_stage)
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.knobs import CD0_CORRECTION_KEY, ROOT_THICKNESS_CAP, ROOT_THICKNESS_STEP, cd0_buildup
@@ -362,17 +362,18 @@ def _capacity_plan(state: DesignState) -> Optional[CapacityPlan]:
     root step to judge (its run is unchanged)."""
     overrides: dict[str, float] = state.get("sizing_overrides") or {}
     stage_error = state.get("stage_error")
+    req = state.get("requirements")
+    limit = hard_mass_limit(req)
     if stage_error:
         failure = stage_error.get("wing_capacity")
         if failure is None:
             return None
-        req = state.get("requirements")
-        reading = reading_from_stage(failure, overrides, req is not None and req.wing_material == EPP_WING)
+        reading = reading_from_stage(failure, overrides, req is not None and req.wing_material == EPP_WING, limit)
     else:
         sizing, cad = state.get("sizing_results"), state.get("cad_artifacts")
         if sizing is None or cad is None:
             return None
-        reading = reading_from_cad(sizing, cad, overrides)
+        reading = reading_from_cad(sizing, cad, overrides, limit)
     plan = plan_capacity(reading, state.get("critic_log", []), _growth_forecast(state, reading))
     return None if reading.clean and not plan.verdict else plan
 
@@ -392,19 +393,26 @@ def _growth_forecast(state: DesignState, reading: CapacityReading) -> Optional[t
 def _with_capacity(state: DesignState, gates: list[critic.GateResult],
                    plan: Optional[CapacityPlan]) -> list[critic.GateResult]:
     """The capacity gate judged with the lever state: an overwrap growth blocks only while the root may still help
-    (or a step must be undone); a stage that stays refused once the levers ran out names where they ended."""
+    (or a step must be undone); a stage that stays refused once the levers ran out, or a design the levers stopped at
+    a hard requirement limit (6g review I1), names where they ended."""
     if plan is None:
         return gates
     if state.get("stage_error"):
         if plan.lever or not plan.reading.refused:
             return gates
-        return [replace(gate, detail=f"{levers_end_text(plan.reading)}: {gate.detail}")
-                if critic.is_capacity_failure(gate) else gate for gate in gates]
+        return _with_levers_end(gates, plan)
     sizing, cad = state.get("sizing_results"), state.get("cad_artifacts")
     if sizing is None or cad is None:
         return gates
-    return [critic.wing_capacity_gate(cad, sizing.overwrap_pod_growth, growth_blocks=plan.blocks)
-            if gate.name == critic.CAPACITY_GATE else gate for gate in gates]
+    judged = [critic.wing_capacity_gate(cad, sizing.overwrap_pod_growth, growth_blocks=plan.blocks)
+              if gate.name == critic.CAPACITY_GATE else gate for gate in gates]
+    return _with_levers_end(judged, plan) if plan.stopped else judged
+
+
+def _with_levers_end(gates: list[critic.GateResult], plan: CapacityPlan) -> list[critic.GateResult]:
+    """The failed capacity gates' details led by where the levers ended (`levers_end_text`)."""
+    return [replace(gate, detail=f"{levers_end_text(plan.reading)}: {gate.detail}")
+            if critic.is_capacity_failure(gate) else gate for gate in gates]
 
 
 def design_critic(state: DesignState, ctx: AgentContext) -> Update:

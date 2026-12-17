@@ -17,9 +17,11 @@ from typing import Any, Final, Literal, Mapping, Optional, Sequence
 
 from src.schemas.knobs import (DEFAULT_ASPECT_RATIO, MIN_POD_DIAMETER_KEY, OVERRIDE_BOUNDS, ROOT_THICKNESS_CAP,
                                ROOT_THICKNESS_SCALE_KEY)
-from src.schemas.requirements import EPP_WING
+from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import CADArtifacts, SizingOutput, WingCapacityFailure
 from src.tools.fabrication.kit_pod import MAX_POD_GROWTH, POD_DIAMETER_TOLERANCE_M
+from src.tools.sizing.topology import (GROUP1_UPPER_KG, GROUP2_UPPER_KG, GROUP3_UPPER_KG, hand_launch_limits,
+                                       resolved_launch_method)
 
 # The causes a wider pod relieves at an EPP root (ruling 2026-12-18; the carried items add the sleeve reach and the
 # bond, which move outboard with the joint, and the R14 insertion, skin to centreline): the joint moves outboard on a
@@ -34,6 +36,28 @@ POD_WIDTH_STEP: Final[float] = 1.15
 VALUE_TOLERANCE: Final[float] = 1e-9
 Move = Literal["", "root", "pod_width", "aspect_ratio"]
 Verdict = Literal["", "kept", "undone"]
+GROUP_LIMITS_KG: Final[dict[int, float]] = {1: GROUP1_UPPER_KG, 2: GROUP2_UPPER_KG, 3: GROUP3_UPPER_KG}
+NO_GROUP_LIMIT: Final[int] = 3  # with no group asked for, ISR-Forge still designs nothing above Group 3
+
+
+@dataclass(frozen=True)
+class MassLimit:
+    """A hard requirement limit on the design's mass: the hand-launch mass limit or the group's, e.g. "hand-launch"."""
+
+    kg: float
+    name: str
+
+
+def hard_mass_limit(req: Optional[OperationalRequirements]) -> Optional[MassLimit]:
+    """The tightest hard mass limit of `req` (6g review I1): the hand-launch mass limit of a hand launch, and the
+    group asked for (Group 3 when none is); None without requirements. On a tie the hand launch names it."""
+    if req is None:
+        return None
+    group = req.group_constraint or NO_GROUP_LIMIT
+    limits = [MassLimit(GROUP_LIMITS_KG[group], f"Group {group}")]
+    if resolved_launch_method(req) == "hand":
+        limits.insert(0, MassLimit(hand_launch_limits(req).max_mtow_kg, "hand-launch"))
+    return min(limits, key=lambda limit: limit.kg)
 
 
 def pod_grew(growth_m: float) -> bool:
@@ -63,6 +87,8 @@ class CapacityReading:
     pod_width_m: float = 0.0
     diverged: bool = False  # the sizing's mass iteration diverged on the refused spar
     refused_at_kg: Optional[float] = None  # the mass the refused spar was selected for
+    limit_kg: Optional[float] = None  # the hard requirement limit on the mass (`hard_mass_limit`), and its name
+    limit_name: str = ""
 
     @property
     def grew(self) -> bool:
@@ -73,14 +99,26 @@ class CapacityReading:
         return not self.refused and not self.grew
 
     @property
+    def mass_kg(self) -> Optional[float]:
+        """The mass the design reached: the one the refused spar was selected for, else the sized MTOW."""
+        return self.refused_at_kg if self.refused_at_kg is not None else self.mtow_kg
+
+    @property
+    def over_limit(self) -> bool:
+        """The design went past its hard requirement limit (6g review I1)."""
+        mass = self.mass_kg
+        return self.limit_kg is not None and mass is not None and mass > self.limit_kg + VALUE_TOLERANCE
+
+    @property
     def measure(self) -> Optional[float]:
         """The shortfall a root step must reduce: the bending multiplier, else the needed / available ratio."""
         return self.multiplier if self.multiplier is not None else self.shortfall
 
 
-def reading_from_cad(sizing: SizingOutput, cad: CADArtifacts, overrides: Mapping[str, float]) -> CapacityReading:
+def reading_from_cad(sizing: SizingOutput, cad: CADArtifacts, overrides: Mapping[str, float],
+                     limit: Optional[MassLimit] = None) -> CapacityReading:
     """The reading of a design that packed: the kit's wing spar refusal (`CADArtifacts.wing_capacity_*`) and the
-    overwrap's pod growth. The pod is the packed one (the kit pod), else sizing's."""
+    overwrap's pod growth. The pod is the packed one (the kit pod), else sizing's; `limit` the hard mass limit."""
     growth = sizing.overwrap_pod_growth
     refused = cad.wing_capacity_cause is not None or cad.wing_capacity_multiplier is not None
     return CapacityReading(
@@ -88,10 +126,16 @@ def reading_from_cad(sizing: SizingOutput, cad: CADArtifacts, overrides: Mapping
         multiplier=cad.wing_capacity_multiplier, cause=cad.wing_capacity_cause, shortfall=cad.wing_capacity_shortfall,
         growth_m=0.0 if growth is None else growth.growth_m,
         pod_m=cad.fuselage_diameter_m or sizing.fuselage_diameter_m, mtow_kg=sizing.mtow_kg, cd0=sizing.cd0,
-        epp=sizing.wing_material == EPP_WING, pod_width_m=overrides.get(MIN_POD_DIAMETER_KEY, 0.0))
+        epp=sizing.wing_material == EPP_WING, pod_width_m=overrides.get(MIN_POD_DIAMETER_KEY, 0.0),
+        **_limit_fields(limit))
 
 
-def reading_from_stage(failure: WingCapacityFailure, overrides: Mapping[str, float], epp: bool) -> CapacityReading:
+def _limit_fields(limit: Optional[MassLimit]) -> dict[str, Any]:
+    return {} if limit is None else {"limit_kg": limit.kg, "limit_name": limit.name}
+
+
+def reading_from_stage(failure: WingCapacityFailure, overrides: Mapping[str, float], epp: bool,
+                       limit: Optional[MassLimit] = None) -> CapacityReading:
     """The reading of a stage that failed on the wing spar (an EPP sizing): the levers from the overrides (the design
     did not size, so it has no MTOW or CD0)."""
     return CapacityReading(
@@ -99,17 +143,23 @@ def reading_from_stage(failure: WingCapacityFailure, overrides: Mapping[str, flo
         aspect_ratio=overrides.get("aspect_ratio", DEFAULT_ASPECT_RATIO), refused=True,
         multiplier=failure["multiplier"], cause=failure["cause"], shortfall=failure["shortfall"],
         pod_m=failure["pod_m"], epp=epp, pod_width_m=overrides.get(MIN_POD_DIAMETER_KEY, 0.0),
-        diverged=failure.get("diverged", False), refused_at_kg=failure.get("refused_at_kg"))
+        diverged=failure.get("diverged", False), refused_at_kg=failure.get("refused_at_kg"), **_limit_fields(limit))
 
 
 def levers_end_text(reading: CapacityReading) -> str:
     """Where the levers ended on a wing that stays refused (Task 6g ruling on concern 3), e.g. "mass spiral after root
-    ×1.03, pod 163 mm, AR 4.0 (the spar is refused at 7.4 kg)"."""
+    ×1.03, pod 163 mm, AR 4.00 (the spar is refused at 7.4 kg)"; past a hard requirement limit (6g review I1), e.g.
+    "the levers ended: the wing reached 17.4 kg against the 9.07 kg hand-launch limit after root ×1.03, pod 171 mm,
+    AR 9.07"."""
     pod_m = max(reading.pod_width_m, reading.pod_m or 0.0)
     pod = f", pod {pod_m * 1e3:.0f} mm" if pod_m > 0.0 else ""
+    where = f"root ×{reading.root_scale:.2f}{pod}, AR {reading.aspect_ratio:.2f}"
+    if reading.over_limit:
+        return (f"the levers ended: the wing reached {reading.mass_kg:.1f} kg against the {reading.limit_kg:g} kg "
+                f"{reading.limit_name} limit after {where}")
     head = "mass spiral" if reading.diverged else "refused"
     mass = "" if reading.refused_at_kg is None else f" (the spar is refused at {reading.refused_at_kg:.1f} kg)"
-    return f"{head} after root ×{reading.root_scale:.2f}{pod}, AR {reading.aspect_ratio:.1f}{mass}"
+    return f"{head} after {where}{mass}"
 
 
 def step_helped(before: CapacityReading, after: CapacityReading) -> bool:
@@ -166,6 +216,7 @@ class CapacityPlan:
     cost: str = ""
     blocks: bool = False
     forecast_m: Optional[tuple[float, float]] = None  # the overwrap growth now and at the next root scale
+    stopped: bool = False  # a lever step pushed the design past a hard requirement limit: no lever moves (review I1)
 
     @property
     def growth_stays(self) -> bool:
@@ -181,11 +232,13 @@ class CapacityPlan:
         """The critic log's record of this pass (the next pass reads it back)."""
         return {"reading": asdict(self.reading), "verdict": self.verdict, "lever": self.lever,
                 "pod_width_m": self.pod_width_m, "cost": self.cost,
-                "forecast_m": None if self.forecast_m is None else list(self.forecast_m)}
+                "forecast_m": None if self.forecast_m is None else list(self.forecast_m), "stopped": self.stopped}
 
     def summary(self) -> str:
         """One sentence for the critic log's summary."""
         parts: list[str] = []
+        if self.stopped:
+            parts.append(levers_end_text(self.reading))
         if self.verdict:
             done = "kept" if self.verdict == "kept" else "undone: it did not reduce the pod growth or the shortfall"
             parts.append(f"the root step to ×{self.reading.root_scale:.2f} was {done} ({self.cost})")
@@ -225,6 +278,9 @@ def plan_capacity(reading: CapacityReading, history: Sequence[Mapping[str, Any]]
     root_open = not spent and reading.root_scale < ROOT_THICKNESS_CAP - VALUE_TOLERANCE
     if reading.clean:
         return CapacityPlan(reading, verdict, undo, cost=cost, blocks=undo)
+    if reading.over_limit and any(r.get("lever") for r in records):
+        # a lever step pushed sizing past a hard requirement limit: the levers stop at once (ruling, 6g review I1)
+        return CapacityPlan(reading, cost=cost, blocks=True, stopped=True)
     if not reading.refused:  # the overwrap's growth: the root first, when it helps; else the pod search's growth stands
         step = root_open and (growth_forecast is None or _shrinks(growth_forecast))
         move: Move = "root" if step else ""

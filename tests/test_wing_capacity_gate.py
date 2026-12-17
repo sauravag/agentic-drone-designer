@@ -516,7 +516,7 @@ def test_when_the_levers_run_out_the_stage_gate_says_where_they_ended() -> None:
     assert plan.lever == "" and plan.blocks
     gate = nodes._with_capacity(state, [critic.pipeline_gate("sizing", str(exc), "wing_capacity")], plan)[0]
     assert not gate.passed and gate.failure_kind == "wing_capacity"
-    assert gate.detail.startswith("mass spiral after root ×1.03, pod 163 mm, AR 4.0 (the spar is refused at 7.4 kg): ")
+    assert gate.detail.startswith("mass spiral after root ×1.03, pod 163 mm, AR 4.00 (the spar is refused at 7.4 kg): ")
 
 
 def _wrapped(spar: SparTubeError, divergence: bool = False) -> NeitherPowertrainError:
