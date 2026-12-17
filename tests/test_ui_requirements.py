@@ -202,7 +202,8 @@ def test_hand_limit_boxes_show_the_defaults_and_form_keeps_them_unedited(tmp_pat
 
 
 # The G1 V-tail example as sized by size_as_built (no Jetson). Task 6c2: 4.857 -> 4.868, the overwrap lap grew
-# 32.0 -> 43.6 mm: overwrap joiner lap sized on the DP460 composite row, 6.89 MPa, not the aluminium round-down 15 MPa (user decision 2026-12-17).
+# 32.0 -> 43.6 mm: overwrap joiner lap sized on the DP460 composite row, 6.89 MPa, not the aluminium round-down
+# 15 MPa (user decision 2026-12-17).
 G1_VTAIL_REFERENCE_MTOW_KG: Final[float] = 4.868
 
 

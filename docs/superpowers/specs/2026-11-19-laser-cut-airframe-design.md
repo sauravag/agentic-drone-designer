@@ -219,7 +219,7 @@ doubler can fix raises `KitUnavailable` naming the check, and the run falls back
   the wrap as a thin tube on the socket OD: n layers of `overwrap_layer_thickness_m`. Choose the smallest n
   (≤ `overwrap_max_layers`) with M_centre·c/I_wrap ≤ `overwrap_allow_pa`/FS, where M_centre is the socket
   moment at the centreline (the worse of flight and hover, as above) and c = OD/2 + n·t.
-  - Lap per side: L = max(2·OD, σ_wrap·n·t·FS/`epoxy_lap_shear_pa`).
+  - Lap per side: L = max(2·OD, σ_wrap·n·t·FS/`epoxy_lap_shear_pa`). Superseded 2026-12-17: now 1000 psi / 6.89 MPa (DEFAULT_EPOXY_LAP_SHEAR_PA, DP460 composite row).
   - The whole wrap (2L) must fit between the two side plates' inner faces.
   - Wrap mass: π·(OD + n·t)·n·t·2L·`overwrap_density_kg_m3`. It counts toward kit mass and the CG, it is a
     packing obstacle at its wrapped OD, and the build sheet lists it.
@@ -264,7 +264,7 @@ New settings (defaults, all adjustable):
 - `overwrap_allow_pa` = 250 MPa (hand-laid 0/90 cloth, conservative)
 - `overwrap_density_kg_m3` = 1500
 - `overwrap_max_layers` = 12 (R29: raised from 8, which g2 needed 9 of)
-- `epoxy_lap_shear_pa` = 15 MPa
+- `epoxy_lap_shear_pa` = 15 MPa. Superseded 2026-12-17: now 1000 psi / 6.89 MPa (DEFAULT_EPOXY_LAP_SHEAR_PA, DP460 composite row).
 - `crutch_rail_min_m` = 8 mm
 - `carbon_shear_modulus_pa` = 5 GPa (R43: roll-wrapped carbon tube torsion stiffness, conservative)
 - `balsa_shear_modulus_pa` = 0.13 GPa (R45: balsa D-box shear modulus, G_LT of about 0.037 E_L)

@@ -117,9 +117,9 @@ def test_notes_give_the_margins_to_both_lines(vtail_closed: ClosedDesign) -> Non
 def test_g1_settles_on_its_kit(g1_closed: ClosedDesign) -> None:
     """Task 7 (K-36, rulings L-2/L-8): g1 used to resolve a kit/no-kit cycle (its lighter kit pass refused the OD-first
     12x10 root at WR-01, e/d 2.43 < 2.5). The wing-root selector now builds the lighter 14x12 root that passes, so g1
-    settles on its own kit (4 passes, 4.0618 kg, pod 163.8 mm, sized = as built; Task 6c2: 4.0614 -> 4.0618, the overwrap lap
-    grew 32.0 -> 33.8 mm: overwrap joiner lap sized on the DP460 composite row, 6.89 MPa, not the aluminium round-down 15 MPa (user decision 2026-12-17)); the cycle rule itself is pinned on
-    synthetic states (test_a_cycle_resolves_to_the_building_state_closest_to_its_as_built_mass)."""
+    settles on its own kit (4 passes, 4.0618 kg, pod 163.8 mm, sized = as built; Task 6c2: 4.0614 -> 4.0618, the
+    overwrap lap grew 32.0 -> 33.8 mm: overwrap joiner lap sized on the DP460 composite row, 6.89 MPa, not the
+    aluminium round-down 15 MPa, user decision 2026-12-17); the cycle rule itself is pinned on synthetic states (test_a_cycle_resolves_to_the_building_state_closest_to_its_as_built_mass)."""
     assert g1_closed.built is not None and g1_closed.sizing.structure_source == "kit" and g1_closed.passes == 4
     assert g1_closed.sizing.mtow_kg == pytest.approx(4.0618, abs=5e-5)
     assert g1_closed.built.pod_diameter_m == pytest.approx(0.1638, abs=5e-5)

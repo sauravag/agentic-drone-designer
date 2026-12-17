@@ -155,10 +155,14 @@ def test_overwrap_lap_is_sized_on_the_1000_psi_composite_row():
     assert SETTINGS.epoxy_lap_shear_pa == pytest.approx(1000.0 * 6894.757)
 
 
-def test_overwrap_lap_grows_with_epoxy_shear_demand():
-    weak_glue = SETTINGS.model_copy(update={"epoxy_lap_shear_pa": 1e6})
+def test_a_user_epoxy_lap_shear_override_reaches_the_overwrap():
+    # Hand case: the g2-like wrap (9 layers, sigma 149.3155 MPa) at a user 3 MPa instead of the 6.894757 MPa default:
+    # lap = 149.3155e6 x 9 x 0.25e-3 x 1.5 / 3e6 = 167.97 mm, longer than the default's 73.09 mm by 6.894757 / 3.
+    weak_glue = SETTINGS.model_copy(update={"epoxy_lap_shear_pa": 3e6})
+    default = size_overwrap(G2_LIKE_MOMENT_NM, SOCKET_32, 10.0, SETTINGS)
     wrap = size_overwrap(G2_LIKE_MOMENT_NM, SOCKET_32, 10.0, weak_glue)
-    assert wrap.lap_m > 2 * SOCKET_32.od_m
+    assert wrap.lap_m == pytest.approx(149.3155e6 * 9 * 0.25e-3 * 1.5 / 3e6, rel=1e-5)
+    assert wrap.lap_m / default.lap_m == pytest.approx(6.894757e6 / 3e6, rel=1e-6)
 
 
 def test_overwrap_too_long_for_plate_gap_falls_back():
