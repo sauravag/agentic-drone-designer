@@ -63,6 +63,7 @@ from src.tools.fabrication.rib_outline import (
 from src.tools.fabrication.skin import max_skin_radius_m
 from src.tools.fabrication.tubes import (
     AREA_EPS_M2,
+    FALLBACK_PIN_RODS_M,
     FIT_EPS_M,
     MIN_WEB_M,
     KitUnavailable,
@@ -455,8 +456,8 @@ def _placed_hole(
 
 
 def pin_hole_m(rod_m: float, settings: FabricationSettings) -> float:
-    """Nominal hole for the anti-rotation pin rod, which must be in stock."""
-    if not any(abs(r - rod_m) <= FIT_EPS_M for r in settings.rods_m):
+    """Nominal hole for the anti-rotation pin rod, which must be in stock (or the fallback pin rod, Task 11c)."""
+    if not any(abs(r - rod_m) <= FIT_EPS_M for r in (*settings.rods_m, *FALLBACK_PIN_RODS_M)):
         raise KitUnavailable(f"no {rod_m * 1e3:.0f} mm rod in stock for the wing pin")
     return rod_m + settings.fit_clearance_m
 

@@ -25,10 +25,10 @@ from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
-from src.tools.fabrication.bolt_stock import BOLT_CHORD_FRACTION, BOLT_SIZES, BoltPlan
+from src.tools.fabrication.bolt_stock import BOLT_CHORD_FRACTION, BOLT_SIZES, FALLBACK_BOLT_SIZES, BoltPlan
 from src.tools.fabrication.fuselage_parts import fuselage_parts, mount_stations
-from src.tools.fabrication.tubes import (MIN_WEB_M, NO_PLATE_LOADS, PIN_CHORD_FRACTION, KitUnavailable, PinOverload,
-                                         PinPlan, SparPlan, StationRefusal, pin_for_load)
+from src.tools.fabrication.tubes import (FALLBACK_PIN_RODS_M, MIN_WEB_M, NO_PLATE_LOADS, PIN_CHORD_FRACTION,
+                                         KitUnavailable, PinOverload, PinPlan, SparPlan, StationRefusal, pin_for_load)
 from src.tools.fabrication.wing_parts import root_bolt_check, root_pin_check, root_spar_outlines, socket_axis_m
 from src.units import PERCENT
 
@@ -90,8 +90,10 @@ def bolt_stations() -> tuple[float, ...]:
 
 
 def bolt_candidates() -> tuple[BoltPlan, ...]:
-    """K-45: every stock size, smallest first, at every `bolt_stations` station."""
-    return tuple(BoltPlan(size, fraction) for size in BOLT_SIZES for fraction in bolt_stations())
+    """K-45: every stock size, smallest first, at every `bolt_stations` station; then (Task 11c) the fallback sizes for
+    a root too shallow for any of them, so a root that takes an M3-M5 bolt keeps it."""
+    return tuple(BoltPlan(size, fraction) for size in (*BOLT_SIZES, *FALLBACK_BOLT_SIZES)
+                 for fraction in bolt_stations())
 
 
 def pin_lever_fraction(fraction: float, bolt_fraction: float = BOLT_CHORD_FRACTION) -> float:
@@ -148,10 +150,13 @@ def overload_refusal(overload: PinOverload, fraction: Optional[float] = None) ->
                           f"{overload})")
 
 
-def _station_pin(torque_nm: float, arm_m: float, fraction: float, settings: FabricationSettings) -> PinPlan:
-    """The ladder's pin for torque / arm at `fraction`; a zero lever (on the spar) bears no load (`PinOverload`)."""
+def _station_pin(torque_nm: float, arm_m: float, fraction: float, settings: FabricationSettings,
+                 rods_m: Optional[Sequence[float]] = None) -> PinPlan:
+    """The ladder's pin (from `rods_m`, default the stock rods) for torque / arm at `fraction`; a zero lever (on the
+    spar) bears no load (`PinOverload`)."""
     force = torque_nm / arm_m if arm_m > 0.0 else math.inf
-    return dataclasses.replace(pin_for_load(force, settings), chord_fraction=fraction)
+    return dataclasses.replace(pin_for_load(force, settings, rods_m), chord_fraction=fraction)
+
 
 
 def _stand_in_pin(torque_nm: float, arm_m: float, fraction: float, settings: FabricationSettings) -> PinPlan:
@@ -162,7 +167,7 @@ def _stand_in_pin(torque_nm: float, arm_m: float, fraction: float, settings: Fab
 
 
 def search_pin_station(torque_nm: float, arm_at: Callable[[float], float], check: Callable[[PinPlan], StationCheck],
-                       settings: FabricationSettings) -> StationSearch:
+                       settings: FabricationSettings, rods_m: Optional[Sequence[float]] = None) -> StationSearch:
     """The first of `pin_stations` that `check` passes, the pin sized (`pin_for_load`) for torque / arm there (a
     station whose load overloads every rod is skipped); else the best checked station and the refusal (when every
     station overloads: the ladder's reason at the longest arm, and `_stand_in_pin` as the lenient geometry)."""
@@ -172,7 +177,7 @@ def search_pin_station(torque_nm: float, arm_at: Callable[[float], float], check
     for fraction in stations:
         arm = arm_at(fraction)
         try:
-            pin = _station_pin(torque_nm, arm, fraction, settings)
+            pin = _station_pin(torque_nm, arm, fraction, settings, rods_m)
         except PinOverload as exc:
             overloads.append((arm, fraction, exc))
             continue
@@ -251,7 +256,8 @@ def _box_refusal(best: tuple[float, BoltPlan, Optional[PinPlan], str]) -> KitUna
     """K-45/K-47: no wing bolt and pin pass: "WR-01: <bolt reason>; pin: <pin reason>", the best pair's (by e/d)."""
     e_over_d, bolt, pin, reason = best
     stations, pins = bolt_stations(), pin_stations()
-    searched = (f"{BOLT_SIZES[0].name} to {BOLT_SIZES[-1].name} at {_fine_percent(min(stations))[:-2]} to "
+    fallback = "".join(f", then {s.name}" for s in FALLBACK_BOLT_SIZES)  # Task 11c: tried after M3-M5
+    searched = (f"{BOLT_SIZES[0].name} to {BOLT_SIZES[-1].name}{fallback} at {_fine_percent(min(stations))[:-2]} to "
                 f"{_fine_percent(max(stations))}")
     where = f"{bolt.size.name} at {_fine_percent(bolt.chord_fraction)}"
     if pin is None:
@@ -317,8 +323,10 @@ def _cache_key(spar: SparPlan, torque_nm: float, layout: AircraftLayout, airfoil
 
 
 def _pin_search(spar: SparPlan, torque_nm: float, layout: AircraftLayout, airfoil: AirfoilShape,
-                settings: FabricationSettings, outlines: tuple[bd.Face, bd.Face]) -> StationSearch:
-    """The pin stations for `spar` (its bolt chosen), re-armed to that bolt (`search_pin_station`)."""
+                settings: FabricationSettings, outlines: tuple[bd.Face, bd.Face],
+                rods_m: Optional[Sequence[float]] = None) -> StationSearch:
+    """The pin stations for `spar` (its bolt chosen), re-armed to that bolt (`search_pin_station`; pins from `rods_m`,
+    default the stock rods)."""
     def check(pin: PinPlan) -> StationCheck:
         candidate = dataclasses.replace(spar, pin=pin)
         e_over_d, reason = root_pin_check(layout, airfoil, candidate, settings, outlines)
@@ -327,7 +335,7 @@ def _pin_search(spar: SparPlan, torque_nm: float, layout: AircraftLayout, airfoi
     def arm_at(fraction: float) -> float:
         return pin_arm_m(layout, spar.joint_y_m, fraction, spar.bolt.chord_fraction)
 
-    return search_pin_station(torque_nm, arm_at, check, settings)
+    return search_pin_station(torque_nm, arm_at, check, settings, rods_m)
 
 
 def _searched(spar: SparPlan, torque_nm: float, layout: AircraftLayout, airfoil: AirfoilShape,
@@ -343,10 +351,14 @@ def _searched(spar: SparPlan, torque_nm: float, layout: AircraftLayout, airfoil:
         e_over_d, reason = root_bolt_check(layout, airfoil, dataclasses.replace(spar, bolt=bolt), settings, outlines[1])
         return StationCheck(e_over_d=e_over_d, reason=reason)
 
-    def pin_search(bolt: BoltPlan) -> StationSearch:
-        return _pin_search(dataclasses.replace(spar, bolt=bolt), torque_nm, layout, airfoil, settings, outlines)
+    def pin_search(bolt: BoltPlan, rods_m: Optional[Sequence[float]] = None) -> StationSearch:
+        return _pin_search(dataclasses.replace(spar, bolt=bolt), torque_nm, layout, airfoil, settings, outlines, rods_m)
 
     search = search_bolt_and_pin(bolt_candidates(), bolt_check, pin_search)
+    if search.passed is None:  # Task 11c: the fallback pin rod, only once no stock rod passes with any bolt
+        fallback = search_bolt_and_pin(bolt_candidates(), bolt_check,
+                                       lambda bolt: pin_search(bolt, FALLBACK_PIN_RODS_M))
+        search = fallback if fallback.passed is not None else search
     _STATION_CACHE[key] = search
     if len(_STATION_CACHE) > STATION_CACHE_SIZE:
         _STATION_CACHE.popitem(last=False)
