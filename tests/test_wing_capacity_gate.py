@@ -509,3 +509,14 @@ def _wrapped(spar: SparTubeError, divergence: bool = False) -> NeitherPowertrain
             raise NeitherPowertrainError("neither closes") from (inner if divergence else spar)
     except NeitherPowertrainError as exc:
         return exc
+
+
+def test_the_kit_pod_search_forecasts_g1_hands_growth_unchanged_by_a_root_step() -> None:
+    """The real forecast (ruling on concern 1), saved g1_hand at the default loads: 16.7 mm now and at x1.03
+    (task6g-logs/probe-forecast-g1_hand.log), so its run takes no root step and converges at pass 0."""
+    from src.tools.as_built.pod_growth import forecast_overwrap_growth
+
+    _, sizing, bom = saved_kit_design("g1_hand")
+    now, then = forecast_overwrap_growth(sizing, bom, DEFAULT_SETTINGS, 1.03)
+    assert now == pytest.approx(0.0167, abs=0.15e-3) and then == pytest.approx(now, abs=1e-6)
+    assert not plan_capacity(CapacityReading(1.0, sizing.aspect_ratio, growth_m=now), [], (now, then)).blocks
