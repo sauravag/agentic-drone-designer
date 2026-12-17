@@ -1,6 +1,6 @@
 # G1 electric fixed-wing: hand-checked cost estimate (excluding airframe)
 
-Design: the final `G1_ELECTRIC_FW`, closed on its kit (`size_as_built`, later-queue ruling L-5): MTOW 4.0614 kg, the
+Design: the final `G1_ELECTRIC_FW`, closed on its kit (`size_as_built`, later-queue ruling L-5): MTOW 4.0618 kg (4.0614 kg before Task 6c2 moved the overwrap lap; the parts priced here did not change), the
 4S8P Li-ion 18650 pack, cruise motor Outrunner 2212-966KV, ESC 30A 4S, Custom payload booked at its stated 1.0 kg.
 The kit's airframe is **not** priced here ("excludes airframe"), so the table holds the bought parts only. Basis: one
 aircraft, retail USD, excluding shipping, tax, labour, tooling, certification and spares. Every price below was read

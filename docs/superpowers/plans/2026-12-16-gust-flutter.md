@@ -463,7 +463,7 @@ git switch feat/gust-flutter        # the six files return to 5887df5; record th
       settings) -> float`: the largest, over the bonds, of FS·(M_b/(π r²) + T_b/(2π r²)) / τ_lap, with
       r = that insert's OD/2. M_b and T_b are the summed shares of inserts j to n (`bond_share`).
       **Corrected 2026-12-17: the inner insert loads through the outer bond.** τ_lap is
-      `spar_inserts.INSERT_BOND_SHEAR_PA` (fix round 1). This is the spec's flagged estimate: peak circumferential
+      `DEFAULT_EPOXY_LAP_SHEAR_PA` (fix round 1; 6c2 moved it from `spar_inserts.INSERT_BOND_SHEAR_PA` to the schema). This is the spec's flagged estimate: peak circumferential
       shear, uniform along the bond.
     - `development_length_m(moment_nm, torque_nm, host, inserts, settings) -> float`:
       max(min_insertion_diameters × host OD, `insert_bond_length_m`).

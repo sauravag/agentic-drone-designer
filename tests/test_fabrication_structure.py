@@ -144,6 +144,17 @@ def test_overwrap_layers_grow_with_moment():
         assert w.mass_kg == pytest.approx(expected)
 
 
+def test_overwrap_lap_is_sized_on_the_1000_psi_composite_row():
+    # Hand case (g2-like, 291.7 N·m on the 32x28 socket): 9 layers of 0.25 mm; wrap bending stress
+    # sigma = M (D/2) / I_wrap = 149.3155 MPa; lap = sigma n t FS / tau = 149.3155e6 x 9 x 0.25e-3 x 1.5 / 6.894757e6
+    # = 73.09 mm (> 2 OD = 64 mm), where the 15 MPa aluminium round-down gave 33.6 mm and left the 64 mm floor.
+    wrap = size_overwrap(G2_LIKE_MOMENT_NM, SOCKET_32, WIDE_GAP_M, SETTINGS)
+    assert wrap.layers == 9
+    assert wrap.lap_m == pytest.approx(0.073090, rel=1e-4)
+    assert wrap.lap_m == pytest.approx(149.3155e6 * 9 * 0.25e-3 * 1.5 / (1000.0 * 6894.757), rel=1e-5)
+    assert SETTINGS.epoxy_lap_shear_pa == pytest.approx(1000.0 * 6894.757)
+
+
 def test_overwrap_lap_grows_with_epoxy_shear_demand():
     weak_glue = SETTINGS.model_copy(update={"epoxy_lap_shear_pa": 1e6})
     wrap = size_overwrap(G2_LIKE_MOMENT_NM, SOCKET_32, 10.0, weak_glue)

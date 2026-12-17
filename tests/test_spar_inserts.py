@@ -6,6 +6,7 @@ import pytest
 
 from src.schemas.fabrication import (
     DEFAULT_EPOXY_LAP_SHEAR_PA,
+    DEFAULT_EPOXY_LAP_SHEAR_PSI,
     DEFAULT_FABRICATION,
     EPOXY_LAP_SHEAR_BASIS,
     EPOXY_LAP_SHEAR_SOURCED,
@@ -15,9 +16,6 @@ from src.schemas.fabrication import (
 from src.tools.fabrication.load_case_basis import PSI_TO_PA
 from src.tools.fabrication.spar_inserts import (
     FLUSH_EPS_M,
-    INSERT_BOND_SHEAR_PA,
-    INSERT_BOND_SHEAR_PA_BASIS,
-    INSERT_BOND_SHEAR_PSI,
     MAX_INSERTS_PER_MEMBER,
     UNVERIFIED_BOND_WARNING,
     SparInsert,
@@ -120,18 +118,23 @@ def test_bond_length_hand_worked():
     assert development_length_m(45.7, 0.0, T(14, 12), (T(12, 10),), s) == pytest.approx(0.042)
 
 
-def test_insert_bond_uses_the_composite_allowable_not_the_overwrap_lap_shear():
+def test_insert_bond_ignores_a_user_epoxy_lap_shear_override():
     host, inserts = T(14, 12), (T(12, 10),)
     other = S.model_copy(update={"epoxy_lap_shear_pa": 30e6})
     assert insert_bond_length_m(45.7, 0.0, host, inserts, other) == insert_bond_length_m(45.7, 0.0, host, inserts, S)
 
 
-def test_insert_bond_allowable_is_the_sourced_composite_row():
-    assert INSERT_BOND_SHEAR_PSI == 1000.0
-    assert INSERT_BOND_SHEAR_PA == pytest.approx(1000.0 * PSI_TO_PA)  # 6.89 MPa
+def test_bond_allowable_is_the_sourced_composite_row_shared_by_insert_and_overwrap():
+    from src.tools.fabrication import spar_inserts, tubes
+    assert DEFAULT_EPOXY_LAP_SHEAR_PSI == 1000.0
+    assert DEFAULT_EPOXY_LAP_SHEAR_PA == pytest.approx(1000.0 * PSI_TO_PA)  # 6.89 MPa
+    assert S.epoxy_lap_shear_pa == DEFAULT_EPOXY_LAP_SHEAR_PA  # the overwrap reads it through the settings default
+    # One source of truth: neither module keeps a bond allowable of its own (the insert bond reads the constant).
+    assert not hasattr(spar_inserts, "INSERT_BOND_SHEAR_PA") and not hasattr(tubes, "INSERT_BOND_SHEAR_PA")
+    assert spar_inserts.DEFAULT_EPOXY_LAP_SHEAR_PA is DEFAULT_EPOXY_LAP_SHEAR_PA
     for phrase in ("DP460 Off-White", "Fiber-Reinforced Plastic", "substrate failure", "substrate-limited",
                    "typical", "22 °C", "no temperature knock-down", "ASTM D1002"):
-        assert phrase in INSERT_BOND_SHEAR_PA_BASIS, phrase
+        assert phrase in EPOXY_LAP_SHEAR_BASIS, phrase
 
 
 def test_torque_counts_half_as_much_as_moment():
@@ -209,8 +212,8 @@ def test_lap_shear_basis_names_its_source_or_flags_it():
             if EPOXY_LAP_SHEAR_SOURCED else "estimate" in EPOXY_LAP_SHEAR_BASIS)
 
 
-def test_lap_shear_default_is_the_sourced_round_down():
-    # 3M DP460 Off-White TDS (June 2024): 3,500 psi = 24.1 MPa on MEK/abraded aluminium, so 15 MPa stays.
+def test_lap_shear_default_is_the_composite_row_not_the_aluminium_round_down():
+    # 3M DP460 Off-White TDS (June 2024), FRP row: 1000 psi = 6.89 MPa, substrate failure (user decision 2026-12-17).
     assert EPOXY_LAP_SHEAR_SOURCED is True
-    assert DEFAULT_EPOXY_LAP_SHEAR_PA == 15e6
-    assert "3,500" in EPOXY_LAP_SHEAR_BASIS
+    assert DEFAULT_EPOXY_LAP_SHEAR_PA == pytest.approx(6.894757e6)
+    assert DEFAULT_EPOXY_LAP_SHEAR_PA != 15e6

@@ -201,7 +201,9 @@ def test_hand_limit_boxes_show_the_defaults_and_form_keeps_them_unedited(tmp_pat
     assert edited is not None and edited.hand_launch_max_stall_speed_ms == 7.0
 
 
-G1_VTAIL_REFERENCE_MTOW_KG: Final[float] = 4.857  # the G1 V-tail example as sized by size_as_built (no Jetson)
+# The G1 V-tail example as sized by size_as_built (no Jetson). Task 6c2: 4.857 -> 4.868, the overwrap lap grew
+# 32.0 -> 43.6 mm: overwrap joiner lap sized on the DP460 composite row, 6.89 MPa, not the aluminium round-down 15 MPa (user decision 2026-12-17).
+G1_VTAIL_REFERENCE_MTOW_KG: Final[float] = 4.868
 
 
 def test_vtail_example_from_the_picker_sizes_to_its_reference_mtow(tmp_path: Path,

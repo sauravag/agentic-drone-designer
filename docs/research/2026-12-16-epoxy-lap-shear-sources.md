@@ -2,10 +2,12 @@
 
 Purpose: source two epoxy lap-shear allowables, which come from different rows of the same datasheet.
 
-- `DEFAULT_EPOXY_LAP_SHEAR_PA` (15 MPa, from the aluminium row) sizes the centreline overwrap lap (`tubes.py`).
-  Until now it was unsourced: the materials note lists it under "what the tool models today".
-- `spar_inserts.INSERT_BOND_SHEAR_PA` (6.89 MPa, from the FRP row) sizes the bonded spar insert's development length.
-  It comes from the wing root capacity addendum of `docs/superpowers/specs/2026-12-16-gust-flutter-design.md`, and
+- `DEFAULT_EPOXY_LAP_SHEAR_PA` (6.89 MPa, from the FRP row; one constant since Task 6c2, user decision 2026-12-17)
+  sizes the centreline overwrap lap (`tubes.py`) and the bonded spar insert and sleeve development length. Until
+  Task 6c2 the overwrap used a 15 MPa round-down of the aluminium row, and the insert had its own constant
+  `spar_inserts.INSERT_BOND_SHEAR_PA` (now deleted). The 15 MPa was unsourced before Task 6a: the materials note lists
+  it under "what the tool models today".
+- The insert value comes from the wing root capacity addendum of `docs/superpowers/specs/2026-12-16-gust-flutter-design.md`, and
   the ruling of 2026-12-17 below.
 
 ## Primary source (used)
@@ -47,7 +49,9 @@ sheet tests to ASTM D 1002-72, on a 0.005–0.008 in bondline. Its cure section 
 
 The lowest sourced metal-substrate value for a room-temperature cure is 18.4 MPa (DP460 NS, MEK/abrade/MEK, 2004
 sheet). The value used, from the current revision, is 24.1 MPa. Both are at least 15 MPa, so **15 MPa stays**, as a
-conservative round-down. `EPOXY_LAP_SHEAR_SOURCED = True`. The overwrap lap does not move, and there are no golden moves.
+conservative round-down. `EPOXY_LAP_SHEAR_SOURCED = True`. **Superseded 2026-12-17 (user decision, Task 6c2):**
+the overwrap bonds carbon to carbon, so it uses the composite row below; the 15 MPa is gone, and the overwrap lap and
+the goldens that depend on it moved.
 
 ## Insert bond allowable (coordinator ruling, 2026-12-17, Task 6a fix round 1)
 
@@ -57,7 +61,7 @@ Wipe/Abrade/IPA Wipe: 1000 lb/in² (SF)", where SF means substrate failure. It i
 It is also lower than the only other composite value found, which is DP460 NS at 1379 lb/in² on FRP, from the
 March 2004 sheet.
 
-- `spar_inserts.INSERT_BOND_SHEAR_PA` = 1000 × 6,894.757 Pa/psi = **6.89 MPa**. It is substrate-limited: the
+- `DEFAULT_EPOXY_LAP_SHEAR_PA` (formerly `spar_inserts.INSERT_BOND_SHEAR_PA`) = 1000 × 6,894.757 Pa/psi = **6.89 MPa**. It is substrate-limited: the
   laminate failed, not the epoxy.
 - It is a typical value at 22 °C, not a specification minimum. No temperature knock-down is applied, because none is
   sourced.
@@ -67,15 +71,16 @@ March 2004 sheet.
   2026-12-17: the inner insert loads through the outer bond). At the same load it needs 42.6 mm, slightly more than
   the 42 mm minimum.
 
-**The overwrap also bonds carbon.** The centreline overwrap's lap (`DEFAULT_EPOXY_LAP_SHEAR_PA`, 15 MPa from the
-aluminium row) joins carbon cloth to carbon tube, so the same composite row could apply to it. It is left at 15 MPa in
-this task, and the user is being asked about it separately.
+**The overwrap also bonds carbon (decided 2026-12-17, user, Task 6c2).** The centreline overwrap's lap joins carbon
+cloth to carbon tube, so the same composite row applies to it. `DEFAULT_EPOXY_LAP_SHEAR_PA` is now 1000 psi (6.89 MPa),
+replacing the 15 MPa round-down of the aluminium row. A user's `epoxy_lap_shear_pa` setting still overrides the
+overwrap; the insert and sleeve bonds ignore it (as in Task 6a).
 
 ## Knock-downs
 
 The task brief named no knock-down factors. These points were recorded for the reviewer. The first review
 (2026-12-17) acted on the composite-substrate point: the insert bond now uses the FRP row (see above). The
-overwrap's 15 MPa is left for the user. No temperature knock-down is applied, because none is sourced.
+overwrap's 15 MPa then moved to it as well (user decision, Task 6c2). No temperature knock-down is applied, because none is sourced.
 
 - **Typical, not minimum.** 3M gives typical values, "not for specification purposes". No A- or B-basis allowable
   was found.

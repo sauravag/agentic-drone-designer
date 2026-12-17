@@ -27,6 +27,7 @@ Sources read on 2026-12-03:
 import math
 from typing import Final, Optional, Union
 
+from src.schemas.fabrication import PSI_TO_PA
 from src.tools.sizing.aero_model import VNE_TO_CRUISE
 from src.units import G0
 
@@ -46,7 +47,6 @@ __all__ = [
 ]
 
 FT_TO_M: Final[float] = 0.3048  # international foot
-PSI_TO_PA: Final[float] = 6894.757
 PA_PER_PSF: Final[float] = 47.880259  # pascals per pound-force per square foot
 N_PER_DAN: Final[float] = 10.0
 

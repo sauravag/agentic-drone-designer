@@ -29,7 +29,8 @@ from tests.reference_designs import G1_ELECTRIC_FW
 # 296.689 kg (same notes file).
 # feat/later-queue Task 15 (Step 2, Docker goldens): g1/vsp_geometry.json regenerated in Docker; it follows g1's layout,
 # which moved at Task 7 (K-36, L-2) and its fix round (L-6/L-8): span 2.029 -> 1.977 m (same notes file).
-FIXED_WING_GOLDEN_DIGEST: Final[str] = "3029312a33eef71644b44cad492909afae5533d64c2cd4d12e752d58e903cf18"
+# gust-flutter Task 6c2: g1 sizing/layout/vsp_geometry moved (MTOW 4.06142 -> 4.06178 kg): overwrap joiner lap sized on the DP460 composite row, 6.89 MPa, not the aluminium round-down 15 MPa (user decision 2026-12-17).
+FIXED_WING_GOLDEN_DIGEST: Final[str] = "5fb74f177140bb8316d63b797b56b021efdca60980896d678ca65f97051617e3"
 PRE_FPV_TABLES: Final[frozenset[str]] = frozenset({
     "cruise_motors", "vtol_motors", "ice_generators", "cells", "propellers", "escs", "payloads",
     "gps_units", "airspeed_sensors", "power_modules", "rc_receivers", "telemetry_links"})

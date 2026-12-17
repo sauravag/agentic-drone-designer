@@ -91,7 +91,7 @@ def _figures(ln: CostLine) -> tuple[Optional[float], Optional[float]]:
 
 
 def test_g1_worked_example_matches_the_estimate(kit_closure_db, prices):
-    """Ruling L-5: the worked example prices the final g1, closed on its kit (4.0614 kg, 4S8P, `size_as_built`: the
+    """Ruling L-5: the worked example prices the final g1, closed on its kit (4.0618 kg, 4S8P, `size_as_built`: the
     design every G1 run reaches), without its kit's airframe, as the example states."""
     closed = size_as_built(CASES["g1"], None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, kit_closure_db)
     est = estimate_cost(CASES["g1"], closed.sizing, closed.bom, None, prices)

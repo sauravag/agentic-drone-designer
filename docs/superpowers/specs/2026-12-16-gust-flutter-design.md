@@ -219,10 +219,13 @@ Each lever runs only when the one before it still leaves the wing refused.
   - A real lap joint peaks at its ends (Volkersen), and this formula ignores that. This is why the 3 × OD minimum
     applies even when the formula asks for less.
   - Hand estimate for g1 at the joint: M 45.7 N·m and a share of 0.378 give M_i ≈ 17.3 N·m and L ≈ 33.2 mm at
-    6.89 MPa (`spar_inserts.INSERT_BOND_SHEAR_PA`, the DP460 sheet's composite row), so the development length is
+    6.89 MPa (`DEFAULT_EPOXY_LAP_SHEAR_PA`, the DP460 sheet's composite row), so the development length is
     42 mm (3 × the 14 mm OD still governs), against ~60 mm of insertion. **Corrected 2026-12-17:** the estimate
     before used the 15 MPa metal-substrate value (L ≈ 15 mm); the insert bond is carbon to carbon (Task 6a ruling).
-- **Bond strength.** `epoxy_lap_shear_pa` is 15 MPa today. It is unsourced: the materials note lists it under "what
+- **Bond strength.** (**Decided 2026-12-17, user (Task 6c2):** the overwrap joiner bond is sized on the DP460 sheet's
+  composite row too, 1000 psi = 6.89 MPa, for the overwrap, insert and sleeve bonds alike
+  (`DEFAULT_EPOXY_LAP_SHEAR_PA`); the 15 MPa round-down of the aluminium row below is superseded, and the overwrap lap
+  moved with it.) `epoxy_lap_shear_pa` was 15 MPa. It is unsourced: the materials note lists it under "what
   the tool models today".
   - A primary source is required: a datasheet lap-shear value (ASTM D1002 or ISO 4587) for a room-temperature-cure
     laminating or structural epoxy, recorded in `docs/research/`.
@@ -247,7 +250,7 @@ Each lever runs only when the one before it still leaves the wing refused.
 - **Decision (user, option A).** The next member (16×14) runs continuously from the centreline through the old
   step, and the 18×16 is bonded over its root as a sleeve.
   - The sleeve's span is the flush section 18 over 14 (the continuous tube's ID). Load reaches the inner tube
-    through the sleeve bond (the existing bond rule; `INSERT_BOND_SHEAR_PA`).
+    through the sleeve bond (the existing bond rule; `DEFAULT_EPOXY_LAP_SHEAR_PA`).
   - Credit, development length and the bond check follow the insert rules. The section is credited to the last
     station where the continuous tube alone fails. The sleeve runs one development length past that.
   - The sleeve must end where the foam still admits its OD (cause `sleeve_reach`). Rule 7 does not apply, because

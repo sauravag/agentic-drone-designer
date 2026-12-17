@@ -1,43 +1,43 @@
 {
  "airfoil": "sd7037",
- "fuselage_diameter_m": 0.125359533,
- "fuselage_length_m": 0.877516733,
+ "fuselage_diameter_m": 0.125363263,
+ "fuselage_length_m": 0.877542842,
  "htail": {
   "dihedral_deg": 0.0,
   "is_symmetric": true,
-  "root_chord_m": 0.14112575,
-  "semi_span_m": 0.225801201,
-  "tip_chord_m": 0.0846754502,
-  "x_le_root_m": 0.803672443,
+  "root_chord_m": 0.141133099,
+  "semi_span_m": 0.225812958,
+  "tip_chord_m": 0.0846798591,
+  "x_le_root_m": 0.803696347,
   "z_root_m": 0.0
  },
  "rotor_diameter_m": 0.0,
  "rotor_positions": [],
  "tail_boom": {
-  "diameter_m": 0.0313398833,
-  "length_m": 0.222420679,
-  "x_start_m": 0.789765059,
+  "diameter_m": 0.0313408158,
+  "length_m": 0.222431943,
+  "x_start_m": 0.789788557,
   "y_m": 0.0,
   "z_m": 0.0
  },
  "vtail": {
   "dihedral_deg": 0.0,
   "is_symmetric": false,
-  "root_chord_m": 0.225801201,
-  "semi_span_m": 0.270961441,
-  "tip_chord_m": 0.13548072,
-  "x_le_root_m": 0.786384538,
+  "root_chord_m": 0.225812958,
+  "semi_span_m": 0.270975549,
+  "tip_chord_m": 0.135487775,
+  "x_le_root_m": 0.786407542,
   "z_root_m": 0.0
  },
  "vtol_booms": [],
  "wing": {
   "dihedral_deg": 3.0,
   "is_symmetric": true,
-  "root_chord_m": 0.219705723,
-  "semi_span_m": 0.988675754,
-  "tip_chord_m": 0.109852862,
-  "x_le_root_m": 0.26325502,
-  "z_root_m": 0.0313398833
+  "root_chord_m": 0.219715529,
+  "semi_span_m": 0.988719878,
+  "tip_chord_m": 0.109857764,
+  "x_le_root_m": 0.263262852,
+  "z_root_m": 0.0313408158
  },
  "wing_station": 0.3
 }

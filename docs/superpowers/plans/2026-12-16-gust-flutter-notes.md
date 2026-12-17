@@ -182,4 +182,17 @@ Caveats for the review:
 
 ## Expected golden moves
 
-(none yet — Tasks 6–17 append here)
+(none before Task 6c2 — Tasks 6–17 append here)
+
+### Task 6c2 (2026-12-17, user decision): overwrap joiner lap sized on the DP460 composite row
+
+Reason for every row: overwrap joiner lap sized on the DP460 composite row, 6.89 MPa (1000 psi), not the aluminium
+round-down 15 MPa (user decision 2026-12-17). Re-baselined to what the code computes. g2, g2_vtail and g3 (no kit:
+model estimate) and g1_epp_hand (lap held at the 2·OD floor, 40 mm) did not move.
+
+| golden / pin | old | new |
+|---|---|---|
+| `g1/sizing.json`, `g1/layout.json`, `g1/vsp_geometry.json` (Docker) | MTOW 4.06142 kg; wing 0.227728 kg | MTOW 4.06178 kg; wing 0.228044 kg |
+| `tests/test_as_built_closure.py::test_g1_settles_on_its_kit` | 4.0614 | 4.0618 |
+| `tests/test_ui_requirements.py` G1_VTAIL_REFERENCE_MTOW_KG | 4.857 | 4.868 |
+| `tests/test_fpv_isolation.py` FIXED_WING_GOLDEN_DIGEST | 3029312a...cf18 | 5fb74f17...17e3 |
