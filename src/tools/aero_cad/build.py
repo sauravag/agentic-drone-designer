@@ -35,7 +35,9 @@ from src.tools.sizing.layouts import PusherBoomClearanceError
 
 logger = logging.getLogger(__name__)
 
-MAX_BALANCE_ITERATIONS: Final[int] = 12
+# The default station, every scan station once, and three refining evaluations (12 with the 8 scan stations before
+# Task 11b added 0.60 and 0.65).
+MAX_BALANCE_ITERATIONS: Final[int] = 1 + len(WING_STATION_SCAN) + 3
 # A kit-eligible design balanced at a station whose kit is refused looks at most this many more stations for a
 # balanced one that builds its kit (ruling T4-2); each look is an OpenVSP run plus two kit builds.
 MAX_KIT_HUNT_EVALUATIONS: Final[int] = 4
