@@ -235,22 +235,29 @@ def _capacity_fixes(gates: list[GateResult], cad: Optional[CADArtifacts], sizing
                     capacity: Optional[CapacityPlan]) -> list[Adjustment]:
     """The wing-capacity levers on the agent knobs (`wing_levers.plan_capacity`): undo a root step that did not help,
     step the root, or lower the aspect ratio. Without a plan (no history), the plan of `sizing` and `cad` alone. The
-    EPP pod width is not an agent knob: `apply_adjustments` sets it from the plan."""
+    EPP pod width is not an agent knob: `apply_adjustments` sets it from the plan. A root step followed by another
+    stage's failure (a failed "pipeline" gate of another kind) is undone too (review minor 2)."""
     if not any(is_capacity_failure(g) for g in gates):
-        return []
+        stage_failed = any(g.name == "pipeline" and not g.passed for g in gates)
+        if capacity is None or not capacity.undo_root or not stage_failed:
+            return []
+        return [_undo_root(capacity, "another stage failed after it")]
     plan = capacity if capacity is not None else _stateless_plan(sizing, cad)
     if plan is None:
         return []
     fixes: list[Adjustment] = []
     if plan.undo_root:
-        fixes.append(Adjustment(knob=ROOT_THICKNESS_SCALE_KEY, direction="decrease",
-                                reason=f"undo the root step: it did not reduce the pod growth or the shortfall "
-                                       f"({plan.cost})"))
+        fixes.append(_undo_root(plan, "it did not reduce the pod growth or the shortfall"))
     if plan.move == "root":
         fixes.append(Adjustment(knob=ROOT_THICKNESS_SCALE_KEY, direction="increase", reason=ROOT_REASON))
     elif plan.move == "aspect_ratio":
         fixes.append(Adjustment(knob="aspect_ratio", direction="decrease", reason=AR_DOWN_REASON))
     return fixes
+
+
+def _undo_root(plan: CapacityPlan, why: str) -> Adjustment:
+    return Adjustment(knob=ROOT_THICKNESS_SCALE_KEY, direction="decrease",
+                      reason=f"undo the root step: {why} ({plan.cost})")
 
 
 def _stateless_plan(sizing: Optional[SizingOutput], cad: Optional[CADArtifacts]) -> Optional[CapacityPlan]:

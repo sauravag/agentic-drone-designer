@@ -21,8 +21,9 @@ from src.agent.parsing import to_requirements
 from src.agent.explorer import (AERO_CAD_STAGE, ExploreOption, explore_closure, explorer_mode, unchanged_closes,
                                 unchanged_closes_note)
 from src.agent.prompts import CRITIC_SYSTEM, OPTIONS_SYSTEM, PARSER_SYSTEM, REPORT_SYSTEM
-from src.agent.wing_levers import (CapacityPlan, CapacityReading, hard_mass_limit, levers_end_text, plan_capacity,
-                                   reading_from_cad, reading_from_stage)
+from src.agent.wing_levers import (CapacityPlan, CapacityReading, hard_mass_limit, levers_end_text,
+                                   plan_after_stage_failure, plan_capacity, reading_from_cad, reading_from_stage,
+                                   root_spent)
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.knobs import CD0_CORRECTION_KEY, ROOT_THICKNESS_CAP, ROOT_THICKNESS_STEP, cd0_buildup
@@ -364,11 +365,13 @@ def _capacity_plan(state: DesignState) -> Optional[CapacityPlan]:
     stage_error = state.get("stage_error")
     req = state.get("requirements")
     limit = hard_mass_limit(req)
+    epp = req is not None and req.wing_material == EPP_WING
     if stage_error:
         failure = stage_error.get("wing_capacity")
-        if failure is None:
-            return None
-        reading = reading_from_stage(failure, overrides, req is not None and req.wing_material == EPP_WING, limit)
+        if failure is None:  # another failure: a root step the previous pass took is undone (review minor 2)
+            return plan_after_stage_failure(state.get("critic_log", []), overrides, stage_error["stage"],
+                                            stage_error.get("failure_kind", "other"), epp)
+        reading = reading_from_stage(failure, overrides, epp, limit)
     else:
         sizing, cad = state.get("sizing_results"), state.get("cad_artifacts")
         if sizing is None or cad is None:
@@ -380,11 +383,12 @@ def _capacity_plan(state: DesignState) -> Optional[CapacityPlan]:
 
 def _growth_forecast(state: DesignState, reading: CapacityReading) -> Optional[tuple[float, float]]:
     """The overwrap growth now and one root step on, from the kit pod search alone (ruling on 6g concern 1), for a kit
-    that builds with a grown pod while the root can still step; None otherwise."""
+    that builds with a grown pod while the root can still step; None otherwise, and once the root lever is spent (a
+    step was undone: the ~70 s search would decide nothing, review minor 1)."""
     bom, sizing = state.get("selected_bom"), state.get("sizing_results")
     if reading.refused or not reading.grew or bom is None or sizing is None:
         return None
-    if reading.root_scale >= ROOT_THICKNESS_CAP - 1e-9:
+    if reading.root_scale >= ROOT_THICKNESS_CAP - 1e-9 or root_spent(state.get("critic_log", [])):
         return None
     next_scale = round(min(reading.root_scale + ROOT_THICKNESS_STEP, ROOT_THICKNESS_CAP), 6)
     return forecast_overwrap_growth(sizing, bom, state.get("fabrication") or DEFAULT_FABRICATION, next_scale)

@@ -8,6 +8,7 @@ from typing import Any, Callable, Final, Mapping, Optional
 
 from src.agent.explorer import AERO_CAD_STAGE
 from src.agent.critic import GROUP_UPPER_KG, FailureKind
+from src.agent.wing_levers import CapacityReading, levers_end_text
 from src.schemas.payload_catalog import booked_mass_power
 from src.schemas.state import CADArtifacts, SizingOutput
 from src.tools.as_built.agreement import AGREEMENT_TOLERANCE
@@ -50,6 +51,8 @@ LD_BAND: Final[str] = f"±{LD_DEVIATION_TOLERANCE:.0%}"
 
 def failure_sentence(kind: str, view: AgentRunView) -> str:
     """The plain sentence for a failure kind; an unrecognised kind reads as "other"."""
+    if kind == "wing_capacity":
+        return _capacity_failure_sentence(view)
     if kind != "mass_spiral":
         return FAILURE_SENTENCES.get(kind, FAILURE_SENTENCES[DEFAULT_KIND])
     req = view.requirements
@@ -182,6 +185,30 @@ CAPACITY_CAUSE_WORDS: Final[dict[str, str]] = {
 }
 
 
+def _capacity_records(view: AgentRunView) -> list[Mapping[str, Any]]:
+    return [entry["wing_capacity"] for entry in view.critic_log if isinstance(entry.get("wing_capacity"), Mapping)]
+
+
+def _capacity_failure_sentence(view: AgentRunView) -> str:
+    """A stage refused on the wing spar (review minor 3): the lead sentence, then, from the last pass's lever record
+    in the critic log, the refusal's cause and, once no lever moves, where the levers ended."""
+    lead = FAILURE_SENTENCES["wing_capacity"]
+    records = _capacity_records(view)
+    if not records or "reading" not in records[-1]:
+        return lead
+    record = records[-1]
+    reading = CapacityReading(**record["reading"])
+    parts = [CAPACITY_CAUSE_WORDS[reading.cause]] if reading.cause in CAPACITY_CAUSE_WORDS else []
+    if not record.get("lever") and reading.refused:
+        parts.append(levers_end_text(reading))
+    return f"{lead.removesuffix('.')}: {'; '.join(parts)}." if parts else lead
+
+
+def _root_tried(view: AgentRunView) -> bool:
+    """Whether the run ever stepped the root (a "root" lever in the critic log)."""
+    return any("root" in str(record.get("lever", "")).split("+") for record in _capacity_records(view))
+
+
 def _wing_capacity(gate: Mapping[str, Any], view: AgentRunView) -> str:
     """The kit's wing spar refusal (its multiplier or cause, from the CAD record), or the pod the overwrap grew."""
     cad, sizing = view.cad, view.sizing
@@ -194,8 +221,8 @@ def _wing_capacity(gate: Mapping[str, Any], view: AgentRunView) -> str:
         return f"{WING_CAPACITY_LEAD}{CAPACITY_CAUSE_WORDS.get(cad.wing_capacity_cause, 'it is refused')}."
     size = "" if growth is None else f" {growth.growth_m * 1e3:.1f} mm"
     grew = f"The pod grew{size} for the centreline overwrap"
-    if gate.get("passed"):
-        return f"{grew}; a thicker wing root did not reduce it."
+    if gate.get("passed"):  # "would not": the forecast kept the root where it was (review minor 4)
+        return f"{grew}; a thicker wing root {'did' if _root_tried(view) else 'would'} not reduce it."
     return f"{grew}; a thicker wing root is tried first."
 
 

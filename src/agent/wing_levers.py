@@ -259,13 +259,37 @@ def _shrinks(forecast_m: tuple[float, float]) -> bool:
     return forecast_m[1] < forecast_m[0] - GROWTH_TOLERANCE_M
 
 
+def _records(history: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    return [entry["wing_capacity"] for entry in history if "wing_capacity" in entry]
+
+
+def root_spent(history: Sequence[Mapping[str, Any]]) -> bool:
+    """A root step was undone earlier in the run, so the root lever steps no further (nor is a step forecast)."""
+    return any(record.get("verdict") == "undone" for record in _records(history))
+
+
+def plan_after_stage_failure(history: Sequence[Mapping[str, Any]], overrides: Mapping[str, float], stage: str,
+                             kind: str, epp: bool) -> Optional[CapacityPlan]:
+    """The verdict on a root step the previous pass took when a stage then failed for a reason other than the wing
+    spar (6g review minor 2): the design no longer sizes or packs at the new root, so the step is undone, and logged
+    so; None when the previous pass took no root step (nothing to judge)."""
+    previous = history[-1].get("wing_capacity") if history else None
+    if previous is None or previous.get("lever") != "root":
+        return None
+    reading = CapacityReading(root_scale=overrides.get(ROOT_THICKNESS_SCALE_KEY, 1.0),
+                              aspect_ratio=overrides.get("aspect_ratio", DEFAULT_ASPECT_RATIO), refused=True, epp=epp,
+                              pod_width_m=overrides.get(MIN_POD_DIAMETER_KEY, 0.0))
+    cost = f"cost not known: the {stage} stage failed ({kind}) at root ×{reading.root_scale:.2f}"
+    return CapacityPlan(reading, "undone", True, cost=cost, blocks=True)
+
+
 def plan_capacity(reading: CapacityReading, history: Sequence[Mapping[str, Any]],
                   growth_forecast: Optional[tuple[float, float]] = None) -> CapacityPlan:
     """The decision for this pass from its reading and the critic log so far (`history`, oldest first): the verdict
     on a root step the previous pass took, then the levers in the user's order. For an overwrap growth on a kit that
     builds, `growth_forecast` (the kit pod search's growth now and at the next root scale) decides the step before it
     is taken (ruling on 6g concern 1); without one, the step is tried and compared. A refused wing is always tried."""
-    records = [entry["wing_capacity"] for entry in history if "wing_capacity" in entry]
+    records = _records(history)
     previous = history[-1].get("wing_capacity") if history else None
     verdict: Verdict = ""
     cost = ""
@@ -274,7 +298,7 @@ def plan_capacity(reading: CapacityReading, history: Sequence[Mapping[str, Any]]
         verdict = "kept" if step_helped(before, reading) else "undone"
         cost = step_cost(before, reading)
     undo = verdict == "undone"
-    spent = undo or any(r.get("verdict") == "undone" for r in records)
+    spent = undo or root_spent(history)
     root_open = not spent and reading.root_scale < ROOT_THICKNESS_CAP - VALUE_TOLERANCE
     if reading.clean:
         return CapacityPlan(reading, verdict, undo, cost=cost, blocks=undo)

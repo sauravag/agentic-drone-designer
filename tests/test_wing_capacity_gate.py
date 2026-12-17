@@ -16,7 +16,8 @@ from src.schemas.state import CADArtifacts, OverwrapPodGrowth
 from src.tools.aero_cad import cad_packer
 from src.tools.fabrication.kit import KitUnavailable
 from src.tools.fabrication.overwrap import OverwrapGap
-from src.tools.fabrication.spar_insert_plan import MAX_INSERTS_PER_MEMBER, WingCapacityRefusal, refusal_capacity
+from src.tools.fabrication.spar_insert_plan import (MAX_INSERTS_PER_MEMBER, CapacityRecord, WingCapacityRefusal,
+                                                    refusal_capacity)
 from src.tools.fabrication.tubes import all_refused
 from src.tools.sizing.errors import NeitherPowertrainError, SparTubeError
 from src.tools.sizing.layouts import StaticMarginBand
@@ -494,7 +495,7 @@ def test_a_plain_socket_refusal_is_a_capacity_refusal_with_no_multiplier() -> No
 
     with pytest.raises(KitUnavailable) as refused:
         pick_socket(TubeStock(od_m=0.040, id_m=0.036), 595.0, DEFAULT_SETTINGS)
-    assert refusal_capacity(refused.value) == refusal_capacity(refused.value).__class__("socket")
+    assert refusal_capacity(refused.value) == CapacityRecord("socket")
     assert refusal_rank(refused.value) == 0
     assert nodes.failure_kind_of(_wrapped(SparTubeError("x", cause="socket"))) == "wing_capacity"
 
@@ -607,3 +608,79 @@ def test_the_forecast_searches_from_the_closures_anchor(monkeypatch: pytest.Monk
     assert pod_growth.forecast_overwrap_growth(sizing, None, DEFAULT_SETTINGS, 1.03) == pytest.approx((0.010, 0.010))
     want = 0.120 if anchor is None else anchor
     assert seen == [("built", 1.0, want), ("free", 1.0, want), ("built", 1.03, want), ("free", 1.03, want)]
+
+
+# ------------------------------------------------------------------------------------- review minors 1 to 4 ---
+def test_no_forecast_runs_once_the_root_lever_is_spent(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Minor 1: the ~70 s kit pod search forecast decides only a root step; once a step was undone it is skipped."""
+    from tests.test_flight_control import load_design
+
+    req, sizing, bom, _, cad = load_design("g1")
+    grown = sizing.model_copy(update={"overwrap_pod_growth": _growth(16.8)})
+    monkeypatch.setattr(nodes, "forecast_overwrap_growth", lambda *a: pytest.fail("the forecast ran"))
+    spent = {"wing_capacity": {"reading": {"root_scale": 1.03, "aspect_ratio": 12.0}, "verdict": "undone",
+                               "lever": "undo_root"}}
+    state = {"requirements": req, "sizing_results": grown, "selected_bom": bom, "cad_artifacts": cad,
+             "critic_log": [spent], "sizing_overrides": {}}
+    plan = nodes._capacity_plan(state)
+    assert plan is not None and plan.lever == "" and plan.forecast_m is None
+
+
+@pytest.mark.parametrize("stage, kind", [("sizing", "mass_spiral"), ("aero_cad", "other")])
+def test_a_root_step_followed_by_another_stage_failure_is_undone(stage: str, kind: str) -> None:
+    """Minor 2: the step is judged, not lost: the design no longer sizes or packs for another reason, so the step is
+    undone (logged as undone) and the next pass runs the levers from there."""
+    previous = {"wing_capacity": {"reading": {"root_scale": 1.0, "aspect_ratio": 12.0, "refused": True,
+                                              "cause": "socket"}, "verdict": "", "lever": "root"}}
+    state = {"stage_error": {"stage": stage, "message": "failed", "failure_kind": kind}, "critic_log": [previous],
+             "sizing_overrides": {ROOT_THICKNESS_SCALE_KEY: 1.03}}
+    plan = nodes._capacity_plan(state)
+    assert plan is not None and (plan.verdict, plan.lever) == ("undone", "undo_root")
+    assert f"the {stage} stage failed ({kind}) at root ×1.03" in plan.cost
+    gate = critic.pipeline_gate(stage, "failed", kind)
+    overrides, changes = critic.apply_adjustments(state["sizing_overrides"], "electric", [], [gate], None, stage,
+                                                  band=None, sm_knob=SM_KNOB, capacity=plan)
+    assert (ROOT_THICKNESS_SCALE_KEY, "decrease") in [(c.knob, c.direction) for c in changes]
+    assert overrides[ROOT_THICKNESS_SCALE_KEY] == pytest.approx(1.0)
+    assert critic.unfixable([gate], None, stage, band=None, sm_knob=SM_KNOB, capacity=plan) == []
+    assert nodes._capacity_plan({**state, "critic_log": []}) is None  # no step to judge: unchanged
+
+
+def _capacity_view(record: dict, gates: tuple = ()) -> AgentRunView:
+    return AgentRunView("not_converged", gates=gates, critic_log=({"wing_capacity": record},))
+
+
+def test_the_pipeline_sentence_names_the_cause_and_where_the_levers_ended() -> None:
+    """Minor 3: a stage refused on the wing spar reads its cause and the levers' end (from the critic log)."""
+    reading = {"root_scale": 1.03, "aspect_ratio": 9.07, "refused": True, "cause": "socket", "pod_m": 0.163,
+               "pod_width_m": 0.171, "refused_at_kg": 7.7, "diverged": True}
+    gate = critic.gates_as_dicts([critic.pipeline_gate("sizing", "x", "wing_capacity")])[0]
+    ended = gate_sentence(gate, _capacity_view({"reading": reading, "lever": ""}))
+    assert ended == ("The wing spar cannot carry the gust at the root even with bonded inserts: no fuselage socket "
+                     "carries the centreline moment; mass spiral after root ×1.03, pod 171 mm, AR 9.07 (the spar is "
+                     "refused at 7.7 kg).")
+    running = gate_sentence(gate, _capacity_view({"reading": reading, "lever": "aspect_ratio"}))
+    assert running == ("The wing spar cannot carry the gust at the root even with bonded inserts: no fuselage socket "
+                       "carries the centreline moment.")
+    assert gate_sentence(gate, AgentRunView("not_converged")) == (
+        "The wing spar cannot carry the gust at the root even with bonded inserts.")
+
+
+def test_the_growth_sentence_says_would_not_when_the_root_was_never_tried(g1) -> None:
+    """Minor 4: the forecast kept the root where it was, so "would not"; a step taken and undone, "did not"."""
+    grown = g1.model_copy(update={"overwrap_pod_growth": _growth(16.7)})
+    gate = critic.gates_as_dicts([critic.wing_capacity_gate(cad_artifacts(), _growth(16.7), growth_blocks=False)])[0]
+    forecast = {"reading": {"root_scale": 1.0, "aspect_ratio": 12.0, "growth_m": 0.0167}, "lever": "",
+                "forecast_m": [0.0167, 0.0167]}
+    never = replace_view(_capacity_view(forecast), grown)
+    assert gate_sentence(gate, never) == "The pod grew 16.7 mm for the centreline overwrap; a thicker wing root would " \
+                                         "not reduce it."
+    tried = AgentRunView("converged", sizing=grown, critic_log=({"wing_capacity": {"lever": "root"}},
+                                                                 {"wing_capacity": {"lever": "undo_root"}}))
+    assert gate_sentence(gate, tried).endswith("a thicker wing root did not reduce it.")
+
+
+def replace_view(view: AgentRunView, sizing) -> AgentRunView:
+    import dataclasses
+
+    return dataclasses.replace(view, sizing=sizing)
