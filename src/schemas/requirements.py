@@ -4,9 +4,11 @@ from typing import Any, Final, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from src.schemas.retired_payloads import retire_requirement_payload
 from src.units import HOUR_TO_S, KM_TO_M
 
-SensorType = Literal["eo", "eo_ir", "sar", "lidar", "multispectral", "hyperspectral", "sigint", "comms_relay"]
+# No "lidar": removed 2026-12-17 (user decision); saved records naming it load through retired_payloads.
+SensorType = Literal["eo", "eo_ir", "sar", "multispectral", "hyperspectral", "sigint", "comms_relay"]
 FlightControllerId = Literal["cube_orange_plus", "ark_jetson_pab"]
 CUBE_ORANGE_PLUS: Final[str] = "cube_orange_plus"
 ARK_JETSON_PAB: Final[str] = "ark_jetson_pab"  # carries the Jetson Orin NX on the same board stack
@@ -179,6 +181,13 @@ class OperationalRequirements(BaseModel):
                 and data.get("runway_available") is False):
             return {**data, "launch_method": "hand"}
         return data
+
+    @model_validator(mode="before")
+    @classmethod
+    def _retired_payload_as_unstated_custom(cls, data: Any) -> Any:
+        """A saved record naming the removed LiDAR (model or sensor type) loads as an unstated Custom payload; the
+        readers that reopen records say so (retired_payloads.LIDAR_REMOVED_NOTE)."""
+        return retire_requirement_payload(data)
 
     @model_validator(mode="before")
     @classmethod

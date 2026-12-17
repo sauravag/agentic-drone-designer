@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from src.agent.agent_schemas import Altitude, Distance, Duration, Mass, Power, RequirementsDraft, Speed, Temperature
 from src.schemas.components import Payload
 from src.schemas.payload_catalog import SENSOR_LABELS, is_custom_name, payload_spec, resolve_payload_name
+from src.schemas.retired_payloads import LIDAR_REMOVED_NOTE, names_retired_payload
 from src.schemas.requirements import (ARK_JETSON_PAB, CUBE_ORANGE_PLUS, CUSTOM_PAYLOAD, LAYOUT_LABELS,
                                       OperationalRequirements)
 from src.tools.database.matcher import ComponentNotFoundError, match_payload
@@ -99,7 +100,9 @@ def _payload_fields(draft: RequirementsDraft, db_path: Path, notes: list[str]) -
     """Payload model, mass and power. A named catalogue model supplies its datasheet mass and power unless the user
     stated them; otherwise (Custom) the mass must be stated. None when neither a mass nor a known model was given."""
     model: Optional[str] = resolve_payload_name(draft.payload_model) if draft.payload_model else None
-    if draft.payload_model and model is None and not is_custom_name(draft.payload_model):
+    if names_retired_payload(draft.payload_model):
+        notes.append(LIDAR_REMOVED_NOTE)
+    elif draft.payload_model and model is None and not is_custom_name(draft.payload_model):
         notes.append(f"Payload '{draft.payload_model}' is not in the catalogue; treated as a custom payload.")
     spec = payload_spec(model) if model is not None else None
     if spec is None:

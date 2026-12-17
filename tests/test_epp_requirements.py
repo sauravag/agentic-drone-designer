@@ -145,13 +145,16 @@ EPP_FABRICATION_FIELDS = frozenset({"epp_max_panel_length_m", "epp_belly_pad_thi
 # Payload placement Phase A Task 5 (4197bd1): 4.278 -> 4.267 kg. The record's untyped Custom 1 kg payload matches the
 # LiDAR class, which is internal, so the wiring estimate runs its feed from the constant section, not the nose bay
 # (wiring 0.1975 -> 0.1899 kg); the pack and BOM do not change.
+# Task 11c: the LiDAR class was removed from the catalogue (user decision 2026-12-17), so the record's 1 kg Custom
+# payload now matches the next class up, the EO/IR 30x zoom + LRF gimbal (1.4 kg); it is still booked at the stated
+# 1 kg with no sensor type stated (an internal nadir box), so the sizing figures do not move.
 LEGACY_MASTER_MTOW_KG = 4.266959079127029
 LEGACY_MASTER_EMPTY_KG = 1.8259590791270293
 LEGACY_MASTER_BATTERY_KG = 1.441
 LEGACY_MASTER_BOM = {
     "battery": ("Li-ion 18650 high-drain 2.5Ah 2S16P", 1.441), "cruise_esc": ("ESC 60A 2S", 0.0226),
     "cruise_motor": ("Outrunner 2212-1713KV", 0.056), "cruise_propeller": ("Carbon cruise prop 10x8in", 0.02),
-    "flight_controller": ("CubePilot Cube Orange+ (ADS-B carrier)", 0.073), "payload": ("LiDAR mapping unit", 1.2),
+    "flight_controller": ("CubePilot Cube Orange+ (ADS-B carrier)", 0.073), "payload": ("EO/IR 30x zoom + LRF gimbal", 1.4),
 }
 
 

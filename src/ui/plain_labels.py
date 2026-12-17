@@ -50,7 +50,6 @@ SENSOR_TYPE_WORDS: Final[dict[str, str]] = {
     "eo": "EO camera (outside, chin turret)",
     "eo_ir": "EO/IR gimbal (outside, chin turret)",
     "sar": "SAR radar (inside)",
-    "lidar": "LiDAR (inside, belly window)",
     "multispectral": "Multispectral imager (inside, belly window)",
     "hyperspectral": "Hyperspectral imager (inside, belly window)",
     "sigint": "SIGINT receiver (inside)",

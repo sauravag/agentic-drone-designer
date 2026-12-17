@@ -10,6 +10,7 @@ from src.schemas.assumptions import Chemistry
 from src.schemas.requirements import CUBE_ORANGE_PLUS, CUSTOM_PAYLOAD, FlightControllerId
 # SensorType is defined in requirements to avoid an import cycle; components.SensorType stays importable.
 from src.schemas.requirements import SensorType  # noqa: F401  (re-exported)
+from src.schemas.retired_payloads import retire_part_sensor
 from src.units import KWH_TO_J, WH_TO_J
 
 # Any length >= 3 m on a single component almost certainly means a mm/inch unit leak.
@@ -174,7 +175,8 @@ class _SupplyRange(BaseModel):
 
 
 class Payload(_Component, _SupplyRange):
-    sensor_type: SensorType
+    # None only on a saved part whose sensor type left the catalogue (retired_payloads); it carries its mount
+    sensor_type: Optional[SensorType]
     mount: Optional[PayloadMount] = None  # None: derived from sensor_type (payload_mount.mount_of)
     power_w: float = Field(..., ge=0, le=5_000.0)
     length_m: Length
@@ -182,6 +184,12 @@ class Payload(_Component, _SupplyRange):
     height_m: Length
     vendor: Optional[str] = None  # None: a generic sensor class (what Custom payloads are matched against)
     reference_price_usd: Optional[str] = None  # display only, researched 2026-11-18
+
+    @model_validator(mode="before")
+    @classmethod
+    def _retired_sensor_as_unstated(cls, data: Any) -> Any:
+        """A saved LiDAR row (removed 2026-12-17) loads with no sensor type, at the mount it was built with."""
+        return retire_part_sensor(data)
 
 
 class _Avionics(_Component):

@@ -197,13 +197,21 @@ def _spec_of(client_args, requirements, **extra) -> RunSpec:
 
 def test_a_run_without_payload_model_keeps_the_stated_sensor(tmp_path, catalog):
     sheet = {k: v for k, v in _sheet().items() if k != "payload_model"}
-    spec = _spec_of((tmp_path, catalog), {**sheet, "payload_sensor_type": "lidar"})
-    assert spec.requirements.payload_sensor_type == "lidar"
+    spec = _spec_of((tmp_path, catalog), {**sheet, "payload_sensor_type": "multispectral"})
+    assert spec.requirements.payload_sensor_type == "multispectral"
 
 
 def test_a_dropped_sensor_travels_as_a_run_note(tmp_path, catalog):
     from src.ui.presenters import SENSOR_DROPPED_NOTE
-    sheet = _sheet(payload_model="SIYI ZT30", payload_sensor_type="lidar")
+    sheet = _sheet(payload_model="SIYI ZT30", payload_sensor_type="multispectral")
     spec = _spec_of((tmp_path, catalog), sheet, parse_notes=["kept"])
     assert spec.requirements.payload_sensor_type is None
     assert spec.parse_notes == ("kept", SENSOR_DROPPED_NOTE)
+
+
+def test_a_sheet_asking_for_the_removed_lidar_runs_unstated_with_a_note(tmp_path, catalog):
+    from src.schemas.retired_payloads import LIDAR_REMOVED_NOTE
+    sheet = {k: v for k, v in _sheet(payload_sensor_type="lidar").items() if k != "payload_model"}  # a Custom sheet
+    spec = _spec_of((tmp_path, catalog), sheet)
+    assert (spec.requirements.payload_model, spec.requirements.payload_sensor_type) == ("custom", None)
+    assert spec.parse_notes == (LIDAR_REMOVED_NOTE,)

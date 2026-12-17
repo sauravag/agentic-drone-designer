@@ -23,6 +23,7 @@ from src.schemas.propulsion import OperatingPoint, PropulsionMatch
 from src.schemas.requirements import (ARK_JETSON_PAB, CUSTOM_PAYLOAD, GROUND_ANTENNA_MAX_M, GROUND_ANTENNA_MIN_M,
                                       HAND_LAUNCH_DEFAULTS, HAND_LAUNCH_MTOW_CEILING_KG, LAYOUT_LABELS,
                                       MAX_HAND_LAUNCH_STALL_CAP_MS, OperationalRequirements)
+from src.schemas.retired_payloads import retired_payload_note
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, PlantCaseResult, SizingOutput
 from src.tools.flight_control.runtime import (MAX_OVERSHOOT, MAX_SETTLING_S, MAX_STEADY_STATE_ERROR,
                                               MAX_TRANSITION_ALT_LOSS_M)
@@ -90,7 +91,8 @@ def _is_custom_sheet(values: Mapping[str, Any]) -> bool:
 def dropped_sensor_note(values: Mapping[str, Any]) -> Optional[str]:
     """The plain-language note when a stated sensor type is dropped because a named payload model is chosen."""
     stated: Any = values.get("payload_sensor_type")
-    return None if stated in (None, UNSTATED) or _is_custom_sheet(values) else SENSOR_DROPPED_NOTE
+    dropped = None if stated in (None, UNSTATED) or _is_custom_sheet(values) else SENSOR_DROPPED_NOTE
+    return retired_payload_note(values) or dropped  # the removed LiDAR: read as an unstated Custom payload
 
 
 def parse_form(values: dict[str, Any]) -> tuple[Optional[OperationalRequirements], list[str]]:

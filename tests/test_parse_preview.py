@@ -38,7 +38,7 @@ def test_preview_lists_the_stated_sensor(catalog):
 
 
 def test_a_named_model_does_not_state_a_sensor_type(catalog):
-    named = SRS_DRAFT.model_copy(update={"payload_model": "SIYI ZT30", "payload_sensor": "lidar"})
+    named = SRS_DRAFT.model_copy(update={"payload_model": "SIYI ZT30", "payload_sensor": "multispectral"})
     result = preview(ScriptedLLM(draft=named), SRS_PROMPT, catalog)
     assert "payload_sensor_type" not in result.fields
     incomplete = named.model_copy(update={"endurance": None})

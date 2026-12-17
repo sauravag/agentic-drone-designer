@@ -61,7 +61,8 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 # 21: sourced small gensets (later-queue Task 13c): LaunchPoint HPS015 (28 V and 50 V), Foxtech NOVA-2000 and
 #     Gimbaluav FD-2000W rows; the estimate genset rows of 3 kW or less are retired.
 # 22: payloads.mount (payload placement, Phase A): the SAR/GMTI pod row is stored external, the rest derive it.
-CATALOG_VERSION: Final[int] = 22
+# 23: the "LiDAR mapping unit" row removed (user decision 2026-12-17; src/schemas/retired_payloads.py).
+CATALOG_VERSION: Final[int] = 23
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,

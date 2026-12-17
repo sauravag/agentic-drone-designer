@@ -36,8 +36,9 @@ FIXTURE_PRICE_USD: Final[float] = 10.0  # FIXTURE: a test input, not a researche
 # build: the FPV work must leave them byte-identical (bool columns stay TEXT). Moved at the kit-fix merge only by
 # kit-fix's power_modules.min_voltage_v column (ruling K-21); the DDL diff against master 9512142 is that column alone.
 # Payload placement Phase A Task 1 (634b294): `payloads` gains `mount TEXT` (Payload.mount); that column is the whole
-# DDL diff against master d1f3c9a, and every fpv_* table is unchanged.
-FIXED_WING_DDL_SHA256: Final[str] = "1c8e3a34c05782c643e0836c7a3a80223a0b60d7f0bffc267cb02caebf196765"
+# DDL diff against master d1f3c9a, and every fpv_* table is unchanged. Task 11c: `payloads.sensor_type` loses its NOT
+# NULL (Payload.sensor_type is None on a saved part whose sensor type left the catalogue: the LiDAR, 2026-12-17).
+FIXED_WING_DDL_SHA256: Final[str] = "21b692795620d130a5ddca3f8ad5baa680d9b18dd0021b081890806b017b3f4b"
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[1]
 # The research docs whose "## Unpriced parts" bullets declare the parts allowed to show PRICE_NOT_FOUND (PF-7).
 RESEARCH_DOCS: Final[tuple[Path, ...]] = tuple(REPO_ROOT / "docs/research" / name for name in (

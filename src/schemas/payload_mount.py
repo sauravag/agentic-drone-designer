@@ -6,12 +6,11 @@ from src.schemas.components import Payload, PayloadMount
 from src.schemas.payload_catalog import payload_spec
 from src.schemas.requirements import OperationalRequirements, SensorType
 
-# Optical sensors that need a view out: eo/eo_ir hang below the fuselage; lidar and the imagers look through a
-# window in the floor. RF sensors need no optical window (radomes are a spec non-goal), so they sit inside.
+# Optical sensors that need a view out: eo/eo_ir hang below the fuselage; the imagers look through a window in the
+# floor. RF sensors need no optical window (radomes are a spec non-goal), so they sit inside.
 SENSOR_MOUNTS: Final[dict[SensorType, PayloadMount]] = {
     "eo": "external",
     "eo_ir": "external",
-    "lidar": "internal_window",
     "multispectral": "internal_window",
     "hyperspectral": "internal_window",
     "sar": "internal",
@@ -22,8 +21,8 @@ UNSTATED_CUSTOM_MOUNT: Final[PayloadMount] = "internal_window"  # Decision 2: an
 
 
 def mount_of(payload: Payload) -> PayloadMount:
-    """The payload's stated mount, else the one its sensor type implies."""
-    return payload.mount or SENSOR_MOUNTS[payload.sensor_type]
+    """The payload's stated mount, else the one its sensor type implies (none stated: an internal nadir box)."""
+    return payload.mount or custom_mount(payload.sensor_type)
 
 
 def custom_mount(stated: Optional[SensorType]) -> PayloadMount:

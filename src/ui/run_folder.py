@@ -26,6 +26,7 @@ from src.schemas.cost import CostEstimate
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.fpv_requirements import FpvRequirements, load_requirements
 from src.schemas.requirements import OperationalRequirements
+from src.schemas.retired_payloads import LIDAR_REMOVED_NOTE, bom_names_retired, requirements_name_retired
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, RunLineage, SizingOutput
 from src.ui.agent_service import STATUS_ERROR, AgentRunView
 from src.ui.results_summary import VERDICT_LABELS
@@ -210,6 +211,15 @@ def _requirements(run_dir: Path) -> OperationalRequirements:
     return record
 
 
+def _retired_payload_notes(run_dir: Path) -> tuple[str, ...]:
+    """The plain note when the saved requirements or parts list name the removed LiDAR (retired_payloads): the
+    record loads, read as an unstated Custom payload, and the reopened run says why."""
+    requirements = read_json(run_dir / REQUIREMENTS_FILE)
+    named: bool = ((isinstance(requirements, dict) and requirements_name_retired(requirements))
+                   or bom_names_retired(read_json(run_dir / "bom.json")))
+    return (LIDAR_REMOVED_NOTE,) if named else ()
+
+
 def _last_gates(run_dir: Path) -> tuple[tuple[dict[str, Any], ...], tuple[dict[str, Any], ...]]:
     """(critic_log, gates): the log entries and the last entry's gate results."""
     log = _dicts(read_json(run_dir / "critic_log.json"))
@@ -295,7 +305,7 @@ def load_run_view(run_dir: Path) -> AgentRunView:
         cad=_load_stage(run_dir, "cad.json", CADArtifacts, CAD_PATH_FIELDS),
         fcs=_load_stage(run_dir, "fcs.json", FCSArtifacts, FCS_PATH_FIELDS),
         iterations=_count(facts.get("iterations")), warnings=_strings(facts.get("warnings")),
-        assumptions=_strings(facts.get("assumption_notes")), gates=gates, critic_log=log,
+        assumptions=(*_retired_payload_notes(run_dir), *_strings(facts.get("assumption_notes"))), gates=gates, critic_log=log,
         report_path=run_dir / report_name if report_name else None, used_llm=bool(facts.get("used_llm", False)),
         design_assumptions=(_load_stage(run_dir, "assumptions.json", DesignAssumptions)
                             or DEFAULT_ASSUMPTIONS),

@@ -55,11 +55,11 @@ def test_draft_units_are_converted_to_si(db: Path) -> None:
 
 
 def test_parser_carries_a_custom_payload_sensor(db: Path) -> None:
-    draft = RequirementsDraft(mission_name="Lidar", payload_mass=Mass(value=2, unit="kg"), payload_sensor="lidar",
-                              endurance=Duration(value=2, unit="h"), radius=Distance(value=10, unit="km"),
-                              runway_available=True)
+    draft = RequirementsDraft(mission_name="Mapping", payload_mass=Mass(value=2, unit="kg"),
+                              payload_sensor="multispectral", endurance=Duration(value=2, unit="h"),
+                              radius=Distance(value=10, unit="km"), runway_available=True)
     req = to_requirements(draft, db).requirements
-    assert req is not None and req.payload_sensor_type == "lidar"
+    assert req is not None and req.payload_sensor_type == "multispectral"
     named = to_requirements(draft.model_copy(update={"payload_model": "SIYI ZT30"}), db).requirements
     assert named is not None and named.payload_sensor_type is None
 
