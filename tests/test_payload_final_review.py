@@ -65,3 +65,24 @@ def test_pre_phase_a_custom_bom_skips_the_growth_clause() -> None:
                         bom=view.bom.model_copy(update={"payload_booked": booked}))
     got = _payload_got(view)
     assert got.endswith("; inside the pod") and "pod ×" not in got and "fits" not in got
+
+
+# ---------------------------------------------------------------------- M5: the screen's narrow kit catch ---
+@pytest.mark.parametrize("error, logged", [("refusal", False), ("bug", True)], ids=["kit refusal", "other error"])
+def test_screening_airframe_logs_only_unexpected_errors(monkeypatch, caplog, error: str, logged: bool) -> None:
+    pytest.importorskip("build123d")
+    from src.tools.aero_cad import cad_packer
+    from src.tools.fabrication.kit import KitUnavailable
+
+    exc = KitUnavailable("refused") if error == "refusal" else RuntimeError("geometry bug")
+
+    def raises(*args, **kwargs):
+        raise exc
+
+    monkeypatch.setattr(cad_packer, "_kit_airframe", raises)
+    monkeypatch.setattr(cad_packer, "_shell_airframe", lambda *args: "shell")
+    with caplog.at_level(logging.DEBUG, logger=cad_packer.logger.name):
+        got = cad_packer._screening_airframe((None, None, None, None), (None, None, None), (), DEFAULT_FABRICATION)
+    assert got == "shell"
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert bool(errors) is logged

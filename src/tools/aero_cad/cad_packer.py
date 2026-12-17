@@ -459,14 +459,20 @@ def _fixed_parts(bom: SelectedBOM, layout: AircraftLayout, item: PlacedComponent
 def _screening_airframe(design: _Design, shape: tuple[bd.Shape, AirfoilShape, GearGeometry],
                         placed: Sequence[PlacedComponent], settings: FabricationSettings) -> _Airframe:
     """The airframe payload stations are screened against: the kit built around `placed` (every fixed part but the
-    payload; its structure is the payload's keep-out), else the shell model. Quiet: pass 1 reports any refusal."""
+    payload; its structure is the payload's keep-out), else the shell model. A kit refusal is quiet (pass 1 reports
+    it); any other error is logged as an error with its traceback (final review M5) before the shell model is used,
+    as `_airframe` never fails the run on it."""
     sizing, _, _, layout = design
     oml, airfoil, gear = shape
     try:
         return _kit_airframe(sizing, layout, airfoil, placed, settings, gear)
-    except Exception as exc:  # noqa: BLE001 - as `_airframe`; the pass-1 build that follows logs and warns about it
+    except (KitUnavailable, layouts.PusherBoomClearanceError) as exc:
         logger.debug("payload stations screened without a kit (%s: %s)", type(exc).__name__, exc)
-        return _shell_airframe(sizing, layout, airfoil, oml, f"{NO_KIT_PREFIX}{exc}")
+        warning = f"{NO_KIT_PREFIX}{exc}"
+    except Exception as exc:  # noqa: BLE001 - geometry-kernel errors must not fail the run (`_airframe`)
+        logger.exception("payload stations screened without a kit: unexpected error building the kit")
+        warning = f"{NO_KIT_PREFIX}unexpected error building the kit ({type(exc).__name__}: {exc})"
+    return _shell_airframe(sizing, layout, airfoil, oml, warning)
 
 
 def _screened_margin(design: _Design, fixed: Sequence[PlacedComponent], airframe: _Airframe,
