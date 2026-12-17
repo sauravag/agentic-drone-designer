@@ -29,6 +29,7 @@ from src.tools.fabrication.wing_box_bosses import (
 from src.tools.fabrication.kit import KitUnavailable
 from src.tools.fabrication.kit_mass import kit_mass_items, kit_mass_kg
 from src.tools.fabrication.kit_pod import crutch_rails_fit
+from src.tools.fabrication.overwrap import size_overwrap
 from src.tools.fabrication.tubes import (
     MIN_WEB_M,
     NO_PLATE_LOADS,
@@ -43,7 +44,6 @@ from src.tools.fabrication.tubes import (
     manoeuvre_dynamic_pressure_pa,
     plan_spar,
     plate_loads,
-    size_overwrap,
     size_pin,
     BoomTipMass,
     tail_boom_check,

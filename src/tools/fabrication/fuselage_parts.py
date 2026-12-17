@@ -72,9 +72,8 @@ from src.tools.fabrication.tubes import (
     StationRefusal,
     SparPlan,
     boom_tube,
-    overwrap_layers,
-    size_overwrap,
 )
+from src.tools.fabrication.overwrap import overwrap_layers, size_overwrap
 from src.tools.fabrication.pin_holes import hole_tab_bottom_m, hole_tabs
 from src.tools.fabrication.surface_holes import line_lean
 from src.tools.fabrication.wing_parts import (

@@ -48,8 +48,8 @@ from src.tools.fabrication.tubes import (
     plate_loads,
     root_candidates,
     root_torque_nm,
-    size_overwrap,
 )
+from src.tools.fabrication.overwrap import size_overwrap
 from src.tools.fabrication.spar_insert_plan import capacity_refusal, first_group_that_builds, insert_root_groups
 from src.tools.fabrication.wing_parts import root_doubler, spar_depth_at
 from src.tools.fabrication.wing_stiffness import WingStiffness, dbox_material_m2, stiffen_spar, wing_stiffness

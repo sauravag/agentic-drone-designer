@@ -24,7 +24,8 @@ from src.tools.fabrication.kit_pod import (
 )
 from src.tools.fabrication.rib_outline import rect_face
 from src.tools.fabrication.wing_box_bosses import BOSS_LABELS
-from src.tools.fabrication.tubes import MIN_WEB_M, NO_PLATE_LOADS, PinPlan, plate_loads, size_overwrap
+from src.tools.fabrication.overwrap import size_overwrap
+from src.tools.fabrication.tubes import MIN_WEB_M, NO_PLATE_LOADS, PinPlan, plate_loads
 
 SETTINGS = DEFAULT_FABRICATION
 COVER_M = SETTINGS.fuselage_cover_thickness_m
