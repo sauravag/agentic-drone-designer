@@ -84,12 +84,15 @@ class PinOverload(KitUnavailable):
 @dataclass(frozen=True)
 class SparSegment:
     """One telescoping member from y_start_m to y_end_m, with its bonded flush inserts (none unless the plain tube
-    fails at its inboard station: `attach_inserts`)."""
+    fails at its inboard station: `attach_inserts`). `sleeved` (the EPP root only, `spar_insert_plan.sleeved_members`):
+    this member is a bonded sleeve over the next member, which runs through it from the centreline as `inserts[0]`,
+    one piece with no R18 overlap; beyond the credit the next member carries alone."""
 
     tube: TubeStock
     y_start_m: float
     y_end_m: float
     inserts: tuple[SparInsert, ...] = ()
+    sleeved: bool = False
 
 
 @dataclass(frozen=True)

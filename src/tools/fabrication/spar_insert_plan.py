@@ -4,6 +4,10 @@
 the insert roots, the telescoping step with inserts, `attach_inserts` (the placement rules), and the refusal that
 carries the bending capacity multiplier. The insert maths is `spar_inserts`. Imports `tubes`; `tubes` imports this
 module inside the functions that use it.
+
+`sleeved_members` (Task 6c, user decision 2026-12-17, the EPP root only): the next member runs continuously from the
+centreline through the old step, and the root tube is bonded over it as a sleeve, under the same credit, development
+and bond rules as an insert. The built-up plan does not use it.
 """
 
 import math
@@ -31,17 +35,21 @@ from src.tools.fabrication.tubes import (
     _stations,
     all_refused,
     bending_stress_pa,
+    depth_limit_m,
     refusal_rank,
+    telescoping_members,
     torsion_stress_pa,
     unavailable_at,
 )
 
 
-RefusalCause = Literal["strength", "torsion", "bond_length", "overlap_reach", "socket", "no_tube_fits"]
+RefusalCause = Literal["strength", "torsion", "bond_length", "overlap_reach", "sleeve_reach", "socket",
+                       "no_tube_fits"]
 # How much a refusal says about the wing's capacity, to lead `tubes.all_refused`: a strength shortfall (with its
-# multiplier) first, then the insert's own bond and reach, then an insert root's socket; a plain refusal is 0.
+# multiplier) first, then the insert's or sleeve's own bond and reach, then an insert root's socket; a plain
+# refusal is 0.
 CAUSE_RANK: Final[dict[str, int]] = {"strength": 3, "torsion": 3, "no_tube_fits": 3, "bond_length": 2,
-                                      "overlap_reach": 2, "socket": 1}
+                                      "overlap_reach": 2, "sleeve_reach": 2, "socket": 1}
 Built = TypeVar("Built")
 
 
@@ -75,9 +83,11 @@ def _rebuilt_refusal(message: str, y_m: float, cause: RefusalCause, od_m: Option
 
 def segment_section_at(segment: SparSegment, y_m: float) -> TubeStock:
     """The section the strength check credits at y: the member bonded with its inserts up to their credit, else the
-    plain tube."""
+    plain tube (for a sleeve, the continuous tube through it, which carries alone beyond the credit)."""
     if segment.inserts and y_m <= segment.inserts[0].credited_to_m + FIT_EPS_M:
         return bonded_section(segment.tube, [insert.tube for insert in segment.inserts])
+    if segment.sleeved:
+        return segment.inserts[0].tube
     return segment.tube
 
 
@@ -317,3 +327,48 @@ def attach_inserts(segments: Sequence[SparSegment], joint_m: float, cases: Calla
     Each broken rule refuses with its own cause (`WingCapacityRefusal`)."""
     return tuple(replace(segment, inserts=_member_inserts(k, segments, joint_m, cases, settings))
                  for k, segment in enumerate(segments))
+
+
+def _sleeve_reach_refusal(y_m: float, sleeve: TubeStock, inner: TubeStock, end_m: float,
+                          reach_m: float) -> WingCapacityRefusal:
+    text = (f"{unavailable_at(y_m)} (the {sleeve.od_m * 1e3:.0f} mm sleeve must reach y = {end_m * 1e3:.1f} mm for "
+            f"the continuous {inner.od_m * 1e3:.0f} mm tube to carry alone; the foam admits the "
+            f"{sleeve.od_m * 1e3:.0f} mm sleeve to y = {reach_m * 1e3:.1f} mm)")
+    return WingCapacityRefusal(text, y_m=y_m, cause="sleeve_reach", od_m=sleeve.od_m)
+
+
+def sleeved_members(root: TubeStock, joint_m: float, semi_span_m: float, depth_at: Callable[[float], float],
+                    cases: Callable[[float], tuple[LoadCase, ...]],
+                    settings: FabricationSettings) -> tuple[SparSegment, ...]:
+    """The EPP root as a sleeve (user decision 2026-12-17): the flush tube inside `root` runs continuously from the
+    centreline through the old step, and `root` is bonded over it from the centreline as a sleeve.
+    - Credit (as an insert's): the sleeve's section (root + the fewest flush chain, the continuous tube first)
+      to the last station where the continuous tube alone fails (`_plain_fails_to_m`), checked at every credited
+      station (rule 5).
+    - Bond (rule 6): the joint distance develops the bond the joint needs (`insert_bond_length_m`).
+    - Outboard: the sleeve runs one development length past the credit and must end where the foam still admits
+      it (`depth_limit_m`), else a `sleeve_reach` refusal. There is no step overlap (rule 7 does not apply).
+    - The continuous tube carries alone from the sleeve's end, checked there like any member start; it and the
+      members outboard of it telescope (with insert steps) and take inserts by `attach_inserts`.
+    Returns the sleeve (`sleeved`, its chain as inserts over its full length) and the members outboard."""
+    reach = depth_limit_m(depth_at, root.od_m, joint_m, semi_span_m)
+    first = insert_chain(root, 1, settings)
+    if first is None:  # a rod or no flush stock: no tube to run through the sleeve
+        raise capacity_refusal(joint_m, root.od_m, cases(joint_m), settings, among=(root,))
+    inner = first[0]
+    credited = _plain_fails_to_m(SparSegment(inner, joint_m, semi_span_m), cases, settings)
+    stations = [joint_m, *(y for y in _stations(joint_m, semi_span_m) if joint_m < y < credited), credited]
+    chain = _carrying_chain(root, stations, cases, settings)
+    if chain is None:
+        raise _strength_refusal(root, stations, cases, settings)
+    needed = _bond_length_m(cases(joint_m), root, chain, settings)
+    if joint_m - ROOT_SPAN_M < needed - FIT_EPS_M:  # rule 6
+        raise _bond_refusal(joint_m, root, needed, joint_m - ROOT_SPAN_M)
+    end = credited + _development_m(cases(credited), root, chain, settings)
+    members = telescoping_members(inner, joint_m, semi_span_m, depth_at, cases, settings, with_inserts=True)
+    if end > min(reach, members[0].y_end_m - FIT_EPS_M) + FIT_EPS_M:
+        raise _sleeve_reach_refusal(joint_m, root, inner, end, reach)
+    sleeve = SparSegment(root, joint_m, end, tuple(SparInsert(tube=t, y_start_m=ROOT_SPAN_M, y_end_m=end,
+                                                              credited_to_m=credited) for t in chain), sleeved=True)
+    outboard = attach_inserts((replace(members[0], y_start_m=end), *members[1:]), joint_m, cases, settings)
+    return (sleeve, *outboard)

@@ -13,12 +13,19 @@ The formulas are the kit's own (`fabrication.tubes`, `fabrication.wing_stiffness
 so it sits beside sizing and fabrication and both import it. Signatures take plain numbers, not a `SizingOutput` or
 a layout, because sizing calls them inside its MTOW loop.
 
+Inserts (spec addendum, wing root capacity; Task 6c): a fallback only. When no plain root builds (strength, socket
+or insertion), the wing spar is chosen again among the insert roots (`spar_insert_plan.insert_root_groups`: those
+carrying the joint with one flush insert, then two), each telescoped with insert steps and bonded by
+`attach_inserts` and, when the root fails plain at the joint, also as a bonded sleeve over the continuous next
+tube (`spar_insert_plan.sleeved_members`, user decision 2026-12-17); the lighter that builds is kept. The socket
+and the insertion are checked on the host (sleeve) tube. Stiffness credits the tubes alone.
+
 Simplifications: no lift booms (EPP is hand-launched fixed-wing); the socket is one stock tube over the fuselage
 width; tail spars run each panel from its root line (the fuselage axis in sizing).
 """
 from dataclasses import dataclass, replace
 from functools import lru_cache
-from typing import Callable, Final, Iterator, Optional, Sequence
+from typing import Callable, Final, Iterator, Literal, Optional, Sequence
 
 import aerosandbox as asb
 import numpy as np
@@ -29,8 +36,11 @@ from src.tools.fabrication.tubes import (
     DYNAMIC_PRESSURE_FACTOR, FIT_EPS_M, NOMINAL_PIN, RATIO_EPS, ROOT_SPAN_M, SEA_LEVEL_DENSITY_KG_M3, TAIL_CL_MAX,
     ChordsAt, KitUnavailable, LoadCase, SparPlan, SparSegment, SparTorsion, aero_torque_nm, check_insertion,
     elliptic_root_moment_nm, foam_channel_depth_m, lightest_buildable, lightest_first, load_cases,
-    manoeuvre_dynamic_pressure_pa, pick_socket, telescoping_members, tube_ratio,
+    manoeuvre_dynamic_pressure_pa, pick_socket, refusal_rank, telescoping_members, tube_ratio, tube_size_label,
 )
+from src.tools.fabrication.spar_insert_plan import (attach_inserts, capacity_refusal, first_group_that_builds,
+                                                    insert_root_groups, sleeved_members, socket_refusal)
+from src.tools.fabrication.spar_inserts import SparInsert
 from src.tools.fabrication.wing_stiffness import WingStiffness, failures_text, wing_stiffness
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import WING_TAPER_RATIO
@@ -42,6 +52,9 @@ PANELS: Final[int] = 2  # a wing has two panels, each with its own spar members 
 # Memoised wing spar selections: sizing re-evaluates the same MTOW (and so the same frozen inputs) across its
 # airfoil and matching passes; one sizing run sees a few hundred distinct wings.
 WING_SPAR_CACHE_SIZE: Final[int] = 1024
+# A flagged call, not a sourced figure (plan Task 6c; spec addendum decision 4): an insertion below 1.05 x the
+# min_insertion_diameters x OD it needs is reported as tight (the spec's 55 mm of 54 mm for an 18 mm root).
+TIGHT_INSERTION_FACTOR: Final[float] = 1.05
 
 
 @lru_cache(maxsize=64)
@@ -102,11 +115,14 @@ class WingSparInputs:
 def panel_tube_volume_m3(segments: Sequence[SparSegment], root_start_m: float, settings: FabricationSettings) -> float:
     """Carbon volume of one panel's spar members as the kit cuts them: the root member from `root_start_m` (the
     centreline for a wing, inside its socket) to its step, each outer member over its segment plus its R18 overlap
-    of min_insertion_diameters x OD into the member inboard, plus each bonded insert over its physical extent."""
+    of min_insertion_diameters x OD into the member inboard, plus each bonded insert over its physical extent. A
+    member continuing through a sleeve (`SparSegment.sleeved` inboard of it) has no overlap: its part inside the sleeve
+    is the sleeve's first insert, so the continuous tube is booked once, at its real length."""
     root, *outer = segments
     volume = root.tube.area_m2 * (root.y_end_m - root_start_m)
-    for seg in outer:
-        volume += seg.tube.area_m2 * (seg.y_end_m - seg.y_start_m + settings.min_insertion_diameters * seg.tube.od_m)
+    for inboard, seg in zip(segments, outer):
+        overlap = 0.0 if inboard.sleeved else settings.min_insertion_diameters * seg.tube.od_m
+        volume += seg.tube.area_m2 * (seg.y_end_m - seg.y_start_m + overlap)
     return volume + sum(i.tube.area_m2 * (i.y_end_m - i.y_start_m) for seg in segments for i in seg.inserts)
 
 
@@ -132,7 +148,46 @@ class WingSpar:
         return self.plan.stiffness
 
     def mass_kg(self, settings: FabricationSettings) -> float:
+        """Members, bonded inserts and sockets of both panels (`wing_spar_mass_kg`)."""
         return wing_spar_mass_kg(self.plan, settings)
+
+    def insertion_note(self, settings: FabricationSettings) -> Optional[str]:
+        """The root's insertion when it carries bonded inserts or is a sleeve: the joint distance (skin to
+        centreline) available against min_insertion_diameters x the host OD needed, "(tight)" below
+        TIGHT_INSERTION_FACTOR x needed. None when the root member has no insert (`insert_notes` names an outer
+        member's)."""
+        root = self.plan.segments[0]
+        if not root.inserts:
+            return None
+        available, needed = self.plan.joint_y_m, settings.min_insertion_diameters * root.tube.od_m
+        tight = " (tight)" if available < TIGHT_INSERTION_FACTOR * needed else ""
+        insertion = f"insertion {available * MM_PER_M:.0f} mm of {needed * MM_PER_M:.0f} mm needed{tight}"
+        if root.sleeved:
+            continuous, *inside = root.inserts
+            extra = f" ({_inserts_text(inside)} inside it)" if inside else ""
+            return (f"spar root: a {tube_size_label(continuous.tube)} tube continuous from the centreline{extra} "
+                    f"with a bonded {tube_size_label(root.tube)} sleeve to y = {root.y_end_m * MM_PER_M:.0f} mm: "
+                    f"{insertion}")
+        return f"spar root {root.tube.od_m * MM_PER_M:.0f} mm with {_inserts_text(root.inserts)}: {insertion}"
+
+    def insert_notes(self, settings: FabricationSettings) -> tuple[str, ...]:
+        """Every bonded insert or sleeve on the spar: the root's `insertion_note`, then one note per outer member
+        with inserts (its size and span, and where its inserts run)."""
+        root_note = self.insertion_note(settings)
+        notes = [] if root_note is None else [root_note]
+        for k, seg in enumerate(self.plan.segments[1:], start=2):
+            if seg.inserts:
+                start, end = seg.inserts[0].y_start_m, seg.inserts[0].y_end_m
+                notes.append(f"spar member {k} ({tube_size_label(seg.tube)}, y = {seg.y_start_m * MM_PER_M:.0f}-"
+                             f"{seg.y_end_m * MM_PER_M:.0f} mm) with {_inserts_text(seg.inserts)} from y = "
+                             f"{start * MM_PER_M:.0f} to {end * MM_PER_M:.0f} mm")
+        return tuple(notes)
+
+
+def _inserts_text(inserts: Sequence[SparInsert]) -> str:
+    """'a bonded 16x14 mm insert', or 'bonded 16x14 mm and 14x12 mm inserts'."""
+    labels = [tube_size_label(insert.tube) for insert in inserts]
+    return f"a bonded {labels[0]} insert" if len(labels) == 1 else f"bonded {' and '.join(labels)} inserts"
 
 
 def _stock(settings: FabricationSettings) -> list[TubeStock]:
@@ -207,54 +262,138 @@ class _TooFlexible(KitUnavailable):
     """A root whose telescoping spar fails R43/R44 with the tube alone (`epp_wing_spar` reports `_wing_failure`)."""
 
 
+@dataclass(frozen=True)
+class _WingSearch:
+    """One `epp_wing_spar` call's fixed inputs: the wing, its settings, whether the kit checks the R14 insertion,
+    the flight torsion, the foam depth and the centreline moment the socket carries."""
+
+    wing: WingSparInputs
+    settings: FabricationSettings
+    insertion: bool
+    torsion: SparTorsion
+    depth: DepthAt
+    centre_moment_nm: float
+
+    def cases(self, y_m: float) -> tuple[LoadCase, ...]:
+        return load_cases(self.wing.mtow_kg, self.wing.semi_span_m, y_m, None, self.torsion, self.settings)
+
+    def mass_kg(self, spar: WingSpar) -> float:
+        return spar.mass_kg(self.settings)
+
+
+Layout = Literal["plain", "inserts", "sleeve"]
+
+
+def _members(search: _WingSearch, root: TubeStock, layout: Layout) -> tuple[SparSegment, ...]:
+    """The root's members to the tip: plain (today's rule), with insert steps and `attach_inserts`, or as a sleeve
+    over the continuous next tube (`sleeved_members`)."""
+    wing, settings = search.wing, search.settings
+    if layout == "sleeve":
+        return sleeved_members(root, wing.joint_y_m, wing.semi_span_m, search.depth, search.cases, settings)
+    members = telescoping_members(root, wing.joint_y_m, wing.semi_span_m, search.depth, search.cases, settings,
+                                  with_inserts=layout == "inserts")
+    return members if layout == "plain" else attach_inserts(members, wing.joint_y_m, search.cases, settings)
+
+
+def _build_spar(search: _WingSearch, root: TubeStock, *, layout: Layout, reports: list[WingStiffness],
+                refusals: list[KitUnavailable]) -> WingSpar:
+    """One root's spar in `layout` (`_members`), checked for R43/R44 with the tubes alone (a sleeve or insert is not
+    credited), then its socket and (with `insertion`) its R14 insertion on the host tube. Appends the stiffness
+    report to `reports` and a socket or insertion refusal to `refusals`."""
+    wing, settings = search.wing, search.settings
+    segments = _members(search, root, layout)
+    plan = _checked_plan(segments, wing)
+    report = _stiffness(plan, wing, settings)
+    reports.append(report)
+    if not report.passes:
+        raise _TooFlexible(failures_text(report))
+    try:
+        try:
+            socket = pick_socket(root, search.centre_moment_nm, settings)
+        except KitUnavailable as exc:
+            if not segments[0].inserts:
+                raise
+            raise socket_refusal(exc, wing.joint_y_m, root) from exc
+        if search.insertion:
+            check_insertion(wing.joint_y_m, root, settings)
+    except KitUnavailable as exc:
+        refusals.append(exc)
+        raise
+    return WingSpar(replace(plan, socket=socket, centre_moment_nm=search.centre_moment_nm, stiffness=report,
+                            dbox_thickness_m=None), search.torsion.flight_torque_at(wing.joint_y_m))
+
+
+def _insert_spar(search: _WingSearch) -> WingSpar:
+    """The fallback: the lightest spar over the roots carrying the joint with one flush insert, else over those
+    needing two (`insert_root_groups`). Each root whose plain tube fails at the joint is built as a sleeve over the
+    continuous next tube and with insert steps and `attach_inserts`; the lighter that builds is kept. Raises
+    the strongest single refusal met (`refusal_rank`: a `WingCapacityRefusal` leads, the first on a tie), or
+    `capacity_refusal` at the joint when no root carries it at all."""
+    joint = search.wing.joint_y_m
+    reports: list[WingStiffness] = []
+    refusals: list[KitUnavailable] = []
+    met: list[KitUnavailable] = []  # every layout's own refusal, for a short lead (no `all_refused` roll-up)
+
+    def build(root: TubeStock) -> WingSpar:
+        fails_plain = tube_ratio(root, search.cases(joint), search.settings) > 1.0 + RATIO_EPS
+        built: list[WingSpar] = []
+        # the sleeve first (the user's EPP root, 2026-12-17): it leads a tied refusal and keeps a tied mass
+        for layout in ("sleeve", "inserts") if fails_plain else ("inserts",):
+            try:
+                built.append(_build_spar(search, root, layout=layout, reports=reports, refusals=refusals))
+            except KitUnavailable as exc:
+                met.append(exc)
+        if not built:
+            raise met[-1]
+        return min(built, key=search.mass_kg)
+
+    def lightest(group: Sequence[TubeStock]) -> WingSpar:
+        return lightest_buildable(group, build, search.mass_kg, none_fits=KitUnavailable("no insert root"))
+
+    groups = insert_root_groups(search.depth(joint), search.cases(joint), search.settings)
+    none_fits = capacity_refusal(joint, search.depth(joint), search.cases(joint), search.settings)
+    try:
+        return first_group_that_builds(groups, lightest, none_fits=none_fits)
+    except KitUnavailable:
+        raise (max(met, key=refusal_rank) if met else none_fits) from None
+
+
 @lru_cache(maxsize=WING_SPAR_CACHE_SIZE)
 def epp_wing_spar(wing: WingSparInputs, settings: FabricationSettings, *, insertion: bool = False) -> WingSpar:
-    """K-36: the lightest spar (`WingSpar.mass_kg`, members and sockets; ties to the smaller root OD) over every root
-    tube that fits the foam depth to the tip (telescoping down where needed), carries the flight bending and torque at
-    every member's root (R24/R25), passes R44 (tip deflection <= 5 % semi-span at 1 g) and R43 (reversal > 1.15 V_NE)
-    with the tubes alone, has a fuselage socket (`tubes.pick_socket`) and, with `insertion` (the kit, at its pod's
-    joint), reaches min_insertion_diameters x OD into it (R14). Sizing leaves `insertion` off: its analytic pod's
-    joint is not the kit's, whose pod the kit search widens. Raises `SparTubeError` naming the failing check when none
-    passes: the first socket or insertion refusal when only those failed, else `_wing_failure`. Memoised on the
-    frozen inputs (the result is immutable)."""
+    """K-36: the lightest spar (`WingSpar.mass_kg`, members, inserts and sockets; ties to the smaller root OD) over
+    every root tube that fits the foam depth to the tip (telescoping down where needed), carries the flight bending
+    and torque at every member's root (R24/R25), passes R44 (tip deflection <= 5 % semi-span at 1 g) and R43
+    (reversal > 1.15 V_NE) with the tubes alone, has a fuselage socket (`tubes.pick_socket`) and, with `insertion`
+    (the kit, at its pod's joint), reaches min_insertion_diameters x OD into it (R14). Sizing leaves `insertion` off:
+    its analytic pod's joint is not the kit's, whose pod the kit search widens.
+
+    The plain roots first, exactly as before Task 6c; only when none builds (strength, socket or insertion) the
+    bonded-insert fallback (`_insert_spar`). Raises `SparTubeError` when that refuses too: the plain refusal (the
+    first socket or insertion refusal when only those failed, else `_wing_failure`), then the fallback's, with the
+    `bending_multiplier` of a strength refusal. Memoised on the frozen inputs (the result is immutable)."""
     if wing.semi_span_m <= wing.joint_y_m + FIT_EPS_M:
         raise SparTubeError(f"the wing's semi-span ({wing.semi_span_m:.3f} m) does not reach past the fuselage "
                             f"joint (y = {wing.joint_y_m:.3f} m)")
-    torsion = _wing_torsion(wing, settings)
-
-    def cases(y_m: float) -> tuple[LoadCase, ...]:
-        return load_cases(wing.mtow_kg, wing.semi_span_m, y_m, None, torsion, settings)
-
-    depth = foam_depth_at(wing.spar_thickness_ratio, wing.chord_at, settings)
-    roots = _roots(_stock(settings), wing.joint_y_m, depth, cases, settings)
-    centre_moment = _centre_moment_nm(wing, settings)
+    search = _WingSearch(wing, settings, insertion, _wing_torsion(wing, settings),
+                         foam_depth_at(wing.spar_thickness_ratio, wing.chord_at, settings),
+                         _centre_moment_nm(wing, settings))
+    roots = _roots(_stock(settings), wing.joint_y_m, search.depth, search.cases, settings)
     reports: list[WingStiffness] = []  # the stiffness of each root that telescoped to the tip, in root order
     refusals: list[KitUnavailable] = []  # socket and insertion refusals of roots that passed the stiffness checks
 
     def build(root: TubeStock) -> WingSpar:
-        segments = telescoping_members(root, wing.joint_y_m, wing.semi_span_m, depth, cases, settings)
-        plan = _checked_plan(segments, wing)
-        report = _stiffness(plan, wing, settings)
-        reports.append(report)
-        if not report.passes:
-            raise _TooFlexible(failures_text(report))
-        try:
-            socket = pick_socket(root, centre_moment, settings)
-            if insertion:
-                check_insertion(wing.joint_y_m, root, settings)
-        except KitUnavailable as exc:
-            refusals.append(exc)
-            raise
-        return WingSpar(replace(plan, socket=socket, centre_moment_nm=centre_moment, stiffness=report,
-                                dbox_thickness_m=None), torsion.flight_torque_at(wing.joint_y_m))
+        return _build_spar(search, root, layout="plain", reports=reports, refusals=refusals)
 
     try:
-        return lightest_buildable(roots, build, lambda spar: spar.mass_kg(settings),
-                                  none_fits=KitUnavailable("no root tube"))
+        return lightest_buildable(roots, build, search.mass_kg, none_fits=KitUnavailable("no root tube"))
     except KitUnavailable:
-        if refusals:
-            raise SparTubeError(str(refusals[0])) from refusals[0]
-        raise SparTubeError(_wing_failure(roots, reports[-1] if reports else None, wing, depth)) from None
+        plain = str(refusals[0]) if refusals else _wing_failure(roots, reports[-1] if reports else None, wing,
+                                                                search.depth)
+    try:
+        return _insert_spar(search)
+    except KitUnavailable as fallback:
+        raise SparTubeError(f"{plain}; with bonded inserts: {fallback}",
+                            bending_multiplier=getattr(fallback, "multiplier", None)) from fallback
 
 
 def tail_panel_load_n(panel_area_m2: float, v_stall_ms: float, v_loiter_ms: float,
