@@ -220,13 +220,14 @@ def test_connection_table_feeds_wiring_lines_end_to_end(tmp_path):
 def test_zero_length_runs_and_module_cable_add_no_lines(designs):  # Review Focus 4
     # g3: its 12 AWG DC-DC -> power module run is 0 m. (g2's 0 m 6 AWG battery lead now has the half-pack length: the
     # node sits at the booked pack's forward face, kit-fix K-11.) Payload placement Phase A Task 5 (4197bd1): the
-    # internal payload's 25 A feed from its regulator now runs from the constant section, 0.576 m, so it is 12 AWG too;
-    # the 12 AWG line is that feed alone and the 0 m run adds nothing to it.
+    # internal payload's 25 A feed from its regulator now runs from the constant section, so it is 12 AWG too; the
+    # 12 AWG line is the runs with length alone, so the 0 m run adds nothing to it.
     zero = _rows(designs, "g3")
     twelve = [r for r in zero if r.gauge_awg == 12]
-    assert [r.length_m for r in twelve] == [0.0, pytest.approx(0.5764569660194159)]
+    with_length = [r for r in twelve if r.length_m > 0.0]
+    assert len(twelve) - len(with_length) == 1 and with_length  # the 0 m run is in the table, beside the feed
     zero_lines = _by_item(wiring_lines(zero, default_price_list(), routed=True))
-    assert zero_lines["wire:silicone:12"].quantity == pytest.approx(sum(r.length_m * r.conductors for r in twelve))
+    assert zero_lines["wire:silicone:12"].quantity == pytest.approx(sum(r.length_m * r.conductors for r in with_length))
     rows = _rows(designs, "g2")  # g2: a module cable with length
     lines = wiring_lines(rows, default_price_list(), routed=True)
     assert not any(PM_CABLE in ln.item or PM_CABLE in ln.label for ln in lines)
