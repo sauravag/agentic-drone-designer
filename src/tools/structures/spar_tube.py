@@ -295,16 +295,18 @@ def _members(search: _WingSearch, root: TubeStock, layout: Layout) -> tuple[Spar
     return members if layout == "plain" else attach_inserts(members, wing.joint_y_m, search.cases, settings)
 
 
-def _build_spar(search: _WingSearch, root: TubeStock, *, layout: Layout, reports: list[WingStiffness],
-                refusals: list[KitUnavailable]) -> WingSpar:
+def _build_spar(search: _WingSearch, root: TubeStock, *, layout: Layout,
+                reports: Optional[list[WingStiffness]] = None,
+                refusals: Optional[list[KitUnavailable]] = None) -> WingSpar:
     """One root's spar in `layout` (`_members`), checked for R43/R44 with the tubes alone (a sleeve or insert is not
-    credited), then its socket and (with `insertion`) its R14 insertion on the host tube. Appends the stiffness
-    report to `reports` and a socket or insertion refusal to `refusals`."""
+    credited), then its socket and (with `insertion`) its R14 insertion on the host tube. When given, appends the
+    stiffness report to `reports` and a socket or insertion refusal to `refusals` (the plain pass's message)."""
     wing, settings = search.wing, search.settings
     segments = _members(search, root, layout)
     plan = _checked_plan(segments, wing)
     report = _stiffness(plan, wing, settings)
-    reports.append(report)
+    if reports is not None:
+        reports.append(report)
     if not report.passes:
         raise _TooFlexible(failures_text(report))
     try:
@@ -317,7 +319,8 @@ def _build_spar(search: _WingSearch, root: TubeStock, *, layout: Layout, reports
         if search.insertion:
             check_insertion(wing.joint_y_m, root, settings)
     except KitUnavailable as exc:
-        refusals.append(exc)
+        if refusals is not None:
+            refusals.append(exc)
         raise
     return WingSpar(replace(plan, socket=socket, centre_moment_nm=search.centre_moment_nm, stiffness=report,
                             dbox_thickness_m=None), search.torsion.flight_torque_at(wing.joint_y_m))
@@ -326,13 +329,10 @@ def _build_spar(search: _WingSearch, root: TubeStock, *, layout: Layout, reports
 def _insert_spar(search: _WingSearch) -> WingSpar:
     """The fallback: the lightest spar over the roots carrying the joint with one flush insert, else over those
     needing two (`insert_root_groups`). Each root whose plain tube fails at the joint is built as a sleeve over the
-    continuous next tube and with insert steps and `attach_inserts`; the lighter that builds is kept. Raises
-    the strongest single refusal met (`refusal_rank`: a `WingCapacityRefusal` leads, the first on a tie), or
-    `capacity_refusal` at the joint when no root carries it at all."""
+    continuous next tube and with insert steps and `attach_inserts`; the lighter that builds is kept. When none
+    builds, raises `_deepest_refusal`."""
     joint = search.wing.joint_y_m
-    reports: list[WingStiffness] = []
-    refusals: list[KitUnavailable] = []
-    met: list[KitUnavailable] = []  # every layout's own refusal, for a short lead (no `all_refused` roll-up)
+    met: list[tuple[TubeStock, KitUnavailable]] = []  # each root's own refusal per layout (no `all_refused` roll-up)
 
     def build(root: TubeStock) -> WingSpar:
         fails_plain = tube_ratio(root, search.cases(joint), search.settings) > 1.0 + RATIO_EPS
@@ -340,22 +340,37 @@ def _insert_spar(search: _WingSearch) -> WingSpar:
         # the sleeve first (the user's EPP root, 2026-12-17): it leads a tied refusal and keeps a tied mass
         for layout in ("sleeve", "inserts") if fails_plain else ("inserts",):
             try:
-                built.append(_build_spar(search, root, layout=layout, reports=reports, refusals=refusals))
+                built.append(_build_spar(search, root, layout=layout))
             except KitUnavailable as exc:
-                met.append(exc)
+                met.append((root, exc))
         if not built:
-            raise met[-1]
+            raise met[-1][1]
         return min(built, key=search.mass_kg)
 
     def lightest(group: Sequence[TubeStock]) -> WingSpar:
         return lightest_buildable(group, build, search.mass_kg, none_fits=KitUnavailable("no insert root"))
 
     groups = insert_root_groups(search.depth(joint), search.cases(joint), search.settings)
-    none_fits = capacity_refusal(joint, search.depth(joint), search.cases(joint), search.settings)
-    try:
-        return first_group_that_builds(groups, lightest, none_fits=none_fits)
+    if not groups:
+        raise _deepest_refusal(search, met)
+    try:  # `none_fits` is never raised here: the groups are not empty
+        return first_group_that_builds(groups, lightest, none_fits=KitUnavailable("no insert root"))
     except KitUnavailable:
-        raise (max(met, key=refusal_rank) if met else none_fits) from None
+        raise _deepest_refusal(search, met) from None
+
+
+def _deepest_refusal(search: _WingSearch, met: Sequence[tuple[TubeStock, KitUnavailable]]) -> KitUnavailable:
+    """Ruling (Task 6c fix round 1; spec lever 4): the refusal of the deepest stock tube that fits the joint, so its
+    cause, text and multiplier agree. Its own strongest layout refusal (`refusal_rank`, the first on a tie) when it
+    was built; else `capacity_refusal` at the joint, which names the deepest tube with its longest flush chain and
+    the bending capacity it still needs (or that no tube fits)."""
+    joint, settings = search.wing.joint_y_m, search.settings
+    depth = search.depth(joint)
+    fits = [t.od_m for t in settings.tubes if t.od_m <= depth + FIT_EPS_M]
+    deepest = [exc for root, exc in met if fits and root.od_m >= max(fits) - FIT_EPS_M]
+    if deepest:
+        return max(deepest, key=refusal_rank)
+    return capacity_refusal(joint, depth, search.cases(joint), settings)
 
 
 @lru_cache(maxsize=WING_SPAR_CACHE_SIZE)

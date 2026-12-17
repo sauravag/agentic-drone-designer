@@ -329,12 +329,24 @@ def attach_inserts(segments: Sequence[SparSegment], joint_m: float, cases: Calla
                  for k, segment in enumerate(segments))
 
 
-def _sleeve_reach_refusal(y_m: float, sleeve: TubeStock, inner: TubeStock, end_m: float,
-                          reach_m: float) -> WingCapacityRefusal:
-    text = (f"{unavailable_at(y_m)} (the {sleeve.od_m * 1e3:.0f} mm sleeve must reach y = {end_m * 1e3:.1f} mm for "
-            f"the continuous {inner.od_m * 1e3:.0f} mm tube to carry alone; the foam admits the "
-            f"{sleeve.od_m * 1e3:.0f} mm sleeve to y = {reach_m * 1e3:.1f} mm)")
+def _sleeve_reach_refusal(y_m: float, sleeve: TubeStock, inner: TubeStock, end_m: float, foam_reach_m: float,
+                          inner_end_m: float) -> WingCapacityRefusal:
+    """The sleeve cannot reach `end_m`: names what binds, the foam's room for the sleeve's OD or, when it ends
+    first, the continuous tube's own end."""
+    if inner_end_m - FIT_EPS_M < foam_reach_m:
+        limit = f"the continuous {inner.od_m * 1e3:.0f} mm tube ends at y = {inner_end_m * 1e3:.1f} mm"
+    else:
+        limit = f"the foam admits {sleeve.od_m * 1e3:.0f} mm only to y = {foam_reach_m * 1e3:.1f} mm"
+    text = (f"the {sleeve.od_m * 1e3:.0f} mm sleeve has to reach y = {end_m * 1e3:.1f} mm for the continuous "
+            f"{inner.od_m * 1e3:.0f} mm tube to carry alone; {limit}")
     return WingCapacityRefusal(text, y_m=y_m, cause="sleeve_reach", od_m=sleeve.od_m)
+
+
+def _sleeve_bond_refusal(y_m: float, sleeve: TubeStock, inner: TubeStock, needed_m: float,
+                         available_m: float) -> WingCapacityRefusal:
+    text = (f"the bonded {sleeve.od_m * 1e3:.0f} mm sleeve needs {needed_m * 1e3:.1f} mm of bond over the continuous "
+            f"{inner.od_m * 1e3:.0f} mm tube; the joint gives {available_m * 1e3:.1f} mm (skin to centreline)")
+    return WingCapacityRefusal(text, y_m=y_m, cause="bond_length", od_m=sleeve.od_m)
 
 
 def sleeved_members(root: TubeStock, joint_m: float, semi_span_m: float, depth_at: Callable[[float], float],
@@ -347,11 +359,11 @@ def sleeved_members(root: TubeStock, joint_m: float, semi_span_m: float, depth_a
       station (rule 5).
     - Bond (rule 6): the joint distance develops the bond the joint needs (`insert_bond_length_m`).
     - Outboard: the sleeve runs one development length past the credit and must end where the foam still admits
-      it (`depth_limit_m`), else a `sleeve_reach` refusal. There is no step overlap (rule 7 does not apply).
+      its OD and before the continuous tube's own end (both `depth_limit_m`), else a `sleeve_reach` refusal naming
+      the limit that binds. There is no step overlap (rule 7 does not apply).
     - The continuous tube carries alone from the sleeve's end, checked there like any member start; it and the
       members outboard of it telescope (with insert steps) and take inserts by `attach_inserts`.
     Returns the sleeve (`sleeved`, its chain as inserts over its full length) and the members outboard."""
-    reach = depth_limit_m(depth_at, root.od_m, joint_m, semi_span_m)
     first = insert_chain(root, 1, settings)
     if first is None:  # a rod or no flush stock: no tube to run through the sleeve
         raise capacity_refusal(joint_m, root.od_m, cases(joint_m), settings, among=(root,))
@@ -363,11 +375,15 @@ def sleeved_members(root: TubeStock, joint_m: float, semi_span_m: float, depth_a
         raise _strength_refusal(root, stations, cases, settings)
     needed = _bond_length_m(cases(joint_m), root, chain, settings)
     if joint_m - ROOT_SPAN_M < needed - FIT_EPS_M:  # rule 6
-        raise _bond_refusal(joint_m, root, needed, joint_m - ROOT_SPAN_M)
+        raise _sleeve_bond_refusal(joint_m, root, inner, needed, joint_m - ROOT_SPAN_M)
     end = credited + _development_m(cases(credited), root, chain, settings)
+    foam_reach = depth_limit_m(depth_at, root.od_m, joint_m, semi_span_m)
+    inner_end = depth_limit_m(depth_at, inner.od_m, joint_m, semi_span_m)  # where telescoping steps the tube down
+    if end > min(foam_reach, inner_end - FIT_EPS_M) + FIT_EPS_M:
+        raise _sleeve_reach_refusal(joint_m, root, inner, end, foam_reach, inner_end)
     members = telescoping_members(inner, joint_m, semi_span_m, depth_at, cases, settings, with_inserts=True)
-    if end > min(reach, members[0].y_end_m - FIT_EPS_M) + FIT_EPS_M:
-        raise _sleeve_reach_refusal(joint_m, root, inner, end, reach)
+    if end > members[0].y_end_m - FIT_EPS_M:  # telescoping's own bisection of the same step, to its tolerance
+        raise _sleeve_reach_refusal(joint_m, root, inner, end, foam_reach, members[0].y_end_m)
     sleeve = SparSegment(root, joint_m, end, tuple(SparInsert(tube=t, y_start_m=ROOT_SPAN_M, y_end_m=end,
                                                               credited_to_m=credited) for t in chain), sleeved=True)
     outboard = attach_inserts((replace(members[0], y_start_m=end), *members[1:]), joint_m, cases, settings)

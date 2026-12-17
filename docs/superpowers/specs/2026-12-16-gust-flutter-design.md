@@ -259,6 +259,12 @@ Each lever runs only when the one before it still leaves the wing refused.
   with inserts, and the lighter that builds is kept (K-36). The sleeve is tried first, so it leads a tied
   refusal. The built-up plan (Task 6b) is unchanged. The sleeve code sits in `spar_insert_plan` beside the insert
   rules.
+- **Refusal (ruling, Task 6c fix round 1).** The EPP fallback's refusal comes from the deepest stock tube that fits
+  the joint (lever 4): that root's own strongest layout refusal, or, when it carries nothing even with two inserts,
+  `capacity_refusal` with its multiplier. Cause, text and multiplier therefore name the same tube. A sleeve
+  refusal says what binds: for reach, "the 18 mm sleeve has to reach y = … mm …; the foam admits 18 mm only to
+  y = … mm" (or "the continuous … mm tube ends at y = … mm" when that ends first); for bond, "the bonded … mm
+  sleeve needs … mm of bond over the continuous … mm tube; the joint gives … mm".
 - **Notes.** The insertion note describes the sleeve: "spar root: a 16x14 mm tube continuous from the centreline
   with a bonded 18x16 mm sleeve to y = … mm: insertion … mm of … mm needed (tight)". Every outer member with
   inserts gets its own note (`WingSpar.insert_notes`).

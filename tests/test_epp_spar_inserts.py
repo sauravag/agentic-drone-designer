@@ -14,6 +14,7 @@ gives g1_epp_hand x1.425 on 18x16 under the gusts.
 import dataclasses
 from typing import Callable, Final
 
+import numpy as np
 import pytest
 
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings, TubeStock
@@ -23,6 +24,7 @@ from src.tools.fabrication.spar_insert_plan import WingCapacityRefusal, sleeved_
 from src.tools.fabrication.spar_inserts import SparInsert, bonded_section, development_length_m
 from src.tools.fabrication.tubes import (NOMINAL_PIN, RATIO_EPS, LoadCase, SparPlan, SparSegment, depth_limit_m,
                                          load_cases, tube_ratio)
+from src.tools.sizing.epp_mass import wing_spar_inputs
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.mission_solver import size_aircraft
 from src.tools.structures import spar_tube
@@ -135,7 +137,69 @@ def test_the_18mm_sleeve_at_the_gust_need_reports_its_foam_shortfall(wing: WingS
     with pytest.raises(WingCapacityRefusal) as refused:
         _sleeve(wing, T(18, 16), _overload(wing, EPP_GUST_NEED))
     assert refused.value.cause == "sleeve_reach" and refused.value.multiplier is None
-    assert "the foam admits the 18 mm sleeve to y = 154.8 mm" in str(refused.value)
+    assert str(refused.value) == ("the 18 mm sleeve has to reach y = 356.7 mm for the continuous 16 mm tube to carry "
+                                  "alone; the foam admits 18 mm only to y = 154.8 mm")
+
+
+def test_the_sleeves_bond_refusal_names_the_sleeve(wing: WingSparInputs) -> None:
+    with pytest.raises(WingCapacityRefusal) as refused:
+        _sleeve(wing, T(16, 14), _overload(wing, EPP_GUST_NEED))
+    assert refused.value.cause == "bond_length"
+    assert str(refused.value) == ("the bonded 16 mm sleeve needs 73.3 mm of bond over the continuous 14 mm tube; "
+                                  "the joint gives 55.0 mm (skin to centreline)")
+
+
+# ------------------------------------------------------------- synthetic wing (the sleeve's rules) ---
+# Foam depth in steps and a moment profile in multiples of the plain 18x16 capacity: 18 mm fits to 200 mm, 16 mm
+# to 500 mm, 14 mm to `end_14`, 12 mm to the 1 m tip. The joint is 100 mm out. The profile makes the 14x12 member
+# fail plain at its start (0.65 of 18x16 > its 0.58) while the continuous 16x14 carries alone from 119 mm.
+SYNTH_JOINT_M: Final[float] = 0.10
+SYNTH_TIP_M: Final[float] = 1.0
+SYNTH_PROFILE: Final[tuple[tuple[float, float], ...]] = (
+    (0.0, 1.2), (0.08, 1.2), (0.12, 0.76), (0.5, 0.65), (0.53, 0.45), (1.0, 0.05))
+
+
+def _steps(*steps: tuple[float, float]) -> Callable[[float], float]:
+    def depth(y: float) -> float:
+        return next((d for y_end, d in steps if y < y_end), steps[-1][1])
+    return depth
+
+
+def _profile(points: tuple[tuple[float, float], ...]) -> Callable[[float], tuple[LoadCase, ...]]:
+    capacity = 1.0 / tube_ratio(T(18, 16), ((1.0, 0.0),), SETTINGS)
+    ys, multiples = zip(*points)
+    return lambda y: ((float(np.interp(y, ys, multiples)) * capacity, 0.0),)
+
+
+def _synthetic(end_14: float, profile: tuple[tuple[float, float], ...] = SYNTH_PROFILE) -> tuple[SparSegment, ...]:
+    depth = _steps((0.20, 0.0185), (0.50, 0.0165), (end_14, 0.0145), (9.0, 0.0125))
+    return sleeved_members(T(18, 16), SYNTH_JOINT_M, SYNTH_TIP_M, depth, _profile(profile), SETTINGS)
+
+
+def test_a_member_outboard_of_the_sleeve_takes_its_own_insert() -> None:
+    sleeve, continuous, member, tip = _synthetic(end_14=0.60)
+    assert (sleeve.sleeved, continuous.tube, continuous.inserts) == (True, T(16, 14), ())
+    assert (member.tube, tuple(i.tube for i in member.inserts)) == (T(14, 12), (T(12, 10),))
+    (insert,) = member.inserts
+    # R18 overlap start (500 - 3 x 14 mm), credited to where 14x12 alone carries, one development past it
+    assert (insert.y_start_m, insert.credited_to_m, insert.y_end_m) == pytest.approx((0.458, 0.511, 0.553), abs=5e-4)
+    assert tip.tube == T(12, 10) and not tip.inserts
+
+
+def test_a_member_outboard_of_the_sleeve_is_refused_when_its_insert_cannot_fit() -> None:
+    with pytest.raises(WingCapacityRefusal) as refused:
+        _synthetic(end_14=0.56)  # the 12 mm member's overlap starts at 524 mm, before the insert can end
+    assert refused.value.cause == "overlap_reach" and refused.value.y_m == pytest.approx(0.50)
+
+
+def test_the_sleeve_reach_quotes_the_member_end_when_it_binds() -> None:
+    """18 and 16 mm both stop at the 200 mm step: the continuous tube's own end binds before the foam's 18 mm."""
+    depth = _steps((0.20, 0.0185), (9.0, 0.0125))
+    late = ((0.0, 1.2), (0.2, 1.2), (0.3, 0.76), (1.0, 0.05))
+    with pytest.raises(WingCapacityRefusal) as refused:
+        sleeved_members(T(18, 16), SYNTH_JOINT_M, SYNTH_TIP_M, depth, _profile(late), SETTINGS)
+    assert refused.value.cause == "sleeve_reach"
+    assert str(refused.value).endswith("to carry alone; the continuous 16 mm tube ends at y = 200.0 mm")
 
 
 # ------------------------------------------------------------------------------------- selection ---
@@ -167,10 +231,44 @@ def test_epp_at_the_gust_need_refuses_naming_the_sleeve_shortfall(wing: WingSpar
         epp_wing_spar(wing, _overload(wing, EPP_GUST_NEED), insertion=True)
     assert str(refused.value) == (
         "no stock tube carries the wing bending and torsion (R24/R25) within the 19.0 mm foam depth at the wing "
-        "root; with bonded inserts: no stock tube fits the wing at y = 0.055 m (the 18 mm sleeve must reach "
-        "y = 356.7 mm for the continuous 16 mm tube to carry alone; the foam admits the 18 mm sleeve to "
-        "y = 154.8 mm)")
+        "root; with bonded inserts: the 18 mm sleeve has to reach y = 356.7 mm for the continuous 16 mm tube to "
+        "carry alone; the foam admits 18 mm only to y = 154.8 mm")
     assert refused.value.bending_multiplier is None
+
+
+def test_the_refusal_names_the_deepest_fitting_root() -> None:
+    """Ruling (fix round 1): the final refusal, and its multiplier, come from the deepest root that fits the joint
+    (spec, lever 4), not from whichever root ranked highest first. On the g1-class wing at x1.02 every root fails
+    its bond at equal rank; the 32 mm root is tried first, the 36 mm one is the deepest."""
+    wing = wing_spar_inputs(7.1, 1.5, 4.25, 4.25 * 4.25 / 1.5, 0.114, 18.0, "sd7037", v_stall_ms=8.3,
+                            v_loiter_ms=12.0)
+    with pytest.raises(SparTubeError) as refused:
+        epp_wing_spar(wing, _overload(wing, SLEEVE_OVERLOAD, T(36, 32)))
+    assert str(refused.value).endswith("; with bonded inserts: the bonded 36 mm sleeve needs 64.0 mm of bond over the "
+                                       "continuous 32 mm tube; the joint gives 49.4 mm (skin to centreline)")
+    assert refused.value.bending_multiplier is None
+
+
+def test_the_sleeve_wins_when_it_is_the_lighter_build(wing: WingSparInputs, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No catalogue wing was found where the sleeve is lighter (task6c-logs/probe-fix1.log): the insert layout is
+    made heavier here by bonding its root insert twice. The sleeve is the real 16 mm one at x1.02."""
+    real = spar_tube._members
+
+    def heavier_inserts(search: object, root: TubeStock, layout: str) -> tuple[SparSegment, ...]:
+        segments = real(search, root, layout)
+        if layout != "inserts" or not segments[0].inserts:
+            return segments
+        return (dataclasses.replace(segments[0], inserts=segments[0].inserts * 2), *segments[1:])
+
+    monkeypatch.setattr(spar_tube, "_members", heavier_inserts)
+    epp_wing_spar.cache_clear()
+    try:
+        settings = _overload(wing, SLEEVE_OVERLOAD)
+        spar = epp_wing_spar(wing, settings, insertion=True)
+    finally:
+        epp_wing_spar.cache_clear()
+    assert spar.plan.segments[0].sleeved and spar.plan.segments[0].tube == T(16, 14)
+    assert spar.mass_kg(settings) == pytest.approx(0.2063635184126765, rel=1e-9)  # computed, results.log
 
 
 def test_epp_refusal_carries_the_multiplier(wing: WingSparInputs) -> None:
