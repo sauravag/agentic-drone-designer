@@ -158,3 +158,40 @@ gimbal, 0.64 kg, user decision 2026-12-17, unless stated):
   DDL digest (payloads.sensor_type nullable). The taller envelope grows the old G1 mission's pod: it now closes at
   5.07 kg (was 4.07), so the 2026-12-02 cost worked example no longer matches any design (strict xfail; the doc needs a
   hand re-check).
+
+## Acceptance run
+
+Task 12 (2026-12-17, Docker `isr-forge:latest`, branch `feat/payload-placement`, base 2dcc051). Run folders are under
+`outputs/payload_a/runs/` (not committed); logs are in `.superpowers/sdd/2026-12-15-payload-placement-phase-a/task12-logs/`.
+
+**G2 hyperspectral (the specified run).** `G2_ELECTRIC_VTOL` with `payload_sensor_type="hyperspectral"`; command
+`python -m src.main --spec outputs/payload_a/g2_hyperspectral.json --outputs outputs/payload_a/runs` (aero/CAD and
+SITL on). Run `20261217T183039Z-g2-hyperspectral`: exit 0, converged after 0 critic iterations, SITL passed (replay
+attempt 2). MTOW 25.089 kg (Group 3), as built 25.097 kg, static margin 0.096 (band 0.08-0.14, wing station 0.35).
+- Holds: the payload part's vertices lie at most 0.106 m from the axis in a 0.133 m pod radius, x 0.787-1.037 m of
+  1.610 m; `collision_count == 0`; the headline row reads "inside the pod, belly window".
+- Does not hold: no kit (`kit_dir` None), so no `Belly window BW-1:` build-sheet line; the report has no `payload pod: the `
+  line. The design sizes 0.139 kg over the 24.95 kg Group 2 kit line (as in the README's G2 row), so the kit is
+  refused ("laser-cut construction covers Group 1-2 designs only"). The payload does not grow the pod: the other
+  parts already need a 267 mm pod (the 12S20P pack), the payload needs 267 mm diameter and 1.396 m length against
+  the sized 1.610 m, so `payload_pod_growth` is None and the report is silent.
+
+**G2 at 2.8 h (diagnostic).** Same spec at 2.8 h, SITL off: MTOW 23.80 kg (Group 2), converged, no kit: WR-01's
+anti-rotation pin has e/d 1.25 against 2.5 on the 28x24 mm wing root. Master (d1f3c9a, same spec without the sensor
+type) refuses the same way (23.82 kg, same message), so this is not a Phase A regression.
+
+**G1 hyperspectral (diagnostic, shows the kit window).** `G1_ELECTRIC_FW` with a 3 kg, 30 W Custom payload of sensor
+type hyperspectral, SITL off. Run `20261217T190508Z-g1-hyperspectral`: converged, MTOW 9.66 kg, as built 9.734 kg,
+static margin 0.135, `collision_count == 0`, kit built, payload 0.106 m from the axis in a 0.118 m pod radius.
+- `kit/build_sheet.md`: "Belly window BW-1: cut 246 x 146 mm in the fuselage cover under the payload (x = 312-558 mm); P-payload is its frame (2 mm ledge, an estimate); stringers ST-6, ST-7 end at the window; window mounting and the stringer load path are not checked."
+- `design_report.md`: "payload pod: the Custom payload inside is built at 236×1156 mm where the other parts and the sized pod need 173×1171 mm (diameter ×1.37, length ×0.99); fuselage drag area +70%, pod skin area +35%, pod shell mass +249 g (+35%); sizing flies and weighs the built pod (kit closure)".
+- Headline row: "inside the pod, belly window; pod ×1.37 D for it (drag area +70%, shell mass +249 g (+35%))".
+
+**G3 confirmation (20 kg untyped Custom).** `python -m src.main --spec outputs/payload_a/g3.json` (SITL on; not
+converged, so none flown). Run `20261217T184234Z-g3-hybrid-quadplane`: MTOW 335.55 kg, as built 335.89 kg, static
+margin 0.110 (pass), lift_to_drag FAIL (VSPAERO 19.0 against 15.2, +25 %, band +-15 %), collisions pass, reserve pass,
+1 critic iteration, not converged. Master (same command, SITL off): MTOW 334.87 kg, as built 334.88 kg, static margin
+0.122, lift_to_drag FAIL (+29 %), not converged. The untyped Custom is now internal ("inside the pod, belly window"):
+the as-built pod is 716 x 4383 mm against 574 x 4199 mm (diameter ×1.25, length ×1.04; fuselage drag area +41 %, pod
+shell +2860 g), which sizing does not see without a kit closure. The README's G3 row (320.079 kg, as built 323.79 kg)
+comes from the earlier kit-fix run and no longer matches master (334.87 kg) or this branch.
