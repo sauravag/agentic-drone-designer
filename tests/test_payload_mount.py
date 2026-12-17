@@ -93,7 +93,10 @@ def test_stated_type_rides_to_the_booked_part(db: Path) -> None:
     bom = _booked(req, db)
     assert bom.payload_booked.sensor_type == "multispectral"
     assert bom.payload_booked.mount == "internal_window"
-    assert bom.payload.name == "EO/IR 30x zoom + LRF gimbal"  # the class match is by mass only, unchanged
+    # Final review I2: a stated type matches its own type's classes first, then same-mount classes, then all. The only
+    # multispectral class (0.17 kg) is lighter than the stated 1.0 kg, so the envelope is the lightest internal-window
+    # class at or above it, the Hyperspectral imager (it was the EO/IR 30x zoom gimbal, a chin turret, by mass only).
+    assert bom.payload.name == "Hyperspectral imager"
 
 
 def test_unstated_custom_books_an_internal_nadir_box(db: Path) -> None:
@@ -160,3 +163,31 @@ def test_an_untyped_custom_heavier_than_every_internal_class_keeps_the_all_class
 def test_a_stated_sensor_type_is_kept_on_the_booked_part(db: Path) -> None:
     bom = _booked(G1_CUSTOM_PAYLOAD.model_copy(update={"payload_sensor_type": "sar"}), db)
     assert bom.payload_booked.sensor_type == "sar" and bom.payload_booked.mount == "internal"
+
+
+# ------------------------------------------------- final review I2: a stated type's class order ---
+def test_a_stated_multispectral_never_takes_a_turret_envelope(db: Path) -> None:
+    """1.0 kg stated multispectral: no multispectral class is that heavy, so a same-mount (internal-window) class."""
+    bom = _booked(G1_CUSTOM_PAYLOAD.model_copy(update={"payload_sensor_type": "multispectral"}), db)
+    assert mount_of(bom.payload) == "internal_window" and "turret" not in bom.payload.name.lower()
+    assert "EO/IR" not in bom.payload.name
+
+
+def test_a_stated_eo_ir_never_takes_the_sigint_box(db: Path) -> None:
+    """2 kg stated EO/IR: its own type's lightest class at or above 2 kg (the 3.5 kg stabilised gimbal), not the
+    2.5 kg SIGINT receiver that a by-mass match would give."""
+    req = G1_CUSTOM_PAYLOAD.model_copy(update={"payload_sensor_type": "eo_ir", "payload_mass_kg": 2.0,
+                                                "payload_power_w": 30.0})
+    bom = _booked(req, db)
+    assert bom.payload.name != "SIGINT receiver"
+    assert bom.payload.sensor_type == "eo_ir" and bom.payload.mass_kg >= 2.0
+
+
+def test_match_payload_class_order(db: Path) -> None:
+    """Own type, then same mount, then every class: each tier only when the one before has no class at the mass."""
+    from src.tools.database.matcher import match_payload
+
+    assert match_payload(db, 0.1, stated_sensor_type="multispectral").name == "Multispectral 5-band camera"
+    assert match_payload(db, 1.0, stated_sensor_type="multispectral").name == "Hyperspectral imager"
+    assert match_payload(db, 4.0, stated_sensor_type="multispectral").sensor_type == "eo_ir"  # all classes
+    assert match_payload(db, 2.0, stated_sensor_type="eo_ir").name == "EO/IR stabilised gimbal 3.5 kg"

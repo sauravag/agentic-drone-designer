@@ -88,7 +88,8 @@ def _payload_power_w(draft: RequirementsDraft, payload_kg: float, db_path: Path,
         return watts(draft.payload_power)
     ensure_catalog(db_path)  # a pre-current catalogue is rebuilt before it is read
     try:
-        part = match_payload(db_path, payload_kg, draft.payload_sensor, internal_first=draft.payload_sensor is None)
+        part = match_payload(db_path, payload_kg, internal_first=draft.payload_sensor is None,
+                             stated_sensor_type=draft.payload_sensor)  # the class the parts list will match (I2)
     except ComponentNotFoundError:
         notes.append(f"Payload power not stated and no catalog match: assumed {FALLBACK_PAYLOAD_POWER_W:.0f} W.")
         return FALLBACK_PAYLOAD_POWER_W
