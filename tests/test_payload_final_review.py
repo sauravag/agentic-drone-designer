@@ -67,6 +67,29 @@ def test_pre_phase_a_custom_bom_skips_the_growth_clause() -> None:
     assert got.endswith("; inside the pod") and "pod ×" not in got and "fits" not in got
 
 
+# ------------------------------------------------------------------- M4: fallbacks outside the declared stock ---
+def _kit(bolt_size, rod_m: float) -> SimpleNamespace:
+    return SimpleNamespace(spar=SimpleNamespace(bolt=SimpleNamespace(size=bolt_size), pin=SimpleNamespace(rod_m=rod_m)))
+
+
+def test_build_sheet_flags_the_fallback_bolt_and_pin_rod() -> None:
+    from src.tools.fabrication.bolt_stock import M2_5, M2_5_SOURCES
+    from src.tools.fabrication.kit_export import fallback_stock_lines
+
+    lines = "\n".join(fallback_stock_lines(_kit(M2_5, 0.002), DEFAULT_FABRICATION))
+    assert "outside your declared stock" in lines
+    assert "M2.5" in lines and "2 mm" in lines and "not priced" in lines
+    for ref in ("ISO 273:1979", "DIN 934:1987-10", "ISO 7089:2000", "ISO 261:1998"):
+        assert ref in M2_5_SOURCES and ref in lines
+
+
+def test_build_sheet_is_quiet_when_the_fasteners_are_stock() -> None:
+    from src.tools.fabrication.bolt_stock import M3
+    from src.tools.fabrication.kit_export import fallback_stock_lines
+
+    assert fallback_stock_lines(_kit(M3, DEFAULT_FABRICATION.rods_m[0]), DEFAULT_FABRICATION) == []
+
+
 # ---------------------------------------------------------------------- M5: the screen's narrow kit catch ---
 @pytest.mark.parametrize("error, logged", [("refusal", False), ("bug", True)], ids=["kit refusal", "other error"])
 def test_screening_airframe_logs_only_unexpected_errors(monkeypatch, caplog, error: str, logged: bool) -> None:

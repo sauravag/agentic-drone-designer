@@ -60,6 +60,12 @@ BOLT_SIZES: Final[tuple[BoltSize, ...]] = (M3, M4, M5)  # smallest first
 # the same edge distance and the same bearing, tear-out and thread-root shear checks under the pin's couple.
 M2_5: Final[BoltSize] = BoltSize("M2.5", 0.0025, 0.0029, 0.005, 0.002, 0.006, 0.0005, 0.00045)
 FALLBACK_BOLT_SIZES: Final[tuple[BoltSize, ...]] = (M2_5,)
+# Final review M4: the editions of the standards the M2.5 row's dimensions come from, as the standards bodies'
+# catalogues list them (iso.org 4183, 13666, 4165; DIN Media 3074472; read 2026-12-18): ISO 273 is in its only
+# edition (1979), ISO 7089 and ISO 261 in their second (2000, 1998), and DIN 934 was withdrawn in its 1987-10 edition
+# (DIN EN ISO 4032 replaces it). The dimension values were not re-read from the standards' tables (paywalled).
+M2_5_SOURCES: Final[str] = ("clearance hole ISO 273:1979 (medium series), nut DIN 934:1987-10 (withdrawn; "
+                            "superseded by ISO 4032), washer ISO 7089:2000, coarse pitch ISO 261:1998")
 
 
 @dataclass(frozen=True)
