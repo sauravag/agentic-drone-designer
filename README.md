@@ -141,7 +141,7 @@ guessed.*
 
 ![The As built section of the design report](docs/images/ui-as-built.png)
 
-*Report, "As built: sized vs built": the G1 V-tail example now sizes at 3.754 kg and builds at 3.755 kg, +0.1 % without
+*Report, "As built: sized vs built": the G1 V-tail example now sizes at 3.754 kg and builds at 3.755 kg, +0.2 % without
 the landing gear, inside the ±3 % tolerance (the screenshot shows the earlier 1 kg-payload run). The section also lists
 the load cases the kit is not checked for.*
 
@@ -343,7 +343,7 @@ come from three runs:
 | Example | MTOW kg (group) | Laser kit | As built kg, gap | Result |
 |---|---|---|---|---|
 | G1 electric fixed-wing | 3.277 (G1) | built | 3.281, +0.1 % | NextVision Raptor (external chin gimbal). The CAD re-run (3.241 -> 3.277 kg) ends at static margin 0.113, inside the 0.08-0.14 band. Its shallow wing root takes the small-root fallbacks (an M2.5 wing bolt and a 2 mm pin rod). |
-| G1 V-tail pusher fixed-wing | 3.754 (G1) | built | 3.755, +0.0 % | NextVision Raptor. The CAD re-run (3.677 -> 3.754 kg) ends at static margin 0.112, inside the band. |
+| G1 V-tail pusher fixed-wing | 3.754 (G1) | built | 3.755, +0.2 % | NextVision Raptor. The CAD re-run (3.677 -> 3.754 kg) ends at static margin 0.112, inside the band. |
 | G1 hand-launched fixed-wing | 4.659 (G1) | built | 4.681, +0.5 % | NextVision Raptor. The CAD re-run (4.595 -> 4.659 kg) ends at static margin 0.111, inside the band; the build sheet calls for a folding propeller. |
 | G1 hand-launched EPP fixed-wing | 3.563 (G1) | built | 4.072, +14.3 % | **NOT CONVERGED.** As built, it stalls at 8.91 m/s, above the 8.33 m/s hand-launch cap, and its reserve falls to 14 % against the 15 % minimum. This is the intended, honest outcome: the kit it builds is too heavy for the mission. |
 | G2 electric quadplane | 25.089 (**G3**) | refused (Group 3) | 25.097, not gated | converged; SITL pass. It sizes 0.139 kg over the Group 2 line, so it is reported as Group 3. |

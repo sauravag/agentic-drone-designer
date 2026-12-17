@@ -92,17 +92,12 @@ def _figures(ln: CostLine) -> tuple[Optional[float], Optional[float]]:
     return ln.cost_low_usd, ln.cost_high_usd
 
 
-@pytest.mark.xfail(strict=True, reason="Task 11c: the worked example's design no longer exists (its 1 kg Custom was "
-                   "booked in the removed LiDAR class; it now closes at 5.07 kg); the doc needs a hand re-check")
 def test_g1_worked_example_matches_the_estimate(kit_closure_db, prices):
-    """Ruling L-5: the worked example prices the final g1, closed on its kit (4S8P, `size_as_built`: the design every
-    G1 run reached), without its kit's airframe, as the example states. Task 11c: the example is the G1 mission with
-    its 1.0 kg Custom payload (G1_CUSTOM_PAYLOAD), as dated. With the LiDAR class removed that payload matches the
-    EO/IR 30x zoom + LRF envelope (0.13 x 0.13 x 0.17 m, taller than the LiDAR's 0.10 m), the internal box grows
-    the pod and the mission closes at 5.07 kg on a 4S6P pack, so the hand-checked table no longer matches. Strict:
-    it turns red once the doc is re-checked by hand for a design that exists."""
-    closed = size_as_built(G1_CUSTOM_PAYLOAD, None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, kit_closure_db)
-    est = estimate_cost(G1_CUSTOM_PAYLOAD, closed.sizing, closed.bom, None, prices)
+    """Ruling L-5: the worked example prices the final g1, closed on its kit (`size_as_built`: the design every G1 run
+    reaches), without its kit's airframe, as the example states. Task 11c: re-checked by hand for the G1 reference on
+    the NextVision Raptor (3.2408 kg, 21700 3S5P)."""
+    closed = size_as_built(CASES["g1"], None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, kit_closure_db)
+    est = estimate_cost(CASES["g1"], closed.sizing, closed.bom, None, prices)
     text = WORKED_EXAMPLE.read_text(encoding="utf-8")
     doc = _doc_lines()
 
