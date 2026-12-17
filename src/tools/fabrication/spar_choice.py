@@ -20,7 +20,7 @@ import math
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Callable, Final, Hashable, Optional, Union
+from typing import Callable, Final, Hashable, Optional, Sequence, Union
 
 from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.schemas.state import SizingOutput
@@ -38,10 +38,8 @@ from src.tools.fabrication.tubes import (
     SparPlan,
     SparTorsion,
     aero_torque_nm,
-    capacity_refusal,
     flight_dynamic_pressure_pa,
     hover_pitch_torque_nm,
-    insert_roots,
     joint_y_m,
     lightest_buildable,
     load_cases,
@@ -51,6 +49,7 @@ from src.tools.fabrication.tubes import (
     root_torque_nm,
     size_overwrap,
 )
+from src.tools.fabrication.spar_insert_plan import capacity_refusal, first_group_that_builds, insert_root_groups
 from src.tools.fabrication.wing_parts import root_doubler, spar_depth_at
 from src.tools.fabrication.wing_stiffness import WingStiffness, dbox_material_m2, stiffen_spar, wing_stiffness
 from src.tools.structures.spar_tube import wing_spar_mass_kg
@@ -183,9 +182,16 @@ def _lightest_root(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airfoi
 
     cases = load_cases(sizing.mtow_kg, wing.semi_span_m, inputs.joint_m, inputs.boom_y_m, inputs.torsion, settings)
     depth = inputs.depth_at(inputs.joint_m)
-    roots = root_candidates(depth, cases, settings) or insert_roots(depth, cases, settings)  # inserts: fallback only
-    spar, _ = lightest_buildable(roots, build, lambda b: _built_up_spar_mass_kg(*b, layout, airfoil, settings),
-                                 none_fits=capacity_refusal(inputs.joint_m, depth, cases, settings), bound=bound)
+    none_fits = capacity_refusal(inputs.joint_m, depth, cases, settings)
+    plain = root_candidates(depth, cases, settings)
+    # Inserts are a fallback only: the one-insert roots, then (when all refuse) the two-insert roots (review M3).
+    groups = (plain,) if plain else insert_root_groups(depth, cases, settings)
+
+    def lightest(roots: Sequence[TubeStock]) -> tuple[SparPlan, Overwrap]:
+        return lightest_buildable(roots, build, lambda b: _built_up_spar_mass_kg(*b, layout, airfoil, settings),
+                                  none_fits=none_fits, bound=bound)
+
+    spar, _ = first_group_that_builds(groups, lightest, none_fits=none_fits)
     return spar
 
 

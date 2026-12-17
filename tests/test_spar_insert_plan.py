@@ -12,8 +12,15 @@ import pytest
 
 from src.schemas.fabrication import DEFAULT_FABRICATION, STOCK_DECIMALS, TubeStock
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
-from src.tools.fabrication import spar_choice, tubes
+from src.tools.fabrication import spar_choice, spar_insert_plan, tubes
 from src.tools.fabrication.spar_choice import _spar_inputs, kit_spar_plan
+from src.tools.fabrication.spar_insert_plan import (
+    WingCapacityRefusal,
+    bending_multiplier_needed,
+    capacity_refusal,
+    insert_roots,
+    segment_section_at,
+)
 from src.tools.fabrication.spar_inserts import MAX_INSERTS_PER_MEMBER
 from src.tools.fabrication.tubes import (
     RATIO_EPS,
@@ -21,16 +28,11 @@ from src.tools.fabrication.tubes import (
     LoadCase,
     SparPlan,
     SparSegment,
-    WingCapacityRefusal,
     _stations,
     all_refused,
-    bending_multiplier_needed,
-    capacity_refusal,
-    insert_roots,
     interaction_ratio,
     load_cases,
     root_candidates,
-    segment_section_at,
     tube_ratio,
 )
 from src.tools.structures.spar_tube import PANELS, wing_spar_mass_kg
@@ -84,8 +86,9 @@ def test_lightest_root_uses_inserts_only_when_no_plain_root_passes(g1, monkeypat
     def refuse(*_args, **_kwargs):
         raise AssertionError("insert_roots called although a plain root passes")
 
-    monkeypatch.setattr(spar_choice, "insert_roots", refuse)
-    monkeypatch.setattr(tubes, "insert_roots", refuse)
+    monkeypatch.setattr(spar_insert_plan, "insert_roots", refuse)
+    monkeypatch.setattr(spar_insert_plan, "insert_root_groups", refuse)
+    monkeypatch.setattr(spar_choice, "insert_root_groups", refuse)
     sizing, layout, airfoil = g1
     spar = spar_choice._lightest_root(sizing, layout, airfoil, S, strict=True)
     inputs = _spar_inputs(sizing, layout, airfoil, S)
@@ -134,6 +137,29 @@ def test_spar_mass_counts_the_inserts(over_plan):
     expected = PANELS * sum(i.tube.area_m2 * (i.y_end_m - i.y_start_m) for i in inserts) * OVER.carbon_density_kg_m3
     assert inserts
     assert wing_spar_mass_kg(over_plan, OVER) - wing_spar_mass_kg(stripped, OVER) == pytest.approx(expected)
+
+
+def test_the_g1_insert_extents_and_mass_are_pinned(over_plan):
+    # Code output at 6b (fitted pod, joint 0.0718 m): the root insert is credited to 0.115 m and runs 42 mm (3 x the
+    # 14 mm OD) beyond it; both panels' inserts weigh 26.8 g (the spec's estimate was ~25 g).
+    root_insert = over_plan.segments[0].inserts[0]
+    assert root_insert.y_end_m == pytest.approx(0.157, abs=5e-4)
+    assert root_insert.y_end_m - root_insert.credited_to_m == pytest.approx(0.042, abs=1e-6)
+    stripped = replace(over_plan, segments=tuple(replace(s, inserts=()) for s in over_plan.segments))
+    insert_mass_g = (wing_spar_mass_kg(over_plan, OVER) - wing_spar_mass_kg(stripped, OVER)) * 1e3
+    assert insert_mass_g == pytest.approx(26.8, abs=0.1)
+
+
+def test_the_credit_ends_where_the_plain_tube_starts_to_pass(g1, over_plan):
+    cases = _cases_at(g1, OVER)
+    semi = g1[1].wing.semi_span_m
+    for seg in over_plan.segments:
+        for insert in seg.inserts:
+            credit = insert.credited_to_m
+            past = next(y for y in _stations(over_plan.joint_y_m, semi) if y > credit)
+            assert tube_ratio(seg.tube, cases(credit), OVER) <= 1.0 + RATIO_EPS  # not short of the failing span
+            assert tube_ratio(seg.tube, cases(past), OVER) <= 1.0 + RATIO_EPS
+            assert tube_ratio(seg.tube, cases(credit - 1e-3), OVER) > 1.0  # and not run on past it
 
 
 def test_the_socket_and_insertion_size_on_the_host(over_plan):

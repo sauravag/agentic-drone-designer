@@ -20,7 +20,7 @@ Limitations:
 """
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable, Final, Iterable, Optional, Sequence, TypeVar
 
 import numpy as np
@@ -31,14 +31,7 @@ from src.tools.aero_cad.layout import MIN_BOOM_DIAMETER_M, QUARTER_CHORD, Aircra
 from src.tools.aero_cad.structure import RIB_PITCH_M, SPAR_CHORD_STATION
 from src.tools.fabrication.bolt_stock import DEFAULT_BOLT, BoltPlan
 from src.tools.fabrication.limit_text import limit_texts
-from src.tools.fabrication.spar_inserts import (
-    MAX_INSERTS_PER_MEMBER,
-    SparInsert,
-    bonded_section,
-    development_length_m,
-    insert_bond_length_m,
-    insert_chain,
-)
+from src.tools.fabrication.spar_inserts import SparInsert
 from src.tools.sizing.aero_model import air_properties
 from src.units import G0
 
@@ -88,27 +81,6 @@ class PinOverload(KitUnavailable):
     """No stock rod, even with boss doublers, bears the anti-rotation pin's load (`pin_for_load`)."""
 
 
-class WingCapacityRefusal(KitUnavailable):
-    """No stock tube carries the wing at station `y_m`, even the deepest that fits (`od_m`; None when none fits)
-    with its flush inserts: `multiplier` is the bending capacity that tube still needs (`capacity_refusal`)."""
-
-    def __init__(self, message: str, *, y_m: float, od_m: Optional[float], multiplier: float) -> None:
-        super().__init__(message)
-        self.y_m, self.od_m, self.multiplier = y_m, od_m, multiplier
-
-    def with_message(self, message: str) -> "WingCapacityRefusal":
-        """The same refusal (station, tube, multiplier) with a longer text (`all_refused`)."""
-        return WingCapacityRefusal(message, y_m=self.y_m, od_m=self.od_m, multiplier=self.multiplier)
-
-    def __reduce__(self) -> tuple:  # copy and pickle: the keyword-only attributes are not in `args`
-        return _rebuilt_capacity_refusal, (str(self), self.y_m, self.od_m, self.multiplier)
-
-
-def _rebuilt_capacity_refusal(message: str, y_m: float, od_m: Optional[float],
-                              multiplier: float) -> WingCapacityRefusal:
-    return WingCapacityRefusal(message, y_m=y_m, od_m=od_m, multiplier=multiplier)
-
-
 @dataclass(frozen=True)
 class SparSegment:
     """One telescoping member from y_start_m to y_end_m, with its bonded flush inserts (none unless the plain tube
@@ -153,14 +125,6 @@ def spar_member_at(spar: SparPlan, y_m: float) -> TubeStock:
     """The spar member at y (the inboard one on a step); the socket stays inside the fuselage. The plain tube: the
     stiffness and flutter paths do not credit inserts (spec addendum)."""
     return member_at(spar.segments, y_m)
-
-
-def segment_section_at(segment: SparSegment, y_m: float) -> TubeStock:
-    """The section the strength check credits at y: the member bonded with its inserts up to their credit, else the
-    plain tube."""
-    if segment.inserts and y_m <= segment.inserts[0].credited_to_m + FIT_EPS_M:
-        return bonded_section(segment.tube, [insert.tube for insert in segment.inserts])
-    return segment.tube
 
 
 @dataclass(frozen=True)
@@ -271,22 +235,6 @@ def tube_ratio(tube: TubeStock, cases: tuple[LoadCase, ...], settings: Fabricati
 
 def _passes(tube: TubeStock, cases: tuple[LoadCase, ...], settings: FabricationSettings) -> bool:
     return tube_ratio(tube, cases, settings) <= 1.0 + RATIO_EPS
-
-
-def bending_multiplier_needed(section: TubeStock, cases: tuple[LoadCase, ...],
-                              settings: FabricationSettings) -> float:
-    """The bending capacity multiplier k the section needs to pass every case: the R25 interaction solved for the
-    bending term, k = (sigma / sigma_allow) / sqrt(1 / FS^2 - (tau / tau_allow)^2), the largest over the cases.
-    math.inf when torsion alone fails; equal to `tube_ratio` in pure bending."""
-    worst = 0.0
-    for moment, torque in cases:
-        bending = abs(bending_stress_pa(section, moment)) / settings.sigma_allow_pa
-        shear = torsion_stress_pa(section, torque) / settings.carbon_shear_allow_pa
-        room = 1.0 / settings.safety_factor**2 - shear**2
-        if room <= 0.0:
-            return math.inf
-        worst = max(worst, bending / math.sqrt(room))
-    return worst
 
 
 # -------------------------------------------------------------------------------- flight torque ---
@@ -610,65 +558,6 @@ def unavailable_at(y_m: float) -> KitUnavailable:
     return KitUnavailable(f"no stock tube fits the wing at y = {y_m:.3f} m")
 
 
-def _longest_chain(host: TubeStock, settings: FabricationSettings) -> tuple[TubeStock, ...]:
-    """The host's longest flush insert chain, at most MAX_INSERTS_PER_MEMBER (empty for a rod or no flush stock)."""
-    for count in range(MAX_INSERTS_PER_MEMBER, 0, -1):
-        chain = insert_chain(host, count, settings)
-        if chain is not None:
-            return chain
-    return ()
-
-
-def _with_inserts_text(count: int) -> str:
-    return "" if count == 0 else f" with {count} bonded insert{'' if count == 1 else 's'}"
-
-
-def capacity_refusal(y_m: float, depth_m: float, cases: tuple[LoadCase, ...],
-                     settings: FabricationSettings) -> WingCapacityRefusal:
-    """The wing refusal at y with the bending capacity multiplier (`bending_multiplier_needed`) that the deepest stock
-    tube fitting `depth_m` still needs with its longest flush chain (at most MAX_INSERTS_PER_MEMBER); of several tubes
-    of that OD, the one needing least. With no tube that fits, the plain text and an infinite multiplier."""
-    plain = str(unavailable_at(y_m))
-    fits = [t for t in settings.tubes if t.od_m <= depth_m + FIT_EPS_M]
-    if not fits:
-        return WingCapacityRefusal(plain, y_m=y_m, od_m=None, multiplier=math.inf)
-    deepest_od = max(t.od_m for t in fits)
-    chains = [(t, _longest_chain(t, settings)) for t in fits if t.od_m >= deepest_od - FIT_EPS_M]
-    needs = [(bending_multiplier_needed(bonded_section(t, c) if c else t, cases, settings), len(c), t)
-             for t, c in chains]
-    multiplier, count, tube = min(needs, key=lambda need: need[0])
-    text = (f"{plain} (the {tube.od_m * 1e3:.0f} mm tube{_with_inserts_text(count)} needs ×{multiplier:.2f} its "
-            f"bending capacity)")
-    return WingCapacityRefusal(text, y_m=y_m, od_m=tube.od_m, multiplier=multiplier)
-
-
-def _passing_chain(host: TubeStock, cases: tuple[LoadCase, ...],
-                   settings: FabricationSettings) -> Optional[tuple[TubeStock, ...]]:
-    """The fewest flush inserts (1, then up to MAX_INSERTS_PER_MEMBER) with which the host carries the cases; None
-    when even the longest chain fails or the chain breaks first."""
-    for count in range(1, MAX_INSERTS_PER_MEMBER + 1):
-        chain = insert_chain(host, count, settings)
-        if chain is None:
-            return None
-        if _passes(bonded_section(host, chain), cases, settings):
-            return chain
-    return None
-
-
-def insert_roots(depth_m: float, cases: tuple[LoadCase, ...],
-                 settings: FabricationSettings) -> tuple[TubeStock, ...]:
-    """The stock tubes no wider than `depth_m` that carry the load cases with 1 flush insert, or, when none does,
-    with up to MAX_INSERTS_PER_MEMBER, in OD order: the fallback roots, used only when `root_candidates` is empty
-    (inserts are a fallback only, the fewest first)."""
-    fits = [t for t in settings.tubes if t.od_m <= depth_m + FIT_EPS_M]
-    chains = [(t, _passing_chain(t, cases, settings)) for t in fits]
-    for count in range(1, MAX_INSERTS_PER_MEMBER + 1):
-        roots = tuple(t for t, chain in chains if chain is not None and len(chain) == count)
-        if roots:
-            return roots
-    return ()
-
-
 def root_candidates(depth_m: float, cases: tuple[LoadCase, ...],
                     settings: FabricationSettings) -> tuple[TubeStock, ...]:
     """Every stock tube no wider than `depth_m` that carries the load cases, in `settings.tubes` (OD) order: the
@@ -712,16 +601,24 @@ def lightest_buildable(roots: Sequence[TubeStock], build: Callable[[TubeStock], 
     raise all_refused([(roots[k], refusals[k]) for k in sorted(refusals)])
 
 
+def refusal_rank(refusal: KitUnavailable) -> int:
+    """How much a refusal says about the wing's capacity (`spar_insert_plan.CAUSE_RANK`); 0 for a plain one."""
+    return getattr(refusal, "rank", 0)
+
+
 def all_refused(refusals: Sequence[tuple[TubeStock, KitUnavailable]]) -> KitUnavailable:
-    """Review M1: the first root's refusal (its type kept), followed by each other root's, named by its size."""
-    (root, first), *others = refusals
+    """Review M1: the lead refusal (its type kept), followed by each other root's, named by its size. The lead is
+    the first of the strongest (`refusal_rank`): a capacity refusal over a socket one; with only plain refusals,
+    the first root's."""
+    lead = max(range(len(refusals)), key=lambda k: refusal_rank(refusals[k][1]))
+    root, first = refusals[lead]
+    others = [refusal for k, refusal in enumerate(refusals) if k != lead]
     if not others:
         return first
     tried = "; ".join(f"{tube_size_label(other)}: {exc}" for other, exc in others)
     text = f"{first} (the {tube_size_label(root)} root; the other roots tried were refused too: {tried})"
-    if isinstance(first, WingCapacityRefusal):  # keeps its station, tube and multiplier
-        return first.with_message(text)
-    return type(first)(text)
+    rebuild = getattr(first, "with_message", None)  # a `WingCapacityRefusal` keeps its cause and multiplier
+    return rebuild(text) if rebuild is not None else type(first)(text)
 
 
 def _stations(joint_m: float, semi_span_m: float) -> list[float]:
@@ -749,14 +646,6 @@ def _step_down(
     rods = tuple(TubeStock(od_m=r, id_m=0.0) for r in settings.rods_m)
     return next((t for t in _nested_fits(settings.tubes + rods, current, depth_m, settings)
                  if _passes(t, cases, settings)), None)
-
-
-def _step_down_with_inserts(current: TubeStock, depth_m: float, cases: tuple[LoadCase, ...],
-                            settings: FabricationSettings) -> Optional[TubeStock]:
-    """The deepest stock tube that slides inside `current`, fits the depth and carries the cases with flush inserts
-    (`attach_inserts` then fits them)."""
-    return next((t for t in _nested_fits(settings.tubes, current, depth_m, settings)
-                 if _passing_chain(t, cases, settings) is not None), None)
 
 
 def pick_socket(root: TubeStock, moment_nm: float, settings: FabricationSettings) -> TubeStock:
@@ -801,6 +690,8 @@ def telescoping_members(root: TubeStock, joint_m: float, semi_span_m: float, dep
     to the tube that passes the load cases at the step. With `with_inserts` (the kit's `plan_spar`, which then runs
     `attach_inserts`), a step no plain tube carries takes the deepest nested tube that carries it with flush inserts,
     else refuses with `capacity_refusal`. Off (the EPP spar until it attaches inserts too), today's rule."""
+    from src.tools.fabrication.spar_insert_plan import step_down_with_inserts, step_refusal  # it imports this
+
     segments: list[SparSegment] = []
     current, start = root, joint_m
     for y in _stations(joint_m, semi_span_m)[1:]:
@@ -811,85 +702,15 @@ def telescoping_members(root: TubeStock, joint_m: float, semi_span_m: float, dep
             depth, step_cases = depth_at(y_step), cases(y_step)
             smaller = _step_down(current, depth, step_cases, settings)
             if smaller is None and with_inserts:
-                smaller = _step_down_with_inserts(current, depth, step_cases, settings)
+                smaller = step_down_with_inserts(current, depth, step_cases, settings)
                 if smaller is None:
-                    raise capacity_refusal(y_step, depth, step_cases, settings)
+                    raise step_refusal(y_step, current, depth, step_cases, settings)
             if smaller is None:
                 raise unavailable_at(y)
             segments.append(SparSegment(current, start, y_step))
             current, start = smaller, y_step
     segments.append(SparSegment(current, start, semi_span_m))
     return tuple(segments)
-
-
-def _bond_length_m(cases: tuple[LoadCase, ...], host: TubeStock, chain: tuple[TubeStock, ...],
-                   settings: FabricationSettings) -> float:
-    return max(insert_bond_length_m(m, t, host, chain, settings) for m, t in cases)
-
-
-def _development_m(cases: tuple[LoadCase, ...], host: TubeStock, chain: tuple[TubeStock, ...],
-                   settings: FabricationSettings) -> float:
-    return max(development_length_m(m, t, host, chain, settings) for m, t in cases)
-
-
-def _plain_fails_to_m(segment: SparSegment, cases: Callable[[float], tuple[LoadCase, ...]],
-                      settings: FabricationSettings) -> float:
-    """y_alone: the outermost y in the member where its plain tube fails, by bisection (the ratio falls outboard).
-    The passing end of the final bracket, so the credit covers every failing station; the member's end when the
-    plain tube fails there too."""
-    lo, hi = segment.y_start_m, segment.y_end_m
-    if not _passes(segment.tube, cases(hi), settings):
-        return hi
-    for _ in range(BISECTION_ITERATIONS):
-        mid = 0.5 * (lo + hi)
-        if _passes(segment.tube, cases(mid), settings):
-            hi = mid
-        else:
-            lo = mid
-    return hi
-
-
-def _member_inserts(k: int, segments: Sequence[SparSegment], joint_m: float,
-                    cases: Callable[[float], tuple[LoadCase, ...]],
-                    settings: FabricationSettings) -> tuple[SparInsert, ...]:
-    """Member k's inserts (`attach_inserts`): none when its plain tube passes at its inboard station."""
-    segment = segments[k]
-    host, y0 = segment.tube, segment.y_start_m
-    if _passes(host, cases(y0), settings):
-        return ()
-    # The refusal names this member's OD class (the depth the telescoping rule left it): its longest chain's need.
-    refusal = capacity_refusal(y0, host.od_m, cases(y0), settings)
-    chain = _passing_chain(host, cases(y0), settings)
-    if chain is None:
-        raise refusal
-    credited = _plain_fails_to_m(segment, cases, settings)
-    overlap = settings.min_insertion_diameters * host.od_m  # R18: this member's overlap into the one inboard
-    start, inboard_development = (ROOT_SPAN_M, joint_m - ROOT_SPAN_M) if k == 0 else (y0 - overlap, overlap)
-    end = credited + _development_m(cases(credited), host, chain, settings)
-    is_tip = k + 1 == len(segments)
-    limit = segment.y_end_m if is_tip else (segment.y_end_m
-                                            - settings.min_insertion_diameters * segments[k + 1].tube.od_m)
-    section = bonded_section(host, chain)
-    stations = [y0, *(y for y in _stations(joint_m, segments[-1].y_end_m) if y0 < y < credited), credited]
-    carries = all(_passes(section, cases(y), settings) for y in stations)  # rule 5
-    bonds = inboard_development >= _bond_length_m(cases(y0), host, chain, settings) - FIT_EPS_M  # rule 6
-    clear = end <= limit + FIT_EPS_M  # rule 7: clear of the next member's overlap in the same bore
-    if not (carries and bonds and clear):
-        raise refusal
-    return tuple(SparInsert(tube=tube, y_start_m=start, y_end_m=end, credited_to_m=credited) for tube in chain)
-
-
-def attach_inserts(segments: Sequence[SparSegment], joint_m: float, cases: Callable[[float], tuple[LoadCase, ...]],
-                   settings: FabricationSettings) -> tuple[SparSegment, ...]:
-    """Bond flush inserts into each member whose plain tube fails at its inboard station (spec addendum, the insert
-    model): the fewest (1, then 2) whose bonded section passes there, credited out to `_plain_fails_to_m` and running
-    a development length (`development_length_m` at that station) beyond it. Inboard they start at the centreline
-    for the root member (through the socket; developed over the joint distance) or at the member's R18 overlap start
-    (developed over that overlap). Refused (`capacity_refusal` at the member's inboard station) when the bonded
-    section fails a station it is credited at, the inboard development is shorter than the bond needs there, or the
-    insert would reach into the next member's overlap (or past the tip)."""
-    return tuple(replace(segment, inserts=_member_inserts(k, segments, joint_m, cases, settings))
-                 for k, segment in enumerate(segments))
 
 
 def root_torque_nm(mtow_kg: float, semi_span_m: float, joint_m: float, boom_y_m: Optional[float],
@@ -914,9 +735,11 @@ def plan_spar(
     where moment and torque are greatest; that also covers the boom clamp. The pin carries the root torque at
     `pin_arm_m` (R31), which `torsion` requires; with no torsion there is no torque and the pin is NOMINAL_PIN.
     A forced `root` (K-36: `lightest_buildable` trying each of `root_candidates`) replaces the first passing root
-    tube; the rest is unchanged. Inserts are a fallback only: with no plain root the first of `insert_roots` is
-    taken, a step no plain tube carries takes a nested one that carries it with inserts, and `attach_inserts` bonds
-    them in; with none, `capacity_refusal`. The socket, insertion and pin size on the host tube."""
+    tube; the rest is unchanged. Inserts are a fallback only (`spar_insert_plan`): with no plain root the insert
+    roots are built in turn, one-insert ones first, until one builds (else the strongest refusal, or
+    `capacity_refusal` with none); a step no plain tube carries takes a nested one that carries it with inserts, and
+    `attach_inserts` bonds them in. The socket, insertion and pin size on the host tube; an insert root's socket
+    refusal is a `socket` capacity refusal."""
     if boom_y_m is not None and boom_y_m < 0.0:
         raise ValueError(f"boom_y_m must be a distance from the centreline, got {boom_y_m}")
     if semi_span_m <= joint_m + FIT_EPS_M:  # D8: no exposed span, so no spar member would have any length
@@ -925,6 +748,8 @@ def plan_spar(
     if torsion is not None and pin_arm_m is None:
         raise ValueError("pin_arm_m is required with torsion: the anti-rotation pin reacts the root torque")
 
+    from src.tools.fabrication import spar_insert_plan as inserts  # it imports this module
+
     def cases(y: float) -> tuple[LoadCase, ...]:
         return load_cases(mtow_kg, semi_span_m, y, boom_y_m, torsion, settings)
 
@@ -932,16 +757,25 @@ def plan_spar(
     # No torsion, no torque: the nominal rod, whose stock is checked where its holes are cut (`pin_hole_m`).
     pin = NOMINAL_PIN if pin_arm_m is None else pin_for_load(max(t for _, t in root_cases) / pin_arm_m, settings)
     if root is None:
-        roots = root_candidates(root_depth, root_cases, settings) or insert_roots(root_depth, root_cases, settings)
-        root = next(iter(roots), None)
-    if root is None:
-        raise capacity_refusal(joint_m, root_depth, root_cases, settings)
+        root = next(iter(root_candidates(root_depth, root_cases, settings)), None)
+    if root is None:  # the insert roots, one-insert ones first, until one builds (review M3)
+        groups = inserts.insert_root_groups(root_depth, root_cases, settings)
+        return inserts.first_that_builds(
+            [tube for group in groups for tube in group],
+            lambda tube: plan_spar(mtow_kg, semi_span_m, joint_m, depth_at, boom_y_m, settings, torsion, pin_arm_m,
+                                   tube),
+            none_fits=inserts.capacity_refusal(joint_m, root_depth, root_cases, settings))
 
     members = telescoping_members(root, joint_m, semi_span_m, depth_at, cases, settings, with_inserts=True)
-    segments = attach_inserts(members, joint_m, cases, settings)
+    segments = inserts.attach_inserts(members, joint_m, cases, settings)
     # The socket carries the bending moment "as above" (flight vs the balanced hover reaction) at the centreline.
     centre_moment = max(m for m, _ in load_cases(mtow_kg, semi_span_m, ROOT_SPAN_M, boom_y_m, None, settings))
-    socket = pick_socket(root, centre_moment, settings)
+    try:
+        socket = pick_socket(root, centre_moment, settings)
+    except KitUnavailable as exc:
+        if not segments[0].inserts:
+            raise
+        raise inserts.socket_refusal(exc, joint_m, root) from exc
     check_insertion(joint_m, root, settings)
     # The socket spans the fuselage only; each spar root plugs in from the skin to the centreline.
     return SparPlan(segments, socket, joint_m, joint_m, centre_moment, pin)

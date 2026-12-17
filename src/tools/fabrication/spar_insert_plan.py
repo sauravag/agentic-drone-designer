@@ -1,0 +1,319 @@
+"""Bonded nested inserts placed in the built-up spar plan, and the wing capacity refusal (Task 6b).
+
+`tubes.plan_spar` falls back to these when no plain stock tube carries a member (spec addendum, the insert model):
+the insert roots, the telescoping step with inserts, `attach_inserts` (the placement rules), and the refusal that
+carries the bending capacity multiplier. The insert maths is `spar_inserts`. Imports `tubes`; `tubes` imports this
+module inside the functions that use it.
+"""
+
+import math
+from dataclasses import replace
+from typing import Callable, Final, Literal, Optional, Sequence, TypeVar
+
+from src.schemas.fabrication import FabricationSettings, TubeStock
+from src.tools.fabrication.spar_inserts import (
+    MAX_INSERTS_PER_MEMBER,
+    SparInsert,
+    bonded_section,
+    development_length_m,
+    insert_bond_length_m,
+    insert_chain,
+)
+from src.tools.fabrication.tubes import (
+    BISECTION_ITERATIONS,
+    FIT_EPS_M,
+    ROOT_SPAN_M,
+    KitUnavailable,
+    LoadCase,
+    SparSegment,
+    _nested_fits,
+    _passes,
+    _stations,
+    all_refused,
+    bending_stress_pa,
+    refusal_rank,
+    torsion_stress_pa,
+    unavailable_at,
+)
+
+
+RefusalCause = Literal["strength", "torsion", "bond_length", "overlap_reach", "socket", "no_tube_fits"]
+# How much a refusal says about the wing's capacity, to lead `tubes.all_refused`: a strength shortfall (with its
+# multiplier) first, then the insert's own bond and reach, then an insert root's socket; a plain refusal is 0.
+CAUSE_RANK: Final[dict[str, int]] = {"strength": 3, "torsion": 3, "no_tube_fits": 3, "bond_length": 2,
+                                      "overlap_reach": 2, "socket": 1}
+Built = TypeVar("Built")
+
+
+class WingCapacityRefusal(KitUnavailable):
+    """No stock tube, even with flush inserts, carries the wing at station `y_m`. `cause` says why; `od_m` is the tube
+    the refusal names (None when none fits); `multiplier` is the bending capacity it still needs, for a strength
+    refusal only (None otherwise)."""
+
+    def __init__(self, message: str, *, y_m: float, cause: RefusalCause, od_m: Optional[float] = None,
+                 multiplier: Optional[float] = None) -> None:
+        super().__init__(message)
+        self.y_m, self.cause, self.od_m, self.multiplier = y_m, cause, od_m, multiplier
+
+    @property
+    def rank(self) -> int:
+        return CAUSE_RANK[self.cause]
+
+    def with_message(self, message: str) -> "WingCapacityRefusal":
+        """The same refusal with a longer text (`all_refused`)."""
+        return WingCapacityRefusal(message, y_m=self.y_m, cause=self.cause, od_m=self.od_m,
+                                   multiplier=self.multiplier)
+
+    def __reduce__(self) -> tuple:  # copy and pickle: the keyword-only attributes are not in `args`
+        return _rebuilt_refusal, (str(self), self.y_m, self.cause, self.od_m, self.multiplier)
+
+
+def _rebuilt_refusal(message: str, y_m: float, cause: RefusalCause, od_m: Optional[float],
+                     multiplier: Optional[float]) -> WingCapacityRefusal:
+    return WingCapacityRefusal(message, y_m=y_m, cause=cause, od_m=od_m, multiplier=multiplier)
+
+
+def segment_section_at(segment: SparSegment, y_m: float) -> TubeStock:
+    """The section the strength check credits at y: the member bonded with its inserts up to their credit, else the
+    plain tube."""
+    if segment.inserts and y_m <= segment.inserts[0].credited_to_m + FIT_EPS_M:
+        return bonded_section(segment.tube, [insert.tube for insert in segment.inserts])
+    return segment.tube
+
+
+def bending_multiplier_needed(section: TubeStock, cases: tuple[LoadCase, ...],
+                              settings: FabricationSettings) -> float:
+    """The bending capacity multiplier k the section needs to pass every case: the R25 interaction solved for the
+    bending term, k = (sigma / sigma_allow) / sqrt(1 / FS^2 - (tau / tau_allow)^2), the largest over the cases.
+    math.inf when torsion alone fails; equal to `tube_ratio` in pure bending."""
+    worst = 0.0
+    for moment, torque in cases:
+        bending = abs(bending_stress_pa(section, moment)) / settings.sigma_allow_pa
+        shear = torsion_stress_pa(section, torque) / settings.carbon_shear_allow_pa
+        room = 1.0 / settings.safety_factor**2 - shear**2
+        if room <= 0.0:
+            return math.inf
+        worst = max(worst, bending / math.sqrt(room))
+    return worst
+
+
+def _longest_chain(host: TubeStock, settings: FabricationSettings) -> tuple[TubeStock, ...]:
+    """The host's longest flush insert chain, at most MAX_INSERTS_PER_MEMBER (empty for a rod or no flush stock)."""
+    for count in range(MAX_INSERTS_PER_MEMBER, 0, -1):
+        chain = insert_chain(host, count, settings)
+        if chain is not None:
+            return chain
+    return ()
+
+
+def _stack(host: TubeStock, chain: Sequence[TubeStock]) -> TubeStock:
+    return bonded_section(host, chain) if chain else host
+
+
+def _tube_text(tube: TubeStock, count: int) -> str:
+    inserts = "" if count == 0 else f" with {count} bonded insert{'' if count == 1 else 's'}"
+    return f"the {tube.od_m * 1e3:.0f} mm tube{inserts}"
+
+
+def capacity_refusal(y_m: float, depth_m: float, cases: tuple[LoadCase, ...], settings: FabricationSettings, *,
+                     among: Optional[Sequence[TubeStock]] = None) -> WingCapacityRefusal:
+    """The wing refusal at y for the deepest of `among` (default: every stock tube that fits `depth_m`) with its
+    longest flush chain (at most MAX_INSERTS_PER_MEMBER); of several of that OD, the one needing least. A strength
+    refusal quotes the bending capacity multiplier it still needs (`bending_multiplier_needed`); when torsion alone
+    fails it says so; with no tube, the plain text."""
+    plain = str(unavailable_at(y_m))
+    fits = [t for t in (settings.tubes if among is None else among) if t.od_m <= depth_m + FIT_EPS_M]
+    if not fits:
+        return WingCapacityRefusal(plain, y_m=y_m, cause="no_tube_fits")
+    deepest_od = max(t.od_m for t in fits)
+    chains = [(t, _longest_chain(t, settings)) for t in fits if t.od_m >= deepest_od - FIT_EPS_M]
+    needs = [(bending_multiplier_needed(_stack(t, c), cases, settings), len(c), t) for t, c in chains]
+    multiplier, count, tube = min(needs, key=lambda need: need[0])
+    if math.isinf(multiplier):
+        return WingCapacityRefusal(f"{plain} ({_tube_text(tube, count)} fails in torsion alone)", y_m=y_m,
+                                   cause="torsion", od_m=tube.od_m)
+    text = f"{plain} ({_tube_text(tube, count)} needs ×{multiplier:.2f} its bending capacity)"
+    return WingCapacityRefusal(text, y_m=y_m, cause="strength", od_m=tube.od_m, multiplier=multiplier)
+
+
+def socket_refusal(socket: KitUnavailable, joint_m: float, root: TubeStock) -> WingCapacityRefusal:
+    """An insert root's fuselage socket refusal (`tubes.plan_spar`), kept as a capacity refusal with no multiplier."""
+    return WingCapacityRefusal(f"{socket} (the {root.od_m * 1e3:.0f} mm root carries bonded inserts)", y_m=joint_m,
+                               cause="socket", od_m=root.od_m)
+
+
+def _passing_chain(host: TubeStock, cases: tuple[LoadCase, ...],
+                   settings: FabricationSettings) -> Optional[tuple[TubeStock, ...]]:
+    """The fewest flush inserts (1, then up to MAX_INSERTS_PER_MEMBER) with which the host carries the cases; None
+    when even the longest chain fails or the chain breaks first."""
+    for count in range(1, MAX_INSERTS_PER_MEMBER + 1):
+        chain = insert_chain(host, count, settings)
+        if chain is None:
+            return None
+        if _passes(bonded_section(host, chain), cases, settings):
+            return chain
+    return None
+
+
+def insert_root_groups(depth_m: float, cases: tuple[LoadCase, ...],
+                       settings: FabricationSettings) -> tuple[tuple[TubeStock, ...], ...]:
+    """The fallback roots by the fewest inserts they need: those carrying the cases with 1 flush insert, then those
+    needing 2, each in OD order; empty groups left out. Used only when `root_candidates` is empty."""
+    fits = [t for t in settings.tubes if t.od_m <= depth_m + FIT_EPS_M]
+    chains = [(t, _passing_chain(t, cases, settings)) for t in fits]
+    counts = range(1, MAX_INSERTS_PER_MEMBER + 1)
+    groups = (tuple(t for t, c in chains if c is not None and len(c) == n) for n in counts)
+    return tuple(group for group in groups if group)
+
+
+def insert_roots(depth_m: float, cases: tuple[LoadCase, ...],
+                 settings: FabricationSettings) -> tuple[TubeStock, ...]:
+    """The stock tubes no wider than `depth_m` that carry the load cases with 1 flush insert, or, when none does,
+    with 2, in OD order (the first of `insert_root_groups`)."""
+    return next(iter(insert_root_groups(depth_m, cases, settings)), ())
+
+
+def first_that_builds(candidates: Sequence[TubeStock], build: Callable[[TubeStock], Built], *,
+                      none_fits: KitUnavailable) -> Built:
+    """The first candidate whose `build` does not refuse; else the strongest refusal (`all_refused`), or `none_fits`
+    with no candidates. `plan_spar` runs it over the insert roots, one-insert roots first (M3)."""
+    refusals: list[tuple[TubeStock, KitUnavailable]] = []
+    for candidate in candidates:
+        try:
+            return build(candidate)
+        except KitUnavailable as exc:
+            refusals.append((candidate, exc))
+    if not refusals:
+        raise none_fits
+    raise all_refused(refusals)
+
+
+def first_group_that_builds(groups: Sequence[Sequence[TubeStock]], run: Callable[[Sequence[TubeStock]], Built], *,
+                            none_fits: KitUnavailable) -> Built:
+    """`run` on each root group in turn (`_lightest_root`: the plain roots, or the one- then two-insert roots); the
+    first result, else the strongest group refusal (`refusal_rank`, the first on a tie), or `none_fits`."""
+    refused: list[KitUnavailable] = []
+    for group in groups:
+        try:
+            return run(group)
+        except KitUnavailable as exc:
+            refused.append(exc)
+    if not refused:
+        raise none_fits
+    raise max(refused, key=refusal_rank)
+
+
+def step_down_with_inserts(current: TubeStock, depth_m: float, cases: tuple[LoadCase, ...],
+                           settings: FabricationSettings) -> Optional[TubeStock]:
+    """The deepest stock tube that slides inside `current`, fits the depth and carries the cases with flush inserts
+    (`attach_inserts` then fits them)."""
+    return next((t for t in _nested_fits(settings.tubes, current, depth_m, settings)
+                 if _passing_chain(t, cases, settings) is not None), None)
+
+
+def step_refusal(y_m: float, current: TubeStock, depth_m: float, cases: tuple[LoadCase, ...],
+                 settings: FabricationSettings) -> WingCapacityRefusal:
+    """The telescoping step's refusal: named by the deepest tube that nests in `current` (review M2)."""
+    return capacity_refusal(y_m, depth_m, cases, settings,
+                            among=_nested_fits(settings.tubes, current, depth_m, settings))
+
+
+def _bond_length_m(cases: tuple[LoadCase, ...], host: TubeStock, chain: tuple[TubeStock, ...],
+                   settings: FabricationSettings) -> float:
+    return max(insert_bond_length_m(m, t, host, chain, settings) for m, t in cases)
+
+
+def _development_m(cases: tuple[LoadCase, ...], host: TubeStock, chain: tuple[TubeStock, ...],
+                   settings: FabricationSettings) -> float:
+    return max(development_length_m(m, t, host, chain, settings) for m, t in cases)
+
+
+def _plain_fails_to_m(segment: SparSegment, cases: Callable[[float], tuple[LoadCase, ...]],
+                      settings: FabricationSettings) -> float:
+    """y_alone: the outermost y in the member where its plain tube fails, by bisection (the ratio falls outboard).
+    The passing end of the final bracket, so the credit covers every failing station; the member's end when the
+    plain tube fails there too."""
+    lo, hi = segment.y_start_m, segment.y_end_m
+    if not _passes(segment.tube, cases(hi), settings):
+        return hi
+    for _ in range(BISECTION_ITERATIONS):
+        mid = 0.5 * (lo + hi)
+        if _passes(segment.tube, cases(mid), settings):
+            hi = mid
+        else:
+            lo = mid
+    return hi
+
+
+def _carrying_chain(host: TubeStock, stations: Sequence[float], cases: Callable[[float], tuple[LoadCase, ...]],
+                    settings: FabricationSettings) -> Optional[tuple[TubeStock, ...]]:
+    """Rules 1 and 5: the fewest flush inserts whose bonded section passes at every credited station."""
+    for count in range(1, MAX_INSERTS_PER_MEMBER + 1):
+        chain = insert_chain(host, count, settings)
+        if chain is None:
+            return None
+        section = bonded_section(host, chain)
+        if all(_passes(section, cases(y), settings) for y in stations):
+            return chain
+    return None
+
+
+def _strength_refusal(host: TubeStock, stations: Sequence[float], cases: Callable[[float], tuple[LoadCase, ...]],
+                      settings: FabricationSettings) -> WingCapacityRefusal:
+    """Rule 5 broken: at the first credited station the member's longest stack fails, its multiplier there."""
+    section = _stack(host, _longest_chain(host, settings))
+    y = next((y for y in stations if not _passes(section, cases(y), settings)), stations[0])
+    return capacity_refusal(y, host.od_m, cases(y), settings, among=(host,))
+
+
+def _bond_refusal(y_m: float, host: TubeStock, needed_m: float, available_m: float) -> WingCapacityRefusal:
+    text = (f"{unavailable_at(y_m)} (the bonded insert in the {host.od_m * 1e3:.0f} mm tube needs "
+            f"{needed_m * 1e3:.1f} mm of bond; {available_m * 1e3:.1f} mm is available)")
+    return WingCapacityRefusal(text, y_m=y_m, cause="bond_length", od_m=host.od_m)
+
+
+def _reach_refusal(y_m: float, host: TubeStock, reach_m: float, room_m: float, is_tip: bool) -> WingCapacityRefusal:
+    limit = "the tip" if is_tip else "the next member's overlap"
+    text = (f"{unavailable_at(y_m)} (the bonded insert in the {host.od_m * 1e3:.0f} mm tube needs "
+            f"{reach_m * 1e3:.1f} mm of the member; {room_m * 1e3:.1f} mm is clear before {limit})")
+    return WingCapacityRefusal(text, y_m=y_m, cause="overlap_reach", od_m=host.od_m)
+
+
+def _member_inserts(k: int, segments: Sequence[SparSegment], joint_m: float,
+                    cases: Callable[[float], tuple[LoadCase, ...]],
+                    settings: FabricationSettings) -> tuple[SparInsert, ...]:
+    """Member k's inserts (`attach_inserts`): none when its plain tube passes at its inboard station."""
+    segment = segments[k]
+    host, y0 = segment.tube, segment.y_start_m
+    if _passes(host, cases(y0), settings):
+        return ()
+    credited = _plain_fails_to_m(segment, cases, settings)
+    stations = [y0, *(y for y in _stations(joint_m, segments[-1].y_end_m) if y0 < y < credited), credited]
+    chain = _carrying_chain(host, stations, cases, settings)
+    if chain is None:
+        raise _strength_refusal(host, stations, cases, settings)
+    overlap = settings.min_insertion_diameters * host.od_m  # R18: this member's overlap into the one inboard
+    start, inboard_development = (ROOT_SPAN_M, joint_m - ROOT_SPAN_M) if k == 0 else (y0 - overlap, overlap)
+    needed = _bond_length_m(cases(y0), host, chain, settings)
+    if inboard_development < needed - FIT_EPS_M:  # rule 6
+        raise _bond_refusal(y0, host, needed, inboard_development)
+    end = credited + _development_m(cases(credited), host, chain, settings)
+    is_tip = k + 1 == len(segments)
+    limit = segment.y_end_m if is_tip else (segment.y_end_m
+                                            - settings.min_insertion_diameters * segments[k + 1].tube.od_m)
+    if end > limit + FIT_EPS_M:  # rule 7: clear of the next member's overlap in the same bore
+        raise _reach_refusal(y0, host, end - y0, limit - y0, is_tip)
+    return tuple(SparInsert(tube=tube, y_start_m=start, y_end_m=end, credited_to_m=credited) for tube in chain)
+
+
+def attach_inserts(segments: Sequence[SparSegment], joint_m: float, cases: Callable[[float], tuple[LoadCase, ...]],
+                   settings: FabricationSettings) -> tuple[SparSegment, ...]:
+    """Bond flush inserts into each member whose plain tube fails at its inboard station (spec addendum, the insert
+    model): the fewest (1, then 2) whose bonded section passes at every station they are credited at (rule 5),
+    credited out to `_plain_fails_to_m` and running a development length (`development_length_m` there) beyond it.
+    Inboard they start at the centreline for the root member (through the socket; developed over the joint distance)
+    or at the member's R18 overlap start (developed over that overlap); that development must hold the bond the
+    inboard station needs (rule 6), and the insert must end clear of the next member's overlap, or the tip (rule 7).
+    Each broken rule refuses with its own cause (`WingCapacityRefusal`)."""
+    return tuple(replace(segment, inserts=_member_inserts(k, segments, joint_m, cases, settings))
+                 for k, segment in enumerate(segments))
