@@ -286,14 +286,14 @@ G3_JUMP_STATIONS: tuple[float, float] = (0.40, 0.45)  # g3 as a chin turret: the
 # Fix round 2 (K-45): the wing bolt is searched with the pin; no pair passes in g2's or the g2 V-tail's root doubler.
 # Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
 G2_BALANCED_REFUSAL = "No laser kit: " + (
-    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5, then M2.5 at 27.5 to 50 % searched), passes; pin: no station from "
-    "70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.50 (anti-rotation pin hole edge distance 9.8 mm < "
-    "16.3 mm (e/d 1.50 < 2.5, ANC-18 2.9050))")
+    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5, then M2.5 at 27.5 to 50 % searched), passes; pin: no "
+    "station from 70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.50 (anti-rotation pin hole edge "
+    "distance 9.8 mm < 16.3 mm (e/d 1.50 < 2.5, ANC-18 2.9050)); the 2 mm fallback pin rod was tried too")
 # Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
 G2_VTAIL_PACK_REFUSAL = "No laser kit: " + (
-    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5, then M2.5 at 27.5 to 50 % searched), passes; pin: no station from "
-    "70 % to 20 % chord passes, the best, 65 % chord, gives e/d 1.37 (anti-rotation pin hole edge distance 11.7 mm < "
-    "21.2 mm (e/d 1.37 < 2.5, ANC-18 2.9050))")
+    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5, then M2.5 at 27.5 to 50 % searched), passes; pin: no "
+    "station from 70 % to 20 % chord passes, the best, 65 % chord, gives e/d 1.37 (anti-rotation pin hole edge "
+    "distance 11.7 mm < 21.2 mm (e/d 1.37 < 2.5, ANC-18 2.9050)); the 2 mm fallback pin rod was tried too")
 
 
 @pytest.mark.parametrize("case", ["g1", "g2", "g3"])

@@ -338,6 +338,13 @@ def _pin_search(spar: SparPlan, torque_nm: float, layout: AircraftLayout, airfoi
     return search_pin_station(torque_nm, arm_at, check, settings, rods_m)
 
 
+def _fallback_tried(search: WingBoxSearch) -> WingBoxSearch:
+    """The stock search's refusal, saying the fallback pin rod was tried too (and failed)."""
+    rods = ", ".join(f"{r * 1e3:.0f} mm" for r in FALLBACK_PIN_RODS_M)
+    tried = KitUnavailable(f"{search.refusal}; the {rods} fallback pin rod was tried too")
+    return dataclasses.replace(search, refusal=tried)
+
+
 def _searched(spar: SparPlan, torque_nm: float, layout: AircraftLayout, airfoil: AirfoilShape,
               settings: FabricationSettings) -> WingBoxSearch:
     """The wing bolt and pin search for these inputs, run once and cached (K-43)."""
@@ -358,7 +365,7 @@ def _searched(spar: SparPlan, torque_nm: float, layout: AircraftLayout, airfoil:
     if search.passed is None:  # Task 11c: the fallback pin rod, only once no stock rod passes with any bolt
         fallback = search_bolt_and_pin(bolt_candidates(), bolt_check,
                                        lambda bolt: pin_search(bolt, FALLBACK_PIN_RODS_M))
-        search = fallback if fallback.passed is not None else search
+        search = fallback if fallback.passed is not None else _fallback_tried(search)
     _STATION_CACHE[key] = search
     if len(_STATION_CACHE) > STATION_CACHE_SIZE:
         _STATION_CACHE.popitem(last=False)

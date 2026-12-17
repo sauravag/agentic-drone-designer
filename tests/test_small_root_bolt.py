@@ -17,6 +17,7 @@ pytest.importorskip("build123d")
 
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS  # noqa: E402
 from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
+from src.tools.aero_cad.airfoil_geometry import load_airfoil  # noqa: E402
 from src.tools.as_built.closure import size_as_built  # noqa: E402
 from src.tools.fabrication.bolt_stock import BOLT_SIZES  # noqa: E402
 from src.tools.fabrication.pin_station import bolt_candidates, bolt_stations  # noqa: E402
@@ -38,3 +39,20 @@ def test_smaller_bolts_are_tried_only_after_every_m3_to_m5_candidate() -> None:
     assert [c.size.name for c in candidates[:primary]] == [s.name for s in BOLT_SIZES for _ in bolt_stations()]
     fallback = candidates[primary:]
     assert fallback and all(c.size.diameter_m < BOLT_SIZES[0].diameter_m for c in fallback)
+
+
+def test_a_refusal_after_the_fallback_pin_rod_says_it_was_tried() -> None:
+    """Saved g1 on the Raptor at the tests' fitted pod: no bolt and pin pass, the 2 mm fallback rod included (its kit
+    builds only at its balanced station); the refusal says the fallback rod was tried too."""
+    from src.tools.fabrication.spar_choice import kit_spar_plan  # noqa: PLC0415
+    from src.tools.fabrication.tubes import FALLBACK_PIN_RODS_M, KitUnavailable  # noqa: PLC0415
+    from tests.cad_helpers import _fitted_layout  # noqa: PLC0415
+    from tests.reference_designs import saved_kit_design  # noqa: PLC0415
+
+    _, sizing, bom = saved_kit_design("g1")
+    layout = _fitted_layout(sizing, bom)
+    with pytest.raises(KitUnavailable) as caught:
+        kit_spar_plan(sizing, layout, load_airfoil(layout.airfoil), DEFAULT_FABRICATION)
+    rod_mm = f"{FALLBACK_PIN_RODS_M[0] * 1e3:.0f} mm"
+    message = str(caught.value)
+    assert message.startswith("WR-01: ") and f"the {rod_mm} fallback pin rod was tried too" in message
