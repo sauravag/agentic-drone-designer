@@ -97,7 +97,8 @@ def test_a_run_without_the_lidar_carries_no_note(tmp_path: Path) -> None:
 
 
 def _draft(**changes: Any) -> RequirementsDraft:
-    base = {"mission_name": "Mapping", "payload_mass": Mass(value=1, unit="kg"), "endurance": Duration(value=2, unit="h"),
+    base = {"mission_name": "Mapping", "payload_mass": Mass(value=1, unit="kg"),
+            "endurance": Duration(value=2, unit="h"),
             "radius": Distance(value=10, unit="km"), "runway_available": True}
     return RequirementsDraft(**{**base, **changes})
 
@@ -119,3 +120,9 @@ def test_the_parser_says_a_named_lidar_was_removed(catalog: Path) -> None:
 def test_a_lidar_without_a_mass_takes_the_clarification_path(catalog: Path) -> None:
     parsed = to_requirements(_draft(payload_model="LiDAR", payload_mass=None), catalog)
     assert parsed.requirements is None and parsed.clarification is not None
+
+
+def test_only_the_word_lidar_names_the_removed_payload() -> None:
+    from src.schemas.retired_payloads import names_retired_payload
+    assert all(names_retired_payload(text) for text in ("LiDAR scanner", "a lidar", "LIDAR"))
+    assert not names_retired_payload("Solidar X1") and not names_retired_payload("lidars-unlimited pod")

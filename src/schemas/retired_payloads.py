@@ -6,11 +6,13 @@ sensor type stated, the default internal nadir box (payload_mount.UNSTATED_CUSTO
 and the reader says so in LIDAR_REMOVED_NOTE.
 """
 
+import re
 from typing import Any, Final, Mapping, Optional
 
 RETIRED_SENSOR_TYPES: Final[frozenset[str]] = frozenset({"lidar"})
 RETIRED_PAYLOAD_MODELS: Final[frozenset[str]] = frozenset({"LiDAR mapping unit"})
-RETIRED_WORD: Final[str] = "lidar"  # a payload a user names with this word asks for the removed sensor
+# a payload a user names with this word (whole, any case) asks for the removed sensor: "LiDAR scanner", not "Solidar"
+RETIRED_WORD: Final[re.Pattern[str]] = re.compile(r"\blidar\b", re.IGNORECASE)
 # The mount a retired part was built with: what its sensor type implied (payload_mount kept the same value for an
 # unstated Custom payload). Spelled out here because payload_mount imports components, which imports this module.
 RETIRED_PART_MOUNT: Final[str] = "internal_window"
@@ -21,7 +23,7 @@ LIDAR_REMOVED_NOTE: Final[str] = (
 
 def names_retired_payload(text: Optional[str]) -> bool:
     """A payload model or sensor word that asks for a removed payload (any case, e.g. 'LiDAR scanner')."""
-    return isinstance(text, str) and RETIRED_WORD in text.lower()
+    return isinstance(text, str) and RETIRED_WORD.search(text) is not None
 
 
 def requirements_name_retired(data: Mapping[str, Any]) -> bool:
