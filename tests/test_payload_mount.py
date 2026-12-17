@@ -22,8 +22,10 @@ from src.tools.database.matcher import load_catalog, select_bom
 from src.tools.database.seed_data import CATALOG_VERSION, catalog_version, seed_database
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.ui.examples import G1_ELECTRIC_FW, G1_EPP_HAND
+from tests.reference_designs import G1_CUSTOM_PAYLOAD
 
-KIT_BOM: Path = Path(__file__).parent / "data" / "kit_designs" / "g1" / "bom.json"
+# Saved g2 (2026-11-25): its 3 kg Custom payload's parts-list line, the Hyperspectral imager class, has no mount field
+KIT_BOM: Path = Path(__file__).parent / "data" / "kit_designs" / "g2" / "bom.json"
 
 
 def test_every_sensor_type_has_a_mount() -> None:
@@ -35,7 +37,7 @@ def test_catalogue_mounts_follow_decision_1() -> None:
         expected_external: bool = p.sensor_type in ("eo", "eo_ir") or p.name == "SAR/GMTI pod"
         assert (mount_of(p) == "external") == expected_external, p.name
     assert mount_of(payload_spec("Mini SAR")) == "internal"
-    assert mount_of(payload_spec("LiDAR mapping unit")) == "internal_window"
+    assert mount_of(payload_spec("Hyperspectral imager")) == "internal_window"
     assert mount_of(payload_spec("SIGINT receiver")) == "internal"
 
 
@@ -87,15 +89,15 @@ def test_requirements_saved_before_sensor_type_load() -> None:
 
 
 def test_stated_type_rides_to_the_booked_part(db: Path) -> None:
-    req = G1_ELECTRIC_FW.model_copy(update={"payload_sensor_type": "multispectral"})
+    req = G1_CUSTOM_PAYLOAD.model_copy(update={"payload_sensor_type": "multispectral"})
     bom = _booked(req, db)
     assert bom.payload_booked.sensor_type == "multispectral"
     assert bom.payload_booked.mount == "internal_window"
-    assert bom.payload.name == "LiDAR mapping unit"  # the class match is by mass only, unchanged
+    assert bom.payload.name == "EO/IR 30x zoom + LRF gimbal"  # the class match is by mass only, unchanged
 
 
 def test_unstated_custom_books_an_internal_nadir_box(db: Path) -> None:
-    assert _booked(G1_ELECTRIC_FW, db).payload_booked.mount == "internal_window"
+    assert _booked(G1_CUSTOM_PAYLOAD, db).payload_booked.mount == "internal_window"
 
 
 def test_named_model_needs_no_stated_type(db: Path) -> None:
@@ -105,9 +107,10 @@ def test_named_model_needs_no_stated_type(db: Path) -> None:
 
 
 def test_requirement_mount() -> None:
-    assert requirement_mount(G1_ELECTRIC_FW) == "internal_window"
+    assert requirement_mount(G1_CUSTOM_PAYLOAD) == "internal_window"
+    assert requirement_mount(G1_ELECTRIC_FW) == "external"  # the NextVision Raptor: an eo_ir gimbal
     assert requirement_mount(G1_EPP_HAND) == "external"  # NightHawk2-UZ: an eo_ir gimbal
-    assert requirement_mount(G1_ELECTRIC_FW.model_copy(update={"payload_sensor_type": "eo_ir"})) == "external"
+    assert requirement_mount(G1_CUSTOM_PAYLOAD.model_copy(update={"payload_sensor_type": "eo_ir"})) == "external"
 
 
 def test_named_model_ignores_a_stated_sensor_type() -> None:

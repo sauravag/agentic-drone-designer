@@ -32,16 +32,16 @@
     "height_m": 0.0727
   },
   "payload": {
-    "id": 24,
-    "name": "LiDAR mapping unit",
-    "mass_kg": 1.2,
-    "sensor_type": "lidar",
-    "power_w": 25.0,
-    "length_m": 0.15,
-    "width_m": 0.1,
-    "height_m": 0.1,
-    "vendor": null,
-    "reference_price_usd": null
+    "id": null,
+    "name": "NextVision Raptor",
+    "mass_kg": 0.64,
+    "sensor_type": "eo_ir",
+    "power_w": 7.0,
+    "length_m": 0.085,
+    "width_m": 0.085,
+    "height_m": 0.129,
+    "vendor": "NextVision",
+    "reference_price_usd": "quote only"
   },
   "vtol_motor": null,
   "vtol_propeller": null,
