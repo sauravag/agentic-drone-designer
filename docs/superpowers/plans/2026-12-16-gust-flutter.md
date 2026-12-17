@@ -610,6 +610,17 @@ a fallback only.
 
 ### Task 6c: Inserts in the EPP wing spar, and the insertion note
 
+> **Amended 2026-12-17 (user decision, option A; spec "Decision 2026-12-17: EPP root is a continuous 16 mm tube
+> with an 18 mm sleeve").** The 18×16 + 16×14 insert below cannot build on the EPP wing: rule 7 refuses it at
+> every overload. Task 6c adds `spar_insert_plan.sleeved_members`, the sleeve layout.
+> - `SparSegment.sleeved` marks a sleeve. `panel_tube_volume_m3` drops the R18 overlap after a sleeve.
+> - `WingSpar.insert_notes` gives the sleeve note and one note per outer member with inserts. The cause
+>   `sleeve_reach` is new.
+> - Insert roots that fail plain are built both as a sleeve and with inserts, and the lighter is kept.
+> - The tests assert the computed results: at ×1.425 a sleeve_reach refusal (needs 356.7 mm, foam admits
+>   154.8 mm); at ×1.15 a 16×14 root with a 14×12 insert, 0.2035 kg. The literal 55/54 mm "(tight)" assertion
+>   moves to a hand-built sleeve note test.
+
 **Files:**
 - Modify: `src/tools/structures/spar_tube.py` (`epp_wing_spar`, `WingSpar`), `src/tools/sizing/errors.py`
   (`SparTubeError`)
@@ -678,6 +689,11 @@ def test_spar_tube_error_without_a_multiplier_is_unchanged(): ...  # SparTubeErr
 - Produces:
   - Insert tube parts, labelled `f"SP-{name}{k + 1}-I{j + 1}"`, role `"spar_insert"`, on the member's line from
     `y_start_m` to `y_end_m`. For the root member, that runs from the centreline through the socket.
+  - **Sleeved EPP root (amended 2026-12-17, Task 6c)**: when `segments[0].sleeved`, `inserts[0]` and
+    `segments[1]` are one continuous tube. The kit cuts it as one piece, from the centreline to `segments[1].y_end_m`,
+    under member 2's label, with no R18 overlap. `segments[0]` is cut as the sleeve, centreline to its `y_end_m`
+    (role `"spar_sleeve"`), and is bonded over the continuous tube. Any further inserts in `inserts[1:]` are cut as
+    above. The build sheet uses `WingSpar.insert_notes`.
   - `insert_notes(spar: SparPlan, settings) -> tuple[str, ...]`. One build-sheet line per insert size, for example
     `"Bond the 12x10 mm inserts SP-L1-I1 / SP-R1-I1 inside SP-L1 / SP-R1 from the root end to 182 mm (full-length
     epoxy) before the member goes in; they carry part of the root bending."`. Then

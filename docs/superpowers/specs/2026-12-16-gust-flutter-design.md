@@ -237,6 +237,41 @@ Each lever runs only when the one before it still leaves the wing refused.
   as-built closure books it in sizing (decision 3). The EPP spar's `mass_kg` counts it too.
 - **EPP.** The EPP spar choice (`epp_wing_spar`) applies the same fallback, so the closure's insertion-checked path
   finds 18×16 + 16×14 (insertion 54 of 55 mm). The run reports the tight insertion as a note.
+  **Superseded 2026-12-17, see below:** the insert in the 18 mm root cannot build on this foam wing.
+
+#### Decision 2026-12-17: EPP root is a continuous 16 mm tube with an 18 mm sleeve
+
+- **Why.** Task 6c found that an insert in the EPP root breaks the reach rule at every overload. The foam thins
+  fast, so on g1_epp_hand (joint 55 mm) the 18 mm member runs only from 55 to 155 mm. The 16 mm member's R18
+  overlap takes 48 mm of it, which leaves 51.8 mm, less than the insert's 54 mm development (3 × 18 mm).
+- **Decision (user, option A).** The next member (16×14) runs continuously from the centreline through the old
+  step, and the 18×16 is bonded over its root as a sleeve.
+  - The sleeve's span is the flush section 18 over 14 (the continuous tube's ID). Load reaches the inner tube
+    through the sleeve bond (the existing bond rule; `INSERT_BOND_SHEAR_PA`).
+  - Credit, development length and the bond check follow the insert rules. The section is credited to the last
+    station where the continuous tube alone fails. The sleeve runs one development length past that.
+  - The sleeve must end where the foam still admits its OD (cause `sleeve_reach`). Rule 7 does not apply, because
+    there is no step overlap.
+  - From the sleeve's end the continuous tube carries alone, and it is checked there like any member start.
+  - The sleeve and the continuous tube are booked at their real lengths, with one fewer joint (no R18 overlap at
+    the old step).
+- **Selection.** For the EPP only, each insert root that fails plain at the joint is built both as a sleeve and
+  with inserts, and the lighter that builds is kept (K-36). The sleeve is tried first, so it leads a tied
+  refusal. The built-up plan (Task 6b) is unchanged. The sleeve code sits in `spar_insert_plan` beside the insert
+  rules.
+- **Notes.** The insertion note describes the sleeve: "spar root: a 16x14 mm tube continuous from the centreline
+  with a bonded 18x16 mm sleeve to y = … mm: insertion … mm of … mm needed (tight)". Every outer member with
+  inserts gets its own note (`WingSpar.insert_notes`).
+- **Computed result (Task 6c, g1_epp_hand at the 55 mm kit joint; the overload is set through n_limit on the plain
+  18×16).**
+  - At the gust need, ×1.425, it **still does not build**. The 16 mm tube alone carries only from y ≈ 305 mm, so
+    the 18 mm sleeve would have to reach 356.7 mm, and the foam admits 18 mm only to 154.8 mm. That is a
+    sleeve_reach refusal, so there is no multiplier.
+  - At ×1.15, the lightest is a 16×14 root with a 14×12 insert (0.2035 kg). The sleeve on 16 mm misses: it needs
+    379.1 mm against the 351.2 mm admitted.
+  - At ×1.02, both 16 mm layouts build, and the insert one is lighter (0.197 kg against 0.206 kg).
+  - Under the gusts, the EPP wing therefore reaches the next lever (aspect ratio down, Task 6g). That decision is
+    open for the user.
 
 ### The blended root section
 
