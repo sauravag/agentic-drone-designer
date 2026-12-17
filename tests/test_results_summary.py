@@ -175,7 +175,8 @@ def test_weight_and_span_add_the_as_built_mass_when_a_kit_was_built(run_view: Ag
 
 
 def test_checks_line_counts_statuses_and_quick_check_gaps(run_view: AgentRunView) -> None:
-    assert checks_line(run_view) == ("Checks: 2 passed · 3 not run (quick check) · "
+    # Task 6g: the wing_capacity gate is one more check, counted 'not run' when no CAD ran.
+    assert checks_line(run_view) == ("Checks: 2 passed · 4 not run (quick check) · "
                                      "simulated flight: not run (quick check)")
 
 
@@ -220,8 +221,9 @@ FULL_STAGES = {"aero_cad": True, "sitl": True}
 
 
 def test_not_run_reasons_follow_the_run_depth(run_view: AgentRunView) -> None:
+    # Task 6g: the wing_capacity gate is one more check, counted 'not run' when no CAD ran.
     assert checks_line(replace(run_view, run_stages=None)) == (
-        "Checks: 2 passed · 3 not run · simulated flight: not run")
+        "Checks: 2 passed · 4 not run · simulated flight: not run")
     flight_off = replace(run_view, run_stages={"aero_cad": True, "sitl": False}, cad=cad_artifacts())
     assert checks_line(flight_off).endswith("simulated flight: not run (simulated flight off)")
 
@@ -229,7 +231,8 @@ def test_not_run_reasons_follow_the_run_depth(run_view: AgentRunView) -> None:
 def test_a_failed_earlier_step_is_the_reason_for_everything_after_it(run_view: AgentRunView) -> None:
     pipeline_gate = {"name": "pipeline", "passed": False, "status": "fail", "stage": "aero_cad"}
     view = replace(run_view, status="not_converged", run_stages=FULL_STAGES, gates=(pipeline_gate,))
-    assert checks_line(view) == ("Checks: 0 passed · 1 failed · 5 not run (an earlier step failed) · "
+    # Task 6g: the wing_capacity gate is one more check, counted 'not run' when no CAD ran.
+    assert checks_line(view) == ("Checks: 0 passed · 1 failed · 6 not run (an earlier step failed) · "
                                  "simulated flight: not run (an earlier step failed)")
     refused = AgentRunView("not_converged", requirements=REQ_FAILED, run_stages=QUICK_STAGES,
                            gates=(replace_gate(pipeline_gate),))
@@ -243,7 +246,8 @@ def replace_gate(gate: dict[str, object]) -> dict[str, object]:
 def test_a_warned_gate_is_counted_apart_from_the_plain_passes(run_view: AgentRunView) -> None:
     warned = {"name": "as_built_agreement", "passed": True, "status": "pass", "warned": True}
     line = checks_line(replace(run_view, gates=(*PASSED_GATES, warned), run_stages=QUICK_STAGES))
-    assert line.startswith("Checks: 3 passed (1 with a warning) · 2 not run (quick check)")
+    # Task 6g: the wing_capacity gate is one more check, counted 'not run' when no CAD ran.
+    assert line.startswith("Checks: 3 passed (1 with a warning) · 3 not run (quick check)")
 
 
 def test_free_text_in_a_verdict_is_defanged() -> None:
