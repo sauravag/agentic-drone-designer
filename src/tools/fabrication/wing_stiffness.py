@@ -24,6 +24,7 @@ import numpy as np
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape
 from src.tools.aero_cad.layout import AILERON_CHORD_FRACTION, AILERON_ETA
+from src.tools.aero_cad.root_blend import section_at
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.tubes import (
     DYNAMIC_PRESSURE_FACTOR, FIT_EPS_M, MIN_WEB_M, SEA_LEVEL_DENSITY_KG_M3, KitUnavailable, SparPlan,
@@ -101,15 +102,28 @@ def _strips(root_m: float, semi_span_m: float) -> tuple[np.ndarray, float]:
     return root_m + (np.arange(STIFFNESS_INTEGRATION_STEPS) + HALF) * dy, dy
 
 
+def wing_sections(airfoil: Optional[AirfoilShape], semi_span_m: float,
+                  root_scale: float) -> Callable[[float], Optional[AirfoilShape]]:
+    """The wing's section at each span station: `airfoil` blended by `root_scale` (`root_blend.section_at`), or
+    `airfoil` itself everywhere at a scale of 1 (or without an airfoil: a tube-alone check)."""
+    if airfoil is None or root_scale == 1.0:
+        return lambda y_m: airfoil
+    return lambda y_m: section_at(airfoil, semi_span_m, y_m, root_scale)
+
+
 def dbox_material_m2(spar: SparPlan, airfoil: AirfoilShape, semi_span_m: float,
-                     chord_at: Callable[[float], float], settings: FabricationSettings) -> float:
+                     chord_at: Callable[[float], float], settings: FabricationSettings, *,
+                     root_scale: float = 1.0) -> float:
     """Balsa sheet and shear web of both panels' D-boxes: 2 x sum (arc + web) c dy over the same midpoint strips as
-    the stiffness integrals, each strip's D-cell at its own web fraction."""
+    the stiffness integrals, each strip's D-cell at its own web fraction on the section there (`root_scale`: the
+    layout's blended root)."""
     y, dy = _strips(spar.joint_y_m, semi_span_m)
+    section_of = wing_sections(airfoil, semi_span_m, root_scale)
     total = 0.0
     for station in y:
         chord = chord_at(float(station))
-        cell = dbox_cell_at(airfoil, chord, spar_member_at(spar, float(station)).od_m, float(station), settings)
+        cell = dbox_cell_at(section_of(float(station)), chord, spar_member_at(spar, float(station)).od_m,
+                            float(station), settings)
         total += (cell.arc_ratio + cell.web_ratio) * chord * dy
     return 2.0 * total
 
@@ -226,33 +240,38 @@ def torsional_stiffness_nm2_at(spar: SparPlan, airfoil: AirfoilShape, dbox_thick
 
 
 def strip_gj_nm2(spar: SparPlan, airfoil: AirfoilShape, dbox_thickness_m: Optional[float],
-                 chord_at: Callable[[float], float], y: np.ndarray, settings: FabricationSettings) -> np.ndarray:
-    """GJ at each station of `y` (vectorised over the spar's members): what `wing_stiffness` integrates."""
-    return _gj_strips(spar, airfoil, dbox_thickness_m, chord_at, y, _member_index(spar, y), settings)
+                 chord_at: Callable[[float], float], y: np.ndarray, settings: FabricationSettings,
+                 section_of: Optional[Callable[[float], Optional[AirfoilShape]]] = None) -> np.ndarray:
+    """GJ at each station of `y` (vectorised over the spar's members): what `wing_stiffness` integrates. Each
+    station's D-cell is on `section_of(y)` (`wing_sections`; None: `airfoil` everywhere, a scale-1 wing)."""
+    sections = section_of if section_of is not None else (lambda y_m: airfoil)
+    return _gj_strips(spar, sections, dbox_thickness_m, chord_at, y, _member_index(spar, y), settings)
 
 
-def _gj_strips(spar: SparPlan, airfoil: AirfoilShape, dbox_thickness_m: Optional[float],
-               chord_at: Callable[[float], float], y: np.ndarray, member: np.ndarray,
-               settings: FabricationSettings) -> np.ndarray:
-    """`strip_gj_nm2` on the stations' member indices (`_member_index`)."""
+def _gj_strips(spar: SparPlan, section_of: Callable[[float], Optional[AirfoilShape]],
+               dbox_thickness_m: Optional[float], chord_at: Callable[[float], float], y: np.ndarray,
+               member: np.ndarray, settings: FabricationSettings) -> np.ndarray:
+    """`strip_gj_nm2` on the stations' member indices (`_member_index`), each D-cell on its station's section."""
     tubes = [segment.tube for segment in spar.segments]
     gj = np.array([tube_torsional_stiffness_nm2(tube, settings) for tube in tubes])[member]
     if dbox_thickness_m is not None:
-        gj = gj + np.array([_dbox_gj_at(airfoil, chord_at, tubes[k].od_m, v, dbox_thickness_m, settings)
-                            for v, k in zip(y, member)])
+        gj = gj + np.array([_dbox_gj_at(section_of(float(v)), chord_at, tubes[k].od_m, v, dbox_thickness_m,
+                                        settings) for v, k in zip(y, member)])
     return gj
 
 
 def wing_stiffness(spar: SparPlan, airfoil: AirfoilShape, dbox_thickness_m: Optional[float], mtow_kg: float,
                    semi_span_m: float, chord_at: Callable[[float], float], aspect_ratio: float, v_cruise_ms: float,
-                   settings: FabricationSettings) -> WingStiffness:
+                   settings: FabricationSettings, *, root_scale: float = 1.0) -> WingStiffness:
     """Tip deflection at 1 g and aileron reversal of the wing built on `spar`, with a D-box of `dbox_thickness_m`
-    balsa sheet, or none when it is None."""
+    balsa sheet, or none when it is None; each D-cell on the section of its station (`root_scale`: the layout's
+    blended root)."""
     y, dy = _strips(spar.joint_y_m, semi_span_m)
     member = _member_index(spar, y)
     tubes = [segment.tube for segment in spar.segments]
     ei = settings.carbon_modulus_pa * np.array([tube.second_moment_m4 for tube in tubes])[member]
-    gj = _gj_strips(spar, airfoil, dbox_thickness_m, chord_at, y, member, settings)
+    gj = _gj_strips(spar, wing_sections(airfoil, semi_span_m, root_scale), dbox_thickness_m, chord_at, y, member,
+                    settings)
     chord = np.array([chord_at(v) for v in y])
     lift_slope = helmbold_lift_slope(aspect_ratio)
     cl_delta, cm_delta = flap_derivatives(AILERON_CHORD_FRACTION, lift_slope)

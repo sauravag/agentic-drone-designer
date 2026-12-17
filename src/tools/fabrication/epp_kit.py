@@ -16,6 +16,11 @@ strength with the foam depth bound, telescoping), not the rib-based tail spar si
 
 Foam checks (`foam_checks`, spec 6.6) run on the finished foam parts in `epp_foam`; a failure refuses the kit.
 
+The blended root (`aero_cad.root_blend`, the user's 2026-12-17 lever order): the spar is selected on the blended foam
+envelope (`kit_wing_spar_inputs` carries the scale), and the layout carries it to the geometry, so the foam panels are
+lofted on the section of each station (`foam_parts`), the root rib is cut at the joint's section (`wing_parts`), and
+sizing books the foam they hold (`epp_mass.epp_wing_foam_mass_kg`).
+
 Foam surfaces (`foam_parts`): no ribs (bar the root rib), LE/TE stock, film or D-box; the wing's only ply parts are
 the root rib, its pin boss and nut plates (the servo sits in a foam pocket, not on a plate), the tails' the fin
 mount and the V-tail root block.

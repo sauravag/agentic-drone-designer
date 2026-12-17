@@ -13,6 +13,8 @@ from typing import Final, Optional
 import numpy as np
 
 from src.schemas.state import SizingOutput, TailSurface
+from src.tools.aero_cad.airfoil_geometry import AirfoilShape
+from src.tools.aero_cad.root_blend import section_at
 from src.tools.sizing.layouts import (  # noqa: F401  (re-exported for the kit)
     DEFAULT_WING_STATION,
     HTAIL_ASPECT_RATIO,
@@ -157,6 +159,15 @@ class AircraftLayout:
     rotor_diameter_m: float
     airfoil: str
     wing_station: float
+    # The blended wing root (`root_blend`): the wing section's thickness scale at the root, faded to 1 along the span.
+    root_thickness_scale: float = 1.0
+
+    def wing_section_at(self, airfoil: AirfoilShape, y_m: float) -> AirfoilShape:
+        """The wing's section at span station `y_m`: `airfoil` (the base section) blended by the root thickness
+        scale there (`root_blend.section_at`); `airfoil` itself at a scale of 1."""
+        if self.root_thickness_scale == 1.0:
+            return airfoil
+        return section_at(airfoil, self.wing.semi_span_m, y_m, self.root_thickness_scale)
 
     def _planform_named(self, name: str) -> SurfacePlanform:
         for surface in self.tail_surfaces:
@@ -310,5 +321,5 @@ def layout_from_sizing(sizing: SizingOutput, wing_station: float = DEFAULT_WING_
         wing=wing, tail_surfaces=tail, tail_booms=tail_booms,
         propeller=_propeller_station(spec, tail_booms, propeller_diameter_m),
         vtol_booms=booms, rotor_positions=rotors, rotor_diameter_m=sizing.rotor_diameter_m if is_quad else 0.0,
-        airfoil=sizing.airfoil, wing_station=wing_station,
+        airfoil=sizing.airfoil, wing_station=wing_station, root_thickness_scale=sizing.root_thickness_scale,
     )

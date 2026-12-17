@@ -97,7 +97,8 @@ def _spar_inputs(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilS
     radius = fuselage_radius_at(layout, socket_axis_m(layout, 0.0)[0])
     joint = joint_y_m(radius, WING_Z_FRACTION * layout.fuselage_diameter_m)
     boom_y = max((abs(b.y_m) for b in layout.vtol_booms), default=None)
-    depth = spar_depth_at(layout.wing, airfoil, settings, root_doubler_m=joint)
+    depth = spar_depth_at(layout.wing, airfoil, settings, root_doubler_m=joint,
+                          root_scale=layout.root_thickness_scale)
     return _SparInputs(joint, boom_y, depth, kit_spar_torsion(sizing, layout, settings))
 
 
@@ -152,7 +153,8 @@ def _built_up_spar_mass_kg(spar: SparPlan, overwrap: Overwrap, layout: AircraftL
     if spar.dbox_thickness_m is None:
         return mass
     wing = layout.wing
-    area_m2 = dbox_material_m2(spar, airfoil, wing.semi_span_m, wing.chord_at, settings)
+    area_m2 = dbox_material_m2(spar, airfoil, wing.semi_span_m, wing.chord_at, settings,
+                               root_scale=layout.root_thickness_scale)
     return mass + areal_density_kg_m2("dbox", settings, spar.dbox_thickness_m) * area_m2
 
 
@@ -166,7 +168,7 @@ def _lightest_root(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airfoi
 
     def check(spar: SparPlan, dbox_thickness_m: Optional[float]) -> WingStiffness:
         return wing_stiffness(spar, airfoil, dbox_thickness_m, sizing.mtow_kg, wing.semi_span_m, wing.chord_at,
-                              sizing.aspect_ratio, v_cruise_ms, settings)
+                              sizing.aspect_ratio, v_cruise_ms, settings, root_scale=layout.root_thickness_scale)
 
     def bound(root: TubeStock) -> float:  # members and sockets only: the stiffness and pin never change a tube
         return wing_spar_mass_kg(_strength_plan(sizing, layout, inputs, settings, math.inf, root), settings)

@@ -50,6 +50,7 @@ from src.tools.aero_cad.layout import (
     SurfacePlanform,
     fuselage_radius_at,
 )
+from src.tools.aero_cad.root_blend import ROOT_FADE_END_ETA, ROOT_HOLD_ETA
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.fittings import CRUISE_MOTOR_NAME
 from src.tools.fabrication.kit import FoamKind, FoamPart, KitPart, KitUnavailable, TubePart, part_solid, tube_solid
@@ -128,6 +129,13 @@ class _Panel:
     hinge_fraction: float
     control_eta: tuple[float, float]
     has_servo: bool = False
+    # The section at a panel station (the wing's blended root, `AircraftLayout.wing_section_at`; None: `airfoil`
+    # everywhere) and the stations where the blend law kinks, at which the core is lofted through an extra section.
+    section_of: Optional[Callable[[float], AirfoilShape]] = None
+    section_breaks: tuple[float, ...] = ()
+
+    def section_at(self, s_m: float) -> AirfoilShape:
+        return self.airfoil if self.section_of is None else self.section_of(s_m)
 
 
 @dataclass(frozen=True)
@@ -171,8 +179,10 @@ def _prism(panel: _Panel, span: tuple[float, float], outline: Outline) -> bd.Sol
 
 
 def _core(panel: _Panel, s0: float, s1: float) -> bd.Solid:
-    wires = [airfoil_face(panel.airfoil, panel.plan.chord_at(s)).outer_wire().moved(panel.section(s))
-             for s in (s0, s1)]
+    """The segment's foam core: its sections ruled from `s0` to `s1`, through the blend law's kinks between them."""
+    inside = tuple(b for b in panel.section_breaks if s0 + FIT_EPS_M < b < s1 - FIT_EPS_M)
+    wires = [airfoil_face(panel.section_at(s), panel.plan.chord_at(s)).outer_wire().moved(panel.section(s))
+             for s in (s0, *inside, s1)]
     return bd.Solid.make_loft(wires, ruled=True)
 
 
@@ -360,8 +370,14 @@ def _wing_panel(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan,
 
     def member_od(y_m: float) -> float:
         return spar_member_at(spar, y_m).od_m
+
+    def section_of(y_m: float) -> AirfoilShape:
+        return layout.wing_section_at(airfoil, y_m)
+    blended = layout.root_thickness_scale != 1.0
+    breaks = tuple(eta * layout.wing.semi_span_m for eta in (ROOT_HOLD_ETA, ROOT_FADE_END_ETA)) if blended else ()
     return _Panel(WING_PANEL_NAME, WING_MIRROR_NAME, layout.wing, airfoil, root_face, _flat_section(layout.wing),
-                  member_od, AILERON_HINGE_FRACTION, AILERON_ETA, has_servo=True)
+                  member_od, AILERON_HINGE_FRACTION, AILERON_ETA, has_servo=True,
+                  section_of=section_of if blended else None, section_breaks=breaks)
 
 
 def wing_panel_start_m(spar: SparPlan, settings: FabricationSettings) -> float:

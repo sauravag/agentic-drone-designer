@@ -20,6 +20,7 @@ import aerosandbox as asb
 from src.schemas.fabrication import (DEFAULT_EPP_BELLY_PAD_THICKNESS_M, DEFAULT_EPP_BLOCK_CRUSH_ALLOW_PA,
                                      DEFAULT_EPP_NOSE_BLOCK_LENGTH_M, DEFAULT_FABRICATION, FabricationSettings)
 from src.schemas.state import TailSurface
+from src.tools.aero_cad.root_blend import blend_volume_weight, check_root_scale
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import (DEFAULT_WING_STATION, TAIL_AIRFOIL_NAME, WING_TAPER_RATIO, WING_Z_FRACTION,
                                       trapezoid_root_chord_m)
@@ -70,6 +71,18 @@ def airfoil_thickness_ratio(name: str) -> float:
 def epp_surface_mass_kg(area_m2: float, mean_chord_m: float, thickness_ratio: float, density_kg_m3: float) -> float:
     """Foam mass of a planform [kg]: 0.68 x t/c x mean chord x area x density."""
     return FOAM_VOLUME_FACTOR * thickness_ratio * mean_chord_m * area_m2 * density_kg_m3
+
+
+def epp_wing_foam_mass_kg(area_m2: float, mean_chord_m: float, thickness_ratio: float, density_kg_m3: float,
+                          root_thickness_scale: float = 1.0) -> float:
+    """The wing's foam mass [kg] on its blended section (`aero_cad.root_blend`): `epp_surface_mass_kg` of the base
+    section, plus (s_root - 1) times the blend's share of the volume (`blend_volume_weight` at the wing's taper),
+    the foam the kit's thicker root panels carry. Exactly `epp_surface_mass_kg` at a scale of 1."""
+    base: float = epp_surface_mass_kg(area_m2, mean_chord_m, thickness_ratio, density_kg_m3)
+    if root_thickness_scale == 1.0:
+        return base
+    check_root_scale(root_thickness_scale)
+    return base * (1.0 + (root_thickness_scale - 1.0) * blend_volume_weight(WING_TAPER_RATIO))
 
 
 @dataclass(frozen=True)
@@ -163,5 +176,5 @@ def epp_tail_spar_mass_kg(surface: TailSurface, foam: EppFoam,
 
 
 __all__ = ["BlockSizes", "EppFoam", "SparTubeError", "airfoil_thickness_ratio", "epp_block_mass_kg", "epp_block_sizes",
-           "epp_surface_mass_kg", "sizing_pad_end_m",
+           "epp_surface_mass_kg", "epp_wing_foam_mass_kg", "sizing_pad_end_m",
            "epp_tail_spar_mass_kg", "epp_wing_spar_mass_kg", "tail_panel_inputs", "wing_spar_inputs"]

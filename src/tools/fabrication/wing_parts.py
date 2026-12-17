@@ -34,6 +34,7 @@ from src.tools.aero_cad.layout import (
     PlacedTailSurface,
     SurfacePlanform,
 )
+from src.tools.aero_cad.root_blend import check_root_scale, thickness_scale_at
 from src.tools.aero_cad.structure import RIB_PITCH_M, SPAR_CHORD_STATION, STATION_EPS
 from src.tools.fabrication.kit import KitPart, Vec3
 from src.tools.fabrication.pin_holes import (
@@ -118,24 +119,32 @@ ANGLE_EPS_DEG: Final[float] = 1e-9  # a dihedral this close to 0 is a flat horiz
 
 
 def spar_depth_at(surface: SurfacePlanform, airfoil: AirfoilShape, settings: FabricationSettings, *,
-                  root_doubler_m: Optional[float]) -> Callable[[float], float]:
+                  root_doubler_m: Optional[float], root_scale: float = 1.0) -> Callable[[float], float]:
     """Usable tube depth at span station y, measured the way the rib's web check measures it.
 
     The local "thickness" is the diameter of the largest circle centred on the camber line at the spar
     station (twice its distance to the outline). That is slightly less than the vertical thickness, because
     the surfaces slope, so a tube sized to it always keeps the minimum web around its hole. The spar line leans
     (taper, dihedral), so the depth is also reduced to the tube whose R19 oblique rib hole still fits. At
-    `root_doubler_m` (the wing's root station, None for tails) the rib is the thicker root doubler.
+    `root_doubler_m` (the wing's root station, None for tails) the rib is the thicker root doubler. A blended
+    root (`root_scale`, the layout's) scales that thickness by the blend law at y (`root_blend.thickness_scale_at`;
+    the section is scaled about its camber line, so the spar line's lean is unchanged).
     """
+    check_root_scale(root_scale)
     centre = bd.Vertex(*camber_point(airfoil, 1.0, SPAR_CHORD_STATION), 0.0)
     ratio = 2.0 * centre.distance_to(airfoil_face(airfoil, 1.0).outer_wire())  # unit chord; scales with chord
     lean = line_lean(surface, airfoil, SPAR_CHORD_STATION)
     t_rib, t_root = settings.sheet_for("rib").thickness_m, settings.sheet_for("doubler").thickness_m
 
+    def local_ratio(y: float) -> float:
+        if root_scale == 1.0:
+            return ratio
+        return ratio * thickness_scale_at(min(abs(y) / surface.semi_span_m, 1.0), root_scale)
+
     def depth(y: float) -> float:
         on_root = root_doubler_m is not None and abs(y - root_doubler_m) <= FIT_EPS_M
         walk = (t_root if on_root else t_rib) * lean  # R19: the rib hole grows to OD/cos + t tan
-        return (usable_depth_m(ratio * surface.chord_at(y), settings) - walk) / math.hypot(1.0, lean)
+        return (usable_depth_m(local_ratio(y) * surface.chord_at(y), settings) - walk) / math.hypot(1.0, lean)
     return depth
 
 
@@ -294,15 +303,16 @@ def _wing_rib(
     t = settings.sheet_for(family).thickness_m
     mid = y + t / 2.0 if is_root else y  # slab mid-plane (R8)
     member = spar_member_at(spar, y)
-    profile = _wing_rib_profile(airfoil, chord, member, spar, settings)
+    section = layout.wing_section_at(airfoil, y)  # the blended root's section here; the lines stay on `airfoil`'s
+    profile = _wing_rib_profile(section, chord, member, spar, settings)
     holes = [checked_hole(profile, oblique_hole(wing, airfoil, SPAR_CHORD_STATION, y, mid, member.od_m, t, settings), [], label)]
     keep_out = _root_holes(profile, layout, airfoil, spar, settings, holes, label) if is_root else []
     if y < servo_y:  # aileron servo leads run inboard from the servo bay, clear of the nut plate
-        holes.append(placed_hole(profile, airfoil, chord, WIRING_CHORD_FRACTIONS, WIRING_HOLE_DIAMETER_M,
+        holes.append(placed_hole(profile, section, chord, WIRING_CHORD_FRACTIONS, WIRING_HOLE_DIAMETER_M,
                                   [*holes, *keep_out], label))
     hinge = AILERON_HINGE_FRACTION * chord if _in_span(y / wing.semi_span_m, AILERON_ETA) else None
     location = _rib_location(wing.x_le_root_m, y, wing.z_at(y), t, is_root)
-    pieces = _rib_pieces(label, family, profile, chord, holes, hinge, airfoil, location, keep_out)
+    pieces = _rib_pieces(label, family, profile, chord, holes, hinge, section, location, keep_out)
     if is_root:
         _check_finished_root(pieces[0], holes, spar, settings)
     return pieces
@@ -361,7 +371,7 @@ def root_spar_outlines(layout: AircraftLayout, airfoil: AirfoilShape, spar: Spar
     the pin, so the station search builds them once."""
     y = spar.joint_y_m
     member = spar_member_at(spar, y)
-    profile = _wing_rib_profile(airfoil, layout.wing.chord_at(y), member, spar, settings)
+    profile = _wing_rib_profile(layout.wing_section_at(airfoil, y), layout.wing.chord_at(y), member, spar, settings)
     spar_hole = _root_hole(layout, airfoil, spar, settings, SPAR_CHORD_STATION, member.od_m)
     return profile, drill(profile, (spar_hole,), _label("WR-", 0))
 
@@ -434,7 +444,8 @@ def _root_pin_boss(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan
     hole = oblique_hole(wing, airfoil, spar.pin.chord_fraction, y, y + ROOT_BOSS_MID_SLABS * t, spar.pin.rod_m, t,
                         settings)
     ring = _boss_ring(hole)
-    if circle_face(ring).cut(_fit_profile(airfoil, wing.chord_at(y), settings)).area > AREA_EPS_M2:
+    if circle_face(ring).cut(_fit_profile(layout.wing_section_at(airfoil, y), wing.chord_at(y), settings)).area \
+            > AREA_EPS_M2:
         raise KitUnavailable(f"anti-rotation pin: the pin boss {label} ({ring.diameter_m * 1e3:.1f} mm across) does "
                              f"not fit inside the root rib")
     location = _rib_location(wing.x_le_root_m, y + t, wing.z_at(y), t, True)  # slab [y + t, y + 2t]
@@ -469,7 +480,7 @@ def _nut_plate(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan,
     t = settings.sheet_for("doubler").thickness_m
     mid, centre = y + ROOT_BOSS_MID_SLABS * t, _nut_plate_centre(layout, airfoil, spar, settings)
     outline = nut_plate_outline(centre.x_m, centre.y_m, spar.bolt.size, settings, label)
-    if outline.cut(_fit_profile(airfoil, wing.chord_at(y), settings)).area > AREA_EPS_M2:
+    if outline.cut(_fit_profile(layout.wing_section_at(airfoil, y), wing.chord_at(y), settings)).area > AREA_EPS_M2:
         raise KitUnavailable(f"wing bolt: the nut plate {label} does not fit inside the root rib")
     spar_rod = oblique_hole(wing, airfoil, SPAR_CHORD_STATION, y, mid, spar_member_at(spar, y).od_m, t, settings)
     pin = oblique_hole(wing, airfoil, spar.pin.chord_fraction, y, mid, spar.pin.rod_m, t, settings)

@@ -286,6 +286,16 @@ def test_the_root_drag_enters_cd0_times_the_finish_and_misc_factors(monkeypatch:
         return raw[-1]
 
     monkeypatch.setattr(mission_solver, "wing_profile_drag_delta", spy)
+    # Task 6f books the blended root's foam, which moves MTOW (and so the geometry): hold the foam at the base
+    # section here, so the drag is the only change and the cd0 difference is the drag term alone
+    from src.tools.sizing import mass_model
+    from src.tools.sizing.epp_mass import epp_surface_mass_kg
+
+    def base_foam(area_m2: float, mean_chord_m: float, thickness_ratio: float, density_kg_m3: float,
+                  root_thickness_scale: float = 1.0) -> float:
+        return epp_surface_mass_kg(area_m2, mean_chord_m, thickness_ratio, density_kg_m3)
+
+    monkeypatch.setattr(mass_model, "epp_wing_foam_mass_kg", base_foam)
     blended = size_aircraft(G1_EPP_HAND, {ROOT_THICKNESS_SCALE_KEY: 1.06})
     # the same geometry (MTOW equal to ~1e-12 relative: the pack and every part are unchanged)
     assert blended.wing_area_m2 == pytest.approx(epp_sized.wing_area_m2, rel=1e-9)

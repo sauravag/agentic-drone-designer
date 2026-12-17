@@ -467,7 +467,8 @@ def _dbox(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, setting
     chord = wing.chord_at(root)
     web_fraction = dbox_web_x_m(chord, spar_member_at(spar, root).od_m, settings) / chord
     faces = bd.Compound([_planform_face(wing, side, root, LE_FRACTION, web_fraction) for side in (1.0, -1.0)])
-    area_m2 = dbox_material_m2(spar, airfoil, wing.semi_span_m, wing.chord_at, settings)
+    area_m2 = dbox_material_m2(spar, airfoil, wing.semi_span_m, wing.chord_at, settings,
+                               root_scale=layout.root_thickness_scale)
     return CoverSurface("dbox_wing", "dbox", faces, area_m2)
 
 

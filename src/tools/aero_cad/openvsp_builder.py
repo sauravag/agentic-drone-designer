@@ -37,6 +37,7 @@ from src.tools.aero_cad.layout import (
     Boom,
     SurfacePlanform,
 )
+from src.tools.aero_cad.root_blend import ROOT_FADE_END_ETA, ROOT_HOLD_ETA, check_root_scale, scaled_section
 from src.tools.aero_cad.stability import (
     AeroAnalysisError,
     AeroCoefficients,
@@ -115,23 +116,66 @@ def _add_control(geom: str, eta: tuple[float, float], chord_fraction: float) -> 
         _set_subsurf(ss, name, value)
 
 
-def _add_surface(name: str, p: SurfacePlanform, airfoil_dat: Optional[Path], vertical: bool = False) -> str:
+def wing_sections(layout: AircraftLayout) -> tuple[tuple[float, float], ...]:
+    """(eta, thickness scale) of each wing section (spec addendum, "The blended root section"): the root and the tip
+    at a scale of 1 (today's single segment), else the root and eta ROOT_HOLD_ETA at the root scale, then
+    ROOT_FADE_END_ETA and the tip at 1 (three segments; the blend is linear between the inboard two)."""
+    scale = layout.root_thickness_scale
+    if scale == 1.0:
+        return ((0.0, 1.0), (1.0, 1.0))
+    check_root_scale(scale)
+    return ((0.0, scale), (ROOT_HOLD_ETA, scale), (ROOT_FADE_END_ETA, 1.0), (1.0, 1.0))
+
+
+def _section_dats(layout: AircraftLayout, out_dir: Path) -> tuple[tuple[float, Path], ...]:
+    """Each wing section's (eta, Selig file): the base airfoil's, or its thickened copy (`root_blend.scaled_section`,
+    named `<airfoil>_t<scale>.dat`) where the scale is above 1."""
+    shape = load_airfoil(layout.airfoil)
+    dats: list[tuple[float, Path]] = []
+    for eta, scale in wing_sections(layout):
+        section = scaled_section(shape, scale)
+        dats.append((eta, write_selig_dat(section, out_dir / "airfoils" / f"{section.name}.dat")))
+    return tuple(dats)
+
+
+def _set_segment(gid: str, index: int, p: SurfacePlanform, eta: tuple[float, float]) -> None:
+    """Wing segment `index` (XSec_<index>) from span fraction eta[0] to eta[1]: its span and its end chords."""
+    y0, y1 = eta[0] * p.semi_span_m, eta[1] * p.semi_span_m
+    vsp.SetDriverGroup(gid, index, vsp.SPAN_WSECT_DRIVER, vsp.ROOTC_WSECT_DRIVER, vsp.TIPC_WSECT_DRIVER)
+    for parm, value in (("Span", y1 - y0), ("Root_Chord", p.chord_at(y0)), ("Tip_Chord", p.chord_at(y1)),
+                        ("Sweep", 0.0), ("Sweep_Location", 0.0), ("Dihedral", p.dihedral_deg)):
+        vsp.SetParmVal(gid, parm, f"XSec_{index}", value)
+
+
+def _add_surface(name: str, p: SurfacePlanform, airfoil_dat: Optional[Path], vertical: bool = False,
+                 sections: Optional[tuple[tuple[float, Path], ...]] = None) -> str:
+    """A lifting surface: one segment with `airfoil_dat` at both ends (None: OpenVSP's default section), or, with
+    `sections` ((eta, Selig file) from root to tip), one segment between each pair, each section its own file."""
     gid: str = vsp.AddGeom("WING")
     vsp.SetGeomName(gid, name)
-    vsp.SetDriverGroup(gid, 1, vsp.SPAN_WSECT_DRIVER, vsp.ROOTC_WSECT_DRIVER, vsp.TIPC_WSECT_DRIVER)
-    for parm, value in (("Span", p.semi_span_m), ("Root_Chord", p.root_chord_m), ("Tip_Chord", p.tip_chord_m),
-                        ("Sweep", 0.0), ("Sweep_Location", 0.0), ("Dihedral", p.dihedral_deg)):
-        vsp.SetParmVal(gid, parm, "XSec_1", value)
+    if sections is None:
+        vsp.SetDriverGroup(gid, 1, vsp.SPAN_WSECT_DRIVER, vsp.ROOTC_WSECT_DRIVER, vsp.TIPC_WSECT_DRIVER)
+        for parm, value in (("Span", p.semi_span_m), ("Root_Chord", p.root_chord_m), ("Tip_Chord", p.tip_chord_m),
+                            ("Sweep", 0.0), ("Sweep_Location", 0.0), ("Dihedral", p.dihedral_deg)):
+            vsp.SetParmVal(gid, parm, "XSec_1", value)
+    else:
+        for _ in range(len(sections) - 2):  # the new geom has one segment; each insert adds one
+            vsp.InsertXSec(gid, 1, vsp.XS_FILE_AIRFOIL)
+        vsp.Update()  # the inserted segments take their drivers only once the geom is updated
+        for index in range(1, len(sections)):
+            _set_segment(gid, index, p, (sections[index - 1][0], sections[index][0]))
+            vsp.Update()
     vsp.SetParmVal(gid, "X_Rel_Location", "XForm", p.x_le_root_m)
     vsp.SetParmVal(gid, "Z_Rel_Location", "XForm", p.z_root_m)
     if vertical:
         vsp.SetParmVal(gid, "X_Rel_Rotation", "XForm", 90.0)
         vsp.SetParmVal(gid, "Sym_Planar_Flag", "Sym", 0.0)
-    if airfoil_dat is not None:
+    dats = [airfoil_dat] * 2 if sections is None else [dat for _, dat in sections]
+    if dats[0] is not None:
         surf = vsp.GetXSecSurf(gid, 0)
         for i in range(vsp.GetNumXSec(surf)):
             vsp.ChangeXSecShape(surf, i, vsp.XS_FILE_AIRFOIL)
-            vsp.ReadFileAirfoil(vsp.GetXSec(surf, i), str(airfoil_dat))
+            vsp.ReadFileAirfoil(vsp.GetXSec(surf, i), str(dats[i]))
     vsp.Update()
     return gid
 
@@ -188,9 +232,14 @@ def build_model(layout: AircraftLayout, out_dir: Path, laminar_fraction: Optiona
     surfaces carry `laminar_fraction` for ParasiteDrag (`topology.surface_laminar_fraction`; None keeps OpenVSP's
     fully turbulent default), so the exported .vsp3 reproduces the analysis."""
     vsp.VSPRenew()
-    dat: Path = write_selig_dat(load_airfoil(layout.airfoil), out_dir / "airfoils" / f"{layout.airfoil}.dat")
-    fuselage = _add_fuselage(layout)
-    wing = _add_surface("Wing", layout.wing, dat)
+    if layout.root_thickness_scale == 1.0:  # today's single segment, byte for byte
+        dat: Path = write_selig_dat(load_airfoil(layout.airfoil), out_dir / "airfoils" / f"{layout.airfoil}.dat")
+        fuselage = _add_fuselage(layout)
+        wing = _add_surface("Wing", layout.wing, dat)
+    else:  # the blended root: three segments, the thickened sections inboard
+        sections = _section_dats(layout, out_dir)
+        fuselage = _add_fuselage(layout)
+        wing = _add_surface("Wing", layout.wing, None, sections=sections)
     controls: frozenset[str] = frozenset(t.control for t in layout.tail_surfaces)
     if controls not in SUPPORTED_TAIL_CONTROLS or len(layout.tail_surfaces) != len(controls):
         raise ValueError(f"no VSPAERO run matrix for tail controls {sorted(t.control for t in layout.tail_surfaces)}; "

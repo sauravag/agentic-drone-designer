@@ -11,6 +11,7 @@ from typing import Final
 
 import aerosandbox as asb
 import numpy as np
+from numpy.polynomial import Polynomial
 
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape
 
@@ -97,3 +98,22 @@ def blend_span_weight(taper_ratio: float) -> float:
     k: float = taper_ratio - 1.0
     numerator: float = a + k * a**2 / 2.0 + (1.0 + k * a) * fade / 2.0 + k * fade**2 / 6.0
     return numerator / ((1.0 + taper_ratio) / 2.0)
+
+
+def blend_volume_weight(taper_ratio: float) -> float:
+    """The blend's share of a straight-tapered panel's section-area integral: the integral of w(eta) c(eta)^2 over
+    the integral of c(eta)^2 (w and c as `blend_span_weight`). A section's area is its thickness times its chord, and
+    its thickness scales with the chord, so the foam volume a thicker root adds is (s_root - 1) times this share of
+    the panel's volume. Exact polynomial integrals."""
+    if not (math.isfinite(taper_ratio) and taper_ratio > 0.0):
+        raise ValueError(f"the taper ratio must be a finite positive number, got {taper_ratio!r}")
+    chord_sq = Polynomial([1.0, taper_ratio - 1.0]) ** 2
+    fade = Polynomial([ROOT_FADE_END_ETA, -1.0]) / (ROOT_FADE_END_ETA - ROOT_HOLD_ETA)  # w on the fade, 1 -> 0
+
+    def integral(poly: Polynomial, lo: float, hi: float) -> float:
+        antiderivative = poly.integ()
+        return float(antiderivative(hi) - antiderivative(lo))
+
+    held: float = integral(chord_sq, 0.0, ROOT_HOLD_ETA)
+    faded: float = integral(fade * chord_sq, ROOT_HOLD_ETA, ROOT_FADE_END_ETA)
+    return (held + faded) / integral(chord_sq, 0.0, 1.0)

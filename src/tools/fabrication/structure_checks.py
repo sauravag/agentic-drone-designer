@@ -15,7 +15,7 @@ figures the R43-R45 stiffness checks use.
 """
 
 import re
-from typing import Final, Mapping, Sequence
+from typing import Callable, Final, Mapping, Optional, Sequence
 
 from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.schemas.state import SizingOutput
@@ -63,19 +63,27 @@ def section_thickness_ratio(airfoil: AirfoilShape) -> float:
     return int(match.group(3)) / PERCENT if match else airfoil.thickness_ratio
 
 
-def _panel(plan: SurfacePlanform, start_m: float, airfoil: AirfoilShape) -> tuple[PanelGeometry, float]:
-    """The exposed panel from `start_m` to the tip of `plan`, and its 50 % station."""
+def _panel(plan: SurfacePlanform, start_m: float, airfoil: AirfoilShape,
+           section_of: Optional[Callable[[float], AirfoilShape]] = None) -> tuple[PanelGeometry, float]:
+    """The exposed panel from `start_m` to the tip of `plan`, and its 50 % station; its t/c is the section's there
+    (`section_of`, the wing's blended root; None: `airfoil` along the whole panel)."""
     length = plan.semi_span_m - start_m
     mid = start_m + MID_SPAN * length
+    section = airfoil if section_of is None else section_of(mid)
     panel = PanelGeometry(length_m=length, mid_chord_m=plan.chord_at(mid),
-                          thickness_ratio=section_thickness_ratio(airfoil),
+                          thickness_ratio=section_thickness_ratio(section),
                           taper_ratio=plan.tip_chord_m / plan.chord_at(start_m))
     return panel, mid
 
 
 def wing_panel_geometry(layout: AircraftLayout, airfoil: AirfoilShape, joint_y_m: float) -> PanelGeometry:
-    """The wing's exposed panel from the spar joint to the tip; taper is tip / joint chord."""
-    return _panel(layout.wing, joint_y_m, airfoil)[0]
+    """The wing's exposed panel from the spar joint to the tip; taper is tip / joint chord; t/c is the layout's
+    section at the panel's 50 % station (the blended root, `AircraftLayout.wing_section_at`)."""
+    return _wing_panel(layout, airfoil, joint_y_m)[0]
+
+
+def _wing_panel(layout: AircraftLayout, airfoil: AirfoilShape, joint_y_m: float) -> tuple[PanelGeometry, float]:
+    return _panel(layout.wing, joint_y_m, airfoil, lambda y_m: layout.wing_section_at(airfoil, y_m))
 
 
 def tail_panel_geometry(layout: AircraftLayout, surface: PlacedTailSurface, tail_airfoil: AirfoilShape,
@@ -108,9 +116,11 @@ def tail_spar_end_m(surface: SurfacePlanform, start_m: float, tube: TubeStock, a
 
 def wing_flutter(spar: SparPlan, layout: AircraftLayout, airfoil: AirfoilShape, settings: FabricationSettings,
                  v_cruise_ms: float, altitude_m: float) -> FlutterEstimate:
-    """TN 4197 on the wing panel, GJ at its 50 % station with the spar's D-box when it has one."""
-    panel, mid = _panel(layout.wing, spar.joint_y_m, airfoil)
-    gj = torsional_stiffness_nm2_at(spar, airfoil, spar.dbox_thickness_m, layout.wing.chord_at, mid, settings)
+    """TN 4197 on the wing panel, GJ at its 50 % station with the spar's D-box when it has one (its D-cell on the
+    section there)."""
+    panel, mid = _wing_panel(layout, airfoil, spar.joint_y_m)
+    gj = torsional_stiffness_nm2_at(spar, layout.wing_section_at(airfoil, mid), spar.dbox_thickness_m,
+                                    layout.wing.chord_at, mid, settings)
     return estimate_flutter(WING_SURFACE, gj, panel, v_cruise_ms, altitude_m)
 
 
