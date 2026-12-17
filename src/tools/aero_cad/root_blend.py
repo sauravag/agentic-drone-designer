@@ -24,6 +24,7 @@ ROOT_BLEND_BASIS: Final[str] = (
     "probe. The base section's thickness is scaled about its own camber line; the camber is kept.")
 # Distinct (shape, scale) pairs a session meets: one per rib station of each blended wing, a few wings per run.
 SCALED_SECTION_CACHE_SIZE: Final[int] = 512
+TIP_ETA_TOLERANCE: Final[float] = 1e-9  # a station past the tip by float noise is the tip (`section_at`)
 
 
 def check_root_scale(root_scale: float) -> None:
@@ -80,10 +81,15 @@ def scaled_section(shape: AirfoilShape, scale: float) -> AirfoilShape:
 
 
 def section_at(shape: AirfoilShape, semi_span_m: float, y_m: float, root_scale: float) -> AirfoilShape:
-    """The wing section at span station `y_m` (either panel): `shape` scaled by the blend law at |y| / semi-span."""
+    """The wing section at span station `y_m` (either panel): `shape` scaled by the blend law at |y| / semi-span. A
+    station past the tip by float noise only (TIP_ETA_TOLERANCE; a station summed from the joint and the segments) is
+    the tip (Task 6f2: g1_epp_hand at x1.15 on a 145.8 mm pod)."""
     if not (math.isfinite(semi_span_m) and semi_span_m > 0.0):
         raise ValueError(f"the semi-span must be a finite positive length, got {semi_span_m!r}")
-    return scaled_section(shape, thickness_scale_at(abs(y_m) / semi_span_m, root_scale))
+    eta = abs(y_m) / semi_span_m
+    if 1.0 < eta <= 1.0 + TIP_ETA_TOLERANCE:
+        eta = 1.0
+    return scaled_section(shape, thickness_scale_at(eta, root_scale))
 
 
 def blend_span_weight(taper_ratio: float) -> float:

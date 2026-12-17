@@ -100,6 +100,18 @@ def test_section_at_follows_the_blend_law() -> None:
     assert section_at(base, semi, 0.05, 1.0) is base
 
 
+def test_a_tip_station_a_float_past_the_semi_span_is_the_tip() -> None:
+    """Task 6f2: g1_epp_hand at root x1.15 on a 145.8 mm pod put a foam station at y = semi-span x (1 + 2e-16) (the
+    joint plus the panel's segments); that is the tip, not an error. A station really past the tip still raises."""
+    base = load_airfoil("sd7037")
+    semi = 0.9353
+    tip = semi * (1.0 + 2.0 * np.finfo(float).eps)
+    assert tip / semi > 1.0
+    assert section_at(base, semi, tip, ROOT_THICKNESS_CAP) is base
+    with pytest.raises(ValueError, match="span fraction"):
+        section_at(base, semi, 1.001 * semi, ROOT_THICKNESS_CAP)
+
+
 def _quadrature_weight(taper_ratio: float) -> float:
     eta = np.linspace(0.0, 1.0, QUADRATURE_POINTS)
     chord = 1.0 + (taper_ratio - 1.0) * eta
