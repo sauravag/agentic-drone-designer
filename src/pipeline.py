@@ -33,6 +33,7 @@ from src.schemas.requirements import CUSTOM_PAYLOAD, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, SizingOutput
 from src.tools.aero_cad.cad_packer import CADPackingError
 from src.tools.as_built.agreement import as_built_agreement
+from src.tools.as_built.pod_growth import overwrap_growth_warning
 from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_FAILED_FLAG, CAD_KEPT_FLAG, CYCLE_SKIP_FLAG, MAX_CAD_RERUNS,
                                        ClosedDesign, cad_moved, cap_reason, rerun_skipped, size_as_built,
                                        size_from_cad)
@@ -246,6 +247,9 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
     if genset is not None and is_estimate_genset(genset.name):
         notes.append(f"Genset {genset.name} ({genset.mass_kg:.2f} kg) is a catalogue estimate, not a sourced part: it "
                      "is the lightest genset in the catalogue for this power and bus window.")
+    overwrap = overwrap_growth_warning(sizing)  # Task 6f2: the pod the overwrap widened, with its cost
+    if overwrap is not None:
+        notes.append(overwrap)
     return tuple(notes)
 
 

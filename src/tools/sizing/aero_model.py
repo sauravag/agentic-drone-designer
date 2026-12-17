@@ -206,6 +206,14 @@ def boom_drag_area_ratio(boom: BoomSet, reynolds_per_m: float, wing_area_m2: flo
     return boom.count * skin * body_form_factor(boom.length_m / boom.diameter_m) * wetted / wing_area_m2
 
 
+def fuselage_drag_ratio(length_m: float, diameter_m: float, reynolds: float, wing_area_m2: float) -> float:
+    """The pod's drag area over the wing area (before the misc factor): Cf(Re on its length) x FF(fineness) x its
+    wetted area (a tapered pod, FUSELAGE_WETTED_FACTOR of the cylinder) / S_wing."""
+    form_factor: float = body_form_factor(length_m / diameter_m)
+    wetted: float = math.pi * diameter_m * length_m * FUSELAGE_WETTED_FACTOR
+    return turbulent_skin_friction(reynolds) * form_factor * wetted / wing_area_m2
+
+
 def parasite_drag_coefficient(
     wing_area_m2: float,
     tail_area_m2: float,
@@ -223,9 +231,7 @@ def parasite_drag_coefficient(
     `wing_profile_delta` is the blended root's addition to the wing's profile drag (`wing_profile_drag_delta`,
     referenced to the wing area; the tails keep the base polar)."""
     lifting: float = profile_cd * (wing_area_m2 + tail_area_m2) / wing_area_m2 + wing_profile_delta
-    form_factor: float = body_form_factor(fuselage_length_m / fuselage_diameter_m)
-    wetted: float = math.pi * fuselage_diameter_m * fuselage_length_m * FUSELAGE_WETTED_FACTOR
-    fuselage: float = turbulent_skin_friction(fuselage_reynolds) * form_factor * wetted / wing_area_m2
+    fuselage: float = fuselage_drag_ratio(fuselage_length_m, fuselage_diameter_m, fuselage_reynolds, wing_area_m2)
     reynolds_per_m: float = fuselage_reynolds / fuselage_length_m
     boom_drag: float = sum(boom_drag_area_ratio(b, reynolds_per_m, wing_area_m2) for b in booms)
     rotors: float = rotor_count * STOPPED_ROTOR_DRAG_COEFF * rotor_diameter_m**2 / wing_area_m2

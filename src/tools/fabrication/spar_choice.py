@@ -140,10 +140,11 @@ def require_cruise_speed(sizing: SizingOutput) -> float:
 
 
 def wing_box_overwrap(layout: AircraftLayout, spar: SparPlan, loads: PlateLoads,
-                      settings: FabricationSettings) -> Overwrap:
-    """R24 between the wing-box plates (or socket bosses) as `fuselage_parts` builds them for the same loads."""
+                      settings: FabricationSettings, *, fit: bool = True) -> Overwrap:
+    """R24 between the wing-box plates (or socket bosses) as `fuselage_parts` builds them for the same loads (`fit`
+    False: its fit between them unchecked, `size_overwrap`)."""
     return size_overwrap(spar.centre_moment_nm, spar.socket, wing_box_plate_gap_m(layout, spar, settings, loads),
-                         settings)
+                         settings, fit=fit)
 
 
 def _built_up_spar_mass_kg(spar: SparPlan, overwrap: Overwrap, layout: AircraftLayout, airfoil: AirfoilShape,
@@ -160,9 +161,10 @@ def _built_up_spar_mass_kg(spar: SparPlan, overwrap: Overwrap, layout: AircraftL
 
 
 def _lightest_root(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
-                   settings: FabricationSettings, strict: bool) -> SparPlan:
+                   settings: FabricationSettings, strict: bool, fit_overwrap: bool = True) -> SparPlan:
     """The built-up wing's lightest root through the whole chain (module docstring); `strict` as `kit_spar_plan`,
-    and only a strict chain runs the pin-dependent root-doubler and plate checks."""
+    and only a strict chain runs the pin-dependent root-doubler and plate checks; `fit_overwrap` False leaves the
+    overwrap's fit between the plates out of the chain (the pod search's counterfactual, `kit_pod`)."""
     v_cruise_ms = require_cruise_speed(sizing)
     wing, loads = layout.wing, plate_loads(sizing, settings)
     inputs = _spar_inputs(sizing, layout, airfoil, settings)
@@ -178,7 +180,7 @@ def _lightest_root(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airfoi
     def build(root: TubeStock) -> tuple[SparPlan, Overwrap]:
         spar = stiffen_spar(kit_spar_plan(sizing, layout, airfoil, settings, strict_pin=strict, root=root), check,
                             settings)
-        overwrap = wing_box_overwrap(layout, spar, loads, settings)  # the overwrap's fit is the check
+        overwrap = wing_box_overwrap(layout, spar, loads, settings, fit=fit_overwrap)  # its fit is the check
         if strict:  # L-7: the root doubler's holes, then the wing-box plates and their bosses (no components yet)
             root_doubler(layout, spar, airfoil, settings)
             fuselage_parts(layout, spar, (), settings, loads=loads, plates_only=True)
@@ -200,16 +202,17 @@ def _lightest_root(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airfoi
 
 
 def _choose(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, settings: FabricationSettings,
-            strict_pin: bool) -> SparPlan:
+            strict_pin: bool, fit_overwrap: bool) -> SparPlan:
     if epp_kit.is_epp(sizing):  # foam wing: the shared spar sizing booked, never the D-box (spec 6.5)
         require_cruise_speed(sizing)
         return epp_kit.epp_spar_plan(sizing, layout, settings)
     if strict_pin:
-        return _lightest_root(sizing, layout, airfoil, settings, strict=True)
+        return _lightest_root(sizing, layout, airfoil, settings, strict=True, fit_overwrap=fit_overwrap)
     try:  # L-6: the strict choice whenever one exists (memoised under its own key, re-review N3), so the pod search
-        return wing_spar_choice(sizing, layout, airfoil, settings, strict_pin=True)  # sees the root the kit builds
+        return wing_spar_choice(sizing, layout, airfoil, settings, strict_pin=True,  # sees the root the kit builds
+                                fit_overwrap=fit_overwrap)
     except KitUnavailable:
-        return _lightest_root(sizing, layout, airfoil, settings, strict=False)
+        return _lightest_root(sizing, layout, airfoil, settings, strict=False, fit_overwrap=fit_overwrap)
 
 
 def clear_spar_choice_cache() -> None:
@@ -237,18 +240,19 @@ def _remember_choice(key: Hashable, choice: Union[SparPlan, KitUnavailable]) -> 
 
 
 def wing_spar_choice(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
-                     settings: FabricationSettings, *, strict_pin: bool = True) -> SparPlan:
+                     settings: FabricationSettings, *, strict_pin: bool = True, fit_overwrap: bool = True) -> SparPlan:
     """K-36: the wing spar the kit builds (module docstring): the lightest built-up root that passes the whole chain,
     or the shared EPP selection (`epp_kit.epp_spar_plan`) for a foam wing. Refused when the design has no cruise
     speed; when every root refuses, the OD-first root's refusal followed by each other root's. `strict_pin` False
-    (the pod search): the strict choice when there is one, else the lenient chain's. Memoised, refusals included
+    (the pod search): the strict choice when there is one, else the lenient chain's. `fit_overwrap` False: the
+    overwrap's fit between the plates left out (Task 6f2's counterfactual pod). Memoised, refusals included
     (re-raised with a fresh traceback, re-review N1)."""
     key = (sizing.model_dump_json(), repr(layout), airfoil.name, airfoil.coordinates, settings.model_dump_json(),
-           strict_pin)
+           strict_pin, fit_overwrap)
     cached: Optional[Union[SparPlan, KitUnavailable]] = _cached_choice(key)
     if cached is None:
         try:
-            cached = _choose(sizing, layout, airfoil, settings, strict_pin)
+            cached = _choose(sizing, layout, airfoil, settings, strict_pin, fit_overwrap)
         except KitUnavailable as exc:
             cached = exc.with_traceback(None)
         _remember_choice(key, cached)

@@ -536,12 +536,14 @@ def kit_surfaces(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilS
 
 # -------------------------------------------------------------------------------------------- API ---
 def stiffened_spar_plan(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
-                        settings: FabricationSettings, *, strict_pin: bool = True) -> SparPlan:
+                        settings: FabricationSettings, *, strict_pin: bool = True,
+                        fit_overwrap: bool = True) -> SparPlan:
     """The spar as `build_kit` plans it: `wing_spar_choice` (the lightest root that passes the whole chain, with
     the wing stiffness checks R43-R45), with the rib stations moved clear of the lift-boom clamps. Refused when the
     design has no cruise speed. `kit_spar_plan` stays strength-only. `strict_pin` as `kit_spar_plan` (False: a pin
-    no station takes sits at its best station; the kit build itself stays strict)."""
-    spar = wing_spar_choice(sizing, layout, airfoil, settings, strict_pin=strict_pin)
+    no station takes sits at its best station; the kit build itself stays strict); `fit_overwrap` as
+    `wing_spar_choice`."""
+    spar = wing_spar_choice(sizing, layout, airfoil, settings, strict_pin=strict_pin, fit_overwrap=fit_overwrap)
     if epp_kit.is_epp(sizing):
         return spar
     keep_out = lift_boom_keep_out(layout, settings, sizing.vtol_thrust_per_motor_n if layout.vtol_booms else None,
@@ -647,8 +649,11 @@ def kit_eligible(sizing: SizingOutput) -> bool:
 
 
 def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
-              components: Sequence[PlacedComponent], settings: FabricationSettings) -> Kit:
-    """The whole kit for a Group 1-2 design; raises `KitUnavailable` when any part cannot be made from stock."""
+              components: Sequence[PlacedComponent], settings: FabricationSettings, *,
+              fit_overwrap: bool = True) -> Kit:
+    """The whole kit for a Group 1-2 design; raises `KitUnavailable` when any part cannot be made from stock.
+    `fit_overwrap` False leaves the overwrap's fit between the wing-box plates unchecked: only the pod search's
+    overwrap-free counterfactual asks for that (`kit_pod.overwrap_free_pod_m`), never a kit that is exported."""
     if not kit_eligible(sizing):
         raise KitUnavailable(KIT_GROUPS_REFUSAL)
     spec = layout_spec(sizing.airframe_layout)
@@ -657,14 +662,14 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
         raise KitUnavailable(f"the laser-cut kit has no parts for the {label} layout yet ({spec.tail} tail, "
                              f"{spec.propeller} propeller, {spec.booms} booms)")
     boom_end = spec.propeller == BOOM_END_PROPELLER
-    spar = stiffened_spar_plan(sizing, layout, airfoil, settings)
+    spar = stiffened_spar_plan(sizing, layout, airfoil, settings, fit_overwrap=fit_overwrap)
     _check_tail_boom(sizing, layout, components, boom_end, settings)
     tail = load_airfoil(TAIL_AIRFOIL_NAME)
     surfaces = kit_surfaces(sizing, layout, airfoil, tail, spar, settings)
     ribs = surfaces.parts
     loads = plate_loads(sizing, settings)
     fuselage = fuselage_parts(layout, spar, components, settings, loads=loads)
-    overwrap = wing_box_overwrap(layout, spar, loads, settings)
+    overwrap = wing_box_overwrap(layout, spar, loads, settings, fit=fit_overwrap)
     trays = component_plates(components, layout, settings, spar=spar)
     booms, boom_tubes = boom_parts(layout, spar, settings, components=components,
                                    lift_thrust_n=sizing.vtol_thrust_per_motor_n)

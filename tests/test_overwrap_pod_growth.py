@@ -1,0 +1,170 @@
+"""Task 6f2 (ruling 2026-12-18): the pod search keeps widening the pod for the centreline overwrap; the growth it
+drives is measured (the pod with the overwrap's fit unchecked is the counterfactual), costed (pod mass and CD0) and
+reported in the pod rows (report and results panel) and the run warnings. 6g's critic reads
+`SizingOutput.overwrap_pod_growth.growth_m`. A design whose pod the overwrap does not drive is byte-identical."""
+
+import math
+from pathlib import Path
+from typing import Final
+
+import pytest
+
+pytest.importorskip("build123d")
+
+from src.pipeline import design_warnings  # noqa: E402
+from src.schemas.assumptions import DEFAULT_ASSUMPTIONS  # noqa: E402
+from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
+from src.schemas.state import OverwrapPodGrowth, SizingOutput  # noqa: E402
+from src.tools.aero_cad import components  # noqa: E402
+from src.tools.as_built import closure  # noqa: E402
+from src.tools.as_built.ledger import kit_ledger  # noqa: E402
+from src.tools.as_built.pod_growth import (OVERWRAP_GROWTH_LABEL, overwrap_growth_text,  # noqa: E402
+                                           overwrap_pod_growth)
+from src.tools.database.seed_data import seed_database  # noqa: E402
+from src.tools.fabrication.kit_gate import default_station_kit, default_station_layout  # noqa: E402
+from src.tools.fabrication.kit_pod import (POD_DIAMETER_TOLERANCE_M, kit_fuselage_diameter_m,  # noqa: E402
+                                           overwrap_free_pod_m, pod_fits_kit)
+from src.tools.sizing.built_mass import BuiltMass  # noqa: E402
+from src.tools.sizing.aero_model import (MISC_DRAG_FACTOR, air_properties, fuselage_drag_ratio,  # noqa: E402
+                                         reynolds_number)
+from src.ui.electrical_presenters import pod_rows  # noqa: E402
+from tests.reference_designs import CASES, saved_kit_design  # noqa: E402
+
+S = DEFAULT_FABRICATION
+OVER = S.model_copy(update={"n_limit": 6.3})
+G1_HAND_POD_M: Final[float] = 0.1910  # task6f2-logs/probe-pod-search.log
+G1_HAND_POD_WITHOUT_OVERWRAP_M: Final[float] = 0.1743  # task6f2-logs/probe-pod-without-overwrap-fit.log
+G1_POD_M: Final[float] = 0.1659
+G1_OVER_POD_M: Final[float] = 0.1827
+PROBE_MM: Final[float] = 0.15e-3  # the probes printed 0.1 mm
+
+
+@pytest.fixture(scope="module")
+def g1_hand() -> tuple:
+    _, sizing, bom = saved_kit_design("g1_hand")
+    return sizing, bom
+
+
+def _built(sizing: SizingOutput, bom) -> BuiltMass:
+    """The default-station kit's built mass as the closure books it (`closure._kit_built`), with the gear and wiring
+    at 0: the saved records predate sizing's wiring estimate, and neither is a pod item."""
+    anchor = closure._anchor_m(sizing, bom)
+    diameter = kit_fuselage_diameter_m(sizing, bom, S, anchor_m=anchor)
+    layout = default_station_layout(sizing, bom, diameter)
+    ledger = kit_ledger(default_station_kit(sizing, bom, diameter, S), 0.0, 0.0, S)
+    return BuiltMass(ledger, layout.fuselage_diameter_m, layout.fuselage_length_m, anchor)
+
+
+@pytest.fixture(scope="module")
+def g1_hand_built(g1_hand: tuple) -> BuiltMass:
+    return _built(*g1_hand)
+
+
+def test_the_overwrap_drives_g1_hands_default_pod(g1_hand: tuple) -> None:
+    """At the default loads the overwrap sets g1_hand's pod (191.0 mm); with its fit unchecked the search stops at
+    174.3 mm, where the strict search is refused and the unchecked one passes."""
+    sizing, bom = g1_hand
+    built = kit_fuselage_diameter_m(sizing, bom, S)
+    free = overwrap_free_pod_m(sizing, bom, S, built)
+    assert built == pytest.approx(G1_HAND_POD_M, abs=PROBE_MM)
+    assert free == pytest.approx(G1_HAND_POD_WITHOUT_OVERWRAP_M, abs=PROBE_MM)
+    assert free == kit_fuselage_diameter_m(sizing, bom, S, fit_overwrap=False)
+    assert pod_fits_kit(sizing, bom, free, S, fit_overwrap=False)
+    assert not pod_fits_kit(sizing, bom, free, S)
+
+
+def test_a_pod_the_overwrap_does_not_drive_has_none_of_its_growth() -> None:
+    _, sizing, bom = saved_kit_design("g1")
+    built = kit_fuselage_diameter_m(sizing, bom, S)
+    assert built == pytest.approx(G1_POD_M, abs=PROBE_MM)
+    assert overwrap_free_pod_m(sizing, bom, S, built) == built
+
+
+def test_g1_at_n_6_3_grows_its_pod_for_the_overwrap() -> None:
+    """The gust stand-in (n 6.3) on g1: the search widens 165.9 -> 182.7 mm for the overwrap (6d: 106 mm wrap,
+    92 mm plates); unchecked, it stops below that."""
+    _, sizing, bom = saved_kit_design("g1")
+    built = kit_fuselage_diameter_m(sizing, bom, OVER)
+    free = overwrap_free_pod_m(sizing, bom, OVER, built)
+    assert built == pytest.approx(G1_OVER_POD_M, abs=PROBE_MM)
+    assert free < built - POD_DIAMETER_TOLERANCE_M
+
+
+def test_the_growth_is_costed_in_pod_mass_and_cd0(g1_hand: tuple, g1_hand_built) -> None:
+    """Mass: the built pod's ledger mass per wetted area (pi D L, as the kit-structure model's areal density) over the
+    wetted area the growth adds (an estimate). Drag: sizing's own fuselage term (Cf(Re_L) FF(L/D) S_wet / S_ref,
+    times the misc factor) at the built pod less at the pod without the overwrap, each at its own required length."""
+    sizing, bom = g1_hand
+    req = CASES["g1_hand"]
+    growth = overwrap_pod_growth(sizing, bom, req, S, g1_hand_built)
+    assert growth is not None
+    built_d, free_d = g1_hand_built.pod_diameter_m, overwrap_free_pod_m(sizing, bom, S, g1_hand_built.pod_diameter_m)
+    assert (growth.pod_m, growth.pod_without_m) == (built_d, free_d)
+    assert growth.growth_m == pytest.approx(built_d - free_d)
+    lengths = [components.required_fuselage_length_m(sizing, bom, d) for d in (built_d, free_d)]
+    area_ratio = free_d * lengths[1] / (built_d * lengths[0])
+    assert growth.mass_kg == pytest.approx(g1_hand_built.items["fuselage"] * (1.0 - area_ratio))
+    rho, mu = air_properties(req.service_ceiling_m, req.isa_temperature_offset_c)
+
+    def fuselage(d: float, length: float) -> float:
+        reynolds = reynolds_number(rho, req.cruise_speed_ms, length, mu)
+        return fuselage_drag_ratio(length, d, reynolds, sizing.wing_area_m2)
+
+    expected = MISC_DRAG_FACTOR * (fuselage(built_d, lengths[0]) - fuselage(free_d, lengths[1]))
+    assert growth.cd0_delta == pytest.approx(expected)
+    assert growth.mass_kg > 0.0 and growth.cd0_delta > 0.0
+
+
+def test_no_growth_record_when_the_overwrap_does_not_drive_the_pod() -> None:
+    _, sizing, bom = saved_kit_design("g1")
+    assert overwrap_pod_growth(sizing, bom, CASES["g1"], S, _built(sizing, bom)) is None
+
+
+GROWTH: Final[OverwrapPodGrowth] = OverwrapPodGrowth(pod_without_m=0.1743, pod_m=0.1910, mass_kg=0.021,
+                                                     cd0_delta=0.0004)
+
+
+def test_the_sizing_record_carries_the_growth_and_leaves_no_key_without_it(g1_hand: tuple) -> None:
+    sizing, _ = g1_hand
+    assert sizing.overwrap_pod_growth is None and "overwrap_pod_growth" not in sizing.model_dump_json()
+    grown = sizing.model_copy(update={"overwrap_pod_growth": GROWTH})
+    again = SizingOutput.model_validate_json(grown.model_dump_json())
+    assert again.overwrap_pod_growth == GROWTH and again.overwrap_pod_growth.growth_m == pytest.approx(0.0167)
+
+
+def test_the_growth_text_states_both_pods_and_its_cost() -> None:
+    text = overwrap_growth_text(GROWTH, 0.04)
+    assert text == ("174.3 → 191.0 mm (+16.7 mm) so the centreline overwrap fits between the wing-box plates; cost "
+                    "about +21 g of pod (estimate: the built pod's mass per wetted area) and CD0 +0.00040 (+1.0 %)")
+
+
+def test_the_pod_rows_and_the_warnings_name_the_overwrap(g1_hand: tuple) -> None:
+    sizing, _ = g1_hand
+    plain_rows, plain_warnings = pod_rows(sizing, None), design_warnings(sizing, None, None)
+    grown = sizing.model_copy(update={"overwrap_pod_growth": GROWTH})
+    text = overwrap_growth_text(GROWTH, sizing.cd0)
+    assert pod_rows(grown, None) == [*plain_rows, (OVERWRAP_GROWTH_LABEL, text)]
+    assert design_warnings(grown, None, None) == (*plain_warnings, f"Pod widened for the centreline overwrap: {text}.")
+    assert all(OVERWRAP_GROWTH_LABEL not in row[0] for row in plain_rows)
+
+
+def test_the_closure_books_the_growth_on_the_closed_sizing(monkeypatch: pytest.MonkeyPatch, g1_hand: tuple,
+                                                           g1_hand_built) -> None:
+    sizing, bom = g1_hand
+    sizing = sizing.model_copy(update={"estimated_wiring_kg": 0.0})  # the saved record predates the estimate
+    state = closure.ClosureState(sizing, bom, g1_hand_built, g1_hand_built, 0.17, None, 0.25, None, GROWTH)
+    closed = closure._result(state, g1_hand_built, 2)
+    assert closed.sizing.overwrap_pod_growth == GROWTH
+    plain = closure._result(closure.ClosureState(sizing, bom, g1_hand_built, g1_hand_built, 0.17, None, 0.25),
+                            g1_hand_built, 2)
+    assert plain.sizing.overwrap_pod_growth is None
+
+
+def test_the_live_g1_hand_closes_with_its_overwrap_growth(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """The reference g1_hand, closed as the pipeline closes it: its pod grows for the overwrap at the default loads,
+    and the closed sizing carries the growth (reporting only: its pod and mass are what they were)."""
+    db: Path = seed_database(tmp_path_factory.mktemp("db") / "catalog.db")
+    closed = closure.size_as_built(CASES["g1_hand"], None, DEFAULT_ASSUMPTIONS, S, db)
+    growth = closed.sizing.overwrap_pod_growth
+    assert growth is not None and growth.pod_m == closed.sizing.built_pod_diameter_m
+    assert growth.growth_m > 0.0 and math.isfinite(growth.mass_kg) and growth.cd0_delta > 0.0

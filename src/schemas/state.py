@@ -90,6 +90,22 @@ def effective_tail_areas(surfaces: Sequence[TailSurface]) -> tuple[float, float]
     return horizontal, vertical
 
 
+class OverwrapPodGrowth(_Frozen):
+    """The pod growth the centreline overwrap drives (Task 6f2): the kit pod search's pod with the overwrap's fit
+    between the wing-box plates checked (`pod_m`, the built pod) and unchecked (`pod_without_m`), and what the growth
+    costs: pod mass (an estimate, the built pod's mass per wetted area) and CD0 (sizing's fuselage drag term)."""
+
+    pod_without_m: Positive
+    pod_m: Positive
+    mass_kg: float = Field(ge=0.0)
+    cd0_delta: float = Field(ge=0.0)
+
+    @property
+    def growth_m(self) -> float:
+        """How much wider the overwrap made the pod (what 6g's critic reads)."""
+        return self.pod_m - self.pod_without_m
+
+
 class SizingOutput(_Frozen):
     # --- SRS §4.1 fields ---
     mtow_kg: Positive
@@ -186,6 +202,9 @@ class SizingOutput(_Frozen):
     # The wing root's thickness scale the design was sized with (`knobs.ROOT_THICKNESS_SCALE_KEY`; the blend law in
     # `aero_cad.root_blend`). 1.0, the base section everywhere, in records that predate it.
     root_thickness_scale: float = Field(1.0, ge=1.0)
+    # The pod growth the centreline overwrap drove in the kit pod search, with its cost (Task 6f2; the closure sets it).
+    # None, and left out of the record, when the overwrap did not widen the pod, so records without it are unchanged.
+    overwrap_pod_growth: Optional[OverwrapPodGrowth] = Field(None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def _mass_closure(self) -> "SizingOutput":

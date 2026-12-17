@@ -9,7 +9,8 @@ the same MTOW. One pass, in a fixed order:
 2. a design the kit does not cover (`kit_eligible`) stops there: structure "model estimate";
 3. otherwise the pod (`kit_fuselage_diameter_m`, its growth cap anchored on the first pass's pod) and the kit at
    DEFAULT_WING_STATION (`default_station_kit`); its `kit_ledger` is the next built mass. A kit refusal means no kit,
-   never an exception.
+   never an exception. The pod growth the centreline overwrap drove in that search, with its cost, is booked on the
+   closed sizing (`pod_growth.overwrap_pod_growth`, Task 6f2; reporting only).
 The loop stops when the state (kit yes/no, pack, pod) repeats and the MTOW moved less than BUILT_LOOP_TOL. A cycle (an
 earlier state repeated: kit/no-kit, or kit-only from a pack or pod alternation) resolves to the kit if any state's kit
 builds at its own sized MTOW, else to no kit (spec 8, ruling K-57); a kit/no-kit cycle may come from the cap or from a
@@ -40,9 +41,10 @@ from src.schemas.assumptions import DesignAssumptions
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.requirements import EPP_WING, OperationalRequirements
-from src.schemas.state import CADArtifacts, SizingOutput
+from src.schemas.state import CADArtifacts, OverwrapPodGrowth, SizingOutput
 from src.tools.aero_cad import components
 from src.tools.as_built.ledger import kit_ledger
+from src.tools.as_built.pod_growth import overwrap_pod_growth
 from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import CATALOG_VERSION, catalog_version
 from src.tools.fabrication.build_kit import KIT_GROUPS_REFUSAL
@@ -150,6 +152,7 @@ class ClosureState:
     refusal: Optional[str] = None
     pod_cap_m: Optional[float] = None  # the effective cap of the pod search that built `next_built`
     kit_model_pod_m: Optional[float] = None  # the pod floor the first pass was re-sized on (kit-structure model)
+    overwrap_growth: Optional[OverwrapPodGrowth] = None  # the pod growth the overwrap drove (Task 6f2), with its cost
 
     @property
     def key(self) -> StateKey:
@@ -243,7 +246,8 @@ def _pass(inputs: _Inputs, sized_on: Optional[BuiltMass], anchor_m: Optional[flo
         sizing, bom, kit_pod_m = kit_model
     built, refusal = _kit_built(sizing, bom, anchor, inputs.settings)
     cap = pod_search_start_m(sizing, bom, anchor) * MAX_POD_GROWTH
-    return ClosureState(sizing, bom, sized_on, built, anchor, refusal, cap, kit_pod_m)
+    growth = None if built is None else overwrap_pod_growth(sizing, bom, inputs.req, inputs.settings, built)
+    return ClosureState(sizing, bom, sized_on, built, anchor, refusal, cap, kit_pod_m, growth)
 
 
 def _pod_text(state: ClosureState) -> str:
@@ -310,6 +314,8 @@ def _result(state: ClosureState, built: Optional[BuiltMass], passes: int, extra:
     if reported is not None:
         update |= {"built_pod_diameter_m": reported.pod_diameter_m, "built_pod_length_m": reported.pod_length_m,
                    "kit_pod_anchor_m": reported.pod_anchor_m}
+        if state.overwrap_growth is not None:  # Task 6f2: reporting only (None leaves the record as it was)
+            update["overwrap_pod_growth"] = state.overwrap_growth
     notes = (_structure_note(state, reported, passes), margin_note(state.sizing.mtow_kg), *extra)
     cap = None if reported is None else state.pod_cap_m
     return ClosedDesign(state.sizing.model_copy(update=update), state.bom, reported, passes, notes, cap)
@@ -477,6 +483,8 @@ def _cad_result(host: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM, cad:
     update = {"structure_source": host.sizing.structure_source, "built_mass_passes": passes,
               "built_pod_diameter_m": cad.pod_diameter_m, "built_pod_length_m": cad.pod_length_m,
               "kit_pod_anchor_m": cad.pod_anchor_m}
+    if host.sizing.overwrap_pod_growth is not None:  # the host's kit pod search drove it (Task 6f2)
+        update["overwrap_pod_growth"] = host.sizing.overwrap_pod_growth
     note = (f"CAD re-run: sized on the CAD ledger at the balanced wing station (its kit, routed wiring and pod "
             f"{cad.pod_diameter_m * MM_PER_M:.1f} x {cad.pod_length_m * MM_PER_M:.1f} mm): MTOW "
             f"{host.sizing.mtow_kg:.3f} -> {sizing.mtow_kg:.3f} kg")
