@@ -5,7 +5,9 @@ Tubes (`TubePart.start_m` + `length_m` along the unit `axis`):
   (inside its socket) to the first step; each inner member reaches min_insertion_diameters x its own OD inboard
   of its outer member's actual end (R18 bonded overlap; that end may be trimmed inboard of the step, see below).
 - `SP-x<k>-I<j>` bonded flush inserts (wing root capacity addendum, Task 6d), role `spar_insert`, on member k's line
-  over their planned extent (the root member's from the centreline, through the socket).
+  from that member's own cut root end (the centreline for the root, through the socket; an outer member's R18 overlap
+  start past the rib-trimmed inner end) to the insert's planned outboard end. An insert that would reach the next
+  member's (trimmed) overlap is refused, never cut into a shared bore.
 - An EPP root sleeve (`SparSegment.sleeved`, user decision 2026-12-17): `SP-x1` is the sleeve (role `spar_sleeve`),
   centreline to its end; `SP-x2` is the continuous next member, one piece from the centreline to its own end with no
   R18 overlap (it is the sleeve's first insert, so it is not cut again as one).
@@ -37,6 +39,7 @@ labels are unique.
 
 import dataclasses
 import math
+import re
 from collections import Counter
 from dataclasses import dataclass
 from typing import Callable, Final, Mapping, Optional, Sequence
@@ -91,7 +94,8 @@ from src.tools.fabrication.kit import (
     part_solid,
     tube_solid,
 )
-from src.tools.fabrication.spar_inserts import insert_label, insert_notes, spar_member_label
+from src.tools.fabrication.spar_inserts import (CutLengths, insert_host_label, insert_label, insert_notes,
+                                                spar_member_label)
 from src.tools.fabrication.rib_outline import camber_point
 from src.tools.fabrication.tubes import (
     FIT_EPS_M,
@@ -134,6 +138,7 @@ from src.tools.fabrication.spar_choice import (
     wing_spar_choice,
 )
 from src.tools.sizing.layouts import layout_spec
+from src.units import MM_PER_M
 
 MAX_DOD_GROUP: Final[int] = 2
 KIT_GROUPS_REFUSAL: Final[str] = "laser-cut construction covers Group 1–2 designs only"
@@ -146,7 +151,7 @@ PIN_REACH_M: Final[float] = 0.020  # R18: pin end this far outboard of the root 
 MITRE_LABELS: Final[tuple[str, ...]] = ("SK-R", "SK-L", "SP-R1", "SP-L1")
 # Tubes that may start on the centreline: each wing's spar root, its inserts, a sleeve's continuous tube and the socket.
 CENTRELINE_ROLES: Final[frozenset[str]] = frozenset({"spar", "spar_insert", "spar_sleeve", "socket"})
-INSERT_LABEL_MARK: Final[str] = "-I"  # `spar_inserts.insert_label`: SP-R1-I1 is an insert in SP-R1
+INSERT_LABEL: Final[re.Pattern[str]] = re.compile(r"^SP-([LR])(\d+)-I(\d+)$")  # `spar_inserts.insert_label`
 SIDES: Final[tuple[tuple[float, str], ...]] = ((1.0, "R"), (-1.0, "L"))
 LE_FRACTION: Final[float] = 0.0
 TE_FRACTION: Final[float] = 1.0
@@ -216,12 +221,30 @@ def _member_tube(name: str, k: int, spar: SparPlan, line: Line, ends: Sequence[f
     return _tube_on(label, "spar", seg.tube, line, ends[k - 1], ends[k], overlap)
 
 
-def _insert_tubes(name: str, spar: SparPlan, line: Line) -> list[TubePart]:
-    """Every bonded insert on its member's line over its planned extent; a sleeve's first insert is the continuous
-    member, cut as that member (`_member_tube`)."""
-    return [_tube_on(insert_label(name, k, j), "spar_insert", insert.tube, line, insert.y_start_m, insert.y_end_m)
-            for k, seg in enumerate(spar.segments) for j, insert in enumerate(seg.inserts)
-            if not (seg.sleeved and j == 0)]
+def _along_m(tube: TubePart, point: Vec3) -> float:
+    """Distance along `tube`'s axis from its start to `point`'s projection."""
+    return sum((p - s0) * a for p, s0, a in zip(point, tube.start_m, tube.axis))
+
+
+def _insert_tube(name: str, k: int, j: int, spar: SparPlan, line: Line, members: Sequence[TubePart]) -> TubePart:
+    """Insert j of member k from its host member's cut root end to its planned outboard end; refused when that end
+    reaches the next member's cut overlap (the rib trim can move it inboard of the plan's rule 7 limit)."""
+    host, insert = members[k], spar.segments[k].inserts[j]
+    label = insert_label(name, k, j)
+    tube = TubePart(label, "spar_insert", insert.tube, _along_m(host, line(insert.y_end_m)), host.start_m, host.axis)
+    nxt = members[k + 1] if k + 1 < len(members) and not spar.segments[k].sleeved else None
+    if nxt is not None and tube.length_m > _along_m(host, nxt.start_m) + FIT_EPS_M:
+        reach_mm = (tube.length_m - _along_m(host, nxt.start_m)) * MM_PER_M
+        raise KitUnavailable(f"spar insert {label} reaches into {nxt.label}'s overlap by {reach_mm:.1f} mm "
+                             f"(the rib at the step trims {host.label})")
+    return tube
+
+
+def _insert_tubes(name: str, spar: SparPlan, line: Line, members: Sequence[TubePart]) -> list[TubePart]:
+    """Every bonded insert (`_insert_tube`); a sleeve's first insert is the continuous member, cut as that member
+    (`_member_tube`)."""
+    return [_insert_tube(name, k, j, spar, line, members)
+            for k, seg in enumerate(spar.segments) for j in range(len(seg.inserts)) if not (seg.sleeved and j == 0)]
 
 
 def spar_tubes(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings) -> list[TubePart]:
@@ -230,30 +253,45 @@ def spar_tubes(layout: AircraftLayout, spar: SparPlan, settings: FabricationSett
     for side, name in SIDES:
         line = _wing_line(layout, side, SPAR_CHORD_STATION)
         ends = [_member_end(line, spar, k, settings) for k in range(len(spar.segments))]
-        tubes += [_member_tube(name, k, spar, line, ends, settings) for k in range(len(spar.segments))]
-        tubes += _insert_tubes(name, spar, line)
+        members = [_member_tube(name, k, spar, line, ends, settings) for k in range(len(spar.segments))]
+        tubes += [*members, *_insert_tubes(name, spar, line, members)]
     return tubes
 
 
-def _starts_on_centreline(tube: TubePart) -> bool:
-    return tube.role in CENTRELINE_ROLES and abs(tube.start_m[1]) <= FIT_EPS_M
+def insert_cut_lengths(spar: SparPlan, tubes: Sequence[TubePart]) -> CutLengths:
+    """Each insert's cut length by (member, insert) index (the right side's; the left is its mirror); a sleeve's
+    first is the sleeve itself. The build sheet quotes these (`spar_inserts.insert_notes`)."""
+    by_label = {t.label: t for t in tubes}
+    name = SIDES[0][1]
+
+    def label(k: int, j: int) -> str:
+        return spar_member_label(name, k) if spar.segments[k].sleeved and j == 0 else insert_label(name, k, j)
+
+    return {(k, j): by_label[label(k, j)].length_m for k, seg in enumerate(spar.segments)
+            for j in range(len(seg.inserts))}
 
 
-def _insert_host(label: str) -> Optional[str]:
-    """The member an insert label sits in (`SP-R1-I2` -> `SP-R1`); None for any other label."""
-    host, mark, _ = label.rpartition(INSERT_LABEL_MARK)
-    return host if mark else None
+def _meet_in_mitre(a: TubePart, b: TubePart) -> bool:
+    """Two wing tubes from opposite sides that both start on the centreline (R14)."""
+    on_line = all(t.role in CENTRELINE_ROLES and abs(t.start_m[1]) <= FIT_EPS_M for t in (a, b))
+    return on_line and a.axis[1] * b.axis[1] < 0.0
 
 
-def clash_exempt(a: TubePart, b: TubePart) -> bool:
-    """Tube pairs that share volume or a bore by design, which a clash check skips: two wing tubes that both start on
-    the centreline (the R14 mitre of the two sides' sockets, spar roots, root inserts and continuous tubes, or one
-    side's flush nest: socket over root, sleeve over its continuous tube), and an insert against its own host or
-    another insert of the same host."""
-    if _starts_on_centreline(a) and _starts_on_centreline(b):
-        return True
-    host_a, host_b = _insert_host(a.label), _insert_host(b.label)
-    return host_a == b.label or host_b == a.label or (host_a is not None and host_a == host_b)
+def _insert_host(label: str, spar: SparPlan) -> Optional[str]:
+    """The kit part an insert label sits in (`spar_inserts.insert_host_label`); None for any other label."""
+    match = INSERT_LABEL.match(label)
+    if match is None:
+        return None
+    side, k, j = match.group(1), int(match.group(2)) - 1, int(match.group(3)) - 1
+    return insert_host_label(side, k, j, spar.segments[k].sleeved)
+
+
+def clash_exempt(a: TubePart, b: TubePart, spar: SparPlan) -> bool:
+    """Tube pairs that share volume by design, which a clash check skips: the two sides' centreline tubes meeting in
+    the R14 mitre (sockets, spar roots, root inserts, continuous tubes), and an insert against the part it sits in.
+    Same-side pairs (socket over root, sleeve over its continuous tube) are flush and never exempt, so an oversize
+    is a clash."""
+    return _meet_in_mitre(a, b) or _insert_host(a.label, spar) == b.label or _insert_host(b.label, spar) == a.label
 
 
 def socket_end_m(layout: AircraftLayout, spar: SparPlan) -> float:
@@ -647,9 +685,9 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
         foam, foam_notes = epp_kit.epp_foam(sizing, layout, (airfoil, tail), spar, surfaces.tail_members, parts,
                                             tubes, components, settings)
         notes = (*notes, *foam_notes)
-        bonding = epp_kit.insert_notes(spar, settings)
+        bonding = epp_kit.insert_notes(spar, settings, insert_cut_lengths(spar, tubes))
     else:
-        foam, bonding = (), insert_notes(spar, settings)
+        foam, bonding = (), insert_notes(spar, cut_lengths=insert_cut_lengths(spar, tubes))
     return Kit(parts=parts, tubes=tubes, linear=linear, covering=surfaces.covering, spar=spar,
                joins=join_notes(parts), overwrap=overwrap, wing_bolt=_wing_bolt(layout, spar, fuselage, settings),
                notes=(*notes, *bonding), foam=foam, spar_insert_notes=bonding)

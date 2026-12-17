@@ -29,10 +29,12 @@ from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
 from src.tools.as_built.ledger import kit_ledger
 from src.tools.database.matcher import select_bom
 from src.tools.fabrication import epp_kit, spar_inserts
-from src.tools.fabrication.build_kit import build_kit, clash_exempt
+from src.tools.fabrication.build_kit import build_kit, clash_exempt, spar_tubes
 from src.tools.fabrication.foam_parts import CHANNEL_ROLES
 from src.tools.fabrication.fuselage_parts import socket_axis_m
 from src.tools.fabrication.kit import Kit, TubePart, tube_solid
+from src.tools.fabrication.spar_inserts import SparInsert
+from src.tools.fabrication.tubes import NOMINAL_PIN, SparPlan, SparSegment
 from src.tools.fabrication.kit_export import build_sheet_text
 from src.tools.fabrication.kit_mass import _tube, kit_mass_kg
 from src.tools.fabrication.spar_inserts import UNVERIFIED_BOND_WARNING, insert_notes
@@ -72,9 +74,14 @@ def _widened(sizing, bom, factor: float, with_propeller: bool) -> AircraftLayout
                               propeller_diameter_m=propeller)
 
 
+def _g1_layout(widening: float) -> AircraftLayout:
+    _, sizing, bom = saved_kit_design("g1")
+    return _widened(sizing, bom, widening, with_propeller=False)
+
+
 def _g1_kit(settings: FabricationSettings, widening: float) -> Kit:
     _, sizing, bom = saved_kit_design("g1")
-    layout = _widened(sizing, bom, widening, with_propeller=False)
+    layout = _g1_layout(widening)
     placed = real_components({"g1": (sizing, bom)}, "g1", layout)
     return build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, settings)
 
@@ -159,23 +166,30 @@ def _y_extent(tube: TubePart) -> tuple[float, float]:
     return y0, y0 + tube.length_m * abs(tube.axis[1])
 
 
+def _cut_lengths(kit: Kit) -> dict[tuple[int, int], float]:
+    """Each insert's cut length (the right side's; the left is its mirror), by (member, insert) index; a sleeve's
+    first "insert" is the sleeve itself."""
+    tubes = {t.label: t for t in kit.tubes}
+    return {(k, j): tubes["SP-R1" if seg.sleeved and j == 0 else f"SP-R{k + 1}-I{j + 1}"].length_m
+            for k, seg in enumerate(kit.spar.segments) for j in range(len(seg.inserts))}
+
+
 def _without(kit: Kit, roles: frozenset[str]) -> Kit:
     return dataclasses.replace(kit, tubes=tuple(t for t in kit.tubes if t.role not in roles))
 
 
 # ------------------------------------------------------------------------------------- g1 inserts ---
 def test_kit_lists_the_insert_tubes(g1_over: Kit) -> None:
-    inserts = _tubes(g1_over, "spar_insert")
+    inserts, tubes = _tubes(g1_over, "spar_insert"), {t.label: t for t in g1_over.tubes}
     planned = {(k, j): insert for k, seg in enumerate(g1_over.spar.segments) for j, insert in enumerate(seg.inserts)}
     assert set(planned) == {(0, 0), (1, 0)}  # 14x12 root with a 12x10 insert, 12x10 member with a 10x8 insert
     assert set(inserts) == {f"SP-{side}{k + 1}-I{j + 1}" for side in "LR" for k, j in planned}
     for (k, j), insert in planned.items():
         for side in "LR":
-            tube = inserts[f"SP-{side}{k + 1}-I{j + 1}"]
+            tube, host = inserts[f"SP-{side}{k + 1}-I{j + 1}"], tubes[f"SP-{side}{k + 1}"]
             assert tube.tube == insert.tube
-            start, end = _y_extent(tube)
-            assert start == pytest.approx(insert.y_start_m, abs=1e-12)
-            assert end - start == pytest.approx(insert.y_end_m - insert.y_start_m, rel=EXTENT_REL)
+            assert tube.start_m == host.start_m  # from its host's cut root end (review C4)
+            assert _y_extent(tube)[1] == pytest.approx(insert.y_end_m, rel=EXTENT_REL)  # to its planned end
     assert inserts["SP-R1-I1"].tube == T(12, 10) and inserts["SP-R2-I1"].tube == T(10, 8)
     assert _y_extent(inserts["SP-R1-I1"])[0] == 0.0  # from the centreline, through the socket
 
@@ -197,37 +211,138 @@ def test_the_as_built_ledger_books_the_inserts_under_the_wing(g1_over: Kit) -> N
     assert wing == pytest.approx(insert_kg, rel=1e-9)
 
 
+def test_the_as_built_ledger_books_the_sleeve_under_the_wing(epp_sleeve: tuple[Kit, FabricationSettings]) -> None:
+    kit, settings = epp_sleeve
+    sleeve_kg = sum(_tube(t, settings).mass_kg for t in _tubes(kit, "spar_sleeve").values())
+    stripped = _without(kit, frozenset({"spar_sleeve"}))
+    wing = kit_ledger(kit, 0.0, 0.0, settings)["wing"] - kit_ledger(stripped, 0.0, 0.0, settings)["wing"]
+    assert sleeve_kg > 0.0 and wing == pytest.approx(sleeve_kg, rel=1e-9)
+
+
 def test_build_sheet_tells_the_builder_to_bond_the_insert(g1_over: Kit) -> None:
     sheet = build_sheet_text(g1_over, OVER, {})
-    root = g1_over.spar.segments[0].inserts[0]
+    cut = _tubes(g1_over, "spar_insert")["SP-R1-I1"].length_m
     line = (f"Bond the 12x10 mm inserts SP-L1-I1 / SP-R1-I1 inside SP-L1 / SP-R1 from the root end to "
-            f"{(root.y_end_m - root.y_start_m) * 1e3:.0f} mm (full-length epoxy) before the member goes in; they carry "
+            f"{cut * 1e3:.0f} mm (full-length epoxy) before the member goes in; they carry "
             f"part of the root bending")
     assert line in sheet
     assert "Bond the 10x8 mm inserts SP-L2-I1 / SP-R2-I1 inside SP-L2 / SP-R2" in sheet
     assert "| SP-R1-I1 | spar_insert |" in sheet  # the parts list names the role
 
 
+def test_one_build_sheet_line_per_insert_size() -> None:
+    """Two members with 10x8 inserts (a constructed plan) share one line naming both placements."""
+    first = SparSegment(T(12, 10), 0.05, 0.20, (SparInsert(T(10, 8), 0.0, 0.10, 0.08),))
+    second = SparSegment(T(12, 10), 0.20, 0.40, (SparInsert(T(10, 8), 0.164, 0.30, 0.25),))
+    plan = SparPlan((first, second), T(14, 12), 0.05, 0.05, 0.0, NOMINAL_PIN)
+    assert insert_notes(plan) == (
+        "Bond the 10x8 mm inserts SP-L1-I1 / SP-R1-I1 inside SP-L1 / SP-R1 from the root end to 100 mm, and "
+        "SP-L2-I1 / SP-R2-I1 inside SP-L2 / SP-R2 from the root end to 136 mm (full-length epoxy) before the members "
+        "go in; they carry part of the root bending and the bending at the step at y = 200 mm.",)
+
+
+def _trimmed_at_the_first_step(spar: SparPlan, past_m: float) -> SparPlan:
+    """The plan with a rib `past_m` outboard of the first step, so the kit trims member 1's end for the rib."""
+    step = spar.segments[0].y_end_m
+    return dataclasses.replace(spar, rib_stations_m=tuple(sorted({*spar.rib_stations_m, step + past_m})))
+
+
+def test_inserts_sit_against_the_rib_trimmed_member_ends(g1_over: Kit) -> None:
+    """Review C4: member 2 is cut from member 1's trimmed end less its overlap; its insert starts there too, and the
+    build sheet's length is the cut length."""
+    spar = _trimmed_at_the_first_step(g1_over.spar, 1e-3)
+    tubes = {t.label: t for t in spar_tubes(_g1_layout(G1_POD_WIDENING), spar, OVER)}
+    assert _y_extent(tubes["SP-R1"])[1] < spar.segments[0].y_end_m - 1e-4  # the rib trimmed member 1
+    for side in "LR":
+        insert, host = tubes[f"SP-{side}2-I1"], tubes[f"SP-{side}2"]
+        assert insert.start_m == pytest.approx(host.start_m, abs=1e-12)
+    cut_mm = tubes["SP-R2-I1"].length_m * 1e3
+    assert f"inside SP-L2 / SP-R2 from the root end to {cut_mm:.0f} mm" in insert_notes(spar, cut_lengths={
+        (k, j): tubes[f"SP-R{k + 1}-I{j + 1}"].length_m for k, j in ((0, 0), (1, 0))})[1]
+
+
+def test_an_insert_reaching_a_trimmed_overlap_is_refused(g1_over: Kit) -> None:
+    """The root insert ends exactly at the next member's planned overlap (rule 7's limit); the rib trim moves that
+    overlap inboard, so the kit refuses rather than cut two tubes into one bore."""
+    spar = _trimmed_at_the_first_step(g1_over.spar, 1e-3)
+    root = spar.segments[0]
+    limit = root.y_end_m - OVER.min_insertion_diameters * spar.segments[1].tube.od_m
+    stretched = dataclasses.replace(root, inserts=(dataclasses.replace(root.inserts[0], y_end_m=limit),))
+    spar = dataclasses.replace(spar, segments=(stretched, *spar.segments[1:]))
+    with pytest.raises(KitUnavailable, match="SP-R1-I1 reaches into SP-R2's overlap"):
+        spar_tubes(_g1_layout(G1_POD_WIDENING), spar, OVER)
+
+
 def test_the_kit_carries_its_insert_notes_in_order(g1_over: Kit) -> None:
-    notes = insert_notes(g1_over.spar, OVER)
+    notes = insert_notes(g1_over.spar, cut_lengths=_cut_lengths(g1_over))
     assert g1_over.spar_insert_notes == notes
     assert notes[0].startswith("Bond the 12x10 mm inserts") and notes[1].startswith("Bond the 10x8 mm inserts")
     assert UNVERIFIED_BOND_WARNING not in notes  # the bond strength is sourced (DP460, Task 6a)
     assert all(note in g1_over.notes for note in notes)
 
 
-def test_inserts_do_not_count_as_clashes(g1_over: Kit) -> None:
-    tubes = {t.label: t for t in g1_over.tubes}
-    assert clash_exempt(tubes["SP-L1"], tubes["SP-L1-I1"]) and clash_exempt(tubes["SP-R2-I1"], tubes["SP-R2"])
-    assert clash_exempt(tubes["SP-R1-I1"], tubes["SP-L1-I1"])  # the root inserts meet in the centreline mitre
-    assert not clash_exempt(tubes["SP-R1-I1"], tubes["SP-R2"]) and not clash_exempt(tubes["SP-L1-I1"], tubes["PN-L"])
-    spar = [t for t in g1_over.tubes if t.role in WING_SPAR_ROLES]
+def _clashes(kit: Kit) -> list[tuple[str, str]]:
+    """Wing spar tube pairs that share volume and are not exempt (`clash_exempt`)."""
+    spar = [t for t in kit.tubes if t.role in WING_SPAR_ROLES]
+    found = []
     for i, a in enumerate(spar):
         for b in spar[i + 1:]:
-            if not clash_exempt(a, b):
+            if not clash_exempt(a, b, kit.spar):
                 common = tube_solid(a).intersect(tube_solid(b))
                 pieces = common if isinstance(common, list) else ([] if common is None else [common])
-                assert sum(p.volume for p in pieces) < CLASH_M3, (a.label, b.label)
+                if sum(p.volume for p in pieces) >= CLASH_M3:
+                    found.append((a.label, b.label))
+    return found
+
+
+def test_clash_exempt_is_the_mitre_and_an_insert_in_its_host(g1_over: Kit) -> None:
+    tubes, spar = {t.label: t for t in g1_over.tubes}, g1_over.spar
+    assert clash_exempt(tubes["SP-L1"], tubes["SP-L1-I1"], spar)
+    assert clash_exempt(tubes["SP-R2-I1"], tubes["SP-R2"], spar)
+    assert clash_exempt(tubes["SP-R1-I1"], tubes["SP-L1-I1"], spar)  # the root inserts meet in the centreline mitre
+    assert clash_exempt(tubes["SK-R"], tubes["SP-L1"], spar)  # opposite sides: the mitre
+    assert not clash_exempt(tubes["SK-R"], tubes["SP-R1"], spar)  # same side: flush, never exempt
+    assert not clash_exempt(tubes["SP-R1-I1"], tubes["SP-R2"], spar)
+    assert not clash_exempt(tubes["SP-L1-I1"], tubes["PN-L"], spar)
+
+
+@pytest.mark.parametrize("case", ["g1_over", "epp_over", "epp_sleeve"])
+def test_inserts_do_not_count_as_clashes(case: str, request: pytest.FixtureRequest) -> None:
+    fixture = request.getfixturevalue(case)
+    kit = fixture if isinstance(fixture, Kit) else fixture[0]
+    assert _clashes(kit) == []
+
+
+def _oversized(kit: Kit, label: str, tube: TubeStock) -> Kit:
+    return dataclasses.replace(kit, tubes=tuple(dataclasses.replace(t, tube=tube) if t.label == label else t
+                                                for t in kit.tubes))
+
+
+def test_a_same_side_oversize_is_caught(epp_sleeve: tuple[Kit, FabricationSettings]) -> None:
+    """Same-side pairs are never exempt: a continuous tube too big for its sleeve, or a sleeve too big for its
+    socket, is a clash (review B)."""
+    kit, _ = epp_sleeve
+    tubes = {t.label: t for t in kit.tubes}
+    sleeve, socket = tubes["SP-R1"].tube, tubes["SK-R"].tube
+    assert ("SP-R1", "SP-R2") in _clashes(_oversized(kit, "SP-R2", TubeStock(od_m=sleeve.id_m + 1e-3, id_m=0.012)))
+    assert ("SP-R1", "SK-R") in _clashes(_oversized(kit, "SP-R1", TubeStock(od_m=socket.id_m + 1e-3,
+                                                                           id_m=sleeve.id_m)))
+    assert not clash_exempt(tubes["SP-R1"], tubes["SP-R2"], kit.spar)
+    assert clash_exempt(tubes["SP-R2"], tubes["SP-L2"], kit.spar)  # the two continuous tubes meet in the mitre
+
+
+def _hand_tube(label: str, od_mm: int, id_mm: int) -> TubePart:
+    return TubePart(label, "spar_insert" if "-I" in label else "spar", T(od_mm, id_mm), 0.1, (0.0, 0.05, 0.0),
+                    (0.0, 1.0, 0.0))
+
+
+def test_a_sleeved_roots_second_insert_sits_in_the_continuous_tube() -> None:
+    sleeve = SparSegment(T(18, 16), 0.055, 0.15, (SparInsert(T(16, 14), 0.0, 0.15, 0.1),
+                                                  SparInsert(T(14, 12), 0.0, 0.15, 0.1)), sleeved=True)
+    plan = SparPlan((sleeve, SparSegment(T(16, 14), 0.15, 0.35)), T(20, 18), 0.055, 0.055, 0.0, NOMINAL_PIN)
+    inner = _hand_tube("SP-R1-I2", 14, 12)
+    assert clash_exempt(inner, _hand_tube("SP-R2", 16, 14), plan)
+    assert not clash_exempt(inner, _hand_tube("SP-R1", 18, 16), plan)
 
 
 def test_a_kit_without_inserts_is_unchanged(g1_plain: Kit) -> None:
@@ -235,7 +350,9 @@ def test_a_kit_without_inserts_is_unchanged(g1_plain: Kit) -> None:
     assert g1_plain.spar_insert_notes == () and spar_insert_note(g1_plain) is None
     labels = [t.label for t in g1_plain.tubes if t.role == "spar"]
     assert labels == [f"SP-{side}{k + 1}" for side in "RL" for k in range(len(g1_plain.spar.segments))]
-    assert not any("insert" in note or "sleeve" in note for note in g1_plain.notes)
+    # before Task 6d (07e5be4) build_kit's notes were the boom-end wiring and V-tail tail-cone notes only, and g1 (a
+    # nose tractor with a conventional tail) carries neither (task6d-logs/plain-notes-before.log)
+    assert g1_plain.notes == ()
 
 
 # -------------------------------------------------------------------------------------- warnings ---
@@ -245,7 +362,7 @@ def test_cad_carries_the_joined_insert_notes(g1_over: Kit) -> None:
 
 def test_unverified_bond_warning_reaches_the_run_warnings(g1_over: Kit, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(spar_inserts, "EPOXY_LAP_SHEAR_SOURCED", False)
-    notes = insert_notes(g1_over.spar, OVER)
+    notes = insert_notes(g1_over.spar)
     assert notes[-1] == UNVERIFIED_BOND_WARNING
     built = cad(as_built=10.0, spar_insert_note="; ".join(notes))
     warnings = pipeline.design_warnings(kit_sizing(10.0), None, built)
@@ -280,7 +397,7 @@ def test_epp_kit_at_overload_cuts_its_insert(epp_over: tuple[Kit, FabricationSet
     start, end = _y_extent(inserts["SP-R1-I1"])
     assert (start, end) == (0.0, pytest.approx(root.inserts[0].y_end_m, rel=EXTENT_REL))
     wing_note = spar_tube.spar_insert_notes(kit.spar, settings)
-    assert kit.spar_insert_notes == (*insert_notes(kit.spar, settings), *wing_note)
+    assert kit.spar_insert_notes == (*insert_notes(kit.spar, cut_lengths=_cut_lengths(kit)), *wing_note)
     assert wing_note[0].startswith("spar root 16 mm with a bonded 14x12 mm insert: insertion ")
 
 
@@ -296,16 +413,17 @@ def test_sleeved_epp_root_cuts_one_continuous_tube(epp_sleeve: tuple[Kit, Fabric
         assert tubes[f"SP-{side}1"].role == "spar_sleeve" and tubes[f"SP-{side}2"].role == "spar"
         assert _y_extent(tubes[f"SP-{side}1"]) == (0.0, pytest.approx(sleeve.y_end_m, rel=EXTENT_REL))
         assert _y_extent(tubes[f"SP-{side}2"]) == (0.0, pytest.approx(continuous.y_end_m, rel=EXTENT_REL))
-        assert clash_exempt(tubes[f"SP-{side}1"], tubes[f"SP-{side}2"])
+        assert not clash_exempt(tubes[f"SP-{side}1"], tubes[f"SP-{side}2"], kit.spar)  # same side: flush, checked
     assert not _tubes(kit, "spar_insert")  # the sleeve's only "insert" is the continuous tube itself
-    assert clash_exempt(tubes["SP-R2"], tubes["SP-L2"])  # both continuous tubes meet in the centreline mitre
+    assert clash_exempt(tubes["SP-R2"], tubes["SP-L2"], kit.spar)  # both continuous tubes meet in the mitre
 
 
 def test_sleeved_epp_build_sheet(epp_sleeve: tuple[Kit, FabricationSettings]) -> None:
     kit, settings = epp_sleeve
     sleeve = kit.spar.segments[0]
+    cut = next(t for t in kit.tubes if t.label == "SP-R1").length_m
     bond = (f"Bond the 16x14 mm sleeves SP-L1 / SP-R1 over SP-L2 / SP-R2 from the root end to "
-            f"{sleeve.y_end_m * 1e3:.0f} mm (full-length epoxy) before the spar goes in; they carry part of the root "
+            f"{cut * 1e3:.0f} mm (full-length epoxy) before the spar goes in; they carry part of the root "
             f"bending")
     sheet = build_sheet_text(kit, settings, {})
     assert bond in sheet

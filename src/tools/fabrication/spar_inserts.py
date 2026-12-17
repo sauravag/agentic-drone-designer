@@ -25,7 +25,7 @@ continuous next member) under that member's own label, not as an insert.
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Callable, Final, Optional, Sequence
+from typing import TYPE_CHECKING, Callable, Final, Mapping, Optional, Sequence
 
 from src.schemas.fabrication import (DEFAULT_EPOXY_LAP_SHEAR_PA, EPOXY_LAP_SHEAR_SOURCED, FabricationSettings,
                                      TubeStock)
@@ -158,6 +158,19 @@ def development_length_m(moment_nm: float, torque_nm: float, host: TubeStock, in
 
 
 # ------------------------------------------------------------------------------------ build sheet ---
+CutLengths = Mapping[tuple[int, int], float]  # cut length of member k's insert j (a sleeve's j = 0: the sleeve)
+
+
+def insert_host_label(side: str, k: int, j: int, sleeved: bool) -> str:
+    """The kit part insert j of member k sits inside: the member, the insert outside it, or, in a sleeve, the
+    continuous next member (which the sleeve's first insert is)."""
+    if j == 0:
+        return spar_member_label(side, k)
+    if sleeved and j == 1:
+        return spar_member_label(side, k + 1)
+    return insert_label(side, k, j - 1)
+
+
 def _pair(label_of: Callable[[str], str]) -> str:
     return " / ".join(label_of(side) for side in SPAR_SIDE_NAMES)
 
@@ -166,41 +179,50 @@ def _bent_where(k: int, segment: "SparSegment") -> str:
     return "the root bending" if k == 0 else f"the bending at the step at y = {segment.y_start_m * MM_PER_M:.0f} mm"
 
 
-def _host_label(side: str, k: int, j: int, sleeved: bool) -> str:
-    """What insert j of member k sits inside: the member, the insert outside it, or, in a sleeve, the continuous
-    next member (which the sleeve's first insert is)."""
-    if j == 0:
-        return spar_member_label(side, k)
-    if sleeved and j == 1:
-        return spar_member_label(side, k + 1)
-    return insert_label(side, k, j - 1)
+def _length_mm(spar: "SparPlan", k: int, j: int, cut_lengths: CutLengths) -> float:
+    insert = spar.segments[k].inserts[j]
+    return cut_lengths.get((k, j), insert.y_end_m - insert.y_start_m) * MM_PER_M
 
 
-def _segment_lines(k: int, segment: "SparSegment") -> list[str]:
-    """Member k's bonding lines (both sides): a sleeve's over its continuous member, then each insert's."""
-    lines = []
-    for j, insert in enumerate(segment.inserts):
-        extent = f"from the root end to {(insert.y_end_m - insert.y_start_m) * MM_PER_M:.0f} mm (full-length epoxy)"
-        carry = f"they carry part of {_bent_where(k, segment)}."
-        if segment.sleeved and j == 0:
-            lines.append(f"Bond the {tube_size_label(segment.tube)} sleeves {_pair(lambda s: spar_member_label(s, k))} "
-                         f"over {_pair(lambda s: spar_member_label(s, k + 1))} {extent} before the spar goes in; "
-                         f"{carry}")
-            continue
-        lines.append(f"Bond the {tube_size_label(insert.tube)} inserts {_pair(lambda s: insert_label(s, k, j))} "
-                     f"inside {_pair(lambda s: _host_label(s, k, j, segment.sleeved))} {extent} before the member "
-                     f"goes in; {carry}")
-    return lines
+def _sleeve_line(spar: "SparPlan", k: int, cut_lengths: CutLengths) -> str:
+    segment = spar.segments[k]
+    return (f"Bond the {tube_size_label(segment.tube)} sleeves {_pair(lambda s: spar_member_label(s, k))} over "
+            f"{_pair(lambda s: spar_member_label(s, k + 1))} from the root end to "
+            f"{_length_mm(spar, k, 0, cut_lengths):.0f} mm (full-length epoxy) before the spar goes in; they carry "
+            f"part of {_bent_where(k, segment)}.")
 
 
-def insert_notes(spar: "SparPlan", settings: FabricationSettings, *,
+def _and(items: Sequence[str]) -> str:
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])}, and {items[-1]}"
+
+
+def _size_line(spar: "SparPlan", size: TubeStock, places: Sequence[tuple[int, int]], cut_lengths: CutLengths) -> str:
+    """One insert size's line: every placement of it (both sides), then what they carry."""
+    texts = [f"{_pair(lambda s: insert_label(s, k, j))} inside "
+             f"{_pair(lambda s: insert_host_label(s, k, j, spar.segments[k].sleeved))} from the root end to "
+             f"{_length_mm(spar, k, j, cut_lengths):.0f} mm" for k, j in places]
+    carried = list(dict.fromkeys(_bent_where(k, spar.segments[k]) for k, _ in places))
+    members = "the member goes in" if len(places) == 1 else "the members go in"
+    return (f"Bond the {tube_size_label(size)} inserts {_and(texts)} (full-length epoxy) before {members}; they "
+            f"carry part of {' and '.join(carried)}.")
+
+
+def insert_notes(spar: "SparPlan", *, cut_lengths: Optional[CutLengths] = None,
                  spar_notes: Sequence[str] = ()) -> tuple[str, ...]:
-    """The build sheet's spar insert lines, empty without an insert or sleeve: one bonding line per member insert
-    (both sides; a sleeve's line bonds it over its continuous member), then UNVERIFIED_BOND_WARNING when the bond
-    strength is not sourced (`EPOXY_LAP_SHEAR_SOURCED`), then `spar_notes` (an EPP spar's own notes,
-    `spar_tube.spar_insert_notes`: the root's insertion and each outer member's inserts). The lines read the plan's
-    extents alone; `settings` is the kit's, as for the spar notes."""
-    lines = [line for k, segment in enumerate(spar.segments) for line in _segment_lines(k, segment)]
+    """The build sheet's spar insert lines, empty without an insert or sleeve: each sleeve's line (bonded over its
+    continuous member), then one line per insert size naming every placement (both sides), then
+    UNVERIFIED_BOND_WARNING when the bond strength is not sourced (`EPOXY_LAP_SHEAR_SOURCED`), then `spar_notes`
+    (an EPP spar's own notes, `spar_tube.spar_insert_notes`). Lengths are the kit's `cut_lengths` (what is cut and
+    placed), else the plan's extents."""
+    lengths = cut_lengths or {}
+    sleeves = [_sleeve_line(spar, k, lengths) for k, seg in enumerate(spar.segments) if seg.sleeved and seg.inserts]
+    by_size: dict[tuple[float, float], list[tuple[int, int]]] = {}  # in plan order
+    for k, seg in enumerate(spar.segments):
+        for j, insert in enumerate(seg.inserts):
+            if not (seg.sleeved and j == 0):
+                by_size.setdefault((insert.tube.od_m, insert.tube.id_m), []).append((k, j))
+    lines = [*sleeves, *(_size_line(spar, spar.segments[places[0][0]].inserts[places[0][1]].tube, places, lengths)
+                         for places in by_size.values())]
     if not lines:
         return ()
     warning = () if EPOXY_LAP_SHEAR_SOURCED else (UNVERIFIED_BOND_WARNING,)

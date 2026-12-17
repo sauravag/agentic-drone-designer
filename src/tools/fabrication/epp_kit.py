@@ -89,11 +89,12 @@ def spar_mass_kg(spar: SparPlan, settings: FabricationSettings) -> float:
     return wing_spar_mass_kg(spar, settings)
 
 
-def insert_notes(spar: SparPlan, settings: FabricationSettings) -> tuple[str, ...]:
-    """The EPP spar's build-sheet insert lines: the bonding lines (`spar_inserts.insert_notes`), then the spar's own
-    notes (`spar_tube.spar_insert_notes`: the root's insertion, "(tight)" when it is, and each outer member's
-    inserts). Empty without an insert or sleeve."""
-    return spar_inserts.insert_notes(spar, settings, spar_notes=spar_insert_notes(spar, settings))
+def insert_notes(spar: SparPlan, settings: FabricationSettings,
+                 cut_lengths: Optional[spar_inserts.CutLengths] = None) -> tuple[str, ...]:
+    """The EPP spar's build-sheet insert lines: the bonding lines (`spar_inserts.insert_notes`, at the kit's
+    `cut_lengths`), then the spar's own notes (`spar_tube.spar_insert_notes`: the root's insertion, "(tight)" when it
+    is, and each outer member's inserts). Empty without an insert or sleeve."""
+    return spar_inserts.insert_notes(spar, cut_lengths=cut_lengths, spar_notes=spar_insert_notes(spar, settings))
 
 
 def _stock_of(plan: SparPlan) -> tuple[object, ...]:
