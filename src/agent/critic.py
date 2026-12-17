@@ -264,8 +264,10 @@ def _rule_fixes(gates: list[GateResult], cad: Optional[CADArtifacts], stage: Opt
                 capacity: Optional[CapacityPlan] = None) -> list[Adjustment]:
     """Textbook response to each failed gate (the safety net under the LLM's choices). `knob` is the layout's
     static-margin knob; one the step table cannot move yet is an error, not a silent no-op. The wing-capacity levers
-    come first: their aspect-ratio decrease wins over the L/D gate's increase (spec addendum, my call)."""
+    come first, and while the wing capacity fails the L/D gate's aspect-ratio increase is dropped (ruling, 6g review
+    I2: a higher AR raises the root moment the capacity levers are carrying)."""
     fixes: list[Adjustment] = _capacity_fixes(gates, cad, sizing, capacity)
+    capacity_failing: bool = any(is_capacity_failure(g) for g in gates)
     for gate in (g for g in gates if not g.passed):
         if gate.name == "static_margin" and cad is not None:
             if band is None:
@@ -275,8 +277,10 @@ def _rule_fixes(gates: list[GateResult], cad: Optional[CADArtifacts], stage: Opt
             direction = "increase" if cad.static_margin < band.minimum else "decrease"
             fixes.append(Adjustment(knob=knob, direction=direction,
                                     reason=f"{knob} moves the neutral point and hence the SM"))
-        elif gate.name == "lift_to_drag" and gate.side != "high" and gate.driver != "parasite":
-            # no knob fix for a VSPAERO L/D above sizing, nor for a CD0 gap (AR only cuts induced drag)
+        elif (gate.name == "lift_to_drag" and gate.side != "high" and gate.driver != "parasite"
+              and not capacity_failing):
+            # no knob fix for a VSPAERO L/D above sizing, nor for a CD0 gap (AR only cuts induced drag), nor while
+            # the wing capacity fails
             fixes.append(Adjustment(knob="aspect_ratio", direction="increase", reason="higher AR cuts induced drag"))
         elif gate.name == "collisions_and_group" and cad is not None and cad.collision_count:
             fixes.append(Adjustment(knob="fuselage_length_factor", direction="increase",

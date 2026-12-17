@@ -520,3 +520,38 @@ def test_the_kit_pod_search_forecasts_g1_hands_growth_unchanged_by_a_root_step()
     now, then = forecast_overwrap_growth(sizing, bom, DEFAULT_SETTINGS, 1.03)
     assert now == pytest.approx(0.0167, abs=0.15e-3) and then == pytest.approx(now, abs=1e-6)
     assert not plan_capacity(CapacityReading(1.0, sizing.aspect_ratio, growth_m=now), [], (now, then)).blocks
+
+
+# ---------------------------------------------- review I2: no aspect-ratio increase while the capacity fails ---
+LD_INDUCED = critic.GateResult("lift_to_drag", False, "low", "low", "induced")
+
+
+@pytest.mark.parametrize("capacity_gate", [
+    critic.wing_capacity_gate(cad_artifacts(**STRENGTH)),
+    critic.wing_capacity_gate(cad_artifacts(), _growth(16.8)),
+], ids=["refused", "pod_growth"])
+def test_the_root_step_and_the_ld_ar_increase_never_land_in_the_same_pass(g1, capacity_gate) -> None:
+    """Ruling (6g review I2): while the wing capacity fails, the L/D gate's AR increase is dropped; the root steps
+    alone (a higher AR raises the root moment the root step is trying to carry)."""
+    refused = capacity_gate.detail.startswith("the wing spar")
+    cad = cad_artifacts(**STRENGTH) if refused else cad_artifacts()
+    sized = g1 if refused else g1.model_copy(update={"overwrap_pod_growth": _growth(16.8)})
+    overrides, changes = critic.apply_adjustments({"aspect_ratio": 12.0}, "electric", [], [LD_INDUCED, capacity_gate],
+                                                  cad, band=BAND, sm_knob=SM_KNOB, sizing=sized)
+    assert [(c.knob, c.direction) for c in changes] == [(ROOT_THICKNESS_SCALE_KEY, "increase")]
+    assert overrides["aspect_ratio"] == 12.0
+
+
+@pytest.mark.parametrize("capacity_gate", [
+    critic.wing_capacity_gate(cad_artifacts(**STRENGTH)),
+    critic.pipeline_gate("sizing", "no stock spar works", "wing_capacity"),
+], ids=["kit_refused", "sizing_refused"])
+def test_the_llm_cannot_raise_the_aspect_ratio_while_the_wing_capacity_fails(g1, capacity_gate) -> None:
+    """Review minor 6: the LLM path of I2 (`critic._refused`)."""
+    llm = [Adjustment(knob="aspect_ratio", direction="increase", reason="cut induced drag")]
+    sized = None if capacity_gate.name == "pipeline" else g1
+    cad = None if capacity_gate.name == "pipeline" else cad_artifacts(**STRENGTH)
+    overrides, changes = critic.apply_adjustments({"aspect_ratio": 12.0}, "electric", llm, [capacity_gate], cad,
+                                                  band=BAND, sm_knob=SM_KNOB, sizing=sized)
+    assert overrides["aspect_ratio"] == 12.0
+    assert all(c.knob != "aspect_ratio" for c in changes)
