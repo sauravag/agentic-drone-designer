@@ -168,16 +168,17 @@ def _fixed_parts(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout)
             *components.vtol_motors(bom, layout), *components.boom_obstacles(layout)]
 
 
-# Task 11c: the 0.7 m SAR/GMTI pod in the Raptor g1's 0.81 m pod reaches the tail-boom root (by 4 mm). Sizing does not
-# refuse the pairing: sized for that payload, G1 is a 26.75 kg hybrid, where the chin seat (flush with the belly, the
-# Phase B seam, unchanged by Phase A) puts the 0.25 m tall pod mostly inside the 0.326 m pod, across the fuel tank and
-# generator. A real defect of the external seat, left to Phase B and reported; strict, so the fix turns it red.
-CHIN_SEAT_DEFECT: Final[frozenset[tuple[str, str]]] = frozenset({("g1", "SAR/GMTI pod")})
+# Task 11c: swapped into the Raptor g1 unsized, the 0.7 m SAR/GMTI pod on its chin seat (0.04 L from the nose) runs
+# to x = 0.732 m in the 0.81 m pod and reaches the tail-boom root (from 0.728 m) by 4 mm. The chin seat is the Phase B
+# seam (unchanged by Phase A); strict, so a Phase B seat that clears the boom turns it red.
+UNSIZED_BOOM_REACH: Final[frozenset[tuple[str, str]]] = frozenset({("g1", "SAR/GMTI pod")})
+UNSIZED_BOOM_REACH_REASON: Final[str] = ("the unsized 0.7 m SAR/GMTI pod on the Raptor g1's chin seat reaches the "
+                                         "tail-boom root by 4 mm (Phase B seam)")
 EXTERNAL_PAIRS: Final[list] = [
-    pytest.param(case, name, id=f"{case}-{name}" + ("-phase-b-chin-seat-defect" if (case, name) in CHIN_SEAT_DEFECT
-                                                   else ""),
-                 marks=[pytest.mark.xfail(strict=True, reason="chin seat collides (Phase B seam, Task 11c report)")]
-                 if (case, name) in CHIN_SEAT_DEFECT else [])
+    pytest.param(case, name, id=f"{case}-{name}" + ("-unsized-pod-reaches-the-boom-root"
+                                                   if (case, name) in UNSIZED_BOOM_REACH else ""),
+                 marks=[pytest.mark.xfail(strict=True, reason=UNSIZED_BOOM_REACH_REASON)]
+                 if (case, name) in UNSIZED_BOOM_REACH else [])
     for case in INVARIANT_CASES for name in EXTERNAL]
 
 
@@ -189,3 +190,46 @@ def test_every_external_catalogue_payload_keeps_its_chin_seat(invariant_designs:
     assert item == chin_payload(bom, layout)
     assert not item.is_internal
     assert components.count_collisions((item,), _fixed_parts(sizing, bom, layout)) == 0, "collides with a fixed part"
+
+
+# ------------------------------------------- Task 11c round 1: the SAR/GMTI pod on the G1 sized for it ---
+# Sized for the SAR/GMTI pod (12 kg, 400 W), the G1 mission is a 26.75 kg Group 3 series hybrid. Its chin seat (flush
+# with the belly: the Phase B seam) puts the 0.25 m tall pod mostly inside the 0.326 m pod, across the fuel tank and
+# the generator. The seat fix is Phase B; until then a run must report the collision, never build it silently.
+SIZED_GMTI_STATION: Final[float] = 0.30
+
+
+@pytest.fixture(scope="module")
+def sized_gmti(catalog: Path, tmp_path_factory: pytest.TempPathFactory):
+    from src.tools.aero_cad import build, cad_packer  # noqa: PLC0415
+    from tests.cad_helpers import _synthetic_aero, _synthetic_oml  # noqa: PLC0415
+
+    req = CASES["g1"].model_copy(update={"payload_model": "SAR/GMTI pod", "payload_mass_kg": 12.0,
+                                         "payload_power_w": 400.0})
+    sizing = size_aircraft(req)
+    bom = select_bom(catalog, component_needs(sizing, req))
+    layout = build._Search(sizing, bom, analyse=None)._layout(SIZED_GMTI_STATION)  # type: ignore[arg-type]
+    oml = _synthetic_oml(layout, tmp_path_factory.mktemp("gmti") / "oml.step")
+    return sizing, cad_packer.pack_layout(sizing, bom, _synthetic_aero(layout), layout, oml)
+
+
+@pytest.mark.xfail(strict=True, reason="the SAR/GMTI pod's chin seat on the 26.75 kg hybrid G1 sized for it crosses "
+                                       "the fuel tank and generator (Phase B seam)")
+def test_the_g1_sized_for_the_sar_gmti_pod_packs_without_collisions(sized_gmti) -> None:
+    sizing, packing = sized_gmti
+    assert sizing.dod_group == 3 and sizing.propulsion_type == "series_hybrid"
+    assert packing.collision_count == 0
+
+
+def test_the_g1_sized_for_the_sar_gmti_pod_reports_its_collisions(sized_gmti) -> None:
+    """Never silent: the packing counts the chin seat's collisions, which fail the critic's collisions gate
+    (`collision_count == 0`) and become a run warning."""
+    from src import pipeline  # noqa: PLC0415
+    from src.schemas.state import CADArtifacts  # noqa: PLC0415
+
+    sizing, packing = sized_gmti
+    assert packing.collision_count > 0
+    cad = CADArtifacts(oml_vsp3_path="a.vsp3", oml_step_path="b.step", assembly_step_path="c.step", x_cg_m=0.3,
+                       static_margin=0.11, collision_count=packing.collision_count, as_built_mass_kg=sizing.mtow_kg,
+                       ixx_kgm2=1.0, iyy_kgm2=1.0, izz_kgm2=1.0, ixz_kgm2=0.0)
+    assert any(f"{packing.collision_count} interference(s)" in w for w in pipeline.design_warnings(sizing, None, cad))
