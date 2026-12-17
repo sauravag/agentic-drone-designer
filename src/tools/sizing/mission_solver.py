@@ -16,7 +16,8 @@ from scipy.optimize import brentq
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, Chemistry, DesignAssumptions
 from src.schemas.avionics_set import AvionicsSet
 from src.schemas.components import Battery, Payload
-from src.schemas.knobs import CD0_CORRECTION_KEY, OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS, ROOT_THICKNESS_SCALE_KEY
+from src.schemas.knobs import (CD0_CORRECTION_KEY, MIN_POD_DIAMETER_KEY, OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS,
+                               ROOT_THICKNESS_SCALE_KEY)
 from src.schemas.payload_catalog import payload_spec
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import EPP_WING, OperationalRequirements
@@ -236,6 +237,8 @@ def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[B
     rho_c, mu_c = air_properties(req.service_ceiling_m, req.isa_temperature_offset_c)
     geom = size_geometry(mtow, _wing_area_m2(mtow, design, rho_to, rho_c), p["aspect_ratio"],
                          p["tail_volume_h"], p["tail_volume_v"], p["fuselage_length_factor"], spec)
+    if p[MIN_POD_DIAMETER_KEY] > geom.fuselage_diameter_m:  # the rule-only minimum pod width (Task 6f2)
+        geom = replace(geom, fuselage_diameter_m=p[MIN_POD_DIAMETER_KEY])
     is_quad: bool = design.airframe == "quadplane_vtol"
     disk: float = _lift_disk_area_m2(mtow, design)
     rotor_d: float = _rotor_diameter_m(disk)

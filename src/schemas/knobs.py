@@ -22,6 +22,12 @@ CD0_CORRECTION_KEY: Final[str] = "cd0_correction_area_m2"
 ROOT_THICKNESS_SCALE_KEY: Final[str] = "root_thickness_scale"
 ROOT_THICKNESS_STEP: Final[float] = 0.03
 ROOT_THICKNESS_CAP: Final[float] = 1.15
+# The minimum pod width (diameter, m) sizing's pod is given (Task 6f2, ruling 2026-12-18). Rule-only: 6g's critic sets
+# it for an EPP wing at the root-thickness cap whose centreline socket the narrow pod cannot give (a wider pod moves
+# the joint outboard); never the LLM or the user. 0.0 is "no minimum" (every result unchanged). The upper bound is a
+# validation range, not a design figure: 1 m is wider than any Group 1-2 pod.
+MIN_POD_DIAMETER_KEY: Final[str] = "min_pod_diameter_m"
+MIN_POD_DIAMETER_MAX_M: Final[float] = 1.0
 
 OVERRIDE_BOUNDS: Final[dict[str, tuple[float, float]]] = {
     "aspect_ratio": (4.0, 25.0),
@@ -32,6 +38,7 @@ OVERRIDE_BOUNDS: Final[dict[str, tuple[float, float]]] = {
     "reserve_fraction": (0.10, 0.40),
     CD0_CORRECTION_KEY: (0.0, 5.0),
     ROOT_THICKNESS_SCALE_KEY: (1.0, ROOT_THICKNESS_CAP),
+    MIN_POD_DIAMETER_KEY: (0.0, MIN_POD_DIAMETER_MAX_M),
 }
 OVERRIDE_DEFAULTS: Final[dict[str, float]] = {
     "aspect_ratio": DEFAULT_ASPECT_RATIO,
@@ -40,6 +47,7 @@ OVERRIDE_DEFAULTS: Final[dict[str, float]] = {
     "fuselage_length_factor": DEFAULT_FUSELAGE_LENGTH_FACTOR,
     CD0_CORRECTION_KEY: 0.0,
     ROOT_THICKNESS_SCALE_KEY: 1.0,
+    MIN_POD_DIAMETER_KEY: 0.0,
 }
 
 
