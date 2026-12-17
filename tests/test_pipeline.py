@@ -9,7 +9,7 @@ import pytest
 from src import pipeline
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import CADArtifacts, FCSArtifacts
-from tests.reference_designs import G1_ELECTRIC_FW
+from tests.reference_designs import G1_CUSTOM_PAYLOAD, G1_ELECTRIC_FW
 from tests.test_flight_control import load_design
 
 RUN_ID_PATTERN = re.compile(r"^\d{8}T\d{6}Z-[a-z0-9-]{1,40}$")
@@ -19,6 +19,15 @@ RUN_ID_PATTERN = re.compile(r"^\d{8}T\d{6}Z-[a-z0-9-]{1,40}$")
 def sizing_only_run(tmp_path_factory: pytest.TempPathFactory) -> pipeline.DesignRun:
     root = tmp_path_factory.mktemp("runs")
     return pipeline.run_design(G1_ELECTRIC_FW, outputs_root=root / "outputs", db_path=root / "db" / "catalog.db",
+                               with_aero_cad=False)
+
+
+@pytest.fixture(scope="module")
+def custom_run(tmp_path_factory: pytest.TempPathFactory) -> pipeline.DesignRun:
+    """The G1 mission with its 1.0 kg Custom payload: the payload-warning tests' subject (a named model, as the G1
+    reference's NextVision Raptor since Task 11c, is booked at its datasheet row and raises no class warning)."""
+    root = tmp_path_factory.mktemp("custom_runs")
+    return pipeline.run_design(G1_CUSTOM_PAYLOAD, outputs_root=root / "outputs", db_path=root / "db" / "catalog.db",
                                with_aero_cad=False)
 
 
@@ -153,20 +162,20 @@ def test_stage_defaults_follow_the_installed_toolchain(monkeypatch: pytest.Monke
     assert pipeline.resolve_stages(None, None) == {"aero_cad": True, "sitl": False}
 
 
-def test_payload_warnings_flag_a_hungrier_or_heavier_catalog_sensor(sizing_only_run: pipeline.DesignRun) -> None:
-    req, bom = G1_ELECTRIC_FW, sizing_only_run.bom
+def test_payload_warnings_flag_a_hungrier_or_heavier_catalog_sensor(custom_run: pipeline.DesignRun) -> None:
+    req, bom = G1_CUSTOM_PAYLOAD, custom_run.bom
     assert pipeline.payload_warnings(req, None) == ()
     text = " ".join(pipeline.payload_warnings(req, bom))
-    assert bom.payload.power_w > req.payload_power_w  # 1 kg request snaps to a 25 W unit vs 15 W budgeted
+    assert bom.payload.power_w > req.payload_power_w  # 1 kg request snaps to a 25 W class vs 15 W budgeted
     assert f"draws {bom.payload.power_w:.0f} W" in text and "15 W" in text
     exact = req.model_copy(update={"payload_power_w": bom.payload.power_w, "payload_mass_kg": bom.payload.mass_kg})
     assert pipeline.payload_warnings(exact, bom) == ()
-    assert any("payload" in w for w in sizing_only_run.warnings)  # surfaced by run_design too
+    assert any("payload" in w for w in custom_run.warnings)  # surfaced by run_design too
 
 
-def test_payload_warnings_cover_the_power_and_mass_branches_separately(sizing_only_run: pipeline.DesignRun) -> None:
-    bom = sizing_only_run.bom
-    fits = G1_ELECTRIC_FW.model_copy(update={"payload_power_w": bom.payload.power_w,
+def test_payload_warnings_cover_the_power_and_mass_branches_separately(custom_run: pipeline.DesignRun) -> None:
+    bom = custom_run.bom
+    fits = G1_CUSTOM_PAYLOAD.model_copy(update={"payload_power_w": bom.payload.power_w,
                                              "payload_mass_kg": bom.payload.mass_kg})
     (power_only,) = pipeline.payload_warnings(fits.model_copy(update={"payload_power_w": 1.0}), bom)
     assert "draws" in power_only and "built at" not in power_only

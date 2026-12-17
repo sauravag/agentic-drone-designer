@@ -36,3 +36,6 @@ Task 11c WR-01 fallbacks (an M2.5 wing bolt and a 2 mm pin rod for a root too sh
 g1_custom: saved g1's 2026-11-25 record (the 1.0 kg Custom payload, 4.16 kg) kept byte for byte when saved g1 took the
 Raptor, for the one test calibrated on its geometry (test_lightest_stock: the narrow-heavy custom stock's probed
 reversal margin). Not in KIT_DESIGN_CASES; its parts-list LiDAR line loads with no sensor type stated.
+g1_hand_custom: saved g1_hand's 2026-11-25 record (1.0 kg Custom payload, 5.86 kg) kept byte for byte when saved g1_hand
+took the Raptor, for the two pod tests calibrated on it (test_fabrication_pod: the 22 mm socket's overwrap governs its
+kit pod). Not in KIT_DESIGN_CASES.

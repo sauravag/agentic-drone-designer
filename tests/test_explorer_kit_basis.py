@@ -35,7 +35,10 @@ S = DEFAULT_FABRICATION
 # Measured on the host (final fix wave): g1_hand sizes to 6.932 kg on the model estimate and closes on its kit at
 # 7.001 kg, so a 6.96 kg hand-launch ceiling (between the two) closes on the model estimate and fails as built (its kit
 # pass sizes past the ceiling). Electric pinned: with "auto" propulsion the failing kit pass falls back to the hybrid and
-# the closure ends on the no-kit model estimate, which closes.
+# the closure ends on the no-kit model estimate, which closes. Task 11c: the G1 hand-launched reference carries the
+# NextVision Raptor, whose kit closes lighter (4.595 kg) than its model estimate (5.080 kg), so no ceiling fails it only
+# as built; the case keeps the mission's 1.0 kg Custom payload, re-measured: 6.739 kg on the model estimate, 6.970 kg
+# on its kit (the 6.96 kg ceiling still lies between, 0.010 kg below the kit).
 AS_BUILT_ONLY_CEILING_KG: Final[float] = 6.96
 # A budget far shorter than the reference's kit-confirm (one cold kit closure, tens of seconds): levers are evaluated
 # only if the deadline starts after the confirm.
@@ -53,6 +56,8 @@ def db(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @pytest.fixture(scope="module")
 def as_built_only() -> OperationalRequirements:
     return OperationalRequirements.model_validate({**G1_HAND_LAUNCH.model_dump(), "propulsion_type": "electric",
+                                                   "payload_model": "custom", "payload_mass_kg": 1.0,
+                                                   "payload_power_w": 15.0,
                                                    "hand_launch_max_mtow_kg": AS_BUILT_ONLY_CEILING_KG})
 
 
