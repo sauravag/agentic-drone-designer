@@ -210,26 +210,42 @@ def sized_gmti(catalog: Path, tmp_path_factory: pytest.TempPathFactory):
     bom = select_bom(catalog, component_needs(sizing, req))
     layout = build._Search(sizing, bom, analyse=None)._layout(SIZED_GMTI_STATION)  # type: ignore[arg-type]
     oml = _synthetic_oml(layout, tmp_path_factory.mktemp("gmti") / "oml.step")
-    return sizing, cad_packer.pack_layout(sizing, bom, _synthetic_aero(layout), layout, oml)
+    aero = _synthetic_aero(layout)
+    return req, sizing, bom, aero, cad_packer.pack_layout(sizing, bom, aero, layout, oml)
 
 
 @pytest.mark.xfail(strict=True, reason="the SAR/GMTI pod's chin seat on the 26.75 kg hybrid G1 sized for it crosses "
                                        "the fuel tank and generator (Phase B seam)")
 def test_the_g1_sized_for_the_sar_gmti_pod_packs_without_collisions(sized_gmti) -> None:
-    sizing, packing = sized_gmti
+    _, sizing, _, _, packing = sized_gmti
     assert sizing.dod_group == 3 and sizing.propulsion_type == "series_hybrid"
     assert packing.collision_count == 0
+
+
+STAND_IN_INDUCED_DRAG_FACTOR = 0.05  # k in CD = CD0 + k CL^2, a typical value; the collisions gate does not read it
 
 
 def test_the_g1_sized_for_the_sar_gmti_pod_reports_its_collisions(sized_gmti) -> None:
     """Never silent: the packing counts the chin seat's collisions, which fail the critic's collisions gate
     (`collision_count == 0`) and become a run warning."""
     from src import pipeline  # noqa: PLC0415
+    from src.agent import critic  # noqa: PLC0415
     from src.schemas.state import CADArtifacts  # noqa: PLC0415
 
-    sizing, packing = sized_gmti
+    req, sizing, bom, aero, packing = sized_gmti
     assert packing.collision_count > 0
     cad = CADArtifacts(oml_vsp3_path="a.vsp3", oml_step_path="b.step", assembly_step_path="c.step", x_cg_m=0.3,
                        static_margin=0.11, collision_count=packing.collision_count, as_built_mass_kg=sizing.mtow_kg,
                        ixx_kgm2=1.0, iyy_kgm2=1.0, izz_kgm2=1.0, ixz_kgm2=0.0)
     assert any(f"{packing.collision_count} interference(s)" in w for w in pipeline.design_warnings(sizing, None, cad))
+
+    # the VSPAERO stand-in leaves the induced-drag factor unset, which only the L/D gate reads
+    gate_aero = aero.model_copy(update={"induced_drag_factor": STAND_IN_INDUCED_DRAG_FACTOR})
+
+    def collisions_gate(artifacts: CADArtifacts) -> critic.GateResult:
+        gates = critic.evaluate_gates(req, sizing, bom, gate_aero, artifacts)
+        return next(g for g in gates if g.name == "collisions_and_group")
+
+    gate = collisions_gate(cad)
+    assert not gate.passed and gate.detail.startswith(f"{packing.collision_count} collision(s)")
+    assert collisions_gate(cad.model_copy(update={"collision_count": 0})).passed  # the collisions alone fail it
