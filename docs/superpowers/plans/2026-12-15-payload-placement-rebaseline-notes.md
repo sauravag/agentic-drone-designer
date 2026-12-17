@@ -195,3 +195,33 @@ margin 0.110 (pass), lift_to_drag FAIL (VSPAERO 19.0 against 15.2, +25 %, band +
 the as-built pod is 716 x 4383 mm against 574 x 4199 mm (diameter ×1.25, length ×1.04; fuselage drag area +41 %, pod
 shell +2860 g), which sizing does not see without a kit closure. The README's G3 row (320.079 kg, as built 323.79 kg)
 comes from the earlier kit-fix run and no longer matches master (334.87 kg) or this branch.
+
+## Task 12b: a design without a kit flies the pod its payload needs
+
+Cause (spec decision 4: the pod grows, and its drag and mass cost): sizing's pod is the model's (`size_geometry`: a
+length from MTOW and a fixed fineness). Only the kit closure replaced it with a built pod (`BuiltMass`), so a design
+with no kit (Group 3, or a refused kit) was sized on a pod 546 x 3822 mm while the CAD and VSPAERO packed the pod the
+parts and the payload need (g3: 716 x 4383 mm), and sizing booked neither its drag nor its shell mass. Fix at the
+owning layer, `as_built.closure._fly_payload_pod`: when the BOM's internal payload grows the pod
+(`payload_fit.payload_pod_needed_m`), a no-kit design is re-sized on a pod-only `BuiltMass` (the pod's drag, and a
+`fuselage` item of `pod_shell_kg` at that size) until the pod and MTOW repeat. The design stays the model estimate (no
+kit, `built` None; `kit_pod_anchor_m` None). A design whose payload does not grow the pod, and every kit design, are
+unchanged.
+
+Moved (old -> new, reason: the pod is flown and weighed):
+- `g3/sizing.json`, `g3/layout.json`: MTOW 290.065 -> 339.341 kg, 4 closure passes (was 1), pod 716 x 4370 mm flown,
+  fuselage item 7.05 -> 12.37 kg, cruise L/D 15.72 -> 14.72, pack 49S20P -> 48S22P, rotor 1.5748 -> 1.8288 m (the
+  heavier aircraft), layout pod 520 x 3641 -> 548 x 3836 mm. Nothing else moved: the g1 and g2 goldens are untouched.
+- `tests/test_as_built_closure.py::test_g3_is_model_estimate`: passes 1 -> more than 1 and a flown pod.
+- `tests/test_payload_pod_growth.py::test_closure_flown_report_line_names_the_built_pod`: the constructed kit pod now
+  carries its anchor (a kit's flown pod always does).
+- README G3 row: 320.079 (stale) -> 364.36 kg at the last iteration (full pipeline, below).
+
+New statement: an internal payload that fits the sized pod says "payload pod: the <payload> fits inside the sized pod
+(no growth)" in the report's as-built section, and the results row reads "...; fits the sized pod (no growth)".
+
+G3 (full pipeline, Docker, SITL off), run `20261217T194003Z-g3-hybrid-quadplane`: MTOW 364.36 kg, as built 364.72 kg,
+static margin 0.110, lift_to_drag FAIL (VSPAERO 19.2 against 15.1, +27 %), collisions and reserve pass, not converged.
+Before (this branch, task 12 run): 335.55 / 335.89 kg, SM 0.110, L/D +25 %. Master: 334.87 / 334.88 kg, SM 0.122, +29 %.
+The rise over master (+8.8 %) is the payload pod: 716 mm against 574 mm diameter, fuselage drag area +39 % and a
+pod shell +2921 g over the pod the other parts need.
