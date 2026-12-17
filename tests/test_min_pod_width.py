@@ -51,7 +51,7 @@ def test_a_width_narrower_than_the_pod_changes_nothing() -> None:
     assert size_aircraft(G1_EPP_HAND, {MIN_POD_DIAMETER_KEY: 0.0}).model_dump_json() == plain.model_dump_json()
 
 
-def test_a_set_width_reaches_sizing_and_the_kit_identically(catalog) -> None:
+def test_a_set_width_is_sizings_pod_and_the_kit_pod_is_at_least_it(catalog) -> None:
     plain = size_aircraft(G1_EPP_HAND)
     assert plain.fuselage_diameter_m < WIDTH_M
     sizing = size_aircraft(G1_EPP_HAND, {MIN_POD_DIAMETER_KEY: WIDTH_M, "root_thickness_scale": ROOT_THICKNESS_CAP})
@@ -73,10 +73,12 @@ def _x1425_need() -> FabricationSettings:
     return S.model_copy(update={"n_limit": S.n_limit * EPP_GUST_NEED / ratio})
 
 
-def test_the_width_lets_the_epp_spar_carry_the_x1425_need_at_the_root_cap() -> None:
-    """Sizing model (task6f2-logs/probe-epp-width-sizing-model.log): at root x1.15 the EPP spar selection on sizing's
-    own inputs refuses the x1.425 need (sizing's 106.5 mm pod, joint 46.1 mm); with the 145.8 mm width (joint 63.1 mm)
-    it builds (a 20 mm root, 24x20 socket), at MTOW 2.4894 -> 2.8215 kg."""
+def test_sizing_model_stand_in_the_width_lets_the_epp_spar_carry_x1425_at_the_root_cap() -> None:
+    """A sizing-model stand-in (task6f2-logs/probe-epp-width-sizing-model.log), not the closed design: at root x1.15
+    the EPP spar selection on `size_aircraft`'s own inputs refuses the x1.425 need (its 106.5 mm pod, joint 46.1 mm);
+    with the 145.8 mm width (joint 63.1 mm) it builds (a 20 mm root, 24x20 socket), at MTOW 2.4894 -> 2.8215 kg. The
+    closed design (3.86 kg on a 166.7 mm kit pod) does not size at this stand-in need, with or without the width
+    (task6f2-logs/probe-epp-width-x1.425.log): Task 6g re-derives the trigger there with Task 6's gust cases."""
     need = _x1425_need()
     capped = {ROOT_THICKNESS_SCALE_KEY: ROOT_THICKNESS_CAP}
     narrow = size_aircraft(G1_EPP_HAND, capped)

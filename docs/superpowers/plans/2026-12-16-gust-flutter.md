@@ -892,8 +892,9 @@ the pod for the overwrap (R24 / T4-1) and sets g1_hand's default pod with it (19
     overwrap does not fit (`size_overwrap`); `kit_gate.kit_refusal_cause` reads a refusal's cause.
   - `kit_pod.overwrap_free_pod_m`: the same pod search with the overwrap's fit unchecked (`fit_overwrap=False`,
     threaded through `pod_fits_kit`, `wing_spar_choice`, `wing_box_floor_m`, `build_kit` and the kit gate).
-  - `as_built.pod_growth.overwrap_pod_growth`: built pod less that pod, with pod mass (estimate: the built pod's
-    ledger mass per wetted area) and CD0 (`aero_model.fuselage_drag_ratio`) cost, booked by the closure on
+  - `as_built.pod_growth.overwrap_pod_growth`: built pod less that pod (never below sizing's pod), with pod mass
+    (`KIT_POD_AREAL_DENSITY_KG_M2` 1.50 kg/m² × π × FUSELAGE_WETTED_FACTOR × Δ(D·L), the kit pod model from
+    scripts/derive_kit_pod_density.py) and CD0 (`aero_model.fuselage_drag_ratio`) cost, booked once by the closure on
     `SizingOutput.overwrap_pod_growth` (left out of the record when None). The pod rows (report, results panel) and
     the run warnings show it. 6g's critic reads `overwrap_pod_growth.growth_m`.
 - **EPP: the rule-only minimum pod width** `knobs.MIN_POD_DIAMETER_KEY` ("min_pod_diameter_m", 0 = unset). Sizing's

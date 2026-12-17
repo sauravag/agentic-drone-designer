@@ -213,8 +213,9 @@ Each lever runs only when the one before it still leaves the wing refused.
      - an overwrap that does not fit refuses with cause `overwrap_gap` (`overwrap.OverwrapGap`), with the needed vs
        the available mm between the plates (the text is unchanged);
      - the growth it drives (the built pod less the pod the same search gives with the overwrap's fit unchecked) is
-       booked on `SizingOutput.overwrap_pod_growth` with its cost: pod mass (an estimate, the built pod's ledger mass
-       per wetted area) and CD0 (sizing's fuselage term). The pod rows (report and results panel) and the run
+       booked on `SizingOutput.overwrap_pod_growth` with its cost: pod mass (the kit pod model's 1.50 kg/m² areal
+       density, `kit_structure.KIT_POD_AREAL_DENSITY_KG_M2` from scripts/derive_kit_pod_density.py, over the wetted
+       area the growth adds: about 44 g on g1_hand, 43 g on g1 at n 6.3) and CD0 (sizing's fuselage term). The pod rows (report and results panel) and the run
        warnings show it; it is reporting only.
      The order "thicker root before wider pod" is the critic's (Task 6g): when the pod grew for the overwrap, or the
      spar capacity fell short, it steps `root_thickness_scale` first and keeps a step only if it reduces that growth

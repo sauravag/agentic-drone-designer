@@ -93,7 +93,8 @@ def effective_tail_areas(surfaces: Sequence[TailSurface]) -> tuple[float, float]
 class OverwrapPodGrowth(_Frozen):
     """The pod growth the centreline overwrap drives (Task 6f2): the kit pod search's pod with the overwrap's fit
     between the wing-box plates checked (`pod_m`, the built pod) and unchecked (`pod_without_m`), and what the growth
-    costs: pod mass (an estimate, the built pod's mass per wetted area) and CD0 (sizing's fuselage drag term)."""
+    costs: pod mass (the kit pod model's areal density over the wetted area the growth adds) and CD0 (sizing's
+    fuselage drag term). Both pods are the default-station kit's (`as_built.pod_growth`)."""
 
     pod_without_m: Positive
     pod_m: Positive

@@ -2,16 +2,18 @@
 
 The kit pod search (`kit_pod.kit_fuselage_diameter_m`) widens the pod until the centreline overwrap fits between the
 wing-box plates (R24), as it always has. This makes that growth visible: the growth is the built pod less the pod the
-same search gives with the overwrap's fit unchecked (`kit_pod.overwrap_free_pod_m`); its cost is
-- pod mass: the built pod's ledger mass (`fuselage`) per wetted area (pi D L, the kit-structure model's areal-density
-  form) times the wetted area the growth adds, each pod at its own required length (an estimate: formers, crutch and
-  plates do not all scale with the wetted area);
+same search gives with the overwrap's fit unchecked (`kit_pod.overwrap_free_pod_m`), never below sizing's own pod
+(what sizing gave is not the overwrap's growth); both pods are the default-station kit's (`kit_gate`). Its cost is
+- pod mass: the kit pod model's areal density (`kit_structure.KIT_POD_AREAL_DENSITY_KG_M2`, 1.50 kg/m2, derived by
+  scripts/derive_kit_pod_density.py) over the wetted area the growth adds, pi FUSELAGE_WETTED_FACTOR D(D L), each pod
+  at its own required length (review I-1);
 - drag: sizing's own fuselage term (`aero_model.fuselage_drag_ratio`, times MISC_DRAG_FACTOR) at the built pod less at
   the pod without the overwrap, at the cruise speed and the service ceiling sizing uses.
 The closure books it on `SizingOutput.overwrap_pod_growth`; the pod rows (report and results panel) and the run
 warnings show it; 6g's critic reads its `growth_m`. Reporting only: no pod, mass or drag figure moves.
 """
 
+import math
 from typing import Final, Optional
 
 from src.schemas.components import SelectedBOM
@@ -19,12 +21,13 @@ from src.schemas.fabrication import FabricationSettings
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import OverwrapPodGrowth, SizingOutput
 from src.tools.aero_cad import components
-from src.tools.sizing.aero_model import MISC_DRAG_FACTOR, air_properties, fuselage_drag_ratio, reynolds_number
+from src.tools.sizing.aero_model import (FUSELAGE_WETTED_FACTOR, MISC_DRAG_FACTOR, air_properties, fuselage_drag_ratio,
+                                         reynolds_number)
 from src.tools.sizing.built_mass import BuiltMass
+from src.tools.sizing.kit_structure import KIT_POD_AREAL_DENSITY_KG_M2
 
 OVERWRAP_GROWTH_LABEL: Final[str] = "Pod growth for the overwrap"
 OVERWRAP_GROWTH_WARNING: Final[str] = "Pod widened for the centreline overwrap"
-POD_LEDGER_KEY: Final[str] = "fuselage"
 MM_PER_M: Final[float] = 1e3
 G_PER_KG: Final[float] = 1e3
 PERCENT: Final[float] = 100.0
@@ -49,20 +52,22 @@ def overwrap_pod_growth(sizing: SizingOutput, bom: SelectedBOM, req: Operational
     from src.tools.fabrication.kit_pod import overwrap_free_pod_m  # noqa: PLC0415 (lazy: the texts need no CAD stack)
 
     pod_m = built.pod_diameter_m
-    without_m = overwrap_free_pod_m(sizing, bom, settings, pod_m, built.pod_anchor_m)
+    without_m = max(overwrap_free_pod_m(sizing, bom, settings, pod_m, built.pod_anchor_m), sizing.fuselage_diameter_m)
     if without_m >= pod_m:
         return None
-    added = 1.0 - _wetted_dl(sizing, bom, without_m) / _wetted_dl(sizing, bom, pod_m)
+    added_m2 = math.pi * FUSELAGE_WETTED_FACTOR * (_wetted_dl(sizing, bom, pod_m) - _wetted_dl(sizing, bom, without_m))
     cd0 = _fuselage_cd0(sizing, bom, req, pod_m) - _fuselage_cd0(sizing, bom, req, without_m)
-    return OverwrapPodGrowth(pod_without_m=without_m, pod_m=pod_m, mass_kg=built.items[POD_LEDGER_KEY] * added,
+    return OverwrapPodGrowth(pod_without_m=without_m, pod_m=pod_m, mass_kg=KIT_POD_AREAL_DENSITY_KG_M2 * added_m2,
                              cd0_delta=cd0)
 
 
 def overwrap_growth_text(growth: OverwrapPodGrowth, cd0: float) -> str:
     """Both pods, the growth and its cost; `cd0` is the design's, which the CD0 share is of."""
     return (f"{growth.pod_without_m * MM_PER_M:.1f} → {growth.pod_m * MM_PER_M:.1f} mm "
-            f"(+{growth.growth_m * MM_PER_M:.1f} mm) so the centreline overwrap fits between the wing-box plates; "
-            f"cost about +{growth.mass_kg * G_PER_KG:.0f} g of pod (estimate: the built pod's mass per wetted area) "
+            f"(+{growth.growth_m * MM_PER_M:.1f} mm) in the kit pod search at the default wing station, so the "
+            f"centreline overwrap fits between the wing-box plates; cost about +{growth.mass_kg * G_PER_KG:.0f} g "
+            f"of pod (at the kit pod's {KIT_POD_AREAL_DENSITY_KG_M2:.2f} kg/m² areal density, "
+            f"scripts/derive_kit_pod_density.py) "
             f"and CD0 +{growth.cd0_delta:.5f} (+{PERCENT * growth.cd0_delta / cd0:.1f} %)")
 
 

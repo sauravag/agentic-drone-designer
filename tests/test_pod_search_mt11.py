@@ -92,7 +92,7 @@ def _synthetic_refusal(d: float) -> Optional[str]:
 def test_non_monotonic_gate_returns_the_smallest_passing_grid_pod(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[float] = []
 
-    def counted(_sizing: object, _bom: object, d: float, _settings: object) -> Optional[str]:
+    def counted(_sizing: object, _bom: object, d: float, _settings: object, **_: object) -> Optional[str]:
         calls.append(d)
         return _synthetic_refusal(d)
 
@@ -120,7 +120,8 @@ def test_mt11_epp_pod_builds_just_under_the_cap(mt11_design) -> None:
 def test_cap_pod_is_tried_when_no_grid_pod_builds(monkeypatch: pytest.MonkeyPatch) -> None:
     """Task 8: K-52 -- a kit that builds only in the band between the last grid pod and the cap is found there."""
     band_start = CAP_M - 0.001
-    monkeypatch.setattr(kit_pod, "kit_refusal", lambda _s, _b, d, _f: None if d >= band_start else "C-1: rail too narrow")
+    monkeypatch.setattr(kit_pod, "kit_refusal",
+                        lambda _s, _b, d, _f, **_: None if d >= band_start else "C-1: rail too narrow")
     chosen = kit_pod._kit_gate_diameter_m(None, None, START_M, CAP_M, DEFAULT_FABRICATION)  # type: ignore[arg-type]
     assert band_start <= chosen <= band_start + kit_pod.POD_DIAMETER_TOLERANCE_M
 

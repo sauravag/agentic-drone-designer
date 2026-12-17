@@ -187,14 +187,6 @@ def refusal_kind(refusal: str) -> str:
     return NUMBER_PATTERN.sub("#", refusal)
 
 
-def _gate_refusal(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float, settings: FabricationSettings,
-                  fit_overwrap: bool) -> Optional[str]:
-    """`kit_refusal`, called as before on the strict path (the overwrap-free counterfactual passes its flag)."""
-    if fit_overwrap:
-        return kit_refusal(sizing, bom, diameter_m, settings)
-    return kit_refusal(sizing, bom, diameter_m, settings, fit_overwrap=False)
-
-
 def _kit_gate_diameter_m(sizing: SizingOutput, bom: SelectedBOM, start_m: float, cap_m: float,
                          settings: FabricationSettings, fit_overwrap: bool = True) -> float:
     """The smallest pod from `start_m` (stepping by POD_GROWTH_STEP up to `cap_m`, then the cap itself when the last
@@ -203,12 +195,12 @@ def _kit_gate_diameter_m(sizing: SizingOutput, bom: SelectedBOM, start_m: float,
     refuses at the last step: pod growth cured the rest, so the kit's refusal is the honest, pod-independent one
     (logged); `start_m` when that check refuses from the start (e.g. a wing-pin overload)."""
     def builds(m: float) -> bool:
-        return _gate_refusal(sizing, bom, m, settings, fit_overwrap) is None
+        return kit_refusal(sizing, bom, m, settings, fit_overwrap=fit_overwrap) is None
 
     trail: list[tuple[float, str]] = []
     previous, d = start_m, start_m
     while d <= cap_m:
-        refusal: Optional[str] = _gate_refusal(sizing, bom, d, settings, fit_overwrap)
+        refusal: Optional[str] = kit_refusal(sizing, bom, d, settings, fit_overwrap=fit_overwrap)
         if refusal is None:
             return d if d == start_m else _bisect(builds, previous, d)
         trail.append((d, refusal))
@@ -244,10 +236,9 @@ def kit_fuselage_diameter_m(sizing: SizingOutput, bom: SelectedBOM,
     if not kit_eligible(sizing):
         return base
     start = pod_search_start_m(sizing, bom, anchor_m)
-    flag: tuple[bool, ...] = () if fit_overwrap else (False,)  # the strict path calls each step as before
-    fitted: float = _slider_fit_diameter_m(sizing, bom, base, start, settings, *flag)
+    fitted: float = _slider_fit_diameter_m(sizing, bom, base, start, settings, fit_overwrap=fit_overwrap)
     floor: float = max(fitted, start)
-    gated: float = _kit_gate_diameter_m(sizing, bom, floor, start * MAX_POD_GROWTH, settings, *flag)
+    gated: float = _kit_gate_diameter_m(sizing, bom, floor, start * MAX_POD_GROWTH, settings, fit_overwrap=fit_overwrap)
     return fitted if gated <= floor else gated
 
 
@@ -262,6 +253,6 @@ def overwrap_free_pod_m(sizing: SizingOutput, bom: SelectedBOM, settings: Fabric
     if not kit_eligible(sizing) or narrower < start:
         return built_m
     if not (pod_fits_kit(sizing, bom, narrower, settings, fit_overwrap=False)
-            and _gate_refusal(sizing, bom, narrower, settings, False) is None):
+            and kit_refusal(sizing, bom, narrower, settings, fit_overwrap=False) is None):
         return built_m
     return kit_fuselage_diameter_m(sizing, bom, settings, anchor_m, fit_overwrap=False)

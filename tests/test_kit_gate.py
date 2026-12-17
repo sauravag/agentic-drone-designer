@@ -12,7 +12,7 @@ START_M, CAP_M = 0.10, 0.15
 CURED_BELOW_M = 0.12  # below this pod a pod-curable check refuses too
 
 
-def _fake_refusal(_sizing: object, _bom: object, d: float, _settings: object) -> str:
+def _fake_refusal(_sizing: object, _bom: object, d: float, _settings: object, **_: object) -> str:
     """Number-first, colon-less refusals whose numbers change with the pod."""
     if d < CURED_BELOW_M:
         return f"{d * 1e3:.1f} mm wide plates leave no room for the wing bolt"
@@ -42,7 +42,7 @@ def test_number_first_refusal_settles_the_pod_where_only_it_remains(monkeypatch:
 
 
 def test_refusal_from_the_start_keeps_the_start_pod(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(kit_pod, "kit_refusal", lambda *_: "342 N from the root torque overloads the pin")
+    monkeypatch.setattr(kit_pod, "kit_refusal", lambda *_, **__: "342 N from the root torque overloads the pin")
     assert kit_pod._kit_gate_diameter_m(None, None, START_M, CAP_M, DEFAULT_FABRICATION) == START_M  # type: ignore[arg-type]
 
 
@@ -54,9 +54,9 @@ def _captured_gate(monkeypatch: pytest.MonkeyPatch) -> list[tuple[float, float]]
     """Stub the slider fit and record the (start, cap) the kit gate search is given."""
     seen: list[tuple[float, float]] = []
     monkeypatch.setattr(kit_pod.components, "required_fuselage_diameter_m", lambda *_: BASE_M)
-    monkeypatch.setattr(kit_pod, "_slider_fit_diameter_m", lambda _s, _b, base, _start, _settings: base)
+    monkeypatch.setattr(kit_pod, "_slider_fit_diameter_m", lambda _s, _b, base, _start, _settings, **_: base)
 
-    def gate(_sizing: object, _bom: object, start: float, cap: float, _settings: object) -> float:
+    def gate(_sizing: object, _bom: object, start: float, cap: float, _settings: object, **_: object) -> float:
         seen.append((start, cap))
         return start
 
@@ -81,7 +81,7 @@ def test_the_gate_refusal_is_the_default_station_kit_refusal(monkeypatch: pytest
 
     _, sizing, bom = saved_kit_design("g1")
 
-    def refuse(*_: object) -> None:
+    def refuse(*_: object, **__: object) -> None:
         raise KitUnavailable("WR-01: test refusal")
 
     monkeypatch.setattr(kit_gate, "default_station_kit", refuse)

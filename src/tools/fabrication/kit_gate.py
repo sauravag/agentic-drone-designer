@@ -70,10 +70,7 @@ def _refusal(sizing_json: str, bom_json: str, diameter_m: float, settings_json: 
     bom = SelectedBOM.model_validate_json(bom_json)
     settings = FabricationSettings.model_validate_json(settings_json)
     try:
-        if fit_overwrap:  # the kit as built (called as before)
-            default_station_kit(sizing, bom, diameter_m, settings)
-        else:
-            default_station_kit(sizing, bom, diameter_m, settings, fit_overwrap=False)
+        default_station_kit(sizing, bom, diameter_m, settings, fit_overwrap=fit_overwrap)
     except (KitUnavailable, PusherBoomClearanceError) as exc:
         return str(exc), getattr(exc, "cause", None)
     return None
