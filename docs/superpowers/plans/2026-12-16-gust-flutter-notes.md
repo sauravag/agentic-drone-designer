@@ -415,6 +415,48 @@ not run.
 | `tests/test_agent_outputs.py::test_report_shows_the_run_fabrication_settings_not_the_defaults` | failed (fix round 1 run) | the same EPP report fixture no longer sizes at the default knobs under the V_C gust |
 | `tests/test_pipeline.py::test_warnings_flag_mass_growth_margin_and_collisions` | failed (fix round 1 run) | g1 at the default knobs is now a model estimate (its kit refused under the V_C gust), so the warnings carry the mass-growth line, not the as-built agreement text the test expects |
 
+### Task 7 (2026-12-18): tail and tail-boom gust loads (CS-VLA 425/443)
+
+Reason for every row: each tail panel now takes the larger of its R35 load and its CS-VLA 425/443 gust increment at
+V_C and V_Cmax (K_gt at its 0.88 upper bound, no balancing load), so the EPP tail spars that sizing books grow and
+every EPP sizing moves (the built-up tails and booms change only the kit, not sizing). Measured on the host over the
+same 80 test files as Task 6, on this tree and on an export of 38df6c2 (`task7-logs/wide-before.log`,
+`wide-after.log`: 144 → 145 failed, 43 → 43 errors; `task7-logs/b.txt`/`a.txt`, `be.txt`/`ae.txt` for the diff).
+
+| test id | outcome | why (per test) |
+|---|---|---|
+| `tests/test_matched_at_own_mass.py::test_the_od_first_variant_no_longer_reports_the_stale_design` | failed (new) | the light pusher (EPP) books gust-sized tail spars: MTOW 3.29 → 3.62 kg, so its pack is matched as 3S3P, not 3S4P |
+| `tests/test_as_built_gate.py::test_hand_launched_kits_with_a_gearless_ledger_say_no_gear[raptor_epp_hand-…]` | failed (moved by Task 6, not listed then; fails the same at 38df6c2) | the raptor EPP hand launch no longer closes under the V_C wing gust (NeitherPowertrainError: the 40 mm root's socket cannot carry ~679 N·m) |
+
+Already failing since Task 6 (rows above); only the value in the first error moves with the EPP tail spars. Task 17
+re-pins them on the final code, so no new row: the EPP-kit fixtures' socket moment 675 → 679 N·m (20 foam-export,
+foam-checks, EPP-kit, agent-output and payload tests); g1_epp_hand's insert-root socket 90 → 88 N·m
+(`test_epp_hand_settles_on_its_kit`, `test_kit_model_resize_past_group2_keeps_the_plain_state`,
+`test_pod_areal_density_matches_the_kit_pods`, `test_a_settled_reference_is_sized_on_its_own_kit[g1_epp_hand]`);
+the sleeved / overloaded EPP stand-ins' refusal station y 0.066 → 0.063 m; the EPP overwrap 83/46 → 100/43 mm and
+107/47 → 112/49 mm; the 18 mm sleeve's foam reach [233.8, 298.5, 348.7] → [227.8, 293.8, 345.0] mm;
+`test_a_lighter_tail_sizes_a_lighter_light_pusher` 3.3092 → 3.3287 kg; `test_mt11_epp_pod_builds_just_under_the_cap`
+0.1771 → 0.1793 m; `test_reported_payload_rail_grows_with_the_pod_until_the_kit_builds` [6.8, 7.2, 7.7] → [6.6, 7.1,
+7.5]; `test_the_root_drag_enters_cd0_times_the_finish_and_misc_factors`, `test_epp_refusal_carries_the_multiplier`,
+`test_epp_at_the_brief_overload_takes_the_16mm_root_with_an_insert`, `test_sleeve_runs_the_next_tube_through_…` and
+`test_the_sleeve_wins_when_it_is_the_lighter_build` (the EPP sleeve no longer the lighter build at the new mass).
+
+Reference designs at their Task 6 end states (`task7-logs/probe-before.log`, `probe-after.log`, `g1_hand-*.log`;
+per-panel loads, R35 vs gust):
+
+| design | surface: R35 → gust (governs) | tail spars | boom 40x36 (moment, torsion, ratio; no boom-end motor) | MTOW, kit |
+|---|---|---|---|---|
+| g1 (root ×1.06) | htail 10.63 / 11.96 N (gust); fin 20.41 / 20.96 N (gust) | unchanged: 3 mm rod / 4 mm rod | 1.3 → 1.4 N·m, 2.54 → 2.61 N·m, 0.015 | 4.0864 kg unchanged; builds |
+| g1_vtail (defaults) | V-tail panel 27.16 / 26.29 N (R35) | unchanged 6x4 | unchanged 2.6 N·m, 9.02 N·m, 0.052 | 5.1286 kg unchanged; builds |
+| g1_hand (AR 9.07) | htail 33.49 / 49.17 N (gust); fin 48.62 / 121.49 N (gust, ×2.5) | htail 8x6 unchanged; fin 10x8 → 12x10 | 9.3 → 15.1 N·m, 17.1 → 36.5 N·m, 0.100 → 0.212 | 6.5604 → 5.9832 kg; builds (see below) |
+| g1_epp_hand (rated 9.4 m/s) | V-tail panel 28.19 / 41.07 N (gust) | unchanged 8x6 | 3.5 → 5.2 N·m, 14.9 → 21.7 N·m, 0.086 → 0.126 | 3.6149 kg unchanged; builds |
+
+g1_hand's 0.58 kg drop is the kit/no-kit cycle resolving to a different pass, not a lighter structure: both trees
+build pass 1 at 5.983 kg on a 215.4 mm pod; at 38df6c2 pass 2 (6.560 kg, 230.4 mm pod) also built and pass 3 was
+refused, so the resolver kept pass 2; with the tail gust pass 2 (6.574 kg) is refused on the overwrap (125 mm vs 119
+mm of plates), so it keeps pass 1 (as built 6.359 kg, +6.3 %, against 6.783 kg, +3.4 %). The structure source is
+"kit (cycle-resolved; model breakdown)" in both. No test pins either path.
+
 ## Task 6: margins with the gust cases and inserts
 
 Run 2026-12-18 on feat/gust-flutter after Task 6 (c34b0b5), host, `scripts/gust_flutter_margins.py` at the default
