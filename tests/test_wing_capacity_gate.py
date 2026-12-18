@@ -646,6 +646,27 @@ def test_a_root_step_followed_by_another_stage_failure_is_undone(stage: str, kin
     assert nodes._capacity_plan({**state, "critic_log": []}) is None  # no step to judge: unchanged
 
 
+@pytest.mark.parametrize("stage, kind", [("sizing", "mass_spiral"), ("aero_cad", "other")])
+def test_a_stage_failure_undo_names_the_stage_failure_in_the_summary(stage: str, kind: str) -> None:
+    """6g re-review Minor (carried to Task 6): the summary gives the undo's real reason. A stage that failed after
+    the root step is not a step that "did not reduce the pod growth or the shortfall"."""
+    previous = {"wing_capacity": {"reading": {"root_scale": 1.0, "aspect_ratio": 12.0, "refused": True,
+                                              "cause": "socket"}, "verdict": "", "lever": "root"}}
+    state = {"stage_error": {"stage": stage, "message": "failed", "failure_kind": kind}, "critic_log": [previous],
+             "sizing_overrides": {ROOT_THICKNESS_SCALE_KEY: 1.03}}
+    summary = nodes._capacity_plan(state).summary()
+    assert f"the root step to ×1.03 was undone: the {stage} stage then failed ({kind})" in summary
+    assert "did not reduce" not in summary
+
+
+def test_a_compared_undo_still_says_the_step_did_not_reduce_the_shortfall() -> None:
+    before = CapacityReading(root_scale=1.0, aspect_ratio=12.0, refused=True, cause="strength", multiplier=1.10)
+    after = CapacityReading(root_scale=1.03, aspect_ratio=12.0, refused=True, cause="strength", multiplier=1.12)
+    plan = plan_capacity(after, [{"wing_capacity": plan_capacity(before, []).record()}])
+    assert plan.verdict == "undone"
+    assert "was undone: it did not reduce the pod growth or the shortfall" in plan.summary()
+
+
 def _capacity_view(record: dict, gates: tuple = ()) -> AgentRunView:
     return AgentRunView("not_converged", gates=gates, critic_log=({"wing_capacity": record},))
 

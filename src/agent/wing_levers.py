@@ -199,6 +199,8 @@ def _percent(before: float, after: float) -> str:
     return f"{(after / before - 1.0) * 100.0:+.1f} %"
 
 
+# Why a compared root step is undone (`step_helped` False); a stage failure names its own (`plan_after_stage_failure`).
+NO_REDUCTION_REASON: Final[str] = "it did not reduce the pod growth or the shortfall"
 MOVE_WORDS: Final[dict[str, str]] = {"root": "a thicker root", "pod_width": "a wider pod (EPP minimum pod width)",
                                      "aspect_ratio": "a lower aspect ratio"}
 
@@ -217,6 +219,7 @@ class CapacityPlan:
     blocks: bool = False
     forecast_m: Optional[tuple[float, float]] = None  # the overwrap growth now and at the next root scale
     stopped: bool = False  # a lever step pushed the design past a hard requirement limit: no lever moves (review I1)
+    undo_reason: str = NO_REDUCTION_REASON  # why an "undone" verdict undid the step (the summary says it)
 
     @property
     def growth_stays(self) -> bool:
@@ -240,7 +243,7 @@ class CapacityPlan:
         if self.stopped:
             parts.append(levers_end_text(self.reading))
         if self.verdict:
-            done = "kept" if self.verdict == "kept" else "undone: it did not reduce the pod growth or the shortfall"
+            done = "kept" if self.verdict == "kept" else f"undone: {self.undo_reason}"
             parts.append(f"the root step to ×{self.reading.root_scale:.2f} was {done} ({self.cost})")
         if self.growth_stays and not self.move:
             now, then = self.forecast_m  # type: ignore[misc]  # growth_stays: not None
@@ -280,7 +283,8 @@ def plan_after_stage_failure(history: Sequence[Mapping[str, Any]], overrides: Ma
                               aspect_ratio=overrides.get("aspect_ratio", DEFAULT_ASPECT_RATIO), refused=True, epp=epp,
                               pod_width_m=overrides.get(MIN_POD_DIAMETER_KEY, 0.0))
     cost = f"cost not known: the {stage} stage failed ({kind}) at root ×{reading.root_scale:.2f}"
-    return CapacityPlan(reading, "undone", True, cost=cost, blocks=True)
+    return CapacityPlan(reading, "undone", True, cost=cost, blocks=True,
+                        undo_reason=f"the {stage} stage then failed ({kind})")
 
 
 def plan_capacity(reading: CapacityReading, history: Sequence[Mapping[str, Any]],
