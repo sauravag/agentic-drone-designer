@@ -22,16 +22,14 @@ from src.schemas.state import SizingOutput
 from src.schemas.structure import FlutterRecord, GustLoadRecord, StructureChecks, TailGustRecord
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape, load_airfoil
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME, AircraftLayout, PlacedTailSurface, SurfacePlanform
-from src.tools.fabrication.tail_boom import tail_panel_count, tail_panel_load_n
+from src.tools.fabrication.tail_boom import r35_panel_load_n, tail_panel_count
 from src.tools.fabrication.tubes import FIT_EPS_M, SparPlan, SparSegment, member_at, tube_torsional_stiffness_nm2
 from src.tools.fabrication.wing_parts import (
     first_rib_without_hole, panel_planform, panel_rib_stations, panel_start_m, tail_spar_depth_end_m,
 )
 from src.tools.fabrication.wing_stiffness import torsional_stiffness_nm2_at
 from src.tools.structures.flutter import FlutterEstimate, PanelGeometry, estimate_flutter, required_flutter_speed_ms
-from src.tools.structures.gust_loads import (
-    WingGustCase, panel_gust_load_n, tail_lift_slope_per_rad, wing_gust_basis, wing_gust_cases,
-)
+from src.tools.structures.gust_loads import WingGustCase, tail_surface_panel_gust_n, wing_gust_basis, wing_gust_cases
 
 __all__ = [
     "NACA_FOUR_DIGIT_BASIS", "NO_BALANCING_NOTE", "TAIL_TORSION_NOTE", "WING_SURFACE", "SparEndsInboard",
@@ -152,12 +150,9 @@ def tail_members_from_tubes(layout: AircraftLayout, tubes: Mapping[str, TubeStoc
 def _tail_gust_record(sizing: SizingOutput, surface: PlacedTailSurface, cases: Sequence[WingGustCase],
                       settings: FabricationSettings) -> TailGustRecord:
     plan = surface.planform
-    is_fin = not plan.is_symmetric
-    span = plan.semi_span_m if is_fin else 2.0 * plan.semi_span_m
-    slope = tail_lift_slope_per_rad(span, plan.area_m2, is_fin)
-    panel_area = plan.area_m2 / tail_panel_count(surface)
-    gust = max(panel_gust_load_n(case, surface.dihedral_deg, panel_area, slope) for case in cases)
-    r35 = tail_panel_load_n(sizing, surface, settings)
+    gust = tail_surface_panel_gust_n(cases, surface.dihedral_deg, plan.area_m2,
+                                     plan.semi_span_m * tail_panel_count(surface), plan.is_symmetric)
+    r35 = r35_panel_load_n(sizing, surface, settings)  # the R35 load alone, not the governing one
     return TailGustRecord(surface=surface.name, gust_panel_load_n=gust, r35_panel_load_n=r35,
                           governing="gust" if gust > r35 else "r35", balancing_load_included=False)
 

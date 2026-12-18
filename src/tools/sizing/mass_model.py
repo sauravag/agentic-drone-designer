@@ -45,6 +45,7 @@ from src.tools.sizing.layouts import (
     trapezoid_root_chord_m,
 )
 from src.tools.sizing.topology import Airframe, LaunchMethod
+from src.tools.structures.gust_loads import WingGustBasis
 from src.units import G0
 
 
@@ -326,7 +327,9 @@ def _epp_structure_mass(mtow_kg: float, geom: Geometry, epp: EppFoam,
     tail_foam: float = sum(
         epp_surface_mass_kg(t.area_m2, t.area_m2 / t.span_m, epp.tail_thickness_ratio, epp.panel_density_kg_m3)
         for t in tails)
-    tail_spar: float = sum(epp_tail_spar_mass_kg(t, epp) for t in tails)
+    gust_wing = WingGustBasis(mtow_kg, geom.wing_area_m2, geom.mean_chord_m, geom.aspect_ratio, epp.v_cruise_ms,
+                              epp.gust_rating_ms)  # the kit's `wing_gust_basis(sizing)` on the closed design
+    tail_spar: float = sum(epp_tail_spar_mass_kg(t, epp, gust_wing) for t in tails)
     wing_foam: float = epp_wing_foam_mass_kg(geom.wing_area_m2, geom.mean_chord_m, epp.thickness_ratio,
                                              epp.panel_density_kg_m3, epp.root_thickness_scale)
     items: dict[str, float] = {

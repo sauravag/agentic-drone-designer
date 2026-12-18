@@ -25,7 +25,7 @@ KIT_CAP_SITES: Final[tuple[str, ...]] = ("tools/fabrication/kit_pod.py", "tools/
 
 # ------------------------------------------------------------------------------------------------- M3 ---
 def test_user_facing_texts_carry_no_ruling_ids() -> None:
-    texts = [closure.CAD_CAP_FLAG, closure.CYCLE_SKIP_FLAG, closure.margin_note(4.0), report.TAIL_GUST_SCOPE_NOTE,
+    texts = [closure.CAD_CAP_FLAG, closure.CYCLE_SKIP_FLAG, closure.margin_note(4.0), report.TAIL_GUST_NOTE,
              BOLT_STRENGTH_NOTE, closure.CAD_KEPT_FLAG, closure.CAD_FAILED_FLAG]
     assert not [t for t in texts if RULING_ID.search(t)]
 

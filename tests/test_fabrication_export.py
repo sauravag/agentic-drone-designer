@@ -345,7 +345,7 @@ def test_build_sheet_summary_says_which_load_cases_are_not_checked(kit_files):
     # Arrange / Act
     summary = _section(kit_files.build_sheet.read_text(), "Summary")
     # Assert: the built g1 kit's sheet carries the line, naming every unchecked case
-    assert ("**Note:** Load cases not checked: cruise-speed torsion, tail gust and landing loads (gear attachment, "
+    assert ("**Note:** Load cases not checked: cruise-speed torsion and landing loads (gear attachment, "
             "battery retention).") in summary
 
 

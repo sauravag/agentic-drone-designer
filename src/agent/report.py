@@ -51,12 +51,12 @@ SECTION_COST: Final[str] = "Cost estimate"
 SECTION_SITL: Final[str] = "Flight control and SITL robustness check"
 SECTION_AS_BUILT: Final[str] = "As built: sized vs built"
 
-# Kit-fix spec 5.5: tail gust stated as out of scope, with the reason. Quoted from its basis (ruling K6, recorded in
-# load_case_basis.GUST_METHOD_BASIS without the ID, final review M3) so the two cannot drift (review M4): the scope sentence and the "Not added now
-# because ..." sentence.
+# Gust-flutter plan Task 7: what the tail gust check is, and that the balancing load is not included. Quoted from
+# load_case_basis.GUST_METHOD_BASIS's own sentences so the two cannot drift (kit-fix review M4).
 GUST_BASIS_SENTENCES: Final[tuple[str, ...]] = tuple(GUST_METHOD_BASIS.split(". "))
-TAIL_GUST_SCOPE_NOTE: Final[str] = "Tail gust: " + ". ".join(
-    [GUST_BASIS_SENTENCES[0], next(s for s in GUST_BASIS_SENTENCES if s.startswith("Not added now because"))]) + "."
+TAIL_GUST_NOTE_OPENINGS: Final[tuple[str, ...]] = ("Each tail panel takes", "CS-VLA 425 adds the increment")
+TAIL_GUST_NOTE: Final[str] = "Tail gust: " + ". ".join(
+    next(s for s in GUST_BASIS_SENTENCES if s.startswith(opening)) for opening in TAIL_GUST_NOTE_OPENINGS) + "."
 # Kit-fix spec 5.5: "Fatigue/vibration of ply bearing at the lift-boom joints is not modelled; the report says so."
 FATIGUE_NOT_MODELLED_NOTE: Final[str] = (
     "Fatigue and vibration of the ply bearing at the lift-boom joints are not modelled.")
@@ -300,11 +300,11 @@ def _pack_line(sizing: SizingOutput, bom: Optional[SelectedBOM]) -> str:
 
 
 def _scope_notes(sizing: SizingOutput) -> list[str]:
-    """The kit's unchecked load cases (K-54), tail gust's scope and, with lift booms, the fatigue note (spec 5.5)."""
+    """The kit's unchecked load cases (K-54), the tail gust check and, with lift booms, the fatigue note (spec 5.5)."""
     if sizing.structure_source not in KIT_BUILT_SOURCES:
         return []
     fatigue: list[str] = [FATIGUE_NOT_MODELLED_NOTE] if sizing.airframe_topology == "quadplane_vtol" else []
-    return [UNCHECKED_LOAD_CASES_NOTE, TAIL_GUST_SCOPE_NOTE, *fatigue]
+    return [UNCHECKED_LOAD_CASES_NOTE, TAIL_GUST_NOTE, *fatigue]
 
 
 def as_built_section(inputs: ReportInputs) -> list[str]:

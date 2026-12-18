@@ -12,7 +12,7 @@ from src.tools.fabrication.structure_checks import (
     NO_BALANCING_NOTE, TAIL_TORSION_NOTE, SparEndsInboard, member_at, section_thickness_ratio, structure_checks,
     tail_flutter, tail_gust_records, tail_members_from_tubes, tail_panel_geometry, wing_flutter, wing_panel_geometry,
 )
-from src.tools.fabrication.tail_boom import tail_panel_count, tail_panel_load_n
+from src.tools.fabrication.tail_boom import r35_panel_load_n, tail_panel_count
 from src.tools.fabrication.tubes import FIT_EPS_M, SparSegment, spar_member_at, tube_torsional_stiffness_nm2
 from src.tools.fabrication.wing_parts import (
     first_rib_without_hole, panel_planform, panel_start_m, spar_depth_at, tail_spar_tubes,
@@ -182,7 +182,7 @@ def test_v_tail_panels_take_the_panel_normal_gust_and_their_own_spar(g2_vtail):
                    for case in wing_gust_cases(wing_gust_basis(sizing)))
     (record,) = tail_gust_records(sizing, layout, SETTINGS)
     assert record.surface == surface.name and record.gust_panel_load_n == pytest.approx(expected)
-    assert record.r35_panel_load_n == pytest.approx(tail_panel_load_n(sizing, surface, SETTINGS))
+    assert record.r35_panel_load_n == pytest.approx(r35_panel_load_n(sizing, surface, SETTINGS))
     (segment,) = members[surface.name]
     _assert_ends_where_the_kit_spar_fits(layout, surface, tail_airfoil, segment)
     estimate = tail_flutter(layout, surface, members[surface.name], tail_airfoil, SETTINGS, sizing.v_cruise_ms,
@@ -208,7 +208,7 @@ def test_tail_gust_record_says_the_balancing_load_is_not_included(g1, checks):
     assert checks.tail_gust == tail_gust_records(sizing, layout, SETTINGS)
     for record, surface in zip(checks.tail_gust, layout.tail_surfaces):
         assert not record.balancing_load_included
-        assert record.r35_panel_load_n == pytest.approx(tail_panel_load_n(sizing, surface, SETTINGS))
+        assert record.r35_panel_load_n == pytest.approx(r35_panel_load_n(sizing, surface, SETTINGS))
         larger = "gust" if record.gust_panel_load_n > record.r35_panel_load_n else "r35"
         assert record.governing == larger and record.gust_panel_load_n > 0.0
     assert NO_BALANCING_NOTE in checks.notes

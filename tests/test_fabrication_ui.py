@@ -292,13 +292,14 @@ def test_cad_rows_list_the_kit_next_to_the_as_built_mass(tmp_path: Path) -> None
 
 
 def test_cad_rows_say_which_kit_load_cases_are_not_checked(tmp_path: Path) -> None:
-    """Ruling K-54: the report's kit lines say cruise torsion, tail gust and landing loads were not checked."""
+    """Ruling K-54: the report's kit lines say cruise torsion and landing loads were not checked (tail gust is
+    checked since the gust-flutter plan's Task 7)."""
     # Arrange
     kit = _kit(tmp_path, {"birch-ply-3-mm": 1})
     # Act
     rows = dict(presenters.cad_rows(_cad(kit, kit_mass_kg=0.5), DEFAULT_FABRICATION))
     # Assert: the row a built kit's report shows names every unchecked case; a run without a kit has no row
-    assert rows[presenters.KIT_LOAD_CASES_LABEL] == ("not checked: cruise-speed torsion, tail gust and landing loads "
+    assert rows[presenters.KIT_LOAD_CASES_LABEL] == ("not checked: cruise-speed torsion and landing loads "
                                                      "(gear attachment, battery retention)")
     assert presenters.KIT_LOAD_CASES_LABEL not in dict(presenters.cad_rows(_cad(None)))
 

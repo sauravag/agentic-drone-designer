@@ -1,10 +1,17 @@
-"""The tail-surface load (R35) that the tail-boom check (R26) and the tail spars use, and the tail-boom check.
+"""The tail-panel load that the tail-boom check (R26) and the tail spars use, and the tail-boom check.
 
-Moved out of `tubes` unchanged (Task 6 of the gust-flutter plan: tubes.py was at the 800-line limit). All values SI.
+Moved out of `tubes` (Task 6 of the gust-flutter plan: tubes.py was at the 800-line limit). All values SI.
+
+A tail panel's load is the larger of (Task 7 of the gust-flutter plan):
+- R35: q_A S CL_max with no extra n_limit factor (CL_max at V_A is already the ceiling of tail lift);
+- its gust load: the CS-VLA 425 (horizontal, downwash factor 1) / 443 (lateral) increment of the wing gust cases at
+  V_C and V_Cmax (`gust_loads`; the design's gust rating when it has one), a V-tail panel on its panel-normal
+  components (|cos G| of the vertical gust, |sin G| of the lateral). No trim balancing load is available, so the
+  increment stands alone (`load_case_basis.GUST_METHOD_BASIS`).
 
 Limitations:
-- R35: a tail surface's load is q_A S CL_max with no extra n_limit factor (CL_max at V_A is already the ceiling of
-  tail lift). High-speed gust cases on the tails are not modelled and could exceed it.
+- CS-VLA 443's K_gt takes its upper bound (`gust_loads.KGT_UPPER_BOUND`): no layout inertia exists when the kit is
+  planned.
 """
 
 import math
@@ -14,7 +21,10 @@ from typing import Final, Optional
 from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import AircraftLayout, PlacedTailSurface
-from src.tools.fabrication.tubes import RATIO_EPS, KitUnavailable, LoadCase, flight_dynamic_pressure_pa, tube_ratio
+from src.tools.fabrication.tubes import (
+    RATIO_EPS, KitUnavailable, LoadCase, design_gust_cases, flight_dynamic_pressure_pa, tube_ratio,
+)
+from src.tools.structures.gust_loads import tail_surface_panel_gust_n
 from src.units import G0
 
 SIDE_LOAD_EPS: Final[float] = 1e-9  # |sin G| below this: a flat tail panel, no side load
@@ -23,7 +33,7 @@ TAIL_CL_MAX: Final[float] = 1.0  # tail surface (NACA 0010, low Re, finite span)
 
 def tail_surface_load_n(sizing: SizingOutput, area_m2: float, settings: FabricationSettings) -> float:
     """R35: the most a tail surface of `area_m2` can lift, q_max S CL_max (q_max at V_A, R30), with no n_limit
-    factor; the safety factor applies through the allowable. High-speed gusts are not modelled (module docstring)."""
+    factor; the safety factor applies through the allowable. The gust is `tail_panel_gust_load_n`'s."""
     return flight_dynamic_pressure_pa(sizing, settings) * area_m2 * TAIL_CL_MAX
 
 
@@ -40,9 +50,24 @@ def tail_panel_count(surface: PlacedTailSurface) -> int:
     return 2 if surface.planform.is_symmetric else 1
 
 
-def tail_panel_load_n(sizing: SizingOutput, surface: PlacedTailSurface, settings: FabricationSettings) -> float:
+def r35_panel_load_n(sizing: SizingOutput, surface: PlacedTailSurface, settings: FabricationSettings) -> float:
     """R35 load of one panel, normal to its plane: q_max S_panel CL_max."""
     return tail_surface_load_n(sizing, surface.planform.area_m2 / tail_panel_count(surface), settings)
+
+
+def tail_panel_gust_load_n(sizing: SizingOutput, surface: PlacedTailSurface) -> float:
+    """One panel's gust load normal to its plane, the larger over the wing gust cases (`design_gust_cases`: V_C and
+    V_Cmax at the design's gust rating, if any): CS-VLA 425 on |cos G| U, 443 on |sin G| U. 0.0 for a record without
+    a cruise speed."""
+    plan = surface.planform
+    span = plan.semi_span_m * tail_panel_count(surface)  # tip to tip when mirrored, the fin's height otherwise
+    return tail_surface_panel_gust_n(design_gust_cases(sizing), surface.dihedral_deg, plan.area_m2, span,
+                                     plan.is_symmetric)
+
+
+def tail_panel_load_n(sizing: SizingOutput, surface: PlacedTailSurface, settings: FabricationSettings) -> float:
+    """One panel's design load normal to its plane: the larger of R35 and its gust load."""
+    return max(r35_panel_load_n(sizing, surface, settings), tail_panel_gust_load_n(sizing, surface))
 
 
 def _side_lever_m(surface: PlacedTailSurface, boom_z_m: float) -> float:
@@ -54,8 +79,8 @@ def _side_lever_m(surface: PlacedTailSurface, boom_z_m: float) -> float:
 
 def tail_boom_loads(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
                     tip_mass: Optional[BoomTipMass] = None) -> LoadCase:
-    """(moment, torque) on the tail boom (R26, loads per R35): each tail panel lifts L = q_max S_panel CL_max normal
-    to its plane. Its components L |cos G| (pitch) and L |sin G| (side) are summed over the panels, and their
+    """(moment, torque) on the tail boom (R26): each tail panel lifts its design load L normal to its plane
+    (`tail_panel_load_n`: the larger of R35 and its gust load). Its components L |cos G| (pitch) and L |sin G| (side) are summed over the panels, and their
     resultant bends the boom over the arm from its root (where the cone first holds it, conservative) to the tails'
     aerodynamic centre; a boom-end `tip_mass` adds its weight at n_limit g over its own arm. Every panel that takes
     a side load (sin G != 0: a fin, a V-tail panel) twists the boom by its full lift at its lift line's distance from

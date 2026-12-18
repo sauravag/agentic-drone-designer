@@ -11,8 +11,9 @@ for a built-up wing: the plywood root rib stays at the joint and carries the pin
 The selection runs at the kit pod's own joint (where the spar meets the skin of the pod as built, which the kit may
 widen past sizing's diameter to fit the components): the same rule, the pod's real geometry.
 
-Tail spars: exactly what sizing booked, `structures.spar_tube.epp_tail_spar` per panel from the `SizingOutput` (R35
-strength with the foam depth bound, telescoping), not the rib-based tail spar sizing.
+Tail spars: exactly what sizing booked, `structures.spar_tube.epp_tail_spar` per panel from the `SizingOutput` (the
+larger of R35 and the CS-VLA 425/443 tail gust, with the foam depth bound, telescoping), not the rib-based tail spar
+sizing.
 
 Foam checks (`foam_checks`, spec 6.6) run on the finished foam parts in `epp_foam`; a failure refuses the kit.
 
@@ -44,6 +45,7 @@ from src.tools.sizing.epp_mass import (BlockSizes, EppFoam, airfoil_thickness_ra
                                       tail_panel_inputs, wing_spar_inputs)
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import TRACTOR_PROPELLER, layout_spec
+from src.tools.structures.gust_loads import wing_gust_basis
 from src.tools.structures.spar_tube import (WingSparInputs, epp_tail_spar, epp_wing_spar, spar_insert_notes,
                                             wing_spar_mass_kg)
 from src.units import MM_PER_M
@@ -189,11 +191,12 @@ def kit_epp_foam(sizing: SizingOutput) -> EppFoam:
 def epp_tail_spars(sizing: SizingOutput, settings: FabricationSettings) -> TailSparMembers:
     """Each tail surface's panel spar members (stations from its root line), as sizing booked them; a readable
     no-kit naming the surface when no stock spar fits its foam."""
-    foam = kit_epp_foam(sizing)
+    foam = kit_epp_foam(sizing)  # refuses a record without a cruise speed, which the gust basis needs
+    wing = wing_gust_basis(sizing)
     spars: TailSparMembers = {}
     for surface in sizing.tail_surfaces:
         try:
-            spars[surface.name] = epp_tail_spar(tail_panel_inputs(surface, foam, settings), settings)
+            spars[surface.name] = epp_tail_spar(tail_panel_inputs(surface, foam, wing, settings), settings)
         except SparTubeError as exc:
             raise KitUnavailable(f"EPP tail ({surface.name}): {exc}") from exc
     return spars

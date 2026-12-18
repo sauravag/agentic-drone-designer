@@ -6,7 +6,7 @@ Nov 2018) in SI. Figures come from `gust_basis`, never restated here.
 
 import math
 from dataclasses import dataclass
-from typing import Final, Literal, Optional
+from typing import Final, Iterable, Literal, Optional
 
 from src.schemas.state import SizingOutput
 from src.tools.sizing.aero_model import air_properties, helmbold_lift_slope
@@ -22,8 +22,8 @@ from src.units import G0
 __all__ = [
     "DOWNWASH_FACTOR", "FIN_END_PLATE_FACTOR", "KGT_UPPER_BOUND", "WingGustBasis", "WingGustCase",
     "gust_alleviation_factor", "gust_load_factor", "gust_mass_ratio", "gust_velocities_ms", "htail_gust_increment_n",
-    "panel_gust_load_n", "pratt_load_factor", "rating_warning", "tail_lift_slope_per_rad", "vtail_gust_increment_n",
-    "wing_gust_basis", "wing_gust_cases",
+    "panel_gust_load_n", "pratt_load_factor", "rating_warning", "tail_lift_slope_per_rad", "tail_surface_panel_gust_n",
+    "vtail_gust_increment_n", "wing_gust_basis", "wing_gust_cases",
 ]
 
 RHO0: Final[float] = air_properties(0.0)[0]  # sea-level density, the same as tubes.SEA_LEVEL_DENSITY_KG_M3
@@ -179,3 +179,13 @@ def panel_gust_load_n(case: WingGustCase, dihedral_deg: float, panel_area_m2: fl
     horizontal = htail_gust_increment_n(case, lift_slope_per_rad, panel_area_m2, abs(math.cos(gamma)) * gust)
     vertical = vtail_gust_increment_n(case, lift_slope_per_rad, panel_area_m2, abs(math.sin(gamma)) * gust)
     return max(horizontal, vertical)
+
+
+def tail_surface_panel_gust_n(cases: Iterable[WingGustCase], dihedral_deg: float, area_m2: float, span_m: float,
+                              is_symmetric: bool) -> float:
+    """One panel's gust load (N, normal to it) of a tail surface, the larger over `cases` (`panel_gust_load_n`): the
+    surface's whole area and span (tip to tip when mirrored, the fin's height otherwise), half of each on a mirrored
+    panel; 0.0 with no case. The trim balancing load is not added (none is available: `load_case_basis`)."""
+    panels = 2 if is_symmetric else 1
+    slope = tail_lift_slope_per_rad(span_m, area_m2, is_fin=not is_symmetric)
+    return max((panel_gust_load_n(case, dihedral_deg, area_m2 / panels, slope) for case in cases), default=0.0)

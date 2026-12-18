@@ -485,15 +485,17 @@ def epp_wing_spar(wing: WingSparInputs, settings: FabricationSettings, *, insert
 
 
 def tail_panel_load_n(panel_area_m2: float, v_stall_ms: float, v_loiter_ms: float,
-                      settings: FabricationSettings) -> float:
-    """R35 load of one tail panel: q_max x S_panel x CL_max (`flight_q_pa`)."""
-    return flight_q_pa(v_stall_ms, v_loiter_ms, settings) * panel_area_m2 * TAIL_CL_MAX
+                      settings: FabricationSettings, gust_load_n: float = 0.0) -> float:
+    """One tail panel's design load: the larger of R35, q_max x S_panel x CL_max (`flight_q_pa`), and the panel's
+    gust load (`gust_loads.tail_surface_panel_gust_n`; 0.0: R35 alone)."""
+    return max(flight_q_pa(v_stall_ms, v_loiter_ms, settings) * panel_area_m2 * TAIL_CL_MAX, gust_load_n)
 
 
 @dataclass(frozen=True)
 class TailPanelInputs:
-    """One tail panel (SI): its R35 limit load (elliptic over the panel), length from its root line, root chord,
-    taper and the tail airfoil's thickness at the spar station / chord."""
+    """One tail panel (SI): its design limit load (`tail_panel_load_n`: R35 or its gust load, the larger; elliptic
+    over the panel), length from its root line, root chord, taper and the tail airfoil's thickness at the spar
+    station / chord."""
 
     load_n: float
     semi_span_m: float
@@ -506,9 +508,9 @@ class TailPanelInputs:
 
 
 def epp_tail_spar(panel: TailPanelInputs, settings: FabricationSettings) -> tuple[SparSegment, ...]:
-    """R35 with the foam bound: the lightest stock tube or rod (K-35) carrying the panel's elliptic root moment that
-    fits the foam at the root and telescopes down to fit it to the tip, each member carrying the moment at its
-    root."""
+    """The panel's design load with the foam bound: the lightest stock tube or rod (K-35) carrying the panel's
+    elliptic root moment that fits the foam at the root and telescopes down to fit it to the tip, each member
+    carrying the moment at its root."""
     def cases(s_m: float) -> tuple[LoadCase, ...]:
         return ((elliptic_root_moment_nm(panel.load_n, panel.semi_span_m, s_m), 0.0),)
 

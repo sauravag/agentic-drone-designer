@@ -21,6 +21,7 @@ from src.tools.sizing.epp_mass import (FOAM_VOLUME_FACTOR, EppFoam, airfoil_thic
 from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME
 from src.tools.sizing.mission_solver import size_aircraft
+from src.tools.structures.gust_loads import wing_gust_basis
 from src.tools.structures.spar_tube import (SparTubeError, TailPanelInputs, epp_tail_spar, epp_wing_spar,
                                             spar_station_thickness_ratio, tail_spar_mass_kg)
 from src.ui.examples import G1_ELECTRIC_FW, G1_HAND_LAUNCH
@@ -124,18 +125,18 @@ def test_epp_sizing_books_foam_wing_and_tail_with_their_spars(epp: Any) -> None:
     assert tail_t == pytest.approx(0.100, abs=0.002)  # the tail section is NACA 0010, not the wing's airfoil
     tail_foam = sum(epp_surface_mass_kg(t.area_m2, t.area_m2 / t.span_m, tail_t, epp.epp_panel_density_kg_m3)
                     for t in epp.tail_surfaces)
-    assert breakdown["tail"] > tail_foam  # plus the tail spar tubes (strength-sized, R35)
+    assert breakdown["tail"] > tail_foam  # plus the tail spar tubes (strength-sized, R35 or the tail gust)
 
 
 def test_epp_tail_spar_mass_is_positive_per_surface(epp: Any) -> None:
     foam = EppFoam(45.0, 60.0, 0.09, 0.10, 18.0, 8.3, 12.0, wing_airfoil="sd7037")
-    assert all(epp_tail_spar_mass_kg(t, foam, SETTINGS) > 0.0 for t in epp.tail_surfaces)
+    assert all(epp_tail_spar_mass_kg(t, foam, wing_gust_basis(epp), SETTINGS) > 0.0 for t in epp.tail_surfaces)
 
 
 def test_epp_tail_panel_inputs_follow_the_cad_tail_planform(epp: Any) -> None:
     foam = EppFoam(45.0, 60.0, 0.09, 0.10, 18.0, 8.3, 12.0, wing_airfoil="sd7037")
     for surface in epp.tail_surfaces:
-        panel = tail_panel_inputs(surface, foam, SETTINGS)
+        panel = tail_panel_inputs(surface, foam, wing_gust_basis(epp), SETTINGS)
         panels = 2 if surface.is_symmetric else 1
         mean = 0.5 * (panel.root_chord_m + panel.chord_at(panel.semi_span_m))
         assert mean * panel.semi_span_m * panels == pytest.approx(surface.area_m2)  # trapezoid of the right area

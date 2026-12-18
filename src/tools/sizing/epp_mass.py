@@ -29,6 +29,7 @@ from src.tools.sizing.layouts import (DEFAULT_WING_STATION, TAIL_AIRFOIL_NAME, W
                                       trapezoid_root_chord_m)
 from src.tools.structures.foam_impact import (BELLY_PAD_LENGTH_FRACTION, BLOCK_WIDTH_FRACTION, nose_frontal_area_m2,
                                               nose_speed_ms, sizing_nose_length_m, sizing_pad_thickness_m)
+from src.tools.structures.gust_loads import WingGustBasis, tail_surface_panel_gust_n, wing_gust_cases
 
 if TYPE_CHECKING:  # the spar selection imports the kit's tube checks (and so the CAD stack): loaded lazily below
     from src.tools.structures.spar_tube import TailPanelInputs, WingSparInputs
@@ -164,30 +165,35 @@ def epp_wing_spar_mass_kg(wing: "WingSparInputs", settings: FabricationSettings 
     return epp_wing_spar(wing, settings, insertion=insertion).mass_kg(settings)
 
 
-def tail_panel_inputs(surface: TailSurface, foam: EppFoam,
+def tail_panel_inputs(surface: TailSurface, foam: EppFoam, wing: WingGustBasis,
                       settings: FabricationSettings = DEFAULT_FABRICATION) -> "TailPanelInputs":
-    """One panel of a tail surface as the spar selection sees it: its R35 load, length from the axis, the CAD
-    planform's root chord and taper, and the tail airfoil's thickness at the spar station."""
+    """One panel of a tail surface as the spar selection sees it: its design load (the larger of R35 and its gust
+    load over `wing`'s gust cases, CS-VLA 425/443 on the panel-normal components), length from the axis, the CAD
+    planform's root chord and taper, and the tail airfoil's thickness at the spar station. Sizing and the kit pass
+    the same `wing` (sizing builds it from its geometry, the kit `gust_loads.wing_gust_basis(sizing)`)."""
     from src.tools.structures.spar_tube import (  # noqa: PLC0415 (lazy)
         TailPanelInputs, spar_station_thickness_ratio, tail_panel_load_n)
 
     panels = TAIL_PANELS_MIRRORED if surface.is_symmetric else 1
+    gust = tail_surface_panel_gust_n(wing_gust_cases(wing), surface.dihedral_deg, surface.area_m2, surface.span_m,
+                                     surface.is_symmetric)
     return TailPanelInputs(
-        load_n=tail_panel_load_n(surface.area_m2 / panels, foam.v_stall_ms, foam.v_loiter_ms, settings),
+        load_n=tail_panel_load_n(surface.area_m2 / panels, foam.v_stall_ms, foam.v_loiter_ms, settings, gust),
         semi_span_m=surface.span_m / panels,
         root_chord_m=trapezoid_root_chord_m(surface.area_m2, surface.span_m, surface.taper_ratio),
         taper_ratio=surface.taper_ratio, spar_thickness_ratio=spar_station_thickness_ratio(foam.tail_airfoil))
 
 
-def epp_tail_spar_mass_kg(surface: TailSurface, foam: EppFoam,
+def epp_tail_spar_mass_kg(surface: TailSurface, foam: EppFoam, wing: WingGustBasis,
                           settings: FabricationSettings = DEFAULT_FABRICATION) -> float:
     """Spar tubes of one tail surface [kg]: one spar per panel (two for a mirrored surface, one for a fin), each
-    strength-sized for its panel load, fitting the foam (telescoping down where needed) and running the whole panel
-    from the axis."""
+    strength-sized for its panel's design load (`tail_panel_inputs`, the gust from `wing`), fitting the foam
+    (telescoping down where needed) and running the whole panel from the axis."""
     from src.tools.structures.spar_tube import epp_tail_spar, tail_spar_mass_kg  # noqa: PLC0415 (lazy)
 
     panels = TAIL_PANELS_MIRRORED if surface.is_symmetric else 1
-    return panels * tail_spar_mass_kg(epp_tail_spar(tail_panel_inputs(surface, foam, settings), settings), settings)
+    spar = epp_tail_spar(tail_panel_inputs(surface, foam, wing, settings), settings)
+    return panels * tail_spar_mass_kg(spar, settings)
 
 
 __all__ = ["BlockSizes", "EppFoam", "SparTubeError", "airfoil_thickness_ratio", "epp_block_mass_kg", "epp_block_sizes",
