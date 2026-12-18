@@ -397,30 +397,37 @@ def _fly_needed_pod(inputs: _Inputs, closed: ClosedDesign, refusal: Optional[str
     repeat, each re-size checked (M1), within POD_FLIGHT_PASSES of its own (stated in the budget note); the design
     stays the model estimate (no kit, no built ledger). Unchanged when the sized pod houses everything.
 
-    The flown pod never shrinks: a re-size whose parts need a smaller pod keeps the larger one (`_larger_pod`). The
-    pack is chosen on the pod's drag, so a smaller pod can bring back a pack that needs the larger one (g2 V-tail:
-    12S13P at 280 mm, 16S2P at 263 mm, alternating); keeping the larger pod settles that cycle on it (the Task 12b
-    ruling), and a note says so."""
+    The pack is chosen on the pod's drag, so a smaller pod can bring back a pack that needs the larger one (g2 V-tail:
+    16S17P needs 260 mm on the 278 mm pod, 12S13P needs 280 mm on the 260 mm pod). Each pass flies the pod the design
+    needs; once a smaller pod was flown and the need grew back (a cycle), the larger pod is held (`_larger_pod`) so
+    the cycle settles on it (the Task 12b ruling), and a note says so."""
     sizing, bom = closed.sizing, closed.bom
     pod_m = flown_pod_needed_m(sizing, bom)
     if pod_m is None:
         return closed
-    passes = closed.passes
+    passes, shrank, cycled = closed.passes, False, False
     for _ in range(POD_FLIGHT_PASSES):
         built = _pod_built(sizing, pod_m)
         new_sizing, new_bom = _sized(inputs, built)
         passes += 1
         needed = needed_pod_m(new_sizing, new_bom)
-        larger = _larger_pod(pod_m, needed)
+        cycled = cycled or (shrank and _exceeds_pod(needed, pod_m))
+        target = _larger_pod(pod_m, needed) if cycled else needed
         moved = abs(new_sizing.mtow_kg - sizing.mtow_kg) / new_sizing.mtow_kg
-        pod_moved = any(abs(a - b) > POD_DIAMETER_TOLERANCE_M for a, b in zip(larger, pod_m))
+        pod_moved = any(abs(a - b) > POD_DIAMETER_TOLERANCE_M for a, b in zip(target, pod_m))
         sizing, bom = new_sizing, new_bom
         if moved < BUILT_LOOP_TOL and not pod_moved:
             return _pod_closed(closed, sizing, bom, built, passes, refusal, _larger_pod_notes(pod_m, needed))
-        pod_m = larger
+        shrank = shrank or _exceeds_pod(pod_m, target)
+        pod_m = target
     raise SizingDivergenceError(f"the needed-pod closure did not settle in {POD_FLIGHT_PASSES} pod-flight passes "
                                 f"(MTOW within {BUILT_LOOP_TOL:g} and the same pod): last {sizing.mtow_kg:.3f} kg, pod "
                                 f"{pod_m[0] * MM_PER_M:.1f} x {pod_m[1] * MM_PER_M:.1f} mm")
+
+
+def _exceeds_pod(pod: tuple[float, float], other: tuple[float, float]) -> bool:
+    """`pod` is larger than `other` in either dimension by more than the pod search's resolution."""
+    return any(a - b > POD_DIAMETER_TOLERANCE_M for a, b in zip(pod, other))
 
 
 def _larger_pod(pod_m: tuple[float, float], needed: tuple[float, float]) -> tuple[float, float]:
@@ -432,9 +439,9 @@ def _larger_pod_notes(flown: tuple[float, float], needed: tuple[float, float]) -
     if not any(f - n > POD_DIAMETER_TOLERANCE_M for f, n in zip(flown, needed)):
         return ()
     return (f"payload pod: sizing flies the larger pod, {flown[0] * MM_PER_M:.0f} x {flown[1] * MM_PER_M:.0f} mm, "
-            f"where the settled design needs {needed[0] * MM_PER_M:.0f} x {needed[1] * MM_PER_M:.0f} mm (the flown pod "
-            "never shrinks: the pack is chosen on the pod's drag, so a smaller pod can bring back a pack that needs "
-            "the larger one)",)
+            f"where the settled design needs {needed[0] * MM_PER_M:.0f} x {needed[1] * MM_PER_M:.0f} mm (the pack is "
+            "chosen on the pod's drag, and on the smaller pod it took a pack that needs the larger one: a cycle, "
+            "settled on the larger pod)",)
 
 
 def _pod_closed(closed: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM, built: BuiltMass, passes: int,

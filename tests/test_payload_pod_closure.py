@@ -224,17 +224,29 @@ def test_an_unsettled_pod_flight_raises_a_named_divergence(g1_closed, db: Path, 
 
 
 def test_a_pack_driven_pod_cycle_settles_on_the_larger_pod(g1_closed, db: Path, monkeypatch) -> None:
-    """G2 V-tail: the pack flips between one that needs a 280 mm pod and one that needs 263 mm, each chosen on the
-    other's pod drag. The flown pod never shrinks, so the cycle settles on the larger pod (with a note naming the
-    smaller need), never a divergence (the Task 12b ruling: settle on the larger pod)."""
+    """G2 V-tail: the pack is chosen on the pod's drag, so a smaller pod can bring back a pack that needs the larger
+    one. Once a smaller pod was flown and the need grew back (a cycle), the larger pod is held, so the cycle settles
+    on it (with a note naming the smaller need), never a divergence (the Task 12b ruling: settle on the larger pod)."""
+    base = sized_pod_m(g1_closed.sizing)
+    large, small = (base[0] * 1.3, base[1]), (base[0] * 1.1, base[1])
+    flown = _fake_needs(monkeypatch, large, [small, large] + [small] * POD_FLIGHT_PASSES)
+    closed = closure._fly_needed_pod(_inputs(db), g1_closed, "no kit")
+    assert flown[:3] == [large, small, large]  # shrank, the need grew back: a cycle
+    assert all(pod == large for pod in flown[2:])  # held from then on
+    assert (closed.sizing.built_pod_diameter_m, closed.sizing.built_pod_length_m) == large
+    assert closed.passes <= g1_closed.passes + POD_FLIGHT_PASSES
+    assert any(n.startswith("payload pod: sizing flies the larger pod") for n in closed.notes)
+
+
+def test_without_a_cycle_the_pod_shrinks_to_the_settled_need(g1_closed, db: Path, monkeypatch) -> None:
+    """Re-review follow-up 3: the larger pod is held only after a cycle; a need that only falls is flown as it is."""
     base = sized_pod_m(g1_closed.sizing)
     large, small = (base[0] * 1.3, base[1]), (base[0] * 1.1, base[1])
     flown = _fake_needs(monkeypatch, large, [small] * (POD_FLIGHT_PASSES + 1))
     closed = closure._fly_needed_pod(_inputs(db), g1_closed, "no kit")
-    assert all(pod == large for pod in flown)  # never shrunk to the smaller need
-    assert (closed.sizing.built_pod_diameter_m, closed.sizing.built_pod_length_m) == large
-    assert closed.passes <= g1_closed.passes + POD_FLIGHT_PASSES
-    assert any(n.startswith("payload pod: sizing flies the larger pod") for n in closed.notes)
+    assert flown[0] == large and flown[-1] == small
+    assert (closed.sizing.built_pod_diameter_m, closed.sizing.built_pod_length_m) == small
+    assert not any(n.startswith("payload pod: sizing flies the larger pod") for n in closed.notes)
 
 
 def test_nothing_is_flown_when_the_sized_pod_houses_everything(g1_closed, db: Path, monkeypatch) -> None:

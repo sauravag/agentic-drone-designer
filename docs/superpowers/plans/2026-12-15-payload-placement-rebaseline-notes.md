@@ -259,9 +259,13 @@ whenever it is larger than the sized pod. Every re-size is checked; the pod flig
 POD_FLIGHT_PASSES = 6 (g2, g2 hyperspectral and g3 each settle in 3), stated in the budget note ("+ 6 pod-flight
 passes"), so a closure that spent its 12 passes no longer raises (M1). Kit designs are unchanged.
 
-Found while re-running the G2 V-tail: its pack is chosen on the pod's drag and flipped between 12S13P (needs 280 mm)
-and 16S2P (needs 263 mm) on each other's pod, so the pod flight diverged. The flown pod now never shrinks; the cycle
-settles on the larger pod (the Task 12b ruling) with a closure note when the settled design needs less.
+Found while re-running the G2 V-tail: its pack is chosen on the pod's drag, and the pod flight diverged. The trace
+(host closure, `final-fix-logs/vtail-trace.log`): unflown 12S19P needs 278 mm; on 278 mm the 18650 16S17P needs 260 mm;
+on 260 mm the 21700 12S13P needs 280 mm; on 280 mm the 4680 16S2P needs 263 mm; on 263 mm the 12S13P again, and so
+on. Re-review follow-up 3: each pass flies the pod the design needs, and only once a smaller pod was flown and the need
+grew back (a cycle) is the larger pod held, so the cycle settles on it (the Task 12b ruling) with a closure note when
+the settled design needs less. (The first fix held the larger pod unconditionally: G2 V-tail then stopped at 278 mm
+with 16S17P, 27.424 kg, never reaching the cycle.)
 
 Texts: the fit line names the pod by its true size, e.g. "payload pod: the Custom payload fits inside the 271 × 1631 mm
 pod the other parts need; sizing flies that pod", and never "the sized pod" when sizing's pod is smaller; the growth
@@ -275,9 +279,10 @@ Moved (old -> new, reason):
   needs is flown and weighed (sizing's pod is 233 mm); 1.122 kg over the Group 2 line (was 0.139). Pack 12S15P.
   The G2 hyperspectral spec gives the same design (`20261217T230720Z-g2-hyperspectral`, SITL off): 26.072 / 26.080 kg,
   SM 0.091, L/D +7 % (pass), converged; its line is the example above.
-- README G2 V-tail row: 27.601 / 27.623 kg -> 27.424 / 27.487 kg, SM 0.081, converged, SITL pass (run
-  `20261217T233142Z-g2-v-tail-pusher-quadplane`). Reason: the pod is flown; on it the pack moves from 12S19P to 16S17P,
-  and the design settles on the 278 × 1662 mm pod (its final pack needs 260 mm), lighter than before.
+- README G2 V-tail row: 27.601 / 27.623 kg -> 28.001 / 28.064 kg, SM 0.086, L/D +6 % (pass), converged, SITL pass
+  (run `20261218T031350Z-g2-v-tail-pusher-quadplane`, Docker, aero/CAD and SITL on). Reason: the pod is flown; its pack
+  cycles with the pod (trace above), so it settles on the 280 × 1673 mm pod with the 4680 16S2P pack, which needs
+  263 mm. (Before follow-up 3: 27.424 / 27.487 kg on 278 mm, run `20261217T233142Z`.)
 - `g2/sizing.json`, `g2/layout.json`, `g2/vsp_geometry.json` (regenerated in Docker, `scripts/regenerate_layout_golden.py`;
   no other case moved): MTOW 25.089 -> 26.072 kg, 1 -> 4 closure passes, flown pod 271 x 1631 mm (none before),
   fuselage item 0.916 -> 1.095 kg, cruise L/D 16.73 -> 16.57, pack 12S20P high-drain -> 12S15P energy cells, sized pod
@@ -310,6 +315,10 @@ Moved (old -> new, reason):
 I3: the results row reads placement from the saved parts list (`mount_of(bom.built_payload)`), the requirements only
 without one; a Custom parts list from before Phase A (no mount) gets no pod clause. The master G3 run's files are kept as
 `tests/data/saved_records/master_g3/` (built with a 28 kg EO/IR turret: the row says "external chin turret").
+Re-review follow-up 2: a retired (LiDAR) part no longer gets a mount filled on load (`retired_payloads.retire_part_sensor`
+keeps the saved value; `mount_of` still derives its internal-window mount), so the LiDAR-era `legacy_g1` record, whose
+bom.json has no mount key, reads as pre-Phase-A: "inside the pod, belly window", no pod clause. Also
+`tests/test_agent_e2e.py` now expects the 2 h SRS mission, and is in the Docker set.
 
 M4: the build sheet names the WR-01 fallbacks as outside the declared stock; the M2.5 row cites ISO 273:1979 (only
 edition), DIN 934:1987-10 (withdrawn; superseded by ISO 4032), ISO 7089:2000 and ISO 261:1998 (editions from the
