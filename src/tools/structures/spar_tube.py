@@ -1,13 +1,13 @@
 """The EPP spar: ONE selection shared by sizing (mass) and the foam kit, so both use the same tubes by construction.
 
 Foam carries no bending or torsion (spec 6.5), so the carbon spar alone must pass strength (R24/R25: flight bending
-and the aerodynamic torque, R30, and the wing gust cases at V_C and V_Cmax, CS-VLA 341), tip deflection (R44) and aileron reversal (R43); there is no D-box. The spar must
-also fit the foam: at every station its OD is at most the foam channel depth (`tubes.foam_channel_depth_m` of the
-airfoil's thickness at the spar station). Where a uniform tube does not fit the thinning outer panel, the spar
-telescopes down (the kit's own `tubes.telescoping_members` rule: step where the depth stops admitting the member, to
-the largest nesting tube that carries the loads there), and the stiffness checks run on the stepped spar. The wing
-spar is the first such spar, by root tube from the smallest stock up, that passes them all. Tail spars are
-strength-sized (R35) with the same depth bound.
+and the aerodynamic torque, R30, and the wing gust cases at V_C and V_Cmax, CS-VLA 341), tip deflection (R44) and
+aileron reversal (R43); there is no D-box. The spar must also fit the foam: at every station its OD is at most the
+foam channel depth (`tubes.foam_channel_depth_m` of the airfoil's thickness at the spar station). Where a uniform
+tube does not fit the thinning outer panel, the spar telescopes down (the kit's own `tubes.telescoping_members` rule:
+step where the depth stops admitting the member, to the largest nesting tube that carries the loads there), and the
+stiffness checks run on the stepped spar. The wing spar is the first such spar, by root tube from the smallest stock
+up, that passes them all. Tail spars are strength-sized (R35) with the same depth bound.
 
 The formulas are the kit's own (`fabrication.tubes`, `fabrication.wing_stiffness`); this module only drives them,
 so it sits beside sizing and fabrication and both import it. Signatures take plain numbers, not a `SizingOutput` or
@@ -434,12 +434,12 @@ def _deepest_refusal(search: _WingSearch, met: Sequence[tuple[TubeStock, KitUnav
 
 @lru_cache(maxsize=WING_SPAR_CACHE_SIZE)
 def epp_wing_spar(wing: WingSparInputs, settings: FabricationSettings, *, insertion: bool = False) -> WingSpar:
-    """K-36: the lightest spar (`WingSpar.mass_kg`, members, inserts and sockets; ties to the smaller root OD) over
-    every root tube that fits the foam depth to the tip (telescoping down where needed), carries the flight bending
-    and torque and the wing gust cases at every member's root (R24/R25), passes R44 (tip deflection <= 5 % semi-span at 1 g) and R43
-    (reversal > 1.15 V_NE) with the tubes alone, has a fuselage socket (`tubes.pick_socket`) and, with `insertion`
-    (the kit, at its pod's joint), reaches min_insertion_diameters x OD into it (R14). Sizing leaves `insertion` off:
-    its analytic pod's joint is not the kit's, whose pod the kit search widens.
+    """K-36: the lightest spar (`WingSpar.mass_kg`, members, inserts and sockets; ties to the smaller root OD)
+    over every root tube that fits the foam depth to the tip (telescoping down where needed), carries the flight
+    bending and torque and the wing gust cases at every member's root (R24/R25), passes R44 (tip deflection <= 5 %
+    semi-span at 1 g) and R43 (reversal > 1.15 V_NE) with the tubes alone, has a fuselage socket (`tubes.pick_socket`) and, with
+    `insertion` (the kit, at its pod's joint), reaches min_insertion_diameters x OD into it (R14). Sizing leaves
+    `insertion` off: its analytic pod's joint is not the kit's, whose pod the kit search widens.
 
     The plain roots first, exactly as before Task 6c; only when none builds (strength, socket or insertion) the
     bonded-insert fallback (`_insert_spar`). Raises `SparTubeError` when that refuses too: the plain refusal (the
