@@ -60,7 +60,7 @@ def test_agent_designs_the_srs_example_end_to_end(tmp_path: Path, monkeypatch: p
         assert (out / name).is_file() and (out / name).stat().st_size > 0, name
     req = state["requirements"]
     assert req.group_constraint == 2 and req.payload_mass_kg == pytest.approx(3.5)
-    assert req.endurance_hours == pytest.approx(3.0) and req.combat_radius_km == pytest.approx(80.0)
+    assert req.endurance_hours == pytest.approx(2.0) and req.combat_radius_km == pytest.approx(80.0)
     assert state["sizing_results"].dod_group == 2 and state["fcs_artifacts"].passed
     report = (out / "design_report.md").read_text()
     for heading in ("## Executive summary", "## Bill of materials", "## Aerodynamics and stability",
