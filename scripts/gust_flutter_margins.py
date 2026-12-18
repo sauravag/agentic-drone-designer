@@ -13,7 +13,8 @@ The spar's interaction ratio under a gust is the kit's own gust load case (`tube
 elliptic moment of n_gust W / 2 with the wing torque at the gust's own q (Cm0 plus the n_gust lift's offset from the
 spar), checked at each member's inboard end, where `plan_spar` checks it. The G sensitivity re-runs the flutter
 estimate with the carbon shear modulus at the two other values the sources note gives
-(docs/research/2026-12-16-carbon-tube-shear-modulus-sources.md): 4 GPa (the low end it calls defensible) and 5.5 GPa (Rock West's CLT estimate before the round-down to 5 GPa).
+(docs/research/2026-12-16-carbon-tube-shear-modulus-sources.md): 4 GPa (the low end it calls defensible) and
+5.5 GPa (Rock West's CLT estimate before the round-down to 5 GPa).
 """
 
 import sys
