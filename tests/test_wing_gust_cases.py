@@ -30,7 +30,9 @@ from src.tools.fabrication.tubes import (
 from src.tools.sizing.errors import SizingDivergenceError, SparTubeError
 from src.tools.sizing.mission_solver import size_aircraft
 from src.tools.structures.gust_loads import WingGustCase, wing_gust_basis, wing_gust_cases
-from src.tools.structures.spar_tube import WingSparInputs, _wing_torsion, epp_wing_spar, wing_spar_mass_kg
+from src.tools.structures.spar_tube import (
+    WingSparInputs, _wing_torsion, epp_wing_spar, spar_insert_notes, wing_spar_mass_kg,
+)
 from src.units import G0
 from tests.cad_helpers import fitted_layout
 from tests.reference_designs import CASES, G1_EPP_HAND, saved_kit_design
@@ -199,15 +201,34 @@ def test_g1_at_the_default_knobs_is_refused_as_a_wing_capacity_failure(db_path):
     assert refusal_capacity(refused.value) is not None
 
 
-# g1 at x1.06: the thicker root admits a plain 16x14 root tube (spec addendum, lever 2 probe), so its root needs no
-# insert; g1_vtail at the default knobs: its plain root no longer carries the V_C gust and takes a bonded insert.
-@pytest.mark.parametrize("case, overrides, root_insert", [
-    ("g1", {ROOT_THICKNESS_SCALE_KEY: G1_ROOT_AT_THE_LEVERS_END}, False), ("g1_vtail", None, True)])
-def test_reference_wings_build_under_the_gust_cases(case, overrides, root_insert, db_path):
+def _mm(tube) -> tuple[int, int]:
+    return round(tube.od_m * 1e3), round(tube.id_m * 1e3)
+
+
+# The computed kits (task6-logs/final-kits.log). g1 at x1.06: the thicker root admits a plain 16x14 root tube (spec
+# addendum, lever 2 probe), so no member needs an insert; g1_vtail at the default knobs: its plain 16x14 root no
+# longer carries the V_C gust and takes a 14x12 insert, and its 14x12 member a 12x10 insert.
+EXPECTED_KITS = {
+    "g1": ([((16, 14), ()), ((14, 12), ()), ((12, 10), ()), ((10, 8), ()), ((8, 6), ()), ((6, 4), ()), ((4, 0), ())],
+           (18, 16), ()),
+    "g1_vtail": ([((16, 14), ((14, 12),)), ((14, 12), ((12, 10),)), ((12, 10), ()), ((10, 8), ()), ((8, 6), ()),
+                  ((6, 4), ())], (20, 16),
+                 ("spar root 16 mm with a bonded 14x12 mm insert: insertion ",
+                  "spar member 2 (14x12 mm, y = 227-424 mm) with a bonded 12x10 mm insert from y = ")),
+}
+
+
+@pytest.mark.parametrize("case, overrides", [("g1", {ROOT_THICKNESS_SCALE_KEY: G1_ROOT_AT_THE_LEVERS_END}),
+                                             ("g1_vtail", None)])
+def test_reference_wings_build_under_the_gust_cases(case, overrides, db_path):
     closed, layout, spar = _closed_kit(case, db_path, overrides)
     assert closed.built is not None, closed.notes
     sizing = closed.sizing
-    assert bool(spar.segments[0].inserts) == root_insert
+    members, socket, notes = EXPECTED_KITS[case]
+    assert [(_mm(s.tube), tuple(_mm(i.tube) for i in s.inserts)) for s in spar.segments] == members
+    assert _mm(spar.socket) == socket
+    got = spar_insert_notes(spar, SETTINGS)
+    assert len(got) == len(notes) and all(g.startswith(n) for g, n in zip(got, notes)), got
     torsion = kit_spar_torsion(sizing, layout, SETTINGS)
     boom_y = max((abs(b.y_m) for b in layout.vtol_booms), default=None)
     for segment in spar.segments:
