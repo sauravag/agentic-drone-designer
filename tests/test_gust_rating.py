@@ -244,3 +244,40 @@ def test_nothing_closing_even_at_the_floor_keeps_the_stop_with_its_reason(monkey
     [judged] = nodes._with_capacity(state, [gate], plan)
     assert plan.stopped and plan.lever == "" and judged.detail.startswith("the levers ended")
     assert critic.unfixable([judged], None, "sizing", band=None, sm_knob=SM_KNOB, capacity=plan) == ["pipeline"]
+
+
+def test_the_fallback_loop_search_restore_then_converge_with_the_rating(monkeypatch, tmp_path):
+    """End to end over two critic passes, no LLM, on a constructed closure (fast): pass 1 stops at the hand-launch
+    limit, searches (the real bisection), restores the levers and sets the rating; pass 2, sized with exactly those
+    overrides, converges with the capacity gate passing as the rating warning."""
+    from tests.test_flight_control import load_design
+    visited: list[float] = []
+    verified: list[dict] = []
+
+    def constructed(req, overrides, *rest):
+        verified.append(dict(overrides))
+
+        def closes(rating_ms: float) -> bool:
+            visited.append(rating_ms)
+            return rating_ms <= 9.45  # closes up to 9.4 m/s on the grid, as g1_epp_hand's real search found
+        return closes
+
+    monkeypatch.setattr(nodes, "rating_closes", constructed)
+    ctx = nodes.AgentContext(llm=None, outputs_root=tmp_path, db_path=tmp_path / "db", max_iterations=10)
+    first = {**_stopped_state(), "iteration_count": 4, "out_dir": str(tmp_path)}
+    update = nodes.design_critic(first, ctx)
+    assert visited == [15.2, 7.6, 11.4, 9.5, 8.5, 9.0, 9.2, 9.3, 9.4]
+    assert update["sizing_overrides"] == {**verified[0], GUST_RATING_KEY: 9.4}  # the design the search closed
+    assert verified[0] == {ROOT_THICKNESS_SCALE_KEY: 1.0, MIN_POD_DIAMETER_KEY: 0.0, "aspect_ratio": 12.0}
+    assert "fallback: rated to 9.4 m/s gust" in update["critic_log"][-1]["summary"]
+    # pass 2: the pipeline re-ran on those overrides (a built, balanced design; the sizing books the rating)
+    req, sizing, bom, aero, cad = load_design("g1_vtail")
+    second = {"requirements": req, "sizing_results": sizing.model_copy(update={"gust_rating_ms": 9.4}),
+              "selected_bom": bom, "aero_stability": aero, "cad_artifacts": cad, "out_dir": str(tmp_path),
+              "sizing_overrides": update["sizing_overrides"], "critic_log": update["critic_log"],
+              "iteration_count": update["iteration_count"]}
+    monkeypatch.setattr(nodes, "rating_closes", lambda *a: pytest.fail("searched again"))
+    done = nodes.design_critic(second, ctx)
+    assert done.get("converged") is True
+    capacity = next(g for g in done["gate_results"] if g["name"] == critic.CAPACITY_GATE)
+    assert capacity["passed"] and capacity["warned"] and "rated to 9.4 m/s gust" in capacity["detail"]
