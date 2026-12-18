@@ -46,10 +46,12 @@ def test_pre_phase_a_g3_reads_its_turret_from_the_saved_bom() -> None:
 
 
 def test_lidar_era_g1_reads_its_internal_box_from_the_saved_bom() -> None:
-    """The LiDAR record loads as an unstated Custom box (retired_payloads) built inside behind a belly window."""
+    """The LiDAR record loads as an unstated Custom box (retired_payloads) built inside behind a belly window. Its
+    saved bom.json has no mount key (before Phase A), so the row gives no pod clause (re-review follow-up 2)."""
     view = _view(LEGACY_G1)
+    assert view.bom.built_payload.mount is None  # the raw saved value, not filled on load
     got = _payload_got(view)
-    assert "; inside the pod, belly window" in got
+    assert got.endswith("; inside the pod, belly window")
 
 
 def test_without_a_bom_the_row_falls_back_to_the_requirements() -> None:

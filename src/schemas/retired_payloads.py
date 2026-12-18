@@ -47,10 +47,12 @@ def retire_requirement_payload(data: Any) -> Any:
 
 
 def retire_part_sensor(data: Any) -> Any:
-    """A saved parts-list payload of a removed sensor type: no sensor type stated, at the mount it was built with."""
+    """A saved parts-list payload of a removed sensor type: no sensor type stated. Its mount stays as saved (a record
+    from before payload placement has none, and the results row reads that as such, final review I3); with no sensor
+    type, `payload_mount.mount_of` derives RETIRED_PART_MOUNT, the mount it was built with."""
     if not isinstance(data, Mapping) or data.get("sensor_type") not in RETIRED_SENSOR_TYPES:
         return data
-    return {**data, "sensor_type": None, "mount": data.get("mount") or RETIRED_PART_MOUNT}
+    return {**data, "sensor_type": None}
 
 
 def bom_names_retired(data: Any) -> bool:
