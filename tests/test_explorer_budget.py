@@ -25,8 +25,11 @@ REQ_FAILED_LEVERS: Final[frozenset[str]] = frozenset({
     "combat_radius", "cruise_speed", "endurance", "liion_max_c_rate", "liion_specific_energy", "payload_mass",
     "propulsion", "runway"})
 REQ_FAILED_EVALUATIONS: Final[int] = 21  # the reference design plus every lever's scan and bisection
-# Ruling K-67: plus the kit closure of the first-ranked closing option (liion_specific_energy), outside the budget
-REQ_FAILED_CHOSEN_CLOSURES: Final[int] = 1
+# Ruling K-67: plus the kit closure of the first-ranked closing option, outside the budget. Since payload placement's
+# final review I1 the first, liion_specific_energy, no longer closes as built (no kit: sizing flies the pod its parts
+# need, and at 45.95 kg its propulsion match does not settle in 12 passes), so the next, propulsion (series hybrid,
+# 49.11 kg), is closed too: two closures (MAX_KIT_CLOSURE_TRIES allows them).
+REQ_FAILED_CHOSEN_CLOSURES: Final[int] = 2
 # The slowest of three idle runs: 33.8 s at kit-fix Task 4 fix round 2; 41.9 s after K-38 (K-39 fix round, runs
 # 41.9 / 41.5 / 41.4 s); 40.6 s at the kit-fix Step 3 re-baseline (Task 17, runs 40.5 / 40.6 / 40.5 s, cold process,
 # 21 evaluations each, no lever cut). K-67 (levers on the model estimate): the budgeted search, up to the chosen

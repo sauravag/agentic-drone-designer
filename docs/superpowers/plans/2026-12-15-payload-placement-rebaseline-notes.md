@@ -248,3 +248,69 @@ static margin 0.110, lift_to_drag FAIL (VSPAERO 19.2 against 15.1, +27 %), colli
 Before (this branch, task 12 run): 335.55 / 335.89 kg, SM 0.110, L/D +25 %. Master: 334.87 / 334.88 kg, SM 0.122, +29 %.
 The rise over master (+8.8 %) is the payload pod: 716 mm against 574 mm diameter, fuselage drag area +39 % and a
 pod shell +2921 g over the pod the other parts need.
+
+## Final review fix wave (I1-I3, M1-M6, M10)
+
+I1, cause: a design without a kit was flown on the pod its payload needs only when the payload grew the pod the
+other parts need; when the parts' pod itself was larger than sizing's (G2: the pack needs 271 mm, sizing's pod is
+233 mm), nothing flew it. That gap was on master too. Fix at the owning layer, `as_built.closure._fly_needed_pod`: a
+no-kit design flies and weighs `payload_fit.needed_pod_m`, the larger of the payload's pod and the parts' pod,
+whenever it is larger than the sized pod. Every re-size is checked; the pod flight has its own budget,
+POD_FLIGHT_PASSES = 6 (g2, g2 hyperspectral and g3 each settle in 3), stated in the budget note ("+ 6 pod-flight
+passes"), so a closure that spent its 12 passes no longer raises (M1). Kit designs are unchanged.
+
+Found while re-running the G2 V-tail: its pack is chosen on the pod's drag and flipped between 12S13P (needs 280 mm)
+and 16S2P (needs 263 mm) on each other's pod, so the pod flight diverged. The flown pod now never shrinks; the cycle
+settles on the larger pod (the Task 12b ruling) with a closure note when the settled design needs less.
+
+Texts: the fit line names the pod by its true size, e.g. "payload pod: the Custom payload fits inside the 271 × 1631 mm
+pod the other parts need; sizing flies that pod", and never "the sized pod" when sizing's pod is smaller; the growth
+line says "where the other parts need ..." (or "fit the sized ... pod" when they do); the flown-pod line names the pod
+(payload's, parts', or larger than needed). M2: a CAD re-size past the kit cap says sizing flew the CAD's pod. M3: the
+report prints the past-cap growth sentence once (the as-built section; dropped from its Warnings).
+
+Moved (old -> new, reason):
+- README G2 row: 25.089 / 25.097 kg -> 26.072 / 26.080 kg, SM 0.091, converged, SITL pass (run
+  `20261217T231200Z-g2-electric-quadplane`, Docker, aero/CAD and SITL on). Reason: the 271 × 1631 mm pod the pack
+  needs is flown and weighed (sizing's pod is 233 mm); 1.122 kg over the Group 2 line (was 0.139). Pack 12S15P.
+  The G2 hyperspectral spec gives the same design (`20261217T230720Z-g2-hyperspectral`, SITL off): 26.072 / 26.080 kg,
+  SM 0.091, L/D +7 % (pass), converged; its line is the example above.
+- README G2 V-tail row: 27.601 / 27.623 kg -> 27.424 / 27.487 kg, SM 0.081, converged, SITL pass (run
+  `20261217T233142Z-g2-v-tail-pusher-quadplane`). Reason: the pod is flown; on it the pack moves from 12S19P to 16S17P,
+  and the design settles on the 278 × 1662 mm pod (its final pack needs 260 mm), lighter than before.
+- `g2/sizing.json`, `g2/layout.json`, `g2/vsp_geometry.json` (regenerated in Docker, `scripts/regenerate_layout_golden.py`;
+  no other case moved): MTOW 25.089 -> 26.072 kg, 1 -> 4 closure passes, flown pod 271 x 1631 mm (none before),
+  fuselage item 0.916 -> 1.095 kg, cruise L/D 16.73 -> 16.57, pack 12S20P high-drain -> 12S15P energy cells, sized pod
+  230 x 1610 -> 233 x 1631 mm (the heavier aircraft). Reason: the pod the pack needs is flown and weighed.
+- `tests/test_explorer_budget.py::REQ_FAILED_CHOSEN_CLOSURES`: 1 -> 2. Reason: REQ_FAILED's first-ranked closing option
+  (liion_specific_energy) no longer closes as built (no kit, so sizing flies its parts' pod; at 45.95 kg its propulsion
+  match does not settle in 12 passes), so the explorer closes the next, propulsion (series hybrid, 49.11 kg). The
+  ranking and the 21 lever evaluations are unchanged.
+- `tests/test_fpv_isolation.py::FIXED_WING_GOLDEN_DIGEST`: re-pinned for the g2 golden files above.
+- `tests/test_genset_mass.py::test_the_6_h_srs_mission_honestly_sizes_as_group_3`: 26.537 -> 28.029 kg (still Group 3).
+  Reason: its kit is refused and sizing now flies the 326 mm pod its genset needs (its sized pod is 229 mm).
+- G3: not moved. Its payload's pod (716 mm) already exceeded the parts' pod, so it was flown before: run
+  `20261217T230933Z-g3-hybrid-quadplane`, 364.36 / 364.72 kg, SM 0.110, L/D 19.2 vs 15.1 (+27 %, fail, as before).
+- `tests/agent_fakes.SRS_CLOSING_DRAFT`: 3 h -> 2 h (prompt "2-hour"). Reason: its kit is refused (WR-01 pin e/d) and
+  sizing now flies the 326 mm pod its genset needs (sized pod 229 mm): at 3 h it sizes 24.91 kg, and 25.56 kg (Group 3)
+  at the 15 % reserve, so the agent could not converge it as Group 2. At 2 h: 24.27 kg, 24.38 kg at 15 % (0.57 kg under
+  the line; the 3 h variant had 0.69 kg).
+- `tests/test_payload_mount.py::test_stated_type_rides_to_the_booked_part`: the 1.0 kg stated-multispectral envelope
+  EO/IR 30x zoom gimbal -> Hyperspectral imager. Reason (I2): a stated type matches its own type's classes, then its
+  mount's, then all; the only multispectral class (0.17 kg) is lighter than 1.0 kg, so the lightest internal-window class
+  at or above it.
+- `tests/test_payload_pod_growth.py::test_flown_pod_quotes_the_built_pod` and the pod-closure past-cap test: the
+  constructed flown pod carries a kit anchor (a kit's built pod); without one it is now read as a no-kit pod.
+
+I3: the results row reads placement from the saved parts list (`mount_of(bom.built_payload)`), the requirements only
+without one; a Custom parts list from before Phase A (no mount) gets no pod clause. The master G3 run's files are kept as
+`tests/data/saved_records/master_g3/` (built with a 28 kg EO/IR turret: the row says "external chin turret").
+
+M4: the build sheet names the WR-01 fallbacks as outside the declared stock; the M2.5 row cites ISO 273:1979 (only
+edition), DIN 934:1987-10 (withdrawn; superseded by ISO 4032), ISO 7089:2000 and ISO 261:1998 (editions from the
+iso.org and DIN Media catalogue listings, 2026-12-18; the dimension values themselves were not re-read from the
+paywalled tables). The 2 mm rod stays unpriced.
+
+M6: the payload-station screen in one synthetic balance search of G1 with its 1.0 kg Custom (host): 26.1 s of 51.2 s
+over 8 packings (3.3 s each). A full G1 internal-payload Docker run (about 16 packings, 8.8 min) spends about 50 s in
+it, about 10 % of the run. Not optimised.

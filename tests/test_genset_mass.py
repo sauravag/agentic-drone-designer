@@ -263,7 +263,9 @@ def test_the_6_h_srs_mission_honestly_sizes_as_group_3(tmp_path: Path) -> None:
     db = seed_database(tmp_path / "c.db")
     req = to_requirements(SRS_DRAFT, db).requirements
     closed = size_as_built(req, None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, db)
-    assert closed.sizing.mtow_kg == pytest.approx(26.537, abs=1e-3)
+    # 26.537 kg until payload placement's final review I1: its kit is refused, so sizing now flies the 326 mm pod its
+    # genset needs (its sized pod is 229 mm across)
+    assert closed.sizing.mtow_kg == pytest.approx(28.029, abs=1e-3)
     assert closed.sizing.dod_group == 3
 
 
