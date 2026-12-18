@@ -15,6 +15,7 @@ override bounds, and adds the rule-table fix for every failed gate so each itera
 even if the LLM's choice is poor (SRS Zero-LLM-Math: the model never picks a number).
 """
 
+import logging
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Final, Literal, Optional
 
@@ -39,6 +40,8 @@ from src.tools.structures.gust_loads import rating_warning
 
 if TYPE_CHECKING:  # drag_correction reads GateResult from here
     from src.agent.drag_correction import DragCorrection
+
+logger = logging.getLogger(__name__)
 
 GROUP_UPPER_KG: Final[dict[int, float]] = {1: GROUP1_UPPER_KG, 2: GROUP2_UPPER_KG, 3: GROUP3_UPPER_KG}
 # (operation, step) per knob: multiplicative for geometric ratios, additive for coefficients/fractions
@@ -336,13 +339,13 @@ def apply_adjustments(overrides: dict[str, float], propulsion: str, llm_choices:
     a failed gate governs (so a poor or prompt-injected LLM choice cannot push a knob the wrong way); the
     LLM may add moves on other knobs. The designer's reserve is a floor: a reserve step that would cross
     it is dropped (the critic may only raise the reserve). A non-refused `measured` drag correction is applied first,
-    then the wing-capacity plan's EPP pod width (`capacity`; rule-only, not an agent knob)."""
+    then the wing-capacity plan's EPP pod width (`capacity`; rule-only, not an agent knob). The gust-rating
+    pass takes no LLM move (`_llm_moves`)."""
     chosen: dict[Knob, tuple[Adjustment, Literal["llm", "rule"]]] = {}
     for adj in _rule_fixes(gates, cad, stage, band, sm_knob, sizing, capacity):
         chosen.setdefault(adj.knob, (adj, "rule"))
-    for adj in llm_choices:
-        if not _refused(adj, gates):
-            chosen.setdefault(adj.knob, (adj, "llm"))
+    for adj in _llm_moves(llm_choices, gates, capacity):
+        chosen.setdefault(adj.knob, (adj, "llm"))
     updated: dict[str, float] = dict(overrides)
     changes: list[AppliedChange] = []
     if measured is not None and measured.moves:
@@ -399,6 +402,18 @@ def _gust_rating_changes(gates: list[GateResult], capacity: Optional[CapacityPla
                       else "put back for the gust rating: the levers pushed the design past its limit")
             changes.append(AppliedChange(knob, "increase" if new > old else "decrease", old, new, "rule", reason))
     return changes
+
+
+def _llm_moves(llm_choices: list[Adjustment], gates: list[GateResult],
+               capacity: Optional[CapacityPlan]) -> list[Adjustment]:
+    """The LLM moves this pass may make. In the gust-rating pass none (review N1): it puts the levers back to the
+    design the rating search verified, and any other move would build a design the search never closed."""
+    if capacity is not None and capacity.move == "gust_rating":
+        if llm_choices:
+            logger.info("gust rating pass: refused every LLM move (%s), the rated design is the one the search "
+                        "verified", ", ".join(f"{a.knob} {a.direction}" for a in llm_choices))
+        return []
+    return [adj for adj in llm_choices if not _refused(adj, gates)]
 
 
 def _refused(adj: Adjustment, gates: list[GateResult]) -> bool:

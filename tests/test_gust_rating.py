@@ -184,3 +184,24 @@ def test_a_rated_design_passes_the_capacity_gate_as_a_warning_and_says_so_everyw
 def test_a_reading_carries_no_rating_field():  # the reading's own fields are unchanged (records reopen)
     assert "gust_rating_ms" not in CapacityReading.__dataclass_fields__
     assert "gust_rating_ms" in CapacityPlan.__dataclass_fields__
+
+
+def test_the_rating_pass_refuses_every_llm_move_so_the_built_design_is_the_searched_one(monkeypatch, tmp_path,
+                                                                                        caplog):
+    # review N1: the rating pass restores AR, root and pod width; an LLM move on any knob in that pass would build a
+    # design the search never verified, so every LLM move is refused (and the refusal is logged)
+    from src.agent.agent_schemas import Adjustment
+    monkeypatch.setattr(nodes, "search_gust_rating", lambda closes: 11.3)
+    monkeypatch.setattr(nodes, "rating_closes", lambda *a: None)
+    state = _stopped_state()
+    plan = nodes._capacity_plan(state, db_path=tmp_path / "db")
+    gate = critic.pipeline_gate("sizing", "EPP foam wing does not close", "wing_capacity")
+    llm = [Adjustment(knob="aspect_ratio", direction="decrease", reason="a lower AR cuts the root moment"),
+           Adjustment(knob="fuselage_length_factor", direction="increase", reason="room")]
+    with caplog.at_level("INFO", logger=critic.__name__):
+        overrides, changes = critic.apply_adjustments(state["sizing_overrides"], "electric", llm, [gate], None,
+                                                      "sizing", band=None, sm_knob=SM_KNOB, capacity=plan)
+    assert overrides == {ROOT_THICKNESS_SCALE_KEY: 1.0, MIN_POD_DIAMETER_KEY: 0.0, "aspect_ratio": 12.0,
+                         GUST_RATING_KEY: 11.3}
+    assert all(c.source == "rule" for c in changes)
+    assert any("gust rating" in r.getMessage() and "aspect_ratio" in r.getMessage() for r in caplog.records)
