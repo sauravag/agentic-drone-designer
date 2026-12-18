@@ -1,0 +1,236 @@
+"""Task 6 (gust-flutter plan): the CS-VLA 341 wing gust cases at V_C and V_Cmax (AEP-83 Ed A UL5.3 gust velocities,
+`gust_basis`) load the spar members, the socket, the R31 pin and the wing-box plates, for the built-up kit and for
+the shared EPP spar selection. The gust cases enter `tubes.load_cases`, so the bonded-insert planning (Tasks 6b/6c)
+and the wing-capacity gate (Task 6g) see them with no further change."""
+
+from pathlib import Path
+from typing import Optional
+
+import numpy as np
+import pytest
+
+from scripts.gust_flutter_margins import kit_layout
+from src.agent import nodes
+from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
+from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.schemas.knobs import ROOT_THICKNESS_SCALE_KEY
+from src.tools.aero_cad.airfoil_geometry import load_airfoil
+from src.tools.as_built.closure import size_as_built
+from src.tools.database.seed_data import seed_database
+from src.tools.fabrication import spar_choice, tubes
+from src.tools.fabrication.epp_kit import kit_wing_spar_inputs
+from src.tools.fabrication.spar_choice import kit_spar_torsion, wing_spar_choice
+from src.tools.fabrication.spar_insert_plan import refusal_capacity, segment_section_at
+from src.tools.fabrication.tubes import (
+    HALF_WING_FRACTION, RATIO_EPS, KitUnavailable, aero_torque_nm, elliptic_moment_nm, flight_dynamic_pressure_pa,
+    load_cases, plate_loads, tube_ratio, unavailable_at, wing_design_load_factor, wing_shear_n,
+)
+from src.tools.sizing.errors import SizingDivergenceError
+from src.tools.sizing.mission_solver import size_aircraft
+from src.tools.structures.gust_loads import WingGustCase, wing_gust_basis, wing_gust_cases
+from src.tools.structures.spar_tube import _wing_torsion, wing_spar_mass_kg
+from src.units import G0
+from tests.cad_helpers import fitted_layout
+from tests.reference_designs import CASES, G1_EPP_HAND, saved_kit_design
+
+SETTINGS = DEFAULT_FABRICATION
+REL = 1e-9
+STATION_STEP_M = 0.002  # the strength sweep along each member (finer than the 0.1 m rib pitch the planner steps)
+
+
+@pytest.fixture(scope="module")
+def g1():
+    """(sizing, layout, airfoil) of the saved g1 kit design (no lift booms) on its fitted pod."""
+    _, sizing, bom = saved_kit_design("g1")
+    layout = fitted_layout(sizing, bom)
+    return sizing, layout, load_airfoil(layout.airfoil)
+
+
+@pytest.fixture(scope="module")
+def g1_epp_hand():
+    return size_aircraft(G1_EPP_HAND)
+
+
+@pytest.fixture(scope="module")
+def db_path(tmp_path_factory) -> Path:
+    return seed_database(tmp_path_factory.mktemp("gust-cases") / "cots_catalog.db")
+
+
+def _at_joint(g1) -> tuple[float, float, float]:
+    """(MTOW, semi-span, the kit's joint station) of g1."""
+    sizing, layout, airfoil = g1
+    joint = spar_choice._spar_inputs(sizing, layout, airfoil, SETTINGS).joint_m
+    return sizing.mtow_kg, layout.wing.semi_span_m, joint
+
+
+def test_no_gusts_leaves_load_cases_unchanged(g1):
+    m, b, y = _at_joint(g1)
+    torsion = kit_spar_torsion(g1[0], g1[1], SETTINGS)
+    expected = ((elliptic_moment_nm(m, SETTINGS.n_limit, b, y), torsion.flight_torque_at(y)),)
+    assert load_cases(m, b, y, None, torsion, SETTINGS) == expected
+    assert load_cases(m, b, y, None, torsion, SETTINGS, gusts=()) == expected
+
+
+def test_each_gust_adds_its_moment_and_torque(g1):
+    m, b, y = _at_joint(g1)
+    torsion = kit_spar_torsion(g1[0], g1[1], SETTINGS)
+    cases = load_cases(m, b, y, None, torsion, SETTINGS, gusts=torsion.gusts)
+    assert len(torsion.gusts) == 2 and len(cases) == 1 + len(torsion.gusts)
+    vc = torsion.gusts[0]
+    assert cases[1] == (elliptic_moment_nm(m, vc.case.load_factor, b, y), vc.torque_at(y))
+    for k, gust in enumerate(torsion.gusts, start=1):
+        assert cases[k] == (elliptic_moment_nm(m, gust.case.load_factor, b, y), gust.torque_at(y))
+
+
+def test_hover_cases_come_before_the_gusts():
+    """A quadplane's cases: flight, hover, then the gusts (the hover moment unchanged by them)."""
+    torsion = tubes.SparTorsion(lambda y: 1.0, hover_torque_nm=2.0, hover_thrust_n=30.0,
+                                gusts=(tubes.GustTorque(WingGustCase("V_C", 20.0, 15.2, 5.0, 0.7), lambda y: 3.0),))
+    plain = load_cases(4.0, 1.0, 0.05, 0.4, torsion, SETTINGS)
+    cases = load_cases(4.0, 1.0, 0.05, 0.4, torsion, SETTINGS, gusts=torsion.gusts)
+    assert cases[:2] == plain and cases[2] == (elliptic_moment_nm(4.0, 5.0, 1.0, 0.05), 3.0)
+
+
+def test_kit_torsion_carries_the_vc_and_vcmax_gusts(g1):
+    sizing, layout, _ = g1
+    m, b, y = _at_joint(g1)
+    torsion = kit_spar_torsion(sizing, layout, SETTINGS)
+    assert tuple(g.case for g in torsion.gusts) == wing_gust_cases(wing_gust_basis(sizing))
+    assert tuple(g.case.label for g in torsion.gusts) == ("V_C", "V_Cmax")
+    for gust in torsion.gusts:
+        assert gust.torque_at(y) == aero_torque_nm(m, b, layout.wing.chord_at, gust.case.q_pa, y, SETTINGS,
+                                                   load_factor=gust.case.load_factor)
+    # load_factor None keeps the settings' n_limit: the flight torque is unchanged
+    q = flight_dynamic_pressure_pa(sizing, SETTINGS)
+    assert aero_torque_nm(m, b, layout.wing.chord_at, q, y, SETTINGS) == torsion.flight_torque_at(y)
+    assert aero_torque_nm(m, b, layout.wing.chord_at, q, y, SETTINGS, load_factor=SETTINGS.n_limit) == \
+        torsion.flight_torque_at(y)
+
+
+def test_a_record_without_a_cruise_speed_has_no_gust_cases(g1):
+    legacy = g1[0].model_copy(update={"v_cruise_ms": None})
+    assert kit_spar_torsion(legacy, g1[1], SETTINGS).gusts == ()
+
+
+def test_gust_torque_uses_q_at_its_own_speed(g1, monkeypatch):
+    sizing, layout, _ = g1
+    _, _, y = _at_joint(g1)
+    equal_n = (WingGustCase("V_C", 18.0, 15.2, 5.0, 0.7), WingGustCase("V_Cmax", 22.68, 7.6, 5.0, 0.7))
+    monkeypatch.setattr(tubes, "wing_gust_cases", lambda basis: equal_n)
+    vc, vcmax = kit_spar_torsion(sizing, layout, SETTINGS).gusts
+    assert vcmax.torque_at(y) > vc.torque_at(y) > 0.0
+
+
+def test_epp_inputs_and_the_kit_see_the_same_gust_basis(g1_epp_hand):
+    wing = kit_wing_spar_inputs(g1_epp_hand, SETTINGS)
+    got, want = wing.gust_basis(), wing_gust_basis(g1_epp_hand)
+    for field in ("mtow_kg", "wing_area_m2", "mean_chord_m", "aspect_ratio", "v_cruise_ms"):
+        assert getattr(got, field) == pytest.approx(getattr(want, field), rel=REL), field
+    torsion = _wing_torsion(wing, SETTINGS)
+    assert tuple(g.case for g in torsion.gusts) == wing_gust_cases(got)
+    for gust in torsion.gusts:
+        assert gust.torque_at(wing.joint_y_m) == pytest.approx(
+            aero_torque_nm(wing.mtow_kg, wing.semi_span_m, wing.chord_at, gust.case.q_pa, wing.joint_y_m, SETTINGS,
+                           load_factor=gust.case.load_factor), rel=REL)
+
+
+def test_gust_governed_spar_is_no_lighter_than_without_gusts(g1, monkeypatch):
+    sizing, layout, airfoil = g1
+    with_gusts = wing_spar_choice(sizing, layout, airfoil, SETTINGS)
+    spar_choice.clear_spar_choice_cache()
+    monkeypatch.setattr(tubes, "wing_gust_cases", lambda basis: ())
+    baseline = wing_spar_choice(sizing, layout, airfoil, SETTINGS)
+    assert wing_spar_mass_kg(with_gusts, SETTINGS) >= wing_spar_mass_kg(baseline, SETTINGS)
+    assert with_gusts.centre_moment_nm > baseline.centre_moment_nm  # the socket sees the V_C gust (n > n_limit)
+    assert with_gusts.pin.load_n >= baseline.pin.load_n  # and so does the R31 pin
+
+
+def test_plate_loads_take_the_larger_of_n_limit_and_the_gust(g1):
+    sizing = g1[0]
+    cases = wing_gust_cases(wing_gust_basis(sizing))
+    half_weight = sizing.mtow_kg * G0 * HALF_WING_FRACTION
+    up = max(SETTINGS.n_limit, *(c.load_factor for c in cases))
+    down = max(SETTINGS.n_limit, *(abs(c.negative_load_factor) for c in cases))
+    assert up > SETTINGS.n_limit and down > SETTINGS.n_limit  # g1's V_C gust governs both
+    assert wing_design_load_factor(sizing, SETTINGS) == pytest.approx(up, rel=REL)
+    hover = 2.0 * sizing.vtol_thrust_per_motor_n
+    assert wing_shear_n(sizing, SETTINGS) == pytest.approx(max(up * half_weight, hover), rel=REL)
+    loads = plate_loads(sizing, SETTINGS)
+    assert loads.shear_n == pytest.approx(wing_shear_n(sizing, SETTINGS), rel=REL)
+    assert loads.down_n == pytest.approx(down * half_weight, rel=REL)
+    legacy = sizing.model_copy(update={"v_cruise_ms": None})  # no cruise speed: n_limit, as before
+    assert wing_design_load_factor(legacy, SETTINGS) == SETTINGS.n_limit
+    assert plate_loads(legacy, SETTINGS).down_n == pytest.approx(SETTINGS.n_limit * half_weight, rel=REL)
+
+
+def test_a_gust_no_stock_tube_carries_refuses_with_the_existing_message(g1):
+    """The smallest stock tube only: no tube carries the gust and none nests in it, so the refusal is the existing
+    text (6b appends the multiplier the tube still needs)."""
+    sizing, layout, airfoil = g1
+    smallest = SETTINGS.model_copy(update={"tubes": (SETTINGS.tubes[0],)})
+    joint = spar_choice._spar_inputs(sizing, layout, airfoil, smallest).joint_m
+    with pytest.raises(KitUnavailable) as refused:
+        wing_spar_choice(sizing, layout, airfoil, smallest)
+    assert str(refused.value).startswith(str(unavailable_at(joint)))
+
+
+# The real lever paths under these gust cases (task6-logs/lever-walk-*.log, the critic's own decision code):
+# g1 is refused at the default knobs and builds at root x1.06 (two root steps); g1_vtail builds at the defaults.
+G1_ROOT_AT_THE_LEVERS_END = 1.06
+
+
+def _closed_kit(case: str, db_path: Path, overrides: Optional[dict[str, float]] = None):
+    """The design as the closure closes it at `overrides` (None: the default knobs), on the layout its kit gate built
+    (the margins script's `kit_layout`), and the spar the kit chooses there."""
+    closed = size_as_built(CASES[case], overrides, DEFAULT_ASSUMPTIONS, SETTINGS, db_path)
+    layout = kit_layout(closed, SETTINGS)
+    return closed, layout, wing_spar_choice(closed.sizing, layout, load_airfoil(layout.airfoil), SETTINGS)
+
+
+def test_g1_at_the_default_knobs_is_refused_as_a_wing_capacity_failure(db_path):
+    """The trigger of the critic's root lever (Task 6g): the closure builds no kit, and the kit's refusal is a wing
+    capacity refusal (here the socket of the insert roots on the widest pod the search tried)."""
+    closed = size_as_built(CASES["g1"], None, DEFAULT_ASSUMPTIONS, SETTINGS, db_path)
+    assert closed.built is None
+    with pytest.raises(KitUnavailable) as refused:
+        wing_spar_choice(closed.sizing, kit_layout(closed, SETTINGS), load_airfoil(closed.sizing.airfoil), SETTINGS)
+    assert refusal_capacity(refused.value) is not None
+
+
+# g1 at x1.06: the thicker root admits a plain 16x14 root tube (spec addendum, lever 2 probe), so its root needs no
+# insert; g1_vtail at the default knobs: its plain root no longer carries the V_C gust and takes a bonded insert.
+@pytest.mark.parametrize("case, overrides, root_insert", [
+    ("g1", {ROOT_THICKNESS_SCALE_KEY: G1_ROOT_AT_THE_LEVERS_END}, False), ("g1_vtail", None, True)])
+def test_reference_wings_build_under_the_gust_cases(case, overrides, root_insert, db_path):
+    closed, layout, spar = _closed_kit(case, db_path, overrides)
+    assert closed.built is not None, closed.notes
+    sizing = closed.sizing
+    assert bool(spar.segments[0].inserts) == root_insert
+    torsion = kit_spar_torsion(sizing, layout, SETTINGS)
+    boom_y = max((abs(b.y_m) for b in layout.vtol_booms), default=None)
+    for segment in spar.segments:
+        for y in np.arange(segment.y_start_m, segment.y_end_m, STATION_STEP_M):
+            cases = load_cases(sizing.mtow_kg, layout.wing.semi_span_m, float(y), boom_y, torsion, SETTINGS,
+                               gusts=torsion.gusts)
+            assert tube_ratio(segment_section_at(segment, float(y)), cases, SETTINGS) <= 1.0 + RATIO_EPS, (case, y)
+
+
+def test_g1_epp_hand_at_the_default_knobs_is_a_wing_capacity_sizing_failure(db_path):
+    """The real result under the gust cases: g1_epp_hand does not size, and the failure is the kind the critic's
+    capacity levers act on (`nodes.stage_failure`: a wing_capacity record). The lever walk (task6-logs/
+    lever-walk-g1_epp_hand.log) ends past the 9.07 kg hand-launch limit: a finding for the user, not a softened
+    gate."""
+    with pytest.raises(SizingDivergenceError) as failed:
+        size_as_built(CASES["g1_epp_hand"], None, DEFAULT_ASSUMPTIONS, SETTINGS, db_path)
+    assert "wing_capacity" in nodes.stage_failure("sizing", failed.value)
+
+
+@pytest.mark.xfail(strict=True, raises=SizingDivergenceError,
+                   reason="Task 6 finding: under the V_C gust g1_epp_hand does not size at the default knobs, and the "
+                          "capacity levers end past the 9.07 kg hand-launch limit (root x1.09, pod 196 mm, AR 10.43)")
+def test_g1_epp_hand_sizes_and_builds_with_a_bonded_root(db_path):
+    """The spec's acceptance (addendum; the EPP root is the continuous tube with a bonded sleeve, or an insert root,
+    decision 2026-12-17): at the default knobs g1_epp_hand sizes and builds its kit with a bonded root."""
+    closed, layout, spar = _closed_kit("g1_epp_hand", db_path)
+    assert closed.built is not None, closed.notes
+    assert spar.segments[0].inserts

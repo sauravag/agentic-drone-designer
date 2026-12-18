@@ -39,6 +39,7 @@ from src.tools.fabrication.tubes import (
     SparPlan,
     SparTorsion,
     aero_torque_nm,
+    design_gust_cases,
     flight_dynamic_pressure_pa,
     hover_pitch_torque_nm,
     joint_y_m,
@@ -48,6 +49,7 @@ from src.tools.fabrication.tubes import (
     plate_loads,
     root_candidates,
     root_torque_nm,
+    wing_gust_torques,
 )
 from src.tools.fabrication.overwrap import size_overwrap
 from src.tools.fabrication.spar_insert_plan import capacity_refusal, first_group_that_builds, insert_root_groups
@@ -66,20 +68,23 @@ _CHOICE_LOCK: Final[threading.Lock] = threading.Lock()
 
 def kit_spar_torsion(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> SparTorsion:
     """R25 torque sources: the flight torque at the flight dynamic pressure (R30) with the default airfoil Cm0,
-    and hover pitch control, one lift rotor at full thrust times the longer fore/aft arm from the spar at the boom
-    station (none without lift booms)."""
+    hover pitch control, one lift rotor at full thrust times the longer fore/aft arm from the spar at the boom
+    station (none without lift booms), and the design's wing gust cases (`design_gust_cases`: V_C and V_Cmax, each
+    torque at its own q with its n_gust lift; none for a record without a cruise speed)."""
     wing, q = layout.wing, flight_dynamic_pressure_pa(sizing, settings)
 
     def flight(y: float) -> float:
         return aero_torque_nm(sizing.mtow_kg, wing.semi_span_m, wing.chord_at, q, y, settings)
 
+    gusts = wing_gust_torques(design_gust_cases(sizing), sizing.mtow_kg, wing.semi_span_m, wing.chord_at, settings)
     boom_y = max((abs(b.y_m) for b in layout.vtol_booms), default=None)
     if boom_y is None:
-        return SparTorsion(flight, hover_torque_nm=0.0, hover_thrust_n=0.0)
+        return SparTorsion(flight, hover_torque_nm=0.0, hover_thrust_n=0.0, gusts=gusts)
     spar_x = socket_axis_m(layout, boom_y)[0]
     arm = max(abs(x - spar_x) for x, _, _ in layout.rotor_positions)
     thrust = sizing.vtol_thrust_per_motor_n
-    return SparTorsion(flight, hover_torque_nm=hover_pitch_torque_nm(thrust, arm), hover_thrust_n=thrust)
+    return SparTorsion(flight, hover_torque_nm=hover_pitch_torque_nm(thrust, arm), hover_thrust_n=thrust,
+                       gusts=gusts)
 
 
 @dataclass(frozen=True)
@@ -186,7 +191,8 @@ def _lightest_root(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airfoi
             fuselage_parts(layout, spar, (), settings, loads=loads, plates_only=True)
         return spar, overwrap
 
-    cases = load_cases(sizing.mtow_kg, wing.semi_span_m, inputs.joint_m, inputs.boom_y_m, inputs.torsion, settings)
+    cases = load_cases(sizing.mtow_kg, wing.semi_span_m, inputs.joint_m, inputs.boom_y_m, inputs.torsion, settings,
+                       gusts=inputs.torsion.gusts)
     depth = inputs.depth_at(inputs.joint_m)
     none_fits = capacity_refusal(inputs.joint_m, depth, cases, settings)
     plain = root_candidates(depth, cases, settings)

@@ -1,7 +1,7 @@
 """The EPP spar: ONE selection shared by sizing (mass) and the foam kit, so both use the same tubes by construction.
 
 Foam carries no bending or torsion (spec 6.5), so the carbon spar alone must pass strength (R24/R25: flight bending
-and the aerodynamic torque, R30), tip deflection (R44) and aileron reversal (R43); there is no D-box. The spar must
+and the aerodynamic torque, R30, and the wing gust cases at V_C and V_Cmax, CS-VLA 341), tip deflection (R44) and aileron reversal (R43); there is no D-box. The spar must
 also fit the foam: at every station its OD is at most the foam channel depth (`tubes.foam_channel_depth_m` of the
 airfoil's thickness at the spar station). Where a uniform tube does not fit the thinning outer panel, the spar
 telescopes down (the kit's own `tubes.telescoping_members` rule: step where the depth stops admitting the member, to
@@ -36,9 +36,10 @@ from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.tail_boom import TAIL_CL_MAX
 from src.tools.fabrication.tubes import (
     DYNAMIC_PRESSURE_FACTOR, FIT_EPS_M, NOMINAL_PIN, RATIO_EPS, ROOT_SPAN_M, SEA_LEVEL_DENSITY_KG_M3,
-    ChordsAt, KitUnavailable, LoadCase, SparPlan, SparSegment, SparTorsion, aero_torque_nm, check_insertion,
+    ChordsAt, GustTorque, KitUnavailable, LoadCase, SparPlan, SparSegment, SparTorsion, aero_torque_nm, check_insertion,
     elliptic_root_moment_nm, foam_channel_depth_m, lightest_buildable, lightest_first, load_cases,
     manoeuvre_dynamic_pressure_pa, pick_socket, refusal_rank, telescoping_members, tube_ratio, tube_size_label,
+    wing_gust_torques,
 )
 from src.tools.fabrication.spar_insert_plan import (attach_inserts, capacity_refusal, first_group_that_builds,
                                                     insert_root_groups, sleeved_members, socket_refusal)
@@ -46,6 +47,7 @@ from src.tools.fabrication.spar_inserts import TIGHT_INSERTION_MARK, SparInsert
 from src.tools.fabrication.wing_stiffness import WingStiffness, failures_text, wing_stiffness
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import WING_TAPER_RATIO
+from src.tools.structures.gust_loads import WingGustBasis, wing_gust_cases
 from src.units import MM_PER_M
 
 DepthAt = Callable[[float], float]
@@ -127,6 +129,14 @@ class WingSparInputs:
 
     def chords_at(self, y_m: np.ndarray) -> np.ndarray:
         return _taper_chords(self.root_chord_m, self.taper_ratio, self.semi_span_m, y_m)
+
+    def gust_basis(self) -> WingGustBasis:
+        """The CS-VLA 341 inputs of this wing: the straight taper's area S = b_semi c_root (1 + taper), mean chord
+        S / span, and the MTOW, aspect ratio and cruise speed (`gust_loads.wing_gust_basis` of the sizing record the
+        inputs came from gives the same numbers)."""
+        area = self.semi_span_m * self.root_chord_m * (1.0 + self.taper_ratio)
+        return WingGustBasis(self.mtow_kg, area, area / (PANELS * self.semi_span_m), self.aspect_ratio,
+                             self.v_cruise_ms)
 
 
 def panel_tube_volume_m3(segments: Sequence[SparSegment], root_start_m: float, settings: FabricationSettings) -> float:
@@ -249,15 +259,19 @@ def _telescoping_spars(roots: Sequence[TubeStock], root_m: float, semi_span_m: f
 
 
 def _wing_torsion(wing: WingSparInputs, settings: FabricationSettings) -> SparTorsion:
-    """The wing's flight torque (R30), each station integrated once: the root-tube candidates query the same
-    stations (the joint, the steps where the foam stops admitting a member)."""
+    """The wing's flight torque (R30) and its gust cases' torques (V_C and V_Cmax, `tubes.wing_gust_torques`), each
+    station integrated once: the root-tube candidates query the same stations (the joint, the steps where the foam
+    stops admitting a member)."""
     chords: ChordsAt = wing.chords_at
 
     @lru_cache(maxsize=None)
     def flight(y_m: float) -> float:
         return aero_torque_nm(wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.flight_q_pa, y_m, settings,
                               chords_at=chords)
-    return SparTorsion(flight, hover_torque_nm=0.0, hover_thrust_n=0.0)
+    gusts = wing_gust_torques(wing_gust_cases(wing.gust_basis()), wing.mtow_kg, wing.semi_span_m, wing.chord_at,
+                              settings, chords_at=chords)
+    memoised = tuple(GustTorque(g.case, lru_cache(maxsize=None)(g.torque_at)) for g in gusts)
+    return SparTorsion(flight, hover_torque_nm=0.0, hover_thrust_n=0.0, gusts=memoised)
 
 
 def _checked_plan(segments: tuple[SparSegment, ...], wing: WingSparInputs) -> SparPlan:
@@ -295,8 +309,10 @@ def _step_down_refusals(search: "_WingSearch", roots: Sequence[TubeStock]) -> st
     return "; ".join(texts)
 
 
-def _centre_moment_nm(wing: WingSparInputs, settings: FabricationSettings) -> float:
-    return max(m for m, _ in load_cases(wing.mtow_kg, wing.semi_span_m, ROOT_SPAN_M, None, None, settings))
+def _centre_moment_nm(wing: WingSparInputs, torsion: SparTorsion, settings: FabricationSettings) -> float:
+    """The socket's moment at the centreline: flight and the gusts (no lift booms, so no hover moment)."""
+    return max(m for m, _ in load_cases(wing.mtow_kg, wing.semi_span_m, ROOT_SPAN_M, None, None, settings,
+                                        gusts=torsion.gusts))
 
 
 class _TooFlexible(KitUnavailable):
@@ -316,7 +332,8 @@ class _WingSearch:
     centre_moment_nm: float
 
     def cases(self, y_m: float) -> tuple[LoadCase, ...]:
-        return load_cases(self.wing.mtow_kg, self.wing.semi_span_m, y_m, None, self.torsion, self.settings)
+        return load_cases(self.wing.mtow_kg, self.wing.semi_span_m, y_m, None, self.torsion, self.settings,
+                          gusts=self.torsion.gusts)
 
     def mass_kg(self, spar: WingSpar) -> float:
         return spar.mass_kg(self.settings)
@@ -363,8 +380,9 @@ def _build_spar(search: _WingSearch, root: TubeStock, *, layout: Layout,
         if refusals is not None:
             refusals.append(exc)
         raise
+    root_torque = max(t for _, t in search.cases(wing.joint_y_m))  # R31: the pin reacts the worst joint torque
     return WingSpar(replace(plan, socket=socket, centre_moment_nm=search.centre_moment_nm, stiffness=report,
-                            dbox_thickness_m=None), search.torsion.flight_torque_at(wing.joint_y_m))
+                            dbox_thickness_m=None), root_torque)
 
 
 def _insert_spar(search: _WingSearch) -> WingSpar:
@@ -418,7 +436,7 @@ def _deepest_refusal(search: _WingSearch, met: Sequence[tuple[TubeStock, KitUnav
 def epp_wing_spar(wing: WingSparInputs, settings: FabricationSettings, *, insertion: bool = False) -> WingSpar:
     """K-36: the lightest spar (`WingSpar.mass_kg`, members, inserts and sockets; ties to the smaller root OD) over
     every root tube that fits the foam depth to the tip (telescoping down where needed), carries the flight bending
-    and torque at every member's root (R24/R25), passes R44 (tip deflection <= 5 % semi-span at 1 g) and R43
+    and torque and the wing gust cases at every member's root (R24/R25), passes R44 (tip deflection <= 5 % semi-span at 1 g) and R43
     (reversal > 1.15 V_NE) with the tubes alone, has a fuselage socket (`tubes.pick_socket`) and, with `insertion`
     (the kit, at its pod's joint), reaches min_insertion_diameters x OD into it (R14). Sizing leaves `insertion` off:
     its analytic pod's joint is not the kit's, whose pod the kit search widens.
@@ -430,9 +448,9 @@ def epp_wing_spar(wing: WingSparInputs, settings: FabricationSettings, *, insert
     if wing.semi_span_m <= wing.joint_y_m + FIT_EPS_M:
         raise SparTubeError(f"the wing's semi-span ({wing.semi_span_m:.3f} m) does not reach past the fuselage "
                             f"joint (y = {wing.joint_y_m:.3f} m)")
-    search = _WingSearch(wing, settings, insertion, _wing_torsion(wing, settings),
-                         wing_foam_depth_at(wing, settings),
-                         _centre_moment_nm(wing, settings))
+    torsion = _wing_torsion(wing, settings)
+    search = _WingSearch(wing, settings, insertion, torsion, wing_foam_depth_at(wing, settings),
+                         _centre_moment_nm(wing, torsion, settings))
     roots = _roots(_stock(settings), wing.joint_y_m, search.depth, search.cases, settings)
     reports: list[WingStiffness] = []  # the stiffness of each root that telescoped to the tip, in root order
     refusals: list[KitUnavailable] = []  # socket and insertion refusals of roots that passed the stiffness checks

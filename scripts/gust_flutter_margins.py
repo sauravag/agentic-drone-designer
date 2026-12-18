@@ -9,9 +9,9 @@ built a kit is laid out as the closure's kit gate lays it out (`default_station_
 no kit uses `layout_from_sizing` and prints the closure's refusal in place of its flutter rows (the gust rows need no
 kit). The spar is `wing_spar_choice`; the tail spars are `tail_spar_tubes` (built-up) or `epp_tail_spars` (EPP).
 
-The spar's interaction ratio under a gust follows the plan's Task 6 load case: the elliptic moment of n_gust W / 2
-with the wing torque at the gust's own q (Cm0 plus the n_gust lift's offset from the spar), checked at each member's
-inboard end, where `plan_spar` checks it. The G sensitivity re-runs the flutter estimate with the carbon shear
+The spar's interaction ratio under a gust is the kit's own gust load case (`tubes.gust_load_case`, Task 6): the
+elliptic moment of n_gust W / 2 with the wing torque at the gust's own q (Cm0 plus the n_gust lift's offset from the
+spar), checked at each member's inboard end, where `plan_spar` checks it. The G sensitivity re-runs the flutter estimate with the carbon shear
 modulus at the two other values the sources note gives (docs/research/2026-12-16-carbon-tube-shear-modulus-sources.md):
 4 GPa (the low end it calls defensible) and 5.5 GPa (Rock West's CLT estimate before the round-down to 5 GPa).
 """
@@ -40,17 +40,15 @@ from src.tools.fabrication.structure_checks import (  # noqa: E402
     wing_flutter,
 )
 from src.tools.fabrication.tubes import (  # noqa: E402
-    KitUnavailable, LoadCase, SparPlan, SparSegment, aero_torque_nm, elliptic_moment_nm, load_cases, member_at,
-    tube_ratio,
+    KitUnavailable, SparPlan, SparSegment, gust_load_case, load_cases, member_at, tube_ratio,
 )
 from src.tools.fabrication.wing_parts import panel_start_m, tail_spar_tubes  # noqa: E402
+from src.tools.sizing.errors import SizingDivergenceError  # noqa: E402
 from src.tools.structures.flutter import FlutterEstimate, required_flutter_speed_ms  # noqa: E402
 from src.tools.structures.gust_basis import (  # noqa: E402
     TN4197_PANEL_AR_RANGE, TN4197_THICKNESS_RANGE, design_speeds, fos_warning,
 )
-from src.tools.structures.gust_loads import (  # noqa: E402
-    WingGustCase, gust_mass_ratio, wing_gust_basis, wing_gust_cases,
-)
+from src.tools.structures.gust_loads import gust_mass_ratio, wing_gust_basis, wing_gust_cases  # noqa: E402
 from tests.reference_designs import CASES  # noqa: E402
 
 REFERENCE_CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail", "g2_vtail", "g3", "g1_epp_hand")
@@ -77,27 +75,18 @@ class SparInteraction:
     gusts: Mapping[str, float]
 
 
-def gust_load_case(mtow_kg: float, layout: AircraftLayout, case: WingGustCase, y_m: float,
-                   settings: FabricationSettings) -> LoadCase:
-    """(moment, torque) at station y under a gust: the elliptic moment of n_gust W / 2, and the wing torque at the
-    gust's q with the n_gust lift (`aero_torque_nm` reads the load factor from the settings, so a copy carries it)."""
-    wing = layout.wing
-    at_gust_n = settings.model_copy(update={"n_limit": case.load_factor})
-    return (elliptic_moment_nm(mtow_kg, case.load_factor, wing.semi_span_m, y_m),
-            aero_torque_nm(mtow_kg, wing.semi_span_m, wing.chord_at, case.q_pa, y_m, at_gust_n))
-
-
 def spar_interaction(sizing: SizingOutput, layout: AircraftLayout, spar: SparPlan,
                      settings: FabricationSettings) -> SparInteraction:
-    """`SparInteraction` of `spar`, each member checked at its inboard end (as `plan_spar` sizes it)."""
+    """`SparInteraction` of `spar`, each member checked at its inboard end (as `plan_spar` sizes it): "existing" is
+    the flight (and hover) cases without the gusts, each gust its own `tubes.gust_load_case`."""
     torsion = kit_spar_torsion(sizing, layout, settings)
     boom_y = max((abs(b.y_m) for b in layout.vtol_booms), default=None)
     semi_span = layout.wing.semi_span_m
     existing = max(tube_ratio(s.tube, load_cases(sizing.mtow_kg, semi_span, s.y_start_m, boom_y, torsion, settings),
                               settings) for s in spar.segments)
-    gusts = {case.label: max(tube_ratio(s.tube, (gust_load_case(sizing.mtow_kg, layout, case, s.y_start_m,
-                                                                 settings),), settings) for s in spar.segments)
-             for case in wing_gust_cases(wing_gust_basis(sizing))}
+    gusts = {gust.case.label: max(tube_ratio(s.tube, (gust_load_case(sizing.mtow_kg, semi_span, s.y_start_m, gust),),
+                                             settings) for s in spar.segments)
+             for gust in torsion.gusts}
     return SparInteraction(existing, gusts)
 
 
@@ -257,7 +246,10 @@ def _spar_lines(sizing: SizingOutput, layout: AircraftLayout, kit: ReferenceKit,
 def case_report(case: str, db_path: Path, settings: FabricationSettings = DEFAULT_FABRICATION) -> str:
     """One Markdown section: the gust rows, the spar under the gust and the flutter rows of `case`."""
     req = CASES[case]
-    closed = size_as_built(req, None, DEFAULT_ASSUMPTIONS, settings, db_path)
+    try:
+        closed = size_as_built(req, None, DEFAULT_ASSUMPTIONS, settings, db_path)
+    except SizingDivergenceError as exc:  # Task 6: under the gust cases a design may no longer size at the defaults
+        return f"### {case} (not sized)\n\nNot sized at the default knobs: {exc}\n"
     sizing = closed.sizing
     layout = kit_layout(closed, settings)
     airfoil = load_airfoil(layout.airfoil)

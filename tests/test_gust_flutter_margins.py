@@ -4,13 +4,13 @@ import math
 
 import pytest
 
-from scripts.gust_flutter_margins import gj_factor_to_pass, gust_load_case, spar_interaction
+from scripts.gust_flutter_margins import gj_factor_to_pass, spar_interaction
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.fabrication.spar_choice import kit_spar_torsion, wing_spar_choice
 from src.tools.fabrication.structure_checks import wing_flutter
 from src.tools.fabrication.tubes import (
-    SEA_LEVEL_DENSITY_KG_M3, flight_dynamic_pressure_pa, load_cases, tube_ratio,
+    SEA_LEVEL_DENSITY_KG_M3, flight_dynamic_pressure_pa, gust_load_case, load_cases, tube_ratio, wing_gust_torques,
 )
 from src.tools.structures.flutter import estimate_flutter, required_flutter_speed_ms
 from src.tools.structures.gust_basis import default_service_ceiling_m
@@ -36,9 +36,10 @@ def test_a_gust_case_at_n_limit_and_the_flight_q_is_the_flight_case(g1):
     q = flight_dynamic_pressure_pa(sizing, SETTINGS)
     case = WingGustCase("V_C", math.sqrt(2.0 * q / SEA_LEVEL_DENSITY_KG_M3), 15.2, SETTINGS.n_limit, 0.7)
     torsion = kit_spar_torsion(sizing, layout, SETTINGS)
-    y = spar.joint_y_m
-    flight = load_cases(sizing.mtow_kg, layout.wing.semi_span_m, y, None, torsion, SETTINGS)[0]
-    assert gust_load_case(sizing.mtow_kg, layout, case, y, SETTINGS) == pytest.approx(flight, rel=1e-6)
+    y, semi_span = spar.joint_y_m, layout.wing.semi_span_m
+    flight = load_cases(sizing.mtow_kg, semi_span, y, None, torsion, SETTINGS)[0]
+    (gust,) = wing_gust_torques((case,), sizing.mtow_kg, semi_span, layout.wing.chord_at, SETTINGS)
+    assert gust_load_case(sizing.mtow_kg, semi_span, y, gust) == pytest.approx(flight, rel=1e-6)
 
 
 def test_existing_ratio_is_the_spar_checks_own_and_passes(g1):
@@ -68,3 +69,17 @@ def test_gj_factor_brings_the_flutter_speed_to_the_requirement(g1):
     scaled = estimate_flutter("wing", estimate.gj_nm2 * factor, estimate.panel, sizing.v_cruise_ms, ALTITUDE_M)
     assert scaled.flutter_speed_ms == pytest.approx(required_flutter_speed_ms(sizing.v_cruise_ms, ALTITUDE_M),
                                                     rel=1e-9)
+
+
+def test_a_case_that_does_not_size_is_reported_not_raised(monkeypatch, tmp_path):
+    """Task 6: under the gust cases g1_epp_hand no longer sizes at the default knobs; the report says so and goes on."""
+    import scripts.gust_flutter_margins as margins
+    from src.tools.sizing.errors import NeitherPowertrainError
+
+    def refuse(*args, **kwargs):
+        raise NeitherPowertrainError("Neither powertrain closes the mission: no stock spar works")
+
+    monkeypatch.setattr(margins, "size_as_built", refuse)
+    report = margins.case_report("g1_epp_hand", tmp_path / "unused.db")
+    assert report.startswith("### g1_epp_hand (not sized)")
+    assert "Not sized at the default knobs: Neither powertrain closes the mission: no stock spar works" in report

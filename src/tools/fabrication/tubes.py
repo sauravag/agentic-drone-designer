@@ -6,15 +6,17 @@ FS * sqrt((sigma / sigma_allow)^2 + (tau / tau_allow)^2) <= 1 (R25), which with 
 - flight: the exact elliptic moment (R4) with the wing's aerodynamic torque (Cm0 plus the lift's offset from the
   spar, integrated from the tip inboard, at the manoeuvre dynamic pressure, R30);
 - hover (quadplane): the boom reaction moment with the pitch-control torque of one rotor at full thrust and its
-  fore/aft partner at zero, carried inboard of the boom clamp.
+  fore/aft partner at zero, carried inboard of the boom clamp;
+- wing gusts (CS-VLA 341 at V_C and V_Cmax with the AEP-83 Ed A UL5.3 gust velocities, `gust_loads.wing_gust_cases`):
+  the elliptic moment of n_gust W / 2 with the wing torque at the gust's own q and the n_gust lift (`GustTorque`,
+  carried by `SparTorsion.gusts`).
 Also here: the centreline overwrap's record (R24/R29; it is sized in `overwrap`), the loads each wing-box plate
 bears (R27/R32) and the anti-rotation pin that reacts the spar's root torque (R31); the tail-surface load (R35) and
 the tail-boom check (R26) are in `tail_boom`. All values SI. Must not import from the schemas' consumers.
 
 Limitations:
-- R30: flight loads use q at max(V_A, the loiter speed). SizingOutput now carries v_cruise_ms, but the strength
-  torsion and tail loads still use that max, so a design cruising faster than V_A = V_stall sqrt(n_limit) has them
-  under-estimated.
+- R30: flight loads use q at max(V_A, the loiter speed). The wing's high-speed torsion is covered by the gust cases
+  (at V_C and V_Cmax); the tail loads (`tail_boom`) still use that max.
 """
 
 import math
@@ -31,6 +33,7 @@ from src.tools.fabrication.bolt_stock import DEFAULT_BOLT, BoltPlan
 from src.tools.fabrication.limit_text import limit_texts
 from src.tools.fabrication.spar_inserts import SparInsert, tube_size_label
 from src.tools.sizing.aero_model import air_properties
+from src.tools.structures.gust_loads import WingGustCase, wing_gust_basis, wing_gust_cases
 from src.units import G0
 
 if TYPE_CHECKING:  # wing_stiffness imports this module
@@ -196,13 +199,24 @@ NOMINAL_PIN: Final[PinPlan] = PinPlan(rod_m=NOMINAL_PIN_ROD_M, load_n=0.0, plate
 
 
 @dataclass(frozen=True)
+class GustTorque:
+    """A wing gust case (CS-VLA 341) and the wing torque about the spar it gives at a span station (at the case's
+    q with its load factor's lift, `aero_torque_nm`)."""
+
+    case: WingGustCase
+    torque_at: Callable[[float], float]
+
+
+@dataclass(frozen=True)
 class SparTorsion:
-    """Spar torque sources (R25): the flight torque at a span station, and the hover pitch-control torque carried
-    inboard of the boom clamp with the single full-thrust rotor that causes it."""
+    """Spar torque sources (R25): the flight torque at a span station, the hover pitch-control torque carried
+    inboard of the boom clamp with the single full-thrust rotor that causes it, and the wing gust cases (none for a
+    record without a cruise speed)."""
 
     flight_torque_at: Callable[[float], float]
     hover_torque_nm: float
     hover_thrust_n: float
+    gusts: tuple[GustTorque, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -298,14 +312,17 @@ ChordsAt = Callable[[np.ndarray], np.ndarray]  # a planform's chord at an array 
 
 def aero_torque_nm(mtow_kg: float, semi_span_m: float, chord_at: Callable[[float], float], q_pa: float, y_m: float,
                    settings: FabricationSettings, cm0: float = AIRFOIL_CM0_DEFAULT,
-                   spar_fraction: float = SPAR_CHORD_STATION, chords_at: Optional[ChordsAt] = None) -> float:
+                   spar_fraction: float = SPAR_CHORD_STATION, chords_at: Optional[ChordsAt] = None,
+                   load_factor: Optional[float] = None) -> float:
     """Wing torque about the spar at station y, integrated from the tip inboard: q c^2 |Cm0| per unit span plus the
-    limit lift's offset from the spar, n L'(s) |x_spar - x_ac| c (elliptic L'). The two are added as magnitudes
-    (conservative: their signs depend on the section and the spar station). `chords_at`, when given, is `chord_at`
-    over an array of stations (the same values, evaluated at once: sizing calls this inside its MTOW loop)."""
+    lift's offset from the spar, n L'(s) |x_spar - x_ac| c (elliptic L'), n the `load_factor` (None: the limit load
+    factor, settings.n_limit). The two are added as magnitudes (conservative: their signs depend on the section and
+    the spar station). `chords_at`, when given, is `chord_at` over an array of stations (the same values, evaluated
+    at once: sizing calls this inside its MTOW loop)."""
     if y_m >= semi_span_m:
         return 0.0
-    half_lift = settings.n_limit * mtow_kg * G0 * HALF_WING_FRACTION
+    n = settings.n_limit if load_factor is None else load_factor
+    half_lift = n * mtow_kg * G0 * HALF_WING_FRACTION
     offset, step = abs(spar_fraction - AC_CHORD_FRACTION), (semi_span_m - y_m) / TORQUE_INTEGRATION_STEPS
     s = y_m + (np.arange(TORQUE_INTEGRATION_STEPS) + 0.5) * step  # midpoint strips, station to tip
     c = chords_at(s) if chords_at is not None else np.fromiter(map(chord_at, s.tolist()), float, s.size)
@@ -313,20 +330,53 @@ def aero_torque_nm(mtow_kg: float, semi_span_m: float, chord_at: Callable[[float
     return float(np.sum((q_pa * c * c * abs(cm0) + lift * offset * c) * step))
 
 
+def wing_gust_torques(cases: Iterable[WingGustCase], mtow_kg: float, semi_span_m: float,
+                      chord_at: Callable[[float], float], settings: FabricationSettings,
+                      chords_at: Optional[ChordsAt] = None) -> tuple[GustTorque, ...]:
+    """Each gust case with its wing torque: `aero_torque_nm` at the case's q with its load factor's lift."""
+    def gust_torque(case: WingGustCase) -> GustTorque:
+        def torque_at(y_m: float) -> float:
+            return aero_torque_nm(mtow_kg, semi_span_m, chord_at, case.q_pa, y_m, settings, chords_at=chords_at,
+                                  load_factor=case.load_factor)
+        return GustTorque(case, torque_at)
+    return tuple(gust_torque(case) for case in cases)
+
+
+def design_gust_cases(sizing: SizingOutput) -> tuple[WingGustCase, ...]:
+    """The design's wing gust cases (V_C, V_Cmax; `wing_gust_cases`), or none for a record without a cruise speed
+    (the kit refuses one, `spar_choice.require_cruise_speed`)."""
+    if sizing.v_cruise_ms is None:
+        return ()
+    return wing_gust_cases(wing_gust_basis(sizing))
+
+
+def gust_load_case(mtow_kg: float, semi_span_m: float, y_m: float, gust: GustTorque) -> LoadCase:
+    """(moment, torque) at station y under a wing gust: the elliptic moment of n_gust W / 2 and the gust's torque.
+    The up gust governs the bending magnitude: n > |2 - n| for every n > 1."""
+    return elliptic_moment_nm(mtow_kg, gust.case.load_factor, semi_span_m, y_m), gust.torque_at(y_m)
+
+
+def spar_gusts(torsion: Optional[SparTorsion]) -> tuple[GustTorque, ...]:
+    """The gust cases a spar's torsion carries (none without torsion)."""
+    return () if torsion is None else torsion.gusts
+
+
 def load_cases(mtow_kg: float, semi_span_m: float, y_m: float, boom_y_m: Optional[float],
-               torsion: Optional[SparTorsion], settings: FabricationSettings) -> tuple[LoadCase, ...]:
-    """(moment, torque) cases at station y: flight, then hover when there are lift booms. In hover the moment is the
-    larger of the balanced reaction (two rotors at MTOW g / 4) and the single full-thrust rotor; the pitch torque
-    acts inboard of the boom clamp."""
+               torsion: Optional[SparTorsion], settings: FabricationSettings,
+               gusts: Sequence[GustTorque] = ()) -> tuple[LoadCase, ...]:
+    """(moment, torque) cases at station y: flight, then hover when there are lift booms, then one per wing gust in
+    `gusts` (`gust_load_case`). In hover the moment is the larger of the balanced reaction (two rotors at MTOW g / 4)
+    and the single full-thrust rotor; the pitch torque acts inboard of the boom clamp."""
     flight_torque = 0.0 if torsion is None else torsion.flight_torque_at(y_m)
     flight = (elliptic_moment_nm(mtow_kg, settings.n_limit, semi_span_m, y_m), flight_torque)
+    gust_cases = tuple(gust_load_case(mtow_kg, semi_span_m, y_m, gust) for gust in gusts)
     if boom_y_m is None:
-        return (flight,)
+        return (flight, *gust_cases)
     arm = boom_y_m - y_m
     thrust = 0.0 if torsion is None else torsion.hover_thrust_n
     moment = max(hover_moment_nm(mtow_kg, arm), thrust * max(arm, 0.0))
     inboard = torsion is not None and y_m <= boom_y_m + FIT_EPS_M
-    return flight, (moment, torsion.hover_torque_nm if inboard else 0.0)
+    return (flight, (moment, torsion.hover_torque_nm if inboard else 0.0), *gust_cases)
 
 
 # ---------------------------------------------------------------------------------------- booms ---
@@ -421,16 +471,27 @@ def smallest_passing(cases: tuple[LoadCase, ...], depth_m: float,
 
 
 # --------------------------------------------------------------------------------------- wing box ---
+def wing_design_load_factor(sizing: SizingOutput, settings: FabricationSettings) -> float:
+    """The wing's largest up load factor: n_limit or any up-gust n (`design_gust_cases`), whichever is larger."""
+    return max((settings.n_limit, *(case.load_factor for case in design_gust_cases(sizing))))
+
+
+def wing_down_load_factor(sizing: SizingOutput, settings: FabricationSettings) -> float:
+    """The wing's largest down load factor magnitude: n_limit or any down-gust |2 - n|, whichever is larger."""
+    return max((settings.n_limit, *(abs(case.negative_load_factor) for case in design_gust_cases(sizing))))
+
+
 def wing_shear_n(sizing: SizingOutput, settings: FabricationSettings) -> float:
-    """Shear each wing-box plate bears (R27): the wing's limit lift n MTOW g / 2, or in hover its two lift rotors
-    at full thrust, whichever is larger."""
-    flight = settings.n_limit * sizing.mtow_kg * G0 * HALF_WING_FRACTION
+    """Shear each wing-box plate bears (R27): the wing's lift n MTOW g / 2 at its design load factor
+    (`wing_design_load_factor`), or in hover its two lift rotors at full thrust, whichever is larger."""
+    flight = wing_design_load_factor(sizing, settings) * sizing.mtow_kg * G0 * HALF_WING_FRACTION
     return max(flight, HOVER_ARMS * sizing.vtol_thrust_per_motor_n)
 
 
 def plate_loads(sizing: SizingOutput, settings: FabricationSettings) -> PlateLoads:
-    """R27 shear, and the R32 downward load (hard landing or negative g) of magnitude n MTOW g / 2."""
-    down = settings.n_limit * sizing.mtow_kg * G0 * HALF_WING_FRACTION
+    """R27 shear, and the R32 downward load (hard landing, negative g or a down gust) of magnitude n MTOW g / 2, n the
+    `wing_down_load_factor`."""
+    down = wing_down_load_factor(sizing, settings) * sizing.mtow_kg * G0 * HALF_WING_FRACTION
     return PlateLoads(shear_n=wing_shear_n(sizing, settings), down_n=down)
 
 
@@ -641,8 +702,10 @@ def telescoping_members(root: TubeStock, joint_m: float, semi_span_m: float, dep
 
 def root_torque_nm(mtow_kg: float, semi_span_m: float, joint_m: float, boom_y_m: Optional[float],
                    torsion: Optional[SparTorsion], settings: FabricationSettings) -> float:
-    """R31: the spar's worst-case torque at the fuselage joint (`load_cases`), which the anti-rotation pin reacts."""
-    return max(t for _, t in load_cases(mtow_kg, semi_span_m, joint_m, boom_y_m, torsion, settings))
+    """R31: the spar's worst-case torque at the fuselage joint (`load_cases`, its gusts included), which the
+    anti-rotation pin reacts."""
+    cases = load_cases(mtow_kg, semi_span_m, joint_m, boom_y_m, torsion, settings, gusts=spar_gusts(torsion))
+    return max(t for _, t in cases)
 
 
 def plan_spar(
@@ -676,8 +739,10 @@ def plan_spar(
 
     from src.tools.fabrication import spar_insert_plan as inserts  # it imports this module
 
+    gusts = spar_gusts(torsion)
+
     def cases(y: float) -> tuple[LoadCase, ...]:
-        return load_cases(mtow_kg, semi_span_m, y, boom_y_m, torsion, settings)
+        return load_cases(mtow_kg, semi_span_m, y, boom_y_m, torsion, settings, gusts=gusts)
 
     root_depth, root_cases = depth_at(joint_m), cases(joint_m)
     # No torsion, no torque: the nominal rod, whose stock is checked where its holes are cut (`pin_hole_m`).
@@ -694,8 +759,10 @@ def plan_spar(
 
     members = telescoping_members(root, joint_m, semi_span_m, depth_at, cases, settings, with_inserts=True)
     segments = inserts.attach_inserts(members, joint_m, cases, settings)
-    # The socket carries the bending moment "as above" (flight vs the balanced hover reaction) at the centreline.
-    centre_moment = max(m for m, _ in load_cases(mtow_kg, semi_span_m, ROOT_SPAN_M, boom_y_m, None, settings))
+    # The socket carries the bending moment "as above" (flight, the balanced hover reaction and the gusts) at the
+    # centreline; without torsion the hover moment is the balanced reaction's, as before the gust cases.
+    centre_moment = max(m for m, _ in load_cases(mtow_kg, semi_span_m, ROOT_SPAN_M, boom_y_m, None, settings,
+                                                 gusts=gusts))
     try:
         socket = pick_socket(root, centre_moment, settings)
     except KitUnavailable as exc:
