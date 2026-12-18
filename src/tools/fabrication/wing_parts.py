@@ -624,7 +624,7 @@ TailSparLoads = Mapping[str, float]  # bending moment at each surface's panel sp
 def tail_spar_loads(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> TailSparLoads:
     """Each panel lifts its design load (`tail_panel_load_n`: the larger of R35's q_max S_panel CL_max and its gust
     load; half of a mirrored surface, all of a fin), elliptically along it; the spar's moment is taken where it starts (`panel_start_m`)."""
-    return {t.name: elliptic_root_moment_nm(tail_panel_load_n(sizing, t, settings), t.planform.semi_span_m,
+    return {t.name: elliptic_root_moment_nm(tail_panel_load_n(sizing, layout, t, settings), t.planform.semi_span_m,
                                             panel_start_m(layout, t, settings))
             for t in layout.tail_surfaces}
 

@@ -52,8 +52,14 @@ step); gust loads on fuselage, booms and VTOL lift rotors; ground-handling cross
 - **Tail gust loads:** each tail surface takes max(existing R35 load, CS-VLA 425/443 gust increment + 1 g balancing
   load); if no balancing load is available from the trim, the gust increment alone is used and the report says so. The
   tail boom (R26) sees the same load. V-tails: each panel takes the panel-normal component of the vertical gust (cos Γ)
-  and of the lateral gust (sin Γ), and is checked for the larger. CS-VLA 443's radius of gyration comes from the
-  layout's inertia estimate. Wing loads from a lateral gust (sideslip) are out of scope.
+  and of the lateral gust (sin Γ), and is checked for the larger. CS-VLA 443's yaw radius of gyration K is an
+  estimate built when the kit is planned (no layout inertia existed; the CAD inertia comes after the kit,
+  `fabrication/yaw_inertia.py`, Task 7 fix round 1): sizing's booked mass items placed on the layout, the wing and
+  tails as uniform strips across their projected spans at their aerodynamic centres, booms as uniform rods, the
+  cruise propulsion at the propeller and every other item (payload, battery and fuel included) as a uniform rod
+  along the fuselage; K = sqrt(I_zz/M) about that estimate's CG, l_t the x distance to the surface's aerodynamic
+  centre. K_gt falls back to its 0.88 upper bound when no breakdown is booked, and for the EPP tail spars, which
+  sizing books before its breakdown exists. Wing loads from a lateral gust (sideslip) are out of scope.
 - **EPP / foam wings:** the gust load goes to the structure that already carries the manoeuvre load (the foam wing's
   existing checks and rod); flutter GJ from that same structure.
 - **SITL injection:** the gust is a uniform wind pulse in time (distance converted at the airspeed). If the bridge does

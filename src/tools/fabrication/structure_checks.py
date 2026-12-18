@@ -28,6 +28,7 @@ from src.tools.fabrication.wing_parts import (
     first_rib_without_hole, panel_planform, panel_rib_stations, panel_start_m, tail_spar_depth_end_m,
 )
 from src.tools.fabrication.wing_stiffness import torsional_stiffness_nm2_at
+from src.tools.fabrication.yaw_inertia import yaw_gyration
 from src.tools.structures.flutter import FlutterEstimate, PanelGeometry, estimate_flutter, required_flutter_speed_ms
 from src.tools.structures.gust_loads import WingGustCase, tail_surface_panel_gust_n, wing_gust_basis, wing_gust_cases
 
@@ -147,11 +148,12 @@ def tail_members_from_tubes(layout: AircraftLayout, tubes: Mapping[str, TubeStoc
     return {t.name: (_tail_member(layout, t, tubes[t.name], tail_airfoil, settings),) for t in layout.tail_surfaces}
 
 
-def _tail_gust_record(sizing: SizingOutput, surface: PlacedTailSurface, cases: Sequence[WingGustCase],
-                      settings: FabricationSettings) -> TailGustRecord:
+def _tail_gust_record(sizing: SizingOutput, layout: AircraftLayout, surface: PlacedTailSurface,
+                      cases: Sequence[WingGustCase], settings: FabricationSettings) -> TailGustRecord:
     plan = surface.planform
     gust = tail_surface_panel_gust_n(cases, surface.dihedral_deg, plan.area_m2,
-                                     plan.semi_span_m * tail_panel_count(surface), plan.is_symmetric)
+                                     plan.semi_span_m * tail_panel_count(surface), plan.is_symmetric,
+                                     yaw_gyration(sizing, layout, surface))
     r35 = r35_panel_load_n(sizing, surface, settings)  # the R35 load alone, not the governing one
     return TailGustRecord(surface=surface.name, gust_panel_load_n=gust, r35_panel_load_n=r35,
                           governing="gust" if gust > r35 else "r35", balancing_load_included=False)
@@ -165,7 +167,7 @@ def tail_gust_records(sizing: SizingOutput, layout: AircraftLayout,
 
 def _tail_gust_records(sizing: SizingOutput, layout: AircraftLayout, cases: Sequence[WingGustCase],
                        settings: FabricationSettings) -> tuple[TailGustRecord, ...]:
-    return tuple(_tail_gust_record(sizing, t, cases, settings) for t in layout.tail_surfaces)
+    return tuple(_tail_gust_record(sizing, layout, t, cases, settings) for t in layout.tail_surfaces)
 
 
 def flutter_record(estimate: FlutterEstimate) -> FlutterRecord:

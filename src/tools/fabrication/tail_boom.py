@@ -10,8 +10,8 @@ A tail panel's load is the larger of (Task 7 of the gust-flutter plan):
   increment stands alone (`load_case_basis.GUST_METHOD_BASIS`).
 
 Limitations:
-- CS-VLA 443's K_gt takes its upper bound (`gust_loads.KGT_UPPER_BOUND`): no layout inertia exists when the kit is
-  planned.
+- CS-VLA 443's K_gt comes from a yaw radius of gyration estimated from the booked masses on the layout
+  (`yaw_inertia`, an estimate: the CAD inertia comes after the kit); its upper bound when no breakdown was booked.
 """
 
 import math
@@ -24,6 +24,7 @@ from src.tools.aero_cad.layout import AircraftLayout, PlacedTailSurface
 from src.tools.fabrication.tubes import (
     RATIO_EPS, KitUnavailable, LoadCase, design_gust_cases, flight_dynamic_pressure_pa, tube_ratio,
 )
+from src.tools.fabrication.yaw_inertia import yaw_gyration
 from src.tools.structures.gust_loads import tail_surface_panel_gust_n
 from src.units import G0
 
@@ -55,19 +56,21 @@ def r35_panel_load_n(sizing: SizingOutput, surface: PlacedTailSurface, settings:
     return tail_surface_load_n(sizing, surface.planform.area_m2 / tail_panel_count(surface), settings)
 
 
-def tail_panel_gust_load_n(sizing: SizingOutput, surface: PlacedTailSurface) -> float:
+def tail_panel_gust_load_n(sizing: SizingOutput, layout: AircraftLayout, surface: PlacedTailSurface) -> float:
     """One panel's gust load normal to its plane, the larger over the wing gust cases (`design_gust_cases`: V_C and
-    V_Cmax at the design's gust rating, if any): CS-VLA 425 on |cos G| U, 443 on |sin G| U. 0.0 for a record without
-    a cruise speed."""
+    V_Cmax at the design's gust rating, if any): CS-VLA 425 on |cos G| U, 443 on |sin G| U with K_gt from the yaw
+    radius of gyration of the booked masses on `layout` (`yaw_inertia`; the upper bound without a breakdown). 0.0 for
+    a record without a cruise speed."""
     plan = surface.planform
     span = plan.semi_span_m * tail_panel_count(surface)  # tip to tip when mirrored, the fin's height otherwise
     return tail_surface_panel_gust_n(design_gust_cases(sizing), surface.dihedral_deg, plan.area_m2, span,
-                                     plan.is_symmetric)
+                                     plan.is_symmetric, yaw_gyration(sizing, layout, surface))
 
 
-def tail_panel_load_n(sizing: SizingOutput, surface: PlacedTailSurface, settings: FabricationSettings) -> float:
+def tail_panel_load_n(sizing: SizingOutput, layout: AircraftLayout, surface: PlacedTailSurface,
+                      settings: FabricationSettings) -> float:
     """One panel's design load normal to its plane: the larger of R35 and its gust load."""
-    return max(r35_panel_load_n(sizing, surface, settings), tail_panel_gust_load_n(sizing, surface))
+    return max(r35_panel_load_n(sizing, surface, settings), tail_panel_gust_load_n(sizing, layout, surface))
 
 
 def _side_lever_m(surface: PlacedTailSurface, boom_z_m: float) -> float:
@@ -92,7 +95,7 @@ def tail_boom_loads(sizing: SizingOutput, layout: AircraftLayout, settings: Fabr
         return 0.0, 0.0
     pitch = side = torque = 0.0
     for surface in layout.tail_surfaces:
-        load = tail_panel_count(surface) * tail_panel_load_n(sizing, surface, settings)
+        load = tail_panel_count(surface) * tail_panel_load_n(sizing, layout, surface, settings)
         gamma = math.radians(surface.dihedral_deg)
         pitch += load * abs(math.cos(gamma))
         side += load * abs(math.sin(gamma))

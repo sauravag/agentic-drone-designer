@@ -168,9 +168,10 @@ def epp_wing_spar_mass_kg(wing: "WingSparInputs", settings: FabricationSettings 
 def tail_panel_inputs(surface: TailSurface, foam: EppFoam, wing: WingGustBasis,
                       settings: FabricationSettings = DEFAULT_FABRICATION) -> "TailPanelInputs":
     """One panel of a tail surface as the spar selection sees it: its design load (the larger of R35 and its gust
-    load over `wing`'s gust cases, CS-VLA 425/443 on the panel-normal components), length from the axis, the CAD
-    planform's root chord and taper, and the tail airfoil's thickness at the spar station. Sizing and the kit pass
-    the same `wing` (sizing builds it from its geometry, the kit `gust_loads.wing_gust_basis(sizing)`)."""
+    load over `wing`'s gust cases, CS-VLA 425/443 on the panel-normal components; K_gt at its upper bound, since
+    sizing books these spars before its mass breakdown, and so any yaw inertia estimate, exists), length from the
+    axis, the CAD planform's root chord and taper, and the tail airfoil's thickness at the spar station. Sizing and
+    the kit pass the same `wing` (sizing builds it from its geometry, the kit `gust_loads.wing_gust_basis(sizing)`)."""
     from src.tools.structures.spar_tube import (  # noqa: PLC0415 (lazy)
         TailPanelInputs, spar_station_thickness_ratio, tail_panel_load_n)
 

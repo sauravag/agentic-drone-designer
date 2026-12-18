@@ -54,7 +54,8 @@ SECTION_AS_BUILT: Final[str] = "As built: sized vs built"
 # Gust-flutter plan Task 7: what the tail gust check is, and that the balancing load is not included. Quoted from
 # load_case_basis.GUST_METHOD_BASIS's own sentences so the two cannot drift (kit-fix review M4).
 GUST_BASIS_SENTENCES: Final[tuple[str, ...]] = tuple(GUST_METHOD_BASIS.split(". "))
-TAIL_GUST_NOTE_OPENINGS: Final[tuple[str, ...]] = ("Each tail panel takes", "CS-VLA 425 adds the increment")
+TAIL_GUST_NOTE_OPENINGS: Final[tuple[str, ...]] = (
+    "Each tail panel takes", "The yaw radius of gyration K is an estimate", "CS-VLA 425 adds the increment")
 TAIL_GUST_NOTE: Final[str] = "Tail gust: " + ". ".join(
     next(s for s in GUST_BASIS_SENTENCES if s.startswith(opening)) for opening in TAIL_GUST_NOTE_OPENINGS) + "."
 # Kit-fix spec 5.5: "Fatigue/vibration of ply bearing at the lift-boom joints is not modelled; the report says so."

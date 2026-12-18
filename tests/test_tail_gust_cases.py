@@ -17,13 +17,15 @@ from src.tools.fabrication.load_case_basis import GUST_DERIVED_VELOCITY_MS, GUST
 from src.tools.fabrication.tail_boom import (
     r35_panel_load_n, tail_boom_loads, tail_panel_count, tail_panel_gust_load_n, tail_panel_load_n,
 )
+from src.tools.fabrication.yaw_inertia import yaw_gyration
 from src.tools.fabrication.tubes import elliptic_root_moment_nm
 from src.tools.fabrication.wing_parts import panel_start_m, tail_spar_loads
 from src.tools.sizing.mission_solver import size_aircraft
 from src.tools.structures import spar_tube
 from src.tools.structures.gust_basis import GUST_UDE_AT_VC_MS
 from src.tools.structures.gust_loads import (
-    panel_gust_load_n, tail_lift_slope_per_rad, vtail_gust_increment_n, wing_gust_basis, wing_gust_cases,
+    KGT_UPPER_BOUND, YawGyration, panel_gust_load_n, tail_lift_slope_per_rad, vertical_gust_alleviation,
+    vtail_gust_increment_n, wing_gust_basis, wing_gust_cases,
 )
 from tests.cad_helpers import fitted_layout
 from tests.reference_designs import CASES, saved_kit_design
@@ -62,18 +64,27 @@ def test_tail_panel_load_is_the_larger_of_r35_and_the_gust(g1):
     slope = tail_lift_slope_per_rad(_span_m(htail), plan.area_m2, is_fin=False)
     expected_gust = max(panel_gust_load_n(case, htail.dihedral_deg, plan.area_m2 / 2.0, slope)
                         for case in wing_gust_cases(wing_gust_basis(sizing)))
-    gust = tail_panel_gust_load_n(sizing, htail)
-    assert gust == pytest.approx(expected_gust, rel=REL) and gust > 0.0
+    gust = tail_panel_gust_load_n(sizing, layout, htail)
+    assert gust == pytest.approx(expected_gust, rel=REL) and gust > 0.0  # flat: pure 425, no K_gt
     r35 = r35_panel_load_n(sizing, htail, SETTINGS)
     assert r35 == pytest.approx(tail_boom.tail_surface_load_n(sizing, plan.area_m2 / 2.0, SETTINGS), rel=REL)
-    assert tail_panel_load_n(sizing, htail, SETTINGS) == max(r35, gust)
+    assert tail_panel_load_n(sizing, layout, htail, SETTINGS) == max(r35, gust)
 
 
 def test_a_record_without_a_cruise_speed_has_no_gust_load(g1):
     sizing, layout = g1
     legacy = sizing.model_copy(update={"v_cruise_ms": None})
     for surface in layout.tail_surfaces:
-        assert tail_panel_gust_load_n(legacy, surface) == 0.0
+        assert tail_panel_gust_load_n(legacy, layout, surface) == 0.0
+
+
+def _kgt(sizing, layout, surface, slope: float) -> float:
+    """K_gt of one panel from the yaw gyration estimate (CS-VLA 443), as the code under test should form it."""
+    plan = surface.planform
+    count = tail_panel_count(surface)
+    span = plan.semi_span_m * count
+    return vertical_gust_alleviation(yaw_gyration(sizing, layout, surface), plan.area_m2 / count,
+                                     plan.area_m2 / span, slope)
 
 
 def test_vtail_panel_gust_uses_its_normal_components(g1_vtail):
@@ -82,22 +93,81 @@ def test_vtail_panel_gust_uses_its_normal_components(g1_vtail):
     assert surface.planform.is_symmetric and 0.0 < surface.dihedral_deg < 90.0
     plan = surface.planform
     slope = tail_lift_slope_per_rad(_span_m(surface), plan.area_m2, is_fin=False)
-    expected = max(panel_gust_load_n(case, surface.dihedral_deg, plan.area_m2 / 2.0, slope)
+    kgt = _kgt(sizing, layout, surface, slope)
+    assert 0.0 < kgt < KGT_UPPER_BOUND
+    expected = max(panel_gust_load_n(case, surface.dihedral_deg, plan.area_m2 / 2.0, slope, kgt)
                    for case in wing_gust_cases(wing_gust_basis(sizing)))
-    assert tail_panel_gust_load_n(sizing, surface) == pytest.approx(expected, rel=REL)
-    assert tail_panel_load_n(sizing, surface, SETTINGS) == max(r35_panel_load_n(sizing, surface, SETTINGS),
-                                                                tail_panel_gust_load_n(sizing, surface))
+    assert tail_panel_gust_load_n(sizing, layout, surface) == pytest.approx(expected, rel=REL)
+    assert tail_panel_load_n(sizing, layout, surface, SETTINGS) == max(
+        r35_panel_load_n(sizing, surface, SETTINGS), tail_panel_gust_load_n(sizing, layout, surface))
 
 
-def test_fin_takes_the_lateral_gust(g1):
+def test_fin_takes_the_lateral_gust_with_k_gt_from_the_yaw_gyration(g1):
     sizing, layout = g1
     fin = _surface(layout, vertical=True)
     assert fin.dihedral_deg == 90.0 and tail_panel_count(fin) == 1
     plan = fin.planform
     slope = tail_lift_slope_per_rad(plan.semi_span_m, plan.area_m2, is_fin=True)
-    expected = max(vtail_gust_increment_n(case, slope, plan.area_m2)
-                   for case in wing_gust_cases(wing_gust_basis(sizing)))
-    assert tail_panel_gust_load_n(sizing, fin) == pytest.approx(expected, rel=REL)
+    kgt = _kgt(sizing, layout, fin, slope)
+    assert 0.0 < kgt < KGT_UPPER_BOUND
+    cases = wing_gust_cases(wing_gust_basis(sizing))
+    expected = max(vtail_gust_increment_n(case, slope, plan.area_m2, kgt=kgt) for case in cases)
+    gust = tail_panel_gust_load_n(sizing, layout, fin)
+    assert gust == pytest.approx(expected, rel=REL)
+    assert gust < max(vtail_gust_increment_n(case, slope, plan.area_m2) for case in cases)  # below the 0.88 bound
+
+
+def test_without_a_mass_breakdown_the_fin_falls_back_to_the_upper_bound(g1):
+    sizing, layout = g1
+    legacy = sizing.model_copy(update={"empty_mass_breakdown": {}})
+    fin = _surface(layout, vertical=True)
+    assert yaw_gyration(legacy, layout, fin) is None
+    plan = fin.planform
+    slope = tail_lift_slope_per_rad(plan.semi_span_m, plan.area_m2, is_fin=True)
+    expected = max(vtail_gust_increment_n(case, slope, plan.area_m2) for case in wing_gust_cases(wing_gust_basis(legacy)))
+    assert tail_panel_gust_load_n(legacy, layout, fin) == pytest.approx(expected, rel=REL)
+
+
+# CS-VLA 443: mu_gt = 2M/(rho0 c_t a_vt S_vt) (K/l_t)^2, K_gt = 0.88 mu_gt/(5.3 + mu_gt). Worked by hand for M 5 kg,
+# K 0.5 m, l_t 1.0 m, S 0.05 m^2, c 0.2 m, a 3.0 /rad, rho0 1.2249991558877558 kg/m^3:
+# mu_gt = 10 / (1.22499916 x 0.2 x 3.0 x 0.05) x 0.25 = 10 / 0.0367499747 x 0.25 = 68.0273; K_gt = 0.88 x 68.0273 /
+# 73.3273 = 0.81639.
+def test_k_gt_is_cs_vla_443_on_the_yaw_radius_of_gyration():
+    yaw = YawGyration(mass_kg=5.0, radius_m=0.5, arm_m=1.0)
+    assert vertical_gust_alleviation(yaw, 0.05, 0.2, 3.0) == pytest.approx(0.81639473, rel=1e-7)
+    assert vertical_gust_alleviation(None, 0.05, 0.2, 3.0) == KGT_UPPER_BOUND
+    with pytest.raises(ValueError, match="arm"):
+        vertical_gust_alleviation(YawGyration(5.0, 0.5, 0.0), 0.05, 0.2, 3.0)
+
+
+def _only(sizing, item: str):
+    """The sizing with all its MTOW booked as one item (the rest of the estimate then holds no mass)."""
+    return sizing.model_copy(update={"empty_mass_breakdown": {item: sizing.mtow_kg}, "empty_mass_kg": sizing.mtow_kg})
+
+
+def test_the_yaw_estimate_spreads_the_wing_across_its_projected_span(g1):
+    sizing, layout = g1
+    fin = _surface(layout, vertical=True)
+    yaw = yaw_gyration(_only(sizing, "wing"), layout, fin)
+    span = 2.0 * layout.wing.semi_span_m * math.cos(math.radians(layout.wing.dihedral_deg))
+    assert yaw.mass_kg == pytest.approx(sizing.mtow_kg, rel=REL)
+    assert yaw.radius_m == pytest.approx(span / math.sqrt(12.0), rel=REL)  # a uniform strip about its centre
+    assert yaw.arm_m == pytest.approx(abs(fin.planform.x_ac_m - layout.wing.x_ac_m), rel=REL)
+
+
+def test_the_yaw_estimate_puts_the_pod_items_along_the_fuselage(g1):
+    sizing, layout = g1
+    fin = _surface(layout, vertical=True)
+    yaw = yaw_gyration(_only(sizing, "avionics"), layout, fin)
+    assert yaw.radius_m == pytest.approx(layout.fuselage_length_m / math.sqrt(12.0), rel=REL)
+    assert yaw.arm_m == pytest.approx(abs(fin.planform.x_ac_m - layout.fuselage_length_m / 2.0), rel=REL)
+
+
+def test_the_yaw_estimate_books_the_whole_mtow(g1):
+    sizing, layout = g1
+    yaw = yaw_gyration(sizing, layout, _surface(layout, vertical=True))
+    assert yaw.mass_kg == pytest.approx(sizing.mtow_kg, rel=REL)
+    assert 0.0 < yaw.radius_m < layout.wing.semi_span_m
 
 
 def test_tail_gust_uses_the_designs_gust_rating(g1):
@@ -105,14 +175,14 @@ def test_tail_gust_uses_the_designs_gust_rating(g1):
     rated = sizing.model_copy(update={"gust_rating_ms": GUST_UDE_AT_VC_MS / 2.0})
     for surface in layout.tail_surfaces:
         # the increment is linear in U, and both cases' gusts scale by the same U / 15.2 (gust_velocities_ms)
-        assert tail_panel_gust_load_n(rated, surface) == pytest.approx(
-            tail_panel_gust_load_n(sizing, surface) / 2.0, rel=1e-12)
+        assert tail_panel_gust_load_n(rated, layout, surface) == pytest.approx(
+            tail_panel_gust_load_n(sizing, layout, surface) / 2.0, rel=1e-12)
 
 
 def test_tail_boom_moment_grows_with_the_gust_panel_load(g1, monkeypatch):
     sizing, layout = g1
     moment, torque = tail_boom_loads(sizing, layout, SETTINGS)
-    gust_governs = any(tail_panel_gust_load_n(sizing, t) > r35_panel_load_n(sizing, t, SETTINGS)
+    gust_governs = any(tail_panel_gust_load_n(sizing, layout, t) > r35_panel_load_n(sizing, t, SETTINGS)
                        for t in layout.tail_surfaces)
     monkeypatch.setattr(tail_boom, "tail_panel_gust_load_n", lambda *_: 0.0)
     r35_moment, r35_torque = tail_boom_loads(sizing, layout, SETTINGS)
@@ -124,7 +194,7 @@ def test_built_up_tail_spars_take_the_governing_panel_load(g1):
     sizing, layout = g1
     loads = tail_spar_loads(sizing, layout, SETTINGS)
     for t in layout.tail_surfaces:
-        expected = elliptic_root_moment_nm(tail_panel_load_n(sizing, t, SETTINGS), t.planform.semi_span_m,
+        expected = elliptic_root_moment_nm(tail_panel_load_n(sizing, layout, t, SETTINGS), t.planform.semi_span_m,
                                            panel_start_m(layout, t, SETTINGS))
         assert loads[t.name] == pytest.approx(expected, rel=REL)
 
@@ -163,6 +233,7 @@ def test_epp_tail_spar_sizing_and_kit_use_the_same_gust_load(monkeypatch):
         count = 2 if surface.is_symmetric else 1
         r35 = spar_tube.tail_panel_load_n(surface.area_m2 / count, foam.v_stall_ms, foam.v_loiter_ms, SETTINGS)
         slope = tail_lift_slope_per_rad(surface.span_m, surface.area_m2, is_fin=not surface.is_symmetric)
+        # K_gt at its upper bound: sizing books the EPP tail spars before its mass breakdown exists (ruling I1)
         gust = max(panel_gust_load_n(case, surface.dihedral_deg, surface.area_m2 / count, slope)
                    for case in wing_gust_cases(wing_gust_basis(sizing)))
         assert gust > 0.0 and load == pytest.approx(max(r35, gust), rel=REL)

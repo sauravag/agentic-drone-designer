@@ -17,8 +17,9 @@ from src.tools.fabrication.tubes import FIT_EPS_M, SparSegment, spar_member_at, 
 from src.tools.fabrication.wing_parts import (
     first_rib_without_hole, panel_planform, panel_start_m, spar_depth_at, tail_spar_tubes,
 )
+from src.tools.fabrication.yaw_inertia import yaw_gyration
 from src.tools.structures.gust_loads import (
-    panel_gust_load_n, tail_lift_slope_per_rad, wing_gust_basis, wing_gust_cases,
+    panel_gust_load_n, tail_lift_slope_per_rad, vertical_gust_alleviation, wing_gust_basis, wing_gust_cases,
 )
 from src.tools.fabrication.wing_stiffness import strip_gj_nm2, torsional_stiffness_nm2_at
 from src.tools.structures.flutter import in_calibrated_range
@@ -178,7 +179,10 @@ def test_v_tail_panels_take_the_panel_normal_gust_and_their_own_spar(g2_vtail):
     assert surface.planform.is_symmetric and 0.0 < surface.dihedral_deg < 90.0
     plan = surface.planform
     slope = tail_lift_slope_per_rad(2.0 * plan.semi_span_m, plan.area_m2, is_fin=False)
-    expected = max(panel_gust_load_n(case, surface.dihedral_deg, plan.area_m2 / tail_panel_count(surface), slope)
+    panel_area = plan.area_m2 / tail_panel_count(surface)
+    kgt = vertical_gust_alleviation(yaw_gyration(sizing, layout, surface), panel_area,
+                                    plan.area_m2 / (2.0 * plan.semi_span_m), slope)  # Task 7 I1: K_gt from the yaw
+    expected = max(panel_gust_load_n(case, surface.dihedral_deg, panel_area, slope, kgt)
                    for case in wing_gust_cases(wing_gust_basis(sizing)))
     (record,) = tail_gust_records(sizing, layout, SETTINGS)
     assert record.surface == surface.name and record.gust_panel_load_n == pytest.approx(expected)

@@ -20,10 +20,10 @@ from src.tools.structures.gust_basis import (
 from src.units import G0
 
 __all__ = [
-    "DOWNWASH_FACTOR", "FIN_END_PLATE_FACTOR", "KGT_UPPER_BOUND", "WingGustBasis", "WingGustCase",
+    "DOWNWASH_FACTOR", "FIN_END_PLATE_FACTOR", "KGT_UPPER_BOUND", "WingGustBasis", "WingGustCase", "YawGyration",
     "gust_alleviation_factor", "gust_load_factor", "gust_mass_ratio", "gust_velocities_ms", "htail_gust_increment_n",
     "panel_gust_load_n", "pratt_load_factor", "rating_warning", "tail_lift_slope_per_rad", "tail_surface_panel_gust_n",
-    "vtail_gust_increment_n", "wing_gust_basis", "wing_gust_cases",
+    "vertical_gust_alleviation", "vtail_gust_increment_n", "wing_gust_basis", "wing_gust_cases",
 ]
 
 RHO0: Final[float] = air_properties(0.0)[0]  # sea-level density, the same as tubes.SEA_LEVEL_DENSITY_KG_M3
@@ -31,8 +31,8 @@ FIN_END_PLATE_FACTOR: Final[float] = 1.55  # Raymer end-plate factor on a fin's 
 # FLAGGED ESTIMATE: no downwash model exists; (1 - d eps/d alpha) = 1 is conservative, as
 # load_case_basis.GUST_METHOD_BASIS records.
 DOWNWASH_FACTOR: Final[float] = 1.0
-# FLAGGED ESTIMATE: CS-VLA 443 K_gt = 0.88 mu_gt/(5.3 + mu_gt) tends to its numerator as mu_gt -> infinity. No layout
-# inertia estimate exists when the kit is planned (the CAD inertia comes after it), so the conservative bound is used.
+# CS-VLA 443 K_gt = 0.88 mu_gt/(5.3 + mu_gt) tends to its numerator as mu_gt -> infinity: the conservative fallback
+# when no yaw radius of gyration can be estimated (no booked mass breakdown: `vertical_gust_alleviation`).
 KGT_UPPER_BOUND: Final[float] = KG_NUMERATOR
 _HALF: Final[float] = 0.5
 _MU_NUMERATOR: Final[float] = 2.0  # mu_g = 2 (M/S) / (rho c a)
@@ -158,10 +158,34 @@ def htail_gust_increment_n(case: WingGustCase, lift_slope_per_rad: float, area_m
     return _tail_increment_n(case.alleviation, case, lift_slope_per_rad, area_m2, gust_ms) * DOWNWASH_FACTOR
 
 
+@dataclass(frozen=True)
+class YawGyration:
+    """CS-VLA 443's mass terms: the aircraft mass M (kg), its yaw radius of gyration K (m) and the distance l_t (m) from
+    its CG to the vertical surface's lift centre."""
+
+    mass_kg: float
+    radius_m: float
+    arm_m: float
+
+
+def vertical_gust_alleviation(yaw: Optional[YawGyration], area_m2: float, mean_chord_m: float,
+                              lift_slope_per_rad: float) -> float:
+    """CS-VLA 443: K_gt = 0.88 mu_gt/(5.3 + mu_gt), mu_gt = 2M/(rho0 c_t a_vt S_vt) (K/l_t)^2, for a vertical surface
+    of `area_m2`, `mean_chord_m` and `lift_slope_per_rad`; KGT_UPPER_BOUND when `yaw` is None."""
+    if yaw is None:
+        return KGT_UPPER_BOUND
+    if not (yaw.arm_m > 0.0 and yaw.radius_m > 0.0 and yaw.mass_kg > 0.0):
+        raise ValueError(f"CS-VLA 443 needs a positive mass, radius of gyration and tail arm, got {yaw}")
+    mass_ratio = (_MU_NUMERATOR * yaw.mass_kg / (RHO0 * mean_chord_m * lift_slope_per_rad * area_m2)
+                  * (yaw.radius_m / yaw.arm_m) ** 2)
+    return gust_alleviation_factor(mass_ratio)
+
+
 def vtail_gust_increment_n(case: WingGustCase, lift_slope_per_rad: float, area_m2: float,
-                           gust_ms: Optional[float] = None) -> float:
-    """CS-VLA 443 with K_gt = KGT_UPPER_BOUND. Signed like `htail_gust_increment_n`."""
-    return _tail_increment_n(KGT_UPPER_BOUND, case, lift_slope_per_rad, area_m2, gust_ms)
+                           gust_ms: Optional[float] = None, kgt: float = KGT_UPPER_BOUND) -> float:
+    """CS-VLA 443 in SI: 0.5 rho0 K_gt U V a_vt S_vt (`vertical_gust_alleviation`; the upper bound by default). Signed
+    like `htail_gust_increment_n`."""
+    return _tail_increment_n(kgt, case, lift_slope_per_rad, area_m2, gust_ms)
 
 
 def tail_lift_slope_per_rad(span_m: float, area_m2: float, is_fin: bool) -> float:
@@ -171,21 +195,23 @@ def tail_lift_slope_per_rad(span_m: float, area_m2: float, is_fin: bool) -> floa
 
 
 def panel_gust_load_n(case: WingGustCase, dihedral_deg: float, panel_area_m2: float,
-                      lift_slope_per_rad: float) -> float:
-    """Panel-normal gust load magnitude: max(425 on U |cos G|, 443 on U |sin G|); a flat panel is pure 425, a fin
-    pure 443. The sign of the case gust is ignored (always >= 0)."""
+                      lift_slope_per_rad: float, kgt: float = KGT_UPPER_BOUND) -> float:
+    """Panel-normal gust load magnitude: max(425 on U |cos G|, 443 on U |sin G| with `kgt`); a flat panel is pure
+    425, a fin pure 443. The sign of the case gust is ignored (always >= 0)."""
     gamma = math.radians(dihedral_deg)
     gust = abs(case.gust_ms)
     horizontal = htail_gust_increment_n(case, lift_slope_per_rad, panel_area_m2, abs(math.cos(gamma)) * gust)
-    vertical = vtail_gust_increment_n(case, lift_slope_per_rad, panel_area_m2, abs(math.sin(gamma)) * gust)
+    vertical = vtail_gust_increment_n(case, lift_slope_per_rad, panel_area_m2, abs(math.sin(gamma)) * gust, kgt)
     return max(horizontal, vertical)
 
 
 def tail_surface_panel_gust_n(cases: Iterable[WingGustCase], dihedral_deg: float, area_m2: float, span_m: float,
-                              is_symmetric: bool) -> float:
+                              is_symmetric: bool, yaw: Optional[YawGyration] = None) -> float:
     """One panel's gust load (N, normal to it) of a tail surface, the larger over `cases` (`panel_gust_load_n`): the
     surface's whole area and span (tip to tip when mirrored, the fin's height otherwise), half of each on a mirrored
-    panel; 0.0 with no case. The trim balancing load is not added (none is available: `load_case_basis`)."""
+    panel; 0.0 with no case. K_gt is the panel's own (its area, mean chord area / span and slope) on `yaw`, or the
+    upper bound without one. The trim balancing load is not added (none is available: `load_case_basis`)."""
     panels = 2 if is_symmetric else 1
     slope = tail_lift_slope_per_rad(span_m, area_m2, is_fin=not is_symmetric)
-    return max((panel_gust_load_n(case, dihedral_deg, area_m2 / panels, slope) for case in cases), default=0.0)
+    kgt = vertical_gust_alleviation(yaw, area_m2 / panels, area_m2 / span_m, slope)
+    return max((panel_gust_load_n(case, dihedral_deg, area_m2 / panels, slope, kgt) for case in cases), default=0.0)
