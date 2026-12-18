@@ -1,6 +1,7 @@
 """Task 6: `build_kit` assembles every part, tube and strip of the laser-cut kit; `kit_mass_items` weighs it."""
 
 import dataclasses
+import itertools
 import json
 import math
 import re
@@ -15,7 +16,9 @@ from src.tools.aero_cad import mass_properties as mp
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.clearance import prop_clearance
 from src.tools.aero_cad.layout import FUSELAGE_PROFILE, TAIL_AIRFOIL_NAME, fuselage_radius_at
-from src.tools.fabrication.build_kit import MITRE_LABELS, _covering, build_kit, socket_end_m, spar_tubes
+from src.tools.fabrication.build_kit import (
+    MITRE_LABELS, _covering, build_kit, clash_exempt, socket_end_m, spar_tubes,
+)
 from src.tools.fabrication.fittings import join_notes
 from src.tools.fabrication.fuselage_parts import STRINGER_COUNT, former_stations, socket_axis_m
 from src.tools.fabrication.kit import (
@@ -38,7 +41,7 @@ from src.tools.gear import GEAR_FRACTION, GearGeometry
 from tests.sizing_helpers import sizing_output_gear
 from tests.cad_helpers import _fitted_layout, hole_diameters, part_solid, tube_solid
 from tests.cad_helpers import _test_battery, real_components
-from tests.test_fabrication_fuselage import _assert_no_intersections
+from tests.test_fabrication_fuselage import _common_volume
 
 SETTINGS = DEFAULT_FABRICATION
 MASS_REL = 1e-6
@@ -114,9 +117,21 @@ def test_group_3_is_unavailable(kit_designs, g1_kit_inputs):
         build_kit(sizing, layout, airfoil, (), SETTINGS)
 
 
-def _mitre_name(label: str) -> str:
-    """`_assert_no_intersections` skips pairs whose names both start with 'socket'."""
-    return f"socket {label}" if label in MITRE_LABELS else label
+def _assert_kit_clear(kit, extra: tuple = ()) -> None:
+    """No two kit parts, tubes or `extra` (label, solid) intersect, except the tube pairs that share volume by design
+    (`build_kit.clash_exempt`: the centreline mitre, including root inserts, and an insert in its host; Task 6 review
+    C2: the kit's own rule, not a test-side label list)."""
+    tubes = {t.label: t for t in kit.tubes}
+    solids = [(p.label, part_solid(p, SETTINGS)) for p in kit.parts]
+    solids += [(t.label, tube_solid(t)) for t in kit.tubes]
+    for (la, a), (lb, b) in itertools.combinations([*solids, *extra], 2):
+        if la in tubes and lb in tubes and clash_exempt(tubes[la], tubes[lb], kit.spar):
+            continue
+        ba, bb = a.bounding_box(), b.bounding_box()
+        if any(lo_a >= hi_b or lo_b >= hi_a for lo_a, hi_a, lo_b, hi_b in zip(ba.min, ba.max, bb.min, bb.max)):
+            continue
+        volume = _common_volume(a, b)
+        assert volume < 1e-12, f"{la} intersects {lb}: {volume:.3e} m^3"
 
 
 @pytest.mark.parametrize("case", KIT_CASES)
@@ -127,9 +142,7 @@ def test_every_reference_design_in_group_1_2_gets_a_kit(case, request):
     spar = request.getfixturevalue(f"{case}_kit_inputs")[2]
     assert kit.spar == spar
     assert kit.parts and kit.tubes and kit.linear
-    solids = [(p.label, part_solid(p, SETTINGS)) for p in kit.parts]
-    solids += [(_mitre_name(t.label), tube_solid(t)) for t in kit.tubes]
-    _assert_no_intersections(solids)
+    _assert_kit_clear(kit)
 
 
 def test_only_the_centreline_mitre_is_exempt():
@@ -614,10 +627,8 @@ def test_vtail_root_block_rings_the_boom_and_carries_both_root_ribs(case, vtail_
 @pytest.mark.parametrize("case", VTAIL_CASES)
 def test_vtail_kit_parts_and_tubes_do_not_intersect(case, vtail_kits):
     c = vtail_kits[case]
-    solids = [(p.label, part_solid(p, SETTINGS)) for p in c.kit.parts]
-    solids += [(_mitre_name(t.label), tube_solid(t)) for t in c.kit.tubes]
     motor = next(p for p in c.placed if p.name == "cruise_motor")
-    _assert_no_intersections([*solids, ("cruise_motor", motor.solid())])
+    _assert_kit_clear(c.kit, (("cruise_motor", motor.solid()),))
 
 
 def test_vtail_kit_parts_fit_the_bed(vtail_kits):
@@ -750,10 +761,8 @@ def test_vtail_root_block_in_the_tail_cone_clears_every_part(case, station, in_p
     block = next(p for p in kit.parts if p.label == "VR-1")
     assert (block.location.position.X < layout.fuselage_length_m) == in_pod
     assert (TAIL_CONE_SLOT_NOTE in kit.notes) == in_pod
-    solids = [(p.label, part_solid(p, SETTINGS)) for p in kit.parts]
-    solids += [(_mitre_name(t.label), tube_solid(t)) for t in kit.tubes]
     motor = next(p for p in placed if p.name == "cruise_motor")
-    _assert_no_intersections([*solids, ("cruise_motor", motor.solid())])
+    _assert_kit_clear(kit, (("cruise_motor", motor.solid()),))
 
 
 def test_no_tail_cone_slot_note_when_the_root_block_is_aft_of_the_pod(vtail_kits):
