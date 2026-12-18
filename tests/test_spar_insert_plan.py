@@ -185,6 +185,24 @@ def test_capacity_refusal_names_the_deepest_tube_with_two_inserts():
                             f"{MAX_INSERTS_PER_MEMBER} bonded inserts needs ×1.30 its bending capacity)")
 
 
+@pytest.mark.parametrize("ratio", [1.0, 1.004])
+def test_a_multiplier_that_prints_as_one_is_never_quoted_and_keeps_a_capacity_cause(ratio):
+    """Task 6 fix round 2: a multiplier rounding to ≤ 1.00 at the printed precision is "no multiplier" (never
+    "×1.00"), and with no `binding` the refusal still carries a capacity cause, so the critic reads it as one."""
+    cases = ((_moment_for_ratio(T(14, 8), ratio), 0.0),)
+    refusal = capacity_refusal(0.059, 0.0153, cases, S)
+    assert "×" not in str(refusal) and getattr(refusal, "multiplier", None) is None
+    assert isinstance(refusal, WingCapacityRefusal) and refusal.cause == "strength"
+    assert refusal.od_m == pytest.approx(0.014) and refusal.y_m == 0.059
+    record = spar_insert_plan.refusal_capacity(refusal)
+    assert record is not None and record.multiplier is None
+
+
+def test_a_multiplier_just_above_the_printed_one_is_quoted():
+    cases = ((_moment_for_ratio(T(14, 8), 1.006), 0.0),)
+    assert "needs ×1.01 its bending capacity" in str(capacity_refusal(0.059, 0.0153, cases, S))
+
+
 def test_multiplier_equals_the_ratio_in_pure_bending():
     cases = ((25.0, 0.0), (10.0, 0.0))
     assert bending_multiplier_needed(T(14, 12), cases, S) == pytest.approx(tube_ratio(T(14, 12), cases, S))
