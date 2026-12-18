@@ -752,3 +752,21 @@ def test_the_node_forecasts_the_gap_of_a_refused_overwrap(monkeypatch) -> None:
     assert asked == [pytest.approx(1.03)]
     assert plan.lever == "aspect_ratio" and plan.forecast_m == (GAP, GAP)
     assert "forecasts the overwrap gap 43.0 → 43.0 mm at the next root step, so the root stays" in plan.summary()
+
+
+def test_an_aspect_ratio_step_re_opens_the_root_lever() -> None:
+    """Ruling (Task 6 fix round 1, g1_hand): after every AR step the root lever re-opens, still gated by the forecast
+    at the new AR; an undone root step spends the root only until the next AR step."""
+    from src.agent.wing_levers import root_spent
+
+    undone = {"wing_capacity": {"reading": {"root_scale": 1.03, "aspect_ratio": 12.0}, "verdict": "undone",
+                                "lever": "undo_root+aspect_ratio"}}
+    assert not root_spent([undone])  # the AR step in the same pass re-opens it
+    spent = {"wing_capacity": {"reading": {"root_scale": 1.03, "aspect_ratio": 10.43}, "verdict": "undone",
+                               "lever": "undo_root"}}
+    assert root_spent([undone, spent])
+    ar = {"wing_capacity": {"reading": {"root_scale": 1.0, "aspect_ratio": 10.43}, "verdict": "",
+                            "lever": "aspect_ratio"}}
+    assert not root_spent([undone, spent, ar])
+    reading = CapacityReading(1.0, 9.07, refused=True, cause="overwrap_gap", shortfall=GAP)
+    assert plan_capacity(reading, [undone, spent, ar], growth_forecast=(GAP, GAP - 0.010)).lever == "root"

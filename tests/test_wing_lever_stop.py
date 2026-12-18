@@ -62,7 +62,8 @@ def test_a_lever_step_past_the_hand_launch_limit_stops_the_levers_at_once() -> N
 
 def test_the_levers_run_while_the_mass_stays_within_the_limit() -> None:
     within = _refused(1.03, 9.07, 7.7, pod_m=0.163, pod_width_m=0.171)
-    assert plan_capacity(within, SPIRAL).lever == "aspect_ratio"
+    # the spiral's last pass stepped the AR, which re-opens the root lever (ruling, Task 6 fix round 1)
+    assert plan_capacity(within, SPIRAL).lever == "root"
 
 
 def test_a_first_pass_over_the_limit_still_tries_the_levers() -> None:
@@ -97,7 +98,7 @@ def test_the_stopped_stage_gate_is_unfixable_and_names_the_limit() -> None:
 def test_within_the_limit_the_stage_gate_keeps_its_lever() -> None:
     state = _stage_state(7.7)
     plan = nodes._capacity_plan(state)
-    assert not plan.stopped and plan.lever == "aspect_ratio"
+    assert not plan.stopped and plan.lever == "root"  # the AR step re-opened the root (Task 6 fix round 1 ruling)
 
 
 @pytest.mark.parametrize("kg", [9.07, 9.0])

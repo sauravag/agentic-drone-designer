@@ -12,7 +12,7 @@ critic is stateless between passes, so each pass's reading is logged (`CapacityP
 next pass compares against it. A design with neither growth nor a refusal logs nothing (its run is unchanged).
 """
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any, Final, Literal, Mapping, Optional, Sequence
 
 from src.schemas.knobs import (DEFAULT_ASPECT_RATIO, MIN_POD_DIAMETER_KEY, OVERRIDE_BOUNDS, ROOT_THICKNESS_CAP,
@@ -21,6 +21,7 @@ from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import CADArtifacts, SizingOutput, WingCapacityFailure
 from src.tools.fabrication.kit_pod import MAX_POD_GROWTH, POD_DIAMETER_TOLERANCE_M
 from src.tools.fabrication.overwrap import OVERWRAP_GAP_CAUSE
+from src.tools.structures.gust_loads import rating_warning
 from src.tools.sizing.topology import (GROUP1_UPPER_KG, GROUP2_UPPER_KG, GROUP3_UPPER_KG, hand_launch_limits,
                                        resolved_launch_method)
 
@@ -35,7 +36,7 @@ GROWTH_TOLERANCE_M: Final[float] = POD_DIAMETER_TOLERANCE_M  # the pod search's 
 # sourced figure; capped at the pod search's own MAX_POD_GROWTH over the first pod the run was refused on.
 POD_WIDTH_STEP: Final[float] = 1.15
 VALUE_TOLERANCE: Final[float] = 1e-9
-Move = Literal["", "root", "pod_width", "aspect_ratio"]
+Move = Literal["", "root", "pod_width", "aspect_ratio", "gust_rating"]
 Verdict = Literal["", "kept", "undone"]
 GROUP_LIMITS_KG: Final[dict[int, float]] = {1: GROUP1_UPPER_KG, 2: GROUP2_UPPER_KG, 3: GROUP3_UPPER_KG}
 NO_GROUP_LIMIT: Final[int] = 3  # with no group asked for, ISR-Forge still designs nothing above Group 3
@@ -205,7 +206,8 @@ def _percent(before: float, after: float) -> str:
 # Why a compared root step is undone (`step_helped` False); a stage failure names its own (`plan_after_stage_failure`).
 NO_REDUCTION_REASON: Final[str] = "it did not reduce the pod growth or the shortfall"
 MOVE_WORDS: Final[dict[str, str]] = {"root": "a thicker root", "pod_width": "a wider pod (EPP minimum pod width)",
-                                     "aspect_ratio": "a lower aspect ratio"}
+                                     "aspect_ratio": "a lower aspect ratio",
+                                     "gust_rating": "a gust rating below the standard's"}
 
 
 @dataclass(frozen=True)
@@ -223,6 +225,10 @@ class CapacityPlan:
     forecast_m: Optional[tuple[float, float]] = None  # the overwrap growth now and at the next root scale
     stopped: bool = False  # a lever step pushed the design past a hard requirement limit: no lever moves (review I1)
     undo_reason: str = NO_REDUCTION_REASON  # why an "undone" verdict undid the step (the summary says it)
+    # Task 6 decision A: the levers stopped at a hard limit, so the design falls back to a gust rating (move
+    # "gust_rating"), searched with the levers put back where the run's first capacity pass found them (`restore`)
+    gust_rating_ms: Optional[float] = None
+    restore: tuple[tuple[str, float], ...] = ()
 
     @property
     def growth_stays(self) -> bool:
@@ -238,7 +244,8 @@ class CapacityPlan:
         """The critic log's record of this pass (the next pass reads it back)."""
         return {"reading": asdict(self.reading), "verdict": self.verdict, "lever": self.lever,
                 "pod_width_m": self.pod_width_m, "cost": self.cost,
-                "forecast_m": None if self.forecast_m is None else list(self.forecast_m), "stopped": self.stopped}
+                "forecast_m": None if self.forecast_m is None else list(self.forecast_m), "stopped": self.stopped,
+                "gust_rating_ms": self.gust_rating_ms}
 
     def summary(self) -> str:
         """One sentence for the critic log's summary."""
@@ -256,7 +263,9 @@ class CapacityPlan:
             now, then = self.forecast_m  # type: ignore[misc]  # growth_stays: not None
             parts.append(f"the kit pod search forecasts the overwrap growth {now * 1e3:.1f} → {then * 1e3:.1f} mm at "
                          f"the next root step, so the root stays and the pod search's growth stands")
-        if self.move:
+        if self.move == "gust_rating" and self.gust_rating_ms is not None:
+            parts.append(f"fallback: {rating_warning(self.gust_rating_ms)}")
+        elif self.move:
             parts.append(f"next lever: {MOVE_WORDS[self.move]}")
         return f"Wing capacity: {'; '.join(parts)}." if parts else ""
 
@@ -274,8 +283,36 @@ def _records(history: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
 
 
 def root_spent(history: Sequence[Mapping[str, Any]]) -> bool:
-    """A root step was undone earlier in the run, so the root lever steps no further (nor is a step forecast)."""
-    return any(record.get("verdict") == "undone" for record in _records(history))
+    """A root step was undone since the run's last aspect-ratio step, so the root lever steps no further (nor is a step
+    forecast) until the next one. Ruling (Task 6 fix round 1, g1_hand): every AR step re-opens the root lever, gated
+    by the forecast at the new AR, so the root still comes before the next AR step at each state."""
+    spent = False
+    for record in _records(history):
+        lever = str(record.get("lever", ""))
+        if record.get("verdict") == "undone":
+            spent = True
+        if "aspect_ratio" in lever.split("+"):
+            spent = False
+    return spent
+
+
+def restored_levers(history: Sequence[Mapping[str, Any]], overrides: Mapping[str, float]) -> dict[str, float]:
+    """`overrides` with the capacity levers (root, EPP pod width, aspect ratio) put back where the run's first capacity
+    pass found them (Task 6 decision A: the gust rating is searched from the design the user asked for, not the one
+    the levers pushed past its limit)."""
+    records = _records(history)
+    if not records:
+        return dict(overrides)
+    first = _reading_of(records[0])
+    return {**overrides, ROOT_THICKNESS_SCALE_KEY: first.root_scale, MIN_POD_DIAMETER_KEY: first.pod_width_m,
+            "aspect_ratio": first.aspect_ratio}
+
+
+def with_gust_rating(plan: CapacityPlan, rating_ms: float, restored: Mapping[str, float]) -> CapacityPlan:
+    """The stopped plan's fallback: the gust rating, and the levers to put back (`restored_levers`)."""
+    restore = tuple((key, restored[key]) for key in (ROOT_THICKNESS_SCALE_KEY, MIN_POD_DIAMETER_KEY, "aspect_ratio")
+                    if key in restored)
+    return replace(plan, move="gust_rating", gust_rating_ms=rating_ms, restore=restore)
 
 
 def plan_after_stage_failure(history: Sequence[Mapping[str, Any]], overrides: Mapping[str, float], stage: str,
