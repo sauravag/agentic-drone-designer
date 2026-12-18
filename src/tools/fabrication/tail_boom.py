@@ -25,7 +25,7 @@ from src.tools.fabrication.tubes import (
     RATIO_EPS, KitUnavailable, LoadCase, design_gust_cases, flight_dynamic_pressure_pa, tube_ratio,
 )
 from src.tools.fabrication.yaw_inertia import yaw_gyration
-from src.tools.structures.gust_loads import tail_surface_panel_gust_n
+from src.tools.structures.gust_loads import panel_count, tail_surface_panel_gust_n
 from src.units import G0
 
 SIDE_LOAD_EPS: Final[float] = 1e-9  # |sin G| below this: a flat tail panel, no side load
@@ -47,8 +47,8 @@ class BoomTipMass:
 
 
 def tail_panel_count(surface: PlacedTailSurface) -> int:
-    """Panels of a tail surface: two for a mirrored one (H-tail, V-tail), one for a fin."""
-    return 2 if surface.planform.is_symmetric else 1
+    """Panels of a tail surface (`gust_loads.panel_count`): two for a mirrored one, one for a fin."""
+    return panel_count(surface.planform.is_symmetric)
 
 
 def r35_panel_load_n(sizing: SizingOutput, surface: PlacedTailSurface, settings: FabricationSettings) -> float:

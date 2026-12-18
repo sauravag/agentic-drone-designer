@@ -29,7 +29,7 @@ from src.tools.sizing.layouts import (DEFAULT_WING_STATION, TAIL_AIRFOIL_NAME, W
                                       trapezoid_root_chord_m)
 from src.tools.structures.foam_impact import (BELLY_PAD_LENGTH_FRACTION, BLOCK_WIDTH_FRACTION, nose_frontal_area_m2,
                                               nose_speed_ms, sizing_nose_length_m, sizing_pad_thickness_m)
-from src.tools.structures.gust_loads import WingGustBasis, tail_surface_panel_gust_n, wing_gust_cases
+from src.tools.structures.gust_loads import WingGustBasis, panel_count, tail_surface_panel_gust_n, wing_gust_cases
 
 if TYPE_CHECKING:  # the spar selection imports the kit's tube checks (and so the CAD stack): loaded lazily below
     from src.tools.structures.spar_tube import TailPanelInputs, WingSparInputs
@@ -43,7 +43,6 @@ BELLY_PAD_MIN_THICKNESS_M: Final[float] = DEFAULT_EPP_BELLY_PAD_THICKNESS_M
 NOSE_BLOCK_MIN_LENGTH_M: Final[float] = DEFAULT_EPP_NOSE_BLOCK_LENGTH_M
 BLOCK_CRUSH_ALLOW_PA: Final[float] = DEFAULT_EPP_BLOCK_CRUSH_ALLOW_PA
 POD_WIDEST_RADIUS_FRACTION: Final[float] = 0.5  # the wing station sits on the pod's constant section: r = D / 2
-TAIL_PANELS_MIRRORED: Final[int] = 2  # an H-tail or V-tail has two panels, a fin one
 
 
 @dataclass(frozen=True)
@@ -175,7 +174,7 @@ def tail_panel_inputs(surface: TailSurface, foam: EppFoam, wing: WingGustBasis,
     from src.tools.structures.spar_tube import (  # noqa: PLC0415 (lazy)
         TailPanelInputs, spar_station_thickness_ratio, tail_panel_load_n)
 
-    panels = TAIL_PANELS_MIRRORED if surface.is_symmetric else 1
+    panels = panel_count(surface.is_symmetric)
     gust = tail_surface_panel_gust_n(wing_gust_cases(wing), surface.dihedral_deg, surface.area_m2, surface.span_m,
                                      surface.is_symmetric)
     return TailPanelInputs(
@@ -192,7 +191,7 @@ def epp_tail_spar_mass_kg(surface: TailSurface, foam: EppFoam, wing: WingGustBas
     (telescoping down where needed) and running the whole panel from the axis."""
     from src.tools.structures.spar_tube import epp_tail_spar, tail_spar_mass_kg  # noqa: PLC0415 (lazy)
 
-    panels = TAIL_PANELS_MIRRORED if surface.is_symmetric else 1
+    panels = panel_count(surface.is_symmetric)
     spar = epp_tail_spar(tail_panel_inputs(surface, foam, wing, settings), settings)
     return panels * tail_spar_mass_kg(spar, settings)
 

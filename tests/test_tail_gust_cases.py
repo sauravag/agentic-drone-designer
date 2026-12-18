@@ -285,3 +285,14 @@ def test_epp_sizing_books_its_tail_spars_with_the_runs_settings(monkeypatch):
     size_aircraft(CASES["g1_epp_hand"], {GUST_RATING_KEY: G1_EPP_HAND_RATING_MS},
                   kit_structure=KitStructure(run_settings, 0.176))
     assert seen and all(s is run_settings for s in seen)
+
+
+def test_one_rule_counts_a_tail_surfaces_panels(g1):
+    """Review minor 3: the panel count has one home (gust_loads.panel_count), used by the kit, EPP sizing and the
+    gust maths alike."""
+    from src.tools.sizing import epp_mass  # noqa: PLC0415
+    from src.tools.structures.gust_loads import panel_count  # noqa: PLC0415
+
+    assert (panel_count(True), panel_count(False)) == (2, 1)
+    assert all(tail_panel_count(t) == panel_count(t.planform.is_symmetric) for t in g1[1].tail_surfaces)
+    assert not hasattr(epp_mass, "TAIL_PANELS_MIRRORED")

@@ -22,7 +22,7 @@ from src.units import G0
 __all__ = [
     "DOWNWASH_FACTOR", "FIN_END_PLATE_FACTOR", "KGT_UPPER_BOUND", "WingGustBasis", "WingGustCase", "YawGyration",
     "gust_alleviation_factor", "gust_load_factor", "gust_mass_ratio", "gust_velocities_ms", "htail_gust_increment_n",
-    "panel_gust_load_n", "pratt_load_factor", "rating_warning", "tail_lift_slope_per_rad", "tail_surface_panel_gust_n",
+    "panel_count", "panel_gust_load_n", "pratt_load_factor", "rating_warning", "tail_lift_slope_per_rad", "tail_surface_panel_gust_n",
     "vertical_gust_alleviation", "vtail_gust_increment_n", "wing_gust_basis", "wing_gust_cases",
 ]
 
@@ -35,6 +35,7 @@ DOWNWASH_FACTOR: Final[float] = 1.0
 # when no yaw radius of gyration can be estimated (no booked mass breakdown: `vertical_gust_alleviation`).
 KGT_UPPER_BOUND: Final[float] = KG_NUMERATOR
 _HALF: Final[float] = 0.5
+MIRRORED_PANELS: Final[int] = 2  # a mirrored tail surface's panels (`panel_count`)
 _MU_NUMERATOR: Final[float] = 2.0  # mu_g = 2 (M/S) / (rho c a)
 
 
@@ -188,6 +189,12 @@ def vtail_gust_increment_n(case: WingGustCase, lift_slope_per_rad: float, area_m
     return _tail_increment_n(kgt, case, lift_slope_per_rad, area_m2, gust_ms)
 
 
+def panel_count(is_symmetric: bool) -> int:
+    """Panels of a tail surface: two for a mirrored one (H-tail, V-tail), one for a fin. The one rule the kit, EPP
+    sizing and the gust maths share."""
+    return MIRRORED_PANELS if is_symmetric else 1
+
+
 def tail_lift_slope_per_rad(span_m: float, area_m2: float, is_fin: bool) -> float:
     """Helmbold on span^2/area; a fin's aspect ratio is multiplied by FIN_END_PLATE_FACTOR."""
     aspect = span_m**2 / area_m2
@@ -211,7 +218,7 @@ def tail_surface_panel_gust_n(cases: Iterable[WingGustCase], dihedral_deg: float
     surface's whole area and span (tip to tip when mirrored, the fin's height otherwise), half of each on a mirrored
     panel; 0.0 with no case. K_gt is the panel's own (its area, mean chord area / span and slope) on `yaw`, or the
     upper bound without one. The trim balancing load is not added (none is available: `load_case_basis`)."""
-    panels = 2 if is_symmetric else 1
+    panels = panel_count(is_symmetric)
     slope = tail_lift_slope_per_rad(span_m, area_m2, is_fin=not is_symmetric)
     kgt = vertical_gust_alleviation(yaw, area_m2 / panels, area_m2 / span_m, slope)
     return max((panel_gust_load_n(case, dihedral_deg, area_m2 / panels, slope, kgt) for case in cases), default=0.0)
