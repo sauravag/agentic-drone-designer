@@ -32,7 +32,7 @@ from src.schemas.state import DesignState, FailureKind, SizingOutput, StageError
 from src.tools.cost.estimate import NO_CAD_REASON
 from src.tools.cost.snapshot import price_run
 from src.tools.as_built.closure import ClosedDesign, size_as_built
-from src.tools.as_built.pod_growth import forecast_overwrap_growth
+from src.tools.as_built.pod_growth import forecast_overwrap_gap, forecast_overwrap_growth
 from src.tools.database.matcher import ComponentNotFoundError, select_bom
 from src.tools.database.seed_data import DEFAULT_DB_PATH
 from src.tools.electrical.ampacity import WiringError
@@ -40,6 +40,7 @@ from src.tools.electrical.avionics_set import PowerModuleError
 from src.tools.electrical.links import LinkError
 from src.tools.electrical.placement import IncompleteAvionicsError
 from src.tools.propulsion.match_types import PropulsionMatchError
+from src.tools.fabrication.overwrap import OVERWRAP_GAP_CAUSE
 from src.tools.fabrication.spar_insert_plan import CAPACITY_CAUSES
 from src.tools.sizing.epp_mass import pod_diameter_for_joint_m
 from src.tools.sizing.errors import (BeyondGroup3Error, MassSpiralError, NeitherPowertrainError, SizingDivergenceError,
@@ -386,12 +387,14 @@ def _growth_forecast(state: DesignState, reading: CapacityReading) -> Optional[t
     that builds with a grown pod while the root can still step; None otherwise, and once the root lever is spent (a
     step was undone: the ~70 s search would decide nothing, review minor 1)."""
     bom, sizing = state.get("selected_bom"), state.get("sizing_results")
-    if reading.refused or not reading.grew or bom is None or sizing is None:
+    gap = reading.refused and reading.cause == OVERWRAP_GAP_CAUSE  # ruling B1: the gap is forecast like the growth
+    if (reading.refused and not gap) or (not reading.refused and not reading.grew) or bom is None or sizing is None:
         return None
     if reading.root_scale >= ROOT_THICKNESS_CAP - 1e-9 or root_spent(state.get("critic_log", [])):
         return None
     next_scale = round(min(reading.root_scale + ROOT_THICKNESS_STEP, ROOT_THICKNESS_CAP), 6)
-    return forecast_overwrap_growth(sizing, bom, state.get("fabrication") or DEFAULT_FABRICATION, next_scale)
+    forecast = forecast_overwrap_gap if gap else forecast_overwrap_growth
+    return forecast(sizing, bom, state.get("fabrication") or DEFAULT_FABRICATION, next_scale)
 
 
 def _with_capacity(state: DesignState, gates: list[critic.GateResult],

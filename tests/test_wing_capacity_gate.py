@@ -705,3 +705,50 @@ def replace_view(view: AgentRunView, sizing) -> AgentRunView:
     import dataclasses
 
     return dataclasses.replace(view, sizing=sizing)
+
+
+# ------------------------------------------------------------ Task 6 fix round 1, ruling B1: the overwrap gap ---
+GAP = 0.163 - 0.120  # g1_hand under the gust: the 163 mm overwrap against 120 mm between the plates
+
+
+def test_an_overwrap_gap_refusal_is_measured_by_its_gap() -> None:
+    gap = OverwrapGap("the centreline overwrap (163 mm long) does not fit", needed_m=0.163, available_m=0.120)
+    assert gap.shortfall == pytest.approx(GAP)
+    assert all_refused([(TubeStock(od_m=0.024, id_m=0.020), gap),
+                        (TubeStock(od_m=0.028, id_m=0.024), KitUnavailable("x"))]).shortfall == pytest.approx(GAP)
+
+
+def test_a_root_step_is_kept_only_if_the_gap_shrinks() -> None:
+    before = _reading(1.0, refused=True, cause="overwrap_gap", shortfall=GAP)
+    same = plan_capacity(_reading(1.03, refused=True, cause="overwrap_gap", shortfall=GAP), [_entry(before, "root")])
+    assert same.verdict == "undone"
+    less = plan_capacity(_reading(1.03, refused=True, cause="overwrap_gap", shortfall=GAP - 0.010),
+                         [_entry(before, "root")])
+    assert less.verdict == "kept"
+
+
+def test_a_gap_the_forecast_says_a_root_step_leaves_skips_the_root() -> None:
+    """g1_hand no longer pays for root steps that do nothing: the forecast decides before the step."""
+    reading = _reading(1.0, refused=True, cause="overwrap_gap", shortfall=GAP)
+    assert plan_capacity(reading, [], growth_forecast=(GAP, GAP)).lever == "aspect_ratio"
+    assert plan_capacity(reading, [], growth_forecast=(GAP, GAP - 0.010)).lever == "root"
+
+
+def test_the_node_forecasts_the_gap_of_a_refused_overwrap(monkeypatch) -> None:
+    from tests.test_flight_control import load_design
+
+    req, sizing, bom, _, cad = load_design("g1")
+    refused = cad.model_copy(update={"wing_capacity_cause": "overwrap_gap", "wing_capacity_shortfall": GAP})
+    asked = []
+
+    def forecast(sizing, bom, settings, scale):
+        asked.append(scale)
+        return (GAP, GAP)
+
+    monkeypatch.setattr(nodes, "forecast_overwrap_gap", forecast)
+    state = {"requirements": req, "sizing_results": sizing, "selected_bom": bom, "cad_artifacts": refused,
+             "critic_log": [], "sizing_overrides": {}}
+    plan = nodes._capacity_plan(state)
+    assert asked == [pytest.approx(1.03)]
+    assert plan.lever == "aspect_ratio" and plan.forecast_m == (GAP, GAP)
+    assert "forecasts the overwrap gap 43.0 → 43.0 mm at the next root step, so the root stays" in plan.summary()

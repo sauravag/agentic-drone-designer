@@ -71,6 +71,41 @@ def forecast_overwrap_growth(sizing: SizingOutput, bom: SelectedBOM, settings: F
         sizing.model_copy(update={"root_thickness_scale": root_scale}), bom, settings)
 
 
+def forecast_overwrap_gap(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings,
+                          root_scale: float) -> Optional[tuple[float, float]]:
+    """(the overwrap gap now, the gap at `root_scale`), each on the pod the kit pod search gives from the closure's
+    anchor (`_search_pod_m`), read from the kit's own refusal (`overwrap.OverwrapGap`: needed - available). A kit that
+    builds has no gap (0.0). None when either kit is refused for another cause: the forecast then decides nothing and
+    the step is tried (ruling B1, Task 6 fix round 1: the gap is forecast like the growth)."""
+    now = _kit_gap_m(sizing, bom, settings)
+    then = _kit_gap_m(sizing.model_copy(update={"root_thickness_scale": root_scale}), bom, settings)
+    return None if now is None or then is None else (now, then)
+
+
+def _kit_gap_m(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings) -> Optional[float]:
+    from src.tools.fabrication.kit import KitUnavailable  # noqa: PLC0415 (the CAD stack, as `_search_growth_m`)
+    from src.tools.fabrication.kit_gate import default_station_kit  # noqa: PLC0415
+    from src.tools.fabrication.overwrap import OverwrapGap  # noqa: PLC0415
+
+    try:
+        default_station_kit(sizing, bom, _search_pod_m(sizing, bom, settings), settings)
+    except OverwrapGap as gap:
+        return gap.shortfall
+    except KitUnavailable:
+        return None
+    return 0.0
+
+
+def _search_pod_m(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings) -> float:
+    """The kit pod search's pod from the closure's anchor (`_search_growth_m`'s)."""
+    from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m  # noqa: PLC0415
+
+    anchor_m = sizing.kit_pod_anchor_m
+    if anchor_m is None:
+        anchor_m = max(components.required_fuselage_diameter_m(sizing, bom), sizing.fuselage_diameter_m)
+    return kit_fuselage_diameter_m(sizing, bom, settings, anchor_m=anchor_m)
+
+
 def _search_growth_m(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings) -> float:
     from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m, overwrap_free_pod_m  # noqa: PLC0415
 

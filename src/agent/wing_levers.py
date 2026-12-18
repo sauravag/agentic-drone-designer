@@ -20,6 +20,7 @@ from src.schemas.knobs import (DEFAULT_ASPECT_RATIO, MIN_POD_DIAMETER_KEY, OVERR
 from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import CADArtifacts, SizingOutput, WingCapacityFailure
 from src.tools.fabrication.kit_pod import MAX_POD_GROWTH, POD_DIAMETER_TOLERANCE_M
+from src.tools.fabrication.overwrap import OVERWRAP_GAP_CAUSE
 from src.tools.sizing.topology import (GROUP1_UPPER_KG, GROUP2_UPPER_KG, GROUP3_UPPER_KG, hand_launch_limits,
                                        resolved_launch_method)
 
@@ -111,7 +112,8 @@ class CapacityReading:
 
     @property
     def measure(self) -> Optional[float]:
-        """The shortfall a root step must reduce: the bending multiplier, else the needed / available ratio."""
+        """The shortfall a root step must reduce: the bending multiplier, else the needed / available ratio (an
+        overwrap gap: needed - available, m; ruling B1)."""
         return self.multiplier if self.multiplier is not None else self.shortfall
 
 
@@ -174,7 +176,8 @@ def step_helped(before: CapacityReading, after: CapacityReading) -> bool:
         return False
     if before.cause != after.cause or before.measure is None or after.measure is None:
         return True
-    return after.measure < before.measure - MEASURE_TOLERANCE
+    tolerance = GROWTH_TOLERANCE_M if after.cause == OVERWRAP_GAP_CAUSE else MEASURE_TOLERANCE  # a gap is in metres
+    return after.measure < before.measure - tolerance
 
 
 def step_cost(before: CapacityReading, after: CapacityReading) -> str:
@@ -245,7 +248,11 @@ class CapacityPlan:
         if self.verdict:
             done = "kept" if self.verdict == "kept" else f"undone: {self.undo_reason}"
             parts.append(f"the root step to ×{self.reading.root_scale:.2f} was {done} ({self.cost})")
-        if self.growth_stays and not self.move:
+        if self.growth_stays and self.reading.refused and self.move != "root":
+            now, then = self.forecast_m  # type: ignore[misc]  # growth_stays: not None
+            parts.append(f"the kit pod search forecasts the overwrap gap {now * 1e3:.1f} → {then * 1e3:.1f} mm at "
+                         f"the next root step, so the root stays")
+        elif self.growth_stays and not self.move:
             now, then = self.forecast_m  # type: ignore[misc]  # growth_stays: not None
             parts.append(f"the kit pod search forecasts the overwrap growth {now * 1e3:.1f} → {then * 1e3:.1f} mm at "
                          f"the next root step, so the root stays and the pod search's growth stands")
@@ -309,13 +316,16 @@ def plan_capacity(reading: CapacityReading, history: Sequence[Mapping[str, Any]]
     if reading.over_limit and any(r.get("lever") for r in records):
         # a lever step pushed sizing past a hard requirement limit: the levers stop at once (ruling, 6g review I1)
         return CapacityPlan(reading, cost=cost, blocks=True, stopped=True)
+    if reading.refused and reading.cause == OVERWRAP_GAP_CAUSE and growth_forecast is not None:
+        # ruling B1 (Task 6 fix round 1): the overwrap gap is forecast like the growth; a step it leaves is not taken
+        root_open = root_open and _shrinks(growth_forecast)
     if not reading.refused:  # the overwrap's growth: the root first, when it helps; else the pod search's growth stands
         step = root_open and (growth_forecast is None or _shrinks(growth_forecast))
         move: Move = "root" if step else ""
         return CapacityPlan(reading, verdict, undo, move, cost=cost, blocks=undo or step, forecast_m=growth_forecast)
     first_pod = next((_reading_of(r).pod_m for r in records if _reading_of(r).pod_m is not None), reading.pod_m)
     move, width = _next_lever(reading, root_open, first_pod)
-    return CapacityPlan(reading, verdict, undo, move, width, cost, blocks=True)
+    return CapacityPlan(reading, verdict, undo, move, width, cost, blocks=True, forecast_m=growth_forecast)
 
 
 def _next_lever(reading: CapacityReading, root_open: bool,

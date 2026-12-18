@@ -26,6 +26,12 @@ class OverwrapGap(KitUnavailable):
         super().__init__(message)
         self.needed_m, self.available_m = needed_m, available_m
 
+    @property
+    def shortfall(self) -> float:
+        """The gap the overwrap misses by, needed - available (m): Task 6's critic keeps a root step only if it shrinks
+        (ruling B1, Task 6 fix round 1)."""
+        return self.needed_m - self.available_m
+
     def with_message(self, message: str) -> "OverwrapGap":
         """The same refusal with a longer text (`tubes.all_refused`)."""
         return OverwrapGap(message, needed_m=self.needed_m, available_m=self.available_m)
