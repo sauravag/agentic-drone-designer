@@ -320,3 +320,37 @@ def test_hand_worked_g1_hand_tail_gust_loads_at_the_upper_bound():
         3.8832220775, rel=1e-9)
     htail = tail_surface_panel_gust_n(G1_HAND_CASES, 0.0, *G1_HAND_HTAIL, is_symmetric=True)
     assert htail == pytest.approx(49.1744, abs=1e-4)
+
+
+# Review minor 1: g1_hand at its Task 6 lever end (AR 9.07) is a kit/no-kit cycle. With the tail gust its pass 2
+# (6.574 kg) is refused on the overwrap, so it resolves to pass 1 (task7-logs/g1_hand-limits.log).
+G1_HAND_AR = 9.073724
+G1_HAND_RESOLVED_MTOW_KG = 5.9832
+G1_HAND_AS_BUILT_KG = 6.3588
+
+
+@pytest.fixture(scope="module")
+def g1_hand_closed(tmp_path_factory):
+    from src.schemas.assumptions import DEFAULT_ASSUMPTIONS  # noqa: PLC0415
+    from src.tools.as_built.closure import size_as_built  # noqa: PLC0415
+    from src.tools.database.seed_data import seed_database  # noqa: PLC0415
+
+    db = seed_database(tmp_path_factory.mktemp("g1-hand") / "cots_catalog.db")
+    return size_as_built(CASES["g1_hand"], {"aspect_ratio": G1_HAND_AR}, DEFAULT_ASSUMPTIONS, SETTINGS, db)
+
+
+def test_g1_hand_resolves_its_kit_cycle_to_pass_one(g1_hand_closed):
+    from src.tools.as_built.limits import as_built_limit_failures  # noqa: PLC0415
+
+    closed = g1_hand_closed
+    sizing = closed.sizing
+    assert closed.built is not None and sizing.structure_source == "kit (cycle-resolved; model breakdown)"
+    assert sizing.mtow_kg == pytest.approx(G1_HAND_RESOLVED_MTOW_KG, abs=5e-4)
+    assert any("pass 2: 6.574 kg, kit no" in note for note in closed.warning_notes)
+    as_built = sizing.mtow_kg + math.fsum(mass - sizing.empty_mass_breakdown.get(key, 0.0)
+                                          for key, mass in closed.built.items.items())
+    assert as_built == pytest.approx(G1_HAND_AS_BUILT_KG, abs=5e-4)
+    # K-70 at the as-built mass: hand-launch mass (9.07 kg), kit cap (Group 1) and reserve (17 % >= 15 %) hold; the
+    # stall does not: sized on the 8.33 m/s hand-launch stall cap, any heavier as-built mass breaks it (8.59 m/s).
+    (failure,) = as_built_limit_failures(CASES["g1_hand"], sizing, closed.bom, as_built)
+    assert "hand-launch stall cap" in failure and "8.59 m/s" in failure
