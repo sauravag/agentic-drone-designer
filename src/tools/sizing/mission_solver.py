@@ -16,8 +16,8 @@ from scipy.optimize import brentq
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, Chemistry, DesignAssumptions
 from src.schemas.avionics_set import AvionicsSet
 from src.schemas.components import Battery, Payload
-from src.schemas.knobs import (CD0_CORRECTION_KEY, MIN_POD_DIAMETER_KEY, OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS,
-                               ROOT_THICKNESS_SCALE_KEY)
+from src.schemas.knobs import (CD0_CORRECTION_KEY, GUST_RATING_KEY, MIN_POD_DIAMETER_KEY, OVERRIDE_BOUNDS,
+                               OVERRIDE_DEFAULTS, ROOT_THICKNESS_SCALE_KEY)
 from src.schemas.payload_catalog import payload_spec
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import EPP_WING, OperationalRequirements
@@ -171,6 +171,12 @@ def _validate_overrides(overrides: dict[str, float]) -> dict[str, float]:
     return {**OVERRIDE_DEFAULTS, **{k: float(v) for k, v in overrides.items()}}
 
 
+def gust_rating_ms(params: dict[str, float]) -> Optional[float]:
+    """The design's gust rating (`knobs.GUST_RATING_KEY`; Task 6 decision A), or None for the full standard gust."""
+    rating = params.get(GUST_RATING_KEY, 0.0)
+    return rating if rating > 0.0 else None
+
+
 def _wing_area_m2(mtow: float, design: _Design, rho_to: float, rho_c: float) -> float:
     """Binding of two constraints: stall at max_stall_speed at the take-off site, and cruise at altitude flown
     no slower than SPEED_MARGIN_OVER_STALL x local stall (CL <= CLmax / margin^2)."""
@@ -276,7 +282,8 @@ def _epp_foam(design: _Design, mtow: float, aero: AeroState) -> Optional[EppFoam
         v_stall_takeoff_ms=math.sqrt(2.0 * weight / (aero.rho_takeoff * aero.geom.wing_area_m2
                                                      * design.stall_polar.cl_max_3d)),
         is_pusher=layout_spec(design.req.airframe_layout).propeller != TRACTOR_PROPELLER,
-        root_thickness_scale=design.params[ROOT_THICKNESS_SCALE_KEY])
+        root_thickness_scale=design.params[ROOT_THICKNESS_SCALE_KEY],
+        gust_rating_ms=gust_rating_ms(design.params))
 
 
 def _model_epp_foam(design: _Design, mtow: float, aero: AeroState) -> Optional[EppFoam]:
@@ -605,6 +612,7 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
         rotor_diameter_m=_rotor_diameter_m(aero.disk_area_m2),
         energy_reserve_fraction=reserve_fraction(design.params, design.propulsion, design.assumptions),
         root_thickness_scale=design.params[ROOT_THICKNESS_SCALE_KEY],
+        gust_rating_ms=gust_rating_ms(design.params),
         phases=ev.trace.phases,
         avionics_mass_kg=design.avionics.mass_kg, avionics_power_w=design.avionics.energy_power_w,
         avionics_set=design.avionics, estimated_wiring_kg=ev.empty_breakdown["wiring"],

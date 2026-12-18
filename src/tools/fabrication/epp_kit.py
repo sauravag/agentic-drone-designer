@@ -66,7 +66,7 @@ def kit_wing_spar_inputs(sizing: SizingOutput, settings: FabricationSettings) ->
     return wing_spar_inputs(sizing.mtow_kg, sizing.wing_area_m2, sizing.wingspan_m, sizing.aspect_ratio,
                             sizing.fuselage_diameter_m, sizing.v_cruise_ms, sizing.airfoil,
                             v_stall_ms=sizing.v_stall_ms, v_loiter_ms=sizing.v_loiter_ms, settings=settings,
-                            root_thickness_scale=sizing.root_thickness_scale)
+                            root_thickness_scale=sizing.root_thickness_scale, gust_rating_ms=sizing.gust_rating_ms)
 
 
 def layout_joint_y_m(layout: AircraftLayout) -> float:

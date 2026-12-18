@@ -221,6 +221,9 @@ class SizingOutput(_Frozen):
     # The pod growth the centreline overwrap drove in the kit pod search, with its cost (Task 6f2; the closure sets it).
     # None, and left out of the record, when the overwrap did not widen the pod, so records without it are unchanged.
     overwrap_pod_growth: Optional[OverwrapPodGrowth] = Field(None, exclude_if=lambda value: value is None)
+    # The V_C gust (m/s EAS) the design is rated to when it cannot carry AEP-83's 15.2 m/s within its limits (Task 6
+    # fix round 1, user decision A; `knobs.GUST_RATING_KEY`). None, and left out of the record, for the full standard.
+    gust_rating_ms: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def _mass_closure(self) -> "SizingOutput":

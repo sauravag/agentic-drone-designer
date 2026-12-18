@@ -123,6 +123,7 @@ class WingSparInputs:
     flight_q_pa: float
     taper_ratio: float = WING_TAPER_RATIO
     root_thickness_scale: float = 1.0
+    gust_rating_ms: Optional[float] = None  # the design's V_C gust rating (Task 6 decision A); None: the standard's
 
     def chord_at(self, y_m: float) -> float:
         return _taper_chord(self.root_chord_m, self.taper_ratio, self.semi_span_m, y_m)
@@ -136,7 +137,7 @@ class WingSparInputs:
         inputs came from gives the same numbers)."""
         area = self.semi_span_m * self.root_chord_m * (1.0 + self.taper_ratio)
         return WingGustBasis(self.mtow_kg, area, area / (PANELS * self.semi_span_m), self.aspect_ratio,
-                             self.v_cruise_ms)
+                             self.v_cruise_ms, self.gust_rating_ms)
 
 
 def panel_tube_volume_m3(segments: Sequence[SparSegment], root_start_m: float, settings: FabricationSettings) -> float:

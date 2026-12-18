@@ -28,6 +28,14 @@ ROOT_THICKNESS_CAP: Final[float] = 1.15
 # validation range, not a design figure: 1 m is wider than any Group 1-2 pod.
 MIN_POD_DIAMETER_KEY: Final[str] = "min_pod_diameter_m"
 MIN_POD_DIAMETER_MAX_M: Final[float] = 1.0
+# The design's gust rating (Task 6 fix round 1, user decision A, 2026-12-18): the V_C gust U (m/s EAS) the wing is
+# built for when its capacity levers stop at a hard requirement limit, below AEP-83 Ed A UL5.3's 15.2 m/s; V_Cmax's
+# gust scales in the same proportion (`gust_loads.wing_gust_cases`). Rule-only: the critic's capacity fallback sets it
+# (`as_built.gust_rating`), never the LLM or the user. 0.0 is "no rating": the full standard gust, every result
+# unchanged. The upper bound is the standard's own V_C gust (`gust_basis.GUST_UDE_AT_VC_MS`, the same figure; this
+# leaf module cannot import it, and tests/test_gust_rating.py pins the equality).
+GUST_RATING_KEY: Final[str] = "gust_rating_ms"
+GUST_RATING_MAX_MS: Final[float] = 15.2
 
 OVERRIDE_BOUNDS: Final[dict[str, tuple[float, float]]] = {
     "aspect_ratio": (4.0, 25.0),
@@ -39,6 +47,7 @@ OVERRIDE_BOUNDS: Final[dict[str, tuple[float, float]]] = {
     CD0_CORRECTION_KEY: (0.0, 5.0),
     ROOT_THICKNESS_SCALE_KEY: (1.0, ROOT_THICKNESS_CAP),
     MIN_POD_DIAMETER_KEY: (0.0, MIN_POD_DIAMETER_MAX_M),
+    GUST_RATING_KEY: (0.0, GUST_RATING_MAX_MS),
 }
 OVERRIDE_DEFAULTS: Final[dict[str, float]] = {
     "aspect_ratio": DEFAULT_ASPECT_RATIO,
@@ -48,6 +57,7 @@ OVERRIDE_DEFAULTS: Final[dict[str, float]] = {
     CD0_CORRECTION_KEY: 0.0,
     ROOT_THICKNESS_SCALE_KEY: 1.0,
     MIN_POD_DIAMETER_KEY: 0.0,
+    GUST_RATING_KEY: 0.0,
 }
 
 
