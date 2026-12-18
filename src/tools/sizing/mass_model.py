@@ -329,7 +329,7 @@ def _epp_structure_mass(mtow_kg: float, geom: Geometry, epp: EppFoam,
         for t in tails)
     gust_wing = WingGustBasis(mtow_kg, geom.wing_area_m2, geom.mean_chord_m, geom.aspect_ratio, epp.v_cruise_ms,
                               epp.gust_rating_ms)  # the kit's `wing_gust_basis(sizing)` on the closed design
-    tail_spar: float = sum(epp_tail_spar_mass_kg(t, epp, gust_wing) for t in tails)
+    tail_spar: float = sum(epp_tail_spar_mass_kg(t, epp, gust_wing, settings) for t in tails)  # as the wing spar
     wing_foam: float = epp_wing_foam_mass_kg(geom.wing_area_m2, geom.mean_chord_m, epp.thickness_ratio,
                                              epp.panel_density_kg_m3, epp.root_thickness_scale)
     items: dict[str, float] = {

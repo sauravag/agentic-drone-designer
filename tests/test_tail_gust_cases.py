@@ -32,6 +32,7 @@ from tests.reference_designs import CASES, saved_kit_design
 
 SETTINGS = DEFAULT_FABRICATION
 REL = 1e-9
+STUB_WING_SPAR_KG = 0.25  # a test stand-in, not a design figure
 G1_EPP_HAND_RATING_MS = 9.4  # Task 6 decision A: the largest V_C gust g1_epp_hand closes at (test_wing_gust_cases)
 
 
@@ -263,3 +264,24 @@ def test_gust_method_is_cs_vla():
 def test_gust_figures_are_ed_a():
     assert GUST_DERIVED_VELOCITY_MS == 15.2
     assert math.isclose(GUST_DERIVED_VELOCITY_MS, GUST_UDE_AT_VC_MS)
+
+
+def test_epp_sizing_books_its_tail_spars_with_the_runs_settings(monkeypatch):
+    """Review I2: with a kit structure, the tail spars are selected with the run's settings, as the wing spar is."""
+    from src.tools.sizing import mass_model  # noqa: PLC0415
+    from src.tools.sizing.kit_structure import KitStructure  # noqa: PLC0415
+
+    run_settings = SETTINGS.model_copy()  # equal values, a distinct object: identity tells which one was passed
+    seen = []
+    real = mass_model.epp_tail_spar_mass_kg
+
+    def spy(surface, foam, wing, settings=SETTINGS):
+        seen.append(settings)
+        return real(surface, foam, wing, settings)
+
+    monkeypatch.setattr(mass_model, "epp_tail_spar_mass_kg", spy)
+    # the wing spar's own kit checks are not under test here: a fixed spar mass keeps sizing on the tail call
+    monkeypatch.setattr(mass_model, "epp_wing_spar_mass_kg", lambda *_, **__: STUB_WING_SPAR_KG)
+    size_aircraft(CASES["g1_epp_hand"], {GUST_RATING_KEY: G1_EPP_HAND_RATING_MS},
+                  kit_structure=KitStructure(run_settings, 0.176))
+    assert seen and all(s is run_settings for s in seen)
