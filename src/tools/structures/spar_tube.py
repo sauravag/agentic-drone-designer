@@ -437,9 +437,10 @@ def epp_wing_spar(wing: WingSparInputs, settings: FabricationSettings, *, insert
     """K-36: the lightest spar (`WingSpar.mass_kg`, members, inserts and sockets; ties to the smaller root OD)
     over every root tube that fits the foam depth to the tip (telescoping down where needed), carries the flight
     bending and torque and the wing gust cases at every member's root (R24/R25), passes R44 (tip deflection <= 5 %
-    semi-span at 1 g) and R43 (reversal > 1.15 V_NE) with the tubes alone, has a fuselage socket (`tubes.pick_socket`) and, with
-    `insertion` (the kit, at its pod's joint), reaches min_insertion_diameters x OD into it (R14). Sizing leaves
-    `insertion` off: its analytic pod's joint is not the kit's, whose pod the kit search widens.
+    semi-span at 1 g) and R43 (reversal > 1.15 V_NE) with the tubes alone, has a fuselage socket
+    (`tubes.pick_socket`) and, with `insertion` (the kit, at its pod's joint), reaches min_insertion_diameters x OD
+    into it (R14). Sizing leaves `insertion` off: its analytic pod's joint is not the kit's, whose pod the kit search
+    widens.
 
     The plain roots first, exactly as before Task 6c; only when none builds (strength, socket or insertion) the
     bonded-insert fallback (`_insert_spar`). Raises `SparTubeError` when that refuses too: the plain refusal (the
