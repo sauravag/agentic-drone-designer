@@ -67,6 +67,7 @@ from src.tools.fabrication.surface_holes import (
     oblique_hole,
     placed_hole,
 )
+from src.tools.fabrication.tail_boom import tail_panel_load_n
 from src.tools.fabrication.tubes import (
     FIT_EPS_M,
     MIN_WEB_M,
@@ -77,7 +78,6 @@ from src.tools.fabrication.tubes import (
     elliptic_root_moment_nm,
     smallest_passing,
     spar_member_at,
-    tail_panel_load_n,
     usable_depth_m,
 )
 from src.tools.fabrication.wing_retention import (

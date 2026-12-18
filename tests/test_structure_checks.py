@@ -12,9 +12,8 @@ from src.tools.fabrication.structure_checks import (
     NO_BALANCING_NOTE, TAIL_TORSION_NOTE, SparEndsInboard, member_at, section_thickness_ratio, structure_checks,
     tail_flutter, tail_gust_records, tail_members_from_tubes, tail_panel_geometry, wing_flutter, wing_panel_geometry,
 )
-from src.tools.fabrication.tubes import (
-    FIT_EPS_M, SparSegment, spar_member_at, tail_panel_count, tail_panel_load_n, tube_torsional_stiffness_nm2,
-)
+from src.tools.fabrication.tail_boom import tail_panel_count, tail_panel_load_n
+from src.tools.fabrication.tubes import FIT_EPS_M, SparSegment, spar_member_at, tube_torsional_stiffness_nm2
 from src.tools.fabrication.wing_parts import (
     first_rib_without_hole, panel_planform, panel_start_m, spar_depth_at, tail_spar_tubes,
 )

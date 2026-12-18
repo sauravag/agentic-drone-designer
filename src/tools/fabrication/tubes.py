@@ -7,16 +7,14 @@ FS * sqrt((sigma / sigma_allow)^2 + (tau / tau_allow)^2) <= 1 (R25), which with 
   spar, integrated from the tip inboard, at the manoeuvre dynamic pressure, R30);
 - hover (quadplane): the boom reaction moment with the pitch-control torque of one rotor at full thrust and its
   fore/aft partner at zero, carried inboard of the boom clamp.
-Also here: the centreline overwrap's record (R24/R29; it is sized in `overwrap`), the tail-surface load (R35) that
-the tail-boom check (R26) and the tail spars use, the loads each wing-box plate bears (R27/R32) and the anti-rotation
-pin that reacts the spar's root torque (R31). All values SI. Must not import from the schemas' consumers.
+Also here: the centreline overwrap's record (R24/R29; it is sized in `overwrap`), the loads each wing-box plate
+bears (R27/R32) and the anti-rotation pin that reacts the spar's root torque (R31); the tail-surface load (R35) and
+the tail-boom check (R26) are in `tail_boom`. All values SI. Must not import from the schemas' consumers.
 
 Limitations:
 - R30: flight loads use q at max(V_A, the loiter speed). SizingOutput now carries v_cruise_ms, but the strength
   torsion and tail loads still use that max, so a design cruising faster than V_A = V_stall sqrt(n_limit) has them
   under-estimated.
-- R35: a tail surface's load is q_A S CL_max with no extra n_limit factor (CL_max at V_A is already the ceiling of
-  tail lift). High-speed gust cases on the tails are not modelled and could exceed it.
 """
 
 import math
@@ -27,7 +25,7 @@ import numpy as np
 
 from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.schemas.state import SizingOutput
-from src.tools.aero_cad.layout import MIN_BOOM_DIAMETER_M, QUARTER_CHORD, AircraftLayout, PlacedTailSurface
+from src.tools.aero_cad.layout import MIN_BOOM_DIAMETER_M, QUARTER_CHORD
 from src.tools.aero_cad.structure import RIB_PITCH_M, SPAR_CHORD_STATION
 from src.tools.fabrication.bolt_stock import DEFAULT_BOLT, BoltPlan
 from src.tools.fabrication.limit_text import limit_texts
@@ -60,8 +58,6 @@ SEA_LEVEL_DENSITY_KG_M3: Final[float] = air_properties(0.0)[0]  # SizingOutput.v
 AIRFOIL_CM0_DEFAULT: Final[float] = -0.10  # no airfoil Cm0 in SizingOutput: conservative for cambered UAV sections
 AC_CHORD_FRACTION: Final[float] = QUARTER_CHORD  # aerodynamic centre of the section
 TORQUE_INTEGRATION_STEPS: Final[int] = 400  # midpoint rule, tip to station
-SIDE_LOAD_EPS: Final[float] = 1e-9  # |sin G| below this: a flat tail panel, no side load
-TAIL_CL_MAX: Final[float] = 1.0  # tail surface (NACA 0010, low Re, finite span) maximum lift coefficient
 WRAP_LAP_DIAMETERS: Final[float] = 2.0  # the overwrap laps at least 2 socket OD onto each side
 WRAP_SIDES: Final[int] = 2  # the wrap laps both socket tubes
 NOMINAL_PIN_ROD_M: Final[float] = 0.004  # geometry-only callers' pin (no torsion: NOMINAL_PIN); not the ladder's start
@@ -409,12 +405,6 @@ def _lift_boom_failure(fits: Sequence[TubeStock], thrust_n: float, arm_m: float,
             f"(limit {limit_m * 1e3:.1f} mm)")
 
 
-def tail_surface_load_n(sizing: SizingOutput, area_m2: float, settings: FabricationSettings) -> float:
-    """R35: the most a tail surface of `area_m2` can lift, q_max S CL_max (q_max at V_A, R30), with no n_limit
-    factor; the safety factor applies through the allowable. High-speed gusts are not modelled (module docstring)."""
-    return flight_dynamic_pressure_pa(sizing, settings) * area_m2 * TAIL_CL_MAX
-
-
 def lightest_first(stock: Iterable[TubeStock]) -> list[TubeStock]:
     """K-35: stock ranked by mass per length (section area), lightest first, ties to the smaller diameter. Pickers
     take the first passing member in this order, so a heavier stock option that passes never changes the choice."""
@@ -428,78 +418,6 @@ def smallest_passing(cases: tuple[LoadCase, ...], depth_m: float,
     rods = tuple(TubeStock(od_m=r, id_m=0.0) for r in settings.rods_m)
     stock = lightest_first((*settings.tubes, *rods))
     return next((t for t in stock if t.od_m <= depth_m + FIT_EPS_M and _passes(t, cases, settings)), None)
-
-
-@dataclass(frozen=True)
-class BoomTipMass:
-    """A mass carried at the tail boom's end (a boom-end pusher's motor and propeller): kg, and its CG station x."""
-
-    mass_kg: float
-    x_m: float
-
-
-def tail_panel_count(surface: PlacedTailSurface) -> int:
-    """Panels of a tail surface: two for a mirrored one (H-tail, V-tail), one for a fin."""
-    return 2 if surface.planform.is_symmetric else 1
-
-
-def tail_panel_load_n(sizing: SizingOutput, surface: PlacedTailSurface, settings: FabricationSettings) -> float:
-    """R35 load of one panel, normal to its plane: q_max S_panel CL_max."""
-    return tail_surface_load_n(sizing, surface.planform.area_m2 / tail_panel_count(surface), settings)
-
-
-def _side_lever_m(surface: PlacedTailSurface, boom_z_m: float) -> float:
-    """Distance from the boom axis to the line of a panel's lift (normal to the panel, through its MAC station): the
-    panel rises from (0, z_root) along its dihedral; a fin's lever is its MAC height above the axis."""
-    plan, gamma = surface.planform, math.radians(surface.dihedral_deg)
-    return abs(plan.y_mac_m + (plan.z_root_m - boom_z_m) * math.sin(gamma))
-
-
-def tail_boom_loads(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
-                    tip_mass: Optional[BoomTipMass] = None) -> LoadCase:
-    """(moment, torque) on the tail boom (R26, loads per R35): each tail panel lifts L = q_max S_panel CL_max normal
-    to its plane. Its components L |cos G| (pitch) and L |sin G| (side) are summed over the panels, and their
-    resultant bends the boom over the arm from its root (where the cone first holds it, conservative) to the tails'
-    aerodynamic centre; a boom-end `tip_mass` adds its weight at n_limit g over its own arm. Every panel that takes
-    a side load (sin G != 0: a fin, a V-tail panel) twists the boom by its full lift at its lift line's distance from
-    the boom axis, the antisymmetric (yaw) case, conservatively at full L (`_side_lever_m`; a fin: L times its MAC
-    height); a flat horizontal tail loads symmetrically and does not twist it. (0, 0) when the tail sits on the
-    fuselage."""
-    boom = layout.tail_boom
-    if boom is None:
-        return 0.0, 0.0
-    pitch = side = torque = 0.0
-    for surface in layout.tail_surfaces:
-        load = tail_panel_count(surface) * tail_panel_load_n(sizing, surface, settings)
-        gamma = math.radians(surface.dihedral_deg)
-        pitch += load * abs(math.cos(gamma))
-        side += load * abs(math.sin(gamma))
-        if not math.isclose(math.sin(gamma), 0.0, abs_tol=SIDE_LOAD_EPS):
-            torque += load * _side_lever_m(surface, boom.z_m)
-    arm = max(t.planform.x_ac_m for t in layout.tail_surfaces) - boom.x_start_m
-    moment = math.hypot(pitch, side) * max(arm, 0.0)
-    if tip_mass is not None:
-        moment += tip_mass.mass_kg * G0 * settings.n_limit * max(tip_mass.x_m - boom.x_start_m, 0.0)
-    return moment, torque
-
-
-def tail_boom_ratio(tube: TubeStock, sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
-                    tip_mass: Optional[BoomTipMass] = None) -> float:
-    return tube_ratio(tube, (tail_boom_loads(sizing, layout, settings, tip_mass),), settings)
-
-
-def tail_boom_check(tube: TubeStock, sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
-                    tip_mass: Optional[BoomTipMass] = None) -> None:
-    """Raises KitUnavailable when the stock tail boom (R13: the largest tube within the layout diameter) fails the
-    tail loads' (and any boom-end motor's) bending + torsion interaction."""
-    ratio = tail_boom_ratio(tube, sizing, layout, settings, tip_mass)
-    if ratio > 1.0 + RATIO_EPS:
-        moment, torque = tail_boom_loads(sizing, layout, settings, tip_mass)
-        motor = "" if tip_mass is None else f" and the {tip_mass.mass_kg * 1e3:.0f} g boom-end motor"
-        raise KitUnavailable(
-            f"tail boom {tube.od_m * 1e3:.0f}x{tube.id_m * 1e3:.0f} mm is too weak for the tail loads{motor} "
-            f"({moment:.0f} N·m bending, {torque:.0f} N·m torsion; interaction {ratio:.2f} > 1)"
-        )
 
 
 # --------------------------------------------------------------------------------------- wing box ---

@@ -8,14 +8,9 @@ from src.schemas.fabrication import DEFAULT_FABRICATION, TubeStock
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME
 from src.tools.fabrication.kit import KitUnavailable
+from src.tools.fabrication.tail_boom import TAIL_CL_MAX, tail_boom_loads, tail_surface_load_n
 from src.tools.fabrication.tubes import (
-    TAIL_CL_MAX,
-    elliptic_moment_nm,
-    elliptic_root_moment_nm,
-    flight_dynamic_pressure_pa,
-    tail_boom_loads,
-    tail_surface_load_n,
-    tube_ratio,
+    elliptic_moment_nm, elliptic_root_moment_nm, flight_dynamic_pressure_pa, tube_ratio,
 )
 from src.tools.fabrication.wing_parts import (
     fin_start_m,

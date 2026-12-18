@@ -98,15 +98,14 @@ from src.tools.fabrication.kit import (
 from src.tools.fabrication.spar_inserts import (CutLengths, insert_host_label, insert_label, insert_notes,
                                                 spar_member_label)
 from src.tools.fabrication.rib_outline import camber_point
+from src.tools.fabrication.tail_boom import BoomTipMass, tail_boom_check
 from src.tools.fabrication.tubes import (
     FIT_EPS_M,
     ROOT_SPAN_M,
-    BoomTipMass,
     SparPlan,
     SparSegment,
     boom_tube,
     plate_loads,
-    tail_boom_check,
 )
 from src.tools.fabrication.wing_parts import (
     has_root_block,

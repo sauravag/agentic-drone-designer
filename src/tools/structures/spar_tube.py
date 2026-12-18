@@ -33,8 +33,9 @@ import numpy as np
 from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.tools.aero_cad.root_blend import thickness_scale_at
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
+from src.tools.fabrication.tail_boom import TAIL_CL_MAX
 from src.tools.fabrication.tubes import (
-    DYNAMIC_PRESSURE_FACTOR, FIT_EPS_M, NOMINAL_PIN, RATIO_EPS, ROOT_SPAN_M, SEA_LEVEL_DENSITY_KG_M3, TAIL_CL_MAX,
+    DYNAMIC_PRESSURE_FACTOR, FIT_EPS_M, NOMINAL_PIN, RATIO_EPS, ROOT_SPAN_M, SEA_LEVEL_DENSITY_KG_M3,
     ChordsAt, KitUnavailable, LoadCase, SparPlan, SparSegment, SparTorsion, aero_torque_nm, check_insertion,
     elliptic_root_moment_nm, foam_channel_depth_m, lightest_buildable, lightest_first, load_cases,
     manoeuvre_dynamic_pressure_pa, pick_socket, refusal_rank, telescoping_members, tube_ratio, tube_size_label,

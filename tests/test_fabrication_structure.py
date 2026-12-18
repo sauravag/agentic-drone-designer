@@ -30,6 +30,7 @@ from src.tools.fabrication.kit import KitUnavailable
 from src.tools.fabrication.kit_mass import kit_mass_items, kit_mass_kg
 from src.tools.fabrication.kit_pod import crutch_rails_fit
 from src.tools.fabrication.overwrap import size_overwrap
+from src.tools.fabrication.tail_boom import BoomTipMass, tail_boom_check, tail_boom_loads, tail_boom_ratio
 from src.tools.fabrication.tubes import (
     MIN_WEB_M,
     NO_PLATE_LOADS,
@@ -45,10 +46,6 @@ from src.tools.fabrication.tubes import (
     plan_spar,
     plate_loads,
     size_pin,
-    BoomTipMass,
-    tail_boom_check,
-    tail_boom_loads,
-    tail_boom_ratio,
     torsion_stress_pa,
     tube_ratio,
 )
