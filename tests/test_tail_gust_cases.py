@@ -125,7 +125,8 @@ def test_without_a_mass_breakdown_the_fin_falls_back_to_the_upper_bound(g1):
     assert yaw_gyration(legacy, layout, fin) is None
     plan = fin.planform
     slope = tail_lift_slope_per_rad(plan.semi_span_m, plan.area_m2, is_fin=True)
-    expected = max(vtail_gust_increment_n(case, slope, plan.area_m2) for case in wing_gust_cases(wing_gust_basis(legacy)))
+    cases = wing_gust_cases(wing_gust_basis(legacy))
+    expected = max(vtail_gust_increment_n(case, slope, plan.area_m2) for case in cases)
     assert tail_panel_gust_load_n(legacy, layout, fin) == pytest.approx(expected, rel=REL)
 
 

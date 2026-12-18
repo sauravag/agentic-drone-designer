@@ -22,8 +22,9 @@ from src.units import G0
 __all__ = [
     "DOWNWASH_FACTOR", "FIN_END_PLATE_FACTOR", "KGT_UPPER_BOUND", "WingGustBasis", "WingGustCase", "YawGyration",
     "gust_alleviation_factor", "gust_load_factor", "gust_mass_ratio", "gust_velocities_ms", "htail_gust_increment_n",
-    "panel_count", "panel_gust_load_n", "pratt_load_factor", "rating_warning", "tail_lift_slope_per_rad", "tail_surface_panel_gust_n",
-    "vertical_gust_alleviation", "vtail_gust_increment_n", "wing_gust_basis", "wing_gust_cases",
+    "panel_count", "panel_gust_load_n", "pratt_load_factor", "rating_warning", "tail_lift_slope_per_rad",
+    "tail_surface_panel_gust_n", "vertical_gust_alleviation", "vtail_gust_increment_n", "wing_gust_basis",
+    "wing_gust_cases",
 ]
 
 RHO0: Final[float] = air_properties(0.0)[0]  # sea-level density, the same as tubes.SEA_LEVEL_DENSITY_KG_M3
