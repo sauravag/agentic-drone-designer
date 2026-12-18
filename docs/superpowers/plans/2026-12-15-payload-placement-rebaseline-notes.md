@@ -285,10 +285,15 @@ Moved (old -> new, reason):
 - `tests/test_explorer_budget.py::REQ_FAILED_CHOSEN_CLOSURES`: 1 -> 2. Reason: REQ_FAILED's first-ranked closing option
   (liion_specific_energy) no longer closes as built (no kit, so sizing flies its parts' pod; at 45.95 kg its propulsion
   match does not settle in 12 passes), so the explorer closes the next, propulsion (series hybrid, 49.11 kg). The
-  ranking and the 21 lever evaluations are unchanged.
+  ranking and the 21 lever evaluations are unchanged. `tests/test_explorer.py::test_closure_options_are_ranked_on_the_model_estimate`
+  now expects those two kit-closed options (propulsion first, closing; liion_specific_energy after it, not closing).
 - `tests/test_fpv_isolation.py::FIXED_WING_GOLDEN_DIGEST`: re-pinned for the g2 golden files above.
 - `tests/test_genset_mass.py::test_the_6_h_srs_mission_honestly_sizes_as_group_3`: 26.537 -> 28.029 kg (still Group 3).
   Reason: its kit is refused and sizing now flies the 326 mm pod its genset needs (its sized pod is 229 mm).
+- `tests/test_ui.py`: REQ_FAILED's real option cards now hold one closing card, the hybrid, at index 0
+  (`REQ_FAILED_HYBRID_OPTION`; the canned two-option view keeps Li-ion 0 / hybrid 1), and its caption is the kit-closed
+  one; the closing SRS description run takes 63.9 s alone (AppTest's 60 s default), so it gets 180 s, as the 6 h
+  prompt test does.
 - G3: not moved. Its payload's pod (716 mm) already exceeded the parts' pod, so it was flown before: run
   `20261217T230933Z-g3-hybrid-quadplane`, 364.36 / 364.72 kg, SM 0.110, L/D 19.2 vs 15.1 (+27 %, fail, as before).
 - `tests/agent_fakes.SRS_CLOSING_DRAFT`: 3 h -> 2 h (prompt "2-hour"). Reason: its kit is refused (WR-01 pin e/d) and
