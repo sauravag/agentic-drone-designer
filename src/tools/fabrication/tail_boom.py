@@ -85,8 +85,8 @@ def tail_boom_loads(sizing: SizingOutput, layout: AircraftLayout, settings: Fabr
     """(moment, torque) on the tail boom (R26): each tail panel lifts its design load L normal to its plane
     (`tail_panel_load_n`: the larger of R35 and its gust load). Its components L |cos G| (pitch) and L |sin G|
     (side) are summed over the panels, and their resultant bends the boom over the arm from its root (where the cone
-    first holds it, conservative) to the tails' aerodynamic centre; a boom-end `tip_mass` adds its weight at n_limit g over its own arm. Every panel that takes
-    a side load (sin G != 0: a fin, a V-tail panel) twists the boom by its full lift at its lift line's distance from
+    first holds it, conservative) to the tails' aerodynamic centre; a boom-end `tip_mass` adds its weight at n_limit
+    g over its own arm. Every panel that takes a side load (sin G != 0: a fin, a V-tail panel) twists the boom by its full lift at its lift line's distance from
     the boom axis, the antisymmetric (yaw) case, conservatively at full L (`_side_lever_m`; a fin: L times its MAC
     height); a flat horizontal tail loads symmetrically and does not twist it. (0, 0) when the tail sits on the
     fuselage."""
