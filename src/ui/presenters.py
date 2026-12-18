@@ -27,6 +27,7 @@ from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, P
 from src.tools.flight_control.runtime import (MAX_OVERSHOOT, MAX_SETTLING_S, MAX_STEADY_STATE_ERROR,
                                               MAX_TRANSITION_ALT_LOSS_M)
 from src.tools.sizing.topology import EXPERIMENTAL_GROUP_NOTE, is_experimental_group
+from src.tools.structures.gust_loads import rating_warning
 from src.ui.cost_presenters import COST_COLUMN, cost_cell, cost_total_cell
 from src.ui.plain_labels import FIELD_LABELS, FLIGHT_CONTROLLER_NAMES  # noqa: F401 (re-exported: the form's labels)
 from src.ui.run_files import downloadable_files, read_report  # noqa: F401 (re-exported: the run folder's files)
@@ -192,6 +193,7 @@ def sizing_summary(s: SizingOutput, correction_area_m2: float = 0.0) -> list[tup
         ("Fuel mass", f"{s.fuel_mass_kg:.2f} kg"),
         ("Cruise power", f"{s.cruise_power_w:.0f} W"),
         ("Peak hover power", f"{s.hover_power_w:.0f} W"),
+        *([("Gust rating", rating_warning(s.gust_rating_ms))] if s.gust_rating_ms is not None else []),
     ]
 
 

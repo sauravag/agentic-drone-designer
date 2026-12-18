@@ -21,17 +21,19 @@ from src.agent.parsing import to_requirements
 from src.agent.explorer import (AERO_CAD_STAGE, ExploreOption, explore_closure, explorer_mode, unchanged_closes,
                                 unchanged_closes_note)
 from src.agent.prompts import CRITIC_SYSTEM, OPTIONS_SYSTEM, PARSER_SYSTEM, REPORT_SYSTEM
-from src.agent.wing_levers import (CapacityPlan, CapacityReading, hard_mass_limit, levers_end_text,
+from src.agent.wing_levers import (CapacityPlan, CapacityReading, MassLimit, hard_mass_limit, levers_end_text,
                                    plan_after_stage_failure, plan_capacity, reading_from_cad, reading_from_stage,
-                                   root_spent)
+                                   restored_levers, root_spent, with_gust_rating)
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.fabrication import DEFAULT_FABRICATION
-from src.schemas.knobs import CD0_CORRECTION_KEY, ROOT_THICKNESS_CAP, ROOT_THICKNESS_STEP, cd0_buildup
+from src.schemas.knobs import (CD0_CORRECTION_KEY, GUST_RATING_KEY, ROOT_THICKNESS_CAP, ROOT_THICKNESS_STEP,
+                               cd0_buildup)
 from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import DesignState, FailureKind, SizingOutput, StageError, WingCapacityFailure
 from src.tools.cost.estimate import NO_CAD_REASON
 from src.tools.cost.snapshot import price_run
 from src.tools.as_built.closure import ClosedDesign, size_as_built
+from src.tools.as_built.gust_rating import rating_closes, search_gust_rating
 from src.tools.as_built.pod_growth import forecast_overwrap_gap, forecast_overwrap_growth
 from src.tools.database.matcher import ComponentNotFoundError, select_bom
 from src.tools.database.seed_data import DEFAULT_DB_PATH
@@ -358,10 +360,11 @@ def _llm_choices(state: DesignState, failed: list[critic.GateResult], ctx: Agent
         return CriticDecision(summary=f"rule-table adjustments only (LLM error: {exc})")
 
 
-def _capacity_plan(state: DesignState) -> Optional[CapacityPlan]:
+def _capacity_plan(state: DesignState, db_path: Optional[Path] = None) -> Optional[CapacityPlan]:
     """This pass's wing-capacity plan (`wing_levers`): from the wing spar refusal a stage failed on, or from the packed
     design's kit refusal and overwrap growth, judged against the critic log. None for a design with neither and no
-    root step to judge (its run is unchanged)."""
+    root step to judge (its run is unchanged). Levers stopped at a hard limit fall back to a gust rating
+    (`_with_rating`, Task 6 decision A) when the run has a catalogue to size with (`db_path`)."""
     overrides: dict[str, float] = state.get("sizing_overrides") or {}
     stage_error = state.get("stage_error")
     req = state.get("requirements")
@@ -379,7 +382,24 @@ def _capacity_plan(state: DesignState) -> Optional[CapacityPlan]:
             return None
         reading = reading_from_cad(sizing, cad, overrides, limit)
     plan = plan_capacity(reading, state.get("critic_log", []), _growth_forecast(state, reading))
+    if plan.stopped and db_path is not None:
+        plan = _with_rating(state, plan, db_path, limit)
     return None if reading.clean and not plan.verdict else plan
+
+
+def _with_rating(state: DesignState, plan: CapacityPlan, db_path: Path, limit: Optional[MassLimit]) -> CapacityPlan:
+    """Task 6 decision A: the largest gust rating (`search_gust_rating`) with which the design closes within its
+    limit, the levers put back where the run's first capacity pass found them; the plan unchanged when the run already
+    carries a rating (searched once) or none closes."""
+    overrides: dict[str, float] = state.get("sizing_overrides") or {}
+    if GUST_RATING_KEY in overrides:
+        return plan
+    restored = restored_levers(state.get("critic_log", []), overrides)
+    closes = rating_closes(_sizing_requirements(state), restored, _assumptions(state),
+                           state.get("fabrication") or DEFAULT_FABRICATION, db_path,
+                           None if limit is None else limit.kg)
+    rating = search_gust_rating(closes)
+    return plan if rating is None else with_gust_rating(plan, rating, restored)
 
 
 def _growth_forecast(state: DesignState, reading: CapacityReading) -> Optional[tuple[float, float]]:
@@ -411,7 +431,8 @@ def _with_capacity(state: DesignState, gates: list[critic.GateResult],
     sizing, cad = state.get("sizing_results"), state.get("cad_artifacts")
     if sizing is None or cad is None:
         return gates
-    judged = [critic.wing_capacity_gate(cad, sizing.overwrap_pod_growth, growth_blocks=plan.blocks)
+    judged = [critic.wing_capacity_gate(cad, sizing.overwrap_pod_growth, growth_blocks=plan.blocks,
+                                        gust_rating_ms=sizing.gust_rating_ms)
               if gate.name == critic.CAPACITY_GATE else gate for gate in gates]
     return _with_levers_end(judged, plan) if plan.stopped else judged
 
@@ -425,7 +446,7 @@ def _with_levers_end(gates: list[critic.GateResult], plan: CapacityPlan) -> list
 def design_critic(state: DesignState, ctx: AgentContext) -> Update:
     iteration: int = state.get("iteration_count", 0)
     _tool(ctx, f"design_critic: checking iteration {iteration}")  # first, so the UI sees the step start
-    capacity = _capacity_plan(state)
+    capacity = _capacity_plan(state, ctx.db_path)
     gates = _with_capacity(state, _gates(state), capacity)
     failed = [g for g in gates if not g.passed]
     entry: dict[str, Any] = {"iteration": iteration, "gates": critic.gates_as_dicts(gates),

@@ -94,3 +94,93 @@ def test_no_rating_when_even_the_floor_does_not_close_or_the_standard_already_do
 
 def test_the_floor_itself_can_be_the_rating():
     assert search_gust_rating(_closing_below(GUST_RATING_FLOOR_MS, [])) == pytest.approx(GUST_RATING_FLOOR_MS)
+
+
+# ---------------------------------------------------------------------- the critic's fallback and its warning ---
+from src.agent import critic, nodes  # noqa: E402
+from src.agent.wing_levers import CapacityPlan, CapacityReading  # noqa: E402
+from src.schemas.knobs import MIN_POD_DIAMETER_KEY, ROOT_THICKNESS_SCALE_KEY  # noqa: E402
+from src.schemas.state import WingCapacityFailure  # noqa: E402
+from src.ui import presenters  # noqa: E402
+from tests.gate_fixtures import cad_artifacts  # noqa: E402
+from tests.reference_designs import G1_EPP_HAND, saved_kit_design  # noqa: E402
+from tests.test_wing_lever_stop import SPIRAL  # noqa: E402
+
+WARNING = "rated to 11.3 m/s gust, below STANAG 4703's 15.2 m/s"
+SM_KNOB = critic.TAILED_SM_KNOB
+
+
+def _stopped_state() -> dict:
+    failure = WingCapacityFailure(cause="socket", multiplier=None, shortfall=None, pod_m=0.163, refused_at_kg=17.4,
+                                  diverged=True)
+    return {"stage_error": {"stage": "sizing", "message": "EPP foam wing does not close",
+                            "failure_kind": "wing_capacity", "wing_capacity": failure},
+            "sizing_overrides": {ROOT_THICKNESS_SCALE_KEY: 1.03, MIN_POD_DIAMETER_KEY: 0.171, "aspect_ratio": 9.07},
+            "critic_log": SPIRAL, "requirements": G1_EPP_HAND}
+
+
+def test_a_stopped_lever_path_falls_back_to_the_searched_rating(monkeypatch, tmp_path):
+    searched = []
+
+    def search(closes):
+        searched.append(closes)
+        return 11.3
+
+    monkeypatch.setattr(nodes, "search_gust_rating", search)
+    monkeypatch.setattr(nodes, "rating_closes", lambda req, overrides, *a: ("closes", dict(overrides)))
+    plan = nodes._capacity_plan(_stopped_state(), db_path=tmp_path / "db")
+    assert len(searched) == 1
+    # the rating is searched with the levers put back where the run's first capacity pass found them
+    assert searched[0] == ("closes", {ROOT_THICKNESS_SCALE_KEY: 1.0, MIN_POD_DIAMETER_KEY: 0.0, "aspect_ratio": 12.0})
+    assert plan.stopped and plan.lever == "gust_rating" and plan.gust_rating_ms == 11.3
+    assert "fallback: " + WARNING in plan.summary()
+    assert plan.record()["gust_rating_ms"] == 11.3
+
+
+def test_the_critic_applies_the_rating_and_restores_the_levers(monkeypatch, tmp_path):
+    monkeypatch.setattr(nodes, "search_gust_rating", lambda closes: 11.3)
+    monkeypatch.setattr(nodes, "rating_closes", lambda *a: None)
+    state = _stopped_state()
+    plan = nodes._capacity_plan(state, db_path=tmp_path / "db")
+    gate = critic.pipeline_gate("sizing", "EPP foam wing does not close", "wing_capacity")
+    overrides, changes = critic.apply_adjustments(state["sizing_overrides"], "electric", [], [gate], None, "sizing",
+                                                  band=None, sm_knob=SM_KNOB, capacity=plan)
+    assert overrides == {ROOT_THICKNESS_SCALE_KEY: 1.0, MIN_POD_DIAMETER_KEY: 0.0, "aspect_ratio": 12.0,
+                         GUST_RATING_KEY: 11.3}
+    assert {c.knob for c in changes} == {ROOT_THICKNESS_SCALE_KEY, MIN_POD_DIAMETER_KEY, "aspect_ratio",
+                                         GUST_RATING_KEY}
+    assert all(c.source == "rule" for c in changes)
+    assert critic.unfixable([gate], None, "sizing", band=None, sm_knob=SM_KNOB, capacity=plan) == []
+
+
+def test_no_search_without_a_database_or_once_a_rating_is_set(monkeypatch, tmp_path):
+    monkeypatch.setattr(nodes, "search_gust_rating", lambda closes: pytest.fail("searched"))
+    assert nodes._capacity_plan(_stopped_state()).lever == ""
+    rated = _stopped_state()
+    rated["sizing_overrides"] = {**rated["sizing_overrides"], GUST_RATING_KEY: 11.3}
+    assert nodes._capacity_plan(rated, db_path=tmp_path / "db").lever == ""
+
+
+def test_no_rating_found_keeps_the_stop(monkeypatch, tmp_path):
+    monkeypatch.setattr(nodes, "search_gust_rating", lambda closes: None)
+    monkeypatch.setattr(nodes, "rating_closes", lambda *a: None)
+    plan = nodes._capacity_plan(_stopped_state(), db_path=tmp_path / "db")
+    assert plan.stopped and plan.lever == ""
+
+
+def test_a_rated_design_passes_the_capacity_gate_as_a_warning_and_says_so_everywhere():
+    _, sizing, bom = saved_kit_design("g1")
+    rated = sizing.model_copy(update={"gust_rating_ms": 11.3})
+    gate = critic.wing_capacity_gate(cad_artifacts(), None, gust_rating_ms=rated.gust_rating_ms)
+    assert gate.passed and gate.warned and WARNING in gate.detail
+    assert ("Gust rating", WARNING) in presenters.sizing_summary(rated)
+    assert all(label != "Gust rating" for label, _ in presenters.sizing_summary(sizing))
+    from src.pipeline import design_warnings
+    assert any(WARNING in w for w in design_warnings(rated, None, None))
+    assert not any("rated to" in w for w in design_warnings(sizing, None, None))
+    assert not critic.wing_capacity_gate(cad_artifacts(), None).warned  # unrated: unchanged
+
+
+def test_a_reading_carries_no_rating_field():  # the reading's own fields are unchanged (records reopen)
+    assert "gust_rating_ms" not in CapacityReading.__dataclass_fields__
+    assert "gust_rating_ms" in CapacityPlan.__dataclass_fields__

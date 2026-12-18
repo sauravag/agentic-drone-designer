@@ -13,19 +13,22 @@ import pytest
 
 from scripts.gust_flutter_margins import kit_layout
 from src.agent import nodes
+from src.agent.wing_levers import hard_mass_limit
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.fabrication import DEFAULT_FABRICATION
-from src.schemas.knobs import ROOT_THICKNESS_SCALE_KEY
+from src.schemas.knobs import GUST_RATING_KEY, ROOT_THICKNESS_SCALE_KEY
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.as_built.closure import size_as_built
+from src.tools.as_built.gust_rating import GUST_RATING_RESOLUTION_MS, rating_closes
 from src.tools.database.seed_data import seed_database
 from src.tools.fabrication import spar_choice, tubes
 from src.tools.fabrication.epp_kit import kit_wing_spar_inputs
 from src.tools.fabrication.spar_choice import kit_spar_torsion, wing_spar_choice
 from src.tools.fabrication.spar_insert_plan import capacity_refusal, refusal_capacity, segment_section_at
 from src.tools.fabrication.tubes import (
-    HALF_WING_FRACTION, RATIO_EPS, KitUnavailable, aero_torque_nm, elliptic_moment_nm, flight_dynamic_pressure_pa,
-    load_cases, plate_loads, tube_ratio, unavailable_at, wing_design_load_factor, wing_shear_n,
+    HALF_WING_FRACTION, RATIO_EPS, KitUnavailable, aero_torque_nm, design_gust_cases, elliptic_moment_nm,
+    flight_dynamic_pressure_pa, load_cases, plate_loads, tube_ratio, unavailable_at, wing_design_load_factor,
+    wing_shear_n,
 )
 from src.tools.sizing.errors import SizingDivergenceError, SparTubeError
 from src.tools.sizing.mission_solver import size_aircraft
@@ -33,6 +36,7 @@ from src.tools.structures.gust_loads import WingGustCase, wing_gust_basis, wing_
 from src.tools.structures.spar_tube import (
     WingSparInputs, _wing_torsion, epp_wing_spar, spar_insert_notes, wing_spar_mass_kg,
 )
+from src.ui.presenters import sizing_summary
 from src.units import G0
 from tests.cad_helpers import fitted_layout
 from tests.reference_designs import CASES, G1_EPP_HAND, saved_kit_design
@@ -248,15 +252,31 @@ def test_g1_epp_hand_at_the_default_knobs_is_a_wing_capacity_sizing_failure(db_p
     assert "wing_capacity" in nodes.stage_failure("sizing", failed.value)
 
 
-@pytest.mark.xfail(strict=True, raises=SizingDivergenceError,
-                   reason="Task 6 finding: under the V_C gust g1_epp_hand does not size at the default knobs, and the "
-                          "capacity levers end past the 9.07 kg hand-launch limit (root x1.09, pod 196 mm, AR 10.43)")
-def test_g1_epp_hand_sizes_and_builds_with_a_bonded_root(db_path):
-    """The spec's acceptance (addendum; the EPP root is the continuous tube with a bonded sleeve, or an insert root,
-    decision 2026-12-17): at the default knobs g1_epp_hand sizes and builds its kit with a bonded root."""
-    closed, layout, spar = _closed_kit("g1_epp_hand", db_path)
+# User decision A (2026-12-18): g1_epp_hand's levers stop past its 9.07 kg hand-launch limit, so it is built for the
+# largest V_C gust that closes within it (`as_built.gust_rating`; task6-logs/fix1-rating-g1_epp_hand.log: 15.2 no,
+# 7.6 yes, 11.4 no, 9.5 no, 8.5 yes, 9.0 yes, then 9.4 yes on the 0.1 m/s grid).
+G1_EPP_HAND_RATING_MS = 9.4
+
+
+def test_g1_epp_hand_builds_its_kit_at_its_gust_rating(db_path):
+    closed, layout, spar = _closed_kit("g1_epp_hand", db_path, {GUST_RATING_KEY: G1_EPP_HAND_RATING_MS})
     assert closed.built is not None, closed.notes
-    assert spar.segments[0].inserts
+    sizing = closed.sizing
+    assert sizing.gust_rating_ms == G1_EPP_HAND_RATING_MS
+    assert sizing.mtow_kg <= hard_mass_limit(G1_EPP_HAND).kg  # 3.615 kg against the 9.07 kg hand-launch limit
+    assert [c.gust_ms for c in design_gust_cases(sizing)] == pytest.approx([9.4, 4.7])
+    # the rated wing needs no insert or sleeve: a plain 18x16 root on the 176 mm kit pod
+    assert [(_mm(s.tube), bool(s.inserts), s.sleeved) for s in spar.segments] == [
+        ((18, 16), False, False), ((16, 14), False, False), ((14, 12), False, False), ((12, 10), False, False),
+        ((10, 8), False, False)]
+    assert _mm(spar.socket) == (20, 18) and spar_insert_notes(spar, SETTINGS) == ()
+    assert ("Gust rating", "rated to 9.4 m/s gust, below STANAG 4703's 15.2 m/s") in sizing_summary(sizing)
+
+
+def test_g1_epp_hand_does_not_close_one_grid_step_above_its_rating(db_path):
+    closes = rating_closes(CASES["g1_epp_hand"], {}, DEFAULT_ASSUMPTIONS, SETTINGS, db_path,
+                           hard_mass_limit(G1_EPP_HAND).kg)
+    assert not closes(round(G1_EPP_HAND_RATING_MS + GUST_RATING_RESOLUTION_MS, 1))
 
 
 # ---------------------------------------------------------------- Task 6 fix round 1, ruling B2 ---

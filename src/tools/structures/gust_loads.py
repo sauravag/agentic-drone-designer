@@ -23,7 +23,7 @@ __all__ = [
     "DOWNWASH_FACTOR", "FIN_END_PLATE_FACTOR", "KGT_UPPER_BOUND", "WingGustBasis", "WingGustCase",
     "gust_alleviation_factor", "gust_load_factor", "gust_mass_ratio", "gust_velocities_ms", "htail_gust_increment_n",
     "panel_gust_load_n",
-    "pratt_load_factor", "tail_lift_slope_per_rad", "vtail_gust_increment_n", "wing_gust_basis", "wing_gust_cases",
+    "pratt_load_factor", "rating_warning", "tail_lift_slope_per_rad", "vtail_gust_increment_n", "wing_gust_basis", "wing_gust_cases",
 ]
 
 RHO0: Final[float] = air_properties(0.0)[0]  # sea-level density, the same as tubes.SEA_LEVEL_DENSITY_KG_M3
@@ -129,6 +129,11 @@ def gust_velocities_ms(rating_ms: Optional[float]) -> tuple[float, float]:
     if not 0.0 < rating_ms <= GUST_UDE_AT_VC_MS:
         raise ValueError(f"a gust rating must lie in (0, {GUST_UDE_AT_VC_MS}] m/s, got {rating_ms}")
     return rating_ms, GUST_UDE_AT_VCMAX_MS * rating_ms / GUST_UDE_AT_VC_MS
+
+
+def rating_warning(rating_ms: float) -> str:
+    """A gust-rated design's warning (Task 6 decision A): the gate's, the report's and the run warnings' wording."""
+    return f"rated to {rating_ms:.1f} m/s gust, below STANAG 4703's {GUST_UDE_AT_VC_MS:g} m/s"
 
 
 def wing_gust_cases(basis: WingGustBasis) -> tuple[WingGustCase, WingGustCase]:

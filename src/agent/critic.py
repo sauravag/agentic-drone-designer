@@ -22,8 +22,8 @@ from src.agent.agent_schemas import Adjustment, Knob
 from src.agent.wing_levers import CapacityPlan, plan_capacity, pod_grew, reading_from_cad
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM
-from src.schemas.knobs import (CD0_CORRECTION_KEY, MIN_POD_DIAMETER_KEY, OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS,
-                               ROOT_THICKNESS_CAP, ROOT_THICKNESS_SCALE_KEY, ROOT_THICKNESS_STEP)
+from src.schemas.knobs import (CD0_CORRECTION_KEY, GUST_RATING_KEY, MIN_POD_DIAMETER_KEY, OVERRIDE_BOUNDS,
+                               OVERRIDE_DEFAULTS, ROOT_THICKNESS_CAP, ROOT_THICKNESS_SCALE_KEY, ROOT_THICKNESS_STEP)
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import (NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, FailureKind, OverwrapPodGrowth,
                                SizingOutput)
@@ -35,6 +35,7 @@ from src.tools.sizing.layouts import StaticMarginBand
 from src.tools.sizing.mission_solver import reserve_fraction
 from src.tools.sizing.reserve import RESERVE_MIN, installed_reserve  # re-exported: the critic's gate 4
 from src.tools.sizing.topology import GROUP1_UPPER_KG, GROUP2_UPPER_KG, GROUP3_UPPER_KG
+from src.tools.structures.gust_loads import rating_warning
 
 if TYPE_CHECKING:  # drag_correction reads GateResult from here
     from src.agent.drag_correction import DragCorrection
@@ -60,6 +61,8 @@ ROOT_REASON: Final[str] = "a thicker root admits a deeper spar tube"
 AR_DOWN_REASON: Final[str] = "a lower aspect ratio cuts the root moment and deepens the root"
 POD_WIDTH_REASON: Final[str] = ("a wider pod moves the wing joint outboard (the EPP root's socket, insertion, bond and "
                                 "reach)")
+GUST_RATING_REASON: Final[str] = ("the capacity levers stopped at a hard limit: the design is built for the largest "
+                                  "gust that closes within it (Task 6 decision A)")
 
 
 @dataclass(frozen=True)
@@ -115,12 +118,13 @@ def evaluate_gates(req: OperationalRequirements, sizing: SizingOutput, bom: Sele
         GateResult("reserve", reserve >= RESERVE_MIN, f"energy reserve {reserve:.0%} (min {RESERVE_MIN:.0%})"),
         agreement_gate(sizing, cad, req, bom),
         wing_capacity_gate(cad, sizing.overwrap_pod_growth,
-                           growth_blocks=sizing.root_thickness_scale < ROOT_THICKNESS_CAP - VALUE_TOLERANCE),
+                           growth_blocks=sizing.root_thickness_scale < ROOT_THICKNESS_CAP - VALUE_TOLERANCE,
+                           gust_rating_ms=sizing.gust_rating_ms),
     ]
 
 
 def wing_capacity_gate(cad: CADArtifacts, growth: Optional[OverwrapPodGrowth] = None, *,
-                       growth_blocks: bool = True) -> GateResult:
+                       growth_blocks: bool = True, gust_rating_ms: Optional[float] = None) -> GateResult:
     """Gate 6 (Task 6g): fails when the kit is refused by the wing spar (`CADArtifacts.wing_capacity_*`), quoting the
     bending multiplier of a strength refusal and never one for a geometric refusal (bond, reach, socket, insertion,
     overwrap gap). A pod the overwrap grew (`pod_grew`) fails it while a thicker root may still help (`growth_blocks`, set by the
@@ -133,13 +137,18 @@ def wing_capacity_gate(cad: CADArtifacts, growth: Optional[OverwrapPodGrowth] = 
     if cad.wing_capacity_cause is not None:
         return GateResult(CAPACITY_GATE, False, "the wing spar is refused at the root even with up to "
                           f"{MAX_INSERTS_PER_MEMBER} bonded inserts ({reason})")
+    rated = "" if gust_rating_ms is None else rating_warning(gust_rating_ms)  # Task 6 decision A: a warning
     if growth is None or not pod_grew(growth.growth_m):
+        if rated:
+            return GateResult(CAPACITY_GATE, True, f"the wing spar carries the loads at the root, {rated}",
+                              warned=True)
         return GateResult(CAPACITY_GATE, True, "the wing spar carries the loads at the root", gated=False)
     grew = (f"the pod grew {growth.growth_m * 1e3:.1f} mm ({growth.pod_without_m * 1e3:.1f} → "
             f"{growth.pod_m * 1e3:.1f} mm) for the centreline overwrap")
     if growth_blocks:
         return GateResult(CAPACITY_GATE, False, f"{grew}; a thicker root is tried first")
-    return GateResult(CAPACITY_GATE, True, f"{grew}; a thicker root does not reduce it", warned=True)
+    rating = f"; {rated}" if rated else ""
+    return GateResult(CAPACITY_GATE, True, f"{grew}; a thicker root does not reduce it{rating}", warned=True)
 
 
 def agreement_gate(sizing: SizingOutput, cad: CADArtifacts, req: Optional[OperationalRequirements],
@@ -345,6 +354,9 @@ def apply_adjustments(overrides: dict[str, float], propulsion: str, llm_choices:
     if width is not None:
         updated[MIN_POD_DIAMETER_KEY] = width.new
         changes.append(width)
+    for rated in _gust_rating_changes(gates, capacity, overrides):
+        updated[rated.knob] = rated.new
+        changes.append(rated)
     for knob, (adj, source) in chosen.items():
         old: float = _current(knob, overrides, propulsion, assumptions)
         new: float = _step(knob, adj.direction, old)
@@ -369,6 +381,24 @@ def _pod_width_change(gates: list[GateResult], capacity: Optional[CapacityPlan],
     if new <= old + VALUE_TOLERANCE:
         return None
     return AppliedChange(MIN_POD_DIAMETER_KEY, "increase", old, new, "rule", POD_WIDTH_REASON)
+
+
+def _gust_rating_changes(gates: list[GateResult], capacity: Optional[CapacityPlan],
+                         overrides: dict[str, float]) -> list[AppliedChange]:
+    """Task 6 decision A: the capacity levers stopped at a hard limit and a gust rating closes the design, so the
+    rating is set and the levers are put back where the run's first capacity pass found them (rule-only)."""
+    if capacity is None or capacity.move != "gust_rating" or capacity.gust_rating_ms is None:
+        return []
+    if not any(is_capacity_failure(g) for g in gates):
+        return []
+    changes: list[AppliedChange] = []
+    for knob, new in (*capacity.restore, (GUST_RATING_KEY, capacity.gust_rating_ms)):
+        old: float = overrides.get(knob, OVERRIDE_DEFAULTS[knob])
+        if abs(new - old) > VALUE_TOLERANCE:
+            reason = (GUST_RATING_REASON if knob == GUST_RATING_KEY
+                      else "put back for the gust rating: the levers pushed the design past its limit")
+            changes.append(AppliedChange(knob, "increase" if new > old else "decrease", old, new, "rule", reason))
+    return changes
 
 
 def _refused(adj: Adjustment, gates: list[GateResult]) -> bool:
@@ -397,7 +427,8 @@ def unfixable(gates: list[GateResult], cad: Optional[CADArtifacts], stage: Optio
         fixed_by_rule.add("lift_to_drag")
     for gate in (g for g in gates if not g.passed):
         if (_rule_fixes([gate], cad, stage, band, sm_knob, sizing, capacity)
-                or _pod_width_change([gate], capacity, {}) is not None):
+                or _pod_width_change([gate], capacity, {}) is not None
+                or _gust_rating_changes([gate], capacity, {})):
             fixed_by_rule.add(gate.name)
     return [g.name for g in gates if not g.passed and g.name not in fixed_by_rule]
 

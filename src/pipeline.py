@@ -56,6 +56,7 @@ from src.tools.fpv.bom import select_fpv_bom
 from src.tools.fpv.sizing import size_fpv
 from src.tools.sizing.mission_solver import SizingDivergenceError
 from src.tools.sizing.topology import GroupClassificationError
+from src.tools.structures.gust_loads import rating_warning
 from src.viewer.build import viewer_warning
 
 logger = logging.getLogger(__name__)
@@ -250,6 +251,9 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
     overwrap = overwrap_growth_warning(sizing)  # Task 6f2: the pod the overwrap widened, with its cost
     if overwrap is not None:
         notes.append(overwrap)
+    if sizing.gust_rating_ms is not None:  # Task 6 decision A: built for a gust below the standard's
+        notes.append(f"Wing {rating_warning(sizing.gust_rating_ms)} (AEP-83 Ed A UL5.3 at V_C; the levers stopped at "
+                     "a hard limit, so the design is built for the largest gust that closes within it).")
     return tuple(notes)
 
 

@@ -407,6 +407,13 @@ not run.
 | `tests/test_foam_export.py::test_profiles_have_the_leading_edge_at_x_zero` | error (setup) | the EPP kit fixture's spar under the V_C gust needs a 40 mm root whose 675 N·m centreline moment no stock socket carries |
 | `tests/test_foam_export.py::test_assembly_steps_cover_tail_roots_and_servo_only_with_ailerons` | error (setup) | the EPP kit fixture's spar under the V_C gust needs a 40 mm root whose 675 N·m centreline moment no stock socket carries |
 | `tests/test_foam_export.py::test_rerun_removes_stale_foam_files` | error (setup) | the EPP kit fixture's spar under the V_C gust needs a 40 mm root whose 675 N·m centreline moment no stock socket carries |
+| `tests/test_agent_outputs.py::test_a_built_up_hand_launch_lists_limits_but_no_epp_estimates` | failed (fix round 1 run) | the report fixture's EPP design no longer sizes at the default knobs under the V_C gust (SparTubeError from the insert fallback); a run now rates it (decision A) |
+| `tests/test_agent_outputs.py::test_report_falls_back_to_default_fabrication_settings[bad_json]` | failed (fix round 1 run) | the same EPP report fixture no longer sizes at the default knobs under the V_C gust |
+| `tests/test_agent_outputs.py::test_report_falls_back_to_default_fabrication_settings[invalid]` | failed (fix round 1 run) | the same EPP report fixture no longer sizes at the default knobs under the V_C gust |
+| `tests/test_agent_outputs.py::test_report_falls_back_to_default_fabrication_settings[missing]` | failed (fix round 1 run) | the same EPP report fixture no longer sizes at the default knobs under the V_C gust |
+| `tests/test_agent_outputs.py::test_report_lists_epp_estimates_and_hand_launch_limits` | failed (fix round 1 run) | the same EPP report fixture no longer sizes at the default knobs under the V_C gust |
+| `tests/test_agent_outputs.py::test_report_shows_the_run_fabrication_settings_not_the_defaults` | failed (fix round 1 run) | the same EPP report fixture no longer sizes at the default knobs under the V_C gust |
+| `tests/test_pipeline.py::test_warnings_flag_mass_growth_margin_and_collisions` | failed (fix round 1 run) | g1 at the default knobs is now a model estimate (its kit refused under the V_C gust), so the warnings carry the mass-growth line, not the as-built agreement text the test expects |
 
 ## Task 6: margins with the gust cases and inserts
 

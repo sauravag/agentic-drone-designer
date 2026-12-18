@@ -29,12 +29,6 @@ GUST_RATING_RESOLUTION_MS: Final[float] = 0.1
 _GRID_STEPS: Final[int] = round((GUST_UDE_AT_VC_MS - GUST_RATING_FLOOR_MS) / GUST_RATING_RESOLUTION_MS)
 MAX_RATING_EVALUATIONS: Final[int] = 2 + math.ceil(math.log2(_GRID_STEPS))
 _GRID_DECIMALS: Final[int] = 1
-RATING_WARNING_PREFIX: Final[str] = "rated to"
-
-
-def rating_warning(rating_ms: float) -> str:
-    """The gate's, the report's and the run warnings' wording (decision A)."""
-    return f"{RATING_WARNING_PREFIX} {rating_ms:.1f} m/s gust, below STANAG 4703's {GUST_UDE_AT_VC_MS:g} m/s"
 
 
 def _grid(k: int) -> float:
