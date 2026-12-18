@@ -429,7 +429,18 @@ def _deepest_refusal(search: _WingSearch, met: Sequence[tuple[TubeStock, KitUnav
     deepest = [exc for root, exc in met if fits and root.od_m >= max(fits) - FIT_EPS_M]
     if deepest:
         return max(deepest, key=refusal_rank)
-    return capacity_refusal(joint, depth, search.cases(joint), settings)
+
+    def own_refusal(root: TubeStock) -> Optional[KitUnavailable]:
+        """Ruling B2: a deepest root that carries the bending is refused by its own plain build (insertion,
+        socket, stiffness or the step-down): that is the binding cause, not a multiplier of 1 or less."""
+        try:
+            _build_spar(search, root, layout="plain")
+        except KitUnavailable as exc:
+            text = f"{exc} (the {tube_size_label(root)} root, which carries the bending at the joint)"
+            rebuild = getattr(exc, "with_message", None)  # keep a typed refusal's cause and figures
+            return rebuild(text) if rebuild is not None else KitUnavailable(text)
+        return None
+    return capacity_refusal(joint, depth, search.cases(joint), settings, binding=own_refusal)
 
 
 @lru_cache(maxsize=WING_SPAR_CACHE_SIZE)

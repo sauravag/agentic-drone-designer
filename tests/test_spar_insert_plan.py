@@ -202,8 +202,10 @@ def test_multiplier_is_infinite_when_torsion_alone_fails():
 
 
 def test_all_refused_keeps_the_capacity_refusal_and_its_multiplier():
-    first = capacity_refusal(0.059, 0.0153, ((60.0, 0.0),), S)
-    other = capacity_refusal(0.059, 0.0153, ((70.0, 0.0),), S)
+    # 120 / 200 N·m: x1.50 / x2.49 on the 14 mm tube with 2 inserts (60 / 70 N·m it carries: ruling B2 quotes no
+    # multiplier of 1 or less, Task 6 fix round 1)
+    first = capacity_refusal(0.059, 0.0153, ((120.0, 0.0),), S)
+    other = capacity_refusal(0.059, 0.0153, ((200.0, 0.0),), S)
     joined = all_refused([(T(14, 12), first), (T(12, 10), other)])
     assert isinstance(joined, WingCapacityRefusal)
     assert (joined.y_m, joined.od_m, joined.multiplier) == (first.y_m, first.od_m, first.multiplier)

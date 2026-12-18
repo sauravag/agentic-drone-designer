@@ -28,6 +28,7 @@ from src.tools.fabrication.tubes import (
     FIT_EPS_M,
     ROOT_SPAN_M,
     KitUnavailable,
+    RATIO_EPS,
     LoadCase,
     SparSegment,
     _nested_fits,
@@ -175,11 +176,14 @@ def _tube_text(tube: TubeStock, count: int) -> str:
 
 
 def capacity_refusal(y_m: float, depth_m: float, cases: tuple[LoadCase, ...], settings: FabricationSettings, *,
-                     among: Optional[Sequence[TubeStock]] = None) -> WingCapacityRefusal:
+                     among: Optional[Sequence[TubeStock]] = None,
+                     binding: Optional[Callable[[TubeStock], Optional[KitUnavailable]]] = None) -> KitUnavailable:
     """The wing refusal at y for the deepest of `among` (default: every stock tube that fits `depth_m`) with its
     longest flush chain (at most MAX_INSERTS_PER_MEMBER); of several of that OD, the one needing least. A strength
     refusal quotes the bending capacity multiplier it still needs (`bending_multiplier_needed`); when torsion alone
-    fails it says so; with no tube, the plain text."""
+    fails it says so; with no tube, the plain text. Ruling B2 (Task 6 fix round 1): a multiplier of 1 or less is
+    never quoted, since that tube carries the bending; the refusal is then what `binding` gives for it (the check
+    that really refuses it), else a plain refusal saying the bending is carried."""
     plain = str(unavailable_at(y_m))
     fits = [t for t in (settings.tubes if among is None else among) if t.od_m <= depth_m + FIT_EPS_M]
     if not fits:
@@ -188,6 +192,12 @@ def capacity_refusal(y_m: float, depth_m: float, cases: tuple[LoadCase, ...], se
     chains = [(t, _longest_chain(t, settings)) for t in fits if t.od_m >= deepest_od - FIT_EPS_M]
     needs = [(bending_multiplier_needed(_stack(t, c), cases, settings), len(c), t) for t, c in chains]
     multiplier, count, tube = min(needs, key=lambda need: need[0])
+    if multiplier <= 1.0 + RATIO_EPS:
+        bound = None if binding is None else binding(tube)
+        if bound is not None:
+            return bound
+        return KitUnavailable(f"{plain} ({_tube_text(tube, count)} carries the bending here; another check "
+                              f"refuses it)")
     if math.isinf(multiplier):
         return WingCapacityRefusal(f"{plain} ({_tube_text(tube, count)} fails in torsion alone)", y_m=y_m,
                                    cause="torsion", od_m=tube.od_m)

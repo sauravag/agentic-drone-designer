@@ -3,6 +3,8 @@
 the shared EPP spar selection. The gust cases enter `tubes.load_cases`, so the bonded-insert planning (Tasks 6b/6c)
 and the wing-capacity gate (Task 6g) see them with no further change."""
 
+import dataclasses
+import math
 from pathlib import Path
 from typing import Optional
 
@@ -20,15 +22,15 @@ from src.tools.database.seed_data import seed_database
 from src.tools.fabrication import spar_choice, tubes
 from src.tools.fabrication.epp_kit import kit_wing_spar_inputs
 from src.tools.fabrication.spar_choice import kit_spar_torsion, wing_spar_choice
-from src.tools.fabrication.spar_insert_plan import refusal_capacity, segment_section_at
+from src.tools.fabrication.spar_insert_plan import capacity_refusal, refusal_capacity, segment_section_at
 from src.tools.fabrication.tubes import (
     HALF_WING_FRACTION, RATIO_EPS, KitUnavailable, aero_torque_nm, elliptic_moment_nm, flight_dynamic_pressure_pa,
     load_cases, plate_loads, tube_ratio, unavailable_at, wing_design_load_factor, wing_shear_n,
 )
-from src.tools.sizing.errors import SizingDivergenceError
+from src.tools.sizing.errors import SizingDivergenceError, SparTubeError
 from src.tools.sizing.mission_solver import size_aircraft
 from src.tools.structures.gust_loads import WingGustCase, wing_gust_basis, wing_gust_cases
-from src.tools.structures.spar_tube import _wing_torsion, wing_spar_mass_kg
+from src.tools.structures.spar_tube import WingSparInputs, _wing_torsion, epp_wing_spar, wing_spar_mass_kg
 from src.units import G0
 from tests.cad_helpers import fitted_layout
 from tests.reference_designs import CASES, G1_EPP_HAND, saved_kit_design
@@ -234,3 +236,34 @@ def test_g1_epp_hand_sizes_and_builds_with_a_bonded_root(db_path):
     closed, layout, spar = _closed_kit("g1_epp_hand", db_path)
     assert closed.built is not None, closed.notes
     assert spar.segments[0].inserts
+
+
+# ---------------------------------------------------------------- Task 6 fix round 1, ruling B2 ---
+# A hybrid-sized g1_epp_hand wing (4.3 kg, the 56 mm kit joint; the planform scaled from the 2.32 kg sizing by
+# sqrt(MTOW)): before the ruling its refusal quoted "the 25 mm tube needs ×0.84 its bending capacity".
+EPP_AT_4_3_KG = dataclasses.replace(
+    WingSparInputs(mtow_kg=2.3237523426311046, semi_span_m=1.1677421455811448, joint_y_m=0.056,
+                   root_chord_m=0.2594982545735877, aspect_ratio=12.0, v_cruise_ms=18.0,
+                   spar_thickness_ratio=0.09162093083582243, flight_q_pa=170.13877148864333),
+    mtow_kg=4.3, semi_span_m=1.1677421455811448 * math.sqrt(4.3 / 2.3237523426311046),
+    root_chord_m=0.2594982545735877 * math.sqrt(4.3 / 2.3237523426311046))
+
+
+def test_a_capacity_refusal_never_quotes_a_multiplier_of_one_or_less():
+    """Ruling B2: a tube whose flush chain carries the bending is not refused for strength: no multiplier, and the
+    binding cause the caller names is the refusal."""
+    light = ((1.0, 0.0),)
+    plain = capacity_refusal(0.05, 0.02, light, SETTINGS)
+    assert getattr(plain, "multiplier", None) is None and "×" not in str(plain)
+    binding = KitUnavailable("the deepest root's own refusal")
+    assert capacity_refusal(0.05, 0.02, light, SETTINGS, binding=lambda tube: binding) is binding
+
+
+def test_the_epp_refusal_names_the_binding_cause_not_a_multiplier_below_one():
+    with pytest.raises(SparTubeError) as refused:
+        epp_wing_spar(EPP_AT_4_3_KG, SETTINGS, insertion=True)
+    assert refused.value.bending_multiplier is None
+    assert "×0." not in str(refused.value)
+    # the 25 mm root carries the joint plainly; what refuses it is its own step-down outboard
+    assert "no stock tube fits the wing at y = 0.456 m (the 25x" in str(refused.value)
+    assert "root, which carries the bending at the joint)" in str(refused.value)
