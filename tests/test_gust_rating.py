@@ -60,3 +60,37 @@ def test_an_unrated_sizing_books_none_and_serialises_as_before():
     sizing = size_aircraft(CASES["g1"])
     assert sizing.gust_rating_ms is None
     assert "gust_rating_ms" not in sizing.model_dump_json()
+
+
+# ------------------------------------------------------------------------------------ the search on U ---
+from src.tools.as_built.gust_rating import (  # noqa: E402
+    GUST_RATING_FLOOR_MS, GUST_RATING_RESOLUTION_MS, MAX_RATING_EVALUATIONS, search_gust_rating,
+)
+
+
+def _closing_below(threshold: float, asked: list[float]):
+    def closes(rating: float) -> bool:
+        asked.append(rating)
+        return rating <= threshold + 1e-9
+    return closes
+
+
+def test_the_search_finds_the_largest_closing_rating_on_its_grid():
+    asked: list[float] = []
+    assert search_gust_rating(_closing_below(11.37, asked)) == pytest.approx(11.3)
+    assert len(asked) <= MAX_RATING_EVALUATIONS
+    assert all(GUST_RATING_FLOOR_MS - 1e-9 <= u <= GUST_UDE_AT_VC_MS + 1e-9 for u in asked)
+
+
+def test_the_search_is_bounded_and_documented():
+    assert GUST_RATING_FLOOR_MS == GUST_UDE_AT_VCMAX_MS  # the standard's own lower gust value (a flagged call)
+    assert GUST_RATING_RESOLUTION_MS == 0.1
+
+
+def test_no_rating_when_even_the_floor_does_not_close_or_the_standard_already_does():
+    assert search_gust_rating(_closing_below(5.0, [])) is None
+    assert search_gust_rating(_closing_below(20.0, [])) is None
+
+
+def test_the_floor_itself_can_be_the_rating():
+    assert search_gust_rating(_closing_below(GUST_RATING_FLOOR_MS, [])) == pytest.approx(GUST_RATING_FLOOR_MS)
