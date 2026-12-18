@@ -1063,6 +1063,14 @@ def test_g1_epp_hand_sizes_and_builds_with_an_18mm_insert(tmp_path): ...
   full run, the root-t/c lever only acts through the critic (Task 18).
 - [ ] **Step 5: Commit** `feat: wing gust load cases at V_C and V_Cmax in the spar, socket, pin and plates`.
 
+**Fix round 1 (2026-12-18, user decision A and rulings B1/B2; spec "Decision 2026-12-18").**
+- A design whose capacity levers stop at a hard limit falls back to a gust rating: the largest V_C gust <= 15.2 m/s
+  that closes within its limits (V_Cmax's gust scaled in proportion), searched by `as_built.gust_rating`, applied
+  by the critic (rule-only `gust_rating_ms`, booked on `SizingOutput.gust_rating_ms`), warned "rated to X m/s gust,
+  below STANAG 4703's 15.2 m/s" in the gate, the sizing summary and the run warnings. g1_epp_hand's acceptance is
+  its rated kit within the hand-launch limit.
+- B1: an overwrap gap is measured and forecast like the growth. B2: no multiplier of 1 or less is quoted.
+
 **Golden impact (Task 6 with the addendum):**
 - g1 and g1_vtail: the kit spar gains the 12x10 inserts (and any outboard insert), and the kit and as-built mass
   rise.

@@ -242,6 +242,31 @@ Each lever runs only when the one before it still leaves the wing refused.
   `tests/test_root_blend.py::test_the_epp_foam_reach_of_the_18mm_sleeve_at_the_reference_scales`: the 18 mm foam
   reach on g1_epp_hand at the 55 mm joint is 154.8 mm at ×1.00, 237.3 mm at ×1.06 and 300.2 mm at ×1.15 (the cap).
 
+#### Decision 2026-12-18 (user, Task 6 fix round 1): a gust rating when the levers stop at a hard limit
+
+- **Trigger.** Any design whose wing-capacity levers stop at a hard requirement limit (6g review I1: the hand-launch
+  mass limit, the group limit). Under the real gust cases g1_epp_hand is one: its levers end at 15.5 kg against the
+  9.07 kg hand-launch limit.
+- **Fallback.** The design is built for the largest V_C gust U <= 15.2 m/s (AEP-83 Ed A UL5.3) that closes within the
+  limits (sizes, builds its kit, stays under the mass limit). V_Cmax's gust scales in the same proportion: the spec
+  gives it no basis of its own (Ed A's 7.6 m/s is half the V_C value), so it is 7.6 x U / 15.2.
+- **Search** (`as_built.gust_rating`): on a 0.1 m/s grid (the standard's own precision) from a floor of 7.6 m/s (the
+  standard's lower gust value; a flagged call, below it the design stays refused) to 15.2 m/s, bisected (closing is
+  taken as monotone in U), at most 9 closures. It runs with the levers put back where the run's first capacity pass
+  found them (the design the user asked for), once per run.
+- **Record.** `SizingOutput.gust_rating_ms` (None, and left out of the record, at the full standard); the rule-only
+  knob `gust_rating_ms` (never the LLM or the user). The kit and the EPP spar load the rated gusts.
+- **Gate.** The capacity gate passes as a warning: "rated to X m/s gust, below STANAG 4703's 15.2 m/s"; the same
+  words in the sizing summary (report and results) and the run warnings. A design that meets 15.2 m/s is unchanged.
+
+#### Rulings 2026-12-18 (Task 6 fix round 1)
+
+- **B1.** An `overwrap_gap` refusal is measured by its gap (needed - available, m). A root step is kept only if the
+  gap shrinks, and, like the growth, the kit pod search forecasts the gap at the next root scale before the step:
+  a step it leaves unchanged is not taken.
+- **B2.** No refusal quotes a bending multiplier of 1 or less. When the deepest tube's flush chain carries the
+  bending, the refusal is that root's own binding check (insertion, socket, stiffness or the step-down outboard).
+
 ### The insert model
 
 - **Section.** An insert is a stock tube whose OD equals its host's ID. Every thin-wall catalogue ID equals the next
