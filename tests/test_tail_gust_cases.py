@@ -24,8 +24,8 @@ from src.tools.sizing.mission_solver import size_aircraft
 from src.tools.structures import spar_tube
 from src.tools.structures.gust_basis import GUST_UDE_AT_VC_MS
 from src.tools.structures.gust_loads import (
-    KGT_UPPER_BOUND, YawGyration, panel_gust_load_n, tail_lift_slope_per_rad, vertical_gust_alleviation,
-    vtail_gust_increment_n, wing_gust_basis, wing_gust_cases,
+    KGT_UPPER_BOUND, WingGustCase, YawGyration, panel_gust_load_n, tail_lift_slope_per_rad, tail_surface_panel_gust_n,
+    vertical_gust_alleviation, vtail_gust_increment_n, wing_gust_basis, wing_gust_cases,
 )
 from tests.cad_helpers import fitted_layout
 from tests.reference_designs import CASES, saved_kit_design
@@ -297,3 +297,26 @@ def test_one_rule_counts_a_tail_surfaces_panels(g1):
     assert (panel_count(True), panel_count(False)) == (2, 1)
     assert all(tail_panel_count(t) == panel_count(t.planform.is_symmetric) for t in g1[1].tail_surfaces)
     assert not hasattr(epp_mass, "TAIL_PANELS_MIRRORED")
+
+
+# Review minor 4: g1_hand's tail gust inputs at AR 9.07 (task7-logs/g1_hand-inputs.log), fixed here so the pins do not
+# move with the design. V_C 18.0 m/s at 15.2 m/s, V_Cmax 22.68 m/s at 7.6 m/s, wing K_g 0.38393434913138713.
+G1_HAND_HTAIL = (0.39363908293572425, 1.2548132656865312)  # area m^2, tip-to-tip span m
+G1_HAND_FIN = (0.28574179153374973, 0.6546851818245352)  # area m^2, height m
+G1_HAND_CASES = (WingGustCase("V_C", 18.0, 15.2, 7.997036047984488, 0.38393434913138713),
+                 WingGustCase("V_Cmax", 22.68, 7.6, 5.408132710230228, 0.38393434913138713))
+
+
+def test_hand_worked_g1_hand_tail_gust_loads_at_the_upper_bound():
+    # fin, CS-VLA 443 at K_gt 0.88 (no yaw estimate): a = Helmbold(1.55 x 0.65469^2 / 0.28574) = 2.8831284684 /rad;
+    # L = 0.5 x 1.22499916 x 0.88 x 15.2 x 18.0 x 2.8831284684 x 0.2857417915 = 121.4905 N (V_C; V_Cmax gives
+    # 0.5 x 1.22499916 x 0.88 x 7.6 x 22.68 x ... = 76.539 N)
+    assert tail_lift_slope_per_rad(G1_HAND_FIN[1], G1_HAND_FIN[0], is_fin=True) == pytest.approx(2.8831284684, rel=1e-9)
+    fin = tail_surface_panel_gust_n(G1_HAND_CASES, 90.0, *G1_HAND_FIN, is_symmetric=False)
+    assert fin == pytest.approx(121.4905, abs=1e-4)
+    # H-tail, CS-VLA 425 (wing K_g, downwash factor 1): a = Helmbold(1.25481^2 / 0.39364) = 3.8832220775 /rad; per
+    # panel L = 0.5 x 1.22499916 x 0.383934349 x 15.2 x 18.0 x 3.8832220775 x 0.39363908 / 2 = 49.1744 N
+    assert tail_lift_slope_per_rad(G1_HAND_HTAIL[1], G1_HAND_HTAIL[0], is_fin=False) == pytest.approx(
+        3.8832220775, rel=1e-9)
+    htail = tail_surface_panel_gust_n(G1_HAND_CASES, 0.0, *G1_HAND_HTAIL, is_symmetric=True)
+    assert htail == pytest.approx(49.1744, abs=1e-4)
