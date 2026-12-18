@@ -23,7 +23,8 @@ from src.agent.explorer import (AERO_CAD_STAGE, ExploreOption, explore_closure, 
 from src.agent.prompts import CRITIC_SYSTEM, OPTIONS_SYSTEM, PARSER_SYSTEM, REPORT_SYSTEM
 from src.agent.wing_levers import (CapacityPlan, CapacityReading, MassLimit, hard_mass_limit, levers_end_text,
                                    plan_after_stage_failure, plan_capacity, reading_from_cad, reading_from_stage,
-                                   restored_levers, root_spent, with_gust_rating)
+                                   rating_searched, restored_levers, root_spent, with_gust_rating,
+                                   with_levers_restored)
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.knobs import (CD0_CORRECTION_KEY, GUST_RATING_KEY, ROOT_THICKNESS_CAP, ROOT_THICKNESS_STEP,
@@ -34,6 +35,7 @@ from src.tools.cost.estimate import NO_CAD_REASON
 from src.tools.cost.snapshot import price_run
 from src.tools.as_built.closure import ClosedDesign, size_as_built
 from src.tools.as_built.gust_rating import rating_closes, search_gust_rating
+from src.tools.structures.gust_basis import GUST_UDE_AT_VC_MS
 from src.tools.as_built.pod_growth import forecast_overwrap_gap, forecast_overwrap_growth
 from src.tools.database.matcher import ComponentNotFoundError, select_bom
 from src.tools.database.seed_data import DEFAULT_DB_PATH
@@ -389,17 +391,22 @@ def _capacity_plan(state: DesignState, db_path: Optional[Path] = None) -> Option
 
 def _with_rating(state: DesignState, plan: CapacityPlan, db_path: Path, limit: Optional[MassLimit]) -> CapacityPlan:
     """Task 6 decision A: the largest gust rating (`search_gust_rating`) with which the design closes within its
-    limit, the levers put back where the run's first capacity pass found them; the plan unchanged when the run already
-    carries a rating (searched once) or none closes."""
+    limit, the levers put back where the run's first capacity pass found them; just the levers put back when that
+    design closes at the full standard; the plan unchanged (the stop stands) when the run already fell back (searched
+    once) or nothing closes even at the floor."""
     overrides: dict[str, float] = state.get("sizing_overrides") or {}
-    if GUST_RATING_KEY in overrides:
+    if GUST_RATING_KEY in overrides or rating_searched(state.get("critic_log", [])):
         return plan
     restored = restored_levers(state.get("critic_log", []), overrides)
     closes = rating_closes(_sizing_requirements(state), restored, _assumptions(state),
                            state.get("fabrication") or DEFAULT_FABRICATION, db_path,
                            None if limit is None else limit.kg)
     rating = search_gust_rating(closes)
-    return plan if rating is None else with_gust_rating(plan, rating, restored)
+    if rating is None:
+        return plan
+    if rating >= GUST_UDE_AT_VC_MS:
+        return with_levers_restored(plan, restored)
+    return with_gust_rating(plan, rating, restored)
 
 
 def _growth_forecast(state: DesignState, reading: CapacityReading) -> Optional[tuple[float, float]]:

@@ -87,9 +87,15 @@ def test_the_search_is_bounded_and_documented():
     assert GUST_RATING_RESOLUTION_MS == 0.1
 
 
-def test_no_rating_when_even_the_floor_does_not_close_or_the_standard_already_does():
+def test_no_rating_when_even_the_floor_does_not_close():
     assert search_gust_rating(_closing_below(5.0, [])) is None
-    assert search_gust_rating(_closing_below(20.0, [])) is None
+
+
+def test_a_design_closing_at_the_standard_returns_the_standard_after_one_closure():
+    # review: "closes at 15.2" is told apart from "not even at the floor" (None)
+    asked: list[float] = []
+    assert search_gust_rating(_closing_below(20.0, asked)) == GUST_UDE_AT_VC_MS
+    assert asked == [GUST_UDE_AT_VC_MS]
 
 
 def test_the_floor_itself_can_be_the_rating():
@@ -205,3 +211,36 @@ def test_the_rating_pass_refuses_every_llm_move_so_the_built_design_is_the_searc
                          GUST_RATING_KEY: 11.3}
     assert all(c.source == "rule" for c in changes)
     assert any("gust rating" in r.getMessage() and "aspect_ratio" in r.getMessage() for r in caplog.records)
+
+
+def test_a_restored_design_that_closes_at_the_standard_puts_the_levers_back_with_no_rating(monkeypatch, tmp_path):
+    from src.agent.agent_schemas import Adjustment
+    monkeypatch.setattr(nodes, "search_gust_rating", lambda closes: GUST_UDE_AT_VC_MS)
+    monkeypatch.setattr(nodes, "rating_closes", lambda *a: None)
+    state = _stopped_state()
+    plan = nodes._capacity_plan(state, db_path=tmp_path / "db")
+    assert plan.lever == "restore" and not plan.stopped and plan.gust_rating_ms is None
+    assert "rated to" not in plan.summary() and "the levers ended" not in plan.summary()
+    gate = critic.pipeline_gate("sizing", "EPP foam wing does not close", "wing_capacity")
+    assert nodes._with_capacity(state, [gate], plan) == [gate]  # no levers-end stop
+    llm = [Adjustment(knob="aspect_ratio", direction="decrease", reason="a lower AR cuts the root moment")]
+    overrides, changes = critic.apply_adjustments(state["sizing_overrides"], "electric", llm, [gate], None, "sizing",
+                                                  band=None, sm_knob=SM_KNOB, capacity=plan)
+    assert overrides == {ROOT_THICKNESS_SCALE_KEY: 1.0, MIN_POD_DIAMETER_KEY: 0.0, "aspect_ratio": 12.0}
+    assert all(c.source == "rule" for c in changes)
+    assert critic.unfixable([gate], None, "sizing", band=None, sm_knob=SM_KNOB, capacity=plan) == []
+    # searched once per run: a later stop after the restore keeps the stop
+    later = {**state, "critic_log": [*state["critic_log"], {"iteration": 9, "wing_capacity": plan.record()}]}
+    monkeypatch.setattr(nodes, "search_gust_rating", lambda closes: pytest.fail("searched twice"))
+    assert nodes._capacity_plan(later, db_path=tmp_path / "db").lever != "restore"
+
+
+def test_nothing_closing_even_at_the_floor_keeps_the_stop_with_its_reason(monkeypatch, tmp_path):
+    monkeypatch.setattr(nodes, "search_gust_rating", lambda closes: None)
+    monkeypatch.setattr(nodes, "rating_closes", lambda *a: None)
+    state = _stopped_state()
+    plan = nodes._capacity_plan(state, db_path=tmp_path / "db")
+    gate = critic.pipeline_gate("sizing", "EPP foam wing does not close", "wing_capacity")
+    [judged] = nodes._with_capacity(state, [gate], plan)
+    assert plan.stopped and plan.lever == "" and judged.detail.startswith("the levers ended")
+    assert critic.unfixable([judged], None, "sizing", band=None, sm_knob=SM_KNOB, capacity=plan) == ["pipeline"]

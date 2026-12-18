@@ -36,9 +36,11 @@ def _grid(k: int) -> float:
 
 
 def search_gust_rating(closes: Callable[[float], bool]) -> Optional[float]:
-    """The largest grid U in [floor, 15.2] m/s with `closes(U)`; None when the design closes at the full standard (no
-    rating is needed) or not even at the floor (the design stays refused)."""
-    if closes(GUST_UDE_AT_VC_MS) or not closes(GUST_RATING_FLOOR_MS):
+    """The largest grid U in [floor, 15.2] m/s with `closes(U)`: the full standard's 15.2 m/s when the design closes
+    there (no rating is needed; one closure), None when it does not close even at the floor (it stays refused)."""
+    if closes(GUST_UDE_AT_VC_MS):
+        return GUST_UDE_AT_VC_MS
+    if not closes(GUST_RATING_FLOOR_MS):
         return None
     lo, hi = 0, _GRID_STEPS  # closes at lo, not at hi
     while hi - lo > 1:

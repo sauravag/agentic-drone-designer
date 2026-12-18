@@ -36,7 +36,7 @@ GROWTH_TOLERANCE_M: Final[float] = POD_DIAMETER_TOLERANCE_M  # the pod search's 
 # sourced figure; capped at the pod search's own MAX_POD_GROWTH over the first pod the run was refused on.
 POD_WIDTH_STEP: Final[float] = 1.15
 VALUE_TOLERANCE: Final[float] = 1e-9
-Move = Literal["", "root", "pod_width", "aspect_ratio", "gust_rating"]
+Move = Literal["", "root", "pod_width", "aspect_ratio", "gust_rating", "restore"]
 Verdict = Literal["", "kept", "undone"]
 GROUP_LIMITS_KG: Final[dict[int, float]] = {1: GROUP1_UPPER_KG, 2: GROUP2_UPPER_KG, 3: GROUP3_UPPER_KG}
 NO_GROUP_LIMIT: Final[int] = 3  # with no group asked for, ISR-Forge still designs nothing above Group 3
@@ -207,7 +207,8 @@ def _percent(before: float, after: float) -> str:
 NO_REDUCTION_REASON: Final[str] = "it did not reduce the pod growth or the shortfall"
 MOVE_WORDS: Final[dict[str, str]] = {"root": "a thicker root", "pod_width": "a wider pod (EPP minimum pod width)",
                                      "aspect_ratio": "a lower aspect ratio",
-                                     "gust_rating": "a gust rating below the standard's"}
+                                     "gust_rating": "a gust rating below the standard's",
+                                     "restore": "the levers put back (that design closes at the standard's gust)"}
 
 
 @dataclass(frozen=True)
@@ -308,11 +309,26 @@ def restored_levers(history: Sequence[Mapping[str, Any]], overrides: Mapping[str
             "aspect_ratio": first.aspect_ratio}
 
 
+def _restore_pairs(restored: Mapping[str, float]) -> tuple[tuple[str, float], ...]:
+    return tuple((key, restored[key]) for key in (ROOT_THICKNESS_SCALE_KEY, MIN_POD_DIAMETER_KEY, "aspect_ratio")
+                 if key in restored)
+
+
 def with_gust_rating(plan: CapacityPlan, rating_ms: float, restored: Mapping[str, float]) -> CapacityPlan:
     """The stopped plan's fallback: the gust rating, and the levers to put back (`restored_levers`)."""
-    restore = tuple((key, restored[key]) for key in (ROOT_THICKNESS_SCALE_KEY, MIN_POD_DIAMETER_KEY, "aspect_ratio")
-                    if key in restored)
-    return replace(plan, move="gust_rating", gust_rating_ms=rating_ms, restore=restore)
+    return replace(plan, move="gust_rating", gust_rating_ms=rating_ms, restore=_restore_pairs(restored))
+
+
+def with_levers_restored(plan: CapacityPlan, restored: Mapping[str, float]) -> CapacityPlan:
+    """The stopped plan when the restored design closes at the full standard gust (review, fix round 2): the levers go
+    back (`restored_levers`), no rating is given, and the stop is lifted."""
+    return replace(plan, move="restore", stopped=False, restore=_restore_pairs(restored))
+
+
+def rating_searched(history: Sequence[Mapping[str, Any]]) -> bool:
+    """The run already fell back once (a gust rating or a restore): the search runs once per run."""
+    return any(str(record.get("lever", "")).split("+")[-1] in ("gust_rating", "restore")
+               for record in _records(history))
 
 
 def plan_after_stage_failure(history: Sequence[Mapping[str, Any]], overrides: Mapping[str, float], stage: str,

@@ -389,13 +389,13 @@ def _pod_width_change(gates: list[GateResult], capacity: Optional[CapacityPlan],
 def _gust_rating_changes(gates: list[GateResult], capacity: Optional[CapacityPlan],
                          overrides: dict[str, float]) -> list[AppliedChange]:
     """Task 6 decision A: the capacity levers stopped at a hard limit and a gust rating closes the design, so the
-    rating is set and the levers are put back where the run's first capacity pass found them (rule-only)."""
-    if capacity is None or capacity.move != "gust_rating" or capacity.gust_rating_ms is None:
+    rating is set and the levers are put back where the run's first capacity pass found them (rule-only); when that
+    design closes at the full standard (move "restore"), only the levers are put back."""
+    if capacity is None or not _falls_back(capacity) or not any(is_capacity_failure(g) for g in gates):
         return []
-    if not any(is_capacity_failure(g) for g in gates):
-        return []
+    rating = () if capacity.move == "restore" else ((GUST_RATING_KEY, capacity.gust_rating_ms),)
     changes: list[AppliedChange] = []
-    for knob, new in (*capacity.restore, (GUST_RATING_KEY, capacity.gust_rating_ms)):
+    for knob, new in (*capacity.restore, *rating):
         old: float = overrides.get(knob, OVERRIDE_DEFAULTS[knob])
         if abs(new - old) > VALUE_TOLERANCE:
             reason = (GUST_RATING_REASON if knob == GUST_RATING_KEY
@@ -404,11 +404,16 @@ def _gust_rating_changes(gates: list[GateResult], capacity: Optional[CapacityPla
     return changes
 
 
+def _falls_back(capacity: CapacityPlan) -> bool:
+    """The plan is the gust-rating fallback: a rating with its levers put back, or the levers put back alone."""
+    return capacity.move == "restore" or (capacity.move == "gust_rating" and capacity.gust_rating_ms is not None)
+
+
 def _llm_moves(llm_choices: list[Adjustment], gates: list[GateResult],
                capacity: Optional[CapacityPlan]) -> list[Adjustment]:
-    """The LLM moves this pass may make. In the gust-rating pass none (review N1): it puts the levers back to the
-    design the rating search verified, and any other move would build a design the search never closed."""
-    if capacity is not None and capacity.move == "gust_rating":
+    """The LLM moves this pass may make. In the gust-rating pass (or its restore) none (review N1): it puts the levers
+    back to the design the rating search verified, and any other move would build a design the search never closed."""
+    if capacity is not None and capacity.move in ("gust_rating", "restore"):
         if llm_choices:
             logger.info("gust rating pass: refused every LLM move (%s), the rated design is the one the search "
                         "verified", ", ".join(f"{a.knob} {a.direction}" for a in llm_choices))
@@ -436,14 +441,14 @@ def unfixable(gates: list[GateResult], cad: Optional[CADArtifacts], stage: Optio
               capacity: Optional[CapacityPlan] = None) -> list[str]:
     """Failed gates the rule table has no automatic fix for (e.g. a mass overrun, a sizing divergence). A measured
     drag correction that moves (not refused, area changes) fixes the L/D gate; the wing-capacity plan's pod width
-    fixes a capacity failure."""
+    fixes a capacity failure, and so does the gust-rating fallback (`_falls_back`)."""
     fixed_by_rule: set[str] = set()
     if measured is not None and measured.moves:
         fixed_by_rule.add("lift_to_drag")
     for gate in (g for g in gates if not g.passed):
         if (_rule_fixes([gate], cad, stage, band, sm_knob, sizing, capacity)
                 or _pod_width_change([gate], capacity, {}) is not None
-                or _gust_rating_changes([gate], capacity, {})):
+                or (capacity is not None and _falls_back(capacity) and is_capacity_failure(gate))):
             fixed_by_rule.add(gate.name)
     return [g.name for g in gates if not g.passed and g.name not in fixed_by_rule]
 
