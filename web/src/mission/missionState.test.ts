@@ -252,3 +252,16 @@ test("a reference applies only the keys the schema has", () => {
   expect(s.values).not.toHaveProperty("ghost");
   expect(s.origins).not.toHaveProperty("ghost");
 });
+
+test("inherited names like constructor are not schema keys for edit, reference or assumption", () => {
+  const s0 = initMission(SCHEMA);
+  const inherited = ["constructor", "toString", "__proto__", "hasOwnProperty"];
+  for (const key of inherited) {
+    expect(missionReducer(s0, { type: "edit", changes: { [key]: 1 } })).toBe(s0);
+    expect(missionReducer(s0, { type: "setAssumption", key, value: 1 })).toBe(s0);
+  }
+  const ref = { ...REFERENCES[0]!, requirements: { ...REFERENCES[0]!.requirements, constructor: 1, toString: "x" } };
+  const s = missionReducer(s0, { type: "applyReference", reference: ref });
+  expect(Object.hasOwn(s.values, "constructor")).toBe(false);
+  expect(Object.hasOwn(s.origins, "toString")).toBe(false);
+});

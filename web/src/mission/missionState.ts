@@ -138,7 +138,7 @@ function applyDefaults(state: MissionState): MissionState {
 }
 
 function applyReference(state: MissionState, reference: Reference): MissionState {
-  const known = Object.entries(reference.requirements).filter(([k]) => k in state.defaults);
+  const known = Object.entries(reference.requirements).filter(([k]) => Object.hasOwn(state.defaults, k));
   return post(writeFields(state, known, "reference", state.nextId), { kind: "reference", name: reference.name });
 }
 
@@ -162,7 +162,7 @@ function applyParse(state: MissionState, response: ParseResponse, knownKeys: Rea
 /** Keys outside the schema are ignored, as `setAssumption` ignores unknown assumptions. */
 function edit(state: MissionState, changes: Record<string, FieldValue>): MissionState {
   const changed: EditChange[] = Object.entries(changes)
-    .filter(([key, to]) => key in state.defaults && !Object.is(state.values[key], to))
+    .filter(([key, to]) => Object.hasOwn(state.defaults, key) && !Object.is(state.values[key], to))
     .map(([key, to]) => ({
       key,
       from: state.values[key] ?? null,
@@ -208,7 +208,7 @@ function undo(state: MissionState, entryId: number): MissionState {
 }
 
 function setAssumption(state: MissionState, key: string, value: number | null): MissionState {
-  if (!(key in state.assumptionDefaults)) return state;
+  if (!Object.hasOwn(state.assumptionDefaults, key)) return state;
   return { ...state, assumptions: { ...state.assumptions, [key]: value } };
 }
 
