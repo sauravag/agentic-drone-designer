@@ -16,7 +16,7 @@ analytic pod, so the kit's as-built mass can agree with the sizing mass (the as-
 
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import TYPE_CHECKING, Final, Optional
+from typing import TYPE_CHECKING, Final, Optional, Sequence
 
 import aerosandbox as asb
 
@@ -29,7 +29,8 @@ from src.tools.sizing.layouts import (DEFAULT_WING_STATION, TAIL_AIRFOIL_NAME, W
                                       trapezoid_root_chord_m)
 from src.tools.structures.foam_impact import (BELLY_PAD_LENGTH_FRACTION, BLOCK_WIDTH_FRACTION, nose_frontal_area_m2,
                                               nose_speed_ms, sizing_nose_length_m, sizing_pad_thickness_m)
-from src.tools.structures.gust_loads import WingGustBasis, panel_count, tail_surface_panel_gust_n, wing_gust_cases
+from src.tools.structures.gust_loads import (WingGustBasis, WingGustCase, panel_count, tail_surface_panel_gust_n,
+                                             wing_gust_cases)
 
 if TYPE_CHECKING:  # the spar selection imports the kit's tube checks (and so the CAD stack): loaded lazily below
     from src.tools.structures.spar_tube import TailPanelInputs, WingSparInputs
@@ -164,6 +165,20 @@ def epp_wing_spar_mass_kg(wing: "WingSparInputs", settings: FabricationSettings 
     return epp_wing_spar(wing, settings, insertion=insertion).mass_kg(settings)
 
 
+def tail_panel_case_loads(surface: TailSurface, cases: Sequence[WingGustCase], v_stall_ms: float, v_loiter_ms: float,
+                          settings: FabricationSettings = DEFAULT_FABRICATION
+                          ) -> tuple[tuple[Optional[WingGustCase], float], ...]:
+    """One panel's candidate design loads (N, normal to it): (None, its R35 load, q_max S_panel CL_max), then
+    (case, its CS-VLA 425/443 gust load) per wing gust case in `cases`, K_gt at its upper bound. The EPP tail spar
+    (`tail_panel_inputs`) takes the largest; the foam checks take it too, with the case that sets it."""
+    from src.tools.structures.spar_tube import tail_panel_load_n  # noqa: PLC0415 (lazy)
+
+    r35 = tail_panel_load_n(surface.area_m2 / panel_count(surface.is_symmetric), v_stall_ms, v_loiter_ms, settings)
+    gusts = tuple((case, tail_surface_panel_gust_n((case,), surface.dihedral_deg, surface.area_m2, surface.span_m,
+                                                   surface.is_symmetric)) for case in cases)
+    return ((None, r35), *gusts)
+
+
 def tail_panel_inputs(surface: TailSurface, foam: EppFoam, wing: WingGustBasis,
                       settings: FabricationSettings = DEFAULT_FABRICATION) -> "TailPanelInputs":
     """One panel of a tail surface as the spar selection sees it: its design load (the larger of R35 and its gust
@@ -172,13 +187,12 @@ def tail_panel_inputs(surface: TailSurface, foam: EppFoam, wing: WingGustBasis,
     axis, the CAD planform's root chord and taper, and the tail airfoil's thickness at the spar station. Sizing and
     the kit pass the same `wing` (sizing builds it from its geometry, the kit `gust_loads.wing_gust_basis(sizing)`)."""
     from src.tools.structures.spar_tube import (  # noqa: PLC0415 (lazy)
-        TailPanelInputs, spar_station_thickness_ratio, tail_panel_load_n)
+        TailPanelInputs, spar_station_thickness_ratio)
 
     panels = panel_count(surface.is_symmetric)
-    gust = tail_surface_panel_gust_n(wing_gust_cases(wing), surface.dihedral_deg, surface.area_m2, surface.span_m,
-                                     surface.is_symmetric)
+    loads = tail_panel_case_loads(surface, wing_gust_cases(wing), foam.v_stall_ms, foam.v_loiter_ms, settings)
     return TailPanelInputs(
-        load_n=tail_panel_load_n(surface.area_m2 / panels, foam.v_stall_ms, foam.v_loiter_ms, settings, gust),
+        load_n=max(load for _, load in loads),
         semi_span_m=surface.span_m / panels,
         root_chord_m=trapezoid_root_chord_m(surface.area_m2, surface.span_m, surface.taper_ratio),
         taper_ratio=surface.taper_ratio, spar_thickness_ratio=spar_station_thickness_ratio(foam.tail_airfoil))
@@ -198,4 +212,5 @@ def epp_tail_spar_mass_kg(surface: TailSurface, foam: EppFoam, wing: WingGustBas
 
 __all__ = ["BlockSizes", "EppFoam", "SparTubeError", "airfoil_thickness_ratio", "epp_block_mass_kg", "epp_block_sizes",
            "epp_surface_mass_kg", "epp_wing_foam_mass_kg", "sizing_pad_end_m",
-           "epp_tail_spar_mass_kg", "epp_wing_spar_mass_kg", "tail_panel_inputs", "wing_spar_inputs"]
+           "epp_tail_spar_mass_kg", "epp_wing_spar_mass_kg", "tail_panel_case_loads", "tail_panel_inputs",
+           "wing_spar_inputs"]

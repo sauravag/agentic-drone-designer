@@ -7,12 +7,13 @@ Per foam panel segment (the right-hand panels; the left ones are their mirrors),
 Task 8 of the gust-flutter plan: the gust load goes to the structure that already carries the manoeuvre load):
 - The wing at the manoeuvre case: the elliptic lift of n_limit x half the weight, the torque at the R30 flight q; and
   at each wing gust case (`tubes.design_gust_cases`: CS-VLA 341 at V_C and V_Cmax, at the design's gust rating when
-  it has one): the elliptic lift of n_gust x half the weight, the torque at the case's own q (Cm0 and full aileron, as
-  the manoeuvre case). A failing check names its gust case ("... at the V_C gust").
-- A tail panel once, at its spar's design load: the larger of R35 (`tail_panel_load_n`, already the limit tail lift:
-  no extra n_limit) and its CS-VLA 425/443 gust load over the same wing gust cases, as `epp_mass.tail_panel_inputs`
-  books it (sizing's tail surface, K_gt at its upper bound), named by the case that sets it; its pitching moment stays
-  at the R30 flight q.
+  it has one): the elliptic lift of n_gust x half the weight, the torque at the case's own q with Cm0 at the case's
+  speed (Cm0 and full aileron, as the manoeuvre case, which takes Cm0 at cruise). A failing check names its gust case
+  ("... at the V_C gust").
+- A tail panel once, at its spar's design load: the larger of R35 (already the limit tail lift: no extra n_limit) and
+  its CS-VLA 425/443 gust load over the same wing gust cases, from the helper the spar is booked with
+  (`epp_mass.tail_panel_case_loads`: sizing's tail surface, K_gt at its upper bound), named by the case that sets it
+  (R35 on a tie); its pitching moment at that case's q and Cm0 at its speed (the R30 flight q and cruise for R35).
 - Crush: the limit lift per unit span w(s) bearing on the spar through the channel, over the local member OD d(s):
   SF x w(s) / d(s) <= `epp_panel_crush_allow_pa`, the worst station of the segment.
 - Bonded length: the segment's limit lift L and pitching moment T go into the spar by bond shear over the channel
@@ -64,8 +65,9 @@ from src.tools.sizing.aero_model import air_properties, airfoil_cm0, reynolds_nu
 from src.tools.structures.foam_impact import (  # noqa: F401 (BELLY_SINK_MS re-exported for the checks' readers)
     BELLY_SINK_MS, BLOCK_WIDTH_FRACTION, NOSE_STROKE_FRACTION, PAD_MAX_THICKNESS_M, PAD_STROKE_FRACTION,
     PAD_THICKNESS_STEP_M, crush_stress_pa, impact_energy_j, nose_speed_ms, pad_crush_stress_pa, stepped_size)
-from src.tools.structures.gust_loads import WingGustCase, panel_count, tail_surface_panel_gust_n
-from src.tools.structures.spar_tube import flight_q_pa, tail_panel_load_n
+from src.tools.sizing.epp_mass import tail_panel_case_loads
+from src.tools.structures.gust_loads import WingGustCase
+from src.tools.structures.spar_tube import flight_q_pa
 from src.units import G0, MM_PER_M
 
 SECTION_LIFT_SLOPE_PER_RAD: Final[float] = 2.0 * math.pi  # thin-airfoil section slope for the flap moment
@@ -213,9 +215,11 @@ def gust_case_name(case: WingGustCase) -> str:
     return f"{case.label} gust"
 
 
-def _wing_moment(sizing: SizingOutput, layout: AircraftLayout, q_pa: float, with_deflection: bool) -> SpanFunction:
+def _wing_moment(sizing: SizingOutput, layout: AircraftLayout, q_pa: float, with_deflection: bool,
+                 speed_ms: Optional[float] = None) -> SpanFunction:
+    """The wing's pitching moment per unit span at `q_pa`, Cm0 at `speed_ms`'s Reynolds number (None: cruise)."""
     wing = layout.wing
-    cm0 = _cm0(sizing.airfoil, _speed_ms(sizing), wing.mac_m)
+    cm0 = _cm0(sizing.airfoil, _speed_ms(sizing) if speed_ms is None else speed_ms, wing.mac_m)
     aileron = (AILERON_ETA[0] * wing.semi_span_m, AILERON_ETA[1] * wing.semi_span_m)
     return _section_moment(q_pa, wing.chord_at, cm0, AILERON_CHORD_FRACTION,
                            AILERON_MAX_RAD if with_deflection else 0.0, aileron)
@@ -231,14 +235,15 @@ def wing_pitching_moment(sizing: SizingOutput, layout: AircraftLayout, settings:
 def _wing_case_loads(sizing: SizingOutput, layout: AircraftLayout,
                      settings: FabricationSettings) -> list[tuple[str, SpanFunction, SpanFunction]]:
     """(case, lift, torque) per unit span of the wing: the manoeuvre case, then each wing gust case (the elliptic lift
-    of n_gust x W / 2, the pitching moment at the case's q; none for a record without a cruise speed)."""
+    of n_gust x W / 2, the pitching moment at the case's q with Cm0 at its speed; none for a record without a cruise
+    speed)."""
     wing, half_weight = layout.wing, sizing.mtow_kg * G0 * HALF_WING_FRACTION
     lift = elliptic_lift(settings.n_limit * half_weight, wing.semi_span_m)
     loads = [(MANOEUVRE_CASE, lift,
               _with_lift_offset(wing_pitching_moment(sizing, layout, settings), lift, wing.chord_at))]
     for case in design_gust_cases(sizing):
         gust_lift = elliptic_lift(case.load_factor * half_weight, wing.semi_span_m)
-        moment = _wing_moment(sizing, layout, case.q_pa, with_deflection=True)
+        moment = _wing_moment(sizing, layout, case.q_pa, with_deflection=True, speed_ms=case.speed_ms)
         loads.append((gust_case_name(case), gust_lift, _with_lift_offset(moment, gust_lift, wing.chord_at)))
     return loads
 
@@ -255,29 +260,32 @@ def wing_panel_loads(sizing: SizingOutput, layout: AircraftLayout, spar: SparPla
             for case, lift, torque in _wing_case_loads(sizing, layout, settings) for k, ends in enumerate(spans)]
 
 
-def tail_design_load_n(sizing: SizingOutput, name: str, settings: FabricationSettings) -> tuple[float, str]:
-    """(load, case) of one panel of the tail surface `name`: its spar's design load as `epp_mass.tail_panel_inputs`
-    books it from sizing's tail surface (the larger of R35 and its gust load over the wing gust cases, K_gt at its
-    upper bound), and the case that sets it (the manoeuvre case on a tie)."""
+def tail_design_load_n(sizing: SizingOutput, name: str,
+                       settings: FabricationSettings) -> tuple[float, Optional[WingGustCase]]:
+    """(load, case) of one panel of the tail surface `name`: its spar's design load, the largest of
+    `epp_mass.tail_panel_case_loads` (the helper `tail_panel_inputs` books the spar with: R35 or its gust load over the
+    wing gust cases, K_gt at its upper bound, on sizing's tail surface), and the gust case that sets it (None: R35, the
+    manoeuvre case; R35 also wins a tie)."""
     surface = next((s for s in sizing.tail_surfaces if s.name == name), None)
     if surface is None:
         raise KitUnavailable(f"EPP foam checks: the sizing record has no tail surface {name}")
-    panels = panel_count(surface.is_symmetric)
-    loads = [(tail_panel_load_n(surface.area_m2 / panels, sizing.v_stall_ms, sizing.v_loiter_ms, settings),
-              MANOEUVRE_CASE)]
-    loads += [(tail_surface_panel_gust_n((case,), surface.dihedral_deg, surface.area_m2, surface.span_m,
-                                         surface.is_symmetric), gust_case_name(case))
-              for case in design_gust_cases(sizing)]
-    return max(loads, key=lambda load: load[0])
+    loads = tail_panel_case_loads(surface, design_gust_cases(sizing), sizing.v_stall_ms, sizing.v_loiter_ms, settings)
+    case, load = max(loads, key=lambda item: (item[1], item[0] is None))
+    return load, case
 
 
 def _tail_surface_loads(sizing: SizingOutput, layout: AircraftLayout, surface: PlacedTailSurface,
                         members: Sequence[SparSegment], settings: FabricationSettings) -> list[PanelLoad]:
+    """The surface's foam segments at its spar's design load; the pitching moment at the governing case's q and Cm0
+    at its speed (the R30 flight q and the cruise speed when R35 governs)."""
     plan, panels = panel_planform(surface), tail_panels(surface)
-    load_n, case = tail_design_load_n(sizing, surface.name, settings)
+    load_n, gust = tail_design_load_n(sizing, surface.name, settings)
     lift = elliptic_lift(load_n, plan.semi_span_m)
-    q = flight_q_pa(sizing.v_stall_ms, sizing.v_loiter_ms, settings)
-    cm0 = _cm0(TAIL_AIRFOIL_NAME, _speed_ms(sizing), (plan.root_chord_m + plan.tip_chord_m) / 2.0)
+    if gust is None:
+        case, q, speed = MANOEUVRE_CASE, flight_q_pa(sizing.v_stall_ms, sizing.v_loiter_ms, settings), _speed_ms(sizing)
+    else:
+        case, q, speed = gust_case_name(gust), gust.q_pa, gust.speed_ms
+    cm0 = _cm0(TAIL_AIRFOIL_NAME, speed, (plan.root_chord_m + plan.tip_chord_m) / 2.0)
     deflection = TAIL_MAX_DEFLECTION_RAD.get(surface.control, DEFAULT_TAIL_DEFLECTION_RAD)
     control = (TAIL_CONTROL_ETA[0] * plan.semi_span_m, TAIL_CONTROL_ETA[1] * plan.semi_span_m)
     moment = _section_moment(q, plan.chord_at, cm0, TAIL_CONTROL_CHORD_FRACTION, deflection, control)

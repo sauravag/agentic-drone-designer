@@ -6,11 +6,17 @@ gust load. A failing check names its case. The spec: "the gust load goes to the 
 manoeuvre load"."""
 
 import dataclasses
+import math
 from pathlib import Path
 
 import pytest
 
 from scripts.gust_flutter_margins import kit_layout
+from src.tools.aero_cad.layout import (AILERON_CHORD_FRACTION, AILERON_ETA, TAIL_AIRFOIL_NAME,
+                                       TAIL_CONTROL_CHORD_FRACTION, TAIL_CONTROL_ETA)
+from src.tools.fabrication.wing_stiffness import flap_derivatives
+from src.tools.flight_control.control_channels import AILERON_MAX_RAD
+from src.tools.sizing.aero_model import air_properties, airfoil_cm0, reynolds_number
 from src.agent.wing_levers import hard_mass_limit
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.fabrication import DEFAULT_FABRICATION
@@ -34,6 +40,9 @@ SETTINGS = DEFAULT_FABRICATION
 REL = 1e-9
 G1_EPP_HAND_RATING_MS = 9.4  # Task 6 decision A: the largest V_C gust g1_epp_hand closes at (test_wing_gust_cases)
 CASE_NAMES = {"manoeuvre", "V_C gust", "V_Cmax gust"}
+SMALL_RATING_MS = 5.0  # a test stand-in rating whose V-tail gust load is below R35 (about 22 N vs 28 N)
+TIE_LOAD_N = 30.0  # a test stand-in load for the tie rule
+OFFSET = abs(SPAR_CHORD_STATION - AC_CHORD_FRACTION)
 
 
 @pytest.fixture(scope="module")
@@ -68,23 +77,107 @@ def test_wing_panels_are_checked_for_each_gust_case(epp):
 
 
 def test_gust_panel_lift_scales_with_the_gust_load_factor(epp):
-    sizing, layout, _, _ = epp
+    sizing = epp[0]
     panels = _wing(epp)
-    manoeuvre = _by_case(panels, "manoeuvre")[-1]  # the outer panel: it holds the aileron
-    q_manoeuvre = flight_q_pa(sizing.v_stall_ms, sizing.v_loiter_ms, SETTINGS)
-    offset = abs(SPAR_CHORD_STATION - AC_CHORD_FRACTION)
-    chord = layout.wing.chord_at
+    manoeuvre = _by_case(panels, "manoeuvre")[-1]
     cases = design_gust_cases(sizing)
     assert [c.gust_ms for c in cases] == pytest.approx([9.4, 4.7])  # the rated gusts
     for case in cases:
         gust = _by_case(panels, f"{case.label} gust")[-1]
         assert gust.lift_per_span(0.0) / manoeuvre.lift_per_span(0.0) == pytest.approx(
             case.load_factor / SETTINGS.n_limit, rel=REL)
-        # the pitching moment (Cm0 and full aileron) at the case's q, plus the gust lift's offset from the spar
-        for s in (manoeuvre.ends[0], 0.5 * sum(manoeuvre.ends)):
-            moment = manoeuvre.torque_per_span(s) - manoeuvre.lift_per_span(s) * offset * chord(s)
-            expected = moment * case.q_pa / q_manoeuvre + gust.lift_per_span(s) * offset * chord(s)
-            assert gust.torque_per_span(s) == pytest.approx(expected, rel=REL)
+
+
+def _cm0(airfoil: str, speed_ms: float, chord_m: float) -> float:
+    rho, mu = air_properties(0.0)
+    return airfoil_cm0(airfoil, reynolds_number(rho, speed_ms, chord_m, mu))
+
+
+def _moment(q_pa, chord_at, s_m, cm0, flap_fraction, deflection_rad, control_m) -> float:
+    """q c^2 (|Cm0| + |Cm_delta| x deflection inside the control span), thin-airfoil flap theory (2 pi slope)."""
+    _, cm_delta = flap_derivatives(flap_fraction, 2.0 * math.pi)
+    flap = abs(cm_delta) * deflection_rad if control_m[0] <= s_m <= control_m[1] else 0.0
+    return q_pa * chord_at(s_m) ** 2 * (abs(cm0) + flap)
+
+
+def _pitching(panel, chord_at, s_m) -> float:
+    """A panel's torque less the lift's offset from the spar: its pitching moment."""
+    return panel.torque_per_span(s_m) - panel.lift_per_span(s_m) * OFFSET * chord_at(s_m)
+
+
+def test_wing_torque_takes_each_cases_q_and_cm0_at_its_speed(epp):
+    """Review minors 1-2: a gust case's pitching moment is at its own q, with Cm0 at its own speed's Reynolds number;
+    the manoeuvre case keeps the R30 flight q and the cruise Cm0."""
+    sizing, layout, _, _ = epp
+    wing, panels = layout.wing, _wing(epp)
+    aileron = (AILERON_ETA[0] * wing.semi_span_m, AILERON_ETA[1] * wing.semi_span_m)
+    q30 = flight_q_pa(sizing.v_stall_ms, sizing.v_loiter_ms, SETTINGS)
+    conditions = [("manoeuvre", q30, sizing.v_cruise_ms),
+                  *((f"{c.label} gust", c.q_pa, c.speed_ms) for c in design_gust_cases(sizing))]
+    assert _cm0(sizing.airfoil, conditions[2][2], wing.mac_m) != pytest.approx(
+        _cm0(sizing.airfoil, sizing.v_cruise_ms, wing.mac_m), rel=1e-3)  # V_Cmax's Re moves Cm0
+    for name, q, speed in conditions:
+        outer = _by_case(panels, name)[-1]  # holds the aileron
+        cm0 = _cm0(sizing.airfoil, speed, wing.mac_m)
+        for s in (outer.ends[0], 0.5 * sum(outer.ends)):
+            expected = _moment(q, wing.chord_at, s, cm0, AILERON_CHORD_FRACTION, AILERON_MAX_RAD, aileron)
+            assert _pitching(outer, wing.chord_at, s) == pytest.approx(expected, rel=REL), (name, s)
+
+
+def _tail_moment_expected(sizing, placed, case_q_speed, s_m) -> float:
+    plan = placed.planform
+    q, speed = case_q_speed
+    cm0 = _cm0(TAIL_AIRFOIL_NAME, speed, (plan.root_chord_m + plan.tip_chord_m) / 2.0)
+    control = (TAIL_CONTROL_ETA[0] * plan.semi_span_m, TAIL_CONTROL_ETA[1] * plan.semi_span_m)
+    return _moment(q, plan.chord_at, s_m, cm0, TAIL_CONTROL_CHORD_FRACTION,
+                   foam_checks.TAIL_MAX_DEFLECTION_RAD[placed.control], control)
+
+
+def _tail_checked(sizing, layout, tail_members, condition) -> list:
+    panels = foam_checks.tail_panel_loads(sizing, layout, tail_members, SETTINGS)
+    (placed,) = layout.tail_surfaces  # g1_epp_hand: one V-tail pair
+    for panel in panels:
+        for s in (panel.ends[0], 0.5 * sum(panel.ends)):
+            assert _pitching(panel, placed.planform.chord_at, s) == pytest.approx(
+                _tail_moment_expected(sizing, placed, condition, s), rel=REL), (panel.case, s)
+    return panels
+
+
+def test_tail_torque_takes_the_governing_cases_q(epp):
+    """Review minor 1: the V_C gust governs the V-tail at 9.4 m/s, so its pitching moment is at V_C's q (and Cm0 at
+    V_C's speed), q_VC / q_R30 times the moment at the flight q."""
+    sizing, layout, _, tail_members = epp
+    vc = design_gust_cases(sizing)[0]
+    q30 = flight_q_pa(sizing.v_stall_ms, sizing.v_loiter_ms, SETTINGS)
+    assert vc.q_pa > q30
+    panels = _tail_checked(sizing, layout, tail_members, (vc.q_pa, vc.speed_ms))
+    assert {p.case for p in panels} == {"V_C gust"}
+
+
+def test_r35_governs_the_tail_at_a_small_rated_gust(epp):
+    """Review minor 3: at a 5 m/s rating (a test stand-in) the V-tail's gust load falls below its R35 load, so the
+    foam lift is R35 (as the spar's), the case is the manoeuvre case and the moment is at the R30 flight q."""
+    sizing, layout, _, tail_members = epp
+    small = sizing.model_copy(update={"gust_rating_ms": SMALL_RATING_MS})
+    (surface,) = small.tail_surfaces
+    r35 = tail_panel_load_n(surface.area_m2 / 2, small.v_stall_ms, small.v_loiter_ms, SETTINGS)
+    spar = tail_panel_inputs(surface, epp_kit.kit_epp_foam(small), wing_gust_basis(small), SETTINGS).load_n
+    assert spar == pytest.approx(r35, rel=REL)
+    q30 = flight_q_pa(small.v_stall_ms, small.v_loiter_ms, SETTINGS)
+    panels = _tail_checked(small, layout, tail_members, (q30, small.v_cruise_ms))
+    (placed,) = layout.tail_surfaces
+    expected = foam_checks.elliptic_lift(r35, placed.planform.semi_span_m)(0.0)
+    assert {p.case for p in panels} == {"manoeuvre"}
+    assert all(p.lift_per_span(0.0) == pytest.approx(expected, rel=REL) for p in panels)
+
+
+def test_a_tail_tie_goes_to_the_manoeuvre_case(epp, monkeypatch):
+    """Review minor 3: equal R35 and gust loads name the manoeuvre case, whatever order the loads come in."""
+    sizing = epp[0]
+    vc = design_gust_cases(sizing)[0]
+    monkeypatch.setattr(foam_checks, "tail_panel_case_loads",
+                        lambda *_, **__: ((vc, TIE_LOAD_N), (None, TIE_LOAD_N)))
+    assert foam_checks.tail_design_load_n(sizing, sizing.tail_surfaces[0].name, SETTINGS) == (TIE_LOAD_N, None)
 
 
 def test_tail_foam_panel_lift_matches_its_spar_load(epp):
