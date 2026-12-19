@@ -545,6 +545,8 @@ Chat, explore and re-run endpoints come with the later phases.
 
 ### Web UI (development)
 
+Needs Node 22.12+ (`web/package.json` `engines`).
+
 ```bash
 .venv/bin/python -m src.api.server     # API on http://127.0.0.1:8090
 cd web && npm ci && npm run dev        # UI on http://127.0.0.1:5173 (proxies /api; ISR_FORGE_API to change)
