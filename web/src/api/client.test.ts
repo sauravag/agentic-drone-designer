@@ -2,7 +2,15 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { fakeFetch } from "../test/fakeFetch";
 import { META_HOST } from "../test/fixtures";
-import { ApiRequestError, BAD_RESPONSE_MESSAGE, getJson, NETWORK_ERROR_MESSAGE, postJson, SERVER_FAULT_MESSAGE } from "./client";
+import {
+  ApiRequestError,
+  BAD_RESPONSE_MESSAGE,
+  getJson,
+  NETWORK_ERROR_MESSAGE,
+  postJson,
+  readableMessage,
+  SERVER_FAULT_MESSAGE,
+} from "./client";
 import { asMeta, asRunStart } from "./guards";
 
 afterEach(() => {
@@ -148,5 +156,20 @@ describe("getJson and postJson", () => {
     fakeFetch({ "GET /api/meta": { status: 200, text: "<html></html>" } });
 
     await expect(getJson("/api/meta", asMeta)).rejects.toMatchObject({ code: "bad_response" });
+  });
+});
+
+describe("readableMessage", () => {
+  test("an API error keeps its own message", () => {
+    expect(readableMessage(new ApiRequestError(0, "network", NETWORK_ERROR_MESSAGE))).toBe(NETWORK_ERROR_MESSAGE);
+  });
+
+  test("anything else reads as the bad-response sentence and is logged for whoever debugs", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const bug = new TypeError("x is undefined");
+
+    expect(readableMessage(bug)).toBe(BAD_RESPONSE_MESSAGE);
+    expect(log).toHaveBeenCalledWith("Unexpected failure talking to the API:", bug);
+    log.mockRestore();
   });
 });

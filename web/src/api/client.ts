@@ -63,6 +63,16 @@ async function send(path: string, init: RequestInit): Promise<Response> {
   }
 }
 
+/**
+ * A failure as a sentence fit to show: an ApiRequestError's own message, otherwise (a bug, not a server answer) the
+ * bad-response sentence, with the real error logged for whoever debugs.
+ */
+export function readableMessage(error: unknown): string {
+  if (error instanceof ApiRequestError) return error.message;
+  console.error("Unexpected failure talking to the API:", error);
+  return BAD_RESPONSE_MESSAGE;
+}
+
 function isAbortError(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { name?: unknown }).name === "AbortError";
 }
