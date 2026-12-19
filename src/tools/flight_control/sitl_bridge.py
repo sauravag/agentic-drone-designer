@@ -14,11 +14,18 @@ Servo mapping (ArduPilot outputs, PWM > trim = roll right / pitch up / yaw right
 SERVO1 aileron, SERVO2 elevator, SERVO3 cruise throttle, SERVO4 rudder + nose-wheel steering,
 SERVO5-8 lift motors 1-4 (a layout with no rudder steers the nose wheel from the first free output). A V-tail has
 SERVO2/SERVO4 = left/right ruddervator, already mixed by ArduPilot; each drives its own panel.
+
+Wind: `trigger(WindEvent)` starts a gust or crosswind from the next physics frame, set every frame on JSBSim's own
+atmosphere wind (`atmosphere/wind-*-fps`), so the aerodynamics and the reported `airspeed` (`velocities/vt-fps`,
+air-relative) see it: the simulated pitot sees the gust. ArduPilot's SIM_WIND is not used (spec 2026-12-16
+gust-flutter: our JSBSim is the physics). With no trigger no wind property is written (JSBSim keeps its own
+initial-condition wind, zero or round-off), so a flight is byte-identical to one without this feature.
 """
 
 import json
 import logging
 import math
+import queue
 import socket
 import struct
 import threading
@@ -29,6 +36,7 @@ import jsbsim
 
 from src.tools.flight_control.control_channels import THROTTLE_SERVO, ControlChannel, jsbsim_stem
 from src.tools.flight_control.jsbsim_exporter import JSBSimModel
+from src.tools.flight_control.wind import WindEvent, wind_ned_ms
 from src.tools.sizing.topology import HAND_LAUNCH_HEIGHT_M, HAND_LAUNCH_PITCH_DEG
 
 logger = logging.getLogger(__name__)
@@ -55,9 +63,12 @@ TRUTH_PROPS: Final[tuple[tuple[str, str, float], ...]] = (  # (key, JSBSim prope
     ("airspeed_ms", "velocities/vt-fps", FT_TO_M), ("alpha_deg", "aero/alpha-deg", 1.0),
     ("pitch_deg", "attitude/theta-deg", 1.0), ("roll_deg", "attitude/phi-deg", 1.0),
     ("agl_m", "position/h-agl-ft", FT_TO_M), ("throttle", "fcs/cruise-throttle", 1.0),
-    ("heading_deg", "attitude/psi-deg", 1.0),
+    ("heading_deg", "attitude/psi-deg", 1.0), ("wind_north_ms", "atmosphere/wind-north-fps", FT_TO_M),
+    ("wind_east_ms", "atmosphere/wind-east-fps", FT_TO_M), ("wind_down_ms", "atmosphere/wind-down-fps", FT_TO_M),
 )  # plus "<surface>_rad" for every deflecting channel (elevator, or each ruddervator panel, ...)
 TRUTH_POSITION_KEYS: Final[tuple[str, str]] = ("north_m", "east_m")  # metres from the start point
+WIND_NED_PROPS: Final[tuple[str, str, str]] = (  # JSBSim's NED wind: the velocity the air moves with
+    "atmosphere/wind-north-fps", "atmosphere/wind-east-fps", "atmosphere/wind-down-fps")
 
 
 def north_east_m(lat_rad: float, lon_rad: float, origin_lat_rad: float, origin_lon_rad: float) -> tuple[float, float]:
@@ -86,6 +97,7 @@ class BridgeStats:
     errors: list[str] = field(default_factory=list)
     fatal: Optional[str] = None  # set when the physics loop stops for good
     truth: list[dict[str, float]] = field(default_factory=list)
+    wind_starts: list[tuple[str, float]] = field(default_factory=list)  # (case, start in bridge simulation time)
 
 
 def _centred(pwm: int) -> float:
@@ -134,6 +146,9 @@ class JsonPhysicsBridge:
         self._last_reply: bytes = b""
         self._held: bool = False  # a hand-launched aircraft waits in the hand until the throw
         self._held_s: float = 0.0  # simulation time spent held (the reported clock keeps running)
+        self._wind_requests: queue.SimpleQueue[WindEvent] = queue.SimpleQueue()  # from the pilot's thread
+        self._active_wind: tuple[tuple[WindEvent, float], ...] = ()  # (event, start time), bridge thread only
+        self._still_wind_fps: tuple[float, ...] = (0.0, 0.0, 0.0)  # JSBSim's own wind after the initial conditions
         self.stats = BridgeStats()
 
     def __enter__(self) -> "JsonPhysicsBridge":
@@ -163,6 +178,11 @@ class JsonPhysicsBridge:
         if self._sock is not None:
             self._sock.close()
 
+    def trigger(self, event: WindEvent) -> None:
+        """Start a wind event from the next physics frame (thread-safe; a hand launch still in the hand starts it at
+        the throw); its start is logged in `stats.wind_starts`."""
+        self._wind_requests.put(event)
+
     def _load_fdm(self) -> jsbsim.FGFDMExec:
         fdm = jsbsim.FGFDMExec(str(self._model.root_dir), None)
         fdm.set_debug_level(0)
@@ -174,6 +194,9 @@ class JsonPhysicsBridge:
     def _initialise(self, fdm: jsbsim.FGFDMExec) -> None:
         self._set_initial_conditions(fdm)
         self._held, self._held_s = self._model.launch == "hand", 0.0
+        self._active_wind = ()  # a restarted flight starts in still air
+        # JSBSim's initial conditions leave a round-off wind (~1e-14 ft/s for a hand launch): it is the still air
+        self._still_wind_fps = tuple(fdm[prop] for prop in WIND_NED_PROPS)
         self._origin = (fdm["position/lat-geod-rad"], fdm["position/long-gc-rad"], fdm["position/h-sl-meters"])
 
     def _set_initial_conditions(self, fdm: jsbsim.FGFDMExec) -> None:
@@ -233,6 +256,7 @@ class JsonPhysicsBridge:
             self._last_reply = ("\n" + json.dumps(self._held_state(fdm)) + "\n").encode()
             return self._last_reply
         self._apply(pwm)
+        self._apply_wind(fdm)
         fdm.run()
         self._last_count, self.stats.frames = count, self.stats.frames + 1
         self._record_truth_at_rate(fdm, rate)
@@ -260,6 +284,20 @@ class JsonPhysicsBridge:
         fdm["fcs/cruise-throttle-cmd"] = _unit(pwm[THROTTLE_SERVO - 1])
         for motor in self._model.lift_motor_numbers:
             fdm[f"fcs/lift{motor}-cmd"] = _unit(pwm[LIFT_MOTOR_FIRST_CHANNEL + motor - 1])
+
+    def _apply_wind(self, fdm: jsbsim.FGFDMExec) -> None:
+        """Start any triggered events now (bridge time, the clock of the replies) and set this frame's wind."""
+        now_s: float = fdm.get_sim_time() + self._held_s
+        started: list[WindEvent] = []
+        while not self._wind_requests.empty():
+            started.append(self._wind_requests.get_nowait())
+        self.stats.wind_starts.extend((event.case, now_s) for event in started)
+        self._active_wind = (*self._active_wind, *((event, now_s) for event in started))
+        for prop, still_fps, wind_ms in zip(WIND_NED_PROPS, self._still_wind_fps,
+                                            wind_ned_ms(self._active_wind, now_s)):
+            target_fps: float = still_fps + wind_ms / FT_TO_M
+            if fdm[prop] != target_fps:  # any write moves JSBSim's arithmetic: still air writes nothing
+                fdm[prop] = target_fps
 
     def _held_state(self, fdm: jsbsim.FGFDMExec) -> dict[str, object]:
         """The aircraft at rest in the hand at the launch pose: no motion, the specific force of a static body."""

@@ -17,9 +17,11 @@ from src.tools.flight_control.wind import (WindEvent, gust_duration_s, one_minus
                                            wind_ned_ms)
 from src.tools.structures.gust_basis import CROSSWIND_MS, GUST_UDE_AT_VC_MS
 from tests.test_flight_control import load_design
+from tests.test_flight_control_surfaces import _hand_design
 
 FRAME_RATE_HZ: Final[int] = 400  # a frame rate ArduPilot's JSON SITL sends (as in test_flight_control_surfaces)
 IDLE_PWM: Final[tuple[int, ...]] = (1500, 1500, 1000, 1500, *([1000] * 12))  # surfaces centred, throttle closed
+THROW_PWM: Final[tuple[int, ...]] = (1500, 1500, 2000, 1500, *([1000] * 12))  # full throttle releases a hand launch
 
 
 # ------------------------------------------------------------------------------------------------ the profile ---
@@ -82,9 +84,14 @@ def _bridge(model: FlightModel, tmp_path: Path) -> Any:
     return bridge
 
 
-def _frame(bridge: Any, count: int) -> dict[str, Any]:
+@pytest.fixture(scope="module")
+def hand_model() -> FlightModel:
+    return build_flight_model(*_hand_design())
+
+
+def _frame(bridge: Any, count: int, pwm: tuple[int, ...] = IDLE_PWM) -> dict[str, Any]:
     from src.tools.flight_control import sitl_bridge
-    packet = sitl_bridge.PWM_16.pack(sitl_bridge.MAGIC_16, FRAME_RATE_HZ, count, *IDLE_PWM)
+    packet = sitl_bridge.PWM_16.pack(sitl_bridge.MAGIC_16, FRAME_RATE_HZ, count, *pwm)
     return json.loads(bridge._handle(packet))
 
 
@@ -98,11 +105,14 @@ def test_a_triggered_crosswind_reaches_jsbsim_and_the_reported_airspeed(g1_model
     replies = [_frame(bridge, n) for n in range(41, 81)]
     fdm = bridge._fdm
     assert fdm["atmosphere/wind-east-fps"] == pytest.approx(crosswind.direction_ned[1] * CROSSWIND_MS / FT_TO_M)
-    assert fdm["atmosphere/wind-north-fps"] == 0.0 and fdm["atmosphere/wind-down-fps"] == 0.0
-    ground_speed = math.hypot(*replies[-1]["velocity"])
-    assert still["airspeed"] < 0.1 and ground_speed < 0.1  # at rest on the runway in still air
-    assert replies[-1]["airspeed"] == pytest.approx(CROSSWIND_MS, rel=0.02)  # the pitot sees the air, not the ground
-    assert replies[-1]["airspeed"] == pytest.approx(fdm["velocities/vt-fps"] * FT_TO_M)
+    assert fdm["atmosphere/wind-north-fps"] == pytest.approx(0.0, abs=1e-9) and fdm["atmosphere/wind-down-fps"] == 0.0
+    assert still["airspeed"] == pytest.approx(math.hypot(*still["velocity"]), abs=1e-6)  # still air (settling)
+    reply = replies[-1]
+    wind_ned = [CROSSWIND_MS * c for c in crosswind.direction_ned]
+    air_relative = math.dist(reply["velocity"], wind_ned)  # |ground velocity - wind|
+    assert reply["airspeed"] == pytest.approx(air_relative, abs=1e-3)  # the pitot sees the air, not the ground
+    assert reply["airspeed"] - math.hypot(*reply["velocity"]) > CROSSWIND_MS / 2  # the parked aircraft barely drifts
+    assert reply["airspeed"] == pytest.approx(fdm["velocities/vt-fps"] * FT_TO_M)
 
 
 def test_a_vertical_gust_rises_and_falls_in_the_reported_airspeed(g1_model: FlightModel, tmp_path: Path) -> None:
@@ -116,7 +126,8 @@ def test_a_vertical_gust_rises_and_falls_in_the_reported_airspeed(g1_model: Flig
     airspeeds = [r["airspeed"] for r in replies]
     assert max(airspeeds) == pytest.approx(GUST_UDE_AT_VC_MS, rel=0.02)  # peak mid-pulse
     assert airspeeds.index(max(airspeeds)) == pytest.approx(pulse_frames / 2, abs=2)
-    assert airspeeds[-1] < 0.1 and bridge._fdm["atmosphere/wind-down-fps"] == 0.0  # still air after the pulse
+    assert bridge._fdm["atmosphere/wind-down-fps"] == 0.0  # still air after the pulse; the jolted aircraft moves:
+    assert airspeeds[-1] == pytest.approx(math.hypot(*replies[-1]["velocity"]), abs=1e-6)  # airspeed = ground speed
     downs = [s["wind_down_ms"] for s in bridge.stats.truth]
     assert min(downs) < -GUST_UDE_AT_VC_MS / 2 and downs[-1] == 0.0  # the truth log carries the gust
 
@@ -152,3 +163,64 @@ def test_no_trigger_means_still_air(g1_model: FlightModel, tmp_path: Path) -> No
     assert all(fdm[f"atmosphere/wind-{axis}-fps"] == 0.0 for axis in ("north", "east", "down"))
     assert bridge.stats.wind_starts == []
     assert all(s[f"wind_{axis}_ms"] == 0.0 for s in bridge.stats.truth for axis in ("north", "east", "down"))
+
+
+class _WriteLog:
+    """Wraps a JSBSim FGFDMExec and logs every property written through it."""
+
+    def __init__(self, fdm: Any) -> None:
+        self._fdm, self.writes = fdm, []
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._fdm, name)
+
+    def __getitem__(self, prop: str) -> float:
+        return self._fdm[prop]
+
+    def __setitem__(self, prop: str, value: float) -> None:
+        self.writes.append(prop)
+        self._fdm[prop] = value
+
+
+def test_still_air_never_writes_the_jsbsim_wind(g1_model: FlightModel, tmp_path: Path) -> None:
+    # Writing even 0.0 to atmosphere/wind-*-fps moved a hand launch's replies in the last float digit (measured on
+    # the BASE bridge): with no trigger the bridge must leave JSBSim's wind untouched, so today's flights are
+    # byte-identical.
+    bridge = _bridge(g1_model, tmp_path)
+    log = _WriteLog(bridge._fdm)
+    bridge._fdm = log
+    for n in range(1, 41):
+        _frame(bridge, n)
+    assert not [p for p in log.writes if p.startswith("atmosphere/wind")]
+    bridge.trigger(wind_events(0.0, g1_model.mean_chord_m, g1_model.v_cruise_ms)[0])
+    for n in range(41, 51):  # the 1-cosine pulse is 0 at its onset, then rises
+        _frame(bridge, n)
+    assert "atmosphere/wind-down-fps" in log.writes and bridge._fdm["atmosphere/wind-down-fps"] < 0.0
+
+
+def test_a_thrown_hand_launch_in_still_air_never_writes_the_jsbsim_wind(hand_model: FlightModel,
+                                                                        tmp_path: Path) -> None:
+    # JSBSim's hand-launch initial conditions leave a round-off wind (~1e-14 ft/s); writing it back as 0.0 moved the
+    # replies in the last float digit, so still air is JSBSim's own initial wind, untouched.
+    bridge = _bridge(hand_model, tmp_path)
+    log = _WriteLog(bridge._fdm)
+    bridge._fdm = log
+    for n in range(1, 201):
+        _frame(bridge, n, THROW_PWM)
+    assert not [p for p in log.writes if p.startswith("atmosphere/wind")]
+
+
+def test_a_restart_after_a_crosswind_returns_a_hand_launch_to_still_air(hand_model: FlightModel,
+                                                                         tmp_path: Path) -> None:
+    from src.tools.flight_control.sitl_bridge import WIND_NED_PROPS
+    bridge = _bridge(hand_model, tmp_path)
+    still = [bridge._fdm[p] for p in WIND_NED_PROPS]
+    for n in range(1, 21):
+        _frame(bridge, n, THROW_PWM)
+    bridge.trigger(wind_events(0.0, hand_model.mean_chord_m, hand_model.v_cruise_ms)[2])
+    for n in range(21, 41):
+        _frame(bridge, n, THROW_PWM)
+    assert bridge._fdm["atmosphere/wind-east-fps"] < -1.0
+    for n in range(1, 21):  # ArduPilot restarted
+        _frame(bridge, n, THROW_PWM)
+    assert [bridge._fdm[p] for p in WIND_NED_PROPS] == pytest.approx(still, abs=1e-9)
