@@ -18,10 +18,11 @@ with their bosses. The lightest result (spar + sockets + overwrap + D-box sheet)
   estimate at the service ceiling (`structure_checks.wing_flutter`, `flutter_altitude_m`). Where the panel is inside
   the TN's calibrated range (gated), a root's rung is accepted only when the flutter meets 1.22 V_D: the D-box ladder
   first, then the next root, the stiffer spar (`require_flutter`; the lightest closing build wins, as for every other
-  check). When no root closes it, the choice made without the requirement is kept, and its `stiffness.flutter`
-  carries the shortfall for the critic's flutter gate: a flutter shortfall never refuses the kit and never moves the
-  capacity levers or the gust rating (they read only the refusals, which are unchanged). An advisory panel (outside
-  the range: every reference wing) is never gated, so its choice is unchanged.
+  check). When no root closes it, the choice made without the requirement is kept: its `stiffness.flutter` carries
+  the shortfall and `stiffness.flutter_best_fix` the best fix tried (the thickest D-box on its root, the roots
+  tried) for the critic's flutter gate. A flutter shortfall never refuses the kit and never moves the capacity levers
+  or the gust rating (they read only the refusals, which are unchanged). An advisory panel (outside the range: every
+  reference wing) is never gated: its chain runs once, unchanged.
 """
 
 import functools
@@ -61,11 +62,12 @@ from src.tools.fabrication.tubes import (
 )
 from src.tools.fabrication.overwrap import size_overwrap
 from src.tools.fabrication.spar_insert_plan import capacity_refusal, first_group_that_builds, insert_root_groups
-from src.tools.fabrication.structure_checks import flutter_altitude_m, wing_flutter
+from src.tools.fabrication.structure_checks import flutter_altitude_m, wing_flutter, wing_panel_geometry
 from src.tools.fabrication.wing_parts import root_doubler, spar_depth_at
 from src.tools.fabrication.wing_stiffness import (
-    FlutterShortfall, WingStiffness, dbox_material_m2, stiffen_spar, wing_stiffness,
+    FlutterFix, WingStiffness, dbox_material_m2, stiffen_spar, wing_stiffness,
 )
+from src.tools.structures import flutter
 from src.tools.structures.spar_tube import wing_spar_mass_kg
 
 CHOICE_CACHE_SIZE: Final[int] = 64  # distinct (design, layout, settings, strictness, flutter) choices kept
@@ -176,19 +178,55 @@ def _built_up_spar_mass_kg(spar: SparPlan, overwrap: Overwrap, layout: AircraftL
     return mass + areal_density_kg_m2("dbox", settings, spar.dbox_thickness_m) * area_m2
 
 
+def _wing_gated(layout: AircraftLayout, airfoil: AirfoilShape) -> bool:
+    """Whether the wing panel lies inside TN 4197's calibrated range: the panel (joint to tip, `wing_panel_geometry`)
+    is the same for every root, so it is read once, before the chain."""
+    return flutter.in_calibrated_range(wing_panel_geometry(layout, airfoil, epp_kit.layout_joint_y_m(layout)))
+
+
 def _lightest_root(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
                    settings: FabricationSettings, strict: bool, fit_overwrap: bool = True,
                    require_flutter: bool = True) -> SparPlan:
     """The built-up wing's lightest root through the whole chain (module docstring); `strict` as `kit_spar_plan`,
     and only a strict chain runs the pin-dependent root-doubler and plate checks; `fit_overwrap` False leaves the
     overwrap's fit between the plates out of the chain (the pod search's counterfactual, `kit_pod`). With
-    `require_flutter` a gated flutter shortfall refuses a root's rung (`stiffen_spar`); when every root refuses and
-    any refused for flutter, the chain runs again without the requirement (module docstring)."""
+    `require_flutter` on a gated wing, a flutter shortfall refuses a root's rung (`stiffen_spar`); when every root
+    refuses, the chain runs again without the requirement (its own refusal stands if it refuses too) and the choice
+    carries the best fix tried (`_with_best_fix`). An advisory wing runs the chain once, without it."""
+    if not (require_flutter and _wing_gated(layout, airfoil)):
+        return _root_chain(sizing, layout, airfoil, settings, strict, fit_overwrap, require_flutter=False)[0]
+    try:
+        return _root_chain(sizing, layout, airfoil, settings, strict, fit_overwrap, require_flutter=True)[0]
+    except KitUnavailable:
+        spar, roots = _root_chain(sizing, layout, airfoil, settings, strict, fit_overwrap, require_flutter=False)
+        return _with_best_fix(spar, sizing, layout, airfoil, settings, roots)
+
+
+def _with_best_fix(spar: SparPlan, sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
+                   settings: FabricationSettings, roots: tuple[TubeStock, ...]) -> SparPlan:
+    """`spar` (the choice without the flutter requirement) with the best fix the gated chain tried recorded: its
+    root with the ladder's thickest D-box sheet (the bare tube when that sheet does not fit the section)."""
+    thickest_m = max(settings.dbox_sheet_thickness_m)
+    v_cruise_ms, altitude_m = require_cruise_speed(sizing), flutter_altitude_m(sizing)
+    try:
+        sheet_m: Optional[float] = thickest_m
+        estimate = wing_flutter(replace(spar, dbox_thickness_m=thickest_m), layout, airfoil, settings, v_cruise_ms,
+                                altitude_m)
+    except KitUnavailable:  # the spar is too large for a leading-edge D-box (`dbox_cell_at`)
+        sheet_m = None
+        estimate = wing_flutter(replace(spar, dbox_thickness_m=None), layout, airfoil, settings, v_cruise_ms,
+                                altitude_m)
+    fix = FlutterFix(spar.segments[0].tube, sheet_m, estimate, roots)
+    return replace(spar, stiffness=replace(spar.stiffness, flutter_best_fix=fix))
+
+
+def _root_chain(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, settings: FabricationSettings,
+                strict: bool, fit_overwrap: bool, require_flutter: bool) -> tuple[SparPlan, tuple[TubeStock, ...]]:
+    """One run of the chain (`_lightest_root`): the lightest root that builds, and every candidate root it had."""
     v_cruise_ms = require_cruise_speed(sizing)
     wing, loads = layout.wing, plate_loads(sizing, settings)
     inputs = _spar_inputs(sizing, layout, airfoil, settings)
     altitude_m = flutter_altitude_m(sizing)
-    flutter_short: list[TubeStock] = []  # roots refused only for a gated flutter shortfall
 
     def check(spar: SparPlan, dbox_thickness_m: Optional[float]) -> WingStiffness:
         report = wing_stiffness(spar, airfoil, dbox_thickness_m, sizing.mtow_kg, wing.semi_span_m, wing.chord_at,
@@ -202,12 +240,8 @@ def _lightest_root(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airfoi
         return wing_spar_mass_kg(_strength_plan(sizing, layout, inputs, settings, math.inf, root), settings)
 
     def build(root: TubeStock) -> tuple[SparPlan, Overwrap]:
-        try:
-            spar = stiffen_spar(kit_spar_plan(sizing, layout, airfoil, settings, strict_pin=strict, root=root), check,
-                                settings, require_flutter=require_flutter)
-        except FlutterShortfall:
-            flutter_short.append(root)
-            raise
+        spar = stiffen_spar(kit_spar_plan(sizing, layout, airfoil, settings, strict_pin=strict, root=root), check,
+                            settings, require_flutter=require_flutter)
         overwrap = wing_box_overwrap(layout, spar, loads, settings, fit=fit_overwrap)  # its fit is the check
         if strict:  # L-7: the root doubler's holes, then the wing-box plates and their bosses (no components yet)
             root_doubler(layout, spar, airfoil, settings)
@@ -226,13 +260,8 @@ def _lightest_root(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airfoi
         return lightest_buildable(roots, build, lambda b: _built_up_spar_mass_kg(*b, layout, airfoil, settings),
                                   none_fits=none_fits, bound=bound)
 
-    try:
-        spar, _ = first_group_that_builds(groups, lightest, none_fits=none_fits)
-    except KitUnavailable:
-        if not flutter_short:
-            raise
-        return _lightest_root(sizing, layout, airfoil, settings, strict, fit_overwrap, require_flutter=False)
-    return spar
+    spar, _ = first_group_that_builds(groups, lightest, none_fits=none_fits)
+    return spar, tuple(dict.fromkeys(root for group in groups for root in group))
 
 
 def _choose(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, settings: FabricationSettings,

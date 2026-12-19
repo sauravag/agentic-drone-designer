@@ -22,13 +22,13 @@ from typing import Callable, Final, Optional
 
 import numpy as np
 
-from src.schemas.fabrication import FabricationSettings
+from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape
 from src.tools.aero_cad.layout import AILERON_CHORD_FRACTION, AILERON_ETA
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.tubes import (
     DYNAMIC_PRESSURE_FACTOR, FIT_EPS_M, MIN_WEB_M, SEA_LEVEL_DENSITY_KG_M3, KitUnavailable, SparPlan,
-    elliptic_moment_nm, spar_member_at, tube_torsional_stiffness_nm2,
+    elliptic_moment_nm, spar_member_at, tube_size_label, tube_torsional_stiffness_nm2,
 )
 from src.tools.sizing.aero_model import VNE_TO_CRUISE, helmbold_lift_slope
 from src.tools.structures.flutter import FlutterEstimate, flutter_text
@@ -191,6 +191,27 @@ def _reversal_from_strips(y: np.ndarray, dy: float, chord: np.ndarray, gj: np.nd
 
 
 @dataclass(frozen=True)
+class FlutterFix:
+    """The best fix a gated flutter shortfall was tried with when none closed it (fix round 1, Minor 3): `root` with
+    the `dbox_thickness_m` balsa D-box (the ladder's thickest; None on a foam wing, which has none), its TN 4197
+    estimate, and every root the choice tried (`roots_tried`)."""
+    root: TubeStock
+    dbox_thickness_m: Optional[float]
+    estimate: FlutterEstimate
+    roots_tried: tuple[TubeStock, ...]
+
+
+def fix_text(fix: FlutterFix) -> str:
+    """e.g. "best fix tried: the 14x12 mm root with the 3 mm balsa D-box: flutter 28.9 m/s < ...; roots tried:
+    12x10 mm, 14x12 mm"."""
+    sheet = (f"with the {fix.dbox_thickness_m * 1e3:g} mm balsa D-box" if fix.dbox_thickness_m is not None
+             else "bare (no D-box)")
+    roots = ", ".join(tube_size_label(tube) for tube in fix.roots_tried)
+    return (f"best fix tried: the {tube_size_label(fix.root)} root {sheet}: {flutter_text(fix.estimate)}; "
+            f"roots tried: {roots}")
+
+
+@dataclass(frozen=True)
 class WingStiffness:
     """Result of the stiffness checks: tip deflection at 1 g (R44) and aileron reversal speed (R43), each with
     its limit, whether the balsa D-box (R45) was counted in the torsional stiffness, and the wing's NACA TN 4197
@@ -201,6 +222,7 @@ class WingStiffness:
     reversal_required_ms: float
     dbox: bool
     flutter: Optional[FlutterEstimate] = None
+    flutter_best_fix: Optional[FlutterFix] = None  # set only on a gated shortfall no fix closed
 
     @property
     def deflection_ok(self) -> bool:
@@ -313,7 +335,9 @@ failures_text = _failures  # public name for the shared EPP spar selection (`str
 class FlutterShortfall(KitUnavailable):
     """A spar whose gated TN 4197 flutter estimate no rung closes (`stiffen_spar` with `require_flutter`). The spar
     choice then tries a stiffer root, and when none closes it keeps its choice without the requirement, whose
-    `stiffness.flutter` carries the shortfall: flutter is a critic gate, never a kit refusal."""
+    `stiffness.flutter` carries the shortfall: flutter is a critic gate, never a kit refusal. Its `cause` lets a
+    roll-up of refusals (`tubes.all_refused`'s `root_causes`) tell a flutter-only refusal apart."""
+    cause: Final[str] = "flutter"
 
 
 def _accepted(report: WingStiffness, require_flutter: bool) -> bool:

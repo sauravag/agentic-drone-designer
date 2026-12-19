@@ -290,7 +290,8 @@ def test_g1_epp_hand_does_not_close_one_grid_step_above_its_rating(db_path):
 EPP_AT_4_3_KG = dataclasses.replace(
     WingSparInputs(mtow_kg=2.3237523426311046, semi_span_m=1.1677421455811448, joint_y_m=0.056,
                    root_chord_m=0.2594982545735877, aspect_ratio=12.0, v_cruise_ms=18.0,
-                   spar_thickness_ratio=0.09162093083582243, flight_q_pa=170.13877148864333),
+                   spar_thickness_ratio=0.09162093083582243, flight_q_pa=170.13877148864333,
+                   airfoil_name="sd7037"),  # g1_epp_hand's wing section (required since Task 9 fix round 1)
     mtow_kg=4.3, semi_span_m=1.1677421455811448 * math.sqrt(4.3 / 2.3237523426311046),
     root_chord_m=0.2594982545735877 * math.sqrt(4.3 / 2.3237523426311046))
 
