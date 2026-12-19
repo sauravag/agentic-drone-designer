@@ -26,6 +26,25 @@ test("parseNumberText refuses half-typed and junk text", () => {
   expect(parseNumberText(" 3.5 ")).toBe(3.5);
 });
 
+test("parseNumberText takes plain decimals only, not hex, binary, octal or exponents", () => {
+  for (const notDecimal of ["0x10", "0b11", "0o7", "1e3", "2E-1", ".", "+", "1.2.3", "1 000"]) {
+    expect(parseNumberText(notDecimal)).toBeNull();
+  }
+  expect(parseNumberText("9".repeat(400))).toBeNull(); // decimal, but too large: Infinity
+  expect(parseNumberText("-12")).toBe(-12);
+  expect(parseNumberText("+4.25")).toBe(4.25);
+  expect(parseNumberText(".5")).toBe(0.5);
+  expect(parseNumberText("7.")).toBe(7);
+  expect(parseNumberText("\t0010\n")).toBe(10);
+});
+
+test("a negative number that rounds to zero never shows a minus sign", () => {
+  expect(formatNumber(-0.001, "%.2f")).toBe("0.00");
+  expect(formatNumber(-0.4, "%.0f")).toBe("0");
+  expect(formatNumber(-0, null)).toBe("0");
+  expect(formatNumber(-0.006, "%.2f")).toBe("-0.01");
+});
+
 test("formatFieldValue uses option labels, yes/no and a dash for empty", () => {
   const model = buildSheetModel(SCHEMA);
   expect(formatFieldValue(model.byKey.get("group_constraint"), 2)).toBe("Group 2");

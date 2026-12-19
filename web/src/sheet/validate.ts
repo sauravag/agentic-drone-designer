@@ -8,19 +8,21 @@ export const PICK_AN_OPTION = "Pick one of the options.";
 export const PICK_YES_OR_NO = "Pick yes or no.";
 export const NOT_EMPTY = "This can't be empty.";
 
+function betweenMessage(min: number, max: number): string {
+  return `Enter a value from ${boundText(min)} to ${boundText(max)}.`;
+}
+
+// One-sided bounds never come from the schema's number sections, but the type allows them.
 function rangeError(value: number, min: number | null, max: number | null): string | null {
-  const isBelow = min !== null && value < min;
-  const isAbove = max !== null && value > max;
-  if (!isBelow && !isAbove) return null;
-  if (min !== null && max !== null) return `Enter a value from ${boundText(min)} to ${boundText(max)}.`;
-  // One-sided bounds never come from the schema's number sections, but the type allows them.
-  if (min !== null) return `Enter a value of ${boundText(min)} or more.`;
-  return max !== null ? `Enter a value of ${boundText(max)} or less.` : null;
+  if (min !== null && value < min) return max !== null ? betweenMessage(min, max) : `Enter a value of ${boundText(min)} or more.`;
+  if (max !== null && value > max) return min !== null ? betweenMessage(min, max) : `Enter a value of ${boundText(max)} or less.`;
+  return null;
 }
 
 function textError(value: FieldValue, maxLength: number | null): string | null {
   if (typeof value !== "string" || value.trim() === "") return NOT_EMPTY;
-  if (maxLength !== null && value.length > maxLength) return `Keep it to ${maxLength} characters or fewer.`;
+  // Count code points, as the server does (pydantic `max_length` uses Python's len), so an emoji counts once.
+  if (maxLength !== null && [...value].length > maxLength) return `Keep it to ${maxLength} characters or fewer.`;
   return null;
 }
 

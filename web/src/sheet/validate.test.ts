@@ -54,3 +54,9 @@ test("sheetErrors lists each bad field, including a missing value and a field th
     payload_mass_kg: "Enter a value from 0.01 to 200.",
   });
 });
+
+test("text length counts characters as the server does (code points), so emoji count once", () => {
+  const name = buildSheetModel(SCHEMA).byKey.get("mission_name")!;
+  expect(fieldError(name, "\u{1F6E9}".repeat(200))).toBeNull();
+  expect(fieldError(name, "\u{1F6E9}".repeat(201))).toBe("Keep it to 200 characters or fewer.");
+});
