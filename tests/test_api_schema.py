@@ -90,3 +90,23 @@ def test_a_missing_image_file_gives_no_url_and_a_404(client, monkeypatch, tmp_pa
     assert all(r["image_url"] is None for r in client.get("/api/references").json())
     response = client.get("/api/references/g1-electric-fixed-wing-reference/image")
     assert response.status_code == 404 and response.json()["error"] == "not_found"
+
+
+def test_layout_places_every_sheet_field_exactly_once(client):
+    body = client.get("/api/schema").json()
+    placed = [key for section in body["layout"] for key in section["keys"]]
+    assert sorted(placed) == sorted(body["defaults"]) and len(placed) == len(set(placed))
+    assert [s["title"] for s in body["layout"]] == ["Name", "Payload", "Mission", "Envelope", "Configuration",
+                                                   "Avionics"]
+    assert body["layout"][1]["keys"][0] == "payload_model"
+
+
+def test_an_unplaced_field_lands_in_the_fallback_section():
+    layout = schema_payload.sheet_layout(["mission_name", "payload_sensor_type", "endurance_hours"])
+    assert layout == [{"title": "Name", "keys": ["mission_name"]}, {"title": "Mission", "keys": ["endurance_hours"]},
+                      {"title": "More", "keys": ["payload_sensor_type"]}]
+
+
+def test_limits_carry_the_mission_name_cap(client):
+    assert client.get("/api/schema").json()["limits"] == {"description_max_chars": 2000,
+                                                          "mission_name_max_chars": 200}
