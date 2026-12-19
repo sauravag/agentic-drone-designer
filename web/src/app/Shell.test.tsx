@@ -39,15 +39,15 @@ const rowOf = (label: string): HTMLElement => screen.getByLabelText(label).close
 const runBody = (calls: FakeCall[]): RunRequestBody =>
   calls.find((c) => c.method === "POST" && c.path === "/api/runs")!.body as RunRequestBody;
 
-/** Holds every `/api/parse` answer until the returned release is called, so a parse stays in flight. */
-function holdParse(): () => void {
+/** Holds every answer for `path` until the returned release is called, so that call stays in flight. */
+function holdRoute(path: string): () => void {
   let release = (): void => undefined;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
   const routed = globalThis.fetch;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (input === "/api/parse") await gate;
+    if (input === path) await gate;
     return routed(input, init);
   });
   return () => release();
@@ -305,7 +305,7 @@ test("Undo is refused once a later write has changed the same field", async () =
 
 test("New design during a parse cancels it, and its late answer fills nothing", async () => {
   const { calls, user } = renderShell(META_DOCKER, { "POST /api/parse": { status: 200, json: SIX_HOURS } });
-  const release = holdParse();
+  const release = holdRoute("/api/parse");
   await user.type(screen.getByLabelText("Describe the mission"), "Six hours on station{Enter}");
 
   await user.click(screen.getByRole("button", { name: "New design" }));
@@ -323,7 +323,7 @@ test("New design during a parse cancels it, and its late answer fills nothing", 
 
 test("Design waits while a parse is in flight, with the reason, and starts nothing", async () => {
   const { calls, user } = renderShell(META_DOCKER, { "POST /api/parse": { status: 200, json: SIX_HOURS }, ...STARTED });
-  const release = holdParse();
+  const release = holdRoute("/api/parse");
   await user.type(screen.getByLabelText("Describe the mission"), "Six hours on station{Enter}");
 
   expect(sheetDesign()).toHaveAttribute("aria-disabled", "true");
@@ -387,4 +387,21 @@ test("a blank mission name shows the rail's Untitled mission placeholder in the 
 
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Untitled mission");
   expect(within(screen.getByRole("navigation")).getByText("Untitled mission")).toBeInTheDocument();
+});
+
+test("while a design is starting, the composer is busy and Send can't fire", async () => {
+  const { calls, user } = renderShell(META_DOCKER, { "POST /api/parse": { status: 200, json: SIX_HOURS }, ...STARTED });
+  const release = holdRoute("/api/runs");
+  const box = screen.getByLabelText("Describe the mission");
+  await user.type(box, "Six hours on station");
+
+  await user.click(sheetDesign());
+  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  await user.type(box, "{Enter}");
+  expect(calls.some((c) => c.path === "/api/parse")).toBe(false);
+
+  await act(async () => {
+    release();
+  });
+  expect(await screen.findByText(/Design started/)).toBeInTheDocument();
 });

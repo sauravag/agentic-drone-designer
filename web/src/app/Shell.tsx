@@ -40,7 +40,8 @@ export interface ShellProps {
 
 const SETUP: Moment = { kind: "setup" };
 /** Phase 2 has no follow-ups to a running design (Phases 3 and 5 add them), so the moment locks both inputs. */
-export const DESIGNING_COMPOSER_REASON = "A design is running; follow-ups come in a later version. New design starts over.";
+export const DESIGNING_COMPOSER_REASON =
+  "A design is running; follow-ups come in a later version. New design starts over.";
 export const DESIGNING_SHEET_REASON = "Read-only while the design runs. New design starts over.";
 const NO_SERVER_ERRORS: ServerFieldErrors = new Map();
 
@@ -166,7 +167,7 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
                   onStartBlank={() => dispatch({ type: "applyDefaults" })} />} />
             )}
           </div>
-          <Composer maxChars={schema.limits.description_max_chars} llm={meta.llm} busy={chat.busy}
+          <Composer maxChars={schema.limits.description_max_chars} llm={meta.llm} busy={chat.busy || design.busy}
             preview={chat.preview} previewError={chat.previewError} onPreview={(text) => void chat.runPreview(text)}
             onSend={chat.send} lockedReason={isSetup ? null : DESIGNING_COMPOSER_REASON} />
         </main>
