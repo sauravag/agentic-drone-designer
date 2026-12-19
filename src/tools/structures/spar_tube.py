@@ -7,7 +7,8 @@ foam channel depth (`tubes.foam_channel_depth_m` of the airfoil's thickness at t
 tube does not fit the thinning outer panel, the spar telescopes down (the kit's own `tubes.telescoping_members` rule:
 step where the depth stops admitting the member, to the largest nesting tube that carries the loads there), and the
 stiffness checks run on the stepped spar. The wing spar is the first such spar, by root tube from the smallest stock
-up, that passes them all. Tail spars are strength-sized (R35) with the same depth bound.
+up, that passes them all. Tail spars are strength-sized (R35) with the same depth bound, and where a tail panel is
+gated the lightest that also closes its flutter requirement is taken (Task 10, `epp_tail_spar`).
 
 The formulas are the kit's own (`fabrication.tubes`, `fabrication.wing_stiffness`); this module only drives them,
 so it sits beside sizing and fabrication and both import it. Signatures take plain numbers, not a `SizingOutput` or
@@ -29,6 +30,7 @@ with its shortfall on `stiffness.flutter` (a critic gate, never a refusal). An a
 Simplifications: no lift booms (EPP is hand-launched fixed-wing); the socket is one stock tube over the fuselage
 width; tail spars run each panel from its root line (the fuselage axis in sizing).
 """
+import itertools
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import Callable, Final, Iterator, Literal, Optional, Sequence
@@ -44,7 +46,7 @@ from src.tools.fabrication.tail_boom import TAIL_CL_MAX
 from src.tools.fabrication.tubes import (
     DYNAMIC_PRESSURE_FACTOR, FIT_EPS_M, NOMINAL_PIN, RATIO_EPS, ROOT_SPAN_M, SEA_LEVEL_DENSITY_KG_M3,
     ChordsAt, GustTorque, KitUnavailable, LoadCase, SparPlan, SparSegment, SparTorsion, aero_torque_nm, check_insertion,
-    elliptic_root_moment_nm, foam_channel_depth_m, lightest_buildable, lightest_first, load_cases,
+    elliptic_root_moment_nm, foam_channel_depth_m, lightest_buildable, lightest_first, load_cases, member_at,
     manoeuvre_dynamic_pressure_pa, pick_socket, refusal_rank, spar_member_at, telescoping_members,
     tube_torsional_stiffness_nm2, tube_ratio, tube_size_label, wing_gust_torques,
 )
@@ -583,30 +585,62 @@ def tail_panel_load_n(panel_area_m2: float, v_stall_ms: float, v_loiter_ms: floa
 class TailPanelInputs:
     """One tail panel (SI): its design limit load (`tail_panel_load_n`: R35 or its gust load, the larger; elliptic
     over the panel), length from its root line, root chord, taper and the tail airfoil's thickness at the spar
-    station / chord."""
+    station / chord; and, for its TN 4197 flutter estimate (Task 10), the surface's name, its panel
+    (`tail_flutter_panel`), the cruise speed and the altitude (the service ceiling)."""
 
     load_n: float
     semi_span_m: float
     root_chord_m: float
     taper_ratio: float
     spar_thickness_ratio: float
+    surface: str
+    panel: PanelGeometry
+    v_cruise_ms: float
+    altitude_m: float
 
     def chord_at(self, s_m: float) -> float:
         return _taper_chord(self.root_chord_m, self.taper_ratio, self.semi_span_m, s_m)
 
 
-def epp_tail_spar(panel: TailPanelInputs, settings: FabricationSettings) -> tuple[SparSegment, ...]:
+def tail_flutter_panel(semi_span_m: float, root_chord_m: float, taper_ratio: float,
+                       airfoil_name: str) -> PanelGeometry:
+    """A tail panel as sizing sees it, from its root line to the tip (sizing has no fuselage to start it at; the
+    kit's record starts it at its root rib, `structure_checks.tail_panel_geometry`): mid chord at its 50 % station,
+    t/c the tail section's (`section_thickness_ratio`)."""
+    return PanelGeometry(length_m=semi_span_m,
+                         mid_chord_m=_taper_chord(root_chord_m, taper_ratio, semi_span_m, MID_SPAN * semi_span_m),
+                         thickness_ratio=section_thickness_ratio(load_airfoil(airfoil_name)), taper_ratio=taper_ratio)
+
+
+def epp_tail_flutter(segments: Sequence[SparSegment], panel: TailPanelInputs,
+                     settings: FabricationSettings) -> FlutterEstimate:
+    """TN 4197 on the foam tail panel: GJ is the carbon member at the panel's 50 % station (foam credited with
+    none, spec 6.5)."""
+    geometry = panel.panel
+    mid = panel.semi_span_m - (1.0 - MID_SPAN) * geometry.length_m
+    gj = tube_torsional_stiffness_nm2(member_at(segments, mid), settings)
+    return estimate_flutter(panel.surface, gj, geometry, panel.v_cruise_ms, panel.altitude_m)
+
+
+def epp_tail_spar(panel: TailPanelInputs, settings: FabricationSettings, *,
+                  require_flutter: bool = True) -> tuple[SparSegment, ...]:
     """The panel's design load with the foam bound: the lightest stock tube or rod (K-35) carrying the panel's
     elliptic root moment that fits the foam at the root and telescopes down to fit it to the tip, each member
-    carrying the moment at its root."""
+    carrying the moment at its root. Where the panel is gated (TN 4197's calibrated range, decided once) and
+    `require_flutter`, the lightest such spar whose estimate (`epp_tail_flutter`) reaches 1.22 V_D; when none does,
+    the lightest spar (Task 10: the shortfall is reported by the kit's structure checks, never refused)."""
     def cases(s_m: float) -> tuple[LoadCase, ...]:
         return ((elliptic_root_moment_nm(panel.load_n, panel.semi_span_m, s_m), 0.0),)
 
     depth = foam_depth_at(panel.spar_thickness_ratio, panel.chord_at, settings)
     roots = _roots(_tail_stock(settings), 0.0, depth, cases, settings)
-    spar = next(_telescoping_spars(roots, 0.0, panel.semi_span_m, depth, cases, settings), None)
-    if spar is not None:
-        return spar
+    spars = _telescoping_spars(roots, 0.0, panel.semi_span_m, depth, cases, settings)
+    lightest = next(spars, None)
+    if lightest is not None:
+        if not (require_flutter and flutter.in_calibrated_range(panel.panel)):
+            return lightest
+        closing = (s for s in itertools.chain((lightest,), spars) if epp_tail_flutter(s, panel, settings).passes)
+        return next(closing, lightest)
     moment = cases(0.0)[0][0]
     if not roots:
         raise SparTubeError(f"no stock tube or rod carries the tail panel load ({moment:.1f} N·m) within the "

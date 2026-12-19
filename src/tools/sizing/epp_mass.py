@@ -188,18 +188,23 @@ def tail_panel_inputs(surface: TailSurface, foam: EppFoam, wing: WingGustBasis,
     """One panel of a tail surface as the spar selection sees it: its design load (the larger of R35 and its gust
     load over `wing`'s gust cases, CS-VLA 425/443 on the panel-normal components; K_gt at its upper bound, since
     sizing books these spars before its mass breakdown, and so any yaw inertia estimate, exists), length from the
-    axis, the CAD planform's root chord and taper, and the tail airfoil's thickness at the spar station. Sizing and
-    the kit pass the same `wing` (sizing builds it from its geometry, the kit `gust_loads.wing_gust_basis(sizing)`)."""
+    axis, the CAD planform's root chord and taper, and the tail airfoil's thickness at the spar station; its flutter
+    panel from the axis (`spar_tube.tail_flutter_panel`) at `wing`'s cruise speed and the foam's service ceiling
+    (Task 10). Sizing and the kit pass the same `wing` (sizing builds it from its geometry, the kit
+    `gust_loads.wing_gust_basis(sizing)`)."""
     from src.tools.structures.spar_tube import (  # noqa: PLC0415 (lazy)
-        TailPanelInputs, spar_station_thickness_ratio)
+        TailPanelInputs, spar_station_thickness_ratio, tail_flutter_panel)
 
     panels = panel_count(surface.is_symmetric)
     loads = tail_panel_case_loads(surface, wing_gust_cases(wing), foam.v_stall_ms, foam.v_loiter_ms, settings)
+    semi_span_m = surface.span_m / panels
+    root_chord_m = trapezoid_root_chord_m(surface.area_m2, surface.span_m, surface.taper_ratio)
     return TailPanelInputs(
-        load_n=max(load for _, load in loads),
-        semi_span_m=surface.span_m / panels,
-        root_chord_m=trapezoid_root_chord_m(surface.area_m2, surface.span_m, surface.taper_ratio),
-        taper_ratio=surface.taper_ratio, spar_thickness_ratio=spar_station_thickness_ratio(foam.tail_airfoil))
+        load_n=max(load for _, load in loads), semi_span_m=semi_span_m, root_chord_m=root_chord_m,
+        taper_ratio=surface.taper_ratio, spar_thickness_ratio=spar_station_thickness_ratio(foam.tail_airfoil),
+        surface=surface.name,
+        panel=tail_flutter_panel(semi_span_m, root_chord_m, surface.taper_ratio, foam.tail_airfoil),
+        v_cruise_ms=wing.v_cruise_ms, altitude_m=foam.service_ceiling_m)
 
 
 def epp_tail_spar_mass_kg(surface: TailSurface, foam: EppFoam, wing: WingGustBasis,

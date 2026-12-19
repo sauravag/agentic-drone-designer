@@ -21,8 +21,9 @@ Tubes (`TubePart.start_m` + `length_m` along the unit `axis`):
 - One spar per tail panel, in the panel's own frame (`wing_parts.panel_point`): `TS-HR`, `TS-HL` horizontal-tail
   spars from the tail root (boom or fuselage skin, R20), `TS-V` fin spar from the fin start (top of `TM-1`, or the
   skin), `TS-VR`, `TS-VL` V-tail spars butting the root block `VR-1`'s faces, along each panel's dihedral; each the
-  surface's strength-sized stock (R35, `tail_spar_tubes`), out to the tip or to where the tail's depth stops admitting
-  it, short of the first rib too thin for its hole (the tail ribs' own rule). A tube's end faces are square to its
+  surface's strength-sized stock, stiffer where its gated flutter needs it (R35, `tail_spar_tubes`), out to the tip
+  or to where the tail's depth stops admitting it, short of the first rib too thin for its hole (the tail ribs' own
+  rule). A tube's end faces are square to its
   axis, which leans (taper), so a tail spar starts just far enough off its root surface for its rim to clear it.
 Linear stock (balsa, `stringer_density_kg_m3`): `ST-1…` stringers in the former notches from the first former
 after the firewall to the aft face of the last former; `LE-…` / `TE-…` strips per wing panel and tail panel.
@@ -34,7 +35,8 @@ Structural checks (R24-R35): the spar is sized against bending and torsion (`kit
 root torque, the tail boom is checked and the tail spars sized for each panel's load (R35), the plates get socket
 bosses when bearing or the downward web load needs them (and pin bosses when the pin needs them), and the centreline
 mitre gets its overwrap (`Kit.overwrap`), which must fit between the plates' (or bosses') inner faces. Part and tube
-labels are unique.
+labels are unique. The kit records the built airframe's gust and flutter checks (`Kit.structure`, Task 10): a flutter
+shortfall is reported there for the critic, never a refusal.
 """
 
 import dataclasses
@@ -50,6 +52,7 @@ import build123d as bd
 from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.schemas.requirements import LAYOUT_LABELS
 from src.schemas.state import SizingOutput
+from src.schemas.structure import StructureChecks
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape, load_airfoil
 from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import (
@@ -98,6 +101,7 @@ from src.tools.fabrication.kit import (
 from src.tools.fabrication.spar_inserts import (CutLengths, insert_host_label, insert_label, insert_notes,
                                                 spar_member_label)
 from src.tools.fabrication.rib_outline import camber_point
+from src.tools.fabrication.structure_checks import flutter_altitude_m, structure_checks, tail_members_from_tubes
 from src.tools.fabrication.tail_boom import BoomTipMass, tail_boom_check
 from src.tools.fabrication.tubes import (
     FIT_EPS_M,
@@ -696,4 +700,13 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
         foam, bonding = (), insert_notes(spar, cut_lengths=insert_cut_lengths(spar, tubes))
     return Kit(parts=parts, tubes=tubes, linear=linear, covering=surfaces.covering, spar=spar,
                joins=join_notes(parts), overwrap=overwrap, wing_bolt=_wing_bolt(layout, spar, fuselage, settings),
-               notes=(*notes, *bonding), foam=foam, spar_insert_notes=bonding)
+               notes=(*notes, *bonding), foam=foam, spar_insert_notes=bonding,
+               structure=_structure(sizing, layout, airfoil, tail, spar, surfaces, settings))
+
+
+def _structure(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, tail: AirfoilShape,
+               spar: SparPlan, surfaces: KitSurfaces, settings: FabricationSettings) -> StructureChecks:
+    """Task 10: the gust and flutter checks of what the kit built: its spar and tail members (sizing's EPP members,
+    else each surface's stock tube as the kit runs it, `tail_members_from_tubes`), at the flutter altitude."""
+    members = surfaces.tail_members or tail_members_from_tubes(layout, surfaces.tail_roots, tail, settings)
+    return structure_checks(sizing, layout, airfoil, spar, members, settings, flutter_altitude_m(sizing))

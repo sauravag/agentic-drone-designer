@@ -638,10 +638,13 @@ def _surface_wording(surface: PlacedTailSurface) -> tuple[str, str]:
 
 
 def _tail_spar_tube(surface: PlacedTailSurface, root_m: float, moment_nm: float, airfoil: AirfoilShape,
-                    settings: FabricationSettings) -> TubeStock:
-    """The smallest stock tube or rod that carries `moment_nm` at the root and fits the root's usable depth."""
+                    settings: FabricationSettings, flutter_ok: Callable[[TubeStock], bool]) -> TubeStock:
+    """The lightest stock tube or rod that carries `moment_nm` at the root, fits the root's usable depth and closes
+    the flutter requirement (`flutter_ok`); when none closes it, the lightest passing strength (the shortfall is
+    reported by the structure checks, never refused)."""
     depth = spar_depth_at(panel_planform(surface), airfoil, settings, root_doubler_m=None)(root_m)
-    tube = smallest_passing(((moment_nm, 0.0),), depth, settings)
+    cases = ((moment_nm, 0.0),)
+    tube = smallest_passing(cases, depth, settings, flutter_ok) or smallest_passing(cases, depth, settings)
     if tube is None:
         name, station = _surface_wording(surface)
         raise KitUnavailable(
@@ -653,10 +656,14 @@ def _tail_spar_tube(surface: PlacedTailSurface, root_m: float, moment_nm: float,
 
 def tail_spar_tubes(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
                     settings: FabricationSettings) -> TailSpars:
-    """R35: each tail surface's panel spar, strength-sized at its root (`tail_spar_loads`). A spar runs out to where
-    the depth stops admitting it (`_tail_surface_ribs`); the moment falls outboard, so the root check covers it."""
+    """R35: each tail surface's panel spar, strength-sized at its root (`tail_spar_loads`) and, where its panel is
+    gated, stiff enough for flutter (`structure_checks.tail_flutter_accept`, Task 10). A spar runs out to where the
+    depth stops admitting it (`_tail_surface_ribs`); the moment falls outboard, so the root check covers it."""
+    from src.tools.fabrication.structure_checks import tail_flutter_accept  # noqa: PLC0415 (it imports this module)
+
     loads = tail_spar_loads(sizing, layout, settings)
-    return {t.name: _tail_spar_tube(t, panel_start_m(layout, t, settings), loads[t.name], airfoil, settings)
+    return {t.name: _tail_spar_tube(t, panel_start_m(layout, t, settings), loads[t.name], airfoil, settings,
+                                    tail_flutter_accept(sizing, layout, t, airfoil, settings))
             for t in layout.tail_surfaces}
 
 

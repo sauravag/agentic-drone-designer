@@ -28,6 +28,7 @@ from src.tools.fabrication.wing_parts import (
 )
 from src.tools.fabrication.wing_stiffness import torsional_stiffness_nm2_at
 from src.tools.fabrication.yaw_inertia import yaw_gyration
+from src.tools.structures import flutter
 from src.tools.structures.flutter import (
     MID_SPAN, NACA_FOUR_DIGIT_BASIS, WING_SURFACE, FlutterEstimate, PanelGeometry, estimate_flutter,
     required_flutter_speed_ms, section_thickness_ratio,
@@ -38,8 +39,8 @@ from src.tools.structures.gust_loads import WingGustCase, tail_surface_panel_gus
 __all__ = [
     "NACA_FOUR_DIGIT_BASIS", "NO_BALANCING_NOTE", "TAIL_TORSION_NOTE", "WING_SURFACE", "SparEndsInboard",
     "flutter_altitude_m", "flutter_record", "member_at", "section_thickness_ratio", "structure_checks", "tail_flutter",
-    "tail_gust_records", "tail_members_from_tubes", "tail_panel_geometry", "tail_spar_end_m", "wing_flutter",
-    "wing_panel_geometry",
+    "tail_flutter_accept", "tail_gust_records", "tail_members_from_tubes", "tail_panel_geometry", "tail_spar_end_m",
+    "wing_flutter", "wing_panel_geometry",
 ]
 
 NO_BALANCING_NOTE: Final[str] = (
@@ -129,6 +130,25 @@ def tail_flutter(layout: AircraftLayout, surface: PlacedTailSurface, members: Se
         raise SparEndsInboard(spar_end, mid)
     gj = tube_torsional_stiffness_nm2(member_at(members, mid), settings)
     return estimate_flutter(surface.name, gj, panel, v_cruise_ms, altitude_m)
+
+
+def tail_flutter_accept(sizing: SizingOutput, layout: AircraftLayout, surface: PlacedTailSurface,
+                        tail_airfoil: AirfoilShape, settings: FabricationSettings) -> Callable[[TubeStock], bool]:
+    """Task 10: which stock tubes close `surface`'s flutter requirement, for the tail spar choice
+    (`wing_parts.tail_spar_tubes`). Gating is decided once, on the panel: outside TN 4197's calibrated range every tube
+    is accepted (advisory). Inside it, a tube is accepted when its estimate (`tail_flutter`, the member as the kit runs
+    it, `tail_spar_end_m`) reaches 1.22 V_D; a tube that ends inboard of the 50 % station gets no credit and is not."""
+    if not flutter.in_calibrated_range(tail_panel_geometry(layout, surface, tail_airfoil, settings)):
+        return lambda _tube: True
+    v_cruise_ms, altitude_m = wing_gust_basis(sizing).v_cruise_ms, flutter_altitude_m(sizing)
+
+    def accept(tube: TubeStock) -> bool:
+        member = _tail_member(layout, surface, tube, tail_airfoil, settings)
+        try:
+            return tail_flutter(layout, surface, (member,), tail_airfoil, settings, v_cruise_ms, altitude_m).passes
+        except SparEndsInboard:
+            return False
+    return accept
 
 
 def _tail_member(layout: AircraftLayout, surface: PlacedTailSurface, tube: TubeStock, tail_airfoil: AirfoilShape,

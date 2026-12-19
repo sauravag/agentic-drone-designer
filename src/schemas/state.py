@@ -14,6 +14,7 @@ from src.schemas.cost import CostEstimate
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import AirframeLayout, OperationalRequirements
+from src.schemas.structure import StructureChecks
 
 Positive = Annotated[float, Field(gt=0)]
 NonNegative = Annotated[float, Field(ge=0)]
@@ -339,6 +340,9 @@ class CADArtifacts(_Frozen):
     wing_capacity_multiplier: Optional[float] = Field(None, exclude_if=lambda value: value is None)
     wing_capacity_cause: Optional[str] = Field(None, exclude_if=lambda value: value is None)
     wing_capacity_shortfall: Optional[float] = Field(None, exclude_if=lambda value: value is None)
+    # The kit's wing gust cases, tail gust loads and flutter estimates (`Kit.structure`, Task 10). None (left out of
+    # the record) without a kit and in records saved before it.
+    structure_checks: Optional[StructureChecks] = Field(None, exclude_if=lambda value: value is None)
 
 
 class PlantCaseResult(_Frozen):

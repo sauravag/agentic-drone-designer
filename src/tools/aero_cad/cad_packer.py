@@ -695,7 +695,8 @@ def export_artifacts(result: PackingResult, oml_vsp3: Path, oml_step: Path, out_
         fuselage_diameter_m=result.pod_m[0] if result.pod_m else None,
         fuselage_length_m=result.pod_m[1] if result.pod_m else None,
         as_built_ledger=None if result.as_built_ledger is None else dict(result.as_built_ledger),
-        built_pod_m=result.pod_m, **_capacity_fields(result.capacity),
+        built_pod_m=result.pod_m, structure_checks=result.kit.structure if result.kit is not None else None,
+        **_capacity_fields(result.capacity),
     )
 
 

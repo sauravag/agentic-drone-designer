@@ -12,6 +12,7 @@ from src.tools.fabrication.tail_boom import TAIL_CL_MAX, tail_boom_loads, tail_s
 from src.tools.fabrication.tubes import (
     elliptic_moment_nm, elliptic_root_moment_nm, flight_dynamic_pressure_pa, tube_ratio,
 )
+from src.tools.fabrication.structure_checks import tail_flutter_accept
 from src.tools.fabrication.wing_parts import (
     fin_start_m,
     spar_depth_at,
@@ -67,18 +68,25 @@ def test_each_tail_spar_passes_its_surface_load(case, kit_designs, request):
 
 @pytest.mark.parametrize("case", ["g1", "g2"])
 def test_each_tail_spar_is_the_lightest_stock_that_passes_and_fits(case, kit_designs, request):
-    """K-35 lightest stock: every lighter stock member (ties: smaller OD) that fits the root depth fails the load."""
+    """K-35 lightest stock: every lighter stock member (ties: smaller OD) that fits the root depth fails the load or,
+    where the panel is gated, the flutter requirement (Task 10, `tail_flutter_accept`)."""
     sizing, layout = kit_designs[case][0], request.getfixturevalue(f"{case}_kit_inputs")[0]
     spars = tail_spar_tubes(sizing, layout, TAIL, SETTINGS)
     loads = tail_spar_loads(sizing, layout, SETTINGS)
-    roots = ((layout.htail, tail_root_radius_m(layout), spars["htail"], loads["htail"]),
-             (layout.vtail, fin_start_m(layout, SETTINGS), spars["vtail"], loads["vtail"]))
-    for surface, root, tube, moment in roots:
+    roots = (("htail", layout.htail, tail_root_radius_m(layout)),
+             ("vtail", layout.vtail, fin_start_m(layout, SETTINGS)))
+    placed = {t.name: t for t in layout.tail_surfaces}
+    for name, surface, root in roots:
+        tube, moment = spars[name], loads[name]
         depth = spar_depth_at(surface, TAIL, SETTINGS, root_doubler_m=None)(root)
         assert tube.od_m <= depth + 1e-9
+        flutter_ok = tail_flutter_accept(sizing, layout, placed[name], TAIL, SETTINGS)
+        strong = [t for t in _candidates()
+                  if t.od_m <= depth + 1e-9 and tube_ratio(t, ((moment, 0.0),), SETTINGS) <= 1.0]
+        assert flutter_ok(tube) or not any(flutter_ok(t) for t in strong)  # the strength tube only when none closes it
         lighter = [t for t in _candidates()
                    if (t.area_m2, t.od_m) < (tube.area_m2, tube.od_m) and t.od_m <= depth + 1e-9]
-        assert all(tube_ratio(t, ((moment, 0.0),), SETTINGS) > 1.0 for t in lighter)
+        assert all(tube_ratio(t, ((moment, 0.0),), SETTINGS) > 1.0 or not flutter_ok(t) for t in lighter)
 
 
 def test_tail_spar_moment_is_the_elliptic_root_moment(kit_designs, g2_kit_inputs):

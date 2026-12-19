@@ -12,8 +12,9 @@ from src.tools.fabrication.tubes import (
     BOOM_DEFLECTION_FRACTION, KitUnavailable, cantilever_deflection_m, lift_boom_candidates, lift_boom_tube,
     lightest_buildable, lightest_first, pick_socket, smallest_passing,
 )
+from src.tools.structures.gust_basis import default_service_ceiling_m
 from src.tools.structures.spar_tube import (
-    TailPanelInputs, epp_tail_spar, spar_station_thickness_ratio, tail_spar_mass_kg,
+    TailPanelInputs, epp_tail_spar, spar_station_thickness_ratio, tail_flutter_panel, tail_spar_mass_kg,
 )
 
 S = DEFAULT_FABRICATION
@@ -22,6 +23,7 @@ PANEL_SEMI_SPAN_M = 0.573  # the G1_EPP_HAND tail panel the Task 6 review probed
 PANEL_ROOT_CHORD_M = 0.25
 PANEL_TAPER = 0.6
 G1_EPP_TAIL_LOAD_N = 27.94
+FLUTTER_V_CRUISE_MS = 18.0  # the G1 example's cruise speed (src/ui/examples.py): the tail flutter estimate's
 TAIL_LOADS_N = (5.0, 15.0, G1_EPP_TAIL_LOAD_N, 40.0)
 ROOT_MOMENTS_NM = (0.5, 2.0, 5.0, 10.0)
 TAIL_DEPTH_M = 0.02
@@ -30,7 +32,10 @@ HEAVIER_ROD_M = 0.010
 
 def _panel(load_n: float) -> TailPanelInputs:
     return TailPanelInputs(load_n, PANEL_SEMI_SPAN_M, PANEL_ROOT_CHORD_M, PANEL_TAPER,
-                           spar_station_thickness_ratio(TAIL_AIRFOIL_NAME))
+                           spar_station_thickness_ratio(TAIL_AIRFOIL_NAME), surface="htail",
+                           panel=tail_flutter_panel(PANEL_SEMI_SPAN_M, PANEL_ROOT_CHORD_M, PANEL_TAPER,
+                                                    TAIL_AIRFOIL_NAME),
+                           v_cruise_ms=FLUTTER_V_CRUISE_MS, altitude_m=default_service_ceiling_m())
 
 
 def _tail_mass_kg(load_n: float, settings: FabricationSettings) -> float:
@@ -55,7 +60,9 @@ def test_new_rods_never_make_the_epp_tail_spar_heavier(load_n: float):
 
 
 def test_the_g1_epp_tail_panel_keeps_the_8x6_tube():
-    root = epp_tail_spar(_panel(G1_EPP_TAIL_LOAD_N), S)[0]
+    """The strength pick (K-35). Task 10: where the panel is gated a stiffer tube may close its flutter requirement
+    (tests/test_flutter_choice.py); the strength pick itself is unchanged."""
+    root = epp_tail_spar(_panel(G1_EPP_TAIL_LOAD_N), S, require_flutter=False)[0]
     assert (root.tube.od_m, root.tube.id_m) == (0.008, 0.006)
 
 

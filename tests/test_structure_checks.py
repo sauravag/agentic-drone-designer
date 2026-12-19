@@ -14,7 +14,8 @@ from src.tools.fabrication.spar_choice import wing_spar_choice
 from src.tools.fabrication.build_kit import build_kit
 from src.tools.fabrication.structure_checks import (
     NO_BALANCING_NOTE, TAIL_TORSION_NOTE, SparEndsInboard, flutter_altitude_m, member_at, section_thickness_ratio,
-    structure_checks, tail_flutter, tail_gust_records, tail_members_from_tubes, tail_panel_geometry, wing_flutter, wing_panel_geometry,
+    structure_checks, tail_flutter, tail_gust_records, tail_members_from_tubes, tail_panel_geometry, wing_flutter,
+    wing_panel_geometry,
 )
 from src.tools.fabrication.tail_boom import r35_panel_load_n, tail_panel_count
 from src.tools.fabrication.tubes import FIT_EPS_M, SparSegment, spar_member_at, tube_torsional_stiffness_nm2

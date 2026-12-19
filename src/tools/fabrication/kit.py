@@ -31,6 +31,7 @@ from typing import Final, Literal, Optional
 import build123d as bd
 
 from src.schemas.fabrication import UNCHECKED_KIT_LOAD_CASES_TEXT, FabricationSettings, PartFamily, TubeStock
+from src.schemas.structure import StructureChecks
 from src.tools.fabrication.tubes import KitUnavailable, Overwrap, SparPlan
 from src.tools.fabrication.wing_retention import WingBolt
 
@@ -162,6 +163,9 @@ class Kit:
     # The spar insert lines among `notes` (`spar_inserts.insert_notes`; empty without an insert or sleeve): the CAD
     # record joins them (`CADArtifacts.spar_insert_note`).
     spar_insert_notes: tuple[str, ...] = ()
+    # The built airframe's wing gust cases, tail gust loads and flutter estimates (`structure_checks.structure_checks`,
+    # Task 10): the CAD record copies it (`CADArtifacts.structure_checks`).
+    structure: Optional[StructureChecks] = None
 
     def overwrap_halves(self) -> tuple[TubePart, ...]:
         """The overwrap as one tube per socket (wrapped OD over the socket OD), each lapping its socket from the
