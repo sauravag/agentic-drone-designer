@@ -4,8 +4,9 @@ After the doublets the pilot centres the sticks (SITL sets STICK_MIXING 0, so th
 uploads a straight leg ahead and flies it in AUTO. ArduPlane does not cross-track the first leg after entering AUTO (it
 flies straight at the first waypoint from wherever it is: NTUN.XT stayed 0 on the 2026-12-19 G1 flight), so the
 mission starts with a waypoint at the aircraft's own position, reached at once, and the measured leg is the second.
-Once settled it triggers, in order, the vertical gust, the lateral gust and the steady crosswind (`wind.wind_events`), each after PRE_STEP_HOLD_S of steady flight and
-held for its pulse + STEP_HOLD_S; the crosswind stays on to the end of the leg.
+Once settled it triggers, in order, the vertical gust, the lateral gust and the steady crosswind
+(`wind.wind_events`), each after PRE_STEP_HOLD_S of steady flight and held for its pulse + STEP_HOLD_S; the crosswind
+stays on to the end of the leg.
 
 Scoring (user ruling 2026-12-19, "Gate on safety, report the rest"): a case fails only if (a) the peak bank or pitch
 leaves the autopilot's own configured limits (the flown ROLL_LIMIT_DEG, PTCH_LIM_MAX_DEG, PTCH_LIM_MIN_DEG), or (b) it
