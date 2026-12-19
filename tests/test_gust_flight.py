@@ -495,3 +495,35 @@ def test_g1_flies_the_gust_leg_and_its_pitot_sees_the_gust(tmp_path: Path, monke
     assert max(pitot) > max(ground), (pitot, ground)
     crosswind = next(s for s in scores if s.case == "crosswind")
     assert crosswind.track_recovery_s > 0.0  # the tracked leg's cross-track left its band in the crosswind
+
+
+# Task 14 fix round 1 (I2): a window cut short is still judged on what it shows. A breach already there is a limit
+# failure (the gains step down) whose detail says the window was cut short; only a partial window with no breach is
+# an error.
+def _cut_telemetry(log: ft.FlightLog, stop_s: float) -> None:
+    log.samples[:] = [s for s in log.samples if s.t_s <= stop_s]
+
+
+def test_a_cut_window_with_an_attitude_breach_is_a_limit_failure() -> None:
+    onset: float = CASE_ONSETS["crosswind"]
+    log = _gust_log(bank=lambda t: 50.0 if onset + 0.5 < t < onset + 0.6 else 0.0)
+    _cut_telemetry(log, onset + ft.STEP_HOLD_S / 2)
+    crosswind = _case(gf.score_gust_cases(log, LIMITS), "crosswind")
+    assert crosswind.limit_exceeded and crosswind.attitude_limit_exceeded and not crosswind.passed
+    assert crosswind.error is None and crosswind.peak_bank_deg == 50.0
+    assert crosswind.detail is not None and gf.WINDOW_NOT_COMPLETE in crosswind.detail
+    assert "cut short" in crosswind.detail
+
+
+def test_a_cut_window_still_stalled_at_its_last_sample_is_a_limit_failure() -> None:
+    onset: float = CASE_ONSETS["crosswind"]
+    stop_s: float = onset + ft.STEP_HOLD_S / 2
+    log = _gust_log(alpha=lambda t: 14.0 if t > onset + 1.0 else 4.0)
+    log.truth[:] = [s for s in log.truth if s["t_s"] <= stop_s + BRIDGE_OFFSET_S]
+    crosswind = _case(gf.score_gust_cases(log, LIMITS), "crosswind")
+    assert crosswind.stalled and crosswind.limit_exceeded and crosswind.error is None
+    assert crosswind.detail is not None and "cut short" in crosswind.detail
+
+
+def test_a_whole_window_carries_no_detail() -> None:
+    assert all(s.detail is None for s in gf.score_gust_cases(_gust_log(), LIMITS))

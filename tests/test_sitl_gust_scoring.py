@@ -130,20 +130,53 @@ def test_a_gust_crash_on_one_plant_is_infinitely_severe(monkeypatch: pytest.Monk
     assert sv.next_gain_scale(combined, 1.0, sv.DIRECTION_NONE) is None
 
 
-def test_a_plant_whose_leg_always_fails_ends_the_loop_after_one_attempt(monkeypatch: pytest.MonkeyPatch,
-                                                                       tmp_path: Path) -> None:
+def _leg_errors_on(attempts_with_error: set[int], monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Patch `fly` so every plant of the listed attempts (1-based) loses its gust leg; every other leg passes."""
+    flown: list[int] = []
+
     def fake_fly(model: Any, params: Any, work_dir: Path, config: Any) -> Any:
+        number = int(next(p for p in (work_dir, *work_dir.parents) if p.name.startswith("attempt_")).name[8:])
+        flown.append(number)
         log = _synthetic_log(ft, 0.4)
-        log.gust_leg_error = "SitlFlightError: the gust-leg mission upload timed out"
+        if number in attempts_with_error:
+            log.gust_leg_error = "SitlFlightError: the gust-leg mission upload timed out"
         return log
 
+    def fake_score(log: Any, limits: Any) -> tuple[gf.GustCaseScore, ...]:
+        return gf.not_flown_scores(log.gust_leg_error) if log.gust_leg_error else _passing_three()
+
     monkeypatch.setattr(sv, "fly", fake_fly)
+    monkeypatch.setattr(sv, "score_gust_cases", fake_score)
     monkeypatch.setattr(sv, "sitl_available", lambda binary: True)
+    return flown
+
+
+def test_a_gust_error_only_attempt_is_flown_again_at_the_same_scale_and_can_pass(monkeypatch: pytest.MonkeyPatch,
+                                                                                 tmp_path: Path) -> None:
+    flown = _leg_errors_on({1}, monkeypatch)
     fcs = sv.generate_and_verify_fcs(*load_design("g1"), tmp_path, DEFAULT_ASSUMPTIONS,
                                      config=sv.SitlConfig(gust_cases=True))
-    assert fcs.attempts == 1 and fcs.passed is False and fcs.gust_passed is False
+    report = json.loads((tmp_path / "sitl_report.json").read_text())
+    assert sv.GUST_ERROR_RETRIES == 1 and flown == [1, 1, 1, 2, 2, 2]
+    assert [a["gain_scale"] for a in report["attempts"]] == [1.0, 1.0]
+    assert fcs.passed and fcs.gust_passed is True and fcs.attempts == 2
+
+
+def test_a_gust_error_that_repeats_on_the_re_fly_ends_the_loop(monkeypatch: pytest.MonkeyPatch,
+                                                               tmp_path: Path) -> None:
+    flown = _leg_errors_on({1, 2, 3, 4}, monkeypatch)
+    fcs = sv.generate_and_verify_fcs(*load_design("g1"), tmp_path, DEFAULT_ASSUMPTIONS,
+                                     config=sv.SitlConfig(gust_cases=True))
+    report = json.loads((tmp_path / "sitl_report.json").read_text())
+    assert flown == [1, 1, 1, 2, 2, 2] and [a["gain_scale"] for a in report["attempts"]] == [1.0, 1.0]
+    assert fcs.attempts == 2 and fcs.passed is False and fcs.gust_passed is False
     assert len(fcs.gust_cases) == 9
     assert all(c.error is not None and "mission upload timed out" in c.error for c in fcs.gust_cases)
+    # M2: each plant's row says its gust leg failed, though its doublets were scored
+    assert all(c.error is not None and "mission upload timed out" in c.error for c in fcs.perturbation_cases)
+    assert all(c.roll_settling_s > 0.0 for c in fcs.perturbation_cases)
+    header = (tmp_path / "ardupilot.param").read_text().splitlines()[:3]
+    assert any("SITL test FAILED (gust cases)" in line for line in header)
 
 
 def test_a_crashed_plant_lists_its_gust_cases_as_not_flown(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -296,3 +329,62 @@ def test_the_product_run_flies_the_gust_cases(monkeypatch: pytest.MonkeyPatch, t
     assert pipeline.run_sitl(req, sizing, bom, aero, cad, tmp_path, lambda _: None, DEFAULT_ASSUMPTIONS) == "fcs"
     assert seen[0]["config"].gust_cases is True
     assert sv.SitlConfig().gust_cases is False  # off by default: a flight that does not ask for gusts is unchanged
+
+
+# ------------------------------------------------------------------------ fix round 1: limits, header, retune ---
+def test_each_gust_result_carries_the_limits_it_was_judged_against(monkeypatch: pytest.MonkeyPatch,
+                                                                   tmp_path: Path) -> None:
+    monkeypatch.setattr(sv, "fly", lambda model, params, work_dir, config: _synthetic_log(ft, 0.4))
+    monkeypatch.setattr(sv, "score_gust_cases", lambda log, limits: _passing_three())
+    monkeypatch.setattr(sv, "sitl_available", lambda binary: True)
+    fcs = sv.generate_and_verify_fcs(*load_design("g1"), tmp_path, DEFAULT_ASSUMPTIONS,
+                                     config=sv.SitlConfig(gust_cases=True))
+    report = json.loads((tmp_path / "sitl_report.json").read_text())
+    thresholds = report["gust_thresholds"]
+    for row in fcs.gust_cases:
+        assert (row.roll_limit_deg, row.pitch_max_deg, row.pitch_min_deg, row.stall_alpha_deg) == (
+            thresholds["roll_limit_deg"], thresholds["pitch_max_deg"], thresholds["pitch_min_deg"],
+            thresholds["stall_alpha_deg"])
+    for row in report["attempts"][0]["gust_cases"]:
+        assert row["roll_limit_deg"] == thresholds["roll_limit_deg"]
+        assert row["stall_alpha_deg"] == thresholds["stall_alpha_deg"]
+
+
+def test_a_gust_result_saved_without_limits_loads_and_dumps_without_them() -> None:
+    row = GustCaseResult(plant="hot", case="crosswind", peak_bank_deg=1.0, peak_pitch_deg=3.0, min_pitch_deg=2.0,
+                         max_alpha_deg=3.0, stalled=False, track_recovery_s=6.0, altitude_recovery_s=6.0, passed=True)
+    assert row.roll_limit_deg is None and row.stall_alpha_deg is None and row.detail is None
+    dumped = row.model_dump()
+    assert "roll_limit_deg" not in dumped and "stall_alpha_deg" not in dumped and "detail" not in dumped
+
+
+def test_the_param_header_names_what_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+    req = load_design("g1")[0]
+    gust_failed = _attempt_with((_gust("lateral_gust", bank=50.0, attitude=True),), monkeypatch=monkeypatch)
+    doublets_failed = _attempt_with(_passing_three(), roll_tau=2.0, monkeypatch=monkeypatch)
+    passed = _attempt_with(_passing_three(), monkeypatch=monkeypatch)
+    gusts_off = sv.score(_synthetic_log(ft, 2.0), 1.0)
+    assert "SITL test FAILED (gust cases)" in sv._param_header(req, gust_failed)
+    assert "SITL test FAILED (doublets)" in sv._param_header(req, doublets_failed)
+    assert "SITL test PASSED" in sv._param_header(req, passed)
+    assert "SITL doublet test FAILED at" in sv._param_header(req, gusts_off)  # unchanged with gusts off
+
+
+def test_a_doublet_crash_with_gusts_on_steps_the_gains_down() -> None:
+    crash = sv.AttemptResult(gain_scale=1.0, passed=False, error="SitlFlightError: stall",
+                             gust=gf.not_flown_scores("SitlFlightError: stall"), gust_limits=LIMITS)
+    assert sv.next_gain_scale(crash, 1.0, sv.DIRECTION_NONE) == (pytest.approx(0.75), sv.DIRECTION_DOWN)
+
+
+def test_a_transition_loss_with_a_gust_error_steps_the_gains_down(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sv, "score_gust_cases", lambda log, limits: gf.not_flown_scores("no position"))
+    lossy = sv.score(_synthetic_log(ft, 0.4, transition_dip_m=20.0), 1.0, LIMITS)
+    assert lossy.transition_alt_loss_m >= sv.MAX_TRANSITION_ALT_LOSS_M
+    assert sv.next_gain_scale(lossy, 1.0, sv.DIRECTION_NONE) == (pytest.approx(0.75), sv.DIRECTION_DOWN)
+
+
+def test_a_cut_window_breach_steps_the_gains_down(monkeypatch: pytest.MonkeyPatch) -> None:
+    cut = _gust("crosswind", bank=50.0, attitude=True)
+    monkeypatch.setattr(sv, "score_gust_cases", lambda log, limits: (gf.replace(cut, detail="window cut short"),))
+    result = sv.score(_synthetic_log(ft, 0.4), 1.0, LIMITS)
+    assert sv.next_gain_scale(result, 1.0, sv.DIRECTION_NONE) == (pytest.approx(0.75), sv.DIRECTION_DOWN)
