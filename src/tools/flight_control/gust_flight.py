@@ -272,7 +272,7 @@ def _alpha_character(truth: Sequence[Mapping[str, float]], start_s: float, end_s
     window = [(s["t_s"], s["alpha_deg"]) for s in truth if start_s <= s["t_s"] <= end_s + STEP_HOLD_S]
     if len(window) < 2:
         raise StepAnalysisError(f"no JSBSim truth over the event at bridge t={start_s:.2f} s")
-    _require_complete([t for t, _ in window], end_s + STEP_HOLD_S, "JSBSim truth")
+    _require_complete([s["t_s"] for s in truth], start_s, end_s + STEP_HOLD_S, "JSBSim truth")
     pulse: list[float] = [a for t, a in window if t <= end_s] or [window[0][1]]
     after: list[float] = [a for t, a in window if t > end_s]
     interval_s: float = (window[-1][0] - window[0][0]) / (len(window) - 1)
@@ -281,11 +281,16 @@ def _alpha_character(truth: Sequence[Mapping[str, float]], start_s: float, end_s
                            sustained_stall=window[-1][1] > stall_alpha_deg)
 
 
-def _require_complete(times_s: Sequence[float], window_end_s: float, what: str) -> None:
-    """Raise unless the log reaches the window's end to within one of its own sample intervals."""
-    interval_s: float = (times_s[-1] - times_s[0]) / (len(times_s) - 1)
-    if times_s[-1] < window_end_s - interval_s:
-        raise StepAnalysisError(f"{WINDOW_NOT_COMPLETE}: {what} stops at t={times_s[-1]:.2f} s, before the window "
+def _require_complete(times_s: Sequence[float], window_start_s: float, window_end_s: float, what: str) -> None:
+    """Raise unless the log covers the window: its last in-window sample is no further from the window's end than
+    the largest gap observed between its samples there (the window's samples and, when the log runs on, the first
+    one after it), so jitter or a dropped packet does not reject a whole window but a log that stops does."""
+    inside: list[float] = [t for t in times_s if window_start_s <= t <= window_end_s]
+    after: list[float] = [t for t in times_s if t > window_end_s][:1]
+    observed: list[float] = inside + after
+    max_gap_s: float = max(b - a for a, b in zip(observed, observed[1:]))
+    if window_end_s - inside[-1] > max_gap_s:
+        raise StepAnalysisError(f"{WINDOW_NOT_COMPLETE}: {what} stops at t={inside[-1]:.2f} s, before the window "
                                 f"ends at {window_end_s:.2f} s")
 
 
@@ -295,7 +300,7 @@ def _score_case(samples: Sequence[Sample], record: WindEventRecord, bridge_t_s: 
     window = [s for s in samples if record.pilot_t_s <= s.t_s <= end_s + STEP_HOLD_S]
     if len(window) < 2:
         raise StepAnalysisError(f"no telemetry over the {record.case} at t={record.pilot_t_s:.2f} s")
-    _require_complete([s.t_s for s in window], end_s + STEP_HOLD_S, "the telemetry")
+    _require_complete([s.t_s for s in samples], record.pilot_t_s, end_s + STEP_HOLD_S, "the telemetry")
     alpha = _alpha_character(truth, bridge_t_s, bridge_t_s + record.duration_s, limits.stall_alpha_deg)
     times: list[float] = [s.t_s for s in samples]
     track = characterise_recovery(times, [s.xtrack_m for s in samples], record.pilot_t_s, end_s, STEP_HOLD_S)
