@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { BAD_RESPONSE_MESSAGE, NETWORK_ERROR_MESSAGE } from "../api/client";
+import { BAD_RESPONSE_MESSAGE, NETWORK_ERROR_MESSAGE, SERVER_FAULT_MESSAGE } from "../api/client";
 import type { RunRequestBody } from "../api/types";
 import { fakeFetch, type FakeCall, type FakeRoute } from "../test/fakeFetch";
 import { SCHEMA } from "../test/fixtures";
@@ -112,4 +112,27 @@ test("is busy while posting and ignores a second start", async () => {
   expect(outcome).toEqual({ kind: "started", jobId: "j1" });
   expect(result.current.busy).toBe(false);
   expect(calls).toHaveLength(1);
+});
+
+test("a 500 comes back as failed with a readable message", async () => {
+  const page = await startWith({ status: 500, text: "<html><body>Internal Server Error</body></html>" });
+  expect(page.outcome).toEqual({ kind: "failed", message: SERVER_FAULT_MESSAGE, details: [] });
+
+  const envelope = await startWith({ status: 500, json: { error: "internal", message: "The run service crashed." } });
+  expect(envelope.outcome).toEqual({ kind: "failed", message: "The run service crashed.", details: [] });
+});
+
+test("an unexpected error is logged, then reported with the generic message", async () => {
+  // Arrange: an error that is not an ApiRequestError (the client re-throws aborts as they are).
+  const unexpected = new DOMException("The operation was aborted.", "AbortError");
+  vi.stubGlobal("fetch", () => Promise.reject(unexpected));
+  const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+  // Act
+  const outcome = await startOnce();
+
+  // Assert
+  expect(outcome).toEqual({ kind: "failed", message: BAD_RESPONSE_MESSAGE, details: [] });
+  expect(logged).toHaveBeenCalledWith("Starting a run failed unexpectedly:", unexpected);
+  logged.mockRestore();
 });

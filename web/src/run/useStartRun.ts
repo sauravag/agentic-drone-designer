@@ -31,6 +31,8 @@ async function post(body: RunRequestBody): Promise<StartOutcome> {
   } catch (error: unknown) {
     // 409 busy / not_started, 422 field errors, 429, 5xx and network faults all arrive as ApiRequestError.
     if (error instanceof ApiRequestError) return failed(error.message, error.fieldErrors);
+    // Anything else is a bug or an abort: keep it visible to whoever debugs, and show the person a plain sentence.
+    console.error("Starting a run failed unexpectedly:", error);
     return failed(BAD_RESPONSE_MESSAGE);
   }
 }

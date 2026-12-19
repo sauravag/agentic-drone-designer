@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 
 import { initMission, missionReducer, type MissionState } from "../mission/missionState";
 import { SCHEMA } from "../test/fixtures";
-import { buildAssumptionGroups } from "./assumptionModel";
+import { assumptionErrors, buildAssumptionGroups } from "./assumptionModel";
 import { MissionAssumptions } from "./MissionAssumptions";
 
 const GROUPS = buildAssumptionGroups(SCHEMA);
@@ -17,7 +17,8 @@ const C_RATE_DEFAULT = SCHEMA.assumptions.groups.flatMap((g) => g.fields).find((
 function Harness({ onState }: { onState: (state: MissionState) => void }) {
   const [state, dispatch] = useReducer(missionReducer, SCHEMA, initMission);
   onState(state);
-  return <MissionAssumptions groups={GROUPS} state={state} dispatch={dispatch} />;
+  return <MissionAssumptions groups={GROUPS} state={state} dispatch={dispatch}
+    errors={assumptionErrors(GROUPS, state.assumptions)} />;
 }
 
 function renderHarness(): { latest: () => MissionState } {
@@ -68,4 +69,11 @@ test("a blank assumption is shown as an error and opens the section", async () =
   await setCRate("");
   expect(screen.getByLabelText(C_RATE)).toHaveAttribute("aria-invalid", "true");
   expect(document.querySelector("details")!.open).toBe(true);
+});
+
+test("shows the errors it is given, so the gate and the section share one source", () => {
+  const state = initMission(SCHEMA);
+  const errors = new Map([["liion_max_c_rate", "From the gate."]]);
+  render(<MissionAssumptions groups={GROUPS} state={state} dispatch={() => undefined} errors={errors} />);
+  expect(screen.getByRole("alert")).toHaveTextContent("From the gate.");
 });

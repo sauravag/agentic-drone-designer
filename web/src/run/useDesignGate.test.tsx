@@ -1,10 +1,11 @@
-import { render, screen } from "@testing-library/react";
+import { render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useReducer } from "react";
 import { expect, test, vi } from "vitest";
 
-import type { RunDepth } from "../api/types";
+import type { FieldValue, RunDepth } from "../api/types";
 import { initMission, missionReducer } from "../mission/missionState";
+import { assumptionErrors } from "../sheet/assumptionModel";
 import { buildAssumptionGroups } from "../sheet/assumptionModel";
 import { MissionAssumptions } from "../sheet/MissionAssumptions";
 import { MissionSheet } from "../sheet/MissionSheet";
@@ -27,7 +28,7 @@ function Setup({ depth = "quick", onStart }: { depth?: RunDepth | null; onStart:
       onEdit={(key, value) => dispatch({ type: "edit", changes: { [key]: value } })} collapsed={false}
       onToggleCollapsed={vi.fn()}
       footer={<DesignButton blocker={gate.blocker} busy={false} onStart={onStart} onBlocked={gate.showFirstProblem} />}>
-      <MissionAssumptions groups={GROUPS} state={state} dispatch={dispatch} />
+      <MissionAssumptions groups={GROUPS} state={state} dispatch={dispatch} errors={gate.assumptionErrors} />
     </MissionSheet>
   );
 }
@@ -103,4 +104,32 @@ test("no depth to run blocks Design with that reason and focuses nothing", async
   await userEvent.keyboard("{Enter}");
   expect(onStart).not.toHaveBeenCalled();
   expect(design()).toHaveFocus();
+});
+
+test("showFirstProblem says whether it could focus the field", () => {
+  // Arrange: an invalid sheet field that is not on the page (as while the sheet is collapsed).
+  const values: Record<string, FieldValue> = { ...SCHEMA.defaults, endurance_hours: 999 };
+  const assumptions = { ...initMission(SCHEMA).assumptions };
+  const { result, rerender } = renderHook((props: { values: Record<string, FieldValue> }) => useDesignGate({ model: MODEL,
+    values: props.values, groups: GROUPS, assumptions, depth: "quick" }), { initialProps: { values } });
+
+  // Act / Assert: nothing rendered to focus, so the caller can expand the sheet and retry.
+  expect(result.current.showFirstProblem()).toBe(false);
+
+  // Nothing invalid: nothing to show.
+  rerender({ values: { ...SCHEMA.defaults } });
+  expect(assumptionErrors(GROUPS, assumptions).size).toBe(0);
+  expect(result.current.showFirstProblem()).toBe(false);
+});
+
+test("showFirstProblem returns true once it has focused the field", () => {
+  // Arrange: the invalid field's input is on the page.
+  render(<input id="field-endurance_hours" aria-label="Endurance (h)" />);
+  const values = { ...SCHEMA.defaults, endurance_hours: 999 };
+  const { result } = renderHook(() => useDesignGate({ model: MODEL, values, groups: GROUPS,
+    assumptions: { ...initMission(SCHEMA).assumptions }, depth: "quick" }));
+
+  // Act / Assert
+  expect(result.current.showFirstProblem()).toBe(true);
+  expect(screen.getByLabelText("Endurance (h)")).toHaveFocus();
 });

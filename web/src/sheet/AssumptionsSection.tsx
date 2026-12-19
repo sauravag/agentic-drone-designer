@@ -60,7 +60,8 @@ export function AssumptionsSection(props: AssumptionsSectionProps) {
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const hasErrors = errors.size > 0;
 
-  // Opening is left uncontrolled so the person can still close it; it reopens on the next new error.
+  // Left uncontrolled so the person can still close it. It opens when the section goes from no errors to some (or
+  // mounts with some); a further error while some remain does not reopen it. Design's onBlocked reopens it then.
   useEffect(() => {
     if (hasErrors && detailsRef.current !== null) detailsRef.current.open = true;
   }, [hasErrors]);
