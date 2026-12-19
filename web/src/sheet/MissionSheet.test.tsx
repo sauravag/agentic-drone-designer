@@ -342,3 +342,10 @@ test("the fieldset that holds the sheet's controls is named by the sheet title",
   expect(group).toBeDisabled();
   expect(group).toHaveClass("sheet-fieldset");
 });
+
+test("the fieldset is a plain block, not display: contents, so older browsers keep it in the a11y tree", () => {
+  const rule = /\.sheet-fieldset\s*{([^}]*)}/.exec(sheetCss)?.[1] ?? "";
+
+  expect(rule).not.toMatch(/display:\s*contents/);
+  for (const reset of [/margin:\s*0/, /padding:\s*0/, /border:\s*0/, /min-width:\s*0/]) expect(rule).toMatch(reset);
+});

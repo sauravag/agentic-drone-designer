@@ -51,9 +51,16 @@
   padding-bottom: 8px;
 }
 
-/* Groups the body's controls so a read-only sheet can disable them at once; it adds no box of its own. */
+/*
+ * Groups the body's controls so a read-only sheet can disable them at once. A plain block with the fieldset's own box
+ * reset (not display: contents, which older browsers drop from the accessibility tree); the layout is unchanged.
+ */
 .sheet-fieldset {
-  display: contents;
+  display: block;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .sheet-readonly {
