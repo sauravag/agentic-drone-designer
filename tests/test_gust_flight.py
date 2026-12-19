@@ -218,7 +218,8 @@ def test_recovery_time_uses_the_band_and_the_noise_floor() -> None:
     assert gf.characterise_recovery(times, offset, onset, end, ft.STEP_HOLD_S) == gf.RecoveryCharacter(
         ft.STEP_HOLD_S, settled=False, residual=5.0)
     settled = gf.characterise_recovery(times, decay, onset, end, ft.STEP_HOLD_S)
-    assert settled.settled and settled.residual == pytest.approx(5.0 * math.exp(-(times[-1] - end) / tau))
+    last_in_window: float = max(t for t in times if t <= end + ft.STEP_HOLD_S)
+    assert settled.settled and settled.residual == pytest.approx(5.0 * math.exp(-(last_in_window - end) / tau))
 
 
 # --------------------------------------------------------------------------------------------- the scoring ---

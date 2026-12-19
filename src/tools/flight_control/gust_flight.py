@@ -7,11 +7,13 @@ mission starts with a waypoint at the aircraft's own position, reached at once, 
 gust, the lateral gust and the steady crosswind (`wind.wind_events`), each after PRE_STEP_HOLD_S of steady flight and
 held for its pulse + STEP_HOLD_S; the crosswind stays on to the end of the leg.
 
-Scoring (spec "Flight-test pass criteria"): no stall and no loss of control, the peak bank and pitch within the
-autopilot's own configured limits (ROLL_LIMIT_DEG, PTCH_LIM_MAX_DEG, PTCH_LIM_MIN_DEG), and the cross-track error and
-altitude back within the existing settling time (runtime.MAX_SETTLING_S, the SRS 4.4 step criterion). A stall is
-JSBSim's true alpha above the lift table's stall alpha after the pulse has ended; the in-pulse peak alpha is reported
-(AEP-83 UL47.4 asks for the gust response to be characterised), not gated. Telemetry is in ArduPilot's boot clock,
+Scoring (user ruling 2026-12-19, "Gate on safety, report the rest"): a case fails only if (a) the peak bank or pitch
+leaves the autopilot's own configured limits (the flown ROLL_LIMIT_DEG, PTCH_LIM_MAX_DEG, PTCH_LIM_MIN_DEG), or (b) it
+ends in a sustained stall: JSBSim's true alpha still above the lift table's CL_max alpha at the end of the window
+(pulse + STEP_HOLD_S). Everything else is reported, never gated, as AEP-83 UL47.4 asks for the gust response (stall
+and recovery) to be characterised: the in-pulse peak alpha, the post-pulse stall overshoot (peak alpha and time above
+the stall alpha), and the cross-track and altitude recovery times with whether they settled in the window and the
+residual offset. Telemetry is in ArduPilot's boot clock,
 the JSBSim truth in the bridge clock; each is windowed on its own clock's event start. Bridge time runs on across an
 ArduPilot restart, so only the final restart epoch's truth and wind starts are scored.
 """
@@ -72,31 +74,46 @@ class GustLimits:
     pitch_max_deg: float
     pitch_min_deg: float
     stall_alpha_deg: float  # the exported lift table's CL_max alpha
-    recovery_s: float  # the existing settling time, runtime.MAX_SETTLING_S
+    recovery_s: float  # runtime.MAX_SETTLING_S: a reference for the reported recovery times, not a limit
+
+
+@dataclass(frozen=True)
+class RecoveryCharacter:
+    """A reported recovery (a characterisation, not a limit): `time_s` from the pulse end back into the band (the
+    window if never), whether it `settled` in the window, and the `residual` offset from the pre-event mean at the
+    window's end."""
+    time_s: float
+    settled: bool
+    residual: float
 
 
 @dataclass(frozen=True)
 class GustCaseScore:
+    """One case. `passed` = no error, attitude within the limits and no sustained stall; the rest is reported."""
     case: WindCase
+    passed: bool
+    # gated (ruling 2026-12-19)
     peak_bank_deg: float
     peak_pitch_deg: float
     min_pitch_deg: float
-    max_alpha_deg: float  # over the pulse and the hold: characterised, not gated
-    stalled: bool  # true alpha above the stall alpha after the pulse
+    attitude_limit_exceeded: bool  # (a) bank or pitch outside the flown limits
+    stalled: bool  # (b) true alpha still above the stall alpha at the end of the window
+    # reported only (AEP-83 UL47.4 "characterise")
+    max_alpha_deg: float  # peak alpha during the pulse
+    post_pulse_peak_alpha_deg: float
+    time_above_stall_s: float  # after the pulse
     track_recovery_s: float
+    track_settled: bool
+    track_residual_m: float
     altitude_recovery_s: float
-    passed: bool
-    error: Optional[str] = None
-    attitude_limit_exceeded: bool = False  # bank or pitch outside the limits
+    altitude_settled: bool
+    altitude_residual_m: float
+    error: Optional[str] = None  # not flown or not scoreable: the case fails
 
     @property
     def limit_exceeded(self) -> bool:
-        """A loss-of-control failure: attitude outside the limits, a stall, or a case not flown or not scoreable."""
-        return self.attitude_limit_exceeded or self.stalled or self.error is not None
-
-    @property
-    def recovery_only_failure(self) -> bool:
-        return not self.passed and not self.limit_exceeded
+        """A safety failure: (a) attitude outside the limits or (b) a sustained stall."""
+        return self.attitude_limit_exceeded or self.stalled
 
 
 # ------------------------------------------------------------------------------------------------ the leg ---
@@ -185,12 +202,13 @@ def gust_limits(params: Mapping[str, float], model: FlightModel) -> GustLimits:
                       stall_alpha_deg=math.degrees(alphas_rad[cls.index(max(cls))]), recovery_s=MAX_SETTLING_S)
 
 
-def recovery_time_s(times_s: Sequence[float], values: Sequence[float], onset_t_s: float, end_t_s: float,
-                    window_s: float) -> float:
-    """Time from the pulse end `end_t_s` until the response last comes back into its band, over the samples from
-    `onset_t_s` to `end_t_s + window_s`. The excursion is from the mean over the PRE_STEP_HOLD_S before the onset;
-    the band is SETTLING_BAND x the peak excursion, or the pre-event peak-to-peak if wider (the noise floor).
-    `window_s` if it is still outside at the end, 0.0 if it never leaves the band."""
+def characterise_recovery(times_s: Sequence[float], values: Sequence[float], onset_t_s: float, end_t_s: float,
+                          window_s: float) -> RecoveryCharacter:
+    """A reported characterisation, not a limit: the time from the pulse end `end_t_s` until the response last comes
+    back into its band, over the samples from `onset_t_s` to `end_t_s + window_s`. The excursion is from the mean
+    over the PRE_STEP_HOLD_S before the onset; the band is SETTLING_BAND x the peak excursion, or the pre-event
+    peak-to-peak if wider (the noise floor). `window_s` and not settled if it is still outside at the end, 0.0 if it
+    never leaves the band; the residual is the excursion at the window's last sample."""
     t = np.asarray(times_s, dtype=float)
     y = np.asarray(values, dtype=float)
     pre = (t >= onset_t_s - PRE_STEP_HOLD_S) & (t < onset_t_s)
@@ -200,16 +218,26 @@ def recovery_time_s(times_s: Sequence[float], values: Sequence[float], onset_t_s
     excursion: np.ndarray = np.abs(y[win] - float(y[pre].mean()))
     band: float = max(SETTLING_BAND * float(excursion.max()), float(np.ptp(y[pre])))
     outside: np.ndarray = excursion > band
+    residual: float = float(excursion[-1])
     if not outside.any():
-        return 0.0
+        return RecoveryCharacter(0.0, settled=True, residual=residual)
     if outside[-1]:
-        return window_s
+        return RecoveryCharacter(window_s, settled=False, residual=residual)
     back_t_s: float = float(t[win][np.nonzero(outside)[0][-1] + 1])
-    return max(0.0, back_t_s - end_t_s)
+    return RecoveryCharacter(max(0.0, back_t_s - end_t_s), settled=True, residual=residual)
+
+
+def recovery_time_s(times_s: Sequence[float], values: Sequence[float], onset_t_s: float, end_t_s: float,
+                    window_s: float) -> float:
+    """`characterise_recovery(...).time_s`."""
+    return characterise_recovery(times_s, values, onset_t_s, end_t_s, window_s).time_s
 
 
 def _failed(case: WindCase, error: str) -> GustCaseScore:
-    return GustCaseScore(case, 0.0, 0.0, 0.0, 0.0, False, 0.0, 0.0, passed=False, error=error)
+    return GustCaseScore(case, passed=False, peak_bank_deg=0.0, peak_pitch_deg=0.0, min_pitch_deg=0.0,
+                         attitude_limit_exceeded=False, stalled=False, max_alpha_deg=0.0, post_pulse_peak_alpha_deg=0.0,
+                         time_above_stall_s=0.0, track_recovery_s=0.0, track_settled=False, track_residual_m=0.0,
+                         altitude_recovery_s=0.0, altitude_settled=False, altitude_residual_m=0.0, error=error)
 
 
 def _final_epoch(log: FlightLog) -> tuple[list[dict[str, float]], list[tuple[str, float]]]:
@@ -223,13 +251,28 @@ def _bridge_start(starts: Sequence[tuple[str, float]], case: WindCase) -> Option
     return next((t_s for started, t_s in starts if started == case), None)
 
 
-def _alpha_peaks(truth: Sequence[Mapping[str, float]], start_s: float, end_s: float,
-                 stall_alpha_deg: float) -> tuple[float, bool]:
-    """(max alpha over the pulse and hold, whether alpha exceeds the stall alpha after the pulse) in bridge time."""
+@dataclass(frozen=True)
+class _AlphaCharacter:
+    pulse_peak_deg: float
+    post_pulse_peak_deg: float
+    time_above_stall_s: float
+    sustained_stall: bool
+
+
+def _alpha_character(truth: Sequence[Mapping[str, float]], start_s: float, end_s: float,
+                     stall_alpha_deg: float) -> _AlphaCharacter:
+    """JSBSim's true alpha over the pulse [start_s, end_s] and the hold after it, in bridge time. The stall is
+    sustained if the window's last sample is still above the stall alpha; the time above it after the pulse is the
+    number of such samples times the truth log's sample interval."""
     window = [(s["t_s"], s["alpha_deg"]) for s in truth if start_s <= s["t_s"] <= end_s + STEP_HOLD_S]
-    if not window:
+    if len(window) < 2:
         raise StepAnalysisError(f"no JSBSim truth over the event at bridge t={start_s:.2f} s")
-    return max(a for _, a in window), any(a > stall_alpha_deg for t, a in window if t > end_s)
+    pulse: list[float] = [a for t, a in window if t <= end_s] or [window[0][1]]
+    after: list[float] = [a for t, a in window if t > end_s]
+    interval_s: float = (window[-1][0] - window[0][0]) / (len(window) - 1)
+    return _AlphaCharacter(pulse_peak_deg=max(pulse), post_pulse_peak_deg=max(after, default=pulse[-1]),
+                           time_above_stall_s=interval_s * sum(a > stall_alpha_deg for a in after),
+                           sustained_stall=window[-1][1] > stall_alpha_deg)
 
 
 def _score_case(samples: Sequence[Sample], record: WindEventRecord, bridge_t_s: float,
@@ -238,18 +281,21 @@ def _score_case(samples: Sequence[Sample], record: WindEventRecord, bridge_t_s: 
     window = [s for s in samples if record.pilot_t_s <= s.t_s <= end_s + STEP_HOLD_S]
     if not window:
         raise StepAnalysisError(f"no telemetry over the {record.case} at t={record.pilot_t_s:.2f} s")
-    max_alpha, stalled = _alpha_peaks(truth, bridge_t_s, bridge_t_s + record.duration_s, limits.stall_alpha_deg)
+    alpha = _alpha_character(truth, bridge_t_s, bridge_t_s + record.duration_s, limits.stall_alpha_deg)
     times: list[float] = [s.t_s for s in samples]
-    track: float = recovery_time_s(times, [s.xtrack_m for s in samples], record.pilot_t_s, end_s, STEP_HOLD_S)
-    altitude: float = recovery_time_s(times, [s.alt_m for s in samples], record.pilot_t_s, end_s, STEP_HOLD_S)
+    track = characterise_recovery(times, [s.xtrack_m for s in samples], record.pilot_t_s, end_s, STEP_HOLD_S)
+    altitude = characterise_recovery(times, [s.alt_m for s in samples], record.pilot_t_s, end_s, STEP_HOLD_S)
     peak_bank: float = max(abs(s.roll_deg) for s in window)
     peak_pitch, min_pitch = max(s.pitch_deg for s in window), min(s.pitch_deg for s in window)
     attitude_exceeded: bool = (peak_bank > limits.roll_limit_deg or peak_pitch > limits.pitch_max_deg
                                or min_pitch < limits.pitch_min_deg)
-    passed: bool = (not attitude_exceeded and not stalled and track <= limits.recovery_s
-                    and altitude <= limits.recovery_s)
-    return GustCaseScore(record.case, peak_bank, peak_pitch, min_pitch, max_alpha, stalled, track, altitude,
-                         passed=passed, attitude_limit_exceeded=attitude_exceeded)
+    return GustCaseScore(
+        record.case, passed=not attitude_exceeded and not alpha.sustained_stall, peak_bank_deg=peak_bank,
+        peak_pitch_deg=peak_pitch, min_pitch_deg=min_pitch, attitude_limit_exceeded=attitude_exceeded,
+        stalled=alpha.sustained_stall, max_alpha_deg=alpha.pulse_peak_deg,
+        post_pulse_peak_alpha_deg=alpha.post_pulse_peak_deg, time_above_stall_s=alpha.time_above_stall_s,
+        track_recovery_s=track.time_s, track_settled=track.settled, track_residual_m=track.residual,
+        altitude_recovery_s=altitude.time_s, altitude_settled=altitude.settled, altitude_residual_m=altitude.residual)
 
 
 def score_gust_cases(log: FlightLog, limits: GustLimits) -> tuple[GustCaseScore, ...]:
