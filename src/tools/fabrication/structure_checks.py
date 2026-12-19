@@ -1,4 +1,4 @@
-"""Gust and flutter assessment of the built wing and tails (report only: no gate reads it yet).
+"""Gust and flutter assessment of the built wing and tails (the wing spar choice uses `wing_flutter`, Task 9).
 
 - Wing gust: the two CS-VLA 341 cases (`gust_loads.wing_gust_cases`).
 - Tail gust: each surface's panel takes the larger of its CS-VLA 425/443 gust increment over both cases and its R35
@@ -14,7 +14,6 @@ Material properties are the fabrication settings' (`carbon_shear_modulus_pa`, `b
 figures the R43-R45 stiffness checks use.
 """
 
-import re
 from typing import Callable, Final, Mapping, Optional, Sequence
 
 from src.schemas.fabrication import FabricationSettings, TubeStock
@@ -29,13 +28,18 @@ from src.tools.fabrication.wing_parts import (
 )
 from src.tools.fabrication.wing_stiffness import torsional_stiffness_nm2_at
 from src.tools.fabrication.yaw_inertia import yaw_gyration
-from src.tools.structures.flutter import FlutterEstimate, PanelGeometry, estimate_flutter, required_flutter_speed_ms
+from src.tools.structures.flutter import (
+    MID_SPAN, NACA_FOUR_DIGIT_BASIS, WING_SURFACE, FlutterEstimate, PanelGeometry, estimate_flutter,
+    required_flutter_speed_ms, section_thickness_ratio,
+)
+from src.tools.structures.gust_basis import default_service_ceiling_m
 from src.tools.structures.gust_loads import WingGustCase, tail_surface_panel_gust_n, wing_gust_basis, wing_gust_cases
 
 __all__ = [
     "NACA_FOUR_DIGIT_BASIS", "NO_BALANCING_NOTE", "TAIL_TORSION_NOTE", "WING_SURFACE", "SparEndsInboard",
-    "flutter_record", "member_at", "section_thickness_ratio", "structure_checks", "tail_flutter", "tail_gust_records",
-    "tail_members_from_tubes", "tail_panel_geometry", "tail_spar_end_m", "wing_flutter", "wing_panel_geometry",
+    "flutter_altitude_m", "flutter_record", "member_at", "section_thickness_ratio", "structure_checks", "tail_flutter",
+    "tail_gust_records", "tail_members_from_tubes", "tail_panel_geometry", "tail_spar_end_m", "wing_flutter",
+    "wing_panel_geometry",
 ]
 
 NO_BALANCING_NOTE: Final[str] = (
@@ -44,21 +48,13 @@ NO_BALANCING_NOTE: Final[str] = (
 TAIL_TORSION_NOTE: Final[str] = (
     "Tail flutter stiffness is an estimate: GJ is the tail's carbon spar alone at the panel's mid-span; the ribs, "
     "film covering and any foam are credited with no torsional stiffness (conservative).")
-NACA_FOUR_DIGIT_BASIS: Final[str] = (
-    "NACA Report 460 (Jacobs, Ward & Pinkerton, 1933): a NACA four-digit section's last two digits are its maximum "
-    "thickness in percent of chord. The defining thickness polynomial itself peaks about 0.03 % of t above it, so the "
-    "measured coordinates read e.g. 10.003 % for a NACA 0010; TN 4197's range is checked on the designated value.")
-WING_SURFACE: Final[str] = "wing"
-MID_SPAN: Final[float] = 0.5  # TN 4197: chord and GJ at the panel's 50 % station
-PERCENT: Final[float] = 100.0
-_NACA_FOUR_DIGIT = re.compile(r"naca\s*(\d)(\d)(\d{2})", re.IGNORECASE)
 
 
-def section_thickness_ratio(airfoil: AirfoilShape) -> float:
-    """t/c for TN 4197: a NACA four-digit section's designated thickness (NACA_FOUR_DIGIT_BASIS), else the measured
-    maximum thickness of the coordinates."""
-    match = _NACA_FOUR_DIGIT.fullmatch(airfoil.name.strip())
-    return int(match.group(3)) / PERCENT if match else airfoil.thickness_ratio
+def flutter_altitude_m(sizing: SizingOutput) -> float:
+    """The altitude of the TN 4197 estimates (spec, builder-check decisions: "the requirement's ceiling, or the
+    existing default when none is declared"): the service ceiling the design was sized for, else the requirement's
+    default ceiling for a record that predates it (`default_service_ceiling_m`)."""
+    return sizing.service_ceiling_m if sizing.service_ceiling_m is not None else default_service_ceiling_m()
 
 
 def _panel(plan: SurfacePlanform, start_m: float, airfoil: AirfoilShape,

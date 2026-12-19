@@ -277,7 +277,7 @@ def _epp_foam(design: _Design, mtow: float, aero: AeroState) -> Optional[EppFoam
     return EppFoam(
         design.assumptions.epp_panel_density_kg_m3, design.assumptions.epp_block_density_kg_m3,
         airfoil_thickness_ratio(design.cruise_polar.name), airfoil_thickness_ratio(TAIL_AIRFOIL_NAME),
-        v_cruise_ms=design.req.cruise_speed_ms, v_stall_ms=v_stall,
+        v_cruise_ms=design.req.cruise_speed_ms, service_ceiling_m=design.req.service_ceiling_m, v_stall_ms=v_stall,
         v_loiter_ms=loiter_speed(weight, aero, design.cruise_polar.cl_max_3d), wing_airfoil=design.cruise_polar.name,
         v_stall_takeoff_ms=math.sqrt(2.0 * weight / (aero.rho_takeoff * aero.geom.wing_area_m2
                                                      * design.stall_polar.cl_max_3d)),
@@ -601,7 +601,8 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
         cruise_power_w=ev.cruise_total_w, hover_power_w=ev.trace.peak_hover_w,
         v_stall_ms=math.sqrt(2.0 * weight / (RHO_SEA_LEVEL * geom.wing_area_m2 * cl_max)),
         v_stall_takeoff_ms=math.sqrt(2.0 * weight / (aero.rho_takeoff * geom.wing_area_m2 * cl_max)),
-        v_cruise_ms=req.cruise_speed_ms, cl_cruise=cl_cruise, cl_loiter=cl_loiter,
+        v_cruise_ms=req.cruise_speed_ms, service_ceiling_m=req.service_ceiling_m, cl_cruise=cl_cruise,
+        cl_loiter=cl_loiter,
         v_loiter_ms=v_loiter,
         assumed_ld_cruise=lift_to_drag(cl_cruise, aero.cd0, aero.k),
         dod_group=group, propulsion_type=design.propulsion, airframe_topology=design.airframe,

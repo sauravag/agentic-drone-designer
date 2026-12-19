@@ -145,6 +145,9 @@ class SizingOutput(_Frozen):
     v_stall_takeoff_ms: Optional[Positive] = None
     v_loiter_ms: Positive
     v_cruise_ms: Optional[Positive] = None  # requested cruise speed; None in records that predate it
+    # The requirement's service ceiling (m above sea level): the altitude of the TN 4197 flutter estimate (Task 9,
+    # `structure_checks.flutter_altitude_m`). None in records that predate it (the requirement default applies).
+    service_ceiling_m: Optional[Positive] = None
     # lift coefficients the sizing L/D assumed at cruise and loiter (the L/D gate evaluates VSPAERO at the same CLs)
     cl_cruise: Optional[Positive] = None  # None in records that predate the same-CL L/D gate
     cl_loiter: Optional[Positive] = None

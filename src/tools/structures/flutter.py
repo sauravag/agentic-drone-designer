@@ -5,10 +5,13 @@ Eq. 18 the flutter speed: (Vf/a)^2 = G_E / [X (lambda + 1)/2 (p/p0)]. The figure
 """
 
 import math
+import re
 from dataclasses import dataclass
+from typing import Final
 
 import aerosandbox as asb
 
+from src.tools.aero_cad.airfoil_geometry import AirfoilShape
 from src.tools.fabrication.load_case_basis import PSI_TO_PA
 from src.tools.sizing.aero_model import air_properties, speed_of_sound_ms
 from src.tools.structures.gust_basis import (
@@ -22,11 +25,27 @@ from src.tools.structures.gust_basis import (
 )
 
 __all__ = [
-    "FlutterEstimate", "PanelGeometry", "effective_shear_modulus_pa", "estimate_flutter", "flutter_parameter_pa",
-    "flutter_speed_ms", "in_calibrated_range", "pressure_ratio", "required_flutter_speed_ms",
+    "MID_SPAN", "NACA_FOUR_DIGIT_BASIS", "WING_SURFACE", "FlutterEstimate", "PanelGeometry",
+    "effective_shear_modulus_pa", "estimate_flutter", "flutter_parameter_pa", "flutter_speed_ms", "flutter_text",
+    "in_calibrated_range", "pressure_ratio", "required_flutter_speed_ms", "section_thickness_ratio",
 ]
 
 X_AR_OFFSET: float = 2.0  # Eq. 19: X = 39.3 A^3 / ((t/c)^3 (A + 2))
+MID_SPAN: Final[float] = 0.5  # TN 4197: chord and GJ at the panel's 50 % station
+WING_SURFACE: Final[str] = "wing"
+NACA_FOUR_DIGIT_BASIS: Final[str] = (
+    "NACA Report 460 (Jacobs, Ward & Pinkerton, 1933): a NACA four-digit section's last two digits are its maximum "
+    "thickness in percent of chord. The defining thickness polynomial itself peaks about 0.03 % of t above it, so the "
+    "measured coordinates read e.g. 10.003 % for a NACA 0010; TN 4197's range is checked on the designated value.")
+PERCENT: Final[float] = 100.0
+_NACA_FOUR_DIGIT = re.compile(r"naca\s*(\d)(\d)(\d{2})", re.IGNORECASE)
+
+
+def section_thickness_ratio(airfoil: AirfoilShape) -> float:
+    """t/c for TN 4197: a NACA four-digit section's designated thickness (NACA_FOUR_DIGIT_BASIS), else the measured
+    maximum thickness of the coordinates."""
+    match = _NACA_FOUR_DIGIT.fullmatch(airfoil.name.strip())
+    return int(match.group(3)) / PERCENT if match else airfoil.thickness_ratio
 
 
 def _require_positive(name: str, value: float) -> None:
@@ -124,6 +143,16 @@ class FlutterEstimate:
     @property
     def shortfall_ms(self) -> float:
         return max(0.0, self.required_ms - self.flutter_speed_ms)
+
+
+def flutter_text(estimate: FlutterEstimate) -> str:
+    """One estimate against its requirement, e.g. "flutter 41.2 m/s < 1.22 V_D 45.0 m/s (TAS at 3000 m), short by
+    3.8 m/s (NACA TN 4197 Eq. 18, estimate)"."""
+    relation = ">=" if estimate.passes else "<"
+    short = "" if estimate.passes else f", short by {estimate.shortfall_ms:.1f} m/s"
+    return (f"flutter {estimate.flutter_speed_ms:.1f} m/s {relation} {FLUTTER_MARGIN_ON_VD:g} V_D "
+            f"{estimate.required_ms:.1f} m/s (TAS at {estimate.altitude_m:.0f} m){short} "
+            f"(NACA TN 4197 Eq. 18, estimate)")
 
 
 def estimate_flutter(surface: str, gj_nm2: float, panel: PanelGeometry, v_cruise_ms: float,

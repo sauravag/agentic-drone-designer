@@ -67,7 +67,9 @@ def test_epp_wing_spar_steps_down_where_a_uniform_tube_does_not_fit_the_foam() -
         assert outer.y_start_m == pytest.approx(inner.y_end_m)
     report = wing_stiffness(spar.plan, None, None, wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.aspect_ratio,
                             wing.v_cruise_ms, SETTINGS)  # the stepped spar, tube alone
-    assert report.passes and spar.stiffness == report and not spar.plan.dbox
+    assert report.passes and not spar.plan.dbox
+    assert dataclasses.replace(spar.stiffness, flutter=None) == report  # plus its TN 4197 estimate (Task 9)
+    assert spar.stiffness.flutter is not None and not spar.stiffness.flutter.gated  # panel AR > 3: advisory
 
 
 def test_epp_wing_spar_root_carries_bending_and_torsion() -> None:
@@ -229,7 +231,11 @@ def test_kit_builds_the_spar_inputs_sizing_built(monkeypatch: pytest.MonkeyPatch
     kit = epp_kit.kit_wing_spar_inputs(sizing, SETTINGS)
     # sizing evaluates at its converged MTOW input, the output carries the MTOW out: equal to the solver's 1e-9
     for name in WingSparInputs.__dataclass_fields__:
-        assert getattr(kit, name) == pytest.approx(getattr(final, name), rel=1e-6), name
+        expected = getattr(final, name)
+        if isinstance(expected, float):
+            assert getattr(kit, name) == pytest.approx(expected, rel=1e-6), name
+        else:  # the gust rating (None) and the airfoil name: approx takes numbers only
+            assert getattr(kit, name) == expected, name
     ours, theirs = epp_wing_spar(kit, SETTINGS).plan, epp_wing_spar(final, SETTINGS).plan
     assert (ours.segments, ours.socket) == (theirs.segments, theirs.socket)  # the same tubes, stepped at the same y
 

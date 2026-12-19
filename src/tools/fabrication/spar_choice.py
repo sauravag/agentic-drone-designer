@@ -14,13 +14,21 @@ with their bosses. The lightest result (spar + sockets + overwrap + D-box sheet)
   station takes at its best station and skips the pin-dependent root-doubler and plate checks.
 - Memoised on every input (`model_dump_json` / `repr`, as `pin_station` keys its search): the pod search asks the
   same layouts again.
+- Flutter (Task 9; spec decision 2 and its critic fixes): every stiffness check also carries the wing's NACA TN 4197
+  estimate at the service ceiling (`structure_checks.wing_flutter`, `flutter_altitude_m`). Where the panel is inside
+  the TN's calibrated range (gated), a root's rung is accepted only when the flutter meets 1.22 V_D: the D-box ladder
+  first, then the next root, the stiffer spar (`require_flutter`; the lightest closing build wins, as for every other
+  check). When no root closes it, the choice made without the requirement is kept, and its `stiffness.flutter`
+  carries the shortfall for the critic's flutter gate: a flutter shortfall never refuses the kit and never moves the
+  capacity levers or the gust rating (they read only the refusals, which are unchanged). An advisory panel (outside
+  the range: every reference wing) is never gated, so its choice is unchanged.
 """
 
 import functools
 import math
 import threading
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Final, Hashable, Optional, Sequence, Union
 
 from src.schemas.fabrication import FabricationSettings, TubeStock
@@ -53,11 +61,14 @@ from src.tools.fabrication.tubes import (
 )
 from src.tools.fabrication.overwrap import size_overwrap
 from src.tools.fabrication.spar_insert_plan import capacity_refusal, first_group_that_builds, insert_root_groups
+from src.tools.fabrication.structure_checks import flutter_altitude_m, wing_flutter
 from src.tools.fabrication.wing_parts import root_doubler, spar_depth_at
-from src.tools.fabrication.wing_stiffness import WingStiffness, dbox_material_m2, stiffen_spar, wing_stiffness
+from src.tools.fabrication.wing_stiffness import (
+    FlutterShortfall, WingStiffness, dbox_material_m2, stiffen_spar, wing_stiffness,
+)
 from src.tools.structures.spar_tube import wing_spar_mass_kg
 
-CHOICE_CACHE_SIZE: Final[int] = 64  # distinct (design, layout, settings, strictness) choices kept
+CHOICE_CACHE_SIZE: Final[int] = 64  # distinct (design, layout, settings, strictness, flutter) choices kept
 NO_CRUISE_SPEED_REFUSAL: Final[str] = ("the design has no cruise speed (it predates the wing stiffness checks); "
                                        "re-run it to build a kit")
 _CHOICE_CACHE: "OrderedDict[Hashable, Union[SparPlan, KitUnavailable]]" = OrderedDict()
@@ -166,25 +177,37 @@ def _built_up_spar_mass_kg(spar: SparPlan, overwrap: Overwrap, layout: AircraftL
 
 
 def _lightest_root(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
-                   settings: FabricationSettings, strict: bool, fit_overwrap: bool = True) -> SparPlan:
+                   settings: FabricationSettings, strict: bool, fit_overwrap: bool = True,
+                   require_flutter: bool = True) -> SparPlan:
     """The built-up wing's lightest root through the whole chain (module docstring); `strict` as `kit_spar_plan`,
     and only a strict chain runs the pin-dependent root-doubler and plate checks; `fit_overwrap` False leaves the
-    overwrap's fit between the plates out of the chain (the pod search's counterfactual, `kit_pod`)."""
+    overwrap's fit between the plates out of the chain (the pod search's counterfactual, `kit_pod`). With
+    `require_flutter` a gated flutter shortfall refuses a root's rung (`stiffen_spar`); when every root refuses and
+    any refused for flutter, the chain runs again without the requirement (module docstring)."""
     v_cruise_ms = require_cruise_speed(sizing)
     wing, loads = layout.wing, plate_loads(sizing, settings)
     inputs = _spar_inputs(sizing, layout, airfoil, settings)
+    altitude_m = flutter_altitude_m(sizing)
+    flutter_short: list[TubeStock] = []  # roots refused only for a gated flutter shortfall
 
     def check(spar: SparPlan, dbox_thickness_m: Optional[float]) -> WingStiffness:
-        return wing_stiffness(spar, airfoil, dbox_thickness_m, sizing.mtow_kg, wing.semi_span_m, wing.chord_at,
-                              sizing.aspect_ratio, v_cruise_ms, settings,
-                              section_of=functools.partial(layout.wing_section_at, airfoil))
+        report = wing_stiffness(spar, airfoil, dbox_thickness_m, sizing.mtow_kg, wing.semi_span_m, wing.chord_at,
+                                sizing.aspect_ratio, v_cruise_ms, settings,
+                                section_of=functools.partial(layout.wing_section_at, airfoil))
+        estimate = wing_flutter(replace(spar, dbox_thickness_m=dbox_thickness_m), layout, airfoil, settings,
+                                v_cruise_ms, altitude_m)
+        return replace(report, flutter=estimate)
 
     def bound(root: TubeStock) -> float:  # members and sockets only: the stiffness and pin never change a tube
         return wing_spar_mass_kg(_strength_plan(sizing, layout, inputs, settings, math.inf, root), settings)
 
     def build(root: TubeStock) -> tuple[SparPlan, Overwrap]:
-        spar = stiffen_spar(kit_spar_plan(sizing, layout, airfoil, settings, strict_pin=strict, root=root), check,
-                            settings)
+        try:
+            spar = stiffen_spar(kit_spar_plan(sizing, layout, airfoil, settings, strict_pin=strict, root=root), check,
+                                settings, require_flutter=require_flutter)
+        except FlutterShortfall:
+            flutter_short.append(root)
+            raise
         overwrap = wing_box_overwrap(layout, spar, loads, settings, fit=fit_overwrap)  # its fit is the check
         if strict:  # L-7: the root doubler's holes, then the wing-box plates and their bosses (no components yet)
             root_doubler(layout, spar, airfoil, settings)
@@ -203,22 +226,29 @@ def _lightest_root(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airfoi
         return lightest_buildable(roots, build, lambda b: _built_up_spar_mass_kg(*b, layout, airfoil, settings),
                                   none_fits=none_fits, bound=bound)
 
-    spar, _ = first_group_that_builds(groups, lightest, none_fits=none_fits)
+    try:
+        spar, _ = first_group_that_builds(groups, lightest, none_fits=none_fits)
+    except KitUnavailable:
+        if not flutter_short:
+            raise
+        return _lightest_root(sizing, layout, airfoil, settings, strict, fit_overwrap, require_flutter=False)
     return spar
 
 
 def _choose(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, settings: FabricationSettings,
-            strict_pin: bool, fit_overwrap: bool) -> SparPlan:
+            strict_pin: bool, fit_overwrap: bool, require_flutter: bool) -> SparPlan:
     if epp_kit.is_epp(sizing):  # foam wing: the shared spar sizing booked, never the D-box (spec 6.5)
         require_cruise_speed(sizing)
-        return epp_kit.epp_spar_plan(sizing, layout, settings)
+        return epp_kit.epp_spar_plan(sizing, layout, settings, require_flutter=require_flutter)
     if strict_pin:
-        return _lightest_root(sizing, layout, airfoil, settings, strict=True, fit_overwrap=fit_overwrap)
+        return _lightest_root(sizing, layout, airfoil, settings, strict=True, fit_overwrap=fit_overwrap,
+                              require_flutter=require_flutter)
     try:  # L-6: the strict choice whenever one exists (memoised under its own key, re-review N3), so the pod search
         return wing_spar_choice(sizing, layout, airfoil, settings, strict_pin=True,  # sees the root the kit builds
-                                fit_overwrap=fit_overwrap)
+                                fit_overwrap=fit_overwrap, require_flutter=require_flutter)
     except KitUnavailable:
-        return _lightest_root(sizing, layout, airfoil, settings, strict=False, fit_overwrap=fit_overwrap)
+        return _lightest_root(sizing, layout, airfoil, settings, strict=False, fit_overwrap=fit_overwrap,
+                              require_flutter=require_flutter)
 
 
 def clear_spar_choice_cache() -> None:
@@ -246,19 +276,22 @@ def _remember_choice(key: Hashable, choice: Union[SparPlan, KitUnavailable]) -> 
 
 
 def wing_spar_choice(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
-                     settings: FabricationSettings, *, strict_pin: bool = True, fit_overwrap: bool = True) -> SparPlan:
+                     settings: FabricationSettings, *, strict_pin: bool = True, fit_overwrap: bool = True,
+                     require_flutter: bool = True) -> SparPlan:
     """K-36: the wing spar the kit builds (module docstring): the lightest built-up root that passes the whole chain,
     or the shared EPP selection (`epp_kit.epp_spar_plan`) for a foam wing. Refused when the design has no cruise
     speed; when every root refuses, the OD-first root's refusal followed by each other root's. `strict_pin` False
     (the pod search): the strict choice when there is one, else the lenient chain's. `fit_overwrap` False: the
-    overwrap's fit between the plates left out (Task 6f2's counterfactual pod). Memoised, refusals included
-    (re-raised with a fresh traceback, re-review N1)."""
+    overwrap's fit between the plates left out (Task 6f2's counterfactual pod). `require_flutter` (Task 9, module
+    docstring): a gated flutter shortfall is fixed by the D-box, then a stiffer root, else reported on the choice made
+    without it; False: that choice directly. Memoised, refusals included (re-raised with a fresh traceback, re-review
+    N1)."""
     key = (sizing.model_dump_json(), repr(layout), airfoil.name, airfoil.coordinates, settings.model_dump_json(),
-           strict_pin, fit_overwrap)
+           strict_pin, fit_overwrap, require_flutter)
     cached: Optional[Union[SparPlan, KitUnavailable]] = _cached_choice(key)
     if cached is None:
         try:
-            cached = _choose(sizing, layout, airfoil, settings, strict_pin, fit_overwrap)
+            cached = _choose(sizing, layout, airfoil, settings, strict_pin, fit_overwrap, require_flutter)
         except KitUnavailable as exc:
             cached = exc.with_traceback(None)
         _remember_choice(key, cached)

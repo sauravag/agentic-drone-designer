@@ -39,6 +39,7 @@ from src.tools.fabrication import foam_checks, spar_inserts
 from src.tools.fabrication.foam_parts import foam_blocks, foam_panels
 from src.tools.fabrication.kit import FoamPart, KitPart, TubePart
 from src.tools.fabrication.pin_station import place_pin
+from src.tools.fabrication.structure_checks import flutter_altitude_m
 from src.tools.fabrication.tubes import KitUnavailable, SparPlan, SparSegment, joint_y_m
 from src.tools.fabrication.wing_parts import SERVO_PLATE_LABELS, socket_axis_m
 from src.tools.sizing.epp_mass import (BlockSizes, EppFoam, airfoil_thickness_ratio, epp_block_sizes, sizing_pad_end_m,
@@ -68,7 +69,8 @@ def kit_wing_spar_inputs(sizing: SizingOutput, settings: FabricationSettings) ->
     return wing_spar_inputs(sizing.mtow_kg, sizing.wing_area_m2, sizing.wingspan_m, sizing.aspect_ratio,
                             sizing.fuselage_diameter_m, sizing.v_cruise_ms, sizing.airfoil,
                             v_stall_ms=sizing.v_stall_ms, v_loiter_ms=sizing.v_loiter_ms, settings=settings,
-                            root_thickness_scale=sizing.root_thickness_scale, gust_rating_ms=sizing.gust_rating_ms)
+                            root_thickness_scale=sizing.root_thickness_scale, gust_rating_ms=sizing.gust_rating_ms,
+                            altitude_m=flutter_altitude_m(sizing))
 
 
 def layout_joint_y_m(layout: AircraftLayout) -> float:
@@ -77,14 +79,16 @@ def layout_joint_y_m(layout: AircraftLayout) -> float:
     return joint_y_m(radius, WING_Z_FRACTION * layout.fuselage_diameter_m)
 
 
-def epp_spar_plan(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> SparPlan:
+def epp_spar_plan(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings, *,
+                  require_flutter: bool = True) -> SparPlan:
     """The EPP wing spar plan at the layout's joint: the shared selection's members and socket with the tube-alone
     stiffness report (no D-box), chosen among the roots that also pass the R14 insertion there (K-36), the R31 pin at
     the first chord station the root rib takes (K-40), and the plywood root rib as the only rib station. Refused
-    readably (`KitUnavailable`, naming the check) when no stock spar passes."""
+    readably (`KitUnavailable`, naming the check) when no stock spar passes. `require_flutter`: as
+    `structures.spar_tube.epp_wing_spar` (a gated flutter shortfall takes a stiffer root, else is reported)."""
     wing = dataclasses.replace(kit_wing_spar_inputs(sizing, settings), joint_y_m=layout_joint_y_m(layout))
     try:
-        spar = epp_wing_spar(wing, settings, insertion=True)
+        spar = epp_wing_spar(wing, settings, insertion=True, require_flutter=require_flutter)
     except SparTubeError as exc:
         raise KitUnavailable(f"EPP wing: {exc}") from exc
     plan = dataclasses.replace(spar.plan, rib_stations_m=(wing.joint_y_m,))
@@ -175,8 +179,8 @@ def block_note(sizing: SizingOutput, pad_m: float, nose_m: float, settings: Fabr
 
 
 def kit_epp_foam(sizing: SizingOutput) -> EppFoam:
-    """The foam inputs sizing used, from its output (the densities it carries, the airfoils' t/c, its speeds and the
-    root thickness scale of the wing spar's foam envelope)."""
+    """The foam inputs sizing used, from its output (the densities it carries, the airfoils' t/c, its speeds, the
+    root thickness scale of the wing spar's foam envelope and the flutter altitude, `flutter_altitude_m`)."""
     panel, block = sizing.epp_panel_density_kg_m3, sizing.epp_block_density_kg_m3
     if panel is None or block is None or sizing.v_cruise_ms is None:
         raise KitUnavailable(f"the EPP design does not carry the foam densities and speeds it was sized with; "
@@ -185,7 +189,7 @@ def kit_epp_foam(sizing: SizingOutput) -> EppFoam:
                    v_cruise_ms=sizing.v_cruise_ms, v_stall_ms=sizing.v_stall_ms, v_loiter_ms=sizing.v_loiter_ms,
                    wing_airfoil=sizing.airfoil, v_stall_takeoff_ms=sizing.v_stall_takeoff_ms,
                    is_pusher=layout_spec(sizing.airframe_layout).propeller != TRACTOR_PROPELLER,
-                   root_thickness_scale=sizing.root_thickness_scale)
+                   root_thickness_scale=sizing.root_thickness_scale, service_ceiling_m=flutter_altitude_m(sizing))
 
 
 def epp_tail_spars(sizing: SizingOutput, settings: FabricationSettings) -> TailSparMembers:

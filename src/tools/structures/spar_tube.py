@@ -20,10 +20,16 @@ carrying the joint with one flush insert, then two), each telescoped with insert
 tube (`spar_insert_plan.sleeved_members`, user decision 2026-12-17); the lighter that builds is kept. The socket
 and the insertion are checked on the host (sleeve) tube. Stiffness credits the tubes alone.
 
+Flutter (Task 9; spec decision 2): every candidate also carries the wing's NACA TN 4197 estimate (`_wing_flutter`,
+the panel from the joint to the tip, GJ the tube at its 50 % station, at the inputs' `altitude_m`). Where the panel is
+inside the TN's calibrated range (gated), `require_flutter` refuses a root that falls short of 1.22 V_D, so a stiffer
+root is taken (there is no D-box on foam); when none closes it, the selection made without the requirement is kept
+with its shortfall on `stiffness.flutter` (a critic gate, never a refusal). An advisory panel is never gated.
+
 Simplifications: no lift booms (EPP is hand-launched fixed-wing); the socket is one stock tube over the fuselage
 width; tail spars run each panel from its root line (the fuselage axis in sizing).
 """
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import Callable, Final, Iterator, Literal, Optional, Sequence
 
@@ -31,22 +37,26 @@ import aerosandbox as asb
 import numpy as np
 
 from src.schemas.fabrication import FabricationSettings, TubeStock
-from src.tools.aero_cad.root_blend import thickness_scale_at
+from src.tools.aero_cad.airfoil_geometry import load_airfoil
+from src.tools.aero_cad.root_blend import section_at, thickness_scale_at
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.tail_boom import TAIL_CL_MAX
 from src.tools.fabrication.tubes import (
     DYNAMIC_PRESSURE_FACTOR, FIT_EPS_M, NOMINAL_PIN, RATIO_EPS, ROOT_SPAN_M, SEA_LEVEL_DENSITY_KG_M3,
     ChordsAt, GustTorque, KitUnavailable, LoadCase, SparPlan, SparSegment, SparTorsion, aero_torque_nm, check_insertion,
     elliptic_root_moment_nm, foam_channel_depth_m, lightest_buildable, lightest_first, load_cases,
-    manoeuvre_dynamic_pressure_pa, pick_socket, refusal_rank, telescoping_members, tube_ratio, tube_size_label,
-    wing_gust_torques,
+    manoeuvre_dynamic_pressure_pa, pick_socket, refusal_rank, spar_member_at, telescoping_members,
+    tube_torsional_stiffness_nm2, tube_ratio, tube_size_label, wing_gust_torques,
 )
 from src.tools.fabrication.spar_insert_plan import (attach_inserts, capacity_refusal, first_group_that_builds,
                                                     insert_root_groups, sleeved_members, socket_refusal)
 from src.tools.fabrication.spar_inserts import TIGHT_INSERTION_MARK, SparInsert
-from src.tools.fabrication.wing_stiffness import WingStiffness, failures_text, wing_stiffness
+from src.tools.fabrication.wing_stiffness import FlutterShortfall, WingStiffness, failures_text, wing_stiffness
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import WING_TAPER_RATIO
+from src.tools.structures.flutter import (MID_SPAN, WING_SURFACE, FlutterEstimate, PanelGeometry, estimate_flutter,
+                                         flutter_text, section_thickness_ratio)
+from src.tools.structures.gust_basis import default_service_ceiling_m
 from src.tools.structures.gust_loads import WingGustBasis, wing_gust_cases
 from src.units import MM_PER_M
 
@@ -111,7 +121,9 @@ class WingSparInputs:
     `aspect_ratio` and `v_cruise_ms` feed the reversal check, `spar_thickness_ratio` (airfoil thickness at the spar
     station / chord) bounds the tube by the foam, `flight_q_pa` sets the aerodynamic torque (R30). The planform is a
     straight taper of `taper_ratio`. `root_thickness_scale` thickens the root section by the blend law
-    (`aero_cad.root_blend`, user decision 2026-12-17: the EPP foam's depth envelope follows the blended root too)."""
+    (`aero_cad.root_blend`, user decision 2026-12-17: the EPP foam's depth envelope follows the blended root too).
+    `airfoil_name` and `altitude_m` (the service ceiling) set the TN 4197 flutter estimate (Task 9); without an
+    airfoil name no estimate is made."""
 
     mtow_kg: float
     semi_span_m: float
@@ -124,6 +136,8 @@ class WingSparInputs:
     taper_ratio: float = WING_TAPER_RATIO
     root_thickness_scale: float = 1.0
     gust_rating_ms: Optional[float] = None  # the design's V_C gust rating (Task 6 decision A); None: the standard's
+    airfoil_name: Optional[str] = None  # the wing's base section: the flutter panel's t/c
+    altitude_m: float = default_service_ceiling_m()  # the flutter estimate's altitude (the service ceiling)
 
     def chord_at(self, y_m: float) -> float:
         return _taper_chord(self.root_chord_m, self.taper_ratio, self.semi_span_m, y_m)
@@ -280,9 +294,37 @@ def _checked_plan(segments: tuple[SparSegment, ...], wing: WingSparInputs) -> Sp
     return SparPlan(segments, segments[0].tube, wing.joint_y_m, wing.joint_y_m, 0.0, NOMINAL_PIN)
 
 
+@lru_cache(maxsize=WING_SPAR_CACHE_SIZE)
+def wing_flutter_panel(wing: WingSparInputs) -> tuple[PanelGeometry, float]:
+    """The wing's exposed panel from the joint to the tip and its 50 % station, as `structure_checks` builds the
+    kit's (taper: tip / joint chord; t/c: `section_thickness_ratio` of the blended section there)."""
+    if wing.airfoil_name is None:
+        raise ValueError("the wing's flutter panel needs its airfoil name")
+    length = wing.semi_span_m - wing.joint_y_m
+    mid = wing.joint_y_m + MID_SPAN * length
+    section = load_airfoil(wing.airfoil_name)
+    if wing.root_thickness_scale != 1.0:
+        section = section_at(section, wing.semi_span_m, mid, wing.root_thickness_scale)
+    panel = PanelGeometry(length_m=length, mid_chord_m=wing.chord_at(mid),
+                          thickness_ratio=section_thickness_ratio(section),
+                          taper_ratio=wing.chord_at(wing.semi_span_m) / wing.chord_at(wing.joint_y_m))
+    return panel, mid
+
+
+def _wing_flutter(plan: SparPlan, wing: WingSparInputs, settings: FabricationSettings) -> Optional[FlutterEstimate]:
+    """TN 4197 on the foam wing: GJ is the carbon member at the panel's 50 % station (foam credited with none, spec
+    6.5); None without an airfoil name."""
+    if wing.airfoil_name is None:
+        return None
+    panel, mid = wing_flutter_panel(wing)
+    gj = tube_torsional_stiffness_nm2(spar_member_at(plan, mid), settings)
+    return estimate_flutter(WING_SURFACE, gj, panel, wing.v_cruise_ms, wing.altitude_m)
+
+
 def _stiffness(plan: SparPlan, wing: WingSparInputs, settings: FabricationSettings) -> WingStiffness:
-    return wing_stiffness(plan, None, None, wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.aspect_ratio,
-                          wing.v_cruise_ms, settings)
+    report = wing_stiffness(plan, None, None, wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.aspect_ratio,
+                            wing.v_cruise_ms, settings)
+    return replace(report, flutter=_wing_flutter(plan, wing, settings))
 
 
 def _wing_failure(roots: Sequence[TubeStock], last: Optional[WingStiffness], search: "_WingSearch") -> str:
@@ -323,7 +365,8 @@ class _TooFlexible(KitUnavailable):
 @dataclass(frozen=True)
 class _WingSearch:
     """One `epp_wing_spar` call's fixed inputs: the wing, its settings, whether the kit checks the R14 insertion,
-    the flight torsion, the foam depth and the centreline moment the socket carries."""
+    the flight torsion, the foam depth, the centreline moment the socket carries and whether a gated flutter shortfall
+    refuses a root (`flutter_short` collects the roots it refused)."""
 
     wing: WingSparInputs
     settings: FabricationSettings
@@ -331,6 +374,8 @@ class _WingSearch:
     torsion: SparTorsion
     depth: DepthAt
     centre_moment_nm: float
+    require_flutter: bool = False
+    flutter_short: list[TubeStock] = field(default_factory=list, compare=False)
 
     def cases(self, y_m: float) -> tuple[LoadCase, ...]:
         return load_cases(self.wing.mtow_kg, self.wing.semi_span_m, y_m, None, self.torsion, self.settings,
@@ -368,6 +413,9 @@ def _build_spar(search: _WingSearch, root: TubeStock, *, layout: Layout,
         reports.append(report)
     if not report.passes:
         raise _TooFlexible(failures_text(report))
+    if search.require_flutter and not report.flutter_ok and report.flutter is not None:
+        search.flutter_short.append(root)
+        raise FlutterShortfall(f"the {tube_size_label(root)} root: {flutter_text(report.flutter)}")
     try:
         try:
             socket = pick_socket(root, search.centre_moment_nm, settings)
@@ -445,7 +493,8 @@ def _deepest_refusal(search: _WingSearch, met: Sequence[tuple[TubeStock, KitUnav
 
 
 @lru_cache(maxsize=WING_SPAR_CACHE_SIZE)
-def epp_wing_spar(wing: WingSparInputs, settings: FabricationSettings, *, insertion: bool = False) -> WingSpar:
+def epp_wing_spar(wing: WingSparInputs, settings: FabricationSettings, *, insertion: bool = False,
+                  require_flutter: bool = True) -> WingSpar:
     """K-36: the lightest spar (`WingSpar.mass_kg`, members, inserts and sockets; ties to the smaller root OD)
     over every root tube that fits the foam depth to the tip (telescoping down where needed), carries the flight
     bending and torque and the wing gust cases at every member's root (R24/R25), passes R44 (tip deflection <= 5 %
@@ -457,13 +506,26 @@ def epp_wing_spar(wing: WingSparInputs, settings: FabricationSettings, *, insert
     The plain roots first, exactly as before Task 6c; only when none builds (strength, socket or insertion) the
     bonded-insert fallback (`_insert_spar`). Raises `SparTubeError` when that refuses too: the plain refusal (the
     first socket or insertion refusal when only those failed, else `_wing_failure`), then the fallback's, with the
-    `bending_multiplier` of a strength refusal. Memoised on the frozen inputs (the result is immutable)."""
+    `bending_multiplier` of a strength refusal. With `require_flutter` a root short of its gated flutter requirement
+    is refused too (module docstring); when that leaves no spar, the selection without it is returned, carrying the
+    shortfall. Memoised on the frozen inputs (the result is immutable)."""
     if wing.semi_span_m <= wing.joint_y_m + FIT_EPS_M:
         raise SparTubeError(f"the wing's semi-span ({wing.semi_span_m:.3f} m) does not reach past the fuselage "
                             f"joint (y = {wing.joint_y_m:.3f} m)")
     torsion = _wing_torsion(wing, settings)
     search = _WingSearch(wing, settings, insertion, torsion, wing_foam_depth_at(wing, settings),
-                         _centre_moment_nm(wing, torsion, settings))
+                         _centre_moment_nm(wing, torsion, settings), require_flutter)
+    try:
+        return _select_wing_spar(search)
+    except SparTubeError:
+        if not search.flutter_short:
+            raise
+        return epp_wing_spar(wing, settings, insertion=insertion, require_flutter=False)
+
+
+def _select_wing_spar(search: _WingSearch) -> WingSpar:
+    """`epp_wing_spar`'s selection on one search: the plain roots, then the bonded-insert fallback."""
+    wing, settings = search.wing, search.settings
     roots = _roots(_stock(settings), wing.joint_y_m, search.depth, search.cases, settings)
     reports: list[WingStiffness] = []  # the stiffness of each root that telescoped to the tip, in root order
     refusals: list[KitUnavailable] = []  # socket and insertion refusals of roots that passed the stiffness checks

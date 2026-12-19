@@ -12,7 +12,8 @@ Limitations (not modelled):
   true airspeed at altitude; the comparison is therefore conservative at altitude.
 - The D-cell's shear centre lies a little ahead of its web, so with the D-box the elastic axis sits slightly forward
   of the aerodynamic centre: a small divergence tendency that is not modelled.
-- Flutter and gust loads are not modelled here (`structure_checks` uses `torsional_stiffness_nm2_at`).
+- Gust loads are not modelled here. The TN 4197 flutter estimate is the caller's (`WingStiffness.flutter`, set by
+  the spar choice's check from `torsional_stiffness_nm2_at`); `stiffen_spar` only reads it.
 """
 import math
 from dataclasses import dataclass, replace
@@ -30,6 +31,7 @@ from src.tools.fabrication.tubes import (
     elliptic_moment_nm, spar_member_at, tube_torsional_stiffness_nm2,
 )
 from src.tools.sizing.aero_model import VNE_TO_CRUISE, helmbold_lift_slope
+from src.tools.structures.flutter import FlutterEstimate, flutter_text
 
 REVERSAL_MARGIN: Final[float] = 1.15  # R43: reversal speed must exceed this x V_NE
 TIP_DEFLECTION_FRACTION: Final[float] = 0.05  # R44: tip deflection limit, fraction of the semi-span
@@ -191,12 +193,14 @@ def _reversal_from_strips(y: np.ndarray, dy: float, chord: np.ndarray, gj: np.nd
 @dataclass(frozen=True)
 class WingStiffness:
     """Result of the stiffness checks: tip deflection at 1 g (R44) and aileron reversal speed (R43), each with
-    its limit, and whether the balsa D-box (R45) was counted in the torsional stiffness."""
+    its limit, whether the balsa D-box (R45) was counted in the torsional stiffness, and the wing's NACA TN 4197
+    flutter estimate on the same structure (None when the caller made none)."""
     tip_deflection_m: float
     tip_deflection_limit_m: float
     reversal_speed_ms: float
     reversal_required_ms: float
     dbox: bool
+    flutter: Optional[FlutterEstimate] = None
 
     @property
     def deflection_ok(self) -> bool:
@@ -208,7 +212,14 @@ class WingStiffness:
 
     @property
     def passes(self) -> bool:
+        """The hard checks only (R43, R44); flutter is `flutter_ok`."""
         return self.deflection_ok and self.reversal_ok
+
+    @property
+    def flutter_ok(self) -> bool:
+        """No estimate, an advisory one (outside TN 4197's calibrated range, spec decision 2), or a gated one that
+        meets 1.22 V_D."""
+        return self.flutter is None or not self.flutter.gated or self.flutter.passes
 
 
 def _member_index(spar: SparPlan, y: np.ndarray) -> np.ndarray:
@@ -299,21 +310,36 @@ def _failures(report: WingStiffness) -> str:
 failures_text = _failures  # public name for the shared EPP spar selection (`structures.spar_tube`)
 
 
+class FlutterShortfall(KitUnavailable):
+    """A spar whose gated TN 4197 flutter estimate no rung closes (`stiffen_spar` with `require_flutter`). The spar
+    choice then tries a stiffer root, and when none closes it keeps its choice without the requirement, whose
+    `stiffness.flutter` carries the shortfall: flutter is a critic gate, never a kit refusal."""
+
+
+def _accepted(report: WingStiffness, require_flutter: bool) -> bool:
+    return report.passes and (report.flutter_ok or not require_flutter)
+
+
 def stiffen_spar(spar: SparPlan, check: Callable[[SparPlan, Optional[float]], WingStiffness],
-                 settings: FabricationSettings) -> SparPlan:
+                 settings: FabricationSettings, *, require_flutter: bool = False) -> SparPlan:
     """Spar with its stiffness report: the bare tube when it passes, else the balsa D-box (R45) of the thinnest
     ladder sheet (`settings.dbox_sheet_thickness_m`, ascending) that cures the aileron reversal. A tip deflection
-    failure has no fallback (the D-box adds no bending stiffness)."""
+    failure has no fallback (the D-box adds no bending stiffness). With `require_flutter` a rung is accepted only
+    when its gated flutter estimate also passes (`WingStiffness.flutter_ok`): the D-box is the spec's first flutter
+    fix (decision 2; critic fixes); `FlutterShortfall` when the thickest sheet still leaves it short."""
     report = check(spar, None)
     if not report.deflection_ok:
         raise KitUnavailable(f"the wing spar is too flexible: {_failures(report)}")
-    if report.passes:
+    if _accepted(report, require_flutter):
         return replace(spar, stiffness=report, dbox_thickness_m=None)
     ladder = sorted(settings.dbox_sheet_thickness_m)  # thinnest first even for unvalidated (model_copy) settings
     for thickness_m in ladder:
         report = check(spar, thickness_m)
-        if report.passes:
+        if _accepted(report, require_flutter):
             return replace(spar, stiffness=report, dbox_thickness_m=thickness_m)
     thickest_m = ladder[-1]
+    if report.passes and report.flutter is not None:  # only the gated flutter is short
+        raise FlutterShortfall(f"the wing flutter is short even with the {thickest_m * 1e3:g} mm balsa D-box: "
+                               f"{flutter_text(report.flutter)}")
     raise KitUnavailable(f"the wing is too flexible even with the {thickest_m * 1e3:g} mm balsa D-box: "
                          f"{_failures(report)}")

@@ -322,7 +322,8 @@ def _epp_structure_mass(mtow_kg: float, geom: Geometry, epp: EppFoam,
     wing_spar: float = epp_wing_spar_mass_kg(wing_spar_inputs(
         mtow_kg, geom.wing_area_m2, geom.wingspan_m, geom.aspect_ratio, pod_m, epp.v_cruise_ms,
         epp.wing_airfoil, v_stall_ms=epp.v_stall_ms, v_loiter_ms=epp.v_loiter_ms, settings=settings,
-        root_thickness_scale=epp.root_thickness_scale, gust_rating_ms=epp.gust_rating_ms),
+        root_thickness_scale=epp.root_thickness_scale, gust_rating_ms=epp.gust_rating_ms,
+        altitude_m=epp.service_ceiling_m),
         settings, insertion=kit is not None)
     tail_foam: float = sum(
         epp_surface_mass_kg(t.area_m2, t.area_m2 / t.span_m, epp.tail_thickness_ratio, epp.panel_density_kg_m3)

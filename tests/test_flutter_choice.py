@@ -19,6 +19,7 @@ from src.tools.fabrication.wing_stiffness import WingStiffness, stiffen_spar
 from src.tools.sizing.epp_mass import wing_spar_inputs
 from src.tools.sizing.mission_solver import size_aircraft
 from src.tools.structures import flutter as flutter_module
+from src.tools.structures import spar_tube
 from src.tools.structures.flutter import FlutterEstimate, PanelGeometry
 from src.tools.structures.gust_basis import default_service_ceiling_m
 from src.tools.structures.spar_tube import epp_wing_spar
@@ -143,21 +144,17 @@ def test_a_gated_short_wing_takes_the_dbox_first(g1, monkeypatch):
     assert chosen.stiffness.flutter.gated and chosen.stiffness.flutter.passes and chosen.stiffness.flutter_ok
 
 
-def test_a_gated_wing_the_dbox_cannot_close_takes_a_stiffer_spar(g1, monkeypatch):
-    base = _choice(g1)
-    base_od = base.segments[0].tube.od_m
-    _force_wing_flutter(monkeypatch, lambda spar, e: e.flutter_speed_ms
-                        * (JUST_MET if spar.segments[0].tube.od_m > base_od else JUST_SHORT))
-    chosen = _choice(g1)
-    assert chosen.segments[0].tube.od_m > base_od
-    assert chosen.dbox_thickness_m is None  # the stiffer bare tube closes it
-    assert chosen.stiffness.flutter.passes
-
-
 def test_a_gated_wing_no_fix_reaches_keeps_the_lightest_and_reports(g1, monkeypatch):
     base = _choice(g1)
-    _force_wing_flutter(monkeypatch, lambda spar, e: e.flutter_speed_ms * OUT_OF_REACH)
+    tried: set[tuple[float, Optional[float]]] = set()
+
+    def out_of_reach(spar: SparPlan, e: FlutterEstimate) -> float:
+        tried.add((spar.segments[0].tube.od_m, spar.dbox_thickness_m))
+        return e.flutter_speed_ms * OUT_OF_REACH
+    _force_wing_flutter(monkeypatch, out_of_reach)
     chosen = _choice(g1)  # no KitUnavailable: a flutter shortfall is a critic gate, never a kit refusal
+    root_od = base.segments[0].tube.od_m  # g1's 15.2 mm joint depth: the 14x12 root is the only one that builds
+    assert {(root_od, t) for t in (None, *SETTINGS.dbox_sheet_thickness_m)} <= tried  # bare, then every rung
     assert _same_spar(chosen, base)
     estimate = chosen.stiffness.flutter
     assert estimate.gated and not estimate.passes and estimate.shortfall_ms > 0.0
@@ -189,11 +186,29 @@ def test_epp_wing_choice_applies_the_same_soft_requirement(monkeypatch):
     base_speed = base.stiffness.flutter.flutter_speed_ms
     monkeypatch.setattr(flutter_module, "in_calibrated_range", lambda _panel: True)
     monkeypatch.setattr(flutter_module, "required_flutter_speed_ms", lambda *_a: base_speed * JUST_SHORT)
-    stiffer = _epp(wing).plan  # the next root closes it
-    assert stiffer.segments[0].tube.od_m > base.segments[0].tube.od_m and stiffer.stiffness.flutter_ok
-    monkeypatch.setattr(flutter_module, "required_flutter_speed_ms", lambda *_a: base_speed * 100.0)
-    kept = _epp(wing).plan  # nothing closes it: the lightest, with the shortfall
+    # The 50 % station's member is set by the foam depth there, whatever the root: no root closes it, so the
+    # lightest is kept with the shortfall (no SparTubeError).
+    kept = _epp(wing).plan
     assert kept.segments == base.segments and kept.socket == base.socket
     assert kept.stiffness.flutter.gated and kept.stiffness.flutter.shortfall_ms > 0.0
+    assert not kept.stiffness.flutter_ok
     assert _epp(wing, require_flutter=False).plan.segments == base.segments
+    epp_wing_spar.cache_clear()
+
+
+def test_a_gated_epp_wing_takes_a_stiffer_root_when_one_closes_it(monkeypatch):
+    """The next root is the spec's stiffer spar: a 4 kg G1-class wing's lightest root is 24x20; the 28x24 also
+    builds. The requirement here passes on the larger root only."""
+    wing = dataclasses.replace(_epp_wing(), mtow_kg=4.0)
+    base = _epp(wing).plan
+    base_od = base.segments[0].tube.od_m
+    real = spar_tube._wing_flutter
+
+    def forced(plan: SparPlan, *args) -> FlutterEstimate:
+        estimate = real(plan, *args)
+        factor = JUST_MET if plan.segments[0].tube.od_m > base_od else JUST_SHORT
+        return dataclasses.replace(estimate, gated=True, required_ms=estimate.flutter_speed_ms * factor)
+    monkeypatch.setattr(spar_tube, "_wing_flutter", forced)
+    stiffer = _epp(wing).plan
+    assert stiffer.segments[0].tube.od_m > base_od and stiffer.stiffness.flutter_ok
     epp_wing_spar.cache_clear()

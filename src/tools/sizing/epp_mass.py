@@ -29,6 +29,7 @@ from src.tools.sizing.layouts import (DEFAULT_WING_STATION, TAIL_AIRFOIL_NAME, W
                                       trapezoid_root_chord_m)
 from src.tools.structures.foam_impact import (BELLY_PAD_LENGTH_FRACTION, BLOCK_WIDTH_FRACTION, nose_frontal_area_m2,
                                               nose_speed_ms, sizing_nose_length_m, sizing_pad_thickness_m)
+from src.tools.structures.gust_basis import default_service_ceiling_m
 from src.tools.structures.gust_loads import (WingGustBasis, WingGustCase, panel_count, tail_surface_panel_gust_n,
                                              wing_gust_cases)
 
@@ -65,6 +66,7 @@ class EppFoam:
     is_pusher: bool = False  # the nose block's shape: a pusher's nose cap, a tractor's chin bumper
     root_thickness_scale: float = 1.0  # the blended root (`aero_cad.root_blend`): the wing spar's foam depth envelope
     gust_rating_ms: Optional[float] = None  # the design's V_C gust rating (Task 6 decision A): the wing spar's gusts
+    service_ceiling_m: float = default_service_ceiling_m()  # the wing spar's TN 4197 flutter altitude (Task 9)
 
 
 @lru_cache(maxsize=64)
@@ -129,11 +131,13 @@ def epp_block_mass_kg(mtow_kg: float, fuselage_length_m: float, fuselage_diamete
 def wing_spar_inputs(mtow_kg: float, wing_area_m2: float, wingspan_m: float, aspect_ratio: float,
                      fuselage_diameter_m: float, v_cruise_ms: float, airfoil_name: str, *, v_stall_ms: float,
                      v_loiter_ms: float, settings: FabricationSettings = DEFAULT_FABRICATION,
-                     root_thickness_scale: float = 1.0, gust_rating_ms: Optional[float] = None) -> "WingSparInputs":
+                     root_thickness_scale: float = 1.0, gust_rating_ms: Optional[float] = None,
+                     altitude_m: float = default_service_ceiling_m()) -> "WingSparInputs":
     """The wing's spar-selection inputs from sizing geometry: the CAD wing's taper and root chord, the joint where the
     spar meets a pod of this diameter at wing height (`tubes.joint_y_m`), the airfoil's thickness at the spar station
-    (the foam depth bound, blended by `root_thickness_scale`) and the R30 dynamic pressure of the aerodynamic torque.
-    Sizing and the kit both build the inputs here, so they select the same spar."""
+    (the foam depth bound, blended by `root_thickness_scale`), the R30 dynamic pressure of the aerodynamic torque, and
+    the airfoil and `altitude_m` (the service ceiling) of the TN 4197 flutter estimate. Sizing and the kit both build
+    the inputs here, so they select the same spar."""
     from src.tools.fabrication.tubes import joint_y_m  # noqa: PLC0415 (lazy: the CAD stack is optional for sizing)
     from src.tools.structures.spar_tube import (  # noqa: PLC0415
         WingSparInputs, flight_q_pa, spar_station_thickness_ratio)
@@ -145,7 +149,7 @@ def wing_spar_inputs(mtow_kg: float, wing_area_m2: float, wingspan_m: float, asp
         root_chord_m=trapezoid_root_chord_m(wing_area_m2, wingspan_m, WING_TAPER_RATIO), aspect_ratio=aspect_ratio,
         v_cruise_ms=v_cruise_ms, spar_thickness_ratio=spar_station_thickness_ratio(airfoil_name),
         flight_q_pa=flight_q_pa(v_stall_ms, v_loiter_ms, settings), root_thickness_scale=root_thickness_scale,
-        gust_rating_ms=gust_rating_ms)
+        gust_rating_ms=gust_rating_ms, airfoil_name=airfoil_name, altitude_m=altitude_m)
 
 
 def pod_diameter_for_joint_m(joint_m: float) -> float:
