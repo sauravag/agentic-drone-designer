@@ -388,3 +388,20 @@ def test_a_cut_window_breach_steps_the_gains_down(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(sv, "score_gust_cases", lambda log, limits: (gf.replace(cut, detail="window cut short"),))
     result = sv.score(_synthetic_log(ft, 0.4), 1.0, LIMITS)
     assert sv.next_gain_scale(result, 1.0, sv.DIRECTION_NONE) == (pytest.approx(0.75), sv.DIRECTION_DOWN)
+
+
+def test_a_gusts_off_report_has_no_gust_leg_error_key(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(sv, "fly", lambda model, params, work_dir, config: _synthetic_log(ft, 0.4))
+    monkeypatch.setattr(sv, "sitl_available", lambda binary: True)
+    sv.generate_and_verify_fcs(*load_design("g1"), tmp_path, DEFAULT_ASSUMPTIONS)
+    attempt = json.loads((tmp_path / "sitl_report.json").read_text())["attempts"][0]
+    assert "gust_leg_error" not in attempt
+    assert all("gust_leg_error" not in c["result"] for c in attempt["cases"])
+
+
+def test_a_gust_leg_error_is_kept_in_the_report(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _leg_errors_on({1, 2}, monkeypatch)
+    sv.generate_and_verify_fcs(*load_design("g1"), tmp_path, DEFAULT_ASSUMPTIONS,
+                               config=sv.SitlConfig(gust_cases=True))
+    attempt = json.loads((tmp_path / "sitl_report.json").read_text())["attempts"][0]
+    assert all("mission upload timed out" in c["result"]["gust_leg_error"] for c in attempt["cases"])

@@ -527,3 +527,25 @@ def test_a_cut_window_still_stalled_at_its_last_sample_is_a_limit_failure() -> N
 
 def test_a_whole_window_carries_no_detail() -> None:
     assert all(s.detail is None for s in gf.score_gust_cases(_gust_log(), LIMITS))
+
+
+# Task 14 re-review Low 2 (ruling): a window cut inside the pulse shows only in-pulse alpha, which is reported, never
+# a stall; an attitude breach inside the pulse still counts.
+def test_a_window_cut_inside_the_pulse_with_alpha_above_stall_is_an_error_not_a_limit() -> None:
+    onset: float = CASE_ONSETS["vertical_gust"]
+    stop_s: float = onset + PULSE_S / 2
+    log = _gust_log(alpha=lambda t: 14.0 if t > onset else 4.0)
+    log.truth[:] = [s for s in log.truth if s["t_s"] <= stop_s + BRIDGE_OFFSET_S]
+    vertical = _case(gf.score_gust_cases(log, LIMITS), "vertical_gust")
+    assert not vertical.limit_exceeded and not vertical.passed
+    assert vertical.error is not None and gf.WINDOW_NOT_COMPLETE in vertical.error
+
+
+def test_a_window_cut_inside_the_pulse_with_a_bank_breach_is_a_limit() -> None:
+    onset: float = CASE_ONSETS["vertical_gust"]
+    stop_s: float = onset + PULSE_S / 2
+    log = _gust_log(bank=lambda t: 50.0 if onset < t else 0.0)
+    _cut_telemetry(log, stop_s)
+    vertical = _case(gf.score_gust_cases(log, LIMITS), "vertical_gust")
+    assert vertical.attitude_limit_exceeded and vertical.limit_exceeded and vertical.error is None
+    assert vertical.detail is not None and "cut short" in vertical.detail
