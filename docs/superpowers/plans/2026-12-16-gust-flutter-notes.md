@@ -457,6 +457,27 @@ refused, so the resolver kept pass 2; with the tail gust pass 2 (6.574 kg) is re
 mm of plates), so it keeps pass 1 (as built 6.359 kg, +6.3 %, against 6.783 kg, +3.4 %). The structure source is
 "kit (cycle-resolved; model breakdown)" in both. No test pins either path.
 
+#### Task 7 fix round 1 (2026-12-19): K_gt from the yaw radius of gyration (review I1), EPP tail settings (I2)
+
+No further golden move: over the same 80 files (`task7-logs/wide-fix1.log`: 145 failed, 43 errors) the failing set
+and every first error are identical to Task 7's (`ae.txt` vs `f1e.txt`). CS-VLA 443's K_gt now comes from a yaw
+radius of gyration estimated from the booked masses on the layout (`fabrication/yaw_inertia.py`); the EPP tail spars
+keep 0.88 (sizing books them before its breakdown exists), so EPP sizing does not move. Reference loads
+(`task7-logs/probe-fix1.log`; per panel, R35 / gust):
+
+| design | K (m), l_t (m), K_gt | fin / V-tail panel | tail spars | boom 40x36 (moment, torsion, ratio) |
+|---|---|---|---|---|
+| g1 (root ×1.06) | 0.297, 0.400, 0.849 | fin 20.41 / 20.21 N → R35 now governs (was gust 20.96 at 0.88) | unchanged 3 / 4 mm rods | 1.3 N·m, 2.54 N·m, 0.015 |
+| g1_vtail | 0.332, 0.407, 0.843 | 27.16 / 25.18 N, R35 | unchanged 6x4 | unchanged, 0.052 |
+| g1_hand (AR 9.07) | 0.565, 0.487, 0.769 | fin 48.62 / 106.11 N (was 121.49), gust | fin 12x10 still (htail 8x6) | 14.0 N·m, 31.8 N·m, 0.185 (was 0.212) |
+| g1_epp_hand (9.4 m/s) | 0.475, 0.345, 0.809 | 28.19 / 37.76 N (the spar is booked at 41.07 N, K_gt 0.88), gust | unchanged 8x6 | 4.7 N·m, 19.9 N·m, 0.115 |
+
+g1_hand's resolved pass stays pass 1 (5.983 kg, as built 6.359 kg, pinned). At the as-built mass (K-70) the
+hand-launch mass (9.07 kg), kit cap (Group 1) and reserve (17.3 % >= 15 %) hold; the stall does not: 8.59 m/s
+against the 8.33 m/s hand-launch stall cap. Not a Task 7 move: at 38df6c2 its resolution (6.560 kg, as built
+6.783 kg) fails the same check at 8.47 m/s (`task7-logs/g1_hand-limits-base.log`). The design is sized onto the stall
+cap, so any cycle-resolved kit heavier as built breaks it.
+
 ## Task 6: margins with the gust cases and inserts
 
 Run 2026-12-18 on feat/gust-flutter after Task 6 (c34b0b5), host, `scripts/gust_flutter_margins.py` at the default
