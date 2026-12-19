@@ -1,0 +1,127 @@
+import { describe, expect, test } from "vitest";
+
+import { META_DOCKER, META_HOST, parseResponse, REFERENCES, RUN_PAGE, SCHEMA, withExtraChoiceField } from "../test/fixtures";
+import { BAD_RESPONSE_MESSAGE } from "./client";
+import { asMeta, asParseResponse, asReferences, asRunPage, asRunStart, asSchema } from "./guards";
+
+describe("asSchema", () => {
+  test("asSchema accepts the real schema fixture", () => {
+    expect(SCHEMA.layout[0]).toEqual({ title: "Name", keys: ["mission_name"] });
+    expect(SCHEMA.limits.mission_name_max_chars).toBe(200);
+  });
+
+  test("asSchema rejects a body without sections", () => {
+    expect(() => asSchema({ ...SCHEMA, sections: undefined })).toThrow(BAD_RESPONSE_MESSAGE);
+  });
+
+  test("asSchema rejects a number field whose bound is not a number", () => {
+    const [first, ...rest] = SCHEMA.sections;
+    const broken = { ...first!, fields: [{ ...first!.fields[0]!, min: "0" }] };
+    expect(() => asSchema({ ...SCHEMA, sections: [broken, ...rest] })).toThrow(BAD_RESPONSE_MESSAGE);
+  });
+
+  test("asSchema fills mission_name_max_chars with null when an older server omits it", () => {
+    const limits = { description_max_chars: 2000 };
+    expect(asSchema({ ...SCHEMA, limits }).limits).toEqual({ description_max_chars: 2000, mission_name_max_chars: null });
+  });
+
+  test("asSchema keeps numeric choice values as numbers", () => {
+    const values = (SCHEMA.choices["group_constraint"] ?? []).map((o) => o.value);
+    expect(values).toContain("auto");
+    expect(values.some((v) => typeof v === "number")).toBe(true);
+  });
+
+  test("asSchema rejects a choice option whose value is an object", () => {
+    const choices = { ...SCHEMA.choices, odd: [{ value: { a: 1 }, label: "Odd" }] };
+    expect(() => asSchema({ ...SCHEMA, choices })).toThrow(BAD_RESPONSE_MESSAGE);
+  });
+});
+
+describe("withExtraChoiceField", () => {
+  test("adds the sensor type field placed after the first key of the named section", () => {
+    const section = SCHEMA.layout[1]!;
+    const schema = withExtraChoiceField(SCHEMA, section.title);
+
+    expect(schema.choices["payload_sensor_type"]).toEqual([
+      { value: "unstated", label: "Not stated" },
+      { value: "eo", label: "EO camera" },
+    ]);
+    expect(schema.labels["payload_sensor_type"]).toBe("Sensor type (Custom payload)");
+    expect(schema.defaults["payload_sensor_type"]).toBe("unstated");
+    expect(schema.layout[1]!.keys).toEqual([section.keys[0], "payload_sensor_type", ...section.keys.slice(1)]);
+    expect(SCHEMA.defaults["payload_sensor_type"]).toBeUndefined();
+  });
+
+  test("leaves the layout alone when no section is named", () => {
+    expect(withExtraChoiceField(SCHEMA).layout).toEqual(SCHEMA.layout);
+  });
+});
+
+describe("asReferences", () => {
+  test("accepts the real references fixture", () => {
+    expect(REFERENCES.length).toBeGreaterThan(0);
+    expect(REFERENCES.every((r) => typeof r.requirements === "object")).toBe(true);
+  });
+
+  test("rejects a body that is not a list", () => {
+    expect(() => asReferences({ items: [] })).toThrow(BAD_RESPONSE_MESSAGE);
+  });
+
+  test("rejects a reference whose image_url is a number", () => {
+    expect(() => asReferences([{ ...REFERENCES[0]!, image_url: 3 }])).toThrow(BAD_RESPONSE_MESSAGE);
+  });
+});
+
+describe("asMeta", () => {
+  test("accepts both meta fixtures", () => {
+    expect(asMeta(META_HOST)).toEqual(META_HOST);
+    expect(asMeta(META_DOCKER).depths.every((d) => d.available)).toBe(true);
+  });
+
+  test("rejects an unknown depth id", () => {
+    const depths = [{ id: "turbo", label: "Turbo", available: true, hint: null }];
+    expect(() => asMeta({ ...META_HOST, depths })).toThrow(BAD_RESPONSE_MESSAGE);
+  });
+});
+
+describe("asParseResponse", () => {
+  test("asParseResponse gives each note no fields when an older server omits note_fields", () => {
+    const { note_fields, ...old } = parseResponse({ notes: ["a", "b"] });
+    expect(note_fields).toEqual([[], []]);
+    expect(asParseResponse(old).note_fields).toEqual([[], []]);
+  });
+
+  test("keeps note_fields when the server sends them", () => {
+    const body = parseResponse({ notes: ["assumed 18 m/s"], note_fields: [["cruise_speed_ms"]] });
+    expect(asParseResponse(body).note_fields).toEqual([["cruise_speed_ms"]]);
+  });
+
+  test("rejects an unknown status", () => {
+    expect(() => asParseResponse({ ...parseResponse({}), status: "maybe" })).toThrow(BAD_RESPONSE_MESSAGE);
+  });
+
+  test("rejects note_fields whose length differs from notes", () => {
+    expect(() => asParseResponse(parseResponse({ notes: ["a"], note_fields: [] }))).toThrow(BAD_RESPONSE_MESSAGE);
+  });
+});
+
+describe("asRunStart and asRunPage", () => {
+  test("asRunStart accepts a job id or a clarification", () => {
+    expect(asRunStart({ job_id: "j1", clarification: null })).toEqual({ job_id: "j1", clarification: null });
+    expect(asRunStart({ job_id: null, clarification: "Which frame?" }).clarification).toBe("Which frame?");
+  });
+
+  test("asRunStart rejects a numeric job id", () => {
+    expect(() => asRunStart({ job_id: 1, clarification: null })).toThrow(BAD_RESPONSE_MESSAGE);
+  });
+
+  test("asRunPage accepts the error status and an unknown one", () => {
+    expect(asRunPage(RUN_PAGE).items.map((i) => i.status)).toEqual(["converged", "error", "mystery"]);
+  });
+
+  test("asRunPage rejects a page without has_more", () => {
+    const { has_more, ...rest } = RUN_PAGE;
+    expect(has_more).toBe(false);
+    expect(() => asRunPage(rest)).toThrow(BAD_RESPONSE_MESSAGE);
+  });
+});
