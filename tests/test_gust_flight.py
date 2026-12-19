@@ -8,7 +8,7 @@ design in ArduPilot SITL with the gusts on and checks that ArduPilot's own airsp
 
 import json
 import math
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Final, Optional
@@ -215,6 +215,10 @@ def test_recovery_time_uses_the_band_and_the_noise_floor() -> None:
     assert gf.recovery_time_s(times, noise, onset, end, ft.STEP_HOLD_S) == 0.0
     _, offset = _series(lambda t: 0.0 if t < onset else 5.0)  # never comes back
     assert gf.recovery_time_s(times, offset, onset, end, ft.STEP_HOLD_S) == ft.STEP_HOLD_S
+    assert gf.characterise_recovery(times, offset, onset, end, ft.STEP_HOLD_S) == gf.RecoveryCharacter(
+        ft.STEP_HOLD_S, settled=False, residual=5.0)
+    settled = gf.characterise_recovery(times, decay, onset, end, ft.STEP_HOLD_S)
+    assert settled.settled and settled.residual == pytest.approx(5.0 * math.exp(-(times[-1] - end) / tau))
 
 
 # --------------------------------------------------------------------------------------------- the scoring ---
@@ -245,7 +249,8 @@ def _case(scores: tuple[gf.GustCaseScore, ...], case: str) -> gf.GustCaseScore:
 def test_a_clean_leg_passes_every_case() -> None:
     scores = gf.score_gust_cases(_gust_log(), LIMITS)
     assert [s.case for s in scores] == ["vertical_gust", "lateral_gust", "crosswind"]
-    assert all(s.passed and not s.limit_exceeded and not s.recovery_only_failure for s in scores)
+    assert all(s.passed and not s.limit_exceeded for s in scores)
+    assert all(s.track_settled and s.altitude_settled and s.time_above_stall_s == 0.0 for s in scores)
 
 
 def test_an_in_pulse_alpha_peak_is_reported_not_a_stall() -> None:
@@ -255,29 +260,55 @@ def test_an_in_pulse_alpha_peak_is_reported_not_a_stall() -> None:
     assert vertical.max_alpha_deg == 25.0 and not vertical.stalled and vertical.passed
 
 
-def test_alpha_above_stall_after_the_pulse_is_a_stall() -> None:
+# Ruling 2026-12-19 (user): "Gate on safety, report the rest". A case fails only on (a) attitude beyond the flown
+# limits or (b) a sustained stall, alpha still above the stall alpha at the end of the window; the rest is reported.
+G1_STALL_ALPHA_DEG: Final[float] = 8.892144368038533  # gust_limits for the saved G1 (Docker run 2026-12-19)
+G1_REBOUND_PEAK_DEG: Final[float] = 12.24  # the G1 vertical gust's short-period rebound, truth 0.2-0.4 s after the pulse
+G1_REBOUND_S: Final[tuple[float, float]] = (0.2, 0.4)
+
+
+def test_the_g1_post_pulse_stall_overshoot_is_reported_and_passes() -> None:
     end: float = CASE_ONSETS["vertical_gust"] + PULSE_S
-    scores = gf.score_gust_cases(_gust_log(alpha=lambda t: 14.0 if end + 1.0 < t < end + 1.2 else 4.0), LIMITS)
+    rebound = lambda t: G1_REBOUND_PEAK_DEG if end + G1_REBOUND_S[0] <= t < end + G1_REBOUND_S[1] else 4.0  # noqa: E731
+    scores = gf.score_gust_cases(_gust_log(alpha=rebound), replace(LIMITS, stall_alpha_deg=G1_STALL_ALPHA_DEG))
+    vertical = _case(scores, "vertical_gust")
+    assert vertical.passed and not vertical.stalled and not vertical.limit_exceeded
+    assert vertical.post_pulse_peak_alpha_deg == G1_REBOUND_PEAK_DEG
+    assert vertical.time_above_stall_s == pytest.approx(G1_REBOUND_S[1] - G1_REBOUND_S[0], abs=SCRIPTED_STEP_S)
+
+
+def test_a_stall_still_there_at_the_end_of_the_window_fails() -> None:
+    end: float = CASE_ONSETS["vertical_gust"] + PULSE_S
+    scores = gf.score_gust_cases(_gust_log(alpha=lambda t: 14.0 if t > end + 1.0 else 4.0), LIMITS)
     vertical = _case(scores, "vertical_gust")
     assert vertical.stalled and not vertical.passed and vertical.limit_exceeded
-    assert not vertical.recovery_only_failure
+    assert vertical.time_above_stall_s == pytest.approx(ft.STEP_HOLD_S - 1.0, abs=2 * SCRIPTED_STEP_S)
 
 
 def test_bank_beyond_the_roll_limit_fails_the_case() -> None:
     onset: float = CASE_ONSETS["lateral_gust"]
     scores = gf.score_gust_cases(_gust_log(bank=lambda t: -50.0 if onset + 0.5 < t < onset + 0.6 else 0.0), LIMITS)
     lateral = _case(scores, "lateral_gust")
-    assert lateral.peak_bank_deg == 50.0 and lateral.limit_exceeded and not lateral.passed
+    assert lateral.peak_bank_deg == 50.0 and lateral.attitude_limit_exceeded and lateral.limit_exceeded
+    assert not lateral.passed and not lateral.stalled
     assert _case(scores, "vertical_gust").passed
 
 
-def test_slow_track_recovery_alone_is_a_recovery_only_failure() -> None:
+def test_slow_track_recovery_is_reported_not_failed() -> None:
     onset: float = CASE_ONSETS["crosswind"]
     scores = gf.score_gust_cases(_gust_log(xtrack=lambda t: 0.0 if t < onset else 8.0 * math.exp(-(t - onset) / 2.0)),
                                  LIMITS)
     crosswind = _case(scores, "crosswind")
     assert crosswind.track_recovery_s == pytest.approx(2.0 * math.log(20), abs=0.05)  # ~6 s > MAX_SETTLING_S
-    assert not crosswind.passed and crosswind.recovery_only_failure and not crosswind.limit_exceeded
+    assert crosswind.passed and not crosswind.limit_exceeded
+
+
+def test_a_track_that_never_settles_is_reported_with_its_residual_and_passes() -> None:
+    onset: float = CASE_ONSETS["crosswind"]
+    scores = gf.score_gust_cases(_gust_log(xtrack=lambda t: 0.0 if t < onset else 5.0), LIMITS)
+    crosswind = _case(scores, "crosswind")
+    assert crosswind.track_recovery_s == ft.STEP_HOLD_S and not crosswind.track_settled
+    assert crosswind.track_residual_m == 5.0 and crosswind.passed
 
 
 def test_an_event_never_reached_scores_as_not_flown() -> None:
@@ -285,7 +316,7 @@ def test_an_event_never_reached_scores_as_not_flown() -> None:
     assert [s.case for s in scores] == ["vertical_gust", "lateral_gust", "crosswind"]
     for missing in ("lateral_gust", "crosswind"):
         case = _case(scores, missing)
-        assert case.error == "not flown" and not case.passed and case.limit_exceeded
+        assert case.error == "not flown" and not case.passed
 
 
 def test_only_the_final_restart_epoch_is_scored() -> None:
@@ -407,6 +438,7 @@ def test_g1_flies_the_gust_leg_and_its_pitot_sees_the_gust(tmp_path: Path, monke
                                                            "scores": [asdict(s) for s in scores]}, indent=1))
     assert [s.case for s in scores] == ["vertical_gust", "lateral_gust", "crosswind"]
     assert all(s.error is None for s in scores), scores
+    assert next(s for s in scores if s.case == "vertical_gust").passed, scores  # ruling 2026-12-19
     vertical = next(r for r in log.wind_events if r.case == "vertical_gust")
     assert vertical.bridge_t_s is not None
     hold_s: float = vertical.duration_s + ft.STEP_HOLD_S
