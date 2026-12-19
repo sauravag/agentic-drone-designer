@@ -25,8 +25,8 @@ from src.tools.structures.gust_basis import (
 )
 
 __all__ = [
-    "MID_SPAN", "NACA_FOUR_DIGIT_BASIS", "WING_SURFACE", "FlutterEstimate", "PanelGeometry",
-    "comparison_text", "effective_shear_modulus_pa", "estimate_flutter", "flutter_parameter_pa", "flutter_speed_ms", "flutter_text",
+    "MID_SPAN", "NACA_FOUR_DIGIT_BASIS", "WING_SURFACE", "FlutterEstimate", "PanelGeometry", "comparison_text",
+    "effective_shear_modulus_pa", "estimate_flutter", "flutter_parameter_pa", "flutter_speed_ms", "flutter_text",
     "in_calibrated_range", "pressure_ratio", "required_flutter_speed_ms", "section_thickness_ratio",
 ]
 

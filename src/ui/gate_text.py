@@ -16,6 +16,7 @@ from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE
 from src.tools.sizing import layouts
 from src.tools.sizing.reserve import RESERVE_MIN, installed_reserve
 from src.tools.sizing.topology import GROUP3_UPPER_KG, select_airframe
+from src.tools.structures.gust_basis import FLUTTER_MARGIN_ON_VD
 from src.units import PERCENT
 from src.ui.agent_service import AgentRunView
 from src.ui.plain_labels import AIRFRAME_WORDS
@@ -232,18 +233,20 @@ def _named(gate: Mapping[str, Any]) -> str:
 
 
 def _flutter(gate: Mapping[str, Any], view: AgentRunView) -> str:
-    """Task 11 (Task 16 may refine the wording): a gated surface short of 1.22 V_D, or an advisory estimate below it."""
+    """Task 11 (Task 16 may refine the wording): a gated surface short of the AEP-83 UL.8 margin on V_D, or an
+    advisory estimate below it."""
+    margin = f"{FLUTTER_MARGIN_ON_VD:g} × the design dive speed"
     if gate.get("gated") is False or gate.get("status") == "not gated":
         if view.cad is None or view.cad.structure_checks is None:
             return "Flutter: not assessed (no laser-cut kit)."
-        below = "; an advisory estimate is below 1.22 × the design dive speed (a warning)" if gate.get("warned") else ""
+        below = f"; an advisory estimate is below {margin} (a warning)" if gate.get("warned") else ""
         return f"Flutter: every surface is outside NACA TN 4197's calibrated range (advisory estimates only){below}."
     if not gate.get("passed"):
-        return f"A surface may flutter below 1.22 × the design dive speed: {_named(gate)}."
+        return f"A surface may flutter below {margin}: {_named(gate)}."
     if gate.get("warned"):
-        return ("Every gated surface clears 1.22 × the design dive speed; an advisory flutter estimate is below it "
-                "(a warning, not a failure).")
-    return "Every surface clears 1.22 × the design dive speed for flutter (NACA TN 4197, estimate)."
+        return (f"Every gated surface clears {margin}; an advisory flutter estimate is below it (a warning, not a "
+                "failure).")
+    return f"Every surface clears {margin} for flutter (NACA TN 4197, estimate)."
 
 
 def _flight_gust(gate: Mapping[str, Any], view: AgentRunView) -> str:

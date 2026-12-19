@@ -465,10 +465,15 @@ def smallest_passing(cases: tuple[LoadCase, ...], depth_m: float, settings: Fabr
                      accept: Callable[[TubeStock], bool] = lambda _t: True) -> Optional[TubeStock]:
     """The lightest stock tube or rod (K-35; ties to the smaller OD) no wider than `depth_m` that carries the load
     cases and that `accept` takes (Task 10: a gated tail's flutter requirement)."""
+    return next((t for t in passing_stock(cases, depth_m, settings) if accept(t)), None)
+
+
+def passing_stock(cases: tuple[LoadCase, ...], depth_m: float,
+                  settings: FabricationSettings) -> tuple[TubeStock, ...]:
+    """Every stock tube or rod no wider than `depth_m` that carries the load cases, lightest first (K-35)."""
     rods = tuple(TubeStock(od_m=r, id_m=0.0) for r in settings.rods_m)
-    stock = lightest_first((*settings.tubes, *rods))
-    return next((t for t in stock if t.od_m <= depth_m + FIT_EPS_M and _passes(t, cases, settings) and accept(t)),
-                None)
+    return tuple(t for t in lightest_first((*settings.tubes, *rods))
+                 if t.od_m <= depth_m + FIT_EPS_M and _passes(t, cases, settings))
 
 
 # --------------------------------------------------------------------------------------- wing box ---

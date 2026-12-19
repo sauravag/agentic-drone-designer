@@ -47,8 +47,8 @@ from src.tools.sizing.epp_mass import (BlockSizes, EppFoam, airfoil_thickness_ra
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import TRACTOR_PROPELLER, layout_spec
 from src.tools.structures.gust_loads import wing_gust_basis
-from src.tools.structures.spar_tube import (WingSparInputs, epp_tail_spar, epp_wing_spar, spar_insert_notes,
-                                            wing_spar_mass_kg)
+from src.tools.structures.spar_tube import (WingSparInputs, epp_tail_search_text, epp_tail_spar, epp_wing_spar,
+                                            spar_insert_notes, wing_spar_mass_kg)
 from src.units import MM_PER_M
 
 TailSparMembers = dict[str, tuple[SparSegment, ...]]  # each tail surface's panel spar members, by surface name
@@ -204,6 +204,15 @@ def epp_tail_spars(sizing: SizingOutput, settings: FabricationSettings) -> TailS
         except SparTubeError as exc:
             raise KitUnavailable(f"EPP tail ({surface.name}): {exc}") from exc
     return spars
+
+
+def epp_tail_flutter_tried(sizing: SizingOutput, settings: FabricationSettings,
+                           members: Mapping[str, Sequence[SparSegment]], surface_name: str) -> str:
+    """What `epp_tail_spars`' flutter search did for `surface_name` (`spar_tube.epp_tail_search_text`), on the panel
+    inputs sizing chose its spar from."""
+    surface = next(s for s in sizing.tail_surfaces if s.name == surface_name)
+    inputs = tail_panel_inputs(surface, kit_epp_foam(sizing), wing_gust_basis(sizing), settings)
+    return epp_tail_search_text(members[surface_name], inputs, settings)
 
 
 def root_rib_parts(wing_parts: Sequence[KitPart]) -> tuple[KitPart, ...]:

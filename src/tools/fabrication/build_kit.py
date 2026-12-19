@@ -103,7 +103,7 @@ from src.tools.fabrication.spar_inserts import (CutLengths, insert_host_label, i
 from src.tools.fabrication.rib_outline import camber_point
 from src.tools.fabrication.structure_checks import flutter_altitude_m, structure_checks, tail_members_from_tubes
 from src.tools.fabrication.tail_boom import BoomTipMass, tail_boom_check
-from src.tools.fabrication.tail_spars import tail_spar_tubes
+from src.tools.fabrication.tail_spars import tail_flutter_tried, tail_spar_tubes
 from src.tools.fabrication.tubes import (
     FIT_EPS_M,
     ROOT_SPAN_M,
@@ -707,6 +707,13 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
 def _structure(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, tail: AirfoilShape,
                spar: SparPlan, surfaces: KitSurfaces, settings: FabricationSettings) -> StructureChecks:
     """Task 10: the gust and flutter checks of what the kit built: its spar and tail members (sizing's EPP members,
-    else each surface's stock tube as the kit runs it, `tail_members_from_tubes`), at the flutter altitude."""
-    members = surfaces.tail_members or tail_members_from_tubes(layout, surfaces.tail_roots, tail, settings)
-    return structure_checks(sizing, layout, airfoil, spar, members, settings, flutter_altitude_m(sizing))
+    else each surface's stock tube as the kit runs it, `tail_members_from_tubes`), at the flutter altitude; a gated
+    tail left short asks the spar choice that picked its members what it tried (Task 11 fix round 1)."""
+    if surfaces.tail_members:
+        members = surfaces.tail_members
+        tried = functools.partial(epp_kit.epp_tail_flutter_tried, sizing, settings, members)
+    else:
+        members = tail_members_from_tubes(layout, surfaces.tail_roots, tail, settings)
+        tried = functools.partial(tail_flutter_tried, sizing, layout, tail, settings)
+    return structure_checks(sizing, layout, airfoil, spar, members, settings, flutter_altitude_m(sizing),
+                            tail_fix_tried=tried)

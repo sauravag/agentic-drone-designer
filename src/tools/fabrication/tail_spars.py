@@ -3,21 +3,25 @@
 Moved out of `wing_parts` (Task 10 fix round 1, a pure move): each surface takes the lightest stock tube or rod that
 carries its root moment (`tail_spar_loads`), fits the root's usable depth and, where its panel is gated, closes its
 TN 4197 flutter requirement (`structure_checks.tail_flutter_accept`); when none closes it, the lightest passing
-strength (the shortfall is reported, never refused). The ribs that carry it are `wing_parts.tail_ribs`.
+strength (the shortfall is reported, never refused), and `tail_flutter_tried` says what that search tried for the
+critic's flutter gate (Task 11 fix round 1). The ribs that carry it are `wing_parts.tail_ribs`.
 """
 
-from typing import Callable, Mapping
+from typing import Callable, Mapping, Optional
 
 from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape
 from src.tools.aero_cad.layout import AircraftLayout, PlacedTailSurface
-from src.tools.fabrication.structure_checks import tail_flutter_accept
+from src.tools.fabrication.structure_checks import tail_flutter_accept, tail_panel_geometry, tail_tube_flutter
 from src.tools.fabrication.tail_boom import tail_panel_load_n
-from src.tools.fabrication.tubes import KitUnavailable, elliptic_root_moment_nm, smallest_passing
+from src.tools.fabrication.tubes import KitUnavailable, elliptic_root_moment_nm, passing_stock, smallest_passing
 from src.tools.fabrication.wing_parts import TailSpars, has_root_block, panel_planform, panel_start_m, spar_depth_at
+from src.tools.structures import flutter
+from src.tools.structures.flutter import flutter_text
+from src.units import MM_PER_M
 
-__all__ = ["TailSparLoads", "TailSpars", "tail_spar_loads", "tail_spar_tubes"]
+__all__ = ["TailSparLoads", "TailSpars", "tail_flutter_tried", "tail_spar_loads", "tail_spar_tubes"]
 
 TailSparLoads = Mapping[str, float]  # bending moment at each surface's panel spar root (N m), by surface name
 
@@ -43,7 +47,7 @@ def _tail_spar_tube(surface: PlacedTailSurface, root_m: float, moment_nm: float,
     """The lightest stock tube or rod that carries `moment_nm` at the root, fits the root's usable depth and closes
     the flutter requirement (`flutter_ok`); when none closes it, the lightest passing strength (the shortfall is
     reported by the structure checks, never refused)."""
-    depth = spar_depth_at(panel_planform(surface), airfoil, settings, root_doubler_m=None)(root_m)
+    depth = _root_depth_m(surface, root_m, airfoil, settings)
     cases = ((moment_nm, 0.0),)
     tube = smallest_passing(cases, depth, settings, flutter_ok) or smallest_passing(cases, depth, settings)
     if tube is None:
@@ -53,6 +57,41 @@ def _tail_spar_tube(surface: PlacedTailSurface, root_m: float, moment_nm: float,
             f"{depth * 1e3:.1f} mm root depth at {station} = {root_m:.3f} m"
         )
     return tube
+
+
+def _root_depth_m(surface: PlacedTailSurface, root_m: float, airfoil: AirfoilShape,
+                  settings: FabricationSettings) -> float:
+    return spar_depth_at(panel_planform(surface), airfoil, settings, root_doubler_m=None)(root_m)
+
+
+def _stock_label(tube: TubeStock) -> str:
+    od, bore = tube.od_m * MM_PER_M, tube.id_m * MM_PER_M
+    return f"{od:g}x{bore:g} mm tube" if tube.id_m > 0.0 else f"{od:g} mm rod"
+
+
+def tail_flutter_tried(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
+                       settings: FabricationSettings, surface_name: str) -> Optional[str]:
+    """What `tail_spar_tubes`' flutter search tried on `surface_name`, when it ran (the panel is gated, decided on
+    the same panel as `tail_flutter_accept`) and no tube closed it: every stock tube or rod that carries the load and
+    fits the root depth, and the highest estimate among those that reach the 50 % station. None when no search ran or one tube closed it."""
+    surface = next(t for t in layout.tail_surfaces if t.name == surface_name)
+    if not flutter.in_calibrated_range(tail_panel_geometry(layout, surface, airfoil, settings)):
+        return None
+    root_m = panel_start_m(layout, surface, settings)
+    depth = _root_depth_m(surface, root_m, airfoil, settings)
+    tried = passing_stock(((tail_spar_loads(sizing, layout, settings)[surface_name], 0.0),), depth, settings)
+    estimates = [(t, tail_tube_flutter(sizing, layout, surface, t, airfoil, settings)) for t in tried]
+    if not tried or any(e is not None and e.passes for _, e in estimates):
+        return None
+    assessed = [(t, e) for t, e in estimates if e is not None]
+    if assessed:
+        tube, best = max(assessed, key=lambda pair: pair[1].flutter_speed_ms)
+        best_text = f"the highest estimate is {flutter_text(best)} with the {_stock_label(tube)}"
+    else:
+        best_text = "none runs out past the panel's 50 % station"
+    return (f"the tail spar choice tried every stock tube or rod that carries its load and fits its "
+            f"{depth * MM_PER_M:.1f} mm root depth ({', '.join(_stock_label(t) for t in tried)}); none closes it; "
+            f"{best_text}")
 
 
 def tail_spar_tubes(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,

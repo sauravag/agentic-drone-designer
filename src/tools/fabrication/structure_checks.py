@@ -40,12 +40,13 @@ __all__ = [
     "NACA_FOUR_DIGIT_BASIS", "NO_BALANCING_NOTE", "TAIL_TORSION_NOTE", "WING_SURFACE", "SparEndsInboard",
     "flutter_altitude_m", "flutter_record", "member_at", "section_thickness_ratio", "structure_checks", "tail_flutter",
     "tail_flutter_accept", "tail_gust_records", "tail_members_from_tubes", "tail_panel_geometry", "tail_spar_end_m",
-    "wing_flutter", "wing_panel_geometry",
+    "tail_tube_flutter", "wing_flutter", "wing_panel_geometry",
 ]
 
 NO_BALANCING_NOTE: Final[str] = (
     "No trim balancing tail load is available when the kit is planned: each tail takes the gust increment alone "
     "(CS-VLA 425/443) or its R35 load, whichever is larger.")
+TailFixTried = Callable[[str], Optional[str]]  # a tail's name -> what its spar choice tried for flutter
 TAIL_TORSION_NOTE: Final[str] = (
     "Tail flutter stiffness is an estimate: GJ is the tail's carbon spar alone at the panel's mid-span; the ribs, "
     "film covering and any foam are credited with no torsional stiffness (conservative).")
@@ -143,12 +144,26 @@ def tail_flutter_accept(sizing: SizingOutput, layout: AircraftLayout, surface: P
     v_cruise_ms, altitude_m = wing_gust_basis(sizing).v_cruise_ms, flutter_altitude_m(sizing)
 
     def accept(tube: TubeStock) -> bool:
-        member = _tail_member(layout, surface, tube, tail_airfoil, settings)
-        try:
-            return tail_flutter(layout, surface, (member,), tail_airfoil, settings, v_cruise_ms, altitude_m).passes
-        except SparEndsInboard:
-            return False
+        estimate = _tube_flutter(layout, surface, tube, tail_airfoil, settings, v_cruise_ms, altitude_m)
+        return estimate is not None and estimate.passes
     return accept
+
+
+def tail_tube_flutter(sizing: SizingOutput, layout: AircraftLayout, surface: PlacedTailSurface, tube: TubeStock,
+                      tail_airfoil: AirfoilShape, settings: FabricationSettings) -> Optional[FlutterEstimate]:
+    """`tube`'s TN 4197 estimate on `surface` as the kit runs it (`tail_spar_end_m`); None when it ends inboard of
+    the 50 % station (no GJ to credit)."""
+    return _tube_flutter(layout, surface, tube, tail_airfoil, settings, wing_gust_basis(sizing).v_cruise_ms,
+                         flutter_altitude_m(sizing))
+
+
+def _tube_flutter(layout: AircraftLayout, surface: PlacedTailSurface, tube: TubeStock, tail_airfoil: AirfoilShape,
+                  settings: FabricationSettings, v_cruise_ms: float, altitude_m: float) -> Optional[FlutterEstimate]:
+    member = _tail_member(layout, surface, tube, tail_airfoil, settings)
+    try:
+        return tail_flutter(layout, surface, (member,), tail_airfoil, settings, v_cruise_ms, altitude_m)
+    except SparEndsInboard:
+        return None
 
 
 def _tail_member(layout: AircraftLayout, surface: PlacedTailSurface, tube: TubeStock, tail_airfoil: AirfoilShape,
@@ -211,13 +226,16 @@ def _unassessed_record(surface: str, panel: PanelGeometry, required_ms: float, r
 
 def _tail_flutter_record(layout: AircraftLayout, surface: PlacedTailSurface, members: Sequence[SparSegment],
                          tail_airfoil: AirfoilShape, settings: FabricationSettings, v_cruise_ms: float,
-                         altitude_m: float) -> FlutterRecord:
+                         altitude_m: float, fix_tried: Optional[TailFixTried]) -> FlutterRecord:
+    """The tail's record; a gated estimate left short asks its spar choice what it tried (`fix_tried`, called only
+    then). An unassessed tail carries its reason in `note` and no search."""
     try:
-        return flutter_record(tail_flutter(layout, surface, members, tail_airfoil, settings, v_cruise_ms,
-                                           altitude_m))
+        estimate = tail_flutter(layout, surface, members, tail_airfoil, settings, v_cruise_ms, altitude_m)
     except SparEndsInboard as exc:
         return _unassessed_record(surface.name, tail_panel_geometry(layout, surface, tail_airfoil, settings),
                                   required_flutter_speed_ms(v_cruise_ms, altitude_m), str(exc))
+    short = estimate.gated and not estimate.passes
+    return flutter_record(estimate, fix_tried(surface.name) if short and fix_tried is not None else None)
 
 
 def _gust_record(case: WingGustCase) -> GustLoadRecord:
@@ -227,16 +245,18 @@ def _gust_record(case: WingGustCase) -> GustLoadRecord:
 
 def structure_checks(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan,
                      tail_members: Mapping[str, Sequence[SparSegment]], settings: FabricationSettings,
-                     altitude_m: float) -> StructureChecks:
+                     altitude_m: float, *, tail_fix_tried: Optional[TailFixTried] = None) -> StructureChecks:
     """The built airframe's wing gust cases, tail gust loads and flutter estimates (the wing, then each tail) at
-    `altitude_m`. ValueError when the sizing record carries no cruise speed."""
+    `altitude_m`. A gated wing left short carries the best fix its spar choice tried; a gated tail left short carries
+    what `tail_fix_tried` (its spar choice: `tail_spars.tail_flutter_tried`, `epp_kit.epp_tail_flutter_tried`) says
+    it tried. ValueError when the sizing record carries no cruise speed."""
     basis = wing_gust_basis(sizing)
     cases = wing_gust_cases(basis)
     tail_airfoil = load_airfoil(TAIL_AIRFOIL_NAME)
     wing = flutter_record(wing_flutter(spar, layout, airfoil, settings, basis.v_cruise_ms, altitude_m),
                           _wing_fix_tried(spar))
     tails = tuple(_tail_flutter_record(layout, t, tail_members[t.name], tail_airfoil, settings, basis.v_cruise_ms,
-                                       altitude_m) for t in layout.tail_surfaces)
+                                       altitude_m, tail_fix_tried) for t in layout.tail_surfaces)
     return StructureChecks(
         altitude_m=altitude_m,
         wing_gust=tuple(_gust_record(case) for case in cases),

@@ -208,7 +208,7 @@ def test_a_gated_short_record_without_a_recorded_fix_claims_no_search() -> None:
     for surface in ("wing", "htail"):
         detail = critic.flutter_gate(_cad(_record(surface, HTAIL_FLUTTER_MS, gated=True))).detail
         assert detail.endswith(f"; {critic.FLUTTER_NO_FIX_RECORDED}"), surface
-        assert "tries" not in detail and "tried" not in detail, surface
+        assert "tried every" not in detail and "D-box" not in detail and "best fix" not in detail, surface
 
 
 def test_an_unassessed_gated_tail_says_why_and_claims_no_search() -> None:  # review Minor 1
@@ -239,7 +239,7 @@ def test_a_built_up_tail_no_tube_closes_records_the_search(g1, monkeypatch: pyte
         text = tail_spars.tail_flutter_tried(sizing, layout, TAIL_AIRFOIL, DEFAULT_FABRICATION, surface.name)
         assert text is not None and text.startswith("the tail spar choice tried every stock tube or rod that carries "
                                                     "its load and fits its "), surface.name
-        assert "none closes it; the stiffest reaches flutter" in text and "short by" in text, surface.name
+        assert "none closes it; the highest estimate is flutter" in text and "short by" in text, surface.name
 
 
 def test_a_built_up_tail_that_closes_or_is_advisory_records_no_search(g1, monkeypatch: pytest.MonkeyPatch) -> None:

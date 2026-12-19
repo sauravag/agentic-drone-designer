@@ -31,6 +31,7 @@ from src.schemas.knobs import (CD0_CORRECTION_KEY, GUST_RATING_KEY, MIN_POD_DIAM
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import (NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, FailureKind, OverwrapPodGrowth,
                                SizingOutput)
+from src.schemas.structure import FlutterRecord, StructureChecks
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, ld_deviations
 from src.tools.as_built.agreement import as_built_agreement
 from src.tools.fabrication.spar_inserts import MAX_INSERTS_PER_MEMBER
@@ -39,8 +40,7 @@ from src.tools.sizing.layouts import StaticMarginBand
 from src.tools.sizing.mission_solver import reserve_fraction
 from src.tools.sizing.reserve import RESERVE_MIN, installed_reserve  # re-exported: the critic's gate 4
 from src.tools.sizing.topology import GROUP1_UPPER_KG, GROUP2_UPPER_KG, GROUP3_UPPER_KG
-from src.schemas.structure import FlutterRecord, StructureChecks
-from src.tools.structures.flutter import WING_SURFACE, comparison_text
+from src.tools.structures.flutter import comparison_text
 from src.tools.structures.gust_basis import FLUTTER_MARGIN_ON_VD, TN4197_PANEL_AR_RANGE, TN4197_THICKNESS_RANGE
 from src.tools.structures.gust_loads import rating_warning
 
@@ -75,12 +75,8 @@ GUST_RATING_REASON: Final[str] = ("the capacity levers stopped at a hard limit: 
                                   "gust that closes within it (Task 6 decision A)")
 FLUTTER_GATE: Final[GateName] = "flutter"
 FLUTTER_NOT_ASSESSED: Final[str] = "not assessed (no laser-cut kit)"
-# What the structure choice tried before it kept a gated surface short (Tasks 9-10): every gated record that fails
-# went through these, so the gate can say so without re-running them.
-TAIL_FLUTTER_TRIED: Final[str] = ("no stock tube or rod that carries its load and fits its root depth closes it (the "
-                                  "tail spar choice tries them lightest first)")
-WING_FLUTTER_TRIED: Final[str] = ("the spar choice tried the balsa D-box ladder, then every stiffer root that builds; "
-                                  "none closes it")
+# A gated short record that carries no `fix_tried` (a record saved before it existed): no search is claimed
+FLUTTER_NO_FIX_RECORDED: Final[str] = "no fix tried is recorded for it"
 
 
 @dataclass(frozen=True)
@@ -106,8 +102,6 @@ class GateResult:
     # the as-built agreement gate: False when those limits could not be re-checked (`limit_failures` then names what
     # is missing, never a breach)
     limits_checked: bool = True
-
-
     # the flutter gate (and the flight-gust gate, Task 15): the surfaces or cases that failed, in order
     failed_cases: tuple[str, ...] = ()
 
@@ -162,20 +156,21 @@ def flutter_gate(cad: CADArtifacts) -> GateResult:
 
 
 def _flutter_surface_text(record: FlutterRecord, altitude_m: float) -> str:
-    """One surface: a gated estimate against 1.22 V_D (with what was tried when short), an unassessed surface with
-    its reason, or an advisory estimate with its margin and the parameter outside the range."""
+    """One surface: an unassessed surface with its reason (gated: counted short; advisory: flagged), an advisory
+    estimate with its margin and the parameter outside the range, or a gated estimate against 1.22 V_D, which when
+    short quotes the fix the structure choice recorded trying (`fix_tried`) and never claims one it did not record."""
+    if record.note is not None:
+        unassessed = f"{record.surface}: not assessed ({record.note})"
+        if not record.gated:
+            return f"{unassessed} (advisory: {_outside_range(record)})"
+        return (f"{unassessed}, counted short of {FLUTTER_MARGIN_ON_VD:g} V_D {record.required_ms:.1f} m/s")
     if not record.gated:
         return (f"{record.surface}: {record.flutter_speed_ms:.1f} m/s vs {record.required_ms:.1f} m/s, margin "
                 f"{record.flutter_speed_ms / record.required_ms:.2f} (advisory: {_outside_range(record)})")
-    if record.note is not None:
-        text = (f"{record.surface}: not assessed ({record.note}), counted short of {FLUTTER_MARGIN_ON_VD:g} V_D "
-                f"{record.required_ms:.1f} m/s")
-    else:
-        text = f"{record.surface}: {comparison_text(record.flutter_speed_ms, record.required_ms, altitude_m)}"
+    text = f"{record.surface}: {comparison_text(record.flutter_speed_ms, record.required_ms, altitude_m)}"
     if record.passed:
         return text
-    tried = record.fix_tried or (WING_FLUTTER_TRIED if record.surface == WING_SURFACE else TAIL_FLUTTER_TRIED)
-    return f"{text}; {tried}"
+    return f"{text}; {record.fix_tried or FLUTTER_NO_FIX_RECORDED}"
 
 
 def _outside_range(record: FlutterRecord) -> str:

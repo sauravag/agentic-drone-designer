@@ -66,6 +66,7 @@ from src.units import MM_PER_M
 
 DepthAt = Callable[[float], float]
 CasesAt = Callable[[float], tuple[LoadCase, ...]]
+PERCENT: Final[float] = 100.0
 PANELS: Final[int] = 2  # a wing has two panels, each with its own spar members and socket tube
 # Memoised wing spar selections: sizing re-evaluates the same MTOW (and so the same frozen inputs) across its
 # airfoil and matching passes; one sizing run sees a few hundred distinct wings.
@@ -647,6 +648,24 @@ def epp_tail_spar(panel: TailPanelInputs, settings: FabricationSettings, *,
                             f"{depth(0.0) * MM_PER_M:.1f} mm foam depth at the tail root")
     raise SparTubeError(f"no telescoping stock tail spar steps down to fit the "
                         f"{depth(panel.semi_span_m) * MM_PER_M:.1f} mm foam depth at the tail panel tip")
+
+
+def epp_tail_search_text(segments: Sequence[SparSegment], panel: TailPanelInputs,
+                         settings: FabricationSettings) -> str:
+    """What `epp_tail_spar`'s flutter search did for a panel the kit's record finds short (Task 11 fix round 1).
+    Sizing decides the gate on its own panel from the axis, which the kit's root-rib panel need not match: no search
+    ran when that panel was advisory; when it was gated, either no spar closed it or the kept spar closed it there."""
+    geometry = panel.panel
+    if not flutter.in_calibrated_range(geometry):
+        return (f"no stiffer-spar search ran: sizing judged its panel from the axis advisory (panel AR "
+                f"{geometry.aspect_ratio:.2f}, t/c {geometry.thickness_ratio * PERCENT:.1f} %, outside TN 4197's "
+                f"calibrated range)")
+    estimate = epp_tail_flutter(segments, panel, settings)
+    if estimate.passes:
+        return (f"the spar choice closed it on sizing's panel from the axis ({flutter_text(estimate)}); the kit's "
+                f"panel from its root rib is shorter and falls short")
+    return ("the EPP tail spar choice tried every telescoping stock spar that carries its load and fits the foam; "
+            f"none closes it on sizing's panel from the axis ({flutter_text(estimate)})")
 
 
 def tail_spar_mass_kg(segments: Sequence[SparSegment], settings: FabricationSettings) -> float:

@@ -51,8 +51,9 @@ class FlutterRecord(BaseModel):
     passed: bool = Field(description="Flutter speed at or above the requirement.")
     note: Optional[str] = Field(None, description="Why the surface was not assessed (it then counts as failing).")
     fix_tried: Optional[str] = Field(None, exclude_if=lambda value: value is None,
-                                     description="A gated wing that no fix closed: the best fix the spar choice "
-                                                 "tried (`wing_stiffness.fix_text`); omitted otherwise.")
+                                     description="A gated surface left short: what its structure choice actually "
+                                                 "tried (the wing's best fix, `wing_stiffness.fix_text`; a tail's "
+                                                 "tube search, or that none ran); omitted otherwise.")
 
 
 class StructureChecks(BaseModel):
