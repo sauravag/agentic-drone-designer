@@ -226,6 +226,35 @@ def _wing_capacity(gate: Mapping[str, Any], view: AgentRunView) -> str:
     return f"{grew}; a thicker wing root is tried first."
 
 
+def _named(gate: Mapping[str, Any]) -> str:
+    """The gate's failed surfaces or cases (`GateResult.failed_cases`), e.g. "htail, vtail"."""
+    return ", ".join(str(case) for case in gate.get("failed_cases") or ()) or "see the technical detail"
+
+
+def _flutter(gate: Mapping[str, Any], view: AgentRunView) -> str:
+    """Task 11 (Task 16 may refine the wording): a gated surface short of 1.22 V_D, or an advisory estimate below it."""
+    if gate.get("gated") is False or gate.get("status") == "not gated":
+        if view.cad is None or view.cad.structure_checks is None:
+            return "Flutter: not assessed (no laser-cut kit)."
+        below = "; an advisory estimate is below 1.22 × the design dive speed (a warning)" if gate.get("warned") else ""
+        return f"Flutter: every surface is outside NACA TN 4197's calibrated range (advisory estimates only){below}."
+    if not gate.get("passed"):
+        return f"A surface may flutter below 1.22 × the design dive speed: {_named(gate)}."
+    if gate.get("warned"):
+        return ("Every gated surface clears 1.22 × the design dive speed; an advisory flutter estimate is below it "
+                "(a warning, not a failure).")
+    return "Every surface clears 1.22 × the design dive speed for flutter (NACA TN 4197, estimate)."
+
+
+def _flight_gust(gate: Mapping[str, Any], view: AgentRunView) -> str:
+    """The SITL gust gate (Task 15 produces it; Task 16 may refine the wording)."""
+    if gate.get("gated") is False or gate.get("status") == "not gated":
+        return "Gust and crosswind flight: not run."
+    if not gate.get("passed"):
+        return f"The aircraft did not hold the AUTO leg through the gust or crosswind: {_named(gate)}."
+    return "The aircraft held the AUTO leg through the gust and crosswind cases."
+
+
 def _pipeline(gate: Mapping[str, Any], view: AgentRunView) -> str:
     if gate.get("stage") == AERO_CAD_STAGE:
         return AERO_CAD_SENTENCE
@@ -235,7 +264,7 @@ def _pipeline(gate: Mapping[str, Any], view: AgentRunView) -> str:
 GATE_WRITERS: Final[dict[str, Callable[[Mapping[str, Any], AgentRunView], str]]] = {
     "static_margin": _static_margin, "lift_to_drag": _lift_to_drag, "collisions_and_group": _collisions_and_group,
     "reserve": _reserve, "as_built_agreement": _as_built_agreement, "wing_capacity": _wing_capacity,
-    "pipeline": _pipeline,
+    "flutter": _flutter, "flight_gust": _flight_gust, "pipeline": _pipeline,
 }
 
 

@@ -50,6 +50,9 @@ class FlutterRecord(BaseModel):
     thickness_ratio: float = Field(gt=0.0, description="Section thickness ratio t/c.")
     passed: bool = Field(description="Flutter speed at or above the requirement.")
     note: Optional[str] = Field(None, description="Why the surface was not assessed (it then counts as failing).")
+    fix_tried: Optional[str] = Field(None, exclude_if=lambda value: value is None,
+                                     description="A gated wing that no fix closed: the best fix the spar choice "
+                                                 "tried (`wing_stiffness.fix_text`); omitted otherwise.")
 
 
 class StructureChecks(BaseModel):

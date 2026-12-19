@@ -35,7 +35,7 @@ from src.tools.cost.estimate import NO_CAD_REASON
 from src.tools.cost.snapshot import price_run
 from src.tools.as_built.closure import ClosedDesign, size_as_built
 from src.tools.as_built.gust_rating import rating_closes, search_gust_rating
-from src.tools.structures.gust_basis import GUST_UDE_AT_VC_MS
+from src.tools.structures.gust_basis import GUST_UDE_AT_VC_MS, fos_warning
 from src.tools.as_built.pod_growth import forecast_overwrap_gap, forecast_overwrap_growth
 from src.tools.database.matcher import ComponentNotFoundError, select_bom
 from src.tools.database.seed_data import DEFAULT_DB_PATH
@@ -565,6 +565,10 @@ def run_warnings(state: DesignState, include_non_convergence: bool = True) -> li
     if req is not None:
         warnings += pipeline.payload_warnings(req, bom)
     warnings += _correction_warnings(state)
+    # AEP-83 UL2.3: a warning only, never a gate, since the user sets the factor (gust-flutter spec, Task 11)
+    fos = fos_warning((state.get("fabrication") or DEFAULT_FABRICATION).safety_factor)
+    if fos is not None:
+        warnings.append(fos)
     note = non_convergence_note(state)
     if note is not None and include_non_convergence:
         warnings.insert(0, note)

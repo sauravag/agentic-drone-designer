@@ -7,8 +7,11 @@ collisions and the as-built mass inside the DoD group limit; (4) end-of-mission 
 CAD as-built mass agree within MTOW_TOLERANCE (kit-fix spec 5.2; no rule-table fix; a cycle-resolved kit's gap
 is a non-blocking warning, K-64, unless its heavier as-built mass breaks a mission limit, K-70); (6) the wing spar
 carries the loads at the root (Task 6g): the kit is not refused by the wing spar, and the pod did not grow for the
-centreline overwrap while a thicker root may still help (`wing_levers`). A failed tool stage (e.g. the CAD cannot be
-packed) is reported as a failed "pipeline" gate so the critic can react to it too.
+centreline overwrap while a thicker root may still help (`wing_levers`); (7) flutter (gust-flutter Task 11, spec
+decision 2): every surface whose panel is inside NACA TN 4197's calibrated range reaches 1.22 V_D, while a surface
+outside it is an advisory estimate, a warning when short. The structure choice already tried the flutter fixes (the
+D-box, a stiffer spar or tail tube), so no knob fixes this gate and it never moves the wing-capacity levers. A failed
+tool stage (e.g. the CAD cannot be packed) is reported as a failed "pipeline" gate so the critic can react to it too.
 
 The LLM proposes knob/direction pairs; this module applies fixed step sizes within the solver's
 override bounds, and adds the rule-table fix for every failed gate so each iteration makes progress
@@ -36,6 +39,9 @@ from src.tools.sizing.layouts import StaticMarginBand
 from src.tools.sizing.mission_solver import reserve_fraction
 from src.tools.sizing.reserve import RESERVE_MIN, installed_reserve  # re-exported: the critic's gate 4
 from src.tools.sizing.topology import GROUP1_UPPER_KG, GROUP2_UPPER_KG, GROUP3_UPPER_KG
+from src.schemas.structure import FlutterRecord, StructureChecks
+from src.tools.structures.flutter import WING_SURFACE, comparison_text
+from src.tools.structures.gust_basis import FLUTTER_MARGIN_ON_VD, TN4197_PANEL_AR_RANGE, TN4197_THICKNESS_RANGE
 from src.tools.structures.gust_loads import rating_warning
 
 if TYPE_CHECKING:  # drag_correction reads GateResult from here
@@ -52,12 +58,13 @@ STEPS: Final[dict[str, tuple[Literal["mul", "add"], float]]] = {
 }
 TAILED_SM_KNOB: Final[str] = "tail_volume_h"  # the static-margin knob of the tailed layouts
 VALUE_TOLERANCE: Final[float] = 1e-9
+PERCENT: Final[float] = 100.0
 STEP_DECIMALS: Final[int] = 6
 
 GateStatus = Literal["pass", "fail", "not gated"]
 NOT_GATED: Final[GateStatus] = "not gated"
 GateName = Literal["static_margin", "lift_to_drag", "collisions_and_group", "reserve", "as_built_agreement",
-                   "wing_capacity", "pipeline"]
+                   "wing_capacity", "flutter", "flight_gust", "pipeline"]  # flight_gust: the SITL gust gate (Task 15)
 CAPACITY_GATE: Final[GateName] = "wing_capacity"
 CAPACITY_KIND: Final[FailureKind] = "wing_capacity"
 ROOT_REASON: Final[str] = "a thicker root admits a deeper spar tube"
@@ -66,6 +73,14 @@ POD_WIDTH_REASON: Final[str] = ("a wider pod moves the wing joint outboard (the 
                                 "reach)")
 GUST_RATING_REASON: Final[str] = ("the capacity levers stopped at a hard limit: the design is built for the largest "
                                   "gust that closes within it (Task 6 decision A)")
+FLUTTER_GATE: Final[GateName] = "flutter"
+FLUTTER_NOT_ASSESSED: Final[str] = "not assessed (no laser-cut kit)"
+# What the structure choice tried before it kept a gated surface short (Tasks 9-10): every gated record that fails
+# went through these, so the gate can say so without re-running them.
+TAIL_FLUTTER_TRIED: Final[str] = ("no stock tube or rod that carries its load and fits its root depth closes it (the "
+                                  "tail spar choice tries them lightest first)")
+WING_FLUTTER_TRIED: Final[str] = ("the spar choice tried the balsa D-box ladder, then every stiffer root that builds; "
+                                  "none closes it")
 
 
 @dataclass(frozen=True)
@@ -91,6 +106,10 @@ class GateResult:
     # the as-built agreement gate: False when those limits could not be re-checked (`limit_failures` then names what
     # is missing, never a breach)
     limits_checked: bool = True
+
+
+    # the flutter gate (and the flight-gust gate, Task 15): the surfaces or cases that failed, in order
+    failed_cases: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -123,7 +142,53 @@ def evaluate_gates(req: OperationalRequirements, sizing: SizingOutput, bom: Sele
         wing_capacity_gate(cad, sizing.overwrap_pod_growth,
                            growth_blocks=sizing.root_thickness_scale < ROOT_THICKNESS_CAP - VALUE_TOLERANCE,
                            gust_rating_ms=sizing.gust_rating_ms),
+        flutter_gate(cad),
     ]
+
+
+def flutter_gate(cad: CADArtifacts) -> GateResult:
+    """Gate 7 (Task 11): fails when a gated surface (inside TN 4197's calibrated range) falls short of 1.22 V_D or
+    could not be assessed, naming each with its shortfall and what the structure choice tried (`failed_cases`). An
+    advisory surface never fails it; one whose estimate is short makes it a warning. Not gated without a kit (no
+    `structure_checks`), nor when every surface is advisory."""
+    checks: Optional[StructureChecks] = cad.structure_checks
+    if checks is None:
+        return GateResult(FLUTTER_GATE, True, FLUTTER_NOT_ASSESSED, gated=False)
+    short = tuple(r.surface for r in checks.flutter_shortfalls)
+    detail = "; ".join(_flutter_surface_text(r, checks.altitude_m) for r in checks.flutter)
+    advisory_short = any(not r.gated and not r.passed for r in checks.flutter)
+    return GateResult(FLUTTER_GATE, not short, detail, gated=any(r.gated for r in checks.flutter),
+                      warned=not short and advisory_short, failed_cases=short)
+
+
+def _flutter_surface_text(record: FlutterRecord, altitude_m: float) -> str:
+    """One surface: a gated estimate against 1.22 V_D (with what was tried when short), an unassessed surface with
+    its reason, or an advisory estimate with its margin and the parameter outside the range."""
+    if not record.gated:
+        return (f"{record.surface}: {record.flutter_speed_ms:.1f} m/s vs {record.required_ms:.1f} m/s, margin "
+                f"{record.flutter_speed_ms / record.required_ms:.2f} (advisory: {_outside_range(record)})")
+    if record.note is not None:
+        text = (f"{record.surface}: not assessed ({record.note}), counted short of {FLUTTER_MARGIN_ON_VD:g} V_D "
+                f"{record.required_ms:.1f} m/s")
+    else:
+        text = f"{record.surface}: {comparison_text(record.flutter_speed_ms, record.required_ms, altitude_m)}"
+    if record.passed:
+        return text
+    tried = record.fix_tried or (WING_FLUTTER_TRIED if record.surface == WING_SURFACE else TAIL_FLUTTER_TRIED)
+    return f"{text}; {tried}"
+
+
+def _outside_range(record: FlutterRecord) -> str:
+    """Which TN 4197 range an advisory panel falls outside, e.g. "panel AR 5.6 outside TN 4197's 0.5–3"."""
+    ar_min, ar_max = TN4197_PANEL_AR_RANGE
+    t_min, t_max = TN4197_THICKNESS_RANGE
+    parts: list[str] = []
+    if not ar_min <= record.panel_aspect_ratio <= ar_max:
+        parts.append(f"panel AR {record.panel_aspect_ratio:.1f} outside TN 4197's {ar_min:g}–{ar_max:g}")
+    if not t_min <= record.thickness_ratio <= t_max:
+        parts.append(f"t/c {record.thickness_ratio * PERCENT:.1f} % outside TN 4197's {t_min * PERCENT:g}–"
+                     f"{t_max * PERCENT:g} %")
+    return " and ".join(parts)
 
 
 def wing_capacity_gate(cad: CADArtifacts, growth: Optional[OverwrapPodGrowth] = None, *,

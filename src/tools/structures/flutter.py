@@ -26,7 +26,7 @@ from src.tools.structures.gust_basis import (
 
 __all__ = [
     "MID_SPAN", "NACA_FOUR_DIGIT_BASIS", "WING_SURFACE", "FlutterEstimate", "PanelGeometry",
-    "effective_shear_modulus_pa", "estimate_flutter", "flutter_parameter_pa", "flutter_speed_ms", "flutter_text",
+    "comparison_text", "effective_shear_modulus_pa", "estimate_flutter", "flutter_parameter_pa", "flutter_speed_ms", "flutter_text",
     "in_calibrated_range", "pressure_ratio", "required_flutter_speed_ms", "section_thickness_ratio",
 ]
 
@@ -148,11 +148,16 @@ class FlutterEstimate:
 def flutter_text(estimate: FlutterEstimate) -> str:
     """One estimate against its requirement, e.g. "flutter 41.2 m/s < 1.22 V_D 45.0 m/s (TAS at 3000 m), short by
     3.8 m/s (NACA TN 4197 Eq. 18, estimate)"."""
-    relation = ">=" if estimate.passes else "<"
-    short = "" if estimate.passes else f", short by {estimate.shortfall_ms:.1f} m/s"
-    return (f"flutter {estimate.flutter_speed_ms:.1f} m/s {relation} {FLUTTER_MARGIN_ON_VD:g} V_D "
-            f"{estimate.required_ms:.1f} m/s (TAS at {estimate.altitude_m:.0f} m){short} "
-            f"(NACA TN 4197 Eq. 18, estimate)")
+    return comparison_text(estimate.flutter_speed_ms, estimate.required_ms, estimate.altitude_m)
+
+
+def comparison_text(flutter_speed_ms: float, required_ms: float, altitude_m: float) -> str:
+    """`flutter_text` from the figures alone (the critic's flutter gate reads them off a saved record)."""
+    passes = flutter_speed_ms >= required_ms
+    relation = ">=" if passes else "<"
+    short = "" if passes else f", short by {required_ms - flutter_speed_ms:.1f} m/s"
+    return (f"flutter {flutter_speed_ms:.1f} m/s {relation} {FLUTTER_MARGIN_ON_VD:g} V_D {required_ms:.1f} m/s "
+            f"(TAS at {altitude_m:.0f} m){short} (NACA TN 4197 Eq. 18, estimate)")
 
 
 def estimate_flutter(surface: str, gj_nm2: float, panel: PanelGeometry, v_cruise_ms: float,

@@ -26,7 +26,7 @@ from src.tools.fabrication.tubes import FIT_EPS_M, SparPlan, SparSegment, member
 from src.tools.fabrication.wing_parts import (
     first_rib_without_hole, panel_planform, panel_rib_stations, panel_start_m, tail_spar_depth_end_m,
 )
-from src.tools.fabrication.wing_stiffness import torsional_stiffness_nm2_at
+from src.tools.fabrication.wing_stiffness import fix_text, torsional_stiffness_nm2_at
 from src.tools.fabrication.yaw_inertia import yaw_gyration
 from src.tools.structures import flutter
 from src.tools.structures.flutter import (
@@ -186,11 +186,18 @@ def _tail_gust_records(sizing: SizingOutput, layout: AircraftLayout, cases: Sequ
     return tuple(_tail_gust_record(sizing, layout, t, cases, settings) for t in layout.tail_surfaces)
 
 
-def flutter_record(estimate: FlutterEstimate) -> FlutterRecord:
+def flutter_record(estimate: FlutterEstimate, fix_tried: Optional[str] = None) -> FlutterRecord:
     return FlutterRecord(surface=estimate.surface, flutter_speed_ms=estimate.flutter_speed_ms,
                          required_ms=estimate.required_ms, gated=estimate.gated,
                          panel_aspect_ratio=estimate.panel.aspect_ratio,
-                         thickness_ratio=estimate.panel.thickness_ratio, passed=estimate.passes)
+                         thickness_ratio=estimate.panel.thickness_ratio, passed=estimate.passes, fix_tried=fix_tried)
+
+
+def _wing_fix_tried(spar: SparPlan) -> Optional[str]:
+    """The best fix the spar choice tried on a gated wing no fix closed (`WingStiffness.flutter_best_fix`), for the
+    critic's flutter gate (Task 11); None when none was needed."""
+    best = spar.stiffness.flutter_best_fix if spar.stiffness is not None else None
+    return fix_text(best) if best is not None else None
 
 
 def _unassessed_record(surface: str, panel: PanelGeometry, required_ms: float, reason: str) -> FlutterRecord:
@@ -226,7 +233,8 @@ def structure_checks(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airf
     basis = wing_gust_basis(sizing)
     cases = wing_gust_cases(basis)
     tail_airfoil = load_airfoil(TAIL_AIRFOIL_NAME)
-    wing = flutter_record(wing_flutter(spar, layout, airfoil, settings, basis.v_cruise_ms, altitude_m))
+    wing = flutter_record(wing_flutter(spar, layout, airfoil, settings, basis.v_cruise_ms, altitude_m),
+                          _wing_fix_tried(spar))
     tails = tuple(_tail_flutter_record(layout, t, tail_members[t.name], tail_airfoil, settings, basis.v_cruise_ms,
                                        altitude_m) for t in layout.tail_surfaces)
     return StructureChecks(
