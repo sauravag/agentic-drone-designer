@@ -27,6 +27,7 @@ from src.tools.structures.gust_loads import (
     panel_gust_load_n, tail_lift_slope_per_rad, vertical_gust_alleviation, wing_gust_basis, wing_gust_cases,
 )
 from src.tools.fabrication.wing_stiffness import strip_gj_nm2, torsional_stiffness_nm2_at
+from src.tools.structures import flutter as flutter_module
 from src.tools.structures.flutter import in_calibrated_range
 from src.tools.structures.gust_basis import default_service_ceiling_m
 from tests.cad_helpers import fitted_layout, real_components
@@ -176,6 +177,20 @@ def test_a_tail_spar_too_thick_for_the_outboard_ribs_gets_no_flutter_credit(g1):
     assert record.gated and not record.passed and record.flutter_speed_ms == 0.0
     assert "inboard of the 50 % station" in record.note and f"{segment.y_end_m:.3f}" in record.note
     assert record in result.flutter_shortfalls
+
+
+def test_an_advisory_tail_whose_spar_ends_inboard_is_never_a_flutter_shortfall(g1, monkeypatch):
+    """Task 10 fix round 1, Minor 2: an unassessed tail (no GJ at its 50 % station) is gated only where its panel is
+    inside TN 4197's calibrated range; outside it the record is advisory and never reaches the gate."""
+    sizing, layout, airfoil, tail_airfoil, spar, members = g1
+    thick = TubeStock(od_m=0.008, id_m=0.006)  # ends inboard of the htail's 50 % station (the test above)
+    short = tail_members_from_tubes(layout, {**{k: v[0].tube for k, v in members.items()}, "htail": thick},
+                                    tail_airfoil, SETTINGS)
+    monkeypatch.setattr(flutter_module, "in_calibrated_range", lambda _panel: False)
+    result = structure_checks(sizing, layout, airfoil, spar, short, SETTINGS, ALTITUDE_M)
+    record = next(r for r in result.flutter if r.surface == "htail")
+    assert not record.gated and not record.passed and "inboard of the 50 % station" in record.note
+    assert record not in result.flutter_shortfalls
 
 
 def test_v_tail_panels_take_the_panel_normal_gust_and_their_own_spar(g2_vtail):

@@ -8,7 +8,7 @@
   only: ribs, film and foam are credited with none (TAIL_TORSION_NOTE), as `foam_assumptions` treats foam. A tail
   spar ends at the last rib that carries its hole (the kit's own rule, `first_rib_without_hole`) or where the depth
   stops admitting it; when that is inboard of the 50 % station, no GJ is credited and the surface is recorded as a
-  gated failure (conservative: an unassessed tail never passes the flutter gate).
+  failure, gated where its panel is in TN 4197's range (conservative: an unassessed tail never passes the gate).
 
 Material properties are the fabrication settings' (`carbon_shear_modulus_pa`, `balsa_shear_modulus_pa`), the same
 figures the R43-R45 stiffness checks use.
@@ -194,8 +194,10 @@ def flutter_record(estimate: FlutterEstimate) -> FlutterRecord:
 
 
 def _unassessed_record(surface: str, panel: PanelGeometry, required_ms: float, reason: str) -> FlutterRecord:
-    """A surface with no GJ to credit: recorded as a gated failure (conservative), with the reason."""
-    return FlutterRecord(surface=surface, flutter_speed_ms=0.0, required_ms=required_ms, gated=True,
+    """A surface with no GJ to credit: recorded as a failure (conservative), with the reason; gated only where its
+    panel is inside TN 4197's calibrated range (an advisory panel never reaches the flutter gate)."""
+    return FlutterRecord(surface=surface, flutter_speed_ms=0.0, required_ms=required_ms,
+                         gated=flutter.in_calibrated_range(panel),
                          panel_aspect_ratio=panel.aspect_ratio, thickness_ratio=panel.thickness_ratio, passed=False,
                          note=reason)
 
