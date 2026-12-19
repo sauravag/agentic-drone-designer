@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Meta, RunRequestBody } from "../api/types";
 import { fakeFetch, type FakeCall, type FakeRoutes } from "../test/fakeFetch";
 import { META_DOCKER, META_HOST, parseResponse, REFERENCES, RUN_PAGE, SCHEMA } from "../test/fixtures";
-import { Shell } from "./Shell";
+import { DESIGNING_COMPOSER_REASON, DESIGNING_SHEET_REASON, Shell } from "./Shell";
 
 const ENDURANCE = "Endurance (h)";
 const RANGE = "Range: radius from base (km)";
@@ -335,4 +335,25 @@ test("Design waits while a parse is in flight, with the reason, and starts nothi
   await waitFor(() => expect(sheetDesign()).not.toHaveAttribute("aria-disabled"));
   await user.click(sheetDesign());
   expect(runBody(calls).requirements).toMatchObject({ endurance_hours: 6 });
+});
+
+test("while designing, the composer says why it is off and the sheet is read-only", async () => {
+  const { calls, user } = renderShell(META_DOCKER, { "POST /api/parse": { status: 200, json: SIX_HOURS }, ...STARTED });
+  await user.type(screen.getByLabelText("Describe the mission"), "Six hours on station");
+  await user.click(sheetDesign());
+  await screen.findByText(/Design started/);
+
+  const box = screen.getByLabelText("Describe the mission");
+  expect(box).toBeDisabled();
+  expect(box).toHaveAccessibleDescription(DESIGNING_COMPOSER_REASON);
+  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  await user.type(box, "{Enter}");
+  expect(calls.some((c) => c.path === "/api/parse")).toBe(false);
+
+  await user.click(sheetToggle());
+  const endurance = screen.getByLabelText(ENDURANCE);
+  expect(endurance).toBeDisabled();
+  expect(within(sheet()).getByText(DESIGNING_SHEET_REASON)).toBeInTheDocument();
+  await user.type(endurance, "9");
+  expect(endurance).toHaveValue("2.0");
 });

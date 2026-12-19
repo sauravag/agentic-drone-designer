@@ -39,6 +39,9 @@ export interface ShellProps {
 }
 
 const SETUP: Moment = { kind: "setup" };
+/** Phase 2 has no follow-ups to a running design (Phases 3 and 5 add them), so the moment locks both inputs. */
+export const DESIGNING_COMPOSER_REASON = "A design is running; follow-ups come in a later version. New design starts over.";
+export const DESIGNING_SHEET_REASON = "Read-only while the design runs. New design starts over.";
 const NO_SERVER_ERRORS: ServerFieldErrors = new Map();
 
 function missionNameOf(values: Record<string, FieldValue>): string {
@@ -140,8 +143,10 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
     <DesignButton blocker={gate.blocker} busy={design.busy} onStart={() => void design.onStart()}
       onBlocked={chat.busy ? undefined : design.onBlocked} />
   );
-  const onEdit = (key: string, value: FieldValue): void =>
+  const onEdit = (key: string, value: FieldValue): void => {
+    if (!isSetup) return; // the sheet is read-only while designing
     dispatch({ type: "edit", changes: editsFor(key, value, schema.payloads, knownKeys) });
+  };
 
   return (
     <div className="shell" data-sheet={design.sheetCollapsed ? "collapsed" : "open"}>
@@ -163,11 +168,12 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
           </div>
           <Composer maxChars={schema.limits.description_max_chars} llm={meta.llm} busy={chat.busy}
             preview={chat.preview} previewError={chat.previewError} onPreview={(text) => void chat.runPreview(text)}
-            onSend={chat.send} />
+            onSend={chat.send} lockedReason={isSetup ? null : DESIGNING_COMPOSER_REASON} />
         </main>
       </div>
       <MissionSheet model={model} values={state.values} origins={state.origins} errors={sheetErrors} onEdit={onEdit}
         collapsed={design.sheetCollapsed} onToggleCollapsed={design.toggleSheet}
+        readOnlyReason={isSetup ? null : DESIGNING_SHEET_REASON}
         footer={(
           <>
             <DepthPicker depths={meta.depths} value={depth} onChange={setDepth} />

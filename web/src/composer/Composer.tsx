@@ -23,13 +23,18 @@ export interface ComposerProps {
   previewError: string | null;
   onPreview: (text: string) => void;
   onSend: (text: string) => Promise<boolean>;
+  /** Why the composer is off for now (a design is running), shown in place of the LLM note; null when it is on. */
+  lockedReason?: string | null;
 }
 
-export function Composer({ maxChars, llm, busy, preview, previewError, onPreview, onSend }: ComposerProps) {
+export function Composer(props: ComposerProps) {
+  const { maxChars, llm, busy, preview, previewError, onPreview, onSend, lockedReason = null } = props;
   const [text, setText] = useState("");
   const boxId = useId();
+  const noteId = useId();
   const trimmed = text.trim();
-  const isDisabled = !llm.available;
+  const isDisabled = !llm.available || lockedReason !== null;
+  const note = lockedReason ?? (llm.available ? null : `${llm.problem ?? NO_LLM_DEFAULT} ${LLM_DOCS_POINTER}`);
   const canSubmit = !isDisabled && !busy && trimmed.length > 0;
   const currentPreview = preview !== null && preview.text === trimmed ? preview.response : null;
 
@@ -61,6 +66,7 @@ export function Composer({ maxChars, llm, busy, preview, previewError, onPreview
         value={text}
         placeholder={PLACEHOLDER}
         disabled={isDisabled}
+        aria-describedby={note === null ? undefined : noteId}
         // The cap is enforced here in code points; a `maxLength` attribute would count UTF-16 units instead.
         onChange={(event) => setText(clipToChars(event.target.value, maxChars))}
         onKeyDown={handleKeyDown}
@@ -74,7 +80,7 @@ export function Composer({ maxChars, llm, busy, preview, previewError, onPreview
           Send
         </button>
       </div>
-      {isDisabled && <p className="composer-note">{`${llm.problem ?? NO_LLM_DEFAULT} ${LLM_DOCS_POINTER}`}</p>}
+      {note !== null && <p id={noteId} className="composer-note">{note}</p>}
       {currentPreview !== null && <PreviewRow preview={currentPreview} />}
       {previewError !== null && (
         <p className="composer-error" role="status">

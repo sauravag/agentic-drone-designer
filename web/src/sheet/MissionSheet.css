@@ -51,6 +51,16 @@
   padding-bottom: 8px;
 }
 
+/* Groups the body's controls so a read-only sheet can disable them at once; it adds no box of its own. */
+.sheet-fieldset {
+  display: contents;
+}
+
+.sheet-readonly {
+  margin: 8px 0;
+  color: var(--muted);
+}
+
 .sheet-legend {
   display: flex;
   flex-wrap: wrap;

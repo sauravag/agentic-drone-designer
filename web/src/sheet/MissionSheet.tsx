@@ -19,6 +19,8 @@ export interface MissionSheetProps {
   children?: ReactNode;
   /** Depth and Design aircraft (Task 11). */
   footer?: ReactNode;
+  /** Why the sheet can't be edited for now (a design is running); null while it can. */
+  readOnlyReason?: string | null;
 }
 
 /** One sheet per page, so fixed ids are unique. */
@@ -65,7 +67,7 @@ function Section({ section, headingId, values, origins, errors, onEdit }: Sectio
 
 /** The mission sheet, rendered from the schema: one section per layout entry, each field with origin and bounds. */
 export function MissionSheet(props: MissionSheetProps) {
-  const { model, collapsed, onToggleCollapsed, children, footer } = props;
+  const { model, collapsed, onToggleCollapsed, children, footer, readOnlyReason = null } = props;
   const inputCount = model.sections.reduce((count, section) => count + section.fields.length, 0);
 
   return (
@@ -81,13 +83,17 @@ export function MissionSheet(props: MissionSheetProps) {
       </header>
       {!collapsed && (
         <div id={BODY_ID} className="sheet-body">
-          <Legend />
-          {model.sections.map((section, index) => (
-            <Section key={section.title} section={section} headingId={`${SECTION_ID_PREFIX}${index}`}
-              values={props.values} origins={props.origins} errors={props.errors} onEdit={props.onEdit} />
-          ))}
-          {children}
-          {footer !== undefined && <div className="sheet-footer">{footer}</div>}
+          {readOnlyReason !== null && <p className="sheet-readonly">{readOnlyReason}</p>}
+          {/* A disabled fieldset turns off every control inside it, the assumptions and the footer included. */}
+          <fieldset className="sheet-fieldset" disabled={readOnlyReason !== null}>
+            <Legend />
+            {model.sections.map((section, index) => (
+              <Section key={section.title} section={section} headingId={`${SECTION_ID_PREFIX}${index}`}
+                values={props.values} origins={props.origins} errors={props.errors} onEdit={props.onEdit} />
+            ))}
+            {children}
+            {footer !== undefined && <div className="sheet-footer">{footer}</div>}
+          </fieldset>
         </div>
       )}
     </aside>

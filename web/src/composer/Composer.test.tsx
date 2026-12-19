@@ -179,3 +179,17 @@ test("chip text renders literally, never as HTML", () => {
   expect(screen.getByText("<b>L</b>: <img src=x>")).toBeInTheDocument();
   expect(view.container.querySelector("img, b")).toBeNull();
 });
+
+test("a locked composer shows its one-line reason instead of the LLM note", () => {
+  const { box } = renderComposer({ llm: META_HOST.llm, lockedReason: "A design is running." });
+
+  expect(box).toBeDisabled();
+  expect(box).toHaveAccessibleDescription("A design is running.");
+  expect(screen.queryByText(/No LLM key is set/)).not.toBeInTheDocument();
+});
+
+test("with no LLM the box is described by the note that says why", () => {
+  const { box } = renderComposer({ llm: META_HOST.llm });
+
+  expect(box).toHaveAccessibleDescription(/^No LLM key is set\./);
+});
