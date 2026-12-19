@@ -24,7 +24,8 @@ export const FALLBACK_SECTION = "More";
 
 /** The input id of a sheet field; the assumptions use their own prefix, so the two never collide. */
 export const fieldInputId = (key: string): string => `field-${key}`;
-const MISSION_NAME_KEY = "mission_name";
+/** The mission name: a text field on the sheet, and the title the top bar and the rail show. */
+export const MISSION_NAME_KEY = "mission_name";
 
 function numberSpecsByKey(schema: Schema): Map<string, NumberFieldSpec> {
   return new Map(schema.sections.flatMap((section) => section.fields.map((spec) => [spec.key, spec] as const)));

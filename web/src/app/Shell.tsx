@@ -1,0 +1,172 @@
+/**
+ * The app's one screen in Phase 2: left rail | top bar, thread (or the designing placeholder) and composer | mission
+ * sheet. The shell owns the mission store and wires every Setup piece to it; the pieces stay plain props components.
+ */
+import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
+import type { Dispatch } from "react";
+
+import type { FieldValue, Meta, Reference, RunDepth, Schema } from "../api/types";
+import { Composer } from "../composer/Composer";
+import { useMissionChat } from "../composer/useMissionChat";
+import { canUndo, initMission, missionReducer, type MissionAction, type MissionState } from "../mission/missionState";
+import { buildRunRequest, fieldsSetCount } from "../mission/selectors";
+import { LeftRail } from "../rail/LeftRail";
+import { useRunHistory } from "../rail/useRunHistory";
+import { ReferenceGallery } from "../references/ReferenceGallery";
+import { DepthPicker } from "../run/DepthPicker";
+import { DesignButton } from "../run/DesignButton";
+import { defaultDepth } from "../run/designRules";
+import { useDesignGate, type DesignGate } from "../run/useDesignGate";
+import { useStartRun } from "../run/useStartRun";
+import { buildAssumptionGroups } from "../sheet/assumptionModel";
+import { MissionAssumptions } from "../sheet/MissionAssumptions";
+import { MissionSheet } from "../sheet/MissionSheet";
+import { editsFor } from "../sheet/payloadFill";
+import { buildSheetModel, MISSION_NAME_KEY, type SheetModel } from "../sheet/sheetModel";
+import { Thread } from "../thread/Thread";
+import { DesigningPlaceholder } from "./DesigningPlaceholder";
+import { splitFieldErrors, withServerErrors, type ServerFieldErrors } from "./serverFieldErrors";
+import "./Shell.css";
+import { TopBar } from "./TopBar";
+
+export type Moment = { kind: "setup" } | { kind: "designing"; jobId: string };
+
+export interface ShellProps {
+  meta: Meta;
+  schema: Schema;
+  references: Reference[];
+}
+
+const SETUP: Moment = { kind: "setup" };
+const NO_SERVER_ERRORS: ServerFieldErrors = new Map();
+
+function missionNameOf(values: Record<string, FieldValue>): string {
+  const name = values[MISSION_NAME_KEY];
+  return typeof name === "string" ? name : "";
+}
+
+function fieldsSetText(state: MissionState): string {
+  const count = fieldsSetCount(state);
+  if (count === 0) return "all at default";
+  return `${count} field${count === 1 ? "" : "s"} set`;
+}
+
+interface DesignStartInput {
+  state: MissionState;
+  dispatch: Dispatch<MissionAction>;
+  depth: RunDepth | null;
+  model: SheetModel;
+  gate: DesignGate;
+}
+
+/** Design aircraft, its outcomes, and everything they change: the moment, the sheet's collapse and server errors. */
+function useDesignStart({ state, dispatch, depth, model, gate }: DesignStartInput) {
+  const run = useStartRun();
+  const [moment, setMoment] = useState<Moment>(SETUP);
+  const [sheetCollapsed, setSheetCollapsed] = useState(false);
+  const [serverErrors, setServerErrors] = useState<ServerFieldErrors>(NO_SERVER_ERRORS);
+  // A blocked press on a collapsed sheet: expand it, then show the first problem once its fields are on the page.
+  const [isFocusPending, setFocusPending] = useState(false);
+  const { showFirstProblem } = gate;
+
+  useEffect(() => {
+    if (!isFocusPending || sheetCollapsed) return;
+    setFocusPending(false);
+    showFirstProblem();
+  }, [isFocusPending, sheetCollapsed, showFirstProblem]);
+
+  const onBlocked = useCallback((): void => {
+    if (showFirstProblem()) return;
+    setSheetCollapsed(false);
+    setFocusPending(true);
+  }, [showFirstProblem]);
+
+  const onStart = async (): Promise<void> => {
+    if (depth === null) return; // the gate blocks Design without a depth; this keeps the type honest
+    const body = buildRunRequest(state, depth);
+    setServerErrors(NO_SERVER_ERRORS);
+    const outcome = await run.start(body);
+    if (outcome.kind === "started") {
+      setMoment({ kind: "designing", jobId: outcome.jobId });
+      setSheetCollapsed(true);
+    } else if (outcome.kind === "clarification") {
+      dispatch({ type: "agentMessage", text: outcome.text });
+    } else {
+      const split = splitFieldErrors(outcome.details, model, body.requirements);
+      setServerErrors(split.onFields);
+      if (split.onFields.size > 0) setSheetCollapsed(false);
+      dispatch({ type: "error", message: outcome.message, details: split.rest });
+    }
+  };
+
+  const newDesign = (): void => {
+    dispatch({ type: "newDesign" });
+    setMoment(SETUP);
+    setSheetCollapsed(false);
+    setServerErrors(NO_SERVER_ERRORS);
+  };
+
+  const toggleSheet = (): void => setSheetCollapsed((collapsed) => !collapsed);
+
+  return { busy: run.busy, moment, sheetCollapsed, serverErrors, onBlocked, onStart, newDesign, toggleSheet };
+}
+
+export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
+  const [state, dispatch] = useReducer(missionReducer, schema, initMission);
+  const model = useMemo(() => buildSheetModel(schema), [schema]);
+  const groups = useMemo(() => buildAssumptionGroups(schema), [schema]);
+  const knownKeys = useMemo(() => new Set(Object.keys(schema.defaults)), [schema]);
+  const [depth, setDepth] = useState<RunDepth | null>(() => defaultDepth(meta.depths));
+  const gate = useDesignGate({ model, values: state.values, groups, assumptions: state.assumptions, depth });
+  const design = useDesignStart({ state, dispatch, depth, model, gate });
+  const chat = useMissionChat(dispatch, knownKeys);
+  const history = useRunHistory();
+  const sheetErrors = useMemo(() => withServerErrors(gate.sheetErrors, design.serverErrors, state.values),
+    [gate.sheetErrors, design.serverErrors, state.values]);
+
+  const isSetup = design.moment.kind === "setup";
+  const missionName = missionNameOf(state.values);
+  const designButton = (
+    <DesignButton blocker={gate.blocker} busy={design.busy} onStart={() => void design.onStart()}
+      onBlocked={design.onBlocked} />
+  );
+  const onEdit = (key: string, value: FieldValue): void =>
+    dispatch({ type: "edit", changes: editsFor(key, value, schema.payloads, knownKeys) });
+
+  return (
+    <div className="shell" data-sheet={design.sheetCollapsed ? "collapsed" : "open"}>
+      <LeftRail draftName={missionName} history={history.items} historyError={history.error}
+        historyHasMore={history.hasMore} meta={meta} onNewDesign={design.newDesign} />
+      <div className="shell-center">
+        <TopBar missionName={missionName} draft={isSetup} design={isSetup ? designButton : null} />
+        <main className="shell-main">
+          <div className="shell-scroll">
+            {design.moment.kind === "designing" ? (
+              <DesigningPlaceholder jobId={design.moment.jobId} />
+            ) : (
+              <Thread entries={state.thread} model={model} canUndo={(id) => canUndo(state, id)}
+                onUndo={(entryId) => dispatch({ type: "undo", entryId })}
+                welcome={<ReferenceGallery references={references}
+                  onPick={(reference) => dispatch({ type: "applyReference", reference })}
+                  onStartBlank={() => dispatch({ type: "applyDefaults" })} />} />
+            )}
+          </div>
+          <Composer maxChars={schema.limits.description_max_chars} llm={meta.llm} busy={chat.busy}
+            preview={chat.preview} previewError={chat.previewError} onPreview={(text) => void chat.runPreview(text)}
+            onSend={chat.send} />
+        </main>
+      </div>
+      <MissionSheet model={model} values={state.values} origins={state.origins} errors={sheetErrors} onEdit={onEdit}
+        collapsed={design.sheetCollapsed} onToggleCollapsed={design.toggleSheet}
+        footer={(
+          <>
+            <DepthPicker depths={meta.depths} value={depth} onChange={setDepth} />
+            <span className="sheet-set-count">{fieldsSetText(state)}</span>
+            {isSetup && designButton}
+          </>
+        )}>
+        <MissionAssumptions groups={groups} state={state} dispatch={dispatch} errors={gate.assumptionErrors} />
+      </MissionSheet>
+    </div>
+  );
+}

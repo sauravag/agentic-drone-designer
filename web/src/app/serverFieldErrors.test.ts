@@ -1,0 +1,33 @@
+import { expect, test } from "vitest";
+
+import { buildSheetModel } from "../sheet/sheetModel";
+import { SCHEMA } from "../test/fixtures";
+import { splitFieldErrors, withServerErrors } from "./serverFieldErrors";
+
+const MODEL = buildSheetModel(SCHEMA);
+const SENT = { endurance_hours: 99, combat_radius_km: 15 };
+
+test("an error that starts with a sheet field's label goes to that field, the rest stay for the thread", () => {
+  const split = splitFieldErrors(["Endurance (h): Input should be less than or equal to 48", "request: Field required",
+    "Endurance (h) without a colon"], MODEL, SENT);
+
+  expect([...split.onFields]).toEqual([["endurance_hours", { message: "Input should be less than or equal to 48",
+    value: 99 }]]);
+  expect(split.rest).toEqual(["request: Field required", "Endurance (h) without a colon"]);
+});
+
+test("server errors show only while the field still holds the value that was sent, and local errors win", () => {
+  const { onFields } = splitFieldErrors(["Endurance (h): too long", "Range: radius from base (km): too far"], MODEL,
+    SENT);
+  const local = new Map([["combat_radius_km", "Enter a number."]]);
+
+  expect([...withServerErrors(local, onFields, { endurance_hours: 99, combat_radius_km: null })])
+    .toEqual([["endurance_hours", "too long"], ["combat_radius_km", "Enter a number."]]);
+  expect([...withServerErrors(new Map(), onFields, { endurance_hours: 4, combat_radius_km: 15 })])
+    .toEqual([["combat_radius_km", "too far"]]);
+});
+
+test("with no server errors the local map is returned as is", () => {
+  const local = new Map([["a", "b"]]);
+  expect(withServerErrors(local, new Map(), {})).toBe(local);
+});

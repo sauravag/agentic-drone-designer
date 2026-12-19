@@ -201,3 +201,28 @@ test("error entries are not alerts: the polite log announces them once", () => {
   expect(screen.getByText("Server unreachable.")).toBeInTheDocument();
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+test("each new entry is scrolled into view, newest last", () => {
+  const scrolled: Element[] = [];
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
+    scrolled.push(this);
+  });
+  try {
+    const { rerender } = render(
+      <Thread entries={[]} model={MODEL} canUndo={() => true} onUndo={vi.fn()} welcome={null} />,
+    );
+    expect(scrolled).toHaveLength(0);
+
+    const entries: ThreadEntry[] = [{ id: 1, kind: "user", text: "first" }, { id: 2, kind: "agent", text: "newest" }];
+    rerender(<Thread entries={entries} model={MODEL} canUndo={() => true} onUndo={vi.fn()} welcome={null} />);
+
+    expect(scrolled).toHaveLength(1);
+    const thread = screen.getByRole("log");
+    expect(thread.lastElementChild).toBe(scrolled[0]);
+    expect(screen.getByText("newest").compareDocumentPosition(scrolled[0]!) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .toBeTruthy();
+  } finally {
+    Element.prototype.scrollIntoView = original;
+  }
+});

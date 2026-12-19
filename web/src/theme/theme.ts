@@ -52,6 +52,11 @@ function systemPrefersDark(): boolean {
   return darkQuery()?.matches ?? PREFERS_DARK_UNKNOWN;
 }
 
+/** For main.tsx, before React's first render: the saved or system theme is on <html> before the first paint. */
+export function applyInitialTheme(): void {
+  applyTheme(resolveTheme(loadThemeChoice(), systemPrefersDark()));
+}
+
 export interface ThemeControl {
   choice: ThemeChoice;
   setChoice: (choice: ThemeChoice) => void;

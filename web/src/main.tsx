@@ -7,6 +7,10 @@ import "./styles/base.css";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { App } from "./app/App";
+import { applyInitialTheme } from "./theme/theme";
+
+// Before the first render, so the page never flashes the wrong theme.
+applyInitialTheme();
 
 const rootElement = document.getElementById("root");
 if (rootElement === null) throw new Error("index.html has no #root element");

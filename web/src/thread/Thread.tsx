@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import type { ThreadEntry } from "../mission/missionState";
 import type { SheetModel } from "../sheet/sheetModel";
@@ -75,6 +75,17 @@ function Entry({ entry, model, canUndo, onUndo }: EntryProps) {
 
 /** The conversation: the welcome and gallery first, then every thread entry as plain text. */
 export function Thread({ entries, model, canUndo, onUndo, welcome }: ThreadProps) {
+  const end = useRef<HTMLDivElement>(null);
+  const shownCount = useRef(entries.length);
+
+  // A new entry brings the newest one into view; the first render and a cleared thread don't scroll.
+  // jsdom and old browsers may lack scrollIntoView, hence the optional call.
+  useEffect(() => {
+    const grew = entries.length > shownCount.current;
+    shownCount.current = entries.length;
+    if (grew) end.current?.scrollIntoView?.({ block: "end" });
+  }, [entries.length]);
+
   return (
     <div className="thread" role="log" aria-label="Conversation" aria-live="polite">
       <AgentLine>
@@ -84,6 +95,7 @@ export function Thread({ entries, model, canUndo, onUndo, welcome }: ThreadProps
       {entries.map((entry) => (
         <Entry key={entry.id} entry={entry} model={model} canUndo={canUndo} onUndo={onUndo} />
       ))}
+      <div ref={end} className="thread-end" aria-hidden="true" />
     </div>
   );
 }
