@@ -50,6 +50,8 @@ SITL_FAILED_PREFIX: Final[str] = "⚠️ Sizes and passes the checks, but the si
 CHECK_STATUS_WORDS: Final[tuple[tuple[str, str], ...]] = (("pass", "passed"), ("fail", "failed"),
                                                           ("not gated", "not applicable"))
 SKIPPABLE_EXCLUDED: Final[str] = "pipeline"  # a failed stage, not one of the checks a quick run skips
+# the SITL gust gate (gust-flutter Task 15) exists only once SITL has flown: the "simulated flight" part reports it
+FLIGHT_CHECKS: Final[frozenset[str]] = frozenset({"flight_gust"})
 
 
 @dataclass(frozen=True)
@@ -318,7 +320,8 @@ def _not_run_count(view: AgentRunView) -> int:
     if view.cad is not None or view.sizing is None:
         return 0
     present = {g.get("name") for g in view.gates}
-    return sum(1 for name in get_args(GateName) if name != SKIPPABLE_EXCLUDED and name not in present)
+    return sum(1 for name in get_args(GateName)
+               if name != SKIPPABLE_EXCLUDED and name not in FLIGHT_CHECKS and name not in present)
 
 
 def _counts_text(view: AgentRunView) -> str:
