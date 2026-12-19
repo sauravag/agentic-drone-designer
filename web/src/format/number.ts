@@ -52,5 +52,6 @@ export function formatFieldValue(field: SheetField | undefined, value: FieldValu
   }
   if (typeof value === "boolean") return yesNo(value);
   if (typeof value === "number") return formatNumber(value, field?.kind === "number" ? field.format : null);
-  return value;
+  // A list or object default is never on the sheet, so no note names it; should one, it shows as its JSON text.
+  return typeof value === "string" ? value : JSON.stringify(value);
 }

@@ -2,6 +2,9 @@ import { describe, expect, test } from "vitest";
 
 import { META_DOCKER, META_HOST, parseResponse, REFERENCES, RUN_PAGE, SCHEMA, withExtraChoiceField } from "../test/fixtures";
 import { BAD_RESPONSE_MESSAGE } from "./client";
+import { initMission } from "../mission/missionState";
+import { buildRunRequest } from "../mission/selectors";
+import { buildSheetModel } from "../sheet/sheetModel";
 import { asMeta, asParseResponse, asReferences, asRunPage, asRunStart, asSchema } from "./guards";
 
 describe("asSchema", () => {
@@ -34,6 +37,30 @@ describe("asSchema", () => {
   test("asSchema rejects a choice option whose value is an object", () => {
     const choices = { ...SCHEMA.choices, odd: [{ value: { a: 1 }, label: "Odd" }] };
     expect(() => asSchema({ ...SCHEMA, choices })).toThrow(BAD_RESPONSE_MESSAGE);
+  });
+});
+
+describe("asSchema: a default the sheet can't render", () => {
+  const defaults = { ...SCHEMA.defaults, waypoints_km: [[0, 0], [5, 2]], wind_profile: { surface_ms: 4 } };
+
+  test("is tolerated and kept as the server sent it", () => {
+    const schema = asSchema({ ...SCHEMA, defaults });
+
+    expect(schema.defaults["waypoints_km"]).toEqual([[0, 0], [5, 2]]);
+    expect(schema.defaults["wind_profile"]).toEqual({ surface_ms: 4 });
+  });
+
+  test("is not rendered, and travels back unchanged in the run's requirements", () => {
+    const schema = asSchema({ ...SCHEMA, defaults });
+
+    expect(buildSheetModel(schema).byKey.has("waypoints_km")).toBe(false);
+    expect(buildSheetModel(schema).byKey.has("wind_profile")).toBe(false);
+    const body = buildRunRequest(initMission(schema), "quick");
+    expect(body.requirements).toMatchObject({ waypoints_km: [[0, 0], [5, 2]], wind_profile: { surface_ms: 4 } });
+  });
+
+  test("other bad values still reject the schema", () => {
+    expect(() => asSchema({ ...SCHEMA, defaults: { ...SCHEMA.defaults, x: Number.NaN } })).toThrow(BAD_RESPONSE_MESSAGE);
   });
 });
 

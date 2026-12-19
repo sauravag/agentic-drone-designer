@@ -20,6 +20,7 @@ import type {
   LayoutSection,
   Meta,
   NumberFieldSpec,
+  OpaqueValue,
   ParseChip,
   ParseResponse,
   PayloadSpec,
@@ -85,6 +86,13 @@ function fieldValue(raw: unknown): FieldValue {
     return raw;
   }
   return num(raw);
+}
+
+/** A default value: a scalar as `fieldValue` checks it, or a JSON list or object passed through unrendered. */
+function defaultValue(raw: unknown): FieldValue {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === "object" && raw !== null) return raw as OpaqueValue;
+  return fieldValue(raw);
 }
 
 function stringOrNumber(raw: unknown): string | number {
@@ -167,7 +175,7 @@ export function asSchema(raw: unknown): Schema {
     choices: dict(list(choiceOption))(o.choices),
     payloads: list(payload)(o.payloads),
     labels: dict(str)(o.labels),
-    defaults: dict(fieldValue)(o.defaults),
+    defaults: dict(defaultValue)(o.defaults),
     assumptions: assumptions(o.assumptions),
     fabrication: { defaults: obj(obj(o.fabrication).defaults) },
     limits: limits(o.limits),

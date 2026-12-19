@@ -1,7 +1,12 @@
 /** The Phase 1 API's JSON, mirrored exactly. `guards.ts` checks each response against these shapes at run time. */
 
 export type Origin = "chat" | "user" | "reference" | "default";
-export type FieldValue = string | number | boolean | null;
+/**
+ * A JSON list or object in the schema's defaults. The sheet does not render it; it travels back to the server unchanged
+ * in the run's requirements, so a field a newer server adds never breaks the page.
+ */
+export type OpaqueValue = readonly unknown[] | { readonly [key: string]: unknown };
+export type FieldValue = string | number | boolean | null | OpaqueValue;
 export type RunDepth = "quick" | "full_no_flight" | "full";
 
 export interface NumberFieldSpec {

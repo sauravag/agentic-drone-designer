@@ -53,6 +53,11 @@ test("formatFieldValue uses option labels, yes/no and a dash for empty", () => {
   expect(formatFieldValue(model.byKey.get("airframe_layout"), "flying_wing")).toBe("flying_wing");
 });
 
+test("formatFieldValue shows a list or object value as its JSON text", () => {
+  expect(formatFieldValue(undefined, [1, 2])).toBe("[1,2]");
+  expect(formatFieldValue(undefined, { a: 1 })).toBe('{"a":1}');
+});
+
 test("formatFieldValue formats numbers and text, and copes with an unknown field", () => {
   const model = buildSheetModel(SCHEMA);
   expect(formatFieldValue(model.byKey.get("payload_mass_kg"), 1)).toBe("1.0000");
