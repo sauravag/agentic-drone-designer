@@ -8,6 +8,7 @@ import {
   getJson,
   NETWORK_ERROR_MESSAGE,
   postJson,
+  readableFailure,
   readableMessage,
   SERVER_FAULT_MESSAGE,
 } from "./client";
@@ -169,6 +170,22 @@ describe("readableMessage", () => {
     const bug = new TypeError("x is undefined");
 
     expect(readableMessage(bug)).toBe(BAD_RESPONSE_MESSAGE);
+    expect(log).toHaveBeenCalledWith("Unexpected failure talking to the API:", bug);
+    log.mockRestore();
+  });
+});
+
+describe("readableFailure", () => {
+  test("an API error keeps its message and its field errors", () => {
+    const error = new ApiRequestError(422, "invalid_requirements", "Some values are not accepted.", ["a: too big"]);
+    expect(readableFailure(error)).toEqual({ message: "Some values are not accepted.", details: ["a: too big"] });
+  });
+
+  test("anything else is the bad-response sentence with no details, logged", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const bug = new TypeError("boom");
+
+    expect(readableFailure(bug)).toEqual({ message: BAD_RESPONSE_MESSAGE, details: [] });
     expect(log).toHaveBeenCalledWith("Unexpected failure talking to the API:", bug);
     log.mockRestore();
   });

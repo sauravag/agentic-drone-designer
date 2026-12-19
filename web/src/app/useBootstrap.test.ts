@@ -76,3 +76,17 @@ test("unmounting aborts the requests in flight", () => {
   expect(calls).toHaveLength(3);
   expect(calls.every((call) => call.init.signal?.aborted === true)).toBe(true);
 });
+
+test("the first failure aborts the sibling requests", async () => {
+  const routes: FakeRoutes = { ...ALL_ROUTES };
+  delete routes[META_ROUTE];
+  const { calls } = fakeFetch(routes);
+
+  const { result } = renderHook(() => useBootstrap());
+
+  await waitFor(() => expect(result.current.state).toBe("error"));
+  const siblings = calls.filter((call) => call.path !== "/api/meta");
+  expect(siblings).toHaveLength(2);
+  expect(siblings.every((call) => call.init.signal?.aborted === true)).toBe(true);
+  expect(result.current).toMatchObject({ message: NETWORK_ERROR_MESSAGE });
+});

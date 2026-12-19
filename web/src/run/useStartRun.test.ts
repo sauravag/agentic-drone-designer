@@ -133,6 +133,6 @@ test("an unexpected error is logged, then reported with the generic message", as
 
   // Assert
   expect(outcome).toEqual({ kind: "failed", message: BAD_RESPONSE_MESSAGE, details: [] });
-  expect(logged).toHaveBeenCalledWith("Starting a run failed unexpectedly:", unexpected);
+  expect(logged).toHaveBeenCalledWith("Unexpected failure talking to the API:", unexpected);
   logged.mockRestore();
 });

@@ -63,14 +63,24 @@ async function send(path: string, init: RequestInit): Promise<Response> {
   }
 }
 
+export interface ReadableFailure {
+  message: string;
+  /** The server's field errors (422), one sentence each; empty otherwise. */
+  details: string[];
+}
+
 /**
- * A failure as a sentence fit to show: an ApiRequestError's own message, otherwise (a bug, not a server answer) the
- * bad-response sentence, with the real error logged for whoever debugs.
+ * A failure fit to show: an ApiRequestError's own message and field errors, otherwise (a bug or an abort, not a
+ * server answer) the bad-response sentence, with the real error logged for whoever debugs.
  */
-export function readableMessage(error: unknown): string {
-  if (error instanceof ApiRequestError) return error.message;
+export function readableFailure(error: unknown): ReadableFailure {
+  if (error instanceof ApiRequestError) return { message: error.message, details: [...error.fieldErrors] };
   console.error("Unexpected failure talking to the API:", error);
-  return BAD_RESPONSE_MESSAGE;
+  return { message: BAD_RESPONSE_MESSAGE, details: [] };
+}
+
+export function readableMessage(error: unknown): string {
+  return readableFailure(error).message;
 }
 
 function isAbortError(error: unknown): boolean {

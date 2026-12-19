@@ -36,14 +36,14 @@
   width: 30px;
   height: 30px;
   border-radius: 9px;
-  background: linear-gradient(140deg, var(--accent), #c2410c);
+  background: linear-gradient(140deg, var(--accent), var(--brand));
 }
 
 .rail-mark::after {
   content: "";
   width: 13px;
   height: 13px;
-  background: #fff;
+  background: var(--on-brand);
   clip-path: polygon(50% 0, 100% 100%, 50% 76%, 0 100%);
 }
 
@@ -81,6 +81,15 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* A long history scrolls inside its own list, so the brand, New design and the footer stay in view. The rail itself
+   still scrolls as a fallback in a very short window. */
+.rail-earlier {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  border-radius: 9px;
 }
 
 .rail-item {

@@ -7,6 +7,7 @@ import type { Meta, RunListItem } from "../api/types";
 import { fakeFetch } from "../test/fakeFetch";
 import { META_DOCKER, META_HOST, RUN_PAGE } from "../test/fixtures";
 import { LeftRail, STATUS_TONES } from "./LeftRail";
+import railCss from "./LeftRail.css?raw";
 import { useRunHistory } from "./useRunHistory";
 
 const INTERRUPTED: RunListItem = {
@@ -24,6 +25,7 @@ const INTERRUPTED: RunListItem = {
 interface RailOptions {
   history?: RunListItem[];
   historyError?: string | null;
+  historyHasMore?: boolean;
   onNewDesign?: () => void;
   meta?: Meta;
 }
@@ -34,6 +36,7 @@ function renderRail(options: RailOptions = {}): void {
       draftName="New mission"
       history={options.history ?? RUN_PAGE.items}
       historyError={options.historyError ?? null}
+      historyHasMore={options.historyHasMore ?? false}
       meta={options.meta ?? META_HOST}
       onNewDesign={options.onNewDesign ?? (() => undefined)}
     />,
@@ -154,6 +157,7 @@ test("useRunHistory loads the first page once", async () => {
   rerender();
 
   expect(result.current.error).toBeNull();
+  expect(result.current.hasMore).toBe(false);
   expect(calls).toHaveLength(1);
 });
 
@@ -172,5 +176,41 @@ test("useRunHistory aborts on unmount and ignores the late answer", async () => 
   await Promise.resolve();
 
   expect(calls[0]!.init.signal?.aborted).toBe(true);
-  expect(result.current).toEqual({ items: [], error: null });
+  expect(result.current).toEqual({ items: [], error: null, hasMore: false });
+});
+
+test("more runs than shown says so instead of cutting the list off silently", () => {
+  renderRail({ historyHasMore: true });
+  expect(screen.getByText("Showing the latest 3.")).toBeInTheDocument();
+});
+
+test("a complete history has no 'latest' note", () => {
+  renderRail();
+  expect(screen.queryByText(/Showing the latest/)).toBeNull();
+});
+
+test("useRunHistory passes on that the server has more runs", async () => {
+  fakeFetch({ "GET /api/runs?page=1": { status: 200, json: { ...RUN_PAGE, total: 80, has_more: true } } });
+  const { result } = renderHook(() => useRunHistory());
+  await waitFor(() => expect(result.current.hasMore).toBe(true));
+});
+
+test("the nav takes its name from the visible Designs heading", () => {
+  renderRail();
+  const nav = screen.getByRole("navigation", { name: "Designs" });
+  expect(nav).not.toHaveAttribute("aria-label");
+  const heading = document.getElementById(nav.getAttribute("aria-labelledby")!);
+  expect(heading).toHaveTextContent("Designs");
+  expect(heading?.tagName).toBe("H2");
+});
+
+test("the earlier list scrolls and is reachable from the keyboard", () => {
+  renderRail();
+  const earlier = screen.getByRole("list", { name: "Earlier" });
+  expect(earlier).toHaveAttribute("tabindex", "0");
+  expect(railCss).toMatch(/\.rail-earlier\s*{[^}]*overflow-y:\s*auto/);
+});
+
+test("the rail's colours all come from tokens", () => {
+  expect(railCss).not.toMatch(/#[0-9a-f]{3,8}\b/i);
 });

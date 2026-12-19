@@ -1,7 +1,7 @@
 /** Starts a design: `POST /api/runs` with the sheet as it stands. The only code here that calls the API. */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiRequestError, BAD_RESPONSE_MESSAGE, postJson } from "../api/client";
+import { BAD_RESPONSE_MESSAGE, postJson, readableFailure } from "../api/client";
 import { asRunStart } from "../api/guards";
 import type { RunRequestBody } from "../api/types";
 
@@ -29,11 +29,10 @@ async function post(body: RunRequestBody): Promise<StartOutcome> {
     if (answer.clarification !== null) return { kind: "clarification", text: answer.clarification };
     return failed(BAD_RESPONSE_MESSAGE);
   } catch (error: unknown) {
-    // 409 busy / not_started, 422 field errors, 429, 5xx and network faults all arrive as ApiRequestError.
-    if (error instanceof ApiRequestError) return failed(error.message, error.fieldErrors);
-    // Anything else is a bug or an abort: keep it visible to whoever debugs, and show the person a plain sentence.
-    console.error("Starting a run failed unexpectedly:", error);
-    return failed(BAD_RESPONSE_MESSAGE);
+    // 409 busy / not_started, 422 field errors, 429, 5xx and network faults keep the server's words; anything else
+    // is logged and shown as a plain sentence.
+    const { message, details } = readableFailure(error);
+    return failed(message, details);
   }
 }
 

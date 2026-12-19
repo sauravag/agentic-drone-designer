@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Dispatch } from "react";
 
-import { ApiRequestError, BAD_RESPONSE_MESSAGE, postJson } from "../api/client";
+import { postJson, readableFailure } from "../api/client";
 import { asParseResponse } from "../api/guards";
 import type { ParseResponse } from "../api/types";
 import type { MissionAction } from "../mission/missionState";
@@ -25,21 +25,8 @@ export interface MissionChat {
   send: (text: string) => Promise<boolean>;
 }
 
-interface ErrorReport {
-  message: string;
-  details: string[];
-}
-
 function parse(text: string, signal: AbortSignal | undefined): Promise<ParseResponse> {
   return postJson(PARSE_PATH, { text }, asParseResponse, signal);
-}
-
-/** A readable message for any failure; the client already turns HTTP and network faults into ApiRequestError. */
-function reportOf(error: unknown): ErrorReport {
-  if (error instanceof ApiRequestError) {
-    return { message: error.message, details: [...error.fieldErrors] };
-  }
-  return { message: BAD_RESPONSE_MESSAGE, details: [] };
 }
 
 export function useMissionChat(dispatch: Dispatch<MissionAction>, knownKeys: ReadonlySet<string>): MissionChat {
@@ -81,7 +68,7 @@ export function useMissionChat(dispatch: Dispatch<MissionAction>, knownKeys: Rea
       } catch (error: unknown) {
         if (isGone()) return;
         setPreview(null);
-        setPreviewError(reportOf(error).message);
+        setPreviewError(readableFailure(error).message);
       } finally {
         end();
       }
@@ -103,7 +90,7 @@ export function useMissionChat(dispatch: Dispatch<MissionAction>, knownKeys: Rea
         return true;
       } catch (error: unknown) {
         if (isGone()) return false;
-        const { message, details } = reportOf(error);
+        const { message, details } = readableFailure(error);
         dispatch({ type: "error", message, details });
         return false;
       } finally {

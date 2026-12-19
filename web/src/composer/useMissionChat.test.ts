@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { NETWORK_ERROR_MESSAGE } from "../api/client";
+import { BAD_RESPONSE_MESSAGE, NETWORK_ERROR_MESSAGE } from "../api/client";
 import type { MissionAction } from "../mission/missionState";
 import { fakeFetch } from "../test/fakeFetch";
 import { parseResponse } from "../test/fixtures";
@@ -200,4 +200,20 @@ test("a second call while one is in flight is ignored", async () => {
   expect(second).toBe(false);
   expect(calls).toHaveLength(1);
   expect(result.current.busy).toBe(false);
+});
+
+test("an unexpected error is logged, then posted with the generic message", async () => {
+  // An error that is not an ApiRequestError: the client re-throws aborts as they are.
+  const unexpected = new DOMException("The operation was aborted.", "AbortError");
+  vi.stubGlobal("fetch", () => Promise.reject(unexpected));
+  const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const { dispatch, result } = renderChat();
+
+  await act(async () => {
+    await result.current.send("x");
+  });
+
+  expect(dispatch).toHaveBeenLastCalledWith({ type: "error", message: BAD_RESPONSE_MESSAGE, details: [] });
+  expect(logged).toHaveBeenCalledWith("Unexpected failure talking to the API:", unexpected);
+  logged.mockRestore();
 });

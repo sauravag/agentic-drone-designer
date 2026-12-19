@@ -4,7 +4,7 @@ import base from "./base.css?raw";
 
 const REQUIRED = ["--bg", "--side", "--card", "--card2", "--line", "--line2", "--text", "--muted", "--dim", "--accent",
   "--accent-text", "--blue", "--green", "--red", "--amber", "--focus", "--origin-chat", "--origin-user",
-  "--origin-reference"];
+  "--origin-reference", "--brand", "--on-brand"];
 const namesIn = (selector: string): string[] => {
   const start = tokens.indexOf(selector);
   const block = tokens.slice(tokens.indexOf("{", start) + 1, tokens.indexOf("}", start));

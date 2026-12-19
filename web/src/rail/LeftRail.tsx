@@ -78,9 +78,10 @@ function EarlierRun({ run }: { run: RunListItem }): JSX.Element {
 interface EarlierProps {
   history: RunListItem[];
   historyError: string | null;
+  historyHasMore: boolean;
 }
 
-function Earlier({ history, historyError }: EarlierProps): JSX.Element {
+function Earlier({ history, historyError, historyHasMore }: EarlierProps): JSX.Element {
   const headingId = useId();
   return (
     <>
@@ -88,10 +89,12 @@ function Earlier({ history, historyError }: EarlierProps): JSX.Element {
       {historyError !== null && <p className="rail-note">{`History unavailable: ${historyError}`}</p>}
       {historyError === null && history.length === 0 && <p className="rail-note">No earlier designs yet.</p>}
       {history.length > 0 && (
-        <ul className="rail-list" aria-labelledby={headingId}>
+        // The list scrolls on its own when it is long; tabIndex lets the keyboard reach it to scroll it.
+        <ul className="rail-list rail-earlier" aria-labelledby={headingId} tabIndex={0}>
           {history.map((run) => <EarlierRun key={run.run_id} run={run} />)}
         </ul>
       )}
+      {historyHasMore && history.length > 0 && <p className="rail-note">{`Showing the latest ${history.length}.`}</p>}
     </>
   );
 }
@@ -100,14 +103,17 @@ export interface LeftRailProps {
   draftName: string;
   history: RunListItem[];
   historyError: string | null;
+  /** The server has more runs than `history` holds (from the page's `has_more`). */
+  historyHasMore: boolean;
   meta: Meta;
   onNewDesign: () => void;
 }
 
-export function LeftRail({ draftName, history, historyError, meta, onNewDesign }: LeftRailProps): JSX.Element {
+export function LeftRail(props: LeftRailProps): JSX.Element {
+  const { draftName, history, historyError, historyHasMore, meta, onNewDesign } = props;
   const designsId = useId();
   return (
-    <nav className="rail" aria-label="Designs">
+    <nav className="rail" aria-labelledby={designsId}>
       <Brand />
       <button type="button" className="rail-new" onClick={onNewDesign}>
         <span aria-hidden="true">+</span>
@@ -120,7 +126,7 @@ export function LeftRail({ draftName, history, historyError, meta, onNewDesign }
           <span className="rail-name">{nameOrUntitled(draftName)}</span>
         </li>
       </ul>
-      <Earlier history={history} historyError={historyError} />
+      <Earlier history={history} historyError={historyError} historyHasMore={historyHasMore} />
       <div className="rail-grow" />
       <ul className="rail-engines" aria-label="This machine">
         {capabilities(meta).map((capability) => (

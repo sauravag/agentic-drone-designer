@@ -20,6 +20,8 @@
   --origin-chat: var(--accent);
   --origin-user: var(--blue);
   --origin-reference: var(--dim);
+  --brand: #c2410c;
+  --on-brand: #ffffff;
   color-scheme: dark;
 }
 
@@ -43,6 +45,8 @@
   --origin-chat: var(--accent);
   --origin-user: var(--blue);
   --origin-reference: var(--dim);
+  --brand: #c2410c;
+  --on-brand: #ffffff;
   color-scheme: light;
 }
 
