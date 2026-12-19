@@ -124,10 +124,11 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
   const groups = useMemo(() => buildAssumptionGroups(schema), [schema]);
   const knownKeys = useMemo(() => new Set(Object.keys(schema.defaults)), [schema]);
   const [depth, setDepth] = useState<RunDepth | null>(() => defaultDepth(meta.depths));
-  const gate = useDesignGate({ model, values: state.values, groups, assumptions: state.assumptions, depth });
   const scope = useMissionScope();
-  const design = useDesignStart({ state, dispatch, depth, model, gate, scope });
   const chat = useMissionChat(dispatch, knownKeys, scope);
+  const gate = useDesignGate({ model, values: state.values, groups, assumptions: state.assumptions, depth,
+    isParsing: chat.busy });
+  const design = useDesignStart({ state, dispatch, depth, model, gate, scope });
   const history = useRunHistory();
   const sheetErrors = useMemo(() => withServerErrors(gate.sheetErrors, design.serverErrors, state.values),
     [gate.sheetErrors, design.serverErrors, state.values]);
@@ -135,8 +136,9 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
   const isSetup = design.moment.kind === "setup";
   const missionName = missionNameOf(state.values);
   const designButton = (
+    // While a parse is in flight there is no problem to show: the reason says to wait.
     <DesignButton blocker={gate.blocker} busy={design.busy} onStart={() => void design.onStart()}
-      onBlocked={design.onBlocked} />
+      onBlocked={chat.busy ? undefined : design.onBlocked} />
   );
   const onEdit = (key: string, value: FieldValue): void =>
     dispatch({ type: "edit", changes: editsFor(key, value, schema.payloads, knownKeys) });

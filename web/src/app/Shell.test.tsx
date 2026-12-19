@@ -318,3 +318,21 @@ test("New design during a parse cancels it, and its late answer fills nothing", 
   // The cancelled parse no longer holds the composer: its text is still there to send again.
   await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled());
 });
+
+test("Design waits while a parse is in flight, with the reason, and starts nothing", async () => {
+  const { calls, user } = renderShell(META_DOCKER, { "POST /api/parse": { status: 200, json: SIX_HOURS }, ...STARTED });
+  const release = holdParse();
+  await user.type(screen.getByLabelText("Describe the mission"), "Six hours on station{Enter}");
+
+  expect(sheetDesign()).toHaveAttribute("aria-disabled", "true");
+  expect(sheetDesign()).toHaveAccessibleDescription("Waiting for the description to be read…");
+  await user.click(sheetDesign());
+  expect(calls.some((c) => c.path === "/api/runs")).toBe(false);
+
+  await act(async () => {
+    release();
+  });
+  await waitFor(() => expect(sheetDesign()).not.toHaveAttribute("aria-disabled"));
+  await user.click(sheetDesign());
+  expect(runBody(calls).requirements).toMatchObject({ endurance_hours: 6 });
+});

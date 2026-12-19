@@ -4,6 +4,7 @@ import { assumptionInputId, type AssumptionGroupModel } from "../sheet/assumptio
 import { fieldInputId, type SheetModel } from "../sheet/sheetModel";
 
 export const NO_DEPTH_MESSAGE = "No depth can run on this machine.";
+export const PARSE_PENDING_REASON = "Waiting for the description to be read…";
 
 /** The most thorough depth this machine can run: the last available one in the API's order (spec decision 5). */
 export function defaultDepth(depths: readonly DepthOption[]): RunDepth | null {
@@ -11,8 +12,12 @@ export function defaultDepth(depths: readonly DepthOption[]): RunDepth | null {
   return available.length === 0 ? null : available[available.length - 1]!.id;
 }
 
-/** Why Design is blocked, in words, or null when it may start. `invalidCount` covers sheet fields and assumptions. */
-export function designBlocker(invalidCount: number, depth: RunDepth | null): string | null {
+/**
+ * Why Design is blocked, in words, or null when it may start. `invalidCount` covers sheet fields and assumptions. A
+ * parse in flight comes first: its answer is about to change the sheet, so a run must not start from the old one.
+ */
+export function designBlocker(invalidCount: number, depth: RunDepth | null, isParsing = false): string | null {
+  if (isParsing) return PARSE_PENDING_REASON;
   if (invalidCount > 0) return `Fix ${invalidCount} field${invalidCount === 1 ? "" : "s"} on the sheet first.`;
   if (depth === null) return NO_DEPTH_MESSAGE;
   return null;

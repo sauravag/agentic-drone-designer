@@ -13,6 +13,8 @@ export interface DesignGateInput {
   groups: readonly AssumptionGroupModel[];
   assumptions: Record<string, number | null>;
   depth: RunDepth | null;
+  /** True while a description is being parsed: Design waits for its answer. */
+  isParsing?: boolean;
 }
 
 export interface DesignGate {
@@ -27,10 +29,11 @@ export interface DesignGate {
   showFirstProblem: () => boolean;
 }
 
-export function useDesignGate({ model, values, groups, assumptions, depth }: DesignGateInput): DesignGate {
+export function useDesignGate({ model, values, groups, assumptions, depth, isParsing = false }: DesignGateInput):
+  DesignGate {
   const sheet = useMemo(() => sheetErrors(model, values), [model, values]);
   const assumption = useMemo(() => assumptionErrors(groups, assumptions), [groups, assumptions]);
-  const blocker = designBlocker(sheet.size + assumption.size, depth);
+  const blocker = designBlocker(sheet.size + assumption.size, depth, isParsing);
 
   const showFirstProblem = useCallback((): boolean => {
     const id = firstInvalidFieldId(model, sheet, groups, assumption);

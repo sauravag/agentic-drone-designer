@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { buildAssumptionGroups } from "../sheet/assumptionModel";
 import { buildSheetModel } from "../sheet/sheetModel";
 import { META_DOCKER, META_HOST, SCHEMA } from "../test/fixtures";
-import { defaultDepth, designBlocker, firstInvalidFieldId } from "./designRules";
+import { defaultDepth, designBlocker, firstInvalidFieldId, PARSE_PENDING_REASON } from "./designRules";
 
 const MODEL = buildSheetModel(SCHEMA);
 const GROUPS = buildAssumptionGroups(SCHEMA);
@@ -21,6 +21,13 @@ test("the blocker counts invalid fields", () => {
   expect(designBlocker(2, "quick")).toBe("Fix 2 fields on the sheet first.");
   expect(designBlocker(0, null)).toBe("No depth can run on this machine.");
   expect(designBlocker(0, "quick")).toBeNull();
+});
+
+test("a parse in flight blocks Design first: its answer may still change the sheet", () => {
+  expect(PARSE_PENDING_REASON).toBe("Waiting for the description to be read…");
+  expect(designBlocker(0, "quick", true)).toBe(PARSE_PENDING_REASON);
+  expect(designBlocker(2, null, true)).toBe(PARSE_PENDING_REASON);
+  expect(designBlocker(0, "quick", false)).toBeNull();
 });
 
 test("the first invalid field is the sheet's, in the order shown, before any assumption", () => {
