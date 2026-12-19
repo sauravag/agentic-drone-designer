@@ -198,7 +198,7 @@ def _series(f: Callable[[float], float], start_s: float = 0.0, end_s: float = 20
 
 def test_recovery_time_uses_the_band_and_the_noise_floor() -> None:
     onset, end, tau = 10.0, 10.25, 0.5
-    times, decay = _series(lambda t: 0.0 if t < end else 5.0 * math.exp(-(t - end) / tau))
+    times, decay = _series(lambda t: 0.0 if t < onset else 5.0 * math.exp(-max(0.0, t - end) / tau))
     # band = 5 % of the 5 m peak: the decay leaves it last at tau ln(20) after the pulse end
     assert gf.recovery_time_s(times, decay, onset, end, ft.STEP_HOLD_S) == pytest.approx(tau * math.log(20), abs=0.05)
     noise = [0.1 * (-1) ** i for i in range(len(times))]  # +-0.1 everywhere: inside the pre-event peak-to-peak

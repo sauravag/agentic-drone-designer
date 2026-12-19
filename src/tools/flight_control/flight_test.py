@@ -11,17 +11,23 @@ Like a test pilot, the sequence starts each step from the trimmed pitch measured
 climb power the flight model predicts for the +10 deg step so airspeed (and hence trim) stays put: the
 test then measures the attitude loops, not the airframe's speed stability. All timing uses simulation time
 (ATTITUDE.time_boot_ms), so results do not depend on the SITL speed-up.
+Given a wind trigger and the gust facts, the sequence then flies the AUTO straight leg with the gusts and the
+crosswind (`gust_flight.fly_gust_leg`).
 """
 
 import logging
 import math
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Final, Literal, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Callable, Final, Literal, Mapping, Optional
 
 from pymavlink import mavutil
 
+from src.tools.flight_control.wind import WindEvent
 from src.tools.sizing.topology import HAND_LAUNCH_HEIGHT_M
+
+if TYPE_CHECKING:  # gust_flight imports this module, so it is imported here for the annotations only
+    from src.tools.flight_control.gust_flight import GustFlightFacts, WindEventRecord
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +63,10 @@ PWM_MIN: Final[int] = 1000
 PWM_SPAN: Final[int] = 1000
 PITCH_UP_PWM_SIGN: Final[int] = 1  # ArduPlane: RC2 above trim demands nose up (RC2_REVERSED = 0)
 ARMED_FLAG: Final[int] = mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED
+DEGE7_PER_DEG: Final[float] = 1e7  # GLOBAL_POSITION_INT lat/lon are degrees x 1e7 (MAVLink common)
+CDEG_PER_DEG: Final[float] = 100.0  # GLOBAL_POSITION_INT hdg is centidegrees
+HEADING_UNKNOWN: Final[int] = 65535  # GLOBAL_POSITION_INT hdg when the heading is not known (UINT16_MAX)
+MM_PER_M: Final[float] = 1000.0
 # 25 Hz: ArduPlane's default 50 Hz scheduler rejects faster streams
 MESSAGE_INTERVALS_US: Final[dict[int, int]] = {
     mavutil.mavlink.MAVLINK_MSG_ID_ATTITUDE: 40_000,
@@ -80,6 +90,7 @@ class Sample:
     alt_m: float
     airspeed_ms: float
     throttle_pct: float
+    xtrack_m: float = 0.0  # NAV_CONTROLLER_OUTPUT.xtrack_error: the AUTO leg's cross-track error
 
 
 @dataclass
@@ -95,6 +106,12 @@ class FlightLog:
     trim_pitch_deg: Optional[float] = None
     pid: list[tuple[float, int, float, float, float, float, float, float]] = field(default_factory=list)
     # (t, axis 1=roll 2=pitch, desired deg/s, achieved deg/s, FF, P, I, D) from PID_TUNING
+    wind_events: list["WindEventRecord"] = field(default_factory=list)  # the gust leg's triggers, in flight order
+    # The JSBSim bridge's record (`gust_flight.copy_bridge_record`): its truth log, its wind starts (case, bridge t,
+    # restart epoch) and the truth index where each restart epoch begins. Bridge time runs on across a restart.
+    truth: list[dict[str, float]] = field(default_factory=list)
+    wind_starts: list[tuple[str, float, int]] = field(default_factory=list)
+    truth_epoch_starts: list[int] = field(default_factory=list)
 
 
 class SitlPilot:
@@ -107,10 +124,18 @@ class SitlPilot:
         self.nav_roll = self.nav_pitch = 0.0
         self.alt_m = self.airspeed = self.throttle = 0.0
         self.has_airspeed = False  # airspeed is a placeholder 0.0 until the first VFR_HUD
+        self.lat_deg = self.lon_deg = self.heading_deg = self.xtrack_m = 0.0
+        self.mission_request: Optional[int] = None  # seq of the last MISSION_REQUEST(_INT), until answered
+        self.mission_ack: Optional[int] = None  # type of the last MISSION_ACK
         self.armed = False
         self.mode: Optional[int] = None
         self.rc: list[int] = [PWM_TRIM, PWM_TRIM, PWM_MIN, PWM_TRIM]
         self._last_rc_send = 0.0
+
+    @property
+    def connection(self) -> Any:
+        """The MAVLink connection, for senders outside the pilot (the mission upload)."""
+        return self._conn
 
     def connect(self) -> None:
         if self._conn.wait_heartbeat(timeout=HEARTBEAT_TIMEOUT_S) is None:
@@ -127,11 +152,18 @@ class SitlPilot:
         if kind == "ATTITUDE":
             self.t_s = msg.time_boot_ms / 1000.0
             self.log.samples.append(Sample(self.t_s, math.degrees(msg.roll), math.degrees(msg.pitch), self.nav_roll,
-                                           self.nav_pitch, self.alt_m, self.airspeed, self.throttle))
+                                           self.nav_pitch, self.alt_m, self.airspeed, self.throttle, self.xtrack_m))
         elif kind == "NAV_CONTROLLER_OUTPUT":
-            self.nav_roll, self.nav_pitch = msg.nav_roll, msg.nav_pitch
+            self.nav_roll, self.nav_pitch, self.xtrack_m = msg.nav_roll, msg.nav_pitch, msg.xtrack_error
         elif kind == "GLOBAL_POSITION_INT":
-            self.alt_m = msg.relative_alt / 1000.0
+            self.alt_m = msg.relative_alt / MM_PER_M
+            self.lat_deg, self.lon_deg = msg.lat / DEGE7_PER_DEG, msg.lon / DEGE7_PER_DEG
+            if msg.hdg != HEADING_UNKNOWN:
+                self.heading_deg = msg.hdg / CDEG_PER_DEG
+        elif kind in ("MISSION_REQUEST", "MISSION_REQUEST_INT"):
+            self.mission_request = msg.seq
+        elif kind == "MISSION_ACK":
+            self.mission_ack = msg.type
         elif kind == "VFR_HUD":
             self.airspeed, self.throttle = msg.airspeed, msg.throttle
             self.has_airspeed = True
@@ -341,10 +373,14 @@ def _doublets(pilot: SitlPilot, params: Mapping[str, float], climb_throttle_pct:
 
 def fly_acceptance_test(pilot: SitlPilot, params: Mapping[str, float], is_quadplane: bool,
                         climb_throttle_pct: float,
-                        launch: Literal["runway", "hand", "vertical"] = "runway") -> FlightLog:
+                        launch: Literal["runway", "hand", "vertical"] = "runway",
+                        trigger: Optional[Callable[[WindEvent], None]] = None,
+                        gust_facts: Optional["GustFlightFacts"] = None) -> FlightLog:
     """Fly the full sequence. `params` is the merged vehicle + SITL parameter set; climb_throttle_pct is
     the extra throttle (percent) the flight model needs to climb at +PITCH_STEP_DEG at cruise speed; `launch`
-    picks the take-off (runway roll or hand launch; a quadplane always climbs vertically)."""
+    picks the take-off (runway roll or hand launch; a quadplane always climbs vertically). With both a wind
+    `trigger` (the bridge's) and `gust_facts`, the AUTO gust leg follows the doublets; otherwise the flight is
+    unchanged."""
     if is_quadplane and launch == "hand":
         raise SitlFlightError("a quadplane cannot be hand-launched: it takes off vertically (launch 'vertical')")
     pilot.connect()
@@ -357,4 +393,7 @@ def fly_acceptance_test(pilot: SitlPilot, params: Mapping[str, float], is_quadpl
     _enter_cruise(pilot, params, is_quadplane)
     _hold_trim_in_fbwa(pilot, params)
     _doublets(pilot, params, climb_throttle_pct)
+    if trigger is not None and gust_facts is not None:
+        from src.tools.flight_control import gust_flight  # imports this module: a top-level import would cycle
+        gust_flight.fly_gust_leg(pilot, params, gust_facts, trigger)
     return pilot.log

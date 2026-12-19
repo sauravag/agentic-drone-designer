@@ -101,6 +101,8 @@ class BridgeStats:
     # (case, start in bridge simulation time, restart epoch = `resets` at the start). JSBSim's clock runs on across an
     # ArduPilot restart and the truth log keeps the earlier flight, so starts are kept too, tagged with their flight.
     wind_starts: list[tuple[str, float, int]] = field(default_factory=list)
+    # Index in `truth` of the first sample of each restart epoch after the first (epoch n begins at [n - 1]).
+    truth_epoch_starts: list[int] = field(default_factory=list)
 
 
 def _centred(pwm: int) -> float:
@@ -246,6 +248,7 @@ class JsonPhysicsBridge:
             return self._last_reply  # ArduPilot resent the frame: do not advance physics
         if count < self._last_count:  # ArduPilot restarted: start the flight over
             self.stats.resets += 1
+            self.stats.truth_epoch_starts.append(len(self.stats.truth))
             self._initialise(fdm)
         if rate != self.stats.frame_rate:
             fdm.set_dt(1.0 / rate)
