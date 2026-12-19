@@ -31,9 +31,17 @@ Also binding:
 - the Phase 2 plan, `docs/superpowers/plans/2026-12-19-web-ui-phase2-setup.md`, and its Global Constraints, which carry over unchanged unless restated below;
 - the Phase 2 ledger, `.superpowers/sdd/2026-12-19-web-ui-phase2-setup/progress.md`, and its rulings.
 
-## Open questions for the user
+## Open questions for the user (resolved 2026-12-19)
 
-The spec is silent on each of these, or this plan departs from its letter. Each has the answer this plan builds; say so if you want another.
+The spec is silent on each of these, or this plan departs from its letter. Each has the answer this plan builds.
+
+**User decisions (2026-12-19):**
+- Q1: the server sends a card.
+- Q2 and Q3: a "Running now" list plus auto-resume.
+- Q4: the technical log, folded away.
+- Plan approved, with "Start now".
+
+Q5–Q7 are the planner's calls, built as recommended.
 
 1. **Live numbers: a card inside the `stage` event, or a fetch of the run JSON per stage?** Decision 2 says "the client then fetches that stage's rows". The run JSON is rebuilt whole on every call, so a fetch per stage costs a full rebuild. It also shows only the *latest* `sizing.json` and `critic_log.json`, which loses earlier critic passes. Those passes are the honest failures Goal 2 asks for. **Recommendation:** the server snapshots a small card of presenter strings into each `stage` event (Task 1), which also makes a replay show exactly what was seen live. The run JSON stays as it is for Phase 4.
 2. **A page reloaded mid-run: reopen the run automatically?** Decision 5 promises a reload "reconnects and replays", but the client loses the job id on reload. **Recommendation:** add `GET /api/jobs`, which lists unfinished jobs (Task 3). On load, if the page has not been touched yet, open the running job (or the first queued one) in the Designing moment. The sheet stays collapsed, with "This view follows a run started earlier; the sheet holds your current draft."
