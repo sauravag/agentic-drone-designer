@@ -4,6 +4,31 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ISR-Forge</title>
+    <script>
+      // Sets the theme before the first paint, as src/theme/theme.ts does once the app loads (the same storage key
+      // and attribute; themeScript.test.ts checks they match). Storage and matchMedia may be missing or blocked.
+      (function () {
+        var choice = "system";
+        try {
+          var stored = window.localStorage.getItem("isr-forge.theme");
+          if (stored === "light" || stored === "dark") choice = stored;
+        } catch (e) {
+          // storage blocked: follow the system
+        }
+        if (choice === "system") {
+          var prefersDark = true;
+          try {
+            if (typeof window.matchMedia === "function") {
+              prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+            }
+          } catch (e) {
+            // no media query support: keep the tokens' default, dark
+          }
+          choice = prefersDark ? "dark" : "light";
+        }
+        document.documentElement.dataset.theme = choice;
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

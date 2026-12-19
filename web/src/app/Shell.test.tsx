@@ -50,7 +50,10 @@ test("pick a reference, edit by hand, undo, then design: the run carries the she
   const { calls, user } = renderShell(META_HOST, STARTED);
 
   await user.click(screen.getByRole("button", { name: REFERENCES[1]!.name }));
-  expect(within(rowOf(ENDURANCE)).getByText("reference")).toBeInTheDocument();
+  // Every sheet field now says "reference"; only the assumption rows (not part of a reference) stay "default".
+  const fieldRows = [...sheet().querySelectorAll(".sheet-row")].filter((row) => row.querySelector("[id^='field-']"));
+  expect(fieldRows).toHaveLength(Object.keys(SCHEMA.defaults).length);
+  for (const row of fieldRows) expect(within(row as HTMLElement).getByText("reference")).toBeInTheDocument();
   await setField(user, ENDURANCE, "9");
   expect(within(rowOf(ENDURANCE)).getByText("edited")).toBeInTheDocument();
   await user.click(within(log()).getByRole("button", { name: `Undo: put back ${ENDURANCE}` }));
@@ -165,9 +168,9 @@ test("a 422 on start lists the field errors in the thread", async () => {
   const thread = log();
   expect(await within(thread).findByText("The request is not valid.")).toBeInTheDocument();
   expect(within(thread).getByText("request: Field required")).toBeInTheDocument();
-  // An error that names a sheet field is shown on that field, not in the thread.
+  // Every field error is listed in the thread; one that names a sheet field is also marked on that field.
+  expect(within(thread).getByText(`${ENDURANCE}: Input should be less than or equal to 48`)).toBeInTheDocument();
   expect(within(rowOf(ENDURANCE)).getByRole("alert")).toHaveTextContent("Input should be less than or equal to 48");
-  expect(within(thread).queryByText(/Input should be less than/)).not.toBeInTheDocument();
   // The field's server error goes once the field changes.
   await setField(user, ENDURANCE, "4");
   expect(within(rowOf(ENDURANCE)).queryByRole("alert")).not.toBeInTheDocument();
@@ -254,4 +257,28 @@ test("the rail shows the draft and earlier runs, and says when history has more"
   expect(await within(rail).findByText("Coast watch")).toBeInTheDocument();
   expect(within(rail).getByText(`Showing the latest ${RUN_PAGE.items.length}.`)).toBeInTheDocument();
   expect(within(rail).getByText(SCHEMA.defaults.mission_name as string)).toBeInTheDocument();
+});
+
+test("reference and defaults notes offer no Undo; only hand edits do", async () => {
+  const { user } = renderShell(META_HOST, STARTED);
+
+  await user.click(screen.getByRole("button", { name: REFERENCES[0]!.name }));
+  await user.click(screen.getByRole("button", { name: "Start from defaults" }));
+
+  expect(within(log()).getByText(/^Started from G1 electric fixed-wing \(reference\)/)).toBeInTheDocument();
+  expect(within(log()).getByText("Started from the defaults.")).toBeInTheDocument();
+  expect(within(log()).queryByRole("button", { name: /^Undo/ })).not.toBeInTheDocument();
+});
+
+test("Undo is refused once a later write has changed the same field", async () => {
+  const { user } = renderShell(META_HOST, STARTED);
+  await setField(user, ENDURANCE, "9");
+  const undo = within(log()).getByRole("button", { name: `Undo: put back ${ENDURANCE}` });
+  expect(undo).toBeEnabled();
+
+  await user.click(screen.getByRole("button", { name: REFERENCES[2]!.name }));
+
+  expect(undo).toBeDisabled();
+  expect(undo).toHaveAccessibleDescription("Changed since this edit");
+  expect(screen.getByLabelText(ENDURANCE)).toHaveValue("12.0");
 });

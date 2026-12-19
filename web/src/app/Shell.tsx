@@ -92,10 +92,11 @@ function useDesignStart({ state, dispatch, depth, model, gate }: DesignStartInpu
     } else if (outcome.kind === "clarification") {
       dispatch({ type: "agentMessage", text: outcome.text });
     } else {
-      const split = splitFieldErrors(outcome.details, model, body.requirements);
-      setServerErrors(split.onFields);
-      if (split.onFields.size > 0) setSheetCollapsed(false);
-      dispatch({ type: "error", message: outcome.message, details: split.rest });
+      // Every field error is listed in the thread; those that name a sheet field are also marked on that field.
+      const { onFields } = splitFieldErrors(outcome.details, model, body.requirements);
+      setServerErrors(onFields);
+      if (onFields.size > 0) setSheetCollapsed(false);
+      dispatch({ type: "error", message: outcome.message, details: outcome.details });
     }
   };
 

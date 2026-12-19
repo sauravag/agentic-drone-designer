@@ -69,23 +69,34 @@ interface TextControlProps extends ControlProps {
 /** Keeps the typed text locally and commits it on blur or Enter when it changed; Escape puts the value back. */
 function TextControl({ id, invalid, describedBy, value, maxLength, onCommit }: TextControlProps) {
   const [draft, setDraft] = useState<string>(value);
-  // Re-seed during render, not in an effect: the box never shows a stale draft that a blur could commit.
+  // True from the person's first keystroke until they commit, leave or press Escape.
+  const [isTyping, setTyping] = useState(false);
+  // Re-seed during render, not in an effect: the box never shows a stale draft that a blur could commit. A draft the
+  // person is still typing survives an outside write (a parse); leaving commits it, Escape shows the store's value.
   const [seenValue, setSeenValue] = useState<string>(value);
   if (seenValue !== value) {
     setSeenValue(value);
-    setDraft(value);
+    if (!isTyping) setDraft(value);
   }
   const commit = (): void => {
+    setTyping(false);
     if (draft !== value) onCommit(draft);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.key === "Enter") commit();
-    if (event.key === "Escape") setDraft(value);
+    if (event.key === "Escape") {
+      setTyping(false);
+      setDraft(value);
+    }
+  };
+  const onChange = (event: ChangeEvent<HTMLInputElement>): void => {
+    setTyping(true);
+    setDraft(event.target.value);
   };
   return (
     <input id={id} type="text" className="sheet-text" value={draft} maxLength={maxLength ?? undefined}
       aria-invalid={invalid} aria-describedby={describedBy || undefined}
-      onChange={(event) => setDraft(event.target.value)} onBlur={commit} onKeyDown={onKeyDown} />
+      onChange={onChange} onBlur={commit} onKeyDown={onKeyDown} />
   );
 }
 

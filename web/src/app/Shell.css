@@ -75,21 +75,6 @@
   max-width: 220px;
 }
 
-.theme-toggle {
-  padding: 6px 10px;
-  border: 1px solid var(--line2);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12.5px;
-  cursor: pointer;
-}
-
-.theme-toggle:hover {
-  color: var(--text);
-  border-color: var(--dim);
-}
-
 .designing {
   max-width: 900px;
   margin: 0 auto;

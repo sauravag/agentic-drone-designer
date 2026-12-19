@@ -4,7 +4,6 @@ import { createElement } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import {
-  applyInitialTheme,
   applyTheme,
   loadThemeChoice,
   resolveTheme,
@@ -122,14 +121,4 @@ test("theme toggle works with no storage and no matchMedia at all", async () => 
   await user.click(screen.getByRole("button", { name: "Theme: System" }));
 
   expect(document.documentElement.dataset.theme).toBe("light");
-});
-
-test("theme: applyInitialTheme sets data-theme before React renders, from storage or the OS", () => {
-  stubColorScheme(false);
-  applyInitialTheme();
-  expect(document.documentElement.dataset.theme).toBe("light");
-
-  window.localStorage.setItem(THEME_STORAGE_KEY, "dark");
-  applyInitialTheme();
-  expect(document.documentElement.dataset.theme).toBe("dark");
 });

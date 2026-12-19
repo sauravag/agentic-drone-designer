@@ -22,15 +22,22 @@ function shownText(value: number | null, format: string | null): string {
 export function NumberInput({ id, value, format, invalid, describedBy, onCommit }: NumberInputProps) {
   const [draft, setDraft] = useState<string>(() => shownText(value, format));
 
+  // True from the person's first keystroke until they commit, leave or press Escape.
+  const [isTyping, setTyping] = useState(false);
+
   // Re-seed from outside changes during render, not in an effect, so the box never shows a stale draft that a blur
-  // could commit. A null that arrives while the box holds junk keeps the junk, so the person can see what to fix.
+  // could commit. Two drafts are kept: one the person is still typing (an outside write such as a parse must not wipe
+  // it; leaving commits it, Escape shows the store's value), and junk that a null commit left, so they see what to fix.
   const [seen, setSeen] = useState<{ value: number | null; format: string | null }>({ value, format });
   if (!Object.is(seen.value, value) || seen.format !== format) {
     setSeen({ value, format });
-    setDraft((current) => (value === null && parseNumberText(current) === null ? current : shownText(value, format)));
+    if (!isTyping) {
+      setDraft((current) => (value === null && parseNumberText(current) === null ? current : shownText(value, format)));
+    }
   }
 
   const commit = (): void => {
+    setTyping(false);
     // The box still shows the stored value as formatted: nothing was typed, so commit nothing. Parsing the shown
     // text would round the API's number (8.333… shown as "8.33") and post it as a hand edit.
     if (draft === shownText(value, format)) return;
@@ -42,7 +49,10 @@ export function NumberInput({ id, value, format, invalid, describedBy, onCommit 
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.key === "Enter") commit();
-    if (event.key === "Escape") setDraft(shownText(value, format));
+    if (event.key === "Escape") {
+      setTyping(false);
+      setDraft(shownText(value, format));
+    }
   };
 
   return (
@@ -54,7 +64,10 @@ export function NumberInput({ id, value, format, invalid, describedBy, onCommit 
       value={draft}
       aria-invalid={invalid}
       aria-describedby={describedBy || undefined}
-      onChange={(event) => setDraft(event.target.value)}
+      onChange={(event) => {
+        setTyping(true);
+        setDraft(event.target.value);
+      }}
       onBlur={commit}
       onKeyDown={onKeyDown}
     />

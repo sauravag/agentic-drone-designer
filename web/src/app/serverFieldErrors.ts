@@ -1,6 +1,6 @@
 /**
  * A 422 from `POST /api/runs` lists field errors as "<form label>: <message>" (`src/api/errors.py`). Those that name a
- * sheet field are shown on that field; the rest go to the thread. Matching is on the schema's own labels.
+ * sheet field are also marked on that field (the thread lists them all). Matching is on the schema's own labels.
  */
 import type { FieldValue } from "../api/types";
 import type { SheetModel } from "../sheet/sheetModel";

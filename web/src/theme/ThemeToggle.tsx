@@ -1,5 +1,6 @@
 /** One button that cycles the theme: System → Light → Dark → System. Its text names the current choice. */
 import { useTheme, type ThemeChoice } from "./theme";
+import "./ThemeToggle.css";
 
 const NEXT: Record<ThemeChoice, ThemeChoice> = { system: "light", light: "dark", dark: "system" };
 const WORDS: Record<ThemeChoice, string> = { system: "System", light: "Light", dark: "Dark" };

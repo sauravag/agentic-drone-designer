@@ -178,6 +178,41 @@ test("a value from outside reaches the boxes in the same render, so a quick blur
   expect(seen.slice(0, 2)).toEqual(["Coast watch", "6.0"]);
 });
 
+test("a parse that lands while the person is typing keeps their draft until they leave or press Escape", async () => {
+  const { onEdit, rerender, user } = renderSheet();
+  const endurance = screen.getByLabelText("Endurance (h)");
+  const name = screen.getByLabelText("Mission name");
+  await user.clear(endurance);
+  await user.type(endurance, "7");
+
+  rerender({ values: { ...SCHEMA.defaults, endurance_hours: 6, mission_name: "From the parse" } });
+
+  expect(endurance).toHaveValue("7");
+  expect(name).toHaveValue("From the parse"); // not being edited: it follows the store at once
+  await user.tab();
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith("endurance_hours", 7);
+});
+
+test("Escape after an outside write shows the store's new value, and the same holds for text", async () => {
+  const { onEdit, rerender, user } = renderSheet();
+  const endurance = screen.getByLabelText("Endurance (h)");
+  await user.clear(endurance);
+  await user.type(endurance, "7");
+  rerender({ values: { ...SCHEMA.defaults, endurance_hours: 6 } });
+  await user.keyboard("{Escape}");
+  expect(endurance).toHaveValue("6.0");
+
+  const name = screen.getByLabelText("Mission name");
+  await user.clear(name);
+  await user.type(name, "Mine");
+  rerender({ values: { ...SCHEMA.defaults, endurance_hours: 6, mission_name: "From the parse" } });
+  expect(name).toHaveValue("Mine");
+  await user.keyboard("{Escape}");
+  expect(name).toHaveValue("From the parse");
+  await user.tab();
+  expect(onEdit).not.toHaveBeenCalled();
+});
+
 test("keeps a numeric choice value as a number", async () => {
   const { onEdit, user } = renderSheet();
   await user.selectOptions(screen.getByLabelText("Size class (US DoD group)"), "Group 2");
