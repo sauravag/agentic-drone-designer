@@ -1,0 +1,393 @@
+"""The AUTO straight leg flown with the CS-VLA 1-cosine gusts and the crosswind, and its scoring (Task 13).
+
+Fake MAVLink connections (as in tests/test_sitl_validation.py) drive the real SitlPilot for the mission upload and
+the telemetry; a duck-typed scripted pilot flies the leg in simulation time. The `docker` test flies the saved G1
+design in ArduPilot SITL with the gusts on and checks that ArduPilot's own airspeed sees the gust:
+    docker run ... python -m pytest -q tests/test_gust_flight.py
+"""
+
+import json
+import math
+from dataclasses import asdict
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, Callable, Final, Optional
+
+import pytest
+
+from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
+from src.tools.flight_control import flight_test as ft
+from src.tools.flight_control import gust_flight as gf
+from src.tools.flight_control import param_generator as pg
+from src.tools.flight_control.flight_model import build_flight_model
+from src.tools.flight_control.jsbsim_exporter import lift_table
+from src.tools.flight_control.runtime import MAX_SETTLING_S
+from src.tools.flight_control.sitl_bridge import north_east_m
+from src.tools.flight_control.wind import WindEvent, gust_duration_s, wind_events
+from tests.test_flight_control import load_design
+
+HOME_LAT_DEG: Final[float] = -35.36  # sitl_bridge.Home (ArduPilot's CMAC autotest site)
+HOME_LON_DEG: Final[float] = 149.16
+ATTITUDE_STEP_MS: Final[int] = 40  # 25 Hz, flight_test.MESSAGE_INTERVALS_US
+SCRIPTED_STEP_S: Final[float] = 0.04
+LEG_PARAMS: Final[dict[str, float]] = {"AIRSPEED_MIN": 13.0, "AIRSPEED_MAX": 21.4, "AIRSPEED_CRUISE": 18.0,
+                                       "ROLL_LIMIT_DEG": 45.0, "PTCH_LIM_MAX_DEG": 20.0, "PTCH_LIM_MIN_DEG": -20.0}
+FACTS: Final[gf.GustFlightFacts] = gf.GustFlightFacts(mean_chord_m=0.1691, airspeed_ms=18.0)  # saved G1 (Task 12)
+LIMITS: Final[gf.GustLimits] = gf.GustLimits(roll_limit_deg=45.0, pitch_max_deg=20.0, pitch_min_deg=-20.0,
+                                             stall_alpha_deg=12.0, recovery_s=MAX_SETTLING_S)
+PULSE_S: Final[float] = gust_duration_s(FACTS.mean_chord_m, FACTS.airspeed_ms)
+
+
+def _north_east(lat_deg: float, lon_deg: float) -> tuple[float, float]:
+    return north_east_m(math.radians(lat_deg), math.radians(lon_deg), math.radians(HOME_LAT_DEG),
+                        math.radians(HOME_LON_DEG))
+
+
+# ------------------------------------------------------------------------------------------------ the leg ---
+def test_leg_waypoint_lies_ahead_on_the_heading() -> None:
+    lat, lon = gf.leg_waypoint(HOME_LAT_DEG, HOME_LON_DEG, 90.0, 500.0)
+    assert lat == pytest.approx(HOME_LAT_DEG, abs=1e-12)
+    north, east = _north_east(lat, lon)
+    assert abs(north) < 0.1 and abs(east - 500.0) < 0.1
+    north, east = _north_east(*gf.leg_waypoint(HOME_LAT_DEG, HOME_LON_DEG, 0.0, 500.0))
+    assert abs(north - 500.0) < 0.1 and abs(east) < 0.1
+
+
+class _ScriptedPilot:
+    """Duck-typed SitlPilot flying straight and level at `heading_deg` in simulation time."""
+
+    def __init__(self, heading_deg: float = 30.0) -> None:
+        self.t_s, self.alt_m = 100.0, 60.0
+        self.lat_deg, self.lon_deg, self.heading_deg = HOME_LAT_DEG, HOME_LON_DEG, heading_deg
+        self.rc: list[int] = [1700, 1300, 1450, 1600]
+        self.log = ft.FlightLog()
+        self.modes: list[tuple[float, str]] = []
+
+    def wait(self, sim_seconds: float, until: Optional[Callable[[], bool]] = None, what: str = "") -> bool:
+        start: float = self.t_s
+        while self.t_s - start < sim_seconds - 1e-9:
+            if until is not None and until():
+                return True
+            self.t_s += SCRIPTED_STEP_S
+        return until is None
+
+    def set_rc(self, channel: int, pwm: int) -> float:
+        self.rc[channel] = pwm
+        self.t_s += SCRIPTED_STEP_S
+        return self.t_s
+
+    def set_mode(self, name: str) -> None:
+        self.modes.append((self.t_s, name))
+
+
+def _fly_scripted_leg(monkeypatch: pytest.MonkeyPatch) -> tuple[_ScriptedPilot, list[tuple[float, WindEvent]],
+                                                                 list[tuple[tuple[float, float], float]]]:
+    pilot = _ScriptedPilot()
+    triggers: list[tuple[float, WindEvent]] = []
+    uploads: list[tuple[tuple[float, float], float]] = []
+    monkeypatch.setattr(gf, "upload_leg", lambda p, waypoint, alt_m: uploads.append((waypoint, alt_m)))
+    gf.fly_gust_leg(pilot, LEG_PARAMS, FACTS, lambda event: triggers.append((pilot.t_s, event)))
+    return pilot, triggers, uploads
+
+
+def test_leg_is_long_enough_at_the_max_airspeed(monkeypatch: pytest.MonkeyPatch) -> None:
+    expected_s: float = ft.CRUISE_SETTLE_S + 3 * (ft.PRE_STEP_HOLD_S + PULSE_S + ft.STEP_HOLD_S)
+    assert gf.leg_duration_s(PULSE_S) == pytest.approx(expected_s)
+    pilot, _, uploads = _fly_scripted_leg(monkeypatch)
+    (lat, lon), alt_m = uploads[0]
+    north, east = _north_east(lat, lon)
+    assert math.hypot(north, east) == pytest.approx(LEG_PARAMS["AIRSPEED_MAX"] * expected_s, abs=0.1)
+    assert math.degrees(math.atan2(east, north)) == pytest.approx(30.0, abs=1e-6) and alt_m == 60.0
+    auto_t_s: float = next(t for t, mode in pilot.modes if mode == "AUTO")
+    assert pilot.t_s - auto_t_s <= expected_s  # the whole sequence fits in the leg at the max airspeed
+
+
+def test_gust_leg_triggers_vertical_lateral_then_crosswind_and_records_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    pilot, triggers, _ = _fly_scripted_leg(monkeypatch)
+    assert pilot.rc[0] == pilot.rc[1] == pilot.rc[3] == ft.PWM_TRIM  # sticks centred: the autopilot alone flies
+    assert [mode for _, mode in pilot.modes] == ["AUTO"]
+    events = wind_events(30.0, FACTS.mean_chord_m, FACTS.airspeed_ms)
+    assert [event for _, event in triggers] == list(events)  # vertical, lateral, crosswind; the crosswind stays on
+    auto_t_s: float = pilot.modes[0][0]
+    first_s: float = auto_t_s + ft.CRUISE_SETTLE_S + ft.PRE_STEP_HOLD_S
+    gap_s: float = PULSE_S + ft.STEP_HOLD_S + ft.PRE_STEP_HOLD_S
+    assert [t for t, _ in triggers] == pytest.approx([first_s, first_s + gap_s, first_s + 2 * gap_s], abs=0.05)
+    assert pilot.log.wind_events == [gf.WindEventRecord(e.case, t, None, e.duration_s) for t, e in triggers]
+    assert pilot.t_s == pytest.approx(triggers[-1][0] + ft.STEP_HOLD_S, abs=0.05)
+
+
+# --------------------------------------------------------------------------------------- the mission upload ---
+def _message(kind: str, **fields: Any) -> Any:
+    return SimpleNamespace(get_type=lambda: kind, **fields)
+
+
+class _MissionConnection:
+    """A pymavlink stand-in: ATTITUDE at 25 Hz, and the vehicle side of the mission protocol. `ack` is the
+    MISSION_ACK type after the last item (None: never acknowledges); seq 0 is requested with MISSION_REQUEST_INT,
+    seq 1 with the older MISSION_REQUEST, as ArduPilot may use either. `extra` messages arrive first."""
+    target_system = target_component = 1
+
+    def __init__(self, ack: Optional[int] = 0, extra: tuple[Any, ...] = ()) -> None:
+        self.ack, self.boot_ms = ack, 0
+        self.queue: list[Any] = list(extra)
+        self.sent: list[tuple[str, tuple[Any, ...]]] = []
+        self.mav = SimpleNamespace(rc_channels_override_send=lambda *a: None,
+                                   mission_count_send=self._count, mission_item_int_send=self._item)
+
+    def _count(self, *args: Any) -> None:
+        self.sent.append(("count", args))
+        self.queue.append(_message("MISSION_REQUEST_INT", seq=0))
+
+    def _item(self, *args: Any) -> None:
+        self.sent.append(("item", args))
+        if args[2] == 0:
+            self.queue.append(_message("MISSION_REQUEST", seq=1))
+        elif self.ack is not None:
+            self.queue.append(_message("MISSION_ACK", type=self.ack))
+
+    def recv_match(self, blocking: bool = False, timeout: float = 0.0) -> Any:
+        if self.queue:
+            return self.queue.pop(0)
+        if not blocking:
+            return None
+        self.boot_ms += ATTITUDE_STEP_MS
+        return _message("ATTITUDE", time_boot_ms=self.boot_ms, roll=0.0, pitch=0.0)
+
+
+def test_upload_answers_every_request_then_returns_on_ack() -> None:
+    conn = _MissionConnection()
+    gf.upload_leg(ft.SitlPilot(conn), (-35.35, 149.17), 55.0)
+    assert [kind for kind, _ in conn.sent] == ["count", "item", "item"]
+    assert conn.sent[0][1][2] == 2  # home and the one waypoint
+    home, waypoint = conn.sent[1][1], conn.sent[2][1]
+    assert home[2] == 0 and waypoint[2] == 1
+    assert waypoint[4] == gf.MAV_CMD_NAV_WAYPOINT and waypoint[3] == gf.MAV_FRAME_GLOBAL_RELATIVE_ALT
+    assert (waypoint[11], waypoint[12], waypoint[13]) == (round(-35.35 * 1e7), round(149.17 * 1e7), 55.0)
+
+
+@pytest.mark.parametrize("ack, match", [(1, "refused"), (None, "timed out")])
+def test_a_refused_or_silent_upload_is_a_readable_flight_error(ack: Optional[int], match: str) -> None:
+    pilot = ft.SitlPilot(_MissionConnection(ack=ack))
+    with pytest.raises(ft.SitlFlightError, match=match):
+        gf.upload_leg(pilot, (-35.35, 149.17), 55.0)
+
+
+def test_a_stale_ack_before_the_upload_is_ignored() -> None:
+    pilot = ft.SitlPilot(_MissionConnection(ack=None, extra=(_message("MISSION_ACK", type=0),)))
+    pilot.pump()  # the stale acknowledgement arrives before the upload starts
+    with pytest.raises(ft.SitlFlightError, match="timed out"):
+        gf.upload_leg(pilot, (-35.35, 149.17), 55.0)
+
+
+def test_the_pilot_keeps_position_heading_and_cross_track() -> None:
+    conn = _MissionConnection(extra=(
+        _message("GLOBAL_POSITION_INT", lat=-353600000, lon=1491600000, relative_alt=42_000, hdg=9_000),
+        _message("NAV_CONTROLLER_OUTPUT", nav_roll=1.0, nav_pitch=2.0, xtrack_error=-3.5),
+        _message("ATTITUDE", time_boot_ms=1_000, roll=0.0, pitch=0.0)))
+    pilot = ft.SitlPilot(conn)
+    pilot.pump()
+    assert (pilot.lat_deg, pilot.lon_deg, pilot.heading_deg) == (pytest.approx(-35.36), pytest.approx(149.16), 90.0)
+    assert pilot.log.samples[-1].xtrack_m == -3.5 and pilot.log.samples[-1].alt_m == 42.0
+
+
+# ------------------------------------------------------------------------------------------- the recovery ---
+def _series(f: Callable[[float], float], start_s: float = 0.0, end_s: float = 20.0) -> tuple[list[float], list[float]]:
+    times: list[float] = [start_s + i * SCRIPTED_STEP_S for i in range(round((end_s - start_s) / SCRIPTED_STEP_S))]
+    return times, [f(t) for t in times]
+
+
+def test_recovery_time_uses_the_band_and_the_noise_floor() -> None:
+    onset, end, tau = 10.0, 10.25, 0.5
+    times, decay = _series(lambda t: 0.0 if t < end else 5.0 * math.exp(-(t - end) / tau))
+    # band = 5 % of the 5 m peak: the decay leaves it last at tau ln(20) after the pulse end
+    assert gf.recovery_time_s(times, decay, onset, end, ft.STEP_HOLD_S) == pytest.approx(tau * math.log(20), abs=0.05)
+    noise = [0.1 * (-1) ** i for i in range(len(times))]  # +-0.1 everywhere: inside the pre-event peak-to-peak
+    assert gf.recovery_time_s(times, noise, onset, end, ft.STEP_HOLD_S) == 0.0
+    _, offset = _series(lambda t: 0.0 if t < onset else 5.0)  # never comes back
+    assert gf.recovery_time_s(times, offset, onset, end, ft.STEP_HOLD_S) == ft.STEP_HOLD_S
+
+
+# --------------------------------------------------------------------------------------------- the scoring ---
+BRIDGE_OFFSET_S: Final[float] = 0.7  # bridge (JSBSim) clock minus ArduPilot's boot clock: the two clocks differ
+CASE_ONSETS: Final[dict[str, float]] = {"vertical_gust": 20.0, "lateral_gust": 32.0, "crosswind": 44.0}
+
+
+def _gust_log(bank: Callable[[float], float] = lambda t: 0.0, alpha: Callable[[float], float] = lambda t: 4.0,
+              xtrack: Callable[[float], float] = lambda t: 0.0, cases: tuple[str, ...] = tuple(CASE_ONSETS),
+              starts_epoch: int = 0) -> ft.FlightLog:
+    """A clean leg: level, no cross-track, constant altitude and alpha; telemetry in pilot time, truth in bridge
+    time; each gust's pulse is PULSE_S long (the crosswind's 0)."""
+    log = ft.FlightLog()
+    for t in _series(lambda t: t, 0.0, 60.0)[0]:
+        log.samples.append(ft.Sample(t, bank(t), 2.0, 0.0, 2.0, 60.0, 18.0, 45.0, xtrack_m=xtrack(t)))
+        log.truth.append({"t_s": t + BRIDGE_OFFSET_S, "alpha_deg": alpha(t)})
+    for case in cases:
+        log.wind_events.append(gf.WindEventRecord(case, CASE_ONSETS[case], None,
+                                                  0.0 if case == "crosswind" else PULSE_S))
+        log.wind_starts.append((case, CASE_ONSETS[case] + BRIDGE_OFFSET_S, starts_epoch))
+    return log
+
+
+def _case(scores: tuple[gf.GustCaseScore, ...], case: str) -> gf.GustCaseScore:
+    return next(s for s in scores if s.case == case)
+
+
+def test_a_clean_leg_passes_every_case() -> None:
+    scores = gf.score_gust_cases(_gust_log(), LIMITS)
+    assert [s.case for s in scores] == ["vertical_gust", "lateral_gust", "crosswind"]
+    assert all(s.passed and not s.limit_exceeded and not s.recovery_only_failure for s in scores)
+
+
+def test_an_in_pulse_alpha_peak_is_reported_not_a_stall() -> None:
+    onset: float = CASE_ONSETS["vertical_gust"]
+    scores = gf.score_gust_cases(_gust_log(alpha=lambda t: 25.0 if onset < t < onset + PULSE_S else 4.0), LIMITS)
+    vertical = _case(scores, "vertical_gust")
+    assert vertical.max_alpha_deg == 25.0 and not vertical.stalled and vertical.passed
+
+
+def test_alpha_above_stall_after_the_pulse_is_a_stall() -> None:
+    end: float = CASE_ONSETS["vertical_gust"] + PULSE_S
+    scores = gf.score_gust_cases(_gust_log(alpha=lambda t: 14.0 if end + 1.0 < t < end + 1.2 else 4.0), LIMITS)
+    vertical = _case(scores, "vertical_gust")
+    assert vertical.stalled and not vertical.passed and vertical.limit_exceeded
+    assert not vertical.recovery_only_failure
+
+
+def test_bank_beyond_the_roll_limit_fails_the_case() -> None:
+    onset: float = CASE_ONSETS["lateral_gust"]
+    scores = gf.score_gust_cases(_gust_log(bank=lambda t: -50.0 if onset + 0.5 < t < onset + 0.6 else 0.0), LIMITS)
+    lateral = _case(scores, "lateral_gust")
+    assert lateral.peak_bank_deg == 50.0 and lateral.limit_exceeded and not lateral.passed
+    assert _case(scores, "vertical_gust").passed
+
+
+def test_slow_track_recovery_alone_is_a_recovery_only_failure() -> None:
+    onset: float = CASE_ONSETS["crosswind"]
+    scores = gf.score_gust_cases(_gust_log(xtrack=lambda t: 0.0 if t < onset else 8.0 * math.exp(-(t - onset) / 2.0)),
+                                 LIMITS)
+    crosswind = _case(scores, "crosswind")
+    assert crosswind.track_recovery_s == pytest.approx(2.0 * math.log(20), abs=0.05)  # ~6 s > MAX_SETTLING_S
+    assert not crosswind.passed and crosswind.recovery_only_failure and not crosswind.limit_exceeded
+
+
+def test_an_event_never_reached_scores_as_not_flown() -> None:
+    scores = gf.score_gust_cases(_gust_log(cases=("vertical_gust",)), LIMITS)
+    assert [s.case for s in scores] == ["vertical_gust", "lateral_gust", "crosswind"]
+    for missing in ("lateral_gust", "crosswind"):
+        case = _case(scores, missing)
+        assert case.error == "not flown" and not case.passed and case.limit_exceeded
+
+
+def test_only_the_final_restart_epoch_is_scored() -> None:
+    # JSBSim's clock runs on across an ArduPilot restart and the truth log keeps the earlier flight: an earlier
+    # epoch's samples (a stall right where the final flight's vertical gust is) and starts must not be scored.
+    log = _gust_log(starts_epoch=1)
+    early = [{"t_s": t + BRIDGE_OFFSET_S, "alpha_deg": 30.0} for t in _series(lambda t: t, 0.0, 60.0)[0]]
+    log.truth[:0] = early
+    log.truth_epoch_starts.append(len(early))
+    log.wind_starts.insert(0, ("vertical_gust", CASE_ONSETS["vertical_gust"] + 5.0, 0))
+    scores = gf.score_gust_cases(log, LIMITS)
+    assert all(s.passed for s in scores) and _case(scores, "vertical_gust").max_alpha_deg == 4.0
+    log.wind_starts[:] = [start for start in log.wind_starts if start[2] == 0]  # the final flight started none
+    assert _case(gf.score_gust_cases(log, LIMITS), "vertical_gust").error == "no wind start in the final flight"
+
+
+def test_the_bridge_marks_where_each_restart_epoch_starts_in_the_truth(tmp_path: Path) -> None:
+    pytest.importorskip("jsbsim")
+    from tests.test_sitl_wind import _bridge, _frame
+    bridge = _bridge(build_flight_model(*load_design("g1")), tmp_path)
+    for n in range(1, 41):
+        _frame(bridge, n)
+    before: int = len(bridge.stats.truth)
+    _frame(bridge, 1)  # ArduPilot restarted
+    assert bridge.stats.resets == 1 and bridge.stats.truth_epoch_starts == [before]
+    log = ft.FlightLog()
+    gf.copy_bridge_record(log, bridge.stats)
+    assert log.truth == bridge.stats.truth and log.truth is not bridge.stats.truth
+    assert log.truth_epoch_starts == [before] and log.wind_starts == bridge.stats.wind_starts
+
+
+def test_gust_limits_come_from_the_flown_params_and_the_lift_table() -> None:
+    model = build_flight_model(*load_design("g1"))
+    limits = gf.gust_limits(LEG_PARAMS, model)
+    alphas, cls = lift_table(model)
+    assert limits.stall_alpha_deg == pytest.approx(math.degrees(alphas[cls.index(max(cls))]))
+    assert (limits.roll_limit_deg, limits.pitch_max_deg, limits.pitch_min_deg) == (45.0, 20.0, -20.0)
+    assert limits.recovery_s == MAX_SETTLING_S
+
+
+# ----------------------------------------------------------------------------------- the acceptance flight ---
+@pytest.mark.parametrize("with_trigger, with_facts, flies_leg", [
+    (True, True, True), (True, False, False), (False, True, False), (False, False, False)])
+def test_the_leg_is_flown_after_the_doublets_only_with_a_trigger_and_facts(
+        monkeypatch: pytest.MonkeyPatch, with_trigger: bool, with_facts: bool, flies_leg: bool) -> None:
+    order: list[str] = []
+    for name in ("_take_off_fixed_wing", "_enter_cruise", "_hold_trim_in_fbwa"):
+        monkeypatch.setattr(ft, name, lambda *a, **k: None)
+    monkeypatch.setattr(ft, "_doublets", lambda *a, **k: order.append("doublets"))
+    monkeypatch.setattr(gf, "fly_gust_leg", lambda *a, **k: order.append("gust leg"))
+    pilot = SimpleNamespace(connect=lambda: None, log=ft.FlightLog())
+    ft.fly_acceptance_test(pilot, LEG_PARAMS, False, 5.0, trigger=(lambda e: None) if with_trigger else None,
+                           gust_facts=FACTS if with_facts else None)
+    assert order == (["doublets", "gust leg"] if flies_leg else ["doublets"])
+
+
+def test_stick_mixing_is_off_in_sitl_only() -> None:
+    inputs = load_design("g1")
+    model = build_flight_model(*inputs)
+    assert pg.sitl_overrides()["STICK_MIXING"] == 0
+    assert "STICK_MIXING" not in pg.generate_params(model, inputs[1], inputs[2])
+
+
+# ------------------------------------------------------------------------------------- the Docker flight ---
+VFR_HUD_FAST_US: Final[int] = 40_000  # 25 Hz, the ATTITUDE rate: the G1's vertical gust lasts ~0.23 s
+
+
+def _fly_with_gusts(case: str, work: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[ft.FlightLog, gf.GustLimits]:
+    """One `sitl_validator.fly` of a saved design with the gust leg on (Task 14 wires this into `fly` itself)."""
+    from pymavlink import mavutil
+
+    from src.tools.flight_control import sitl_validator as sv
+    inputs = load_design(case)
+    model = sv.fcs_flight_model(*inputs, DEFAULT_ASSUMPTIONS)
+    params = pg.generate_params(model, inputs[1], inputs[2])
+    bridges: list[Any] = []
+
+    class RecordingBridge(sv.JsonPhysicsBridge):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            bridges.append(self)
+
+    def with_gusts(pilot: Any, merged: Any, *args: Any) -> ft.FlightLog:
+        log = ft.fly_acceptance_test(pilot, merged, *args, trigger=bridges[-1].trigger,
+                                     gust_facts=gf.GustFlightFacts(model.mean_chord_m, model.v_cruise_ms))
+        gf.copy_bridge_record(log, bridges[-1].stats)
+        return log
+
+    monkeypatch.setattr(sv, "JsonPhysicsBridge", RecordingBridge)
+    monkeypatch.setattr(sv, "fly_acceptance_test", with_gusts)
+    monkeypatch.setitem(ft.MESSAGE_INTERVALS_US, mavutil.mavlink.MAVLINK_MSG_ID_VFR_HUD, VFR_HUD_FAST_US)
+    work.mkdir(parents=True, exist_ok=True)
+    log = sv.fly(model, params, work, sv.SitlConfig())
+    return log, gf.gust_limits(params | pg.sitl_overrides(), model)
+
+
+@pytest.mark.docker
+def test_g1_flies_the_gust_leg_and_its_pitot_sees_the_gust(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The saved G1 flies the doublets, then the AUTO leg with the gusts, in ArduPilot SITL. ArduPilot's own airspeed
+    (VFR_HUD, from its simulated pitot) rises in the vertical gust, which the ground speed cannot follow."""
+    from src.tools.flight_control import sitl_validator as sv
+    if not sv.sitl_available():
+        pytest.skip("arduplane not installed (run in the Docker image)")
+    log, limits = _fly_with_gusts("g1", tmp_path / "g1", monkeypatch)
+    scores = gf.score_gust_cases(log, limits)
+    (tmp_path / "gust_scores.json").write_text(json.dumps({"limits": asdict(limits),
+                                                           "scores": [asdict(s) for s in scores]}, indent=1))
+    assert [s.case for s in scores] == ["vertical_gust", "lateral_gust", "crosswind"]
+    assert all(s.error is None for s in scores), scores
+    vertical = next(r for r in log.wind_events if r.case == "vertical_gust")
+    before = [s.airspeed_ms for s in log.samples if vertical.pilot_t_s - 1.0 <= s.t_s < vertical.pilot_t_s]
+    during = [s.airspeed_ms for s in log.samples
+              if vertical.pilot_t_s <= s.t_s <= vertical.pilot_t_s + vertical.duration_s + 0.5]
+    # a 15.2 m/s vertical gust at 18 m/s raises the true airspeed by up to sqrt(18^2 + 15.2^2) - 18 = 5.6 m/s
+    assert max(during) - sum(before) / len(before) > 1.0, (before, during)
