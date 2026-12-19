@@ -334,3 +334,11 @@ test("origins show in words, not colour alone", () => {
 test("ORIGIN_WORDS spells out every origin", () => {
   expect(ORIGIN_WORDS).toEqual({ chat: "from chat", user: "edited", reference: "reference", default: "default" });
 });
+
+test("the fieldset that holds the sheet's controls is named by the sheet title", () => {
+  render(<MissionSheet {...props(SCHEMA, { readOnlyReason: "Read-only." })} />);
+
+  const group = screen.getByRole("group", { name: "Mission sheet" });
+  expect(group).toBeDisabled();
+  expect(group).toHaveClass("sheet-fieldset");
+});

@@ -25,6 +25,7 @@ export interface MissionSheetProps {
 
 /** One sheet per page, so fixed ids are unique. */
 const BODY_ID = "mission-sheet-body";
+const TITLE_ID = "mission-sheet-title";
 const SECTION_ID_PREFIX = "mission-sheet-section-";
 
 /** The legend's words; the per-row badges use ORIGIN_WORDS. */
@@ -73,7 +74,7 @@ export function MissionSheet(props: MissionSheetProps) {
   return (
     <aside className="sheet" aria-label="Mission sheet" data-collapsed={collapsed}>
       <header className="sheet-header">
-        <h2>Mission sheet</h2>
+        <h2 id={TITLE_ID}>Mission sheet</h2>
         {!collapsed && <span className="sheet-count">{`${inputCount} inputs · bounds shown`}</span>}
         {/* The body is unmounted while collapsed, so aria-controls names it only while it is on the page. */}
         <button type="button" className="sheet-toggle" aria-expanded={!collapsed}
@@ -86,7 +87,7 @@ export function MissionSheet(props: MissionSheetProps) {
         <div id={BODY_ID} className="sheet-body">
           {readOnlyReason !== null && <p className="sheet-readonly">{readOnlyReason}</p>}
           {/* A disabled fieldset turns off every control inside it, the assumptions and the footer included. */}
-          <fieldset className="sheet-fieldset" disabled={readOnlyReason !== null}>
+          <fieldset className="sheet-fieldset" aria-labelledby={TITLE_ID} disabled={readOnlyReason !== null}>
             <Legend />
             {model.sections.map((section, index) => (
               <Section key={section.title} section={section} headingId={`${SECTION_ID_PREFIX}${index}`}
