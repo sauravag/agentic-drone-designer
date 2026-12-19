@@ -9,11 +9,12 @@ Sources: `gust_basis.GUST_UDE_AT_VC_MS_BASIS`, `GUST_GRADIENT_CHORDS_BASIS`, `CR
 
 import math
 from dataclasses import dataclass
-from typing import Final, Literal, Sequence
+from typing import Final, Literal, Sequence, get_args
 
 from src.tools.structures.gust_basis import CROSSWIND_MS, GUST_GRADIENT_CHORDS, GUST_UDE_AT_VC_MS
 
 WindCase = Literal["vertical_gust", "lateral_gust", "crosswind"]
+WIND_CASES: Final[tuple[WindCase, ...]] = get_args(WindCase)  # the flight order of `wind_events`
 Vector3 = tuple[float, float, float]
 
 UNIT_VECTOR_TOLERANCE: Final[float] = 1e-9

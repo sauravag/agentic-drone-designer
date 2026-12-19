@@ -125,6 +125,7 @@ class SitlPilot:
         self.alt_m = self.airspeed = self.throttle = 0.0
         self.has_airspeed = False  # airspeed is a placeholder 0.0 until the first VFR_HUD
         self.lat_deg = self.lon_deg = self.heading_deg = self.xtrack_m = 0.0
+        self.has_position = False  # lat/lon/heading are placeholders until the first GLOBAL_POSITION_INT
         self.mission_request: Optional[int] = None  # seq of the last MISSION_REQUEST(_INT), until answered
         self.mission_ack: Optional[int] = None  # type of the last MISSION_ACK
         self.armed = False
@@ -158,6 +159,7 @@ class SitlPilot:
         elif kind == "GLOBAL_POSITION_INT":
             self.alt_m = msg.relative_alt / MM_PER_M
             self.lat_deg, self.lon_deg = msg.lat / DEGE7_PER_DEG, msg.lon / DEGE7_PER_DEG
+            self.has_position = True
             if msg.hdg != HEADING_UNKNOWN:
                 self.heading_deg = msg.hdg / CDEG_PER_DEG
         elif kind in ("MISSION_REQUEST", "MISSION_REQUEST_INT"):

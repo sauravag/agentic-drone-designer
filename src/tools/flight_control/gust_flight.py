@@ -26,13 +26,14 @@ import numpy as np
 from pymavlink import mavutil
 
 from src.tools.flight_control.flight_model import FlightModel
-from src.tools.flight_control.flight_test import (CRUISE_SETTLE_S, MODE_TIMEOUT_S, PRE_STEP_HOLD_S, PWM_TRIM,
-                                                  STEP_HOLD_S, FlightLog, Sample, SitlFlightError, SitlPilot)
+from src.tools.flight_control.flight_test import (CRUISE_SETTLE_S, DEGE7_PER_DEG, MODE_TIMEOUT_S,
+                                                  PRE_STEP_HOLD_S, PWM_TRIM, STEP_HOLD_S, FlightLog, Sample,
+                                                  SitlFlightError, SitlPilot)
 from src.tools.flight_control.jsbsim_exporter import lift_table
 from src.tools.flight_control.runtime import MAX_SETTLING_S
 from src.tools.flight_control.sitl_bridge import EARTH_RADIUS_M
 from src.tools.flight_control.step_metrics import SETTLING_BAND, StepAnalysisError
-from src.tools.flight_control.wind import WindCase, WindEvent, wind_events
+from src.tools.flight_control.wind import WIND_CASES, WindCase, WindEvent, wind_events
 
 if TYPE_CHECKING:
     from src.tools.flight_control.sitl_bridge import BridgeStats
@@ -41,13 +42,13 @@ MAV_CMD_NAV_WAYPOINT: Final[int] = mavutil.mavlink.MAV_CMD_NAV_WAYPOINT
 MAV_FRAME_GLOBAL: Final[int] = mavutil.mavlink.MAV_FRAME_GLOBAL  # mission item 0, home (ArduPilot rewrites it)
 MAV_FRAME_GLOBAL_RELATIVE_ALT: Final[int] = mavutil.mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT
 MAV_MISSION_ACCEPTED: Final[int] = mavutil.mavlink.MAV_MISSION_ACCEPTED
-DEGE7_PER_DEG: Final[float] = 1e7  # MISSION_ITEM_INT x/y are degrees x 1e7 (MAVLink common)
 HOME_SEQ: Final[int] = 0
 LEG_START_SEQ: Final[int] = 1  # at the aircraft's position at upload, within any waypoint radius: reached at once
 LEG_END_SEQ: Final[int] = 2
 LEG_MISSION_ITEMS: Final[int] = 3  # home, the leg start and the leg end
 STICK_CHANNELS: Final[tuple[int, int, int]] = (0, 1, 3)  # roll, pitch, yaw (0-based RC channels)
-GUST_CASES: Final[tuple[WindCase, ...]] = ("vertical_gust", "lateral_gust", "crosswind")  # wind_events' order
+GUST_CASES: Final[tuple[WindCase, ...]] = WIND_CASES  # wind_events' order
+WINDOW_NOT_COMPLETE: Final[str] = "window not complete"
 NOT_FLOWN: Final[str] = "not flown"
 NO_WIND_START: Final[str] = "no wind start in the final flight"
 
@@ -112,7 +113,8 @@ class GustCaseScore:
 
     @property
     def limit_exceeded(self) -> bool:
-        """A safety failure: (a) attitude outside the limits or (b) a sustained stall."""
+        """A safety failure: (a) attitude outside the limits or (b) a sustained stall. Never an `error` (a case not
+        flown or not scoreable fails through `passed` and `error`): no retune fixes a flight that never flew."""
         return self.attitude_limit_exceeded or self.stalled
 
 
@@ -170,6 +172,8 @@ def fly_gust_leg(pilot: SitlPilot, params: Mapping[str, float], facts: GustFligh
     """Fly the AUTO leg straight ahead and trigger the vertical gust, the lateral gust, then the crosswind (which
     stays on), recording each in `pilot.log.wind_events`. The leg is AIRSPEED_MAX x `leg_duration_s` long: the wind
     is across the leg, so the along-track ground speed cannot exceed AIRSPEED_MAX."""
+    if not pilot.has_position:
+        raise SitlFlightError("no position from ArduPilot (GLOBAL_POSITION_INT) to start the gust leg from")
     for channel in STICK_CHANNELS:
         pilot.rc[channel] = PWM_TRIM
     events = wind_events(pilot.heading_deg, facts.mean_chord_m, facts.airspeed_ms)
@@ -261,12 +265,13 @@ class _AlphaCharacter:
 
 def _alpha_character(truth: Sequence[Mapping[str, float]], start_s: float, end_s: float,
                      stall_alpha_deg: float) -> _AlphaCharacter:
-    """JSBSim's true alpha over the pulse [start_s, end_s] and the hold after it, in bridge time. The stall is
-    sustained if the window's last sample is still above the stall alpha; the time above it after the pulse is the
-    number of such samples times the truth log's sample interval."""
+    """JSBSim's true alpha over the pulse [start_s, end_s] and the hold after it, in bridge time. Rule (b): the stall
+    is sustained if the last truth sample at or before the window's end is still above the stall alpha; the time
+    above it after the pulse is the number of such samples times the truth log's sample interval."""
     window = [(s["t_s"], s["alpha_deg"]) for s in truth if start_s <= s["t_s"] <= end_s + STEP_HOLD_S]
     if len(window) < 2:
         raise StepAnalysisError(f"no JSBSim truth over the event at bridge t={start_s:.2f} s")
+    _require_complete([t for t, _ in window], end_s + STEP_HOLD_S, "JSBSim truth")
     pulse: list[float] = [a for t, a in window if t <= end_s] or [window[0][1]]
     after: list[float] = [a for t, a in window if t > end_s]
     interval_s: float = (window[-1][0] - window[0][0]) / (len(window) - 1)
@@ -275,12 +280,21 @@ def _alpha_character(truth: Sequence[Mapping[str, float]], start_s: float, end_s
                            sustained_stall=window[-1][1] > stall_alpha_deg)
 
 
+def _require_complete(times_s: Sequence[float], window_end_s: float, what: str) -> None:
+    """Raise unless the log reaches the window's end to within one of its own sample intervals."""
+    interval_s: float = (times_s[-1] - times_s[0]) / (len(times_s) - 1)
+    if times_s[-1] < window_end_s - interval_s:
+        raise StepAnalysisError(f"{WINDOW_NOT_COMPLETE}: {what} stops at t={times_s[-1]:.2f} s, before the window "
+                                f"ends at {window_end_s:.2f} s")
+
+
 def _score_case(samples: Sequence[Sample], record: WindEventRecord, bridge_t_s: float,
                 truth: Sequence[Mapping[str, float]], limits: GustLimits) -> GustCaseScore:
     end_s: float = record.pilot_t_s + record.duration_s
     window = [s for s in samples if record.pilot_t_s <= s.t_s <= end_s + STEP_HOLD_S]
-    if not window:
+    if len(window) < 2:
         raise StepAnalysisError(f"no telemetry over the {record.case} at t={record.pilot_t_s:.2f} s")
+    _require_complete([s.t_s for s in window], end_s + STEP_HOLD_S, "the telemetry")
     alpha = _alpha_character(truth, bridge_t_s, bridge_t_s + record.duration_s, limits.stall_alpha_deg)
     times: list[float] = [s.t_s for s in samples]
     track = characterise_recovery(times, [s.xtrack_m for s in samples], record.pilot_t_s, end_s, STEP_HOLD_S)
