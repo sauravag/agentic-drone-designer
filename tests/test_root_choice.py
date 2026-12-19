@@ -22,7 +22,7 @@ from src.tools.fabrication.spar_choice import clear_spar_choice_cache, wing_spar
 from src.tools.fabrication.tubes import KitUnavailable
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from tests.cad_helpers import _fitted_layout
-from tests.reference_designs import KIT_VARIANTS
+from tests.reference_designs import KIT_VARIANTS, saved_kit_design
 from tests.test_lightest_stock import MARGINAL_CRUISE_MS, NARROW_HEAVY_STOCK
 
 S = DEFAULT_FABRICATION
@@ -74,7 +74,9 @@ def test_the_pod_search_and_the_kit_pick_the_same_root_for_g1_kit(g1_kit: tuple)
 
 # ------------------------------------------------------------------------------------------- L-7 ---
 def _marginal_g1(kit_designs: dict) -> tuple[Any, Any, Any]:
-    sizing, bom = kit_designs["g1"]
+    """Saved g1's 2026-11-25 record (1.0 kg Custom payload), the geometry the narrow-heavy stock's margin was probed
+    on (test_lightest_stock); saved g1 carries the Raptor since Task 11c."""
+    sizing, bom = saved_kit_design("g1_custom")[1:]
     sizing = sizing.model_copy(update={"v_cruise_ms": MARGINAL_CRUISE_MS})
     layout = _fitted_layout(sizing, bom)
     return sizing, layout, load_airfoil(layout.airfoil)

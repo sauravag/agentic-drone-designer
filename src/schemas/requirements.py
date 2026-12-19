@@ -4,8 +4,11 @@ from typing import Any, Final, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from src.schemas.retired_payloads import retire_requirement_payload
 from src.units import HOUR_TO_S, KM_TO_M
 
+# No "lidar": removed 2026-12-17 (user decision); saved records naming it load through retired_payloads.
+SensorType = Literal["eo", "eo_ir", "sar", "multispectral", "hyperspectral", "sigint", "comms_relay"]
 FlightControllerId = Literal["cube_orange_plus", "ark_jetson_pab"]
 CUBE_ORANGE_PLUS: Final[str] = "cube_orange_plus"
 ARK_JETSON_PAB: Final[str] = "ark_jetson_pab"  # carries the Jetson Orin NX on the same board stack
@@ -98,6 +101,9 @@ class OperationalRequirements(BaseModel):
     # A catalogue payload name, or Custom. payload_mass_kg / payload_power_w stay the values sized with: a model
     # pre-fills them from its datasheet, and the designer may edit either (payload_edited).
     payload_model: str = CUSTOM_PAYLOAD
+    # What a Custom payload senses, which decides where it sits (see payload_mount); None: an internal nadir box. A
+    # named model's catalogue row wins. Defaults None so requirements saved before the field load unchanged.
+    payload_sensor_type: Optional[SensorType] = None
 
     @field_validator("payload_model")
     @classmethod
@@ -175,6 +181,13 @@ class OperationalRequirements(BaseModel):
                 and data.get("runway_available") is False):
             return {**data, "launch_method": "hand"}
         return data
+
+    @model_validator(mode="before")
+    @classmethod
+    def _retired_payload_as_unstated_custom(cls, data: Any) -> Any:
+        """A saved record naming the removed LiDAR (model or sensor type) loads as an unstated Custom payload; the
+        readers that reopen records say so (retired_payloads.LIDAR_REMOVED_NOTE)."""
+        return retire_requirement_payload(data)
 
     @model_validator(mode="before")
     @classmethod

@@ -25,6 +25,8 @@ from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, RunLineage, SizingOutput
 from src.tools.as_built.agreement import KIT_BUILT_SOURCES
 from src.tools.as_built.closure import CAD_CAP_FLAG, CYCLE_SKIP_FLAG, margin_note
+from src.tools.aero_cad.payload_fit import (PAYLOAD_POD_PREFIX, flown_pod_name, growth_text, no_growth_text,
+                                            payload_fits_without_growth, payload_pod_growth)
 from src.tools.fabrication.foam_assumptions import epp_estimates, hand_launch_estimates
 from src.tools.fabrication.kit import UNCHECKED_LOAD_CASES_NOTE
 from src.tools.fabrication.load_case_basis import GUST_METHOD_BASIS
@@ -269,10 +271,13 @@ def _pod_mm(diameter_m: float, length_m: float) -> str:
     return f"{diameter_m * MM_PER_M:.1f} × {length_m * MM_PER_M:.1f} mm"
 
 
-def _built_pod_line(sizing: SizingOutput, cad: Optional[CADArtifacts]) -> str:
+def _built_pod_line(sizing: SizingOutput, cad: Optional[CADArtifacts], bom: Optional[SelectedBOM]) -> str:
     """The built pod the closure sized on and, when the CAD packed a kit, the CAD's (balanced wing station)."""
     if sizing.built_pod_diameter_m is None or sizing.built_pod_length_m is None:
         return "built pod: none (no kit)"
+    if sizing.kit_pod_anchor_m is None:  # no kit: sizing flies the pod the design needs (payload_fit, final review M2)
+        return (f"built pod: none (no kit); flown pod (D × L): "
+                f"{_pod_mm(sizing.built_pod_diameter_m, sizing.built_pod_length_m)} ({flown_pod_name(sizing, bom)})")
     line = f"built pod (D × L): {_pod_mm(sizing.built_pod_diameter_m, sizing.built_pod_length_m)} (sizing closure)"
     if cad is not None and cad.built_pod_m is not None:
         line += f"; {_pod_mm(*cad.built_pod_m)} (CAD)"
@@ -307,6 +312,26 @@ def _scope_notes(sizing: SizingOutput) -> list[str]:
     return [UNCHECKED_LOAD_CASES_NOTE, TAIL_GUST_SCOPE_NOTE, *fatigue]
 
 
+def _pod_growth_lines(inputs: ReportInputs) -> list[str]:
+    """The payload-pod line (spec decision 4): the growth when an internal payload grows the pod, else that it fits."""
+    sizing, bom = inputs.sizing, inputs.bom
+    if sizing is None or bom is None or inputs.requirements is None:
+        return []
+    growth = payload_pod_growth(sizing, bom, inputs.requirements)
+    if growth is None:
+        return [no_growth_text(sizing, bom, inputs.requirements)] if payload_fits_without_growth(
+            sizing, bom, inputs.requirements) else []
+    return [growth_text(growth, sizing)]
+
+
+def _warnings(inputs: ReportInputs) -> Sequence[str]:
+    """The run's warnings, less a payload-pod line the as-built section already states (final review M3: the
+    past-cap growth sentence appears once in the report)."""
+    if not (as_built_section(inputs) and _pod_growth_lines(inputs)):
+        return inputs.warnings
+    return [w for w in inputs.warnings if not w.startswith(PAYLOAD_POD_PREFIX)]
+
+
 def as_built_section(inputs: ReportInputs) -> list[str]:
     """Sized vs built (kit-fix spec 5.2): structure, pods, passes, pack and reserve, the agreement gate, the cycle and
     re-run notes, the margins to the lines and the scope notes. Empty for a design sized before the closure."""
@@ -318,9 +343,9 @@ def as_built_section(inputs: ReportInputs) -> list[str]:
     lines: list[str] = [
         f"structure: {sizing.structure_source}",
         f"sized pod (D × L): {_pod_mm(sizing.fuselage_diameter_m, sizing.fuselage_length_m)}",
-        _built_pod_line(sizing, cad),
+        _built_pod_line(sizing, cad, inputs.bom),
         f"passes: pack {sizing.pack_passes or '-'}, built {sizing.built_mass_passes or '-'}, {_rerun_text(cad)}",
-        _pack_line(sizing, inputs.bom), agreement,
+        _pack_line(sizing, inputs.bom), agreement, *_pod_growth_lines(inputs),
         f"cycle and re-run notes: {'; '.join(inputs.closure_notes) or 'none'}",
         margin_note(sizing.mtow_kg), *_scope_notes(sizing)]
     return [f"## {SECTION_AS_BUILT}\n", "\n".join(f"- {inline(line)}" for line in lines) + "\n"]
@@ -471,7 +496,7 @@ def render(inputs: ReportInputs, narrative: ReportNarrative) -> str:
                        defang(narrative.executive_summary) + "\n"]
     tail: list[str] = options_section(inputs) + ["## Trade-offs\n", defang(narrative.trade_offs) + "\n",
                        "## Risks and next steps\n", defang(narrative.risks_and_next_steps) + "\n",
-                       "## Warnings\n", "\n".join(f"- {inline(w)}" for w in inputs.warnings) or "_none_", "\n"]
+                       "## Warnings\n", "\n".join(f"- {inline(w)}" for w in _warnings(inputs)) or "_none_", "\n"]
     return "\n".join(head + _sections(inputs) + tail)
 
 

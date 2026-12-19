@@ -37,6 +37,7 @@ from src.schemas.components import (
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.avionics_catalog import PRICE_NOT_FOUND
 from src.schemas.payload_catalog import payload_spec
+from src.schemas.payload_mount import custom_mount, is_internal_mount, mount_of
 from src.schemas.requirements import ARK_JETSON_PAB, CUBE_ORANGE_PLUS
 from src.tools.cost.price_list import bundle_reference_text, catalogue_price_list
 from src.tools.database.catalog_prices import priced_rows
@@ -200,14 +201,40 @@ def lightest_generic_payload(
     return min(candidates, key=lambda p: (p.mass_kg, p.power_w))
 
 
+def _class_tiers(rows: Sequence[Payload], stated: Optional[SensorType],
+                 internal_first: bool) -> list[Sequence[Payload]]:
+    """The class pools a Custom payload is matched against, in order. A stated sensor type (final review I2): its own
+    type's classes, then the classes of its mount, then every class. An untyped Custom (`internal_first`, Decision 2:
+    an internal nadir box): the internal-mount classes, then every class. Otherwise every class."""
+    if stated is not None:
+        mount = custom_mount(stated)
+        return [[p for p in rows if p.sensor_type == stated], [p for p in rows if mount_of(p) == mount], rows]
+    if internal_first:
+        return [[p for p in rows if is_internal_mount(mount_of(p))], rows]
+    return [rows]
+
+
 def match_payload(
     db_path: Path,
     target_mass_kg: float,
     sensor_type: Optional[SensorType] = None,
     max_power_w: Optional[float] = None,
+    internal_first: bool = False,
+    stated_sensor_type: Optional[SensorType] = None,
 ) -> Payload:
-    """The generic payload class for a requested mass, from the catalogue database."""
-    return lightest_generic_payload(load_catalog(db_path, "payloads"), target_mass_kg, sensor_type, max_power_w)
+    """The generic payload class for a requested mass, from the catalogue database. `sensor_type` filters the
+    classes outright; otherwise the pools of `_class_tiers` are tried in order (the lightest class at or above the
+    mass in the first pool that has one), so the envelope matches the stated type or mount before falling back."""
+    rows: list[Payload] = load_catalog(db_path, "payloads")
+    if sensor_type is not None:
+        return lightest_generic_payload(rows, target_mass_kg, sensor_type, max_power_w)
+    *preferred, everything = _class_tiers(rows, stated_sensor_type, internal_first)
+    for pool in preferred:
+        try:
+            return lightest_generic_payload(pool, target_mass_kg, None, max_power_w)
+        except ComponentNotFoundError:
+            continue  # no class in this pool at the mass: the next pool
+    return lightest_generic_payload(everything, target_mass_kg, None, max_power_w)
 
 
 def payload_part(db_path: Path, needs: ComponentNeeds) -> Payload:
@@ -215,7 +242,9 @@ def payload_part(db_path: Path, needs: ComponentNeeds) -> Payload:
     designer's edited values are not used); Custom is matched by mass against the generic sensor classes."""
     spec: Optional[Payload] = payload_spec(needs.payload_model)
     if spec is None:
-        return match_payload(db_path, needs.payload_mass_kg, needs.payload_sensor_type, needs.payload_power_w)
+        return match_payload(db_path, needs.payload_mass_kg, needs.payload_sensor_type, needs.payload_power_w,
+                             internal_first=needs.payload_stated_sensor_type is None,
+                             stated_sensor_type=needs.payload_stated_sensor_type)
     return spec.model_copy(update={"reference_price_usd": _catalogue_price_text(db_path, spec.name)})
 
 
@@ -225,12 +254,15 @@ def _catalogue_price_text(db_path: Path, name: str) -> Optional[str]:
 
 
 def booked_payload_part(line: Payload, needs: ComponentNeeds) -> Optional[Payload]:
-    """The payload as sized (ruling K-17): a Custom payload's class envelope at the booked (stated) mass and power;
-    None for a named model, whose catalogue row is what sizing booked."""
+    """The payload as sized (ruling K-17): a Custom payload's class envelope at the booked (stated) mass and power,
+    carrying the stated sensor type and its mount (unstated: an internal nadir box, with no sensor type: never the
+    class's, Decision 2); None for a named model, whose catalogue row is what sizing booked."""
     if payload_spec(needs.payload_model) is not None:
         return None
     power: float = line.power_w if needs.payload_booked_power_w is None else needs.payload_booked_power_w
-    return line.model_copy(update={"mass_kg": needs.payload_mass_kg, "power_w": power})
+    stated = needs.payload_stated_sensor_type
+    return line.model_copy(update={"mass_kg": needs.payload_mass_kg, "power_w": power,
+                                   "sensor_type": stated, "mount": custom_mount(stated)})
 
 
 def avionics_parts(

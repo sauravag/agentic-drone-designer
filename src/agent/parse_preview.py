@@ -16,6 +16,7 @@ from src.agent.agent_schemas import RequirementsDraft
 from src.agent.llm import StructuredLLM
 from src.agent.parsing import ParseOutcome
 from src.agent.prompts import PARSER_SYSTEM
+from src.schemas.payload_catalog import resolve_payload_name
 from src.schemas.requirements import MISSION_NAME_MAX_CHARS
 
 FPV_PATTERN: Final[re.Pattern[str]] = re.compile(r"\b(fpv|quad ?copters?|multi ?rotors?|cinewhoops?)\b", re.IGNORECASE)
@@ -51,6 +52,7 @@ RULES: Final[tuple[Rule, ...]] = (
     Rule("mission_name", ("mission_name",), ("mission_name", _capped_name)),
     Rule("payload_mass", ("payload_mass_kg",), ("payload_mass_kg", parsing.kg)),
     Rule("payload_power", ("payload_power_w",), ("payload_power_w", parsing.watts)),
+    Rule("payload_sensor", ("payload_sensor_type",), ("payload_sensor_type", _as_drafted)),
     Rule("payload_model", ("payload_model", "payload_mass_kg", "payload_power_w"), None),
     Rule("endurance", ("endurance_hours",), ("endurance_hours", parsing.hours)),
     Rule("radius", ("combat_radius_km",), ("combat_radius_km", parsing.km)),
@@ -78,6 +80,8 @@ AUTO_PROPULSION: Final[str] = "auto"
 def _stated(draft: RequirementsDraft, rule: Rule) -> Any:
     """The drafted value, or None when the text did not state it ("auto" propulsion is the unstated default)."""
     value: Any = getattr(draft, rule.draft_field)
+    if rule.draft_field == "payload_sensor" and draft.payload_model and resolve_payload_name(draft.payload_model):
+        return None  # a named model brings its own sensor: the sheet's sensor type stays unstated
     return None if rule.draft_field == "propulsion" and value == AUTO_PROPULSION else value
 
 

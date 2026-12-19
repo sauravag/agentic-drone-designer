@@ -151,19 +151,18 @@ def _no_whole_piece_search(*_args: object, **_kwargs: object) -> None:
     raise AssertionError("the K-50 whole-piece joint search ran for a reference crutch the equal-pitch window splits")
 
 
-G1_CRUTCH_LENGTH_M = 0.5868  # Task 8: K-51 -- was 0.6010 m before its nose rail slivers were trimmed (split in two)
-
-
-def test_g1_crutch_fits_the_bed_whole(kit_designs, g1_kit_inputs):
+def test_g1_crutch_is_split_to_the_bed(kit_designs, g1_kit_inputs):
+    """Task 8 (K-51) had g1's 586.8 mm crutch whole on the bed. Payload placement Phase A: the pod now also houses
+    g1's LiDAR end to end with the sliders, so the crutch outgrows the bed and is split into pieces that fit it."""
     layout, _, spar, settings = g1_kit_inputs
     parts = fuselage_parts(layout, spar, real_components(kit_designs, "g1", layout), settings, loads=NO_PLATE_LOADS)
     crutch = ribs_by_label(parts)["C-1"]
-    box = crutch.outline.bounding_box()
-    assert box.max.X - box.min.X == pytest.approx(G1_CRUTCH_LENGTH_M, abs=1e-4)
-    assert split_to_bed(crutch, settings) == (crutch,)
+    assert not _fits_bed(crutch.outline)
+    pieces = _pieces(split_to_bed(crutch, settings))
+    assert len(pieces) > 1 and all(_fits_bed(p.outline) for p in pieces)
 
 # Task 7: saved g1_hand replaces saved g2, whose kit refuses at WR-01 (its pin sits on its socket at 20 % chord)
-# Task 8: K-51 -- g1's crutch fits the bed whole now (`test_g1_crutch_fits_the_bed_whole`); g1_hand still splits
+# Task 8: K-51 -- g1's crutch fit the bed whole; Phase A splits it again (`test_g1_crutch_is_split_to_the_bed`)
 @pytest.mark.parametrize("case", ["g1_hand"])
 def test_split_crutch_stays_clear_of_every_fuselage_part(case, kit_designs, request, monkeypatch):
     """The crutch exceeds the 590 mm usable bed; its joint and doubler stay clear of every fuselage part. Its joints
@@ -221,7 +220,8 @@ def _avionics(layout) -> PlacedComponent:
 
 def test_one_tray_per_internal_component_directly_under_it(g1_kit_inputs, kit_designs):
     layout, _, _, settings = g1_kit_inputs
-    placed = (*real_components(kit_designs, "g1", layout), _avionics(layout))
+    avionics = _avionics(layout)
+    placed = (*real_components(kit_designs, "g1", layout, (avionics,)), avionics)
     trays = ribs_by_label(component_plates(placed, layout, settings))
     internal = [c for c in placed if c.is_internal]
     assert sorted(trays) == sorted(f"P-{c.name}" for c in internal)
@@ -241,7 +241,8 @@ def test_one_tray_per_internal_component_directly_under_it(g1_kit_inputs, kit_de
 @pytest.mark.parametrize("case", ["g1", "g1_hand"])
 def test_trays_intersect_no_fuselage_part_tube_or_component(case, kit_designs, request):
     layout, _, spar, settings = request.getfixturevalue(f"{case}_kit_inputs")
-    placed = (*real_components(kit_designs, case, layout), _avionics(layout))
+    avionics = _avionics(layout)
+    placed = (*real_components(kit_designs, case, layout, (avionics,)), avionics)
     parts = fuselage_parts(layout, spar, placed, settings, loads=NO_PLATE_LOADS)
     trays = component_plates(placed, layout, settings, spar)
     extras = _socket_tubes(layout, spar) + _pin_rods(layout, spar, parts, settings) + [_boom_solid(layout, settings)]
@@ -254,7 +255,8 @@ def test_trays_intersect_no_fuselage_part_tube_or_component(case, kit_designs, r
 def test_tray_thicker_than_half_the_gap_is_unavailable(g1_kit_inputs, kit_designs):
     layout, _, _, settings = g1_kit_inputs
     thick = [s.model_copy(update={"thickness_m": 0.006}) for s in settings.sheets]
-    with pytest.raises(KitUnavailable, match="P-battery"):
+    # the battery's tray is checked first (Task 11c: saved g1 carries the external Raptor, so no payload tray inside)
+    with pytest.raises(KitUnavailable, match=r"P-battery: a 6\.0 mm tray does not fit"):
         component_plates(real_components(kit_designs, "g1", layout), layout,
                          settings.model_copy(update={"sheets": tuple(thick)}))
 
@@ -529,9 +531,10 @@ def test_rib_with_no_clear_spaced_station_is_dropped_with_a_warning(caplog):
     assert "rib dropped" in caplog.text
 
 
-def test_a_dropped_rib_renumbers_the_ribs_and_places_the_servo_bay_from_the_rest(g1_kit_inputs):
-    """Documented behaviour: labels stay contiguous (WR-01..WR-n-1) and the servo bay follows the remaining ribs."""
-    layout, airfoil, spar, settings = g1_kit_inputs
+def test_a_dropped_rib_renumbers_the_ribs_and_places_the_servo_bay_from_the_rest(g1_hand_kit_inputs):
+    """Documented behaviour: labels stay contiguous (WR-01..WR-n-1) and the servo bay follows the remaining ribs. On
+    saved g1_hand (8 ribs): since Task 11c saved g1 carries the Raptor and its smaller wing has only 4."""
+    layout, airfoil, spar, settings = g1_hand_kit_inputs
     nominal = wing_rib_stations(spar, layout.wing.semi_span_m)
     reduced = (*nominal[:3], *nominal[4:])
     ribs = wing_ribs(layout, airfoil, dataclasses.replace(spar, rib_stations_m=reduced), settings)

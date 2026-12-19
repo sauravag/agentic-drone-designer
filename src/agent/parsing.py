@@ -14,9 +14,11 @@ from pydantic import ValidationError
 from src.agent.agent_schemas import Altitude, Distance, Duration, Mass, Power, RequirementsDraft, Speed, Temperature
 from src.schemas.components import Payload
 from src.schemas.payload_catalog import SENSOR_LABELS, is_custom_name, payload_spec, resolve_payload_name
+from src.schemas.retired_payloads import LIDAR_REMOVED_NOTE, names_retired_payload
 from src.schemas.requirements import (ARK_JETSON_PAB, CUBE_ORANGE_PLUS, CUSTOM_PAYLOAD, LAYOUT_LABELS,
                                       OperationalRequirements)
 from src.tools.database.matcher import ComponentNotFoundError, match_payload
+from src.tools.database.seed_data import ensure_catalog
 from src.units import (DAY_TO_S, FT_TO_M, G_TO_KG, HOUR_TO_S, KM_TO_M, KMH_TO_MS, KNOT_TO_MS, KW_TO_W, LB_TO_KG,
                        MILE_TO_M, MIN_TO_S, MPH_TO_MS, NMI_TO_M, OZ_TO_KG, FAHRENHEIT_OFFSET,
                        FAHRENHEIT_PER_CELSIUS, ISA_LAPSE_RATE_C_PER_M, ISA_SEA_LEVEL_TEMPERATURE_C)
@@ -84,8 +86,10 @@ def _radius_km(draft: RequirementsDraft, notes: list[str]) -> float:
 def _payload_power_w(draft: RequirementsDraft, payload_kg: float, db_path: Path, notes: list[str]) -> float:
     if draft.payload_power is not None:
         return watts(draft.payload_power)
+    ensure_catalog(db_path)  # a pre-current catalogue is rebuilt before it is read
     try:
-        part = match_payload(db_path, payload_kg, draft.payload_sensor)
+        part = match_payload(db_path, payload_kg, internal_first=draft.payload_sensor is None,
+                             stated_sensor_type=draft.payload_sensor)  # the class the parts list will match (I2)
     except ComponentNotFoundError:
         notes.append(f"Payload power not stated and no catalog match: assumed {FALLBACK_PAYLOAD_POWER_W:.0f} W.")
         return FALLBACK_PAYLOAD_POWER_W
@@ -97,7 +101,9 @@ def _payload_fields(draft: RequirementsDraft, db_path: Path, notes: list[str]) -
     """Payload model, mass and power. A named catalogue model supplies its datasheet mass and power unless the user
     stated them; otherwise (Custom) the mass must be stated. None when neither a mass nor a known model was given."""
     model: Optional[str] = resolve_payload_name(draft.payload_model) if draft.payload_model else None
-    if draft.payload_model and model is None and not is_custom_name(draft.payload_model):
+    if names_retired_payload(draft.payload_model):
+        notes.append(LIDAR_REMOVED_NOTE)
+    elif draft.payload_model and model is None and not is_custom_name(draft.payload_model):
         notes.append(f"Payload '{draft.payload_model}' is not in the catalogue; treated as a custom payload.")
     spec = payload_spec(model) if model is not None else None
     if spec is None:
@@ -105,7 +111,8 @@ def _payload_fields(draft: RequirementsDraft, db_path: Path, notes: list[str]) -
             return None
         mass: float = kg(draft.payload_mass)
         return {"payload_model": CUSTOM_PAYLOAD, "payload_mass_kg": mass,
-                "payload_power_w": _payload_power_w(draft, mass, db_path, notes)}
+                "payload_power_w": _payload_power_w(draft, mass, db_path, notes),
+                "payload_sensor_type": draft.payload_sensor}
     notes += _model_notes(draft, spec)
     return {"payload_model": spec.name,
             "payload_mass_kg": spec.mass_kg if draft.payload_mass is None else kg(draft.payload_mass),

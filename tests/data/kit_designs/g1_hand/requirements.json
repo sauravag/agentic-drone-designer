@@ -4,8 +4,8 @@
   "propulsion_type": "auto",
   "airframe_topology": "auto",
   "airframe_layout": "pod_boom_tractor",
-  "payload_mass_kg": 1.0,
-  "payload_power_w": 15.0,
+  "payload_mass_kg": 0.64,
+  "payload_power_w": 7.0,
   "endurance_hours": 2.0,
   "combat_radius_km": 15.0,
   "cruise_speed_ms": 18.0,
@@ -18,5 +18,5 @@
   "launch_method": "hand",
   "flight_controller": "cube_orange_plus",
   "companion_computer": false,
-  "payload_model": "custom"
+  "payload_model": "NextVision Raptor"
 }

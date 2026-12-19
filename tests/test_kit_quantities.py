@@ -28,6 +28,8 @@ def kit(kit_designs, g1_kit_inputs):
 
 def test_g1_kit_quantities_match_its_nesting(kit):
     q = kit_quantities(kit, S, nest(kit.parts, S))
+    # Payload placement Phase A (Tasks 3-4) made it 3 sheets (the 1 kg internal payload grew the pod to 1.040 m);
+    # Task 11c: saved g1 carries the external NextVision Raptor (3.06 kg), so two 3 mm sheets again
     assert {s.stock: s.nested_sheets for s in q.sheets}["Birch ply 3 mm"] == 2
     assert sum(t.length_m for t in q.tubes) == pytest.approx(sum(t.length_m for t in kit.tubes))
     assert (q.bed_width_m, q.bed_height_m) == (S.bed_width_m, S.bed_height_m)
@@ -61,11 +63,16 @@ def test_g1_sheet_use_carries_the_largest_part_sides(kit):
 def test_g1_kit_lines_with_the_default_price_list(kit):
     q = kit_quantities(kit, S, nest(kit.parts, S))
     lines = {ln.label: ln for ln in kit_lines(q, default_price_list())}
-    # Task 11 (ruling C-21) priced the rod 3 mm, tube 40x36 and the LE/TE strips: the host g1 kit has no gap left
-    assert [ln.label for ln in lines.values() if not ln.is_priced] == []
+    # Task 11 (ruling C-21) priced the rod 3 mm, tube 40x36 and the LE/TE strips. Task 11c: the 2 mm fallback pin rod
+    # (saved g1 on the Raptor) has no sourced price row yet, so it is the one line not priced ("no estimate")
+    assert [ln.label for ln in lines.values() if not ln.is_priced] == ["Carbon rod 2 mm"]
     assert all(ln.group == "airframe" and ln.cost_basis in (None, "kit") for ln in lines.values())
     # Task 7: g1's anti-rotation pins moved to the 3 mm rod (K-42), so the 4 mm rod line shrank to its other uses
-    assert lines["Carbon rod 4 mm"].cost_low_usd == pytest.approx(0.264260272245577 * 4.31)
+    # Payload placement Phase A (Tasks 3-4): with the pod 0.884 -> 1.040 m long for the internal LiDAR, the tail boom
+    # TB-1 shortens 0.2254 -> 0.1318 m and the fin spar TS-V 0.2189 -> 0.1941 m (the 4 mm rod's other uses unchanged).
+    # Task 11c: saved g1 on the Raptor: the 4 mm rod is its outboard spar step SP-R5/SP-L5 (2 x 0.1644 m); the tail
+    # spars are 3 mm
+    assert lines["Carbon rod 4 mm"].cost_low_usd == pytest.approx(0.32880481060116334 * 4.31)
     assert lines["Carbon rod 3 mm"].is_priced
     assert lines["Glue allowance"].cost_low_usd == pytest.approx(27.78)
 

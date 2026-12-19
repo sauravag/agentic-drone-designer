@@ -20,13 +20,15 @@ from src.schemas.knobs import CD0_CORRECTION_KEY, cd0_buildup
 from src.schemas.payload_catalog import (booked_mass_power, custom_envelope_name, payload_booking_note,
                                          payload_display_name)
 from src.schemas.propulsion import OperatingPoint, PropulsionMatch
-from src.schemas.requirements import (ARK_JETSON_PAB, GROUND_ANTENNA_MAX_M, GROUND_ANTENNA_MIN_M,
+from src.schemas.requirements import (ARK_JETSON_PAB, CUSTOM_PAYLOAD, GROUND_ANTENNA_MAX_M, GROUND_ANTENNA_MIN_M,
                                       HAND_LAUNCH_DEFAULTS, HAND_LAUNCH_MTOW_CEILING_KG, LAYOUT_LABELS,
                                       MAX_HAND_LAUNCH_STALL_CAP_MS, OperationalRequirements)
+from src.schemas.retired_payloads import retired_payload_note
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, PlantCaseResult, SizingOutput
 from src.tools.flight_control.runtime import (MAX_OVERSHOOT, MAX_SETTLING_S, MAX_STEADY_STATE_ERROR,
                                               MAX_TRANSITION_ALT_LOSS_M)
 from src.tools.sizing.topology import EXPERIMENTAL_GROUP_NOTE, is_experimental_group
+from src.ui.form_choices import UNSTATED
 from src.ui.cost_presenters import COST_COLUMN, cost_cell, cost_total_cell
 from src.ui.plain_labels import FIELD_LABELS, FLIGHT_CONTROLLER_NAMES  # noqa: F401 (re-exported: the form's labels)
 from src.ui.run_files import downloadable_files, read_report  # noqa: F401 (re-exported: the run folder's files)
@@ -77,11 +79,29 @@ PAYLOAD_CAPTION: Final[str] = ("Masses and powers are datasheet values (typical 
                                 "probably the bare camera, so add your mount if it's separate.")
 
 
+SENSOR_DROPPED_NOTE: Final[str] = ("The sensor type was ignored: a named payload brings its own sensor and mount. "
+                                   "Choose Custom payload to set the sensor type yourself.")
+
+
+def _is_custom_sheet(values: Mapping[str, Any]) -> bool:
+    """A sheet that omits the payload model gets the schema default (Custom)."""
+    return values.get("payload_model", CUSTOM_PAYLOAD) == CUSTOM_PAYLOAD
+
+
+def dropped_sensor_note(values: Mapping[str, Any]) -> Optional[str]:
+    """The plain-language note when a stated sensor type is dropped because a named payload model is chosen."""
+    stated: Any = values.get("payload_sensor_type")
+    dropped = None if stated in (None, UNSTATED) or _is_custom_sheet(values) else SENSOR_DROPPED_NOTE
+    return retired_payload_note(values) or dropped  # the removed LiDAR: read as an unstated Custom payload
+
+
 def parse_form(values: dict[str, Any]) -> tuple[Optional[OperationalRequirements], list[str]]:
     """Validate raw widget values against the requirements schema; errors use form labels."""
     cleaned: dict[str, Any] = dict(values)
     if cleaned.get("group_constraint") == AUTO:
         cleaned["group_constraint"] = None
+    if cleaned.get("payload_sensor_type") == UNSTATED or not _is_custom_sheet(cleaned):
+        cleaned["payload_sensor_type"] = None  # a named model's sensor is its catalogue row's, never the sheet's
     for name, default in HAND_LAUNCH_DEFAULTS.items():  # unedited limits stay None, so other designs are unchanged
         value = cleaned.get(name)
         if value is not None and abs(value - default) < HAND_LIMIT_FORM_TOLERANCE:
@@ -100,6 +120,7 @@ def form_defaults(req: OperationalRequirements) -> dict[str, Any]:
     """Widget values for a preset (None group -> 'auto')."""
     values: dict[str, Any] = req.model_dump()
     values["group_constraint"] = AUTO if req.group_constraint is None else req.group_constraint
+    values["payload_sensor_type"] = UNSTATED if req.payload_sensor_type is None else req.payload_sensor_type
     for name, default in HAND_LAUNCH_DEFAULTS.items():  # the form's boxes always hold a number
         if values[name] is None:
             values[name] = default

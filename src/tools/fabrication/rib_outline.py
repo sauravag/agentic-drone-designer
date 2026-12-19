@@ -13,7 +13,7 @@ import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape, camber_at
-from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, KitUnavailable
+from src.tools.fabrication.tubes import AREA_EPS_M2, FIT_EPS_M, MIN_WEB_M, KitUnavailable
 
 MIN_LIGHTENING_DIAMETER_M: Final[float] = 0.006  # smaller holes save too little to be worth cutting
 # An edge threshold, not a bound on displacement: 0.3 mm is about 4x the 75 um kerf, so the kerf offset cannot fold
@@ -75,10 +75,12 @@ def inset_airfoil_face(airfoil: AirfoilShape, chord_m: float, inset_m: float, en
 
     (airfoil, x >= end) joined to (nose, x < end); the nose is the airfoil cut at end + 2 inset and offset inward by
     inset. Only the nose is offset: an inward offset of the whole airfoil self-intersects at the sharp trailing edge.
+    The cut can land a hair from an airfoil vertex; that sliver edge is closed up before the offset, which the kernel
+    cannot take round it (Task 11c: the Raptor G1's sd7037 root, a 0.137 mm edge, "2D offset failed").
     """
     reach = CUTTER_REACH_FACTOR * chord_m
     full = airfoil_face(airfoil, chord_m)
-    nose_cut = largest_face(full.cut(rect_face(end_x_m + 2.0 * inset_m, -reach, reach, reach)))
+    nose_cut = without_slivers(largest_face(full.cut(rect_face(end_x_m + 2.0 * inset_m, -reach, reach, reach))))
     nose = largest_face(bd.offset(nose_cut, amount=-inset_m))
     inset_nose = largest_face(nose.cut(rect_face(end_x_m, -reach, reach, reach)))
     aft = largest_face(full.cut(rect_face(-reach, -reach, end_x_m, reach)))
@@ -190,3 +192,19 @@ def single_face(shape: bd.Shape, label: str) -> bd.Face:
     if len(faces) != 1:
         raise KitUnavailable(f"part {label} falls apart into {len(faces)} pieces")
     return faces[0]
+
+
+def through_rim(cut: bd.Face, rim: bd.Face) -> bd.Face:
+    """`cut`, extended through `rim` on each side that comes within MIN_WEB_M of it: no web fits between the opening
+    and the rim there, so it is a notch (a payload opening flush with the crutch end is one, not a hole with a 2 mm
+    web). Only a rectangular opening is extended, and only straight out of its own sides."""
+    if shape_area(cut.cut(rim)) > AREA_EPS_M2:  # already a notch
+        return cut
+    box = cut.bounding_box()
+    if abs(cut.area - box.size.X * box.size.Y) > AREA_EPS_M2:
+        return cut
+    x0, y0, x1, y1, w = box.min.X, box.min.Y, box.max.X, box.max.Y, MIN_WEB_M
+    strips = (rect_face(x1, y0, x1 + w, y1), rect_face(x0 - w, y0, x0, y1),
+              rect_face(x0, y1, x1, y1 + w), rect_face(x0, y0 - w, x1, y0))
+    reaching = [strip for strip in strips if shape_area(strip.cut(rim)) > AREA_EPS_M2]  # a gap under MIN_WEB_M
+    return single_face(cut.fuse(*reaching).clean(), "opening") if reaching else cut

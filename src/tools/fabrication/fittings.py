@@ -1,10 +1,11 @@
 """Fittings and bed-size splitting for the laser-cut kit (frame convention: see `kit.py`).
 
 - Component trays `P-<name>`: a flat 3 mm plate directly under each internal component, footprint = the component's
-  x/y size + COMPONENT_GAP_M (half each side), clipped to the skin inside the covering. The tray lies inside the
-  half-gap envelope round the component that every former, the crutch and the wing-box plates already open around,
-  so it needs no slots and is never split at a former; that holds while the plate sheet is no thicker than half the
-  gap (else `KitUnavailable`). A tray that would hit another component, a boom, the wing socket or a pin is
+  x/y size + COMPONENT_GAP_M (half each side), clipped to the skin inside the covering. Under a part that looks out
+  of the pod (`has_window`) the tray is the belly window's frame, the aperture (`belly_window`) cut out. The tray lies
+  inside the half-gap envelope round the component that every former, the crutch and the wing-box plates already open
+  around, so it needs no slots and is never split at a former; that holds while the plate sheet is no thicker than
+  half the gap (else `KitUnavailable`). A tray that would hit another component, a boom, the wing socket or a pin is
   unavailable.
 - Cruise-motor plate `MP-C` (R17): a disc glued to the firewall's front face, motor diameter + 2 MIN_WEB_M, centre
   hole and slotted bolt cross as the lift-motor plates. It may overhang a small firewall on a pointed nose.
@@ -41,13 +42,14 @@ import build123d as bd
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent, boom_obstacles, overlap_volume_m3
 from src.tools.aero_cad.layout import AircraftLayout, fuselage_radius_at
+from src.tools.fabrication.belly_window import window_aperture
 from src.tools.fabrication.boom_parts import CLAMP_CHEEK_M, boom_parts, motor_plate_diameter_m, motor_plate_outline
 from src.tools.fabrication.crutch_rails import material_spans
 from src.tools.fabrication.fuselage_parts import firewall_station, station_location
 from src.tools.fabrication.kit import Box2, KitPart
 from src.tools.fabrication.rib_outline import Hole, circle_face, drill, rect_face
 from src.tools.fabrication.skin import profile_corners
-from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, KitUnavailable, SparPlan, boom_tube
+from src.tools.fabrication.tubes import AREA_EPS_M2, FIT_EPS_M, MIN_WEB_M, KitUnavailable, SparPlan, boom_tube
 from src.tools.fabrication.wing_parts import socket_axis_m
 
 __all__ = ["boom_parts", "component_plates", "cruise_motor_plate", "join_notes", "split_to_bed"]
@@ -67,7 +69,6 @@ SPAN_EPS_M: Final[float] = 1e-6  # a hole edge on a rail edge does not count as 
 CRUISE_MOTOR_NAME: Final[str] = "cruise_motor"
 BOOM_MOTOR_PLATE_LABEL: Final[str] = "MP-B"
 BOOM_MOTOR_CLAMP_LABEL: Final[str] = "MC-B"
-AREA_EPS_M2: Final[float] = 1e-10
 VOLUME_EPS_M3: Final[float] = 1e-12
 REACH_M: Final[float] = 10.0  # cutter half-planes extend this far past any part
 ROTATE_TO_X_DEG: Final[float] = -90.0  # turns a part whose long axis is local Y onto X
@@ -117,6 +118,18 @@ def _tray_outline(c: PlacedComponent, layout: AircraftLayout, settings: Fabricat
     faces = _faces(rect_face(-hx, -hy, hx, hy).intersect(skin))
     if len(faces) != 1:
         raise KitUnavailable(f"{label}: the tray under the {c.name} does not fit inside the fuselage")
+    return _window_frame(faces[0], c, label) if c.has_window else faces[0]
+
+
+def _window_frame(outline: bd.Face, c: PlacedComponent, label: str) -> bd.Face:
+    """The tray with the belly window's aperture (`belly_window.window_aperture`, about the component centre) cut
+    out: one face with one inner wire, the ledge the sensor rests on left all round."""
+    x0, x1, half_width = window_aperture(c)
+    cx = c.center_m[0]
+    faces = _faces(outline.cut(rect_face(x0 - cx, -half_width, x1 - cx, half_width)))
+    if len(faces) != 1 or len(faces[0].inner_wires()) != 1:
+        raise KitUnavailable(f"{label}: the window frame under the {c.name} does not keep its ledge all round the "
+                             f"aperture inside the fuselage")
     return faces[0]
 
 

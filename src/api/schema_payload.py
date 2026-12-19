@@ -54,6 +54,7 @@ def _choices(payloads: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
         "group_constraint": _options("group_constraint", form_choices.GROUPS),
         "wing_material": [{"value": v, "label": label} for v, label in WING_MATERIAL_LABELS.items()],
         "flight_controller": [{"value": v, "label": label} for v, label in FLIGHT_CONTROLLER_NAMES.items()],
+        "payload_sensor_type": _options("payload_sensor_type", form_choices.SENSOR_TYPES),
         "payload_model": [{"value": row["value"], "label": row["label"]} for row in payloads],
     }
 

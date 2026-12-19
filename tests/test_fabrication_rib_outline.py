@@ -68,3 +68,20 @@ def test_the_le_notch_leaves_no_sliver_on_a_plain_rib():
     # Assert: the plain outline is cleaned after the cuts too, and the kerf offset succeeds
     assert min(e.length for e in face.outer_wire().edges()) >= MIN_OUTLINE_EDGE_M
     kerf_outline(face, DEFAULT_FABRICATION.kerf_m)
+
+
+# Task 11c: the G1 reference on the NextVision Raptor, in a Docker CAD re-run's kit pod search: its sd7037 root doubler
+# at the 1.5 mm D-box sheet. The cut that makes the D-box nose meets an airfoil vertex 0.137 mm away, and the kernel's
+# inward 2D offset of a nose with that edge fails ("2D offset failed with distance -0.0015"): an uncaught crash.
+RAPTOR_G1_ROOT_CHORD_M = 0.19048282881102985
+RAPTOR_G1_DBOX_SHEET_M = 0.0015
+RAPTOR_G1_WEB_X_M = 0.039020707202757465
+
+
+def test_the_dbox_nose_is_offset_without_its_cut_sliver():
+    # Arrange / Act (was: RuntimeError from the offset)
+    face = notched_profile(load_airfoil("sd7037"), RAPTOR_G1_ROOT_CHORD_M, DEFAULT_FABRICATION,
+                           inset_m=RAPTOR_G1_DBOX_SHEET_M, inset_end_x_m=RAPTOR_G1_WEB_X_M)
+    # Assert: an outline with no sliver edge, which the kerf offset can follow
+    assert min(e.length for e in face.outer_wire().edges()) >= MIN_OUTLINE_EDGE_M
+    kerf_outline(face, DEFAULT_FABRICATION.kerf_m)

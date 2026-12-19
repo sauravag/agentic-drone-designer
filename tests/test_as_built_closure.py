@@ -118,10 +118,16 @@ def test_g1_settles_on_its_kit(g1_closed: ClosedDesign) -> None:
     """Task 7 (K-36, rulings L-2/L-8): g1 used to resolve a kit/no-kit cycle (its lighter kit pass refused the OD-first
     12x10 root at WR-01, e/d 2.43 < 2.5). The wing-root selector now builds the lighter 14x12 root that passes, so g1
     settles on its own kit (4 passes, 4.0614 kg, pod 163.8 mm, sized = as built); the cycle rule itself is pinned on
-    synthetic states (test_a_cycle_resolves_to_the_building_state_closest_to_its_as_built_mass)."""
+    synthetic states (test_a_cycle_resolves_to_the_building_state_closest_to_its_as_built_mass).
+    Payload placement Phase A (Tasks 3-6): the LiDAR now rides inside the pod with a belly window, so g1 settles at
+    4.0686 kg (was 4.0614): the pod grows to fit it (163.9 x 882.7 mm, was 163.8 x 877.6), its wiring runs from the
+    constant section, and the window takes the tray, cover and stringer span under it.
+    Task 11c: G1 carries the NextVision Raptor (0.64 kg, an external chin gimbal; user decision 2026-12-17), so it
+    settles at 3.2408 kg on a 154.5 mm pod (was 4.0686 kg, 163.9 mm); its kit builds since the WR-01 fallbacks for a
+    shallow root (test_small_root_bolt), still in 4 passes."""
     assert g1_closed.built is not None and g1_closed.sizing.structure_source == "kit" and g1_closed.passes == 4
-    assert g1_closed.sizing.mtow_kg == pytest.approx(4.0614, abs=5e-5)
-    assert g1_closed.built.pod_diameter_m == pytest.approx(0.1638, abs=5e-5)
+    assert g1_closed.sizing.mtow_kg == pytest.approx(3.24084, abs=5e-5)
+    assert g1_closed.built.pod_diameter_m == pytest.approx(0.1545, abs=5e-5)
     assert as_built_kg_of(g1_closed) == pytest.approx(g1_closed.sizing.mtow_kg, rel=closure.BUILT_LOOP_TOL)
     assert not any("cycle resolved" in note for note in g1_closed.notes)
 
@@ -148,14 +154,18 @@ def as_built_kg_of(closed: ClosedDesign) -> float:
 def test_g3_is_model_estimate(db: Path) -> None:
     closed = size_as_built(G3_HYBRID_VTOL, None, A, S, db)
     assert closed.sizing.structure_source == "model estimate"
-    assert closed.built is None and closed.passes == 1 and closed.sizing.kit_pod_anchor_m is None
+    # Task 12b: g3's 20 kg untyped Custom rides inside and grows the pod, so with no kit its closure re-sizes on the
+    # pod the payload needs (test_payload_pod_closure): more than one pass, a flown pod, still no kit anchor
+    assert closed.built is None and closed.passes > 1 and closed.sizing.kit_pod_anchor_m is None
+    assert closed.sizing.built_pod_diameter_m is not None
 
 
 def test_kit_refusal_is_no_kit_not_an_exception(db: Path) -> None:
-    # Task 7: g1_kit builds a full kit since K-36, so this runs on G1_KIT_REFUSED (G1 at 1 h), whose wing bolt refuses
+    # Task 7: g1_kit builds a full kit since K-36, so this runs on G1_KIT_REFUSED (G1 at 1 h). Task 11c: on the Raptor
+    # (2.43 kg) its kit is refused by its wing spar (no stock tube fits the outboard wing), not the wing bolt
     closed = size_as_built(G1_KIT_REFUSED, None, A, S, db)
     assert closed.built is None and closed.sizing.structure_source == "model estimate" and closed.passes == 1
-    assert closed.notes[0].startswith("structure: model estimate (no kit: WR-01: no wing bolt")
+    assert closed.notes[0].startswith("structure: model estimate (no kit: no stock tube fits the wing at y = ")
 
 
 # ------------------------------------------------------------------------------- K-56: the EPP spar check ---

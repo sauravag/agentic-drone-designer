@@ -8,6 +8,9 @@ from pydantic import BaseModel, ConfigDict, Field, ModelWrapValidatorHandler, co
 
 from src.schemas.assumptions import Chemistry
 from src.schemas.requirements import CUBE_ORANGE_PLUS, CUSTOM_PAYLOAD, FlightControllerId
+# SensorType is defined in requirements to avoid an import cycle; components.SensorType stays importable.
+from src.schemas.requirements import SensorType  # noqa: F401  (re-exported)
+from src.schemas.retired_payloads import retire_part_sensor
 from src.units import KWH_TO_J, WH_TO_J
 
 # Any length >= 3 m on a single component almost certainly means a mm/inch unit leak.
@@ -154,7 +157,7 @@ class Propeller(_Component):
     is_folding: bool = False
 
 
-SensorType = Literal["eo", "eo_ir", "sar", "lidar", "multispectral", "hyperspectral", "sigint", "comms_relay"]
+PayloadMount = Literal["external", "internal", "internal_window"]
 
 
 class _SupplyRange(BaseModel):
@@ -172,13 +175,21 @@ class _SupplyRange(BaseModel):
 
 
 class Payload(_Component, _SupplyRange):
-    sensor_type: SensorType
+    # None only on a saved part whose sensor type left the catalogue (retired_payloads); it carries its mount
+    sensor_type: Optional[SensorType]
+    mount: Optional[PayloadMount] = None  # None: derived from sensor_type (payload_mount.mount_of)
     power_w: float = Field(..., ge=0, le=5_000.0)
     length_m: Length
     width_m: Length
     height_m: Length
     vendor: Optional[str] = None  # None: a generic sensor class (what Custom payloads are matched against)
     reference_price_usd: Optional[str] = None  # display only, researched 2026-11-18
+
+    @model_validator(mode="before")
+    @classmethod
+    def _retired_sensor_as_unstated(cls, data: Any) -> Any:
+        """A saved LiDAR row (removed 2026-12-17) loads with no sensor type, at the mount it was built with."""
+        return retire_part_sensor(data)
 
 
 class _Avionics(_Component):
@@ -289,6 +300,9 @@ class ComponentNeeds(BaseModel):
     # The power sizing booked for a Custom payload (its stated power, ruling K-17); None for a named model (booked at
     # its datasheet row) and in needs built before it
     payload_booked_power_w: Optional[float] = Field(default=None, ge=0)
+    # The sensor type the user stated for a Custom payload (sets the booked part's sensor and mount); None for a named
+    # model and when unstated. Distinct from `payload_sensor_type`, the class-match filter, which stays unset.
+    payload_stated_sensor_type: Optional[SensorType] = None
     battery_chemistry: Optional[Literal["li_ion", "lipo"]] = None
     vtol_thrust_per_motor_n: Optional[float] = Field(default=None, gt=0)
     vtol_motor_count: int = Field(default=MIN_VTOL_ROTORS, ge=MIN_VTOL_ROTORS, le=8)
