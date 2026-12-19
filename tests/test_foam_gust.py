@@ -5,13 +5,19 @@ as the manoeuvre case). A tail panel's foam lift is its spar's design load, the 
 gust load. A failing check names its case. The spec: "the gust load goes to the structure that already carries the
 manoeuvre load"."""
 
+import dataclasses
 from pathlib import Path
 
 import pytest
 
+from scripts.gust_flutter_margins import kit_layout
+from src.agent.wing_levers import hard_mass_limit
+from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.knobs import GUST_RATING_KEY
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
+from src.tools.as_built.closure import size_as_built
+from src.tools.as_built.gust_rating import rating_closes
 from src.tools.database.matcher import select_bom
 from src.tools.fabrication import epp_kit, foam_checks
 from src.tools.fabrication.foam_checks import bond_length_check, panel_crush_check, require
@@ -22,7 +28,7 @@ from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.structures.gust_loads import wing_gust_basis
 from src.tools.structures.spar_tube import flight_q_pa, tail_panel_load_n
 from tests.cad_helpers import fitted_layout
-from tests.reference_designs import CASES
+from tests.reference_designs import CASES, G1_EPP_HAND
 
 SETTINGS = DEFAULT_FABRICATION
 REL = 1e-9
@@ -110,6 +116,44 @@ def test_a_failing_gust_crush_names_the_case(epp):
     with pytest.raises(KitUnavailable, match=r"foam crush at the spar channel exceeds .* at the V_C gust\)$"):
         require(checks)
     assert "gust" not in panel_crush_check(_by_case(panels, "manoeuvre")[0], cut).message  # reads as before
+
+
+def test_the_rating_closure_counts_a_foam_check_refusal_at_the_gust(kit_closure_db: Path):
+    """The gust-rating search closes a rating only when its kit builds (`gust_rating.rating_closes`), and the kit runs
+    the foam checks (`epp_kit.epp_foam`): so a rating whose gust case the foam cannot carry does not close. Shown on
+    g1_epp_hand at 9.4 m/s with a crush allowable (a test stand-in, not a material figure) above every crush the
+    checks saw before the gust (the wing at the manoeuvre case, the V-tail at its R35 load) and below the V-tail's
+    crush at its gust load, the largest of all: the settings differ from the closing ones in that allowable alone.
+    (The closure's note quotes the kit refusal of the last pod its pod search tried, so it need not name the foam.)"""
+    req, rated = CASES["g1_epp_hand"], {GUST_RATING_KEY: G1_EPP_HAND_RATING_MS}
+    closed = size_as_built(req, rated, DEFAULT_ASSUMPTIONS, SETTINGS, kit_closure_db)
+    assert closed.built is not None, closed.notes
+    sizing, layout = closed.sizing, kit_layout(closed, SETTINGS)
+    wing = foam_checks.wing_panel_loads(sizing, layout, epp_kit.epp_spar_plan(sizing, layout, SETTINGS), SETTINGS)
+    tail = foam_checks.tail_panel_loads(sizing, layout, epp_kit.epp_tail_spars(sizing, SETTINGS), SETTINGS)
+    assert {p.case for p in tail} == {"V_C gust"}
+    r35 = [dataclasses.replace(p, lift_per_span=foam_checks.elliptic_lift(_r35_n(sizing), _semi_m(layout)),
+                               case="manoeuvre") for p in tail]
+    before = max(panel_crush_check(p, SETTINGS).value_pa for p in (*_by_case(wing, "manoeuvre"), *r35))
+    gust = max(panel_crush_check(p, SETTINGS).value_pa for p in (*wing, *tail))
+    assert gust > before
+    cut = SETTINGS.model_copy(update={"epp_panel_crush_allow_pa": 0.5 * (gust + before)})
+    closes = rating_closes(req, {}, DEFAULT_ASSUMPTIONS, cut, kit_closure_db, hard_mass_limit(G1_EPP_HAND).kg)
+    assert not closes(G1_EPP_HAND_RATING_MS)
+    with pytest.raises(KitUnavailable, match=r"^EPP tail panel FP-.* at the V_C gust\)$"):
+        require(panel_crush_check(p, cut) for p in (*wing, *tail))  # the closed design's own kit, at the V_C gust
+
+
+def _semi_m(layout) -> float:
+    (surface,) = layout.tail_surfaces  # g1_epp_hand: one V-tail pair
+    return surface.planform.semi_span_m
+
+
+def _r35_n(sizing) -> float:
+    """A tail panel's R35 load, the foam lift the checks used before the gust (Task 8)."""
+    (surface,) = sizing.tail_surfaces
+    return tail_panel_load_n(surface.area_m2 / (2 if surface.is_symmetric else 1), sizing.v_stall_ms,
+                             sizing.v_loiter_ms, SETTINGS)
 
 
 def test_a_failing_gust_bond_names_the_case(epp):
