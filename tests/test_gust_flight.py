@@ -339,6 +339,19 @@ def test_a_log_that_stops_inside_the_window_is_an_error_not_a_score(cut: str) ->
     assert _case(gf.score_gust_cases(log, LIMITS), "lateral_gust").passed  # earlier windows are whole
 
 
+def test_a_dropped_packet_at_the_window_end_still_leaves_a_complete_window() -> None:
+    # One ATTITUDE packet lost just before the crosswind window ends: the last in-window sample is two intervals
+    # short of the end, more than the mean spacing, but the log runs on past the end, so the window is whole.
+    log = _gust_log()
+    window_end_s: float = CASE_ONSETS["crosswind"] + ft.STEP_HOLD_S
+    dropped = [s for s in log.samples if window_end_s - 1.5 * SCRIPTED_STEP_S < s.t_s <= window_end_s]
+    log.samples[:] = [s for s in log.samples if s not in dropped]
+    last_in_window: float = max(s.t_s for s in log.samples if s.t_s <= window_end_s)
+    assert window_end_s - last_in_window > SCRIPTED_STEP_S  # beyond one mean interval
+    crosswind = _case(gf.score_gust_cases(log, LIMITS), "crosswind")
+    assert crosswind.error is None and crosswind.passed
+
+
 def test_a_case_with_an_error_fails_without_claiming_a_limit() -> None:
     # Ruling (review M1): limit_exceeded is (a) attitude or (b) a sustained stall only; an unflown case fails through
     # passed/error, since no retune fixes a flight that never flew.
