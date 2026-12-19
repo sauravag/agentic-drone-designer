@@ -276,7 +276,7 @@ def test_an_in_pulse_alpha_peak_is_reported_not_a_stall() -> None:
 # Ruling 2026-12-19 (user): "Gate on safety, report the rest". A case fails only on (a) attitude beyond the flown
 # limits or (b) a sustained stall, alpha still above the stall alpha at the end of the window; the rest is reported.
 G1_STALL_ALPHA_DEG: Final[float] = 8.892144368038533  # gust_limits for the saved G1 (Docker run 2026-12-19)
-G1_REBOUND_PEAK_DEG: Final[float] = 12.24  # the G1 vertical gust's short-period rebound, truth 0.2-0.4 s after the pulse
+G1_REBOUND_PEAK_DEG: Final[float] = 12.24  # G1 vertical gust's short-period rebound, truth 0.2-0.4 s after pulse
 G1_REBOUND_S: Final[tuple[float, float]] = (0.2, 0.4)
 
 
