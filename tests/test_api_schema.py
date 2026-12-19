@@ -110,3 +110,9 @@ def test_an_unplaced_field_lands_in_the_fallback_section():
 def test_limits_carry_the_mission_name_cap(client):
     assert client.get("/api/schema").json()["limits"] == {"description_max_chars": 2000,
                                                           "mission_name_max_chars": 200}
+
+
+def test_every_placement_key_is_a_real_sheet_field():
+    defaults = presenters.form_defaults(next(iter(EXAMPLE_MISSIONS.values())))
+    placed = [key for _, keys in schema_payload.SHEET_PLACEMENT for key in keys]
+    assert [key for key in placed if key not in defaults] == []
