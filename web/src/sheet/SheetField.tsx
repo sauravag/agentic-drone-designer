@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { useState, type ChangeEvent, type KeyboardEvent } from "react";
 
 import type { ChoiceOption, FieldValue, Origin } from "../api/types";
 import { boundText } from "../format/number";
@@ -69,7 +69,12 @@ interface TextControlProps extends ControlProps {
 /** Keeps the typed text locally and commits it on blur or Enter when it changed; Escape puts the value back. */
 function TextControl({ id, invalid, describedBy, value, maxLength, onCommit }: TextControlProps) {
   const [draft, setDraft] = useState<string>(value);
-  useEffect(() => setDraft(value), [value]);
+  // Re-seed during render, not in an effect: the box never shows a stale draft that a blur could commit.
+  const [seenValue, setSeenValue] = useState<string>(value);
+  if (seenValue !== value) {
+    setSeenValue(value);
+    setDraft(value);
+  }
   const commit = (): void => {
     if (draft !== value) onCommit(draft);
   };

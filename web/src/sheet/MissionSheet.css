@@ -281,3 +281,22 @@
   color: var(--muted);
   font-size: 11.5px;
 }
+
+/* Collapsed to the shell's 52 px strip: only the toggle shows; the title stays for screen readers. */
+.sheet[data-collapsed="true"] .sheet-header {
+  justify-content: center;
+  padding: 0;
+}
+
+.sheet[data-collapsed="true"] .sheet-header h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.sheet[data-collapsed="true"] .sheet-toggle {
+  margin-left: 0;
+}

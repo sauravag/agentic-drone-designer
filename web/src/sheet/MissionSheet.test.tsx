@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState, type ComponentProps } from "react";
+import { useLayoutEffect, useState, type ComponentProps } from "react";
 import { expect, test, vi } from "vitest";
 
 import type { FieldValue, Origin, Schema } from "../api/types";
@@ -93,6 +93,17 @@ test("leaving a number field unchanged commits nothing", async () => {
   expect(onEdit).not.toHaveBeenCalled();
 });
 
+test("passing through a field whose value has more digits than it shows commits nothing", async () => {
+  const label = SCHEMA.labels.hand_launch_max_stall_speed_ms!;
+  expect(SCHEMA.defaults.hand_launch_max_stall_speed_ms).toBe(8.333333333333334);
+  const { onEdit, user } = renderSheet();
+  await user.click(screen.getByLabelText(label));
+  await user.tab();
+  await user.click(screen.getByLabelText(label));
+  await user.keyboard("{Enter}");
+  expect(onEdit).not.toHaveBeenCalled();
+});
+
 test("junk text commits null and shows the error", async () => {
   const { onEdit, user, rerender } = renderSheet();
   const input = screen.getByLabelText("Endurance (h)");
@@ -133,10 +144,38 @@ test("a long label wraps instead of being cut off", () => {
   expect(labelRule).not.toMatch(/text-overflow|nowrap/);
 });
 
+test("collapsed to its narrow strip, the sheet keeps only the toggle in view", () => {
+  const titleRule = /\.sheet\[data-collapsed="true"\] \.sheet-header h2\s*{([^}]*)}/.exec(sheetCss)?.[1] ?? "";
+  // Hidden visually only: the heading still names the strip for screen readers.
+  expect(titleRule).toMatch(/clip: rect\(0 0 0 0\)/);
+  expect(titleRule).not.toMatch(/display:\s*none/);
+});
+
 test("a number field shows a new value that arrives from outside", () => {
   const { rerender } = renderSheet();
   rerender({ values: { ...SCHEMA.defaults, endurance_hours: 6.25 } });
   expect(screen.getByLabelText("Endurance (h)")).toHaveValue((6.25).toFixed(1));
+});
+
+/** Reads the boxes in a layout effect: after the DOM update, before any passive effect has run. */
+function SheetReadingBoxes({ values, seen }: { values: Record<string, FieldValue>; seen: string[] }) {
+  useLayoutEffect(() => {
+    for (const id of ["field-mission_name", "field-endurance_hours"]) {
+      seen.push((document.getElementById(id) as HTMLInputElement).value);
+    }
+  });
+  return <MissionSheet {...props(SCHEMA, { values })} />;
+}
+
+test("a value from outside reaches the boxes in the same render, so a quick blur can't commit the old text", () => {
+  const seen: string[] = [];
+  const { rerender } = render(<SheetReadingBoxes values={{ ...SCHEMA.defaults }} seen={seen} />);
+  seen.length = 0;
+
+  rerender(<SheetReadingBoxes values={{ ...SCHEMA.defaults, mission_name: "Coast watch", endurance_hours: 6 }}
+    seen={seen} />);
+
+  expect(seen.slice(0, 2)).toEqual(["Coast watch", "6.0"]);
 });
 
 test("keeps a numeric choice value as a number", async () => {
