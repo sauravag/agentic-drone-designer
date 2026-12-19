@@ -426,3 +426,19 @@ test("a second Design press before a re-render never aborts the accepted start",
   expect(await screen.findByText(/Design started/)).toBeInTheDocument();
   expect(screen.queryByText(ALREADY_STARTING_MESSAGE)).not.toBeInTheDocument();
 });
+
+test("Design waiting on a Preview says so", async () => {
+  const { calls, user } = renderShell(META_DOCKER, { "POST /api/parse": { status: 200, json: SIX_HOURS }, ...STARTED });
+  const release = holdRoute("/api/parse");
+  await user.type(screen.getByLabelText("Describe the mission"), "Six hours on station");
+
+  await user.click(screen.getByRole("button", { name: "Preview" }));
+
+  expect(sheetDesign()).toHaveAttribute("aria-disabled", "true");
+  expect(sheetDesign()).toHaveAccessibleDescription("Waiting for the description preview…");
+  await user.click(sheetDesign());
+  expect(calls.some((c) => c.path === "/api/runs")).toBe(false);
+  await act(async () => {
+    release();
+  });
+});

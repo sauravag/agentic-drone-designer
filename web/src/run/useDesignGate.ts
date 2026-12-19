@@ -4,6 +4,7 @@ import type { FieldValue, RunDepth } from "../api/types";
 import { assumptionErrors, type AssumptionGroupModel } from "../sheet/assumptionModel";
 import type { SheetModel } from "../sheet/sheetModel";
 import { sheetErrors } from "../sheet/validate";
+import type { ParseKind } from "../composer/useMissionChat";
 import { designBlocker, firstInvalidFieldId } from "./designRules";
 import { focusFieldById } from "./focusField";
 
@@ -13,8 +14,8 @@ export interface DesignGateInput {
   groups: readonly AssumptionGroupModel[];
   assumptions: Record<string, number | null>;
   depth: RunDepth | null;
-  /** True while a description is being parsed: Design waits for its answer. */
-  isParsing?: boolean;
+  /** The parse in flight, if any: Design waits for its answer. */
+  parsePending?: ParseKind | null;
 }
 
 export interface DesignGate {
@@ -29,11 +30,11 @@ export interface DesignGate {
   showFirstProblem: () => boolean;
 }
 
-export function useDesignGate({ model, values, groups, assumptions, depth, isParsing = false }: DesignGateInput):
+export function useDesignGate({ model, values, groups, assumptions, depth, parsePending = null }: DesignGateInput):
   DesignGate {
   const sheet = useMemo(() => sheetErrors(model, values), [model, values]);
   const assumption = useMemo(() => assumptionErrors(groups, assumptions), [groups, assumptions]);
-  const blocker = designBlocker(sheet.size + assumption.size, depth, isParsing);
+  const blocker = designBlocker(sheet.size + assumption.size, depth, parsePending);
 
   const showFirstProblem = useCallback((): boolean => {
     const id = firstInvalidFieldId(model, sheet, groups, assumption);

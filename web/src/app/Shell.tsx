@@ -135,7 +135,7 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
   const scope = useMissionScope();
   const chat = useMissionChat(dispatch, knownKeys, scope);
   const gate = useDesignGate({ model, values: state.values, groups, assumptions: state.assumptions, depth,
-    isParsing: chat.busy });
+    parsePending: chat.pending });
   const design = useDesignStart({ state, dispatch, depth, model, gate, scope });
   const history = useRunHistory();
   const sheetErrors = useMemo(() => withServerErrors(gate.sheetErrors, design.serverErrors, state.values),

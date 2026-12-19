@@ -271,3 +271,31 @@ test("a new mission drops a late preview, and the next parse can start at once",
   expect(result.current.preview?.text).toBe("y");
   expect(result.current.busy).toBe(false);
 });
+
+test("pending says which parse is in flight: a send or a preview", async () => {
+  const { release } = gatedParse();
+  const { result } = renderChat();
+  expect(result.current.pending).toBeNull();
+
+  let preview: Promise<void> | undefined;
+  await act(async () => {
+    preview = result.current.runPreview("x");
+  });
+  expect(result.current.pending).toBe("preview");
+  await act(async () => {
+    release();
+    await preview;
+  });
+  expect(result.current.pending).toBeNull();
+
+  const second = gatedParse();
+  let send: Promise<boolean> | undefined;
+  await act(async () => {
+    send = result.current.send("y");
+  });
+  expect(result.current.pending).toBe("send");
+  await act(async () => {
+    second.release();
+    await send;
+  });
+});

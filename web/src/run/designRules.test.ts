@@ -3,7 +3,9 @@ import { expect, test } from "vitest";
 import { buildAssumptionGroups } from "../sheet/assumptionModel";
 import { buildSheetModel } from "../sheet/sheetModel";
 import { META_DOCKER, META_HOST, SCHEMA } from "../test/fixtures";
-import { defaultDepth, designBlocker, firstInvalidFieldId, PARSE_PENDING_REASON } from "./designRules";
+import {
+  defaultDepth, designBlocker, firstInvalidFieldId, PARSE_PENDING_REASON, PREVIEW_PENDING_REASON,
+} from "./designRules";
 
 const MODEL = buildSheetModel(SCHEMA);
 const GROUPS = buildAssumptionGroups(SCHEMA);
@@ -25,9 +27,14 @@ test("the blocker counts invalid fields", () => {
 
 test("a parse in flight blocks Design first: its answer may still change the sheet", () => {
   expect(PARSE_PENDING_REASON).toBe("Waiting for the description to be read…");
-  expect(designBlocker(0, "quick", true)).toBe(PARSE_PENDING_REASON);
-  expect(designBlocker(2, null, true)).toBe(PARSE_PENDING_REASON);
-  expect(designBlocker(0, "quick", false)).toBeNull();
+  expect(designBlocker(0, "quick", "send")).toBe(PARSE_PENDING_REASON);
+  expect(designBlocker(2, null, "send")).toBe(PARSE_PENDING_REASON);
+  expect(designBlocker(0, "quick", null)).toBeNull();
+});
+
+test("a preview in flight blocks Design with its own reason", () => {
+  expect(PREVIEW_PENDING_REASON).toBe("Waiting for the description preview…");
+  expect(designBlocker(1, "quick", "preview")).toBe(PREVIEW_PENDING_REASON);
 });
 
 test("the first invalid field is the sheet's, in the order shown, before any assumption", () => {

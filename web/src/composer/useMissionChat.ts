@@ -18,8 +18,13 @@ export interface ParsePreview {
   response: ParseResponse;
 }
 
+/** Which call a parse in flight serves: Send fills the sheet, Preview only shows chips. */
+export type ParseKind = "send" | "preview";
+
 export interface MissionChat {
   busy: boolean;
+  /** The parse in flight, or null; `busy` is `pending !== null`. */
+  pending: ParseKind | null;
   preview: ParsePreview | null;
   previewError: string | null;
   runPreview: (text: string) => Promise<void>;
@@ -39,19 +44,19 @@ export function useMissionChat(
   knownKeys: ReadonlySet<string>,
   scope: MissionScope,
 ): MissionChat {
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<ParseKind | null>(null);
   const [preview, setPreview] = useState<ParsePreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   // The signal of the parse in flight. The state flag drives the UI; the ref closes the gap before React re-renders,
   // so a double click is ignored. A cancelled parse no longer counts, so the fresh mission can parse at once.
   const inFlight = useRef<AbortSignal | null>(null);
 
-  const begin = useCallback((): AbortSignal | null => {
+  const begin = useCallback((kind: ParseKind): AbortSignal | null => {
     const signal = scope.signal();
     if (signal.aborted) return null; // unmounted
     if (inFlight.current !== null && !inFlight.current.aborted) return null;
     inFlight.current = signal;
-    setBusy(true);
+    setPending(kind);
     return signal;
   }, [scope]);
 
@@ -59,12 +64,12 @@ export function useMissionChat(
   const end = useCallback((signal: AbortSignal): void => {
     if (inFlight.current !== signal) return;
     inFlight.current = null;
-    setBusy(false);
+    setPending(null);
   }, []);
 
   const runPreview = useCallback(
     async (text: string): Promise<void> => {
-      const signal = begin();
+      const signal = begin("preview");
       if (signal === null) return;
       setPreviewError(null);
       try {
@@ -83,7 +88,7 @@ export function useMissionChat(
 
   const send = useCallback(
     async (text: string): Promise<boolean> => {
-      const signal = begin();
+      const signal = begin("send");
       if (signal === null) return false;
       dispatch({ type: "userMessage", text });
       try {
@@ -106,5 +111,5 @@ export function useMissionChat(
     [begin, end, dispatch, knownKeys, preview],
   );
 
-  return { busy, preview, previewError, runPreview, send };
+  return { busy: pending !== null, pending, preview, previewError, runPreview, send };
 }

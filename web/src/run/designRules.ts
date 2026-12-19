@@ -1,10 +1,12 @@
 /** When "Design aircraft" may start a run, and which depth to offer first. Pure: no React, no DOM. */
 import type { DepthOption, RunDepth } from "../api/types";
+import type { ParseKind } from "../composer/useMissionChat";
 import { assumptionInputId, type AssumptionGroupModel } from "../sheet/assumptionModel";
 import { fieldInputId, type SheetModel } from "../sheet/sheetModel";
 
 export const NO_DEPTH_MESSAGE = "No depth can run on this machine.";
 export const PARSE_PENDING_REASON = "Waiting for the description to be read…";
+export const PREVIEW_PENDING_REASON = "Waiting for the description preview…";
 
 /** The most thorough depth this machine can run: the last available one in the API's order (spec decision 5). */
 export function defaultDepth(depths: readonly DepthOption[]): RunDepth | null {
@@ -16,8 +18,13 @@ export function defaultDepth(depths: readonly DepthOption[]): RunDepth | null {
  * Why Design is blocked, in words, or null when it may start. `invalidCount` covers sheet fields and assumptions. A
  * parse in flight comes first: its answer is about to change the sheet, so a run must not start from the old one.
  */
-export function designBlocker(invalidCount: number, depth: RunDepth | null, isParsing = false): string | null {
-  if (isParsing) return PARSE_PENDING_REASON;
+export function designBlocker(
+  invalidCount: number,
+  depth: RunDepth | null,
+  parsePending: ParseKind | null = null,
+): string | null {
+  if (parsePending === "send") return PARSE_PENDING_REASON;
+  if (parsePending === "preview") return PREVIEW_PENDING_REASON;
   if (invalidCount > 0) return `Fix ${invalidCount} field${invalidCount === 1 ? "" : "s"} on the sheet first.`;
   if (depth === null) return NO_DEPTH_MESSAGE;
   return null;
