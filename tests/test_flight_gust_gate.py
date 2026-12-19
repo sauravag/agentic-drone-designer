@@ -1,0 +1,278 @@
+"""Gust-flutter Task 15: the flight-gust critic gate, its tail-volume fix after the gain retune, and the SITL → critic
+route. The gate fails only on safety (user ruling 2026-12-19): bank or pitch outside the flown limits, or a stall still
+there at the end of the window; an unflown or unscorable case fails as such, never as a limit breach."""
+
+from pathlib import Path
+from typing import Any, Optional
+
+import pytest
+
+from src.agent import critic, graph, nodes
+from src.agent.agent_schemas import Adjustment
+from src.schemas.state import FCSArtifacts, GustCaseResult
+from src.tools.sizing.layouts import TAILED_BAND
+from src.ui.results_summary import AgentRunView, checks_line
+from tests.test_flight_control import load_design
+
+# The limits a case was judged against, as Task 14 records them on each result: the flown ROLL_LIMIT_DEG and
+# PTCH_LIM_MAX/MIN_DEG (param_generator) and a lift table's CL_max alpha (g1's 8.89°, Task 14 report)
+LIMITS: dict[str, float] = {"roll_limit_deg": 45.0, "pitch_max_deg": 20.0, "pitch_min_deg": -20.0,
+                            "stall_alpha_deg": 8.89}
+H_REASON = "more pitch stiffness and damping against the vertical gust"
+
+
+def _case(plant: str, case: str, *, bank: float = 1.0, pitch: float = 5.0, min_pitch: float = -5.0,
+          stalled: bool = False, passed: bool = True, error: Optional[str] = None, detail: Optional[str] = None,
+          limits: bool = True) -> GustCaseResult:
+    return GustCaseResult(plant=plant, case=case, peak_bank_deg=bank, peak_pitch_deg=pitch, min_pitch_deg=min_pitch,
+                          max_alpha_deg=30.0, stalled=stalled, track_recovery_s=6.0, altitude_recovery_s=6.0,
+                          passed=passed, error=error, detail=detail, **(LIMITS if limits else {}))
+
+
+def _passing() -> tuple[GustCaseResult, ...]:
+    return tuple(_case(plant, case) for plant in ("nominal", "hot", "sluggish")
+                 for case in ("vertical_gust", "lateral_gust", "crosswind"))
+
+
+def _fcs(*cases: GustCaseResult) -> FCSArtifacts:
+    gust_passed = all(c.passed for c in cases) if cases else None
+    return FCSArtifacts(param_path="p", sitl_report_path="r", passed=bool(gust_passed), roll_overshoot=0.1,
+                        pitch_overshoot=0.1, roll_settling_s=1.0, pitch_settling_s=1.0,
+                        max_transition_altitude_loss_m=0.0, gust_cases=cases, gust_passed=gust_passed)
+
+
+def _with(replaced: GustCaseResult) -> tuple[GustCaseResult, ...]:
+    """The nine passing cases with one replaced (same plant and case)."""
+    return tuple(replaced if (c.plant, c.case) == (replaced.plant, replaced.case) else c for c in _passing())
+
+
+VERTICAL_BREACH = _case("sluggish", "vertical_gust", pitch=24.0, passed=False)
+CROSSWIND_BREACH = _case("hot", "crosswind", bank=50.0, passed=False)
+
+
+# ---------------------------------------------------------------------------------------------- the gate ---
+def test_no_gate_before_sitl() -> None:
+    assert critic.flight_gust_gate(None) is None
+
+
+def test_no_gate_for_a_record_flown_without_gusts() -> None:
+    assert critic.flight_gust_gate(_fcs()) is None  # gusts off, or a record saved before Task 14
+
+
+def test_a_passing_gust_record_passes_the_gate() -> None:
+    gate = critic.flight_gust_gate(_fcs(*_passing()))
+    assert gate is not None and gate.name == "flight_gust" and gate.passed and gate.gated
+    assert gate.failed_cases == () and critic.gate_status(gate) == "pass"
+    assert "9" in gate.detail
+
+
+def test_a_pitch_breach_states_its_number_against_its_limit() -> None:
+    gate = critic.flight_gust_gate(_fcs(*_with(VERTICAL_BREACH)))
+    assert gate is not None and not gate.passed and critic.gate_status(gate) == "fail"
+    assert "sluggish vertical_gust: pitch 24.0° > 20° limit" in gate.detail
+    assert gate.failed_cases == ("vertical_gust",)
+
+
+def test_each_breach_kind_is_worded_against_its_own_limit() -> None:
+    cases = _with(_case("nominal", "vertical_gust", min_pitch=-24.5, stalled=True, passed=False))
+    cases = tuple(CROSSWIND_BREACH if (c.plant, c.case) == ("hot", "crosswind") else c for c in cases)
+    gate = critic.flight_gust_gate(_fcs(*cases))
+    assert gate is not None
+    assert ("nominal vertical_gust: pitch -24.5° < -20° limit, stall still present at the end of the window "
+            "(stall alpha 8.9°)") in gate.detail
+    assert "hot crosswind: bank 50.0° > 45° limit" in gate.detail
+    assert gate.failed_cases == ("vertical_gust", "crosswind")  # flight order, each case once
+
+
+def test_a_case_failed_on_several_plants_is_named_once() -> None:
+    cases = tuple(_case(c.plant, c.case, pitch=22.0, passed=False) if c.case == "vertical_gust" else c
+                  for c in _passing())
+    gate = critic.flight_gust_gate(_fcs(*cases))
+    assert gate is not None and gate.failed_cases == ("vertical_gust",)
+    assert gate.detail.count("pitch 22.0° > 20° limit") == 3
+
+
+def test_an_unflown_case_is_reported_as_not_flown_not_as_a_limit() -> None:
+    unflown = _case("hot", "crosswind", passed=False, error="not flown: mission upload refused")
+    gate = critic.flight_gust_gate(_fcs(*_with(unflown)))
+    assert gate is not None and not gate.passed and gate.failed_cases == ("crosswind",)
+    assert "hot crosswind: not flown: mission upload refused" in gate.detail
+    assert "limit" not in gate.detail
+
+
+def test_an_unscorable_case_is_reported_as_not_scored() -> None:
+    unscored = _case("nominal", "lateral_gust", passed=False, error="no JSBSim truth over the event at bridge t=40 s")
+    gate = critic.flight_gust_gate(_fcs(*_with(unscored)))
+    assert gate is not None
+    assert "nominal lateral_gust: not scored: no JSBSim truth over the event at bridge t=40 s" in gate.detail
+    assert "limit" not in gate.detail
+
+
+def test_a_cut_window_breach_carries_its_detail() -> None:
+    cut = _case("hot", "lateral_gust", bank=47.0, passed=False, detail="the window was cut short")
+    gate = critic.flight_gust_gate(_fcs(*_with(cut)))
+    assert gate is not None and "hot lateral_gust: bank 47.0° > 45° limit (the window was cut short)" in gate.detail
+
+
+def test_a_failed_case_saved_without_its_limits_says_so() -> None:
+    old = _case("hot", "vertical_gust", pitch=24.0, passed=False, limits=False)
+    gate = critic.flight_gust_gate(_fcs(*_with(old)))
+    assert gate is not None and not gate.passed
+    assert "hot vertical_gust: failed (its limits were not recorded): bank 1.0°, pitch 24.0°/-5.0°" in gate.detail
+
+
+# ---------------------------------------------------------------------------------------- the rule fix ---
+def _fixes(fcs: FCSArtifacts) -> list[Adjustment]:
+    gate = critic.flight_gust_gate(fcs)
+    assert gate is not None
+    return critic._rule_fixes([gate], None, None, TAILED_BAND, "tail_volume_h", fcs=fcs)
+
+
+def test_a_vertical_gust_failure_raises_the_horizontal_tail_volume() -> None:
+    assert _fixes(_fcs(*_with(VERTICAL_BREACH))) == [
+        Adjustment(knob="tail_volume_h", direction="increase", reason=H_REASON)]
+
+
+def test_a_crosswind_failure_raises_the_vertical_tail_volume() -> None:
+    (fix,) = _fixes(_fcs(*_with(CROSSWIND_BREACH)))
+    assert (fix.knob, fix.direction) == ("tail_volume_v", "increase")
+
+
+def test_a_lateral_gust_failure_raises_the_vertical_tail_volume() -> None:
+    (fix,) = _fixes(_fcs(*_with(_case("nominal", "lateral_gust", bank=46.0, passed=False))))
+    assert (fix.knob, fix.direction) == ("tail_volume_v", "increase")
+
+
+def test_an_unflown_case_gets_no_tail_volume_fix_and_is_unfixable() -> None:
+    fcs = _fcs(*_with(_case("hot", "vertical_gust", passed=False, error="not flown: timeout")))
+    gate = critic.flight_gust_gate(fcs)
+    assert gate is not None
+    assert _fixes(fcs) == []
+    assert critic.unfixable([gate], None, None, band=TAILED_BAND, sm_knob="tail_volume_h", fcs=fcs) == ["flight_gust"]
+
+
+def test_the_tail_volume_step_is_applied_within_its_bounds() -> None:
+    fcs = _fcs(*_with(VERTICAL_BREACH))
+    gate = critic.flight_gust_gate(fcs)
+    assert gate is not None
+    updated, changes = critic.apply_adjustments({"tail_volume_h": 0.5}, "electric", [], [gate], None, band=TAILED_BAND,
+                                                sm_knob="tail_volume_h", fcs=fcs)
+    assert updated["tail_volume_h"] == pytest.approx(0.6)
+    assert [(c.knob, c.source, c.reason) for c in changes] == [("tail_volume_h", "rule", H_REASON)]
+
+
+# ----------------------------------------------------------------------------- the critic on re-entry ---
+def _reentry_state(tmp_path: Path, fcs: Optional[FCSArtifacts], **extra: Any) -> dict[str, Any]:
+    """The matched G1 V-tail (every design gate passes) after SITL flew it: the critic is entered again."""
+    req, sizing, bom, aero, cad = load_design("g1_vtail")
+    return {"requirements": req, "sizing_results": sizing, "selected_bom": bom, "aero_stability": aero,
+            "cad_artifacts": cad, "out_dir": str(tmp_path), "sizing_overrides": {}, "critic_log": [],
+            "iteration_count": 2, "converged": True, "fcs_artifacts": fcs, **extra}
+
+
+def _ctx(tmp_path: Path, **kw: Any) -> nodes.AgentContext:
+    return nodes.AgentContext(llm=None, outputs_root=tmp_path, db_path=tmp_path / "db", **kw)
+
+
+def test_the_critic_appends_the_gate_and_applies_the_fix_after_sitl(tmp_path: Path) -> None:
+    update = nodes.design_critic(_reentry_state(tmp_path, _fcs(*_with(VERTICAL_BREACH))), _ctx(tmp_path))
+    names = [g["name"] for g in update["gate_results"]]
+    assert names[-1] == "flight_gust" and update["critic_log"][-1]["failed"] == ["flight_gust"]
+    assert update["converged"] is False and update["iteration_count"] == 3
+    assert update["sizing_overrides"]["tail_volume_h"] > critic.OVERRIDE_DEFAULTS["tail_volume_h"]
+
+
+def test_the_critic_has_no_flight_gust_row_before_sitl(tmp_path: Path) -> None:
+    state = _reentry_state(tmp_path, None, converged=False)
+    update = nodes.design_critic(state, _ctx(tmp_path))
+    assert "flight_gust" not in [g["name"] for g in update["gate_results"]] and update["converged"] is True
+
+
+def test_a_knob_at_its_bound_exhausts_the_critic(tmp_path: Path) -> None:
+    state = _reentry_state(tmp_path, _fcs(*_with(CROSSWIND_BREACH)), sizing_overrides={"tail_volume_v": 0.10})
+    update = nodes.design_critic(state, _ctx(tmp_path))
+    assert update["critic_exhausted"] is True and update["converged"] is False
+    assert update["critic_log"][-1]["changes"] == []
+
+
+def test_the_iteration_cap_exhausts_the_critic_and_the_run_is_not_converged(tmp_path: Path) -> None:
+    state = _reentry_state(tmp_path, _fcs(*_with(VERTICAL_BREACH)), iteration_count=8)
+    update = nodes.design_critic(state, _ctx(tmp_path, max_iterations=8))
+    assert update["critic_exhausted"] is True and update["converged"] is False
+    assert nodes.run_status({**state, **update}) == "not_converged"
+
+
+# ------------------------------------------------------------------------------------------- the route ---
+def test_failed_gust_routes_back_to_the_critic(tmp_path: Path) -> None:
+    route = graph._after_fcs(_ctx(tmp_path))
+    assert route({"fcs_artifacts": _fcs(*_with(VERTICAL_BREACH)), "iteration_count": 2}) == "design_critic"
+
+
+def test_a_failed_gust_at_the_iteration_cap_still_goes_to_the_critic(tmp_path: Path) -> None:
+    # the critic records the failed gate and ends the run not converged (spec "Failing gates"), never re-flies
+    route = graph._after_fcs(_ctx(tmp_path, max_iterations=8))
+    assert route({"fcs_artifacts": _fcs(*_with(VERTICAL_BREACH)), "iteration_count": 8}) == "design_critic"
+
+
+def test_a_passing_or_exhausted_run_goes_to_the_report(tmp_path: Path) -> None:
+    route = graph._after_fcs(_ctx(tmp_path))
+    assert route({"fcs_artifacts": _fcs(*_passing()), "iteration_count": 0}) == "compile_report"
+    assert route({"fcs_artifacts": _fcs(*_with(VERTICAL_BREACH)), "critic_exhausted": True}) == "compile_report"
+    assert route({"fcs_artifacts": _fcs(), "iteration_count": 0}) == "compile_report"  # gusts off
+    assert route({"fcs_artifacts": None, "sitl_error": "SITL could not complete"}) == "compile_report"
+
+
+def test_a_converged_design_that_already_flew_is_not_flown_again(tmp_path: Path) -> None:
+    route = graph._after_critic(_ctx(tmp_path))
+    state = {"converged": True, "cad_artifacts": object(), "fcs_artifacts": _fcs(*_passing())}
+    assert route(state) == "compile_report"
+    assert route({**state, "fcs_artifacts": None}) == "generate_and_verify_fcs"
+
+
+def _fake_nodes(monkeypatch: pytest.MonkeyPatch, fcs: FCSArtifacts, flights: list[int]) -> None:
+    """Every node faked except the routing: sizing clears the flight (as the real one does), SITL always fails the
+    vertical gust, and the critic takes one step per pass until the cap."""
+    monkeypatch.setattr(nodes, "parse_requirements", lambda state, ctx: {})
+    monkeypatch.setattr(nodes, "run_sizing", lambda state, ctx: {"fcs_artifacts": None, "stage_error": None})
+    monkeypatch.setattr(nodes, "match_cots", lambda state, ctx: {})
+    monkeypatch.setattr(nodes, "build_aero_cad", lambda state, ctx: {"cad_artifacts": object()})
+    monkeypatch.setattr(nodes, "compile_report", lambda state, ctx: {})
+
+    def fly(state: Any, ctx: Any) -> dict[str, Any]:
+        flights.append(state.get("iteration_count", 0))
+        return {"fcs_artifacts": fcs}
+
+    def critic_pass(state: Any, ctx: nodes.AgentContext) -> dict[str, Any]:
+        gate = critic.flight_gust_gate(state.get("fcs_artifacts"))
+        if gate is None or gate.passed:
+            return {"converged": True}
+        if state.get("iteration_count", 0) >= ctx.max_iterations:
+            return {"converged": False, "critic_exhausted": True}
+        return {"converged": False, "iteration_count": state.get("iteration_count", 0) + 1}
+
+    monkeypatch.setattr(nodes, "generate_and_verify_fcs", fly)
+    monkeypatch.setattr(nodes, "design_critic", critic_pass)
+
+
+def test_the_sitl_critic_loop_terminates_within_the_recursion_limit(monkeypatch: pytest.MonkeyPatch,
+                                                                     tmp_path: Path) -> None:
+    flights: list[int] = []
+    _fake_nodes(monkeypatch, _fcs(*_with(VERTICAL_BREACH)), flights)
+    state = graph.run_agent(_ctx(tmp_path), user_prompt="a gusty design")
+    assert state["critic_exhausted"] is True and state["converged"] is False
+    assert flights == list(range(nodes.MAX_ITERATIONS + 1))  # flown once per iteration, never twice on one design
+
+
+# ---------------------------------------------------------------------------- the simulated-flight part ---
+def test_the_simulated_flight_part_names_the_failed_gust_cases() -> None:
+    view = AgentRunView("converged_sitl_failed", fcs=_fcs(*_with(VERTICAL_BREACH)))
+    assert checks_line(view).endswith("simulated flight: failed (gust cases: vertical_gust)")
+
+
+def test_the_simulated_flight_part_says_the_gust_cases_were_flown() -> None:
+    view = AgentRunView("converged", fcs=_fcs(*_passing()))
+    assert checks_line(view).endswith("simulated flight: passed (gust and crosswind cases included)")
+
+
+def test_the_simulated_flight_part_is_unchanged_without_gusts() -> None:
+    assert checks_line(AgentRunView("converged", fcs=_fcs())).endswith("simulated flight: failed")
