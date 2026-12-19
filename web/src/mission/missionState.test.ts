@@ -164,6 +164,7 @@ test("New design clears the thread, the notes and the assumptions", () => {
   expect(s.thread).toEqual([]);
   expect(s.parseNotes).toEqual([]);
   expect(s.assumptions).toEqual(fresh.assumptions);
+  expect(s.writers).toEqual({});
 });
 
 test("the reducer never mutates its input", () => {
@@ -185,4 +186,69 @@ test("the reducer never mutates its input", () => {
   }
   const edited = deepFreeze(run({ type: "edit", changes: { endurance_hours: 3 } }));
   expect(() => missionReducer(edited, { type: "undo", entryId: lastEditId(edited) })).not.toThrow();
+});
+
+test("an older edit cannot be undone after a later parse and edit put the same value back", () => {
+  const p1 = run(parsed({ combat_radius_km: 40 }, { notes: ["P1"], note_fields: [["combat_radius_km"]] }));
+  const a = missionReducer(p1, { type: "edit", changes: { combat_radius_km: 50 } });
+  const editA = lastEditId(a);
+  const p2 = missionReducer(a, parsed({ combat_radius_km: 60 }, { notes: ["P2"], note_fields: [["combat_radius_km"]] }));
+  const b = missionReducer(p2, { type: "edit", changes: { combat_radius_km: 50 } });
+  expect(canUndo(b, editA)).toBe(false);
+  expect(missionReducer(b, { type: "undo", entryId: editA })).toBe(b);
+  const undoneB = missionReducer(b, { type: "undo", entryId: lastEditId(b) });
+  expect(undoneB.values.combat_radius_km).toBe(60);
+  expect(undoneB.origins.combat_radius_km).toBe("chat");
+  expect(undoneB.chatParse.combat_radius_km).toBe(p2.chatParse.combat_radius_km);
+  expect(canUndo(undoneB, editA)).toBe(false);
+});
+
+test("an older edit cannot be undone after a reference pick and an edit put the same value back", () => {
+  const a = run({ type: "edit", changes: { endurance_hours: 3 } });
+  const editA = lastEditId(a);
+  const ref = { ...REFERENCES[0]!, requirements: { endurance_hours: 5 } };
+  const b = [{ type: "applyReference", reference: ref } as const, { type: "edit", changes: { endurance_hours: 3 } } as const]
+    .reduce(missionReducer, a);
+  expect(canUndo(b, editA)).toBe(false);
+  const undoneB = missionReducer(b, { type: "undo", entryId: lastEditId(b) });
+  expect(undoneB.values.endurance_hours).toBe(5);
+  expect(undoneB.origins.endurance_hours).toBe("reference");
+});
+
+test("two undos in a row, newest first, walk back through stacked edits", () => {
+  const a = run({ type: "edit", changes: { endurance_hours: 3, cruise_speed_ms: 20 } });
+  const editA = lastEditId(a);
+  const b = missionReducer(a, { type: "edit", changes: { endurance_hours: 4 } });
+  expect(canUndo(b, editA)).toBe(false);
+  const undoneB = missionReducer(b, { type: "undo", entryId: lastEditId(b) });
+  expect(undoneB.values.endurance_hours).toBe(3);
+  expect(undoneB.origins.endurance_hours).toBe("user");
+  expect(canUndo(undoneB, editA)).toBe(true);
+  const undoneA = missionReducer(undoneB, { type: "undo", entryId: editA });
+  expect(undoneA.values).toMatchObject({ endurance_hours: 2, cruise_speed_ms: 18 });
+  expect(undoneA.origins).toMatchObject({ endurance_hours: "default", cruise_speed_ms: "default" });
+});
+
+test("Undo over a chat field restores exactly the parse that wrote it", () => {
+  const p = run(parsed({ endurance_hours: 6 }));
+  const e = missionReducer(p, { type: "edit", changes: { endurance_hours: 7 } });
+  expect(e.chatParse).not.toHaveProperty("endurance_hours");
+  const u = missionReducer(e, { type: "undo", entryId: lastEditId(e) });
+  expect(u.chatParse).toEqual(p.chatParse);
+  expect(u.origins.endurance_hours).toBe("chat");
+});
+
+test("an edit ignores keys the schema does not have", () => {
+  const s0 = initMission(SCHEMA);
+  expect(missionReducer(s0, { type: "edit", changes: { ghost: 1 } })).toBe(s0);
+  const s = missionReducer(s0, { type: "edit", changes: { ghost: 1, endurance_hours: 3 } });
+  expect(s.values).not.toHaveProperty("ghost");
+  expect(s.thread.at(-1)).toMatchObject({ kind: "edit", changes: [{ key: "endurance_hours" }] });
+});
+
+test("a reference applies only the keys the schema has", () => {
+  const ref = { ...REFERENCES[0]!, requirements: { ...REFERENCES[0]!.requirements, ghost: 1 } };
+  const s = run({ type: "applyReference", reference: ref });
+  expect(s.values).not.toHaveProperty("ghost");
+  expect(s.origins).not.toHaveProperty("ghost");
 });

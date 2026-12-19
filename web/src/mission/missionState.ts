@@ -1,11 +1,15 @@
 import type { FieldValue, Origin, ParseChip, ParseResponse, Reference, Schema } from "../api/types";
 
-/** One field's change in a hand edit, with what Undo puts back. */
+/** One field's change in a hand edit, with everything Undo needs to put the field back exactly. */
 export interface EditChange {
   key: string;
   from: FieldValue;
   to: FieldValue;
   fromOrigin: Origin;
+  /** The id of the write (edit, parse, reference or defaults entry) that set `from`; null if none did. */
+  fromWriter: number | null;
+  /** The parse that gave `from` when `fromOrigin` is `chat`; otherwise null. */
+  fromChatParse: number | null;
 }
 
 export type ThreadEntry =
@@ -30,8 +34,10 @@ export interface MissionState {
   defaults: Record<string, FieldValue>;
   values: Record<string, FieldValue>;
   origins: Record<string, Origin>;
-  /** Which parse gave a field its chat value. Only meaningful while that field's origin is `chat`. */
+  /** Which parse gave a field its chat value. Present exactly for the fields whose origin is `chat`. */
   chatParse: Record<string, number>;
+  /** The id of the last write to each field (an edit, parse, reference or defaults id); absent at the start. */
+  writers: Record<string, number>;
   thread: ThreadEntry[];
   parseNotes: ParseNote[];
   assumptions: Record<string, number | null>;
@@ -58,10 +64,6 @@ const FIRST_ID = 1;
 /** Distributive Omit, so each thread entry variant keeps its own fields. */
 type EntryBody = ThreadEntry extends infer E ? (E extends ThreadEntry ? Omit<E, "id"> : never) : never;
 
-function allOrigins(keys: readonly string[], origin: Origin): Record<string, Origin> {
-  return Object.fromEntries(keys.map((k) => [k, origin]));
-}
-
 function assumptionDefaultsOf(schema: Schema): Record<string, number> {
   return Object.fromEntries(schema.assumptions.groups.flatMap((g) => g.fields.map((f) => [f.key, f.default])));
 }
@@ -71,13 +73,43 @@ export function initMission(schema: Schema): MissionState {
   return {
     defaults: { ...schema.defaults },
     values: { ...schema.defaults },
-    origins: allOrigins(Object.keys(schema.defaults), "default"),
+    origins: Object.fromEntries(Object.keys(schema.defaults).map((k) => [k, "default" as const])),
     chatParse: {},
+    writers: {},
     thread: [],
     parseNotes: [],
     assumptions: { ...assumptionDefaults },
     assumptionDefaults,
     nextId: FIRST_ID,
+  };
+}
+
+/** A copy of `record` with each key set to its number, or removed where the number is null. */
+function withNumbers(record: Record<string, number>, updates: ReadonlyArray<[string, number | null]>): Record<string, number> {
+  const removed = new Set(updates.filter(([, v]) => v === null).map(([k]) => k));
+  const kept = Object.entries(record).filter(([k]) => !removed.has(k));
+  const set = updates.filter((u): u is [string, number] => u[1] !== null);
+  return Object.fromEntries([...kept, ...set]);
+}
+
+/**
+ * Writes fields with one origin and one writer id. A `chat` write records its parse; any other
+ * write drops the field's parse link.
+ */
+function writeFields(
+  state: MissionState,
+  fields: ReadonlyArray<[string, FieldValue]>,
+  origin: Origin,
+  writerId: number,
+): MissionState {
+  const keys = fields.map(([k]) => k);
+  const parseId = origin === "chat" ? writerId : null;
+  return {
+    ...state,
+    values: { ...state.values, ...Object.fromEntries(fields) },
+    origins: { ...state.origins, ...Object.fromEntries(keys.map((k) => [k, origin])) },
+    chatParse: withNumbers(state.chatParse, keys.map((k) => [k, parseId])),
+    writers: withNumbers(state.writers, keys.map((k) => [k, writerId])),
   };
 }
 
@@ -91,8 +123,9 @@ function newDesign(state: MissionState): MissionState {
   return {
     ...state,
     values: { ...state.defaults },
-    origins: allOrigins(Object.keys(state.defaults), "default"),
+    origins: Object.fromEntries(Object.keys(state.defaults).map((k) => [k, "default" as const])),
     chatParse: {},
+    writers: {},
     thread: [],
     parseNotes: [],
     assumptions: { ...state.assumptionDefaults },
@@ -100,22 +133,13 @@ function newDesign(state: MissionState): MissionState {
 }
 
 function applyDefaults(state: MissionState): MissionState {
-  const reset: MissionState = {
-    ...state,
-    values: { ...state.defaults },
-    origins: allOrigins(Object.keys(state.defaults), "default"),
-  };
+  const reset = writeFields(state, Object.entries(state.defaults), "default", state.nextId);
   return post(reset, { kind: "defaults" });
 }
 
 function applyReference(state: MissionState, reference: Reference): MissionState {
-  const keys = Object.keys(reference.requirements);
-  const filled: MissionState = {
-    ...state,
-    values: { ...state.values, ...reference.requirements },
-    origins: { ...state.origins, ...allOrigins(keys, "reference") },
-  };
-  return post(filled, { kind: "reference", name: reference.name });
+  const known = Object.entries(reference.requirements).filter(([k]) => k in state.defaults);
+  return post(writeFields(state, known, "reference", state.nextId), { kind: "reference", name: reference.name });
 }
 
 function applyParse(state: MissionState, response: ParseResponse, knownKeys: ReadonlySet<string>): MissionState {
@@ -123,10 +147,7 @@ function applyParse(state: MissionState, response: ParseResponse, knownKeys: Rea
   const stated = Object.entries(response.fields).filter(([k]) => knownKeys.has(k));
   const notes = response.notes.map((text, i) => ({ text, fields: [...(response.note_fields[i] ?? [])], parseId }));
   const filled: MissionState = {
-    ...state,
-    values: { ...state.values, ...Object.fromEntries(stated) },
-    origins: { ...state.origins, ...allOrigins(stated.map(([k]) => k), "chat") },
-    chatParse: { ...state.chatParse, ...Object.fromEntries(stated.map(([k]) => [k, parseId])) },
+    ...writeFields(state, stated, "chat", parseId),
     parseNotes: [...state.parseNotes, ...notes],
     nextId: parseId + 1,
   };
@@ -138,16 +159,20 @@ function applyParse(state: MissionState, response: ParseResponse, knownKeys: Rea
   return post(filled, ...bodies);
 }
 
+/** Keys outside the schema are ignored, as `setAssumption` ignores unknown assumptions. */
 function edit(state: MissionState, changes: Record<string, FieldValue>): MissionState {
   const changed: EditChange[] = Object.entries(changes)
-    .filter(([key, to]) => !Object.is(state.values[key], to))
-    .map(([key, to]) => ({ key, from: state.values[key] ?? null, to, fromOrigin: state.origins[key] ?? "default" }));
+    .filter(([key, to]) => key in state.defaults && !Object.is(state.values[key], to))
+    .map(([key, to]) => ({
+      key,
+      from: state.values[key] ?? null,
+      to,
+      fromOrigin: state.origins[key] ?? "default",
+      fromWriter: state.writers[key] ?? null,
+      fromChatParse: state.chatParse[key] ?? null,
+    }));
   if (changed.length === 0) return state;
-  const applied: MissionState = {
-    ...state,
-    values: { ...state.values, ...Object.fromEntries(changed.map((c) => [c.key, c.to])) },
-    origins: { ...state.origins, ...allOrigins(changed.map((c) => c.key), "user") },
-  };
+  const applied = writeFields(state, changed.map((c) => [c.key, c.to]), "user", state.nextId);
   return post(applied, { kind: "edit", changes: changed, undone: false });
 }
 
@@ -156,24 +181,28 @@ function findEdit(state: MissionState, entryId: number): EditEntry | undefined {
   return entry?.kind === "edit" ? entry : undefined;
 }
 
-/** An edit can be undone while every field it changed still holds its new value as a hand edit. */
+/**
+ * An edit can be undone while it is still the last write to every field it changed. A later write
+ * that happens to put the same value back does not revive an older edit's Undo.
+ */
 export function canUndo(state: MissionState, entryId: number): boolean {
   const entry = findEdit(state, entryId);
   if (entry === undefined || entry.undone) return false;
-  return entry.changes.every((c) => Object.is(state.values[c.key], c.to) && state.origins[c.key] === "user");
+  return entry.changes.every((c) => state.writers[c.key] === entryId
+    && Object.is(state.values[c.key], c.to) && state.origins[c.key] === "user");
 }
 
-/**
- * Puts each change's old value and origin back. `chatParse` is left alone on edit, so a field that
- * returns to `chat` here is again tied to the parse that wrote it, and that parse's notes travel again.
- */
+/** Puts each field back exactly: value, origin, its parse link and its previous writer. */
 function undo(state: MissionState, entryId: number): MissionState {
   const entry = findEdit(state, entryId);
   if (entry === undefined || !canUndo(state, entryId)) return state;
+  const { changes } = entry;
   return {
     ...state,
-    values: { ...state.values, ...Object.fromEntries(entry.changes.map((c) => [c.key, c.from])) },
-    origins: { ...state.origins, ...Object.fromEntries(entry.changes.map((c) => [c.key, c.fromOrigin])) },
+    values: { ...state.values, ...Object.fromEntries(changes.map((c) => [c.key, c.from])) },
+    origins: { ...state.origins, ...Object.fromEntries(changes.map((c) => [c.key, c.fromOrigin])) },
+    chatParse: withNumbers(state.chatParse, changes.map((c) => [c.key, c.fromChatParse])),
+    writers: withNumbers(state.writers, changes.map((c) => [c.key, c.fromWriter])),
     thread: state.thread.map((e) => (e.id === entryId ? { ...entry, undone: true } : e)),
   };
 }

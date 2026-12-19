@@ -44,7 +44,13 @@ export function changedAssumptions(state: MissionState): Record<string, number> 
   }));
 }
 
-/** The sheet as it stands is what is sent, never a re-parse (spec decision 4). */
+/**
+ * The sheet as it stands is what is sent, never a re-parse (spec decision 4).
+ *
+ * Callers must first check that `sheetErrors` is empty and that every assumption is valid: a blank
+ * assumption makes this throw (via `changedAssumptions`) rather than send a value nobody chose.
+ * Task 11 keeps "Design aircraft" disabled while anything is invalid, so the UI never reaches the throw.
+ */
 export function buildRunRequest(state: MissionState, depth: RunDepth): RunRequestBody {
   const body: RunRequestBody = {
     requirements: state.values,
