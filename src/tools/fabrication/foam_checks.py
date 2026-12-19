@@ -3,11 +3,18 @@ root-rib pin and socket checks R27/R31-R33 stay as they are). Each returns a `Fo
 failure into the readable no-kit (`KitUnavailable`) naming the part and the check. All SI; loads use the settings'
 safety factor and limit load factor (`FabricationSettings.safety_factor`, `.n_limit`: 1.5 and 4 by default).
 
-Per foam panel segment (the right-hand panels; the left ones are their mirrors):
+Per foam panel segment (the right-hand panels; the left ones are their mirrors), at each load case (`PanelLoad.case`;
+Task 8 of the gust-flutter plan: the gust load goes to the structure that already carries the manoeuvre load):
+- The wing at the manoeuvre case: the elliptic lift of n_limit x half the weight, the torque at the R30 flight q; and
+  at each wing gust case (`tubes.design_gust_cases`: CS-VLA 341 at V_C and V_Cmax, at the design's gust rating when
+  it has one): the elliptic lift of n_gust x half the weight, the torque at the case's own q (Cm0 and full aileron, as
+  the manoeuvre case). A failing check names its gust case ("... at the V_C gust").
+- A tail panel once, at its spar's design load: the larger of R35 (`tail_panel_load_n`, already the limit tail lift:
+  no extra n_limit) and its CS-VLA 425/443 gust load over the same wing gust cases, as `epp_mass.tail_panel_inputs`
+  books it (sizing's tail surface, K_gt at its upper bound), named by the case that sets it; its pitching moment stays
+  at the R30 flight q.
 - Crush: the limit lift per unit span w(s) bearing on the spar through the channel, over the local member OD d(s):
-  SF x w(s) / d(s) <= `epp_panel_crush_allow_pa`, the worst station of the segment. The wing's w is the elliptic
-  lift of n_limit x half the weight; a tail panel's the elliptic spread of its R35 load (`tail_panel_load_n`, already
-  the limit tail lift: no extra n_limit, as for its spar).
+  SF x w(s) / d(s) <= `epp_panel_crush_allow_pa`, the worst station of the segment.
 - Bonded length: the segment's limit lift L and pitching moment T go into the spar by bond shear over the channel
   wall (perimeter pi d_ch x the bonded length): SF x (L / A + T / J) <= `epp_bond_shear_allow_pa`, with A the bonded
   area and J its integral times the channel radius (T / (r A) for a uniform channel). The two shears are added as
@@ -48,7 +55,7 @@ from src.tools.fabrication.foam_parts import (BELLY_LABEL, NOSE_LABEL, WING_PANE
                                               panel_spans, profile_stations, wing_panel_start_m)
 from src.tools.fabrication.kit import FoamPart, KitUnavailable
 from src.tools.fabrication.tubes import (AC_CHORD_FRACTION, ELLIPTIC_LIFT_FACTOR, HALF_WING_FRACTION, SparPlan,
-                                         SparSegment, spar_member_at)
+                                         SparSegment, design_gust_cases, spar_member_at)
 from src.tools.fabrication.wing_parts import panel_planform, panel_start_m, tail_panels
 from src.tools.fabrication.wing_stiffness import flap_derivatives
 from src.tools.flight_control.control_channels import (AILERON_MAX_RAD, ELEVATOR_MAX_RAD, RUDDER_MAX_RAD,
@@ -57,6 +64,7 @@ from src.tools.sizing.aero_model import air_properties, airfoil_cm0, reynolds_nu
 from src.tools.structures.foam_impact import (  # noqa: F401 (BELLY_SINK_MS re-exported for the checks' readers)
     BELLY_SINK_MS, BLOCK_WIDTH_FRACTION, NOSE_STROKE_FRACTION, PAD_MAX_THICKNESS_M, PAD_STROKE_FRACTION,
     PAD_THICKNESS_STEP_M, crush_stress_pa, impact_energy_j, nose_speed_ms, pad_crush_stress_pa, stepped_size)
+from src.tools.structures.gust_loads import WingGustCase, panel_count, tail_surface_panel_gust_n
 from src.tools.structures.spar_tube import flight_q_pa, tail_panel_load_n
 from src.units import G0, MM_PER_M
 
@@ -68,6 +76,7 @@ BREAK_OFFSET_M: Final[float] = 1e-6  # past FIT_EPS_M, so the outboard member is
 STATION_SAMPLES: Final[int] = 200  # crush: stations sampled per segment (ends included); bond: midpoint strips
 PA_PER_MPA: Final[float] = 1e6
 CM3_PER_M3: Final[float] = 1e6
+MANOEUVRE_CASE: Final[str] = "manoeuvre"  # n_limit at the R30 flight q: the checks as they were before the gust
 
 SpanFunction = Callable[[float], float]
 
@@ -94,8 +103,8 @@ class FoamCheck:
 
 @dataclass(frozen=True)
 class PanelLoad:
-    """One foam panel segment: its name for messages, the station symbol, its span (panel stations), and its limit
-    lift and pitching moment per unit span and spar member OD along it."""
+    """One foam panel segment at one load case: its name for messages, the station symbol, its span (panel stations),
+    and its limit lift and pitching moment per unit span and spar member OD along it."""
 
     part: str
     station: str
@@ -104,6 +113,12 @@ class PanelLoad:
     torque_per_span: SpanFunction
     member_od: SpanFunction
     member_breaks: tuple[float, ...] = ()  # stations where the spar member steps down (its OD drops outboard)
+    case: str = MANOEUVRE_CASE  # the load case (`gust_case_name` for a gust case)
+
+    @property
+    def case_note(self) -> str:
+        """The case for a check's message: empty at the manoeuvre case (its messages read as before)."""
+        return "" if self.case == MANOEUVRE_CASE else f" at the {self.case}"
 
 
 @dataclass(frozen=True)
@@ -137,7 +152,7 @@ def panel_crush_check(panel: PanelLoad, settings: FabricationSettings) -> FoamCh
     stations += [b + BREAK_OFFSET_M for b in panel.member_breaks if s0 <= b + BREAK_OFFSET_M <= s1]
     value, at = max((settings.safety_factor * panel.lift_per_span(s) / panel.member_od(s), s) for s in stations)
     return FoamCheck(panel.part, "foam crush at the spar channel", value, settings.epp_panel_crush_allow_pa,
-                     f" at {panel.station} = {at:.2f} m")
+                     f" at {panel.station} = {at:.2f} m{panel.case_note}")
 
 
 def bond_length_check(panel: PanelLoad, settings: FabricationSettings) -> FoamCheck:
@@ -154,7 +169,7 @@ def bond_length_check(panel: PanelLoad, settings: FabricationSettings) -> FoamCh
         polar += math.pi * d_ch * d_ch / 2.0 * step
     value = settings.safety_factor * (lift / area + torque / polar)
     return FoamCheck(panel.part, "bond shear over the bonded length (lift and pitching moment)", value,
-                     settings.epp_bond_shear_allow_pa, f" over {s1 - s0:.2f} m of channel")
+                     settings.epp_bond_shear_allow_pa, f" over {s1 - s0:.2f} m of channel{panel.case_note}")
 
 
 def elliptic_lift(total_n: float, semi_span_m: float) -> SpanFunction:
@@ -193,37 +208,74 @@ def _speed_ms(sizing: SizingOutput) -> float:
     return sizing.v_cruise_ms if sizing.v_cruise_ms is not None else sizing.v_loiter_ms
 
 
-def wing_pitching_moment(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
-                         with_deflection: bool = True) -> SpanFunction:
-    """The wing's limit pitching moment per unit span about the quarter chord: Cm0 plus full aileron throw."""
+def gust_case_name(case: WingGustCase) -> str:
+    """A gust case's name in `PanelLoad.case` and the checks' messages: "V_C gust", "V_Cmax gust"."""
+    return f"{case.label} gust"
+
+
+def _wing_moment(sizing: SizingOutput, layout: AircraftLayout, q_pa: float, with_deflection: bool) -> SpanFunction:
     wing = layout.wing
-    q = flight_q_pa(sizing.v_stall_ms, sizing.v_loiter_ms, settings)
     cm0 = _cm0(sizing.airfoil, _speed_ms(sizing), wing.mac_m)
     aileron = (AILERON_ETA[0] * wing.semi_span_m, AILERON_ETA[1] * wing.semi_span_m)
-    return _section_moment(q, wing.chord_at, cm0, AILERON_CHORD_FRACTION,
+    return _section_moment(q_pa, wing.chord_at, cm0, AILERON_CHORD_FRACTION,
                            AILERON_MAX_RAD if with_deflection else 0.0, aileron)
+
+
+def wing_pitching_moment(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
+                         with_deflection: bool = True) -> SpanFunction:
+    """The wing's limit pitching moment per unit span about the quarter chord at the R30 flight q: Cm0 plus full
+    aileron throw."""
+    return _wing_moment(sizing, layout, flight_q_pa(sizing.v_stall_ms, sizing.v_loiter_ms, settings), with_deflection)
+
+
+def _wing_case_loads(sizing: SizingOutput, layout: AircraftLayout,
+                     settings: FabricationSettings) -> list[tuple[str, SpanFunction, SpanFunction]]:
+    """(case, lift, torque) per unit span of the wing: the manoeuvre case, then each wing gust case (the elliptic lift
+    of n_gust x W / 2, the pitching moment at the case's q; none for a record without a cruise speed)."""
+    wing, half_weight = layout.wing, sizing.mtow_kg * G0 * HALF_WING_FRACTION
+    lift = elliptic_lift(settings.n_limit * half_weight, wing.semi_span_m)
+    loads = [(MANOEUVRE_CASE, lift,
+              _with_lift_offset(wing_pitching_moment(sizing, layout, settings), lift, wing.chord_at))]
+    for case in design_gust_cases(sizing):
+        gust_lift = elliptic_lift(case.load_factor * half_weight, wing.semi_span_m)
+        moment = _wing_moment(sizing, layout, case.q_pa, with_deflection=True)
+        loads.append((gust_case_name(case), gust_lift, _with_lift_offset(moment, gust_lift, wing.chord_at)))
+    return loads
 
 
 def wing_panel_loads(sizing: SizingOutput, layout: AircraftLayout, spar: SparPlan,
                      settings: FabricationSettings) -> list[PanelLoad]:
-    """The right wing's foam segments (as `foam_parts` splits them) with their limit loads and spar member OD."""
-    wing = layout.wing
-    lift = elliptic_lift(settings.n_limit * sizing.mtow_kg * G0 * HALF_WING_FRACTION, wing.semi_span_m)
-    torque = _with_lift_offset(wing_pitching_moment(sizing, layout, settings), lift, wing.chord_at)
-
+    """The right wing's foam segments (as `foam_parts` splits them) with their limit loads and spar member OD: every
+    segment at the manoeuvre case, then every segment at each wing gust case."""
     def member_od(y_m: float) -> float:
         return spar_member_at(spar, y_m).od_m
-    spans = panel_spans(wing_panel_start_m(spar, settings), wing.semi_span_m, settings.epp_max_panel_length_m)
+    spans = panel_spans(wing_panel_start_m(spar, settings), layout.wing.semi_span_m, settings.epp_max_panel_length_m)
     breaks = tuple(seg.y_end_m for seg in spar.segments[:-1])
-    return [PanelLoad(f"EPP wing panel FP-{WING_PANEL_NAME}{k + 1}", "y", ends, lift, torque, member_od, breaks)
-            for k, ends in enumerate(spans)]
+    return [PanelLoad(f"EPP wing panel FP-{WING_PANEL_NAME}{k + 1}", "y", ends, lift, torque, member_od, breaks, case)
+            for case, lift, torque in _wing_case_loads(sizing, layout, settings) for k, ends in enumerate(spans)]
+
+
+def tail_design_load_n(sizing: SizingOutput, name: str, settings: FabricationSettings) -> tuple[float, str]:
+    """(load, case) of one panel of the tail surface `name`: its spar's design load as `epp_mass.tail_panel_inputs`
+    books it from sizing's tail surface (the larger of R35 and its gust load over the wing gust cases, K_gt at its
+    upper bound), and the case that sets it (the manoeuvre case on a tie)."""
+    surface = next((s for s in sizing.tail_surfaces if s.name == name), None)
+    if surface is None:
+        raise KitUnavailable(f"EPP foam checks: the sizing record has no tail surface {name}")
+    panels = panel_count(surface.is_symmetric)
+    loads = [(tail_panel_load_n(surface.area_m2 / panels, sizing.v_stall_ms, sizing.v_loiter_ms, settings),
+              MANOEUVRE_CASE)]
+    loads += [(tail_surface_panel_gust_n((case,), surface.dihedral_deg, surface.area_m2, surface.span_m,
+                                         surface.is_symmetric), gust_case_name(case))
+              for case in design_gust_cases(sizing)]
+    return max(loads, key=lambda load: load[0])
 
 
 def _tail_surface_loads(sizing: SizingOutput, layout: AircraftLayout, surface: PlacedTailSurface,
                         members: Sequence[SparSegment], settings: FabricationSettings) -> list[PanelLoad]:
     plan, panels = panel_planform(surface), tail_panels(surface)
-    lift = elliptic_lift(tail_panel_load_n(plan.area_m2 / len(panels), sizing.v_stall_ms, sizing.v_loiter_ms,
-                                           settings), plan.semi_span_m)
+    load_n, case = tail_design_load_n(sizing, surface.name, settings)
+    lift = elliptic_lift(load_n, plan.semi_span_m)
     q = flight_q_pa(sizing.v_stall_ms, sizing.v_loiter_ms, settings)
     cm0 = _cm0(TAIL_AIRFOIL_NAME, _speed_ms(sizing), (plan.root_chord_m + plan.tip_chord_m) / 2.0)
     deflection = TAIL_MAX_DEFLECTION_RAD.get(surface.control, DEFAULT_TAIL_DEFLECTION_RAD)
@@ -233,8 +285,8 @@ def _tail_surface_loads(sizing: SizingOutput, layout: AircraftLayout, surface: P
     spans = panel_spans(panel_start_m(layout, surface, settings), plan.semi_span_m, settings.epp_max_panel_length_m)
     name = panels[0][1]
     breaks = tuple(seg.y_end_m for seg in members[:-1])
-    return [PanelLoad(f"EPP tail panel FP-{name}{k + 1}", "s", ends, lift, torque, member_od_along(members), breaks)
-            for k, ends in enumerate(spans)]
+    return [PanelLoad(f"EPP tail panel FP-{name}{k + 1}", "s", ends, lift, torque, member_od_along(members), breaks,
+                      case) for k, ends in enumerate(spans)]
 
 
 def tail_panel_loads(sizing: SizingOutput, layout: AircraftLayout, tail_members: Mapping[str, Sequence[SparSegment]],
