@@ -1,21 +1,27 @@
-"""Flutter in the wing spar choice (Task 9): NACA TN 4197 Eq. 18 against AEP-83 UL.8's 1.22 V_D, gated only inside
-the TN's calibrated range (panel AR 0.5-3, t/c 1-10 %). Where gated, the choice adds the balsa D-box first, then takes
-a stiffer spar (the next root); when nothing closes it, the lightest spar is kept and its flutter shortfall reported.
-A wing outside the range (every reference wing) is advisory: its choice is unchanged."""
+"""Flutter in the wing and tail spar choices (Tasks 9 and 10): NACA TN 4197 Eq. 18 against AEP-83 UL.8's 1.22 V_D,
+gated only inside the TN's calibrated range (panel AR 0.5-3, t/c 1-10 %). Where gated, the wing choice adds the balsa
+D-box first, then takes a stiffer spar (the next root); when nothing closes it, the lightest spar is kept and its
+flutter shortfall reported. A wing outside the range (every reference wing) is advisory: its choice is unchanged. A
+gated tail takes the next stock tube that closes it (built-up) or the next root (EPP); when none does, its strength
+tube is kept and the shortfall reported (Task 10)."""
 
 import dataclasses
 from typing import Callable, Optional
 
 import pytest
 
-from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.schemas.fabrication import DEFAULT_FABRICATION, TubeStock
 from src.schemas.state import SizingOutput
+from src.schemas.structure import FlutterRecord
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
+from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME
 from src.tools.fabrication import spar_choice
 from src.tools.fabrication.spar_choice import clear_spar_choice_cache, wing_spar_choice
-from src.tools.fabrication.structure_checks import flutter_altitude_m
+from src.tools.fabrication import structure_checks
+from src.tools.fabrication.structure_checks import flutter_altitude_m, tail_members_from_tubes
 from src.tools.fabrication.tubes import KitUnavailable, SparPlan
 from src.tools.fabrication import wing_stiffness
+from src.tools.fabrication.wing_parts import tail_spar_tubes
 from src.tools.fabrication.wing_stiffness import WingStiffness, stiffen_spar
 from src.tools.sizing.epp_mass import wing_spar_inputs
 from src.tools.sizing.mission_solver import size_aircraft
@@ -23,7 +29,7 @@ from src.tools.structures import flutter as flutter_module
 from src.tools.structures import spar_tube
 from src.tools.structures.flutter import FlutterEstimate, PanelGeometry
 from src.tools.structures.gust_basis import default_service_ceiling_m
-from src.tools.structures.spar_tube import WingSparInputs, epp_wing_spar
+from src.tools.structures.spar_tube import TailPanelInputs, WingSparInputs, epp_tail_spar, epp_wing_spar
 from src.ui.examples import G1_ELECTRIC_FW
 from tests.cad_helpers import fitted_layout
 from tests.reference_designs import saved_kit_design
@@ -262,3 +268,115 @@ def test_a_gated_epp_wing_takes_a_stiffer_root_when_one_closes_it(epp, monkeypat
     stiffer = epp(wing).plan
     assert stiffer.segments[0].tube.od_m > base_od and stiffer.stiffness.flutter_ok
     assert stiffer.stiffness.flutter_best_fix is None
+
+
+# ------------------------------------------------------------------- the built-up tails (Task 10, saved g1) ---
+TAIL_AIRFOIL = load_airfoil(TAIL_AIRFOIL_NAME)
+
+
+def _stock_key(tube: TubeStock) -> tuple[float, float]:
+    """K-35's order: mass per length, ties to the smaller OD."""
+    return tube.area_m2, tube.od_m
+
+
+def _strength_tubes(g1, monkeypatch) -> dict[str, TubeStock]:
+    """Each surface's strength-only tube: every panel forced outside the calibrated range (advisory: no gate)."""
+    sizing, layout, _ = g1
+    with monkeypatch.context() as patch:
+        patch.setattr(flutter_module, "in_calibrated_range", lambda _panel: False)
+        return dict(tail_spar_tubes(sizing, layout, TAIL_AIRFOIL, SETTINGS))
+
+
+def _force_tail_flutter(monkeypatch, factor: Callable[[str, TubeStock], float]) -> None:
+    """Every tail estimate is gated, its requirement `factor(surface, member)` x its own flutter speed."""
+    real = structure_checks.tail_flutter
+    monkeypatch.setattr(flutter_module, "in_calibrated_range", lambda _panel: True)
+
+    def forced(layout, surface, members, *args, **kwargs) -> FlutterEstimate:
+        estimate = real(layout, surface, members, *args, **kwargs)
+        required = estimate.flutter_speed_ms * factor(surface.name, members[0].tube)
+        return dataclasses.replace(estimate, gated=True, required_ms=required)
+    monkeypatch.setattr(structure_checks, "tail_flutter", forced)
+
+
+def _tail_records(g1, tubes) -> dict[str, FlutterRecord]:
+    sizing, layout, airfoil = g1
+    members = tail_members_from_tubes(layout, tubes, TAIL_AIRFOIL, SETTINGS)
+    spar = wing_spar_choice(sizing, layout, airfoil, SETTINGS)
+    checks = structure_checks.structure_checks(sizing, layout, airfoil, spar, members, SETTINGS,
+                                               flutter_altitude_m(sizing))
+    return {r.surface: r for r in checks.flutter}
+
+
+def test_a_gated_short_tail_takes_the_next_stock_tube(g1, monkeypatch):
+    strength = _strength_tubes(g1, monkeypatch)
+    _force_tail_flutter(monkeypatch, lambda name, tube: JUST_SHORT if tube == strength[name] else JUST_MET)
+    sizing, layout, _ = g1
+    chosen = tail_spar_tubes(sizing, layout, TAIL_AIRFOIL, SETTINGS)
+    records = _tail_records(g1, chosen)
+    for surface in layout.tail_surfaces:
+        name = surface.name
+        assert _stock_key(chosen[name]) > _stock_key(strength[name]), name  # heavier stock, not a refusal
+        assert records[name].gated and records[name].passed, name
+
+
+def test_a_tail_no_tube_fixes_keeps_the_strength_tube_and_reports(g1, monkeypatch):
+    strength = _strength_tubes(g1, monkeypatch)
+    _force_tail_flutter(monkeypatch, lambda _name, _tube: OUT_OF_REACH)
+    sizing, layout, _ = g1
+    chosen = tail_spar_tubes(sizing, layout, TAIL_AIRFOIL, SETTINGS)  # no KitUnavailable: a critic gate
+    assert dict(chosen) == strength
+    records = _tail_records(g1, chosen)
+    for surface in layout.tail_surfaces:
+        record = records[surface.name]
+        assert record.gated and not record.passed and record.flutter_speed_ms < record.required_ms
+
+
+# ------------------------------------------------------------------------------------- the EPP tail spar ---
+def _epp_tail(load_n: float = 20.0) -> TailPanelInputs:
+    """A G1-class EPP horizontal-tail panel (0.30 m from its root line, 0.15 m root chord, taper 0.6)."""
+    semi, root, taper = 0.30, 0.15, 0.6
+    return TailPanelInputs(load_n=load_n, semi_span_m=semi, root_chord_m=root, taper_ratio=taper,
+                           spar_thickness_ratio=spar_tube.spar_station_thickness_ratio(TAIL_AIRFOIL_NAME),
+                           surface="htail", panel=spar_tube.tail_flutter_panel(semi, root, taper, TAIL_AIRFOIL_NAME),
+                           v_cruise_ms=18.0, altitude_m=default_service_ceiling_m())
+
+
+def test_epp_tail_inputs_carry_their_flutter_panel():
+    panel = _epp_tail().panel
+    assert panel.length_m == 0.30 and panel.taper_ratio == 0.6 and panel.thickness_ratio == 0.10
+    assert panel.mid_chord_m == pytest.approx(0.15 * (1.0 - 0.5 * (1.0 - 0.6)))
+
+
+def test_epp_tail_spar_applies_the_same_soft_requirement(monkeypatch):
+    panel = _epp_tail()
+    base = epp_tail_spar(panel, SETTINGS, require_flutter=False)
+    estimate = spar_tube.epp_tail_flutter(base, panel, SETTINGS)
+    assert estimate.surface == "htail" and estimate.altitude_m == panel.altitude_m
+    _gate_epp_at(monkeypatch, estimate.flutter_speed_ms * OUT_OF_REACH)
+    assert epp_tail_spar(panel, SETTINGS) == base  # no SparTubeError: the strength spar, with its shortfall
+    assert not spar_tube.epp_tail_flutter(base, panel, SETTINGS).passes
+
+
+def test_a_gated_epp_tail_takes_a_stiffer_root_when_one_closes_it(monkeypatch):
+    panel = _epp_tail()
+    base = epp_tail_spar(panel, SETTINGS, require_flutter=False)
+    real = spar_tube.epp_tail_flutter
+
+    def forced(segments, *args) -> FlutterEstimate:
+        estimate = real(segments, *args)
+        factor = JUST_MET if _stock_key(segments[0].tube) > _stock_key(base[0].tube) else JUST_SHORT
+        return dataclasses.replace(estimate, gated=True, required_ms=estimate.flutter_speed_ms * factor)
+    monkeypatch.setattr(flutter_module, "in_calibrated_range", lambda _panel: True)
+    monkeypatch.setattr(spar_tube, "epp_tail_flutter", forced)
+    stiffer = epp_tail_spar(panel, SETTINGS)
+    assert _stock_key(stiffer[0].tube) > _stock_key(base[0].tube)
+    assert forced(stiffer, panel, SETTINGS).passes
+
+
+def test_an_advisory_epp_tail_keeps_the_strength_spar(monkeypatch):
+    panel = _epp_tail()
+    base = epp_tail_spar(panel, SETTINGS, require_flutter=False)
+    monkeypatch.setattr(flutter_module, "in_calibrated_range", lambda _panel: False)
+    monkeypatch.setattr(flutter_module, "required_flutter_speed_ms", lambda *_a: 1e6)
+    assert epp_tail_spar(panel, SETTINGS) == base

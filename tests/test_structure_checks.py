@@ -1,16 +1,20 @@
-"""Gust and flutter assessment of the built wing and tails (Task 4: report only, no gates)."""
+"""Gust and flutter assessment of the built wing and tails (Task 4: report only, no gates); the kit and the CAD record
+carry it (Task 10)."""
 
 import numpy as np
 import pytest
 
 from src.schemas.fabrication import DEFAULT_CARBON_SHEAR_MODULUS_PA_BASIS, DEFAULT_FABRICATION, TubeStock
+from src.schemas.state import CADArtifacts
 from src.schemas.structure import FlutterRecord, StructureChecks
+from src.tools.aero_cad import components
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME
 from src.tools.fabrication.spar_choice import wing_spar_choice
+from src.tools.fabrication.build_kit import build_kit
 from src.tools.fabrication.structure_checks import (
-    NO_BALANCING_NOTE, TAIL_TORSION_NOTE, SparEndsInboard, member_at, section_thickness_ratio, structure_checks,
-    tail_flutter, tail_gust_records, tail_members_from_tubes, tail_panel_geometry, wing_flutter, wing_panel_geometry,
+    NO_BALANCING_NOTE, TAIL_TORSION_NOTE, SparEndsInboard, flutter_altitude_m, member_at, section_thickness_ratio,
+    structure_checks, tail_flutter, tail_gust_records, tail_members_from_tubes, tail_panel_geometry, wing_flutter, wing_panel_geometry,
 )
 from src.tools.fabrication.tail_boom import r35_panel_load_n, tail_panel_count
 from src.tools.fabrication.tubes import FIT_EPS_M, SparSegment, spar_member_at, tube_torsional_stiffness_nm2
@@ -24,7 +28,7 @@ from src.tools.structures.gust_loads import (
 from src.tools.fabrication.wing_stiffness import strip_gj_nm2, torsional_stiffness_nm2_at
 from src.tools.structures.flutter import in_calibrated_range
 from src.tools.structures.gust_basis import default_service_ceiling_m
-from tests.cad_helpers import fitted_layout
+from tests.cad_helpers import fitted_layout, real_components
 from tests.reference_designs import saved_kit_design
 
 SETTINGS = DEFAULT_FABRICATION
@@ -232,3 +236,39 @@ def test_checks_round_trip_through_json(checks):
     assert StructureChecks.model_validate_json(checks.model_dump_json()) == checks
     with pytest.raises(ValueError):
         StructureChecks.model_validate({**checks.model_dump(), "unexpected": 1})
+
+
+# ------------------------------------------------------------------ the kit and CAD record (Task 10) ---
+@pytest.fixture(scope="module")
+def g1_kit(kit_designs, g1_kit_inputs):
+    layout, airfoil = g1_kit_inputs[0], g1_kit_inputs[1]
+    placed = (*real_components(kit_designs, "g1", layout), *components.vtol_motors(kit_designs["g1"][1], layout))
+    return build_kit(kit_designs["g1"][0], layout, airfoil, placed, SETTINGS)
+
+
+def test_the_g1_kit_carries_its_structure_checks(kit_designs, g1_kit_inputs, g1_kit):
+    sizing, (layout, airfoil) = kit_designs["g1"][0], g1_kit_inputs[:2]
+    record = g1_kit.structure
+    assert isinstance(record, StructureChecks)
+    assert [r.case for r in record.wing_gust] == ["V_C", "V_Cmax"]
+    assert [r.surface for r in record.flutter] == ["wing", *(t.name for t in layout.tail_surfaces)]
+    assert record.altitude_m == flutter_altitude_m(sizing)
+    tail_airfoil = load_airfoil(TAIL_AIRFOIL_NAME)
+    members = tail_members_from_tubes(layout, tail_spar_tubes(sizing, layout, tail_airfoil, SETTINGS), tail_airfoil,
+                                      SETTINGS)  # the tubes the kit built
+    assert record == structure_checks(sizing, layout, airfoil, g1_kit.spar, members, SETTINGS,
+                                      flutter_altitude_m(sizing))
+
+
+def _cad_record() -> dict:
+    return dict(oml_step_path="a.step", assembly_step_path="b.step", oml_vsp3_path="a.vsp3", x_cg_m=0.5,
+                static_margin=0.1, collision_count=0, as_built_mass_kg=10.0, ixx_kgm2=1.0, iyy_kgm2=1.0,
+                izz_kgm2=1.0, ixz_kgm2=0.0)
+
+
+def test_cad_artifacts_without_structure_checks_still_validate(checks):
+    old = CADArtifacts.model_validate(_cad_record())  # a record saved before Task 10
+    assert old.structure_checks is None
+    assert "structure_checks" not in old.model_dump(mode="json")  # no new key on a design without a kit
+    built = CADArtifacts(**_cad_record(), structure_checks=checks)
+    assert CADArtifacts.model_validate_json(built.model_dump_json()).structure_checks == checks

@@ -777,6 +777,16 @@ def test_one_export_builds_the_kit_mass_items_and_solids_once(packed, tmp_path: 
     assert calls == {"items": 0, "ply": 1, "carbon": 1}
 
 
+def test_artifacts_carry_the_kit_structure_checks(packed, tmp_path: Path) -> None:
+    """Task 10: the CAD record copies the packed kit's gust and flutter checks; a design without a kit has none."""
+    r = packed("g1")
+    art = cad_packer.export_artifacts(r, tmp_path / "oml.vsp3", tmp_path / "oml.step", tmp_path)
+    assert r.kit.structure is not None and art.structure_checks == r.kit.structure
+    fallback = packed("g3")
+    assert cad_packer.export_artifacts(fallback, tmp_path / "g3.vsp3", tmp_path / "g3.step",
+                                       tmp_path / "g3").structure_checks is None
+
+
 def test_fallback_artifacts_carry_the_warning(packed, tmp_path: Path) -> None:
     r = packed("g3")
     art = cad_packer.export_artifacts(r, tmp_path / "oml.vsp3", tmp_path / "oml.step", tmp_path)
