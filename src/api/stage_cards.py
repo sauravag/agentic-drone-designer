@@ -17,7 +17,7 @@ from src.schemas.state import AeroStabilityOutput, CADArtifacts, SizingOutput
 from src.tools.flight_control.runtime import (MAX_OVERSHOOT, MAX_SETTLING_S, MAX_STEADY_STATE_ERROR,
                                               MAX_TRANSITION_ALT_LOSS_M)
 from src.ui.cost_presenters import AIR_TOTAL_LABEL, COST_COLUMN, SUMMARY_ITEM, cost_summary_rows
-from src.ui.presenters import aero_rows, bom_rows, cad_rows, gate_rows, sizing_summary
+from src.ui.presenters import aero_rows, bom_rows, cad_rows, format_measure, gate_rows, sizing_summary
 from src.ui.progress import StepId
 from src.ui.run_folder import CAD_PATH_FIELDS, load_stage, read_json
 
@@ -101,6 +101,16 @@ def _cost_card(run_dir: Path) -> Optional[StageCard]:
 
 
 # ------------------------------------------------------------- design check ---
+def _check_headline(failed: list[str], gate_count: int) -> str:
+    """Failures counted against the gates actually listed; without a usable gate list there is no "of n"."""
+    if not failed:
+        return "Every check passed"
+    names = ", ".join(failed)
+    if gate_count < len(failed):
+        return f"{len(failed)} {'check' if len(failed) == 1 else 'checks'} failed: {names}"
+    return f"{len(failed)} of {gate_count} checks failed: {names}"
+
+
 def _critic_card(run_dir: Path) -> Optional[StageCard]:
     log = read_json(run_dir / "critic_log.json")
     if not isinstance(log, list) or not log or not isinstance(log[-1], dict):
@@ -109,8 +119,7 @@ def _critic_card(run_dir: Path) -> Optional[StageCard]:
     entry: Mapping[str, Any] = log[-1]
     gates = gate_rows(entry.get("gates") or [])
     failed = [str(name) for name in entry.get("failed") or []]
-    headline = (f"{len(failed)} of {len(gates)} checks failed: {', '.join(failed)}" if failed
-                else "Every check passed")
+    headline = _check_headline(failed, len(gates))
     lines = tuple((row["Gate"], f"{row['Status']}: {row['Detail']}" if row["Detail"] else row["Status"])
                   for row in gates)
     summary = entry.get("summary")
@@ -129,32 +138,20 @@ def _limits(report: Mapping[str, Any]) -> dict[str, float]:
             "max_transition_alt_loss_m": found.get("max_transition_alt_loss_m", MAX_TRANSITION_ALT_LOSS_M)}
 
 
-def _percent(value: float) -> str:
-    return f"{value:.0%}"
-
-
-def _seconds(value: float) -> str:
-    return f"{value:.2f} s"
-
-
-def _metres(value: float) -> str:
-    return f"{value:.2f} m"
-
-
 def _misses(attempt: Mapping[str, Any], limits: Mapping[str, float]) -> list[str]:
     """The checks at or over their limit, in the stated order; an axis that was not flown is skipped."""
-    checks: list[tuple[str, Optional[float], float, Callable[[float], str]]] = []
+    checks: list[tuple[str, Optional[float], float, str]] = []  # (name, value, limit, unit)
     for axis in ("roll", "pitch"):
         step = attempt.get(axis)
         if isinstance(step, Mapping):
-            checks += [(f"{axis} overshoot", step.get("overshoot"), limits["max_overshoot"], _percent),
-                       (f"{axis} settling time", step.get("settling_s"), limits["max_settling_s"], _seconds),
+            checks += [(f"{axis} overshoot", step.get("overshoot"), limits["max_overshoot"], "%"),
+                       (f"{axis} settling time", step.get("settling_s"), limits["max_settling_s"], "s"),
                        (f"{axis} steady offset", step.get("steady_state_error"),
-                        limits["max_steady_state_error"], _percent)]
+                        limits["max_steady_state_error"], "%")]
     checks.append(("transition altitude loss", attempt.get("transition_alt_loss_m"),
-                   limits["max_transition_alt_loss_m"], _metres))
-    return [f"{name} {show(value)} (limit < {show(limit)})" for name, value, limit, show in checks
-            if value is not None and value >= limit]
+                   limits["max_transition_alt_loss_m"], "m"))
+    return [f"{name} {format_measure(value, unit)} (limit < {format_measure(limit, unit)})"
+            for name, value, limit, unit in checks if value is not None and value >= limit]
 
 
 def _attempt_text(attempt: Mapping[str, Any], limits: Mapping[str, float]) -> str:
@@ -183,10 +180,13 @@ def _flight_card(run_dir: Path) -> Optional[StageCard]:
     if not attempts:
         headline = "No flight attempts were recorded"
     elif passed:
-        first = next((i for i, a in enumerate(attempts, start=1) if a.get("passed")), len(attempts))
-        headline = f"Passed on attempt {first} of {len(attempts)}"
+        first = next((i for i, a in enumerate(attempts, start=1) if a.get("passed")), None)
+        headline = ("Report says passed, but no attempt passed" if first is None
+                    else f"Passed on attempt {first} of {len(attempts)}")
+        passed = first is not None  # a contradictory report is not shown as a pass
     else:
-        headline = f"Missed the limits on all {len(attempts)} attempts"
+        headline = ("Missed the limits on its only attempt" if len(attempts) == 1
+                    else f"Missed the limits on all {len(attempts)} attempts")
     return StageCard("flight", "Simulated flight test", "ok" if passed else "fail", headline,
                      tuple(sitl_attempt_lines(report)))
 

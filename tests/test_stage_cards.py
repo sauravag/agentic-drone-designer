@@ -8,13 +8,15 @@ from typing import Any, Final, Iterator, Optional
 import pytest
 
 from src.api.stage_cards import AERO_CARD_SYMBOLS, SIZING_CARD_LABELS, StageCard, sitl_attempt_lines, stage_card
+from src.schemas.components import SelectedBOM
+from src.schemas.cost import CostEstimate
+from src.schemas.fabrication import FabricationSettings
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, SizingOutput
 from src.tools.flight_control.sitl_validator import AttemptResult
 from src.tools.flight_control.step_metrics import StepResponse
 from src.ui.cost_presenters import AIR_TOTAL_LABEL, COST_COLUMN, SUMMARY_ITEM, cost_summary_rows
 from src.ui.examples import G1_ELECTRIC_FW
-from src.ui.presenters import aero_rows, cad_rows, sizing_summary, form_defaults
-from src.schemas.cost import CostEstimate
+from src.ui.presenters import aero_rows, bom_rows, cad_rows, form_defaults, sizing_summary
 from tests.api_helpers import api_client, api_settings, job_events
 
 THRESHOLDS: Final[dict[str, float]] = {"max_overshoot": 0.2, "max_settling_s": 3.0, "max_steady_state_error": 0.1,
@@ -68,6 +70,8 @@ def test_parts_card_lists_items_and_hardware_mass(quick_folder):
     assert card.headline.startswith(f"{len(card.lines) - 1} parts, ")
     assert card.headline.endswith(" kg of hardware")
     assert "Total" not in [label for label, _ in card.lines]  # F10: the presenter's Total row is not a part
+    rows = bom_rows(SelectedBOM.model_validate_json((quick_folder / "bom.json").read_text()))
+    assert card.lines[:-1] == tuple((r["Part"], r["Item"]) for r in rows if r["Part"] != "Total")
 
 
 def test_cost_card_reads_the_air_vehicle_total(quick_folder):
@@ -106,6 +110,24 @@ def test_cad_card_shows_the_presenters_rows(tmp_path):
     assert card.lines == tuple(cad_rows(cad))
 
 
+def test_cad_card_with_a_kit_shows_the_kit_lines_named_by_fabrication_settings(tmp_path):
+    sheets = tmp_path / "kit" / "sheets"
+    sheets.mkdir(parents=True)
+    for name in ("birch-ply-3-mm-1.dxf", "birch-ply-3-mm-2.dxf"):
+        (sheets / name).write_text("")
+    cad = CADArtifacts(oml_vsp3_path="a.vsp3", oml_step_path="a.step", assembly_step_path="b.step", x_cg_m=0.4,
+                       static_margin=0.123, collision_count=0, as_built_mass_kg=2.5, ixx_kgm2=0.1, iyy_kgm2=0.2,
+                       izz_kgm2=0.3, ixz_kgm2=0.0, kit_dir="kit", kit_mass_kg=1.5)
+    settings = FabricationSettings()
+    (tmp_path / "cad.json").write_text(cad.model_dump_json())
+    (tmp_path / "fabrication.json").write_text(settings.model_dump_json())
+    expected = cad_rows(CADArtifacts.model_validate({**cad.model_dump(), "kit_dir": str(tmp_path / "kit")}), settings)
+    card = stage_card(tmp_path, "cad.json")
+    assert card.lines == tuple(expected)
+    kit_line = dict(card.lines)["Laser kit"]
+    assert "2 sheets" in kit_line and "2 × Birch ply 3 mm" in kit_line  # the stock name came from fabrication.json
+
+
 def test_a_failed_design_check_is_an_honest_failure_card(tmp_path):
     _write(tmp_path, "critic_log.json", [{"iteration": 0, "failed": ["Endurance"],
         "gates": [{"name": "Endurance", "passed": False, "status": "fail", "detail": "4.1 h < 6.0 h"},
@@ -116,6 +138,20 @@ def test_a_failed_design_check_is_an_honest_failure_card(tmp_path):
     assert card.stage == "check"
     assert card.lines == (("Endurance", "fail: 4.1 h < 6.0 h"), ("Stall", "pass"))
     assert card.notes == ("wing_loading 80 -> 72 (rule: endurance short)", "raise span")
+
+
+def test_a_check_with_failures_but_no_gate_list_never_says_1_of_0(tmp_path):
+    _write(tmp_path, "critic_log.json", [{"iteration": 0, "failed": ["Endurance", "Stall"], "changes": [],
+                                          "summary": ""}])
+    card = stage_card(tmp_path, "critic_log.json")
+    assert card.headline == "2 checks failed: Endurance, Stall"
+    assert card.lines == ()
+
+
+def test_a_single_failure_without_a_gate_list_reads_check_singular(tmp_path):
+    _write(tmp_path, "critic_log.json", [{"iteration": 0, "failed": ["Endurance"], "gates": [], "changes": [],
+                                          "summary": ""}])
+    assert stage_card(tmp_path, "critic_log.json").headline == "1 check failed: Endurance"
 
 
 def test_a_clean_design_check_is_an_ok_card_using_the_last_entry(tmp_path):
@@ -148,6 +184,20 @@ def test_a_flight_test_that_passed_on_a_retune_says_which_attempt(tmp_path):
     card = stage_card(tmp_path, "sitl_report.json")
     assert (card.tone, card.headline) == ("ok", "Passed on attempt 2 of 2")
     assert card.lines[1] == ("Attempt 2", "rate gains ×0.700: passed")
+
+
+def test_a_report_marked_passed_with_no_passing_attempt_says_so(tmp_path):
+    _write(tmp_path, "sitl_report.json", {"passed": True, "thresholds": THRESHOLDS,
+                                          "attempts": [_attempt(1.0, roll_overshoot=0.32)]})
+    card = stage_card(tmp_path, "sitl_report.json")
+    assert card.headline == "Report says passed, but no attempt passed"
+    assert card.tone == "fail"
+
+
+def test_a_single_missed_attempt_reads_its_only_attempt(tmp_path):
+    _write(tmp_path, "sitl_report.json", {"passed": False, "thresholds": THRESHOLDS,
+                                          "attempts": [_attempt(1.0, roll_overshoot=0.32)]})
+    assert stage_card(tmp_path, "sitl_report.json").headline == "Missed the limits on its only attempt"
 
 
 def test_a_flight_test_with_no_attempts_says_so(tmp_path):
