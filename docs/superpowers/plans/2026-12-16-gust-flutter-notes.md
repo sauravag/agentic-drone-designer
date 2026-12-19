@@ -495,6 +495,14 @@ still be at 0.156, so the foam never binds before the spar. At the default knobs
 Task 6 wing-capacity failure). The rating search already counts the foam: its closure builds the kit, which runs
 these checks (pinned by `test_the_rating_closure_counts_a_foam_check_refusal_at_the_gust`).
 
+Fix round 1 (review minors): the tail's pitching moment now takes the governing case's q, and a gust case's Cm0 its
+own speed's Reynolds number. On g1_epp_hand at 9.4 m/s (`task8-logs/fix1-epp-foam-gust.log`) the V-tail bond moves
+44.37 → 51.08 kPa (use 0.148 → 0.170; V_C q 198.4 Pa vs the R30 170.1 Pa), and the V_Cmax wing bond moves
+7.56 → 7.72 and 20.15 → 20.31 kPa (Cm0 −0.0802 at cruise → −0.0838 at V_Cmax's Re); nothing else moves. The kit
+still builds at 3.6149 kg and the rating stays 9.4 m/s (9.5 is refused on the overwrap). Still no golden move: over
+the 12 foam/EPP/gust files (`task8-logs/fix1-wider.log`: 18 failed, 152 passed, 32 errors) the failing set (50) is
+the sweep's, and no first error is new.
+
 ## Task 6: margins with the gust cases and inserts
 
 Run 2026-12-18 on feat/gust-flutter after Task 6 (c34b0b5), host, `scripts/gust_flutter_margins.py` at the default
