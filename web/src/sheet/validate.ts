@@ -1,6 +1,7 @@
 /** Sheet validation: what is wrong with one field's value, in words the person can act on. */
 import type { FieldValue } from "../api/types";
 import { boundText } from "../format/number";
+import { charCount } from "../format/text";
 import type { SheetField, SheetModel } from "./sheetModel";
 
 export const ENTER_A_NUMBER = "Enter a number.";
@@ -25,8 +26,7 @@ function rangeError(value: number, min: number | null, max: number | null): stri
 
 function textError(value: FieldValue, maxLength: number | null): string | null {
   if (typeof value !== "string" || value.trim() === "") return NOT_EMPTY;
-  // Count code points, as the server does (pydantic `max_length` uses Python's len), so an emoji counts once.
-  if (maxLength !== null && [...value].length > maxLength) return `Keep it to ${maxLength} characters or fewer.`;
+  if (maxLength !== null && charCount(value) > maxLength) return `Keep it to ${maxLength} characters or fewer.`;
   return null;
 }
 

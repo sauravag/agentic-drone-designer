@@ -2,7 +2,7 @@
  * The composer's API calls: Preview and Send both go to `POST /api/parse`. Send reuses the preview's answer when the
  * text is unchanged, so a previewed description costs one LLM call, not two. Nothing here parses on a timer.
  */
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Dispatch } from "react";
 
 import { ApiRequestError, BAD_RESPONSE_MESSAGE, postJson } from "../api/client";
@@ -30,8 +30,8 @@ interface ErrorReport {
   details: string[];
 }
 
-function parse(text: string): Promise<ParseResponse> {
-  return postJson(PARSE_PATH, { text }, asParseResponse);
+function parse(text: string, signal: AbortSignal | undefined): Promise<ParseResponse> {
+  return postJson(PARSE_PATH, { text }, asParseResponse, signal);
 }
 
 /** A readable message for any failure; the client already turns HTTP and network faults into ApiRequestError. */
@@ -48,9 +48,19 @@ export function useMissionChat(dispatch: Dispatch<MissionAction>, knownKeys: Rea
   const [previewError, setPreviewError] = useState<string | null>(null);
   // The state flag drives the UI; the ref closes the gap before React re-renders, so a double click is ignored.
   const inFlight = useRef(false);
+  // Aborted on unmount: an in-flight parse is cancelled, and nothing is dispatched or set afterwards.
+  const lifetime = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, []);
+
+  const isGone = (): boolean => lifetime.current?.signal.aborted ?? false;
 
   const begin = useCallback((): boolean => {
-    if (inFlight.current) return false;
+    if (inFlight.current || isGone()) return false;
     inFlight.current = true;
     setBusy(true);
     return true;
@@ -58,7 +68,7 @@ export function useMissionChat(dispatch: Dispatch<MissionAction>, knownKeys: Rea
 
   const end = useCallback((): void => {
     inFlight.current = false;
-    setBusy(false);
+    if (!isGone()) setBusy(false);
   }, []);
 
   const runPreview = useCallback(
@@ -66,8 +76,10 @@ export function useMissionChat(dispatch: Dispatch<MissionAction>, knownKeys: Rea
       if (!begin()) return;
       setPreviewError(null);
       try {
-        setPreview({ text, response: await parse(text) });
+        const response = await parse(text, lifetime.current?.signal);
+        if (!isGone()) setPreview({ text, response });
       } catch (error: unknown) {
+        if (isGone()) return;
         setPreview(null);
         setPreviewError(reportOf(error).message);
       } finally {
@@ -82,12 +94,15 @@ export function useMissionChat(dispatch: Dispatch<MissionAction>, knownKeys: Rea
       if (!begin()) return false;
       dispatch({ type: "userMessage", text });
       try {
-        const response = preview !== null && preview.text === text ? preview.response : await parse(text);
+        const reused = preview !== null && preview.text === text ? preview.response : null;
+        const response = reused ?? (await parse(text, lifetime.current?.signal));
+        if (isGone()) return false;
         dispatch({ type: "applyParse", response, knownKeys });
         setPreview(null);
         setPreviewError(null);
         return true;
       } catch (error: unknown) {
+        if (isGone()) return false;
         const { message, details } = reportOf(error);
         dispatch({ type: "error", message, details });
         return false;

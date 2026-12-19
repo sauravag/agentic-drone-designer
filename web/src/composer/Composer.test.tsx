@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { expect, test, vi } from "vitest";
@@ -104,7 +104,10 @@ test("no LLM and no stated problem: a default reason", () => {
 test("caps the description at the schema limit and counts characters", async () => {
   const { user, box } = renderComposer();
 
-  expect(box).toHaveAttribute("maxLength", String(MAX_CHARS));
+  fireEvent.change(box, { target: { value: "a".repeat(MAX_CHARS + 5) } });
+  expect(box).toHaveValue("a".repeat(MAX_CHARS));
+  expect(screen.getByText(`${MAX_CHARS} / ${MAX_CHARS}`)).toBeInTheDocument();
+  fireEvent.change(box, { target: { value: "" } });
   expect(box).toHaveAttribute(
     "placeholder",
     "Describe the mission, e.g. carry 1 kg for 2 hours, 15 km out, runway take-off…",
@@ -114,6 +117,17 @@ test("caps the description at the schema limit and counts characters", async () 
   expect(screen.getByText(`3 / ${MAX_CHARS}`)).toBeInTheDocument();
 });
 
+test("an emoji counts as one character, and the cap never splits one", () => {
+  const { box } = renderComposer({ maxChars: 3 });
+
+  fireEvent.change(box, { target: { value: "a😀" } });
+  expect(screen.getByText("2 / 3")).toBeInTheDocument();
+
+  fireEvent.change(box, { target: { value: "😀😀😀😀" } });
+  expect(box).toHaveValue("😀😀😀");
+  expect(screen.getByText("3 / 3")).toBeInTheDocument();
+});
+
 test("Preview shows what would be filled without sending", async () => {
   const { onSend, onPreview, user, box, view } = renderComposer();
   await user.type(box, " endurance 6 h ");
@@ -121,13 +135,13 @@ test("Preview shows what would be filled without sending", async () => {
   expect(onPreview).toHaveBeenCalledWith("endurance 6 h");
   expect(onSend).not.toHaveBeenCalled();
 
-  const preview = parseResponse({ chips: [{ field: "endurance_hours", label: "Endurance (h)", text: "6" }] });
+  const response = parseResponse({ chips: [{ field: "endurance_hours", label: "Endurance (h)", text: "6" }] });
   view.rerender(
     <Composer
       maxChars={MAX_CHARS}
       llm={META_DOCKER.llm}
       busy={false}
-      preview={preview}
+      preview={{ text: "endurance 6 h", response }}
       previewError={null}
       onPreview={onPreview}
       onSend={onSend}
@@ -137,6 +151,18 @@ test("Preview shows what would be filled without sending", async () => {
   expect(screen.getByText("Endurance (h): 6")).toBeInTheDocument();
   expect(screen.getByText("Send to fill the sheet.")).toBeInTheDocument();
   expect(onSend).not.toHaveBeenCalled();
+
+  await user.type(box, " more");
+  expect(screen.queryByText("Preview:")).toBeNull();
+  expect(screen.queryByText("Send to fill the sheet.")).toBeNull();
+});
+
+test("a preview of other text is not shown", () => {
+  const response = parseResponse({ chips: [{ field: "endurance_hours", label: "Endurance (h)", text: "6" }] });
+  renderComposer({ preview: { text: "something else", response } });
+
+  expect(screen.queryByText("Endurance (h): 6")).toBeNull();
+  expect(screen.queryByText("Send to fill the sheet.")).toBeNull();
 });
 
 test("a preview error shows as a status line", () => {
@@ -146,8 +172,9 @@ test("a preview error shows as a status line", () => {
 });
 
 test("chip text renders literally, never as HTML", () => {
-  const preview = parseResponse({ chips: [{ field: "x", label: "<b>L</b>", text: "<img src=x>" }] });
-  const { view } = renderComposer({ preview });
+  const response = parseResponse({ chips: [{ field: "x", label: "<b>L</b>", text: "<img src=x>" }] });
+  const { view, box } = renderComposer({ preview: { text: "hostile", response } });
+  fireEvent.change(box, { target: { value: "hostile" } });
 
   expect(screen.getByText("<b>L</b>: <img src=x>")).toBeInTheDocument();
   expect(view.container.querySelector("img, b")).toBeNull();

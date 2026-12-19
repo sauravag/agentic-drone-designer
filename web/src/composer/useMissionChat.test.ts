@@ -16,8 +16,8 @@ afterEach(() => {
 
 function renderChat() {
   const dispatch = vi.fn<(action: MissionAction) => void>();
-  const { result } = renderHook(() => useMissionChat(dispatch, KNOWN_KEYS));
-  return { dispatch, result };
+  const { result, unmount } = renderHook(() => useMissionChat(dispatch, KNOWN_KEYS));
+  return { dispatch, result, unmount };
 }
 
 function actionTypes(dispatch: ReturnType<typeof vi.fn>): string[] {
@@ -131,17 +131,55 @@ test("a failed preview sets previewError and posts nothing", async () => {
   expect(dispatch).not.toHaveBeenCalled();
 });
 
-test("a second call while one is in flight is ignored", async () => {
-  let release: (() => void) | undefined;
+/** Holds every fetch until `release()`, so a call stays in flight. */
+function gatedParse(): { calls: ReturnType<typeof fakeFetch>["calls"]; release: () => void } {
+  let release = (): void => undefined;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const { calls } = fakeFetch({ [PARSE_ROUTE]: { status: 200, json: parseResponse({}) } });
+  const { calls } = fakeFetch({ [PARSE_ROUTE]: { status: 200, json: parseResponse({ fields: { endurance_hours: 6 } }) } });
   const routedFetch = globalThis.fetch;
   vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => {
     await gate;
     return routedFetch(...args);
   });
+  return { calls, release: () => release() };
+}
+
+test("unmounting aborts an in-flight send and dispatches nothing more", async () => {
+  const { calls, release } = gatedParse();
+  const { dispatch, result, unmount } = renderChat();
+
+  let pending: Promise<boolean> | undefined;
+  await act(async () => {
+    pending = result.current.send("x");
+  });
+  unmount();
+  release();
+  const sent = await pending;
+
+  expect(calls[0]!.init.signal?.aborted).toBe(true);
+  expect(sent).toBe(false);
+  expect(actionTypes(dispatch)).toEqual(["userMessage"]);
+});
+
+test("unmounting aborts an in-flight preview", async () => {
+  const { calls, release } = gatedParse();
+  const { result, unmount } = renderChat();
+
+  let pending: Promise<void> | undefined;
+  await act(async () => {
+    pending = result.current.runPreview("x");
+  });
+  unmount();
+  release();
+  await pending;
+
+  expect(calls[0]!.init.signal?.aborted).toBe(true);
+});
+
+test("a second call while one is in flight is ignored", async () => {
+  const { calls, release } = gatedParse();
   const { result } = renderChat();
 
   let first: Promise<boolean> | undefined;
@@ -155,7 +193,7 @@ test("a second call while one is in flight is ignored", async () => {
     await result.current.runPreview("x");
   });
   await act(async () => {
-    release!();
+    release();
     await first;
   });
 

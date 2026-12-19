@@ -6,6 +6,8 @@ import { useId, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 
 import type { Meta, ParseResponse } from "../api/types";
+import { charCount, clipToChars } from "../format/text";
+import type { ParsePreview } from "./useMissionChat";
 import "./Composer.css";
 
 export const LLM_DOCS_POINTER = "See “Choosing the LLM” in the README.";
@@ -16,7 +18,8 @@ export interface ComposerProps {
   maxChars: number;
   llm: Meta["llm"];
   busy: boolean;
-  preview: ParseResponse | null;
+  /** Shown only while its text matches the box's trimmed text, so the "Send to fill" hint is never stale. */
+  preview: ParsePreview | null;
   previewError: string | null;
   onPreview: (text: string) => void;
   onSend: (text: string) => Promise<boolean>;
@@ -28,6 +31,7 @@ export function Composer({ maxChars, llm, busy, preview, previewError, onPreview
   const trimmed = text.trim();
   const isDisabled = !llm.available;
   const canSubmit = !isDisabled && !busy && trimmed.length > 0;
+  const currentPreview = preview !== null && preview.text === trimmed ? preview.response : null;
 
   async function submit(): Promise<void> {
     if (!canSubmit) return;
@@ -55,14 +59,14 @@ export function Composer({ maxChars, llm, busy, preview, previewError, onPreview
         className="composer-box"
         rows={3}
         value={text}
-        maxLength={maxChars}
         placeholder={PLACEHOLDER}
         disabled={isDisabled}
-        onChange={(event) => setText(event.target.value)}
+        // The cap is enforced here in code points; a `maxLength` attribute would count UTF-16 units instead.
+        onChange={(event) => setText(clipToChars(event.target.value, maxChars))}
         onKeyDown={handleKeyDown}
       />
       <div className="composer-bar">
-        <span className="composer-count mono">{`${text.length} / ${maxChars}`}</span>
+        <span className="composer-count mono">{`${charCount(text)} / ${maxChars}`}</span>
         <button type="button" className="composer-preview" disabled={!canSubmit} onClick={() => onPreview(trimmed)}>
           Preview
         </button>
@@ -71,7 +75,7 @@ export function Composer({ maxChars, llm, busy, preview, previewError, onPreview
         </button>
       </div>
       {isDisabled && <p className="composer-note">{`${llm.problem ?? NO_LLM_DEFAULT} ${LLM_DOCS_POINTER}`}</p>}
-      {preview !== null && <PreviewRow preview={preview} />}
+      {currentPreview !== null && <PreviewRow preview={currentPreview} />}
       {previewError !== null && (
         <p className="composer-error" role="status">
           {previewError}
