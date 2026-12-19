@@ -13,7 +13,8 @@ export interface DesignButtonProps {
 
 /**
  * "Design aircraft". While blocked it is `aria-disabled`, not `disabled`: it stays in the Tab order with its reason as
- * its description, and pressing it calls `onBlocked`, never `onStart`. While starting it is truly disabled.
+ * its description, and pressing it calls `onBlocked`, never `onStart`. While starting it is `aria-disabled` too, so the
+ * focus stays on it, and a press does nothing.
  */
 export function DesignButton({ blocker, busy, onStart, onBlocked }: DesignButtonProps) {
   const reasonId = useId();
@@ -25,7 +26,7 @@ export function DesignButton({ blocker, busy, onStart, onBlocked }: DesignButton
   };
   return (
     <div className="design-action">
-      <button type="button" className="design-button" disabled={busy} aria-disabled={blocked ? true : undefined}
+      <button type="button" className="design-button" aria-disabled={blocked || busy ? true : undefined}
         aria-describedby={blocked ? reasonId : undefined} onClick={onClick}>
         {busy ? "Starting…" : "Design aircraft"}
       </button>

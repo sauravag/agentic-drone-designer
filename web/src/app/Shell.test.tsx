@@ -357,3 +357,22 @@ test("while designing, the composer says why it is off and the sheet is read-onl
   await user.type(endurance, "9");
   expect(endurance).toHaveValue("2.0");
 });
+
+test("after Design, focus lands on the designing heading so the start is announced", async () => {
+  const { user } = renderShell(META_HOST, STARTED);
+
+  await user.click(sheetDesign());
+
+  const heading = await screen.findByRole("heading", { name: "Designing" });
+  expect(heading).toHaveAttribute("tabindex", "-1");
+  await waitFor(() => expect(heading).toHaveFocus());
+});
+
+test("after Undo, focus moves to the note's Undone in place of the button", async () => {
+  const { user } = renderShell(META_HOST, STARTED);
+  await setField(user, ENDURANCE, "9");
+
+  await user.click(within(log()).getByRole("button", { name: `Undo: put back ${ENDURANCE}` }));
+
+  expect(within(log()).getByText("Undone")).toHaveFocus();
+});

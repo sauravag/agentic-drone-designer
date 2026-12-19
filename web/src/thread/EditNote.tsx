@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 
 import { formatFieldValue } from "../format/number";
 import type { EditChange, ThreadEntry } from "../mission/missionState";
@@ -35,6 +35,16 @@ function changeText(model: SheetModel, change: EditChange): string {
 export function EditNote({ entry, model, canUndo, onUndo }: EditNoteProps) {
   const text = `You set ${entry.changes.map((change) => changeText(model, change)).join("; ")}`;
   const reasonId = useId();
+  // Undo removes its own button, so the focus moves to "Undone" rather than falling back to the page.
+  const isUndoPressed = useRef(false);
+  const undone = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (entry.undone && isUndoPressed.current) undone.current?.focus();
+  }, [entry.undone]);
+  const undo = (): void => {
+    isUndoPressed.current = true;
+    onUndo();
+  };
   return (
     <div className="edit-note">
       <span className="edit-note-pen" aria-hidden="true">
@@ -42,7 +52,7 @@ export function EditNote({ entry, model, canUndo, onUndo }: EditNoteProps) {
       </span>
       <span>{text}</span>
       {entry.undone ? (
-        <span className="edit-note-undone">Undone</span>
+        <span ref={undone} className="edit-note-undone" tabIndex={-1}>Undone</span>
       ) : (
         <>
           <button
@@ -51,7 +61,7 @@ export function EditNote({ entry, model, canUndo, onUndo }: EditNoteProps) {
             aria-describedby={canUndo ? undefined : reasonId}
             title={canUndo ? undefined : UNDO_BLOCKED_REASON}
             disabled={!canUndo}
-            onClick={onUndo}
+            onClick={undo}
           >
             Undo
           </button>

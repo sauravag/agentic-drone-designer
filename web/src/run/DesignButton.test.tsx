@@ -39,12 +39,18 @@ test("a ready button starts the run", async () => {
   expect(onStart).toHaveBeenCalledOnce();
 });
 
-test("while starting it reads Starting… and is disabled", async () => {
+test("while starting it reads Starting…, is aria-disabled and keeps focus", async () => {
   const onStart = vi.fn();
-  render(<DesignButton blocker={null} busy onStart={onStart} />);
+  const { rerender } = render(<DesignButton blocker={null} busy={false} onStart={onStart} />);
+  const button = screen.getByRole("button", DESIGN);
+  button.focus();
 
-  const button = screen.getByRole("button", { name: "Starting…" });
-  expect(button).toBeDisabled();
+  rerender(<DesignButton blocker={null} busy onStart={onStart} />);
+
+  expect(button).toHaveAccessibleName("Starting…");
+  expect(button).toHaveAttribute("aria-disabled", "true");
+  expect(button).not.toBeDisabled();
+  expect(button).toHaveFocus();
   await userEvent.click(button);
   expect(onStart).not.toHaveBeenCalled();
 });
