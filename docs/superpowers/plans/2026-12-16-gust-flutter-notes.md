@@ -568,8 +568,10 @@ g1_epp_hand's gust rating moves 9.4 → 9.1 m/s (`task10-logs/rating-epp-head.lo
 
 EPP sizing panel against the kit's record: sizing has no fuselage, so its tail flutter panel runs from the axis
 (`spar_tube.tail_flutter_panel`; g1_epp_hand AR 2.000, L 0.576 m), while the kit's record runs it from the root rib
-(AR 1.833, L 0.513 m). The kit takes sizing's selection unchanged, so the two share the tubes; the longer sizing panel
-is the more demanding (V_f falls as AR rises).
+(AR 1.833, L 0.513 m). The kit takes sizing's selection unchanged, so the two share the tubes. Here the mismatch
+costs nothing: the kit's root-rib panel needs the same 12x10 (10x8 gives about 96 %; fix round 1, the reviewer's hand
+check). The latent edge: sizing's panel is always the longer, so its AR is always the larger, and a panel near AR 3
+could be advisory in sizing (not stiffened) yet gated in the kit's record (a shortfall for the Task 11 gate).
 
 Moves, for Task 17:
 
@@ -577,7 +579,7 @@ Moves, for Task 17:
 |---|---|---|
 | `tests/test_wing_gust_cases.py::test_g1_epp_hand_builds_its_kit_at_its_gust_rating` | failed | pins the 9.4 m/s rating and 3.615 kg; the rating is now 9.1 m/s at 3.6938 kg (stiffer V-tail spars). At 9.4 the closure refuses: insertion 68 < 72 mm |
 | `tests/test_foam_gust.py::test_the_rating_closure_counts_a_foam_check_refusal_at_the_gust` | failed | closes g1_epp_hand at 9.4 m/s, which no longer closes; re-pin at the new 9.1 m/s rating |
-| `tests/test_tail_gust_cases.py::test_g1_hand_resolves_its_kit_cycle_to_pass_one` | failed | g1_hand no longer cycles kit/no-kit: `structure_source` is "kit", not "kit (cycle-resolved; model breakdown)" (the heavier tail spars change the kit pass that closes); sized MTOW 5.9832 kg unchanged |
+| `tests/test_tail_gust_cases.py::test_g1_hand_resolves_its_kit_cycle_to_pass_one` | failed | pass-2 note mass moved; still cycle-resolved, MTOW unchanged: `structure_source` stays "kit (cycle-resolved; model breakdown)" at 5.9832 kg; the note's pass 2 moves 6.574 -> 6.606 kg (kit no: overwrap 126 mm vs 119 mm plates) and the as-built mass 6.3588 -> 6.3894 kg with the stiffer tail spars (`task10-logs/fix1-g1-hand-notes.log`, `fix1-g1-hand-x.log`) |
 | `tests/test_lightest_stock.py::test_the_g1_epp_tail_panel_keeps_the_8x6_tube` | re-pinned in Task 10 | gated, that panel now takes 10x8; the test pins the strength pick (K-35), so it now passes `require_flutter=False` |
 | `tests/test_fabrication_tail.py::test_each_tail_spar_is_the_lightest_stock_that_passes_and_fits` | re-stated in Task 10 | K-35 now reads: every lighter tube fails strength or, where gated, the flutter requirement |
 
