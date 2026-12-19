@@ -11,7 +11,7 @@ import math
 from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Callable, Final, Optional
+from typing import Any, Callable, Final, Optional, get_args
 
 import pytest
 
@@ -23,7 +23,7 @@ from src.tools.flight_control.flight_model import build_flight_model
 from src.tools.flight_control.jsbsim_exporter import lift_table
 from src.tools.flight_control.runtime import MAX_SETTLING_S
 from src.tools.flight_control.sitl_bridge import north_east_m
-from src.tools.flight_control.wind import WindEvent, gust_duration_s, wind_events
+from src.tools.flight_control.wind import WindCase, WindEvent, gust_duration_s, wind_events
 from tests.test_flight_control import load_design
 
 HOME_LAT_DEG: Final[float] = -35.36  # sitl_bridge.Home (ArduPilot's CMAC autotest site)
@@ -59,6 +59,7 @@ class _ScriptedPilot:
     def __init__(self, heading_deg: float = 30.0) -> None:
         self.t_s, self.alt_m = 100.0, 60.0
         self.lat_deg, self.lon_deg, self.heading_deg = HOME_LAT_DEG, HOME_LON_DEG, heading_deg
+        self.has_position = True
         self.rc: list[int] = [1700, 1300, 1450, 1600]
         self.log = ft.FlightLog()
         self.modes: list[tuple[float, str]] = []
@@ -114,6 +115,14 @@ def test_gust_leg_triggers_vertical_lateral_then_crosswind_and_records_them(monk
     assert [t for t, _ in triggers] == pytest.approx([first_s, first_s + gap_s, first_s + 2 * gap_s], abs=0.05)
     assert pilot.log.wind_events == [gf.WindEventRecord(e.case, t, None, e.duration_s) for t, e in triggers]
     assert pilot.t_s == pytest.approx(triggers[-1][0] + ft.STEP_HOLD_S, abs=0.05)
+
+
+def test_the_leg_refuses_to_fly_without_a_position_fix(monkeypatch: pytest.MonkeyPatch) -> None:
+    pilot = _ScriptedPilot()
+    pilot.has_position = False  # no GLOBAL_POSITION_INT yet: lat/lon would be 0, 0
+    monkeypatch.setattr(gf, "upload_leg", lambda *a: pytest.fail("uploaded a leg with no position"))
+    with pytest.raises(ft.SitlFlightError, match="no position"):
+        gf.fly_gust_leg(pilot, LEG_PARAMS, FACTS, lambda event: None)
 
 
 # --------------------------------------------------------------------------------------- the mission upload ---
@@ -195,7 +204,9 @@ def test_the_pilot_keeps_position_heading_and_cross_track() -> None:
         _message("NAV_CONTROLLER_OUTPUT", nav_roll=1.0, nav_pitch=2.0, xtrack_error=-3.5),
         _message("ATTITUDE", time_boot_ms=1_000, roll=0.0, pitch=0.0)))
     pilot = ft.SitlPilot(conn)
+    assert not pilot.has_position
     pilot.pump()
+    assert pilot.has_position
     assert (pilot.lat_deg, pilot.lon_deg, pilot.heading_deg) == (pytest.approx(-35.36), pytest.approx(149.16), 90.0)
     assert pilot.log.samples[-1].xtrack_m == -3.5 and pilot.log.samples[-1].alt_m == 42.0
 
@@ -250,6 +261,7 @@ def _case(scores: tuple[gf.GustCaseScore, ...], case: str) -> gf.GustCaseScore:
 def test_a_clean_leg_passes_every_case() -> None:
     scores = gf.score_gust_cases(_gust_log(), LIMITS)
     assert [s.case for s in scores] == ["vertical_gust", "lateral_gust", "crosswind"]
+    assert gf.GUST_CASES == get_args(WindCase)  # one list of cases, wind.py's
     assert all(s.passed and not s.limit_exceeded for s in scores)
     assert all(s.track_settled and s.altitude_settled and s.time_above_stall_s == 0.0 for s in scores)
 
@@ -310,6 +322,28 @@ def test_a_track_that_never_settles_is_reported_with_its_residual_and_passes() -
     crosswind = _case(scores, "crosswind")
     assert crosswind.track_recovery_s == ft.STEP_HOLD_S and not crosswind.track_settled
     assert crosswind.track_residual_m == 5.0 and crosswind.passed
+
+
+@pytest.mark.parametrize("cut", ["truth", "telemetry"])
+def test_a_log_that_stops_inside_the_window_is_an_error_not_a_score(cut: str) -> None:
+    # A flight log that ends mid-window cannot show a stall still there at the window's end: the case fails with
+    # an error instead of being scored on the part it has.
+    log = _gust_log()
+    stop_s: float = CASE_ONSETS["crosswind"] + ft.STEP_HOLD_S / 2
+    if cut == "truth":
+        log.truth[:] = [s for s in log.truth if s["t_s"] <= stop_s + BRIDGE_OFFSET_S]
+    else:
+        log.samples[:] = [s for s in log.samples if s.t_s <= stop_s]
+    crosswind = _case(gf.score_gust_cases(log, LIMITS), "crosswind")
+    assert crosswind.error is not None and "window not complete" in crosswind.error and not crosswind.passed
+    assert _case(gf.score_gust_cases(log, LIMITS), "lateral_gust").passed  # earlier windows are whole
+
+
+def test_a_case_with_an_error_fails_without_claiming_a_limit() -> None:
+    # Ruling (review M1): limit_exceeded is (a) attitude or (b) a sustained stall only; an unflown case fails through
+    # passed/error, since no retune fixes a flight that never flew.
+    case = _case(gf.score_gust_cases(_gust_log(cases=("vertical_gust",)), LIMITS), "crosswind")
+    assert case.error == "not flown" and not case.passed and not case.limit_exceeded
 
 
 def test_an_event_never_reached_scores_as_not_flown() -> None:
@@ -439,12 +473,12 @@ def test_g1_flies_the_gust_leg_and_its_pitot_sees_the_gust(tmp_path: Path, monke
                                                            "scores": [asdict(s) for s in scores]}, indent=1))
     assert [s.case for s in scores] == ["vertical_gust", "lateral_gust", "crosswind"]
     assert all(s.error is None for s in scores), scores
-    assert next(s for s in scores if s.case == "vertical_gust").passed, scores  # ruling 2026-12-19
+    assert all(s.passed for s in scores), scores  # ruling 2026-12-19: G1 passes every case
     vertical = next(r for r in log.wind_events if r.case == "vertical_gust")
     assert vertical.bridge_t_s is not None
     hold_s: float = vertical.duration_s + ft.STEP_HOLD_S
     pitot = [v for t, v in _pitot_airspeeds(tmp_path / "g1") if vertical.pilot_t_s <= t <= vertical.pilot_t_s + hold_s]
     ground = [v for t, v in _ground_speeds(log.truth) if vertical.bridge_t_s <= t <= vertical.bridge_t_s + hold_s]
     assert max(pitot) > max(ground), (pitot, ground)
-    crosswind = next(r for r in log.wind_events if r.case == "crosswind")
-    assert any(s.xtrack_m != 0.0 for s in log.samples if s.t_s >= crosswind.pilot_t_s)
+    crosswind = next(s for s in scores if s.case == "crosswind")
+    assert crosswind.track_recovery_s > 0.0  # the tracked leg's cross-track left its band in the crosswind
