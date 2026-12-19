@@ -16,6 +16,7 @@ from src.tools.fabrication.rib_outline import notched_profile
 from src.tools.fabrication.skin import max_skin_radius_m
 from src.tools.fabrication.surface_holes import line_lean
 from src.tools.fabrication.tubes import MIN_WEB_M, SparPlan, SparSegment, plan_spar, spar_member_at
+from src.tools.fabrication.tail_spars import tail_spar_tubes
 from src.tools.fabrication.wing_parts import (
     AILERON_HINGE_FRACTION,
     TAIL_HINGE_FRACTION,
@@ -23,7 +24,6 @@ from src.tools.fabrication.wing_parts import (
     spar_depth_at,
     tail_ribs,
     tail_root_radius_m,
-    tail_spar_tubes,
     wing_ribs,
 )
 from src.tools.fabrication.wing_stiffness import dbox_web_x_m

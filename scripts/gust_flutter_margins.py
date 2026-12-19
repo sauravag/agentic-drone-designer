@@ -43,7 +43,8 @@ from src.tools.fabrication.structure_checks import (  # noqa: E402
 from src.tools.fabrication.tubes import (  # noqa: E402
     KitUnavailable, SparPlan, SparSegment, gust_load_case, load_cases, member_at, tube_ratio,
 )
-from src.tools.fabrication.wing_parts import panel_start_m, tail_spar_tubes  # noqa: E402
+from src.tools.fabrication.tail_spars import tail_spar_tubes  # noqa: E402
+from src.tools.fabrication.wing_parts import panel_start_m  # noqa: E402
 from src.tools.sizing.errors import SizingDivergenceError  # noqa: E402
 from src.tools.structures.flutter import FlutterEstimate, required_flutter_speed_ms  # noqa: E402
 from src.tools.structures.gust_basis import (  # noqa: E402

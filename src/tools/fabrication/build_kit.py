@@ -103,6 +103,7 @@ from src.tools.fabrication.spar_inserts import (CutLengths, insert_host_label, i
 from src.tools.fabrication.rib_outline import camber_point
 from src.tools.fabrication.structure_checks import flutter_altitude_m, structure_checks, tail_members_from_tubes
 from src.tools.fabrication.tail_boom import BoomTipMass, tail_boom_check
+from src.tools.fabrication.tail_spars import tail_spar_tubes
 from src.tools.fabrication.tubes import (
     FIT_EPS_M,
     ROOT_SPAN_M,
@@ -121,7 +122,6 @@ from src.tools.fabrication.wing_parts import (
     TailSpars,
     first_rib_without_hole,
     tail_spar_depth_end_m,
-    tail_spar_tubes,
     clear_rib_stations,
     fin_mounts,
     panel_rib_stations,

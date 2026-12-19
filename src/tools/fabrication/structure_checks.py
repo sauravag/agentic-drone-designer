@@ -135,7 +135,7 @@ def tail_flutter(layout: AircraftLayout, surface: PlacedTailSurface, members: Se
 def tail_flutter_accept(sizing: SizingOutput, layout: AircraftLayout, surface: PlacedTailSurface,
                         tail_airfoil: AirfoilShape, settings: FabricationSettings) -> Callable[[TubeStock], bool]:
     """Task 10: which stock tubes close `surface`'s flutter requirement, for the tail spar choice
-    (`wing_parts.tail_spar_tubes`). Gating is decided once, on the panel: outside TN 4197's calibrated range every tube
+    (`tail_spars.tail_spar_tubes`). Gating is decided once, on the panel: outside TN 4197's calibrated range every tube
     is accepted (advisory). Inside it, a tube is accepted when its estimate (`tail_flutter`, the member as the kit runs
     it, `tail_spar_end_m`) reaches 1.22 V_D; a tube that ends inboard of the 50 % station gets no credit and is not."""
     if not flutter.in_calibrated_range(tail_panel_geometry(layout, surface, tail_airfoil, settings)):

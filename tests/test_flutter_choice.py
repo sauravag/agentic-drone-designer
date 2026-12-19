@@ -21,7 +21,7 @@ from src.tools.fabrication import structure_checks
 from src.tools.fabrication.structure_checks import flutter_altitude_m, tail_members_from_tubes
 from src.tools.fabrication.tubes import KitUnavailable, SparPlan
 from src.tools.fabrication import wing_stiffness
-from src.tools.fabrication.wing_parts import tail_spar_tubes
+from src.tools.fabrication.tail_spars import tail_spar_tubes
 from src.tools.fabrication.wing_stiffness import WingStiffness, stiffen_spar
 from src.tools.sizing.epp_mass import wing_spar_inputs
 from src.tools.sizing.mission_solver import size_aircraft

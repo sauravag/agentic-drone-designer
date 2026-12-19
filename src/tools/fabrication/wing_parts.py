@@ -9,7 +9,7 @@ rib's outboard face. The
 root rib also carries the R36 wing bolt hole, and the captive-nut plate `NP-R` / `NP-L` is glued to its outboard face
 (`wing_retention`).
 Each tail surface's ribs carry its own stock spar, strength-sized at the root for the R35 tail load
-(`tail_spar_tubes`), wherever it fits the local depth. Tail ribs are placed in each panel's own frame
+(`tail_spars.tail_spar_tubes`), wherever it fits the local depth. Tail ribs are placed in each panel's own frame
 (`panel_planform`, `panel_point`): a V-tail panel runs from the boom axis along its dihedral, its ribs square to it.
 """
 
@@ -23,7 +23,6 @@ from typing import Callable, Final, Mapping, Optional, Sequence
 import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings, PartFamily, TubeStock
-from src.schemas.state import SizingOutput
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape, load_airfoil
 from src.tools.aero_cad.layout import (
     AILERON_CHORD_FRACTION,
@@ -67,7 +66,6 @@ from src.tools.fabrication.surface_holes import (
     oblique_hole,
     placed_hole,
 )
-from src.tools.fabrication.tail_boom import tail_panel_load_n
 from src.tools.fabrication.tubes import (
     FIT_EPS_M,
     MIN_WEB_M,
@@ -75,8 +73,6 @@ from src.tools.fabrication.tubes import (
     SparPlan,
     boom_tube,
     depth_limit_m,
-    elliptic_root_moment_nm,
-    smallest_passing,
     spar_member_at,
     usable_depth_m,
 )
@@ -618,55 +614,6 @@ def panel_start_m(layout: AircraftLayout, surface: PlacedTailSurface, settings: 
 
 
 TailSpars = Mapping[str, TubeStock]  # R35: each tail surface's stock spar (one for all its panels), by surface name
-TailSparLoads = Mapping[str, float]  # bending moment at each surface's panel spar root (N m), by surface name
-
-
-def tail_spar_loads(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> TailSparLoads:
-    """Each panel lifts its design load (`tail_panel_load_n`: the larger of R35's q_max S_panel CL_max and its gust
-    load; half of a mirrored surface, all of a fin), elliptically along it; the spar's moment is taken where it
-    starts (`panel_start_m`)."""
-    return {t.name: elliptic_root_moment_nm(tail_panel_load_n(sizing, layout, t, settings), t.planform.semi_span_m,
-                                            panel_start_m(layout, t, settings))
-            for t in layout.tail_surfaces}
-
-
-def _surface_wording(surface: PlacedTailSurface) -> tuple[str, str]:
-    """(surface, station) names for messages."""
-    if not surface.planform.is_symmetric:
-        return "fin", "height"
-    return ("V-tail", "s") if has_root_block(surface) else ("horizontal tail", "y")
-
-
-def _tail_spar_tube(surface: PlacedTailSurface, root_m: float, moment_nm: float, airfoil: AirfoilShape,
-                    settings: FabricationSettings, flutter_ok: Callable[[TubeStock], bool]) -> TubeStock:
-    """The lightest stock tube or rod that carries `moment_nm` at the root, fits the root's usable depth and closes
-    the flutter requirement (`flutter_ok`); when none closes it, the lightest passing strength (the shortfall is
-    reported by the structure checks, never refused)."""
-    depth = spar_depth_at(panel_planform(surface), airfoil, settings, root_doubler_m=None)(root_m)
-    cases = ((moment_nm, 0.0),)
-    tube = smallest_passing(cases, depth, settings, flutter_ok) or smallest_passing(cases, depth, settings)
-    if tube is None:
-        name, station = _surface_wording(surface)
-        raise KitUnavailable(
-            f"tail spar: no stock tube or rod carries the {name} load ({moment_nm:.1f} N·m) within its "
-            f"{depth * 1e3:.1f} mm root depth at {station} = {root_m:.3f} m"
-        )
-    return tube
-
-
-def tail_spar_tubes(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
-                    settings: FabricationSettings) -> TailSpars:
-    """R35: each tail surface's panel spar, strength-sized at its root (`tail_spar_loads`) and, where its panel is
-    gated, stiff enough for flutter (`structure_checks.tail_flutter_accept`, Task 10). A spar runs out to where the
-    depth stops admitting it (`_tail_surface_ribs`); the moment falls outboard, so the root check covers it."""
-    from src.tools.fabrication.structure_checks import tail_flutter_accept  # noqa: PLC0415 (it imports this module)
-
-    loads = tail_spar_loads(sizing, layout, settings)
-    return {t.name: _tail_spar_tube(t, panel_start_m(layout, t, settings), loads[t.name], airfoil, settings,
-                                    tail_flutter_accept(sizing, layout, t, airfoil, settings))
-            for t in layout.tail_surfaces}
-
-
 def _tail_surface_ribs(
     prefix: str, surface: SurfacePlanform, place: Callable[[int, float], bd.Location], start_m: float,
     airfoil: AirfoilShape, tube: TubeStock, settings: FabricationSettings,
@@ -789,8 +736,8 @@ def fin_mounts(layout: AircraftLayout) -> tuple[KitPart, ...]:
 def tail_ribs(layout: AircraftLayout, airfoil: AirfoilShape, spars: TailSpars,
               settings: FabricationSettings) -> tuple[KitPart, ...]:
     """Each tail surface's ribs in layout order (horizontal tail `HR-…`/`HL-…`, fin `V-…`, V-tail `VR-…`/`VL-…`,
-    split at the hinge), each carrying its surface's spar from `spars` (`tail_spar_tubes`), then, where the boom
-    limits a fin root, the fin mount `TM-1` (R20).
+    split at the hinge), each carrying its surface's spar from `spars` (`tail_spars.tail_spar_tubes`), then, where
+    the boom limits a fin root, the fin mount `TM-1` (R20).
 
     `airfoil` is the tail section (`layout.TAIL_AIRFOIL_NAME` for OpenVSP-built tails). Fin ribs start on top of
     the mount plate, or on the fuselage skin; V-tail panels start at the root block's faces (or the skin).

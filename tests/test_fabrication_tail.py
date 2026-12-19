@@ -15,12 +15,11 @@ from src.tools.fabrication.tubes import (
 )
 from src.tools.fabrication import structure_checks
 from src.tools.fabrication.structure_checks import tail_flutter_accept
+from src.tools.fabrication.tail_spars import tail_spar_loads, tail_spar_tubes
 from src.tools.fabrication.wing_parts import (
     fin_start_m,
     spar_depth_at,
     tail_root_radius_m,
-    tail_spar_loads,
-    tail_spar_tubes,
 )
 from src.units import G0
 
