@@ -1,0 +1,165 @@
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+
+import { NETWORK_ERROR_MESSAGE } from "../api/client";
+import type { MissionAction } from "../mission/missionState";
+import { fakeFetch } from "../test/fakeFetch";
+import { parseResponse } from "../test/fixtures";
+import { useMissionChat } from "./useMissionChat";
+
+const KNOWN_KEYS: ReadonlySet<string> = new Set(["endurance_hours", "payload_mass_kg"]);
+const PARSE_ROUTE = "POST /api/parse";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function renderChat() {
+  const dispatch = vi.fn<(action: MissionAction) => void>();
+  const { result } = renderHook(() => useMissionChat(dispatch, KNOWN_KEYS));
+  return { dispatch, result };
+}
+
+function actionTypes(dispatch: ReturnType<typeof vi.fn>): string[] {
+  return dispatch.mock.calls.map(([action]) => (action as MissionAction).type);
+}
+
+test("send posts the text and applies the parse", async () => {
+  const response = parseResponse({ fields: { endurance_hours: 6 } });
+  const { calls } = fakeFetch({ [PARSE_ROUTE]: { status: 200, json: response } });
+  const { dispatch, result } = renderChat();
+
+  let sent = false;
+  await act(async () => {
+    sent = await result.current.send("2 hours");
+  });
+
+  expect(sent).toBe(true);
+  expect(calls[0]!.body).toEqual({ text: "2 hours" });
+  expect(actionTypes(dispatch)).toEqual(["userMessage", "applyParse"]);
+  expect(dispatch).toHaveBeenNthCalledWith(1, { type: "userMessage", text: "2 hours" });
+  expect(dispatch).toHaveBeenNthCalledWith(2, { type: "applyParse", response, knownKeys: KNOWN_KEYS });
+  expect(result.current.busy).toBe(false);
+});
+
+test("a clarification is applied so it shows as the agent's reply", async () => {
+  const response = parseResponse({ status: "clarification", clarification: "Fixed-wing or multirotor?" });
+  fakeFetch({ [PARSE_ROUTE]: { status: 200, json: response } });
+  const { dispatch, result } = renderChat();
+
+  await act(async () => {
+    await result.current.send("a drone");
+  });
+
+  expect(dispatch).toHaveBeenLastCalledWith({ type: "applyParse", response, knownKeys: KNOWN_KEYS });
+});
+
+test("send after a preview of the same text reuses it", async () => {
+  const response = parseResponse({ fields: { endurance_hours: 6 } });
+  const { calls } = fakeFetch({ [PARSE_ROUTE]: { status: 200, json: response } });
+  const { dispatch, result } = renderChat();
+
+  await act(async () => {
+    await result.current.runPreview("x");
+  });
+  expect(result.current.preview).toEqual({ text: "x", response });
+  expect(dispatch).not.toHaveBeenCalled();
+
+  await act(async () => {
+    await result.current.send("x");
+  });
+
+  expect(calls).toHaveLength(1);
+  expect(actionTypes(dispatch)).toEqual(["userMessage", "applyParse"]);
+  expect(result.current.preview).toBeNull();
+});
+
+test("send after a preview of different text parses again", async () => {
+  const { calls } = fakeFetch({ [PARSE_ROUTE]: { status: 200, json: parseResponse({}) } });
+  const { result } = renderChat();
+
+  await act(async () => {
+    await result.current.runPreview("x");
+  });
+  await act(async () => {
+    await result.current.send("y");
+  });
+
+  expect(calls.map((c) => c.body)).toEqual([{ text: "x" }, { text: "y" }]);
+});
+
+test("a rate-limited send posts the server message and keeps the text", async () => {
+  const message = "Too many descriptions in a minute. Wait a moment and try again.";
+  fakeFetch({ [PARSE_ROUTE]: { status: 429, json: { error: "rate_limited", message, field_errors: [] } } });
+  const { dispatch, result } = renderChat();
+
+  let sent: boolean | undefined;
+  await act(async () => {
+    sent = await result.current.send("x");
+  });
+
+  expect(sent).toBe(false);
+  expect(dispatch).toHaveBeenLastCalledWith({ type: "error", message, details: [] });
+  expect(result.current.busy).toBe(false);
+});
+
+test("an LLM failure and a network failure each post a readable error", async () => {
+  fakeFetch({ [PARSE_ROUTE]: { status: 502, json: { error: "llm_failed", message: "The LLM call failed." } } });
+  const { dispatch, result } = renderChat();
+  await act(async () => {
+    await result.current.send("x");
+  });
+  expect(dispatch).toHaveBeenLastCalledWith({ type: "error", message: "The LLM call failed.", details: [] });
+
+  fakeFetch({});
+  await act(async () => {
+    await result.current.send("x");
+  });
+  expect(dispatch).toHaveBeenLastCalledWith({ type: "error", message: NETWORK_ERROR_MESSAGE, details: [] });
+});
+
+test("a failed preview sets previewError and posts nothing", async () => {
+  fakeFetch({});
+  const { dispatch, result } = renderChat();
+
+  await act(async () => {
+    await result.current.runPreview("x");
+  });
+
+  expect(result.current.previewError).toBe(NETWORK_ERROR_MESSAGE);
+  expect(result.current.preview).toBeNull();
+  expect(dispatch).not.toHaveBeenCalled();
+});
+
+test("a second call while one is in flight is ignored", async () => {
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { calls } = fakeFetch({ [PARSE_ROUTE]: { status: 200, json: parseResponse({}) } });
+  const routedFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => {
+    await gate;
+    return routedFetch(...args);
+  });
+  const { result } = renderChat();
+
+  let first: Promise<boolean> | undefined;
+  let second: boolean | undefined;
+  await act(async () => {
+    first = result.current.send("x");
+  });
+  expect(result.current.busy).toBe(true);
+  await act(async () => {
+    second = await result.current.send("x");
+    await result.current.runPreview("x");
+  });
+  await act(async () => {
+    release!();
+    await first;
+  });
+
+  expect(second).toBe(false);
+  expect(calls).toHaveLength(1);
+  expect(result.current.busy).toBe(false);
+});

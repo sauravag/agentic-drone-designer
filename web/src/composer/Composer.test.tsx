@@ -1,0 +1,154 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
+import { expect, test, vi } from "vitest";
+
+import { META_DOCKER, META_HOST, parseResponse } from "../test/fixtures";
+import { Composer } from "./Composer";
+
+const MAX_CHARS = 2000;
+const BOX_LABEL = "Describe the mission";
+
+type ComposerProps = ComponentProps<typeof Composer>;
+
+function renderComposer(overrides: Partial<ComposerProps> = {}) {
+  const onSend = vi.fn<(text: string) => Promise<boolean>>().mockResolvedValue(true);
+  const onPreview = vi.fn<(text: string) => void>();
+  const user = userEvent.setup();
+  const view = render(
+    <Composer
+      maxChars={MAX_CHARS}
+      llm={META_DOCKER.llm}
+      busy={false}
+      preview={null}
+      previewError={null}
+      onPreview={onPreview}
+      onSend={onSend}
+      {...overrides}
+    />,
+  );
+  return { onSend, onPreview, user, view, box: screen.getByLabelText(BOX_LABEL) };
+}
+
+test("Enter sends the trimmed text and clears the box on success", async () => {
+  const { onSend, user, box } = renderComposer();
+
+  await user.type(box, "  carry 1 kg for 2 h  {Enter}");
+
+  expect(onSend).toHaveBeenCalledWith("carry 1 kg for 2 h");
+  expect(box).toHaveValue("");
+});
+
+test("the Send button sends too", async () => {
+  const { onSend, user, box } = renderComposer();
+
+  await user.type(box, "carry 1 kg");
+  await user.click(screen.getByRole("button", { name: "Send" }));
+
+  expect(onSend).toHaveBeenCalledWith("carry 1 kg");
+});
+
+test("Shift+Enter adds a new line", async () => {
+  const { onSend, user, box } = renderComposer();
+
+  await user.type(box, "line one{Shift>}{Enter}{/Shift}line two");
+
+  expect(onSend).not.toHaveBeenCalled();
+  expect(box).toHaveValue("line one\nline two");
+});
+
+test("a failed send keeps the text", async () => {
+  const onSend = vi.fn<(text: string) => Promise<boolean>>().mockResolvedValue(false);
+  const { user, box } = renderComposer({ onSend });
+
+  await user.type(box, "carry 1 kg{Enter}");
+
+  expect(onSend).toHaveBeenCalledWith("carry 1 kg");
+  expect(box).toHaveValue("carry 1 kg");
+});
+
+test("Send and Preview are disabled for blank text", async () => {
+  const { onSend, user, box } = renderComposer();
+
+  await user.type(box, "   {Enter}");
+
+  expect(onSend).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
+});
+
+test("a busy composer does not send", async () => {
+  const { onSend, user, box } = renderComposer({ busy: true });
+
+  await user.type(box, "carry 1 kg{Enter}");
+
+  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  expect(onSend).not.toHaveBeenCalled();
+});
+
+test("no LLM: the box is disabled with the reason and the README pointer", () => {
+  renderComposer({ llm: META_HOST.llm });
+
+  expect(screen.getByLabelText(BOX_LABEL)).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
+  expect(screen.getByText("No LLM key is set. See “Choosing the LLM” in the README.")).toBeInTheDocument();
+});
+
+test("no LLM and no stated problem: a default reason", () => {
+  renderComposer({ llm: { available: false, label: null, problem: null } });
+
+  expect(screen.getByText("No LLM is configured. See “Choosing the LLM” in the README.")).toBeInTheDocument();
+});
+
+test("caps the description at the schema limit and counts characters", async () => {
+  const { user, box } = renderComposer();
+
+  expect(box).toHaveAttribute("maxLength", String(MAX_CHARS));
+  expect(box).toHaveAttribute(
+    "placeholder",
+    "Describe the mission, e.g. carry 1 kg for 2 hours, 15 km out, runway take-off…",
+  );
+  expect(screen.getByText(`0 / ${MAX_CHARS}`)).toBeInTheDocument();
+  await user.type(box, "abc");
+  expect(screen.getByText(`3 / ${MAX_CHARS}`)).toBeInTheDocument();
+});
+
+test("Preview shows what would be filled without sending", async () => {
+  const { onSend, onPreview, user, box, view } = renderComposer();
+  await user.type(box, " endurance 6 h ");
+  await user.click(screen.getByRole("button", { name: "Preview" }));
+  expect(onPreview).toHaveBeenCalledWith("endurance 6 h");
+  expect(onSend).not.toHaveBeenCalled();
+
+  const preview = parseResponse({ chips: [{ field: "endurance_hours", label: "Endurance (h)", text: "6" }] });
+  view.rerender(
+    <Composer
+      maxChars={MAX_CHARS}
+      llm={META_DOCKER.llm}
+      busy={false}
+      preview={preview}
+      previewError={null}
+      onPreview={onPreview}
+      onSend={onSend}
+    />,
+  );
+  expect(screen.getByText("Preview:")).toBeInTheDocument();
+  expect(screen.getByText("Endurance (h): 6")).toBeInTheDocument();
+  expect(screen.getByText("Send to fill the sheet.")).toBeInTheDocument();
+  expect(onSend).not.toHaveBeenCalled();
+});
+
+test("a preview error shows as a status line", () => {
+  renderComposer({ previewError: "The LLM call failed." });
+
+  expect(screen.getByRole("status")).toHaveTextContent("The LLM call failed.");
+});
+
+test("chip text renders literally, never as HTML", () => {
+  const preview = parseResponse({ chips: [{ field: "x", label: "<b>L</b>", text: "<img src=x>" }] });
+  const { view } = renderComposer({ preview });
+
+  expect(screen.getByText("<b>L</b>: <img src=x>")).toBeInTheDocument();
+  expect(view.container.querySelector("img, b")).toBeNull();
+});
