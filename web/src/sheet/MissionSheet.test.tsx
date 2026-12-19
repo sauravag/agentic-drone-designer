@@ -7,6 +7,7 @@ import type { FieldValue, Origin, Schema } from "../api/types";
 import { SCHEMA, withExtraChoiceField } from "../test/fixtures";
 import { MissionSheet, ORIGIN_WORDS } from "./MissionSheet";
 import { buildSheetModel } from "./sheetModel";
+import sheetCss from "./MissionSheet.css?raw";
 import { sheetErrors } from "./validate";
 
 type SheetProps = ComponentProps<typeof MissionSheet>;
@@ -99,9 +100,9 @@ test("junk text commits null and shows the error", async () => {
   await user.type(input, "12abc{Enter}");
   expect(onEdit).toHaveBeenCalledExactlyOnceWith("endurance_hours", null);
   rerender({ values: { ...SCHEMA.defaults, endurance_hours: null }, errors: new Map([["endurance_hours", "Enter a number."]]) });
-  expect(screen.getByText("Enter a number.")).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("Enter a number.");
   expect(input).toHaveAttribute("aria-invalid", "true");
-  expect(input.getAttribute("aria-describedby")?.split(" ")).toEqual(["endurance_hours-bounds", "endurance_hours-error"]);
+  expect(input.getAttribute("aria-describedby")?.split(" ")).toEqual(["field-endurance_hours-bounds", "field-endurance_hours-error"]);
   // The junk stays in the box so the person can see what to fix.
   expect(input).toHaveValue("12abc");
 });
@@ -115,6 +116,21 @@ test("Escape restores the shown value without committing", async () => {
   expect(input).toHaveValue("2.0");
   await user.tab();
   expect(onEdit).not.toHaveBeenCalled();
+});
+
+test("a no-op commit shows the stored value again, formatted", async () => {
+  const { onEdit, user } = renderSheet();
+  const input = screen.getByLabelText("Endurance (h)");
+  await user.clear(input);
+  await user.type(input, "2.0000");
+  await user.tab();
+  expect(onEdit).not.toHaveBeenCalled();
+  expect(input).toHaveValue("2.0");
+});
+
+test("a long label wraps instead of being cut off", () => {
+  const labelRule = /\.sheet-row-text label\s*{([^}]*)}/.exec(sheetCss)?.[1] ?? "";
+  expect(labelRule).not.toMatch(/text-overflow|nowrap/);
 });
 
 test("a number field shows a new value that arrives from outside", () => {
@@ -181,15 +197,23 @@ test("a text field commits on Enter or leaving, only when changed", async () => 
 
 test("hostile text renders literally", () => {
   const hostile = "<img src=x onerror=alert(1)>";
-  const { container } = renderSheet({ values: { ...SCHEMA.defaults, mission_name: hostile } });
+  const schema: Schema = { ...SCHEMA, labels: { ...SCHEMA.labels, endurance_hours: `<b>${hostile}</b>` },
+    sections: SCHEMA.sections.map((section) => ({ ...section,
+      fields: section.fields.map((f) => (f.key === "endurance_hours" ? { ...f, label: `<b>${hostile}</b>` } : f)) })) };
+  const errors = new Map([["endurance_hours", `<script>alert(2)</script>${hostile}`]]);
+  const { container } = render(
+    <MissionSheet {...props(schema, { values: { ...schema.defaults, mission_name: hostile }, errors })} />,
+  );
   expect(screen.getByLabelText("Mission name")).toHaveValue(hostile);
-  expect(container.querySelector("img")).toBeNull();
+  expect(screen.getByText(`<b>${hostile}</b>`).tagName).toBe("LABEL");
+  expect(screen.getByRole("alert")).toHaveTextContent(`<script>alert(2)</script>${hostile}`);
+  expect(container.querySelector("img, b, script")).toBeNull();
 });
 
 test("the collapse button reports and toggles its state", async () => {
   const onToggleCollapsed = vi.fn();
   const { user, container } = renderSheet({ onToggleCollapsed });
-  const button = screen.getByRole("button", { name: "Show fields" });
+  const button = screen.getByRole("button", { name: "Fields" });
   expect(button).toHaveAttribute("aria-expanded", "true");
   expect(container.querySelector(`#${button.getAttribute("aria-controls")}`)).not.toBeNull();
   await user.click(button);
@@ -203,7 +227,7 @@ test("collapsed, only the header and the collapse button render", () => {
     </MissionSheet>,
   );
   expect(screen.getByRole("heading", { name: "Mission sheet" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Show fields" })).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByRole("button", { name: "Fields" })).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   expect(screen.queryByRole("list", { name: "Field origins" })).not.toBeInTheDocument();
   expect(screen.queryByText("assumptions here")).not.toBeInTheDocument();

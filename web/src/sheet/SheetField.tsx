@@ -108,8 +108,8 @@ function Control({ field, value, onCommit, ...control }: ControlSwitchProps) {
 /** One sheet row: label, origin in words, bounds for numbers, the control and any error. */
 export function SheetField({ field, value, origin, error, onCommit }: SheetFieldProps) {
   const inputId = `field-${field.key}`;
-  const boundsId = `${field.key}-bounds`;
-  const errorId = `${field.key}-error`;
+  const boundsId = `${inputId}-bounds`;
+  const errorId = `${inputId}-error`;
   const bounds = field.kind === "number" ? boundsText(field.min, field.max) : null;
   // Only ids that exist on the page: the bounds for numbers, the error while there is one.
   const describedBy = [bounds !== null ? boundsId : null, error !== null ? errorId : null]
@@ -129,7 +129,7 @@ export function SheetField({ field, value, origin, error, onCommit }: SheetField
         <Control id={inputId} invalid={error !== null} describedBy={describedBy} field={field} value={value}
           onCommit={onCommit} />
       </div>
-      {error !== null && <p id={errorId} className="sheet-error">{error}</p>}
+      {error !== null && <p id={errorId} className="sheet-error" role="alert">{error}</p>}
     </div>
   );
 }

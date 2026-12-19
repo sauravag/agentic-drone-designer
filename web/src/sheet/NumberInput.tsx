@@ -31,6 +31,8 @@ export function NumberInput({ id, value, format, invalid, describedBy, onCommit 
   const commit = (): void => {
     const parsed = parseNumberText(draft);
     if (!Object.is(parsed, value)) onCommit(parsed);
+    // Nothing changed ("2.0000" for 2): show the stored value as the store formats it. Junk stays for the error.
+    else if (parsed !== null) setDraft(shownText(value, format));
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {

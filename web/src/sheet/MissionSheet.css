@@ -124,12 +124,11 @@
   min-width: 0;
 }
 
+/* Long labels wrap rather than being cut off, so the full text is always readable. */
 .sheet-row-text label {
-  overflow: hidden;
   color: var(--text);
   font-size: 12.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .sheet-row-meta {

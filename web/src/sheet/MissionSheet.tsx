@@ -76,7 +76,7 @@ export function MissionSheet(props: MissionSheetProps) {
         <button type="button" className="sheet-toggle" aria-expanded={!collapsed} aria-controls={BODY_ID}
           onClick={onToggleCollapsed}>
           <span aria-hidden="true">{collapsed ? "⇤" : "⇥"}</span>
-          <span className="visually-hidden">Show fields</span>
+          <span className="visually-hidden">Fields</span>
         </button>
       </header>
       {!collapsed && (
