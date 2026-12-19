@@ -1,9 +1,13 @@
 import type { ReactNode } from "react";
 
+import { nameOrUntitled } from "../format/text";
 import { ThemeToggle } from "../theme/ThemeToggle";
 
 export interface TopBarProps {
-  /** The sheet's mission name, shown verbatim (as text) and cut with an ellipsis when it is too long. */
+  /**
+   * The sheet's mission name, shown verbatim (as text) and cut with an ellipsis when it is too long; a blank one shows
+   * the rail's "Untitled mission".
+   */
   missionName: string;
   /** True while in setup: the design has not started yet. */
   draft: boolean;
@@ -12,9 +16,10 @@ export interface TopBarProps {
 }
 
 export function TopBar({ missionName, draft, design }: TopBarProps): JSX.Element {
+  const shown = nameOrUntitled(missionName);
   return (
     <header className="topbar">
-      <h1 className="topbar-name" title={missionName}>{missionName}</h1>
+      <h1 className="topbar-name" title={shown}>{shown}</h1>
       {draft && <span className="topbar-pill">Draft</span>}
       <div className="topbar-actions">
         <ThemeToggle />

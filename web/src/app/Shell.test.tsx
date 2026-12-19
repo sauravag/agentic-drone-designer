@@ -378,3 +378,13 @@ test("after Undo, focus moves to the note's Undone in place of the button", asyn
 
   expect(within(log()).getByText("Undone")).toHaveFocus();
 });
+
+test("a blank mission name shows the rail's Untitled mission placeholder in the top bar too", async () => {
+  const { user } = renderShell(META_HOST, STARTED);
+
+  await user.clear(screen.getByLabelText("Mission name"));
+  await user.tab();
+
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Untitled mission");
+  expect(within(screen.getByRole("navigation")).getByText("Untitled mission")).toBeInTheDocument();
+});

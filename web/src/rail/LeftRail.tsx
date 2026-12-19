@@ -5,6 +5,7 @@
 import { useId } from "react";
 
 import type { Meta, RunListItem } from "../api/types";
+import { nameOrUntitled } from "../format/text";
 import "./LeftRail.css";
 
 export type Tone = "good" | "warn" | "bad" | "neutral";
@@ -19,18 +20,12 @@ export const STATUS_TONES: Record<string, Tone> = {
   running: "neutral",
 };
 
-const UNTITLED = "Untitled mission";
 const AVAILABLE = "available";
 const NOT_AVAILABLE = "not available here";
 
 /** Own keys only, so a status such as "constructor" can't pick up an Object prototype member. */
 function toneFor(status: string): Tone {
   return Object.hasOwn(STATUS_TONES, status) ? STATUS_TONES[status]! : "neutral";
-}
-
-/** The server's name verbatim; only a blank one is replaced, so the row never reads as a bare status. */
-function nameOrUntitled(name: string): string {
-  return name.trim() === "" ? UNTITLED : name;
 }
 
 interface Capability {

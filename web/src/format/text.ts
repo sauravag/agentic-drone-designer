@@ -11,3 +11,11 @@ export function clipToChars(value: string, max: number): string {
   const points = [...value];
   return points.length <= max ? value : points.slice(0, max).join("");
 }
+
+/** What a blank mission name shows as, in the rail and the top bar alike. */
+export const UNTITLED_MISSION = "Untitled mission";
+
+/** The name verbatim; only a blank one is replaced, so a title never reads as empty. */
+export function nameOrUntitled(name: string): string {
+  return name.trim() === "" ? UNTITLED_MISSION : name;
+}
