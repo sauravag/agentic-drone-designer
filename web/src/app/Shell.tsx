@@ -112,7 +112,9 @@ function useDesignStart({ state, dispatch, depth, model, gate, scope }: DesignSt
   };
 
   const newDesign = (): void => {
-    scope.renew(); // cancels a parse, preview or start still in flight; their late answers are dropped
+    // Cancels a parse, preview or start still in flight; their late answers are dropped. A start the server has
+    // already accepted keeps running there regardless, and shows up in the rail's history.
+    scope.renew();
     dispatch({ type: "newDesign" });
     setMoment(SETUP);
     setSheetCollapsed(false);

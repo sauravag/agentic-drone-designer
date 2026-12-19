@@ -555,6 +555,9 @@ cd web && npm ci && npm run dev        # UI on http://127.0.0.1:5173 (proxies /a
 The Setup screen works (references, mission sheet, description parsing, Design aircraft); progress, results and
 packaging come in later phases. `cd web && npm test` runs the front-end tests.
 
+Known limitation: New design drops a start that is still on its way, but a run the server has already accepted keeps
+running and appears in the history rail.
+
 ## What a run produces
 
 Each run writes `outputs/<UTC timestamp>-<mission>/`:
