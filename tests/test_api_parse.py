@@ -60,6 +60,7 @@ def test_an_llm_failure_is_502(llm_client, monkeypatch):
 def test_an_fpv_request_is_a_clarification_response(llm_client):
     body = llm_client.post("/api/parse", json={"text": "a 5 inch FPV quad"}).json()
     assert body["status"] == "clarification" and body["fields"] == {} and body["chips"] == []
+    assert body["note_fields"] == []
 
 
 def test_notes_come_back_verbatim(llm_client, monkeypatch):
