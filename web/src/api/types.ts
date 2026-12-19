@@ -125,7 +125,8 @@ export interface RunListItem {
   /** Any string: "converged", "error" and statuses this client has never seen render with `status_label`. */
   status: string;
   status_label: string;
-  depth: RunDepth | null;
+  /** Usually a RunDepth, but any string: a newer server's depth must not break the history list. */
+  depth: string | null;
   iterations: number | null;
   parent_run_id: string | null;
   change_label: string | null;

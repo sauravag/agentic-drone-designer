@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { fakeFetch } from "../test/fakeFetch";
 import { META_HOST } from "../test/fixtures";
-import { ApiRequestError, BAD_RESPONSE_MESSAGE, getJson, NETWORK_ERROR_MESSAGE, postJson } from "./client";
+import { ApiRequestError, BAD_RESPONSE_MESSAGE, getJson, NETWORK_ERROR_MESSAGE, postJson, SERVER_FAULT_MESSAGE } from "./client";
 import { asMeta, asRunStart } from "./guards";
 
 afterEach(() => {
@@ -64,7 +64,7 @@ describe("getJson and postJson", () => {
     const error = await getJson("/api/meta", asMeta).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(ApiRequestError);
-    expect(error).toMatchObject({ status: 500, code: "http", message: "The server answered 500.", fieldErrors: [] });
+    expect(error).toMatchObject({ status: 500, code: "http", message: SERVER_FAULT_MESSAGE, fieldErrors: [] });
   });
 
   test("a JSON error body that is not the envelope becomes a generic message", async () => {
@@ -73,7 +73,17 @@ describe("getJson and postJson", () => {
     await expect(getJson("/api/meta", asMeta)).rejects.toMatchObject({
       status: 502,
       code: "http",
-      message: "The server answered 502.",
+      message: SERVER_FAULT_MESSAGE,
+    });
+  });
+
+  test("a 4xx without the envelope names the status", async () => {
+    fakeFetch({ "GET /api/meta": { status: 404, text: "Not Found" } });
+
+    await expect(getJson("/api/meta", asMeta)).rejects.toMatchObject({
+      status: 404,
+      code: "http",
+      message: "The server answered 404.",
     });
   });
 

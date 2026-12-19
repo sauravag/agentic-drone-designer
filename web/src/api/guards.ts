@@ -3,6 +3,11 @@
  * does not name are dropped) and throws ApiRequestError(0, "bad_response") when a required key is missing or has the
  * wrong JSON type. Two keys added in Phase 2 are filled in for an older server: `note_fields` and
  * `limits.mission_name_max_chars`.
+ *
+ * Unknown keys are dropped on purpose, so the app only ever sees what `types.ts` declares. A later task that needs
+ * one (e.g. `origins` from /api/parse, `fabrication.json_schema`) adds it to both `types.ts` and this file.
+ * Values a newer server may add are tolerated, not fatal: an unknown depth on offer is left out of `Meta.depths`,
+ * and a run's `depth` and `status` are any string.
  */
 import { ApiRequestError, BAD_RESPONSE_MESSAGE } from "./client";
 import type {
@@ -171,10 +176,15 @@ export function asSchema(raw: unknown): Schema {
 
 // ---- meta and references ----------------------------------------------------------------------------------------
 
-function depthOption(raw: unknown): DepthOption {
-  const o = obj(raw);
-  return { id: oneOf(RUN_DEPTHS)(o.id), label: str(o.label), available: bool(o.available),
-    hint: nullable(str)(o.hint) };
+function isRunDepth(raw: unknown): raw is RunDepth {
+  return RUN_DEPTHS.includes(raw as RunDepth);
+}
+
+/** A depth this client cannot start (a newer server's addition) is left out; its row must still be well formed. */
+function depthOptions(raw: unknown): DepthOption[] {
+  return list(obj)(raw)
+    .map((o) => ({ id: str(o.id), label: str(o.label), available: bool(o.available), hint: nullable(str)(o.hint) }))
+    .filter((row): row is DepthOption => isRunDepth(row.id));
 }
 
 export function asMeta(raw: unknown): Meta {
@@ -184,7 +194,7 @@ export function asMeta(raw: unknown): Meta {
   return {
     llm: { available: bool(llm.available), label: nullable(str)(llm.label), problem: nullable(str)(llm.problem) },
     toolchain: { aero_cad: bool(toolchain.aero_cad), sitl: bool(toolchain.sitl) },
-    depths: list(depthOption)(o.depths),
+    depths: depthOptions(o.depths),
   };
 }
 
@@ -205,13 +215,13 @@ function chip(raw: unknown): ParseChip {
   return { field: str(o.field), label: str(o.label), text: str(o.text) };
 }
 
-/** One field list per note; an older server without `note_fields` gets one empty list per note. */
+/**
+ * Exactly one field list per note. A missing `note_fields` (older server) or a short one is padded with empty lists
+ * (general notes); a long one is cut to the notes' length.
+ */
 function noteFields(raw: unknown, notes: readonly string[]): string[][] {
-  if (raw === undefined) {
-    return notes.map(() => []);
-  }
-  const fields = list(list(str))(raw);
-  return fields.length === notes.length ? fields : bad();
+  const fields = raw === undefined ? [] : list(list(str))(raw);
+  return notes.map((_, index) => fields[index] ?? []);
 }
 
 export function asParseResponse(raw: unknown): ParseResponse {
@@ -242,7 +252,7 @@ function runListItem(raw: unknown): RunListItem {
     created_utc: nullable(str)(o.created_utc),
     status: str(o.status),
     status_label: str(o.status_label),
-    depth: nullable(oneOf(RUN_DEPTHS))(o.depth),
+    depth: nullable(str)(o.depth),
     iterations: nullable(num)(o.iterations),
     parent_run_id: nullable(str)(o.parent_run_id),
     change_label: nullable(str)(o.change_label),

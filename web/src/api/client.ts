@@ -7,6 +7,10 @@ import type { ErrorBody } from "./types";
 
 export const NETWORK_ERROR_MESSAGE = "Can't reach the ISR-Forge server. Start it with: python -m src.api.server";
 export const BAD_RESPONSE_MESSAGE = "The server sent something this page can't read.";
+/** A 5xx without the error envelope (a crash page, a proxy's 502): say what to do next. */
+export const SERVER_FAULT_MESSAGE = "The server hit an error; check the server log and try again.";
+
+const FIRST_SERVER_ERROR_STATUS = 500;
 
 /** `status` is 0 when no HTTP answer was read (network failure, unreadable body). */
 export class ApiRequestError extends Error {
@@ -75,7 +79,8 @@ async function readJson(response: Response): Promise<unknown> {
 function errorFromResponse(status: number, body: unknown): ApiRequestError {
   const envelope = asErrorEnvelope(body);
   if (envelope === null) {
-    return new ApiRequestError(status, "http", `The server answered ${status}.`);
+    const message = status >= FIRST_SERVER_ERROR_STATUS ? SERVER_FAULT_MESSAGE : `The server answered ${status}.`;
+    return new ApiRequestError(status, "http", message);
   }
   return new ApiRequestError(status, envelope.error, envelope.message, envelope.field_errors);
 }

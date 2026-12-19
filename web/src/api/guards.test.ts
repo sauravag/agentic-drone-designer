@@ -78,9 +78,10 @@ describe("asMeta", () => {
     expect(asMeta(META_DOCKER).depths.every((d) => d.available)).toBe(true);
   });
 
-  test("rejects an unknown depth id", () => {
-    const depths = [{ id: "turbo", label: "Turbo", available: true, hint: null }];
-    expect(() => asMeta({ ...META_HOST, depths })).toThrow(BAD_RESPONSE_MESSAGE);
+  test("drops a depth id this client does not know and keeps the known ones", () => {
+    const turbo = { id: "turbo", label: "Turbo", available: true, hint: null };
+    const depths = [META_HOST.depths[0], turbo, ...META_HOST.depths.slice(1)];
+    expect(asMeta({ ...META_HOST, depths }).depths).toEqual(META_HOST.depths);
   });
 });
 
@@ -100,8 +101,14 @@ describe("asParseResponse", () => {
     expect(() => asParseResponse({ ...parseResponse({}), status: "maybe" })).toThrow(BAD_RESPONSE_MESSAGE);
   });
 
-  test("rejects note_fields whose length differs from notes", () => {
-    expect(() => asParseResponse(parseResponse({ notes: ["a"], note_fields: [] }))).toThrow(BAD_RESPONSE_MESSAGE);
+  test("pads note_fields that are shorter than notes with empty lists", () => {
+    const body = parseResponse({ notes: ["a", "b"], note_fields: [["cruise_speed_ms"]] });
+    expect(asParseResponse(body).note_fields).toEqual([["cruise_speed_ms"], []]);
+  });
+
+  test("truncates note_fields that are longer than notes", () => {
+    const body = parseResponse({ notes: ["a"], note_fields: [["cruise_speed_ms"], ["endurance_hours"]] });
+    expect(asParseResponse(body).note_fields).toEqual([["cruise_speed_ms"]]);
   });
 });
 
@@ -117,6 +124,12 @@ describe("asRunStart and asRunPage", () => {
 
   test("asRunPage accepts the error status and an unknown one", () => {
     expect(asRunPage(RUN_PAGE).items.map((i) => i.status)).toEqual(["converged", "error", "mystery"]);
+  });
+
+  test("asRunPage accepts a depth this client does not know", () => {
+    const [first, ...rest] = RUN_PAGE.items;
+    const page = { ...RUN_PAGE, items: [{ ...first!, depth: "overnight" }, ...rest] };
+    expect(asRunPage(page).items.map((i) => i.depth)).toEqual(["overnight", "quick", null]);
   });
 
   test("asRunPage rejects a page without has_more", () => {
