@@ -9,9 +9,15 @@
   list-style: none;
 }
 
+/* Each card fills its row, and the frame sits at the bottom, so frames line up when a name wraps to two lines. */
+.ref-gallery > li {
+  display: flex;
+}
+
 .ref-card {
   display: flex;
   flex-direction: column;
+  justify-content: flex-end;
   width: 100%;
   min-width: 0;
   padding: 0;
@@ -27,14 +33,14 @@
   transform: translateY(-2px);
 }
 
+/* Long names wrap rather than being cut off, as the sheet's labels do. */
 .ref-name {
   margin-bottom: 5px;
-  overflow: hidden;
   color: var(--text);
   font-size: 12px;
   font-weight: 500;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .ref-art {

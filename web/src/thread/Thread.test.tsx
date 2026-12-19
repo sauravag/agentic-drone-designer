@@ -145,3 +145,59 @@ test("an error entry lists its field errors", () => {
   const list = screen.getByRole("list");
   expect(within(list).getByText("Endurance (h): must be at most 48.")).toBeInTheDocument();
 });
+
+const TWO_FIELD_EDIT: ThreadEntry = {
+  id: 11,
+  kind: "edit",
+  undone: false,
+  changes: [
+    { key: "endurance_hours", from: 2, to: 3, fromOrigin: "default", fromWriter: null, fromChatParse: null },
+    { key: "cruise_speed_ms", from: 18, to: 20, fromOrigin: "default", fromWriter: null, fromChatParse: null },
+  ],
+};
+
+test("Undo on a multi-field edit names how many fields it puts back", async () => {
+  const { onUndo, user } = renderThread([TWO_FIELD_EDIT]);
+
+  await user.click(screen.getByRole("button", { name: "Undo: put back 2 fields" }));
+
+  expect(onUndo).toHaveBeenCalledWith(11);
+});
+
+test("a disabled Undo says why", () => {
+  renderThread([ENDURANCE_EDIT], { canUndo: () => false });
+
+  const undo = screen.getByRole("button", { name: "Undo: put back Endurance (h)" });
+  expect(undo).toBeDisabled();
+  expect(undo).toHaveAccessibleDescription("Changed since this edit");
+  expect(undo).toHaveAttribute("title", "Changed since this edit");
+});
+
+test("an available Undo has no reason attached", () => {
+  renderThread([ENDURANCE_EDIT]);
+
+  const undo = screen.getByRole("button", { name: "Undo: put back Endurance (h)" });
+  expect(undo).toHaveAccessibleDescription("");
+  expect(undo).not.toHaveAttribute("title");
+});
+
+test("hostile text in an error and a reference name renders literally", () => {
+  renderThread([
+    { id: 1, kind: "reference", name: "<img src=x onerror=alert(1)>" },
+    { id: 2, kind: "error", message: "<script>alert(1)</script>", details: ["<a href='http://evil'>x</a>"] },
+  ]);
+
+  expect(
+    screen.getByText("Started from <img src=x onerror=alert(1)>. Every field now holds its values."),
+  ).toBeInTheDocument();
+  expect(screen.getByText("<script>alert(1)</script>")).toBeInTheDocument();
+  expect(screen.getByText("<a href='http://evil'>x</a>")).toBeInTheDocument();
+  expect(document.querySelector(".thread img, .thread script, .thread a")).toBeNull();
+});
+
+test("error entries are not alerts: the polite log announces them once", () => {
+  renderThread([{ id: 9, kind: "error", message: "Server unreachable.", details: [] }]);
+
+  expect(screen.getByText("Server unreachable.")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+});

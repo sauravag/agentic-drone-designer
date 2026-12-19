@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import type { Reference } from "../api/types";
 import "./ReferenceGallery.css";
 
@@ -7,13 +9,14 @@ export interface ReferenceGalleryProps {
   onStartBlank: () => void;
 }
 
-/** The render from the API, or a blank frame when the reference has none (never a broken image). */
+/** The render from the API, or a blank frame when there is none or it fails to load (never a broken image). */
 function ReferenceArt({ imageUrl }: { imageUrl: string | null }) {
-  if (imageUrl === null) return <span className="ref-art ref-art-empty" aria-hidden="true" />;
+  const [hasFailed, setHasFailed] = useState(false);
+  if (imageUrl === null || hasFailed) return <span className="ref-art ref-art-empty" aria-hidden="true" />;
   return (
     <span className="ref-art">
       {/* The card's name is its accessible name; the render is decoration. */}
-      <img src={imageUrl} alt="" loading="lazy" />
+      <img src={imageUrl} alt="" loading="lazy" onError={() => setHasFailed(true)} />
     </span>
   );
 }
@@ -26,7 +29,7 @@ export function ReferenceGallery({ references, onPick, onStartBlank }: Reference
         <li key={reference.id}>
           <button type="button" className="ref-card" onClick={() => onPick(reference)}>
             <span className="ref-name">{reference.name}</span>
-            <ReferenceArt imageUrl={reference.image_url} />
+            <ReferenceArt key={reference.image_url ?? ""} imageUrl={reference.image_url} />
           </button>
         </li>
       ))}
