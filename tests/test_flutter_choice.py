@@ -339,7 +339,7 @@ def _epp_tail(load_n: float = 20.0) -> TailPanelInputs:
     return TailPanelInputs(load_n=load_n, semi_span_m=semi, root_chord_m=root, taper_ratio=taper,
                            spar_thickness_ratio=spar_tube.spar_station_thickness_ratio(TAIL_AIRFOIL_NAME),
                            surface="htail", panel=spar_tube.tail_flutter_panel(semi, root, taper, TAIL_AIRFOIL_NAME),
-                           v_cruise_ms=18.0, altitude_m=default_service_ceiling_m())
+                           v_cruise_ms=G1_ELECTRIC_FW.cruise_speed_ms, altitude_m=default_service_ceiling_m())
 
 
 def test_epp_tail_inputs_carry_their_flutter_panel():

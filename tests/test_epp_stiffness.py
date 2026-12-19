@@ -172,8 +172,8 @@ def test_epp_wing_spar_refuses_when_the_foam_is_too_thin_for_any_tube() -> None:
 def _tail(load_n: float, semi: float = 0.36, root: float = 0.21) -> TailPanelInputs:
     return TailPanelInputs(load_n=load_n, semi_span_m=semi, root_chord_m=root, taper_ratio=0.6,
                            spar_thickness_ratio=spar_station_thickness_ratio("naca0010"), surface="htail",
-                           panel=tail_flutter_panel(semi, root, 0.6, "naca0010"), v_cruise_ms=18.0,
-                           altitude_m=default_service_ceiling_m())
+                           panel=tail_flutter_panel(semi, root, 0.6, "naca0010"),
+                           v_cruise_ms=G1_ELECTRIC_FW.cruise_speed_ms, altitude_m=default_service_ceiling_m())
 
 
 def test_epp_tail_spar_fits_the_thin_tail_tip() -> None:

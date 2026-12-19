@@ -13,6 +13,7 @@ from src.tools.fabrication.tubes import (
     lightest_buildable, lightest_first, pick_socket, smallest_passing,
 )
 from src.tools.structures.gust_basis import default_service_ceiling_m
+from src.ui.examples import G1_ELECTRIC_FW
 from src.tools.structures.spar_tube import (
     TailPanelInputs, epp_tail_spar, spar_station_thickness_ratio, tail_flutter_panel, tail_spar_mass_kg,
 )
@@ -23,7 +24,9 @@ PANEL_SEMI_SPAN_M = 0.573  # the G1_EPP_HAND tail panel the Task 6 review probed
 PANEL_ROOT_CHORD_M = 0.25
 PANEL_TAPER = 0.6
 G1_EPP_TAIL_LOAD_N = 27.94
-FLUTTER_V_CRUISE_MS = 18.0  # the G1 example's cruise speed (src/ui/examples.py): the tail flutter estimate's
+# The tail flutter estimate's cruise speed: the G1 example's (`src/ui/examples.py`, 18 m/s), the class this G1_EPP
+# tail panel was probed in; the altitude is the requirement default ceiling (`default_service_ceiling_m`).
+FLUTTER_V_CRUISE_MS = G1_ELECTRIC_FW.cruise_speed_ms
 TAIL_LOADS_N = (5.0, 15.0, G1_EPP_TAIL_LOAD_N, 40.0)
 ROOT_MOMENTS_NM = (0.5, 2.0, 5.0, 10.0)
 TAIL_DEPTH_M = 0.02

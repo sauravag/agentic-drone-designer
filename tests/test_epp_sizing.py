@@ -103,8 +103,8 @@ def test_wing_spar_refuses_when_no_stock_tube_is_stiff_enough() -> None:
 
 def _tail_panel(load_n: float) -> TailPanelInputs:
     return TailPanelInputs(load_n, 0.4, 0.2, 0.6, spar_station_thickness_ratio(TAIL_AIRFOIL_NAME), surface="htail",
-                           panel=tail_flutter_panel(0.4, 0.2, 0.6, TAIL_AIRFOIL_NAME), v_cruise_ms=18.0,
-                           altitude_m=default_service_ceiling_m())
+                           panel=tail_flutter_panel(0.4, 0.2, 0.6, TAIL_AIRFOIL_NAME),
+                           v_cruise_ms=G1_ELECTRIC_FW.cruise_speed_ms, altitude_m=default_service_ceiling_m())
 
 
 def test_tail_spar_is_strength_sized_per_panel() -> None:
