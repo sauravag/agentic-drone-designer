@@ -1,0 +1,55 @@
+import { useEffect, useState, type KeyboardEvent } from "react";
+
+import { formatNumber, parseNumberText } from "../format/number";
+
+export interface NumberInputProps {
+  id: string;
+  value: number | null;
+  format: string | null;
+  invalid: boolean;
+  describedBy: string;
+  onCommit: (value: number | null) => void;
+}
+
+function shownText(value: number | null, format: string | null): string {
+  return value === null ? "" : formatNumber(value, format);
+}
+
+/**
+ * A decimal text box that keeps what the person types locally and commits on blur or Enter.
+ * Junk commits `null` (the sheet then shows the error); Escape puts the shown value back.
+ */
+export function NumberInput({ id, value, format, invalid, describedBy, onCommit }: NumberInputProps) {
+  const [draft, setDraft] = useState<string>(() => shownText(value, format));
+
+  // Re-seed from outside changes. A null that arrives while the box holds junk keeps the junk,
+  // so the person can see what to fix.
+  useEffect(() => {
+    setDraft((current) => (value === null && parseNumberText(current) === null ? current : shownText(value, format)));
+  }, [value, format]);
+
+  const commit = (): void => {
+    const parsed = parseNumberText(draft);
+    if (!Object.is(parsed, value)) onCommit(parsed);
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === "Enter") commit();
+    if (event.key === "Escape") setDraft(shownText(value, format));
+  };
+
+  return (
+    <input
+      id={id}
+      type="text"
+      inputMode="decimal"
+      className="sheet-number mono"
+      value={draft}
+      aria-invalid={invalid}
+      aria-describedby={describedBy || undefined}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={onKeyDown}
+    />
+  );
+}
