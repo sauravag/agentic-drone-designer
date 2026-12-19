@@ -1,0 +1,44 @@
+import { expect, test } from "vitest";
+
+import { buildSheetModel } from "../sheet/sheetModel";
+import { SCHEMA } from "../test/fixtures";
+import { boundText, formatFieldValue, formatNumber, parseNumberText } from "./number";
+
+test("formats with the schema's printf format", () => {
+  expect(formatNumber(1, "%.4f")).toBe("1.0000");
+  expect(formatNumber(8.333333, "%.2f")).toBe("8.33");
+  expect(formatNumber(15, "%.0f")).toBe("15");
+  expect(formatNumber(0.5335, null)).toBe("0.5335");
+});
+
+test("a format that is not %.Nf falls back to the plain number", () => {
+  expect(formatNumber(2.5, "%d")).toBe("2.5");
+  expect(formatNumber(2.5, "%.f")).toBe("2.5");
+});
+
+test("boundText gives the shortest form", () => {
+  expect(boundText(0.01)).toBe("0.01");
+  expect(boundText(200.0)).toBe("200");
+});
+
+test("parseNumberText refuses half-typed and junk text", () => {
+  for (const junk of ["", "  ", "-", "12abc", "Infinity", "NaN"]) expect(parseNumberText(junk)).toBeNull();
+  expect(parseNumberText(" 3.5 ")).toBe(3.5);
+});
+
+test("formatFieldValue uses option labels, yes/no and a dash for empty", () => {
+  const model = buildSheetModel(SCHEMA);
+  expect(formatFieldValue(model.byKey.get("group_constraint"), 2)).toBe("Group 2");
+  expect(formatFieldValue(model.byKey.get("runway_available"), true)).toBe("yes");
+  expect(formatFieldValue(model.byKey.get("endurance_hours"), null)).toBe("—");
+  expect(formatFieldValue(model.byKey.get("airframe_layout"), "flying_wing")).toBe("flying_wing");
+});
+
+test("formatFieldValue formats numbers and text, and copes with an unknown field", () => {
+  const model = buildSheetModel(SCHEMA);
+  expect(formatFieldValue(model.byKey.get("payload_mass_kg"), 1)).toBe("1.0000");
+  expect(formatFieldValue(model.byKey.get("companion_computer"), false)).toBe("no");
+  expect(formatFieldValue(model.byKey.get("mission_name"), "Recon")).toBe("Recon");
+  expect(formatFieldValue(undefined, 3.25)).toBe("3.25");
+  expect(formatFieldValue(undefined, false)).toBe("no");
+});
