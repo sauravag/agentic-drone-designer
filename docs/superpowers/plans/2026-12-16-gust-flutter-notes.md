@@ -591,6 +591,35 @@ Sweep: Task 8's 81 files plus `tests/test_flutter_choice.py` (`task10-logs/wide-
 19 skipped, 43 errors in 1:39:42). Against Task 9's ids (`task9-logs/after-ids.txt` vs `task10-logs/after-ids.txt`)
 the three moves above are new; nothing else.
 
+### Task 11 (2026-12-19): the flutter critic gate and the UL2.3 safety-factor warning
+
+**No design move.** The gate only reads `CADArtifacts.structure_checks`; no sizing, kit or spar choice changes. Each
+reference kit at its lever-walk end through `critic.flutter_gate` (`task11-logs/gate_probe.py`, `gate-probe.log`;
+ceiling 500 m, 1.22 V_D = 31.5 m/s TAS):
+
+| design (end state) | status | warned | wing (advisory) | gated tails |
+|---|---|---|---|---|
+| g1 (root ×1.06) | pass | yes | 25.1 m/s, margin 0.80, panel AR 5.7 | htail 50.4, vtail 55.8 m/s |
+| g1_vtail (defaults) | pass | yes | 26.8 m/s, margin 0.85, panel AR 5.7 | vtail_pair 35.7 m/s |
+| g1_hand (AR 9.07) | pass | no | 35.7 m/s, margin 1.13, panel AR 4.4 | htail 35.2, vtail 34.4 m/s |
+| g1_epp_hand (rated 9.1 m/s) | pass | yes | 23.7 m/s, margin 0.75, panel AR 5.8 | vtail_pair 40.9 m/s |
+
+(g1_epp_hand's wing margin is 0.75 at its 9.1 m/s rating; Task 9's 0.771 was at 9.4 m/s.)
+
+Moves, for Task 17 (run outputs, not pinned data: no file under `tests/data` snapshots gate rows):
+
+| where | moved | why |
+|---|---|---|
+| `gate_results`, `critic_log` gates, report gate list, API gate rows of every run | a seventh gate row, `flutter`, after `wing_capacity` | the new gate; "not gated" with detail "not assessed (no laser-cut kit)" when the CAD record has no `structure_checks` (no kit, or a record saved before Task 10); a kit design passes it with a warning when its advisory wing estimate is below 1.22 V_D (g1, g1_vtail, g1_epp_hand) |
+| `CADArtifacts.structure_checks.flutter[0]` | a `fix_tried` key only on a gated wing no fix closed | omitted when None, so every current record keeps its shape |
+| run warnings | the UL2.3 line when the user sets `safety_factor` < 1.5 | none at the default 1.5 |
+| `tests/test_agent.py::test_gates_on_a_balanced_design_pass` | re-pinned in Task 11 | the gate list gains `flutter` (not gated: the saved g1_vtail record predates `structure_checks`) |
+| `tests/test_results_summary.py` (4 checks-line counts) | re-pinned in Task 11 | a quick check counts `flutter` as one more check not run; `flight_gust` (Task 15) is left to the "simulated flight" part |
+
+Sweep: Task 10's 82 files plus `tests/test_flutter_gate.py`, run in four chunks (`task11-logs/wide-chunk0-3.log`:
+147 failed, 1910 passed, 19 skipped, 43 errors). The failing and erroring ids (`task11-logs/after-ids.txt`, 190) are
+the same as Task 10's (`task10-logs/after-ids.txt`): nothing new, nothing fixed.
+
 ## Task 6: margins with the gust cases and inserts
 
 Run 2026-12-18 on feat/gust-flutter after Task 6 (c34b0b5), host, `scripts/gust_flutter_margins.py` at the default
