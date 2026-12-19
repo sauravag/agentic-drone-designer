@@ -335,7 +335,10 @@ def _limit_fields(limits: Optional[GustLimits]) -> dict[str, Optional[float]]:
 
 
 def _without_gust_fields(record: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in record.items() if k not in ("gust", "gust_limits")}
+    """The record without the raw gust fields ("gust_cases" carries them), and without `gust_leg_error` when None,
+    so a run with the gusts off reports exactly the keys it did before."""
+    return {k: v for k, v in record.items()
+            if k not in ("gust", "gust_limits") and not (k == "gust_leg_error" and v is None)}
 
 
 def _attempt_record(result: AttemptResult) -> dict[str, Any]:

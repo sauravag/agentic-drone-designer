@@ -268,8 +268,9 @@ class _AlphaCharacter:
 def _alpha_character(truth: Sequence[Mapping[str, float]], start_s: float, end_s: float,
                      stall_alpha_deg: float) -> _AlphaCharacter:
     """JSBSim's true alpha over the pulse [start_s, end_s] and the hold after it, in bridge time. Rule (b): the stall
-    is sustained if the last truth sample at or before the window's end is still above the stall alpha; the time
-    above it after the pulse is the number of such samples times the truth log's sample interval."""
+    is sustained if the last truth sample at or before the window's end comes after the pulse and is still above
+    the stall alpha (a log cut inside the pulse shows only in-pulse alpha, which is reported, never a stall); the
+    time above it after the pulse is the number of such samples times the truth log's sample interval."""
     window = [(s["t_s"], s["alpha_deg"]) for s in truth if start_s <= s["t_s"] <= end_s + STEP_HOLD_S]
     if len(window) < 2:
         raise StepAnalysisError(f"no JSBSim truth over the event at bridge t={start_s:.2f} s")
@@ -278,7 +279,7 @@ def _alpha_character(truth: Sequence[Mapping[str, float]], start_s: float, end_s
     interval_s: float = (window[-1][0] - window[0][0]) / (len(window) - 1)
     return _AlphaCharacter(pulse_peak_deg=max(pulse), post_pulse_peak_deg=max(after, default=pulse[-1]),
                            time_above_stall_s=interval_s * sum(a > stall_alpha_deg for a in after),
-                           sustained_stall=window[-1][1] > stall_alpha_deg)
+                           sustained_stall=window[-1][0] > end_s and window[-1][1] > stall_alpha_deg)
 
 
 def _incompleteness(times_s: Sequence[float], window_start_s: float, window_end_s: float, what: str) -> Optional[str]:
