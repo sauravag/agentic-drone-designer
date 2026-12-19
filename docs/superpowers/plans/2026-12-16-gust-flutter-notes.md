@@ -503,6 +503,42 @@ still builds at 3.6149 kg and the rating stays 9.4 m/s (9.5 is refused on the ov
 the 12 foam/EPP/gust files (`task8-logs/fix1-wider.log`: 18 failed, 152 passed, 32 errors) the failing set (50) is
 the sweep's, and no first error is new.
 
+### Task 9 (2026-12-19): wing flutter in the spar choice (D-box, then a stiffer spar, where gated)
+
+**Snapshot move only: `service_ceiling_m` joins every sizing snapshot.** `SizingOutput.service_ceiling_m` (the
+requirement's ceiling; plain `Optional`, not `exclude_if`, as the plan asks) is the altitude of the TN 4197 estimate
+(`structure_checks.flutter_altitude_m`; 3000 m, the requirement default, for records without it). Every saved or golden
+sizing snapshot gains the key on re-baseline; no value in it moves.
+
+**No design move.** The wing spar choice now carries the wing's TN 4197 estimate on `stiffness.flutter`, and requires
+it only where the panel is inside TN 4197's calibrated range (AR 0.5–3, t/c 1–10 %; spec decision 2). Every reference
+wing is outside it (panel AR 4.4–5.8), so it is advisory and the choice is unchanged — checked against the choice
+made with `require_flutter=False` at each design's lever-walk end (`task9-logs/flutter_probe.log`, altitude = the
+recorded 500 m ceiling, 1.22 V_D = 31.5 m/s TAS):
+
+| design (end state) | root / D-box | panel AR, t/c | GJ at 50 % (N·m²) | V_f (m/s TAS) | margin | status | choice moved |
+|---|---|---|---|---|---|---|---|
+| g1 (root ×1.06, 4.0864 kg) | 16x14 / none | 5.705, 0.0921 | 2.898 | 25.1 | 0.796 | advisory (short 6.4 m/s) | no |
+| g1_vtail (defaults, 5.1286 kg) | 16x14 / none | 5.723, 0.0921 | 5.270 | 26.8 | 0.851 | advisory (short 4.7 m/s) | no |
+| g1_hand (AR 9.07, 5.9832 kg) | 24x20 / none | 4.367, 0.0870 | 84.32 | 35.7 | 1.132 | advisory (passes) | no |
+| g1_epp_hand (rated 9.4 m/s, 3.6149 kg) | 18x16 / none (foam) | 5.787, 0.0921 | 13.31 | 24.3 | 0.771 | advisory (short 7.2 m/s) | no |
+
+What the requirement can and cannot do (for the Task 11 gate's reading): on a built-up wing the D-box is the
+effective fix (g1: bare 24.9 → 28.2 m/s with the 1.5 mm sheet on the saved record). The "stiffer spar" (the next
+root) rarely raises the GJ at the 50 % station: outboard members are set by the depth there, and on g1 the 15.2 mm
+joint depth leaves one root that builds. On a foam wing the 50 % member is the largest tube the foam depth admits
+whatever the root, so no root closes a gated shortfall; the lightest spar is kept with its shortfall. Flutter never
+refuses a kit, never moves the capacity levers or the gust rating (they read refusals only, unchanged).
+
+Unrelated pre-existing failure fixed in passing: `tests/test_epp_stiffness.py::test_kit_builds_the_spar_inputs_sizing_built`
+failed at BASE 4101b3f (`pytest.approx(None)` on Task 6's `gust_rating_ms`, unrecorded); it now compares non-floats
+with `==` (needed anyway for the new `airfoil_name` field).
+
+Sweep: Task 8's 81 files plus `tests/test_flutter_choice.py` (`task9-logs/wide-after.log`: 144 failed, 1884 passed,
+19 skipped, 43 errors in 1:37:04). The failing/erroring id set is Task 8's minus the test fixed above
+(`task9-logs/t8-ids.txt` vs `after-ids.txt`); no new failure. The sizing-snapshot key appears only where snapshots
+are compared, which already fail on Task 6's recorded design moves.
+
 ## Task 6: margins with the gust cases and inserts
 
 Run 2026-12-18 on feat/gust-flutter after Task 6 (c34b0b5), host, `scripts/gust_flutter_margins.py` at the default
