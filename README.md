@@ -82,6 +82,9 @@ You should get the result in the picture above: 4.86 kg, Group 1, a laser-cut ki
 flight** in minutes), then the collapsed **Advanced** section (design assumptions, laser kit settings and run
 options), then **Design aircraft**. Every number field has a tooltip. The Group 3 example is labelled experimental.*
 
+This Streamlit app is the UI today. A new web UI is being built on a FastAPI back end; its API is merged and can be
+run on its own, but its screens are not built yet (see "Web API (new UI, in progress)").
+
 The **Run options** tab under **Advanced** holds two switches: **skip the simulated flight** (a full design without
 the ArduPilot test) and **show technical log** (the agent's raw tool-call lines in the progress box). Outside Docker
 only the quick check can run, so **How thorough?** is greyed there.
@@ -94,7 +97,7 @@ critic sends the design back, the box returns to step 1 and counts the attempt.
 ![The progress box during a full design, on step 3 of 6](docs/images/ui-progress.png)
 
 *Progress under the Edit and re-run panel, during a full re-run of the G1 V-tail pusher: "Step 3 of 6: building the
-3D model and checking aerodynamics (usually a few minutes) · 0:42".*
+3D model and checking aerodynamics (usually a few minutes) · 0:52".*
 
 ## Reading the results
 
@@ -117,7 +120,7 @@ Critic iterations, L/D and static margin are in the eight tabs below.
 | **Components** | The parts list with masses, power and a cost range per line, then the cost estimate, avionics notes, link budget, power budget and wiring. |
 | **Aero & CAD** | VSPAERO's coefficients and stability derivatives, then the CAD results: static margin, CG, collisions, as-built mass, the laser kit and the inertias. |
 | **3D** | An interactive model of the aircraft, with an X-ray view of the packed parts and a replay of the simulated flight. |
-| **Flight test** | The SITL roll and pitch step results for the nominal aircraft and two perturbed ones, against their limits. |
+| **Flight test** | The SITL roll and pitch step results for the nominal aircraft and two perturbed ones, against their limits: overshoot, settling time and steady offset. |
 | **Critic** | The five gates with their status and detail, and every critic iteration. |
 | **Report** | The full design report, including the "As built: sized vs built" section. |
 | **Files** | Every file of the run, and **Download all files (.zip)**. |
@@ -133,7 +136,14 @@ guessed.*
 
 ![The Flight test tab with roll and pitch results against their limits](docs/images/ui-flight-test.png)
 
-*Flight test: roll and pitch step results for the worst of three simulated aircraft, and each one in turn.*
+*Flight test: roll and pitch step results for the worst of three simulated aircraft, including the steady offsets,
+then each aircraft in turn (the table scrolls).*
+
+Each step response is held to three limits: overshoot at most 20 % of the step (against the command), settling
+within 3.0 s, and a steady offset of at most 10 % of the step. Settling is timed around the response's final value
+(the mean of the last second of the window), not around the command: ArduPlane's angle loops leave a small constant
+offset in a steady turn that no rate-gain change removes, so that offset is gated on its own. A failure on the offset
+alone stops the gain retries. Runs saved before this change show no offset rows.
 
 ![The Critic tab with the five gates](docs/images/ui-critic-gates.png)
 
@@ -228,8 +238,9 @@ weight, the time on station and the cost. Each change is described against its p
 ![The design history table with three runs](docs/images/ui-history.png)
 
 *A session of three runs. #1 is the G1 V-tail pusher example (Full, works, 4.9 kg). #2 is an edit of #1, endurance
-2 → 2.5 h (Full, 5.8 kg); it sizes and passes the five checks, but its simulated flight fails. #3 comes from the form,
-endurance 2.5 → 3 h as a quick check (Quick, works, 7.2 kg). Taken with the earlier 1 kg G1 V-tail example.*
+2 → 2.5 h (Full, works, 5.8 kg); its simulated flight now passes too, since the autopilot's trim throttle is read only
+after the take-off overspeed has bled off. #3 comes from the form, endurance 2.5 → 3 h as a quick check (Quick,
+works, 7.2 kg). Taken with the earlier 1 kg G1 V-tail example.*
 
 ### Avionics stack
 
@@ -339,15 +350,15 @@ come from four runs:
   result is from the kit-fix review run;
 - G3 hybrid: the payload placement Task 12b run (2026-12-17, Docker, full pipeline, SITL off; it does not converge,
   so none would fly);
-- G1 hand-launched EPP: the final kit-fix review run (Docker, SITL on), from
-  [docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md](docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md).
+- G1 hand-launched EPP: the later-queue final re-baseline (2026-12-11; Docker, `python -m src.main --spec`, SITL on),
+  from [docs/superpowers/plans/2026-12-10-later-queue-rebaseline-notes.md](docs/superpowers/plans/2026-12-10-later-queue-rebaseline-notes.md).
 
 | Example | MTOW kg (group) | Laser kit | As built kg, gap | Result |
 |---|---|---|---|---|
 | G1 electric fixed-wing | 3.277 (G1) | built | 3.281, +0.1 % | NextVision Raptor (external chin gimbal). The CAD re-run (3.241 -> 3.277 kg) ends at static margin 0.113, inside the 0.08-0.14 band. Its shallow wing root takes the small-root fallbacks (an M2.5 wing bolt and a 2 mm pin rod). |
 | G1 V-tail pusher fixed-wing | 3.754 (G1) | built | 3.755, +0.2 % | NextVision Raptor. The CAD re-run (3.677 -> 3.754 kg) ends at static margin 0.112, inside the band. |
 | G1 hand-launched fixed-wing | 4.659 (G1) | built | 4.681, +0.5 % | NextVision Raptor. The CAD re-run (4.595 -> 4.659 kg) ends at static margin 0.111, inside the band; the build sheet calls for a folding propeller. |
-| G1 hand-launched EPP fixed-wing | 3.563 (G1) | built | 4.072, +14.3 % | **NOT CONVERGED.** As built, it stalls at 8.91 m/s, above the 8.33 m/s hand-launch cap, and its reserve falls to 14 % against the 15 % minimum. This is the intended, honest outcome: the kit it builds is too heavy for the mission. |
+| G1 hand-launched EPP fixed-wing | 3.861 (G1) | built | 4.017, +4.0 % | **NOT CONVERGED** (an accepted, known result). It carries a NextVision NightHawk2-UZ and sizes on its own EPP kit. The tail-heavy design balances in CAD only with the wing further aft than sizing books it, where the kit builds heavier, so the as-built gate fails (+4.0 % against ±3 %). The other four gates pass; no SITL (it needs a converged design). |
 | G2 electric quadplane | 26.072 (**G3**) | refused (Group 3) | 26.080, not gated | converged; SITL pass. It sizes 1.122 kg over the Group 2 line, so it is reported as Group 3. Sizing flies and weighs the 271 × 1631 mm pod its pack needs (its sized pod is 233 mm across). |
 | G2 V-tail pusher quadplane | 28.001 (**G3**) | refused (Group 3) | 28.064, not gated | converged; SITL pass. Sizing flies and weighs a 280 × 1673 mm pod. Its pack is chosen on the pod's drag and cycles (on a 260 mm pod it takes a pack that needs 280 mm), so it settles on the larger pod though its final 16S2P pack needs 263 mm. |
 | G3 hybrid quadplane (experimental) | 364.36 at the last iteration (G3) | refused (Group 3) | 364.72, not gated | not converged: VSPAERO L/D 19.2 against sizing's 15.1 (+27 %), outside the ±15 % gate; static margin 0.110. Its 20 kg untyped Custom payload rides inside the pod behind a belly window and grows the pod to 716 × 4512 mm (diameter ×1.25 against the 574 × 4375 mm the other parts need); sizing flies and weighs that pod. No SITL. |
@@ -357,6 +368,11 @@ Each Docker re-run is one `run_design` call with aero/CAD on and SITL off
 Before payload placement, the same run reproduced the earlier figures exactly (G1 V-tail: 4.857 kg sized, 4.868 kg
 built, a +0.4 % gap). The G1 rows were sized for a 1.0 kg Custom payload until 2026-12-17, when the user moved the G1
 examples to the NextVision Raptor (0.64 kg, 7 W) and the LiDAR left the catalogue.
+
+Hybrids book their generator from catalogue rows instead of a fixed 700 W/kg. Small series hybrids pick from sourced
+gensets of 3 kW or less (for example the LaunchPoint HPS015, see
+[docs/research/2026-12-10-hybrid-small-parts.md](docs/research/2026-12-10-hybrid-small-parts.md)); the G3 hybrid's
+12 kW generator still rests on estimated rows.
 
 ### Sample designs
 
@@ -386,6 +402,42 @@ slightly from the table above.
 
 A failed gate sends the design back to sizing with adjusted knobs (aspect ratio, fuselage length, tail volumes,
 reserve), up to 8 iterations. The reserve knob may only go up.
+
+### VSPAERO drag correction
+
+When the L/D gate fails low because VSPAERO finds more zero-lift drag (CD0) than sizing's drag build-up, none of the
+knobs above can fix it. The critic then books the gap as a measured correction: a drag area in m²
+(`cd0_correction_area_m2`), equal to (VSPAERO CD0 − sizing CD0) × wing area, and the aircraft is re-sized with it.
+Sizing adds it as area / wing area, so it rescales as the wing changes, and the wing, battery or fuel and mass all
+respond. It is measured, never proposed by the LLM.
+
+- **Refusal.** If VSPAERO's CD0 is more than 2× sizing's build-up, nothing is applied and the gate says "VSPAERO's
+  zero-lift drag is N× sizing's; check the geometry": a gap that large points at a broken geometry, not at drag
+  sizing missed. Other failing gates still get their moves.
+- **Step limit.** The correction moves by at most one build-up's worth of drag area per iteration, either way, so a
+  large gap is closed over several iterations and an overshoot can be taken back.
+- **Pinned powertrain.** On `auto` propulsion, once a correction is booked the run keeps the powertrain it was
+  measured on (a hybrid's generator pod should not penalise the electric attempt). A reopened run keeps it too.
+- **Visible.** The critic iterations show the move with the source "measured"; the Sizing tab adds "Zero-lift drag
+  CD0: build-up … + VSPAERO correction … = …"; the L/D gate detail says the sizing includes the correction; the run
+  warns "Re-sized on VSPAERO's parasite drag".
+- A designer's change (Edit and re-run, a chat proposal) drops the correction, so the next run measures it again.
+  Designs whose L/D gate already passes are unchanged.
+
+The open case it was built for is a G1 mission at 4 h on auto propulsion, which sizes as a series hybrid. Its 326 mm
+generator-and-fuel pod gives VSPAERO a CD0 of 0.0266 against sizing's 0.0165, and before the correction it stopped at
+the L/D gate (−22 %). It now converges in 2 critic iterations: a correction of 0.00666 m² (+0.0100 CD0 on a 0.666 m²
+wing), MTOW 8.33 kg (Group 1), four gates passed (the as-built gate is not gated: no kit) and SITL passed. Figures from the Docker run recorded in
+[docs/superpowers/plans/2026-12-15-vspaero-drag-correction-notes.md](docs/superpowers/plans/2026-12-15-vspaero-drag-correction-notes.md);
+the design is in
+[docs/superpowers/specs/2026-12-15-vspaero-drag-correction-design.md](docs/superpowers/specs/2026-12-15-vspaero-drag-correction-design.md).
+
+![The Critic tab of the G1 4 h hybrid, with the measured VSPAERO drag correction](docs/images/ui-drag-correction.png)
+
+*The G1 4 h hybrid re-run for this README on master in the web form (Docker, Full depth): the warning "Re-sized on
+VSPAERO's parasite drag", the gates passing (L/D 15.4 against 15.3 at cruise), and iteration 1's measured move
+`cd0_correction_area_m2 0 -> 0.00666 (measured: VSPAERO CD0 0.0266 vs sizing 0.0165)`. It sizes 8.33 kg as a
+series hybrid and passes SITL, the same figures as the notes.*
 
 ## Building the laser-cut kit
 
@@ -467,6 +519,40 @@ After a non-converged run the CLI also prints the options that would close the d
 form). Exit codes: `0` converged, `1` not converged or SITL failed, `2` clarification needed, `3` error. An FPV spec
 is refused with a message saying FPV is not in the CLI yet.
 
+## Web API (new UI, in progress)
+
+A new web UI is being built to replace the Streamlit form: a React front end over a thin FastAPI back end that calls
+the same engine. The design is in
+[docs/superpowers/specs/2026-12-15-web-ui-design.md](docs/superpowers/specs/2026-12-15-web-ui-design.md). Phase 1, the
+API, is merged; the screens (setup, designing, results) are in progress, so the Streamlit app remains the UI for now.
+
+```bash
+.venv/bin/pip install -e '.[physics,agent,ui,report,api]'
+.venv/bin/python -m src.api.server            # http://127.0.0.1:8090 (--host, --port to change)
+```
+
+The `api` extra adds FastAPI and uvicorn. The Docker image does not install it yet and docker-compose has no web
+service; both are a later phase. On the host the API runs quick checks only, like the Streamlit form;
+`GET /api/meta` says whether full depth (OpenVSP) and SITL are available.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/meta` | the active LLM (or why none is available), whether OpenVSP/CAD and SITL are available, and the depths on offer |
+| `GET /api/schema` | the mission fields with labels, units, bounds and choices; the default assumptions and kit settings |
+| `GET /api/references`, `GET /api/references/{id}/image` | the seven reference designs and their pictures |
+| `POST /api/parse` | a description (up to 2,000 characters, 20 calls a minute) → the fields it states, or a clarification question; needs an LLM key and starts no run |
+| `POST /api/runs` | start a run from the mission sheet at a depth (`quick`, `full_no_flight`, `full`) → a job id |
+| `GET /api/jobs/{job_id}/events` | Server-Sent Events: the progress steps and stage files as they land, then `done` with the run id (or an error) |
+| `GET /api/runs` | the history from the run folders, newest first, 50 per page; it survives restarts |
+| `GET /api/runs/{run_id}` | the run as JSON: the display rows the results view shows, plus raw arrays for charts |
+| `GET /api/runs/{run_id}/files/{path}`, `GET /api/runs/{run_id}/viewer` | a run file, and the 3D viewer for a sandboxed iframe |
+
+One design worker runs the designs one at a time (OpenVSP and SITL are one per process), with at most 5 waiting.
+The server listens on 127.0.0.1 and accepts only `127.0.0.1` and `localhost` as hosts (`ISR_FORGE_ALLOWED_HOSTS` to
+change), refuses state-changing requests from another origin, and returns user and LLM text verbatim. Run folders
+and the catalogue come from `ISR_FORGE_OUTPUTS` and `ISR_FORGE_DB` (defaults `outputs/` and the usual catalogue).
+Chat, explore and re-run endpoints come with the later phases.
+
 ## What a run produces
 
 Each run writes `outputs/<UTC timestamp>-<mission>/`:
@@ -486,6 +572,10 @@ Each run writes `outputs/<UTC timestamp>-<mission>/`:
 | `assumptions.json` | the design assumptions the run used |
 | `options.json` | explorer options with their results (when the explorer ran) |
 | `design_chat.json` | the design chat (once you chat in the web form) |
+| `origin.json` | where a run started through the web API came from (form, description or re-run) and its parent run |
+
+`run_summary.json` also records what reopening a run needs: the final overrides, the explorer's mode when it ran and,
+after a drag correction, the pinned powertrain.
 
 **Download all files (.zip)** in the Files tab exports the whole run as `<run id>.zip`, plus `design.json`: a
 versioned record (`"format": "isr-forge-design"`, `"format_version": 1`) of everything the results view shows. It is
@@ -495,8 +585,10 @@ built when you download and exists only inside the zip.
 
 - **Group 3 is experimental**, and the Group 3 reference does not converge (L/D gate). See "What it will and won't
   design".
-- **The EPP hand-launch kit does not agree.** It builds 14.3 % heavier than sized, which fails the run; it has no
-  self-consistent kit state yet.
+- **The EPP hand-launch kit does not agree.** It builds 4.0 % heavier than sized, which fails the run: the design
+  balances only with the wing further aft than sizing books it. The other G1 kits agree within +0.5 %.
+- **The drag correction is one-sided.** It closes a gap where VSPAERO's zero-lift drag is higher than sizing's. A
+  VSPAERO L/D above sizing's (the G3 case) or an induced-drag gap is not corrected.
 - **Kit load cases are incomplete**: cruise-speed torsion, tail gust and landing loads are not checked.
 - **Both G2 examples size just over the Group 2 line**, so they are reported as Group 3 and get no kit.
 - **FPV quads** are sizing and parts list only, 7-inch only, and pipeline only.
@@ -512,7 +604,7 @@ built when you download and exists only inside the zip.
 ## Development
 
 ```bash
-python3.11 -m venv .venv && .venv/bin/pip install -e '.[physics,agent,ui,dev,report]'   # everything but OpenVSP/ArduPilot
+python3.11 -m venv .venv && .venv/bin/pip install -e '.[physics,agent,ui,dev,report,api]'   # everything but OpenVSP/ArduPilot
 .venv/bin/python -m pytest -q                                                   # OpenVSP/SITL tests skip on the host
 docker run --rm -v "$PWD":/app -w /app isr-forge:latest python -m pytest -q -p no:cacheprovider   # full suite
 ```
@@ -532,6 +624,10 @@ once so the first design run is not slow:
 The Docker image builds its tables at build time into `/opt/prop_tables`, outside the mounted folders, so they always
 match the image's code. Changing the propeller model or its grid changes the cache key, so stale tables are rebuilt,
 never reused.
+
+**Worktrees.** Feature branches are worked on in git worktrees under `.worktrees/` in the repository root
+(`git worktree add -b <branch> .worktrees/<name> master`). The folder is git-ignored and should also stay out of the
+Docker build context (`.dockerignore`). Each worktree has its own `outputs/`.
 
 The agent tests use a scripted LLM (no network, no cost). The OpenRouter adapter is tested through the real `openai`
 SDK against a mock HTTP transport. `ISR_FORGE_LIVE_LLM=1` plus an API key runs the end-to-end test against the
