@@ -1,0 +1,1581 @@
+{
+  "sections": [
+    {
+      "title": "Payload",
+      "fields": [
+        {
+          "key": "payload_mass_kg",
+          "label": "Payload mass (kg)",
+          "min": 0.01,
+          "max": 200.0,
+          "step": 0.1,
+          "format": "%.4f"
+        },
+        {
+          "key": "payload_power_w",
+          "label": "Payload power (W)",
+          "min": 0.0,
+          "max": 5000.0,
+          "step": 5.0,
+          "format": "%.1f"
+        }
+      ]
+    },
+    {
+      "title": "Mission",
+      "fields": [
+        {
+          "key": "endurance_hours",
+          "label": "Endurance (h)",
+          "min": 0.2,
+          "max": 48.0,
+          "step": 0.5,
+          "format": "%.1f"
+        },
+        {
+          "key": "combat_radius_km",
+          "label": "Range: radius from base (km)",
+          "min": 1.5,
+          "max": 1000.0,
+          "step": 5.0,
+          "format": "%.0f"
+        },
+        {
+          "key": "cruise_speed_ms",
+          "label": "Cruise speed (m/s)",
+          "min": 8.5,
+          "max": 120.0,
+          "step": 1.0,
+          "format": "%.1f"
+        },
+        {
+          "key": "design_wind_ms",
+          "label": "Design headwind (m/s)",
+          "min": 0.0,
+          "max": 40.0,
+          "step": 1.0,
+          "format": "%.1f"
+        },
+        {
+          "key": "ground_antenna_height_m",
+          "label": "Ground antenna height (m)",
+          "min": 0.5,
+          "max": 30.0,
+          "step": 0.5,
+          "format": "%.1f"
+        }
+      ]
+    },
+    {
+      "title": "Envelope",
+      "fields": [
+        {
+          "key": "service_ceiling_m",
+          "label": "Service ceiling (m)",
+          "min": 150.0,
+          "max": 10000.0,
+          "step": 100.0,
+          "format": "%.0f"
+        },
+        {
+          "key": "max_stall_speed_ms",
+          "label": "Max stall speed at take-off (m/s)",
+          "min": 5.5,
+          "max": 45.0,
+          "step": 0.5,
+          "format": "%.1f"
+        },
+        {
+          "key": "takeoff_altitude_m",
+          "label": "Take-off altitude (m)",
+          "min": 0.0,
+          "max": 5000.0,
+          "step": 100.0,
+          "format": "%.0f"
+        },
+        {
+          "key": "isa_temperature_offset_c",
+          "label": "Day temperature vs standard (°C)",
+          "min": -40.0,
+          "max": 40.0,
+          "step": 1.0,
+          "format": "%.0f"
+        }
+      ]
+    },
+    {
+      "title": "Hand launch",
+      "fields": [
+        {
+          "key": "hand_launch_max_mtow_kg",
+          "label": "Max take-off mass for a hand launch (kg)",
+          "min": 0.5,
+          "max": 9.07,
+          "step": 0.1,
+          "format": "%.2f"
+        },
+        {
+          "key": "hand_launch_max_stall_speed_ms",
+          "label": "Max stall speed for a hand launch (m/s)",
+          "min": 4.0,
+          "max": 20.0,
+          "step": 0.1,
+          "format": "%.2f"
+        }
+      ]
+    }
+  ],
+  "choices": {
+    "airframe_topology": [
+      {
+        "value": "auto",
+        "label": "auto"
+      },
+      {
+        "value": "fixed_wing",
+        "label": "fixed-wing"
+      },
+      {
+        "value": "quadplane_vtol",
+        "label": "quadplane"
+      }
+    ],
+    "airframe_layout": [
+      {
+        "value": "pod_boom_tractor",
+        "label": "Pod-and-boom tractor"
+      },
+      {
+        "value": "single_boom_vtail_pusher",
+        "label": "Single-boom V-tail pusher"
+      }
+    ],
+    "launch_method": [
+      {
+        "value": "auto",
+        "label": "auto"
+      },
+      {
+        "value": "runway",
+        "label": "runway take-off"
+      },
+      {
+        "value": "hand",
+        "label": "hand launch"
+      }
+    ],
+    "propulsion_type": [
+      {
+        "value": "auto",
+        "label": "auto"
+      },
+      {
+        "value": "electric",
+        "label": "electric"
+      },
+      {
+        "value": "series_hybrid",
+        "label": "series hybrid"
+      }
+    ],
+    "group_constraint": [
+      {
+        "value": "auto",
+        "label": "auto"
+      },
+      {
+        "value": 1,
+        "label": "Group 1"
+      },
+      {
+        "value": 2,
+        "label": "Group 2"
+      },
+      {
+        "value": 3,
+        "label": "Group 3"
+      }
+    ],
+    "wing_material": [
+      {
+        "value": "built_up",
+        "label": "Built-up (balsa and film)"
+      },
+      {
+        "value": "epp",
+        "label": "EPP foam"
+      }
+    ],
+    "flight_controller": [
+      {
+        "value": "cube_orange_plus",
+        "label": "Cube Orange+"
+      },
+      {
+        "value": "ark_jetson_pab",
+        "label": "ARK Jetson PAB (Orin NX 16 GB)"
+      }
+    ],
+    "payload_model": [
+      {
+        "value": "NextVision DragonEye2",
+        "label": "NextVision DragonEye2 — EO/IR, 0.125 kg, 3.5 W"
+      },
+      {
+        "value": "NextVision X80",
+        "label": "NextVision X80 — EO, 0.145 kg, 4.5 W"
+      },
+      {
+        "value": "NextVision Starling",
+        "label": "NextVision Starling — EO/IR, 0.18 kg, 6 W"
+      },
+      {
+        "value": "NextVision Starling-LRF",
+        "label": "NextVision Starling-LRF — EO/IR, 0.23 kg, 6 W"
+      },
+      {
+        "value": "NextVision Stinger",
+        "label": "NextVision Stinger — EO/IR, 0.23 kg, 7 W"
+      },
+      {
+        "value": "NextVision NightHawk2",
+        "label": "NextVision NightHawk2 — EO/IR, 0.25 kg, 8 W"
+      },
+      {
+        "value": "NextVision Swift",
+        "label": "NextVision Swift — EO/IR, 0.29 kg, 6 W"
+      },
+      {
+        "value": "NextVision NightHawk2-V",
+        "label": "NextVision NightHawk2-V — EO/IR, 0.32 kg, 5 W"
+      },
+      {
+        "value": "NextVision NightHawk2-UZ",
+        "label": "NextVision NightHawk2-UZ — EO/IR, 0.32 kg, 6 W"
+      },
+      {
+        "value": "NextVision Raptor",
+        "label": "NextVision Raptor — EO/IR, 0.64 kg, 7 W"
+      },
+      {
+        "value": "NextVision Condor",
+        "label": "NextVision Condor — EO/IR, 1.5 kg, 12 W"
+      },
+      {
+        "value": "NextVision Raven 2.5",
+        "label": "NextVision Raven 2.5 — EO/IR, 2.15 kg, 20 W"
+      },
+      {
+        "value": "SIYI A8 mini",
+        "label": "SIYI A8 mini — EO, 0.095 kg, 5 W"
+      },
+      {
+        "value": "SIYI ZT6",
+        "label": "SIYI ZT6 — EO/IR, 0.197 kg, 6.5 W"
+      },
+      {
+        "value": "SIYI ZR10",
+        "label": "SIYI ZR10 — EO, 0.381 kg, 4 W"
+      },
+      {
+        "value": "SIYI UniPod NV10",
+        "label": "SIYI UniPod NV10 — EO, 0.498 kg, 15 W"
+      },
+      {
+        "value": "SIYI UniPod MT11",
+        "label": "SIYI UniPod MT11 — EO/IR, 0.5335 kg, 11.4 W"
+      },
+      {
+        "value": "SIYI ZR30",
+        "label": "SIYI ZR30 — EO, 0.668 kg, 5 W"
+      },
+      {
+        "value": "SIYI ZT30",
+        "label": "SIYI ZT30 — EO/IR, 0.854 kg, 9 W"
+      },
+      {
+        "value": "Micro EO 2-axis gimbal",
+        "label": "Generic · Micro EO 2-axis gimbal — 0.10 kg, 5 W"
+      },
+      {
+        "value": "Multispectral 5-band camera",
+        "label": "Generic · Multispectral 5-band camera — 0.17 kg, 7 W"
+      },
+      {
+        "value": "Mini EO/IR gimbal",
+        "label": "Generic · Mini EO/IR gimbal — 0.35 kg, 10 W"
+      },
+      {
+        "value": "Compact EO/IR 3-axis zoom",
+        "label": "Generic · Compact EO/IR 3-axis zoom — 0.80 kg, 18 W"
+      },
+      {
+        "value": "LiDAR mapping unit",
+        "label": "Generic · LiDAR mapping unit — 1.20 kg, 25 W"
+      },
+      {
+        "value": "EO/IR 30x zoom + LRF gimbal",
+        "label": "Generic · EO/IR 30x zoom + LRF gimbal — 1.40 kg, 25 W"
+      },
+      {
+        "value": "Comms relay radio",
+        "label": "Generic · Comms relay radio — 1.50 kg, 35 W"
+      },
+      {
+        "value": "Mini SAR",
+        "label": "Generic · Mini SAR — 1.80 kg, 60 W"
+      },
+      {
+        "value": "SIGINT receiver",
+        "label": "Generic · SIGINT receiver — 2.50 kg, 40 W"
+      },
+      {
+        "value": "Hyperspectral imager",
+        "label": "Generic · Hyperspectral imager — 3.00 kg, 45 W"
+      },
+      {
+        "value": "EO/IR stabilised gimbal 3.5 kg",
+        "label": "Generic · EO/IR stabilised gimbal 3.5 kg — 3.50 kg, 60 W"
+      },
+      {
+        "value": "EO/IR turret 7 kg",
+        "label": "Generic · EO/IR turret 7 kg — 7.00 kg, 120 W"
+      },
+      {
+        "value": "SAR/GMTI pod",
+        "label": "Generic · SAR/GMTI pod — 12.00 kg, 400 W"
+      },
+      {
+        "value": "MWIR EO/IR turret 15 kg",
+        "label": "Generic · MWIR EO/IR turret 15 kg — 15.00 kg, 250 W"
+      },
+      {
+        "value": "Long-range MWIR turret 28 kg",
+        "label": "Generic · Long-range MWIR turret 28 kg — 28.00 kg, 450 W"
+      },
+      {
+        "value": "Strategic EO/IR turret 45 kg",
+        "label": "Generic · Strategic EO/IR turret 45 kg — 45.00 kg, 800 W"
+      },
+      {
+        "value": "custom",
+        "label": "Custom payload"
+      }
+    ]
+  },
+  "payloads": [
+    {
+      "value": "NextVision DragonEye2",
+      "label": "NextVision DragonEye2 — EO/IR, 0.125 kg, 3.5 W",
+      "mass_kg": 0.125,
+      "power_w": 3.5
+    },
+    {
+      "value": "NextVision X80",
+      "label": "NextVision X80 — EO, 0.145 kg, 4.5 W",
+      "mass_kg": 0.145,
+      "power_w": 4.5
+    },
+    {
+      "value": "NextVision Starling",
+      "label": "NextVision Starling — EO/IR, 0.18 kg, 6 W",
+      "mass_kg": 0.18,
+      "power_w": 6.0
+    },
+    {
+      "value": "NextVision Starling-LRF",
+      "label": "NextVision Starling-LRF — EO/IR, 0.23 kg, 6 W",
+      "mass_kg": 0.23,
+      "power_w": 6.0
+    },
+    {
+      "value": "NextVision Stinger",
+      "label": "NextVision Stinger — EO/IR, 0.23 kg, 7 W",
+      "mass_kg": 0.23,
+      "power_w": 7.0
+    },
+    {
+      "value": "NextVision NightHawk2",
+      "label": "NextVision NightHawk2 — EO/IR, 0.25 kg, 8 W",
+      "mass_kg": 0.25,
+      "power_w": 8.0
+    },
+    {
+      "value": "NextVision Swift",
+      "label": "NextVision Swift — EO/IR, 0.29 kg, 6 W",
+      "mass_kg": 0.29,
+      "power_w": 6.0
+    },
+    {
+      "value": "NextVision NightHawk2-V",
+      "label": "NextVision NightHawk2-V — EO/IR, 0.32 kg, 5 W",
+      "mass_kg": 0.32,
+      "power_w": 5.0
+    },
+    {
+      "value": "NextVision NightHawk2-UZ",
+      "label": "NextVision NightHawk2-UZ — EO/IR, 0.32 kg, 6 W",
+      "mass_kg": 0.32,
+      "power_w": 6.0
+    },
+    {
+      "value": "NextVision Raptor",
+      "label": "NextVision Raptor — EO/IR, 0.64 kg, 7 W",
+      "mass_kg": 0.64,
+      "power_w": 7.0
+    },
+    {
+      "value": "NextVision Condor",
+      "label": "NextVision Condor — EO/IR, 1.5 kg, 12 W",
+      "mass_kg": 1.5,
+      "power_w": 12.0
+    },
+    {
+      "value": "NextVision Raven 2.5",
+      "label": "NextVision Raven 2.5 — EO/IR, 2.15 kg, 20 W",
+      "mass_kg": 2.15,
+      "power_w": 20.0
+    },
+    {
+      "value": "SIYI A8 mini",
+      "label": "SIYI A8 mini — EO, 0.095 kg, 5 W",
+      "mass_kg": 0.095,
+      "power_w": 5.0
+    },
+    {
+      "value": "SIYI ZT6",
+      "label": "SIYI ZT6 — EO/IR, 0.197 kg, 6.5 W",
+      "mass_kg": 0.197,
+      "power_w": 6.5
+    },
+    {
+      "value": "SIYI ZR10",
+      "label": "SIYI ZR10 — EO, 0.381 kg, 4 W",
+      "mass_kg": 0.381,
+      "power_w": 4.0
+    },
+    {
+      "value": "SIYI UniPod NV10",
+      "label": "SIYI UniPod NV10 — EO, 0.498 kg, 15 W",
+      "mass_kg": 0.498,
+      "power_w": 15.0
+    },
+    {
+      "value": "SIYI UniPod MT11",
+      "label": "SIYI UniPod MT11 — EO/IR, 0.5335 kg, 11.4 W",
+      "mass_kg": 0.5335,
+      "power_w": 11.4
+    },
+    {
+      "value": "SIYI ZR30",
+      "label": "SIYI ZR30 — EO, 0.668 kg, 5 W",
+      "mass_kg": 0.668,
+      "power_w": 5.0
+    },
+    {
+      "value": "SIYI ZT30",
+      "label": "SIYI ZT30 — EO/IR, 0.854 kg, 9 W",
+      "mass_kg": 0.854,
+      "power_w": 9.0
+    },
+    {
+      "value": "Micro EO 2-axis gimbal",
+      "label": "Generic · Micro EO 2-axis gimbal — 0.10 kg, 5 W",
+      "mass_kg": 0.1,
+      "power_w": 5.0
+    },
+    {
+      "value": "Multispectral 5-band camera",
+      "label": "Generic · Multispectral 5-band camera — 0.17 kg, 7 W",
+      "mass_kg": 0.17,
+      "power_w": 7.0
+    },
+    {
+      "value": "Mini EO/IR gimbal",
+      "label": "Generic · Mini EO/IR gimbal — 0.35 kg, 10 W",
+      "mass_kg": 0.35,
+      "power_w": 10.0
+    },
+    {
+      "value": "Compact EO/IR 3-axis zoom",
+      "label": "Generic · Compact EO/IR 3-axis zoom — 0.80 kg, 18 W",
+      "mass_kg": 0.8,
+      "power_w": 18.0
+    },
+    {
+      "value": "LiDAR mapping unit",
+      "label": "Generic · LiDAR mapping unit — 1.20 kg, 25 W",
+      "mass_kg": 1.2,
+      "power_w": 25.0
+    },
+    {
+      "value": "EO/IR 30x zoom + LRF gimbal",
+      "label": "Generic · EO/IR 30x zoom + LRF gimbal — 1.40 kg, 25 W",
+      "mass_kg": 1.4,
+      "power_w": 25.0
+    },
+    {
+      "value": "Comms relay radio",
+      "label": "Generic · Comms relay radio — 1.50 kg, 35 W",
+      "mass_kg": 1.5,
+      "power_w": 35.0
+    },
+    {
+      "value": "Mini SAR",
+      "label": "Generic · Mini SAR — 1.80 kg, 60 W",
+      "mass_kg": 1.8,
+      "power_w": 60.0
+    },
+    {
+      "value": "SIGINT receiver",
+      "label": "Generic · SIGINT receiver — 2.50 kg, 40 W",
+      "mass_kg": 2.5,
+      "power_w": 40.0
+    },
+    {
+      "value": "Hyperspectral imager",
+      "label": "Generic · Hyperspectral imager — 3.00 kg, 45 W",
+      "mass_kg": 3.0,
+      "power_w": 45.0
+    },
+    {
+      "value": "EO/IR stabilised gimbal 3.5 kg",
+      "label": "Generic · EO/IR stabilised gimbal 3.5 kg — 3.50 kg, 60 W",
+      "mass_kg": 3.5,
+      "power_w": 60.0
+    },
+    {
+      "value": "EO/IR turret 7 kg",
+      "label": "Generic · EO/IR turret 7 kg — 7.00 kg, 120 W",
+      "mass_kg": 7.0,
+      "power_w": 120.0
+    },
+    {
+      "value": "SAR/GMTI pod",
+      "label": "Generic · SAR/GMTI pod — 12.00 kg, 400 W",
+      "mass_kg": 12.0,
+      "power_w": 400.0
+    },
+    {
+      "value": "MWIR EO/IR turret 15 kg",
+      "label": "Generic · MWIR EO/IR turret 15 kg — 15.00 kg, 250 W",
+      "mass_kg": 15.0,
+      "power_w": 250.0
+    },
+    {
+      "value": "Long-range MWIR turret 28 kg",
+      "label": "Generic · Long-range MWIR turret 28 kg — 28.00 kg, 450 W",
+      "mass_kg": 28.0,
+      "power_w": 450.0
+    },
+    {
+      "value": "Strategic EO/IR turret 45 kg",
+      "label": "Generic · Strategic EO/IR turret 45 kg — 45.00 kg, 800 W",
+      "mass_kg": 45.0,
+      "power_w": 800.0
+    },
+    {
+      "value": "custom",
+      "label": "Custom payload",
+      "mass_kg": null,
+      "power_w": null
+    }
+  ],
+  "labels": {
+    "mission_name": "Mission name",
+    "group_constraint": "Size class (US DoD group)",
+    "propulsion_type": "Propulsion",
+    "airframe_topology": "Airframe",
+    "airframe_layout": "Airframe layout",
+    "payload_model": "Payload",
+    "payload_mass_kg": "Payload mass (kg)",
+    "payload_power_w": "Payload power (W)",
+    "endurance_hours": "Endurance (h)",
+    "combat_radius_km": "Range: radius from base (km)",
+    "ground_antenna_height_m": "Ground antenna height (m)",
+    "airspeed_sensor_fitted": "Airspeed sensor fitted",
+    "cruise_speed_ms": "Cruise speed (m/s)",
+    "service_ceiling_m": "Service ceiling (m)",
+    "max_stall_speed_ms": "Max stall speed at take-off (m/s)",
+    "design_wind_ms": "Design headwind (m/s)",
+    "takeoff_altitude_m": "Take-off altitude (m)",
+    "isa_temperature_offset_c": "Day temperature vs standard (°C)",
+    "runway_available": "Runway available",
+    "launch_method": "Launch",
+    "wing_material": "Wing material",
+    "hand_launch_max_mtow_kg": "Max take-off mass for a hand launch (kg)",
+    "hand_launch_max_stall_speed_ms": "Max stall speed for a hand launch (m/s)",
+    "flight_controller": "Flight controller",
+    "companion_computer": "Jetson companion computer"
+  },
+  "defaults": {
+    "mission_name": "G1 electric fixed-wing",
+    "group_constraint": "auto",
+    "propulsion_type": "auto",
+    "airframe_topology": "auto",
+    "airframe_layout": "pod_boom_tractor",
+    "payload_mass_kg": 1.0,
+    "payload_power_w": 15.0,
+    "endurance_hours": 2.0,
+    "combat_radius_km": 15.0,
+    "cruise_speed_ms": 18.0,
+    "service_ceiling_m": 500.0,
+    "max_stall_speed_ms": 13.0,
+    "design_wind_ms": 0.0,
+    "takeoff_altitude_m": 0.0,
+    "isa_temperature_offset_c": 0.0,
+    "ground_antenna_height_m": 2.0,
+    "airspeed_sensor_fitted": true,
+    "runway_available": true,
+    "launch_method": "auto",
+    "wing_material": "built_up",
+    "hand_launch_max_mtow_kg": 9.07,
+    "hand_launch_max_stall_speed_ms": 8.333333333333334,
+    "flight_controller": "cube_orange_plus",
+    "companion_computer": false,
+    "payload_model": "custom"
+  },
+  "layout": [
+    {
+      "title": "Name",
+      "keys": [
+        "mission_name"
+      ]
+    },
+    {
+      "title": "Payload",
+      "keys": [
+        "payload_model",
+        "payload_mass_kg",
+        "payload_power_w"
+      ]
+    },
+    {
+      "title": "Mission",
+      "keys": [
+        "endurance_hours",
+        "combat_radius_km",
+        "cruise_speed_ms",
+        "design_wind_ms",
+        "ground_antenna_height_m"
+      ]
+    },
+    {
+      "title": "Envelope",
+      "keys": [
+        "service_ceiling_m",
+        "max_stall_speed_ms",
+        "takeoff_altitude_m",
+        "isa_temperature_offset_c"
+      ]
+    },
+    {
+      "title": "Configuration",
+      "keys": [
+        "airframe_topology",
+        "airframe_layout",
+        "launch_method",
+        "propulsion_type",
+        "group_constraint",
+        "runway_available",
+        "wing_material",
+        "hand_launch_max_mtow_kg",
+        "hand_launch_max_stall_speed_ms"
+      ]
+    },
+    {
+      "title": "Avionics",
+      "keys": [
+        "flight_controller",
+        "companion_computer",
+        "airspeed_sensor_fitted"
+      ]
+    }
+  ],
+  "assumptions": {
+    "groups": [
+      {
+        "title": "Battery (electric, Li-ion)",
+        "help": "Used for battery-electric designs (the sizing code sizes the electric pack as Li-ion).",
+        "fields": [
+          {
+            "key": "liion_specific_energy_wh_kg",
+            "label": "Li-ion specific energy (Wh/kg)",
+            "default": 200.0
+          },
+          {
+            "key": "liion_energy_density_wh_l",
+            "label": "Li-ion energy density (Wh/L)",
+            "default": 250.0
+          },
+          {
+            "key": "liion_max_c_rate",
+            "label": "Li-ion max discharge rate (C)",
+            "default": 3.0
+          },
+          {
+            "key": "battery_reserve_fraction",
+            "label": "Battery reserve (fraction)",
+            "default": 0.2
+          }
+        ]
+      },
+      {
+        "title": "Hybrid buffer pack (LiPo)",
+        "help": "Used for the hybrid's buffer pack (the sizing code sizes it as LiPo).",
+        "fields": [
+          {
+            "key": "lipo_specific_energy_wh_kg",
+            "label": "LiPo specific energy (Wh/kg)",
+            "default": 155.0
+          },
+          {
+            "key": "lipo_energy_density_wh_l",
+            "label": "LiPo energy density (Wh/L)",
+            "default": 280.0
+          },
+          {
+            "key": "lipo_max_c_rate",
+            "label": "LiPo max discharge rate (C)",
+            "default": 25.0
+          }
+        ]
+      },
+      {
+        "title": "Hybrid engine",
+        "help": "",
+        "fields": [
+          {
+            "key": "bsfc_kg_per_kwh",
+            "label": "BSFC (kg/kWh)",
+            "default": 0.5
+          },
+          {
+            "key": "fuel_reserve_fraction",
+            "label": "Fuel reserve (fraction)",
+            "default": 0.1
+          }
+        ]
+      },
+      {
+        "title": "Propeller installation",
+        "help": "",
+        "fields": [
+          {
+            "key": "pusher_efficiency_factor",
+            "label": "Pusher installation factor (fraction, pusher layouts)",
+            "default": 0.95
+          }
+        ]
+      },
+      {
+        "title": "Avionics",
+        "help": "Avionics mass = the chosen flight-controller stack (Cube or ARK) + the Jetson companion (Cube with the Jetson ticked only) + the named GPS, airspeed sensor (when fitted), power module, RC receiver and datalink air unit. Avionics power = the parts' published draws (a part without one counts at a flagged estimate) + Jetson power whenever a Jetson is fitted (ARK always). Both are drawn for the whole flight. Wiring is estimated from the airframe geometry.",
+        "fields": [
+          {
+            "key": "cube_orange_plus_mass_kg",
+            "label": "Cube Orange+ mass (kg)",
+            "default": 0.073
+          },
+          {
+            "key": "ark_pab_stack_mass_kg",
+            "label": "ARK PAB stack mass (kg)",
+            "default": 0.166
+          },
+          {
+            "key": "companion_computer_mass_kg",
+            "label": "Jetson companion mass (kg)",
+            "default": 0.2
+          },
+          {
+            "key": "jetson_power_w",
+            "label": "Jetson power (W)",
+            "default": 25.0
+          }
+        ]
+      },
+      {
+        "title": "EPP foam wing",
+        "help": "Used for the hand-launched EPP foam wing (research estimates, flagged).",
+        "fields": [
+          {
+            "key": "epp_panel_density_kg_m3",
+            "label": "EPP panel density (kg/m³)",
+            "default": 45.0
+          },
+          {
+            "key": "epp_block_density_kg_m3",
+            "label": "EPP block density (kg/m³)",
+            "default": 60.0
+          }
+        ]
+      }
+    ],
+    "json_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "liion_specific_energy_wh_kg": {
+          "default": 200.0,
+          "description": "Li-ion pack specific energy (Wh/kg).",
+          "maximum": 500.0,
+          "minimum": 100.0,
+          "title": "Liion Specific Energy Wh Kg",
+          "type": "number"
+        },
+        "liion_energy_density_wh_l": {
+          "default": 250.0,
+          "description": "Li-ion pack energy density (Wh/L).",
+          "maximum": 1000.0,
+          "minimum": 100.0,
+          "title": "Liion Energy Density Wh L",
+          "type": "number"
+        },
+        "liion_max_c_rate": {
+          "default": 3.0,
+          "description": "Li-ion max continuous discharge rate (C, 1/h).",
+          "maximum": 30.0,
+          "minimum": 1.0,
+          "title": "Liion Max C Rate",
+          "type": "number"
+        },
+        "lipo_specific_energy_wh_kg": {
+          "default": 155.0,
+          "description": "LiPo pack specific energy (Wh/kg).",
+          "maximum": 300.0,
+          "minimum": 80.0,
+          "title": "Lipo Specific Energy Wh Kg",
+          "type": "number"
+        },
+        "lipo_energy_density_wh_l": {
+          "default": 280.0,
+          "description": "LiPo pack energy density (Wh/L).",
+          "maximum": 800.0,
+          "minimum": 100.0,
+          "title": "Lipo Energy Density Wh L",
+          "type": "number"
+        },
+        "lipo_max_c_rate": {
+          "default": 25.0,
+          "description": "LiPo max continuous discharge rate (C, 1/h).",
+          "maximum": 100.0,
+          "minimum": 5.0,
+          "title": "Lipo Max C Rate",
+          "type": "number"
+        },
+        "battery_reserve_fraction": {
+          "default": 0.2,
+          "description": "Unusable battery energy kept in reserve (fraction of capacity).",
+          "maximum": 0.4,
+          "minimum": 0.1,
+          "title": "Battery Reserve Fraction",
+          "type": "number"
+        },
+        "fuel_reserve_fraction": {
+          "default": 0.1,
+          "description": "Fuel kept in reserve for hybrids (fraction of fuel load).",
+          "maximum": 0.4,
+          "minimum": 0.05,
+          "title": "Fuel Reserve Fraction",
+          "type": "number"
+        },
+        "bsfc_kg_per_kwh": {
+          "default": 0.5,
+          "description": "Generator brake-specific fuel consumption (kg/kWh).",
+          "maximum": 1.2,
+          "minimum": 0.25,
+          "title": "Bsfc Kg Per Kwh",
+          "type": "number"
+        },
+        "pusher_efficiency_factor": {
+          "default": 0.95,
+          "description": "Pusher installation loss on the cruise propeller efficiency (fraction; pusher layouts only).",
+          "maximum": 1.0,
+          "minimum": 0.8,
+          "title": "Pusher Efficiency Factor",
+          "type": "number"
+        },
+        "epp_panel_density_kg_m3": {
+          "default": 45.0,
+          "description": "EPP foam density for wing and tail panels (kg/m³).",
+          "maximum": 120.0,
+          "minimum": 15.0,
+          "title": "Epp Panel Density Kg M3",
+          "type": "number"
+        },
+        "epp_block_density_kg_m3": {
+          "default": 60.0,
+          "description": "EPP foam density for nose and belly blocks (kg/m³).",
+          "maximum": 120.0,
+          "minimum": 15.0,
+          "title": "Epp Block Density Kg M3",
+          "type": "number"
+        },
+        "cube_orange_plus_mass_kg": {
+          "default": 0.073,
+          "description": "CubePilot Cube Orange+ with ADS-B carrier board (kg).",
+          "maximum": 0.5,
+          "minimum": 0.03,
+          "title": "Cube Orange Plus Mass Kg",
+          "type": "number"
+        },
+        "ark_pab_stack_mass_kg": {
+          "default": 0.166,
+          "description": "ARK Jetson PAB carrier + ARKV6X + Jetson Orin NX + heatsink (kg).",
+          "maximum": 1.0,
+          "minimum": 0.08,
+          "title": "Ark Pab Stack Mass Kg",
+          "type": "number"
+        },
+        "companion_computer_mass_kg": {
+          "default": 0.2,
+          "description": "Separate Jetson Orin NX + its carrier + heatsink, Cube only (kg).",
+          "maximum": 3.0,
+          "minimum": 0.02,
+          "title": "Companion Computer Mass Kg",
+          "type": "number"
+        },
+        "jetson_power_w": {
+          "default": 25.0,
+          "description": "Jetson Orin NX power, drawn for the whole flight when fitted (W).",
+          "maximum": 100.0,
+          "minimum": 1.0,
+          "title": "Jetson Power W",
+          "type": "number"
+        }
+      },
+      "title": "DesignAssumptions",
+      "type": "object"
+    }
+  },
+  "fabrication": {
+    "defaults": {
+      "bed_width_m": 0.6,
+      "bed_height_m": 0.4,
+      "margin_m": 0.005,
+      "kerf_m": 0.00015,
+      "sheets": [
+        {
+          "name": "Birch ply 3 mm",
+          "thickness_m": 0.003,
+          "density_kg_m3": 680.0,
+          "families": [
+            "former",
+            "crutch",
+            "plate",
+            "doubler",
+            "clamp",
+            "bulkhead"
+          ]
+        },
+        {
+          "name": "Birch ply 1.5 mm",
+          "thickness_m": 0.0015,
+          "density_kg_m3": 680.0,
+          "families": [
+            "rib"
+          ]
+        }
+      ],
+      "tubes": [
+        {
+          "od_m": 0.006,
+          "id_m": 0.004
+        },
+        {
+          "od_m": 0.008,
+          "id_m": 0.006
+        },
+        {
+          "od_m": 0.01,
+          "id_m": 0.008
+        },
+        {
+          "od_m": 0.012,
+          "id_m": 0.01
+        },
+        {
+          "od_m": 0.014,
+          "id_m": 0.012
+        },
+        {
+          "od_m": 0.016,
+          "id_m": 0.014
+        },
+        {
+          "od_m": 0.018,
+          "id_m": 0.016
+        },
+        {
+          "od_m": 0.02,
+          "id_m": 0.016
+        },
+        {
+          "od_m": 0.02,
+          "id_m": 0.018
+        },
+        {
+          "od_m": 0.022,
+          "id_m": 0.02
+        },
+        {
+          "od_m": 0.024,
+          "id_m": 0.02
+        },
+        {
+          "od_m": 0.025,
+          "id_m": 0.023
+        },
+        {
+          "od_m": 0.028,
+          "id_m": 0.024
+        },
+        {
+          "od_m": 0.032,
+          "id_m": 0.028
+        },
+        {
+          "od_m": 0.036,
+          "id_m": 0.032
+        },
+        {
+          "od_m": 0.04,
+          "id_m": 0.036
+        }
+      ],
+      "rods_m": [
+        0.003,
+        0.004,
+        0.005,
+        0.006,
+        0.008
+      ],
+      "stringer_side_m": 0.003,
+      "stringer_density_kg_m3": 160.0,
+      "le_side_m": 0.006,
+      "te_height_m": 0.005,
+      "te_chord_m": 0.015,
+      "film_kg_m2": 0.09,
+      "fuselage_cover_kg_m2": 0.24,
+      "fuselage_cover_thickness_m": 0.0015,
+      "glue_fraction": 0.1,
+      "carbon_density_kg_m3": 1600.0,
+      "carbon_modulus_pa": 70000000000.0,
+      "carbon_shear_modulus_pa": 5000000000.0,
+      "balsa_shear_modulus_pa": 130000000.0,
+      "dbox_sheet_thickness_m": [
+        0.0015,
+        0.002,
+        0.0025,
+        0.003
+      ],
+      "sigma_allow_pa": 500000000.0,
+      "safety_factor": 1.5,
+      "n_limit": 4.0,
+      "min_insertion_diameters": 3.0,
+      "fit_clearance_m": 0.0002,
+      "carbon_shear_allow_pa": 60000000.0,
+      "ply_bearing_allow_pa": 15000000.0,
+      "ply_shear_allow_pa": 7000000.0,
+      "overwrap_layer_thickness_m": 0.00025,
+      "overwrap_cloth_g_m2": 200.0,
+      "overwrap_allow_pa": 250000000.0,
+      "overwrap_density_kg_m3": 1500.0,
+      "overwrap_max_layers": 12,
+      "epoxy_lap_shear_pa": 15000000.0,
+      "crutch_rail_min_m": 0.008,
+      "epp_max_panel_length_m": 1.0,
+      "epp_belly_pad_thickness_m": 0.015,
+      "epp_nose_block_length_m": 0.04,
+      "epp_panel_crush_allow_pa": 210000.0,
+      "epp_block_crush_allow_pa": 300000.0,
+      "epp_bond_shear_allow_pa": 300000.0
+    },
+    "json_schema": {
+      "$defs": {
+        "SheetStock": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "description": "Sheet stock label shown in the kit manifest.",
+              "title": "Name",
+              "type": "string"
+            },
+            "thickness_m": {
+              "description": "Sheet thickness (m).",
+              "exclusiveMinimum": 0.0,
+              "title": "Thickness M",
+              "type": "number"
+            },
+            "density_kg_m3": {
+              "description": "Sheet material density (kg/m^3).",
+              "exclusiveMinimum": 0.0,
+              "title": "Density Kg M3",
+              "type": "number"
+            },
+            "families": {
+              "description": "Part families cut from this sheet.",
+              "items": {
+                "enum": [
+                  "rib",
+                  "former",
+                  "crutch",
+                  "plate",
+                  "doubler",
+                  "clamp",
+                  "bulkhead"
+                ],
+                "type": "string"
+              },
+              "title": "Families",
+              "type": "array"
+            }
+          },
+          "required": [
+            "name",
+            "thickness_m",
+            "density_kg_m3",
+            "families"
+          ],
+          "title": "SheetStock",
+          "type": "object"
+        },
+        "TubeStock": {
+          "additionalProperties": false,
+          "properties": {
+            "od_m": {
+              "description": "Outer diameter (m).",
+              "exclusiveMinimum": 0.0,
+              "title": "Od M",
+              "type": "number"
+            },
+            "id_m": {
+              "description": "Inner diameter (m); 0 means a solid rod.",
+              "minimum": 0.0,
+              "title": "Id M",
+              "type": "number"
+            }
+          },
+          "required": [
+            "od_m",
+            "id_m"
+          ],
+          "title": "TubeStock",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "bed_width_m": {
+          "default": 0.6,
+          "description": "Laser bed width (m).",
+          "exclusiveMinimum": 0.0,
+          "title": "Bed Width M",
+          "type": "number"
+        },
+        "bed_height_m": {
+          "default": 0.4,
+          "description": "Laser bed height (m).",
+          "exclusiveMinimum": 0.0,
+          "title": "Bed Height M",
+          "type": "number"
+        },
+        "margin_m": {
+          "default": 0.005,
+          "description": "Clear margin kept around the bed edge and between parts (m).",
+          "minimum": 0.0,
+          "title": "Margin M",
+          "type": "number"
+        },
+        "kerf_m": {
+          "default": 0.00015,
+          "description": "Laser kerf width (m).",
+          "minimum": 0.0,
+          "title": "Kerf M",
+          "type": "number"
+        },
+        "sheets": {
+          "default": [
+            {
+              "name": "Birch ply 3 mm",
+              "thickness_m": 0.003,
+              "density_kg_m3": 680.0,
+              "families": [
+                "former",
+                "crutch",
+                "plate",
+                "doubler",
+                "clamp",
+                "bulkhead"
+              ]
+            },
+            {
+              "name": "Birch ply 1.5 mm",
+              "thickness_m": 0.0015,
+              "density_kg_m3": 680.0,
+              "families": [
+                "rib"
+              ]
+            }
+          ],
+          "description": "Sheet stock; each part family on exactly one sheet.",
+          "items": {
+            "$ref": "#/$defs/SheetStock"
+          },
+          "title": "Sheets",
+          "type": "array"
+        },
+        "tubes": {
+          "default": [
+            {
+              "od_m": 0.006,
+              "id_m": 0.004
+            },
+            {
+              "od_m": 0.008,
+              "id_m": 0.006
+            },
+            {
+              "od_m": 0.01,
+              "id_m": 0.008
+            },
+            {
+              "od_m": 0.012,
+              "id_m": 0.01
+            },
+            {
+              "od_m": 0.014,
+              "id_m": 0.012
+            },
+            {
+              "od_m": 0.016,
+              "id_m": 0.014
+            },
+            {
+              "od_m": 0.018,
+              "id_m": 0.016
+            },
+            {
+              "od_m": 0.02,
+              "id_m": 0.016
+            },
+            {
+              "od_m": 0.02,
+              "id_m": 0.018
+            },
+            {
+              "od_m": 0.022,
+              "id_m": 0.02
+            },
+            {
+              "od_m": 0.024,
+              "id_m": 0.02
+            },
+            {
+              "od_m": 0.025,
+              "id_m": 0.023
+            },
+            {
+              "od_m": 0.028,
+              "id_m": 0.024
+            },
+            {
+              "od_m": 0.032,
+              "id_m": 0.028
+            },
+            {
+              "od_m": 0.036,
+              "id_m": 0.032
+            },
+            {
+              "od_m": 0.04,
+              "id_m": 0.036
+            }
+          ],
+          "description": "Available carbon tube stock (sorted by OD).",
+          "items": {
+            "$ref": "#/$defs/TubeStock"
+          },
+          "minItems": 1,
+          "title": "Tubes",
+          "type": "array"
+        },
+        "rods_m": {
+          "default": [
+            0.003,
+            0.004,
+            0.005,
+            0.006,
+            0.008
+          ],
+          "description": "Available solid carbon rod diameters (m).",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 1,
+          "title": "Rods M",
+          "type": "array"
+        },
+        "stringer_side_m": {
+          "default": 0.003,
+          "description": "Square balsa stringer side (m).",
+          "exclusiveMinimum": 0.0,
+          "title": "Stringer Side M",
+          "type": "number"
+        },
+        "stringer_density_kg_m3": {
+          "default": 160.0,
+          "description": "Stringer wood density (kg/m^3).",
+          "exclusiveMinimum": 0.0,
+          "title": "Stringer Density Kg M3",
+          "type": "number"
+        },
+        "le_side_m": {
+          "default": 0.006,
+          "description": "Leading-edge square stock side (m).",
+          "exclusiveMinimum": 0.0,
+          "title": "Le Side M",
+          "type": "number"
+        },
+        "te_height_m": {
+          "default": 0.005,
+          "description": "Trailing-edge stock height (m).",
+          "exclusiveMinimum": 0.0,
+          "title": "Te Height M",
+          "type": "number"
+        },
+        "te_chord_m": {
+          "default": 0.015,
+          "description": "Trailing-edge stock chordwise width (m).",
+          "exclusiveMinimum": 0.0,
+          "title": "Te Chord M",
+          "type": "number"
+        },
+        "film_kg_m2": {
+          "default": 0.09,
+          "description": "Covering film areal density (kg/m^2).",
+          "exclusiveMinimum": 0.0,
+          "title": "Film Kg M2",
+          "type": "number"
+        },
+        "fuselage_cover_kg_m2": {
+          "default": 0.24,
+          "description": "Fuselage skin areal density (kg/m^2).",
+          "exclusiveMinimum": 0.0,
+          "title": "Fuselage Cover Kg M2",
+          "type": "number"
+        },
+        "fuselage_cover_thickness_m": {
+          "default": 0.0015,
+          "description": "Fuselage skin thickness (m).",
+          "exclusiveMinimum": 0.0,
+          "title": "Fuselage Cover Thickness M",
+          "type": "number"
+        },
+        "glue_fraction": {
+          "default": 0.1,
+          "description": "Adhesive mass as a fraction of structure mass.",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Glue Fraction",
+          "type": "number"
+        },
+        "carbon_density_kg_m3": {
+          "default": 1600.0,
+          "description": "Carbon tube / rod density (kg/m^3).",
+          "exclusiveMinimum": 0.0,
+          "title": "Carbon Density Kg M3",
+          "type": "number"
+        },
+        "carbon_modulus_pa": {
+          "default": 70000000000.0,
+          "description": "Carbon tube / rod bending (Young's) modulus (Pa), for boom stiffness.",
+          "exclusiveMinimum": 0.0,
+          "title": "Carbon Modulus Pa",
+          "type": "number"
+        },
+        "carbon_shear_modulus_pa": {
+          "default": 5000000000.0,
+          "description": "Carbon tube / rod shear modulus (Pa), for spar torsional stiffness (R43).",
+          "exclusiveMinimum": 0.0,
+          "title": "Carbon Shear Modulus Pa",
+          "type": "number"
+        },
+        "balsa_shear_modulus_pa": {
+          "default": 130000000.0,
+          "description": "Balsa sheet in-plane shear modulus (Pa), for the leading-edge D-box torsion (R45).",
+          "exclusiveMinimum": 0.0,
+          "title": "Balsa Shear Modulus Pa",
+          "type": "number"
+        },
+        "dbox_sheet_thickness_m": {
+          "default": [
+            0.0015,
+            0.002,
+            0.0025,
+            0.003
+          ],
+          "description": "Leading-edge D-box balsa sheet thicknesses (m) the stiffness check tries, thinnest first; the sheet's mass uses the stringer (balsa) density (R45).",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 1,
+          "title": "Dbox Sheet Thickness M",
+          "type": "array"
+        },
+        "sigma_allow_pa": {
+          "default": 500000000.0,
+          "description": "Allowable carbon stress (Pa).",
+          "exclusiveMinimum": 0.0,
+          "title": "Sigma Allow Pa",
+          "type": "number"
+        },
+        "safety_factor": {
+          "default": 1.5,
+          "description": "Ultimate-load safety factor.",
+          "minimum": 1.0,
+          "title": "Safety Factor",
+          "type": "number"
+        },
+        "n_limit": {
+          "default": 4.0,
+          "description": "Limit load factor (g).",
+          "exclusiveMinimum": 0.0,
+          "title": "N Limit",
+          "type": "number"
+        },
+        "min_insertion_diameters": {
+          "default": 3.0,
+          "description": "Minimum spar insertion into the fuselage socket (skin to centreline), in root-tube diameters.",
+          "exclusiveMinimum": 0.0,
+          "title": "Min Insertion Diameters",
+          "type": "number"
+        },
+        "fit_clearance_m": {
+          "default": 0.0002,
+          "description": "Slot / hole clearance for press fits (m).",
+          "minimum": 0.0,
+          "title": "Fit Clearance M",
+          "type": "number"
+        },
+        "carbon_shear_allow_pa": {
+          "default": 60000000.0,
+          "description": "Allowable in-plane shear of roll-wrapped carbon tube (Pa), for spar torsion.",
+          "exclusiveMinimum": 0.0,
+          "title": "Carbon Shear Allow Pa",
+          "type": "number"
+        },
+        "ply_bearing_allow_pa": {
+          "default": 15000000.0,
+          "description": "Allowable birch-ply edge bearing stress (Pa).",
+          "exclusiveMinimum": 0.0,
+          "title": "Ply Bearing Allow Pa",
+          "type": "number"
+        },
+        "ply_shear_allow_pa": {
+          "default": 7000000.0,
+          "description": "Allowable birch aviation-ply panel shear stress (Pa), for shear-out checks.",
+          "exclusiveMinimum": 0.0,
+          "title": "Ply Shear Allow Pa",
+          "type": "number"
+        },
+        "overwrap_layer_thickness_m": {
+          "default": 0.00025,
+          "description": "Cured thickness of one wet-laid carbon cloth layer (m).",
+          "exclusiveMinimum": 0.0,
+          "title": "Overwrap Layer Thickness M",
+          "type": "number"
+        },
+        "overwrap_cloth_g_m2": {
+          "default": 200.0,
+          "description": "Areal weight of the dry carbon cloth one overwrap layer is laid from (g/m^2).",
+          "exclusiveMinimum": 0.0,
+          "title": "Overwrap Cloth G M2",
+          "type": "number"
+        },
+        "overwrap_allow_pa": {
+          "default": 250000000.0,
+          "description": "Allowable stress of hand-laid 0/90 cloth (Pa).",
+          "exclusiveMinimum": 0.0,
+          "title": "Overwrap Allow Pa",
+          "type": "number"
+        },
+        "overwrap_density_kg_m3": {
+          "default": 1500.0,
+          "description": "Cured overwrap density (kg/m^3).",
+          "exclusiveMinimum": 0.0,
+          "title": "Overwrap Density Kg M3",
+          "type": "number"
+        },
+        "overwrap_max_layers": {
+          "default": 12,
+          "description": "Most cloth layers a centreline overwrap may have.",
+          "minimum": 1,
+          "title": "Overwrap Max Layers",
+          "type": "integer"
+        },
+        "epoxy_lap_shear_pa": {
+          "default": 15000000.0,
+          "description": "Epoxy lap-shear strength (Pa); sizes the wrap lap.",
+          "exclusiveMinimum": 0.0,
+          "title": "Epoxy Lap Shear Pa",
+          "type": "number"
+        },
+        "crutch_rail_min_m": {
+          "default": 0.008,
+          "description": "Minimum crutch side-rail width beside a component opening (m).",
+          "exclusiveMinimum": 0.0,
+          "title": "Crutch Rail Min M",
+          "type": "number"
+        },
+        "epp_max_panel_length_m": {
+          "default": 1.0,
+          "description": "Longest EPP foam panel segment; each wing or tail half is split into equal segments (m).",
+          "exclusiveMinimum": 0.0,
+          "title": "Epp Max Panel Length M",
+          "type": "number"
+        },
+        "epp_belly_pad_thickness_m": {
+          "default": 0.015,
+          "description": "EPP belly pad thickness under the pod (m).",
+          "exclusiveMinimum": 0.0,
+          "title": "Epp Belly Pad Thickness M",
+          "type": "number"
+        },
+        "epp_nose_block_length_m": {
+          "default": 0.04,
+          "description": "EPP nose block length ahead of the gimbal bay (m).",
+          "exclusiveMinimum": 0.0,
+          "title": "Epp Nose Block Length M",
+          "type": "number"
+        },
+        "epp_panel_crush_allow_pa": {
+          "default": 210000.0,
+          "description": "Allowable crush stress of the EPP panel foam (Pa).",
+          "exclusiveMinimum": 0.0,
+          "title": "Epp Panel Crush Allow Pa",
+          "type": "number"
+        },
+        "epp_block_crush_allow_pa": {
+          "default": 300000.0,
+          "description": "Allowable crush stress of the EPP block foam (Pa).",
+          "exclusiveMinimum": 0.0,
+          "title": "Epp Block Crush Allow Pa",
+          "type": "number"
+        },
+        "epp_bond_shear_allow_pa": {
+          "default": 300000.0,
+          "description": "Allowable shear of the EPP foam-to-spar bond (Pa).",
+          "exclusiveMinimum": 0.0,
+          "title": "Epp Bond Shear Allow Pa",
+          "type": "number"
+        }
+      },
+      "title": "FabricationSettings",
+      "type": "object"
+    }
+  },
+  "limits": {
+    "description_max_chars": 2000,
+    "mission_name_max_chars": 200
+  }
+}

@@ -1,0 +1,319 @@
+/* The mission sheet (concept 4's docked inspector). Tokens only, so light and dark both work. */
+.sheet {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  background: var(--side);
+}
+
+.sheet-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 54px;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.sheet-header h2 {
+  margin: 0;
+  font: 600 14px var(--font-body);
+  white-space: nowrap;
+}
+
+.sheet-count {
+  flex: 1;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.sheet-toggle {
+  margin-left: auto;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.sheet-toggle:hover {
+  color: var(--text);
+}
+
+.sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 8px;
+}
+
+/*
+ * Groups the body's controls so a read-only sheet can disable them at once. A plain block with the fieldset's own box
+ * reset (not display: contents, which older browsers drop from the accessibility tree); the layout is unchanged.
+ */
+.sheet-fieldset {
+  display: block;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sheet-readonly {
+  margin: 8px 0;
+  color: var(--muted);
+}
+
+.sheet-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 6px 16px;
+  list-style: none;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.sheet-legend li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sheet-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--line2);
+}
+
+.sheet-legend [data-origin="chat"] .sheet-swatch {
+  background: var(--origin-chat);
+}
+
+.sheet-legend [data-origin="user"] .sheet-swatch {
+  background: var(--origin-user);
+}
+
+.sheet-section {
+  padding: 4px 12px 2px 16px;
+}
+
+.sheet-section h3 {
+  margin: 6px 0 2px;
+  color: var(--muted);
+  font: 600 11px var(--font-body);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* A row: label and its origin/bounds on the left, the control on the right, any error underneath. */
+.sheet-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 128px;
+  align-items: center;
+  column-gap: 8px;
+  margin-left: -8px;
+  padding: 2px 0 2px 5px;
+  border-left: 3px solid transparent;
+  border-radius: 0 6px 6px 0;
+}
+
+.sheet-row[data-origin="chat"] {
+  border-left-color: var(--origin-chat);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--origin-chat) 8%, transparent), transparent 70%);
+}
+
+.sheet-row[data-origin="user"] {
+  border-left-color: var(--origin-user);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--origin-user) 9%, transparent), transparent 70%);
+}
+
+.sheet-row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Long labels wrap rather than being cut off, so the full text is always readable. */
+.sheet-row-text label {
+  color: var(--text);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.sheet-row-meta {
+  display: flex;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+
+.sheet-row[data-origin="chat"] .sheet-origin {
+  color: var(--origin-chat);
+}
+
+.sheet-row[data-origin="user"] .sheet-origin {
+  color: var(--origin-user);
+}
+
+.sheet-control {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.sheet-control select,
+.sheet-text,
+.sheet-number {
+  width: 100%;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.sheet-number {
+  font-family: var(--font-mono);
+  text-align: right;
+}
+
+.sheet-control [aria-invalid="true"] {
+  border-color: var(--red);
+}
+
+/* A native checkbox drawn as a switch; the focus ring comes from base.css. */
+.sheet-switch {
+  appearance: none;
+  position: relative;
+  width: 28px;
+  height: 16px;
+  margin: 0;
+  border-radius: 99px;
+  background: var(--line2);
+  cursor: pointer;
+}
+
+.sheet-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--card);
+  transition: left 0.2s;
+}
+
+.sheet-switch:checked {
+  background: var(--accent);
+}
+
+.sheet-switch:checked::after {
+  left: 14px;
+}
+
+.sheet-error {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+  color: var(--red);
+  font-size: 11.5px;
+}
+
+.sheet-footer {
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-switch::after {
+    transition: none;
+  }
+}
+
+/* Design assumptions: reuse the row styles; tokens only, so light and dark both work. */
+.assumptions {
+  padding: 4px 16px 8px;
+}
+
+.assumptions-details > summary {
+  padding: 6px 0;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.assumptions-details > summary:focus-visible,
+.assumptions-reset:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.assumptions-group {
+  margin: 8px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.assumptions-group legend {
+  padding: 0;
+  color: var(--muted);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.assumptions-help {
+  margin: 2px 0 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.assumptions-reset {
+  margin: 10px 0 4px;
+  padding: 4px 10px;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.assumptions-note {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+/* Collapsed to the shell's 52 px strip: only the toggle shows; the title stays for screen readers. */
+.sheet[data-collapsed="true"] .sheet-header {
+  justify-content: center;
+  padding: 0;
+}
+
+.sheet[data-collapsed="true"] .sheet-header h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.sheet[data-collapsed="true"] .sheet-toggle {
+  margin-left: 0;
+}

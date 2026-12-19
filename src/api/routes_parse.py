@@ -6,6 +6,7 @@ from typing import Any, Final, Optional
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from src.agent.parse_note_fields import note_fields
 from src.agent.parse_preview import ParsePreview, preview
 from src.api.errors import HTTP_CONFLICT, HTTP_TOO_MANY_REQUESTS, ApiError
 from src.api.jobs import JobManager
@@ -39,7 +40,8 @@ def _response(result: ParsePreview) -> dict[str, Any]:
     return {"status": result.status, "fields": fields, "origins": {name: ORIGIN_CHAT for name in ordered},
             "chips": [{"field": name, "label": FIELD_LABELS[name], "text": value_text(name, fields[name])}
                       for name in ordered],
-            "notes": list(result.notes), "clarification": result.clarification}
+            "notes": list(result.notes), "note_fields": [list(note_fields(note)) for note in result.notes],
+            "clarification": result.clarification}
 
 
 @router.post("/api/parse")
