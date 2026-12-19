@@ -15,11 +15,12 @@ SERVO1 aileron, SERVO2 elevator, SERVO3 cruise throttle, SERVO4 rudder + nose-wh
 SERVO5-8 lift motors 1-4 (a layout with no rudder steers the nose wheel from the first free output). A V-tail has
 SERVO2/SERVO4 = left/right ruddervator, already mixed by ArduPilot; each drives its own panel.
 
-Wind: `trigger(WindEvent)` starts a gust or crosswind from the next physics frame, set every frame on JSBSim's own
-atmosphere wind (`atmosphere/wind-*-fps`), so the aerodynamics and the reported `airspeed` (`velocities/vt-fps`,
-air-relative) see it: the simulated pitot sees the gust. ArduPilot's SIM_WIND is not used (spec 2026-12-16
-gust-flutter: our JSBSim is the physics). With no trigger no wind property is written (JSBSim keeps its own
-initial-condition wind, zero or round-off), so a flight is byte-identical to one without this feature.
+Wind: `trigger(WindEvent)` starts a gust or crosswind from the next physics frame. JSBSim's own atmosphere wind
+(`atmosphere/wind-*-fps`) is computed every frame and written on change, so the aerodynamics and the reported
+`airspeed` (`velocities/vt-fps`, air-relative) see it: the simulated pitot sees the gust. ArduPilot's SIM_WIND is
+not used (spec 2026-12-16 gust-flutter: our JSBSim is the physics). With no trigger no wind property is written
+(JSBSim keeps its own initial-condition wind, zero or round-off), so a flight is byte-identical to one without this
+feature.
 """
 
 import json
@@ -97,7 +98,9 @@ class BridgeStats:
     errors: list[str] = field(default_factory=list)
     fatal: Optional[str] = None  # set when the physics loop stops for good
     truth: list[dict[str, float]] = field(default_factory=list)
-    wind_starts: list[tuple[str, float]] = field(default_factory=list)  # (case, start in bridge simulation time)
+    # (case, start in bridge simulation time, restart epoch = `resets` at the start). JSBSim's clock runs on across an
+    # ArduPilot restart and the truth log keeps the earlier flight, so starts are kept too, tagged with their flight.
+    wind_starts: list[tuple[str, float, int]] = field(default_factory=list)
 
 
 def _centred(pwm: int) -> float:
@@ -194,7 +197,9 @@ class JsonPhysicsBridge:
     def _initialise(self, fdm: jsbsim.FGFDMExec) -> None:
         self._set_initial_conditions(fdm)
         self._held, self._held_s = self._model.launch == "hand", 0.0
-        self._active_wind = ()  # a restarted flight starts in still air
+        self._active_wind = ()  # a restarted flight starts in still air ...
+        while not self._wind_requests.empty():  # ... and an event queued for the old flight never fires in it
+            self._wind_requests.get_nowait()
         # JSBSim's initial conditions leave a round-off wind (~1e-14 ft/s for a hand launch): it is the still air
         self._still_wind_fps = tuple(fdm[prop] for prop in WIND_NED_PROPS)
         self._origin = (fdm["position/lat-geod-rad"], fdm["position/long-gc-rad"], fdm["position/h-sl-meters"])
@@ -291,7 +296,7 @@ class JsonPhysicsBridge:
         started: list[WindEvent] = []
         while not self._wind_requests.empty():
             started.append(self._wind_requests.get_nowait())
-        self.stats.wind_starts.extend((event.case, now_s) for event in started)
+        self.stats.wind_starts.extend((event.case, now_s, self.stats.resets) for event in started)
         self._active_wind = (*self._active_wind, *((event, now_s) for event in started))
         for prop, still_fps, wind_ms in zip(WIND_NED_PROPS, self._still_wind_fps,
                                             wind_ned_ms(self._active_wind, now_s)):

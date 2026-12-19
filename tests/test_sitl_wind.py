@@ -139,7 +139,7 @@ def test_wind_starts_are_recorded_in_bridge_time(g1_model: FlightModel, tmp_path
     bridge.trigger(lateral)
     assert bridge.stats.wind_starts == []  # applied from the next physics frame, not on the caller's thread
     _frame(bridge, 21)
-    assert bridge.stats.wind_starts == [("lateral_gust", pytest.approx(last["timestamp"]))]
+    assert bridge.stats.wind_starts == [("lateral_gust", pytest.approx(last["timestamp"]), 0)]  # epoch 0
     _frame(bridge, 21)  # a resent frame does not advance physics or start anything twice
     assert len(bridge.stats.wind_starts) == 1
 
@@ -212,15 +212,44 @@ def test_a_thrown_hand_launch_in_still_air_never_writes_the_jsbsim_wind(hand_mod
 
 def test_a_restart_after_a_crosswind_returns_a_hand_launch_to_still_air(hand_model: FlightModel,
                                                                          tmp_path: Path) -> None:
+    # Each run_ic leaves its own round-off wind (2.1e-14 ft/s north, then 5.7e-14 after a restart, with or without
+    # a crosswind before it), so the exact baseline is a still-air twin restarted at the same frame.
     from src.tools.flight_control.sitl_bridge import WIND_NED_PROPS
-    bridge = _bridge(hand_model, tmp_path)
-    still = [bridge._fdm[p] for p in WIND_NED_PROPS]
+    bridge, twin = _bridge(hand_model, tmp_path / "gust"), _bridge(hand_model, tmp_path / "still")
     for n in range(1, 21):
-        _frame(bridge, n, THROW_PWM)
+        _frame(bridge, n, THROW_PWM), _frame(twin, n, THROW_PWM)
     bridge.trigger(wind_events(0.0, hand_model.mean_chord_m, hand_model.v_cruise_ms)[2])
     for n in range(21, 41):
-        _frame(bridge, n, THROW_PWM)
+        _frame(bridge, n, THROW_PWM), _frame(twin, n, THROW_PWM)
     assert bridge._fdm["atmosphere/wind-east-fps"] < -1.0
     for n in range(1, 21):  # ArduPilot restarted
-        _frame(bridge, n, THROW_PWM)
-    assert [bridge._fdm[p] for p in WIND_NED_PROPS] == pytest.approx(still, abs=1e-9)
+        _frame(bridge, n, THROW_PWM), _frame(twin, n, THROW_PWM)
+    assert [bridge._fdm[p] for p in WIND_NED_PROPS] == [twin._fdm[p] for p in WIND_NED_PROPS]  # exactly
+
+
+def test_a_wind_queued_before_a_restart_never_fires_after_it(g1_model: FlightModel, tmp_path: Path) -> None:
+    bridge = _bridge(g1_model, tmp_path)
+    for n in range(1, 21):
+        _frame(bridge, n)
+    bridge.trigger(wind_events(0.0, g1_model.mean_chord_m, g1_model.v_cruise_ms)[2])  # queued, not yet applied
+    for n in range(1, 21):  # ArduPilot restarted before the next physics frame
+        _frame(bridge, n)
+    assert bridge.stats.resets == 1 and bridge.stats.wind_starts == []
+    assert bridge._fdm["atmosphere/wind-east-fps"] == 0.0
+
+
+def test_wind_starts_survive_a_restart_tagged_with_its_epoch(g1_model: FlightModel, tmp_path: Path) -> None:
+    # JSBSim's run_ic does not reset its clock: the replies and the truth log's t_s run on across an ArduPilot restart
+    # and the truth log keeps the earlier flight's samples, so wind starts are kept too, each tagged with the restart
+    # epoch (stats.resets when it started) so a scorer can tell the flights apart.
+    bridge = _bridge(g1_model, tmp_path)
+    for n in range(1, 21):
+        _frame(bridge, n)
+    bridge.trigger(wind_events(0.0, g1_model.mean_chord_m, g1_model.v_cruise_ms)[1])
+    first = _frame(bridge, 21)
+    restarted = _frame(bridge, 1)
+    assert restarted["timestamp"] > first["timestamp"]  # the clock runs on
+    bridge.trigger(wind_events(0.0, g1_model.mean_chord_m, g1_model.v_cruise_ms)[2])
+    _frame(bridge, 2)
+    assert bridge.stats.wind_starts == [("lateral_gust", pytest.approx(first["timestamp"] - 1 / FRAME_RATE_HZ), 0),
+                                        ("crosswind", pytest.approx(restarted["timestamp"]), 1)]
