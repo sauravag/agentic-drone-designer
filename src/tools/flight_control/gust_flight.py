@@ -318,15 +318,26 @@ def _score_case(samples: Sequence[Sample], record: WindEventRecord, bridge_t_s: 
         altitude_recovery_s=altitude.time_s, altitude_settled=altitude.settled, altitude_residual_m=altitude.residual)
 
 
+def not_flown_error(reason: Optional[str]) -> str:
+    """The error of a case the flight never reached: "not flown", with the reason when one is known."""
+    return NOT_FLOWN if reason is None else f"{NOT_FLOWN}: {reason}"
+
+
+def not_flown_scores(reason: Optional[str]) -> tuple[GustCaseScore, ...]:
+    """Every case failed as not flown (a flight that crashed before the leg), in flight order."""
+    return tuple(_failed(case, not_flown_error(reason)) for case in GUST_CASES)
+
+
 def score_gust_cases(log: FlightLog, limits: GustLimits) -> tuple[GustCaseScore, ...]:
-    """One score per case in flight order; a case the flight never reached fails with error "not flown"."""
+    """One score per case in flight order; a case the flight never reached fails with error "not flown" (and the
+    leg's `gust_leg_error` when it stopped early)."""
     truth, starts = _final_epoch(log)
     scores: list[GustCaseScore] = []
     for case in GUST_CASES:
         record: Optional[WindEventRecord] = next((r for r in log.wind_events if r.case == case), None)
         bridge_t_s: Optional[float] = _bridge_start(starts, case)
         if record is None:
-            scores.append(_failed(case, NOT_FLOWN))
+            scores.append(_failed(case, not_flown_error(log.gust_leg_error)))
         elif bridge_t_s is None:
             scores.append(_failed(case, NO_WIND_START))
         else:

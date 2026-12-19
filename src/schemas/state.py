@@ -359,6 +359,24 @@ class PlantCaseResult(_Frozen):
     error: Optional[str] = None  # set when the flight crashed; the metrics are then 0
 
 
+class GustCaseResult(_Frozen):
+    """One SITL gust case on one plant (gust_flight.GustCaseScore). It fails only on safety (user ruling
+    2026-12-19): bank or pitch outside the flown limits, or a stall still there at the end of the window; the alpha
+    peak and the recovery times are reported, never gated."""
+
+    plant: str  # nominal, hot or sluggish
+    case: str  # vertical_gust, lateral_gust or crosswind
+    peak_bank_deg: float
+    peak_pitch_deg: float
+    min_pitch_deg: float
+    max_alpha_deg: float  # in-pulse peak (reported)
+    stalled: bool  # true alpha still above the stall alpha at the end of the window
+    track_recovery_s: float  # reported
+    altitude_recovery_s: float  # reported
+    passed: bool
+    error: Optional[str] = None  # not flown or not scoreable: the case fails and the metrics are 0
+
+
 class FCSArtifacts(_Frozen):
     param_path: str
     sitl_report_path: str
@@ -377,6 +395,10 @@ class FCSArtifacts(_Frozen):
     # worst over the plants that completed a flight; a crashed plant governs and is listed with its error
     governing_case: str = "nominal"
     perturbation_cases: tuple[PlantCaseResult, ...] = ()
+    # The shipped attempt's gust cases, every plant x case; empty and None when the gusts were not flown (a record
+    # saved before them, or a run with them off). Left out of the record then, so older outputs are unchanged.
+    gust_cases: tuple[GustCaseResult, ...] = Field((), exclude_if=lambda value: not value)
+    gust_passed: Optional[bool] = Field(None, exclude_if=lambda value: value is None)
 
 
 class RunLineage(_Frozen):

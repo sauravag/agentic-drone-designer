@@ -12,7 +12,9 @@ climb power the flight model predicts for the +10 deg step so airspeed (and henc
 test then measures the attitude loops, not the airframe's speed stability. All timing uses simulation time
 (ATTITUDE.time_boot_ms), so results do not depend on the SITL speed-up.
 Given a wind trigger and the gust facts, the sequence then flies the AUTO straight leg with the gusts and the
-crosswind (`gust_flight.fly_gust_leg`).
+crosswind (`gust_flight.fly_gust_leg`). A leg that cannot complete (no position fix, a refused or silent mission
+upload, a timeout, a crashed simulator) keeps the doublets already flown: its reason goes in
+`FlightLog.gust_leg_error` and the cases it did not reach fail with it (Review Focus 4).
 """
 
 import logging
@@ -112,6 +114,7 @@ class FlightLog:
     truth: list[dict[str, float]] = field(default_factory=list)
     wind_starts: list[tuple[str, float, int]] = field(default_factory=list)
     truth_epoch_starts: list[int] = field(default_factory=list)
+    gust_leg_error: Optional[str] = None  # why the gust leg stopped early; None when it flew or was not asked for
 
 
 class SitlPilot:
@@ -397,5 +400,9 @@ def fly_acceptance_test(pilot: SitlPilot, params: Mapping[str, float], is_quadpl
     _doublets(pilot, params, climb_throttle_pct)
     if trigger is not None and gust_facts is not None:
         from src.tools.flight_control import gust_flight  # imports this module: a top-level import would cycle
-        gust_flight.fly_gust_leg(pilot, params, gust_facts, trigger)
+        try:
+            gust_flight.fly_gust_leg(pilot, params, gust_facts, trigger)
+        except (SitlFlightError, OSError) as exc:  # the doublets stand; the unflown cases fail with this reason
+            logger.warning("SITL gust leg stopped: %s", exc)
+            pilot.log.gust_leg_error = f"{type(exc).__name__}: {exc}"
     return pilot.log
