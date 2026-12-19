@@ -12,7 +12,7 @@ import pytest
 from src import pipeline
 from src.agent import providers
 from src.api.errors import INTERNAL_MESSAGE
-from src.api.jobs import MAX_QUEUED_JOBS, SERVER_STOPPED_MESSAGE, Job, JobEvent, JobManager, JobQueueFull, RunHooks
+from src.api.jobs import (LOG_EVENTS_MAX, LOG_LINE_MAX_CHARS, LOG_OMITTED_TEXT, MAX_QUEUED_JOBS, SERVER_STOPPED_MESSAGE, Job, JobEvent, JobManager, JobQueueFull, RunHooks)
 from src.api.sse import HEARTBEAT, format_sse, job_stream
 from src.ui.agent_service import AgentRunView
 from src.ui.progress import StepTracker, plan_steps
@@ -453,3 +453,36 @@ def test_the_mission_name_travels_on_the_job():
     assert job.mission_name == "Survey drone"
     assert jobs.get(jobs.submit(lambda h: VIEW, QUICK)).mission_name == ""
     jobs.shutdown(wait=True)
+
+
+# --- task 2 review: bounded log events, card must serialise ------------------------------------------------------
+
+def test_a_long_log_line_is_truncated_with_an_ellipsis():
+    def work(h: RunHooks) -> AgentRunView:
+        h.progress("x" * (LOG_LINE_MAX_CHARS * 3))
+        return VIEW
+    text = next(e for e in _run_to_end(work).events_after(-1) if e.kind == "log").data["text"]
+    assert len(text) == LOG_LINE_MAX_CHARS and text.endswith("…")
+
+
+def test_log_events_are_capped_and_the_cap_never_drops_steps_stages_or_the_end():
+    def work(h: RunHooks) -> AgentRunView:
+        for i in range(LOG_EVENTS_MAX + 5):
+            h.progress(f"line {i}")
+        h.progress("run_sizing (iteration 0, overrides none)")
+        h.on_artifact("r1", "sizing.json")
+        return VIEW
+    events = _run_to_end(work).events_after(-1)
+    logs = [e.data["text"] for e in events if e.kind == "log"]
+    assert len(logs) == LOG_EVENTS_MAX + 1 and logs[-1] == LOG_OMITTED_TEXT and logs[-2] == f"line {LOG_EVENTS_MAX - 1}"
+    assert [e.kind for e in events][-3:] == ["step", "stage", "done"]
+
+
+def test_a_card_that_is_not_json_becomes_none_and_the_run_goes_on(caplog):
+    def work(h: RunHooks) -> AgentRunView:
+        h.on_artifact("r1", "sizing.json")
+        return VIEW
+    with caplog.at_level(logging.ERROR, logger="src.api.jobs"):
+        events = _run_to_end(work, describe_stage=lambda r, n: {"title": {1, 2}}).events_after(-1)
+    assert next(e for e in events if e.kind == "stage").data["card"] is None
+    assert events[-1].kind == "done" and "describe" in caplog.text.lower()

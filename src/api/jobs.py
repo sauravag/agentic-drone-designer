@@ -4,6 +4,7 @@ Each job keeps an append-only event log (queued, started, step, stage, done | er
 replay from the start while the worker appends; parse, chat and explore calls use a small side pool instead.
 Jobs live in memory only; the oldest finished jobs are dropped beyond `max_finished`.
 """
+import json
 import logging
 import threading
 import time
@@ -19,8 +20,7 @@ from src import pipeline
 from src.agent import providers
 from src.agent.nodes import ArtifactCallback
 from src.api.errors import INTERNAL_MESSAGE
-from src.ui.agent_service import AgentRunView
-from src.ui.agent_service import STATUS_CLARIFY
+from src.ui.agent_service import STATUS_CLARIFY, AgentRunView
 from src.ui.progress import STEP_LABELS, StepId, StepTracker
 from src.ui.results_summary import VERDICT_LABELS
 from src.ui.run_folder import STATUS_LABELS
@@ -35,6 +35,10 @@ SIDE_POOL_WORKERS: Final[int] = 2
 MAX_FINISHED_JOBS: Final[int] = 20
 MAX_QUEUED_JOBS: Final[int] = 5  # waiting, not counting the running job
 SERVER_STOPPED_MESSAGE: Final[str] = "The server stopped before this run finished."
+# UI robustness limits, not engineering figures: they keep one chatty run from flooding a job's log and its stream.
+LOG_LINE_MAX_CHARS: Final[int] = 500
+LOG_EVENTS_MAX: Final[int] = 500  # per job; steps, stages and the terminal event are never counted or dropped
+LOG_OMITTED_TEXT: Final[str] = "Further log lines omitted"
 NEEDS_INFO_LABEL: Final[str] = VERDICT_LABELS["needs_info"]
 _STATE_OF_KIND: Final[Mapping[str, JobState]] = MappingProxyType({
     "queued": "queued", "started": "running", "step": "running", "log": "running", "stage": "running", "done": "done",
@@ -82,6 +86,7 @@ class Job:
         self._clock: Callable[[], float] = clock
         self._tracker: Optional[StepTracker] = None  # set when the worker starts the job; owns the clock start
         self._final_elapsed_s: Optional[float] = None
+        self._log_count: int = 0
         self._closed: threading.Event = closed if closed is not None else threading.Event()
         self._cond: threading.Condition = threading.Condition()
         self._events: list[JobEvent] = []
@@ -114,7 +119,7 @@ class Job:
         with self._cond:
             self._tracker = StepTracker(steps, clock=self._clock)
             tracker = self._tracker
-        self._append("started", {"steps": [{"step_id": s, "text": STEP_LABELS[s]} for s in steps]})
+        self.append("started", {"steps": [{"step_id": s, "text": STEP_LABELS[s]} for s in steps]})
         return tracker
 
     def finish(self, kind: EventKind, data: Mapping[str, Any]) -> Optional[float]:
@@ -123,8 +128,7 @@ class Job:
             if self._tracker is not None:
                 self._final_elapsed_s = self._tracker.elapsed_s()
             elapsed = self._final_elapsed_s
-            self._events.append(JobEvent(len(self._events), kind, MappingProxyType({**data, "elapsed_s": elapsed})))
-            self._cond.notify_all()
+            self._append_locked(kind, {**data, "elapsed_s": elapsed})
             return elapsed
 
     def events_after(self, seq: int) -> tuple[JobEvent, ...]:
@@ -140,11 +144,26 @@ class Job:
     def _is_finished(self) -> bool:  # called with the condition held
         return bool(self._events) and self._events[-1].kind in TERMINAL_KINDS
 
-    def _append(self, kind: EventKind, data: Mapping[str, Any]) -> None:
+    def append(self, kind: EventKind, data: Mapping[str, Any]) -> None:
         with self._cond:
-            # seq is the list index, assigned under the lock, so every replay is a gap-free prefix
-            self._events.append(JobEvent(len(self._events), kind, MappingProxyType(dict(data))))
-            self._cond.notify_all()
+            self._append_locked(kind, data)
+
+    def append_log(self, text: str, elapsed_s: float) -> None:
+        """A `log` event, its line truncated; past LOG_EVENTS_MAX one notice is added and later lines are dropped."""
+        with self._cond:
+            if self._log_count > LOG_EVENTS_MAX:
+                return
+            if self._log_count == LOG_EVENTS_MAX:
+                text = LOG_OMITTED_TEXT
+            elif len(text) > LOG_LINE_MAX_CHARS:
+                text = text[:LOG_LINE_MAX_CHARS - 1] + "…"
+            self._log_count += 1
+            self._append_locked("log", {"text": text, "elapsed_s": elapsed_s})
+
+    def _append_locked(self, kind: EventKind, data: Mapping[str, Any]) -> None:
+        # seq is the list index, assigned under the lock, so every replay is a gap-free prefix
+        self._events.append(JobEvent(len(self._events), kind, MappingProxyType(dict(data))))
+        self._cond.notify_all()
 
     def _claim_run(self, run_id: str) -> bool:
         """Record the run folder; True only the first time, so the folder callback fires once per job."""
@@ -181,7 +200,7 @@ class JobManager:
             if waiting >= MAX_QUEUED_JOBS:
                 raise JobQueueFull(f"{waiting} designs are already waiting for the current run.")
             # `queued` goes in before the worker can see the job, so it is always seq 0
-            job._append("queued", {"position": self._pending})
+            job.append("queued", {"position": self._pending})
             future = self._design.submit(self._run, job, work, steps, on_run_folder, describe_stage)  # raises once shut down
             self._pending += 1
             self._jobs[job.job_id] = job
@@ -262,9 +281,9 @@ class JobManager:
     def _on_progress(job: Job, tracker: StepTracker, message: str) -> None:
         update = tracker.step_update(message)
         if update is None:
-            job._append("log", {"text": message, "elapsed_s": tracker.elapsed_s()})
+            job.append_log(message, tracker.elapsed_s())
             return
-        job._append("step", {"step_id": update.step_id, "index": update.index, "total": update.total,
+        job.append("step", {"step_id": update.step_id, "index": update.index, "total": update.total,
                              "label": update.label, "text": update.text, "elapsed_s": update.elapsed_s,
                              "raw": message})
 
@@ -278,10 +297,11 @@ class JobManager:
                 logger.exception("Run folder callback failed for job %s (run %s)", job.job_id, run_id)
         try:
             card = describe_stage(run_id, name)
+            json.dumps(card)  # the card goes out as SSE JSON, so one that cannot serialise is no card
         except Exception:
             logger.exception("Could not describe stage %s of run %s (job %s)", name, run_id, job.job_id)
             card = None
-        job._append("stage", {"run_id": run_id, "name": name, "card": card})
+        job.append("stage", {"run_id": run_id, "name": name, "card": card})
 
 
 def _done_data(view: AgentRunView) -> dict[str, Any]:
