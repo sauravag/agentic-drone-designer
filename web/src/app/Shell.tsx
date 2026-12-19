@@ -8,6 +8,7 @@ import type { Dispatch } from "react";
 import type { FieldValue, Meta, Reference, RunDepth, Schema } from "../api/types";
 import { Composer } from "../composer/Composer";
 import { useMissionChat } from "../composer/useMissionChat";
+import { useMissionScope, type MissionScope } from "../mission/missionScope";
 import { canUndo, initMission, missionReducer, type MissionAction, type MissionState } from "../mission/missionState";
 import { buildRunRequest, fieldsSetCount } from "../mission/selectors";
 import { LeftRail } from "../rail/LeftRail";
@@ -57,10 +58,11 @@ interface DesignStartInput {
   depth: RunDepth | null;
   model: SheetModel;
   gate: DesignGate;
+  scope: MissionScope;
 }
 
 /** Design aircraft, its outcomes, and everything they change: the moment, the sheet's collapse and server errors. */
-function useDesignStart({ state, dispatch, depth, model, gate }: DesignStartInput) {
+function useDesignStart({ state, dispatch, depth, model, gate, scope }: DesignStartInput) {
   const run = useStartRun();
   const [moment, setMoment] = useState<Moment>(SETUP);
   const [sheetCollapsed, setSheetCollapsed] = useState(false);
@@ -85,7 +87,10 @@ function useDesignStart({ state, dispatch, depth, model, gate }: DesignStartInpu
     if (depth === null) return; // the gate blocks Design without a depth; this keeps the type honest
     const body = buildRunRequest(state, depth);
     setServerErrors(NO_SERVER_ERRORS);
-    const outcome = await run.start(body);
+    // A start renews the mission's scope; New design renews it again, and this start's answer is then dropped.
+    const signal = scope.renew();
+    const outcome = await run.start(body, signal);
+    if (signal.aborted) return;
     if (outcome.kind === "started") {
       setMoment({ kind: "designing", jobId: outcome.jobId });
       setSheetCollapsed(true);
@@ -101,6 +106,7 @@ function useDesignStart({ state, dispatch, depth, model, gate }: DesignStartInpu
   };
 
   const newDesign = (): void => {
+    scope.renew(); // cancels a parse, preview or start still in flight; their late answers are dropped
     dispatch({ type: "newDesign" });
     setMoment(SETUP);
     setSheetCollapsed(false);
@@ -119,8 +125,9 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
   const knownKeys = useMemo(() => new Set(Object.keys(schema.defaults)), [schema]);
   const [depth, setDepth] = useState<RunDepth | null>(() => defaultDepth(meta.depths));
   const gate = useDesignGate({ model, values: state.values, groups, assumptions: state.assumptions, depth });
-  const design = useDesignStart({ state, dispatch, depth, model, gate });
-  const chat = useMissionChat(dispatch, knownKeys);
+  const scope = useMissionScope();
+  const design = useDesignStart({ state, dispatch, depth, model, gate, scope });
+  const chat = useMissionChat(dispatch, knownKeys, scope);
   const history = useRunHistory();
   const sheetErrors = useMemo(() => withServerErrors(gate.sheetErrors, design.serverErrors, state.values),
     [gate.sheetErrors, design.serverErrors, state.values]);

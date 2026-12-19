@@ -136,3 +136,15 @@ test("an unexpected error is logged, then reported with the generic message", as
   expect(logged).toHaveBeenCalledWith("Unexpected failure talking to the API:", unexpected);
   logged.mockRestore();
 });
+
+test("the mission's signal travels with the post, so New design can cancel a start", async () => {
+  const { calls } = fakeFetch({ [RUNS_ROUTE]: STARTED });
+  const { result } = renderHook(() => useStartRun());
+  const controller = new AbortController();
+
+  await act(async () => {
+    await result.current.start(BODY, controller.signal);
+  });
+
+  expect(calls[0]!.init.signal).toBe(controller.signal);
+});

@@ -15,16 +15,17 @@ export type StartOutcome =
 
 export interface StartRun {
   busy: boolean;
-  start: (body: RunRequestBody) => Promise<StartOutcome>;
+  /** `signal` is the mission's: aborting it cancels the post (the caller then drops whatever comes back). */
+  start: (body: RunRequestBody, signal?: AbortSignal) => Promise<StartOutcome>;
 }
 
 function failed(message: string, details: readonly string[] = []): StartOutcome {
   return { kind: "failed", message, details: [...details] };
 }
 
-async function post(body: RunRequestBody): Promise<StartOutcome> {
+async function post(body: RunRequestBody, signal: AbortSignal | undefined): Promise<StartOutcome> {
   try {
-    const answer = await postJson(RUNS_PATH, body, asRunStart);
+    const answer = await postJson(RUNS_PATH, body, asRunStart, signal);
     if (answer.job_id !== null) return { kind: "started", jobId: answer.job_id };
     if (answer.clarification !== null) return { kind: "clarification", text: answer.clarification };
     return failed(BAD_RESPONSE_MESSAGE);
@@ -49,12 +50,12 @@ export function useStartRun(): StartRun {
     };
   }, []);
 
-  const start = useCallback(async (body: RunRequestBody): Promise<StartOutcome> => {
+  const start = useCallback(async (body: RunRequestBody, signal?: AbortSignal): Promise<StartOutcome> => {
     if (inFlight.current) return failed(ALREADY_STARTING_MESSAGE);
     inFlight.current = true;
     setBusy(true);
     try {
-      return await post(body);
+      return await post(body, signal);
     } finally {
       inFlight.current = false;
       if (mounted.current) setBusy(false);

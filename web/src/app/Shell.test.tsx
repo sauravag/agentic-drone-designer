@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -38,6 +38,24 @@ const topBar = (): HTMLElement => screen.getByRole("heading", { level: 1 }).clos
 const rowOf = (label: string): HTMLElement => screen.getByLabelText(label).closest(".sheet-row") as HTMLElement;
 const runBody = (calls: FakeCall[]): RunRequestBody =>
   calls.find((c) => c.method === "POST" && c.path === "/api/runs")!.body as RunRequestBody;
+
+/** Holds every `/api/parse` answer until the returned release is called, so a parse stays in flight. */
+function holdParse(): () => void {
+  let release = (): void => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const routed = globalThis.fetch;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (input === "/api/parse") await gate;
+    return routed(input, init);
+  });
+  return () => release();
+}
+
+const SIX_HOURS = parseResponse({
+  fields: { endurance_hours: 6 }, chips: [{ field: "endurance_hours", label: "Endurance", text: "6 h" }],
+});
 
 async function setField(user: ReturnType<typeof userEvent.setup>, label: string, text: string): Promise<void> {
   const input = screen.getByLabelText(label);
@@ -281,4 +299,22 @@ test("Undo is refused once a later write has changed the same field", async () =
   expect(undo).toBeDisabled();
   expect(undo).toHaveAccessibleDescription("Changed since this edit");
   expect(screen.getByLabelText(ENDURANCE)).toHaveValue("12.0");
+});
+
+test("New design during a parse cancels it, and its late answer fills nothing", async () => {
+  const { calls, user } = renderShell(META_DOCKER, { "POST /api/parse": { status: 200, json: SIX_HOURS } });
+  const release = holdParse();
+  await user.type(screen.getByLabelText("Describe the mission"), "Six hours on station{Enter}");
+
+  await user.click(screen.getByRole("button", { name: "New design" }));
+  await act(async () => {
+    release();
+  });
+
+  expect(calls.find((c) => c.path === "/api/parse")!.init.signal?.aborted).toBe(true);
+  expect(screen.getByLabelText(ENDURANCE)).toHaveValue("2.0");
+  expect(sheet().querySelector(".sheet-row[data-origin='chat']")).toBeNull();
+  expect(screen.queryByText(/^Understood/)).not.toBeInTheDocument();
+  // The cancelled parse no longer holds the composer: its text is still there to send again.
+  await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled());
 });

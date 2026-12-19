@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import { BAD_RESPONSE_MESSAGE, NETWORK_ERROR_MESSAGE } from "../api/client";
 import type { MissionAction } from "../mission/missionState";
+import { useMissionScope, type MissionScope } from "../mission/missionScope";
 import { fakeFetch } from "../test/fakeFetch";
 import { parseResponse } from "../test/fixtures";
 import { useMissionChat } from "./useMissionChat";
@@ -16,8 +17,12 @@ afterEach(() => {
 
 function renderChat() {
   const dispatch = vi.fn<(action: MissionAction) => void>();
-  const { result, unmount } = renderHook(() => useMissionChat(dispatch, KNOWN_KEYS));
-  return { dispatch, result, unmount };
+  let scope: MissionScope | undefined;
+  const { result, unmount } = renderHook(() => {
+    scope = useMissionScope();
+    return useMissionChat(dispatch, KNOWN_KEYS, scope);
+  });
+  return { dispatch, result, unmount, renew: () => scope!.renew() };
 }
 
 function actionTypes(dispatch: ReturnType<typeof vi.fn>): string[] {
@@ -216,4 +221,53 @@ test("an unexpected error is logged, then posted with the generic message", asyn
   expect(dispatch).toHaveBeenLastCalledWith({ type: "error", message: BAD_RESPONSE_MESSAGE, details: [] });
   expect(logged).toHaveBeenCalledWith("Unexpected failure talking to the API:", unexpected);
   logged.mockRestore();
+});
+
+test("a new mission cancels an in-flight send and drops its late result", async () => {
+  const { calls, release } = gatedParse();
+  const { dispatch, result, renew } = renderChat();
+
+  let pending: Promise<boolean> | undefined;
+  await act(async () => {
+    pending = result.current.send("x");
+  });
+  act(() => {
+    renew();
+  });
+  let sent: boolean | undefined;
+  await act(async () => {
+    release();
+    sent = await pending;
+  });
+
+  expect(calls[0]!.init.signal?.aborted).toBe(true);
+  expect(sent).toBe(false);
+  expect(actionTypes(dispatch)).toEqual(["userMessage"]);
+  expect(result.current.busy).toBe(false);
+});
+
+test("a new mission drops a late preview, and the next parse can start at once", async () => {
+  const { calls, release } = gatedParse();
+  const { result, renew } = renderChat();
+
+  let pending: Promise<void> | undefined;
+  await act(async () => {
+    pending = result.current.runPreview("x");
+  });
+  act(() => {
+    renew();
+  });
+  let second: Promise<void> | undefined;
+  await act(async () => {
+    second = result.current.runPreview("y");
+  });
+  await act(async () => {
+    release();
+    await pending;
+    await second;
+  });
+
+  expect(calls.map((c) => c.body)).toEqual([{ text: "x" }, { text: "y" }]);
+  expect(result.current.preview?.text).toBe("y");
+  expect(result.current.busy).toBe(false);
 });
