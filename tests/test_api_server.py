@@ -61,7 +61,7 @@ def test_ctrl_c_ends_an_open_stream_while_a_design_runs(tmp_path, catalog):
             events = parse_sse(response.iter_lines())
             assert [next(events)[0], next(events)[0]] == ["queued", "started"]
             server.handle_exit(signal.SIGINT, None)  # what Ctrl-C calls
-            rest = list(events)
+            rest = [event for event in events if event[0] != "clock"]  # a running job's stream carries clocks
         assert rest == [("error", {"error": "internal", "message": SERVER_STOPPED_MESSAGE})]
         assert not gate.is_set(), "the stream ended only because the design finished"
         thread.join(TIMEOUT_S)
@@ -127,7 +127,7 @@ def test_sigint_to_the_entry_point_ends_the_stream_then_waits_for_the_design(tmp
             events = parse_sse(response.iter_lines())
             assert [next(events)[0], next(events)[0]] == ["queued", "started"]
             process.send_signal(signal.SIGINT)  # a real Ctrl-C, through uvicorn's signal handler
-            rest = list(events)
+            rest = [event for event in events if event[0] != "clock"]  # a running job's stream carries clocks
         assert rest == [("error", {"error": "internal", "message": SERVER_STOPPED_MESSAGE})]
         assert process.poll() is None, "the running design is not interrupted: the process waits for it"
         release.touch()

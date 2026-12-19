@@ -50,7 +50,8 @@ def test_a_quick_run_streams_steps_stages_and_done(tmp_path, catalog):
 def test_reconnect_replays_from_the_start(tmp_path, catalog):  # Review Focus 5
     with api_client(api_settings(tmp_path, catalog)) as client:
         job_id = _start(client)
-        assert job_events(client, job_id) == job_events(client, job_id)
+        first = [e for e in job_events(client, job_id) if e[0] != "clock"]  # a clock reading is not part of the log
+        assert first == [e for e in job_events(client, job_id) if e[0] != "clock"]
 
 
 def test_parse_notes_and_origin_travel_with_the_run(tmp_path, catalog):
@@ -178,3 +179,26 @@ def test_unknown_job_is_404(tmp_path, catalog):
     with api_client(api_settings(tmp_path, catalog)) as client:
         response = client.get("/api/jobs/nope/events")
     assert (response.status_code, response.json()["error"]) == (404, "not_found")
+
+
+def test_unfinished_jobs_are_listed_with_their_mission_name(tmp_path, catalog):
+    gate, entered = threading.Event(), threading.Event()
+    def blocking(spec: RunSpec, settings: ApiSettings, hooks: RunHooks) -> AgentRunView:
+        entered.set()
+        gate.wait(TIMEOUT_S)
+        return AgentRunView("converged", run_id=None)
+    with api_client(api_settings(tmp_path, catalog), blocking) as client:
+        assert client.get("/api/jobs").json() == {"jobs": []}
+        job_id = _start(client)
+        assert entered.wait(TIMEOUT_S)
+        assert client.get("/api/jobs").json() == {"jobs": [{"job_id": job_id, "state": "running", "run_id": None,
+                                                            "mission_name": G1_ELECTRIC_FW.mission_name}]}
+        gate.set()
+        job_events(client, job_id)
+
+
+def test_a_quick_runs_stage_events_carry_cards(tmp_path, catalog):
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        events = job_events(client, _start(client))
+    cards = {d["name"]: d["card"] for k, d in events if k == "stage"}
+    assert cards["sizing.json"]["title"] == "Sizing" and cards["requirements.json"] is None

@@ -13,7 +13,7 @@ from src import pipeline
 from src.agent import providers
 from src.api.errors import INTERNAL_MESSAGE
 from src.api.jobs import (LOG_EVENTS_MAX, LOG_LINE_MAX_CHARS, LOG_OMITTED_TEXT, MAX_QUEUED_JOBS, SERVER_STOPPED_MESSAGE, Job, JobEvent, JobManager, JobQueueFull, RunHooks)
-from src.api.sse import HEARTBEAT, format_sse, job_stream
+from src.api.sse import HEARTBEAT, format_clock, format_sse, job_stream
 from src.ui.agent_service import AgentRunView
 from src.ui.progress import StepTracker, plan_steps
 
@@ -269,9 +269,49 @@ def test_stream_sends_live_events_and_heartbeats_and_stops_on_disconnect():
     assert entered.wait(TIMEOUT_S)
     chunks = asyncio.run(_collect(job, disconnect_after=3, heartbeat_s=0.0))
     assert chunks[:2] == [format_sse(e) for e in job.events_after(-1)[:2]]  # queued, started
-    assert HEARTBEAT in chunks[2:] and all(c == HEARTBEAT for c in chunks[2:])
+    assert chunks[2:] and all(_is_clock(c) for c in chunks[2:])  # a running job's heartbeat is a clock reading
     gate.set()
     _wait(job)
+    jobs.shutdown(wait=True)
+
+
+def _is_clock(chunk: str) -> bool:
+    return chunk.startswith("event: clock\ndata: {\"elapsed_s\": ") and "id:" not in chunk
+
+
+def test_format_clock_is_one_block_without_an_id():
+    assert format_clock(12.34) == 'event: clock\ndata: {"elapsed_s": 12.3}\n\n'
+
+
+def test_a_connection_gets_the_clock_after_the_replay():
+    gate, stepped = threading.Event(), threading.Event()
+    def blocking(h: RunHooks) -> AgentRunView:
+        h.progress("match_cots: selecting catalog components")
+        stepped.set()
+        gate.wait(TIMEOUT_S)
+        return VIEW
+    jobs = JobManager()
+    job = jobs.get(jobs.submit(blocking, QUICK))
+    assert stepped.wait(TIMEOUT_S)
+    chunks = asyncio.run(_collect(job, disconnect_after=1))
+    first_blocks = [c.split("\n")[0] for c in chunks]
+    assert first_blocks == ["id: 0", "id: 1", "id: 2", "event: clock"]
+    assert [c.split("\n")[1] for c in chunks[:3]] == ["event: queued", "event: started", "event: step"]
+    assert _is_clock(chunks[3])
+    gate.set()
+    _wait(job)
+    jobs.shutdown(wait=True)
+
+
+def test_heartbeats_become_clock_readings_once_the_job_runs():
+    jobs, running, gate = _blocked_manager()
+    queued = jobs.get(jobs.submit(lambda h: VIEW, QUICK))
+    waiting = asyncio.run(_collect(queued, disconnect_after=3, heartbeat_s=0.0))
+    assert waiting[1:] == [HEARTBEAT] * (len(waiting) - 1) and len(waiting) > 1  # queued: no clock, only comments
+    live = asyncio.run(_collect(running, disconnect_after=3, heartbeat_s=0.0))
+    assert HEARTBEAT not in live and sum(_is_clock(c) for c in live) >= 2
+    gate.set()
+    _wait(running)
     jobs.shutdown(wait=True)
 
 

@@ -5,7 +5,7 @@ import os
 import weakref
 from functools import partial
 from pathlib import Path
-from typing import Final, Iterator
+from typing import Any, Final, Iterator, Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request
@@ -19,6 +19,7 @@ from src.api.run_detail import running_placeholder, run_detail
 from src.api.run_service import ClarificationNeeded, RunRequest, RunSpec, build_spec
 from src.api.settings import ApiSettings
 from src.api.sse import job_stream
+from src.api.stage_cards import stage_card
 from src.ui.progress import plan_steps
 from src.ui.run_files import RunFile, open_run_file, resolve_download
 from src.ui.run_folder import (STATUS_RUNNING, UnsupportedRunError, load_run_view, read_chat, read_origin,
@@ -51,6 +52,13 @@ DOWNLOAD_MEDIA_TYPES: Final[dict[str, str]] = {".json": "application/json", ".md
                                                ".pdf": "application/pdf"}
 
 
+def stage_card_json(outputs_root: Path, run_id: str, name: str) -> Optional[dict[str, Any]]:
+    """The card for one stage file of a run, as JSON, or None (no card, or the run folder is not usable)."""
+    run_dir = run_dir_for(outputs_root, run_id)
+    card = None if run_dir is None else stage_card(run_dir, name)
+    return None if card is None else card.to_json()
+
+
 def _write_origin(outputs_root: Path, spec: RunSpec, run_id: str) -> None:
     write_origin(outputs_root / run_id, spec.origin)
 
@@ -68,7 +76,9 @@ def post_run(body: RunRequest, request: Request) -> JSONResponse:
         # origin.json is written with the run's first file, so even an interrupted run keeps it
         job_id = jobs.submit(partial(request.app.state.runner, spec, settings),
                              plan_steps(False, spec.with_aero_cad, spec.with_sitl),
-                             on_run_folder=partial(_write_origin, settings.outputs_root, spec))
+                             on_run_folder=partial(_write_origin, settings.outputs_root, spec),
+                             describe_stage=partial(stage_card_json, settings.outputs_root),
+                             mission_name=spec.requirements.mission_name)
     except JobQueueFull:
         raise ApiError(HTTP_CONFLICT, "busy", QUEUE_FULL_MESSAGE) from None
     return JSONResponse({"job_id": job_id, "clarification": None}, status_code=HTTP_ACCEPTED)
@@ -82,6 +92,14 @@ def get_runs(request: Request, page: int = Query(1, ge=1, le=MAX_PAGE)) -> dict:
     listing = list_runs(settings.outputs_root, page, RUNS_PAGE_SIZE, jobs.active_run_id())
     return {"items": [item.to_json() for item in listing.items], "page": listing.page,
             "page_size": listing.page_size, "total": listing.total, "has_more": listing.has_more}
+
+
+@router.get("/api/jobs")
+def get_jobs(request: Request) -> dict:
+    """The jobs still queued or running, oldest first: what a reloaded page offers to return to."""
+    jobs: JobManager = request.app.state.jobs
+    return {"jobs": [{"job_id": job.job_id, "state": job.state, "run_id": job.run_id,
+                      "mission_name": job.mission_name} for job in jobs.unfinished()]}
 
 
 @router.get("/api/jobs/{job_id}/events")
