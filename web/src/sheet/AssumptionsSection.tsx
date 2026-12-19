@@ -1,5 +1,7 @@
+import { useEffect, useRef } from "react";
+
 import type { AssumptionField, AssumptionGroupModel } from "./assumptionModel";
-import { assumptionBoundsText, ownValue } from "./assumptionModel";
+import { assumptionBoundsText, assumptionInputId, ownValue } from "./assumptionModel";
 import { NumberInput } from "./NumberInput";
 
 export interface AssumptionsSectionProps {
@@ -10,9 +12,6 @@ export interface AssumptionsSectionProps {
   onChange: (key: string, value: number | null) => void;
   onReset: () => void;
 }
-
-/** Input ids carry their own prefix: a key that is also a sheet field must never share `field-<key>`. */
-const idFor = (key: string): string => `assumption-${key}`;
 
 function isChanged(props: AssumptionsSectionProps, key: string): boolean {
   return !Object.is(ownValue(props.values, key) ?? null, ownValue(props.defaults, key));
@@ -27,7 +26,7 @@ interface RowProps {
 }
 
 function AssumptionRow({ field, value, changed, error, onChange }: RowProps) {
-  const inputId = idFor(field.key);
+  const inputId = assumptionInputId(field.key);
   const boundsId = `${inputId}-bounds`;
   const errorId = `${inputId}-error`;
   const bounds = assumptionBoundsText(field);
@@ -52,9 +51,19 @@ function AssumptionRow({ field, value, changed, error, onChange }: RowProps) {
   );
 }
 
-/** The design assumptions: collapsed by default, counted in the summary, editable without posting any note. */
+/**
+ * The design assumptions: collapsed by default, counted in the summary, editable without posting any note.
+ * The section opens itself whenever an assumption becomes invalid, so an error that blocks Design is never hidden.
+ */
 export function AssumptionsSection(props: AssumptionsSectionProps) {
   const { groups, values, errors, onChange, onReset } = props;
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const hasErrors = errors.size > 0;
+
+  // Opening is left uncontrolled so the person can still close it; it reopens on the next new error.
+  useEffect(() => {
+    if (hasErrors && detailsRef.current !== null) detailsRef.current.open = true;
+  }, [hasErrors]);
   const keys = groups.flatMap((group) => group.fields.map((field) => field.key));
   const changedCount = keys.filter((key) => isChanged(props, key)).length;
   const summary = changedCount === 0
@@ -63,7 +72,7 @@ export function AssumptionsSection(props: AssumptionsSectionProps) {
 
   return (
     <div className="assumptions">
-      <details className="assumptions-details">
+      <details ref={detailsRef} className="assumptions-details">
         <summary>{summary}</summary>
         {groups.map((group) => (
           <fieldset key={group.title} className="assumptions-group">

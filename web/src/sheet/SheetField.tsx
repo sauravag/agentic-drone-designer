@@ -3,7 +3,7 @@ import { useEffect, useState, type ChangeEvent, type KeyboardEvent } from "react
 import type { ChoiceOption, FieldValue, Origin } from "../api/types";
 import { boundText } from "../format/number";
 import { NumberInput } from "./NumberInput";
-import type { SheetField as SheetFieldModel } from "./sheetModel";
+import { fieldInputId, type SheetField as SheetFieldModel } from "./sheetModel";
 
 /** Each origin in words, so it never rests on colour alone. */
 export const ORIGIN_WORDS: Record<Origin, string> = {
@@ -107,7 +107,7 @@ function Control({ field, value, onCommit, ...control }: ControlSwitchProps) {
 
 /** One sheet row: label, origin in words, bounds for numbers, the control and any error. */
 export function SheetField({ field, value, origin, error, onCommit }: SheetFieldProps) {
-  const inputId = `field-${field.key}`;
+  const inputId = fieldInputId(field.key);
   const boundsId = `${inputId}-bounds`;
   const errorId = `${inputId}-error`;
   const bounds = field.kind === "number" ? boundsText(field.min, field.max) : null;

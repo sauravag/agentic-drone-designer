@@ -35,6 +35,9 @@ function upperBound(spec: JsonSchemaNumber | undefined): Bound {
   return { value: spec?.maximum ?? null, exclusive: false };
 }
 
+/** The input id of an assumption: its own prefix, so a key that is also a sheet field never shares `field-<key>`. */
+export const assumptionInputId = (key: string): string => `assumption-${key}`;
+
 /** `record[key]` only when `key` is the record's own property, so "constructor" or "__proto__" never match. */
 export function ownValue<T>(record: Readonly<Record<string, T>>, key: string): T | undefined {
   return Object.hasOwn(record, key) ? record[key] : undefined;

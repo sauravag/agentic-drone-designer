@@ -1,0 +1,63 @@
+.depth-picker {
+  margin: 0 0 10px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.depth-picker legend {
+  padding: 0;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.depth-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+}
+
+.depth-option input:disabled + label {
+  color: var(--muted);
+}
+
+.depth-hint {
+  flex-basis: 100%;
+  padding-left: 22px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.design-action {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.design-button {
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.design-button[aria-disabled="true"],
+.design-button:disabled {
+  background: var(--card2);
+  color: var(--muted);
+  outline-color: var(--focus);
+  cursor: not-allowed;
+}
+
+.design-blocker {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

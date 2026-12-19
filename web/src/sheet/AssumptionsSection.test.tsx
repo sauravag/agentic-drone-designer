@@ -75,3 +75,23 @@ test("input ids are unique on the page and never reuse a sheet field id", () => 
   expect(new Set(ids).size).toBe(ids.length);
   expect(document.querySelectorAll("[id^='assumption-']").length).toBeGreaterThanOrEqual(16);
 });
+
+test("opens itself when an assumption is invalid, so the error is never hidden", () => {
+  // Arrange: rendered valid, so collapsed.
+  const p = props();
+  const { rerender } = render(<AssumptionsSection {...p} />);
+  const details = document.querySelector("details")!;
+  expect(details.open).toBe(false);
+
+  // Act: an assumption becomes invalid.
+  rerender(<AssumptionsSection {...p} errors={new Map([["liion_max_c_rate", "Enter a number."]])} />);
+
+  // Assert
+  expect(details.open).toBe(true);
+  expect(screen.getByLabelText("Li-ion max discharge rate (C)")).toBeVisible();
+});
+
+test("starts open when an assumption is already invalid", () => {
+  render(<AssumptionsSection {...props({ errors: new Map([["liion_max_c_rate", "Enter a number."]]) })} />);
+  expect(document.querySelector("details")!.open).toBe(true);
+});

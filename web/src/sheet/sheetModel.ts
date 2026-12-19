@@ -21,6 +21,9 @@ export interface SheetModel {
 }
 
 export const FALLBACK_SECTION = "More";
+
+/** The input id of a sheet field; the assumptions use their own prefix, so the two never collide. */
+export const fieldInputId = (key: string): string => `field-${key}`;
 const MISSION_NAME_KEY = "mission_name";
 
 function numberSpecsByKey(schema: Schema): Map<string, NumberFieldSpec> {
