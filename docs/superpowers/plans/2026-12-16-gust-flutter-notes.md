@@ -478,6 +478,23 @@ against the 8.33 m/s hand-launch stall cap. Not a Task 7 move: at 38df6c2 its re
 6.783 kg) fails the same check at 8.47 m/s (`task7-logs/g1_hand-limits-base.log`). The design is sized onto the stall
 cap, so any cycle-resolved kit heavier as built breaks it.
 
+### Task 8 (2026-12-19): EPP foam crush and bond checks at the gust cases
+
+No golden move. The foam wing's crush and bond checks now also run at the wing gust cases (V_C, V_Cmax; the design's
+gust rating), and a tail panel's foam lift is its spar's max(R35, gust) load. Over the same 80 files plus
+`tests/test_foam_gust.py` (`task8-logs/wide-after.log`: 145 failed, 1867 passed, 19 skipped, 43 errors; the 6 more
+passed are the new tests), the failing set and every first error are identical to Task 7's fix round 1
+(`task8-logs/before-ids.txt` vs `after-ids.txt`, `before-first-errors.txt` vs `after-first-errors.txt`: both diffs
+empty). Manoeuvre-case messages are unchanged; only a failing gust case adds "at the V_C gust".
+
+g1_epp_hand at its 9.4 m/s rating (`task8-logs/epp-foam-gust.log`; defaults 210 kPa crush, 300 kPa bond): the gust
+governs every foam check, and the highest use is 0.148 (V-tail bond at the V_C gust; wing crush 0.039 at V_C, wing
+bond 0.067 at V_Cmax), so the kit still builds at 3.6149 kg and the rating stays 9.4 m/s (`rating_closes` 9.4 yes,
+9.5 no on the centreline overwrap, not the foam). On the same geometry at the full 15.2 m/s gusts the foam would
+still be at 0.156, so the foam never binds before the spar. At the default knobs there is no design to check (the
+Task 6 wing-capacity failure). The rating search already counts the foam: its closure builds the kit, which runs
+these checks (pinned by `test_the_rating_closure_counts_a_foam_check_refusal_at_the_gust`).
+
 ## Task 6: margins with the gust cases and inserts
 
 Run 2026-12-18 on feat/gust-flutter after Task 6 (c34b0b5), host, `scripts/gust_flutter_margins.py` at the default
