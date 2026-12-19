@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Meta, RunRequestBody } from "../api/types";
 import { fakeFetch, type FakeCall, type FakeRoutes } from "../test/fakeFetch";
 import { META_DOCKER, META_HOST, parseResponse, REFERENCES, RUN_PAGE, SCHEMA } from "../test/fixtures";
+import { ALREADY_STARTING_MESSAGE } from "../run/useStartRun";
 import { DESIGNING_COMPOSER_REASON, DESIGNING_SHEET_REASON, Shell } from "./Shell";
 
 const ENDURANCE = "Endurance (h)";
@@ -404,4 +405,24 @@ test("while a design is starting, the composer is busy and Send can't fire", asy
     release();
   });
   expect(await screen.findByText(/Design started/)).toBeInTheDocument();
+});
+
+test("a second Design press before a re-render never aborts the accepted start", async () => {
+  const { calls } = renderShell(META_HOST, STARTED);
+  const release = holdRoute("/api/runs");
+  const design = sheetDesign();
+
+  act(() => {
+    design.click();
+    design.click();
+  });
+  await act(async () => {
+    release();
+  });
+
+  const posts = calls.filter((c) => c.path === "/api/runs");
+  expect(posts).toHaveLength(1);
+  expect(posts[0]!.init.signal?.aborted).toBe(false);
+  expect(await screen.findByText(/Design started/)).toBeInTheDocument();
+  expect(screen.queryByText(ALREADY_STARTING_MESSAGE)).not.toBeInTheDocument();
 });

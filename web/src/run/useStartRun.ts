@@ -17,6 +17,8 @@ export interface StartRun {
   busy: boolean;
   /** `signal` is the mission's: aborting it cancels the post (the caller then drops whatever comes back). */
   start: (body: RunRequestBody, signal?: AbortSignal) => Promise<StartOutcome>;
+  /** True from a start's first line until it settles, even before React re-renders `busy`. */
+  isStarting: () => boolean;
 }
 
 function failed(message: string, details: readonly string[] = []): StartOutcome {
@@ -62,5 +64,7 @@ export function useStartRun(): StartRun {
     }
   }, []);
 
-  return { busy, start };
+  const isStarting = useCallback((): boolean => inFlight.current, []);
+
+  return { busy, start, isStarting };
 }

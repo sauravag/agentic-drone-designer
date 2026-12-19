@@ -89,6 +89,8 @@ function useDesignStart({ state, dispatch, depth, model, gate, scope }: DesignSt
 
   const onStart = async (): Promise<void> => {
     if (depth === null) return; // the gate blocks Design without a depth; this keeps the type honest
+    // A press that re-enters before React re-renders must not renew the scope: that would abort the accepted POST.
+    if (run.isStarting()) return;
     const body = buildRunRequest(state, depth);
     setServerErrors(NO_SERVER_ERRORS);
     // A start renews the mission's scope; New design renews it again, and this start's answer is then dropped.
