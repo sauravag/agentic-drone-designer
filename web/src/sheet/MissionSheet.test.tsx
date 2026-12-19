@@ -111,7 +111,9 @@ test("junk text commits null and shows the error", async () => {
   await user.type(input, "12abc{Enter}");
   expect(onEdit).toHaveBeenCalledExactlyOnceWith("endurance_hours", null);
   rerender({ values: { ...SCHEMA.defaults, endurance_hours: null }, errors: new Map([["endurance_hours", "Enter a number."]]) });
-  expect(screen.getByRole("alert")).toHaveTextContent("Enter a number.");
+  // One announcement path: the error is the input's description, never also an alert.
+  expect(input).toHaveAccessibleDescription(/Enter a number\./);
+  expect(screen.queryByRole("alert")).toBeNull();
   expect(input).toHaveAttribute("aria-invalid", "true");
   expect(input.getAttribute("aria-describedby")?.split(" ")).toEqual(["field-endurance_hours-bounds", "field-endurance_hours-error"]);
   // The junk stays in the box so the person can see what to fix.
@@ -280,7 +282,7 @@ test("hostile text renders literally", () => {
   );
   expect(screen.getByLabelText("Mission name")).toHaveValue(hostile);
   expect(screen.getByText(`<b>${hostile}</b>`).tagName).toBe("LABEL");
-  expect(screen.getByRole("alert")).toHaveTextContent(`<script>alert(2)</script>${hostile}`);
+  expect(screen.getByText(`<script>alert(2)</script>${hostile}`).tagName).toBe("P");
   expect(container.querySelector("img, b, script")).toBeNull();
 });
 

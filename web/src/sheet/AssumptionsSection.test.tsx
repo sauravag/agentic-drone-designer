@@ -47,14 +47,14 @@ test("an edit commits the number through onChange", async () => {
   expect(p.onChange).toHaveBeenCalledWith("liion_max_c_rate", 4);
 });
 
-test("an error is announced and linked to its input", async () => {
+test("an error is the input's description, not a second announcement", async () => {
   const p = props({ errors: new Map([["liion_max_c_rate", "Enter a value from 1 to 30."]]) });
   render(<AssumptionsSection {...p} />);
   await userEvent.click(screen.getByText(/Design assumptions/));
   const input = screen.getByLabelText("Li-ion max discharge rate (C)");
   expect(input).toHaveAttribute("aria-invalid", "true");
-  expect(screen.getByRole("alert")).toHaveTextContent("Enter a value from 1 to 30.");
-  expect(input.getAttribute("aria-describedby")).toContain(screen.getByRole("alert").id);
+  expect(input).toHaveAccessibleDescription(/Enter a value from 1 to 30\./);
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("says the laser-kit settings are the defaults", () => {

@@ -50,7 +50,7 @@ test("Reset to defaults writes the schema's assumption defaults", async () => {
   await userEvent.click(screen.getByText(/Design assumptions/));
   await setCRate("4");
   await setCRate("");
-  expect(screen.getByRole("alert")).toHaveTextContent("Enter a number.");
+  expect(screen.getByLabelText(C_RATE)).toHaveAccessibleDescription(/Enter a number\./);
 
   // Act
   await userEvent.click(screen.getByRole("button", { name: "Reset to defaults" }));
@@ -59,7 +59,7 @@ test("Reset to defaults writes the schema's assumption defaults", async () => {
   const schemaDefaults = Object.fromEntries(SCHEMA.assumptions.groups.flatMap((g) => g.fields.map((f) => [f.key, f.default])));
   expect(latest().assumptions).toEqual(schemaDefaults);
   expect(screen.getByLabelText(C_RATE)).toHaveValue(String(C_RATE_DEFAULT));
-  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByText("Enter a number.")).toBeNull();
   expect(screen.getByText("Design assumptions · 16 at default")).toBeInTheDocument();
 });
 
@@ -75,5 +75,5 @@ test("shows the errors it is given, so the gate and the section share one source
   const state = initMission(SCHEMA);
   const errors = new Map([["liion_max_c_rate", "From the gate."]]);
   render(<MissionAssumptions groups={GROUPS} state={state} dispatch={() => undefined} errors={errors} />);
-  expect(screen.getByRole("alert")).toHaveTextContent("From the gate.");
+  expect(screen.getByText("From the gate.")).toBeInTheDocument();
 });

@@ -188,10 +188,12 @@ test("a 422 on start lists the field errors in the thread", async () => {
   expect(within(thread).getByText("request: Field required")).toBeInTheDocument();
   // Every field error is listed in the thread; one that names a sheet field is also marked on that field.
   expect(within(thread).getByText(`${ENDURANCE}: Input should be less than or equal to 48`)).toBeInTheDocument();
-  expect(within(rowOf(ENDURANCE)).getByRole("alert")).toHaveTextContent("Input should be less than or equal to 48");
+  // Announced once, by the thread's log; on the field it is the input's description, not a second alert.
+  expect(screen.getByLabelText(ENDURANCE)).toHaveAccessibleDescription(/Input should be less than or equal to 48/);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   // The field's server error goes once the field changes.
   await setField(user, ENDURANCE, "4");
-  expect(within(rowOf(ENDURANCE)).queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByLabelText(ENDURANCE)).not.toHaveAccessibleDescription(/Input should be/);
   expect(screen.queryByText("Design started", { exact: false })).not.toBeInTheDocument();
 });
 

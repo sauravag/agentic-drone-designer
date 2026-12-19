@@ -46,7 +46,9 @@ function AssumptionRow({ field, value, changed, error, onChange }: RowProps) {
         <NumberInput id={inputId} value={value} format={null} invalid={error !== null} describedBy={describedBy}
           onCommit={onChange} />
       </div>
-      {error !== null && <p id={errorId} className="sheet-error" role="alert">{error}</p>}
+      {/* Not an alert: the input's description carries it (aria-invalid + aria-describedby), and a server error is
+          already announced by the thread's log, so one error is never read twice. */}
+      {error !== null && <p id={errorId} className="sheet-error">{error}</p>}
     </div>
   );
 }
