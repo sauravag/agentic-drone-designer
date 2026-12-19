@@ -539,6 +539,56 @@ Sweep: Task 8's 81 files plus `tests/test_flutter_choice.py` (`task9-logs/wide-a
 (`task9-logs/t8-ids.txt` vs `after-ids.txt`); no new failure. The sizing-snapshot key appears only where snapshots
 are compared, which already fail on Task 6's recorded design moves.
 
+### Task 10 (2026-12-19): tail flutter in the tail spar choice; the kit and CAD carry the structure checks
+
+**Design move: gated tails take a stiffer stock tube.** Every reference tail panel is inside TN 4197's calibrated
+range (panel AR 1.26–1.84, t/c 0.10), so it is gated. A built-up tail now takes the lightest stock tube that carries
+its R35/gust load, fits the root depth and reaches 1.22 V_D (`structure_checks.tail_flutter_accept`: the member as
+the kit runs it, `tail_spar_end_m`; a tube that ends inboard of the 50 % station gets no credit). An EPP tail takes the
+lightest telescoping spar that reaches it (`spar_tube.epp_tail_spar`). When no tube closes it, the strength tube is
+kept and the shortfall is reported (`Kit.structure`), never refused. Each design at its lever-walk end, BASE b3d37df
+against this tree (`task10-logs/tail_probe.py`; `probe-base.log`, `probe-head.log`, `probe-head-epp91.log`; ceiling
+500 m, 1.22 V_D = 31.5 m/s TAS):
+
+| design (end state) | tail | BASE tube, margin | Task 10 tube, margin | builds | MTOW BASE → Task 10 |
+|---|---|---|---|---|---|
+| g1 (root ×1.06) | htail | 3 mm rod, 90.1 % (needs ×1.23 GJ) | 4 mm rod, 159.9 % | yes | 4.0864 → 4.0919 kg |
+| g1 | vtail (fin) | 4 mm rod, 88.0 % (×1.29) | 6x4, 177.1 % | yes | |
+| g1_vtail (defaults) | vtail_pair | 6x4, 113.4 % | 6x4, 113.4 % (unchanged) | yes | 5.1286 → 5.1286 kg |
+| g1_hand (AR 9.07) | htail | 8x6, 57.0 % (×3.07) | 12x10, 111.7 % | yes | 5.9832 → 5.9832 kg (sized) |
+| g1_hand | vtail (fin) | 12x10, 85.0 % (×1.38) | 14x12, 109.1 % | yes | |
+| g1_epp_hand (rated) | vtail_pair | 8x6, 68.1 % (×2.16) at 9.4 m/s | 12x10, 129.8 % at 9.1 m/s | yes | 3.6149 kg @ 9.4 → 3.6938 kg @ 9.1 m/s |
+
+No reference tail is left short: every gated tail closes with a stock tube, so none carries a shortfall to Task 11.
+
+g1_epp_hand's gust rating moves 9.4 → 9.1 m/s (`task10-logs/rating-epp-head.log`: 15.2 no, 7.6 yes, 11.4 no,
+9.5 no, 8.5 yes, 9.0 yes, 9.2 no, 9.1 yes). The 12x10 V-tail spars add 11.5 g per panel in sizing
+(`epp-tail-probe.log`: 20.3 → 31.8 g), and at 9.4 m/s the kit-model re-size then refuses the wing spar (insertion
+68 mm < 72 mm for the 24 mm root): the design was on the edge of its rating (9.5 m/s already refused).
+
+EPP sizing panel against the kit's record: sizing has no fuselage, so its tail flutter panel runs from the axis
+(`spar_tube.tail_flutter_panel`; g1_epp_hand AR 2.000, L 0.576 m), while the kit's record runs it from the root rib
+(AR 1.833, L 0.513 m). The kit takes sizing's selection unchanged, so the two share the tubes; the longer sizing panel
+is the more demanding (V_f falls as AR rises).
+
+Moves, for Task 17:
+
+| test | moved | why |
+|---|---|---|
+| `tests/test_wing_gust_cases.py::test_g1_epp_hand_builds_its_kit_at_its_gust_rating` | failed | pins the 9.4 m/s rating and 3.615 kg; the rating is now 9.1 m/s at 3.6938 kg (stiffer V-tail spars). At 9.4 the closure refuses: insertion 68 < 72 mm |
+| `tests/test_foam_gust.py::test_the_rating_closure_counts_a_foam_check_refusal_at_the_gust` | failed | closes g1_epp_hand at 9.4 m/s, which no longer closes; re-pin at the new 9.1 m/s rating |
+| `tests/test_tail_gust_cases.py::test_g1_hand_resolves_its_kit_cycle_to_pass_one` | failed | g1_hand no longer cycles kit/no-kit: `structure_source` is "kit", not "kit (cycle-resolved; model breakdown)" (the heavier tail spars change the kit pass that closes); sized MTOW 5.9832 kg unchanged |
+| `tests/test_lightest_stock.py::test_the_g1_epp_tail_panel_keeps_the_8x6_tube` | re-pinned in Task 10 | gated, that panel now takes 10x8; the test pins the strength pick (K-35), so it now passes `require_flutter=False` |
+| `tests/test_fabrication_tail.py::test_each_tail_spar_is_the_lightest_stock_that_passes_and_fits` | re-stated in Task 10 | K-35 now reads: every lighter tube fails strength or, where gated, the flutter requirement |
+
+Golden snapshots: `CADArtifacts.structure_checks` is left out of the record when None (as the capacity fields are),
+so a design without a kit gains no key; a packed kit's CAD record gains it (value change for Task 17 wherever a CAD
+snapshot of a kit design is compared). Kit masses of g1 and g1_hand move with the tail tubes.
+
+Sweep: Task 8's 81 files plus `tests/test_flutter_choice.py` (`task10-logs/wide-after.log`: 147 failed, 1893 passed,
+19 skipped, 43 errors in 1:39:42). Against Task 9's ids (`task9-logs/after-ids.txt` vs `task10-logs/after-ids.txt`)
+the three moves above are new; nothing else.
+
 ## Task 6: margins with the gust cases and inserts
 
 Run 2026-12-18 on feat/gust-flutter after Task 6 (c34b0b5), host, `scripts/gust_flutter_margins.py` at the default
