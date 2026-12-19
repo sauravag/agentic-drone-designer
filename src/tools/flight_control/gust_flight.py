@@ -111,6 +111,7 @@ class GustCaseScore:
     altitude_settled: bool
     altitude_residual_m: float
     error: Optional[str] = None  # not flown or not scoreable: the case fails
+    detail: Optional[str] = None  # why a limit failure was judged on a window cut short (None: a whole window)
 
     @property
     def limit_exceeded(self) -> bool:
@@ -272,7 +273,6 @@ def _alpha_character(truth: Sequence[Mapping[str, float]], start_s: float, end_s
     window = [(s["t_s"], s["alpha_deg"]) for s in truth if start_s <= s["t_s"] <= end_s + STEP_HOLD_S]
     if len(window) < 2:
         raise StepAnalysisError(f"no JSBSim truth over the event at bridge t={start_s:.2f} s")
-    _require_complete([s["t_s"] for s in truth], start_s, end_s + STEP_HOLD_S, "JSBSim truth")
     pulse: list[float] = [a for t, a in window if t <= end_s] or [window[0][1]]
     after: list[float] = [a for t, a in window if t > end_s]
     interval_s: float = (window[-1][0] - window[0][0]) / (len(window) - 1)
@@ -281,17 +281,30 @@ def _alpha_character(truth: Sequence[Mapping[str, float]], start_s: float, end_s
                            sustained_stall=window[-1][1] > stall_alpha_deg)
 
 
-def _require_complete(times_s: Sequence[float], window_start_s: float, window_end_s: float, what: str) -> None:
-    """Raise unless the log covers the window: its last in-window sample is no further from the window's end than
-    the largest gap observed between its samples there (the window's samples and, when the log runs on, the first
-    one after it), so jitter or a dropped packet does not reject a whole window but a log that stops does."""
+def _incompleteness(times_s: Sequence[float], window_start_s: float, window_end_s: float, what: str) -> Optional[str]:
+    """Why the log does not cover the window, or None if it does: it covers it when its last in-window sample is no
+    further from the window's end than the largest gap observed between its samples there (the window's samples
+    and, when the log runs on, the first one after it), so jitter or a dropped packet does not reject a whole window
+    but a log that stops does. The caller has checked that the window holds at least two samples."""
     inside: list[float] = [t for t in times_s if window_start_s <= t <= window_end_s]
     after: list[float] = [t for t in times_s if t > window_end_s][:1]
     observed: list[float] = inside + after
     max_gap_s: float = max(b - a for a, b in zip(observed, observed[1:]))
-    if window_end_s - inside[-1] > max_gap_s:
-        raise StepAnalysisError(f"{WINDOW_NOT_COMPLETE}: {what} stops at t={inside[-1]:.2f} s, before the window "
-                                f"ends at {window_end_s:.2f} s")
+    if window_end_s - inside[-1] <= max_gap_s:
+        return None
+    return (f"{WINDOW_NOT_COMPLETE}: {what} stops at t={inside[-1]:.2f} s, before the window ends at "
+            f"{window_end_s:.2f} s")
+
+
+def _judged_on_partial(score: GustCaseScore, cut: Optional[str]) -> GustCaseScore:
+    """A window cut short (fix round 1, I2): a breach it already shows is a limit failure, with the cut in its
+    `detail`; with no breach it cannot be judged, so the case is an error."""
+    if cut is None:
+        return score
+    if score.limit_exceeded:
+        return replace(score, detail=f"{cut}: the window was cut short and a limit was already exceeded in the "
+                                     f"part flown")
+    raise StepAnalysisError(cut)
 
 
 def _score_case(samples: Sequence[Sample], record: WindEventRecord, bridge_t_s: float,
@@ -300,8 +313,11 @@ def _score_case(samples: Sequence[Sample], record: WindEventRecord, bridge_t_s: 
     window = [s for s in samples if record.pilot_t_s <= s.t_s <= end_s + STEP_HOLD_S]
     if len(window) < 2:
         raise StepAnalysisError(f"no telemetry over the {record.case} at t={record.pilot_t_s:.2f} s")
-    _require_complete([s.t_s for s in samples], record.pilot_t_s, end_s + STEP_HOLD_S, "the telemetry")
     alpha = _alpha_character(truth, bridge_t_s, bridge_t_s + record.duration_s, limits.stall_alpha_deg)
+    cuts: list[Optional[str]] = [
+        _incompleteness([s.t_s for s in samples], record.pilot_t_s, end_s + STEP_HOLD_S, "the telemetry"),
+        _incompleteness([s["t_s"] for s in truth], bridge_t_s, bridge_t_s + record.duration_s + STEP_HOLD_S,
+                        "JSBSim truth")]
     times: list[float] = [s.t_s for s in samples]
     track = characterise_recovery(times, [s.xtrack_m for s in samples], record.pilot_t_s, end_s, STEP_HOLD_S)
     altitude = characterise_recovery(times, [s.alt_m for s in samples], record.pilot_t_s, end_s, STEP_HOLD_S)
@@ -309,13 +325,14 @@ def _score_case(samples: Sequence[Sample], record: WindEventRecord, bridge_t_s: 
     peak_pitch, min_pitch = max(s.pitch_deg for s in window), min(s.pitch_deg for s in window)
     attitude_exceeded: bool = (peak_bank > limits.roll_limit_deg or peak_pitch > limits.pitch_max_deg
                                or min_pitch < limits.pitch_min_deg)
-    return GustCaseScore(
+    return _judged_on_partial(GustCaseScore(
         record.case, passed=not attitude_exceeded and not alpha.sustained_stall, peak_bank_deg=peak_bank,
         peak_pitch_deg=peak_pitch, min_pitch_deg=min_pitch, attitude_limit_exceeded=attitude_exceeded,
         stalled=alpha.sustained_stall, max_alpha_deg=alpha.pulse_peak_deg,
         post_pulse_peak_alpha_deg=alpha.post_pulse_peak_deg, time_above_stall_s=alpha.time_above_stall_s,
         track_recovery_s=track.time_s, track_settled=track.settled, track_residual_m=track.residual,
-        altitude_recovery_s=altitude.time_s, altitude_settled=altitude.settled, altitude_residual_m=altitude.residual)
+        altitude_recovery_s=altitude.time_s, altitude_settled=altitude.settled, altitude_residual_m=altitude.residual),
+        "; ".join(c for c in cuts if c is not None) or None)
 
 
 def not_flown_error(reason: Optional[str]) -> str:

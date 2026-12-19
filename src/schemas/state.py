@@ -375,6 +375,13 @@ class GustCaseResult(_Frozen):
     altitude_recovery_s: float  # reported
     passed: bool
     error: Optional[str] = None  # not flown or not scoreable: the case fails and the metrics are 0
+    detail: Optional[str] = Field(None, exclude_if=lambda value: value is None)  # a limit failure on a cut window
+    # The limits this case was judged against (the plant's flown ROLL_LIMIT_DEG, PTCH_LIM_MAX/MIN_DEG and its lift
+    # table's CL_max alpha); None on a record saved before they were kept.
+    roll_limit_deg: Optional[float] = Field(None, exclude_if=lambda value: value is None)
+    pitch_max_deg: Optional[float] = Field(None, exclude_if=lambda value: value is None)
+    pitch_min_deg: Optional[float] = Field(None, exclude_if=lambda value: value is None)
+    stall_alpha_deg: Optional[float] = Field(None, exclude_if=lambda value: value is None)
 
 
 class FCSArtifacts(_Frozen):

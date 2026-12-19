@@ -65,6 +65,9 @@ GAIN_SCALE_TOLERANCE: Final[float] = 1e-9  # relative: 1/0.75/0.75 and 1/0.75**2
 DIRECTION_DOWN: Final[int] = -1  # gains lowered: curbs overshoot and crashes
 DIRECTION_UP: Final[int] = 1  # gains raised: speeds up a slow settling
 DIRECTION_NONE: Final[int] = 0  # no step taken yet
+# A robustness retry, not an engineering figure: an attempt that failed only because a gust case could not be flown
+# or scored (no gain fixes that) is flown once more at the same gain scale before the loop gives up (fix round 1).
+GUST_ERROR_RETRIES: Final[int] = 1
 PARAM_FILE: Final[str] = "ardupilot.param"
 SITL_PARAM_FILE: Final[str] = "sitl_overrides.param"
 REPORT_FILE: Final[str] = "sitl_report.json"
@@ -109,6 +112,7 @@ class AttemptResult:
     governing_case: str = NOMINAL_CASE
     gust: tuple[GustCaseScore, ...] = ()  # this plant's gust cases; a combined attempt's: every plant's, in order
     gust_limits: Optional[GustLimits] = None  # the limits this plant's cases were scored on (None: not scored)
+    gust_leg_error: Optional[str] = None  # why this plant's gust leg stopped early (its doublets still count)
 
 
 @dataclass(frozen=True)
@@ -230,7 +234,8 @@ def score(log: FlightLog, gain_scale: float, limits: Optional[GustLimits] = None
     passed: bool = (_passes(roll) and _passes(pitch)
                     and loss < MAX_TRANSITION_ALT_LOSS_M and all(g.passed for g in gust))
     return AttemptResult(gain_scale=gain_scale, passed=passed, roll=roll, pitch=pitch, transition_alt_loss_m=loss,
-                         trim_throttle_pct=log.trim_throttle_pct, gust=gust, gust_limits=limits)
+                         trim_throttle_pct=log.trim_throttle_pct, gust=gust, gust_limits=limits,
+                         gust_leg_error=log.gust_leg_error if limits is not None else None)
 
 
 def _passes(step: StepResponse) -> bool:
@@ -311,11 +316,22 @@ def combine(gain_scale: float, scores: Sequence[CaseScore]) -> AttemptResult:
                          gust=gust)
 
 
-def _plant_gusts(result: AttemptResult) -> list[tuple[str, GustCaseScore]]:
-    """(plant, case score) for every gust case behind an attempt, plant by plant in flight order."""
+PlantGust = tuple[str, GustCaseScore, Optional[GustLimits]]  # plant, case score, the limits it was judged against
+
+
+def _plant_gusts(result: AttemptResult) -> list[PlantGust]:
+    """(plant, case score, limits) for every gust case behind an attempt, plant by plant in flight order."""
     if result.cases:
-        return [(c.case, g) for c in result.cases for g in c.result.gust]
-    return [(NOMINAL_CASE, g) for g in result.gust]
+        return [(c.case, g, c.result.gust_limits) for c in result.cases for g in c.result.gust]
+    return [(NOMINAL_CASE, g, result.gust_limits) for g in result.gust]
+
+
+def _limit_fields(limits: Optional[GustLimits]) -> dict[str, Optional[float]]:
+    """The gated limits a case was judged against (None each when it was not scored against any)."""
+    return {"roll_limit_deg": limits.roll_limit_deg if limits else None,
+            "pitch_max_deg": limits.pitch_max_deg if limits else None,
+            "pitch_min_deg": limits.pitch_min_deg if limits else None,
+            "stall_alpha_deg": limits.stall_alpha_deg if limits else None}
 
 
 def _without_gust_fields(record: dict[str, Any]) -> dict[str, Any]:
@@ -326,8 +342,8 @@ def _attempt_record(result: AttemptResult) -> dict[str, Any]:
     """An attempt for the report: its fields, with the gust cases as one "gust_cases" row per plant x case."""
     record: dict[str, Any] = _without_gust_fields(asdict(result))
     record["cases"] = [{**c, "result": _without_gust_fields(c["result"])} for c in record["cases"]]
-    record["gust_cases"] = [{"plant": plant, **asdict(g), "limit_exceeded": g.limit_exceeded}
-                            for plant, g in _plant_gusts(result)]
+    record["gust_cases"] = [{"plant": plant, **asdict(g), "limit_exceeded": g.limit_exceeded, **_limit_fields(limits)}
+                            for plant, g, limits in _plant_gusts(result)]
     return record
 
 
@@ -391,17 +407,26 @@ def _case_results(result: AttemptResult) -> tuple[PlantCaseResult, ...]:
                 "pitch_settling_s": pitch.settling_s if pitch else 0.0,
                 "roll_steady_state_error": roll.steady_state_error if roll else 0.0,
                 "pitch_steady_state_error": pitch.steady_state_error if pitch else 0.0}
-    return tuple(PlantCaseResult(case=c.case, error=c.result.error, **metrics(c.result)) for c in result.cases)
+    return tuple(PlantCaseResult(case=c.case, error=_plant_error(c.result), **metrics(c.result))
+                 for c in result.cases)
+
+
+def _plant_error(result: AttemptResult) -> Optional[str]:
+    """A plant's crash, else why its gust leg stopped early (its doublet metrics are then real), else None."""
+    if result.error is not None:
+        return result.error
+    return f"gust leg: {result.gust_leg_error}" if result.gust_leg_error is not None else None
 
 
 def _gust_case_results(result: AttemptResult) -> tuple[GustCaseResult, ...]:
-    """Every plant's gust cases for the saved design; a case not flown records zeros plus its error."""
+    """Every plant's gust cases for the saved design, each with the limits it was judged against; a case not flown
+    records zeros plus its error."""
     return tuple(GustCaseResult(plant=plant, case=g.case, peak_bank_deg=g.peak_bank_deg,
                                 peak_pitch_deg=g.peak_pitch_deg, min_pitch_deg=g.min_pitch_deg,
                                 max_alpha_deg=g.max_alpha_deg, stalled=g.stalled,
                                 track_recovery_s=g.track_recovery_s, altitude_recovery_s=g.altitude_recovery_s,
-                                passed=g.passed, error=g.error)
-                 for plant, g in _plant_gusts(result))
+                                passed=g.passed, error=g.error, detail=g.detail, **_limit_fields(limits))
+                 for plant, g, limits in _plant_gusts(result))
 
 
 def _write_rc_loss_script(out_dir: Path, is_quadplane: bool) -> Path:
@@ -415,9 +440,33 @@ def _param_header(req: OperationalRequirements, result: AttemptResult, notes: tu
     nominal_crashed: bool = any(c.case == NOMINAL_CASE and c.result.error for c in result.cases) or (
         not result.cases and result.error is not None)
     status: str = "PASSED" if result.passed else "FAILED (unverified)" if nominal_crashed else "FAILED"
+    test: str = "SITL doublet test"
+    if result.gust:  # the gust cases flew too: say which part failed
+        test = "SITL test"
+        status = status if status != "FAILED" else f"FAILED ({_failed_parts(result)})"
     return (f"ISR-Forge ArduPilot Plane 4.7 parameters for '{req.mission_name}'\n"
-            f"SITL doublet test {status} at rate-gain scale {result.gain_scale:.3f}, "
+            f"{test} {status} at rate-gain scale {result.gain_scale:.3f}, "
             f"worst case: {result.governing_case}" + "".join(f"\nBuilder: {note}" for note in notes))
+
+
+def _doublets_pass(result: AttemptResult) -> bool:
+    """Every plant flew its doublets and transition within the SRS limits."""
+    return (result.error is None and result.roll is not None and result.pitch is not None
+            and _passes(result.roll) and _passes(result.pitch)
+            and result.transition_alt_loss_m < MAX_TRANSITION_ALT_LOSS_M)
+
+
+def _failed_parts(result: AttemptResult) -> str:
+    parts: list[str] = (["doublets"] if not _doublets_pass(result) else []) + (
+        ["gust cases"] if not all(g.passed for g in result.gust) else [])
+    return ", ".join(parts)
+
+
+def fails_on_gust_errors_only(result: AttemptResult) -> bool:
+    """The doublets pass and every failed gust case failed with an error (not flown or not scoreable), none on a
+    limit: no gain scale fixes that."""
+    return (_doublets_pass(result) and any(g.error is not None for g in result.gust)
+            and not any(g.limit_exceeded for g in result.gust))
 
 
 def next_gain_scale(result: AttemptResult, scale: float, last_direction: int) -> Optional[tuple[float, int]]:
@@ -434,9 +483,7 @@ def next_gain_scale(result: AttemptResult, scale: float, last_direction: int) ->
                         or any(g.limit_exceeded for g in result.gust))
     needs_more: bool = not needs_less and any(x.settling_s >= MAX_SETTLING_S for x in steps)
     offset_only: bool = any(x.steady_state_error >= MAX_STEADY_STATE_ERROR for x in steps)
-    gust_error_only: bool = (any(g.error is not None for g in result.gust)
-                             and result.transition_alt_loss_m < MAX_TRANSITION_ALT_LOSS_M)
-    if not needs_less and not needs_more and (offset_only or gust_error_only):
+    if not needs_less and not needs_more and (offset_only or fails_on_gust_errors_only(result)):
         return None
     direction: int = DIRECTION_UP if needs_more else DIRECTION_DOWN
     if last_direction == -direction:
@@ -481,6 +528,36 @@ def _fail_unflown(req: OperationalRequirements, attempts: list[AttemptResult], p
     raise SitlValidationError(f"no nominal SITL flight completed: {attempts[-1].error}")
 
 
+def _retune(model: FlightModel, sizing: SizingOutput, bom: SelectedBOM, out_dir: Path, config: SitlConfig,
+            max_attempts: int) -> tuple[list[AttemptResult], list[FlownAttempt], pg.ParamSet]:
+    """Fly attempts until one passes, `next_gain_scale` stops or the attempts run out. An attempt that failed only on
+    gust case errors is flown again at the same scale, up to GUST_ERROR_RETRIES times, before the loop stops.
+    Returns every attempt, the flown ones (nominal log present) and the last parameter set."""
+    band: StaticMarginBand = layouts.static_margin_band(sizing.airframe_layout)
+    attempts: list[AttemptResult] = []
+    flown: list[FlownAttempt] = []
+    params: pg.ParamSet = {}
+    scale: float = 1.0
+    direction: int = DIRECTION_NONE
+    retries_left: int = GUST_ERROR_RETRIES
+    for index in range(max_attempts):
+        params = pg.generate_params(model, sizing, bom, gain_scale=scale)
+        result, log = _fly_cases(model, params, out_dir / "sitl" / f"attempt_{index + 1}", scale, config, band)
+        attempts.append(result)
+        if log is not None:
+            flown.append((result, log, params, index + 1))
+        if result.passed:
+            break
+        step = next_gain_scale(result, scale, direction)
+        if step is None and retries_left > 0 and fails_on_gust_errors_only(result):
+            retries_left -= 1  # the same scale again: the leg may fly this time
+            continue
+        if step is None:
+            break
+        scale, direction = step
+    return attempts, flown, params
+
+
 def generate_and_verify_fcs(req: OperationalRequirements, sizing: SizingOutput, bom: SelectedBOM,
                             aero: AeroStabilityOutput, cad: CADArtifacts, out_dir: Path,
                             assumptions: DesignAssumptions, config: SitlConfig = SitlConfig(),
@@ -494,24 +571,7 @@ def generate_and_verify_fcs(req: OperationalRequirements, sizing: SizingOutput, 
         raise SitlUnavailableError(f"{config.binary} not found: run inside the ISR-Forge Docker image")
     model: FlightModel = fcs_flight_model(req, sizing, bom, aero, cad, assumptions)
     notes: tuple[str, ...] = pg.hardware_notes(sizing)
-    attempts: list[AttemptResult] = []
-    band: StaticMarginBand = layouts.static_margin_band(sizing.airframe_layout)
-    flown: list[FlownAttempt] = []
-    params: pg.ParamSet = {}
-    scale: float = 1.0
-    direction: int = DIRECTION_NONE
-    for index in range(max_attempts):
-        params = pg.generate_params(model, sizing, bom, gain_scale=scale)
-        result, log = _fly_cases(model, params, out_dir / "sitl" / f"attempt_{index + 1}", scale, config, band)
-        attempts.append(result)
-        if log is not None:
-            flown.append((result, log, params, index + 1))
-        if result.passed:
-            break
-        step = next_gain_scale(result, scale, direction)
-        if step is None:
-            break
-        scale, direction = step
+    attempts, flown, params = _retune(model, sizing, bom, out_dir, config, max_attempts)
     report_path: Path = out_dir / REPORT_FILE
     if not flown:
         _fail_unflown(req, attempts, params, notes, out_dir, model.is_quadplane,
