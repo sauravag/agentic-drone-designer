@@ -224,3 +224,60 @@
     transition: none;
   }
 }
+
+/* Design assumptions: reuse the row styles; tokens only, so light and dark both work. */
+.assumptions {
+  padding: 4px 16px 8px;
+}
+
+.assumptions-details > summary {
+  padding: 6px 0;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.assumptions-details > summary:focus-visible,
+.assumptions-reset:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.assumptions-group {
+  margin: 8px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.assumptions-group legend {
+  padding: 0;
+  color: var(--muted);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.assumptions-help {
+  margin: 2px 0 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.assumptions-reset {
+  margin: 10px 0 4px;
+  padding: 4px 10px;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.assumptions-note {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 11.5px;
+}

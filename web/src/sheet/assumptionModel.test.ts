@@ -1,0 +1,48 @@
+import { expect, test } from "vitest";
+
+import { SCHEMA } from "../test/fixtures";
+import { assumptionError, assumptionErrors, buildAssumptionGroups, type AssumptionField } from "./assumptionModel";
+
+const field = (overrides: Partial<AssumptionField>): AssumptionField => ({
+  key: "k", label: "K", min: null, max: null, minExclusive: false, maxExclusive: false, ...overrides,
+});
+
+test("bounds come from the model's JSON schema", () => {
+  const first = buildAssumptionGroups(SCHEMA)[0]!.fields[0]!;
+  expect(first).toMatchObject({ key: "liion_specific_energy_wh_kg", min: 100, max: 500 });
+  expect(assumptionError(first, 50)).toBe("Enter a value from 100 to 500.");
+  expect(assumptionError(first, 200)).toBeNull();
+});
+
+test("an exclusive bound says above, not from", () => {
+  const f = field({ min: 0, minExclusive: true });
+  expect(assumptionError(f, 0)).toBe("Enter a value above 0.");
+  expect(assumptionError(f, 0.1)).toBeNull();
+  expect(assumptionError(field({ max: 1, maxExclusive: true }), 1)).toBe("Enter a value below 1.");
+});
+
+test("exclusive keywords in the schema set the flags", () => {
+  const schema = {
+    ...SCHEMA,
+    assumptions: { ...SCHEMA.assumptions, json_schema: { properties: {
+      ...SCHEMA.assumptions.json_schema.properties,
+      liion_max_c_rate: { exclusiveMinimum: 0, exclusiveMaximum: 9 },
+    } } },
+  };
+  const f = buildAssumptionGroups(schema)[0]!.fields[2]!;
+  expect(f).toMatchObject({ min: 0, max: 9, minExclusive: true, maxExclusive: true });
+});
+
+test("a blank value asks for a number, and one-sided bounds read naturally", () => {
+  expect(assumptionError(field({}), null)).toBe("Enter a number.");
+  expect(assumptionError(field({ min: 2 }), 1)).toBe("Enter a value of at least 2.");
+  expect(assumptionError(field({ max: 2 }), 3)).toBe("Enter a value of at most 2.");
+});
+
+test("errors are collected by key for every invalid value", () => {
+  const groups = buildAssumptionGroups(SCHEMA);
+  const defaults = Object.fromEntries(SCHEMA.assumptions.groups.flatMap((g) => g.fields.map((f) => [f.key, f.default])));
+  const values = { ...defaults, liion_specific_energy_wh_kg: 50, battery_reserve_fraction: null };
+  const errors = assumptionErrors(groups, values);
+  expect([...errors.keys()]).toEqual(["liion_specific_energy_wh_kg", "battery_reserve_fraction"]);
+});
