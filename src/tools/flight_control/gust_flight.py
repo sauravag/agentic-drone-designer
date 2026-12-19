@@ -1,7 +1,9 @@
 """The AUTO straight leg flown with the gusts and the crosswind, and its scoring (spec 2026-12-16 gust-flutter).
 
 After the doublets the pilot centres the sticks (SITL sets STICK_MIXING 0, so the response is the autopilot's alone),
-uploads a one-waypoint mission straight ahead and flies it in AUTO. Once settled it triggers, in order, the vertical
+uploads a straight leg ahead and flies it in AUTO. ArduPlane does not cross-track the first leg after entering AUTO (it
+flies straight at the first waypoint from wherever it is: NTUN.XT stayed 0 on the 2026-12-19 G1 flight), so the
+mission starts with a waypoint at the aircraft's own position, reached at once, and the measured leg is the second. Once settled it triggers, in order, the vertical
 gust, the lateral gust and the steady crosswind (`wind.wind_events`), each after PRE_STEP_HOLD_S of steady flight and
 held for its pulse + STEP_HOLD_S; the crosswind stays on to the end of the leg.
 
@@ -39,8 +41,9 @@ MAV_FRAME_GLOBAL_RELATIVE_ALT: Final[int] = mavutil.mavlink.MAV_FRAME_GLOBAL_REL
 MAV_MISSION_ACCEPTED: Final[int] = mavutil.mavlink.MAV_MISSION_ACCEPTED
 DEGE7_PER_DEG: Final[float] = 1e7  # MISSION_ITEM_INT x/y are degrees x 1e7 (MAVLink common)
 HOME_SEQ: Final[int] = 0
-WAYPOINT_SEQ: Final[int] = 1
-LEG_MISSION_ITEMS: Final[int] = 2  # home and the one waypoint
+LEG_START_SEQ: Final[int] = 1  # at the aircraft's position at upload, within any waypoint radius: reached at once
+LEG_END_SEQ: Final[int] = 2
+LEG_MISSION_ITEMS: Final[int] = 3  # home, the leg start and the leg end
 STICK_CHANNELS: Final[tuple[int, int, int]] = (0, 1, 3)  # roll, pitch, yaw (0-based RC channels)
 GUST_CASES: Final[tuple[WindCase, ...]] = ("vertical_gust", "lateral_gust", "crosswind")  # wind_events' order
 NOT_FLOWN: Final[str] = "not flown"
@@ -110,9 +113,10 @@ def leg_duration_s(pulse_s: float) -> float:
     return CRUISE_SETTLE_S + len(GUST_CASES) * (PRE_STEP_HOLD_S + pulse_s + STEP_HOLD_S)
 
 
-def _send_item(pilot: SitlPilot, seq: int, waypoint: tuple[float, float], alt_m: float) -> None:
+def _send_item(pilot: SitlPilot, seq: int, start: tuple[float, float], end: tuple[float, float],
+               alt_m: float) -> None:
     conn = pilot.connection
-    lat, lon = (pilot.lat_deg, pilot.lon_deg) if seq == HOME_SEQ else waypoint
+    lat, lon = end if seq == LEG_END_SEQ else start
     frame: int = MAV_FRAME_GLOBAL if seq == HOME_SEQ else MAV_FRAME_GLOBAL_RELATIVE_ALT
     z: float = 0.0 if seq == HOME_SEQ else alt_m
     conn.mav.mission_item_int_send(conn.target_system, conn.target_component, seq, frame, MAV_CMD_NAV_WAYPOINT,
@@ -120,9 +124,11 @@ def _send_item(pilot: SitlPilot, seq: int, waypoint: tuple[float, float], alt_m:
 
 
 def upload_leg(pilot: SitlPilot, waypoint: tuple[float, float], alt_m: float) -> None:
-    """Upload home and one NAV_WAYPOINT at `alt_m` above home: MISSION_COUNT, then a MISSION_ITEM_INT for each
-    MISSION_REQUEST(_INT). Raises SitlFlightError on a refusal or with no MISSION_ACK within MODE_TIMEOUT_S."""
+    """Upload home and the leg, from the aircraft's position to `waypoint`, as two NAV_WAYPOINTs at `alt_m` above
+    home: MISSION_COUNT, then a MISSION_ITEM_INT for each MISSION_REQUEST(_INT). Raises SitlFlightError on a refusal
+    or with no MISSION_ACK within MODE_TIMEOUT_S."""
     conn = pilot.connection
+    start: tuple[float, float] = (pilot.lat_deg, pilot.lon_deg)
     pilot.mission_request = pilot.mission_ack = None  # an earlier acknowledgement is not this upload's
     deadline_s: float = pilot.t_s + MODE_TIMEOUT_S
     conn.mav.mission_count_send(conn.target_system, conn.target_component, LEG_MISSION_ITEMS)
@@ -134,10 +140,10 @@ def upload_leg(pilot: SitlPilot, waypoint: tuple[float, float], alt_m: float) ->
             continue
         seq: int = pilot.mission_request
         pilot.mission_request = None
-        if seq not in (HOME_SEQ, WAYPOINT_SEQ):
+        if not HOME_SEQ <= seq < LEG_MISSION_ITEMS:
             raise SitlFlightError(f"the gust-leg mission upload: ArduPilot asked for item {seq} of "
                                   f"{LEG_MISSION_ITEMS}")
-        _send_item(pilot, seq, waypoint, alt_m)
+        _send_item(pilot, seq, start, waypoint, alt_m)
     if pilot.mission_ack != MAV_MISSION_ACCEPTED:
         raise SitlFlightError(f"ArduPilot refused the gust-leg mission (MISSION_ACK type {pilot.mission_ack})")
 

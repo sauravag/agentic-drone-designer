@@ -123,8 +123,9 @@ def _message(kind: str, **fields: Any) -> Any:
 
 class _MissionConnection:
     """A pymavlink stand-in: ATTITUDE at 25 Hz, and the vehicle side of the mission protocol. `ack` is the
-    MISSION_ACK type after the last item (None: never acknowledges); seq 0 is requested with MISSION_REQUEST_INT,
-    seq 1 with the older MISSION_REQUEST, as ArduPilot may use either. `extra` messages arrive first."""
+    MISSION_ACK type after the last item (None: never acknowledges); seq 0 and the last are requested with
+    MISSION_REQUEST_INT, the others with the older MISSION_REQUEST, as ArduPilot may use either. `extra` messages
+    arrive first."""
     target_system = target_component = 1
 
     def __init__(self, ack: Optional[int] = 0, extra: tuple[Any, ...] = ()) -> None:
@@ -140,8 +141,10 @@ class _MissionConnection:
 
     def _item(self, *args: Any) -> None:
         self.sent.append(("item", args))
-        if args[2] == 0:
-            self.queue.append(_message("MISSION_REQUEST", seq=1))
+        count: int = self.sent[0][1][2]
+        seq: int = args[2] + 1
+        if seq < count:
+            self.queue.append(_message("MISSION_REQUEST_INT" if seq == count - 1 else "MISSION_REQUEST", seq=seq))
         elif self.ack is not None:
             self.queue.append(_message("MISSION_ACK", type=self.ack))
 
@@ -155,14 +158,21 @@ class _MissionConnection:
 
 
 def test_upload_answers_every_request_then_returns_on_ack() -> None:
+    # ArduPlane does not cross-track the first leg after entering AUTO (it flies straight at the first waypoint from
+    # wherever it is; NTUN.XT stayed 0 on the 2026-12-19 G1 flight), so the leg runs from a waypoint at the aircraft's
+    # position (reached at once) to the leg end: the measured leg is the tracked second one.
     conn = _MissionConnection()
-    gf.upload_leg(ft.SitlPilot(conn), (-35.35, 149.17), 55.0)
-    assert [kind for kind, _ in conn.sent] == ["count", "item", "item"]
-    assert conn.sent[0][1][2] == 2  # home and the one waypoint
-    home, waypoint = conn.sent[1][1], conn.sent[2][1]
-    assert home[2] == 0 and waypoint[2] == 1
-    assert waypoint[4] == gf.MAV_CMD_NAV_WAYPOINT and waypoint[3] == gf.MAV_FRAME_GLOBAL_RELATIVE_ALT
-    assert (waypoint[11], waypoint[12], waypoint[13]) == (round(-35.35 * 1e7), round(149.17 * 1e7), 55.0)
+    pilot = ft.SitlPilot(conn)
+    pilot.lat_deg, pilot.lon_deg = HOME_LAT_DEG, HOME_LON_DEG
+    gf.upload_leg(pilot, (-35.35, 149.17), 55.0)
+    assert [kind for kind, _ in conn.sent] == ["count", "item", "item", "item"]
+    assert conn.sent[0][1][2] == 3  # home, the leg start and the leg end
+    home, start, end = (args for _, args in conn.sent[1:])
+    assert (home[2], start[2], end[2]) == (0, 1, 2)
+    for item in (start, end):
+        assert item[4] == gf.MAV_CMD_NAV_WAYPOINT and item[3] == gf.MAV_FRAME_GLOBAL_RELATIVE_ALT
+    assert (start[11], start[12], start[13]) == (round(HOME_LAT_DEG * 1e7), round(HOME_LON_DEG * 1e7), 55.0)
+    assert (end[11], end[12], end[13]) == (round(-35.35 * 1e7), round(149.17 * 1e7), 55.0)
 
 
 @pytest.mark.parametrize("ack, match", [(1, "refused"), (None, "timed out")])
@@ -340,13 +350,8 @@ def test_stick_mixing_is_off_in_sitl_only() -> None:
 
 
 # ------------------------------------------------------------------------------------- the Docker flight ---
-VFR_HUD_FAST_US: Final[int] = 40_000  # 25 Hz, the ATTITUDE rate: the G1's vertical gust lasts ~0.23 s
-
-
 def _fly_with_gusts(case: str, work: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[ft.FlightLog, gf.GustLimits]:
     """One `sitl_validator.fly` of a saved design with the gust leg on (Task 14 wires this into `fly` itself)."""
-    from pymavlink import mavutil
-
     from src.tools.flight_control import sitl_validator as sv
     inputs = load_design(case)
     model = sv.fcs_flight_model(*inputs, DEFAULT_ASSUMPTIONS)
@@ -366,16 +371,33 @@ def _fly_with_gusts(case: str, work: Path, monkeypatch: pytest.MonkeyPatch) -> t
 
     monkeypatch.setattr(sv, "JsonPhysicsBridge", RecordingBridge)
     monkeypatch.setattr(sv, "fly_acceptance_test", with_gusts)
-    monkeypatch.setitem(ft.MESSAGE_INTERVALS_US, mavutil.mavlink.MAVLINK_MSG_ID_VFR_HUD, VFR_HUD_FAST_US)
     work.mkdir(parents=True, exist_ok=True)
     log = sv.fly(model, params, work, sv.SitlConfig())
     return log, gf.gust_limits(params | pg.sitl_overrides(), model)
 
 
+def _pitot_airspeeds(work: Path) -> list[tuple[float, float]]:
+    """(ArduPilot boot time s, airspeed m/s) of every ARSP record in the flight's dataflash log: its pitot driver."""
+    from pymavlink import DFReader
+    log = DFReader.DFReader_binary(str(next((work / "logs").glob("*.BIN"))))
+    readings: list[tuple[float, float]] = []
+    while (msg := log.recv_match(type="ARSP")) is not None:
+        readings.append((msg.TimeUS / 1e6, msg.Airspeed))
+    return readings
+
+
+def _ground_speeds(truth: list[dict[str, float]]) -> list[tuple[float, float]]:
+    """(bridge time s, ground speed m/s) from consecutive JSBSim truth positions."""
+    return [(b["t_s"], math.hypot(b["north_m"] - a["north_m"], b["east_m"] - a["east_m"]) / (b["t_s"] - a["t_s"]))
+            for a, b in zip(truth, truth[1:])]
+
+
 @pytest.mark.docker
 def test_g1_flies_the_gust_leg_and_its_pitot_sees_the_gust(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The saved G1 flies the doublets, then the AUTO leg with the gusts, in ArduPilot SITL. ArduPilot's own airspeed
-    (VFR_HUD, from its simulated pitot) rises in the vertical gust, which the ground speed cannot follow."""
+    """The saved G1 flies the doublets, then the AUTO leg with the gusts, in ArduPilot SITL. ArduPilot's own pitot
+    (dataflash ARSP) reads more than any ground speed over the vertical gust: it sees the air-relative airspeed the
+    bridge replies with, not a ground-speed estimate. ArduPilot tracks the leg: its cross-track moves in the
+    crosswind."""
     from src.tools.flight_control import sitl_validator as sv
     if not sv.sitl_available():
         pytest.skip("arduplane not installed (run in the Docker image)")
@@ -386,8 +408,10 @@ def test_g1_flies_the_gust_leg_and_its_pitot_sees_the_gust(tmp_path: Path, monke
     assert [s.case for s in scores] == ["vertical_gust", "lateral_gust", "crosswind"]
     assert all(s.error is None for s in scores), scores
     vertical = next(r for r in log.wind_events if r.case == "vertical_gust")
-    before = [s.airspeed_ms for s in log.samples if vertical.pilot_t_s - 1.0 <= s.t_s < vertical.pilot_t_s]
-    during = [s.airspeed_ms for s in log.samples
-              if vertical.pilot_t_s <= s.t_s <= vertical.pilot_t_s + vertical.duration_s + 0.5]
-    # a 15.2 m/s vertical gust at 18 m/s raises the true airspeed by up to sqrt(18^2 + 15.2^2) - 18 = 5.6 m/s
-    assert max(during) - sum(before) / len(before) > 1.0, (before, during)
+    assert vertical.bridge_t_s is not None
+    hold_s: float = vertical.duration_s + ft.STEP_HOLD_S
+    pitot = [v for t, v in _pitot_airspeeds(tmp_path / "g1") if vertical.pilot_t_s <= t <= vertical.pilot_t_s + hold_s]
+    ground = [v for t, v in _ground_speeds(log.truth) if vertical.bridge_t_s <= t <= vertical.bridge_t_s + hold_s]
+    assert max(pitot) > max(ground), (pitot, ground)
+    crosswind = next(r for r in log.wind_events if r.case == "crosswind")
+    assert any(s.xtrack_m != 0.0 for s in log.samples if s.t_s >= crosswind.pilot_t_s)
