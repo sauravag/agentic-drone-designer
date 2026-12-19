@@ -1,0 +1,147 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
+import { expect, test, vi } from "vitest";
+
+import type { ThreadEntry } from "../mission/missionState";
+import { buildSheetModel } from "../sheet/sheetModel";
+import { SCHEMA } from "../test/fixtures";
+import { Thread } from "./Thread";
+
+const MODEL = buildSheetModel(SCHEMA);
+const WELCOME_TEXT =
+  "Three ways to start: describe the mission below, pick a reference design, or fill in the mission sheet on the right. They stay in sync, so mix them freely.";
+
+const ENDURANCE_EDIT: ThreadEntry = {
+  id: 7,
+  kind: "edit",
+  undone: false,
+  changes: [{ key: "endurance_hours", from: 2, to: 3, fromOrigin: "default", fromWriter: null, fromChatParse: null }],
+};
+
+type ThreadProps = ComponentProps<typeof Thread>;
+
+function renderThread(entries: ThreadEntry[], overrides: Partial<ThreadProps> = {}) {
+  const onUndo = vi.fn();
+  const user = userEvent.setup();
+  render(
+    <Thread
+      entries={entries}
+      model={MODEL}
+      canUndo={() => true}
+      onUndo={onUndo}
+      welcome={<p>gallery here</p>}
+      {...overrides}
+    />,
+  );
+  return { onUndo, user };
+}
+
+test("an edit note names the field, both values and offers Undo", async () => {
+  // Arrange
+  const { onUndo, user } = renderThread([ENDURANCE_EDIT]);
+
+  // Act + Assert
+  expect(screen.getByText("You set Endurance (h) to 3.0 (was 2.0)")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Undo: put back Endurance (h)" }));
+  expect(onUndo).toHaveBeenCalledWith(7);
+});
+
+test("a multi-field edit joins its changes and falls back to the key for an unknown field", () => {
+  const entry: ThreadEntry = {
+    id: 3,
+    kind: "edit",
+    undone: false,
+    changes: [
+      { key: "endurance_hours", from: 2, to: 3, fromOrigin: "default", fromWriter: null, fromChatParse: null },
+      { key: "mystery_key", from: null, to: "x", fromOrigin: "default", fromWriter: null, fromChatParse: null },
+    ],
+  };
+  renderThread([entry]);
+
+  expect(screen.getByText("You set Endurance (h) to 3.0 (was 2.0); mystery_key to x (was —)")).toBeInTheDocument();
+});
+
+test("Undo is disabled once the field changed again", () => {
+  renderThread([ENDURANCE_EDIT], { canUndo: () => false });
+
+  expect(screen.getByRole("button", { name: "Undo: put back Endurance (h)" })).toBeDisabled();
+});
+
+test("an undone note says so and has no Undo button", () => {
+  renderThread([{ ...ENDURANCE_EDIT, undone: true } as ThreadEntry]);
+
+  expect(screen.getByText("Undone")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Undo/ })).toBeNull();
+});
+
+test("chips and notes render as text, never HTML", () => {
+  renderThread([
+    {
+      id: 1,
+      kind: "understood",
+      chips: [{ field: "endurance_hours", label: "Endurance (h)", text: "<b>6</b>" }],
+      notes: ["**bold** [x](http://evil)"],
+    },
+  ]);
+
+  expect(screen.getByText("Understood · filled in on the sheet")).toBeInTheDocument();
+  expect(screen.getByText("Endurance (h)")).toBeInTheDocument();
+  expect(screen.getByText("<b>6</b>")).toBeInTheDocument();
+  expect(screen.getByText("Notes from reading the description")).toBeInTheDocument();
+  expect(screen.getByText("**bold** [x](http://evil)")).toBeInTheDocument();
+  expect(document.querySelector(".thread b, .thread a")).toBeNull();
+});
+
+test("an understood card without notes has no notes heading", () => {
+  renderThread([{ id: 1, kind: "understood", chips: [{ field: "a", label: "A", text: "1" }], notes: [] }]);
+
+  expect(screen.queryByText("Notes from reading the description")).toBeNull();
+});
+
+test("the thread is a polite live log", () => {
+  renderThread([]);
+
+  expect(screen.getByRole("log", { name: "Conversation" })).toHaveAttribute("aria-live", "polite");
+});
+
+test("the welcome line and its node come before every entry", () => {
+  renderThread([{ id: 1, kind: "user", text: "carry a camera" }]);
+
+  const text = screen.getByRole("log").textContent ?? "";
+  expect(text.indexOf(WELCOME_TEXT)).toBe(0);
+  expect(text.indexOf("gallery here")).toBeGreaterThan(0);
+  expect(text.indexOf("carry a camera")).toBeGreaterThan(text.indexOf("gallery here"));
+});
+
+test("user, agent, reference and defaults entries render their text", () => {
+  renderThread([
+    { id: 1, kind: "user", text: "<i>survey</i> the ridge" },
+    { id: 2, kind: "agent", text: "How long should it stay up?" },
+    { id: 3, kind: "reference", name: "G1 electric fixed-wing (reference)" },
+    { id: 4, kind: "defaults" },
+  ]);
+
+  expect(screen.getByText("<i>survey</i> the ridge")).toBeInTheDocument();
+  expect(screen.getByText("How long should it stay up?")).toBeInTheDocument();
+  expect(
+    screen.getByText("Started from G1 electric fixed-wing (reference). Every field now holds its values."),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Started from the defaults.")).toBeInTheDocument();
+  expect(document.querySelector(".thread i")).toBeNull();
+});
+
+test("an error entry lists its field errors", () => {
+  renderThread([
+    {
+      id: 9,
+      kind: "error",
+      message: "The mission sheet has invalid values.",
+      details: ["Endurance (h): must be at most 48."],
+    },
+  ]);
+
+  expect(screen.getByText("The mission sheet has invalid values.")).toBeInTheDocument();
+  const list = screen.getByRole("list");
+  expect(within(list).getByText("Endurance (h): must be at most 48.")).toBeInTheDocument();
+});

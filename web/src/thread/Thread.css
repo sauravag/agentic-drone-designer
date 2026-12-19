@@ -1,0 +1,183 @@
+/* The conversation (concept 4): user bubbles, agent lines with the avatar, pill-shaped edit notes. Tokens only. */
+.thread {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 16px 22px 6px;
+}
+
+.thread p {
+  margin: 0;
+}
+
+.thread-user {
+  align-self: flex-end;
+  max-width: 640px;
+  padding: 10px 14px;
+  border: 1px solid var(--line2);
+  border-radius: 18px 18px 4px 18px;
+  background: var(--card2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.thread-agent {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.thread-avatar {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: linear-gradient(140deg, var(--accent), #c2410c);
+}
+
+.thread-avatar::after {
+  content: "";
+  width: 12px;
+  height: 12px;
+  background: #fff;
+  clip-path: polygon(50% 0, 100% 100%, 50% 76%, 0 100%);
+}
+
+.thread-agent-body {
+  min-width: 0;
+  padding-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.thread-status {
+  align-self: center;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.thread-error {
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--red) 45%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--red) 8%, transparent);
+  overflow-wrap: anywhere;
+}
+
+.thread-error ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* The hand-edit note. */
+.edit-note {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 5px 12px 5px 8px;
+  border: 1px solid color-mix(in srgb, var(--blue) 25%, transparent);
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--blue) 7%, transparent);
+  color: var(--text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.edit-note-pen {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--blue) 20%, transparent);
+  color: var(--blue);
+  font-size: 11px;
+}
+
+.edit-note button {
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--blue);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.edit-note button:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.edit-note-undone {
+  color: var(--muted);
+}
+
+/* What a parse understood. */
+.understood {
+  margin-top: 10px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+}
+
+.understood-heading {
+  margin: 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.understood-cells {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+
+.understood-cell {
+  min-width: 0;
+  padding: 8px 14px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.understood-cell small {
+  display: block;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.understood-cell span {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.understood-notes {
+  padding: 8px 14px 10px;
+}
+
+.understood-notes h4 {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.understood-notes ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
