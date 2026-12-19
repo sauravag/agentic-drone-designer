@@ -1,5 +1,6 @@
 """R35: tail-surface loads q_A S CL_max (no n_limit factor) on the tail boom and on strength-sized tail spars."""
 
+import dataclasses
 import math
 
 import pytest
@@ -10,8 +11,9 @@ from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME
 from src.tools.fabrication.kit import KitUnavailable
 from src.tools.fabrication.tail_boom import TAIL_CL_MAX, tail_boom_loads, tail_surface_load_n
 from src.tools.fabrication.tubes import (
-    elliptic_moment_nm, elliptic_root_moment_nm, flight_dynamic_pressure_pa, tube_ratio,
+    elliptic_moment_nm, elliptic_root_moment_nm, flight_dynamic_pressure_pa, smallest_passing, tube_ratio,
 )
+from src.tools.fabrication import structure_checks
 from src.tools.fabrication.structure_checks import tail_flutter_accept
 from src.tools.fabrication.wing_parts import (
     fin_start_m,
@@ -66,10 +68,19 @@ def test_each_tail_spar_passes_its_surface_load(case, kit_designs, request):
         assert 0.0 < tube_ratio(tube, ((moment, 0.0),), SETTINGS) <= 1.0
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
-def test_each_tail_spar_is_the_lightest_stock_that_passes_and_fits(case, kit_designs, request):
+@pytest.mark.parametrize("case, out_of_reach", [("g1", False), ("g2", False), ("g1", True)])
+def test_each_tail_spar_is_the_lightest_stock_that_passes_and_fits(case, out_of_reach, kit_designs, request,
+                                                                   monkeypatch):
     """K-35 lightest stock: every lighter stock member (ties: smaller OD) that fits the root depth fails the load or,
-    where the panel is gated, the flutter requirement (Task 10, `tail_flutter_accept`)."""
+    where the panel is gated, the flutter requirement (Task 10, `tail_flutter_accept`). `out_of_reach`: every
+    estimate's requirement twice its flutter speed, so no tube closes it and the strength tube is kept."""
+    if out_of_reach:
+        real = structure_checks.tail_flutter
+
+        def unreachable(*args, **kwargs):
+            estimate = real(*args, **kwargs)
+            return dataclasses.replace(estimate, required_ms=2.0 * estimate.flutter_speed_ms)
+        monkeypatch.setattr(structure_checks, "tail_flutter", unreachable)
     sizing, layout = kit_designs[case][0], request.getfixturevalue(f"{case}_kit_inputs")[0]
     spars = tail_spar_tubes(sizing, layout, TAIL, SETTINGS)
     loads = tail_spar_loads(sizing, layout, SETTINGS)
@@ -83,7 +94,9 @@ def test_each_tail_spar_is_the_lightest_stock_that_passes_and_fits(case, kit_des
         flutter_ok = tail_flutter_accept(sizing, layout, placed[name], TAIL, SETTINGS)
         strong = [t for t in _candidates()
                   if t.od_m <= depth + 1e-9 and tube_ratio(t, ((moment, 0.0),), SETTINGS) <= 1.0]
-        assert flutter_ok(tube) or not any(flutter_ok(t) for t in strong)  # the strength tube only when none closes it
+        if not flutter_ok(tube):  # no tube closes the flutter requirement: the strength tube is kept
+            assert not any(flutter_ok(t) for t in strong)
+            assert tube == smallest_passing(((moment, 0.0),), depth, SETTINGS)
         lighter = [t for t in _candidates()
                    if (t.area_m2, t.od_m) < (tube.area_m2, tube.od_m) and t.od_m <= depth + 1e-9]
         assert all(tube_ratio(t, ((moment, 0.0),), SETTINGS) > 1.0 or not flutter_ok(t) for t in lighter)
