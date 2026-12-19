@@ -1,5 +1,5 @@
 import type { AssumptionField, AssumptionGroupModel } from "./assumptionModel";
-import { assumptionBoundsText } from "./assumptionModel";
+import { assumptionBoundsText, ownValue } from "./assumptionModel";
 import { NumberInput } from "./NumberInput";
 
 export interface AssumptionsSectionProps {
@@ -14,12 +14,8 @@ export interface AssumptionsSectionProps {
 /** Input ids carry their own prefix: a key that is also a sheet field must never share `field-<key>`. */
 const idFor = (key: string): string => `assumption-${key}`;
 
-function valueOf(values: Record<string, number | null>, key: string): number | null {
-  return Object.hasOwn(values, key) ? values[key] ?? null : null;
-}
-
 function isChanged(props: AssumptionsSectionProps, key: string): boolean {
-  return !Object.is(valueOf(props.values, key), Object.hasOwn(props.defaults, key) ? props.defaults[key] : undefined);
+  return !Object.is(ownValue(props.values, key) ?? null, ownValue(props.defaults, key));
 }
 
 interface RowProps {
@@ -74,7 +70,7 @@ export function AssumptionsSection(props: AssumptionsSectionProps) {
             <legend>{group.title}</legend>
             <p className="assumptions-help">{group.help}</p>
             {group.fields.map((field) => (
-              <AssumptionRow key={field.key} field={field} value={valueOf(values, field.key)}
+              <AssumptionRow key={field.key} field={field} value={ownValue(values, field.key) ?? null}
                 changed={isChanged(props, field.key)} error={errors.get(field.key) ?? null}
                 onChange={(value) => onChange(field.key, value)} />
             ))}

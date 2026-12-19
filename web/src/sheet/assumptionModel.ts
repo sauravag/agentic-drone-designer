@@ -1,6 +1,9 @@
 /** The design assumptions' groups and bounds, built at run time from `/api/schema` (no client list of keys). */
 import type { JsonSchemaNumber, Schema } from "../api/types";
 import { boundText } from "../format/number";
+import {
+  aboveMessage, atLeastMessage, atMostMessage, belowMessage, betweenMessage, ENTER_A_NUMBER,
+} from "./validate";
 
 export interface AssumptionField {
   key: string;
@@ -32,14 +35,20 @@ function upperBound(spec: JsonSchemaNumber | undefined): Bound {
   return { value: spec?.maximum ?? null, exclusive: false };
 }
 
+/** `record[key]` only when `key` is the record's own property, so "constructor" or "__proto__" never match. */
+export function ownValue<T>(record: Readonly<Record<string, T>>, key: string): T | undefined {
+  return Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
 export function buildAssumptionGroups(schema: Schema): AssumptionGroupModel[] {
   const properties = schema.assumptions.json_schema.properties;
   return schema.assumptions.groups.map((group) => ({
     title: group.title,
     help: group.help,
     fields: group.fields.map((spec) => {
-      const lower = lowerBound(Object.hasOwn(properties, spec.key) ? properties[spec.key] : undefined);
-      const upper = upperBound(Object.hasOwn(properties, spec.key) ? properties[spec.key] : undefined);
+      const bounds = ownValue(properties, spec.key);
+      const lower = lowerBound(bounds);
+      const upper = upperBound(bounds);
       return {
         key: spec.key,
         label: spec.label,
@@ -65,28 +74,18 @@ export function assumptionBoundsText(field: AssumptionField): string | null {
   return parts.length === 0 ? null : parts.join(", ");
 }
 
-function belowMessage(field: AssumptionField): string {
-  if (field.max !== null && field.min !== null && !field.minExclusive && !field.maxExclusive) {
-    return `Enter a value from ${boundText(field.min)} to ${boundText(field.max)}.`;
-  }
-  const min = boundText(field.min ?? 0);
-  return field.minExclusive ? `Enter a value above ${min}.` : `Enter a value of at least ${min}.`;
-}
-
-function aboveMessage(field: AssumptionField): string {
-  if (field.max !== null && field.min !== null && !field.minExclusive && !field.maxExclusive) {
-    return belowMessage(field);
-  }
-  const max = boundText(field.max ?? 0);
-  return field.maxExclusive ? `Enter a value below ${max}.` : `Enter a value of at most ${max}.`;
-}
-
 /** Why `value` is not acceptable for `field`, or null when it is. */
 export function assumptionError(field: AssumptionField, value: number | null): string | null {
-  if (value === null) return "Enter a number.";
+  if (value === null) return ENTER_A_NUMBER;
   const { min, max } = field;
-  if (min !== null && (field.minExclusive ? value <= min : value < min)) return belowMessage(field);
-  if (max !== null && (field.maxExclusive ? value >= max : value > max)) return aboveMessage(field);
+  // A plain inclusive pair is described as one range, whichever end was missed.
+  const range = min !== null && max !== null && !field.minExclusive && !field.maxExclusive ? betweenMessage(min, max) : null;
+  if (min !== null && (field.minExclusive ? value <= min : value < min)) {
+    return range ?? (field.minExclusive ? aboveMessage(min) : atLeastMessage(min));
+  }
+  if (max !== null && (field.maxExclusive ? value >= max : value > max)) {
+    return range ?? (field.maxExclusive ? belowMessage(max) : atMostMessage(max));
+  }
   return null;
 }
 
@@ -96,7 +95,7 @@ export function assumptionErrors(
   values: Readonly<Record<string, number | null>>,
 ): ReadonlyMap<string, string> {
   const entries = groups.flatMap((group) => group.fields.flatMap((field) => {
-    const value = Object.hasOwn(values, field.key) ? values[field.key] ?? null : null;
+    const value = ownValue(values, field.key) ?? null;
     const error = assumptionError(field, value);
     return error === null ? [] : [[field.key, error] as const];
   }));

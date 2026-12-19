@@ -8,14 +8,18 @@ export const PICK_AN_OPTION = "Pick one of the options.";
 export const PICK_YES_OR_NO = "Pick yes or no.";
 export const NOT_EMPTY = "This can't be empty.";
 
-function betweenMessage(min: number, max: number): string {
-  return `Enter a value from ${boundText(min)} to ${boundText(max)}.`;
-}
+/** The bound messages, shared with the design assumptions so one rule has one wording. */
+export const betweenMessage = (min: number, max: number): string =>
+  `Enter a value from ${boundText(min)} to ${boundText(max)}.`;
+export const atLeastMessage = (min: number): string => `Enter a value of ${boundText(min)} or more.`;
+export const atMostMessage = (max: number): string => `Enter a value of ${boundText(max)} or less.`;
+export const aboveMessage = (min: number): string => `Enter a value above ${boundText(min)}.`;
+export const belowMessage = (max: number): string => `Enter a value below ${boundText(max)}.`;
 
 // One-sided bounds never come from the schema's number sections, but the type allows them.
 function rangeError(value: number, min: number | null, max: number | null): string | null {
-  if (min !== null && value < min) return max !== null ? betweenMessage(min, max) : `Enter a value of ${boundText(min)} or more.`;
-  if (max !== null && value > max) return min !== null ? betweenMessage(min, max) : `Enter a value of ${boundText(max)} or less.`;
+  if (min !== null && value < min) return max !== null ? betweenMessage(min, max) : atLeastMessage(min);
+  if (max !== null && value > max) return min !== null ? betweenMessage(min, max) : atMostMessage(max);
   return null;
 }
 
