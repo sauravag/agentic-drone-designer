@@ -17,11 +17,21 @@ from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME
 from src.tools.fabrication.spar_choice import wing_spar_choice
 from src.tools.fabrication.spar_insert_plan import CAPACITY_CAUSES
+from src.tools.fabrication import structure_checks as structure_checks_module
 from src.tools.fabrication.structure_checks import structure_checks, tail_members_from_tubes
+from src.tools.fabrication import tail_spars
 from src.tools.fabrication.tail_spars import tail_spar_tubes
 from src.tools.fabrication.wing_stiffness import FlutterFix, FlutterShortfall, fix_text
 from src.tools.sizing.layouts import StaticMarginBand
-from src.tools.structures.gust_basis import ULTIMATE_FOS_HAZARDOUS, default_service_ceiling_m, fos_warning
+from src.tools.structures import flutter as flutter_module
+from src.tools.structures import spar_tube
+from src.tools.structures.flutter import FlutterEstimate
+from src.tools.structures.gust_basis import (FLUTTER_MARGIN_ON_VD, ULTIMATE_FOS_HAZARDOUS, default_service_ceiling_m,
+                                            fos_warning)
+from src.tools.structures.spar_tube import TailPanelInputs, epp_tail_spar
+from src.ui import gate_text
+from src.ui.agent_service import AgentRunView
+from src.ui.examples import G1_ELECTRIC_FW
 from tests.cad_helpers import fitted_layout
 from tests.gate_fixtures import cad_artifacts
 from tests.reference_designs import saved_kit_design
@@ -69,7 +79,7 @@ def test_a_short_gated_tail_fails_with_its_shortfall() -> None:
     assert gate.failed_cases == ("htail",)
     assert ("htail: flutter 41.2 m/s < 1.22 V_D 45.0 m/s (TAS at 3000 m), short by 3.8 m/s "
             "(NACA TN 4197 Eq. 18, estimate)") in gate.detail
-    assert critic.TAIL_FLUTTER_TRIED in gate.detail  # what the tail spar choice tried
+    assert critic.FLUTTER_NO_FIX_RECORDED in gate.detail  # the record says nothing of a search: none is claimed
     assert "wing: 88.0 m/s vs 45.0 m/s" in gate.detail
     assert "advisory: panel AR 5.6 outside TN 4197's 0.5–3" in gate.detail
     assert "vtail: flutter 50.0 m/s >= 1.22 V_D 45.0 m/s" in gate.detail
@@ -179,3 +189,126 @@ def test_a_low_safety_factor_is_a_warning_not_a_gate() -> None:
 
 def test_a_run_without_fabrication_settings_uses_the_default_and_warns_nothing() -> None:
     assert not any("UL2.3" in w for w in nodes.run_warnings({"converged": True}))  # type: ignore[typeddict-item]
+
+
+# ----------------------------------------------------------------------- fix round 1: no claim without a search ---
+UNASSESSED_NOTE = "spar ends at s = 0.120 m, inboard of the 50 % station (s = 0.150 m): no torsional stiffness credited"
+OUT_OF_REACH = 2.0  # a requirement twice the estimate: no stock tube closes it (test input)
+TAIL_AIRFOIL = load_airfoil(TAIL_AIRFOIL_NAME)
+
+
+def test_an_unassessed_advisory_surface_says_not_assessed_not_zero() -> None:  # review Important
+    record = _record("htail", 0.0, gated=False, ar=3.4, note=UNASSESSED_NOTE)
+    detail = critic.flutter_gate(_cad(record)).detail
+    assert f"htail: not assessed ({UNASSESSED_NOTE}) (advisory: panel AR 3.4 outside TN 4197's 0.5–3)" == detail
+    assert "0.0 m/s" not in detail
+
+
+def test_a_gated_short_record_without_a_recorded_fix_claims_no_search() -> None:  # review Minor 1
+    for surface in ("wing", "htail"):
+        detail = critic.flutter_gate(_cad(_record(surface, HTAIL_FLUTTER_MS, gated=True))).detail
+        assert detail.endswith(f"; {critic.FLUTTER_NO_FIX_RECORDED}"), surface
+        assert "tries" not in detail and "tried" not in detail, surface
+
+
+def test_an_unassessed_gated_tail_says_why_and_claims_no_search() -> None:  # review Minor 1
+    detail = critic.flutter_gate(_cad(_record("htail", 0.0, gated=True, note=UNASSESSED_NOTE))).detail
+    assert detail == f"htail: not assessed ({UNASSESSED_NOTE}), counted short of 1.22 V_D 45.0 m/s"
+
+
+def test_a_recorded_tail_fix_is_quoted() -> None:
+    tail = _record("htail", HTAIL_FLUTTER_MS, gated=True, fix_tried="the tail spar choice tried every stock tube")
+    assert critic.flutter_gate(_cad(tail)).detail.endswith("; the tail spar choice tried every stock tube")
+
+
+def _force_tail_flutter(monkeypatch: pytest.MonkeyPatch, factor: float) -> None:
+    """Every tail estimate gated, its requirement `factor` x its own flutter speed (as test_flutter_choice)."""
+    real = structure_checks_module.tail_flutter
+    monkeypatch.setattr(flutter_module, "in_calibrated_range", lambda _panel: True)
+
+    def forced(*args, **kwargs) -> FlutterEstimate:
+        estimate = real(*args, **kwargs)
+        return dataclasses.replace(estimate, gated=True, required_ms=estimate.flutter_speed_ms * factor)
+    monkeypatch.setattr(structure_checks_module, "tail_flutter", forced)
+
+
+def test_a_built_up_tail_no_tube_closes_records_the_search(g1, monkeypatch: pytest.MonkeyPatch) -> None:
+    sizing, layout, _airfoil, _spar, _members = g1
+    _force_tail_flutter(monkeypatch, OUT_OF_REACH)
+    for surface in layout.tail_surfaces:
+        text = tail_spars.tail_flutter_tried(sizing, layout, TAIL_AIRFOIL, DEFAULT_FABRICATION, surface.name)
+        assert text is not None and text.startswith("the tail spar choice tried every stock tube or rod that carries "
+                                                    "its load and fits its "), surface.name
+        assert "none closes it; the stiffest reaches flutter" in text and "short by" in text, surface.name
+
+
+def test_a_built_up_tail_that_closes_or_is_advisory_records_no_search(g1, monkeypatch: pytest.MonkeyPatch) -> None:
+    sizing, layout, *_ = g1
+    names = [t.name for t in layout.tail_surfaces]
+    assert [tail_spars.tail_flutter_tried(sizing, layout, TAIL_AIRFOIL, DEFAULT_FABRICATION, n) for n in names] == \
+        [None] * len(names)  # g1's gated tails close
+    monkeypatch.setattr(flutter_module, "in_calibrated_range", lambda _panel: False)
+    assert [tail_spars.tail_flutter_tried(sizing, layout, TAIL_AIRFOIL, DEFAULT_FABRICATION, n) for n in names] == \
+        [None] * len(names)  # advisory: no search ran
+
+
+def test_structure_checks_asks_for_the_search_only_for_a_short_gated_tail(g1, monkeypatch: pytest.MonkeyPatch) -> None:
+    sizing, layout, airfoil, spar, members = g1
+
+    def never(name: str) -> str:
+        raise AssertionError(f"asked for {name}, which closes")
+    structure_checks(sizing, layout, airfoil, spar, members, DEFAULT_FABRICATION, default_service_ceiling_m(),
+                     tail_fix_tried=never)
+    _force_tail_flutter(monkeypatch, OUT_OF_REACH)
+    checks = structure_checks(sizing, layout, airfoil, spar, members, DEFAULT_FABRICATION,
+                              default_service_ceiling_m(), tail_fix_tried=lambda name: f"searched {name}")
+    assert {r.surface: r.fix_tried for r in checks.flutter[1:]} == {t.name: f"searched {t.name}"
+                                                                     for t in layout.tail_surfaces}
+
+
+def _epp_tail() -> TailPanelInputs:
+    """A G1-class EPP horizontal-tail panel, as test_flutter_choice builds it (0.30 m, 0.15 m root, taper 0.6)."""
+    semi, root, taper = 0.30, 0.15, 0.6
+    return TailPanelInputs(load_n=20.0, semi_span_m=semi, root_chord_m=root, taper_ratio=taper,
+                           spar_thickness_ratio=spar_tube.spar_station_thickness_ratio(TAIL_AIRFOIL_NAME),
+                           surface="htail", panel=spar_tube.tail_flutter_panel(semi, root, taper, TAIL_AIRFOIL_NAME),
+                           v_cruise_ms=G1_ELECTRIC_FW.cruise_speed_ms, altitude_m=default_service_ceiling_m())
+
+
+def test_an_epp_tail_sizing_judged_advisory_says_no_search_ran(monkeypatch: pytest.MonkeyPatch) -> None:
+    panel = _epp_tail()
+    spar = epp_tail_spar(panel, DEFAULT_FABRICATION, require_flutter=False)
+    monkeypatch.setattr(flutter_module, "in_calibrated_range", lambda _panel: False)
+    text = spar_tube.epp_tail_search_text(spar, panel, DEFAULT_FABRICATION)
+    assert text.startswith("no stiffer-spar search ran: sizing judged its panel from the axis advisory (panel AR ")
+
+
+def test_an_epp_tail_no_spar_closes_records_the_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    panel = _epp_tail()
+    spar = epp_tail_spar(panel, DEFAULT_FABRICATION, require_flutter=False)
+    real = spar_tube.epp_tail_flutter
+    monkeypatch.setattr(spar_tube, "epp_tail_flutter", lambda *a: dataclasses.replace(
+        real(*a), gated=True, required_ms=real(*a).flutter_speed_ms * OUT_OF_REACH))
+    monkeypatch.setattr(flutter_module, "in_calibrated_range", lambda _panel: True)
+    text = spar_tube.epp_tail_search_text(spar, panel, DEFAULT_FABRICATION)
+    assert text.startswith("the EPP tail spar choice tried every telescoping stock spar that carries its load and fits "
+                           "the foam; none closes it on sizing's panel from the axis (flutter ")
+
+
+def test_an_epp_tail_closed_on_sizing_panel_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    panel = _epp_tail()
+    spar = epp_tail_spar(panel, DEFAULT_FABRICATION, require_flutter=False)
+    monkeypatch.setattr(flutter_module, "in_calibrated_range", lambda _panel: True)
+    monkeypatch.setattr(flutter_module, "required_flutter_speed_ms", lambda *_a: 1.0)
+    text = spar_tube.epp_tail_search_text(spar, panel, DEFAULT_FABRICATION)
+    assert text.startswith("the spar choice closed it on sizing's panel from the axis (flutter ")
+    assert text.endswith("); the kit's panel from its root rib is shorter and falls short")
+
+
+def test_the_gate_sentence_quotes_the_sourced_margin(monkeypatch: pytest.MonkeyPatch) -> None:  # review Minor 2
+    monkeypatch.setattr(gate_text, "FLUTTER_MARGIN_ON_VD", 1.15)
+    view = AgentRunView("not_converged", run_id="r1")
+    sentence = gate_text.gate_sentence({"name": "flutter", "passed": False, "status": "fail",
+                                        "failed_cases": ("htail",)}, view)
+    assert "1.15 ×" in sentence and "1.22" not in sentence
+    assert f"{FLUTTER_MARGIN_ON_VD:g}" == "1.22"
