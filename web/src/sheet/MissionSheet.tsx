@@ -75,8 +75,9 @@ export function MissionSheet(props: MissionSheetProps) {
       <header className="sheet-header">
         <h2>Mission sheet</h2>
         {!collapsed && <span className="sheet-count">{`${inputCount} inputs · bounds shown`}</span>}
-        <button type="button" className="sheet-toggle" aria-expanded={!collapsed} aria-controls={BODY_ID}
-          onClick={onToggleCollapsed}>
+        {/* The body is unmounted while collapsed, so aria-controls names it only while it is on the page. */}
+        <button type="button" className="sheet-toggle" aria-expanded={!collapsed}
+          aria-controls={collapsed ? undefined : BODY_ID} onClick={onToggleCollapsed}>
           <span aria-hidden="true">{collapsed ? "⇤" : "⇥"}</span>
           <span className="visually-hidden">Fields</span>
         </button>

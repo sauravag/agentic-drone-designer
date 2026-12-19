@@ -303,7 +303,10 @@ test("collapsed, only the header and the collapse button render", () => {
     </MissionSheet>,
   );
   expect(screen.getByRole("heading", { name: "Mission sheet" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Fields" })).toHaveAttribute("aria-expanded", "false");
+  const toggle = screen.getByRole("button", { name: "Fields" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  // The body is not on the page, so the toggle names no element it controls.
+  expect(toggle).not.toHaveAttribute("aria-controls");
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   expect(screen.queryByRole("list", { name: "Field origins" })).not.toBeInTheDocument();
   expect(screen.queryByText("assumptions here")).not.toBeInTheDocument();
