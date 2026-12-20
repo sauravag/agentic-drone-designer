@@ -157,4 +157,25 @@ describe("asRunDetail", () => {
     delete none.summary;
     expect(asRunDetail(none).summary).toBeNull();
   });
+
+  test("a table keyed __proto__ is an own key and leaves the prototype alone", () => {
+    const raw = JSON.parse(JSON.stringify(rawRunDetail()).replace('"tables":{', '"tables":{"__proto__":{"columns":["a"],"rows":[["x"]]},'));
+    const read = asRunDetail(raw);
+    expect(Object.keys(read.tables)).toContain("__proto__");
+    expect(Object.getPrototypeOf(read.tables)).toBe(Object.prototype);
+    expect(Object.getOwnPropertyDescriptor(read.tables, "__proto__")!.value.rows).toEqual([["x"]]);
+    expect(read.tables.bom).toBeDefined();
+  });
+
+  test("defaults are fresh copies, so a caller cannot change the next run's", () => {
+    const first = asRunDetail({ run_id: "a", status: "running" });
+    first.texts.warnings.push("leak");
+    first.charts.mass_budget = [];
+    const second = asRunDetail({ run_id: "b", status: "running" });
+    expect(second.texts.warnings).toEqual([]);
+    expect(second.charts.mass_budget).toBeNull();
+    expect(second.texts).not.toBe(first.texts);
+    expect(EMPTY_TEXTS.warnings).toEqual([]);
+    expect(NO_CHARTS.mass_budget).toBeNull();
+  });
 });

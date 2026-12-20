@@ -15,13 +15,21 @@ type Json = Record<string, unknown>;
 
 class Malformed extends Error {}
 
-export const EMPTY_TEXTS: RunTexts = {
-  experimental_banner: null, kit_summary: null, cost_footnote: null, payload_summary: null, avionics_summary: null,
-  non_convergence: null, rc_loss: null, critic_note: null, gust_characterisation: null,
-  warnings: [], assumptions: [], cost_warnings: [], avionics_notes: null, structure_estimates: null,
-};
+/** Fresh each call: a caller that changes a default's arrays cannot change the next run's. */
+function emptyTexts(): RunTexts {
+  return {
+    experimental_banner: null, kit_summary: null, cost_footnote: null, payload_summary: null, avionics_summary: null,
+    non_convergence: null, rc_loss: null, critic_note: null, gust_characterisation: null,
+    warnings: [], assumptions: [], cost_warnings: [], avionics_notes: null, structure_estimates: null,
+  };
+}
 
-export const NO_CHARTS: RunCharts = { flight_trace: null, mass_budget: null, cost_by_group: null };
+function noCharts(): RunCharts {
+  return { flight_trace: null, mass_budget: null, cost_by_group: null };
+}
+
+export const EMPTY_TEXTS: RunTexts = emptyTexts();
+export const NO_CHARTS: RunCharts = noCharts();
 
 const NULLABLE_TEXT_KEYS = ["experimental_banner", "kit_summary", "cost_footnote", "payload_summary", "avionics_summary",
   "non_convergence", "rc_loss", "critic_note", "gust_characterisation"] as const;
@@ -89,15 +97,16 @@ function tables(raw: unknown): Record<string, DataTable> {
   const kept: Record<string, DataTable> = {};
   for (const [key, value] of Object.entries(raw)) {
     const read = tableOrNull(value);
-    if (read !== null) kept[key] = read;
+    // defineProperty, not assignment: a server key named "__proto__" must become an own key, not set the prototype.
+    if (read !== null) Object.defineProperty(kept, key, { value: read, enumerable: true, writable: true, configurable: true });
   }
   return kept;
 }
 
 function texts(raw: unknown): RunTexts {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return EMPTY_TEXTS;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return emptyTexts();
   const o = raw as Json;
-  const out: RunTexts = { ...EMPTY_TEXTS };
+  const out = emptyTexts();
   for (const key of NULLABLE_TEXT_KEYS) out[key] = textOrNull(o[key]);
   for (const key of TEXT_LIST_KEYS) out[key] = stringsOf(o[key]);
   for (const key of NULLABLE_LIST_KEYS) out[key] = Array.isArray(o[key]) ? stringsOf(o[key]) : null;
@@ -161,7 +170,7 @@ function chart<T>(raw: unknown, read: (item: unknown) => T): T[] | null {
 }
 
 function charts(raw: unknown): RunCharts {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return NO_CHARTS;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return noCharts();
   const o = raw as Json;
   return { flight_trace: chart(o.flight_trace, traceSample), mass_budget: chart(o.mass_budget, massItem),
     cost_by_group: chart(o.cost_by_group, costGroup) };
