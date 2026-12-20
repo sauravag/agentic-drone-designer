@@ -30,6 +30,9 @@ from src.tools.flight_control.runtime import (MAX_OVERSHOOT, MAX_SETTLING_S, MAX
 from src.tools.sizing.topology import EXPERIMENTAL_GROUP_NOTE, is_experimental_group
 from src.tools.structures.gust_loads import rating_warning
 from src.ui.cost_presenters import COST_COLUMN, cost_cell, cost_total_cell
+from src.ui.gust_presenters import (GUST_CHARACTERISATION_NOTE, STRUCTURE_ESTIMATES,  # noqa: F401 (re-exported)
+                                    gates_with_flight_gust, gust_case_rows, gust_summary_row,
+                                    kit_structure_rows, structure_rows)
 from src.ui.plain_labels import FIELD_LABELS, FLIGHT_CONTROLLER_NAMES  # noqa: F401 (re-exported: the form's labels)
 from src.ui.run_files import downloadable_files, read_report  # noqa: F401 (re-exported: the run folder's files)
 from src.units import WH_TO_J
@@ -372,7 +375,8 @@ def fcs_rows(fcs: FCSArtifacts) -> list[dict[str, str]]:
         rows.append({"Check": f"Worst case (of {names})", "Result": fcs.governing_case, "Limit": "",
                      "Pass": "yes" if fcs.passed else "no"})
         rows += [_plant_row(c) for c in fcs.perturbation_cases]
-    return rows
+    gust = gust_summary_row(fcs)  # a record flown without the gust cases has none
+    return rows if gust is None else [*rows, gust]
 
 
 def _plant_row(case: PlantCaseResult) -> dict[str, str]:

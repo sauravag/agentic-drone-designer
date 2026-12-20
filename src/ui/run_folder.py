@@ -28,6 +28,7 @@ from src.schemas.fpv_requirements import FpvRequirements, load_requirements
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, RunLineage, SizingOutput
 from src.ui.agent_service import STATUS_ERROR, AgentRunView
+from src.ui.gust_presenters import gates_with_flight_gust
 from src.ui.results_summary import VERDICT_LABELS
 
 logger = logging.getLogger(__name__)
@@ -285,6 +286,7 @@ def load_run_view(run_dir: Path) -> AgentRunView:
     status = summary_status(summary)
     facts: Mapping[str, Any] = summary or {}
     log, gates = _last_gates(run_dir)
+    fcs = _load_stage(run_dir, "fcs.json", FCSArtifacts, FCS_PATH_FIELDS)
     report_name = _optional_text(facts.get("report"))
     return AgentRunView(
         status=status, message=FAILED_RUN_MESSAGE if status == STATUS_ERROR else None,
@@ -293,9 +295,10 @@ def load_run_view(run_dir: Path) -> AgentRunView:
         bom=_load_stage(run_dir, "bom.json", SelectedBOM),
         aero=_load_stage(run_dir, "aero.json", AeroStabilityOutput),
         cad=_load_stage(run_dir, "cad.json", CADArtifacts, CAD_PATH_FIELDS),
-        fcs=_load_stage(run_dir, "fcs.json", FCSArtifacts, FCS_PATH_FIELDS),
+        fcs=fcs,
         iterations=_count(facts.get("iterations")), warnings=_strings(facts.get("warnings")),
-        assumptions=_strings(facts.get("assumption_notes")), gates=gates, critic_log=log,
+        assumptions=_strings(facts.get("assumption_notes")),
+        gates=gates_with_flight_gust(gates, fcs), critic_log=log,  # a passing gust run's row too (Task 16)
         report_path=run_dir / report_name if report_name else None, used_llm=bool(facts.get("used_llm", False)),
         design_assumptions=(_load_stage(run_dir, "assumptions.json", DesignAssumptions)
                             or DEFAULT_ASSUMPTIONS),

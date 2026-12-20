@@ -10,7 +10,7 @@ import streamlit as st
 
 from src.agent.report import defang, inline
 from src.ui import (agent_service, chat_panel, cost_presenters, design_archive, design_loop, edit_panel,
-                    electrical_presenters, presenters, results_summary, run_files, viewer_panel)
+                    electrical_presenters, gate_text, presenters, results_summary, run_files, viewer_panel)
 from src.ui.agent_service import AgentRunView
 from src.ui.session_keys import RUNS_KEY
 
@@ -69,6 +69,33 @@ def _cost_panel(view: AgentRunView) -> None:
     st.caption(defang(cost_presenters.cost_footnote(cost)))
 
 
+def structure_panel(view: AgentRunView) -> None:
+    """The kit's gust loads and flutter estimates under the CAD rows, with their flagged estimates; nothing without
+    them (no kit, or a record saved before them)."""
+    rows = presenters.kit_structure_rows(view.cad, view.fabrication, view.sizing)
+    if rows is None:
+        return
+    st.subheader("Gust loads and flutter")
+    st.dataframe(rows, hide_index=True, width="stretch")
+    st.caption(" ".join(presenters.STRUCTURE_ESTIMATES))
+
+
+def gust_panel(view: AgentRunView) -> None:
+    """The SITL gust cases under the SITL table, with the characterisation note; nothing without them."""
+    if view.fcs is None or not view.fcs.gust_cases:
+        return
+    st.subheader("Gust and crosswind cases (AUTO leg)")
+    st.dataframe(presenters.gust_case_rows(view.fcs), hide_index=True, width="stretch")
+    st.caption(presenters.GUST_CHARACTERISATION_NOTE)
+
+
+def gate_sentence_panel(view: AgentRunView) -> None:
+    """The flutter and flight-gust gates in plain words (`gate_text.GATE_WRITERS`), above the gate table."""
+    sentences = gate_text.structure_gate_sentences(view)
+    if sentences:
+        st.markdown("\n".join(f"- {inline(sentence)}" for sentence in sentences))
+
+
 def _design_tabs(view: AgentRunView, sizing_tab: Any, parts_tab: Any, aero_tab: Any, viewer_tab: Any,
                   fcs_tab: Any) -> None:
     with sizing_tab:
@@ -89,6 +116,7 @@ def _design_tabs(view: AgentRunView, sizing_tab: Any, parts_tab: Any, aero_tab: 
         else:
             st.dataframe(presenters.aero_rows(view.aero), hide_index=True, width="stretch")
             _table(presenters.cad_rows(view.cad, view.fabrication))
+            structure_panel(view)
     with viewer_tab:
         viewer_panel.render_viewer(view)
     with fcs_tab:
@@ -98,6 +126,7 @@ def _design_tabs(view: AgentRunView, sizing_tab: Any, parts_tab: Any, aero_tab: 
             st.dataframe(presenters.fcs_rows(view.fcs), hide_index=True, width="stretch")
             st.caption("ardupilot.param was flown in arduplane + JSBSim: take-off (VTOL climb and transition for a "
                        "quadplane), then +15° roll and +10° pitch steps in FBWA. Details in sitl_report.json.")
+            gust_panel(view)
 
 
 def _zip_download(view: AgentRunView) -> None:
@@ -121,6 +150,7 @@ def _zip_download(view: AgentRunView) -> None:
 def _agent_tabs(view: AgentRunView, critic_tab: Any, report_tab: Any, files_tab: Any) -> None:
     with critic_tab:
         st.subheader("Final critic gates")
+        gate_sentence_panel(view)
         st.dataframe(presenters.gate_rows(view.gates), hide_index=True, width="stretch")
         st.subheader("Critic iterations")
         st.dataframe(presenters.critic_rows(view.critic_log, with_summary=True), hide_index=True, width="stretch")

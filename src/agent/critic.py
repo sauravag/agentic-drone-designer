@@ -177,18 +177,18 @@ def _flutter_surface_text(record: FlutterRecord, altitude_m: float) -> str:
     if record.note is not None:
         unassessed = f"{record.surface}: not assessed ({record.note})"
         if not record.gated:
-            return f"{unassessed} (advisory: {_outside_range(record)})"
+            return f"{unassessed} (advisory: {outside_range(record)})"
         return (f"{unassessed}, counted short of {FLUTTER_MARGIN_ON_VD:g} V_D {record.required_ms:.1f} m/s")
     if not record.gated:
         return (f"{record.surface}: {record.flutter_speed_ms:.1f} m/s vs {record.required_ms:.1f} m/s, margin "
-                f"{record.flutter_speed_ms / record.required_ms:.2f} (advisory: {_outside_range(record)})")
+                f"{record.flutter_speed_ms / record.required_ms:.2f} (advisory: {outside_range(record)})")
     text = f"{record.surface}: {comparison_text(record.flutter_speed_ms, record.required_ms, altitude_m)}"
     if record.passed:
         return text
     return f"{text}; {record.fix_tried or FLUTTER_NO_FIX_RECORDED}"
 
 
-def _outside_range(record: FlutterRecord) -> str:
+def outside_range(record: FlutterRecord) -> str:
     """Which TN 4197 range an advisory panel falls outside, e.g. "panel AR 5.6 outside TN 4197's 0.5–3"."""
     ar_min, ar_max = TN4197_PANEL_AR_RANGE
     t_min, t_max = TN4197_THICKNESS_RANGE

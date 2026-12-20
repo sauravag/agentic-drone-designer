@@ -23,6 +23,7 @@ from src.schemas.cost import CostEstimate
 from src.schemas.payload_catalog import booked_mass_power
 from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, RunLineage, SizingOutput
+from src.schemas.structure import StructureChecks
 from src.tools.as_built.agreement import KIT_BUILT_SOURCES
 from src.tools.as_built.closure import CAD_CAP_FLAG, CYCLE_SKIP_FLAG, margin_note
 from src.tools.fabrication.foam_assumptions import epp_estimates, hand_launch_estimates
@@ -50,6 +51,7 @@ SECTION_POLAR: Final[str] = "Linearised cruise polar"
 SECTION_COST: Final[str] = "Cost estimate"
 SECTION_SITL: Final[str] = "Flight control and SITL robustness check"
 SECTION_AS_BUILT: Final[str] = "As built: sized vs built"
+SECTION_STRUCTURE: Final[str] = "Gust loads and flutter"
 
 # Gust-flutter plan Task 7: what the tail gust check is, and that the balancing load is not included. Quoted from
 # load_case_basis.GUST_METHOD_BASIS's own sentences so the two cannot drift (kit-fix review M4).
@@ -327,6 +329,30 @@ def as_built_section(inputs: ReportInputs) -> list[str]:
     return [f"## {SECTION_AS_BUILT}\n", "\n".join(f"- {inline(line)}" for line in lines) + "\n"]
 
 
+def _structure_rows(inputs: ReportInputs, checks: StructureChecks) -> list[dict[str, str]]:
+    """The structure table with the run's n_limit (its fabrication settings) and the design's gust rating."""
+    rating = inputs.sizing.gust_rating_ms if inputs.sizing else None
+    return presenters.structure_rows(checks, run_fabrication_settings(inputs.out_dir).n_limit, rating)
+
+
+def structure_section(inputs: ReportInputs) -> list[str]:
+    """The kit's wing gust cases, tail gust loads and flutter estimates with their flagged estimates (gust-flutter
+    Task 16); empty without them (no kit, or a record saved before them). n_limit is the run's fabrication setting."""
+    checks = inputs.cad.structure_checks if inputs.cad else None
+    if checks is None:
+        return []
+    return [f"## {SECTION_STRUCTURE}\n", table(_structure_rows(inputs, checks)), "### Gust and flutter estimates\n",
+            "\n".join(f"- {estimate}" for estimate in presenters.STRUCTURE_ESTIMATES) + "\n"]
+
+
+def gust_flight_section(fcs: FCSArtifacts) -> list[str]:
+    """The SITL gust cases, one row per plant x case, with the characterisation note; empty without them."""
+    if not fcs.gust_cases:
+        return []
+    return ["### Gust and crosswind cases (AUTO leg)\n", table(presenters.gust_case_rows(fcs)),
+            presenters.GUST_CHARACTERISATION_NOTE + "\n"]
+
+
 def cost_facts(cost: CostEstimate) -> dict[str, Any]:
     """The cost totals as the narrative must quote them (ruling F-2): the shared total text, never a bare range."""
     totals = cost.totals
@@ -363,6 +389,10 @@ def facts(inputs: ReportInputs) -> str:
     if inputs.fcs:
         data["sitl"] = {r["Check"]: f"{r['Result']} ({'pass' if r['Pass'] == 'yes' else 'fail'})"
                         for r in presenters.fcs_rows(inputs.fcs)}
+        if inputs.fcs.gust_cases:
+            data["sitl_gust_cases"] = presenters.gust_case_rows(inputs.fcs)
+    if inputs.cad and inputs.cad.structure_checks:
+        data["gust_loads_and_flutter"] = _structure_rows(inputs, inputs.cad.structure_checks)
     return json.dumps(data, indent=1)
 
 
@@ -439,12 +469,14 @@ def _sections(inputs: ReportInputs) -> list[str]:
         s += [f"Files: `{Path(inputs.cad.oml_step_path).name}`, `{Path(inputs.cad.assembly_step_path).name}`, "
               f"`{Path(inputs.cad.oml_vsp3_path).name}`"
               + (f", `{VIEWER_FILE}` (3D viewer)" if (inputs.out_dir / VIEWER_FILE).is_file() else "") + "\n"]
+        s += structure_section(inputs)
     s += as_built_section(inputs)
     if inputs.fcs:
         s += [f"## {SECTION_SITL}\n", table(presenters.fcs_rows(inputs.fcs))]
         s += [f"Parameters: `{Path(inputs.fcs.param_path).name}`; telemetry: `{Path(inputs.fcs.sitl_report_path).name}`"
                + (f"; RC-loss script: `{Path(inputs.fcs.rc_loss_script_path).name}` (copy to APM/scripts on the SD card)"
                   if inputs.fcs.rc_loss_script_path else "") + "\n"]
+        s += gust_flight_section(inputs.fcs)
     return s
 
 

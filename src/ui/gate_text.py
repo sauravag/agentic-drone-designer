@@ -11,11 +11,13 @@ from src.agent.critic import GROUP_UPPER_KG, FailureKind, gust_failures
 from src.agent.wing_levers import CapacityReading, levers_end_text
 from src.schemas.payload_catalog import booked_mass_power
 from src.schemas.state import CADArtifacts, SizingOutput
+from src.schemas.structure import FlutterRecord
 from src.tools.as_built.agreement import AGREEMENT_TOLERANCE
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE
 from src.tools.sizing import layouts
 from src.tools.sizing.reserve import RESERVE_MIN, installed_reserve
 from src.tools.sizing.topology import GROUP3_UPPER_KG, select_airframe
+from src.tools.structures.flutter import WING_SURFACE as WING
 from src.tools.structures.gust_basis import FLUTTER_MARGIN_ON_VD
 from src.units import PERCENT
 from src.ui.agent_service import AgentRunView
@@ -233,8 +235,8 @@ def _named(gate: Mapping[str, Any]) -> str:
 
 
 def _flutter(gate: Mapping[str, Any], view: AgentRunView) -> str:
-    """Task 11 (Task 16 may refine the wording): a gated surface short of the AEP-83 UL.8 margin on V_D, or an
-    advisory estimate below it."""
+    """A gated surface short of the AEP-83 UL.8 margin on V_D (named with its figures), or an advisory estimate below
+    it (a warning)."""
     margin = f"{FLUTTER_MARGIN_ON_VD:g} × the design dive speed"
     if gate.get("gated") is False or gate.get("status") == "not gated":
         if view.cad is None or view.cad.structure_checks is None:
@@ -242,15 +244,34 @@ def _flutter(gate: Mapping[str, Any], view: AgentRunView) -> str:
         below = f"; an advisory estimate is below {margin} (a warning)" if gate.get("warned") else ""
         return f"Flutter: every surface is outside NACA TN 4197's calibrated range (advisory estimates only){below}."
     if not gate.get("passed"):
-        return f"A surface may flutter below {margin}: {_named(gate)}."
+        return _flutter_failure(gate, view, margin)
     if gate.get("warned"):
         return (f"Every gated surface clears {margin}; an advisory flutter estimate is below it (a warning, not a "
                 "failure).")
     return f"Every surface clears {margin} for flutter (NACA TN 4197, estimate)."
 
 
+def _flutter_failure(gate: Mapping[str, Any], view: AgentRunView, margin: str) -> str:
+    """The short gated surfaces, each with its estimate against its requirement from the CAD record (the gate's names
+    alone when the record is not on the view)."""
+    names = tuple(str(case) for case in gate.get("failed_cases") or ())
+    subject = "The wing" if names == (WING,) else "A surface" if WING in names else "A tail surface"
+    checks = None if view.cad is None else view.cad.structure_checks
+    records = {} if checks is None else {r.surface: r for r in checks.flutter}
+    parts = [_flutter_figure(name, records.get(name)) for name in names]
+    return f"{subject} may flutter below {margin}: {', '.join(parts) or _named(gate)}."
+
+
+def _flutter_figure(name: str, record: Optional[FlutterRecord]) -> str:
+    if record is None:
+        return name
+    if record.note is not None:
+        return f"{name} (not assessed)"
+    return f"{name} ({record.flutter_speed_ms:.1f} m/s against {record.required_ms:.1f} m/s)"
+
+
 def _flight_gust(gate: Mapping[str, Any], view: AgentRunView) -> str:
-    """The SITL gust gate (Task 15 produces it; Task 16 may refine the wording)."""
+    """The SITL gust gate: held, breached (the case names), or not flown or not scored (never worded as a breach)."""
     if gate.get("gated") is False or gate.get("status") == "not gated":
         return "Gust and crosswind flight: not run."
     if gate.get("passed"):
@@ -278,6 +299,14 @@ GATE_WRITERS: Final[dict[str, Callable[[Mapping[str, Any], AgentRunView], str]]]
     "reserve": _reserve, "as_built_agreement": _as_built_agreement, "wing_capacity": _wing_capacity,
     "flutter": _flutter, "flight_gust": _flight_gust, "pipeline": _pipeline,
 }
+
+
+STRUCTURE_GATES: Final[tuple[str, ...]] = ("flutter", "flight_gust")  # their sentences show in the Critic tab
+
+
+def structure_gate_sentences(view: AgentRunView) -> list[str]:
+    """The flutter and flight-gust gates' sentences, in gate order; none for a record saved before them."""
+    return [gate_sentence(g, view) for g in view.gates if g.get("name") in STRUCTURE_GATES]
 
 
 def gate_sentence(gate: Mapping[str, Any], view: AgentRunView) -> str:

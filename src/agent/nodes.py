@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from src import pipeline
 from src.fs_atomic import write_text_atomic
 from src.agent import critic, report, report_pdf
+from src.ui.gust_presenters import gates_with_flight_gust
 from src.agent.critic_node import adjust as _adjust  # the critic's adjustment step (Task 15 split)
 from src.agent.critic_node import design_assumptions_of as _assumptions
 from src.agent.critic_node import propulsion as _propulsion  # noqa: F401  (tests import it from here)
@@ -561,7 +562,8 @@ def _report_inputs(state: DesignState) -> report.ReportInputs:
     return report.ReportInputs(
         run_id=run_id, out_dir=Path(out_dir), requirements=req, sizing=sizing, bom=state.get("selected_bom"),
         aero=aero, cad=cad, fcs=fcs, converged=bool(state.get("converged")),
-        iterations=state.get("iteration_count", 0), final_gates=state.get("gate_results", []),
+        iterations=state.get("iteration_count", 0),
+        final_gates=gates_with_flight_gust(state.get("gate_results", []), fcs),  # a passing gust run's row too
         critic_log=state.get("critic_log", []), assumptions=state.get("assumptions", []), design_assumptions=_assumptions(state),
         warnings=tuple(warnings), lineage=state.get("lineage"), cost=state.get("cost_estimate"),
         closure_notes=tuple(state.get("closure_notes") or ()),

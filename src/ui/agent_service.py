@@ -18,6 +18,7 @@ from src.agent.design_chat import ChatContext, ChatMessage, answer
 from src.agent.evaluator import evaluate_as_run
 from src.agent.explorer import ExploreOption, RunBasis, explore_improvement
 from src.agent.report import inline
+from src.ui.gust_presenters import gates_with_flight_gust
 from src.agent.llm import StructuredLLM
 from src.agent.nodes import (MAX_ITERATIONS, AgentContext, ArtifactCallback, non_convergence_note, pinned_requirements,
                              run_status, run_warnings)
@@ -113,7 +114,7 @@ def to_view(state: DesignState, used_llm: bool) -> AgentRunView:
         aero=state.get("aero_stability"), cad=state.get("cad_artifacts"), fcs=state.get("fcs_artifacts"),
         iterations=state.get("iteration_count", 0), warnings=tuple(run_warnings(state, include_non_convergence=False)),
         non_convergence=non_convergence_note(state), validation_errors=tuple(state.get("validation_errors", [])),
-        assumptions=tuple(state.get("assumptions", [])), gates=tuple(state.get("gate_results", [])),
+        assumptions=tuple(state.get("assumptions", [])), gates=gates_with_flight_gust(state.get("gate_results", []), state.get("fcs_artifacts")),
         critic_log=tuple(state.get("critic_log", [])), report_path=_optional_path(state.get("final_report_path")),
         used_llm=used_llm, design_assumptions=state.get("design_assumptions") or DEFAULT_ASSUMPTIONS,
         explorer_mode=state.get("explorer_mode", "none"), options=tuple(state.get("explore_options", [])),

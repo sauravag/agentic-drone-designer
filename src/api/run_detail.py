@@ -70,6 +70,7 @@ def _summary(view: AgentRunView) -> Optional[dict[str, Any]]:
 def _tables(view: AgentRunView) -> dict[str, Optional[dict[str, Any]]]:
     sizing, cost = view.sizing, view.cost
     match = sizing.propulsion_match if sizing is not None else None
+    structure = presenters.kit_structure_rows(view.cad, view.fabrication, sizing)
     return {
         "sizing": pairs(presenters.sizing_summary(sizing)) if sizing else None,
         "phases": table(presenters.phase_rows(sizing)) if sizing else None,
@@ -79,6 +80,9 @@ def _tables(view: AgentRunView) -> dict[str, Optional[dict[str, Any]]]:
         "cad": pairs(presenters.cad_rows(view.cad, view.fabrication)) if view.cad else None,
         "gates": table(presenters.gate_rows(view.gates)),
         "fcs": table(presenters.fcs_rows(view.fcs)) if view.fcs else None,
+        # gust-flutter Task 16 (additive): the kit's gust loads and flutter estimates, and the SITL gust cases
+        "structure": table(structure) if structure is not None else None,
+        "gust_flight": table(presenters.gust_case_rows(view.fcs)) if view.fcs and view.fcs.gust_cases else None,
         "cost_summary": table(cost_summary_rows(cost)) if cost else None,
         "cost_detail": table(cost_detail_rows(cost)) if cost else None,
     }
@@ -93,6 +97,10 @@ def _texts(view: AgentRunView) -> dict[str, Any]:
         "payload_summary": presenters.payload_summary(req) if req else None,
         "avionics_summary": presenters.avionics_summary(req, view.design_assumptions) if req else None,
         "non_convergence": view.non_convergence or None,
+        # gust-flutter Task 16 (additive): the notes under the structure and gust-flight tables, null without them
+        "structure_estimates": (list(presenters.STRUCTURE_ESTIMATES)
+                                if view.cad and view.cad.structure_checks else None),
+        "gust_characterisation": presenters.GUST_CHARACTERISATION_NOTE if view.fcs and view.fcs.gust_cases else None,
         "warnings": list(view.warnings),
         "assumptions": list(view.assumptions),
     }

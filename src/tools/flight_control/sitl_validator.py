@@ -428,8 +428,18 @@ def _gust_case_results(result: AttemptResult) -> tuple[GustCaseResult, ...]:
                                 peak_pitch_deg=g.peak_pitch_deg, min_pitch_deg=g.min_pitch_deg,
                                 max_alpha_deg=g.max_alpha_deg, stalled=g.stalled,
                                 track_recovery_s=g.track_recovery_s, altitude_recovery_s=g.altitude_recovery_s,
-                                passed=g.passed, error=g.error, detail=g.detail, **_limit_fields(limits))
+                                passed=g.passed, error=g.error, detail=g.detail, **_limit_fields(limits),
+                                **_characterisation(g))
                  for plant, g, limits in _plant_gusts(result))
+
+
+def _characterisation(score: GustCaseScore) -> dict[str, Any]:
+    """What the case reports and never gates (user ruling 2026-12-19), carried onto the record for the report, the UI
+    and the API."""
+    return {"post_pulse_peak_alpha_deg": score.post_pulse_peak_alpha_deg,
+            "time_above_stall_s": score.time_above_stall_s, "track_settled": score.track_settled,
+            "track_residual_m": score.track_residual_m, "altitude_settled": score.altitude_settled,
+            "altitude_residual_m": score.altitude_residual_m}
 
 
 def _write_rc_loss_script(out_dir: Path, is_quadplane: bool) -> Path:

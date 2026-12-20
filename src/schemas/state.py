@@ -382,6 +382,15 @@ class GustCaseResult(_Frozen):
     pitch_max_deg: Optional[float] = Field(None, exclude_if=lambda value: value is None)
     pitch_min_deg: Optional[float] = Field(None, exclude_if=lambda value: value is None)
     stall_alpha_deg: Optional[float] = Field(None, exclude_if=lambda value: value is None)
+    # The characterisation gust_flight reports and never gates (AEP-83 UL47.4 "characterise"; GustCaseScore): the
+    # alpha peak after the pulse and its time above the stall alpha, and whether the track and altitude settled within
+    # the window with their residual excursions. None on a record saved before they were kept.
+    post_pulse_peak_alpha_deg: Optional[float] = Field(None, exclude_if=lambda value: value is None)
+    time_above_stall_s: Optional[float] = Field(None, exclude_if=lambda value: value is None)
+    track_settled: Optional[bool] = Field(None, exclude_if=lambda value: value is None)
+    track_residual_m: Optional[float] = Field(None, exclude_if=lambda value: value is None)
+    altitude_settled: Optional[bool] = Field(None, exclude_if=lambda value: value is None)
+    altitude_residual_m: Optional[float] = Field(None, exclude_if=lambda value: value is None)
 
 
 class FCSArtifacts(_Frozen):
