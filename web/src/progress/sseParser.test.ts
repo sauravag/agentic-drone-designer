@@ -128,6 +128,19 @@ describe("readEventStream", () => {
     expect([sse.cancelled, body.locked]).toEqual([true, false]);
   });
 
+  test("an already-aborted signal delivers nothing and releases the lock", async () => {
+    const sse = new ControlledSse();
+    const body = sse.response().body!;
+    const controller = new AbortController();
+    controller.abort();
+    sse.push("data: one\n\n");
+    const got: string[] = [];
+    let bytes = 0;
+    await readEventStream(body, (m) => got.push(m.data), () => (bytes += 1), controller.signal);
+    expect([got, bytes]).toEqual([[], 0]);
+    expect([sse.cancelled, body.locked]).toEqual([true, false]);
+  });
+
   test("a throwing onMessage rejects, cancels the body and releases the lock", async () => {
     const sse = new ControlledSse();
     const body = sse.response().body!;
