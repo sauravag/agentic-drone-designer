@@ -16,7 +16,8 @@ from src.tools.flight_control.runtime import MAX_SETTLING_S
 from src.tools.structures.gust_basis import (AEP83_EDITION, CROSSWIND_KT, FLUTTER_MARGIN_ON_VD, GUST_GRADIENT_CHORDS,
                                             GUST_UDE_AT_VC_MS, GUST_UDE_AT_VCMAX_MS, TN4197_PANEL_AR_RANGE,
                                             TN4197_THICKNESS_RANGE)
-from src.tools.structures.gust_loads import DOWNWASH_FACTOR, KGT_UPPER_BOUND, gust_velocities_ms, rating_warning
+from src.tools.structures.gust_loads import (DOWNWASH_FACTOR, GUST_RATING_CAVEAT, KGT_UPPER_BOUND, gust_velocities_ms,
+                                             rating_warning)
 from src.units import PERCENT
 
 NO_FIGURE: Final[str] = "-"
@@ -60,7 +61,8 @@ def structure_estimates(gust_rating_ms: Optional[float]) -> tuple[str, ...]:
         at_vc, at_vcmax = gust_velocities_ms(gust_rating_ms)
         gusts = (f"Gust velocities are the design's gust rating, {at_vc:.1f} m/s at V_C, and {at_vcmax:.1f} m/s at "
                  f"V_Cmax, scaled in the same proportion from {UL5_3}'s {GUST_UDE_AT_VC_MS:g} / "
-                 f"{GUST_UDE_AT_VCMAX_MS:g} m/s (later editions are not public).")
+                 f"{GUST_UDE_AT_VCMAX_MS:g} m/s (later editions are not public). The rating is "
+                 f"{GUST_RATING_CAVEAT}.")
     return (*_FIXED_ESTIMATES, gusts)
 
 
@@ -80,7 +82,8 @@ def gust_flight_note(fcs: FCSArtifacts) -> str:
     rated = rated_flight_text(fcs)
     gusts = (f"{UL5_3}'s {GUST_UDE_AT_VC_MS:g} m/s" if rated is None
              else f"{fcs.gust_rating_flown_ms:.1f} m/s")
-    flown = "" if rated is None else f", because the aircraft was {rated}"  # the aircraft, not the gusts, is rated
+    flown = ("" if rated is None  # the aircraft, not the gusts, is rated
+             else f", because the aircraft was {rated} ({GUST_RATING_CAVEAT})")
     return (f"Characterisation, not limits ({AEP83_EDITION} UL47.4: 'characterise' the gust response): the in-pulse "
             "alpha, the alpha peak after the pulse with its time above the stall alpha, and the track and altitude "
             "recovery times are reported only. A case fails only on bank or pitch outside the flown limits, or a "

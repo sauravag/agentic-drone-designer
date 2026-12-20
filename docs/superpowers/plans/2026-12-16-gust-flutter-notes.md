@@ -863,3 +863,26 @@ Left for group (d) (saved g1 / g1_hand records): `test_spar_insert_plan::test_a_
 `…::test_lightest_root_uses_inserts_only_when_no_plain_root_passes`, the 5 `test_root_choice` rows (saved g1 with
 constructed narrow stock), `test_wing_capacity_gate::test_the_kit_pod_search_forecasts_g1_hands_growth_unchanged_by_a_root_step`
 and `test_kit_spar_inserts::test_a_kit_without_inserts_is_unchanged`.
+
+### 2026-12-20: the gust rating's caveat (user ruling: keep the fast bisection, and say so)
+
+Cause: `search_gust_rating` bisects the 0.1 m/s grid, and closing is not a single band in U (the light pusher builds at
+11.3, 10.4 and 9.6 m/s, not at 11.4, 9.9 or 9.7: a pack or root step opens a second feasible band;
+`task17-logs/monotone/FINDING.txt`). User ruling 2026-12-20: keep the bisection; every place that shows a rating says
+it is one at which the kit builds, not necessarily the highest. One shared constant,
+`gust_loads.GUST_RATING_CAVEAT` ("a gust rating at which the kit builds; the search does not guarantee it is the
+highest that builds"), in `rating_warning` (gust-rating row in the report and Streamlit, the sizing summary, the
+capacity gate, the run warnings), `structure_estimates` and `gust_flight_note` (also the API texts) and the critic's
+`GUST_RATING_REASON`. The run warning no longer says "the largest gust"; the search's docstrings drop the monotone
+claim and say it returns a closing rating. TDD: RED `task17-logs/caveat/red.log` (ImportError, no constant),
+`red2.log` (constant only: 5 failed, 24 passed); GREEN `caveat/green3.log` (29 passed) and `green2.log` over the
+rating-text consumers (275 passed; the only other failure is the recorded group (d) row
+`test_wing_capacity_gate::test_the_kit_pod_search_forecasts_g1_hands_growth_unchanged_by_a_root_step`).
+
+| test id / pin | old | new |
+|---|---|---|
+| `tests/test_gust_presenters.py::test_the_gust_rating_is_shown_plainly_as_a_limit_on_the_design` (Result) | "rated to 9.1 m/s gust, below STANAG 4703's 15.2 m/s" | the same + " (a gust rating at which the kit builds; the search does not guarantee it is the highest that builds)" |
+| `tests/test_wing_gust_cases.py::test_g1_epp_hand_builds_its_kit_at_its_gust_rating` (sizing summary row) | "rated to 9.0 m/s gust, below STANAG 4703's 15.2 m/s" | the same + the caveat |
+| `tests/test_gust_rating.py` `WARNING` | "rated to 11.3 m/s gust, below STANAG 4703's 15.2 m/s" | the same + the caveat |
+| `tests/test_rated_gust_flight.py::test_the_rated_note_names_the_aircraft_as_the_one_flown_at_its_rating`, `::test_the_rating_warning_cites_the_aep83_edition_constant` | "…because the aircraft was {RATED_TEXT}; the"; "({AEP83_EDITION} UL5.3 at V_C;" | "…{RATED_TEXT} ({GUST_RATING_CAVEAT}); the"; ". {AEP83_EDITION} UL5.3 at V_C:" (the warning's sentence now ends after the caveat) |
+| `tests/test_tail_gust_cases.py` `G1_EPP_HAND_RATING_MS` (coordinator ruling: it sized g1_epp_hand at 9.4 m/s as "its rating") | 9.4 | `G1_EPP_HAND_GUST_RATING_MS` (9.0, the product rating); the two EPP tests assert equalities, no value pinned, both pass (`caveat/tail-gust-9.0.log`: 21 passed; the one failure is the recorded Task 10 g1_hand row `test_g1_hand_resolves_its_kit_cycle_to_pass_one`, group (e)) |

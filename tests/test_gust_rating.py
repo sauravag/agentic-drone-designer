@@ -1,6 +1,6 @@
 """Task 6 fix round 1, user decision A (2026-12-18): a design whose wing-capacity levers stop at a hard requirement
-limit is built with a gust rating, the largest V_C gust U <= 15.2 m/s (AEP-83 Ed A UL5.3) that closes within the
-limits. V_Cmax's gust scales in the same proportion (the spec gives it no basis of its own: Ed A's 7.6 m/s is half
+limit is built with a gust rating, a V_C gust U <= 15.2 m/s (AEP-83 Ed A UL5.3) that closes within the limits (a
+closing rating, not guaranteed the highest: Task 17 ruling, tests at the end). V_Cmax's gust scales in the same proportion (the spec gives it no basis of its own: Ed A's 7.6 m/s is half
 the V_C value). The rating is a rule-only sizing parameter booked on the sizing output; a design that meets
 15.2 m/s is unchanged."""
 
@@ -112,7 +112,8 @@ from tests.gate_fixtures import cad_artifacts  # noqa: E402
 from tests.reference_designs import G1_EPP_HAND, saved_kit_design  # noqa: E402
 from tests.test_wing_lever_stop import SPIRAL  # noqa: E402
 
-WARNING = "rated to 11.3 m/s gust, below STANAG 4703's 15.2 m/s"
+WARNING = ("rated to 11.3 m/s gust, below STANAG 4703's 15.2 m/s (a gust rating at which the kit builds; the search "
+           "does not guarantee it is the highest that builds)")
 SM_KNOB = critic.TAILED_SM_KNOB
 
 
@@ -281,3 +282,63 @@ def test_the_fallback_loop_search_restore_then_converge_with_the_rating(monkeypa
     assert done.get("converged") is True
     capacity = next(g for g in done["gate_results"] if g["name"] == critic.CAPACITY_GATE)
     assert capacity["passed"] and capacity["warned"] and "rated to 9.4 m/s gust" in capacity["detail"]
+
+
+# ----------------------------------------- Task 17, user ruling 2026-12-20: keep the fast bisection, and say so ---
+# `search_gust_rating` bisects a 0.1 m/s grid, and building is not monotone in the gust (the light pusher builds at
+# 11.3, 10.4 and 9.6 m/s but not at 11.4, 9.9 or 9.7: a pack or root step opens a second feasible band,
+# task17-logs/monotone/FINDING.txt). The rating it returns is one at which the kit builds, not necessarily the
+# highest. Wherever a gust rating is shown (the gust-rating row and the sizing summary in the report and Streamlit,
+# the capacity gate's text, the run warnings, the structure-estimates and gust-flight notes the API also serves),
+# one shared sentence says so.
+import inspect  # noqa: E402
+
+from src.pipeline import design_warnings  # noqa: E402
+from src.tools.as_built import gust_rating as gust_rating_module  # noqa: E402
+from src.tools.structures.gust_loads import GUST_RATING_CAVEAT, rating_warning  # noqa: E402
+from tests.reference_designs import G1_EPP_HAND_GUST_RATING_MS  # noqa: E402
+from tests.test_gust_presenters import CHECKS, _fcs, _nine  # noqa: E402
+
+
+def _rated_g1_sizing():
+    _, sizing, _ = saved_kit_design("g1")
+    return sizing.model_copy(update={"gust_rating_ms": G1_EPP_HAND_GUST_RATING_MS})
+
+
+def test_the_caveat_is_one_shared_sentence():
+    assert GUST_RATING_CAVEAT == ("a gust rating at which the kit builds; the search does not guarantee it is the "
+                                  "highest that builds")
+
+
+def test_the_rating_warning_carries_the_caveat():
+    warning = rating_warning(G1_EPP_HAND_GUST_RATING_MS)
+    assert warning.startswith("rated to 9.0 m/s gust, below STANAG 4703's 15.2 m/s")
+    assert GUST_RATING_CAVEAT in warning
+
+
+def test_the_gust_rating_row_and_the_sizing_summary_carry_the_caveat():
+    rows = presenters.structure_rows(CHECKS, n_limit=4.0, gust_rating_ms=G1_EPP_HAND_GUST_RATING_MS)
+    assert GUST_RATING_CAVEAT in rows[0]["Result"]
+    assert GUST_RATING_CAVEAT in dict(presenters.sizing_summary(_rated_g1_sizing()))["Gust rating"]
+
+
+def test_the_capacity_gate_and_the_run_warning_carry_the_caveat_and_never_claim_the_largest():
+    gate = critic.wing_capacity_gate(cad_artifacts(), None, gust_rating_ms=G1_EPP_HAND_GUST_RATING_MS)
+    assert gate.warned and GUST_RATING_CAVEAT in gate.detail
+    warning = next(w for w in design_warnings(_rated_g1_sizing(), None, None) if w.startswith("Wing rated"))
+    assert GUST_RATING_CAVEAT in warning and "largest" not in warning
+
+
+def test_the_structure_estimates_and_the_gust_flight_note_carry_the_caveat():
+    assert GUST_RATING_CAVEAT in presenters.structure_estimates(G1_EPP_HAND_GUST_RATING_MS)[-1]
+    assert GUST_RATING_CAVEAT not in presenters.structure_estimates(None)[-1]
+    rated = _fcs(*_nine()).model_copy(update={"gust_rating_flown_ms": G1_EPP_HAND_GUST_RATING_MS})
+    assert GUST_RATING_CAVEAT in presenters.gust_flight_note(rated)
+    assert GUST_RATING_CAVEAT not in presenters.gust_flight_note(_fcs(*_nine()))
+
+
+def test_the_search_docstrings_drop_the_monotone_claim_and_say_it_returns_a_closing_rating():
+    module_doc = inspect.getdoc(gust_rating_module) or ""
+    search_doc = inspect.getdoc(gust_rating_module.search_gust_rating) or ""
+    assert "monotone" not in module_doc and "monotone" not in search_doc
+    assert "largest" not in search_doc and "a closing rating" in search_doc

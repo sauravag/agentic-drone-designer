@@ -253,8 +253,9 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
     if overwrap is not None:
         notes.append(overwrap)
     if sizing.gust_rating_ms is not None:  # Task 6 decision A: built for a gust below the standard's
-        notes.append(f"Wing {rating_warning(sizing.gust_rating_ms)} ({AEP83_EDITION} UL5.3 at V_C; the levers "
-                     "stopped at a hard limit, so the design is built for the largest gust that closes within it).")
+        notes.append(f"Wing {rating_warning(sizing.gust_rating_ms)}. {AEP83_EDITION} UL5.3 at V_C: the levers "
+                     "stopped at a hard limit, so the design is built for a gust below the standard's that closes "
+                     "within it.")
     return tuple(notes)
 
 

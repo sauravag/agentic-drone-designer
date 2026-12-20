@@ -277,7 +277,8 @@ def test_g1_epp_hand_builds_its_kit_at_its_gust_rating(db_path):
         ((18, 16), False, False), ((16, 14), False, False), ((14, 12), False, False), ((12, 10), False, False),
         ((10, 8), False, False)]
     assert _mm(spar.socket) == (20, 18) and spar_insert_notes(spar, SETTINGS) == ()
-    assert ("Gust rating", "rated to 9.0 m/s gust, below STANAG 4703's 15.2 m/s") in sizing_summary(sizing)
+    assert ("Gust rating", "rated to 9.0 m/s gust, below STANAG 4703's 15.2 m/s (a gust rating at which the kit "
+            "builds; the search does not guarantee it is the highest that builds)") in sizing_summary(sizing)
 
 
 def test_g1_epp_hand_does_not_close_one_grid_step_above_its_rating(db_path):

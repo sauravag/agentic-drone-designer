@@ -1,14 +1,19 @@
 """The gust-rating fallback (Task 6 fix round 1, user decision A, 2026-12-18).
 
-A design whose wing-capacity levers stop at a hard requirement limit is built with a gust rating: the largest V_C gust
-U at most AEP-83 Ed A UL5.3's 15.2 m/s with which the design closes (sizes, builds its kit, stays within its mass
-limit); V_Cmax's gust scales in the same proportion (`gust_loads.gust_velocities_ms`). The search on U:
+A design whose wing-capacity levers stop at a hard requirement limit is built with a gust rating: a V_C gust U at most
+AEP-83 Ed A UL5.3's 15.2 m/s with which the design closes (sizes, builds its kit, stays within its mass limit);
+V_Cmax's gust scales in the same proportion (`gust_loads.gust_velocities_ms`). The search on U:
 
 - bounded below by GUST_RATING_FLOOR_MS, the standard's own lower gust value (7.6 m/s, at V_Cmax; a flagged call,
   not a sourced floor: below it the design is refused, as before the fallback);
-- on a grid of GUST_RATING_RESOLUTION_MS (0.1 m/s, the standard's own precision: 15.2, 7.6), bisected, which
-  assumes that closing is monotone in U (a smaller gust only lightens the loads);
+- on a grid of GUST_RATING_RESOLUTION_MS (0.1 m/s, the standard's own precision: 15.2, 7.6), bisected between a
+  closing and a refused grid value, so it returns a closing rating;
 - at most MAX_RATING_EVALUATIONS closures: the two ends, then ceil(log2(grid steps)) bisections.
+
+Closing is not always a single band in U (Task 17 finding, 2026-12-20): a smaller gust lightens the loads, but the
+sizing can step to another pack or root (the light pusher closes at 11.3, 10.4 and 9.6 m/s, not at 11.4, 9.9 or 9.7),
+so a closing grid value above the returned one can exist. User ruling 2026-12-20: keep the fast bisection, and
+say so; every place that shows the rating carries `gust_loads.GUST_RATING_CAVEAT`.
 """
 
 import math
@@ -36,8 +41,11 @@ def _grid(k: int) -> float:
 
 
 def search_gust_rating(closes: Callable[[float], bool]) -> Optional[float]:
-    """The largest grid U in [floor, 15.2] m/s with `closes(U)`: the full standard's 15.2 m/s when the design closes
-    there (no rating is needed; one closure), None when it does not close even at the floor (it stays refused)."""
+    """Returns a closing rating: a grid U in [floor, 15.2] m/s with `closes(U)`, found by bisecting between the floor (closes)
+    and 15.2 (refused) until a closing value sits one grid step below a refused one. Not guaranteed to be the highest
+    closing U when closing is not a single band (module docstring). The full standard's 15.2 m/s when the design
+    closes there (no rating is needed; one closure), None when it does not close even at the floor (it stays
+    refused)."""
     if closes(GUST_UDE_AT_VC_MS):
         return GUST_UDE_AT_VC_MS
     if not closes(GUST_RATING_FLOOR_MS):

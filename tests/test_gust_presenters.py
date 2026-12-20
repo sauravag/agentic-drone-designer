@@ -120,7 +120,8 @@ def test_the_gust_rating_is_shown_plainly_as_a_limit_on_the_design() -> None:
     rated = CHECKS.model_copy(update={"wing_gust": (CHECKS.wing_gust[0].model_copy(update={"gust_ms": 9.1}),)})
     rows = presenters.structure_rows(rated, n_limit=N_LIMIT, gust_rating_ms=9.1)
     assert rows[0] == {"Check": "Gust rating (a limit on this design)",
-                       "Result": "rated to 9.1 m/s gust, below STANAG 4703's 15.2 m/s",
+                       "Result": "rated to 9.1 m/s gust, below STANAG 4703's 15.2 m/s (a gust rating at which the "
+                                 "kit builds; the search does not guarantee it is the highest that builds)",
                        "Limit": f"{ED} UL5.3: 15.2 m/s at V_C", "Status": "rated below the standard"}
     assert _row(rows, "Wing gust load factor at V_C ")["Check"] == (
         "Wing gust load factor at V_C (U 9.1 m/s, design gust rating)")

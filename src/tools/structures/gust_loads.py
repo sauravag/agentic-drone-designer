@@ -20,12 +20,19 @@ from src.tools.structures.gust_basis import (
 from src.units import G0
 
 __all__ = [
-    "DOWNWASH_FACTOR", "FIN_END_PLATE_FACTOR", "KGT_UPPER_BOUND", "WingGustBasis", "WingGustCase", "YawGyration",
+    "DOWNWASH_FACTOR", "FIN_END_PLATE_FACTOR", "GUST_RATING_CAVEAT", "KGT_UPPER_BOUND", "WingGustBasis", "WingGustCase", "YawGyration",
     "gust_alleviation_factor", "gust_load_factor", "gust_mass_ratio", "gust_velocities_ms", "htail_gust_increment_n",
     "panel_count", "panel_gust_load_n", "pratt_load_factor", "rating_warning", "tail_lift_slope_per_rad",
     "tail_surface_panel_gust_n", "vertical_gust_alleviation", "vtail_gust_increment_n", "wing_gust_basis",
     "wing_gust_cases",
 ]
+
+# Task 17, user ruling 2026-12-20 ("keep the fast bisection, and say so"): `as_built.gust_rating.search_gust_rating`
+# bisects a 0.1 m/s grid, and building is not monotone in the gust (a pack or root step can open a second feasible
+# band), so the rating it returns is one at which the kit builds, not necessarily the highest. Every place that shows
+# a gust rating says so with this sentence.
+GUST_RATING_CAVEAT: Final[str] = ("a gust rating at which the kit builds; the search does not guarantee it is the "
+                                  "highest that builds")
 
 RHO0: Final[float] = air_properties(0.0)[0]  # sea-level density, the same as tubes.SEA_LEVEL_DENSITY_KG_M3
 FIN_END_PLATE_FACTOR: Final[float] = 1.55  # Raymer end-plate factor on a fin's aspect ratio (as flight_model used)
@@ -134,8 +141,9 @@ def gust_velocities_ms(rating_ms: Optional[float]) -> tuple[float, float]:
 
 
 def rating_warning(rating_ms: float) -> str:
-    """A gust-rated design's warning (Task 6 decision A): the gate's, the report's and the run warnings' wording."""
-    return f"rated to {rating_ms:.1f} m/s gust, below STANAG 4703's {GUST_UDE_AT_VC_MS:g} m/s"
+    """A gust-rated design's warning (Task 6 decision A): the gate's, the report's and the run warnings' wording, with
+    the search's caveat (Task 17 ruling: the rating builds, it is not guaranteed the highest that does)."""
+    return f"rated to {rating_ms:.1f} m/s gust, below STANAG 4703's {GUST_UDE_AT_VC_MS:g} m/s ({GUST_RATING_CAVEAT})"
 
 
 def wing_gust_cases(basis: WingGustBasis) -> tuple[WingGustCase, WingGustCase]:

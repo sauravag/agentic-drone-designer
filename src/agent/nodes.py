@@ -371,10 +371,10 @@ def _capacity_plan(state: DesignState, db_path: Optional[Path] = None) -> Option
 
 
 def _with_rating(state: DesignState, plan: CapacityPlan, db_path: Path, limit: Optional[MassLimit]) -> CapacityPlan:
-    """Task 6 decision A: the largest gust rating (`search_gust_rating`) with which the design closes within its
-    limit, the levers put back where the run's first capacity pass found them; just the levers put back when that
-    design closes at the full standard; the plan unchanged (the stop stands) when the run already fell back (searched
-    once) or nothing closes even at the floor."""
+    """Task 6 decision A: a gust rating (`search_gust_rating`: a closing rating, not guaranteed the highest) with which
+    the design closes within its limit, the levers put back where the run's first capacity pass found them; just the
+    levers put back when that design closes at the full standard; the plan unchanged (the stop stands) when the run
+    already fell back (searched once) or nothing closes even at the floor."""
     overrides: dict[str, float] = state.get("sizing_overrides") or {}
     if GUST_RATING_KEY in overrides or rating_searched(state.get("critic_log", [])):
         return plan

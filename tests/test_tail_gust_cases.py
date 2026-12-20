@@ -29,12 +29,14 @@ from src.tools.structures.gust_loads import (
     vertical_gust_alleviation, vtail_gust_increment_n, wing_gust_basis, wing_gust_cases,
 )
 from tests.cad_helpers import fitted_layout
-from tests.reference_designs import CASES, saved_kit_design
+from tests.reference_designs import CASES, G1_EPP_HAND_GUST_RATING_MS, saved_kit_design
 
 SETTINGS = DEFAULT_FABRICATION
 REL = 1e-9
 STUB_WING_SPAR_KG = 0.25  # a test stand-in, not a design figure
-G1_EPP_HAND_RATING_MS = 9.4  # Task 6 decision A: the largest V_C gust g1_epp_hand closes at (test_wing_gust_cases)
+# Task 6 decision A: g1_epp_hand's product gust rating (Task 17: 9.4 -> 9.0 m/s with the stiffer V-tail spars and the
+# kit pod density at its fixed point; a rating at which its kit builds, test_wing_gust_cases)
+G1_EPP_HAND_RATING_MS = G1_EPP_HAND_GUST_RATING_MS
 
 
 @pytest.fixture(scope="module")

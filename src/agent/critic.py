@@ -49,7 +49,7 @@ from src.tools.sizing.reserve import RESERVE_MIN, installed_reserve  # re-export
 from src.tools.sizing.topology import GROUP1_UPPER_KG, GROUP2_UPPER_KG, GROUP3_UPPER_KG
 from src.tools.structures.flutter import comparison_text
 from src.tools.structures.gust_basis import FLUTTER_MARGIN_ON_VD
-from src.tools.structures.gust_loads import rating_warning
+from src.tools.structures.gust_loads import GUST_RATING_CAVEAT, rating_warning
 
 if TYPE_CHECKING:  # drag_correction reads GateResult from here
     from src.agent.drag_correction import DragCorrection
@@ -73,8 +73,8 @@ ROOT_REASON: Final[str] = "a thicker root admits a deeper spar tube"
 AR_DOWN_REASON: Final[str] = "a lower aspect ratio cuts the root moment and deepens the root"
 POD_WIDTH_REASON: Final[str] = ("a wider pod moves the wing joint outboard (the EPP root's socket, insertion, bond and "
                                 "reach)")
-GUST_RATING_REASON: Final[str] = ("the capacity levers stopped at a hard limit: the design is built for the largest "
-                                  "gust that closes within it (Task 6 decision A)")
+GUST_RATING_REASON: Final[str] = ("the capacity levers stopped at a hard limit: the design is built for "
+                                  f"{GUST_RATING_CAVEAT} (Task 6 decision A)")
 FLUTTER_GATE: Final[GateName] = "flutter"
 FLUTTER_NOT_ASSESSED: Final[str] = "not assessed (no laser-cut kit)"
 _YAW_REASON: Final[str] = "more yaw stiffness and damping against the lateral gust and crosswind"
