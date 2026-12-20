@@ -10,20 +10,22 @@ export type Block =
   | { kind: "heading"; level: 1 | 2 | 3 | 4; inlines: Inline[] }
   | { kind: "paragraph"; inlines: Inline[] }
   | { kind: "list"; items: Inline[][] }
+  | { kind: "ordered"; items: Inline[][] }
   | { kind: "quote"; inlines: Inline[] }
   | { kind: "table"; header: Inline[][]; rows: Inline[][][] };
 
 const MAX_HEADING_LEVEL = 4;
 const MAX_HASHES = 6;
 const ENTITIES: Record<string, string> = { lt: "<", gt: ">", amp: "&", quot: '"', "#39": "'" };
-const ENTITY = /&(lt|gt|amp|quot|#39);/y;
+const ENTITY_SOURCE = "&(lt|gt|amp|quot|#39);"; // one definition for the global decoder and the sticky scanner
+const ENTITY = new RegExp(ENTITY_SOURCE, "y");
 const PUNCTUATION = /[!-/:-@[-`{-~]/;
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 const SPACE = /\s/;
 
 /** Decodes `&lt; &gt; &amp; &quot; &#39;` once, in a single pass. */
 export function decodeEntities(text: string): string {
-  return text.replace(/&(lt|gt|amp|quot|#39);/g, (_m, name: string) => ENTITIES[name] ?? _m);
+  return text.replace(new RegExp(ENTITY_SOURCE, "g"), (m, name: string) => ENTITIES[name] ?? m);
 }
 
 /** A text run: `\` before ASCII punctuation is that character, entities are decoded, in one pass. */
@@ -66,9 +68,11 @@ function findCloser(s: string, marker: Marker, from: number): number {
 function opensAt(s: string, i: number): Marker | null {
   const ch = s.charAt(i);
   if (ch === "`") return "`";
-  if (ch === "*") return s.charAt(i + 1) === "*" ? "**" : "*";
-  if (ch !== "_") return null;
-  return i > 0 && WORD_CHAR.test(s.charAt(i - 1)) ? null : "_";
+  if (ch !== "*" && ch !== "_") return null;
+  // inside a word (`\u03a622.5*7.6mm`, `snake_case`) a star or underscore is just a character
+  if (i > 0 && WORD_CHAR.test(s.charAt(i - 1))) return null;
+  if (ch === "_") return "_";
+  return s.charAt(i + 1) === "*" ? "**" : "*";
 }
 
 /** Merges adjacent text runs and drops empty ones. */
@@ -116,7 +120,10 @@ function headingOf(line: string): { level: 1 | 2 | 3 | 4; text: string } | null 
   return { level, text: line.slice(hashes + 1).trim() };
 }
 
-const isListLine = (line: string): boolean => line.startsWith("- ");
+// Sub-bullets (indented `- `) stay flat: the report never nests, so they read as top-level items.
+const isListLine = (line: string): boolean => line.trimStart().startsWith("- ");
+const ORDERED_PREFIX = /^\d{1,9}\. /;
+const isOrderedLine = (line: string): boolean => ORDERED_PREFIX.test(line);
 const isQuoteLine = (line: string): boolean => line.startsWith("> ");
 const isTableLine = (line: string): boolean => line.startsWith("|");
 
@@ -140,6 +147,7 @@ function splitCells(line: string): string[] {
   return cells;
 }
 
+// A row longer than the header loses its extra cells (the report's tables are rectangular; a stray `|` is the cause).
 const cellInlines = (cell: string): Inline[] => parseInlines(cell.trim());
 
 function fitRow(line: string, width: number): Inline[][] {
@@ -150,7 +158,7 @@ function fitRow(line: string, width: number): Inline[][] {
 
 const startsOtherBlock = (lines: string[], i: number): boolean => {
   const line = lines[i] ?? "";
-  return headingOf(line) !== null || isListLine(line) || isQuoteLine(line)
+  return headingOf(line) !== null || isListLine(line) || isOrderedLine(line) || isQuoteLine(line)
     || (isTableLine(line) && isSeparator(lines[i + 1] ?? "") && !isSeparator(line));
 };
 
@@ -167,8 +175,14 @@ export function parseReport(markdown: string): Block[] {
       i += 1;
     } else if (isListLine(line)) {
       const items: Inline[][] = [];
-      for (; i < lines.length && isListLine(lines[i] ?? ""); i++) items.push(parseInlines((lines[i] ?? "").slice(2).trim()));
+      for (; i < lines.length && isListLine(lines[i] ?? ""); i++) items.push(parseInlines((lines[i] ?? "").trimStart().slice(2).trim()));
       blocks.push({ kind: "list", items });
+    } else if (isOrderedLine(line)) {
+      const items: Inline[][] = [];
+      for (; i < lines.length && isOrderedLine(lines[i] ?? ""); i++) {
+        items.push(parseInlines((lines[i] ?? "").replace(ORDERED_PREFIX, "").trim()));
+      }
+      blocks.push({ kind: "ordered", items });
     } else if (isQuoteLine(line)) {
       const parts: string[] = [];
       for (; i < lines.length && isQuoteLine(lines[i] ?? ""); i++) parts.push((lines[i] ?? "").slice(2).trim());

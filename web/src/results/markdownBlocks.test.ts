@@ -53,7 +53,32 @@ describe("parseReport", () => {
   });
 });
 
+describe("lists and cells", () => {
+  test("`1. ` lines make an ordered list", () => {
+    expect(parseReport("1. one\n2. two\n10. ten")).toEqual([{ kind: "ordered", items: [[t("one")], [t("two")], [t("ten")]] }]);
+  });
+
+  test("indented sub-bullets stay flat as top-level items", () => {
+    expect(parseReport("- a\n  - b\n    - c")).toEqual([{ kind: "list", items: [[t("a")], [t("b")], [t("c")]] }]);
+    expect(parseReport("1. x\n   - y")).toEqual([
+      { kind: "ordered", items: [[t("x")]] }, { kind: "list", items: [[t("y")]] }]);
+  });
+
+  test("cells beyond the header's width are dropped, not shown", () => {
+    const [table] = parseReport("| A |\n|---|\n| 1 | extra | more |");
+    expect(table).toEqual({ kind: "table", header: [[t("A")]], rows: [[[t("1")]]] });
+  });
+});
+
 describe("parseInlines", () => {
+  const MODEL = "Φ22.5*7.6mm vs Φ28*10mm";
+
+  test("a star inside a word is not emphasis: paragraph, list item and table cell", () => {
+    expect(parseReport(MODEL)).toEqual([{ kind: "paragraph", inlines: [t(MODEL)] }]);
+    expect(parseReport(`- ${MODEL}`)).toEqual([{ kind: "list", items: [[t(MODEL)]] }]);
+    expect(parseReport(`| H |\n|---|\n| ${MODEL} |`)).toEqual([{ kind: "table", header: [[t("H")]], rows: [[[t(MODEL)]]] }]);
+  });
+
   test("escapes and entities read as the characters they stand for", () => {
     expect(parseInlines("\\[x\\](javascript:alert(1)) &lt;img src=x onerror=alert(1)&gt; \\\\ _none_")).toEqual([
       t("[x](javascript:alert(1)) <img src=x onerror=alert(1)> \\ "), { kind: "em", text: "none" }]);

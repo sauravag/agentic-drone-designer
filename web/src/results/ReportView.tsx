@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { parseReport, type Block, type Inline } from "./markdownBlocks";
 import "./Report.css";
 
+// The host tab sits under an h2 (ruling L10), so report headings start at h3. Re-check this in Task 16.
 const HEADING_TAG = { 1: "h3", 2: "h4", 3: "h5", 4: "h5" } as const;
 
 function Inlines({ inlines }: { inlines: Inline[] }): ReactNode {
@@ -42,6 +43,9 @@ export function ReportView({ markdown }: { markdown: string }) {
         }
         if (block.kind === "paragraph") return <p key={i}><Inlines inlines={block.inlines} /></p>;
         if (block.kind === "quote") return <blockquote key={i}><Inlines inlines={block.inlines} /></blockquote>;
+        if (block.kind === "ordered") {
+          return <ol key={i}>{block.items.map((item, n) => <li key={n}><Inlines inlines={item} /></li>)}</ol>;
+        }
         if (block.kind === "list") {
           return <ul key={i}>{block.items.map((item, n) => <li key={n}><Inlines inlines={item} /></li>)}</ul>;
         }

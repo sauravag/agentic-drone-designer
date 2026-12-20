@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { RUN_DETAIL } from "../test/fixtures";
+import reportMarkdown from "../test/fixtures/report.md?raw";
 import { ReportView } from "./ReportView";
 
 test("renders the report as elements, never as HTML", () => {
@@ -40,4 +41,30 @@ test("links and images in the source stay plain text", () => {
 test("an empty report renders nothing", () => {
   const { container } = render(<ReportView markdown="" />);
   expect(container.textContent).toBe("");
+});
+
+test("an ordered list renders as ol", () => {
+  const { container } = render(<ReportView markdown={"1. a\n2. b"} />);
+  expect(container.querySelectorAll("ol > li")).toHaveLength(2);
+});
+
+test("a real report.py render stays elements, with whole tables and no stray markup", () => {
+  const { container } = render(<ReportView markdown={reportMarkdown} />);
+  expect(container.querySelector("a, img, script, style, iframe")).toBeNull();
+  const tables = Array.from(container.querySelectorAll("table"));
+  expect(tables.length).toBeGreaterThan(8);
+  for (const table of tables) {
+    const widths = Array.from(table.rows).map((row) => row.cells.length);
+    expect(widths.length).toBeGreaterThan(1);
+    expect(new Set(widths).size).toBe(1);
+    expect(table.querySelectorAll("thead th[scope='col']").length).toBe(widths[0]);
+  }
+  const text = container.textContent ?? "";
+  expect(text).not.toContain("**");
+  expect(text).not.toContain("\\|");
+  expect(container.querySelector("em")).not.toBeNull(); // the _none_ placeholders and the narrative note
+  expect(container.querySelector("li strong, li code")).not.toBeNull();
+  expect(container.querySelector("blockquote strong")).not.toBeNull();
+  expect(screen.getAllByText(/Φ22\.5\*7\.6mm vs Φ28\*10mm/).length).toBeGreaterThan(2);
+  expect(screen.getByText(/<script>alert\(1\)<\/script>/)).toBeInTheDocument();
 });
