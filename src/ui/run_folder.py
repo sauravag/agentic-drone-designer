@@ -19,7 +19,7 @@ from typing import Any, Final, Literal, Mapping, Optional, TypeVar
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from src.agent.critic import gates_with_flight_gust
+from src.agent.critic_text import gates_with_flight_gust
 from src.fs_atomic import write_text_atomic
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM

@@ -359,6 +359,10 @@ class PlantCaseResult(_Frozen):
     error: Optional[str] = None  # set when the flight crashed; the metrics are then 0
 
 
+# The error text of a gust case the flight never reached (`gust_flight`); the critic's gate text reads it.
+NOT_FLOWN: Final[str] = "not flown"
+
+
 class GustCaseResult(_Frozen):
     """One SITL gust case on one plant (gust_flight.GustCaseScore). It fails only on safety (user ruling
     2026-12-19): bank or pitch outside the flown limits, or a stall still there at the end of the window; the alpha

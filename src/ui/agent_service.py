@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Callable, Final, Literal, Mapping, Optional, Sequence
 
 from src import pipeline
-from src.agent.critic import gates_with_flight_gust, iteration_label
+from src.agent.critic_text import gates_with_flight_gust, iteration_label
 from src.agent.graph import run_agent
 from src.agent import providers
 from src.agent.design_chat import ChatContext, ChatMessage, answer

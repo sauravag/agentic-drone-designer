@@ -35,6 +35,7 @@ from src.tools.flight_control.runtime import MAX_SETTLING_S
 from src.tools.flight_control.sitl_bridge import EARTH_RADIUS_M
 from src.tools.flight_control.step_metrics import SETTLING_BAND, StepAnalysisError
 from src.tools.flight_control.wind import WIND_CASES, WindCase, WindEvent, wind_events
+from src.schemas.state import NOT_FLOWN  # noqa: F401 (re-exported: the scorer's not-flown text)
 from src.tools.structures.gust_basis import GUST_UDE_AT_VC_MS
 
 if TYPE_CHECKING:
@@ -51,7 +52,6 @@ LEG_MISSION_ITEMS: Final[int] = 3  # home, the leg start and the leg end
 STICK_CHANNELS: Final[tuple[int, int, int]] = (0, 1, 3)  # roll, pitch, yaw (0-based RC channels)
 GUST_CASES: Final[tuple[WindCase, ...]] = WIND_CASES  # wind_events' order
 WINDOW_NOT_COMPLETE: Final[str] = "window not complete"
-NOT_FLOWN: Final[str] = "not flown"
 NO_WIND_START: Final[str] = "no wind start in the final flight"
 
 

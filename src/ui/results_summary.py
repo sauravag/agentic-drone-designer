@@ -7,7 +7,8 @@ result is "E h + R % reserve" (spec B1), and only when the reserve R was compute
 from dataclasses import dataclass
 from typing import Any, Callable, Final, Literal, Mapping, Optional, Sequence, get_args
 
-from src.agent.critic import GROUP_UPPER_KG, GateName, flight_gust_gate
+from src.agent.critic import GROUP_UPPER_KG
+from src.agent.critic_text import GateName, flight_gust_gate
 from src.agent.report import inline
 from src.schemas.changes import ChangeSet
 from src.schemas.payload_catalog import booked_mass_power

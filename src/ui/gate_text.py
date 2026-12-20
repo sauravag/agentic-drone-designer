@@ -7,7 +7,8 @@ The raw detail always stays one click away in the Critic tab / "Technical detail
 from typing import Any, Callable, Final, Mapping, Optional
 
 from src.agent.explorer import AERO_CAD_STAGE
-from src.agent.critic import GROUP_UPPER_KG, FailureKind, gust_failures
+from src.agent.critic import GROUP_UPPER_KG, FailureKind
+from src.agent.critic_text import gust_failures
 from src.agent.wing_levers import CapacityReading, levers_end_text
 from src.schemas.payload_catalog import booked_mass_power
 from src.schemas.state import CADArtifacts, SizingOutput

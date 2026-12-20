@@ -8,7 +8,7 @@ A gust-rated design's gusts are cited as its rating (user ruling 2026-12-20: it 
 """
 from typing import Final, Optional
 
-from src.agent.critic import FLUTTER_NO_FIX_RECORDED, outside_range
+from src.agent.critic_text import FLUTTER_NO_FIX_RECORDED, outside_range
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.state import CADArtifacts, FCSArtifacts, GustCaseResult, SizingOutput
 from src.schemas.structure import FlutterRecord, GustLoadRecord, StructureChecks, TailGustRecord

@@ -10,7 +10,7 @@ from typing import Any, Final, Mapping, Optional, Sequence
 
 from pydantic import ValidationError
 
-from src.agent.critic import gates_with_flight_gust, iteration_label  # noqa: F401 (the gate row: re-exported)
+from src.agent.critic_text import gates_with_flight_gust, iteration_label  # noqa: F401 (the gate row: re-exported)
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W
 from src.schemas.components import SelectedBOM

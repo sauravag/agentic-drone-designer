@@ -455,3 +455,15 @@ def test_invalid_panel_settings_do_not_block_a_rerun(tmp_path: Path, monkeypatch
     at.run()
     assert not at.exception
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("module", ["src.ui.presenters", "src.ui.gust_presenters", "src.agent.critic_text"])
+def test_the_ui_rows_and_the_critic_texts_load_without_the_cad_kernel(module: str) -> None:
+    """Gust-flutter Task 17 (regression from d30e30d): the UI's presenters read the critic's gate rows and texts from
+    the light `critic_text`, never through `critic` (its capacity levers reach the kit builder and build123d)."""
+    import subprocess
+    import sys
+
+    code = (f"import sys; sys.modules['build123d'] = None; import {module}; "
+            "bad = [m for m in sys.modules if m.startswith('src.tools.fabrication')]; assert not bad, bad")
+    subprocess.run([sys.executable, "-c", code], check=True, cwd=Path(__file__).resolve().parents[1])
