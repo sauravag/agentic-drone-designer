@@ -395,3 +395,22 @@ def test_a_streamed_download_closes_its_descriptor_once(quick_run, monkeypatch):
     assert client.get(f"/api/runs/{run_id}/files/requirements.json").status_code == 200
     gc.collect()
     assert len(closed) == 1
+
+
+def test_api_run_detail_returns_the_new_tables_verbatim(quick_run):
+    """Gust-flutter Task 16: the structure and gust-flight tables are the presenter rows, verbatim; a run without a kit
+    or the gust cases (here the quick run) has both as null."""
+    from src.ui import presenters
+    from tests.gate_fixtures import cad_artifacts
+    from tests.test_gust_presenters import CHECKS, _fcs, _nine
+
+    client, run_id, _ = quick_run
+    body = client.get(f"/api/runs/{run_id}").json()
+    assert body["tables"]["structure"] is None and body["tables"]["gust_flight"] is None
+    assert body["texts"]["structure_estimates"] is None and body["texts"]["gust_characterisation"] is None
+    view = AgentRunView("converged", cad=cad_artifacts(structure_checks=CHECKS), fcs=_fcs(*_nine()))
+    tables, texts = run_detail._tables(view), run_detail._texts(view)
+    assert tables["structure"] == table(presenters.structure_rows(CHECKS, n_limit=view.fabrication.n_limit))
+    assert tables["gust_flight"] == table(presenters.gust_case_rows(view.fcs))
+    assert texts["structure_estimates"] == list(presenters.STRUCTURE_ESTIMATES)
+    assert texts["gust_characterisation"] == presenters.GUST_CHARACTERISATION_NOTE
