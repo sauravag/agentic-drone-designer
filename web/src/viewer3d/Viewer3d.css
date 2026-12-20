@@ -1,0 +1,161 @@
+.viewer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.viewer-stage {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  background: var(--viewer-bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.viewer-stage:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.viewer-stage canvas {
+  display: block;
+}
+
+.viewer-compact {
+  height: 420px;
+}
+
+.viewer-tall {
+  height: 640px;
+}
+
+.viewer-busy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.viewer-toolbar,
+.viewer-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.viewer-group {
+  gap: 4px;
+}
+
+.viewer-toolbar button,
+.viewer-replay button,
+.viewer-failure button {
+  padding: 4px 10px;
+  background: var(--card2);
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.viewer-toolbar button[aria-pressed="true"],
+.viewer-replay button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.viewer-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.viewer-field select {
+  background: var(--card2);
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+}
+
+.viewer-time input {
+  width: min(320px, 60vw);
+}
+
+.viewer-replay {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.viewer-readouts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.viewer-readouts dt {
+  color: var(--muted);
+}
+
+.viewer-readouts dd {
+  margin: 0;
+}
+
+.viewer-description,
+.viewer-note {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.viewer-badge {
+  margin: 0;
+  color: var(--red);
+  font-weight: 600;
+}
+
+.viewer-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.viewer-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.viewer-swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--line2);
+  border-radius: 2px;
+}
+
+.viewer-mass {
+  color: var(--muted);
+}
+
+.viewer-failure {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.viewer-failure p {
+  margin: 0;
+}

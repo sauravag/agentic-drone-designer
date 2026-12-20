@@ -86,14 +86,23 @@ function partColor(part: ScenePart, componentIndex: number, colors: SceneColors)
   return { color: COMPONENT_PALETTE[componentIndex % COMPONENT_PALETTE.length] ?? colors.structure, themed: null };
 }
 
+/** Each part's colour, in part order: components take the palette in turn. The X-ray legend shows the same swatches. */
+export function partColors(
+  parts: readonly ScenePart[], colors: SceneColors,
+): { part: ScenePart; color: string; themed: ThemedColor }[] {
+  let componentIndex = 0;
+  return parts.map((part) => {
+    const painted = partColor(part, componentIndex, colors);
+    if (part.group === "component") componentIndex += 1;
+    return { part, ...painted };
+  });
+}
+
 /** One mesh per part, in body coordinates about the CG, each with its own material (X-ray changes the skin's). */
 export function buildAircraft(data: SceneData, colors: SceneColors): Aircraft {
   const group = new Group();
   group.name = "aircraft";
-  let componentIndex = 0;
-  const entries = data.parts.map((part): PartEntry => {
-    const { color, themed } = partColor(part, componentIndex, colors);
-    if (part.group === "component") componentIndex += 1;
+  const entries = partColors(data.parts, colors).map(({ part, color, themed }): PartEntry => {
     const material = new MeshStandardMaterial({
       color, side: DoubleSide, metalness: PART_METALNESS, roughness: PART_ROUGHNESS,
     });

@@ -20,6 +20,7 @@ import {
 import { chaseView, DEFAULT_DISTANCE_RADII, easeInOut, lerpView, placeCamera, viewOf } from "./sceneCamera";
 import { createReplayDriver, type ReplayDriver, type ReplayState } from "./sceneReplay";
 import type { SceneData } from "./sceneTypes";
+import { CONTEXT_LOST_TEXT } from "./viewerCopy";
 
 export type { SceneColors } from "./sceneBuild";
 export type { ReplayState } from "./sceneReplay";
@@ -28,8 +29,6 @@ export type { ViewPreset } from "./orbit";
 export const XRAY_SKIN_OPACITY = 0.2;
 export const MAX_FRAME_DT_S = 0.1;   // clamp so a background tab does not jump the replay
 export const PRESET_EASE_MS = 400;
-export const CONTEXT_LOST_TEXT = "The 3D view stopped because the browser lost its graphics context. "
-  + "Reload the page to show it again.";
 const CONTEXT_LOST_EVENT = "webglcontextlost";
 const MS_PER_S = 1000;
 const SCALE_BAR_OFFSET_RADII = 1.2;

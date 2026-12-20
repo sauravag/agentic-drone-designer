@@ -8,10 +8,12 @@ import { SCENE } from "../test/fixtures";
 import { readoutsAt } from "./replayClock";
 import { COMPONENT_PALETTE, KIT_STRUCTURE_COLORS } from "./sceneBuild";
 import {
-  CONTEXT_LOST_TEXT, createSceneEngine, MAX_FRAME_DT_S, PRESET_EASE_MS, XRAY_SKIN_OPACITY, WebGLUnavailableError,
-  type RendererLike, type ReplayState, type SceneColors,
+  createSceneEngine, MAX_FRAME_DT_S, PRESET_EASE_MS, XRAY_SKIN_OPACITY, WebGLUnavailableError,
+  type ReplayState, type SceneColors,
 } from "./sceneEngine";
 import type { SceneData } from "./sceneTypes";
+import { FakeRenderer } from "./testRenderer";
+import { CONTEXT_LOST_TEXT } from "./viewerCopy";
 
 const COLORS: SceneColors = {
   background: "#f4f5f7", gridFine: "#9ca3af", gridCoarse: "#d1d5db", skin: "#9fb3c8", structure: "#8a8f96",
@@ -24,17 +26,6 @@ const DARK: SceneColors = {
 const SKIN_NAME = "Fuselage skin";
 const COMPONENT_NAME = "<img src=x onerror=alert(1)>";
 const FRAME_MS = 16;
-
-/** A renderer that draws nothing: jsdom has no WebGL. Its canvas is real, so the engine can append and listen on it. */
-class FakeRenderer implements RendererLike {
-  domElement = document.createElement("canvas");
-  setPixelRatio = vi.fn();
-  setSize = vi.fn();
-  setAnimationLoop = vi.fn<(cb: ((t: number) => void) | null) => void>();
-  render = vi.fn<(scene: Scene, camera: PerspectiveCamera) => void>();
-  dispose = vi.fn();
-  forceContextLoss = vi.fn();
-}
 
 let host: HTMLDivElement;
 let fake: FakeRenderer;
