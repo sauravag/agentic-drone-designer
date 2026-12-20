@@ -155,7 +155,7 @@ export function PartLegend({ parts, colors }: PartLegendProps) {
         <li key={index}>
           <span className="viewer-swatch" style={{ background: color }} aria-hidden="true" />
           <span>{part.name}</span>
-          {part.mass_text !== null && <span className="viewer-mass mono">{part.mass_text}</span>}
+          {part.mass_text !== null && <>{" "}<span className="viewer-mass mono">{part.mass_text}</span></>}
         </li>
       ))}
     </ul>

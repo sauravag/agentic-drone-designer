@@ -11,9 +11,8 @@ export const SITL_FAILED_BADGE = "Simulated flight: failed";
 export const CONTEXT_LOST_TEXT = "The 3D view stopped because the browser lost its graphics context. "
   + "Reload the page to show it again.";
 export const TRY_AGAIN_LABEL = "Try again";
-/** The 3D view's own code (a separate chunk) could not be fetched or failed to start. */
-export const VIEW_CODE_FAILED_TEXT = "The 3D view could not load: the page could not fetch the viewer's code. "
-  + "Reload the page to try again.";
+/** The 3D view's code could not be fetched, or it failed while drawing the page: true for either. */
+export const VIEW_FAILED_TEXT = "The 3D view could not be shown. viewer.html and the STEP files are in the Files tab.";
 
 /** The 3D stage's accessible name. */
 export function viewerLabel(name: string): string {

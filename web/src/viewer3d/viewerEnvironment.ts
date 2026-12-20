@@ -11,22 +11,46 @@ const COLOR_TOKENS: Readonly<Record<keyof SceneColors, string>> = {
   cg: "--viewer-cg",
   scaleBar: "--viewer-scale-bar",
 };
+/** Used for a token the page does not define (tokens.css not loaded): tokens.css's default (dark) values. */
+export const DEFAULT_VIEWER_COLORS: Readonly<SceneColors> = Object.freeze({
+  background: "#14181d",
+  gridFine: "#4b5563",
+  gridCoarse: "#2b323b",
+  skin: "#6b7f94",
+  structure: "#9aa0a8",
+  trail: "#fbbf24",
+  cg: "#eeeeee",
+  scaleBar: "#f97316",
+});
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
-/** The scene colours of the theme the page shows now, from tokens.css through the computed style of <html>. */
+/**
+ * The scene colours of the theme the page shows now, from tokens.css through the computed style of <html>. A token
+ * the page lacks takes its default colour, with a warning in development so the gap is found.
+ */
 export function readViewerColors(): SceneColors {
   const style = getComputedStyle(document.documentElement);
-  const read = (token: string): string => style.getPropertyValue(token).trim();
-  return {
-    background: read(COLOR_TOKENS.background),
-    gridFine: read(COLOR_TOKENS.gridFine),
-    gridCoarse: read(COLOR_TOKENS.gridCoarse),
-    skin: read(COLOR_TOKENS.skin),
-    structure: read(COLOR_TOKENS.structure),
-    trail: read(COLOR_TOKENS.trail),
-    cg: read(COLOR_TOKENS.cg),
-    scaleBar: read(COLOR_TOKENS.scaleBar),
+  const missing: string[] = [];
+  const read = (key: keyof SceneColors): string => {
+    const value = style.getPropertyValue(COLOR_TOKENS[key]).trim();
+    if (value !== "") return value;
+    missing.push(COLOR_TOKENS[key]);
+    return DEFAULT_VIEWER_COLORS[key];
   };
+  const colors: SceneColors = {
+    background: read("background"),
+    gridFine: read("gridFine"),
+    gridCoarse: read("gridCoarse"),
+    skin: read("skin"),
+    structure: read("structure"),
+    trail: read("trail"),
+    cg: read("cg"),
+    scaleBar: read("scaleBar"),
+  };
+  if (missing.length > 0 && import.meta.env.DEV) {
+    console.warn(`3D view: the page defines no ${missing.join(", ")}; using default colours.`);
+  }
+  return colors;
 }
 
 /** True when the viewer asked for less motion; false where matchMedia does not exist. */

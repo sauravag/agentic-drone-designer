@@ -3,34 +3,24 @@
  * theme, and frees everything on unmount. The canvas is described in words underneath, from the server's strings.
  */
 import { Fragment, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
-import { readableMessage } from "../api/client";
 import { useDocumentTheme } from "../theme/useDocumentTheme";
 import { orbitKeyAction } from "./orbit";
 import {
-  createSceneEngine, type ReplayState, type SceneColors, type SceneEngine, type ViewMode, WebGLUnavailableError,
+  createSceneEngine, type ReplayState, type SceneColors, type SceneEngine, type ViewMode,
 } from "./sceneEngine";
 import type { SceneData } from "./sceneTypes";
 import { PartLegend, ReplayControls, ViewToolbar } from "./ViewerControls";
-import { KEY_HELP, NO_WEBGL_TEXT, SCENE_FAILED_PREFIX, viewerLabel } from "./viewerCopy";
+import { KEY_HELP, viewerLabel } from "./viewerCopy";
+import { engineFailure, type ViewFailure } from "./viewFailure";
+import type { ViewerSize } from "./ViewerFrame";
 import { prefersReducedMotion, readViewerColors } from "./viewerEnvironment";
-
-/** Why the view cannot show, in words; `canRetry` offers Try again. */
-export interface ViewFailure {
-  message: string;
-  canRetry: boolean;
-}
 
 interface SceneStageProps {
   data: SceneData;
   missionName: string;
-  size: "compact" | "tall";
+  size: ViewerSize;
   /** Stable (a useCallback): the engine starts once per scene. */
   onFailure: (failure: ViewFailure) => void;
-}
-
-function engineFailure(error: unknown): ViewFailure {
-  if (error instanceof WebGLUnavailableError) return { message: NO_WEBGL_TEXT, canRetry: false };
-  return { message: `${SCENE_FAILED_PREFIX} ${readableMessage(error)}`, canRetry: true };
 }
 
 /** The text alternative's sentences, in order: description, CG, chips, notes, then the key help. */

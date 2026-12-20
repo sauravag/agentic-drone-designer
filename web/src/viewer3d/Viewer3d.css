@@ -5,37 +5,8 @@
   min-width: 0;
 }
 
-.viewer-stage {
-  position: relative;
-  width: 100%;
-  overflow: hidden;
-  background: var(--viewer-bg);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-
-.viewer-stage:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-
 .viewer-stage canvas {
   display: block;
-}
-
-.viewer-compact {
-  height: 420px;
-}
-
-.viewer-tall {
-  height: 640px;
-}
-
-.viewer-busy {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--muted);
 }
 
 .viewer-toolbar,
@@ -51,8 +22,7 @@
 }
 
 .viewer-toolbar button,
-.viewer-replay button,
-.viewer-failure button {
+.viewer-replay button {
   padding: 4px 10px;
   background: var(--card2);
   border: 1px solid var(--line2);
@@ -146,16 +116,3 @@
   color: var(--muted);
 }
 
-.viewer-failure {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 16px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-
-.viewer-failure p {
-  margin: 0;
-}

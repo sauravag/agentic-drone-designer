@@ -1,11 +1,12 @@
 /**
  * The only way from the results to the 3D view: a lazy chunk, so three.js never weighs on the main bundle. While the
- * chunk loads it says so; if the chunk cannot load (offline, a stale deploy), it says that in words and offers the
- * Files tab instead of taking the page down.
+ * chunk loads it shows the view's busy box at its final size; if the chunk cannot load or the view fails to render, it
+ * says so in words and offers the Files tab instead of taking the page down. A new scene gets a fresh try.
  */
 import { Component, lazy, type ReactNode, Suspense } from "react";
 import type { AircraftViewProps } from "../viewer3d/AircraftView";
-import { LOADING_3D_TEXT, OPEN_FILES_LABEL, VIEW_CODE_FAILED_TEXT } from "../viewer3d/viewerCopy";
+import { VIEW_FAILED_TEXT } from "../viewer3d/viewerCopy";
+import { ViewerBusy, ViewerFailure } from "../viewer3d/ViewerFrame";
 
 const AircraftView = lazy(() => import("../viewer3d/AircraftView"));
 
@@ -14,7 +15,7 @@ interface BoundaryProps {
   children: ReactNode;
 }
 
-class ViewCodeBoundary extends Component<BoundaryProps, { failed: boolean }> {
+class ViewBoundary extends Component<BoundaryProps, { failed: boolean }> {
   state = { failed: false };
 
   static getDerivedStateFromError(): { failed: boolean } {
@@ -23,23 +24,17 @@ class ViewCodeBoundary extends Component<BoundaryProps, { failed: boolean }> {
 
   render(): ReactNode {
     if (!this.state.failed) return this.props.children;
-    return (
-      <div className="viewer-failure">
-        <p role="alert">{VIEW_CODE_FAILED_TEXT}</p>
-        <div>
-          <button type="button" onClick={this.props.onOpenFiles}>{OPEN_FILES_LABEL}</button>
-        </div>
-      </div>
-    );
+    return <ViewerFailure message={VIEW_FAILED_TEXT} onOpenFiles={this.props.onOpenFiles} />;
   }
 }
 
 export function LazyAircraftView(props: AircraftViewProps) {
+  // Keyed by the scene: a different scene starts with a fresh boundary instead of the last one's failure.
   return (
-    <ViewCodeBoundary onOpenFiles={props.onOpenFiles}>
-      <Suspense fallback={<p>{LOADING_3D_TEXT}</p>}>
+    <ViewBoundary key={props.sceneUrl} onOpenFiles={props.onOpenFiles}>
+      <Suspense fallback={<ViewerBusy size={props.size} />}>
         <AircraftView {...props} />
       </Suspense>
-    </ViewCodeBoundary>
+    </ViewBoundary>
   );
 }

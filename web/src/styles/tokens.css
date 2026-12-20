@@ -1,6 +1,7 @@
 /* Colour tokens. Dark is the default (concept 4); light uses the same names (concept 2's palette).
    --dim is for decoration and large text only: body text uses --muted or --text.
-   --viewer-* colour the 3D view's scene (src/viewer/viewer.js's palette); --viewer-scale-bar keeps 3:1 on --viewer-bg. */
+   --viewer-* colour the 3D view's scene (src/viewer/viewer.js's palette); --viewer-trail and
+   --viewer-scale-bar keep 3:1 on --viewer-bg, so light uses darker ones than viewer.js (#f59e0b, #f97316). */
 :root, :root[data-theme="dark"] {
   --bg: #0d1117;
   --side: #0a0d12;
@@ -77,7 +78,7 @@
   --viewer-grid-coarse: #d1d5db;
   --viewer-skin: #9fb3c8;
   --viewer-structure: #8a8f96;
-  --viewer-trail: #f59e0b;
+  --viewer-trail: #b45309;
   --viewer-cg: #111111;
   --viewer-scale-bar: #c2410c;
   color-scheme: light;

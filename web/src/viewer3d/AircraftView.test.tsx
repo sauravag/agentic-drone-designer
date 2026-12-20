@@ -74,7 +74,16 @@ function withScene(change: (scene: SceneJson) => unknown): FakeRoute {
   return { status: 200, json: change(structuredClone(sceneJson)) };
 }
 
+/** The page's tokens, as main.tsx loads them (Vitest blanks CSS imports, so inject the raw text: ruling L7). */
+function injectTokens(): void {
+  const style = document.createElement("style");
+  style.dataset.testTokens = "";
+  style.textContent = tokensCss;
+  document.head.append(style);
+}
+
 beforeEach(() => {
+  injectTokens();
   harness.engine = null;
   harness.options = null;
   harness.renderer = null;
@@ -186,10 +195,22 @@ test("part names in the legend render as text", async () => {
   await user.click(await screen.findByRole("button", { name: "X-ray" }));
   const legend = screen.getByRole("list", { name: "Components" });
   const items = within(legend).getAllByRole("listitem");
-  expect(items.map((item) => item.textContent)).toEqual([`${HOSTILE}0.12 kg`]);
+  expect(items.map((item) => item.textContent)).toEqual([`${HOSTILE} 0.12 kg`]);
   expect(container.querySelector("img, script")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Shape" }));
   expect(screen.queryByRole("list", { name: "Components" })).toBeNull();
+});
+
+test("the legend keeps each part's name and mass apart as text", async () => {
+  routeScene(withScene((scene) => ({
+    ...scene,
+    parts: scene.parts.map((part) => (part.group === "component" ? { ...part, name: "Motor 2", mass_text: "0.05 kg" } : part)),
+  })));
+  const user = userEvent.setup();
+  view();
+  await user.click(await screen.findByRole("button", { name: "X-ray" }));
+  const [item] = within(screen.getByRole("list", { name: "Components" })).getAllByRole("listitem");
+  expect(item?.textContent).toBe("Motor 2 0.05 kg");
 });
 
 test("the replay shows recorded readouts, the time as text and moves sample by sample", async () => {
@@ -373,17 +394,13 @@ test("a lost graphics context stops the view with words and offers the Files tab
 });
 
 test("follows the page theme", async () => {
-  const style = document.createElement("style");
-  style.dataset.testTokens = "";
-  style.textContent = tokensCss;
-  document.head.append(style);
   document.documentElement.dataset.theme = "light";
   routeScene();
   view();
   await screen.findByRole("application");
   expect(harness.options?.colors).toEqual({
     background: "#f4f5f7", gridFine: "#9ca3af", gridCoarse: "#d1d5db", skin: "#9fb3c8", structure: "#8a8f96",
-    trail: "#f59e0b", cg: "#111111", scaleBar: "#c2410c",
+    trail: "#b45309", cg: "#111111", scaleBar: "#c2410c",
   });
   expect(engine().setColors).not.toHaveBeenCalled();
   await act(async () => {
