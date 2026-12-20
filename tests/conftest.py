@@ -143,6 +143,14 @@ def dbox_stand_in_kit_inputs(kit_designs: dict) -> KitInputs:
 
 
 @pytest.fixture(scope="module")
+def dbox_3mm_stand_in_kit_inputs(kit_designs: dict) -> KitInputs:
+    """Saved g1_hand with `cad_helpers.DBOX_3MM_STAND_IN_SETTINGS`: the ladder's 3 mm sheet (K-32's nesting row)."""
+    from tests.cad_helpers import DBOX_3MM_STAND_IN_SETTINGS
+
+    return _kit_inputs(kit_designs, "g1_hand", settings=DBOX_3MM_STAND_IN_SETTINGS)
+
+
+@pytest.fixture(scope="module")
 def g1_lever_end_kit_inputs(lever_end_designs: dict) -> KitInputs:
     """g1 at its capacity levers' end (`LEVER_END_KNOBS`, Task 17 group (d))."""
     return _kit_inputs(lever_end_designs, "g1")
@@ -163,3 +171,44 @@ def vtail_g2(kit_designs: dict) -> tuple[SizingOutput, SelectedBOM]:
 @pytest.fixture(scope="module")
 def vtail_g1_sizing(vtail_g1: tuple[SizingOutput, SelectedBOM]) -> SizingOutput:
     return vtail_g1[0]
+
+
+@pytest.fixture()
+def no_kit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Force the shell-model fallback (as if the kit could not be built)."""
+    from src.tools.aero_cad import cad_packer
+    from src.tools.fabrication.kit import KitUnavailable
+
+    def unavailable(*_args: object, **_kwargs: object) -> None:
+        raise KitUnavailable("forced by the test")
+    monkeypatch.setattr(cad_packer, "build_kit", unavailable)
+
+
+@pytest.fixture(scope="module")
+def packed(kit_designs: dict, tmp_path_factory: pytest.TempPathFactory):
+    """Pack a reference design once per module (the kit is rebuilt inside every pack)."""
+    from src.tools.aero_cad import cad_packer
+    from tests.cad_helpers import _pack
+
+    cache: dict[str, cad_packer.PackingResult] = {}
+
+    def get(case: str) -> cad_packer.PackingResult:
+        if case not in cache:
+            cache[case] = _pack(kit_designs, case, tmp_path_factory.mktemp(f"pack_{case}"))
+        return cache[case]
+    return get
+
+
+@pytest.fixture(scope="module")
+def g1_kit(kit_designs, g1_kit_inputs):
+    from tests.cad_helpers import _build
+
+    return _build(kit_designs, g1_kit_inputs, "g1")
+
+
+@pytest.fixture(scope="module")
+def g1_hand_kit(kit_designs, g1_hand_kit_inputs):
+    """Saved g1_hand: a built kit with the D-box (Task 7: the D-box kit tests moved here from g2)."""
+    from tests.cad_helpers import _build
+
+    return _build(kit_designs, g1_hand_kit_inputs, "g1_hand")

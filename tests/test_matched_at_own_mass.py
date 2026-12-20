@@ -187,8 +187,11 @@ def _light_pusher(od_first: bool) -> SizingOutput:
         return sorted((*settings.tubes, *rods), key=lambda t: (t.od_m, t.area_m2))
 
     with pytest.MonkeyPatch.context() as patch:
-        # stand-in (Task 17, see LIGHTEST_FIRST_MTOW_KG): the tail's flutter gating off, so the strength pick decides
-        patch.setattr(spar_tube.flutter, "in_calibrated_range", lambda panel: False)
+        # stand-in (Task 17, see LIGHTEST_FIRST_MTOW_KG): the tail spar choice only (not the wing's) runs with its
+        # flutter requirement off, so the strength pick decides
+        real_tail_spar = spar_tube.epp_tail_spar
+        patch.setattr(spar_tube, "epp_tail_spar",
+                      lambda panel, settings, **kw: real_tail_spar(panel, settings, **{**kw, "require_flutter": False}))
         if od_first:
             patch.setattr(spar_tube, "_tail_stock", od_first_order)
         return size_aircraft(req)

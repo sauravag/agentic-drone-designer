@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Callable, Final, Mapping, Optional, Sequence
 import numpy as np
 from pymavlink import mavutil
 
+from src.schemas.state import NOT_FLOWN
 from src.tools.flight_control.flight_model import FlightModel
 from src.tools.flight_control.flight_test import (CRUISE_SETTLE_S, DEGE7_PER_DEG, MODE_TIMEOUT_S,
                                                   PRE_STEP_HOLD_S, PWM_TRIM, STEP_HOLD_S, FlightLog, Sample,
@@ -35,7 +36,6 @@ from src.tools.flight_control.runtime import MAX_SETTLING_S
 from src.tools.flight_control.sitl_bridge import EARTH_RADIUS_M
 from src.tools.flight_control.step_metrics import SETTLING_BAND, StepAnalysisError
 from src.tools.flight_control.wind import WIND_CASES, WindCase, WindEvent, wind_events
-from src.schemas.state import NOT_FLOWN  # noqa: F401 (re-exported: the scorer's not-flown text)
 from src.tools.structures.gust_basis import GUST_UDE_AT_VC_MS
 
 if TYPE_CHECKING:

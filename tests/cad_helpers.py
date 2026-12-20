@@ -10,7 +10,7 @@ from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.knobs import GUST_RATING_KEY
 from src.schemas.state import AeroStabilityOutput, SizingOutput
-from src.tools.aero_cad import components
+from src.tools.aero_cad import build, cad_packer, components, stability
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
@@ -34,6 +34,12 @@ from tests.reference_designs import RAPTOR_EPP_LIGHT_PUSHER_RATING_MS, RAPTOR_EP
 DBOX_STAND_IN_SHEAR_MODULUS_FACTOR: float = 0.6
 DBOX_STAND_IN_SETTINGS: FabricationSettings = DEFAULT_FABRICATION.model_copy(update={
     "carbon_shear_modulus_pa": DEFAULT_FABRICATION.carbon_shear_modulus_pa * DBOX_STAND_IN_SHEAR_MODULUS_FACTOR})
+# The same stand-in for the ladder's top rung (K-32's 3 mm sheet, whose inset ribs once failed the kerf): measured on
+# saved g1_hand, 0.59 still takes the 2.5 mm sheet, 0.58 / 0.57 / 0.56 take the 3 mm sheet and nest and export, 0.55 is
+# too flexible even with it (task17-logs/fix1/k32_probe.log). Test-scoped: the product's settings are unchanged.
+DBOX_3MM_STAND_IN_SHEAR_MODULUS_FACTOR: float = 0.58
+DBOX_3MM_STAND_IN_SETTINGS: FabricationSettings = DEFAULT_FABRICATION.model_copy(update={
+    "carbon_shear_modulus_pa": DEFAULT_FABRICATION.carbon_shear_modulus_pa * DBOX_3MM_STAND_IN_SHEAR_MODULUS_FACTOR})
 
 
 def _synthetic_aero(layout: AircraftLayout, np_offset_mac: float = 0.25) -> AeroStabilityOutput:
@@ -175,3 +181,66 @@ def build_matched_kit(designs: dict, case: str) -> Kit:
     layout = fitted_layout(sizing, bom, with_propeller=sizing.airframe_layout != "pod_boom_tractor")
     placed = (*real_components(designs, case, layout), *components.vtol_motors(bom, layout))
     return build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, DEFAULT_FABRICATION)
+
+
+# ---- moved from tests/test_aero_cad.py when it was split (Task 17 review; shared by its three parts) ---
+def _coeffs(alpha: float, beta: float = 0.0, d_cmx: float = 0.0, d_cmy: float = 0.0, d_cmz: float = 0.0,
+            d_cl: float = 0.0) -> stability.AeroCoefficients:
+    cl: float = 0.4 + 0.09 * alpha + d_cl
+    return stability.AeroCoefficients(
+        alpha_deg=alpha, beta_deg=beta, cl=cl, cdi=0.04 * cl**2,
+        cmx=0.001 + d_cmx, cmy=0.05 - 0.02 * alpha + d_cmy, cmz=0.0 + d_cmz,
+    )
+
+
+def _cases(**overrides: stability.AeroCoefficients) -> stability.VspaeroCases:
+    base = dict(
+        sweep=tuple(_coeffs(a) for a in (-4.0, 0.0, 4.0, 8.0, 12.0)),
+        beta=_coeffs(0.0, beta=5.0, d_cmx=0.005, d_cmz=-0.01),
+        aileron=_coeffs(0.0, d_cmx=0.04),
+        elevator=_coeffs(0.0, d_cmy=-0.06, d_cl=0.01),
+        rudder=_coeffs(0.0, d_cmz=-0.02),
+        deflection_deg=10.0,
+    )
+    return stability.VspaeroCases(**{**base, **overrides})
+
+
+
+def _synthetic_analyser(tmp_path: Path, np_offset_mac: float = 0.25):
+    def analyse(layout: AircraftLayout) -> build.OmlAnalysis:
+        step = _synthetic_oml(layout, tmp_path / f"oml_{layout.wing_station:.4f}.step")
+        return build.OmlAnalysis(_synthetic_aero(layout, np_offset_mac), tmp_path / "oml.vsp3", step)
+    return analyse
+
+
+
+# Task 7 (K-40..K-42): the packer's warnings wrap the kit's own refusals (tests/test_fabrication_kit.py).
+# Fix round 2 (K-45): the wing bolt is searched with the pin; no pair passes in g2's or the g2 V-tail's root doubler.
+# Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
+G2_BALANCED_REFUSAL = "No laser kit: " + (
+    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5 at 27.5 to 50 % searched), passes; pin: no station from "
+    "70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.49 (anti-rotation pin hole edge distance 9.7 mm < "
+    "16.3 mm (e/d 1.49 < 2.5, ANC-18 2.9050))")  # Task 6 (Task 17 re-pin): e/d 1.50 -> 1.49, the pin takes the gust
+# Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
+# Task 6 (Task 17 re-pin): under the V_C gust saved g2_vtail is refused at its socket before WR-01's pin
+G2_VTAIL_PACK_REFUSAL = "No laser kit: " + (
+    "no stock tube can sleeve the 24 mm spar tube as a fuselage socket and carry the 445 N·m centreline moment (the "
+    "24 mm root carries bonded inserts) (the 24x20 mm root; the other roots tried were refused too: 28x24 mm: no "
+    "stock tube can sleeve the 28 mm spar tube as a fuselage socket and carry the 445 N·m centreline moment (the 28 mm "
+    "root carries bonded inserts))")
+
+
+def _pack(designs: dict, case: str, out_dir: Path) -> cad_packer.PackingResult:
+    sizing, bom = designs[case]
+    lay = _fitted_layout(sizing, bom)
+    return cad_packer.pack_layout(sizing, bom, _synthetic_aero(lay), lay, _synthetic_oml(lay, out_dir / "oml.step"))
+
+
+# ---- moved from tests/test_fabrication_kit.py when it was split (Task 17 review; shared by its parts and others) ---
+def _placed(kit_designs, case: str, layout):
+    return (*real_components(kit_designs, case, layout), *components.vtol_motors(kit_designs[case][1], layout))
+
+
+def _build(kit_designs, inputs, case: str):
+    layout, airfoil = inputs[0], inputs[1]
+    return build_kit(kit_designs[case][0], layout, airfoil, _placed(kit_designs, case, layout), DEFAULT_FABRICATION)

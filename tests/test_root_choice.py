@@ -102,8 +102,9 @@ def _refusing_for(od_m: float, real: Any, message: str) -> Any:
 # needs x1.10-1.13 at y = 0.104 m); g1 at its levers' end builds only 16x14, on that stock and the default one, and
 # custom narrow-heavy tubes fail outboard or at the socket; g1_hand's next root is refused on the overwrap gap
 # (task17-logs/d/root-choice-probe*.log, root-choice-custom-probe.log). On a pod 4 mm wider than its kit pod (238 mm,
-# not 234 mm) saved g1_hand builds both its 24x20 root and, with that refused, its 28x24 root through the whole chain
-# (d/two-roots-probe.log), so the fallback is tested there: the refusal is injected on the first root only.
+# not 234 mm) saved g1_hand builds the kit on its 24x20 root and, with that refused, the spar choice selects its
+# 28x24 root (d/two-roots-probe.log; the kit build of 28x24 at 238 mm was not probed), so the fallback is tested
+# there: the refusal is injected on the first root only.
 TWO_ROOT_POD_EXTRA_M = 0.004
 FIRST_ROOT_OD_M, NEXT_ROOT_OD_M = 0.024, 0.028
 
@@ -131,6 +132,9 @@ def test_a_root_whose_root_doubler_refuses_gives_way_to_the_next(two_root_g1_han
                                                                  monkeypatch: pytest.MonkeyPatch) -> None:
     """Injected-refusal stand-in (see TWO_ROOT_POD_EXTRA_M): the root doubler refuses only the first root."""
     sizing, layout, airfoil = two_root_g1_hand
+    clear_spar_choice_cache()
+    assert _root_od(stiffened_spar_plan(sizing, layout, airfoil, S)) == FIRST_ROOT_OD_M  # chosen before the refusal
+    clear_spar_choice_cache()  # the choice is memoised: drop it so the injected refusal is seen
     monkeypatch.setattr(spar_choice, "root_doubler",
                         _refusing_for(FIRST_ROOT_OD_M, spar_choice.root_doubler, "WR-01: a hole breaks out (test)"))
     assert _root_od(stiffened_spar_plan(sizing, layout, airfoil, S)) == NEXT_ROOT_OD_M

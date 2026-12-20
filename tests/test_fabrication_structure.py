@@ -55,7 +55,7 @@ from src.tools.fabrication.pin_holes import pin_boss_width_m
 from src.tools.fabrication.wing_parts import wing_ribs
 from tests.cad_helpers import _fitted_layout, _synthetic_oml
 from tests.test_aero_cad import _synthetic_aero
-from tests.test_fabrication_kit import _build
+from tests.cad_helpers import _build
 
 SETTINGS = DEFAULT_FABRICATION
 POD_D_TOL_M = 0.001  # regression tolerance on the kit-aware pod diameter

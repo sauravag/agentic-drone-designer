@@ -128,7 +128,7 @@ def test_g1_hand_needs_no_dbox_at_its_lever_end_under_the_gust(lever_end_designs
 def test_a_wing_failing_reversal_bare_builds_with_a_ladder_dbox(dbox_stand_in_kit_inputs, kit_designs):
     """D-box stand-in (Task 17, coordinator ruling; `cad_helpers.DBOX_STAND_IN_SETTINGS`): saved g1_hand with a softer
     tube shear modulus fails reversal bare, and the ladder's sheet cures it (2.5 mm, d/dbox-standin-probe.log)."""
-    from tests.test_fabrication_kit import _placed  # noqa: PLC0415
+    from tests.cad_helpers import _placed  # noqa: PLC0415
 
     layout, airfoil, _, settings = dbox_stand_in_kit_inputs
     kit = build_kit(kit_designs["g1_hand"][0], layout, airfoil, _placed(kit_designs, "g1_hand", layout), settings)
@@ -137,7 +137,7 @@ def test_a_wing_failing_reversal_bare_builds_with_a_ladder_dbox(dbox_stand_in_ki
 
 def test_build_sheet_names_the_dbox_thickness(dbox_stand_in_kit_inputs, kit_designs):
     """D-box stand-in (Task 17, coordinator ruling): see `test_a_wing_failing_reversal_bare_builds_with_a_ladder_dbox`."""
-    from tests.test_fabrication_kit import _placed  # noqa: PLC0415
+    from tests.cad_helpers import _placed  # noqa: PLC0415
 
     layout, airfoil, _, settings = dbox_stand_in_kit_inputs
     kit = build_kit(kit_designs["g1_hand"][0], layout, airfoil, _placed(kit_designs, "g1_hand", layout), settings)
@@ -146,7 +146,21 @@ def test_build_sheet_names_the_dbox_thickness(dbox_stand_in_kit_inputs, kit_desi
 
 
 def test_g1_hand_ladder_kit_nests_and_exports(lever_end_designs, tmp_path):
-    """K-32: a kit that builds must also cut. g1_hand takes the 3 mm sheet, whose inset ribs once failed the kerf."""
+    """K-32 (no D-box): a kit that builds must also cut. Under the V_C gust g1_hand at its levers' end takes a bare
+    24x20 root, so no real kit takes the 3 mm sheet any more; the 3 mm kerf case is the stand-in row below."""
     kit = build_matched_kit(lever_end_designs, "g1_hand")
+    assert kit.spar.dbox_thickness_m is None
     files = export_kit(kit, DEFAULT_FABRICATION, tmp_path)
+    assert files.sheets and "WR-03" in files.parts_csv.read_text()
+
+
+def test_g1_hand_3mm_dbox_kit_nests_and_exports(dbox_3mm_stand_in_kit_inputs, kit_designs, tmp_path):
+    """K-32 stand-in (Task 17; `cad_helpers.DBOX_3MM_STAND_IN_SETTINGS`): saved g1_hand with the carbon shear modulus
+    scaled until the ladder reaches its 3 mm sheet, whose inset ribs once failed the kerf; the kit must also cut."""
+    from tests.cad_helpers import _placed  # noqa: PLC0415
+
+    layout, airfoil, _, settings = dbox_3mm_stand_in_kit_inputs
+    kit = build_kit(kit_designs["g1_hand"][0], layout, airfoil, _placed(kit_designs, "g1_hand", layout), settings)
+    assert kit.spar.dbox_thickness_m == 0.003
+    files = export_kit(kit, settings, tmp_path)
     assert files.sheets and "WR-03" in files.parts_csv.read_text()

@@ -37,8 +37,8 @@ A = DEFAULT_ASSUMPTIONS
 S = DEFAULT_FABRICATION
 # Measured on the host (final fix wave): g1_hand sizes to 6.932 kg on the model estimate and closes on its kit at
 # 7.001 kg, so a 6.96 kg hand-launch ceiling (between the two) closes on the model estimate and fails as built (its kit
-# pass sizes past the ceiling). Electric pinned: with "auto" propulsion the failing kit pass falls back to the hybrid and
-# the closure ends on the no-kit model estimate, which closes.
+# pass sizes past the ceiling). Electric pinned: with "auto" propulsion the failing kit pass falls back to the
+# hybrid and the closure ends on the no-kit model estimate, which closes.
 AS_BUILT_ONLY_CEILING_KG: Final[float] = 6.96
 # A budget far shorter than the reference's kit-confirm (one cold kit closure, tens of seconds): levers are evaluated
 # only if the deadline starts after the confirm.
@@ -134,8 +134,9 @@ def test_the_case_closes_on_the_model_estimate_and_fails_as_built(db: Path, as_b
 
 def test_a_reference_failing_only_as_built_searches_its_levers_on_the_kit(
         db: Path, as_built_only: OperationalRequirements, kit_heavier_than_model: None) -> None:
-    """Stand-in (Task 17; see STAND_IN_KIT_EXTRA_KG): the real kit closure plus the stand-in mass: the confirm runs before the deadline starts, so a budget shorter than the confirm still
-    evaluates levers; every evaluated option is kit-closed and labelled so; the cut ones say "time budget"."""
+    """Stand-in (Task 17; see STAND_IN_KIT_EXTRA_KG): the real kit closure plus the stand-in mass: the confirm
+    runs before the deadline starts, so a budget shorter than the confirm still evaluates levers; every evaluated
+    option is kit-closed and labelled so; the cut ones say "time budget"."""
     options = explore_closure(as_built_only, A, db, S, time_budget_s=SHORTER_THAN_THE_CONFIRM_S)
     evaluated = [o for o in options if o.result.reason != TIME_BUDGET_REASON]
     assert evaluated, "the confirm ate the lever budget"
@@ -148,8 +149,9 @@ def test_a_reference_failing_only_as_built_searches_its_levers_on_the_kit(
 
 def test_a_lever_bisects_against_kit_closed_feasibility(db: Path, as_built_only: OperationalRequirements,
                                                         kit_heavier_than_model: None) -> None:
-    """Stand-in (Task 17; see STAND_IN_KIT_EXTRA_KG). Endurance, bisected on the kit closure: the value it returns closes as built and one step nearer the request
-    does not (on the model estimate the request itself closes, so a model-estimate bisect would end one step away)."""
+    """Stand-in (Task 17; see STAND_IN_KIT_EXTRA_KG). Endurance, bisected on the kit closure: the value it returns
+    closes as built and one step nearer the request does not (on the model estimate the request itself closes,
+    so a model-estimate bisect would end one step away)."""
     search = explorer._Search(as_built_only, A, db, math.inf, S, kit_closure=True)
     lever = LEVERS["endurance"]
     option = explorer._search_monotone(search, "endurance", lever)

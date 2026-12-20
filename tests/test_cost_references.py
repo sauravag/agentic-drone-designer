@@ -163,7 +163,7 @@ def _assert_airframe_accounted(lines: list[CostLine]) -> None:
 
 def test_g1_kit_airframe_is_accounted(kit_designs, g1_kit_inputs, prices):
     pytest.importorskip("build123d")
-    from tests.test_fabrication_kit import _build
+    from tests.cad_helpers import _build
     from src.tools.fabrication.kit_quantities import kit_quantities
     from src.tools.fabrication.nesting import nest
 

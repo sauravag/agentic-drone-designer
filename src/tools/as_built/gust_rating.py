@@ -41,11 +41,11 @@ def _grid(k: int) -> float:
 
 
 def search_gust_rating(closes: Callable[[float], bool]) -> Optional[float]:
-    """Returns a closing rating: a grid U in [floor, 15.2] m/s with `closes(U)`, found by bisecting between the floor (closes)
-    and 15.2 (refused) until a closing value sits one grid step below a refused one. Not guaranteed to be the highest
-    closing U when closing is not a single band (module docstring). The full standard's 15.2 m/s when the design
-    closes there (no rating is needed; one closure), None when it does not close even at the floor (it stays
-    refused)."""
+    """Returns a closing rating: a grid U in [floor, 15.2] m/s with `closes(U)`, found by bisecting between the floor
+    (closes) and 15.2 (refused) until a closing value sits one grid step below a refused one. Not guaranteed to be
+    the highest closing U when closing is not a single band (module docstring). The full standard's 15.2 m/s when
+    the design closes there (no rating is needed; one closure), None when it does not close even at the floor (it
+    stays refused)."""
     if closes(GUST_UDE_AT_VC_MS):
         return GUST_UDE_AT_VC_MS
     if not closes(GUST_RATING_FLOOR_MS):

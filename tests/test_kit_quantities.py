@@ -16,7 +16,7 @@ from src.tools.fabrication.kit_export import export_kit, remove_kit_files
 from src.tools.fabrication.kit_quantities import OVERWRAP_LAP_SIDES, kit_quantities
 from src.tools.fabrication.nesting import nest
 from tests.cad_helpers import RAPTOR_EPP_PUSHER_RATING_MS, epp_case
-from tests.test_fabrication_kit import _build
+from tests.cad_helpers import _build
 
 S = DEFAULT_FABRICATION
 

@@ -32,7 +32,7 @@ from tests.cad_helpers import hole_diameters
 from src.tools.fabrication.fuselage_parts import fuselage_parts
 from src.tools.fabrication.tubes import PlateLoads
 from src.tools.fabrication.wing_parts import wing_ribs
-from tests.test_fabrication_kit import _build, _placed
+from tests.cad_helpers import _build, _placed
 
 S = DEFAULT_FABRICATION
 KERF_M = 0.00015

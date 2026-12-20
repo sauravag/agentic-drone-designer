@@ -17,7 +17,7 @@ from src.schemas.state import CADArtifacts  # noqa: E402
 from src.tools.aero_cad import mesh_export  # noqa: E402
 from src.tools.fabrication.kit_export import carbon_solids, ply_solids  # noqa: E402
 from src.tools.fabrication.kit_mass import kit_mass_items  # noqa: E402
-from tests.test_fabrication_kit import _build  # noqa: E402
+from tests.cad_helpers import _build  # noqa: E402
 
 
 def _box(size: float = 0.1) -> "build123d.Solid":
