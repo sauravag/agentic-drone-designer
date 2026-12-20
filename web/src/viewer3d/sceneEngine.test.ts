@@ -15,11 +15,11 @@ import type { SceneData } from "./sceneTypes";
 
 const COLORS: SceneColors = {
   background: "#f4f5f7", gridFine: "#9ca3af", gridCoarse: "#d1d5db", skin: "#9fb3c8", structure: "#8a8f96",
-  trail: "#f59e0b", cg: "#111111",
+  trail: "#f59e0b", cg: "#111111", scaleBar: "#c2410c",
 };
 const DARK: SceneColors = {
   background: "#14181d", gridFine: "#4b5563", gridCoarse: "#2b323b", skin: "#6b7f94", structure: "#9aa0a8",
-  trail: "#fbbf24", cg: "#eeeeee",
+  trail: "#fbbf24", cg: "#eeeeee", scaleBar: "#f97316",
 };
 const SKIN_NAME = "Fuselage skin";
 const COMPONENT_NAME = "<img src=x onerror=alert(1)>";
@@ -33,6 +33,7 @@ class FakeRenderer implements RendererLike {
   setAnimationLoop = vi.fn<(cb: ((t: number) => void) | null) => void>();
   render = vi.fn<(scene: Scene, camera: PerspectiveCamera) => void>();
   dispose = vi.fn();
+  forceContextLoss = vi.fn();
 }
 
 let host: HTMLDivElement;
@@ -401,4 +402,80 @@ test("structure parts take the kit colour by name, else the theme's, and compone
   ({ scene } = runFrames(FRAME_MS));
   expect(colour("Wing ribs")).toBe(DARK.structure);
   expect(colour("structure (carbon)")).toBe(KIT_STRUCTURE_COLORS["structure (carbon)"]);
+});
+
+test("while playing, onReplay reports only when the recorded sample changes", () => {
+  const states: ReplayState[] = [];
+  const engine = start(SCENE, { onReplay: (state) => states.push(state) });
+  engine.seek(0);
+  engine.play();
+  const afterPlay = states.length;
+  runFrames(1000, 1010, 1020, 1030, 1040);       // t = 0.04 s: still the first sample (samples are 0.1 s apart)
+  expect(states.length).toBe(afterPlay);
+  runFrames(1100);                               // t = 0.1 s: the second sample
+  expect(states.length).toBe(afterPlay + 1);
+  expect(states.at(-1)).toMatchObject({ t: 0.1, playing: true });
+});
+
+test("dispose from inside onReplay stops the frame at once", () => {
+  const update = vi.spyOn(OrbitControls.prototype, "update");
+  let disposeOnReport = false;
+  const engine: ReturnType<typeof start> = start(SCENE, {
+    onReplay: () => { if (disposeOnReport) engine.dispose(); },
+  });
+  engine.play();
+  runFrames(1000);
+  disposeOnReport = true;
+  fake.render.mockClear();
+  update.mockClear();
+  loop()?.(1100);                                // crosses a sample, reports, and the listener disposes
+  expect(fake.dispose).toHaveBeenCalledTimes(1);
+  expect(fake.render).not.toHaveBeenCalled();
+  expect(update).not.toHaveBeenCalled();
+});
+
+test("a replay that fails to prepare frees the renderer and the controls and leaves the container empty", () => {
+  const controlsDispose = vi.spyOn(OrbitControls.prototype, "dispose");
+  const replay = SCENE.replay;
+  if (!replay) throw new Error("the fixture has a replay");
+  const broken = { ...SCENE, replay: { ...replay, samples: null } } as unknown as SceneData;
+  expect(() => start(broken)).toThrow();
+  expect(controlsDispose).toHaveBeenCalledTimes(1);
+  expect(fake.dispose).toHaveBeenCalledTimes(1);
+  expect(host.childElementCount).toBe(0);
+});
+
+test("dispose releases the WebGL context before freeing the renderer, without reporting a loss", () => {
+  const onError = vi.fn();
+  const engine = start(SCENE, { onError });
+  engine.dispose();
+  expect(fake.forceContextLoss).toHaveBeenCalledTimes(1);
+  const [lossOrder] = fake.forceContextLoss.mock.invocationCallOrder;
+  const [disposeOrder] = fake.dispose.mock.invocationCallOrder;
+  expect(lossOrder).toBeLessThan(disposeOrder ?? 0);
+  expect(onError).not.toHaveBeenCalled();
+});
+
+test("the scale bar takes the theme's colour and follows setColors", () => {
+  const engine = start();
+  let { scene } = runFrames(0);
+  const colour = () => {
+    const bar = byName(scene, "scale-bar") as Mesh<BufferGeometry, Material & { color: Color }>;
+    return `#${bar.material.color.getHexString()}`;
+  };
+  expect(colour()).toBe(COLORS.scaleBar);
+  engine.setColors(DARK);
+  ({ scene } = runFrames(FRAME_MS));
+  expect(colour()).toBe(DARK.scaleBar);
+});
+
+test("the mouse orbit glides only without reduced motion", () => {
+  const update = vi.spyOn(OrbitControls.prototype, "update");
+  start(SCENE, { reducedMotion: true });
+  runFrames(0);
+  expect((update.mock.contexts.at(-1) as OrbitControls).enableDamping).toBe(false);
+  fake = new FakeRenderer();
+  start(SCENE, { reducedMotion: false });
+  runFrames(0);
+  expect((update.mock.contexts.at(-1) as OrbitControls).enableDamping).toBe(true);
 });

@@ -50,6 +50,8 @@ export interface RendererLike {
   setAnimationLoop(callback: ((time: number) => void) | null): void;
   render(scene: Scene, camera: Camera): void;
   dispose(): void;
+  /** Releases the WebGL context at once rather than waiting for garbage collection (WebGLRenderer has it). */
+  forceContextLoss?(): void;
 }
 
 export type CreateRenderer = () => RendererLike;
@@ -71,6 +73,11 @@ export interface SceneEngineOptions {
   colors: SceneColors;
   reducedMotion: boolean;
   createRenderer?: CreateRenderer;
+  /**
+   * Reports the replay's time, play state and readouts. It fires on start, on every seek, play and pause, when the
+   * replay reaches its end and when the context is lost. While playing it fires only when the recorded sample
+   * changes, because the readouts cannot change in between (the pose is still drawn every frame).
+   */
   onReplay?: (state: ReplayState) => void;
   /** Called once, in words, when the view stops on its own (the WebGL context was lost). */
   onError?: (message: string) => void;
@@ -81,6 +88,7 @@ export interface SceneEngine {
   setColors(colors: SceneColors): void;
   setPreset(preset: ViewPreset): void;
   orbit(action: OrbitAction): void;
+  /** Orbit or chase. Chase follows the replay, so this does nothing for a model without a replay. */
   setCameraMode(mode: CameraMode): void;
   seek(t: number): void;
   play(): void;
@@ -104,6 +112,7 @@ interface Stage {
   aircraft: Aircraft;
   cgMarker: ReturnType<typeof buildCgMarker>;
   ground: Group;
+  scaleBar: ReturnType<typeof buildScaleBar>;
   trail: ReturnType<typeof buildTrail> | null;
 }
 
@@ -119,9 +128,10 @@ function buildStage(data: SceneData, colors: SceneColors): Stage {
   aircraft.group.quaternion.copy(attitudeToScene(0, 0, 0));
   aircraft.group.position.set(0, aircraft.lowestBodyZ + GROUND_CLEARANCE_M, 0); // resting on the grid
   const ground = buildGround(colors);
-  scene.add(aircraft.group, ground, buildScaleBar(aircraft.radius * SCALE_BAR_OFFSET_RADII));
+  const scaleBar = buildScaleBar(aircraft.radius * SCALE_BAR_OFFSET_RADII, colors);
+  scene.add(aircraft.group, ground, scaleBar);
   const camera = new PerspectiveCamera(CAMERA_FOV_DEG, 1, CAMERA_NEAR_M, CAMERA_FAR_M);
-  return { scene, camera, aircraft, cgMarker, ground, trail: null };
+  return { scene, camera, aircraft, cgMarker, ground, scaleBar, trail: null };
 }
 
 function startRenderer(createRenderer: CreateRenderer): RendererLike {
@@ -135,16 +145,22 @@ function startRenderer(createRenderer: CreateRenderer): RendererLike {
 /** Builds the scene into `container` and starts the render loop. Throws `WebGLUnavailableError` without WebGL. */
 export function createSceneEngine(container: HTMLElement, data: SceneData, options: SceneEngineOptions): SceneEngine {
   const renderer = startRenderer(options.createRenderer ?? createWebGLRenderer);
-  let stage: Stage;
-  let controls: OrbitControls;
+  let stage: Stage | null = null;
+  let controls: OrbitControls | null = null;
   try {
     stage = buildStage(data, options.colors);
     controls = new OrbitControls(stage.camera, renderer.domElement);
+    return runEngine(container, data, options, renderer, stage, controls);
   } catch (error) {
+    // Anything that fails before the engine starts frees what was made: the controls' listeners, the scene's
+    // geometries and materials, and the renderer, and leaves the container as it was.
+    controls?.dispose();
+    if (stage) disposeTree(stage.scene);
+    renderer.setAnimationLoop(null);
+    renderer.domElement.remove();
     renderer.dispose();
     throw error;
   }
-  return runEngine(container, data, options, renderer, stage, controls);
 }
 
 function runEngine(
@@ -162,7 +178,7 @@ function runEngine(
   let followView = chaseView(radius);
   const lastTarget = new Vector3();
 
-  controls.enableDamping = true;
+  controls.enableDamping = !options.reducedMotion; // damping glides on after the pointer lets go
   controls.autoRotate = false;
   controls.minDistance = MIN_DISTANCE_RADII * radius;
   controls.maxDistance = MAX_DISTANCE_RADII * radius;
@@ -227,6 +243,7 @@ function runEngine(
     const dtS = lastFrameMs === null ? 0 : Math.min(Math.max(nowMs - lastFrameMs, 0) / MS_PER_S, MAX_FRAME_DT_S);
     lastFrameMs = nowMs;
     replay?.tick(dtS);
+    if (!active) return; // onReplay may have disposed the engine
     updateCamera(nowMs);
     controls.update();
     renderer.render(scene, camera);
@@ -259,6 +276,8 @@ function runEngine(
     renderer.domElement.removeEventListener(CONTEXT_LOST_EVENT, onContextLost);
   };
 
+  // A lost context stays lost: the view stops with words and does not listen for `webglcontextrestored`. Restoring
+  // would mean rebuilding every GPU resource; the page offers a reload instead. This is deliberate.
   function onContextLost(): void {
     if (!active) return;
     replay?.pause();
@@ -273,6 +292,7 @@ function runEngine(
     stop();
     controls.dispose();
     disposeTree(scene);
+    renderer.forceContextLoss?.(); // the context-lost listener is already gone, so this reports nothing
     renderer.dispose();
     renderer.domElement.remove();
   };
@@ -302,6 +322,7 @@ function runEngine(
       repaintParts(aircraft.entries, colors);
       stage.trail?.material.color.set(colors.trail);
       cgMarker.sphereMaterial.color.set(colors.cg);
+      stage.scaleBar.material.color.set(colors.scaleBar);
     }),
     setPreset: whileActive((preset: ViewPreset) => {
       moveCamera({ ...VIEW_PRESETS[preset], distance: currentView().distance }, false);

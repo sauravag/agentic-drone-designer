@@ -20,7 +20,10 @@ export interface ReplayDriver {
   play(): void;
   pause(): void;
   setSpeed(speed: number): void;
-  /** Advances a playing replay by `dtS` seconds × speed; stops at the end. */
+  /**
+   * Advances a playing replay by `dtS` seconds × speed and stops at the end. It reports only when the recorded
+   * sample changes or the end is reached: the readouts cannot change in between, and the pose is drawn every frame.
+   */
   tick(dtS: number): void;
 }
 
@@ -33,10 +36,13 @@ export function createReplayDriver(
   let t = prepared.start;
   let playing = false;
   let speed = 1;
+  let sampleIndex = 0;
 
   const moveTo = (time: number): void => {
     t = MathUtils.clamp(time, range.start, range.end);
-    onPose(poseAt(prepared, replay.samples, t));
+    const pose = poseAt(prepared, replay.samples, t);
+    sampleIndex = pose.index;
+    onPose(pose);
   };
   const report = (): void => onState({ t, playing, readouts: readoutsAt(replay, t) });
 
@@ -63,9 +69,10 @@ export function createReplayDriver(
     },
     tick(dtS) {
       if (!playing) return;
+      const before = sampleIndex;
       moveTo(t + dtS * speed);
       if (t >= range.end) playing = false;
-      report();
+      if (!playing || sampleIndex !== before) report();
     },
   };
 }

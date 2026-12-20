@@ -18,6 +18,8 @@ export interface SceneColors {
   structure: string;
   trail: string;
   cg: string;
+  /** At least 3:1 against `background` (a graphical object, WCAG 1.4.11). */
+  scaleBar: string;
 }
 
 /** Component colours, in part order (viewer.js's palette). */
@@ -31,7 +33,6 @@ export const KIT_STRUCTURE_COLORS: Readonly<Record<string, string>> = Object.fre
   "structure (carbon)": "#2e3238",
   "structure (foam)": "#e8e4d8",
 });
-const SCALE_BAR_COLOR = "#f97316";
 // Body axes: x forward red, y right green, z down blue.
 const AXIS_COLORS: readonly [string, string, string] = ["#e53935", "#43a047", "#1e88e5"];
 const CG_SPHERE_FRACTION = 0.025; // CG sphere radius as a fraction of the aircraft's bounding radius
@@ -162,9 +163,9 @@ export function buildGround(colors: SceneColors): Group {
 }
 
 /** A 1 m bar lying on the ground along scene X (east), `offsetM` south of the start point. */
-export function buildScaleBar(offsetM: number): Mesh {
+export function buildScaleBar(offsetM: number, colors: SceneColors): Mesh<BoxGeometry, MeshBasicMaterial> {
   const geometry = new BoxGeometry(SCALE_BAR_LENGTH_M, SCALE_BAR_HEIGHT_M, SCALE_BAR_DEPTH_M);
-  const bar = new Mesh(geometry, new MeshBasicMaterial({ color: SCALE_BAR_COLOR }));
+  const bar = new Mesh(geometry, new MeshBasicMaterial({ color: colors.scaleBar }));
   bar.name = "scale-bar";
   bar.position.set(SCALE_BAR_LENGTH_M / 2, GROUND_CLEARANCE_M, offsetM);
   return bar;
