@@ -45,7 +45,6 @@ test("is null with no reading yet", () => {
 });
 
 test("uses performance.now by default, which fake timers drive", () => {
-  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
   const anchor = { serverS: 1, receivedAt: performance.now() };
   const { result } = renderHook(() => useElapsedSeconds(anchor, true));
   act(() => void vi.advanceTimersByTime(4 * TICK_MS));
@@ -53,8 +52,24 @@ test("uses performance.now by default, which fake timers drive", () => {
 });
 
 test("stops listening and ticking on unmount", () => {
-  const clear = vi.spyOn(globalThis, "clearInterval");
+  const remove = vi.spyOn(document, "removeEventListener");
   const { unmount } = renderHook(() => useElapsedSeconds(ANCHOR, true, () => 0));
+  expect(vi.getTimerCount()).toBe(1);
   unmount();
-  expect(clear).toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+  expect(remove).toHaveBeenCalledWith("visibilitychange", expect.any(Function));
+});
+
+test("a new clock reading keeps the interval and is used at once", () => {
+  const set = vi.spyOn(globalThis, "setInterval");
+  let clock = 0;
+  const { result, rerender } = renderHook(({ anchor }) => useElapsedSeconds(anchor, true, () => clock), {
+    initialProps: { anchor: ANCHOR },
+  });
+  clock = 2_000;
+  rerender({ anchor: { serverS: 100, receivedAt: 2_000 } });
+  expect(set).toHaveBeenCalledTimes(1);
+  clock = 5_000;
+  act(() => void vi.advanceTimersByTime(TICK_MS));
+  expect(result.current).toBe(103);
 });

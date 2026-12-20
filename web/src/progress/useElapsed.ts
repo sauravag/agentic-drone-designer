@@ -16,8 +16,10 @@ export function useElapsedSeconds(
   now: () => number = () => performance.now(),
 ): number | null {
   const [, setTick] = useState(0);
+  const hasAnchor = anchor !== null;
+  // Depends on whether there is a reading, not on the reading, so a new clock event keeps the same interval.
   useEffect(() => {
-    if (anchor === null || !isTicking) return;
+    if (!hasAnchor || !isTicking) return;
     const rerender = (): void => setTick((n) => n + 1);
     const timer = setInterval(rerender, TICK_MS);
     document.addEventListener("visibilitychange", rerender);
@@ -25,7 +27,7 @@ export function useElapsedSeconds(
       clearInterval(timer);
       document.removeEventListener("visibilitychange", rerender);
     };
-  }, [anchor, isTicking]);
+  }, [hasAnchor, isTicking]);
   if (anchor === null) return null;
   return isTicking ? anchor.serverS + (now() - anchor.receivedAt) / MS_PER_SECOND : anchor.serverS;
 }

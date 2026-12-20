@@ -84,10 +84,8 @@ test("Reconnected is spoken from retrying and from connecting after the first at
   const live = withConnection(RUNNING, { kind: "live" });
   const retrying = withConnection(RUNNING, { kind: "retrying", attempt: 1, delayMs: 1000 });
   const reconnecting = withConnection(RUNNING, { kind: "connecting", attempt: 2 });
-  const first = withConnection(RUNNING, { kind: "connecting", attempt: 1 });
   expect(announcementFor(retrying, live)).toEqual({ text: "Reconnected.", isUrgent: false });
   expect(announcementFor(reconnecting, live)).toEqual({ text: "Reconnected.", isUrgent: false });
-  expect(announcementFor(first, live)).toBeNull();
   expect(announcementFor(retrying, reconnecting)).toBeNull();
 });
 
@@ -95,23 +93,27 @@ test("a lone state change with nothing new gives null", () => {
   expect(announcementFor(RUNNING, RUNNING)).toBeNull();
 });
 
+const calmText = (text: string): Announcement => ({ text, isUrgent: false });
 const step = (n: number): Announcement => ({ text: `Step ${n} of 6: x`, isUrgent: false });
 
 test("holds a burst and speaks only the latest after the gap", () => {
   const { result, rerender } = renderHook(({ a }) => useThrottledAnnouncer(a), { initialProps: { a: null as Announcement | null } });
   expect(result.current).toBe("");
+  const heard: string[] = [result.current];
   rerender({ a: step(1) });
+  heard.push(result.current);
   expect(result.current).toBe("Step 1 of 6: x");
   act(() => void vi.advanceTimersByTime(1_000));
   rerender({ a: step(2) });
+  heard.push(result.current);
   act(() => void vi.advanceTimersByTime(1_000));
   rerender({ a: step(3) });
+  heard.push(result.current);
   expect(result.current).toBe("Step 1 of 6: x");
   act(() => void vi.advanceTimersByTime(ANNOUNCE_MIN_GAP_MS - 2_000));
   expect(result.current).toBe("Step 3 of 6: x");
-  const spoken: string[] = [];
-  spoken.push(result.current);
-  expect(spoken).not.toContain("Step 2 of 6: x");
+  expect(heard).not.toContain("Step 2 of 6: x");
+  expect(new Set(heard)).toEqual(new Set(["", "Step 1 of 6: x"]));
 });
 
 test("an outcome is spoken at once even inside the gap", () => {
@@ -146,4 +148,28 @@ test("a null announcement changes nothing and a later one after the gap shows at
   act(() => void vi.advanceTimersByTime(ANNOUNCE_MIN_GAP_MS));
   rerender({ a: step(2) });
   expect(result.current).toBe("Step 2 of 6: x");
+});
+
+test("a held Reconnected is dropped when the loss that follows is the text already showing", () => {
+  const lost = calmText(CONNECTION_LOST_MESSAGE);
+  const { result, rerender } = renderHook(({ a }) => useThrottledAnnouncer(a), { initialProps: { a: lost as Announcement | null } });
+  act(() => void vi.advanceTimersByTime(1_000));
+  rerender({ a: calmText("Reconnected.") });
+  act(() => void vi.advanceTimersByTime(1_000));
+  rerender({ a: { ...lost } });
+  act(() => void vi.advanceTimersByTime(ANNOUNCE_MIN_GAP_MS * 2));
+  expect(result.current).toBe(CONNECTION_LOST_MESSAGE);
+});
+
+test("a manual reconnect after giving up is announced once it is live", () => {
+  const gaveUp = withConnection(upTo(5), { kind: "gave_up", message: GAVE_UP_MESSAGE });
+  const connecting = withConnection(gaveUp, { kind: "connecting", attempt: 1 });
+  const live = withConnection(gaveUp, { kind: "live" });
+  expect(announcementFor(gaveUp, connecting)).toBeNull();
+  expect(announcementFor(connecting, live)).toEqual({ text: "Reconnected.", isUrgent: false });
+});
+
+test("the very first connection going live says nothing", () => {
+  const first = withConnection(initProgress("j1"), { kind: "connecting", attempt: 1 });
+  expect(announcementFor(first, withConnection(first, { kind: "live" }))).toBeNull();
 });

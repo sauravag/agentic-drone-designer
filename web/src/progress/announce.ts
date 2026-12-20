@@ -20,11 +20,16 @@ export interface Announcement {
 const calm = (text: string): Announcement => ({ text, isUrgent: false });
 const urgent = (text: string): Announcement => ({ text, isUrgent: true });
 
-/** After a failure the machine goes retrying -> connecting(n > 1) -> live, so both mean "back again". */
+/**
+ * After a failure the machine goes retrying -> connecting(n > 1) -> live, so both mean "back again". A manual
+ * reconnect after `gave_up` restarts at connecting(1), so there a stream that already delivered events
+ * (`lastSeq >= 0`) tells it apart from the first connection.
+ */
 function isReconnected(prev: ProgressState, next: ProgressState): boolean {
   if (next.connection.kind !== "live") return false;
   const was = prev.connection;
-  return was.kind === "retrying" || (was.kind === "connecting" && was.attempt > 1);
+  if (was.kind === "retrying") return true;
+  return was.kind === "connecting" && (was.attempt > 1 || prev.lastSeq >= 0);
 }
 
 function connectionAnnouncement(prev: ProgressState, next: ProgressState): Announcement | null {
@@ -56,7 +61,9 @@ export function announcementFor(prev: ProgressState, next: ProgressState): Annou
 
 /**
  * The live region's text. Urgent text shows at once; other text shows at once if the gap has passed since the last
- * one shown, else it is held and, when the gap ends, only the latest held text shows. The same text twice is skipped.
+ * one shown, else it is held and, when the gap ends, only the latest held text shows. The same text twice is skipped,
+ * and that also cancels a held text: if "Reconnected." is held and a new loss repeats the text on screen, the latest
+ * state is "lost", so the stale "Reconnected." must not be spoken afterwards.
  */
 export function useThrottledAnnouncer(next: Announcement | null, now: () => number = () => performance.now()): string {
   const [shown, setShown] = useState("");
