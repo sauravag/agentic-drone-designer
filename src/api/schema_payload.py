@@ -1,12 +1,12 @@
 """Pure builders for GET /api/schema and GET /api/references: the form's own lists, labels, bounds and examples."""
 import re
 from pathlib import Path
-from typing import Any, Final, Optional
+from typing import Any, Final, Optional, Sequence
 
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec
-from src.schemas.requirements import LAYOUT_LABELS, WING_MATERIAL_LABELS
+from src.schemas.requirements import LAYOUT_LABELS, MISSION_NAME_MAX_CHARS, WING_MATERIAL_LABELS
 from src.ui import form_choices, presenters
 from src.ui.assumption_fields import ASSUMPTION_GROUP_HELP, ASSUMPTION_GROUPS, EPP_ASSUMPTION_GROUP
 from src.ui.examples import EXAMPLE_MISSIONS
@@ -24,6 +24,23 @@ REFERENCE_IMAGES: Final[dict[str, str]] = {
     "G1 hand-launched fixed-wing (reference)": "g1_hand.png",
     "G1 hand-launched EPP fixed-wing (reference)": "g1_epp.png",
 }
+FALLBACK_SECTION: Final[str] = "More"
+
+
+def _number_keys(section: str) -> tuple[str, ...]:
+    return tuple(field[0] for field in presenters.NUMBER_FIELDS[section])
+
+
+# Where each sheet field sits: (section title, keys in order). Number keys come from NUMBER_FIELDS, never retyped.
+SHEET_PLACEMENT: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
+    ("Name", ("mission_name",)),
+    ("Payload", ("payload_model", "payload_sensor_type", *_number_keys("Payload"))),
+    ("Mission", _number_keys("Mission")),
+    ("Envelope", _number_keys("Envelope")),
+    ("Configuration", ("airframe_topology", "airframe_layout", "launch_method", "propulsion_type",
+                       "group_constraint", "runway_available", "wing_material", *_number_keys("Hand launch"))),
+    ("Avionics", ("flight_controller", "companion_computer", "airspeed_sensor_fitted")),
+)
 _NON_SLUG: Final[re.Pattern[str]] = re.compile(r"[^a-z0-9]+")
 
 
@@ -74,19 +91,36 @@ def _assumption_groups() -> list[dict[str, Any]]:
             for title, fields in groups]
 
 
+def sheet_layout(field_keys: Sequence[str]) -> list[dict[str, Any]]:
+    """Sections of the sheet over the given keys; keys no section places go last under FALLBACK_SECTION."""
+    present: set[str] = set(field_keys)
+    sections: list[dict[str, Any]] = []
+    for title, keys in SHEET_PLACEMENT:
+        kept: list[str] = [key for key in keys if key in present]
+        if kept:
+            sections.append({"title": title, "keys": kept})
+    placed: set[str] = {key for _, keys in SHEET_PLACEMENT for key in keys}
+    unplaced: list[str] = [key for key in field_keys if key not in placed]
+    if unplaced:
+        sections.append({"title": FALLBACK_SECTION, "keys": unplaced})
+    return sections
+
+
 def build_schema() -> dict[str, Any]:
     first = next(iter(EXAMPLE_MISSIONS.values()))
     payloads: list[dict[str, Any]] = _payloads()
+    defaults: dict[str, Any] = presenters.form_defaults(first)
     return {
         "sections": _sections(),
         "choices": _choices(payloads),
         "payloads": payloads,
         "labels": dict(FIELD_LABELS),
-        "defaults": presenters.form_defaults(first),
+        "defaults": defaults,
+        "layout": sheet_layout(list(defaults)),
         "assumptions": {"groups": _assumption_groups(), "json_schema": DesignAssumptions.model_json_schema()},
         "fabrication": {"defaults": DEFAULT_FABRICATION.model_dump(mode="json"),
                         "json_schema": FabricationSettings.model_json_schema()},
-        "limits": {"description_max_chars": PARSE_MAX_CHARS},
+        "limits": {"description_max_chars": PARSE_MAX_CHARS, "mission_name_max_chars": MISSION_NAME_MAX_CHARS},
     }
 
 
