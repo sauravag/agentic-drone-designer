@@ -1,0 +1,39 @@
+.report-view {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.report-view blockquote {
+  margin: 8px 0;
+  padding: 4px 12px;
+  border-left: 3px solid var(--amber);
+  color: var(--muted);
+}
+
+.report-view code {
+  font-family: "JetBrains Mono Variable", monospace;
+  font-size: 0.9em;
+}
+
+.report-table {
+  max-width: 100%;
+  margin: 8px 0;
+  overflow-x: auto;
+}
+
+.report-table table {
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.report-table th,
+.report-table td {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.report-table th {
+  background: var(--card2);
+}
