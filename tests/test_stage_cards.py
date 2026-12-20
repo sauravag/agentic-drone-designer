@@ -7,7 +7,8 @@ from typing import Any, Final, Iterator, Optional
 
 import pytest
 
-from src.api.stage_cards import AERO_CARD_SYMBOLS, SIZING_CARD_LABELS, StageCard, sitl_attempt_lines, stage_card
+from src.api.stage_cards import (AERO_CARD_SYMBOLS, RESULT_STAGE_FILES, SIZING_CARD_LABELS, StageCard, critic_pass_cards,\
+                                 results_stage_cards, sitl_attempt_lines, stage_card)
 from src.schemas.components import SelectedBOM
 from src.schemas.cost import CostEstimate
 from src.schemas.fabrication import FabricationSettings
@@ -249,3 +250,61 @@ def test_to_json_has_the_documented_keys():
     card = StageCard(stage="size", title="Sizing", tone="info", headline="h", lines=(("a", "b"),), notes=("n",))
     assert card.to_json() == {"stage": "size", "title": "Sizing", "tone": "info", "headline": "h",
                               "lines": [{"label": "a", "value": "b"}], "notes": ["n"]}
+
+
+def _entry(iteration: int, failed: list[str]) -> dict[str, Any]:
+    gate = {"name": "Endurance", "passed": not failed, "status": "fail" if failed else "pass",
+            "detail": "4.1 h < 6.0 h" if failed else ""}
+    return {"iteration": iteration, "failed": failed, "gates": [gate], "changes": [], "summary": ""}
+
+
+def test_every_critic_pass_gets_its_own_card(tmp_path):
+    _write(tmp_path, "critic_log.json", [_entry(0, ["Endurance"]), _entry(1, [])])
+    cards = critic_pass_cards(tmp_path)
+    assert [c.title for c in cards] == ["Design check 1", "Design check 2"]
+    assert [c.tone for c in cards] == ["fail", "ok"]
+    assert stage_card(tmp_path, "critic_log.json") == cards[-1]
+
+
+def test_critic_pass_cards_are_numbered_by_position_not_iteration(tmp_path):
+    _write(tmp_path, "critic_log.json", [_entry(2, ["Endurance"]), _entry(2, [])])  # a repeated iteration number
+    assert [c.title for c in critic_pass_cards(tmp_path)] == ["Design check 1", "Design check 2"]
+
+
+def test_results_stage_cards_follow_the_pipeline_order(quick_run):
+    _, _, run_dir = quick_run
+    log = json.loads((run_dir / "critic_log.json").read_text())
+    titles = [c.title for c in results_stage_cards(run_dir)]
+    assert RESULT_STAGE_FILES == ("sizing.json", "bom.json", "aero.json", "cad.json")
+    assert titles == ["Sizing", "Parts", *(f"Design check {i + 1}" for i in range(len(log))), "Parts cost"]
+
+
+def test_results_stage_cards_put_the_flight_card_between_the_checks_and_the_cost(tmp_path):
+    _write(tmp_path, "critic_log.json", [_entry(0, [])])
+    _write(tmp_path, "sitl_report.json", {"passed": True, "attempts": [_attempt(1.0)]})
+    assert [c.title for c in results_stage_cards(tmp_path)] == ["Design check 1", "Simulated flight test"]
+
+
+def test_results_stage_cards_never_raise_on_an_empty_folder(tmp_path):
+    assert results_stage_cards(tmp_path / "missing") == []
+
+
+def test_a_non_object_critic_entry_is_skipped_with_a_warning(tmp_path, caplog):
+    _write(tmp_path, "critic_log.json", [_entry(0, ["Endurance"]), "junk", _entry(1, [])])
+    with caplog.at_level(logging.WARNING):
+        cards = critic_pass_cards(tmp_path)
+    assert [c.title for c in cards] == ["Design check 1", "Design check 3"]  # numbered by log position
+    assert any("critic_log.json" in r.getMessage() for r in caplog.records)
+
+
+def test_the_live_critic_card_still_shows_nothing_when_the_last_entry_is_bad(tmp_path):
+    """L16: Phase 3's live card is None for a bad last entry; it must not fall back to the previous pass."""
+    _write(tmp_path, "critic_log.json", [_entry(0, ["Endurance"]), "junk"])
+    assert stage_card(tmp_path, "critic_log.json") is None
+    assert len(critic_pass_cards(tmp_path)) == 1
+
+
+def test_critic_pass_cards_of_a_missing_or_malformed_log_are_empty(tmp_path):
+    assert critic_pass_cards(tmp_path) == []
+    _write(tmp_path, "critic_log.json", {"not": "a list"})
+    assert critic_pass_cards(tmp_path) == []

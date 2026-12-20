@@ -336,9 +336,4 @@ def render_review_panel(view: AgentRunView, outputs_root: Path, db_path: Path) -
 
 def render_assumptions_used(view: AgentRunView) -> None:
     """The run's own design assumptions (not the panel's current values)."""
-    changed = view.design_assumptions.non_default()
-    if not changed:
-        st.caption("Assumptions used: defaults")
-        return
-    st.caption("Assumptions used: " + ", ".join(f"{CHANGE_LABELS.get(name, name)} {value:g} (default {default:g})"
-                                                for name, (default, value) in changed.items()))
+    st.caption(results_summary.assumptions_used_text(view))

@@ -111,12 +111,8 @@ def _check_headline(failed: list[str], gate_count: int) -> str:
     return f"{len(failed)} of {gate_count} checks failed: {names}"
 
 
-def _critic_card(run_dir: Path) -> Optional[StageCard]:
-    log = read_json(run_dir / "critic_log.json")
-    if not isinstance(log, list) or not log or not isinstance(log[-1], dict):
-        logger.warning("critic_log.json in %s has no entries; no card", run_dir)
-        return None
-    entry: Mapping[str, Any] = log[-1]
+def _check_card(entry: Mapping[str, Any], title: str) -> StageCard:
+    """The card of one `critic_log.json` entry under `title`."""
     gates = gate_rows(entry.get("gates") or [])
     failed = [str(name) for name in entry.get("failed") or []]
     headline = _check_headline(failed, len(gates))
@@ -124,8 +120,32 @@ def _critic_card(run_dir: Path) -> Optional[StageCard]:
                   for row in gates)
     summary = entry.get("summary")
     notes = (*(str(change) for change in entry.get("changes") or []), *((str(summary),) if summary else ()))
-    return StageCard("check", f"Design check {int(entry.get('iteration', 0)) + 1}", "fail" if failed else "ok",
-                     headline, lines, notes)
+    return StageCard("check", title, "fail" if failed else "ok", headline, lines, notes)
+
+
+def _critic_card(run_dir: Path) -> Optional[StageCard]:
+    """The live card: the last pass, or None when the log's last entry is missing or not an object."""
+    log = read_json(run_dir / "critic_log.json")
+    if not isinstance(log, list) or not log or not isinstance(log[-1], dict):
+        logger.warning("critic_log.json in %s has no entries; no card", run_dir)
+        return None
+    return _check_card(log[-1], f"Design check {int(log[-1].get('iteration', 0)) + 1}")
+
+
+def critic_pass_cards(run_dir: Path) -> list[StageCard]:
+    """One card per `critic_log.json` entry, numbered by position in the log (a later pass can share an iteration number).
+
+    A non-object entry is skipped with a warning; a missing or malformed log gives no cards."""
+    log = read_json(run_dir / "critic_log.json")
+    if not isinstance(log, list):
+        return []
+    cards: list[StageCard] = []
+    for position, entry in enumerate(log, start=1):
+        if not isinstance(entry, dict):
+            logger.warning("critic_log.json in %s: entry %d is not an object; skipped", run_dir, position)
+            continue
+        cards.append(_check_card(entry, f"Design check {position}"))
+    return cards
 
 
 # ------------------------------------------------------------- simulated flight test ---
@@ -206,3 +226,18 @@ def stage_card(run_dir: Path, name: str) -> Optional[StageCard]:
     except Exception:  # a card is decoration: whatever is wrong with the file, the run goes on
         logger.exception("could not build the card for %s in %s", name, run_dir)
         return None
+
+
+RESULT_STAGE_FILES: Final[tuple[str, ...]] = ("sizing.json", "bom.json", "aero.json", "cad.json")
+
+
+def results_stage_cards(run_dir: Path) -> list[StageCard]:
+    """Every card of a finished run in pipeline order: the stage files, one card per critic pass, the simulated
+    flight test, then the parts cost. A card that cannot be built is left out; this never raises."""
+    cards = [card for name in RESULT_STAGE_FILES if (card := stage_card(run_dir, name)) is not None]
+    try:
+        cards.extend(critic_pass_cards(run_dir))
+    except Exception:  # the same rule as `stage_card`: a card is decoration
+        logger.exception("could not build the critic cards in %s", run_dir)
+    cards.extend(card for name in ("sitl_report.json", "cost.json") if (card := stage_card(run_dir, name)) is not None)
+    return cards

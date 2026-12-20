@@ -10,7 +10,7 @@ fabrication tests; plain helpers live in `tests/cad_helpers.py`. The LLM-env sna
 import os
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final, Iterator
 
 import pytest
 
@@ -135,3 +135,30 @@ def vtail_g2(kit_designs: dict) -> tuple[SizingOutput, SelectedBOM]:
 @pytest.fixture(scope="module")
 def vtail_g1_sizing(vtail_g1: tuple[SizingOutput, SelectedBOM]) -> SizingOutput:
     return vtail_g1[0]
+
+
+@pytest.fixture(scope="module")
+def quick_run(tmp_path_factory: pytest.TempPathFactory, catalog: Path) -> Iterator[tuple[Any, str, Path]]:
+    """One quick G1 run through the API; yields (client, run_id, run_dir) with the client still open.
+
+    fastapi is the optional `api` extra and the Docker image does not install it, so its imports stay inside the
+    fixture: a top-level import here would break collection of every test session without the extra."""
+    from src.ui.examples import G1_ELECTRIC_FW
+    from src.ui.presenters import form_defaults
+    from tests.api_helpers import api_client, api_settings, job_events
+
+    root = tmp_path_factory.mktemp("detail")
+    with api_client(api_settings(root, catalog)) as client:
+        job_id = client.post("/api/runs", json={"requirements": form_defaults(G1_ELECTRIC_FW),
+                                                "depth": "quick"}).json()["job_id"]
+        kind, done = job_events(client, job_id)[-1]
+        assert kind == "done"
+        yield client, done["run_id"], root / "outputs" / done["run_id"]
+
+
+@pytest.fixture(scope="module")
+def quick_view(quick_run: tuple[Any, str, Path]) -> Any:
+    """The `AgentRunView` of the quick G1 run."""
+    from src.ui.run_folder import load_run_view
+
+    return load_run_view(quick_run[2])

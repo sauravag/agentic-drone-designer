@@ -1,5 +1,6 @@
 """Shared helpers for the API tests: settings that point at a temp folder and a client that runs the lifespan."""
 import json
+import shutil
 from pathlib import Path
 from typing import Any, Final, Iterable, Iterator, Optional
 
@@ -36,3 +37,16 @@ def job_events(client: TestClient, job_id: str) -> list[tuple[str, dict[str, Any
     with client.stream("GET", f"/api/jobs/{job_id}/events") as response:
         assert response.status_code == 200
         return list(parse_sse(response.iter_lines()))
+
+
+def copy_run(run_dir: Path, run_id: str) -> Path:
+    """Copy a finished run's folder beside it under a new id (so a test can damage it)."""
+    copy = run_dir.parent / run_id
+    shutil.copytree(run_dir, copy)
+    return copy
+
+
+def edit_summary(folder: Path, **changes: object) -> None:
+    """Rewrite a run folder's run_summary.json with `changes` applied."""
+    summary = json.loads((folder / "run_summary.json").read_text())
+    (folder / "run_summary.json").write_text(json.dumps({**summary, **changes}))
