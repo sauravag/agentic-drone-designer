@@ -197,13 +197,15 @@ def run_detail(view: AgentRunView, origin: Optional[OriginRecord],
         raise UnsupportedRunError("this view has no run folder")
     view = _without_stray_report(view)
     out_dir, run_id = Path(view.out_dir), view.run_id
+    viewer_url = f"{run_url(run_id)}/viewer" if is_regular_file(out_dir / VIEWER_FILE) else None
     return {
         "run_id": run_id, "status": view.status, "message": view.message or None,
         "depth": run_depth_of(view), "origin": origin.model_dump(mode="json") if origin else None,
         "chat": _chat(chat), "record": _record(view), "summary": _summary(view),
         "tables": _tables(view), "texts": _texts(view),
         "report_markdown": read_report(out_dir, view.report_path), "files": _files(run_id, out_dir),
-        "viewer_url": f"{run_url(run_id)}/viewer" if is_regular_file(out_dir / VIEWER_FILE) else None,
+        "viewer_url": viewer_url, "viewer_download_url": None if viewer_url is None else f"{viewer_url}?download=true",
+        "archive_url": f"{run_url(run_id)}/archive",
         "charts": _charts(view, out_dir), "stages": [card.to_json() for card in results_stage_cards(out_dir)],
     }
 
@@ -212,4 +214,4 @@ def running_placeholder(run_id: str) -> dict[str, Any]:
     """The run JSON of the active run before its requirements.json exists: every key, nothing loaded yet."""
     return {"run_id": run_id, "status": STATUS_RUNNING, "message": None, "depth": None, "origin": None, "chat": [],
             "record": None, "summary": None, "tables": None, "texts": None, "report_markdown": None, "files": [],
-            "viewer_url": None, "charts": None, "stages": []}
+            "viewer_url": None, "viewer_download_url": None, "archive_url": None, "charts": None, "stages": []}

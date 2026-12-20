@@ -9,17 +9,19 @@ from typing import Any, Final, Iterator, Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
 from src import pipeline
-from src.api.errors import HTTP_CONFLICT, HTTP_INTERNAL, HTTP_NOT_FOUND, INTERNAL_MESSAGE, ApiError
+from src.api.errors import (HTTP_CONFLICT, HTTP_INTERNAL, HTTP_NOT_FOUND, HTTP_PAYLOAD_TOO_LARGE, INTERNAL_MESSAGE,
+                            ApiError)
 from src.api.jobs import JobManager, JobQueueFull
 from src.api.run_detail import running_placeholder, run_detail
 from src.api.run_service import ClarificationNeeded, RunRequest, RunSpec, build_spec
 from src.api.settings import ApiSettings
 from src.api.sse import job_stream
 from src.api.stage_cards import stage_card
+from src.ui.design_archive import ZIP_MIME, build_zip, zip_name
 from src.ui.progress import plan_steps
 from src.ui.run_files import RunFile, open_run_file, resolve_download
 from src.ui.run_folder import (STATUS_RUNNING, UnsupportedRunError, load_run_view, read_chat, read_origin,
@@ -37,6 +39,13 @@ SSE_HEADERS: Final[dict[str, str]] = {"Cache-Control": "no-store", "X-Accel-Buff
 UNKNOWN_RUN_MESSAGE: Final[str] = "No such run (it may have been moved or deleted, or it cannot be opened here)."
 UNKNOWN_FILE_MESSAGE: Final[str] = "No such file in this run."
 NO_VIEWER_MESSAGE: Final[str] = "This run has no 3D viewer."
+ARCHIVE_UNAVAILABLE_MESSAGE: Final[str] = "This run's files cannot be zipped."
+RUN_STILL_WRITING_MESSAGE: Final[str] = "This run is still being written; download it when it finishes."
+ARCHIVE_TOO_LARGE_MESSAGE: Final[str] = "This run is too large to download as one zip; download its files one by one."
+# A run folder holds a few MB (STEP files and a viewer); the zip is built in memory, so refuse a folder whose files
+# add up to more than this rather than let one request exhaust the server.
+MAX_ARCHIVE_BYTES: Final[int] = 256 * 1024 * 1024
+VIEWER_DOWNLOAD_DISPOSITION: Final[str] = 'attachment; filename="viewer.html"'
 NOSNIFF: Final[dict[str, str]] = {"X-Content-Type-Options": "nosniff"}
 # Decision 10: an opaque origin even when the page is opened directly (the iframe adds its own sandbox in Phase 4),
 # and nothing loads from anywhere: the page is self-contained (inline script and style, three.js as data: modules
@@ -198,9 +207,48 @@ def get_run_file(run_id: str, path: str, request: Request) -> StreamingResponse:
 
 
 @router.get("/api/runs/{run_id}/viewer")
-def get_run_viewer(run_id: str, request: Request) -> StreamingResponse:
-    """viewer.html (a regular file, never through a link, never a FIFO) in a sandbox with an opaque origin."""
+def get_run_viewer(run_id: str, request: Request, download: bool = False) -> StreamingResponse:
+    """viewer.html (a regular file, never through a link, never a FIFO) in a sandbox with an opaque origin;
+    `?download=true` adds an attachment disposition (a fixed filename) so the browser saves it."""
     opened = open_run_file(_run_dir(request, run_id, NO_VIEWER_MESSAGE), VIEWER_FILE)
     if opened is None:
         raise ApiError(HTTP_NOT_FOUND, "not_found", NO_VIEWER_MESSAGE)
-    return _stream(opened, VIEWER_MEDIA_TYPE, VIEWER_HEADERS)
+    headers = {**VIEWER_HEADERS, "Content-Disposition": VIEWER_DOWNLOAD_DISPOSITION} if download else VIEWER_HEADERS
+    return _stream(opened, VIEWER_MEDIA_TYPE, headers)
+
+
+def _folder_bytes(run_dir: Path) -> int:
+    """The summed size of the regular files under the run folder (links are not followed or counted)."""
+    total = 0
+    for path in run_dir.rglob("*"):
+        if path.is_file() and not path.is_symlink():
+            total += path.stat().st_size
+    return total
+
+
+@router.get("/api/runs/{run_id}/archive")
+def get_run_archive(run_id: str, request: Request) -> Response:
+    """The run as one zip, the one Streamlit offers (design.json plus every regular file in the run folder; links
+    and files outside the folder are skipped by `build_zip`). The active run is 409; a run that cannot be zipped
+    (unsupported, folder gone, a file that cannot be read) is 404 in words; a record that does not validate is 500."""
+    run_dir = _run_dir(request, run_id)
+    jobs: JobManager = request.app.state.jobs
+    if jobs.active_run_id() == run_id:
+        raise ApiError(HTTP_CONFLICT, "busy", RUN_STILL_WRITING_MESSAGE)
+    try:
+        view = load_run_view(run_dir)
+    except UnsupportedRunError as exc:
+        logger.warning("run %s cannot be zipped: %s", run_id, exc)
+        raise ApiError(HTTP_NOT_FOUND, "not_found", ARCHIVE_UNAVAILABLE_MESSAGE) from None
+    except ValueError:  # a record that does not validate: a server fault, as in GET /api/runs/{id}
+        logger.exception("run %s could not be read for its zip", run_id)
+        raise ApiError(HTTP_INTERNAL, "internal", INTERNAL_MESSAGE) from None
+    try:
+        if _folder_bytes(run_dir) > MAX_ARCHIVE_BYTES:
+            raise ApiError(HTTP_PAYLOAD_TOO_LARGE, "too_large", ARCHIVE_TOO_LARGE_MESSAGE)
+        body = build_zip(view)
+    except (ValueError, OSError) as exc:  # a path outside the folder, the folder gone, or a file that cannot be read
+        logger.warning("run %s cannot be zipped: %s", run_id, exc)
+        raise ApiError(HTTP_NOT_FOUND, "not_found", ARCHIVE_UNAVAILABLE_MESSAGE) from None
+    return Response(body, media_type=ZIP_MIME, headers={**NOSNIFF, "Cache-Control": "no-store",
+                                                        "Content-Disposition": _attachment(zip_name(view))})
