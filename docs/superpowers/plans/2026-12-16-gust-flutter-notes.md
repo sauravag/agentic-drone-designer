@@ -1019,3 +1019,69 @@ Split proof: host `fix1/run_before.log` (HEAD: test_fabrication_kit + test_aero_
 before the split, so it is not caused by it. Importers of the moved helpers and the touched rows (`importers_run.log`):
 348 passed, 3 skipped.
 
+
+## Acceptance (Task 18, 2026-12-20)
+
+Full agent runs in the Docker image, SITL on, gust cases on (`pipeline.run_sitl`: `SitlConfig(gust_cases=True,
+gust_rating_ms=sizing.gust_rating_ms)`): `python -m src.main --spec FILE` with each `src/ui/examples.py` mission dumped
+to JSON (`tests.reference_designs.CASES`). `--spec` runs use no LLM (`src/main.py` `_context`: `llm=None`); the provider
+variables were passed by name only (`-e OPENROUTER_API_KEY -e ANTHROPIC_API_KEY -e ISR_FORGE_LLM_PROVIDER
+-e ISR_FORGE_MODEL`). Logs and the per-run records: `.superpowers/sdd/2026-12-16-gust-flutter/task18-logs/runs/<key>/`
+(`run.log`, `record.md`). "Recovery 6.00 s" means not settled inside the 6.0 s window (reported, never gated: user ruling
+2026-12-19).
+
+| Design | Run id | Status | Iter. | Sized / as-built MTOW | Gates that failed | Critic's moves |
+|---|---|---|---|---|---|---|
+| g1 | 20261220T114012Z-g1-electric-fixed-wing | converged | 1 | 4.649 / 4.661 kg | iter. 0: lift_to_drag, wing_capacity | cd0_correction_area_m2 0 → 0.0025 (VSPAERO CD0 0.0262 vs sizing 0.0189); root ×1 → ×1.03 |
+| g1_vtail | 20261220T114012Z-g1-v-tail-pusher-fixed-wing | converged | 0 | 5.129 / 5.092 kg | none | none |
+| g2_vtail | 20261220T114530Z-g2-v-tail-pusher-quadplane | converged | 0 | 27.619 / 27.579 kg | none | none (no kit: Group 3; flutter, structure not gated) |
+| g3 | 20261220T114530Z-g3-hybrid-quadplane | not converged | 1 | 334.867 / 334.883 kg | lift_to_drag +29 % (band ±15 %) | tail_volume_h 0.5 → 0.4; reserve 0.10 → 0.15; then no fix (the known G3 high side, `tests/test_aero_cad.py` `LD_HIGH_SIDE_CASES`: parked-rotor drag VSPAERO does not see); SITL not flown |
+| g1_hand | 20261220T114530Z-g1-hand-launched-fixed-wing | not converged | 2 | 5.983 / 6.384 kg | as_built_agreement: +6.7 % (±3 %), stall 8.61 m/s at 6.384 kg > 8.33 m/s hand-launch cap | AR 12 → 10.4 → 9.07 (wing_capacity); then no automatic fix; SITL not flown |
+| g1_epp_hand (default cap 8) | 20261220T114012Z-g1-hand-launched-epp-fixed-win | not converged | 8 | did not size | pipeline (EPP wing does not close: socket / insertion at 8.6 kg) | root ×1.03 … ×1.15, pod width 0.148 m, AR 10.43; the iteration cap (8) came before the levers ended, so the gust-rating fallback never ran |
+| g1_epp_hand (`--max-iterations 20`) | 20261220T115154Z-g1-hand-launched-epp-fixed-win | not converged | 10 | 3.796 / 4.065 kg (rated 9.0 m/s) | iter. 9 levers ended at 15.8 kg; iter. 10 as_built_agreement: +7.1 %, stall 8.62 m/s at 4.065 kg > 8.33 m/s cap | levers as above, then pod 0.182 m; iter. 9 levers put back and rated to 9.0 m/s; then no automatic fix; SM 0.090 (band 0.08–0.14, the SM gate acted before SITL); SITL not flown |
+
+Structure (report "Gust loads and flutter"; kit designs only):
+
+| Design | Wing gust n at V_C / V_Cmax | Tail panel loads (gust vs R35) | Flutter margins (1.22 V_D = 31.5 m/s TAS at 500 m) |
+|---|---|---|---|
+| g1 | 6.16 / 4.25 (U 15.2 / 7.6 m/s, K_g 0.71) | htail 13.7 N vs 12.4 (gust governs); vtail 23.2 vs 23.7 (R35) | wing 0.70 (advisory, AR 5.7); htail 1.17; vtail 1.40 |
+| g1_vtail | 6.11 / 4.22 (K_g 0.70) | vtail_pair 25.0 N vs 27.2 (R35) | wing 0.85 (advisory, AR 5.7); vtail_pair 1.06 |
+| g1_hand | 8.00 / 5.41 (K_g 0.38) | htail 49.2 vs 33.5 (gust); vtail 104.3 vs 48.6 (gust) | wing 1.13 (advisory, AR 4.4); htail 1.04; vtail 1.05 |
+| g1_epp_hand (cap 20) | 6.03 / 4.17 (U 9.0 / 4.5 m/s rated, K_g 0.48) | vtail_pair 36.4 vs 29.8 (gust) | wing 0.88 (advisory, AR 5.8); vtail_pair 1.13 |
+
+SITL gust cases (every flown design 9 of 9; bank limit ±45°, pitch ±20°; none stalled at the window end):
+
+| Design (attempts, gain) | Plant | vertical_gust: bank, pitch, track/alt recovery | lateral_gust | crosswind |
+|---|---|---|---|---|
+| g1 (1, ×1.0) | nominal | 0.1°, -10.4..14.7°, 0.00/6.00 s | 5.6°, 2.0..6.5°, 6.00/3.36 s | 3.0°, 3.0..3.6°, 6.00/6.00 s |
+| | hot | 0.1°, -6.4..14.1°, 6.00/6.00 s | 6.0°, 1.6..7.0°, 1.88/3.16 s | 2.8°, 3.0..3.5°, 6.00/6.00 s |
+| | sluggish | 0.2°, -13.8..12.1°, 0.00/6.00 s | 5.2°, 1.6..6.3°, 6.00/6.00 s | 3.3°, 2.9..3.9°, 6.00/6.00 s |
+| g1_vtail (2, ×1.333) | nominal | 0.1°, -7.9..13.8°, 6.00/6.00 s | 6.7°, 1.6..7.7°, 6.00/2.98 s | 3.4°, 2.9..3.7°, 6.00/6.00 s |
+| | hot | 0.1°, -6.0..13.2°, 0.00/6.00 s | 6.7°, 1.9..7.4°, 5.46/2.50 s | 3.1°, 2.8..3.6°, 6.00/6.00 s |
+| | sluggish | 0.1°, -13.0..11.5°, 6.00/6.00 s | 6.5°, 0.8..7.3°, 6.00/2.74 s | 3.8°, 2.8..4.0°, 6.00/6.00 s |
+| g2_vtail (1, ×1.0) | nominal | 0.2°, -4.1..12.0°, 6.00/6.00 s | 6.7°, 1.3..7.5°, 6.00/3.15 s | 3.7°, 3.4..4.2°, 6.00/6.00 s |
+| | hot | 0.2°, -2.1..11.3°, 6.00/5.55 s | 7.0°, 1.1..7.6°, 6.00/1.83 s | 3.3°, 3.3..4.1°, 6.00/6.00 s |
+| | sluggish | 0.2°, -8.4..13.0°, 6.00/6.00 s | 6.3°, 1.7..7.2°, 6.00/3.03 s | 4.0°, 3.4..4.4°, 6.00/6.00 s |
+
+Conditional STOP (plan Step 4): not triggered. No design failed the gust cases; under the user's safety-only ruling
+(2026-12-19) recovery time is reported, never gated, so a recovery-only failure cannot occur. Most recoveries exceed the
+3.0 s reference (table above).
+
+The g1_hand stall (ledger, Task 7 fix round 1): the agent loop does not handle it. After the capacity walk to AR 9.07 the
+as-built gate fails on the stall cap (8.61 m/s) and the critic has no lever for it, so the run stops not converged. The
+rated EPP design ends the same way (8.62 m/s).
+
+The Docker-only `tests/test_aero_cad.py::test_e2e_vspaero_derivatives_are_physical[g1]` (carried from Task 17): the
+assertion that fails is the L/D band, not a derivative sign (deviations -0.1655 cruise, -0.1520 loiter, band ±0.15).
+It passes at the branch base 75a2c87 (3 passed, `task18-logs/derivatives_base.log`). Sizing is identical at both (MTOW
+4.2779 kg, CD0 0.018901); VSPAERO's CD0 moves 0.024253 → 0.026198 (`ld_probe_*.log`), all from the fuselage: wetted area
+0.3854 → 0.4847 m² at the same length, pod 163.8 → 203.7 mm (`cd0_probe_*.log`). Mechanism (`trail_probe_head.log`):
+under the V_C gust g1 at default knobs has a 12/14 mm root with bonded inserts whose socket refuses at every pod from
+139.8 mm (56 N·m); `kit_pod._kit_gate_diameter_m` then keeps "the smallest pod refused only by the check that still
+refuses at the last step", comparing refusals as text (`refusal_kind`). The last step (203.7 mm) carries the
+multi-root wrapper "(the 12x10 mm root; the other roots tried were refused too: …)" the earlier steps do not, so the
+same socket check counts as a different refusal and the near-cap pod is kept. That rule and wrapper are on master
+(6dda1db); this branch's gust loads are what make g1-default reach it. At the lever end (root ×1.06) the kit builds on
+165.5 mm and the deviation is -0.1409 / -0.1315 (inside the band). The same wide pod is what g1's full run measured at
+iteration 0 (VSPAERO CD0 0.0262) and booked as a CD0 correction of +0.0067 that stayed after the kit returned.
+Not fixed here (product pod rule, a choice for the user); the test stays failing with this cause recorded.
