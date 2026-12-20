@@ -7,6 +7,7 @@ import { RUN_DETAIL, rawRunDetail } from "../test/fixtures";
 import { GATE_STATUS_WORDS, gateStatusWord } from "./GatesPanel";
 import { OverviewPanel } from "./OverviewPanel";
 import {
+  NO_COST_TEXT, NO_GATES_TEXT, NO_MASS_TEXT,
   FLIGHT_NOT_RUN_TEXT, MORE_RESULTS, NO_VIEWER_TEXT, SIZING_NOT_RUN_TEXT, TECHNICAL_DETAIL,
 } from "./resultsCopy";
 import { stagesSummaryText } from "./StagesList";
@@ -109,7 +110,7 @@ test("asked and got, the checks line and the assumptions", () => {
   show();
   expect(screen.getByRole("heading", { name: "What you asked for and what you got" })).toBeInTheDocument();
   expect(screen.getByText("Range")).toBeInTheDocument();
-  expect(screen.getAllByText("Checks: 5 passed · simulated flight: passed")).toHaveLength(2);
+  expect(screen.getAllByText("Checks: 5 passed · simulated flight: passed")).toHaveLength(1);
   expect(screen.getByText("Custom payload (1 kg, 15 W)")).toBeInTheDocument();
   expect(screen.getByText("Assumptions used: defaults")).toBeInTheDocument();
   const folded = screen.getByText("Assumptions made while reading the request").closest("details");
@@ -120,10 +121,11 @@ test("asked and got, the checks line and the assumptions", () => {
 test("a quick run's overview has no 3D, flight or cost panels and says why", () => {
   const raw = rawRunDetail();
   raw.scene_url = null; raw.charts.flight_trace = null; raw.charts.cost_by_group = null; delete raw.tables.fcs;
+  raw.stages = raw.stages.filter((card: { stage: string }) => card.stage !== "flight");
   render(<OverviewPanel detail={asRunDetail(raw)} missionName="Demo" onOpenFiles={vi.fn()} />);
   expect(screen.getByText(NO_VIEWER_TEXT)).toBeInTheDocument();
   expect(screen.getByText(FLIGHT_NOT_RUN_TEXT)).toBeInTheDocument();
-  expect(screen.queryByRole("heading", { name: "Cost by group" })).toBeNull();
+  expect(screen.getByText(NO_COST_TEXT)).toBeInTheDocument();
   expect(screen.queryByTestId("three-d")).toBeNull();
 });
 
@@ -167,7 +169,7 @@ test("the gust branch's structure and gust_flight tables are placed by Task 14, 
   expect(screen.queryByRole("heading", { name: MORE_RESULTS })).toBeNull();
 });
 
-test("leaving the overview unmounts the 3D view, and so does a different run", async () => {
+test("hiding the overview unmounts the 3D view", async () => {
   unmounted.mockClear();
   function Host() {
     const [isOpen, setIsOpen] = useState(true);
@@ -191,4 +193,52 @@ test("a run with no tiles and no stages draws neither", () => {
   show(asRunDetail(raw));
   expect(screen.queryByLabelText("Key numbers")).toBeNull();
   expect(screen.queryByText(/How the design was reached/)).toBeNull();
+});
+
+test("a new scene URL unmounts the old view first", () => {
+  unmounted.mockClear();
+  const { rerender } = show();
+  const raw = rawRunDetail();
+  raw.scene_url = "/api/runs/other/scene";
+  rerender(<OverviewPanel detail={asRunDetail(raw)} missionName="Demo" onOpenFiles={vi.fn()} />);
+  expect(unmounted).toHaveBeenCalledWith("/api/runs/20261219T101500Z-g1-demo/scene");
+  expect(screen.getByTestId("three-d")).toHaveTextContent("/api/runs/other/scene");
+});
+
+test("a failed run with no summary still shows its banner, warnings, stages and extra tables", () => {
+  const raw = rawRunDetail();
+  raw.summary = null;
+  raw.texts.experimental_banner = "Experimental result";
+  raw.texts.warnings = ["Sizing stopped early"];
+  raw.tables.rotor_wash = { columns: ["Item"], rows: [["x"]] };
+  show(asRunDetail(raw));
+  expect(screen.getByText(SIZING_NOT_RUN_TEXT)).toBeInTheDocument();
+  expect(screen.getByText("Experimental result")).toBeInTheDocument();
+  expect(screen.getByText("Sizing stopped early")).toBeInTheDocument();
+  expect(screen.getByText(stagesSummaryText(RUN_DETAIL.stages.length))).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "rotor wash" })).toBeInTheDocument();
+});
+
+test("empty mass and cost data say so in words", () => {
+  const raw = rawRunDetail();
+  raw.charts.mass_budget = null; raw.charts.cost_by_group = [];
+  show(asRunDetail(raw));
+  expect(screen.getByText(NO_MASS_TEXT)).toBeInTheDocument();
+  expect(screen.getByText(NO_COST_TEXT)).toBeInTheDocument();
+});
+
+test("a flight card without a trace or table still counts as a run and shows its headline", () => {
+  const raw = rawRunDetail();
+  raw.charts.flight_trace = null; delete raw.tables.fcs;
+  show(asRunDetail(raw));
+  const flight = screen.getByRole("region", { name: "Simulated flight test" });
+  expect(within(flight).getByText("Passed on attempt 2 of 2")).toBeInTheDocument();
+  expect(screen.queryByText(FLIGHT_NOT_RUN_TEXT)).toBeNull();
+});
+
+test("an empty gates list says no detail was recorded", () => {
+  const raw = rawRunDetail();
+  raw.summary.gates = [];
+  show(asRunDetail(raw));
+  expect(screen.getByText(NO_GATES_TEXT)).toBeInTheDocument();
 });

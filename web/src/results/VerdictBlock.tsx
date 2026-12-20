@@ -1,4 +1,4 @@
-import type { RunSummary, RunTexts } from "../api/types";
+import type { RunSummary, RunTexts, RunVerdict } from "../api/types";
 import { TextList } from "./DataTableView";
 import { CLOSEST_FIXES, TECHNICAL_DETAIL, WARNINGS_HEADING } from "./resultsCopy";
 import "./Overview.css";
@@ -19,16 +19,30 @@ export function verdictTone(kind: string): VerdictTone {
 }
 
 interface VerdictBlockProps {
-  summary: RunSummary;
+  summary: RunSummary | null;
   texts: RunTexts;
 }
 
 /** The verdict in words: the label is the tone, so colour never carries it alone. */
 export function VerdictBlock({ summary, texts }: VerdictBlockProps) {
-  const { verdict } = summary;
+  const verdict = summary?.verdict ?? null;
   return (
     <section className="verdict-block" aria-label="Verdict">
       {texts.experimental_banner !== null && <p className="verdict-banner">{texts.experimental_banner}</p>}
+      {verdict !== null && <VerdictBody verdict={verdict} />}
+      {texts.warnings.length > 0 && (
+        <>
+          <h3>{WARNINGS_HEADING}</h3>
+          <TextList items={texts.warnings} label={WARNINGS_HEADING} />
+        </>
+      )}
+    </section>
+  );
+}
+
+function VerdictBody({ verdict }: { verdict: RunVerdict }) {
+  return (
+    <>
       <p className="verdict-line">
         <span className={`verdict-pill tone-${verdictTone(verdict.kind)}`}>{verdict.label}</span>{" "}
         <span className="verdict-sentence">{verdict.sentence}</span>
@@ -51,12 +65,6 @@ export function VerdictBlock({ summary, texts }: VerdictBlockProps) {
           <TextList items={verdict.technical} label={TECHNICAL_DETAIL} />
         </details>
       )}
-      {texts.warnings.length > 0 && (
-        <>
-          <h3>{WARNINGS_HEADING}</h3>
-          <TextList items={texts.warnings} label={WARNINGS_HEADING} />
-        </>
-      )}
-    </section>
+    </>
   );
 }

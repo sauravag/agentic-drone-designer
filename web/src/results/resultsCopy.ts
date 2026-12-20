@@ -26,3 +26,7 @@ export const KNOWN_TABLE_KEYS: ReadonlySet<string> = new Set([
   "link_budget", "power_budget", "wiring_pod",
   "structure", "gust_flight",
 ]);
+
+export const NO_MASS_TEXT = "No mass budget was recorded for this run.";
+export const NO_COST_TEXT = "No parts were priced for this run.";
+export const NO_GATES_TEXT = "No design-check detail was recorded for this run.";

@@ -1,4 +1,5 @@
 import type { GateLine } from "../api/types";
+import { NO_GATES_TEXT } from "./resultsCopy";
 import "./Overview.css";
 
 export const GATE_STATUS_WORDS: Record<string, string> = { pass: "Passed", fail: "Failed", "not gated": "Not applicable" };
@@ -13,6 +14,7 @@ export function GatesPanel({ gates, checks }: { gates: GateLine[]; checks: strin
     <div className="gates-panel">
       <h3>Design checks</h3>
       <p>{checks}</p>
+      {gates.length === 0 && <p>{NO_GATES_TEXT}</p>}
       <ul className="gate-list">
         {gates.map((gate, i) => (
           <li key={i} className={`gate gate-${gate.status === "fail" ? "fail" : "other"}`}>
