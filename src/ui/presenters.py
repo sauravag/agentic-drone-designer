@@ -11,7 +11,6 @@ from typing import Any, Final, Mapping, Optional, Sequence
 from pydantic import ValidationError
 
 from src.agent.critic import iteration_label
-from src.agent.critic import iteration_label
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W
 from src.schemas.components import SelectedBOM

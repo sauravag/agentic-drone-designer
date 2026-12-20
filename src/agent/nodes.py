@@ -60,6 +60,8 @@ MAX_ITERATIONS: Final[int] = 8  # SRS hard cap on critic loops
 EXPLORING_MESSAGE: Final[str] = "compile_report: exploring options that close the design"
 REPORT_MESSAGE: Final[str] = "compile_report: writing design_report.md"
 PDF_MESSAGE: Final[str] = "compile_report: writing design_report.pdf"
+# a knob at its bound in a pass that moved nothing (Task 15 re-review)
+NO_FIX_LEFT: Final[str] = "; no automatic fix left"
 CAD_FAILED_REASON: Final[str] = "aero/CAD stage failed"  # the airframe cost line when the final CAD stage failed
 Update = dict[str, Any]
 ArtifactCallback = Callable[[str, str], None]
@@ -505,8 +507,9 @@ def _adjust(state: DesignState, gates: list[critic.GateResult], failed: list[cri
         changes = []
     stuck: list[str] = critic.unfixable(gates, cad, stage, band=band, sm_knob=knob, measured=measured, sizing=sizing,
                                         capacity=capacity, fcs=fcs)
-    notes = critic.knobs_at_bound(current, propulsion, gates, cad, stage, assumptions, band=band, sm_knob=knob,
-                                  sizing=sizing, capacity=capacity, fcs=fcs) + ([conflict] if conflict else [])
+    bound = critic.knobs_at_bound(current, propulsion, gates, cad, stage, assumptions, band=band, sm_knob=knob,
+                                  sizing=sizing, capacity=capacity, fcs=fcs)
+    notes = [f"{note}{'' if changes else NO_FIX_LEFT}" for note in bound] + ([conflict] if conflict else [])
     entry["summary"] = _critic_summary(decision.summary, stuck, notes, capacity, measured)
     entry["changes"] = [f"{c.knob} {c.old:.3g} -> {c.new:.3g} ({c.source}: {c.reason})" for c in changes]
     entry["applied"] = [asdict(c) for c in changes]
@@ -528,7 +531,7 @@ def _critic_summary(llm_summary: str, stuck: list[str], notes: list[str], capaci
     return summary + "".join(f" {note}." for note in notes)
 
 
-def _pin_update(req:Optional[OperationalRequirements], sizing: Optional[SizingOutput], overrides: dict[str, float],
+def _pin_update(req: Optional[OperationalRequirements], sizing: Optional[SizingOutput], overrides: dict[str, float],
                 measured: Optional[DragCorrection]) -> Update:
     """The pin after this pass: booking a correction pins the measured powertrain and why "auto" chose it; a take-back
     to zero unpins it (no correction is left to hold the powertrain); anything else leaves the pin as it is."""

@@ -555,12 +555,12 @@ def knobs_at_bound(overrides: dict[str, float], propulsion: str, gates: list[Gat
                    sm_knob: str, sizing: Optional[SizingOutput] = None, capacity: Optional[CapacityPlan] = None,
                    fcs: Optional[FCSArtifacts] = None) -> list[str]:
     """A note for each rule fix whose knob is already at the end of its OVERRIDE_BOUNDS in the fix's direction, so
-    the step cannot move it, e.g. "tail_volume_v is at its bound (0.1); no automatic fix left"."""
+    the step cannot move it, e.g. "tail_volume_v is at its bound (0.1)"; the caller says when no fix is left."""
     notes: list[str] = []
     for adj in _rule_fixes(gates, cad, stage, band, sm_knob, sizing, capacity, fcs):
         old: float = _current(adj.knob, overrides, propulsion, assumptions)
         if abs(_step(adj.knob, adj.direction, old) - old) <= VALUE_TOLERANCE:
-            notes.append(f"{adj.knob} is at its bound ({old:g}); no automatic fix left")
+            notes.append(f"{adj.knob} is at its bound ({old:g})")
     return list(dict.fromkeys(notes))
 
 
