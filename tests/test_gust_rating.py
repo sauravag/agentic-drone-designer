@@ -357,3 +357,25 @@ def test_the_search_docstrings_drop_the_monotone_claim_and_say_it_returns_a_clos
     search_doc = inspect.getdoc(gust_rating_module.search_gust_rating) or ""
     assert "monotone" not in module_doc and "monotone" not in search_doc
     assert "largest" not in search_doc and "a closing rating" in search_doc
+
+
+# Final review fix: every design error is "this rating does not close", never a crash of the search.
+from src.pipeline import DESIGN_ERRORS, PipelineError  # noqa: E402
+from src.tools.database.matcher import ComponentNotFoundError  # noqa: E402
+
+
+def test_the_not_closing_errors_cover_every_design_error_but_the_pipelines_own():
+    covered = set(gust_rating_module.NOT_CLOSING_ERRORS)
+    missing = {e for e in DESIGN_ERRORS if not any(issubclass(e, c) for c in covered)}
+    assert missing == {PipelineError}  # defined in pipeline (an import cycle); size_as_built never raises it
+
+
+def test_a_design_error_at_a_trial_rating_means_it_does_not_close(monkeypatch):
+    def fake(req, overrides, assumptions, settings, db_path):
+        if overrides[GUST_RATING_KEY] < GUST_UDE_AT_VC_MS:
+            raise ComponentNotFoundError("no motor fits at this rating")
+        raise AssertionError("the full standard is not under test")
+
+    monkeypatch.setattr(gust_rating_module, "size_as_built", fake)
+    closes = gust_rating_module.rating_closes(CASES["g1"], {}, None, SETTINGS, None, None)
+    assert closes(10.0) is False

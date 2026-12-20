@@ -24,9 +24,18 @@ from src.schemas.assumptions import DesignAssumptions
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.knobs import GUST_RATING_KEY
 from src.schemas.requirements import OperationalRequirements
+from src.tools.aero_cad.cad_packer import CADPackingError
+from src.tools.aero_cad.stability import AeroAnalysisError
 from src.tools.as_built.closure import size_as_built
+from src.tools.database.errors import GensetBookingMismatchError
+from src.tools.database.matcher import ComponentNotFoundError
+from src.tools.electrical.placement import IncompleteAvionicsError
 from src.tools.fabrication.tubes import KitUnavailable
+from src.tools.flight_control.flight_model import FlightModelError
+from src.tools.flight_control.param_generator import ParamGenerationError
+from src.tools.flight_control.runtime import SitlValidationError
 from src.tools.sizing.errors import SizingDivergenceError, SparTubeError
+from src.tools.sizing.topology import GroupClassificationError
 from src.tools.structures.gust_basis import GUST_UDE_AT_VC_MS, GUST_UDE_AT_VCMAX_MS
 
 GUST_RATING_FLOOR_MS: Final[float] = GUST_UDE_AT_VCMAX_MS
@@ -34,6 +43,14 @@ GUST_RATING_RESOLUTION_MS: Final[float] = 0.1
 _GRID_STEPS: Final[int] = round((GUST_UDE_AT_VC_MS - GUST_RATING_FLOOR_MS) / GUST_RATING_RESOLUTION_MS)
 MAX_RATING_EVALUATIONS: Final[int] = 2 + math.ceil(math.log2(_GRID_STEPS))
 _GRID_DECIMALS: Final[int] = 1
+# Every design error a trial rating can raise is "does not close", not a crash: `pipeline.DESIGN_ERRORS` (listed here
+# because pipeline imports this package; tests/test_gust_rating.py pins the two together, PipelineError excepted: it
+# lives in pipeline and nothing under size_as_built raises it) plus the sizing and kit refusals the search met first.
+NOT_CLOSING_ERRORS: Final[tuple[type[Exception], ...]] = (
+    SizingDivergenceError, SparTubeError, KitUnavailable, GroupClassificationError, ComponentNotFoundError,
+    CADPackingError, AeroAnalysisError, FlightModelError, ParamGenerationError, SitlValidationError,
+    IncompleteAvionicsError, GensetBookingMismatchError,
+)
 
 
 def _grid(k: int) -> float:
@@ -67,7 +84,7 @@ def rating_closes(req: OperationalRequirements, overrides: Mapping[str, float], 
     def closes(rating_ms: float) -> bool:
         try:
             closed = size_as_built(req, {**overrides, GUST_RATING_KEY: rating_ms}, assumptions, settings, db_path)
-        except (SizingDivergenceError, SparTubeError, KitUnavailable):
+        except NOT_CLOSING_ERRORS:
             return False
         within = limit_kg is None or closed.sizing.mtow_kg <= limit_kg
         return closed.built is not None and within
