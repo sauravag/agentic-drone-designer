@@ -36,3 +36,4 @@
 .connection-notice { border: 1px solid var(--line2); border-radius: 6px; padding: 0.5rem 0.75rem; }
 .technical-log summary { cursor: pointer; }
 .technical-log ol { overflow-x: auto; font-size: 0.8125rem; }
+.progress-step-stopped { font-weight: 600; }

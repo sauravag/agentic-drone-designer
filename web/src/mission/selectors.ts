@@ -34,9 +34,14 @@ export function fieldsSetCount(state: MissionState): number {
  * Every assumption, or `null` when all are at their defaults. Call it only once the assumptions are
  * valid: a blank value is a programming error here, never silently replaced by its default.
  */
+/** True while every design assumption still holds its default (a blank one does not). */
+export function assumptionsAtDefault(state: MissionState): boolean {
+  return Object.keys(state.assumptionDefaults).every((k) => Object.is(state.assumptions[k], state.assumptionDefaults[k]));
+}
+
 export function changedAssumptions(state: MissionState): Record<string, number> | null {
+  if (assumptionsAtDefault(state)) return null;
   const keys = Object.keys(state.assumptionDefaults);
-  if (keys.every((k) => Object.is(state.assumptions[k], state.assumptionDefaults[k]))) return null;
   return Object.fromEntries(keys.map((k) => {
     const value = state.assumptions[k];
     if (typeof value !== "number") throw new Error(`Assumption ${k} has no value; validate before starting a run.`);

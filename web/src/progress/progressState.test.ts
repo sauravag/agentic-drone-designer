@@ -199,7 +199,25 @@ describe("how a run ends", () => {
       { seq: 3, kind: "done", data: { run_id: null, status: "clarification", status_label: "Needs more information", message: "Which?", elapsed_s: null } },
     ]);
     expect(question.outcome).toMatchObject({ kind: "question", message: "Which?" });
-    expect(question.steps[0]!.status).toBe("current");
+    expect(question.steps.map((s) => s.status)).toEqual(["stopped", "pending", "pending", "pending", "pending", "pending"]);
+  });
+
+  test("a finished run marks every step done, even one it never reported", () => {
+    const skipped = run([...JOB_EVENTS.slice(0, 17), JOB_EVENTS[20]!]); // no step 6, straight to done
+    expect(skipped.steps.map((s) => s.status)).toEqual(["done", "done", "done", "done", "done", "done"]);
+  });
+
+  test("a failed or lost run marks the current step stopped and leaves later steps pending", () => {
+    const failed = run([
+      ...JOB_EVENTS.slice(0, 7),
+      { seq: 7, kind: "error", data: { error: "internal", message: "x", elapsed_s: null } },
+    ]);
+    expect(failed.steps.map((s) => s.status)).toEqual(["done", "stopped", "pending", "pending", "pending", "pending"]);
+    const lost = progressReducer(run(JOB_EVENTS.slice(0, 7)), {
+      type: "outcome", outcome: { kind: "lost", jobId: "j1", runId: null, message: "gone" },
+    });
+    expect(lost.steps.map((s) => s.status)).toEqual(["done", "stopped", "pending", "pending", "pending", "pending"]);
+    expect(lost.steps.some((s) => s.status === "current")).toBe(false);
   });
 
   test("events and clocks after the outcome are ignored", () => {

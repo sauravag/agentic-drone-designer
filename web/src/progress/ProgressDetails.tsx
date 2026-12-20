@@ -4,9 +4,11 @@ import { StageCardView } from "./StageCardView";
 import { TechnicalLog } from "./TechnicalLog";
 import type { ProgressState, StepStatus } from "./progressState";
 
-export const STEP_STATUS_WORDS: Record<StepStatus, string> = { done: "done", current: "in progress", pending: "to do" };
+export const STEP_STATUS_WORDS: Record<StepStatus, string> = {
+  done: "done", current: "in progress", stopped: "stopped", pending: "to do",
+};
 
-const STEP_MARKS: Record<StepStatus, string> = { done: "✓", current: "▶", pending: "○" };
+const STEP_MARKS: Record<StepStatus, string> = { done: "✓", current: "▶", stopped: "■", pending: "○" };
 
 /** The step plan, one card per stage and the folded technical log. */
 export const ProgressDetails = memo(function ProgressDetails({ progress }: { progress: ProgressState }) {

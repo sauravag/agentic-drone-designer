@@ -245,6 +245,66 @@ test("a touched draft is not replaced by auto-resume", async () => {
   expect(screen.getByLabelText(ENDURANCE)).toHaveValue("9.0");
 });
 
+test("an assumptions-only edit counts as touched: auto-resume leaves the draft alone", async () => {
+  const { calls } = fakeFetch({ ...HISTORY, [`GET ${JOBS_PATH}`]: { status: 200, json: { jobs: [COASTAL_J9] } } });
+  const release = holdRoute(JOBS_PATH);
+  const user = userEvent.setup();
+  render(<Shell meta={META_HOST} schema={SCHEMA} references={REFERENCES} />);
+  const field = SCHEMA.assumptions.groups[0]!.fields[0]!;
+  await user.click(screen.getByText("Design assumptions", { exact: false }));
+  await setField(user, field.label, String(field.default + 1));
+
+  await act(async () => {
+    release();
+  });
+
+  expect(await screen.findByRole("button", { name: "Watch Coastal patrol (running)" })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Designing" })).not.toBeInTheDocument();
+  expect(calls.some((c) => c.path.endsWith("/events"))).toBe(false);
+});
+
+test("a start cut off by New design still shows under Running now once the server has it", async () => {
+  let jobs: ActiveJob[] = [];
+  const { calls, user } = renderShell(META_HOST, { ...STARTED,
+    [`GET ${JOBS_PATH}`]: () => ({ status: 200, json: { jobs } }) });
+  await waitFor(() => expect(callsTo(calls, JOBS_PATH)).toHaveLength(1));
+  const release = holdRoute("/api/runs");
+  await user.click(sheetDesign());
+
+  await user.click(screen.getByRole("button", { name: "New design" }));
+  jobs = [COASTAL_J1]; // the server accepted the start before it saw the abort
+  await act(async () => {
+    release();
+  });
+
+  expect(await screen.findByRole("button", { name: "Watch Coastal patrol (running)" })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Designing" })).not.toBeInTheDocument();
+});
+
+test("a start cut off by Watch still shows under Running now once the server has it", async () => {
+  let jobs: ActiveJob[] = [RIDGE_J2];
+  fakeFetch({ ...HISTORY, ...STARTED, [`GET ${JOBS_PATH}`]: () => ({ status: 200, json: { jobs } }),
+    "GET /api/jobs/j2/events": { response: () => new ControlledSse().response() } });
+  const releaseJobs = holdRoute(JOBS_PATH);
+  const user = userEvent.setup();
+  render(<Shell meta={META_HOST} schema={SCHEMA} references={REFERENCES} />);
+  await setField(user, ENDURANCE, "9"); // touched before the jobs answer is read: no auto-resume
+  await act(async () => {
+    releaseJobs();
+  });
+  const release = holdRoute("/api/runs");
+  await user.click(sheetDesign());
+
+  await user.click(await screen.findByRole("button", { name: "Watch Ridge survey (running)" }));
+  jobs = [RIDGE_J2, COASTAL_J1];
+  await act(async () => {
+    release();
+  });
+
+  expect(await screen.findByRole("button", { name: "Watch Coastal patrol (running)" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Ridge survey");
+});
+
 test("auto-resume never replaces a design that is starting", async () => {
   const { calls } = fakeFetch({ ...HISTORY, ...streaming(new ControlledSse()),
     [`GET ${JOBS_PATH}`]: { status: 200, json: { jobs: [COASTAL_J9] } } });

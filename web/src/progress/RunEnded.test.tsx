@@ -96,6 +96,17 @@ test("a failure after the first stage shows the run id the stages named", () => 
   expect(screen.queryByText(RESULTS_PENDING_TEXT)).toBeNull();
 });
 
+test("a failed run's step list says where it stopped, in words, and never in progress", () => {
+  const error = jobEvent(7, "error", { error: "internal", message: "It broke." });
+  show(endedFrom(replay([...JOB_EVENTS.slice(0, 7), error])));
+  const items = within(screen.getByRole("list", { name: "Steps" })).getAllByRole("listitem");
+  expect(items[0]).toHaveTextContent("done");
+  expect(items[1]).toHaveTextContent(/picking parts\s*■\s*stopped/);
+  expect(items[1]).not.toHaveAttribute("aria-current");
+  expect(items[2]).toHaveTextContent("to do");
+  expect(screen.queryByText("in progress")).toBeNull();
+});
+
 test("a lost run shows its message and the run id when known", () => {
   const progress = progressReducer(replay(JOB_EVENTS.slice(0, 7)), {
     type: "outcome",

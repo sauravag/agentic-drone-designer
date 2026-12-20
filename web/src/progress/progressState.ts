@@ -8,7 +8,8 @@ import type { JobEvent, PlannedStep, StageCard, TerminalEvent } from "../api/typ
 import { outcomeFromTerminal, type RunOutcome } from "../run/runOutcome";
 import type { ConnectionState } from "./jobStream";
 
-export type StepStatus = "done" | "current" | "pending";
+/** `stopped`: the step a run was on when it failed, was lost or asked a question. */
+export type StepStatus = "done" | "current" | "stopped" | "pending";
 
 export interface StepView {
   stepId: string;
@@ -101,13 +102,16 @@ function withElapsed(state: ProgressState, serverS: number | null, at: number): 
   return serverS === null ? state : { ...state, elapsed: { serverS, receivedAt: at } };
 }
 
+/** A finished run did every step; any other ending stopped on the step that was current, and later ones stay to do. */
+function stepsAtEnd(steps: readonly StepView[], outcome: RunOutcome): StepView[] {
+  if (outcome.kind === "finished") return steps.map((step): StepView => ({ ...step, status: "done" }));
+  return steps.map((step): StepView => (step.status === "current" ? { ...step, status: "stopped" } : step));
+}
+
 /** An outcome with no run id takes the one the stage events named, so a failure still points at its run. */
 function endedWith(state: ProgressState, outcome: RunOutcome): ProgressState {
   const filled = outcome.runId === null && state.runId !== null ? { ...outcome, runId: state.runId } : outcome;
-  const isFinished = filled.kind === "finished";
-  const steps = isFinished
-    ? state.steps.map((step): StepView => (step.status === "current" ? { ...step, status: "done" } : step))
-    : state.steps;
+  const steps = stepsAtEnd(state.steps, filled);
   return { ...state, phase: "ended", steps, outcome: filled, runId: filled.runId ?? state.runId };
 }
 

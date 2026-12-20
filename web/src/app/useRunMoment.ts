@@ -9,7 +9,7 @@ import type { Dispatch } from "react";
 import type { ActiveJob, FieldValue, RunDepth } from "../api/types";
 import type { MissionScope } from "../mission/missionScope";
 import type { MissionAction, MissionState } from "../mission/missionState";
-import { buildRunRequest, fieldsSetCount } from "../mission/selectors";
+import { assumptionsAtDefault, buildRunRequest, fieldsSetCount } from "../mission/selectors";
 import type { EndedRun } from "../progress/RunScreen";
 import type { RunHistory } from "../rail/useRunHistory";
 import type { ActiveJobs } from "../run/useActiveJobs";
@@ -142,9 +142,10 @@ export function useRunMoment(input: RunMomentInput) {
     designing(job.job_id, job.mission_name, scope.renew(), true);
   }, [designing, scope]);
 
-  // A design that is starting counts as touched: resuming would renew the scope and abort its accepted POST.
+  // An assumptions-only edit adds no thread entry, so it is checked on its own. A design that is starting counts as
+  // touched: resuming would renew the scope and abort its accepted POST.
   const isUntouched = moment.kind === "setup" && state.thread.length === 0 && fieldsSetCount(state) === 0
-    && !run.busy && !run.isStarting();
+    && assumptionsAtDefault(state) && !run.busy && !run.isStarting();
   useAutoResume({ activeJobs, isUntouched, watch: onWatch });
   useRefreshOnVisible(refreshJobs, refreshHistory);
 
@@ -158,7 +159,12 @@ export function useRunMoment(input: RunMomentInput) {
     // The start's own signal: it travels into the designing moment and becomes the stream's.
     const signal = scope.renew();
     const outcome = await run.start(body, signal);
-    if (signal.aborted) return;
+    if (signal.aborted) {
+      // Watch or New design cut this start off, but the server may already have accepted it: list it under Running
+      // now (the refresh New design made may have run before the server had the job).
+      refreshJobs();
+      return;
+    }
     if (outcome.kind === "started") {
       designing(outcome.jobId, missionName, signal, false);
       refreshJobs();

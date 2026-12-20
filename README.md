@@ -556,6 +556,9 @@ The Setup screen works (references, mission sheet, description parsing, Design a
 streams the run (steps, stage cards, technical log), survives reloads and dropped connections, and lists unfinished
 runs under "Running now"; results and packaging come in later phases. `cd web && npm test` runs the front-end tests.
 
+Known behaviour: Watch keeps the draft. After watching a run from "Running now", the sheet stays read-only with your
+draft in it; once that run ends, "Back to the mission sheet" brings the draft back to edit (New design clears it).
+
 To try a slow or failing run by hand, start the API with a dev runner: `ISR_FORGE_SLOW_RUN_DELAY_S=15
 .venv/bin/python -m src.api.server --design-runner scripts.dev_runners:slow_run` (or `scripts.dev_runners:failing_run`).
 
