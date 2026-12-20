@@ -46,6 +46,8 @@ export function outcomeFromTerminal(jobId: string, event: TerminalEvent): RunOut
     return { kind: "question", jobId, runId: run_id, message: message ?? QUESTION_FALLBACK };
   }
   if (status === ERROR_STATUS || run_id === null) return designFailed(jobId, run_id, message, elapsed_s);
+  // The same rule as the 404 path: a status this page does not know never reads as a verdict.
+  if (!FINISHED_DESIGN_STATUSES.has(status)) return { kind: "lost", jobId, runId: run_id, message: unknownStatusMessage(status) };
   return { kind: "finished", jobId, runId: run_id, status, statusLabel: status_label, message, elapsedS: elapsed_s };
 }
 

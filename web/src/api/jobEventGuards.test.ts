@@ -80,9 +80,11 @@ describe("toStreamItem", () => {
     });
   });
 
-  test("a card with an unknown tone or a non-list notes is dropped", () => {
+  test("a card with an unknown tone reads as info; one with non-list notes is dropped", () => {
     const card = { stage: "s", title: "T", tone: "loud", headline: "h", lines: [], notes: [] };
-    expect(toStreamItem(message("5", "stage", { run_id: "r", name: "n", card }))).toMatchObject({ data: { card: null } });
+    expect(toStreamItem(message("5", "stage", { run_id: "r", name: "n", card }))).toMatchObject({
+      data: { card: { ...card, tone: "info" } },
+    });
     expect(toStreamItem(message("6", "stage", { run_id: "r", name: "n", card: { ...card, tone: "ok", notes: "x" } })))
       .toMatchObject({ data: { card: null } });
   });

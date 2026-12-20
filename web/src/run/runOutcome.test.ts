@@ -65,6 +65,12 @@ describe("outcomeFromTerminal", () => {
     });
   });
 
+  test("a done with a status this page does not know is lost, naming the raw status (as the 404 path does)", () => {
+    expect(outcomeFromTerminal(JOB, done({ status: "mystery", status_label: "Mystery" }))).toEqual({
+      kind: "lost", jobId: JOB, runId: RUN, message: unknownStatusMessage("mystery"),
+    });
+  });
+
   test("a done with no run id is design_failed and keeps the server's message", () => {
     const outcome = outcomeFromTerminal(JOB, done({ run_id: null, message: "Nothing came out." }));
     expect(outcome).toMatchObject({ kind: "failed", runId: null, code: "design_failed", message: "Nothing came out." });

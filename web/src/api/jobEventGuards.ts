@@ -94,8 +94,9 @@ function cardLine(raw: unknown): StageCardLine {
   return { label: str(o.label), value: str(o.value) };
 }
 
+/** A tone this page does not know (a newer server's) reads as information: the card is kept, its words intact. */
 function cardTone(raw: unknown): CardTone {
-  return CARD_TONES.includes(raw as CardTone) ? (raw as CardTone) : bad();
+  return CARD_TONES.includes(raw as CardTone) ? (raw as CardTone) : "info";
 }
 
 function stageCard(raw: unknown): StageCard {
