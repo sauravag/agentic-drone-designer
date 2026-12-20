@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from src.schemas.knobs import GUST_RATING_KEY
 from src.schemas.components import SelectedBOM
 from src.schemas.fpv_catalog.references import OSCAR_LIANG_MOTORS_URL
 from src.schemas.fpv_requirements import FpvRequirements
@@ -44,6 +45,20 @@ RAPTOR_EPP_HAND: OperationalRequirements = G1_EPP_HAND.model_copy(
 # input only.
 G1_KIT_REFUSED: OperationalRequirements = G1_ELECTRIC_FW.model_copy(
     update={"mission_name": "G1 kit-refusal input (1 h)", "endurance_hours": 1.0})
+
+# Gust-flutter Task 17 (Task 6 decision A): under the full V_C wing gust (15.2 m/s) the Raptor EPP pusher does not
+# size (its 40 mm root's socket cannot carry ~679 N·m), so the EPP kit fixtures are built at their own gust rating:
+# the largest 0.1 m/s grid value at which the fixture's own path (size_aircraft, then build_kit) builds its kit,
+# found with the product's `search_gust_rating` (task17-logs/epp_fixture_rating.log). g1_epp_hand's own rating is
+# the closure's (`size_as_built` with `rating_closes`; notes, Task 10: 9.4 -> 9.1 m/s with the stiffer V-tail spars).
+RAPTOR_EPP_PUSHER_RATING_MS: float = 10.1
+RAPTOR_EPP_LIGHT_PUSHER_RATING_MS: float = 11.3  # the same search at 0.6 h endurance (test_foam_parts)
+G1_EPP_HAND_GUST_RATING_MS: float = 9.1
+
+
+def rated(gust_rating_ms: float) -> dict[str, float]:
+    """The sizing knobs that build a design at `gust_rating_ms` (Task 6 decision A)."""
+    return {GUST_RATING_KEY: gust_rating_ms}
 
 G1_KIT_ENDURANCE_H: float = 1.75
 KIT_VARIANTS: dict[str, OperationalRequirements] = {
@@ -87,4 +102,5 @@ FPV_REFERENCE_BASIS: dict[str, dict[str, str]] = {
 
 __all__ = ["CASES", "KIT_VARIANTS", "KIT_DESIGN_CASES", "KIT_DESIGN_DIR", "saved_kit_design", "REQ_FAILED",
            "FPV_CASES", "FPV_REFERENCE_BASIS", "FPV7_SCOUT", "G1_ELECTRIC_FW", "G2_ELECTRIC_VTOL", "G3_HYBRID_VTOL",
-           "G1_VTAIL_PUSHER_FW", "G2_VTAIL_PUSHER_VTOL", "G1_HAND_LAUNCH", "G1_EPP_HAND", "G1_KIT_REFUSED"]
+           "G1_VTAIL_PUSHER_FW", "G2_VTAIL_PUSHER_VTOL", "G1_HAND_LAUNCH", "G1_EPP_HAND", "G1_KIT_REFUSED",
+           "RAPTOR_EPP_PUSHER_RATING_MS", "RAPTOR_EPP_LIGHT_PUSHER_RATING_MS", "G1_EPP_HAND_GUST_RATING_MS", "rated"]

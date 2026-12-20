@@ -8,6 +8,7 @@ import build123d as bd
 
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
+from src.schemas.knobs import GUST_RATING_KEY
 from src.schemas.state import AeroStabilityOutput, SizingOutput
 from src.tools.aero_cad import components
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
@@ -18,6 +19,7 @@ from src.tools.fabrication.kit import Kit, KitPart, TubePart
 from src.tools.fabrication.fuselage_parts import socket_axis_m
 from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
 from src.tools.fabrication.tubes import PIN_CHORD_FRACTION  # the pin's aftmost station: clear of any chosen one
+from tests.reference_designs import RAPTOR_EPP_LIGHT_PUSHER_RATING_MS, RAPTOR_EPP_PUSHER_RATING_MS  # noqa: F401
 
 
 def _synthetic_aero(layout: AircraftLayout, np_offset_mac: float = 0.25) -> AeroStabilityOutput:
@@ -127,9 +129,11 @@ def epp_requirements(layout_name: str, **overrides: Any) -> Any:
                                                    **overrides})
 
 
-def epp_case(catalog: Path, layout_name: str, settings: FabricationSettings, **overrides: Any) -> EppCase:
-    """The EPP example on `layout_name` (with requirement `overrides`): sized, its BOM, the pod as built, the payload,
-    motor and a test battery placed, and its kit (or the kit's refusal)."""
+def epp_case(catalog: Path, layout_name: str, settings: FabricationSettings, *,
+             gust_rating_ms: Optional[float] = None, **overrides: Any) -> EppCase:
+    """The EPP example on `layout_name` (with requirement `overrides`), sized at `gust_rating_ms` (None: the full
+    standard gust): its BOM, the pod as built, the payload, motor and a test battery placed, and its kit (or the
+    kit's refusal)."""
     from src.tools.aero_cad.airfoil_geometry import load_airfoil  # noqa: PLC0415
     from src.tools.database.matcher import select_bom  # noqa: PLC0415
     from src.tools.fabrication.build_kit import build_kit  # noqa: PLC0415
@@ -138,7 +142,7 @@ def epp_case(catalog: Path, layout_name: str, settings: FabricationSettings, **o
     from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: PLC0415
 
     req = epp_requirements(layout_name, **overrides)
-    sizing = size_aircraft(req)
+    sizing = size_aircraft(req, None if gust_rating_ms is None else {GUST_RATING_KEY: gust_rating_ms})
     bom = select_bom(catalog, component_needs(sizing, req))
     layout = _fitted_layout(sizing, bom, with_propeller=True)  # the pod as built (widened for the components)
     battery = _test_battery(layout).at_x(socket_axis_m(layout, 0.0)[0])

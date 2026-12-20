@@ -755,3 +755,31 @@ pin the default-knob behaviour are re-pinned to it.
 | `tests/test_reference_agreement.py::test_a_settled_reference_is_sized_on_its_own_kit[g1]`, `[g1_vtail]` | default knobs | root ×1.06 (`SETTLED_KNOBS`) | Task 6, as above |
 | `tests/test_cost_references.py::test_g1_worked_example_matches_the_estimate` | g1 at the default knobs (model estimate: 23 lines vs the doc's 25) | g1 at root ×1.06 (kit); the worked example doc is unchanged and matches | Task 6 lever end |
 | `tests/test_ui_requirements.py` `G1_VTAIL_REFERENCE_MTOW_KG` | 4.868 | 5.1286 | Task 6: g1_vtail's 16x14 root takes a 14x12 insert and its 14x12 member a 12x10 insert under the V_C gust (notes, Task 6 lever paths: 4.86780 → 5.1286) |
+
+### 2026-12-20, group (b), part 1: EPP fixtures that no longer size
+
+Cause for every row: under the full V_C wing gust (Task 6) the EPP designs do not size (the 40 mm root's socket
+cannot carry ~679 N·m; g1_epp_hand's 22 mm insert root's socket 88 N·m), and Task 6 decision A builds an EPP design
+at its gust rating. Each fixture is re-based onto its own rating, found with the product's `search_gust_rating` on
+the fixture's own path (`task17-logs/epp_fixture_rating.py`, `epp_fixture_rating.log`: the largest 0.1 m/s grid value
+at which size_aircraft then build_kit builds the kit): the Raptor EPP pusher **10.1 m/s** (15.2 and 11.4 do not
+size; 10.4 and 10.2 are refused on the centreline overwrap) and the 0.6 h light pusher **11.3 m/s**. g1_epp_hand
+uses the closure's recorded rating, 9.1 m/s (Task 10). The constants live in `tests/reference_designs.py`
+(`RAPTOR_EPP_PUSHER_RATING_MS`, `RAPTOR_EPP_LIGHT_PUSHER_RATING_MS`, `G1_EPP_HAND_GUST_RATING_MS`, `rated()`); the
+Raptor EPP tractor still sizes at the defaults (3.2461 kg, `b-tractor-probe.log`) and is unchanged.
+
+| test id / pin | old | new | cause |
+|---|---|---|---|
+| `tests/cad_helpers.epp_case` and its pusher fixtures (`test_foam_parts` pusher and light_pusher, `test_foam_export`, `test_foam_checks` pusher, `test_kit_quantities`, `test_avionics_placement`): the 35 rows recorded as "the EPP kit fixture's spar under the V_C gust needs a 40 mm root …" plus `test_foam_parts::test_panels_split_into_equal_segments_no_longer_than_limit` | sized at the full gust (no sizing) | sized at the fixture's rating (`gust_rating_ms=`) | Task 6 / decision A; all pass (`task17-logs/b1/`) |
+| `tests/test_payload_booking.py` (5 Raptor rows) and `tests/test_agent_outputs.py` (6 EPP report rows) | Raptor sized at the full gust | at 10.1 m/s (`RAPTOR_RATED`) | Task 6 / decision A; 13 and 23 passed |
+| `tests/test_epp_performance.py` baselines (`test_g1_epp_hand_mtow_and_structure_masses_are_unchanged`, `…_wing_spar_tubes_are_unchanged`, `…_block_sizes_…`, the timing guard) | K-35: MTOW 3.5631727408905123 kg; wing 0.71260, tail 0.32486, foam_blocks 0.085347, fuselage 0.23923, tail_boom 0.056066 kg; root torque 1.3890788 N·m; spar 0.2408201 kg; tip 0.0333457 m; reversal 30.152794 m/s; segments 18x16 … 10x8 to y 1.44495 m | at 10.1 m/s: MTOW 3.611461174291412 kg; wing 0.72472, tail 0.35510, foam_blocks 0.085990, fuselage 0.24141, tail_boom 0.056721 kg; root torque 2.6251021 N·m; spar 0.2433172 kg; tip 0.0343718 m; reversal 29.928393 m/s; segments 18x16 … 10x8 to y 1.45471 m; socket 20x18, pad 22.5 mm, nose 40 mm unchanged (`b-epp-performance-probe.log`). The test's `_wing_spar` helper now passes the design's `gust_rating_ms` | Task 6 (rated V_C gust in the spar load and torque) and Task 7 (gust-sized EPP tail spars) |
+| `tests/test_as_built_closure.py::test_epp_hand_settles_on_its_kit` → renamed `test_epp_hand_resolves_to_its_kit_at_its_gust_rating` | settles on its kit: 11 passes, 3.86136 kg, pod 0.1667 m, sized = as built | at 9.1 m/s: cycle-resolved to its kit, 5 passes, 3.69382 kg (3.6938158144), pod 0.1760 m, as built 3.800 kg (+2.9 %; pass 4 at 4.615 kg refused on the overwrap) (`b-epp-closure-probe.log`) | Task 6 decision A + Task 10 (stiffer V-tail spars, rating 9.4 → 9.1) |
+| `tests/test_as_built_closure.py::test_first_pass_resizes_kit_designs_on_the_kit_structure_model`, `test_kit_model_resize_past_group2_keeps_the_plain_state` | G1_EPP_HAND at the defaults | at 9.1 m/s (`EPP_RATED`; `_first_pass` and `_model` take knobs) | Task 6 / decision A |
+| `tests/test_as_built_closure.py::test_built_epp_structure_skips_sizing_own_spar_check` | Raptor at the defaults | at 10.1 m/s | Task 6 / decision A |
+| `tests/test_reference_agreement.py` `SETTLED_KIT_CASES` | g1, g1_vtail, g1_hand, g1_epp_hand | g1, g1_vtail (rows `[g1_hand]`, `[g1_epp_hand]` removed) | g1_hand at its AR 9.07 lever end (Tasks 6/7/10) and g1_epp_hand at 9.1 m/s close cycle-resolved, not settled; their closures are pinned elsewhere |
+| `scripts/derive_kit_pod_density.py` (`test_kit_structure::test_pod_areal_density_matches_the_kit_pods`) | g1_epp_hand closed at the defaults | closed at 9.1 m/s (`REFERENCE_KNOBS`) | Task 6 / decision A — **open, see below** |
+
+**Open (needs a decision, not re-baselined):** at its rated closed state g1_epp_hand's kit pod areal density is
+1.5458 kg/m² (1.55 to 3 s.f.; `task17-logs/b-pod-density.log`) against `kit_structure.KIT_POD_AREAL_DENSITY_KG_M2 =
+1.50`. The constant feeds g1_epp_hand's first closure pass and is meant to reproduce itself; moving it is a product
+change the notes do not list, so `test_pod_areal_density_matches_the_kit_pods` is left failing.

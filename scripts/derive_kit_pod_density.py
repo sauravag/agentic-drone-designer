@@ -11,6 +11,9 @@ derived from the EPP kit pod(s) it applies to: g1_epp_hand, the one EPP referenc
 g1_hand and g1_epp_hand, three of them built-up pods the model no longer books.) The constant feeds g1_epp_hand's
 first closure pass, so it is re-derived until the rounded value reproduces itself.
 
+Gust-flutter Task 17: under the full V_C wing gust (Task 6) g1_epp_hand does not size at the default knobs; it is
+built at its gust rating (decision A; `tests.reference_designs.G1_EPP_HAND_GUST_RATING_MS`), its closed state here.
+
     .venv/bin/python scripts/derive_kit_pod_density.py
 """
 
@@ -28,9 +31,11 @@ from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
 from src.tools.as_built.closure import ClosedDesign, size_as_built  # noqa: E402
 from src.tools.database.seed_data import seed_database  # noqa: E402
 from src.tools.sizing.aero_model import FUSELAGE_WETTED_FACTOR  # noqa: E402
-from tests.reference_designs import CASES  # noqa: E402
+from tests.reference_designs import CASES, G1_EPP_HAND_GUST_RATING_MS, rated  # noqa: E402
 
 KIT_REFERENCES: Final[tuple[str, ...]] = ("g1_epp_hand",)  # the EPP kit references (ruling L-16)
+# the knobs each reference closes at (Task 17: g1_epp_hand at its gust rating)
+REFERENCE_KNOBS: Final[dict[str, dict[str, float]]] = {"g1_epp_hand": rated(G1_EPP_HAND_GUST_RATING_MS)}
 SIGNIFICANT_FIGURES: Final[int] = 3
 
 
@@ -44,7 +49,7 @@ def pod_areal_density_kg_m2(closed: ClosedDesign) -> float:
 
 def kit_pod_densities(db_path: Path) -> dict[str, float]:
     """Each kit reference's pod areal density [kg/m^2] at its closed state (default assumptions and settings)."""
-    return {case: pod_areal_density_kg_m2(size_as_built(CASES[case], None, DEFAULT_ASSUMPTIONS,
+    return {case: pod_areal_density_kg_m2(size_as_built(CASES[case], REFERENCE_KNOBS.get(case), DEFAULT_ASSUMPTIONS,
                                                         DEFAULT_FABRICATION, db_path))
             for case in KIT_REFERENCES}
 

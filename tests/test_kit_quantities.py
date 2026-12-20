@@ -15,7 +15,7 @@ from src.tools.cost import CostEstimateError
 from src.tools.fabrication.kit_export import export_kit, remove_kit_files
 from src.tools.fabrication.kit_quantities import OVERWRAP_LAP_SIDES, kit_quantities
 from src.tools.fabrication.nesting import nest
-from tests.cad_helpers import epp_case
+from tests.cad_helpers import RAPTOR_EPP_PUSHER_RATING_MS, epp_case
 from tests.test_fabrication_kit import _build
 
 S = DEFAULT_FABRICATION
@@ -71,7 +71,7 @@ def test_g1_kit_lines_with_the_default_price_list(kit):
 
 
 def test_epp_foam_is_grouped_by_kind(catalog):
-    case = epp_case(catalog, "single_boom_vtail_pusher", S)
+    case = epp_case(catalog, "single_boom_vtail_pusher", S, gust_rating_ms=RAPTOR_EPP_PUSHER_RATING_MS)
     assert case.kit is not None, case.refusal
     q = kit_quantities(case.kit, S, nest(case.kit.parts, S))
     for use in q.foam:

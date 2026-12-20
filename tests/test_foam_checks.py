@@ -24,7 +24,7 @@ from src.tools.fabrication.kit import KitUnavailable
 from src.tools.sizing.epp_mass import epp_block_sizes, sizing_pad_end_m
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.structures import foam_impact
-from tests.cad_helpers import _fitted_layout, epp_case, epp_requirements
+from tests.cad_helpers import RAPTOR_EPP_PUSHER_RATING_MS, _fitted_layout, epp_case, epp_requirements
 
 SETTINGS = DEFAULT_FABRICATION
 OD_M = 0.010
@@ -216,7 +216,7 @@ def test_epp_kits_run_the_foam_checks(catalog: Path) -> None:
     """The kit path sizes the blocks and runs every check: the pusher example passes them all and builds; the tractor
     example's chin bumper, stepped up to the room under its motor mount, still does not absorb a nose-in at the
     stall speed (an honest no-kit naming the block, the check and the cap; reported in Task 5)."""
-    pusher = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS)
+    pusher = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS, gust_rating_ms=RAPTOR_EPP_PUSHER_RATING_MS)
     assert pusher.kit is not None, pusher.refusal
     sizing = pusher.sizing
     thickness = foam_checks.pad_thickness_m(sizing, pusher.layout, pusher.placed, SETTINGS)

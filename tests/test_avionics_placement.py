@@ -21,7 +21,8 @@ from src.tools.electrical.wiring import WIRING_ITEM_PREFIX  # noqa: E402
 from src.tools.fabrication.kit import KitUnavailable  # noqa: E402
 from src.tools.sizing.mass_model import booked_systems_kg  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
-from tests.cad_helpers import _fitted_layout, _synthetic_aero, _synthetic_oml  # noqa: E402
+from tests.cad_helpers import (RAPTOR_EPP_PUSHER_RATING_MS, _fitted_layout, _synthetic_aero,  # noqa: E402
+                               _synthetic_oml)
 from tests.reference_designs import CASES, saved_kit_design  # noqa: E402
 
 Design = tuple[SizingOutput, SelectedBOM]
@@ -243,7 +244,8 @@ def test_epp_example_kit_builds_on_the_gated_pod(catalog: Path) -> None:
     from src.schemas.fabrication import DEFAULT_FABRICATION
     from tests.cad_helpers import epp_case
 
-    case = epp_case(catalog, "single_boom_vtail_pusher", DEFAULT_FABRICATION)
+    case = epp_case(catalog, "single_boom_vtail_pusher", DEFAULT_FABRICATION,
+                    gust_rating_ms=RAPTOR_EPP_PUSHER_RATING_MS)
     assert case.kit is not None, case.refusal
     assert case.layout.fuselage_diameter_m > 0.14  # the overwrap needs about 0.145 m at the default station
 

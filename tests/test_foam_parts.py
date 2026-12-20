@@ -37,7 +37,8 @@ from src.tools.fabrication.rib_outline import camber_point
 from src.tools.sizing.errors import SparTubeError
 from src.tools.fabrication.wing_parts import (AILERON_HINGE_FRACTION, SERVO_CHORD_FRACTION, TAIL_HINGE_FRACTION,
                                               panel_planform, panel_start_m, spar_member_at)
-from tests.cad_helpers import EppCase, _synthetic_aero, _synthetic_oml, epp_case
+from tests.cad_helpers import (RAPTOR_EPP_LIGHT_PUSHER_RATING_MS, RAPTOR_EPP_PUSHER_RATING_MS, EppCase, _synthetic_aero,
+                               _synthetic_oml, epp_case)
 
 SETTINGS = DEFAULT_FABRICATION
 VOLUME_REL = 1e-6
@@ -53,7 +54,7 @@ def tractor(catalog: Path) -> EppCase:
 
 @pytest.fixture(scope="module")
 def pusher(catalog: Path) -> EppCase:
-    case = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS)
+    case = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS, gust_rating_ms=RAPTOR_EPP_PUSHER_RATING_MS)
     assert case.kit is not None, case.refusal
     return case
 
@@ -73,7 +74,8 @@ LIGHT_EPP_ENDURANCE_H = 0.6
 
 @pytest.fixture(scope="module")
 def light_pusher(catalog: Path) -> EppCase:
-    case = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS, endurance_hours=LIGHT_EPP_ENDURANCE_H)
+    case = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS, endurance_hours=LIGHT_EPP_ENDURANCE_H,
+                    gust_rating_ms=RAPTOR_EPP_LIGHT_PUSHER_RATING_MS)
     assert case.kit is not None, case.refusal
     return case
 

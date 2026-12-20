@@ -203,8 +203,10 @@ def _epp_inputs(tmp_path: Path, wing_material: str, launch_method: str):
     from src.tools.sizing.mission_solver import size_aircraft  # noqa: PLC0415
     from tests.cad_helpers import epp_requirements  # noqa: PLC0415
 
+    from tests.reference_designs import RAPTOR_EPP_PUSHER_RATING_MS, rated  # noqa: PLC0415
+
     req = epp_requirements("single_boom_vtail_pusher")
-    sizing = size_aircraft(req)
+    sizing = size_aircraft(req, rated(RAPTOR_EPP_PUSHER_RATING_MS))  # Task 17: sizes at its gust rating only
     assert sizing.wing_material == EPP_WING
     return report.ReportInputs(run_id="r", out_dir=tmp_path, requirements=req, sizing=sizing, bom=None, aero=None,
                                cad=None, fcs=None, converged=True, iterations=0)

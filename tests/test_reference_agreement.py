@@ -30,7 +30,11 @@ from tests.reference_designs import CASES  # noqa: E402
 # Later-queue Tasks 12-13 (rulings L-13, L-14): g1_epp_hand, on the NightHawk2-UZ and sized first on the kit-structure
 # model, settles on its own kit (11 passes); it was cycle-resolved on the Raptor.
 # Task 7 (K-36, rulings L-2/L-8): g1 settles on its kit in 4 passes (was cycle-resolved), so it joins the settled cases.
-SETTLED_KIT_CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail", "g1_hand", "g1_epp_hand")
+# Gust-flutter Task 17: g1_hand (at its AR 9.07 lever end, notes Task 7/10) and g1_epp_hand (at its 9.1 m/s gust
+# rating) close cycle-resolved under the gust cases, so neither is a settled reference any more (their closures are
+# pinned by test_tail_gust_cases.test_g1_hand_resolves_its_kit_cycle_to_pass_one and
+# test_as_built_closure.test_epp_hand_resolves_to_its_kit_at_its_gust_rating).
+SETTLED_KIT_CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail")
 # Gust-flutter Task 17: under the V_C wing gust (Task 6) g1 builds no kit at the default knobs and g1_vtail resolves
 # a kit/no-kit cycle; each settles on its own kit at root x1.06, g1's lever end (task6-logs/lever-walk-g1.log).
 SETTLED_KNOBS: Final[dict[str, dict[str, float]]] = {
