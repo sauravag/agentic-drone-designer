@@ -52,6 +52,13 @@ def test_reconnect_replays_from_the_start(tmp_path, catalog):  # Review Focus 5
         job_id = _start(client)
         first = [e for e in job_events(client, job_id) if e[0] != "clock"]  # a clock reading is not part of the log
         assert first == [e for e in job_events(client, job_id) if e[0] != "clock"]
+        ids = [_ids(client, job_id) for _ in range(2)]
+    assert ids[0] == ids[1] == list(range(len(ids[0])))  # same ids, contiguous: a clock never takes one
+
+
+def _ids(client, job_id: str) -> list[int]:
+    with client.stream("GET", f"/api/jobs/{job_id}/events") as response:
+        return [int(line[len("id: "):]) for line in response.iter_lines() if line.startswith("id: ")]
 
 
 def test_parse_notes_and_origin_travel_with_the_run(tmp_path, catalog):
@@ -202,3 +209,22 @@ def test_a_quick_runs_stage_events_carry_cards(tmp_path, catalog):
         events = job_events(client, _start(client))
     cards = {d["name"]: d["card"] for k, d in events if k == "stage"}
     assert cards["sizing.json"]["title"] == "Sizing" and cards["requirements.json"] is None
+
+
+def test_the_jobs_list_keeps_submit_order_and_drops_finished_jobs(tmp_path, catalog):
+    gate, entered = threading.Event(), threading.Event()
+    def blocking(spec: RunSpec, settings: ApiSettings, hooks: RunHooks) -> AgentRunView:
+        entered.set()
+        gate.wait(TIMEOUT_S)
+        return AgentRunView("converged", run_id=None)
+    with api_client(api_settings(tmp_path, catalog), blocking) as client:
+        first = _start(client)
+        assert entered.wait(TIMEOUT_S)
+        second = _start(client)
+        listed = client.get("/api/jobs").json()["jobs"]
+        assert [(j["job_id"], j["state"]) for j in listed] == [(first, "running"), (second, "queued")]
+        assert listed[1]["run_id"] is None
+        gate.set()
+        job_events(client, first)
+        job_events(client, second)
+        assert client.get("/api/jobs").json() == {"jobs": []}

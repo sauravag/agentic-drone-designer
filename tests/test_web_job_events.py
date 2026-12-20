@@ -1,14 +1,16 @@
 """The hand-written web fixture of job events must keep the server's real event shapes."""
 import json
 from pathlib import Path
-from typing import Final
+from typing import Final, get_args
 
-from src.api.stage_cards import StageCard
+from src.api.jobs import Job
+from src.api.stage_cards import CardTone, StageCard
 from src.ui.examples import G1_ELECTRIC_FW
 from src.ui.presenters import form_defaults
 from tests.api_helpers import api_client, api_settings, job_events
 
 FIXTURE: Final[Path] = Path(__file__).resolve().parent.parent / "web" / "src" / "test" / "fixtures" / "job_events.json"
+CARD_TONES: Final[frozenset[str]] = frozenset(get_args(CardTone))
 CARD_KEYS: Final[frozenset[str]] = frozenset(StageCard("size", "", "info", "", ()).to_json())
 
 
@@ -17,6 +19,9 @@ def test_the_web_fixture_has_the_servers_event_shapes(tmp_path, catalog):
         job_id = client.post("/api/runs", json={"requirements": form_defaults(G1_ELECTRIC_FW),
                                                 "depth": "quick"}).json()["job_id"]
         real = job_events(client, job_id)
+    log_job = Job("j")
+    log_job.append_log("a progress line", 1.5)  # the server's own log event, built by the same path as a live one
+    real = [*real, *((e.kind, dict(e.data)) for e in log_job.events_after(-1) if e.kind == "log")]
     keys_of_kind: dict[str, set[frozenset[str]]] = {}
     for kind, data in real:
         keys_of_kind.setdefault(kind, set()).add(frozenset(data))
@@ -29,8 +34,8 @@ def test_the_web_fixture_has_the_servers_event_shapes(tmp_path, catalog):
             assert frozenset(event["data"]) in keys_of_kind[kind], f"{kind} keys differ from the server's"
         card = event["data"].get("card") if kind == "stage" else None
         if card is not None:
-            assert frozenset(card) == CARD_KEYS
-    assert {"queued", "started", "step", "stage", "done"} <= checked
+            assert frozenset(card) == CARD_KEYS and card["tone"] in CARD_TONES
+    assert {"queued", "started", "step", "log", "stage", "done"} <= checked and "log" in checked
 
 
 def test_the_web_fixture_is_gap_free_and_ends_with_done():

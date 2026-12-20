@@ -98,8 +98,8 @@ def get_runs(request: Request, page: int = Query(1, ge=1, le=MAX_PAGE)) -> dict:
 def get_jobs(request: Request) -> dict:
     """The jobs still queued or running, oldest first: what a reloaded page offers to return to."""
     jobs: JobManager = request.app.state.jobs
-    return {"jobs": [{"job_id": job.job_id, "state": job.state, "run_id": job.run_id,
-                      "mission_name": job.mission_name} for job in jobs.unfinished()]}
+    rows = (job.unfinished_summary() for job in jobs.unfinished())
+    return {"jobs": [row for row in rows if row is not None]}  # a job that just finished drops out
 
 
 @router.get("/api/jobs/{job_id}/events")

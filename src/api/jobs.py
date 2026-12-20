@@ -107,6 +107,14 @@ class Job:
         with self._cond:
             return self._run_id
 
+    def unfinished_summary(self) -> Optional[dict[str, Any]]:
+        """The job's listing row, read in one snapshot, or None once it has finished (so a row is never stale)."""
+        with self._cond:
+            state = _STATE_OF_KIND[self._events[-1].kind]
+            if state not in ("queued", "running"):
+                return None
+            return {"job_id": self.job_id, "state": state, "run_id": self._run_id, "mission_name": self.mission_name}
+
     def elapsed_s(self) -> Optional[float]:
         """None before `started`, live while running, frozen at the terminal event (the tracker's own clock)."""
         with self._cond:

@@ -526,3 +526,55 @@ def test_a_card_that_is_not_json_becomes_none_and_the_run_goes_on(caplog):
         events = _run_to_end(work, describe_stage=lambda r, n: {"title": {1, 2}}).events_after(-1)
     assert next(e for e in events if e.kind == "stage").data["card"] is None
     assert events[-1].kind == "done" and "describe" in caplog.text.lower()
+
+
+def test_a_job_summary_is_one_snapshot_and_none_once_the_job_has_finished():
+    jobs, running, gate = _blocked_manager()
+    queued = jobs.get(jobs.submit(lambda h: VIEW, QUICK, mission_name="Q"))
+    assert queued.unfinished_summary() == {"job_id": queued.job_id, "state": "queued", "run_id": None,
+                                           "mission_name": "Q"}
+    assert running.unfinished_summary()["state"] == "running"
+    gate.set()
+    _wait(queued)
+    assert running.unfinished_summary() is None and queued.unfinished_summary() is None
+    jobs.shutdown(wait=True)
+
+
+def test_no_clock_comes_between_heartbeats_and_only_one_follows_the_replay():
+    jobs, running, gate = _blocked_manager()
+    chunks = asyncio.run(_collect_timed(running, disconnect_after=3, poll_s=0.01, heartbeat_s=60.0))
+    assert [c.split("\n")[1] for c in chunks[:2]] == ["event: queued", "event: started"]
+    assert [_is_clock(c) for c in chunks] == [False, False, True] and len(chunks) == 3
+    gate.set()
+    jobs.shutdown(wait=True)
+
+
+def test_a_job_that_starts_mid_stream_switches_from_keep_alive_to_clock():
+    jobs, running, gate = _blocked_manager()
+    own_gate = threading.Event()
+    queued = jobs.get(jobs.submit(lambda h: own_gate.wait(TIMEOUT_S) and VIEW, QUICK))
+    async def watch() -> list[str]:
+        seen: list[str] = []
+        async def never() -> bool:
+            return False
+        async for chunk in job_stream(queued, never, poll_s=0.01, heartbeat_s=0.02):
+            seen.append(chunk)
+            if chunk == HEARTBEAT and not gate.is_set():
+                gate.set()  # the worker moves on to the queued job
+            if _is_clock(chunk):
+                break
+        return seen
+    seen = asyncio.run(watch())
+    assert seen[-1] != HEARTBEAT and _is_clock(seen[-1]) and HEARTBEAT in seen[1:-1]
+    assert not any(_is_clock(c) for c in seen[:-1])
+    own_gate.set()
+    _wait(queued)
+    jobs.shutdown(wait=True)
+
+
+async def _collect_timed(job: Job, disconnect_after: int, poll_s: float, heartbeat_s: float) -> list[str]:
+    calls = [0]
+    async def is_disconnected() -> bool:
+        calls[0] += 1
+        return calls[0] > disconnect_after
+    return [c async for c in job_stream(job, is_disconnected, poll_s=poll_s, heartbeat_s=heartbeat_s)]
