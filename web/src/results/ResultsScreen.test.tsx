@@ -25,6 +25,7 @@ vi.mock("./LazyAircraftView", () => ({
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const PROGRESS: ProgressState = JOB_EVENTS.reduce(
@@ -148,4 +149,79 @@ test("no elapsed time, no Designed in line", async () => {
   show(undefined, ended(true, null));
   expect(screen.queryByText(/^Designed in/)).toBeNull();
   await screen.findByRole("tab", { name: "Overview" });
+});
+
+const ARCHIVE_URL = `/api/runs/${RUN_ID}/archive`;
+const ZIP_NAME = `${RUN_ID}.zip`;
+
+/** The archive answers only when released, and honours its abort signal as a real fetch does. */
+function holdArchive(): { release: (response: Response) => void; signal: () => AbortSignal | undefined } {
+  fakeFetch({ [ROUTE]: { status: 200, json: RAW_RUN_DETAIL } });
+  const routed = globalThis.fetch;
+  let release: (response: Response) => void = () => undefined;
+  let seen: AbortSignal | undefined;
+  vi.stubGlobal("fetch", (input: string, init: RequestInit = {}) => {
+    if (input !== ARCHIVE_URL) return routed(input, init);
+    seen = init.signal ?? undefined;
+    return new Promise<Response>((resolve, reject) => {
+      release = resolve;
+      seen?.addEventListener("abort", () => { reject(new DOMException("aborted", "AbortError")); });
+    });
+  });
+  return { release: (response) => { release(response); }, signal: () => seen };
+}
+
+function spyOnSaves(): { saved: string[] } {
+  const saved: string[] = [];
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:fake", revokeObjectURL: vi.fn() }));
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    saved.push(this.download);
+  });
+  return { saved };
+}
+
+test("a zip started on the Files tab still arrives after switching tabs, and the header shares its state", async () => {
+  const held = holdArchive();
+  const { saved } = spyOnSaves();
+  const user = userEvent.setup();
+  render(<ResultsScreen ended={ended()} missionName="Demo" thread={<p>The thread</p>} onBackToSheet={vi.fn()} />);
+  await user.click(await screen.findByRole("tab", { name: "Files" }));
+  await user.click(within(screen.getByRole("tabpanel")).getByRole("button", { name: ARCHIVE_LABEL }));
+  const header = screen.getByRole("heading", { level: 2 }).closest("header") as HTMLElement;
+  expect(within(header).getByRole("button", { name: ARCHIVE_LABEL })).toHaveAttribute("aria-disabled", "true");
+  await user.click(screen.getByRole("tab", { name: "Sizing" }));
+  expect(held.signal()?.aborted).toBe(false);
+  held.release(new Response("zip", { status: 200 }));
+  await waitFor(() => expect(saved).toEqual([ZIP_NAME]));
+  await waitFor(() => expect(within(header).getByRole("button", { name: ARCHIVE_LABEL })).not.toHaveAttribute("aria-disabled"));
+});
+
+test("a zip that fails after a tab switch is said once in the screen's one download status", async () => {
+  const held = holdArchive();
+  spyOnSaves();
+  const user = userEvent.setup();
+  render(<ResultsScreen ended={ended()} missionName="Demo" thread={<p>The thread</p>} onBackToSheet={vi.fn()} />);
+  const header = (await screen.findByRole("heading", { level: 2 })).closest("header") as HTMLElement;
+  await screen.findByRole("tab", { name: "Overview" });
+  await user.click(within(header).getByRole("button", { name: ARCHIVE_LABEL }));
+  await user.click(screen.getByRole("tab", { name: "Report" }));
+  await user.click(screen.getByRole("tab", { name: "Files" }));
+  held.release(new Response(JSON.stringify({ error: "too_large", message: "Too big.", field_errors: [] }),
+    { status: 413, headers: { "Content-Type": "application/json" } }));
+  const message = `Could not download ${ZIP_NAME}: Too big.`;
+  await waitFor(() => expect(statusTexts().filter((t) => t === message)).toHaveLength(1));
+  expect(within(screen.getByRole("tabpanel")).getByText(message, { selector: ".download-failed" })).toBeInTheDocument();
+});
+
+test("leaving the results aborts a download in flight", async () => {
+  const held = holdArchive();
+  spyOnSaves();
+  const user = userEvent.setup();
+  const { unmount } = render(
+    <ResultsScreen ended={ended()} missionName="Demo" thread={<p>The thread</p>} onBackToSheet={vi.fn()} />);
+  await screen.findByRole("tab", { name: "Overview" });
+  const header = screen.getByRole("heading", { level: 2 }).closest("header") as HTMLElement;
+  await user.click(within(header).getByRole("button", { name: ARCHIVE_LABEL }));
+  unmount();
+  expect(held.signal()?.aborted).toBe(true);
 });

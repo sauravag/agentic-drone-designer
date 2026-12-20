@@ -1,8 +1,8 @@
 import { type ReactNode, useId } from "react";
 import type { DataTable, RunDetail } from "../api/types";
 import { StageCardView } from "../progress/StageCardView";
-import { DownloadButton, SpokenStatus } from "./DownloadButton";
-import { useDownloads } from "./useDownloads";
+import { DownloadButton } from "./DownloadButton";
+import type { Downloads } from "./useDownloads";
 import { DataTableView, TextList } from "./DataTableView";
 import { FlightTraceChart } from "./FlightTraceChart";
 import { GatesPanel } from "./GatesPanel";
@@ -22,6 +22,8 @@ export interface PanelProps {
   detail: RunDetail;
   missionName: string;
   onOpenFiles: () => void;
+  /** The results screen's one set of downloads (shared with its header; spoken by its status region). */
+  downloads: Downloads;
 }
 
 function Section({ title, children, level = 3 }: { title: string; children: ReactNode; level?: 3 | 4 }) {
@@ -183,8 +185,7 @@ export function AeroCadPanel({ detail }: PanelProps) {
   );
 }
 
-export function ViewerPanel({ detail, missionName, onOpenFiles }: PanelProps) {
-  const downloads = useDownloads();
+export function ViewerPanel({ detail, missionName, onOpenFiles, downloads }: PanelProps) {
   const downloadUrl = detail.viewer_download_url;
   return (
     <div className="overview">
@@ -196,7 +197,6 @@ export function ViewerPanel({ detail, missionName, onOpenFiles }: PanelProps) {
           <DownloadButton label={VIEWER_DOWNLOAD_LABEL} state={downloads.stateOf(downloadUrl)}
             onClick={() => { downloads.start(downloadUrl, VIEWER_FILE_NAME); }} />
           <p className="panel-caption">{VIEWER_CAPTION}</p>
-          <SpokenStatus downloads={downloads} />
         </div>
       )}
     </div>

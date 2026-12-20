@@ -10,6 +10,7 @@ import { RUN_DETAIL, rawRunDetail } from "../test/fixtures";
 import {
   AeroCadPanel, ComponentsPanel, CriticPanel, FlightTestPanel, SizingPanel, ViewerPanel, type PanelProps,
 } from "./designPanels";
+import { WithDownloads } from "../test/withDownloads";
 import {
   AERO_NOT_RUN_TEXT, BOM_CAPTION, CHARACTERISATION_TEXT, NO_AERO_TEXT, NO_CAD_TEXT, NO_FCS_TEXT, NO_PHASES_TEXT,
   NO_PROPULSION_TEXT, NO_TRACES_TEXT, FLIGHT_CAPTION, NO_CRITIC_GATES_TEXT, NO_CRITIC_ITERATIONS_TEXT, PARTS_NOT_PRICED_TEXT, COST_DETAIL_SUMMARY, FLIGHT_NOT_RUN_TEXT, NO_VIEWER_TEXT, PARTS_NOT_RUN_TEXT,
@@ -50,7 +51,7 @@ function emptyDetail(): RunDetail {
 }
 
 function show(Panel: (props: PanelProps) => React.JSX.Element, detail: RunDetail = RUN_DETAIL) {
-  return render(<Panel detail={detail} missionName="Demo" onOpenFiles={vi.fn()} />);
+  return render(<WithDownloads>{(downloads) => <Panel detail={detail} missionName="Demo" onOpenFiles={vi.fn()} downloads={downloads} />}</WithDownloads>);
 }
 
 function headings(): string[] {
@@ -263,7 +264,7 @@ test("switching tabs through ResultsTabs disposes the 3D view", async () => {
     return (
       <ResultsTabs active={active} onSelect={setActive}
         renderPanel={(id) => (id === "viewer"
-          ? <ViewerPanel detail={RUN_DETAIL} missionName="Demo" onOpenFiles={vi.fn()} /> : <p>sizing</p>)} />
+          ? <WithDownloads>{(downloads) => <ViewerPanel detail={RUN_DETAIL} missionName="Demo" onOpenFiles={vi.fn()} downloads={downloads} />}</WithDownloads> : <p>sizing</p>)} />
     );
   }
   render(<Harness />);

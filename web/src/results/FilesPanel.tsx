@@ -1,7 +1,7 @@
 import type { RunDetail, RunFileLink } from "../api/types";
 import { ARCHIVE_LABEL, NO_FILES_TEXT } from "./download";
-import { DownloadButton, SpokenStatus } from "./DownloadButton";
-import { useDownloads } from "./useDownloads";
+import { DownloadButton } from "./DownloadButton";
+import type { Downloads } from "./useDownloads";
 
 const RUN_FOLDER_TITLE = "Run folder";
 /** A file under one of these prefixes is listed in that group; every other file is in the run folder. */
@@ -22,8 +22,8 @@ function groupFiles(files: readonly RunFileLink[]): { title: string; files: RunF
     .filter((group) => group.files.length > 0);
 }
 
-export function FilesPanel({ detail }: { detail: RunDetail }) {
-  const downloads = useDownloads();
+/** `downloads` is the results screen's own, so a download outlives a tab switch and is spoken by its status. */
+export function FilesPanel({ detail, downloads }: { detail: RunDetail; downloads: Downloads }) {
   const { archive_url: archiveUrl, files } = detail;
   const hasNothing = files.length === 0 && archiveUrl === null;
   return (
@@ -49,7 +49,6 @@ export function FilesPanel({ detail }: { detail: RunDetail }) {
           </ul>
         </section>
       ))}
-      <SpokenStatus downloads={downloads} />
     </div>
   );
 }
