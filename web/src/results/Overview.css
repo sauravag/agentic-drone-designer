@@ -14,7 +14,9 @@
 .verdict-pill.tone-good { border-color: var(--green); }
 .verdict-pill.tone-warn { border-color: var(--amber); }
 .verdict-pill.tone-bad { border-color: var(--red); }
-.kpi-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 0; }
+/* 100 px columns: six tiles and one wide one (7 units) share a row in the ~784 px Overview column at 1440 px. */
+.kpi-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 8px; margin: 0; }
+.kpi-tile-wide { grid-column: span 2; }
 .kpi-tile { padding: 8px 10px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
 .kpi-tile dt { color: var(--muted); font-size: 0.85rem; }
 .kpi-tile dd { margin: 0; overflow-wrap: anywhere; }
