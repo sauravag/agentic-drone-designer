@@ -1,6 +1,6 @@
 """The Results summary's KPI tiles and gate lines for the run JSON. Every figure is a presenter's own text; a tile
 whose value is missing is left out. Kept free of Streamlit."""
-from typing import Any, Final, Optional
+from typing import Final, Optional
 
 from src.ui.agent_service import AgentRunView
 from src.ui.gate_text import gate_sentence
@@ -33,9 +33,10 @@ def _as_built_detail(view: AgentRunView) -> Optional[str]:
 
 
 def _cruise_tile(view: AgentRunView, s: dict[str, str]) -> Optional[KpiTile]:
-    if view.aero is not None:
-        measured = next((row["Value"] for row in aero_rows(view.aero) if row["Symbol"] == LD_SYMBOL), None)
-        return _tile("Cruise L/D", measured, f"sized {s.get('Cruise L/D')}" if s.get("Cruise L/D") else None)
+    measured = None if view.aero is None else next(
+        (row["Value"] for row in aero_rows(view.aero) if row["Symbol"] == LD_SYMBOL), None)
+    if measured is not None:  # VSPAERO's figure, with the sized one beside it
+        return _tile("Cruise L/D", measured, f"sized {s['Cruise L/D']}" if "Cruise L/D" in s else None)
     return _tile("Cruise L/D", s.get("Cruise L/D"), NO_VSPAERO_DETAIL)
 
 
@@ -55,7 +56,7 @@ def kpi_tiles(view: AgentRunView) -> list[KpiTile]:
     return [tile for tile in tiles if tile is not None]
 
 
-def gate_lines(view: AgentRunView) -> list[dict[str, Any]]:
+def gate_lines(view: AgentRunView) -> list[dict[str, str]]:
     """One line per gate, in order: its status and raw detail from the table, plus the plain sentence."""
     rows = gate_rows(view.gates)
     return [{"name": row["Gate"], "title": gate_title(row["Gate"]), "status": row["Status"],

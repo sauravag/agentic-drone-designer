@@ -2,11 +2,25 @@
 import json
 from dataclasses import replace
 
-from src.api.results_rows import gate_lines, kpi_tiles
+import pytest
+
+from src.api import results_rows
+from src.api.results_rows import NO_VSPAERO_DETAIL, gate_lines, gate_title, kpi_tiles
 from src.api.run_detail import running_placeholder
+from src.schemas.state import AeroStabilityOutput
 from src.ui.gate_text import gate_sentence
-from src.ui.presenters import sizing_summary
-from src.ui.results_summary import parts_cost_text
+from src.ui.presenters import aero_rows, sizing_summary
+from src.ui.results_summary import NONE_CLOSE, parts_cost_text, technical_line_texts
+from src.ui.run_folder import load_run_view
+from tests.api_helpers import copy_run, edit_summary
+
+LABELS = ["Take-off mass", "Wingspan", "On station", "Loiter speed", "Cruise L/D", "Parts cost"]
+
+
+def _aero() -> AeroStabilityOutput:
+    return AeroStabilityOutput(cl0=0.2, cl_alpha_per_rad=5.0, cd0=0.03, ld_cruise=12.34, cm_alpha_per_rad=-1.2,
+                               cn_beta_per_rad=0.1, cl_beta_per_rad=-0.1, cl_delta_a_per_rad=0.2,
+                               cm_delta_e_per_rad=-1.0, cn_delta_r_per_rad=-0.05, x_np_m=0.4)
 
 
 def test_kpi_tiles_come_from_the_presenters(quick_view):
@@ -54,3 +68,38 @@ def test_stages_list_every_final_stage_and_each_critic_pass(quick_run):
 
 def test_the_running_placeholder_lists_no_stages():
     assert running_placeholder("20261220T000000Z-x")["stages"] == []
+
+
+def test_cruise_tile_shows_the_vspaero_value_with_the_sized_value_as_detail(quick_view):
+    aero = _aero()
+    view = replace(quick_view, aero=aero)
+    s = dict(sizing_summary(view.sizing))
+    measured = next(r["Value"] for r in aero_rows(aero) if r["Symbol"] == "L/D")
+    tiles = kpi_tiles(view)
+    assert [t["label"] for t in tiles] == LABELS
+    assert tiles[4] == {"label": "Cruise L/D", "value": measured, "detail": f"sized {s['Cruise L/D']}"}
+    assert tiles[4]["detail"] != NO_VSPAERO_DETAIL
+
+
+def test_cruise_tile_falls_back_to_the_sized_value_without_an_ld_row(quick_view, monkeypatch):
+    monkeypatch.setattr(results_rows, "aero_rows", lambda _aero: [])
+    s = dict(sizing_summary(quick_view.sizing))
+    tiles = kpi_tiles(replace(quick_view, aero=_aero()))
+    assert [t["label"] for t in tiles] == LABELS
+    assert tiles[4] == {"label": "Cruise L/D", "value": s["Cruise L/D"], "detail": NO_VSPAERO_DETAIL}
+
+
+def test_a_refusal_without_sizing_carries_the_technical_lines_and_the_none_close_note(quick_run):
+    client, _run_id, run_dir = quick_run
+    copy = copy_run(run_dir, "20261214T000009Z-refusal")
+    (copy / "sizing.json").unlink()
+    edit_summary(copy, status="not_converged")
+    verdict = client.get("/api/runs/20261214T000009Z-refusal").json()["summary"]["verdict"]
+    assert verdict["technical"] == technical_line_texts(load_run_view(copy))
+    assert verdict["fixes_note"] == NONE_CLOSE
+
+
+@pytest.mark.parametrize("name, title", [("flutter", "Flutter margin"), ("flight_gust", "Gust and crosswind flight"),
+                                         ("wing_capacity", "Wing spar capacity")])
+def test_gate_titles_cover_the_later_gates(name, title):
+    assert gate_title(name) == title
