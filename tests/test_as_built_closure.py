@@ -13,6 +13,7 @@ from src.agent.evaluator import evaluate  # noqa: E402
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS  # noqa: E402
 from src.schemas.components import SelectedBOM  # noqa: E402
 from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
+from src.schemas.knobs import ROOT_THICKNESS_SCALE_KEY  # noqa: E402
 from src.schemas.requirements import OperationalRequirements  # noqa: E402
 from src.schemas.state import SizingOutput  # noqa: E402
 from src.tools.aero_cad import components  # noqa: E402
@@ -47,9 +48,15 @@ def _model(db: Path, req: OperationalRequirements) -> tuple[SizingOutput, Select
     return sizing, select_bom(db, component_needs(sizing, req))
 
 
+# Gust-flutter Task 17 re-base (notes, Re-baseline record): under the V_C wing gust (Task 6) g1 builds no kit at the
+# default knobs and g1_vtail resolves a kit/no-kit cycle; both settle plainly on their kit at root x1.06, g1's
+# lever end (task6-logs/lever-walk-g1.log), where the closure tests run.
+ROOT_AT_THE_LEVERS_END: dict[str, float] = {ROOT_THICKNESS_SCALE_KEY: 1.06}
+
+
 @pytest.fixture(scope="module")
 def g1_closed(db: Path) -> ClosedDesign:
-    return size_as_built(G1_ELECTRIC_FW, None, A, S, db)
+    return size_as_built(G1_ELECTRIC_FW, ROOT_AT_THE_LEVERS_END, A, S, db)
 
 
 @pytest.fixture(scope="module")
@@ -61,7 +68,7 @@ def g1_model(db: Path) -> tuple[SizingOutput, SelectedBOM]:
 def vtail_closed(db: Path) -> ClosedDesign:
     """Task 14: the brief's g1_closed tests run on g1_vtail, which settles on its own kit. (g1 resolved a kit/no-kit
     cycle then; since later-queue Task 7 it settles on its kit too: test_g1_settles_on_its_kit.)"""
-    return size_as_built(G1_VTAIL_PUSHER_FW, None, A, S, db)
+    return size_as_built(G1_VTAIL_PUSHER_FW, ROOT_AT_THE_LEVERS_END, A, S, db)
 
 
 # ---------------------------------------------------------------------------------------------- the loop ---
@@ -103,7 +110,7 @@ def test_closed_design_books_the_reported_ledger(vtail_closed: ClosedDesign) -> 
 def test_closed_design_is_a_fixed_point(vtail_closed: ClosedDesign) -> None:
     """Sized again on its own ledger, the closed design moves less than BUILT_LOOP_TOL."""
     assert vtail_closed.built is not None
-    again = size_aircraft(G1_VTAIL_PUSHER_FW, None, A, vtail_closed.built)
+    again = size_aircraft(G1_VTAIL_PUSHER_FW, ROOT_AT_THE_LEVERS_END, A, vtail_closed.built)
     assert again.mtow_kg == pytest.approx(vtail_closed.sizing.mtow_kg, rel=closure.BUILT_LOOP_TOL)
 
 
@@ -119,10 +126,13 @@ def test_g1_settles_on_its_kit(g1_closed: ClosedDesign) -> None:
     12x10 root at WR-01, e/d 2.43 < 2.5). The wing-root selector now builds the lighter 14x12 root that passes, so g1
     settles on its own kit (4 passes, 4.0618 kg, pod 163.8 mm, sized = as built; Task 6c2: 4.0614 -> 4.0618, the
     overwrap lap grew 32.0 -> 33.8 mm: overwrap joiner lap sized on the DP460 composite row, 6.89 MPa, not the
-    aluminium round-down 15 MPa, user decision 2026-12-17); the cycle rule itself is pinned on synthetic states (test_a_cycle_resolves_to_the_building_state_closest_to_its_as_built_mass)."""
+    aluminium round-down 15 MPa, user decision 2026-12-17); the cycle rule itself is pinned on synthetic states
+    (test_a_cycle_resolves_to_the_building_state_closest_to_its_as_built_mass). Gust-flutter Task 17: under the V_C
+    wing gust (Task 6) g1 builds no kit at the default knobs; at its lever end, root x1.06, it settles on its kit in
+    4 passes at 4.0919 kg (Task 10's stiffer tail tubes included), pod 164.7 mm."""
     assert g1_closed.built is not None and g1_closed.sizing.structure_source == "kit" and g1_closed.passes == 4
-    assert g1_closed.sizing.mtow_kg == pytest.approx(4.0618, abs=5e-5)
-    assert g1_closed.built.pod_diameter_m == pytest.approx(0.1638, abs=5e-5)
+    assert g1_closed.sizing.mtow_kg == pytest.approx(4.0919, abs=5e-5)
+    assert g1_closed.built.pod_diameter_m == pytest.approx(0.1647, abs=5e-5)
     assert as_built_kg_of(g1_closed) == pytest.approx(g1_closed.sizing.mtow_kg, rel=closure.BUILT_LOOP_TOL)
     assert not any("cycle resolved" in note for note in g1_closed.notes)
 
@@ -156,7 +166,8 @@ def test_kit_refusal_is_no_kit_not_an_exception(db: Path) -> None:
     # Task 7: g1_kit builds a full kit since K-36, so this runs on G1_KIT_REFUSED (G1 at 1 h), whose wing bolt refuses
     closed = size_as_built(G1_KIT_REFUSED, None, A, S, db)
     assert closed.built is None and closed.sizing.structure_source == "model estimate" and closed.passes == 1
-    assert closed.notes[0].startswith("structure: model estimate (no kit: WR-01: no wing bolt")
+    # Gust-flutter Task 17: under the V_C wing gust (Task 6) its kit is refused at the wing spar before the bolt
+    assert closed.notes[0].startswith("structure: model estimate (no kit: no stock tube fits the wing at y = 0.166 m")
 
 
 # ------------------------------------------------------------------------------- K-56: the EPP spar check ---
@@ -306,14 +317,16 @@ def test_entry_points_agree_on_mtow(db: Path, tmp_path: Path) -> None:
     update = nodes.run_sizing(state, ctx)  # type: ignore[arg-type]
     evaluated = evaluate(G1_ELECTRIC_FW, A, {}, db, S)
     assert run.sizing.mtow_kg == update["sizing_results"].mtow_kg == evaluated.mtow_kg
-    assert run.sizing.structure_source == "kit"  # Task 7 (K-36, L-2): g1 settles on its kit (was cycle-resolved)
+    # Gust-flutter Task 17: under the V_C wing gust (Task 6) g1 builds no kit at the default knobs, which every entry
+    # point uses here; it settles on its kit at its lever end (test_g1_settles_on_its_kit)
+    assert run.sizing.structure_source == "model estimate"
 
 
 # ---------------------------------------------------------------------- Task 14 fix round (M4, M5) ---
 def test_the_cache_returns_a_copy(vtail_closed: ClosedDesign, db: Path) -> None:
-    first = size_as_built(G1_VTAIL_PUSHER_FW, None, A, S, db)
+    first = size_as_built(G1_VTAIL_PUSHER_FW, ROOT_AT_THE_LEVERS_END, A, S, db)
     first.sizing.empty_mass_breakdown["wing"] = 99.0  # a caller mutating its result must not reach the cache
-    again = size_as_built(G1_VTAIL_PUSHER_FW, None, A, S, db)
+    again = size_as_built(G1_VTAIL_PUSHER_FW, ROOT_AT_THE_LEVERS_END, A, S, db)
     assert again.sizing is not first.sizing and again.sizing.empty_mass_breakdown["wing"] != 99.0
     assert again.sizing.empty_mass_breakdown == vtail_closed.sizing.empty_mass_breakdown
 

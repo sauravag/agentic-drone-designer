@@ -10,7 +10,7 @@ states in tests/test_as_built_closure.py.
 """
 
 from pathlib import Path
-from typing import Final
+from typing import Final, Optional
 
 import pytest
 
@@ -18,6 +18,7 @@ pytest.importorskip("build123d")
 
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS  # noqa: E402
 from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
+from src.schemas.knobs import ROOT_THICKNESS_SCALE_KEY  # noqa: E402
 from src.tools.as_built.closure import (BUILT_LOOP_TOL, KIT_SOURCE, MODEL_KEYS, ClosedDesign,  # noqa: E402
                                         size_as_built)
 from src.tools.as_built.ledger import kit_ledger  # noqa: E402
@@ -30,6 +31,10 @@ from tests.reference_designs import CASES  # noqa: E402
 # model, settles on its own kit (11 passes); it was cycle-resolved on the Raptor.
 # Task 7 (K-36, rulings L-2/L-8): g1 settles on its kit in 4 passes (was cycle-resolved), so it joins the settled cases.
 SETTLED_KIT_CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail", "g1_hand", "g1_epp_hand")
+# Gust-flutter Task 17: under the V_C wing gust (Task 6) g1 builds no kit at the default knobs and g1_vtail resolves
+# a kit/no-kit cycle; each settles on its own kit at root x1.06, g1's lever end (task6-logs/lever-walk-g1.log).
+SETTLED_KNOBS: Final[dict[str, dict[str, float]]] = {
+    "g1": {ROOT_THICKNESS_SCALE_KEY: 1.06}, "g1_vtail": {ROOT_THICKNESS_SCALE_KEY: 1.06}}
 
 
 @pytest.fixture(scope="module")
@@ -39,7 +44,8 @@ def db(kit_closure_db: Path) -> Path:
 
 
 def _closed(case: str, db: Path) -> ClosedDesign:
-    return size_as_built(CASES[case], None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, db)
+    knobs: Optional[dict[str, float]] = SETTLED_KNOBS.get(case)
+    return size_as_built(CASES[case], knobs, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, db)
 
 
 def _rebuilt_ledger(closed: ClosedDesign) -> dict[str, float]:

@@ -717,3 +717,41 @@ EPP minimum pod width, re-derived on the real gust cases (ledger, 6f2 M-7): no g
 gusts, so the trigger cannot be read on a closed design. On the walk it fires at pass 5 (root ×1.09 after the ×1.12
 undo, AR 10.43; cause insertion: 55 mm of 84 mm for the 28 mm tube), and each width step raised the sized MTOW
 (3.5 → 7.8 → 15.5 kg) instead of relieving the root.
+
+## Re-baseline record (Task 17)
+
+Every changed golden value or test row, with its old value, its new value and its cause (task and mechanism). New
+values come from running the real code on the host (`task17-logs/`); none is hand-set. The Step 1 sweep at e2caf4f
+(`task17-logs/full1/`: 4664 passed, 154 failed, 43 errors, 42 skipped) failed on 197 ids: 196 recorded above and one
+regression (next entry), fixed before any re-baseline.
+
+### 2026-12-20: regression fixed first (not a re-baseline)
+
+`tests/test_fabrication_ui.py::test_kit_file_names_come_from_one_dependency_free_module` failed from d30e30d (Task 15
+fix round 1): `src/ui/presenters` imported `src.agent.critic`, whose capacity levers reach `src.tools.fabrication`
+and build123d. Fixed in 682f1c3: the gate rows and texts moved to `src/agent/critic_text.py` (critic re-exports
+them). The test is unchanged; a guard test covers presenters, gust_presenters and critic_text. `src.ui.results_summary`
+has imported fabrication since the plan base (75a2c87; through `agent.report` and `ui.gate_text`), so the guard does
+not cover it (`task17-logs/regression-import-check.log`).
+
+### 2026-12-20, group (a): the closed g1 with no kit at the default knobs
+
+Cause for every row: the V_C wing gust (Task 6, CS-VLA 341 at AEP-83 Ed A UL5.3's 15.2 m/s) refuses g1's kit at the
+default knobs (no socket sleeves its 12/14 mm insert roots at 56 N·m; the closure keeps the model estimate), and
+g1_vtail closes cycle-resolved at the defaults (`kit (cycle-resolved; model breakdown)`; the CAD re-run is skipped,
+K-60). The kit paths are re-based onto root ×1.06, g1's lever end (Task 6g critic, `task6-logs/lever-walk-g1.log`),
+where both close plainly on their kit (`task17-logs/closure_probe.log`: g1 4.0919 kg, pod 164.7 mm, 4 passes, source
+`kit`; g1_vtail 4.9118 kg, 4 passes, source `kit`; g1_vtail at the defaults 5.1286 kg, cycle-resolved). Rows that
+pin the default-knob behaviour are re-pinned to it.
+
+| test id | old | new | cause |
+|---|---|---|---|
+| `tests/test_cad_rerun.py` (20 rows recorded under Task 6: `test_cad_uses_the_closure_pod_anchor` … `test_the_agent_cad_node_reruns_and_hands_on_the_resized_design`) | `closed_g1`, `vtail_closed`, `size_from_cad` and the agent states at the default knobs | the same at `{root_thickness_scale: 1.06}` (`ROOT_AT_THE_LEVERS_END`); `test_execute_writes_…` hands `run_design` that closure (`pipeline.size_as_built` patched: run_design sizes at the defaults) | Task 6: g1 no kit, g1_vtail cycle-resolved at the defaults; 38 passed (`task17-logs/a-cad-rerun.log`, then the one re-run) |
+| `tests/test_as_built_closure.py` `g1_closed`, `vtail_closed`, `test_closed_design_is_a_fixed_point`, `test_the_cache_returns_a_copy` (rows `test_closure_converges_with_kit_mass_booked`, `test_closed_design_books_the_reported_ledger`, `test_closed_design_is_a_fixed_point`) | default knobs (5.1286 → 5.0055 kg moved, cycle-resolved) | root ×1.06 | Task 6, as above |
+| `tests/test_as_built_closure.py::test_g1_settles_on_its_kit` | 4.0618 kg, pod 0.1638 m (defaults) | 4.0919 kg (measured 4.091919776), pod 0.1647 m, at root ×1.06 | Task 6 lever end; +Task 10's stiffer tail tubes (4.0864 → 4.0919) |
+| `tests/test_as_built_closure.py::test_kit_refusal_is_no_kit_not_an_exception` | first note starts "structure: model estimate (no kit: WR-01: no wing bolt" | "… (no kit: no stock tube fits the wing at y = 0.166 m" | Task 6: G1_KIT_REFUSED's kit is now refused at the wing spar under the V_C gust, before the bolt |
+| `tests/test_as_built_closure.py::test_entry_points_agree_on_mtow` | `structure_source == "kit"` | `"model estimate"` (the three entry points still agree on MTOW) | Task 6: g1 builds no kit at the default knobs |
+| `tests/test_pipeline.py::test_warnings_flag_mass_growth_margin_and_collisions` | the as-built agreement line ("As-built agreement", "+27.0 %") | the generic line "As-built mass 5.43 kg is +27% vs sized MTOW 4.28 kg …" (`task17-logs/a-pipeline-warnings.log`) | Task 6: g1 at the defaults is a model estimate (4.2779 kg) |
+| `tests/test_reference_agreement.py::test_a_settled_reference_is_sized_on_its_own_kit[g1]`, `[g1_vtail]` | default knobs | root ×1.06 (`SETTLED_KNOBS`) | Task 6, as above |
+| `tests/test_cost_references.py::test_g1_worked_example_matches_the_estimate` | g1 at the default knobs (model estimate: 23 lines vs the doc's 25) | g1 at root ×1.06 (kit); the worked example doc is unchanged and matches | Task 6 lever end |
+| `tests/test_ui_requirements.py` `G1_VTAIL_REFERENCE_MTOW_KG` | 4.868 | 5.1286 | Task 6: g1_vtail's 16x14 root takes a 14x12 insert and its 14x12 member a 12x10 insert under the V_C gust (notes, Task 6 lever paths: 4.86780 → 5.1286) |

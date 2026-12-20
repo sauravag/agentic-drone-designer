@@ -203,8 +203,9 @@ def test_hand_limit_boxes_show_the_defaults_and_form_keeps_them_unedited(tmp_pat
 
 # The G1 V-tail example as sized by size_as_built (no Jetson). Task 6c2: 4.857 -> 4.868, the overwrap lap grew
 # 32.0 -> 43.6 mm: overwrap joiner lap sized on the DP460 composite row, 6.89 MPa, not the aluminium round-down
-# 15 MPa (user decision 2026-12-17).
-G1_VTAIL_REFERENCE_MTOW_KG: Final[float] = 4.868
+# 15 MPa (user decision 2026-12-17). Gust-flutter Task 17: 4.868 -> 5.1286, the V_C wing gust (Task 6) gives the
+# 16x14 root a 14x12 insert and the 14x12 member a 12x10 insert (it closes cycle-resolved on its kit).
+G1_VTAIL_REFERENCE_MTOW_KG: Final[float] = 5.1286
 
 
 def test_vtail_example_from_the_picker_sizes_to_its_reference_mtow(tmp_path: Path,

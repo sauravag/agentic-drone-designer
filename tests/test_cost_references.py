@@ -12,6 +12,7 @@ from src.agent import report
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.cost import CostEstimate, CostLine
 from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.schemas.knobs import ROOT_THICKNESS_SCALE_KEY
 from src.tools.as_built.closure import size_as_built
 from src.tools.cost.estimate import PACK_BOARD_LABEL, estimate_cost
 from src.tools.cost.kit_pricing import kit_lines
@@ -91,9 +92,13 @@ def _figures(ln: CostLine) -> tuple[Optional[float], Optional[float]]:
 
 
 def test_g1_worked_example_matches_the_estimate(kit_closure_db, prices):
-    """Ruling L-5: the worked example prices the final g1, closed on its kit (4.0618 kg, 4S8P, `size_as_built`: the
-    design every G1 run reaches), without its kit's airframe, as the example states."""
-    closed = size_as_built(CASES["g1"], None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, kit_closure_db)
+    """Ruling L-5: the worked example prices the final g1, closed on its kit (4.0919 kg at root x1.06 since
+    gust-flutter Task 17, 4S8P, `size_as_built`: the design every G1 run reaches), without its kit's airframe, as the
+    example states."""
+    # Gust-flutter Task 17: under the V_C wing gust (Task 6) g1 builds no kit at the default knobs; every G1 run's
+    # critic now reaches root x1.06, its lever end (task6-logs/lever-walk-g1.log), where it closes on its kit
+    closed = size_as_built(CASES["g1"], {ROOT_THICKNESS_SCALE_KEY: 1.06}, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION,
+                           kit_closure_db)
     est = estimate_cost(CASES["g1"], closed.sizing, closed.bom, None, prices)
     text = WORKED_EXAMPLE.read_text(encoding="utf-8")
     doc = _doc_lines()
