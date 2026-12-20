@@ -832,3 +832,34 @@ rating is 9.0 and the derivation 1.5433 (1.54) (`task17-logs/d155/`). g1_epp_han
 
 Not re-pinned here (recorded, group (e)): the g1_hand pod-growth rows of `test_overwrap_pod_growth` (g1_hand loses its
 default kit under the gust), whose hand-check line now reads 1.54 kg/m².
+
+### 2026-12-20, group (c): the 6b/6c/6f2/6g stand-ins (coordinator ruling: load the gust cases as the spar choice does)
+
+Cause for every row: the stand-ins (an n_limit or allowable scale that puts the 18x16 root at a factor over its
+capacity) measured that factor on the flight case alone, while the product's spar choice also loads the wing's gust
+cases (`load_cases(..., gusts=torsion.gusts)`); at the full gust those alone take g1_epp_hand's 18x16 to ×0.81 at the
+55 mm joint (gust 57.9 vs flight 22.4 N·m) and stacked on top. Re-based: the tests' case functions load the gust
+cases, and the EPP stand-ins run on g1_epp_hand at its gust rating (9.0 m/s), where the gust ratio is ×0.50, below
+every factor, so the scaled flight case governs at the factor (`task17-logs/c/epp_cases_probe.log`). Measured:
+`c/epp6c-probe.log`, `c/epp6c-values.log`, `c/min-pod-mtow.log`, `c/epp-refusal-probe.log`.
+
+| test id / pin | old | new |
+|---|---|---|
+| `tests/test_epp_spar_inserts.py` `sized`, `_cases` (`test_epp_without_overload_is_unchanged` passes unchanged) | g1_epp_hand at the full gust; flight cases only | at its rating; gust cases loaded (`_overload` keeps the flight ratio) |
+| `…::test_sleeve_runs_the_next_tube_through_and_credits_it_like_an_insert` | credit 0.288376 m, sleeve end 0.336376 m, step 0.547683 m | 0.294452, 0.342452, 0.604713 m (the rated wing is longer and deeper) |
+| `…::test_sleeve_mass_books_the_continuous_tube_in_one_piece_and_no_step_overlap` | 5.8268246e-05 m³ | 6.043578525e-05 m³ |
+| `…::test_epp_at_a_light_overload_keeps_the_lighter_insert_layout` | x1.02: 16x14 root with a 14x12 insert, 0.197095 kg | 18x16 root with a 16x14 insert, 0.194609 kg: the rated wing's foam admits 18 mm to 211.8 mm (was 154.8), so the 18 mm insert layout builds and is lightest; on the 16 mm root the insert layout (0.2047 kg) still beats the sleeve (0.2133 kg); the 18 mm sleeve cannot reach (230.3 mm needed) |
+| `…::test_the_18mm_sleeve_at_the_gust_need_reports_its_foam_shortfall`, `…::test_epp_at_the_gust_need_refuses_naming_the_sleeve_shortfall` | reach 356.7 mm, foam 154.8 mm, root depth 19.0 mm | 363.1 mm, 211.8 mm, 19.6 mm |
+| `…::test_the_sleeves_bond_refusal_names_the_sleeve` | 73.3 mm of bond | 73.4 mm |
+| `…::test_epp_at_the_brief_overload_takes_the_16mm_root_with_an_insert` | 0.2034568 kg | 0.2111920 kg (16x14 + 14x12 insert unchanged) |
+| `…::test_the_sleeve_wins_when_it_is_the_lighter_build` | the insert layout made heavier by bonding its root insert twice; sleeve 0.2063635 kg | three times: twice no longer lifts the 18 mm root's insert layout (0.2118 kg) over the 16 mm sleeve (0.2133 kg); the sleeve wins at 0.2132996 kg |
+| `…::test_epp_refusal_carries_the_multiplier` | ×1.4839901 | ×1.4840611 |
+| `tests/test_kit_spar_inserts.py` `EppInputs.settings`, `epp` (in 7ab49ad) | flight-only overload; full gust | over every case; at the rating |
+| `tests/test_spar_insert_plan.py` `_cases_at` | flight (and hover) cases | plus `spar_gusts(inputs.torsion)`; the overloaded-g1 rows still pass |
+| `tests/test_min_pod_width.py::test_sizing_model_stand_in_the_width_lets_the_epp_spar_carry_x1425_at_the_root_cap` | full gust; MTOW 2.4894 / 2.8215 kg | at the rating: the narrow pod still refuses, the 145.8 mm width builds (24x20 socket); MTOW 2.4950 / 2.8592 kg |
+| `tests/test_wing_capacity_gate.py::test_the_plain_epp_refusal_at_a_blended_root_names_the_station_that_binds` | x1.425 stand-in at the full gust; y = 0.245 m | at the rating x1.425 builds (20x16 root, 24x20 socket); x1.5, the first factor probed that refuses, refuses as the test describes (20x16 root, no tube steps down at y = 0.246 m; inserts refused on bond length) |
+
+Left for group (d) (saved g1 / g1_hand records): `test_spar_insert_plan::test_a_design_that_passes_gets_no_inserts`,
+`…::test_lightest_root_uses_inserts_only_when_no_plain_root_passes`, the 5 `test_root_choice` rows (saved g1 with
+constructed narrow stock), `test_wing_capacity_gate::test_the_kit_pod_search_forecasts_g1_hands_growth_unchanged_by_a_root_step`
+and `test_kit_spar_inserts::test_a_kit_without_inserts_is_unchanged`.

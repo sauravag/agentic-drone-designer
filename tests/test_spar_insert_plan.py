@@ -32,6 +32,7 @@ from src.tools.fabrication.tubes import (
     all_refused,
     interaction_ratio,
     load_cases,
+    spar_gusts,
     root_candidates,
     tube_ratio,
 )
@@ -69,7 +70,9 @@ def over_plan(g1) -> SparPlan:
 def _cases_at(g1, settings) -> Callable[[float], tuple[LoadCase, ...]]:
     sizing, layout, airfoil = g1
     inputs = _spar_inputs(sizing, layout, airfoil, settings)
-    return lambda y: load_cases(sizing.mtow_kg, layout.wing.semi_span_m, y, inputs.boom_y_m, inputs.torsion, settings)
+    # Task 17: the gust cases too, as the spar choice loads them (`tubes.spar_gusts`)
+    return lambda y: load_cases(sizing.mtow_kg, layout.wing.semi_span_m, y, inputs.boom_y_m, inputs.torsion, settings,
+                                gusts=spar_gusts(inputs.torsion))
 
 
 def _segment_at(plan: SparPlan, y_m: float) -> SparSegment:

@@ -288,7 +288,10 @@ def test_the_gate_sentence() -> None:
 # ------------------------------------------------------------------- the plain EPP refusal at a blended root ---
 def test_the_plain_epp_refusal_at_a_blended_root_names_the_station_that_binds() -> None:
     """At root x1.06 under the x1.425 stand-in the 20x16 root fits the joint but no tube steps down at y = 0.245 m,
-    inside the blend's fade (task6g-logs/probe-tip-text.log); the old text blamed the 7.9 mm depth at the tip."""
+    inside the blend's fade (task6g-logs/probe-tip-text.log); the old text blamed the 7.9 mm depth at the tip.
+    Task 17: on g1_epp_hand at its gust rating, with the gust cases the selection loads, x1.425 now builds (a 20x16
+    root, 24x20 socket); x1.5 is the first stand-in probed that refuses, and it refuses as described, at y = 0.246 m
+    (task17-logs/c/epp-refusal-probe.log)."""
     import dataclasses
 
     from src.schemas.fabrication import DEFAULT_FABRICATION
@@ -297,19 +300,20 @@ def test_the_plain_epp_refusal_at_a_blended_root_names_the_station_that_binds() 
     from src.tools.sizing.mission_solver import size_aircraft
     from src.tools.structures import spar_tube
     from src.ui.examples import G1_EPP_HAND
+    from tests.reference_designs import G1_EPP_HAND_GUST_RATING_MS, rated
 
-    s = DEFAULT_FABRICATION
-    wing0 = dataclasses.replace(epp_kit.kit_wing_spar_inputs(size_aircraft(G1_EPP_HAND), s), joint_y_m=0.055)
+    s, at_rating = DEFAULT_FABRICATION, rated(G1_EPP_HAND_GUST_RATING_MS)
+    wing0 = dataclasses.replace(epp_kit.kit_wing_spar_inputs(size_aircraft(G1_EPP_HAND, at_rating), s), joint_y_m=0.055)
     cases = load_cases(wing0.mtow_kg, wing0.semi_span_m, wing0.joint_y_m, None, spar_tube._wing_torsion(wing0, s), s)
-    need = s.model_copy(update={"n_limit": s.n_limit * 1.425 / tube_ratio(TubeStock(od_m=0.018, id_m=0.016),
-                                                                            cases, s)})
-    sized = size_aircraft(G1_EPP_HAND, {ROOT_THICKNESS_SCALE_KEY: 1.06})
+    need = s.model_copy(update={"n_limit": s.n_limit * 1.5 / tube_ratio(TubeStock(od_m=0.018, id_m=0.016),
+                                                                          cases, s)})
+    sized = size_aircraft(G1_EPP_HAND, {ROOT_THICKNESS_SCALE_KEY: 1.06, **at_rating})
     wing = dataclasses.replace(epp_kit.kit_wing_spar_inputs(sized, need), root_thickness_scale=1.06)
     with pytest.raises(SparTubeError) as refused:
         spar_tube.epp_wing_spar(wing, need)
     plain = str(refused.value).split("; with bonded inserts")[0]
     assert plain == ("no telescoping stock spar steps down through the foam to the tip (the 20x16 mm root: no stock "
-                     "tube fits the wing at y = 0.245 m)")
+                     "tube fits the wing at y = 0.246 m)")
     assert refused.value.joint_y_m == wing.joint_y_m and refused.value.cause == "bond_length"
 
 
