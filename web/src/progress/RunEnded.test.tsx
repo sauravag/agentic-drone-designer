@@ -118,7 +118,15 @@ test("a lost run shows its message and the run id when known", () => {
   expect(screen.getByText(RUN_ID).tagName).toBe("CODE");
 });
 
-test("its own status region announces the outcome, so it is not lost when the run view unmounts", () => {
+test("when the panel takes focus the heading is read, so its status region stays empty", () => {
+  show(endedFrom(FINISHED, true));
+  expect(screen.getByRole("heading", { level: 2, name: "Design finished: Works" })).toHaveFocus();
+  const regions = screen.getAllByRole("status");
+  expect(regions).toHaveLength(1);
+  expect(regions[0]).toBeEmptyDOMElement();
+});
+
+test("its own status region announces the outcome when the panel does not take focus", () => {
   show(endedFrom(FINISHED, false));
   const regions = screen.getAllByRole("status");
   expect(regions).toHaveLength(1);

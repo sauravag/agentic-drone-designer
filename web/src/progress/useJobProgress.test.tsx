@@ -437,7 +437,7 @@ describe("RunScreen", () => {
     expect(screen.getByText(/^Step 1 of 6/, CURRENT_STEP)).toBeInTheDocument();
   });
 
-  test("the outcome is spoken exactly once across the swap to the ended panel", async () => {
+  test("the outcome is said exactly once across the swap: by the focused heading, not also by a region", async () => {
     const stream = new ControlledSse();
     fakeFetch({ [EVENTS_ROUTE]: controlled(stream) });
     const spoken = recordStatusTexts();
@@ -450,7 +450,9 @@ describe("RunScreen", () => {
     spoken.stop();
     expect(spoken.texts).toContain("Step 2 of 6: picking parts"); // the Designing view's region is observed too
     expect(screen.getByRole("heading", { level: 2, name: "Design finished: Works" })).toBeInTheDocument();
-    expect(spoken.texts.filter((text) => text === "Design finished: Works.")).toHaveLength(1);
+    // Focus was in the run view, so the ended heading takes it and is read; no status region repeats it.
+    expect(screen.getByRole("heading", { level: 2, name: "Design finished: Works" })).toHaveFocus();
+    expect(spoken.texts.filter((text) => text.startsWith("Design finished"))).toHaveLength(0);
   });
 
   test("the Reconnect button reconnects a stream that gave up", async () => {

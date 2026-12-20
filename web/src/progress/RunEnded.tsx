@@ -41,32 +41,31 @@ function OutcomeBody({ outcome }: { outcome: RunOutcome }) {
 }
 
 /**
- * The outcome is announced from this panel's own status region: the Designing view (and its region) unmounts on
- * the same commit that mounts this panel. The text is set after mount, so the region exists empty first and the
- * change is what a screen reader speaks.
+ * The outcome is said once, either way. Focus is decided once, on mount, and never pulled out of the rail or the
+ * sheet later.
+ * - The panel takes focus: the heading itself is read, so the status region stays empty.
+ * - It does not: the panel's own status region speaks it. The Designing view (and its region) unmounts on the same
+ *   commit, so the region exists empty first and the change is what a screen reader speaks.
  */
-function useOutcomeAnnouncement(heading: string): string {
-  const [spoken, setSpoken] = useState("");
-  useEffect(() => setSpoken(`${heading}.`), [heading]);
-  return spoken;
-}
-
-/** Focus is decided once, on mount: the panel never pulls it out of the rail or the sheet later. */
-function useFocusOnMount(shouldTakeFocus: boolean) {
+function useOutcomeFocusOrAnnouncement(shouldTakeFocus: boolean, heading: string) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const shouldTakeFocusRef = useRef(shouldTakeFocus);
+  const isFocusDecided = useRef(false);
+  const [spoken, setSpoken] = useState("");
   useEffect(() => {
-    if (shouldTakeFocusRef.current) headingRef.current?.focus();
-  }, []);
-  return headingRef;
+    if (!isFocusDecided.current && shouldTakeFocusRef.current) headingRef.current?.focus();
+    isFocusDecided.current = true;
+    const isHeadingFocused = headingRef.current !== null && document.activeElement === headingRef.current;
+    setSpoken(isHeadingFocused ? "" : `${heading}.`);
+  }, [heading]);
+  return { headingRef, spoken };
 }
 
 export function RunEnded({ ended, onBackToSheet }: RunEndedProps) {
   const { outcome, progress, shouldTakeFocus } = ended;
   const headingId = useId();
-  const headingRef = useFocusOnMount(shouldTakeFocus);
   const heading = endedHeading(outcome);
-  const spoken = useOutcomeAnnouncement(heading);
+  const { headingRef, spoken } = useOutcomeFocusOrAnnouncement(shouldTakeFocus, heading);
 
   return (
     <section aria-labelledby={headingId} className="run-ended">
