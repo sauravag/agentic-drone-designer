@@ -460,7 +460,11 @@ def test_invalid_panel_settings_do_not_block_a_rerun(tmp_path: Path, monkeypatch
 @pytest.mark.parametrize("module", ["src.ui.presenters", "src.ui.gust_presenters", "src.agent.critic_text"])
 def test_the_ui_rows_and_the_critic_texts_load_without_the_cad_kernel(module: str) -> None:
     """Gust-flutter Task 17 (regression from d30e30d): the UI's presenters read the critic's gate rows and texts from
-    the light `critic_text`, never through `critic` (its capacity levers reach the kit builder and build123d)."""
+    the light `critic_text`, never through `critic` (its capacity levers reach the kit builder and build123d).
+
+    Ruling (final whole-branch review): `gate_text` and `results_summary` are knowingly heavy (they import `critic`,
+    `wing_levers` and `payload_fit`; pre-existing at the base, and every runtime has build123d), so the guard stays
+    on these three modules only."""
     import subprocess
     import sys
 
