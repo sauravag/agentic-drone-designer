@@ -13,6 +13,7 @@ import {
   MAX_RECONNECT_ATTEMPTS,
   RECONNECT_DELAYS_MS,
   STALL_MS,
+  UPDATE_UNREADABLE_MESSAGE,
   watchJob,
   type WatchHandlers,
 } from "./jobStream";
@@ -448,7 +449,7 @@ describe("watchJob", () => {
     expect(calls).toHaveLength(1);
   });
 
-  test("clock readings reach onClock and reset the attempt count", async () => {
+  test("clock readings reach onClock but do not reset the attempt count", async () => {
     fakeFetch({ [ROUTE]: inOrder(sseResponse(""), sseResponse(""), sseResponse(clockBlock(12.5)), sseResponse("")) });
     const { clocks, states, handlers } = record();
     start(handlers);
@@ -458,7 +459,59 @@ describe("watchJob", () => {
     expect(states.at(-1)).toEqual({ kind: "retrying", attempt: 2, delayMs: 2_000 });
     await vi.advanceTimersByTimeAsync(2_000);
     expect(clocks).toEqual([12.5]);
-    expect(states.at(-1)).toEqual({ kind: "retrying", attempt: 1, delayMs: 1_000 });
+    expect(states.at(-1)).toEqual({ kind: "retrying", attempt: 3, delayMs: 4_000 });
+  });
+
+  test("a stream that drops right after each clock still gives up after 20", async () => {
+    const { calls } = fakeFetch({ [ROUTE]: { status: 200, sse: sseBody(events(0)) + clockBlock(1) } });
+    const { states, handlers } = record();
+    start(handlers);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(calls).toHaveLength(MAX_RECONNECT_ATTEMPTS);
+    expect(states.at(-1)).toEqual({ kind: "gave_up" });
+  });
+
+  test("drops after a short healthy spell (under 45 s of clocks) still count", async () => {
+    const streams: ControlledSse[] = [];
+    const { calls } = fakeFetch({ [ROUTE]: { response: () => streams[streams.push(new ControlledSse()) - 1]!.response() } });
+    const { states, handlers } = record();
+    start(handlers);
+    for (let connection = 0; connection < MAX_RECONNECT_ATTEMPTS; connection += 1) {
+      await settle();
+      const sse = streams.at(-1)!;
+      for (let second = 0; second <= 30; second += 15) {
+        sse.push(clockBlock(second));
+        await vi.advanceTimersByTimeAsync(15_000);
+      }
+      sse.close();
+      await settle();
+      const last = states.at(-1)!;
+      if (last.kind === "retrying") await vi.advanceTimersByTimeAsync(last.delayMs);
+    }
+    expect(calls).toHaveLength(MAX_RECONNECT_ATTEMPTS);
+    expect(states.at(-1)).toEqual({ kind: "gave_up" });
+  });
+
+  test("a long quiet stage with drops after more than 45 s of healthy clocks never gives up", async () => {
+    const streams: ControlledSse[] = [];
+    const { calls } = fakeFetch({ [ROUTE]: { response: () => streams[streams.push(new ControlledSse()) - 1]!.response() } });
+    const { states, handlers } = record();
+    start(handlers);
+    const connections = MAX_RECONNECT_ATTEMPTS + 5;
+    for (let connection = 0; connection < connections; connection += 1) {
+      await settle();
+      const sse = streams.at(-1)!;
+      for (let second = 0; second <= 45; second += 15) {
+        sse.push(clockBlock(second));
+        await vi.advanceTimersByTimeAsync(second < 45 ? 15_000 : 0);
+      }
+      sse.close();
+      await settle();
+      expect(states.at(-1)).toEqual({ kind: "retrying", attempt: 1, delayMs: 1_000 });
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    expect(calls).toHaveLength(connections + 1);
+    expect(states).not.toContainEqual({ kind: "gave_up" });
   });
 
   test("a new event resets the attempt count but a replayed one does not", async () => {
@@ -479,14 +532,28 @@ describe("watchJob", () => {
     expect(states.at(-1)).toEqual({ kind: "retrying", attempt: 1, delayMs: 1_000 });
   });
 
-  test("a handler that throws stops the watcher and is reported, not retried", async () => {
+  test("a handler that throws stops the watcher and tells the consumer, not retried", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { calls } = fakeFetch({ [ROUTE]: { status: 200, sse: sseBody(RAW_JOB_EVENTS) } });
-    const { handlers } = record();
+    const { states, handlers } = record();
     start({ ...handlers, onEvent: () => { throw new Error("bug"); } });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(calls).toHaveLength(1);
+    expect(states.at(-1)).toEqual({ kind: "gone", status: 0, message: UPDATE_UNREADABLE_MESSAGE });
+    expect(UPDATE_UNREADABLE_MESSAGE).toBe("Lost track of this run: the page could not read an update.");
     expect(error).toHaveBeenCalledWith(expect.stringContaining("watchJob"), expect.any(Error));
+  });
+
+  test("an onConnection that throws on the failure report is still logged, never thrown", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    fakeFetch({ [ROUTE]: { status: 200, sse: sseBody(RAW_JOB_EVENTS) } });
+    const onConnection = vi.fn((state: ConnectionState) => {
+      if (state.kind === "live" || state.kind === "gone") throw new Error("bug");
+    });
+    start({ ...record().handlers, onConnection });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(onConnection).toHaveBeenLastCalledWith({ kind: "gone", status: 0, message: UPDATE_UNREADABLE_MESSAGE });
+    expect(error).toHaveBeenCalledTimes(2);
   });
 
   test("rejects an empty delay list", () => {

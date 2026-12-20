@@ -3,10 +3,13 @@
  * - Every connection replays from seq 0 (the server ignores Last-Event-ID, so none is sent). Events at or below the
  *   last seq applied are dropped; a seq that skips ahead aborts the connection for a fresh replay instead of a hole.
  * - A failed or dropped connection retries after 1, 2, 4, 8 s, then every 15 s. It gives up after 20 failures in a
- *   row; `reconnectNow()` starts over. A new event or a clock reading resets the count.
+ *   row; `reconnectNow()` starts over. Only real progress resets the count: a new event, or a connection that has
+ *   stayed healthy (bytes arriving) for a whole silence window. A clock or a heartbeat alone does not.
  * - A connection with no bytes for 45 s (heartbeats count) is dropped and retried.
  * - A 4xx other than 408 and 429 (the server forgot the job: 404) is final.
  * - Once `options.signal` (the mission scope) aborts, no handler runs again and the body is cancelled.
+ * - A handler that throws (a bug) stops the watcher: it is logged and reported as `gone` with status 0, so the view
+ *   ends on a message instead of waiting.
  */
 import { errorFromResponse, readJson } from "../api/client";
 import { readStreamMessage } from "../api/jobEventGuards";
@@ -29,6 +32,8 @@ export const MAX_RECONNECT_ATTEMPTS = 20;
 export const CONNECTION_LOST_MESSAGE = "Lost the connection to the server. Reconnecting…";
 export const GAVE_UP_MESSAGE =
   "Can't reach the server. The run may still be going on it: press Reconnect, or check that the server is running.";
+/** The `gone` message (status 0) when this page itself failed on an update. */
+export const UPDATE_UNREADABLE_MESSAGE = "Lost track of this run: the page could not read an update.";
 
 export interface WatchHandlers {
   onEvent(event: JobEvent): void;
@@ -178,7 +183,6 @@ export function watchJob(jobId: string, handlers: WatchHandlers, options: WatchO
     }
     if (item === null) return false; // an event this client does not understand; its seq still counts
     if (item.kind === "clock") {
-      failures = 0;
       callHandler(() => handlers.onClock(item.elapsed_s));
       return false;
     }
@@ -190,6 +194,12 @@ export function watchJob(jobId: string, handlers: WatchHandlers, options: WatchO
     if (response.body === null) return RETRY;
     report({ kind: "live" });
     let sawTerminal = false;
+    const openedAt = Date.now();
+    const onBytes = (): void => {
+      stall.touch();
+      // A connection healthy for a whole silence window has made progress, even through a long quiet stage.
+      if (Date.now() - openedAt >= stallMs) failures = 0;
+    };
     const drop = (): void => connection.abort();
     const onMessage = (message: SseMessage): void => {
       if (applyMessage(message, drop)) {
@@ -198,7 +208,7 @@ export function watchJob(jobId: string, handlers: WatchHandlers, options: WatchO
       }
     };
     try {
-      await readEventStream(response.body, onMessage, stall.touch, AbortSignal.any([signal, connection.signal]));
+      await readEventStream(response.body, onMessage, onBytes, AbortSignal.any([signal, connection.signal]));
     } catch (error) {
       if (error instanceof HandlerFailure) throw error;
       return RETRY; // the read failed
@@ -249,15 +259,21 @@ export function watchJob(jobId: string, handlers: WatchHandlers, options: WatchO
     retryTimer = setTimeout(connect, delayMs);
   }
 
+  /** A bug (a handler threw): log it, tell the consumer through the status channel, and stop for good. */
+  function failVisibly(error: unknown): void {
+    console.error("watchJob stopped on an unexpected error:", error instanceof HandlerFailure ? error.original : error);
+    try {
+      report({ kind: "gone", status: 0, message: UPDATE_UNREADABLE_MESSAGE });
+    } catch (reportError) {
+      console.error("watchJob could not report that it stopped:", reportError);
+    }
+    stop();
+  }
+
   function connect(): void {
     if (signal.aborted || isStopped) return;
     report({ kind: "connecting", attempt: failures + 1 });
-    openConnection()
-      .then(afterConnection)
-      .catch((error: unknown) => {
-        stop();
-        console.error("watchJob stopped on an unexpected error:", error instanceof HandlerFailure ? error.original : error);
-      });
+    openConnection().then(afterConnection).catch(failVisibly);
   }
 
   connect();
