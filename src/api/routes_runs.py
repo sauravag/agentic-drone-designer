@@ -42,9 +42,9 @@ NO_VIEWER_MESSAGE: Final[str] = "This run has no 3D viewer."
 ARCHIVE_UNAVAILABLE_MESSAGE: Final[str] = "This run's files cannot be zipped."
 RUN_STILL_WRITING_MESSAGE: Final[str] = "This run is still being written; download it when it finishes."
 ARCHIVE_TOO_LARGE_MESSAGE: Final[str] = "This run is too large to download as one zip; download its files one by one."
-# A run folder holds a few MB (STEP files and a viewer); the zip is built in memory, so refuse a folder whose files
-# add up to more than this rather than let one request exhaust the server.
-MAX_ARCHIVE_BYTES: Final[int] = 256 * 1024 * 1024
+# Real runs are a few MB. The zip is built in memory (peak is about twice its size, per threadpool worker), so refuse
+# a folder whose files add up to more than this rather than let one request exhaust the server.
+MAX_ARCHIVE_BYTES: Final[int] = 64 * 1024 * 1024
 VIEWER_DOWNLOAD_DISPOSITION: Final[str] = 'attachment; filename="viewer.html"'
 NOSNIFF: Final[dict[str, str]] = {"X-Content-Type-Options": "nosniff"}
 # Decision 10: an opaque origin even when the page is opened directly (the iframe adds its own sandbox in Phase 4),
@@ -150,7 +150,10 @@ def get_run(run_id: str, request: Request) -> dict:
             return running_placeholder(run_id)
         logger.exception("run %s could not be turned into its JSON", run_id)
         raise ApiError(HTTP_INTERNAL, "internal", INTERNAL_MESSAGE) from None
-    return {**body, "status": STATUS_RUNNING} if is_active else body
+    if not is_active:
+        return body
+    # never offer a link that would answer 409 while the run is still writing its files
+    return {**body, "status": STATUS_RUNNING, "archive_url": None, "viewer_download_url": None}
 
 
 def close_fd(fd: int) -> None:
@@ -218,7 +221,12 @@ def get_run_viewer(run_id: str, request: Request, download: bool = False) -> Str
 
 
 def _folder_bytes(run_dir: Path) -> int:
-    """The summed size of the regular files under the run folder (links are not followed or counted)."""
+    """The summed size of the regular files under the run folder (links are not followed or counted).
+
+    A guard, not an exact figure: it may overcount (temp files and design.json, which build_zip skips or replaces),
+    which only errs toward refusing. It is checked before build_zip and not atomically with it; a file grown in
+    between would need local write access to the outputs folder, the active run already returns 409, and build_zip is
+    shared with Streamlit, so it is left unchanged."""
     total = 0
     for path in run_dir.rglob("*"):
         if path.is_file() and not path.is_symlink():

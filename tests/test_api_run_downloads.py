@@ -2,12 +2,13 @@
 import io
 import os
 import zipfile
-from typing import Final
+from typing import Any, Callable, Final, NoReturn
 
 import pytest
 
 from src.api import routes_runs
 from src.api.jobs import JobManager
+from src.api.run_detail import running_placeholder
 from src.api.routes_runs import ARCHIVE_UNAVAILABLE_MESSAGE, RUN_STILL_WRITING_MESSAGE, VIEWER_CSP
 from src.ui.design_archive import OutsideRunFolderError, build_zip, zip_name
 from src.ui.run_folder import load_run_view
@@ -16,8 +17,8 @@ from tests.api_helpers import copy_run
 VIEWER_HTML: Final[str] = "<html><script>1</script></html>"
 
 
-def _raise(exc: Exception):
-    def boom(*_args, **_kwargs):
+def _raise(exc: Exception) -> Callable[..., NoReturn]:
+    def boom(*_args: Any, **_kwargs: Any) -> NoReturn:
         raise exc
     return boom
 
@@ -91,6 +92,31 @@ def test_a_symlink_out_of_the_run_folder_is_not_zipped(quick_run, tmp_path):
     assert all(b"top secret" not in archive.read(name) for name in archive.namelist())
 
 
+def test_the_archive_cap_is_64_mib():
+    assert routes_runs.MAX_ARCHIVE_BYTES == 64 * 1024 * 1024
+
+
+def test_a_symlinked_folder_inside_the_run_is_not_zipped(quick_run, tmp_path):
+    client, _id, original_dir = quick_run
+    run_id = "20261214T000026Z-dirlink"
+    folder = copy_run(original_dir, run_id)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("top secret")
+    (folder / "linked").symlink_to(outside, target_is_directory=True)
+    archive = zipfile.ZipFile(io.BytesIO(client.get(f"/api/runs/{run_id}/archive").content))
+    assert not any("secret" in name or "linked" in name for name in archive.namelist())
+    assert all(b"top secret" not in archive.read(name) for name in archive.namelist())
+
+
+def test_the_active_run_json_offers_no_download_links(quick_run, monkeypatch):
+    client, run_id, _ = quick_run
+    monkeypatch.setattr(JobManager, "active_run_id", lambda self: run_id)
+    body = client.get(f"/api/runs/{run_id}").json()
+    assert body["status"] == "running"
+    assert body["archive_url"] is None and body["viewer_download_url"] is None
+
+
 def test_an_oversized_run_is_413(quick_run, monkeypatch):
     client, run_id, _ = quick_run
     monkeypatch.setattr(routes_runs, "MAX_ARCHIVE_BYTES", 10)
@@ -122,6 +148,5 @@ def test_the_run_json_links_the_downloads(quick_run):
 
 
 def test_the_running_placeholder_has_no_download_links():
-    from src.api.run_detail import running_placeholder
     body = running_placeholder("20261214T000025Z-x")
     assert body["archive_url"] is None and body["viewer_download_url"] is None
