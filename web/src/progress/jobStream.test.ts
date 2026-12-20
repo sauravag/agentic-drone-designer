@@ -8,9 +8,11 @@ import { ControlledSse } from "../test/fakeStream";
 import {
   CONNECTION_LOST_MESSAGE,
   type ConnectionState,
+  GAP_UNFILLED_MESSAGE,
   GAVE_UP_MESSAGE,
   jobEventsPath,
   MAX_RECONNECT_ATTEMPTS,
+  NOT_A_STREAM_MESSAGE,
   RECONNECT_DELAYS_MS,
   STALL_MS,
   UPDATE_UNREADABLE_MESSAGE,
@@ -394,7 +396,7 @@ describe("watchJob", () => {
     const { watch } = start(handlers);
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(calls).toHaveLength(MAX_RECONNECT_ATTEMPTS);
-    expect(states.at(-1)).toEqual({ kind: "gave_up" });
+    expect(states.at(-1)).toEqual({ kind: "gave_up", message: GAVE_UP_MESSAGE });
     expect(states.filter((s) => s.kind === "retrying")).toHaveLength(MAX_RECONNECT_ATTEMPTS - 1);
     watch.reconnectNow();
     expect(states.at(-1)).toEqual({ kind: "connecting", attempt: 1 });
@@ -468,7 +470,7 @@ describe("watchJob", () => {
     start(handlers);
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(calls).toHaveLength(MAX_RECONNECT_ATTEMPTS);
-    expect(states.at(-1)).toEqual({ kind: "gave_up" });
+    expect(states.at(-1)).toEqual({ kind: "gave_up", message: GAVE_UP_MESSAGE });
   });
 
   test("drops after a short healthy spell (under 45 s of clocks) still count", async () => {
@@ -489,7 +491,7 @@ describe("watchJob", () => {
       if (last.kind === "retrying") await vi.advanceTimersByTimeAsync(last.delayMs);
     }
     expect(calls).toHaveLength(MAX_RECONNECT_ATTEMPTS);
-    expect(states.at(-1)).toEqual({ kind: "gave_up" });
+    expect(states.at(-1)).toEqual({ kind: "gave_up", message: GAVE_UP_MESSAGE });
   });
 
   test("a long quiet stage with drops after more than 45 s of healthy clocks never gives up", async () => {
@@ -511,7 +513,7 @@ describe("watchJob", () => {
       await vi.advanceTimersByTimeAsync(1_000);
     }
     expect(calls).toHaveLength(connections + 1);
-    expect(states).not.toContainEqual({ kind: "gave_up" });
+    expect(states.some((s) => s.kind === "gave_up")).toBe(false);
   });
 
   test("a new event resets the attempt count but a replayed one does not", async () => {
@@ -554,6 +556,102 @@ describe("watchJob", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(onConnection).toHaveBeenLastCalledWith({ kind: "gone", status: 0, message: UPDATE_UNREADABLE_MESSAGE });
     expect(error).toHaveBeenCalledTimes(2);
+  });
+
+  test("reconnectNow inside the retrying callback opens exactly one connection", async () => {
+    const { calls } = fakeFetch({});
+    const { states, handlers } = record();
+    let isFirstRetry = true;
+    const watch = watchJob(JOB, {
+      ...handlers,
+      onConnection: (state) => {
+        handlers.onConnection(state);
+        if (state.kind === "retrying" && isFirstRetry) {
+          isFirstRetry = false;
+          watch.reconnectNow();
+        }
+      },
+    }, { signal: new AbortController().signal });
+    await settle();
+    expect(calls).toHaveLength(2); // the first try, and the reconnect at once
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(calls).toHaveLength(3); // only the 2nd connection's own 1 s retry, not a leftover timer as well
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(calls).toHaveLength(4);
+    expect(states.filter((s) => s.kind === "connecting")).toHaveLength(4);
+  });
+
+  test("a 2xx that is not an event stream is never live, retries, and gives up saying so", async () => {
+    const { calls } = fakeFetch({ [ROUTE]: { status: 200, json: { not: "a stream" } } });
+    const { states, handlers } = record();
+    start(handlers);
+    await settle();
+    expect(states.at(-1)).toEqual({ kind: "retrying", attempt: 1, delayMs: 1_000 });
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(states.some((s) => s.kind === "live")).toBe(false);
+    expect(calls).toHaveLength(MAX_RECONNECT_ATTEMPTS);
+    expect(states.at(-1)).toEqual({ kind: "gave_up", message: NOT_A_STREAM_MESSAGE });
+    expect(NOT_A_STREAM_MESSAGE).toBe("The server did not answer with a progress stream.");
+  });
+
+  test("an event-stream content type with parameters counts as a stream", async () => {
+    fakeFetch({
+      [ROUTE]: { response: () => new Response(sseBody(RAW_JOB_EVENTS), { headers: { "Content-Type": "Text/Event-Stream; charset=utf-8" } }) },
+    });
+    const { states, handlers } = record();
+    start(handlers);
+    await settle();
+    expect(states.at(-1)).toEqual({ kind: "closed" });
+  });
+
+  test("giving up after repeated seq gaps says the record has a gap", async () => {
+    const { calls } = fakeFetch({ [ROUTE]: { status: 200, sse: sseBody(events(0, 1, 3)) } });
+    const { states, handlers } = record();
+    start(handlers);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(calls).toHaveLength(MAX_RECONNECT_ATTEMPTS);
+    expect(states.at(-1)).toEqual({ kind: "gave_up", message: GAP_UNFILLED_MESSAGE });
+    expect(GAP_UNFILLED_MESSAGE).toBe("The server's progress record has a gap that could not be filled.");
+  });
+
+  test("a guard that throws while applying a message ends on the visible gone state", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => {
+      throw new Error("guard bug");
+    });
+    const novel = { seq: 2, kind: "never_seen_kind", data: {} };
+    const { calls } = fakeFetch({ [ROUTE]: { status: 200, sse: sseBody([...events(0, 1), novel]) } });
+    const { states, handlers } = record();
+    start(handlers);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls).toHaveLength(1);
+    expect(states.at(-1)).toEqual({ kind: "gone", status: 0, message: UPDATE_UNREADABLE_MESSAGE });
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("watchJob"), expect.any(Error));
+  });
+
+  test("an onConnection that throws on connecting ends on gone and never fetches", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { calls } = fakeFetch({ [ROUTE]: { status: 200, sse: sseBody(RAW_JOB_EVENTS) } });
+    const onConnection = vi.fn((state: ConnectionState) => {
+      if (state.kind === "connecting") throw new Error("bug");
+    });
+    expect(() => start({ ...record().handlers, onConnection })).not.toThrow();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls).toHaveLength(0);
+    expect(onConnection).toHaveBeenLastCalledWith({ kind: "gone", status: 0, message: UPDATE_UNREADABLE_MESSAGE });
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("watchJob"), expect.any(Error));
+  });
+
+  test("an event after the terminal one in the same chunk is not delivered", async () => {
+    const late = { seq: RAW_JOB_EVENTS.length, kind: "log", data: { text: "late", elapsed_s: 1 } };
+    const { calls } = fakeFetch({ [ROUTE]: { status: 200, sse: sseBody([...RAW_JOB_EVENTS, late]) + clockBlock(9) } });
+    const { seen, clocks, states, handlers } = record();
+    start(handlers);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(seen).toEqual(ALL_SEQS);
+    expect(clocks).toEqual([]);
+    expect(states.at(-1)).toEqual({ kind: "closed" });
+    expect(calls).toHaveLength(1);
   });
 
   test("rejects an empty delay list", () => {

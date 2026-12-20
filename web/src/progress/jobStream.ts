@@ -8,7 +8,9 @@
  * - A connection with no bytes for 45 s (heartbeats count) is dropped and retried.
  * - A 4xx other than 408 and 429 (the server forgot the job: 404) is final.
  * - Once `options.signal` (the mission scope) aborts, no handler runs again and the body is cancelled.
- * - A handler that throws (a bug) stops the watcher: it is logged and reported as `gone` with status 0, so the view
+ * - `gave_up` says why: the server could not be reached (or broke off), it did not answer with an event stream, or
+ *   its replay kept skipping a seq.
+ * - A throw while applying a message or reporting a state (a bug) stops the watcher: it is logged and reported as `gone` with status 0, so the view
  *   ends on a message instead of waiting.
  */
 import { errorFromResponse, readJson } from "../api/client";
@@ -20,7 +22,7 @@ export type ConnectionState =
   | { kind: "connecting"; attempt: number }
   | { kind: "live" }
   | { kind: "retrying"; attempt: number; delayMs: number }
-  | { kind: "gave_up" }
+  | { kind: "gave_up"; message: string }
   | { kind: "gone"; status: number; message: string }
   | { kind: "closed" };
 
@@ -32,6 +34,8 @@ export const MAX_RECONNECT_ATTEMPTS = 20;
 export const CONNECTION_LOST_MESSAGE = "Lost the connection to the server. Reconnecting…";
 export const GAVE_UP_MESSAGE =
   "Can't reach the server. The run may still be going on it: press Reconnect, or check that the server is running.";
+export const NOT_A_STREAM_MESSAGE = "The server did not answer with a progress stream.";
+export const GAP_UNFILLED_MESSAGE = "The server's progress record has a gap that could not be filled.";
 /** The `gone` message (status 0) when this page itself failed on an update. */
 export const UPDATE_UNREADABLE_MESSAGE = "Lost track of this run: the page could not read an update.";
 
@@ -53,15 +57,36 @@ export interface JobWatch {
   reconnectNow(): void;
 }
 
-type ConnectionEnd = { kind: "terminal" } | { kind: "retry" } | Extract<ConnectionState, { kind: "gone" }>;
+/** Why a connection failed; the last cause picks the `gave_up` message. */
+type FailureCause = "unreachable" | "not_stream" | "gap";
+
+type ConnectionEnd =
+  | { kind: "terminal" }
+  | { kind: "retry"; cause: FailureCause }
+  | Extract<ConnectionState, { kind: "gone" }>;
 
 interface StallWatch {
   touch(): void;
   stop(): void;
 }
 
+/** One connection: its own abort, its stall watch, and its signal (the mission scope or its own abort). */
+interface Connection {
+  controller: AbortController;
+  stall: StallWatch;
+  signal: AbortSignal;
+}
+
 const TERMINAL: ConnectionEnd = { kind: "terminal" };
-const RETRY: ConnectionEnd = { kind: "retry" };
+const UNREACHABLE: ConnectionEnd = { kind: "retry", cause: "unreachable" };
+const NOT_A_STREAM: ConnectionEnd = { kind: "retry", cause: "not_stream" };
+const GAP: ConnectionEnd = { kind: "retry", cause: "gap" };
+const GAVE_UP_MESSAGES: Record<FailureCause, string> = {
+  unreachable: GAVE_UP_MESSAGE,
+  not_stream: NOT_A_STREAM_MESSAGE,
+  gap: GAP_UNFILLED_MESSAGE,
+};
+const EVENT_STREAM_TYPE = "text/event-stream";
 const HTTP_REQUEST_TIMEOUT = 408;
 const HTTP_TOO_MANY_REQUESTS = 429;
 const FIRST_CLIENT_ERROR = 400;
@@ -71,11 +96,16 @@ export function jobEventsPath(jobId: string): string {
   return `/api/jobs/${encodeURIComponent(jobId)}/events`;
 }
 
-/** A handler's own exception, kept apart from a read failure so a bug stops the watcher instead of looping. */
-class HandlerFailure extends Error {
+/** A throw while applying a message (a handler or guard bug), kept apart from a read failure so it stops the watcher. */
+class ApplyFailure extends Error {
   constructor(readonly original: unknown) {
-    super("A watchJob handler threw");
+    super("watchJob failed to apply a message");
   }
+}
+
+function isEventStream(response: Response): boolean {
+  const type = response.headers.get("Content-Type") ?? "";
+  return type.split(";")[0]!.trim().toLowerCase() === EVENT_STREAM_TYPE;
 }
 
 function isFinalStatus(status: number): boolean {
@@ -106,7 +136,7 @@ function requestEvents(jobId: string, signal: AbortSignal): Promise<Response> {
 async function endForFailedAnswer(response: Response): Promise<ConnectionEnd> {
   if (!isFinalStatus(response.status)) {
     cancelBody(response);
-    return RETRY;
+    return UNREACHABLE;
   }
   const error = errorFromResponse(response.status, await readJson(response));
   return { kind: "gone", status: response.status, message: error.message };
@@ -161,14 +191,6 @@ export function watchJob(jobId: string, handlers: WatchHandlers, options: WatchO
     signal.removeEventListener("abort", onAbort);
   }
 
-  function callHandler(call: () => void): void {
-    try {
-      call();
-    } catch (error) {
-      throw new HandlerFailure(error);
-    }
-  }
-
   /** Applies one message, gap-checking its own seq (ruling F2). Returns true when it ends the stream. */
   function applyMessage(message: SseMessage, dropConnection: () => void): boolean {
     const { item, seq } = readStreamMessage(message);
@@ -183,62 +205,71 @@ export function watchJob(jobId: string, handlers: WatchHandlers, options: WatchO
     }
     if (item === null) return false; // an event this client does not understand; its seq still counts
     if (item.kind === "clock") {
-      callHandler(() => handlers.onClock(item.elapsed_s));
+      handlers.onClock(item.elapsed_s);
       return false;
     }
-    callHandler(() => handlers.onEvent(item));
+    handlers.onEvent(item);
     return item.kind === "done" || item.kind === "error";
   }
 
-  async function readBody(response: Response, connection: AbortController, stall: StallWatch): Promise<ConnectionEnd> {
-    if (response.body === null) return RETRY;
+  async function readBody(body: ReadableStream<Uint8Array>, connection: Connection): Promise<ConnectionEnd> {
     report({ kind: "live" });
-    let sawTerminal = false;
+    let end: ConnectionEnd = UNREACHABLE; // a stream that just stops broke off
     const openedAt = Date.now();
     const onBytes = (): void => {
-      stall.touch();
+      connection.stall.touch();
       // A connection healthy for a whole silence window has made progress, even through a long quiet stage.
       if (Date.now() - openedAt >= stallMs) failures = 0;
     };
-    const drop = (): void => connection.abort();
+    const finish = (how: ConnectionEnd): void => {
+      end = how;
+      connection.controller.abort(); // no further message is delivered, and the body is cancelled
+    };
     const onMessage = (message: SseMessage): void => {
-      if (applyMessage(message, drop)) {
-        sawTerminal = true;
-        drop(); // cancels the body
+      try {
+        if (applyMessage(message, () => finish(GAP))) finish(TERMINAL);
+      } catch (error) {
+        throw new ApplyFailure(error);
       }
     };
     try {
-      await readEventStream(response.body, onMessage, onBytes, AbortSignal.any([signal, connection.signal]));
+      await readEventStream(body, onMessage, onBytes, connection.signal);
     } catch (error) {
-      if (error instanceof HandlerFailure) throw error;
-      return RETRY; // the read failed
+      if (error instanceof ApplyFailure) throw error;
+      return UNREACHABLE; // the read failed
     }
-    return sawTerminal ? TERMINAL : RETRY;
+    return end;
   }
 
-  async function runConnection(connection: AbortController, stall: StallWatch): Promise<ConnectionEnd> {
+  async function runConnection(connection: Connection): Promise<ConnectionEnd> {
     let response: Response;
     try {
-      response = await requestEvents(jobId, AbortSignal.any([signal, connection.signal]));
+      response = await requestEvents(jobId, connection.signal);
     } catch {
-      return RETRY; // a network failure, or an abort (the caller checks the mission signal)
+      return UNREACHABLE; // a network failure, or an abort (the caller checks the mission signal)
     }
-    stall.touch();
-    if (signal.aborted || connection.signal.aborted) {
+    connection.stall.touch();
+    if (connection.signal.aborted) {
       cancelBody(response);
-      return RETRY;
+      return UNREACHABLE;
     }
-    return response.ok ? readBody(response, connection, stall) : endForFailedAnswer(response);
+    if (!response.ok) return endForFailedAnswer(response);
+    if (response.body === null || !isEventStream(response)) {
+      cancelBody(response);
+      return NOT_A_STREAM;
+    }
+    return readBody(response.body, connection);
   }
 
   async function openConnection(): Promise<ConnectionEnd> {
-    const connection = new AbortController();
-    const stall = watchForStall(stallMs, () => connection.abort());
+    const controller = new AbortController();
+    const stall = watchForStall(stallMs, () => controller.abort());
+    const connection: Connection = { controller, stall, signal: AbortSignal.any([signal, controller.signal]) };
     try {
-      return await runConnection(connection, stall);
+      return await runConnection(connection);
     } finally {
       stall.stop();
-      connection.abort(); // nothing of this connection outlives it
+      controller.abort(); // nothing of this connection outlives it
     }
   }
 
@@ -253,15 +284,19 @@ export function watchJob(jobId: string, handlers: WatchHandlers, options: WatchO
       return stop();
     }
     failures += 1;
-    if (failures >= maxAttempts) return report({ kind: "gave_up" });
+    if (failures >= maxAttempts) return report({ kind: "gave_up", message: GAVE_UP_MESSAGES[end.cause] });
     const delayMs = delayFor(failures, delays);
+    // The timer is set before the report, so a reconnectNow() inside onConnection clears it rather than racing it.
+    const timer = setTimeout(() => {
+      if (retryTimer === timer) connect();
+    }, delayMs);
+    retryTimer = timer;
     report({ kind: "retrying", attempt: failures, delayMs });
-    retryTimer = setTimeout(connect, delayMs);
   }
 
   /** A bug (a handler threw): log it, tell the consumer through the status channel, and stop for good. */
   function failVisibly(error: unknown): void {
-    console.error("watchJob stopped on an unexpected error:", error instanceof HandlerFailure ? error.original : error);
+    console.error("watchJob stopped on an unexpected error:", error instanceof ApplyFailure ? error.original : error);
     try {
       report({ kind: "gone", status: 0, message: UPDATE_UNREADABLE_MESSAGE });
     } catch (reportError) {
@@ -271,8 +306,14 @@ export function watchJob(jobId: string, handlers: WatchHandlers, options: WatchO
   }
 
   function connect(): void {
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
     if (signal.aborted || isStopped) return;
-    report({ kind: "connecting", attempt: failures + 1 });
+    try {
+      report({ kind: "connecting", attempt: failures + 1 });
+    } catch (error) {
+      return failVisibly(error);
+    }
     openConnection().then(afterConnection).catch(failVisibly);
   }
 
@@ -281,7 +322,6 @@ export function watchJob(jobId: string, handlers: WatchHandlers, options: WatchO
   return {
     reconnectNow() {
       if (signal.aborted || isStopped || (stateKind !== "retrying" && stateKind !== "gave_up")) return;
-      clearTimeout(retryTimer);
       failures = 0;
       connect();
     },
