@@ -10,8 +10,8 @@ import {
 } from "./sceneEngine";
 import { SceneDescription, sceneLines } from "./SceneText";
 import type { SceneData } from "./sceneTypes";
-import { PartLegend, ReplayControls, ViewToolbar } from "./ViewerControls";
-import { KEY_HELP, viewerLabel } from "./viewerCopy";
+import { CameraMoves, PartLegend, ReplayControls, ViewToolbar } from "./ViewerControls";
+import { KEY_HELP, MORE_VIEW_CONTROLS, viewerLabel } from "./viewerCopy";
 import { engineFailure, type ViewFailure } from "./viewFailure";
 import type { ViewerSize } from "./ViewerFrame";
 import { prefersReducedMotion, readViewerColors } from "./viewerEnvironment";
@@ -101,15 +101,24 @@ export function SceneStage({ data, missionName, size, onFailure }: SceneStagePro
     withEngine((engine) => engine.setMode(next));
   };
 
+  const isCompact = size === "compact";
+  const replayControls = data.replay && range
+    ? <ReplayControls replay={data.replay} range={range} state={replay} withEngine={withEngine} /> : null;
+
   return (
     <div className="viewer">
-      <ViewToolbar mode={mode} onMode={chooseMode} withEngine={withEngine} />
+      <ViewToolbar mode={mode} onMode={chooseMode} withEngine={withEngine} showMoves={!isCompact} />
       <div ref={stageRef} role="application" aria-roledescription="3D view" aria-label={viewerLabel(missionName)}
         aria-describedby={descId} tabIndex={0} className={`viewer-stage viewer-${size}`} onKeyDown={onStageKey} />
       <SceneDescription id={descId} lines={describe(data)} />
-      {data.replay && range && (
-        <ReplayControls replay={data.replay} range={range} state={replay} withEngine={withEngine} />
-      )}
+      {/* The Overview's compact view keeps the canvas above the fold: the rest of its controls fold away. */}
+      {isCompact ? (
+        <details className="viewer-more">
+          <summary>{MORE_VIEW_CONTROLS}</summary>
+          <CameraMoves withEngine={withEngine} />
+          {replayControls}
+        </details>
+      ) : replayControls}
       {mode === "xray" && <PartLegend parts={data.parts} colors={colors} />}
     </div>
   );

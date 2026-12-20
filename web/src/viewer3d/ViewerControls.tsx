@@ -37,9 +37,24 @@ interface ViewToolbarProps {
   mode: ViewMode;
   onMode: (mode: ViewMode) => void;
   withEngine: WithEngine;
+  /** False in the compact view, which shows the camera moves under "More view controls" instead. */
+  showMoves?: boolean;
 }
 
-export function ViewToolbar({ mode, onMode, withEngine }: ViewToolbarProps) {
+/** The camera's step buttons (the stage's keys do the same). */
+export function CameraMoves({ withEngine }: { withEngine: WithEngine }) {
+  return (
+    <div role="group" aria-label="Move the camera" className="viewer-group">
+      {MOVES.map((item) => (
+        <button key={item.action} type="button" onClick={() => withEngine((engine) => engine.orbit(item.action))}>
+          {item.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function ViewToolbar({ mode, onMode, withEngine, showMoves = true }: ViewToolbarProps) {
   return (
     <div className="viewer-toolbar">
       <div role="group" aria-label="Display" className="viewer-group">
@@ -56,13 +71,7 @@ export function ViewToolbar({ mode, onMode, withEngine }: ViewToolbarProps) {
           </button>
         ))}
       </div>
-      <div role="group" aria-label="Move the camera" className="viewer-group">
-        {MOVES.map((item) => (
-          <button key={item.action} type="button" onClick={() => withEngine((engine) => engine.orbit(item.action))}>
-            {item.label}
-          </button>
-        ))}
-      </div>
+      {showMoves && <CameraMoves withEngine={withEngine} />}
     </div>
   );
 }

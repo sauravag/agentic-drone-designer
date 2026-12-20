@@ -54,6 +54,25 @@
   width: min(320px, 60vw);
 }
 
+.viewer-more {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.viewer-more > summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.viewer-more[open] > summary {
+  margin-bottom: 6px;
+}
+
+.viewer-more > .viewer-group {
+  margin-bottom: 8px;
+}
+
 .viewer-replay {
   display: flex;
   flex-direction: column;

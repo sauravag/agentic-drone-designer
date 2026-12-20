@@ -11,6 +11,8 @@ export const SITL_FAILED_BADGE = "Simulated flight: failed";
 export const CONTEXT_LOST_TEXT = "The 3D view stopped because the browser lost its graphics context. "
   + "Reload the page to show it again.";
 export const TRY_AGAIN_LABEL = "Try again";
+/** The compact (Overview) view folds its camera moves and replay under this. */
+export const MORE_VIEW_CONTROLS = "More view controls";
 /** The 3D view's code could not be fetched, or it failed while drawing the page: true for either. */
 export const VIEW_FAILED_TEXT = "The 3D view could not be shown. viewer.html and the STEP files are in the Files tab.";
 

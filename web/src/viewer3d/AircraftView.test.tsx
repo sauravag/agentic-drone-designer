@@ -10,7 +10,7 @@ import type { SceneColors, SceneEngine, SceneEngineOptions } from "./sceneEngine
 import { MAX_SCENE_TRIANGLES } from "./sceneGuards";
 import type { FakeRenderer } from "./testRenderer";
 import {
-  CONTEXT_LOST_TEXT, KEY_HELP, LOADING_3D_TEXT, NO_WEBGL_TEXT, OPEN_FILES_LABEL, SCENE_FAILED_PREFIX, SITL_FAILED_BADGE,
+  CONTEXT_LOST_TEXT, KEY_HELP, LOADING_3D_TEXT, MORE_VIEW_CONTROLS, NO_WEBGL_TEXT, OPEN_FILES_LABEL, SCENE_FAILED_PREFIX, SITL_FAILED_BADGE,
 } from "./viewerCopy";
 
 /**
@@ -164,7 +164,7 @@ test("every control is a native button, select or range with a name", async () =
   expect(named).toHaveLength(controls.length);
   for (const control of named) expect(control).toHaveAccessibleName();
   expect(screen.getByRole("group", { name: "View" })).toBeInTheDocument();
-  expect(screen.getByRole("group", { name: "Replay" })).toBeInTheDocument();
+  expect(await screen.findByRole("group", { name: "Replay" })).toBeInTheDocument();
 });
 
 test("the text alternative describes the aircraft from server strings", async () => {
@@ -451,4 +451,36 @@ test("without WebGL the description, CG, chips and parts are still there in word
   expect(within(parts).getByText(HOSTILE)).toBeInTheDocument();
   expect(container.querySelector("img")).toBeNull();
   expect(screen.queryByText(KEY_HELP)).toBeNull();
+});
+
+test("the compact view shows Shape/X-ray and the presets; camera moves and replay fold into More view controls", async () => {
+  routeScene();
+  const user = userEvent.setup();
+  view(vi.fn(), "compact");
+  const stage = await screen.findByRole("application", { name: "3D model: M" });
+  expect(screen.getByRole("button", { name: "X-ray" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Front" })).toBeVisible();
+  const details = screen.getByText(MORE_VIEW_CONTROLS).closest("details") as HTMLDetailsElement;
+  expect(details.open).toBe(false);
+  expect(within(details).getByRole("button", { name: "Rotate left", hidden: true })).toBeInTheDocument();
+  expect(await within(details).findByRole("group", { name: "Replay", hidden: true })).toBeInTheDocument();
+  // jsdom does not hide a closed <details> from the accessibility tree, so the check is that the moves live only there.
+  expect(screen.getAllByRole("button", { name: "Rotate left" })).toHaveLength(1);
+  expect(within(screen.getByRole("group", { name: "View" })).queryByRole("button", { name: "Rotate left" })).toBeNull();
+  stage.focus();
+  await user.keyboard("{ArrowLeft}");
+  expect(engine().orbit).toHaveBeenLastCalledWith("left");
+  await user.click(screen.getByText(MORE_VIEW_CONTROLS));
+  expect(details.open).toBe(true);
+  await user.click(screen.getByRole("button", { name: "Zoom in" }));
+  expect(engine().orbit).toHaveBeenLastCalledWith("zoomIn");
+});
+
+test("the tall 3D tab keeps every control out, with nothing folded", async () => {
+  routeScene();
+  view(vi.fn(), "tall");
+  await screen.findByRole("application");
+  expect(screen.queryByText(MORE_VIEW_CONTROLS)).toBeNull();
+  expect(screen.getByRole("button", { name: "Rotate left" })).toBeInTheDocument();
+  expect(await screen.findByRole("group", { name: "Replay" })).toBeInTheDocument();
 });
