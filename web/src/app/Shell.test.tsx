@@ -15,7 +15,7 @@ import {
 } from "../test/shellHarness";
 import type { SceneEngine } from "../viewer3d/sceneEngine";
 import { ALREADY_STARTING_MESSAGE } from "../run/useStartRun";
-import { Shell } from "./Shell";
+import { ENDED_COMPOSER_REASON, Shell } from "./Shell";
 
 const RANGE = "Range: radius from base (km)";
 const FIX_ONE = "Fix 1 field on the sheet first.";
@@ -474,6 +474,8 @@ test("the docked thread cannot undo an edit while the results are shown", async 
 
   const dock = screen.getByRole("complementary", { name: "Design thread" });
   expect(within(dock).getByRole("button", { name: `Undo: put back ${ENDURANCE}` })).toBeDisabled();
+  expect(within(dock).getByRole("button", { name: `Undo: put back ${ENDURANCE}` }))
+    .toHaveAccessibleDescription(ENDED_COMPOSER_REASON);
   await user.click(screen.getByRole("button", { name: BACK_TO_SHEET }));
   expect(screen.getByRole("button", { name: `Undo: put back ${ENDURANCE}` })).toBeEnabled();
   expect(screen.getByLabelText(ENDURANCE)).toHaveValue("9.0");

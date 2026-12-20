@@ -134,6 +134,7 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
                 // Undo edits the draft, which stays locked while a run is on screen (as the sheet does).
                 <Thread entries={state.thread} model={model} canUndo={(id) => isSetup && canUndo(state, id)}
                   onUndo={(entryId) => { if (isSetup) dispatch({ type: "undo", entryId }); }} showWelcome={showWelcome}
+                  blockedReason={composerLockedReason(moment)}
                   welcome={<ReferenceGallery references={references}
                     onPick={(reference) => dispatch({ type: "applyReference", reference })}
                     onStartBlank={() => dispatch({ type: "applyDefaults" })} />} />
