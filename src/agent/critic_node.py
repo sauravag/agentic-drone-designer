@@ -59,7 +59,7 @@ def propulsion(state: DesignState) -> str:
 
 
 def adjust(state: DesignState, gates: list[critic.GateResult], failed: list[critic.GateResult],
-            entry: dict[str, Any], ctx: "AgentContext", capacity: Optional[CapacityPlan] = None) -> Update:
+           entry: dict[str, Any], ctx: "AgentContext", capacity: Optional[CapacityPlan] = None) -> Update:
     decision = llm_choices(state, failed, ctx)
     stage = (state.get("stage_error") or {}).get("stage")
     cad, sizing = state.get("cad_artifacts"), state.get("sizing_results")
@@ -90,7 +90,7 @@ def adjust(state: DesignState, gates: list[critic.GateResult], failed: list[crit
 
 
 def critic_summary(llm_summary: str, stuck: list[str], notes: list[str], capacity: Optional[CapacityPlan],
-                    measured: Optional[DragCorrection]) -> str:
+                   measured: Optional[DragCorrection]) -> str:
     """The critic-log summary of a pass that tried to adjust: the LLM's summary, the gates with no automatic fix, the
     capacity plan, a refused drag correction, then each note (a knob at its bound, two fixes in conflict)."""
     summary = llm_summary + (f" No automatic fix for: {', '.join(stuck)}." if stuck else "")
@@ -102,7 +102,7 @@ def critic_summary(llm_summary: str, stuck: list[str], notes: list[str], capacit
 
 
 def pin_update(req: Optional[OperationalRequirements], sizing: Optional[SizingOutput], overrides: dict[str, float],
-                measured: Optional[DragCorrection]) -> Update:
+               measured: Optional[DragCorrection]) -> Update:
     """The pin after this pass: booking a correction pins the measured powertrain and why "auto" chose it; a take-back
     to zero unpins it (no correction is left to hold the powertrain); anything else leaves the pin as it is."""
     if books_correction(req, sizing, overrides, measured):
@@ -114,7 +114,7 @@ def pin_update(req: Optional[OperationalRequirements], sizing: Optional[SizingOu
 
 
 def books_correction(req: Optional[OperationalRequirements], sizing: Optional[SizingOutput],
-                      overrides: dict[str, float], measured: Optional[DragCorrection]) -> bool:
+                     overrides: dict[str, float], measured: Optional[DragCorrection]) -> bool:
     """Whether this pass applied a non-zero measured correction to a run whose powertrain the user left on "auto"."""
     return (measured is not None and measured.moves and overrides.get(CD0_CORRECTION_KEY, 0.0) != 0.0
             and req is not None and req.propulsion_type == "auto" and sizing is not None)
