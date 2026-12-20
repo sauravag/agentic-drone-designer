@@ -1,6 +1,9 @@
 import { type ReactNode, useId } from "react";
 import type { DataTable, RunDetail } from "../api/types";
 import { StageCardView } from "../progress/StageCardView";
+import { DownloadButton } from "./DownloadButton";
+import { SpokenStatus } from "./FilesPanel";
+import { useDownloads } from "./useDownloads";
 import { DataTableView, TextList } from "./DataTableView";
 import { FlightTraceChart } from "./FlightTraceChart";
 import { GatesPanel } from "./GatesPanel";
@@ -13,6 +16,8 @@ import {
   partsCostLine, SIZING_NOT_RUN_TEXT, VIEWER_CAPTION, VIEWER_DOWNLOAD_LABEL,
 } from "./resultsCopy";
 import "./Overview.css";
+
+const VIEWER_FILE_NAME = "viewer.html";
 
 export interface PanelProps {
   detail: RunDetail;
@@ -180,16 +185,19 @@ export function AeroCadPanel({ detail }: PanelProps) {
 }
 
 export function ViewerPanel({ detail, missionName, onOpenFiles }: PanelProps) {
+  const downloads = useDownloads();
+  const downloadUrl = detail.viewer_download_url;
   return (
     <div className="overview">
       {detail.scene_url === null
         ? <p>{NO_VIEWER_TEXT}</p>
         : <LazyAircraftView sceneUrl={detail.scene_url} missionName={missionName} size="tall" onOpenFiles={onOpenFiles} />}
-      {detail.viewer_download_url !== null && (
+      {downloadUrl !== null && (
         <div>
-          {/* Task 15 wires the click to the in-page download. */}
-          <button type="button">{VIEWER_DOWNLOAD_LABEL}</button>
+          <DownloadButton label={VIEWER_DOWNLOAD_LABEL} state={downloads.stateOf(downloadUrl)}
+            onClick={() => { downloads.start(downloadUrl, VIEWER_FILE_NAME); }} />
           <p className="panel-caption">{VIEWER_CAPTION}</p>
+          <SpokenStatus downloads={downloads} />
         </div>
       )}
     </div>

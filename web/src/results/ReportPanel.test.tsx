@@ -1,0 +1,44 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { asRunDetail } from "../api/runDetailGuards";
+import { fakeFetch } from "../test/fakeFetch";
+import { RUN_DETAIL, rawRunDetail } from "../test/fixtures";
+import { NO_REPORT_TEXT } from "./download";
+import { ReportPanel } from "./ReportPanel";
+
+const click = vi.fn();
+beforeEach(() => {
+  click.mockClear();
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:fake", revokeObjectURL: vi.fn() }));
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(click);
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+test("shows the report and offers its markdown and PDF files", async () => {
+  const user = userEvent.setup();
+  fakeFetch({ [`GET /api/runs/${RUN_DETAIL.run_id}/files/design_report.pdf`]: { response: () => new Response("pdf") } });
+  render(<ReportPanel detail={RUN_DETAIL} />);
+  expect(screen.getByRole("button", { name: "Download design_report.md" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: /Design report: G1 demo/ })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Download design_report.pdf" }));
+  await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+});
+
+test("a failed PDF download says why in the page", async () => {
+  const user = userEvent.setup();
+  fakeFetch({ [`GET /api/runs/${RUN_DETAIL.run_id}/files/design_report.pdf`]:
+    { status: 409, json: { error: "busy", message: "The run is still active.", field_errors: [] } } });
+  render(<ReportPanel detail={RUN_DETAIL} />);
+  await user.click(screen.getByRole("button", { name: "Download design_report.pdf" }));
+  expect(await screen.findByText("Could not download design_report.pdf: The run is still active.")).toBeInTheDocument();
+});
+
+test("no report says so", () => {
+  const raw = rawRunDetail();
+  raw.report_markdown = null;
+  raw.files = [];
+  render(<ReportPanel detail={asRunDetail(raw)} />);
+  expect(screen.getByText(NO_REPORT_TEXT)).toBeInTheDocument();
+  expect(screen.queryByRole("button")).toBeNull();
+});
