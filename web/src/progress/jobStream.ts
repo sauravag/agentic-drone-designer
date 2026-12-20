@@ -10,8 +10,8 @@
  * - Once `options.signal` (the mission scope) aborts, no handler runs again and the body is cancelled.
  * - `gave_up` says why: the server could not be reached (or broke off), it did not answer with an event stream, or
  *   its replay kept skipping a seq.
- * - A throw while applying a message or reporting a state (a bug) stops the watcher: it is logged and reported as `gone` with status 0, so the view
- *   ends on a message instead of waiting.
+ * - A throw while applying a message or reporting a state (a bug) stops the watcher: it is logged and reported as
+ *   `gone` with status 0, so the view ends on a message instead of waiting.
  */
 import { errorFromResponse, readJson } from "../api/client";
 import { readStreamMessage } from "../api/jobEventGuards";

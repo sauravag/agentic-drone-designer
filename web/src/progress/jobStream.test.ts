@@ -614,6 +614,28 @@ describe("watchJob", () => {
     expect(GAP_UNFILLED_MESSAGE).toBe("The server's progress record has a gap that could not be filled.");
   });
 
+  test("the gave_up message follows the LAST failure's cause, whatever came before", async () => {
+    const gap = (): Response =>
+      new Response(sseBody(events(0, 1, 3)), { status: 200, headers: { "Content-Type": "text/event-stream" } });
+    const down = (): Response => new Response("", { status: 503 });
+    const FIRST_RUN_OF_GAPS = 10;
+    const toGap = (end: () => Response): FakeRoute =>
+      inOrder(...Array.from({ length: FIRST_RUN_OF_GAPS }, () => gap), end);
+
+    fakeFetch({ [ROUTE]: toGap(down) });
+    const gapThenDown = record();
+    start(gapThenDown.handlers);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(gapThenDown.states.at(-1)).toEqual({ kind: "gave_up", message: GAVE_UP_MESSAGE });
+
+    vi.unstubAllGlobals();
+    fakeFetch({ [ROUTE]: inOrder(...Array.from({ length: FIRST_RUN_OF_GAPS }, () => down), gap) });
+    const downThenGap = record();
+    start(downThenGap.handlers);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(downThenGap.states.at(-1)).toEqual({ kind: "gave_up", message: GAP_UNFILLED_MESSAGE });
+  });
+
   test("a guard that throws while applying a message ends on the visible gone state", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.spyOn(console, "warn").mockImplementation(() => {
