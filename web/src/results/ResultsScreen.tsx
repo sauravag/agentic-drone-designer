@@ -105,8 +105,9 @@ export function ResultsScreen({ ended, missionName, thread, onBackToSheet }: Res
   };
 
   return (
+    // The results come first in the document (the outcome heading is the first thing read); the grid puts the dock on
+    // the left on a wide screen.
     <div className="results-layout">
-      <RunDock ended={ended} thread={thread} />
       <section aria-labelledby={headingId} className="results-main">
         <header className="results-header">
           <h2 id={headingId} ref={headingRef} tabIndex={-1}>{heading}</h2>
@@ -125,6 +126,7 @@ export function ResultsScreen({ ended, missionName, thread, onBackToSheet }: Res
         {state.kind === "loading" && <p aria-busy="true" className="results-loading">{RESULTS_LOADING_TEXT}</p>}
         {state.kind === "loaded" && <LoadedResults detail={state.detail} missionName={missionName} downloads={downloads} />}
       </section>
+      <RunDock ended={ended} thread={thread} />
     </div>
   );
 }

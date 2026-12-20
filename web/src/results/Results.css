@@ -185,16 +185,26 @@
 }
 
 .results-dock {
+  grid-column: 1;
+  grid-row: 1;
   min-width: 0;
   padding-right: 16px;
   border-right: 1px solid var(--line);
 }
 
+/* One column: the document order (results, then the thread), so reading and Tab order match what is seen. */
 @container shell-center (max-width: 900px) {
   .results-dock {
-    padding: 0 0 12px;
+    grid-column: auto;
+    grid-row: auto;
+    padding: 12px 0 0;
     border-right: 0;
-    border-bottom: 1px solid var(--line);
+    border-top: 1px solid var(--line);
+  }
+
+  .results-layout > .results-main {
+    grid-column: auto;
+    grid-row: auto;
   }
 }
 
@@ -208,6 +218,8 @@
 }
 
 .results-main {
+  grid-column: 2;
+  grid-row: 1;
   min-width: 0;
 }
 

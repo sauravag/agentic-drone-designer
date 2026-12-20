@@ -60,6 +60,9 @@ test("the panel is labelled by its tab, focusable, and the tab controls it", asy
   expect(panel).toHaveAttribute("tabindex", "0");
   expect(panel.id).toBe(tab.getAttribute("aria-controls"));
   expect(panel.getAttribute("aria-labelledby")).toBe(tab.id);
+  // Only the selected tab names a panel: the others' panels are not in the DOM, so they must not point at nothing.
+  const others = screen.getAllByRole("tab").filter((t) => t !== tab);
+  for (const other of others) expect(other).not.toHaveAttribute("aria-controls");
 });
 
 test("an external change of the active tab moves the tab stop with it", () => {

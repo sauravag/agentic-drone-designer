@@ -72,7 +72,7 @@ export function ResultsTabs({ active, onSelect, renderPanel }: ResultsTabsProps)
             role="tab"
             id={tabId(tab.id)}
             aria-selected={tab.id === active}
-            aria-controls={panelId(tab.id)}
+            aria-controls={tab.id === active ? panelId(tab.id) : undefined}
             tabIndex={tab.id === focusedId ? 0 : -1}
             className="results-tab"
             onKeyDown={(event) => onKeyDown(event, index)}

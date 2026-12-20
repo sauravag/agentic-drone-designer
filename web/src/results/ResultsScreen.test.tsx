@@ -225,3 +225,11 @@ test("leaving the results aborts a download in flight", async () => {
   unmount();
   expect(held.signal()?.aborted).toBe(true);
 });
+
+test("the results come before the docked thread in the document, so the outcome heading is the first heading", async () => {
+  show();
+  await screen.findByRole("tab", { name: "Overview" });
+  const heading = screen.getByRole("heading", { level: 2, name: HEADING });
+  const dock = screen.getByRole("complementary", { name: "Design thread" });
+  expect(heading.compareDocumentPosition(dock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
