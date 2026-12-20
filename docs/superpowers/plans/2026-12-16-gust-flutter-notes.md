@@ -1032,7 +1032,8 @@ variables were passed by name only (`-e OPENROUTER_API_KEY -e ANTHROPIC_API_KEY 
 
 | Design | Run id | Status | Iter. | Sized / as-built MTOW | Gates that failed | Critic's moves |
 |---|---|---|---|---|---|---|
-| g1 | 20261220T114012Z-g1-electric-fixed-wing | converged | 1 | 4.649 / 4.661 kg | iter. 0: lift_to_drag, wing_capacity | cd0_correction_area_m2 0 → 0.0025 (VSPAERO CD0 0.0262 vs sizing 0.0189); root ×1 → ×1.03 |
+| g1 (post-pod-fix, `runs/g1_podfix`) | 20261220T165015Z-g1-electric-fixed-wing | converged | 4 | 4.632 / 4.645 kg | iter. 0: wing_capacity; iter. 1: lift_to_drag, wing_capacity; iter. 2 and 3: wing_capacity | root ×1 → ×1.03; cd0_correction_area_m2 0 → 0.00239 (VSPAERO CD0 0.0259 vs sizing 0.0189), root ×1.03 → ×1.06; root ×1.09 tried, undone to ×1.06; SITL 9/9, L/D +6 % / +5 % |
+| g1 (superseded by the row above: measured on the transient 203.7 mm pod, before the pod search compared the refusing check) | 20261220T114012Z-g1-electric-fixed-wing | converged | 1 | 4.649 / 4.661 kg | iter. 0: lift_to_drag, wing_capacity | cd0_correction_area_m2 0 → 0.0025 (VSPAERO CD0 0.0262 vs sizing 0.0189); root ×1 → ×1.03 |
 | g1_vtail | 20261220T114012Z-g1-v-tail-pusher-fixed-wing | converged | 0 | 5.129 / 5.092 kg | none | none |
 | g2_vtail | 20261220T114530Z-g2-v-tail-pusher-quadplane | converged | 0 | 27.619 / 27.579 kg | none | none (no kit: Group 3; flutter, structure not gated) |
 | g3 | 20261220T114530Z-g3-hybrid-quadplane | not converged | 1 | 334.867 / 334.883 kg | lift_to_drag +29 % (band ±15 %) | tail_volume_h 0.5 → 0.4; reserve 0.10 → 0.15; then no fix (the known G3 high side, `tests/test_aero_cad.py` `LD_HIGH_SIDE_CASES`: parked-rotor drag VSPAERO does not see); SITL not flown |
