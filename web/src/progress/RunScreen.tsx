@@ -20,10 +20,17 @@ interface RunScreenProps {
   onEnded: (ended: EndedRun) => void;
 }
 
-/** Focus that the ended panel may move: nowhere in particular, or inside the run view about to be replaced. */
-function isFocusOurs(root: HTMLElement | null): boolean {
+/** The rail row of a "Running now" job carries its id; a finished job's row is about to be removed. */
+const JOB_ROW_SELECTOR = "[data-job-id]";
+
+/**
+ * Focus that the ended panel may move: nowhere in particular, inside the run view about to be replaced, or on this
+ * job's own rail row (where Watch put it), which the next jobs refresh removes.
+ */
+function isFocusOurs(root: HTMLElement | null, jobId: string): boolean {
   const active = document.activeElement;
-  return active === null || active === document.body || (root !== null && root.contains(active));
+  if (active === null || active === document.body || (root !== null && root.contains(active))) return true;
+  return active.closest(JOB_ROW_SELECTOR)?.getAttribute("data-job-id") === jobId;
 }
 
 function RunScreenForJob({ jobId, missionName, signal, onEnded }: RunScreenProps) {
@@ -39,8 +46,8 @@ function RunScreenForJob({ jobId, missionName, signal, onEnded }: RunScreenProps
   useLayoutEffect(() => {
     if (outcome === null || hasEnded.current) return;
     hasEnded.current = true;
-    onEndedRef.current({ outcome, progress, shouldTakeFocus: isFocusOurs(rootRef.current) });
-  }, [outcome, progress]);
+    onEndedRef.current({ outcome, progress, shouldTakeFocus: isFocusOurs(rootRef.current, jobId) });
+  }, [outcome, progress, jobId]);
 
   return (
     <div ref={rootRef}>

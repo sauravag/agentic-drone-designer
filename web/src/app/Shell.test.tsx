@@ -565,6 +565,30 @@ test("New design while a run streams stops watching and lists it under Running n
   expect(screen.getByText("Coastal patrol · Running")).toHaveFocus();
 });
 
+test("a watched run that ends takes focus to its outcome, even as its rail row goes", async () => {
+  const sse = new ControlledSse();
+  let jobs: ActiveJob[] = [COASTAL_J9];
+  fakeFetch({ ...HISTORY, [`GET ${JOBS_PATH}`]: () => ({ status: 200, json: { jobs } }),
+    "GET /api/jobs/j9/events": { response: () => sse.response() } });
+  const release = holdRoute(JOBS_PATH);
+  const user = userEvent.setup();
+  render(<Shell meta={META_HOST} schema={SCHEMA} references={REFERENCES} />);
+  await setField(user, ENDURANCE, "9"); // touched: no auto-resume, the user chooses Watch
+  await act(async () => {
+    release();
+  });
+  await user.click(await screen.findByRole("button", { name: "Watch Coastal patrol (running)" }));
+  await designingHeading();
+  expect(screen.getByText("Coastal patrol · Running")).toHaveFocus();
+  jobs = [];
+
+  await pushEvents(sse, 0, 20);
+
+  const ended = await finishedHeading();
+  await waitFor(() => expect(screen.queryByText("Coastal patrol · Running")).not.toBeInTheDocument());
+  expect(ended).toHaveFocus();
+});
+
 test("watching another job while designing starts it fresh: j1's events never reach j2", async () => {
   const first = new ControlledSse();
   const second = new ControlledSse();

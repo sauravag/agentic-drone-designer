@@ -123,7 +123,9 @@ function RunningRow({ job, isWatched, onWatch }: RunningRowProps): JSX.Element {
   };
 
   return (
-    <li className={isWatched ? "rail-item is-current" : "rail-item"} aria-current={isWatched ? "true" : undefined}>
+    // data-job-id lets the run screen see that focus sits on this job's row when the run ends.
+    <li className={isWatched ? "rail-item is-current" : "rail-item"} aria-current={isWatched ? "true" : undefined}
+      data-job-id={job.job_id}>
       <span className="rail-dot" data-tone="neutral" aria-hidden="true" />
       <span ref={nameRef} className="rail-name" title={text} tabIndex={isWatched ? -1 : undefined}>{text}</span>
       {!isWatched && (

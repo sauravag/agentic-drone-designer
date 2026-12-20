@@ -361,6 +361,34 @@ describe("RunScreen", () => {
     expect(onEnded.mock.calls[0]![0].shouldTakeFocus).toBe(false);
   });
 
+  test("takes the focus from this job's own rail row, never from another job's", async () => {
+    fakeFetch({ [EVENTS_ROUTE]: sseRoute(sseBody(RAW_JOB_EVENTS)) });
+    const onEnded = vi.fn<(ended: EndedRun) => void>();
+    const { unmount } = render(
+      <>
+        <span data-job-id={JOB} tabIndex={-1}>This job</span>
+        <span data-job-id="other" tabIndex={-1}>Other job</span>
+        {screenFor(JOB, onEnded)}
+      </>,
+    );
+    screen.getByText("This job").focus();
+    await settle();
+    expect(onEnded.mock.calls[0]![0].shouldTakeFocus).toBe(true);
+    unmount();
+
+    fakeFetch({ [EVENTS_ROUTE]: sseRoute(sseBody(RAW_JOB_EVENTS)) });
+    const onOther = vi.fn<(ended: EndedRun) => void>();
+    render(
+      <>
+        <span data-job-id="other" tabIndex={-1}>Other job</span>
+        {screenFor(JOB, onOther)}
+      </>,
+    );
+    screen.getByText("Other job").focus();
+    await settle();
+    expect(onOther.mock.calls[0]![0].shouldTakeFocus).toBe(false);
+  });
+
   test("takes the focus when nothing had it", async () => {
     const { onEnded } = showRun({ [EVENTS_ROUTE]: sseRoute(sseBody(RAW_JOB_EVENTS)) });
     (document.activeElement as HTMLElement).blur();
