@@ -343,8 +343,12 @@ def _gearless_requirements(case: str) -> OperationalRequirements:
 def _gearless(case: str, sized: float) -> SizingOutput:
     """The reference's own (gearless, hand-launched) sizing, labelled as its closure labels it, at its closed MTOW."""
     from src.tools.sizing.mission_solver import size_aircraft
+    from tests.reference_designs import RAPTOR_EPP_PUSHER_RATING_MS, rated
 
-    sizing = size_aircraft(_gearless_requirements(case))
+    # Task 17 group (e): under the full V_C gust the Raptor EPP hand launch does not size (no socket carries the 40 mm
+    # root's ~660 N·m), so it is sized at its gust rating (Task 6 decision A; `RAPTOR_EPP_PUSHER_RATING_MS`, group (b))
+    knobs = rated(RAPTOR_EPP_PUSHER_RATING_MS) if case == "raptor_epp_hand" else None
+    sizing = size_aircraft(_gearless_requirements(case), knobs)
     assert sizing.gear_kind == "none" and sizing.empty_mass_breakdown.get("landing_gear", 0.0) == 0.0
     source = CYCLE_RESOLVED_KIT_SOURCE if case == "raptor_epp_hand" else KIT_SOURCE
     return sizing.model_copy(update={"mtow_kg": sized, "structure_source": source})

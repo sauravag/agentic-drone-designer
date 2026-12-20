@@ -154,7 +154,9 @@ def test_epp_spar_skips_a_root_too_long_for_the_insertion(fresh_spar_cache: None
 def test_epp_spar_returns_the_lightest_passing_spar(fresh_spar_cache: None) -> None:
     wing = dataclasses.replace(_g1_class_wing(), joint_y_m=BETWEEN_INSERTIONS_JOINT_M)
     spar = epp_wing_spar(wing, WIDE_LIGHT_STOCK)
-    assert (spar.plan.segments[0].tube.od_m, spar.plan.segments[0].tube.id_m) == (0.027, 0.024)
+    # Task 6 (Task 17 re-pin; notes Task 6 table: "EPP lightest spar moves 27 -> 28 mm under the gust"): with the
+    # V_C gust cases loaded the lightest passing spar's root is 28x24, not the custom 27x24
+    assert (spar.plan.segments[0].tube.od_m, spar.plan.segments[0].tube.id_m) == (0.028, 0.024)
 
 
 def test_epp_spar_reports_the_insertion_when_only_it_fails(fresh_spar_cache: None) -> None:

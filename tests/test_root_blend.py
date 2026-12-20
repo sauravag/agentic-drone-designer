@@ -30,13 +30,17 @@ from src.tools.sizing.aero_model import (parasite_drag_coefficient, profile_drag
 from src.tools.sizing.mission_solver import size_aircraft
 from src.tools.structures.spar_tube import WingSparInputs, foam_depth_at, wing_foam_depth_at
 from src.ui.examples import G1_EPP_HAND
+from tests.reference_designs import G1_EPP_HAND_GUST_RATING_MS, rated
 
 SETTINGS: Final[FabricationSettings] = DEFAULT_FABRICATION
 G1_SIZING: Final[Path] = Path(__file__).parent / "data" / "kit_designs" / "g1" / "sizing.json"
 RE_G1: Final[float] = 1.97e5  # the spec's probe Reynolds number
 KIT_JOINT_M: Final[float] = 0.055  # Task 6c: g1_epp_hand's kit pod joint under the gust closure
 SLEEVE_OD_M: Final[float] = 0.018
-FOAM_REACH_AT_ONE_M: Final[float] = 0.1548  # Task 6c: the foam admits 18 mm only to y = 154.8 mm at scale 1
+EPP_RATED: Final[dict[str, float]] = rated(G1_EPP_HAND_GUST_RATING_MS)  # Task 17: g1_epp_hand at 9.0 m/s
+# Task 6c: the foam admits 18 mm only to y = 154.8 mm at scale 1; Task 17 re-pin: 211.8 mm on g1_epp_hand at its
+# 9.0 m/s rating (the rated wing is larger and deeper; the same figure as group (c), task17-logs/c/epp6c-values.log)
+FOAM_REACH_AT_ONE_M: Final[float] = 0.2118
 QUADRATURE_POINTS: Final[int] = 10_001
 
 
@@ -189,12 +193,15 @@ def test_a_sizing_record_refuses_a_scale_below_one() -> None:
 # -------------------------------------------------------------------------------------- sizing ---
 @pytest.fixture(scope="module")
 def epp_sized() -> SizingOutput:
-    return size_aircraft(G1_EPP_HAND)
+    # Task 17 group (e): g1_epp_hand at its gust rating (Task 6 decision A), as every other g1_epp_hand fixture; at the
+    # full gust the blended root also moves its spar choice and MTOW, so the root-drag row would not isolate the drag
+    # (task17-logs/e/root-drag-probe.log)
+    return size_aircraft(G1_EPP_HAND, EPP_RATED)
 
 
 @pytest.fixture(scope="module")
 def epp_blended() -> SizingOutput:
-    return size_aircraft(G1_EPP_HAND, {ROOT_THICKNESS_SCALE_KEY: 1.06})
+    return size_aircraft(G1_EPP_HAND, {**EPP_RATED, ROOT_THICKNESS_SCALE_KEY: 1.06})
 
 
 def test_default_sizing_records_scale_one(epp_sized: SizingOutput) -> None:
@@ -308,7 +315,7 @@ def test_the_root_drag_enters_cd0_times_the_finish_and_misc_factors(monkeypatch:
         return epp_surface_mass_kg(area_m2, mean_chord_m, thickness_ratio, density_kg_m3)
 
     monkeypatch.setattr(mass_model, "epp_wing_foam_mass_kg", base_foam)
-    blended = size_aircraft(G1_EPP_HAND, {ROOT_THICKNESS_SCALE_KEY: 1.06})
+    blended = size_aircraft(G1_EPP_HAND, {**EPP_RATED, ROOT_THICKNESS_SCALE_KEY: 1.06})
     # the same geometry (MTOW equal to ~1e-12 relative: the pack and every part are unchanged)
     assert blended.wing_area_m2 == pytest.approx(epp_sized.wing_area_m2, rel=1e-9)
     assert raw[-1] > 0.0
@@ -322,7 +329,8 @@ def test_the_epp_foam_reach_of_the_18mm_sleeve_at_the_reference_scales(epp_wing:
         wing = dataclasses.replace(epp_wing, root_thickness_scale=scale)
         return depth_limit_m(wing_foam_depth_at(wing, SETTINGS), SLEEVE_OD_M, KIT_JOINT_M, wing.semi_span_m)
 
-    assert [round(reach(s) * 1e3, 1) for s in (1.0, 1.06, ROOT_THICKNESS_CAP)] == [154.8, 237.3, 300.2]
+    # Task 17 re-pin, g1_epp_hand at its 9.0 m/s rating (task17-logs/e/root-blend-1.log): was [154.8, 237.3, 300.2]
+    assert [round(reach(s) * 1e3, 1) for s in (1.0, 1.06, ROOT_THICKNESS_CAP)] == [211.8, 281.4, 335.1]
 
 
 def test_one_root_scale_check_serves_the_blend_and_the_polar() -> None:

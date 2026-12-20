@@ -132,6 +132,8 @@ def test_design_warnings_flag_a_missing_viewer_model() -> None:
                        collision_count=0, as_built_mass_kg=10.0, ixx_kgm2=1.0, iyy_kgm2=1.0, izz_kgm2=1.0,
                        ixz_kgm2=0.0, viewer_model_path=None)
     # Task 16: design_warnings reads the as-built agreement, which needs the structure source (None: model estimate)
+    # Task 17: the warnings also read the overwrap's pod growth (Task 6f2) and the gust rating (Task 6); this stand-in
+    # sizing lacked them since 6f2 (a pre-existing failure, recorded under Task 6), None: neither applies
     sizing = types.SimpleNamespace(mtow_kg=10.0, assumed_ld_cruise=10.0, airframe_layout="pod_boom_tractor",
-                                   structure_source=None)
+                                   structure_source=None, overwrap_pod_growth=None, gust_rating_ms=None)
     assert any("3D viewer" in w for w in design_warnings(sizing, None, cad))

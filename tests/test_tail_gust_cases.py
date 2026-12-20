@@ -329,7 +329,9 @@ def test_hand_worked_g1_hand_tail_gust_loads_at_the_upper_bound():
 # (6.574 kg) is refused on the overwrap, so it resolves to pass 1 (task7-logs/g1_hand-limits.log).
 G1_HAND_AR = 9.073724
 G1_HAND_RESOLVED_MTOW_KG = 5.9832
-G1_HAND_AS_BUILT_KG = 6.3588
+# Task 10 (Task 17 re-pin; notes, Task 10 table): the stiffer tail tubes move the as-built mass 6.3588 -> 6.3894 kg and
+# the refused pass 2 6.574 -> 6.606 kg (task17-logs/e/g1-hand-cycle-probe.log)
+G1_HAND_AS_BUILT_KG = 6.3894
 
 
 @pytest.fixture(scope="module")
@@ -349,11 +351,12 @@ def test_g1_hand_resolves_its_kit_cycle_to_pass_one(g1_hand_closed):
     sizing = closed.sizing
     assert closed.built is not None and sizing.structure_source == "kit (cycle-resolved; model breakdown)"
     assert sizing.mtow_kg == pytest.approx(G1_HAND_RESOLVED_MTOW_KG, abs=5e-4)
-    assert any("pass 2: 6.574 kg, kit no" in note for note in closed.warning_notes)
+    assert any("pass 2: 6.606 kg, kit no" in note for note in closed.warning_notes)
     as_built = sizing.mtow_kg + math.fsum(mass - sizing.empty_mass_breakdown.get(key, 0.0)
                                           for key, mass in closed.built.items.items())
     assert as_built == pytest.approx(G1_HAND_AS_BUILT_KG, abs=5e-4)
     # K-70 at the as-built mass: hand-launch mass (9.07 kg), kit cap (Group 1) and reserve (17 % >= 15 %) hold; the
-    # stall does not: sized on the 8.33 m/s hand-launch stall cap, any heavier as-built mass breaks it (8.59 m/s).
+    # stall does not: sized on the 8.33 m/s hand-launch stall cap, any heavier as-built mass breaks it (8.61 m/s; 8.59
+    # before Task 10's tail tubes)
     (failure,) = as_built_limit_failures(CASES["g1_hand"], sizing, closed.bom, as_built)
-    assert "hand-launch stall cap" in failure and "8.59 m/s" in failure
+    assert "hand-launch stall cap" in failure and "8.61 m/s" in failure

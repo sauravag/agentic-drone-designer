@@ -10,7 +10,7 @@ import pytest
 
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.requirements import EPP_WING, OperationalRequirements
-from src.tools.fabrication.tubes import load_cases, tube_ratio
+from src.tools.fabrication.tubes import load_cases, tube_ratio, wing_gust_torques
 from src.tools.fabrication.wing_stiffness import wing_stiffness
 from src.tools.sizing import aero_model
 from src.tools.sizing.aero_model import (EPP_SURFACE_DRAG_FACTOR, MISC_DRAG_FACTOR, parasite_drag_coefficient,
@@ -21,7 +21,7 @@ from src.tools.sizing.epp_mass import (FOAM_VOLUME_FACTOR, EppFoam, airfoil_thic
 from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME
 from src.tools.sizing.mission_solver import size_aircraft
-from src.tools.structures.gust_loads import wing_gust_basis
+from src.tools.structures.gust_loads import wing_gust_basis, wing_gust_cases
 from src.tools.structures.gust_basis import default_service_ceiling_m
 from src.tools.structures.spar_tube import (SparTubeError, TailPanelInputs, epp_tail_spar, epp_wing_spar,
                                             spar_station_thickness_ratio, tail_flutter_panel, tail_spar_mass_kg)
@@ -76,14 +76,19 @@ def test_wing_spar_is_the_smallest_stock_tube_passing_strength_and_stiffness() -
     spar = epp_wing_spar(wing, SETTINGS)
     assert spar.stiffness.passes and not spar.stiffness.dbox
     (member,) = spar.plan.segments  # a uniform tube fits this thick wing
+    # Task 17 (group (c) ruling): "fails strength" over the cases the spar choice loads, the gust cases included
+    gusts = wing_gust_torques(wing_gust_cases(wing.gust_basis()), wing.mtow_kg, wing.semi_span_m, wing.chord_at,
+                              SETTINGS)
     for tube in (t for t in SETTINGS.tubes if (t.od_m, t.area_m2) < (member.tube.od_m, member.tube.area_m2)):
         plan = replace(spar.plan, segments=(replace(member, tube=tube),))
         report = wing_stiffness(plan, None, None, wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.aspect_ratio,
                                 wing.v_cruise_ms, SETTINGS)
-        weak = tube_ratio(tube, load_cases(wing.mtow_kg, wing.semi_span_m, wing.joint_y_m, None, None, SETTINGS),
-                          SETTINGS) > 1.0
+        weak = tube_ratio(tube, load_cases(wing.mtow_kg, wing.semi_span_m, wing.joint_y_m, None, None, SETTINGS,
+                                           gusts=gusts), SETTINGS) > 1.0
         assert weak or not report.passes  # every smaller tube fails strength or a stiffness check
-    assert (round(member.tube.od_m * 1e3), round(member.tube.id_m * 1e3)) == (24, 20)  # the reviewer's pick
+    # the reviewer's pick was 24x20; Task 6 (Task 17 re-pin): the V_C gust cases take it to 28x24
+    # (task17-logs/e/epp-sizing-probe.log)
+    assert (round(member.tube.od_m * 1e3), round(member.tube.id_m * 1e3)) == (28, 24)
 
 
 def test_wing_spar_mass_is_the_shared_selection_as_cut() -> None:
@@ -92,7 +97,9 @@ def test_wing_spar_mass_is_the_shared_selection_as_cut() -> None:
     assert epp_wing_spar_mass_kg(wing, SETTINGS) == pytest.approx(spar.mass_kg(SETTINGS))
     (member,) = spar.plan.segments
     both = 2.0 * member.tube.area_m2 * wing.semi_span_m * SETTINGS.carbon_density_kg_m3  # centreline to tip
-    assert 0.8 < both < 1.1  # about 0.9 kg for the 7 kg, 4.25 m wing (the reviewer's kit selection: 0.91 kg)
+    # about 0.9 kg for the 7 kg, 4.25 m wing on the reviewer's 24x20 (0.91 kg); Task 6 (Task 17 re-pin): 1.111 kg on
+    # the gust-sized 28x24 (task17-logs/e/epp-sizing-probe.log)
+    assert both == pytest.approx(1.1108671623, rel=1e-6)
     assert spar.mass_kg(SETTINGS) > both  # plus the sockets
 
 

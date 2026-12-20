@@ -32,6 +32,7 @@ from src.tools.fabrication.kit_pod import (  # noqa: E402
 )
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
 from src.ui.examples import G1_EPP_HAND  # noqa: E402
+from tests.reference_designs import G1_EPP_HAND_GUST_RATING_MS, rated  # noqa: E402
 
 MT11_PAYLOAD_MODEL = "SIYI UniPod MT11"
 MAX_GATE_CALLS = 25  # K8: the whole-grid scan was costed at about 21 kit_refusal calls
@@ -39,12 +40,13 @@ MAX_GATE_CALLS = 25  # K8: the whole-grid scan was costed at about 21 kit_refusa
 # settles on the smallest pod refused only by the check that still refuses at the cap (the payload's crutch rail).
 # Task 8: K-52 -- the search also tries the cap pod (176.37 mm), between the last grid pod and the next; the MT11 EPP
 # kit builds there (from 176.2 mm), and the bisection's 0.5 mm tolerance stops at the cap itself.
-MT11_POD_M = 0.17636871673438473  # the cap, 1.5 x the 117.58 mm sized pod (Task 8: K-52; was 161.4 mm, refused)
-MT11_LAST_REFUSED_POD_M = 0.1761  # Task 8 probe: refused at 176.1 mm, builds from 176.2 mm
+# Task 17 re-pins: the design at g1_epp_hand's 9.0 m/s rating (cap 177.17 mm); task17-logs/e/mt11-rated-values.log
+MT11_POD_M = 0.1763862947741765  # was the cap, 0.17636871673438473 (Task 8: K-52; was 161.4 mm, refused)
+MT11_LAST_REFUSED_POD_M = 0.1762  # Task 17: refused at 176.2 mm, builds from 176.3 mm (Task 8: 176.1 / 176.2 mm)
 RAIL_DROP_PODS_M = (0.174, 0.175, 0.176)  # where the reported rail once fell 7.9 -> 2.4 mm (Task 8 probe)
 # Task 8: K-51 -- the rails' sliver tips are trimmed, so the payload rail refuses only while it never reaches 8 mm;
 # the MT11 EPP kit builds from 176.2 mm, in the cap's last 0.17 mm, between grid pods (see the notes).
-MT11_FIRST_BUILT_POD_M = 0.1762
+MT11_FIRST_BUILT_POD_M = 0.1763  # Task 17 re-pin (was 176.2 mm)
 # A synthetic non-monotonic gate on a 100 mm start / 150 mm cap: refused below 121 mm, a pass band 121-124 mm (holding
 # the 121.9 mm grid pod), refused 124-135 mm, then passing again; and a refused band 120.0-121.0 mm inside the final
 # bracket with a pass sliver 119.6-120.0 mm under it.
@@ -75,7 +77,10 @@ def _mt11_design() -> tuple[SizingOutput, SelectedBOM]:
     """The EPP hand-launch reference carrying the MT11, sized with the propulsion match, its BOM from a freshly
     seeded catalogue."""
     req = G1_EPP_HAND.model_copy(update={"payload_model": MT11_PAYLOAD_MODEL})
-    sizing: SizingOutput = size_aircraft(req)
+    # Task 17 group (e): at the full V_C gust no pod up to the cap builds this kit (the centreline overwrap, 112 mm,
+    # does not fit the 83 mm plates), so it is sized at g1_epp_hand's gust rating (Task 6 decision A), where the
+    # K-52 premise holds again: no grid pod builds, the cap does (task17-logs/e/mt11-probe.log, mt11-rating-probe.log)
+    sizing: SizingOutput = size_aircraft(req, rated(G1_EPP_HAND_GUST_RATING_MS))
     db_path: Path = seed_database(Path(tempfile.mkdtemp(prefix="mt11_pod_")) / "catalog.db")
     return sizing, select_bom(db_path, component_needs(sizing, req))
 
@@ -138,5 +143,5 @@ def test_reported_payload_rail_grows_with_the_pod_until_the_kit_builds(mt11_desi
     does."""
     sizing, bom = mt11_design
     rails = [_rail_mm(kit_refusal(sizing, bom, d, DEFAULT_FABRICATION)) for d in RAIL_DROP_PODS_M]
-    assert rails == sorted(rails) == [7.0, 7.4, 7.9]
+    assert rails == sorted(rails) == [6.9, 7.4, 7.9]  # Task 17 re-pin at the 9.0 m/s rating (was [7.0, 7.4, 7.9])
     assert kit_refusal(sizing, bom, MT11_FIRST_BUILT_POD_M, DEFAULT_FABRICATION) is None

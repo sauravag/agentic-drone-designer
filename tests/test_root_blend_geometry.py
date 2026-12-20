@@ -56,7 +56,9 @@ from tests.reference_designs import G1_EPP_HAND_GUST_RATING_MS, rated, saved_kit
 S: Final[FabricationSettings] = DEFAULT_FABRICATION
 SCALE: Final[float] = 1.06  # the spec's probe: x1.06 builds g1 under the gust (16x14 root)
 TUBE_16_MM: Final[float] = 0.016
-DEPTH_AT_ONE_M: Final[float] = 0.0153  # the options study: g1's joint depth at x1.00 (14 mm the deepest stock)
+# the options study: g1's joint depth at x1.00 (14 mm the deepest stock), 15.3 mm; Task 17 re-pin: 15.18 mm, the saved
+# g1's kit pod widens 165.9 -> 180.9 mm for its gust overwrap and its joint moves outboard (task17-logs/e/soft-dbox-probe.log)
+DEPTH_AT_ONE_M: Final[float] = 0.01518
 STATIONS: Final[int] = 41
 QUADRATURE_POINTS: Final[int] = 10_001
 SECTION_REL: Final[float] = 2e-3  # the scaled section's thickness is the scale x the base within this (Task 6e)
@@ -379,7 +381,9 @@ SOFT: Final[FabricationSettings] = S.model_copy(
 # A constructed case (probe, task6f-logs/fix1-probe-dbox.log): with half the carbon shear modulus g1's spar needs a
 # D-box against aileron reversal: the 3 mm sheet on the thin root, the 2 mm sheet on the x1.06 root (its D-cells are
 # deeper), so the stiffness check's section shows in the sheet the root choice takes.
-SOFT_SHEET_THIN_M: Final[float] = 0.003
+# Task 17 re-pin: under the V_C gust the thin root is a 14x12 with a bonded insert and takes the 2.5 mm sheet (was 3 mm);
+# the x1.06 root (16x14) still takes 2 mm (task17-logs/e/soft-dbox-probe.log)
+SOFT_SHEET_THIN_M: Final[float] = 0.0025
 SOFT_SHEET_BLENDED_M: Final[float] = 0.002
 
 
@@ -392,7 +396,10 @@ def test_the_root_choice_checks_the_stiffness_on_the_blended_section(g1: G1, g1_
     assert wing_spar_choice(g1.sizing, g1.layout, g1.airfoil, SOFT).dbox_thickness_m == SOFT_SHEET_THIN_M
     assert g1_soft.dbox_thickness_m == SOFT_SHEET_BLENDED_M
     wing = g1.layout.wing
-    assert g1_soft.stiffness == wing_stiffness(
+    # Task 9: the spar choice also carries the wing's TN 4197 estimate on `stiffness.flutter` (`wing_stiffness` alone
+    # leaves it None), so the deflection and reversal checks are compared with it set aside (Task 17)
+    assert g1_soft.stiffness.flutter is not None
+    assert dataclasses.replace(g1_soft.stiffness, flutter=None) == wing_stiffness(
         g1_soft, g1.airfoil, SOFT_SHEET_BLENDED_M, g1.sizing.mtow_kg, wing.semi_span_m, wing.chord_at,
         g1.sizing.aspect_ratio, g1.sizing.v_cruise_ms, SOFT, section_of=_sections(g1.layout, g1.airfoil, SCALE))
 
