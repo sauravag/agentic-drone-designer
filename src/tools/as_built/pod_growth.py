@@ -100,20 +100,23 @@ def _search_pod_m(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationS
     """The kit pod search's pod from the closure's anchor (`_search_growth_m`'s)."""
     from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m  # noqa: PLC0415
 
-    anchor_m = sizing.kit_pod_anchor_m
-    if anchor_m is None:
-        anchor_m = max(components.required_fuselage_diameter_m(sizing, bom), sizing.fuselage_diameter_m)
-    return kit_fuselage_diameter_m(sizing, bom, settings, anchor_m=anchor_m)
+    return kit_fuselage_diameter_m(sizing, bom, settings, anchor_m=_search_anchor_m(sizing, bom))
+
+
+def _search_anchor_m(sizing: SizingOutput, bom: SelectedBOM) -> float:
+    """The closure's own search start (6g review I4): its first-pass pod, `kit_pod_anchor_m`, as the closure and the
+    CAD build search; a sizing that carries none (no kit closure) starts where `kit_pod.pod_search_start_m` does. That
+    start houses an internal payload (master merge: payload placement's COTS-fit pod includes it), so the overwrap's
+    growth and its forecast are measured beyond the payload's, as MAX_POD_GROWTH caps only the kit's widening."""
+    from src.tools.fabrication.kit_pod import pod_search_start_m  # noqa: PLC0415
+
+    return sizing.kit_pod_anchor_m or pod_search_start_m(sizing, bom)
 
 
 def _search_growth_m(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings) -> float:
     from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m, overwrap_free_pod_m  # noqa: PLC0415
 
-    # The closure's own search (6g review I4): from its first-pass pod, `kit_pod_anchor_m`, as the closure and the CAD
-    # build search; a sizing that carries none (no kit closure) starts where `kit_pod.pod_search_start_m` would.
-    anchor_m = sizing.kit_pod_anchor_m
-    if anchor_m is None:
-        anchor_m = max(components.required_fuselage_diameter_m(sizing, bom), sizing.fuselage_diameter_m)
+    anchor_m = _search_anchor_m(sizing, bom)
     pod_m = kit_fuselage_diameter_m(sizing, bom, settings, anchor_m=anchor_m)
     without_m = max(overwrap_free_pod_m(sizing, bom, settings, pod_m, anchor_m), sizing.fuselage_diameter_m)
     return max(pod_m - without_m, 0.0)

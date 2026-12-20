@@ -40,9 +40,11 @@ KIT_CASES: list[str] = ["g1"]
 # lever it bears), no bolt and pin pair meets the sourced e/d in its root doubler: the best pin hole is at e/d 1.50.
 # Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
 G2_PIN_REFUSAL = (
-    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5 at 27.5 to 50 % searched), passes; pin: no station from "
-    "70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.49 (anti-rotation pin hole edge distance 9.7 mm < "
-    "16.3 mm (e/d 1.49 < 2.5, ANC-18 2.9050))")  # Task 6 (Task 17 re-pin): e/d 1.50 -> 1.49, the pin takes the gust
+    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5, then M2.5 at 27.5 to 50 % searched), passes; pin: no "
+    "station from 70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.49 (anti-rotation pin hole edge "
+    "distance 9.7 mm < 16.3 mm (e/d 1.49 < 2.5, ANC-18 2.9050)); the 2 mm fallback pin rod was tried too")
+# Task 6 (Task 17 re-pin): e/d 1.50 -> 1.49, the R31 pin takes the gust; master merge: Task 11c's wording (the M2.5
+# fallback bolt searched, the 2 mm fallback pin rod tried) with the gust's e/d
 def test_saved_g2_kit_refuses_at_its_root_doubler(kit_designs, g2_kit_inputs):
     """Task 7 (replaces the g2 kit fixture): the quadplane's kit is refused, naming the root doubler, its best e/d and
     station."""
@@ -110,8 +112,10 @@ def test_joins_describe_every_split(g1_kit, g1_hand_kit):
     # Task 7: saved g2's kit refuses at WR-01 (`test_saved_g2_kit_refuses_at_its_root_doubler`).
     # Task 8: K-51 -- g1's crutch fitted the bed whole (its nose rail slivers trimmed: 601.0 -> 586.8 mm). Task 6
     # (Task 17 re-pin): saved g1's kit pod widens 165.9 -> 180.9 mm for its 6-layer overwrap under the V_C gust, its
-    # crutch grows to 596.3 mm (> the 590 mm usable bed) and splits again (task17-logs/d/saved-g1-kit-probe.log)
-    assert g1_kit.joins == ("C-1a + C-1b: dovetail + doubler C-1-D1 at x = 0.409 m",)
+    # crutch grows to 596.3 mm (> the 590 mm usable bed) and splits again (task17-logs/d/saved-g1-kit-probe.log).
+    # Payload placement Phase A split it too (the LiDAR inside). Master merge: saved g1 on the Raptor at root x1.06
+    # (conftest `kit_designs`) splits at x = 0.398 m (merge-logs/g1-kits-probe.log)
+    assert g1_kit.joins == ("C-1a + C-1b: dovetail + doubler C-1-D1 at x = 0.398 m",)
     for kit in (g1_kit, g1_hand_kit):
         assert kit.joins == join_notes(kit.parts) and len({p.label for p in kit.parts}) == len(kit.parts)
     assert g1_hand_kit.joins
@@ -181,9 +185,13 @@ def test_pins_run_from_the_plate_to_past_the_root_doubler(g1_kit, g1_kit_inputs)
     outer = spar.joint_y_m + t_doubler + PIN_REACH_M
     for side, name in ((1.0, "R"), (-1.0, "L")):
         pin = by[f"PN-{name}"]
-        # Task 7: K-42's 3 mm rod, on the pin's chosen station (45 % chord for g1, behind its M3 bolt at 37.5 %, K-45)
-        assert pin.role == "pin" and (pin.tube.od_m, pin.tube.id_m) == (0.003, 0.0)
-        assert spar.pin.chord_fraction == pytest.approx(0.45)
+        # Task 7: K-42's 3 mm rod at 45 % chord behind an M3 bolt (K-45). Task 11c: saved g1 on the NextVision
+        # Raptor has a root too shallow for them at e/d 2.5, so it takes the fallbacks: a 2 mm rod at 50 %, behind an
+        # M2.5 at 40 %
+        # Master merge: saved g1 at root x1.06 under the gust: the 2 mm fallback rod at 60 %, behind an M2.5 at 45 %
+        # (merge-logs/g1-kits-probe.log)
+        assert pin.role == "pin" and (pin.tube.od_m, pin.tube.id_m) == (0.002, 0.0)
+        assert spar.pin.chord_fraction == pytest.approx(0.60)
         station = spar.pin.chord_fraction
         assert pin.start_m == pytest.approx(tuple(_axis_point(layout, side, inner, station)), abs=1e-9)
         assert _tube_end(pin) == pytest.approx(_axis_point(layout, side, outer, station), abs=1e-9)
@@ -218,14 +226,19 @@ def test_stringers_run_between_the_first_and_last_former(kit_designs, g1_kit, g1
     layout, _, spar, _ = g1_kit_inputs
     stations = former_stations(layout, spar, SETTINGS, _placed(kit_designs, "g1", layout))
     stringers = [s for s in g1_kit.linear if s.kind == "stringer"]
-    assert len(stringers) == STRINGER_COUNT
+    runs: dict[str, list] = {}  # Phase A Task 6: a stringer under g1's LiDAR belly window comes in pieces a, b
+    for s in stringers:
+        runs.setdefault(s.label.rstrip("ab"), []).append(s)
+    assert len(runs) == STRINGER_COUNT
     t_former, side = SETTINGS.sheet_for("former").thickness_m, SETTINGS.stringer_side_m
     first, last = stations[1], stations[-1] + t_former
-    for s in stringers:
-        assert s.start_m[0] == pytest.approx(first) and s.end_m[0] == pytest.approx(last)
-        for x, (_, y, z) in ((first, s.start_m), (last, s.end_m)):
+    for pieces in runs.values():
+        start, end = min(pieces, key=lambda s: s.start_m[0]).start_m, max(pieces, key=lambda s: s.end_m[0]).end_m
+        assert start[0] == pytest.approx(first) and end[0] == pytest.approx(last)
+        for x, (_, y, z) in ((first, start), (last, end)):
             r_in = fuselage_radius_at(layout, x) - SETTINGS.fuselage_cover_thickness_m
             assert math.hypot(y, z) == pytest.approx(r_in - side / 2.0, abs=1e-9)
+    for s in stringers:
         assert s.section_area_m2 == pytest.approx(side**2)
         assert s.length_m == pytest.approx(math.dist(s.start_m, s.end_m))
 
@@ -285,7 +298,8 @@ def test_kit_mass_is_sum_of_parts_tubes_stock_covering_and_glue(case, request):
     assert glue.cg_m == pytest.approx(mp.combine(structure).cg_m, abs=1e-12)
     assert kit.film_area_m2 == pytest.approx(2.0 * _exposed_planform_m2(layout, kit), rel=1e-9)  # M3
     assert kit.film_area_m2 < 2.0 * (layout.wing.area_m2 + layout.htail.area_m2 + layout.vtail.area_m2)
-    assert kit.fuselage_cover_area_m2 == pytest.approx(_frustum_area(layout), rel=1e-6)
+    windows_m2 = sum(w.area_m2 for w in kit.windows)  # Phase A Task 6: g1's LiDAR belly window is cut out
+    assert kit.fuselage_cover_area_m2 == pytest.approx(_frustum_area(layout) - windows_m2, rel=1e-6)
     film = sum(i.mass_kg for n, i in by.items() if n.startswith("film_"))
     assert film == pytest.approx(SETTINGS.film_kg_m2 * kit.film_area_m2, rel=1e-9)
     cover = SETTINGS.fuselage_cover_kg_m2 * kit.fuselage_cover_area_m2
@@ -383,13 +397,14 @@ def test_g2_lift_booms_are_stiff_enough(g2_lift_booms):
 
 
 # ------------------------------------------------------------------------------------------- D-box (R45) ---
-def test_dbox_covering_area_and_mass(kit_designs, dbox_stand_in_kit_inputs):
+def test_dbox_covering_area_and_mass(dbox_stand_in_designs, dbox_stand_in_kit_inputs):
     # Arrange: a non-default wood density, so a missing areal-density mapping cannot pass by coincidence
     # Task 7: on saved g1_hand's D-box wing (saved g2's kit refuses at WR-01). D-box stand-in (Task 17, coordinator
     # ruling): under the V_C gust no reference wing needs a D-box; see cad_helpers.DBOX_STAND_IN_SETTINGS
     layout, airfoil, _, stand_in = dbox_stand_in_kit_inputs
     settings = stand_in.model_copy(update={"stringer_density_kg_m3": 200.0})
-    kit = build_kit(kit_designs["g1_hand"][0], layout, airfoil, _placed(kit_designs, "g1_hand", layout), settings)
+    design = dbox_stand_in_designs
+    kit = build_kit(design["g1_hand"][0], layout, airfoil, _placed(design, "g1_hand", layout), settings)
     # Act
     by = {i.name: i for i in kit_mass_items(kit, settings)}
     # Assert: the area is the D-box material area (independently integrated in test_wing_stiffness)
@@ -404,11 +419,12 @@ def test_dbox_covering_area_and_mass(kit_designs, dbox_stand_in_kit_inputs):
 
 
 @pytest.fixture(scope="module")
-def dbox_stand_in_kit(kit_designs, dbox_stand_in_kit_inputs):
+def dbox_stand_in_kit(dbox_stand_in_designs, dbox_stand_in_kit_inputs):
     """Saved g1_hand's kit with the D-box stand-in settings (Task 17, coordinator ruling: under the V_C gust no
     reference wing needs a D-box; `cad_helpers.DBOX_STAND_IN_SETTINGS`)."""
     layout, airfoil, _, settings = dbox_stand_in_kit_inputs
-    return build_kit(kit_designs["g1_hand"][0], layout, airfoil, _placed(kit_designs, "g1_hand", layout), settings)
+    design = dbox_stand_in_designs
+    return build_kit(design["g1_hand"][0], layout, airfoil, _placed(design, "g1_hand", layout), settings)
 
 
 def test_dbox_strip_spans_the_leading_edge_to_the_web_on_both_panels(dbox_stand_in_kit, dbox_stand_in_kit_inputs):

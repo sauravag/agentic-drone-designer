@@ -10,7 +10,7 @@ testable without OpenVSP.
 import logging
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Callable, Final
+from typing import Callable, Final, Optional
 
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
@@ -25,7 +25,8 @@ from src.tools.aero_cad.cad_packer import (
     pack_layout,
 )
 from src.tools.aero_cad.components import required_fuselage_length_m
-from src.tools.aero_cad.layout import DEFAULT_WING_STATION, WING_STATION_SCAN, AircraftLayout, layout_from_sizing
+from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, FUSELAGE_PROFILE, WING_STATION_BOUNDS, WING_STATION_SCAN,
+                                       AircraftLayout, layout_from_sizing)
 from src.tools.electrical.ampacity import WiringError
 from src.tools.electrical.placement import AvionicsPlacementError
 from src.tools.fabrication.build_kit import kit_eligible
@@ -34,7 +35,9 @@ from src.tools.sizing.layouts import PusherBoomClearanceError
 
 logger = logging.getLogger(__name__)
 
-MAX_BALANCE_ITERATIONS: Final[int] = 12
+# The default station, every scan station once, and three refining evaluations (12 with the 8 scan stations before
+# Task 11b added 0.60 and 0.65).
+MAX_BALANCE_ITERATIONS: Final[int] = 1 + len(WING_STATION_SCAN) + 3
 # A kit-eligible design balanced at a station whose kit is refused looks at most this many more stations for a
 # balanced one that builds its kit (ruling T4-2); each look is an OpenVSP run plus two kit builds.
 MAX_KIT_HUNT_EVALUATIONS: Final[int] = 4
@@ -45,6 +48,22 @@ STATION_DECIMALS: Final[int] = 6  # evaluated stations are keyed rounded to this
 # many halvings, and never of a gap narrower than JUMP_MIN_WIDTH (fraction of fuselage length).
 MAX_JUMP_BISECTIONS: Final[int] = 3
 JUMP_MIN_WIDTH: Final[float] = 0.01
+# OpenVSP's surface intersection can leave no solid OML when the wing root's leading edge lands on a fuselage
+# cross-section (g1, Docker 2026-12-16: LE on the 0.15 L profile break gave 0 solids; 0.14, 0.155 and 0.16 gave 1; the
+# LE on the 0.25 L break trimmed). When a station's OML has no solid, the search retries once at the nearest station
+# whose root LE and TE keep this far (fraction of fuselage length) off every break: an estimate, the smallest step
+# tried.
+SECTION_BREAK_CLEARANCE: Final[float] = 0.005
+RETRY_STATION_STEP: Final[float] = 0.001  # stations tried either side of an untrimmable one, nearest first
+SECTION_BREAKS: Final[tuple[float, ...]] = tuple(x for x, _ in FUSELAGE_PROFILE)
+
+
+def wing_root_clear_of_section_breaks(layout: AircraftLayout) -> bool:
+    """The wing root's leading and trailing edges keep SECTION_BREAK_CLEARANCE (fraction of the pod length) off every
+    fuselage cross-section break, where OpenVSP cannot trim the wing into the pod."""
+    wing, length = layout.wing, layout.fuselage_length_m
+    edges = (wing.x_le_root_m / length, (wing.x_le_root_m + wing.root_chord_m) / length)
+    return all(abs(e - b) >= SECTION_BREAK_CLEARANCE - 1e-12 for e in edges for b in SECTION_BREAKS)
 
 
 @dataclass(frozen=True)
@@ -90,6 +109,7 @@ class _Search:
         self.min_diameter: float = kit_fuselage_diameter_m(sizing, bom, settings, anchor_m=sizing.kit_pod_anchor_m)
         self.min_length: float = required_fuselage_length_m(sizing, bom, max(self.min_diameter, sizing.fuselage_diameter_m))
         self.evaluated: dict[float, BalancedDesign | None] = {}
+        self.retried: dict[float, BalancedDesign | None] = {}  # a section-break station's answer: its retry design
         self.best: BalancedDesign | None = None
         self.kit_eligible: bool = kit_eligible(sizing)
         self.first_balanced: BalancedDesign | None = None  # kept apart from `best` (ruling T4-2)
@@ -124,14 +144,60 @@ class _Search:
         self.evaluated[station] = None
         self.reasons[type(exc).__name__] = str(exc)
 
+    def _layout(self, station: float) -> AircraftLayout:
+        return layout_from_sizing(self.sizing, station, self.min_diameter, self.min_length,
+                                  propeller_diameter_m=self.bom.cruise_propeller.diameter_m)
+
+    def _clear_station_near(self, station: float) -> Optional[float]:
+        """The station nearest `station` (aft first on a tie, within WING_STATION_BOUNDS) whose wing root clears
+        every fuselage section break (`wing_root_clear_of_section_breaks`); None when there is none."""
+        lo, hi = WING_STATION_BOUNDS
+        for k in range(1, int(round((hi - lo) / RETRY_STATION_STEP)) + 1):
+            for candidate in (station + k * RETRY_STATION_STEP, station - k * RETRY_STATION_STEP):
+                candidate = round(candidate, STATION_DECIMALS)
+                if not lo <= candidate <= hi:
+                    continue
+                try:
+                    if wing_root_clear_of_section_breaks(self._layout(candidate)):
+                        return candidate
+                except PusherBoomClearanceError:
+                    continue
+        return None
+
+    def _retry_off_breaks(self, station: float, exc: OmlNotWatertightError) -> BalancedDesign | None:
+        """`station`'s OML has no solid: book it unbuildable and evaluate, once, the nearest station whose wing root
+        clears the section breaks (cached under the station built). A retry that fails too is booked, not raised."""
+        retry = self._clear_station_near(station)
+        if retry is None:
+            return self._infeasible(len(self.evaluated) + 1, station, exc)
+        logger.info("[Tool] build_aero_cad: wing station %.3f -> %s; retrying at %.3f", station, exc, retry)
+        self.evaluated[station] = None  # it cost a run; nothing to bracket with
+        if retry in self.evaluated:
+            return self.evaluated[retry]
+        try:
+            return self._build(retry)
+        except OmlNotWatertightError as again:
+            return self._infeasible(len(self.evaluated) + 1, retry, again)
+
     def evaluate(self, station: float) -> BalancedDesign | None:
+        """The design at `station` (cached), None when it is infeasible; an untrimmable OML is retried once beside
+        it (`_retry_off_breaks`)."""
         station = round(station, STATION_DECIMALS)
+        if station in self.retried:  # booked None in `evaluated` (nothing to bracket with); the answer is the retry
+            return self.retried[station]
         if station in self.evaluated:
             return self.evaluated[station]
+        try:
+            return self._build(station)
+        except OmlNotWatertightError as exc:
+            self.retried[station] = self._retry_off_breaks(station, exc)
+            return self.retried[station]
+
+    def _build(self, station: float) -> BalancedDesign | None:
+        """Analyse and pack the layout at `station`; raises OmlNotWatertightError when its OML has no solid."""
         n: int = len(self.evaluated) + 1
         try:
-            layout = layout_from_sizing(self.sizing, station, self.min_diameter, self.min_length,
-                                        propeller_diameter_m=self.bom.cruise_propeller.diameter_m)
+            layout = self._layout(station)
         except PusherBoomClearanceError as exc:  # floored pod, forward station: the boom cannot reach past its root
             return self._infeasible(n, station, exc)
         analysis = self.analyse(layout)
@@ -243,6 +309,8 @@ def _infeasibility(search: _Search) -> str:
         causes.append(f"the OpenVSP OML is not watertight ({search.reasons[OmlNotWatertightError.__name__]})")
     if PusherBoomClearanceError.__name__ in search.reasons:
         causes.append(f"pusher boom clearance ({search.reasons[PusherBoomClearanceError.__name__]})")
+    if OmlNotWatertightError.__name__ in search.reasons:
+        causes.append(f"OML not trimmed ({search.reasons[OmlNotWatertightError.__name__]})")
     return "; ".join(causes) or "no station evaluated"
 
 

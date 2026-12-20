@@ -34,7 +34,7 @@ STATUS_CLARIFY: Final[str] = "clarification"
 STATUS_ERROR: Final[str] = "error"
 CHAT_KNOBS_MODE: Final[str] = "airframe"  # knob changes are allowed only after an airframe failure (spec 6.1)
 NO_LLM_TEMPLATE: Final[str] = ("Designing from a description needs an LLM: {problem} (in .env for Docker Compose, "
-                               "or in your shell on the host), or use the structured form below.")
+                               "or in your shell on the host), or fill in the mission fields by hand instead.")
 
 
 @dataclass(frozen=True)

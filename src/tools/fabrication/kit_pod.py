@@ -9,6 +9,9 @@ Every slider also leaves crutch side rails of at least crutch_rail_min_m beside 
 `crutch_rails_fit`), and the wing box's floor includes the centreline overwrap at its wrapped OD (R24) and the
 socket bosses when the plate loads need them (R32).
 Group 3+ designs keep the COTS-fit diameter. One diameter flows through the whole pipeline (OpenVSP included).
+The COTS-fit diameter (`components.required_fuselage_diameter_m`) includes an internal payload, so the search starts
+from a pod that already houses it: growth for the payload is not capped by MAX_POD_GROWTH, which bounds only the kit's
+widening beyond that start (Decision 4).
 """
 
 import dataclasses
@@ -34,12 +37,13 @@ from src.tools.fabrication.build_kit import kit_eligible
 from src.tools.fabrication.spar_choice import kit_spar_plan, wing_spar_choice
 from src.tools.fabrication.fuselage_parts import wing_box_floor_m
 from src.tools.fabrication.kit_gate import kit_refusal
+from src.tools.fabrication.kit_structure import STRUCTURE_CLEARANCE_M
 from src.tools.fabrication.tubes import (FIT_EPS_M, MIN_WEB_M, OTHER_ROOTS_REFUSED, KitUnavailable, SparPlan,
                                         plate_loads)
+from src.tools.sizing.layouts import PusherBoomClearanceError
 
 logger = logging.getLogger(__name__)
 
-STRUCTURE_CLEARANCE_M: Final[float] = COMPONENT_GAP_M / 2.0  # = the kit's opening allowance round a component
 POD_GROWTH_STEP: Final[float] = 0.02  # fractional diameter step while looking for a pod the battery fits under
 MAX_POD_GROWTH: Final[float] = 1.5  # never widen a pod by more than half for the kit
 # A standalone signed value in a kit refusal ("-0.012", "48", "1.5e-3", "47mm"), not part of an identifier: no
@@ -116,16 +120,18 @@ def _floor_spar(sizing: SizingOutput, layout: AircraftLayout, settings: Fabricat
 def _wing_box_floor_m(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float,
                      settings: FabricationSettings, fit_overwrap: bool = True) -> Optional[float]:
     """Lowest wing-box floor over every wing station the balance search may pick (stations where no wing box can be
-    built at all are skipped: no kit there anyway); None when there is none. Each station's spar is `_floor_spar`'s."""
+    built at all are skipped: no kit there anyway, nor where a boom-end pusher's boom would end ahead of its root on
+    this pod, a station balancing books infeasible); None when there is none. Each station's spar is
+    `_floor_spar`'s."""
     length = components.required_fuselage_length_m(sizing, bom, diameter_m)
     floors: list[float] = []
     for station in SIZING_STATIONS:
-        layout = layout_from_sizing(sizing, station, diameter_m, length)
         try:
+            layout = layout_from_sizing(sizing, station, diameter_m, length)
             spar = _floor_spar(sizing, layout, settings, fit_overwrap)
             floors.append(wing_box_floor_m(layout, spar, settings, plate_loads(sizing, settings),
                                            fit_overwrap=fit_overwrap))
-        except KitUnavailable:
+        except (KitUnavailable, PusherBoomClearanceError):
             continue
     return min(floors) if floors else None
 
@@ -134,9 +140,14 @@ def pod_fits_kit(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float, sett
                  fit_overwrap: bool = True) -> bool:
     """Every seated slider opens in the formers of the constant section with crutch rails to spare, and the seated
     battery passes under the wing box (its overwrap included) with STRUCTURE_CLEARANCE_M, at the worst wing station
-    the balance search may choose (`fit_overwrap` False: the overwrap's fit between the plates unchecked)."""
+    the balance search may choose (`fit_overwrap` False: the overwrap's fit between the plates unchecked). A pod on
+    which a boom-end pusher's boom would end ahead of its root even at DEFAULT_WING_STATION does not fit (a station
+    balancing books infeasible)."""
     length = components.required_fuselage_length_m(sizing, bom, diameter_m)
-    layout = layout_from_sizing(sizing, DEFAULT_WING_STATION, diameter_m, length)
+    try:
+        layout = layout_from_sizing(sizing, DEFAULT_WING_STATION, diameter_m, length)
+    except PusherBoomClearanceError:
+        return False
     seated = [seat_low(s, diameter_m, settings) for s in components.sliders(sizing, bom)]
     middle = 0.5 * layout.fuselage_length_m
     if not all(fits_kit(s.at_x(middle), layout, settings) for s in seated):

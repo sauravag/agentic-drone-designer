@@ -328,10 +328,12 @@ def test_hand_worked_g1_hand_tail_gust_loads_at_the_upper_bound():
 # Review minor 1: g1_hand at its Task 6 lever end (AR 9.07) is a kit/no-kit cycle. With the tail gust its pass 2
 # (6.574 kg) is refused on the overwrap, so it resolves to pass 1 (task7-logs/g1_hand-limits.log).
 G1_HAND_AR = 9.073724
-G1_HAND_RESOLVED_MTOW_KG = 5.9832
+# Master merge: g1_hand on the NextVision Raptor (payload placement Task 11c) at the same AR: pass 1 4.4168 kg, as
+# built 4.6958 kg, pass 2 (4.829 kg) refused at its wing spar (merge-logs/g1-hand-closed-probe.log)
+G1_HAND_RESOLVED_MTOW_KG = 4.4168
 # Task 10 (Task 17 re-pin; notes, Task 10 table): the stiffer tail tubes move the as-built mass 6.3588 -> 6.3894 kg and
 # the refused pass 2 6.574 -> 6.606 kg (task17-logs/e/g1-hand-cycle-probe.log)
-G1_HAND_AS_BUILT_KG = 6.3894
+G1_HAND_AS_BUILT_KG = 4.6958
 
 
 @pytest.fixture(scope="module")
@@ -351,15 +353,15 @@ def test_g1_hand_resolves_its_kit_cycle_to_pass_one(g1_hand_closed):
     sizing = closed.sizing
     assert closed.built is not None and sizing.structure_source == "kit (cycle-resolved; model breakdown)"
     assert sizing.mtow_kg == pytest.approx(G1_HAND_RESOLVED_MTOW_KG, abs=5e-4)
-    assert any("pass 2: 6.606 kg, kit no" in note for note in closed.warning_notes)
+    assert any("pass 2: 4.829 kg, kit no" in note for note in closed.warning_notes)
     as_built = sizing.mtow_kg + math.fsum(mass - sizing.empty_mass_breakdown.get(key, 0.0)
                                           for key, mass in closed.built.items.items())
     assert as_built == pytest.approx(G1_HAND_AS_BUILT_KG, abs=5e-4)
     # K-70 at the as-built mass: hand-launch mass (9.07 kg), kit cap (Group 1) and reserve (17 % >= 15 %) hold; the
     # stall does not: sized on the 8.33 m/s hand-launch stall cap, any heavier as-built mass breaks it (8.61 m/s; 8.59
-    # before Task 10's tail tubes)
+    # before Task 10's tail tubes; master merge, on the Raptor: 8.59 m/s at 4.696 kg)
     (failure,) = as_built_limit_failures(CASES["g1_hand"], sizing, closed.bom, as_built)
-    assert "hand-launch stall cap" in failure and "8.61 m/s" in failure
+    assert "hand-launch stall cap" in failure and "8.59 m/s" in failure
 
 
 def test_g1_hand_stall_failure_says_why_and_what_to_change(g1_hand_closed):
@@ -373,7 +375,7 @@ def test_g1_hand_stall_failure_says_why_and_what_to_change(g1_hand_closed):
     as_built = sizing.mtow_kg + math.fsum(mass - sizing.empty_mass_breakdown.get(key, 0.0)
                                           for key, mass in g1_hand_closed.built.items.items())
     (failure,) = as_built_limit_failures(CASES["g1_hand"], sizing, g1_hand_closed.bom, as_built)
-    assert "sized for the gust cases" in failure and "stalls at 8.61 m/s" in failure
+    assert "sized for the gust cases" in failure and "stalls at 8.59 m/s" in failure  # 8.61 before the master merge
     assert "above the 8.33 m/s hand-launch stall cap" in failure
     assert all(fix in failure for fix in ("a bigger wing", "a lighter payload"))
     assert "gust rating" not in failure  # the rating is rule-only (knobs.py): no user path sets it

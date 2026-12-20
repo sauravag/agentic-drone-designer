@@ -513,7 +513,7 @@ def run_warnings(state: DesignState, include_non_convergence: bool = True) -> li
     warnings: list[str] = (list(pipeline.design_warnings(sizing, aero, cad, fcs, notes, req=req, bom=bom,
                                                          show_blocking=False)) if sizing else [])
     if req is not None:
-        warnings += pipeline.payload_warnings(req, bom)
+        warnings += pipeline.payload_warnings(req, bom, sizing=sizing)
     warnings += _correction_warnings(state)
     # AEP-83 UL2.3: a warning only, never a gate, since the user sets the factor (gust-flutter spec, Task 11)
     fos = fos_warning((state.get("fabrication") or DEFAULT_FABRICATION).safety_factor)

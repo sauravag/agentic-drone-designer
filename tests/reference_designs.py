@@ -39,10 +39,20 @@ CASES: dict[str, OperationalRequirements] = {
 RAPTOR_EPP_HAND: OperationalRequirements = G1_EPP_HAND.model_copy(
     update={"payload_model": "NextVision Raptor", "payload_mass_kg": 0.64, "payload_power_w": 7.0})
 
+# The G1 mission as it flew before the user decision of 2026-12-17 moved the G1 references to the NextVision Raptor:
+# a 1.0 kg, 15 W Custom payload with no sensor type stated, so an internal nadir box (Decision 2). A test input only:
+# the tests whose subject is a Custom payload, or an internal payload in a G1 pod, run on it.
+G1_CUSTOM_PAYLOAD: OperationalRequirements = OperationalRequirements.model_validate(
+    {**G1_ELECTRIC_FW.model_dump(), "payload_model": "custom", "payload_mass_kg": 1.0, "payload_power_w": 15.0})
+G1_VTAIL_CUSTOM_PAYLOAD: OperationalRequirements = OperationalRequirements.model_validate(
+    {**G1_CUSTOM_PAYLOAD.model_dump(), "mission_name": G1_VTAIL_PUSHER_FW.mission_name,
+     "airframe_layout": G1_VTAIL_PUSHER_FW.airframe_layout})
+
 # A live design whose kit refuses (Tasks 12-13 review, failure 2): since later-queue Task 7 (K-36, 5fea6f6) g1_kit
 # builds a full kit, so the "a kit refusal is no kit, not an exception" tests need another input. G1 at 1 h sizes to
 # 3.24 kg, and its smaller wing's best wing bolt (M3 at 35 % chord) gives e/d 2.38 < 2.5 (WR-01) at every pod. A test
-# input only.
+# input only. Task 11c: on the Raptor it sizes to 2.43 kg and is refused by its wing spar (no stock tube fits the wing
+# outboard), the WR-01 fallbacks having passed its root.
 G1_KIT_REFUSED: OperationalRequirements = G1_ELECTRIC_FW.model_copy(
     update={"mission_name": "G1 kit-refusal input (1 h)", "endurance_hours": 1.0})
 
@@ -84,6 +94,11 @@ LEVER_END_KNOBS: dict[str, dict[str, float]] = {"g1": {ROOT_THICKNESS_SCALE_KEY:
                                                 "g1_hand": {"aspect_ratio": 9.073724}}
 
 G1_KIT_ENDURANCE_H: float = 1.75
+# Master merge: the golden's g1_kit (the tractor kit geometry under test since Task 12) carries the Raptor since payload
+# placement Task 11c, and under the V_C wing gust (gust-flutter Task 6) its kit is refused at root x1.00, x1.03 and
+# x1.06 ("no stock tube fits the wing at y = 0.495 m"); x1.09, the next critic root step, builds it
+# (merge-logs/g1-kit-variant-probe.log). A test input, like the variant itself.
+KIT_VARIANT_KNOBS: dict[str, dict[str, float]] = {"g1_kit": {ROOT_THICKNESS_SCALE_KEY: 1.09}}
 KIT_VARIANTS: dict[str, OperationalRequirements] = {
     "g1_kit": G1_ELECTRIC_FW.model_copy(update={"mission_name": "G1 kit variant (1.75 h)",
                                                 "endurance_hours": G1_KIT_ENDURANCE_H}),
@@ -111,6 +126,26 @@ def saved_kit_design(case: str) -> tuple[OperationalRequirements, SizingOutput, 
             SelectedBOM.model_validate(read("bom")))
 
 
+def saved_g1_at_its_lever_end() -> tuple[OperationalRequirements, SizingOutput, SelectedBOM]:
+    """Saved g1 at the live g1's capacity levers' end (`LEVER_END_KNOBS`, root x1.06). Master merge: since payload
+    placement Task 11c saved g1 carries the 0.64 kg Raptor (3.06 kg), and under the V_C wing gust (gust-flutter Task 6)
+    its wing is refused at the default root and at x1.03 ("no stock tube fits the wing at y = 0.510 m"); at x1.06, the
+    knob the critic reaches on the live g1, it builds (merge-logs/saved-kits-probe.log). The saved record is
+    unchanged; conftest's `kit_designs["g1"]` is this design."""
+    return saved_g1_at_root_scale(LEVER_END_KNOBS["g1"][ROOT_THICKNESS_SCALE_KEY])
+
+
+# Master merge: the root step at which saved g1 (the Raptor record) builds a plain root, no spar insert (12x10;
+# merge-logs/saved-kits-probe.log): the "a design that passes plain" tests' input (at x1.06 it takes a step pair).
+SAVED_G1_PLAIN_ROOT_SCALE: float = 1.09
+
+
+def saved_g1_at_root_scale(scale: float) -> tuple[OperationalRequirements, SizingOutput, SelectedBOM]:
+    """Saved g1 with its sizing record's root thickness scale set to `scale` (a constructed test input)."""
+    req, sizing, bom = saved_kit_design("g1")
+    return req, sizing.model_copy(update={"root_thickness_scale": scale}), bom
+
+
 # FPV step-1 references (ruling FR-28: 7 in only). Every requirement figure the reference leaves to a default or sets
 # itself is listed with its basis: "sourced: <url>" or "user-stated <date>" (spec 10.8; nothing is invented).
 CONTROLLER_CHOSEN_BASIS: str = ("reference-design input chosen by the controller, 2026-12-05 (not a user decision; "
@@ -123,9 +158,10 @@ FPV_REFERENCE_BASIS: dict[str, dict[str, str]] = {
         "flight_time_min": CONTROLLER_CHOSEN_BASIS},
 }
 
-__all__ = ["CASES", "KIT_VARIANTS", "KIT_DESIGN_CASES", "KIT_DESIGN_DIR", "saved_kit_design", "REQ_FAILED",
+__all__ = ["CASES", "KIT_VARIANTS", "G1_CUSTOM_PAYLOAD", "G1_VTAIL_CUSTOM_PAYLOAD", "KIT_DESIGN_CASES",
+           "KIT_DESIGN_DIR", "saved_kit_design", "saved_g1_at_its_lever_end", "saved_g1_at_root_scale", "SAVED_G1_PLAIN_ROOT_SCALE", "REQ_FAILED",
            "FPV_CASES", "FPV_REFERENCE_BASIS", "FPV7_SCOUT", "G1_ELECTRIC_FW", "G2_ELECTRIC_VTOL", "G3_HYBRID_VTOL",
            "G1_VTAIL_PUSHER_FW", "G2_VTAIL_PUSHER_VTOL", "G1_HAND_LAUNCH", "G1_EPP_HAND", "G1_KIT_REFUSED",
            "RAPTOR_EPP_PUSHER_RATING_MS", "RAPTOR_EPP_LIGHT_PUSHER_RATING_MS", "RAPTOR_EPP_TRACTOR_RATING_MS",
            "G1_EPP_HAND_GUST_RATING_MS", "rated",
-           "DESIGN_KNOBS", "LEVER_END_KNOBS"]
+           "DESIGN_KNOBS", "LEVER_END_KNOBS", "KIT_VARIANT_KNOBS"]

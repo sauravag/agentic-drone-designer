@@ -22,7 +22,8 @@ from src.tools.sizing.epp_mass import (
     wing_spar_inputs,
 )
 from src.tools.sizing.genset_mass import genset_mass_kg, in_window_genset
-from src.tools.sizing.kit_structure import KitStructure, kit_pod_diameter_m, kit_structure_items
+from src.tools.sizing.kit_structure import (KIT_POD_AREAL_DENSITY_KG_M2, KitStructure, kit_pod_diameter_m,
+                                            kit_structure_items)
 from src.tools.sizing.layouts import (
     DEFAULT_WING_STATION,
     HTAIL_ASPECT_RATIO,
@@ -83,11 +84,12 @@ FUEL_SYSTEM_FRACTION: Final[float] = 0.15  # tank + lines + pump, of fuel mass
 CF_TUBE_WALL_KG_M2: Final[float] = 1.6
 LIFT_BOOM_COUNT: Final[int] = 2  # two longitudinal booms, two lift rotors each
 # Sizing's cruise-propeller diameter estimate (the propeller is not chosen until the BOM), as a multiple of the sized
-# fuselage diameter. Calibrated 2026-11-23 as the mean of real BOM propeller / sized fuselage diameter over the
-# reference designs (fresh size_aircraft + select_bom on the seed catalog): G1 0.2794/0.1263 = 2.211,
-# G2 0.4064/0.2128 = 1.909, G3 0.8128/0.4046 = 2.009; mean 2.043, rounded to 2.04.
+# fuselage diameter: the mean of real BOM propeller / sized fuselage diameter over the reference designs (fresh
+# size_aircraft + select_bom on the seed catalog). Recalibrated 2026-12-17 (Task 11c, G1 on the NextVision Raptor):
+# G1 0.2032/0.1156 = 1.759, G2 0.4572/0.2300 = 1.988, G3 1.2700/0.5201 = 2.442; mean 2.063, rounded to 2.06. (Was
+# 2.04, 2026-11-23: G1 2.211, G2 1.909, G3 2.009.) No reference's sizing moved: it seeds pass 0 only.
 # Used on sizing pass 0 only: every later pass takes the matched cruise propeller's diameter (spec 6.5).
-PROP_TO_FUSELAGE_DIAMETER_RATIO: Final[float] = 2.04
+PROP_TO_FUSELAGE_DIAMETER_RATIO: Final[float] = 2.06
 
 
 @dataclass(frozen=True)
@@ -354,6 +356,15 @@ def _kit_items(geom: Geometry, booms: Sequence[BoomSet], epp: Optional[EppStruct
                                epp.tail_spar_kg, kit)
 
 
+def pod_shell_kg(mtow_kg: float, diameter_m: float, length_m: float, kit_built: bool) -> float:
+    """The pod shell's mass: the generic model's `fuselage` item, or the kit's pod areal density for a kit-built pod
+    (`kit_structure_items`, before its pod-diameter adjustment)."""
+    wetted: float = math.pi * diameter_m * length_m * FUSELAGE_WETTED_FACTOR
+    areal: float = (KIT_POD_AREAL_DENSITY_KG_M2 if kit_built
+                    else FUSELAGE_AREAL_DENSITY_BASE + FUSELAGE_AREAL_DENSITY_PER_KG * mtow_kg)
+    return areal * wetted
+
+
 def _structure_mass(mtow_kg: float, geom: Geometry, booms: Sequence[BoomSet],
                     epp: Optional[EppFoam] = None, kit: Optional[KitStructure] = None) -> dict[str, float]:
     """The structure items: the built-up estimate, with the EPP wing, tail and blocks for a foam wing (`epp`) and
@@ -362,11 +373,10 @@ def _structure_mass(mtow_kg: float, geom: Geometry, booms: Sequence[BoomSet],
     sigma_wing: float = (WING_AREAL_DENSITY_BASE + WING_AREAL_DENSITY_PER_LOADING * wing_loading) * (
         geom.aspect_ratio / WING_AR_REFERENCE
     ) ** WING_AR_EXPONENT
-    fus_wetted: float = math.pi * geom.fuselage_diameter_m * geom.fuselage_length_m * FUSELAGE_WETTED_FACTOR
     built_up: dict[str, float] = {
         "wing": sigma_wing * geom.wing_area_m2,
         "tail": TAIL_DENSITY_FACTOR * sigma_wing * geom.tail_area_m2,
-        "fuselage": (FUSELAGE_AREAL_DENSITY_BASE + FUSELAGE_AREAL_DENSITY_PER_KG * mtow_kg) * fus_wetted,
+        "fuselage": pod_shell_kg(mtow_kg, geom.fuselage_diameter_m, geom.fuselage_length_m, kit_built=False),
         **{boom.name: boom_mass_kg(boom) for boom in booms},
     }
     foam: Optional[EppStructure] = None if epp is None else _epp_structure_mass(mtow_kg, geom, epp, kit)

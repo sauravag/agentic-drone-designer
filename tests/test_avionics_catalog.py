@@ -172,7 +172,7 @@ def test_legacy_catalog_rows_load(catalog: Path) -> None:
         for table in TABLES:
             conn.execute(f"DROP TABLE {table}")
         conn.execute("PRAGMA user_version = 6")
-    assert len(load_catalog(catalog, "payloads")) == 35
+    assert len(load_catalog(catalog, "payloads")) == 34  # 35 less the LiDAR row (removed 2026-12-17)
     assert load_catalog(catalog, "cells")
     from src import pipeline
 

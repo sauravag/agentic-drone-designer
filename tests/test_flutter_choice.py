@@ -32,7 +32,7 @@ from src.tools.structures.gust_basis import default_service_ceiling_m
 from src.tools.structures.spar_tube import TailPanelInputs, WingSparInputs, epp_tail_spar, epp_wing_spar
 from src.ui.examples import G1_ELECTRIC_FW
 from tests.cad_helpers import fitted_layout
-from tests.reference_designs import saved_kit_design
+from tests.reference_designs import saved_g1_at_its_lever_end, saved_kit_design
 
 SETTINGS = DEFAULT_FABRICATION
 JUST_SHORT = 1.01  # a requirement 1 % above the estimate: the rung fails
@@ -49,7 +49,7 @@ def test_sizing_records_the_service_ceiling():
 
 
 def test_old_records_without_a_ceiling_use_the_requirement_default():
-    _, sizing, _ = saved_kit_design("g1")
+    _, sizing, _ = saved_g1_at_its_lever_end()
     record = sizing.model_dump(mode="json")
     record.pop("service_ceiling_m", None)
     old = SizingOutput.model_validate(record)
@@ -105,8 +105,10 @@ def test_stiffen_spar_refuses_a_flutter_no_rung_closes_naming_the_shortfall():
 # -------------------------------------------------------------------------- the built-up wing (saved g1) ---
 @pytest.fixture(scope="module")
 def g1():
-    """(sizing, layout, airfoil) of the saved g1 kit design."""
-    _, sizing, bom = saved_kit_design("g1")
+    """(sizing, layout, airfoil) of the saved g1 kit design. Master merge: the old saved g1 record (g1_custom since
+    payload placement Task 11c) this family was calibrated on: the Raptor record at root x1.06 already takes a D-box,
+    so "a gated short wing takes the D-box first" has no bare wing to start from there."""
+    _, sizing, bom = saved_kit_design("g1_custom")
     layout = fitted_layout(sizing, bom)
     return sizing, layout, load_airfoil(layout.airfoil)
 

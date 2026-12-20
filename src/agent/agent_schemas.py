@@ -9,13 +9,14 @@
   result itself.
 """
 
-from typing import Final, Literal, Optional
+from typing import Any, Final, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from src.schemas.changes import AssumptionChanges, KnobChanges, RequirementChanges
 from src.schemas.components import SensorType
 from src.schemas.requirements import AirframeLayout, FlightControllerId
+from src.schemas.retired_payloads import RETIRED_SENSOR_TYPES
 
 MAX_WHAT_IFS: Final[int] = 4  # per design-chat round; enforced after parsing (see DesignerTurn)
 # every field a designer change set may touch, generated from the change models so the two cannot drift
@@ -65,7 +66,9 @@ class RequirementsDraft(BaseModel):
     mission_name: str = Field(description="Short descriptive name for the mission (3-8 words)")
     payload_mass: Optional[Mass] = Field(default=None, description="Mass of the sensor payload")
     payload_power: Optional[Power] = Field(default=None, description="Continuous electrical power of the payload")
-    payload_sensor: Optional[SensorType] = Field(default=None, description="Sensor class, e.g. eo_ir for an EO/IR gimbal")
+    payload_sensor: Optional[SensorType] = Field(
+        default=None, description="Sensor class, only when the user states it (never infer it), "
+                                  "e.g. eo_ir for an EO/IR gimbal; used for a custom payload")
     payload_model: Optional[str] = Field(
         default=None, description="The payload's model name if the user names a specific product "
                                   "(e.g. 'SIYI ZT30', 'NextVision Raptor')")
@@ -106,6 +109,15 @@ class RequirementsDraft(BaseModel):
     propulsion: Literal["electric", "series_hybrid", "auto"] = "auto"
     dod_group: Optional[Literal[1, 2, 3]] = Field(default=None, description="Only if the user named a DoD UAS group")
     ambiguities: list[str] = Field(default_factory=list, description="Anything unclear or contradictory")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _removed_sensor_is_named(cls, data: Any) -> Any:
+        """A removed sensor class (the LiDAR, 2026-12-17) is not a choice; one drafted anyway is carried as the named
+        payload, so the parser treats it as Custom and says it was removed (parsing._payload_fields)."""
+        if not isinstance(data, dict) or data.get("payload_sensor") not in RETIRED_SENSOR_TYPES:
+            return data
+        return {**data, "payload_sensor": None, "payload_model": data.get("payload_model") or data["payload_sensor"]}
 
 
 # root_thickness_scale is rule-only: the critic drops an LLM adjustment on it (Task 6g), and it is not a user setting.

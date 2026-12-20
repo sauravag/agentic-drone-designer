@@ -34,7 +34,10 @@ from tests.reference_designs import CASES  # noqa: E402
 # rating) close cycle-resolved under the gust cases, so neither is a settled reference any more (their closures are
 # pinned by test_tail_gust_cases.test_g1_hand_resolves_its_kit_cycle_to_pass_one and
 # test_as_built_closure.test_epp_hand_resolves_to_its_kit_at_its_gust_rating).
-SETTLED_KIT_CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail")
+# Master merge: g1 on the NextVision Raptor (payload placement Task 11c) closes cycle-resolved at its x1.06 lever end
+# (no kit at the default knobs), so it is not a settled reference either (its closure is pinned by
+# test_as_built_closure.test_g1_settles_on_its_kit; merge-logs/probe-refs.log).
+SETTLED_KIT_CASES: Final[tuple[str, ...]] = ("g1_vtail",)
 # Gust-flutter Task 17: under the V_C wing gust (Task 6) g1 builds no kit at the default knobs and g1_vtail resolves
 # a kit/no-kit cycle; each settles on its own kit at root x1.06, g1's lever end (task6-logs/lever-walk-g1.log).
 SETTLED_KNOBS: Final[dict[str, dict[str, float]]] = {

@@ -50,8 +50,10 @@ from src.tools.structures.spar_tube import epp_wing_spar, wing_spar_mass_kg
 from src.ui.examples import G1_EPP_HAND
 from tests.as_built_fixtures import cad, kit_sizing
 from tests.reference_designs import G1_EPP_HAND_GUST_RATING_MS, rated
-from tests.cad_helpers import build_matched_kit, _fitted_layout, _test_battery, real_components
-from tests.reference_designs import saved_kit_design
+from tests.cad_helpers import _fitted_layout, _test_battery, real_components
+from tests.reference_designs import SAVED_G1_PLAIN_ROOT_SCALE, saved_g1_at_root_scale, saved_kit_design
+from tests.cad_helpers import _build
+from tests.conftest import _kit_inputs
 
 S: Final[FabricationSettings] = DEFAULT_FABRICATION
 OVER: Final[FabricationSettings] = S.model_copy(update={"n_limit": 6.3})  # Task 6b's
@@ -82,7 +84,9 @@ def _widened(sizing, bom, factor: float, with_propeller: bool) -> AircraftLayout
 @functools.cache
 def _g1_layout(n_limit: float) -> AircraftLayout:
     """Saved g1 on the pod the kit pod search sizes at `n_limit` (`cad_helpers._fitted_layout`, at those settings)."""
-    _, sizing, bom = saved_kit_design("g1")
+    # master merge: the old saved g1 record (g1_custom since payload placement Task 11c), which this family was
+    # calibrated on; saved g1 carries the Raptor, whose wing the V_C gust refuses at its own root
+    _, sizing, bom = saved_kit_design("g1_custom")
     diameter = max(sizing.fuselage_diameter_m,
                    kit_fuselage_diameter_m(sizing, bom, S.model_copy(update={"n_limit": n_limit})))
     return layout_from_sizing(sizing, STATION_LAYOUT, diameter,
@@ -90,7 +94,7 @@ def _g1_layout(n_limit: float) -> AircraftLayout:
 
 
 def _g1_kit(settings: FabricationSettings) -> Kit:
-    _, sizing, bom = saved_kit_design("g1")
+    _, sizing, bom = saved_kit_design("g1_custom")
     layout = _g1_layout(settings.n_limit)
     placed = real_components({"g1": (sizing, bom)}, "g1", layout)
     return build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, settings)
@@ -102,11 +106,14 @@ def g1_over() -> Kit:
 
 
 @pytest.fixture(scope="module")
-def g1_plain(lever_end_designs) -> Kit:
-    """Task 17 group (d): under the V_C gust saved g1's kit takes inserts (12x10 root, 10x8 step), so the plain kit is
-    g1 at its capacity levers' end (root x1.06, `LEVER_END_KNOBS`: a plain 16x14 root,
-    task17-logs/d/kit-records-probe.log)."""
-    return build_matched_kit(lever_end_designs, "g1")
+def g1_plain() -> Kit:
+    """Task 17 group (d): under the V_C gust saved g1's kit takes inserts (12x10 root, 10x8 step), so the plain kit was
+    g1 at its capacity levers' end (root x1.06: a plain 16x14 root, task17-logs/d/kit-records-probe.log). Master merge:
+    on the NextVision Raptor (payload placement Task 11c) g1 at x1.06 takes inserts too (a 10x8 root pair), and saved
+    g1 at x1.06 a step pair; saved g1 at root x1.09, the next critic root step, builds a 12x10 root with no insert
+    (merge-logs/saved-kits-probe.log). A constructed test input."""
+    designs = {"g1": saved_g1_at_root_scale(SAVED_G1_PLAIN_ROOT_SCALE)[1:]}
+    return _build(designs, _kit_inputs(designs, "g1"), "g1")
 
 
 @dataclasses.dataclass(frozen=True)

@@ -38,7 +38,7 @@ from src.tools.fabrication.tubes import (
 )
 from src.tools.structures.spar_tube import PANELS, wing_spar_mass_kg
 from tests.cad_helpers import _fitted_layout
-from tests.reference_designs import saved_kit_design
+from tests.reference_designs import saved_kit_design, SAVED_G1_PLAIN_ROOT_SCALE, saved_g1_at_root_scale
 
 S = DEFAULT_FABRICATION
 OVER = S.model_copy(update={"n_limit": 6.3})
@@ -57,7 +57,9 @@ def _moment_for_ratio(tube: TubeStock, ratio: float) -> float:
 
 @pytest.fixture(scope="module")
 def g1():
-    _, sizing, bom = saved_kit_design("g1")
+    # master merge: the old saved g1 record (g1_custom since payload placement Task 11c), which this family was
+    # calibrated on; saved g1 carries the Raptor, whose wing the V_C gust refuses at its own root
+    _, sizing, bom = saved_kit_design("g1_custom")
     layout = _fitted_layout(sizing, bom)
     return sizing, layout, load_airfoil(layout.airfoil)
 
@@ -81,11 +83,12 @@ def _segment_at(plan: SparPlan, y_m: float) -> SparSegment:
 
 # --------------------------------------------------------------------------- fallback only ---
 @pytest.fixture(scope="module")
-def g1_plain(lever_end_designs):
+def g1_plain():
     """Task 17 group (d): under the V_C gust saved g1 needs inserts (its 12x10 root and 10x8 step), so the "passes
-    plain" premise moves to g1 at its capacity levers' end (root x1.06, `LEVER_END_KNOBS`): a plain 16x14 root
-    (task17-logs/d/kit-records-probe.log)."""
-    sizing, bom = lever_end_designs["g1"]
+    plain" premise moved to g1 at its capacity levers' end (root x1.06: a plain 16x14 root,
+    task17-logs/d/kit-records-probe.log). Master merge: on the Raptor g1 at x1.06 takes inserts, so it is saved g1 at
+    root x1.09 (`SAVED_G1_PLAIN_ROOT_SCALE`: a plain 12x10 root, merge-logs/saved-kits-probe.log)."""
+    sizing, bom = saved_g1_at_root_scale(SAVED_G1_PLAIN_ROOT_SCALE)[1:]
     layout = _fitted_layout(sizing, bom)
     return sizing, layout, load_airfoil(layout.airfoil)
 

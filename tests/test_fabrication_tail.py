@@ -115,7 +115,10 @@ def test_tail_spar_moment_is_the_elliptic_root_moment(kit_designs, g2_kit_inputs
 def test_weak_stock_makes_the_tail_spar_unavailable_naming_surface_and_station(kit_designs, g2_kit_inputs):
     sizing, layout = kit_designs["g2"][0], g2_kit_inputs[0]
     weak = SETTINGS.model_copy(update={"tubes": (TubeStock(od_m=0.006, id_m=0.004),), "rods_m": (0.003,)})
-    with pytest.raises(KitUnavailable, match=r"tail spar: .*horizontal tail.* at y = \d+\.\d{3} m"):
+    # Master merge: saved g2's pod is longer on the merged tree (1.490 -> 1.615 m: payload placement houses its payload in
+    # the pod), its tail roots sit further aft over the tail cone and start further out and the 6x4 tube carries the horizontal tail (5.01 N·m, was 6.05), so the fin (12.6 N·m)
+    # is the surface refused, named with its station (merge-logs/tail-weak-probe.log, tail-weak-probe-sides.log)
+    with pytest.raises(KitUnavailable, match=r"tail spar: .*fin.* at height = \d+\.\d{3} m"):
         tail_spar_tubes(sizing, layout, TAIL, weak)
 
 

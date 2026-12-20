@@ -32,6 +32,7 @@ from src.schemas.fpv_state import FpvBOM, FpvSizingOutput
 from src.schemas.requirements import CUSTOM_PAYLOAD, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, SizingOutput
 from src.tools.aero_cad.cad_packer import CADPackingError
+from src.tools.aero_cad.payload_fit import growth_text, payload_pod_growth
 from src.tools.as_built.agreement import as_built_agreement
 from src.tools.as_built.pod_growth import overwrap_growth_warning
 from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_FAILED_FLAG, CAD_KEPT_FLAG, CYCLE_SKIP_FLAG, MAX_CAD_RERUNS,
@@ -45,7 +46,7 @@ from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, AeroAnalysisErr
 from src.tools.database.errors import GensetBookingMismatchError
 from src.tools.database.matcher import ComponentNotFoundError
 from src.tools.electrical.placement import IncompleteAvionicsError
-from src.tools.database.seed_data import CATALOG_VERSION, DEFAULT_DB_PATH, catalog_version, seed_database
+from src.tools.database.seed_data import DEFAULT_DB_PATH, ensure_catalog
 from src.tools.sizing.genset_mass import is_estimate_genset
 from src.tools.flight_control.flight_model import FlightModelError
 from src.tools.flight_control.param_generator import ParamGenerationError
@@ -80,10 +81,8 @@ FPV_LATER_STEPS_NOTE: Final[str] = ("FPV quad: step 1 only (requirements, catalo
 FPV_MASS_REL_TOL: Final[float] = 1e-9
 FPV_STAGES: Final[dict[str, bool]] = {"aero_cad": False, "sitl": False}  # FPV step 1 runs neither stage
 
-# OpenVSP is a process-wide singleton: serialise runs from concurrent web sessions. The catalog is
-# seeded at most once per process even if several sessions start their first run together.
+# OpenVSP is a process-wide singleton: serialise runs from concurrent web sessions.
 _OPENVSP_LOCK: Final = threading.Lock()
-_SEED_LOCK: Final = threading.Lock()
 
 Progress = Callable[[str], None]
 # Progress lines the UI maps onto its step list (src/ui/progress.py); the text is matched, so change it only here.
@@ -259,13 +258,24 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
     return tuple(notes)
 
 
-def payload_warnings(req: OperationalRequirements, bom: Optional[SelectedBOM]) -> tuple[str, ...]:
+def _pod_growth_warnings(req: OperationalRequirements, bom: SelectedBOM, sizing: Optional[SizingOutput]) -> list[str]:
+    """Warn when the internal payload takes the pod's diameter or length past the kit's growth cap (MAX_POD_GROWTH);
+    the text states the cap (spec decision 4)."""
+    growth = None if sizing is None else payload_pod_growth(sizing, bom, req)
+    if growth is None or not growth.past_cap:
+        return []
+    return [growth_text(growth, sizing)]
+
+
+def payload_warnings(req: OperationalRequirements, bom: Optional[SelectedBOM], *,
+                     sizing: Optional[SizingOutput] = None) -> tuple[str, ...]:
     """A named model is booked at its datasheet mass and power: say so when the designer's edit was ignored. A Custom
     payload is sized and built at its stated mass and power (ruling K-17); the catalog class the parts list shows is a
     size and power reference only, so say when it differs."""
     if bom is None:
         return ()
     part, notes = bom.payload, []
+    notes.extend(_pod_growth_warnings(req, bom, sizing))
     if req.payload_model != CUSTOM_PAYLOAD:
         if req.payload_edited:
             notes.append(f"{part.name}: booked at datasheet {part.mass_kg:.2f} kg / {part.power_w:.0f} W "
@@ -284,12 +294,6 @@ def payload_warnings(req: OperationalRequirements, bom: Optional[SelectedBOM]) -
 
 def _noop(_: str) -> None:
     return None
-
-
-def ensure_catalog(db_path: Path) -> None:
-    with _SEED_LOCK:
-        if not db_path.is_file() or catalog_version(db_path) != CATALOG_VERSION:  # stale: rebuilt in place
-            seed_database(db_path)
 
 
 def run_aero_cad(sizing: SizingOutput, bom: SelectedBOM, req: OperationalRequirements, out_dir: Path,
@@ -478,7 +482,7 @@ def _execute(req: OperationalRequirements, run_id: str, out_dir: Path, db_path: 
     progress("Estimating the BOM cost from the price list")
     cost, cost_warning = price_run(out_dir, req, sizing, bom, cad)  # last: after CAD wrote the kit and wiring table
     warnings = design_warnings(sizing, aero, cad, fcs, closed.warning_notes, req=req, bom=bom)
-    warnings = warnings + payload_warnings(req, bom)
+    warnings = warnings + payload_warnings(req, bom, sizing=sizing)
     warnings = warnings + ((cost_warning,) if cost_warning else ())
     viewer_error: Optional[str] = (viewer_warning(out_dir)
                                    if cad is not None and cad.viewer_model_path is not None else None)

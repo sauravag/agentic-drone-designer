@@ -42,7 +42,9 @@ from src.tools.sizing.layouts import (  # noqa: F401  (re-exported for the kit)
 
 WING_DIHEDRAL_DEG: Final[float] = 3.0
 WING_STATION_BOUNDS: Final[tuple[float, float]] = (0.10, 0.70)
-WING_STATION_SCAN: Final[tuple[float, ...]] = (0.15, 0.20, 0.25, 0.35, 0.40, 0.45, 0.50, 0.55)  # balance search
+# Balance search (and the kit pod's wing-box check at each). 0.60 and 0.65 since Task 11b: an internal payload moves
+# the balanced station aft (Task 11b: g1_vtail with a 1 kg internal payload balanced near 0.59).
+WING_STATION_SCAN: Final[tuple[float, ...]] = (0.15, 0.20, 0.25, 0.35, 0.40, 0.45, 0.50, 0.55, 0.60, 0.65)
 VERTICAL_DIHEDRAL_DEG: Final[float] = 90.0  # a tail surface at this dihedral is a fin
 
 

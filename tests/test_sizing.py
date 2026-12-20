@@ -334,9 +334,11 @@ def test_c_rate_drives_electric_vtol_battery_mass() -> None:
     # pouch 5Ah 25C 8S7P); at 5C a Li-ion 18650 high-drain 8S13P carries the peak.
     # K-38 matched at own mass: 23.658 -> 23.724 kg and 20.784 -> 20.822 kg (each design re-sized with the operating
     # points matched at its own MTOW; same packs)
-    assert base.mtow_kg == pytest.approx(23.724, rel=1e-3)
+    # Payload placement Phase A Task 5 (4197bd1): the untyped Custom payload is internal and wired from the constant
+    # section, not the nose bay: 23.724 -> 23.701 kg and 20.822 -> 20.801 kg (lighter wiring; same packs)
+    assert base.mtow_kg == pytest.approx(23.701, rel=1e-3)
     assert base.battery_pack_name == "LiPo pouch 5Ah 25C 8S7P"
-    assert fast.mtow_kg == pytest.approx(20.822, rel=1e-3)
+    assert fast.mtow_kg == pytest.approx(20.801, rel=1e-3)
     assert fast.mtow_kg < base.mtow_kg
 
 

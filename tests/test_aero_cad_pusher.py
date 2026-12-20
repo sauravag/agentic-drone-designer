@@ -203,11 +203,11 @@ def test_g2_vtail_pusher_packs_no_kit_and_says_why(vtail_g2, tmp_path: Path) -> 
 KIT_BUILDING_VTAIL_STATION: float = 0.30  # the station the host V-tail balance settles at
 
 
+# Master merge: g1_vtail on the Raptor (Task 11c) under the gust takes one insert pair, at its first step
+# (merge-logs/batch2.log); was a root pair (14x12 to 156 mm) and a step pair (12x10 to 99 mm)
 G1_VTAIL_INSERT_NOTES = (
-    "Bond the 14x12 mm inserts SP-L1-I1 / SP-R1-I1 inside SP-L1 / SP-R1 from the root end to 156 mm (full-length "
-    "epoxy) before the member goes in; they carry part of the root bending.",
-    "Bond the 12x10 mm inserts SP-L2-I1 / SP-R2-I1 inside SP-L2 / SP-R2 from the root end to 99 mm (full-length "
-    "epoxy) before the member goes in; they carry part of the bending at the step at y = 209 mm.")
+    "Bond the 10x8 mm inserts SP-L2-I1 / SP-R2-I1 inside SP-L2 / SP-R2 from the root end to 141 mm (full-length "
+    "epoxy) before the member goes in; they carry part of the bending at the step at y = 96 mm.",)
 
 
 def test_packed_kit_notes_the_folding_prop_when_the_clearance_needs_one(vtail_g1, tmp_path: Path,
@@ -224,7 +224,8 @@ def test_packed_kit_notes_the_folding_prop_when_the_clearance_needs_one(vtail_g1
     assert result.kit is not None, result.kit_warning
     # station 0.30: boom-end motor, VR-1 inside the tail cone, then the packer's folding-prop note. Task 6 (Task 17
     # re-pin): under the V_C gust g1_vtail's 16x14 root and its 14x12 member take bonded inserts, whose two bond notes
-    # come before the packer's (task17-logs/full2/shard_aa.log)
+    # come before the packer's (task17-logs/full2/shard_aa.log). Since Task 11c the G1 V-tail carries the external
+    # NextVision Raptor, so no belly-window note (test_belly_window pins that note whole)
     assert result.kit.notes == (BOOM_MOTOR_WIRING_NOTE, TAIL_CONE_SLOT_NOTE, *G1_VTAIL_INSERT_NOTES, FOLDING_PROP_NOTE)
 
 

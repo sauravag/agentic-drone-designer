@@ -18,15 +18,18 @@ import pytest
 from src.agent import explorer
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.fabrication import DEFAULT_FABRICATION
-from tests.reference_designs import G1_ELECTRIC_FW, REQ_FAILED
+from tests.reference_designs import G1_CUSTOM_PAYLOAD, REQ_FAILED
 
 NO_BUDGET: Final[float] = math.inf
 REQ_FAILED_LEVERS: Final[frozenset[str]] = frozenset({
     "combat_radius", "cruise_speed", "endurance", "liion_max_c_rate", "liion_specific_energy", "payload_mass",
     "propulsion", "runway"})
 REQ_FAILED_EVALUATIONS: Final[int] = 21  # the reference design plus every lever's scan and bisection
-# Ruling K-67: plus the kit closure of the first-ranked closing option (liion_specific_energy), outside the budget
-REQ_FAILED_CHOSEN_CLOSURES: Final[int] = 1
+# Ruling K-67: plus the kit closure of the first-ranked closing option, outside the budget. Since payload placement's
+# final review I1 the first, liion_specific_energy, no longer closes as built (no kit: sizing flies the pod its parts
+# need, and at 45.95 kg its propulsion match does not settle in 12 passes), so the next, propulsion (series hybrid,
+# 49.11 kg), is closed too: two closures (MAX_KIT_CLOSURE_TRIES allows them).
+REQ_FAILED_CHOSEN_CLOSURES: Final[int] = 2
 # The slowest of three idle runs: 33.8 s at kit-fix Task 4 fix round 2; 41.9 s after K-38 (K-39 fix round, runs
 # 41.9 / 41.5 / 41.4 s); 40.6 s at the kit-fix Step 3 re-baseline (Task 17, runs 40.5 / 40.6 / 40.5 s, cold process,
 # 21 evaluations each, no lever cut). K-67 (levers on the model estimate): the budgeted search, up to the chosen
@@ -113,7 +116,9 @@ def test_the_improvement_budget_leaves_headroom_over_the_epp_ranking() -> None:
 # lever is evaluated inside the production budget, and only the returned closing option is closed on its kit.
 # Later-queue Task 15: since the QAA2814 rows (4b4aa69) G1 at 4 h closes, on electric too (7.93 kg), so the failing
 # input is G1 electric at 5 h held to Group 1: it sizes to 10.76 kg (Group 2) and its levers' closing options are
-# Group 1 kit designs (measured: 9 options, none cut, 161 s with the chosen options' kit closures).
+# Group 1 kit designs (measured: 9 options, none cut, 161 s with the chosen options' kit closures). Task 11c: that
+# mission keeps its 1.0 kg Custom payload (G1_CUSTOM_PAYLOAD); the G1 reference's lighter Raptor yields no failing input
+# at 5 h.
 KIT_ELIGIBLE_FAILED_ENDURANCE_H: Final[float] = 5.0
 KIT_ELIGIBLE_FAILED_GROUP: Final[int] = 1
 
@@ -122,9 +127,9 @@ def test_a_kit_eligible_failing_design_evaluates_every_lever_within_the_budget(t
     from src.tools.database.seed_data import seed_database
 
     db = seed_database(tmp_path / "catalog.db")
-    req = G1_ELECTRIC_FW.model_copy(update={"endurance_hours": KIT_ELIGIBLE_FAILED_ENDURANCE_H,
-                                            "propulsion_type": "electric",
-                                            "group_constraint": KIT_ELIGIBLE_FAILED_GROUP})
+    req = G1_CUSTOM_PAYLOAD.model_copy(update={"endurance_hours": KIT_ELIGIBLE_FAILED_ENDURANCE_H,
+                                               "propulsion_type": "electric",
+                                               "group_constraint": KIT_ELIGIBLE_FAILED_GROUP})
 
     options = explorer.explore_closure(req, DEFAULT_ASSUMPTIONS, db, DEFAULT_FABRICATION)  # the production budget
 

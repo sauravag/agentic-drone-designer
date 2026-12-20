@@ -37,7 +37,9 @@ OD_FIRST_MTOW_KG = 3.6197
 MTOW_ABS_KG = 1e-4
 # K-39: g3's matched passes (a climb through four sets, then its record settling at its own mass), measured.
 # Later-queue Task 11 (bec8198, L-10): the genset booked from the catalogue rows adds one pass (8 -> 9); L-17 keeps 9.
-G3_MATCHED_PASSES = 9
+# Payload placement Phase A Task 5 (4197bd1): g3's internal untyped Custom payload is wired from the constant section
+# (wiring 7.10 -> 6.50 kg), so it settles lighter (296.689 -> 290.065 kg, buffer pack 50S9P 5Ah -> 49S20P 2.2Ah) in 6.
+G3_MATCHED_PASSES = 6
 
 
 def _with_current(match: PropulsionMatch, current_a: float) -> PropulsionMatch:

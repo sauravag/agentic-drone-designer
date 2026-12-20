@@ -44,6 +44,7 @@ MIN_WEB_M: Final[float] = 0.002  # wood left above and below the spar tube
 # taped over, and no bending or torsion is credited to the foam either way).
 FOAM_CHANNEL_WALL_M: Final[float] = 0.002
 FIT_EPS_M: Final[float] = 1e-9  # float tolerance on diameter comparisons
+AREA_EPS_M2: Final[float] = 1e-10  # a 2D boolean remainder below this is numerical noise (every kit part shares it)
 RATIO_EPS: Final[float] = 1e-9  # float tolerance on the interaction ratio's limit of 1
 HALF_WING_FRACTION: Final[float] = 0.5  # one wing carries half the weight
 ELLIPTIC_MOMENT_FACTOR: Final[float] = 2.0 / (3.0 * math.pi)  # prefactor of the exact elliptic moment
@@ -510,13 +511,22 @@ def size_pin(torque_nm: float, arm_m: float, settings: FabricationSettings) -> P
     return pin_for_load(abs(torque_nm) / arm_m, settings)
 
 
-def pin_for_load(force: float, settings: FabricationSettings) -> PinPlan:
+# Task 11c: a pin rod the kit takes only when no pin station passes with the stock rods (`settings.rods_m`): a root
+# doubler too shallow for the smallest stock rod's hole at the sourced e/d (the G1 reference on the NextVision Raptor:
+# a 187 mm root, about 8.4 mm from a hole's centre to the outline at best, where the 3 mm rod's 3.4 mm hole needs
+# 8.5 mm). Carbon rod like the stock rods, so no new strength figure (as the 6/8 mm rods, kit-fix spec 5.3); its hole
+# meets the same edge distance, bearing, net-section and tear-out checks. Not a spar member, so no spar choice moves.
+FALLBACK_PIN_RODS_M: Final[tuple[float, ...]] = (0.002,)
+
+
+def pin_for_load(force: float, settings: FabricationSettings,
+                 rods_m: Optional[Sequence[float]] = None) -> PinPlan:
     """R31 bearing sigma_b = F / (d t) <= ply_bearing_allow_pa / FS in the wing-box plate and in the wing root
     doubler. Ladder (K-42: from the smallest stock rod, whose small hole meets the sourced edge distance in a shallow
     root doubler): the smallest stock rod that bears F plainly; else the smallest that bears it with pin bosses
     doubling the thickness on whichever side needs one; else KitUnavailable."""
     t_plate, t_root = settings.sheet_for("plate").thickness_m, settings.sheet_for("doubler").thickness_m
-    rods = sorted(settings.rods_m)  # never empty: the settings require at least one rod
+    rods = sorted(settings.rods_m if rods_m is None else rods_m)  # never empty: the settings require one rod
     for rod in rods:
         if _bears(force, rod, t_plate, settings) and _bears(force, rod, t_root, settings):
             return PinPlan(rod_m=rod, load_n=force, plate_boss=False, root_boss=False)

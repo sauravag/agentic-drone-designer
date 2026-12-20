@@ -540,12 +540,14 @@ def test_the_kit_pod_search_forecasts_g1_hands_growth_unchanged_by_a_root_step()
     """The real forecast (ruling on concern 1), saved g1_hand at the default loads: unchanged by a root step, so its
     run takes no root step and converges at pass 0. Was 16.7 mm now and at x1.03 (task6g-logs/probe-forecast-g1_hand.log);
     Task 6 (Task 17 re-pin): under the V_C gust the socket's overwrap grows, 59.7 mm now and at x1.03
-    (task17-logs/d/g1-hand-forecast-probe.log)."""
+    (task17-logs/d/g1-hand-forecast-probe.log). Master merge: on the old saved g1_hand record (g1_hand_custom since
+    payload placement Task 11c) the forecast starts, like the search, from a pod that houses the payload: 31.0 mm now and
+    at x1.03 (234.0 - 203.0 mm, merge-logs/undriven-probe.log)."""
     from src.tools.as_built.pod_growth import forecast_overwrap_growth
 
-    _, sizing, bom = saved_kit_design("g1_hand")
+    _, sizing, bom = saved_kit_design("g1_hand_custom")
     now, then = forecast_overwrap_growth(sizing, bom, DEFAULT_SETTINGS, 1.03)
-    assert now == pytest.approx(0.0597, abs=0.15e-3) and then == pytest.approx(now, abs=1e-6)
+    assert now == pytest.approx(0.0310, abs=0.15e-3) and then == pytest.approx(now, abs=1e-6)
     assert not plan_capacity(CapacityReading(1.0, sizing.aspect_ratio, growth_m=now), [], (now, then)).blocks
 
 

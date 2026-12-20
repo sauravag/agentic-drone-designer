@@ -6,3 +6,6 @@ outputs
 .pytest_cache
 .coverage
 .worktrees
+web/node_modules
+web/dist
+web/coverage

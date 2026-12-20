@@ -40,8 +40,10 @@ ALTITUDE_M = default_service_ceiling_m()
 
 @pytest.fixture(scope="module")
 def g1():
-    """(sizing, layout, wing airfoil, tail airfoil, spar, tail members) of the saved g1 kit design."""
-    _, sizing, bom = saved_kit_design("g1")
+    """(sizing, layout, wing airfoil, tail airfoil, spar, tail members) of the saved g1 kit design. Master merge: the
+    old saved g1 record (g1_custom since payload placement Task 11c) the file was set on: the Raptor record's wing is
+    refused at its own root under the gust, and at x1.06 its smaller tail admits no 8x6 tube even at its root rib."""
+    _, sizing, bom = saved_kit_design("g1_custom")
     layout = fitted_layout(sizing, bom)
     airfoil, tail_airfoil = load_airfoil(layout.airfoil), load_airfoil(TAIL_AIRFOIL_NAME)
     spar = wing_spar_choice(sizing, layout, airfoil, SETTINGS)
@@ -163,7 +165,10 @@ def test_tail_members_run_from_the_panel_start_to_where_the_spar_fits(g1):
 def test_a_tail_spar_too_thick_for_the_outboard_ribs_gets_no_flutter_credit(g1):
     sizing, layout, airfoil, tail_airfoil, spar, members = g1
     htail = next(t for t in layout.tail_surfaces if t.name == "htail")
-    thick = TubeStock(od_m=0.008, id_m=0.006)  # fits the root ribs, not the thin outboard ones
+    # fits the root ribs, not the thin outboard ones. Master merge: 8x6 -> 7x5 mm (a constructed tube): saved g1_custom's
+    # pod now houses its payload and is longer, its htail root sits further out, and 8x6 no longer fits even the root rib
+    # there; 7x5 runs 83.4-115.4 mm, inboard of the panel's mid-station at 156.2 mm (merge-logs/rows.md)
+    thick = TubeStock(od_m=0.007, id_m=0.005)
     short = tail_members_from_tubes(layout, {**{k: v[0].tube for k, v in members.items()}, "htail": thick},
                                     tail_airfoil, SETTINGS)
     (segment,) = short["htail"]

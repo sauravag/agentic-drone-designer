@@ -262,3 +262,12 @@ def test_a_run_saves_its_stages_in_its_summary(tmp_path: Path, no_key: None) -> 
     assert view.out_dir is not None
     saved = json.loads((view.out_dir / "run_summary.json").read_text())
     assert saved["run_stages"] == {"aero_cad": False, "sitl": False} == view.run_stages
+
+
+def test_the_no_llm_problem_reads_right_in_both_uis(no_key: None) -> None:
+    # The web UI shows this text too (`/api/meta` llm.problem), where there is no "form below": it must point to the
+    # mission fields in words that fit the Streamlit form and the web mission sheet alike.
+    problem = agent_service.llm_problem()
+    assert problem is not None
+    assert "structured form below" not in problem
+    assert problem.endswith("or fill in the mission fields by hand instead.")

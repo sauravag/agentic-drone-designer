@@ -12,7 +12,7 @@ from src.tools.sizing.built_mass import BUILT_KEYS, BuiltMass
 from src.tools.sizing.mass_model import FUSELAGE_FINENESS, SYSTEMS_FRACTION_BASIS
 from src.tools.sizing.mission_solver import size_aircraft
 from tests.cad_helpers import build_matched_kit
-from tests.reference_designs import G1_ELECTRIC_FW, saved_kit_design
+from tests.reference_designs import G1_CUSTOM_PAYLOAD, saved_kit_design
 
 S = DEFAULT_FABRICATION
 POD_SCALE = 1.3
@@ -27,14 +27,17 @@ def built_like(base: SizingOutput, pod_scale: float = 1.0, **items: float) -> Bu
                      pod_length_m=base.fuselage_length_m, pod_anchor_m=base.fuselage_diameter_m)
 
 
+# The built-ledger tests' synthetic items (a 1.0 kg wing, a 0.6 kg wing) were set against the G1 mission's 4.27 kg
+# sizing with its 1.0 kg Custom payload; the Raptor G1 (3.18 kg, wing 0.47 kg, Task 11c) would see its wing doubled,
+# so they keep that mission (G1_CUSTOM_PAYLOAD).
 @pytest.fixture(scope="module")
 def g1_base() -> SizingOutput:
-    return size_aircraft(G1_ELECTRIC_FW)
+    return size_aircraft(G1_CUSTOM_PAYLOAD)
 
 
 @pytest.fixture(scope="module")
 def g1_built(g1_base: SizingOutput) -> SizingOutput:
-    return size_aircraft(G1_ELECTRIC_FW, built=built_like(g1_base, POD_SCALE, wing=BUILT_WING_KG))
+    return size_aircraft(G1_CUSTOM_PAYLOAD, built=built_like(g1_base, POD_SCALE, wing=BUILT_WING_KG))
 
 
 # --------------------------------------------------------------------------------------------- ledger ---
@@ -159,7 +162,7 @@ def test_built_sizing_reports_the_kit_pod_and_source(g1_base, g1_built):
 
 
 def test_glue_is_added_and_unbuilt_keys_keep_the_model(g1_base):
-    built = size_aircraft(G1_ELECTRIC_FW, built=built_like(g1_base, wing=0.6, glue_hardware=0.05))
+    built = size_aircraft(G1_CUSTOM_PAYLOAD, built=built_like(g1_base, wing=0.6, glue_hardware=0.05))
     breakdown = built.empty_mass_breakdown
     assert breakdown["glue_hardware"] == pytest.approx(0.05) and breakdown["wing"] == pytest.approx(0.6)
     assert set(breakdown) == set(g1_base.empty_mass_breakdown) | {"glue_hardware"}
@@ -171,7 +174,7 @@ def test_same_pod_same_masses_reproduces_the_model_design(g1_base):
     """A built mass equal to sizing's own breakdown on sizing's own pod is the model design (the fixed point is
     unchanged when nothing moves)."""
     structure = {k: v for k, v in g1_base.empty_mass_breakdown.items() if k in BUILT_KEYS}
-    built = size_aircraft(G1_ELECTRIC_FW, built=built_like(g1_base, **structure))
+    built = size_aircraft(G1_CUSTOM_PAYLOAD, built=built_like(g1_base, **structure))
     assert built.mtow_kg == pytest.approx(g1_base.mtow_kg, rel=1e-9)
     assert built.cd0 == pytest.approx(g1_base.cd0, rel=1e-9)
 

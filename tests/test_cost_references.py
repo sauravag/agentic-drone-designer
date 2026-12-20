@@ -18,7 +18,9 @@ from src.tools.cost.estimate import PACK_BOARD_LABEL, estimate_cost
 from src.tools.cost.kit_pricing import kit_lines
 from src.tools.cost.price_list import default_price_list
 from src.ui import cost_presenters
-from tests.reference_designs import CASES, DESIGN_KNOBS, LEVER_END_KNOBS
+from src.tools.database.matcher import select_bom
+from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from tests.reference_designs import CASES, DESIGN_KNOBS, G1_CUSTOM_PAYLOAD, LEVER_END_KNOBS
 from tests.test_cost_estimate import load_cost
 
 WORKED_EXAMPLE = Path(__file__).parents[1] / "docs" / "research" / "2026-12-02-g1-cost-worked-example.md"
@@ -95,9 +97,9 @@ def _figures(ln: CostLine) -> tuple[Optional[float], Optional[float]]:
 
 
 def test_g1_worked_example_matches_the_estimate(kit_closure_db, prices):
-    """Ruling L-5: the worked example prices the final g1, closed on its kit (4.0919 kg at root x1.06 since
-    gust-flutter Task 17, 4S8P, `size_as_built`: the design every G1 run reaches), without its kit's airframe, as the
-    example states."""
+    """Ruling L-5: the worked example prices the final g1, closed on its kit (`size_as_built`: the design every G1 run
+    reaches), without its kit's airframe, as the example states. Task 11c: re-checked by hand for the G1 reference on
+    the NextVision Raptor. Master merge: re-checked by hand at its levers' end on the Raptor (3.1812 kg, 18650 3S8P)."""
     # Gust-flutter Task 17: under the V_C wing gust (Task 6) g1 builds no kit at the default knobs; every G1 run's
     # critic now reaches root x1.06, its lever end (task6-logs/lever-walk-g1.log), where it closes on its kit
     closed = size_as_built(CASES["g1"], {ROOT_THICKNESS_SCALE_KEY: 1.06}, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION,
@@ -123,27 +125,39 @@ def test_g1_worked_example_matches_the_estimate(kit_closure_db, prices):
     assert int(NOT_PRICED_PATTERN.search(text).group(1)) == est.totals.lines_not_priced
 
 
-def test_g1_2s_motor_bms_and_xt90_lines_are_priced(designs, prices):
-    est = _estimate(designs, "g1", prices)
+@pytest.fixture(scope="module")
+def g1_2s(catalog) -> dict:
+    """The standalone G1 mission with its 1.0 kg Custom payload, which flies a 2S pack (the Raptor G1 is 3S): the 2S
+    pricing tests' design since Task 11c, under the key the helpers read."""
+    sizing = size_aircraft(G1_CUSTOM_PAYLOAD)
+    return {"g1": (sizing, select_bom(catalog, component_needs(sizing, G1_CUSTOM_PAYLOAD)))}
+
+
+def _estimate_2s(g1_2s: dict, prices) -> CostEstimate:
+    return estimate_cost(G1_CUSTOM_PAYLOAD, *g1_2s["g1"], None, prices)
+
+
+def test_g1_2s_motor_bms_and_xt90_lines_are_priced(g1_2s, prices):
+    est = _estimate_2s(g1_2s, prices)
     for pick in (lambda ln: ln.bom_field == "cruise_motor", lambda ln: ln.label == PACK_BOARD_LABEL,
                  lambda ln: ln.item == "connector:XT90"):
         line = next(ln for ln in est.lines if pick(ln))
         assert line.is_priced and line.cost_sources
 
 
-def test_g1_2s_cruise_esc_stays_no_estimate(designs, prices):
-    line = next(ln for ln in _estimate(designs, "g1", prices).lines if ln.bom_field == "cruise_esc")
+def test_g1_2s_cruise_esc_stays_no_estimate(g1_2s, prices):
+    line = next(ln for ln in _estimate_2s(g1_2s, prices).lines if ln.bom_field == "cruise_esc")
     assert not line.is_priced and "no estimate" in line.cost_flags
 
 
-def test_g1_2s_cruise_esc_says_why_it_has_no_estimate(designs, prices, tmp_path):
-    est = _estimate(designs, "g1", prices)
+def test_g1_2s_cruise_esc_says_why_it_has_no_estimate(g1_2s, prices, tmp_path):
+    est = _estimate_2s(g1_2s, prices)
     line = next(ln for ln in est.lines if ln.bom_field == "cruise_esc")
     reason = "no sourced 60–90 A aircraft ESC runs on a 2S pack"
     assert line.no_estimate_reason == reason
     row = next(r for r in cost_presenters.cost_detail_rows(est) if r["Line"].startswith("Cruise ESC"))
     assert reason in row["Flags"]
-    assert reason in "\n".join(report.cost_section(_inputs("g1", est, designs, tmp_path)))
+    assert reason in "\n".join(report.cost_section(_inputs("g1", est, g1_2s, tmp_path)))
     priced = next(ln for ln in est.lines if ln.bom_field == "cruise_motor")
     assert priced.no_estimate_reason is None
 

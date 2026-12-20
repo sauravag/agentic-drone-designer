@@ -90,3 +90,36 @@ def test_a_missing_image_file_gives_no_url_and_a_404(client, monkeypatch, tmp_pa
     assert all(r["image_url"] is None for r in client.get("/api/references").json())
     response = client.get("/api/references/g1-electric-fixed-wing-reference/image")
     assert response.status_code == 404 and response.json()["error"] == "not_found"
+
+
+def test_schema_offers_the_sensor_types(client):
+    body = client.get("/api/schema").json()
+    assert [o["value"] for o in body["choices"]["payload_sensor_type"]] == list(form_choices.SENSOR_TYPES)
+    assert body["choices"]["payload_sensor_type"][0]["label"].startswith("Not stated")
+    assert body["defaults"]["payload_sensor_type"] == "unstated"
+
+
+def test_layout_places_every_sheet_field_exactly_once(client):
+    body = client.get("/api/schema").json()
+    placed = [key for section in body["layout"] for key in section["keys"]]
+    assert sorted(placed) == sorted(body["defaults"]) and len(placed) == len(set(placed))
+    assert [s["title"] for s in body["layout"]] == ["Name", "Payload", "Mission", "Envelope", "Configuration",
+                                                   "Avionics"]
+    assert body["layout"][1]["keys"][:2] == ["payload_model", "payload_sensor_type"]
+
+
+def test_an_unplaced_field_lands_in_the_fallback_section():
+    layout = schema_payload.sheet_layout(["mission_name", "a_future_field", "endurance_hours"])
+    assert layout == [{"title": "Name", "keys": ["mission_name"]}, {"title": "Mission", "keys": ["endurance_hours"]},
+                      {"title": "More", "keys": ["a_future_field"]}]
+
+
+def test_limits_carry_the_mission_name_cap(client):
+    assert client.get("/api/schema").json()["limits"] == {"description_max_chars": 2000,
+                                                          "mission_name_max_chars": 200}
+
+
+def test_every_placement_key_is_a_real_sheet_field():
+    defaults = presenters.form_defaults(next(iter(EXAMPLE_MISSIONS.values())))
+    placed = [key for _, keys in schema_payload.SHEET_PLACEMENT for key in keys]
+    assert [key for key in placed if key not in defaults] == []

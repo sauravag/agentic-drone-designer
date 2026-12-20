@@ -33,6 +33,7 @@ def component_needs(sizing: SizingOutput, req: OperationalRequirements) -> Compo
         # A named model carries the designer's power; Custom keeps matching by mass alone, as before.
         payload_power_w=None if req.payload_model == CUSTOM_PAYLOAD else req.payload_power_w,
         payload_booked_power_w=req.payload_power_w if req.payload_model == CUSTOM_PAYLOAD else None,
+        payload_stated_sensor_type=req.payload_sensor_type if req.payload_model == CUSTOM_PAYLOAD else None,
         **{**_matched_names(match, is_quad), **_pack_names(sizing)},  # the booked pack's cell wins
         **_avionics_names(sizing.avionics_set),
     )

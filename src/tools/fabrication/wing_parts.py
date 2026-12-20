@@ -67,6 +67,8 @@ from src.tools.fabrication.surface_holes import (
     placed_hole,
 )
 from src.tools.fabrication.tubes import (
+    AREA_EPS_M2,
+    FALLBACK_PIN_RODS_M,
     FIT_EPS_M,
     MIN_WEB_M,
     KitUnavailable,
@@ -94,7 +96,6 @@ WIRING_CHORD_FRACTIONS: Final[tuple[float, ...]] = (0.50, 0.45, 0.40, 0.35, 0.55
 WIRING_HOLE_DIAMETER_M: Final[float] = 0.008
 ROOT_PIN_BOSS_LABEL: Final[str] = "WR-PD"
 ROOT_BOSS_MID_SLABS: Final[float] = 1.5  # the root pin boss slab [y + t, y + 2t] has its mid-plane 1.5 t outboard
-AREA_EPS_M2: Final[float] = 1e-10
 FIT_PROFILE_CACHE_SIZE: Final[int] = 64  # root profiles per session (one per pod joint)
 LIGHTENING_CHORD_FRACTIONS: Final[tuple[float, ...]] = (0.38, 0.62)  # either side of the wiring hole
 SERVO_PLATE_CHORD_M: Final[float] = 0.040
@@ -424,8 +425,8 @@ def root_doubler(layout: AircraftLayout, spar: SparPlan, airfoil: AirfoilShape,
 
 
 def pin_hole_m(rod_m: float, settings: FabricationSettings) -> float:
-    """Nominal hole for the anti-rotation pin rod, which must be in stock."""
-    if not any(abs(r - rod_m) <= FIT_EPS_M for r in settings.rods_m):
+    """Nominal hole for the anti-rotation pin rod, which must be in stock (or the fallback pin rod, Task 11c)."""
+    if not any(abs(r - rod_m) <= FIT_EPS_M for r in (*settings.rods_m, *FALLBACK_PIN_RODS_M)):
         raise KitUnavailable(f"no {rod_m * 1e3:.0f} mm rod in stock for the wing pin")
     return rod_m + settings.fit_clearance_m
 

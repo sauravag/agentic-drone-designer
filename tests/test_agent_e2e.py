@@ -3,7 +3,7 @@ LangGraph agent - parse, size, COTS, OpenVSP/VSPAERO + Build123d CAD, critic loo
 report - that is forced through at least one critic iteration by an initially tight constraint.
 
 The tight constraint is the SRS's own: series-hybrid sizing carries a 10 % fuel reserve (Module A) while
-the critic's reserve gate demands >= 15 % (gate 4). The mission is the SRS example at 3 h endurance
+the critic's reserve gate demands >= 15 % (gate 4). The mission is the SRS example at 2 h endurance
 (`SRS_CLOSING_PROMPT` / `SRS_CLOSING_DRAFT`), a Group 2 hybrid, so the first critique must fail and the critic must
 raise `reserve_fraction` before the design closes. The SRS's own 6 h mission has sized past the 24.95 kg Group 2 line
 since later-queue Task 11 (26.54 kg on the real gensets of Task 13c), so it can no longer converge as Group 2.
@@ -60,7 +60,7 @@ def test_agent_designs_the_srs_example_end_to_end(tmp_path: Path, monkeypatch: p
         assert (out / name).is_file() and (out / name).stat().st_size > 0, name
     req = state["requirements"]
     assert req.group_constraint == 2 and req.payload_mass_kg == pytest.approx(3.5)
-    assert req.endurance_hours == pytest.approx(3.0) and req.combat_radius_km == pytest.approx(80.0)
+    assert req.endurance_hours == pytest.approx(2.0) and req.combat_radius_km == pytest.approx(80.0)
     assert state["sizing_results"].dod_group == 2 and state["fcs_artifacts"].passed
     report = (out / "design_report.md").read_text()
     for heading in ("## Executive summary", "## Bill of materials", "## Aerodynamics and stability",

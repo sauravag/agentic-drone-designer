@@ -16,7 +16,7 @@ from src.tools.structures.flutter import estimate_flutter, required_flutter_spee
 from src.tools.structures.gust_basis import default_service_ceiling_m
 from src.tools.structures.gust_loads import WingGustCase, wing_gust_basis, wing_gust_cases
 from tests.cad_helpers import fitted_layout
-from tests.reference_designs import saved_kit_design
+from tests.reference_designs import saved_g1_at_its_lever_end
 
 SETTINGS = DEFAULT_FABRICATION
 ALTITUDE_M = default_service_ceiling_m()
@@ -25,7 +25,7 @@ ALTITUDE_M = default_service_ceiling_m()
 @pytest.fixture(scope="module")
 def g1():
     """(sizing, layout, airfoil, spar) of the saved g1 kit design (no lift booms)."""
-    _, sizing, bom = saved_kit_design("g1")
+    _, sizing, bom = saved_g1_at_its_lever_end()
     layout = fitted_layout(sizing, bom)
     airfoil = load_airfoil(layout.airfoil)
     return sizing, layout, airfoil, wing_spar_choice(sizing, layout, airfoil, SETTINGS)

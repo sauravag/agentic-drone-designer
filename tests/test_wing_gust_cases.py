@@ -48,8 +48,10 @@ STATION_STEP_M = 0.002  # the strength sweep along each member (finer than the 0
 
 @pytest.fixture(scope="module")
 def g1():
-    """(sizing, layout, airfoil) of the saved g1 kit design (no lift booms) on its fitted pod."""
-    _, sizing, bom = saved_kit_design("g1")
+    """(sizing, layout, airfoil) of the saved g1 kit design (no lift booms) on its fitted pod. Master merge: the old
+    saved g1 record (g1_custom since payload placement Task 11c): the Raptor record's wing is refused at its own root
+    under the gust, and this file's rows were set on the old one."""
+    _, sizing, bom = saved_kit_design("g1_custom")
     layout = fitted_layout(sizing, bom)
     return sizing, layout, load_airfoil(layout.airfoil)
 
@@ -209,16 +211,18 @@ def _mm(tube) -> tuple[int, int]:
     return round(tube.od_m * 1e3), round(tube.id_m * 1e3)
 
 
-# The computed kits (task6-logs/final-kits.log). g1 at x1.06: the thicker root admits a plain 16x14 root tube (spec
-# addendum, lever 2 probe), so no member needs an insert; g1_vtail at the default knobs: its plain 16x14 root no
-# longer carries the V_C gust and takes a 14x12 insert, and its 14x12 member a 12x10 insert.
+# The computed kits (task6-logs/final-kits.log). g1 at x1.06: the thicker root admitted a plain 16x14 root tube (spec
+# addendum, lever 2 probe), so no member needed an insert; g1_vtail at the default knobs: its plain 16x14 root no
+# longer carried the V_C gust and took a 14x12 insert, and its 14x12 member a 12x10 insert. Master merge: on the
+# NextVision Raptor (payload placement Task 11c, lighter) g1 at x1.06 closes cycle-resolved on a 12x10 root with a
+# 10x8 insert and a 10x8 member with an 8x6 insert; g1_vtail on a plain 14x12 root with a 10x8 insert in its 12x10
+# member (merge-logs/expected-kits-probe.log)
 EXPECTED_KITS = {
-    "g1": ([((16, 14), ()), ((14, 12), ()), ((12, 10), ()), ((10, 8), ()), ((8, 6), ()), ((6, 4), ()), ((4, 0), ())],
-           (18, 16), ()),
-    "g1_vtail": ([((16, 14), ((14, 12),)), ((14, 12), ((12, 10),)), ((12, 10), ()), ((10, 8), ()), ((8, 6), ()),
-                  ((6, 4), ())], (20, 16),
-                 ("spar root 16 mm with a bonded 14x12 mm insert: insertion ",
-                  "spar member 2 (14x12 mm, y = 227-424 mm) with a bonded 12x10 mm insert from y = ")),
+    "g1": ([((12, 10), ((10, 8),)), ((10, 8), ((8, 6),)), ((8, 6), ()), ((6, 4), ()), ((4, 0), ())], (14, 12),
+           ("spar root 12 mm with a bonded 10x8 mm insert: insertion ",
+            "spar member 2 (10x8 mm, y = 202-348 mm) with a bonded 8x6 mm insert from y = ")),
+    "g1_vtail": ([((14, 12), ()), ((12, 10), ((10, 8),)), ((10, 8), ()), ((8, 6), ()), ((6, 4), ()), ((4, 0), ())],
+                 (16, 14), ("spar member 2 (12x10 mm, y = 108-305 mm) with a bonded 10x8 mm insert from y = ",)),
 }
 
 

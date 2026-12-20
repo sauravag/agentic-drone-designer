@@ -16,6 +16,7 @@ from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
 from src.tools.fabrication.build_kit import build_kit
 from src.tools.fabrication.kit import Kit, KitPart, TubePart
+from src.tools.fabrication.kit_gate import clear_payload
 from src.tools.fabrication.fuselage_parts import socket_axis_m
 from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
 from src.tools.fabrication.tubes import PIN_CHORD_FRACTION  # the pin's aftmost station: clear of any chosen one
@@ -66,11 +67,23 @@ def fitted_layout(sizing: SizingOutput, bom: SelectedBOM, with_propeller: bool =
     return _fitted_layout(sizing, bom, with_propeller=with_propeller)
 
 
-def real_components(designs: dict, case: str, layout: AircraftLayout) -> tuple[PlacedComponent, ...]:
-    """The reference design's payload and cruise motor, and the test battery at the wing socket's station."""
-    bom = designs[case][1]
+def _placed_with_battery(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout,
+                         settings: FabricationSettings,
+                         keep_clear: tuple[PlacedComponent, ...] = ()) -> tuple[PlacedComponent, ...]:
+    """(payload, cruise motor, test battery): the battery at the wing socket's station first, then the payload where
+    the kit can take it, clear of that battery and of `keep_clear` (`kit_gate.clear_payload`)."""
     battery = _test_battery(layout).at_x(socket_axis_m(layout, 0.0)[0])
-    return components.payload(bom, layout), components.cruise_motor(bom, layout), battery
+    motor = components.cruise_motor(bom, layout)
+    others = (battery, *keep_clear)
+    return clear_payload(sizing, bom, layout, (motor, *others), others, settings), motor, battery
+
+
+def real_components(designs: dict, case: str, layout: AircraftLayout,
+                    keep_clear: tuple[PlacedComponent, ...] = ()) -> tuple[PlacedComponent, ...]:
+    """The reference design's payload and cruise motor, and the test battery at the wing socket's station (the
+    payload kept clear of it and of a test's own `keep_clear` parts)."""
+    sizing, bom = designs[case]
+    return _placed_with_battery(sizing, bom, layout, DEFAULT_FABRICATION, keep_clear)
 
 
 def _synthetic_oml(layout: AircraftLayout, path: Path) -> Path:
@@ -157,7 +170,6 @@ def epp_case(catalog: Path, layout_name: str, settings: FabricationSettings, *,
     from src.tools.aero_cad.airfoil_geometry import load_airfoil  # noqa: PLC0415
     from src.tools.database.matcher import select_bom  # noqa: PLC0415
     from src.tools.fabrication.build_kit import build_kit  # noqa: PLC0415
-    from src.tools.fabrication.fuselage_parts import socket_axis_m  # noqa: PLC0415
     from src.tools.fabrication.kit import KitUnavailable  # noqa: PLC0415
     from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: PLC0415
 
@@ -165,8 +177,7 @@ def epp_case(catalog: Path, layout_name: str, settings: FabricationSettings, *,
     sizing = size_aircraft(req, None if gust_rating_ms is None else {GUST_RATING_KEY: gust_rating_ms})
     bom = select_bom(catalog, component_needs(sizing, req))
     layout = _fitted_layout(sizing, bom, with_propeller=True)  # the pod as built (widened for the components)
-    battery = _test_battery(layout).at_x(socket_axis_m(layout, 0.0)[0])
-    placed = (components.payload(bom, layout), components.cruise_motor(bom, layout), battery)
+    placed = _placed_with_battery(sizing, bom, layout, settings)
     try:
         return EppCase(sizing, bom, layout, placed, build_kit(sizing, layout, load_airfoil(layout.airfoil), placed,
                                                               settings))
@@ -218,9 +229,11 @@ def _synthetic_analyser(tmp_path: Path, np_offset_mac: float = 0.25):
 # Fix round 2 (K-45): the wing bolt is searched with the pin; no pair passes in g2's or the g2 V-tail's root doubler.
 # Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
 G2_BALANCED_REFUSAL = "No laser kit: " + (
-    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5 at 27.5 to 50 % searched), passes; pin: no station from "
-    "70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.49 (anti-rotation pin hole edge distance 9.7 mm < "
-    "16.3 mm (e/d 1.49 < 2.5, ANC-18 2.9050))")  # Task 6 (Task 17 re-pin): e/d 1.50 -> 1.49, the pin takes the gust
+    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5, then M2.5 at 27.5 to 50 % searched), passes; pin: no "
+    "station from 70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.49 (anti-rotation pin hole edge "
+    "distance 9.7 mm < 16.3 mm (e/d 1.49 < 2.5, ANC-18 2.9050)); the 2 mm fallback pin rod was tried too")
+# Task 6 (Task 17 re-pin): e/d 1.50 -> 1.49, the R31 pin takes the gust; master merge: Task 11c's wording (the M2.5
+# fallback bolt searched, the 2 mm fallback pin rod tried) with the gust's e/d
 # Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
 # Task 6 (Task 17 re-pin): under the V_C gust saved g2_vtail is refused at its socket before WR-01's
 # pin

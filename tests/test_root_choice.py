@@ -22,7 +22,8 @@ from src.tools.fabrication.spar_choice import clear_spar_choice_cache, wing_spar
 from src.tools.fabrication.tubes import InsertionRefusal, KitUnavailable
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from tests.cad_helpers import _fitted_layout
-from tests.reference_designs import KIT_VARIANTS
+from tests.reference_designs import (G1_CUSTOM_PAYLOAD, KIT_VARIANT_KNOBS, KIT_VARIANTS, LEVER_END_KNOBS,
+                                     saved_kit_design)
 from tests.test_lightest_stock import MARGINAL_CRUISE_MS, NARROW_HEAVY_STOCK
 
 S = DEFAULT_FABRICATION
@@ -38,9 +39,11 @@ def _fresh_choice_cache():
 
 @pytest.fixture(scope="module")
 def g1_kit() -> tuple[Any, Any, float]:
-    """The g1_kit variant (the WR-01 case K-36 targets): sizing, BOM and the kit pod's diameter."""
+    """The g1_kit variant (the WR-01 case K-36 targets): sizing, BOM and the kit pod's diameter. Master merge: at its
+    building root step (`KIT_VARIANT_KNOBS`, x1.09), as the golden builds it: on the Raptor under the V_C gust no
+    station builds its wing at x1.00 (merge-logs/g1-kit-variant-probe.log)."""
     req = KIT_VARIANTS["g1_kit"]
-    sizing = size_aircraft(req)
+    sizing = size_aircraft(req, KIT_VARIANT_KNOBS["g1_kit"])
     with tempfile.TemporaryDirectory() as tmp:
         bom = select_bom(seed_database(Path(tmp) / "cots_catalog.db"), component_needs(sizing, req))
     return sizing, bom, kit_pod.kit_fuselage_diameter_m(sizing, bom, S)
@@ -72,19 +75,25 @@ def test_the_pod_search_and_the_kit_pick_the_same_root_for_g1_kit(g1_kit: tuple)
 
 # ------------------------------------------------------------------------------------------- L-7 ---
 def _marginal_g1(kit_designs: dict) -> tuple[Any, Any, Any]:
-    sizing, bom = kit_designs["g1"]
+    """Saved g1's 2026-11-25 record (1.0 kg Custom payload), the geometry the narrow-heavy stock's margin was probed
+    on (test_lightest_stock); saved g1 carries the Raptor since Task 11c."""
+    sizing, bom = saved_kit_design("g1_custom")[1:]
     sizing = sizing.model_copy(update={"v_cruise_ms": MARGINAL_CRUISE_MS})
     layout = _fitted_layout(sizing, bom)
     return sizing, layout, load_airfoil(layout.airfoil)
 
 
 @pytest.fixture(scope="module")
-def lever_end_g1(lever_end_designs: dict) -> tuple[Any, Any, Any]:
+def lever_end_g1() -> tuple[Any, Any, Any]:
     """Task 17 group (d): under the V_C gust saved g1 builds no root on NARROW_HEAVY_STOCK (the 13 mm tube needs
     x1.10-1.13 at y = 0.104 m), so the root-choice mechanics that need one buildable choice, or every root tried,
     run on g1 at its capacity levers' end (root x1.06, `LEVER_END_KNOBS`): it builds the 16x14 root, and on that
-    stock tries 15x13 first (refused at its socket) (task17-logs/d/root-choice-probe.log)."""
-    sizing, bom = lever_end_designs["g1"]
+    stock tries 15x13 first (refused at its socket) (task17-logs/d/root-choice-probe.log). Master merge: that g1 flew
+    the 1.0 kg Custom payload; on the Raptor (payload placement Task 11c) g1 at x1.06 builds no root on that stock
+    ("no stock tube fits the wing at y = 0.544 m"), so it is the Custom G1 mission (`G1_CUSTOM_PAYLOAD`) at x1.06."""
+    sizing = size_aircraft(G1_CUSTOM_PAYLOAD, LEVER_END_KNOBS["g1"])
+    with tempfile.TemporaryDirectory() as tmp:
+        bom = select_bom(seed_database(Path(tmp) / "cots_catalog.db"), component_needs(sizing, G1_CUSTOM_PAYLOAD))
     layout = _fitted_layout(sizing, bom)
     return sizing, layout, load_airfoil(layout.airfoil)
 
@@ -110,8 +119,9 @@ FIRST_ROOT_OD_M, NEXT_ROOT_OD_M = 0.024, 0.028
 
 
 @pytest.fixture(scope="module")
-def two_root_g1_hand(kit_designs: dict) -> tuple[Any, Any, Any]:
-    sizing, bom = kit_designs["g1_hand"]
+def two_root_g1_hand() -> tuple[Any, Any, Any]:
+    # master merge: the old saved g1_hand record (g1_hand_custom since payload placement Task 11c), the stand-in's
+    sizing, bom = saved_kit_design("g1_hand_custom")[1:]
     diameter = kit_pod.kit_fuselage_diameter_m(sizing, bom, S) + TWO_ROOT_POD_EXTRA_M
     layout = layout_from_sizing(sizing, 0.30, diameter, components.required_fuselage_length_m(sizing, bom, diameter))
     return sizing, layout, load_airfoil(layout.airfoil)

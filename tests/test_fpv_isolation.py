@@ -33,7 +33,16 @@ from tests.reference_designs import G1_ELECTRIC_FW
 # gust-flutter Task 17 (group (d)): g1 sizing/layout/kit/vsp_geometry moved (the V_C wing gust refuses g1's kit at the default knobs: model estimate, MTOW 4.06178 -> 4.27790 kg, the kit snapshot is the refusal), g1_kit's kit gains bonded root inserts, and g1/g2/g3 sizing gain `root_thickness_scale` and `service_ceiling_m` (Tasks 6e, 9); tests/data/kit_designs unchanged (coordinator ruling: fixed test inputs). Reasons: docs/superpowers/plans/2026-12-16-gust-flutter-notes.md, "Re-baseline record (Task 17)".
 # gust-flutter Task 18 (pod rule): g1/kit.json's refusal is read on the 139.8 mm pod where the socket check starts
 # (single-root wording), not the 203.7 mm near-cap pod; notes "2026-12-20, Task 18 pod rule".
-FIXED_WING_GOLDEN_DIGEST: Final[str] = "8be11e89f94729cc97b4950432758dc12357960e123b2d5f8ef50af0d21f74fb"
+# Payload placement Phase A (Task 11, master): g1/g2/g3 sizing + layout, g1/g2 vsp_geometry and g1/g1_kit kit moved: the
+# internal payload is placed and wired in the pod and the kit cuts its belly window
+# (docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md). Task 11c: G1 carries the NextVision Raptor
+# (user decision 2026-12-17) and its shallow root takes the WR-01 fallbacks; the saved kit designs gained the
+# g1_custom / g1_hand_custom records. Final review I1: g2 sizing, layout and vsp_geometry moved (with no kit, sizing
+# flies the pod its pack needs). Master was 98d3e875...5ce9.
+# Gust-flutter master merge (2026-12-21): both together, every golden regenerated on the host and in Docker (g1 the
+# Raptor model estimate on its flown pod, its kit refused; g1_kit's tractor kit at root x1.09; g2/g3 sizing as master's
+# plus the branch's keys); notes "Master merge", merge-logs/digest.log.
+FIXED_WING_GOLDEN_DIGEST: Final[str] = "cf3e5c5b41e17b93b600420353f0be405c778e813174d11a5130d70b494fbb12"
 PRE_FPV_TABLES: Final[frozenset[str]] = frozenset({
     "cruise_motors", "vtol_motors", "ice_generators", "cells", "propellers", "escs", "payloads",
     "gps_units", "airspeed_sensors", "power_modules", "rc_receivers", "telemetry_links"})
@@ -105,6 +114,9 @@ def test_fixed_wing_run_outputs_match_the_goldens(tmp_path: Path, monkeypatch: p
     assert canonical(strip_display_only(sizing), digits=SNAPSHOT_DIGITS) == stored_snapshot(
         (GOLDEN_DIR / "g1" / "sizing.json").read_text())
     bom = json.loads((out / "bom.json").read_text())
+    # Task 11c: G1 carries the named NextVision Raptor, booked at its catalogue row (no booked Custom part; no mount
+    # override: eo_ir, external), and the saved G1 design was regenerated with it (`mount` included)
+    assert bom["payload_booked"] is None and bom["payload"]["mount"] is None
     assert _bom_text(bom) == _bom_text(json.loads(SAVED_G1_BOM.read_text()))
     match = json.loads((GOLDEN_DIR / "g1" / "sizing.json").read_text())["propulsion_match"]
     assert (bom["battery"]["series"], bom["cruise_motor"]["name"], bom["cruise_esc"]["name"]) == (

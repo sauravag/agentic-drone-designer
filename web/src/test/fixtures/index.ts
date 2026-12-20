@@ -1,0 +1,122 @@
+/**
+ * Test data. `schema.json` and `references.json` are written from the real API by `python -m scripts.dump_web_fixtures`
+ * (tests/test_web_fixtures.py fails when they go stale); everything else here is hand-made.
+ */
+import { asReferences, asSchema } from "../../api/guards";
+import type { Meta, ParseResponse, Reference, RunPage, Schema } from "../../api/types";
+import referencesJson from "./references.json";
+import schemaJson from "./schema.json";
+
+export const SCHEMA: Schema = asSchema(schemaJson);
+export const REFERENCES: Reference[] = asReferences(referencesJson);
+
+const DOCKER_HINT = "Needs the Docker image: docker compose up ui";
+const QUICK_LABEL = "Quick check (seconds)";
+const FULL_NO_FLIGHT_LABEL = "Full design (minutes)";
+const FULL_LABEL = "Full design with simulated flight (minutes)";
+
+/** A host install: no LLM key, no OpenVSP or SITL, so only the quick check can run. */
+export const META_HOST: Meta = {
+  llm: { available: false, label: null, problem: "No LLM key is set." },
+  toolchain: { aero_cad: false, sitl: false },
+  depths: [
+    { id: "quick", label: QUICK_LABEL, available: true, hint: null },
+    { id: "full_no_flight", label: FULL_NO_FLIGHT_LABEL, available: false, hint: DOCKER_HINT },
+    { id: "full", label: FULL_LABEL, available: false, hint: DOCKER_HINT },
+  ],
+};
+
+/** The Docker image with an LLM configured: every depth can run. */
+export const META_DOCKER: Meta = {
+  llm: { available: true, label: "OpenRouter · test-model", problem: null },
+  toolchain: { aero_cad: true, sitl: true },
+  depths: [
+    { id: "quick", label: QUICK_LABEL, available: true, hint: null },
+    { id: "full_no_flight", label: FULL_NO_FLIGHT_LABEL, available: true, hint: null },
+    { id: "full", label: FULL_LABEL, available: true, hint: null },
+  ],
+};
+
+/** History with a known status, the Phase 1 "error" status and one this client has never seen. */
+export const RUN_PAGE: RunPage = {
+  items: [
+    {
+      run_id: "20261218T090000Z_coast",
+      mission_name: "Coast watch",
+      created_utc: "2026-12-18T09:00:00Z",
+      status: "converged",
+      status_label: "Works",
+      depth: "full",
+      iterations: 3,
+      parent_run_id: null,
+      change_label: null,
+    },
+    {
+      run_id: "20261218T080000Z_ridge",
+      mission_name: "Ridge survey",
+      created_utc: "2026-12-18T08:00:00Z",
+      status: "error",
+      status_label: "Error",
+      depth: "quick",
+      iterations: null,
+      parent_run_id: null,
+      change_label: null,
+    },
+    {
+      run_id: "20261218T070000Z_odd",
+      mission_name: "Odd one",
+      created_utc: null,
+      status: "mystery",
+      status_label: "Mystery",
+      depth: null,
+      iterations: null,
+      parent_run_id: "20261218T080000Z_ridge",
+      change_label: "Longer endurance",
+    },
+  ],
+  page: 1,
+  page_size: 50,
+  total: 3,
+  has_more: false,
+};
+
+const EXTRA_CHOICE_KEY = "a_future_choice";
+
+/**
+ * The schema plus a choice field the client has never heard of (as a newer server might send), to prove the sheet
+ * renders whatever the schema holds. With `placeIn`, the field goes into that layout section after its first key;
+ * without it the field is unplaced.
+ */
+export function withExtraChoiceField(schema: Schema, placeIn?: string): Schema {
+  return {
+    ...schema,
+    choices: {
+      ...schema.choices,
+      [EXTRA_CHOICE_KEY]: [
+        { value: "unstated", label: "Not stated" },
+        { value: "eo", label: "EO camera" },
+      ],
+    },
+    labels: { ...schema.labels, [EXTRA_CHOICE_KEY]: "A future choice" },
+    defaults: { ...schema.defaults, [EXTRA_CHOICE_KEY]: "unstated" },
+    layout: schema.layout.map((section) =>
+      section.title === placeIn
+        ? { ...section, keys: [...section.keys.slice(0, 1), EXTRA_CHOICE_KEY, ...section.keys.slice(1)] }
+        : section,
+    ),
+  };
+}
+
+/** A parse answer: "ok" with nothing filled unless overridden; `note_fields` defaults to one [] per note. */
+export function parseResponse(overrides: Partial<ParseResponse>): ParseResponse {
+  const notes = overrides.notes ?? [];
+  return {
+    status: "ok",
+    fields: {},
+    chips: [],
+    notes,
+    note_fields: notes.map(() => []),
+    clarification: null,
+    ...overrides,
+  };
+}

@@ -89,11 +89,12 @@ SOCKET_BOSS_SHEAR_FACTOR = 1.5  # x the plain plate's socket bearing capacity: t
 
 
 @pytest.fixture(scope="module")
-def bossed_kit(kit_designs, dbox_stand_in_kit_inputs):
+def bossed_kit(dbox_stand_in_designs, dbox_stand_in_kit_inputs):
     # D-box stand-in (Task 17, coordinator ruling): under the V_C gust saved g1_hand's own wing needs no D-box (28x24
     # root), so this D-box kit is saved g1_hand built with cad_helpers.DBOX_STAND_IN_SETTINGS
     layout, airfoil, spar, settings = dbox_stand_in_kit_inputs
-    kit = build_kit(kit_designs["g1_hand"][0], layout, airfoil, _placed(kit_designs, "g1_hand", layout), settings)
+    design = dbox_stand_in_designs
+    kit = build_kit(design["g1_hand"][0], layout, airfoil, _placed(design, "g1_hand", layout), settings)
     assert kit.spar.dbox
     bossed = dataclasses.replace(spar, pin=dataclasses.replace(spar.pin, plate_boss=True, root_boss=True))
     plain_bearing_n = settings.ply_bearing_allow_pa / settings.safety_factor * spar.socket.od_m * \
@@ -158,6 +159,8 @@ def test_short_parts_fill_the_strip_beside_a_tall_part():
 
 
 def test_g1_three_mm_parts_fit_two_sheets(kit):
+    # Payload placement Phase A (Tasks 3-4) made it 3 sheets (the 1 kg internal payload grew the pod to 1.040 m);
+    # Task 11c: saved g1 carries the external NextVision Raptor (3.06 kg), so its 3 mm parts fit two sheets again
     assert max(p.sheet for p in nest(kit.parts, S)["Birch ply 3 mm"]) == 2
 
 
@@ -355,8 +358,9 @@ def test_build_sheet_summary_says_which_load_cases_are_not_checked(kit_files):
 def test_build_sheet_tubes_give_od_id_and_length_in_mm(kit, kit_files):
     tubes = _section(kit_files.build_sheet.read_text(), "Tubes")
     spar = next(t for t in kit.tubes if t.label == "SP-R1")
-    # 14 x 12 root step since the 2026-11-23 boom re-baseline (G1 MTOW 4.07 -> 4.16 kg); 12 x 10 before
-    assert f"| SP-R1 | spar | 14.0 × 12.0 | {spar.length_m * 1000:.1f} |" in tubes
+    # 14 x 12 root step since the 2026-11-23 boom re-baseline (G1 MTOW 4.07 -> 4.16 kg); 12 x 10 before, and again
+    # since Task 11c (saved g1 on the NextVision Raptor: 3.06 kg)
+    assert f"| SP-R1 | spar | 12.0 × 10.0 | {spar.length_m * 1000:.1f} |" in tubes
 
 
 def test_build_sheet_linear_stock_totals_each_kind(kit, kit_files):
@@ -427,14 +431,15 @@ def test_build_sheet_lists_the_pin_bosses_and_the_pin_size(bossed_kit, bossed_ki
     assert "2 × 3 mm anti-rotation pins" in _section(text, "Hardware")  # Task 7: K-42's 3 mm rod (g2's took 5 mm)
 
 
-def test_g1_hardware_lists_the_fixed_items_and_3_mm_pins(kit_files):
+def test_g1_hardware_lists_the_fixed_items_and_the_fallback_bolt_and_pin(kit_files):
     hardware = _section(kit_files.build_sheet.read_text(), "Hardware")
-    # Task 7: K-42 starts the pin ladder at the 3 mm stock rod (g1's pin was 4 mm); K-45 sizes the bolt (M3, was M5)
-    for item in ("2 nylon wing bolts M3 ×", "2 M3 nuts, one captive in each nut plate", "2 × 3 mm anti-rotation pins",
-                 "2 wing connectors"):
+    # Task 7: K-42 starts the pin ladder at the 3 mm stock rod (g1's pin was 4 mm); K-45 sizes the bolt (M3, was M5).
+    # Task 11c: saved g1 on the Raptor has a root too shallow for M3 / 3 mm at e/d 2.5, so it takes the fallbacks
+    for item in ("2 nylon wing bolts M2.5 ×", "2 M2.5 nuts, one captive in each nut plate",
+                 "2 × 2 mm anti-rotation pins", "2 wing connectors"):
         assert item in hardware
     # K-47: the bolt's shear is checked and said so; its bending across the cover gap is not, and the sheet says so
-    assert "Wing bolt strength: the M3 nylon bolt's shear at the plate/doubler interface, " in hardware
+    assert "Wing bolt strength: the M2.5 nylon bolt's shear at the plate/doubler interface, " in hardware
     assert "Bending of the bolt's shank across the fuselage cover gap is not checked." in hardware
     assert "The rating is for nylon conditioned at 50 % RH; it does not cover water-saturated nylon." in hardware
 
@@ -528,7 +533,7 @@ def test_build_sheet_refuses_a_dbox_covering_without_a_sheet_thickness(bossed_ki
 
 def test_build_sheet_says_not_checked_without_a_report(kit):
     # Arrange
-    unchecked = dataclasses.replace(kit, spar=dataclasses.replace(kit.spar, stiffness=None, dbox_thickness_m=None))
+    unchecked = dataclasses.replace(kit, spar=dataclasses.replace(kit.spar, stiffness=None))  # D-box kept: g1 has one
     # Act
     section = _section(build_sheet_text(unchecked, S, {}), "Wing stiffness")
     # Assert

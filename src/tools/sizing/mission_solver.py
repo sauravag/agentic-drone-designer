@@ -19,6 +19,7 @@ from src.schemas.components import Battery, Payload
 from src.schemas.knobs import (CD0_CORRECTION_KEY, GUST_RATING_KEY, MIN_POD_DIAMETER_KEY, OVERRIDE_BOUNDS,
                                OVERRIDE_DEFAULTS, ROOT_THICKNESS_SCALE_KEY)
 from src.schemas.payload_catalog import payload_spec
+from src.schemas.payload_mount import is_internal_mount, requirement_mount
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import ChoiceReason, PropulsionChoice, SizingOutput, TrippedLimit
@@ -320,7 +321,8 @@ def _wiring_geometry(design: _Design, aero: AeroState, booms: tuple[BoomSet, ...
     rotors: int = VTOL_ROTOR_COUNT if design.airframe == "quadplane_vtol" else 0
     return wiring_geometry(aero.geom, booms, layout_spec(design.req.airframe_layout), rotors,
                            _rotor_diameter_m(aero.disk_area_m2), _propeller_diameter_m(design),
-                           design.pack.length_m if design.pack is not None else 0.0)
+                           design.pack.length_m if design.pack is not None else 0.0,
+                           is_internal_mount(requirement_mount(design.req)))
 
 
 def _rails(design: _Design, wiring: WiringGeometry) -> tuple[tuple[str, ...], float]:

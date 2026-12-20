@@ -41,12 +41,13 @@ from src.schemas.assumptions import DesignAssumptions
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.requirements import EPP_WING, OperationalRequirements
-from src.schemas.state import CADArtifacts, SizingOutput
+from src.schemas.state import AS_BUILT_LEDGER_SOURCE, CADArtifacts, SizingOutput
 from src.tools.aero_cad import components
+from src.tools.aero_cad.payload_fit import flown_pod_needed_m, needed_pod_m
 from src.tools.as_built.ledger import kit_ledger
 from src.tools.as_built.pod_growth import overwrap_pod_growth
 from src.tools.database.matcher import select_bom
-from src.tools.database.seed_data import CATALOG_VERSION, catalog_version
+from src.tools.database.seed_data import CATALOG_VERSION, catalog_version, ensure_catalog
 from src.tools.fabrication.build_kit import KIT_GROUPS_REFUSAL
 from src.tools.fabrication.kit import KitUnavailable
 from src.tools.fabrication.kit_gate import (DIAMETER_KEY_DECIMALS, default_station_kit, default_station_layout,
@@ -57,6 +58,7 @@ from src.tools.sizing.built_mass import BuiltMass
 from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.kit_structure import KitStructure
 from src.tools.sizing.layouts import PusherBoomClearanceError
+from src.tools.sizing.mass_model import pod_shell_kg
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.sizing.pack_loop import SIZING_BUDGET
 from src.tools.sizing.topology import GROUP2_UPPER_KG
@@ -71,6 +73,10 @@ BUILT_LOOP_TOL: Final[float] = 1e-3
 # 3.460 -> 3.847 kg with each step about half the last and was still settling at pass 8. Since L-16 (EPP pod density
 # 1.50 kg/m2) its first pass is 3.486 kg and it settles at 3.8614 kg in 11 passes (final review M6).
 MAX_BUILT_PASSES: Final[int] = 12
+# Final review I1/M1: a design without a kit then flies the pod it needs (`_fly_needed_pod`) in passes of its own, so a
+# closure that used all MAX_BUILT_PASSES can still fly it. Controller's call: 6. Basis: g2, g2 with a hyperspectral
+# Custom and g3 each settle in 3 of these passes (host closure, final fix wave), so 6 is twice the slowest.
+POD_FLIGHT_PASSES: Final[int] = 6
 CLOSURE_CACHE_SIZE: Final[int] = 256
 MODEL_KEYS: Final[tuple[str, ...]] = ("landing_gear", "wiring")  # K7: sizing's own gear model and wiring estimate
 # The user's "~30 kg" kit extension line (spec decision 2: the user's figure, not a sourced one). Not enabled (K-54:
@@ -81,9 +87,6 @@ KIT_SOURCE: Final[str] = "kit"
 # K-57: a kit/no-kit cycle resolved to the kit reports the resolving state's own sizing, whose breakdown is the model's
 # (g1: the kit is built at the model's sized MTOW); consumers must not read its items as the kit's.
 CYCLE_RESOLVED_KIT_SOURCE: Final[str] = "kit (cycle-resolved; model breakdown)"
-# Re-review N1 (K-74): a CAD re-size past the Group 2 line (K-71) is sized on the as-built (kit) ledger, but no kit is
-# delivered: not the model estimate, whose breakdown is sizing's own
-AS_BUILT_LEDGER_SOURCE: Final[str] = "re-sized on the as-built ledger; no kit"
 # Controller's call (ruling K-61): CAD re-runs the closure when the total of its fed-back ledger (the gear excluded,
 # CAD_UNCOMPARED_KEYS) differs from the host's by more than this fraction of MTOW; below it the MTOW change is within
 # sizing's own resolution. Not per key: the routed wiring always differs from the estimate key by key.
@@ -270,14 +273,16 @@ def margin_note(mtow_kg: float) -> str:
             "the Group 2 line not enabled)")
 
 
-def budget_note(kit_model: bool = False) -> str:
+def budget_note(kit_model: bool = False, pod_flight: bool = False) -> str:
     """The whole sizing budget (spec 5.1, final review M4): each closure pass, the kit-model re-size of an EPP design's
-    first pass (`kit_model`, Tasks 12-13 review I1) and the CAD re-size are one sizing, whose own budget the pack loop
-    states (SIZING_BUDGET)."""
+    first pass (`kit_model`, Tasks 12-13 review I1), the passes that fly a no-kit design's needed pod (`pod_flight`,
+    final review M1) and the CAD re-size are one sizing, whose own budget the pack loop states (SIZING_BUDGET)."""
     resizes = KIT_MODEL_RESIZES if kit_model else 0
-    sizings = MAX_BUILT_PASSES + resizes + MAX_CAD_RERUNS
+    pod_passes = POD_FLIGHT_PASSES if pod_flight else 0
+    sizings = MAX_BUILT_PASSES + resizes + pod_passes + MAX_CAD_RERUNS
     kit_term = f" + {resizes} kit-model re-size" if resizes else ""
-    return (f"closure budget ({MAX_BUILT_PASSES} closure passes{kit_term} + {MAX_CAD_RERUNS} CAD re-size) x "
+    pod_term = f" + {pod_passes} pod-flight passes" if pod_passes else ""
+    return (f"closure budget ({MAX_BUILT_PASSES} closure passes{kit_term}{pod_term} + {MAX_CAD_RERUNS} CAD re-size) x "
             f"{SIZING_BUDGET} sizings each = {sizings * SIZING_BUDGET} sizings")
 
 
@@ -294,8 +299,8 @@ def _with_kit_model_note(closed: ClosedDesign, first: ClosureState) -> ClosedDes
     return replace(closed, notes=notes)
 
 
-def _structure_note(state: ClosureState, built: Optional[BuiltMass], passes: int) -> str:
-    budget = budget_note(kit_model=_on_foam(state.sizing))
+def _structure_note(state: ClosureState, built: Optional[BuiltMass], passes: int, pod_flight: bool = False) -> str:
+    budget = budget_note(kit_model=_on_foam(state.sizing), pod_flight=pod_flight)
     if built is None or state.pod_cap_m is None:
         return f"structure: {MODEL_ESTIMATE} (no kit: {state.refusal}); {passes} closure pass(es); {budget}"
     return (f"structure: kit built at the default wing station; pod {built.pod_anchor_m * MM_PER_M:.1f} mm sized/COTS "
@@ -391,6 +396,77 @@ def _with_overwrap_growth(closed: ClosedDesign, inputs: _Inputs) -> ClosedDesign
     return replace(closed, sizing=closed.sizing.model_copy(update={"overwrap_pod_growth": growth}))
 
 
+def _pod_built(sizing: SizingOutput, pod_m: tuple[float, float]) -> BuiltMass:
+    """A no-kit design's needed pod as a built mass: the model's pod shell at that size (the one item a no-kit
+    design's built mass carries) and the pod's diameter and length, which set the fuselage drag."""
+    shell = pod_shell_kg(sizing.mtow_kg, *pod_m, kit_built=False)
+    return BuiltMass({"fuselage": shell}, pod_m[0], pod_m[1], pod_m[0])
+
+
+def _fly_needed_pod(inputs: _Inputs, closed: ClosedDesign, refusal: Optional[str]) -> ClosedDesign:
+    """Spec decision 4, final review I1, for a design without a kit: when the pod it needs (the larger of the pod an
+    internal payload needs and the pod the other parts need) is larger than the sized pod, sizing flies and weighs
+    that pod, as the kit closure does for a kit's pod. Re-sizes on it (drag and shell mass) until the pod and the MTOW
+    repeat, each re-size checked (M1), within POD_FLIGHT_PASSES of its own (stated in the budget note); the design
+    stays the model estimate (no kit, no built ledger). Unchanged when the sized pod houses everything.
+
+    The pack is chosen on the pod's drag, so a smaller pod can bring back a pack that needs the larger one (g2 V-tail:
+    16S17P needs 260 mm on the 278 mm pod, 12S13P needs 280 mm on the 260 mm pod). Each pass flies the pod the design
+    needs; once a smaller pod was flown and the need grew back (a cycle), the larger pod is held (`_larger_pod`) so
+    the cycle settles on it (the Task 12b ruling), and a note says so."""
+    sizing, bom = closed.sizing, closed.bom
+    pod_m = flown_pod_needed_m(sizing, bom)
+    if pod_m is None:
+        return closed
+    passes, shrank, cycled = closed.passes, False, False
+    for _ in range(POD_FLIGHT_PASSES):
+        built = _pod_built(sizing, pod_m)
+        new_sizing, new_bom = _sized(inputs, built)
+        passes += 1
+        needed = needed_pod_m(new_sizing, new_bom)
+        cycled = cycled or (shrank and _exceeds_pod(needed, pod_m))
+        target = _larger_pod(pod_m, needed) if cycled else needed
+        moved = abs(new_sizing.mtow_kg - sizing.mtow_kg) / new_sizing.mtow_kg
+        pod_moved = any(abs(a - b) > POD_DIAMETER_TOLERANCE_M for a, b in zip(target, pod_m))
+        sizing, bom = new_sizing, new_bom
+        if moved < BUILT_LOOP_TOL and not pod_moved:
+            return _pod_closed(closed, sizing, bom, built, passes, refusal, _larger_pod_notes(pod_m, needed))
+        shrank = shrank or _exceeds_pod(pod_m, target)
+        pod_m = target
+    raise SizingDivergenceError(f"the needed-pod closure did not settle in {POD_FLIGHT_PASSES} pod-flight passes "
+                                f"(MTOW within {BUILT_LOOP_TOL:g} and the same pod): last {sizing.mtow_kg:.3f} kg, pod "
+                                f"{pod_m[0] * MM_PER_M:.1f} x {pod_m[1] * MM_PER_M:.1f} mm")
+
+
+def _exceeds_pod(pod: tuple[float, float], other: tuple[float, float]) -> bool:
+    """`pod` is larger than `other` in either dimension by more than the pod search's resolution."""
+    return any(a - b > POD_DIAMETER_TOLERANCE_M for a, b in zip(pod, other))
+
+
+def _larger_pod(pod_m: tuple[float, float], needed: tuple[float, float]) -> tuple[float, float]:
+    return max(pod_m[0], needed[0]), max(pod_m[1], needed[1])
+
+
+def _larger_pod_notes(flown: tuple[float, float], needed: tuple[float, float]) -> tuple[str, ...]:
+    """The note when the settled design's parts need a smaller pod than the one flown (none when they need it)."""
+    if not any(f - n > POD_DIAMETER_TOLERANCE_M for f, n in zip(flown, needed)):
+        return ()
+    return (f"payload pod: sizing flies the larger pod, {flown[0] * MM_PER_M:.0f} x {flown[1] * MM_PER_M:.0f} mm, "
+            f"where the settled design needs {needed[0] * MM_PER_M:.0f} x {needed[1] * MM_PER_M:.0f} mm (the pack is "
+            "chosen on the pod's drag, and on the smaller pod it took a pack that needs the larger one: a cycle, "
+            "settled on the larger pod)",)
+
+
+def _pod_closed(closed: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM, built: BuiltMass, passes: int,
+                refusal: Optional[str], extra: tuple[str, ...] = ()) -> ClosedDesign:
+    """The model-estimate design sized on the pod-only `built` mass (no kit, no built ledger)."""
+    state = ClosureState(sizing, bom, built, None, None, refusal)
+    update = {"structure_source": MODEL_ESTIMATE, "built_mass_passes": passes, "kit_pod_anchor_m": None}
+    notes = (_structure_note(state, None, passes, pod_flight=True), margin_note(sizing.mtow_kg),
+             *closed.notes[REPORT_NOTE_COUNT:], *extra)
+    return ClosedDesign(sizing.model_copy(update=update), bom, None, passes, notes)
+
+
 def _close(inputs: _Inputs) -> ClosedDesign:
     states: list[ClosureState] = []
     sized_on: Optional[BuiltMass] = None
@@ -400,7 +476,12 @@ def _close(inputs: _Inputs) -> ClosedDesign:
         states.append(state)
         outcome = _outcome(states)
         if outcome is not None:
-            return _with_kit_model_note(_with_overwrap_growth(outcome, inputs), states[0])
+            outcome = _with_kit_model_note(_with_overwrap_growth(outcome, inputs), states[0])
+            # An EPP design whose first pass was re-sized on the kit-structure model (a kit sizing that the kit then
+            # refused) is left as it is: its sizing carries the kit model's structure, which a pod-only built mass
+            # would replace. No reference design is both EPP, kit-refused and carrying a pod-growing payload.
+            no_kit_on_model = outcome.built is None and states[0].kit_model_pod_m is None
+            return _fly_needed_pod(inputs, outcome, state.refusal) if no_kit_on_model else outcome
         sized_on, anchor_m = state.next_built, state.anchor_m
     raise SizingDivergenceError(f"the kit/mass closure did not settle in {MAX_BUILT_PASSES} passes (MTOW within "
                                 f"{BUILT_LOOP_TOL:g} and the same kit, pack and pod): {describe_states(states)}")
@@ -440,6 +521,7 @@ class _SizeAsBuilt:
     def __call__(self, req: OperationalRequirements, overrides: Optional[Mapping[str, float]],
                  assumptions: DesignAssumptions, settings: FabricationSettings, db_path: Path) -> ClosedDesign:
         """Size `req` closed on its as-built kit mass and pod (module docstring). Cached; deterministic."""
+        ensure_catalog(db_path)  # a pre-current catalogue is rebuilt before the cache key reads its version
         inputs = _Inputs(req, dict(overrides or {}), assumptions, settings, db_path)
         return _copy(_closed(_Keyed(_cache_key(inputs), inputs), CATALOG_VERSION))
 
@@ -531,7 +613,8 @@ def size_from_cad(req: OperationalRequirements, overrides: Optional[Mapping[str,
         return _cap_result(host, sizing, bom)
     return _cad_result(host, sizing, bom, cad)
 
-__all__ = ["BUILT_LOOP_TOL", "CAD_CAP_FLAG", "CAD_FAILED_FLAG", "CAD_KEPT_FLAG", "CAD_POD_RERUN_TOL_M", "CAD_RERUN_TOL",
-           "CYCLE_RESOLVED_KIT_SOURCE", "CYCLE_SKIP_FLAG", "MAX_BUILT_PASSES", "MAX_CAD_RERUNS", "ClosedDesign",
+__all__ = ["AS_BUILT_LEDGER_SOURCE", "BUILT_LOOP_TOL", "CAD_CAP_FLAG", "CAD_FAILED_FLAG", "CAD_KEPT_FLAG",
+           "CAD_POD_RERUN_TOL_M", "CAD_RERUN_TOL", "CYCLE_RESOLVED_KIT_SOURCE", "CYCLE_SKIP_FLAG", "MAX_BUILT_PASSES",
+           "POD_FLIGHT_PASSES", "MAX_CAD_RERUNS", "ClosedDesign",
            "ClosureState", "as_built_kg", "cad_moved", "cap_reason", "describe_states", "margin_note", "needs_rerun",
            "rerun_skipped", "resolve_cycle", "size_as_built", "size_from_cad"]

@@ -1,0 +1,75 @@
+import { useState, type KeyboardEvent } from "react";
+
+import { formatNumber, parseNumberText } from "../format/number";
+
+export interface NumberInputProps {
+  id: string;
+  value: number | null;
+  format: string | null;
+  invalid: boolean;
+  describedBy: string;
+  onCommit: (value: number | null) => void;
+}
+
+function shownText(value: number | null, format: string | null): string {
+  return value === null ? "" : formatNumber(value, format);
+}
+
+/**
+ * A decimal text box that keeps what the person types locally and commits on blur or Enter.
+ * Junk commits `null` (the sheet then shows the error); Escape puts the shown value back.
+ */
+export function NumberInput({ id, value, format, invalid, describedBy, onCommit }: NumberInputProps) {
+  const [draft, setDraft] = useState<string>(() => shownText(value, format));
+
+  // True from the person's first keystroke until they commit, leave or press Escape.
+  const [isTyping, setTyping] = useState(false);
+
+  // Re-seed from outside changes during render, not in an effect, so the box never shows a stale draft that a blur
+  // could commit. Two drafts are kept: one the person is still typing (an outside write such as a parse must not wipe
+  // it; leaving commits it, Escape shows the store's value), and junk that a null commit left, so they see what to fix.
+  const [seen, setSeen] = useState<{ value: number | null; format: string | null }>({ value, format });
+  if (!Object.is(seen.value, value) || seen.format !== format) {
+    setSeen({ value, format });
+    if (!isTyping) {
+      setDraft((current) => (value === null && parseNumberText(current) === null ? current : shownText(value, format)));
+    }
+  }
+
+  const commit = (): void => {
+    setTyping(false);
+    // The box still shows the stored value as formatted: nothing was typed, so commit nothing. Parsing the shown
+    // text would round the API's number (8.333… shown as "8.33") and post it as a hand edit.
+    if (draft === shownText(value, format)) return;
+    const parsed = parseNumberText(draft);
+    if (!Object.is(parsed, value)) onCommit(parsed);
+    // Nothing changed ("2.0000" for 2): show the stored value as the store formats it. Junk stays for the error.
+    else if (parsed !== null) setDraft(shownText(value, format));
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === "Enter") commit();
+    if (event.key === "Escape") {
+      setTyping(false);
+      setDraft(shownText(value, format));
+    }
+  };
+
+  return (
+    <input
+      id={id}
+      type="text"
+      inputMode="decimal"
+      className="sheet-number mono"
+      value={draft}
+      aria-invalid={invalid}
+      aria-describedby={describedBy || undefined}
+      onChange={(event) => {
+        setTyping(true);
+        setDraft(event.target.value);
+      }}
+      onBlur={commit}
+      onKeyDown={onKeyDown}
+    />
+  );
+}

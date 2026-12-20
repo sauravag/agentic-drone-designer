@@ -15,14 +15,14 @@ build123d = pytest.importorskip("build123d")
 from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
 from src.schemas.state import NO_KIT_PREFIX  # noqa: E402
 from src.tools.aero_cad import build, cad_packer, components  # noqa: E402
-from src.tools.fabrication import kit_export  # noqa: E402
+from src.tools.fabrication import kit_export, kit_structure  # noqa: E402
 from src.tools.fabrication.kit import KitUnavailable  # noqa: E402
 from src.tools.fabrication.kit_mass import GEAR_NAME, GLUE_NAME, kit_mass_kg, residual_gear_item  # noqa: E402
 from src.tools.fabrication.kit_pod import STRUCTURE_CLEARANCE_M  # noqa: E402
 from src.tools.sizing.layouts import TAILED_BAND  # noqa: E402
 from tests.sizing_helpers import sizing_output_gear  # noqa: E402
 from tests.cad_helpers import _fitted_layout, _synthetic_aero, _synthetic_oml, part_solid, tube_solid  # noqa: E402
-from tests.cad_helpers import _pack  # noqa: E402
+from tests.cad_helpers import _pack, _synthetic_analyser  # noqa: E402
 
 DEG: float = math.pi / 180.0
 
@@ -65,9 +65,11 @@ def test_as_built_mass_is_kit_plus_gear_plus_components(case: str, kit_designs: 
 
 
 @pytest.mark.parametrize("case", PACKED_KIT_CASES)
-def test_kit_designs_pack_with_the_kit_and_a_positive_margin(case: str, packed) -> None:
-    """R23 acceptance: widened pod, sliders seated low, kit rebuilt around them, SM > 0."""
-    r = packed(case)
+def test_kit_designs_pack_with_the_kit_and_a_positive_margin(case: str, kit_designs: dict, tmp_path: Path) -> None:
+    """R23 acceptance: widened pod, sliders seated low, kit rebuilt around them, SM > 0. Payload placement Phase A:
+    the LiDAR now rides inside the pod, so these designs balance aft of the test station 0.30 (where the payload must
+    sit aft of the wing box): the balance search's station is packed."""
+    r = build.balance_design(*kit_designs[case], _synthetic_analyser(tmp_path)).packing
     assert r.kit is not None, r.kit_warning
     assert r.static_margin > 0.0 and r.interference_count == 0
     battery = next(c for c in r.components if c.name == "battery")
@@ -92,7 +94,7 @@ def test_battery_never_overlaps_the_socket(case: str, packed) -> None:
         c = next(p for p in r.components if p.name == name)
         lo, hi = _box(c)
         for tube in sockets:
-            t_lo, t_hi = (np.asarray(corner) for corner in cad_packer._tube_box(tube))
+            t_lo, t_hi = (np.asarray(corner) for corner in kit_structure.tube_box(tube))
             gap = np.maximum(t_lo - hi, lo - t_hi)  # per-axis separation (negative = overlap)
             assert gap.max() >= STRUCTURE_CLEARANCE_M - 1e-9, f"{name} box is within 5 mm of the {tube.label} box"
             assert cad_packer.overlap_volume_m3(c.solid(), tube_solid(tube)) < SOLID_TOL_M3
@@ -119,10 +121,10 @@ def test_structure_boxes_block_in_3d_not_by_x_alone() -> None:
     beneath = components.PlacedComponent("b", "box", 1.0, (0.10, 0.05, 0.04), (0.42, 0.0, -0.01))
     through = components.PlacedComponent("t", "box", 1.0, (0.10, 0.05, 0.08), (0.42, 0.0, 0.0))
     too_close = components.PlacedComponent("c", "box", 1.0, (0.10, 0.05, 0.04), (0.42, 0.0, 0.007))  # top 3 mm under
-    assert cad_packer._clear_of_structure(beneath, (socket,))
-    assert not cad_packer._clear_of_structure(through, (socket,))
-    assert not cad_packer._clear_of_structure(too_close, (socket,))
-    assert cad_packer._clear_of_structure(through, ())
+    assert kit_structure.clear_of_structure(beneath, (socket,))
+    assert not kit_structure.clear_of_structure(through, (socket,))
+    assert not kit_structure.clear_of_structure(too_close, (socket,))
+    assert kit_structure.clear_of_structure(through, ())
 
 
 def test_kit_rebuild_failure_falls_back_to_the_shell(kit_designs: dict, tmp_path: Path,

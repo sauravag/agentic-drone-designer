@@ -48,6 +48,10 @@ class StageError(TypedDict):
 
 
 NO_KIT_PREFIX: Final[str] = "No laser kit: "  # CADArtifacts.kit_warning when the packer could not build a kit
+# Re-review N1 (K-74): a CAD re-size past the Group 2 line (K-71) is sized on the as-built (kit) ledger and the CAD's
+# packed pod, but no kit is delivered: not the model estimate, whose breakdown is sizing's own (defined here, not in
+# the closure, so payload_fit can name the pod that sizing flew without importing the closure)
+AS_BUILT_LEDGER_SOURCE: Final[str] = "re-sized on the as-built ledger; no kit"
 
 
 class _Frozen(BaseModel):

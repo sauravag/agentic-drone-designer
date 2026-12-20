@@ -26,7 +26,7 @@ Frame convention (Tasks 3-9 rely on it):
 
 import dataclasses
 from dataclasses import dataclass
-from typing import Final, Literal, Optional
+from typing import TYPE_CHECKING, Final, Literal, Optional
 
 import build123d as bd
 
@@ -34,6 +34,9 @@ from src.schemas.fabrication import UNCHECKED_KIT_LOAD_CASES_TEXT, FabricationSe
 from src.schemas.structure import StructureChecks
 from src.tools.fabrication.tubes import KitUnavailable, Overwrap, SparPlan
 from src.tools.fabrication.wing_retention import WingBolt
+
+if TYPE_CHECKING:  # belly_window imports this module's CoverSurface and LinearStock
+    from src.tools.fabrication.belly_window import BellyWindow
 
 __all__ = ["BOOM_MOTOR_WIRING_NOTE", "Box2", "CoverSurface", "FOLDING_PROP_NOTE", "FoamKind", "FoamPart", "Kit",
            "KitPart", "KitUnavailable", "LinearStock", "OVERWRAP_LABEL", "Overwrap", "TAIL_CONE_SLOT_NOTE", "TubePart",
@@ -124,11 +127,12 @@ class FoamPart:
     `root_chord_m` / `tip_chord_m` the chords of the sections it is cut from at its two ends, `root_profile` /
     `tip_profile` its end faces (with the spar channel), `channel_od_m` the spar channel's diameter at the root end
     (0 for a control surface), `hinge_fraction` the chord fraction of its control surface's hinge line (None when the
-    part has none). Blocks: `span_m` their length along x, the chords their width, no profiles or channel."""
+    part has none). Blocks: `span_m` their length along x, the chords their width, no profiles or channel; a belly pad
+    that a belly window wider than it splits is a compound of its pieces (`foam_parts`)."""
 
     label: str
     kind: FoamKind
-    solid: bd.Solid
+    solid: bd.Solid | bd.Compound
     density_kg_m3: float
     root_profile: Optional[bd.Face]
     tip_profile: Optional[bd.Face]
@@ -166,6 +170,7 @@ class Kit:
     # The built airframe's wing gust cases, tail gust loads and flutter estimates (`structure_checks.structure_checks`,
     # Task 10): the CAD record copies it (`CADArtifacts.structure_checks`).
     structure: Optional[StructureChecks] = None
+    windows: tuple["BellyWindow", ...] = ()  # belly windows under payloads that look out of the pod
 
     def overwrap_halves(self) -> tuple[TubePart, ...]:
         """The overwrap as one tube per socket (wrapped OD over the socket OD), each lapping its socket from the
@@ -200,7 +205,7 @@ class Kit:
 
     @property
     def fuselage_cover_area_m2(self) -> float:
-        """Fuselage cover area: the pod's lateral area."""
+        """Fuselage cover area: the pod's lateral area less the belly windows' flat areas."""
         return self._covered_m2("fuselage")
 
 

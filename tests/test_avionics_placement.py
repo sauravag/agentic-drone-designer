@@ -10,6 +10,7 @@ import pytest
 pytest.importorskip("build123d")
 
 from src.schemas.components import SelectedBOM  # noqa: E402
+from src.schemas.payload_catalog import payload_spec  # noqa: E402
 from src.schemas.state import SizingOutput  # noqa: E402
 from src.tools.aero_cad import cad_packer, components  # noqa: E402
 from src.tools.aero_cad.layout import AircraftLayout, fuselage_radius_at  # noqa: E402
@@ -86,7 +87,11 @@ def test_gps_mast_on_pod_top_clear_of_prop_and_payload(case: str, placed_designs
     length = layout.fuselage_length_m
     assert CONSTANT_SECTION[0] * length <= gps.x_min and gps.x_max <= CONSTANT_SECTION[1] * length
     payload = components.payload(bom, layout)
-    assert _x_clear(gps, payload.x_min, payload.x_max)
+    base_z: float = layout.fuselage_diameter_m / 2.0 + placement.GPS_MAST_FOOT_M
+    if payload.is_internal:  # below the mast's foot, it blocks no band of the pod top
+        assert not placement._reaches_the_mast(payload, base_z)
+    else:
+        assert _x_clear(gps, payload.x_min, payload.x_max)
     wing = layout.wing
     assert _x_clear(gps, wing.x_le_root_m, wing.x_le_root_m + wing.root_chord_m)
     prop = layout.propeller
@@ -243,7 +248,8 @@ def test_kit_openings_stay_clear_of_the_gps_mast_and_pitot(case: str, kit_placed
     fixed = [components.payload(bom, layout), components.cruise_motor(bom, layout)]
     airfoil = load_airfoil(layout.airfoil)
     plain = build_kit(sizing, layout, airfoil, fixed, DEFAULT_FABRICATION)
-    with_avionics = build_kit(sizing, layout, airfoil, [*fixed, *placement.external_avionics(bom, layout)],
+    external = placement.external_avionics(bom, layout, fixed[0])
+    with_avionics = build_kit(sizing, layout, airfoil, [*fixed, *external],
                               DEFAULT_FABRICATION)
     assert {p.label: round(p.outline.area, 12) for p in plain.parts} == \
         {p.label: round(p.outline.area, 12) for p in with_avionics.parts}
@@ -276,3 +282,17 @@ def test_gps_refused_readably_when_the_constant_section_is_shorter_than_the_puck
     section, footprint = (float(v) for v in match.groups())
     assert section == pytest.approx(0.055, abs=1e-3) and footprint == pytest.approx(bom.gps.length_m, abs=1e-3)
     assert section < footprint
+
+
+def _with_payload(design: Design, model: str) -> Design:
+    sizing, bom = design
+    return sizing, bom.model_copy(update={"payload": payload_spec(model), "payload_booked": None})
+
+
+def test_internal_payload_does_not_block_the_gps_mast(kit_designs: dict) -> None:
+    sizing, bom = _with_payload(kit_designs["g1"], "Multispectral 5-band camera")  # inside, below the mast's foot
+    layout = _layout((sizing, bom))
+    base_z: float = layout.fuselage_diameter_m / 2.0 + placement.GPS_MAST_FOOT_M
+    assert "payload" not in {what for what, _, _ in placement._blocked_bands(bom, layout, base_z)}
+    _, turret = _with_payload((sizing, bom), "SIYI ZT30")
+    assert "payload" in {what for what, _, _ in placement._blocked_bands(turret, layout, base_z)}

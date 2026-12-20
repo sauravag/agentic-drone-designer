@@ -28,6 +28,8 @@ def kit(kit_designs, g1_kit_inputs):
 
 def test_g1_kit_quantities_match_its_nesting(kit):
     q = kit_quantities(kit, S, nest(kit.parts, S))
+    # Payload placement Phase A (Tasks 3-4) made it 3 sheets (the 1 kg internal payload grew the pod to 1.040 m);
+    # Task 11c: saved g1 carries the external NextVision Raptor (3.06 kg), so two 3 mm sheets again
     assert {s.stock: s.nested_sheets for s in q.sheets}["Birch ply 3 mm"] == 2
     assert sum(t.length_m for t in q.tubes) == pytest.approx(sum(t.length_m for t in kit.tubes))
     assert (q.bed_width_m, q.bed_height_m) == (S.bed_width_m, S.bed_height_m)
@@ -61,14 +63,17 @@ def test_g1_sheet_use_carries_the_largest_part_sides(kit):
 def test_g1_kit_lines_with_the_default_price_list(kit):
     q = kit_quantities(kit, S, nest(kit.parts, S))
     lines = {ln.label: ln for ln in kit_lines(q, default_price_list())}
-    # Task 11 (ruling C-21) priced the rod 3 mm, tube 40x36 and the LE/TE strips: the host g1 kit has no gap left
-    assert [ln.label for ln in lines.values() if not ln.is_priced] == []
+    # Task 11 (ruling C-21) priced the rod 3 mm, tube 40x36 and the LE/TE strips. Task 11c: the 2 mm fallback pin rod
+    # (saved g1 on the Raptor) has no sourced price row yet, so it is the one line not priced ("no estimate")
+    assert [ln.label for ln in lines.values() if not ln.is_priced] == ["Carbon rod 2 mm"]
     assert all(ln.group == "airframe" and ln.cost_basis in (None, "kit") for ln in lines.values())
     # Task 7: g1's anti-rotation pins moved to the 3 mm rod (K-42), so the 4 mm rod line shrank to its other uses
     # Task 17 re-pin: 0.264260 m x 4.31 USD/m -> 0.392588 m (1.13896 -> 1.69205 USD). Task 10's tail flutter moves
     # saved g1's htail spar from the 3 mm to the 4 mm rod and its fin from the 4 mm rod to a 6x4 tube (Task 6 moved
-    # it 1.1390 -> 1.1169 first); measured, task17-logs/full2/shard_ar.log
-    assert lines["Carbon rod 4 mm"].cost_low_usd == pytest.approx(1.6920549801610285)
+    # it 1.1390 -> 1.1169 first); measured, task17-logs/full2/shard_ar.log. Master merge: saved g1 on the Raptor (Task
+    # 11c: the 4 mm rod its outboard spar step, 0.3288 m x 4.31 on master) at root x1.06 under the gust and the flutter
+    # tails: 0.503541 m x 4.31 USD/m (measured, merge-logs/batch2.log)
+    assert lines["Carbon rod 4 mm"].cost_low_usd == pytest.approx(2.170261876709538)
     assert lines["Carbon rod 3 mm"].is_priced
     assert lines["Glue allowance"].cost_low_usd == pytest.approx(27.78)
 

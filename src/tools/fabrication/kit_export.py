@@ -50,7 +50,9 @@ from src.tools.aero_cad import mass_properties as mp
 from src.tools.fabrication.kit_mass import GLUE_NAME, areal_density_kg_m2, kit_mass_items
 from src.tools.fabrication.kit_quantities import kit_quantities, write_kit_quantities
 from src.tools.fabrication.nesting import MM_PER_M, Placement, kerfed_part, nest, place_kerfed
+from src.tools.fabrication.bolt_stock import BOLT_SIZES, FALLBACK_BOLT_SIZES, M2_5_SOURCES
 from src.tools.fabrication.pin_holes import PA_TO_MPA, bolt_shear_allow_pa, bolt_shear_basis, bolt_shear_pa
+from src.tools.fabrication.tubes import FIT_EPS_M
 from src.tools.fabrication.wing_box_bosses import BOSS_LABELS, PIN_BOSS_LABELS
 from src.tools.fabrication.wing_parts import ROOT_PIN_BOSS_LABEL
 from src.tools.fabrication.wing_stiffness import REVERSAL_MARGIN, TIP_DEFLECTION_LOAD_FACTOR
@@ -193,10 +195,10 @@ class KitSolids:
 
     ply: tuple[bd.Solid, ...]
     carbon: tuple[bd.Solid, ...]
-    foam: tuple[bd.Solid, ...] = ()  # EPP foam parts (none on a built-up kit)
+    foam: tuple[bd.Solid | bd.Compound, ...] = ()  # EPP foam parts (none on a built-up kit; a split pad: a compound)
 
     @property
-    def all(self) -> list[bd.Solid]:
+    def all(self) -> list[bd.Solid | bd.Compound]:
         return [*self.ply, *self.carbon, *self.foam]
 
 
@@ -378,6 +380,23 @@ def _bolt_strength(kit: Kit, settings: FabricationSettings) -> str:
                                      allow=bolt_shear_allow_pa(settings) * PA_TO_MPA, basis=bolt_shear_basis(settings))
 
 
+def fallback_stock_lines(kit: Kit, settings: FabricationSettings) -> list[str]:
+    """Final review M4: the WR-01 fallback fasteners (Task 11c) the kit took because no stock size passed, named as
+    outside the declared stock (the bolt sizes BOLT_SIZES, the rods `settings.rods_m`); none when the kit took stock."""
+    lines: list[str] = []
+    bolt = kit.spar.bolt.size
+    if bolt in FALLBACK_BOLT_SIZES:
+        stock = ", ".join(b.name for b in BOLT_SIZES)
+        lines.append(f"The {bolt.name} nylon wing bolt is outside your declared stock (bolt sizes {stock}): no stock "
+                     f"bolt passes the root doubler `WR-01`'s edge distance. Its dimensions: {M2_5_SOURCES}.")
+    rod_m = kit.spar.pin.rod_m
+    if not any(abs(rod_m - r) <= FIT_EPS_M for r in settings.rods_m):
+        stock = ", ".join(f"{_to_mm(r):g}" for r in settings.rods_m)
+        lines.append(f"The {_to_mm(rod_m):g} mm carbon pin rod is outside your declared stock (rods {stock} mm): no "
+                     "stock rod's hole passes `WR-01`'s edge distance. It is not priced.")
+    return lines
+
+
 def _hardware(kit: Kit, settings: FabricationSettings) -> list[str]:
     bolt = kit.wing_bolt
     bolts = (f"2 nylon wing bolts {bolt.size_name} × {_to_mm(bolt.length_m):.0f} mm with washers (grip "
@@ -388,8 +407,9 @@ def _hardware(kit: Kit, settings: FabricationSettings) -> list[str]:
              f"x = {_to_mm(bolt.plate_x_m):.0f} mm, z = {_to_mm(bolt.plate_z_m):.0f} mm (`WM-L` mirrored).")
     steps = [f"{n}. {step.format(size=bolt.size_name)}" for n, step in enumerate(RETENTION_STEPS, 1)]
     nuts = WING_NUTS.format(size=bolt.size_name)
+    fallbacks = fallback_stock_lines(kit, settings)
     return [*(f"- {item}" for item in (bolts, nuts, pins, WING_CONNECTORS)), "", where, "", *steps, "",
-            _bolt_strength(kit, settings)]
+            _bolt_strength(kit, settings), *(["", *fallbacks] if fallbacks else [])]
 
 
 def build_sheet_text(kit: Kit, settings: FabricationSettings, placements: Mapping[str, Sequence[Placement]],

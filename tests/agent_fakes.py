@@ -23,12 +23,15 @@ SRS_DRAFT = RequirementsDraft(
     vtol_required=True, dod_group=2,
 )
 
-# The SRS mission at 3 h: a series hybrid that closes as Group 2 (24.08 kg; 24.26 kg once the critic raises the fuel
-# reserve to 15 %). The 6 h SRS_DRAFT has sized past the 24.95 kg Group 2 line since Task 11 (26.54 kg on the real
-# gensets of Task 13c), so tests that need the agent to converge on a hybrid use this one (Task 13c round 2, L-17).
-SRS_CLOSING_DRAFT = SRS_DRAFT.model_copy(update={"endurance": Duration(value=3, unit="h")})
+# The SRS mission at 2 h: a series hybrid that closes as Group 2 (24.27 kg; 24.38 kg once the critic raises the fuel
+# reserve to 15 %, 0.57 kg under the line). The 6 h SRS_DRAFT has sized past the 24.95 kg Group 2 line since Task 11
+# (26.54 kg on the real gensets of Task 13c), so tests that need the agent to converge on a hybrid use this one (Task
+# 13c round 2, L-17). It was 3 h until payload placement's final review I1: its kit is refused (WR-01 pin e/d), and
+# sizing now flies the 326 mm pod its genset needs (its sized pod is 229 mm), so at 3 h it sized 24.91 kg, and 25.56 kg
+# (Group 3) at the 15 % reserve.
+SRS_CLOSING_DRAFT = SRS_DRAFT.model_copy(update={"endurance": Duration(value=2, unit="h")})
 # The same request in words, for a live LLM to parse into SRS_CLOSING_DRAFT (the Docker end-to-end test).
-SRS_CLOSING_PROMPT: str = SRS_PROMPT.replace("6-hour", "3-hour")
+SRS_CLOSING_PROMPT: str = SRS_PROMPT.replace("6-hour", "2-hour")
 
 
 class ScriptedLLM:

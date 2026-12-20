@@ -2,6 +2,7 @@
 
 import ast
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Final
 
 import pytest
@@ -119,7 +120,8 @@ def test_m11_a_routing_failure_rules_out_only_that_station(g1: tuple[SizingOutpu
         raise ampacity.WiringError("A 900 A wire run exceeds every gauge")
 
     monkeypatch.setattr(build, "pack_layout", refuse)
-    monkeypatch.setattr(build, "layout_from_sizing", lambda *a, **k: object())
+    clear_of_breaks = SimpleNamespace(wing=SimpleNamespace(x_le_root_m=0.45, root_chord_m=0.2), fuselage_length_m=1.0)
+    monkeypatch.setattr(build, "layout_from_sizing", lambda *a, **k: clear_of_breaks)
     search = build._Search(*g1, analyse=lambda layout: build.OmlAnalysis(None, Path("x"), Path("y")))
     assert search.evaluate(0.45) is None
     assert "wiring (A 900 A wire run" in build._infeasibility(search)

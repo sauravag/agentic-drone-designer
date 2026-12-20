@@ -67,10 +67,11 @@ def test_the_cause_survives_the_root_search_and_a_copy() -> None:
 
 
 def test_g1_at_n_6_3_on_its_default_pod_is_refused_at_the_overwrap_with_the_widths() -> None:
-    """Task 6d's finding, now readable where it widens the pod: g1 at n 6.3 on the pod the default loads size
+    """Master merge: on saved g1_custom, the old saved g1 record this file was calibrated on (saved g1 carries the
+    Raptor since payload placement Task 11c, and the V_C gust refuses its wing at its own root). Task 6d's finding, now readable where it widens the pod: g1 at n 6.3 on the pod the default loads size
     (165.9 mm), its 16 mm socket's overwrap is 106 mm long and the plates stand 92 mm apart. The pod search's wing-box
     floor (`kit_pod.pod_fits_kit`) is refused with the cause and both widths."""
-    _, sizing, bom = saved_kit_design("g1")
+    _, sizing, bom = saved_kit_design("g1_custom")
     layout = default_station_layout(sizing, bom, G1_FITTED_POD_M)
     spar = kit_spar_plan(sizing, layout, load_airfoil(layout.airfoil), OVER, strict_pin=False)
     with pytest.raises(OverwrapGap) as caught:
@@ -85,7 +86,7 @@ def test_the_kit_gate_reports_the_cause_of_its_refusal() -> None:
     root's socket (rank 1 leads the 14 mm root's overwrap gap, rank 0, `tubes.all_refused`; ranks unchanged by 6f2).
     The default loads built there until Task 6; under the V_C gust they are refused there on the socket too, and
     build on the kit pod the search widens to (180.9 mm; Task 17, task17-logs/d/saved-g1-kit-probe.log)."""
-    _, sizing, bom = saved_kit_design("g1")
+    _, sizing, bom = saved_kit_design("g1_custom")
     assert kit_refusal_cause(sizing, bom, G1_FITTED_POD_M, OVER) == "socket"
     assert kit_refusal(sizing, bom, G1_FITTED_POD_M, OVER).startswith("no stock tube can sleeve the 12 mm spar tube")
     assert kit_refusal_cause(sizing, bom, G1_FITTED_POD_M, S) == "socket"

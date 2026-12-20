@@ -23,7 +23,7 @@ from src.tools.fabrication.pin_holes import (
 from src.tools.fabrication import wing_parts
 from src.tools.fabrication.rib_outline import Hole, circle_face, rect_face
 from src.tools.fabrication.tubes import MIN_WEB_M, KitUnavailable, PinPlan, pin_for_load
-from src.tools.fabrication.bolt_stock import M3, M4, BoltPlan
+from src.tools.fabrication.bolt_stock import M2_5, M3, M4, BoltPlan
 from tests.cad_helpers import build_matched_kit, hole_centre
 
 SETTINGS = DEFAULT_FABRICATION
@@ -36,9 +36,13 @@ FORCE_NEEDING_6MM_PLAIN = 0.95 * PIN_ALLOW * 0.006 * THINNEST_PIN_SHEET_M
 # 45 % on the 3 mm rod, the load being the root torque (11.2525 N x 45 % chord) over the 7.5 % chord lever to the bolt.
 # Task 17 group (d): g1 at its capacity levers' end (root x1.06, LEVER_END_KNOBS; at the default knobs the V_C gust
 # refuses its kit). Was M3 at 37.5 % and a 3 mm pin at 45 % carrying 11.252450677 x 0.45 / 0.075 N (67.51 N) on the
-# default-knob g1; measured on the lever-end g1, task17-logs/d/g1-pin-probe.log
-G1_BOLT = BoltPlan(M3, 0.475)
-G1_PIN = PinPlan(rod_m=0.003, load_n=pytest.approx(67.45394108207121, rel=1e-6), plate_boss=False,
+# default-knob g1; measured on the lever-end g1, task17-logs/d/g1-pin-probe.log (M3 at 47.5 %, 3 mm pin at 40 %,
+# 67.45394108207121 N). Master's payload placement: Task 5 (wiring from the constant section) and Task 11c (G1 on the
+# NextVision Raptor: on the default-knob g1 the WR-01 fallbacks, an M2.5 at 42.5 % and a 2 mm pin at 55 %, 29.946 N).
+# Master merge: the Raptor g1 at its lever end (3.1812 kg) takes the M2.5 fallback bolt at 47.5 % and the stock 3 mm
+# pin at 40 % (merge-logs/g1-kits-probe.log)
+G1_BOLT = BoltPlan(M2_5, 0.475)
+G1_PIN = PinPlan(rod_m=0.003, load_n=pytest.approx(49.6111543374734, rel=1e-6), plate_boss=False,
                  root_boss=False, chord_fraction=0.4)
 
 

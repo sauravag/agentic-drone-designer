@@ -37,9 +37,13 @@ A = DEFAULT_ASSUMPTIONS
 S = DEFAULT_FABRICATION
 # Measured on the host (final fix wave): g1_hand sizes to 6.932 kg on the model estimate and closes on its kit at
 # 7.001 kg, so a 6.96 kg hand-launch ceiling (between the two) closes on the model estimate and fails as built (its kit
-# pass sizes past the ceiling). Electric pinned: with "auto" propulsion the failing kit pass falls back to the
-# hybrid and the closure ends on the no-kit model estimate, which closes.
-AS_BUILT_ONLY_CEILING_KG: Final[float] = 6.96
+# pass sizes past the ceiling). Electric pinned: with "auto" propulsion the failing kit pass falls back to the hybrid and
+# the closure ends on the no-kit model estimate, which closes. Task 11c (master): the G1 hand-launched reference carries
+# the NextVision Raptor, whose kit closes lighter than its model estimate, so the case keeps the mission's 1.0 kg Custom
+# payload, and the ceiling is computed: midway between that mission's model-estimate and kit-closed MTOW
+# (`as_built_only`), so it does not hang on a measured number. Master merge: the kit-closed MTOW there is the
+# stand-in's (the real kit closure plus STAND_IN_KIT_EXTRA_KG, below), as the K-72 rows see it.
+CEILING_FRACTION: Final[float] = 0.5  # where between the model-estimate and the kit-closed MTOW the ceiling sits
 # A budget far shorter than the reference's kit-confirm (one cold kit closure, tens of seconds): levers are evaluated
 # only if the deadline starts after the confirm.
 SHORTER_THAN_THE_CONFIRM_S: Final[float] = 1.0
@@ -64,9 +68,17 @@ def db(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture(scope="module")
-def as_built_only() -> OperationalRequirements:
-    return OperationalRequirements.model_validate({**G1_HAND_LAUNCH.model_dump(), "propulsion_type": "electric",
-                                                   "hand_launch_max_mtow_kg": AS_BUILT_ONLY_CEILING_KG})
+def as_built_only(db: Path) -> OperationalRequirements:
+    """The hand-launched G1 mission with its 1.0 kg Custom payload, electric, under a hand-launch mass ceiling between
+    its model-estimate MTOW and its kit-closed MTOW (both computed here, the kit closure on `db`)."""
+    mission = OperationalRequirements.model_validate({**G1_HAND_LAUNCH.model_dump(), "propulsion_type": "electric",
+                                                      "payload_model": "custom", "payload_mass_kg": 1.0,
+                                                      "payload_power_w": 15.0})
+    model_kg = size_aircraft(mission).mtow_kg
+    kit_kg = size_as_built(mission, None, A, S, db).sizing.mtow_kg + STAND_IN_KIT_EXTRA_KG  # as the stand-in books it
+    assert model_kg < kit_kg, (model_kg, kit_kg)  # the premise: the kit closes heavier than the model estimate
+    ceiling = model_kg + CEILING_FRACTION * (kit_kg - model_kg)
+    return mission.model_copy(update={"hand_launch_max_mtow_kg": ceiling})
 
 
 # ------------------------------------------------------------------------------------------------ K-73 ---

@@ -17,6 +17,7 @@ from src.ui.examples import G1_ELECTRIC_FW
 from src.tools.structures.spar_tube import (
     TailPanelInputs, epp_tail_spar, spar_station_thickness_ratio, tail_flutter_panel, tail_spar_mass_kg,
 )
+from tests.reference_designs import saved_kit_design
 
 S = DEFAULT_FABRICATION
 WITHOUT_NEW_RODS = S.model_copy(update={"rods_m": (0.003, 0.004, 0.005)})  # the rod stock before Task 6
@@ -82,12 +83,14 @@ def test_a_heavier_passing_rod_never_makes_the_built_up_tail_spar_heavier(moment
 # before K-36's selector (stiffened_spar_plan as build_kit plans it): the OD-first pick is already the lightest
 # buildable root for these, so the selector must not move them.
 REFERENCE_ROOTS: dict[str, tuple[tuple[float, float], tuple[float, float]]] = {
-    "g1": ((0.014, 0.012), (0.016, 0.014)),
     # Task 6 (Task 17 re-pin): under the V_C gust g1_vtail's root steps 14x12 -> 16x14 (with bonded inserts; socket
     # 16x14 -> 18x16) and saved g1_hand's 20x16 -> 28x24 (socket 22x20 -> 32x28; its 24x20 overwrap does not fit the
-    # plates, task17-logs/d/two-roots-probe.log); measured, task17-logs/full2/shard_ar.log
-    "g1_vtail": ((0.016, 0.014), (0.018, 0.016)),
-    "g1_hand": ((0.028, 0.024), (0.032, 0.028)),
+    # plates, task17-logs/d/two-roots-probe.log); measured, task17-logs/full2/shard_ar.log. Master's Task 11c: the G1
+    # references carry the NextVision Raptor (lighter), each root one tube down. Master merge, both together (measured,
+    # merge-logs/rerun1): g1 (saved, at root x1.06) 12x10 / 14x12; g1_vtail 14x12 / 16x14; saved g1_hand 24x20 / 28x24
+    "g1": ((0.012, 0.010), (0.014, 0.012)),
+    "g1_vtail": ((0.014, 0.012), (0.016, 0.014)),
+    "g1_hand": ((0.024, 0.020), (0.028, 0.024)),
 }
 NARROW_ROOT = TubeStock(od_m=0.010, id_m=0.008)
 WIDE_ROOT = TubeStock(od_m=0.012, id_m=0.010)

@@ -34,7 +34,7 @@ from src.ui.agent_service import AgentRunView
 from src.ui.examples import G1_ELECTRIC_FW
 from tests.cad_helpers import fitted_layout
 from tests.gate_fixtures import cad_artifacts
-from tests.reference_designs import saved_kit_design
+from tests.reference_designs import saved_g1_at_its_lever_end
 
 BAND = StaticMarginBand(0.05, 0.10, 0.15)
 SM_KNOB = critic.TAILED_SM_KNOB
@@ -124,7 +124,7 @@ def test_an_unassessed_gated_tail_fails_with_its_reason() -> None:
 
 
 def test_evaluate_gates_appends_the_flutter_gate(monkeypatch: pytest.MonkeyPatch) -> None:
-    req, sizing, bom = saved_kit_design("g1")
+    req, sizing, bom = saved_g1_at_its_lever_end()
     monkeypatch.setattr(critic, "_ld_gate", lambda *a, **k: critic.GateResult("lift_to_drag", True, "stub"))
     monkeypatch.setattr(critic, "agreement_gate",
                         lambda *a, **k: critic.GateResult("as_built_agreement", True, "stub"))
@@ -154,7 +154,7 @@ def test_flutter_never_moves_the_capacity_levers() -> None:
 # ------------------------------------------------------------------- the wing record carries what was tried ---
 @pytest.fixture(scope="module")
 def g1():
-    _, sizing, bom = saved_kit_design("g1")
+    _, sizing, bom = saved_g1_at_its_lever_end()
     layout = fitted_layout(sizing, bom)
     airfoil, tail_airfoil = load_airfoil(layout.airfoil), load_airfoil(TAIL_AIRFOIL_NAME)
     spar = wing_spar_choice(sizing, layout, airfoil, DEFAULT_FABRICATION)

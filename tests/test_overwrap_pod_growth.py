@@ -38,18 +38,26 @@ OVER = S.model_copy(update={"n_limit": 6.3})
 # Task 17 re-pin (Task 6, V_C gust): 0.1910 -> 0.2340, saved g1_hand's root steps to 28x24 and its overwrap grows
 # (task17-logs/e/pod-growth-probe.log; was task6f2-logs/probe-pod-search.log). The pod without the overwrap's fit is
 # unchanged, 174.3 mm
+# Master merge: the g1_hand and g1 rows run on the old saved records (g1_hand_custom, g1_custom since payload
+# placement Task 11c moved saved g1 / g1_hand to the Raptor). Their pods without the overwrap's fit now start from the
+# payload-inclusive kit-pod search start (payload placement, Decision 4): g1_hand 174.3 -> 203.0 mm (the built pod
+# unchanged, 234.0 mm), so the overwrap's own growth is 31.0 mm, not 59.7; g1 at n 6.3 builds 182.3 mm (was 182.7)
+# from the same 165.9 mm (merge-logs/undriven-probe.log)
 G1_HAND_POD_M: Final[float] = 0.2340
-G1_HAND_POD_WITHOUT_OVERWRAP_M: Final[float] = 0.1743  # task6f2-logs/probe-pod-without-overwrap-fit.log
+G1_HAND_POD_WITHOUT_OVERWRAP_M: Final[float] = 0.2030  # was 0.1743, task6f2-logs/probe-pod-without-overwrap-fit.log
 G1_POD_M: Final[float] = 0.1659  # saved g1's pod without the overwrap's fit (the n 6.3 rows)
-G1_VTAIL_UNDRIVEN_POD_M: Final[float] = 0.1721  # Task 17: g1_vtail at root x1.06, task17-logs/e/no-growth-probe.log
-G1_OVER_POD_M: Final[float] = 0.1827
+# Task 17: g1_vtail at root x1.06 (172.1 mm, task17-logs/e/no-growth-probe.log). Master merge: on the Raptor the overwrap
+# drives g1_vtail's pod (159.2 -> 163.2 mm) and g1's at x1.06; g1 at root x1.09 is undriven: 153.8 mm both ways
+G1_UNDRIVEN_POD_M: Final[float] = 0.1538
+G1_OVER_POD_M: Final[float] = 0.1823
+UNDRIVEN_G1_ROOT_SCALE: Final[float] = 1.09
 G1_HAND_MASS_ABS_KG: Final[float] = 0.5e-3  # the hand figures are rounded to the gram
 PROBE_MM: Final[float] = 0.15e-3  # the probes printed 0.1 mm
 
 
 @pytest.fixture(scope="module")
 def g1_hand() -> tuple:
-    _, sizing, bom = saved_kit_design("g1_hand")
+    _, sizing, bom = saved_kit_design("g1_hand_custom")  # master merge: the old saved g1_hand record (see above)
     return sizing, bom
 
 
@@ -91,21 +99,23 @@ def undriven(tmp_path_factory: pytest.TempPathFactory) -> tuple:
     from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: PLC0415
 
     db = seed_database(tmp_path_factory.mktemp("undriven") / "catalog.db")
-    sizing = size_aircraft(CASES["g1_vtail"], {ROOT_THICKNESS_SCALE_KEY: 1.06})
-    return sizing, select_bom(db, component_needs(sizing, CASES["g1_vtail"]))
+    sizing = size_aircraft(CASES["g1"], {ROOT_THICKNESS_SCALE_KEY: UNDRIVEN_G1_ROOT_SCALE})
+    return sizing, select_bom(db, component_needs(sizing, CASES["g1"]))
 
 
 def test_a_pod_the_overwrap_does_not_drive_has_none_of_its_growth(undriven: tuple) -> None:
     sizing, bom = undriven
     built = kit_fuselage_diameter_m(sizing, bom, S)
-    assert built == pytest.approx(G1_VTAIL_UNDRIVEN_POD_M, abs=PROBE_MM)
+    assert built == pytest.approx(G1_UNDRIVEN_POD_M, abs=PROBE_MM)
     assert overwrap_free_pod_m(sizing, bom, S, built) == built
 
 
 def test_g1_at_n_6_3_grows_its_pod_for_the_overwrap() -> None:
     """The gust stand-in (n 6.3) on g1: the search widens 165.9 -> 182.7 mm for the overwrap (6d: 106 mm wrap,
     92 mm plates); unchecked, it stops below that."""
-    _, sizing, bom = saved_kit_design("g1")
+    # master merge: the old saved g1 record (g1_custom since payload placement Task 11c), which this family was
+    # calibrated on; saved g1 carries the Raptor, whose wing the V_C gust refuses at its own root
+    _, sizing, bom = saved_kit_design("g1_custom")
     built = kit_fuselage_diameter_m(sizing, bom, OVER)
     free = overwrap_free_pod_m(sizing, bom, OVER, built)
     assert built == pytest.approx(G1_OVER_POD_M, abs=PROBE_MM)
@@ -127,10 +137,12 @@ def test_the_growth_is_costed_in_pod_mass_and_cd0(g1_hand: tuple, g1_hand_built)
     lengths = [components.required_fuselage_length_m(sizing, bom, d) for d in (built_d, free_d)]
     added_m2 = math.pi * FUSELAGE_WETTED_FACTOR * (built_d * lengths[0] - free_d * lengths[1])
     assert growth.mass_kg == pytest.approx(KIT_POD_AREAL_DENSITY_KG_M2 * added_m2)
-    # by hand: 1.54 kg/m2 x pi x 0.75 x (234.0 - 174.3) mm x 747.8 mm (the length does not move) = 162 g (Task 17:
-    # 45 g at the 191.0 mm pod before the V_C gust; task17-logs/e/pod-growth-probe.log: 0.16198 kg)
-    assert growth.mass_kg == pytest.approx(1.54 * math.pi * 0.75 * 0.0597 * 0.7478, abs=G1_HAND_MASS_ABS_KG)
-    assert growth.mass_kg == pytest.approx(0.162, abs=G1_HAND_MASS_ABS_KG)
+    # by hand: 1.54 kg/m2 x pi x 0.75 x (234.0 - 203.0) mm x 1056.9 mm (the length does not move) = 119 g (Task 17:
+    # 162 g on 234.0 - 174.3 mm x 747.8 mm, 45 g at the 191.0 mm pod before the V_C gust; master merge: payload
+    # placement houses the old record's payload in the pod, longer, and the search starts from a pod that houses it;
+    # merge-logs/undriven-probe.log, growth-lengths.log)
+    assert growth.mass_kg == pytest.approx(1.54 * math.pi * 0.75 * 0.0310 * 1.0569, abs=G1_HAND_MASS_ABS_KG)
+    assert growth.mass_kg == pytest.approx(0.119, abs=G1_HAND_MASS_ABS_KG)
     rho, mu = air_properties(req.service_ceiling_m, req.isa_temperature_offset_c)
 
     def fuselage(d: float, length: float) -> float:
@@ -143,9 +155,10 @@ def test_the_growth_is_costed_in_pod_mass_and_cd0(g1_hand: tuple, g1_hand_built)
 
 
 def test_g1_at_n_6_3_prices_its_growth_on_the_kit_pod_density() -> None:
-    """By hand: 1.54 kg/m2 x pi x 0.75 x (182.7 - 165.9) mm x 731.4 mm (the length does not move) = 45 g
-    (Task 17: 43 g at 1.50 kg/m2; the density re-derived to its fixed point, 1.54)."""
-    _, sizing, bom = saved_kit_design("g1")
+    """By hand: 1.54 kg/m2 x pi x 0.75 x (182.3 - 165.9) mm x 1040.5 mm (the length does not move) = 62 g (Task 17:
+    45 g on 182.7 - 165.9 mm x 731.4 mm, 43 g at 1.50 kg/m2; master merge: the old saved g1 record, g1_custom, has its
+    payload housed in a longer pod by payload placement; merge-logs/undriven-probe.log, growth-lengths.log)."""
+    _, sizing, bom = saved_kit_design("g1_custom")
     anchor = closure._anchor_m(sizing, bom)
     diameter = kit_fuselage_diameter_m(sizing, bom, OVER, anchor_m=anchor)
     layout = default_station_layout(sizing, bom, diameter)
@@ -154,7 +167,8 @@ def test_g1_at_n_6_3_prices_its_growth_on_the_kit_pod_density() -> None:
     assert growth is not None
     assert (growth.pod_without_m, growth.pod_m) == (pytest.approx(G1_POD_M, abs=PROBE_MM),
                                                     pytest.approx(G1_OVER_POD_M, abs=PROBE_MM))
-    assert growth.mass_kg == pytest.approx(0.0446, abs=G1_HAND_MASS_ABS_KG)  # Task 17: 0.043 at 1.50 kg/m2
+    assert growth.mass_kg == pytest.approx(1.54 * math.pi * 0.75 * 0.0164 * 1.0405, abs=G1_HAND_MASS_ABS_KG)
+    assert growth.mass_kg == pytest.approx(0.0618, abs=G1_HAND_MASS_ABS_KG)  # Task 17: 0.0446 (0.043 at 1.50 kg/m2)
 
 
 def test_sizings_own_pod_is_never_overwrap_growth(monkeypatch: pytest.MonkeyPatch, g1_hand: tuple,
@@ -172,7 +186,7 @@ def test_sizings_own_pod_is_never_overwrap_growth(monkeypatch: pytest.MonkeyPatc
 
 def test_no_growth_record_when_the_overwrap_does_not_drive_the_pod(undriven: tuple) -> None:
     sizing, bom = undriven
-    assert overwrap_pod_growth(sizing, bom, CASES["g1_vtail"], S, _built(sizing, bom)) is None
+    assert overwrap_pod_growth(sizing, bom, CASES["g1"], S, _built(sizing, bom)) is None
 
 
 GROWTH: Final[OverwrapPodGrowth] = OverwrapPodGrowth(pod_without_m=0.1743, pod_m=0.1910, mass_kg=0.021,

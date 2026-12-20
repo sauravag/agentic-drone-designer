@@ -30,6 +30,9 @@ from src.tools.flight_control.runtime import (MAX_OVERSHOOT, MAX_SETTLING_S, MAX
 from src.tools.sizing.topology import EXPERIMENTAL_GROUP_NOTE, is_experimental_group
 from src.tools.structures.gust_loads import rating_warning
 from src.ui.cost_presenters import COST_COLUMN, cost_cell, cost_total_cell
+from src.ui.form_choices import UNSTATED
+from src.ui.payload_form import (PAYLOAD_CAPTION, SENSOR_DROPPED_NOTE, dropped_sensor_note,  # noqa: F401 (re-exported)
+                                  is_custom_sheet)
 from src.ui.gust_presenters import (gust_case_rows, gust_flight_note, gust_summary_row,  # noqa: F401 (re-exported)
                                     kit_structure_rows, rated_flight_text, structure_estimates, structure_rows)
 from src.ui.plain_labels import FIELD_LABELS, FLIGHT_CONTROLLER_NAMES  # noqa: F401 (re-exported: the form's labels)
@@ -77,8 +80,6 @@ def estimate_power_text(role: str) -> str:
 
 
 FC_POWER_ESTIMATE_TEXT: Final[str] = estimate_power_text("flight_controller")
-PAYLOAD_CAPTION: Final[str] = ("Masses and powers are datasheet values (typical power). NextVision masses are "
-                                "probably the bare camera, so add your mount if it's separate.")
 
 
 def parse_form(values: dict[str, Any]) -> tuple[Optional[OperationalRequirements], list[str]]:
@@ -86,6 +87,8 @@ def parse_form(values: dict[str, Any]) -> tuple[Optional[OperationalRequirements
     cleaned: dict[str, Any] = dict(values)
     if cleaned.get("group_constraint") == AUTO:
         cleaned["group_constraint"] = None
+    if cleaned.get("payload_sensor_type") == UNSTATED or not is_custom_sheet(cleaned):
+        cleaned["payload_sensor_type"] = None  # a named model's sensor is its catalogue row's, never the sheet's
     for name, default in HAND_LAUNCH_DEFAULTS.items():  # unedited limits stay None, so other designs are unchanged
         value = cleaned.get(name)
         if value is not None and abs(value - default) < HAND_LIMIT_FORM_TOLERANCE:
@@ -104,6 +107,7 @@ def form_defaults(req: OperationalRequirements) -> dict[str, Any]:
     """Widget values for a preset (None group -> 'auto')."""
     values: dict[str, Any] = req.model_dump()
     values["group_constraint"] = AUTO if req.group_constraint is None else req.group_constraint
+    values["payload_sensor_type"] = UNSTATED if req.payload_sensor_type is None else req.payload_sensor_type
     for name, default in HAND_LAUNCH_DEFAULTS.items():  # the form's boxes always hold a number
         if values[name] is None:
             values[name] = default

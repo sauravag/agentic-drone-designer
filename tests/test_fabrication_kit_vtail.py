@@ -15,7 +15,6 @@ from src.tools.aero_cad import components
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.clearance import prop_clearance
 from src.tools.fabrication.build_kit import build_kit
-from src.tools.fabrication.fuselage_parts import socket_axis_m
 from src.tools.fabrication.kit import (BOOM_MOTOR_WIRING_NOTE, FOLDING_PROP_NOTE,
                                        TAIL_CONE_SLOT_NOTE, Kit, KitPart, KitUnavailable,
                                        with_clearance_notes)
@@ -23,7 +22,7 @@ from src.tools.fabrication.kit_export import build_sheet_text
 from src.tools.fabrication.kit_mass import kit_mass_items
 from src.tools.gear import GearGeometry
 from tests.cad_helpers import _fitted_layout, hole_diameters, part_solid, tube_solid
-from tests.cad_helpers import _test_battery
+from tests.cad_helpers import _placed_with_battery
 from tests.kit_helpers import SETTINGS, G2_VTAIL_SOCKET_REFUSAL, USABLE_LONG_M, USABLE_SHORT_M, _assert_kit_clear
 
 
@@ -42,10 +41,8 @@ class VTailCase:
     kit: Kit
 
 
-def _vtail_placed(bom, layout) -> tuple:
-    battery = _test_battery(layout).at_x(socket_axis_m(layout, 0.0)[0])
-    return (components.payload(bom, layout), components.cruise_motor(bom, layout), battery,
-            *components.vtol_motors(bom, layout))
+def _vtail_placed(sizing, bom, layout, settings) -> tuple:
+    return (*_placed_with_battery(sizing, bom, layout, settings), *components.vtol_motors(bom, layout))
 
 
 # Before Task 6 (kit-fix) the heavier G2 V-tail (21.5 kg) failed two wing rules (the R31 pin on a 5 mm rod; reversal
@@ -62,7 +59,7 @@ def _vtail_layout(design, case: str):
 def _vtail_case(design, case: str) -> VTailCase:
     sizing, bom = design
     layout = _vtail_layout(design, case)
-    placed = _vtail_placed(bom, layout)
+    placed = _vtail_placed(sizing, bom, layout, VTAIL_SETTINGS[case])
     kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, VTAIL_SETTINGS[case])
     return VTailCase(sizing, bom, layout, placed, kit)
 
@@ -82,7 +79,8 @@ def test_g2_vtail_kit_refuses_at_its_socket(vtail_g2):
     centreline moment now refuses it earlier, at the fuselage socket of every insert root."""
     layout = _vtail_layout(vtail_g2, "g2")
     with pytest.raises(KitUnavailable) as err:
-        build_kit(vtail_g2[0], layout, load_airfoil(layout.airfoil), _vtail_placed(vtail_g2[1], layout), SETTINGS)
+        build_kit(vtail_g2[0], layout, load_airfoil(layout.airfoil), _vtail_placed(*vtail_g2, layout, SETTINGS),
+                  SETTINGS)
     assert str(err.value) == G2_VTAIL_SOCKET_REFUSAL
 
 
@@ -100,7 +98,9 @@ def test_tractor_kit_unchanged_after_generalisation():
     for case in ("g1_kit", "g1", "g2"):
         assert _kit_text(case) == (GOLDEN_DIR / case / "kit.json").read_text(), case
     # Task 6 (Task 17 re-pin): at the default knobs the V_C gust refuses g1's kit (no socket sleeves its insert roots
-    # at 56 N·m), so its snapshot is the readable reason; g1_kit carries the tractor kit geometry, with root inserts
+    # at 56 N·m), so its snapshot is the readable reason; g1_kit carries the tractor kit geometry, with root inserts.
+    # Master merge: on the Raptor g1 is refused at its wing spar (y = 0.150 m) and g1_kit builds at root x1.09
+    # (`reference_designs.KIT_VARIANT_KNOBS`)
     assert set(json.loads(_kit_text("g1"))) == {"no_kit"}
     assert set(json.loads(_kit_text("g1_kit"))) == {"parts", "tubes"}  # Task 7: a full kit (was {"no_kit"})
 
@@ -220,11 +220,11 @@ def test_boom_end_motor_reaching_back_into_its_plate_is_unavailable(vtail_kits):
 
 # Task 6 (Task 17 re-pin): under the V_C gust saved g1's 12x10 root member and its 10x8 step take bonded inserts, so
 # its build sheet carries their two bond notes (was none; task17-logs/d/saved-g1-kit-probe.log)
+# Master merge: saved g1 on the Raptor at root x1.06 (conftest `kit_designs`) takes one insert pair, at its first step
+# (merge-logs/g1-kits-probe.log); was the old saved g1's root and step pairs (12x10 to 148 mm, 10x8 to 96 mm)
 SAVED_G1_INSERT_NOTES = (
-    "Bond the 12x10 mm inserts SP-L1-I1 / SP-R1-I1 inside SP-L1 / SP-R1 from the root end to 148 mm (full-length "
-    "epoxy) before the member goes in; they carry part of the root bending.",
-    "Bond the 10x8 mm inserts SP-L2-I1 / SP-R2-I1 inside SP-L2 / SP-R2 from the root end to 96 mm (full-length "
-    "epoxy) before the member goes in; they carry part of the bending at the step at y = 203 mm.")
+    "Bond the 8x6 mm inserts SP-L2-I1 / SP-R2-I1 inside SP-L2 / SP-R2 from the root end to 72 mm (full-length "
+    "epoxy) before the member goes in; they carry part of the bending at the step at y = 176 mm.",)
 
 
 def test_boom_end_pusher_notes_the_motor_wiring(vtail_kits, g1_kit):
@@ -283,7 +283,8 @@ def test_skin_governed_vtail_root_still_meets_its_root_block(vtail_g1):
     layout = _fitted_layout(sizing, bom, 0.30, with_propeller=True)
     surface = _vtail_surface(layout)
     assert panel_start_m(layout, surface, SETTINGS) > root_block_face_m(layout, SETTINGS) + 0.01  # the skin governs
-    kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), _vtail_placed(bom, layout), SETTINGS)
+    placed = _vtail_placed(sizing, bom, layout, SETTINGS)
+    kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, SETTINGS)
     parts, tubes = {p.label: p for p in kit.parts}, {t.label: t for t in kit.tubes}
     block = part_solid(parts["VR-1"], SETTINGS)
     for rib, spar in (("VR-01", "TS-VR"), ("VL-01", "TS-VL")):
@@ -300,7 +301,7 @@ def test_vtail_root_block_in_the_tail_cone_clears_every_part(case, station, in_p
     blended root) and the build sheet says to slot the tail-cone covering; at 0.35 it is already aft of the pod."""
     sizing, bom = request.getfixturevalue(f"vtail_{case}")
     layout = _fitted_layout(sizing, bom, station, with_propeller=True)
-    placed = _vtail_placed(bom, layout)
+    placed = _vtail_placed(sizing, bom, layout, VTAIL_SETTINGS[case])
     kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, VTAIL_SETTINGS[case])
     block = next(p for p in kit.parts if p.label == "VR-1")
     assert (block.location.position.X < layout.fuselage_length_m) == in_pod

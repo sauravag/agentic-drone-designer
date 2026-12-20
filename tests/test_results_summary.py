@@ -17,7 +17,7 @@ from src.ui.gate_text import failure_sentence, gate_sentence
 from src.ui.results_summary import (NOT_COMPUTED, TOP_FIXES, asked_got_rows, checks_line, run_caption, run_number,
                                     time_on_station_text, verdict)
 from tests.gate_fixtures import cad_artifacts
-from tests.reference_designs import G1_ELECTRIC_FW, G2_ELECTRIC_VTOL, REQ_FAILED
+from tests.reference_designs import G1_CUSTOM_PAYLOAD, G1_ELECTRIC_FW, G1_EPP_HAND, G2_ELECTRIC_VTOL, REQ_FAILED
 
 QUICK_STAGES = {"aero_cad": False, "sitl": False}
 PASSED_GATES = tuple({"name": name, "passed": True, "status": "pass", "detail": ""}
@@ -34,6 +34,16 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> pipeline.DesignRun:
 def run_view(run: pipeline.DesignRun) -> AgentRunView:
     return AgentRunView("converged", run_id="r1", requirements=G1_ELECTRIC_FW, sizing=run.sizing, bom=run.bom,
                         gates=PASSED_GATES, run_stages=QUICK_STAGES)
+
+
+@pytest.fixture(scope="module")
+def custom_view(tmp_path_factory: pytest.TempPathFactory) -> AgentRunView:
+    """The G1 mission with its 1.0 kg Custom payload (an internal nadir box): the payload rows' subject since the G1
+    reference carries the named, external NextVision Raptor (Task 11c)."""
+    root = tmp_path_factory.mktemp("results_summary_custom")
+    custom = pipeline.run_design(G1_CUSTOM_PAYLOAD, outputs_root=root / "o", db_path=root / "c.db", with_aero_cad=False)
+    return AgentRunView("converged", run_id="r2", requirements=G1_CUSTOM_PAYLOAD, sizing=custom.sizing,
+                        bom=custom.bom, gates=PASSED_GATES, run_stages=QUICK_STAGES)
 
 
 @pytest.fixture(scope="module")
@@ -78,7 +88,8 @@ def refused_view_with_options(refused_view: AgentRunView) -> AgentRunView:
 
 def test_converged_verdict_reads_works_with_payload_endurance_and_radius(run_view: AgentRunView) -> None:
     v = verdict(run_view)
-    assert v.kind == "works" and v.sentence.startswith("✅ Works: 1 kg for 2 h on station, 15 km radius.")
+    # Task 11c: G1 carries the NextVision Raptor (0.64 kg; was a 1 kg Custom payload)
+    assert v.kind == "works" and v.sentence.startswith("✅ Works: 0.64 kg for 2 h on station, 15 km radius.")
     assert "Electric" in v.sentence and "runway take-off" in v.sentence
 
 
@@ -154,10 +165,10 @@ def test_envelope_reason_names_only_the_limit_that_tripped(hybrid_view: AgentRun
     assert "battery-electric closes at 16.2 kg but is outside the electric envelope " + expected in got
 
 
-def test_payload_row_names_the_parts_list_class_for_a_custom_payload(run_view: AgentRunView) -> None:
-    got = {r["Row"]: r for r in asked_got_rows(run_view)}["Payload"]["Got"]
+def test_payload_row_names_the_parts_list_class_for_a_custom_payload(custom_view: AgentRunView) -> None:
+    got = {r["Row"]: r for r in asked_got_rows(custom_view)}["Payload"]["Got"]
     assert got.startswith("sized for 1 kg, 15 W")
-    assert ("as a size reference" in got) == (run_view.bom.payload_booked is not None)
+    assert ("as a size reference" in got) == (custom_view.bom.payload_booked is not None)
 
 
 def test_stall_row_marks_the_hand_launch_cap() -> None:
@@ -276,3 +287,20 @@ def test_the_service_records_which_stages_the_run_was_asked_to_do(monkeypatch: p
             "max_iterations": 1, "progress": lambda _: None}
     view = agent_service._run_agent(args, "", G1_ELECTRIC_FW, None, None, None, None)
     assert view.run_stages == {"aero_cad": True, "sitl": False}
+
+
+def test_payload_row_says_where_the_payload_is(custom_view: AgentRunView, run_view: AgentRunView) -> None:
+    pytest.importorskip("build123d")
+    got = {r["Row"]: r for r in asked_got_rows(custom_view)}["Payload"]["Got"]
+    assert "inside the pod, belly window" in got  # an untyped Custom payload rides inside, looking out a window
+    assert "external chin turret" in {r["Row"]: r for r in asked_got_rows(run_view)}["Payload"]["Got"]  # the Raptor
+    epp = AgentRunView("converged", run_id="e1", requirements=G1_EPP_HAND, sizing=size_aircraft(G1_EPP_HAND))
+    assert "external chin turret" in {r["Row"]: r for r in asked_got_rows(epp)}["Payload"]["Got"]
+
+
+def test_payload_row_states_the_pod_growth_and_none_without_a_bom(custom_view: AgentRunView) -> None:
+    pytest.importorskip("build123d")
+    got = {r["Row"]: r for r in asked_got_rows(custom_view)}["Payload"]["Got"]
+    assert "pod ×" in got and "for it" in got
+    no_bom = replace(custom_view, bom=None)
+    assert "pod ×" not in {r["Row"]: r for r in asked_got_rows(no_bom)}["Payload"]["Got"]

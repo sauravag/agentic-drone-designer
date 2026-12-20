@@ -4,7 +4,8 @@ flutter panel, the OpenVSP sections and the EPP foam wing (its kit panels and th
 One depth envelope everywhere (ruling, Task 6e review): every consumer reads the section of its own station,
 `root_blend.section_at(airfoil, semi_span, y, layout.root_thickness_scale)`; at scale 1.0 every path is today's.
 
-g1 is the saved kit design (tests/data/kit_designs/g1) with `root_thickness_scale` set on its sizing record: a
+g1 is the saved kit design (tests/data/kit_designs/g1_custom: the old saved g1 record this file was calibrated on;
+saved g1 carries the Raptor since payload placement Task 11c, master merge) with `root_thickness_scale` set on its sizing record: a
 constructed case (a real run that reaches the scale re-sizes, and its drag moves MTOW a little). g1_epp_hand is
 sized at the scale (`size_aircraft` with the override), so its sizing books the blended foam itself.
 """
@@ -97,7 +98,7 @@ class G1(NamedTuple):
 
 @pytest.fixture(scope="module")
 def g1() -> G1:
-    _, sizing, bom = saved_kit_design("g1")
+    _, sizing, bom = saved_kit_design("g1_custom")
     layout = fitted_layout(sizing, bom)
     airfoil = load_airfoil(layout.airfoil)
     spar = wing_spar_choice(sizing, layout, airfoil, S)
@@ -498,6 +499,6 @@ def test_the_stiffness_section_function_is_the_layouts() -> None:
 
     base = load_airfoil("sd7037")
     assert section_of_y(base, None)(0.3) is base
-    layout = layout_from_sizing(saved_kit_design("g1")[1])
+    layout = layout_from_sizing(saved_kit_design("g1_custom")[1])
     sections = _sections(layout, base, SCALE)
     assert section_of_y(base, sections) is sections

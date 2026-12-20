@@ -12,6 +12,7 @@ import pytest
 
 build123d = pytest.importorskip("build123d")
 
+from src.schemas.components import SelectedBOM  # noqa: E402
 from src.tools.aero_cad import build, cad_packer, components, mass_properties, stability, structure  # noqa: E402
 from src.tools.aero_cad.airfoil_geometry import camber_at, load_airfoil, write_selig_dat  # noqa: E402
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
@@ -239,8 +240,10 @@ def test_collision_counter() -> None:
 # Kit-fix ruling K-17 (Task 4 fix round 1): g3 now places its 20 kg booked payload, not the 28 kg catalogue class, at
 # the chin; the lighter nose leaves its synthetic search at a packing jump (SM 0.030 at wing station 0.425, 0.352 at
 # 0.431; with the class payload it balanced at 0.425, SM 0.095). Recorded, not forced (ledger: G3 is experimental).
-SYNTHETIC_UNBALANCED_CASES: frozenset[str] = frozenset({"g3"})
-G3_JUMP_STATIONS: tuple[float, float] = (0.40, 0.45)  # the search ends between these evaluated stations
+# Payload placement Phase A (Task 4): its untyped Custom payload now rides inside, its station solved with the sliders,
+# and the synthetic search balances g3 again (SM 0.115): no reference case is left unbalanced.
+SYNTHETIC_UNBALANCED_CASES: frozenset[str] = frozenset()
+G3_JUMP_STATIONS: tuple[float, float] = (0.40, 0.45)  # g3 as a chin turret: the search ends between these
 
 
 @pytest.mark.parametrize("case", ["g1", "g2", "g3"])
@@ -261,9 +264,16 @@ def test_balancing_hits_static_margin_without_collisions(case: str, kit_designs:
     assert ("fuel_tank" in names) == (sizing.propulsion_type == "series_hybrid")
 
 
+def _as_chin_turret(bom: SelectedBOM) -> SelectedBOM:
+    """The BOM with its payload stated external (a Custom stated eo / eo_ir keeps today's chin turret)."""
+    turret = bom.built_payload.model_copy(update={"mount": "external"})
+    return bom.model_copy(update={"payload_booked" if bom.payload_booked else "payload": turret})
+
+
 def test_wing_slides_aft_when_battery_cannot_balance(designs: dict, tmp_path: Path) -> None:
-    sizing, bom = designs["g3"]  # 28 kg catalog turret + conformal tank leave no forward battery slot at 0.30
-    design = build.balance_design(sizing, bom, _synthetic_analyser(tmp_path))
+    sizing, bom = designs["g3"]  # its 20 kg payload as a chin turret + conformal tank leave no forward battery slot
+    # at 0.30 (payload placement Phase A: an untyped Custom rides inside, where g3 balances at 0.30)
+    design = build.balance_design(sizing, _as_chin_turret(bom), _synthetic_analyser(tmp_path))
     assert design.iterations > 1
     assert design.layout.wing_station > layout_from_sizing(sizing).wing_station
 
@@ -329,8 +339,10 @@ def test_radial_fit_follows_the_pod_profile(designs: dict) -> None:
     assert not components.fits_radially(battery.at_x(battery.size_m[0] / 2 + 0.001), lay)  # nose cone
 
 
-def test_pod_is_widened_to_house_the_cots_parts(designs: dict) -> None:
-    sizing, bom = designs["g1"]  # catalog battery is wider than the fineness-ratio fuselage
+def test_pod_is_widened_to_house_the_cots_parts(lever_end_designs: dict) -> None:
+    # master merge: g1 at its levers' end, where its kit builds under the V_C gust (at the default knobs the Raptor g1's
+    # kit search is refused from its start on, so it widens nothing)
+    sizing, bom = lever_end_designs["g1"]  # catalog battery is wider than the fineness-ratio fuselage
     required: float = components.required_fuselage_diameter_m(sizing, bom)
     assert required > sizing.fuselage_diameter_m
     kit_pod: float = kit_fuselage_diameter_m(sizing, bom)  # R23: then widened so the battery passes under the wing box
@@ -365,9 +377,10 @@ def test_open_oml_surface_is_rejected(designs: dict, tmp_path: Path) -> None:
 
 def test_search_does_not_extrapolate_across_a_packing_jump(designs: dict, tmp_path: Path) -> None:
     sizing, bom = designs["g3"]  # battery flips fore/aft of the tank as the wing moves
-    design = build.balance_design(sizing, bom, _synthetic_analyser(tmp_path))
-    # K-17 (see SYNTHETIC_UNBALANCED_CASES): the jump now straddles the band; the search brackets it instead of
-    # extrapolating past it, stays within its budget and reports the design unbalanced
+    # K-17: with its payload as the chin turret (Phase A puts an untyped Custom inside, where g3 balances) the jump
+    # straddles the band; the search brackets it instead of extrapolating past it, stays within its budget and
+    # reports the design unbalanced
+    design = build.balance_design(sizing, _as_chin_turret(bom), _synthetic_analyser(tmp_path))
     assert not design.packing.is_balanced
     assert G3_JUMP_STATIONS[0] < design.layout.wing_station < G3_JUMP_STATIONS[1]
     assert design.total_iterations <= build.MAX_BALANCE_ITERATIONS
@@ -471,7 +484,9 @@ def test_e2e_vspaero_derivatives_are_physical(built, request: pytest.FixtureRequ
 # and the critic's static-margin gate fails. The full pipeline differs: after its critic iteration (tail volume and
 # reserve changed) g3 balances (SM 0.136, kit-fix Step 1 runs) and stops at the L/D gate instead.
 # docs/superpowers/plans/2026-12-01-electrical-rebaseline-notes.md
-UNBALANCED_CASES: frozenset[str] = frozenset({"g3"})
+# Payload placement Phase A (Task 4): g3's untyped Custom payload rides inside, its station solved with the sliders,
+# and g3 balances on the real OML at default settings (SM 0.110, Docker 2026-12-16): no case is left unbalanced.
+UNBALANCED_CASES: frozenset[str] = frozenset()
 
 
 def test_e2e_balanced_collision_free_and_inertia(built, request: pytest.FixtureRequest) -> None:

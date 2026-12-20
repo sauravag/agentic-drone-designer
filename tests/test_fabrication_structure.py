@@ -10,11 +10,11 @@ import pytest
 from src.schemas.fabrication import DEFAULT_FABRICATION, TubeStock
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
-from src.tools.aero_cad.cad_packer import _structure_boxes
+from src.tools.fabrication.kit_structure import structure_boxes
 from src.tools.aero_cad.layout import fuselage_radius_at
 from src.tools.fabrication.build_kit import stiffened_spar_plan
 from src.tools.fabrication.spar_choice import kit_spar_plan, kit_spar_torsion
-from src.tools.aero_cad import cad_packer
+from src.tools.aero_cad import build, cad_packer
 from src.tools.fabrication import fuselage_parts as fuselage_parts_module
 from src.tools.fabrication.fuselage_parts import former_stations, fuselage_parts, socket_axis_m, wing_box_floor_m
 from src.tools.fabrication.wing_box_bosses import (
@@ -175,8 +175,9 @@ def test_overwrap_beyond_the_layer_cap_falls_back():
 def test_kit_has_an_overwrap_and_its_mass_counts(g1_kit):
     wrap = g1_kit.overwrap
     # Task 7: g1's kit (g2's refuses at WR-01; it took 9 layers). Task 6 (Task 17 re-pin): 4 -> 6 layers, the socket
-    # and its overwrap carry the V_C gust's centreline moment
-    assert wrap is not None and wrap.layers == 6
+    # and its overwrap carry the V_C gust's centreline moment. Master merge: saved g1 on the Raptor at root x1.06
+    # (conftest `kit_designs`): 5 layers (merge-logs/g1-kits-probe.log)
+    assert wrap is not None and wrap.layers == 5
     items = {i.name: i for i in kit_mass_items(g1_kit, SETTINGS)}
     assert items["OW-1"].mass_kg == pytest.approx(wrap.mass_kg)
     assert items["OW-1"].cg_m[1] == pytest.approx(0.0, abs=1e-9)
@@ -188,7 +189,7 @@ def test_kit_has_an_overwrap_and_its_mass_counts(g1_kit):
 def test_overwrap_is_a_packing_obstacle_at_its_wrapped_od(g1_kit, g1_kit_inputs):
     layout, wrap = g1_kit_inputs[0], g1_kit.overwrap  # Task 7: g1's kit (g2's refuses at WR-01)
     centre_z = socket_axis_m(layout, 0.0)[1]
-    lowest = min(lo[2] for lo, hi in _structure_boxes(g1_kit, SETTINGS) if lo[1] < 0.0 < hi[1])
+    lowest = min(lo[2] for lo, hi in structure_boxes(g1_kit, SETTINGS) if lo[1] < 0.0 < hi[1])
     assert lowest <= centre_z - wrap.od_m / 2 + 1e-9
 
 
@@ -222,8 +223,9 @@ def test_hover_pitch_torque_checked_at_boom_station(kit_designs, g2_kit_inputs):
 
 
 # ------------------------------------------------------------------------------------ tail boom ---
-def test_tail_boom_too_weak_falls_back(kit_designs, g1_kit_inputs):
-    sizing, layout = kit_designs["g1"][0], g1_kit_inputs[0]
+def test_tail_boom_too_weak_falls_back(kit_designs, g1_hand_kit_inputs):
+    # Task 11c: on saved g1_hand (saved g1 on the Raptor is light enough for even a 10x tail on the thinnest boom)
+    sizing, layout = kit_designs["g1_hand"][0], g1_hand_kit_inputs[0]
     scale = 10.0  # each tail surface's chords: ten times the area, and the load
     big = tuple(dataclasses.replace(t, planform=dataclasses.replace(
         t.planform, root_chord_m=scale * t.planform.root_chord_m, tip_chord_m=scale * t.planform.tip_chord_m))
@@ -328,20 +330,30 @@ def test_pod_sizing_checks_the_crutch_rails(g1_kit_inputs):
 
 
 # ------------------------------------------------------------------------------------ the kits ---
+def _synthetic_analyser(tmp_path):
+    def analyse(layout):
+        step = _synthetic_oml(layout, tmp_path / f"oml_{layout.wing_station:.4f}.step")
+        return build.OmlAnalysis(_synthetic_aero(layout), tmp_path / "oml.vsp3", step)
+    return analyse
+
+
 @pytest.mark.parametrize("case", ["g1"])  # Task 7: g2's kit refuses at WR-01 (`test_g2_packs_no_kit_and_says_why`)
 def test_g1_g2_still_build_kits_with_positive_margin(case, kit_designs, tmp_path):
     sizing, bom = kit_designs[case]
-    layout = _fitted_layout(sizing, bom)
-    result = cad_packer.pack_layout(sizing, bom, _synthetic_aero(layout), layout,
-                                    _synthetic_oml(layout, tmp_path / "oml.step"))
+    # Payload placement Phase A: g1's LiDAR now rides inside the pod, so the wing no longer balances at the test
+    # station 0.30 (the payload has to sit aft of the wing box there): the balance search's station is packed
+    design = build.balance_design(sizing, bom, _synthetic_analyser(tmp_path))
+    layout, result = design.layout, design.packing
     assert result.kit is not None, result.kit_warning
     assert result.band.minimum <= result.static_margin <= result.band.maximum and result.static_margin > 0.0
     assert result.interference_count == 0
     # g1 was 5 before the 2026-11-23 boom re-baseline, 4 until Task 6's V_C gust moment on the socket (Task 17 re-pin)
-    assert result.kit.overwrap.layers == {"g1": 6, "g2": 9}[case]
+    # master merge: 5 on saved g1 on the Raptor at root x1.06 (merge-logs/g1-kits-probe.log)
+    assert result.kit.overwrap.layers == {"g1": 5, "g2": 9}[case]
     # Task 6 (Task 17 re-pin): saved g1's kit pod widens 0.1658 -> 0.1809 m for its 6-layer gust overwrap
-    # (task17-logs/d/saved-g1-kit-probe.log)
-    assert layout.fuselage_diameter_m == pytest.approx({"g1": 0.1809, "g2": 0.2701}[case], abs=POD_D_TOL_M)
+    # (task17-logs/d/saved-g1-kit-probe.log). Master merge: saved g1 on the Raptor at root x1.06: 0.1650 m
+    # (merge-logs/rerun2)
+    assert layout.fuselage_diameter_m == pytest.approx({"g1": 0.1650, "g2": 0.2701}[case], abs=POD_D_TOL_M)
     assert kit_mass_kg(result.kit, SETTINGS) > 0.0
 
 
@@ -375,34 +387,41 @@ def test_pin_beyond_bosses_is_unavailable():
         size_pin(5.0 * PIN_ALLOW * 0.005 * PLATE_T * 0.1, 0.1, SETTINGS)
 
 
-def test_kit_spar_plan_sizes_the_pin_for_the_root_torque(kit_designs, g1_kit_inputs):
-    """Task 7 (K-41; on g1, whose pin a station takes): the pin reacts the root torque as a couple with the wing bolt,
-    so its load is the torque over its arm to the bolt at its chosen station."""
-    sizing, (layout, airfoil) = kit_designs["g1"][0], g1_kit_inputs[:2]
+def test_kit_spar_plan_sizes_the_pin_for_the_root_torque(kit_designs, g1_hand_kit_inputs):
+    """Task 7 (K-41; on a design whose stock pin a station takes: saved g1_hand since Task 11c, saved g1 on the Raptor
+    taking the fallbacks): the pin reacts the root torque as a couple with the wing bolt, so its load is the torque
+    over its arm to the bolt at its chosen station."""
+    sizing, (layout, airfoil) = kit_designs["g1_hand"][0], g1_hand_kit_inputs[:2]
     spar = kit_spar_plan(sizing, layout, airfoil, SETTINGS)
     torsion = kit_spar_torsion(sizing, layout, SETTINGS)
-    torque = max(torsion.hover_torque_nm, torsion.flight_torque_at(spar.joint_y_m))
-    station = spar.pin.chord_fraction  # Task 7 (K-45): 45 %, its lever to the chosen M3 bolt at 37.5 %
+    # Master merge: the gust-flutter branch's R31 pin also takes the V_C / V_Cmax gust torques (Task 6, `spar_gusts`),
+    # which govern on saved g1_hand (the design master moved this test to)
+    joint = spar.joint_y_m
+    torque = max(torsion.hover_torque_nm, torsion.flight_torque_at(joint), *(g.torque_at(joint) for g in torsion.gusts))
+    station = spar.pin.chord_fraction  # g1_hand: 70 % (the first station), its lever to the M3 bolt at 47.5 %
     arm = abs(station - spar.bolt.chord_fraction) * layout.wing.chord_at(spar.joint_y_m)
-    assert (station, spar.bolt.chord_fraction) == pytest.approx((0.45, 0.375))
+    assert (station, spar.bolt.chord_fraction, spar.bolt.size.name) == (pytest.approx(0.70), pytest.approx(0.475), "M3")
     assert spar.pin.load_n == pytest.approx(torque / arm)
     assert spar.pin == dataclasses.replace(size_pin(torque, arm, SETTINGS), chord_fraction=station)
 
 
-def test_g1_pin_is_a_plain_3_mm_rod_and_bossed_pins_cut_their_bosses(g1_kit, g1_kit_inputs):
+def test_g1_pin_is_a_plain_rod_and_bossed_pins_cut_their_bosses(g1_kit, g1_kit_inputs):
     """Task 7 (was "g2's pin is a bossed 5 mm rod"; g2's kit refuses at WR-01): g1's pin is the plain 3 mm rod (K-42).
     A pin calling for bosses gets the plate bosses `WM-RPD`/`WM-LPD`, each one drilled hole; a root boss that crowds
-    the nut plate is refused."""
-    assert g1_kit.spar.pin.rod_m == pytest.approx(0.003) and not g1_kit.spar.pin.plate_boss
+    the nut plate is refused. Task 11c: saved g1 on the Raptor takes the plain 2 mm fallback rod (its root is too
+    shallow for the 3 mm rod's hole at e/d 2.5)."""
+    assert g1_kit.spar.pin.rod_m == pytest.approx(0.002) and not g1_kit.spar.pin.plate_boss
     assert not [p for p in g1_kit.parts if p.label in (*PIN_BOSS_LABELS, "WR-PD", "WL-PD")]
-    assert [t.tube.od_m for t in g1_kit.tubes if t.role == "pin"] == pytest.approx([0.003, 0.003])
+    assert [t.tube.od_m for t in g1_kit.tubes if t.role == "pin"] == pytest.approx([0.002, 0.002])
     layout, airfoil, spar, settings = g1_kit_inputs
     labels = {p.label: p for p in fuselage_parts(layout, _bossed(spar), (), settings, loads=NO_PLATE_LOADS)}
     for label in PIN_BOSS_LABELS:
         assert label in labels and len(labels[label].outline.inner_wires()) == 1
-    # The root boss's ring, (e/d - 1/2) d wide, would crowd g1's nut plate at 40 % chord: refused, never cut
+    # A root boss's ring, (e/d - 1/2) d wide, that crowds the nut plate is refused, never cut. Task 11c: g1's pin at
+    # 50 % clears its M2.5 nut plate at 40 %, so the ring is brought to it: the pin 5 % chord aft of the bolt
+    near = dataclasses.replace(spar, pin=dataclasses.replace(spar.pin, chord_fraction=spar.bolt.chord_fraction + 0.05))
     with pytest.raises(KitUnavailable, match=r"^wing bolt: NP-R comes within 2 mm of the spar, the pin or its boss"):
-        wing_ribs(layout, airfoil, _bossed(spar), settings)
+        wing_ribs(layout, airfoil, _bossed(near), settings)
 
 
 # ------------------------------------------------------------------------- downward socket web ---
@@ -588,9 +607,11 @@ def test_vtail_boom_check_includes_motor_mass(vtail_g1):
 # Task 7: the packer's warning wraps the kit's own refusal (`G2_PIN_REFUSAL` in tests/test_fabrication_kit.py)
 # Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
 G2_PACK_REFUSAL = "No laser kit: " + (  # fix round 2 (K-45): no wing bolt and pin pair passes
-    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5 at 27.5 to 50 % searched), passes; pin: no station from "
-    "70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.49 (anti-rotation pin hole edge distance 9.7 mm < "
-    "16.3 mm (e/d 1.49 < 2.5, ANC-18 2.9050))")  # Task 6 (Task 17 re-pin): e/d 1.50 -> 1.49, the R31 pin takes the gust
+    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5, then M2.5 at 27.5 to 50 % searched), passes; pin: no "
+    "station from 70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.49 (anti-rotation pin hole edge "
+    "distance 9.7 mm < 16.3 mm (e/d 1.49 < 2.5, ANC-18 2.9050)); the 2 mm fallback pin rod was tried too")
+# Task 6 (Task 17 re-pin): e/d 1.50 -> 1.49, the R31 pin takes the gust; master merge: Task 11c's wording (the M2.5
+# fallback bolt searched, the 2 mm fallback pin rod tried) with the gust's e/d
 
 
 def test_g2_packs_no_kit_and_says_why(kit_designs, tmp_path):

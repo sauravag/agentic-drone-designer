@@ -22,7 +22,8 @@ from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
 from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import seed_database
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
-from tests.reference_designs import CASES, DESIGN_KNOBS, KIT_DESIGN_CASES, LEVER_END_KNOBS, saved_kit_design
+from tests.reference_designs import (CASES, DESIGN_KNOBS, KIT_DESIGN_CASES, LEVER_END_KNOBS, saved_g1_at_its_lever_end,
+                                     saved_kit_design)
 
 if TYPE_CHECKING:  # the kit fixtures need build123d; sizing-only tests must collect without it (M5)
     from src.tools.fabrication.tubes import SparPlan
@@ -88,12 +89,14 @@ def kit_designs(designs: dict[str, tuple[SizingOutput, SelectedBOM]]) -> dict[st
     matched propulsion refuses (g1, g2, g2_vtail, g1_hand) replaced by their saved pre-matching records, which still
     build one (tests/data/kit_designs/README.txt). The refusals themselves are pinned in test_fabrication_kit."""
     saved = {case: saved_kit_design(case)[1:] for case in KIT_DESIGN_CASES}
-    return {**designs, **saved}
+    return {**designs, **saved, "g1": saved_g1_at_its_lever_end()[1:]}  # master merge: see saved_g1_at_its_lever_end
 
 
 @pytest.fixture()
-def g1_layout(kit_designs: dict) -> AircraftLayout:
-    return layout_from_sizing(kit_designs["g1"][0])
+def g1_layout() -> AircraftLayout:
+    """Saved g1's own layout (its record's root, x1.00): the layout-only rows compare the plain section; master merge:
+    `kit_designs["g1"]` is saved g1 at root x1.06 (its kit), whose blended root rib is thicker."""
+    return layout_from_sizing(saved_kit_design("g1")[1])
 
 
 KitInputs = tuple[AircraftLayout, AirfoilShape, "SparPlan", FabricationSettings]
@@ -134,20 +137,29 @@ def g1_hand_kit_inputs(kit_designs: dict) -> KitInputs:
 
 
 @pytest.fixture(scope="module")
-def dbox_stand_in_kit_inputs(kit_designs: dict) -> KitInputs:
-    """Saved g1_hand with `cad_helpers.DBOX_STAND_IN_SETTINGS` (Task 17 group (d)): a D-box wing for the D-box tests,
-    which no reference design needs under the V_C gust any more."""
-    from tests.cad_helpers import DBOX_STAND_IN_SETTINGS
-
-    return _kit_inputs(kit_designs, "g1_hand", settings=DBOX_STAND_IN_SETTINGS)
+def dbox_stand_in_designs(kit_designs: dict) -> dict[str, tuple[SizingOutput, SelectedBOM]]:
+    """`kit_designs` with "g1_hand" the saved g1_hand_custom record: the D-box stand-in shear factors were calibrated
+    on that record (Task 17 group (d), when it was saved g1_hand); master merge: saved g1_hand carries the Raptor since
+    payload placement Task 11c and keeps the old record as g1_hand_custom (tests/data/kit_designs/README.txt)."""
+    return {**kit_designs, "g1_hand": saved_kit_design("g1_hand_custom")[1:]}
 
 
 @pytest.fixture(scope="module")
-def dbox_3mm_stand_in_kit_inputs(kit_designs: dict) -> KitInputs:
-    """Saved g1_hand with `cad_helpers.DBOX_3MM_STAND_IN_SETTINGS`: the ladder's 3 mm sheet (K-32's nesting row)."""
+def dbox_stand_in_kit_inputs(dbox_stand_in_designs: dict) -> KitInputs:
+    """Saved g1_hand_custom with `cad_helpers.DBOX_STAND_IN_SETTINGS` (Task 17 group (d)): a D-box wing for the D-box
+    tests, which no reference design needs under the V_C gust any more."""
+    from tests.cad_helpers import DBOX_STAND_IN_SETTINGS
+
+    return _kit_inputs(dbox_stand_in_designs, "g1_hand", settings=DBOX_STAND_IN_SETTINGS)
+
+
+@pytest.fixture(scope="module")
+def dbox_3mm_stand_in_kit_inputs(dbox_stand_in_designs: dict) -> KitInputs:
+    """Saved g1_hand_custom with `cad_helpers.DBOX_3MM_STAND_IN_SETTINGS`: the ladder's 3 mm sheet (K-32's nesting
+    row)."""
     from tests.cad_helpers import DBOX_3MM_STAND_IN_SETTINGS
 
-    return _kit_inputs(kit_designs, "g1_hand", settings=DBOX_3MM_STAND_IN_SETTINGS)
+    return _kit_inputs(dbox_stand_in_designs, "g1_hand", settings=DBOX_3MM_STAND_IN_SETTINGS)
 
 
 @pytest.fixture(scope="module")

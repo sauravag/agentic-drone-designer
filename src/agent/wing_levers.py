@@ -33,7 +33,9 @@ POD_CAUSES: Final[frozenset[str]] = frozenset({"socket", "overlap_reach", "sleev
 MEASURE_TOLERANCE: Final[float] = 0.005
 GROWTH_TOLERANCE_M: Final[float] = POD_DIAMETER_TOLERANCE_M  # the pod search's own resolution
 # The width step: the same x1.15 as the critic's other geometric steps (aspect ratio, fuselage length), a call, not a
-# sourced figure; capped at the pod search's own MAX_POD_GROWTH over the first pod the run was refused on.
+# sourced figure; capped at the pod search's own MAX_POD_GROWTH over the first pod the run was refused on. That pod is
+# the packed (kit search) pod, which already houses an internal payload (master merge: payload placement's COTS-fit
+# start includes it), so, as in the search, the cap bounds only the widening beyond the payload's pod.
 POD_WIDTH_STEP: Final[float] = 1.15
 VALUE_TOLERANCE: Final[float] = 1e-9
 Move = Literal["", "root", "pod_width", "aspect_ratio", "gust_rating", "restore"]
