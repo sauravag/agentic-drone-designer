@@ -116,9 +116,10 @@ def _clear_epp_caches() -> None:
 
 
 def _timed_sizing(req: OperationalRequirements, knobs: Optional[dict[str, float]] = None) -> float:
-    start = time.perf_counter()
+    """CPU seconds, not wall-clock: a loaded host stretches wall time unevenly between the two runs."""
+    start = time.process_time()
     size_aircraft(req, knobs)
-    return time.perf_counter() - start
+    return time.process_time() - start
 
 
 def test_epp_sizing_is_within_a_small_multiple_of_built_up_sizing() -> None:

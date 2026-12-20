@@ -337,6 +337,21 @@ def test_the_structure_estimates_and_the_gust_flight_note_carry_the_caveat():
     assert GUST_RATING_CAVEAT not in presenters.gust_flight_note(_fcs(*_nine()))
 
 
+def test_the_sitl_gust_row_and_the_gate_sentence_carry_the_caveat_when_the_rating_was_flown():
+    from src.ui import gate_text
+    from src.ui.agent_service import AgentRunView
+    rated = _fcs(*_nine()).model_copy(update={"gust_rating_flown_ms": G1_EPP_HAND_GUST_RATING_MS})
+    full = _fcs(*_nine())
+    assert GUST_RATING_CAVEAT in presenters.gust_summary_row(rated)["Result"]
+    assert GUST_RATING_CAVEAT not in presenters.gust_summary_row(full)["Result"]
+    gate = critic.gates_as_dicts([critic.flight_gust_gate(rated)])[0]
+    sentence = gate_text.gate_sentence(gate, AgentRunView("converged", fcs=rated))
+    assert GUST_RATING_CAVEAT in sentence and sentence.count(GUST_RATING_CAVEAT) == 1
+    held = gate_text.gate_sentence(critic.gates_as_dicts([critic.flight_gust_gate(full)])[0],
+                                   AgentRunView("converged", fcs=full))
+    assert GUST_RATING_CAVEAT not in held
+
+
 def test_the_search_docstrings_drop_the_monotone_claim_and_say_it_returns_a_closing_rating():
     module_doc = inspect.getdoc(gust_rating_module) or ""
     search_doc = inspect.getdoc(gust_rating_module.search_gust_rating) or ""

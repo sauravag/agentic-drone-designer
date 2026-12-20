@@ -20,6 +20,7 @@ from src.tools.sizing.reserve import RESERVE_MIN, installed_reserve
 from src.tools.sizing.topology import GROUP3_UPPER_KG, select_airframe
 from src.tools.structures.flutter import WING_SURFACE as WING
 from src.tools.structures.gust_basis import FLUTTER_MARGIN_ON_VD
+from src.tools.structures.gust_loads import GUST_RATING_CAVEAT
 from src.units import PERCENT
 from src.ui.agent_service import AgentRunView
 from src.ui.gust_presenters import rated_flight_text
@@ -277,7 +278,7 @@ def _flight_gust(gate: Mapping[str, Any], view: AgentRunView) -> str:
     if gate.get("gated") is False or gate.get("status") == "not gated":
         return "Gust and crosswind flight: not run."
     rated = rated_flight_text(view.fcs)  # a gust-rated design flew its own rating (ruling 2026-12-20)
-    flown = "" if rated is None else f" ({rated})"
+    flown = "" if rated is None else f" ({rated}; {GUST_RATING_CAVEAT})"
     if gate.get("passed"):
         return f"The aircraft held the AUTO leg through the gust and crosswind cases{flown}."
     breached, unflown = gust_failures(view.fcs)
