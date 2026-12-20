@@ -5,7 +5,7 @@ not crash the run: it is recorded as `stage_error` and handed to the critic, lik
 
 import json
 import logging
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Final, Optional
 
@@ -14,18 +14,21 @@ from pydantic import BaseModel
 from src import pipeline
 from src.fs_atomic import write_text_atomic
 from src.agent import critic, report, report_pdf
-from src.agent.agent_schemas import CriticDecision, OptionsExplanation, ReportNarrative, RequirementsDraft
-from src.agent.drag_correction import DragCorrection, measure_drag_correction
+from src.agent.critic_node import adjust as _adjust  # the critic's adjustment step (Task 15 split)
+from src.agent.critic_node import design_assumptions_of as _assumptions
+from src.agent.critic_node import propulsion as _propulsion  # noqa: F401  (tests import it from here)
+from src.agent.agent_schemas import OptionsExplanation, ReportNarrative, RequirementsDraft
+from src.agent.drag_correction import measure_drag_correction
 from src.agent.llm import LLMError, StructuredLLM
 from src.agent.parsing import to_requirements
 from src.agent.explorer import (AERO_CAD_STAGE, ExploreOption, explore_closure, explorer_mode, unchanged_closes,
                                 unchanged_closes_note)
-from src.agent.prompts import CRITIC_SYSTEM, OPTIONS_SYSTEM, PARSER_SYSTEM, REPORT_SYSTEM
+from src.agent.prompts import OPTIONS_SYSTEM, PARSER_SYSTEM, REPORT_SYSTEM
 from src.agent.wing_levers import (CapacityPlan, CapacityReading, MassLimit, hard_mass_limit, levers_end_text,
                                    plan_after_stage_failure, plan_capacity, reading_from_cad, reading_from_stage,
                                    rating_searched, restored_levers, root_spent, with_gust_rating,
                                    with_levers_restored)
-from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
+from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.knobs import (CD0_CORRECTION_KEY, GUST_RATING_KEY, ROOT_THICKNESS_CAP, ROOT_THICKNESS_STEP,
                                cd0_buildup)
@@ -60,8 +63,6 @@ MAX_ITERATIONS: Final[int] = 8  # SRS hard cap on critic loops
 EXPLORING_MESSAGE: Final[str] = "compile_report: exploring options that close the design"
 REPORT_MESSAGE: Final[str] = "compile_report: writing design_report.md"
 PDF_MESSAGE: Final[str] = "compile_report: writing design_report.pdf"
-# a knob at its bound in a pass that moved nothing (Task 15 re-review)
-NO_FIX_LEFT: Final[str] = "; no automatic fix left"
 CAD_FAILED_REASON: Final[str] = "aero/CAD stage failed"  # the airframe cost line when the final CAD stage failed
 Update = dict[str, Any]
 ArtifactCallback = Callable[[str, str], None]
@@ -153,10 +154,6 @@ def parse_requirements(state: DesignState, ctx: AgentContext) -> Update:
 
 
 # ------------------------------------------------------------- tool nodes ---
-def _assumptions(state: DesignState) -> DesignAssumptions:
-    return state.get("design_assumptions") or DEFAULT_ASSUMPTIONS
-
-
 def _sizing_stage(exc: Exception) -> str:
     """The stage a sizing failure is reported at: the closure selects the BOM too, so a catalog refusal stays "cots"."""
     if isinstance(exc, PropulsionMatchError):
@@ -346,25 +343,6 @@ def _with_refusal(state: DesignState, gate: critic.GateResult) -> critic.GateRes
     return replace(gate, detail=f"{gate.detail}; {measured.reason}")
 
 
-def _critic_prompt(state: DesignState, failed: list[critic.GateResult]) -> str:
-    sizing = state.get("sizing_results")
-    design: str = (f"{sizing.airframe_topology}, {sizing.propulsion_type}, MTOW {sizing.mtow_kg:.2f} kg, "
-                   f"AR {sizing.aspect_ratio:.1f}") if sizing else "not sized"
-    lines: list[str] = [f"Design: {design}", f"Current overrides: {state.get('sizing_overrides') or 'none'}",
-                        "Failed gates:"] + [f"- {g.name}: {g.detail}" for g in failed]
-    return "\n".join(lines)
-
-
-def _llm_choices(state: DesignState, failed: list[critic.GateResult], ctx: AgentContext) -> CriticDecision:
-    if ctx.llm is None:
-        return CriticDecision(summary="rule-table adjustments only (no LLM)")
-    try:
-        return ctx.llm.parse(CRITIC_SYSTEM, _critic_prompt(state, failed), CriticDecision)
-    except LLMError as exc:
-        logger.warning("critic LLM unavailable, using the rule table: %s", exc)
-        return CriticDecision(summary=f"rule-table adjustments only (LLM error: {exc})")
-
-
 def _capacity_plan(state: DesignState, db_path: Optional[Path] = None) -> Optional[CapacityPlan]:
     """This pass's wing-capacity plan (`wing_levers`): from the wing spar refusal a stage failed on, or from the packed
     design's kit refusal and overwrap growth, judged against the critic log. None for a design with neither and no
@@ -479,75 +457,6 @@ def design_critic(state: DesignState, ctx: AgentContext) -> Update:
     log: list[dict[str, Any]] = [*state.get("critic_log", []), entry]
     _save(ctx, state, "critic_log.json", log)
     return update | {"critic_log": log}
-
-
-def _propulsion(state: DesignState) -> str:
-    sizing, req = state.get("sizing_results"), state.get("requirements")
-    if sizing is not None:
-        return sizing.propulsion_type
-    return req.propulsion_type if req is not None and req.propulsion_type != "auto" else "electric"
-
-
-def _adjust(state: DesignState, gates: list[critic.GateResult], failed: list[critic.GateResult],
-            entry: dict[str, Any], ctx: AgentContext, capacity: Optional[CapacityPlan] = None) -> Update:
-    decision = _llm_choices(state, failed, ctx)
-    stage = (state.get("stage_error") or {}).get("stage")
-    cad, sizing = state.get("cad_artifacts"), state.get("sizing_results")
-    band, knob = (None, critic.TAILED_SM_KNOB) if sizing is None else critic.static_margin_basis(sizing.airframe_layout)
-    current: dict[str, float] = state.get("sizing_overrides") or {}
-    ld_gate = next((g for g in gates if g.name == "lift_to_drag"), None)
-    measured = (measure_drag_correction(ld_gate, sizing, state.get("aero_stability"), current)
-                if ld_gate is not None and sizing is not None else None)
-    fcs, propulsion, assumptions = state.get("fcs_artifacts"), _propulsion(state), _assumptions(state)
-    overrides, changes = critic.apply_adjustments(current, propulsion, decision.adjustments, gates, cad,
-                                                  stage, assumptions, band=band, sm_knob=knob,
-                                                  measured=measured, sizing=sizing, capacity=capacity, fcs=fcs)
-    conflict = critic.gust_conflict(changes, state.get("critic_log", []))
-    if conflict is not None:  # the fixes would rebuild a design already built (A -> B -> A): stop (Task 15 review)
-        changes = []
-    stuck: list[str] = critic.unfixable(gates, cad, stage, band=band, sm_knob=knob, measured=measured, sizing=sizing,
-                                        capacity=capacity, fcs=fcs)
-    bound = critic.knobs_at_bound(current, propulsion, gates, cad, stage, assumptions, band=band, sm_knob=knob,
-                                  sizing=sizing, capacity=capacity, fcs=fcs)
-    notes = [f"{note}{'' if changes else NO_FIX_LEFT}" for note in bound] + ([conflict] if conflict else [])
-    entry["summary"] = _critic_summary(decision.summary, stuck, notes, capacity, measured)
-    entry["changes"] = [f"{c.knob} {c.old:.3g} -> {c.new:.3g} ({c.source}: {c.reason})" for c in changes]
-    entry["applied"] = [asdict(c) for c in changes]
-    if not changes:
-        return {"critic_exhausted": True}
-    update: Update = {"sizing_overrides": overrides, "iteration_count": state.get("iteration_count", 0) + 1}
-    return update | _pin_update(state.get("requirements"), sizing, overrides, measured)
-
-
-def _critic_summary(llm_summary: str, stuck: list[str], notes: list[str], capacity: Optional[CapacityPlan],
-                    measured: Optional[DragCorrection]) -> str:
-    """The critic-log summary of a pass that tried to adjust: the LLM's summary, the gates with no automatic fix, the
-    capacity plan, a refused drag correction, then each note (a knob at its bound, two fixes in conflict)."""
-    summary = llm_summary + (f" No automatic fix for: {', '.join(stuck)}." if stuck else "")
-    if capacity is not None and capacity.summary():
-        summary += f" {capacity.summary()}"
-    if measured is not None and measured.refused:
-        summary += f" {measured.reason}."
-    return summary + "".join(f" {note}." for note in notes)
-
-
-def _pin_update(req: Optional[OperationalRequirements], sizing: Optional[SizingOutput], overrides: dict[str, float],
-                measured: Optional[DragCorrection]) -> Update:
-    """The pin after this pass: booking a correction pins the measured powertrain and why "auto" chose it; a take-back
-    to zero unpins it (no correction is left to hold the powertrain); anything else leaves the pin as it is."""
-    if _books_correction(req, sizing, overrides, measured):
-        return {"propulsion_pinned": sizing.propulsion_type,  # type: ignore[union-attr]  # checked in _books_correction
-                "propulsion_choice_pinned": sizing.propulsion_choice}  # type: ignore[union-attr]
-    if measured is not None and measured.moves and overrides.get(CD0_CORRECTION_KEY, 0.0) == 0.0:
-        return {"propulsion_pinned": None, "propulsion_choice_pinned": None}
-    return {}
-
-
-def _books_correction(req: Optional[OperationalRequirements], sizing: Optional[SizingOutput],
-                      overrides: dict[str, float], measured: Optional[DragCorrection]) -> bool:
-    """Whether this pass applied a non-zero measured correction to a run whose powertrain the user left on "auto"."""
-    return (measured is not None and measured.moves and overrides.get(CD0_CORRECTION_KEY, 0.0) != 0.0
-            and req is not None and req.propulsion_type == "auto" and sizing is not None)
 
 
 # ----------------------------------------------------------------- report ---
