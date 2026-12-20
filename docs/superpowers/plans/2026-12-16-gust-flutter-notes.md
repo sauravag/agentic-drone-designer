@@ -1085,3 +1085,51 @@ same socket check counts as a different refusal and the near-cap pod is kept. Th
 165.5 mm and the deviation is -0.1409 / -0.1315 (inside the band). The same wide pod is what g1's full run measured at
 iteration 0 (VSPAERO CD0 0.0262) and booked as a CD0 correction of +0.0067 that stayed after the kit returned.
 Not fixed here (product pod rule, a choice for the user); the test stays failing with this cause recorded.
+
+### 2026-12-20, Task 18 pod rule (coordinator ruling, option c)
+
+Fix: `kit_pod.refusal_kind` compares the refusing check, not the message: a refusal of every root
+(`tubes.all_refused`) is its lead check alone, cut at `tubes.OTHER_ROOTS_REFUSED` (the wording is defined once, in
+tubes.py). RED (`task18-logs/pod-rule-red.log`): the wrapper split one socket kind in two and the stubbed search kept
+the near-cap pod 0.1457 m instead of a pod within one step of 0.11 m; GREEN 12 passed (`pod-rule-green.log`).
+
+| Row | Old | New | Cause |
+|---|---|---|---|
+| `test_layout_golden.py::test_reference_outputs_unchanged[g1-kit]`, `test_fabrication_kit_vtail.py::test_tractor_kit_unchanged_after_generalisation[g1]` (golden `g1/kit.json` `no_kit`) | "…the 12 mm spar tube … (the 12x10 mm root; the other roots tried were refused too: 14x12 mm: …)" read on the 203.7 mm pod | "no stock tube can sleeve the 14 mm spar tube as a fuselage socket and carry the 56 N·m centreline moment (the 14 mm root carries bonded inserts)" read on the 139.8 mm pod | pod rule; regenerated with `scripts/regenerate_layout_golden.py` on the host and in Docker: only this line moved, `vsp_geometry` unchanged (`golden-regen-*.log`) |
+| `test_fabrication_kit_vtail.py::test_g2_vtail_kit_refuses_at_its_socket`, `test_aero_cad_pusher.py::test_g2_vtail_pusher_packs_no_kit_and_says_why` (`cad_helpers.G2_VTAIL_SOCKET_REFUSAL`) | the 24x20 lead (445 N·m) with the 28x24 wrapper | "no stock tube can sleeve the 28 mm spar tube as a fuselage socket and carry the 445 N·m centreline moment (the 28 mm root carries bonded inserts)" | pod rule: the pod settles where the socket check starts, where only the 28x24 root is tried |
+| `test_fpv_isolation.py::test_fixed_wing_golden_files_unchanged` (`FIXED_WING_GOLDEN_DIGEST`) | 421e94ae…d805 | 8be11e89…74fb | the golden `g1/kit.json` line above (`task18-logs/digest.log`) |
+
+Test re-premises (coordinator ruling; each is still an exact assertion):
+
+| Row | Was | Now | Cause |
+|---|---|---|---|
+| `test_aero_cad.py` `built` fixture (the three g1 e2e rows, incl. `test_e2e_vspaero_derivatives_are_physical[g1]`) | g1 at default knobs (no kit; L/D -0.1655 / -0.1520) | g1 at `LEVER_END_KNOBS` (root x1.06, kit builds) | Task 18 root cause above; Docker 56 passed (`docker2/test_aero_cad.log`) |
+| `test_cost_references.py::test_g1_kits_price_their_airframe[g1]` | default knobs: "no kit: airframe not priced" | lever-end knobs through a test seam on `pipeline.size_as_built` / `cad_resize` (`run_design` passes no knobs) | g1 has no kit at default knobs under the V_C gust |
+| `test_cost_references.py::test_g1_kits_price_their_airframe[g1_epp_hand]` | full gust: `NeitherPowertrainError` at 3.2 kg | `DESIGN_KNOBS` rating 9.0 m/s, same seam | the EPP sizes only at its rating; Docker 23 passed (`docker2/test_cost_references.log`) |
+| `test_cad_rerun_docker.py::test_a_forced_resize_past_the_group_2_line_...` | default knobs: `structure_source` 'model estimate' | lever-end g1 (`CASE_KNOBS`) | g1 has no kit at default knobs |
+| `test_cad_rerun_docker.py::test_a_rerun_that_loses_the_kit_keeps_the_first_cad` | full gust: does not size | rating 9.0; first closure relabelled a plain kit (`_as_plain_kit`) | it closes cycle-resolved at its rating, and K-60 skips a cycle-resolved re-run |
+| `test_cad_rerun_docker.py::test_a_forced_rerun_is_kept_with_the_resized_design` (g1_vtail, misfiled as g1 in the first Task 18 report) | `cad_reruns` 0 ≠ 1; re-sized `structure_source == "kit"` | host relabelled a plain kit; re-sized label pinned to "kit (cycle-resolved; model breakdown)" | g1_vtail closes cycle-resolved under the V_C gust (`vtail-source-probe.log`: 5.1286 kg, 5 passes); Docker 4 passed (`docker2/test_cad_rerun_docker.log`) |
+
+g1's full agent run after the fix (`runs/g1_podfix`, 20261220T165015Z-g1-electric-fixed-wing): converged after 4
+iterations, 4.632 kg sized / 4.645 kg as built, SITL 9/9, L/D +6 % / +5 %. Iteration 0 (default root) now packs on the
+139.8 mm pod and passes L/D; the kit is still refused (socket), so the critic steps the root. At root x1.03 the kit is
+still refused and the search settles at 197.8 mm ("from 0.198 m it is refused only by" the socket: narrower pods are
+refused by another check, which the wider pod cures, as the rule intends). The CD0 correction is measured there:
+`cd0_correction_area_m2` 0.00239 (+0.0064 CD0; VSPAERO 0.0259 vs sizing 0.0189), was 0.0025 (+0.0067) on the 203.7 mm
+pod. Root x1.09 was tried and undone; the kit builds at root x1.06 on 176.0 mm and the correction stays.
+
+### 2026-12-20, Task 18: what a not-converged hand-launch run says (user ruling: report, no new lever)
+
+Before, the gate detail (and the critic sentence, `gate_text`, the API's gate rows and NON-CONVERGENCE, all of which
+quote it) said only "the wing stalls at 8.61 m/s at the as-built 6.384 kg (sized 8.33 m/s at 5.983 kg), above the 8.33
+m/s hand-launch stall cap": no cause and no way on. The EPP run stopped at the default 8 iterations said nothing about
+its gust rating. Text-only changes, tests first (`task18-logs/wording-red.log`, `wording-green.log`):
+- `as_built.limits._stall` (hand-launch cap only): "the gust-sized kit structure makes the aircraft heavier than sized:
+  it stalls at X m/s at the as-built M kg (sized …), above the Y m/s hand-launch stall cap; to throw it, give it a bigger
+  wing, a lighter payload or a lower gust rating (re-run with the change)". The figures are the run's own. Test: the
+  real g1_hand lever-end closure (`test_tail_gust_cases.py::test_g1_hand_stall_failure_says_why_and_what_to_change`).
+- `nodes.non_convergence_note`: when the iteration cap ends a run while the wing-capacity levers are still moving (no
+  gust-rating search yet), it adds "The run hit its iteration limit (N) while the wing-capacity levers were still
+  moving, so it never reached the search for a gust rating at which the kit builds; re-run with more iterations
+  (--max-iterations) to let the levers finish and that search run". Test: the EPP default-limit run's critic trace
+  (`tests/test_iteration_limit_note.py`). The default limit (8) is unchanged.

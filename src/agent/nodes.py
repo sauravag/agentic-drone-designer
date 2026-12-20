@@ -59,6 +59,7 @@ from src.viewer.build import viewer_warning
 logger = logging.getLogger(__name__)
 
 MAX_ITERATIONS: Final[int] = 8  # SRS hard cap on critic loops
+ITERATION_CAP_SUMMARY: Final[str] = "iteration cap"  # the critic log's summary when the cap ends the run
 # Progress lines the UI maps onto its step list (src/ui/progress.py); the text is matched, so change it only here.
 EXPLORING_MESSAGE: Final[str] = "compile_report: exploring options that close the design"
 REPORT_MESSAGE: Final[str] = "compile_report: writing design_report.md"
@@ -450,7 +451,7 @@ def design_critic(state: DesignState, ctx: AgentContext) -> Update:
         entry["summary"] = "" if capacity is None else capacity.summary()
     elif iteration >= ctx.max_iterations:
         update |= {"critic_exhausted": True}
-        entry["summary"] = f"iteration cap ({ctx.max_iterations}) reached"
+        entry["summary"] = f"{ITERATION_CAP_SUMMARY} ({ctx.max_iterations}) reached"
     else:
         update |= _adjust(state, gates, failed, entry, ctx, capacity)
     logger.info("design_critic: iteration %s, failed gates %s", iteration, entry["failed"] or "none")
@@ -474,12 +475,30 @@ def run_status(state: DesignState) -> str:
     return "converged_sitl_failed" if sitl_passed(state) is False else "converged"
 
 
+def _capped_mid_levers(state: DesignState) -> bool:
+    """The critic's iteration cap ended the run while the wing-capacity levers were still moving (their last pass
+    named a next lever and had not stopped), so the gust-rating search, which runs once they end, never ran."""
+    log: list[dict[str, Any]] = state.get("critic_log") or []
+    if not state.get("critic_exhausted") or not log or rating_searched(log):
+        return False
+    last = log[-1]
+    capacity = last.get("wing_capacity") or {}
+    return (str(last.get("summary", "")).startswith(ITERATION_CAP_SUMMARY) and bool(capacity.get("lever"))
+            and not capacity.get("stopped"))
+
+
 def non_convergence_note(state: DesignState) -> Optional[str]:
-    """The critic's "did not pass every gate" note with its raw failure detail; None for a converged run."""
+    """The critic's "did not pass every gate" note with its raw failure detail; None for a converged run. A run the
+    iteration cap stopped mid-levers says so (Task 18, user ruling: the limit stays, the user is told the way on)."""
     if state.get("converged"):
         return None
-    return ("NON-CONVERGENCE: the design did not pass every critic gate: "
+    note = ("NON-CONVERGENCE: the design did not pass every critic gate: "
             + "; ".join(state.get("validation_errors", [])))
+    if _capped_mid_levers(state):
+        note += (f". The run hit its iteration limit ({state.get('iteration_count', 0)}) while the wing-capacity "
+                 f"levers were still moving, so it never reached the search for a gust rating at which the kit "
+                 f"builds; re-run with more iterations (--max-iterations) to let the levers finish and that search run")
+    return note
 
 
 def run_warnings(state: DesignState, include_non_convergence: bool = True) -> list[str]:

@@ -360,3 +360,20 @@ def test_g1_hand_resolves_its_kit_cycle_to_pass_one(g1_hand_closed):
     # before Task 10's tail tubes)
     (failure,) = as_built_limit_failures(CASES["g1_hand"], sizing, closed.bom, as_built)
     assert "hand-launch stall cap" in failure and "8.61 m/s" in failure
+
+
+def test_g1_hand_stall_failure_says_why_and_what_to_change(g1_hand_closed):
+    """Task 18 (user ruling): a run that ends on the hand-launch stall says plainly that the gust-sized structure made
+    the as-built aircraft stall above the limit, with the run's own figures, and what the user could change; the web
+    form and API read the same failure (`gate_text`)."""
+    from src.tools.as_built.limits import as_built_limit_failures  # noqa: PLC0415
+    from src.ui import gate_text  # noqa: PLC0415
+
+    sizing = g1_hand_closed.sizing
+    as_built = sizing.mtow_kg + math.fsum(mass - sizing.empty_mass_breakdown.get(key, 0.0)
+                                          for key, mass in g1_hand_closed.built.items.items())
+    (failure,) = as_built_limit_failures(CASES["g1_hand"], sizing, g1_hand_closed.bom, as_built)
+    assert "gust-sized" in failure and "stalls at 8.61 m/s" in failure
+    assert "above the 8.33 m/s hand-launch stall cap" in failure
+    assert all(fix in failure for fix in ("a bigger wing", "a lighter payload", "a lower gust rating"))
+    assert failure in gate_text._agreement_failure((failure,), True)
