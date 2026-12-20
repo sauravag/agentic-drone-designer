@@ -11,13 +11,16 @@ from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import quote
 
+from src.api.results_rows import gate_lines, kpi_tiles
+from src.api.stage_cards import results_stage_cards
 from src.api.tables import pairs, table
 from src.ui import presenters
 from src.ui.agent_service import AgentRunView
 from src.ui.cost_presenters import GROUP_LABELS, cost_detail_rows, cost_footnote, cost_summary_rows
 from src.ui.depth_rules import run_depth_of
 from src.ui.design_archive import OutsideRunFolderError, design_record
-from src.ui.results_summary import (VERDICT_LABELS, asked_got_rows, checks_line, closing_fix_texts, parts_cost_text,
+from src.ui.results_summary import (VERDICT_LABELS, asked_got_rows, assumptions_used_text, checks_line,
+                                    closing_fix_texts, fixes_note, parts_cost_text, technical_line_texts,
                                     time_on_station_text, verdict, weight_text)
 from src.ui.run_files import downloadable_files, read_report
 from src.ui.run_folder import (FINISHED_DESIGN_STATUSES, STATUS_LABELS, STATUS_RUNNING, SUMMARY_OK, OriginRecord,
@@ -51,10 +54,12 @@ def _record(view: AgentRunView) -> dict[str, Any]:
 def _verdict(view: AgentRunView) -> dict[str, Any]:
     if view.status == SUMMARY_OK:  # a completed pipeline.run has no critic verdict: the history's word, nothing more
         label = STATUS_LABELS[SUMMARY_OK]
-        return {"kind": SUMMARY_OK, "label": label, "sentence": label, "bullets": [], "fixes": []}
+        return {"kind": SUMMARY_OK, "label": label, "sentence": label, "bullets": [], "fixes": [],
+                "technical": [], "fixes_note": None}
     result = verdict(view)
     return {"kind": result.kind, "label": VERDICT_LABELS[result.kind], "sentence": result.sentence,
-            "bullets": list(result.bullets), "fixes": list(closing_fix_texts(view)) if result.fixes else []}
+            "bullets": list(result.bullets), "fixes": list(closing_fix_texts(view)) if result.fixes else [],
+            "technical": technical_line_texts(view), "fixes_note": fixes_note(view)}
 
 
 def _summary(view: AgentRunView) -> Optional[dict[str, Any]]:
@@ -64,7 +69,8 @@ def _summary(view: AgentRunView) -> Optional[dict[str, Any]]:
     return {"verdict": _verdict(view),
             "weight": weight_text(view), "time_on_station": time_on_station_text(view),
             "parts_cost": parts_cost_text(view), "checks": checks_line(view),
-            "asked_got": table(asked_got_rows(view))}
+            "asked_got": table(asked_got_rows(view)),
+            "kpis": kpi_tiles(view), "gates": gate_lines(view), "assumptions_used": assumptions_used_text(view)}
 
 
 def _tables(view: AgentRunView) -> dict[str, Optional[dict[str, Any]]]:
@@ -170,7 +176,7 @@ def run_detail(view: AgentRunView, origin: Optional[OriginRecord],
         "tables": _tables(view), "texts": _texts(view),
         "report_markdown": read_report(out_dir, view.report_path), "files": _files(run_id, out_dir),
         "viewer_url": f"{run_url(run_id)}/viewer" if is_regular_file(out_dir / VIEWER_FILE) else None,
-        "charts": _charts(view, out_dir),
+        "charts": _charts(view, out_dir), "stages": [card.to_json() for card in results_stage_cards(out_dir)],
     }
 
 
@@ -178,4 +184,4 @@ def running_placeholder(run_id: str) -> dict[str, Any]:
     """The run JSON of the active run before its requirements.json exists: every key, nothing loaded yet."""
     return {"run_id": run_id, "status": STATUS_RUNNING, "message": None, "depth": None, "origin": None, "chat": [],
             "record": None, "summary": None, "tables": None, "texts": None, "report_markdown": None, "files": [],
-            "viewer_url": None, "charts": None}
+            "viewer_url": None, "charts": None, "stages": []}

@@ -1,0 +1,63 @@
+"""The Results summary's KPI tiles and gate lines for the run JSON. Every figure is a presenter's own text; a tile
+whose value is missing is left out. Kept free of Streamlit."""
+from typing import Any, Final, Optional
+
+from src.ui.agent_service import AgentRunView
+from src.ui.gate_text import gate_sentence
+from src.ui.presenters import aero_rows, gate_rows, sizing_summary
+from src.ui.results_summary import parts_cost_text, time_on_station_text
+
+KpiTile = dict[str, Optional[str]]
+NO_VSPAERO_DETAIL: Final[str] = "sized (no VSPAERO run)"
+LD_SYMBOL: Final[str] = "L/D"
+GATE_TITLES: Final[dict[str, str]] = {
+    "static_margin": "Static margin", "lift_to_drag": "Lift-to-drag vs VSPAERO",
+    "collisions_and_group": "Collisions and size class", "reserve": "Energy reserve",
+    "as_built_agreement": "As-built mass agreement", "pipeline": "Design run", "wing_capacity": "Wing spar capacity",
+    "flutter": "Flutter margin", "flight_gust": "Gust and crosswind flight"}
+
+
+def gate_title(name: str) -> str:
+    return GATE_TITLES.get(name, name.replace("_", " ").capitalize())
+
+
+def _tile(label: str, value: Optional[str], detail: Optional[str] = None) -> Optional[KpiTile]:
+    return None if value is None else {"label": label, "value": value, "detail": detail}
+
+
+def _as_built_detail(view: AgentRunView) -> Optional[str]:
+    cad = view.cad
+    if cad is None or cad.kit_mass_kg is None:
+        return None
+    return f"as built {cad.as_built_mass_kg:.2f} kg"
+
+
+def _cruise_tile(view: AgentRunView, s: dict[str, str]) -> Optional[KpiTile]:
+    if view.aero is not None:
+        measured = next((row["Value"] for row in aero_rows(view.aero) if row["Symbol"] == LD_SYMBOL), None)
+        return _tile("Cruise L/D", measured, f"sized {s.get('Cruise L/D')}" if s.get("Cruise L/D") else None)
+    return _tile("Cruise L/D", s.get("Cruise L/D"), NO_VSPAERO_DETAIL)
+
+
+def kpi_tiles(view: AgentRunView) -> list[KpiTile]:
+    """The headline tiles in display order; none without a sizing."""
+    if view.sizing is None:
+        return []
+    s = dict(sizing_summary(view.sizing))
+    span_detail = f"AR {s['Aspect ratio']} · {s['Wing area']}" if "Aspect ratio" in s and "Wing area" in s else None
+    stall = s.get("Stall speed (SL)")
+    tiles = [_tile("Take-off mass", s.get("MTOW"), _as_built_detail(view)),
+             _tile("Wingspan", s.get("Wingspan"), span_detail),
+             _tile("On station", time_on_station_text(view)),
+             _tile("Loiter speed", s.get("Loiter speed"), f"stall {stall}" if stall else None),
+             _cruise_tile(view, s),
+             _tile("Parts cost", parts_cost_text(view))]
+    return [tile for tile in tiles if tile is not None]
+
+
+def gate_lines(view: AgentRunView) -> list[dict[str, Any]]:
+    """One line per gate, in order: its status and raw detail from the table, plus the plain sentence."""
+    rows = gate_rows(view.gates)
+    return [{"name": row["Gate"], "title": gate_title(row["Gate"]), "status": row["Status"],
+             "sentence": gate_sentence(gate, view), "detail": row["Detail"]}
+            for gate, row in zip(view.gates, rows)]
