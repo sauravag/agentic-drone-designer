@@ -4,6 +4,8 @@ import { META_DOCKER, META_HOST, parseResponse, REFERENCES, RUN_PAGE, SCHEMA, wi
 import { BAD_RESPONSE_MESSAGE } from "./client";
 import { initMission } from "../mission/missionState";
 import { buildRunRequest } from "../mission/selectors";
+import { missionReducer } from "../mission/missionState";
+import { fieldError } from "../sheet/validate";
 import { buildSheetModel } from "../sheet/sheetModel";
 import { asMeta, asParseResponse, asReferences, asRunPage, asRunStart, asSchema } from "./guards";
 
@@ -176,5 +178,16 @@ describe("list and object values (Phase 2 follow-up)", () => {
   test("an object value passes through too", () => {
     const raw = { ...REFERENCES[0], requirements: { site: { lat: 1 } } };
     expect(asReferences([raw])[0]!.requirements.site).toEqual({ lat: 1 });
+  });
+});
+
+describe("a list value in a reference", () => {
+  test("flows unchanged into the run request, and validate calls it invalid on a number field", () => {
+    const raw = { ...REFERENCES[0], requirements: { payload_mass_kg: [1, 2] } };
+    const [reference] = asReferences([raw]);
+    const state = missionReducer(initMission(SCHEMA), { type: "applyReference", reference: reference! });
+    expect(buildRunRequest(state, "quick").requirements.payload_mass_kg).toEqual([1, 2]);
+    const field = buildSheetModel(SCHEMA).byKey.get("payload_mass_kg")!;
+    expect(fieldError(field, [1, 2])).toBe("Enter a number.");
   });
 });

@@ -43,15 +43,20 @@ function yesNo(value: boolean): string {
   return value ? "yes" : "no";
 }
 
+/** Text as is; any other value (a list or object included) as its JSON, never "[object Object]". */
+function asText(value: FieldValue): string {
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
 /** A sheet value as read-only text: option label, yes/no, formatted number, a dash for empty, or the text itself. */
 export function formatFieldValue(field: SheetField | undefined, value: FieldValue): string {
   if (value === null) return EMPTY_VALUE_TEXT;
   if (field?.kind === "choice") {
     // An unknown value stays visible as itself, never swapped for an option.
-    return field.options.find((option) => option.value === value)?.label ?? String(value);
+    return field.options.find((option) => option.value === value)?.label ?? asText(value);
   }
   if (typeof value === "boolean") return yesNo(value);
   if (typeof value === "number") return formatNumber(value, field?.kind === "number" ? field.format : null);
   // A list or object default is never on the sheet, so no note names it; should one, it shows as its JSON text.
-  return typeof value === "string" ? value : JSON.stringify(value);
+  return asText(value);
 }

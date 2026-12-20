@@ -1,10 +1,13 @@
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { JOB_EVENTS, RAW_JOB_EVENTS, sseBody } from "../test/fixtures";
 import { BAD_RESPONSE_MESSAGE } from "./client";
-import { asActiveJobs, asRunStatus, readStreamMessage, toStreamItem } from "./jobEventGuards";
+import { asActiveJobs, asRunStatus, readStreamMessage, resetWarnedKinds, toStreamItem } from "./jobEventGuards";
 
 const BAD_TERMINAL = { error: "bad_response", message: BAD_RESPONSE_MESSAGE, elapsed_s: null };
+
+beforeEach(() => resetWarnedKinds());
+afterEach(() => vi.restoreAllMocks());
 
 function message(id: string | null, event: string, data: unknown) {
   return { id, event, data: typeof data === "string" ? data : JSON.stringify(data) };
@@ -147,7 +150,7 @@ describe("asActiveJobs", () => {
 
   test("a body without a jobs list is bad", () => {
     expect(() => asActiveJobs({})).toThrow(BAD_RESPONSE_MESSAGE);
-    expect(() => asActiveJobs({ jobs: [{ job_id: 1 }] })).toThrow(BAD_RESPONSE_MESSAGE);
+    expect(() => asActiveJobs({ jobs: "x" })).toThrow(BAD_RESPONSE_MESSAGE);
   });
 });
 
@@ -165,5 +168,72 @@ describe("asRunStatus", () => {
 
   test("run status rejects a body without a run id", () => {
     expect(() => asRunStatus({ status: "x" })).toThrow(BAD_RESPONSE_MESSAGE);
+  });
+});
+
+describe("hostile input", () => {
+  test("a clock message never advances seq, even with an id", () => {
+    expect(readStreamMessage({ id: "5", event: "clock", data: '{"elapsed_s": 1}' })).toEqual({
+      item: { kind: "clock", elapsed_s: 1 }, seq: null,
+    });
+  });
+
+  test("an id beyond the safe integers is not a seq", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(readStreamMessage(message("9007199254740992", "queued", { position: 0 }))).toEqual({ item: null, seq: null });
+    expect(readStreamMessage(message("9007199254740991", "queued", { position: 0 })).seq).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
+  test("a leading-zero id is rejected: the server never writes one", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(readStreamMessage(message("007", "queued", { position: 0 }))).toEqual({ item: null, seq: null });
+    expect(readStreamMessage(message("0", "queued", { position: 0 })).seq).toBe(0);
+  });
+
+  test("__proto__ keys do not pollute and are dropped", () => {
+    const text = '{"__proto__": {"polluted": true}, "position": 1, "constructor": {"prototype": {"polluted": true}}}';
+    const read = readStreamMessage({ id: "2", event: "queued", data: text });
+    expect(read.item).toEqual({ seq: 2, kind: "queued", data: { position: 1 } });
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  test("an event named after an Object.prototype member is unknown", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(toStreamItem({ id: "1", event: "constructor", data: "{}" })).toBeNull();
+    expect(toStreamItem({ id: "1", event: "__proto__", data: "{}" })).toBeNull();
+  });
+
+  test("very deep nesting is a malformed event, not a crash", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const deep = "[".repeat(200_000) + "]".repeat(200_000);
+    expect(toStreamItem({ id: "1", event: "log", data: deep })).toBeNull();
+    expect(toStreamItem({ id: "2", event: "done", data: deep })).toMatchObject({ kind: "error", data: BAD_TERMINAL });
+  });
+
+  test("a very long string is kept whole (the server caps it, the guard does not)", () => {
+    const text = "x".repeat(2_000_000);
+    expect(toStreamItem(message("1", "log", { text }))).toMatchObject({ data: { text } });
+  });
+
+  test("the warning for an unknown kind is capped at 80 characters of the kind", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    toStreamItem({ id: "1", event: "k".repeat(5000), data: "{}" });
+    expect(String(warn.mock.calls[0]![0]).length).toBeLessThan(200);
+  });
+
+  test("resetWarnedKinds lets a kind warn again", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    toStreamItem({ id: "1", event: "later", data: "{}" });
+    resetWarnedKinds();
+    toStreamItem({ id: "2", event: "later", data: "{}" });
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("asActiveJobs with one bad row", () => {
+  test("one malformed row drops only that row", () => {
+    const row = { job_id: "j1", state: "running", run_id: "r1", mission_name: "Coast" };
+    const jobs = asActiveJobs({ jobs: [row, { job_id: 7 }, "junk", null, { ...row, job_id: "j2" }] });
+    expect(jobs.map((j) => j.job_id)).toEqual(["j1", "j2"]);
   });
 });

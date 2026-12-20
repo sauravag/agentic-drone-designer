@@ -36,7 +36,10 @@ const CARD_TONES: readonly CardTone[] = ["ok", "fail", "info"];
 const ACTIVE_STATES: readonly ActiveJob["state"][] = ["queued", "running"];
 /** The seq of a terminal event whose id is unreadable: later than any real event, so it always applies. */
 export const BAD_TERMINAL_SEQ = Number.MAX_SAFE_INTEGER;
+const MAX_LOGGED_KIND_CHARS = 80;
 const warnedKinds = new Set<string>();
+/** An id is canonical decimal digits, as the server writes it: "007" is not seq 7. */
+const SEQ_TEXT = /^(0|[1-9]\d*)$/;
 
 function bad(): never {
   throw new Malformed();
@@ -68,7 +71,7 @@ function nullableOrAbsent<T>(check: (raw: unknown) => T): (raw: unknown) => T | 
 }
 
 function seqOf(id: string | null): number | null {
-  if (id === null || !/^\d+$/.test(id)) return null;
+  if (id === null || !SEQ_TEXT.test(id)) return null;
   const seq = Number(id);
   return Number.isSafeInteger(seq) ? seq : null;
 }
@@ -160,15 +163,20 @@ function readClock(text: string): ClockReading {
   return { kind: "clock", elapsed_s: num(obj(parseJson(text)).elapsed_s) };
 }
 
+/** For tests: forgets which unknown kinds have warned, so each test sees the first warning. */
+export function resetWarnedKinds(): void {
+  warnedKinds.clear();
+}
+
 function warnUnknownKind(kind: string): void {
   if (warnedKinds.has(kind)) return;
   warnedKinds.add(kind);
-  console.warn(`Ignoring an unknown job event kind: ${kind}`);
+  console.warn(`Ignoring an unknown job event kind: ${kind.slice(0, MAX_LOGGED_KIND_CHARS)}`);
 }
 
 function item(message: SseMessage, seq: number | null): JobEvent | ClockReading | null {
   const { event: kind, data } = message;
-  if (kind === "clock") return readClock(data);
+  if (kind === "clock") return readClock(data); // never carries a seq (see `readStreamMessage`)
   if (!isJobKind(kind)) {
     warnUnknownKind(kind);
     return null;
@@ -182,7 +190,9 @@ function item(message: SseMessage, seq: number | null): JobEvent | ClockReading 
  * A bad-id terminal event has `item.seq = MAX_SAFE_INTEGER` and `seq: null`.
  */
 export function readStreamMessage(message: SseMessage): StreamRead {
-  const seq = seqOf(message.id);
+  // A clock block has no seq whatever its id says. A real event with id 2^53-1 would collide with the sentinel
+  // `BAD_TERMINAL_SEQ`; the server never gets near it, so that needs no handling.
+  const seq = message.event === "clock" ? null : seqOf(message.id);
   try {
     return { item: item(message, seq), seq };
   } catch (error) {
@@ -219,7 +229,14 @@ export function asActiveJobs(raw: unknown): ActiveJob[] {
   return strictly(() => {
     const jobs = obj(raw).jobs;
     if (!Array.isArray(jobs)) return bad();
-    return jobs.map(activeJob).filter((job): job is ActiveJob => job !== null);
+    return jobs.flatMap((row) => {
+      try {
+        const job = activeJob(row);
+        return job === null ? [] : [job];
+      } catch {
+        return []; // one bad row drops only itself
+      }
+    });
   });
 }
 
