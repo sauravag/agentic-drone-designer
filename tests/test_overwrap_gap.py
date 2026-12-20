@@ -12,6 +12,7 @@ from src.schemas.fabrication import DEFAULT_FABRICATION, TubeStock
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.fabrication.fuselage_parts import wing_box_floor_m, wing_box_plate_gap_m
 from src.tools.fabrication.kit_gate import default_station_layout, kit_refusal, kit_refusal_cause
+from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
 from src.tools.fabrication.overwrap import OVERWRAP_GAP_CAUSE, OverwrapGap, size_overwrap
 from src.tools.fabrication.spar_choice import kit_spar_plan
 from src.tools.fabrication.tubes import WRAP_SIDES, KitUnavailable, all_refused, plate_loads
@@ -81,9 +82,11 @@ def test_g1_at_n_6_3_on_its_default_pod_is_refused_at_the_overwrap_with_the_widt
 
 def test_the_kit_gate_reports_the_cause_of_its_refusal() -> None:
     """`kit_refusal_cause` reads the refusal's cause. At 165.9 mm the whole kit's lead refusal is the 12 mm insert
-    root's socket (rank 1 leads the 14 mm root's overwrap gap, rank 0, `tubes.all_refused`; ranks unchanged by 6f2),
-    and the default loads build there."""
+    root's socket (rank 1 leads the 14 mm root's overwrap gap, rank 0, `tubes.all_refused`; ranks unchanged by 6f2).
+    The default loads built there until Task 6; under the V_C gust they are refused there on the socket too, and
+    build on the kit pod the search widens to (180.9 mm; Task 17, task17-logs/d/saved-g1-kit-probe.log)."""
     _, sizing, bom = saved_kit_design("g1")
     assert kit_refusal_cause(sizing, bom, G1_FITTED_POD_M, OVER) == "socket"
     assert kit_refusal(sizing, bom, G1_FITTED_POD_M, OVER).startswith("no stock tube can sleeve the 12 mm spar tube")
-    assert kit_refusal_cause(sizing, bom, G1_FITTED_POD_M, S) is None
+    assert kit_refusal_cause(sizing, bom, G1_FITTED_POD_M, S) == "socket"
+    assert kit_refusal_cause(sizing, bom, kit_fuselage_diameter_m(sizing, bom, S), S) is None

@@ -22,6 +22,20 @@ from src.tools.fabrication.tubes import PIN_CHORD_FRACTION  # the pin's aftmost 
 from tests.reference_designs import RAPTOR_EPP_LIGHT_PUSHER_RATING_MS, RAPTOR_EPP_PUSHER_RATING_MS  # noqa: F401
 
 
+# Task 17 group (d), coordinator ruling 2026-12-20 (option 2): a D-BOX STAND-IN, not a design figure. `stiffen_spar`
+# adds the balsa D-box (R45) only when the bare spar fails aileron reversal; under the V_C wing gust (Task 6) every
+# reference wing root is stiff enough bare (saved g1: inserts, no D-box; saved g1_hand: 28x24 root, no D-box; g1_hand
+# at its lever end: 24x20 root, no D-box; task17-logs/d/live-1.log, d/dbox-standin-probe.log; notes Task 9 table). The
+# D-box path is still live product behaviour for wings that fail reversal, so the D-box tests run on saved g1_hand with
+# the carbon tube shear modulus scaled to 0.6 of the default: its bare spar then fails reversal and the ladder's 2.5 mm
+# sheet cures it, and the kit builds (x0.4 and below: too flexible even with the 3 mm sheet). A stock-list cut cannot
+# do it: without the 28x24 (or the 25x23 / 24x20) tubes no stock sleeve carries the 207 N·m socket moment
+# (d/dbox-standin-probe.log). Test-scoped: the product's settings and stock are unchanged.
+DBOX_STAND_IN_SHEAR_MODULUS_FACTOR: float = 0.6
+DBOX_STAND_IN_SETTINGS: FabricationSettings = DEFAULT_FABRICATION.model_copy(update={
+    "carbon_shear_modulus_pa": DEFAULT_FABRICATION.carbon_shear_modulus_pa * DBOX_STAND_IN_SHEAR_MODULUS_FACTOR})
+
+
 def _synthetic_aero(layout: AircraftLayout, np_offset_mac: float = 0.25) -> AeroStabilityOutput:
     """Stand-in for VSPAERO so packing can be tested without OpenVSP."""
     return AeroStabilityOutput(

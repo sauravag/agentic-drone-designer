@@ -50,7 +50,7 @@ from src.tools.structures.spar_tube import epp_wing_spar, wing_spar_mass_kg
 from src.ui.examples import G1_EPP_HAND
 from tests.as_built_fixtures import cad, kit_sizing
 from tests.reference_designs import G1_EPP_HAND_GUST_RATING_MS, rated
-from tests.cad_helpers import _fitted_layout, _test_battery, real_components
+from tests.cad_helpers import build_matched_kit, _fitted_layout, _test_battery, real_components
 from tests.reference_designs import saved_kit_design
 
 S: Final[FabricationSettings] = DEFAULT_FABRICATION
@@ -102,8 +102,11 @@ def g1_over() -> Kit:
 
 
 @pytest.fixture(scope="module")
-def g1_plain() -> Kit:
-    return _g1_kit(S)
+def g1_plain(lever_end_designs) -> Kit:
+    """Task 17 group (d): under the V_C gust saved g1's kit takes inserts (12x10 root, 10x8 step), so the plain kit is
+    g1 at its capacity levers' end (root x1.06, `LEVER_END_KNOBS`: a plain 16x14 root,
+    task17-logs/d/kit-records-probe.log)."""
+    return build_matched_kit(lever_end_designs, "g1")
 
 
 @dataclasses.dataclass(frozen=True)

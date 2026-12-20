@@ -34,9 +34,12 @@ FORCE_NEEDING_6MM_PLAIN = 0.95 * PIN_ALLOW * 0.006 * THINNEST_PIN_SHEET_M
 # Task 7 (K-40..K-45): matched g1's 4 mm pin on master 1b5fc51 sat at 70 % chord, where its root doubler gives
 # e/d 1.22. Its wing bolt is now an M3 at 37.5 % chord (the M5 at 47.5 % broke the sourced e/d) and its pin passes at
 # 45 % on the 3 mm rod, the load being the root torque (11.2525 N x 45 % chord) over the 7.5 % chord lever to the bolt.
-G1_BOLT = BoltPlan(M3, 0.375)
-G1_PIN = PinPlan(rod_m=0.003, load_n=pytest.approx(11.252450677 * 0.45 / 0.075, rel=1e-6), plate_boss=False,
-                 root_boss=False, chord_fraction=0.45)
+# Task 17 group (d): g1 at its capacity levers' end (root x1.06, LEVER_END_KNOBS; at the default knobs the V_C gust
+# refuses its kit). Was M3 at 37.5 % and a 3 mm pin at 45 % carrying 11.252450677 x 0.45 / 0.075 N (67.51 N) on the
+# default-knob g1; measured on the lever-end g1, task17-logs/d/g1-pin-probe.log
+G1_BOLT = BoltPlan(M3, 0.475)
+G1_PIN = PinPlan(rod_m=0.003, load_n=pytest.approx(67.45394108207121, rel=1e-6), plate_boss=False,
+                 root_boss=False, chord_fraction=0.4)
 
 
 def square_face(side_m: float) -> bd.Face:
@@ -49,10 +52,10 @@ def test_pin_ladder_reaches_new_rods_plain_first():
     assert plan.rod_m == 0.006 and not (plan.plate_boss or plan.root_boss)
 
 
-def test_g1_pin_passes_at_its_chosen_station(designs):
+def test_g1_pin_passes_at_its_chosen_station(lever_end_designs):
     """Task 7 (K-40 rewrites "g1's pin unchanged"): g1's pin passes edge distance, net section and bearing at its
     chosen station."""
-    kit = build_matched_kit(designs, "g1")
+    kit = build_matched_kit(lever_end_designs, "g1")
     assert (kit.spar.bolt, kit.spar.pin) == (G1_BOLT, G1_PIN)
     _assert_built_pin_holes_meet_the_edge_distance(kit)  # fix round 1 (I1): measured on the built parts
 

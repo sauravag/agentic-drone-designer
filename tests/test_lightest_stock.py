@@ -83,8 +83,11 @@ def test_a_heavier_passing_rod_never_makes_the_built_up_tail_spar_heavier(moment
 # buildable root for these, so the selector must not move them.
 REFERENCE_ROOTS: dict[str, tuple[tuple[float, float], tuple[float, float]]] = {
     "g1": ((0.014, 0.012), (0.016, 0.014)),
-    "g1_vtail": ((0.014, 0.012), (0.016, 0.014)),
-    "g1_hand": ((0.020, 0.016), (0.022, 0.020)),
+    # Task 6 (Task 17 re-pin): under the V_C gust g1_vtail's root steps 14x12 -> 16x14 (with bonded inserts; socket
+    # 16x14 -> 18x16) and saved g1_hand's 20x16 -> 28x24 (socket 22x20 -> 32x28; its 24x20 overwrap does not fit the
+    # plates, task17-logs/d/two-roots-probe.log); measured, task17-logs/full2/shard_ar.log
+    "g1_vtail": ((0.016, 0.014), (0.018, 0.016)),
+    "g1_hand": ((0.028, 0.024), (0.032, 0.028)),
 }
 NARROW_ROOT = TubeStock(od_m=0.010, id_m=0.008)
 WIDE_ROOT = TubeStock(od_m=0.012, id_m=0.010)
@@ -195,19 +198,20 @@ NARROW_HEAVY_STOCK = S.model_copy(update={"tubes": tuple(sorted(
 MARGINAL_CRUISE_MS = 18.5
 
 
-def test_custom_stock_where_od_order_is_not_mass_order_builds_the_lighter_root(kit_designs: dict):
-    from src.tools.fabrication.build_kit import stiffened_spar_plan  # CAD stack (M5)
-    from src.tools.fabrication.spar_choice import kit_spar_plan
-    from tests.cad_helpers import _fitted_layout
-
-    sizing, bom = kit_designs["g1"]
-    sizing = sizing.model_copy(update={"v_cruise_ms": MARGINAL_CRUISE_MS})
-    layout = _fitted_layout(sizing, bom)
-    airfoil = load_airfoil(layout.airfoil)
-    od_first = kit_spar_plan(sizing, layout, airfoil, NARROW_HEAVY_STOCK).segments[0].tube
-    spar = stiffened_spar_plan(sizing, layout, airfoil, NARROW_HEAVY_STOCK)
-    assert (od_first.od_m, od_first.id_m) == (0.013, 0.0108)
-    assert (spar.segments[0].tube.od_m, spar.segments[0].tube.id_m, spar.dbox) == (0.014, 0.012, False)
+def test_custom_stock_where_od_order_is_not_mass_order_builds_the_lighter_root():
+    """Constructed-stock logic test (Task 17 group (d), coordinator ruling; was a build-chain test on saved g1 at
+    MARGINAL_CRUISE_MS). Under the V_C gust no design builds a narrower-but-heavier root: saved g1 builds no root on
+    NARROW_HEAVY_STOCK (the 13 mm tube needs x1.13 at y = 0.104 m), g1 at its levers' end only 16x14, and custom
+    narrow-heavy tubes fail outboard or at the socket (task17-logs/d/root-choice-probe*.log,
+    d/root-choice-custom-probe.log). So the ordering itself is tested on the selector: of NARROW_HEAVY_STOCK's 13 x 10.8
+    mm root (first in OD order, 52.4 mm^2) and the stock 14 x 12 mm (52.0 mm^2), both buildable, the lighter wins."""
+    narrow_heavy, wide_light = TubeStock(od_m=0.013, id_m=0.0108), TubeStock(od_m=0.014, id_m=0.012)
+    assert narrow_heavy in NARROW_HEAVY_STOCK.tubes and wide_light in NARROW_HEAVY_STOCK.tubes
+    assert narrow_heavy.area_m2 > wide_light.area_m2  # OD order is not mass order
+    od_first = tuple(sorted((wide_light, narrow_heavy), key=lambda t: t.od_m))
+    assert od_first[0] == narrow_heavy
+    chosen = lightest_buildable(od_first, lambda root: root, lambda root: root.area_m2, none_fits=NO_ROOT)
+    assert chosen == wide_light
 
 
 # ------------------------------------------------------------------------ K-36: the lift boom (ruling L-3) ---

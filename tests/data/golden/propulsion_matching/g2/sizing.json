@@ -362,7 +362,9 @@
   "telemetry: builder-supplied regulator (BEC/DC-DC), price not found, 14 g (estimate, in the wiring mass); regulated rail: the part's input range not found - the builder sets the output to its rated input (12 V is the wiring estimate)",
   "payload: builder-supplied regulator (BEC/DC-DC), price not found, 25 g (estimate, in the wiring mass); regulated rail: the part's input range not found - the builder sets the output to its rated input (12 V is the wiring estimate)"
  ],
+ "root_thickness_scale": 1.0,
  "rotor_diameter_m": 0.7112,
+ "service_ceiling_m": 500.0,
  "sizing_notes": [
   "battery pack Li-ion 18650 high-drain 2.5Ah 12S20P (10.801 kg, 2160 Wh) settled after 1 pack pass(es); pass budget 12 propulsion passes x (1 + 12) = 156 sizings"
  ],

@@ -414,23 +414,25 @@ def test_inset_rib_shrinks_only_ahead_of_the_web(g2_kit_inputs):
     assert inset_face.cut(plain).area < 1e-9  # the inset outline lies inside the plain one
 
 
-def test_every_dbox_wing_rib_keeps_its_spar_web(g1_hand_kit_inputs):
+def test_every_dbox_wing_rib_keeps_its_spar_web(dbox_stand_in_kit_inputs):
+    # D-box stand-in (Task 17, coordinator ruling): no reference wing needs a D-box under the V_C gust; see cad_helpers.DBOX_STAND_IN_SETTINGS
     # Arrange. Task 7: on saved g1_hand's D-box wing (saved g2's kit refuses at WR-01)
-    layout, _, spar, settings = g1_hand_kit_inputs
+    layout, _, spar, settings = dbox_stand_in_kit_inputs
     assert spar.dbox
     # Act
-    ribs = wing_ribs(*g1_hand_kit_inputs)
+    ribs = wing_ribs(*dbox_stand_in_kit_inputs)
     # Assert: every spar hole (the first hole of WR-/WL- ribs) keeps MIN_WEB_M to the outline and other holes
     assert any(p.label.startswith("WL-") for p in ribs)
     _assert_minimum_webs([p for p in ribs if p.label[:3] in ("WR-", "WL-")])
 
 
-def test_dbox_ribs_are_smaller_than_the_plain_ones(g1_hand_kit_inputs):
+def test_dbox_ribs_are_smaller_than_the_plain_ones(dbox_stand_in_kit_inputs):
+    # D-box stand-in (Task 17, coordinator ruling): no reference wing needs a D-box under the V_C gust; see cad_helpers.DBOX_STAND_IN_SETTINGS
     # Arrange. Task 7: on saved g1_hand's D-box wing (saved g2's kit refuses at WR-01)
-    layout, airfoil, spar, settings = g1_hand_kit_inputs
+    layout, airfoil, spar, settings = dbox_stand_in_kit_inputs
     plain_spar = dataclasses.replace(spar, dbox_thickness_m=None)
     # Act
-    boxed, plain = wing_ribs(*g1_hand_kit_inputs), wing_ribs(layout, airfoil, plain_spar, settings)
+    boxed, plain = wing_ribs(*dbox_stand_in_kit_inputs), wing_ribs(layout, airfoil, plain_spar, settings)
     # Assert
     assert sum(p.area_m2 * p.quantity for p in boxed) < sum(p.area_m2 * p.quantity for p in plain)
 
@@ -449,11 +451,12 @@ def test_tail_ribs_are_not_inset(g2_kit_inputs, kit_designs):
     assert _thickness_at(root.outline, 0.10 * chord) == pytest.approx(_thickness_at(plain, 0.10 * chord), abs=1e-5)
 
 
-def test_a_real_wing_rib_steps_at_the_dbox_web(g1_hand_kit_inputs):
+def test_a_real_wing_rib_steps_at_the_dbox_web(dbox_stand_in_kit_inputs):
+    # D-box stand-in (Task 17, coordinator ruling): no reference wing needs a D-box under the V_C gust; see cad_helpers.DBOX_STAND_IN_SETTINGS
     # Arrange: WR-02's own outline against the plain profile at its chord
     # Task 7: on saved g1_hand's D-box wing (saved g2's kit refuses at WR-01)
-    layout, airfoil, spar, settings = g1_hand_kit_inputs
-    rib = ribs_by_label(wing_ribs(*g1_hand_kit_inputs))["WR-02"]
+    layout, airfoil, spar, settings = dbox_stand_in_kit_inputs
+    rib = ribs_by_label(wing_ribs(*dbox_stand_in_kit_inputs))["WR-02"]
     y = rib.location.position.Y
     chord = layout.wing.chord_at(y)
     web_x = dbox_web_x_m(chord, spar_member_at(spar, y).od_m, settings)

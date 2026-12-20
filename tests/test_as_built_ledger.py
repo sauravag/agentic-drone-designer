@@ -40,15 +40,15 @@ def g1_built(g1_base: SizingOutput) -> SizingOutput:
 # --------------------------------------------------------------------------------------------- ledger ---
 # Task 13: the brief's "g2" builds no kit (the live g2 is Group 3, above the kit cap, K-54); g1_hand builds one.
 @pytest.mark.parametrize("case", ["g1", "g1_vtail", "g1_epp_hand", "g1_hand"])
-def test_every_kit_item_maps_once_and_sums_to_kit_mass(case, designs):
-    kit = build_matched_kit(designs, case)
+def test_every_kit_item_maps_once_and_sums_to_kit_mass(case, lever_end_designs):
+    kit = build_matched_kit(lever_end_designs, case)
     ledger = kit_ledger(kit, gear_kg=0.0, wiring_kg=0.0, settings=S)
     assert sum(ledger.values()) == pytest.approx(kit_mass_kg(kit, S), rel=1e-9)
     assert set(ledger) <= set(BUILT_KEYS)
 
 
-def test_gear_and_wiring_are_booked_under_their_keys(designs):
-    kit = build_matched_kit(designs, "g1")
+def test_gear_and_wiring_are_booked_under_their_keys(lever_end_designs):
+    kit = build_matched_kit(lever_end_designs, "g1")
     ledger = kit_ledger(kit, gear_kg=GEAR_KG, wiring_kg=WIRING_KG, settings=S)
     assert ledger["landing_gear"] == GEAR_KG and ledger["wiring"] == WIRING_KG
     assert sum(ledger.values()) == pytest.approx(kit_mass_kg(kit, S) + GEAR_KG + WIRING_KG, rel=1e-9)
@@ -57,8 +57,8 @@ def test_gear_and_wiring_are_booked_under_their_keys(designs):
 
 
 @pytest.mark.parametrize("gear_kg, wiring_kg", [(-0.1, 0.0), (0.0, math.nan), (math.inf, 0.0)])
-def test_ledger_rejects_a_bad_gear_or_wiring_mass(designs, gear_kg, wiring_kg):
-    kit = build_matched_kit(designs, "g1")
+def test_ledger_rejects_a_bad_gear_or_wiring_mass(lever_end_designs, gear_kg, wiring_kg):
+    kit = build_matched_kit(lever_end_designs, "g1")
     with pytest.raises(ValueError):
         kit_ledger(kit, gear_kg=gear_kg, wiring_kg=wiring_kg, settings=S)
 

@@ -65,7 +65,10 @@ def test_g1_kit_lines_with_the_default_price_list(kit):
     assert [ln.label for ln in lines.values() if not ln.is_priced] == []
     assert all(ln.group == "airframe" and ln.cost_basis in (None, "kit") for ln in lines.values())
     # Task 7: g1's anti-rotation pins moved to the 3 mm rod (K-42), so the 4 mm rod line shrank to its other uses
-    assert lines["Carbon rod 4 mm"].cost_low_usd == pytest.approx(0.264260272245577 * 4.31)
+    # Task 17 re-pin: 0.264260 m x 4.31 USD/m -> 0.392588 m (1.13896 -> 1.69205 USD). Task 10's tail flutter moves
+    # saved g1's htail spar from the 3 mm to the 4 mm rod and its fin from the 4 mm rod to a 6x4 tube (Task 6 moved
+    # it 1.1390 -> 1.1169 first); measured, task17-logs/full2/shard_ar.log
+    assert lines["Carbon rod 4 mm"].cost_low_usd == pytest.approx(1.6920549801610285)
     assert lines["Carbon rod 3 mm"].is_priced
     assert lines["Glue allowance"].cost_low_usd == pytest.approx(27.78)
 

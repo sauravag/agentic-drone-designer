@@ -80,12 +80,23 @@ def _segment_at(plan: SparPlan, y_m: float) -> SparSegment:
 
 
 # --------------------------------------------------------------------------- fallback only ---
-def test_a_design_that_passes_gets_no_inserts(g1):
-    plan = kit_spar_plan(*g1, S)
+@pytest.fixture(scope="module")
+def g1_plain(lever_end_designs):
+    """Task 17 group (d): under the V_C gust saved g1 needs inserts (its 12x10 root and 10x8 step), so the "passes
+    plain" premise moves to g1 at its capacity levers' end (root x1.06, `LEVER_END_KNOBS`): a plain 16x14 root
+    (task17-logs/d/kit-records-probe.log)."""
+    sizing, bom = lever_end_designs["g1"]
+    layout = _fitted_layout(sizing, bom)
+    return sizing, layout, load_airfoil(layout.airfoil)
+
+
+def test_a_design_that_passes_gets_no_inserts(g1_plain):
+    plan = kit_spar_plan(*g1_plain, S)
     assert all(segment.inserts == () for segment in plan.segments)
 
 
-def test_lightest_root_uses_inserts_only_when_no_plain_root_passes(g1, monkeypatch):
+def test_lightest_root_uses_inserts_only_when_no_plain_root_passes(g1_plain, monkeypatch):
+    g1 = g1_plain
     def refuse(*_args, **_kwargs):
         raise AssertionError("insert_roots called although a plain root passes")
 

@@ -78,14 +78,17 @@ KIT_CASES: list[str] = ["g1"]
 # Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
 G2_PIN_REFUSAL = (
     "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5 at 27.5 to 50 % searched), passes; pin: no station from "
-    "70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.50 (anti-rotation pin hole edge distance 9.8 mm < "
-    "16.3 mm (e/d 1.50 < 2.5, ANC-18 2.9050))")
-# Task 7 (K-40..K-45): the same for saved g2_vtail (best e/d 1.37).
+    "70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.49 (anti-rotation pin hole edge distance 9.7 mm < "
+    "16.3 mm (e/d 1.49 < 2.5, ANC-18 2.9050))")  # Task 6 (Task 17 re-pin): e/d 1.50 -> 1.49, the pin takes the gust
+# Task 7 (K-40..K-45): the same for saved g2_vtail (best e/d 1.37; Task 6: now refused at its socket first).
 # Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
-G2_VTAIL_PIN_REFUSAL = (
-    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5 at 27.5 to 50 % searched), passes; pin: no station from "
-    "70 % to 20 % chord passes, the best, 65 % chord, gives e/d 1.37 (anti-rotation pin hole edge distance 11.7 mm < "
-    "21.2 mm (e/d 1.37 < 2.5, ANC-18 2.9050))")
+# Task 6 (Task 17 re-pin): under the V_C gust saved g2_vtail's kit is refused at its fuselage socket (445 N·m
+# centreline moment on its insert roots) before the root doubler's pin; was WR-01's e/d 1.37 pin refusal
+G2_VTAIL_SOCKET_REFUSAL = (
+    "no stock tube can sleeve the 24 mm spar tube as a fuselage socket and carry the 445 N·m centreline moment (the "
+    "24 mm root carries bonded inserts) (the 24x20 mm root; the other roots tried were refused too: 28x24 mm: no "
+    "stock tube can sleeve the 28 mm spar tube as a fuselage socket and carry the 445 N·m centreline moment (the 28 mm "
+    "root carries bonded inserts))")
 
 
 def test_saved_g2_kit_refuses_at_its_root_doubler(kit_designs, g2_kit_inputs):
@@ -170,9 +173,10 @@ def test_every_part_fits_the_bed(g1_kit, g1_hand_kit):
 
 def test_joins_describe_every_split(g1_kit, g1_hand_kit):
     # Task 7: saved g2's kit refuses at WR-01 (`test_saved_g2_kit_refuses_at_its_root_doubler`).
-    # Task 8: K-51 -- g1's crutch fits the bed whole now (its nose rail slivers are trimmed: 601.0 -> 586.8 mm), so
-    # g1 has no joins; g1_hand's crutch still splits and keeps this covered
-    assert g1_kit.joins == () and "C-1" in {p.label for p in g1_kit.parts}
+    # Task 8: K-51 -- g1's crutch fitted the bed whole (its nose rail slivers trimmed: 601.0 -> 586.8 mm). Task 6
+    # (Task 17 re-pin): saved g1's kit pod widens 165.9 -> 180.9 mm for its 6-layer overwrap under the V_C gust, its
+    # crutch grows to 596.3 mm (> the 590 mm usable bed) and splits again (task17-logs/d/saved-g1-kit-probe.log)
+    assert g1_kit.joins == ("C-1a + C-1b: dovetail + doubler C-1-D1 at x = 0.409 m",)
     for kit in (g1_kit, g1_hand_kit):
         assert kit.joins == join_notes(kit.parts) and len({p.label for p in kit.parts}) == len(kit.parts)
     assert g1_hand_kit.joins
@@ -444,11 +448,12 @@ def test_g2_lift_booms_are_stiff_enough(g2_lift_booms):
 
 
 # ------------------------------------------------------------------------------------------- D-box (R45) ---
-def test_dbox_covering_area_and_mass(kit_designs, g1_hand_kit_inputs):
+def test_dbox_covering_area_and_mass(kit_designs, dbox_stand_in_kit_inputs):
     # Arrange: a non-default wood density, so a missing areal-density mapping cannot pass by coincidence
-    # Task 7: on saved g1_hand's D-box wing (saved g2's kit refuses at WR-01)
-    layout, airfoil, _, _ = g1_hand_kit_inputs
-    settings = SETTINGS.model_copy(update={"stringer_density_kg_m3": 200.0})
+    # Task 7: on saved g1_hand's D-box wing (saved g2's kit refuses at WR-01). D-box stand-in (Task 17, coordinator
+    # ruling): under the V_C gust no reference wing needs a D-box; see cad_helpers.DBOX_STAND_IN_SETTINGS
+    layout, airfoil, _, stand_in = dbox_stand_in_kit_inputs
+    settings = stand_in.model_copy(update={"stringer_density_kg_m3": 200.0})
     kit = build_kit(kit_designs["g1_hand"][0], layout, airfoil, _placed(kit_designs, "g1_hand", layout), settings)
     # Act
     by = {i.name: i for i in kit_mass_items(kit, settings)}
@@ -463,10 +468,18 @@ def test_dbox_covering_area_and_mass(kit_designs, g1_hand_kit_inputs):
     assert by["glue_hardware"].mass_kg == pytest.approx(settings.glue_fraction * glue_base, rel=1e-9)
 
 
-def test_dbox_strip_spans_the_leading_edge_to_the_web_on_both_panels(g1_hand_kit, g1_hand_kit_inputs):
-    # Arrange (Task 7: on saved g1_hand's D-box wing; saved g2's kit refuses at WR-01)
-    layout, _, spar, settings = g1_hand_kit_inputs
-    cover = next(c for c in g1_hand_kit.covering if c.kind == "dbox")
+@pytest.fixture(scope="module")
+def dbox_stand_in_kit(kit_designs, dbox_stand_in_kit_inputs):
+    """Saved g1_hand's kit with the D-box stand-in settings (Task 17, coordinator ruling: under the V_C gust no
+    reference wing needs a D-box; `cad_helpers.DBOX_STAND_IN_SETTINGS`)."""
+    layout, airfoil, _, settings = dbox_stand_in_kit_inputs
+    return build_kit(kit_designs["g1_hand"][0], layout, airfoil, _placed(kit_designs, "g1_hand", layout), settings)
+
+
+def test_dbox_strip_spans_the_leading_edge_to_the_web_on_both_panels(dbox_stand_in_kit, dbox_stand_in_kit_inputs):
+    # Arrange (Task 7: on saved g1_hand's D-box wing; saved g2's kit refuses at WR-01). D-box stand-in (Task 17)
+    layout, _, spar, settings = dbox_stand_in_kit_inputs
+    cover = next(c for c in dbox_stand_in_kit.covering if c.kind == "dbox")
     wing, root = layout.wing, spar.joint_y_m
     c_root = wing.chord_at(root)
     web_x = wing.x_le_root_m + dbox_web_x_m(c_root, spar_member_at(spar, root).od_m, settings)
@@ -517,7 +530,8 @@ def _vtail_placed(bom, layout) -> tuple:
 
 # Before Task 6 (kit-fix) the heavier G2 V-tail (21.5 kg) failed two wing rules (the R31 pin on a 5 mm rod; reversal
 # with the 1.5 mm D-box); Task 6's 6 mm rod and D-box ladder built it, on a pin hole at e/d 1.04 / 1.69 (M5). Task 7's
-# sourced edge distance and pin station refuse it again (`test_g2_vtail_kit_refuses_at_its_root_doubler`).
+# sourced edge distance and pin station refuse it again; since Task 6 the gust refuses it at its socket
+# (`test_g2_vtail_kit_refuses_at_its_socket`).
 VTAIL_SETTINGS = {"g1": SETTINGS, "g2": SETTINGS}
 
 
@@ -533,8 +547,7 @@ def _vtail_case(design, case: str) -> VTailCase:
     return VTailCase(sizing, bom, layout, placed, kit)
 
 
-# Task 7: the G2 V-tail's kit refuses at WR-01 (`test_g2_vtail_kit_refuses_at_its_root_doubler`); g1 keeps the V-tail
-# kit covered.
+# Task 7: the G2 V-tail's kit refuses (`test_g2_vtail_kit_refuses_at_its_socket`); g1 keeps the V-tail kit covered.
 VTAIL_CASES: list[str] = ["g1"]
 
 
@@ -543,14 +556,14 @@ def vtail_kits(vtail_g1) -> dict[str, VTailCase]:
     return {"g1": _vtail_case(vtail_g1, "g1")}
 
 
-def test_g2_vtail_kit_refuses_at_its_root_doubler(vtail_g2):
-    """Task 7 (M5; was "builds with the default rod stock" on a 6 mm pin at e/d 1.04 / 1.69): the heavier G2 V-tail's
-    root torque, carried as a couple with the wing bolt (K-41), overloads every stock rod at every pin station, so the
-    kit refuses naming the root doubler."""
+def test_g2_vtail_kit_refuses_at_its_socket(vtail_g2):
+    """Task 7 (M5; was "builds with the default rod stock" on a 6 mm pin at e/d 1.04 / 1.69): the kit refused naming
+    the root doubler. Task 6 / Task 17 (was `test_g2_vtail_kit_refuses_at_its_root_doubler`): the V_C gust's
+    centreline moment now refuses it earlier, at the fuselage socket of every insert root."""
     layout = _vtail_layout(vtail_g2, "g2")
     with pytest.raises(KitUnavailable) as err:
         build_kit(vtail_g2[0], layout, load_airfoil(layout.airfoil), _vtail_placed(vtail_g2[1], layout), SETTINGS)
-    assert str(err.value) == G2_VTAIL_PIN_REFUSAL
+    assert str(err.value) == G2_VTAIL_SOCKET_REFUSAL
 
 
 def _vtail_surface(layout):
@@ -566,7 +579,9 @@ def test_tractor_kit_unchanged_after_generalisation():
 
     for case in ("g1_kit", "g1", "g2"):
         assert _kit_text(case) == (GOLDEN_DIR / case / "kit.json").read_text(), case
-    assert json.loads(_kit_text("g1"))["parts"]
+    # Task 6 (Task 17 re-pin): at the default knobs the V_C gust refuses g1's kit (no socket sleeves its insert roots
+    # at 56 N·m), so its snapshot is the readable reason; g1_kit carries the tractor kit geometry, with root inserts
+    assert set(json.loads(_kit_text("g1"))) == {"no_kit"}
     assert set(json.loads(_kit_text("g1_kit"))) == {"parts", "tubes"}  # Task 7: a full kit (was {"no_kit"})
 
 
@@ -683,9 +698,18 @@ def test_boom_end_motor_reaching_back_into_its_plate_is_unavailable(vtail_kits):
         build_kit(c.sizing, c.layout, load_airfoil(c.layout.airfoil), placed, SETTINGS)
 
 
+# Task 6 (Task 17 re-pin): under the V_C gust saved g1's 12x10 root member and its 10x8 step take bonded inserts, so
+# its build sheet carries their two bond notes (was none; task17-logs/d/saved-g1-kit-probe.log)
+SAVED_G1_INSERT_NOTES = (
+    "Bond the 12x10 mm inserts SP-L1-I1 / SP-R1-I1 inside SP-L1 / SP-R1 from the root end to 148 mm (full-length "
+    "epoxy) before the member goes in; they carry part of the root bending.",
+    "Bond the 10x8 mm inserts SP-L2-I1 / SP-R2-I1 inside SP-L2 / SP-R2 from the root end to 96 mm (full-length "
+    "epoxy) before the member goes in; they carry part of the bending at the step at y = 203 mm.")
+
+
 def test_boom_end_pusher_notes_the_motor_wiring(vtail_kits, g1_kit):
     assert BOOM_MOTOR_WIRING_NOTE in vtail_kits["g1"].kit.notes
-    assert g1_kit.notes == ()  # the tractor's build sheet is unchanged
+    assert g1_kit.notes == SAVED_G1_INSERT_NOTES  # the tractor's build sheet has no motor wiring note
 
 
 def test_folding_prop_note_for_hand_launched_pusher(vtail_kits):
@@ -700,7 +724,7 @@ def test_folding_prop_note_for_hand_launched_pusher(vtail_kits):
 
 def test_folding_prop_note_follows_the_flag_for_a_tractor_too(g1_kit):
     """Controller ruling (Task 6): any hand-launched aircraft whose tip is below the belly line folds its prop."""
-    assert with_clearance_notes(g1_kit, True).notes == (FOLDING_PROP_NOTE,)
+    assert with_clearance_notes(g1_kit, True).notes == (*SAVED_G1_INSERT_NOTES, FOLDING_PROP_NOTE)
     assert with_clearance_notes(g1_kit, False) == g1_kit
 
 
@@ -748,7 +772,7 @@ def test_skin_governed_vtail_root_still_meets_its_root_block(vtail_g1):
 
 
 # ------------------------------------------------------------ V-tail root inside the tail cone (M5 ruling) ---
-# Task 7: the G2 V-tail's kit refuses at WR-01 (`test_g2_vtail_kit_refuses_at_its_root_doubler`); g1 keeps this covered.
+# Task 7: the G2 V-tail's kit refuses (`test_g2_vtail_kit_refuses_at_its_socket`); g1 keeps this covered.
 @pytest.mark.parametrize("case,station,in_pod", [("g1", 0.30, True), ("g1", 0.35, False)])
 def test_vtail_root_block_in_the_tail_cone_clears_every_part(case, station, in_pod, request):
     """Where the V-tail root chord lies over the pod's tail cone (the skin sets its root station), VR-1, the root ribs
@@ -813,10 +837,12 @@ def test_matched_reference_designs_build_no_kit_and_say_why(case, designs):
         build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, SETTINGS)
 
 
-def test_g1_builds_its_kit_again(designs):
-    sizing, bom = designs["g1"]
+def test_g1_builds_its_kit_again(lever_end_designs):
+    """Task 17 group (d): at the default knobs the V_C gust refuses the live g1's kit (no socket sleeves its insert
+    roots); at its capacity levers' end, root x1.06 (`LEVER_END_KNOBS`), it builds again."""
+    sizing, bom = lever_end_designs["g1"]
     layout = _fitted_layout(sizing, bom)
-    placed = (*real_components(designs, "g1", layout), *components.vtol_motors(bom, layout))
+    placed = (*real_components(lever_end_designs, "g1", layout), *components.vtol_motors(bom, layout))
     assert build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, SETTINGS).parts
 
 

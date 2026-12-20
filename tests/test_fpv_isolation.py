@@ -30,7 +30,8 @@ from tests.reference_designs import G1_ELECTRIC_FW
 # feat/later-queue Task 15 (Step 2, Docker goldens): g1/vsp_geometry.json regenerated in Docker; it follows g1's layout,
 # which moved at Task 7 (K-36, L-2) and its fix round (L-6/L-8): span 2.029 -> 1.977 m (same notes file).
 # gust-flutter Task 6c2: g1 sizing/layout/vsp_geometry moved (MTOW 4.06142 -> 4.06178 kg): overwrap joiner lap sized on the DP460 composite row, 6.89 MPa, not the aluminium round-down 15 MPa (user decision 2026-12-17).
-FIXED_WING_GOLDEN_DIGEST: Final[str] = "5fb74f177140bb8316d63b797b56b021efdca60980896d678ca65f97051617e3"
+# gust-flutter Task 17 (group (d)): g1 sizing/layout/kit/vsp_geometry moved (the V_C wing gust refuses g1's kit at the default knobs: model estimate, MTOW 4.06178 -> 4.27790 kg, the kit snapshot is the refusal), g1_kit's kit gains bonded root inserts, and g1/g2/g3 sizing gain `root_thickness_scale` and `service_ceiling_m` (Tasks 6e, 9); tests/data/kit_designs unchanged (coordinator ruling: fixed test inputs). Reasons: docs/superpowers/plans/2026-12-16-gust-flutter-notes.md, "Re-baseline record (Task 17)".
+FIXED_WING_GOLDEN_DIGEST: Final[str] = "421e94ae1dc3c1c27d5185b09ee6aabd45ede33ec255c14a4e0aac7a8af2d805"
 PRE_FPV_TABLES: Final[frozenset[str]] = frozenset({
     "cruise_motors", "vtol_motors", "ice_generators", "cells", "propellers", "escs", "payloads",
     "gps_units", "airspeed_sensors", "power_modules", "rc_receivers", "telemetry_links"})

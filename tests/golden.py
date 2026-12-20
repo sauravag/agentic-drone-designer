@@ -7,7 +7,10 @@ for kit-fix Step 1 (2026-12-03: the re-picked rounded pack and datasheet payload
 docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md), and the kit snapshots for kit-fix Step 2 (Task 12,
 2026-12-05: pin and bolt stations, crutch rail trimming, plain-rib sliver cleanup; same notes, section "Step 2"), then
 the sizing snapshots for kit-fix Step 3 (Task 17, 2026-12-06: sized through the kit/mass closure, every key compared;
-same notes, section "Step 3").
+same notes, section "Step 3"), then gust-flutter Task 17 (2026-12-20: the V_C wing gust refuses g1's kit at the
+default knobs, so its sizing is the model estimate and its kit snapshot the refusal; g1_kit gains bonded root inserts;
+every sizing snapshot gains `root_thickness_scale` and `service_ceiling_m`; docs/superpowers/plans/
+2026-12-16-gust-flutter-notes.md, "Re-baseline record (Task 17)", group (d)).
 
 `snapshot(case)` returns one canonical text per output key; `tests/test_layout_golden.py` compares each with the file
 stored under `tests/data/golden/propulsion_matching/<case>/<key>.json`. A changed snapshot means the code is wrong.

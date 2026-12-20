@@ -151,12 +151,17 @@ def _no_whole_piece_search(*_args: object, **_kwargs: object) -> None:
     raise AssertionError("the K-50 whole-piece joint search ran for a reference crutch the equal-pitch window splits")
 
 
-G1_CRUTCH_LENGTH_M = 0.5868  # Task 8: K-51 -- was 0.6010 m before its nose rail slivers were trimmed (split in two)
+# Task 8: K-51 -- was 0.6010 m before its nose rail slivers were trimmed (split in two). Task 17 group (d): on saved g1
+# the V_C gust's 6-layer overwrap widens the kit pod 165.9 -> 180.9 mm and the crutch (596.3 mm) splits again, so the
+# whole-piece premise moves to g1 at its levers' end (root x1.06, pod 165.5 mm): 0.5868 -> 0.5863 m
+# (task17-logs/d/crutch-probe.log, d/saved-g1-kit-probe.log)
+G1_CRUTCH_LENGTH_M = 0.5863
 
 
-def test_g1_crutch_fits_the_bed_whole(kit_designs, g1_kit_inputs):
-    layout, _, spar, settings = g1_kit_inputs
-    parts = fuselage_parts(layout, spar, real_components(kit_designs, "g1", layout), settings, loads=NO_PLATE_LOADS)
+def test_g1_crutch_fits_the_bed_whole(lever_end_designs, g1_lever_end_kit_inputs):
+    layout, _, spar, settings = g1_lever_end_kit_inputs
+    parts = fuselage_parts(layout, spar, real_components(lever_end_designs, "g1", layout), settings,
+                           loads=NO_PLATE_LOADS)
     crutch = ribs_by_label(parts)["C-1"]
     box = crutch.outline.bounding_box()
     assert box.max.X - box.min.X == pytest.approx(G1_CRUTCH_LENGTH_M, abs=1e-4)

@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from src.schemas.knobs import GUST_RATING_KEY
+from src.schemas.knobs import GUST_RATING_KEY, ROOT_THICKNESS_SCALE_KEY
 from src.schemas.components import SelectedBOM
 from src.schemas.fpv_catalog.references import OSCAR_LIANG_MOTORS_URL
 from src.schemas.fpv_requirements import FpvRequirements
@@ -75,6 +75,14 @@ def rated(gust_rating_ms: float) -> dict[str, float]:
 # task17-logs/density/run-*.log).
 DESIGN_KNOBS: dict[str, dict[str, float]] = {"g1_epp_hand": rated(G1_EPP_HAND_GUST_RATING_MS)}
 
+# Task 17 group (d): at the default knobs the V_C wing gust (Task 6) refuses the live g1's and g1_hand's kits; the
+# critic's capacity levers recover them. Their recorded lever ends: g1 at root x1.06 (task6-logs/lever-walk-g1.log;
+# notes, group (a)), g1_hand at AR 9.073724, root x1.00 (task6-logs/fix1-lever-walk-g1_hand.log; notes, "Lever paths
+# under the real gust cases"; test_tail_gust_cases.G1_HAND_AR). Only tests that need those designs' kits opt in (the
+# conftest `lever_end_designs` fixture); `designs` keeps the default knobs.
+LEVER_END_KNOBS: dict[str, dict[str, float]] = {"g1": {ROOT_THICKNESS_SCALE_KEY: 1.06},
+                                                "g1_hand": {"aspect_ratio": 9.073724}}
+
 G1_KIT_ENDURANCE_H: float = 1.75
 KIT_VARIANTS: dict[str, OperationalRequirements] = {
     "g1_kit": G1_ELECTRIC_FW.model_copy(update={"mission_name": "G1 kit variant (1.75 h)",
@@ -120,4 +128,4 @@ __all__ = ["CASES", "KIT_VARIANTS", "KIT_DESIGN_CASES", "KIT_DESIGN_DIR", "saved
            "G1_VTAIL_PUSHER_FW", "G2_VTAIL_PUSHER_VTOL", "G1_HAND_LAUNCH", "G1_EPP_HAND", "G1_KIT_REFUSED",
            "RAPTOR_EPP_PUSHER_RATING_MS", "RAPTOR_EPP_LIGHT_PUSHER_RATING_MS", "RAPTOR_EPP_TRACTOR_RATING_MS",
            "G1_EPP_HAND_GUST_RATING_MS", "rated",
-           "DESIGN_KNOBS"]
+           "DESIGN_KNOBS", "LEVER_END_KNOBS"]

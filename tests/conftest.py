@@ -22,7 +22,7 @@ from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
 from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import seed_database
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
-from tests.reference_designs import CASES, DESIGN_KNOBS, KIT_DESIGN_CASES, saved_kit_design
+from tests.reference_designs import CASES, DESIGN_KNOBS, KIT_DESIGN_CASES, LEVER_END_KNOBS, saved_kit_design
 
 if TYPE_CHECKING:  # the kit fixtures need build123d; sizing-only tests must collect without it (M5)
     from src.tools.fabrication.tubes import SparPlan
@@ -71,6 +71,18 @@ def designs(catalog: Path) -> dict[str, tuple[SizingOutput, SelectedBOM]]:
 
 
 @pytest.fixture(scope="module")
+def lever_end_designs(catalog: Path, designs: dict[str, tuple[SizingOutput, SelectedBOM]]
+                      ) -> dict[str, tuple[SizingOutput, SelectedBOM]]:
+    """`designs` with g1 and g1_hand sized at their capacity levers' ends (`LEVER_END_KNOBS`), where their kits build
+    under the V_C gust (Task 17 group (d)); for the tests that need those kits."""
+    out = dict(designs)
+    for key, knobs in LEVER_END_KNOBS.items():
+        sizing = size_aircraft(CASES[key], knobs)
+        out[key] = (sizing, select_bom(catalog, component_needs(sizing, CASES[key])))
+    return out
+
+
+@pytest.fixture(scope="module")
 def kit_designs(designs: dict[str, tuple[SizingOutput, SelectedBOM]]) -> dict[str, tuple[SizingOutput, SelectedBOM]]:
     """The designs the kit / CAD-packing / fabrication tests build: the reference designs, with the ones whose kit the
     matched propulsion refuses (g1, g2, g2_vtail, g1_hand) replaced by their saved pre-matching records, which still
@@ -87,7 +99,8 @@ def g1_layout(kit_designs: dict) -> AircraftLayout:
 KitInputs = tuple[AircraftLayout, AirfoilShape, "SparPlan", FabricationSettings]
 
 
-def _kit_inputs(designs: dict, case: str, strict_pin: bool = True) -> KitInputs:
+def _kit_inputs(designs: dict, case: str, strict_pin: bool = True,
+                settings: FabricationSettings = DEFAULT_FABRICATION) -> KitInputs:
     """(layout, airfoil, spar plan, settings) for a reference design, so `wing_ribs(*inputs)` works. The CAD-stack
     imports live here, not at module level (M5). `strict_pin` as `stiffened_spar_plan`."""
     from src.tools.fabrication.build_kit import stiffened_spar_plan
@@ -96,8 +109,8 @@ def _kit_inputs(designs: dict, case: str, strict_pin: bool = True) -> KitInputs:
     sizing, bom = designs[case]
     layout = _fitted_layout(sizing, bom)
     airfoil = load_airfoil(layout.airfoil)
-    spar = stiffened_spar_plan(sizing, layout, airfoil, DEFAULT_FABRICATION, strict_pin=strict_pin)  # as build_kit
-    return layout, airfoil, spar, DEFAULT_FABRICATION
+    spar = stiffened_spar_plan(sizing, layout, airfoil, settings, strict_pin=strict_pin)  # as build_kit
+    return layout, airfoil, spar, settings
 
 
 @pytest.fixture(scope="module")
@@ -118,6 +131,21 @@ def g2_kit_inputs(kit_designs: dict) -> KitInputs:
 def g1_hand_kit_inputs(kit_designs: dict) -> KitInputs:
     """Saved g1_hand: Task 7 moved the kit tests that need a built D-box wing here (g2's kit refuses at WR-01)."""
     return _kit_inputs(kit_designs, "g1_hand")
+
+
+@pytest.fixture(scope="module")
+def dbox_stand_in_kit_inputs(kit_designs: dict) -> KitInputs:
+    """Saved g1_hand with `cad_helpers.DBOX_STAND_IN_SETTINGS` (Task 17 group (d)): a D-box wing for the D-box tests,
+    which no reference design needs under the V_C gust any more."""
+    from tests.cad_helpers import DBOX_STAND_IN_SETTINGS
+
+    return _kit_inputs(kit_designs, "g1_hand", settings=DBOX_STAND_IN_SETTINGS)
+
+
+@pytest.fixture(scope="module")
+def g1_lever_end_kit_inputs(lever_end_designs: dict) -> KitInputs:
+    """g1 at its capacity levers' end (`LEVER_END_KNOBS`, Task 17 group (d))."""
+    return _kit_inputs(lever_end_designs, "g1")
 
 
 @pytest.fixture(scope="module")

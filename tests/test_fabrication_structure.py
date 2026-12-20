@@ -174,7 +174,9 @@ def test_overwrap_beyond_the_layer_cap_falls_back():
 
 def test_kit_has_an_overwrap_and_its_mass_counts(g1_kit):
     wrap = g1_kit.overwrap
-    assert wrap is not None and wrap.layers == 4  # Task 7: g1's kit (g2's refuses at WR-01; it took 9 layers)
+    # Task 7: g1's kit (g2's refuses at WR-01; it took 9 layers). Task 6 (Task 17 re-pin): 4 -> 6 layers, the socket
+    # and its overwrap carry the V_C gust's centreline moment
+    assert wrap is not None and wrap.layers == 6
     items = {i.name: i for i in kit_mass_items(g1_kit, SETTINGS)}
     assert items["OW-1"].mass_kg == pytest.approx(wrap.mass_kg)
     assert items["OW-1"].cg_m[1] == pytest.approx(0.0, abs=1e-9)
@@ -335,8 +337,11 @@ def test_g1_g2_still_build_kits_with_positive_margin(case, kit_designs, tmp_path
     assert result.kit is not None, result.kit_warning
     assert result.band.minimum <= result.static_margin <= result.band.maximum and result.static_margin > 0.0
     assert result.interference_count == 0
-    assert result.kit.overwrap.layers == {"g1": 4, "g2": 9}[case]  # g1 was 5 before the 2026-11-23 boom re-baseline
-    assert layout.fuselage_diameter_m == pytest.approx({"g1": 0.1658, "g2": 0.2701}[case], abs=POD_D_TOL_M)
+    # g1 was 5 before the 2026-11-23 boom re-baseline, 4 until Task 6's V_C gust moment on the socket (Task 17 re-pin)
+    assert result.kit.overwrap.layers == {"g1": 6, "g2": 9}[case]
+    # Task 6 (Task 17 re-pin): saved g1's kit pod widens 0.1658 -> 0.1809 m for its 6-layer gust overwrap
+    # (task17-logs/d/saved-g1-kit-probe.log)
+    assert layout.fuselage_diameter_m == pytest.approx({"g1": 0.1809, "g2": 0.2701}[case], abs=POD_D_TOL_M)
     assert kit_mass_kg(result.kit, SETTINGS) > 0.0
 
 
@@ -526,7 +531,13 @@ def test_plate_loads_are_the_wing_shear_and_the_limit_lift(kit_designs):
     sizing = kit_designs["g2"][0]
     loads = plate_loads(sizing, SETTINGS)
     assert loads.down_n == pytest.approx(SETTINGS.n_limit * sizing.mtow_kg * 9.80665 / 2)
-    assert loads.shear_n == pytest.approx(max(loads.down_n, 2 * sizing.vtol_thrust_per_motor_n))
+    # Task 6: R27's shear takes the wing's up load factor, n_limit or the V_C/V_Cmax up-gust n, whichever is larger;
+    # on saved g2 the V_C gust governs (389.898 -> 511.499 N, task17-logs/full2/shard_ak.log), the down load does not
+    from src.tools.fabrication.tubes import design_gust_cases  # noqa: PLC0415
+    up_n = max(case.load_factor for case in design_gust_cases(sizing))
+    assert up_n > SETTINGS.n_limit
+    assert loads.shear_n == pytest.approx(max(up_n * sizing.mtow_kg * 9.80665 / 2, 2 * sizing.vtol_thrust_per_motor_n))
+    assert loads.shear_n == pytest.approx(511.4992265, rel=1e-8)
 
 
 def test_flight_dynamic_pressure_never_below_the_loiter_speed(kit_designs):
@@ -578,8 +589,8 @@ def test_vtail_boom_check_includes_motor_mass(vtail_g1):
 # Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
 G2_PACK_REFUSAL = "No laser kit: " + (  # fix round 2 (K-45): no wing bolt and pin pair passes
     "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5 at 27.5 to 50 % searched), passes; pin: no station from "
-    "70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.50 (anti-rotation pin hole edge distance 9.8 mm < "
-    "16.3 mm (e/d 1.50 < 2.5, ANC-18 2.9050))")
+    "70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.49 (anti-rotation pin hole edge distance 9.7 mm < "
+    "16.3 mm (e/d 1.49 < 2.5, ANC-18 2.9050))")  # Task 6 (Task 17 re-pin): e/d 1.50 -> 1.49, the R31 pin takes the gust
 
 
 def test_g2_packs_no_kit_and_says_why(kit_designs, tmp_path):

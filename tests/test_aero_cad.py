@@ -284,13 +284,15 @@ G3_JUMP_STATIONS: tuple[float, float] = (0.40, 0.45)  # the search ends between 
 # Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
 G2_BALANCED_REFUSAL = "No laser kit: " + (
     "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5 at 27.5 to 50 % searched), passes; pin: no station from "
-    "70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.50 (anti-rotation pin hole edge distance 9.8 mm < "
-    "16.3 mm (e/d 1.50 < 2.5, ANC-18 2.9050))")
+    "70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.49 (anti-rotation pin hole edge distance 9.7 mm < "
+    "16.3 mm (e/d 1.49 < 2.5, ANC-18 2.9050))")  # Task 6 (Task 17 re-pin): e/d 1.50 -> 1.49, the pin takes the gust
 # Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
+# Task 6 (Task 17 re-pin): under the V_C gust saved g2_vtail is refused at its socket before WR-01's pin
 G2_VTAIL_PACK_REFUSAL = "No laser kit: " + (
-    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5 at 27.5 to 50 % searched), passes; pin: no station from "
-    "70 % to 20 % chord passes, the best, 65 % chord, gives e/d 1.37 (anti-rotation pin hole edge distance 11.7 mm < "
-    "21.2 mm (e/d 1.37 < 2.5, ANC-18 2.9050))")
+    "no stock tube can sleeve the 24 mm spar tube as a fuselage socket and carry the 445 N·m centreline moment (the "
+    "24 mm root carries bonded inserts) (the 24x20 mm root; the other roots tried were refused too: 28x24 mm: no "
+    "stock tube can sleeve the 28 mm spar tube as a fuselage socket and carry the 445 N·m centreline moment (the 28 mm "
+    "root carries bonded inserts))")
 
 
 @pytest.mark.parametrize("case", ["g1", "g2", "g3"])
@@ -1138,6 +1140,13 @@ def test_g2_vtail_pusher_packs_no_kit_and_says_why(vtail_g2, tmp_path: Path) -> 
 KIT_BUILDING_VTAIL_STATION: float = 0.30  # the station the host V-tail balance settles at
 
 
+G1_VTAIL_INSERT_NOTES = (
+    "Bond the 14x12 mm inserts SP-L1-I1 / SP-R1-I1 inside SP-L1 / SP-R1 from the root end to 156 mm (full-length "
+    "epoxy) before the member goes in; they carry part of the root bending.",
+    "Bond the 12x10 mm inserts SP-L2-I1 / SP-R2-I1 inside SP-L2 / SP-R2 from the root end to 99 mm (full-length "
+    "epoxy) before the member goes in; they carry part of the bending at the step at y = 209 mm.")
+
+
 def test_packed_kit_notes_the_folding_prop_when_the_clearance_needs_one(vtail_g1, tmp_path: Path,
                                                                         monkeypatch: pytest.MonkeyPatch) -> None:
     real = cad_packer.prop_clearance
@@ -1150,8 +1159,10 @@ def test_packed_kit_notes_the_folding_prop_when_the_clearance_needs_one(vtail_g1
     lay = _pusher_layout(sizing, bom, KIT_BUILDING_VTAIL_STATION)
     result = cad_packer.pack_layout(sizing, bom, _synthetic_aero(lay), lay, _synthetic_oml(lay, tmp_path / "oml.step"))
     assert result.kit is not None, result.kit_warning
-    # station 0.30: boom-end motor, VR-1 inside the tail cone, then the packer's folding-prop note
-    assert result.kit.notes == (BOOM_MOTOR_WIRING_NOTE, TAIL_CONE_SLOT_NOTE, FOLDING_PROP_NOTE)
+    # station 0.30: boom-end motor, VR-1 inside the tail cone, then the packer's folding-prop note. Task 6 (Task 17
+    # re-pin): under the V_C gust g1_vtail's 16x14 root and its 14x12 member take bonded inserts, whose two bond notes
+    # come before the packer's (task17-logs/full2/shard_aa.log)
+    assert result.kit.notes == (BOOM_MOTOR_WIRING_NOTE, TAIL_CONE_SLOT_NOTE, *G1_VTAIL_INSERT_NOTES, FOLDING_PROP_NOTE)
 
 
 def test_packing_carries_the_real_gear_and_clearance(kit_designs: dict, packed) -> None:
