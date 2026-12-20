@@ -25,6 +25,7 @@ with their bosses. The lightest result (spar + sockets + overwrap + D-box sheet)
   reference wing) is never gated: its chain runs once, unchanged.
 """
 
+import copy
 import functools
 import math
 import threading
@@ -313,8 +314,7 @@ def wing_spar_choice(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airf
     (the pod search): the strict choice when there is one, else the lenient chain's. `fit_overwrap` False: the
     overwrap's fit between the plates left out (Task 6f2's counterfactual pod). `require_flutter` (Task 9, module
     docstring): a gated flutter shortfall is fixed by the D-box, then a stiffer root, else reported on the choice made
-    without it; False: that choice directly. Memoised, refusals included (re-raised with a fresh traceback, re-review
-    N1)."""
+    without it; False: that choice directly. Memoised, refusals included (re-raised as a fresh copy, re-review N1)."""
     key = (sizing.model_dump_json(), repr(layout), airfoil.name, airfoil.coordinates, settings.model_dump_json(),
            strict_pin, fit_overwrap, require_flutter)
     cached: Optional[Union[SparPlan, KitUnavailable]] = _cached_choice(key)
@@ -325,5 +325,7 @@ def wing_spar_choice(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airf
             cached = exc.with_traceback(None)
         _remember_choice(key, cached)
     if isinstance(cached, KitUnavailable):
-        raise cached.with_traceback(None)
+        # a copy (same type, args and attributes: `tubes.rollup_state`), never the memoised instance, so no two
+        # callers share one exception's traceback or context
+        raise copy.copy(cached).with_traceback(None)
     return cached

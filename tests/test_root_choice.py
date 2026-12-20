@@ -19,7 +19,7 @@ from src.tools.database.seed_data import seed_database
 from src.tools.fabrication import boom_parts, kit_pod, spar_choice
 from src.tools.fabrication.build_kit import stiffened_spar_plan
 from src.tools.fabrication.spar_choice import clear_spar_choice_cache, wing_spar_choice
-from src.tools.fabrication.tubes import KitUnavailable
+from src.tools.fabrication.tubes import InsertionRefusal, KitUnavailable
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from tests.cad_helpers import _fitted_layout
 from tests.reference_designs import KIT_VARIANTS
@@ -218,6 +218,24 @@ def test_a_cached_refusal_does_not_grow_its_traceback(kit_designs: dict, monkeyp
             wing_spar_choice(sizing, layout, airfoil, NARROW_HEAVY_STOCK)
         depths.append(_tb_depth(caught.value))
     assert depths[1] == depths[2]  # each cache hit raises with a fresh traceback, not an ever-longer one
+
+
+def test_a_cached_refusal_is_raised_as_a_fresh_copy(kit_designs: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Final review minor: the memoised refusal is never raised itself, so its traceback and context are not shared
+    between callers; each caller gets an equal copy (same type, args and keyword-only attributes)."""
+    sizing, layout, airfoil = _marginal_g1(kit_designs)
+
+    def refuse(*_: Any, **__: Any) -> Any:
+        raise InsertionRefusal("WM-R: no room (test)", needed_m=0.1, available_m=0.08)
+    monkeypatch.setattr(spar_choice, "fuselage_parts", refuse)
+    caught: list[KitUnavailable] = []
+    for _ in range(3):
+        with pytest.raises(KitUnavailable) as raised:
+            wing_spar_choice(sizing, layout, airfoil, NARROW_HEAVY_STOCK)
+        caught.append(raised.value)
+    assert len({id(c) for c in caught}) == 3  # one instance per raise, including the first (never the cached one)
+    assert all(type(c) is type(caught[0]) and c.args == caught[0].args for c in caught)
+    assert all(vars(c) == vars(caught[0]) for c in caught)  # keyword-only attributes ride along
 
 
 def test_a_lenient_ask_caches_its_strict_choice(lever_end_g1: tuple, monkeypatch: pytest.MonkeyPatch) -> None:
