@@ -36,7 +36,9 @@ function connectionAnnouncement(prev: ProgressState, next: ProgressState): Annou
   const was = prev.connection;
   const now = next.connection;
   if (now.kind === "gave_up" && was.kind !== "gave_up") return urgent(now.message);
-  if (was.kind === "live" && now.kind === "retrying") return calm(CONNECTION_LOST_MESSAGE);
+  // Said once per loss: from live, or when a first connection (attempt 1) fails; later retries stay quiet.
+  const isFirstFailure = was.kind === "live" || (was.kind === "connecting" && was.attempt === 1);
+  if (isFirstFailure && now.kind === "retrying") return calm(CONNECTION_LOST_MESSAGE);
   return isReconnected(prev, next) ? calm(RECONNECTED_TEXT) : null;
 }
 

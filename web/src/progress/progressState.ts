@@ -22,6 +22,8 @@ export type CardView = StageCard & { seq: number };
 export interface LogLine {
   seq: number;
   text: string;
+  /** A step's raw line: kept always, outside the cap (there is one per step change, not one per agent line). */
+  isStepLine: boolean;
 }
 
 /** The server's last elapsed reading and when this page got it; the live clock adds wall time since `receivedAt`. */
@@ -58,7 +60,10 @@ export type ProgressAction =
  * src/api/jobs.py; tests/test_web_log_cap.py fails if the two differ).
  */
 export const SERVER_LOG_EVENTS_MAX = 500;
-/** The newest this many log lines are kept in state: the server's cap plus its omitted notice, so a full replay fits. */
+/**
+ * The newest this many `log` lines are kept in state: the server's cap plus its omitted notice, so a full replay fits.
+ * Step lines are not counted, as the server does not count them either.
+ */
 export const MAX_LOG_LINES = SERVER_LOG_EVENTS_MAX + 1;
 
 export function initProgress(jobId: string): ProgressState {
@@ -94,8 +99,17 @@ function stepsAt(steps: StepView[], index: number, text: string): StepView[] {
 
 function withLogLine(state: ProgressState, line: LogLine): ProgressState {
   const log = [...state.log, line];
-  const dropped = Math.max(0, log.length - MAX_LOG_LINES);
-  return { ...state, log: log.slice(dropped), logDropped: state.logDropped + dropped };
+  const counted = log.reduce((count, l) => (l.isStepLine ? count : count + 1), 0);
+  const excess = Math.max(0, counted - MAX_LOG_LINES);
+  if (excess === 0) return { ...state, log };
+  // Drop the oldest `excess` log lines; step lines stay wherever they are.
+  let toDrop = excess;
+  const kept = log.filter((l) => {
+    if (l.isStepLine || toDrop === 0) return true;
+    toDrop -= 1;
+    return false;
+  });
+  return { ...state, log: kept, logDropped: state.logDropped + excess };
 }
 
 function withElapsed(state: ProgressState, serverS: number | null, at: number): ProgressState {
@@ -132,10 +146,10 @@ function applyEvent(state: ProgressState, event: JobEvent, at: number): Progress
         steps: stepsAt(state.steps, index, text),
         current: { index, total, text },
       };
-      return raw === "" ? stepped : withLogLine(stepped, { seq: event.seq, text: raw });
+      return raw === "" ? stepped : withLogLine(stepped, { seq: event.seq, text: raw, isStepLine: true });
     }
     case "log":
-      return withLogLine(withElapsed(state, event.data.elapsed_s, at), { seq: event.seq, text: event.data.text });
+      return withLogLine(withElapsed(state, event.data.elapsed_s, at), { seq: event.seq, text: event.data.text, isStepLine: false });
     case "stage": {
       const { run_id, card } = event.data;
       const staged = { ...state, runId: run_id };

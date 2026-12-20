@@ -122,8 +122,8 @@ describe("progressReducer over the fixture", () => {
   test("step.raw and log.text feed the log, in order, with their seq", () => {
     const state = run(JOB_EVENTS.slice(0, 4));
     expect(state.log).toEqual([
-      { seq: 2, text: "run_sizing (iteration 0, overrides none)" },
-      { seq: 3, text: "<img src=x onerror=alert(1)>" },
+      { seq: 2, text: "run_sizing (iteration 0, overrides none)", isStepLine: true },
+      { seq: 3, text: "<img src=x onerror=alert(1)>", isStepLine: false },
     ]);
   });
 
@@ -157,6 +157,38 @@ describe("the log cap", () => {
     expect(state.logDropped).toBe(99);
     expect(state.log[0]!.seq).toBe(99);
     expect(state.log.at(-1)!.seq).toBe(599);
+  });
+
+  test("step lines are kept besides the server's 500 logs and its marker: the first log stays, nothing dropped", () => {
+    const stepEvent = (seq: number, index: number): JobEvent => ({
+      seq, kind: "step",
+      data: { step_id: `s${index}`, index, total: 3, label: "l", text: `step ${index}`, elapsed_s: 0, raw: `raw ${index}` },
+    });
+    const logAt = (seq: number, n: number): JobEvent => ({ seq, kind: "log", data: { text: `line ${n}`, elapsed_s: null } });
+    // 501 log events (the server's 500 plus its omitted marker) with three step lines among them, in seq order.
+    const events: JobEvent[] = [
+      stepEvent(0, 1),
+      ...Array.from({ length: 250 }, (_, n) => logAt(1 + n, n)),
+      stepEvent(251, 2),
+      ...Array.from({ length: 251 }, (_, n) => logAt(252 + n, 250 + n)),
+      stepEvent(503, 3),
+    ];
+    const state = run(events);
+    expect(state.logDropped).toBe(0);
+    expect(state.log).toHaveLength(SERVER_LOG_EVENTS_MAX + 1 + 3);
+    expect(state.log.find((line) => line.text.startsWith("line "))!.text).toBe("line 0");
+    expect(state.log.filter((line) => line.text.startsWith("raw "))).toHaveLength(3);
+  });
+
+  test("past the cap only log lines are dropped; step lines stay", () => {
+    const events: JobEvent[] = [
+      { seq: 0, kind: "step", data: { step_id: "a", index: 1, total: 1, label: "l", text: "a", elapsed_s: 0, raw: "raw a" } },
+      ...Array.from({ length: MAX_LOG_LINES + 10 }, (_, n): JobEvent => ({ seq: 1 + n, kind: "log", data: { text: `line ${n}`, elapsed_s: null } })),
+    ];
+    const state = run(events);
+    expect(state.logDropped).toBe(10);
+    expect(state.log[0]!.text).toBe("raw a");
+    expect(state.log[1]!.text).toBe("line 10");
   });
 
   test("500 log lines plus the server's omitted marker keep the first line and drop nothing", () => {

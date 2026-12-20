@@ -32,7 +32,7 @@ test("information cards and log lines are never announced", () => {
   expect(announcementFor(upTo(3), upTo(4))).toBeNull(); // a log line
   expect(announcementFor(upTo(4), upTo(5))).toBeNull(); // the sizing card
   const noisy = Array.from({ length: 5 }, () => 0).reduce<ProgressState>(
-    (s, _, i) => ({ ...s, log: [...s.log, { seq: 100 + i, text: "x" }] }),
+    (s, _, i) => ({ ...s, log: [...s.log, { seq: 100 + i, text: "x", isStepLine: false }] }),
     upTo(5),
   );
   expect(announcementFor(upTo(5), noisy)).toBeNull();
@@ -78,6 +78,14 @@ test("losing the live connection is announced", () => {
   const live = withConnection(RUNNING, { kind: "live" });
   const retrying = withConnection(RUNNING, { kind: "retrying", attempt: 1, delayMs: 1000 });
   expect(announcementFor(live, retrying)).toEqual({ text: CONNECTION_LOST_MESSAGE, isUrgent: false });
+});
+
+test("a first connection that fails says Lost the connection once; later retries stay quiet", () => {
+  const first = withConnection(RUNNING, { kind: "connecting", attempt: 1 });
+  const failed = withConnection(RUNNING, { kind: "retrying", attempt: 1, delayMs: 1000 });
+  expect(announcementFor(first, failed)).toEqual({ text: CONNECTION_LOST_MESSAGE, isUrgent: false });
+  const again = withConnection(RUNNING, { kind: "connecting", attempt: 2 });
+  expect(announcementFor(again, withConnection(RUNNING, { kind: "retrying", attempt: 2, delayMs: 2000 }))).toBeNull();
 });
 
 test("Reconnected is spoken from retrying and from connecting after the first attempt", () => {
