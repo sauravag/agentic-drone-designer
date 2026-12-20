@@ -4,9 +4,11 @@
  */
 import { asReferences, asSchema } from "../../api/guards";
 import { toStreamItem } from "../../api/jobEventGuards";
-import type { JobEvent, Meta, ParseResponse, Reference, RunPage, Schema } from "../../api/types";
+import { asRunDetail } from "../../api/runDetailGuards";
+import type { JobEvent, Meta, ParseResponse, Reference, RunDetail, RunPage, Schema } from "../../api/types";
 import jobEventsJson from "./job_events.json";
 import referencesJson from "./references.json";
+import runDetailJson from "./run_detail.json";
 import schemaJson from "./schema.json";
 
 export const SCHEMA: Schema = asSchema(schemaJson);
@@ -137,4 +139,16 @@ export const JOB_EVENTS: JobEvent[] = RAW_JOB_EVENTS.map((raw) => {
 export function sseBody(events: readonly { seq: number; kind: string; data: unknown }[], tail = ""): string {
   const blocks = events.map((e) => `id: ${e.seq}\nevent: ${e.kind}\ndata: ${JSON.stringify(e.data)}\n\n`);
   return blocks.join("") + tail;
+}
+
+/** The run JSON of the fixture run (the `done` run of the job events), exactly as the server's JSON has it. */
+export const RAW_RUN_DETAIL: Record<string, unknown> = runDetailJson;
+
+/** The same run after the guard, as the app sees it. */
+export const RUN_DETAIL: RunDetail = asRunDetail(RAW_RUN_DETAIL);
+
+/** A fresh copy of the raw run JSON for a test to damage. Loosely typed on purpose: tests plant wrong values. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function rawRunDetail(): Record<string, any> {
+  return structuredClone(RAW_RUN_DETAIL);
 }
