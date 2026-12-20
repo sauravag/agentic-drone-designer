@@ -45,6 +45,7 @@ from src.tools.sizing.reserve import RESERVE_MIN, installed_reserve  # re-export
 from src.tools.sizing.topology import GROUP1_UPPER_KG, GROUP2_UPPER_KG, GROUP3_UPPER_KG
 from src.tools.structures.flutter import comparison_text
 from src.tools.structures.gust_basis import FLUTTER_MARGIN_ON_VD, TN4197_PANEL_AR_RANGE, TN4197_THICKNESS_RANGE
+from src.tools.flight_control.gust_flight import NOT_FLOWN  # a case the flight never reached
 from src.tools.structures.gust_loads import rating_warning
 
 if TYPE_CHECKING:  # drag_correction reads GateResult from here
@@ -81,7 +82,8 @@ FLUTTER_NOT_ASSESSED: Final[str] = "not assessed (no laser-cut kit)"
 # A gated short record that carries no `fix_tried` (a record saved before it existed): no search is claimed
 FLUTTER_NO_FIX_RECORDED: Final[str] = "no fix tried is recorded for it"
 FLIGHT_GUST_GATE: Final[GateName] = "flight_gust"
-NOT_FLOWN_PREFIX: Final[str] = "not flown"  # gust_flight.NOT_FLOWN: a case the flight never reached
+AFTER_FLIGHT_KEY: Final[str] = "after_flight"  # a critic-log entry written when SITL sent the design back
+AFTER_FLIGHT_LABEL: Final[str] = "after the simulated flight"
 _YAW_REASON: Final[str] = "more yaw stiffness and damping against the lateral gust and crosswind"
 # The second flight-gust fix (spec "Critic fixes": the gain retune inside SITL ran first): the tail that resists the
 # failed case's disturbance gets a larger volume, one STEPS step per pass within OVERRIDE_BOUNDS
@@ -221,7 +223,7 @@ def _gust_case_text(case: GustCaseResult) -> str:
     """Why one case failed: not flown or not scored (its error), else each breach against the limit it was judged
     against (the same comparisons gust_flight scored it with), with the cut-window note when there is one."""
     if case.error is not None:
-        return case.error if case.error.startswith(NOT_FLOWN_PREFIX) else f"not scored: {case.error}"
+        return case.error if case.error.startswith(NOT_FLOWN) else f"not scored: {case.error}"
     roll, up, down, stall = case.roll_limit_deg, case.pitch_max_deg, case.pitch_min_deg, case.stall_alpha_deg
     if roll is None or up is None or down is None or stall is None:
         return (f"failed (its limits were not recorded): bank {case.peak_bank_deg:.1f}°, pitch "
@@ -236,16 +238,68 @@ def _gust_case_text(case: GustCaseResult) -> str:
     return text if case.detail is None else f"{text} ({case.detail})"
 
 
+def gust_failures(fcs: Optional[FCSArtifacts]) -> tuple[tuple[str, ...], tuple[GustCaseResult, ...]]:
+    """The failed gust cases split by why: the case names that breached a limit (in flight order, once each), and the
+    cases not flown or not scored (their `error`), which are never a breach."""
+    if fcs is None:
+        return (), ()
+    failed = [c for c in fcs.gust_cases if not c.passed]
+    return tuple(dict.fromkeys(c.case for c in failed if c.error is None)), tuple(c for c in failed if c.error)
+
+
 def _gust_fixes(fcs: Optional[FCSArtifacts]) -> list[Adjustment]:
     """The tail-volume fix for each case that breached a limit (`GUST_TAIL_FIXES`), each knob once. A case not flown
     or not scored gets none: no tail change makes a flight reach or score it."""
-    if fcs is None:
-        return []
     fixes: dict[str, Adjustment] = {}
-    for case in dict.fromkeys(c.case for c in fcs.gust_cases if not c.passed and c.error is None):
+    for case in gust_failures(fcs)[0]:
         knob, reason = GUST_TAIL_FIXES[case]
         fixes.setdefault(knob, Adjustment(knob=knob, direction="increase", reason=reason))
     return list(fixes.values())
+
+
+def sm_reason(knob: str) -> str:
+    """The static-margin rule's reason for moving `knob` (written to the critic log; `gust_conflict` reads it)."""
+    return f"{knob} moves the neutral point and hence the SM"
+
+
+def _fix_label(change: AppliedChange) -> str:
+    """Which fix made a change, for the conflict text."""
+    if change.reason in {reason for _, reason in GUST_TAIL_FIXES.values()}:
+        return "gust fix"
+    if change.reason == sm_reason(change.knob):
+        return "static-margin fix"
+    return f"{change.source} move ({change.reason})"
+
+
+def gust_conflict(changes: list[AppliedChange], critic_log: list[dict]) -> Optional[str]:
+    """The text naming two fixes that pull a knob in opposite directions, when a change takes a knob straight back to
+    where the knob's last change (in `critic_log`) took it from, and either of the two is the flight-gust fix: the
+    design would return to one already built (A → B → A), so the loop cannot settle. None otherwise; reversals between
+    other fixes (e.g. the wing-capacity root undo) are left as they are."""
+    for change in changes:
+        last = _last_change(change.knob, critic_log)
+        if last is None or last.direction == change.direction or abs(change.new - last.old) > VALUE_TOLERANCE:
+            continue
+        labels = (_fix_label(last), _fix_label(change))
+        if "gust fix" in labels:
+            return (f"the {labels[0]} and the {labels[1]} pull {change.knob} in opposite directions ({last.old:g} → "
+                    f"{last.new:g} → {change.new:g}); no automatic fix left")
+    return None
+
+
+def _last_change(knob: str, critic_log: list[dict]) -> Optional[AppliedChange]:
+    for entry in reversed(critic_log):
+        for applied in reversed(entry.get("applied", [])):
+            if applied.get("knob") == knob:
+                return AppliedChange(**applied)
+    return None
+
+
+def iteration_label(entry: dict) -> int | str:
+    """A critic-log entry's iteration for the tables: the number, or "<n> (after the simulated flight)" for the pass
+    SITL sent back, which shares its number with the design pass before the flight."""
+    iteration = entry.get("iteration", "?")
+    return f"{iteration} ({AFTER_FLIGHT_LABEL})" if entry.get(AFTER_FLIGHT_KEY) else iteration
 
 
 def wing_capacity_gate(cad: CADArtifacts, growth: Optional[OverwrapPodGrowth] = None, *,
@@ -417,7 +471,7 @@ def _rule_fixes(gates: list[GateResult], cad: Optional[CADArtifacts], stage: Opt
                 raise ValueError(f"the static-margin knob {knob!r} cannot be adjusted yet")
             direction = "increase" if cad.static_margin < band.minimum else "decrease"
             fixes.append(Adjustment(knob=knob, direction=direction,
-                                    reason=f"{knob} moves the neutral point and hence the SM"))
+                                    reason=sm_reason(knob)))
         elif (gate.name == "lift_to_drag" and gate.side != "high" and gate.driver != "parasite"
               and not capacity_failing):
             # no knob fix for a VSPAERO L/D above sizing, nor for a CD0 gap (AR only cuts induced drag), nor while
@@ -493,6 +547,21 @@ def apply_adjustments(overrides: dict[str, float], propulsion: str, llm_choices:
             updated[knob] = new
             changes.append(AppliedChange(knob, adj.direction, old, new, source, adj.reason))
     return updated, changes
+
+
+def knobs_at_bound(overrides: dict[str, float], propulsion: str, gates: list[GateResult],
+                   cad: Optional[CADArtifacts], stage: Optional[str],
+                   assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS, *, band: Optional[StaticMarginBand],
+                   sm_knob: str, sizing: Optional[SizingOutput] = None, capacity: Optional[CapacityPlan] = None,
+                   fcs: Optional[FCSArtifacts] = None) -> list[str]:
+    """A note for each rule fix whose knob is already at the end of its OVERRIDE_BOUNDS in the fix's direction, so
+    the step cannot move it, e.g. "tail_volume_v is at its bound (0.1); no automatic fix left"."""
+    notes: list[str] = []
+    for adj in _rule_fixes(gates, cad, stage, band, sm_knob, sizing, capacity, fcs):
+        old: float = _current(adj.knob, overrides, propulsion, assumptions)
+        if abs(_step(adj.knob, adj.direction, old) - old) <= VALUE_TOLERANCE:
+            notes.append(f"{adj.knob} is at its bound ({old:g}); no automatic fix left")
+    return list(dict.fromkeys(notes))
 
 
 def _pod_width_change(gates: list[GateResult], capacity: Optional[CapacityPlan],

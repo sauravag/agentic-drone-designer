@@ -123,9 +123,7 @@ def _agent_tabs(view: AgentRunView, critic_tab: Any, report_tab: Any, files_tab:
         st.subheader("Final critic gates")
         st.dataframe(presenters.gate_rows(view.gates), hide_index=True, width="stretch")
         st.subheader("Critic iterations")
-        st.dataframe([{"Iteration": c.get("iteration"), "Failed gates": ", ".join(c.get("failed", [])) or "-",
-                       "Changes": "; ".join(c.get("changes", [])) or "-", "Summary": c.get("summary", "")}
-                      for c in view.critic_log], hide_index=True, width="stretch")
+        st.dataframe(presenters.critic_rows(view.critic_log, with_summary=True), hide_index=True, width="stretch")
         st.caption("Critic: " + ("the LLM proposes knob changes; " if view.used_llm else "")
                    + "bounded rule-table steps are applied and always win on failed gates.")
     with report_tab:

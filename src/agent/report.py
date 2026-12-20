@@ -420,8 +420,7 @@ def _sections(inputs: ReportInputs) -> list[str]:
     s += ["### Assumptions\n", "\n".join(f"- {inline(a)}" for a in inputs.assumptions) or "_none_", "\n"]
     s += design_assumptions_section(inputs.design_assumptions)
     s += ["## Design compliance (critic gates)\n", table(presenters.gate_rows(inputs.final_gates))]
-    s += ["### Critic iterations\n", table([{"Iteration": c["iteration"], "Failed gates": ", ".join(c["failed"]) or "-",
-                                             "Changes": "; ".join(c["changes"]) or "-"} for c in inputs.critic_log])]
+    s += ["### Critic iterations\n", table(presenters.critic_rows(inputs.critic_log))]
     if inputs.sizing:
         s += [f"## {SECTION_SIZING}\n", pairs(_sizing_rows(inputs, inputs.sizing))]
         s += [f"## {SECTION_ENERGY}\n", table(presenters.phase_rows(inputs.sizing))]

@@ -464,6 +464,7 @@ def design_critic(state: DesignState, ctx: AgentContext) -> Update:
     update: Update = {"gate_results": critic.gates_as_dicts(gates), "validation_errors": [g.detail for g in failed]}
     if failed and state.get("converged"):  # re-entered after SITL (a failed flight gate): not converged (Task 15)
         update |= {"converged": False}
+        entry[critic.AFTER_FLIGHT_KEY] = True  # shares its iteration number with the pass before the flight
     if not failed:
         update |= {"converged": True}
         entry["summary"] = "" if capacity is None else capacity.summary()
@@ -495,17 +496,18 @@ def _adjust(state: DesignState, gates: list[critic.GateResult], failed: list[cri
     ld_gate = next((g for g in gates if g.name == "lift_to_drag"), None)
     measured = (measure_drag_correction(ld_gate, sizing, state.get("aero_stability"), current)
                 if ld_gate is not None and sizing is not None else None)
-    fcs = state.get("fcs_artifacts")
-    overrides, changes = critic.apply_adjustments(current, _propulsion(state), decision.adjustments, gates, cad,
-                                                  stage, _assumptions(state), band=band, sm_knob=knob,
+    fcs, propulsion, assumptions = state.get("fcs_artifacts"), _propulsion(state), _assumptions(state)
+    overrides, changes = critic.apply_adjustments(current, propulsion, decision.adjustments, gates, cad,
+                                                  stage, assumptions, band=band, sm_knob=knob,
                                                   measured=measured, sizing=sizing, capacity=capacity, fcs=fcs)
+    conflict = critic.gust_conflict(changes, state.get("critic_log", []))
+    if conflict is not None:  # the fixes would rebuild a design already built (A -> B -> A): stop (Task 15 review)
+        changes = []
     stuck: list[str] = critic.unfixable(gates, cad, stage, band=band, sm_knob=knob, measured=measured, sizing=sizing,
                                         capacity=capacity, fcs=fcs)
-    entry["summary"] = decision.summary + (f" No automatic fix for: {', '.join(stuck)}." if stuck else "")
-    if capacity is not None and capacity.summary():
-        entry["summary"] += f" {capacity.summary()}"
-    if measured is not None and measured.refused:
-        entry["summary"] += f" {measured.reason}."
+    notes = critic.knobs_at_bound(current, propulsion, gates, cad, stage, assumptions, band=band, sm_knob=knob,
+                                  sizing=sizing, capacity=capacity, fcs=fcs) + ([conflict] if conflict else [])
+    entry["summary"] = _critic_summary(decision.summary, stuck, notes, capacity, measured)
     entry["changes"] = [f"{c.knob} {c.old:.3g} -> {c.new:.3g} ({c.source}: {c.reason})" for c in changes]
     entry["applied"] = [asdict(c) for c in changes]
     if not changes:
@@ -514,7 +516,19 @@ def _adjust(state: DesignState, gates: list[critic.GateResult], failed: list[cri
     return update | _pin_update(state.get("requirements"), sizing, overrides, measured)
 
 
-def _pin_update(req: Optional[OperationalRequirements], sizing: Optional[SizingOutput], overrides: dict[str, float],
+def _critic_summary(llm_summary: str, stuck: list[str], notes: list[str], capacity: Optional[CapacityPlan],
+                    measured: Optional[DragCorrection]) -> str:
+    """The critic-log summary of a pass that tried to adjust: the LLM's summary, the gates with no automatic fix, the
+    capacity plan, a refused drag correction, then each note (a knob at its bound, two fixes in conflict)."""
+    summary = llm_summary + (f" No automatic fix for: {', '.join(stuck)}." if stuck else "")
+    if capacity is not None and capacity.summary():
+        summary += f" {capacity.summary()}"
+    if measured is not None and measured.refused:
+        summary += f" {measured.reason}."
+    return summary + "".join(f" {note}." for note in notes)
+
+
+def _pin_update(req:Optional[OperationalRequirements], sizing: Optional[SizingOutput], overrides: dict[str, float],
                 measured: Optional[DragCorrection]) -> Update:
     """The pin after this pass: booking a correction pins the measured powertrain and why "auto" chose it; a take-back
     to zero unpins it (no correction is left to hold the powertrain); anything else leaves the pin as it is."""

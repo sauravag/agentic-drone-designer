@@ -7,7 +7,7 @@ The raw detail always stays one click away in the Critic tab / "Technical detail
 from typing import Any, Callable, Final, Mapping, Optional
 
 from src.agent.explorer import AERO_CAD_STAGE
-from src.agent.critic import GROUP_UPPER_KG, FailureKind
+from src.agent.critic import GROUP_UPPER_KG, FailureKind, gust_failures
 from src.agent.wing_levers import CapacityReading, levers_end_text
 from src.schemas.payload_catalog import booked_mass_power
 from src.schemas.state import CADArtifacts, SizingOutput
@@ -253,9 +253,18 @@ def _flight_gust(gate: Mapping[str, Any], view: AgentRunView) -> str:
     """The SITL gust gate (Task 15 produces it; Task 16 may refine the wording)."""
     if gate.get("gated") is False or gate.get("status") == "not gated":
         return "Gust and crosswind flight: not run."
-    if not gate.get("passed"):
-        return f"The aircraft did not hold the AUTO leg through the gust or crosswind: {_named(gate)}."
-    return "The aircraft held the AUTO leg through the gust and crosswind cases."
+    if gate.get("passed"):
+        return "The aircraft held the AUTO leg through the gust and crosswind cases."
+    breached, unflown = gust_failures(view.fcs)
+    if not breached and not unflown:  # no record with the gate (it was not kept): the gate's names, neutrally
+        return f"The gust and crosswind flight failed: {_named(gate)}."
+    count = len(unflown)
+    plural = "s" if count != 1 else ""
+    names = ", ".join(dict.fromkeys(c.case for c in unflown))
+    if not breached:  # never worded as a breach: nothing went past a limit (review, Task 15)
+        return f"{count} gust case{plural} could not be flown or scored ({names})."
+    held = f"The aircraft did not hold the AUTO leg through the gust or crosswind: {', '.join(breached)}"
+    return f"{held}; {count} more gust case{plural} could not be flown or scored ({names})." if count else f"{held}."
 
 
 def _pipeline(gate: Mapping[str, Any], view: AgentRunView) -> str:

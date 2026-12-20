@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Callable, Final, Literal, Mapping, Optional, Sequence
 
 from src import pipeline
+from src.agent.critic import iteration_label
 from src.agent.graph import run_agent
 from src.agent import providers
 from src.agent.design_chat import ChatContext, ChatMessage, answer
@@ -218,7 +219,7 @@ def _critic_line(entry: dict[str, Any]) -> str:
     """One critic pass for the chat briefing: iteration, failed gates, knob changes."""
     failed = ", ".join(entry.get("failed", [])) or "none"
     changes = "; ".join(entry.get("changes", [])) or "none"
-    return f"iteration {entry.get('iteration', '?')}: failed {failed}; changes {changes}"
+    return f"iteration {iteration_label(entry)}: failed {failed}; changes {changes}"
 
 
 def chat(view: AgentRunView, history: tuple[ChatMessage, ...], message: str, db_path: Path) -> ChatMessage:

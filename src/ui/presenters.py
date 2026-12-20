@@ -10,6 +10,8 @@ from typing import Any, Final, Mapping, Optional, Sequence
 
 from pydantic import ValidationError
 
+from src.agent.critic import iteration_label
+from src.agent.critic import iteration_label
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W
 from src.schemas.components import SelectedBOM
@@ -328,6 +330,17 @@ def cad_rows(cad: CADArtifacts, settings: Optional[FabricationSettings] = None) 
         ("Ixx / Iyy / Izz", f"{cad.ixx_kgm2:.3g} / {cad.iyy_kgm2:.3g} / {cad.izz_kgm2:.3g} kg·m²"),
         ("Ixz", f"{cad.ixz_kgm2:.3g} kg·m²"),
     ]
+
+
+def critic_rows(log: Sequence[Mapping[str, Any]], with_summary: bool = False) -> list[dict[str, Any]]:
+    """The critic-iterations table (report and Critic tab): one row per pass, the pass SITL sent back labelled
+    "<n> (after the simulated flight)" (`critic.iteration_label`) so no iteration number repeats unexplained."""
+    rows: list[dict[str, Any]] = []
+    for entry in log:
+        row = {"Iteration": iteration_label(dict(entry)), "Failed gates": ", ".join(entry.get("failed", [])) or "-",
+               "Changes": "; ".join(entry.get("changes", [])) or "-"}
+        rows.append(row | ({"Summary": entry.get("summary", "")} if with_summary else {}))
+    return rows
 
 
 def gate_rows(gates: Sequence[dict[str, Any]]) -> list[dict[str, str]]:
