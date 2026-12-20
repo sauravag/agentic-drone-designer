@@ -10,7 +10,10 @@ carries the loads at the root (Task 6g): the kit is not refused by the wing spar
 centreline overwrap while a thicker root may still help (`wing_levers`); (7) flutter (gust-flutter Task 11, spec
 decision 2): every surface whose panel is inside NACA TN 4197's calibrated range reaches 1.22 V_D, while a surface
 outside it is an advisory estimate, a warning when short. The structure choice already tried the flutter fixes (the
-D-box, a stiffer spar or tail tube), so no knob fixes this gate and it never moves the wing-capacity levers. A failed
+D-box, a stiffer spar or tail tube), so no knob fixes this gate and it never moves the wing-capacity levers; (8) the
+SITL gust cases (Task 15, `flight_gust_gate`), judged once SITL has flown: a case fails on an attitude breach or a stall
+at the end of its window (user ruling 2026-12-19), and the gain retune inside SITL ran first, so the critic's fix is
+the tail volume that resists the breached case (unflown cases get none). A failed
 tool stage (e.g. the CAD cannot be packed) is reported as a failed "pipeline" gate so the critic can react to it too.
 
 The LLM proposes knob/direction pairs; this module applies fixed step sizes within the solver's
@@ -29,8 +32,8 @@ from src.schemas.components import SelectedBOM
 from src.schemas.knobs import (CD0_CORRECTION_KEY, GUST_RATING_KEY, MIN_POD_DIAMETER_KEY, OVERRIDE_BOUNDS,
                                OVERRIDE_DEFAULTS, ROOT_THICKNESS_CAP, ROOT_THICKNESS_SCALE_KEY, ROOT_THICKNESS_STEP)
 from src.schemas.requirements import OperationalRequirements
-from src.schemas.state import (NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, FailureKind, OverwrapPodGrowth,
-                               SizingOutput)
+from src.schemas.state import (NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, FailureKind, FCSArtifacts,
+                               GustCaseResult, OverwrapPodGrowth, SizingOutput)
 from src.schemas.structure import FlutterRecord, StructureChecks
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, ld_deviations
 from src.tools.as_built.agreement import as_built_agreement
@@ -77,6 +80,16 @@ FLUTTER_GATE: Final[GateName] = "flutter"
 FLUTTER_NOT_ASSESSED: Final[str] = "not assessed (no laser-cut kit)"
 # A gated short record that carries no `fix_tried` (a record saved before it existed): no search is claimed
 FLUTTER_NO_FIX_RECORDED: Final[str] = "no fix tried is recorded for it"
+FLIGHT_GUST_GATE: Final[GateName] = "flight_gust"
+NOT_FLOWN_PREFIX: Final[str] = "not flown"  # gust_flight.NOT_FLOWN: a case the flight never reached
+_YAW_REASON: Final[str] = "more yaw stiffness and damping against the lateral gust and crosswind"
+# The second flight-gust fix (spec "Critic fixes": the gain retune inside SITL ran first): the tail that resists the
+# failed case's disturbance gets a larger volume, one STEPS step per pass within OVERRIDE_BOUNDS
+GUST_TAIL_FIXES: Final[dict[str, tuple[str, str]]] = {
+    "vertical_gust": ("tail_volume_h", "more pitch stiffness and damping against the vertical gust"),
+    "lateral_gust": ("tail_volume_v", _YAW_REASON),
+    "crosswind": ("tail_volume_v", _YAW_REASON),
+}
 
 
 @dataclass(frozen=True)
@@ -184,6 +197,55 @@ def _outside_range(record: FlutterRecord) -> str:
         parts.append(f"t/c {record.thickness_ratio * PERCENT:.1f} % outside TN 4197's {t_min * PERCENT:g}–"
                      f"{t_max * PERCENT:g} %")
     return " and ".join(parts)
+
+
+def flight_gust_gate(fcs: Optional[FCSArtifacts]) -> Optional[GateResult]:
+    """The SITL gust gate (Task 15): None before SITL has flown or for a record flown without the gust cases (gusts
+    off, or saved before Task 14). It fails when any case failed: on safety only (user ruling 2026-12-19: bank or
+    pitch outside the limits the case was judged against, or a stall still there at the end of the window), or because
+    the case was not flown or not scored, which is said as such and never as a limit. Recovery times and the in-pulse
+    alpha are reported by the SITL report, never here. `failed_cases`: the failed case names, in flight order, once."""
+    if fcs is None or not fcs.gust_cases:
+        return None
+    failed = [c for c in fcs.gust_cases if not c.passed]
+    if not failed:
+        plants = ", ".join(dict.fromkeys(c.plant for c in fcs.gust_cases))
+        return GateResult(FLIGHT_GUST_GATE, True, f"all {len(fcs.gust_cases)} gust and crosswind cases ({plants}) "
+                          "stayed within their bank and pitch limits and ended unstalled")
+    detail = (f"{len(failed)} of {len(fcs.gust_cases)} gust and crosswind cases failed: "
+              + "; ".join(f"{c.plant} {c.case}: {_gust_case_text(c)}" for c in failed))
+    return GateResult(FLIGHT_GUST_GATE, False, detail, failed_cases=tuple(dict.fromkeys(c.case for c in failed)))
+
+
+def _gust_case_text(case: GustCaseResult) -> str:
+    """Why one case failed: not flown or not scored (its error), else each breach against the limit it was judged
+    against (the same comparisons gust_flight scored it with), with the cut-window note when there is one."""
+    if case.error is not None:
+        return case.error if case.error.startswith(NOT_FLOWN_PREFIX) else f"not scored: {case.error}"
+    roll, up, down, stall = case.roll_limit_deg, case.pitch_max_deg, case.pitch_min_deg, case.stall_alpha_deg
+    if roll is None or up is None or down is None or stall is None:
+        return (f"failed (its limits were not recorded): bank {case.peak_bank_deg:.1f}°, pitch "
+                f"{case.peak_pitch_deg:.1f}°/{case.min_pitch_deg:.1f}°" + (", stalled" if case.stalled else ""))
+    breaches = [text for breached, text in (
+        (case.peak_bank_deg > roll, f"bank {case.peak_bank_deg:.1f}° > {roll:g}° limit"),
+        (case.peak_pitch_deg > up, f"pitch {case.peak_pitch_deg:.1f}° > {up:g}° limit"),
+        (case.min_pitch_deg < down, f"pitch {case.min_pitch_deg:.1f}° < {down:g}° limit"),
+        (case.stalled, f"stall still present at the end of the window (stall alpha {stall:.1f}°)"),
+    ) if breached]
+    text = ", ".join(breaches) or "failed with no breach recorded"
+    return text if case.detail is None else f"{text} ({case.detail})"
+
+
+def _gust_fixes(fcs: Optional[FCSArtifacts]) -> list[Adjustment]:
+    """The tail-volume fix for each case that breached a limit (`GUST_TAIL_FIXES`), each knob once. A case not flown
+    or not scored gets none: no tail change makes a flight reach or score it."""
+    if fcs is None:
+        return []
+    fixes: dict[str, Adjustment] = {}
+    for case in dict.fromkeys(c.case for c in fcs.gust_cases if not c.passed and c.error is None):
+        knob, reason = GUST_TAIL_FIXES[case]
+        fixes.setdefault(knob, Adjustment(knob=knob, direction="increase", reason=reason))
+    return list(fixes.values())
 
 
 def wing_capacity_gate(cad: CADArtifacts, growth: Optional[OverwrapPodGrowth] = None, *,
@@ -340,7 +402,7 @@ def _stateless_plan(sizing: Optional[SizingOutput], cad: Optional[CADArtifacts])
 
 def _rule_fixes(gates: list[GateResult], cad: Optional[CADArtifacts], stage: Optional[str],
                 band: Optional[StaticMarginBand], knob: str, sizing: Optional[SizingOutput] = None,
-                capacity: Optional[CapacityPlan] = None) -> list[Adjustment]:
+                capacity: Optional[CapacityPlan] = None, fcs: Optional[FCSArtifacts] = None) -> list[Adjustment]:
     """Textbook response to each failed gate (the safety net under the LLM's choices). `knob` is the layout's
     static-margin knob; one the step table cannot move yet is an error, not a silent no-op. The wing-capacity levers
     come first, and while the wing capacity fails the L/D gate's aspect-ratio increase is dropped (ruling, 6g review
@@ -370,6 +432,8 @@ def _rule_fixes(gates: list[GateResult], cad: Optional[CADArtifacts], stage: Opt
         elif gate.name == "pipeline" and stage == "aero_cad":
             fixes.append(Adjustment(knob="fuselage_length_factor", direction="increase",
                                     reason="the CAD could not be packed or balanced in the pod"))
+        elif gate.name == FLIGHT_GUST_GATE:
+            fixes.extend(_gust_fixes(fcs))
     return fixes
 
 
@@ -394,15 +458,16 @@ def apply_adjustments(overrides: dict[str, float], propulsion: str, llm_choices:
                       assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS, *,
                       band: Optional[StaticMarginBand], sm_knob: str,
                       measured: Optional["DragCorrection"] = None, sizing: Optional[SizingOutput] = None,
-                      capacity: Optional[CapacityPlan] = None) -> tuple[dict[str, float], list[AppliedChange]]:
+                      capacity: Optional[CapacityPlan] = None,
+                      fcs: Optional[FCSArtifacts] = None) -> tuple[dict[str, float], list[AppliedChange]]:
     """New overrides (a copy) plus the changes made. One move per knob. The rule table wins on every knob
     a failed gate governs (so a poor or prompt-injected LLM choice cannot push a knob the wrong way); the
     LLM may add moves on other knobs. The designer's reserve is a floor: a reserve step that would cross
     it is dropped (the critic may only raise the reserve). A non-refused `measured` drag correction is applied first,
     then the wing-capacity plan's EPP pod width (`capacity`; rule-only, not an agent knob). The gust-rating
-    pass takes no LLM move (`_llm_moves`)."""
+    pass takes no LLM move (`_llm_moves`). `fcs` is the flown record whose gust cases the flight-gust fix reads."""
     chosen: dict[Knob, tuple[Adjustment, Literal["llm", "rule"]]] = {}
-    for adj in _rule_fixes(gates, cad, stage, band, sm_knob, sizing, capacity):
+    for adj in _rule_fixes(gates, cad, stage, band, sm_knob, sizing, capacity, fcs):
         chosen.setdefault(adj.knob, (adj, "rule"))
     for adj in _llm_moves(llm_choices, gates, capacity):
         chosen.setdefault(adj.knob, (adj, "llm"))
@@ -498,7 +563,7 @@ def _refused(adj: Adjustment, gates: list[GateResult]) -> bool:
 def unfixable(gates: list[GateResult], cad: Optional[CADArtifacts], stage: Optional[str],
               *, band: Optional[StaticMarginBand], sm_knob: str,
               measured: Optional["DragCorrection"] = None, sizing: Optional[SizingOutput] = None,
-              capacity: Optional[CapacityPlan] = None) -> list[str]:
+              capacity: Optional[CapacityPlan] = None, fcs: Optional[FCSArtifacts] = None) -> list[str]:
     """Failed gates the rule table has no automatic fix for (e.g. a mass overrun, a sizing divergence). A measured
     drag correction that moves (not refused, area changes) fixes the L/D gate; the wing-capacity plan's pod width
     fixes a capacity failure, and so does the gust-rating fallback (`_falls_back`)."""
@@ -506,7 +571,7 @@ def unfixable(gates: list[GateResult], cad: Optional[CADArtifacts], stage: Optio
     if measured is not None and measured.moves:
         fixed_by_rule.add("lift_to_drag")
     for gate in (g for g in gates if not g.passed):
-        if (_rule_fixes([gate], cad, stage, band, sm_knob, sizing, capacity)
+        if (_rule_fixes([gate], cad, stage, band, sm_knob, sizing, capacity, fcs)
                 or _pod_width_change([gate], capacity, {}) is not None
                 or (capacity is not None and _falls_back(capacity) and is_capacity_failure(gate))):
             fixed_by_rule.add(gate.name)

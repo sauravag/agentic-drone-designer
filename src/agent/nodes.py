@@ -329,7 +329,8 @@ def _gates(state: DesignState) -> list[critic.GateResult]:
         return critic.evaluate_sizing_gates(req, sizing, bom)
     gates = critic.evaluate_gates(req, sizing, bom, aero, cad,
                                   correction_area_m2=(state.get("sizing_overrides") or {}).get(CD0_CORRECTION_KEY, 0.0))
-    return [_with_refusal(state, gate) for gate in gates]
+    gust = critic.flight_gust_gate(state.get("fcs_artifacts"))  # only once SITL has flown the gust cases (Task 15)
+    return [_with_refusal(state, gate) for gate in gates] + ([] if gust is None else [gust])
 
 
 def _with_refusal(state: DesignState, gate: critic.GateResult) -> critic.GateResult:
@@ -461,6 +462,8 @@ def design_critic(state: DesignState, ctx: AgentContext) -> Update:
     if capacity is not None:
         entry["wing_capacity"] = capacity.record()
     update: Update = {"gate_results": critic.gates_as_dicts(gates), "validation_errors": [g.detail for g in failed]}
+    if failed and state.get("converged"):  # re-entered after SITL (a failed flight gate): not converged (Task 15)
+        update |= {"converged": False}
     if not failed:
         update |= {"converged": True}
         entry["summary"] = "" if capacity is None else capacity.summary()
@@ -492,11 +495,12 @@ def _adjust(state: DesignState, gates: list[critic.GateResult], failed: list[cri
     ld_gate = next((g for g in gates if g.name == "lift_to_drag"), None)
     measured = (measure_drag_correction(ld_gate, sizing, state.get("aero_stability"), current)
                 if ld_gate is not None and sizing is not None else None)
+    fcs = state.get("fcs_artifacts")
     overrides, changes = critic.apply_adjustments(current, _propulsion(state), decision.adjustments, gates, cad,
                                                   stage, _assumptions(state), band=band, sm_knob=knob,
-                                                  measured=measured, sizing=sizing, capacity=capacity)
+                                                  measured=measured, sizing=sizing, capacity=capacity, fcs=fcs)
     stuck: list[str] = critic.unfixable(gates, cad, stage, band=band, sm_knob=knob, measured=measured, sizing=sizing,
-                                        capacity=capacity)
+                                        capacity=capacity, fcs=fcs)
     entry["summary"] = decision.summary + (f" No automatic fix for: {', '.join(stuck)}." if stuck else "")
     if capacity is not None and capacity.summary():
         entry["summary"] += f" {capacity.summary()}"
