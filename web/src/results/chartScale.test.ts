@@ -65,3 +65,20 @@ test("barPercent is null without a value or a positive maximum", () => {
   expect(barPercent(5, -1)).toBeNull();
   expect(barPercent(5, Number.NaN)).toBeNull();
 });
+
+test("decimateTrace clamps a tiny or bad maxPoints and never exceeds it", () => {
+  const long = trace(50);
+  expect(decimateTrace(long, "roll_deg", 0)).toEqual([]);
+  expect(decimateTrace(long, "roll_deg", 1)).toHaveLength(1);
+  expect(decimateTrace(long, "roll_deg", 2).map((p) => p.t)).toEqual([0, 0.49]);
+  expect(decimateTrace(long, "roll_deg", 3)).toHaveLength(2);
+  expect(decimateTrace(long, "roll_deg", 4).length).toBeLessThanOrEqual(4);
+  expect(decimateTrace(long, "roll_deg", Number.NaN)).toEqual([]);
+  expect(decimateTrace(long, "roll_deg", -5)).toEqual([]);
+  expect(decimateTrace(long, "roll_deg", Number.POSITIVE_INFINITY)).toHaveLength(50);
+  expect(decimateTrace(trace(3), "roll_deg", 10)).toHaveLength(3);
+});
+
+test("barPercent never returns a negative width", () => {
+  expect(barPercent(-5, 100)).toBeNull();
+});

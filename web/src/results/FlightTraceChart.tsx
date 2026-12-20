@@ -1,4 +1,3 @@
-import { useId } from "react";
 import type { TraceSample } from "../api/types";
 import { decimateTrace, linearScale } from "./chartScale";
 import "./Results.css";
@@ -13,13 +12,12 @@ const PAD = 4;
 interface FlightTraceChartProps {
   samples: TraceSample[];
   series: "roll_deg" | "pitch_deg";
-  /** The chart's name, from the caller's text; it is the caption and the image's label. */
+  /** The chart's name, from the caller's text. It is the visible caption; the drawing itself is hidden from assistive tech. */
   title: string;
 }
 
 /** One trace as a line, thinned to 1,000 points with the peaks kept. No numbers are drawn; the table has them. */
 export function FlightTraceChart({ samples, series, title }: FlightTraceChartProps) {
-  const captionId = useId();
   const points = decimateTrace(samples, series);
   const times = points.map((p) => p.t);
   const values = points.map((p) => p.v);
@@ -30,9 +28,9 @@ export function FlightTraceChart({ samples, series, title }: FlightTraceChartPro
   const hasZero = points.length > 0 && lo <= 0 && hi >= 0 && lo !== hi;
   const line = points.map((p) => `${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ");
   return (
-    <figure className="chart" aria-labelledby={captionId}>
-      <figcaption id={captionId} className="chart-title">{title}</figcaption>
-      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={title} className="chart-svg">
+    <figure className="chart">
+      <figcaption className="chart-title">{title}</figcaption>
+      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} aria-hidden="true" className="chart-svg">
         {hasZero && <line className="chart-zero" x1={PAD} x2={WIDTH - PAD} y1={y(0)} y2={y(0)} />}
         {points.length > 0 && <polyline className={`chart-line chart-line-${series}`} points={line} />}
       </svg>

@@ -3,11 +3,13 @@ import { barPercent } from "./chartScale";
 import "./Results.css";
 
 /** One row per group: the server's label and cost text, and a bar relative to the largest priced group. */
-export function CostByGroupChart({ groups }: { groups: CostGroupBar[] }) {
+export function CostByGroupChart({ groups, title }: { groups: CostGroupBar[]; title: string }) {
   const max = Math.max(0, ...groups.flatMap((g) => g.priced_high_usd !== null && Number.isFinite(g.priced_high_usd)
     ? [g.priced_high_usd] : []));
   return (
-    <ul className="cost-list" aria-label="Cost by group">
+    <figure className="chart">
+      <figcaption className="chart-title">{title}</figcaption>
+      <ul className="cost-list" role="list" aria-label={title}>
       {groups.map((group) => {
         const width = barPercent(group.priced_high_usd, max);
         return (
@@ -18,6 +20,7 @@ export function CostByGroupChart({ groups }: { groups: CostGroupBar[] }) {
           </li>
         );
       })}
-    </ul>
+      </ul>
+    </figure>
   );
 }

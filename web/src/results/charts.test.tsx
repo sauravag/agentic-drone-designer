@@ -24,10 +24,12 @@ test("the flight chart draws one line with no numbers on it", () => {
   expect(screen.getByText(FLIGHT_CHART_NOTE)).toBeInTheDocument();
 });
 
-test("the flight chart is a named figure with a caption and a labelled image", () => {
-  render(<FlightTraceChart samples={RUN_DETAIL.charts.flight_trace!} series="pitch_deg" title="Pitch" />);
-  expect(screen.getByRole("figure", { name: "Pitch" })).toBeInTheDocument();
-  expect(screen.getByRole("img", { name: "Pitch" })).toBeInTheDocument();
+test("the flight chart's caption names it and the drawing is hidden from assistive tech", () => {
+  const { container } = render(
+    <FlightTraceChart samples={RUN_DETAIL.charts.flight_trace!} series="pitch_deg" title="Pitch" />);
+  expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  expect(container.querySelector("figure")).not.toHaveAttribute("aria-labelledby");
+  expect(within(screen.getByRole("figure")).getByText("Pitch").tagName).toBe("FIGCAPTION");
 });
 
 test("the flight chart draws a zero line only when zero is in the range", () => {
@@ -62,36 +64,48 @@ test("a 20,000-sample trace is drawn with at most 1,000 points", () => {
 });
 
 test("the mass budget lists every item with the server's text and sizes the bar by flex-grow", () => {
-  const { container } = render(<MassBudgetChart items={MASS} />);
-  const list = container.querySelector<HTMLElement>('dl[aria-label="Mass budget"]')!;
+  const { container } = render(<MassBudgetChart items={MASS} title="Mass budget" />);
+  const list = screen.getByRole("group", { name: "Mass budget" });
+  expect(list.querySelector("dl")).not.toBeNull();
+  expect(within(screen.getByRole("figure")).getByText("Mass budget").tagName).toBe("FIGCAPTION");
   expect(within(list).getByText("Battery")).toBeInTheDocument();
   expect(within(list).getByText("600 g")).toBeInTheDocument();
   expect(within(list).getByText("300 g")).toBeInTheDocument();
   const segments = container.querySelectorAll<HTMLElement>(".mass-bar > span");
   expect(segments).toHaveLength(2);
   expect(segments[0]!.style.flexGrow).toBe("0.6");
-  expect(segments[0]!.style.background).toContain("var(--chart-1)");
-  expect(segments[1]!.style.background).toContain("var(--chart-2)");
+  expect(segments[0]!.style.backgroundColor).toContain("var(--chart-1)");
+  expect(segments[1]!.style.backgroundColor).toContain("var(--chart-2)");
   expect(container.querySelector(".mass-bar")).toHaveAttribute("aria-hidden", "true");
   expect(container.querySelector(".mass-bar")!.textContent).toBe("");
 });
 
 test("mass colours cycle after eight items and a bad mass draws no segment", () => {
   const many: MassItem[] = Array.from({ length: 9 }, (_, i) => ({ item: `i${i}`, label: `L${i}`, mass_kg: 1, mass_text: `${i}` }));
-  const { container } = render(<MassBudgetChart items={[...many, { item: "x", label: "X", mass_kg: Number.NaN, mass_text: "?" }]} />);
+  const { container } = render(<MassBudgetChart title="Mass budget" items={[...many, { item: "x", label: "X", mass_kg: Number.NaN, mass_text: "?" }]} />);
   const segments = container.querySelectorAll<HTMLElement>(".mass-bar > span");
   expect(segments).toHaveLength(9);
-  expect(segments[8]!.style.background).toContain("var(--chart-1)");
+  expect(segments[8]!.style.backgroundColor).toContain("var(--chart-1)");
   expect(screen.getByText("?")).toBeInTheDocument();
 });
 
+test("segments differ by pattern as well as colour, and each list swatch repeats its segment's pattern", () => {
+  const many: MassItem[] = Array.from({ length: 8 }, (_, i) => ({ item: `i${i}`, label: `L${i}`, mass_kg: 1, mass_text: `${i}` }));
+  const { container } = render(<MassBudgetChart items={many} title="Mass budget" />);
+  const segments = [...container.querySelectorAll(".mass-bar > span")].map((e) => e.className);
+  const swatches = [...container.querySelectorAll(".swatch")].map((e) => e.className);
+  expect(new Set(segments).size).toBe(8);
+  expect(swatches.map((c) => c.replace("swatch ", ""))).toEqual(segments);
+});
+
 test("an empty mass budget renders without throwing", () => {
-  const { container } = render(<MassBudgetChart items={[]} />);
+  const { container } = render(<MassBudgetChart items={[]} title="Mass budget" />);
   expect(container.querySelectorAll(".mass-bar > span")).toHaveLength(0);
 });
 
 test("cost bars are relative to the largest group; an unpriced group has no bar", () => {
-  const { container } = render(<CostByGroupChart groups={COSTS} />);
+  const { container } = render(<CostByGroupChart groups={COSTS} title="Cost by group" />);
+  expect(within(screen.getByRole("figure")).getByText("Cost by group").tagName).toBe("FIGCAPTION");
   const items = within(screen.getByRole("list", { name: "Cost by group" })).getAllByRole("listitem");
   expect(items).toHaveLength(3);
   expect(within(items[0]!).getByText("$120 to $150")).toBeInTheDocument();
@@ -105,9 +119,9 @@ test("cost bars are relative to the largest group; an unpriced group has no bar"
 
 test("cost groups with nothing priced, or none at all, render without bars", () => {
   const unpriced = COSTS.map((g) => ({ ...g, priced_high_usd: null }));
-  const first = render(<CostByGroupChart groups={unpriced} />);
+  const first = render(<CostByGroupChart groups={unpriced} title="Cost by group" />);
   expect(first.container.querySelectorAll(".cost-bar")).toHaveLength(0);
   first.unmount();
-  const { container } = render(<CostByGroupChart groups={[]} />);
+  const { container } = render(<CostByGroupChart groups={[]} title="Cost by group" />);
   expect(container.querySelectorAll(".cost-bar")).toHaveLength(0);
 });
