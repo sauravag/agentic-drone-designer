@@ -7,6 +7,7 @@ pytest.importorskip("build123d")
 
 from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
 from src.tools.fabrication import kit_pod  # noqa: E402
+from src.tools.fabrication.tubes import OTHER_ROOTS_REFUSED  # noqa: E402
 
 START_M, CAP_M = 0.10, 0.15
 CURED_BELOW_M = 0.12  # below this pod a pod-curable check refuses too
@@ -24,6 +25,14 @@ def test_refusal_kind_blanks_the_numbers() -> None:
     b = "part F-03 (131.9 x 35 mm with kerf) does not fit the 600 x 400 mm bed"
     assert kit_pod.refusal_kind(a) == kit_pod.refusal_kind(b)
     assert kit_pod.refusal_kind(a) != kit_pod.refusal_kind("spar insertion 47 mm is shorter than the 48 mm needed")
+
+
+def test_a_refusal_with_the_roots_marker_but_no_root_wrapper_keeps_its_whole_lead() -> None:
+    """rfind finds no " (the " before the marker: the lead is the text up to the marker, not one character short."""
+    bare = "spar insertion 99 mm is short" + OTHER_ROOTS_REFUSED + "36x32 mm: x"
+    assert kit_pod.refusal_kind(bare) == "spar insertion # mm is short"
+    wrapped = "spar insertion 99 mm is short (the 24x20 mm root" + OTHER_ROOTS_REFUSED + "36x32 mm: x)"
+    assert kit_pod.refusal_kind(wrapped) == kit_pod.refusal_kind(bare)
 
 
 def test_identifiers_stay_distinct_and_signs_do_not_split_a_check() -> None:

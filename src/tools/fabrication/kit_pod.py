@@ -188,7 +188,11 @@ def refusal_kind(refusal: str) -> str:
     every root (`tubes.all_refused`) is its lead check alone: the "(the <root> root; the other roots tried ...)" wrapper
     appears only where more than one root is tried, so it must not split one check in two (Task 18, pod rule)."""
     marker: int = refusal.find(OTHER_ROOTS_REFUSED)
-    lead: str = refusal if marker < 0 else refusal[:refusal.rfind(" (the ", 0, marker)]
+    if marker < 0:
+        lead: str = refusal
+    else:
+        wrapper: int = refusal.rfind(" (the ", 0, marker)
+        lead = refusal[:wrapper if wrapper >= 0 else marker]  # no root wrapper: the text up to the marker, whole
     return NUMBER_PATTERN.sub("#", lead)
 
 
