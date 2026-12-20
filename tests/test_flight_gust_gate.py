@@ -2,6 +2,7 @@
 route. The gate fails only on safety (user ruling 2026-12-19): bank or pitch outside the flown limits, or a stall still
 there at the end of the window; an unflown or unscorable case fails as such, never as a limit breach."""
 
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Optional
 
@@ -10,7 +11,11 @@ import pytest
 from src.agent import critic, graph, nodes
 from src.agent.agent_schemas import Adjustment
 from src.schemas.state import FCSArtifacts, GustCaseResult
+from src.tools.flight_control import gust_flight
 from src.tools.sizing.layouts import TAILED_BAND
+from src.ui import presenters
+from src.ui.agent_service import _critic_line
+from src.ui.gate_text import gate_sentence
 from src.ui.results_summary import AgentRunView, checks_line
 from tests.test_flight_control import load_design
 
@@ -63,7 +68,8 @@ def test_a_passing_gust_record_passes_the_gate() -> None:
     gate = critic.flight_gust_gate(_fcs(*_passing()))
     assert gate is not None and gate.name == "flight_gust" and gate.passed and gate.gated
     assert gate.failed_cases == () and critic.gate_status(gate) == "pass"
-    assert "9" in gate.detail
+    assert gate.detail == ("all 9 gust and crosswind cases (nominal, hot, sluggish) stayed within their bank and "
+                           "pitch limits and ended unstalled")
 
 
 def test_a_pitch_breach_states_its_number_against_its_limit() -> None:
@@ -193,6 +199,7 @@ def test_a_knob_at_its_bound_exhausts_the_critic(tmp_path: Path) -> None:
     update = nodes.design_critic(state, _ctx(tmp_path))
     assert update["critic_exhausted"] is True and update["converged"] is False
     assert update["critic_log"][-1]["changes"] == []
+    assert "tail_volume_v is at its bound (0.1); no automatic fix left" in update["critic_log"][-1]["summary"]
 
 
 def test_the_iteration_cap_exhausts_the_critic_and_the_run_is_not_converged(tmp_path: Path) -> None:
@@ -229,38 +236,136 @@ def test_a_converged_design_that_already_flew_is_not_flown_again(tmp_path: Path)
     assert route({**state, "fcs_artifacts": None}) == "generate_and_verify_fcs"
 
 
-def _fake_nodes(monkeypatch: pytest.MonkeyPatch, fcs: FCSArtifacts, flights: list[int]) -> None:
-    """Every node faked except the routing: sizing clears the flight (as the real one does), SITL always fails the
-    vertical gust, and the critic takes one step per pass until the cap."""
-    monkeypatch.setattr(nodes, "parse_requirements", lambda state, ctx: {})
-    monkeypatch.setattr(nodes, "run_sizing", lambda state, ctx: {"fcs_artifacts": None, "stage_error": None})
+def _tool_nodes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fcs: FCSArtifacts,
+                overrides_seen: list[dict[str, float]]) -> None:
+    """The tool nodes stand in for the pipeline (the matched G1 V-tail every pass, and a flight that always fails the
+    vertical gust); the REAL design_critic and the real graph routing run. Sizing clears the flight as the real one
+    does (nodes.run_sizing)."""
+    req, sizing, bom, aero, cad = load_design("g1_vtail")
+    monkeypatch.setattr(nodes, "parse_requirements",
+                        lambda state, ctx: {"requirements": req, "out_dir": str(tmp_path), "run_id": "gusty"})
+    monkeypatch.setattr(nodes, "run_sizing", lambda state, ctx: {
+        "sizing_results": sizing, "selected_bom": bom, "fcs_artifacts": None, "stage_error": None,
+        "sitl_error": None})
     monkeypatch.setattr(nodes, "match_cots", lambda state, ctx: {})
-    monkeypatch.setattr(nodes, "build_aero_cad", lambda state, ctx: {"cad_artifacts": object()})
+    monkeypatch.setattr(nodes, "build_aero_cad", lambda state, ctx: {"aero_stability": aero, "cad_artifacts": cad})
     monkeypatch.setattr(nodes, "compile_report", lambda state, ctx: {})
 
     def fly(state: Any, ctx: Any) -> dict[str, Any]:
-        flights.append(state.get("iteration_count", 0))
+        overrides_seen.append(dict(state.get("sizing_overrides") or {}))
         return {"fcs_artifacts": fcs}
 
-    def critic_pass(state: Any, ctx: nodes.AgentContext) -> dict[str, Any]:
-        gate = critic.flight_gust_gate(state.get("fcs_artifacts"))
-        if gate is None or gate.passed:
-            return {"converged": True}
-        if state.get("iteration_count", 0) >= ctx.max_iterations:
-            return {"converged": False, "critic_exhausted": True}
-        return {"converged": False, "iteration_count": state.get("iteration_count", 0) + 1}
-
     monkeypatch.setattr(nodes, "generate_and_verify_fcs", fly)
-    monkeypatch.setattr(nodes, "design_critic", critic_pass)
 
 
-def test_the_sitl_critic_loop_terminates_within_the_recursion_limit(monkeypatch: pytest.MonkeyPatch,
-                                                                     tmp_path: Path) -> None:
-    flights: list[int] = []
-    _fake_nodes(monkeypatch, _fcs(*_with(VERTICAL_BREACH)), flights)
-    state = graph.run_agent(_ctx(tmp_path), user_prompt="a gusty design")
+def test_the_real_critic_ends_the_loop_when_the_tail_volume_reaches_its_bound(monkeypatch: pytest.MonkeyPatch,
+                                                                              tmp_path: Path) -> None:
+    flown: list[dict[str, float]] = []
+    _tool_nodes(monkeypatch, tmp_path, _fcs(*_with(VERTICAL_BREACH)), flown)
+    state = graph.run_agent(_ctx(tmp_path), user_prompt="a gusty design")  # the real recursion limit
     assert state["critic_exhausted"] is True and state["converged"] is False
-    assert flights == list(range(nodes.MAX_ITERATIONS + 1))  # flown once per iteration, never twice on one design
+    # 0.50 (default) up in 0.10 steps (critic.STEPS) to the 1.2 bound (OVERRIDE_BOUNDS): eight flights, each design once
+    assert [f.get("tail_volume_h", 0.5) for f in flown] == pytest.approx([0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2])
+    assert "tail_volume_h is at its bound (1.2); no automatic fix left" in state["critic_log"][-1]["summary"]
+    assert "flight_gust" in state["critic_log"][-1]["failed"]
+
+
+def test_the_real_critic_ends_the_loop_at_the_iteration_cap(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    flown: list[dict[str, float]] = []
+    _tool_nodes(monkeypatch, tmp_path, _fcs(*_with(VERTICAL_BREACH)), flown)
+    state = graph.run_agent(_ctx(tmp_path, max_iterations=2), user_prompt="a gusty design")
+    assert state["critic_exhausted"] is True and state["converged"] is False and len(flown) == 3
+    assert nodes.run_status(state) == "not_converged"
+
+
+# --------------------------------------------------------------------- review fixes (Task 15 round 1) ---
+SM_BAND_HIGH = 0.20  # above TAILED_BAND's 0.14 maximum: the static-margin rule lowers tail_volume_h
+
+
+def test_a_fix_that_undoes_the_gust_fix_stops_the_critic_and_names_the_conflict(tmp_path: Path) -> None:
+    # the previous pass raised tail_volume_h 0.5 -> 0.6 for the vertical gust; now the static margin is too high,
+    # and its fix would take tail_volume_h back to 0.5, the design that already failed the gust
+    gust_step = critic.AppliedChange("tail_volume_h", "increase", 0.5, 0.6, "rule", H_REASON)
+    log = [{"iteration": 2, "failed": ["flight_gust"], "changes": [], "applied": [asdict(gust_step)]}]
+    req, sizing, bom, aero, cad = load_design("g1_vtail")
+    state = {"requirements": req, "sizing_results": sizing, "selected_bom": bom, "aero_stability": aero,
+             "cad_artifacts": cad.model_copy(update={"static_margin": SM_BAND_HIGH}), "out_dir": str(tmp_path),
+             "sizing_overrides": {"tail_volume_h": 0.6}, "critic_log": log, "iteration_count": 3}
+    update = nodes.design_critic(state, _ctx(tmp_path))
+    assert update["critic_exhausted"] is True and "sizing_overrides" not in update
+    entry = update["critic_log"][-1]
+    assert entry["changes"] == [] and entry["applied"] == []
+    assert ("the gust fix and the static-margin fix pull tail_volume_h in opposite directions (0.5 → 0.6 → 0.5)"
+            in entry["summary"])
+
+
+def test_a_reversal_that_does_not_involve_the_gust_fix_is_left_alone() -> None:
+    root_step = critic.AppliedChange("root_thickness_scale", "increase", 1.0, 1.1, "rule", critic.ROOT_REASON)
+    undo = critic.AppliedChange("root_thickness_scale", "decrease", 1.1, 1.0, "rule", "undo the root step")
+    assert critic.gust_conflict([undo], [{"applied": [asdict(root_step)]}]) is None
+
+
+def test_the_gust_conflict_is_found_both_ways() -> None:
+    sm_reason = critic.sm_reason("tail_volume_h")
+    sm_down = critic.AppliedChange("tail_volume_h", "decrease", 0.6, 0.5, "rule", sm_reason)
+    gust_up = critic.AppliedChange("tail_volume_h", "increase", 0.5, 0.6, "rule", H_REASON)
+    text = critic.gust_conflict([gust_up], [{"applied": [asdict(sm_down)]}])
+    assert text is not None and text.startswith(
+        "the static-margin fix and the gust fix pull tail_volume_h in opposite directions (0.6 → 0.5 → 0.6)")
+
+
+def _gate_view(*cases: GustCaseResult) -> tuple[dict[str, Any], AgentRunView]:
+    fcs = _fcs(*cases)
+    gate = critic.flight_gust_gate(fcs)
+    assert gate is not None
+    return critic.gates_as_dicts([gate])[0], AgentRunView("not_converged", fcs=fcs)
+
+
+def test_an_unflown_only_failure_is_never_worded_as_a_breach() -> None:
+    unflown = [_case(plant, "crosswind", passed=False, error="not flown: mission upload refused")
+               for plant in ("nominal", "hot")]
+    cases = tuple(next((u for u in unflown if u.plant == c.plant and u.case == c.case), c) for c in _passing())
+    gate, view = _gate_view(*cases)
+    assert gate_sentence(gate, view) == "2 gust cases could not be flown or scored (crosswind)."
+
+
+def test_a_mixed_failure_names_the_breach_and_counts_the_unflown() -> None:
+    unflown = _case("hot", "crosswind", passed=False, error="not flown: timeout")
+    cases = tuple(unflown if (c.plant, c.case) == ("hot", "crosswind") else c for c in _with(VERTICAL_BREACH))
+    gate, view = _gate_view(*cases)
+    assert gate_sentence(gate, view) == (
+        "The aircraft did not hold the AUTO leg through the gust or crosswind: vertical_gust; 1 more gust case "
+        "could not be flown or scored (crosswind).")
+
+
+def test_a_breach_only_failure_keeps_its_sentence() -> None:
+    gate, view = _gate_view(*_with(VERTICAL_BREACH))
+    assert gate_sentence(gate, view) == (
+        "The aircraft did not hold the AUTO leg through the gust or crosswind: vertical_gust.")
+
+
+def test_the_not_flown_wording_comes_from_gust_flight() -> None:
+    assert critic.NOT_FLOWN is gust_flight.NOT_FLOWN
+    gate = critic.flight_gust_gate(_fcs(*_with(_case("hot", "crosswind", passed=False,
+                                                     error=gust_flight.not_flown_error("timeout")))))
+    assert gate is not None and "hot crosswind: not flown: timeout" in gate.detail
+
+
+def test_the_re_entry_entry_is_marked_after_the_flight(tmp_path: Path) -> None:
+    update = nodes.design_critic(_reentry_state(tmp_path, _fcs(*_with(VERTICAL_BREACH))), _ctx(tmp_path))
+    entry = update["critic_log"][-1]
+    assert entry["iteration"] == 2 and entry[critic.AFTER_FLIGHT_KEY] is True
+    rows = presenters.critic_rows([{"iteration": 2, "failed": [], "changes": []}, entry])
+    assert [r["Iteration"] for r in rows] == [2, "2 (after the simulated flight)"]
+    assert "Summary" not in rows[0] and "Summary" in presenters.critic_rows([entry], with_summary=True)[0]
+    assert _critic_line(entry).startswith("iteration 2 (after the simulated flight): failed flight_gust")
+
+
+def test_a_design_pass_entry_is_unchanged(tmp_path: Path) -> None:
+    state = _reentry_state(tmp_path, None, converged=False)
+    entry = nodes.design_critic(state, _ctx(tmp_path))["critic_log"][-1]
+    assert critic.AFTER_FLIGHT_KEY not in entry
+    assert presenters.critic_rows([entry])[0]["Iteration"] == 2
 
 
 # ---------------------------------------------------------------------------- the simulated-flight part ---
