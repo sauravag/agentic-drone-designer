@@ -543,6 +543,21 @@ change), refuses state-changing requests from another origin, and returns user a
 and the catalogue come from `ISR_FORGE_OUTPUTS` and `ISR_FORGE_DB` (defaults `outputs/` and the usual catalogue).
 Chat, explore and re-run endpoints come with the later phases.
 
+### Web UI (development)
+
+Needs Node 22.12+ (`web/package.json` `engines`).
+
+```bash
+.venv/bin/python -m src.api.server     # API on http://127.0.0.1:8090
+cd web && npm ci && npm run dev        # UI on http://127.0.0.1:5173 (proxies /api; ISR_FORGE_API to change)
+```
+
+The Setup screen works (references, mission sheet, description parsing, Design aircraft); progress, results and
+packaging come in later phases. `cd web && npm test` runs the front-end tests.
+
+Known limitation: New design drops a start that is still on its way, but a run the server has already accepted keeps
+running and appears in the history rail.
+
 ## What a run produces
 
 Each run writes `outputs/<UTC timestamp>-<mission>/`:

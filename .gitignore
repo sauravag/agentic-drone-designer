@@ -13,3 +13,8 @@ data/cots_catalog.db
 
 # Local git worktrees, mock-ups and launch assets (never committed)
 .worktrees/
+
+# web front end (npm install / vite build / vitest --coverage)
+web/node_modules/
+web/dist/
+web/coverage/

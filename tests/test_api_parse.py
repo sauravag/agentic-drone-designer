@@ -60,6 +60,7 @@ def test_an_llm_failure_is_502(llm_client, monkeypatch):
 def test_an_fpv_request_is_a_clarification_response(llm_client):
     body = llm_client.post("/api/parse", json={"text": "a 5 inch FPV quad"}).json()
     assert body["status"] == "clarification" and body["fields"] == {} and body["chips"] == []
+    assert body["note_fields"] == []
 
 
 def test_notes_come_back_verbatim(llm_client, monkeypatch):
@@ -100,3 +101,9 @@ def test_parse_runs_on_the_side_pool_not_the_design_worker(llm_client, monkeypat
     monkeypatch.setattr(routes_parse, "preview", recording_preview)
     assert llm_client.post("/api/parse", json={"text": SRS_PROMPT}).status_code == 200
     assert len(threads) == 1 and threads[0].startswith("side")
+
+
+def test_parse_returns_the_fields_each_note_is_about(llm_client):
+    body = llm_client.post("/api/parse", json={"text": SRS_PROMPT}).json()
+    assert len(body["note_fields"]) == len(body["notes"])
+    assert body["note_fields"][0] == [] and ["cruise_speed_ms"] in body["note_fields"]

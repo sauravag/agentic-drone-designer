@@ -1,0 +1,63 @@
+import type { RunDepth, RunRequestBody } from "../api/types";
+import type { MissionState, ParseNote } from "./missionState";
+
+/** Mirrors the API's `PARSE_NOTES_MAX` (`src/api/run_service.py`). */
+export const PARSE_NOTES_MAX = 20;
+
+function isFromParse(state: MissionState, key: string, parseId: number): boolean {
+  return state.origins[key] === "chat" && state.chatParse[key] === parseId;
+}
+
+/**
+ * The Phase 1 ruling: a note about fields goes while every one of them still holds the value its
+ * parse wrote; a general note goes while some field from its parse still does.
+ */
+function stillDescribesSheet(state: MissionState, note: ParseNote): boolean {
+  if (note.fields.length > 0) return note.fields.every((f) => isFromParse(state, f, note.parseId));
+  return Object.keys(state.origins).some((k) => isFromParse(state, k, note.parseId));
+}
+
+export function notesToSend(state: MissionState): string[] {
+  const texts = state.parseNotes.filter((n) => stillDescribesSheet(state, n)).map((n) => n.text);
+  return [...new Set(texts)].slice(0, PARSE_NOTES_MAX);
+}
+
+export function runSource(state: MissionState): "description" | "form" {
+  return Object.values(state.origins).includes("chat") ? "description" : "form";
+}
+
+export function fieldsSetCount(state: MissionState): number {
+  return Object.values(state.origins).filter((o) => o !== "default").length;
+}
+
+/**
+ * Every assumption, or `null` when all are at their defaults. Call it only once the assumptions are
+ * valid: a blank value is a programming error here, never silently replaced by its default.
+ */
+export function changedAssumptions(state: MissionState): Record<string, number> | null {
+  const keys = Object.keys(state.assumptionDefaults);
+  if (keys.every((k) => Object.is(state.assumptions[k], state.assumptionDefaults[k]))) return null;
+  return Object.fromEntries(keys.map((k) => {
+    const value = state.assumptions[k];
+    if (typeof value !== "number") throw new Error(`Assumption ${k} has no value; validate before starting a run.`);
+    return [k, value];
+  }));
+}
+
+/**
+ * The sheet as it stands is what is sent, never a re-parse (spec decision 4).
+ *
+ * Callers must first check that `sheetErrors` is empty and that every assumption is valid: a blank
+ * assumption makes this throw (via `changedAssumptions`) rather than send a value nobody chose.
+ * Task 11 keeps "Design aircraft" disabled while anything is invalid, so the UI never reaches the throw.
+ */
+export function buildRunRequest(state: MissionState, depth: RunDepth): RunRequestBody {
+  const body: RunRequestBody = {
+    requirements: state.values,
+    depth,
+    parse_notes: notesToSend(state),
+    source: runSource(state),
+  };
+  const assumptions = changedAssumptions(state);
+  return assumptions === null ? body : { ...body, design_assumptions: assumptions };
+}
