@@ -88,3 +88,34 @@ def test_the_gate_refusal_is_the_default_station_kit_refusal(monkeypatch: pytest
     unique_pod_m = 0.1234567  # a pod no other test asks for, so the gate's cache cannot answer for the stub
     assert kit_gate.kit_refusal(sizing, bom, unique_pod_m, DEFAULT_FABRICATION) == "WR-01: test refusal"
     assert kit_gate.kit_eligible(sizing) and not kit_gate.kit_eligible(sizing.model_copy(update={"dod_group": 3}))
+
+
+# ------------------------------------------------------- Task 18 (pod rule): the multi-root wrapper is not a check ---
+# The wording of saved g1 at its default knobs under the V_C gust (task18-logs/trail_probe_head.log): the socket check
+# refuses at every pod, but only the widest step's message carries `tubes.all_refused`'s "other roots" wrapper.
+SOCKET_ONE_ROOT: str = ("no stock tube can sleeve the 14 mm spar tube as a fuselage socket and carry the 56 N·m "
+                        "centreline moment (the 14 mm root carries bonded inserts)")
+SOCKET_ALL_ROOTS: str = ("no stock tube can sleeve the 12 mm spar tube as a fuselage socket and carry the 56 N·m "
+                         "centreline moment (the 12 mm root carries bonded inserts) (the 12x10 mm root; the other roots "
+                         "tried were refused too: 14x12 mm: no stock tube can sleeve the 14 mm spar tube as a fuselage "
+                         "socket and carry the 56 N·m centreline moment (the 14 mm root carries bonded inserts))")
+SOCKET_FROM_M = 0.11  # below this pod an insertion check refuses first
+
+
+def test_the_other_roots_wrapper_does_not_make_the_same_check_a_different_refusal() -> None:
+    assert kit_pod.refusal_kind(SOCKET_ALL_ROOTS) == kit_pod.refusal_kind(SOCKET_ONE_ROOT)
+    assert kit_pod.refusal_kind(SOCKET_ALL_ROOTS) != kit_pod.refusal_kind(
+        "no stock tube fits the wing at y = 0.059 m (the bonded insert in the 12 mm tube needs 60.6 mm of bond; 59.4 "
+        "mm is available)")
+
+
+def test_the_pod_settles_where_the_socket_check_starts_not_where_its_wording_changes(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    def refusal(_sizing: object, _bom: object, d: float, _settings: object, **_: object) -> str:
+        if d < SOCKET_FROM_M:
+            return "no stock tube fits the wing at y = 0.059 m (the bonded insert needs 60.6 mm of bond)"
+        return SOCKET_ALL_ROOTS if d > CAP_M * 0.97 else SOCKET_ONE_ROOT
+
+    monkeypatch.setattr(kit_pod, "kit_refusal", refusal)
+    d = kit_pod._kit_gate_diameter_m(None, None, START_M, CAP_M, DEFAULT_FABRICATION)  # type: ignore[arg-type]
+    assert SOCKET_FROM_M <= d < SOCKET_FROM_M * (1 + kit_pod.POD_GROWTH_STEP)  # not the near-cap step

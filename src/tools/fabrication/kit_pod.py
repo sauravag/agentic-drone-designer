@@ -34,7 +34,8 @@ from src.tools.fabrication.build_kit import kit_eligible
 from src.tools.fabrication.spar_choice import kit_spar_plan, wing_spar_choice
 from src.tools.fabrication.fuselage_parts import wing_box_floor_m
 from src.tools.fabrication.kit_gate import kit_refusal
-from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, KitUnavailable, SparPlan, plate_loads
+from src.tools.fabrication.tubes import (FIT_EPS_M, MIN_WEB_M, OTHER_ROOTS_REFUSED, KitUnavailable, SparPlan,
+                                        plate_loads)
 
 logger = logging.getLogger(__name__)
 
@@ -183,8 +184,12 @@ def _bisect(passes: Callable[[float], bool], lo: float, hi: float) -> float:
 def refusal_kind(refusal: str) -> str:
     """The refusing check with its standalone values blanked ("spar insertion # mm ... the # mm needed ..."), so the
     same check refusing with other pod-dependent numbers (or signs) counts as the same refusal, whatever the message's
-    shape; identifiers such as "BM-1" or "F-03U" are kept, so different parts stay different refusals."""
-    return NUMBER_PATTERN.sub("#", refusal)
+    shape; identifiers such as "BM-1" or "F-03U" are kept, so different parts stay different refusals. A refusal of
+    every root (`tubes.all_refused`) is its lead check alone: the "(the <root> root; the other roots tried ...)" wrapper
+    appears only where more than one root is tried, so it must not split one check in two (Task 18, pod rule)."""
+    marker: int = refusal.find(OTHER_ROOTS_REFUSED)
+    lead: str = refusal if marker < 0 else refusal[:refusal.rfind(" (the ", 0, marker)]
+    return NUMBER_PATTERN.sub("#", lead)
 
 
 def _kit_gate_diameter_m(sizing: SizingOutput, bom: SelectedBOM, start_m: float, cap_m: float,

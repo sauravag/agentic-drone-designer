@@ -224,12 +224,12 @@ G2_BALANCED_REFUSAL = "No laser kit: " + (
 # Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
 # Task 6 (Task 17 re-pin): under the V_C gust saved g2_vtail is refused at its socket before WR-01's
 # pin
-# The kit's own socket refusal (tests/test_fabrication_kit_vtail.py); the packer wraps it.
+# The kit's own socket refusal (tests/test_fabrication_kit_vtail.py); the packer wraps it. Task 18 (pod rule): the pod
+# search now settles where the socket check starts, where only the 28x24 root is tried; was the 24x20 lead with the
+# "other roots tried" wrapper, read on the near-cap pod
 G2_VTAIL_SOCKET_REFUSAL = (
-    "no stock tube can sleeve the 24 mm spar tube as a fuselage socket and carry the 445 N·m centreline moment (the "
-    "24 mm root carries bonded inserts) (the 24x20 mm root; the other roots tried were refused too: 28x24 mm: no "
-    "stock tube can sleeve the 28 mm spar tube as a fuselage socket and carry the 445 N·m centreline moment (the 28 mm "
-    "root carries bonded inserts))")
+    "no stock tube can sleeve the 28 mm spar tube as a fuselage socket and carry the 445 N·m centreline moment (the "
+    "28 mm root carries bonded inserts)")
 G2_VTAIL_PACK_REFUSAL = "No laser kit: " + G2_VTAIL_SOCKET_REFUSAL
 
 

@@ -591,6 +591,11 @@ def lightest_buildable(roots: Sequence[TubeStock], build: Callable[[TubeStock], 
     raise all_refused([(roots[k], refusals[k]) for k in sorted(refusals)])
 
 
+# The wording that joins the lead refusal to the other roots' in `all_refused`; `kit_pod.refusal_kind` cuts the
+# message here so the wrapper never makes the same refusing check look like another (Task 18, pod rule).
+OTHER_ROOTS_REFUSED: Final[str] = "; the other roots tried were refused too: "
+
+
 def refusal_rank(refusal: KitUnavailable) -> int:
     """How much a refusal says about the wing's capacity (`spar_insert_plan.CAUSE_RANK`); 0 for a plain one."""
     return getattr(refusal, "rank", 0)
@@ -606,7 +611,7 @@ def all_refused(refusals: Sequence[tuple[TubeStock, KitUnavailable]]) -> KitUnav
     if not others:
         return first
     tried = "; ".join(f"{tube_size_label(other)}: {exc}" for other, exc in others)
-    text = f"{first} (the {tube_size_label(root)} root; the other roots tried were refused too: {tried})"
+    text = f"{first} (the {tube_size_label(root)} root{OTHER_ROOTS_REFUSED}{tried})"
     rebuild = getattr(first, "with_message", None)  # a `WingCapacityRefusal` keeps its cause and multiplier
     combined = rebuild(text) if rebuild is not None else type(first)(text)
     # each other root's cause (review M-4, 6f2): an overwrap gap behind a plain lead still reaches Task 6g's critic
