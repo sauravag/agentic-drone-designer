@@ -1,9 +1,9 @@
-import { render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { NETWORK_ERROR_MESSAGE } from "../api/client";
-import type { Meta, RunListItem } from "../api/types";
+import type { ActiveJob, Meta, RunListItem } from "../api/types";
 import { fakeFetch } from "../test/fakeFetch";
 import { META_DOCKER, META_HOST, RUN_PAGE } from "../test/fixtures";
 import { LeftRail, STATUS_TONES } from "./LeftRail";
@@ -28,6 +28,9 @@ interface RailOptions {
   historyHasMore?: boolean;
   onNewDesign?: () => void;
   meta?: Meta;
+  activeJobs?: ActiveJob[];
+  watchingJobId?: string | null;
+  onWatch?: (job: ActiveJob) => void;
 }
 
 function renderRail(options: RailOptions = {}): void {
@@ -39,6 +42,9 @@ function renderRail(options: RailOptions = {}): void {
       historyHasMore={options.historyHasMore ?? false}
       meta={options.meta ?? META_HOST}
       onNewDesign={options.onNewDesign ?? (() => undefined)}
+      activeJobs={options.activeJobs ?? []}
+      watchingJobId={options.watchingJobId ?? null}
+      onWatch={options.onWatch ?? (() => undefined)}
     />,
   );
 }
@@ -176,7 +182,7 @@ test("useRunHistory aborts on unmount and ignores the late answer", async () => 
   await Promise.resolve();
 
   expect(calls[0]!.init.signal?.aborted).toBe(true);
-  expect(result.current).toEqual({ items: [], error: null, hasMore: false });
+  expect(result.current).toMatchObject({ items: [], error: null, hasMore: false });
 });
 
 test("more runs than shown says so instead of cutting the list off silently", () => {
@@ -213,4 +219,42 @@ test("the earlier list scrolls and is reachable from the keyboard", () => {
 
 test("the rail's colours all come from tokens", () => {
   expect(railCss).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+});
+
+const RUNNING_JOB: ActiveJob = { job_id: "j1", state: "running", run_id: "r1", mission_name: "Coastal patrol" };
+const QUEUED_JOB: ActiveJob = { job_id: "j2", state: "queued", run_id: null, mission_name: "" };
+
+test("lists running and queued jobs, and Watch opens one", async () => {
+  const onWatch = vi.fn();
+  const user = userEvent.setup();
+  renderRail({ activeJobs: [RUNNING_JOB, QUEUED_JOB], watchingJobId: "j1", onWatch });
+
+  expect(screen.getByRole("heading", { name: "Running now" })).toBeInTheDocument();
+  const list = screen.getByRole("list", { name: "Running now" });
+  expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+  expect(screen.getByText("Coastal patrol · Running").closest("[aria-current]")).not.toBeNull();
+  expect(within(list).queryByRole("button", { name: "Watch Coastal patrol" })).toBeNull();
+  expect(screen.getByText("Untitled mission · Queued")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Watch Untitled mission" }));
+  expect(onWatch).toHaveBeenCalledWith(expect.objectContaining({ job_id: "j2" }));
+});
+
+test("no unfinished jobs, no Running now heading", () => {
+  renderRail();
+  expect(screen.queryByRole("heading", { name: "Running now" })).toBeNull();
+});
+
+test("a hostile mission name renders literally", () => {
+  renderRail({ activeJobs: [{ ...QUEUED_JOB, mission_name: "<img src=x onerror=alert(1)>" }] });
+  expect(screen.getByRole("button", { name: "Watch <img src=x onerror=alert(1)>" })).toBeInTheDocument();
+  expect(document.querySelector("img")).toBeNull();
+});
+
+test("useRunHistory refresh refetches page 1 and aborts the previous request", async () => {
+  const { calls } = fakeFetch({ "GET /api/runs?page=1": { status: 200, json: RUN_PAGE } });
+  const { result } = renderHook(() => useRunHistory());
+  await waitFor(() => expect(result.current.items).toHaveLength(RUN_PAGE.items.length));
+  act(() => result.current.refresh());
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls[0]!.init.signal?.aborted).toBe(true);
 });

@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import type { Dispatch } from "react";
 
-import type { FieldValue, Meta, Reference, RunDepth, Schema } from "../api/types";
+import type { ActiveJob, FieldValue, Meta, Reference, RunDepth, Schema } from "../api/types";
 import { Composer } from "../composer/Composer";
 import { useMissionChat } from "../composer/useMissionChat";
 import { useMissionScope, type MissionScope } from "../mission/missionScope";
@@ -44,6 +44,9 @@ export const DESIGNING_COMPOSER_REASON =
   "A design is running; follow-ups come in a later version. New design starts over.";
 export const DESIGNING_SHEET_REASON = "Read-only while the design runs. New design starts over.";
 const NO_SERVER_ERRORS: ServerFieldErrors = new Map();
+// Task 12 wires the rail's "Running now"; until then the rail shows no jobs and Watch is never offered.
+const NO_ACTIVE_JOBS: ActiveJob[] = [];
+const ignoreWatch = (): void => undefined;
 
 function missionNameOf(values: Record<string, FieldValue>): string {
   const name = values[MISSION_NAME_KEY];
@@ -156,7 +159,8 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
   return (
     <div className="shell" data-sheet={design.sheetCollapsed ? "collapsed" : "open"}>
       <LeftRail draftName={missionName} history={history.items} historyError={history.error}
-        historyHasMore={history.hasMore} meta={meta} onNewDesign={design.newDesign} />
+        historyHasMore={history.hasMore} meta={meta} onNewDesign={design.newDesign}
+        activeJobs={NO_ACTIVE_JOBS} watchingJobId={null} onWatch={ignoreWatch} />
       <div className="shell-center">
         <TopBar missionName={missionName} draft={isSetup} design={isSetup ? designButton : null} />
         <main className="shell-main">

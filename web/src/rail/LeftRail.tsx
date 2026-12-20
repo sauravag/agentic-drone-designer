@@ -4,7 +4,7 @@
  */
 import { useId } from "react";
 
-import type { Meta, RunListItem } from "../api/types";
+import type { ActiveJob, Meta, RunListItem } from "../api/types";
 import { nameOrUntitled } from "../format/text";
 import "./LeftRail.css";
 
@@ -94,6 +94,42 @@ function Earlier({ history, historyError, historyHasMore }: EarlierProps): JSX.E
   );
 }
 
+interface RunningNowProps {
+  jobs: ActiveJob[];
+  watchingJobId: string | null;
+  onWatch: (job: ActiveJob) => void;
+}
+
+function RunningNow({ jobs, watchingJobId, onWatch }: RunningNowProps): JSX.Element | null {
+  const headingId = useId();
+  if (jobs.length === 0) return null;
+  return (
+    <>
+      <h2 id={headingId} className="rail-label">Running now</h2>
+      <ul className="rail-list" aria-labelledby={headingId}>
+        {jobs.map((job) => {
+          const name = nameOrUntitled(job.mission_name);
+          const text = `${name} · ${job.state === "running" ? "Running" : "Queued"}`;
+          const isWatched = job.job_id === watchingJobId;
+          return (
+            <li key={job.job_id} className={isWatched ? "rail-item is-current" : "rail-item"} aria-current={isWatched ? "true" : undefined}>
+              <span className="rail-dot" data-tone="neutral" aria-hidden="true" />
+              {isWatched
+                ? <span className="rail-name" title={text}>{text}</span>
+                : (
+                  <>
+                    <span className="rail-name" title={text}>{text}</span>
+                    <button type="button" className="rail-watch" aria-label={`Watch ${name}`} onClick={() => onWatch(job)}>Watch</button>
+                  </>
+                )}
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
 export interface LeftRailProps {
   draftName: string;
   history: RunListItem[];
@@ -102,10 +138,15 @@ export interface LeftRailProps {
   historyHasMore: boolean;
   meta: Meta;
   onNewDesign: () => void;
+  /** Jobs the server has not finished; empty hides "Running now". */
+  activeJobs: ActiveJob[];
+  /** The job the run screen is showing, if any: it reads as current instead of offering Watch. */
+  watchingJobId: string | null;
+  onWatch: (job: ActiveJob) => void;
 }
 
 export function LeftRail(props: LeftRailProps): JSX.Element {
-  const { draftName, history, historyError, historyHasMore, meta, onNewDesign } = props;
+  const { draftName, history, historyError, historyHasMore, meta, onNewDesign, activeJobs, watchingJobId, onWatch } = props;
   const designsId = useId();
   return (
     <nav className="rail" aria-labelledby={designsId}>
@@ -121,6 +162,7 @@ export function LeftRail(props: LeftRailProps): JSX.Element {
           <span className="rail-name">{nameOrUntitled(draftName)}</span>
         </li>
       </ul>
+      <RunningNow jobs={activeJobs} watchingJobId={watchingJobId} onWatch={onWatch} />
       <Earlier history={history} historyError={historyError} historyHasMore={historyHasMore} />
       <div className="rail-grow" />
       <ul className="rail-engines" aria-label="This machine">
