@@ -1,0 +1,44 @@
+.table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.table-scroll table {
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.table-scroll caption {
+  padding: 4px 0;
+  text-align: left;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.table-scroll th,
+.table-scroll td {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.table-scroll th {
+  background: var(--card2);
+}
+
+.table-empty {
+  margin: 4px 0;
+  color: var(--muted);
+}
+
+.table-show-all {
+  margin: 6px 0;
+}
+
+.text-list {
+  margin: 4px 0;
+  padding-left: 20px;
+  overflow-wrap: anywhere;
+}
