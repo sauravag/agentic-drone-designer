@@ -88,7 +88,7 @@ function fieldValue(raw: unknown): FieldValue {
   return num(raw);
 }
 
-/** A default value: a scalar as `fieldValue` checks it, or a JSON list or object passed through unrendered. */
+/** A default, requirement or parsed field value: a scalar as `fieldValue` checks it, or a JSON list or object passed through unrendered. */
 function defaultValue(raw: unknown): FieldValue {
   if (Array.isArray(raw)) return raw;
   if (typeof raw === "object" && raw !== null) return raw as OpaqueValue;
@@ -208,7 +208,7 @@ export function asMeta(raw: unknown): Meta {
 
 function reference(raw: unknown): Reference {
   const o = obj(raw);
-  return { id: str(o.id), name: str(o.name), requirements: dict(fieldValue)(o.requirements),
+  return { id: str(o.id), name: str(o.name), requirements: dict(defaultValue)(o.requirements),
     image_url: nullable(str)(o.image_url) };
 }
 
@@ -237,7 +237,7 @@ export function asParseResponse(raw: unknown): ParseResponse {
   const notes = list(str)(o.notes);
   return {
     status: oneOf(PARSE_STATUSES)(o.status),
-    fields: dict(fieldValue)(o.fields),
+    fields: dict(defaultValue)(o.fields),
     chips: list(chip)(o.chips),
     notes,
     note_fields: noteFields(o.note_fields, notes),

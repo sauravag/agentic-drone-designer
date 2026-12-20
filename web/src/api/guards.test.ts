@@ -165,3 +165,16 @@ describe("asRunStart and asRunPage", () => {
     expect(() => asRunPage(rest)).toThrow(BAD_RESPONSE_MESSAGE);
   });
 });
+
+describe("list and object values (Phase 2 follow-up)", () => {
+  test("a reference or parse field holding a list passes through", () => {
+    const raw = { ...REFERENCES[0], requirements: { ...REFERENCES[0]!.requirements, waypoints: [[1, 2]] } };
+    expect(asReferences([raw])[0]!.requirements.waypoints).toEqual([[1, 2]]);
+    expect(asParseResponse(parseResponse({ fields: { tags: ["a"] } })).fields.tags).toEqual(["a"]);
+  });
+
+  test("an object value passes through too", () => {
+    const raw = { ...REFERENCES[0], requirements: { site: { lat: 1 } } };
+    expect(asReferences([raw])[0]!.requirements.site).toEqual({ lat: 1 });
+  });
+});
