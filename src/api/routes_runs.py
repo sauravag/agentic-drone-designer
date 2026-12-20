@@ -1,5 +1,5 @@
 """POST /api/runs (start a design on the worker), GET /api/jobs/{job_id}/events (its server-sent events), the history
-(GET /api/runs), one run's JSON, its whitelisted file downloads and its sandboxed 3D viewer."""
+(GET /api/runs), one run's JSON, its whitelisted file downloads, its sandboxed 3D viewer and its 3D scene data."""
 import logging
 import os
 import weakref
@@ -18,6 +18,7 @@ from src.api.errors import (HTTP_CONFLICT, HTTP_INTERNAL, HTTP_NOT_FOUND, HTTP_P
 from src.api.jobs import JobManager, JobQueueFull
 from src.api.run_detail import running_placeholder, run_detail
 from src.api.run_service import ClarificationNeeded, RunRequest, RunSpec, build_spec
+from src.api.scene_payload import SceneUnavailable, scene_payload
 from src.api.settings import ApiSettings
 from src.api.sse import job_stream
 from src.api.stage_cards import stage_card
@@ -45,6 +46,7 @@ ARCHIVE_TOO_LARGE_MESSAGE: Final[str] = "This run is too large to download as on
 # Real runs are a few MB. The zip is built in memory (peak is about twice its size, per threadpool worker), so refuse
 # a folder whose files add up to more than this rather than let one request exhaust the server.
 MAX_ARCHIVE_BYTES: Final[int] = 64 * 1024 * 1024
+SCENE_STATUS: Final[dict[str, int]] = {"not_found": HTTP_NOT_FOUND, "too_large": HTTP_CONFLICT}  # N2: 409 too_large
 VIEWER_DOWNLOAD_DISPOSITION: Final[str] = 'attachment; filename="viewer.html"'
 NOSNIFF: Final[dict[str, str]] = {"X-Content-Type-Options": "nosniff"}
 # Decision 10: an opaque origin even when the page is opened directly (the iframe adds its own sandbox in Phase 4),
@@ -153,7 +155,7 @@ def get_run(run_id: str, request: Request) -> dict:
     if not is_active:
         return body
     # never offer a link that would answer 409 while the run is still writing its files
-    return {**body, "status": STATUS_RUNNING, "archive_url": None, "viewer_download_url": None}
+    return {**body, "status": STATUS_RUNNING, "archive_url": None, "viewer_download_url": None, "scene_url": None}
 
 
 def close_fd(fd: int) -> None:
@@ -260,3 +262,28 @@ def get_run_archive(run_id: str, request: Request) -> Response:
         raise ApiError(HTTP_NOT_FOUND, "not_found", ARCHIVE_UNAVAILABLE_MESSAGE) from None
     return Response(body, media_type=ZIP_MIME, headers={**NOSNIFF, "Cache-Control": "no-store",
                                                         "Content-Disposition": _attachment(zip_name(view))})
+
+
+
+@router.get("/api/runs/{run_id}/scene")
+def get_run_scene(run_id: str, request: Request) -> JSONResponse:
+    """The aircraft mesh and flight replay as drawable JSON (every file read through `open_run_file`). The active run
+    is 409 `busy`; no model, a linked or unreadable one is 404 in words; a mesh over the triangle cap is 409
+    `too_large`; a replay that cannot be read is dropped (`replay: null`) and the mesh is still served."""
+    run_dir = _run_dir(request, run_id)
+    jobs: JobManager = request.app.state.jobs
+    if jobs.active_run_id() == run_id:
+        raise ApiError(HTTP_CONFLICT, "busy", RUN_STILL_WRITING_MESSAGE)
+    try:
+        view = load_run_view(run_dir)
+    except UnsupportedRunError as exc:
+        logger.warning("run %s has no scene: %s", run_id, exc)
+        raise ApiError(HTTP_NOT_FOUND, "not_found", UNKNOWN_RUN_MESSAGE) from None
+    except ValueError:  # a record that does not validate: a server fault, as in GET /api/runs/{id}
+        logger.exception("run %s could not be read for its scene", run_id)
+        raise ApiError(HTTP_INTERNAL, "internal", INTERNAL_MESSAGE) from None
+    try:
+        body = scene_payload(run_dir, view)
+    except SceneUnavailable as exc:
+        raise ApiError(SCENE_STATUS[exc.code], exc.code, exc.message) from None
+    return JSONResponse(body, headers={**NOSNIFF, "Cache-Control": "no-store"})

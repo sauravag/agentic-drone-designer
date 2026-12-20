@@ -29,7 +29,7 @@ from src.ui.results_summary import (VERDICT_LABELS, asked_got_rows, assumptions_
 from src.ui.run_files import downloadable_files, read_report
 from src.ui.run_folder import (FINISHED_DESIGN_STATUSES, STATUS_LABELS, STATUS_RUNNING, SUMMARY_OK, OriginRecord,
                                UnsupportedRunError, is_regular_file, read_json)
-from src.viewer.build import SITL_REPORT_FILE, VIEWER_FILE, ViewerError, load_trace
+from src.viewer.build import SITL_REPORT_FILE, VIEWER_FILE, VIEWER_MODEL_FILE, ViewerError, load_trace
 
 logger = logging.getLogger(__name__)
 
@@ -198,6 +198,7 @@ def run_detail(view: AgentRunView, origin: Optional[OriginRecord],
     view = _without_stray_report(view)
     out_dir, run_id = Path(view.out_dir), view.run_id
     viewer_url = f"{run_url(run_id)}/viewer" if is_regular_file(out_dir / VIEWER_FILE) else None
+    scene_url = f"{run_url(run_id)}/scene" if is_regular_file(out_dir / VIEWER_MODEL_FILE) else None
     return {
         "run_id": run_id, "status": view.status, "message": view.message or None,
         "depth": run_depth_of(view), "origin": origin.model_dump(mode="json") if origin else None,
@@ -205,7 +206,7 @@ def run_detail(view: AgentRunView, origin: Optional[OriginRecord],
         "tables": _tables(view), "texts": _texts(view),
         "report_markdown": read_report(out_dir, view.report_path), "files": _files(run_id, out_dir),
         "viewer_url": viewer_url, "viewer_download_url": None if viewer_url is None else f"{viewer_url}?download=true",
-        "archive_url": f"{run_url(run_id)}/archive",
+        "archive_url": f"{run_url(run_id)}/archive", "scene_url": scene_url,
         "charts": _charts(view, out_dir), "stages": [card.to_json() for card in results_stage_cards(out_dir)],
     }
 
@@ -214,4 +215,5 @@ def running_placeholder(run_id: str) -> dict[str, Any]:
     """The run JSON of the active run before its requirements.json exists: every key, nothing loaded yet."""
     return {"run_id": run_id, "status": STATUS_RUNNING, "message": None, "depth": None, "origin": None, "chat": [],
             "record": None, "summary": None, "tables": None, "texts": None, "report_markdown": None, "files": [],
-            "viewer_url": None, "viewer_download_url": None, "archive_url": None, "charts": None, "stages": []}
+            "viewer_url": None, "viewer_download_url": None, "archive_url": None, "scene_url": None, "charts": None,
+            "stages": []}

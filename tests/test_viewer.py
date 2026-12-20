@@ -131,3 +131,31 @@ def test_viewer_warning_turns_any_error_into_text(tmp_path: Path, monkeypatch: p
 
     monkeypatch.setattr(build, "write_viewer", broken)
     assert viewer_warning(tmp_path) == f"3D viewer not built: {error}"
+
+
+def test_load_trace_reads_through_the_reader_it_is_given(tmp_path: Path) -> None:
+    """L2: the scene endpoint passes its own reader (open_run_file); the result matches the default reader's."""
+    _write_run(tmp_path, replay_attempt=2, passed=False)
+    asked: list[str] = []
+
+    def reader(relative: str) -> Optional[str]:
+        asked.append(relative)
+        path: Path = tmp_path / relative
+        return path.read_text() if path.is_file() else None
+
+    assert load_trace(tmp_path, read_text=reader) == load_trace(tmp_path)
+    assert asked == [build.SITL_REPORT_FILE, "sitl/attempt_2/jsbsim_truth.json"]
+    assert load_trace(tmp_path, read_text=lambda relative: None) == (None, None)
+
+
+def test_a_reader_answer_that_is_not_json_raises_viewer_error(tmp_path: Path) -> None:
+    with pytest.raises(ViewerError, match="cannot read"):
+        load_trace(tmp_path, read_text=lambda relative: "{")
+
+
+def test_write_viewer_output_is_unchanged_by_the_reader_parameter(tmp_path: Path) -> None:
+    """viewer.html stays byte-identical: write_viewer builds exactly the page of the model and the default trace."""
+    _write_run(tmp_path, replay_attempt=1, passed=True)
+    page: str = write_viewer(tmp_path).read_text(encoding="utf-8")
+    trace = [{**TRACE[0], "agl_m": 1.0}]
+    assert page == build_viewer_html(MODEL, trace, True)
