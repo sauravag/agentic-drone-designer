@@ -84,6 +84,8 @@ def test_gust_cases_fly_on_every_plant(case: str, tmp_path: Path, monkeypatch: p
     assert {(r["plant"], r["case"]) for r in rows} == {(p, c) for p in PLANTS for c in WIND_CASES}, rows
     assert all(r["error"] is not None or all(math.isfinite(r[k]) for k in METRIC_KEYS) for r in rows), rows
     assert fcs.gust_passed is not None
+    if case == "g1":  # Task 18 acceptance: g1 flies every gust case within its thresholds, not just scores them
+        assert fcs.gust_passed is True, rows
     report = json.loads(Path(fcs.sitl_report_path).read_text())
     assert "gust_cases" in report["attempts"][-1] and report["gust_thresholds"] is not None
     flown = [log for log in flights if log.wind_events and log.gust_leg_error is None]  # a cut leg reports an error
