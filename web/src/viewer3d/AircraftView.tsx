@@ -3,11 +3,14 @@
  * Every failure is shown in words with a way to the Files tab, where viewer.html and the STEP files are. Reached only
  * through `results/LazyAircraftView`, so three.js stays out of the main chunk.
  */
-import { useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { getJson } from "../api/client";
 import { asSceneData } from "./sceneGuards";
 import type { SceneData } from "./sceneTypes";
 import { SceneStage } from "./SceneStage";
+import { SceneDescription, sceneLines } from "./SceneText";
+import { PartLegend } from "./ViewerControls";
+import { readViewerColors } from "./viewerEnvironment";
 import { loadFailure, type ViewFailure } from "./viewFailure";
 import { ViewerBusy, ViewerFailure, type ViewerSize } from "./ViewerFrame";
 import "./Viewer3d.css";
@@ -22,7 +25,8 @@ export interface AircraftViewProps {
 type ViewState =
   | { kind: "loading" }
   | { kind: "ready"; data: SceneData }
-  | { kind: "failed"; failure: ViewFailure };
+  /** `data` is kept when the scene loaded but could not be drawn (no WebGL, a lost context): its words still show. */
+  | { kind: "failed"; failure: ViewFailure; data?: SceneData };
 
 export default function AircraftView({ sceneUrl, missionName, size, onOpenFiles }: AircraftViewProps) {
   const [state, setState] = useState<ViewState>({ kind: "loading" });
@@ -43,13 +47,26 @@ export default function AircraftView({ sceneUrl, missionName, size, onOpenFiles 
     return () => local.abort();
   }, [sceneUrl, attempt]);
 
-  const fail = useCallback((failure: ViewFailure) => setState({ kind: "failed", failure }), []);
+  const fail = useCallback((failure: ViewFailure) => setState((previous) => (
+    { kind: "failed", failure, data: previous.kind === "ready" ? previous.data : undefined })), []);
   const retry = useCallback(() => setAttempt((count) => count + 1), []);
 
   if (state.kind === "loading") return <ViewerBusy size={size} />;
   if (state.kind === "failed") {
     const { message, canRetry } = state.failure;
-    return <ViewerFailure message={message} onOpenFiles={onOpenFiles} onRetry={canRetry ? retry : undefined} />;
+    const failure = <ViewerFailure message={message} onOpenFiles={onOpenFiles} onRetry={canRetry ? retry : undefined} />;
+    return state.data === undefined ? failure : <SceneWithoutCanvas data={state.data}>{failure}</SceneWithoutCanvas>;
   }
   return <SceneStage data={state.data} missionName={missionName} size={size} onFailure={fail} />;
+}
+
+/** A scene that loaded but cannot be drawn: the failure, then the scene's text alternative and its parts in words. */
+function SceneWithoutCanvas({ data, children }: { data: SceneData; children: ReactNode }) {
+  return (
+    <div className="viewer">
+      {children}
+      <SceneDescription lines={sceneLines(data)} />
+      <PartLegend parts={data.parts} colors={readViewerColors()} />
+    </div>
+  );
 }

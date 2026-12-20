@@ -23,11 +23,14 @@ interface ViewerFailureProps {
   onRetry?: () => void;
 }
 
-/** A failure in words, announced once, with the way to the Files tab (viewer.html and the STEP files). */
+/**
+ * A failure in words with the way to the Files tab (viewer.html and the STEP files). A polite status, not an alert:
+ * it never cuts into the outcome heading, and a remount with the same words is not shouted again.
+ */
 export function ViewerFailure({ message, onOpenFiles, onRetry }: ViewerFailureProps) {
   return (
     <div className="viewer-failure">
-      <p role="alert">{message}</p>
+      <p role="status">{message}</p>
       <div className="viewer-actions">
         {onRetry && <button type="button" onClick={onRetry}>{TRY_AGAIN_LABEL}</button>}
         <button type="button" onClick={onOpenFiles}>{OPEN_FILES_LABEL}</button>

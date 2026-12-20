@@ -2,12 +2,13 @@
  * The 3D stage once the scene is loaded: it starts the engine in its box, owns the ResizeObserver, follows the page's
  * theme, and frees everything on unmount. The canvas is described in words underneath, from the server's strings.
  */
-import { Fragment, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { useDocumentTheme } from "../theme/useDocumentTheme";
 import { orbitKeyAction } from "./orbit";
 import {
   createSceneEngine, type ReplayState, type SceneColors, type SceneEngine, type ViewMode,
 } from "./sceneEngine";
+import { SceneDescription, sceneLines } from "./SceneText";
 import type { SceneData } from "./sceneTypes";
 import { PartLegend, ReplayControls, ViewToolbar } from "./ViewerControls";
 import { KEY_HELP, viewerLabel } from "./viewerCopy";
@@ -25,8 +26,7 @@ interface SceneStageProps {
 
 /** The text alternative's sentences, in order: description, CG, chips, notes, then the key help. */
 function describe(data: SceneData): string[] {
-  return [data.description, data.cg_text, ...data.chips.map((chip) => `${chip.label} ${chip.value}`), ...data.notes,
-    KEY_HELP];
+  return [...sceneLines(data), KEY_HELP];
 }
 
 /** Calls `onResize` with the element's content box while it is mounted, where ResizeObserver exists. */
@@ -106,11 +106,7 @@ export function SceneStage({ data, missionName, size, onFailure }: SceneStagePro
       <ViewToolbar mode={mode} onMode={chooseMode} withEngine={withEngine} />
       <div ref={stageRef} role="application" aria-roledescription="3D view" aria-label={viewerLabel(missionName)}
         aria-describedby={descId} tabIndex={0} className={`viewer-stage viewer-${size}`} onKeyDown={onStageKey} />
-      <p id={descId} className="viewer-description">
-        {describe(data).map((line, index) => (
-          <Fragment key={index}>{index > 0 && " "}<span className="viewer-line">{line}</span></Fragment>
-        ))}
-      </p>
+      <SceneDescription id={descId} lines={describe(data)} />
       {data.replay && range && (
         <ReplayControls replay={data.replay} range={range} state={replay} withEngine={withEngine} />
       )}

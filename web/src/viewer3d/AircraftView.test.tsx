@@ -280,7 +280,8 @@ test("no WebGL says so in words and offers the Files tab", async () => {
   const onOpenFiles = vi.fn();
   const user = userEvent.setup();
   view(onOpenFiles);
-  expect(await screen.findByRole("alert")).toHaveTextContent(NO_WEBGL_TEXT);
+  expect(await screen.findByRole("status")).toHaveTextContent(NO_WEBGL_TEXT);
+  expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.queryByRole("application")).toBeNull();
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   await user.click(screen.getByRole("button", { name: OPEN_FILES_LABEL }));
@@ -293,7 +294,7 @@ test("a model too large to draw says why and offers the Files tab", async () => 
   const onOpenFiles = vi.fn();
   const user = userEvent.setup();
   view(onOpenFiles);
-  expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  expect(await screen.findByRole("status")).toHaveTextContent(message);
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   await user.click(screen.getByRole("button", { name: OPEN_FILES_LABEL }));
   expect(onOpenFiles).toHaveBeenCalledTimes(1);
@@ -304,7 +305,7 @@ test("a scene over the triangle cap in the browser says why and offers the Files
     ...scene, parts: scene.parts.map((part) => ({ ...part, triangles: MAX_SCENE_TRIANGLES })),
   })));
   view();
-  expect(await screen.findByRole("alert")).toHaveTextContent(/more triangles than the page draws/);
+  expect(await screen.findByRole("status")).toHaveTextContent(/more triangles than the page draws/);
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   expect(screen.getByRole("button", { name: OPEN_FILES_LABEL })).toBeInTheDocument();
 });
@@ -313,7 +314,7 @@ test("a missing model or a load failure says why, with Try again", async () => {
   routeScene({ status: 404, json: { error: "not_found", message: "This run has no 3D model." } });
   const user = userEvent.setup();
   const { unmount } = view();
-  expect(await screen.findByRole("alert")).toHaveTextContent("This run has no 3D model.");
+  expect(await screen.findByRole("status")).toHaveTextContent("This run has no 3D model.");
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   expect(screen.getByRole("button", { name: OPEN_FILES_LABEL })).toBeInTheDocument();
   unmount();
@@ -321,7 +322,7 @@ test("a missing model or a load failure says why, with Try again", async () => {
   const routes: Record<string, FakeRoute> = {};
   const { calls } = fakeFetch(routes);
   view();
-  expect(await screen.findByRole("alert")).toHaveTextContent(`${SCENE_FAILED_PREFIX} ${NETWORK_ERROR_MESSAGE}`);
+  expect(await screen.findByRole("status")).toHaveTextContent(`${SCENE_FAILED_PREFIX} ${NETWORK_ERROR_MESSAGE}`);
   expect(screen.getByRole("button", { name: OPEN_FILES_LABEL })).toBeInTheDocument();
   routes[SCENE_ROUTE] = { status: 200, json: sceneJson };
   await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -332,7 +333,7 @@ test("a missing model or a load failure says why, with Try again", async () => {
 test("a busy run says the server's words and offers Try again", async () => {
   routeScene({ status: 409, json: { error: "busy", message: "The run is still being written." } });
   view();
-  expect(await screen.findByRole("alert")).toHaveTextContent(`${SCENE_FAILED_PREFIX} The run is still being written.`);
+  expect(await screen.findByRole("status")).toHaveTextContent(`${SCENE_FAILED_PREFIX} The run is still being written.`);
   expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
 });
 
@@ -388,7 +389,7 @@ test("a lost graphics context stops the view with words and offers the Files tab
   act(() => {
     harness.renderer?.domElement.dispatchEvent(new Event("webglcontextlost"));
   });
-  expect(screen.getByRole("alert")).toHaveTextContent(CONTEXT_LOST_TEXT);
+  expect(screen.getByRole("status")).toHaveTextContent(CONTEXT_LOST_TEXT);
   expect(screen.getByRole("button", { name: OPEN_FILES_LABEL })).toBeInTheDocument();
   expect(screen.queryByRole("application")).toBeNull();
 });
@@ -425,4 +426,29 @@ test("without matchMedia motion is not reduced", async () => {
   view();
   await screen.findByRole("application");
   expect(harness.options?.reducedMotion).toBe(false);
+});
+
+test("a failure is said politely and once, never as an interrupting alert", async () => {
+  routeScene({ status: 404, json: { error: "not_found", message: "This run has no 3D model." } });
+  const { unmount } = view();
+  const failure = await screen.findByText("This run has no 3D model.");
+  expect(failure).toHaveAttribute("role", "status");
+  expect(failure).not.toHaveAttribute("aria-live", "assertive");
+  expect(screen.queryByRole("alert")).toBeNull();
+  unmount();
+});
+
+test("without WebGL the description, CG, chips and parts are still there in words, under the failure", async () => {
+  harness.rendererFails = true;
+  routeScene();
+  const { container } = view();
+  const failure = await screen.findByText(NO_WEBGL_TEXT);
+  const description = screen.getByText(sceneJson.description);
+  expect(failure.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText(sceneJson.cg_text)).toBeInTheDocument();
+  expect(screen.getByText("Static margin 12.0%")).toBeInTheDocument();
+  const parts = screen.getByRole("list", { name: "Components" });
+  expect(within(parts).getByText(HOSTILE)).toBeInTheDocument();
+  expect(container.querySelector("img")).toBeNull();
+  expect(screen.queryByText(KEY_HELP)).toBeNull();
 });

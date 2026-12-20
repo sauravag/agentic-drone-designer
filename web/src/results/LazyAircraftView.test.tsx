@@ -28,11 +28,11 @@ test("a view that fails to render says so in words, and a new scene tries again"
   window.addEventListener("error", silence);
   const props = { missionName: "M", size: "tall" as const, onOpenFiles: vi.fn() };
   const { rerender } = render(<LazyAircraftView sceneUrl={BROKEN_URL} {...props} />);
-  expect(await screen.findByRole("alert")).toHaveTextContent(VIEW_FAILED_TEXT);
+  expect(await screen.findByRole("status")).toHaveTextContent(VIEW_FAILED_TEXT);
   expect(screen.getByRole("button", { name: OPEN_FILES_LABEL })).toBeInTheDocument();
   rerender(<LazyAircraftView sceneUrl="/api/runs/r/scene" {...props} />);
   expect(await screen.findByText("The view of M")).toBeInTheDocument();
-  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("status")).toBeNull();
   window.removeEventListener("error", silence);
   vi.restoreAllMocks();
 });
