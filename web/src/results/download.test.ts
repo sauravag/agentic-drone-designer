@@ -29,21 +29,21 @@ test("downloads the body under the file's name and revokes the object URL", asyn
   expect(anchors).toHaveLength(1);
   expect(anchors[0]?.download).toBe("x.step");
   expect(anchors[0]?.href).toBe("blob:fake");
-  expect(revokeObjectURL).toHaveBeenCalledWith("blob:fake");
+  await vi.waitFor(() => { expect(revokeObjectURL).toHaveBeenCalledWith("blob:fake"); });
 });
 
-test("uses a safe Content-Disposition filename", async () => {
-  fakeFetch({ "GET /x": ok({ "Content-Disposition": 'attachment; filename="run 1.zip"' }) });
+test("always saves under the caller's name, whatever the server suggests", async () => {
+  fakeFetch({ "GET /x": ok({ "Content-Disposition": 'attachment; filename="../evil.zip"' }) });
   await downloadFile("/x", "fallback.zip");
-  expect(anchors[0]?.download).toBe("run 1.zip");
+  expect(anchors[0]?.download).toBe("fallback.zip");
 });
 
-test.each(["../evil.zip", "a\\b.zip", "a/b.zip", "bad\u0001.zip", ".."])(
-  "falls back when the server filename is unsafe (%j)", async (name) => {
-    fakeFetch({ "GET /x": ok({ "Content-Disposition": `attachment; filename="${name}"` }) });
-    await downloadFile("/x", "fallback.zip");
-    expect(anchors[0]?.download).toBe("fallback.zip");
-  });
+test("revokes the object URL after the click, on the next tick", async () => {
+  fakeFetch({ "GET /x": ok() });
+  await downloadFile("/x", "x");
+  expect(revokeObjectURL).not.toHaveBeenCalled();
+  await vi.waitFor(() => { expect(revokeObjectURL).toHaveBeenCalledWith("blob:fake"); });
+});
 
 test.each([
   [404, "not_found", "No such file in this run."],
@@ -73,5 +73,5 @@ test("revokes the URL even when the click throws", async () => {
   fakeFetch({ "GET /x": ok() });
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => { throw new Error("boom"); });
   await expect(downloadFile("/x", "x")).rejects.toThrow("boom");
-  expect(revokeObjectURL).toHaveBeenCalledWith("blob:fake");
+  await vi.waitFor(() => { expect(revokeObjectURL).toHaveBeenCalledWith("blob:fake"); });
 });

@@ -144,3 +144,26 @@
 .results-tab { flex: none; padding: 8px 12px; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); cursor: pointer; }
 .results-tab[aria-selected="true"] { color: inherit; border-bottom-color: var(--accent, currentColor); font-weight: 600; }
 .results-tabpanel { min-width: 0; }
+
+.file-list {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.file-list li {
+  margin: 4px 0;
+}
+
+.file-size {
+  color: var(--muted);
+}
+
+.download-state {
+  color: var(--muted);
+}
+
+.download-failed {
+  color: var(--red);
+  overflow-wrap: anywhere;
+}

@@ -31,7 +31,7 @@ test("a failed PDF download says why in the page", async () => {
     { status: 409, json: { error: "busy", message: "The run is still active.", field_errors: [] } } });
   render(<ReportPanel detail={RUN_DETAIL} />);
   await user.click(screen.getByRole("button", { name: "Download design_report.pdf" }));
-  expect(await screen.findByText("Could not download design_report.pdf: The run is still active.")).toBeInTheDocument();
+  expect(await screen.findByText("Could not download design_report.pdf: The run is still active.", { selector: ".download-failed" })).toBeInTheDocument();
 });
 
 test("no report says so", () => {
@@ -41,4 +41,13 @@ test("no report says so", () => {
   render(<ReportPanel detail={asRunDetail(raw)} />);
   expect(screen.getByText(NO_REPORT_TEXT)).toBeInTheDocument();
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("a report with no md or pdf listed shows the text and no buttons or empty paragraph", () => {
+  const raw = rawRunDetail();
+  raw.files = [];
+  const { container } = render(<ReportPanel detail={asRunDetail(raw)} />);
+  expect(screen.getByRole("heading", { name: /Design report: G1 demo/ })).toBeInTheDocument();
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(container.querySelector("p:empty:not([role])")).toBeNull();
 });

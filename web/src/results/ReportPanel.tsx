@@ -1,7 +1,6 @@
 import type { RunDetail } from "../api/types";
 import { NO_REPORT_TEXT } from "./download";
-import { DownloadButton } from "./DownloadButton";
-import { SpokenStatus } from "./FilesPanel";
+import { DownloadButton, SpokenStatus } from "./DownloadButton";
 import { ReportView } from "./ReportView";
 import { useDownloads } from "./useDownloads";
 
@@ -15,12 +14,14 @@ export function ReportPanel({ detail }: { detail: RunDetail }) {
   }
   return (
     <div className="overview">
-      <p>
-        {offered.map((file) => (
-          <DownloadButton key={file.path} label={`Download ${file.name}`} state={downloads.stateOf(file.url)}
-            onClick={() => { downloads.start(file.url, file.name); }} />
-        ))}
-      </p>
+      {offered.length > 0 && (
+        <p>
+          {offered.map((file) => (
+            <DownloadButton key={file.path} label={`Download ${file.name}`} state={downloads.stateOf(file.url)}
+              onClick={() => { downloads.start(file.url, file.name); }} />
+          ))}
+        </p>
+      )}
       {detail.report_markdown === null ? <p>{NO_REPORT_TEXT}</p> : <ReportView markdown={detail.report_markdown} />}
       <SpokenStatus downloads={downloads} />
     </div>

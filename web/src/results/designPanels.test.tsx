@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { ResultsTabs, type ResultsTabId } from "./ResultsTabs";
 import { asRunDetail } from "../api/runDetailGuards";
 import type { RunDetail } from "../api/types";
@@ -17,6 +17,8 @@ import {
 } from "./resultsCopy";
 
 const unmounted = vi.fn();
+
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 vi.mock("./LazyAircraftView", async () => {
   const { useEffect } = await import("react");
@@ -102,10 +104,8 @@ test("the viewer.html button saves the file, and a failure is said in words", as
   fakeFetch({ [`GET ${url}`]: { status: 404, json: { error: "not_found", message: "No viewer.", field_errors: [] } } });
   show(ViewerPanel);
   await user.click(screen.getByRole("button", { name: VIEWER_DOWNLOAD_LABEL }));
-  expect(await screen.findByText("Could not download viewer.html: No viewer.")).toBeInTheDocument();
+  expect(await screen.findByText("Could not download viewer.html: No viewer.", { selector: ".download-failed" })).toBeInTheDocument();
   expect(click).toHaveBeenCalledTimes(1);
-  vi.unstubAllGlobals();
-  click.mockRestore();
 });
 
 test("no download button while the run is active, and leaving the tab unmounts the view", () => {

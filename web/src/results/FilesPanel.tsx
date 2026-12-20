@@ -1,36 +1,25 @@
 import type { RunDetail, RunFileLink } from "../api/types";
 import { ARCHIVE_LABEL, NO_FILES_TEXT } from "./download";
-import { DownloadButton } from "./DownloadButton";
-import { useDownloads, type Downloads } from "./useDownloads";
+import { DownloadButton, SpokenStatus } from "./DownloadButton";
+import { useDownloads } from "./useDownloads";
 
-/** First match wins; the last entry catches everything else. */
+const RUN_FOLDER_TITLE = "Run folder";
+/** A file under one of these prefixes is listed in that group; every other file is in the run folder. */
 export const FILE_GROUPS: readonly { prefix: string; title: string }[] = [
   { prefix: "kit/", title: "Laser-cut kit" },
   { prefix: "electrical/", title: "Electrical" },
-  { prefix: "", title: "Run folder" },
 ];
-const SPOKEN_PREFIX = "Download problem. ";
-const RUN_FOLDER_TITLE = "Run folder";
 
 function groupTitle(file: RunFileLink): string {
-  return FILE_GROUPS.find((g) => g.prefix !== "" && file.path.startsWith(g.prefix))?.title ?? RUN_FOLDER_TITLE;
+  return FILE_GROUPS.find((g) => file.path.startsWith(g.prefix))?.title ?? RUN_FOLDER_TITLE;
 }
 
 /** Only non-empty groups, run folder first. */
 function groupFiles(files: readonly RunFileLink[]): { title: string; files: RunFileLink[] }[] {
-  const order = [RUN_FOLDER_TITLE, ...FILE_GROUPS.map((g) => g.title).filter((t) => t !== RUN_FOLDER_TITLE)];
-  return order
+  const titles = [RUN_FOLDER_TITLE, ...FILE_GROUPS.map((g) => g.title)];
+  return titles
     .map((title) => ({ title, files: files.filter((f) => groupTitle(f) === title) }))
     .filter((group) => group.files.length > 0);
-}
-
-export function SpokenStatus({ downloads }: { downloads: Downloads }) {
-  // The prefix keeps the announcement distinct from the visible failure text beside the button.
-  return (
-    <p role="status" className="visually-hidden">
-      {downloads.spoken === "" ? "" : `${SPOKEN_PREFIX}${downloads.spoken}`}
-    </p>
-  );
 }
 
 export function FilesPanel({ detail }: { detail: RunDetail }) {
@@ -54,7 +43,7 @@ export function FilesPanel({ detail }: { detail: RunDetail }) {
               <li key={file.path}>
                 <DownloadButton label={`Download ${file.name}`} state={downloads.stateOf(file.url)}
                   onClick={() => { downloads.start(file.url, file.name); }} />
-                {file.size_text !== null && <span className="file-size">{file.size_text}</span>}
+                {file.size_text !== null && <span className="file-size"> · {file.size_text}</span>}
               </li>
             ))}
           </ul>

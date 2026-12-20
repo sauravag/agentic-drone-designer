@@ -1,8 +1,7 @@
 import { type ReactNode, useId } from "react";
 import type { DataTable, RunDetail } from "../api/types";
 import { StageCardView } from "../progress/StageCardView";
-import { DownloadButton } from "./DownloadButton";
-import { SpokenStatus } from "./FilesPanel";
+import { DownloadButton, SpokenStatus } from "./DownloadButton";
 import { useDownloads } from "./useDownloads";
 import { DataTableView, TextList } from "./DataTableView";
 import { FlightTraceChart } from "./FlightTraceChart";
