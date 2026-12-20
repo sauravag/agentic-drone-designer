@@ -7,7 +7,8 @@ import { GatesPanel } from "./GatesPanel";
 import { LazyAircraftView } from "./LazyAircraftView";
 import { flightCard } from "./OverviewPanel";
 import {
-  AERO_NOT_RUN_TEXT, BOM_CAPTION, COST_DETAIL_SUMMARY, FLIGHT_CAPTION, FLIGHT_NOT_RUN_TEXT, NO_AVIONICS_TEXT,
+  AERO_NOT_RUN_TEXT, BOM_CAPTION, CHARACTERISATION_TEXT, COST_DETAIL_SUMMARY, FLIGHT_CAPTION, FLIGHT_NOT_RUN_TEXT,
+  NO_AERO_TEXT, NO_AVIONICS_TEXT, NO_CAD_TEXT, NO_FCS_TEXT, NO_PHASES_TEXT, NO_PROPULSION_TEXT, NO_TRACES_TEXT,
   NO_CRITIC_GATES_TEXT, NO_CRITIC_ITERATIONS_TEXT, NO_VIEWER_TEXT, PARTS_NOT_PRICED_TEXT, PARTS_NOT_RUN_TEXT,
   partsCostLine, SIZING_NOT_RUN_TEXT, VIEWER_CAPTION, VIEWER_DOWNLOAD_LABEL,
 } from "./resultsCopy";
@@ -19,24 +20,38 @@ export interface PanelProps {
   onOpenFiles: () => void;
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, children, level = 3 }: { title: string; children: ReactNode; level?: 3 | 4 }) {
   const id = useId();
+  const Heading = level === 4 ? "h4" : "h3";
   return (
     <section className="overview-panel" aria-labelledby={id}>
-      <h3 id={id}>{title}</h3>
+      <Heading id={id}>{title}</Heading>
       {children}
     </section>
   );
 }
 
+/** The table's region name always differs from its section heading ("<title> table"). */
 function Table({ table, title, rowHeaders = false }: { table: DataTable | undefined; title: string; rowHeaders?: boolean }) {
-  return table === undefined ? null : <DataTableView table={table} caption={title} rowHeaders={rowHeaders} />;
+  return table === undefined ? null : <DataTableView table={table} caption={`${title} table`} rowHeaders={rowHeaders} />;
 }
 
-/** A section that only exists when its table does. */
-function TableSection({ table, title, rowHeaders }: { table: DataTable | undefined; title: string; rowHeaders?: boolean }) {
-  if (table === undefined) return null;
-  return <Section title={title}><Table table={table} title={title} rowHeaders={rowHeaders} /></Section>;
+interface TableSectionProps {
+  table: DataTable | undefined;
+  title: string;
+  /** Said in a line when the table is absent. */
+  missing: string;
+  rowHeaders?: boolean;
+  level?: 3 | 4;
+}
+
+/** A section for a table the stage should have written: its absence is said, never silent. */
+function TableSection({ table, title, missing, rowHeaders, level }: TableSectionProps) {
+  return (
+    <Section title={title} level={level}>
+      {table === undefined ? <p>{missing}</p> : <Table table={table} title={title} rowHeaders={rowHeaders} />}
+    </Section>
+  );
 }
 
 export function SizingPanel({ detail }: PanelProps) {
@@ -46,9 +61,11 @@ export function SizingPanel({ detail }: PanelProps) {
   }
   return (
     <div className="overview">
-      <TableSection table={sizing} title="Sizing" rowHeaders />
-      <TableSection table={phases} title="Mission phases" />
-      <TableSection table={propulsion} title="Propulsion match" />
+      <Section title="Sizing">
+        {sizing === undefined ? <p>{SIZING_NOT_RUN_TEXT}</p> : <Table table={sizing} title="Sizing" rowHeaders />}
+      </Section>
+      <TableSection table={phases} title="Mission phases" missing={NO_PHASES_TEXT} />
+      <TableSection table={propulsion} title="Propulsion match" missing={NO_PROPULSION_TEXT} />
     </div>
   );
 }
@@ -77,6 +94,11 @@ function CostSection({ detail }: { detail: RunDetail }) {
   );
 }
 
+function AvionicsTable({ table, title }: { table: DataTable | undefined; title: string }) {
+  if (table === undefined) return null;
+  return <Section title={title} level={4}><Table table={table} title={title} /></Section>;
+}
+
 function AvionicsSection({ detail }: { detail: RunDetail }) {
   const { tables, texts } = detail;
   const notes = texts.avionics_notes ?? [];
@@ -87,14 +109,14 @@ function AvionicsSection({ detail }: { detail: RunDetail }) {
       {isEmpty && <p>{NO_AVIONICS_TEXT}</p>}
       {notes.length > 0 && (
         <>
-          <h3>Avionics notes</h3>
-          <TextList items={notes} label="Avionics notes" />
+          <h4>Avionics notes</h4>
+          <TextList items={notes} label="Avionics notes list" />
         </>
       )}
       {texts.rc_loss !== null && <p>{texts.rc_loss}</p>}
-      <TableSection table={tables.link_budget} title="Link budget" />
-      <TableSection table={tables.power_budget} title="Power budget" />
-      <TableSection table={tables.wiring_pod} title="Wiring and pod" />
+      <AvionicsTable table={tables.link_budget} title="Link budget" />
+      <AvionicsTable table={tables.power_budget} title="Power budget" />
+      <AvionicsTable table={tables.wiring_pod} title="Wiring and pod" />
     </Section>
   );
 }
@@ -117,17 +139,19 @@ export function ComponentsPanel({ detail }: PanelProps) {
   );
 }
 
-/** Server text shown as sent: gust figures are characterisation, not limits, and the server says so. */
+/** Gust figures are characterisation, not limits: the client says so beside the server's own text, shown as sent. */
 function GustSection({ table, notes, text, title }: {
   table: DataTable | undefined; notes?: string[] | null; text?: string | null; title: string;
 }) {
   const lines = notes ?? [];
-  if (table === undefined && lines.length === 0 && (text ?? null) === null) return null;
+  const serverText = text ?? null;
+  if (table === undefined && lines.length === 0 && serverText === null) return null;
   return (
     <Section title={title}>
+      <p className="panel-caption">{CHARACTERISATION_TEXT}</p>
       <Table table={table} title={title} />
-      <TextList items={lines} label={title} />
-      {(text ?? null) !== null && <p>{text}</p>}
+      <TextList items={lines} label={`${title} notes`} />
+      {serverText !== null && <p>{serverText}</p>}
     </Section>
   );
 }
@@ -136,15 +160,19 @@ export function AeroCadPanel({ detail }: PanelProps) {
   const { aero, cad, structure } = detail.tables;
   const { kit_summary: kit, structure_estimates: estimates } = detail.texts;
   const hasCad = cad !== undefined || kit !== null;
+  const cadTitle = "CAD, mass properties and packaging";
   return (
     <div className="overview">
       {aero === undefined && !hasCad && <p>{AERO_NOT_RUN_TEXT}</p>}
-      <TableSection table={aero} title="Aerodynamics (VSPAERO)" />
-      {hasCad && (
-        <Section title="CAD, mass properties and packaging">
-          <Table table={cad} title="CAD, mass properties and packaging" rowHeaders />
-          {kit !== null && <p>{kit}</p>}
-        </Section>
+      {(aero !== undefined || hasCad) && (
+        <>
+          <TableSection table={aero} title="Aerodynamics (VSPAERO)" missing={NO_AERO_TEXT} />
+          <Section title={cadTitle}>
+            {!hasCad && <p>{NO_CAD_TEXT}</p>}
+            <Table table={cad} title={cadTitle} rowHeaders />
+            {kit !== null && <p>{kit}</p>}
+          </Section>
+        </>
       )}
       <GustSection table={structure} notes={estimates} title="Gust loads and flutter" />
     </div>
@@ -152,10 +180,11 @@ export function AeroCadPanel({ detail }: PanelProps) {
 }
 
 export function ViewerPanel({ detail, missionName, onOpenFiles }: PanelProps) {
-  if (detail.scene_url === null) return <p>{NO_VIEWER_TEXT}</p>;
   return (
     <div className="overview">
-      <LazyAircraftView sceneUrl={detail.scene_url} missionName={missionName} size="tall" onOpenFiles={onOpenFiles} />
+      {detail.scene_url === null
+        ? <p>{NO_VIEWER_TEXT}</p>
+        : <LazyAircraftView sceneUrl={detail.scene_url} missionName={missionName} size="tall" onOpenFiles={onOpenFiles} />}
       {detail.viewer_download_url !== null && (
         <div>
           {/* Task 15 wires the click to the in-page download. */}
@@ -178,18 +207,20 @@ export function FlightTestPanel({ detail }: PanelProps) {
   }
   return (
     <div className="overview">
-      <Section title="Flight control">
-        <Table table={fcs} title="Flight control settings" rowHeaders />
-        <p className="panel-caption">{FLIGHT_CAPTION}</p>
-      </Section>
-      {hasTrace && (
-        <Section title="Flight traces">
+      {fcs === undefined ? <p>{NO_FCS_TEXT}</p> : (
+        <Section title="Flight control">
+          <Table table={fcs} title="Flight control settings" rowHeaders />
+          <p className="panel-caption">{FLIGHT_CAPTION}</p>
+        </Section>
+      )}
+      <Section title="Flight traces">
+        {hasTrace ? (
           <div className="chart-pair">
             <FlightTraceChart samples={trace} series="roll_deg" title="Roll" />
             <FlightTraceChart samples={trace} series="pitch_deg" title="Pitch" />
           </div>
-        </Section>
-      )}
+        ) : <p>{NO_TRACES_TEXT}</p>}
+      </Section>
       {card !== null && <StageCardView card={{ ...card, seq: detail.stages.indexOf(card) }} />}
       <GustSection table={gust} text={gustText} title="Gust and crosswind cases (AUTO leg)" />
     </div>
@@ -203,12 +234,14 @@ export function CriticPanel({ detail }: PanelProps) {
   return (
     <div className="overview">
       <Section title="Final critic gates">
-        {gates.length > 0 && detail.summary !== null && <GatesPanel gates={gates} checks={detail.summary.checks} />}
-        <Table table={gateTable} title="Critic gates table" />
+        {/* The summary's gates and the gates table are the same lines: show the richer one, the table only without it. */}
+        {gates.length > 0 && detail.summary !== null
+          ? <GatesPanel gates={gates} checks={detail.summary.checks} headingLevel={4} />
+          : <Table table={gateTable} title="Critic gates" />}
         {gates.length === 0 && gateTable === undefined && <p>{NO_CRITIC_GATES_TEXT}</p>}
       </Section>
       <Section title="Critic iterations">
-        {iterations === undefined ? <p>{NO_CRITIC_ITERATIONS_TEXT}</p> : <Table table={iterations} title="Critic iterations table" />}
+        {iterations === undefined ? <p>{NO_CRITIC_ITERATIONS_TEXT}</p> : <Table table={iterations} title="Critic iterations" />}
         {note !== null && <p className="panel-caption">{note}</p>}
       </Section>
     </div>

@@ -140,7 +140,7 @@
 }
 .chart-pattern-7 { background-image: repeating-linear-gradient(45deg, rgb(0 0 0 / 40%) 0 5px, transparent 5px 10px); }
 
-.results-tablist { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+.results-tablist { display: flex; gap: 4px; overflow-x: auto; padding: 4px 4px 0; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
 .results-tab { flex: none; padding: 8px 12px; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); cursor: pointer; }
 .results-tab[aria-selected="true"] { color: inherit; border-bottom-color: var(--accent, currentColor); font-weight: 600; }
 .results-tabpanel { min-width: 0; }

@@ -1,5 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { expect, test, vi } from "vitest";
+import { ResultsTabs, type ResultsTabId } from "./ResultsTabs";
 import { asRunDetail } from "../api/runDetailGuards";
 import type { RunDetail } from "../api/types";
 import { RUN_DETAIL, rawRunDetail } from "../test/fixtures";
@@ -7,7 +10,8 @@ import {
   AeroCadPanel, ComponentsPanel, CriticPanel, FlightTestPanel, SizingPanel, ViewerPanel, type PanelProps,
 } from "./designPanels";
 import {
-  AERO_NOT_RUN_TEXT, BOM_CAPTION, NO_CRITIC_GATES_TEXT, NO_CRITIC_ITERATIONS_TEXT, PARTS_NOT_PRICED_TEXT, COST_DETAIL_SUMMARY, FLIGHT_NOT_RUN_TEXT, NO_VIEWER_TEXT, PARTS_NOT_RUN_TEXT,
+  AERO_NOT_RUN_TEXT, BOM_CAPTION, CHARACTERISATION_TEXT, NO_AERO_TEXT, NO_CAD_TEXT, NO_FCS_TEXT, NO_PHASES_TEXT,
+  NO_PROPULSION_TEXT, NO_TRACES_TEXT, FLIGHT_CAPTION, NO_CRITIC_GATES_TEXT, NO_CRITIC_ITERATIONS_TEXT, PARTS_NOT_PRICED_TEXT, COST_DETAIL_SUMMARY, FLIGHT_NOT_RUN_TEXT, NO_VIEWER_TEXT, PARTS_NOT_RUN_TEXT,
   SIZING_NOT_RUN_TEXT, VIEWER_CAPTION, VIEWER_DOWNLOAD_LABEL,
 } from "./resultsCopy";
 
@@ -57,7 +61,7 @@ test("each design tab shows the server tables under their headings", () => {
   unmount();
   const parts = show(ComponentsPanel);
   expect(headings()).toEqual(expect.arrayContaining(
-    ["Parts", "Cost estimate", "Avionics and electrical", "Avionics notes", "Link budget", "Power budget", "Wiring and pod"]));
+    ["Parts", "Cost estimate", "Avionics and electrical"]));
   expect(screen.getByText(BOM_CAPTION)).toBeInTheDocument();
   expect(screen.getByText("On loss of the radio link the aircraft returns to launch.")).toBeInTheDocument();
   expect(screen.getByText(COST_DETAIL_SUMMARY).closest("details")).not.toHaveAttribute("open");
@@ -137,7 +141,7 @@ test("the flight tab shows the charts, the card headline, and the caption", () =
   show(FlightTestPanel);
   expect(screen.getByText("Roll")).toBeInTheDocument();
   expect(screen.getByText("Pitch")).toBeInTheDocument();
-  expect(screen.getByRole("region", { name: "Flight control settings" })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Flight control settings table" })).toBeInTheDocument();
 });
 
 test("the critic tab lists every gate sentence and every critic pass", () => {
@@ -157,4 +161,91 @@ test("the critic tab says why it is empty", () => {
   expect(screen.getByRole("heading", { name: "Final critic gates" })).toBeInTheDocument();
   expect(screen.getByText(NO_CRITIC_GATES_TEXT)).toBeInTheDocument();
   expect(screen.getByText(NO_CRITIC_ITERATIONS_TEXT)).toBeInTheDocument();
+});
+
+test("a missing expected section gets a one-line note (cad, aero, phases, propulsion, traces, fcs)", () => {
+  const noAero = show(AeroCadPanel, bare((raw) => { delete raw.tables.aero; }));
+  expect(screen.getByText(NO_AERO_TEXT)).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "CAD, mass properties and packaging" })).toBeInTheDocument();
+  noAero.unmount();
+  const noCad = show(AeroCadPanel, bare((raw) => { delete raw.tables.cad; raw.texts.kit_summary = null; }));
+  expect(screen.getByText(NO_CAD_TEXT)).toBeInTheDocument();
+  noCad.unmount();
+  const noSizing = show(SizingPanel, bare((raw) => { delete raw.tables.phases; delete raw.tables.propulsion; }));
+  expect(screen.getByText(NO_PHASES_TEXT)).toBeInTheDocument();
+  expect(screen.getByText(NO_PROPULSION_TEXT)).toBeInTheDocument();
+  noSizing.unmount();
+  const noTraces = show(FlightTestPanel, bare((raw) => { raw.charts.flight_trace = null; }));
+  expect(screen.getByText(NO_TRACES_TEXT)).toBeInTheDocument();
+  noTraces.unmount();
+  show(FlightTestPanel, bare((raw) => { delete raw.tables.fcs; }));
+  expect(screen.getByText(NO_FCS_TEXT)).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Flight control" })).toBeNull();
+  expect(screen.queryByText(FLIGHT_CAPTION)).toBeNull();
+});
+
+test.each<[string, (p: PanelProps) => React.JSX.Element]>([
+  ["sizing", SizingPanel], ["components", ComponentsPanel], ["aero", AeroCadPanel],
+  ["flight", FlightTestPanel], ["critic", CriticPanel],
+])("no two named regions or lists share a name on the %s tab", (_name, Panel) => {
+  const detail = bare((raw) => {
+    raw.tables = { ...raw.tables, structure: { columns: ["A"], rows: [["x"]] }, gust_flight: { columns: ["A"], rows: [["y"]] } };
+    raw.texts = { ...raw.texts, structure_estimates: ["e"], gust_characterisation: "g" };
+  });
+  show(Panel, detail);
+  const names = [...screen.queryAllByRole("region"), ...screen.queryAllByRole("list")]
+    .map((el) => el.getAttribute("aria-label") ?? el.getAttribute("aria-labelledby") ?? "")
+    .filter((n) => n !== "");
+  const labelled = [...screen.queryAllByRole("region"), ...screen.queryAllByRole("list")]
+    .map((el) => el.getAttribute("aria-label") ?? document.getElementById(el.getAttribute("aria-labelledby") ?? "")?.textContent ?? "")
+    .filter((n) => n !== "");
+  expect(names.length).toBeGreaterThan(0);
+  expect(new Set(labelled).size).toBe(labelled.length);
+});
+
+test("avionics sub-sections are h4 under the h3", () => {
+  show(ComponentsPanel);
+  expect(screen.getByRole("heading", { level: 3, name: "Avionics and electrical" })).toBeInTheDocument();
+  for (const name of ["Avionics notes", "Link budget", "Power budget", "Wiring and pod"]) {
+    expect(screen.getByRole("heading", { level: 4, name })).toBeInTheDocument();
+  }
+});
+
+test("the critic tab nests the checks at h4 and lists each gate once", () => {
+  show(CriticPanel);
+  expect(screen.getByRole("heading", { level: 4, name: "Design checks" })).toBeInTheDocument();
+  for (const gate of RUN_DETAIL.summary?.gates ?? []) {
+    expect(screen.getAllByText(gate.sentence)).toHaveLength(1);
+  }
+});
+
+test("gust tables carry the characterisation label, even without the server text", () => {
+  show(AeroCadPanel, bare((raw) => {
+    raw.tables = { ...raw.tables, structure: { columns: ["A"], rows: [["x"]] } };
+  }));
+  expect(screen.getByText(CHARACTERISATION_TEXT)).toBeInTheDocument();
+});
+
+test("the viewer.html button shows even when there is no scene", () => {
+  show(ViewerPanel, bare((raw) => { raw.scene_url = null; }));
+  expect(screen.getByText(NO_VIEWER_TEXT)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: VIEWER_DOWNLOAD_LABEL })).toBeInTheDocument();
+});
+
+test("switching tabs through ResultsTabs disposes the 3D view", async () => {
+  unmounted.mockClear();
+  const user = userEvent.setup();
+  function Harness() {
+    const [active, setActive] = useState<ResultsTabId>("viewer");
+    return (
+      <ResultsTabs active={active} onSelect={setActive}
+        renderPanel={(id) => (id === "viewer"
+          ? <ViewerPanel detail={RUN_DETAIL} missionName="Demo" onOpenFiles={vi.fn()} /> : <p>sizing</p>)} />
+    );
+  }
+  render(<Harness />);
+  expect(screen.getByTestId("three-d")).toBeInTheDocument();
+  await user.click(screen.getByRole("tab", { name: "Sizing" }));
+  expect(screen.queryByTestId("three-d")).toBeNull();
+  expect(unmounted).toHaveBeenCalledWith(RUN_DETAIL.scene_url);
 });

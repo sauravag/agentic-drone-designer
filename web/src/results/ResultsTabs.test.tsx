@@ -61,3 +61,20 @@ test("the panel is labelled by its tab, focusable, and the tab controls it", asy
   expect(panel.id).toBe(tab.getAttribute("aria-controls"));
   expect(panel.getAttribute("aria-labelledby")).toBe(tab.id);
 });
+
+test("an external change of the active tab moves the tab stop with it", () => {
+  const { rerender } = render(<ResultsTabs active="overview" onSelect={() => undefined} renderPanel={() => null} />);
+  rerender(<ResultsTabs active="critic" onSelect={() => undefined} renderPanel={() => null} />);
+  expect(screen.getByRole("tab", { name: "Critic" })).toHaveAttribute("tabindex", "0");
+  expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("tabindex", "-1");
+});
+
+test("leaving the tablist puts the tab stop back on the selected tab", async () => {
+  const user = userEvent.setup();
+  render(<><Harness /><button type="button">After</button></>);
+  screen.getByRole("tab", { name: "Overview" }).focus();
+  await user.keyboard("{ArrowRight}{ArrowRight}");
+  await user.tab();
+  await user.tab({ shift: true });
+  expect(screen.getByRole("tab", { name: "Overview" })).toHaveFocus();
+});

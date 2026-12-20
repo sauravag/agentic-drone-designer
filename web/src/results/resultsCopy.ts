@@ -37,3 +37,10 @@ export const NO_CRITIC_ITERATIONS_TEXT = "No critic iterations were recorded for
 export function partsCostLine(partsCost: string): string {
   return `Parts cost: ${partsCost}`;
 }
+export const NO_AERO_TEXT = "No aerodynamics was recorded for this run.";
+export const NO_CAD_TEXT = "No CAD, mass properties or packaging was recorded for this run.";
+export const NO_PHASES_TEXT = "No mission phases were recorded for this run.";
+export const NO_PROPULSION_TEXT = "No propulsion match was recorded for this run.";
+export const NO_FCS_TEXT = "No flight control settings were recorded for this run.";
+export const NO_TRACES_TEXT = "No flight traces were recorded for this run.";
+export const CHARACTERISATION_TEXT = "Characterisation, not limits (AEP-83 UL47.4).";

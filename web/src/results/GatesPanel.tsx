@@ -9,10 +9,11 @@ export function gateStatusWord(status: string): string {
 }
 
 /** The design checks: the summary line, then each gate with its status in words. Unknown gates keep the server's title. */
-export function GatesPanel({ gates, checks }: { gates: GateLine[]; checks: string }) {
+export function GatesPanel({ gates, checks, headingLevel = 3 }: { gates: GateLine[]; checks: string; headingLevel?: 3 | 4 }) {
+  const Heading = headingLevel === 4 ? "h4" : "h3";
   return (
     <div className="gates-panel">
-      <h3>Design checks</h3>
+      <Heading>Design checks</Heading>
       <p>{checks}</p>
       {gates.length === 0 && <p>{NO_GATES_TEXT}</p>}
       <ul className="gate-list">

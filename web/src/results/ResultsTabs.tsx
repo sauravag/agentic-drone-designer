@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import "./Results.css";
 
 export type ResultsTabId =
@@ -38,6 +38,8 @@ function targetIndex(key: string, from: number, count: number): number | null {
 export function ResultsTabs({ active, onSelect, renderPanel }: ResultsTabsProps) {
   const base = useId();
   const [focusedId, setFocusedId] = useState<ResultsTabId>(active);
+  // The tab stop follows the selection when it changes from outside (e.g. a reset) ...
+  useEffect(() => { setFocusedId(active); }, [active]);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const tabId = (id: ResultsTabId) => `${base}-tab-${id}`;
   const panelId = (id: ResultsTabId) => `${base}-panel-${id}`;
@@ -53,7 +55,15 @@ export function ResultsTabs({ active, onSelect, renderPanel }: ResultsTabsProps)
 
   return (
     <div className="results-tabs">
-      <div role="tablist" aria-label="Results" className="results-tablist">
+      <div
+        role="tablist"
+        aria-label="Results"
+        className="results-tablist"
+        onBlur={(event) => {
+          // ... and returns to the selected tab when focus leaves the tablist.
+          if (!event.currentTarget.contains(event.relatedTarget)) setFocusedId(active);
+        }}
+      >
         {RESULTS_TABS.map((tab, index) => (
           <button
             key={tab.id}
