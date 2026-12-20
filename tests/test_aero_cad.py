@@ -422,11 +422,13 @@ def test_pack_aircraft_exports_assembly(designs: dict, tmp_path: Path, no_kit: N
 
 # ------------------------------------------------------------------ end-to-end (Docker toolchain) ---
 @pytest.fixture(scope="module", params=["g1", "g2", "g3"])
-def built(request: pytest.FixtureRequest, designs: dict, tmp_path_factory: pytest.TempPathFactory):
+def built(request: pytest.FixtureRequest, lever_end_designs: dict, tmp_path_factory: pytest.TempPathFactory):
+    """Task 18 (coordinator ruling): g1 at its capacity levers' end (root x1.06, `LEVER_END_KNOBS`), where its kit
+    builds under the V_C gust; at its default knobs it has no kit (task18-logs/trail_probe_head.log)."""
     pytest.importorskip("openvsp")
     from src.tools.aero_cad.build import build_aero_cad
 
-    sizing, bom = designs[request.param]
+    sizing, bom = lever_end_designs[request.param]
     out_dir: Path = tmp_path_factory.mktemp(f"aero_cad_{request.param}")
     altitude: float = CASES[request.param].service_ceiling_m
     aero, cad = build_aero_cad(sizing, bom, altitude, out_dir)

@@ -18,12 +18,15 @@ from src.tools.cost.estimate import PACK_BOARD_LABEL, estimate_cost
 from src.tools.cost.kit_pricing import kit_lines
 from src.tools.cost.price_list import default_price_list
 from src.ui import cost_presenters
-from tests.reference_designs import CASES
+from tests.reference_designs import CASES, DESIGN_KNOBS, LEVER_END_KNOBS
 from tests.test_cost_estimate import load_cost
 
 WORKED_EXAMPLE = Path(__file__).parents[1] / "docs" / "research" / "2026-12-02-g1-cost-worked-example.md"
 CENT_USD = 0.01  # the worked example is rounded to cents
 KIT_CASES = ("g1", "g1_vtail", "g1_epp_hand")  # the reference kits whose airframe the estimate prices
+# Task 18 (coordinator ruling): under the V_C gust g1 builds its kit only at its capacity levers' end (root x1.06) and
+# the EPP sizes only at its 9.0 m/s gust rating, so their pipeline runs take those knobs (the agent's own walk).
+PIPELINE_KNOBS: dict[str, dict[str, float]] = {"g1": LEVER_END_KNOBS["g1"], "g1_epp_hand": DESIGN_KNOBS["g1_epp_hand"]}
 NO_ESTIMATE_CELL = "no estimate"
 NO_ESTIMATE_FLAG = "no estimate"
 LINE_CELLS = 7  # group, line, qty, rule, sources, low, high
@@ -173,10 +176,20 @@ def test_g1_kit_airframe_is_accounted(kit_designs, g1_kit_inputs, prices):
     _assert_airframe_accounted(list(lines))
 
 
+def _run_with_knobs(monkeypatch: pytest.MonkeyPatch, knobs: Optional[dict[str, float]]) -> None:
+    """Test seam: `pipeline.run_design` sizes and re-sizes with no knobs; pass `knobs` to both (None: unchanged)."""
+    if knobs is None:
+        return
+    real_size, real_resize = pipeline.size_as_built, pipeline.cad_resize
+    monkeypatch.setattr(pipeline, "size_as_built", lambda req, _overrides, *rest: real_size(req, knobs, *rest))
+    monkeypatch.setattr(pipeline, "cad_resize", lambda req, _overrides, *rest: real_resize(req, knobs, *rest))
+
+
 @pytest.mark.docker
 @pytest.mark.parametrize("case", KIT_CASES)
-def test_g1_kits_price_their_airframe(tmp_path, case):
+def test_g1_kits_price_their_airframe(tmp_path, case, monkeypatch):
     pytest.importorskip("openvsp")
+    _run_with_knobs(monkeypatch, PIPELINE_KNOBS.get(case))
     run = pipeline.run_design(CASES[case], outputs_root=tmp_path / "o", db_path=tmp_path / "c.db", with_aero_cad=True,
                               with_sitl=False)
 

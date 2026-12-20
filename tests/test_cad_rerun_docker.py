@@ -38,7 +38,7 @@ from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_KEPT_FLAG, CAD_RERUN_T
 from src.tools.database.matcher import check_mtow_convergence  # noqa: E402
 from src.tools.database.seed_data import seed_database  # noqa: E402
 from src.tools.sizing.built_mass import BuiltMass  # noqa: E402
-from tests.reference_designs import CASES  # noqa: E402
+from tests.reference_designs import CASES, DESIGN_KNOBS, LEVER_END_KNOBS  # noqa: E402
 
 A = DEFAULT_ASSUMPTIONS
 S = DEFAULT_FABRICATION
@@ -61,12 +61,17 @@ def db(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return seed_database(tmp_path_factory.mktemp("db") / "catalog.db")
 
 
+# Task 18 (coordinator ruling): under the V_C gust g1 builds its kit only at its capacity levers' end (root x1.06) and
+# the EPP sizes only at its 9.0 m/s gust rating; their closures and re-sizes take those knobs.
+CASE_KNOBS: dict[str, dict[str, float]] = {"g1": LEVER_END_KNOBS["g1"], "g1_epp_hand": DESIGN_KNOBS["g1_epp_hand"]}
+
+
 def _closed(case: str, db: Path) -> ClosedDesign:
-    return size_as_built(CASES[case], None, A, S, db)
+    return size_as_built(CASES[case], CASE_KNOBS.get(case), A, S, db)
 
 
-def _resize(req: OperationalRequirements, db: Path) -> pipeline.Resize:
-    return pipeline.cad_resize(req, None, A, S, db)
+def _resize(case: str, db: Path) -> pipeline.Resize:
+    return pipeline.cad_resize(CASES[case], CASE_KNOBS.get(case), A, S, db)
 
 
 def _lightened(closed: ClosedDesign) -> ClosedDesign:
@@ -102,6 +107,8 @@ def kept_rerun(db: Path, tmp_path_factory: pytest.TempPathFactory) -> tuple[Clos
                                                                              list[str]]:
     """The forced, kept re-run, with the assembly STEP digest after each CAD run (review I2)."""
     req = CASES["g1_vtail"]
+    # Task 18: g1_vtail closes cycle-resolved under the V_C gust (task18-logs/vtail-source-probe.log); relabelled a
+    # plain kit (`_as_plain_kit`) so K-60's cycle skip does not stop the forced re-run
     host = _closed("g1_vtail", db)
     out_dir = tmp_path_factory.mktemp("kept") / "run"
     digests: list[str] = []
@@ -115,7 +122,7 @@ def kept_rerun(db: Path, tmp_path_factory: pytest.TempPathFactory) -> tuple[Clos
     patch = pytest.MonkeyPatch()
     patch.setattr(pipeline, "run_aero_cad", recorded)
     try:
-        outcome = _run(req, _lightened(host), out_dir, _resize(req, db))
+        outcome = _run(req, _lightened(_as_plain_kit(host)), out_dir, _resize("g1_vtail", db))
     finally:
         patch.undo()
     return host, outcome, out_dir, digests
@@ -129,7 +136,9 @@ def test_a_forced_rerun_is_kept_with_the_resized_design(kept_rerun) -> None:
     assert len(digests) == 2 and digests[0] != digests[1]
     assert _digest(Path(cad.assembly_step_path)) == digests[1]
     assert cad.as_built_ledger is not None
-    assert closed.sizing.structure_source == KIT_SOURCE
+    # Task 18: the re-sized g1_vtail closes cycle-resolved under the V_C gust, as its host closure does (task18-logs/
+    # vtail-source-probe.log, docker2/test_cad_rerun_docker.log); was the plain kit label before the gust
+    assert closed.sizing.structure_source == CYCLE_RESOLVED_KIT_SOURCE
     assert closed.passes == host.passes + 1
     assert any(CAD_RERUN_NOTE_MARK in note for note in closed.notes)
     assert not pipeline._backup_path(out_dir).exists()
@@ -153,11 +162,13 @@ def test_the_gate_excludes_each_sides_own_gear_on_a_real_cad_ledger(kept_rerun) 
 
 def test_a_rerun_that_loses_the_kit_keeps_the_first_cad(db: Path, tmp_path: Path) -> None:
     req = CASES["g1_epp_hand"]
-    first = _closed("g1_epp_hand", db)
+    # Task 18: at its 9.0 m/s rating the EPP closes cycle-resolved (docker2/test_cad_rerun_docker.log); relabelled a
+    # plain kit (`_as_plain_kit`, which asserts it is a kit) so K-60's cycle skip does not stop the re-run
+    first = _as_plain_kit(_closed("g1_epp_hand", db))
     assert first.sizing.structure_source == KIT_SOURCE
     out_dir = tmp_path / "run"
 
-    closed, _, cad = _run(req, first, out_dir, _resize(req, db))
+    closed, _, cad = _run(req, first, out_dir, _resize("g1_epp_hand", db))
 
     assert cad.cad_reruns == 1
     assert cad.cad_rerun_flag is not None and cad.cad_rerun_flag.startswith(CAD_KEPT_FLAG)
@@ -173,7 +184,7 @@ def test_a_forced_resize_past_the_group_2_line_reports_the_resized_design_withou
     is the shell model), and the flag says so."""
     req = CASES["g1"]
     first = _lightened(_as_plain_kit(_closed("g1", db)))  # g1's CAD agrees within CAD_RERUN_TOL: force the trigger
-    real = _resize(req, db)
+    real = _resize("g1", db)
     out_dir = tmp_path / "run"
 
     def inflated(ledger: Mapping[str, float], pod_m: tuple[float, float]) -> ClosedDesign:
