@@ -1,0 +1,28 @@
+/** Words the Overview and the design tabs share. The exact strings are the spec's. */
+export const SIZING_NOT_RUN_TEXT = "Sizing did not produce a design for this run.";
+export const PARTS_NOT_RUN_TEXT = "No parts list: the catalog step did not complete for the final iteration.";
+export const BOM_CAPTION = "Catalog parts are representative; verify against manufacturer datasheets.";
+export const COST_DETAIL_SUMMARY = "Cost detail: sources and flags per line";
+export const AERO_NOT_RUN_TEXT = "OpenVSP aerodynamics and CAD were not run for this design.";
+export const NO_VIEWER_TEXT =
+  "No 3D model for this run. The model is built by the aero/CAD stage, which runs at full depth in the Docker image; "
+  + "runs made before the 3D viewer existed do not have one.";
+export const VIEWER_CAPTION =
+  "viewer.html is the same aircraft as a self-contained page: open it offline in any browser or share it as is.";
+export const VIEWER_DOWNLOAD_LABEL = "Download viewer.html";
+export const FLIGHT_NOT_RUN_TEXT = "The ArduPilot SITL flight test was not run for this design.";
+export const FLIGHT_CAPTION =
+  "ardupilot.param was flown in arduplane + JSBSim: take-off (VTOL climb and transition for a quadplane), then "
+  + "+15° roll and +10° pitch steps in FBWA. Details in sitl_report.json.";
+export const MORE_RESULTS = "More results";
+export const TECHNICAL_DETAIL = "Technical detail";
+export const CLOSEST_FIXES = "Closest fixes";
+export const WARNINGS_HEADING = "Warnings";
+
+/** The table keys placed on the Overview or on a design tab; any other key is listed under "More results". */
+export const KNOWN_TABLE_KEYS: ReadonlySet<string> = new Set([
+  "sizing", "phases", "propulsion", "bom", "aero", "cad", "gates", "fcs",
+  "cost_summary", "cost_detail", "critic_iterations",
+  "link_budget", "power_budget", "wiring_pod",
+  "structure", "gust_flight",
+]);
