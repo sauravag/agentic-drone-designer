@@ -1,4 +1,3 @@
-.designing h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .designing-current { font-weight: 600; }
 .progress-steps { padding-left: 1.25rem; }
 .progress-step-current { font-weight: 600; }

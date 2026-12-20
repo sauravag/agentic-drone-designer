@@ -5,6 +5,7 @@ import type { ConnectionState } from "./jobStream";
  * A reconnect that has begun again (connecting, attempt > 1) keeps the line up rather than blanking it.
  */
 export function ConnectionNotice({ state, onReconnect }: { state: ConnectionState; onReconnect: () => void }) {
+  if (state.kind === "gone") return <p className="connection-notice">{state.message}</p>;
   if (state.kind === "gave_up") {
     return (
       <div className="connection-notice">

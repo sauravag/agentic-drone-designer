@@ -1,16 +1,38 @@
-import { render, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { expect, test, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+
+import { act } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { JOB_EVENTS } from "../test/fixtures";
 import type { ConnectionState } from "./jobStream";
 import { GAVE_UP_MESSAGE } from "./jobStream";
 import { CONNECTING_TEXT, DesigningView, KEEPS_RUNNING_NOTE, QUEUED_TEXT } from "./DesigningView";
+const renderCounts = vi.hoisted(() => ({ log: 0 }));
+vi.mock("./TechnicalLog", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./TechnicalLog")>();
+  return {
+    TechnicalLog: (props: Parameters<typeof actual.TechnicalLog>[0]) => {
+      renderCounts.log += 1;
+      return actual.TechnicalLog(props);
+    },
+  };
+});
 import { initProgress, progressReducer, type ProgressState } from "./progressState";
+
+const NOW_MS = 5_000;
+const LAST_BEFORE_DONE_SEQ = 19;
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.spyOn(performance, "now").mockReturnValue(NOW_MS);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const upTo = (seq: number): ProgressState =>
   JOB_EVENTS.filter((e) => e.seq <= seq).reduce(
-    (s, event) => progressReducer(s, { type: "event", event, at: performance.now() }),
+    (s, event) => progressReducer(s, { type: "event", event, at: NOW_MS }),
     initProgress("j1"),
   );
 const withConnection = (s: ProgressState, connection: ConnectionState): ProgressState => ({ ...s, connection });
@@ -55,7 +77,7 @@ test("a failed card says so in words", () => {
 });
 
 test("hostile text from the server renders literally", () => {
-  const { container } = show(upTo(20 - 1));
+  const { container } = show(upTo(LAST_BEFORE_DONE_SEQ));
   expect(container.querySelector("img")).toBeNull();
   expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
 });
@@ -68,11 +90,12 @@ test("queued and connecting say what they wait for", () => {
   expect(screen.getByText(CONNECTING_TEXT)).toBeInTheDocument();
 });
 
-test("a given-up connection offers Reconnect", async () => {
+test("a given-up connection offers Reconnect",  () => {
   const onReconnect = vi.fn();
   show(withConnection(upTo(6), { kind: "gave_up", message: "Custom give-up words." }), onReconnect);
-  expect(screen.getAllByText("Custom give-up words.").length).toBeGreaterThan(0);
-  await userEvent.click(screen.getByRole("button", { name: "Reconnect" }));
+  const notice = screen.getByRole("button", { name: "Reconnect" }).parentElement as HTMLElement;
+  expect(within(notice).getByText("Custom give-up words.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
   expect(onReconnect).toHaveBeenCalledTimes(1);
 });
 
@@ -85,6 +108,9 @@ test("retrying, and connecting after a failure, show the reconnect line", () => 
 });
 
 test("a first connecting attempt and a live stream show no notice", () => {
+  const { unmount } = show(withConnection(upTo(6), { kind: "connecting", attempt: 1 }));
+  expect(screen.queryByText(/Reconnecting/)).toBeNull();
+  unmount();
   show(withConnection(upTo(6), { kind: "live" }));
   expect(screen.queryByText(/Reconnecting/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();
@@ -121,5 +147,55 @@ test("the status region announces a new step", () => {
 
 test("GAVE_UP_MESSAGE is shown when that is the server-supplied message", () => {
   show(withConnection(upTo(6), { kind: "gave_up", message: GAVE_UP_MESSAGE }));
-  expect(screen.getAllByText(GAVE_UP_MESSAGE).length).toBeGreaterThan(0);
+  expect(screen.getByText(GAVE_UP_MESSAGE)).toBeInTheDocument();
+});
+
+const clockText = (): string => screen.getByText(/^\d+:\d\d$/).textContent ?? "";
+const tick = (ms: number): void => {
+  vi.mocked(performance.now).mockReturnValue(NOW_MS + ms);
+  act(() => vi.advanceTimersByTime(ms));
+};
+
+test("the clock shows the server's reading plus the seconds since it arrived", () => {
+  show({ ...upTo(6), elapsed: { serverS: 63, receivedAt: NOW_MS } });
+  expect(clockText()).toBe("1:03");
+  tick(5_000);
+  expect(clockText()).toBe("1:08");
+});
+
+test("the clock keeps ticking while the connection is retrying", () => {
+  show(withConnection(upTo(6), { kind: "retrying", attempt: 1, delayMs: 1000 }));
+  tick(3_000);
+  expect(clockText()).toBe("0:15");
+});
+
+test("the clock freezes at its last value when the connection is given up or gone", () => {
+  const { unmount } = show(withConnection(upTo(6), { kind: "gave_up", message: "m" }));
+  tick(3_000);
+  expect(clockText()).toBe("0:12");
+  unmount();
+  show(withConnection(upTo(6), { kind: "gone", status: 404, message: "m" }));
+  tick(3_000);
+  expect(clockText()).toBe("0:12");
+});
+
+test("a gone connection shows the server's message so the view never freezes without words", () => {
+  show(withConnection(upTo(6), { kind: "gone", status: 404, message: "The server forgot this run." }));
+  expect(screen.getByText("The server forgot this run.")).toBeInTheDocument();
+});
+
+test("done steps show a visible mark and word; the word is readable, not hidden", () => {
+  show(upTo(6));
+  const first = within(screen.getByRole("list", { name: "Steps" })).getAllByRole("listitem")[0] as HTMLElement;
+  expect(within(first).getByText("done")).not.toHaveClass("visually-hidden");
+  expect(first).toHaveTextContent("✓");
+});
+
+test("a clock tick does not re-render the log or the cards", () => {
+  const progress = upTo(11);
+  show(progress);
+  const before = renderCounts.log;
+  tick(3_000);
+  expect(clockText()).toBe("4:13");
+  expect(renderCounts.log).toBe(before);
 });

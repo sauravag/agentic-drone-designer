@@ -29,12 +29,18 @@ function useAnnouncement(progress: ProgressState) {
   return announcement;
 }
 
+/** The run goes on server-side while the page retries, so the clock keeps ticking; it freezes once the page has no stream. */
+function isClockRunning(progress: ProgressState): boolean {
+  const { kind } = progress.connection;
+  return progress.phase === "running" && kind !== "gave_up" && kind !== "gone";
+}
+
 export function DesigningView({ progress, missionName, onReconnect }: DesigningViewProps) {
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => headingRef.current?.focus(), []);
 
-  const elapsed = useElapsedSeconds(progress.elapsed, progress.phase === "running");
+  const elapsed = useElapsedSeconds(progress.elapsed, isClockRunning(progress));
   const spoken = useThrottledAnnouncer(useAnnouncement(progress));
   const { current, phase } = progress;
   // Once the run has ended the connection no longer matters, so it is not read.
