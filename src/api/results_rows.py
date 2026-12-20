@@ -1,10 +1,15 @@
-"""The Results summary's KPI tiles and gate lines for the run JSON. Every figure is a presenter's own text; a tile
-whose value is missing is left out. Kept free of Streamlit."""
-from typing import Final, Optional
+"""The Results summary's KPI tiles and gate lines, and the Streamlit-parity tables and texts, for the run JSON.
+Every figure is a presenter's own text; a tile whose value is missing is left out. The keys these helpers feed
+(`critic_iterations`, the electrical tables, `avionics_notes`, chart and file text) are optional for records older
+than Phase 4. Kept free of Streamlit."""
+from typing import Any, Final, Mapping, Optional, Sequence
 
+from src.api.tables import pairs, table
 from src.ui.agent_service import AgentRunView
+from src.ui.electrical_presenters import (avionics_note_lines, link_budget_rows, pod_rows, power_budget_rows,
+                                          power_module_gap_of, wiring_rows)
 from src.ui.gate_text import gate_sentence
-from src.ui.presenters import aero_rows, gate_rows, sizing_summary
+from src.ui.presenters import aero_rows, booked_payload_power_w, gate_rows, sizing_summary
 from src.ui.results_summary import parts_cost_text, time_on_station_text
 
 KpiTile = dict[str, Optional[str]]
@@ -62,3 +67,57 @@ def gate_lines(view: AgentRunView) -> list[dict[str, str]]:
     return [{"name": row["Gate"], "title": gate_title(row["Gate"]), "status": row["Status"],
              "sentence": gate_sentence(gate, view), "detail": row["Detail"]}
             for gate, row in zip(view.gates, rows)]
+
+
+CRITIC_COLUMNS: Final[tuple[str, ...]] = ("Iteration", "Failed gates", "Changes", "Summary")
+QUANTITY_COLUMNS: Final[tuple[str, str]] = ("Quantity", "Value")
+BYTES_PER_KB: Final[int] = 1024
+BYTES_PER_MB: Final[int] = 1024 ** 2
+
+
+def critic_iteration_rows(log: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
+    """One row per critic pass, as the Streamlit critic tab prints them."""
+    return [dict(zip(CRITIC_COLUMNS, (
+        str(entry.get("iteration", "")), ", ".join(entry.get("failed", [])) or "-",
+        "; ".join(entry.get("changes", [])) or "-", str(entry.get("summary", ""))))) for entry in log]
+
+
+def _has_electrical_inputs(view: AgentRunView) -> bool:
+    sizing = view.sizing
+    return (view.bom is not None and view.requirements is not None and sizing is not None
+            and sizing.avionics_set is not None)
+
+
+def electrical_tables(view: AgentRunView) -> dict[str, Optional[dict[str, Any]]]:
+    """The link budget, power budget and wiring/pod tables; all None without a parts list, requirements and
+    named avionics (the Streamlit panel then shows nothing)."""
+    if not _has_electrical_inputs(view):
+        return {"link_budget": None, "power_budget": None, "wiring_pod": None}
+    sizing, req, aset, cad = view.sizing, view.requirements, view.sizing.avionics_set, view.cad
+    return {"link_budget": pairs(link_budget_rows(req, aset), QUANTITY_COLUMNS),
+            "power_budget": table(power_budget_rows(aset, booked_payload_power_w(req), sizing.avionics_power_w)),
+            "wiring_pod": pairs([*wiring_rows(sizing, cad), *pod_rows(sizing, cad)], QUANTITY_COLUMNS)}
+
+
+def avionics_notes(view: AgentRunView) -> Optional[list[str]]:
+    """The avionics notes under the same rule as `electrical_tables`."""
+    if not _has_electrical_inputs(view):
+        return None
+    return avionics_note_lines(view.bom, view.sizing.regulated_rails, view.cost,
+                               power_module_gap=power_module_gap_of(view.sizing))
+
+
+def mass_item_label(item: str) -> str:
+    return item.replace("_", " ").capitalize()
+
+
+def mass_text(mass_kg: float) -> str:
+    return f"{mass_kg:.2f} kg"
+
+
+def file_size_text(n: int) -> str:
+    if n < BYTES_PER_KB:
+        return f"{n} B"
+    if n < BYTES_PER_MB:
+        return f"{n / BYTES_PER_KB:.1f} kB"
+    return f"{n / BYTES_PER_MB:.1f} MB"
