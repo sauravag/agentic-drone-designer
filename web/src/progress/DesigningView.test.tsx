@@ -1,12 +1,11 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
-
-import { act } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { JOB_EVENTS } from "../test/fixtures";
-import type { ConnectionState } from "./jobStream";
-import { GAVE_UP_MESSAGE } from "./jobStream";
 import { CONNECTING_TEXT, DesigningView, KEEPS_RUNNING_NOTE, QUEUED_TEXT } from "./DesigningView";
+import { GAVE_UP_MESSAGE, type ConnectionState } from "./jobStream";
+import { initProgress, progressReducer, type ProgressState } from "./progressState";
+
 const renderCounts = vi.hoisted(() => ({ log: 0 }));
 vi.mock("./TechnicalLog", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./TechnicalLog")>();
@@ -17,7 +16,6 @@ vi.mock("./TechnicalLog", async (importOriginal) => {
     },
   };
 });
-import { initProgress, progressReducer, type ProgressState } from "./progressState";
 
 const NOW_MS = 5_000;
 const LAST_BEFORE_DONE_SEQ = 19;
@@ -90,7 +88,7 @@ test("queued and connecting say what they wait for", () => {
   expect(screen.getByText(CONNECTING_TEXT)).toBeInTheDocument();
 });
 
-test("a given-up connection offers Reconnect",  () => {
+test("a given-up connection offers Reconnect", () => {
   const onReconnect = vi.fn();
   show(withConnection(upTo(6), { kind: "gave_up", message: "Custom give-up words." }), onReconnect);
   const notice = screen.getByRole("button", { name: "Reconnect" }).parentElement as HTMLElement;
