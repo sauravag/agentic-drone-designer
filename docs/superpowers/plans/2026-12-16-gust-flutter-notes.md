@@ -960,3 +960,12 @@ designs move to a gust rating at which their kit builds (Task 6 decision A), as 
 
 Group files: `e/e-files-1.log` 63 passed, `e/e-files-2.log` 95 passed (its one failure fixed, `e/e-files-3.log` 44 passed),
 `e/explorer-2.log` 8, `e/matched.log` 10, `e/mt11.log` 4 passed.
+
+### 2026-12-20: final suites after groups (a)-(e)
+
+Host, sharded (`task17-logs/full3/`, at 8b3be18): **4868 passed, 1 failed, 42 skipped, 0 errors**. The one failure,
+`tests/test_epp_performance.py::test_epp_sizing_is_within_a_small_multiple_of_built_up_sizing`, is the wall-clock
+guard (EPP sizing 7.34 s against 3 x 2.10 + 1 s with six shards and other sessions on the machine); it passes alone
+(`final/epp-timing-isolated.log`) and passed in the full2 baseline. No recorded failure remains. Docker
+(`final/docker-golden.log`): `test_layout_golden`, `test_fpv_isolation`, `test_fpv_golden` 28 passed. The FPV goldens
+did not move.
