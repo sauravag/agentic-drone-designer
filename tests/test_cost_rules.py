@@ -306,7 +306,7 @@ def test_payload_key_sensor_type_and_mass() -> None:
     prices = PriceList(rows=(
         price_row(PayloadPriceRow, "cmp:payload:a", 1000.0, line=1, sensor_type="eo_ir", mass_kg=0.6),
         price_row(PayloadPriceRow, "cmp:payload:b", 1000.0, line=2, sensor_type="eo_ir", mass_kg=0.9),
-        price_row(PayloadPriceRow, "cmp:payload:c", 1000.0, line=3, sensor_type="lidar", mass_kg=0.5),
+        price_row(PayloadPriceRow, "cmp:payload:c", 1000.0, line=3, sensor_type="multispectral", mass_kg=0.5),
         price_row(PayloadPriceRow, "cmp:payload:d", 1000.0, line=4, sensor_type="eo_ir"),
     ))
     found = comparables.payload_matches(payload("Gimbal 0.5", "eo_ir", 0.5), prices)
@@ -374,12 +374,12 @@ def test_named_payload_is_priced_as_its_product() -> None:
 
 def test_custom_payload_is_priced_by_its_class() -> None:
     prices = PriceList(rows=(
-        price_row(PayloadPriceRow, "cmp:payload:l2", 12430.0, line=1, sensor_type="lidar", mass_kg=0.905),
-        price_row(PayloadPriceRow, "cmp:payload:big", 90000.0, line=2, sensor_type="lidar", mass_kg=28.0),
+        price_row(PayloadPriceRow, "cmp:payload:hs", 12430.0, line=1, sensor_type="hyperspectral", mass_kg=2.5),
+        price_row(PayloadPriceRow, "cmp:payload:big", 90000.0, line=2, sensor_type="hyperspectral", mass_kg=28.0),
     ))
-    priced = parts.price_part(payload("LiDAR mapping unit", "lidar", 1.2), prices)
+    priced = parts.price_part(payload("Hyperspectral imager", "hyperspectral", 3.0), prices)
     assert priced is not None and priced.basis == "comparables"
-    assert [r.item_key for r in priced.sources] == ["cmp:payload:l2"]
+    assert [r.item_key for r in priced.sources] == ["cmp:payload:hs"]
 
 
 def test_ark_stack_is_a_bundle_of_its_three_parts() -> None:

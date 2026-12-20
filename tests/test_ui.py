@@ -293,6 +293,10 @@ def test_app_shows_validation_errors_instead_of_running(tmp_path: Path, monkeypa
     assert not (tmp_path / "outputs").exists()
 
 
+# The description run of the closing SRS hybrid (agent_fakes): the same budget the 6 h prompt test gives its run.
+DESCRIPTION_RUN_TIMEOUT_S: Final[float] = 180
+
+
 def test_assumptions_panel_shows_defaults_and_applies_to_description_runs(tmp_path: Path,
                                                                           monkeypatch: pytest.MonkeyPatch) -> None:
     import json
@@ -303,10 +307,11 @@ def test_assumptions_panel_shows_defaults_and_applies_to_description_runs(tmp_pa
 
     # The 6 h SRS mission has sized past the Group 2 line since Task 11 (26.54 kg after Task 13c), so a run of it fails
     # and the closure explorer spends its 55 s budget, past AppTest's 60 s. This test is about the assumptions panel,
-    # so it runs the shared closing variant (agent_fakes.SRS_CLOSING_DRAFT, 3 h: 24.08 kg, and 24.26 kg once the
-    # critic raises the reserve to 15 %, 0.69 kg under the 24.95 kg line). The 4 h variant it used before sat only
-    # 39 g under the line at 15 % (24.911 kg). test_app_designs_from_a_description_when_claude_is_configured keeps the
-    # 6 h prompt (180 s timeout).
+    # so it runs the shared closing variant (agent_fakes.SRS_CLOSING_DRAFT, 2 h since payload placement's final review
+    # I1: 24.27 kg, and 24.38 kg once the critic raises the reserve to 15 %, 0.57 kg under the 24.95 kg line). The 4 h
+    # variant it used before sat only 39 g under the line at 15 % (24.911 kg). Its run now flies its genset's pod in
+    # pod-flight passes of its own and no longer fits AppTest's 60 s, so it gets DESCRIPTION_RUN_TIMEOUT_S, as
+    # test_app_designs_from_a_description_when_claude_is_configured does for the 6 h prompt.
     monkeypatch.setattr(agent_service, "make_llm", lambda: ScriptedLLM(draft=SRS_CLOSING_DRAFT))
     at = _llm_app(tmp_path, monkeypatch)
     _quick(at)
@@ -314,7 +319,7 @@ def test_assumptions_panel_shows_defaults_and_applies_to_description_runs(tmp_pa
     at.number_input(key="assume_liion_max_c_rate").set_value(6.0)
     at.text_area(key="prompt").set_value(SRS_CLOSING_PROMPT)
     at.button(key="submit_prompt").click()
-    at.run()
+    at.run(timeout=DESCRIPTION_RUN_TIMEOUT_S)
     assert not at.exception
     (saved,) = (tmp_path / "outputs").glob("*/assumptions.json")
     assert json.loads(saved.read_text())["liion_max_c_rate"] == 6.0
@@ -348,7 +353,7 @@ def test_assumptions_apply_to_the_structured_form_too(tmp_path: Path, monkeypatc
 
 
 SELECT_FIELDS = ("airframe_topology", "airframe_layout", "launch_method", "propulsion_type", "group_constraint",
-                 "wing_material")
+                 "wing_material", "payload_sensor_type")
 NO_LLM_PROBLEM = "no LLM in this test"
 
 
@@ -360,6 +365,8 @@ def _fill_form_widget(at: Any, key: str, value: object) -> None:
         widget = at.selectbox(key=key) if key == "wing_material" else at.number_input(key=key)
         if widget.disabled:
             return
+    if key == "payload_sensor_type" and at.selectbox(key=key).disabled:  # Custom only: a named model greys it out
+        return
     if key in ("flight_controller", "payload_model"):  # these redraw (Jetson box) or refill (mass, power) others
         at.selectbox(key=key).set_value(value)
         at.run()
@@ -379,10 +386,12 @@ def _fill_form_widget(at: Any, key: str, value: object) -> None:
         at.number_input(key=key).set_value(value)
 
 
-# REQ_FAILED's closing options in the explorer's ranked order (Task 3 fix round 2: Li-ion specific energy closes
-# again - a current above every catalogue power module is a note, ruling T3-8 - and ranks first, the hybrid second).
+# The canned two-closing-option view's cards (`_two_closing_options_view`): Li-ion first, the hybrid second.
 LIION_OPTION: Final[str] = "select_option_0"  # Li-ion specific energy
 HYBRID_OPTION: Final[str] = "select_option_1"  # propulsion -> series hybrid (+ fuel reserve)
+# REQ_FAILED's one closing option on the real explorer: since payload placement's final review I1 its Li-ion option no
+# longer closes as built (no kit: sizing flies its parts' pod; tests/test_explorer.py), so the hybrid is the first card.
+REQ_FAILED_HYBRID_OPTION: Final[str] = "select_option_0"
 
 
 def _form_app_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, req: OperationalRequirements,
@@ -417,7 +426,7 @@ def _form_app_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, req: Operati
 def test_failed_design_offers_cards_and_a_linked_rerun(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at = _form_app_with(tmp_path, monkeypatch, REQ_FAILED)
     assert any(b.key.startswith("select_option_") for b in at.button)
-    assert any("checked with sizing + catalog only" in c.value for c in at.caption)
+    assert any("kit-closed: checked with sizing + catalog and the kit closure" in c.value for c in at.caption)
     at.button(key="select_option_0").click()
     at.run()
     at.button(key="rerun").click()
@@ -664,7 +673,7 @@ def test_a_run_with_no_recorded_depth_reruns_with_the_controls_and_says_so(tmp_p
 def test_an_out_of_bounds_review_value_is_rejected_without_running(tmp_path: Path,
                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
     at = _form_app_with(tmp_path, monkeypatch, REQ_FAILED)
-    at.button(key=HYBRID_OPTION).click()
+    at.button(key=REQ_FAILED_HYBRID_OPTION).click()
     at.run()
     at.number_input(key="review_assumptions_fuel_reserve_fraction").set_value(5.0)
     at.button(key="rerun").click()

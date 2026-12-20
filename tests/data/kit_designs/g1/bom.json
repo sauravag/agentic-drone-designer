@@ -1,22 +1,22 @@
 {
   "cruise_motor": {
-    "id": 3,
-    "name": "Outrunner 2814-900KV",
-    "mass_kg": 0.105,
-    "max_power_w": 550.0,
-    "continuous_power_w": 400.0,
-    "kv": 900.0,
-    "voltage_v": 14.8,
-    "diameter_m": 0.035,
-    "length_m": 0.03
+    "id": 2,
+    "name": "Outrunner 2212-1400KV",
+    "mass_kg": 0.056,
+    "max_power_w": 300.0,
+    "continuous_power_w": 200.0,
+    "kv": 1400.0,
+    "voltage_v": 11.1,
+    "diameter_m": 0.028,
+    "length_m": 0.026
   },
   "cruise_propeller": {
-    "id": 3,
-    "name": "Carbon cruise prop 11x7in",
-    "mass_kg": 0.025,
-    "diameter_m": 0.2794,
+    "id": 2,
+    "name": "Carbon cruise prop 10x7in",
+    "mass_kg": 0.02,
+    "diameter_m": 0.254,
     "pitch_m": 0.1778,
-    "max_power_w": 600.0,
+    "max_power_w": 450.0,
     "application": "cruise"
   },
   "battery": {
@@ -32,16 +32,16 @@
     "height_m": 0.0727
   },
   "payload": {
-    "id": 24,
-    "name": "LiDAR mapping unit",
-    "mass_kg": 1.2,
-    "sensor_type": "lidar",
-    "power_w": 25.0,
-    "length_m": 0.15,
-    "width_m": 0.1,
-    "height_m": 0.1,
-    "vendor": null,
-    "reference_price_usd": null
+    "id": null,
+    "name": "NextVision Raptor",
+    "mass_kg": 0.64,
+    "sensor_type": "eo_ir",
+    "power_w": 7.0,
+    "length_m": 0.085,
+    "width_m": 0.085,
+    "height_m": 0.129,
+    "vendor": "NextVision",
+    "reference_price_usd": "quote only"
   },
   "vtol_motor": null,
   "vtol_propeller": null,

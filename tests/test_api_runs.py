@@ -246,3 +246,40 @@ def test_a_job_whose_snapshot_says_finished_is_not_listed_even_if_its_state_stil
         assert client.get("/api/jobs").json() == {"jobs": []}
         gate.set()
         job_events(client, job_id)
+
+
+def _spec_of(client_args, requirements, **extra) -> RunSpec:
+    tmp_path, catalog = client_args
+    seen: list[RunSpec] = []
+
+    def runner(spec: RunSpec, settings: ApiSettings, hooks: RunHooks) -> AgentRunView:
+        seen.append(spec)
+        return AgentRunView("converged", run_id=None)
+
+    with api_client(api_settings(tmp_path, catalog), runner) as client:
+        resp = client.post("/api/runs", json={"requirements": requirements, "depth": "quick", **extra})
+        assert resp.status_code == 202
+        job_events(client, resp.json()["job_id"])
+    return seen[0]
+
+
+def test_a_run_without_payload_model_keeps_the_stated_sensor(tmp_path, catalog):
+    sheet = {k: v for k, v in _sheet().items() if k != "payload_model"}
+    spec = _spec_of((tmp_path, catalog), {**sheet, "payload_sensor_type": "multispectral"})
+    assert spec.requirements.payload_sensor_type == "multispectral"
+
+
+def test_a_dropped_sensor_travels_as_a_run_note(tmp_path, catalog):
+    from src.ui.presenters import SENSOR_DROPPED_NOTE
+    sheet = _sheet(payload_model="SIYI ZT30", payload_sensor_type="multispectral")
+    spec = _spec_of((tmp_path, catalog), sheet, parse_notes=["kept"])
+    assert spec.requirements.payload_sensor_type is None
+    assert spec.parse_notes == ("kept", SENSOR_DROPPED_NOTE)
+
+
+def test_a_sheet_asking_for_the_removed_lidar_runs_unstated_with_a_note(tmp_path, catalog):
+    from src.schemas.retired_payloads import LIDAR_REMOVED_NOTE
+    sheet = {k: v for k, v in _sheet(payload_sensor_type="lidar").items() if k != "payload_model"}  # a Custom sheet
+    spec = _spec_of((tmp_path, catalog), sheet)
+    assert (spec.requirements.payload_model, spec.requirements.payload_sensor_type) == ("custom", None)
+    assert spec.parse_notes == (LIDAR_REMOVED_NOTE,)

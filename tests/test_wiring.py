@@ -31,7 +31,9 @@ BALANCED_CASES: tuple[str, ...] = ("g1", "g3")  # the widest gap before T5-1 (g1
 # Kit-fix ruling K-17 (Task 4 fix round 1): with the 20 kg booked payload placed instead of the 28 kg class, g3's
 # synthetic balance search ends at its packing jump (SM 0.030 at station 0.425, 0.352 at 0.431), as the real-OML
 # pipeline already does at default settings (test_aero_cad.UNBALANCED_CASES); its wiring is still compared there.
-UNBALANCED_SEARCH_CASES: frozenset[str] = frozenset({"g3"})
+# Payload placement Phase A (Task 4): g3's untyped Custom payload now rides inside, its station solved with the
+# sliders, and its synthetic search balances again: no case is left unbalanced.
+UNBALANCED_SEARCH_CASES: frozenset[str] = frozenset()
 KIT_CASE: str = "g1_epp_hand"  # builds its EPP kit
 RATING_SLACK: float = 1.0 + 1e-9  # a pack at exactly a part's rating (series x 4.2 V) rounds past it
 
@@ -150,6 +152,28 @@ def test_current_beyond_every_gauge_is_readable(wired: dict[str, Design],
                             bom.payload.power_w)
     with pytest.raises(ampacity.WiringError, match="insulation"):
         ampacity.check_insulation(ampacity.WIRE_INSULATION_RATING_V + 1.0)
+
+
+def test_internal_payload_wires_from_the_constant_section_centre(wired: dict[str, Design]) -> None:
+    """The internal payload's nominal station is the constant section's centre; None keeps the nose bay."""
+    from src.tools.aero_cad.layout import NOSE_BAY_START_FRACTION  # noqa: PLC0415
+    from src.tools.electrical.wiring_estimate import (INTERNAL_PAYLOAD_FRACTION, WiringGeometry,  # noqa: PLC0415
+                                                      nominal_positions, wiring_geometry)
+    from src.tools.cost.wiring_runs import _geometry  # noqa: PLC0415
+    from src.tools.sizing.layouts import layout_spec  # noqa: PLC0415
+
+    assert INTERNAL_PAYLOAD_FRACTION == pytest.approx(0.525)
+    internal = WiringGeometry(1.0, 1.0, 0.8, 0.5, 0.0, 0, payload_x_m=0.525)
+    nose = WiringGeometry(1.0, 1.0, 0.8, 0.5, 0.0, 0)
+    assert nominal_positions(internal)["payload"][0] == pytest.approx(0.525)
+    assert nominal_positions(nose)["payload"][0] == pytest.approx(NOSE_BAY_START_FRACTION)
+    sizing, _ = wired["g1"]
+    geom = _geometry(sizing)
+    spec = layout_spec("pod_boom_tractor")
+    inside = wiring_geometry(geom, (), spec, 0, 0.0, payload_internal=True)
+    outside = wiring_geometry(geom, (), spec, 0, 0.0)
+    assert inside.payload_x_m == pytest.approx(0.525 * geom.fuselage_length_m)
+    assert outside.payload_x_m is None
 
 
 def test_sizing_refuses_what_routing_refuses(wired: dict[str, Design]) -> None:

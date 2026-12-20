@@ -9,7 +9,9 @@ them; the avionics bay (flight controller, receiver, datalink, companion, and on
 DC-DC) and the generator POD_SPREAD_FRACTION of the length aft of the pod centre - the expected distance between
 two parts placed independently along the pod's constant section (a third of its length; an estimate, since the packer
 solves the bay and battery for balance; measured from the battery station instead, the estimate fell further below the
-routed wiring on g1, g3 and the EPP reference); the payload at the nose bay; the cruise motor at its pod end, or for a
+routed wiring on g1, g3 and the EPP reference); the payload at the nose bay, or for an internal payload at the centre of the constant section
+(`INTERNAL_PAYLOAD_FRACTION`, where the packer prefers to place it: a sizing-time nominal, since the packer solves
+the station jointly with the balance and the placed one may differ); the cruise motor at its pod end, or for a
 boom-end pusher at sizing's propeller disc (`mass_model.sizing_propeller_x_m`); each lift motor its lift run out from
 the node (fuselage radius + rotor clearance, then half the boom); the aileron servos at AILERON_SERVO_SPAN_FRACTION of
 each semi-span and the tail servos one tail arm aft, both from the battery station (the wing sits over the CG); the
@@ -35,6 +37,7 @@ from src.tools.sizing.mass_model import Geometry, sizing_cg_x_m, sizing_propelle
 
 POD_CENTRE_FRACTION: Final[float] = 0.5  # the battery / distribution node, fraction of the pod length from the nose
 DEFAULT_TAIL_SERVOS: Final[tuple[str, ...]] = ("htail_servo", "vtail_servo")  # a geometry without tail surfaces
+INTERNAL_PAYLOAD_FRACTION: Final[float] = sum(FUSELAGE_CONSTANT_SECTION) / 2  # 0.525: sizing-time nominal station of an internal payload (the packer's solved station may differ)
 POD_SPREAD_FRACTION: Final[float] = (FUSELAGE_CONSTANT_SECTION[1] - FUSELAGE_CONSTANT_SECTION[0]) / 3.0
 NODE_PARTS: Final[tuple[str, ...]] = (DISTRIBUTION, CURRENT_SENSOR)  # at the pack's forward face
 BATTERY_STATION_PARTS: Final[tuple[str, ...]] = (BATTERY, "gps")
@@ -56,6 +59,7 @@ class WiringGeometry:
     pitot_on_wing: bool = True  # tractor: on the wing; pusher: at the nose
     battery_x_m: Optional[float] = None  # sizing's CG station (None: the pod centre)
     pack_length_m: float = 0.0  # the booked pack's length (0: no pack booked yet; the node sits at the battery)
+    payload_x_m: Optional[float] = None  # an internal payload's station (None: the nose bay)
 
     @property
     def is_tractor(self) -> bool:
@@ -76,10 +80,11 @@ def _cruise_run_m(geom: Geometry, booms: Iterable[BoomSet], spec: LayoutSpec,
 
 def wiring_geometry(geom: Geometry, booms: Iterable[BoomSet], spec: LayoutSpec, rotor_count: int,
                     rotor_diameter_m: float, propeller_diameter_m: Optional[float] = None,
-                    pack_length_m: float = 0.0) -> WiringGeometry:
+                    pack_length_m: float = 0.0, payload_internal: bool = False) -> WiringGeometry:
     """Run lengths of a sized airframe; a lift run goes out to its boom (fuselage radius + rotor clearance, as the
     layout places it) and along half the boom. The battery sits at sizing's CG station, the node at the forward face
-    of the booked pack (`pack_length_m`)."""
+    of the booked pack (`pack_length_m`); an internal payload (`payload_internal`) sits at the constant section's
+    centre, else at the nose bay."""
     boom_list: list[BoomSet] = list(booms)
     lift = next((b for b in boom_list if b.name == "lift_booms"), None)
     lift_run: float = 0.0
@@ -90,7 +95,8 @@ def wiring_geometry(geom: Geometry, booms: Iterable[BoomSet], spec: LayoutSpec, 
     return WiringGeometry(geom.fuselage_length_m, geom.wingspan_m / 2, geom.tail_arm_m,
                           _cruise_run_m(geom, boom_list, spec, propeller_diameter_m), lift_run,
                           rotor_count if lift_run > 0 else 0, tails or DEFAULT_TAIL_SERVOS,
-                          spec.propeller == TRACTOR_PROPELLER, sizing_cg_x_m(geom, spec), pack_length_m)
+                          spec.propeller == TRACTOR_PROPELLER, sizing_cg_x_m(geom, spec), pack_length_m,
+                          INTERNAL_PAYLOAD_FRACTION * geom.fuselage_length_m if payload_internal else None)
 
 
 def lift_names(count: int) -> tuple[str, ...]:
@@ -109,7 +115,8 @@ def nominal_positions(g: WiringGeometry, pm_in_bay: bool = False) -> dict[str, V
     positions: dict[str, Vec3] = {**{name: (battery_x, 0.0, 0.0) for name in BATTERY_STATION_PARTS},
                                   **{name: node for name in NODE_PARTS}, **{name: bay for name in BAY_PARTS}}
     positions[POWER_MODULE] = bay if pm_in_bay else node
-    positions["payload"] = (NOSE_BAY_START_FRACTION * length, 0.0, 0.0)
+    payload_x: float = NOSE_BAY_START_FRACTION * length if g.payload_x_m is None else g.payload_x_m
+    positions["payload"] = (payload_x, 0.0, 0.0)
     # a nose tractor's motor is forward of the pod centre, a pusher's aft of it
     positions[CRUISE_MOTOR] = (xc - g.cruise_run_m if g.is_tractor else xc + g.cruise_run_m, 0.0, 0.0)
     positions["pitot"] = (battery_x, aileron_y, 0.0) if g.pitot_on_wing else (0.0, 0.0, 0.0)

@@ -15,6 +15,7 @@ from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
 from src.tools.fabrication.build_kit import build_kit
 from src.tools.fabrication.kit import Kit, KitPart, TubePart
+from src.tools.fabrication.kit_gate import clear_payload
 from src.tools.fabrication.fuselage_parts import socket_axis_m
 from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
 from src.tools.fabrication.tubes import PIN_CHORD_FRACTION  # the pin's aftmost station: clear of any chosen one
@@ -44,11 +45,23 @@ def fitted_layout(sizing: SizingOutput, bom: SelectedBOM, with_propeller: bool =
     return _fitted_layout(sizing, bom, with_propeller=with_propeller)
 
 
-def real_components(designs: dict, case: str, layout: AircraftLayout) -> tuple[PlacedComponent, ...]:
-    """The reference design's payload and cruise motor, and the test battery at the wing socket's station."""
-    bom = designs[case][1]
+def _placed_with_battery(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout,
+                         settings: FabricationSettings,
+                         keep_clear: tuple[PlacedComponent, ...] = ()) -> tuple[PlacedComponent, ...]:
+    """(payload, cruise motor, test battery): the battery at the wing socket's station first, then the payload where
+    the kit can take it, clear of that battery and of `keep_clear` (`kit_gate.clear_payload`)."""
     battery = _test_battery(layout).at_x(socket_axis_m(layout, 0.0)[0])
-    return components.payload(bom, layout), components.cruise_motor(bom, layout), battery
+    motor = components.cruise_motor(bom, layout)
+    others = (battery, *keep_clear)
+    return clear_payload(sizing, bom, layout, (motor, *others), others, settings), motor, battery
+
+
+def real_components(designs: dict, case: str, layout: AircraftLayout,
+                    keep_clear: tuple[PlacedComponent, ...] = ()) -> tuple[PlacedComponent, ...]:
+    """The reference design's payload and cruise motor, and the test battery at the wing socket's station (the
+    payload kept clear of it and of a test's own `keep_clear` parts)."""
+    sizing, bom = designs[case]
+    return _placed_with_battery(sizing, bom, layout, DEFAULT_FABRICATION, keep_clear)
 
 
 def _synthetic_oml(layout: AircraftLayout, path: Path) -> Path:
@@ -133,7 +146,6 @@ def epp_case(catalog: Path, layout_name: str, settings: FabricationSettings, **o
     from src.tools.aero_cad.airfoil_geometry import load_airfoil  # noqa: PLC0415
     from src.tools.database.matcher import select_bom  # noqa: PLC0415
     from src.tools.fabrication.build_kit import build_kit  # noqa: PLC0415
-    from src.tools.fabrication.fuselage_parts import socket_axis_m  # noqa: PLC0415
     from src.tools.fabrication.kit import KitUnavailable  # noqa: PLC0415
     from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: PLC0415
 
@@ -141,8 +153,7 @@ def epp_case(catalog: Path, layout_name: str, settings: FabricationSettings, **o
     sizing = size_aircraft(req)
     bom = select_bom(catalog, component_needs(sizing, req))
     layout = _fitted_layout(sizing, bom, with_propeller=True)  # the pod as built (widened for the components)
-    battery = _test_battery(layout).at_x(socket_axis_m(layout, 0.0)[0])
-    placed = (components.payload(bom, layout), components.cruise_motor(bom, layout), battery)
+    placed = _placed_with_battery(sizing, bom, layout, settings)
     try:
         return EppCase(sizing, bom, layout, placed, build_kit(sizing, layout, load_airfoil(layout.airfoil), placed,
                                                               settings))

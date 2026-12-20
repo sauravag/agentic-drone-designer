@@ -26,7 +26,9 @@ from tests.reference_designs import G1_ELECTRIC_FW
 from tests.test_flight_control import load_design
 
 PARASITE_GAP: float = 1.8  # VSPAERO's CD0 as a multiple of the first sizing's (inside the 2x refusal limit)
-BASE_CD0: float = 0.0189  # G1_ELECTRIC_FW sized with no correction: CD0 0.018901
+# G1_ELECTRIC_FW sized with no correction: CD0 0.020898 (Task 11c: on the NextVision Raptor; 0.018901 with the 1.0 kg
+# Custom payload before)
+BASE_CD0: float = 0.0209
 WARNING_PREFIX: str = "Re-sized on VSPAERO's parasite drag"
 
 
@@ -208,7 +210,9 @@ def test_the_pinned_powertrain_is_saved_and_used_when_a_run_is_re_sized_from_its
 HYBRID_CHOICE: PropulsionChoice = PropulsionChoice(chosen="series_hybrid", reason="outside_electric_envelope",
                                                    limit_tripped="endurance", electric_mtow_kg=6.5, max_mtow_kg=25.0,
                                                    max_endurance_h=3.0)
-BOOKED_M2: float = 0.006
+# A booked correction the half-drag take-back of the saved g1 fixture exceeds, so it clamps to zero (Task 11c: the
+# Raptor g1's smaller wing takes back about 0.0053 m^2; 0.006 m^2 with the 1.0 kg Custom payload before)
+BOOKED_M2: float = 0.005
 
 
 def _hybrid_state(tmp_path: Path, correction: float, aero_factor: float, **extra: Any) -> DesignState:

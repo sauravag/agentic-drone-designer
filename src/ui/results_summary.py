@@ -10,9 +10,12 @@ from typing import Any, Callable, Final, Literal, Mapping, Optional, Sequence, g
 from src.agent.critic import GROUP_UPPER_KG, GateName
 from src.agent.report import inline
 from src.schemas.changes import ChangeSet
-from src.schemas.payload_catalog import booked_mass_power
+from src.schemas.payload_catalog import booked_mass_power, payload_spec
+from src.schemas.payload_mount import is_internal_mount, mount_has_window, mount_of, requirement_mount
 from src.schemas.requirements import LAYOUT_LABELS, OperationalRequirements
 from src.schemas.state import PropulsionChoice, SizingOutput
+from src.tools.aero_cad.payload_fit import (no_growth_row_text, payload_fits_without_growth, payload_pod_growth,
+                                            pod_growth_row_text)
 from src.tools.sizing.reserve import installed_reserve
 from src.tools.sizing.topology import effective_max_stall_speed_ms
 from src.ui.agent_service import STATUS_CLARIFY, STATUS_ERROR, AgentRunView
@@ -148,6 +151,30 @@ def _row_range(view: AgentRunView) -> dict[str, str]:
     return _row("Range", asked, "sized for it" if view.sizing is not None else NOT_COMPUTED)
 
 
+def _predates_placement(view: AgentRunView) -> bool:
+    """A saved Custom parts list from before payload placement (Phase A): its built part carries no mount (a named
+    model's catalogue row derives its mount, so it is never judged by this)."""
+    named: bool = view.requirements is not None and payload_spec(view.requirements.payload_model) is not None
+    return view.bom is not None and view.bom.built_payload.mount is None and not named
+
+
+def _payload_place_text(view: AgentRunView) -> str:
+    """Where the payload sits, read from the parts list it was built with (the requirements only without one, final
+    review I3), and what that does to the pod when it is inside (spec decision 4). A parts list from before payload
+    placement gets no pod clause: its pod was not sized around the payload."""
+    mount = requirement_mount(view.requirements) if view.bom is None else mount_of(view.bom.built_payload)
+    if not is_internal_mount(mount):
+        return "; external chin turret"
+    place = "; inside the pod, belly window" if mount_has_window(mount) else "; inside the pod"
+    if view.bom is None or view.sizing is None or _predates_placement(view):
+        return place
+    growth = payload_pod_growth(view.sizing, view.bom, view.requirements)
+    if growth is not None:
+        return f"{place}; {pod_growth_row_text(growth)}"
+    return f"{place}; {no_growth_row_text(view.sizing, view.bom)}" if payload_fits_without_growth(
+        view.sizing, view.bom, view.requirements) else place
+
+
 def _row_payload(view: AgentRunView) -> dict[str, str]:
     req, sizing, bom = view.requirements, view.sizing, view.bom
     if req is None:
@@ -161,7 +188,7 @@ def _row_payload(view: AgentRunView) -> dict[str, str]:
         part = bom.payload
         got += (f" (parts list uses the {part.name} class ({part.mass_kg:g} kg, {part.power_w:g} W) "
                 "as a size reference)")
-    return _row("Payload", asked, got)
+    return _row("Payload", asked, got + _payload_place_text(view))
 
 
 def _row_stall(view: AgentRunView) -> dict[str, str]:

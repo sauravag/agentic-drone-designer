@@ -43,11 +43,7 @@ import build123d as bd
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
-from src.tools.aero_cad.layout import (
-    TAIL_BOOM_START_FRACTION,
-    AircraftLayout,
-    fuselage_radius_at,
-)
+from src.tools.aero_cad.layout import TAIL_BOOM_START_FRACTION, AircraftLayout, fuselage_radius_at
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION, STATION_EPS
 from src.tools.fabrication.crutch_rails import check_rails, plan_rails, tab_filled
 from src.tools.fabrication.kit import Box2, KitPart, Vec3
@@ -62,9 +58,11 @@ from src.tools.fabrication.rib_outline import (
     rect_face,
     shape_area,
     single_face,
+    through_rim,
 )
 from src.tools.fabrication.skin import max_skin_radius_m, min_skin_radius_m, profile_corners
 from src.tools.fabrication.tubes import (
+    AREA_EPS_M2,
     BISECTION_ITERATIONS,
     MIN_WEB_M,
     KitUnavailable,
@@ -76,11 +74,7 @@ from src.tools.fabrication.tubes import (
     size_overwrap,
 )
 from src.tools.fabrication.pin_holes import hole_tab_bottom_m, hole_tabs
-from src.tools.fabrication.wing_parts import (
-    line_lean,
-    pin_hole_m,
-    socket_axis_m,
-)
+from src.tools.fabrication.wing_parts import line_lean, pin_hole_m, socket_axis_m
 from src.tools.fabrication.wing_box_bosses import (
     BOSS_LABELS,
     PIN_BOSS_LABELS,
@@ -112,7 +106,6 @@ MOUNT_TAB_INSET_M: Final[float] = 0.004  # wing-box tabs are this much shorter t
 MOUNT_TAB_MIN_HEIGHT_M: Final[float] = 0.004
 BOOM_MOUNT_MIN_SPACING_M: Final[float] = 0.030
 LIGHTENING_POLAR: Final[tuple[tuple[float, float], ...]] = ((0.50, 90.0), (0.62, 35.0), (0.62, 145.0))  # (r/R, deg)
-AREA_EPS_M2: Final[float] = 1e-10
 REACH_FACTOR: Final[float] = 2.0  # half-plane cutters extend this many radii
 UP: Final[int] = 1
 DOWN: Final[int] = -1
@@ -203,6 +196,13 @@ def _assert_web(result: bd.Shape, cut: bd.Face, voids: Sequence[bd.Face], region
         ring = common(ring, region)
     if ring is not None and shape_area(ring.cut(result)) > AREA_EPS_M2:
         raise KitUnavailable(message)
+
+
+def _cut_crutch_openings(outline: bd.Face, cuts: Sequence[Cut]) -> list[bd.Face]:
+    """`_cut_openings` for the crutch, whose openings within MIN_WEB_M of its outline are notches (`through_rim`).
+    Formers and plates keep the closed-hole web rule: their notches also pass the D15 sliver check."""
+    return _cut_openings(outline, outline, [(name, through_rim(face, outline)) for name, face in cuts],
+                         None, (), "C-1", "crutch")
 
 
 def _cut_openings(base: bd.Face, rim: bd.Face, cuts: Sequence[Cut], region: Optional[bd.Face],
@@ -739,7 +739,7 @@ def _tab_footprints(frame: _Frame) -> list[bd.Face]:
 def _crutch_body(frame: _Frame, outline: bd.Face, openings: Sequence[Cut]) -> bd.Face:
     """The crutch after its component openings. A component spanning the whole width near the nose (a chin
     payload) leaves only scraps ahead of it; those are dropped, so the crutch then starts behind it."""
-    pieces = sorted(_cut_openings(outline, outline, openings, None, (), "C-1", "crutch"), key=lambda f: f.area)
+    pieces = sorted(_cut_crutch_openings(outline, openings), key=lambda f: f.area)
     body = pieces[-1]
     start = body.bounding_box().min.X
     if any(p.bounding_box().max.X > start + STATION_EPS for p in pieces[:-1]):

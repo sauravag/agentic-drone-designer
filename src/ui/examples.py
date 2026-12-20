@@ -5,10 +5,17 @@ from typing import Final
 from src.schemas.fpv_requirements import FpvRequirements
 from src.schemas.requirements import OperationalRequirements
 
+# The G1 payload is the NextVision Raptor EO/IR gimbal at its datasheet values (payload_catalog: 0.64 kg, 7 W), an
+# external chin gimbal (user decision 2026-12-17, with the LiDAR removed from the catalogue; before it, a 1.0 kg,
+# 15 W Custom payload). A named model is sized, built and wired at its datasheet mass and power (ruling K-17), so the
+# example states them and carries no "edited values ignored" warning. The V-tail and hand-launched variants inherit it.
+G1_PAYLOAD_MODEL: Final[str] = "NextVision Raptor"
+G1_PAYLOAD_KG: Final[float] = 0.64  # NextVision Raptor datasheet mass (payload_catalog)
+G1_PAYLOAD_W: Final[float] = 7.0  # ... and datasheet power
 G1_ELECTRIC_FW: Final = OperationalRequirements(
-    mission_name="G1 electric fixed-wing", payload_mass_kg=1.0, payload_power_w=15.0, endurance_hours=2.0,
-    combat_radius_km=15.0, cruise_speed_ms=18.0, service_ceiling_m=500.0, max_stall_speed_ms=13.0,
-    runway_available=True,
+    mission_name="G1 electric fixed-wing", payload_model=G1_PAYLOAD_MODEL, payload_mass_kg=G1_PAYLOAD_KG,
+    payload_power_w=G1_PAYLOAD_W, endurance_hours=2.0, combat_radius_km=15.0, cruise_speed_ms=18.0,
+    service_ceiling_m=500.0, max_stall_speed_ms=13.0, runway_available=True,
 )
 # SRS fixes payload (3 kg) and endurance (3 h); the remaining inputs describe a short-range mission.
 # With a 20 km radius / 1000 m ceiling the same aircraft sizes to ~26 kg (Group 3).

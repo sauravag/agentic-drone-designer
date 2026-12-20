@@ -26,6 +26,7 @@ from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import SizingOutput
 from src.tools.as_built.closure import ClosedDesign, size_as_built
 from src.tools.database.matcher import select_bom
+from src.tools.database.seed_data import ensure_catalog
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.units import PERCENT
 
@@ -101,6 +102,7 @@ def _failure(reason: str) -> Evaluation:
 def _model_estimate(req: OperationalRequirements, knobs: Mapping[str, float], assumptions: DesignAssumptions,
                     db_path: Path) -> tuple[SizingOutput, SelectedBOM]:
     """The plain sizing (structure: model estimate) and its BOM, without the kit closure."""
+    ensure_catalog(db_path)
     sizing = size_aircraft(req, dict(knobs), assumptions)
     return sizing, select_bom(db_path, component_needs(sizing, req), assumptions)
 

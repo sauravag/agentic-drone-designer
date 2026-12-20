@@ -201,7 +201,12 @@ def test_hand_limit_boxes_show_the_defaults_and_form_keeps_them_unedited(tmp_pat
     assert edited is not None and edited.hand_launch_max_stall_speed_ms == 7.0
 
 
-G1_VTAIL_REFERENCE_MTOW_KG: Final[float] = 4.857  # the G1 V-tail example as sized by size_as_built (no Jetson)
+# The G1 V-tail example as the quick run sizes it (size_as_built, no Jetson, no CAD). Payload placement Phase A moved
+# it 4.857 -> 4.844 kg (its 1 kg Custom payload went inside the pod). Task 11c: the example carries the NextVision
+# Raptor (0.64 kg, an external chin gimbal; user decision 2026-12-17), and it closes on its kit since the WR-01
+# fallbacks for a shallow root: 3.6769 kg. A full run's CAD re-run sizes on the built kit on top of this figure, so the
+# README's reference table can show a different MTOW for the same example.
+G1_VTAIL_REFERENCE_MTOW_KG: Final[float] = 3.6769
 
 
 def test_vtail_example_from_the_picker_sizes_to_its_reference_mtow(tmp_path: Path,
@@ -268,3 +273,56 @@ def _progress_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, show_log: b
 def test_show_technical_log_writes_the_raw_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert RAW_LINE not in _progress_lines(tmp_path, monkeypatch, show_log=False)
     assert RAW_LINE in _progress_lines(tmp_path / "log", monkeypatch, show_log=True)
+
+
+# ------------------------------------------------------------ sensor type (Task 9) ---
+def test_sensor_type_select_round_trips() -> None:
+    from src.ui.presenters import form_defaults, parse_form
+    from tests.reference_designs import G1_CUSTOM_PAYLOAD
+    g1 = G1_CUSTOM_PAYLOAD  # the sensor type is a Custom payload's choice (G1 itself carries the named Raptor)
+    assert form_defaults(g1)["payload_sensor_type"] == "unstated"
+    req, errors = parse_form({**form_defaults(g1), "payload_sensor_type": "hyperspectral"})
+    assert not errors and req is not None and req.payload_sensor_type == "hyperspectral"
+    req, _ = parse_form(form_defaults(g1))
+    assert req is not None and req.payload_sensor_type is None
+
+
+def test_named_model_drops_a_stale_sensor_type() -> None:
+    from src.ui.presenters import form_defaults, parse_form
+    from tests.reference_designs import G1_EPP_HAND
+    req, errors = parse_form({**form_defaults(G1_EPP_HAND), "payload_sensor_type": "multispectral"})
+    assert not errors and req is not None and req.payload_sensor_type is None
+
+
+def test_every_sensor_type_has_plain_words() -> None:
+    from src.ui.form_choices import SENSOR_TYPES
+    from src.ui.plain_labels import CHOICE_LABELS, SENSOR_TYPE_WORDS
+    assert set(SENSOR_TYPE_WORDS) == set(SENSOR_TYPES) and CHOICE_LABELS["payload_sensor_type"] is SENSOR_TYPE_WORDS
+    assert all("_" not in label for label in SENSOR_TYPE_WORDS.values())
+
+
+def test_a_bad_sensor_type_is_a_labelled_field_error() -> None:
+    from src.ui.presenters import form_defaults, parse_form
+    from tests.reference_designs import G1_CUSTOM_PAYLOAD
+    req, errors = parse_form({**form_defaults(G1_CUSTOM_PAYLOAD), "payload_sensor_type": "radar"})
+    assert req is None and errors[0].startswith("Sensor type (Custom payload):")
+
+
+def test_a_sheet_without_payload_model_keeps_a_stated_sensor() -> None:
+    from src.ui.presenters import form_defaults, parse_form
+    values = {k: v for k, v in form_defaults(EXAMPLE_MISSIONS[next(iter(EXAMPLE_MISSIONS))]).items()
+                if k != "payload_model"}
+    req, errors = parse_form({**values, "payload_sensor_type": "multispectral"})
+    assert not errors and req is not None and req.payload_sensor_type == "multispectral"
+
+
+def test_a_dropped_sensor_is_explained() -> None:
+    from src.ui.presenters import SENSOR_DROPPED_NOTE, dropped_sensor_note, form_defaults
+    from tests.reference_designs import G1_EPP_HAND
+    from tests.reference_designs import G1_CUSTOM_PAYLOAD
+    named = {**form_defaults(G1_EPP_HAND), "payload_sensor_type": "multispectral"}
+    assert dropped_sensor_note(named) == SENSOR_DROPPED_NOTE and "_" not in SENSOR_DROPPED_NOTE
+    assert dropped_sensor_note({**named, "payload_sensor_type": "unstated"}) is None
+    assert dropped_sensor_note(form_defaults(G1_EPP_HAND)) is None
+    custom = {**form_defaults(G1_CUSTOM_PAYLOAD), "payload_sensor_type": "multispectral"}
+    assert dropped_sensor_note(custom) is None
