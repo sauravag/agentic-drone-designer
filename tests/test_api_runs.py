@@ -6,7 +6,7 @@ from typing import Any, Final
 
 from src import pipeline
 from src.agent.parse_preview import FPV_CLARIFICATION
-from src.api.jobs import MAX_QUEUED_JOBS, RunHooks
+from src.api.jobs import MAX_QUEUED_JOBS, Job, RunHooks
 from src.api.run_service import PARSE_NOTE_MAX_CHARS, PARSE_NOTES_MAX, RunSpec
 from src.api.settings import ApiSettings
 from src.ui import agent_service
@@ -228,3 +228,21 @@ def test_the_jobs_list_keeps_submit_order_and_drops_finished_jobs(tmp_path, cata
         job_events(client, first)
         job_events(client, second)
         assert client.get("/api/jobs").json() == {"jobs": []}
+
+
+def test_a_job_whose_snapshot_says_finished_is_not_listed_even_if_its_state_still_reads_running(
+        tmp_path, catalog, monkeypatch):
+    gate, entered = threading.Event(), threading.Event()
+    def blocking(spec: RunSpec, settings: ApiSettings, hooks: RunHooks) -> AgentRunView:
+        entered.set()
+        gate.wait(TIMEOUT_S)
+        return AgentRunView("converged", run_id=None)
+    with api_client(api_settings(tmp_path, catalog), blocking) as client:
+        job_id = _start(client)
+        assert entered.wait(TIMEOUT_S)
+        assert [j["job_id"] for j in client.get("/api/jobs").json()["jobs"]] == [job_id]
+        monkeypatch.setattr(Job, "unfinished_summary", lambda self: None)  # it finished just after unfinished()
+        assert client.app.state.jobs.get(job_id).state == "running"
+        assert client.get("/api/jobs").json() == {"jobs": []}
+        gate.set()
+        job_events(client, job_id)

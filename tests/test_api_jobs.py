@@ -20,6 +20,7 @@ from src.ui.progress import StepTracker, plan_steps
 QUICK: Final = plan_steps(False, False, False)  # ("size", "parts", "check", "report")
 VIEW: Final = AgentRunView("converged", run_id="r1")
 TIMEOUT_S: Final[float] = 10.0
+MAX_WATCHED_CHUNKS: Final[int] = 500  # at 0.02 s a heartbeat, 10 s: far past the worker taking its next job
 
 
 def _wait(job: Job, timeout: float = TIMEOUT_S) -> tuple[JobEvent, ...]:
@@ -563,6 +564,7 @@ def test_a_job_that_starts_mid_stream_switches_from_keep_alive_to_clock():
                 gate.set()  # the worker moves on to the queued job
             if _is_clock(chunk):
                 break
+            assert len(seen) < MAX_WATCHED_CHUNKS, "still no clock after the worker was freed: heartbeats never became clocks"
         return seen
     seen = asyncio.run(watch())
     assert seen[-1] != HEARTBEAT and _is_clock(seen[-1]) and HEARTBEAT in seen[1:-1]
