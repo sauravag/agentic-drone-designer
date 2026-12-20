@@ -16,7 +16,7 @@ from src.schemas.state import CADArtifacts, FCSArtifacts, RunLineage
 from src.tools.sizing.mission_solver import size_aircraft
 from src.ui.agent_service import AgentRunView
 from src.ui import design_archive
-from src.ui.design_archive import ZIP_LABEL, DesignRecord, build_zip, design_record, zip_name
+from src.ui.design_archive import ZIP_LABEL, DesignRecord, build_zip, design_record, write_zip, zip_name
 from tests.reference_designs import G1_ELECTRIC_FW
 
 
@@ -144,6 +144,18 @@ def test_zip_needs_an_existing_folder(tmp_path: Path) -> None:
     shutil.rmtree(run_dir)
     with pytest.raises(FileNotFoundError):
         build_zip(_view(run_dir))
+
+
+def test_write_zip_writes_the_same_zip_as_build_zip_to_a_file(tmp_path: Path) -> None:
+    run_dir = _run_folder(tmp_path)
+    view = _view(run_dir)
+    target = tmp_path / "out.zip"
+    with target.open("wb") as handle:
+        write_zip(view, handle)
+    written = zipfile.ZipFile(target)
+    built = zipfile.ZipFile(io.BytesIO(build_zip(view)))
+    assert written.namelist() == built.namelist()
+    assert all(written.read(name) == built.read(name) for name in built.namelist() if not name.endswith(".json"))
 
 
 def test_design_json_is_not_written_to_the_run_folder(tmp_path: Path) -> None:

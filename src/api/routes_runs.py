@@ -2,6 +2,7 @@
 (GET /api/runs), one run's JSON, its whitelisted file downloads, its sandboxed 3D viewer and its 3D scene data."""
 import logging
 import os
+import tempfile
 import weakref
 from functools import partial
 from pathlib import Path
@@ -9,7 +10,7 @@ from typing import Any, Final, Iterator, Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
 from src import pipeline
@@ -22,7 +23,8 @@ from src.api.scene_payload import SceneUnavailable, scene_payload
 from src.api.settings import ApiSettings
 from src.api.sse import job_stream
 from src.api.stage_cards import stage_card
-from src.ui.design_archive import ZIP_MIME, build_zip, zip_name
+from src.ui.agent_service import AgentRunView
+from src.ui.design_archive import ZIP_MIME, write_zip, zip_name
 from src.ui.progress import plan_steps
 from src.ui.run_files import RunFile, open_run_file, resolve_download
 from src.ui.run_folder import (STATUS_RUNNING, UnsupportedRunError, load_run_view, read_chat, read_origin,
@@ -43,9 +45,11 @@ NO_VIEWER_MESSAGE: Final[str] = "This run has no 3D viewer."
 ARCHIVE_UNAVAILABLE_MESSAGE: Final[str] = "This run's files cannot be zipped."
 RUN_STILL_WRITING_MESSAGE: Final[str] = "This run is still being written; download it when it finishes."
 ARCHIVE_TOO_LARGE_MESSAGE: Final[str] = "This run is too large to download as one zip; download its files one by one."
-# Real runs are a few MB. The zip is built in memory (peak is about twice its size, per threadpool worker), so refuse
-# a folder whose files add up to more than this rather than let one request exhaust the server.
-MAX_ARCHIVE_BYTES: Final[int] = 64 * 1024 * 1024
+# Real full-depth runs measured 54-84 MiB (SITL .BIN logs and STEP files); quick runs are a few MB. The zip is written
+# to a temp file on disk and streamed from it (never held in memory), so the cap only stops a runaway folder filling
+# the temp disk: 1 GiB is over ten times the largest real run.
+MAX_ARCHIVE_BYTES: Final[int] = 1024 * 1024 * 1024
+ARCHIVE_TEMP_PREFIX: Final[str] = "isr-forge-archive-"
 SCENE_STATUS: Final[dict[str, int]] = {"not_found": HTTP_NOT_FOUND, "too_large": HTTP_CONFLICT}  # N2: 409 too_large
 VIEWER_DOWNLOAD_DISPOSITION: Final[str] = 'attachment; filename="viewer.html"'
 NOSNIFF: Final[dict[str, str]] = {"X-Content-Type-Options": "nosniff"}
@@ -237,7 +241,7 @@ def _folder_bytes(run_dir: Path) -> int:
 
 
 @router.get("/api/runs/{run_id}/archive")
-def get_run_archive(run_id: str, request: Request) -> Response:
+def get_run_archive(run_id: str, request: Request) -> FileResponse:
     """The run as one zip, the one Streamlit offers (design.json plus every regular file in the run folder; links
     and files outside the folder are skipped by `build_zip`). The active run is 409; a run that cannot be zipped
     (unsupported, folder gone, a file that cannot be read) is 404 in words; a record that does not validate is 500."""
@@ -256,12 +260,27 @@ def get_run_archive(run_id: str, request: Request) -> Response:
     try:
         if _folder_bytes(run_dir) > MAX_ARCHIVE_BYTES:
             raise ApiError(HTTP_PAYLOAD_TOO_LARGE, "too_large", ARCHIVE_TOO_LARGE_MESSAGE)
-        body = build_zip(view)
+        zip_path = _zip_to_temp_file(view)
     except (ValueError, OSError) as exc:  # a path outside the folder, the folder gone, or a file that cannot be read
         logger.warning("run %s cannot be zipped: %s", run_id, exc)
         raise ApiError(HTTP_NOT_FOUND, "not_found", ARCHIVE_UNAVAILABLE_MESSAGE) from None
-    return Response(body, media_type=ZIP_MIME, headers={**NOSNIFF, "Cache-Control": "no-store",
-                                                        "Content-Disposition": _attachment(zip_name(view))})
+    return FileResponse(zip_path, media_type=ZIP_MIME, background=BackgroundTask(zip_path.unlink, missing_ok=True),
+                        headers={**NOSNIFF, "Cache-Control": "no-store",
+                                 "Content-Disposition": _attachment(zip_name(view))})
+
+
+def _zip_to_temp_file(view: AgentRunView) -> Path:
+    """The run's zip written to a new private temp file (removed here if writing fails; the response's background
+    task removes it once sent)."""
+    fd, name = tempfile.mkstemp(prefix=ARCHIVE_TEMP_PREFIX, suffix=".zip")
+    zip_path = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as target:
+            write_zip(view, target)
+    except BaseException:
+        zip_path.unlink(missing_ok=True)
+        raise
+    return zip_path
 
 
 @router.get("/api/runs/{run_id}/scene")

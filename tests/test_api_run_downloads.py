@@ -1,7 +1,9 @@
 """GET /api/runs/{id}/archive (Streamlit's zip) and /viewer?download=true (viewer.html as a file)."""
 import io
 import os
+import tempfile
 import zipfile
+from pathlib import Path
 from typing import Any, Callable, Final, NoReturn
 
 import pytest
@@ -45,7 +47,7 @@ def test_the_archive_of_the_active_run_is_409(quick_run, monkeypatch):
 def test_an_unknown_or_unzippable_run_is_404(quick_run, monkeypatch):
     client, run_id, _ = quick_run
     assert client.get("/api/runs/20000101T000000Z-nope/archive").status_code == 404
-    monkeypatch.setattr(routes_runs, "build_zip", _raise(OutsideRunFolderError("x")))
+    monkeypatch.setattr(routes_runs, "write_zip", _raise(OutsideRunFolderError("x")))
     response = client.get(f"/api/runs/{run_id}/archive")
     assert (response.status_code, response.json()["message"]) == (404, ARCHIVE_UNAVAILABLE_MESSAGE)
 
@@ -53,7 +55,7 @@ def test_an_unknown_or_unzippable_run_is_404(quick_run, monkeypatch):
 def test_a_run_folder_that_vanishes_or_a_member_that_cannot_be_read_is_404(quick_run, monkeypatch):
     client, run_id, _ = quick_run
     for exc in (FileNotFoundError("gone"), PermissionError("denied")):
-        monkeypatch.setattr(routes_runs, "build_zip", _raise(exc))
+        monkeypatch.setattr(routes_runs, "write_zip", _raise(exc))
         response = client.get(f"/api/runs/{run_id}/archive")
         assert (response.status_code, response.json()["message"]) == (404, ARCHIVE_UNAVAILABLE_MESSAGE)
 
@@ -92,8 +94,43 @@ def test_a_symlink_out_of_the_run_folder_is_not_zipped(quick_run, tmp_path):
     assert all(b"top secret" not in archive.read(name) for name in archive.namelist())
 
 
-def test_the_archive_cap_is_64_mib():
-    assert routes_runs.MAX_ARCHIVE_BYTES == 64 * 1024 * 1024
+def test_the_archive_cap_is_1_gib():
+    assert routes_runs.MAX_ARCHIVE_BYTES == 1024 * 1024 * 1024
+
+
+EIGHTY_MIB: Final[int] = 80 * 1024 * 1024
+
+
+def _spool_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point tempfile at an empty folder of its own, so the test can see the zip's temp file come and go."""
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(spool))
+    return spool
+
+
+def test_an_80_mib_run_downloads_and_its_temp_file_is_removed(quick_run, tmp_path, monkeypatch):
+    # Real full-depth runs are 54-84 MiB (SITL .BIN logs, STEP files); a sparse 80 MiB log stands in for them.
+    client, _id, original_dir = quick_run
+    run_id = "20261214T000027Z-big"
+    folder = copy_run(original_dir, run_id)
+    with (folder / "sitl_big.BIN").open("wb") as handle:
+        handle.truncate(EIGHTY_MIB)
+    spool = _spool_dir(tmp_path, monkeypatch)
+    response = client.get(f"/api/runs/{run_id}/archive")
+    assert response.status_code == 200 and response.headers["content-type"] == "application/zip"
+    archive = zipfile.ZipFile(io.BytesIO(response.content))
+    assert archive.getinfo(f"{run_id}/sitl_big.BIN").file_size == EIGHTY_MIB
+    assert list(spool.iterdir()) == []
+
+
+def test_a_zip_that_fails_part_way_leaves_no_temp_file(quick_run, tmp_path, monkeypatch):
+    client, run_id, _ = quick_run
+    spool = _spool_dir(tmp_path, monkeypatch)
+    monkeypatch.setattr(routes_runs, "write_zip", _raise(PermissionError("denied")))
+    response = client.get(f"/api/runs/{run_id}/archive")
+    assert (response.status_code, response.json()["message"]) == (404, ARCHIVE_UNAVAILABLE_MESSAGE)
+    assert list(spool.iterdir()) == []
 
 
 def test_a_symlinked_folder_inside_the_run_is_not_zipped(quick_run, tmp_path):
@@ -121,7 +158,8 @@ def test_an_oversized_run_is_413(quick_run, monkeypatch):
     client, run_id, _ = quick_run
     monkeypatch.setattr(routes_runs, "MAX_ARCHIVE_BYTES", 10)
     response = client.get(f"/api/runs/{run_id}/archive")
-    assert (response.status_code, response.json()["message"]) == (413, routes_runs.ARCHIVE_TOO_LARGE_MESSAGE)
+    assert (response.status_code, response.json()["error"]) == (413, "too_large")
+    assert response.json()["message"] == routes_runs.ARCHIVE_TOO_LARGE_MESSAGE
 
 
 def test_the_viewer_downloads_as_an_attachment(quick_run):
