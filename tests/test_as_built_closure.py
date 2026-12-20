@@ -143,13 +143,15 @@ def test_epp_hand_resolves_to_its_kit_at_its_gust_rating(epp_closed: ClosedDesig
     """Later-queue Tasks 12-13 (rulings L-13, L-14): on the NightHawk2-UZ, sized first on the kit-structure model,
     g1_epp_hand settled on its own kit in 11 passes at 3.86136 kg (pod 166.7 mm). Gust-flutter Task 17: under the full
     V_C wing gust (Task 6) it does not size; at its 9.1 m/s gust rating (decision A; Task 10's stiffer V-tail spars) it
-    resolves a kit/no-kit cycle to its kit: 5 passes, 3.6938 kg on a 176.0 mm pod, as built 3.800 kg (+2.9 %; pass 4
-    at 4.615 kg is refused on the centreline overwrap; task17-logs/b-epp-closure-probe.log)."""
+    resolved a kit/no-kit cycle to its kit: 5 passes, 3.6938 kg on a 176.0 mm pod (task17-logs/b-epp-closure-probe.log).
+    With the kit pod density re-derived to its fixed point (1.54 kg/m2) the rating is 9.0 m/s: 3 passes, 3.79623 kg
+    on a 177.8 mm pod, as built 3.909 kg (+3.0 %; pass 2 at 3.998 kg is refused on the centreline overwrap;
+    task17-logs/density/epp-closed-probe.log)."""
     assert epp_closed.built is not None and epp_closed.sizing.structure_source == CYCLE_RESOLVED_KIT_SOURCE
-    assert epp_closed.passes == 5 <= MAX_BUILT_PASSES
+    assert epp_closed.passes == 3 <= MAX_BUILT_PASSES
     assert epp_closed.sizing.gust_rating_ms == G1_EPP_HAND_GUST_RATING_MS
-    assert epp_closed.sizing.mtow_kg == pytest.approx(3.69382, abs=5e-6)
-    assert epp_closed.built.pod_diameter_m == pytest.approx(0.1760, abs=5e-5)
+    assert epp_closed.sizing.mtow_kg == pytest.approx(3.79623, abs=5e-6)
+    assert epp_closed.built.pod_diameter_m == pytest.approx(0.1778, abs=5e-5)
 
 
 def as_built_kg_of(closed: ClosedDesign) -> float:
@@ -381,7 +383,7 @@ def _counting_sizer(monkeypatch: pytest.MonkeyPatch, group: Optional[int] = None
 
 
 # Gust-flutter Task 17: under the full V_C wing gust (Task 6) g1_epp_hand does not size; it is built at its gust
-# rating (decision A), as the critic builds it (notes, Task 10: 9.1 m/s)
+# rating (decision A), as the critic builds it (notes, Task 10: 9.1 m/s; Task 17: 9.0 m/s)
 EPP_RATED: dict[str, float] = rated(G1_EPP_HAND_GUST_RATING_MS)
 
 

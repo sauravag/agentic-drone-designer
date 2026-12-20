@@ -39,7 +39,7 @@ from src.tools.structures.spar_tube import (
 from src.ui.presenters import sizing_summary
 from src.units import G0
 from tests.cad_helpers import fitted_layout
-from tests.reference_designs import CASES, G1_EPP_HAND, saved_kit_design
+from tests.reference_designs import CASES, G1_EPP_HAND, G1_EPP_HAND_GUST_RATING_MS, saved_kit_design
 
 SETTINGS = DEFAULT_FABRICATION
 REL = 1e-9
@@ -255,7 +255,8 @@ def test_g1_epp_hand_at_the_default_knobs_is_a_wing_capacity_sizing_failure(db_p
 # User decision A (2026-12-18): g1_epp_hand's levers stop past its 9.07 kg hand-launch limit, so it is built for the
 # largest V_C gust that closes within it (`as_built.gust_rating`; task6-logs/fix1-rating-g1_epp_hand.log: 15.2 no,
 # 7.6 yes, 11.4 no, 9.5 no, then 8.5, 9.0, 9.2, 9.3 and 9.4 yes on the 0.1 m/s grid).
-G1_EPP_HAND_RATING_MS = 9.4
+# Task 10: 9.4 -> 9.1 (stiffer V-tail spars); Task 17: 9.1 -> 9.0 (kit pod density at its fixed point, 1.54 kg/m2).
+G1_EPP_HAND_RATING_MS = G1_EPP_HAND_GUST_RATING_MS
 
 
 def test_g1_epp_hand_builds_its_kit_at_its_gust_rating(db_path):
@@ -263,19 +264,20 @@ def test_g1_epp_hand_builds_its_kit_at_its_gust_rating(db_path):
     assert closed.built is not None, closed.notes
     sizing = closed.sizing
     assert sizing.gust_rating_ms == G1_EPP_HAND_RATING_MS
-    assert sizing.mtow_kg <= hard_mass_limit(G1_EPP_HAND).kg  # 3.615 kg against the 9.07 kg hand-launch limit
+    assert sizing.mtow_kg <= hard_mass_limit(G1_EPP_HAND).kg  # 3.796 kg against the 9.07 kg hand-launch limit
     # pinned (fix round 2; task6-logs/fix1-epp-rated.log: MTOW 3.6149 kg, pod 176.0 mm, AR 12.0, root 1.0): the rated
-    # design is the first-pass one, the levers all back where they started
-    assert sizing.mtow_kg == pytest.approx(3.615, abs=5e-4)
-    assert layout.fuselage_diameter_m == pytest.approx(0.176, abs=5e-4)
+    # design is the first-pass one, the levers all back where they started. Task 17 (Task 10 tail spars, the rating
+    # 9.4 -> 9.0 m/s and the kit pod density 1.54): 3.796228 kg, pod 177.8 mm (task17-logs/density/epp-closed-probe.log)
+    assert sizing.mtow_kg == pytest.approx(3.796, abs=5e-4)
+    assert layout.fuselage_diameter_m == pytest.approx(0.178, abs=5e-4)
     assert sizing.root_thickness_scale == 1.0 and sizing.aspect_ratio == 12.0
-    assert [c.gust_ms for c in design_gust_cases(sizing)] == pytest.approx([9.4, 4.7])
-    # the rated wing needs no insert or sleeve: a plain 18x16 root on the 176 mm kit pod
+    assert [c.gust_ms for c in design_gust_cases(sizing)] == pytest.approx([9.0, 4.5])
+    # the rated wing needs no insert or sleeve: a plain 18x16 root on the 178 mm kit pod
     assert [(_mm(s.tube), bool(s.inserts), s.sleeved) for s in spar.segments] == [
         ((18, 16), False, False), ((16, 14), False, False), ((14, 12), False, False), ((12, 10), False, False),
         ((10, 8), False, False)]
     assert _mm(spar.socket) == (20, 18) and spar_insert_notes(spar, SETTINGS) == ()
-    assert ("Gust rating", "rated to 9.4 m/s gust, below STANAG 4703's 15.2 m/s") in sizing_summary(sizing)
+    assert ("Gust rating", "rated to 9.0 m/s gust, below STANAG 4703's 15.2 m/s") in sizing_summary(sizing)
 
 
 def test_g1_epp_hand_does_not_close_one_grid_step_above_its_rating(db_path):

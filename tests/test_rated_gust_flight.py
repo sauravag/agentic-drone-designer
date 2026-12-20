@@ -1,5 +1,5 @@
 """Task 16 fix round 1, user ruling 2026-12-20 "Fly its own rating": a gust-rated design (`SizingOutput.gust_rating_ms`,
-e.g. the EPP aircraft at 9.1 m/s) flies the SITL gust cases at its rating, scaled as `gust_loads.gust_velocities_ms`
+e.g. the EPP aircraft at 9.0 m/s) flies the SITL gust cases at its rating, scaled as `gust_loads.gust_velocities_ms`
 scales it; the crosswind (a separate borrowed figure) is unchanged and a full-rated design flies exactly as before.
 The gust flown is on the record, and the report, SITL row, gate sentence and API say so plainly."""
 
@@ -30,8 +30,8 @@ from tests.test_gust_presenters import CHECKS, _case, _fcs, _nine
 from tests.test_sitl_gust_scoring import _passing_three
 from tests.test_sitl_validation import _synthetic_log
 
-RATING_MS = 9.1  # the EPP aircraft's gust rating (Task 10 report)
-RATED_TEXT = "flown at its 9.1 m/s gust rating, not the standard's 15.2 m/s"
+RATING_MS = 9.0  # the EPP aircraft's gust rating (Task 10 report 9.1; Task 17: 9.0 with the density at its fixed point)
+RATED_TEXT = "flown at its 9.0 m/s gust rating, not the standard's 15.2 m/s"
 
 
 def _peaks(events: Any) -> dict[str, float]:
@@ -89,7 +89,7 @@ def test_the_sitl_row_note_and_gate_sentence_say_the_rating_was_flown() -> None:
     assert presenters.gust_summary_row(rated)["Result"] == f"9 of 9 passed ({RATED_TEXT})"
     assert presenters.gust_summary_row(full)["Result"] == "9 of 9 passed"
     assert RATED_TEXT in presenters.gust_flight_note(rated) and RATED_TEXT not in presenters.gust_flight_note(full)
-    assert "9.1 m/s 1-cosine gusts" in presenters.gust_flight_note(rated)
+    assert "9.0 m/s 1-cosine gusts" in presenters.gust_flight_note(rated)
     gate = critic.gates_as_dicts([critic.flight_gust_gate(rated)])[0]
     assert gate_text.gate_sentence(gate, AgentRunView("converged", fcs=rated)) == (
         f"The aircraft held the AUTO leg through the gust and crosswind cases ({RATED_TEXT}).")

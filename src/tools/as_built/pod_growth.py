@@ -4,7 +4,7 @@ The kit pod search (`kit_pod.kit_fuselage_diameter_m`) widens the pod until the 
 wing-box plates (R24), as it always has. This makes that growth visible: the growth is the built pod less the pod the
 same search gives with the overwrap's fit unchecked (`kit_pod.overwrap_free_pod_m`), never below sizing's own pod
 (what sizing gave is not the overwrap's growth); both pods are the default-station kit's (`kit_gate`). Its cost is
-- pod mass: the kit pod model's areal density (`kit_structure.KIT_POD_AREAL_DENSITY_KG_M2`, 1.50 kg/m2, derived by
+- pod mass: the kit pod model's areal density (`kit_structure.KIT_POD_AREAL_DENSITY_KG_M2`, 1.54 kg/m2, derived by
   scripts/derive_kit_pod_density.py) over the wetted area the growth adds, pi FUSELAGE_WETTED_FACTOR D(D L), each pod
   at its own required length (review I-1);
 - drag: sizing's own fuselage term (`aero_model.fuselage_drag_ratio`, times MISC_DRAG_FACTOR) at the built pod less at

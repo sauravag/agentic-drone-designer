@@ -34,11 +34,11 @@ from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.structures.gust_loads import wing_gust_basis
 from src.tools.structures.spar_tube import flight_q_pa, tail_panel_load_n
 from tests.cad_helpers import fitted_layout
-from tests.reference_designs import CASES, G1_EPP_HAND
+from tests.reference_designs import CASES, G1_EPP_HAND, G1_EPP_HAND_GUST_RATING_MS
 
 SETTINGS = DEFAULT_FABRICATION
 REL = 1e-9
-G1_EPP_HAND_RATING_MS = 9.4  # Task 6 decision A: the largest V_C gust g1_epp_hand closes at (test_wing_gust_cases)
+G1_EPP_HAND_RATING_MS = G1_EPP_HAND_GUST_RATING_MS  # Task 6 decision A: the largest V_C gust it closes at (9.4 -> 9.0)
 CASE_NAMES = {"manoeuvre", "V_C gust", "V_Cmax gust"}
 SMALL_RATING_MS = 5.0  # a test stand-in rating whose V-tail gust load is below R35 (about 22 N vs 28 N)
 TIE_LOAD_N = 30.0  # a test stand-in load for the tie rule
@@ -81,7 +81,7 @@ def test_gust_panel_lift_scales_with_the_gust_load_factor(epp):
     panels = _wing(epp)
     manoeuvre = _by_case(panels, "manoeuvre")[-1]
     cases = design_gust_cases(sizing)
-    assert [c.gust_ms for c in cases] == pytest.approx([9.4, 4.7])  # the rated gusts
+    assert [c.gust_ms for c in cases] == pytest.approx([9.0, 4.5])  # the rated gusts (Task 17: 9.4 -> 9.0 m/s)
     for case in cases:
         gust = _by_case(panels, f"{case.label} gust")[-1]
         assert gust.lift_per_span(0.0) / manoeuvre.lift_per_span(0.0) == pytest.approx(

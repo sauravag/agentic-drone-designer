@@ -270,7 +270,7 @@ class EppDesign(NamedTuple):
 @pytest.fixture(scope="module")
 def epp_design(catalog) -> EppDesign:
     """g1_epp_hand sized at x1.06 (its sizing books the blended foam, and its MTOW moves with it), at its gust rating
-    (Task 17: under the full V_C gust its kit is refused on the centreline overwrap, 84 vs 47 mm; at 9.1 m/s both the
+    (Task 17: under the full V_C gust its kit is refused on the centreline overwrap, 84 vs 47 mm; at its rating both the
     blended and the thin kit build, task17-logs/b3/blend-9.1.log)."""
     sizing = size_aircraft(G1_EPP_HAND, {ROOT_THICKNESS_SCALE_KEY: SCALE, **rated(G1_EPP_HAND_GUST_RATING_MS)})
     bom = select_bom(catalog, component_needs(sizing, G1_EPP_HAND))

@@ -50,7 +50,8 @@ G1_KIT_REFUSED: OperationalRequirements = G1_ELECTRIC_FW.model_copy(
 # size (its 40 mm root's socket cannot carry ~679 N·m), so the EPP kit fixtures are built at their own gust rating:
 # the largest 0.1 m/s grid value at which the fixture's own path (size_aircraft, then build_kit) builds its kit,
 # found with the product's `search_gust_rating` (task17-logs/epp_fixture_rating.log). g1_epp_hand's own rating is
-# the closure's (`size_as_built` with `rating_closes`; notes, Task 10: 9.4 -> 9.1 m/s with the stiffer V-tail spars).
+# the closure's (`size_as_built` with `rating_closes`; notes, Task 10: 9.4 -> 9.1 m/s with the stiffer V-tail spars;
+# Task 17: 9.1 -> 9.0 m/s with the kit pod density re-derived to its fixed point, 1.50 -> 1.54 kg/m2).
 RAPTOR_EPP_PUSHER_RATING_MS: float = 10.1
 # The light (0.6 h) pusher of test_foam_parts' note tests: its kit builds at 11.3 m/s, but there the 18 mm root no
 # longer seats in sizing's own pod, which the spar-note tests compare against. The largest grid value at which the
@@ -60,7 +61,7 @@ RAPTOR_EPP_LIGHT_PUSHER_RATING_MS: float = 9.6
 # The Raptor EPP tractor (test_foam_checks): the largest grid value at which its kit gets past the wing structure to
 # the nose-block refusal the test pins (task17-logs/b3/tractor.log; 9.2 and above refuse on the overwrap first).
 RAPTOR_EPP_TRACTOR_RATING_MS: float = 9.1
-G1_EPP_HAND_GUST_RATING_MS: float = 9.1
+G1_EPP_HAND_GUST_RATING_MS: float = 9.0
 
 
 def rated(gust_rating_ms: float) -> dict[str, float]:
@@ -70,7 +71,8 @@ def rated(gust_rating_ms: float) -> dict[str, float]:
 
 # The knobs the shared plain-sizing fixtures (conftest `designs`, test_wiring `wired`) size a reference at (None: the
 # defaults). Task 17: under the full V_C gust g1_epp_hand's kit is refused (centreline overwrap 101 mm vs plates
-# 43 mm), so it is sized at its gust rating, where its kit builds (task17-logs/b3/designs-9.1.log).
+# 43 mm), so it is sized at its gust rating, where its kit builds (task17-logs/b3/designs-9.1.log; at 9.0 m/s,
+# task17-logs/density/run-*.log).
 DESIGN_KNOBS: dict[str, dict[str, float]] = {"g1_epp_hand": rated(G1_EPP_HAND_GUST_RATING_MS)}
 
 G1_KIT_ENDURANCE_H: float = 1.75

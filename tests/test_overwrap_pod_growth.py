@@ -94,7 +94,7 @@ def test_g1_at_n_6_3_grows_its_pod_for_the_overwrap() -> None:
 
 
 def test_the_growth_is_costed_in_pod_mass_and_cd0(g1_hand: tuple, g1_hand_built) -> None:
-    """Mass: the kit pod model's areal density (`kit_structure.KIT_POD_AREAL_DENSITY_KG_M2`, 1.50 kg/m2 from
+    """Mass: the kit pod model's areal density (`kit_structure.KIT_POD_AREAL_DENSITY_KG_M2`, 1.54 kg/m2 from
     scripts/derive_kit_pod_density.py) over the wetted area the growth adds, pi FUSELAGE_WETTED_FACTOR D(D L) (review
     I-1). Drag: sizing's own fuselage term (Cf(Re_L) FF(L/D) S_wet / S_ref,
     times the misc factor) at the built pod less at the pod without the overwrap, each at its own required length."""
@@ -108,8 +108,8 @@ def test_the_growth_is_costed_in_pod_mass_and_cd0(g1_hand: tuple, g1_hand_built)
     lengths = [components.required_fuselage_length_m(sizing, bom, d) for d in (built_d, free_d)]
     added_m2 = math.pi * FUSELAGE_WETTED_FACTOR * (built_d * lengths[0] - free_d * lengths[1])
     assert growth.mass_kg == pytest.approx(KIT_POD_AREAL_DENSITY_KG_M2 * added_m2)
-    # by hand: 1.50 kg/m2 x pi x 0.75 x (191.0 - 174.3) mm x 747.8 mm (the length does not move) = 44 g
-    assert growth.mass_kg == pytest.approx(1.50 * math.pi * 0.75 * 0.0167 * 0.7478, abs=G1_HAND_MASS_ABS_KG)
+    # by hand: 1.54 kg/m2 x pi x 0.75 x (191.0 - 174.3) mm x 747.8 mm (the length does not move) = 45 g
+    assert growth.mass_kg == pytest.approx(1.54 * math.pi * 0.75 * 0.0167 * 0.7478, abs=G1_HAND_MASS_ABS_KG)
     assert growth.mass_kg == pytest.approx(0.044, abs=G1_HAND_MASS_ABS_KG)
     rho, mu = air_properties(req.service_ceiling_m, req.isa_temperature_offset_c)
 
@@ -123,7 +123,8 @@ def test_the_growth_is_costed_in_pod_mass_and_cd0(g1_hand: tuple, g1_hand_built)
 
 
 def test_g1_at_n_6_3_prices_its_growth_on_the_kit_pod_density() -> None:
-    """By hand: 1.50 kg/m2 x pi x 0.75 x (182.7 - 165.9) mm x 731.4 mm (the length does not move) = 43 g."""
+    """By hand: 1.54 kg/m2 x pi x 0.75 x (182.7 - 165.9) mm x 731.4 mm (the length does not move) = 45 g
+    (Task 17: 43 g at 1.50 kg/m2; the density re-derived to its fixed point, 1.54)."""
     _, sizing, bom = saved_kit_design("g1")
     anchor = closure._anchor_m(sizing, bom)
     diameter = kit_fuselage_diameter_m(sizing, bom, OVER, anchor_m=anchor)
@@ -133,7 +134,7 @@ def test_g1_at_n_6_3_prices_its_growth_on_the_kit_pod_density() -> None:
     assert growth is not None
     assert (growth.pod_without_m, growth.pod_m) == (pytest.approx(G1_POD_M, abs=PROBE_MM),
                                                     pytest.approx(G1_OVER_POD_M, abs=PROBE_MM))
-    assert growth.mass_kg == pytest.approx(0.043, abs=G1_HAND_MASS_ABS_KG)
+    assert growth.mass_kg == pytest.approx(0.0446, abs=G1_HAND_MASS_ABS_KG)  # Task 17: 0.043 at 1.50 kg/m2
 
 
 def test_sizings_own_pod_is_never_overwrap_growth(monkeypatch: pytest.MonkeyPatch, g1_hand: tuple,
@@ -169,7 +170,7 @@ def test_the_sizing_record_carries_the_growth_and_leaves_no_key_without_it(g1_ha
 def test_the_growth_text_states_both_pods_and_its_cost() -> None:
     text = overwrap_growth_text(GROWTH, 0.04)
     assert text == ("174.3 → 191.0 mm (+16.7 mm) in the kit pod search at the default wing station, so the "
-                    "centreline overwrap fits between the wing-box plates; cost about +21 g of pod (at the kit pod's 1.50 kg/m² "
+                    "centreline overwrap fits between the wing-box plates; cost about +21 g of pod (at the kit pod's 1.54 kg/m² "
                     "areal density, scripts/derive_kit_pod_density.py) and CD0 +0.00040 (+1.0 %)")
 
 

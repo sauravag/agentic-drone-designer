@@ -808,3 +808,27 @@ to **9.0 m/s**, where the derivation gives 1.5427 (1.54) (`d155/rating-search-at
 again 9.0 m/s and the derivation 1.5433 (1.54): **1.54 with a 9.0 m/s rating is the fixed point** of the script's
 documented rule (`d155/rating-search-at-1.54.log`). Either value moves `G1_EPP_HAND_GUST_RATING_MS` 9.1 → 9.0 and every
 g1_epp_hand pin at 9.1 (closure, epp_performance, the SITL rated flight, the fixtures above). Needs a ruling.
+
+### 2026-12-20, density group: the kit pod density re-derived to its fixed point (coordinator ruling)
+
+Cause for every row: **density re-derived to its fixed point; rating 9.1 → 9.0**. `KIT_POD_AREAL_DENSITY_KG_M2` 1.50 →
+**1.54 kg/m²** by the derivation script's documented rule (the rounded value reproduces itself): at 1.50 the rating
+is 9.1 m/s and the derivation 1.5458 (1.55); at 1.55 the rating is 9.0 and the derivation 1.5427 (1.54); at 1.54 the
+rating is 9.0 and the derivation 1.5433 (1.54) (`task17-logs/d155/`). g1_epp_hand's gust rating, the product's search
+(`rating_closes` at the defaults), is then **9.0 m/s** (`G1_EPP_HAND_GUST_RATING_MS`). Measured: `task17-logs/density/`
+(`epp-closed-probe.log`, `run-0..5.log`, `after.log`).
+
+| test id / pin | old | new |
+|---|---|---|
+| `src/tools/sizing/kit_structure.py` `KIT_POD_AREAL_DENSITY_KG_M2` (and the `pod_growth` docstring) | 1.50 | 1.54 (`test_kit_structure::test_pod_areal_density_matches_the_kit_pods` passes) |
+| `tests/reference_designs.py` `G1_EPP_HAND_GUST_RATING_MS` (the derivation's `REFERENCE_KNOBS`, conftest `designs`, test_wiring `wired`, the root-blend and 6d EPP fixtures, the closure tests) | 9.1 | 9.0 (every fixture still builds its kit: `run-*.log`) |
+| `tests/test_as_built_closure.py::test_epp_hand_resolves_to_its_kit_at_its_gust_rating` | 5 passes, 3.69382 kg, pod 0.1760 m | 3 passes, 3.79623 kg (3.796228405), pod 0.1778 m (0.177756); as built 3.909 kg (+3.0 %); pass 2 at 3.998 kg refused on the overwrap |
+| `tests/test_wing_gust_cases.py::test_g1_epp_hand_builds_its_kit_at_its_gust_rating` (recorded, Task 6: "closes at 9.4 m/s, which no longer closes") | rating 9.4, MTOW 3.615 kg, pod 0.176 m, gusts [9.4, 4.7], "rated to 9.4 m/s" | the rating constant (9.0), 3.796 kg, pod 0.178 m, gusts [9.0, 4.5], "rated to 9.0 m/s"; the spar (plain 18x16 → 10x8, socket 20x18, no inserts) unchanged |
+| `tests/test_foam_gust.py` `G1_EPP_HAND_RATING_MS` (fixes the recorded `test_the_rating_closure_counts_a_foam_check_refusal_at_the_gust`) and `test_gust_panel_lift_scales_with_the_gust_load_factor` | 9.4 m/s; gusts [9.4, 4.7] | the rating constant (9.0); gusts [9.0, 4.5] |
+| `tests/test_pin_holes.py::test_a_pin_passes_at_its_chosen_station` | 72.8705838 N (at 9.1) | 72.8953341 N (at 9.0; station 55 %, bolt M3 at 0.475 unchanged) |
+| `tests/test_overwrap_pod_growth.py::test_g1_at_n_6_3_prices_its_growth_on_the_kit_pod_density` | 0.043 kg (1.50 kg/m²) | 0.0446 kg (measured 0.04462) |
+| `tests/test_overwrap_pod_growth.py::test_the_growth_text_states_both_pods_and_its_cost` | "at the kit pod's 1.50 kg/m² areal density" | "1.54 kg/m²" |
+| `tests/test_rated_gust_flight.py` `RATING_MS`, `RATED_TEXT`, the note text | 9.1 m/s | 9.0 m/s (presenter and wind-event unit tests; no Docker SITL test pins the rating, so nothing is re-flown) |
+
+Not re-pinned here (recorded, group (e)): the g1_hand pod-growth rows of `test_overwrap_pod_growth` (g1_hand loses its
+default kit under the gust), whose hand-check line now reads 1.54 kg/m².
