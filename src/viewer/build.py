@@ -113,9 +113,15 @@ def _read_json_with(read_text: TextReader, run_dir: Path, relative: str) -> tupl
         raise ViewerError(f"cannot read {run_dir / relative}: {exc}") from exc
 
 
-def _is_number(value: Any) -> bool:
-    # Finite only: NaN/Infinity would serialise to tokens the browser's JSON.parse rejects.
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+def is_finite_number(value: Any) -> bool:
+    """A real number that is finite as a float. NaN/Infinity would serialise to tokens the browser's JSON.parse
+    rejects; an integer too large for a float (a hostile file) is not one either, rather than an OverflowError."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def _check_part(part: Any, path: Path) -> None:
@@ -123,7 +129,7 @@ def _check_part(part: Any, path: Path) -> None:
         raise ViewerError(f"{path}: a part is not an object with a known group")
     if not all(isinstance(part.get(key), str) for key in PART_STRING_KEYS):
         raise ViewerError(f"{path}: part {part.get('name')!r} lacks one of {PART_STRING_KEYS}")
-    if part.get("mass_kg") is not None and not _is_number(part["mass_kg"]):
+    if part.get("mass_kg") is not None and not is_finite_number(part["mass_kg"]):
         raise ViewerError(f"{path}: part {part['name']!r} has a non-numeric mass_kg")
 
 
@@ -131,9 +137,9 @@ def check_model(model: Any, path: Path) -> dict[str, Any]:
     if not isinstance(model, dict) or not isinstance(model.get("parts"), list):
         raise ViewerError(f"{path}: expected an object with a 'parts' list")
     cg: Any = model.get("cg_m")
-    if not (isinstance(cg, list) and len(cg) == CG_AXES and all(_is_number(c) for c in cg)):
+    if not (isinstance(cg, list) and len(cg) == CG_AXES and all(is_finite_number(c) for c in cg)):
         raise ViewerError(f"{path}: 'cg_m' must be three numbers")
-    if not _is_number(model.get("mass_kg")):
+    if not is_finite_number(model.get("mass_kg")):
         raise ViewerError(f"{path}: 'mass_kg' must be a number")
     for part in model["parts"]:
         _check_part(part, path)
@@ -144,7 +150,7 @@ def check_trace(trace: Any, path: Path) -> list[dict[str, float]]:
     if not isinstance(trace, list):
         raise ViewerError(f"{path}: expected a list of samples")
     for sample in trace:
-        if not (isinstance(sample, dict) and all(_is_number(sample.get(key)) for key in TRACE_KEYS)):
+        if not (isinstance(sample, dict) and all(is_finite_number(sample.get(key)) for key in TRACE_KEYS)):
             raise ViewerError(f"{path}: every sample needs numeric {TRACE_KEYS}")
     return trace
 

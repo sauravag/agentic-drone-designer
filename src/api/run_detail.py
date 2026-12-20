@@ -15,7 +15,8 @@ from urllib.parse import quote
 
 from src.api.results_rows import (CRITIC_COLUMNS, avionics_notes, critic_iteration_rows, electrical_tables,
                                   file_size_text, gate_lines, kpi_tiles, mass_item_label, mass_text)
-from src.api.scene_payload import UNREADABLE, RunFileTooLarge, run_text_reader
+from src.api.run_text import UNREADABLE, RunFileTooLarge, run_text_reader
+from src.api.scene_payload import MAX_TRACE_BYTES
 from src.api.stage_cards import results_stage_cards
 from src.api.tables import pairs, table
 from src.ui import electrical_presenters, presenters
@@ -135,7 +136,7 @@ def _flight_trace(out_dir: Path) -> Optional[list[dict[str, float]]]:
     if not is_regular_file(out_dir / SITL_REPORT_FILE):
         return None
     try:
-        return load_trace(out_dir, read_text=run_text_reader(out_dir))[0]  # never through a link or a FIFO
+        return load_trace(out_dir, read_text=run_text_reader(out_dir, MAX_TRACE_BYTES))[0]  # never through a link or a FIFO
     except (RunFileTooLarge, *UNREADABLE):
         logger.warning("run %s: the flight trace cannot be read", out_dir.name, exc_info=True)
         return None

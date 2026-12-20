@@ -1,5 +1,6 @@
 """Viewer page builder: the data block, self-containment, and which run files feed the page."""
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -159,3 +160,14 @@ def test_write_viewer_output_is_unchanged_by_the_reader_parameter(tmp_path: Path
     page: str = write_viewer(tmp_path).read_text(encoding="utf-8")
     trace = [{**TRACE[0], "agl_m": 1.0}]
     assert page == build_viewer_html(MODEL, trace, True)
+
+
+# A durable pin on viewer.html's bytes: the in-repo fixture run (model + attempt 1) builds exactly this page. A change
+# to the template, viewer.js, the vendored three.js or the data block fails here; update the hash only on purpose.
+VIEWER_PAGE_SHA256: str = "984d37e8db2fcb90cf353464f96aa8183eb88143093fc99413da64c3049755f4"  # BASE 8581d35 = HEAD
+
+
+def test_viewer_html_bytes_are_pinned(tmp_path: Path) -> None:
+    _write_run(tmp_path, replay_attempt=1, passed=True)
+    page: bytes = write_viewer(tmp_path).read_bytes()
+    assert hashlib.sha256(page).hexdigest() == VIEWER_PAGE_SHA256

@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from src.api import scene_payload
+from src.api import run_text, scene_payload
 from src.api.jobs import JobManager
 from src.api.routes_runs import RUN_STILL_WRITING_MESSAGE, UNKNOWN_RUN_MESSAGE
 from src.api.run_detail import running_placeholder
@@ -181,7 +181,7 @@ def test_a_model_that_cannot_be_opened_is_404_not_500(quick_run, monkeypatch):
 
     def denied(*_args: Any) -> Any:
         raise PermissionError("denied")
-    monkeypatch.setattr(scene_payload, "open_run_file", denied)
+    monkeypatch.setattr(run_text, "open_run_file", denied)
     response = client.get(f"/api/runs/{run_id}/scene")
     assert (response.status_code, response.json()["message"]) == (404, SCENE_UNREADABLE_MESSAGE)
 
@@ -229,13 +229,13 @@ def test_a_broken_sitl_report_still_shows_the_model(quick_run):
 
 def test_a_trace_that_cannot_be_opened_still_shows_the_model(quick_run, monkeypatch):
     client, run_id, _ = planted_scene_run(quick_run, trace=scene_trace(3, pose=True))
-    real_open = scene_payload.open_run_file
+    real_open = run_text.open_run_file
 
     def denied_for_sitl(run_dir: Path, relative: str) -> Any:
         if relative.startswith("sitl"):
             raise PermissionError("denied")
         return real_open(run_dir, relative)
-    monkeypatch.setattr(scene_payload, "open_run_file", denied_for_sitl)
+    monkeypatch.setattr(run_text, "open_run_file", denied_for_sitl)
     scene = _scene(client, run_id)
     assert scene["replay"] is None and scene["triangles"] == 3
 
@@ -330,7 +330,7 @@ def test_a_quick_run_says_why_there_is_no_replay(quick_run):
 
 
 @pytest.mark.parametrize("depth, note", [("full_no_flight", "NO_FLIGHT_NO_REPLAY_NOTE"),
-                                         ("full", "REPLAY_MISSING_NOTE"), (None, None)])
+                                         ("full", "REPLAY_MISSING_NOTE"), (None, "REPLAY_MISSING_NOTE")])
 def test_a_run_without_a_trace_says_why_by_depth(quick_run, monkeypatch, depth, note):
     monkeypatch.setattr(scene_payload, "run_depth_of", lambda view: depth)
     client, run_id, _ = planted_scene_run(quick_run)
@@ -356,8 +356,8 @@ def test_an_unreadable_trace_is_stated_in_words(quick_run, content):
 
 
 def test_the_byte_caps_follow_the_triangle_and_sample_caps():
-    assert scene_payload.MAX_MODEL_BYTES >= scene_payload.MAX_SCENE_TRIANGLES * 64
-    assert scene_payload.MAX_TRACE_BYTES >= scene_payload.MAX_REPLAY_SAMPLES * 400 * 4
+    assert scene_payload.MAX_MODEL_BYTES == 400_000 * 64 * 2 == 51_200_000
+    assert scene_payload.MAX_TRACE_BYTES == 5_000 * 400 * 16 == 32_000_000
 
 
 def _sparse(path: Path, size: int) -> None:
@@ -372,9 +372,8 @@ def test_a_model_file_over_the_byte_cap_is_refused_before_reading(quick_run, mon
     monkeypatch.setattr(scene_payload, "check_model", lambda *_: pytest.fail("the model was read"))
     response = client.get(f"/api/runs/{run_id}/scene")
     assert (response.status_code, response.json()["error"]) == (409, "too_large")
-    message = response.json()["message"]
-    assert message.startswith("This model's file is ") and " MB, more than the " in message
-    assert message.endswith("Download viewer.html or the STEP files from the Files tab.")
+    assert response.json()["message"] == ("This model's file is 48.8 MB, more than the 48.8 MB the page draws. "
+                                          "Download viewer.html or the STEP files from the Files tab.")
 
 
 def test_a_trace_over_the_byte_cap_is_a_note_and_the_model_still_shows(quick_run):
@@ -402,3 +401,58 @@ def test_the_charts_drop_an_oversized_or_hostile_trace(quick_run):
     (folder / TRUTH).write_bytes(HOSTILE_JSON[0])
     response = client.get(f"/api/runs/{run_id}")
     assert response.status_code == 200 and response.json()["charts"]["flight_trace"] is None
+
+
+# Review fix round 1: a JSON integer too large for a float (OverflowError in math.isfinite and in "%.2f").
+BIG_INT = 10 ** 400
+
+
+def _model_with(**changes: Any) -> dict[str, Any]:
+    model = {"frame": "x_aft_y_right_z_up", "cg_m": [0.3, 0.0, 0.0], "mass_kg": 4.0, "parts": [dict(TWO_PARTS[0])]}
+    return {**model, **changes}
+
+
+@pytest.mark.parametrize("model", [_model_with(mass_kg=BIG_INT), _model_with(cg_m=[BIG_INT, 0, 0]),
+                                   _model_with(parts=[{**TWO_PARTS[1], "mass_kg": BIG_INT}])],
+                         ids=["mass_kg", "cg_m", "part_mass_kg"])
+def test_a_huge_integer_in_the_model_is_404_on_scene_and_200_on_the_run(quick_run, model):
+    client, run_id, folder = planted_scene_run(quick_run)
+    (folder / "viewer_model.json").write_text(json.dumps(model))
+    response = client.get(f"/api/runs/{run_id}/scene")
+    assert (response.status_code, response.json()["message"]) == (404, SCENE_UNREADABLE_MESSAGE)
+    assert client.get(f"/api/runs/{run_id}").status_code == 200
+
+
+def test_a_huge_integer_in_a_trace_key_drops_the_replay_on_both_routes(quick_run):
+    trace = scene_trace(3, pose=True)
+    trace[1]["agl_m"] = BIG_INT
+    client, run_id, _ = planted_scene_run(quick_run, trace=trace)
+    scene = _scene(client, run_id)
+    assert scene["replay"] is None and scene["notes"] == [scene_payload.REPLAY_UNREADABLE_NOTE]
+    response = client.get(f"/api/runs/{run_id}")
+    assert response.status_code == 200 and response.json()["charts"]["flight_trace"] is None
+
+
+def test_a_huge_integer_in_a_pose_key_means_no_pose_on_both_routes(quick_run):
+    trace = scene_trace(3, pose=True)
+    trace[1]["heading_deg"] = BIG_INT
+    client, run_id, _ = planted_scene_run(quick_run, trace=trace)
+    replay = _scene(client, run_id)["replay"]
+    assert replay["has_pose"] is False and replay["notes"] == [NO_POSE_NOTE]
+    assert client.get(f"/api/runs/{run_id}").status_code == 200
+
+
+def test_a_run_with_no_recorded_depth_and_no_trace_still_says_why(quick_run, monkeypatch):
+    monkeypatch.setattr(scene_payload, "run_depth_of", lambda view: None)
+    client, run_id, _ = planted_scene_run(quick_run)
+    assert _scene(client, run_id)["notes"] == [scene_payload.REPLAY_MISSING_NOTE]
+
+
+@pytest.mark.parametrize("depth", ["full", None])
+def test_a_flight_test_that_completed_no_flight_says_so(quick_run, monkeypatch, depth):
+    monkeypatch.setattr(scene_payload, "run_depth_of", lambda view: depth)
+    client, run_id, folder = planted_scene_run(quick_run)
+    write_scene_trace(folder, scene_trace(3, pose=True), passed=False, attempt=None)
+    scene = _scene(client, run_id)
+    assert scene["replay"] is None
+    assert scene["notes"] == ["The simulated flight test did not complete a flight, so there is no replay."]

@@ -9,17 +9,16 @@ Kept free of Streamlit.
 """
 import json
 import logging
-import math
-import os
 from pathlib import Path
 from typing import Any, Final, Literal, Optional, Sequence, TypeVar
 
 from src.api.results_rows import file_size_text
+from src.api.run_text import UNREADABLE, RunFileTooLarge, read_run_text, run_text_reader
 from src.ui.agent_service import AgentRunView
 from src.ui.depth_rules import run_depth_of
 from src.ui.presenters import cad_rows, sizing_summary
-from src.ui.run_files import open_run_file
-from src.viewer.build import TRACE_KEYS, VIEWER_MODEL_FILE, TextReader, ViewerError, check_model, load_trace
+from src.viewer.build import (SITL_REPORT_FILE, TRACE_KEYS, VIEWER_MODEL_FILE, TextReader, check_model,
+                              is_finite_number, load_trace)
 
 logger = logging.getLogger(__name__)
 
@@ -38,11 +37,13 @@ MODEL_FILE_TOO_LARGE_TEMPLATE: Final[str] = ("This model's file is {size}, more 
 QUICK_NO_REPLAY_NOTE: Final[str] = "A quick check does not fly the simulated flight test, so there is no replay."
 NO_FLIGHT_NO_REPLAY_NOTE: Final[str] = "This run skipped the simulated flight test, so there is no replay."
 REPLAY_MISSING_NOTE: Final[str] = "No simulated flight log was found for this run, so there is no replay."
+NO_FLIGHT_COMPLETED_NOTE: Final[str] = ("The simulated flight test did not complete a flight, so there is no "
+                                        "replay.")
 REPLAY_UNREADABLE_NOTE: Final[str] = "The simulated flight's log could not be read, so there is no replay."
 REPLAY_TOO_LARGE_TEMPLATE: Final[str] = ("The simulated flight's log is {size}, more than the {limit} the page "
                                          "replays, so there is no replay.")
 NO_REPLAY_NOTES: Final[dict[str, str]] = {"quick": QUICK_NO_REPLAY_NOTE, "full_no_flight": NO_FLIGHT_NO_REPLAY_NOTE,
-                                          "full": REPLAY_MISSING_NOTE}  # an unrecorded depth says nothing
+                                          "full": REPLAY_MISSING_NOTE}  # an unrecorded depth: REPLAY_MISSING_NOTE
 SCENE_FRAME: Final[str] = "x_aft_y_right_z_up"  # src/tools/aero_cad/mesh_export.py FRAME
 POSE_KEYS: Final = ("heading_deg", "north_m", "east_m")
 STATIC_MARGIN_LABEL: Final[str] = "Static margin"
@@ -70,21 +71,9 @@ MAX_MODEL_BYTES: Final[int] = MAX_SCENE_TRIANGLES * MAX_BASE64_BYTES_PER_TRIANGL
 TRACE_BYTES_PER_SAMPLE: Final[int] = 400
 TRACE_BYTES_MARGIN: Final[int] = 16
 MAX_TRACE_BYTES: Final[int] = MAX_REPLAY_SAMPLES * TRACE_BYTES_PER_SAMPLE * TRACE_BYTES_MARGIN
-# What reading a run's JSON can raise: ViewerError (unreadable or malformed), ValueError (not JSON, or an integer past
-# Python's digit limit) and RecursionError (arrays nested too deep). Any of them only means "this file cannot be read".
-UNREADABLE: Final[tuple[type[Exception], ...]] = (ViewerError, ValueError, RecursionError)
 
 T = TypeVar("T")
 SceneErrorCode = Literal["not_found", "too_large"]
-
-
-class RunFileTooLarge(Exception):
-    """A run file larger than the cap it was opened under; it was not read."""
-
-    def __init__(self, relative: str, size: int, limit: int) -> None:
-        super().__init__(f"{relative} is {size} bytes, over the {limit}-byte cap")
-        self.size: int = size
-        self.limit: int = limit
 
 
 class SceneUnavailable(Exception):
@@ -97,7 +86,10 @@ class SceneUnavailable(Exception):
 
 
 def triangle_count(indices_b64: str) -> int:
-    """Triangles in a base64 uint32 index array, from its length alone (decoded bytes / 12), without decoding."""
+    """Triangles in a base64 uint32 index array, from its length alone (decoded bytes / 12), without decoding.
+
+    The string is not validated: a corrupt one (wrong length, characters outside the alphabet) is miscounted here
+    and then fails in the browser's decoder, which shows the view's own error. The count only enforces the cap."""
     padding: int = len(indices_b64) - len(indices_b64.rstrip("="))
     decoded_bytes: int = len(indices_b64) * 3 // BASE64_QUANTUM - padding
     return max(decoded_bytes, 0) // BYTES_PER_TRIANGLE
@@ -130,30 +122,9 @@ def _chips(view: AgentRunView) -> list[dict[str, str]]:
             if label == STATIC_MARGIN_LABEL]
 
 
-def _run_text(run_dir: Path, relative: str, max_bytes: int) -> Optional[str]:
-    """The run file's UTF-8 text through `open_run_file` (None when it is missing, is or passes through a link, or
-    is not a regular file). Raises RunFileTooLarge (unread) over `max_bytes`, and ViewerError when it is there but
-    cannot be read."""
-    try:
-        opened = open_run_file(run_dir, relative)
-        if opened is None:
-            return None
-        with os.fdopen(opened.fd, "rb") as handle:
-            if opened.size > max_bytes:
-                raise RunFileTooLarge(relative, opened.size, max_bytes)
-            return handle.read().decode("utf-8")
-    except (OSError, UnicodeDecodeError) as exc:
-        raise ViewerError(f"cannot read {relative}: {exc}") from exc
-
-
-def run_text_reader(run_dir: Path, max_bytes: int = MAX_TRACE_BYTES) -> TextReader:
-    """A `load_trace` reader that reads only through `open_run_file`, refusing files over `max_bytes`."""
-    return lambda relative: _run_text(run_dir, relative, max_bytes)
-
-
 def _read_model(run_dir: Path) -> dict[str, Any]:
     try:
-        text: Optional[str] = _run_text(run_dir, VIEWER_MODEL_FILE, MAX_MODEL_BYTES)
+        text: Optional[str] = read_run_text(run_dir, VIEWER_MODEL_FILE, MAX_MODEL_BYTES)
         if text is not None:
             return check_model(json.loads(text), run_dir / VIEWER_MODEL_FILE)
     except RunFileTooLarge as exc:
@@ -179,12 +150,8 @@ def _cg_text(model: dict[str, Any]) -> str:
     return f"CG x {x} (aft of nose), y {y}, z {z} m · {model['mass_kg']:.2f} kg"
 
 
-def _is_finite_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
-
-
 def _has_pose(trace: Sequence[dict[str, Any]]) -> bool:
-    return all(_is_finite_number(sample.get(key)) for sample in trace for key in POSE_KEYS)
+    return all(is_finite_number(sample.get(key)) for sample in trace for key in POSE_KEYS)
 
 
 def _replay(trace: list[dict[str, Any]], sitl_passed: Optional[bool]) -> dict[str, Any]:
@@ -201,11 +168,29 @@ def _replay(trace: list[dict[str, Any]], sitl_passed: Optional[bool]) -> dict[st
             "notes": notes}
 
 
-def _replay_and_notes(run_dir: Path, view: AgentRunView) -> tuple[Optional[dict[str, Any]], list[str]]:
-    """The replay and the top-level notes: none when there is a replay, else why there is none, in words. A trace
-    that cannot be read is logged; the model is still shown."""
+def _flight_not_completed(reader: TextReader) -> bool:
+    """True when sitl_report.json says outright that no flight completed (`replay_attempt` present and null)."""
     try:
-        trace, sitl_passed = load_trace(run_dir, read_text=run_text_reader(run_dir))
+        text: Optional[str] = reader(SITL_REPORT_FILE)
+        report = json.loads(text) if text is not None else None
+    except (RunFileTooLarge, *UNREADABLE):
+        return False
+    return isinstance(report, dict) and "replay_attempt" in report and report["replay_attempt"] is None
+
+
+def _no_replay_note(reader: TextReader, view: AgentRunView) -> str:
+    if _flight_not_completed(reader):
+        return NO_FLIGHT_COMPLETED_NOTE
+    return NO_REPLAY_NOTES.get(run_depth_of(view) or "", REPLAY_MISSING_NOTE)
+
+
+def _replay_and_notes(run_dir: Path, view: AgentRunView) -> tuple[Optional[dict[str, Any]], list[str]]:
+    """The replay and the top-level notes: none when there is a replay, else one sentence saying why there is none
+    (never empty without a replay). A trace that cannot be read is logged; the model is still shown."""
+    reader: TextReader = run_text_reader(run_dir, MAX_TRACE_BYTES)
+    try:
+        trace, sitl_passed = load_trace(run_dir, read_text=reader)
+        replay = None if trace is None else _replay(trace, sitl_passed)
     except RunFileTooLarge as exc:
         logger.warning("run %s: %s", run_dir.name, exc)
         return None, [REPLAY_TOO_LARGE_TEMPLATE.format(size=file_size_text(exc.size),
@@ -213,10 +198,7 @@ def _replay_and_notes(run_dir: Path, view: AgentRunView) -> tuple[Optional[dict[
     except UNREADABLE:
         logger.warning("run %s: the flight replay cannot be read", run_dir.name, exc_info=True)
         return None, [REPLAY_UNREADABLE_NOTE]
-    if trace is not None:
-        return _replay(trace, sitl_passed), []
-    note: Optional[str] = NO_REPLAY_NOTES.get(run_depth_of(view) or "")
-    return None, [] if note is None else [note]
+    return (replay, []) if replay is not None else (None, [_no_replay_note(reader, view)])
 
 
 def scene_payload(run_dir: Path, view: AgentRunView) -> dict[str, Any]:

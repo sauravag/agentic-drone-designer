@@ -264,7 +264,6 @@ def get_run_archive(run_id: str, request: Request) -> Response:
                                                         "Content-Disposition": _attachment(zip_name(view))})
 
 
-
 @router.get("/api/runs/{run_id}/scene")
 def get_run_scene(run_id: str, request: Request) -> JSONResponse:
     """The aircraft mesh and flight replay as drawable JSON (every file read through `open_run_file`). The active run
