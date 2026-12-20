@@ -52,8 +52,13 @@ export type ProgressAction =
   | { type: "connection"; state: ConnectionState }
   | { type: "outcome"; outcome: RunOutcome };
 
-/** The newest this many log lines are kept in state (the server's own replay is capped at the same number). */
-export const MAX_LOG_LINES = 500;
+/**
+ * The server keeps this many `log` events per job and then adds one omitted-notice line (LOG_EVENTS_MAX in
+ * src/api/jobs.py; tests/test_web_log_cap.py fails if the two differ).
+ */
+export const SERVER_LOG_EVENTS_MAX = 500;
+/** The newest this many log lines are kept in state: the server's cap plus its omitted notice, so a full replay fits. */
+export const MAX_LOG_LINES = SERVER_LOG_EVENTS_MAX + 1;
 
 export function initProgress(jobId: string): ProgressState {
   return {

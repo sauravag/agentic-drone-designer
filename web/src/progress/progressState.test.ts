@@ -3,12 +3,12 @@ import { describe, expect, test } from "vitest";
 import type { JobEvent } from "../api/types";
 import { JOB_EVENTS } from "../test/fixtures";
 import { endedHeading } from "../run/runOutcome";
-import { initProgress, MAX_LOG_LINES, progressReducer, type ProgressState } from "./progressState";
+import { initProgress, MAX_LOG_LINES, progressReducer, SERVER_LOG_EVENTS_MAX, type ProgressState } from "./progressState";
 
 const RUN = "20261219T101500Z-g1-demo";
 
 function apply(state: ProgressState, events: readonly JobEvent[]): ProgressState {
-  return events.reduce((s, event, i) => progressReducer(s, { type: "event", event, at: i }), state);
+  return events.reduce((s, event) => progressReducer(s, { type: "event", event, at: event.seq }), state);
 }
 const run = (events: readonly JobEvent[] = JOB_EVENTS): ProgressState => apply(initProgress("j1"), events);
 
@@ -55,6 +55,11 @@ describe("progressReducer over the fixture", () => {
     expect(run([...JOB_EVENTS, ...JOB_EVENTS])).toEqual(run());
   });
 
+  test("a replay in the middle of the run (seq <= lastSeq) changes nothing", () => {
+    const replayed = run([...JOB_EVENTS.slice(0, 10), ...JOB_EVENTS.slice(0, 10), ...JOB_EVENTS.slice(10)]);
+    expect(replayed).toEqual(run());
+  });
+
   test("a queued event sets queued; started sets running with every step pending", () => {
     const queued = run(JOB_EVENTS.slice(0, 1));
     expect(queued.phase).toBe("queued");
@@ -82,6 +87,30 @@ describe("progressReducer over the fixture", () => {
     expect(state.steps[0]).toMatchObject({ status: "current", text: "sizing the aircraft (attempt 2 of up to 9)" });
     expect(state.steps.slice(1).every((s) => s.status === "pending")).toBe(true);
     expect(state.current).toMatchObject({ index: 1, total: 6 });
+  });
+
+  test("an out-of-range step index never throws: 0 and past-the-end leave a sane list", () => {
+    const planned = JOB_EVENTS.slice(0, 2);
+    const stepAt = (index: number): JobEvent => ({
+      seq: 2, kind: "step", data: { step_id: "x", index, total: 6, label: "l", text: "odd", elapsed_s: 1, raw: "" },
+    });
+    const zero = run([...planned, stepAt(0)]);
+    expect(zero.steps.map((s) => s.status)).toEqual(Array(6).fill("pending"));
+    expect(zero.current).toEqual({ index: 0, total: 6, text: "odd" });
+    const past = run([...planned, stepAt(9)]);
+    expect(past.steps.map((s) => s.status)).toEqual(Array(6).fill("done"));
+    expect(past.current).toMatchObject({ index: 9 });
+  });
+
+  test("a step that moves backward reopens the later ones and a skipped step marks the ones between done", () => {
+    const planned = JOB_EVENTS.slice(0, 2);
+    const stepAt = (seq: number, index: number): JobEvent => ({
+      seq, kind: "step", data: { step_id: "x", index, total: 6, label: "l", text: `t${index}`, elapsed_s: 1, raw: "" },
+    });
+    const skipped = run([...planned, stepAt(2, 4)]);
+    expect(skipped.steps.map((s) => s.status)).toEqual(["done", "done", "done", "current", "pending", "pending"]);
+    const back = run([...planned, stepAt(2, 4), stepAt(3, 2)]);
+    expect(back.steps.map((s) => s.status)).toEqual(["done", "current", "pending", "pending", "pending", "pending"]);
   });
 
   test("with no plan, index and total alone drive current", () => {
@@ -119,19 +148,20 @@ describe("progressReducer over the fixture", () => {
 });
 
 describe("the log cap", () => {
-  test("keeps the newest 500 log lines and counts the rest", () => {
+  test("keeps the newest lines (the server's 500 plus its marker) and counts the rest", () => {
     const events = Array.from({ length: 600 }, (_, i) => logEvent(i));
     const state = run(events);
-    expect(MAX_LOG_LINES).toBe(500);
-    expect(state.log).toHaveLength(500);
-    expect(state.logDropped).toBe(100);
-    expect(state.log[0]!.seq).toBe(100);
+    expect(SERVER_LOG_EVENTS_MAX).toBe(500);
+    expect(MAX_LOG_LINES).toBe(501);
+    expect(state.log).toHaveLength(501);
+    expect(state.logDropped).toBe(99);
+    expect(state.log[0]!.seq).toBe(99);
     expect(state.log.at(-1)!.seq).toBe(599);
   });
 
-  test("does not drop anything at exactly 500 lines", () => {
-    const state = run(Array.from({ length: 500 }, (_, i) => logEvent(i)));
-    expect([state.log.length, state.logDropped]).toEqual([500, 0]);
+  test("500 log lines plus the server's omitted marker keep the first line and drop nothing", () => {
+    const state = run(Array.from({ length: SERVER_LOG_EVENTS_MAX + 1 }, (_, i) => logEvent(i)));
+    expect([state.log.length, state.logDropped, state.log[0]!.seq]).toEqual([501, 0, 0]);
   });
 });
 
