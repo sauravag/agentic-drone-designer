@@ -3,7 +3,9 @@ and raw arrays for the charts (decision 9).
 
 Every figure shown as text comes from an existing presenter; chart values are copied from the run's records, never
 summed or derived. User and LLM text is returned verbatim (every client renders strings as text nodes; only
-`report_markdown` goes through a markdown renderer, with raw HTML disabled). Kept free of Streamlit.
+`report_markdown` goes through a markdown renderer, with raw HTML disabled). Every key added since Phase 1 is
+optional for a record written by an older server (the M3 contract), so clients default what is missing.
+Kept free of Streamlit.
 """
 import logging
 from dataclasses import replace
@@ -21,8 +23,8 @@ from src.ui.cost_presenters import (COST_COLUMN, GROUP_LABELS, SUMMARY_ITEM, cos
                                     cost_summary_rows, group_priced_range)
 from src.ui.depth_rules import run_depth_of
 from src.ui.design_archive import OutsideRunFolderError, design_record
-from src.ui.results_summary import (VERDICT_LABELS, critic_note, asked_got_rows, assumptions_used_text, checks_line,
-                                    closing_fix_texts, fixes_note, parts_cost_text, technical_line_texts,
+from src.ui.results_summary import (VERDICT_LABELS, asked_got_rows, assumptions_used_text, checks_line,
+                                    closing_fix_texts, critic_note, fixes_note, parts_cost_text, technical_line_texts,
                                     time_on_station_text, verdict, weight_text)
 from src.ui.run_files import downloadable_files, read_report
 from src.ui.run_folder import (FINISHED_DESIGN_STATUSES, STATUS_LABELS, STATUS_RUNNING, SUMMARY_OK, OriginRecord,

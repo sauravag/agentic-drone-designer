@@ -90,3 +90,22 @@ def test_every_file_entry_carries_size_text(quick_run):
     client, run_id, _ = quick_run
     files = client.get(f"/api/runs/{run_id}").json()["files"]
     assert files and all(f["size_text"] == file_size_text(f["size_bytes"]) for f in files)
+
+
+def test_a_malformed_critic_entry_gives_safe_strings_and_a_warning(caplog):
+    rows = critic_iteration_rows([{"iteration": 1, "failed": None, "changes": [1, "ok"]},
+                                  {"iteration": 2, "failed": "reserve", "changes": [None]}])
+    assert rows == [{"Iteration": "1", "Failed gates": "-", "Changes": "ok", "Summary": ""},
+                    {"Iteration": "2", "Failed gates": "-", "Changes": "-", "Summary": ""}]
+    assert "critic" in caplog.text.lower()
+
+
+def test_a_run_with_a_bad_critic_entry_still_returns_the_run(quick_run):
+    client, run_id, run_dir = quick_run
+    copy = copy_run(run_dir, f"{run_id}-badcritic")
+    log = json.loads((copy / "critic_log.json").read_text())
+    log[0] = {**log[0], "failed": None, "changes": [1, {"x": 2}]}
+    (copy / "critic_log.json").write_text(json.dumps(log))
+    response = client.get(f"/api/runs/{copy.name}")
+    assert response.status_code == 200
+    assert response.json()["tables"]["critic_iterations"]["rows"][0][1:3] == ["-", "-"]

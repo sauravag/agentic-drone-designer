@@ -2,6 +2,7 @@
 Every figure is a presenter's own text; a tile whose value is missing is left out. The keys these helpers feed
 (`critic_iterations`, the electrical tables, `avionics_notes`, chart and file text) are optional for records older
 than Phase 4. Kept free of Streamlit."""
+import logging
 from typing import Any, Final, Mapping, Optional, Sequence
 
 from src.api.tables import pairs, table
@@ -12,6 +13,7 @@ from src.ui.gate_text import gate_sentence
 from src.ui.presenters import aero_rows, booked_payload_power_w, gate_rows, sizing_summary
 from src.ui.results_summary import parts_cost_text, time_on_station_text
 
+logger = logging.getLogger(__name__)
 KpiTile = dict[str, Optional[str]]
 NO_VSPAERO_DETAIL: Final[str] = "sized (no VSPAERO run)"
 LD_SYMBOL: Final[str] = "L/D"
@@ -75,11 +77,22 @@ BYTES_PER_KB: Final[int] = 1024
 BYTES_PER_MB: Final[int] = 1024 ** 2
 
 
+def _string_items(entry: Mapping[str, Any], key: str) -> list[str]:
+    """The string items of an entry's list field; a null, non-list or non-string item is dropped with a warning."""
+    value = entry.get(key, [])
+    items = value if isinstance(value, list) else []
+    strings = [item for item in items if isinstance(item, str)]
+    if not isinstance(value, list) or len(strings) != len(items):
+        logger.warning("critic log entry %r: %r is not a list of strings; showing its string items only",
+                       entry.get("iteration"), key)
+    return strings
+
+
 def critic_iteration_rows(log: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
-    """One row per critic pass, as the Streamlit critic tab prints them."""
+    """One row per critic pass, as the Streamlit critic tab prints them; never raises on a malformed entry."""
     return [dict(zip(CRITIC_COLUMNS, (
-        str(entry.get("iteration", "")), ", ".join(entry.get("failed", [])) or "-",
-        "; ".join(entry.get("changes", [])) or "-", str(entry.get("summary", ""))))) for entry in log]
+        str(entry.get("iteration", "")), ", ".join(_string_items(entry, "failed")) or "-",
+        "; ".join(_string_items(entry, "changes")) or "-", str(entry.get("summary", ""))))) for entry in log]
 
 
 def _has_electrical_inputs(view: AgentRunView) -> bool:
