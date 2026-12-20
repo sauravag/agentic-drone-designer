@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import type { DataTable } from "../api/types";
+import "./DataTable.css";
 import "./Results.css";
 
 export const TABLE_PAGE_ROWS = 100;
@@ -7,6 +8,11 @@ export const EMPTY_TABLE_TEXT = "Nothing to list.";
 
 export function showAllLabel(count: number): string {
   return `Show all ${count} rows`;
+}
+
+/** Pad a short row with empty cells and drop extras so every row matches the header. */
+function fitRow(row: string[], width: number): string[] {
+  return Array.from({ length: width }, (_, i) => row[i] ?? "");
 }
 
 interface DataTableViewProps {
@@ -17,6 +23,8 @@ interface DataTableViewProps {
 }
 
 /** A table of text cells. Only the first TABLE_PAGE_ROWS rows are in the DOM until "Show all" is pressed. */
+// Rows are keyed by index: the lists are static and only grow when "Show all" is pressed, never reordered.
+// "Show all" has no second limit: results tables are hundreds of rows, and traces are charts, not tables.
 export function DataTableView({ table, caption, rowHeaders = false }: DataTableViewProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const regionRef = useRef<HTMLDivElement>(null);
@@ -36,7 +44,7 @@ export function DataTableView({ table, caption, rowHeaders = false }: DataTableV
         {total === 0 ? (
           <p className="table-empty">{EMPTY_TABLE_TEXT}</p>
         ) : (
-          <table>
+          <table className="data-table">
             <caption>{caption}</caption>
             <thead>
               <tr>{table.columns.map((c, i) => <th key={i} scope="col">{c}</th>)}</tr>
@@ -44,7 +52,7 @@ export function DataTableView({ table, caption, rowHeaders = false }: DataTableV
             <tbody>
               {shown.map((row, r) => (
                 <tr key={r}>
-                  {row.map((cell, c) =>
+                  {fitRow(row, table.columns.length).map((cell, c) =>
                     rowHeaders && c === 0
                       ? <th key={c} scope="row">{cell}</th>
                       : <td key={c}>{cell}</td>)}

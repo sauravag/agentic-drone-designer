@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { parseReport, type Block, type Inline } from "./markdownBlocks";
+import "./DataTable.css";
 import "./Report.css";
 
 // The host tab sits under an h2 (ruling L10), so report headings start at h3. Re-check this in Task 16.
@@ -17,7 +18,7 @@ function Inlines({ inlines }: { inlines: Inline[] }): ReactNode {
 function TableBlock({ block, number }: { block: Extract<Block, { kind: "table" }>; number: number }) {
   return (
     <div className="report-table" role="region" tabIndex={0} aria-label={`Report table ${number}`}>
-      <table>
+      <table className="data-table">
         <thead>
           <tr>{block.header.map((cell, c) => <th key={c} scope="col"><Inlines inlines={cell} /></th>)}</tr>
         </thead>

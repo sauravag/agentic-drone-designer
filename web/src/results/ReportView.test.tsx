@@ -68,3 +68,8 @@ test("a real report.py render stays elements, with whole tables and no stray mar
   expect(screen.getAllByText(/Φ22\.5\*7\.6mm vs Φ28\*10mm/).length).toBeGreaterThan(2);
   expect(screen.getByText(/<script>alert\(1\)<\/script>/)).toBeInTheDocument();
 });
+
+test("report tables use the shared data-table class", () => {
+  render(<ReportView markdown={RUN_DETAIL.report_markdown!} />);
+  expect(within(screen.getAllByRole("region")[0]!).getByRole("table")).toHaveClass("data-table");
+});

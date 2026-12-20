@@ -1,0 +1,25 @@
+/* Shared by the results tables and the design report's tables. */
+.data-table {
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.data-table caption {
+  padding: 4px 0;
+  text-align: left;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.data-table th,
+.data-table td {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.data-table th {
+  background: var(--card2);
+}
