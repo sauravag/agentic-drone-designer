@@ -1133,3 +1133,21 @@ its gust rating. Text-only changes, tests first (`task18-logs/wording-red.log`, 
   moving, so it never reached the search for a gust rating at which the kit builds; re-run with more iterations
   (--max-iterations) to let the levers finish and that search run". Test: the EPP default-limit run's critic trace
   (`tests/test_iteration_limit_note.py`). The default limit (8) is unchanged.
+
+### 2026-12-21, Task 18: a non-watertight OML is an infeasible station (coordinator ruling, option a)
+
+The pod rule narrowed the Docker test's hand-launched g1 pod 221.9 → 182.1 mm (`task18-logs/hand-g1-pod-probe.log`).
+At 182.1 mm OpenVSP's trimmed STEP has no solid at wing station 0.250 only ("STEP cutout lies in no face of surface 7";
+every other station, and every station at 221.9 mm, is watertight: `oml-station-probe.log`). The balance search booked
+only packing, avionics and wiring refusals as infeasible stations, so this `CADPackingError` aborted the whole build
+(`test_sitl_validation.py::test_hand_launched_g1_passes_sitl` failed). Fix: `cad_packer.OmlNotWatertightError`
+(a `CADPackingError`) is raised where the trimmed STEP has no solid; `build._Search.evaluate` books it as an infeasible
+station and `_infeasibility` names it ("the OpenVSP OML is not watertight") when every station fails. No geometry
+change. RED (`oml-red.log`): the stubbed leaky station aborted the search; GREEN 9 passed (`oml-green.log`). Docker
+(`hand-g1-green.log`): station 0.300 refused (GPS mast), 0.250 booked not watertight, first balanced 0.350 (SM 0.110),
+kept as the kit-less design's station; 1 passed.
+
+The drag correction's reason now names the pod it was measured on (coordinator ruling: accepted as conservative, the
+loop measures the design it built): "VSPAERO CD0 x vs sizing y on the N mm pod as packed" (`critic_node.packed_pod_m`,
+the CAD's `fuselage_diameter_m`), shown in the critic iterations table. RED `pod-reason-red.log`, GREEN 37 passed
+(`pod-reason-green.log`). For g1's run (`runs/g1_podfix`) that pod is 197.8 mm.

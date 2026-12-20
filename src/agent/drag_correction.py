@@ -34,7 +34,7 @@ class DragCorrection:
 
 
 def measure_drag_correction(gate: GateResult, sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
-                            overrides: Mapping[str, float]) -> Optional[DragCorrection]:
+                            overrides: Mapping[str, float], pod_m: Optional[float] = None) -> Optional[DragCorrection]:
     """The next correction for a failed L/D gate, or None when the rule does not apply: the gate passed, there is no
     VSPAERO result, or the correction would not act on the CD0 side of the gap. It acts only on a parasite-driven
     failure with VSPAERO's CD0 above sizing's (an increase), or on a high failure with VSPAERO's CD0 below sizing's
@@ -51,7 +51,9 @@ def measure_drag_correction(gate: GateResult, sizing: SizingOutput, aero: Option
     target: float = max(0.0, current + (aero.cd0 - sizing.cd0) * wing_area)
     cap: float = TRUST_REGION * buildup * wing_area
     new: float = current + min(max(target - current, -cap), cap)
-    return DragCorrection(current, new, False, f"VSPAERO CD0 {aero.cd0:.4f} vs sizing {sizing.cd0:.4f}",
+    # Task 18: the drag is the design this iteration built, so the reason names the pod it was packed on (`pod_m`)
+    on_pod: str = "" if pod_m is None else f" on the {pod_m * 1e3:.1f} mm pod as packed"
+    return DragCorrection(current, new, False, f"VSPAERO CD0 {aero.cd0:.4f} vs sizing {sizing.cd0:.4f}{on_pod}",
                           MOVE_TOLERANCE * buildup * wing_area)
 
 

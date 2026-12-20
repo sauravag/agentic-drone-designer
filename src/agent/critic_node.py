@@ -4,6 +4,7 @@ design already built or on no change, write the pass's critic-log summary, and p
 correction measured. `nodes.design_critic` calls `adjust`; nodes keeps the old private names as aliases."""
 
 import logging
+from collections.abc import Mapping
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any, Final, Optional
 
@@ -58,6 +59,12 @@ def propulsion(state: DesignState) -> str:
     return req.propulsion_type if req is not None and req.propulsion_type != "auto" else "electric"
 
 
+def packed_pod_m(state: Mapping[str, Any]) -> Optional[float]:
+    """The pod diameter the iteration's CAD packed (what VSPAERO's drag was measured on); None without one."""
+    cad = state.get("cad_artifacts")
+    return None if cad is None else cad.fuselage_diameter_m
+
+
 def adjust(state: DesignState, gates: list[critic.GateResult], failed: list[critic.GateResult],
            entry: dict[str, Any], ctx: "AgentContext", capacity: Optional[CapacityPlan] = None) -> Update:
     decision = llm_choices(state, failed, ctx)
@@ -66,7 +73,8 @@ def adjust(state: DesignState, gates: list[critic.GateResult], failed: list[crit
     band, knob = (None, critic.TAILED_SM_KNOB) if sizing is None else critic.static_margin_basis(sizing.airframe_layout)
     current: dict[str, float] = state.get("sizing_overrides") or {}
     ld_gate = next((g for g in gates if g.name == "lift_to_drag"), None)
-    measured = (measure_drag_correction(ld_gate, sizing, state.get("aero_stability"), current)
+    measured = (measure_drag_correction(ld_gate, sizing, state.get("aero_stability"), current,
+                                        pod_m=packed_pod_m(state))
                 if ld_gate is not None and sizing is not None else None)
     fcs, powertrain, assumptions = state.get("fcs_artifacts"), propulsion(state), design_assumptions_of(state)
     overrides, changes = critic.apply_adjustments(current, powertrain, decision.adjustments, gates, cad,
