@@ -24,7 +24,7 @@ interface OverviewPanelProps {
 }
 
 /** The last flight card (the final attempt), or null. */
-function flightCard(stages: StageCard[]): StageCard | null {
+export function flightCard(stages: StageCard[]): StageCard | null {
   return stages.filter((card) => card.stage === FLIGHT_STAGE).at(-1) ?? null;
 }
 

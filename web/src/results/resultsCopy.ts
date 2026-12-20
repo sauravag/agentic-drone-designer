@@ -30,3 +30,10 @@ export const KNOWN_TABLE_KEYS: ReadonlySet<string> = new Set([
 export const NO_MASS_TEXT = "No mass budget was recorded for this run.";
 export const NO_COST_TEXT = "No parts were priced for this run.";
 export const NO_GATES_TEXT = "No design-check detail was recorded for this run.";
+export const PARTS_NOT_PRICED_TEXT = "No cost estimate: the parts were not priced for this run.";
+export const NO_AVIONICS_TEXT = "No avionics or electrical results were recorded for this run.";
+export const NO_CRITIC_GATES_TEXT = "No critic gates were recorded for this run.";
+export const NO_CRITIC_ITERATIONS_TEXT = "No critic iterations were recorded for this run.";
+export function partsCostLine(partsCost: string): string {
+  return `Parts cost: ${partsCost}`;
+}
