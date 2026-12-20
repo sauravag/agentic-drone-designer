@@ -554,13 +554,19 @@ cd web && npm ci && npm run dev        # UI on http://127.0.0.1:5173 (proxies /a
 
 The Setup screen works (references, mission sheet, description parsing, Design aircraft). The Designing screen
 streams the run (steps, stage cards, technical log), survives reloads and dropped connections, and lists unfinished
-runs under "Running now"; results and packaging come in later phases. `cd web && npm test` runs the front-end tests.
+runs under "Running now". When a design finishes, the Results screen shows the overview (verdict, key numbers, a
+built-in 3D view with X-ray and flight replay, design checks, flight test, mass and cost) and the Sizing, Components,
+Aero & CAD, 3D, Flight test, Critic, Report and Files tabs, with every file and the whole run as a zip. Chat, explore and
+rerun come in Phase 5; packaging in Phase 6. `cd web && npm test` runs the front-end tests.
 
 Known behaviour: Watch keeps the draft. After watching a run from "Running now", the sheet stays read-only with your
 draft in it; once that run ends, "Back to the mission sheet" brings the draft back to edit (New design clears it).
 
 To try a slow or failing run by hand, start the API with a dev runner: `ISR_FORGE_SLOW_RUN_DELAY_S=15
 .venv/bin/python -m src.api.server --design-runner scripts.dev_runners:slow_run` (or `scripts.dev_runners:failing_run`).
+To see the Results screen with every stage on the host, replay a saved full-depth run with
+`ISR_FORGE_REPLAY_RUN_DIR=outputs/<run> .venv/bin/python -m src.api.server --design-runner scripts.dev_runners:replay_run`:
+Design aircraft then copies that folder as a new run instead of designing.
 
 ## What a run produces
 

@@ -167,3 +167,75 @@
   color: var(--red);
   overflow-wrap: anywhere;
 }
+
+/* The Results moment: the run's thread docked on the left, the results beside it. The shell's centre column is the
+   container (Shell.css), so the dock stacks above the results when that column is under 900 px, whatever the window. */
+.results-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+  padding: 16px 22px;
+}
+
+@container shell-center (max-width: 900px) {
+  .results-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.results-dock {
+  min-width: 0;
+  padding-right: 16px;
+  border-right: 1px solid var(--line);
+}
+
+@container shell-center (max-width: 900px) {
+  .results-dock {
+    padding: 0 0 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+}
+
+.results-designed-in {
+  margin: 8px 0;
+  color: var(--muted);
+}
+
+.results-steps > summary {
+  cursor: pointer;
+}
+
+.results-main {
+  min-width: 0;
+}
+
+.results-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 8px;
+}
+
+.results-header h2 {
+  margin: 0;
+}
+
+.results-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.results-load-status p {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.results-loading {
+  color: var(--muted);
+}

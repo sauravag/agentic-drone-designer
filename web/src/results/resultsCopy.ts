@@ -1,3 +1,5 @@
+import { formatElapsed } from "../format/time";
+
 /** Words the Overview and the design tabs share. The exact strings are the spec's. */
 export const SIZING_NOT_RUN_TEXT = "Sizing did not produce a design for this run.";
 export const PARTS_NOT_RUN_TEXT = "No parts list: the catalog step did not complete for the final iteration.";
@@ -44,3 +46,13 @@ export const NO_PROPULSION_TEXT = "No propulsion match was recorded for this run
 export const NO_FCS_TEXT = "No flight control settings were recorded for this run.";
 export const NO_TRACES_TEXT = "No flight traces were recorded for this run.";
 export const CHARACTERISATION_TEXT = "Characterisation, not limits (AEP-83 UL47.4).";
+
+/** The results screen's load states and the dock's line. */
+export const RESULTS_LOADING_TEXT = "Loading the results…";
+export const RESULTS_FAILED_PREFIX = "The results could not be loaded:";
+export const RESULTS_STILL_WRITING_TEXT = "The run's files are still being written. Try again in a moment.";
+export const TRY_AGAIN = "Try again";
+export const STEPS_AND_CARDS = "Steps and stage cards";
+export function designedInText(seconds: number): string {
+  return `Designed in ${formatElapsed(seconds)}`;
+}

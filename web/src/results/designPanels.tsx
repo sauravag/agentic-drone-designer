@@ -243,7 +243,7 @@ export function CriticPanel({ detail }: PanelProps) {
       <Section title="Final critic gates">
         {/* The summary's gates and the gates table are the same lines: show the richer one, the table only without it. */}
         {gates.length > 0 && detail.summary !== null
-          ? <GatesPanel gates={gates} checks={detail.summary.checks} headingLevel={4} />
+          ? <GatesPanel gates={gates} checks={detail.summary.checks} hasHeading={false} />
           : <Table table={gateTable} title="Critic gates" />}
         {gates.length === 0 && gateTable === undefined && <p>{NO_CRITIC_GATES_TEXT}</p>}
       </Section>

@@ -231,9 +231,12 @@ test("avionics sub-sections are h4 under the h3", () => {
   }
 });
 
-test("the critic tab nests the checks at h4 and lists each gate once", () => {
+test("the critic tab lists the checks under Final critic gates alone, each gate once", () => {
   show(CriticPanel);
-  expect(screen.getByRole("heading", { level: 4, name: "Design checks" })).toBeInTheDocument();
+  const section = screen.getByRole("region", { name: "Final critic gates" });
+  expect(within(section).queryByRole("heading", { name: "Design checks" })).toBeNull();
+  expect(within(section).getAllByRole("heading")).toHaveLength(1);
+  expect(within(section).getByText(RUN_DETAIL.summary?.checks ?? "missing")).toBeInTheDocument();
   for (const gate of RUN_DETAIL.summary?.gates ?? []) {
     expect(screen.getAllByText(gate.sentence)).toHaveLength(1);
   }

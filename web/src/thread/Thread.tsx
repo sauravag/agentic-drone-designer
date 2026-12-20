@@ -13,6 +13,8 @@ export interface ThreadProps {
   onUndo: (entryId: number) => void;
   /** Shown under the welcome line (the reference gallery). */
   welcome: ReactNode;
+  /** False once a run has ended: the docked thread is the conversation only, without the welcome and gallery. */
+  showWelcome?: boolean;
 }
 
 export const WELCOME_TEXT =
@@ -73,8 +75,8 @@ function Entry({ entry, model, canUndo, onUndo }: EntryProps) {
   }
 }
 
-/** The conversation: the welcome and gallery first, then every thread entry as plain text. */
-export function Thread({ entries, model, canUndo, onUndo, welcome }: ThreadProps) {
+/** The conversation: the welcome and gallery first (unless hidden), then every thread entry as plain text. */
+export function Thread({ entries, model, canUndo, onUndo, welcome, showWelcome = true }: ThreadProps) {
   const end = useRef<HTMLDivElement>(null);
   const shownCount = useRef(entries.length);
 
@@ -88,10 +90,12 @@ export function Thread({ entries, model, canUndo, onUndo, welcome }: ThreadProps
 
   return (
     <div className="thread" role="log" aria-label="Conversation" aria-live="polite">
-      <AgentLine>
-        <p>{WELCOME_TEXT}</p>
-        {welcome}
-      </AgentLine>
+      {showWelcome && (
+        <AgentLine>
+          <p>{WELCOME_TEXT}</p>
+          {welcome}
+        </AgentLine>
+      )}
       {entries.map((entry) => (
         <Entry key={entry.id} entry={entry} model={model} canUndo={canUndo} onUndo={onUndo} />
       ))}

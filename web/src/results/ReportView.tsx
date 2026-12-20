@@ -3,7 +3,8 @@ import { parseReport, type Block, type Inline } from "./markdownBlocks";
 import "./DataTable.css";
 import "./Report.css";
 
-// The host tab sits under an h2 (ruling L10), so report headings start at h3. Re-check this in Task 16.
+// The Report tab sits under the results screen's h2 (the outcome heading; the tab panel adds no heading of its own),
+// so report headings start at h3.
 const HEADING_TAG = { 1: "h3", 2: "h4", 3: "h5", 4: "h5" } as const;
 
 function Inlines({ inlines }: { inlines: Inline[] }): ReactNode {

@@ -15,6 +15,7 @@ import { RunScreen, type EndedRun } from "../progress/RunScreen";
 import { LeftRail } from "../rail/LeftRail";
 import { useRunHistory } from "../rail/useRunHistory";
 import { ReferenceGallery } from "../references/ReferenceGallery";
+import { ResultsScreen } from "../results/ResultsScreen";
 import { DepthPicker } from "../run/DepthPicker";
 import { DesignButton } from "../run/DesignButton";
 import { defaultDepth } from "../run/designRules";
@@ -55,13 +56,24 @@ interface MomentViewProps {
   onEnded: (ended: EndedRun) => void;
   onBackToSheet: () => void;
   sheetCollapsed: boolean;
-  thread: JSX.Element;
+  /** The conversation; `showWelcome` is false where it is docked beside a run's results. */
+  renderThread: (showWelcome: boolean) => JSX.Element;
 }
 
-/** The run on screen: its progress while designing, its outcome once ended. The thread shows in setup. */
-function MomentView({ moment, onEnded, onBackToSheet, sheetCollapsed, thread }: MomentViewProps): JSX.Element {
-  if (moment.kind === "ended") return <RunEnded ended={moment.ended} onBackToSheet={onBackToSheet} />;
-  if (moment.kind === "setup") return thread;
+/**
+ * The run on screen: its progress while designing, its results (thread docked) once finished, its outcome panel
+ * once ended any other way. The thread shows in setup. Leaving the moment unmounts the results and their 3D view.
+ */
+function MomentView({ moment, onEnded, onBackToSheet, sheetCollapsed, renderThread }: MomentViewProps): JSX.Element {
+  if (moment.kind === "ended") {
+    const { outcome } = moment.ended;
+    if (outcome.kind !== "finished") return <RunEnded ended={moment.ended} onBackToSheet={onBackToSheet} />;
+    return (
+      <ResultsScreen key={outcome.runId} ended={moment.ended} missionName={moment.missionName}
+        thread={renderThread(false)} onBackToSheet={onBackToSheet} />
+    );
+  }
+  if (moment.kind === "setup") return renderThread(true);
   return (
     <>
       {/* The sheet says this itself while open; collapsed, it is said here beside the run it explains. */}
@@ -118,9 +130,10 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
           <div className="shell-scroll">
             <MomentView moment={moment} onEnded={design.onEnded} onBackToSheet={design.backToSheet}
               sheetCollapsed={design.sheetCollapsed}
-              thread={(
-                <Thread entries={state.thread} model={model} canUndo={(id) => canUndo(state, id)}
-                  onUndo={(entryId) => dispatch({ type: "undo", entryId })}
+              renderThread={(showWelcome) => (
+                // Undo edits the draft, which stays locked while a run is on screen (as the sheet does).
+                <Thread entries={state.thread} model={model} canUndo={(id) => isSetup && canUndo(state, id)}
+                  onUndo={(entryId) => { if (isSetup) dispatch({ type: "undo", entryId }); }} showWelcome={showWelcome}
                   welcome={<ReferenceGallery references={references}
                     onPick={(reference) => dispatch({ type: "applyReference", reference })}
                     onStartBlank={() => dispatch({ type: "applyDefaults" })} />} />
