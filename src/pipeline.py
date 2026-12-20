@@ -56,6 +56,7 @@ from src.tools.fpv.bom import select_fpv_bom
 from src.tools.fpv.sizing import size_fpv
 from src.tools.sizing.mission_solver import SizingDivergenceError
 from src.tools.sizing.topology import GroupClassificationError
+from src.tools.structures.gust_basis import AEP83_EDITION
 from src.tools.structures.gust_loads import rating_warning
 from src.viewer.build import viewer_warning
 
@@ -252,8 +253,8 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
     if overwrap is not None:
         notes.append(overwrap)
     if sizing.gust_rating_ms is not None:  # Task 6 decision A: built for a gust below the standard's
-        notes.append(f"Wing {rating_warning(sizing.gust_rating_ms)} (AEP-83 Ed A UL5.3 at V_C; the levers stopped at "
-                     "a hard limit, so the design is built for the largest gust that closes within it).")
+        notes.append(f"Wing {rating_warning(sizing.gust_rating_ms)} ({AEP83_EDITION} UL5.3 at V_C; the levers "
+                     "stopped at a hard limit, so the design is built for the largest gust that closes within it).")
     return tuple(notes)
 
 

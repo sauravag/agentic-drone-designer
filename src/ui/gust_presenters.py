@@ -65,10 +65,14 @@ def structure_estimates(gust_rating_ms: Optional[float]) -> tuple[str, ...]:
 
 
 def rated_flight_text(fcs: Optional[FCSArtifacts]) -> Optional[str]:
-    """E.g. "flown at its 9.1 m/s gust rating, not the standard's 15.2 m/s"; None when the standard's gust flew."""
+    """E.g. "flown at its 9.1 m/s gust rating, not the standard's 15.2 m/s"; None when the standard's gust flew,
+    including a rating that reads as the standard's own figure (it would say "15.2 m/s, not the standard's 15.2")."""
     if fcs is None or fcs.gust_rating_flown_ms is None:
         return None
-    return f"flown at its {fcs.gust_rating_flown_ms:.1f} m/s gust rating, not the standard's {GUST_UDE_AT_VC_MS:g} m/s"
+    rating = f"{fcs.gust_rating_flown_ms:.1f}"
+    if rating == f"{GUST_UDE_AT_VC_MS:.1f}":
+        return None
+    return f"flown at its {rating} m/s gust rating, not the standard's {GUST_UDE_AT_VC_MS:g} m/s"
 
 
 def gust_flight_note(fcs: FCSArtifacts) -> str:
@@ -76,7 +80,7 @@ def gust_flight_note(fcs: FCSArtifacts) -> str:
     rated = rated_flight_text(fcs)
     gusts = (f"{UL5_3}'s {GUST_UDE_AT_VC_MS:g} m/s" if rated is None
              else f"{fcs.gust_rating_flown_ms:.1f} m/s")
-    flown = "" if rated is None else f", {rated}"
+    flown = "" if rated is None else f", because the aircraft was {rated}"  # the aircraft, not the gusts, is rated
     return (f"Characterisation, not limits ({AEP83_EDITION} UL47.4: 'characterise' the gust response): the in-pulse "
             "alpha, the alpha peak after the pulse with its time above the stall alpha, and the track and altitude "
             "recovery times are reported only. A case fails only on bank or pitch outside the flown limits, or a "

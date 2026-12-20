@@ -19,7 +19,7 @@ from src.tools.flight_control import flight_test as ft
 from src.tools.flight_control import gust_flight as gf
 from src.tools.flight_control import sitl_validator as sv
 from src.tools.flight_control.wind import wind_events
-from src.tools.structures.gust_basis import CROSSWIND_MS, GUST_UDE_AT_VC_MS
+from src.tools.structures.gust_basis import AEP83_EDITION, CROSSWIND_MS, GUST_UDE_AT_VC_MS
 from src.tools.structures.gust_loads import gust_velocities_ms
 from src.ui import gate_text, presenters
 from src.ui.agent_service import AgentRunView
@@ -154,3 +154,24 @@ def test_a_critic_recorded_failing_gust_row_is_left_unchanged_by_a_passing_recor
 def test_the_agent_layer_no_longer_imports_the_ui_for_the_gate_row() -> None:
     source = Path(critic.__file__).with_name("nodes.py").read_text()
     assert "src.ui.gust_presenters" not in source
+
+
+# ------------------------------------------------------------------------- Task 16 Lows (folded into Task 17) ---
+def test_the_rated_note_names_the_aircraft_as_the_one_flown_at_its_rating() -> None:
+    note = presenters.gust_flight_note(_rated_fcs(*_nine()))
+    assert f"(CS-VLA 333(c)), because the aircraft was {RATED_TEXT}; the " in note
+    assert "(CS-VLA 333(c)), flown at its" not in note  # no "its" whose referent is the gusts
+
+
+def test_a_rating_equal_to_the_standard_reads_as_the_standard() -> None:
+    at_standard = _fcs(*_nine()).model_copy(update={"gust_rating_flown_ms": GUST_UDE_AT_VC_MS})
+    assert presenters.rated_flight_text(at_standard) is None
+    assert presenters.gust_summary_row(at_standard)["Result"] == "9 of 9 passed"
+    assert presenters.gust_flight_note(at_standard) == presenters.gust_flight_note(_fcs(*_nine()))
+
+
+def test_the_rating_warning_cites_the_aep83_edition_constant() -> None:
+    _, sizing, _, _, _ = load_design("g1")
+    rated = sizing.model_copy(update={"gust_rating_ms": RATING_MS})
+    warning = next(w for w in pipeline.design_warnings(rated, None, None) if w.startswith("Wing rated"))
+    assert f"({AEP83_EDITION} UL5.3 at V_C;" in warning and "AEP-83 Ed A UL5.3" not in warning

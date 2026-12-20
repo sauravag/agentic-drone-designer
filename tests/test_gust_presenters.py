@@ -18,9 +18,9 @@ from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.state import FCSArtifacts, GustCaseResult
 from src.schemas.structure import FlutterRecord, GustLoadRecord, StructureChecks, TailGustRecord
 from src.tools.fabrication.structure_checks import NO_BALANCING_NOTE, TAIL_TORSION_NOTE
-from src.tools.structures.gust_basis import AEP83_EDITION as ED
 from src.tools.flight_control import flight_test as ft
 from src.tools.flight_control import sitl_validator as sv
+from src.tools.structures.gust_basis import AEP83_EDITION as ED
 from src.ui import gate_text, presenters
 from src.ui.agent_service import AgentRunView
 from src.ui.examples import G1_ELECTRIC_FW
