@@ -23,14 +23,20 @@ test("every source file stays under 800 lines", () => {
   for (const [path, text] of Object.entries(sources)) expect(text.split("\n").length, path).toBeLessThan(MAX_LINES);
 });
 
-// An import (or re-export) from "three" or any "three/..." path, e.g. three/examples/jsm/controls/OrbitControls.js.
-const THREE_IMPORT = /from\s+["']three(\/|["'])/;
+// An import of "three" or any "three/..." path (e.g. three/examples/jsm/controls/OrbitControls.js) in any form:
+// `import … from`, `export … from`, a bare `import "three"` and a dynamic `import("three")`.
+const THREE_IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*)["']three(?:\/|["'])/;
 const VIEWER3D_DIR = "../viewer3d/";
 
 test("the three import pattern catches the package and its examples, not look-alikes", () => {
   expect('import { Vector3 } from "three";').toMatch(THREE_IMPORT);
   expect("import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';").toMatch(THREE_IMPORT);
+  expect('import "three";').toMatch(THREE_IMPORT);
+  expect('const three = await import("three");').toMatch(THREE_IMPORT);
+  expect("import('three/examples/jsm/controls/OrbitControls.js')").toMatch(THREE_IMPORT);
+  expect('export { Vector3 } from "three";').toMatch(THREE_IMPORT);
   expect('import x from "three-stdlib";').not.toMatch(THREE_IMPORT);
+  expect('import("three-stdlib");').not.toMatch(THREE_IMPORT);
   expect('import x from "./three";').not.toMatch(THREE_IMPORT);
 });
 

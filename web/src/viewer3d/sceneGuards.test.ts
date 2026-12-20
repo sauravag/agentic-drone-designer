@@ -2,7 +2,9 @@ import { describe, expect, test } from "vitest";
 import { ApiRequestError } from "../api/client";
 import { RAW_SCENE, SCENE, rawScene } from "../test/fixtures";
 import { decodeBase64 } from "./decode";
-import { PARTS_DROPPED_NOTE, REPLAY_UNREADABLE_NOTE, asSceneData } from "./sceneGuards";
+import {
+  MAX_SCENE_TRIANGLES, PARTS_DROPPED_NOTE, REPLAY_UNREADABLE_NOTE, SCENE_TOO_LARGE_MESSAGE, asSceneData,
+} from "./sceneGuards";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Loose = Record<string, any>;
@@ -28,16 +30,19 @@ function withParts(...extra: unknown[]) {
   return asSceneData(raw);
 }
 
-function expectBadResponse(raw: unknown): void {
-  let caught: unknown = null;
+function caughtBy(raw: unknown): ApiRequestError {
   try {
     asSceneData(raw);
   } catch (error) {
-    caught = error;
+    if (error instanceof ApiRequestError) return error;
+    throw error;
   }
-  expect(caught).toBeInstanceOf(ApiRequestError);
-  expect((caught as ApiRequestError).code).toBe("bad_response");
-  expect((caught as ApiRequestError).status).toBe(0);
+  throw new Error("asSceneData did not throw");
+}
+
+function expectBadResponse(raw: unknown): void {
+  const error = caughtBy(raw);
+  expect([error.status, error.code]).toEqual([0, "bad_response"]);
 }
 
 describe("asSceneData", () => {
@@ -47,6 +52,8 @@ describe("asSceneData", () => {
       ["<img src=x onerror=alert(1)>", "component", "0.12 kg", 1],
     ]);
     expect(SCENE.cg_m).toEqual([0.3861, -0.0012, -0.0071]);
+    expect(SCENE.parts[0]?.positions).toEqual(new Float32Array([0, 0, 0, 1, 0, 0, 0, 0.1, 0]));
+    expect(SCENE.parts[0]?.indices).toEqual(new Uint32Array([0, 1, 2]));
     expect(SCENE.replay?.samples).toHaveLength(20);
     expect(SCENE.replay?.samples.at(-1)?.t_s).toBe(1.9);
     expect(SCENE.replay?.has_pose).toBe(true);
@@ -106,11 +113,38 @@ describe("asSceneData", () => {
     expect(read.notes).toContain(PARTS_DROPPED_NOTE);
   });
 
+  test("the guarded part carries its mesh decoded once, as typed arrays", () => {
+    const part = withParts().parts[0];
+    expect(part?.positions).toBeInstanceOf(Float32Array);
+    expect(part?.indices).toBeInstanceOf(Uint32Array);
+    expect(Array.from(part?.positions ?? [])).toEqual(Array.from(TRIANGLE));
+    expect(Array.from(part?.indices ?? [])).toEqual([0, 1, 2]);
+  });
+
+  test("a model over the server's triangle cap is refused before any mesh is decoded", () => {
+    // Undecodable meshes: were they decoded, the parts would be dropped instead of the scene refused.
+    const raw = rawScene();
+    raw.parts = [goodPart({ positions_b64: "!!!!", triangles: MAX_SCENE_TRIANGLES }),
+      goodPart({ positions_b64: "!!!!", triangles: 1 })];
+    const error = caughtBy(raw);
+    expect([error.status, error.code, error.message]).toEqual([0, "too_large", SCENE_TOO_LARGE_MESSAGE]);
+  });
+
+  test("a model at the triangle cap is read; non-number counts do not add to the total", () => {
+    const raw = rawScene();
+    raw.parts = [goodPart(), goodPart({ positions_b64: "!!!!", triangles: MAX_SCENE_TRIANGLES - 1 }),
+      goodPart({ triangles: "900000" })];
+    const read = asSceneData(raw);
+    expect(read.parts.map((p) => p.name)).toEqual(["Spar"]);
+    expect(read.notes).toContain(PARTS_DROPPED_NOTE);
+  });
+
   test("an empty part is kept and unknown part keys are dropped", () => {
     const read = withParts(goodPart({ name: "Empty", positions_b64: "", indices_b64: "", triangles: 0, extra: 1 }));
     expect(read.parts.map((p) => p.name)).toEqual(["Spar", "Empty"]);
     expect(Object.keys(read.parts[1] ?? {})).toEqual(
-      ["name", "group", "mass_text", "positions_b64", "indices_b64", "triangles"]);
+      ["name", "group", "mass_text", "positions", "indices", "triangles"]);
+    expect([read.parts[1]?.positions.length, read.parts[1]?.indices.length]).toEqual([0, 0]);
     expect(read.notes).toEqual([]);
   });
 

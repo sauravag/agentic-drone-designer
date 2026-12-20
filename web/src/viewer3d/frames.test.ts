@@ -33,6 +33,12 @@ test("nose up pitches the nose toward scene +Y; right wing down drops the right 
   expectClose(rightWing.clone().applyQuaternion(attitudeToScene(90, 0, 0)).toArray(), [0, -1, 0]);
 });
 
+test("a compound pose (heading 90, pitch 30) points the nose east and up: Z-Y-X order", () => {
+  // NED nose = (cos θ cos ψ, cos θ sin ψ, -sin θ) = (0, 0.866, -0.5) -> scene (east, up, -north) = (0.866, 0.5, 0)
+  const nose = new Vector3(1, 0, 0).applyQuaternion(attitudeToScene(0, 30, 90));
+  expectClose(nose.toArray(), [Math.cos(Math.PI / 6), 0.5, 0]);
+});
+
 test("NED position and altitude map to scene X east, Y up, Z south", () => {
   expect(nedToScene(3, 4, 5).toArray()).toEqual([4, 5, -3]);
 });

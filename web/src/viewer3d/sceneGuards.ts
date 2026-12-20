@@ -1,6 +1,8 @@
 /**
  * The guard for GET /api/runs/{id}/scene (src/api/scene_payload.py). `format_version` 1, three finite `cg_m` numbers,
  * a string `cg_text` and `description` and a `parts` list are required, else ApiRequestError(0, "bad_response").
+ * A model whose parts declare more than MAX_SCENE_TRIANGLES is refused before anything is decoded, with
+ * ApiRequestError(0, "too_large"). Each part's mesh is decoded once, here; the engine draws the typed arrays.
  * Anything else that is hostile drops only itself:
  * - a part that cannot be drawn as given (unknown group, bad base64, a partial element, non-finite positions, an index
  *   past the last vertex, a triangle count that disagrees with its indices) is dropped, and a note says so;
@@ -18,8 +20,14 @@ import type {
 type Json = Record<string, unknown>;
 
 export const SCENE_FORMAT_VERSION = 1;
+/** Mirrors src/api/scene_payload.py MAX_SCENE_TRIANGLES (tests/test_web_scene_guard_constants.py keeps them equal). */
+export const MAX_SCENE_TRIANGLES = 400_000;
+/** Client copy, after the server's SCENE_TOO_LARGE_TEMPLATE without its numbers (the browser derives none). */
+export const SCENE_TOO_LARGE_MESSAGE = "This model has more triangles than the page draws. "
+  + "Download viewer.html or the STEP files from the Files tab.";
+/** Client copy: the server never drops a part, so it has no wording for this. */
 export const PARTS_DROPPED_NOTE = "Some parts of the model could not be read and are not shown.";
-/** The server's wording for an unreadable flight log (REPLAY_UNREADABLE_NOTE in scene_payload.py). */
+/** The server's wording for an unreadable flight log (REPLAY_UNREADABLE_NOTE in scene_payload.py; drift-tested). */
 export const REPLAY_UNREADABLE_NOTE = "The simulated flight's log could not be read, so there is no replay.";
 
 const PART_GROUPS: readonly PartGroup[] = ["skin", "structure", "component"];
@@ -30,6 +38,8 @@ const CG_LENGTH = 3;
 const INDICES_PER_TRIANGLE = 3;
 
 class Malformed extends Error {}
+
+class TooLarge extends Error {}
 
 function bad(): never {
   throw new Malformed();
@@ -72,18 +82,19 @@ function group(raw: unknown): PartGroup {
   return PART_GROUPS.find((g) => g === raw) ?? bad();
 }
 
-/** A part that can be drawn exactly as given. Its mesh is decoded here only to check it (the engine decodes again). */
+/** A part that can be drawn exactly as given, its mesh decoded and checked. */
 function part(raw: unknown): ScenePart {
   const p = obj(raw);
   const massText = p.mass_text === null ? null : str(p.mass_text);
   const positionsB64 = str(p.positions_b64);
   const indicesB64 = str(p.indices_b64);
   const triangles = num(p.triangles);
+  const name = str(p.name);
+  const partGroup = group(p.group);
   // Throws (caught by readEach) on bad base64, a partial element, a non-finite position or a stray index.
-  const { indices } = decodeMesh(positionsB64, indicesB64);
+  const { positions, indices } = decodeMesh(positionsB64, indicesB64);
   if (indices.length !== triangles * INDICES_PER_TRIANGLE) bad();
-  return { name: str(p.name), group: group(p.group), mass_text: massText, positions_b64: positionsB64,
-    indices_b64: indicesB64, triangles };
+  return { name, group: partGroup, mass_text: massText, positions, indices, triangles };
 }
 
 function chip(raw: unknown): SceneChip {
@@ -142,13 +153,24 @@ function cg(raw: unknown): [number, number, number] {
   return [num(values[0]), num(values[1]), num(values[2])];
 }
 
+/** The triangles the parts declare; a count that is not a positive finite number adds nothing (that part drops). */
+function declaredTriangles(rawParts: readonly unknown[]): number {
+  return rawParts.reduce<number>((total, item) => {
+    const count = typeof item === "object" && item !== null ? (item as Json).triangles : undefined;
+    return typeof count === "number" && Number.isFinite(count) && count > 0 ? total + count : total;
+  }, 0);
+}
+
 function sceneData(raw: unknown): SceneData {
   const s = obj(raw);
   if (s.format_version !== SCENE_FORMAT_VERSION) bad();
   const cgM = cg(s.cg_m);
   const cgText = str(s.cg_text);
   const description = str(s.description);
-  const parts = readEach(list(s.parts), part);
+  const rawParts = list(s.parts);
+  // The server refuses such a model (N2); mirror it so a hostile body cannot make the page decode it.
+  if (declaredTriangles(rawParts) > MAX_SCENE_TRIANGLES) throw new TooLarge();
+  const parts = readEach(rawParts, part);
   const read = replayOrNull(s.replay);
   return {
     cg_m: cgM,
@@ -165,6 +187,7 @@ export function asSceneData(raw: unknown): SceneData {
   try {
     return sceneData(raw);
   } catch (error) {
+    if (error instanceof TooLarge) throw new ApiRequestError(0, "too_large", SCENE_TOO_LARGE_MESSAGE);
     if (!(error instanceof Malformed)) throw error;
     throw new ApiRequestError(0, "bad_response", BAD_RESPONSE_MESSAGE);
   }

@@ -5,14 +5,15 @@
 
 export type PartGroup = "skin" | "structure" | "component";
 
+/** A drawable part. The server's base64 `positions_b64` / `indices_b64` arrive here decoded and checked. */
 export interface ScenePart {
   name: string;
   group: PartGroup;
   mass_text: string | null;
-  /** Little-endian float32 xyz vertex positions in the CAD frame (x aft, y right, z up; metres). */
-  positions_b64: string;
-  /** Little-endian uint32 triangle indices into the positions. */
-  indices_b64: string;
+  /** Flat xyz vertex positions in the CAD frame (x aft, y right, z up; metres), decoded once by the guard. */
+  positions: Float32Array;
+  /** Triangle indices into the positions, decoded once by the guard; every index names a vertex. */
+  indices: Uint32Array;
   triangles: number;
 }
 
