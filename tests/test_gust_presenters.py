@@ -18,6 +18,7 @@ from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.state import FCSArtifacts, GustCaseResult
 from src.schemas.structure import FlutterRecord, GustLoadRecord, StructureChecks, TailGustRecord
 from src.tools.fabrication.structure_checks import NO_BALANCING_NOTE, TAIL_TORSION_NOTE
+from src.tools.structures.gust_basis import AEP83_EDITION as ED
 from src.tools.flight_control import flight_test as ft
 from src.tools.flight_control import sitl_validator as sv
 from src.ui import gate_text, presenters
@@ -86,7 +87,7 @@ def test_structure_rows_cite_the_sources_and_mark_advisory_surfaces() -> None:
     rows = presenters.structure_rows(CHECKS, n_limit=N_LIMIT)
     assert all(list(r) == ["Check", "Result", "Limit", "Status"] for r in rows)
     assert _row(rows, "Wing gust load factor at V_C ") == {
-        "Check": "Wing gust load factor at V_C (U 15.2 m/s, AEP-83 Ed A UL5.3)",
+        "Check": f"Wing gust load factor at V_C (U 15.2 m/s, {ED} UL5.3)",
         "Result": "n 4.60 at 18.0 m/s EAS (K_g 0.71, CS-VLA 341)", "Limit": "n_limit 4", "Status": "sizes the spar"}
     assert _row(rows, "Wing gust load factor at V_Cmax")["Status"] == "within n_limit"
     assert _row(rows, "htail gust panel load") == {
@@ -120,9 +121,24 @@ def test_the_gust_rating_is_shown_plainly_as_a_limit_on_the_design() -> None:
     rows = presenters.structure_rows(rated, n_limit=N_LIMIT, gust_rating_ms=9.1)
     assert rows[0] == {"Check": "Gust rating (a limit on this design)",
                        "Result": "rated to 9.1 m/s gust, below STANAG 4703's 15.2 m/s",
-                       "Limit": "AEP-83 Ed A UL5.3: 15.2 m/s at V_C", "Status": "rated below the standard"}
+                       "Limit": f"{ED} UL5.3: 15.2 m/s at V_C", "Status": "rated below the standard"}
     assert _row(rows, "Wing gust load factor at V_C ")["Check"] == (
-        "Wing gust load factor at V_C (U 9.1 m/s, AEP-83 Ed A UL5.3)")
+        "Wing gust load factor at V_C (U 9.1 m/s, design gust rating)")
+
+
+def test_a_rated_designs_v_cmax_gust_is_cited_as_rating_scaled() -> None:
+    """Review (Important): the rated V_C gust is the design's rating, the V_Cmax gust is scaled from AEP-83 UL5.3
+    (gust_loads.gust_velocities_ms), and the estimates sentence says so instead of quoting 15.2 / 7.6 m/s."""
+    vc, vcmax = CHECKS.wing_gust
+    rated = CHECKS.model_copy(update={"wing_gust": (vc.model_copy(update={"gust_ms": 9.1}),
+                                                    vcmax.model_copy(update={"gust_ms": 4.55}))})
+    rows = presenters.structure_rows(rated, n_limit=N_LIMIT, gust_rating_ms=9.1)
+    assert _row(rows, "Wing gust load factor at V_Cmax")["Check"] == (
+        f"Wing gust load factor at V_Cmax (U 4.5 m/s, rating-scaled from {ED} UL5.3)")
+    rated_text = " ".join(presenters.structure_estimates(9.1))
+    assert "gust rating, 9.1 m/s at V_C" in rated_text and "4.5 m/s at V_Cmax" in rated_text
+    assert "±15.2 m/s at V_C and ±7.6 m/s" not in rated_text
+    assert "±15.2 m/s at V_C and ±7.6 m/s at V_Cmax" in " ".join(presenters.structure_estimates(None))
 
 
 # --------------------------------------------------------------------------------------- gust case rows ---
@@ -164,7 +180,8 @@ def test_a_gust_record_saved_before_the_limits_and_characterisation_still_render
     row = presenters.gust_case_rows(_fcs(bare))[0]
     assert row["Peak bank"] == "2.9°" and row["Pitch range"] == "2.7° to 3.4°"
     assert row["Stall at window end"] == "no" and row["After the pulse (characterised)"] == "-"
-    assert row[f"Track recovery {REFERENCE}"] == "6.00 s"
+    assert row[f"Track recovery {REFERENCE}"] == "not recorded"  # never the 6 s window sentinel (review minor 1)
+    assert row[f"Altitude recovery {REFERENCE}"] == "not recorded"
 
 
 def test_fcs_rows_add_one_gust_row_when_the_cases_flew() -> None:
@@ -178,8 +195,9 @@ def test_fcs_rows_add_one_gust_row_when_the_cases_flew() -> None:
 
 
 def test_the_characterisation_note_names_its_source_and_says_not_gated() -> None:
-    note = presenters.GUST_CHARACTERISATION_NOTE
-    assert "AEP-83 UL47.4" in note and "characterise" in note and "not limits" in note
+    note = presenters.gust_flight_note(_fcs(*_nine()))
+    assert f"{ED} UL47.4" in note and f"{ED} UL5.3's 15.2 m/s" in note and "AEP-83 Ed A" not in note
+    assert "AEP-83 UL47.4" not in note and "characterise" in note and "not limits" in note
     assert "SRS 4.4" in note and "3 s" in note
 
 
@@ -277,13 +295,13 @@ def test_report_has_the_gust_and_flutter_section(tmp_path: Path) -> None:
     text = report.render(_inputs(tmp_path), NARRATIVE)
     section = text.split("## Gust loads and flutter\n", 1)[1].split("\n## ", 1)[0]
     assert text.index("## CAD, mass properties") < text.index("## Gust loads and flutter")
-    assert "Wing gust load factor at V_C (U 15.2 m/s, AEP-83 Ed A UL5.3)" in section
+    assert f"Wing gust load factor at V_C (U 15.2 m/s, {ED} UL5.3)" in section
     assert "≥ 1.22 V_D = 45.0 m/s TAS at 3000 m" in section and "n_limit 4" in section  # the default settings
     for phrase in ("0.5–3", "carbon spar alone", "K_gt", "downwash factor of 1", "balancing", "AEP-83 Ed. A"):
         assert phrase in section, phrase
     sitl = text.split(f"## {report.SECTION_SITL}\n", 1)[1].split("\n## ", 1)[0]
     assert "| Plant | Case |" in sitl and "In-pulse max alpha (characterised)" in sitl
-    assert "AEP-83 UL47.4" in sitl
+    assert f"{ED} UL47.4" in sitl
 
 
 def test_an_old_report_has_no_gust_section(tmp_path: Path) -> None:
@@ -313,4 +331,4 @@ def test_the_streamlit_panels_show_the_tables_and_the_notes() -> None:
     assert [s.value for s in at.subheader] == ["Gust loads and flutter", "Gust and crosswind cases (AUTO leg)"]
     assert len(at.dataframe) == 2
     captions = " ".join(c.value for c in at.caption)
-    assert "AEP-83 UL47.4" in captions and "TN 4197" in captions
+    assert f"{ED} UL47.4" in captions and "TN 4197" in captions

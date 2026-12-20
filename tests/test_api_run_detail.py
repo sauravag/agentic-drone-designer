@@ -412,5 +412,14 @@ def test_api_run_detail_returns_the_new_tables_verbatim(quick_run):
     tables, texts = run_detail._tables(view), run_detail._texts(view)
     assert tables["structure"] == table(presenters.structure_rows(CHECKS, n_limit=view.fabrication.n_limit))
     assert tables["gust_flight"] == table(presenters.gust_case_rows(view.fcs))
-    assert texts["structure_estimates"] == list(presenters.STRUCTURE_ESTIMATES)
-    assert texts["gust_characterisation"] == presenters.GUST_CHARACTERISATION_NOTE
+    assert texts["structure_estimates"] == list(presenters.structure_estimates(None))
+    assert texts["gust_characterisation"] == presenters.gust_flight_note(view.fcs)
+
+
+def test_a_kit_record_without_structure_checks_has_a_null_structure_table():
+    """Review minor 9: a CAD record without `structure_checks` (no kit, or saved before them) gives null."""
+    from tests.gate_fixtures import cad_artifacts
+
+    view = AgentRunView("converged", cad=cad_artifacts())
+    assert run_detail._tables(view)["structure"] is None
+    assert run_detail._texts(view)["structure_estimates"] is None
