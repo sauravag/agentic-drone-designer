@@ -1,0 +1,72 @@
+{
+  "cases": [
+    {
+      "seconds": 0,
+      "text": "0:00"
+    },
+    {
+      "seconds": -0.5,
+      "text": "0:00"
+    },
+    {
+      "seconds": -1,
+      "text": "-1:59"
+    },
+    {
+      "seconds": -75,
+      "text": "-2:45"
+    },
+    {
+      "seconds": 0.4,
+      "text": "0:00"
+    },
+    {
+      "seconds": 4.2,
+      "text": "0:04"
+    },
+    {
+      "seconds": 59,
+      "text": "0:59"
+    },
+    {
+      "seconds": 59.9,
+      "text": "0:59"
+    },
+    {
+      "seconds": 59.999,
+      "text": "0:59"
+    },
+    {
+      "seconds": 60,
+      "text": "1:00"
+    },
+    {
+      "seconds": 75,
+      "text": "1:15"
+    },
+    {
+      "seconds": 754.2,
+      "text": "12:34"
+    },
+    {
+      "seconds": 3599.9,
+      "text": "59:59"
+    },
+    {
+      "seconds": 3600,
+      "text": "60:00"
+    },
+    {
+      "seconds": 4500,
+      "text": "75:00"
+    },
+    {
+      "seconds": 3600.5,
+      "text": "60:00"
+    },
+    {
+      "seconds": 36000,
+      "text": "600:00"
+    }
+  ]
+}

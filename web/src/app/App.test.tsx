@@ -12,6 +12,7 @@ const BOOT_ROUTES: FakeRoutes = {
   "GET /api/schema": { status: 200, json: SCHEMA },
   "GET /api/references": { status: 200, json: REFERENCES },
   "GET /api/runs?page=1": { status: 200, json: RUN_PAGE },
+  "GET /api/jobs": { status: 200, json: { jobs: [] } },
 };
 
 beforeEach(() => {

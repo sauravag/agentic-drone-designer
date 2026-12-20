@@ -370,7 +370,7 @@ def fcs_rows(fcs: FCSArtifacts) -> list[dict[str, str]]:
     ]
     # a record saved before the steady offset was measured has no offset rows (not a 0 % that was never measured)
     entries: list[tuple[str, float, float, str]] = [(n, v, lim, u) for n, v, lim, u in candidates if v is not None]
-    rows = [{"Check": name, "Result": _fmt(value, unit), "Limit": f"< {_fmt(limit, unit)}",
+    rows = [{"Check": name, "Result": format_measure(value, unit), "Limit": f"< {format_measure(limit, unit)}",
              "Pass": "yes" if value < limit else "no"} for name, value, limit, unit in entries]
     rows.append({"Check": "Rate-gain scale / attempts", "Result": f"{fcs.gain_scale:.3f} / {fcs.attempts}",
                  "Limit": "", "Pass": "yes" if fcs.passed else "no"})
@@ -395,5 +395,6 @@ def _plant_row(case: PlantCaseResult) -> dict[str, str]:
     return {"Check": f"Plant: {case.case}", "Result": result, "Limit": "", "Pass": "yes" if passed else "no"}
 
 
-def _fmt(value: float, unit: str) -> str:
+def format_measure(value: float, unit: str) -> str:
+    """A measured value with its unit: a fraction prints as a percentage (unit "%"), anything else to 2 decimals."""
     return f"{value:.0%}" if unit == "%" else f"{value:.2f} {unit}"

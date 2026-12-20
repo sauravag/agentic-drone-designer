@@ -1,0 +1,87 @@
+/**
+ * Shared set-up for the Shell's tests (Shell.test.tsx and runMoment.test.tsx): routes, renderers, queries and the
+ * stream and request helpers they both use.
+ */
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, vi } from "vitest";
+
+import type { Meta } from "../api/types";
+import { Shell } from "../app/Shell";
+import { fakeFetch, type FakeRoutes } from "./fakeFetch";
+import type { ControlledSse } from "./fakeStream";
+import { RAW_JOB_EVENTS, REFERENCES, RUN_PAGE, SCHEMA, sseBody } from "./fixtures";
+
+export const ENDURANCE = "Endurance (h)";
+export const JOBS_PATH = "/api/jobs";
+export const HISTORY_PATH = "/api/runs?page=1";
+export const HISTORY: FakeRoutes = {
+  [`GET ${HISTORY_PATH}`]: { status: 200, json: RUN_PAGE },
+  [`GET ${JOBS_PATH}`]: { status: 200, json: { jobs: [] } },
+};
+export const EVENTS_J1 = "/api/jobs/j1/events";
+/** j1 is accepted and its stream replays the whole fixture run, ending on "done". */
+export const STARTED: FakeRoutes = {
+  "POST /api/runs": { status: 202, json: { job_id: "j1", clarification: null } },
+  [`GET ${EVENTS_J1}`]: { status: 200, sse: sseBody(RAW_JOB_EVENTS) },
+};
+export const FINISHED = "Design finished: Works";
+
+/** Registers the per-test set-up and tear-down every Shell test file needs. */
+export function useShellTestSetup(): void {
+  beforeEach(() => {
+    // jsdom has no layout, so it has no scrollIntoView; the thread calls it for each new entry.
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+}
+
+export function renderShell(meta: Meta, routes: FakeRoutes) {
+  const { calls } = fakeFetch({ ...HISTORY, ...routes });
+  const user = userEvent.setup();
+  render(<Shell meta={meta} schema={SCHEMA} references={REFERENCES} />);
+  return { calls, user };
+}
+
+export const sheet = (): HTMLElement => screen.getByRole("complementary", { name: "Mission sheet" });
+export const sheetDesign = (): HTMLElement => within(sheet()).getByRole("button", { name: "Design aircraft" });
+export const sheetToggle = (): HTMLElement => within(sheet()).getByRole("button", { name: "Fields" });
+// The sheet has a <header> too, so the top bar is found from its heading, the mission name.
+export const topBar = (): HTMLElement => screen.getByRole("heading", { level: 1 }).closest("header") as HTMLElement;
+export const finishedHeading = (): Promise<HTMLElement> => screen.findByRole("heading", { name: FINISHED });
+export const designingHeading = (): Promise<HTMLElement> => screen.findByRole("heading", { name: "Designing" });
+
+/** j1 is accepted and its stream stays open: the test pushes events into `sse`. */
+export function streaming(sse: ControlledSse): FakeRoutes {
+  return { ...STARTED, [`GET ${EVENTS_J1}`]: { response: () => sse.response() } };
+}
+
+/** Pushes the fixture events with these seqs into an open stream and lets the page apply them. */
+export async function pushEvents(sse: ControlledSse, from: number, to: number): Promise<void> {
+  await act(async () => {
+    sse.push(sseBody(RAW_JOB_EVENTS.filter((e) => e.seq >= from && e.seq <= to)));
+  });
+}
+
+/** Holds every answer for `path` until the returned release is called, so that call stays in flight. */
+export function holdRoute(path: string): () => void {
+  let release = (): void => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const routed = globalThis.fetch;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (input === path) await gate;
+    return routed(input, init);
+  });
+  return () => release();
+}
+
+export async function setField(user: ReturnType<typeof userEvent.setup>, label: string, text: string): Promise<void> {
+  const input = screen.getByLabelText(label);
+  await user.clear(input);
+  await user.type(input, text);
+  await user.tab();
+}

@@ -150,3 +150,75 @@ export interface ErrorBody {
   message: string;
   field_errors: string[];
 }
+
+// ---- job events (GET /api/jobs/{id}/events) ----------------------------------------------------------------------
+
+/** One parsed server-sent-events block: `id` is null when the block has none (a `clock` block). */
+export interface SseMessage {
+  id: string | null;
+  event: string;
+  data: string;
+}
+
+export interface PlannedStep {
+  step_id: string;
+  text: string;
+}
+
+export type CardTone = "ok" | "fail" | "info";
+
+export interface StageCardLine {
+  label: string;
+  value: string;
+}
+
+export interface StageCard {
+  stage: string;
+  title: string;
+  tone: CardTone;
+  headline: string;
+  lines: StageCardLine[];
+  notes: string[];
+}
+
+export type JobEvent =
+  | { seq: number; kind: "queued"; data: { position: number } }
+  | { seq: number; kind: "started"; data: { steps: PlannedStep[] } }
+  | {
+      seq: number;
+      kind: "step";
+      data: { step_id: string; index: number; total: number; text: string; label: string; elapsed_s: number; raw: string };
+    }
+  | { seq: number; kind: "log"; data: { text: string; elapsed_s: number | null } }
+  | { seq: number; kind: "stage"; data: { run_id: string; name: string; card: StageCard | null } }
+  | {
+      seq: number;
+      kind: "done";
+      data: { run_id: string | null; status: string; status_label: string; message: string | null; elapsed_s: number | null };
+    }
+  | { seq: number; kind: "error"; data: { error: string; message: string; elapsed_s: number | null } };
+
+export type TerminalEvent = Extract<JobEvent, { kind: "done" | "error" }>;
+
+/** The server's elapsed clock between steps. It has no id and no seq. */
+export interface ClockReading {
+  kind: "clock";
+  elapsed_s: number;
+}
+
+/** A job from GET /api/jobs: one that has not finished. */
+export interface ActiveJob {
+  job_id: string;
+  state: "queued" | "running";
+  run_id: string | null;
+  mission_name: string;
+}
+
+/** What the client needs from GET /api/runs/{id} to say how a run ended. */
+export interface RunStatusBody {
+  run_id: string;
+  status: string;
+  /** `summary.verdict.label` when the run produced a design, else null. */
+  status_label: string | null;
+  message: string | null;
+}

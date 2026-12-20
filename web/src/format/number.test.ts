@@ -66,3 +66,9 @@ test("formatFieldValue formats numbers and text, and copes with an unknown field
   expect(formatFieldValue(undefined, 3.25)).toBe("3.25");
   expect(formatFieldValue(undefined, false)).toBe("no");
 });
+
+test("formatFieldValue never shows [object Object] for an unknown choice value", () => {
+  const choice = buildSheetModel(SCHEMA).byKey.get("group_constraint");
+  expect(formatFieldValue(choice, { a: 1 })).toBe('{"a":1}');
+  expect(formatFieldValue(choice, [1, 2])).toBe("[1,2]");
+});

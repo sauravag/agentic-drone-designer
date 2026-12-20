@@ -1,0 +1,447 @@
+[
+  {
+    "seq": 0,
+    "kind": "queued",
+    "data": {
+      "position": 0
+    }
+  },
+  {
+    "seq": 1,
+    "kind": "started",
+    "data": {
+      "steps": [
+        {
+          "step_id": "size",
+          "text": "sizing the aircraft"
+        },
+        {
+          "step_id": "parts",
+          "text": "picking parts"
+        },
+        {
+          "step_id": "aero_cad",
+          "text": "building the 3D model and checking aerodynamics"
+        },
+        {
+          "step_id": "check",
+          "text": "checking the design"
+        },
+        {
+          "step_id": "flight",
+          "text": "flying the simulated test"
+        },
+        {
+          "step_id": "report",
+          "text": "finding fixes and writing the report"
+        }
+      ]
+    }
+  },
+  {
+    "seq": 2,
+    "kind": "step",
+    "data": {
+      "step_id": "size",
+      "index": 1,
+      "total": 6,
+      "label": "Step 1 of 6: sizing the aircraft · 0:00",
+      "text": "sizing the aircraft",
+      "elapsed_s": 0.4,
+      "raw": "run_sizing (iteration 0, overrides none)"
+    }
+  },
+  {
+    "seq": 3,
+    "kind": "log",
+    "data": {
+      "text": "<img src=x onerror=alert(1)>",
+      "elapsed_s": 0.5
+    }
+  },
+  {
+    "seq": 4,
+    "kind": "stage",
+    "data": {
+      "run_id": "20261219T101500Z-g1-demo",
+      "name": "requirements.json",
+      "card": null
+    }
+  },
+  {
+    "seq": 5,
+    "kind": "stage",
+    "data": {
+      "run_id": "20261219T101500Z-g1-demo",
+      "name": "sizing.json",
+      "card": {
+        "stage": "size",
+        "title": "Sizing",
+        "tone": "info",
+        "headline": "MTOW 4.20 kg, wingspan 2.10 m",
+        "lines": [
+          {
+            "label": "MTOW",
+            "value": "4.20 kg"
+          },
+          {
+            "label": "Wingspan",
+            "value": "2.10 m"
+          },
+          {
+            "label": "Wing area",
+            "value": "0.420 m²"
+          },
+          {
+            "label": "Battery mass",
+            "value": "1.10 kg"
+          },
+          {
+            "label": "Fuel mass",
+            "value": "0.00 kg"
+          },
+          {
+            "label": "Cruise power",
+            "value": "95 W"
+          }
+        ],
+        "notes": []
+      }
+    }
+  },
+  {
+    "seq": 6,
+    "kind": "step",
+    "data": {
+      "step_id": "parts",
+      "index": 2,
+      "total": 6,
+      "label": "Step 2 of 6: picking parts · 0:12",
+      "text": "picking parts",
+      "elapsed_s": 12.0,
+      "raw": "match_cots: selecting catalog components"
+    }
+  },
+  {
+    "seq": 7,
+    "kind": "stage",
+    "data": {
+      "run_id": "20261219T101500Z-g1-demo",
+      "name": "bom.json",
+      "card": {
+        "stage": "parts",
+        "title": "Parts",
+        "tone": "info",
+        "headline": "6 parts, 1.85 kg of hardware",
+        "lines": [
+          {
+            "label": "Motor",
+            "value": "Example 2216 motor"
+          },
+          {
+            "label": "Propeller",
+            "value": "10x5 folding"
+          },
+          {
+            "label": "ESC",
+            "value": "30 A ESC"
+          },
+          {
+            "label": "Battery",
+            "value": "4S 5000 mAh"
+          },
+          {
+            "label": "Servo",
+            "value": "9 g servo"
+          },
+          {
+            "label": "Autopilot",
+            "value": "Flight controller"
+          },
+          {
+            "label": "Hardware mass",
+            "value": "1.85 kg"
+          }
+        ],
+        "notes": []
+      }
+    }
+  },
+  {
+    "seq": 8,
+    "kind": "step",
+    "data": {
+      "step_id": "aero_cad",
+      "index": 3,
+      "total": 6,
+      "label": "Step 3 of 6: building the 3D model and checking aerodynamics · 0:30",
+      "text": "building the 3D model and checking aerodynamics",
+      "elapsed_s": 30.0,
+      "raw": "OpenVSP is building the model"
+    }
+  },
+  {
+    "seq": 9,
+    "kind": "stage",
+    "data": {
+      "run_id": "20261219T101500Z-g1-demo",
+      "name": "aero.json",
+      "card": {
+        "stage": "aero_cad",
+        "title": "Aerodynamics (VSPAERO)",
+        "tone": "info",
+        "headline": "Cruise L/D 13.8",
+        "lines": [
+          {
+            "label": "Lift-to-drag (L/D)",
+            "value": "13.8"
+          },
+          {
+            "label": "Zero-lift drag (CD0)",
+            "value": "0.0310"
+          },
+          {
+            "label": "Pitch stiffness (Cmα)",
+            "value": "-1.20 /rad"
+          },
+          {
+            "label": "Yaw stiffness (Cnβ)",
+            "value": "0.080 /rad"
+          },
+          {
+            "label": "Neutral point (X_np)",
+            "value": "0.120 m"
+          }
+        ],
+        "notes": []
+      }
+    }
+  },
+  {
+    "seq": 10,
+    "kind": "step",
+    "data": {
+      "step_id": "check",
+      "index": 4,
+      "total": 6,
+      "label": "Step 4 of 6: checking the design · 4:10",
+      "text": "checking the design",
+      "elapsed_s": 250.0,
+      "raw": "design_critic: checking the design"
+    }
+  },
+  {
+    "seq": 11,
+    "kind": "stage",
+    "data": {
+      "run_id": "20261219T101500Z-g1-demo",
+      "name": "critic_log.json",
+      "card": {
+        "stage": "check",
+        "title": "Design check 1",
+        "tone": "fail",
+        "headline": "1 of 5 checks failed: Endurance",
+        "lines": [
+          {
+            "label": "Endurance",
+            "value": "fail: 1.4 h against the 2.0 h asked"
+          },
+          {
+            "label": "Stall speed",
+            "value": "pass: 11.2 m/s"
+          },
+          {
+            "label": "Static margin",
+            "value": "pass: 8 % of the chord"
+          },
+          {
+            "label": "Wing loading",
+            "value": "pass: 41 N/m²"
+          },
+          {
+            "label": "Climb rate",
+            "value": "pass: 2.6 m/s"
+          }
+        ],
+        "notes": [
+          "Add 0.3 kg of battery"
+        ]
+      }
+    }
+  },
+  {
+    "seq": 12,
+    "kind": "step",
+    "data": {
+      "step_id": "size",
+      "index": 1,
+      "total": 6,
+      "label": "Step 1 of 6: sizing the aircraft (attempt 2 of up to 9) · 4:20",
+      "text": "sizing the aircraft (attempt 2 of up to 9)",
+      "elapsed_s": 260.0,
+      "raw": "run_sizing (iteration 1, overrides battery_mass_kg)"
+    }
+  },
+  {
+    "seq": 13,
+    "kind": "stage",
+    "data": {
+      "run_id": "20261219T101500Z-g1-demo",
+      "name": "sizing.json",
+      "card": {
+        "stage": "size",
+        "title": "Sizing",
+        "tone": "info",
+        "headline": "MTOW 4.55 kg, wingspan 2.20 m",
+        "lines": [
+          {
+            "label": "MTOW",
+            "value": "4.55 kg"
+          },
+          {
+            "label": "Wingspan",
+            "value": "2.20 m"
+          },
+          {
+            "label": "Wing area",
+            "value": "0.450 m²"
+          },
+          {
+            "label": "Battery mass",
+            "value": "1.40 kg"
+          },
+          {
+            "label": "Fuel mass",
+            "value": "0.00 kg"
+          },
+          {
+            "label": "Cruise power",
+            "value": "98 W"
+          }
+        ],
+        "notes": []
+      }
+    }
+  },
+  {
+    "seq": 14,
+    "kind": "step",
+    "data": {
+      "step_id": "check",
+      "index": 4,
+      "total": 6,
+      "label": "Step 4 of 6: checking the design · 8:20",
+      "text": "checking the design",
+      "elapsed_s": 500.0,
+      "raw": "design_critic: checking the design"
+    }
+  },
+  {
+    "seq": 15,
+    "kind": "stage",
+    "data": {
+      "run_id": "20261219T101500Z-g1-demo",
+      "name": "critic_log.json",
+      "card": {
+        "stage": "check",
+        "title": "Design check 2",
+        "tone": "ok",
+        "headline": "Every check passed",
+        "lines": [
+          {
+            "label": "Endurance",
+            "value": "pass: 2.1 h"
+          },
+          {
+            "label": "Stall speed",
+            "value": "pass: 11.6 m/s"
+          },
+          {
+            "label": "Static margin",
+            "value": "pass: 8 % of the chord"
+          },
+          {
+            "label": "Wing loading",
+            "value": "pass: 42 N/m²"
+          },
+          {
+            "label": "Climb rate",
+            "value": "pass: 2.5 m/s"
+          }
+        ],
+        "notes": []
+      }
+    }
+  },
+  {
+    "seq": 16,
+    "kind": "step",
+    "data": {
+      "step_id": "flight",
+      "index": 5,
+      "total": 6,
+      "label": "Step 5 of 6: flying the simulated test · 8:40",
+      "text": "flying the simulated test",
+      "elapsed_s": 520.0,
+      "raw": "Running the simulated flight test"
+    }
+  },
+  {
+    "seq": 17,
+    "kind": "stage",
+    "data": {
+      "run_id": "20261219T101500Z-g1-demo",
+      "name": "sitl_report.json",
+      "card": {
+        "stage": "flight",
+        "title": "Simulated flight test",
+        "tone": "ok",
+        "headline": "Passed on attempt 2 of 2",
+        "lines": [
+          {
+            "label": "Attempt 1",
+            "value": "rate gains ×1.000: missed roll overshoot 24 % (limit < 20 %)"
+          },
+          {
+            "label": "Attempt 2",
+            "value": "rate gains ×0.800: passed"
+          }
+        ],
+        "notes": []
+      }
+    }
+  },
+  {
+    "seq": 18,
+    "kind": "step",
+    "data": {
+      "step_id": "report",
+      "index": 6,
+      "total": 6,
+      "label": "Step 6 of 6: finding fixes and writing the report · 11:40",
+      "text": "finding fixes and writing the report",
+      "elapsed_s": 700.0,
+      "raw": "compile_report: writing the report"
+    }
+  },
+  {
+    "seq": 19,
+    "kind": "stage",
+    "data": {
+      "run_id": "20261219T101500Z-g1-demo",
+      "name": "viewer.html",
+      "card": null
+    }
+  },
+  {
+    "seq": 20,
+    "kind": "done",
+    "data": {
+      "run_id": "20261219T101500Z-g1-demo",
+      "status": "converged",
+      "message": null,
+      "status_label": "Works",
+      "elapsed_s": 754.2
+    }
+  }
+]

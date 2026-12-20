@@ -1,11 +1,12 @@
 import { vi } from "vitest";
 
-/** One canned answer: `json` is sent as a JSON body, `text` as a raw body (an HTML error page, say). */
-export interface FakeRoute {
-  status: number;
-  json?: unknown;
-  text?: string;
-}
+/**
+ * One canned answer: `json` is sent as a JSON body, `text` as a raw body (an HTML error page, say), `sse` as a
+ * `text/event-stream` body. `response` builds the whole Response itself (a `ControlledSse`, say).
+ */
+export type FakeRoute =
+  | { status: number; json?: unknown; text?: string; sse?: string }
+  | { response: () => Response };
 
 export interface FakeCall {
   method: string;
@@ -50,6 +51,12 @@ function parseBody(body: RequestInit["body"]): unknown {
 }
 
 function toResponse(route: FakeRoute): Response {
+  if ("response" in route) {
+    return route.response();
+  }
+  if (route.sse !== undefined) {
+    return new Response(route.sse, { status: route.status, headers: { "Content-Type": "text/event-stream" } });
+  }
   if (route.json !== undefined) {
     return new Response(JSON.stringify(route.json), {
       status: route.status,
