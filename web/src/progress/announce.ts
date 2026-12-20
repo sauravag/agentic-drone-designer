@@ -10,7 +10,7 @@ import type { ProgressState } from "./progressState";
 
 export const ANNOUNCE_MIN_GAP_MS = 10_000;
 const RECONNECTED_TEXT = "Reconnected.";
-const QUEUED_TEXT = "Waiting for the current run to finish.";
+export const QUEUED_TEXT = "Waiting for the current run to finish.";
 
 export interface Announcement {
   text: string;

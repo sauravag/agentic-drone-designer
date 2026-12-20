@@ -1,0 +1,25 @@
+.designing h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.designing-current { font-weight: 600; }
+.progress-steps { padding-left: 1.25rem; }
+.progress-step-current { font-weight: 600; }
+.progress-step-done, .progress-step-pending { color: var(--muted); }
+.step-status { color: var(--muted); font-weight: 400; }
+.stage-cards { display: grid; gap: 0.75rem; margin: 1rem 0; }
+.stage-card {
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--line2);
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+  background: var(--card);
+}
+.stage-card-ok { border-left-color: var(--green); }
+.stage-card-fail { border-left-color: var(--red); }
+.stage-card h3 { margin: 0 0 0.25rem; font-size: 1rem; }
+.stage-card-tone { margin: 0; font-weight: 600; }
+.stage-card dl { margin: 0.5rem 0 0; }
+.stage-card-line { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.stage-card-line dt { color: var(--muted); }
+.stage-card-line dd { margin: 0; }
+.connection-notice { border: 1px solid var(--line2); border-radius: 6px; padding: 0.5rem 0.75rem; }
+.technical-log summary { cursor: pointer; }
+.technical-log ol { overflow-x: auto; font-size: 0.8125rem; }
