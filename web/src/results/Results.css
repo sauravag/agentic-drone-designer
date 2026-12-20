@@ -17,3 +17,113 @@
   padding-left: 20px;
   overflow-wrap: anywhere;
 }
+
+.chart {
+  margin: 8px 0;
+}
+
+.chart-title {
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.chart-svg {
+  display: block;
+  width: 100%;
+  max-width: 480px;
+  height: auto;
+  background: var(--card2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.chart-line {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.chart-line-roll_deg {
+  stroke: var(--chart-1);
+}
+
+.chart-line-pitch_deg {
+  stroke: var(--chart-2);
+  stroke-dasharray: 5 3;
+}
+
+.chart-zero {
+  stroke: var(--line2);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.chart-note {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.mass-bar {
+  display: flex;
+  height: 16px;
+  gap: 2px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--card2);
+}
+
+.mass-list {
+  margin: 8px 0 0;
+}
+
+.mass-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+}
+
+.mass-row dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mass-row dd {
+  margin: 0;
+  color: var(--muted);
+}
+
+.swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.cost-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cost-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  padding: 4px 0;
+}
+
+.cost-text {
+  color: var(--muted);
+}
+
+.cost-bar {
+  grid-column: 1 / -1;
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--chart-1);
+}
