@@ -24,6 +24,7 @@ import { buildAssumptionGroups } from "../sheet/assumptionModel";
 import { MissionAssumptions } from "../sheet/MissionAssumptions";
 import { MissionSheet } from "../sheet/MissionSheet";
 import { editsFor } from "../sheet/payloadFill";
+import { countOf } from "../format/text";
 import { buildSheetModel } from "../sheet/sheetModel";
 import { Thread } from "../thread/Thread";
 import { withServerErrors } from "./serverFieldErrors";
@@ -46,7 +47,7 @@ export interface ShellProps {
 function fieldsSetText(state: MissionState): string {
   const count = fieldsSetCount(state);
   if (count === 0) return "all at default";
-  return `${count} field${count === 1 ? "" : "s"} set`;
+  return `${countOf(count, "field")} set`;
 }
 
 interface MomentViewProps {
@@ -92,7 +93,9 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
   const draftName = missionNameOf(state.values);
   // The run's own name while one is on screen (a resumed run's may differ from the draft's), else the draft's.
   const shownName = moment.kind === "setup" ? draftName : moment.missionName;
-  const watchingJobId = moment.kind === "designing" ? moment.jobId : null;
+  // The run on screen: designing, or its outcome (its row is current while the jobs list still has it).
+  const watchingJobId = moment.kind === "designing" ? moment.jobId
+    : moment.kind === "ended" ? moment.ended.outcome.jobId : null;
   const designButton = (
     // While a parse is in flight there is no problem to show: the reason says to wait.
     <DesignButton blocker={gate.blocker} busy={design.busy} onStart={() => void design.onStart()}
@@ -107,7 +110,7 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
     <div className="shell" data-sheet={design.sheetCollapsed ? "collapsed" : "open"}>
       <LeftRail draftName={draftName} history={history.items} historyError={history.error}
         historyHasMore={history.hasMore} meta={meta} onNewDesign={design.newDesign}
-        activeJobs={activeJobs.jobs} activeJobsError={activeJobs.error} watchingJobId={watchingJobId}
+        activeJobs={activeJobs.jobs} activeJobsError={activeJobs.error} watchingJobId={watchingJobId} isDraftCurrent={isSetup}
         onWatch={design.onWatch} />
       <div className="shell-center">
         <TopBar missionName={shownName} draft={isSetup} design={isSetup ? designButton : null} />

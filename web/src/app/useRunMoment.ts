@@ -15,7 +15,8 @@ import type { RunHistory } from "../rail/useRunHistory";
 import type { ActiveJobs } from "../run/useActiveJobs";
 import type { DesignGate } from "../run/useDesignGate";
 import { useStartRun } from "../run/useStartRun";
-import { MISSION_NAME_KEY, type SheetModel } from "../sheet/sheetModel";
+import { focusFieldById } from "../run/focusField";
+import { fieldInputId, MISSION_NAME_KEY, type SheetModel } from "../sheet/sheetModel";
 import { splitFieldErrors, type ServerFieldErrors } from "./serverFieldErrors";
 
 /** Phase 3 has no follow-ups to a running design (Phase 5 adds them), so the designing moment locks both inputs. */
@@ -101,25 +102,39 @@ export interface RunMomentInput {
   history: RunHistory;
 }
 
-/** The collapsible sheet, and a blocked Design press that must open it before it can show the first problem. */
-function useSheetCollapse(showFirstProblem: () => boolean) {
+/** What to focus once the sheet has expanded: the first problem (a blocked Design) or the sheet's first field (Back). */
+type PendingFocus = "firstProblem" | "firstField" | null;
+
+/** The collapsible sheet, and the presses that must open it before they can move focus into it. */
+function useSheetCollapse(showFirstProblem: () => boolean, model: SheetModel) {
   const [sheetCollapsed, setSheetCollapsed] = useState(false);
-  const [isFocusPending, setFocusPending] = useState(false);
+  const [pendingFocus, setPendingFocus] = useState<PendingFocus>(null);
 
   useEffect(() => {
-    if (!isFocusPending || sheetCollapsed) return;
-    setFocusPending(false);
-    showFirstProblem();
-  }, [isFocusPending, sheetCollapsed, showFirstProblem]);
+    if (pendingFocus === null || sheetCollapsed) return;
+    setPendingFocus(null);
+    if (pendingFocus === "firstProblem") {
+      showFirstProblem();
+      return;
+    }
+    const firstKey = model.sections[0]?.fields[0]?.key;
+    if (firstKey !== undefined) focusFieldById(fieldInputId(firstKey));
+  }, [pendingFocus, sheetCollapsed, showFirstProblem, model]);
 
   const onBlocked = useCallback((): void => {
     if (showFirstProblem()) return;
     setSheetCollapsed(false);
-    setFocusPending(true);
+    setPendingFocus("firstProblem");
   }, [showFirstProblem]);
 
+  /** Opens the sheet and, once its fields are on the page (and editable), focuses the first one. */
+  const openAtFirstField = useCallback((): void => {
+    setSheetCollapsed(false);
+    setPendingFocus("firstField");
+  }, []);
+
   const toggleSheet = useCallback((): void => setSheetCollapsed((collapsed) => !collapsed), []);
-  return { sheetCollapsed, setSheetCollapsed, onBlocked, toggleSheet };
+  return { sheetCollapsed, setSheetCollapsed, onBlocked, toggleSheet, openAtFirstField };
 }
 
 export function useRunMoment(input: RunMomentInput) {
@@ -127,8 +142,8 @@ export function useRunMoment(input: RunMomentInput) {
   const run = useStartRun();
   const [moment, setMoment] = useState<Moment>(SETUP);
   const [serverErrors, setServerErrors] = useState<ServerFieldErrors>(NO_SERVER_ERRORS);
-  const sheet = useSheetCollapse(gate.showFirstProblem);
-  const { setSheetCollapsed } = sheet;
+  const sheet = useSheetCollapse(gate.showFirstProblem, model);
+  const { setSheetCollapsed, openAtFirstField } = sheet;
   const { refresh: refreshJobs } = activeJobs;
   const { refresh: refreshHistory } = history;
 
@@ -188,10 +203,11 @@ export function useRunMoment(input: RunMomentInput) {
     refreshJobs();
   }, [refreshHistory, refreshJobs]);
 
+  // The Back button unmounts with the panel, so focus moves into the sheet it opens, never to <body>.
   const backToSheet = useCallback((): void => {
     setMoment(SETUP);
-    setSheetCollapsed(false);
-  }, [setSheetCollapsed]);
+    openAtFirstField();
+  }, [openAtFirstField]);
 
   const newDesign = (): void => {
     // Stops watching and cancels a parse, preview or start still in flight; their late answers are dropped. A run

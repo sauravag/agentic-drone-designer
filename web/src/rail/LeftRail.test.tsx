@@ -47,6 +47,7 @@ function renderRail(options: RailOptions = {}): void {
       activeJobs={options.activeJobs ?? []}
       activeJobsError={options.activeJobsError ?? null}
       watchingJobId={options.watchingJobId ?? null}
+      isDraftCurrent={(options.watchingJobId ?? null) === null}
       onWatch={options.onWatch ?? (() => undefined)}
     />,
   );
@@ -275,6 +276,13 @@ test("only one item is current: watching a job takes it from the draft", () => {
   expect(draft).not.toHaveAttribute("aria-current");
 });
 
+test("nothing is current while a run's outcome is shown and its row is gone: never the draft", () => {
+  render(<LeftRail draftName="New mission" history={[]} historyError={null} historyHasMore={false} meta={META_HOST}
+    onNewDesign={() => undefined} activeJobs={[]} activeJobsError={null} watchingJobId={null} isDraftCurrent={false}
+    onWatch={() => undefined} />);
+  expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(0);
+});
+
 test("the draft is current when no job is watched", () => {
   renderRail({ activeJobs: [RUNNING_JOB] });
   expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(1);
@@ -287,7 +295,8 @@ test("choosing Watch moves focus to the watched row, as its button unmounts", as
     onNewDesign: () => undefined, activeJobs: jobs, activeJobsError: null };
   function Harness(): JSX.Element {
     const [watching, setWatching] = useState<string | null>(null);
-    return <LeftRail {...props} watchingJobId={watching} onWatch={(job) => setWatching(job.job_id)} />;
+    return <LeftRail {...props} watchingJobId={watching} isDraftCurrent={watching === null}
+      onWatch={(job) => setWatching(job.job_id)} />;
   }
   render(<Harness />);
   await user.click(screen.getByRole("button", { name: "Watch Coastal patrol (running)" }));
@@ -299,11 +308,11 @@ test("choosing Watch moves focus to the watched row, as its button unmounts", as
 test("a watched job chosen elsewhere (auto-resume) leaves focus where it was", () => {
   const props = { draftName: "New mission", history: [], historyError: null, historyHasMore: false, meta: META_HOST,
     onNewDesign: () => undefined, activeJobs: [RUNNING_JOB, QUEUED_JOB], activeJobsError: null, onWatch: () => undefined };
-  const { rerender } = render(<LeftRail {...props} watchingJobId={null} />);
+  const { rerender } = render(<LeftRail {...props} watchingJobId={null} isDraftCurrent />);
   const newDesign = screen.getByRole("button", { name: "New design" });
   newDesign.focus();
 
-  rerender(<LeftRail {...props} watchingJobId={RUNNING_JOB.job_id} />);
+  rerender(<LeftRail {...props} watchingJobId={RUNNING_JOB.job_id} isDraftCurrent={false} />);
 
   expect(screen.getByText("Coastal patrol · Running")).not.toHaveFocus();
   expect(newDesign).toHaveFocus();

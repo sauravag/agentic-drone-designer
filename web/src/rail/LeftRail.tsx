@@ -174,11 +174,14 @@ export interface LeftRailProps {
   activeJobsError: string | null;
   /** The job the run screen is showing, if any: it reads as current instead of offering Watch. */
   watchingJobId: string | null;
+  /** True in setup only: while a run or its outcome is on screen the draft is not what is shown. */
+  isDraftCurrent: boolean;
   onWatch: (job: ActiveJob) => void;
 }
 
 export function LeftRail(props: LeftRailProps): JSX.Element {
-  const { draftName, history, historyError, historyHasMore, meta, onNewDesign, activeJobs, activeJobsError, watchingJobId, onWatch } = props;
+  const { draftName, history, historyError, historyHasMore, meta, onNewDesign, activeJobs, activeJobsError, watchingJobId, isDraftCurrent,
+    onWatch } = props;
   const designsId = useId();
   return (
     <nav className="rail" aria-labelledby={designsId}>
@@ -189,7 +192,7 @@ export function LeftRail(props: LeftRailProps): JSX.Element {
       </button>
       <h2 id={designsId} className="rail-label">Designs</h2>
       <ul className="rail-list" aria-labelledby={designsId}>
-        <li className={watchingJobId === null ? "rail-item is-current" : "rail-item"} aria-current={watchingJobId === null ? "true" : undefined}>
+        <li className={isDraftCurrent ? "rail-item is-current" : "rail-item"} aria-current={isDraftCurrent ? "true" : undefined}>
           <span className="rail-dot" data-tone="neutral" aria-hidden="true" />
           <span className="rail-name">{nameOrUntitled(draftName)}</span>
         </li>

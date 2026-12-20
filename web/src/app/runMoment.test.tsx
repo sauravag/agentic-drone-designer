@@ -120,6 +120,33 @@ test("composer and sheet stay locked until Back to the mission sheet", async () 
   expect(screen.getByText("Draft")).toBeInTheDocument();
 });
 
+test("Back to the mission sheet puts focus on the sheet's first field, never on body", async () => {
+  const { user } = renderShell(META_DOCKER, STARTED);
+  await user.click(sheetDesign());
+  await finishedHeading();
+  expect(sheetToggle()).toHaveAttribute("aria-expanded", "false");
+
+  await user.click(screen.getByRole("button", { name: BACK_TO_SHEET }));
+
+  await waitFor(() => expect(screen.getByLabelText("Mission name")).toHaveFocus());
+  expect(document.activeElement).not.toBe(document.body);
+});
+
+test("while an outcome is shown the draft is never current; the ended job's row is, while it is listed", async () => {
+  let jobsCalls = 0;
+  // Mount: none. The start's refresh: j1. The outcome's refresh (and any later): none.
+  const { user } = renderShell(META_HOST, { ...STARTED,
+    [`GET ${JOBS_PATH}`]: () => ({ status: 200, json: { jobs: ++jobsCalls === 2 ? [COASTAL_J1] : [] } }) });
+  await user.click(sheetDesign());
+  await finishedHeading();
+
+  await waitFor(() => expect(screen.queryByText("Coastal patrol · Running")).not.toBeInTheDocument());
+  expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(0);
+  await user.click(screen.getByRole("button", { name: BACK_TO_SHEET }));
+  const draft = within(screen.getByRole("list", { name: "Designs" })).getByRole("listitem");
+  expect(draft).toHaveAttribute("aria-current", "true");
+});
+
 test("New design while a run streams stops watching and lists it under Running now", async () => {
   const streams = [new ControlledSse(), new ControlledSse()];
   let opened = 0;
