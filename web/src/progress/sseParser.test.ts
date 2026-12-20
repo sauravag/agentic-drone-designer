@@ -45,6 +45,20 @@ describe("createSseParser", () => {
     expect(createSseParser().push("event: step\nid: 3\n\n")).toEqual([]);
   });
 
+  test("an empty event name dispatches as message", () => {
+    expect(createSseParser().push("event:\ndata: x\n\n")[0]!.event).toBe("message");
+  });
+
+  test("an id containing NUL is ignored", () => {
+    expect(createSseParser().push("id: 4\u00005\nevent: a\ndata: x\n\n")[0]!.id).toBeNull();
+  });
+
+  test("a leading BOM on the first chunk is stripped, and only there", () => {
+    const parser = createSseParser();
+    expect(parser.push("\uFEFFevent: a\ndata: x\n\n")).toEqual([{ id: null, event: "a", data: "x" }]);
+    expect(parser.push("\uFEFFdata: y\n\n")).toEqual([]);
+  });
+
   test("a final event with no blank line is never dispatched", () => {
     expect(createSseParser().push("id: 1\nevent: step\ndata: x\n")).toEqual([]);
   });
@@ -82,6 +96,47 @@ describe("readEventStream", () => {
     expect([messages, bytes]).toEqual([[], 2]);
   });
 
+  test("a BOM at the start of the body is stripped", async () => {
+    const sse = new ControlledSse();
+    const { messages } = await collect(sse, () => {
+      sse.push(new Uint8Array([0xef, 0xbb, 0xbf, ...BYTES.encode("event: a\ndata: x\n\n")]));
+      sse.close();
+    });
+    expect(messages).toEqual([{ id: null, event: "a", data: "x" }]);
+  });
+
+  test("after an abort mid-chunk no message is delivered, the body is cancelled and the lock released", async () => {
+    const sse = new ControlledSse();
+    const body = sse.response().body!;
+    const controller = new AbortController();
+    const got: string[] = [];
+    const done = readEventStream(body, (m) => { got.push(m.data); controller.abort(); }, () => undefined, controller.signal);
+    sse.push("data: one\n\ndata: two\n\n");
+    await done;
+    expect(got).toEqual(["one"]);
+    expect(sse.cancelled).toBe(true);
+    expect(body.locked).toBe(false);
+  });
+
+  test("an abort while the stream is quiet ends the read and cancels the body", async () => {
+    const sse = new ControlledSse();
+    const body = sse.response().body!;
+    const controller = new AbortController();
+    const done = readEventStream(body, () => undefined, () => undefined, controller.signal);
+    controller.abort();
+    await done;
+    expect([sse.cancelled, body.locked]).toEqual([true, false]);
+  });
+
+  test("a throwing onMessage rejects, cancels the body and releases the lock", async () => {
+    const sse = new ControlledSse();
+    const body = sse.response().body!;
+    const done = readEventStream(body, () => { throw new Error("boom"); }, () => undefined);
+    sse.push("data: x\n\n");
+    await expect(done).rejects.toThrow("boom");
+    expect([sse.cancelled, body.locked]).toEqual([true, false]);
+  });
+
   test("rejects when the read fails", async () => {
     const sse = new ControlledSse();
     const done = readEventStream(sse.response().body!, () => undefined, () => undefined);
@@ -94,6 +149,22 @@ describe("ControlledSse", () => {
   test("is a text/event-stream response with the given status", () => {
     const res = new ControlledSse().response(503);
     expect([res.status, res.headers.get("Content-Type")]).toEqual([503, "text/event-stream"]);
+  });
+
+  test("push, close and fail do nothing after close()", async () => {
+    const sse = new ControlledSse();
+    const reader = sse.response().body!.getReader();
+    sse.close();
+    expect(() => { sse.push("x"); sse.close(); sse.fail(); }).not.toThrow();
+    expect((await reader.read()).done).toBe(true);
+  });
+
+  test("push, close and fail do nothing after fail()", async () => {
+    const sse = new ControlledSse();
+    const reader = sse.response().body!.getReader();
+    sse.fail();
+    expect(() => { sse.push("x"); sse.close(); sse.fail(); }).not.toThrow();
+    await expect(reader.read()).rejects.toThrow("network");
   });
 
   test("push, close and fail do nothing once the reader cancelled", async () => {

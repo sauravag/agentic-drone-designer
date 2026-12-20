@@ -2,6 +2,7 @@
 export class ControlledSse {
   private controller: ReadableStreamDefaultController<Uint8Array> | null = null;
   private isCancelled = false;
+  private isEnded = false;
   private readonly encoder = new TextEncoder();
 
   /** True once the reader cancelled the body (an abort, or the reader giving up). */
@@ -27,16 +28,22 @@ export class ControlledSse {
   }
 
   close(): void {
-    this.whileOpen((c) => c.close());
+    this.whileOpen((c) => {
+      this.isEnded = true;
+      c.close();
+    });
   }
 
   fail(): void {
-    this.whileOpen((c) => c.error(new TypeError("network")));
+    this.whileOpen((c) => {
+      this.isEnded = true;
+      c.error(new TypeError("network"));
+    });
   }
 
-  /** After a cancel, a late event from the "server" must not throw: it has nowhere to go. */
+  /** After a cancel, a close or a failure, a late call from the "server" must not throw: it has nowhere to go. */
   private whileOpen(act: (controller: ReadableStreamDefaultController<Uint8Array>) => void): void {
-    if (this.isCancelled || this.controller === null) return;
+    if (this.isCancelled || this.isEnded || this.controller === null) return;
     act(this.controller);
   }
 }

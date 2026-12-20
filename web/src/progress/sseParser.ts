@@ -23,6 +23,7 @@ interface Block {
 }
 
 const DEFAULT_EVENT = "message";
+const BOM = "\uFEFF";
 
 function emptyBlock(): Block {
   return { event: DEFAULT_EVENT, id: null, data: [] };
@@ -35,9 +36,9 @@ function applyField(block: Block, line: string): Block {
   const value = raw.startsWith(" ") ? raw.slice(1) : raw;
   switch (name) {
     case "event":
-      return { ...block, event: value };
+      return { ...block, event: value === "" ? DEFAULT_EVENT : value };
     case "id":
-      return { ...block, id: value };
+      return value.includes("\u0000") ? block : { ...block, id: value };
     case "data":
       return { ...block, data: [...block.data, value] };
     default:
@@ -49,7 +50,9 @@ export function createSseParser(): SseParser {
   let line = "";
   let block = emptyBlock();
   let skipLf = false;
+  let isFirstChunk = true;
 
+  // No cap on a line's length: the server frames and caps its own output.
   function endLine(out: SseMessage[]): void {
     if (line === "") {
       if (block.data.length > 0) {
@@ -65,7 +68,9 @@ export function createSseParser(): SseParser {
   return {
     push(text) {
       const out: SseMessage[] = [];
-      for (const ch of text) {
+      const input = isFirstChunk && text.startsWith(BOM) ? text.slice(1) : text;
+      if (text !== "") isFirstChunk = false;
+      for (const ch of input) {
         if (skipLf) {
           skipLf = false;
           if (ch === "\n") continue;
@@ -85,24 +90,36 @@ export function createSseParser(): SseParser {
 /**
  * Reads a fetch body to its end, decoding UTF-8 in stream mode so a character split across chunks survives.
  * `onBytes` fires for every chunk (heartbeats too), so a caller can tell a quiet connection from a dead one.
- * Resolves when the stream ends; rejects when a read rejects.
+ * Resolves when the stream ends or `signal` aborts (no message is delivered after the abort); rejects when a read
+ * or `onMessage` throws. The body is cancelled and its lock released on every way out but a normal end.
  */
 export async function readEventStream(
   body: ReadableStream<Uint8Array>,
   onMessage: (message: SseMessage) => void,
   onBytes: () => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   const reader = body.getReader();
   const decoder = new TextDecoder("utf-8");
   const parser = createSseParser();
+  const cancel = (): void => void reader.cancel().catch(() => undefined);
+  signal?.addEventListener("abort", cancel);
   try {
     for (;;) {
+      if (signal?.aborted) return cancel();
       const { done, value } = await reader.read();
-      if (done) return;
+      if (done || signal?.aborted) return;
       onBytes();
-      parser.push(decoder.decode(value, { stream: true })).forEach(onMessage);
+      for (const message of parser.push(decoder.decode(value, { stream: true }))) {
+        if (signal?.aborted) return cancel();
+        onMessage(message);
+      }
     }
+  } catch (error) {
+    cancel();
+    throw error;
   } finally {
+    signal?.removeEventListener("abort", cancel);
     reader.releaseLock();
   }
 }
