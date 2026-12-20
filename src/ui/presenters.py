@@ -10,7 +10,7 @@ from typing import Any, Final, Mapping, Optional, Sequence
 
 from pydantic import ValidationError
 
-from src.agent.critic import iteration_label
+from src.agent.critic import gates_with_flight_gust, iteration_label  # noqa: F401 (the gate row: re-exported)
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W
 from src.schemas.components import SelectedBOM
@@ -30,9 +30,8 @@ from src.tools.flight_control.runtime import (MAX_OVERSHOOT, MAX_SETTLING_S, MAX
 from src.tools.sizing.topology import EXPERIMENTAL_GROUP_NOTE, is_experimental_group
 from src.tools.structures.gust_loads import rating_warning
 from src.ui.cost_presenters import COST_COLUMN, cost_cell, cost_total_cell
-from src.ui.gust_presenters import (GUST_CHARACTERISATION_NOTE, STRUCTURE_ESTIMATES,  # noqa: F401 (re-exported)
-                                    gates_with_flight_gust, gust_case_rows, gust_summary_row,
-                                    kit_structure_rows, structure_rows)
+from src.ui.gust_presenters import (gust_case_rows, gust_flight_note, gust_summary_row,  # noqa: F401 (re-exported)
+                                    kit_structure_rows, rated_flight_text, structure_estimates, structure_rows)
 from src.ui.plain_labels import FIELD_LABELS, FLIGHT_CONTROLLER_NAMES  # noqa: F401 (re-exported: the form's labels)
 from src.ui.run_files import downloadable_files, read_report  # noqa: F401 (re-exported: the run folder's files)
 from src.units import WH_TO_J

@@ -1,13 +1,14 @@
 """Display rows for the gust loads, the flutter estimates and the SITL gust cases (gust-flutter Task 16).
 
 Shared by the report, the Streamlit tabs and the web API (re-exported by `presenters`). Every figure is read from the
-record (`StructureChecks`, `GustCaseResult` with the limits it was judged against) or quoted from a cited constant;
-nothing is recomputed. The gust-case characterisation is labelled as such and never as a limit (user ruling
-2026-12-19: a case fails only on attitude or a stall still present at the end of the window).
+record (`StructureChecks`, `GustCaseResult` with the limits it was judged against, `FCSArtifacts.gust_rating_flown_ms`)
+or quoted from a cited constant; nothing is recomputed. The gust-case characterisation is labelled as such and never
+as a limit (user ruling 2026-12-19: a case fails only on attitude or a stall still present at the end of the window).
+A gust-rated design's gusts are cited as its rating (user ruling 2026-12-20: it flies its own rating).
 """
-from typing import Any, Final, Mapping, Optional, Sequence
+from typing import Final, Optional
 
-from src.agent.critic import FLUTTER_NO_FIX_RECORDED, flight_gust_gate, gates_as_dicts, outside_range
+from src.agent.critic import FLUTTER_NO_FIX_RECORDED, outside_range
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.state import CADArtifacts, FCSArtifacts, GustCaseResult, SizingOutput
 from src.schemas.structure import FlutterRecord, GustLoadRecord, StructureChecks, TailGustRecord
@@ -15,17 +16,18 @@ from src.tools.flight_control.runtime import MAX_SETTLING_S
 from src.tools.structures.gust_basis import (AEP83_EDITION, CROSSWIND_KT, FLUTTER_MARGIN_ON_VD, GUST_GRADIENT_CHORDS,
                                             GUST_UDE_AT_VC_MS, GUST_UDE_AT_VCMAX_MS, TN4197_PANEL_AR_RANGE,
                                             TN4197_THICKNESS_RANGE)
-from src.tools.structures.gust_loads import DOWNWASH_FACTOR, KGT_UPPER_BOUND, rating_warning
+from src.tools.structures.gust_loads import DOWNWASH_FACTOR, KGT_UPPER_BOUND, gust_velocities_ms, rating_warning
 from src.units import PERCENT
 
-FLIGHT_GUST_GATE: Final[str] = "flight_gust"
 NO_FIGURE: Final[str] = "-"
+NOT_RECORDED: Final[str] = "not recorded"
+UL5_3: Final[str] = f"{AEP83_EDITION} UL5.3"
 _AR_MIN, _AR_MAX = TN4197_PANEL_AR_RANGE
 _TC_MIN, _TC_MAX = TN4197_THICKNESS_RANGE
 
 # The flagged estimates behind the gust and flutter table (the record's own notes add the tail GJ and the balancing
-# load); each quotes the constant it describes.
-STRUCTURE_ESTIMATES: Final[tuple[str, ...]] = (
+# load); each quotes the constant it describes. `structure_estimates` adds the gust velocities' sentence.
+_FIXED_ESTIMATES: Final[tuple[str, ...]] = (
     f"Flutter speeds are NACA TN 4197 (Martin, 1958) Eq. 18 estimates, a 'crude' bending-torsion criterion. Its Fig. 4 "
     f"is calibrated on missile-fin panels of aspect ratio {_AR_MIN:g}–{_AR_MAX:g} and t/c "
     f"{_TC_MIN * PERCENT:g}–{_TC_MAX * PERCENT:g} %; UAV wing panels usually lie above that range (the underlying "
@@ -37,21 +39,51 @@ STRUCTURE_ESTIMATES: Final[tuple[str, ...]] = (
     "yaw radius of gyration can be estimated (conservative).",
     f"The horizontal tail's gust increment uses a downwash factor of {DOWNWASH_FACTOR:g} (1 - dε/dα): no downwash "
     "model exists (conservative).",
-    f"Gust velocities are {AEP83_EDITION} UL5.3 values, ±{GUST_UDE_AT_VC_MS:g} m/s at V_C and "
-    f"±{GUST_UDE_AT_VCMAX_MS:g} m/s at V_Cmax (later editions are not public).",
 )
-GUST_CHARACTERISATION_NOTE: Final[str] = (
-    "Characterisation, not limits (AEP-83 UL47.4: 'characterise' the gust response): the in-pulse alpha, the alpha "
-    "peak after the pulse with its time above the stall alpha, and the track and altitude recovery times are reported "
-    "only. A case fails only on bank or pitch outside the flown limits, or a stall still present at the end of the "
-    f"window. The recovery reference is the SRS 4.4 settling time, {MAX_SETTLING_S:g} s. The vertical and lateral "
-    f"gusts are {AEP83_EDITION} UL5.3's {GUST_UDE_AT_VC_MS:g} m/s 1-cosine gusts at V_C with a "
-    f"{GUST_GRADIENT_CHORDS:g}-chord gradient (CS-VLA 333(c)); the {CROSSWIND_KT:g} kt crosswind is borrowed from "
-    "CS-VLA 233(a) (no small-UAS value exists).")
 CHARACTERISED: Final[str] = "(characterised)"
 RECOVERY_REFERENCE: Final[str] = f"(characterised; {MAX_SETTLING_S:g} s reference, not gated)"
 GUST_SUMMARY_CHECK: Final[str] = "Gust and crosswind cases (AUTO leg)"
 GUST_SUMMARY_LIMIT: Final[str] = "bank and pitch within the flown limits; no stall at the end of the window"
+GATED_COLUMNS: Final[tuple[str, ...]] = ("Peak bank", "Pitch range", "Stall at window end")
+CHARACTERISED_COLUMNS: Final[tuple[str, ...]] = (
+    f"In-pulse max alpha {CHARACTERISED}", f"After the pulse {CHARACTERISED}", f"Track recovery {RECOVERY_REFERENCE}",
+    f"Altitude recovery {RECOVERY_REFERENCE}")
+
+
+def structure_estimates(gust_rating_ms: Optional[float]) -> tuple[str, ...]:
+    """The flagged estimates, ending with the gust velocities: AEP-83 UL5.3's, or a gust-rated design's rating with
+    its V_Cmax gust scaled in the same proportion (`gust_velocities_ms`)."""
+    if gust_rating_ms is None:
+        gusts = (f"Gust velocities are {UL5_3} values, ±{GUST_UDE_AT_VC_MS:g} m/s at V_C and "
+                 f"±{GUST_UDE_AT_VCMAX_MS:g} m/s at V_Cmax (later editions are not public).")
+    else:
+        at_vc, at_vcmax = gust_velocities_ms(gust_rating_ms)
+        gusts = (f"Gust velocities are the design's gust rating, {at_vc:.1f} m/s at V_C, and {at_vcmax:.1f} m/s at "
+                 f"V_Cmax, scaled in the same proportion from {UL5_3}'s {GUST_UDE_AT_VC_MS:g} / "
+                 f"{GUST_UDE_AT_VCMAX_MS:g} m/s (later editions are not public).")
+    return (*_FIXED_ESTIMATES, gusts)
+
+
+def rated_flight_text(fcs: Optional[FCSArtifacts]) -> Optional[str]:
+    """E.g. "flown at its 9.1 m/s gust rating, not the standard's 15.2 m/s"; None when the standard's gust flew."""
+    if fcs is None or fcs.gust_rating_flown_ms is None:
+        return None
+    return f"flown at its {fcs.gust_rating_flown_ms:.1f} m/s gust rating, not the standard's {GUST_UDE_AT_VC_MS:g} m/s"
+
+
+def gust_flight_note(fcs: FCSArtifacts) -> str:
+    """The note under the gust-case table: the characterisation is not a limit, and which gusts were flown."""
+    rated = rated_flight_text(fcs)
+    gusts = (f"{UL5_3}'s {GUST_UDE_AT_VC_MS:g} m/s" if rated is None
+             else f"{fcs.gust_rating_flown_ms:.1f} m/s")
+    flown = "" if rated is None else f", {rated}"
+    return (f"Characterisation, not limits ({AEP83_EDITION} UL47.4: 'characterise' the gust response): the in-pulse "
+            "alpha, the alpha peak after the pulse with its time above the stall alpha, and the track and altitude "
+            "recovery times are reported only. A case fails only on bank or pitch outside the flown limits, or a "
+            f"stall still present at the end of the window. The recovery reference is the SRS 4.4 settling time, "
+            f"{MAX_SETTLING_S:g} s. The vertical and lateral gusts are {gusts} 1-cosine gusts at V_C with a "
+            f"{GUST_GRADIENT_CHORDS:g}-chord gradient (CS-VLA 333(c)){flown}; the {CROSSWIND_KT:g} kt crosswind is "
+            "borrowed from CS-VLA 233(a) (no small-UAS value exists) and is not scaled by a gust rating.")
 
 
 # ------------------------------------------------------------------------------------------ structure rows ---
@@ -61,16 +93,29 @@ def _row(check: str, result: str, limit: str = "", status: str = "") -> dict[str
 
 def _rating_row(gust_rating_ms: float) -> dict[str, str]:
     return _row("Gust rating (a limit on this design)", rating_warning(gust_rating_ms),
-                f"AEP-83 Ed A UL5.3: {GUST_UDE_AT_VC_MS:g} m/s at V_C", "rated below the standard")
+                f"{UL5_3}: {GUST_UDE_AT_VC_MS:g} m/s at V_C", "rated below the standard")
 
 
-def _wing_gust_row(record: GustLoadRecord, n_limit: Optional[float]) -> dict[str, str]:
+def _gust_source(record: GustLoadRecord, rated: bool) -> str:
+    """Where the case's gust comes from: UL5.3, or on a rated design its rating (V_C) and the scaled V_Cmax gust."""
+    if not rated:
+        return UL5_3
+    return "design gust rating" if record.case == "V_C" else f"rating-scaled from {UL5_3}"
+
+
+def _n_limit_text(n_limit: Optional[float], recorded: bool) -> str:
+    if n_limit is None:
+        return "n_limit not recorded"
+    return f"n_limit {n_limit:g}" + ("" if recorded else " (default; no fabrication settings recorded)")
+
+
+def _wing_gust_row(record: GustLoadRecord, n_limit: Optional[float], recorded: bool, rated: bool) -> dict[str, str]:
     """One wing gust case against the run's limit load factor; above it, the gust case sizes the spar
     (`tubes.wing_design_load_factor` takes the larger)."""
     status = "" if n_limit is None else "sizes the spar" if record.load_factor > n_limit else "within n_limit"
-    return _row(f"Wing gust load factor at {record.case} (U {record.gust_ms:.1f} m/s, AEP-83 Ed A UL5.3)",
+    return _row(f"Wing gust load factor at {record.case} (U {record.gust_ms:.1f} m/s, {_gust_source(record, rated)})",
                 f"n {record.load_factor:.2f} at {record.speed_ms:.1f} m/s EAS (K_g {record.alleviation:.2f}, "
-                "CS-VLA 341)", "n_limit not recorded" if n_limit is None else f"n_limit {n_limit:g}", status)
+                "CS-VLA 341)", _n_limit_text(n_limit, recorded), status)
 
 
 def _tail_gust_row(record: TailGustRecord) -> dict[str, str]:
@@ -99,25 +144,27 @@ def _flutter_row(record: FlutterRecord, altitude_m: float) -> dict[str, str]:
                 f"≥ {FLUTTER_MARGIN_ON_VD:g} V_D = {record.required_ms:.1f} m/s TAS at {altitude_m:.0f} m", status)
 
 
-def structure_rows(checks: StructureChecks, n_limit: Optional[float] = None,
-                   gust_rating_ms: Optional[float] = None) -> list[dict[str, str]]:
+def structure_rows(checks: StructureChecks, n_limit: Optional[float] = None, gust_rating_ms: Optional[float] = None,
+                   n_limit_recorded: bool = True) -> list[dict[str, str]]:
     """Check / Result / Limit / Status: the gust rating (a gust-rated design), the wing gust cases against the run's
-    `n_limit` (FabricationSettings; "not recorded" without it), each tail's gust load against R35, each surface's
-    flutter estimate against 1.22 V_D, then the record's notes."""
+    `n_limit` (FabricationSettings; "not recorded" without it, labelled the default when the run recorded no
+    settings), each tail's gust load against R35, each surface's flutter estimate against 1.22 V_D, then the notes."""
+    rated = gust_rating_ms is not None
     return [*([_rating_row(gust_rating_ms)] if gust_rating_ms is not None else []),
-            *(_wing_gust_row(r, n_limit) for r in checks.wing_gust),
+            *(_wing_gust_row(r, n_limit, n_limit_recorded, rated) for r in checks.wing_gust),
             *(_tail_gust_row(r) for r in checks.tail_gust),
             *(_flutter_row(r, checks.altitude_m) for r in checks.flutter),
             *(_row("Note", note) for note in checks.notes)]
 
 
-def kit_structure_rows(cad: Optional[CADArtifacts], settings: FabricationSettings,
-                       sizing: Optional[SizingOutput]) -> Optional[list[dict[str, str]]]:
+def kit_structure_rows(cad: Optional[CADArtifacts], settings: FabricationSettings, sizing: Optional[SizingOutput],
+                       settings_recorded: bool = True) -> Optional[list[dict[str, str]]]:
     """`structure_rows` for a run (the Streamlit tab and the web API): its fabrication settings' n_limit and the
     design's gust rating; None without the checks (no kit, or a record saved before them)."""
     if cad is None or cad.structure_checks is None:
         return None
-    return structure_rows(cad.structure_checks, settings.n_limit, sizing.gust_rating_ms if sizing else None)
+    return structure_rows(cad.structure_checks, settings.n_limit, sizing.gust_rating_ms if sizing else None,
+                          settings_recorded)
 
 
 # ------------------------------------------------------------------------------------------ gust case rows ---
@@ -148,31 +195,36 @@ def _after_pulse(case: GustCaseResult) -> str:
 
 
 def _recovery(time_s: float, settled: Optional[bool], residual_m: Optional[float]) -> str:
-    if settled is False:
+    """The recovery time when it settled; a record saved without the settled flag cannot tell a time from the window
+    sentinel (STEP_HOLD_S when it never settled), so it reads "not recorded"."""
+    if settled is None:
+        return NOT_RECORDED
+    if not settled:
         residual = "" if residual_m is None else f" (residual {residual_m:.2f} m)"
         return f"not settled in {time_s:.1f} s{residual}"
     return f"{time_s:.2f} s"
 
 
-def _gust_figures(case: GustCaseResult) -> dict[str, str]:
-    """The case's figures: the gated ones against the limits it carries, then the characterisation."""
-    return {"Peak bank": _bank(case), "Pitch range": _pitch(case), "Stall at window end": _stall(case),
-            f"In-pulse max alpha {CHARACTERISED}": f"{case.max_alpha_deg:.1f}°",
-            f"After the pulse {CHARACTERISED}": _after_pulse(case),
-            f"Track recovery {RECOVERY_REFERENCE}": _recovery(case.track_recovery_s, case.track_settled,
-                                                             case.track_residual_m),
-            f"Altitude recovery {RECOVERY_REFERENCE}": _recovery(case.altitude_recovery_s, case.altitude_settled,
-                                                                case.altitude_residual_m)}
+def _gated_figures(case: GustCaseResult) -> dict[str, str]:
+    """The figures the case is judged on, each against the limit it carries (`GATED_COLUMNS`)."""
+    return dict(zip(GATED_COLUMNS, (_bank(case), _pitch(case), _stall(case))))
+
+
+def _characterised_figures(case: GustCaseResult) -> dict[str, str]:
+    """The figures reported only (`CHARACTERISED_COLUMNS`)."""
+    return dict(zip(CHARACTERISED_COLUMNS, (
+        f"{case.max_alpha_deg:.1f}°", _after_pulse(case),
+        _recovery(case.track_recovery_s, case.track_settled, case.track_residual_m),
+        _recovery(case.altitude_recovery_s, case.altitude_settled, case.altitude_residual_m))))
 
 
 def _gust_row(case: GustCaseResult) -> dict[str, str]:
     """One plant x case; a case not flown or not scored shows its error and no figures (its metrics are zeros)."""
-    figures = _gust_figures(case)
+    gated, characterised = _gated_figures(case), _characterised_figures(case)
     if case.error is not None:
-        figures = dict.fromkeys(figures, NO_FIGURE)
-    gated, characterised = list(figures.items())[:3], list(figures.items())[3:]
-    return {"Plant": case.plant, "Case": case.case, **dict(gated), "Pass": "yes" if case.passed else "no",
-            **dict(characterised), "Note": case.error or case.detail or ""}
+        gated, characterised = dict.fromkeys(gated, NO_FIGURE), dict.fromkeys(characterised, NO_FIGURE)
+    return {"Plant": case.plant, "Case": case.case, **gated, "Pass": "yes" if case.passed else "no",
+            **characterised, "Note": case.error or case.detail or ""}
 
 
 def gust_case_rows(fcs: FCSArtifacts) -> list[dict[str, str]]:
@@ -181,21 +233,12 @@ def gust_case_rows(fcs: FCSArtifacts) -> list[dict[str, str]]:
 
 
 def gust_summary_row(fcs: FCSArtifacts) -> Optional[dict[str, str]]:
-    """The SITL table's one gust row (`fcs_rows`); None when the gust cases were not flown."""
+    """The SITL table's one gust row (`fcs_rows`), saying when a gust-rated design flew its rating; None when the gust
+    cases were not flown."""
     if fcs.gust_passed is None:
         return None
     passed = sum(1 for case in fcs.gust_cases if case.passed)
-    return {"Check": GUST_SUMMARY_CHECK, "Result": f"{passed} of {len(fcs.gust_cases)} passed",
+    rated = rated_flight_text(fcs)
+    return {"Check": GUST_SUMMARY_CHECK,
+            "Result": f"{passed} of {len(fcs.gust_cases)} passed" + ("" if rated is None else f" ({rated})"),
             "Limit": GUST_SUMMARY_LIMIT, "Pass": "yes" if fcs.gust_passed else "no"}
-
-
-# ---------------------------------------------------------------------------------------- the gate row ---
-def gates_with_flight_gust(gates: Sequence[Mapping[str, Any]],
-                           fcs: Optional[FCSArtifacts]) -> tuple[Mapping[str, Any], ...]:
-    """The gates with the flight-gust row added when the record flew the gust cases and the gates lack it: the critic
-    sees SITL only on a failure, so a passing run would otherwise show no row (Task 15 concern 1). Records without the
-    gust cases come back unchanged."""
-    gate = flight_gust_gate(fcs)
-    if gate is None or any(g.get("name") == FLIGHT_GUST_GATE for g in gates):
-        return tuple(gates)
-    return (*gates, *gates_as_dicts([gate]))

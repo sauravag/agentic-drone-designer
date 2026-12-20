@@ -19,6 +19,7 @@ from typing import Any, Final, Literal, Mapping, Optional, TypeVar
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from src.agent.critic import gates_with_flight_gust
 from src.fs_atomic import write_text_atomic
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM
@@ -28,7 +29,6 @@ from src.schemas.fpv_requirements import FpvRequirements, load_requirements
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, RunLineage, SizingOutput
 from src.ui.agent_service import STATUS_ERROR, AgentRunView
-from src.ui.gust_presenters import gates_with_flight_gust
 from src.ui.results_summary import VERDICT_LABELS
 
 logger = logging.getLogger(__name__)
@@ -287,6 +287,7 @@ def load_run_view(run_dir: Path) -> AgentRunView:
     facts: Mapping[str, Any] = summary or {}
     log, gates = _last_gates(run_dir)
     fcs = _load_stage(run_dir, "fcs.json", FCSArtifacts, FCS_PATH_FIELDS)
+    fabrication = _load_stage(run_dir, "fabrication.json", FabricationSettings)
     report_name = _optional_text(facts.get("report"))
     return AgentRunView(
         status=status, message=FAILED_RUN_MESSAGE if status == STATUS_ERROR else None,
@@ -302,8 +303,7 @@ def load_run_view(run_dir: Path) -> AgentRunView:
         report_path=run_dir / report_name if report_name else None, used_llm=bool(facts.get("used_llm", False)),
         design_assumptions=(_load_stage(run_dir, "assumptions.json", DesignAssumptions)
                             or DEFAULT_ASSUMPTIONS),
-        fabrication=(_load_stage(run_dir, "fabrication.json", FabricationSettings)
-                     or DEFAULT_FABRICATION),
+        fabrication=fabrication or DEFAULT_FABRICATION, fabrication_recorded=fabrication is not None,
         explorer_mode=_optional_text(facts.get("explorer_mode")) or "none",
         options=_dicts(read_json(run_dir / "options.json")),
         options_explanation=_optional_text(facts.get("options_explanation")),

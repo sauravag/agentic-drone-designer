@@ -72,12 +72,12 @@ def _cost_panel(view: AgentRunView) -> None:
 def structure_panel(view: AgentRunView) -> None:
     """The kit's gust loads and flutter estimates under the CAD rows, with their flagged estimates; nothing without
     them (no kit, or a record saved before them)."""
-    rows = presenters.kit_structure_rows(view.cad, view.fabrication, view.sizing)
+    rows = presenters.kit_structure_rows(view.cad, view.fabrication, view.sizing, view.fabrication_recorded)
     if rows is None:
         return
     st.subheader("Gust loads and flutter")
     st.dataframe(rows, hide_index=True, width="stretch")
-    st.caption(" ".join(presenters.STRUCTURE_ESTIMATES))
+    st.caption(" ".join(presenters.structure_estimates(view.sizing.gust_rating_ms if view.sizing else None)))
 
 
 def gust_panel(view: AgentRunView) -> None:
@@ -86,7 +86,7 @@ def gust_panel(view: AgentRunView) -> None:
         return
     st.subheader("Gust and crosswind cases (AUTO leg)")
     st.dataframe(presenters.gust_case_rows(view.fcs), hide_index=True, width="stretch")
-    st.caption(presenters.GUST_CHARACTERISATION_NOTE)
+    st.caption(presenters.gust_flight_note(view.fcs))
 
 
 def gate_sentence_panel(view: AgentRunView) -> None:

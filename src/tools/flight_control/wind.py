@@ -66,14 +66,16 @@ def _air_from_the_right(heading_deg: float) -> Vector3:
     return (-math.cos(right_rad), -math.sin(right_rad), 0.0)
 
 
-def wind_events(heading_deg: float, mean_chord_m: float,
-                airspeed_ms: float) -> tuple[WindEvent, WindEvent, WindEvent]:
-    """The three cases in flight order: a vertical gust up and a lateral gust from the right of the leg (both U_de
-    at V_C, AEP-83 UL5.3), then a steady crosswind from the right (CS-VLA 233(a) 10 kt, borrowed)."""
+def wind_events(heading_deg: float, mean_chord_m: float, airspeed_ms: float,
+                gust_ms: float = GUST_UDE_AT_VC_MS) -> tuple[WindEvent, WindEvent, WindEvent]:
+    """The three cases in flight order: a vertical gust up and a lateral gust from the right of the leg (both
+    `gust_ms`: U_de at V_C, AEP-83 UL5.3, or a gust-rated design's rating, user ruling 2026-12-20), then a steady
+    crosswind from the right (CS-VLA 233(a) 10 kt, borrowed; never scaled by a rating)."""
+    _require_positive("gust", gust_ms)
     duration: float = gust_duration_s(mean_chord_m, airspeed_ms)
     from_right: Vector3 = _air_from_the_right(heading_deg)
-    return (WindEvent("vertical_gust", GUST_UDE_AT_VC_MS, duration, AIR_MOVING_UP_NED),
-            WindEvent("lateral_gust", GUST_UDE_AT_VC_MS, duration, from_right),
+    return (WindEvent("vertical_gust", gust_ms, duration, AIR_MOVING_UP_NED),
+            WindEvent("lateral_gust", gust_ms, duration, from_right),
             WindEvent("crosswind", CROSSWIND_MS, 0.0, from_right))
 
 

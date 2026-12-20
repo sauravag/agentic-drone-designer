@@ -21,6 +21,7 @@ from src.tools.structures.flutter import WING_SURFACE as WING
 from src.tools.structures.gust_basis import FLUTTER_MARGIN_ON_VD
 from src.units import PERCENT
 from src.ui.agent_service import AgentRunView
+from src.ui.gust_presenters import rated_flight_text
 from src.ui.plain_labels import AIRFRAME_WORDS
 
 TECHNICAL_LABEL: Final[str] = "(technical)"
@@ -274,8 +275,10 @@ def _flight_gust(gate: Mapping[str, Any], view: AgentRunView) -> str:
     """The SITL gust gate: held, breached (the case names), or not flown or not scored (never worded as a breach)."""
     if gate.get("gated") is False or gate.get("status") == "not gated":
         return "Gust and crosswind flight: not run."
+    rated = rated_flight_text(view.fcs)  # a gust-rated design flew its own rating (ruling 2026-12-20)
+    flown = "" if rated is None else f" ({rated})"
     if gate.get("passed"):
-        return "The aircraft held the AUTO leg through the gust and crosswind cases."
+        return f"The aircraft held the AUTO leg through the gust and crosswind cases{flown}."
     breached, unflown = gust_failures(view.fcs)
     if not breached and not unflown:  # no record with the gate (it was not kept): the gate's names, neutrally
         return f"The gust and crosswind flight failed: {_named(gate)}."
@@ -284,7 +287,7 @@ def _flight_gust(gate: Mapping[str, Any], view: AgentRunView) -> str:
     names = ", ".join(dict.fromkeys(c.case for c in unflown))
     if not breached:  # never worded as a breach: nothing went past a limit (review, Task 15)
         return f"{count} gust case{plural} could not be flown or scored ({names})."
-    held = f"The aircraft did not hold the AUTO leg through the gust or crosswind: {', '.join(breached)}"
+    held = f"The aircraft did not hold the AUTO leg through the gust or crosswind{flown}: {', '.join(breached)}"
     return f"{held}; {count} more gust case{plural} could not be flown or scored ({names})." if count else f"{held}."
 
 

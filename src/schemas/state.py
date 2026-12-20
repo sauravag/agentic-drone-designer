@@ -415,6 +415,9 @@ class FCSArtifacts(_Frozen):
     # saved before them, or a run with them off). Left out of the record then, so older outputs are unchanged.
     gust_cases: tuple[GustCaseResult, ...] = Field((), exclude_if=lambda value: not value)
     gust_passed: Optional[bool] = Field(None, exclude_if=lambda value: value is None)
+    # The V_C gust a gust-rated design flew instead of AEP-83 UL5.3's (its `SizingOutput.gust_rating_ms`, user ruling
+    # 2026-12-20). None, and left out of the record, for the standard's gust and in records saved before it.
+    gust_rating_flown_ms: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
 
 
 class RunLineage(_Frozen):

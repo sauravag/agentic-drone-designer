@@ -35,6 +35,7 @@ from src.tools.flight_control.runtime import MAX_SETTLING_S
 from src.tools.flight_control.sitl_bridge import EARTH_RADIUS_M
 from src.tools.flight_control.step_metrics import SETTLING_BAND, StepAnalysisError
 from src.tools.flight_control.wind import WIND_CASES, WindCase, WindEvent, wind_events
+from src.tools.structures.gust_basis import GUST_UDE_AT_VC_MS
 
 if TYPE_CHECKING:
     from src.tools.flight_control.sitl_bridge import BridgeStats
@@ -56,9 +57,11 @@ NO_WIND_START: Final[str] = "no wind start in the final flight"
 
 @dataclass(frozen=True)
 class GustFlightFacts:
-    """What the leg needs from the design: the mean chord (the gust length) and the airspeed it flies."""
+    """What the leg needs from the design: the mean chord (the gust length), the airspeed it flies, and the V_C gust it
+    flies (AEP-83 UL5.3's, or a gust-rated design's rating: `sitl_validator.gust_leg_facts`)."""
     mean_chord_m: float
     airspeed_ms: float
+    gust_ms: float = GUST_UDE_AT_VC_MS
 
 
 @dataclass(frozen=True)
@@ -178,7 +181,7 @@ def fly_gust_leg(pilot: SitlPilot, params: Mapping[str, float], facts: GustFligh
         raise SitlFlightError("no position from ArduPilot (GLOBAL_POSITION_INT) to start the gust leg from")
     for channel in STICK_CHANNELS:
         pilot.rc[channel] = PWM_TRIM
-    events = wind_events(pilot.heading_deg, facts.mean_chord_m, facts.airspeed_ms)
+    events = wind_events(pilot.heading_deg, facts.mean_chord_m, facts.airspeed_ms, facts.gust_ms)
     distance_m: float = params["AIRSPEED_MAX"] * leg_duration_s(max(e.duration_s for e in events))
     upload_leg(pilot, leg_waypoint(pilot.lat_deg, pilot.lon_deg, pilot.heading_deg, distance_m), pilot.alt_m)
     pilot.set_mode("AUTO")

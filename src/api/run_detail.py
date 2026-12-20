@@ -70,7 +70,7 @@ def _summary(view: AgentRunView) -> Optional[dict[str, Any]]:
 def _tables(view: AgentRunView) -> dict[str, Optional[dict[str, Any]]]:
     sizing, cost = view.sizing, view.cost
     match = sizing.propulsion_match if sizing is not None else None
-    structure = presenters.kit_structure_rows(view.cad, view.fabrication, sizing)
+    structure = presenters.kit_structure_rows(view.cad, view.fabrication, sizing, view.fabrication_recorded)
     return {
         "sizing": pairs(presenters.sizing_summary(sizing)) if sizing else None,
         "phases": table(presenters.phase_rows(sizing)) if sizing else None,
@@ -90,6 +90,7 @@ def _tables(view: AgentRunView) -> dict[str, Optional[dict[str, Any]]]:
 
 def _texts(view: AgentRunView) -> dict[str, Any]:
     req = view.requirements
+    rating = view.sizing.gust_rating_ms if view.sizing else None
     return {
         "experimental_banner": presenters.experimental_banner(view.sizing) if view.sizing else None,
         "kit_summary": presenters.kit_summary(view.cad, view.fabrication) if view.cad else None,
@@ -98,9 +99,10 @@ def _texts(view: AgentRunView) -> dict[str, Any]:
         "avionics_summary": presenters.avionics_summary(req, view.design_assumptions) if req else None,
         "non_convergence": view.non_convergence or None,
         # gust-flutter Task 16 (additive): the notes under the structure and gust-flight tables, null without them
-        "structure_estimates": (list(presenters.STRUCTURE_ESTIMATES)
+        "structure_estimates": (list(presenters.structure_estimates(rating))
                                 if view.cad and view.cad.structure_checks else None),
-        "gust_characterisation": presenters.GUST_CHARACTERISATION_NOTE if view.fcs and view.fcs.gust_cases else None,
+        # says when a gust-rated design flew its own rating (ruling 2026-12-20); the fcs table's gust row says so too
+        "gust_characterisation": presenters.gust_flight_note(view.fcs) if view.fcs and view.fcs.gust_cases else None,
         "warnings": list(view.warnings),
         "assumptions": list(view.assumptions),
     }

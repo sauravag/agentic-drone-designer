@@ -55,6 +55,7 @@ from src.tools.flight_control.sitl_bridge import Home, JsonPhysicsBridge
 from src.tools.flight_control.step_metrics import StepAnalysisError, StepResponse, altitude_loss_m, analyse_step
 from src.tools.sizing import layouts
 from src.tools.sizing.layouts import StaticMarginBand
+from src.tools.structures.gust_loads import gust_velocities_ms
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +94,9 @@ class SitlConfig:
     binary: str = ARDUPLANE_BINARY
     extra_params: Mapping[str, float] = field(default_factory=lambda: MappingProxyType({}))  # SITL-only, on top
     gust_cases: bool = False  # fly the AUTO gust leg after the doublets (off: the flight is unchanged)
+    # A gust-rated design's V_C gust (`SizingOutput.gust_rating_ms`): the leg flies it instead of AEP-83 UL5.3's
+    # (user ruling 2026-12-20 "Fly its own rating"); None flies the standard's.
+    gust_rating_ms: Optional[float] = None
 
     def __post_init__(self) -> None:
         # Freeze a caller-passed plain dict too, so the frozen config cannot be changed through it.
@@ -203,9 +207,15 @@ def fly(model: FlightModel, params: pg.ParamSet, work_dir: Path, config: SitlCon
             return fly_acceptance_test(pilot, merged, model.is_quadplane, climb_throttle_pct(model), model.launch)
         log: FlightLog = fly_acceptance_test(
             pilot, merged, model.is_quadplane, climb_throttle_pct(model), model.launch, trigger=bridge.trigger,
-            gust_facts=GustFlightFacts(model.mean_chord_m, model.v_cruise_ms))
+            gust_facts=gust_leg_facts(model, config))
         copy_bridge_record(log, bridge.stats)
         return log
+
+
+def gust_leg_facts(model: FlightModel, config: SitlConfig) -> GustFlightFacts:
+    """The gust leg's facts: the V_C gust is `gust_velocities_ms`'s for the config's rating (the leg flies at cruise,
+    V_C, so the V_Cmax gust is not flown); the crosswind is not part of the rating."""
+    return GustFlightFacts(model.mean_chord_m, model.v_cruise_ms, gust_velocities_ms(config.gust_rating_ms)[0])
 
 
 def _dump_log(log: FlightLog, path: Path) -> None:
@@ -594,12 +604,14 @@ def generate_and_verify_fcs(req: OperationalRequirements, sizing: SizingOutput, 
                                               _gust_thresholds(model, best_params, config)), indent=2))
     param_path: Path = pg.write_param_file(best_params, out_dir / PARAM_FILE, header=_param_header(req, best, notes))
     script_path: Path = _write_rc_loss_script(out_dir, model.is_quadplane)
-    return _artifacts(best, len(attempts), param_path, report_path, script_path, config.gust_cases)
+    return _artifacts(best, len(attempts), param_path, report_path, script_path, config)
 
 
 def _artifacts(best: AttemptResult, attempts: int, param_path: Path, report_path: Path, script_path: Path,
-               gusts_flown: bool) -> FCSArtifacts:
-    """The saved record of the shipped attempt; `gust_passed` is None when the gusts were not flown."""
+               config: SitlConfig) -> FCSArtifacts:
+    """The saved record of the shipped attempt; `gust_passed` is None when the gusts were not flown, and
+    `gust_rating_flown_ms` is the rating a gust-rated design flew (None for the standard's gust)."""
+    gusts_flown: bool = config.gust_cases
     if best.roll is None or best.pitch is None:  # score() always sets both; guard against future changes
         raise SitlValidationError("a scored SITL attempt is missing its step responses")
     gust_cases: tuple[GustCaseResult, ...] = _gust_case_results(best)
@@ -612,4 +624,5 @@ def _artifacts(best: AttemptResult, attempts: int, param_path: Path, report_path
                         max_transition_altitude_loss_m=best.transition_alt_loss_m, gain_scale=best.gain_scale,
                         attempts=attempts, governing_case=best.governing_case,
                         perturbation_cases=_case_results(best), gust_cases=gust_cases,
-                        gust_passed=all(g.passed for g in gust_cases) if gusts_flown else None)
+                        gust_passed=all(g.passed for g in gust_cases) if gusts_flown else None,
+                        gust_rating_flown_ms=config.gust_rating_ms if gusts_flown else None)

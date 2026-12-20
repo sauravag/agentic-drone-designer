@@ -23,7 +23,7 @@ even if the LLM's choice is poor (SRS Zero-LLM-Math: the model never picks a num
 
 import logging
 from dataclasses import asdict, dataclass
-from typing import TYPE_CHECKING, Final, Literal, Optional
+from typing import TYPE_CHECKING, Any, Final, Literal, Mapping, Optional, Sequence
 
 from src.agent.agent_schemas import Adjustment, Knob
 from src.agent.wing_levers import CapacityPlan, plan_capacity, pod_grew, reading_from_cad
@@ -656,3 +656,14 @@ def gate_status(gate: GateResult) -> GateStatus:
 
 def gates_as_dicts(gates: list[GateResult]) -> list[dict[str, object]]:
     return [asdict(g) | {"status": gate_status(g)} for g in gates]
+
+
+def gates_with_flight_gust(gates: Sequence[Mapping[str, Any]],
+                           fcs: Optional[FCSArtifacts]) -> tuple[Mapping[str, Any], ...]:
+    """The gates with the flight-gust row added when the record flew the gust cases and the gates lack it: the critic
+    sees SITL only on a failure, so a passing run would otherwise show no row (Task 15 concern 1). A row the critic
+    recorded is kept as it is, and records without the gust cases come back unchanged."""
+    gate = flight_gust_gate(fcs)
+    if gate is None or any(g.get("name") == FLIGHT_GUST_GATE for g in gates):
+        return tuple(gates)
+    return (*gates, *gates_as_dicts([gate]))

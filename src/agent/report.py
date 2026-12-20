@@ -113,6 +113,8 @@ class ReportInputs:
     # the closed design's warning notes (cycle resolution, CAD re-run; `ClosedDesign.warning_notes`)
     closure_notes: Sequence[str] = ()
     sizing_overrides: Mapping[str, float] = field(default_factory=dict)  # the critic knobs the design was sized with
+    # the run's fabrication.json, read once per report (`load_run_fabrication`); None: read when the report needs it
+    fabrication: Optional["RunFabrication"] = None
 
 
 def cell(value: Any) -> str:
@@ -240,15 +242,44 @@ def cost_section(inputs: ReportInputs) -> list[str]:
             inline(cost_presenters.cost_footnote(cost)) + "\n"]
 
 
-def run_fabrication_settings(out_dir: Path) -> FabricationSettings:
-    """The fabrication settings the run used (`fabrication.json` in its folder); the defaults, logged, when the file is
-    missing or unreadable."""
+@dataclass(frozen=True)
+class RunFabrication:
+    """The fabrication settings a report shows, and whether the run recorded them (False: the defaults stand in)."""
+    settings: FabricationSettings
+    recorded: bool
+
+
+def load_run_fabrication(out_dir: Path) -> RunFabrication:
+    """The fabrication settings the run used (`fabrication.json` in its folder); the defaults, logged and marked not
+    recorded, when the file is missing or unreadable."""
     path = out_dir / FABRICATION_FILE
     try:
-        return FabricationSettings.model_validate_json(path.read_text(encoding="utf-8"))
+        return RunFabrication(FabricationSettings.model_validate_json(path.read_text(encoding="utf-8")), True)
     except (OSError, ValueError) as exc:  # ValueError covers a pydantic ValidationError
         logger.warning("no usable %s (%s); the report shows the default fabrication settings", path, exc)
-        return DEFAULT_FABRICATION
+        return RunFabrication(DEFAULT_FABRICATION, False)
+
+
+def run_fabrication_settings(out_dir: Path) -> FabricationSettings:
+    """`load_run_fabrication`'s settings alone."""
+    return load_run_fabrication(out_dir).settings
+
+
+def _needs_fabrication(inputs: "ReportInputs") -> bool:
+    """Whether a section reads the settings: the EPP estimates (any sized design) or the structure table's n_limit."""
+    return inputs.sizing is not None or (inputs.cad is not None and inputs.cad.structure_checks is not None)
+
+
+def with_fabrication(inputs: "ReportInputs") -> "ReportInputs":
+    """The inputs with the run's fabrication settings read once, when a section needs them (kept when already read),
+    so a missing file is logged once per report (Task 16 review minor 4)."""
+    if inputs.fabrication is not None or not _needs_fabrication(inputs):
+        return inputs
+    return replace(inputs, fabrication=load_run_fabrication(inputs.out_dir))
+
+
+def _run_fabrication(inputs: "ReportInputs") -> RunFabrication:
+    return inputs.fabrication or load_run_fabrication(inputs.out_dir)
 
 
 def epp_section(sizing: SizingOutput, settings: FabricationSettings) -> list[str]:
@@ -332,7 +363,8 @@ def as_built_section(inputs: ReportInputs) -> list[str]:
 def _structure_rows(inputs: ReportInputs, checks: StructureChecks) -> list[dict[str, str]]:
     """The structure table with the run's n_limit (its fabrication settings) and the design's gust rating."""
     rating = inputs.sizing.gust_rating_ms if inputs.sizing else None
-    return presenters.structure_rows(checks, run_fabrication_settings(inputs.out_dir).n_limit, rating)
+    run = _run_fabrication(inputs)
+    return presenters.structure_rows(checks, run.settings.n_limit, rating, run.recorded)
 
 
 def structure_section(inputs: ReportInputs) -> list[str]:
@@ -341,8 +373,9 @@ def structure_section(inputs: ReportInputs) -> list[str]:
     checks = inputs.cad.structure_checks if inputs.cad else None
     if checks is None:
         return []
+    rating = inputs.sizing.gust_rating_ms if inputs.sizing else None
     return [f"## {SECTION_STRUCTURE}\n", table(_structure_rows(inputs, checks)), "### Gust and flutter estimates\n",
-            "\n".join(f"- {estimate}" for estimate in presenters.STRUCTURE_ESTIMATES) + "\n"]
+            "\n".join(f"- {estimate}" for estimate in presenters.structure_estimates(rating)) + "\n"]
 
 
 def gust_flight_section(fcs: FCSArtifacts) -> list[str]:
@@ -350,7 +383,7 @@ def gust_flight_section(fcs: FCSArtifacts) -> list[str]:
     if not fcs.gust_cases:
         return []
     return ["### Gust and crosswind cases (AUTO leg)\n", table(presenters.gust_case_rows(fcs)),
-            presenters.GUST_CHARACTERISATION_NOTE + "\n"]
+            presenters.gust_flight_note(fcs) + "\n"]
 
 
 def cost_facts(cost: CostEstimate) -> dict[str, Any]:
@@ -369,6 +402,7 @@ def _sizing_rows(inputs: ReportInputs, sizing: SizingOutput) -> list[tuple[str, 
 
 def facts(inputs: ReportInputs) -> str:
     """Compact JSON of the computed results, given to the LLM as the only source of numbers."""
+    inputs = with_fabrication(inputs)
     data: dict[str, Any] = {"requirements": inputs.requirements.to_context_json(),
                             "avionics": presenters.avionics_summary(inputs.requirements, inputs.design_assumptions),
                             "converged": inputs.converged, "iterations": inputs.iterations,
@@ -455,7 +489,7 @@ def _sections(inputs: ReportInputs) -> list[str]:
         s += [f"## {SECTION_SIZING}\n", pairs(_sizing_rows(inputs, inputs.sizing))]
         s += [f"## {SECTION_ENERGY}\n", table(presenters.phase_rows(inputs.sizing))]
         s += propulsion_section(inputs.sizing)
-        s += epp_section(inputs.sizing, run_fabrication_settings(inputs.out_dir))
+        s += epp_section(inputs.sizing, _run_fabrication(inputs).settings)
     s += hand_launch_section(inputs.requirements)
     if inputs.bom:
         s += ["## Bill of materials\n", table(presenters.bom_rows(inputs.bom, inputs.cost))]
@@ -494,6 +528,7 @@ def _experimental_lines(inputs: ReportInputs) -> list[str]:
 
 
 def render(inputs: ReportInputs, narrative: ReportNarrative) -> str:
+    inputs = with_fabrication(inputs)
     status: str = "CONVERGED" if inputs.converged else "NOT CONVERGED"
     stamp: str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     head: list[str] = [f"# Design report: {inline(inputs.requirements.mission_name)}\n",
@@ -508,6 +543,7 @@ def render(inputs: ReportInputs, narrative: ReportNarrative) -> str:
 
 
 def write_report(inputs: ReportInputs, narrative: ReportNarrative) -> Path:
+    inputs = with_fabrication(inputs)
     stray: list[str] = unsupported_numbers(narrative, facts(inputs))
     if stray:
         inputs = replace(inputs, warnings=(*inputs.warnings, "The LLM narrative mentions figures not in the computed "

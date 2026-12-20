@@ -433,12 +433,12 @@ def cad_resize(req: OperationalRequirements, overrides: Optional[Mapping[str, fl
 def run_sitl(req: OperationalRequirements, sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutput,
           cad: CADArtifacts, out_dir: Path, progress: Progress, assumptions: DesignAssumptions) -> FCSArtifacts:
     """Fly SITL with the run's `assumptions` (the ones sizing used), the gust and crosswind cases on every plant of
-    every attempt (spec 2026-12-16 gust-flutter)."""
+    every attempt (spec 2026-12-16 gust-flutter); a gust-rated design flies its own rating (ruling 2026-12-20)."""
     from src.tools.flight_control.sitl_validator import SitlConfig, generate_and_verify_fcs  # pymavlink + JSBSim
 
     progress(SITL_MESSAGE)
     return generate_and_verify_fcs(req, sizing, bom, aero, cad, out_dir, assumptions,
-                                   config=SitlConfig(gust_cases=True))
+                                   config=SitlConfig(gust_cases=True, gust_rating_ms=sizing.gust_rating_ms))
 
 
 def _summary(run_id: str, stages: dict[str, bool], status: str, **extra: object) -> dict[str, object]:
