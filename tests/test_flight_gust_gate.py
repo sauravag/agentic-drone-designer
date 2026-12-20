@@ -381,3 +381,33 @@ def test_the_simulated_flight_part_says_the_gust_cases_were_flown() -> None:
 
 def test_the_simulated_flight_part_is_unchanged_without_gusts() -> None:
     assert checks_line(AgentRunView("converged", fcs=_fcs())).endswith("simulated flight: failed")
+
+
+# ---------------------------------------------------------------- re-review fixes (Task 15 round 2) ---
+def test_a_knob_at_its_bound_reads_plainly_without_the_no_fix_clause() -> None:
+    fcs = _fcs(*_with(CROSSWIND_BREACH))
+    gate = critic.flight_gust_gate(fcs)
+    assert gate is not None
+    assert critic.knobs_at_bound({"tail_volume_v": 0.10}, "electric", [gate], None, None, band=TAILED_BAND,
+                                 sm_knob="tail_volume_h", fcs=fcs) == ["tail_volume_v is at its bound (0.1)"]
+
+
+def test_a_bound_knob_beside_a_moving_one_is_noted_without_the_no_fix_clause(tmp_path: Path) -> None:
+    cases = tuple(CROSSWIND_BREACH if (c.plant, c.case) == ("hot", "crosswind") else c for c in _with(VERTICAL_BREACH))
+    state = _reentry_state(tmp_path, _fcs(*cases), sizing_overrides={"tail_volume_v": 0.10})
+    update = nodes.design_critic(state, _ctx(tmp_path))
+    entry = update["critic_log"][-1]
+    assert update["sizing_overrides"]["tail_volume_h"] == pytest.approx(0.6)  # the horizontal tail still moves
+    assert "tail_volume_v is at its bound (0.1)." in entry["summary"]
+    assert "no automatic fix left" not in entry["summary"]
+
+
+def test_the_gate_text_pass_sentence_for_the_gust_cases() -> None:
+    gate, view = _gate_view(*_passing())
+    assert gate_sentence(gate, view) == "The aircraft held the AUTO leg through the gust and crosswind cases."
+
+
+def test_the_critic_adjustment_lives_in_its_own_module_and_nodes_keeps_its_names() -> None:
+    from src.agent import critic_node
+    assert nodes._adjust is critic_node.adjust and nodes._propulsion is critic_node.propulsion
+    assert critic_node.pin_update.__module__ == "src.agent.critic_node"
