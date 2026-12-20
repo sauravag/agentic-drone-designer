@@ -26,6 +26,8 @@ const CLARIFICATION_STATUS = "clarification";
 const ERROR_STATUS = "error";
 const INTERRUPTED_STATUS = "interrupted";
 const RUNNING_STATUS = "running";
+/** Run statuses that mean a design came out (src/ui/run_folder.py FINISHED_DESIGN_STATUSES). */
+const FINISHED_DESIGN_STATUSES: ReadonlySet<string> = new Set(["converged", "converged_sitl_failed", "not_converged", "ok"]);
 const DESIGN_FAILED_CODE = "design_failed";
 const NOT_STARTED_CODE = "not_started";
 
@@ -47,11 +49,26 @@ export function outcomeFromTerminal(jobId: string, event: TerminalEvent): RunOut
   return { kind: "finished", jobId, runId: run_id, status, statusLabel: status_label, message, elapsedS: elapsed_s };
 }
 
-/** The outcome of a run read from GET /api/runs/{id} (the stream is gone); null while it is still running. */
+/** What an ended run says when its status is one this page does not know: the raw status, never a verdict. */
+export function unknownStatusMessage(status: string): string {
+  return `The server reported status ${status}.`;
+}
+
+/**
+ * The outcome of a run read from GET /api/runs/{id} (the stream is gone); null while it is still running.
+ * A status this page does not know (a newer server's) is `lost` naming the raw status: "Lost track of this run" is
+ * honest, where "Design finished" or "Design failed" would claim a verdict the page cannot read.
+ */
 export function outcomeFromRunStatus(jobId: string, run: RunStatusBody): RunOutcome | null {
   if (run.status === RUNNING_STATUS) return null;
   if (run.status === INTERRUPTED_STATUS) return { kind: "lost", jobId, runId: run.run_id, message: INTERRUPTED_MESSAGE };
   if (run.status === ERROR_STATUS) return designFailed(jobId, run.run_id, run.message, null);
+  if (run.status === CLARIFICATION_STATUS) {
+    return { kind: "question", jobId, runId: run.run_id, message: run.message ?? QUESTION_FALLBACK };
+  }
+  if (!FINISHED_DESIGN_STATUSES.has(run.status)) {
+    return { kind: "lost", jobId, runId: run.run_id, message: unknownStatusMessage(run.status) };
+  }
   return {
     kind: "finished",
     jobId,

@@ -9,6 +9,7 @@ import {
   outcomeFromTerminal,
   QUESTION_FALLBACK,
   type RunOutcome,
+  unknownStatusMessage,
 } from "./runOutcome";
 
 const JOB = "j1";
@@ -88,13 +89,28 @@ describe("outcomeFromRunStatus", () => {
     expect(outcomeFromRunStatus(JOB, runStatus({ status: "error" }))).toMatchObject({ message: DESIGN_FAILED_MESSAGE });
   });
 
-  test("any other status is finished, using the label or else the status", () => {
+  test("a status that produced a design is finished, using the label or else the status", () => {
     expect(outcomeFromRunStatus(JOB, runStatus({}))).toEqual({
       kind: "finished", jobId: JOB, runId: RUN, status: "converged", statusLabel: "Works", message: null, elapsedS: null,
     });
-    expect(outcomeFromRunStatus(JOB, runStatus({ status: "mystery", status_label: null }))).toMatchObject({
-      kind: "finished", statusLabel: "mystery",
+    for (const status of ["converged_sitl_failed", "not_converged", "ok"]) {
+      expect(outcomeFromRunStatus(JOB, runStatus({ status, status_label: null }))).toMatchObject({
+        kind: "finished", status, statusLabel: status,
+      });
+    }
+  });
+
+  test("a clarification run is a question, with its message or the fallback", () => {
+    expect(outcomeFromRunStatus(JOB, runStatus({ status: "clarification", message: "What payload?" }))).toEqual({
+      kind: "question", jobId: JOB, runId: RUN, message: "What payload?",
     });
+    expect(outcomeFromRunStatus(JOB, runStatus({ status: "clarification" }))).toMatchObject({ message: QUESTION_FALLBACK });
+  });
+
+  test("a status this page does not know never reads as finished: it is lost, naming the raw status", () => {
+    const outcome = outcomeFromRunStatus(JOB, runStatus({ status: "mystery", status_label: "Looks fine" }));
+    expect(outcome).toEqual({ kind: "lost", jobId: JOB, runId: RUN, message: "The server reported status mystery." });
+    expect(unknownStatusMessage("x")).toBe("The server reported status x.");
   });
 });
 

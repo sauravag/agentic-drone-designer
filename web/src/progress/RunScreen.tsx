@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 import type { RunOutcome } from "../run/runOutcome";
 import { DesigningView } from "./DesigningView";
@@ -33,9 +33,10 @@ function RunScreenForJob({ jobId, missionName, signal, onEnded }: RunScreenProps
   const onEndedRef = useRef(onEnded);
   onEndedRef.current = onEnded;
 
-  // Gate on the outcome alone: once it is set, the connection is never read again.
+  // Gate on the outcome alone: once it is set, the connection is never read again. A layout effect, so the owner's
+  // swap to the ended panel renders before paint and the Designing view never shows (or speaks) the ended state.
   const { outcome } = progress;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (outcome === null || hasEnded.current) return;
     hasEnded.current = true;
     onEndedRef.current({ outcome, progress, shouldTakeFocus: isFocusOurs(rootRef.current) });

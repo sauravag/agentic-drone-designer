@@ -6,13 +6,12 @@
  *   StrictMode's double effect (or an unmount) never leaves a second connection open.
  * - A `gone` stream (the server forgot the job) ends on the run's own status when a stage has named the run, else
  *   on `lost` with the server's words.
- * - Nothing is dispatched once either signal has aborted.
+ * - Nothing is dispatched once either signal has aborted: `send` is the one gate.
  */
 import { useCallback, useEffect, useReducer, useRef } from "react";
 
 import { getJson, readableMessage } from "../api/client";
 import { asRunStatus } from "../api/jobEventGuards";
-import type { JobEvent } from "../api/types";
 import { outcomeFromRunStatus, type RunOutcome } from "../run/runOutcome";
 import { watchJob, type ConnectionState, type JobWatch } from "./jobStream";
 import { initProgress, progressReducer, type ProgressAction, type ProgressState } from "./progressState";
@@ -24,55 +23,55 @@ export interface JobProgress {
 
 type GoneState = Extract<ConnectionState, { kind: "gone" }>;
 
-/** How a forgotten job ended: the run's own status when it has one, else `lost` with the gone or failure message. */
+/** An action, or a thunk that builds it only if it will be dispatched (so an aborted read is never described). */
+type LazyAction = ProgressAction | (() => ProgressAction);
+
+function lostOutcome(jobId: string, runId: string | null, message: string): RunOutcome {
+  return { kind: "lost", jobId, runId, message };
+}
+
+/**
+ * How a forgotten job ended: the run's own status when a stage has named the run, else `lost` with the gone message.
+ * A failed status read rejects; the caller turns it into `lost` with that failure's words.
+ */
 async function outcomeForGone(
   jobId: string,
   runId: string | null,
   gone: GoneState,
   signal: AbortSignal,
 ): Promise<RunOutcome> {
-  const lost = (message: string): RunOutcome => ({ kind: "lost", jobId, runId, message });
-  if (runId === null) return lost(gone.message);
-  try {
-    const run = await getJson(`/api/runs/${encodeURIComponent(runId)}`, asRunStatus, signal);
-    return outcomeFromRunStatus(jobId, run) ?? lost(gone.message);
-  } catch (error) {
-    if (signal.aborted) throw error; // nobody is listening any more: never reported
-    return lost(readableMessage(error));
-  }
-}
-
-/** The run id a stage event names, so a later `gone` can look the run up. */
-function runIdOf(event: JobEvent): string | null {
-  return event.kind === "stage" ? event.data.run_id : null;
+  if (runId === null) return lostOutcome(jobId, runId, gone.message);
+  const run = await getJson(`/api/runs/${encodeURIComponent(runId)}`, asRunStatus, signal);
+  return outcomeFromRunStatus(jobId, run) ?? lostOutcome(jobId, runId, gone.message);
 }
 
 export function useJobProgress(jobId: string, signal: AbortSignal): JobProgress {
   const [progress, dispatch] = useReducer(progressReducer, jobId, initProgress);
   const watchRef = useRef<JobWatch | null>(null);
+  // The latest rendered state, read when the stream ends `gone`: the reducer is the one source of the run id.
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
 
   useEffect(() => {
     const local = new AbortController();
     const scoped = AbortSignal.any([signal, local.signal]);
-    const send = (action: ProgressAction): void => {
-      if (!scoped.aborted) dispatch(action);
+    const send = (action: LazyAction): void => {
+      if (scoped.aborted) return;
+      dispatch(typeof action === "function" ? action() : action);
     };
-    let runId: string | null = null;
 
     const endGone = (gone: GoneState): void => {
+      const { runId } = progressRef.current;
       outcomeForGone(jobId, runId, gone, scoped).then(
         (outcome) => send({ type: "outcome", outcome }),
-        () => undefined, // aborted: the view is gone or watches something else
+        (error: unknown) => send(() => ({ type: "outcome", outcome: lostOutcome(jobId, runId, readableMessage(error)) })),
       );
     };
 
     const watch = watchJob(
       jobId,
       {
-        onEvent: (event) => {
-          runId = runIdOf(event) ?? runId;
-          send({ type: "event", event, at: performance.now() });
-        },
+        onEvent: (event) => send({ type: "event", event, at: performance.now() }),
         onClock: (elapsedS) => send({ type: "clock", elapsedS, at: performance.now() }),
         onConnection: (state) => {
           send({ type: "connection", state });

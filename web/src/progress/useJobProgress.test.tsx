@@ -1,5 +1,5 @@
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import { StrictMode } from "react";
+import { StrictMode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { NETWORK_ERROR_MESSAGE } from "../api/client";
@@ -8,6 +8,7 @@ import { fakeFetch, type FakeCall, type FakeRoute, type FakeRoutes } from "../te
 import { ControlledSse } from "../test/fakeStream";
 import { CONNECTING_TEXT } from "./DesigningView";
 import { jobEventsPath, MAX_RECONNECT_ATTEMPTS, RECONNECT_DELAYS_MS } from "./jobStream";
+import { RunEnded } from "./RunEnded";
 import { RunScreen, type EndedRun } from "./RunScreen";
 import { useJobProgress } from "./useJobProgress";
 
@@ -192,6 +193,41 @@ describe("useJobProgress", () => {
     expect(result.current.progress.outcome).toBeNull();
   });
 
+  test("an abort that rejects the run-status read applies no outcome and logs nothing", async () => {
+    const scope = new AbortController();
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    fakeFetch({
+      [EVENTS_ROUTE]: inOrder(() => sseRoute(sseBody(events(0, 6))), () => GONE_404),
+      [RUN_ROUTE]: () => {
+        scope.abort();
+        throw new DOMException("The operation was aborted.", "AbortError");
+      },
+    });
+    const { result } = watch(scope.signal);
+    await settle();
+    await advance(RECONNECT_DELAYS_MS[0]);
+    expect(result.current.progress.outcome).toBeNull();
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  test("returning to the tab after the outcome, or after gone, makes no fetch", async () => {
+    const { calls } = fakeFetch({ [EVENTS_ROUTE]: sseRoute(sseBody(RAW_JOB_EVENTS)) });
+    const { result, unmount } = watch();
+    await settle();
+    expect(result.current.progress.outcome).not.toBeNull();
+    setVisibility("visible");
+    await settle();
+    expect(eventCalls(calls)).toHaveLength(1);
+    unmount();
+    const gone = fakeFetch({ [EVENTS_ROUTE]: GONE_404 });
+    const forgotten = watch();
+    await settle();
+    expect(forgotten.result.current.progress.connection.kind).toBe("gone");
+    setVisibility("visible");
+    await settle();
+    expect(eventCalls(gone.calls)).toHaveLength(1);
+  });
+
   test("returning to the tab reconnects a stream that was retrying", async () => {
     const { calls } = fakeFetch({});
     const { result } = watch();
@@ -353,6 +389,42 @@ describe("RunScreen", () => {
     expect(stream.cancelled).toBe(true);
   });
 
+  test("after a switch to job B, job A's late events are ignored", async () => {
+    const streamA = new ControlledSse();
+    const streamB = new ControlledSse();
+    const { rerender, onEnded } = showRun({
+      [EVENTS_ROUTE]: controlled(streamA),
+      [`GET ${jobEventsPath("j2")}`]: controlled(streamB),
+    });
+    await settle();
+    rerender(screenFor("j2", onEnded));
+    await settle();
+    streamA.push(sseBody(RAW_JOB_EVENTS));
+    await settle();
+    expect(screen.queryByText(/^Step \d of 6/, CURRENT_STEP)).toBeNull();
+    expect(screen.getByRole("list", { name: "Steps" })).toBeEmptyDOMElement();
+    expect(onEnded).not.toHaveBeenCalled();
+    streamB.push(sseBody(events(0, 2)));
+    await settle();
+    expect(screen.getByText(/^Step 1 of 6/, CURRENT_STEP)).toBeInTheDocument();
+  });
+
+  test("the outcome is spoken exactly once across the swap to the ended panel", async () => {
+    const stream = new ControlledSse();
+    fakeFetch({ [EVENTS_ROUTE]: controlled(stream) });
+    const spoken = recordStatusTexts();
+    render(<SwappingShell />);
+    await settle();
+    stream.push(sseBody(events(0, 6)));
+    await settle();
+    stream.push(sseBody(events(7, 20)));
+    await settle();
+    spoken.stop();
+    expect(spoken.texts).toContain("Step 2 of 6: picking parts"); // the Designing view's region is observed too
+    expect(screen.getByRole("heading", { level: 2, name: "Design finished: Works" })).toBeInTheDocument();
+    expect(spoken.texts.filter((text) => text === "Design finished: Works.")).toHaveLength(1);
+  });
+
   test("the Reconnect button reconnects a stream that gave up", async () => {
     const { calls } = showRun({});
     await failUntilGaveUp();
@@ -361,3 +433,32 @@ describe("RunScreen", () => {
     expect(eventCalls(calls)).toHaveLength(before + 1);
   });
 });
+
+/** A shell that swaps the run view for the ended panel on onEnded, as the app shell does. */
+function SwappingShell() {
+  const [ended, setEnded] = useState<EndedRun | null>(null);
+  const [signal] = useState(() => new AbortController().signal);
+  if (ended !== null) return <RunEnded ended={ended} onBackToSheet={() => undefined} />;
+  return <RunScreen jobId={JOB} missionName="Coast watch" signal={signal} onEnded={setEnded} />;
+}
+
+/** Every text any status region is given, in order, including regions removed in the same commit. */
+function recordStatusTexts(): { texts: string[]; stop: () => void } {
+  const texts: string[] = [];
+  const record = (records: MutationRecord[]): void => {
+    for (const { target } of records) {
+      const element = target instanceof Element ? target : target.parentElement;
+      const region = element?.closest('[role="status"]');
+      if (region && region.textContent) texts.push(region.textContent);
+    }
+  };
+  const observer = new MutationObserver(record);
+  observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+  return {
+    texts,
+    stop: () => {
+      record(observer.takeRecords());
+      observer.disconnect();
+    },
+  };
+}
