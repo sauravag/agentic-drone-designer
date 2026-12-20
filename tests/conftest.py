@@ -22,7 +22,7 @@ from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
 from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import seed_database
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
-from tests.reference_designs import CASES, KIT_DESIGN_CASES, saved_kit_design
+from tests.reference_designs import CASES, DESIGN_KNOBS, KIT_DESIGN_CASES, saved_kit_design
 
 if TYPE_CHECKING:  # the kit fixtures need build123d; sizing-only tests must collect without it (M5)
     from src.tools.fabrication.tubes import SparPlan
@@ -65,7 +65,7 @@ def kit_closure_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def designs(catalog: Path) -> dict[str, tuple[SizingOutput, SelectedBOM]]:
     out: dict[str, tuple[SizingOutput, SelectedBOM]] = {}
     for key, req in CASES.items():
-        sizing: SizingOutput = size_aircraft(req)
+        sizing: SizingOutput = size_aircraft(req, DESIGN_KNOBS.get(key))
         out[key] = (sizing, select_bom(catalog, component_needs(sizing, req)))
     return out
 

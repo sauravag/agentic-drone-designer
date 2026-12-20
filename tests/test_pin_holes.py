@@ -66,7 +66,9 @@ def test_a_pin_passes_at_its_chosen_station(designs):
     pin = kit.spar.pin
     assert kit.spar.bolt == BoltPlan(M3, 0.475)  # Task 7 (K-45): the smallest stock bolt at R36's station
     assert pin.chord_fraction == pytest.approx(0.55) and pin.rod_m == pytest.approx(0.003)
-    assert pin.load_n == pytest.approx(37.730686, rel=1e-6)
+    # Task 17: g1_epp_hand at its 9.1 m/s gust rating (conftest `designs`; 2.4386 kg) and the pin loaded by the rated
+    # V_C gust torque too (Task 6): 37.730686 -> 72.870584 N at the same 55 % station (task17-logs/b3/dep1.log)
+    assert pin.load_n == pytest.approx(72.8705838423132, rel=1e-6)
     assert not (pin.plate_boss or pin.root_boss)
     _assert_built_pin_holes_meet_the_edge_distance(kit)  # fix round 1 (I1/C1): was e/d 1.08 by a lightening hole
 

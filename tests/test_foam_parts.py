@@ -69,6 +69,8 @@ def pusher(catalog: Path) -> EppCase:
 # that its pod cannot seat (51 < 54 mm). The 2.9744 kg 4S3P design the OD-first tail order once gave was stale (sized
 # with operating points matched at 2.65 kg); matched at its own mass that order sizes 3.2938 kg (kit-fix rebaseline
 # notes, "K-38"). The variant flies 0.6 h: 2.965 kg, 16 mm root that seats, no block note.
+# Task 17 (gust cases): built at RAPTOR_EPP_LIGHT_PUSHER_RATING_MS (9.6 m/s), where its spar seats at sizing's pod
+# (3.0184 kg); it now carries the reference's block note (see the block-note test).
 LIGHT_EPP_ENDURANCE_H = 0.6
 
 
@@ -539,7 +541,11 @@ def test_block_note_when_the_built_blocks_differ_from_what_sizing_booked(light_p
     thick = SETTINGS.model_copy(update={"epp_belly_pad_thickness_m": 0.030})
     (note,) = epp_kit.block_note(light_pusher.sizing, 0.030, booked.nose_length_m, thick)
     assert "kit's block settings" in note and "30.0 mm" in note and "sizing booked" in note
-    assert not [n for n in light_pusher.kit.notes if n.startswith("EPP foam blocks")]
+    # Task 17: the lighter example no longer builds the blocks sizing booked. At every rating probed (7.6-9.6 m/s,
+    # task17-logs/b3/light-spar-only.log) it sizes 3.0184 kg (was 2.965 kg before the gust cases) and books the
+    # reference's 22.5 mm pad, against the 20 mm its kit pod builds, so its build sheet carries the same note.
+    (light,) = [n for n in light_pusher.kit.notes if n.startswith("EPP foam blocks")]
+    assert "belly pad 20.0 mm, nose block 40 mm as built, against 22.5 mm and 40 mm" in light, light
     (reference,) = [n for n in pusher.kit.notes if n.startswith("EPP foam blocks")]
     # K-26 sourced belly sink: sizing now books a 22.5 mm pad and a 40 mm nose (was 17.5 / 45 mm); the kit pod builds
     # a 20 mm pad and a 40 mm nose

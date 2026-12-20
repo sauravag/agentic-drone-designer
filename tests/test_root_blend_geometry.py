@@ -51,7 +51,7 @@ from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.structures.spar_tube import epp_wing_spar
 from src.ui.examples import G1_EPP_HAND
 from tests.cad_helpers import _test_battery, fitted_layout
-from tests.reference_designs import saved_kit_design
+from tests.reference_designs import G1_EPP_HAND_GUST_RATING_MS, rated, saved_kit_design
 
 S: Final[FabricationSettings] = DEFAULT_FABRICATION
 SCALE: Final[float] = 1.06  # the spec's probe: x1.06 builds g1 under the gust (16x14 root)
@@ -269,8 +269,10 @@ class EppDesign(NamedTuple):
 
 @pytest.fixture(scope="module")
 def epp_design(catalog) -> EppDesign:
-    """g1_epp_hand sized at x1.06 (its sizing books the blended foam, and its MTOW moves with it)."""
-    sizing = size_aircraft(G1_EPP_HAND, {ROOT_THICKNESS_SCALE_KEY: SCALE})
+    """g1_epp_hand sized at x1.06 (its sizing books the blended foam, and its MTOW moves with it), at its gust rating
+    (Task 17: under the full V_C gust its kit is refused on the centreline overwrap, 84 vs 47 mm; at 9.1 m/s both the
+    blended and the thin kit build, task17-logs/b3/blend-9.1.log)."""
+    sizing = size_aircraft(G1_EPP_HAND, {ROOT_THICKNESS_SCALE_KEY: SCALE, **rated(G1_EPP_HAND_GUST_RATING_MS)})
     bom = select_bom(catalog, component_needs(sizing, G1_EPP_HAND))
     layout = fitted_layout(sizing, bom, with_propeller=True)
     battery = _test_battery(layout).at_x(socket_axis_m(layout, 0.0)[0])

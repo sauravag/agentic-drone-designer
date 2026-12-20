@@ -49,6 +49,7 @@ from src.tools.structures import spar_tube
 from src.tools.structures.spar_tube import epp_wing_spar, wing_spar_mass_kg
 from src.ui.examples import G1_EPP_HAND
 from tests.as_built_fixtures import cad, kit_sizing
+from tests.reference_designs import G1_EPP_HAND_GUST_RATING_MS, rated
 from tests.cad_helpers import _fitted_layout, _test_battery, real_components
 from tests.reference_designs import saved_kit_design
 
@@ -115,7 +116,9 @@ class EppInputs:
         """The carbon allowables scaled so the 18x16 root is `overload` x over its capacity at the joint."""
         wing = dataclasses.replace(epp_kit.kit_wing_spar_inputs(self.sizing, S),
                                    joint_y_m=epp_kit.layout_joint_y_m(self.layout))
-        cases = load_cases(wing.mtow_kg, wing.semi_span_m, wing.joint_y_m, None, spar_tube._wing_torsion(wing, S), S)
+        torsion = spar_tube._wing_torsion(wing, S)
+        # Task 17: over every case the spar choice loads, the gust cases too (they stacked on top of the stand-in)
+        cases = load_cases(wing.mtow_kg, wing.semi_span_m, wing.joint_y_m, None, torsion, S, gusts=torsion.gusts)
         scale = tube_ratio(T(18, 16), cases, S) / overload
         return S.model_copy(update={"sigma_allow_pa": S.sigma_allow_pa * scale,
                                     "carbon_shear_allow_pa": S.carbon_shear_allow_pa * scale})
@@ -126,7 +129,7 @@ class EppInputs:
 
 @pytest.fixture(scope="module")
 def epp(catalog: Path) -> EppInputs:
-    sizing = size_aircraft(G1_EPP_HAND)
+    sizing = size_aircraft(G1_EPP_HAND, rated(G1_EPP_HAND_GUST_RATING_MS))  # Task 17: at its gust rating
     bom = select_bom(catalog, component_needs(sizing, G1_EPP_HAND))
     layout = _widened(sizing, bom, EPP_POD_WIDENING, with_propeller=True)
     battery = _test_battery(layout).at_x(socket_axis_m(layout, 0.0)[0])

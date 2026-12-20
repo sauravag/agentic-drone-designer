@@ -783,3 +783,28 @@ Raptor EPP tractor still sizes at the defaults (3.2461 kg, `b-tractor-probe.log`
 1.5458 kg/m² (1.55 to 3 s.f.; `task17-logs/b-pod-density.log`) against `kit_structure.KIT_POD_AREAL_DENSITY_KG_M2 =
 1.50`. The constant feeds g1_epp_hand's first closure pass and is meant to reproduce itself; moving it is a product
 change the notes do not list, so `test_pod_areal_density_matches_the_kit_pods` is left failing.
+
+### 2026-12-20, group (b), part 2: the remaining EPP fixtures
+
+Cause for every row: as part 1 (Task 6, decision A): at the full V_C gust these EPP kits are refused, so each fixture is
+built at a gust rating found with the product's `search_gust_rating` (0.1 m/s grid) on the fixture's own path and on
+the premise the test states (`task17-logs/b3/b3_probe.py`, logs in `task17-logs/b3/`). g1_epp_hand's fixtures use its
+closure rating, 9.1 m/s, where the probe shows they build (`designs-9.1.log`, `blend-9.1.log`).
+
+| test id / pin | old | new | cause |
+|---|---|---|---|
+| `tests/test_foam_checks.py::test_epp_kits_run_the_foam_checks` (the tractor) | Raptor EPP tractor at the full gust: refused first on the centreline overwrap (97 mm vs plates 52 mm) | at `RAPTOR_EPP_TRACTOR_RATING_MS` = **9.1 m/s**, the largest grid value that reaches the nose-block refusal the test pins (`tractor.log`: 9.2 refuses on the overwrap 90/46 mm; 9.1: FB-NOSE 0.364 MPa, 68 mm cap); regex unchanged | Task 6 / decision A |
+| `tests/test_foam_parts.py` `light_pusher` (`test_spar_note_when_the_kit_moved_the_spar_joint`, `test_spar_note_when_the_kit_settings_reselect_the_spar`) | `RAPTOR_EPP_LIGHT_PUSHER_RATING_MS` 11.3 m/s (largest rating that builds the kit): its sized pod cannot seat the 18 mm root (insertion 50 < 54 mm; insert socket 68 N·m refused) | **9.6 m/s**, the largest grid value at which the kit builds and the spar seats at sizing's pod with one "kit pod's joint" note (`light-spar-only.log`; 3.0184 kg) | Task 6 / decision A. Building is not monotone in U here (11.3, 10.4 build; 11.4, 9.9, 9.7 refused on the overwrap; 9.6 builds), against `search_gust_rating`'s stated assumption |
+| `tests/test_foam_parts.py::test_block_note_when_the_built_blocks_differ_from_what_sizing_booked` | the light pusher's kit has no "EPP foam blocks" note | it has the reference's note: "belly pad 20.0 mm, nose block 40 mm as built, against 22.5 mm and 40 mm" | the premise holds at no rating (`light.log`, `light-spar-only.log`: the note at 7.6, 9.5 and 9.6 m/s): the light pusher sizes 3.0184 kg (was 2.965 kg) and books the 22.5 mm pad; the kit pod builds 20 mm |
+| `tests/test_root_blend_geometry.py` `epp_design` (`test_an_epp_kit_builds_on_the_blended_root`, `test_the_epp_root_rib_is_the_blended_section`, `test_sizing_books_the_epp_wing_foam_on_the_blended_section`) | g1_epp_hand at x1.06, full gust: refused on the overwrap (84 vs 47 mm) | at x1.06 and 9.1 m/s: both kits (x1.06 and x1.0) build (`blend-9.1.log`, 2.4769 kg); all three pass unchanged | Task 6 / decision A |
+| `tests/conftest.py` `designs` and `tests/test_wiring.py` `wired` (shared; `reference_designs.DESIGN_KNOBS`) | g1_epp_hand at the defaults: kit refused on the overwrap (101 vs 43 mm) | g1_epp_hand at 9.1 m/s (2.438625 kg; kit builds, `designs-9.1.log`); every other reference unchanged. Dependents re-run (`dep1..4.log`): `test_as_built_ledger[g1_epp_hand]`, `test_wiring::test_build_sheet_electrical_section_with_kit` pass; the cost, sizing, layouts, pack-loop and explorer files pass unchanged; every remaining failure is a recorded id of groups (d)/(e) | Task 6 / decision A |
+| `tests/test_pin_holes.py::test_a_pin_passes_at_its_chosen_station` | pin load 37.730686 N | **72.8705838423132 N** (bolt M3 at 0.475 and the 55 % station unchanged; `dep1.log`) | g1_epp_hand at 9.1 m/s and the R31 pin loaded by the rated V_C gust torque (Task 6) |
+| `tests/test_kit_spar_inserts.py` `EppInputs.settings` and `epp` (group (c), the 6d EPP stand-ins `epp_over`, `epp_sleeve`) | the 18x16 overload measured on the flight case alone (the gust cases the spar choice also loads stacked on top: ×1.21/×1.38 at y 0.066 m); g1_epp_hand at the full gust | the overload measured over every case the spar choice loads (`gusts=torsion.gusts`, so the scaled allowables give exactly `EPP_OVERLOAD`/`EPP_SLEEVE_OVERLOAD`); g1_epp_hand at 9.1 m/s | Task 6: the stand-in's premise ("18x16 is x over its capacity at the joint") restated over the real case set |
+
+**Open (escalated; constant left at 1.50):** the ruling to set `KIT_POD_AREAL_DENSITY_KG_M2` to 1.55 does not reproduce
+itself. With the constant at 1.55, g1_epp_hand at 9.1 m/s builds no kit (refused on the overwrap 92 vs 50 mm,
+`task17-logs/d155/derive-at-1.55.log`), and the product's rating search (`rating_closes` at the defaults) moves its rating
+to **9.0 m/s**, where the derivation gives 1.5427 (1.54) (`d155/rating-search-at-1.55.log`). At 1.54 the rating is
+again 9.0 m/s and the derivation 1.5433 (1.54): **1.54 with a 9.0 m/s rating is the fixed point** of the script's
+documented rule (`d155/rating-search-at-1.54.log`). Either value moves `G1_EPP_HAND_GUST_RATING_MS` 9.1 → 9.0 and every
+g1_epp_hand pin at 9.1 (closure, epp_performance, the SITL rated flight, the fixtures above). Needs a ruling.

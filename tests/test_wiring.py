@@ -22,7 +22,7 @@ from src.tools.fabrication.kit import KitUnavailable  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
 from src.ui import design_archive  # noqa: E402
 from tests.cad_helpers import _fitted_layout, _synthetic_aero, _synthetic_oml  # noqa: E402
-from tests.reference_designs import CASES  # noqa: E402
+from tests.reference_designs import CASES, DESIGN_KNOBS  # noqa: E402
 
 Design = tuple[SizingOutput, SelectedBOM]
 CSV_COLUMNS: tuple[str, ...] = ("from", "to", "voltage_v", "current_a", "gauge_awg", "length_m", "connector")
@@ -46,7 +46,7 @@ def _no_kit(monkeypatch: pytest.MonkeyPatch) -> None:
 def wired(catalog: Path) -> dict[str, Design]:
     out: dict[str, Design] = {}
     for case in TOLERANCE_CASES:
-        sizing = size_aircraft(CASES[case])
+        sizing = size_aircraft(CASES[case], DESIGN_KNOBS.get(case))  # Task 17: g1_epp_hand at its gust rating
         out[case] = (sizing, select_bom(catalog, component_needs(sizing, CASES[case])))
     return out
 
