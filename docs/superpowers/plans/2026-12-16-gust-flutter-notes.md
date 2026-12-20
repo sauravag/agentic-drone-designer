@@ -1125,14 +1125,17 @@ Before, the gate detail (and the critic sentence, `gate_text`, the API's gate ro
 quote it) said only "the wing stalls at 8.61 m/s at the as-built 6.384 kg (sized 8.33 m/s at 5.983 kg), above the 8.33
 m/s hand-launch stall cap": no cause and no way on. The EPP run stopped at the default 8 iterations said nothing about
 its gust rating. Text-only changes, tests first (`task18-logs/wording-red.log`, `wording-green.log`):
-- `as_built.limits._stall` (hand-launch cap only): "the gust-sized kit structure makes the aircraft heavier than sized:
-  it stalls at X m/s at the as-built M kg (sized …), above the Y m/s hand-launch stall cap; to throw it, give it a bigger
-  wing, a lighter payload or a lower gust rating (re-run with the change)". The figures are the run's own. Test: the
+- `as_built.limits._stall` (hand-launch cap only): "the as-built structure (sized for the gust cases) makes it heavier
+  than sized: it stalls at X m/s at the as-built M kg (sized …), above the Y m/s hand-launch stall cap; to throw it, give
+  it a bigger wing or a lighter payload (re-run with the change)". The figures are the run's own. Final-review fix: "a
+  lower gust rating" was dropped (the rating is rule-only, `knobs.py`: no user path sets it) and the cause claim softened
+  (the excess can come from other ledger items too). Test: the
   real g1_hand lever-end closure (`test_tail_gust_cases.py::test_g1_hand_stall_failure_says_why_and_what_to_change`).
 - `nodes.non_convergence_note`: when the iteration cap ends a run while the wing-capacity levers are still moving (no
   gust-rating search yet), it adds "The run hit its iteration limit (N) while the wing-capacity levers were still
-  moving, so it never reached the search for a gust rating at which the kit builds; re-run with more iterations
-  (--max-iterations) to let the levers finish and that search run". Test: the EPP default-limit run's critic trace
+  moving, so it never reached the search for a gust rating at which the kit builds; re-run from the command line
+  with more iterations (--max-iterations) to let the levers finish and that search run (the app always uses 8, the
+  `MAX_ITERATIONS` default)". Test: the EPP default-limit run's critic trace
   (`tests/test_iteration_limit_note.py`). The default limit (8) is unchanged.
 
 ### 2026-12-21, Task 18: a non-watertight OML is an infeasible station (coordinator ruling, option a)
