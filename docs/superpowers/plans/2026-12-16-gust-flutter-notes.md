@@ -761,8 +761,9 @@ pin the default-knob behaviour are re-pinned to it.
 Cause for every row: under the full V_C wing gust (Task 6) the EPP designs do not size (the 40 mm root's socket
 cannot carry ~679 N·m; g1_epp_hand's 22 mm insert root's socket 88 N·m), and Task 6 decision A builds an EPP design
 at its gust rating. Each fixture is re-based onto its own rating, found with the product's `search_gust_rating` on
-the fixture's own path (`task17-logs/epp_fixture_rating.py`, `epp_fixture_rating.log`: the largest 0.1 m/s grid value
-at which size_aircraft then build_kit builds the kit): the Raptor EPP pusher **10.1 m/s** (15.2 and 11.4 do not
+the fixture's own path (`task17-logs/epp_fixture_rating.py`, `epp_fixture_rating.log`: the 0.1 m/s grid value the
+bisection returns, at which size_aircraft then build_kit builds the kit: a closing rating, not necessarily the
+highest, because closing is not a single band in U; see "the gust rating's caveat" below): the Raptor EPP pusher **10.1 m/s** (15.2 and 11.4 do not
 size; 10.4 and 10.2 are refused on the centreline overwrap) and the 0.6 h light pusher **11.3 m/s**. g1_epp_hand
 uses the closure's recorded rating, 9.1 m/s (Task 10). The constants live in `tests/reference_designs.py`
 (`RAPTOR_EPP_PUSHER_RATING_MS`, `RAPTOR_EPP_LIGHT_PUSHER_RATING_MS`, `G1_EPP_HAND_GUST_RATING_MS`, `rated()`); the
@@ -920,7 +921,7 @@ gust (Task 6) and its bonded inserts, overwrap and pin loads. Probes and runs: `
 | `test_lightest_stock::test_custom_stock_where_od_order_is_not_mass_order_builds_the_lighter_root` | (b), constructed-stock logic test (coordinator ruling) | saved g1 at 18.5 m/s on `NARROW_HEAVY_STOCK` through the build chain | `lightest_buildable` on the constructed 13 x 10.8 (52.4 mm², first in OD order) and 14 x 12 (52.0 mm²) roots: the lighter wins. No design builds a narrower-but-heavier root under the gust (`d/root-choice-probe*.log`, `d/root-choice-custom-probe.log`) |
 | `test_spar_insert_plan::test_a_design_that_passes_gets_no_inserts`, `::test_lightest_root_uses_inserts_only_when_no_plain_root_passes`; `test_kit_spar_inserts::test_a_kit_without_inserts_is_unchanged` | (b) | saved g1 ("passes plain") | lever-end g1: a plain 16x14 root (`d/kit-records-probe.log`) |
 | `test_root_choice::test_when_every_root_refuses_the_refusal_names_each`, `::test_the_wing_spar_choice_is_memoised`, `::test_a_lenient_ask_caches_its_strict_choice` | (b) | saved g1 at 18.5 m/s on `NARROW_HEAVY_STOCK` (builds no root: x1.10-1.13 at y = 0.104 m) | lever-end g1; the refusal leads with the 15x13 root's socket and names "16x14 mm: WM-R …" (`d/root-choice-probe.log`) |
-| `test_root_choice::test_a_root_whose_wing_box_plates_refuse_gives_way_to_the_next`, `::test_a_root_whose_root_doubler_refuses_gives_way_to_the_next` | (b), injected-refusal stand-ins (coordinator ruling) | saved g1 on `NARROW_HEAVY_STOCK`, 14 → 13 mm | saved g1_hand on a pod 4 mm wider than its kit pod (238 mm), where 24x20 and 28x24 both build through the whole chain; the refusal is injected on 24x20 only and the choice moves to 28x24 (`d/two-roots-probe.log`) |
+| `test_root_choice::test_a_root_whose_wing_box_plates_refuse_gives_way_to_the_next`, `::test_a_root_whose_root_doubler_refuses_gives_way_to_the_next` | (b), injected-refusal stand-ins (coordinator ruling) | saved g1 on `NARROW_HEAVY_STOCK`, 14 → 13 mm | saved g1_hand on a pod 4 mm wider than its kit pod (238 mm), where 24x20 builds the kit through the whole chain and, with it refused, the spar choice (`stiffened_spar_plan`) selects 28x24 with no inserts; the probe did not then run `build_kit` on 28x24 at 238 mm (it does build the kit at the 234 mm kit pod); the refusal is injected on 24x20 only and the choice moves to 28x24 (`d/two-roots-probe.log`) |
 | `test_wing_capacity_gate::test_the_kit_pod_search_forecasts_g1_hands_growth_unchanged_by_a_root_step` | (a) | saved g1_hand forecast 16.7 mm now and at x1.03 | 59.7 mm now and at x1.03; still no root step (`d/g1-hand-forecast-probe.log`) |
 | D-box family: `test_dbox_ladder` (2), `test_fabrication_kit::test_dbox_covering_area_and_mass`, `::test_dbox_strip_spans_the_leading_edge_to_the_web_on_both_panels`, `test_fabrication_parts` (3 D-box rib rows), `test_fabrication_export` `bossed_kit` (the 3 build-sheet D-box rows) | (b), D-box stand-in (coordinator ruling, option 2) | saved g1_hand's (or the live g1_hand's) D-box wing | no reference wing needs a D-box under the gust: `stiffen_spar` adds one only when the bare spar fails aileron reversal, and the gust-sized roots pass bare (saved g1: inserts; saved g1_hand 28x24; g1_hand at its lever end 24x20; `d/live-1.log`). The D-box path is kept under test on saved g1_hand with `cad_helpers.DBOX_STAND_IN_SETTINGS` (carbon shear modulus x0.6, test-scoped): its bare spar fails reversal and the ladder's 2.5 mm sheet cures it (x0.4: too flexible even with 3 mm; a stock cut cannot do it: no sleeve then carries the 207 N·m socket moment; `d/dbox-standin-probe.log`). `test_dbox_ladder` keeps a real-design row: `test_g1_hand_needs_no_dbox_at_its_lever_end_under_the_gust` |
 | `tests/data/golden/propulsion_matching/` (`scripts/regenerate_layout_golden.py` on the host; `g1/vsp_geometry.json`, `g2/vsp_geometry.json` in Docker): `g1/sizing.json`, `g1/layout.json`, `g1/kit.json`, `g1/vsp_geometry.json`, `g1_kit/kit.json`, `g2/sizing.json`, `g3/sizing.json` (`test_layout_golden` 6 rows) | golden | g1 kit-closed at the default knobs: MTOW 4.06178 kg, span 1.97743976 m, the tractor kit; g1_kit's kit without inserts; no `root_thickness_scale` / `service_ceiling_m` keys | g1 at the default knobs is the model estimate (its kit refused: no socket sleeves its 12/14 mm insert roots at 56 N·m): MTOW 4.27790 kg, span 2.0293644 m, `kit.json` the refusal; g1_kit's kit gains bonded root inserts; every sizing snapshot gains `root_thickness_scale` 1.0 and `service_ceiling_m` (Tasks 6e, 9); g1 params/jsbsim, g2 kit/params/jsbsim/vsp, g3 layout unchanged (`task17-logs/golden/regenerate-host.log`, `regenerate-docker-vsp.log`) |
@@ -969,3 +970,52 @@ guard (EPP sizing 7.34 s against 3 x 2.10 + 1 s with six shards and other sessio
 (`final/epp-timing-isolated.log`) and passed in the full2 baseline. No recorded failure remains. Docker
 (`final/docker-golden.log`): `test_layout_golden`, `test_fpv_isolation`, `test_fpv_golden` 28 passed. The FPV goldens
 did not move.
+
+### 2026-12-20, review fix round 1: the caveat where the rating is flown, the timing guard, the oversized test files
+
+Cause (review I1, user ruling 2026-12-20 "every place that shows the rating carries `GUST_RATING_CAVEAT`"): the SITL
+table's gust row (`gust_presenters.gust_summary_row`) and the gate sentence (`gate_text._flight_gust`) printed
+`rated_flight_text` without the caveat. The caveat is added at both call sites as "({rated}; {caveat})" and not inside
+`rated_flight_text`, because `gust_flight_note` already adds it after that text and would have doubled it. RED:
+`task17-logs/fix1/red_caveat.log` (the new test `test_gust_rating::test_the_sitl_gust_row_and_the_gate_sentence_carry_the_caveat_when_the_rating_was_flown`
+failed: row 'Result' lacked the caveat); GREEN `green_caveat1.log` / `green_caveat2.log`.
+
+| test id / pin | old | new |
+|---|---|---|
+| `tests/test_rated_gust_flight.py::test_the_sitl_row_note_and_gate_sentence_say_the_rating_was_flown` (SITL row Result) | "9 of 9 passed ({RATED_TEXT})" | "9 of 9 passed ({RATED_TEXT}; {GUST_RATING_CAVEAT})" |
+| same test (gate sentence, held) | "...through the gust and crosswind cases ({RATED_TEXT})." | "...cases ({RATED_TEXT}; {GUST_RATING_CAVEAT})." |
+| same test (gate sentence, breached) | "...through the gust or crosswind ({RATED_TEXT}): vertical_gust." | "...crosswind ({RATED_TEXT}; {GUST_RATING_CAVEAT}): vertical_gust." |
+
+No other pin moved (the full-gust flights print no rating text, so no caveat; asserted).
+
+Timing guard (review I2): `tests/test_epp_performance.py::_timed_sizing` measures `time.process_time()` for both runs
+(CPU seconds, so a loaded host cannot stretch the EPP run against the built-up run); `EPP_TIME_RATIO_MAX` and
+`EPP_TIME_SLACK_S` unchanged. It passed 3 times alone and once with ten busy processes running (`fix1/timing_alone.log`,
+`timing_loaded.log`).
+
+Minors: K-32 (`test_dbox_ladder`): the old row's docstring claimed g1_hand takes the 3 mm sheet; at its lever end it
+takes none (24x20 root, bare), so no real kit takes 3 mm. The docstring now says so and a labelled stand-in row
+`test_g1_hand_3mm_dbox_kit_nests_and_exports` runs saved g1_hand with the carbon shear modulus x0.58
+(`cad_helpers.DBOX_3MM_STAND_IN_SHEAR_MODULUS_FACTOR`; probe `fix1/k32_probe.log`: 0.59 gives 2.5 mm, 0.58 / 0.57 / 0.56
+give 3 mm and nest and export, 0.55 is too flexible even with it). `test_matched_at_own_mass._light_pusher`: the
+stand-in now turns the flutter requirement off for the tail spar choice only (it wraps `spar_tube.epp_tail_spar` with
+`require_flutter=False`, not a global `in_calibrated_range`); both pinned MTOWs unchanged (10 passed).
+`test_root_choice`: the doubler row asserts 24x20 is chosen before the refusal is injected. The "both roots build through
+the whole chain at 238 mm" wording (group (d), above, and the test comment) now matches `d/two-roots-probe.log`: at
+238 mm 24x20 builds the kit; with it refused the spar choice selects 28x24, whose kit build at 238 mm was not run (it
+builds the kit at the 234 mm kit pod). The Task 17 group (b) rating wording says the bisection returns a closing
+rating, not the largest.
+
+Test files split by theme as a pure move (same bodies; helpers in `tests/cad_helpers.py`, `tests/kit_helpers.py`,
+fixtures in `tests/conftest.py`): `test_fabrication_kit.py` 851 -> 479 + `test_fabrication_kit_vtail.py` 334;
+`test_aero_cad.py` 1385 -> 504 + `test_aero_cad_kit.py` 406 + `test_aero_cad_pusher.py` 448. 178 test ids identical
+before and after (`fix1/collect_before.log`, `collect_after.log`, `ids_*.txt`); results `fix1/run_before.log`,
+`run_after.log`.
+
+Split proof: host `fix1/run_before.log` (HEAD: test_fabrication_kit + test_aero_cad) 165 passed, 13 skipped; `run_after.log`
+(the five files) 165 passed, 13 skipped, the same 165 passed ids. Docker (the Docker-only OpenVSP rows,
+`docker_before.log` / `docker_after.log`): 118 passed, 1 failed each; the one failure,
+`test_aero_cad::test_e2e_vspaero_derivatives_are_physical[g1]` (a derivative sign assertion), fails identically at HEAD
+before the split, so it is not caused by it. Importers of the moved helpers and the touched rows (`importers_run.log`):
+348 passed, 3 skipped.
+
