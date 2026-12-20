@@ -15,6 +15,7 @@ from urllib.parse import quote
 
 from src.api.results_rows import (CRITIC_COLUMNS, avionics_notes, critic_iteration_rows, electrical_tables,
                                   file_size_text, gate_lines, kpi_tiles, mass_item_label, mass_text)
+from src.api.scene_payload import UNREADABLE, RunFileTooLarge, run_text_reader
 from src.api.stage_cards import results_stage_cards
 from src.api.tables import pairs, table
 from src.ui import electrical_presenters, presenters
@@ -29,7 +30,7 @@ from src.ui.results_summary import (VERDICT_LABELS, asked_got_rows, assumptions_
 from src.ui.run_files import downloadable_files, read_report
 from src.ui.run_folder import (FINISHED_DESIGN_STATUSES, STATUS_LABELS, STATUS_RUNNING, SUMMARY_OK, OriginRecord,
                                UnsupportedRunError, is_regular_file, read_json)
-from src.viewer.build import SITL_REPORT_FILE, VIEWER_FILE, VIEWER_MODEL_FILE, ViewerError, load_trace
+from src.viewer.build import SITL_REPORT_FILE, VIEWER_FILE, VIEWER_MODEL_FILE, load_trace
 
 logger = logging.getLogger(__name__)
 
@@ -134,8 +135,8 @@ def _flight_trace(out_dir: Path) -> Optional[list[dict[str, float]]]:
     if not is_regular_file(out_dir / SITL_REPORT_FILE):
         return None
     try:
-        return load_trace(out_dir)[0]
-    except ViewerError:
+        return load_trace(out_dir, read_text=run_text_reader(out_dir))[0]  # never through a link or a FIFO
+    except (RunFileTooLarge, *UNREADABLE):
         logger.warning("run %s: the flight trace cannot be read", out_dir.name, exc_info=True)
         return None
 

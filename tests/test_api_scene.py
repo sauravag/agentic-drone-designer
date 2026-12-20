@@ -47,6 +47,7 @@ def test_the_scene_carries_the_model_as_drawn_data_and_display_text(quick_run):
     assert [r["key"] for r in replay["readouts"]] == ["t_s", "agl_m", "airspeed_ms", "roll_deg", "pitch_deg",
                                                       "heading_deg"]
     assert replay["notes"] == [] and replay["has_pose"] is True and replay["sitl_passed"] is True
+    assert scene["notes"] == []
     assert list(replay["samples"][0]) == TRACE_KEYS + POSE_KEYS  # other trace keys are dropped
     assert len(replay["samples"]) == 20
 
@@ -312,3 +313,92 @@ def test_thin_samples_keeps_exactly_the_limit_with_both_ends():
     assert len(set(thinned)) == 10 and thin_samples(list(range(5)), 2) == [0, 4]
     with pytest.raises(ValueError):
         thin_samples(samples, 1)
+
+
+# Coordinator rulings after the first review: top-level notes in words, byte caps before reading, charts via
+# open_run_file.
+
+def test_a_scene_with_a_replay_has_empty_top_level_notes(quick_run):
+    client, run_id, _ = planted_scene_run(quick_run, trace=scene_trace(3, pose=True))
+    assert _scene(client, run_id)["notes"] == []
+
+
+def test_a_quick_run_says_why_there_is_no_replay(quick_run):
+    client, run_id, _ = planted_scene_run(quick_run)
+    scene = _scene(client, run_id)
+    assert scene["replay"] is None and scene["notes"] == [scene_payload.QUICK_NO_REPLAY_NOTE]
+
+
+@pytest.mark.parametrize("depth, note", [("full_no_flight", "NO_FLIGHT_NO_REPLAY_NOTE"),
+                                         ("full", "REPLAY_MISSING_NOTE"), (None, None)])
+def test_a_run_without_a_trace_says_why_by_depth(quick_run, monkeypatch, depth, note):
+    monkeypatch.setattr(scene_payload, "run_depth_of", lambda view: depth)
+    client, run_id, _ = planted_scene_run(quick_run)
+    expected = [] if note is None else [getattr(scene_payload, note)]
+    assert _scene(client, run_id)["notes"] == expected
+
+
+def test_a_full_run_whose_trace_is_absent_says_so(quick_run, monkeypatch):
+    monkeypatch.setattr(scene_payload, "run_depth_of", lambda view: "full")
+    client, run_id, folder = planted_scene_run(quick_run, trace=scene_trace(3, pose=True))
+    (folder / TRUTH).unlink()
+    scene = _scene(client, run_id)
+    assert scene["replay"] is None and scene["notes"] == [scene_payload.REPLAY_MISSING_NOTE]
+
+
+@pytest.mark.parametrize("content", [b"{", b"\xff\xfe", *HOSTILE_JSON])
+def test_an_unreadable_trace_is_stated_in_words(quick_run, content):
+    client, run_id, folder = planted_scene_run(quick_run, trace=scene_trace(3, pose=True))
+    (folder / TRUTH).write_bytes(content)
+    scene = _scene(client, run_id)
+    assert scene["replay"] is None
+    assert scene["notes"] == ["The simulated flight's log could not be read, so there is no replay."]
+
+
+def test_the_byte_caps_follow_the_triangle_and_sample_caps():
+    assert scene_payload.MAX_MODEL_BYTES >= scene_payload.MAX_SCENE_TRIANGLES * 64
+    assert scene_payload.MAX_TRACE_BYTES >= scene_payload.MAX_REPLAY_SAMPLES * 400 * 4
+
+
+def _sparse(path: Path, size: int) -> None:
+    """Grow `path` to `size` bytes without writing them (a sparse file): the size check must refuse it unread."""
+    with path.open("r+b") as handle:
+        handle.truncate(size)
+
+
+def test_a_model_file_over_the_byte_cap_is_refused_before_reading(quick_run, monkeypatch):
+    client, run_id, folder = planted_scene_run(quick_run)
+    _sparse(folder / "viewer_model.json", scene_payload.MAX_MODEL_BYTES + 1)
+    monkeypatch.setattr(scene_payload, "check_model", lambda *_: pytest.fail("the model was read"))
+    response = client.get(f"/api/runs/{run_id}/scene")
+    assert (response.status_code, response.json()["error"]) == (409, "too_large")
+    message = response.json()["message"]
+    assert message.startswith("This model's file is ") and " MB, more than the " in message
+    assert message.endswith("Download viewer.html or the STEP files from the Files tab.")
+
+
+def test_a_trace_over_the_byte_cap_is_a_note_and_the_model_still_shows(quick_run):
+    client, run_id, folder = planted_scene_run(quick_run, trace=scene_trace(3, pose=True))
+    _sparse(folder / TRUTH, scene_payload.MAX_TRACE_BYTES + 1)
+    scene = _scene(client, run_id)
+    assert scene["replay"] is None and scene["triangles"] == 3
+    assert len(scene["notes"]) == 1 and scene["notes"][0].startswith("The simulated flight's log is ")
+    assert scene["notes"][0].endswith(", so there is no replay.")
+
+
+def test_the_charts_never_follow_a_linked_trace(quick_run, tmp_path):
+    write_scene_trace(tmp_path, scene_trace(3, pose=True))
+    client, run_id, folder = planted_scene_run(quick_run, trace=scene_trace(3, pose=True))
+    assert client.get(f"/api/runs/{run_id}").json()["charts"]["flight_trace"] is not None
+    (folder / TRUTH).unlink()
+    (folder / TRUTH).symlink_to(tmp_path / TRUTH)
+    assert client.get(f"/api/runs/{run_id}").json()["charts"]["flight_trace"] is None
+
+
+def test_the_charts_drop_an_oversized_or_hostile_trace(quick_run):
+    client, run_id, folder = planted_scene_run(quick_run, trace=scene_trace(3, pose=True))
+    _sparse(folder / TRUTH, scene_payload.MAX_TRACE_BYTES + 1)
+    assert client.get(f"/api/runs/{run_id}").json()["charts"]["flight_trace"] is None
+    (folder / TRUTH).write_bytes(HOSTILE_JSON[0])
+    response = client.get(f"/api/runs/{run_id}")
+    assert response.status_code == 200 and response.json()["charts"]["flight_trace"] is None
