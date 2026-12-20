@@ -373,7 +373,8 @@ def test_g1_hand_stall_failure_says_why_and_what_to_change(g1_hand_closed):
     as_built = sizing.mtow_kg + math.fsum(mass - sizing.empty_mass_breakdown.get(key, 0.0)
                                           for key, mass in g1_hand_closed.built.items.items())
     (failure,) = as_built_limit_failures(CASES["g1_hand"], sizing, g1_hand_closed.bom, as_built)
-    assert "gust-sized" in failure and "stalls at 8.61 m/s" in failure
+    assert "sized for the gust cases" in failure and "stalls at 8.61 m/s" in failure
     assert "above the 8.33 m/s hand-launch stall cap" in failure
-    assert all(fix in failure for fix in ("a bigger wing", "a lighter payload", "a lower gust rating"))
+    assert all(fix in failure for fix in ("a bigger wing", "a lighter payload"))
+    assert "gust rating" not in failure  # the rating is rule-only (knobs.py): no user path sets it
     assert failure in gate_text._agreement_failure((failure,), True)

@@ -29,9 +29,9 @@ FIXED_SPEED_PHASES: Final[frozenset[str]] = frozenset({"Ingress", "Egress"})
 FIXED_CL_POWER_EXPONENT: Final[float] = 1.5
 # Without the cruise CL (records that predate it) a fixed-speed leg is bounded by its all-induced case, m^2
 ALL_INDUCED_POWER_EXPONENT: Final[float] = 2.0
-# What a user can change when the as-built aircraft stalls above the hand-launch cap (Task 18, user ruling: no lever)
-HAND_STALL_FIXES: Final[str] = ("to throw it, give it a bigger wing, a lighter payload or a lower gust rating "
-                                "(re-run with the change)")
+# What a user can change when the as-built aircraft stalls above the hand-launch cap (Task 18, user ruling: no new
+# lever). The gust rating is rule-only (knobs.py), so no user path sets it and it is not offered here.
+HAND_STALL_FIXES: Final[str] = "to throw it, give it a bigger wing or a lighter payload (re-run with the change)"
 
 
 def _fixed_speed_factor(sizing: SizingOutput, ratio: float) -> float:
@@ -71,9 +71,10 @@ def _stall(req: OperationalRequirements, sizing: SizingOutput, as_built_kg: floa
                     f"{sizing.mtow_kg:.3f} kg)")
     if not is_hand_cap:
         return f"the wing stalls {figures}, above the {cap:.2f} m/s stall-speed limit"
-    # Task 18 (user ruling): say plainly why (the kit structure is sized for the gust cases) and what the user can change
-    return (f"the gust-sized kit structure makes the aircraft heavier than sized: it stalls {figures}, above the "
-            f"{cap:.2f} m/s hand-launch stall cap; {HAND_STALL_FIXES}")
+    # Task 18 (user ruling): say plainly why (the as-built structure is sized for the gust cases; other ledger items
+    # can add to the excess too) and what the user can change
+    return (f"the as-built structure (sized for the gust cases) makes it heavier than sized: it stalls {figures}, "
+            f"above the {cap:.2f} m/s hand-launch stall cap; {HAND_STALL_FIXES}")
 
 
 def _launch_mass(req: OperationalRequirements, as_built_kg: float) -> Optional[str]:

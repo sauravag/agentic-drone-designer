@@ -7,7 +7,7 @@ critic_log.json), trimmed to the fields the note reads.
 
 from typing import Any
 
-from src.agent.nodes import non_convergence_note
+from src.agent.nodes import MAX_ITERATIONS, non_convergence_note
 
 EPP_VALIDATION_ERROR = ("sizing failed: Neither powertrain closes the mission: electric: EPP foam wing does not close: "
                         "at 8.6 kg no stock spar works")
@@ -33,6 +33,7 @@ def test_a_run_capped_mid_levers_says_it_never_reached_its_gust_rating() -> None
     note = non_convergence_note(_state(EPP_DEFAULT_LIMIT_LOG))
     assert note is not None and EPP_VALIDATION_ERROR in note
     assert "iteration limit (8)" in note and "gust rating" in note and "--max-iterations" in note
+    assert f"the app always uses {MAX_ITERATIONS}" in note and "command line" in note
 
 
 def test_a_run_whose_levers_ended_says_nothing_about_the_limit() -> None:

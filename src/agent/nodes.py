@@ -497,7 +497,8 @@ def non_convergence_note(state: DesignState) -> Optional[str]:
     if _capped_mid_levers(state):
         note += (f". The run hit its iteration limit ({state.get('iteration_count', 0)}) while the wing-capacity "
                  f"levers were still moving, so it never reached the search for a gust rating at which the kit "
-                 f"builds; re-run with more iterations (--max-iterations) to let the levers finish and that search run")
+                 f"builds; re-run from the command line with more iterations (--max-iterations) to let the levers "
+                 f"finish and that search run (the app always uses {MAX_ITERATIONS})")
     return note
 
 
