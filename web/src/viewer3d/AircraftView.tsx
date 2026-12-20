@@ -47,8 +47,10 @@ export default function AircraftView({ sceneUrl, missionName, size, onOpenFiles 
     return () => local.abort();
   }, [sceneUrl, attempt]);
 
+  // The stage only fails once the scene is in hand; keep its data even if a failure is reported twice (StrictMode
+  // starts the engine twice in development, so the second report finds the first one's failed state).
   const fail = useCallback((failure: ViewFailure) => setState((previous) => (
-    { kind: "failed", failure, data: previous.kind === "ready" ? previous.data : undefined })), []);
+    { kind: "failed", failure, data: previous.kind === "loading" ? undefined : previous.data })), []);
   const retry = useCallback(() => setAttempt((count) => count + 1), []);
 
   if (state.kind === "loading") return <ViewerBusy size={size} />;

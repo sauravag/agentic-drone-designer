@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -483,4 +484,17 @@ test("the tall 3D tab keeps every control out, with nothing folded", async () =>
   expect(screen.queryByText(MORE_VIEW_CONTROLS)).toBeNull();
   expect(screen.getByRole("button", { name: "Rotate left" })).toBeInTheDocument();
   expect(await screen.findByRole("group", { name: "Replay" })).toBeInTheDocument();
+});
+
+test("without WebGL the scene's words survive StrictMode's second engine start", async () => {
+  harness.rendererFails = true;
+  routeScene();
+  render(
+    <StrictMode>
+      <AircraftView sceneUrl={SCENE_PATH} missionName="M" size="compact" onOpenFiles={vi.fn()} />
+    </StrictMode>,
+  );
+  await screen.findByText(NO_WEBGL_TEXT);
+  expect(screen.getByText(sceneJson.description)).toBeInTheDocument();
+  expect(screen.getByRole("list", { name: "Components" })).toBeInTheDocument();
 });
