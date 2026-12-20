@@ -1,5 +1,6 @@
 """The result texts the Streamlit page and the web UI both show, in Streamlit-free modules."""
-import ast
+import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -50,9 +51,8 @@ def test_group_priced_range_sums_only_priced_lines(quick_view):
     assert group_priced_range([]) == (None, None)
 
 
-def test_conftest_has_no_top_level_fastapi_import():
-    """fastapi is an optional extra the Docker image lacks; only the fixture bodies may import it."""
-    tree = ast.parse(CONFTEST.read_text())
-    top = [n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))]
-    names = [a.name for n in top for a in n.names] + [n.module or "" for n in top if isinstance(n, ast.ImportFrom)]
-    assert not [n for n in names if n.split(".")[0] in {"fastapi", "starlette"} or n.startswith("tests.api_helpers")]
+def test_conftest_imports_without_fastapi():
+    """fastapi is an optional extra the Docker image lacks; with it blocked, conftest must still import."""
+    code = ("import sys; sys.modules['fastapi'] = None; sys.modules['starlette'] = None; import tests.conftest")
+    result = subprocess.run([sys.executable, "-c", code], cwd=CONFTEST.parent.parent, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr

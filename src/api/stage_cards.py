@@ -144,7 +144,10 @@ def critic_pass_cards(run_dir: Path) -> list[StageCard]:
         if not isinstance(entry, dict):
             logger.warning("critic_log.json in %s: entry %d is not an object; skipped", run_dir, position)
             continue
-        cards.append(_check_card(entry, f"Design check {position}"))
+        try:
+            cards.append(_check_card(entry, f"Design check {position}"))
+        except Exception:  # one malformed entry costs its own card only
+            logger.warning("critic_log.json in %s: entry %d is malformed; skipped", run_dir, position, exc_info=True)
     return cards
 
 

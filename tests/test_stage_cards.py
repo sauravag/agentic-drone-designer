@@ -7,7 +7,7 @@ from typing import Any, Final, Iterator, Optional
 
 import pytest
 
-from src.api.stage_cards import (AERO_CARD_SYMBOLS, RESULT_STAGE_FILES, SIZING_CARD_LABELS, StageCard, critic_pass_cards,\
+from src.api.stage_cards import (AERO_CARD_SYMBOLS, RESULT_STAGE_FILES, SIZING_CARD_LABELS, StageCard, critic_pass_cards,
                                  results_stage_cards, sitl_attempt_lines, stage_card)
 from src.schemas.components import SelectedBOM
 from src.schemas.cost import CostEstimate
@@ -308,3 +308,11 @@ def test_critic_pass_cards_of_a_missing_or_malformed_log_are_empty(tmp_path):
     assert critic_pass_cards(tmp_path) == []
     _write(tmp_path, "critic_log.json", {"not": "a list"})
     assert critic_pass_cards(tmp_path) == []
+
+
+def test_a_malformed_critic_entry_drops_only_its_own_card(tmp_path, caplog):
+    _write(tmp_path, "critic_log.json", [_entry(0, ["Endurance"]), {"iteration": 1, "failed": 5}, _entry(2, [])])
+    with caplog.at_level(logging.WARNING):
+        cards = critic_pass_cards(tmp_path)
+    assert [c.title for c in cards] == ["Design check 1", "Design check 3"]
+    assert any("critic_log.json" in r.getMessage() for r in caplog.records)

@@ -143,6 +143,7 @@ def quick_run(tmp_path_factory: pytest.TempPathFactory, catalog: Path) -> Iterat
 
     fastapi is the optional `api` extra and the Docker image does not install it, so its imports stay inside the
     fixture: a top-level import here would break collection of every test session without the extra."""
+    pytest.importorskip("fastapi")
     from src.ui.examples import G1_ELECTRIC_FW
     from src.ui.presenters import form_defaults
     from tests.api_helpers import api_client, api_settings, job_events
