@@ -15,6 +15,7 @@ from src.tools.fabrication.tubes import (
 from src.tools.structures.spar_tube import (
     TailPanelInputs, epp_tail_spar, spar_station_thickness_ratio, tail_spar_mass_kg,
 )
+from tests.reference_designs import saved_kit_design
 
 S = DEFAULT_FABRICATION
 WITHOUT_NEW_RODS = S.model_copy(update={"rods_m": (0.003, 0.004, 0.005)})  # the rod stock before Task 6
@@ -72,9 +73,11 @@ def test_a_heavier_passing_rod_never_makes_the_built_up_tail_spar_heavier(moment
 # before K-36's selector (stiffened_spar_plan as build_kit plans it): the OD-first pick is already the lightest
 # buildable root for these, so the selector must not move them.
 REFERENCE_ROOTS: dict[str, tuple[tuple[float, float], tuple[float, float]]] = {
-    "g1": ((0.014, 0.012), (0.016, 0.014)),
-    "g1_vtail": ((0.014, 0.012), (0.016, 0.014)),
-    "g1_hand": ((0.020, 0.016), (0.022, 0.020)),
+    # Task 11c: the G1 references carry the NextVision Raptor (lighter), so each root steps down one tube
+    # (g1 / g1_vtail 14x12 -> 12x10, socket 16x14 -> 14x12; g1_hand 20x16 -> 18x16, socket 22x20 -> 20x18)
+    "g1": ((0.012, 0.010), (0.014, 0.012)),
+    "g1_vtail": ((0.012, 0.010), (0.014, 0.012)),
+    "g1_hand": ((0.018, 0.016), (0.020, 0.018)),
 }
 NARROW_ROOT = TubeStock(od_m=0.010, id_m=0.008)
 WIDE_ROOT = TubeStock(od_m=0.012, id_m=0.010)
@@ -185,12 +188,14 @@ NARROW_HEAVY_STOCK = S.model_copy(update={"tubes": tuple(sorted(
 MARGINAL_CRUISE_MS = 18.5
 
 
-def test_custom_stock_where_od_order_is_not_mass_order_builds_the_lighter_root(kit_designs: dict):
+def test_custom_stock_where_od_order_is_not_mass_order_builds_the_lighter_root():
     from src.tools.fabrication.build_kit import stiffened_spar_plan  # CAD stack (M5)
     from src.tools.fabrication.spar_choice import kit_spar_plan
     from tests.cad_helpers import _fitted_layout
 
-    sizing, bom = kit_designs["g1"]
+    # the saved g1 record of 2026-11-25 (1.0 kg Custom payload, 4.16 kg) the margin was probed on; saved g1 carries
+    # the Raptor since Task 11c (tests/data/kit_designs/README.txt)
+    sizing, bom = saved_kit_design("g1_custom")[1:]
     sizing = sizing.model_copy(update={"v_cruise_ms": MARGINAL_CRUISE_MS})
     layout = _fitted_layout(sizing, bom)
     airfoil = load_airfoil(layout.airfoil)

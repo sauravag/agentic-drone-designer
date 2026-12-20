@@ -17,7 +17,7 @@ def _lb(kg: float) -> str:
 
 
 SELECT_FIELDS: Final[tuple[str, ...]] = (
-    "payload_model", "airframe_topology", "airframe_layout", "launch_method", "propulsion_type",
+    "payload_model", "payload_sensor_type", "airframe_topology", "airframe_layout", "launch_method", "propulsion_type",
     "group_constraint", "wing_material", "flight_controller")
 
 _HAND_MTOW_KG: Final[float] = HAND_LAUNCH_DEFAULTS["hand_launch_max_mtow_kg"]
@@ -26,6 +26,9 @@ _HAND_STALL_MS: Final[float] = HAND_LAUNCH_DEFAULTS["hand_launch_max_stall_speed
 FIELD_HELP: Final[dict[str, str]] = {
     "payload_model": "A catalogue camera or sensor fills in its datasheet mass and power. Custom keeps the numbers "
                      "you type.",
+    "payload_sensor_type": "Only for a Custom payload. Says where it sits: an EO or EO/IR camera hangs outside on a "
+                           "chin turret, an imager looks through a belly window, radar and radio payloads "
+                           "sit inside. Not stated: inside the pod, looking down (the default).",
     "payload_mass_kg": "Mass of the payload in kg. Examples: 1 kg (small fixed-wing), 3 kg, 20 kg (hybrid quadplane).",
     "payload_power_w": "Electrical power the payload draws in W. Examples: 15 W, 30 W, 300 W.",
     "endurance_hours": f"Hours on station. Examples: up to {ELECTRIC_MAX_ENDURANCE_H:g} h electric, 12 h hybrid.",

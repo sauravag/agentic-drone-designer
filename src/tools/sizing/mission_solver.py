@@ -18,6 +18,7 @@ from src.schemas.avionics_set import AvionicsSet
 from src.schemas.components import Battery, ComponentNeeds, Payload
 from src.schemas.knobs import CD0_CORRECTION_KEY, OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
 from src.schemas.payload_catalog import payload_spec
+from src.schemas.payload_mount import is_internal_mount, requirement_mount
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import CUSTOM_PAYLOAD, EPP_WING, OperationalRequirements
 from src.schemas.state import ChoiceReason, PropulsionChoice, SizingOutput, TrippedLimit
@@ -303,7 +304,8 @@ def _wiring_geometry(design: _Design, aero: AeroState, booms: tuple[BoomSet, ...
     rotors: int = VTOL_ROTOR_COUNT if design.airframe == "quadplane_vtol" else 0
     return wiring_geometry(aero.geom, booms, layout_spec(design.req.airframe_layout), rotors,
                            _rotor_diameter_m(aero.disk_area_m2), _propeller_diameter_m(design),
-                           design.pack.length_m if design.pack is not None else 0.0)
+                           design.pack.length_m if design.pack is not None else 0.0,
+                           is_internal_mount(requirement_mount(design.req)))
 
 
 def _rails(design: _Design, wiring: WiringGeometry) -> tuple[tuple[str, ...], float]:
@@ -746,6 +748,7 @@ def component_needs(sizing: SizingOutput, req: OperationalRequirements) -> Compo
         # A named model carries the designer's power; Custom keeps matching by mass alone, as before.
         payload_power_w=None if req.payload_model == CUSTOM_PAYLOAD else req.payload_power_w,
         payload_booked_power_w=req.payload_power_w if req.payload_model == CUSTOM_PAYLOAD else None,
+        payload_stated_sensor_type=req.payload_sensor_type if req.payload_model == CUSTOM_PAYLOAD else None,
         **{**_matched_names(match, is_quad), **_pack_names(sizing)},  # the booked pack's cell wins
         **_avionics_names(sizing.avionics_set),
     )

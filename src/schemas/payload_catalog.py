@@ -2,7 +2,8 @@
 
 This is the single source of payload rows. `seed_data` seeds the `payloads` table from `PAYLOADS`. The UI prefill,
 the description parser and requirement changes look models up here without touching the database.
-Catalogue names are append-only: a renamed model keeps its old name in `ALIASES`.
+Catalogue names are append-only: a renamed model keeps its old name in `ALIASES`; a removed one (the LiDAR, user
+decision 2026-12-17) is listed in `retired_payloads`, which loads saved records that name it.
 """
 
 import re
@@ -63,7 +64,6 @@ GENERIC: Final[tuple[tuple, ...]] = (
     ("Multispectral 5-band camera",     "multispectral", 0.17,   7, 0.09, 0.06, 0.05),
     ("Mini EO/IR gimbal",               "eo_ir",         0.35,  10, 0.08, 0.08, 0.10),
     ("Compact EO/IR 3-axis zoom",       "eo_ir",         0.80,  18, 0.11, 0.11, 0.14),
-    ("LiDAR mapping unit",              "lidar",         1.20,  25, 0.15, 0.10, 0.10),
     ("EO/IR 30x zoom + LRF gimbal",     "eo_ir",         1.40,  25, 0.13, 0.13, 0.17),
     ("Comms relay radio",               "comms_relay",   1.50,  35, 0.18, 0.12, 0.06),
     ("Mini SAR",                        "sar",           1.80,  60, 0.25, 0.15, 0.10),
@@ -86,9 +86,14 @@ def _gimbal(vendor: str, model: str, sensor: str, mass: float, power: float, len
                    length_m=length_mm * MM_TO_M, width_m=width_mm * MM_TO_M, height_m=height_mm * MM_TO_M)
 
 
+# Generic rows mounted outside although their sensor type mounts inside (Decision 1: the SAR/GMTI pod is a pod;
+# Mini SAR shares the `sar` type and stays internal).
+EXTERNAL_GENERIC: Final[frozenset[str]] = frozenset({"SAR/GMTI pod"})
+
+
 def _generic(name: str, sensor: str, mass: float, power: float, length: float, width: float, height: float) -> Payload:
     return Payload(name=name, sensor_type=sensor, mass_kg=mass, power_w=power, length_m=length, width_m=width,
-                   height_m=height)
+                   height_m=height, mount="external" if name in EXTERNAL_GENERIC else None)
 
 
 PAYLOADS: Final[tuple[Payload, ...]] = (

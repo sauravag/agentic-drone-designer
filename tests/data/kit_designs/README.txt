@@ -27,3 +27,15 @@ Kit-fix Task 12 (2026-12-05): the live g1 and g1_hand now build their kits, but 
 CAD-packing tests rest on these pre-matching records (an avionics-tray slider, no routed wiring), and the live g1_hand
 cannot place its GPS mast on the tests' synthetic OML; retiring them means redesigning those tests (raised with the
 controller). Saved g2 and g2_vtail stay as honest WR-01 pin refusals.
+
+Task 11c (2026-12-17, user decision: the LiDAR is removed from the catalogue; the G1 references carry the NextVision
+Raptor, 0.64 kg, 7 W): g1 and g1_hand were re-written at df94b76 by the command above with their requirements given the
+Raptor (payload_model "NextVision Raptor", payload_mass_kg 0.64, payload_power_w 7.0); the same command run as-is first
+reproduced every committed file byte for byte. Both build their kits. The Raptor g1 (3.060 kg) builds only since the
+Task 11c WR-01 fallbacks (an M2.5 wing bolt and a 2 mm pin rod for a root too shallow for M3 / 3 mm at e/d 2.5).
+g1_custom: saved g1's 2026-11-25 record (the 1.0 kg Custom payload, 4.16 kg) kept byte for byte when saved g1 took the
+Raptor, for the one test calibrated on its geometry (test_lightest_stock: the narrow-heavy custom stock's probed
+reversal margin). Not in KIT_DESIGN_CASES; its parts-list LiDAR line loads with no sensor type stated.
+g1_hand_custom: saved g1_hand's 2026-11-25 record (1.0 kg Custom payload, 5.86 kg) kept byte for byte when saved g1_hand
+took the Raptor, for the two pod tests calibrated on it (test_fabrication_pod: the 22 mm socket's overwrap governs its
+kit pod). Not in KIT_DESIGN_CASES.

@@ -26,7 +26,7 @@ from src.tools.cost.price_list import default_price_list
 from src.tools.database.matcher import load_catalog, match_payload, payload_part, select_bom
 from src.tools.database.seed_data import CATALOG_VERSION, catalog_version, seed_database
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
-from src.ui.examples import EXAMPLE_MISSIONS
+from tests.reference_designs import G1_CUSTOM_PAYLOAD
 
 MM = 0.001
 EDIT_NOTE = ("booked at datasheet 0.854 kg / 9 W; edited values ignored "
@@ -55,13 +55,13 @@ GIMBALS = [
     ("SIYI ZT30", "eo_ir", 0.854, 9, 134.5, 140, 201),
 ]
 
-# The generic rows exactly as seeded before the gimbals were added (pin: Custom parts lists must not change).
+# The generic rows exactly as seeded before the gimbals were added (pin: Custom parts lists must not change), less the
+# LiDAR mapping unit (lidar, 1.20 kg), removed by the user decision of 2026-12-17.
 GENERIC = [
     ("Micro EO 2-axis gimbal", "eo", 0.10, 5, 0.06, 0.05, 0.07),
     ("Multispectral 5-band camera", "multispectral", 0.17, 7, 0.09, 0.06, 0.05),
     ("Mini EO/IR gimbal", "eo_ir", 0.35, 10, 0.08, 0.08, 0.10),
     ("Compact EO/IR 3-axis zoom", "eo_ir", 0.80, 18, 0.11, 0.11, 0.14),
-    ("LiDAR mapping unit", "lidar", 1.20, 25, 0.15, 0.10, 0.10),
     ("EO/IR 30x zoom + LRF gimbal", "eo_ir", 1.40, 25, 0.13, 0.13, 0.17),
     ("Comms relay radio", "comms_relay", 1.50, 35, 0.18, 0.12, 0.06),
     ("Mini SAR", "sar", 1.80, 60, 0.25, 0.15, 0.10),
@@ -101,13 +101,13 @@ def test_generic_rows_unchanged() -> None:
 
 def test_choices_order() -> None:
     choices = payload_choices()
-    nextvision, siyi, generic = choices[:12], choices[12:19], choices[19:35]
+    nextvision, siyi, generic = choices[:12], choices[12:19], choices[19:34]
     assert all(c.startswith("NextVision ") for c in nextvision) and all(c.startswith("SIYI ") for c in siyi)
     for block in (nextvision, siyi, generic):
         masses = [payload_spec(c).mass_kg for c in block]
         assert masses == sorted(masses)
-    assert [payload_spec(c).vendor for c in generic] == [None] * 16
-    assert choices[-1] == CUSTOM_PAYLOAD and len(choices) == 36
+    assert [payload_spec(c).vendor for c in generic] == [None] * 15
+    assert choices[-1] == CUSTOM_PAYLOAD and len(choices) == 35
 
 
 @pytest.mark.parametrize("text, expected", [
@@ -131,7 +131,7 @@ def test_unknown_and_custom_have_no_spec() -> None:
 
 def test_seeded_db_has_gimbals_with_vendor(catalog: Path) -> None:
     rows = load_catalog(catalog, "payloads")
-    assert len(rows) == 35
+    assert len(rows) == 34
     assert next(p for p in rows if p.name == "SIYI ZT30").vendor == "SIYI"
 
 
@@ -149,7 +149,7 @@ def test_stale_catalog_is_reseeded(catalog: Path) -> None:
 
 
 # ---------------------------------------------------------- requirement + parts list ---
-G1 = next(iter(EXAMPLE_MISSIONS.values()))
+G1 = G1_CUSTOM_PAYLOAD  # the G1 mission with a Custom payload: the baseline these model changes start from
 ZT30 = "SIYI ZT30"
 
 
@@ -192,8 +192,11 @@ def test_named_model_bom_line(catalog: Path) -> None:
 
 def test_custom_bom_line_matches_today(catalog: Path) -> None:
     part = payload_part(catalog, _payload_needs(model=CUSTOM_PAYLOAD, mass=1.0))
-    assert part == match_payload(catalog, 1.0)  # Custom: today's lightest-generic-at-or-above match
-    assert (part.name, part.mass_kg) == ("LiDAR mapping unit", 1.20)
+    # an untyped Custom: the lightest internal-mount generic class at or above its mass (Task 11c ruling, Decision 2);
+    # the LiDAR class (1.20 kg) was removed on 2026-12-17, and the EO/IR 30x zoom gimbal (1.40 kg) is external
+    assert part == match_payload(catalog, 1.0, internal_first=True)
+    assert (part.name, part.mass_kg) == ("Comms relay radio", 1.50)
+    assert match_payload(catalog, 1.0).name == "EO/IR 30x zoom + LRF gimbal"  # without the flag: every class
 
 
 def test_component_needs_copies_payload_model() -> None:

@@ -400,7 +400,8 @@ def test_pusher_and_tractor_nose_block_placement(tractor: EppCase, pusher: EppCa
     assert _bbox(chin.solid).max.Z <= 1e-6  # tractor chin bumper: under the motor mount, below the axis
     motor = next(c for c in tractor.placed if c.name == CRUISE_MOTOR_NAME)
     assert _common_m3(chin.solid, motor.solid()) < EMPTY_M3
-    assert nose_length_cap_m(tractor.layout, _payload(tractor), tractor.placed) == pytest.approx(
+    assert nose_length_cap_m(tractor.layout, (_payload(tractor).x_min, _payload(tractor).x_max),
+                             tractor.placed) == pytest.approx(
         _payload(tractor).x_min - motor.x_min)  # the bumper may reach forward to the motor's front face
     cap = _bbox(cap_block.solid)
     assert cap.center().Z == pytest.approx(0.0, abs=1e-6) and cap.max.Z > 0.0  # pusher: on the pod nose
@@ -566,3 +567,220 @@ def test_servo_pocket_keeps_a_web_to_the_spar_channel(pusher: EppCase) -> None:
     assert servo_pocket_web_m(wing.chord_at(y), channel_diameter_m(od, SETTINGS)) >= FOAM_CHANNEL_WALL_M
     with pytest.raises(KitUnavailable, match="servo pocket would break into the spar channel"):
         check_servo_pocket("FP-WR2", 0.05, 0.010)  # a 50 mm chord leaves no foam between them
+
+
+# ------------------------------------------------------- nose bay (payload placement Phase A, Task 7) ---
+# Pre-change block volumes of the G1_EPP_HAND fixture below (NightHawk2-UZ, an external chin gimbal), at the minimum
+# pad thickness and nose length, measured with the gimbal-anchored blocks at 058a746 (before the nose bay existed).
+# Regenerate (only if G1_EPP_HAND's sizing moves for an unrelated reason): check out 058a746 and run, from the repo
+# root, `python -c` on: size_aircraft(G1_EPP_HAND) -> select_bom -> cad_helpers._fitted_layout(..., with_propeller=True)
+# -> _placed_with_battery -> foam_parts.foam_blocks(layout, placed, (), (), 60.0, DEFAULT_FABRICATION,
+# epp_belly_pad_thickness_m, lambda n: None) and print each block's solid.volume. The bbox anchors asserted with them
+# say whether a drift is the anchoring (this task) or the sizing.
+G1_EPP_NOSE_M3 = 0.0008222348270955964
+G1_EPP_PAD_M3 = 0.00039758034241940243
+# The window payload these tests place: the Multispectral 5-band camera (internal_window, 0.09 m long) stands in for the
+# LiDAR, removed from the catalogue 2026-12-17. No catalogue window payload is as wide as the LiDAR was (0.10 m): the
+# camera is 0.06 m, narrower than g1_epp's pad (half the fitted 132.5 mm pod), the Hyperspectral imager 0.15 m, wider
+# than the pod. So it is placed at the LiDAR's width, WIDE_PAYLOAD_WIDTH_M, whose window (96 mm) is wider than the pad.
+WINDOW_MODEL = "Multispectral 5-band camera"
+WIDE_PAYLOAD_WIDTH_M = 0.10
+NARROW_PAYLOAD_WIDTH_M = 0.04  # a window narrower than the pad: the pad keeps one piece round it
+
+
+@dataclass(frozen=True)
+class NoseBayCase:
+    """G1_EPP_HAND's pod and placed parts (payload, cruise motor, test battery), no kit."""
+
+    sizing: Any
+    bom: Any
+    layout: Any
+    placed: tuple
+
+
+@pytest.fixture(scope="module")
+def g1_epp(catalog: Path) -> NoseBayCase:
+    from src.tools.database.matcher import select_bom  # noqa: PLC0415
+    from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: PLC0415
+    from src.ui.examples import G1_EPP_HAND  # noqa: PLC0415
+    from tests.cad_helpers import _fitted_layout, _placed_with_battery  # noqa: PLC0415
+
+    sizing = size_aircraft(G1_EPP_HAND)
+    bom = select_bom(catalog, component_needs(sizing, G1_EPP_HAND))
+    layout = _fitted_layout(sizing, bom, with_propeller=True)
+    return NoseBayCase(sizing, bom, layout, _placed_with_battery(sizing, bom, layout, SETTINGS))
+
+
+def _internal(case: NoseBayCase, x_m: float, model: str = WINDOW_MODEL,
+              width_m: Optional[float] = WIDE_PAYLOAD_WIDTH_M) -> tuple[components.PlacedComponent, ...]:
+    """The case's parts with `model` inside the pod at station `x_m` (at width `width_m`; None: its own) in place of
+    its gimbal, plus the view column the kit adds under a windowed payload."""
+    from src.schemas.payload_catalog import payload_spec  # noqa: PLC0415
+    from src.tools.aero_cad.placed import internal_payload_box  # noqa: PLC0415
+    from src.tools.fabrication.belly_window import view_columns  # noqa: PLC0415
+
+    box = internal_payload_box(case.bom.model_copy(update={"payload": payload_spec(model), "payload_booked": None}))
+    assert box is not None and box.has_window
+    if width_m is not None:
+        box = dataclasses.replace(box, size_m=(box.size_m[0], width_m, box.size_m[2]))
+    placed = (box.at_x(x_m), *(c for c in case.placed if c.name != "payload"))
+    return (*placed, *view_columns(placed, case.layout))
+
+
+def _column(placed: Sequence[components.PlacedComponent]) -> components.PlacedComponent:
+    return next(c for c in placed if c.name.endswith("_view"))
+
+
+def _wing_te_m(layout: Any) -> float:
+    return layout.wing.x_le_root_m + layout.wing.root_chord_m
+
+
+def _pieces(shape: bd.Shape) -> list[bd.Solid]:
+    return list(shape.solids())
+
+
+def test_internal_payload_leaves_the_blocks_at_the_nose_bay(g1_epp: NoseBayCase) -> None:
+    from src.tools.fabrication.foam_parts import nose_bay_m  # noqa: PLC0415
+
+    layout = g1_epp.layout
+    placed = _internal(g1_epp, layout.wing.x_le_root_m)
+    bay = 0.04 * layout.fuselage_length_m
+    assert nose_bay_m(placed, layout) == pytest.approx((bay, bay), abs=1e-12)
+    nose, pad = _blocks(g1_epp, layout, placed)  # type: ignore[arg-type]
+    assert _bbox(nose.solid).max.X == pytest.approx(bay, abs=GEOM_TOL_M)
+    assert _bbox(pad.solid).min.X == pytest.approx(bay, abs=GEOM_TOL_M)
+    assert _bbox(pad.solid).max.X == pytest.approx(_wing_te_m(layout), abs=GEOM_TOL_M)
+
+
+def test_belly_pad_has_the_window_hole(g1_epp: NoseBayCase) -> None:
+    """A window payload on the pad: its view column cuts the pad. Its window (96 mm) is wider than the pad (half the
+    pod's diameter), so the pad is two pieces, fore and aft of the window, one part FB-BELLY."""
+    layout = g1_epp.layout
+    placed = _internal(g1_epp, layout.wing.x_le_root_m)
+    column = _column(placed)
+    _, pad = _blocks(g1_epp, layout, placed)  # type: ignore[arg-type]
+    assert _common_m3(pad.solid, column.solid()) <= EMPTY_M3
+    assert column.size_m[1] > 0.5 * layout.fuselage_diameter_m  # the window is wider than the pad
+    fore, aft = sorted(_pieces(pad.solid), key=lambda s: s.bounding_box().min.X)
+    assert fore.bounding_box().max.X == pytest.approx(column.x_min, abs=GEOM_TOL_M)
+    assert aft.bounding_box().min.X == pytest.approx(column.x_max, abs=GEOM_TOL_M)
+    assert pad.volume_m3 == pytest.approx(fore.volume + aft.volume, rel=VOLUME_REL)
+
+
+def test_a_window_narrower_than_the_pad_leaves_one_ringed_pad(g1_epp: NoseBayCase) -> None:
+    layout = g1_epp.layout
+    placed = _internal(g1_epp, layout.wing.x_le_root_m, width_m=NARROW_PAYLOAD_WIDTH_M)
+    _, pad = _blocks(g1_epp, layout, placed)  # type: ignore[arg-type]
+    _, whole = _blocks(g1_epp, layout, _internal(g1_epp, layout.wing.x_le_root_m, width_m=NARROW_PAYLOAD_WIDTH_M)[:-1])
+    assert len(_pieces(pad.solid)) == 1
+    assert _common_m3(pad.solid, _column(placed).solid()) <= EMPTY_M3
+    assert pad.volume_m3 < whole.volume_m3
+
+
+def test_internal_payload_aft_of_the_wing_trailing_edge_keeps_the_pad(g1_epp: NoseBayCase) -> None:
+    """Carried from Task 6: g1's internal LiDAR (then) sat aft of the wing's trailing edge, where the gimbal-anchored
+    pad refused outright. Anchored on the nose bay the pad runs to the trailing edge, clear of the window."""
+    layout = g1_epp.layout
+    placed = _internal(g1_epp, _wing_te_m(layout) + 0.1)
+    _, pad = _blocks(g1_epp, layout, placed)  # type: ignore[arg-type]
+    box = _bbox(pad.solid)
+    assert box.min.X == pytest.approx(0.04 * layout.fuselage_length_m, abs=GEOM_TOL_M)
+    assert box.max.X == pytest.approx(_wing_te_m(layout), abs=GEOM_TOL_M)
+    assert len(_pieces(pad.solid)) == 1
+
+
+def test_a_window_across_the_pad_end_stops_the_pad_short_of_it(g1_epp: NoseBayCase) -> None:
+    """A full-width window over the trailing-edge end of the pad leaves no foam aft of it: the pad (and the span its
+    crush and clearance checks read) ends at the window."""
+    from src.tools.fabrication.belly_window import belly_windows  # noqa: PLC0415
+    from src.tools.fabrication.foam_parts import belly_pad_span_m, nose_bay_m  # noqa: PLC0415
+
+    layout = g1_epp.layout
+    placed = _internal(g1_epp, _wing_te_m(layout))
+    column = _column(placed)
+    span = belly_pad_span_m(layout, nose_bay_m(placed, layout), belly_windows(placed))
+    assert span[1] == pytest.approx(column.x_min, abs=1e-12)
+    _, pad = _blocks(g1_epp, layout, placed)  # type: ignore[arg-type]
+    assert len(_pieces(pad.solid)) == 1 and _bbox(pad.solid).max.X == pytest.approx(column.x_min, abs=GEOM_TOL_M)
+
+
+def test_external_gimbal_blocks_are_unchanged(g1_epp: NoseBayCase) -> None:
+    from src.tools.fabrication.foam_parts import nose_bay_m  # noqa: PLC0415
+
+    gimbal = next(c for c in g1_epp.placed if c.name == "payload")
+    assert not gimbal.is_internal
+    assert nose_bay_m(g1_epp.placed, g1_epp.layout) == (gimbal.x_min, gimbal.x_max)
+    nose, pad = _blocks(g1_epp)  # type: ignore[arg-type]
+    assert _bbox(nose.solid).max.X == pytest.approx(gimbal.x_min, abs=GEOM_TOL_M)
+    assert _bbox(pad.solid).min.X == pytest.approx(gimbal.x_max, abs=GEOM_TOL_M)
+    assert nose.volume_m3 == pytest.approx(G1_EPP_NOSE_M3, rel=VOLUME_REL)
+    assert pad.volume_m3 == pytest.approx(G1_EPP_PAD_M3, rel=VOLUME_REL)
+
+
+def test_no_payload_keeps_the_readable_no_kit(g1_epp: NoseBayCase) -> None:
+    from src.tools.fabrication.foam_parts import nose_bay_m  # noqa: PLC0415
+
+    with pytest.raises(KitUnavailable, match="no gimbal payload placed to fit the nose block and belly pad to"):
+        nose_bay_m([c for c in g1_epp.placed if c.name != "payload"], g1_epp.layout)
+
+
+# ------------------------------------------------------------------------------------- Task 7 fix round 1 ---
+def _window_half_length_m(placed: Sequence[components.PlacedComponent]) -> float:
+    return _column(placed).size_m[0] / 2.0
+
+
+def test_a_split_pad_is_listed_piece_by_piece_on_the_build_sheet(g1_epp: NoseBayCase) -> None:
+    """Review I1: a pad the window splits must not read as one block over the window: the table gives no single
+    span for it, a note gives each piece's x range and length, and the assembly step names the pieces and the
+    window."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from src.tools.fabrication.belly_window import belly_windows  # noqa: PLC0415
+    from src.tools.fabrication.foam_export import foam_sections  # noqa: PLC0415
+
+    layout = g1_epp.layout
+    placed = _internal(g1_epp, layout.wing.x_le_root_m)
+    nose, pad = _blocks(g1_epp, layout, placed)  # type: ignore[arg-type]
+    sections = dict(foam_sections(SimpleNamespace(foam=(nose, pad), windows=belly_windows(placed)), SETTINGS))
+    table, steps = "\n".join(sections["Foam parts"]), "\n".join(sections["Foam assembly"])
+    (row,) = [line for line in table.splitlines() if line.startswith("| FB-BELLY |")]
+    assert f"| {_bbox(pad.solid).size.X * 1000:.1f} |" not in row  # no one span across the window
+    fore, aft = sorted(_pieces(pad.solid), key=lambda s: s.bounding_box().min.X)
+    for k, piece in enumerate((fore, aft), start=1):
+        box = piece.bounding_box()
+        assert (f"piece {k}: x = {box.min.X * 1000:.1f}-{box.max.X * 1000:.1f} mm, "
+                f"{box.size.X * 1000:.1f} mm long") in table
+    assert "`FB-BELLY` (2 pieces, fore and aft of BW-1)" in steps
+
+
+def test_a_one_piece_pad_keeps_its_single_span_row(g1_epp: NoseBayCase) -> None:
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from src.tools.fabrication.foam_export import foam_sections  # noqa: PLC0415
+
+    nose, pad = _blocks(g1_epp)  # type: ignore[arg-type]
+    sections = dict(foam_sections(SimpleNamespace(foam=(nose, pad), windows=()), SETTINGS))
+    assert f"| {pad.span_m * 1000:.1f} |" in "\n".join(sections["Foam parts"])
+    assert "pieces" not in "\n".join(sections["Foam assembly"])
+
+
+def test_a_full_width_window_at_the_nose_bay_leaves_a_gap_to_the_nose_block(g1_epp: NoseBayCase) -> None:
+    """Review minor 4: a full-width window starting right at the nose bay pushes the pad's start aft of it, so FB-NOSE
+    and FB-BELLY have the window's length between them."""
+    layout = g1_epp.layout
+    bay = 0.04 * layout.fuselage_length_m
+    probe = _internal(g1_epp, bay)
+    placed = _internal(g1_epp, bay + _window_half_length_m(probe))  # the window starts at the bay
+    column = _column(placed)
+    assert column.x_min == pytest.approx(bay, abs=1e-12)
+    nose, pad = _blocks(g1_epp, layout, placed)  # type: ignore[arg-type]
+    assert _bbox(nose.solid).max.X == pytest.approx(bay, abs=GEOM_TOL_M)
+    assert _bbox(pad.solid).min.X == pytest.approx(column.x_max, abs=GEOM_TOL_M)
+
+
+def test_a_window_through_the_nose_block_is_a_readable_no_kit(g1_epp: NoseBayCase) -> None:
+    """Review minor 5: a view column reaching into the nose block names the window, not a generic split."""
+    layout = g1_epp.layout
+    placed = _internal(g1_epp, 0.04 * layout.fuselage_length_m)  # the window straddles the nose bay
+    with pytest.raises(KitUnavailable, match=r"FB-NOSE.*belly window BW-1 under the payload"):
+        _blocks(g1_epp, layout, placed)  # type: ignore[arg-type]

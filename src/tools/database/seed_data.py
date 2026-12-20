@@ -9,6 +9,7 @@ Run directly: `python -m src.tools.database.seed_data`
 import functools
 import math
 import sqlite3
+import threading
 from contextlib import closing
 from pathlib import Path
 from typing import Final, Optional
@@ -59,7 +60,9 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 #     and 600KV rows; no genset at or below 1 kW with a 4S-5S output was found, so no genset rows).
 # 21: sourced small gensets (later-queue Task 13c): LaunchPoint HPS015 (28 V and 50 V), Foxtech NOVA-2000 and
 #     Gimbaluav FD-2000W rows; the estimate genset rows of 3 kW or less are retired.
-CATALOG_VERSION: Final[int] = 21
+# 22: payloads.mount (payload placement, Phase A): the SAR/GMTI pod row is stored external, the rest derive it.
+# 23: the "LiDAR mapping unit" row removed (user decision 2026-12-17; src/schemas/retired_payloads.py).
+CATALOG_VERSION: Final[int] = 23
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,
@@ -420,6 +423,17 @@ def catalog_version(db_path: Path) -> int:
     """The catalog's schema/content version (SQLite user_version); 0 for a catalog seeded before versioning."""
     with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)) as conn:
         return int(conn.execute("PRAGMA user_version").fetchone()[0])
+
+
+_SEED_LOCK: Final = threading.Lock()  # the catalog is rebuilt by one session at a time, even if several start together
+
+
+def ensure_catalog(db_path: Path) -> None:
+    """Seed `db_path` if it is missing, or rebuild it in place if it is a stale version. Every entry point that reads
+    the catalogue calls this first, so an older database can never be read."""
+    with _SEED_LOCK:
+        if not db_path.is_file() or catalog_version(db_path) != CATALOG_VERSION:
+            seed_database(db_path)
 
 
 if __name__ == "__main__":

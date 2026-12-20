@@ -65,18 +65,18 @@ describe("asSchema: a default the sheet can't render", () => {
 });
 
 describe("withExtraChoiceField", () => {
-  test("adds the sensor type field placed after the first key of the named section", () => {
+  test("adds a choice field placed after the first key of the named section", () => {
     const section = SCHEMA.layout[1]!;
     const schema = withExtraChoiceField(SCHEMA, section.title);
 
-    expect(schema.choices["payload_sensor_type"]).toEqual([
+    expect(schema.choices["a_future_choice"]).toEqual([
       { value: "unstated", label: "Not stated" },
       { value: "eo", label: "EO camera" },
     ]);
-    expect(schema.labels["payload_sensor_type"]).toBe("Sensor type (Custom payload)");
-    expect(schema.defaults["payload_sensor_type"]).toBe("unstated");
-    expect(schema.layout[1]!.keys).toEqual([section.keys[0], "payload_sensor_type", ...section.keys.slice(1)]);
-    expect(SCHEMA.defaults["payload_sensor_type"]).toBeUndefined();
+    expect(schema.labels["a_future_choice"]).toBe("A future choice");
+    expect(schema.defaults["a_future_choice"]).toBe("unstated");
+    expect(schema.layout[1]!.keys).toEqual([section.keys[0], "a_future_choice", ...section.keys.slice(1)]);
+    expect(SCHEMA.defaults["a_future_choice"]).toBeUndefined();
   });
 
   test("leaves the layout alone when no section is named", () => {

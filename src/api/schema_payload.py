@@ -34,7 +34,7 @@ def _number_keys(section: str) -> tuple[str, ...]:
 # Where each sheet field sits: (section title, keys in order). Number keys come from NUMBER_FIELDS, never retyped.
 SHEET_PLACEMENT: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("Name", ("mission_name",)),
-    ("Payload", ("payload_model", *_number_keys("Payload"))),
+    ("Payload", ("payload_model", "payload_sensor_type", *_number_keys("Payload"))),
     ("Mission", _number_keys("Mission")),
     ("Envelope", _number_keys("Envelope")),
     ("Configuration", ("airframe_topology", "airframe_layout", "launch_method", "propulsion_type",
@@ -71,6 +71,7 @@ def _choices(payloads: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
         "group_constraint": _options("group_constraint", form_choices.GROUPS),
         "wing_material": [{"value": v, "label": label} for v, label in WING_MATERIAL_LABELS.items()],
         "flight_controller": [{"value": v, "label": label} for v, label in FLIGHT_CONTROLLER_NAMES.items()],
+        "payload_sensor_type": _options("payload_sensor_type", form_choices.SENSOR_TYPES),
         "payload_model": [{"value": row["value"], "label": row["label"]} for row in payloads],
     }
 

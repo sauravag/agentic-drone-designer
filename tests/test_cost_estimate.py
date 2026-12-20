@@ -32,7 +32,9 @@ from src.ui.agent_service import to_view
 from src.ui.design_archive import build_zip
 from src.ui.presenters import downloadable_files
 from tests.agent_fakes import ScriptedLLM, agent_context, seeded_catalog
-from tests.reference_designs import CASES, G1_ELECTRIC_FW, saved_kit_design
+from src.tools.database.matcher import select_bom
+from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from tests.reference_designs import CASES, G1_CUSTOM_PAYLOAD, G1_ELECTRIC_FW, saved_kit_design
 
 KIT_WARNING = "kit refused: the wing panel does not fit the laser bed"
 LEGACY_KIT_REASON = "kit predates quantities.json: re-run the kit export"
@@ -117,22 +119,48 @@ def test_lift_parts_are_priced_per_rotor(designs, prices):
         assert ln.quantity == bom.vtol_motor_count == 4
 
 
-def test_custom_payload_is_priced_at_its_booked_mass(designs, prices):  # kit-fix K-17: the payload as built
-    sizing, bom = designs["g1"]  # Custom 1.0 kg in the LiDAR class envelope (1.2 kg); comparables key on mass ±40 %
-    assert bom.payload_booked is not None
-    light = bom.model_copy(update={"payload_booked": bom.payload_booked.model_copy(update={"mass_kg": 0.5})})
-    (priced,) = [ln for ln in estimate_cost(CASES["g1"], sizing, bom, None, prices).lines if ln.bom_field == "payload"]
-    (unpriced,) = [ln for ln in estimate_cost(CASES["g1"], sizing, light, None, prices).lines
-                   if ln.bom_field == "payload"]
-    assert priced.is_priced  # the 0.905 kg Zenmuse L2 comparable is inside 1.0 kg ±40 %
-    assert not unpriced.is_priced  # ... but not inside 0.5 kg ±40 %, although the class row is 1.2 kg
+@pytest.fixture(scope="module")
+def g1_custom(catalog):
+    """The G1 mission with a 1.0 kg Custom payload (G1 itself carries the named NextVision Raptor since 2026-12-17)."""
+    sizing = size_aircraft(G1_CUSTOM_PAYLOAD)
+    return sizing, select_bom(catalog, component_needs(sizing, G1_CUSTOM_PAYLOAD))
 
 
-def test_custom_payload_cost_line_is_named_like_its_bom_row(designs, prices):  # review M3: not the class product
+LIGHT_CUSTOM_KG = 0.35  # no eo_ir comparable inside 0.35 kg ±40 % (SIYI ZT6 0.197, UniPod MT11 0.5335)
+# A Custom payload stated as an EO/IR gimbal: comparables key on its sensor type and booked mass (an untyped Custom
+# keeps no sensor type, Task 11c, so it is priced from no class's rows)
+EO_IR_CUSTOM = G1_CUSTOM_PAYLOAD.model_copy(update={"payload_sensor_type": "eo_ir"})
+
+
+def _payload_line(req, sizing, bom, prices):
+    (line,) = [ln for ln in estimate_cost(req, sizing, bom, None, prices).lines if ln.bom_field == "payload"]
+    return line
+
+
+def test_custom_payload_is_priced_at_its_booked_mass(catalog, prices):  # kit-fix K-17: the payload as built
+    sizing = size_aircraft(EO_IR_CUSTOM)
+    bom = select_bom(catalog, component_needs(sizing, EO_IR_CUSTOM))  # 1.0 kg in the EO/IR 30x zoom envelope (1.4 kg)
+    assert bom.payload_booked is not None and bom.payload_booked.sensor_type == "eo_ir"
+    lighter = bom.payload_booked.model_copy(update={"mass_kg": LIGHT_CUSTOM_KG})
+    light = bom.model_copy(update={"payload_booked": lighter})
+    assert _payload_line(EO_IR_CUSTOM, sizing, bom, prices).is_priced  # 0.854-0.920 kg eo_ir rows in 1.0 kg ±40 %
+    assert not _payload_line(EO_IR_CUSTOM, sizing, light, prices).is_priced  # none in 0.35 kg ±40 %
+
+
+def test_an_untyped_custom_payload_is_not_priced_from_a_class_s_sensor(g1_custom, prices):
+    """Task 11c ruling (Decision 2): an untyped Custom payload keeps no sensor type, so no class's comparables (no
+    EO/IR prices) stand in for it: its line has no estimate."""
+    sizing, bom = g1_custom
+    assert bom.payload_booked.sensor_type is None
+    assert not _payload_line(G1_CUSTOM_PAYLOAD, sizing, bom, prices).is_priced
+
+
+def test_custom_payload_cost_line_is_named_like_its_bom_row(g1_custom, prices):  # review M3: not the class product
     from src.ui.presenters import bom_rows
 
-    sizing, bom = designs["g1"]
-    (payload,) = [ln for ln in estimate_cost(CASES["g1"], sizing, bom, None, prices).lines if ln.bom_field == "payload"]
+    sizing, bom = g1_custom
+    (payload,) = [ln for ln in estimate_cost(G1_CUSTOM_PAYLOAD, sizing, bom, None, prices).lines
+                  if ln.bom_field == "payload"]
     (row,) = [r for r in bom_rows(bom) if r["Part"] == "Payload"]
     assert payload.item == row["Item"] == f"Custom payload ({bom.payload.name} envelope)"
 
