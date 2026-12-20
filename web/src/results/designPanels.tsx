@@ -234,8 +234,14 @@ export function FlightTestPanel({ detail }: PanelProps) {
   );
 }
 
+/** A table with no rows says nothing a reader can use: treat it as absent so its note shows instead. */
+function withRows(table: DataTable | undefined): DataTable | undefined {
+  return table !== undefined && table.rows.length > 0 ? table : undefined;
+}
+
 export function CriticPanel({ detail }: PanelProps) {
-  const { gates: gateTable, critic_iterations: iterations } = detail.tables;
+  const gateTable = withRows(detail.tables.gates);
+  const iterations = withRows(detail.tables.critic_iterations);
   const gates = detail.summary?.gates ?? [];
   const note = detail.texts.critic_note;
   return (

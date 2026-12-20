@@ -70,13 +70,6 @@ test("a text list renders items, and nothing when empty", () => {
   expect(container).toBeEmptyDOMElement();
 });
 
-test("ragged rows are fitted to the column count", () => {
-  const table: DataTable = { columns: ["A", "B"], rows: [["only"], ["1", "2", "3"]] };
-  render(<DataTableView table={table} caption="Ragged" />);
-  const rows = screen.getAllByRole("row").slice(1);
-  expect(rows.map((r) => within(r).getAllByRole("cell").map((c) => c.textContent))).toEqual([["only", ""], ["1", "2"]]);
-});
-
 test("the table carries the shared data-table class", () => {
   render(<DataTableView table={longTable(1)} caption="Parts" />);
   expect(screen.getByRole("table")).toHaveClass("data-table");

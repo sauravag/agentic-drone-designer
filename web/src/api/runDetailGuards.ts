@@ -74,13 +74,17 @@ function keepGood<T>(raw: unknown, read: (item: unknown) => T): T[] {
   });
 }
 
+/** A row fitted to the header: a short row is padded with empty cells and a long one trimmed (payload-placement's
+ * longer rows, or an older server's shorter ones, still show rather than losing the whole table). */
+function fitRow(cells: string[], width: number): string[] {
+  return Array.from({ length: width }, (_, i) => cells[i] ?? "");
+}
+
 function dataTable(raw: unknown): DataTable {
   const o = obj(raw);
   const columns = Array.isArray(o.columns) ? o.columns.map(str) : bad();
-  const rows = Array.isArray(o.rows) ? o.rows.map((row) => {
-    const cells = Array.isArray(row) ? row.map(str) : bad();
-    return cells.length === columns.length ? cells : bad();
-  }) : bad();
+  const rows = Array.isArray(o.rows) ? o.rows.map((row) => fitRow(Array.isArray(row) ? row.map(str) : bad(),
+    columns.length)) : bad();
   return { columns, rows };
 }
 

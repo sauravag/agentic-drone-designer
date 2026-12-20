@@ -184,6 +184,19 @@ test("the critic tab says why it is empty", () => {
   expect(screen.getByText(NO_CRITIC_ITERATIONS_TEXT)).toBeInTheDocument();
 });
 
+test("the critic tab treats the server's empty tables (zero rows) as absent and says why", () => {
+  const detail = bare((raw) => {
+    raw.summary.gates = [];
+    raw.tables.gates = { columns: [], rows: [] };
+    raw.tables.critic_iterations = { columns: ["Pass", "Failed gates", "Changes"], rows: [] };
+  });
+  show(CriticPanel, detail);
+  expect(screen.getByText(NO_CRITIC_GATES_TEXT)).toBeInTheDocument();
+  expect(screen.getByText(NO_CRITIC_ITERATIONS_TEXT)).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Critic gates table" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Critic iterations table" })).toBeNull();
+});
+
 test("a missing expected section gets a one-line note (cad, aero, phases, propulsion, traces, fcs)", () => {
   const noAero = show(AeroCadPanel, bare((raw) => { delete raw.tables.aero; }));
   expect(screen.getByText(NO_AERO_TEXT)).toBeInTheDocument();

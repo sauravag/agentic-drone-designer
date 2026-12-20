@@ -75,13 +75,18 @@ describe("asRunDetail", () => {
   test("a malformed table drops only that table", () => {
     const raw = rawRunDetail();
     raw.tables.sizing = { columns: ["a", 2], rows: [] };
-    raw.tables.phases = { columns: ["a", "b"], rows: [["x"]] };
     raw.tables.propulsion = null;
     raw.tables.gates = "not a table";
     const read = asRunDetail(raw);
-    for (const key of ["sizing", "phases", "propulsion", "gates"]) expect(read.tables).not.toHaveProperty(key);
+    for (const key of ["sizing", "propulsion", "gates"]) expect(read.tables).not.toHaveProperty(key);
     expect(read.tables.bom).toEqual(RUN_DETAIL.tables.bom);
-    expect(Object.keys(read.tables).length).toBe(Object.keys(RUN_DETAIL.tables).length - 4);
+    expect(Object.keys(read.tables).length).toBe(Object.keys(RUN_DETAIL.tables).length - 3);
+  });
+
+  test("ragged rows are fitted to the columns (short padded, long trimmed), not dropped with the table", () => {
+    const raw = rawRunDetail();
+    raw.tables.phases = { columns: ["a", "b"], rows: [["x"], ["1", "2", "3"], ["p", "q"]] };
+    expect(asRunDetail(raw).tables.phases).toEqual({ columns: ["a", "b"], rows: [["x", ""], ["1", "2"], ["p", "q"]] });
   });
 
   test("unknown table keys are kept; gust keys read by name when present", () => {
