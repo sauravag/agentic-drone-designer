@@ -60,3 +60,13 @@ test("refresh after unmount fetches nothing", async () => {
   result.current.refresh();
   expect(calls).toHaveLength(1);
 });
+
+test("a load then a failed refresh keeps the same jobs and sets the error", async () => {
+  let round = 0;
+  fakeFetch({ [JOBS_ROUTE]: () => (round++ === 0 ? { status: 200, json: { jobs: [J1] } } : { status: 200, text: "<html>" }) });
+  const { result } = renderHook(() => useActiveJobs());
+  await waitFor(() => expect(result.current.isLoaded).toBe(true));
+  act(() => result.current.refresh());
+  await waitFor(() => expect(result.current.error).not.toBeNull());
+  expect(result.current.jobs.map((job) => job.job_id)).toEqual(["j1"]);
+});

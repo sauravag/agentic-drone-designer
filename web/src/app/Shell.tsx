@@ -160,7 +160,7 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
     <div className="shell" data-sheet={design.sheetCollapsed ? "collapsed" : "open"}>
       <LeftRail draftName={missionName} history={history.items} historyError={history.error}
         historyHasMore={history.hasMore} meta={meta} onNewDesign={design.newDesign}
-        activeJobs={NO_ACTIVE_JOBS} watchingJobId={null} onWatch={ignoreWatch} />
+        activeJobs={NO_ACTIVE_JOBS} activeJobsError={null} watchingJobId={null} onWatch={ignoreWatch} />
       <div className="shell-center">
         <TopBar missionName={missionName} draft={isSetup} design={isSetup ? designButton : null} />
         <main className="shell-main">

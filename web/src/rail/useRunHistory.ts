@@ -18,6 +18,7 @@ export interface RunHistory {
 
 type Page = Omit<RunHistory, "refresh">;
 
+// A failed refresh keeps the runs already shown and only sets the error.
 const EMPTY: Page = { items: [], error: null, hasMore: false };
 
 export function useRunHistory(): RunHistory {
@@ -32,7 +33,7 @@ export function useRunHistory(): RunHistory {
         if (!controller.signal.aborted) setHistory({ items: page.items, error: null, hasMore: page.has_more });
       },
       (error: unknown) => {
-        if (!controller.signal.aborted) setHistory({ ...EMPTY, error: readableMessage(error) });
+        if (!controller.signal.aborted) setHistory((previous) => ({ ...previous, error: readableMessage(error) }));
       },
     );
     return () => controller.abort();

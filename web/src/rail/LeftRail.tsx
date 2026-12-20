@@ -2,7 +2,7 @@
  * The left rail (concept 4's sidebar): brand, New design, the current draft, earlier runs with their status words,
  * and what this machine can run. Earlier runs are not interactive until Phase 5 opens them.
  */
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 
 import type { ActiveJob, Meta, RunListItem } from "../api/types";
 import { nameOrUntitled } from "../format/text";
@@ -20,6 +20,7 @@ export const STATUS_TONES: Record<string, Tone> = {
   running: "neutral",
 };
 
+const REFRESH_FAILED_NOTE = "Couldn't refresh running designs.";
 const AVAILABLE = "available";
 const NOT_AVAILABLE = "not available here";
 
@@ -94,38 +95,57 @@ function Earlier({ history, historyError, historyHasMore }: EarlierProps): JSX.E
   );
 }
 
+interface RunningRowProps {
+  job: ActiveJob;
+  isWatched: boolean;
+  onWatch: (job: ActiveJob) => void;
+}
+
+function RunningRow({ job, isWatched, onWatch }: RunningRowProps): JSX.Element {
+  const nameRef = useRef<HTMLSpanElement>(null);
+  const wasWatched = useRef(isWatched);
+  const name = nameOrUntitled(job.mission_name);
+  const state = job.state === "running" ? "Running" : "Queued";
+  const text = `${name} · ${state}`;
+
+  // Choosing Watch unmounts the button that had focus, so focus follows to this row (not on first render).
+  useEffect(() => {
+    if (isWatched && !wasWatched.current) nameRef.current?.focus();
+    wasWatched.current = isWatched;
+  }, [isWatched]);
+
+  return (
+    <li className={isWatched ? "rail-item is-current" : "rail-item"} aria-current={isWatched ? "true" : undefined}>
+      <span className="rail-dot" data-tone="neutral" aria-hidden="true" />
+      <span ref={nameRef} className="rail-name" title={text} tabIndex={isWatched ? -1 : undefined}>{text}</span>
+      {!isWatched && (
+        <button type="button" className="rail-watch" aria-label={`Watch ${name} (${state.toLowerCase()})`} onClick={() => onWatch(job)}>
+          Watch
+        </button>
+      )}
+    </li>
+  );
+}
+
 interface RunningNowProps {
   jobs: ActiveJob[];
+  error: string | null;
   watchingJobId: string | null;
   onWatch: (job: ActiveJob) => void;
 }
 
-function RunningNow({ jobs, watchingJobId, onWatch }: RunningNowProps): JSX.Element | null {
+function RunningNow({ jobs, error, watchingJobId, onWatch }: RunningNowProps): JSX.Element | null {
   const headingId = useId();
-  if (jobs.length === 0) return null;
+  if (jobs.length === 0 && error === null) return null;
   return (
     <>
       <h2 id={headingId} className="rail-label">Running now</h2>
-      <ul className="rail-list" aria-labelledby={headingId}>
-        {jobs.map((job) => {
-          const name = nameOrUntitled(job.mission_name);
-          const text = `${name} · ${job.state === "running" ? "Running" : "Queued"}`;
-          const isWatched = job.job_id === watchingJobId;
-          return (
-            <li key={job.job_id} className={isWatched ? "rail-item is-current" : "rail-item"} aria-current={isWatched ? "true" : undefined}>
-              <span className="rail-dot" data-tone="neutral" aria-hidden="true" />
-              {isWatched
-                ? <span className="rail-name" title={text}>{text}</span>
-                : (
-                  <>
-                    <span className="rail-name" title={text}>{text}</span>
-                    <button type="button" className="rail-watch" aria-label={`Watch ${name}`} onClick={() => onWatch(job)}>Watch</button>
-                  </>
-                )}
-            </li>
-          );
-        })}
-      </ul>
+      {error !== null && <p className="rail-note">{REFRESH_FAILED_NOTE}</p>}
+      {jobs.length > 0 && (
+        <ul className="rail-list" aria-labelledby={headingId}>
+          {jobs.map((job) => <RunningRow key={job.job_id} job={job} isWatched={job.job_id === watchingJobId} onWatch={onWatch} />)}
+        </ul>
+      )}
     </>
   );
 }
@@ -140,13 +160,15 @@ export interface LeftRailProps {
   onNewDesign: () => void;
   /** Jobs the server has not finished; empty hides "Running now". */
   activeJobs: ActiveJob[];
+  /** Why the last fetch of `activeJobs` failed, if it did; the jobs already shown stay. */
+  activeJobsError: string | null;
   /** The job the run screen is showing, if any: it reads as current instead of offering Watch. */
   watchingJobId: string | null;
   onWatch: (job: ActiveJob) => void;
 }
 
 export function LeftRail(props: LeftRailProps): JSX.Element {
-  const { draftName, history, historyError, historyHasMore, meta, onNewDesign, activeJobs, watchingJobId, onWatch } = props;
+  const { draftName, history, historyError, historyHasMore, meta, onNewDesign, activeJobs, activeJobsError, watchingJobId, onWatch } = props;
   const designsId = useId();
   return (
     <nav className="rail" aria-labelledby={designsId}>
@@ -157,12 +179,12 @@ export function LeftRail(props: LeftRailProps): JSX.Element {
       </button>
       <h2 id={designsId} className="rail-label">Designs</h2>
       <ul className="rail-list" aria-labelledby={designsId}>
-        <li className="rail-item is-current" aria-current="true">
+        <li className={watchingJobId === null ? "rail-item is-current" : "rail-item"} aria-current={watchingJobId === null ? "true" : undefined}>
           <span className="rail-dot" data-tone="neutral" aria-hidden="true" />
           <span className="rail-name">{nameOrUntitled(draftName)}</span>
         </li>
       </ul>
-      <RunningNow jobs={activeJobs} watchingJobId={watchingJobId} onWatch={onWatch} />
+      <RunningNow jobs={activeJobs} error={activeJobsError} watchingJobId={watchingJobId} onWatch={onWatch} />
       <Earlier history={history} historyError={historyError} historyHasMore={historyHasMore} />
       <div className="rail-grow" />
       <ul className="rail-engines" aria-label="This machine">
