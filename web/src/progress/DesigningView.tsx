@@ -38,7 +38,11 @@ function isClockRunning(progress: ProgressState): boolean {
 export function DesigningView({ progress, missionName, onReconnect }: DesigningViewProps) {
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
-  useEffect(() => headingRef.current?.focus(), []);
+  useEffect(() => {
+    // Takes the focus only when nothing holds it (the Design button that had it is gone); never from the user.
+    const active = document.activeElement;
+    if (active === null || active === document.body) headingRef.current?.focus();
+  }, []);
 
   const elapsed = useElapsedSeconds(progress.elapsed, isClockRunning(progress));
   const spoken = useThrottledAnnouncer(useAnnouncement(progress));

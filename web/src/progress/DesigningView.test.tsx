@@ -42,6 +42,17 @@ test("the Designing heading takes the focus", () => {
   expect(screen.getByRole("heading", { level: 2, name: "Designing" })).toHaveFocus();
 });
 
+test("the heading leaves focus where the user put it", () => {
+  const elsewhere = document.createElement("button");
+  document.body.append(elsewhere);
+  elsewhere.focus();
+
+  show(upTo(2));
+
+  expect(elsewhere).toHaveFocus();
+  elsewhere.remove();
+});
+
 test("shows the mission name verbatim, or Untitled mission when blank", () => {
   const { unmount } = show(upTo(2));
   expect(screen.getByText("Coast watch")).toBeInTheDocument();

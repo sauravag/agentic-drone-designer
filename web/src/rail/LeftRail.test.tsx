@@ -296,6 +296,19 @@ test("choosing Watch moves focus to the watched row, as its button unmounts", as
   expect(row).toHaveFocus();
 });
 
+test("a watched job chosen elsewhere (auto-resume) leaves focus where it was", () => {
+  const props = { draftName: "New mission", history: [], historyError: null, historyHasMore: false, meta: META_HOST,
+    onNewDesign: () => undefined, activeJobs: [RUNNING_JOB, QUEUED_JOB], activeJobsError: null, onWatch: () => undefined };
+  const { rerender } = render(<LeftRail {...props} watchingJobId={null} />);
+  const newDesign = screen.getByRole("button", { name: "New design" });
+  newDesign.focus();
+
+  rerender(<LeftRail {...props} watchingJobId={RUNNING_JOB.job_id} />);
+
+  expect(screen.getByText("Coastal patrol · Running")).not.toHaveFocus();
+  expect(newDesign).toHaveFocus();
+});
+
 test("a failed refresh of the running list says so, with or without jobs", () => {
   renderRail({ activeJobs: [RUNNING_JOB], activeJobsError: "boom" });
   expect(screen.getByText("Couldn't refresh running designs.")).toBeInTheDocument();

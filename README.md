@@ -552,11 +552,12 @@ Needs Node 22.12+ (`web/package.json` `engines`).
 cd web && npm ci && npm run dev        # UI on http://127.0.0.1:5173 (proxies /api; ISR_FORGE_API to change)
 ```
 
-The Setup screen works (references, mission sheet, description parsing, Design aircraft); progress, results and
-packaging come in later phases. `cd web && npm test` runs the front-end tests.
+The Setup screen works (references, mission sheet, description parsing, Design aircraft). The Designing screen
+streams the run (steps, stage cards, technical log), survives reloads and dropped connections, and lists unfinished
+runs under "Running now"; results and packaging come in later phases. `cd web && npm test` runs the front-end tests.
 
-Known limitation: New design drops a start that is still on its way, but a run the server has already accepted keeps
-running and appears in the history rail.
+To try a slow or failing run by hand, start the API with a dev runner: `ISR_FORGE_SLOW_RUN_DELAY_S=15
+.venv/bin/python -m src.api.server --design-runner scripts.dev_runners:slow_run` (or `scripts.dev_runners:failing_run`).
 
 ## What a run produces
 

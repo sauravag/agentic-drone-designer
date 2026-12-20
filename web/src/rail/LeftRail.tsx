@@ -104,22 +104,30 @@ interface RunningRowProps {
 function RunningRow({ job, isWatched, onWatch }: RunningRowProps): JSX.Element {
   const nameRef = useRef<HTMLSpanElement>(null);
   const wasWatched = useRef(isWatched);
+  // Set by this row's Watch press only: a job watched any other way (auto-resume) never moves the focus.
+  const isWatchPressed = useRef(false);
   const name = nameOrUntitled(job.mission_name);
   const state = job.state === "running" ? "Running" : "Queued";
   const text = `${name} · ${state}`;
 
-  // Choosing Watch unmounts the button that had focus, so focus follows to this row (not on first render).
+  // Choosing Watch unmounts the button that had focus, so focus follows to this row.
   useEffect(() => {
-    if (isWatched && !wasWatched.current) nameRef.current?.focus();
+    if (isWatched && !wasWatched.current && isWatchPressed.current) nameRef.current?.focus();
+    if (isWatched) isWatchPressed.current = false;
     wasWatched.current = isWatched;
   }, [isWatched]);
+
+  const onPress = (): void => {
+    isWatchPressed.current = true;
+    onWatch(job);
+  };
 
   return (
     <li className={isWatched ? "rail-item is-current" : "rail-item"} aria-current={isWatched ? "true" : undefined}>
       <span className="rail-dot" data-tone="neutral" aria-hidden="true" />
       <span ref={nameRef} className="rail-name" title={text} tabIndex={isWatched ? -1 : undefined}>{text}</span>
       {!isWatched && (
-        <button type="button" className="rail-watch" aria-label={`Watch ${name} (${state.toLowerCase()})`} onClick={() => onWatch(job)}>
+        <button type="button" className="rail-watch" aria-label={`Watch ${name} (${state.toLowerCase()})`} onClick={onPress}>
           Watch
         </button>
       )}

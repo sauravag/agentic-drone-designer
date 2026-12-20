@@ -5,11 +5,12 @@ import { ThemeToggle } from "../theme/ThemeToggle";
 
 export interface TopBarProps {
   /**
-   * The sheet's mission name, shown verbatim (as text) and cut with an ellipsis when it is too long; a blank one shows
-   * the rail's "Untitled mission".
+   * The name to show: the draft's in setup, the run's own while it is designing or ended (a run resumed after a reload
+   * may differ from the draft). Shown verbatim (as text) and cut with an ellipsis when it is too long; a blank one
+   * shows the rail's "Untitled mission".
    */
   missionName: string;
-  /** True while in setup: the design has not started yet. */
+  /** True while in setup: the design has not started yet, so the "Draft" pill shows. */
   draft: boolean;
   /** The Design aircraft button, or nothing once a design has started. */
   design: ReactNode;
