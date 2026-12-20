@@ -247,5 +247,6 @@ def gust_summary_row(fcs: FCSArtifacts) -> Optional[dict[str, str]]:
     passed = sum(1 for case in fcs.gust_cases if case.passed)
     rated = rated_flight_text(fcs)
     return {"Check": GUST_SUMMARY_CHECK,
-            "Result": f"{passed} of {len(fcs.gust_cases)} passed" + ("" if rated is None else f" ({rated}; {GUST_RATING_CAVEAT})"),
+            "Result": f"{passed} of {len(fcs.gust_cases)} passed"
+            + ("" if rated is None else f" ({rated}; {GUST_RATING_CAVEAT})"),
             "Limit": GUST_SUMMARY_LIMIT, "Pass": "yes" if fcs.gust_passed else "no"}

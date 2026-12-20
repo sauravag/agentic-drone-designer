@@ -4,7 +4,7 @@ import itertools
 
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.fabrication.build_kit import clash_exempt
-from tests.cad_helpers import part_solid, tube_solid
+from tests.cad_helpers import G2_VTAIL_SOCKET_REFUSAL, part_solid, tube_solid  # noqa: F401
 from tests.test_fabrication_fuselage import _common_volume
 
 SETTINGS = DEFAULT_FABRICATION
@@ -14,12 +14,8 @@ USABLE_LONG_M, USABLE_SHORT_M = sorted(DEFAULT_FABRICATION.usable_bed_m, reverse
 # Task 7 (K-40..K-45): the same for saved g2_vtail (best e/d 1.37; Task 6: now refused at its socket first).
 # Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
 # Task 6 (Task 17 re-pin): under the V_C gust saved g2_vtail's kit is refused at its fuselage socket (445 N·m
-# centreline moment on its insert roots) before the root doubler's pin; was WR-01's e/d 1.37 pin refusal
-G2_VTAIL_SOCKET_REFUSAL = (
-    "no stock tube can sleeve the 24 mm spar tube as a fuselage socket and carry the 445 N·m centreline moment (the "
-    "24 mm root carries bonded inserts) (the 24x20 mm root; the other roots tried were refused too: 28x24 mm: no "
-    "stock tube can sleeve the 28 mm spar tube as a fuselage socket and carry the 445 N·m centreline moment (the 28 mm "
-    "root carries bonded inserts))")
+# centreline moment on its insert roots) before the root doubler's pin; was WR-01's e/d 1.37 pin refusal. The string
+# is defined once in tests/cad_helpers.py (G2_VTAIL_SOCKET_REFUSAL), which the packer test wraps.
 
 
 def _assert_kit_clear(kit, extra: tuple = ()) -> None:

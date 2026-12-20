@@ -96,7 +96,8 @@ def test_the_sitl_row_note_and_gate_sentence_say_the_rating_was_flown() -> None:
     breach = _rated_fcs(*_nine(_case("sluggish", "vertical_gust", passed=False, pitch=24.0)))
     gate = critic.gates_as_dicts([critic.flight_gust_gate(breach)])[0]
     assert gate_text.gate_sentence(gate, AgentRunView("not_converged", fcs=breach)) == (
-        f"The aircraft did not hold the AUTO leg through the gust or crosswind ({RATED_TEXT}; {GUST_RATING_CAVEAT}): vertical_gust.")
+        f"The aircraft did not hold the AUTO leg through the gust or crosswind ({RATED_TEXT}; {GUST_RATING_CAVEAT}): "
+        "vertical_gust.")
 
 
 def test_the_report_and_the_api_say_the_rating_was_flown(tmp_path: Path) -> None:

@@ -997,7 +997,7 @@ Minors: K-32 (`test_dbox_ladder`): the old row's docstring claimed g1_hand takes
 takes none (24x20 root, bare), so no real kit takes 3 mm. The docstring now says so and a labelled stand-in row
 `test_g1_hand_3mm_dbox_kit_nests_and_exports` runs saved g1_hand with the carbon shear modulus x0.58
 (`cad_helpers.DBOX_3MM_STAND_IN_SHEAR_MODULUS_FACTOR`; probe `fix1/k32_probe.log`: 0.59 gives 2.5 mm, 0.58 / 0.57 / 0.56
-give 3 mm and nest and export, 0.55 is too flexible even with it). `test_matched_at_own_mass._light_pusher`: the
+give 3 mm and nest and export; lower factors were not probed). `test_matched_at_own_mass._light_pusher`: the
 stand-in now turns the flutter requirement off for the tail spar choice only (it wraps `spar_tube.epp_tail_spar` with
 `require_flutter=False`, not a global `in_calibrated_range`); both pinned MTOWs unchanged (10 passed).
 `test_root_choice`: the doubler row asserts 24x20 is chosen before the refusal is injected. The "both roots build through
