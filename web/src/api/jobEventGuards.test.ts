@@ -218,7 +218,7 @@ describe("hostile input", () => {
   test("the warning for an unknown kind is capped at 80 characters of the kind", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     toStreamItem({ id: "1", event: "k".repeat(5000), data: "{}" });
-    expect(String(warn.mock.calls[0]![0]).length).toBeLessThan(200);
+    expect(warn.mock.calls[0]![0]).toBe(`Ignoring an unknown job event kind: ${"k".repeat(80)}`);
   });
 
   test("resetWarnedKinds lets a kind warn again", () => {

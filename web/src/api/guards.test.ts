@@ -2,9 +2,8 @@ import { describe, expect, test } from "vitest";
 
 import { META_DOCKER, META_HOST, parseResponse, REFERENCES, RUN_PAGE, SCHEMA, withExtraChoiceField } from "../test/fixtures";
 import { BAD_RESPONSE_MESSAGE } from "./client";
-import { initMission } from "../mission/missionState";
+import { initMission, missionReducer } from "../mission/missionState";
 import { buildRunRequest } from "../mission/selectors";
-import { missionReducer } from "../mission/missionState";
 import { fieldError } from "../sheet/validate";
 import { buildSheetModel } from "../sheet/sheetModel";
 import { asMeta, asParseResponse, asReferences, asRunPage, asRunStart, asSchema } from "./guards";

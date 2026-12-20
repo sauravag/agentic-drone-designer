@@ -1,0 +1,108 @@
+/**
+ * A server-sent-events parser for a fetch response body, following the WHATWG field rules:
+ * - lines end in CRLF, LF or CR (a CR at the end of one chunk and an LF at the start of the next count once);
+ * - a line starting with `:` is a comment (the server's `: keep-alive` heartbeat);
+ * - `data` lines join with "\n"; one space after the colon is stripped; `event` defaults to "message";
+ * - a block with no `data` line is not dispatched;
+ * - an event still open when the stream ends (no closing blank line) is dropped, as the spec says.
+ *
+ * `id` belongs to its own block only: unlike the spec's last-event-id, a clock block never inherits the id of the
+ * event before it (decision 2).
+ */
+import type { SseMessage } from "../api/types";
+
+export interface SseParser {
+  /** Feeds decoded text (any chunk boundary) and returns the messages it completed. */
+  push(text: string): SseMessage[];
+}
+
+interface Block {
+  event: string;
+  id: string | null;
+  data: string[];
+}
+
+const DEFAULT_EVENT = "message";
+
+function emptyBlock(): Block {
+  return { event: DEFAULT_EVENT, id: null, data: [] };
+}
+
+function applyField(block: Block, line: string): Block {
+  const colon = line.indexOf(":");
+  const name = colon === -1 ? line : line.slice(0, colon);
+  const raw = colon === -1 ? "" : line.slice(colon + 1);
+  const value = raw.startsWith(" ") ? raw.slice(1) : raw;
+  switch (name) {
+    case "event":
+      return { ...block, event: value };
+    case "id":
+      return { ...block, id: value };
+    case "data":
+      return { ...block, data: [...block.data, value] };
+    default:
+      return block; // retry and unknown fields carry nothing the client uses
+  }
+}
+
+export function createSseParser(): SseParser {
+  let line = "";
+  let block = emptyBlock();
+  let skipLf = false;
+
+  function endLine(out: SseMessage[]): void {
+    if (line === "") {
+      if (block.data.length > 0) {
+        out.push({ id: block.id, event: block.event, data: block.data.join("\n") });
+      }
+      block = emptyBlock();
+    } else if (!line.startsWith(":")) {
+      block = applyField(block, line);
+    }
+    line = "";
+  }
+
+  return {
+    push(text) {
+      const out: SseMessage[] = [];
+      for (const ch of text) {
+        if (skipLf) {
+          skipLf = false;
+          if (ch === "\n") continue;
+        }
+        if (ch === "\r" || ch === "\n") {
+          endLine(out);
+          skipLf = ch === "\r";
+        } else {
+          line += ch;
+        }
+      }
+      return out;
+    },
+  };
+}
+
+/**
+ * Reads a fetch body to its end, decoding UTF-8 in stream mode so a character split across chunks survives.
+ * `onBytes` fires for every chunk (heartbeats too), so a caller can tell a quiet connection from a dead one.
+ * Resolves when the stream ends; rejects when a read rejects.
+ */
+export async function readEventStream(
+  body: ReadableStream<Uint8Array>,
+  onMessage: (message: SseMessage) => void,
+  onBytes: () => void,
+): Promise<void> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  const parser = createSseParser();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      onBytes();
+      parser.push(decoder.decode(value, { stream: true })).forEach(onMessage);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
