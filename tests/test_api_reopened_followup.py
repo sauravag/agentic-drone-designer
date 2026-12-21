@@ -40,7 +40,9 @@ def test_a_follow_up_on_a_reopened_run_matches_the_live_run(tmp_path, catalog, m
     with api_client(settings) as client:  # a fresh server: the run exists only on disk
         assert _post(client, live.run_id, Q1).status_code == 200
     with api_client(settings) as client:  # restarted: the first turn comes back from design_chat.json
-        body = _post(client, live.run_id, Q2).json()
+        second_response = _post(client, live.run_id, Q2)
+        assert second_response.status_code == 200
+        body = second_response.json()
     assert api_llm.calls == live_llm.calls  # the same briefing, round for round, for both questions
     history = (ChatMessage("designer", Q1), first, ChatMessage("designer", Q2), second)
     assert body["chat"] == chat_json(history, live)
