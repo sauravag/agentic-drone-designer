@@ -92,8 +92,10 @@ def proposal_text(message: ChatMessage, view: AgentRunView) -> Optional[str]:
 
 
 def failed_gate_details(view: AgentRunView) -> list[tuple[str, str]]:
-    """(name, detail) of each gate the run failed; a gate with no recorded result is not listed."""
-    return [(g["name"], str(g.get("detail", ""))) for g in view.gates if g.get("passed") is False]
+    """(name, detail) of each gate the run failed; a gate with no recorded result, or without a string name (a
+    malformed critic_log.json), is not listed."""
+    return [(g["name"], str(g.get("detail", ""))) for g in view.gates
+            if g.get("passed") is False and isinstance(g.get("name"), str)]
 
 
 def knobs_text() -> str:

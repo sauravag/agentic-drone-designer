@@ -199,3 +199,17 @@ def test_an_oversized_chat_closes_the_chat_in_plain_words(quick_run):
     (copy / "design_chat.json").write_text(json.dumps({"messages": [{"role": "designer", "text": padding}]}))
     info = client.get(f"/api/runs/{copy.name}").json()["chat_info"]
     assert info["closed_reason"] == CHAT_TOO_LONG
+
+
+@pytest.mark.parametrize("bad_gate", [{"detail": "no name", "passed": False}, {"name": 7, "passed": False},
+                                      {"name": None, "detail": "x", "passed": False}])
+def test_a_failed_gate_without_a_string_name_is_skipped_not_a_500(quick_run, bad_gate):
+    client, _id, run_dir = quick_run
+    copy = copy_run(run_dir, f"20261214T0100{14 + len(json.dumps(bad_gate)) % 40:02d}Z-gate")
+    edit_summary(copy, explorer_mode="airframe")
+    log = json.loads((copy / "critic_log.json").read_text()) if (copy / "critic_log.json").exists() else [{}]
+    log[-1] = {**log[-1], "gates": [bad_gate, {"name": "reserve", "detail": "20 % short", "passed": False}]}
+    (copy / "critic_log.json").write_text(json.dumps(log))
+    response = client.get(f"/api/runs/{copy.name}")
+    assert response.status_code == 200
+    assert response.json()["chat_info"]["opening"]["gates"] == [{"name": "reserve", "detail": "20 % short"}]
