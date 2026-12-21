@@ -1323,6 +1323,8 @@ Line counts: presenters 351, results_summary 394, every src/ui module under 400.
 (`merge-logs/m3/pr6-focused.log`), web 944 passed with typecheck and build (`merge-logs/m3/web-final.log`).
 Final host suite on 03eaf96, sharded: 5498 passed, 0 failed, 46 skipped (`merge-logs/full5/`; the diagnosis
 reported 5325/0/46 on 5afc85b, the difference being the merged Phase 4 / PR #6 tests and this phase's new tests).
+Docker per file on 03eaf96 (the Task 18 set plus test_payload_containment_docker, 19 files): 326 passed, 1 skipped,
+0 failed (`merge-logs/docker5/summary.txt`).
 
 ### Master merge: acceptance on the final merged tree (2026-12-21, fc52bb7: PR #2 and PR #4)
 
