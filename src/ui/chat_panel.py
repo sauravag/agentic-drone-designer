@@ -8,7 +8,6 @@ every number in the what-if table comes from the evaluator. After an airframe fa
 deterministic message (failed gates and the knobs that may change); it is not an LLM turn and is not saved.
 """
 
-import json
 import logging
 from pathlib import Path
 from typing import Any, Final, Optional
@@ -25,8 +24,8 @@ from src.schemas.knobs import OVERRIDE_BOUNDS
 from src.ui import agent_service, design_loop
 from src.ui.agent_service import AgentRunView
 from src.ui.change_format import change_text
+from src.ui.chat_store import write_chat
 from src.ui.plain_labels import CHANGE_LABELS
-from src.ui.run_folder import CHAT_FILE
 
 logger = logging.getLogger(__name__)
 
@@ -58,24 +57,14 @@ def _history(view: AgentRunView) -> tuple[ChatMessage, ...]:
     return st.session_state.get(_history_key(view), ())
 
 
-def _message_json(message: ChatMessage) -> dict[str, object]:
-    """role, text and what-if results (change, solver facts or error), plus the cost and audit fields."""
-    return {**message.to_json(), "rounds": message.rounds, "stray_numbers": list(message.stray_numbers),
-            "proposal": None if message.proposal is None else message.proposal.model_dump(mode="json")}
-
-
 def _save(view: AgentRunView, history: tuple[ChatMessage, ...]) -> None:
     """Rewrite the run folder's design_chat.json (temp file + rename, so a reader never sees half a file)."""
     if view.out_dir is None:
         return
-    target = Path(view.out_dir) / CHAT_FILE
-    temp = target.with_suffix(".json.tmp")
     try:
-        temp.write_text(json.dumps({"run_id": view.run_id, "messages": [_message_json(m) for m in history]},
-                                   indent=2), encoding="utf-8")
-        temp.replace(target)
+        write_chat(Path(view.out_dir), view.run_id, history)
     except OSError:
-        logger.exception("saving %s failed", target)
+        logger.exception("saving the chat of run %s failed", view.run_id)
         st.warning(SAVE_FAILURE)
 
 

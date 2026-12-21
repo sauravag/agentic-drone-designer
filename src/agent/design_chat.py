@@ -13,7 +13,7 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final, Literal, Optional, Sequence
+from typing import Any, Final, Literal, Mapping, Optional, Sequence
 
 from pydantic import BaseModel, ValidationError
 
@@ -69,6 +69,13 @@ def _int_choice_fields() -> frozenset[str]:
 INT_CHOICE_FIELDS: Final[frozenset[str]] = _int_choice_fields()
 
 
+def _list_field(data: Mapping[str, Any], key: str) -> list[Any]:
+    value = data.get(key, [])
+    if not isinstance(value, list):
+        raise ValueError(f"{key} must be a list")
+    return value
+
+
 @dataclass(frozen=True)
 class WhatIfResult:
     change: ChangeSet
@@ -84,6 +91,25 @@ class WhatIfResult:
     def to_json(self) -> dict[str, object]:
         return {"label": self.change.label, **self.facts()}
 
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> "WhatIfResult":
+        """What `to_json` wrote. A wrong shape or type raises ValueError (pydantic's ValidationError is one)."""
+        if not isinstance(data, Mapping):
+            raise ValueError("a what-if result must be an object")
+        change, result, error = data.get("change"), data.get("result"), data.get("error")
+        if not isinstance(change, Mapping) or not isinstance(data.get("label"), str):
+            raise ValueError("a what-if result needs a label and a change object")
+        if error is not None and not isinstance(error, str):
+            raise ValueError("a what-if error must be text")
+        if result is not None and not isinstance(result, Mapping):
+            raise ValueError("a what-if result must be an object or null")
+        try:
+            evaluation = None if result is None else Evaluation(**result)
+        except TypeError as exc:  # a missing or unknown field
+            raise ValueError(f"a what-if result does not match the evaluation: {exc}") from exc
+        return cls(change=ChangeSet.model_validate({"label": data["label"], **change}), result=evaluation,
+                   error=error)
+
 
 @dataclass(frozen=True)
 class ChatMessage:
@@ -96,6 +122,31 @@ class ChatMessage:
 
     def to_json(self) -> dict[str, object]:
         return {"role": self.role, "text": self.text, "what_if_results": [w.to_json() for w in self.what_ifs]}
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> "ChatMessage":
+        """A saved message. Older files hold only `role` and `text`; the rest default. Any wrong type raises
+        ValueError (pydantic's ValidationError is one)."""
+        if not isinstance(data, Mapping):
+            raise ValueError("a chat message must be an object")
+        role, text = data.get("role"), data.get("text")
+        if role not in ("designer", "agent"):
+            raise ValueError(f"a chat message's role must be designer or agent, not {role!r}")
+        if not isinstance(text, str):
+            raise ValueError("a chat message's text must be a string")
+        what_ifs = _list_field(data, "what_if_results")
+        strays = _list_field(data, "stray_numbers")
+        if not all(isinstance(n, str) for n in strays):
+            raise ValueError("stray_numbers must be a list of strings")
+        rounds = data.get("rounds", 0)
+        if isinstance(rounds, bool) or not isinstance(rounds, int):
+            raise ValueError("rounds must be a whole number")
+        proposal = data.get("proposal")
+        if proposal is not None and not isinstance(proposal, Mapping):
+            raise ValueError("a proposal must be an object or null")
+        return cls(role=role, text=text, what_ifs=tuple(WhatIfResult.from_json(w) for w in what_ifs),
+                   proposal=None if proposal is None else ChangeSet.model_validate(proposal),
+                   stray_numbers=tuple(strays), rounds=rounds)
 
 
 @dataclass(frozen=True)

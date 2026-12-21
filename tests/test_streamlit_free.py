@@ -19,6 +19,7 @@ STREAMLIT_FREE += ["src.api.stage_cards"]
 STREAMLIT_FREE += ["src.agent.parse_note_fields"]
 STREAMLIT_FREE += ["src.api.results_rows"]
 STREAMLIT_FREE += ["src.api.scene_payload", "src.api.run_text"]
+STREAMLIT_FREE += ["src.ui.chat_store"]
 
 
 @pytest.mark.parametrize("module", STREAMLIT_FREE)
