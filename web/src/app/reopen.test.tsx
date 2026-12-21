@@ -25,7 +25,7 @@ const SAVED_QUESTION = "A 2 h patrol drone";
 const LINEAGE = (RAW_RUN_DETAIL.lineage as { text: string }).text;
 
 const coastButton = (): HTMLElement => screen.getByRole("button", { name: /Coast watch/ });
-const dock = (): HTMLElement => screen.getByRole("complementary", { name: "Design chat" });
+const dock = (): HTMLElement => screen.getByRole("complementary", { name: "This run" });
 
 function interrupted(runId: string, name: string): RunListItem {
   return { ...RUN_PAGE.items[0]!, run_id: runId, mission_name: name, status: "interrupted", status_label: "Interrupted" };
@@ -169,10 +169,120 @@ test("Back from an opened run returns to the draft untouched", async () => {
   expect(screen.getByText("Draft")).toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "Describe the mission" })).toBeInTheDocument();
   expect(coastButton()).not.toHaveAttribute("aria-current");
-  expect(screen.queryByRole("complementary", { name: "Design chat" })).toBeNull();
+  expect(screen.queryByRole("complementary", { name: "This run" })).toBeNull();
 });
 
-test("the coast route answers with the coast run's own id", () => {
-  const route = COAST_RESULTS[`GET /api/runs/${COAST_ID}`] as { json: { run_id: string } };
-  expect(route.json.run_id).toBe(COAST_ID);
+const BAY_ID = "20261217T120000Z-bay";
+/** A second finished run with no chat yet and no parent, listed under Coast watch. */
+const BAY_ROW: RunListItem = { ...RUN_PAGE.items[0]!, run_id: BAY_ID, mission_name: "Bay patrol" };
+const COAST_CHAT_PATH = `/api/runs/${COAST_ID}/chat`;
+const ANSWER_TEXT = "Yes, with a bigger battery.";
+const COAST_ANSWER = { chat: [
+  { role: "designer", text: "Could it fly 3 h?", what_ifs: null, stray_text: null, rounds_text: null, proposal: null },
+  { role: "agent", text: ANSWER_TEXT, what_ifs: null, stray_text: null, rounds_text: null, proposal: null },
+], warning: null };
+const TWO_FINISHED = {
+  ...COAST_RESULTS,
+  [`GET ${HISTORY_PATH}`]: { status: 200, json: { ...RUN_PAGE, items: [RUN_PAGE.items[0]!, BAY_ROW] } },
+  [`GET /api/runs/${BAY_ID}`]: { status: 200, json: { ...RAW_RUN_DETAIL, run_id: BAY_ID, chat: [], lineage: null } },
+  [`POST ${COAST_CHAT_PATH}`]: { status: 200, json: COAST_ANSWER },
+};
+const chatBox = (): HTMLElement => within(dock()).getByRole("textbox", { name: CHAT_BOX_LABEL });
+
+test("a question asked in an opened run is posted to that run", async () => {
+  const { calls, user } = renderShell(META_DOCKER, TWO_FINISHED);
+  await user.click(await screen.findByRole("button", { name: /Coast watch/ }));
+  await within(dock()).findByText(SAVED_QUESTION);
+
+  await user.type(chatBox(), "Could it fly 3 h?{Enter}");
+
+  expect(await within(dock()).findByText(ANSWER_TEXT)).toBeInTheDocument();
+  const posts = calls.filter((c) => c.method === "POST");
+  expect(posts.map((c) => c.path)).toEqual([COAST_CHAT_PATH]);
+  expect(posts[0]?.body).toEqual({ message: "Could it fly 3 h?" });
+});
+
+test("opening a second finished run shows its own chat and lineage; nothing of the first carries over", async () => {
+  const { user } = renderShell(META_DOCKER, TWO_FINISHED);
+  await user.click(await screen.findByRole("button", { name: /Coast watch/ }));
+  await within(dock()).findByText(SAVED_QUESTION);
+  expect(screen.getByText(LINEAGE)).toBeInTheDocument();
+  await user.type(chatBox(), "half a question");
+
+  await user.click(screen.getByRole("button", { name: /Bay patrol/ }));
+
+  // Its own opening (an empty chat), no lineage line, and an empty box.
+  expect(await within(dock()).findByText("This design did not pass these checks:")).toBeInTheDocument();
+  expect(within(dock()).queryByText(SAVED_QUESTION)).toBeNull();
+  expect(screen.queryByText(LINEAGE)).toBeNull();
+  expect(document.querySelector(".results-lineage")).toBeNull();
+  expect(chatBox()).toHaveValue("");
+  expect(screen.getByRole("button", { name: /Bay patrol/ })).toHaveAttribute("aria-current", "true");
+  expect(screen.getByRole("button", { name: /Coast watch/ })).not.toHaveAttribute("aria-current");
+});
+
+test("an answer still on its way when another run is opened never shows in that run", async () => {
+  const { calls, user } = renderShell(META_DOCKER, TWO_FINISHED);
+  const release = holdRoute(COAST_CHAT_PATH);
+  await user.click(await screen.findByRole("button", { name: /Coast watch/ }));
+  await within(dock()).findByText(SAVED_QUESTION);
+  await user.type(chatBox(), "Could it fly 3 h?{Enter}");
+
+  await user.click(screen.getByRole("button", { name: /Bay patrol/ }));
+  await within(dock()).findByText("This design did not pass these checks:");
+  await act(async () => {
+    release();
+  });
+
+  await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === COAST_CHAT_PATH)).toBe(true));
+  expect(screen.queryByText(ANSWER_TEXT)).toBeNull();
+  expect(screen.queryByText("Could it fly 3 h?")).toBeNull();
+  expect(chatBox()).toHaveValue("");
+});
+
+function renderWithLimits(limits: Partial<typeof SCHEMA.limits>) {
+  fakeFetch({ ...HISTORY, ...COAST_RESULTS });
+  const user = userEvent.setup();
+  render(<Shell meta={META_DOCKER} schema={{ ...SCHEMA, limits: { ...SCHEMA.limits, ...limits } }} references={REFERENCES} />);
+  return user;
+}
+
+test("the chat's cap is the schema's chat cap", async () => {
+  const user = renderWithLimits({ description_max_chars: 1500, chat_max_chars: 700 });
+  await user.click(await screen.findByRole("button", { name: /Coast watch/ }));
+  expect(await within(dock()).findByText("0 / 700")).toBeInTheDocument();
+});
+
+test("with no chat cap in the schema, the chat takes the description's", async () => {
+  const user = renderWithLimits({ description_max_chars: 1500, chat_max_chars: null });
+  await user.click(await screen.findByRole("button", { name: /Coast watch/ }));
+  expect(await within(dock()).findByText("0 / 1500")).toBeInTheDocument();
+});
+
+test("a watched run that ends has one current item when history refreshes before the jobs list", async () => {
+  const sse = new ControlledSse();
+  let historyCalls = 0;
+  const ended: RunListItem = { ...RUN_PAGE.items[0]!, run_id: RAW_RUN_DETAIL.run_id as string, mission_name: "Fixture run" };
+  let jobsCalls = 0;
+  const { user } = renderShell(META_HOST, { ...streaming(sse),
+    // Mount: none; every later answer still lists j1, as a jobs list that has not caught up would.
+    [`GET ${JOBS_PATH}`]: () => ({ status: 200, json: { jobs: ++jobsCalls === 1 ? [] : [COASTAL_J1] } }),
+    [`GET ${HISTORY_PATH}`]: () => ({ status: 200,
+      json: ++historyCalls === 1 ? RUN_PAGE : { ...RUN_PAGE, items: [ended, ...RUN_PAGE.items] } }) });
+  await user.click(sheetDesign());
+  await designingHeading();
+  expect(await screen.findByText("Coastal patrol · Running")).toBeInTheDocument();
+  const release = holdRoute(JOBS_PATH); // the outcome's jobs refresh answers only after history's
+
+  await pushEvents(sse, 0, 20);
+  await finishedHeading();
+  const earlier = await screen.findByRole("button", { name: /Fixture run/ });
+
+  expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(1);
+  expect(earlier).toHaveAttribute("aria-current", "true");
+  await act(async () => {
+    release();
+  });
+  expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(1);
+  expect(earlier).toHaveAttribute("aria-current", "true");
 });

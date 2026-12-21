@@ -9,8 +9,6 @@ export interface EditNoteProps {
   model: SheetModel;
   canUndo: boolean;
   onUndo: () => void;
-  /** Why Undo is off, when it is: by default a later edit changed the field; the Shell passes its lock's words. */
-  blockedReason?: string;
 }
 
 function labelOf(model: SheetModel, key: string): string {
@@ -34,7 +32,7 @@ function changeText(model: SheetModel, change: EditChange): string {
 }
 
 /** The pill note for a hand edit: what changed, from what, and Undo until it is undone. */
-export function EditNote({ entry, model, canUndo, onUndo, blockedReason = UNDO_BLOCKED_REASON }: EditNoteProps) {
+export function EditNote({ entry, model, canUndo, onUndo }: EditNoteProps) {
   const text = `You set ${entry.changes.map((change) => changeText(model, change)).join("; ")}`;
   const reasonId = useId();
   // Undo removes its own button, so the focus moves to "Undone" rather than falling back to the page.
@@ -61,7 +59,7 @@ export function EditNote({ entry, model, canUndo, onUndo, blockedReason = UNDO_B
             type="button"
             aria-label={undoLabel(model, entry.changes)}
             aria-describedby={canUndo ? undefined : reasonId}
-            title={canUndo ? undefined : blockedReason}
+            title={canUndo ? undefined : UNDO_BLOCKED_REASON}
             disabled={!canUndo}
             onClick={undo}
           >
@@ -69,7 +67,7 @@ export function EditNote({ entry, model, canUndo, onUndo, blockedReason = UNDO_B
           </button>
           {!canUndo && (
             <span id={reasonId} className="visually-hidden">
-              {blockedReason}
+              {UNDO_BLOCKED_REASON}
             </span>
           )}
         </>

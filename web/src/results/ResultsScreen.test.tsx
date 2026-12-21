@@ -18,7 +18,7 @@ const RUN_ID = "20261219T101500Z-g1-demo";
 const ROUTE = `GET /api/runs/${RUN_ID}`;
 const HEADING = "Design finished: Works";
 const CHAT_MAX_CHARS = 2000;
-const DOCK = { name: "Design chat" } as const;
+const DOCK = { name: "This run" } as const;
 
 vi.mock("./LazyAircraftView", () => ({
   LazyAircraftView: ({ onOpenFiles }: { onOpenFiles: () => void }) => (
@@ -140,6 +140,8 @@ test("the Report and Files tabs mount their panels", async () => {
 test("the dock shows the run's chat, Designed in 12:34 and the steps folded away", async () => {
   show();
   const dock = screen.getByRole("complementary", DOCK);
+  // The dock is not named as the chat inside it: one "Design chat" region, no landmark of the same name.
+  expect(screen.queryByRole("complementary", { name: "Design chat" })).toBeNull();
   // No chat until the run has loaded; then its saved messages and the box that asks about it.
   expect(within(dock).queryByRole("textbox")).toBeNull();
   expect(await within(dock).findByText("A 2 h patrol drone")).toBeInTheDocument();

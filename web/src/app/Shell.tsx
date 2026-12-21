@@ -76,14 +76,14 @@ function MomentView(props: MomentViewProps): JSX.Element {
   const { moment, onEnded, onBackToSheet, sheetCollapsed, thread, llm, chatMaxChars } = props;
   if (moment.kind === "ended") {
     const { outcome } = moment.ended;
-    if (outcome.kind !== "finished") {
-      // Keyed by run, so a second interrupted or failed run opened right after another mounts afresh and is said.
-      return <RunEnded key={outcome.runId ?? outcome.jobId} ended={moment.ended} onBackToSheet={onBackToSheet} />;
+    if (isResultsMoment(moment)) {
+      return (
+        <ResultsScreen key={outcome.runId} run={moment.ended} missionName={moment.missionName} llm={llm}
+          chatMaxChars={chatMaxChars} onBackToSheet={onBackToSheet} />
+      );
     }
-    return (
-      <ResultsScreen key={outcome.runId} run={moment.ended} missionName={moment.missionName} llm={llm}
-        chatMaxChars={chatMaxChars} onBackToSheet={onBackToSheet} />
-    );
+    // Keyed by run, so a second interrupted or failed run opened right after another mounts afresh and is said.
+    return <RunEnded key={outcome.runId ?? outcome.jobId} ended={moment.ended} onBackToSheet={onBackToSheet} />;
   }
   if (moment.kind === "setup") return thread;
   return (
@@ -158,7 +158,8 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
           </div>
           {/* The results bring the run's own chat box; two composers never compete. */}
           {!isResultsMoment(moment) && (
-            <Composer maxChars={schema.limits.description_max_chars} llm={meta.llm} busy={chat.busy || design.busy}
+            <Composer text={state.describeText} onTextChange={(text) => dispatch({ type: "setDescribeText", text })}
+              maxChars={schema.limits.description_max_chars} llm={meta.llm} busy={chat.busy || design.busy}
               preview={chat.preview} previewError={chat.previewError} onPreview={(text) => void chat.runPreview(text)}
               onSend={chat.send} lockedReason={composerLockedReason(moment)} />
           )}

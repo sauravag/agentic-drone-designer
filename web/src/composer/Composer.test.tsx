@@ -1,33 +1,39 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentProps } from "react";
+import { useState, type ComponentProps } from "react";
 import { expect, test, vi } from "vitest";
 
 import { META_DOCKER, META_HOST, parseResponse } from "../test/fixtures";
 import { Composer, descriptionCapText } from "./Composer";
+import composerCss from "./Composer.css?raw";
 
 const MAX_CHARS = 2000;
 const BOX_LABEL = "Describe the mission";
 
 type ComposerProps = ComponentProps<typeof Composer>;
+/** Everything but the text, which the harness holds as the shell does (in the mission draft). */
+type HarnessProps = Omit<ComposerProps, "text" | "onTextChange"> & { initialText?: string };
 
-function renderComposer(overrides: Partial<ComposerProps> = {}) {
+/** The composer with its text held outside it, as the shell holds it. */
+function ComposerHarness({ initialText = "", ...props }: HarnessProps) {
+  const [text, setText] = useState(initialText);
+  return <Composer {...props} text={text} onTextChange={setText} />;
+}
+
+function harnessProps(overrides: Partial<HarnessProps>, onSend: ComposerProps["onSend"], onPreview: ComposerProps["onPreview"]) {
+  return { maxChars: MAX_CHARS, llm: META_DOCKER.llm, busy: false, preview: null, previewError: null, onPreview, onSend,
+    ...overrides };
+}
+
+function renderComposer(overrides: Partial<HarnessProps> = {}) {
   const onSend = vi.fn<(text: string) => Promise<boolean>>().mockResolvedValue(true);
   const onPreview = vi.fn<(text: string) => void>();
   const user = userEvent.setup();
-  const view = render(
-    <Composer
-      maxChars={MAX_CHARS}
-      llm={META_DOCKER.llm}
-      busy={false}
-      preview={null}
-      previewError={null}
-      onPreview={onPreview}
-      onSend={onSend}
-      {...overrides}
-    />,
-  );
-  return { onSend, onPreview, user, view, box: screen.getByLabelText(BOX_LABEL) };
+  const view = render(<ComposerHarness {...harnessProps(overrides, onSend, onPreview)} />);
+  const rerender = (next: Partial<HarnessProps>): void => {
+    view.rerender(<ComposerHarness {...harnessProps({ ...overrides, ...next }, onSend, onPreview)} />);
+  };
+  return { onSend, onPreview, user, view, rerender, box: screen.getByLabelText(BOX_LABEL) };
 }
 
 test("Enter sends the trimmed text and clears the box on success", async () => {
@@ -129,24 +135,14 @@ test("an emoji counts as one character, and the cap never splits one", () => {
 });
 
 test("Preview shows what would be filled without sending", async () => {
-  const { onSend, onPreview, user, box, view } = renderComposer();
+  const { onSend, onPreview, user, box, rerender } = renderComposer();
   await user.type(box, " endurance 6 h ");
   await user.click(screen.getByRole("button", { name: "Preview" }));
   expect(onPreview).toHaveBeenCalledWith("endurance 6 h");
   expect(onSend).not.toHaveBeenCalled();
 
   const response = parseResponse({ chips: [{ field: "endurance_hours", label: "Endurance (h)", text: "6" }] });
-  view.rerender(
-    <Composer
-      maxChars={MAX_CHARS}
-      llm={META_DOCKER.llm}
-      busy={false}
-      preview={{ text: "endurance 6 h", response }}
-      previewError={null}
-      onPreview={onPreview}
-      onSend={onSend}
-    />,
-  );
+  rerender({ preview: { text: "endurance 6 h", response } });
   expect(screen.getByText("Preview:")).toBeInTheDocument();
   expect(screen.getByText("Endurance (h): 6")).toBeInTheDocument();
   expect(screen.getByText("Send to fill the sheet.")).toBeInTheDocument();
@@ -165,10 +161,28 @@ test("a preview of other text is not shown", () => {
   expect(screen.queryByText("Send to fill the sheet.")).toBeNull();
 });
 
-test("a preview error shows as a status line", () => {
-  renderComposer({ previewError: "The LLM call failed." });
+test("a preview error shows as a status line while the box holds the text it was for", async () => {
+  const { user, box } = renderComposer({ initialText: "six hours", previewError: { text: "six hours", message: "The LLM call failed." } });
 
   expect(screen.getByRole("status")).toHaveTextContent("The LLM call failed.");
+  await user.type(box, " more");
+  expect(screen.getByRole("status")).toBeEmptyDOMElement();
+});
+
+test("a preview error for other text is not shown", () => {
+  renderComposer({ initialText: "six hours", previewError: { text: "something else", message: "The LLM call failed." } });
+
+  expect(screen.queryByText("The LLM call failed.")).toBeNull();
+});
+
+test("the box shows the text it is given, and a successful send asks for it to be cleared", async () => {
+  const { onSend, user, box } = renderComposer({ initialText: "kept from before" });
+  expect(box).toHaveValue("kept from before");
+
+  await user.type(box, "{Enter}");
+
+  expect(onSend).toHaveBeenCalledWith("kept from before");
+  expect(box).toHaveValue("");
 });
 
 test("chip text renders literally, never as HTML", () => {
@@ -214,7 +228,11 @@ test("reaching the cap is said once in the one status region, and clears below i
 });
 
 test("a preview error is said before the cap", () => {
-  const { box } = renderComposer({ maxChars: 3, previewError: "The LLM call failed." });
-  fireEvent.change(box, { target: { value: "abcd" } });
+  renderComposer({ maxChars: 3, initialText: "abc", previewError: { text: "abc", message: "The LLM call failed." } });
   expect(screen.getByRole("status")).toHaveTextContent("The LLM call failed.");
+});
+
+test("the empty status region takes back exactly the form's gap, from one shared value", () => {
+  expect(composerCss).toMatch(/\.composer\s*{[^}]*--composer-gap:\s*8px;[^}]*gap:\s*var\(--composer-gap\)/);
+  expect(composerCss).toMatch(/\.composer-status:empty\s*{[^}]*margin-top:\s*calc\(-1 \* var\(--composer-gap\)\)/);
 });

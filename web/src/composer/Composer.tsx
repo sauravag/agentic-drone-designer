@@ -2,7 +2,7 @@
  * The description box under the thread. Enter sends, Shift+Enter adds a line, Preview shows the chips a parse would
  * fill without touching the sheet. With no LLM the box is disabled and says why (spec decision 6).
  */
-import { useId, useState } from "react";
+import { useId } from "react";
 import type { FormEvent } from "react";
 
 import type { Meta, ParseResponse } from "../api/types";
@@ -10,7 +10,7 @@ import { clipToChars } from "../format/text";
 import { enterToSend } from "./enterToSend";
 import { LLM_DOCS_POINTER } from "./llmCopy";
 import { capCountText, capReachedText, isAtCap } from "./textCap";
-import type { ParsePreview } from "./useMissionChat";
+import type { ParsePreview, PreviewFailure } from "./useMissionChat";
 import "./Composer.css";
 
 const NO_LLM_DEFAULT = "No LLM is configured.";
@@ -22,12 +22,16 @@ export function descriptionCapText(maxChars: number): string {
 const PLACEHOLDER = "Describe the mission, e.g. carry 1 kg for 2 hours, 15 km out, runway take-off…";
 
 export interface ComposerProps {
+  /** What the box holds; the shell keeps it in the mission draft, so it outlives the results screen. */
+  text: string;
+  onTextChange: (text: string) => void;
   maxChars: number;
   llm: Meta["llm"];
   busy: boolean;
   /** Shown only while its text matches the box's trimmed text, so the "Send to fill" hint is never stale. */
   preview: ParsePreview | null;
-  previewError: string | null;
+  /** Shown only while its text matches the box's trimmed text, as the preview is. */
+  previewError: PreviewFailure | null;
   onPreview: (text: string) => void;
   onSend: (text: string) => Promise<boolean>;
   /** Why the composer is off for now (a design is running), shown in place of the LLM note; null when it is on. */
@@ -35,8 +39,7 @@ export interface ComposerProps {
 }
 
 export function Composer(props: ComposerProps) {
-  const { maxChars, llm, busy, preview, previewError, onPreview, onSend, lockedReason = null } = props;
-  const [text, setText] = useState("");
+  const { text, onTextChange, maxChars, llm, busy, preview, previewError, onPreview, onSend, lockedReason = null } = props;
   const boxId = useId();
   const noteId = useId();
   const countId = useId();
@@ -45,12 +48,13 @@ export function Composer(props: ComposerProps) {
   const note = lockedReason ?? (llm.available ? null : `${llm.problem ?? NO_LLM_DEFAULT} ${LLM_DOCS_POINTER}`);
   const canSubmit = !isDisabled && !busy && trimmed.length > 0;
   const currentPreview = preview !== null && preview.text === trimmed ? preview.response : null;
+  const currentError = previewError !== null && previewError.text === trimmed ? previewError.message : null;
   // The one status region: a failed preview first, then reaching the cap. Each is said once, when it appears.
-  const spoken = previewError ?? (isAtCap(text, maxChars) ? descriptionCapText(maxChars) : "");
+  const spoken = currentError ?? (isAtCap(text, maxChars) ? descriptionCapText(maxChars) : "");
 
   async function submit(): Promise<void> {
     if (!canSubmit) return;
-    if (await onSend(trimmed)) setText("");
+    if (await onSend(trimmed)) onTextChange("");
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>): void {
@@ -72,7 +76,7 @@ export function Composer(props: ComposerProps) {
         disabled={isDisabled}
         aria-describedby={note === null ? countId : `${countId} ${noteId}`}
         // The cap is enforced here in code points; a `maxLength` attribute would count UTF-16 units instead.
-        onChange={(event) => setText(clipToChars(event.target.value, maxChars))}
+        onChange={(event) => onTextChange(clipToChars(event.target.value, maxChars))}
         onKeyDown={(event) => enterToSend(event, () => void submit())}
       />
       <div className="composer-bar">
@@ -87,7 +91,7 @@ export function Composer(props: ComposerProps) {
       {note !== null && <p id={noteId} className="composer-note">{note}</p>}
       {currentPreview !== null && <PreviewRow preview={currentPreview} />}
       {/* Always mounted, so what it says is announced as it appears. */}
-      <p className={previewError === null ? "composer-status" : "composer-status composer-error"} role="status">
+      <p className={currentError === null ? "composer-status" : "composer-status composer-error"} role="status">
         {spoken}
       </p>
     </form>

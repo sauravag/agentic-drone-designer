@@ -303,7 +303,9 @@ test("New design during a parse cancels it, and its late answer fills nothing", 
   expect(screen.getByLabelText(ENDURANCE)).toHaveValue("2.0");
   expect(sheet().querySelector(".sheet-row[data-origin='chat']")).toBeNull();
   expect(screen.queryByText(/^Understood/)).not.toBeInTheDocument();
-  // The cancelled parse no longer holds the composer: its text is still there to send again.
+  // New design empties the box with the rest of the draft, and the cancelled parse no longer holds it: new text sends.
+  expect(screen.getByLabelText("Describe the mission")).toHaveValue("");
+  await user.type(screen.getByLabelText("Describe the mission"), "Two hours");
   await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled());
 });
 
@@ -406,7 +408,7 @@ test("a finished run lands on its results with the heading focused", async () =>
   expect(screen.getByText("Take-off mass")).toBeInTheDocument();
   // The describe box is gone while the results show: the dock's chat box is the only one.
   expect(screen.queryByRole("textbox", { name: /describe/i })).toBeNull();
-  const dock = screen.getByRole("complementary", { name: "Design chat" });
+  const dock = screen.getByRole("complementary", { name: "This run" });
   expect(within(dock).getByRole("textbox", { name: "Ask about this design" })).toBeInTheDocument();
   // The dock holds the run's own chat, never the draft's thread or its gallery.
   expect(within(dock).queryByRole("log", { name: "Conversation" })).toBeNull();

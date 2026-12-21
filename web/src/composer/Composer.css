@@ -1,8 +1,10 @@
 /* The description box under the thread (concept 4). Tokens only. */
 .composer {
+  /* One value for the gap between the form's rows and the empty status region's take-back below. */
+  --composer-gap: 8px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--composer-gap);
   width: 100%;
   max-width: 900px;
   margin: 0 auto;
@@ -83,7 +85,7 @@
 
 /* Empty, the status region keeps its place in the tree (so what it says next is announced) but takes no room. */
 .composer-status:empty {
-  margin-top: -8px;
+  margin-top: calc(-1 * var(--composer-gap));
 }
 
 .composer-error {

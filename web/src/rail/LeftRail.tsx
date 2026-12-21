@@ -175,11 +175,14 @@ function Earlier(props: EarlierProps): JSX.Element {
 
 interface RunningRowProps {
   job: ActiveJob;
+  /** The run screen shows this job (or its outcome): no Watch. */
   isWatched: boolean;
+  /** This row is the rail's one current item; false once the run it became is current under Earlier. */
+  isCurrent: boolean;
   onWatch: (job: ActiveJob) => void;
 }
 
-function RunningRow({ job, isWatched, onWatch }: RunningRowProps): JSX.Element {
+function RunningRow({ job, isWatched, isCurrent, onWatch }: RunningRowProps): JSX.Element {
   const nameRef = useRef<HTMLSpanElement>(null);
   const wasWatched = useRef(isWatched);
   // Set by this row's Watch press only: a job watched any other way (auto-resume) never moves the focus.
@@ -202,10 +205,11 @@ function RunningRow({ job, isWatched, onWatch }: RunningRowProps): JSX.Element {
 
   return (
     // data-job-id lets the run screen see that focus sits on this job's row when the run ends.
-    <li className={isWatched ? "rail-item is-current" : "rail-item"} aria-current={isWatched ? "true" : undefined}
-      data-job-id={job.job_id}>
+    // aria-current sits on the name, which is what takes focus once Watch is chosen; the row carries the styling.
+    <li className={isCurrent ? "rail-item is-current" : "rail-item"} data-job-id={job.job_id}>
       <span className="rail-dot" data-tone="neutral" aria-hidden="true" />
-      <span ref={nameRef} className="rail-name" title={text} tabIndex={isWatched ? -1 : undefined}>{text}</span>
+      <span ref={nameRef} className="rail-name" title={text} tabIndex={isWatched ? -1 : undefined}
+        aria-current={isCurrent ? "true" : undefined}>{text}</span>
       {!isWatched && (
         <button type="button" className="rail-watch" aria-label={`Watch ${name} (${state.toLowerCase()})`} onClick={onPress}>
           Watch
@@ -219,10 +223,12 @@ interface RunningNowProps {
   jobs: ActiveJob[];
   error: string | null;
   watchingJobId: string | null;
+  /** The job whose row is current: the watched one, unless its run is already current under Earlier. */
+  currentJobId: string | null;
   onWatch: (job: ActiveJob) => void;
 }
 
-function RunningNow({ jobs, error, watchingJobId, onWatch }: RunningNowProps): JSX.Element | null {
+function RunningNow({ jobs, error, watchingJobId, currentJobId, onWatch }: RunningNowProps): JSX.Element | null {
   const headingId = useId();
   if (jobs.length === 0 && error === null) return null;
   return (
@@ -231,7 +237,8 @@ function RunningNow({ jobs, error, watchingJobId, onWatch }: RunningNowProps): J
       {error !== null && <p className="rail-note">{REFRESH_FAILED_NOTE}</p>}
       {jobs.length > 0 && (
         <ul className="rail-list" aria-labelledby={headingId}>
-          {jobs.map((job) => <RunningRow key={job.job_id} job={job} isWatched={job.job_id === watchingJobId} onWatch={onWatch} />)}
+          {jobs.map((job) => <RunningRow key={job.job_id} job={job} isWatched={job.job_id === watchingJobId}
+            isCurrent={job.job_id === currentJobId} onWatch={onWatch} />)}
         </ul>
       )}
     </>
@@ -269,6 +276,10 @@ export function LeftRail(props: LeftRailProps): JSX.Element {
   const { draftName, history, historyError, historyHasMore, historyTotal, meta, onNewDesign, activeJobs, activeJobsError,
     watchingJobId, isDraftCurrent, onWatch, openRunId, onOpenRun, isLoadingMore, loadMoreError, onLoadMore } = props;
   const designsId = useId();
+  // A watched run that ended is listed under Earlier before the jobs list drops its job (the two refresh apart):
+  // once its row is there, that row is the one current item.
+  const isOpenRunListed = openRunId !== null && history.some((run) => run.run_id === openRunId);
+  const currentJobId = isOpenRunListed ? null : watchingJobId;
   return (
     <nav className="rail" aria-labelledby={designsId}>
       <Brand />
@@ -283,7 +294,8 @@ export function LeftRail(props: LeftRailProps): JSX.Element {
           <span className="rail-name">{nameOrUntitled(draftName)}</span>
         </li>
       </ul>
-      <RunningNow jobs={activeJobs} error={activeJobsError} watchingJobId={watchingJobId} onWatch={onWatch} />
+      <RunningNow jobs={activeJobs} error={activeJobsError} watchingJobId={watchingJobId} currentJobId={currentJobId}
+        onWatch={onWatch} />
       <Earlier history={history} historyError={historyError} historyHasMore={historyHasMore} historyTotal={historyTotal}
         openRunId={openRunId} onOpenRun={onOpenRun} isLoadingMore={isLoadingMore} loadMoreError={loadMoreError}
         onLoadMore={onLoadMore} />

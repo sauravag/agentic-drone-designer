@@ -585,3 +585,31 @@ test("a refresh that only prepends rows, with Show more gone, moves focus to the
   await waitFor(() => expect(screen.getByRole("list", { name: "Earlier" })).toHaveFocus());
   expect(document.body).not.toHaveFocus();
 });
+
+test("a watched job's current mark is on its focusable name, not on the row", () => {
+  renderRail({ activeJobs: [RUNNING_JOB], watchingJobId: "j1" });
+  const name = screen.getByText("Coastal patrol · Running");
+  expect(name).toHaveAttribute("aria-current", "true");
+  expect(name).toHaveAttribute("tabindex", "-1");
+  expect(name.closest("li")).not.toHaveAttribute("aria-current");
+  expect(name.closest("li")).toHaveClass("is-current");
+});
+
+test("once the open run is listed under Earlier, its finished job's row yields: one current item, on Earlier", () => {
+  // The run ended and history already lists it, but the jobs list has not caught up yet.
+  renderRail({ activeJobs: [RUNNING_JOB], watchingJobId: "j1", openRunId: RUN_PAGE.items[0]!.run_id });
+
+  expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(1);
+  expect(openButton("Coast watch")).toHaveAttribute("aria-current", "true");
+  const name = screen.getByText("Coastal patrol · Running");
+  expect(name).not.toHaveAttribute("aria-current");
+  expect(name.closest("li")).not.toHaveClass("is-current");
+  // Its Watch stays off: the run on screen is still this job's.
+  expect(screen.queryByRole("button", { name: "Watch Coastal patrol (running)" })).toBeNull();
+});
+
+test("an open run not yet listed under Earlier leaves the watched job's row current", () => {
+  renderRail({ activeJobs: [RUNNING_JOB], watchingJobId: "j1", openRunId: "not-listed-yet" });
+  expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(1);
+  expect(screen.getByText("Coastal patrol · Running")).toHaveAttribute("aria-current", "true");
+});
