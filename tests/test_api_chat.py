@@ -150,7 +150,8 @@ def test_the_gate_is_held_until_the_pool_work_finishes(chat_client, monkeypatch)
     thread = threading.Thread(target=lambda: first.append(_ask(client, copy)))
     thread.start()
     assert started.wait(5)
-    assert _ask(client, copy).status_code == 409  # the same run is still being answered
+    busy = _ask(client, copy)  # the same run is still being answered
+    assert busy.status_code == 409 and busy.json()["message"] == CHAT_BUSY_MESSAGE
     release.set()
     thread.join(10)
     assert first[0].status_code == 200 and gate.claim(copy.name)
