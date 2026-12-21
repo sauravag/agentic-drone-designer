@@ -14,7 +14,7 @@ export interface RunChatState {
   sending: boolean;
   /** The server's words for the last failed send; null after a success or while a new send is in flight. */
   error: string | null;
-  /** The last answer's warning (it was not saved, say); null when it had none. */
+  /** The last answer's warning (it was not saved, say); null when it had none, or while a new send is in flight. */
   warning: string | null;
   /** True when the server answered; false when it failed, another send is in flight, or the chat moved on. */
   send: (text: string) => Promise<boolean>;
@@ -54,7 +54,9 @@ export function useRunChat(runId: string, initial: ChatEntry[]): RunChatState {
     if (inFlight.current !== null) return false;
     const controller = new AbortController();
     inFlight.current = controller;
-    setView((current) => ({ ...current, sending: true, error: null }));
+    // The last outcome goes as the question leaves: the status empties, so whatever this send ends with (even the
+    // same warning again) is a change that is announced, and an old warning never comes back after a failure.
+    setView((current) => ({ ...current, sending: true, error: null, warning: null }));
     try {
       const response = await postJson(chatPath(runId), { message: text }, asChatResponse, controller.signal);
       if (controller.signal.aborted) return false;

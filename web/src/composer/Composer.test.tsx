@@ -210,7 +210,7 @@ test("reaching the cap is said once in the one status region, and clears below i
   expect(descriptionCapText(10)).toBe("Descriptions stop at 10 characters.");
 
   await user.type(box, "{Backspace}");
-  expect(screen.getByRole("status")).toHaveTextContent("");
+  expect(screen.getByRole("status")).toBeEmptyDOMElement();
 });
 
 test("a preview error is said before the cap", () => {

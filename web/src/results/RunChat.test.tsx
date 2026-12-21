@@ -215,3 +215,52 @@ test("a save warning shows under the answer", async () => {
   const answer = screen.getByText("Yes, at 4.2 kg.");
   expect(answer.compareDocumentPosition(shown) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
+
+/** A fetch whose every answer the test gives in turn, so the status can be read while a question is in flight. */
+function answeredInTurn(): (route: { status: number; json: unknown }) => void {
+  let answer: (route: { status: number; json: unknown }) => void = () => undefined;
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => {
+    answer = (route) => resolve(new Response(JSON.stringify(route.json), { status: route.status,
+      headers: { "Content-Type": "application/json" } }));
+  })));
+  return (route) => answer(route);
+}
+
+const NOT_SAVED = "The chat could not be saved to the run folder; details are in the server log.";
+
+test("after a failed send, the next send does not say the old answer's warning again", async () => {
+  // Arrange: an answer with a warning, then a failed send
+  const answer = answeredInTurn();
+  const { user, box } = renderChat();
+  await user.type(box, "one{Enter}");
+  answer({ status: 200, json: { chat: [QUESTION, ANSWER], warning: NOT_SAVED } });
+  expect(await screen.findByRole("status")).toHaveTextContent(NOT_SAVED);
+  await user.type(box, "two{Enter}");
+  answer({ status: 502, json: { error: "llm_failed", message: "The design assistant could not answer: down" } });
+  await screen.findByText("The design assistant could not answer: down");
+
+  // Act: ask again; the question is in flight
+  await user.type(box, "{Enter}");
+
+  // Assert
+  expect(screen.getByText(CHAT_SENDING)).toBeInTheDocument();
+  expect(screen.getByRole("status")).toBeEmptyDOMElement();
+});
+
+test("the same warning on two answers in a row is said both times", async () => {
+  // Arrange
+  const answer = answeredInTurn();
+  const { user, box } = renderChat();
+  await user.type(box, "one{Enter}");
+  answer({ status: 200, json: { chat: [QUESTION, ANSWER], warning: NOT_SAVED } });
+  expect(await screen.findByRole("status")).toHaveTextContent(NOT_SAVED);
+
+  // Act
+  await user.type(box, "two{Enter}");
+
+  // Assert: the status empties while the question is in flight, so the second warning is a change it announces
+  expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  answer({ status: 200, json: { chat: [QUESTION, ANSWER, QUESTION, ANSWER], warning: NOT_SAVED } });
+  await screen.findByText(NOT_SAVED);
+  expect(screen.getByRole("status")).toHaveTextContent(NOT_SAVED);
+});
