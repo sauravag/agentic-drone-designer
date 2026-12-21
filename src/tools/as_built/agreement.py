@@ -16,7 +16,8 @@ from typing import Final, Optional
 from src.schemas.components import SelectedBOM
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import NO_KIT_PREFIX, CADArtifacts, SizingOutput
-from src.tools.as_built.closure import CYCLE_RESOLVED_KIT_SOURCE, GEAR_KEY, KIT_SOURCE, MODEL_ESTIMATE
+from src.tools.as_built.closure import (CAD_POD_RERUN_TOL_M, CYCLE_RESOLVED_KIT_SOURCE, GEAR_KEY, KIT_SOURCE,
+                                        MAX_CAD_RERUNS, MODEL_ESTIMATE)
 from src.tools.as_built.limits import as_built_limit_failures
 from src.tools.database.matcher import MTOW_TOLERANCE, check_mtow_convergence
 from src.units import PERCENT
@@ -27,6 +28,9 @@ KIT_BUILT_SOURCES: Final[frozenset[str]] = frozenset({KIT_SOURCE, CYCLE_RESOLVED
 CYCLE_WARNING_PREFIX: Final[str] = "WARNING (not blocking)"
 LIMIT_FAILURE_PREFIX: Final[str] = "FAILED: the kit as built breaks a mission limit"
 CYCLE_TEXT: Final[str] = "kit cycle: no kit state matches its own as-built mass, so the closest one is reported"
+# User ruling 2026-12-21 (g1): a cycle-resolved kit is sized on the model's structure breakdown (K-57), said in words
+MODEL_BREAKDOWN_TEXT: Final[str] = "sized on the model's structure breakdown, not on its own kit"
+MM_PER_M: Final[float] = 1e3
 LIGHTER_TEXT: Final[str] = "lighter than sized: the mission limits hold"
 LIMITS_HELD_TEXT: Final[str] = "within the mission limits at the as-built mass"
 LIMITS_UNCHECKED_PREFIX: Final[str] = "limits not checked"  # re-review N5: never called a breach
@@ -81,14 +85,28 @@ def as_built_agreement(sizing: SizingOutput, cad: CADArtifacts, req: Optional[Op
     cycle: bool = source == CYCLE_RESOLVED_KIT_SOURCE
     if within or not cycle:
         unchecked = f"; {WITHIN_BAND_TEXT}" if cycle and cad.as_built_mass_kg > sizing.mtow_kg else ""
-        return Agreement(True, within, cycle, f"structure: {source}; {basis}: {gap:+.1f} % ({tolerance}){unchecked}")
+        pod = "" if within else _pod_growth_text(sizing, cad)
+        return Agreement(True, within, cycle,
+                         f"structure: {source}; {basis}: {gap:+.1f} % ({tolerance}){unchecked}{pod}")
     failures, limits = _limits(sizing, cad, req, bom)
     # False only when a check was needed (a heavier kit) and could not run; a lighter kit needs none
     checked: bool = not failures or (req is not None and bom is not None)
     prefix = _prefix(failures, checked)
-    detail = (f"structure: {source}; {prefix}: sized and built disagree by {gap:+.1f} % — {CYCLE_TEXT}; {basis}; "
-              f"{tolerance}; {limits}")
+    detail = (f"structure: {source}; {prefix}: sized and built disagree by {gap:+.1f} % — {CYCLE_TEXT}, "
+              f"{MODEL_BREAKDOWN_TEXT}; {basis}; {tolerance}; {limits}{_pod_growth_text(sizing, cad)}")
     return Agreement(True, within, cycle, detail, failures, limits_checked=checked)
+
+
+def _pod_growth_text(sizing: SizingOutput, cad: CADArtifacts) -> str:
+    """User ruling 2026-12-21 (g1_vtail): when the CAD built a wider pod than the one sizing flew, say so with both
+    widths, and, once the CAD re-run (K-61, at most MAX_CAD_RERUNS) was used, that nothing re-sizes on it."""
+    flown, built = sizing.built_pod_diameter_m, cad.built_pod_m
+    if flown is None or built is None or built[0] - flown <= CAD_POD_RERUN_TOL_M:
+        return ""
+    used = ("; the one CAD re-run allowed has been used, so nothing re-sizes on that pod"
+            if cad.cad_reruns >= MAX_CAD_RERUNS else "")
+    return (f"; the CAD built a {built[0] * MM_PER_M:.1f} mm pod, wider than the {flown * MM_PER_M:.1f} mm pod sizing "
+            f"flew (the kit pod search widens with the design's mass){used}")
 
 
 def _prefix(failures: tuple[str, ...], checked: bool) -> str:
