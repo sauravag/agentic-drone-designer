@@ -45,6 +45,9 @@ export interface ShellProps {
   references: Reference[];
 }
 
+/** Opening an earlier run from the rail is wired in a later task; until then the rows show but do nothing. */
+const NO_OPEN_RUN = (): void => undefined;
+
 function fieldsSetText(state: MissionState): string {
   const count = fieldsSetCount(state);
   if (count === 0) return "all at default";
@@ -123,7 +126,8 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
       <LeftRail draftName={draftName} history={history.items} historyError={history.error}
         historyHasMore={history.hasMore} meta={meta} onNewDesign={design.newDesign}
         activeJobs={activeJobs.jobs} activeJobsError={activeJobs.error} watchingJobId={watchingJobId} isDraftCurrent={isSetup}
-        onWatch={design.onWatch} />
+        onWatch={design.onWatch} historyTotal={history.total} openRunId={null} onOpenRun={NO_OPEN_RUN}
+        isLoadingMore={history.isLoadingMore} loadMoreError={history.loadMoreError} onLoadMore={history.loadMore} />
       <div className="shell-center">
         <TopBar missionName={shownName} draft={isSetup} design={isSetup ? designButton : null} />
         <main className="shell-main">

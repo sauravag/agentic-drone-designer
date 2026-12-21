@@ -256,12 +256,12 @@ test("the top bar shows the mission name verbatim, the Draft pill and the theme 
 });
 
 test("the rail shows the draft and earlier runs, and says when history has more", async () => {
-  fakeFetch({ "GET /api/runs?page=1": { status: 200, json: { ...RUN_PAGE, has_more: true } } });
+  fakeFetch({ "GET /api/runs?page=1": { status: 200, json: { ...RUN_PAGE, total: 4, has_more: true } } });
   render(<Shell meta={META_HOST} schema={SCHEMA} references={REFERENCES} />);
   const rail = screen.getByRole("navigation");
 
   expect(await within(rail).findByText("Coast watch")).toBeInTheDocument();
-  expect(within(rail).getByText(`Showing the latest ${RUN_PAGE.items.length}.`)).toBeInTheDocument();
+  expect(within(rail).getByText("Showing 3 of 4.")).toBeInTheDocument();
   expect(within(rail).getByText(SCHEMA.defaults.mission_name as string)).toBeInTheDocument();
 });
 
