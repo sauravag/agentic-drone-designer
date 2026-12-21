@@ -189,3 +189,13 @@ def test_a_real_reply_with_a_failed_what_if_goes_through_the_run_json(quick_run,
     failed_row = answer["what_ifs"]["rows"][[w.change.label for w in reply.what_ifs].index("Absurd")]
     assert failed_what_if.error and failed_what_if.error in failed_row[answer["what_ifs"]["columns"].index("Note")]
     assert answer == chat_json((question, reply), view)[1]
+
+
+def test_an_oversized_chat_closes_the_chat_in_plain_words(quick_run):
+    from src.ui.chat_store import CHAT_TOO_LONG
+    client, _id, run_dir = quick_run
+    copy = copy_run(run_dir, "20261214T010013Z-huge")
+    padding = "x" * (CHAT_MAX_BYTES + 1)
+    (copy / "design_chat.json").write_text(json.dumps({"messages": [{"role": "designer", "text": padding}]}))
+    info = client.get(f"/api/runs/{copy.name}").json()["chat_info"]
+    assert info["closed_reason"] == CHAT_TOO_LONG

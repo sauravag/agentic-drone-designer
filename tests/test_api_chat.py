@@ -194,3 +194,16 @@ def test_hostile_text_comes_back_verbatim(chat_client, monkeypatch):
 def test_the_schema_gives_the_chat_cap(chat_client):
     client, _copy, _llm = chat_client
     assert client.get("/api/schema").json()["limits"]["chat_max_chars"] == MAX_MESSAGE_CHARS == 2000
+
+
+def test_an_oversized_chat_is_409_in_plain_words_and_the_file_is_left_alone(chat_client):
+    from src.ui.chat_store import CHAT_MAX_BYTES, CHAT_TOO_LONG
+    client, copy, llm = chat_client
+    path = copy / "design_chat.json"
+    path.write_text(json.dumps({"messages": [{"role": "designer", "text": "x" * (CHAT_MAX_BYTES + 1)}]}))
+    before = path.read_bytes()
+    response = _ask(client, copy)
+    assert response.status_code == 409 and response.json()["error"] == "not_started"
+    assert response.json()["message"] == CHAT_TOO_LONG == "This run's chat is too long to continue here."
+    assert path.read_bytes() == before
+    assert llm.calls == []  # refused before the LLM is asked

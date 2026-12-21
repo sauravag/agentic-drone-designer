@@ -4,11 +4,13 @@ What-if rows, the stray-number warning, the rounds caption, the proposal line an
 `src.ui.chat_text`, the same builders Streamlit's chat panel uses. User and LLM text is returned verbatim. Kept free
 of Streamlit.
 """
+from pathlib import Path
 from typing import Any, Final, Optional, Sequence
 
 from src.agent.design_chat import ChatMessage
 from src.api.tables import table
 from src.ui.agent_service import AgentRunView
+from src.ui.chat_store import CHAT_TOO_LONG, chat_too_long
 from src.ui.chat_text import (AIRFRAME_MODE, OPENING_GATES, failed_gate_details, has_effect, knobs_text,
                               proposal_text, rounds_text, stray_numbers_text, what_if_rows)
 from src.ui.run_folder import FINISHED_DESIGN_STATUSES
@@ -19,8 +21,13 @@ PROPOSAL_SOURCE: Final[str] = "chat"
 
 
 def chat_closed_reason(view: AgentRunView) -> Optional[str]:
-    """Why this run cannot take a question; None when it can (a design came out)."""
-    return None if view.status in FINISHED_DESIGN_STATUSES else CHAT_NEEDS_DESIGN
+    """Why this run cannot take a question; None when it can (a design came out and its saved chat is readable:
+    an oversized design_chat.json reads as empty, so answering would overwrite it)."""
+    if view.status not in FINISHED_DESIGN_STATUSES:
+        return CHAT_NEEDS_DESIGN
+    if view.out_dir is not None and chat_too_long(Path(view.out_dir)):
+        return CHAT_TOO_LONG
+    return None
 
 
 def _proposal(message: ChatMessage, view: AgentRunView) -> Optional[dict[str, Any]]:
