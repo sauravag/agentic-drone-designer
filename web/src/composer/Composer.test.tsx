@@ -4,7 +4,7 @@ import type { ComponentProps } from "react";
 import { expect, test, vi } from "vitest";
 
 import { META_DOCKER, META_HOST, parseResponse } from "../test/fixtures";
-import { Composer } from "./Composer";
+import { Composer, descriptionCapText } from "./Composer";
 
 const MAX_CHARS = 2000;
 const BOX_LABEL = "Describe the mission";
@@ -184,12 +184,37 @@ test("a locked composer shows its one-line reason instead of the LLM note", () =
   const { box } = renderComposer({ llm: META_HOST.llm, lockedReason: "A design is running." });
 
   expect(box).toBeDisabled();
-  expect(box).toHaveAccessibleDescription("A design is running.");
+  expect(box).toHaveAccessibleDescription(`0 / ${MAX_CHARS} A design is running.`);
   expect(screen.queryByText(/No LLM key is set/)).not.toBeInTheDocument();
 });
 
 test("with no LLM the box is described by the note that says why", () => {
   const { box } = renderComposer({ llm: META_HOST.llm });
 
-  expect(box).toHaveAccessibleDescription(/^No LLM key is set\./);
+  expect(box).toHaveAccessibleDescription(new RegExp(`^0 / ${MAX_CHARS} No LLM key is set\\.`));
+});
+
+test("the box is described by its count, and the note follows when there is one", () => {
+  const { box } = renderComposer();
+  expect(box).toHaveAccessibleDescription(`0 / ${MAX_CHARS}`);
+});
+
+test("reaching the cap is said once in the one status region, and clears below it", async () => {
+  const { user, box } = renderComposer({ maxChars: 10 });
+
+  await user.type(box, "abcdefghijkl");
+
+  expect(box).toHaveValue("abcdefghij");
+  expect(screen.getAllByRole("status")).toHaveLength(1);
+  expect(screen.getByRole("status")).toHaveTextContent(descriptionCapText(10));
+  expect(descriptionCapText(10)).toBe("Descriptions stop at 10 characters.");
+
+  await user.type(box, "{Backspace}");
+  expect(screen.getByRole("status")).toHaveTextContent("");
+});
+
+test("a preview error is said before the cap", () => {
+  const { box } = renderComposer({ maxChars: 3, previewError: "The LLM call failed." });
+  fireEvent.change(box, { target: { value: "abcd" } });
+  expect(screen.getByRole("status")).toHaveTextContent("The LLM call failed.");
 });

@@ -475,7 +475,7 @@ test("the docked thread cannot undo an edit while the results are shown", async 
   const dock = screen.getByRole("complementary", { name: "Design thread" });
   expect(within(dock).getByRole("button", { name: `Undo: put back ${ENDURANCE}` })).toBeDisabled();
   expect(within(dock).getByRole("button", { name: `Undo: put back ${ENDURANCE}` }))
-    .toHaveAccessibleDescription(ENDED_COMPOSER_REASON);
+    .toHaveAccessibleDescription(expect.stringContaining(ENDED_COMPOSER_REASON));
   await user.click(screen.getByRole("button", { name: BACK_TO_SHEET }));
   expect(screen.getByRole("button", { name: `Undo: put back ${ENDURANCE}` })).toBeEnabled();
   expect(screen.getByLabelText(ENDURANCE)).toHaveValue("9.0");

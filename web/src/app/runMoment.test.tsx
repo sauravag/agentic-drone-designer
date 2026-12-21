@@ -33,7 +33,7 @@ test("while designing, the composer says why it is off and the sheet is read-onl
 
   const box = screen.getByLabelText("Describe the mission");
   expect(box).toBeDisabled();
-  expect(box).toHaveAccessibleDescription(DESIGNING_COMPOSER_REASON);
+  expect(box).toHaveAccessibleDescription(expect.stringContaining(DESIGNING_COMPOSER_REASON));
   expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
   await user.type(box, "{Enter}");
   expect(calls.some((c) => c.path === "/api/parse")).toBe(false);
@@ -80,7 +80,7 @@ test("design streams its steps and lands on Design finished", async () => {
   expect(callsTo(calls, JOBS_PATH)).toHaveLength(3); // mount, start, outcome
   const box = screen.getByLabelText("Describe the mission");
   expect(box).toBeDisabled();
-  expect(box).toHaveAccessibleDescription(ENDED_COMPOSER_REASON);
+  expect(box).toHaveAccessibleDescription(expect.stringContaining(ENDED_COMPOSER_REASON));
 });
 
 test("a run that fails mid-way lands on Design failed with Back to the mission sheet", async () => {
@@ -106,7 +106,7 @@ test("composer and sheet stay locked until Back to the mission sheet", async () 
   await user.click(sheetDesign());
   await finishedHeading();
 
-  expect(screen.getByLabelText("Describe the mission")).toHaveAccessibleDescription(ENDED_COMPOSER_REASON);
+  expect(screen.getByLabelText("Describe the mission")).toHaveAccessibleDescription(expect.stringContaining(ENDED_COMPOSER_REASON));
   await user.click(sheetToggle());
   expect(within(sheet()).getByText(ENDED_SHEET_REASON)).toBeInTheDocument();
   expect(screen.getByLabelText(ENDURANCE)).toBeDisabled();

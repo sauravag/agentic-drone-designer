@@ -71,10 +71,19 @@
 }
 
 .composer-note,
-.composer-error {
+.composer-status {
   color: var(--muted);
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+
+.composer-status {
+  margin: 0;
+}
+
+/* Empty, the status region keeps its place in the tree (so what it says next is announced) but takes no room. */
+.composer-status:empty {
+  margin-top: -8px;
 }
 
 .composer-error {

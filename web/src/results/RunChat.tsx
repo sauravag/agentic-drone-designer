@@ -8,7 +8,8 @@ import type { FormEvent } from "react";
 
 import type { ChatInfo, ChatEntry, ChatOpening, Meta } from "../api/types";
 import { enterToSend } from "../composer/enterToSend";
-import { charCount, clipToChars } from "../format/text";
+import { capCountText, isAtCap as reachesCap } from "../composer/textCap";
+import { clipToChars } from "../format/text";
 import { CHAT_BOX_LABEL, CHAT_HEADING, CHAT_PLACEHOLDER, CHAT_SENDING, chatCapText, noLlmText } from "./chatCopy";
 import { AGENT_ROLE, ChatEntryView } from "./ChatEntryView";
 import { useRunChat } from "./useRunChat";
@@ -58,7 +59,7 @@ export function RunChat({ runId, initial, info, llm, maxChars }: RunChatProps) {
   const note = closedNote(info, llm);
   const trimmed = text.trim();
   const canSubmit = note === null && !chat.sending && trimmed.length > 0;
-  const isAtCap = charCount(text) >= maxChars;
+  const isAtCap = reachesCap(text, maxChars);
   // The one status region: a failed send first, then reaching the cap, then the last answer's warning (not saved).
   // Each is said once, when it appears.
   const spoken = chat.error ?? (isAtCap ? chatCapText(maxChars) : chat.warning) ?? "";
@@ -108,7 +109,7 @@ export function RunChat({ runId, initial, info, llm, maxChars }: RunChatProps) {
           onKeyDown={(event) => enterToSend(event, () => void submit())}
         />
         <div className="chat-bar">
-          <span id={countId} className="chat-count mono">{`${charCount(text)} / ${maxChars}`}</span>
+          <span id={countId} className="chat-count mono">{capCountText(text, maxChars)}</span>
           <button type="submit" className="chat-send" disabled={!canSubmit}>Send</button>
         </div>
         {note !== null && <p id={noteId} className="chat-note">{note}</p>}
