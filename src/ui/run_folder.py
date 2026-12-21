@@ -336,7 +336,8 @@ def read_origin(run_dir: Path) -> Optional[OriginRecord]:
     try:
         return OriginRecord.model_validate(data)
     except ValidationError:
-        logger.warning("%s in %s does not validate; ignoring it", ORIGIN_FILE, run_dir, exc_info=True)
+        warn_once(run_dir / ORIGIN_FILE, "%s in %s does not validate; ignoring it", ORIGIN_FILE, run_dir,
+                  exc_info=True, kind="origin")
         return None
 
 
