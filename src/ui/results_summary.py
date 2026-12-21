@@ -5,7 +5,7 @@ compute reads "not computed" ("not run (quick check)" for a skipped stage). The 
 result is "E h + R % reserve" (spec B1), and only when the reserve R was computed.
 """
 from dataclasses import dataclass
-from typing import Any, Callable, Final, Literal, Mapping, Optional, Sequence, get_args
+from typing import Callable, Final, Literal, Optional, Sequence, get_args
 
 from src.agent.critic import GROUP_UPPER_KG, GateName
 from src.agent.report import inline
@@ -23,8 +23,10 @@ from src.ui.change_format import change_text
 from src.ui.cost_presenters import NOT_PRICED_TEXT, total_text
 from src.ui.gate_text import (SITL_ABORTED, SITL_FAILED_STATUS, failure_sentence, gate_sentence,
                               run_failure_kind, sitl_sentence)
-from src.ui.plain_labels import AIRFRAME_WORDS, CHANGE_LABELS, LAUNCH_WORDS, PROPULSION_ASKED
+from src.ui.plain_labels import AIRFRAME_WORDS, LAUNCH_WORDS, PROPULSION_ASKED
 from src.ui.presenters import payload_display
+from src.ui.results_notes import (ASSUMPTIONS_DEFAULT_TEXT, CRITIC_NOTE_LLM, CRITIC_NOTE_RULES,  # noqa: F401
+                                  assumptions_used_text, critic_note, gate_status, technical_line_texts)
 
 VerdictKind = Literal["works", "flight_test_failed", "does_not_close", "needs_info", "error"]
 VERDICT_LABELS: Final[dict[VerdictKind, str]] = {"works": "Works", "flight_test_failed": "Flight test failed",
@@ -67,11 +69,6 @@ def hours_text(hours: float) -> str:
     """'2.0' for a whole number of hours, else the shortest exact form ('2.25')."""
     text = f"{hours:g}"
     return text if "." in text else f"{hours:.1f}"
-
-
-def gate_status(gate: Mapping[str, Any]) -> str:
-    """The gate's status; a gate dict saved without one is read from `passed`."""
-    return gate.get("status") or ("pass" if gate.get("passed") else "fail")
 
 
 def _works(view: AgentRunView) -> Verdict:
@@ -382,20 +379,6 @@ def run_caption(view: AgentRunView, number: Optional[int]) -> str:
 
 # ---- texts the Streamlit page and the web UI both show (kept here, Streamlit-free) ---
 NONE_CLOSE: Final[str] = "No single change closes it"
-ASSUMPTIONS_DEFAULT_TEXT: Final[str] = "Assumptions used: defaults"
-CRITIC_NOTE_LLM: Final[str] = "the LLM proposes knob changes; "
-CRITIC_NOTE_RULES: Final[str] = "bounded rule-table steps are applied and always win on failed gates."
-
-
-def technical_line_texts(view: AgentRunView) -> list[str]:
-    """The raw failure text, unescaped: the critic note, then every failed gate's detail (a legacy gate without a
-    status is read from `passed`, as the verdict reads it)."""
-    # the note carries every validation_errors entry, so they are filtered only when the note is shown; a failed
-    # gate's detail that is not one of them (or any, with no note: a converged run whose flight test failed) is listed
-    lines: list[str] = [view.non_convergence] if view.non_convergence else []
-    covered: tuple[str, ...] = view.validation_errors if view.non_convergence else ()
-    return lines + [str(g["detail"]) for g in view.gates
-                    if gate_status(g) == "fail" and g.get("detail") and g["detail"] not in covered]
 
 
 def fixes_note(view: AgentRunView) -> Optional[str]:
@@ -404,17 +387,3 @@ def fixes_note(view: AgentRunView) -> Optional[str]:
     if found.kind == "does_not_close" and not found.fixes and view.sizing is None:
         return NONE_CLOSE
     return None
-
-
-def assumptions_used_text(view: AgentRunView) -> str:
-    """The run's own design assumptions that differ from the defaults (not the panel's current values)."""
-    changed = view.design_assumptions.non_default()
-    if not changed:
-        return ASSUMPTIONS_DEFAULT_TEXT
-    return "Assumptions used: " + ", ".join(f"{CHANGE_LABELS.get(name, name)} {value:g} (default {default:g})"
-                                            for name, (default, value) in changed.items())
-
-
-def critic_note(view: AgentRunView) -> str:
-    """The caption under the critic iterations."""
-    return "Critic: " + (CRITIC_NOTE_LLM if view.used_llm else "") + CRITIC_NOTE_RULES
