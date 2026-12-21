@@ -30,7 +30,7 @@
   padding-left: 18px;
 }
 
-.chat-log {
+.chat-log > ol {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -39,7 +39,7 @@
   list-style: none;
 }
 
-.chat-log > li {
+.chat-log li {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -139,6 +139,13 @@
 .chat-send:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* The composer's one status line: a failed send (red), the cap, or a warning about the last answer. */
+.chat-status {
+  color: var(--amber);
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 .chat-error {

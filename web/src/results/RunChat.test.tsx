@@ -6,7 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { ChatEntry } from "../api/types";
 import { fakeFetch } from "../test/fakeFetch";
 import { META_DOCKER, META_HOST, RUN_DETAIL } from "../test/fixtures";
-import { CHAT_BOX_LABEL, CHAT_SENDING, noLlmText, REVIEW_LATER } from "./chatCopy";
+import { CHAT_BOX_LABEL, CHAT_SENDING, chatCapText, noLlmText, REVIEW_LATER, whatIfsRegionLabel } from "./chatCopy";
 import { RunChat } from "./RunChat";
 
 const RUN_ID = RUN_DETAIL.run_id;
@@ -97,20 +97,59 @@ test("sending posts the question, shows the check, and replaces the chat with th
   expect(box).toHaveFocus();
 });
 
-test("a failed send keeps the text and says why once", async () => {
+test.each([
+  { status: 409, error: "busy", message: "This run is already answering a question; wait for it to finish." },
+  { status: 429, error: "rate_limited", message: "Too many questions at once; wait a minute and ask again." },
+  { status: 502, error: "llm_failed", message: "The design assistant could not answer: down" },
+])("a failed send ($status) keeps the text and says why once", async ({ status, error, message }) => {
   // Arrange
-  fakeFetch({ [CHAT_PATH]: { status: 502, json: { error: "llm_failed", message: "The design assistant could not answer: down" } } });
+  fakeFetch({ [CHAT_PATH]: { status, json: { error, message } } });
   const { user, box } = renderChat();
 
   // Act
   await user.type(box, "Could it fly 3 h?{Enter}");
 
   // Assert
-  const status = await screen.findByRole("status");
-  expect(status).toHaveTextContent("The design assistant could not answer: down");
-  expect(screen.getAllByText("The design assistant could not answer: down")).toHaveLength(1);
+  expect(await screen.findByRole("status")).toHaveTextContent(message);
+  expect(screen.getAllByText(message)).toHaveLength(1);
   expect(box).toHaveValue("Could it fly 3 h?");
   expect(box).toHaveFocus();
+});
+
+test("text typed while the question is answered survives the answer", async () => {
+  // Arrange
+  let answer: () => void = () => undefined;
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => {
+    answer = () => resolve(new Response(JSON.stringify({ chat: [QUESTION, ANSWER], warning: null }),
+      { status: 200, headers: { "Content-Type": "application/json" } }));
+  })));
+  const { user, box } = renderChat();
+  await user.type(box, "Could it fly 3 h?{Enter}");
+
+  // Act
+  await user.type(box, " And 4 h?");
+  answer();
+
+  // Assert
+  expect(await within(screen.getByRole("log")).findByText("Yes, at 4.2 kg.")).toBeInTheDocument();
+  expect(box).toHaveValue("Could it fly 3 h? And 4 h?");
+});
+
+test("the log holds a list of messages", () => {
+  renderChat({ initial: [QUESTION, ANSWER] });
+
+  const list = within(screen.getByRole("log")).getByRole("list");
+  expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+});
+
+test("each answer's what-ifs have their own region name", () => {
+  const table = { columns: ["What-if"], rows: [["Endurance (h) 2 → 3"]] };
+  const answers = [{ ...ANSWER, what_ifs: table }, QUESTION, { ...ANSWER, text: "Or 4 h.", what_ifs: table }];
+  renderChat({ initial: answers });
+
+  expect(screen.getByRole("region", { name: whatIfsRegionLabel(1) })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: whatIfsRegionLabel(2) })).toBeInTheDocument();
+  expect(screen.getAllByRole("table", { name: "What-ifs checked" })).toHaveLength(2);
 });
 
 test("with no LLM the box is off and says why", () => {
@@ -119,7 +158,7 @@ test("with no LLM the box is off and says why", () => {
   expect(box).toBeDisabled();
   expect(screen.getByText(noLlmText())).toBeInTheDocument();
   expect(noLlmText()).toBe("The design chat needs an LLM. See “Choosing the LLM” in the README.");
-  expect(box).toHaveAccessibleDescription(noLlmText());
+  expect(box).toHaveAccessibleDescription(`0 / ${MAX_CHARS} ${noLlmText()}`);
 });
 
 test("a run that cannot chat says why", () => {
@@ -138,6 +177,11 @@ test("the box stops at the cap and counts", async () => {
 
   expect(box).toHaveValue("abcdefghij");
   expect(screen.getByText("10 / 10")).toBeInTheDocument();
+  expect(box).toHaveAccessibleDescription("10 / 10");
+  expect(screen.getByRole("status")).toHaveTextContent(chatCapText(10));
+
+  await user.type(box, "{Backspace}");
+  expect(screen.getByRole("status")).toHaveTextContent("");
 });
 
 test("Shift+Enter adds a line and a blank box does not send", async () => {
@@ -166,6 +210,8 @@ test("a save warning shows under the answer", async () => {
   // Assert
   const shown = await screen.findByText(warning);
   expect(within(screen.getByRole("log")).queryByText(warning)).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent(warning);
+  expect(screen.getAllByText(warning)).toHaveLength(1);
   const answer = screen.getByText("Yes, at 4.2 kg.");
   expect(answer.compareDocumentPosition(shown) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

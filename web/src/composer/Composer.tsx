@@ -8,10 +8,10 @@ import type { FormEvent } from "react";
 import type { Meta, ParseResponse } from "../api/types";
 import { charCount, clipToChars } from "../format/text";
 import { enterToSend } from "./enterToSend";
+import { LLM_DOCS_POINTER } from "./llmCopy";
 import type { ParsePreview } from "./useMissionChat";
 import "./Composer.css";
 
-export const LLM_DOCS_POINTER = "See “Choosing the LLM” in the README.";
 const NO_LLM_DEFAULT = "No LLM is configured.";
 const PLACEHOLDER = "Describe the mission, e.g. carry 1 kg for 2 hours, 15 km out, runway take-off…";
 

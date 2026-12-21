@@ -115,3 +115,26 @@ test("unmount aborts the request and sets nothing", async () => {
   expect(sent).toBe(false);
   expect(errors).not.toHaveBeenCalled();
 });
+
+test("a new run id aborts the send and shows that run's chat", async () => {
+  // Arrange
+  const held = heldFetch();
+  const other: ChatEntry = { ...QUESTION, text: "Another run's question" };
+  const { result, rerender } = renderHook(({ id, initial }) => useRunChat(id, initial),
+    { initialProps: { id: RUN_ID, initial: [QUESTION] } });
+  let pending: Promise<boolean> = Promise.resolve(true);
+  act(() => {
+    pending = result.current.send("one");
+  });
+
+  // Act
+  rerender({ id: "20261220T000000Z-other", initial: [other] });
+  const sent = await act(async () => pending);
+
+  // Assert
+  expect(sent).toBe(false);
+  expect(held.calls[0]?.signal?.aborted).toBe(true);
+  expect(result.current.entries).toEqual([other]);
+  expect(result.current.sending).toBe(false);
+  expect(result.current.error).toBeNull();
+});

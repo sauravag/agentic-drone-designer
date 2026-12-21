@@ -4,10 +4,10 @@
  */
 import type { ChatEntry, ChatProposal } from "../api/types";
 import { AgentLine } from "../thread/Thread";
-import { REVIEW_LATER, WHAT_IFS_CAPTION } from "./chatCopy";
+import { REVIEW_LATER, WHAT_IFS_CAPTION, whatIfsRegionLabel } from "./chatCopy";
 import { DataTableView } from "./DataTableView";
 
-const AGENT_ROLE = "agent";
+export const AGENT_ROLE = "agent";
 
 function ProposalNote({ proposal }: { proposal: ChatProposal }) {
   return (
@@ -18,12 +18,20 @@ function ProposalNote({ proposal }: { proposal: ChatProposal }) {
   );
 }
 
-export function ChatEntryView({ entry }: { entry: ChatEntry }) {
+export interface ChatEntryViewProps {
+  entry: ChatEntry;
+  /** 1 for the chat's first answer, 2 for the next, ...; names the answer's what-if region. */
+  answerNumber: number;
+}
+
+export function ChatEntryView({ entry, answerNumber }: ChatEntryViewProps) {
   if (entry.role !== AGENT_ROLE) return <p className="chat-designer">{entry.text}</p>;
   return (
     <AgentLine>
       <p className="chat-agent-text">{entry.text}</p>
-      {entry.what_ifs !== null && <DataTableView table={entry.what_ifs} caption={WHAT_IFS_CAPTION} />}
+      {entry.what_ifs !== null && (
+        <DataTableView table={entry.what_ifs} caption={WHAT_IFS_CAPTION} regionLabel={whatIfsRegionLabel(answerNumber)} />
+      )}
       {entry.stray_text !== null && <p className="chat-warning">{entry.stray_text}</p>}
       {entry.rounds_text !== null && <p className="chat-meta">{entry.rounds_text}</p>}
       {entry.proposal !== null && <ProposalNote proposal={entry.proposal} />}
