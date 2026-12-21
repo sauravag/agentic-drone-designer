@@ -7,6 +7,7 @@ import type { ChatEntry } from "../api/types";
 import { fakeFetch } from "../test/fakeFetch";
 import { META_DOCKER, META_HOST, RUN_DETAIL } from "../test/fixtures";
 import { CHAT_BOX_LABEL, CHAT_SENDING, chatCapText, noLlmText, REVIEW_LATER, whatIfsRegionLabel } from "./chatCopy";
+import chatCss from "./Chat.css?raw";
 import { RunChat } from "./RunChat";
 
 const RUN_ID = RUN_DETAIL.run_id;
@@ -263,4 +264,12 @@ test("the same warning on two answers in a row is said both times", async () => 
   answer({ status: 200, json: { chat: [QUESTION, ANSWER, QUESTION, ANSWER], warning: NOT_SAVED } });
   await screen.findByText(NOT_SAVED);
   expect(screen.getByRole("status")).toHaveTextContent(NOT_SAVED);
+});
+
+test("the what-if table keeps whole words in the dock, so it scrolls in its region instead of breaking letters", () => {
+  // The shared table cells break anywhere, which in the ~240 px dock shrinks every column to one letter
+  // ("Wh / at- / if"). In the chat the cells break only between words, so the table is wider than the dock
+  // and its own region scrolls sideways (found in the Phase 5a manual check).
+  const rule = /\.chat-log \.data-table th,\s*\.chat-log \.data-table td\s*{([^}]*)}/.exec(chatCss)?.[1] ?? "";
+  expect(rule).toMatch(/overflow-wrap:\s*normal/);
 });

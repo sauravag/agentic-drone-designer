@@ -68,6 +68,13 @@
   gap: 6px;
 }
 
+/* The shared cells break anywhere, which in the narrow dock shrinks each column to one letter. Here a cell breaks
+   only between words, so the table keeps its width and the region around it scrolls sideways. */
+.chat-log .data-table th,
+.chat-log .data-table td {
+  overflow-wrap: normal;
+}
+
 .chat-warning {
   color: var(--amber);
   font-size: 13px;
