@@ -1,4 +1,5 @@
 """GET /api/runs/{id}/archive (Streamlit's zip) and /viewer?download=true (viewer.html as a file)."""
+import asyncio
 import io
 import os
 import tempfile
@@ -188,3 +189,61 @@ def test_the_run_json_links_the_downloads(quick_run):
 def test_the_running_placeholder_has_no_download_links():
     body = running_placeholder("20261214T000025Z-x")
     assert body["archive_url"] is None and body["viewer_download_url"] is None
+
+
+SCOPE: Final[dict[str, Any]] = {"type": "http", "method": "GET", "path": "/", "headers": [], "query_string": b"",
+                                "http_version": "1.1", "scheme": "http", "server": ("test", 80), "client": ("test", 1)}
+# Starlette sends a file one way before ASGI spec 2.4 (racing a disconnect listener) and another from 2.4 on (send
+# raises when the client goes); the temp file must go either way.
+SCOPES: Final[dict[str, dict[str, Any]]] = {
+    "asgi-2.3": {**SCOPE, "asgi": {"version": "3.0", "spec_version": "2.3"}},
+    "asgi-2.4": {**SCOPE, "asgi": {"version": "3.0", "spec_version": "2.4"}},
+}
+
+
+async def _client_waiting() -> dict[str, Any]:
+    # Like a real server's receive: it waits until the client sends or leaves. One that returned at once would make
+    # Starlette's disconnect listener spin without ever yielding, so the send would never run (the test would hang).
+    await asyncio.Event().wait()
+    return {"type": "http.disconnect"}
+
+
+def _temp_zip(tmp_path: Path) -> Path:
+    path = tmp_path / "isr-forge-archive-x.zip"
+    path.write_bytes(b"PK\x05\x06" + b"\x00" * 18)
+    return path
+
+
+@pytest.mark.parametrize("scope", SCOPES.values(), ids=SCOPES.keys())
+def test_the_temp_zip_is_removed_after_a_full_send(tmp_path, scope):
+    path = _temp_zip(tmp_path)
+    sent: list[dict[str, Any]] = []
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    asyncio.run(routes_runs.TempFileResponse(path, media_type="application/zip")(scope, _client_waiting, send))
+    assert sent[0]["type"] == "http.response.start" and sent[-1]["type"] == "http.response.body"
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("scope", SCOPES.values(), ids=SCOPES.keys())
+def test_the_temp_zip_is_removed_when_the_client_goes_mid_send(tmp_path, scope):
+    # ASGI 2.4+ servers raise inside send when the client has gone, which skips Starlette's background task.
+    path = _temp_zip(tmp_path)
+
+    async def send(_message: dict[str, Any]) -> None:
+        raise OSError("client disconnected")
+
+    with pytest.raises(OSError):
+        asyncio.run(routes_runs.TempFileResponse(path, media_type="application/zip")(scope, _client_waiting, send))
+    assert not path.exists()
+
+
+def test_nothing_between_making_the_temp_zip_and_sending_it_can_leak_it(quick_run, tmp_path, monkeypatch):
+    client, run_id, _ = quick_run
+    spool = _spool_dir(tmp_path, monkeypatch)
+    monkeypatch.setattr(routes_runs, "_attachment", _raise(RuntimeError("header failed")))
+    with pytest.raises(RuntimeError):
+        client.get(f"/api/runs/{run_id}/archive")
+    assert list(spool.iterdir()) == []

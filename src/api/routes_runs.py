@@ -12,6 +12,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
+from starlette.types import Receive, Scope, Send
 
 from src import pipeline
 from src.api.errors import (HTTP_CONFLICT, HTTP_INTERNAL, HTTP_NOT_FOUND, HTTP_PAYLOAD_TOO_LARGE, INTERNAL_MESSAGE,
@@ -257,6 +258,9 @@ def get_run_archive(run_id: str, request: Request) -> FileResponse:
     except ValueError:  # a record that does not validate: a server fault, as in GET /api/runs/{id}
         logger.exception("run %s could not be read for its zip", run_id)
         raise ApiError(HTTP_INTERNAL, "internal", INTERNAL_MESSAGE) from None
+    # Everything that can fail is done before the temp file exists, so nothing comes between making it and handing it
+    # to the response, which removes it.
+    headers = {**NOSNIFF, "Cache-Control": "no-store", "Content-Disposition": _attachment(zip_name(view))}
     try:
         if _folder_bytes(run_dir) > MAX_ARCHIVE_BYTES:
             raise ApiError(HTTP_PAYLOAD_TOO_LARGE, "too_large", ARCHIVE_TOO_LARGE_MESSAGE)
@@ -264,14 +268,23 @@ def get_run_archive(run_id: str, request: Request) -> FileResponse:
     except (ValueError, OSError) as exc:  # a path outside the folder, the folder gone, or a file that cannot be read
         logger.warning("run %s cannot be zipped: %s", run_id, exc)
         raise ApiError(HTTP_NOT_FOUND, "not_found", ARCHIVE_UNAVAILABLE_MESSAGE) from None
-    return FileResponse(zip_path, media_type=ZIP_MIME, background=BackgroundTask(zip_path.unlink, missing_ok=True),
-                        headers={**NOSNIFF, "Cache-Control": "no-store",
-                                 "Content-Disposition": _attachment(zip_name(view))})
+    return TempFileResponse(zip_path, media_type=ZIP_MIME, headers=headers)
+
+
+class TempFileResponse(FileResponse):
+    """A FileResponse for a temp file it owns: the file is removed however the send ends. Not a background task:
+    on ASGI 2.4+ a client that goes away raises inside `send`, and Starlette then skips the background task."""
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            Path(self.path).unlink(missing_ok=True)
 
 
 def _zip_to_temp_file(view: AgentRunView) -> Path:
-    """The run's zip written to a new private temp file (removed here if writing fails; the response's background
-    task removes it once sent)."""
+    """The run's zip written to a new private temp file (removed here if writing fails; `TempFileResponse` removes it
+    once sent)."""
     fd, name = tempfile.mkstemp(prefix=ARCHIVE_TEMP_PREFIX, suffix=".zip")
     zip_path = Path(name)
     try:

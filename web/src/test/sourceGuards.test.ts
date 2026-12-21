@@ -52,19 +52,33 @@ test("only viewer3d imports three", () => {
 const MAIN_BUNDLE_VIEWER3D: ReadonlySet<string> = new Set(["ViewerFrame", "viewerCopy"]);
 const LAZY_ENTRY = "../results/LazyAircraftView.tsx";
 const LAZY_TARGET = "AircraftView";
-// `import … from`/`export … from` (not `import type`/`export type`), a bare `import "…"`, and a dynamic `import("…")`.
-const STATIC_VIEWER3D = /\b(?:import|export)\s+(?!type\b)[^;"']*?from\s*["'][^"']*viewer3d\/([^"'/]+)["']/g;
-const BARE_VIEWER3D = /\bimport\s*["'][^"']*viewer3d\/([^"'/]+)["']/g;
-const DYNAMIC_VIEWER3D = /\bimport\s*\(\s*["'][^"']*viewer3d\/([^"'/]+)["']/g;
+// `import … from` and `export … from` with their clause, a bare `import "…"`, and a dynamic `import("…")`. The path is
+// captured whole after `viewer3d/`, so a nested module (`viewer3d/parts/Part`) is seen as `parts/Part`.
+const STATIC_VIEWER3D = /\b(?:import|export)\s+([^;"']*?)\s*from\s*["'][^"']*\bviewer3d\/([^"']+)["']/g;
+const BARE_VIEWER3D = /\bimport\s*["'][^"']*\bviewer3d\/([^"']+)["']/g;
+const DYNAMIC_VIEWER3D = /\bimport\s*\(\s*["'][^"']*\bviewer3d\/([^"']+)["']/g;
 
 function moduleName(spec: string): string {
   return spec.replace(/\.(?:tsx?|css)$/, "");
 }
 
+/** True when an import/export clause brings in types only: `type …`, or braces whose every specifier is `type X`. */
+function isTypeOnly(clause: string): boolean {
+  if (/^type\b/.test(clause)) return true;
+  const braces = /^\{([^}]*)\}$/.exec(clause.trim());
+  if (braces === null) return false; // a default import, `* as x`, or a mix: a value import
+  const specifiers = (braces[1] ?? "").split(",").map((item) => item.trim()).filter((item) => item !== "");
+  return specifiers.length > 0 && specifiers.every((item) => /^type\s/.test(item));
+}
+
 /** Every viewer3d module a file loads by value, split into static and dynamic imports. */
 function viewer3dValueImports(text: string): { static: string[]; dynamic: string[] } {
-  const names = (pattern: RegExp) => Array.from(text.matchAll(pattern), (match) => moduleName(match[1] ?? ""));
-  return { static: [...names(STATIC_VIEWER3D), ...names(BARE_VIEWER3D)], dynamic: names(DYNAMIC_VIEWER3D) };
+  const statics = Array.from(text.matchAll(STATIC_VIEWER3D))
+    .filter((match) => !isTypeOnly(match[1] ?? ""))
+    .map((match) => moduleName(match[2] ?? ""));
+  const bare = Array.from(text.matchAll(BARE_VIEWER3D), (match) => moduleName(match[1] ?? ""));
+  const dynamic = Array.from(text.matchAll(DYNAMIC_VIEWER3D), (match) => moduleName(match[1] ?? ""));
+  return { static: [...statics, ...bare], dynamic };
 }
 
 /** Files that ship: not tests and not the test helpers under src/test/. */
@@ -83,6 +97,23 @@ test("the viewer3d import pattern sees value imports, not type-only ones", () =>
   expect(viewer3dValueImports('export type { SceneData } from "../viewer3d/sceneTypes";').static).toEqual([]);
 });
 
+test("an import whose specifiers are all inline type-only is type-only; one value specifier makes it a value import", () => {
+  expect(viewer3dValueImports('import { type SceneData } from "../viewer3d/sceneTypes";').static).toEqual([]);
+  expect(viewer3dValueImports('import {\n  type SceneData,\n  type ScenePart,\n} from "../viewer3d/sceneTypes";').static)
+    .toEqual([]);
+  expect(viewer3dValueImports('import { type SceneData, asSceneData } from "../viewer3d/sceneGuards";').static)
+    .toEqual(["sceneGuards"]);
+  expect(viewer3dValueImports('import Def, { type SceneData } from "../viewer3d/AircraftView";').static)
+    .toEqual(["AircraftView"]);
+  expect(viewer3dValueImports('import * as engine from "../viewer3d/sceneEngine";').static).toEqual(["sceneEngine"]);
+});
+
+test("nested viewer3d paths are seen, by their path under viewer3d", () => {
+  expect(viewer3dValueImports('import { Part } from "../viewer3d/parts/Part";').static).toEqual(["parts/Part"]);
+  expect(viewer3dValueImports('import "../viewer3d/parts/parts.css";').static).toEqual(["parts/parts"]);
+  expect(viewer3dValueImports('import("../viewer3d/parts/Part")').dynamic).toEqual(["parts/Part"]);
+});
+
 test("outside viewer3d, only the frame and the copy are imported by value; the view only lazily, from one place", () => {
   for (const [path, text] of Object.entries(sources)) {
     if (path.startsWith(VIEWER3D_DIR) || !isShipped(path)) continue;
@@ -99,8 +130,9 @@ test("the frame and the copy pull nothing else from viewer3d into the main bundl
     expect(entry, name).toBeDefined();
     const text = entry?.[1] ?? "";
     expect(text).not.toMatch(THREE_IMPORT);
-    const local = Array.from(text.matchAll(/\bimport\s+(?!type\b)[^;"']*?from\s*["']\.\/([^"'/]+)["']/g),
-      (match) => moduleName(match[1] ?? ""));
+    const local = Array.from(text.matchAll(/\bimport\s+([^;"']*?)\s*from\s*["']\.\/([^"']+)["']/g))
+      .filter((match) => !isTypeOnly(match[1] ?? ""))
+      .map((match) => moduleName(match[2] ?? ""));
     for (const imported of local) expect(MAIN_BUNDLE_VIEWER3D.has(imported), `${name} imports ./${imported}`).toBe(true);
   }
 });
