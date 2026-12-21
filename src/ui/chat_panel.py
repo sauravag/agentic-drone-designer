@@ -1,8 +1,8 @@
 """Design chat panel (spec 7.1, 7.3): the designer asks, the assistant checks what-ifs with the solver and may
 propose a change. A proposal never runs by itself: its button only fills the review panel (design_loop).
 
-Session key: `chat_<run_id>` (tuple of ChatMessage, designer and agent turns, oldest first). Every reply is
-also saved to the run folder as `design_chat.json`. All LLM-written (and designer-typed) text is rendered
+Session key: `chat_<run_id>` (tuple of ChatMessage, designer and agent turns, oldest first). Every exchange is
+also appended to the run folder's `design_chat.json` (after any turns the web saved). All LLM-written (and designer-typed) text is rendered
 through `report.defang` / `inline` (st.dataframe cells show text verbatim, so they get plain single-line text);
 every number in the what-if table comes from the evaluator. After an airframe failure the chat opens with a
 deterministic message (failed gates and the knobs that may change); it is not an LLM turn and is not saved.
@@ -21,7 +21,7 @@ from src.agent.report import defang, inline
 from src.ui import agent_service, design_loop
 from src.ui.agent_service import AgentRunView
 from src.ui.change_format import change_text
-from src.ui.chat_store import write_chat
+from src.ui.chat_store import ChatTooLong, append_chat
 from src.ui.chat_text import (AIRFRAME_MODE, AUTO_OPEN_MODES, CHAT_FAILURE, CHAT_HEADING, LLM_FAILURE, MAX_MESSAGE_CHARS,
                               NO_LLM_SHORT, OPENING_GATES, PLACEHOLDER, SAVE_FAILURE, SPINNER_TEXT, failed_gate_details,
                               has_effect, knobs_text, rounds_text, stray_numbers_text, what_if_rows)
@@ -47,12 +47,15 @@ def _history(view: AgentRunView) -> tuple[ChatMessage, ...]:
     return st.session_state.get(_history_key(view), ())
 
 
-def _save(view: AgentRunView, history: tuple[ChatMessage, ...]) -> None:
-    """Rewrite the run folder's design_chat.json (temp file + rename, so a reader never sees half a file)."""
+def _save(view: AgentRunView, new: tuple[ChatMessage, ...]) -> None:
+    """Append the new turns to the run folder's design_chat.json, after whatever is on disk (the web's turns
+    included); the screen's history stays session-only. An oversized file is left alone."""
     if view.out_dir is None:
         return
     try:
-        write_chat(Path(view.out_dir), view.run_id, history)
+        append_chat(Path(view.out_dir), view.run_id, new)
+    except ChatTooLong as exc:
+        st.warning(str(exc))
     except OSError:
         logger.exception("saving the chat of run %s failed", view.run_id)
         st.warning(SAVE_FAILURE)
@@ -75,9 +78,9 @@ def _ask(view: AgentRunView, message: str, db_path: Path) -> None:
         logger.exception("design chat failed")
         st.error(CHAT_FAILURE)
         return
-    updated = (*history, ChatMessage(role="designer", text=message), reply)
-    st.session_state[_history_key(view)] = updated
-    _save(view, updated)
+    new = (ChatMessage(role="designer", text=message), reply)
+    st.session_state[_history_key(view)] = (*history, *new)
+    _save(view, new)
 
 
 # --------------------------------------------------------------- render ---

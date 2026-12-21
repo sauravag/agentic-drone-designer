@@ -570,7 +570,7 @@ Aero & CAD, 3D, Flight test, Critic, Report and Files tabs, with every file and 
 open from the left rail (every run on disk, 50 at a time, each with where it came from), even after a restart, and
 behave like the live run. The results dock holds the run's design chat: ask a follow-up and the assistant checks
 what-ifs with sizing + catalog before it answers; the chat is saved to the run folder in the same `design_chat.json`
-the Streamlit app writes (chatting on one run in both UIs at once keeps the last writer's history). Explore,
+the Streamlit app writes (each UI adds its turns to what is already saved, so neither erases the other's; only two questions saved in the same instant can lose one, the last writer's). Explore,
 edit-and-rerun and the kit settings editor come in Phase 5b; packaging in Phase 6. `cd web && npm test` runs the
 front-end tests.
 

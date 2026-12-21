@@ -131,3 +131,35 @@ def test_a_failed_write_leaves_the_old_file_whole(tmp_path: Path, monkeypatch: p
     monkeypatch.undo()
     assert read_chat_history(tmp_path) == before
     assert [p.name for p in tmp_path.iterdir()] == [CHAT_FILE]
+
+
+def test_append_chat_adds_the_new_turns_after_what_is_on_disk(tmp_path: Path) -> None:
+    from src.ui.chat_store import append_chat
+    web = (ChatMessage(role="designer", text="web q"), ChatMessage(role="agent", text="web a"))
+    write_chat(tmp_path, "r", web)
+    new = (ChatMessage(role="designer", text="st q"), ChatMessage(role="agent", text="st a"))
+    saved = append_chat(tmp_path, "r", new)
+    assert [m.text for m in saved] == ["web q", "web a", "st q", "st a"]
+    assert read_chat_history(tmp_path) == saved
+
+
+def test_append_chat_starts_the_file_when_there_is_none(tmp_path: Path) -> None:
+    from src.ui.chat_store import append_chat
+    new = (ChatMessage(role="designer", text="q"), ChatMessage(role="agent", text="a"))
+    assert append_chat(tmp_path, "r", new) == new
+    assert read_chat_history(tmp_path) == new
+
+
+def test_an_oversized_chat_is_too_long_and_append_chat_leaves_it_alone(tmp_path: Path,
+                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui import chat_store
+    from src.ui.chat_store import ChatTooLong, append_chat, chat_too_long
+    assert not chat_too_long(tmp_path)  # no file yet
+    write_chat(tmp_path, "r", (ChatMessage(role="designer", text="x" * 200),))
+    assert not chat_too_long(tmp_path)
+    before = (tmp_path / CHAT_FILE).read_bytes()
+    monkeypatch.setattr(chat_store, "CHAT_MAX_BYTES", 100)
+    assert chat_too_long(tmp_path)
+    with pytest.raises(ChatTooLong):
+        append_chat(tmp_path, "r", (ChatMessage(role="designer", text="more"),))
+    assert (tmp_path / CHAT_FILE).read_bytes() == before

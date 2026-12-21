@@ -94,7 +94,7 @@ Also binding: the Phase 4 plan, `docs/superpowers/plans/2026-12-20-web-ui-phase4
    - The rail row uses only the summary's lineage and `origin.json` (decision 8: no full load per row). For example: "Longer endurance (from run 20261218T080000Z-ridge, edited)", "from description", or "form (from run …)" for a form run whose parent is not loaded.
    - The opened run's line loads the parent from disk and words the change like Streamlit: "Endurance (h) 2 → 8 (from run …, edited)".
    - Runs with no record (no lineage, no origin) and fresh form runs show no line. Streamlit's "change not recorded" would be noise on every older run.
-10. **Two writers, one file.** Streamlit's history stays session-only, and its `_save` now writes through the store. If the same run is chatted on in both UIs at once, the last writer's history wins. This is a single-user app (spec non-goals), so it is accepted and noted in the README, not locked across processes.
+10. **Two writers, one file.** Streamlit's screen history stays session-only, but its `_save` appends the new question and reply to what is on disk (`append_chat`: `read_chat_history(out_dir) + (question, reply)`), as the web does, so neither UI erases the other's turns, even in sequential use, and no turn is written twice. Only two writers saving in the same instant can lose a turn: the last writer wins. This is a single-user app (spec non-goals), so that is accepted and noted in the README, not locked across processes. (Final-review fix; the first version rewrote the file from Streamlit's session and erased web turns.)
 11. **History paging is "Show more", not numbered pages.**
     - Refresh re-reads page 1 and keeps the later rows already loaded (deduplicated by `run_id`).
     - The next page is `floor(items.length / page_size) + 1`, so runs added meanwhile repeat rather than skip.
@@ -1181,7 +1181,7 @@ Claude-Session: https://claude.ai/code/session_01RJfaxdHYf7KowUaPPCoa8G"
 
 Replace "Chat, explore and rerun come in Phase 5; packaging in Phase 6." with:
 
-"Earlier runs open from the left rail (every run on disk, 50 at a time, each with where it came from), even after a restart, and behave like the live run. The results dock holds the run's design chat: ask a follow-up and the assistant checks what-ifs with sizing + catalog before it answers; the chat is saved to the run folder in the same `design_chat.json` the Streamlit app writes (chatting on one run in both UIs at once keeps the last writer's history). Explore, edit-and-rerun and the kit settings editor come in Phase 5b; packaging in Phase 6."
+"Earlier runs open from the left rail (every run on disk, 50 at a time, each with where it came from), even after a restart, and behave like the live run. The results dock holds the run's design chat: ask a follow-up and the assistant checks what-ifs with sizing + catalog before it answers; the chat is saved to the run folder in the same `design_chat.json` the Streamlit app writes (each UI adds its turns to what is already saved, so neither erases the other's; only two questions saved in the same instant can lose one, the last writer's). Explore, edit-and-rerun and the kit settings editor come in Phase 5b; packaging in Phase 6."
 
 - [ ] **Step 2: Run the Python suites this phase touched, plus the API and Streamlit suites**
 
