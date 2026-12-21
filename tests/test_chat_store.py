@@ -72,7 +72,41 @@ def test_a_malformed_message_is_skipped_with_a_warning(tmp_path: Path, caplog: p
         history = read_chat_history(tmp_path)
     assert history == (ChatMessage(role="designer", text="hi"),) * 2
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
-    assert len(warnings) == 1 and "1" in warnings[0].getMessage() and str(tmp_path) in warnings[0].getMessage()
+    assert len(warnings) == 1 and "message(s) 1" in warnings[0].getMessage()
+    assert str(tmp_path) in warnings[0].getMessage()
+
+
+def test_the_warned_index_is_the_position_in_the_messages_array(tmp_path: Path,
+                                                                caplog: pytest.LogCaptureFixture) -> None:
+    bad = {"role": "user", "text": "x"}
+    (tmp_path / CHAT_FILE).write_text(json.dumps({"messages": ["stray", GOOD, bad]}))
+    with caplog.at_level(logging.WARNING):
+        history = read_chat_history(tmp_path)
+    assert history == (ChatMessage(role="designer", text="hi"),)
+    assert "message(s) 0, 2" in [r for r in caplog.records if r.levelno == logging.WARNING][0].getMessage()
+
+
+def test_one_warning_kind_does_not_hide_another_for_the_same_file(tmp_path: Path,
+                                                                  caplog: pytest.LogCaptureFixture) -> None:
+    from src.ui.run_folder import warn_once
+    path = tmp_path / CHAT_FILE
+    path.write_text("{}")
+    with caplog.at_level(logging.WARNING):
+        warn_once(path, "first kind", kind="a")
+        warn_once(path, "second kind", kind="b")
+        warn_once(path, "first kind again", kind="a")
+    assert [r.getMessage() for r in caplog.records] == ["first kind", "second kind"]
+
+
+@pytest.mark.parametrize("field,value", [("closes", "yes"), ("closes", 1), ("mtow_kg", "x"), ("mtow_kg", True),
+                                         ("dod_group", True), ("dod_group", 1.5), ("propulsion", 3),
+                                         ("battery_mass_kg", "1"), ("fuel_mass_kg", [1]), ("reason", None),
+                                         ("reserve_floor_applied", "0.2")])
+def test_a_wrong_typed_evaluation_field_is_a_value_error(db: Path, field: str, value: object) -> None:
+    data = _reply(db).what_ifs[0].to_json()
+    data["result"] = {**data["result"], field: value}
+    with pytest.raises(ValueError):
+        WhatIfResult.from_json(data)
 
 
 def test_a_bad_message_warns_once_per_file_not_on_every_read(tmp_path: Path,

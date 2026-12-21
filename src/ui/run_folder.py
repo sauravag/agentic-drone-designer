@@ -116,17 +116,17 @@ def is_regular_file(path: Path) -> bool:
         return False
 
 
-_warned: set[tuple[str, int]] = set()  # (path, mtime_ns) of the files already warned about
+_warned: set[tuple[str, int, str]] = set()  # (path, mtime_ns, kind) of the files already warned about
 _warned_lock = threading.Lock()
 
 
-def warn_once(path: Path, message: str, *args: object, exc_info: bool = False) -> None:
-    """Log a warning about `path`, once per file version: a listing re-reads every folder on each request, and a
-    corrupt folder must not fill the log."""
+def warn_once(path: Path, message: str, *args: object, exc_info: bool = False, kind: str = "") -> None:
+    """Log a warning about `path`, once per file version and `kind` (so one warning cannot hide another about the
+    same file): a listing re-reads every folder on each request, and a corrupt folder must not fill the log."""
     try:
-        key = (str(path), path.lstat().st_mtime_ns)
+        key = (str(path), path.lstat().st_mtime_ns, kind)
     except OSError:
-        key = (str(path), 0)
+        key = (str(path), 0, kind)
     with _warned_lock:
         if key in _warned:
             return

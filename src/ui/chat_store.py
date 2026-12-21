@@ -11,7 +11,7 @@ from typing import Final, Sequence
 
 from src.agent.design_chat import ChatMessage
 from src.fs_atomic import write_text_atomic
-from src.ui.run_folder import CHAT_FILE, read_chat, warn_once
+from src.ui.run_folder import CHAT_FILE, read_json, warn_once
 
 SKIPPED_MESSAGES: Final[str] = "%s in %s has chat messages that do not parse; skipping message(s) %s"
 
@@ -30,14 +30,18 @@ def write_chat(run_dir: Path, run_id: str, history: Sequence[ChatMessage]) -> No
 
 def read_chat_history(run_dir: Path) -> tuple[ChatMessage, ...]:
     """The saved messages, oldest first. A message that does not parse is skipped; one warning per file version
-    names the run folder and the skipped indices, so a reopened run does not refill the log on every read."""
+    names the run folder and the skipped positions in the file's messages array (non-object entries keep their
+    position), so a reopened run does not refill the log on every read."""
+    path = run_dir / CHAT_FILE
+    data = read_json(path)
+    raw_messages = data.get("messages") if isinstance(data, dict) else None
     messages: list[ChatMessage] = []
     skipped: list[int] = []
-    for index, raw in enumerate(read_chat(run_dir)):
+    for index, raw in enumerate(raw_messages if isinstance(raw_messages, list) else ()):
         try:
             messages.append(ChatMessage.from_json(raw))
         except ValueError:  # pydantic's ValidationError is a ValueError
             skipped.append(index)
     if skipped:
-        warn_once(run_dir / CHAT_FILE, SKIPPED_MESSAGES, CHAT_FILE, run_dir, ", ".join(map(str, skipped)))
+        warn_once(path, SKIPPED_MESSAGES, CHAT_FILE, run_dir, ", ".join(map(str, skipped)), kind="skipped-chat")
     return tuple(messages)

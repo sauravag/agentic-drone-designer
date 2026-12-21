@@ -76,6 +76,29 @@ def _list_field(data: Mapping[str, Any], key: str) -> list[Any]:
     return value
 
 
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)  # bool is an int: a trap
+
+
+def _check_evaluation_types(evaluation: Evaluation) -> None:
+    """Raise ValueError for a saved Evaluation field of the wrong type (a dataclass checks nothing itself)."""
+    checks = {
+        "closes": isinstance(evaluation.closes, bool),
+        "mtow_kg": evaluation.mtow_kg is None or _is_number(evaluation.mtow_kg),
+        "dod_group": evaluation.dod_group is None
+        or (isinstance(evaluation.dod_group, int) and not isinstance(evaluation.dod_group, bool)),
+        "propulsion": evaluation.propulsion is None or isinstance(evaluation.propulsion, str),
+        "battery_mass_kg": evaluation.battery_mass_kg is None or _is_number(evaluation.battery_mass_kg),
+        "fuel_mass_kg": evaluation.fuel_mass_kg is None or _is_number(evaluation.fuel_mass_kg),
+        "reason": isinstance(evaluation.reason, str),
+        "reserve_floor_applied": evaluation.reserve_floor_applied is None
+        or _is_number(evaluation.reserve_floor_applied),
+    }
+    bad = [name for name, ok in checks.items() if not ok]
+    if bad:
+        raise ValueError(f"a what-if result has fields of the wrong type: {', '.join(bad)}")
+
+
 @dataclass(frozen=True)
 class WhatIfResult:
     change: ChangeSet
@@ -107,6 +130,8 @@ class WhatIfResult:
             evaluation = None if result is None else Evaluation(**result)
         except TypeError as exc:  # a missing or unknown field
             raise ValueError(f"a what-if result does not match the evaluation: {exc}") from exc
+        if evaluation is not None:
+            _check_evaluation_types(evaluation)
         return cls(change=ChangeSet.model_validate({"label": data["label"], **change}), result=evaluation,
                    error=error)
 
