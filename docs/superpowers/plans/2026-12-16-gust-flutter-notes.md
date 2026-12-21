@@ -1298,7 +1298,7 @@ stays; D4 `HELD_SET_WIRING_STEP_KG` accepted. Then 058473e (the wording, below) 
 | g1_vtail acceptance (Docker) | run | 3.869 / 3.996 kg, +3.7 %, 2S15P booked with 4S wiring (0.237 vs 0.342 kg routed) | 3.963 / 4.074 kg, +3.1 % (3.660 vs 3.775 kg without the gear): wiring now booked for the 2S set (0.320 vs 0.345 kg routed); the gap left is the re-run CAD's 180.9 mm pod against the 165.1 mm it was sized on (D1, user ruling: report) | a5ed8f5 |
 | EPP timing guard (`test_epp_performance`) | fix | failing: EPP 6.4 s CPU vs 3 x 1.37 + 1 s | passing: EPP 2.8 s (results identical at 1e-9) | 5afc85b; guard unchanged (D3) |
 | as-built agreement detail, not-converged text (058473e; `tests/test_not_converged_wording.py`, RED `merge-logs/m3/wording-red.log`, GREEN `wording-green.log`) | text | g1_vtail: "+3.1 % (tolerance ±3 %)"; g1: "... so the closest one is reported; ...; the wing stalls at 13.19 m/s ... above the 13.00 m/s stall-speed limit" | g1_vtail adds "the CAD built a 180.9 mm pod, wider than the 165.1 mm pod sizing flew (the kit pod search widens with the design's mass); the one CAD re-run allowed has been used, so nothing re-sizes on that pod"; g1 adds "sized on the model's structure breakdown, not on its own kit" and "the as-built aircraft is heavier than sized: the wing stalls ... ; to meet it, give it a bigger wing or a lighter payload, or allow a higher stall speed (re-run with the change)" | user rulings 2026-12-21: report the real reasons |
-| `web/src/test/fixtures/run_detail.json` (`test_api_run_detail::test_the_web_fixture_has_the_servers_keys`) | fixture | Phase 4's hand-kept fixture without the gust keys | `tables.structure` / `gust_flight` (first three rows of this branch's g1_hand / g2_vtail acceptance runs, as the server sends them) and `texts.structure_estimates` / `gust_characterisation`; two web tests now strip them where they test their absence, one new web test shows the gust heading | merge 3 |
+| `web/src/test/fixtures/run_detail.json` (`test_api_run_detail::test_the_web_fixture_has_the_servers_keys`) | fixture | Phase 4's hand-kept fixture without the gust keys | `tables.structure` / `gust_flight` (first three rows, as the server sends them, of the final-tree acceptance runs `20261221T124321Z-g1-hand-launched-fixed-wing` (structure) and `20261221T123113Z-g2-v-tail-pusher-quadplane` (gust flight), filled by `merge-logs/fill_fixture_gust_rows.py`; see the review-minors section) and `texts.structure_estimates` / `gust_characterisation`; two web tests now strip them where they test their absence, one new web test shows the gust heading | merge 3 |
 | `web/src/test/fixtures/report.md` (`scripts/report_fixture`) | fixture | "Kit load cases: not checked: cruise-speed torsion, tail gust and landing loads ..." | "... cruise-speed torsion and landing loads ..." | the branch checks the tail gust (Task 7) |
 | API critic rows (`results_rows.critic_iteration_rows`), the design-check stage card | text | iteration number only | the pass SITL sent back reads "<n> (after the simulated flight)" in the run detail's critic table and its card ("Design check <n> (after the simulated flight)"), as `presenters.critic_rows` (Phase 4 carry M2; `tests/test_stage_cards_gust.py`) | merge 3 |
 
@@ -1376,4 +1376,21 @@ figure is unchanged except g1_vtail (a5ed8f5), and the as-built text now carries
 | g1_hand | 20261221T124321Z-g1-hand-launched-fixed-wing | not converged | 7 | 4.417 / 4.753 kg (kit, cycle-resolved) | iter. 7: as_built_agreement +7.6 % (hand-launch stall cap; now also "sized on the model's structure breakdown") | AR 12 → 9.07, root ×1.15; then no automatic fix |
 | g1_epp_hand (default cap 8) | 20261221T124321Z-g1-hand-launched-epp-fixed-win | not converged | 8 | did not size | pipeline (EPP wing does not close at 8.6 kg) | root ×1.15, pod 0.148 m, AR 10.43; the cap came first |
 | g1_epp_hand (`--max-iterations 20`) | 20261221T134212Z-g1-hand-launched-epp-fixed-win | not converged | 10 | 3.796 / 4.065 kg (rated 9.0 m/s) | as_built_agreement +7.1 % (hand-launch stall cap) | as above, then rated to 9.0 m/s; SM 0.090 |
+
+### Final-stretch review minors (2026-12-21; 0 Critical / High / Medium, 5 Low, all fixed test-first)
+
+RED `merge-logs/m4/minors-red.log` (5 failed), GREEN `minors-green.log` (19 passed); fixture RED/GREEN
+`m4/fixture-red.log` / `fixture-green.log`.
+
+| # | Finding | Fix | Test |
+|---|---|---|---|
+| 1 | The live design-check card numbered an after-flight pass `iteration + 1`, the history by position: one entry could read "Design check 1" live and "Design check 2" in history | the live card uses the history's rule (its position in the log) | `test_stage_cards_gust::test_the_after_flight_check_card_says_so`, first pass now at iteration 0 |
+| 2 | "the one CAD re-run allowed" was literal | built from `MAX_CAD_RERUNS` ("all N CAD re-runs allowed have been used" past one) | `test_not_converged_wording::test_the_rerun_clause_counts_from_max_cad_reruns` |
+| 3 | `agreement.py` redefined `MM_PER_M` | imported from `src.units` | `test_not_converged_wording::test_the_agreement_takes_mm_per_m_from_the_units_module` |
+| 4 | The CAD re-run's reported `BuiltMass` dropped `wiring_set` | it carries the set its booked wiring stands for: sizing's matched set (the routed set when that held, the re-sized set's own estimate otherwise) | `test_cad_rerun`: both re-size tests assert `rerun.built.wiring_set == match.set_key` |
+| 5 | `run_detail.json` gust rows came from the superseded runs | refilled from the final-tree runs by `merge-logs/fill_fixture_gust_rows.py <g1_hand run> <g2_vtail run>` (`--check` was RED: `tables.gust_flight` stale, the SITL-jitter figures; `structure` already matched) | `--check` GREEN; `test_web_fixtures`, `test_api_run_detail`, web vitest |
+
+Checks: the affected host files (19, incl. test_cad_rerun, test_stage_cards*, test_api_run_detail, test_web_fixtures,
+test_final_fix_wave) 469 passed (`m4/affected.log`); Docker `test_cad_rerun_docker` 4 passed (`merge-logs/docker6`);
+web vitest 944 passed, typecheck clean (`m4/web.log`).
 

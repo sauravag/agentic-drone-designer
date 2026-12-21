@@ -131,12 +131,13 @@ def _check_title(entry: Mapping[str, Any], number: int) -> str:
 
 
 def _critic_card(run_dir: Path) -> Optional[StageCard]:
-    """The live card: the last pass, or None when the log's last entry is missing or not an object."""
+    """The live card: the last pass, numbered by its position in the log as the history numbers it (a later pass can
+    share an iteration number); None when the log's last entry is missing or not an object."""
     log = read_json(run_dir / "critic_log.json")
     if not isinstance(log, list) or not log or not isinstance(log[-1], dict):
         logger.warning("critic_log.json in %s has no entries; no card", run_dir)
         return None
-    return _check_card(log[-1], _check_title(log[-1], int(log[-1].get('iteration', 0)) + 1))
+    return _check_card(log[-1], _check_title(log[-1], len(log)))  # numbered as `critic_pass_cards` numbers it
 
 
 def critic_pass_cards(run_dir: Path) -> list[StageCard]:

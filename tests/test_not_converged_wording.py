@@ -5,9 +5,12 @@ agreement's failure text names the real reasons in words a user can act on, with
   allowed (K-61) was used, so nothing re-sizes on that pod.
 - g1: a cycle-resolved kit is sized on the model's structure breakdown, not on its own kit (K-57), and its as-built
   mass breaks the stall-speed limit; the stall text says what the user can change, as the hand-launch text does."""
+import ast
+import inspect
+
 import pytest
 
-from src.tools.as_built import limits
+from src.tools.as_built import agreement as agreement_module, limits
 from src.tools.as_built.agreement import as_built_agreement
 from src.tools.as_built.closure import CYCLE_RESOLVED_KIT_SOURCE, MAX_CAD_RERUNS
 from tests.as_built_fixtures import cad, kit_sizing, sized_on
@@ -64,3 +67,21 @@ def test_no_stall_text_at_or_under_the_sized_mass(ratio: float) -> None:
     sizing = matched_g1()[0]
     req = G1_ELECTRIC_FW.model_copy(update={"max_stall_speed_ms": sizing.v_stall_takeoff_ms or sizing.v_stall_ms})
     assert limits._stall(req, sizing, sizing.mtow_kg * ratio) is None
+
+
+def test_the_rerun_clause_counts_from_max_cad_reruns(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review minor 2: the used-re-run words follow MAX_CAD_RERUNS, so they cannot go stale."""
+    monkeypatch.setattr(agreement_module, "MAX_CAD_RERUNS", 2)
+    sizing = kit_sizing(3.963).model_copy(update={"built_pod_diameter_m": SIZED_POD_M})
+    detail = as_built_agreement(sizing, _wider_pod_cad(sizing, 2), G1_ELECTRIC_FW, matched_g1()[1]).detail
+    assert "all 2 CAD re-runs allowed have been used, so nothing re-sizes on that pod" in detail
+    assert "the one CAD re-run" not in detail
+
+
+def test_the_agreement_takes_mm_per_m_from_the_units_module() -> None:
+    """Review minor 3: one definition of the unit constant (src.units), not a local copy."""
+    tree = ast.parse(inspect.getsource(agreement_module))
+    assigned = {target.id for node in ast.walk(tree) if isinstance(node, (ast.Assign, ast.AnnAssign))
+                for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+                if isinstance(target, ast.Name)}
+    assert "MM_PER_M" not in assigned

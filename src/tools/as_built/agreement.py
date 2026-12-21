@@ -20,7 +20,7 @@ from src.tools.as_built.closure import (CAD_POD_RERUN_TOL_M, CYCLE_RESOLVED_KIT_
                                         MAX_CAD_RERUNS, MODEL_ESTIMATE)
 from src.tools.as_built.limits import as_built_limit_failures
 from src.tools.database.matcher import MTOW_TOLERANCE, check_mtow_convergence
-from src.units import PERCENT
+from src.units import MM_PER_M, PERCENT
 
 # Kit-fix spec 5.2: MTOW_TOLERANCE (3 %), reused, not a new constant
 AGREEMENT_TOLERANCE: Final[float] = MTOW_TOLERANCE
@@ -30,7 +30,6 @@ LIMIT_FAILURE_PREFIX: Final[str] = "FAILED: the kit as built breaks a mission li
 CYCLE_TEXT: Final[str] = "kit cycle: no kit state matches its own as-built mass, so the closest one is reported"
 # User ruling 2026-12-21 (g1): a cycle-resolved kit is sized on the model's structure breakdown (K-57), said in words
 MODEL_BREAKDOWN_TEXT: Final[str] = "sized on the model's structure breakdown, not on its own kit"
-MM_PER_M: Final[float] = 1e3
 LIGHTER_TEXT: Final[str] = "lighter than sized: the mission limits hold"
 LIMITS_HELD_TEXT: Final[str] = "within the mission limits at the as-built mass"
 LIMITS_UNCHECKED_PREFIX: Final[str] = "limits not checked"  # re-review N5: never called a breach
@@ -103,10 +102,16 @@ def _pod_growth_text(sizing: SizingOutput, cad: CADArtifacts) -> str:
     flown, built = sizing.built_pod_diameter_m, cad.built_pod_m
     if flown is None or built is None or built[0] - flown <= CAD_POD_RERUN_TOL_M:
         return ""
-    used = ("; the one CAD re-run allowed has been used, so nothing re-sizes on that pod"
-            if cad.cad_reruns >= MAX_CAD_RERUNS else "")
+    used = f"; {_reruns_used_text()}, so nothing re-sizes on that pod" if cad.cad_reruns >= MAX_CAD_RERUNS else ""
     return (f"; the CAD built a {built[0] * MM_PER_M:.1f} mm pod, wider than the {flown * MM_PER_M:.1f} mm pod sizing "
             f"flew (the kit pod search widens with the design's mass){used}")
+
+
+def _reruns_used_text() -> str:
+    """The used-up CAD re-runs in words, from MAX_CAD_RERUNS (review minor 2)."""
+    if MAX_CAD_RERUNS == 1:
+        return "the one CAD re-run allowed has been used"
+    return f"all {MAX_CAD_RERUNS} CAD re-runs allowed have been used"
 
 
 def _prefix(failures: tuple[str, ...], checked: bool) -> str:

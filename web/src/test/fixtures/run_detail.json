@@ -501,7 +501,7 @@
           "-2.3° to 10.5° (limits -20° to 20°)",
           "no (stall alpha 8.84°)",
           "yes",
-          "32.9°",
+          "32.8°",
           "alpha peak 6.9°, 0.00 s above stall",
           "not settled in 6.0 s (residual 0.06 m)",
           "5.79 s",
@@ -529,8 +529,8 @@
           "yes",
           "3.6°",
           "alpha peak 3.8°, 0.00 s above stall",
-          "not settled in 6.0 s (residual 0.32 m)",
-          "5.04 s",
+          "not settled in 6.0 s (residual 0.33 m)",
+          "5.08 s",
           ""
         ]
       ]

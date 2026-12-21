@@ -67,8 +67,8 @@ def test_the_after_flight_check_card_says_so(tmp_path: Path) -> None:
     from src.api.stage_cards import critic_pass_cards
     from src.agent.critic_text import AFTER_FLIGHT_KEY
 
-    log = [{"iteration": 1, "failed": [], "gates": []},
-           {"iteration": 1, "failed": ["flight_gust"], "gates": [], AFTER_FLIGHT_KEY: True}]
+    log = [{"iteration": 0, "failed": [], "gates": []},  # review minor 1: the live card and history number alike
+           {"iteration": 0, "failed": ["flight_gust"], "gates": [], AFTER_FLIGHT_KEY: True}]
     (tmp_path / "critic_log.json").write_text(json.dumps(log))
     assert stage_card(tmp_path, "critic_log.json").title == "Design check 2 (after the simulated flight)"
     assert [c.title for c in critic_pass_cards(tmp_path)] == ["Design check 1",

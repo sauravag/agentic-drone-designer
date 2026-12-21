@@ -569,14 +569,16 @@ def _cad_result(host: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM, cad:
     kit keeps its label, M2), its pod cap, and one more pass."""
     # the wiring sizing booked: the routed wiring, or the re-sized set's own estimate when the set changed
     booked = {GEAR_KEY: sizing.empty_mass_breakdown[GEAR_KEY], WIRING_KEY: sizing.estimated_wiring_kg}
-    reported = BuiltMass({**cad.items, **booked}, cad.pod_diameter_m, cad.pod_length_m, cad.pod_anchor_m)
+    # the booked wiring stands for the set sizing matched (the routed set when it held), so it carries that set
+    match = sizing.propulsion_match
+    wiring_set = cad.wiring_set if match is None else match.set_key
+    reported = BuiltMass({**cad.items, **booked}, cad.pod_diameter_m, cad.pod_length_m, cad.pod_anchor_m, wiring_set)
     passes = host.passes + 1
     update = {"structure_source": host.sizing.structure_source, "built_mass_passes": passes,
               "built_pod_diameter_m": cad.pod_diameter_m, "built_pod_length_m": cad.pod_length_m,
               "kit_pod_anchor_m": cad.pod_anchor_m}
     if host.sizing.overwrap_pod_growth is not None:  # the host's kit pod search drove it (Task 6f2)
         update["overwrap_pod_growth"] = host.sizing.overwrap_pod_growth
-    match = sizing.propulsion_match
     if cad.wiring_set is None or match is None or match.set_key == cad.wiring_set:
         wiring = "routed wiring"
     else:  # the routed wiring is the first set's (`BuiltMass.wiring_set`)
