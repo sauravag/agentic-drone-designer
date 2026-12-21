@@ -276,3 +276,25 @@ def test_designer_system_prefers_multi_lever_what_ifs() -> None:
     # Arrange / Act / Assert
     assert "change several levers together" in DESIGNER_SYSTEM
     assert "option explorer already covers the single levers" in DESIGNER_SYSTEM
+
+
+def test_the_chat_asks_with_a_short_timeout_and_one_retry(db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A hung provider must not hold the run's chat gate and a side-pool worker for the SDK's 600 s x 3 default."""
+    limited = ScriptedLLM(designer_turns=[_final("ok")])
+    asked: list[tuple[float, int]] = []
+
+    class Limitable(ScriptedLLM):
+        def with_limits(self, timeout_s: float, max_retries: int) -> ScriptedLLM:
+            asked.append((timeout_s, max_retries))
+            return limited
+
+    monkeypatch.setattr(agent_service, "make_llm", lambda: Limitable())
+    assert agent_service.chat(_view(explorer_mode="closure"), (), "q", db).text == "ok"
+    assert asked == [(agent_service.CHAT_TIMEOUT_S, agent_service.CHAT_MAX_RETRIES)] == [(120.0, 1)]
+    assert len(limited.calls) == 1
+
+
+def test_design_runs_and_parse_keep_the_sdk_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    llm = agent_service.make_llm()  # what design runs and /parse use
+    assert llm._client.timeout != agent_service.CHAT_TIMEOUT_S and llm._client.max_retries == 2

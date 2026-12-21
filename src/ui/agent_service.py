@@ -32,6 +32,11 @@ STATUS_CONVERGED: Final[str] = "converged"
 STATUS_CLARIFY: Final[str] = "clarification"
 STATUS_ERROR: Final[str] = "error"
 CHAT_KNOBS_MODE: Final[str] = "airframe"  # knob changes are allowed only after an airframe failure (spec 6.1)
+# The design chat's request limits. The SDK defaults (a 600 s timeout, 2 retries) let a hung provider hold the run's
+# chat gate and a side-pool worker (shared with /parse) for about 30 minutes; a chat round is far shorter. Design runs
+# and /parse keep the defaults. A timeout is an LLMError, which the chat shows in LLM_FAILURE's words (a 502 on the web).
+CHAT_TIMEOUT_S: Final[float] = 120.0
+CHAT_MAX_RETRIES: Final[int] = 1
 NO_LLM_TEMPLATE: Final[str] = ("Designing from a description needs an LLM: {problem} (in .env for Docker Compose, "
                                "or in your shell on the host), or fill in the mission fields by hand instead.")
 
@@ -231,6 +236,7 @@ def chat(view: AgentRunView, history: tuple[ChatMessage, ...], message: str, db_
     llm: Optional[StructuredLLM] = make_llm()
     if llm is None:
         raise ValueError(f"the design chat needs an LLM: {providers.config_problem()}")
+    llm = providers.with_call_limits(llm, CHAT_TIMEOUT_S, CHAT_MAX_RETRIES)
     failed = tuple(f"{g['name']}: {g['detail']}" for g in view.gates if g.get("passed") is False)
     ctx = ChatContext(requirements=view.requirements, assumptions=view.design_assumptions, failed_gates=failed,
                       options=view.options, allow_knobs=view.explorer_mode == CHAT_KNOBS_MODE, db_path=db_path,
