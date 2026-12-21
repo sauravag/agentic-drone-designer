@@ -5,10 +5,12 @@ import { toStreamItem } from "../api/jobEventGuards";
 import type { JobEvent } from "../api/types";
 import { JOB_EVENTS } from "../test/fixtures";
 import { initProgress, progressReducer, type ProgressState } from "./progressState";
-import { BACK_TO_SHEET, RESULTS_PENDING_TEXT, RunEnded } from "./RunEnded";
+import * as runEndedModule from "./RunEnded";
+import { BACK_TO_SHEET, RunEnded } from "./RunEnded";
 import type { EndedRun } from "./RunScreen";
 
 const RUN_ID = "20261219T101500Z-g1-demo";
+const PENDING_TEXT = "Results open here in the next update.";
 const NOT_STARTED_HINT = "Needs the Docker image: docker compose up ui";
 const HOSTILE = "<img src=x onerror=alert(1)>";
 
@@ -41,16 +43,16 @@ function show(ended: EndedRun, onBackToSheet = vi.fn()) {
   return { ...view, onBackToSheet };
 }
 
-test("the copy holds the values the plan fixes", () => {
-  expect(RESULTS_PENDING_TEXT).toBe("Results open here in the next update.");
+test("the copy holds the values the plan fixes, and the pending line is gone", () => {
   expect(BACK_TO_SHEET).toBe("Back to the mission sheet");
+  expect("RESULTS_PENDING_TEXT" in runEndedModule).toBe(false);
 });
 
-test("finished: the verdict in the heading, results pending, Back to the mission sheet", () => {
+test("a finished outcome given to RunEnded shows its run id and no pending text", () => {
   const { onBackToSheet } = show(endedFrom(FINISHED));
   const section = screen.getByRole("region", { name: "Design finished: Works" });
   expect(within(section).getByRole("heading", { level: 2 })).toHaveFocus();
-  expect(within(section).getByText(RESULTS_PENDING_TEXT)).toBeInTheDocument();
+  expect(within(section).queryByText(PENDING_TEXT)).toBeNull();
   expect(within(section).getByText(RUN_ID).tagName).toBe("CODE");
   expect(within(section).getByRole("list", { name: "Steps" })).toBeInTheDocument();
   fireEvent.click(within(section).getByRole("button", { name: BACK_TO_SHEET }));
@@ -83,7 +85,7 @@ test("a not_started error reads Design not started with the server's hint", () =
   const { container } = show(endedFrom(replay([error])));
   expect(screen.getByRole("heading", { level: 2, name: "Design not started" })).toBeInTheDocument();
   expect(screen.getByText(NOT_STARTED_HINT)).toBeInTheDocument();
-  expect(screen.queryByText(RESULTS_PENDING_TEXT)).toBeNull();
+  expect(screen.queryByText(PENDING_TEXT)).toBeNull();
   expect(container.querySelector("code")).toBeNull();
 });
 
@@ -93,7 +95,7 @@ test("a failure after the first stage shows the run id the stages named", () => 
   expect(screen.getByRole("heading", { level: 2, name: "Design failed" })).toBeInTheDocument();
   expect(screen.getByText("It broke.")).toBeInTheDocument();
   expect(screen.getByText(RUN_ID).tagName).toBe("CODE");
-  expect(screen.queryByText(RESULTS_PENDING_TEXT)).toBeNull();
+  expect(screen.queryByText(PENDING_TEXT)).toBeNull();
 });
 
 test("a failed run's step list says where it stopped, in words, and never in progress", () => {
@@ -144,6 +146,6 @@ test("a run that needs more information says so with the agent's question", () =
   const { container } = show(endedFrom(replay([...JOB_EVENTS.slice(0, 20), done])));
   expect(screen.getByRole("heading", { level: 2, name: "The design needs more information" })).toBeInTheDocument();
   expect(screen.getByText("What payload?")).toBeInTheDocument();
-  expect(screen.queryByText(RESULTS_PENDING_TEXT)).toBeNull();
+  expect(screen.queryByText(PENDING_TEXT)).toBeNull();
   expect(container.querySelector("code")).toBeNull();
 });

@@ -1,7 +1,8 @@
 """POST /api/runs (start a design on the worker), GET /api/jobs/{job_id}/events (its server-sent events), the history
-(GET /api/runs), one run's JSON, its whitelisted file downloads and its sandboxed 3D viewer."""
+(GET /api/runs), one run's JSON, its whitelisted file downloads, its sandboxed 3D viewer and its 3D scene data."""
 import logging
 import os
+import tempfile
 import weakref
 from functools import partial
 from pathlib import Path
@@ -9,17 +10,22 @@ from typing import Any, Final, Iterator, Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
+from starlette.types import Receive, Scope, Send
 
 from src import pipeline
-from src.api.errors import HTTP_CONFLICT, HTTP_INTERNAL, HTTP_NOT_FOUND, INTERNAL_MESSAGE, ApiError
+from src.api.errors import (HTTP_CONFLICT, HTTP_INTERNAL, HTTP_NOT_FOUND, HTTP_PAYLOAD_TOO_LARGE, INTERNAL_MESSAGE,
+                            ApiError)
 from src.api.jobs import JobManager, JobQueueFull
 from src.api.run_detail import running_placeholder, run_detail
 from src.api.run_service import ClarificationNeeded, RunRequest, RunSpec, build_spec
+from src.api.scene_payload import SceneUnavailable, scene_payload
 from src.api.settings import ApiSettings
 from src.api.sse import job_stream
 from src.api.stage_cards import stage_card
+from src.ui.agent_service import AgentRunView
+from src.ui.design_archive import ZIP_MIME, write_zip, zip_name
 from src.ui.progress import plan_steps
 from src.ui.run_files import RunFile, open_run_file, resolve_download
 from src.ui.run_folder import (STATUS_RUNNING, UnsupportedRunError, load_run_view, read_chat, read_origin,
@@ -37,6 +43,16 @@ SSE_HEADERS: Final[dict[str, str]] = {"Cache-Control": "no-store", "X-Accel-Buff
 UNKNOWN_RUN_MESSAGE: Final[str] = "No such run (it may have been moved or deleted, or it cannot be opened here)."
 UNKNOWN_FILE_MESSAGE: Final[str] = "No such file in this run."
 NO_VIEWER_MESSAGE: Final[str] = "This run has no 3D viewer."
+ARCHIVE_UNAVAILABLE_MESSAGE: Final[str] = "This run's files cannot be zipped."
+RUN_STILL_WRITING_MESSAGE: Final[str] = "This run is still being written; download it when it finishes."
+ARCHIVE_TOO_LARGE_MESSAGE: Final[str] = "This run is too large to download as one zip; download its files one by one."
+# Real full-depth runs measured 54-84 MiB (SITL .BIN logs and STEP files); quick runs are a few MB. The zip is written
+# to a temp file on disk and streamed from it (never held in memory), so the cap only stops a runaway folder filling
+# the temp disk: 1 GiB is over ten times the largest real run.
+MAX_ARCHIVE_BYTES: Final[int] = 1024 * 1024 * 1024
+ARCHIVE_TEMP_PREFIX: Final[str] = "isr-forge-archive-"
+SCENE_STATUS: Final[dict[str, int]] = {"not_found": HTTP_NOT_FOUND, "too_large": HTTP_CONFLICT}  # N2: 409 too_large
+VIEWER_DOWNLOAD_DISPOSITION: Final[str] = 'attachment; filename="viewer.html"'
 NOSNIFF: Final[dict[str, str]] = {"X-Content-Type-Options": "nosniff"}
 # Decision 10: an opaque origin even when the page is opened directly (the iframe adds its own sandbox in Phase 4),
 # and nothing loads from anywhere: the page is self-contained (inline script and style, three.js as data: modules
@@ -141,7 +157,10 @@ def get_run(run_id: str, request: Request) -> dict:
             return running_placeholder(run_id)
         logger.exception("run %s could not be turned into its JSON", run_id)
         raise ApiError(HTTP_INTERNAL, "internal", INTERNAL_MESSAGE) from None
-    return {**body, "status": STATUS_RUNNING} if is_active else body
+    if not is_active:
+        return body
+    # never offer a link that would answer 409 while the run is still writing its files
+    return {**body, "status": STATUS_RUNNING, "archive_url": None, "viewer_download_url": None, "scene_url": None}
 
 
 def close_fd(fd: int) -> None:
@@ -198,9 +217,104 @@ def get_run_file(run_id: str, path: str, request: Request) -> StreamingResponse:
 
 
 @router.get("/api/runs/{run_id}/viewer")
-def get_run_viewer(run_id: str, request: Request) -> StreamingResponse:
-    """viewer.html (a regular file, never through a link, never a FIFO) in a sandbox with an opaque origin."""
+def get_run_viewer(run_id: str, request: Request, download: bool = False) -> StreamingResponse:
+    """viewer.html (a regular file, never through a link, never a FIFO) in a sandbox with an opaque origin;
+    `?download=true` adds an attachment disposition (a fixed filename) so the browser saves it."""
     opened = open_run_file(_run_dir(request, run_id, NO_VIEWER_MESSAGE), VIEWER_FILE)
     if opened is None:
         raise ApiError(HTTP_NOT_FOUND, "not_found", NO_VIEWER_MESSAGE)
-    return _stream(opened, VIEWER_MEDIA_TYPE, VIEWER_HEADERS)
+    headers = {**VIEWER_HEADERS, "Content-Disposition": VIEWER_DOWNLOAD_DISPOSITION} if download else VIEWER_HEADERS
+    return _stream(opened, VIEWER_MEDIA_TYPE, headers)
+
+
+def _folder_bytes(run_dir: Path) -> int:
+    """The summed size of the regular files under the run folder (links are not followed or counted).
+
+    A guard, not an exact figure: it may overcount (temp files and design.json, which build_zip skips or replaces),
+    which only errs toward refusing. It is checked before build_zip and not atomically with it; a file grown in
+    between would need local write access to the outputs folder, the active run already returns 409, and build_zip is
+    shared with Streamlit, so it is left unchanged."""
+    total = 0
+    for path in run_dir.rglob("*"):
+        if path.is_file() and not path.is_symlink():
+            total += path.stat().st_size
+    return total
+
+
+@router.get("/api/runs/{run_id}/archive")
+def get_run_archive(run_id: str, request: Request) -> FileResponse:
+    """The run as one zip, the one Streamlit offers (design.json plus every regular file in the run folder; links
+    and files outside the folder are skipped by `build_zip`). The active run is 409; a run that cannot be zipped
+    (unsupported, folder gone, a file that cannot be read) is 404 in words; a record that does not validate is 500."""
+    run_dir = _run_dir(request, run_id)
+    jobs: JobManager = request.app.state.jobs
+    if jobs.active_run_id() == run_id:
+        raise ApiError(HTTP_CONFLICT, "busy", RUN_STILL_WRITING_MESSAGE)
+    try:
+        view = load_run_view(run_dir)
+    except UnsupportedRunError as exc:
+        logger.warning("run %s cannot be zipped: %s", run_id, exc)
+        raise ApiError(HTTP_NOT_FOUND, "not_found", ARCHIVE_UNAVAILABLE_MESSAGE) from None
+    except ValueError:  # a record that does not validate: a server fault, as in GET /api/runs/{id}
+        logger.exception("run %s could not be read for its zip", run_id)
+        raise ApiError(HTTP_INTERNAL, "internal", INTERNAL_MESSAGE) from None
+    # Everything that can fail is done before the temp file exists, so nothing comes between making it and handing it
+    # to the response, which removes it.
+    headers = {**NOSNIFF, "Cache-Control": "no-store", "Content-Disposition": _attachment(zip_name(view))}
+    try:
+        if _folder_bytes(run_dir) > MAX_ARCHIVE_BYTES:
+            raise ApiError(HTTP_PAYLOAD_TOO_LARGE, "too_large", ARCHIVE_TOO_LARGE_MESSAGE)
+        zip_path = _zip_to_temp_file(view)
+    except (ValueError, OSError) as exc:  # a path outside the folder, the folder gone, or a file that cannot be read
+        logger.warning("run %s cannot be zipped: %s", run_id, exc)
+        raise ApiError(HTTP_NOT_FOUND, "not_found", ARCHIVE_UNAVAILABLE_MESSAGE) from None
+    return TempFileResponse(zip_path, media_type=ZIP_MIME, headers=headers)
+
+
+class TempFileResponse(FileResponse):
+    """A FileResponse for a temp file it owns: the file is removed however the send ends. Not a background task:
+    on ASGI 2.4+ a client that goes away raises inside `send`, and Starlette then skips the background task."""
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            Path(self.path).unlink(missing_ok=True)
+
+
+def _zip_to_temp_file(view: AgentRunView) -> Path:
+    """The run's zip written to a new private temp file (removed here if writing fails; `TempFileResponse` removes it
+    once sent)."""
+    fd, name = tempfile.mkstemp(prefix=ARCHIVE_TEMP_PREFIX, suffix=".zip")
+    zip_path = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as target:
+            write_zip(view, target)
+    except BaseException:
+        zip_path.unlink(missing_ok=True)
+        raise
+    return zip_path
+
+
+@router.get("/api/runs/{run_id}/scene")
+def get_run_scene(run_id: str, request: Request) -> JSONResponse:
+    """The aircraft mesh and flight replay as drawable JSON (every file read through `open_run_file`). The active run
+    is 409 `busy`; no model, a linked or unreadable one is 404 in words; a mesh over the triangle cap is 409
+    `too_large`; a replay that cannot be read is dropped (`replay: null`) and the mesh is still served."""
+    run_dir = _run_dir(request, run_id)
+    jobs: JobManager = request.app.state.jobs
+    if jobs.active_run_id() == run_id:
+        raise ApiError(HTTP_CONFLICT, "busy", RUN_STILL_WRITING_MESSAGE)
+    try:
+        view = load_run_view(run_dir)
+    except UnsupportedRunError as exc:
+        logger.warning("run %s has no scene: %s", run_id, exc)
+        raise ApiError(HTTP_NOT_FOUND, "not_found", UNKNOWN_RUN_MESSAGE) from None
+    except ValueError:  # a record that does not validate: a server fault, as in GET /api/runs/{id}
+        logger.exception("run %s could not be read for its scene", run_id)
+        raise ApiError(HTTP_INTERNAL, "internal", INTERNAL_MESSAGE) from None
+    try:
+        body = scene_payload(run_dir, view)
+    except SceneUnavailable as exc:
+        raise ApiError(SCENE_STATUS[exc.code], exc.code, exc.message) from None
+    return JSONResponse(body, headers={**NOSNIFF, "Cache-Control": "no-store"})

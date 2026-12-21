@@ -1,0 +1,1153 @@
+{
+  "run_id": "20261219T101500Z-g1-demo",
+  "status": "converged",
+  "message": null,
+  "depth": "full",
+  "origin": {
+    "source": "user"
+  },
+  "chat": [
+    {
+      "role": "user",
+      "text": "A 2 h patrol drone"
+    }
+  ],
+  "record": {
+    "run_id": "20261219T101500Z-g1-demo"
+  },
+  "summary": {
+    "verdict": {
+      "kind": "works",
+      "label": "Works",
+      "sentence": "Works: 1 kg for 2 h on station, 15 km radius. Electric, runway take-off.",
+      "bullets": [
+        "Endurance 2.1 h against 2.0 h asked"
+      ],
+      "fixes": [],
+      "technical": [
+        "Static margin 8 %"
+      ],
+      "fixes_note": null
+    },
+    "weight": "4.6 kg",
+    "time_on_station": "2.1 h + 21% reserve",
+    "parts_cost": "$11,677 – $19,216 + 4 lines not priced (excl. airframe)",
+    "checks": "Checks: 5 passed · simulated flight: passed",
+    "asked_got": {
+      "columns": [
+        "Row",
+        "Asked",
+        "Got"
+      ],
+      "rows": [
+        [
+          "Time on station",
+          "2.0 h",
+          "2.1 h + 21% reserve"
+        ],
+        [
+          "Range",
+          "15 km radius",
+          "sized for it"
+        ]
+      ]
+    },
+    "kpis": [
+      {
+        "label": "Take-off mass",
+        "value": "4.55 kg",
+        "detail": "as built 4.60 kg"
+      },
+      {
+        "label": "Wingspan",
+        "value": "2.20 m",
+        "detail": "AR 10.8 · 0.450 m²"
+      },
+      {
+        "label": "On station",
+        "value": "2.1 h + 21% reserve",
+        "detail": null
+      },
+      {
+        "label": "Loiter speed",
+        "value": "15.2 m/s",
+        "detail": "stall 11.6 m/s"
+      },
+      {
+        "label": "Cruise L/D",
+        "value": "13.8",
+        "detail": "sized 13.0"
+      },
+      {
+        "label": "Parts cost",
+        "value": "$11,677 – $19,216",
+        "detail": "4 lines not priced"
+      }
+    ],
+    "gates": [
+      {
+        "name": "static_margin",
+        "title": "Static margin",
+        "status": "pass",
+        "sentence": "The aircraft is stable in pitch.",
+        "detail": "8 % of the chord"
+      },
+      {
+        "name": "reserve",
+        "title": "Energy reserve",
+        "status": "pass",
+        "sentence": "There is 21% energy left at the end.",
+        "detail": "energy reserve 21% (min 15%)"
+      },
+      {
+        "name": "collisions_and_group",
+        "title": "Collisions and size class",
+        "status": "pass",
+        "sentence": "Everything fits and stays in Group 1.",
+        "detail": "<img src=x onerror=alert(1)>"
+      },
+      {
+        "name": "lift_to_drag",
+        "title": "Lift-to-drag vs VSPAERO",
+        "status": "pass",
+        "sentence": "The measured glide agrees with the estimate.",
+        "detail": "13.8 against 13.0"
+      },
+      {
+        "name": "pipeline",
+        "title": "Design run",
+        "status": "pass",
+        "sentence": "The design run completed.",
+        "detail": "completed"
+      }
+    ],
+    "assumptions_used": "Assumptions used: defaults"
+  },
+  "tables": {
+    "sizing": {
+      "columns": [
+        "Item",
+        "Value"
+      ],
+      "rows": [
+        [
+          "MTOW",
+          "4.55 kg"
+        ],
+        [
+          "Wingspan",
+          "2.20 m"
+        ],
+        [
+          "Wing area",
+          "0.450 m²"
+        ],
+        [
+          "Aspect ratio",
+          "10.8"
+        ],
+        [
+          "Loiter speed",
+          "15.2 m/s"
+        ],
+        [
+          "Stall speed (SL)",
+          "11.6 m/s"
+        ]
+      ]
+    },
+    "phases": {
+      "columns": [
+        "Phase",
+        "Duration (min)",
+        "Propulsive power (W)",
+        "Total power (W)",
+        "Energy (Wh)",
+        "Fuel burned (kg)"
+      ],
+      "rows": [
+        [
+          "Climb",
+          "3.3",
+          "262",
+          "286",
+          "15.9",
+          "0"
+        ],
+        [
+          "Loiter",
+          "120",
+          "61",
+          "85",
+          "170.8",
+          "0"
+        ]
+      ]
+    },
+    "propulsion": {
+      "columns": [
+        "Flight point",
+        "Propulsor",
+        "RPM",
+        "Current (A)",
+        "Throttle",
+        "Propeller efficiency",
+        "Motor efficiency",
+        "Tip Mach"
+      ],
+      "rows": [
+        [
+          "Climb",
+          "cruise",
+          "7993",
+          "24.5",
+          "71%",
+          "0.68",
+          "0.80",
+          "0.31"
+        ]
+      ]
+    },
+    "bom": {
+      "columns": [
+        "Part",
+        "Item",
+        "Qty",
+        "Unit mass (kg)",
+        "Mass (kg)",
+        "Power (W)",
+        "Cost (USD)"
+      ],
+      "rows": [
+        [
+          "Cruise motor",
+          "Outrunner 2216",
+          "1",
+          "0.056",
+          "0.056",
+          "",
+          "$15 – $21"
+        ],
+        [
+          "Payload",
+          "<img src=x onerror=alert(1)>",
+          "1",
+          "1",
+          "1",
+          "15",
+          "$900 – $1,200"
+        ],
+        [
+          "Battery",
+          "4S 5000 mAh",
+          "1",
+          "0.6",
+          "0.6",
+          "",
+          "$60 – $80"
+        ]
+      ]
+    },
+    "aero": {
+      "columns": [
+        "Quantity",
+        "Symbol",
+        "Value"
+      ],
+      "rows": [
+        [
+          "Lift-to-drag",
+          "L/D",
+          "13.8"
+        ],
+        [
+          "Zero-lift drag",
+          "CD0",
+          "0.0310"
+        ]
+      ]
+    },
+    "cad": {
+      "columns": [
+        "Item",
+        "Value"
+      ],
+      "rows": [
+        [
+          "Kit mass",
+          "4.3 kg"
+        ],
+        [
+          "Parts",
+          "42"
+        ]
+      ]
+    },
+    "gates": {
+      "columns": [
+        "Gate",
+        "Status",
+        "Detail"
+      ],
+      "rows": [
+        [
+          "static_margin",
+          "pass",
+          "8 % of the chord"
+        ],
+        [
+          "reserve",
+          "pass",
+          "energy reserve 21% (min 15%)"
+        ],
+        [
+          "collisions_and_group",
+          "pass",
+          "fits Group 1"
+        ],
+        [
+          "lift_to_drag",
+          "pass",
+          "13.8 against 13.0"
+        ],
+        [
+          "pipeline",
+          "pass",
+          "completed"
+        ]
+      ]
+    },
+    "fcs": {
+      "columns": [
+        "Setting",
+        "Value"
+      ],
+      "rows": [
+        [
+          "Roll rate P",
+          "0.135"
+        ],
+        [
+          "Pitch rate P",
+          "0.180"
+        ]
+      ]
+    },
+    "cost_summary": {
+      "columns": [
+        "Item",
+        "Cost (USD)"
+      ],
+      "rows": [
+        [
+          "Propulsion",
+          "$28 – $52"
+        ],
+        [
+          "Avionics",
+          "$2,172 – $3,177"
+        ],
+        [
+          "Airframe",
+          "no estimate"
+        ],
+        [
+          "Air-vehicle total",
+          "$11,677 – $19,216"
+        ]
+      ]
+    },
+    "cost_detail": {
+      "columns": [
+        "Line",
+        "Group",
+        "Qty",
+        "Cost (USD)",
+        "Basis",
+        "Sources",
+        "Flags"
+      ],
+      "rows": [
+        [
+          "Cruise motor: Outrunner 2216",
+          "propulsion",
+          "1 each",
+          "$15 – $21",
+          "comparables",
+          "motors.csv:4",
+          "comparable-based"
+        ]
+      ]
+    },
+    "critic_iterations": {
+      "columns": [
+        "Iteration",
+        "Failed gates",
+        "Changes",
+        "Summary"
+      ],
+      "rows": [
+        [
+          "0",
+          "endurance",
+          "Add 0.3 kg of battery",
+          "Endurance short"
+        ],
+        [
+          "1",
+          "-",
+          "-",
+          "Every check passed"
+        ]
+      ]
+    },
+    "link_budget": {
+      "columns": [
+        "Quantity",
+        "Value"
+      ],
+      "rows": [
+        [
+          "Datalink (air unit)",
+          "Example Mesh Rider"
+        ],
+        [
+          "Rated range",
+          "50 km"
+        ]
+      ]
+    },
+    "power_budget": {
+      "columns": [
+        "Part",
+        "Item",
+        "Max (W)",
+        "Energy (W)",
+        "Basis"
+      ],
+      "rows": [
+        [
+          "gps",
+          "Example GPS",
+          "1 W",
+          "1 W",
+          "estimate"
+        ]
+      ]
+    },
+    "wiring_pod": {
+      "columns": [
+        "Quantity",
+        "Value"
+      ],
+      "rows": [
+        [
+          "Wiring (sizing estimate)",
+          "0.176 kg"
+        ],
+        [
+          "Pod",
+          "not packed"
+        ]
+      ]
+    }
+  },
+  "texts": {
+    "experimental_banner": null,
+    "kit_summary": "42 parts, 4.3 kg, 5 sheets",
+    "cost_footnote": "One aircraft, retail USD, excluding shipping and tax.",
+    "payload_summary": "Custom payload (1 kg, 15 W)",
+    "avionics_summary": "Cube Orange+ · no Jetson",
+    "non_convergence": null,
+    "warnings": [
+      "Payload draws 25 W in the catalogue; the design is wired for the stated 15 W."
+    ],
+    "assumptions": [
+      "Cruise altitude 120 m"
+    ],
+    "avionics_notes": [
+      "CubePilot Here3: 1 W (estimate)"
+    ],
+    "rc_loss": "On loss of the radio link the aircraft returns to launch.",
+    "cost_warnings": [
+      "4 lines are not priced"
+    ],
+    "critic_note": "Critic: bounded rule-table steps are applied."
+  },
+  "report_markdown": "# Design report: G1 demo\n\nRun `20261219T101500Z-g1-demo` · converged\n\n## Executive summary\n\nA short narrative with **bold** text.\n\n| Item | Value |\n|---|---|\n| MTOW | 4.55 kg |\n| Span | 2.20 m |\n\n- First point\n- Second point\n\n> A quoted note\n\n&lt;img src=x onerror=alert(1)&gt;\n\n\\[x\\](javascript:alert(1))\n",
+  "files": [
+    {
+      "path": "design_report.md",
+      "name": "design_report.md",
+      "size_bytes": 1843,
+      "size_text": "1.8 kB",
+      "url": "/api/runs/20261219T101500Z-g1-demo/files/design_report.md"
+    },
+    {
+      "path": "design_report.pdf",
+      "name": "design_report.pdf",
+      "size_bytes": 52430,
+      "size_text": "51.2 kB",
+      "url": "/api/runs/20261219T101500Z-g1-demo/files/design_report.pdf"
+    },
+    {
+      "path": "oml.step",
+      "name": "oml.step",
+      "size_bytes": 2300000,
+      "size_text": "2.2 MB",
+      "url": "/api/runs/20261219T101500Z-g1-demo/files/oml.step"
+    },
+    {
+      "path": "kit/sheets/rib 1.dxf",
+      "name": "rib 1.dxf",
+      "size_bytes": 9100,
+      "size_text": "8.9 kB",
+      "url": "/api/runs/20261219T101500Z-g1-demo/files/kit/sheets/rib%201.dxf"
+    },
+    {
+      "path": "electrical/connections.md",
+      "name": "connections.md",
+      "size_bytes": 740,
+      "size_text": "740 B",
+      "url": "/api/runs/20261219T101500Z-g1-demo/files/electrical/connections.md"
+    }
+  ],
+  "viewer_url": "/api/runs/20261219T101500Z-g1-demo/viewer",
+  "viewer_download_url": "/api/runs/20261219T101500Z-g1-demo/viewer?download=true",
+  "archive_url": "/api/runs/20261219T101500Z-g1-demo/archive",
+  "scene_url": "/api/runs/20261219T101500Z-g1-demo/scene",
+  "charts": {
+    "flight_trace": [
+      {
+        "t_s": 0.0,
+        "roll_deg": 0.0,
+        "pitch_deg": 3.0
+      },
+      {
+        "t_s": 0.5,
+        "roll_deg": 1.59,
+        "pitch_deg": 2.97
+      },
+      {
+        "t_s": 1.0,
+        "roll_deg": 3.12,
+        "pitch_deg": 2.88
+      },
+      {
+        "t_s": 1.5,
+        "roll_deg": 4.52,
+        "pitch_deg": 2.73
+      },
+      {
+        "t_s": 2.0,
+        "roll_deg": 5.74,
+        "pitch_deg": 2.52
+      },
+      {
+        "t_s": 2.5,
+        "roll_deg": 6.73,
+        "pitch_deg": 2.27
+      },
+      {
+        "t_s": 3.0,
+        "roll_deg": 7.46,
+        "pitch_deg": 1.96
+      },
+      {
+        "t_s": 3.5,
+        "roll_deg": 7.88,
+        "pitch_deg": 1.62
+      },
+      {
+        "t_s": 4.0,
+        "roll_deg": 8.0,
+        "pitch_deg": 1.24
+      },
+      {
+        "t_s": 4.5,
+        "roll_deg": 7.79,
+        "pitch_deg": 0.84
+      },
+      {
+        "t_s": 5.0,
+        "roll_deg": 7.27,
+        "pitch_deg": 0.43
+      },
+      {
+        "t_s": 5.5,
+        "roll_deg": 6.47,
+        "pitch_deg": -0.0
+      },
+      {
+        "t_s": 6.0,
+        "roll_deg": 5.4,
+        "pitch_deg": -0.43
+      },
+      {
+        "t_s": 6.5,
+        "roll_deg": 4.12,
+        "pitch_deg": -0.85
+      },
+      {
+        "t_s": 7.0,
+        "roll_deg": 2.68,
+        "pitch_deg": -1.25
+      },
+      {
+        "t_s": 7.5,
+        "roll_deg": 1.13,
+        "pitch_deg": -1.62
+      },
+      {
+        "t_s": 8.0,
+        "roll_deg": -0.47,
+        "pitch_deg": -1.97
+      },
+      {
+        "t_s": 8.5,
+        "roll_deg": -2.04,
+        "pitch_deg": -2.27
+      },
+      {
+        "t_s": 9.0,
+        "roll_deg": -3.54,
+        "pitch_deg": -2.53
+      },
+      {
+        "t_s": 9.5,
+        "roll_deg": -4.89,
+        "pitch_deg": -2.73
+      },
+      {
+        "t_s": 10.0,
+        "roll_deg": -6.05,
+        "pitch_deg": -2.88
+      },
+      {
+        "t_s": 10.5,
+        "roll_deg": -6.97,
+        "pitch_deg": -2.97
+      },
+      {
+        "t_s": 11.0,
+        "roll_deg": -7.61,
+        "pitch_deg": -3.0
+      },
+      {
+        "t_s": 11.5,
+        "roll_deg": -7.95,
+        "pitch_deg": -2.97
+      },
+      {
+        "t_s": 12.0,
+        "roll_deg": -7.97,
+        "pitch_deg": -2.88
+      },
+      {
+        "t_s": 12.5,
+        "roll_deg": -7.67,
+        "pitch_deg": -2.73
+      },
+      {
+        "t_s": 13.0,
+        "roll_deg": -7.07,
+        "pitch_deg": -2.52
+      },
+      {
+        "t_s": 13.5,
+        "roll_deg": -6.18,
+        "pitch_deg": -2.26
+      },
+      {
+        "t_s": 14.0,
+        "roll_deg": -5.05,
+        "pitch_deg": -1.96
+      },
+      {
+        "t_s": 14.5,
+        "roll_deg": -3.72,
+        "pitch_deg": -1.62
+      },
+      {
+        "t_s": 15.0,
+        "roll_deg": -2.24,
+        "pitch_deg": -1.24
+      },
+      {
+        "t_s": 15.5,
+        "roll_deg": -0.66,
+        "pitch_deg": -0.84
+      },
+      {
+        "t_s": 16.0,
+        "roll_deg": 0.93,
+        "pitch_deg": -0.42
+      },
+      {
+        "t_s": 16.5,
+        "roll_deg": 2.49,
+        "pitch_deg": 0.01
+      },
+      {
+        "t_s": 17.0,
+        "roll_deg": 3.95,
+        "pitch_deg": 0.43
+      },
+      {
+        "t_s": 17.5,
+        "roll_deg": 5.26,
+        "pitch_deg": 0.85
+      },
+      {
+        "t_s": 18.0,
+        "roll_deg": 6.35,
+        "pitch_deg": 1.25
+      },
+      {
+        "t_s": 18.5,
+        "roll_deg": 7.19,
+        "pitch_deg": 1.63
+      },
+      {
+        "t_s": 19.0,
+        "roll_deg": 7.74,
+        "pitch_deg": 1.97
+      },
+      {
+        "t_s": 19.5,
+        "roll_deg": 7.99,
+        "pitch_deg": 2.27
+      },
+      {
+        "t_s": 20.0,
+        "roll_deg": 7.91,
+        "pitch_deg": 2.53
+      },
+      {
+        "t_s": 20.5,
+        "roll_deg": 7.53,
+        "pitch_deg": 2.73
+      },
+      {
+        "t_s": 21.0,
+        "roll_deg": 6.84,
+        "pitch_deg": 2.88
+      },
+      {
+        "t_s": 21.5,
+        "roll_deg": 5.88,
+        "pitch_deg": 2.97
+      },
+      {
+        "t_s": 22.0,
+        "roll_deg": 4.68,
+        "pitch_deg": 3.0
+      },
+      {
+        "t_s": 22.5,
+        "roll_deg": 3.3,
+        "pitch_deg": 2.97
+      },
+      {
+        "t_s": 23.0,
+        "roll_deg": 1.78,
+        "pitch_deg": 2.88
+      },
+      {
+        "t_s": 23.5,
+        "roll_deg": 0.2,
+        "pitch_deg": 2.73
+      },
+      {
+        "t_s": 24.0,
+        "roll_deg": -1.39,
+        "pitch_deg": 2.52
+      },
+      {
+        "t_s": 24.5,
+        "roll_deg": -2.93,
+        "pitch_deg": 2.26
+      },
+      {
+        "t_s": 25.0,
+        "roll_deg": -4.35,
+        "pitch_deg": 1.96
+      },
+      {
+        "t_s": 25.5,
+        "roll_deg": -5.6,
+        "pitch_deg": 1.61
+      },
+      {
+        "t_s": 26.0,
+        "roll_deg": -6.62,
+        "pitch_deg": 1.24
+      },
+      {
+        "t_s": 26.5,
+        "roll_deg": -7.38,
+        "pitch_deg": 0.84
+      },
+      {
+        "t_s": 27.0,
+        "roll_deg": -7.85,
+        "pitch_deg": 0.42
+      },
+      {
+        "t_s": 27.5,
+        "roll_deg": -8.0,
+        "pitch_deg": -0.01
+      },
+      {
+        "t_s": 28.0,
+        "roll_deg": -7.83,
+        "pitch_deg": -0.44
+      },
+      {
+        "t_s": 28.5,
+        "roll_deg": -7.35,
+        "pitch_deg": -0.85
+      },
+      {
+        "t_s": 29.0,
+        "roll_deg": -6.58,
+        "pitch_deg": -1.26
+      },
+      {
+        "t_s": 29.5,
+        "roll_deg": -5.55,
+        "pitch_deg": -1.63
+      }
+    ],
+    "sitl_attempts": [
+      {
+        "attempt": 1,
+        "passed": false
+      },
+      {
+        "attempt": 2,
+        "passed": true
+      }
+    ],
+    "mass_budget": [
+      {
+        "item": "wing",
+        "label": "Wing",
+        "mass_kg": 0.45,
+        "mass_text": "0.45 kg"
+      },
+      {
+        "item": "tail",
+        "label": "Tail",
+        "mass_kg": 0.08,
+        "mass_text": "0.08 kg"
+      },
+      {
+        "item": "fuselage",
+        "label": "Fuselage",
+        "mass_kg": 0.62,
+        "mass_text": "0.62 kg"
+      },
+      {
+        "item": "tail_boom",
+        "label": "Tail boom",
+        "mass_kg": 0.09,
+        "mass_text": "0.09 kg"
+      },
+      {
+        "item": "cruise_propulsion",
+        "label": "Cruise propulsion",
+        "mass_kg": 0.31,
+        "mass_text": "0.31 kg"
+      },
+      {
+        "item": "battery",
+        "label": "Battery",
+        "mass_kg": 1.4,
+        "mass_text": "1.40 kg"
+      },
+      {
+        "item": "payload",
+        "label": "Payload",
+        "mass_kg": 1.0,
+        "mass_text": "1.00 kg"
+      },
+      {
+        "item": "avionics",
+        "label": "Avionics",
+        "mass_kg": 0.6,
+        "mass_text": "0.60 kg"
+      }
+    ],
+    "mtow_kg": 4.55,
+    "cost_by_group": [
+      {
+        "group": "propulsion",
+        "label": "Propulsion",
+        "cost_text": "$28 – $52",
+        "priced_low_usd": 28.0,
+        "priced_high_usd": 52.0,
+        "lines": [
+          {
+            "label": "Propulsion line",
+            "low_usd": 28.0,
+            "high_usd": 52.0
+          }
+        ]
+      },
+      {
+        "group": "avionics",
+        "label": "Avionics",
+        "cost_text": "$2,172 – $3,177",
+        "priced_low_usd": 2172.0,
+        "priced_high_usd": 3177.0,
+        "lines": [
+          {
+            "label": "Avionics line",
+            "low_usd": 2172.0,
+            "high_usd": 3177.0
+          }
+        ]
+      },
+      {
+        "group": "payload",
+        "label": "Payload",
+        "cost_text": "$9,323 – $15,538",
+        "priced_low_usd": 9323.0,
+        "priced_high_usd": 15538.0,
+        "lines": [
+          {
+            "label": "Payload line",
+            "low_usd": 9323.0,
+            "high_usd": 15538.0
+          }
+        ]
+      },
+      {
+        "group": "airframe",
+        "label": "Airframe",
+        "cost_text": "no estimate",
+        "priced_low_usd": null,
+        "priced_high_usd": null,
+        "lines": [
+          {
+            "label": "Airframe line",
+            "low_usd": null,
+            "high_usd": null
+          }
+        ]
+      }
+    ]
+  },
+  "stages": [
+    {
+      "stage": "size",
+      "title": "Sizing",
+      "tone": "info",
+      "headline": "MTOW 4.20 kg, wingspan 2.10 m",
+      "lines": [
+        {
+          "label": "MTOW",
+          "value": "4.20 kg"
+        },
+        {
+          "label": "Wingspan",
+          "value": "2.10 m"
+        },
+        {
+          "label": "Wing area",
+          "value": "0.420 m²"
+        },
+        {
+          "label": "Battery mass",
+          "value": "1.10 kg"
+        },
+        {
+          "label": "Fuel mass",
+          "value": "0.00 kg"
+        },
+        {
+          "label": "Cruise power",
+          "value": "95 W"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "stage": "parts",
+      "title": "Parts",
+      "tone": "info",
+      "headline": "6 parts, 1.85 kg of hardware",
+      "lines": [
+        {
+          "label": "Motor",
+          "value": "Example 2216 motor"
+        },
+        {
+          "label": "Propeller",
+          "value": "10x5 folding"
+        },
+        {
+          "label": "ESC",
+          "value": "30 A ESC"
+        },
+        {
+          "label": "Battery",
+          "value": "4S 5000 mAh"
+        },
+        {
+          "label": "Servo",
+          "value": "9 g servo"
+        },
+        {
+          "label": "Autopilot",
+          "value": "Flight controller"
+        },
+        {
+          "label": "Hardware mass",
+          "value": "1.85 kg"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "stage": "aero_cad",
+      "title": "Aerodynamics (VSPAERO)",
+      "tone": "info",
+      "headline": "Cruise L/D 13.8",
+      "lines": [
+        {
+          "label": "Lift-to-drag (L/D)",
+          "value": "13.8"
+        },
+        {
+          "label": "Zero-lift drag (CD0)",
+          "value": "0.0310"
+        },
+        {
+          "label": "Pitch stiffness (Cmα)",
+          "value": "-1.20 /rad"
+        },
+        {
+          "label": "Yaw stiffness (Cnβ)",
+          "value": "0.080 /rad"
+        },
+        {
+          "label": "Neutral point (X_np)",
+          "value": "0.120 m"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "stage": "check",
+      "title": "Design check 1",
+      "tone": "fail",
+      "headline": "1 of 5 checks failed: Endurance",
+      "lines": [
+        {
+          "label": "Endurance",
+          "value": "fail: 1.4 h against the 2.0 h asked"
+        },
+        {
+          "label": "Stall speed",
+          "value": "pass: 11.2 m/s"
+        },
+        {
+          "label": "Static margin",
+          "value": "pass: 8 % of the chord"
+        },
+        {
+          "label": "Wing loading",
+          "value": "pass: 41 N/m²"
+        },
+        {
+          "label": "Climb rate",
+          "value": "pass: 2.6 m/s"
+        }
+      ],
+      "notes": [
+        "Add 0.3 kg of battery"
+      ]
+    },
+    {
+      "stage": "size",
+      "title": "Sizing",
+      "tone": "info",
+      "headline": "MTOW 4.55 kg, wingspan 2.20 m",
+      "lines": [
+        {
+          "label": "MTOW",
+          "value": "4.55 kg"
+        },
+        {
+          "label": "Wingspan",
+          "value": "2.20 m"
+        },
+        {
+          "label": "Wing area",
+          "value": "0.450 m²"
+        },
+        {
+          "label": "Battery mass",
+          "value": "1.40 kg"
+        },
+        {
+          "label": "Fuel mass",
+          "value": "0.00 kg"
+        },
+        {
+          "label": "Cruise power",
+          "value": "98 W"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "stage": "check",
+      "title": "Design check 2",
+      "tone": "ok",
+      "headline": "Every check passed",
+      "lines": [
+        {
+          "label": "Endurance",
+          "value": "pass: 2.1 h"
+        },
+        {
+          "label": "Stall speed",
+          "value": "pass: 11.6 m/s"
+        },
+        {
+          "label": "Static margin",
+          "value": "pass: 8 % of the chord"
+        },
+        {
+          "label": "Wing loading",
+          "value": "pass: 42 N/m²"
+        },
+        {
+          "label": "Climb rate",
+          "value": "pass: 2.5 m/s"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "stage": "flight",
+      "title": "Simulated flight test",
+      "tone": "ok",
+      "headline": "Passed on attempt 2 of 2",
+      "lines": [
+        {
+          "label": "Attempt 1",
+          "value": "rate gains ×1.000: missed roll overshoot 24 % (limit < 20 %)"
+        },
+        {
+          "label": "Attempt 2",
+          "value": "rate gains ×0.800: passed"
+        }
+      ],
+      "notes": []
+    }
+  ]
+}

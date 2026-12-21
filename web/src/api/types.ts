@@ -222,3 +222,117 @@ export interface RunStatusBody {
   status_label: string | null;
   message: string | null;
 }
+
+// ---- The run JSON (GET /api/runs/{id}) -----------------------------------------------------------------------------
+// Only what the Results screen reads. `runDetailGuards.ts` drops every other key, except the keys of `tables`, which
+// pass through whatever a newer server adds there.
+
+export interface DataTable {
+  columns: string[];
+  rows: string[][];
+}
+
+export interface KpiTile {
+  label: string;
+  value: string;
+  detail: string | null;
+}
+
+export interface GateLine {
+  name: string;
+  title: string;
+  status: string;
+  sentence: string;
+  detail: string;
+}
+
+export interface RunVerdict {
+  kind: string;
+  label: string;
+  sentence: string;
+  bullets: string[];
+  fixes: string[];
+  technical: string[];
+  fixes_note: string | null;
+}
+
+export interface RunSummary {
+  verdict: RunVerdict;
+  checks: string;
+  parts_cost: string | null;
+  asked_got: DataTable | null;
+  kpis: KpiTile[];
+  gates: GateLine[];
+  assumptions_used: string | null;
+}
+
+export interface RunFileLink {
+  path: string;
+  name: string;
+  url: string;
+  /** Null for a record from before Phase 4: the file is listed without a size. */
+  size_text: string | null;
+}
+
+export interface TraceSample {
+  t_s: number;
+  roll_deg: number;
+  pitch_deg: number;
+}
+
+export interface MassItem {
+  item: string;
+  label: string;
+  mass_kg: number;
+  mass_text: string;
+}
+
+export interface CostGroupBar {
+  group: string;
+  label: string;
+  cost_text: string;
+  priced_high_usd: number | null;
+}
+
+export interface RunCharts {
+  flight_trace: TraceSample[] | null;
+  mass_budget: MassItem[] | null;
+  cost_by_group: CostGroupBar[] | null;
+}
+
+export interface RunTexts {
+  experimental_banner: string | null;
+  kit_summary: string | null;
+  cost_footnote: string | null;
+  payload_summary: string | null;
+  avionics_summary: string | null;
+  non_convergence: string | null;
+  rc_loss: string | null;
+  critic_note: string | null;
+  /** Arrives with the gust-flutter branch. */
+  gust_characterisation: string | null;
+  warnings: string[];
+  assumptions: string[];
+  cost_warnings: string[];
+  avionics_notes: string[] | null;
+  /** Arrives with the gust-flutter branch. */
+  structure_estimates: string[] | null;
+}
+
+export interface RunDetail {
+  run_id: string;
+  status: string;
+  message: string | null;
+  summary: RunSummary | null;
+  /** Every table the server sent, known or not (the gust-flutter branch adds `structure` and `gust_flight`). */
+  tables: Record<string, DataTable>;
+  texts: RunTexts;
+  report_markdown: string | null;
+  files: RunFileLink[];
+  /** The three links are null while the run is active and when there is nothing to offer. */
+  viewer_download_url: string | null;
+  scene_url: string | null;
+  archive_url: string | null;
+  charts: RunCharts;
+  stages: StageCard[];
+}

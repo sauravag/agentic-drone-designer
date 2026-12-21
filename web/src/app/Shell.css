@@ -29,6 +29,8 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* The results lay out by this column's width (Results.css), since the rail and sheet take what they need. */
+  container: shell-center / inline-size;
 }
 
 .topbar {

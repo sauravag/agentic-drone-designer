@@ -8,12 +8,15 @@ import json
 from pathlib import Path
 from typing import Any, Callable, Final
 
+from scripts.report_fixture import build_report_markdown
 from src.api.schema_payload import build_references, build_schema
 
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[1]
 WEB_FIXTURES_DIR: Final[Path] = REPO_ROOT / "web" / "src" / "test" / "fixtures"
 
 FIXTURES: Final[dict[str, Callable[[], Any]]] = {"schema.json": build_schema, "references.json": build_references}
+# Plain-text fixtures, written and compared verbatim
+TEXT_FIXTURES: Final[dict[str, Callable[[], str]]] = {"report.md": build_report_markdown}
 
 
 def fixture_text(value: Any) -> str:
@@ -28,6 +31,10 @@ def main() -> None:
         text: str = fixture_text(build())
         path.write_text(text, encoding="utf-8")
         print(f"[fixtures] {path.relative_to(REPO_ROOT)} ({len(text)} chars)")
+    for name, build_text in TEXT_FIXTURES.items():
+        text_path: Path = WEB_FIXTURES_DIR / name
+        text_path.write_text(build_text(), encoding="utf-8")
+        print(f"[fixtures] {text_path.relative_to(REPO_ROOT)}")
 
 
 if __name__ == "__main__":

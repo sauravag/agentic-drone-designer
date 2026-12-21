@@ -49,13 +49,21 @@ def cost_text(low: Optional[float], high: Optional[float]) -> str:
     return low_text if low_text == high_text else f"{low_text}{RANGE_SEPARATOR}{high_text}"
 
 
-def _range_text(lines: Sequence[CostLine]) -> str:
-    """The summed range of `lines`: "no estimate" when none is priced, "<range> + not priced" when some are not."""
+def group_priced_range(lines: Sequence[CostLine]) -> tuple[Optional[float], Optional[float]]:
+    """The summed (low, high) of the priced `lines`; (None, None) when none is priced."""
     priced = [ln for ln in lines if ln.is_priced]
     if not priced:
+        return None, None
+    return sum(ln.cost_low_usd or 0.0 for ln in priced), sum(ln.cost_high_usd or 0.0 for ln in priced)
+
+
+def _range_text(lines: Sequence[CostLine]) -> str:
+    """The summed range of `lines`: "no estimate" when none is priced, "<range> + not priced" when some are not."""
+    low, high = group_priced_range(lines)
+    if low is None or high is None:
         return NO_ESTIMATE_TEXT
-    text = cost_text(sum(ln.cost_low_usd or 0.0 for ln in priced), sum(ln.cost_high_usd or 0.0 for ln in priced))
-    return text if len(priced) == len(lines) else text + NOT_PRICED_SUFFIX
+    text = cost_text(low, high)
+    return text if all(ln.is_priced for ln in lines) else text + NOT_PRICED_SUFFIX
 
 
 def cost_cell(cost: Optional[CostEstimate], bom_field: str) -> str:

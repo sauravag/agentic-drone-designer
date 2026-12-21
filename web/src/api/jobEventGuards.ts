@@ -107,7 +107,7 @@ function stageCard(raw: unknown): StageCard {
 }
 
 /** A malformed card is dropped (the event stays); a missing one is simply null. */
-function cardOrNull(raw: unknown): StageCard | null {
+export function stageCardOrNull(raw: unknown): StageCard | null {
   if (raw === undefined || raw === null) return null;
   try {
     return stageCard(raw);
@@ -124,7 +124,7 @@ const DATA_READERS: { [K in JobEvent["kind"]]: (o: Json) => EventData<K> } = {
   step: (o) => ({ step_id: str(o.step_id), index: num(o.index), total: num(o.total), text: str(o.text),
     label: str(o.label), elapsed_s: num(o.elapsed_s), raw: str(o.raw) }),
   log: (o) => ({ text: str(o.text), elapsed_s: nullableOrAbsent(num)(o.elapsed_s) }),
-  stage: (o) => ({ run_id: str(o.run_id), name: str(o.name), card: cardOrNull(o.card) }),
+  stage: (o) => ({ run_id: str(o.run_id), name: str(o.name), card: stageCardOrNull(o.card) }),
   done: (o) => {
     const status = str(o.status);
     return { run_id: nullable(str)(o.run_id), status, status_label: o.status_label === undefined ? status : str(o.status_label),

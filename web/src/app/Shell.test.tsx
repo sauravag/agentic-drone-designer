@@ -1,20 +1,45 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import type { RunRequestBody } from "../api/types";
+import { RESULTS_FAILED_PREFIX, TRY_AGAIN } from "../results/resultsCopy";
 import { fakeFetch, type FakeCall } from "../test/fakeFetch";
-import { META_DOCKER, META_HOST, parseResponse, REFERENCES, RUN_PAGE, SCHEMA } from "../test/fixtures";
+import sceneJson from "../test/fixtures/scene.json";
 import {
-  ENDURANCE, finishedHeading, holdRoute, renderShell, setField, sheet, sheetDesign, sheetToggle, STARTED, topBar,
-  useShellTestSetup, FINISHED,
+  META_DOCKER, META_HOST, parseResponse, RAW_JOB_EVENTS, REFERENCES, RUN_PAGE, SCHEMA, sseBody,
+} from "../test/fixtures";
+import { BACK_TO_SHEET } from "../progress/RunEnded";
+import {
+  ENDURANCE, EVENTS_J1, finishedHeading, holdRoute, renderShell, setField, sheet, sheetDesign, sheetToggle, STARTED,
+  topBar, useShellTestSetup, FINISHED,
 } from "../test/shellHarness";
+import type { SceneEngine } from "../viewer3d/sceneEngine";
 import { ALREADY_STARTING_MESSAGE } from "../run/useStartRun";
-import { Shell } from "./Shell";
+import { ENDED_COMPOSER_REASON, Shell } from "./Shell";
 
 const RANGE = "Range: radius from base (km)";
 const FIX_ONE = "Fix 1 field on the sheet first.";
 
 useShellTestSetup();
+
+/** The real 3D engine behind a fake renderer (jsdom has no WebGL), so the Shell's results can be seen to dispose it. */
+const engines = vi.hoisted(() => ({ made: [] as SceneEngine[] }));
+vi.mock("../viewer3d/sceneEngine", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../viewer3d/sceneEngine")>();
+  const { FakeRenderer } = await import("../viewer3d/testRenderer");
+  return {
+    ...actual,
+    createSceneEngine: (...args: Parameters<typeof actual.createSceneEngine>) => {
+      const engine = actual.createSceneEngine(args[0], args[1], { ...args[2], createRenderer: () => new FakeRenderer() });
+      vi.spyOn(engine, "dispose");
+      engines.made.push(engine);
+      return engine;
+    },
+  };
+});
+
+const RUN_PATH = "/api/runs/20261219T101500Z-g1-demo";
+const SCENE_PATH = `${RUN_PATH}/scene`;
 
 const log = (): HTMLElement => screen.getByRole("log", { name: "Conversation" });
 const rowOf = (label: string): HTMLElement => screen.getByLabelText(label).closest(".sheet-row") as HTMLElement;
@@ -370,4 +395,88 @@ test("Design waiting on a Preview says so", async () => {
   await act(async () => {
     release();
   });
+});
+
+test("a finished run lands on its results with the heading focused", async () => {
+  const { user } = renderShell(META_HOST, STARTED);
+  await user.click(sheetDesign());
+
+  expect(await screen.findByRole("heading", { name: "Design finished: Works" })).toHaveFocus();
+  expect(await screen.findByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByText("Take-off mass")).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: /describe/i })).toBeDisabled();
+  // The dock's thread drops the welcome and its gallery.
+  const dock = screen.getByRole("complementary", { name: "Design thread" });
+  expect(within(dock).getByRole("log", { name: "Conversation" })).toBeInTheDocument();
+  expect(within(dock).queryByRole("button", { name: REFERENCES[0]!.name })).toBeNull();
+});
+
+test("a failed results load offers Try again and keeps Back", async () => {
+  const { calls, user } = renderShell(META_HOST, { ...STARTED,
+    [`GET ${RUN_PATH}`]: { status: 404, json: { error: "not_found", message: "No run with that id." } } });
+  await user.click(sheetDesign());
+
+  expect(await screen.findByText(`${RESULTS_FAILED_PREFIX} No run with that id.`)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: TRY_AGAIN }));
+  await waitFor(() => expect(calls.filter((c) => c.path === RUN_PATH)).toHaveLength(2));
+  await user.click(await screen.findByRole("button", { name: BACK_TO_SHEET }));
+  await waitFor(() => expect(screen.getByLabelText("Mission name")).toHaveFocus());
+});
+
+test("New design from the results returns to setup and unmounts the 3D view", async () => {
+  engines.made.length = 0;
+  const { calls, user } = renderShell(META_HOST, { ...STARTED, [`GET ${SCENE_PATH}`]: { status: 200, json: sceneJson } });
+  await user.click(sheetDesign());
+  await finishedHeading();
+  await waitFor(() => expect(engines.made).toHaveLength(1));
+  const scene = calls.find((c) => c.path === SCENE_PATH);
+  expect(scene?.init.signal?.aborted).toBe(false);
+
+  await user.click(screen.getByRole("button", { name: "New design" }));
+
+  expect(screen.queryByRole("heading", { name: FINISHED })).not.toBeInTheDocument();
+  expect(screen.queryByRole("tablist", { name: "Results" })).toBeNull();
+  expect(document.querySelector("canvas")).toBeNull();
+  expect(engines.made[0]?.dispose).toHaveBeenCalledTimes(1);
+  expect(scene?.init.signal?.aborted).toBe(true);
+  expect(screen.getByText("Draft")).toBeInTheDocument();
+});
+
+test("Back from the results unmounts the 3D view too", async () => {
+  engines.made.length = 0;
+  const { user } = renderShell(META_HOST, { ...STARTED, [`GET ${SCENE_PATH}`]: { status: 200, json: sceneJson } });
+  await user.click(sheetDesign());
+  await finishedHeading();
+  await waitFor(() => expect(engines.made).toHaveLength(1));
+
+  await user.click(screen.getByRole("button", { name: BACK_TO_SHEET }));
+
+  expect(screen.queryByRole("tablist", { name: "Results" })).toBeNull();
+  expect(engines.made[0]?.dispose).toHaveBeenCalledTimes(1);
+});
+
+test("a run that fails mid-way still lands on Design failed", async () => {
+  const failure = { seq: 6, kind: "error", data: { error: "internal", message: "It broke.", elapsed_s: 3.5 } };
+  const { calls, user } = renderShell(META_HOST, { ...STARTED,
+    [`GET ${EVENTS_J1}`]: { status: 200, sse: sseBody([...RAW_JOB_EVENTS.slice(0, 6), failure]) } });
+  await user.click(sheetDesign());
+
+  expect(await screen.findByRole("heading", { level: 2, name: "Design failed" })).toHaveFocus();
+  expect(screen.queryByRole("tablist", { name: "Results" })).toBeNull();
+  expect(calls.some((c) => c.path === RUN_PATH)).toBe(false);
+});
+
+test("the docked thread cannot undo an edit while the results are shown", async () => {
+  const { user } = renderShell(META_HOST, STARTED);
+  await setField(user, ENDURANCE, "9");
+  await user.click(sheetDesign());
+  await finishedHeading();
+
+  const dock = screen.getByRole("complementary", { name: "Design thread" });
+  expect(within(dock).getByRole("button", { name: `Undo: put back ${ENDURANCE}` })).toBeDisabled();
+  expect(within(dock).getByRole("button", { name: `Undo: put back ${ENDURANCE}` }))
+    .toHaveAccessibleDescription(ENDED_COMPOSER_REASON);
+  await user.click(screen.getByRole("button", { name: BACK_TO_SHEET }));
+  expect(screen.getByRole("button", { name: `Undo: put back ${ENDURANCE}` })).toBeEnabled();
+  expect(screen.getByLabelText(ENDURANCE)).toHaveValue("9.0");
 });

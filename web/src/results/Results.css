@@ -1,0 +1,253 @@
+.table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.table-empty {
+  margin: 4px 0;
+  color: var(--muted);
+}
+
+.table-show-all {
+  margin: 6px 0;
+}
+
+.text-list {
+  margin: 4px 0;
+  padding-left: 20px;
+  overflow-wrap: anywhere;
+}
+
+.chart {
+  margin: 8px 0;
+}
+
+.chart-title {
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.chart-svg {
+  display: block;
+  width: 100%;
+  max-width: 480px;
+  height: auto;
+  background: var(--card2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.chart-line {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.chart-line-roll_deg {
+  stroke: var(--chart-1);
+}
+
+.chart-line-pitch_deg {
+  stroke: var(--chart-2);
+  stroke-dasharray: 5 3;
+}
+
+.chart-zero {
+  stroke: var(--line2);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.chart-note {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.mass-bar {
+  display: flex;
+  height: 16px;
+  gap: 2px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--card2);
+}
+
+.mass-list {
+  margin: 8px 0 0;
+}
+
+.mass-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+}
+
+.mass-row dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mass-row dd {
+  margin: 0;
+  color: var(--muted);
+}
+
+.swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.cost-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cost-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  padding: 4px 0;
+}
+
+.cost-text {
+  color: var(--muted);
+}
+
+.cost-bar {
+  grid-column: 1 / -1;
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--chart-1);
+}
+
+/* Eight fill patterns, one per chart colour, so a segment is never told apart by colour alone. */
+.chart-pattern-1 { background-image: repeating-linear-gradient(45deg, rgb(0 0 0 / 40%) 0 2px, transparent 2px 6px); }
+.chart-pattern-2 { background-image: repeating-linear-gradient(-45deg, rgb(0 0 0 / 40%) 0 2px, transparent 2px 6px); }
+.chart-pattern-3 { background-image: repeating-linear-gradient(90deg, rgb(0 0 0 / 40%) 0 2px, transparent 2px 6px); }
+.chart-pattern-4 { background-image: repeating-linear-gradient(0deg, rgb(0 0 0 / 40%) 0 2px, transparent 2px 6px); }
+.chart-pattern-5 { background-image: radial-gradient(rgb(0 0 0 / 45%) 1.5px, transparent 2px); background-size: 6px 6px; }
+.chart-pattern-6 {
+  background-image: repeating-linear-gradient(45deg, rgb(0 0 0 / 40%) 0 2px, transparent 2px 6px),
+    repeating-linear-gradient(-45deg, rgb(0 0 0 / 40%) 0 2px, transparent 2px 6px);
+}
+.chart-pattern-7 { background-image: repeating-linear-gradient(45deg, rgb(0 0 0 / 40%) 0 5px, transparent 5px 10px); }
+
+.results-tablist { display: flex; gap: 4px; overflow-x: auto; padding: 4px 4px 0; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+.results-tab { flex: none; padding: 8px 12px; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); cursor: pointer; }
+.results-tab[aria-selected="true"] { color: inherit; border-bottom-color: var(--accent, currentColor); font-weight: 600; }
+.results-tabpanel { min-width: 0; }
+
+.file-list {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.file-list li {
+  margin: 4px 0;
+}
+
+.file-size {
+  color: var(--muted);
+}
+
+.download-state {
+  color: var(--muted);
+}
+
+.download-failed {
+  color: var(--red);
+  overflow-wrap: anywhere;
+}
+
+/* The Results moment: the run's thread docked on the left, the results beside it. The shell's centre column is the
+   container (Shell.css), so the dock stacks above the results when that column is under 900 px, whatever the window. */
+.results-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+  padding: 16px 22px;
+}
+
+@container shell-center (max-width: 900px) {
+  .results-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.results-dock {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+  padding-right: 16px;
+  border-right: 1px solid var(--line);
+}
+
+/* One column: the document order (results, then the thread), so reading and Tab order match what is seen. */
+@container shell-center (max-width: 900px) {
+  .results-dock {
+    grid-column: auto;
+    grid-row: auto;
+    padding: 12px 0 0;
+    border-right: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .results-layout > .results-main {
+    grid-column: auto;
+    grid-row: auto;
+  }
+}
+
+.results-designed-in {
+  margin: 8px 0;
+  color: var(--muted);
+}
+
+.results-steps > summary {
+  cursor: pointer;
+}
+
+.results-main {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+}
+
+.results-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 8px;
+}
+
+.results-header h2 {
+  margin: 0;
+}
+
+.results-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.results-load-status p {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.results-loading {
+  color: var(--muted);
+}
