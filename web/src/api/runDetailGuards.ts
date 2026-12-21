@@ -6,6 +6,7 @@
  */
 import { ApiRequestError, BAD_RESPONSE_MESSAGE } from "./client";
 import { stageCardOrNull } from "./jobEventGuards";
+import { Malformed, bad, obj, str, tableOrNull, textOrNull } from "./guardPrimitives";
 import { chatEntries, chatInfo, lineageText } from "./chatGuards";
 import type {
   CostGroupBar, DataTable, GateLine, KpiTile, MassItem, RunCharts, RunDetail, RunFileLink, RunSummary, RunTexts,
@@ -13,8 +14,6 @@ import type {
 } from "./types";
 
 type Json = Record<string, unknown>;
-
-class Malformed extends Error {}
 
 /** Fresh each call: a caller that changes a default's arrays cannot change the next run's. */
 function emptyTexts(): RunTexts {
@@ -37,25 +36,8 @@ const NULLABLE_TEXT_KEYS = ["experimental_banner", "kit_summary", "cost_footnote
 const TEXT_LIST_KEYS = ["warnings", "assumptions", "cost_warnings"] as const;
 const NULLABLE_LIST_KEYS = ["avionics_notes", "structure_estimates"] as const;
 
-function bad(): never {
-  throw new Malformed();
-}
-
-function obj(raw: unknown): Json {
-  return typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Json) : bad();
-}
-
-function str(raw: unknown): string {
-  return typeof raw === "string" ? raw : bad();
-}
-
 function num(raw: unknown): number {
   return typeof raw === "number" && Number.isFinite(raw) ? raw : bad();
-}
-
-/** A string, or null for a missing, null or wrong-typed value. */
-function textOrNull(raw: unknown): string | null {
-  return typeof raw === "string" ? raw : null;
 }
 
 /** The string items of a list; a missing or wrong-typed list reads as empty, a non-string item is dropped. */
@@ -73,28 +55,6 @@ function keepGood<T>(raw: unknown, read: (item: unknown) => T): T[] {
       return [];
     }
   });
-}
-
-/** A row fitted to the header: a short row is padded with empty cells and a long one trimmed (payload-placement's
- * longer rows, or an older server's shorter ones, still show rather than losing the whole table). */
-function fitRow(cells: string[], width: number): string[] {
-  return Array.from({ length: width }, (_, i) => cells[i] ?? "");
-}
-
-function dataTable(raw: unknown): DataTable {
-  const o = obj(raw);
-  const columns = Array.isArray(o.columns) ? o.columns.map(str) : bad();
-  const rows = Array.isArray(o.rows) ? o.rows.map((row) => fitRow(Array.isArray(row) ? row.map(str) : bad(),
-    columns.length)) : bad();
-  return { columns, rows };
-}
-
-export function tableOrNull(raw: unknown): DataTable | null {
-  try {
-    return dataTable(raw);
-  } catch {
-    return null;
-  }
 }
 
 function tables(raw: unknown): Record<string, DataTable> {

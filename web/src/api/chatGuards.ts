@@ -4,18 +4,8 @@
  * `proposal.change` is opaque: carried through for the "try it" action and never read.
  */
 import { ApiRequestError, BAD_RESPONSE_MESSAGE } from "./client";
-import { tableOrNull } from "./runDetailGuards";
+import { isObject, tableOrNull, textOrNull } from "./guardPrimitives";
 import type { ChatEntry, ChatInfo, ChatOpening, ChatProposal, ChatResponse, RunLineageText } from "./types";
-
-type Json = Record<string, unknown>;
-
-function isObject(raw: unknown): raw is Json {
-  return typeof raw === "object" && raw !== null && !Array.isArray(raw);
-}
-
-function textOrNull(raw: unknown): string | null {
-  return typeof raw === "string" ? raw : null;
-}
 
 function proposalOrNull(raw: unknown): ChatProposal | null {
   if (!isObject(raw)) return null;

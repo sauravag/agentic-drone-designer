@@ -27,6 +27,8 @@ describe("chatEntries", () => {
   test("a bad proposal reads null and the entry stays", () => {
     const read = chatEntries([{ ...GOOD, proposal: { label: "L" } }, { ...GOOD, proposal: "x" }]);
     expect(read.map((e) => e.proposal)).toEqual([null, null]);
+    const notObjects = [[], "x", null].map((change) => ({ ...GOOD, proposal: { ...GOOD.proposal, change } }));
+    expect(chatEntries(notObjects).map((e) => e.proposal)).toEqual([null, null, null]);
   });
 });
 
