@@ -4,6 +4,7 @@ Eq. 12 gives the effective shear modulus G_E of a panel from its measured GJ, Eq
 Eq. 18 the flutter speed: (Vf/a)^2 = G_E / [X (lambda + 1)/2 (p/p0)]. The figures live in gust_basis.
 """
 
+import functools
 import math
 import re
 from dataclasses import dataclass
@@ -87,9 +88,22 @@ def flutter_parameter_pa(aspect_ratio: float, thickness_ratio: float) -> float:
     return x_psi * PSI_TO_PA
 
 
+# The ISA lookups below are pure in the altitude and memoised: the spar choice estimates flutter for every candidate
+# tube at the same altitude, and rebuilding the atmosphere four times per estimate made the EPP sizing ~2.4x slower
+# per solver evaluation than before the flutter check (gust-flutter diagnosis 2026-12-21, epp-guard-evals-2.log).
+@functools.lru_cache(maxsize=None)
 def pressure_ratio(altitude_m: float) -> float:
     """ISA p/p0 at the altitude."""
     return float(asb.Atmosphere(altitude=altitude_m).pressure()) / ISA_SEA_LEVEL_PRESSURE_PA
+
+
+@functools.lru_cache(maxsize=None)
+def _density_kg_m3(altitude_m: float) -> float:
+    """ISA density at the altitude (`air_properties`, no temperature offset)."""
+    return air_properties(altitude_m)[0]
+
+
+_speed_of_sound_ms = functools.lru_cache(maxsize=None)(speed_of_sound_ms)
 
 
 def flutter_speed_ms(g_e_pa: float, panel: PanelGeometry, altitude_m: float) -> float:
@@ -98,7 +112,7 @@ def flutter_speed_ms(g_e_pa: float, panel: PanelGeometry, altitude_m: float) -> 
     x_pa = flutter_parameter_pa(panel.aspect_ratio, panel.thickness_ratio)
     taper_term = (panel.taper_ratio + 1.0) / 2.0
     mach_squared = g_e_pa / (x_pa * taper_term * pressure_ratio(altitude_m))
-    return speed_of_sound_ms(altitude_m) * math.sqrt(mach_squared)
+    return _speed_of_sound_ms(altitude_m) * math.sqrt(mach_squared)
 
 
 def in_calibrated_range(panel: PanelGeometry) -> bool:
@@ -115,9 +129,7 @@ def in_calibrated_range(panel: PanelGeometry) -> bool:
 def required_flutter_speed_ms(v_cruise_ms: float, altitude_m: float) -> float:
     """1.22 V_D (V_D as EAS) converted to true airspeed at the altitude by sqrt(rho0 / rho)."""
     v_d_eas = design_speeds(v_cruise_ms).v_d_ms
-    rho_sea_level, _ = air_properties(0.0)
-    rho, _ = air_properties(altitude_m)
-    return FLUTTER_MARGIN_ON_VD * v_d_eas * math.sqrt(rho_sea_level / rho)
+    return FLUTTER_MARGIN_ON_VD * v_d_eas * math.sqrt(_density_kg_m3(0.0) / _density_kg_m3(altitude_m))
 
 
 @dataclass(frozen=True)
