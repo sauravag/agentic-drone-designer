@@ -545,3 +545,43 @@ test("focus follows the first appended run, not a row index, when a refresh put 
   await user.click(screen.getByRole("button", { name: SHOW_MORE }));
   await waitFor(() => expect(screen.getByRole("button", { name: /Older mission/ })).toHaveFocus());
 });
+
+/** A rail whose Show more answers with `after` and no more pages: the server had caught up, so Show more unmounts. */
+function caughtUpHarness(after: RunListItem[]): () => JSX.Element {
+  return function Harness(): JSX.Element {
+    const [history, setHistory] = useState<RunListItem[]>(RUN_PAGE.items);
+    const [hasMore, setHasMore] = useState(true);
+    const [isLoading, setIsLoading] = useState(false);
+    const onLoadMore = (): void => {
+      setIsLoading(true);
+      setTimeout(() => {
+        setHistory(after);
+        setHasMore(false);
+        setIsLoading(false);
+      }, 0);
+    };
+    return <RailWith history={history} historyHasMore={hasMore} historyTotal={after.length} isLoadingMore={isLoading}
+      onLoadMore={onLoadMore} />;
+  };
+}
+
+test("a show more that adds nothing and unmounts the button moves focus to the Earlier list, not the page", async () => {
+  const user = userEvent.setup();
+  const Harness = caughtUpHarness(RUN_PAGE.items);
+  render(<Harness />);
+  await user.click(screen.getByRole("button", { name: SHOW_MORE }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: SHOW_MORE })).toBeNull());
+  await waitFor(() => expect(screen.getByRole("list", { name: "Earlier" })).toHaveFocus());
+  expect(document.body).not.toHaveFocus();
+});
+
+test("a refresh that only prepends rows, with Show more gone, moves focus to the Earlier list", async () => {
+  const user = userEvent.setup();
+  const fresh: RunListItem = { ...INTERRUPTED, run_id: "fresh", mission_name: "Fresh run" };
+  const Harness = caughtUpHarness([fresh, ...RUN_PAGE.items]);
+  render(<Harness />);
+  await user.click(screen.getByRole("button", { name: SHOW_MORE }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: SHOW_MORE })).toBeNull());
+  await waitFor(() => expect(screen.getByRole("list", { name: "Earlier" })).toHaveFocus());
+  expect(document.body).not.toHaveFocus();
+});
