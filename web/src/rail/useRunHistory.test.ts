@@ -161,3 +161,36 @@ test("unmounting aborts a show more in flight", async () => {
 
   expect(calls.find((call) => call.path === "/api/runs?page=2")!.init.signal?.aborted).toBe(true);
 });
+
+test("a show more that adds nothing new is treated as caught up, until the next refresh", async () => {
+  // The server's pages shifted: page 2 holds only rows already listed, though total says one more exists.
+  const { calls } = fakeFetch({
+    ...ROUTES,
+    "GET /api/runs?page=2": { status: 200, json: { ...RUN_PAGE_2, items: [PAGE_1.items[0]!] } },
+  });
+  const { result } = renderHook(() => useRunHistory());
+  await waitFor(() => expect(result.current.items).toHaveLength(3));
+
+  act(() => result.current.loadMore());
+  await waitFor(() => expect(result.current.isLoadingMore).toBe(false));
+  await waitFor(() => expect(calls.some((call) => call.path === "/api/runs?page=2")).toBe(true));
+
+  expect(result.current.items).toHaveLength(3);
+  expect(result.current.hasMore).toBe(false);
+  act(() => result.current.loadMore());
+  expect(calls.filter((call) => call.path === "/api/runs?page=2")).toHaveLength(1);
+
+  act(() => result.current.refresh());
+  await waitFor(() => expect(result.current.hasMore).toBe(true));
+});
+
+test("a refresh clears the show more error", async () => {
+  fakeFetch({ "GET /api/runs?page=1": ROUTES["GET /api/runs?page=1"] });
+  const { result } = renderHook(() => useRunHistory());
+  await waitFor(() => expect(result.current.items).toHaveLength(3));
+  act(() => result.current.loadMore());
+  await waitFor(() => expect(result.current.loadMoreError).not.toBeNull());
+
+  act(() => result.current.refresh());
+  await waitFor(() => expect(result.current.loadMoreError).toBeNull());
+});

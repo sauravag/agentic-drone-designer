@@ -72,7 +72,7 @@ function EarlierRun({ run, isOpen, onOpen }: { run: RunListItem; isOpen: boolean
   // A run still going is opened from Running now, with Watch: its row here is plain text.
   if (run.status === RUNNING_STATUS) {
     return (
-      <li className={className}>
+      <li className={className} data-run-id={run.run_id}>
         {dot}
         <span className="rail-name" title={name}>{name}</span>
         <span className="rail-status">{run.status_label}</span>
@@ -80,8 +80,9 @@ function EarlierRun({ run, isOpen, onOpen }: { run: RunListItem; isOpen: boolean
     );
   }
   return (
-    <li className={className} aria-current={isOpen ? "true" : undefined}>
-      <button type="button" className="rail-open" onClick={() => onOpen(run)}>
+    // aria-current sits on the button, which is what a screen reader lands on; the row carries the styling.
+    <li className={className} data-run-id={run.run_id}>
+      <button type="button" className="rail-open" aria-current={isOpen ? "true" : undefined} onClick={() => onOpen(run)}>
         {dot}
         <span className="rail-name" title={name}>{name}</span>
         <span className="rail-status">{run.status_label}</span>
@@ -103,24 +104,36 @@ interface EarlierProps {
   onLoadMore: () => void;
 }
 
-/** After a show more, focus goes to the first row it added, so a keyboard user lands on the new rows. */
+/** The first row a page added: the one after the last row that was already listed, wherever a refresh put new runs. */
+function firstAppended(history: readonly RunListItem[], before: ReadonlySet<string>): RunListItem | undefined {
+  const lastKnown = history.reduce((last, run, index) => (before.has(run.run_id) ? index : last), -1);
+  return history[lastKnown + 1];
+}
+
+/**
+ * After a show more, focus goes to the first row it added, so a keyboard user lands on the new rows. A row with no
+ * button (one still running), or none added, falls back to the list itself: focus never drops to the page.
+ */
 function useFocusFirstNewRow(history: RunListItem[], isLoadingMore: boolean) {
   const listRef = useRef<HTMLUListElement>(null);
-  // The row count when Show more was pressed; null when no press is waiting on its page.
-  const countBefore = useRef<number | null>(null);
+  // The runs listed when Show more was pressed; null when no press is waiting on its page.
+  const idsBefore = useRef<ReadonlySet<string> | null>(null);
   useEffect(() => {
-    if (isLoadingMore || countBefore.current === null) return;
-    const first = countBefore.current;
-    countBefore.current = null;
-    if (history.length <= first) return;
-    listRef.current?.querySelectorAll("li")[first]?.querySelector("button")?.focus();
+    if (isLoadingMore || idsBefore.current === null) return;
+    const before = idsBefore.current;
+    idsBefore.current = null;
+    const added = history.length > before.size ? firstAppended(history, before) : undefined;
+    if (added === undefined) return; // nothing was added: the Show more button that had focus is still there
+    const row = [...(listRef.current?.querySelectorAll("li") ?? [])].find((li) => li.dataset.runId === added.run_id);
+    (row?.querySelector("button") ?? listRef.current)?.focus();
   }, [history, isLoadingMore]);
-  return { listRef, markPress: (): void => { countBefore.current = history.length; } };
+  return { listRef, markPress: (): void => { idsBefore.current = new Set(history.map((run) => run.run_id)); } };
 }
 
 function Earlier(props: EarlierProps): JSX.Element {
   const { history, historyError, historyHasMore, historyTotal, openRunId, onOpenRun, isLoadingMore, loadMoreError, onLoadMore } = props;
   const headingId = useId();
+  const errorId = useId();
   const { listRef, markPress } = useFocusFirstNewRow(history, isLoadingMore);
   const onShowMore = (): void => {
     if (isLoadingMore) return;
@@ -141,8 +154,11 @@ function Earlier(props: EarlierProps): JSX.Element {
       {historyHasMore && history.length > 0 && (
         <>
           {historyTotal !== null && <p className="rail-note">{showingText(history.length, historyTotal)}</p>}
-          {loadMoreError !== null && <p className="rail-note">{`${LOAD_MORE_FAILED_PREFIX} ${loadMoreError}`}</p>}
-          <button type="button" className="rail-more" aria-busy={isLoadingMore ? "true" : undefined} onClick={onShowMore}>
+          {loadMoreError !== null && (
+            // The rail's only status region: the failure is said once, and the button it belongs to is described by it.
+            <p id={errorId} className="rail-note" role="status">{`${LOAD_MORE_FAILED_PREFIX} ${loadMoreError}`}</p>
+          )}
+          <button type="button" className="rail-more" aria-describedby={loadMoreError !== null ? errorId : undefined} aria-busy={isLoadingMore ? "true" : undefined} onClick={onShowMore}>
             {SHOW_MORE}
           </button>
         </>
@@ -244,9 +260,8 @@ export interface LeftRailProps {
 }
 
 export function LeftRail(props: LeftRailProps): JSX.Element {
-  const { draftName, history, historyError, historyHasMore, meta, onNewDesign, activeJobs, activeJobsError, watchingJobId, isDraftCurrent,
-    onWatch } = props;
-  const { historyTotal, openRunId, onOpenRun, isLoadingMore, loadMoreError, onLoadMore } = props;
+  const { draftName, history, historyError, historyHasMore, historyTotal, meta, onNewDesign, activeJobs, activeJobsError,
+    watchingJobId, isDraftCurrent, onWatch, openRunId, onOpenRun, isLoadingMore, loadMoreError, onLoadMore } = props;
   const designsId = useId();
   return (
     <nav className="rail" aria-labelledby={designsId}>

@@ -33,10 +33,12 @@ interface Listing {
   error: string | null;
   loadMoreError: string | null;
   isLoadingMore: boolean;
+  /** The last show more brought nothing new (the server's pages shifted): stop offering it until a refresh. */
+  isCaughtUp: boolean;
 }
 
 // A failed refresh keeps the runs already shown and only sets the error.
-const EMPTY: Listing = { items: [], total: null, error: null, loadMoreError: null, isLoadingMore: false };
+const EMPTY: Listing = { items: [], total: null, error: null, loadMoreError: null, isLoadingMore: false, isCaughtUp: false };
 
 /** `later` rows whose run is not already among `kept`, in order. */
 function newRows(kept: readonly RunListItem[], later: readonly RunListItem[]): RunListItem[] {
@@ -64,6 +66,8 @@ export function useRunHistory(): RunHistory {
   // Read by loadMore at press time, so it always asks for the page after what is on screen.
   const shownCount = useRef(0);
   shownCount.current = listing.items.length;
+  const isCaughtUpRef = useRef(false);
+  isCaughtUpRef.current = listing.isCaughtUp;
   const pageSize = useRef(DEFAULT_PAGE_SIZE);
   const moreController = useRef<AbortController | null>(null);
 
@@ -71,7 +75,7 @@ export function useRunHistory(): RunHistory {
     // A refresh supersedes a show more: the page it fetched may no longer follow what the list holds.
     moreController.current?.abort();
     moreController.current = null;
-    setListing((previous) => (previous.isLoadingMore ? { ...previous, isLoadingMore: false } : previous));
+    setListing((previous) => ({ ...previous, isLoadingMore: false, loadMoreError: null, isCaughtUp: false }));
     const controller = new AbortController();
     getJson(FIRST_PAGE_PATH, asRunPage, controller.signal).then(
       (page) => {
@@ -89,7 +93,7 @@ export function useRunHistory(): RunHistory {
   useEffect(() => () => moreController.current?.abort(), []);
 
   const loadMore = useCallback((): void => {
-    if (moreController.current !== null) return;
+    if (moreController.current !== null || isCaughtUpRef.current) return;
     const controller = new AbortController();
     moreController.current = controller;
     setListing((previous) => ({ ...previous, isLoadingMore: true, loadMoreError: null }));
@@ -97,9 +101,11 @@ export function useRunHistory(): RunHistory {
       (page) => {
         if (controller.signal.aborted) return;
         moreController.current = null;
-        setListing((previous) => ({
-          ...previous, items: withNextPage(previous.items, page), total: page.total, isLoadingMore: false,
-        }));
+        setListing((previous) => {
+          const items = withNextPage(previous.items, page);
+          // A page of rows all already listed would be fetched again by the next press, forever: treat it as the end.
+          return { ...previous, items, total: page.total, isLoadingMore: false, isCaughtUp: items.length === previous.items.length };
+        });
       },
       (error: unknown) => {
         if (controller.signal.aborted) return;
@@ -109,6 +115,7 @@ export function useRunHistory(): RunHistory {
     );
   }, []);
 
-  const hasMore = listing.total !== null && listing.items.length < listing.total;
-  return { ...listing, hasMore, refresh, loadMore };
+  const { isCaughtUp, ...shown } = listing;
+  const hasMore = !isCaughtUp && listing.total !== null && listing.items.length < listing.total;
+  return { ...shown, hasMore, refresh, loadMore };
 }
