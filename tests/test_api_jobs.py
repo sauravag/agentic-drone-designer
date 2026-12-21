@@ -5,27 +5,34 @@ Deterministic by construction: every wait is an Event / join / `wait_finished` w
 import asyncio
 import logging
 import threading
-from typing import Final
+from typing import Any, Final, Optional
 
 import pytest
 
 from src import pipeline
 from src.agent import providers
 from src.api.errors import INTERNAL_MESSAGE
-from src.api.jobs import MAX_QUEUED_JOBS, SERVER_STOPPED_MESSAGE, Job, JobEvent, JobManager, JobQueueFull, RunHooks
-from src.api.sse import HEARTBEAT, format_sse, job_stream
+from src.api.jobs import (LOG_EVENTS_MAX, LOG_LINE_MAX_CHARS, LOG_OMITTED_TEXT, MAX_QUEUED_JOBS, SERVER_STOPPED_MESSAGE, Job, JobEvent, JobManager, JobQueueFull, RunHooks)
+from src.api.sse import HEARTBEAT, format_clock, format_sse, job_stream
 from src.ui.agent_service import AgentRunView
 from src.ui.progress import StepTracker, plan_steps
 
 QUICK: Final = plan_steps(False, False, False)  # ("size", "parts", "check", "report")
 VIEW: Final = AgentRunView("converged", run_id="r1")
 TIMEOUT_S: Final[float] = 10.0
+MAX_WATCHED_CHUNKS: Final[int] = 500  # at 0.02 s a heartbeat, 10 s: far past the worker taking its next job
 
 
 def _wait(job: Job, timeout: float = TIMEOUT_S) -> tuple[JobEvent, ...]:
     """Block until the job's terminal event (bounded); return all its events."""
     assert job.wait_finished(timeout), "job did not finish in time"
     return job.events_after(-1)
+
+
+def _exact_error(event: JobEvent) -> dict:
+    """An error event's data without its elapsed time, which must be a number for a job that started."""
+    assert event.data["elapsed_s"] >= 0.0
+    return {k: v for k, v in event.data.items() if k != "elapsed_s"}
 
 
 def test_step_events_come_from_the_step_tracker():
@@ -35,14 +42,17 @@ def test_step_events_come_from_the_step_tracker():
         h.progress("unmapped line")
         return VIEW
     events = _wait(jobs.get(jobs.submit(work, QUICK)))
-    assert [e.kind for e in events] == ["queued", "started", "step", "done"]
+    assert [e.kind for e in events] == ["queued", "started", "step", "log", "done"]  # the unmapped line is a log
+    assert dict(events[3].data)["text"] == "unmapped line"
     step = events[2].data
     assert (step["step_id"], step["index"], step["total"]) == ("size", 1, 4)
     assert step["label"].startswith("Step 1 of 4: sizing the aircraft · 0:0")
     assert step["text"] == "sizing the aircraft" and step["raw"] == "run_sizing (iteration 0, overrides none)"
-    assert [e.seq for e in events] == [0, 1, 2, 3]
+    assert [e.seq for e in events] == [0, 1, 2, 3, 4]
     assert dict(events[0].data) == {"position": 0}
-    assert dict(events[3].data) == {"run_id": "r1", "status": "converged", "message": None}
+    done = dict(events[4].data)
+    assert done.pop("elapsed_s") >= 0.0
+    assert done == {"run_id": "r1", "status": "converged", "message": None, "status_label": "Works"}
     jobs.shutdown(wait=True)
 
 
@@ -148,7 +158,7 @@ def test_unexpected_exception_is_generic_and_the_worker_survives():  # Review Fo
         raise KeyError("/secret/path")
     jobs = JobManager()
     first, second = jobs.get(jobs.submit(bad, QUICK)), jobs.get(jobs.submit(lambda h: VIEW, QUICK))
-    assert dict(_wait(first)[-1].data) == {"error": "internal", "message": INTERNAL_MESSAGE}
+    assert _exact_error(_wait(first)[-1]) == {"error": "internal", "message": INTERNAL_MESSAGE}
     assert _wait(second)[-1].kind == "done"
     jobs.shutdown(wait=True)
 
@@ -157,7 +167,10 @@ def test_done_message_comes_back_verbatim():
     view = AgentRunView("clarification", message="Which [x](http://evil)\nrange?")
     jobs = JobManager()
     last = _wait(jobs.get(jobs.submit(lambda h: view, QUICK)))[-1]
-    assert dict(last.data) == {"run_id": None, "status": "clarification", "message": "Which [x](http://evil)\nrange?"}
+    assert last.data["elapsed_s"] >= 0.0
+    assert {k: v for k, v in last.data.items() if k != "elapsed_s"} == {
+        "run_id": None, "status": "clarification", "message": "Which [x](http://evil)\nrange?",
+        "status_label": "Needs more information"}
     jobs.shutdown(wait=True)
 
 
@@ -257,9 +270,49 @@ def test_stream_sends_live_events_and_heartbeats_and_stops_on_disconnect():
     assert entered.wait(TIMEOUT_S)
     chunks = asyncio.run(_collect(job, disconnect_after=3, heartbeat_s=0.0))
     assert chunks[:2] == [format_sse(e) for e in job.events_after(-1)[:2]]  # queued, started
-    assert HEARTBEAT in chunks[2:] and all(c == HEARTBEAT for c in chunks[2:])
+    assert chunks[2:] and all(_is_clock(c) for c in chunks[2:])  # a running job's heartbeat is a clock reading
     gate.set()
     _wait(job)
+    jobs.shutdown(wait=True)
+
+
+def _is_clock(chunk: str) -> bool:
+    return chunk.startswith("event: clock\ndata: {\"elapsed_s\": ") and "id:" not in chunk
+
+
+def test_format_clock_is_one_block_without_an_id():
+    assert format_clock(12.34) == 'event: clock\ndata: {"elapsed_s": 12.3}\n\n'
+
+
+def test_a_connection_gets_the_clock_after_the_replay():
+    gate, stepped = threading.Event(), threading.Event()
+    def blocking(h: RunHooks) -> AgentRunView:
+        h.progress("match_cots: selecting catalog components")
+        stepped.set()
+        gate.wait(TIMEOUT_S)
+        return VIEW
+    jobs = JobManager()
+    job = jobs.get(jobs.submit(blocking, QUICK))
+    assert stepped.wait(TIMEOUT_S)
+    chunks = asyncio.run(_collect(job, disconnect_after=1))
+    first_blocks = [c.split("\n")[0] for c in chunks]
+    assert first_blocks == ["id: 0", "id: 1", "id: 2", "event: clock"]
+    assert [c.split("\n")[1] for c in chunks[:3]] == ["event: queued", "event: started", "event: step"]
+    assert _is_clock(chunks[3])
+    gate.set()
+    _wait(job)
+    jobs.shutdown(wait=True)
+
+
+def test_heartbeats_become_clock_readings_once_the_job_runs():
+    jobs, running, gate = _blocked_manager()
+    queued = jobs.get(jobs.submit(lambda h: VIEW, QUICK))
+    waiting = asyncio.run(_collect(queued, disconnect_after=3, heartbeat_s=0.0))
+    assert waiting[1:] == [HEARTBEAT] * (len(waiting) - 1) and len(waiting) > 1  # queued: no clock, only comments
+    live = asyncio.run(_collect(running, disconnect_after=3, heartbeat_s=0.0))
+    assert HEARTBEAT not in live and sum(_is_clock(c) for c in live) >= 2
+    gate.set()
+    _wait(running)
     jobs.shutdown(wait=True)
 
 
@@ -302,7 +355,8 @@ def test_queued_jobs_cancelled_at_shutdown_end_with_an_error():  # M2
     try:
         assert queued.wait_finished(TIMEOUT_S) and queued.state == "error"
         assert [e.kind for e in queued.events_after(-1)] == ["queued", "error"]
-        assert dict(queued.events_after(-1)[-1].data) == {"error": "internal", "message": SERVER_STOPPED_MESSAGE}
+        assert dict(queued.events_after(-1)[-1].data) == {"error": "internal", "message": SERVER_STOPPED_MESSAGE,
+                                                          "elapsed_s": None}
     finally:
         gate.set()
     jobs.shutdown(wait=True)
@@ -336,5 +390,193 @@ def test_a_base_exception_in_a_job_is_logged_and_ends_the_job(exc_type, caplog):
         job = jobs.get(jobs.submit(work, QUICK))
         last = _wait(job)[-1]
         jobs.shutdown(wait=True)
-    assert dict(last.data) == {"error": "internal", "message": INTERNAL_MESSAGE}
+    assert _exact_error(last) == {"error": "internal", "message": INTERNAL_MESSAGE}
     assert exc_type.__name__ in caplog.text
+
+
+# --- Phase 3 task 2: the plan, log lines, stage cards, the verdict label and the clock --------------------------
+
+def _run_to_end(work=lambda h: VIEW, steps=QUICK, **kwargs) -> Job:
+    jobs = JobManager()
+    job = jobs.get(jobs.submit(work, steps, **kwargs))
+    _wait(job)
+    jobs.shutdown(wait=True)
+    return job
+
+
+def test_started_carries_the_step_plan():
+    job = _run_to_end(steps=("size", "parts", "check", "report"))
+    started = next(e for e in job.events_after(-1) if e.kind == "started")
+    assert started.data["steps"][1] == {"step_id": "parts", "text": "picking parts"}
+    assert [s["step_id"] for s in started.data["steps"]] == ["size", "parts", "check", "report"]
+
+
+def test_lines_that_do_not_change_the_step_become_log_events():
+    def work(h: RunHooks) -> AgentRunView:
+        h.progress("run_sizing (iteration 0, overrides none)")
+        h.progress("Estimating the BOM cost from the price list")
+        return VIEW
+    events = _run_to_end(work).events_after(-1)
+    tail = [(e.kind, e.data.get("text")) for e in events if e.kind in ("step", "log")][-1]
+    assert tail == ("log", "Estimating the BOM cost from the price list")
+    log = next(e for e in events if e.kind == "log")
+    assert log.data["elapsed_s"] >= 0.0 and set(log.data) == {"text", "elapsed_s"}
+
+
+def test_stage_events_carry_the_card_and_a_failing_describer_never_stops_the_run(caplog):
+    def describe(run_id: str, name: str) -> Optional[dict[str, Any]]:
+        if name == "bom.json":
+            raise ValueError("bad file")
+        return {"title": "Sizing"}
+    def work(h: RunHooks) -> AgentRunView:
+        h.on_artifact("r1", "sizing.json")
+        h.on_artifact("r1", "bom.json")
+        return VIEW
+    with caplog.at_level(logging.ERROR, logger="src.api.jobs"):
+        events = _run_to_end(work, describe_stage=describe).events_after(-1)
+    stage = {e.data["name"]: e.data for e in events if e.kind == "stage"}
+    assert stage["sizing.json"]["card"] == {"title": "Sizing"} and stage["bom.json"]["card"] is None
+    assert events[-1].kind == "done" and "describe" in caplog.text.lower()
+
+
+def test_a_stage_without_a_describer_has_no_card():
+    def work(h: RunHooks) -> AgentRunView:
+        h.on_artifact("r1", "sizing.json")
+        return VIEW
+    stage = next(e for e in _run_to_end(work).events_after(-1) if e.kind == "stage")
+    assert stage.data["card"] is None
+
+
+def test_done_carries_the_verdict_label_and_the_elapsed_time():
+    done = _run_to_end().events_after(-1)[-1]
+    assert done.data["status_label"] == "Works" and done.data["elapsed_s"] >= 0.0
+
+
+def test_a_clarification_done_reads_needs_more_information():
+    done = _run_to_end(lambda h: AgentRunView("clarification", message="Which range?")).events_after(-1)[-1]
+    assert done.data["status_label"] == "Needs more information"
+
+
+def test_an_unlisted_status_is_its_own_label():
+    done = _run_to_end(lambda h: AgentRunView("odd_status")).events_after(-1)[-1]
+    assert done.data["status_label"] == "odd_status"
+
+
+def test_elapsed_is_none_before_start_and_frozen_after_the_end():
+    now = [100.0]
+    job = Job("j", clock=lambda: now[0])
+    assert job.elapsed_s() is None
+    job.start(QUICK)
+    now[0] = 103.0
+    assert job.elapsed_s() == 3.0  # live while running
+    now[0] = 105.0
+    assert job.finish("done", {"run_id": None, "status": "converged", "message": None}) == 5.0
+    now[0] = 500.0
+    assert job.elapsed_s() == 5.0
+    assert job.events_after(-1)[-1].data["elapsed_s"] == 5.0
+
+
+def test_unfinished_lists_queued_and_running_jobs_in_submit_order():
+    jobs, running, gate = _blocked_manager()
+    queued = jobs.get(jobs.submit(lambda h: VIEW, QUICK))
+    try:
+        assert jobs.unfinished() == (running, queued)
+    finally:
+        gate.set()
+    _wait(queued)
+    jobs.shutdown(wait=True)
+    assert jobs.unfinished() == ()
+
+
+def test_the_mission_name_travels_on_the_job():
+    jobs = JobManager()
+    job = jobs.get(jobs.submit(lambda h: VIEW, QUICK, mission_name="Survey drone"))
+    assert job.mission_name == "Survey drone"
+    assert jobs.get(jobs.submit(lambda h: VIEW, QUICK)).mission_name == ""
+    jobs.shutdown(wait=True)
+
+
+# --- task 2 review: bounded log events, card must serialise ------------------------------------------------------
+
+def test_a_long_log_line_is_truncated_with_an_ellipsis():
+    def work(h: RunHooks) -> AgentRunView:
+        h.progress("x" * (LOG_LINE_MAX_CHARS * 3))
+        return VIEW
+    text = next(e for e in _run_to_end(work).events_after(-1) if e.kind == "log").data["text"]
+    assert len(text) == LOG_LINE_MAX_CHARS and text.endswith("…")
+
+
+def test_log_events_are_capped_and_the_cap_never_drops_steps_stages_or_the_end():
+    def work(h: RunHooks) -> AgentRunView:
+        for i in range(LOG_EVENTS_MAX + 5):
+            h.progress(f"line {i}")
+        h.progress("run_sizing (iteration 0, overrides none)")
+        h.on_artifact("r1", "sizing.json")
+        return VIEW
+    events = _run_to_end(work).events_after(-1)
+    logs = [e.data["text"] for e in events if e.kind == "log"]
+    assert len(logs) == LOG_EVENTS_MAX + 1 and logs[-1] == LOG_OMITTED_TEXT and logs[-2] == f"line {LOG_EVENTS_MAX - 1}"
+    assert [e.kind for e in events][-3:] == ["step", "stage", "done"]
+
+
+def test_a_card_that_is_not_json_becomes_none_and_the_run_goes_on(caplog):
+    def work(h: RunHooks) -> AgentRunView:
+        h.on_artifact("r1", "sizing.json")
+        return VIEW
+    with caplog.at_level(logging.ERROR, logger="src.api.jobs"):
+        events = _run_to_end(work, describe_stage=lambda r, n: {"title": {1, 2}}).events_after(-1)
+    assert next(e for e in events if e.kind == "stage").data["card"] is None
+    assert events[-1].kind == "done" and "describe" in caplog.text.lower()
+
+
+def test_a_job_summary_is_one_snapshot_and_none_once_the_job_has_finished():
+    jobs, running, gate = _blocked_manager()
+    queued = jobs.get(jobs.submit(lambda h: VIEW, QUICK, mission_name="Q"))
+    assert queued.unfinished_summary() == {"job_id": queued.job_id, "state": "queued", "run_id": None,
+                                           "mission_name": "Q"}
+    assert running.unfinished_summary()["state"] == "running"
+    gate.set()
+    _wait(queued)
+    assert running.unfinished_summary() is None and queued.unfinished_summary() is None
+    jobs.shutdown(wait=True)
+
+
+def test_no_clock_comes_between_heartbeats_and_only_one_follows_the_replay():
+    jobs, running, gate = _blocked_manager()
+    chunks = asyncio.run(_collect_timed(running, disconnect_after=3, poll_s=0.01, heartbeat_s=60.0))
+    assert [c.split("\n")[1] for c in chunks[:2]] == ["event: queued", "event: started"]
+    assert [_is_clock(c) for c in chunks] == [False, False, True] and len(chunks) == 3
+    gate.set()
+    jobs.shutdown(wait=True)
+
+
+def test_a_job_that_starts_mid_stream_switches_from_keep_alive_to_clock():
+    jobs, running, gate = _blocked_manager()
+    own_gate = threading.Event()
+    queued = jobs.get(jobs.submit(lambda h: own_gate.wait(TIMEOUT_S) and VIEW, QUICK))
+    async def watch() -> list[str]:
+        seen: list[str] = []
+        async def never() -> bool:
+            return False
+        async for chunk in job_stream(queued, never, poll_s=0.01, heartbeat_s=0.02):
+            seen.append(chunk)
+            if chunk == HEARTBEAT and not gate.is_set():
+                gate.set()  # the worker moves on to the queued job
+            if _is_clock(chunk):
+                break
+            assert len(seen) < MAX_WATCHED_CHUNKS, "still no clock after the worker was freed: heartbeats never became clocks"
+        return seen
+    seen = asyncio.run(watch())
+    assert seen[-1] != HEARTBEAT and _is_clock(seen[-1]) and HEARTBEAT in seen[1:-1]
+    assert not any(_is_clock(c) for c in seen[:-1])
+    own_gate.set()
+    _wait(queued)
+    jobs.shutdown(wait=True)
+
+
+async def _collect_timed(job: Job, disconnect_after: int, poll_s: float, heartbeat_s: float) -> list[str]:
+    calls = [0]
+    async def is_disconnected() -> bool:
+        calls[0] += 1
+        return calls[0] > disconnect_after
+    return [c async for c in job_stream(job, is_disconnected, poll_s=poll_s, heartbeat_s=heartbeat_s)]

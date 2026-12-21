@@ -3,7 +3,9 @@
  * (tests/test_web_fixtures.py fails when they go stale); everything else here is hand-made.
  */
 import { asReferences, asSchema } from "../../api/guards";
-import type { Meta, ParseResponse, Reference, RunPage, Schema } from "../../api/types";
+import { toStreamItem } from "../../api/jobEventGuards";
+import type { JobEvent, Meta, ParseResponse, Reference, RunPage, Schema } from "../../api/types";
+import jobEventsJson from "./job_events.json";
 import referencesJson from "./references.json";
 import schemaJson from "./schema.json";
 
@@ -119,4 +121,20 @@ export function parseResponse(overrides: Partial<ParseResponse>): ParseResponse 
     clarification: null,
     ...overrides,
   };
+}
+
+/** The raw events of a whole fixture run (seq 0..20), exactly as the server's JSON has them. */
+export const RAW_JOB_EVENTS: readonly { seq: number; kind: string; data: unknown }[] = jobEventsJson;
+
+/** The same events after the guard, as the app sees them. */
+export const JOB_EVENTS: JobEvent[] = RAW_JOB_EVENTS.map((raw) => {
+  const read = toStreamItem({ id: String(raw.seq), event: raw.kind, data: JSON.stringify(raw.data) });
+  if (read === null || read.kind === "clock") throw new Error(`fixture event ${raw.seq} did not read`);
+  return read;
+});
+
+/** An SSE body formatted as `format_sse` does: `id`, `event`, `data` lines and a blank line per event, then `tail`. */
+export function sseBody(events: readonly { seq: number; kind: string; data: unknown }[], tail = ""): string {
+  const blocks = events.map((e) => `id: ${e.seq}\nevent: ${e.kind}\ndata: ${JSON.stringify(e.data)}\n\n`);
+  return blocks.join("") + tail;
 }

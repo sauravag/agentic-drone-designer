@@ -4,8 +4,10 @@ Each job keeps an append-only event log (queued, started, step, stage, done | er
 replay from the start while the worker appends; parse, chat and explore calls use a small side pool instead.
 Jobs live in memory only; the oldest finished jobs are dropped beyond `max_finished`.
 """
+import json
 import logging
 import threading
+import time
 import uuid
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -18,21 +20,28 @@ from src import pipeline
 from src.agent import providers
 from src.agent.nodes import ArtifactCallback
 from src.api.errors import INTERNAL_MESSAGE
-from src.ui.agent_service import AgentRunView
-from src.ui.progress import StepId, StepTracker
+from src.ui.agent_service import STATUS_CLARIFY, AgentRunView
+from src.ui.progress import STEP_LABELS, StepId, StepTracker
+from src.ui.results_summary import VERDICT_LABELS
+from src.ui.run_folder import STATUS_LABELS
 
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
-EventKind = Literal["queued", "started", "step", "stage", "done", "error"]
+EventKind = Literal["queued", "started", "step", "log", "stage", "done", "error"]
 JobState = Literal["queued", "running", "done", "error"]
 TERMINAL_KINDS: Final[frozenset[str]] = frozenset({"done", "error"})
 SIDE_POOL_WORKERS: Final[int] = 2
 MAX_FINISHED_JOBS: Final[int] = 20
 MAX_QUEUED_JOBS: Final[int] = 5  # waiting, not counting the running job
 SERVER_STOPPED_MESSAGE: Final[str] = "The server stopped before this run finished."
+# UI robustness limits, not engineering figures: they keep one chatty run from flooding a job's log and its stream.
+LOG_LINE_MAX_CHARS: Final[int] = 500
+LOG_EVENTS_MAX: Final[int] = 500  # per job; steps, stages and the terminal event are never counted or dropped
+LOG_OMITTED_TEXT: Final[str] = "Further log lines omitted"
+NEEDS_INFO_LABEL: Final[str] = VERDICT_LABELS["needs_info"]
 _STATE_OF_KIND: Final[Mapping[str, JobState]] = MappingProxyType({
-    "queued": "queued", "started": "running", "step": "running", "stage": "running", "done": "done",
+    "queued": "queued", "started": "running", "step": "running", "log": "running", "stage": "running", "done": "done",
     "error": "error"})
 
 
@@ -51,6 +60,8 @@ class RunHooks:
 
 
 DesignWork = Callable[[RunHooks], AgentRunView]
+# (run_id, file_name) -> the stage's card as JSON, or None when the file has no card
+StageDescriber = Callable[[str, str], Optional[Mapping[str, Any]]]
 
 
 class JobQueueFull(Exception):
@@ -61,11 +72,21 @@ def _noop(_: str) -> None:
     return None
 
 
+def _no_card(_run_id: str, _name: str) -> Optional[Mapping[str, Any]]:
+    return None
+
+
 class Job:
     """One design run's event log. Thread-safe: the worker appends while stream readers replay."""
 
-    def __init__(self, job_id: str, closed: Optional[threading.Event] = None) -> None:
+    def __init__(self, job_id: str, closed: Optional[threading.Event] = None, mission_name: str = "",
+                 clock: Callable[[], float] = time.monotonic) -> None:
         self.job_id: str = job_id
+        self.mission_name: str = mission_name
+        self._clock: Callable[[], float] = clock
+        self._tracker: Optional[StepTracker] = None  # set when the worker starts the job; owns the clock start
+        self._final_elapsed_s: Optional[float] = None
+        self._log_count: int = 0
         self._closed: threading.Event = closed if closed is not None else threading.Event()
         self._cond: threading.Condition = threading.Condition()
         self._events: list[JobEvent] = []
@@ -86,6 +107,38 @@ class Job:
         with self._cond:
             return self._run_id
 
+    def unfinished_summary(self) -> Optional[dict[str, Any]]:
+        """The job's listing row, read in one snapshot, or None once it has finished (so a row is never stale)."""
+        with self._cond:
+            state = _STATE_OF_KIND[self._events[-1].kind]
+            if state not in ("queued", "running"):
+                return None
+            return {"job_id": self.job_id, "state": state, "run_id": self._run_id, "mission_name": self.mission_name}
+
+    def elapsed_s(self) -> Optional[float]:
+        """None before `started`, live while running, frozen at the terminal event (the tracker's own clock)."""
+        with self._cond:
+            if self._final_elapsed_s is not None or self._tracker is None:
+                return self._final_elapsed_s
+            return self._tracker.elapsed_s()
+
+    def start(self, steps: tuple[StepId, ...]) -> StepTracker:
+        """Begin the job: the clock starts here, and `started` carries the step plan."""
+        with self._cond:
+            self._tracker = StepTracker(steps, clock=self._clock)
+            tracker = self._tracker
+        self.append("started", {"steps": [{"step_id": s, "text": STEP_LABELS[s]} for s in steps]})
+        return tracker
+
+    def finish(self, kind: EventKind, data: Mapping[str, Any]) -> Optional[float]:
+        """Freeze the elapsed time and append the terminal event with it; returns the elapsed seconds."""
+        with self._cond:
+            if self._tracker is not None:
+                self._final_elapsed_s = self._tracker.elapsed_s()
+            elapsed = self._final_elapsed_s
+            self._append_locked(kind, {**data, "elapsed_s": elapsed})
+            return elapsed
+
     def events_after(self, seq: int) -> tuple[JobEvent, ...]:
         """Events with a seq greater than `seq`; -1 gives them all. A snapshot: later appends do not change it."""
         with self._cond:
@@ -99,11 +152,26 @@ class Job:
     def _is_finished(self) -> bool:  # called with the condition held
         return bool(self._events) and self._events[-1].kind in TERMINAL_KINDS
 
-    def _append(self, kind: EventKind, data: Mapping[str, Any]) -> None:
+    def append(self, kind: EventKind, data: Mapping[str, Any]) -> None:
         with self._cond:
-            # seq is the list index, assigned under the lock, so every replay is a gap-free prefix
-            self._events.append(JobEvent(len(self._events), kind, MappingProxyType(dict(data))))
-            self._cond.notify_all()
+            self._append_locked(kind, data)
+
+    def append_log(self, text: str, elapsed_s: float) -> None:
+        """A `log` event, its line truncated; past LOG_EVENTS_MAX one notice is added and later lines are dropped."""
+        with self._cond:
+            if self._log_count > LOG_EVENTS_MAX:
+                return
+            if self._log_count == LOG_EVENTS_MAX:
+                text = LOG_OMITTED_TEXT
+            elif len(text) > LOG_LINE_MAX_CHARS:
+                text = text[:LOG_LINE_MAX_CHARS - 1] + "…"
+            self._log_count += 1
+            self._append_locked("log", {"text": text, "elapsed_s": elapsed_s})
+
+    def _append_locked(self, kind: EventKind, data: Mapping[str, Any]) -> None:
+        # seq is the list index, assigned under the lock, so every replay is a gap-free prefix
+        self._events.append(JobEvent(len(self._events), kind, MappingProxyType(dict(data))))
+        self._cond.notify_all()
 
     def _claim_run(self, run_id: str) -> bool:
         """Record the run folder; True only the first time, so the folder callback fires once per job."""
@@ -131,16 +199,17 @@ class JobManager:
         self._closed: threading.Event = threading.Event()
 
     def submit(self, work: DesignWork, steps: tuple[StepId, ...],
-               on_run_folder: Callable[[str], None] = _noop) -> str:
+               on_run_folder: Callable[[str], None] = _noop, describe_stage: StageDescriber = _no_card,
+               mission_name: str = "") -> str:
         """Queue a design; JobQueueFull when MAX_QUEUED_JOBS already wait (RuntimeError once shut down)."""
-        job = Job(uuid.uuid4().hex, self._closed)
+        job = Job(uuid.uuid4().hex, self._closed, mission_name)
         with self._lock:
             waiting = self._pending - (0 if self._running is None else 1)
             if waiting >= MAX_QUEUED_JOBS:
                 raise JobQueueFull(f"{waiting} designs are already waiting for the current run.")
             # `queued` goes in before the worker can see the job, so it is always seq 0
-            job._append("queued", {"position": self._pending})
-            future = self._design.submit(self._run, job, work, steps, on_run_folder)  # raises once shut down
+            job.append("queued", {"position": self._pending})
+            future = self._design.submit(self._run, job, work, steps, on_run_folder, describe_stage)  # raises once shut down
             self._pending += 1
             self._jobs[job.job_id] = job
         # Outside the lock: a future already cancelled runs the callback here, and the callback takes the lock.
@@ -150,6 +219,11 @@ class JobManager:
     def get(self, job_id: str) -> Optional[Job]:
         with self._lock:
             return self._jobs.get(job_id)
+
+    def unfinished(self) -> tuple[Job, ...]:
+        """Queued and running jobs, in submit order."""
+        with self._lock:
+            return tuple(job for job in self._jobs.values() if job.state in ("queued", "running"))
 
     def active_run_id(self) -> Optional[str]:
         with self._lock:
@@ -177,17 +251,16 @@ class JobManager:
             self._side.shutdown(wait=True)
 
     def _run(self, job: Job, work: DesignWork, steps: tuple[StepId, ...],
-             on_run_folder: Callable[[str], None]) -> None:
+             on_run_folder: Callable[[str], None], describe_stage: StageDescriber) -> None:
         """The worker's body. It never raises, so the worker thread always goes on to the next job."""
         with self._lock:
             self._running = job
         kind: EventKind = "error"
         data: Mapping[str, Any] = {"error": "internal", "message": INTERNAL_MESSAGE}
         try:
-            job._append("started", {})
-            tracker = StepTracker(steps)  # the clock starts when the worker picks the job up, not at submit
+            tracker = job.start(steps)  # the clock starts when the worker picks the job up, not at submit
             hooks = RunHooks(progress=partial(self._on_progress, job, tracker),
-                             on_artifact=partial(self._on_artifact, job, on_run_folder))
+                             on_artifact=partial(self._on_artifact, job, on_run_folder, describe_stage))
             kind, data = "done", _done_data(work(hooks))
         except (pipeline.PipelineError, providers.LLMConfigError) as exc:
             kind, data = "error", {"error": "not_started", "message": str(exc)}
@@ -205,7 +278,7 @@ class JobManager:
             while len(self._finished) > self._max_finished:
                 self._jobs.pop(self._finished.popleft(), None)
         # Last, so a reader that sees the terminal event also sees the bookkeeping above.
-        job._append(kind, data)
+        job.finish(kind, data)
 
     def _on_cancelled(self, job: Job, future: "Future[None]") -> None:
         """A queued job dropped by `shutdown` never ran: give it its terminal event."""
@@ -216,21 +289,36 @@ class JobManager:
     def _on_progress(job: Job, tracker: StepTracker, message: str) -> None:
         update = tracker.step_update(message)
         if update is None:
+            job.append_log(message, tracker.elapsed_s())
             return
-        job._append("step", {"step_id": update.step_id, "index": update.index, "total": update.total,
+        job.append("step", {"step_id": update.step_id, "index": update.index, "total": update.total,
                              "label": update.label, "text": update.text, "elapsed_s": update.elapsed_s,
                              "raw": message})
 
     @staticmethod
-    def _on_artifact(job: Job, on_run_folder: Callable[[str], None], run_id: str, name: str) -> None:
+    def _on_artifact(job: Job, on_run_folder: Callable[[str], None], describe_stage: StageDescriber,
+                     run_id: str, name: str) -> None:
         if job._claim_run(run_id):
             try:
                 on_run_folder(run_id)
             except Exception:
                 logger.exception("Run folder callback failed for job %s (run %s)", job.job_id, run_id)
-        job._append("stage", {"run_id": run_id, "name": name})
+        try:
+            card = describe_stage(run_id, name)
+            json.dumps(card)  # the card goes out as SSE JSON, so one that cannot serialise is no card
+        except Exception:
+            logger.exception("Could not describe stage %s of run %s (job %s)", name, run_id, job.job_id)
+            card = None
+        job.append("stage", {"run_id": run_id, "name": name, "card": card})
 
 
 def _done_data(view: AgentRunView) -> dict[str, Any]:
     message: Optional[str] = view.message or None
-    return {"run_id": view.run_id, "status": view.status, "message": message}
+    return {"run_id": view.run_id, "status": view.status, "message": message, "status_label": _status_label(view.status)}
+
+
+def _status_label(status: str) -> str:
+    """The verdict's words for a finished status; a question reads as needing information, an unknown one as itself."""
+    if status == STATUS_CLARIFY:
+        return NEEDS_INFO_LABEL
+    return STATUS_LABELS.get(status, status)

@@ -182,7 +182,7 @@ def _rebased_record(data: dict[str, Any], run_dir: Path, model: type[_Model],
     return data | updates
 
 
-def _load_stage(run_dir: Path, name: str, model: type[_Model], path_fields: tuple[str, ...] = ()) -> Optional[_Model]:
+def load_stage(run_dir: Path, name: str, model: type[_Model], path_fields: tuple[str, ...] = ()) -> Optional[_Model]:
     """The stage file validated as `model` (through normal validation, after rebasing its path fields)."""
     data = read_json(run_dir / name)
     if data is None:
@@ -296,29 +296,29 @@ def load_run_view(run_dir: Path) -> AgentRunView:
     status = summary_status(summary)
     facts: Mapping[str, Any] = summary or {}
     log, gates = _last_gates(run_dir)
-    fcs = _load_stage(run_dir, "fcs.json", FCSArtifacts, FCS_PATH_FIELDS)
-    fabrication = _load_stage(run_dir, "fabrication.json", FabricationSettings)
+    fcs = load_stage(run_dir, "fcs.json", FCSArtifacts, FCS_PATH_FIELDS)
+    fabrication = load_stage(run_dir, "fabrication.json", FabricationSettings)
     report_name = _optional_text(facts.get("report"))
     return AgentRunView(
         status=status, message=FAILED_RUN_MESSAGE if status == STATUS_ERROR else None,
         run_id=run_dir.name, out_dir=run_dir, requirements=requirements,
-        sizing=_load_stage(run_dir, "sizing.json", SizingOutput),
-        bom=_load_stage(run_dir, "bom.json", SelectedBOM),
-        aero=_load_stage(run_dir, "aero.json", AeroStabilityOutput),
-        cad=_load_stage(run_dir, "cad.json", CADArtifacts, CAD_PATH_FIELDS),
+        sizing=load_stage(run_dir, "sizing.json", SizingOutput),
+        bom=load_stage(run_dir, "bom.json", SelectedBOM),
+        aero=load_stage(run_dir, "aero.json", AeroStabilityOutput),
+        cad=load_stage(run_dir, "cad.json", CADArtifacts, CAD_PATH_FIELDS),
         fcs=fcs,
         iterations=_count(facts.get("iterations")), warnings=_strings(facts.get("warnings")),
         assumptions=(*_retired_payload_notes(run_dir), *_strings(facts.get("assumption_notes"))),
         gates=gates_with_flight_gust(gates, fcs), critic_log=log,  # a passing gust run's row too (Task 16)
         report_path=run_dir / report_name if report_name else None, used_llm=bool(facts.get("used_llm", False)),
-        design_assumptions=(_load_stage(run_dir, "assumptions.json", DesignAssumptions)
+        design_assumptions=(load_stage(run_dir, "assumptions.json", DesignAssumptions)
                             or DEFAULT_ASSUMPTIONS),
         fabrication=fabrication or DEFAULT_FABRICATION, fabrication_recorded=fabrication is not None,
         explorer_mode=_optional_text(facts.get("explorer_mode")) or "none",
         options=_dicts(read_json(run_dir / "options.json")),
         options_explanation=_optional_text(facts.get("options_explanation")),
         explorer_note=_optional_text(facts.get("explorer_note")), lineage=_lineage(facts),
-        cost=_load_stage(run_dir, "cost.json", CostEstimate), sizing_overrides=_overrides(facts),
+        cost=load_stage(run_dir, "cost.json", CostEstimate), sizing_overrides=_overrides(facts),
         propulsion_pinned=_pinned_powertrain(facts),
         run_stages=run_stages_of(facts), non_convergence=_optional_text(facts.get("non_convergence")),
         validation_errors=_strings(facts.get("validation_errors")))

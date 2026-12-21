@@ -88,7 +88,7 @@ function isAbortError(error: unknown): boolean {
 }
 
 /** The parsed body, or undefined when it is not JSON (an HTML error page from a proxy, an empty body, ...). */
-async function readJson(response: Response): Promise<unknown> {
+export async function readJson(response: Response): Promise<unknown> {
   try {
     return (await response.json()) as unknown;
   } catch {
@@ -96,7 +96,8 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-function errorFromResponse(status: number, body: unknown): ApiRequestError {
+/** The error for a non-2xx answer: the envelope's own words, else a fixed sentence for the status. */
+export function errorFromResponse(status: number, body: unknown): ApiRequestError {
   const envelope = asErrorEnvelope(body);
   if (envelope === null) {
     const message = status >= FIRST_SERVER_ERROR_STATUS ? SERVER_FAULT_MESSAGE : `The server answered ${status}.`;

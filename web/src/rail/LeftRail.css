@@ -123,6 +123,21 @@
   font-size: 11.5px;
 }
 
+.rail-watch {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--line2);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.rail-watch:hover {
+  background: var(--card2);
+}
+
 .rail-dot {
   flex: none;
   width: 7px;

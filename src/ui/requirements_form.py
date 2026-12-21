@@ -9,7 +9,7 @@ import streamlit as st
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec
 from src.schemas.requirements import (
     ARK_JETSON_PAB, BUILT_UP_WING, CUSTOM_PAYLOAD, EPP_LAYOUTS, LAYOUT_LABELS, WING_MATERIAL_LABELS)
-from src.ui import form_sync, presenters
+from src.ui import form_sync, payload_form, presenters
 from src.ui.field_help import FIELD_HELP
 from src.ui.form_choices import AIRFRAMES, GROUPS, LAUNCHES, LAYOUTS, PROPULSION, SENSOR_TYPES  # noqa: F401 (re-exported)
 from src.ui.review_widgets import choice_label
@@ -44,7 +44,7 @@ def _payload_inputs() -> None:
     if (note := presenters.dropped_sensor_note(st.session_state)) is not None:
         st.caption(note)
     _number_inputs("Payload")
-    st.caption(presenters.PAYLOAD_CAPTION)
+    st.caption(payload_form.PAYLOAD_CAPTION)
 
 
 def _configuration_inputs() -> None:

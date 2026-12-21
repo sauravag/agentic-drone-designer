@@ -3,6 +3,7 @@ import type { DepthOption, RunDepth } from "../api/types";
 import type { ParseKind } from "../composer/useMissionChat";
 import { assumptionInputId, type AssumptionGroupModel } from "../sheet/assumptionModel";
 import { fieldInputId, type SheetModel } from "../sheet/sheetModel";
+import { countOf } from "../format/text";
 
 export const NO_DEPTH_MESSAGE = "No depth can run on this machine.";
 export const PARSE_PENDING_REASON = "Waiting for the description to be read…";
@@ -25,7 +26,7 @@ export function designBlocker(
 ): string | null {
   if (parsePending === "send") return PARSE_PENDING_REASON;
   if (parsePending === "preview") return PREVIEW_PENDING_REASON;
-  if (invalidCount > 0) return `Fix ${invalidCount} field${invalidCount === 1 ? "" : "s"} on the sheet first.`;
+  if (invalidCount > 0) return `Fix ${countOf(invalidCount, "field")} on the sheet first.`;
   if (depth === null) return NO_DEPTH_MESSAGE;
   return null;
 }

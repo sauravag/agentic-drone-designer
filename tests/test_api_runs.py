@@ -6,7 +6,7 @@ from typing import Any, Final
 
 from src import pipeline
 from src.agent.parse_preview import FPV_CLARIFICATION
-from src.api.jobs import MAX_QUEUED_JOBS, RunHooks
+from src.api.jobs import MAX_QUEUED_JOBS, Job, RunHooks
 from src.api.run_service import PARSE_NOTE_MAX_CHARS, PARSE_NOTES_MAX, RunSpec
 from src.api.settings import ApiSettings
 from src.ui import agent_service
@@ -50,7 +50,15 @@ def test_a_quick_run_streams_steps_stages_and_done(tmp_path, catalog):
 def test_reconnect_replays_from_the_start(tmp_path, catalog):  # Review Focus 5
     with api_client(api_settings(tmp_path, catalog)) as client:
         job_id = _start(client)
-        assert job_events(client, job_id) == job_events(client, job_id)
+        first = [e for e in job_events(client, job_id) if e[0] != "clock"]  # a clock reading is not part of the log
+        assert first == [e for e in job_events(client, job_id) if e[0] != "clock"]
+        ids = [_ids(client, job_id) for _ in range(2)]
+    assert ids[0] == ids[1] == list(range(len(ids[0])))  # same ids, contiguous: a clock never takes one
+
+
+def _ids(client, job_id: str) -> list[int]:
+    with client.stream("GET", f"/api/jobs/{job_id}/events") as response:
+        return [int(line[len("id: "):]) for line in response.iter_lines() if line.startswith("id: ")]
 
 
 def test_parse_notes_and_origin_travel_with_the_run(tmp_path, catalog):
@@ -178,6 +186,66 @@ def test_unknown_job_is_404(tmp_path, catalog):
     with api_client(api_settings(tmp_path, catalog)) as client:
         response = client.get("/api/jobs/nope/events")
     assert (response.status_code, response.json()["error"]) == (404, "not_found")
+
+
+def test_unfinished_jobs_are_listed_with_their_mission_name(tmp_path, catalog):
+    gate, entered = threading.Event(), threading.Event()
+    def blocking(spec: RunSpec, settings: ApiSettings, hooks: RunHooks) -> AgentRunView:
+        entered.set()
+        gate.wait(TIMEOUT_S)
+        return AgentRunView("converged", run_id=None)
+    with api_client(api_settings(tmp_path, catalog), blocking) as client:
+        assert client.get("/api/jobs").json() == {"jobs": []}
+        job_id = _start(client)
+        assert entered.wait(TIMEOUT_S)
+        assert client.get("/api/jobs").json() == {"jobs": [{"job_id": job_id, "state": "running", "run_id": None,
+                                                            "mission_name": G1_ELECTRIC_FW.mission_name}]}
+        gate.set()
+        job_events(client, job_id)
+
+
+def test_a_quick_runs_stage_events_carry_cards(tmp_path, catalog):
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        events = job_events(client, _start(client))
+    cards = {d["name"]: d["card"] for k, d in events if k == "stage"}
+    assert cards["sizing.json"]["title"] == "Sizing" and cards["requirements.json"] is None
+
+
+def test_the_jobs_list_keeps_submit_order_and_drops_finished_jobs(tmp_path, catalog):
+    gate, entered = threading.Event(), threading.Event()
+    def blocking(spec: RunSpec, settings: ApiSettings, hooks: RunHooks) -> AgentRunView:
+        entered.set()
+        gate.wait(TIMEOUT_S)
+        return AgentRunView("converged", run_id=None)
+    with api_client(api_settings(tmp_path, catalog), blocking) as client:
+        first = _start(client)
+        assert entered.wait(TIMEOUT_S)
+        second = _start(client)
+        listed = client.get("/api/jobs").json()["jobs"]
+        assert [(j["job_id"], j["state"]) for j in listed] == [(first, "running"), (second, "queued")]
+        assert listed[1]["run_id"] is None
+        gate.set()
+        job_events(client, first)
+        job_events(client, second)
+        assert client.get("/api/jobs").json() == {"jobs": []}
+
+
+def test_a_job_whose_snapshot_says_finished_is_not_listed_even_if_its_state_still_reads_running(
+        tmp_path, catalog, monkeypatch):
+    gate, entered = threading.Event(), threading.Event()
+    def blocking(spec: RunSpec, settings: ApiSettings, hooks: RunHooks) -> AgentRunView:
+        entered.set()
+        gate.wait(TIMEOUT_S)
+        return AgentRunView("converged", run_id=None)
+    with api_client(api_settings(tmp_path, catalog), blocking) as client:
+        job_id = _start(client)
+        assert entered.wait(TIMEOUT_S)
+        assert [j["job_id"] for j in client.get("/api/jobs").json()["jobs"]] == [job_id]
+        monkeypatch.setattr(Job, "unfinished_summary", lambda self: None)  # it finished just after unfinished()
+        assert client.app.state.jobs.get(job_id).state == "running"
+        assert client.get("/api/jobs").json() == {"jobs": []}
+        gate.set()
+        job_events(client, job_id)
 
 
 def _spec_of(client_args, requirements, **extra) -> RunSpec:

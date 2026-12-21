@@ -15,6 +15,7 @@ STREAMLIT_FREE += ["src.api.jobs", "src.api.sse"]
 STREAMLIT_FREE += ["src.api.run_service", "src.api.routes_runs", "src.api.server", "src.api.request_guard",
                     "src.ui.run_index"]
 STREAMLIT_FREE += ["src.api.run_detail", "src.api.tables"]
+STREAMLIT_FREE += ["src.api.stage_cards"]
 STREAMLIT_FREE += ["src.agent.parse_note_fields"]
 
 

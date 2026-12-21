@@ -31,8 +31,7 @@ from src.tools.sizing.topology import EXPERIMENTAL_GROUP_NOTE, is_experimental_g
 from src.tools.structures.gust_loads import rating_warning
 from src.ui.cost_presenters import COST_COLUMN, cost_cell, cost_total_cell
 from src.ui.form_choices import UNSTATED
-from src.ui.payload_form import (PAYLOAD_CAPTION, SENSOR_DROPPED_NOTE, dropped_sensor_note,  # noqa: F401 (re-exported)
-                                  is_custom_sheet)
+from src.ui.payload_form import SENSOR_DROPPED_NOTE, dropped_sensor_note, is_custom_sheet  # noqa: F401 (re-exported)
 from src.ui.gust_presenters import (gust_case_rows, gust_flight_note, gust_summary_row,  # noqa: F401 (re-exported)
                                     kit_structure_rows, rated_flight_text, structure_estimates, structure_rows)
 from src.ui.plain_labels import FIELD_LABELS, FLIGHT_CONTROLLER_NAMES  # noqa: F401 (re-exported: the form's labels)
@@ -369,7 +368,7 @@ def fcs_rows(fcs: FCSArtifacts) -> list[dict[str, str]]:
     ]
     # a record saved before the steady offset was measured has no offset rows (not a 0 % that was never measured)
     entries: list[tuple[str, float, float, str]] = [(n, v, lim, u) for n, v, lim, u in candidates if v is not None]
-    rows = [{"Check": name, "Result": _fmt(value, unit), "Limit": f"< {_fmt(limit, unit)}",
+    rows = [{"Check": name, "Result": format_measure(value, unit), "Limit": f"< {format_measure(limit, unit)}",
              "Pass": "yes" if value < limit else "no"} for name, value, limit, unit in entries]
     rows.append({"Check": "Rate-gain scale / attempts", "Result": f"{fcs.gain_scale:.3f} / {fcs.attempts}",
                  "Limit": "", "Pass": "yes" if fcs.passed else "no"})
@@ -395,5 +394,6 @@ def _plant_row(case: PlantCaseResult) -> dict[str, str]:
     return {"Check": f"Plant: {case.case}", "Result": result, "Limit": "", "Pass": "yes" if passed else "no"}
 
 
-def _fmt(value: float, unit: str) -> str:
+def format_measure(value: float, unit: str) -> str:
+    """A measured value with its unit: a fraction prints as a percentage (unit "%"), anything else to 2 decimals."""
     return f"{value:.0%}" if unit == "%" else f"{value:.2f} {unit}"

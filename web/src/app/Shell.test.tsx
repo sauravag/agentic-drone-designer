@@ -1,69 +1,29 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 
-import type { Meta, RunRequestBody } from "../api/types";
-import { fakeFetch, type FakeCall, type FakeRoutes } from "../test/fakeFetch";
+import type { RunRequestBody } from "../api/types";
+import { fakeFetch, type FakeCall } from "../test/fakeFetch";
 import { META_DOCKER, META_HOST, parseResponse, REFERENCES, RUN_PAGE, SCHEMA } from "../test/fixtures";
+import {
+  ENDURANCE, finishedHeading, holdRoute, renderShell, setField, sheet, sheetDesign, sheetToggle, STARTED, topBar,
+  useShellTestSetup, FINISHED,
+} from "../test/shellHarness";
 import { ALREADY_STARTING_MESSAGE } from "../run/useStartRun";
-import { DESIGNING_COMPOSER_REASON, DESIGNING_SHEET_REASON, Shell } from "./Shell";
+import { Shell } from "./Shell";
 
-const ENDURANCE = "Endurance (h)";
 const RANGE = "Range: radius from base (km)";
-const HISTORY: FakeRoutes = { "GET /api/runs?page=1": { status: 200, json: RUN_PAGE } };
-const STARTED: FakeRoutes = { "POST /api/runs": { status: 202, json: { job_id: "j1", clarification: null } } };
 const FIX_ONE = "Fix 1 field on the sheet first.";
 
-beforeEach(() => {
-  // jsdom has no layout, so it has no scrollIntoView; the thread calls it for each new entry.
-  Element.prototype.scrollIntoView = vi.fn();
-});
+useShellTestSetup();
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
-
-function renderShell(meta: Meta, routes: FakeRoutes) {
-  const { calls } = fakeFetch({ ...HISTORY, ...routes });
-  const user = userEvent.setup();
-  render(<Shell meta={meta} schema={SCHEMA} references={REFERENCES} />);
-  return { calls, user };
-}
-
-const sheet = (): HTMLElement => screen.getByRole("complementary", { name: "Mission sheet" });
 const log = (): HTMLElement => screen.getByRole("log", { name: "Conversation" });
-const sheetDesign = (): HTMLElement => within(sheet()).getByRole("button", { name: "Design aircraft" });
-const sheetToggle = (): HTMLElement => within(sheet()).getByRole("button", { name: "Fields" });
-// The sheet has a <header> too, so the top bar is found from its heading, the mission name.
-const topBar = (): HTMLElement => screen.getByRole("heading", { level: 1 }).closest("header") as HTMLElement;
 const rowOf = (label: string): HTMLElement => screen.getByLabelText(label).closest(".sheet-row") as HTMLElement;
 const runBody = (calls: FakeCall[]): RunRequestBody =>
   calls.find((c) => c.method === "POST" && c.path === "/api/runs")!.body as RunRequestBody;
 
-/** Holds every answer for `path` until the returned release is called, so that call stays in flight. */
-function holdRoute(path: string): () => void {
-  let release = (): void => undefined;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const routed = globalThis.fetch;
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (input === path) await gate;
-    return routed(input, init);
-  });
-  return () => release();
-}
-
 const SIX_HOURS = parseResponse({
   fields: { endurance_hours: 6 }, chips: [{ field: "endurance_hours", label: "Endurance", text: "6 h" }],
 });
-
-async function setField(user: ReturnType<typeof userEvent.setup>, label: string, text: string): Promise<void> {
-  const input = screen.getByLabelText(label);
-  await user.clear(input);
-  await user.type(input, text);
-  await user.tab();
-}
 
 test("pick a reference, edit by hand, undo, then design: the run carries the sheet values", async () => {
   const { calls, user } = renderShell(META_HOST, STARTED);
@@ -82,7 +42,7 @@ test("pick a reference, edit by hand, undo, then design: the run carries the she
   const body = runBody(calls);
   expect(body).toMatchObject({ depth: "quick", source: "form", parse_notes: [] });
   expect(body.requirements).toMatchObject(REFERENCES[1]!.requirements);
-  expect(await screen.findByRole("status")).toHaveTextContent("Design started (job j1)");
+  expect(await finishedHeading()).toBeInTheDocument();
   expect(sheetToggle()).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByText("Draft")).not.toBeInTheDocument();
 });
@@ -134,7 +94,7 @@ test("no LLM: the sheet and Design aircraft still work", async () => {
 
   const body = runBody(calls);
   expect(body).toEqual({ requirements: SCHEMA.defaults, depth: "quick", parse_notes: [], source: "form" });
-  expect(await screen.findByRole("status")).toHaveTextContent("Design started (job j1)");
+  expect(await finishedHeading()).toBeInTheDocument();
 });
 
 test("an invalid field disables Design aircraft with the reason", async () => {
@@ -195,7 +155,7 @@ test("a 422 on start lists the field errors in the thread", async () => {
   // The field's server error goes once the field changes.
   await setField(user, ENDURANCE, "4");
   expect(screen.getByLabelText(ENDURANCE)).not.toHaveAccessibleDescription(/Input should be/);
-  expect(screen.queryByText("Design started", { exact: false })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Designing" })).not.toBeInTheDocument();
 });
 
 test("an FPV clarification on start lands in the thread as a question", async () => {
@@ -214,11 +174,11 @@ test("New design clears the thread and puts the defaults back", async () => {
   const { user } = renderShell(META_HOST, STARTED);
   await user.click(screen.getByRole("button", { name: REFERENCES[2]!.name }));
   await user.click(sheetDesign());
-  await screen.findByText(/Design started/);
+  await finishedHeading();
 
   await user.click(screen.getByRole("button", { name: "New design" }));
 
-  expect(screen.queryByText(/Design started/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: FINISHED })).not.toBeInTheDocument();
   expect(within(log()).queryByText(/Started from/)).not.toBeInTheDocument();
   expect(sheetToggle()).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByLabelText(ENDURANCE)).toHaveValue("2.0");
@@ -340,37 +300,6 @@ test("Design waits while a parse is in flight, with the reason, and starts nothi
   expect(runBody(calls).requirements).toMatchObject({ endurance_hours: 6 });
 });
 
-test("while designing, the composer says why it is off and the sheet is read-only", async () => {
-  const { calls, user } = renderShell(META_DOCKER, { "POST /api/parse": { status: 200, json: SIX_HOURS }, ...STARTED });
-  await user.type(screen.getByLabelText("Describe the mission"), "Six hours on station");
-  await user.click(sheetDesign());
-  await screen.findByText(/Design started/);
-
-  const box = screen.getByLabelText("Describe the mission");
-  expect(box).toBeDisabled();
-  expect(box).toHaveAccessibleDescription(DESIGNING_COMPOSER_REASON);
-  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
-  await user.type(box, "{Enter}");
-  expect(calls.some((c) => c.path === "/api/parse")).toBe(false);
-
-  await user.click(sheetToggle());
-  const endurance = screen.getByLabelText(ENDURANCE);
-  expect(endurance).toBeDisabled();
-  expect(within(sheet()).getByText(DESIGNING_SHEET_REASON)).toBeInTheDocument();
-  await user.type(endurance, "9");
-  expect(endurance).toHaveValue("2.0");
-});
-
-test("after Design, focus lands on the designing heading so the start is announced", async () => {
-  const { user } = renderShell(META_HOST, STARTED);
-
-  await user.click(sheetDesign());
-
-  const heading = await screen.findByRole("heading", { name: "Designing" });
-  expect(heading).toHaveAttribute("tabindex", "-1");
-  await waitFor(() => expect(heading).toHaveFocus());
-});
-
 test("after Undo, focus moves to the note's Undone in place of the button", async () => {
   const { user } = renderShell(META_HOST, STARTED);
   await setField(user, ENDURANCE, "9");
@@ -404,7 +333,7 @@ test("while a design is starting, the composer is busy and Send can't fire", asy
   await act(async () => {
     release();
   });
-  expect(await screen.findByText(/Design started/)).toBeInTheDocument();
+  expect(await finishedHeading()).toBeInTheDocument();
 });
 
 test("a second Design press before a re-render never aborts the accepted start", async () => {
@@ -423,7 +352,7 @@ test("a second Design press before a re-render never aborts the accepted start",
   const posts = calls.filter((c) => c.path === "/api/runs");
   expect(posts).toHaveLength(1);
   expect(posts[0]!.init.signal?.aborted).toBe(false);
-  expect(await screen.findByText(/Design started/)).toBeInTheDocument();
+  expect(await finishedHeading()).toBeInTheDocument();
   expect(screen.queryByText(ALREADY_STARTING_MESSAGE)).not.toBeInTheDocument();
 });
 

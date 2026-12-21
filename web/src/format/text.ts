@@ -19,3 +19,8 @@ export const UNTITLED_MISSION = "Untitled mission";
 export function nameOrUntitled(name: string): string {
   return name.trim() === "" ? UNTITLED_MISSION : name;
 }
+
+/** "1 line", "2 lines": the count and its noun, plural (with an s) for any count but one. */
+export function countOf(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
