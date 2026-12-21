@@ -5,10 +5,10 @@ compute reads "not computed" ("not run (quick check)" for a skipped stage). The 
 result is "E h + R % reserve" (spec B1), and only when the reserve R was computed.
 """
 from dataclasses import dataclass
-from typing import Any, Callable, Final, Literal, Mapping, Optional, Sequence, get_args
+from typing import Callable, Final, Literal, Optional, Sequence, get_args
 
 from src.agent.critic import GROUP_UPPER_KG
-from src.agent.critic_text import GateName, flight_gust_gate
+from src.agent.critic_text import GateName
 from src.agent.report import inline
 from src.schemas.changes import ChangeSet
 from src.schemas.payload_catalog import booked_mass_power, payload_spec
@@ -25,7 +25,10 @@ from src.ui.cost_presenters import NOT_PRICED_TEXT, total_text
 from src.ui.gate_text import (SITL_ABORTED, SITL_FAILED_STATUS, failure_sentence, gate_sentence,
                               run_failure_kind, sitl_sentence)
 from src.ui.plain_labels import AIRFRAME_WORDS, LAUNCH_WORDS, PROPULSION_ASKED
+from src.ui.gust_presenters import flight_gust_suffix
 from src.ui.presenters import payload_display
+from src.ui.results_notes import (ASSUMPTIONS_DEFAULT_TEXT, CRITIC_NOTE_LLM, CRITIC_NOTE_RULES,  # noqa: F401
+                                  assumptions_used_text, critic_note, gate_status, technical_line_texts)
 
 VerdictKind = Literal["works", "flight_test_failed", "does_not_close", "needs_info", "error"]
 VERDICT_LABELS: Final[dict[VerdictKind, str]] = {"works": "Works", "flight_test_failed": "Flight test failed",
@@ -70,11 +73,6 @@ def hours_text(hours: float) -> str:
     """'2.0' for a whole number of hours, else the shortest exact form ('2.25')."""
     text = f"{hours:g}"
     return text if "." in text else f"{hours:.1f}"
-
-
-def gate_status(gate: Mapping[str, Any]) -> str:
-    """The gate's status; a gate dict saved without one is read from `passed`."""
-    return gate.get("status") or ("pass" if gate.get("passed") else "fail")
 
 
 def _works(view: AgentRunView) -> Verdict:
@@ -337,19 +335,10 @@ def _not_run_reason(view: AgentRunView, stage: str) -> str:
 
 def _sitl_part(view: AgentRunView) -> str:
     if view.fcs is not None:
-        return ("passed" if view.fcs.passed else "failed") + _gust_note(view)
+        return ("passed" if view.fcs.passed else "failed") + flight_gust_suffix(view.fcs)
     if view.status == SITL_FAILED_STATUS:
         return "could not complete"
     return f"not run{_not_run_reason(view, 'sitl')}"
-
-
-def _gust_note(view: AgentRunView) -> str:
-    """The flight-gust gate (`FLIGHT_CHECKS`) as part of the simulated flight: the failed cases, or that they were
-    flown. Empty for a flight without the gust cases (gusts off, or a record saved before them)."""
-    gate = flight_gust_gate(view.fcs)
-    if gate is None:
-        return ""
-    return " (gust and crosswind cases included)" if gate.passed else f" (gust cases: {', '.join(gate.failed_cases)})"
 
 
 def _not_run_count(view: AgentRunView) -> int:
@@ -391,3 +380,15 @@ def run_caption(view: AgentRunView, number: Optional[int]) -> str:
     """'Run #3 · `<run_id>`'; without a number or an id, the parts that exist."""
     label = "Run" if number is None else f"Run #{number}"
     return label if view.run_id is None else f"{label} · `{view.run_id}`"
+
+
+# ---- texts the Streamlit page and the web UI both show (kept here, Streamlit-free) ---
+NONE_CLOSE: Final[str] = "No single change closes it"
+
+
+def fixes_note(view: AgentRunView) -> Optional[str]:
+    """`NONE_CLOSE` for a refusal that has no closing option and no sizing to show; otherwise None."""
+    found = verdict(view)
+    if found.kind == "does_not_close" and not found.fixes and view.sizing is None:
+        return NONE_CLOSE
+    return None

@@ -52,7 +52,8 @@ async function request<T>(path: string, init: RequestInit, guard: Guard<T>): Pro
   return guard(body);
 }
 
-async function send(path: string, init: RequestInit): Promise<Response> {
+/** fetch with the same-origin rules the caller passes; a network failure becomes the network ApiRequestError, an abort passes through. */
+export async function send(path: string, init: RequestInit): Promise<Response> {
   try {
     return await fetch(path, init);
   } catch (error: unknown) {
@@ -83,7 +84,7 @@ export function readableMessage(error: unknown): string {
   return readableFailure(error).message;
 }
 
-function isAbortError(error: unknown): boolean {
+export function isAbortError(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { name?: unknown }).name === "AbortError";
 }
 

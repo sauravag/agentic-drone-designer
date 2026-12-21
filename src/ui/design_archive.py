@@ -11,7 +11,7 @@ import io
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Final, Literal, Optional
+from typing import Any, BinaryIO, Final, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict
 
@@ -133,16 +133,22 @@ def _run_files(root: Path) -> list[Path]:
     return files
 
 
-def build_zip(view: AgentRunView, now: Optional[datetime] = None) -> bytes:
-    """The design's zip: `<run_id>/design.json` plus every run file at `<run_id>/<path in the run folder>`.
-    Raises FileNotFoundError when the run folder is gone and ValueError as `design_record` does."""
+def write_zip(view: AgentRunView, target: BinaryIO, now: Optional[datetime] = None) -> None:
+    """Write the design's zip to `target`: `<run_id>/design.json` plus every run file at
+    `<run_id>/<path in the run folder>`. Raises FileNotFoundError when the run folder is gone and ValueError as
+    `design_record` does."""
     record: DesignRecord = design_record(view, now)
     root: Path = Path(view.out_dir).resolve()  # type: ignore[arg-type]  # design_record checked it is set
     if not root.is_dir():
         raise FileNotFoundError(f"the run folder {root.name} no longer exists")
-    buffer: io.BytesIO = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr(f"{record.run_id}/{RECORD_FILE}", record.model_dump_json(indent=2))
         for path in _run_files(root):
             archive.write(path, f"{record.run_id}/{path.relative_to(root).as_posix()}")
+
+
+def build_zip(view: AgentRunView, now: Optional[datetime] = None) -> bytes:
+    """The design's zip in memory (Streamlit's download button); `write_zip` writes the same zip to a file."""
+    buffer: io.BytesIO = io.BytesIO()
+    write_zip(view, buffer, now)
     return buffer.getvalue()

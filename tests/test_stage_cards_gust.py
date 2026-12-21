@@ -4,6 +4,8 @@ so a failed case is named on the flight card; the structure and flutter results 
 check card through their gates (whose detail carries the rating's caveat); fcs.json has no card of its own."""
 import json
 from dataclasses import asdict, replace
+
+import pytest
 from pathlib import Path
 
 from src.api.stage_cards import sitl_attempt_lines, stage_card
@@ -57,3 +59,45 @@ def test_the_gust_gates_and_the_rating_caveat_reach_the_design_check_card(tmp_pa
 def test_fcs_json_has_no_card(tmp_path: Path) -> None:
     (tmp_path / "fcs.json").write_text("{}")
     assert stage_card(tmp_path, "fcs.json") is None
+
+
+def test_the_after_flight_check_card_says_so(tmp_path: Path) -> None:
+    """Third master merge (Phase 4 carry M2): the pass SITL sent back shares its iteration number with the pass before
+    the flight, so its card says it came after the simulated flight (`critic_text.iteration_label`)."""
+    from src.api.stage_cards import critic_pass_cards
+    from src.agent.critic_text import AFTER_FLIGHT_KEY
+
+    log = [{"iteration": 1, "failed": [], "gates": []},
+           {"iteration": 1, "failed": ["flight_gust"], "gates": [], AFTER_FLIGHT_KEY: True}]
+    (tmp_path / "critic_log.json").write_text(json.dumps(log))
+    assert stage_card(tmp_path, "critic_log.json").title == "Design check 2 (after the simulated flight)"
+    assert [c.title for c in critic_pass_cards(tmp_path)] == ["Design check 1",
+                                                              "Design check 2 (after the simulated flight)"]
+
+
+def test_the_api_critic_rows_are_the_panels_rows() -> None:
+    """Third master merge: the run detail's critic table is `presenters.critic_rows(log, with_summary=True)`, the
+    after-flight label included, and a malformed entry still never raises."""
+    from src.agent.critic_text import AFTER_FLIGHT_KEY
+    from src.api.results_rows import critic_iteration_rows
+    from src.ui.presenters import critic_rows
+
+    log = [{"iteration": 0, "failed": ["flutter"], "changes": ["root 1 -> 1.03"], "summary": "s"},
+           {"iteration": 0, "failed": [], "changes": [], "summary": "", AFTER_FLIGHT_KEY: True}]
+    assert critic_iteration_rows(log) == [{k: str(v) for k, v in row.items()}
+                                          for row in critic_rows(log, with_summary=True)]
+    assert critic_iteration_rows([{"iteration": 2, "failed": None, "changes": [1, "ok"]}])[0]["Changes"] == "ok"
+
+
+@pytest.mark.parametrize("gate", [
+    {"name": "flutter", "passed": True, "status": "pass", "detail": "wing: 35.8 m/s vs 31.5 m/s, margin 1.14"},
+    {"name": "flight_gust", "passed": False, "status": "fail", "detail": "vertical_gust breached",
+     "failed_cases": ["vertical_gust"]}])
+def test_the_gust_gates_have_written_sentences_not_the_technical_fallback(gate: dict) -> None:
+    """Third master merge (Phase 4 shows `gate_sentence` in the web UI): the flutter and flight_gust gates get their
+    own sentences (`gate_text.GATE_WRITERS`), never the raw "(technical)" detail."""
+    from src.ui.agent_service import AgentRunView
+    from src.ui.gate_text import TECHNICAL_LABEL, gate_sentence
+
+    text = gate_sentence(gate, AgentRunView("converged"))
+    assert text and TECHNICAL_LABEL not in text

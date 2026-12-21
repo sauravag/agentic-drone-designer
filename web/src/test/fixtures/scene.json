@@ -1,0 +1,282 @@
+{
+  "format_version": 1,
+  "frame": "x_aft_y_right_z_up",
+  "cg_m": [
+    0.3861,
+    -0.0012,
+    -0.0071
+  ],
+  "cg_text": "CG x 0.386 (aft of nose), y -0.001, z -0.007 m · 4.87 kg",
+  "description": "Conventional, wingspan 2.10 m, fuselage 1.10 m × 0.12 m; 2 parts shown.",
+  "chips": [
+    {
+      "label": "Static margin",
+      "value": "12.0%"
+    }
+  ],
+  "triangles": 2,
+  "parts": [
+    {
+      "name": "Fuselage skin",
+      "group": "skin",
+      "mass_text": null,
+      "positions_b64": "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAM3MzD0AAAAA",
+      "indices_b64": "AAAAAAEAAAACAAAA",
+      "triangles": 1
+    },
+    {
+      "name": "<img src=x onerror=alert(1)>",
+      "group": "component",
+      "mass_text": "0.12 kg",
+      "positions_b64": "mpmZPgAAAAAAAAAAzczMPgAAAAAAAAAAmpmZPs3MTD0AAAAA",
+      "indices_b64": "AAAAAAEAAAACAAAA",
+      "triangles": 1
+    }
+  ],
+  "replay": {
+    "samples": [
+      {
+        "t_s": 0.0,
+        "agl_m": 10.0,
+        "roll_deg": 1.5,
+        "pitch_deg": -2.25,
+        "airspeed_ms": 15.0,
+        "heading_deg": 350.0,
+        "north_m": 0.0,
+        "east_m": -0.0
+      },
+      {
+        "t_s": 0.1,
+        "agl_m": 11.0,
+        "roll_deg": 2.0,
+        "pitch_deg": -2.25,
+        "airspeed_ms": 15.0,
+        "heading_deg": 352.0,
+        "north_m": 1.0,
+        "east_m": -1.0
+      },
+      {
+        "t_s": 0.2,
+        "agl_m": 12.0,
+        "roll_deg": 2.5,
+        "pitch_deg": -2.25,
+        "airspeed_ms": 15.0,
+        "heading_deg": 354.0,
+        "north_m": 2.0,
+        "east_m": -2.0
+      },
+      {
+        "t_s": 0.3,
+        "agl_m": 13.0,
+        "roll_deg": 3.0,
+        "pitch_deg": -2.25,
+        "airspeed_ms": 15.0,
+        "heading_deg": 356.0,
+        "north_m": 3.0,
+        "east_m": -3.0
+      },
+      {
+        "t_s": 0.4,
+        "agl_m": 14.0,
+        "roll_deg": 3.5,
+        "pitch_deg": -2.25,
+        "airspeed_ms": 15.0,
+        "heading_deg": 358.0,
+        "north_m": 4.0,
+        "east_m": -4.0
+      },
+      {
+        "t_s": 0.5,
+        "agl_m": 15.0,
+        "roll_deg": 4.0,
+        "pitch_deg": -2.25,
+        "airspeed_ms": 15.0,
+        "heading_deg": 0.0,
+        "north_m": 5.0,
+        "east_m": -5.0
+      },
+      {
+        "t_s": 0.6,
+        "agl_m": 16.0,
+        "roll_deg": 4.5,
+        "pitch_deg": -2.25,
+        "airspeed_ms": 15.0,
+        "heading_deg": 2.0,
+        "north_m": 6.0,
+        "east_m": -6.0
+      },
+      {
+        "t_s": 0.7,
+        "agl_m": 17.0,
+        "roll_deg": 5.0,
+        "pitch_deg": -2.25,
+        "airspeed_ms": 15.0,
+        "heading_deg": 4.0,
+        "north_m": 7.0,
+        "east_m": -7.0
+      },
+      {
+        "t_s": 0.8,
+        "agl_m": 18.0,
+        "roll_deg": 5.5,
+        "pitch_deg": -2.25,
+        "airspeed_ms": 15.0,
+        "heading_deg": 6.0,
+        "north_m": 8.0,
+        "east_m": -8.0
+      },
+      {
+        "t_s": 0.9,
+        "agl_m": 19.0,
+        "roll_deg": 6.0,
+        "pitch_deg": -2.25,
+        "airspeed_ms": 15.0,
+        "heading_deg": 8.0,
+        "north_m": 9.0,
+        "east_m": -9.0
+      },
+      {
+        "t_s": 1.0,
+        "agl_m": 20.0,
+        "roll_deg": 6.5,
+        "pitch_deg": -2.25,
+        "airspeed_ms": 15.0,
+        "heading_deg": 10.0,
+        "north_m": 10.0,
+        "east_m": -10.0
+      },
+      {
+        "t_s": 1.1,
+        "agl_m": 21.0,
+        "roll_deg": 7.0,
+        "pitch_deg": -2.25,
+        "airspeed_ms": 15.0,
+        "heading_deg": 12.0,
+        "north_m": 11.0,
+        "east_m": -11.0
+      },
+      {
+        "t_s": 1.2,
+        "agl_m": 22.0,
+        "roll_deg": 7.5,
+        "pitch_deg": -2.25,
+        "airspeed_ms": 15.0,
+        "heading_deg": 14.0,
+        "north_m": 12.0,
+        "east_m": -12.0
+      },
+      {
+        "t_s": 1.3,
+        "agl_m": 23.0,
+        "roll_deg": 8.0,
+        "pitch_deg": -2.25,
+        "airspeed_ms": 15.0,
+        "heading_deg": 16.0,
+        "north_m": 13.0,
+        "east_m": -13.0
+      },
+      {
+        "t_s": 1.4,
+        "agl_m": 24.0,
+        "roll_deg": 8.5,
+        "pitch_deg": -2.25,
+        "airspeed_ms": 15.0,
+        "heading_deg": 18.0,
+        "north_m": 14.0,
+        "east_m": -14.0
+      },
+      {
+        "t_s": 1.5,
+        "agl_m": 25.0,
+        "roll_deg": 9.0,
+        "pitch_deg": -2.25,
+        "airspeed_ms": 15.0,
+        "heading_deg": 20.0,
+        "north_m": 15.0,
+        "east_m": -15.0
+      },
+      {
+        "t_s": 1.6,
+        "agl_m": 26.0,
+        "roll_deg": 9.5,
+        "pitch_deg": -2.25,
+        "airspeed_ms": 15.0,
+        "heading_deg": 22.0,
+        "north_m": 16.0,
+        "east_m": -16.0
+      },
+      {
+        "t_s": 1.7,
+        "agl_m": 27.0,
+        "roll_deg": 10.0,
+        "pitch_deg": -2.25,
+        "airspeed_ms": 15.0,
+        "heading_deg": 24.0,
+        "north_m": 17.0,
+        "east_m": -17.0
+      },
+      {
+        "t_s": 1.8,
+        "agl_m": 28.0,
+        "roll_deg": 10.5,
+        "pitch_deg": -2.25,
+        "airspeed_ms": 15.0,
+        "heading_deg": 26.0,
+        "north_m": 18.0,
+        "east_m": -18.0
+      },
+      {
+        "t_s": 1.9,
+        "agl_m": 29.0,
+        "roll_deg": 11.0,
+        "pitch_deg": -2.25,
+        "airspeed_ms": 15.0,
+        "heading_deg": 28.0,
+        "north_m": 19.0,
+        "east_m": -19.0
+      }
+    ],
+    "has_pose": true,
+    "sitl_passed": true,
+    "readouts": [
+      {
+        "key": "t_s",
+        "label": "Time",
+        "format": "%.1f",
+        "unit": "s"
+      },
+      {
+        "key": "agl_m",
+        "label": "Altitude",
+        "format": "%.1f",
+        "unit": "m"
+      },
+      {
+        "key": "airspeed_ms",
+        "label": "Airspeed",
+        "format": "%.1f",
+        "unit": "m/s"
+      },
+      {
+        "key": "roll_deg",
+        "label": "Roll",
+        "format": "%.1f",
+        "unit": "°"
+      },
+      {
+        "key": "pitch_deg",
+        "label": "Pitch",
+        "format": "%.1f",
+        "unit": "°"
+      },
+      {
+        "key": "heading_deg",
+        "label": "Heading",
+        "format": "%.1f",
+        "unit": "°"
+      }
+    ],
+    "notes": []
+  },
+  "notes": []
+}

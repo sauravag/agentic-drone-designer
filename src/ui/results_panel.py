@@ -20,7 +20,6 @@ DESIGN_TABS: Final[tuple[str, ...]] = ("Sizing", "Components", "Aero & CAD", "3D
 AGENT_TABS: Final[tuple[str, ...]] = ("Critic", "Report", "Files")
 GENERIC_FAILURE: Final[str] = ("The design run failed unexpectedly; details are in the server log and the run "
                                "folder's run_summary.json.")
-NONE_CLOSE: Final[str] = "No single change closes it"
 TECHNICAL_DETAIL: Final[str] = "Technical detail"
 VERDICT_COLUMNS: Final[list[int]] = [4, 1]
 VERDICT_WIDGETS: Final[dict[str, str]] = {"works": "success", "flight_test_failed": "warning",
@@ -154,8 +153,7 @@ def _agent_tabs(view: AgentRunView, critic_tab: Any, report_tab: Any, files_tab:
         st.dataframe(presenters.gate_rows(view.gates), hide_index=True, width="stretch")
         st.subheader("Critic iterations")
         st.dataframe(presenters.critic_rows(view.critic_log, with_summary=True), hide_index=True, width="stretch")
-        st.caption("Critic: " + ("the LLM proposes knob changes; " if view.used_llm else "")
-                   + "bounded rule-table steps are applied and always win on failed gates.")
+        st.caption(results_summary.critic_note(view))
     with report_tab:
         text: Optional[str] = run_files.read_report(view.out_dir, view.report_path)
         if text is None:
@@ -179,19 +177,15 @@ def _closest_fixes(verdict: results_summary.Verdict, view: AgentRunView) -> None
     """The closest fixes under a refusal; the closing options are already defanged in the verdict."""
     if verdict.fixes:
         st.markdown(closest_fixes_text(verdict.fixes))
-    elif verdict.kind == "does_not_close" and view.sizing is None:
-        st.markdown(NONE_CLOSE)
+        return
+    note = results_summary.fixes_note(view)
+    if note:
+        st.markdown(note)
 
 
 def technical_lines(view: AgentRunView) -> list[str]:
-    """The raw failure text: the critic note, then every failed gate's detail (a legacy gate without a status is read
-    from `passed`, as the verdict reads it)."""
-    # the note carries every validation_errors entry, so they are filtered only when the note is shown; a failed
-    # gate's detail that is not one of them (or any, with no note: a converged run whose flight test failed) is listed
-    lines: list[str] = [inline(view.non_convergence)] if view.non_convergence else []
-    covered: tuple[str, ...] = view.validation_errors if view.non_convergence else ()
-    return lines + [inline(str(g["detail"])) for g in view.gates
-                    if results_summary.gate_status(g) == "fail" and g.get("detail") and g["detail"] not in covered]
+    """The raw failure text of `results_summary.technical_line_texts`, defanged for markdown."""
+    return [inline(text) for text in results_summary.technical_line_texts(view)]
 
 
 def _technical_detail(view: AgentRunView) -> None:

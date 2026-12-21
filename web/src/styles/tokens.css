@@ -1,5 +1,7 @@
 /* Colour tokens. Dark is the default (concept 4); light uses the same names (concept 2's palette).
-   --dim is for decoration and large text only: body text uses --muted or --text. */
+   --dim is for decoration and large text only: body text uses --muted or --text.
+   --viewer-* colour the 3D view's scene (src/viewer/viewer.js's palette); --viewer-trail and
+   --viewer-scale-bar keep 3:1 on --viewer-bg, so light uses darker ones than viewer.js (#f59e0b, #f97316). */
 :root, :root[data-theme="dark"] {
   --bg: #0d1117;
   --side: #0a0d12;
@@ -22,6 +24,22 @@
   --origin-reference: var(--dim);
   --brand: #c2410c;
   --on-brand: #ffffff;
+  --chart-1: #60a5fa;
+  --chart-2: #fb923c;
+  --chart-3: #4ade80;
+  --chart-4: #f472b6;
+  --chart-5: #a78bfa;
+  --chart-6: #fbbf24;
+  --chart-7: #22d3ee;
+  --chart-8: #f87171;
+  --viewer-bg: #14181d;
+  --viewer-grid-fine: #4b5563;
+  --viewer-grid-coarse: #2b323b;
+  --viewer-skin: #6b7f94;
+  --viewer-structure: #9aa0a8;
+  --viewer-trail: #fbbf24;
+  --viewer-cg: #eeeeee;
+  --viewer-scale-bar: #f97316;
   color-scheme: dark;
 }
 
@@ -47,6 +65,22 @@
   --origin-reference: var(--dim);
   --brand: #c2410c;
   --on-brand: #ffffff;
+  --chart-1: #2563eb;
+  --chart-2: #c2410c;
+  --chart-3: #15803d;
+  --chart-4: #db2777;
+  --chart-5: #7c3aed;
+  --chart-6: #b45309;
+  --chart-7: #0e7490;
+  --chart-8: #dc2626;
+  --viewer-bg: #f4f5f7;
+  --viewer-grid-fine: #9ca3af;
+  --viewer-grid-coarse: #d1d5db;
+  --viewer-skin: #9fb3c8;
+  --viewer-structure: #8a8f96;
+  --viewer-trail: #b45309;
+  --viewer-cg: #111111;
+  --viewer-scale-bar: #c2410c;
   color-scheme: light;
 }
 

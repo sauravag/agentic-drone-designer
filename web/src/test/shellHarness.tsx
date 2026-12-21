@@ -10,18 +10,24 @@ import type { Meta } from "../api/types";
 import { Shell } from "../app/Shell";
 import { fakeFetch, type FakeRoutes } from "./fakeFetch";
 import type { ControlledSse } from "./fakeStream";
-import { RAW_JOB_EVENTS, REFERENCES, RUN_PAGE, SCHEMA, sseBody } from "./fixtures";
+import { RAW_JOB_EVENTS, RAW_RUN_DETAIL, REFERENCES, RUN_PAGE, SCHEMA, sseBody } from "./fixtures";
 
 export const ENDURANCE = "Endurance (h)";
 export const JOBS_PATH = "/api/jobs";
 export const HISTORY_PATH = "/api/runs?page=1";
+/** The fixture run's results: every finished run in these tests is this one, so its results screen can load. */
+export const RESULTS: FakeRoutes = {
+  "GET /api/runs/20261219T101500Z-g1-demo": { status: 200, json: RAW_RUN_DETAIL },
+};
 export const HISTORY: FakeRoutes = {
   [`GET ${HISTORY_PATH}`]: { status: 200, json: RUN_PAGE },
   [`GET ${JOBS_PATH}`]: { status: 200, json: { jobs: [] } },
+  ...RESULTS,
 };
 export const EVENTS_J1 = "/api/jobs/j1/events";
 /** j1 is accepted and its stream replays the whole fixture run, ending on "done". */
 export const STARTED: FakeRoutes = {
+  ...RESULTS,
   "POST /api/runs": { status: 202, json: { job_id: "j1", clarification: null } },
   [`GET ${EVENTS_J1}`]: { status: 200, sse: sseBody(RAW_JOB_EVENTS) },
 };

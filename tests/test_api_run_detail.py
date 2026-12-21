@@ -6,10 +6,9 @@ import os
 import shutil
 import threading
 from pathlib import Path
-from typing import Final, Iterator
+from typing import Final
 
 import pytest
-from fastapi.testclient import TestClient
 
 from src.api import routes_runs, run_detail
 from src.api.tables import cell_text, pairs, table
@@ -22,35 +21,12 @@ from src.ui.presenters import bom_rows, form_defaults, sizing_summary
 from src.ui.results_summary import VERDICT_LABELS, verdict, weight_text
 from src.ui.run_files import downloadable_files, open_run_file, resolve_download
 from src.ui.run_folder import STATUS_LABELS, load_run_view
-from tests.api_helpers import api_client, api_settings, job_events
+from tests.api_helpers import api_client, api_settings, copy_run, edit_summary
 
 HANG_LIMIT_S: Final[float] = 5.0  # a blocked open on a FIFO would never return
 VIEWER_CSP: Final[str] = ("sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' data:; "
                           "style-src 'unsafe-inline'; img-src data: blob:")
 CSP_KEYWORDS: Final[frozenset[str]] = frozenset({"'none'", "'unsafe-inline'", "data:", "blob:", "allow-scripts"})
-
-
-@pytest.fixture(scope="module")
-def quick_run(tmp_path_factory: pytest.TempPathFactory, catalog: Path) -> Iterator[tuple[TestClient, str, Path]]:
-    """One quick G1 run through the API; yields (client, run_id, run_dir) with the client still open."""
-    root = tmp_path_factory.mktemp("detail")
-    with api_client(api_settings(root, catalog)) as client:
-        job_id = client.post("/api/runs", json={"requirements": form_defaults(G1_ELECTRIC_FW),
-                                                "depth": "quick"}).json()["job_id"]
-        kind, done = job_events(client, job_id)[-1]
-        assert kind == "done"
-        yield client, done["run_id"], root / "outputs" / done["run_id"]
-
-
-def _copy_run(run_dir: Path, run_id: str) -> Path:
-    copy = run_dir.parent / run_id
-    shutil.copytree(run_dir, copy)
-    return copy
-
-
-def _edit_summary(folder: Path, **changes: object) -> None:
-    summary = json.loads((folder / "run_summary.json").read_text())
-    (folder / "run_summary.json").write_text(json.dumps({**summary, **changes}))
 
 
 def test_cell_text_only_prints():
@@ -113,7 +89,7 @@ def test_downloads_carry_the_media_type_of_their_suffix(quick_run):
 def test_file_paths_outside_the_whitelist_are_404(quick_run, tmp_path):
     client, original_id, original_dir = quick_run
     run_id = "20261214T000010Z-planted"
-    run_dir = _copy_run(original_dir, run_id)
+    run_dir = copy_run(original_dir, run_id)
     (tmp_path / "secret.json").write_text("{}")
     (run_dir / "planted.json").symlink_to(tmp_path / "secret.json")
     # httpx folds a literal "a/../b" to "b" before sending (a listed file, rightly 200), so the dot segment inside a
@@ -137,7 +113,7 @@ def test_resolve_download_is_equality_with_the_listing(quick_run, tmp_path):
 def test_the_viewer_is_sandboxed(quick_run):
     client, _run_id, original_dir = quick_run
     run_id = "20261214T000011Z-viewer"
-    (_copy_run(original_dir, run_id) / "viewer.html").write_text("<html><script>1</script></html>")
+    (copy_run(original_dir, run_id) / "viewer.html").write_text("<html><script>1</script></html>")
     response = client.get(f"/api/runs/{run_id}/viewer")
     assert response.headers["content-security-policy"] == VIEWER_CSP
     assert response.headers["content-type"].startswith("text/html")
@@ -155,7 +131,7 @@ def test_the_viewer_csp_names_no_host():
 def test_a_missing_or_linked_viewer_is_404(quick_run, tmp_path):
     client, _run_id, original_dir = quick_run
     run_id = "20261214T000012Z-linked"
-    run_dir = _copy_run(original_dir, run_id)
+    run_dir = copy_run(original_dir, run_id)
     assert client.get(f"/api/runs/{run_id}/viewer").status_code == 404
     (tmp_path / "page.html").write_text("<html></html>")
     (run_dir / "viewer.html").symlink_to(tmp_path / "page.html")
@@ -176,14 +152,14 @@ def _bounded(call):
 def test_a_fifo_viewer_is_404_without_hanging(quick_run):
     client, _run_id, original_dir = quick_run
     run_id = "20261214T000013Z-fifo"
-    os.mkfifo(_copy_run(original_dir, run_id) / "viewer.html")
+    os.mkfifo(copy_run(original_dir, run_id) / "viewer.html")
     assert _bounded(lambda: client.get(f"/api/runs/{run_id}/viewer").status_code) == 404
 
 
 def test_a_viewer_swapped_for_a_fifo_after_the_check_is_404(quick_run, monkeypatch):
     client, _run_id, original_dir = quick_run
     run_id = "20261214T000014Z-fifo-swap"
-    run_dir = _copy_run(original_dir, run_id)
+    run_dir = copy_run(original_dir, run_id)
     (run_dir / "viewer.html").write_text("<html></html>")
     real_open = routes_runs.open_run_file
 
@@ -199,7 +175,7 @@ def test_a_viewer_swapped_for_a_fifo_after_the_check_is_404(quick_run, monkeypat
 def test_a_download_swapped_for_a_symlink_after_listing_is_404(quick_run, tmp_path, monkeypatch):
     client, _run_id, original_dir = quick_run
     run_id = "20261214T000015Z-swap"
-    run_dir = _copy_run(original_dir, run_id)
+    run_dir = copy_run(original_dir, run_id)
     (tmp_path / "secret.json").write_text('{"secret": true}')
     real_resolve = routes_runs.resolve_download
 
@@ -216,7 +192,7 @@ def test_a_download_swapped_for_a_symlink_after_listing_is_404(quick_run, tmp_pa
 def test_a_kit_subfolder_file_downloads(quick_run):
     client, _run_id, original_dir = quick_run
     run_id = "20261214T000016Z-kit"
-    kit = _copy_run(original_dir, run_id) / KIT_SUBDIR
+    kit = copy_run(original_dir, run_id) / KIT_SUBDIR
     kit.mkdir()
     (kit / BUILD_SHEET_FILE).write_text("build sheet")
     files = {f["path"]: f for f in client.get(f"/api/runs/{run_id}").json()["files"]}
@@ -229,7 +205,7 @@ def test_a_kit_subfolder_file_downloads(quick_run):
 
 def test_open_run_file_refuses_links_fifos_and_escapes(quick_run, tmp_path):
     _client, _run_id, original_dir = quick_run
-    run_dir = _copy_run(original_dir, "20261214T000017Z-open")
+    run_dir = copy_run(original_dir, "20261214T000017Z-open")
     opened = open_run_file(run_dir, "requirements.json")
     assert opened is not None and opened.size == (run_dir / "requirements.json").stat().st_size
     os.close(opened.fd)
@@ -260,7 +236,7 @@ def test_an_interrupted_run_opens_without_a_verdict(quick_run):
 def test_the_list_and_the_detail_use_the_same_status_words(quick_run, written, status, has_summary):
     client, _run_id, run_dir = quick_run
     run_id = f"20261214T000010Z-status-{''.join(c for c in written if c.isalpha())}"
-    _edit_summary(_copy_run(run_dir, run_id), status=written)
+    edit_summary(copy_run(run_dir, run_id), status=written)
     detail = client.get(f"/api/runs/{run_id}").json()
     listed = {item["run_id"]: item for item in client.get("/api/runs").json()["items"]}[run_id]
     assert detail["status"] == listed["status"] == status
@@ -272,15 +248,15 @@ def test_the_list_and_the_detail_use_the_same_status_words(quick_run, written, s
 
 def test_a_report_path_outside_the_folder_opens_without_a_report(quick_run):
     client, _run_id, run_dir = quick_run
-    _edit_summary(_copy_run(run_dir, "20261214T000001Z-escape"), report="../../outside.md")
+    edit_summary(copy_run(run_dir, "20261214T000001Z-escape"), report="../../outside.md")
     response = client.get("/api/runs/20261214T000001Z-escape")
     assert response.status_code == 200 and response.json()["report_markdown"] is None
 
 
 def test_user_text_in_the_run_json_comes_back_verbatim(quick_run):
     client, _run_id, run_dir = quick_run
-    copy = _copy_run(run_dir, "20261214T000002Z-hostile")
-    _edit_summary(copy, warnings=["[x](http://evil)\nnext"], assumption_notes=["<b>bold</b>"],
+    copy = copy_run(run_dir, "20261214T000002Z-hostile")
+    edit_summary(copy, warnings=["[x](http://evil)\nnext"], assumption_notes=["<b>bold</b>"],
                   non_convergence="did not close \\ *x*")
     (copy / "design_chat.json").write_text(json.dumps({"messages": [{"role": "user", "text": "![](http://e)"}]}))
     body = client.get("/api/runs/20261214T000002Z-hostile").json()
@@ -292,9 +268,9 @@ def test_user_text_in_the_run_json_comes_back_verbatim(quick_run):
 
 def test_verdict_fixes_and_bullets_come_back_verbatim(quick_run):
     client, _run_id, run_dir = quick_run
-    copy = _copy_run(run_dir, "20261214T000004Z-fixes")
+    copy = copy_run(run_dir, "20261214T000004Z-fixes")
     (copy / "sizing.json").unlink()  # a refusal: the verdict lists the closing options
-    _edit_summary(copy, status="not_converged")
+    edit_summary(copy, status="not_converged")
     label = "Try <b>[x](http://e)</b> \\ *y*"
     (copy / "options.json").write_text(json.dumps([{"closes": True, "change": {
         "label": label, "requirements": {}, "assumptions": {}, "knobs": {}}}]))
@@ -423,3 +399,47 @@ def test_a_kit_record_without_structure_checks_has_a_null_structure_table():
     view = AgentRunView("converged", cad=cad_artifacts())
     assert run_detail._tables(view)["structure"] is None
     assert run_detail._texts(view)["structure_estimates"] is None
+WEB_FIXTURES: Final[Path] = Path(__file__).resolve().parent.parent / "web" / "src" / "test" / "fixtures"
+WEB_FIXTURE: Final[Path] = WEB_FIXTURES / "run_detail.json"
+TRACE_SAMPLE_KEYS: Final[frozenset[str]] = frozenset({"t_s", "roll_deg", "pitch_deg"})  # the quick run has no flight
+
+
+def _key_sets(items: list) -> set[frozenset[str]]:
+    return {frozenset(item) for item in items}
+
+
+def _first(items: list, what: str) -> dict:
+    assert items, f"the quick run emitted no {what}; the parity check would be vacuous"
+    return items[0]
+
+
+def test_the_web_fixture_has_the_servers_keys(quick_run):
+    client, run_id, _ = quick_run
+    real, fixture = client.get(f"/api/runs/{run_id}").json(), json.loads(WEB_FIXTURE.read_text(encoding="utf-8"))
+    assert set(fixture) == set(real)
+    for section in ("summary", "texts", "charts", "tables"):
+        assert set(fixture[section]) == set(real[section]), section
+    assert set(fixture["summary"]["verdict"]) == set(real["summary"]["verdict"])
+    for key in ("kpis", "gates"):
+        assert _key_sets(fixture["summary"][key]) == {frozenset(_first(real["summary"][key], key))}
+    assert _key_sets(fixture["files"]) == {frozenset(_first(real["files"], "files"))}
+    assert fixture["stages"], "the fixture has no stage cards"
+    assert _key_sets(fixture["stages"]) == {frozenset(_first(real["stages"], "stage cards"))}
+    charts, real_charts = fixture["charts"], real["charts"]
+    assert _key_sets(charts["cost_by_group"]) == {frozenset(_first(real_charts["cost_by_group"], "cost groups"))}
+    assert _key_sets(charts["mass_budget"]) == {frozenset(_first(real_charts["mass_budget"], "mass items"))}
+    assert charts["flight_trace"] and _key_sets(charts["flight_trace"]) == {TRACE_SAMPLE_KEYS}
+    for name, fixture_table in fixture["tables"].items():
+        assert set(fixture_table) == {"columns", "rows"}, name
+    for name, real_table in real["tables"].items():  # a table the quick run lacks (None) is only shape-checked above
+        if real_table is not None:
+            assert set(fixture["tables"][name]) == set(real_table), name
+    assert set(fixture["summary"]["asked_got"]) == set(_first([real["summary"]["asked_got"]], "asked_got"))
+
+
+def test_the_web_fixture_has_what_the_client_tests_need():
+    fixture, events = (json.loads(p.read_text(encoding="utf-8")) for p in (WEB_FIXTURE, WEB_FIXTURES / "job_events.json"))
+    assert fixture["run_id"] == events[-1]["data"]["run_id"]
+    assert any("<img src=x onerror=alert(1)>" in cell for row in fixture["tables"]["bom"]["rows"] for cell in row)
+    assert "&lt;img" in fixture["report_markdown"] and "|---" in fixture["report_markdown"]
+    assert [c["tone"] for c in fixture["stages"] if c["stage"] == "check"] == ["fail", "ok"]

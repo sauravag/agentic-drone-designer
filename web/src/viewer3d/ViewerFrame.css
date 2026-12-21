@@ -1,0 +1,58 @@
+/* The 3D view's frame: its box, loading and failure states. In the main bundle (LazyAircraftView imports it), so a
+   failure box is styled even when the viewer's own chunk cannot load. */
+.viewer-stage {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  background: var(--viewer-bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.viewer-stage:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.viewer-compact {
+  height: 420px;
+}
+
+.viewer-tall {
+  height: 640px;
+}
+
+.viewer-busy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.viewer-failure {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.viewer-failure p {
+  margin: 0;
+}
+
+.viewer-failure button {
+  padding: 4px 10px;
+  background: var(--card2);
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.viewer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}

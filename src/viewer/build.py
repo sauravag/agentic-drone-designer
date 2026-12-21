@@ -11,7 +11,7 @@ import logging
 import math
 import re
 from pathlib import Path
-from typing import Any, Final, Mapping, Optional, Sequence
+from typing import Any, Callable, Final, Mapping, Optional, Sequence
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +37,10 @@ PART_GROUPS: Final[frozenset[str]] = frozenset({"skin", "structure", "component"
 PART_STRING_KEYS: Final[tuple[str, ...]] = ("name", "positions_b64", "indices_b64")
 CG_AXES: Final[int] = 3
 TRACE_KEYS: Final[tuple[str, ...]] = ("t_s", "agl_m", "roll_deg", "pitch_deg", "airspeed_ms")
+
+
+# Reads a run file's text by its run-folder-relative POSIX path; None when there is no such (regular) file.
+TextReader = Callable[[str], Optional[str]]
 
 
 class ViewerError(RuntimeError):
@@ -84,9 +88,40 @@ def _read_json(path: Path) -> Any:
         raise ViewerError(f"cannot read {path}: {exc}") from exc
 
 
-def _is_number(value: Any) -> bool:
-    # Finite only: NaN/Infinity would serialise to tokens the browser's JSON.parse rejects.
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+def _file_reader(run_dir: Path) -> TextReader:
+    """The default reader: the file's text when `run_dir / relative` is a file (following links, as viewer.html
+    always has), else None."""
+    def read(relative: str) -> Optional[str]:
+        path: Path = run_dir / relative
+        if not path.is_file():
+            return None
+        try:
+            return path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise ViewerError(f"cannot read {path}: {exc}") from exc
+    return read
+
+
+def _read_json_with(read_text: TextReader, run_dir: Path, relative: str) -> tuple[bool, Any]:
+    """(False, None) when the reader has no such file, else (True, parsed JSON)."""
+    text: Optional[str] = read_text(relative)
+    if text is None:
+        return False, None
+    try:
+        return True, json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ViewerError(f"cannot read {run_dir / relative}: {exc}") from exc
+
+
+def is_finite_number(value: Any) -> bool:
+    """A real number that is finite as a float. NaN/Infinity would serialise to tokens the browser's JSON.parse
+    rejects; an integer too large for a float (a hostile file) is not one either, rather than an OverflowError."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def _check_part(part: Any, path: Path) -> None:
@@ -94,42 +129,45 @@ def _check_part(part: Any, path: Path) -> None:
         raise ViewerError(f"{path}: a part is not an object with a known group")
     if not all(isinstance(part.get(key), str) for key in PART_STRING_KEYS):
         raise ViewerError(f"{path}: part {part.get('name')!r} lacks one of {PART_STRING_KEYS}")
-    if part.get("mass_kg") is not None and not _is_number(part["mass_kg"]):
+    if part.get("mass_kg") is not None and not is_finite_number(part["mass_kg"]):
         raise ViewerError(f"{path}: part {part['name']!r} has a non-numeric mass_kg")
 
 
-def _check_model(model: Any, path: Path) -> dict[str, Any]:
+def check_model(model: Any, path: Path) -> dict[str, Any]:
     if not isinstance(model, dict) or not isinstance(model.get("parts"), list):
         raise ViewerError(f"{path}: expected an object with a 'parts' list")
     cg: Any = model.get("cg_m")
-    if not (isinstance(cg, list) and len(cg) == CG_AXES and all(_is_number(c) for c in cg)):
+    if not (isinstance(cg, list) and len(cg) == CG_AXES and all(is_finite_number(c) for c in cg)):
         raise ViewerError(f"{path}: 'cg_m' must be three numbers")
-    if not _is_number(model.get("mass_kg")):
+    if not is_finite_number(model.get("mass_kg")):
         raise ViewerError(f"{path}: 'mass_kg' must be a number")
     for part in model["parts"]:
         _check_part(part, path)
     return model
 
 
-def _check_trace(trace: Any, path: Path) -> list[dict[str, float]]:
+def check_trace(trace: Any, path: Path) -> list[dict[str, float]]:
     if not isinstance(trace, list):
         raise ViewerError(f"{path}: expected a list of samples")
     for sample in trace:
-        if not (isinstance(sample, dict) and all(_is_number(sample.get(key)) for key in TRACE_KEYS)):
+        if not (isinstance(sample, dict) and all(is_finite_number(sample.get(key)) for key in TRACE_KEYS)):
             raise ViewerError(f"{path}: every sample needs numeric {TRACE_KEYS}")
     return trace
 
 
-def load_trace(run_dir: Path) -> tuple[Optional[list[dict[str, float]]], Optional[bool]]:
+def load_trace(run_dir: Path, read_text: Optional[TextReader] = None
+               ) -> tuple[Optional[list[dict[str, float]]], Optional[bool]]:
     """The replayed SITL attempt's truth trace and whether SITL passed; `(None, None)` when there is none.
 
     `sitl_report.json`'s `replay_attempt` names the attempt (null when no flight completed); the trace is read
-    from that attempt's folder only, never by globbing.
+    from that attempt's folder only, never by globbing. `read_text` reads each file by its run-folder-relative path
+    (the default reads `run_dir / relative`; the scene endpoint passes one that refuses links and FIFOs).
     """
+    reader: TextReader = read_text if read_text is not None else _file_reader(run_dir)
     report_path: Path = run_dir / SITL_REPORT_FILE
-    if not report_path.is_file():
+    found, report = _read_json_with(reader, run_dir, SITL_REPORT_FILE)
+    if not found:
         return None, None
-    report: Any = _read_json(report_path)
     if not isinstance(report, dict):
         raise ViewerError(f"{report_path}: expected an object")
     attempt: Any = report.get("replay_attempt")
@@ -137,10 +175,12 @@ def load_trace(run_dir: Path) -> tuple[Optional[list[dict[str, float]]], Optiona
         return None, None
     if not isinstance(attempt, int) or isinstance(attempt, bool):
         raise ViewerError(f"{report_path}: 'replay_attempt' must be an integer or null")
-    trace_path: Path = run_dir / SITL_DIR / f"{ATTEMPT_DIR_PREFIX}{attempt}" / TRUTH_FILE
-    if not trace_path.is_file():
+    # An integer only, so the path below is always sitl/attempt_<int>/jsbsim_truth.json inside the run folder.
+    trace_relative: str = f"{SITL_DIR}/{ATTEMPT_DIR_PREFIX}{attempt}/{TRUTH_FILE}"
+    found, raw_trace = _read_json_with(reader, run_dir, trace_relative)
+    if not found:
         return None, None
-    trace: list[dict[str, float]] = _check_trace(_read_json(trace_path), trace_path)
+    trace: list[dict[str, float]] = check_trace(raw_trace, run_dir / trace_relative)
     if not trace:
         return None, None
     passed: Any = report.get("passed")
@@ -152,7 +192,7 @@ def write_viewer(run_dir: Path) -> Optional[Path]:
     model_path: Path = run_dir / VIEWER_MODEL_FILE
     if not model_path.is_file():
         return None
-    model: dict[str, Any] = _check_model(_read_json(model_path), model_path)
+    model: dict[str, Any] = check_model(_read_json(model_path), model_path)
     trace, sitl_passed = load_trace(run_dir)
     out_path: Path = run_dir / VIEWER_FILE
     try:

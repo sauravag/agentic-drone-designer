@@ -8,7 +8,7 @@ A gust-rated design's gusts are cited as its rating (user ruling 2026-12-20: it 
 """
 from typing import Final, Optional
 
-from src.agent.critic_text import FLUTTER_NO_FIX_RECORDED, outside_range
+from src.agent.critic_text import FLUTTER_NO_FIX_RECORDED, flight_gust_gate, outside_range
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.state import CADArtifacts, FCSArtifacts, GustCaseResult, SizingOutput
 from src.schemas.structure import FlutterRecord, GustLoadRecord, StructureChecks, TailGustRecord
@@ -250,3 +250,13 @@ def gust_summary_row(fcs: FCSArtifacts) -> Optional[dict[str, str]]:
             "Result": f"{passed} of {len(fcs.gust_cases)} passed"
             + ("" if rated is None else f" ({rated}; {GUST_RATING_CAVEAT})"),
             "Limit": GUST_SUMMARY_LIMIT, "Pass": "yes" if fcs.gust_passed else "no"}
+
+
+def flight_gust_suffix(fcs: Optional[FCSArtifacts]) -> str:
+    """The flight-gust gate (`FLIGHT_CHECKS`) as part of the simulated flight: the failed cases, or that they were
+    flown. Empty for a flight without the gust cases (gusts off, or a record saved before them). Moved unchanged from
+    `results_summary._gust_note` (third master merge: results_summary under the UI line limit)."""
+    gate = flight_gust_gate(fcs)
+    if gate is None:
+        return ""
+    return " (gust and crosswind cases included)" if gate.passed else f" (gust cases: {', '.join(gate.failed_cases)})"
