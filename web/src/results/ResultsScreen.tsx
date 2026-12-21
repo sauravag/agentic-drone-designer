@@ -1,10 +1,11 @@
 /**
- * The Results moment: the run's thread docked beside its results. The outcome heading is focused or said once (the
+ * The Results moment: the run's own design chat docked beside its results, and where the run came from under the
+ * heading. The outcome heading is focused or said once (the
  * Phase 3 rule); the results load from GET /api/runs/{id}, and a failed load says why with Try again, Back staying.
  */
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 
-import type { RunDetail } from "../api/types";
+import type { Meta, RunDetail } from "../api/types";
 import { useOutcomeFocusOrAnnouncement } from "../progress/outcomeFocus";
 import { BACK_TO_SHEET } from "../progress/RunEnded";
 import type { ShownRun } from "../progress/RunScreen";
@@ -19,15 +20,18 @@ import { OverviewPanel } from "./OverviewPanel";
 import { ReportPanel } from "./ReportPanel";
 import { RESULTS_FAILED_PREFIX, RESULTS_LOADING_TEXT, RESULTS_STILL_WRITING_TEXT, TRY_AGAIN } from "./resultsCopy";
 import { ResultsTabs, type ResultsTabId } from "./ResultsTabs";
+import { RunChat } from "./RunChat";
 import { RunDock } from "./RunDock";
 import { type Downloads, useDownloads } from "./useDownloads";
 import { type RunDetailState, useRunDetail } from "./useRunDetail";
 import "./Results.css";
 
 interface ResultsScreenProps {
-  ended: ShownRun;
+  run: ShownRun;
   missionName: string;
-  thread: ReactNode;
+  llm: Meta["llm"];
+  /** The chat box's cap, in characters. */
+  chatMaxChars: number;
   onBackToSheet: () => void;
 }
 
@@ -89,11 +93,12 @@ function ArchiveButton({ detail, downloads }: { detail: RunDetail; downloads: Do
   );
 }
 
-export function ResultsScreen({ ended, missionName, thread, onBackToSheet }: ResultsScreenProps) {
+export function ResultsScreen({ run, missionName, llm, chatMaxChars, onBackToSheet }: ResultsScreenProps) {
   const headingId = useId();
-  const heading = endedHeading(ended.outcome);
-  const { headingRef, spoken } = useOutcomeFocusOrAnnouncement(ended.shouldTakeFocus, heading);
-  const { state, retry } = useRunDetail(ended.outcome.runId ?? "");
+  const heading = endedHeading(run.outcome);
+  const { headingRef, spoken } = useOutcomeFocusOrAnnouncement(run.shouldTakeFocus, heading);
+  const { state, retry } = useRunDetail(run.outcome.runId ?? "");
+  const detail = state.kind === "loaded" ? state.detail : null;
   const problem = loadProblem(state);
   // One set of downloads for the header and every tab: switching tabs never drops one. They abort only when the
   // results screen itself goes (Back or New design), when the user has chosen to leave.
@@ -116,6 +121,7 @@ export function ResultsScreen({ ended, missionName, thread, onBackToSheet }: Res
             <button type="button" onClick={onBackToSheet}>{BACK_TO_SHEET}</button>
           </div>
         </header>
+        {detail !== null && detail.lineage !== null && <p className="results-lineage">{detail.lineage.text}</p>}
         <p className="visually-hidden" role="status">{spoken}</p>
         <SpokenStatus downloads={downloads} />
         {/* Always mounted, so a failure is spoken once as it appears; loading itself is never announced. */}
@@ -126,7 +132,11 @@ export function ResultsScreen({ ended, missionName, thread, onBackToSheet }: Res
         {state.kind === "loading" && <p aria-busy="true" className="results-loading">{RESULTS_LOADING_TEXT}</p>}
         {state.kind === "loaded" && <LoadedResults detail={state.detail} missionName={missionName} downloads={downloads} />}
       </section>
-      <RunDock ended={ended} thread={thread} />
+      <RunDock run={run} chat={detail === null ? null : (
+        // Keyed by run id: another run's chat starts over, never showing this one's messages or typed text.
+        <RunChat key={detail.run_id} runId={detail.run_id} initial={detail.chat} info={detail.chat_info} llm={llm}
+          maxChars={chatMaxChars} />
+      )} />
     </div>
   );
 }

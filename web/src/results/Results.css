@@ -168,7 +168,7 @@
   overflow-wrap: anywhere;
 }
 
-/* The Results moment: the run's thread docked on the left, the results beside it. The shell's centre column is the
+/* The Results moment: the run's design chat docked on the left, the results beside it. The shell's centre column is the
    container (Shell.css), so the dock stacks above the results when that column is under 900 px, whatever the window. */
 .results-layout {
   display: grid;
@@ -192,7 +192,7 @@
   border-right: 1px solid var(--line);
 }
 
-/* One column: the document order (results, then the thread), so reading and Tab order match what is seen. */
+/* One column: the document order (results, then the chat), so reading and Tab order match what is seen. */
 @container shell-center (max-width: 900px) {
   .results-dock {
     grid-column: auto;
@@ -234,6 +234,13 @@
 
 .results-header h2 {
   margin: 0;
+}
+
+/* Where the run came from, under the heading: server text, kept as written. */
+.results-lineage {
+  margin: 0 0 8px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .results-actions {

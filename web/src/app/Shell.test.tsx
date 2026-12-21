@@ -15,7 +15,7 @@ import {
 } from "../test/shellHarness";
 import type { SceneEngine } from "../viewer3d/sceneEngine";
 import { ALREADY_STARTING_MESSAGE } from "../run/useStartRun";
-import { ENDED_COMPOSER_REASON, Shell } from "./Shell";
+import { Shell } from "./Shell";
 
 const RANGE = "Range: radius from base (km)";
 const FIX_ONE = "Fix 1 field on the sheet first.";
@@ -404,11 +404,13 @@ test("a finished run lands on its results with the heading focused", async () =>
   expect(await screen.findByRole("heading", { name: "Design finished: Works" })).toHaveFocus();
   expect(await screen.findByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
   expect(screen.getByText("Take-off mass")).toBeInTheDocument();
-  expect(screen.getByRole("textbox", { name: /describe/i })).toBeDisabled();
-  // The dock's thread drops the welcome and its gallery.
-  const dock = screen.getByRole("complementary", { name: "Design thread" });
-  expect(within(dock).getByRole("log", { name: "Conversation" })).toBeInTheDocument();
-  expect(within(dock).queryByRole("button", { name: REFERENCES[0]!.name })).toBeNull();
+  // The describe box is gone while the results show: the dock's chat box is the only one.
+  expect(screen.queryByRole("textbox", { name: /describe/i })).toBeNull();
+  const dock = screen.getByRole("complementary", { name: "Design chat" });
+  expect(within(dock).getByRole("textbox", { name: "Ask about this design" })).toBeInTheDocument();
+  // The dock holds the run's own chat, never the draft's thread or its gallery.
+  expect(within(dock).queryByRole("log", { name: "Conversation" })).toBeNull();
+  expect(screen.queryByRole("button", { name: REFERENCES[0]!.name })).toBeNull();
 });
 
 test("a failed results load offers Try again and keeps Back", async () => {
@@ -466,16 +468,14 @@ test("a run that fails mid-way still lands on Design failed", async () => {
   expect(calls.some((c) => c.path === RUN_PATH)).toBe(false);
 });
 
-test("the docked thread cannot undo an edit while the results are shown", async () => {
+test("the draft's thread is not on screen while the results show, and is back after Back", async () => {
   const { user } = renderShell(META_HOST, STARTED);
   await setField(user, ENDURANCE, "9");
   await user.click(sheetDesign());
   await finishedHeading();
 
-  const dock = screen.getByRole("complementary", { name: "Design thread" });
-  expect(within(dock).getByRole("button", { name: `Undo: put back ${ENDURANCE}` })).toBeDisabled();
-  expect(within(dock).getByRole("button", { name: `Undo: put back ${ENDURANCE}` }))
-    .toHaveAccessibleDescription(expect.stringContaining(ENDED_COMPOSER_REASON));
+  expect(screen.queryByRole("button", { name: `Undo: put back ${ENDURANCE}` })).toBeNull();
+  expect(screen.queryByRole("log", { name: "Conversation" })).toBeNull();
   await user.click(screen.getByRole("button", { name: BACK_TO_SHEET }));
   expect(screen.getByRole("button", { name: `Undo: put back ${ENDURANCE}` })).toBeEnabled();
   expect(screen.getByLabelText(ENDURANCE)).toHaveValue("9.0");
