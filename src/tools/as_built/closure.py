@@ -22,10 +22,11 @@ left out of the built mass fed back into sizing and taken from the final sizing 
 
 The CAD re-run (plan Task 15): CAD balances the design at its own wing station and packs the kit around every placed
 part, with the wiring routed. `needs_rerun` compares that CAD ledger's total and its pod with the host's; beyond
-CAD_RERUN_TOL / CAD_POD_RERUN_TOL_M (K-61), `size_from_cad` re-sizes on the CAD ledger (routed wiring included, K7; the
-gear stays sizing's own; past the Group 2 kit cap the re-sized design is reported without a kit, K-71) and the callers
-re-run BOM and CAD, at most MAX_CAD_RERUNS times. A cycle-resolved kit skips the re-run, and a re-run that would lose the first CAD's kit keeps the
-first design and CAD (K-60, consistent with K-57).
+CAD_RERUN_TOL / CAD_POD_RERUN_TOL_M (K-61), `size_from_cad` re-sizes on the CAD ledger (routed wiring included, K7,
+for the propulsion set it was routed for; the gear stays sizing's own; past the Group 2 kit cap the re-sized design
+is reported without a kit, K-71) and the callers re-run BOM and CAD, at most MAX_CAD_RERUNS times. A cycle-resolved
+kit skips the re-run, and a re-run that would lose the first CAD's kit keeps the first design and CAD (K-60, consistent
+with K-57).
 """
 
 import functools
@@ -59,7 +60,7 @@ from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.kit_structure import KitStructure
 from src.tools.sizing.layouts import PusherBoomClearanceError
 from src.tools.sizing.mass_model import pod_shell_kg
-from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from src.tools.sizing.mission_solver import WIRING_KEY, component_needs, size_aircraft
 from src.tools.sizing.pack_loop import SIZING_BUDGET
 from src.tools.sizing.topology import GROUP2_UPPER_KG
 from src.units import MM_PER_M
@@ -182,7 +183,7 @@ class _Keyed(Generic[T]):
 
 def _without(built: BuiltMass, keys: Sequence[str]) -> BuiltMass:
     items = {key: mass for key, mass in built.items.items() if key not in keys}
-    return BuiltMass(items, built.pod_diameter_m, built.pod_length_m, built.pod_anchor_m)
+    return BuiltMass(items, built.pod_diameter_m, built.pod_length_m, built.pod_anchor_m, built.wiring_set)
 
 
 def _sizing_input(built: Optional[BuiltMass]) -> Optional[BuiltMass]:
@@ -566,15 +567,22 @@ def rerun_skipped(closed: ClosedDesign) -> bool:
 def _cad_result(host: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM, cad: BuiltMass) -> ClosedDesign:
     """The re-sized design: the CAD ledger with sizing's own gear (K7), the host's structure source (a cycle-resolved
     kit keeps its label, M2), its pod cap, and one more pass."""
-    reported = BuiltMass({**cad.items, GEAR_KEY: sizing.empty_mass_breakdown[GEAR_KEY]}, cad.pod_diameter_m,
-                         cad.pod_length_m, cad.pod_anchor_m)
+    # the wiring sizing booked: the routed wiring, or the re-sized set's own estimate when the set changed
+    booked = {GEAR_KEY: sizing.empty_mass_breakdown[GEAR_KEY], WIRING_KEY: sizing.estimated_wiring_kg}
+    reported = BuiltMass({**cad.items, **booked}, cad.pod_diameter_m, cad.pod_length_m, cad.pod_anchor_m)
     passes = host.passes + 1
     update = {"structure_source": host.sizing.structure_source, "built_mass_passes": passes,
               "built_pod_diameter_m": cad.pod_diameter_m, "built_pod_length_m": cad.pod_length_m,
               "kit_pod_anchor_m": cad.pod_anchor_m}
     if host.sizing.overwrap_pod_growth is not None:  # the host's kit pod search drove it (Task 6f2)
         update["overwrap_pod_growth"] = host.sizing.overwrap_pod_growth
-    note = (f"CAD re-run: sized on the CAD ledger at the balanced wing station (its kit, routed wiring and pod "
+    match = sizing.propulsion_match
+    if cad.wiring_set is None or match is None or match.set_key == cad.wiring_set:
+        wiring = "routed wiring"
+    else:  # the routed wiring is the first set's (`BuiltMass.wiring_set`)
+        wiring = (f"wiring estimate for its {match.series}S set (the routed wiring was gauged for the first CAD's "
+                  f"{cad.wiring_set[0]}S set)")
+    note = (f"CAD re-run: sized on the CAD ledger at the balanced wing station (its kit, {wiring} and pod "
             f"{cad.pod_diameter_m * MM_PER_M:.1f} x {cad.pod_length_m * MM_PER_M:.1f} mm): MTOW "
             f"{host.sizing.mtow_kg:.3f} -> {sizing.mtow_kg:.3f} kg")
     return ClosedDesign(sizing.model_copy(update=update), bom, reported, passes, (*host.notes, note), host.pod_cap_m)
@@ -606,7 +614,8 @@ def size_from_cad(req: OperationalRequirements, overrides: Optional[Mapping[str,
     host = size_as_built(req, overrides, assumptions, settings, db_path)
     if host.built is None:
         raise ValueError(f"CAD re-run: the host closure built no kit ({host.notes[0]})")
-    cad = BuiltMass(cad_ledger, pod_m[0], pod_m[1], host.built.pod_anchor_m)
+    routed_for = host.sizing.propulsion_match.set_key if host.sizing.propulsion_match is not None else None
+    cad = BuiltMass(cad_ledger, pod_m[0], pod_m[1], host.built.pod_anchor_m, routed_for)  # routed for the host's set
     sizing = size_aircraft(req, dict(overrides or {}), assumptions, _without(cad, CAD_UNCOMPARED_KEYS))
     bom = select_bom(db_path, component_needs(sizing, req), assumptions)
     if not kit_eligible(sizing):

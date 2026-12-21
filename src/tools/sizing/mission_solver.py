@@ -97,6 +97,7 @@ from src.units import G0, KWH_TO_J
 logger = logging.getLogger(__name__)
 
 RHO_SEA_LEVEL: Final[float] = air_properties(0.0)[0]  # SizingOutput.v_stall_ms is an equivalent (sea-level) speed
+WIRING_KEY: Final[str] = "wiring"  # the empty-mass breakdown's wiring item (a routed one is tied to its set)
 MTOW_REL_TOL: Final[float] = 1e-9
 ROOT_ABS_TOL_KG: Final[float] = 1e-12  # brentq absolute tolerance on MTOW
 MAX_ITERATIONS: Final[int] = 1_000
@@ -230,9 +231,15 @@ def _drag_pod_m(geom: Geometry, built: Optional[BuiltMass],
     return geom.fuselage_length_m, geom.fuselage_diameter_m
 
 
-def _with_built(breakdown: dict[str, float], built: Optional[BuiltMass]) -> dict[str, float]:
-    """The model breakdown with the built items in place of those keys ("glue_hardware" is added by them)."""
-    return breakdown if built is None else {**breakdown, **built.items}
+def _with_built(breakdown: dict[str, float], built: Optional[BuiltMass],
+                match: Optional[PropulsionMatch]) -> dict[str, float]:
+    """The model breakdown with the built items in place of those keys ("glue_hardware" is added by them). A routed
+    wiring item stands only for the set it was routed for (`BuiltMass.wiring_set`); a design matched to another set
+    keeps its own wiring estimate (gust-flutter diagnosis 2026-12-21)."""
+    if built is None:
+        return breakdown
+    other_set = built.wiring_set is not None and match is not None and match.set_key != built.wiring_set
+    return {**breakdown, **{key: mass for key, mass in built.items.items() if not (other_set and key == WIRING_KEY)}}
 
 
 def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[BoomSet, ...]]:
@@ -368,7 +375,7 @@ def _evaluate(mtow: float, design: _Design) -> _Evaluation:
             mtow, aero.geom, design.airframe, loads, design.avionics.mass_kg, booms, gear,
             _model_epp_foam(design, mtow, aero), wiring_kg=_wiring_kg(design, wiring, strict=False),
             kit=design.kit_structure)
-        breakdown = _with_built(breakdown, design.built)
+        breakdown = _with_built(breakdown, design.built, design.match)
     except SparTubeError as exc:  # no stock tube gives a passing foam-wing spar: the design cannot be built
         raise _epp_spar_failure(req, mtow, exc) from exc
     empty: float = sum(breakdown.values())
