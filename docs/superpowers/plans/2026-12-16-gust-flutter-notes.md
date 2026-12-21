@@ -1022,6 +1022,9 @@ before the split, so it is not caused by it. Importers of the moved helpers and 
 
 ## Acceptance (Task 18, 2026-12-20)
 
+Superseded by "Master merge: acceptance on the final merged tree" (end of these notes): the rows below are the
+branch before the master merge (Custom 1.0 kg G1 payload).
+
 Full agent runs in the Docker image, SITL on, gust cases on (`pipeline.run_sitl`: `SitlConfig(gust_cases=True,
 gust_rating_ms=sizing.gust_rating_ms)`): `python -m src.main --spec FILE` with each `src/ui/examples.py` mission dumped
 to JSON (`tests.reference_designs.CASES`). `--spec` runs use no LLM (`src/main.py` `_context`: `llm=None`); the provider
@@ -1224,6 +1227,10 @@ No figure below is hand-set: each is the real code's on the merged tree (or a ha
 | `test_overwrap_gap` (2 rows) | (b) | saved g1 | saved g1_custom (the record the 165.9 mm / 106 vs 92 mm figures were set on) | master merge |
 | `test_explorer_kit_basis` `as_built_only` | (a) formula | branch: G1_HAND_LAUNCH with a fixed 6.96 kg ceiling; master: Custom mission, ceiling midway model/kit (CEILING_FRACTION) | master's mission and fraction, the kit-closed MTOW read as the stand-in books it (real kit closure + STAND_IN_KIT_EXTRA_KG) | master merge |
 | `test_structure_checks::test_a_tail_spar_too_thick_for_the_outboard_ribs_gets_no_flutter_credit` | (a) | 8x6 mm constructed tube | 7x5 mm: on g1_custom (payload housed, longer pod, htail root further out) 8x6 fits no rib; 7x5 runs 83.4-115.4 mm, inboard of the 156.2 mm mid-station, and still raises SparEndsInboard | master merge |
+| `test_structure_checks::test_a_tail_spar_too_thick_for_the_outboard_ribs_gets_no_flutter_credit` | (a) | 8x6 mm constructed tube | 7x5 mm: on g1_custom (payload housed, longer pod, htail root further out) 8x6 fits no rib; 7x5 runs 83.4-115.4 mm, inboard of the 156.2 mm mid-station, and still raises SparEndsInboard | master merge |
+| `test_api_runs_docker::test_a_full_run_streams_the_aero_and_flight_stages` (Docker) | (b) | the G1 example | the G2 V-tail example: the Raptor G1 does not converge under the gust (as-built agreement), so no sitl_report.json is streamed; G2 V-tail converges and flies (acceptance) | master merge |
+| `test_cad_rerun_docker::test_a_forced_rerun_is_kept_with_the_resized_design` (Docker) | (a) | re-sized g1_vtail "kit (cycle-resolved; model breakdown)" (Task 18) | "kit": the Raptor g1_vtail settles on its own kit, host and re-size (`docker2/test_cad_rerun_docker.log`) | master merge |
+| `test_sitl_gust_docker::test_gust_cases_fly_on_every_plant[g1]` (Docker; telemetry check) | (a) window | the reported airspeed must rise within the pulse (0.203 s) | within the pulse plus one telemetry update (0.081 s, the interval Task 18 measured): on the Raptor g1 (`tests/data/flight_control/g1`, master) the reported step (+1.6 m/s) lands at 0.24 s in two of six flights (`pitot-probe-g1.log`); g1 passes every gust case (gust_passed True) | master merge: master's Raptor flight-control fixture |
 
 ### Master merge: the semantic checklist
 
@@ -1253,3 +1260,56 @@ No figure below is hand-set: each is the real code's on the merged tree (or a ha
 5. **results_summary imports.** Both kept (the branch's `critic_text` gate rows, master's payload placement rows).
 6. **The gust rating caveat.** Master adds no new place that shows the rating (web UI Phase 2 is the setup screen; the
    results payload row shows no rating); the caveat tests (`test_gust_rating`, `test_rated_gust_flight`) pass.
+
+### Master merge 2 (439c1b6, web UI Phase 3, PR #4)
+
+master moved while the first merge was in progress; the coordinator had it merged second (fc52bb7), before the final
+suites and acceptance. One conflict, `src/ui/run_folder.py`: Phase 3's public `load_stage`, the branch's fcs and
+fabrication loads renamed to it. Phase 3's stage cards (`src/api/stage_cards.py`) are built from the presenters; the
+gust flight's cases sit inside each SITL attempt, so a gust-only failure read "missed the limits": the flight card now
+names each failed gust case and why (bank or pitch outside the flown limits, a stall at the end of its window, or not
+flown). The structure, flutter and gust-rating results reach the design-check card through their gates (the rating's
+caveat with them); fcs.json has no card and falls back to none (`tests/test_stage_cards_gust.py`, RED
+`stage-cards-red.log`, GREEN `stage-cards-green.log`). presenters stays under the UI line limit (the payload caption is
+read from payload_form). `python -m scripts.dump_web_fixtures` changed nothing further; web: `npm ci && npx vitest run
+&& npm run typecheck`: 50 files, 619 tests passed, typecheck clean (`web-tests.log`).
+
+### Master merge: final suites (fc52bb7 plus the follow-up fix commit)
+
+Host, sharded as Task 17 (`merge-logs/full3/`): 5322 passed, 1 failed, 46 skipped. The failure is
+`test_epp_performance::test_epp_sizing_is_within_a_small_multiple_of_built_up_sizing`, left failing for a ruling, not
+loosened: payload placement made its built-up yardstick (the hand-launched G1) faster (CPU 2.07 -> 1.34 s on the
+Raptor; 2.06 -> 1.45 s even on the Custom mission) while the EPP sizing is unchanged (6.6 -> 6.4 s), so 6.4 s now
+exceeds 3 x 1.34 + 1 s (`epp-timing-sides.log`). Docker per file, the Task 18 set plus master's
+`test_payload_containment_docker.py` (`merge-logs/docker2/`, the three re-premised files re-run in `docker3/`):
+19 files, 326 passed, 1 skipped, 0 failed after the re-runs (the first pass failed 3 rows, each re-premised or re-windowed and recorded above: test_api_runs_docker, test_cad_rerun_docker, test_sitl_gust_docker).
+
+### Master merge: acceptance on the final merged tree (2026-12-21, fc52bb7: PR #2 and PR #4)
+
+Full agent runs in the Docker image as in Task 18 (`python -m src.main --spec`, SITL and gust cases on, no LLM; specs
+dumped from the merged `tests.reference_designs.CASES`, so the G1 missions carry the NextVision Raptor; the image was
+not rebuilt). Logs and records: `merge-logs/runs/<key>/` (`run.log`, `record.md`; `merge-logs/run_acceptance.sh`,
+`summarise_run.py`). The Task 18 rows above are superseded by these (marked there). The same seven runs on the
+first merge's tree (c285882, before PR #4: `merge-logs/runs-merge1/`) gave identical figures.
+
+| Design | Run id | Status | Iter. | Sized / as-built MTOW | Gates that failed | Critic's moves |
+|---|---|---|---|---|---|---|
+| g1 | 20261221T000442Z-g1-electric-fixed-wing | not converged | 1 | 3.181 / 3.274 kg (kit, cycle-resolved) | iter. 0: wing_capacity; iter. 1: as_built_agreement +3.1 % (±3 %; cycle-resolved, model breakdown vs kit) | root ×1 → ×1.03; then no automatic fix; SITL not flown; L/D −14 % / −13 % (pass) |
+| g1_vtail | 20261221T000442Z-g1-v-tail-pusher-fixed-wing | not converged | 0 | 3.869 / 3.996 kg (kit) | as_built_agreement +3.7 % (±3 %): routed wiring 0.342 kg vs 0.237 kg booked (the CAD re-run's 2S15P pack draws 41 A, an 8 AWG motor feed) | none; SITL not flown. Master's own g1_vtail (no gust, 4S6P, 19 A, 12 AWG) converges at +0.2 % (`master_g1_vtail/run.log`) |
+| g2_vtail | 20261221T000442Z-g2-v-tail-pusher-quadplane | converged | 0 | 28.001 / 28.064 kg | none | none (no kit: Group 3; flies the 280 mm pod its pack needs); SITL 9/9 |
+| g3 | 20261221T001554Z-g3-hybrid-quadplane | not converged | 1 | 364.356 / 364.717 kg | lift_to_drag +27 % / +26 % (band ±15 %) | reserve 0.10 → 0.15; then no fix (the known G3 high side); SITL not flown |
+| g1_hand | 20261221T001554Z-g1-hand-launched-fixed-wing | not converged | 7 | 4.417 / 4.753 kg (kit, cycle-resolved) | iter. 0-6: wing_capacity; iter. 7: as_built_agreement +7.6 %: the as-built stall above the 8.33 m/s hand-launch cap (the user-ruled wording) | AR 12 → 10.4, root ×1.03 … ×1.15, AR → 9.07; then no automatic fix; SITL not flown |
+| g1_epp_hand (default cap 8) | 20261221T001554Z-g1-hand-launched-epp-fixed-win | not converged | 8 | did not size | pipeline (EPP wing does not close at 8.6 kg) | root ×1.03 … ×1.15, pod 0.148 m, AR 10.43; the cap came before the levers ended (the iteration-limit note says so) |
+| g1_epp_hand (`--max-iterations 20`) | 20261221T011422Z-g1-hand-launched-epp-fixed-win | not converged | 10 | 3.796 / 4.065 kg (rated 9.0 m/s) | as_built_agreement +7.1 %: as-built stall above the hand-launch cap | levers as above, then rated to 9.0 m/s (the gate row carries the caveat); SM 0.090; SITL not flown |
+
+SITL gust cases (only g2_vtail reached SITL; 2 attempts, gains x1.333): 9 of 9 passed, within the ±45° bank and ±20°
+pitch limits, none stalled at the window end; recovery times reported, not gated ("6.00 s" = not settled in the window).
+
+| g2_vtail plant | vertical_gust: bank, pitch, track/alt recovery | lateral_gust | crosswind |
+|---|---|---|---|
+| nominal | 0.2°, -2.3..10.5°, 6.00/5.79 s | 6.4°, 1.5..7.8°, 6.00/1.59 s | 3.5°, 3.6..4.4°, 6.00/5.04 s |
+| hot | 0.2°, -0.7..10.4°, 6.00/6.00 s | 6.5°, 1.8..7.7°, 6.00/0.00 s | 3.1°, 3.6..4.3°, 6.00/6.00 s |
+| sluggish | 0.2°, -8.5..11.9°, 6.00/6.00 s | 6.3°, 1.9..7.5°, 6.00/2.51 s | 3.8°, 3.7..4.5°, 6.00/6.00 s |
+
+No G1 design reached SITL in the agent runs (each stops on the as-built gate first); g1's SITL gust cases are flown in
+Docker by `tests/test_sitl_gust_docker.py` (`merge-logs/docker2`).

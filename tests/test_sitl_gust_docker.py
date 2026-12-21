@@ -27,6 +27,10 @@ WIND_SEEN_FRACTION: Final[float] = 0.5  # the truth must show at least half the 
 AIRSPEED_SEEN_FRACTION: Final[float] = 0.5  # the truth air-relative airspeed must rise by half of |V + U| - V
 NOISE_WINDOW_S: Final[float] = 1.0  # the reported airspeed's still-air spread is measured over this before the pulse
 STEADY_WIND_CHECK_S: Final[float] = 1.0  # a steady crosswind (no pulse length): the truth over its first second
+# ArduPilot's reported airspeed changes about every 0.081 s (Task 18 g1 logs). Master merge: on the Raptor g1 the
+# reading's step can land one update after the 0.203 s pulse ends (+1.6 m/s at 0.24 s;
+# merge-logs/pitot-probe-g1.log), so the window that looks for it runs one update past the pulse.
+AIRSPEED_REPORT_INTERVAL_S: Final[float] = 0.081
 
 
 def _truth_during(truth: list[dict[str, float]], start_s: float, duration_s: float) -> list[dict[str, float]]:
@@ -60,7 +64,7 @@ def _assert_flight_saw_the_wind(log: FlightLog, v_cruise_ms: float) -> None:
     # its own still-air spread over the second before the pulse.
     quiet = [s.airspeed_ms for s in log.samples if vertical.pilot_t_s - NOISE_WINDOW_S <= s.t_s <= vertical.pilot_t_s]
     in_pulse = [s.airspeed_ms for s in log.samples
-                if vertical.pilot_t_s <= s.t_s <= vertical.pilot_t_s + vertical.duration_s]
+                if vertical.pilot_t_s <= s.t_s <= vertical.pilot_t_s + vertical.duration_s + AIRSPEED_REPORT_INTERVAL_S]
     assert max(in_pulse) - quiet[-1] > max(quiet) - min(quiet), (quiet, in_pulse)
 
 @pytest.mark.docker

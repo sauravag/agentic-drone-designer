@@ -137,8 +137,10 @@ def test_a_forced_rerun_is_kept_with_the_resized_design(kept_rerun) -> None:
     assert _digest(Path(cad.assembly_step_path)) == digests[1]
     assert cad.as_built_ledger is not None
     # Task 18: the re-sized g1_vtail closes cycle-resolved under the V_C gust, as its host closure does (task18-logs/
-    # vtail-source-probe.log, docker2/test_cad_rerun_docker.log); was the plain kit label before the gust
-    assert closed.sizing.structure_source == CYCLE_RESOLVED_KIT_SOURCE
+    # vtail-source-probe.log, docker2/test_cad_rerun_docker.log); was the plain kit label before the gust. Master
+    # merge: g1_vtail on the NextVision Raptor (payload placement Task 11c) settles on its own kit under the gust (host
+    # 3.7713 kg, merge-logs/probe-refs.log), and so does its re-size (merge-logs/docker2/test_cad_rerun_docker.log)
+    assert closed.sizing.structure_source == "kit"
     assert closed.passes == host.passes + 1
     assert any(CAD_RERUN_NOTE_MARK in note for note in closed.notes)
     assert not pipeline._backup_path(out_dir).exists()
