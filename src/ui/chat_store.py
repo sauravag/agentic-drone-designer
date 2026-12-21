@@ -13,6 +13,11 @@ from src.agent.design_chat import ChatMessage
 from src.fs_atomic import write_text_atomic
 from src.ui.run_folder import CHAT_FILE, read_json, warn_once
 
+# The largest design_chat.json we read. A web exchange is one question (2,000 characters, at most 8 KB in UTF-8) and
+# one answer: the LLM's text (a few thousand tokens, under 64 KB), at most MAX_ROUNDS x MAX_WHAT_IFS = 3 x 4 = 12
+# what-if results of about 2 KB each (24 KB) and a proposal (about 2 KB): roughly 100 KB. Streamlit lets one run hold
+# several exchanges, so the cap is 1 MiB, about ten of them; a larger file is not one of ours.
+CHAT_MAX_BYTES: Final[int] = 1024 * 1024
 SKIPPED_MESSAGES: Final[str] = "%s in %s has chat messages that do not parse; skipping message(s) %s"
 
 
@@ -29,11 +34,11 @@ def write_chat(run_dir: Path, run_id: str, history: Sequence[ChatMessage]) -> No
 
 
 def read_chat_history(run_dir: Path) -> tuple[ChatMessage, ...]:
-    """The saved messages, oldest first. A message that does not parse is skipped; one warning per file version
-    names the run folder and the skipped positions in the file's messages array (non-object entries keep their
-    position), so a reopened run does not refill the log on every read."""
+    """The saved messages, oldest first; a file over CHAT_MAX_BYTES (warned once) reads as empty. A message that does
+    not parse is skipped; one warning per file version names the run folder and the skipped positions in the file's
+    messages array (non-object entries keep their position), so a reopened run does not refill the log on every read."""
     path = run_dir / CHAT_FILE
-    data = read_json(path)
+    data = read_json(path, CHAT_MAX_BYTES)
     raw_messages = data.get("messages") if isinstance(data, dict) else None
     messages: list[ChatMessage] = []
     skipped: list[int] = []

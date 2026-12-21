@@ -327,12 +327,6 @@ def load_run_view(run_dir: Path) -> AgentRunView:
 
 
 # ------------------------------------------------------------- origin and chat files ---
-def read_chat(run_dir: Path) -> tuple[dict[str, Any], ...]:
-    """The saved design chat's messages (the format chat_panel._save writes); () when absent or unreadable."""
-    data = read_json(run_dir / CHAT_FILE)
-    return _dicts(data.get("messages")) if isinstance(data, dict) else ()
-
-
 def read_origin(run_dir: Path) -> Optional[OriginRecord]:
     data = read_json(run_dir / ORIGIN_FILE, ORIGIN_MAX_BYTES)
     if data is None:

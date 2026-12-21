@@ -396,6 +396,9 @@ def _real_chat_run(client, run_dir: Path) -> dict:
     """The JSON of a quick-run copy given an airframe summary, a saved two-message chat and an origin."""
     copy = copy_run(run_dir, "20261214T000009Z-parity")
     edit_summary(copy, explorer_mode="airframe")
+    log = json.loads((copy / "critic_log.json").read_text()) if (copy / "critic_log.json").exists() else [{}]
+    log[-1] = {**log[-1], "gates": [{"name": "reserve", "detail": "20 % short", "passed": False}]}
+    (copy / "critic_log.json").write_text(json.dumps(log))
     hours = load_run_view(copy).requirements.endurance_hours
     change = ChangeSet.model_validate({"label": "More", "requirements": {"endurance_hours": hours + 1},
                                        "assumptions": {}, "knobs": {}})
@@ -433,16 +436,22 @@ def test_the_web_fixture_has_the_servers_keys(quick_run):
     assert {m["role"] for m in fixture["chat"]} == {"designer", "agent"}
     assert _key_sets(fixture["chat"]) == {frozenset(_first(real_chat["chat"], "chat messages"))}
     agent = next(m for m in fixture["chat"] if m["role"] == "agent")
-    assert agent["what_ifs"]["columns"] == list(WHAT_IF_COLUMNS)
-    assert set(agent["proposal"]) == set(real_chat["chat"][1]["proposal"]) == {"label", "text", "source", "change"}
+    real_agent = next(m for m in real_chat["chat"] if m["role"] == "agent")
+    assert agent["what_ifs"]["columns"] == list(WHAT_IF_COLUMNS) == real_agent["what_ifs"]["columns"]
+    assert set(agent["what_ifs"]) == set(real_agent["what_ifs"])
+    assert {len(row) for row in agent["what_ifs"]["rows"]} == {len(row) for row in real_agent["what_ifs"]["rows"]}
+    assert set(agent["proposal"]) == set(real_agent["proposal"])
+    assert set(agent["proposal"]["change"]) == set(real_agent["proposal"]["change"])
     assert set(fixture["chat_info"]) == set(real["chat_info"])
-    assert set(fixture["chat_info"]["opening"]) == set(real_chat["chat_info"]["opening"]) == {"heading", "gates", "knobs"}
-    assert real_chat["chat_info"]["opening"]["gates"] is not None
-    assert set(fixture["lineage"]) == {"text", "parent_run_id"}
+    fixture_opening, real_opening = fixture["chat_info"]["opening"], real_chat["chat_info"]["opening"]
+    assert set(fixture_opening) == set(real_opening) == {"heading", "gates", "knobs"}
+    assert _key_sets(fixture_opening["gates"]) == {frozenset(_first(real_opening["gates"], "opening gates"))}
+    assert set(fixture["lineage"]) == set(_first([real_chat["lineage"]], "lineage"))
 
 
 def test_the_web_fixture_has_what_the_client_tests_need():
-    fixture, events = (json.loads(p.read_text(encoding="utf-8")) for p in (WEB_FIXTURE, WEB_FIXTURES / "job_events.json"))
+    paths = (WEB_FIXTURE, WEB_FIXTURES / "job_events.json")
+    fixture, events = (json.loads(p.read_text(encoding="utf-8")) for p in paths)
     assert fixture["run_id"] == events[-1]["data"]["run_id"]
     assert any("<img src=x onerror=alert(1)>" in cell for row in fixture["tables"]["bom"]["rows"] for cell in row)
     assert "&lt;img" in fixture["report_markdown"] and "|---" in fixture["report_markdown"]

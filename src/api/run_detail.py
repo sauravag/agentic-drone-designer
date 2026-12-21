@@ -222,6 +222,7 @@ def run_detail(view: AgentRunView, origin: Optional[OriginRecord], chat: tuple[C
 def running_placeholder(run_id: str) -> dict[str, Any]:
     """The run JSON of the active run before its requirements.json exists: every key, nothing loaded yet."""
     return {"run_id": run_id, "status": STATUS_RUNNING, "message": None, "depth": None, "origin": None, "chat": [],
-            "chat_info": {"opening": None, "closed_reason": CHAT_RUN_ACTIVE}, "lineage": None, "record": None, "summary": None, "tables": None, "texts": None, "report_markdown": None, "files": [],
+            "chat_info": {"opening": None, "closed_reason": CHAT_RUN_ACTIVE}, "lineage": None, "record": None,
+            "summary": None, "tables": None, "texts": None, "report_markdown": None, "files": [],
             "viewer_url": None, "viewer_download_url": None, "archive_url": None, "scene_url": None, "charts": None,
             "stages": []}
