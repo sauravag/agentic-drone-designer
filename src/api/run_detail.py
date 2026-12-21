@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import quote
 
+from src.agent.design_chat import ChatMessage
+from src.api.chat_payload import CHAT_RUN_ACTIVE, chat_info, chat_json
 from src.api.results_rows import (CRITIC_COLUMNS, avionics_notes, critic_iteration_rows, electrical_tables,
                                   file_size_text, gate_lines, kpi_tiles, mass_item_label, mass_text)
 from src.api.run_text import UNREADABLE, RunFileTooLarge, run_text_reader
@@ -28,6 +30,7 @@ from src.ui.design_archive import OutsideRunFolderError, design_record
 from src.ui.results_summary import (VERDICT_LABELS, asked_got_rows, assumptions_used_text, checks_line,
                                     closing_fix_texts, critic_note, fixes_note, parts_cost_text, technical_line_texts,
                                     time_on_station_text, verdict, weight_text)
+from src.ui.run_lineage import detail_change_text, parent_run_id_of
 from src.ui.run_files import downloadable_files, read_report
 from src.ui.run_folder import (FINISHED_DESIGN_STATUSES, STATUS_LABELS, STATUS_RUNNING, SUMMARY_OK, OriginRecord,
                                UnsupportedRunError, is_regular_file, read_json)
@@ -185,16 +188,18 @@ def _charts(view: AgentRunView, out_dir: Path) -> dict[str, Any]:
             "cost_by_group": cost_by_group}
 
 
-def _chat(chat: tuple[dict[str, Any], ...]) -> list[dict[str, str]]:
-    """Role and text of each saved message (the full records stay on disk for Phase 5)."""
-    return [{"role": message["role"], "text": message["text"]} for message in chat
-            if isinstance(message.get("role"), str) and isinstance(message.get("text"), str)]
+def _lineage(view: AgentRunView, origin: Optional[OriginRecord],
+             parent: Optional[AgentRunView]) -> Optional[dict[str, Any]]:
+    """Where the run came from, in words, and the parent's id; None for a fresh run."""
+    text = detail_change_text(view, origin, parent)
+    return None if text is None else {"text": text, "parent_run_id": parent_run_id_of(view, origin)}
 
 
-def run_detail(view: AgentRunView, origin: Optional[OriginRecord],
-               chat: tuple[dict[str, Any], ...]) -> dict[str, Any]:
-    """The run JSON for a view rebuilt by `run_folder.load_run_view`. Raises UnsupportedRunError when the record
-    cannot be built (an artifact path resolving outside the run folder)."""
+def run_detail(view: AgentRunView, origin: Optional[OriginRecord], chat: tuple[ChatMessage, ...],
+               parent: Optional[AgentRunView] = None) -> dict[str, Any]:
+    """The run JSON for a view rebuilt by `run_folder.load_run_view`; `parent` is the run it was derived from, when
+    that is at hand. Raises UnsupportedRunError when the record cannot be built (an artifact path resolving outside
+    the run folder)."""
     if view.run_id is None or view.out_dir is None:
         raise UnsupportedRunError("this view has no run folder")
     view = _without_stray_report(view)
@@ -204,7 +209,8 @@ def run_detail(view: AgentRunView, origin: Optional[OriginRecord],
     return {
         "run_id": run_id, "status": view.status, "message": view.message or None,
         "depth": run_depth_of(view), "origin": origin.model_dump(mode="json") if origin else None,
-        "chat": _chat(chat), "record": _record(view), "summary": _summary(view),
+        "chat": chat_json(chat, view), "chat_info": chat_info(view),
+        "lineage": _lineage(view, origin, parent), "record": _record(view), "summary": _summary(view),
         "tables": _tables(view), "texts": _texts(view),
         "report_markdown": read_report(out_dir, view.report_path), "files": _files(run_id, out_dir),
         "viewer_url": viewer_url, "viewer_download_url": None if viewer_url is None else f"{viewer_url}?download=true",
@@ -216,6 +222,6 @@ def run_detail(view: AgentRunView, origin: Optional[OriginRecord],
 def running_placeholder(run_id: str) -> dict[str, Any]:
     """The run JSON of the active run before its requirements.json exists: every key, nothing loaded yet."""
     return {"run_id": run_id, "status": STATUS_RUNNING, "message": None, "depth": None, "origin": None, "chat": [],
-            "record": None, "summary": None, "tables": None, "texts": None, "report_markdown": None, "files": [],
+            "chat_info": {"opening": None, "closed_reason": CHAT_RUN_ACTIVE}, "lineage": None, "record": None, "summary": None, "tables": None, "texts": None, "report_markdown": None, "files": [],
             "viewer_url": None, "viewer_download_url": None, "archive_url": None, "scene_url": None, "charts": None,
             "stages": []}

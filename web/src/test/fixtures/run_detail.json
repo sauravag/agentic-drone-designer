@@ -4,14 +4,87 @@
   "message": null,
   "depth": "full",
   "origin": {
-    "source": "user"
+    "kind": "form",
+    "parent_run_id": null
   },
   "chat": [
     {
-      "role": "user",
-      "text": "A 2 h patrol drone"
+      "role": "designer",
+      "text": "A 2 h patrol drone",
+      "what_ifs": null,
+      "stray_text": null,
+      "rounds_text": null,
+      "proposal": null
+    },
+    {
+      "role": "agent",
+      "text": "Try 3 h. <img src=x onerror=alert(1)> and [x](javascript:alert(1))",
+      "what_ifs": {
+        "columns": [
+          "What-if",
+          "Change",
+          "Closes",
+          "MTOW (kg)",
+          "Group",
+          "Note"
+        ],
+        "rows": [
+          [
+            "Endurance (h) 2 → 3",
+            "Endurance (h) 2 → 3",
+            "yes",
+            "4.2",
+            "2",
+            "-"
+          ],
+          [
+            "Odd",
+            "Payload 1 → 9 kg",
+            "no",
+            "-",
+            "-",
+            "out of bounds"
+          ]
+        ]
+      },
+      "stray_text": "Warning: numbers in this answer that no solver result backs: 6.5",
+      "rounds_text": "2 LLM rounds · what-ifs checked with sizing + catalog only",
+      "proposal": {
+        "label": "Endurance (h) 2 → 3",
+        "text": "Proposed: Endurance (h) 2 → 3",
+        "source": "chat",
+        "change": {
+          "label": "Endurance (h) 2 → 3",
+          "requirements": {
+            "endurance_hours": 3.0
+          },
+          "assumptions": {},
+          "knobs": {}
+        }
+      }
     }
   ],
+  "chat_info": {
+    "opening": {
+      "heading": "This design did not pass these checks:",
+      "gates": [
+        {
+          "name": "reserve",
+          "detail": "20 % short"
+        },
+        {
+          "name": "stall",
+          "detail": "margin 4 %"
+        }
+      ],
+      "knobs": "I can propose changes to the airframe knobs: Wing area (0.1–5). Ask what to try; I check every what-if with sizing + catalog before I answer."
+    },
+    "closed_reason": null
+  },
+  "lineage": {
+    "text": "Endurance (h) 2 → 8 (from run 20261218T080000Z-ridge, edited)",
+    "parent_run_id": "20261218T080000Z-ridge"
+  },
   "record": {
     "run_id": "20261219T101500Z-g1-demo"
   },
