@@ -7,7 +7,7 @@ import { JOB_EVENTS } from "../test/fixtures";
 import { initProgress, progressReducer, type ProgressState } from "./progressState";
 import * as runEndedModule from "./RunEnded";
 import { BACK_TO_SHEET, RunEnded } from "./RunEnded";
-import type { EndedRun } from "./RunScreen";
+import type { EndedRun, ShownRun } from "./RunScreen";
 
 const RUN_ID = "20261219T101500Z-g1-demo";
 const PENDING_TEXT = "Results open here in the next update.";
@@ -38,7 +38,7 @@ function endedFrom(progress: ProgressState, shouldTakeFocus = true): EndedRun {
 
 const FINISHED = replay(JOB_EVENTS);
 
-function show(ended: EndedRun, onBackToSheet = vi.fn()) {
+function show(ended: ShownRun, onBackToSheet = vi.fn()) {
   const view = render(<RunEnded ended={ended} onBackToSheet={onBackToSheet} />);
   return { ...view, onBackToSheet };
 }
@@ -147,5 +147,25 @@ test("a run that needs more information says so with the agent's question", () =
   expect(screen.getByRole("heading", { level: 2, name: "The design needs more information" })).toBeInTheDocument();
   expect(screen.getByText("What payload?")).toBeInTheDocument();
   expect(screen.queryByText(PENDING_TEXT)).toBeNull();
-  expect(container.querySelector("code")).toBeNull();
+  expect(container.querySelectorAll("code")).toHaveLength(1);
+});
+
+test("a question shows its run id", () => {
+  const done = jobEvent(20, "done", { run_id: RUN_ID, status: "clarification", message: "What payload?", elapsed_s: 3 });
+  show(endedFrom(replay([...JOB_EVENTS.slice(0, 20), done])));
+  const section = screen.getByRole("region", { name: "The design needs more information" });
+  expect(within(section).getByText(RUN_ID).tagName).toBe("CODE");
+});
+
+test("an opened run's panel has no steps to unfold", () => {
+  const opened: ShownRun = {
+    outcome: { kind: "failed", jobId: null, runId: RUN_ID, code: "interrupted", message: "Stopped.", elapsedS: null },
+    progress: null,
+    shouldTakeFocus: false,
+  };
+  const { container } = show(opened);
+  expect(screen.getByRole("heading", { level: 2, name: "Design interrupted" })).toBeInTheDocument();
+  expect(screen.getByText(RUN_ID).tagName).toBe("CODE");
+  expect(screen.queryByRole("list", { name: "Steps" })).toBeNull();
+  expect(container.querySelector("details")).toBeNull();
 });

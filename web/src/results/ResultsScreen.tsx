@@ -7,7 +7,7 @@ import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 
 import type { RunDetail } from "../api/types";
 import { useOutcomeFocusOrAnnouncement } from "../progress/outcomeFocus";
 import { BACK_TO_SHEET } from "../progress/RunEnded";
-import type { EndedRun } from "../progress/RunScreen";
+import type { ShownRun } from "../progress/RunScreen";
 import { endedHeading } from "../run/runOutcome";
 import {
   AeroCadPanel, ComponentsPanel, CriticPanel, FlightTestPanel, SizingPanel, ViewerPanel, type PanelProps,
@@ -25,7 +25,7 @@ import { type RunDetailState, useRunDetail } from "./useRunDetail";
 import "./Results.css";
 
 interface ResultsScreenProps {
-  ended: EndedRun;
+  ended: ShownRun;
   missionName: string;
   thread: ReactNode;
   onBackToSheet: () => void;

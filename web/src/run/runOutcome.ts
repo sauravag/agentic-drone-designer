@@ -1,26 +1,29 @@
 /**
  * How a design run ended: the hand-off the results phase (Phase 4) consumes.
- * `runId` is null only when no stage ever named a run (an error before the first artifact).
+ * `runId` is null only when no stage ever named a run (an error before the first artifact). `jobId` is null for a run
+ * opened from history: no job is attached, so it never matches a designing job.
  */
-import type { RunStatusBody, TerminalEvent } from "../api/types";
+import type { RunListItem, RunStatusBody, TerminalEvent } from "../api/types";
 
 export type RunOutcome =
   | {
       kind: "finished";
-      jobId: string;
+      jobId: string | null;
       runId: string;
       status: string;
       statusLabel: string;
       message: string | null;
       elapsedS: number | null;
     }
-  | { kind: "question"; jobId: string; runId: string | null; message: string }
-  | { kind: "failed"; jobId: string; runId: string | null; code: string; message: string; elapsedS: number | null }
-  | { kind: "lost"; jobId: string; runId: string | null; message: string };
+  | { kind: "question"; jobId: string | null; runId: string | null; message: string }
+  | { kind: "failed"; jobId: string | null; runId: string | null; code: string; message: string; elapsedS: number | null }
+  | { kind: "lost"; jobId: string | null; runId: string | null; message: string };
 
 export const DESIGN_FAILED_MESSAGE = "The design stopped before it finished; details are in the server log.";
 export const QUESTION_FALLBACK = "The agent needs more information to design this.";
 export const INTERRUPTED_MESSAGE = "The server stopped before this run finished.";
+/** The `failed` code of a run the server stopped (a restart) before it finished: it reads "Design interrupted". */
+export const INTERRUPTED_CODE = "interrupted";
 
 const CLARIFICATION_STATUS = "clarification";
 const ERROR_STATUS = "error";
@@ -31,7 +34,7 @@ const FINISHED_DESIGN_STATUSES: ReadonlySet<string> = new Set(["converged", "con
 const DESIGN_FAILED_CODE = "design_failed";
 const NOT_STARTED_CODE = "not_started";
 
-function designFailed(jobId: string, runId: string | null, message: string | null, elapsedS: number | null): RunOutcome {
+function designFailed(jobId: string | null, runId: string | null, message: string | null, elapsedS: number | null): RunOutcome {
   return { kind: "failed", jobId, runId, code: DESIGN_FAILED_CODE, message: message ?? DESIGN_FAILED_MESSAGE, elapsedS };
 }
 
@@ -57,29 +60,28 @@ export function unknownStatusMessage(status: string): string {
 }
 
 /**
- * The outcome of a run read from GET /api/runs/{id} (the stream is gone); null while it is still running.
+ * The outcome of a run's stored status (GET /api/runs/{id} after the stream is gone, or a history row); null while it
+ * is still running. This is the one status mapping both paths share, so a run reads the same however it was reached.
  * A status this page does not know (a newer server's) is `lost` naming the raw status: "Lost track of this run" is
  * honest, where "Design finished" or "Design failed" would claim a verdict the page cannot read.
  */
-export function outcomeFromRunStatus(jobId: string, run: RunStatusBody): RunOutcome | null {
-  if (run.status === RUNNING_STATUS) return null;
-  if (run.status === INTERRUPTED_STATUS) return { kind: "lost", jobId, runId: run.run_id, message: INTERRUPTED_MESSAGE };
-  if (run.status === ERROR_STATUS) return designFailed(jobId, run.run_id, run.message, null);
-  if (run.status === CLARIFICATION_STATUS) {
-    return { kind: "question", jobId, runId: run.run_id, message: run.message ?? QUESTION_FALLBACK };
+export function outcomeFromRunStatus(jobId: string | null, run: RunStatusBody): RunOutcome | null {
+  const { run_id: runId, status, message } = run;
+  if (status === RUNNING_STATUS) return null;
+  if (status === INTERRUPTED_STATUS) {
+    return { kind: "failed", jobId, runId, code: INTERRUPTED_CODE, message: INTERRUPTED_MESSAGE, elapsedS: null };
   }
-  if (!FINISHED_DESIGN_STATUSES.has(run.status)) {
-    return { kind: "lost", jobId, runId: run.run_id, message: unknownStatusMessage(run.status) };
-  }
-  return {
-    kind: "finished",
-    jobId,
-    runId: run.run_id,
-    status: run.status,
-    statusLabel: run.status_label ?? run.status,
-    message: run.message,
-    elapsedS: null,
-  };
+  if (status === ERROR_STATUS) return designFailed(jobId, runId, message, null);
+  if (status === CLARIFICATION_STATUS) return { kind: "question", jobId, runId, message: message ?? QUESTION_FALLBACK };
+  if (!FINISHED_DESIGN_STATUSES.has(status)) return { kind: "lost", jobId, runId, message: unknownStatusMessage(status) };
+  return { kind: "finished", jobId, runId, status, statusLabel: run.status_label ?? status, message, elapsedS: null };
+}
+
+/** The outcome of an earlier run opened from the history rail: no job, and only what the row says (no message). */
+export function outcomeOfListedRun(run: RunListItem): RunOutcome | null {
+  return outcomeFromRunStatus(null, {
+    run_id: run.run_id, status: run.status, status_label: run.status_label, message: null,
+  });
 }
 
 /** The heading of the panel that tells the user how the run ended. */
@@ -90,7 +92,8 @@ export function endedHeading(outcome: RunOutcome): string {
     case "question":
       return "The design needs more information";
     case "failed":
-      return outcome.code === NOT_STARTED_CODE ? "Design not started" : "Design failed";
+      if (outcome.code === NOT_STARTED_CODE) return "Design not started";
+      return outcome.code === INTERRUPTED_CODE ? "Design interrupted" : "Design failed";
     case "lost":
       return "Lost track of this run";
   }

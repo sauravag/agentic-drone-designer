@@ -1,17 +1,18 @@
 /**
  * The shell's three moments (setup, designing, ended) and every move between them: Design aircraft, Watch, auto-resume
- * after a reload, the run's outcome, Back to the mission sheet and New design. Each move that opens a stream renews
+ * after a reload, the run's outcome, opening an earlier run, Back to the mission sheet and New design. Each move that opens a stream renews
  * the mission scope, and the stream is given the signal that renew returned, so no late event reaches another mission.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Dispatch } from "react";
 
-import type { ActiveJob, FieldValue, RunDepth } from "../api/types";
+import type { ActiveJob, FieldValue, RunDepth, RunListItem } from "../api/types";
 import type { MissionScope } from "../mission/missionScope";
 import type { MissionAction, MissionState } from "../mission/missionState";
 import { assumptionsAtDefault, buildRunRequest, fieldsSetCount } from "../mission/selectors";
-import type { EndedRun } from "../progress/RunScreen";
+import type { EndedRun, ShownRun } from "../progress/RunScreen";
 import type { RunHistory } from "../rail/useRunHistory";
+import { outcomeOfListedRun } from "../run/runOutcome";
 import type { ActiveJobs } from "../run/useActiveJobs";
 import type { DesignGate } from "../run/useDesignGate";
 import { useStartRun } from "../run/useStartRun";
@@ -31,8 +32,11 @@ export const ENDED_SHEET_REASON = "Read-only while this run's outcome is shown. 
 export type Moment =
   | { kind: "setup" }
   | { kind: "designing"; jobId: string; missionName: string; signal: AbortSignal; isResumed: boolean }
-  /** `missionName` is the designing moment's, so a resumed run keeps its own name once it ends. */
-  | { kind: "ended"; ended: EndedRun; missionName: string };
+  /**
+   * `missionName` is the designing moment's, so a resumed run keeps its own name once it ends; for a run opened from
+   * history it is the row's. An opened run has no job and no progress.
+   */
+  | { kind: "ended"; ended: ShownRun; missionName: string };
 
 const SETUP: Moment = { kind: "setup" };
 const NO_SERVER_ERRORS: ServerFieldErrors = new Map();
@@ -203,6 +207,17 @@ export function useRunMoment(input: RunMomentInput) {
     refreshJobs();
   }, [refreshHistory, refreshJobs]);
 
+  // Opening an earlier run stops watching a stream (and, as Watch does, cancels a draft's parse still in flight). A
+  // running row is not opened: its job is under Running now, with Watch.
+  const openRun = useCallback((listed: RunListItem): void => {
+    const outcome = outcomeOfListedRun(listed);
+    if (outcome === null) return;
+    scope.renew();
+    const ended: ShownRun = { outcome, progress: null, shouldTakeFocus: false };
+    setMoment({ kind: "ended", ended, missionName: listed.mission_name });
+    setSheetCollapsed(true);
+  }, [scope, setSheetCollapsed]);
+
   // The Back button unmounts with the panel, so focus moves into the sheet it opens, never to <body>.
   const backToSheet = useCallback((): void => {
     setMoment(SETUP);
@@ -223,6 +238,6 @@ export function useRunMoment(input: RunMomentInput) {
 
   return {
     busy: run.busy, moment, serverErrors, sheetCollapsed: sheet.sheetCollapsed, onBlocked: sheet.onBlocked,
-    toggleSheet: sheet.toggleSheet, onStart, newDesign, onWatch, onEnded, backToSheet,
+    toggleSheet: sheet.toggleSheet, onStart, newDesign, onWatch, onEnded, openRun, backToSheet,
   };
 }
