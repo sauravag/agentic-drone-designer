@@ -67,7 +67,12 @@ def has_effect(message: ChatMessage, view: AgentRunView) -> bool:
     return bool(change.describe(view.requirements, view.design_assumptions))
 
 
-def stray_numbers_text(numbers: Sequence[str], escape: Callable[[str], str] = str) -> Optional[str]:
+def _unchanged(text: str) -> str:
+    """The default `escape`: the number text as it is."""
+    return text
+
+
+def stray_numbers_text(numbers: Sequence[str], escape: Callable[[str], str] = _unchanged) -> Optional[str]:
     """The warning under an answer that quotes numbers no solver result backs; None when there are none."""
     if not numbers:
         return None
@@ -75,6 +80,7 @@ def stray_numbers_text(numbers: Sequence[str], escape: Callable[[str], str] = st
 
 
 def rounds_text(rounds: int) -> str:
+    """The caption under an answer: how many LLM rounds it took, and that what-ifs were checked by solvers only."""
     return f"{rounds} LLM round{'s' if rounds != 1 else ''} · {CHECKED_NOTE}"
 
 
@@ -86,6 +92,7 @@ def proposal_text(message: ChatMessage, view: AgentRunView) -> Optional[str]:
 
 
 def failed_gate_details(view: AgentRunView) -> list[tuple[str, str]]:
+    """(name, detail) of each gate the run failed; a gate with no recorded result is not listed."""
     return [(g["name"], str(g.get("detail", ""))) for g in view.gates if g.get("passed") is False]
 
 
