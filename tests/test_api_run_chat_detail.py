@@ -185,4 +185,7 @@ def test_a_real_reply_with_a_failed_what_if_goes_through_the_run_json(quick_run,
     answer = client.get(f"/api/runs/{copy.name}").json()["chat"][1]
     assert answer["what_ifs"]["columns"] == list(WHAT_IF_COLUMNS) and len(answer["what_ifs"]["rows"]) == 2
     assert answer["rounds_text"].startswith("2 LLM rounds") and answer["proposal"]["text"].startswith("Proposed: ")
+    failed_what_if = next(w for w in reply.what_ifs if w.error is not None)
+    failed_row = answer["what_ifs"]["rows"][[w.change.label for w in reply.what_ifs].index("Absurd")]
+    assert failed_what_if.error and failed_what_if.error in failed_row[answer["what_ifs"]["columns"].index("Note")]
     assert answer == chat_json((question, reply), view)[1]
