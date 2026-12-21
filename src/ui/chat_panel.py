@@ -10,42 +10,32 @@ deterministic message (failed gates and the knobs that may change); it is not an
 
 import logging
 from pathlib import Path
-from typing import Any, Final, Optional
+from typing import Final, Optional
 
 import streamlit as st
 
-from src.agent.design_chat import ChatMessage, WhatIfResult
-from src.agent.evaluator import fact_text
+from src.agent.design_chat import ChatMessage
 from src.agent.llm import LLMError
 from src.agent.providers import LLMConfigError
 from src.agent.report import defang, inline
-from src.schemas.changes import KnobChanges
-from src.schemas.knobs import OVERRIDE_BOUNDS
 from src.ui import agent_service, design_loop
 from src.ui.agent_service import AgentRunView
 from src.ui.change_format import change_text
 from src.ui.chat_store import write_chat
-from src.ui.plain_labels import CHANGE_LABELS
+from src.ui.chat_text import (AIRFRAME_MODE, AUTO_OPEN_MODES, CHAT_FAILURE, CHAT_HEADING, LLM_FAILURE, MAX_MESSAGE_CHARS,
+                              NO_LLM_SHORT, OPENING_GATES, PLACEHOLDER, SAVE_FAILURE, SPINNER_TEXT, failed_gate_details,
+                              has_effect, knobs_text, rounds_text, stray_numbers_text, what_if_rows)
 
 logger = logging.getLogger(__name__)
+
+_what_if_rows = what_if_rows  # the old private name, kept for tests/test_ui.py
 
 CHAT_INPUT_KEY: Final[str] = "design_chat"
 HISTORY_PREFIX: Final[str] = "chat_"
 PROPOSAL_PREFIX: Final[str] = "use_proposal_"
-AIRFRAME_MODE: Final[str] = "airframe"
-AUTO_OPEN_MODES: Final[tuple[str, ...]] = ("closure", AIRFRAME_MODE)  # non-convergence opens the chat (spec 7.1)
-MAX_MESSAGE_CHARS: Final[int] = 2000
 ROLE_AVATARS: Final[dict[str, str]] = {"designer": "user", "agent": "assistant"}
-PLACEHOLDER: Final[str] = "Ask about this design, e.g. what would close it while staying electric?"
 # The no-LLM reason shows once, in the Describe tab; the chat only points there.
-NO_LLM_CAPTION: Final[str] = "The design chat needs an LLM (see Describe it in words)"
-LLM_FAILURE: Final[str] = "The design assistant could not answer: {error}"
-CHAT_FAILURE: Final[str] = "The design chat failed unexpectedly; details are in the server log."
-SAVE_FAILURE: Final[str] = "The chat could not be saved to the run folder; details are in the server log."
-CHECKED_NOTE: Final[str] = "what-ifs checked with sizing + catalog only"
-OPENING_GATES: Final[str] = "This design did not pass these checks:"
-OPENING_KNOBS: Final[str] = ("I can propose changes to the airframe knobs: {knobs}. Ask what to try; I check every "
-                             "what-if with sizing + catalog before I answer.")
+NO_LLM_CAPTION: Final[str] = f"{NO_LLM_SHORT} (see Describe it in words)"
 
 
 # ------------------------------------------------------------- history ---
@@ -73,7 +63,7 @@ def _ask(view: AgentRunView, message: str, db_path: Path) -> None:
     """Get the assistant's answer; on success append both turns and save. Errors keep the history as it was."""
     history = _history(view)
     try:
-        with st.spinner("Checking what-ifs with sizing + catalog…"):
+        with st.spinner(SPINNER_TEXT):
             reply = agent_service.chat(view, history, message, db_path)
     except LLMError as exc:
         st.error(LLM_FAILURE.format(error=inline(str(exc))))
@@ -91,49 +81,15 @@ def _ask(view: AgentRunView, message: str, db_path: Path) -> None:
 
 
 # --------------------------------------------------------------- render ---
-def _plain(text: str) -> str:
-    """One line of text for a st.dataframe cell (shown verbatim, never rendered as markdown)."""
-    return " ".join(text.split())
-
-
-def _note(what_if: WhatIfResult) -> str:
-    result = what_if.result
-    parts = [what_if.error or (result.reason if result else ""), result.floor_note if result else ""]
-    return _plain("; ".join(part for part in parts if part)) or "-"
-
-
-def _what_if_rows(message: ChatMessage, view: AgentRunView) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for what_if in message.what_ifs:
-        result = what_if.result
-        rows.append({
-            "What-if": _plain(what_if.change.label),
-            "Change": change_text(what_if.change, view, plain=True),
-            "Closes": "-" if result is None else ("yes" if result.closes else "no"),
-            "MTOW (kg)": fact_text(None if result is None else result.mtow_kg),
-            "Group": "-" if result is None or result.dod_group is None else str(result.dod_group),
-            "Note": _note(what_if),
-        })
-    return rows
-
-
-def _has_effect(message: ChatMessage, view: AgentRunView) -> bool:
-    """A proposal worth reviewing: it moves at least one field of the shown run."""
-    change = message.proposal
-    if change is None or change.is_empty() or view.requirements is None:
-        return False
-    return bool(change.describe(view.requirements, view.design_assumptions))
-
-
 def _agent_extras(message: ChatMessage, ordinal: int, view: AgentRunView) -> None:
     """Under an answer: the solver's what-if table, stray-number warning, cost, and the proposal button."""
     if message.what_ifs:
-        st.dataframe(_what_if_rows(message, view), hide_index=True)
-    if message.stray_numbers:
-        st.caption("Warning: numbers in this answer that no solver result backs: "
-                   + ", ".join(inline(n) for n in message.stray_numbers))
-    st.caption(f"{message.rounds} LLM round{'s' if message.rounds != 1 else ''} · {CHECKED_NOTE}")
-    if message.proposal is not None and _has_effect(message, view):
+        st.dataframe(what_if_rows(message, view), hide_index=True)
+    stray = stray_numbers_text(message.stray_numbers, inline)
+    if stray is not None:
+        st.caption(stray)
+    st.caption(rounds_text(message.rounds))
+    if message.proposal is not None and has_effect(message, view):
         st.markdown(f"Proposed: **{change_text(message.proposal, view)}**")
         st.button("Review this change", key=f"{PROPOSAL_PREFIX}{ordinal}", on_click=design_loop.select_change,
                   args=(message.proposal, "chat"), help="Fills the review panel; nothing runs until you press Re-run")
@@ -141,11 +97,8 @@ def _agent_extras(message: ChatMessage, ordinal: int, view: AgentRunView) -> Non
 
 def opening_message(view: AgentRunView) -> str:
     """The airframe-mode opening (spec 6.1, 7.1): failed gates with their details, and the knobs with bounds."""
-    gates = [f"- **{inline(g['name'])}**: {inline(str(g.get('detail', '')))}" for g in view.gates
-             if g.get("passed") is False]
-    knobs = ", ".join(f"{CHANGE_LABELS[name]} ({OVERRIDE_BOUNDS[name][0]:g}–{OVERRIDE_BOUNDS[name][1]:g})"
-                      for name in KnobChanges.model_fields)
-    return "\n".join([OPENING_GATES, *gates, "", OPENING_KNOBS.format(knobs=knobs)])
+    gates = [f"- **{inline(name)}**: {inline(detail)}" for name, detail in failed_gate_details(view)]
+    return "\n".join([OPENING_GATES, *gates, "", knobs_text()])
 
 
 def _render_history(view: AgentRunView) -> None:
@@ -165,7 +118,7 @@ def render_chat(view: AgentRunView, db_path: Path) -> None:
     """The chat below the options; opens by itself when the design did not close (spec 7.1)."""
     if view.requirements is None or view.run_id is None:
         return
-    with st.expander("Design chat", expanded=view.explorer_mode in AUTO_OPEN_MODES):
+    with st.expander(CHAT_HEADING, expanded=view.explorer_mode in AUTO_OPEN_MODES):
         problem: Optional[str] = agent_service.llm_problem()
         if problem is not None:
             st.caption(NO_LLM_CAPTION)
