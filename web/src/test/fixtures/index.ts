@@ -44,6 +44,9 @@ export const META_DOCKER: Meta = {
   ],
 };
 
+/** src/ui/run_folder.py FAILED_RUN_MESSAGE: what GET /api/runs gives a failed row (and its run JSON). */
+export const FAILED_ROW_MESSAGE = "This run stopped with an internal error; details are in the server log.";
+
 /** History with a known status, the Phase 1 "error" status and one this client has never seen. */
 export const RUN_PAGE: RunPage = {
   items: [
@@ -58,6 +61,7 @@ export const RUN_PAGE: RunPage = {
       parent_run_id: null,
       change_label: null,
       change_text: null,
+      message: null,
     },
     {
       run_id: "20261218T080000Z-ridge",
@@ -70,6 +74,7 @@ export const RUN_PAGE: RunPage = {
       parent_run_id: null,
       change_label: null,
       change_text: "from description",
+      message: FAILED_ROW_MESSAGE,
     },
     {
       run_id: "20261218T070000Z-odd",
@@ -82,6 +87,7 @@ export const RUN_PAGE: RunPage = {
       parent_run_id: "20261218T080000Z-ridge",
       change_label: "Longer endurance",
       change_text: "Longer endurance (from run 20261218T080000Z-ridge, edited)",
+      message: null,
     },
   ],
   page: 1,
@@ -104,6 +110,7 @@ export const RUN_PAGE_2: RunPage = {
       parent_run_id: null,
       change_label: null,
       change_text: null,
+      message: null,
     },
   ],
   page: 2,

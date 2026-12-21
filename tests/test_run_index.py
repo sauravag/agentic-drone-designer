@@ -224,3 +224,13 @@ def test_an_oversized_origin_file_is_ignored_and_warned_once(tmp_path, caplog):
         first, second = list_runs(tmp_path).items[0], list_runs(tmp_path).items[0]
     assert first.change_text is None and second.change_text is None
     assert len([r for r in caplog.records if "origin.json" in r.getMessage()]) == 1
+
+
+def test_a_failed_row_carries_the_message_its_run_json_gives(tmp_path):
+    from src.ui.run_folder import FAILED_RUN_MESSAGE, load_run_view
+    _write_run(tmp_path, "20261214T115305Z-b", summary={"status": "failed"})
+    _write_run(tmp_path, "20261213T035849Z-a")
+    _write_run(tmp_path, "20261212T035849Z-c", summary=None)
+    failed, done, stopped = list_runs(tmp_path).items
+    assert failed.to_json()["message"] == FAILED_RUN_MESSAGE == load_run_view(tmp_path / failed.run_id).message
+    assert done.to_json()["message"] is None and stopped.to_json()["message"] is None

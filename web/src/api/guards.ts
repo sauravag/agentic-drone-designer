@@ -266,6 +266,7 @@ function runListItem(raw: unknown): RunListItem {
     parent_run_id: nullable(str)(o.parent_run_id),
     change_label: nullable(str)(o.change_label),
     change_text: o.change_text === undefined ? null : nullable(str)(o.change_text),
+    message: o.message === undefined ? null : nullable(str)(o.message),
   };
 }
 

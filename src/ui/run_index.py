@@ -18,7 +18,7 @@ from src.schemas.fpv_requirements import FpvRequirements, load_requirements
 from src.ui.depth_rules import RunDepth, depth_of_stages
 from src.ui.run_folder import (REQUIREMENTS_FILE, STATUS_INTERRUPTED, STATUS_LABELS, STATUS_RUNNING, SUMMARY_FILE,
                                is_regular_file, read_json, read_origin, run_dir_for, run_stages_of,
-                               summary_status, warn_once)
+                               stored_run_message, summary_status, warn_once)
 from src.ui.run_lineage import listing_change_text
 
 RUNS_PAGE_SIZE: Final[int] = 50
@@ -39,12 +39,13 @@ class RunListItem:
     parent_run_id: Optional[str]
     change_label: Optional[str]
     change_text: Optional[str]
+    message: Optional[str] = None  # the run JSON's message (a failed run's fixed sentence), so a reopened row says it
 
     def to_json(self) -> dict[str, Any]:
         return {"run_id": self.run_id, "mission_name": self.mission_name, "created_utc": self.created_utc,
                 "status": self.status, "status_label": self.status_label, "depth": self.depth,
                 "iterations": self.iterations, "parent_run_id": self.parent_run_id,
-                "change_label": self.change_label, "change_text": self.change_text}
+                "change_label": self.change_label, "change_text": self.change_text, "message": self.message}
 
 
 @dataclass(frozen=True)
@@ -112,7 +113,7 @@ def _item(run_dir: Path, active_run_id: Optional[str]) -> Optional[RunListItem]:
         iterations=iterations if isinstance(iterations, int) and not isinstance(iterations, bool) else None,
         parent_run_id=lineage_parent or (origin.parent_run_id if origin else None),
         change_label=_text(change_set.get("label")) if isinstance(change_set, dict) else None,
-        change_text=listing_change_text(lineage or None, origin))
+        change_text=listing_change_text(lineage or None, origin), message=stored_run_message(status))
 
 
 def _candidate_ids(outputs_root: Path) -> list[str]:

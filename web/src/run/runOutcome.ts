@@ -77,10 +77,11 @@ export function outcomeFromRunStatus(jobId: string | null, run: RunStatusBody): 
   return { kind: "finished", jobId, runId, status, statusLabel: run.status_label ?? status, message, elapsedS: null };
 }
 
-/** The outcome of an earlier run opened from the history rail: no job, and only what the row says (no message). */
+/** The outcome of an earlier run opened from the history rail: no job, and only what the row says (its stored
+ * message included, so a reopened failed run reads as it did after a reload). */
 export function outcomeOfListedRun(run: RunListItem): RunOutcome | null {
   return outcomeFromRunStatus(null, {
-    run_id: run.run_id, status: run.status, status_label: run.status_label, message: null,
+    run_id: run.run_id, status: run.status, status_label: run.status_label, message: run.message,
   });
 }
 

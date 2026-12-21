@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import type { RunStatusBody, TerminalEvent } from "../api/types";
-import { RUN_PAGE } from "../test/fixtures";
+import { FAILED_ROW_MESSAGE, RUN_PAGE } from "../test/fixtures";
 import {
   DESIGN_FAILED_MESSAGE,
   endedHeading,
@@ -132,8 +132,9 @@ describe("outcomeOfListedRun", () => {
       statusLabel: "Works", message: null, elapsedS: null });
     expect(endedHeading(outcomeOfListedRun(ridge!)!)).toBe("Design failed");
     expect(outcomeOfListedRun(ridge!)).toEqual({
-      kind: "failed", jobId: null, runId: ridge!.run_id, code: "design_failed", message: DESIGN_FAILED_MESSAGE, elapsedS: null,
+      kind: "failed", jobId: null, runId: ridge!.run_id, code: "design_failed", message: FAILED_ROW_MESSAGE, elapsedS: null,
     });
+    expect(outcomeOfListedRun({ ...ridge!, message: null })).toMatchObject({ message: DESIGN_FAILED_MESSAGE });
     expect(outcomeOfListedRun(odd!)).toMatchObject({ kind: "lost", message: "The server reported status mystery." });
     expect(outcomeOfListedRun({ ...coast!, status: "running" })).toBeNull();
   });
@@ -142,6 +143,9 @@ describe("outcomeOfListedRun", () => {
     const coast = RUN_PAGE.items[0]!;
     expect(outcomeOfListedRun({ ...coast, status: "clarification" })).toEqual({
       kind: "question", jobId: null, runId: coast.run_id, message: QUESTION_FALLBACK,
+    });
+    expect(outcomeOfListedRun({ ...coast, status: "clarification", message: "What payload?" })).toMatchObject({
+      kind: "question", message: "What payload?",
     });
   });
 

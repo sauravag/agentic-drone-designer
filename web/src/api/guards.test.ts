@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { META_DOCKER, META_HOST, parseResponse, REFERENCES, RUN_PAGE, RUN_PAGE_2, SCHEMA, withExtraChoiceField } from "../test/fixtures";
+import { FAILED_ROW_MESSAGE, META_DOCKER, META_HOST, parseResponse, REFERENCES, RUN_PAGE, RUN_PAGE_2, SCHEMA, withExtraChoiceField } from "../test/fixtures";
 import { BAD_RESPONSE_MESSAGE } from "./client";
 import { initMission, missionReducer } from "../mission/missionState";
 import { buildRunRequest } from "../mission/selectors";
@@ -211,6 +211,14 @@ describe("Phase 5 list and schema keys", () => {
       "Longer endurance (from run 20261218T080000Z-ridge, edited)"]);
     const { change_text, ...bare } = RUN_PAGE.items[1]!;
     expect(asRunPage({ ...RUN_PAGE, items: [bare] }).items[0]!.change_text).toBeNull();
+  });
+
+  test("list items read the stored message, null when missing", () => {
+    const read = asRunPage(RUN_PAGE);
+    expect(read.items.map((i) => i.message)).toEqual([null, FAILED_ROW_MESSAGE, null]);
+    const { message, ...bare } = RUN_PAGE.items[1]!;
+    expect(asRunPage({ ...RUN_PAGE, items: [bare] }).items[0]!.message).toBeNull();
+    expect(() => asRunPage({ ...RUN_PAGE, items: [{ ...bare, message: 3 }] })).toThrow(BAD_RESPONSE_MESSAGE);
   });
 
   test("schema limits read chat_max_chars, null when missing", () => {

@@ -137,6 +137,8 @@ export interface RunListItem {
   change_label: string | null;
   /** The server-formatted change line ("from description", "Longer endurance (from run ..., edited)"), or null. */
   change_text: string | null;
+  /** The run's own stored message (a failed run's fixed sentence), as its run JSON gives it; null when it has none. */
+  message: string | null;
 }
 
 export interface ChatProposal {

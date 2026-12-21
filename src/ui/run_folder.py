@@ -290,6 +290,12 @@ def summary_status(summary: Optional[Mapping[str, Any]]) -> str:
     return STATUS_ERROR if status == SUMMARY_FAILED else status
 
 
+def stored_run_message(status: str) -> Optional[str]:
+    """The message a run read back from its folder carries: the fixed failure sentence for an error, else None
+    (the run JSON and the history row say the same)."""
+    return FAILED_RUN_MESSAGE if status == STATUS_ERROR else None
+
+
 def load_run_view(run_dir: Path) -> AgentRunView:
     """The view the live run produced, rebuilt from the folder. Raises UnsupportedRunError for a folder without
     readable operational requirements. No run_summary.json means the run never finished (STATUS_INTERRUPTED)."""
@@ -301,7 +307,7 @@ def load_run_view(run_dir: Path) -> AgentRunView:
     log, gates = _last_gates(run_dir)
     report_name = _optional_text(facts.get("report"))
     return AgentRunView(
-        status=status, message=FAILED_RUN_MESSAGE if status == STATUS_ERROR else None,
+        status=status, message=stored_run_message(status),
         run_id=run_dir.name, out_dir=run_dir, requirements=requirements,
         sizing=load_stage(run_dir, "sizing.json", SizingOutput),
         bom=load_stage(run_dir, "bom.json", SelectedBOM),
