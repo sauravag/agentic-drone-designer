@@ -23,7 +23,7 @@ from src.tools.fabrication.pin_holes import (
 from src.tools.fabrication import wing_parts
 from src.tools.fabrication.rib_outline import Hole, circle_face, rect_face
 from src.tools.fabrication.tubes import MIN_WEB_M, KitUnavailable, PinPlan, pin_for_load
-from src.tools.fabrication.bolt_stock import M3, M4, BoltPlan
+from src.tools.fabrication.bolt_stock import M2_5, M3, M4, BoltPlan
 from tests.cad_helpers import build_matched_kit, hole_centre
 
 SETTINGS = DEFAULT_FABRICATION
@@ -34,9 +34,13 @@ FORCE_NEEDING_6MM_PLAIN = 0.95 * PIN_ALLOW * 0.006 * THINNEST_PIN_SHEET_M
 # Task 7 (K-40..K-45): matched g1's 4 mm pin on master 1b5fc51 sat at 70 % chord, where its root doubler gives
 # e/d 1.22. Its wing bolt is now an M3 at 37.5 % chord (the M5 at 47.5 % broke the sourced e/d) and its pin passes at
 # 45 % on the 3 mm rod, the load being the root torque (11.2525 N x 45 % chord) over the 7.5 % chord lever to the bolt.
-G1_BOLT = BoltPlan(M3, 0.375)
-G1_PIN = PinPlan(rod_m=0.003, load_n=pytest.approx(11.252450677 * 0.45 / 0.075, rel=1e-6), plate_boss=False,
-                 root_boss=False, chord_fraction=0.45)
+# Payload placement Phase A Task 5 (4197bd1): the internal payload's feed runs from the constant section, so g1's wiring
+# and MTOW drop 0.26 % (4.2779 -> 4.2670 kg) and the root torque with them (11.2525 -> 11.2246 N).
+# Task 11c: G1 carries the NextVision Raptor (3.18 kg); its root is too shallow for the M3's and the 3 mm rod's holes
+# at e/d 2.5, so it takes the fallbacks: an M2.5 at 42.5 % and a 2 mm pin at 55 %, 29.946 N over the 12.5 % chord lever.
+G1_BOLT = BoltPlan(M2_5, 0.425)
+G1_PIN = PinPlan(rod_m=0.002, load_n=pytest.approx(29.945991503, rel=1e-6), plate_boss=False, root_boss=False,
+                 chord_fraction=0.55)
 
 
 def square_face(side_m: float) -> bd.Face:

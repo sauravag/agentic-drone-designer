@@ -21,9 +21,10 @@ Done. \[click\](http://evil.example/x) !\[p\](http://evil.example/i.png) &lt;scr
 | Propulsion | auto |
 | Airframe | auto |
 | Airframe layout | pod_boom_tractor |
-| Payload | Custom payload |
-| Payload mass (kg) | 1.0 |
-| Payload power (W) | 15.0 |
+| Payload | NextVision Raptor |
+| Sensor type (Custom payload) | unstated |
+| Payload mass (kg) | 0.64 |
+| Payload power (W) | 7.0 |
 | Endurance (h) | 2.0 |
 | Range: radius from base (km) | 15.0 |
 | Ground antenna height (m) | 2.0 |
@@ -87,45 +88,45 @@ Done. \[click\](http://evil.example/x) !\[p\](http://evil.example/i.png) &lt;scr
 
 | Quantity | Value |
 |---|---|
-| MTOW | 4.28 kg |
+| MTOW | 3.18 kg |
 | Size class (US DoD group) | Group 3 |
 | Airframe | fixed wing |
 | Layout | Pod-and-boom tractor |
 | Launch | runway |
 | Propulsion | electric |
 | Airfoil | sd7037 |
-| Wingspan | 2.03 m |
-| Wing area | 0.343 m² |
+| Wingspan | 1.75 m |
+| Wing area | 0.256 m² |
 | Aspect ratio | 12.0 |
-| Fuselage (L × D) | 0.89 × 0.13 m |
-| Cruise L/D | 18.7 |
+| Fuselage (L × D) | 0.81 × 0.12 m |
+| Cruise L/D | 17.7 |
 | Stall speed (SL) | 13.0 m/s |
 | Stall speed at take-off site | 13.0 m/s |
-| Loiter speed | 17.2 m/s |
-| Empty mass | 1.84 kg |
-| Battery mass | 1.44 kg |
+| Loiter speed | 16.7 m/s |
+| Empty mass | 1.46 kg |
+| Battery mass | 1.08 kg |
 | Fuel mass | 0.00 kg |
-| Cruise power | 88 W |
+| Cruise power | 67 W |
 | Peak hover power | 0 W |
 
 ## Mission energy budget
 
 | Phase | Duration (min) | Propulsive power (W) | Total power (W) | Energy (Wh) | Fuel burned (kg) |
 |---|---|---|---|---|---|
-| Climb | 3.3 | 273 | 297 | 16.5 | 0.0 |
-| Ingress | 13.9 | 64 | 88 | 20.5 | 0.0 |
-| Loiter | 120.0 | 62 | 86 | 171.6 | 0.0 |
-| Egress | 13.9 | 64 | 88 | 20.5 | 0.0 |
+| Climb | 3.3 | 203 | 219 | 12.2 | 0.0 |
+| Ingress | 13.9 | 50 | 67 | 15.4 | 0.0 |
+| Loiter | 120.0 | 47 | 63 | 127.0 | 0.0 |
+| Egress | 13.9 | 50 | 67 | 15.4 | 0.0 |
 
 ## Propulsion match
 
 | Flight point | Propulsor | RPM | Current (A) | Throttle | Propeller efficiency | Motor efficiency | Tip Mach |
 |---|---|---|---|---|---|---|---|
-| Climb | cruise | 8086 | 44.7 | 81% | 0.68 | 0.80 | 0.32 |
-| Climb (end-of-reserve voltage) | cruise | 8086 | 44.7 | 88% | 0.68 | 0.80 | 0.32 |
-| Ingress | cruise | 6073 | 15.6 | 55% | 0.77 | 0.86 | 0.24 |
-| Loiter | cruise | 5907 | 15.3 | 53% | 0.76 | 0.86 | 0.23 |
-| Egress | cruise | 6073 | 15.6 | 55% | 0.77 | 0.86 | 0.24 |
+| Climb | cruise | 9895 | 22.3 | 80% | 0.63 | 0.87 | 0.31 |
+| Climb (end-of-reserve voltage) | cruise | 9895 | 22.3 | 87% | 0.63 | 0.87 | 0.31 |
+| Ingress | cruise | 6911 | 8.4 | 53% | 0.76 | 0.88 | 0.22 |
+| Loiter | cruise | 6669 | 8.1 | 51% | 0.74 | 0.87 | 0.21 |
+| Egress | cruise | 6911 | 8.4 | 53% | 0.76 | 0.88 | 0.22 |
 
 Hover efficiency is the figure of merit (FM); forward flight is thrust power over shaft power.
 
@@ -143,18 +144,18 @@ Hover efficiency is the figure of merit (FM); forward flight is thrust power ove
 
 | Part | Item | Qty | Unit mass (kg) | Mass (kg) | Power (W) | Cost (USD) |
 |---|---|---|---|---|---|---|
-| Cruise motor | Outrunner 2212-1713KV | 1 | 0.056 | 0.056 |  | not priced — re-run to price |
-| Cruise propeller | Carbon cruise prop 10x8in | 1 | 0.02 | 0.02 |  | not priced — re-run to price |
-| Cruise ESC | ESC 60A 2S | 1 | 0.023 | 0.023 |  | not priced — re-run to price |
-| Battery | Li-ion 18650 high-drain 2.5Ah 2S16P | 1 | 1.441 | 1.441 |  | not priced — re-run to price |
-| Payload | Custom payload (LiDAR mapping unit envelope) | 1 | 1.0 | 1.0 |  | not priced — re-run to price |
+| Cruise motor | Outrunner 2212-1288KV | 1 | 0.056 | 0.056 |  | not priced — re-run to price |
+| Cruise propeller | Carbon cruise prop 8x8in | 1 | 0.012 | 0.012 |  | not priced — re-run to price |
+| Cruise ESC | ESC 30A 3S | 1 | 0.019 | 0.019 |  | not priced — re-run to price |
+| Battery | Li-ion 18650 high-drain 2.5Ah 3S8P | 1 | 1.081 | 1.081 |  | not priced — re-run to price |
+| Payload | NextVision Raptor | 1 | 0.64 | 0.64 |  | not priced — re-run to price |
 | Flight controller | CubePilot Cube Orange+ (ADS-B carrier) | 1 | 0.073 | 0.073 | 2.5 (estimate — vendor gives no figure) | not priced — re-run to price |
 | GPS | CubePilot Here3 | 1 | 0.049 | 0.049 | 1 (estimate — vendor gives no figure) | not priced — re-run to price |
 | Airspeed sensor | 3DR CAN Airspeed DLVR | 1 | 0.012 | 0.012 | 0.1 (estimate — vendor gives no figure) | not priced — re-run to price |
 | Power module | Holybro PM06 V2-14S power module | 1 | 0.024 | 0.024 | 0 (estimate — vendor gives no figure) | not priced — re-run to price |
 | RC receiver | TBS Crossfire Nano RX | 1 | 0.001 | 0.001 | 0.5 (estimate — vendor gives no figure) | not priced — re-run to price |
 | Datalink (air unit) | Doodle Labs Mini Mesh Rider | 1 | 0.034 | 0.034 | 8 | not priced — re-run to price |
-| Total |  |  |  | 2.732 |  |  |
+| Total |  |  |  | 2.001 |  |  |
 
 ## Cost estimate
 
@@ -184,18 +185,18 @@ not priced — re-run to price
 | receiver | TBS Crossfire Nano RX | 0.5 W | 0.5 W | estimate — vendor gives no figure |
 | telemetry | Doodle Labs Mini Mesh Rider | 8 W | 5 W | published |
 | Avionics total |  | 12.1 W | 9.1 W |  |
-| Payload |  | 15.0 W | 15.0 W |  |
-| Hotel total |  | 27.1 W | 24.1 W |  |
+| Payload |  | 7.0 W | 7.0 W |  |
+| Hotel total |  | 19.1 W | 16.1 W |  |
 
 ### Wiring and pod
 
 | Quantity | Value |
 |---|---|
-| Wiring (sizing estimate) | 0.198 kg (incl. 32 g regulator estimate) |
-| Wiring (routed) | 0.222 kg (incl. 32 g regulator estimate) (1.12 x the estimate); the as-built mass books the routed runs |
+| Wiring (sizing estimate) | 0.160 kg (incl. 28 g regulator estimate) |
+| Wiring (routed) | 0.187 kg (incl. 28 g regulator estimate) (1.17 x the estimate); the as-built mass books the routed runs |
 | Connection table | electrical/connections.csv (from, to, voltage, current, gauge, length, connector) |
-| Pod, sized (D x L) | 128 mm x 0.893 m |
-| Pod, as built (D x L) | 164 mm x 0.893 m (+36 mm diameter, +0 mm length); the as-built mass and the aerodynamics book this pod |
+| Pod, sized (D x L) | 116 mm x 0.809 m |
+| Pod, as built (D x L) | 153 mm x 0.809 m (+37 mm diameter, +0 mm length); the as-built mass and the aerodynamics book this pod |
 
 ### Avionics notes
 
@@ -205,47 +206,47 @@ not priced — re-run to price
 - Holybro PM06 V2-14S power module: 0 W (estimate — vendor gives no figure)
 - TBS Crossfire Nano RX: 0.5 W (estimate — vendor gives no figure)
 - telemetry: builder-supplied regulator (BEC/DC-DC), price not found, 14 g (estimate, in the wiring mass); regulated rail: the part's input range not found - the builder sets the output to its rated input (12 V is the wiring estimate)
-- payload: builder-supplied regulator (BEC/DC-DC), price not found, 18 g (estimate, in the wiring mass); regulated rail: the part's input range not found - the builder sets the output to its rated input (12 V is the wiring estimate)
+- payload: builder-supplied regulator (BEC/DC-DC), price not found, 14 g (estimate, in the wiring mass); regulated rail: the part's input range not found - the builder sets the output to its rated input (12 V is the wiring estimate)
 
 
 ## Aerodynamics and stability (VSPAERO)
 
 | Quantity | Symbol | Value | Unit |
 |---|---|---|---|
-| Zero-alpha lift | CL0 | 0.2796 |  |
-| Lift-curve slope | CLα | 5.807 | /rad |
-| Zero-lift drag | CD0 | 0.02425 |  |
-| Cruise lift-to-drag | L/D | 16.48 |  |
-| Pitch stability | Cmα | -0.8968 | /rad |
-| Weathercock stability | Cnβ | 0.06716 | /rad |
-| Dihedral effect | Clβ | -0.04367 | /rad |
-| Aileron power | Clδa | 0.2689 | /rad |
-| Elevator power | Cmδe | -1.182 | /rad |
-| Rudder power | Cnδr | -0.0628 | /rad |
-| Neutral point | X_np | 0.3388 | m aft of nose |
+| Zero-alpha lift | CL0 | 0.2806 |  |
+| Lift-curve slope | CLα | 5.782 | /rad |
+| Zero-lift drag | CD0 | 0.02586 |  |
+| Cruise lift-to-drag | L/D | 15.65 |  |
+| Pitch stability | Cmα | -0.7599 | /rad |
+| Weathercock stability | Cnβ | 0.06378 | /rad |
+| Dihedral effect | Clβ | -0.03891 | /rad |
+| Aileron power | Clδa | 0.2682 | /rad |
+| Elevator power | Cmδe | -1.186 | /rad |
+| Rudder power | Cnδr | -0.06253 | /rad |
+| Neutral point | X_np | 0.3408 | m aft of nose |
 
 ### Linearised cruise polar
 
 | alpha (deg) | CL | CD | L/D |
 |---|---|---|---|
-| -4.0 | -0.126 | 0.0248 | -5.1 |
-| 0.0 | 0.28 | 0.0272 | 10.3 |
-| 4.0 | 0.685 | 0.0419 | 16.4 |
-| 8.0 | 1.09 | 0.0689 | 15.8 |
-| 12.0 | 1.496 | 0.1083 | 13.8 |
+| -4.0 | -0.123 | 0.0264 | -4.7 |
+| 0.0 | 0.281 | 0.0288 | 9.7 |
+| 4.0 | 0.684 | 0.0434 | 15.7 |
+| 8.0 | 1.088 | 0.0703 | 15.5 |
+| 12.0 | 1.492 | 0.1095 | 13.6 |
 
 ## CAD, mass properties and packaging
 
 | Quantity | Value |
 |---|---|
-| Static margin | 11.0% |
-| CG | 0.319 m aft of nose |
+| Static margin | 11.3% |
+| CG | 0.324 m aft of nose |
 | Interferences | 0 |
-| As-built mass | 4.14 kg |
-| Laser kit | 0.89 kg, 0 sheets |
+| As-built mass | 3.20 kg |
+| Laser kit | 0.79 kg, 0 sheets |
 | Kit load cases | not checked: cruise-speed torsion, tail gust and landing loads (gear attachment, battery retention) |
-| Ixx / Iyy / Izz | 0.0848 / 0.173 / 0.242 kg·m² |
-| Ixz | 0.00863 kg·m² |
+| Ixx / Iyy / Izz | 0.0577 / 0.135 / 0.181 kg·m² |
+| Ixz | 0.00205 kg·m² |
 
 Files: `oml.step`, `assembly.step`, `oml.vsp3`
 

@@ -22,7 +22,7 @@ from src.tools.sizing.mission_profile import (FORWARD_PHASES, SEED_FORWARD_EFFIC
                                               simulate)
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.units import G0
-from tests.reference_designs import G1_ELECTRIC_FW, G2_ELECTRIC_VTOL
+from tests.reference_designs import G1_CUSTOM_PAYLOAD, G1_ELECTRIC_FW, G2_ELECTRIC_VTOL
 
 TRACTOR = layout_spec("pod_boom_tractor")
 CELL = "Li-ion 21700 energy 5.0Ah"
@@ -441,7 +441,8 @@ def test_auto_propulsion_keeps_a_matching_failure_of_both_powertrains_a_propulsi
 
 
 # ------------------------------------------------------------------ battery part limit (review regression)
-HEAVY_PAYLOAD = G1_ELECTRIC_FW.model_copy(update={"payload_mass_kg": 150.0, "payload_power_w": 3000.0})
+# A Custom payload: the G1 reference names the NextVision Raptor since Task 11c, which is sized at its datasheet mass
+HEAVY_PAYLOAD = G1_CUSTOM_PAYLOAD.model_copy(update={"payload_mass_kg": 150.0, "payload_power_w": 3000.0})
 
 
 def test_a_mission_whose_electric_pack_breaks_the_part_limit_falls_back_to_the_hybrid() -> None:

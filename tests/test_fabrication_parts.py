@@ -74,7 +74,7 @@ def _wing_hole_m(layout, od_m: float, thickness_m: float, clearance_m: float, fr
 
 
 def test_rib_hole_matches_the_tube_through_it(g1_kit_inputs, ribs):
-    outer = ribs_by_label(ribs)["WR-05"]
+    outer = _main_ribs(ribs, "WR-")[-1]  # the outermost rib (WR-05 until saved g1 took the Raptor, Task 11c: WR-04)
     layout, spar, settings = g1_kit_inputs[0], g1_kit_inputs[2], g1_kit_inputs[3]
     y = _station(outer, settings)
     tube = next(s.tube for s in spar.segments if s.y_start_m < y <= s.y_end_m)  # inboard member on a step
@@ -212,13 +212,14 @@ def test_root_rib_is_a_3mm_doubler_with_pin_hole(g1_kit_inputs, ribs):
         assert settings.sheet_for(root.family).thickness_m == pytest.approx(0.003)
     root = ribs_by_label(ribs)["WR-01"]
     chord = layout.wing.chord_at(_station(root, settings))
-    # Task 7: g1's pin is the 3 mm rod (K-42) at its chosen station, 45 % chord (K-41/K-45), not 4 mm at 70 %
+    # Task 7: g1's pin is the 3 mm rod (K-42) at its chosen station, 45 % chord (K-41/K-45), not 4 mm at 70 %.
+    # Task 11c: saved g1 on the Raptor has a root too shallow for it at e/d 2.5: the 2 mm fallback rod at 50 % chord
     station = spar.pin.chord_fraction
-    assert (station, spar.pin.rod_m) == pytest.approx((0.45, 0.003))
+    assert (station, spar.pin.rod_m) == pytest.approx((0.50, 0.002))
     pin = next(w for w in root.outline.inner_wires()
                if hole_centre(w).X == pytest.approx(station * chord, abs=1e-3))  # R19: at mid-slab (exact check below)
     assert hole_centre(pin).Y == pytest.approx(camber_at(airfoil, station) * chord, abs=1e-3)
-    expected = _wing_hole_m(layout, 0.003, 0.003, settings.fit_clearance_m, station)
+    expected = _wing_hole_m(layout, spar.pin.rod_m, 0.003, settings.fit_clearance_m, station)
     assert 2 * pin.edges()[0].radius == pytest.approx(expected, abs=TOL_M)
     assert all(p.family == "rib" for p in _main_ribs(ribs, "WR-")[1:])
 

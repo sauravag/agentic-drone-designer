@@ -421,7 +421,7 @@ def run_warnings(state: DesignState, include_non_convergence: bool = True) -> li
     warnings: list[str] = (list(pipeline.design_warnings(sizing, aero, cad, fcs, notes, req=req, bom=bom,
                                                          show_blocking=False)) if sizing else [])
     if req is not None:
-        warnings += pipeline.payload_warnings(req, bom)
+        warnings += pipeline.payload_warnings(req, bom, sizing=sizing)
     warnings += _correction_warnings(state)
     note = non_convergence_note(state)
     if note is not None and include_non_convergence:

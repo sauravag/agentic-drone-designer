@@ -21,6 +21,10 @@ Linear stock (balsa, `stringer_density_kg_m3`): `ST-1…` stringers in the forme
 after the firewall to the aft face of the last former; `LE-…` / `TE-…` strips per wing panel and tail panel.
 Covering: film over both faces of the wing and of each tail surface outside the fuselage, boom or root block
 (`film_<surface name>`, 2 x exposed planform), fuselage cover over the pod's lateral area.
+Belly windows (`belly_window`, `Kit.windows`): under each payload that looks out of the pod, its tray `P-<name>` is the
+window frame, a zero-mass view column below it joins the kit's components (so the lower half-formers are notched for
+it, and an EPP belly pad cut), the fuselage cover's area loses the window, the stringers crossing it are split
+(`ST-na`, `ST-nb`), and the build sheet gets a note.
 Boom-end pusher: the motor mount `MP-B` + `MC-B` replaces the nose `MP-C`, the tail boom check carries the motor's
 weight at n_limit g at the boom end (`BoomTipMass`), and the build sheet notes the motor wiring along the boom.
 Structural checks (R24-R35): the spar is sized against bending and torsion (`kit_spar_torsion`) and its pin for the
@@ -53,6 +57,14 @@ from src.tools.aero_cad.layout import (
 )
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication import epp_kit
+from src.tools.fabrication.belly_window import (
+    belly_windows,
+    cover_with_windows,
+    crossing_stringers,
+    split_stringers,
+    view_columns,
+    window_note,
+)
 from src.tools.fabrication.boom_parts import lift_boom_keep_out, tail_root_blocks
 from src.tools.fabrication.fittings import (
     CRUISE_MOTOR_NAME,
@@ -128,6 +140,7 @@ from src.tools.fabrication.spar_choice import (
     wing_spar_choice,
 )
 from src.tools.sizing.layouts import layout_spec
+from src.tools.structures.foam_impact import belly_pad_cap_m
 
 MAX_DOD_GROUP: Final[int] = 2
 KIT_GROUPS_REFUSAL: Final[str] = "laser-cut construction covers Group 1–2 designs only"
@@ -577,17 +590,21 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
         label: str = LAYOUT_LABELS.get(sizing.airframe_layout, sizing.airframe_layout)
         raise KitUnavailable(f"the laser-cut kit has no parts for the {label} layout yet ({spec.tail} tail, "
                              f"{spec.propeller} propeller, {spec.booms} booms)")
+    pad_cap = belly_pad_cap_m(settings.epp_belly_pad_thickness_m)
+    columns = view_columns(components, layout, pad_cap)  # the belly windows' views: the formers and the pad open
+    kit_components = (*components, *columns)
+    windows = belly_windows(components)
     boom_end = spec.propeller == BOOM_END_PROPELLER
     spar = stiffened_spar_plan(sizing, layout, airfoil, settings)
-    _check_tail_boom(sizing, layout, components, boom_end, settings)
+    _check_tail_boom(sizing, layout, kit_components, boom_end, settings)
     tail = load_airfoil(TAIL_AIRFOIL_NAME)
     surfaces = kit_surfaces(sizing, layout, airfoil, tail, spar, settings)
     ribs = surfaces.parts
     loads = plate_loads(sizing, settings)
-    fuselage = fuselage_parts(layout, spar, components, settings, loads=loads)
+    fuselage = fuselage_parts(layout, spar, kit_components, settings, loads=loads)
     overwrap = wing_box_overwrap(layout, spar, loads, settings)
-    trays = component_plates(components, layout, settings, spar=spar)
-    booms, boom_tubes = boom_parts(layout, spar, settings, components=components,
+    trays = component_plates(kit_components, layout, settings, spar=spar)
+    booms, boom_tubes = boom_parts(layout, spar, settings, components=kit_components,
                                    lift_thrust_n=sizing.vtol_thrust_per_motor_n)
     blocks = tail_root_blocks(layout, surfaces.tail_roots, settings)
     in_pod = _root_block_in_pod(layout, blocks)
@@ -595,21 +612,23 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     if blocks:
         _check_tail_root_clear(_tail_root_items(layout, (*ribs, *blocks), tail_tubes, settings), fuselage, settings)
     booms = (*booms, *blocks)
-    motor = cruise_motor_plate(components, layout, settings, at_boom_end=boom_end)
+    motor = cruise_motor_plate(kit_components, layout, settings, at_boom_end=boom_end)
     parts = _split_all((*ribs, *fuselage, *trays, *booms, *motor), settings)
     tubes = (*spar_tubes(layout, spar, settings), *_socket_and_pins(layout, spar, fuselage, settings),
              *boom_tubes, *tail_tubes)
-    stations = former_stations(layout, spar, settings, components)
-    linear = (*_stringers(layout, stations, settings), *surfaces.edges)
+    stations = former_stations(layout, spar, settings, kit_components)
+    stringers = _stringers(layout, stations, settings)
+    linear = (*split_stringers(stringers, windows, settings.stringer_side_m), *surfaces.edges)
     assert_unique_labels(parts, tubes)
-    notes = (*((BOOM_MOTOR_WIRING_NOTE,) if boom_end else ()), *((TAIL_CONE_SLOT_NOTE,) if in_pod else ()))
+    notes = (*((BOOM_MOTOR_WIRING_NOTE,) if boom_end else ()), *((TAIL_CONE_SLOT_NOTE,) if in_pod else ()),
+             *(window_note(w, crossing_stringers(stringers, w, settings.stringer_side_m)) for w in windows))
     if epp_kit.is_epp(sizing):  # the foam needs the final parts and tubes; a moved spar joint gets a note
         notes = (*notes, *epp_kit.spar_note(sizing, spar, settings))
         foam, foam_notes = epp_kit.epp_foam(sizing, layout, (airfoil, tail), spar, surfaces.tail_members, parts,
-                                            tubes, components, settings)
+                                            tubes, kit_components, settings)
         notes = (*notes, *foam_notes)
     else:
         foam = ()
-    return Kit(parts=parts, tubes=tubes, linear=linear, covering=surfaces.covering, spar=spar,
-               joins=join_notes(parts), overwrap=overwrap, wing_bolt=_wing_bolt(layout, spar, fuselage, settings),
-               notes=notes, foam=foam)
+    return Kit(parts=parts, tubes=tubes, linear=linear, covering=cover_with_windows(surfaces.covering, windows),
+               spar=spar, joins=join_notes(parts), overwrap=overwrap,
+               wing_bolt=_wing_bolt(layout, spar, fuselage, settings), notes=notes, foam=foam, windows=windows)

@@ -248,7 +248,7 @@ test("flags a value that is not among the options", () => {
 test("an extra choice field from the schema renders as a select under More", () => {
   render(<MissionSheet {...props(withExtraChoiceField(SCHEMA))} />);
   const more = screen.getByRole("region", { name: "More" });
-  expect(within(more).getByRole("combobox", { name: "Sensor type (Custom payload)" })).toBeInTheDocument();
+  expect(within(more).getByRole("combobox", { name: "A future choice" })).toBeInTheDocument();
 });
 
 test("a switch commits the new yes/no value", async () => {

@@ -2,8 +2,10 @@
 
 The stored snapshots were re-baselined deliberately in airframe-layout phase 2 (explicit boom tubes and boom drag)
 and again on 2026-11-25 for propulsion matching (scripts/regenerate_layout_golden.py; what moved and why:
-docs/superpowers/plans/2026-11-24-propulsion-rebaseline-notes.md). If one of these fails, the code is wrong: fix the
-code, never the snapshot.
+docs/superpowers/plans/2026-11-24-propulsion-rebaseline-notes.md), and since then in the re-baselines listed in
+tests/golden.py, the last for Task 11c (2026-12-17: the G1 references carry the NextVision Raptor; the WR-01 fallbacks;
+docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md, section "Task 11c"). If one of
+these fails, the code is wrong: fix the code, never the snapshot.
 """
 
 import pytest

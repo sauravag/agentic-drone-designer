@@ -19,7 +19,8 @@ import math
 from functools import lru_cache
 from typing import Callable, Final, Optional, Sequence
 
-from src.tools.aero_cad.belly_landing import BellyGeometry, Point, belly_landing_clearance, pad_crushed_volume_m3
+from src.tools.aero_cad.belly_landing import (BellyGeometry, Hole, Point, belly_landing_clearance,
+                                              pad_crushed_volume_m3)
 from src.tools.aero_cad.layout import FUSELAGE_PROFILE
 from src.tools.fabrication.load_case_basis import LANDING_SINK_RATE_FLOOR_MS
 
@@ -45,6 +46,11 @@ STEP_EPS_M: Final[float] = 1e-9  # a cap that is a whole number of steps from th
 # BELLY_PAD_LENGTH_FRACTION of the pod (the kit's runs from the gimbal bay, about the same).
 BELLY_PAD_LENGTH_FRACTION: Final[float] = 0.5
 PAD_SIZING_CACHE_SIZE: Final[int] = 1024  # memoised sizing pads: sizing revisits the same MTOW across its passes
+
+
+def belly_pad_cap_m(minimum_m: float) -> float:
+    """The thickest belly pad the kit tries: PAD_MAX_THICKNESS_M, or the settings' minimum when that is thicker."""
+    return max(PAD_MAX_THICKNESS_M, minimum_m)
 
 
 def impact_energy_j(mass_kg: float, speed_ms: float) -> float:
@@ -85,8 +91,10 @@ def nose_passes(mass_kg: float, speed_ms: float, frontal_area_m2: float, length_
     return crush_stress_pa(impact_energy_j(mass_kg, speed_ms), volume) <= allow_pa
 
 
-def pad_crush_stress_pa(mass_kg: float, line: Sequence[Point], width_m: float, thickness_m: float) -> float:
-    volume = pad_crushed_volume_m3(line, width_m, PAD_STROKE_FRACTION * thickness_m)
+def pad_crush_stress_pa(mass_kg: float, line: Sequence[Point], width_m: float, thickness_m: float,
+                        holes: Sequence[Hole] = ()) -> float:
+    """The belly landing's mean crush stress over the pad's crushed volume, net of `holes` (belly windows)."""
+    volume = pad_crushed_volume_m3(line, width_m, PAD_STROKE_FRACTION * thickness_m, holes=holes)
     return crush_stress_pa(impact_energy_j(mass_kg, BELLY_SINK_MS), volume)
 
 

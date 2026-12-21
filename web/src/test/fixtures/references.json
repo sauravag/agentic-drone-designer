@@ -8,8 +8,8 @@
       "propulsion_type": "auto",
       "airframe_topology": "auto",
       "airframe_layout": "pod_boom_tractor",
-      "payload_mass_kg": 1.0,
-      "payload_power_w": 15.0,
+      "payload_mass_kg": 0.64,
+      "payload_power_w": 7.0,
       "endurance_hours": 2.0,
       "combat_radius_km": 15.0,
       "cruise_speed_ms": 18.0,
@@ -27,7 +27,8 @@
       "hand_launch_max_stall_speed_ms": 8.333333333333334,
       "flight_controller": "cube_orange_plus",
       "companion_computer": false,
-      "payload_model": "custom"
+      "payload_model": "NextVision Raptor",
+      "payload_sensor_type": "unstated"
     },
     "image_url": "/api/references/g1-electric-fixed-wing-reference/image"
   },
@@ -59,7 +60,8 @@
       "hand_launch_max_stall_speed_ms": 8.333333333333334,
       "flight_controller": "cube_orange_plus",
       "companion_computer": false,
-      "payload_model": "custom"
+      "payload_model": "custom",
+      "payload_sensor_type": "unstated"
     },
     "image_url": "/api/references/g2-electric-quadplane-reference/image"
   },
@@ -91,7 +93,8 @@
       "hand_launch_max_stall_speed_ms": 8.333333333333334,
       "flight_controller": "cube_orange_plus",
       "companion_computer": false,
-      "payload_model": "custom"
+      "payload_model": "custom",
+      "payload_sensor_type": "unstated"
     },
     "image_url": "/api/references/g3-hybrid-quadplane-reference-experimental/image"
   },
@@ -104,8 +107,8 @@
       "propulsion_type": "auto",
       "airframe_topology": "auto",
       "airframe_layout": "single_boom_vtail_pusher",
-      "payload_mass_kg": 1.0,
-      "payload_power_w": 15.0,
+      "payload_mass_kg": 0.64,
+      "payload_power_w": 7.0,
       "endurance_hours": 2.0,
       "combat_radius_km": 15.0,
       "cruise_speed_ms": 18.0,
@@ -123,7 +126,8 @@
       "hand_launch_max_stall_speed_ms": 8.333333333333334,
       "flight_controller": "cube_orange_plus",
       "companion_computer": false,
-      "payload_model": "custom"
+      "payload_model": "NextVision Raptor",
+      "payload_sensor_type": "unstated"
     },
     "image_url": "/api/references/g1-v-tail-pusher-fixed-wing-reference/image"
   },
@@ -155,7 +159,8 @@
       "hand_launch_max_stall_speed_ms": 8.333333333333334,
       "flight_controller": "cube_orange_plus",
       "companion_computer": false,
-      "payload_model": "custom"
+      "payload_model": "custom",
+      "payload_sensor_type": "unstated"
     },
     "image_url": "/api/references/g2-v-tail-pusher-quadplane-reference/image"
   },
@@ -168,8 +173,8 @@
       "propulsion_type": "auto",
       "airframe_topology": "auto",
       "airframe_layout": "pod_boom_tractor",
-      "payload_mass_kg": 1.0,
-      "payload_power_w": 15.0,
+      "payload_mass_kg": 0.64,
+      "payload_power_w": 7.0,
       "endurance_hours": 2.0,
       "combat_radius_km": 15.0,
       "cruise_speed_ms": 18.0,
@@ -187,7 +192,8 @@
       "hand_launch_max_stall_speed_ms": 8.333333333333334,
       "flight_controller": "cube_orange_plus",
       "companion_computer": false,
-      "payload_model": "custom"
+      "payload_model": "NextVision Raptor",
+      "payload_sensor_type": "unstated"
     },
     "image_url": "/api/references/g1-hand-launched-fixed-wing-reference/image"
   },
@@ -219,7 +225,8 @@
       "hand_launch_max_stall_speed_ms": 8.333333333333334,
       "flight_controller": "cube_orange_plus",
       "companion_computer": false,
-      "payload_model": "NextVision NightHawk2-UZ"
+      "payload_model": "NextVision NightHawk2-UZ",
+      "payload_sensor_type": "unstated"
     },
     "image_url": "/api/references/g1-hand-launched-epp-fixed-wing-reference/image"
   }

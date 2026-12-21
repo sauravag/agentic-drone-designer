@@ -1,7 +1,7 @@
 """The form's choice lists (Streamlit-free, shared by the Streamlit form and the API)."""
-from typing import Final
+from typing import Final, get_args
 
-from src.schemas.requirements import ENABLED_LAYOUTS, LAYOUT_LABELS
+from src.schemas.requirements import ENABLED_LAYOUTS, LAYOUT_LABELS, SensorType
 
 AIRFRAMES: Final[tuple[str, ...]] = ("auto", "fixed_wing", "quadplane_vtol")
 LAUNCHES: Final[tuple[str, ...]] = ("auto", "runway", "hand")
@@ -10,3 +10,5 @@ LAYOUTS: Final[tuple[str, ...]] = tuple(name for name in LAYOUT_LABELS
                                         if any(name == built for built, _ in ENABLED_LAYOUTS))
 PROPULSION: Final[tuple[str, ...]] = ("auto", "electric", "series_hybrid")
 GROUPS: Final[tuple[int | str, ...]] = ("auto", 1, 2, 3)
+UNSTATED: Final[str] = "unstated"  # the sheet's word for no sensor type stated (the requirement stays None)
+SENSOR_TYPES: Final[tuple[str, ...]] = (UNSTATED, *get_args(SensorType))

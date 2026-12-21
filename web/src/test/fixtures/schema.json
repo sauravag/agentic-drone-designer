@@ -216,6 +216,40 @@
         "label": "ARK Jetson PAB (Orin NX 16 GB)"
       }
     ],
+    "payload_sensor_type": [
+      {
+        "value": "unstated",
+        "label": "Not stated: inside the pod, looking down (default)"
+      },
+      {
+        "value": "eo",
+        "label": "EO camera (outside, chin turret)"
+      },
+      {
+        "value": "eo_ir",
+        "label": "EO/IR gimbal (outside, chin turret)"
+      },
+      {
+        "value": "sar",
+        "label": "SAR radar (inside)"
+      },
+      {
+        "value": "multispectral",
+        "label": "Multispectral imager (inside, belly window)"
+      },
+      {
+        "value": "hyperspectral",
+        "label": "Hyperspectral imager (inside, belly window)"
+      },
+      {
+        "value": "sigint",
+        "label": "SIGINT receiver (inside)"
+      },
+      {
+        "value": "comms_relay",
+        "label": "Communications relay (inside)"
+      }
+    ],
     "payload_model": [
       {
         "value": "NextVision DragonEye2",
@@ -308,10 +342,6 @@
       {
         "value": "Compact EO/IR 3-axis zoom",
         "label": "Generic · Compact EO/IR 3-axis zoom — 0.80 kg, 18 W"
-      },
-      {
-        "value": "LiDAR mapping unit",
-        "label": "Generic · LiDAR mapping unit — 1.20 kg, 25 W"
       },
       {
         "value": "EO/IR 30x zoom + LRF gimbal",
@@ -503,12 +533,6 @@
       "power_w": 18.0
     },
     {
-      "value": "LiDAR mapping unit",
-      "label": "Generic · LiDAR mapping unit — 1.20 kg, 25 W",
-      "mass_kg": 1.2,
-      "power_w": 25.0
-    },
-    {
       "value": "EO/IR 30x zoom + LRF gimbal",
       "label": "Generic · EO/IR 30x zoom + LRF gimbal — 1.40 kg, 25 W",
       "mass_kg": 1.4,
@@ -588,6 +612,7 @@
     "airframe_topology": "Airframe",
     "airframe_layout": "Airframe layout",
     "payload_model": "Payload",
+    "payload_sensor_type": "Sensor type (Custom payload)",
     "payload_mass_kg": "Payload mass (kg)",
     "payload_power_w": "Payload power (W)",
     "endurance_hours": "Endurance (h)",
@@ -614,8 +639,8 @@
     "propulsion_type": "auto",
     "airframe_topology": "auto",
     "airframe_layout": "pod_boom_tractor",
-    "payload_mass_kg": 1.0,
-    "payload_power_w": 15.0,
+    "payload_mass_kg": 0.64,
+    "payload_power_w": 7.0,
     "endurance_hours": 2.0,
     "combat_radius_km": 15.0,
     "cruise_speed_ms": 18.0,
@@ -633,7 +658,8 @@
     "hand_launch_max_stall_speed_ms": 8.333333333333334,
     "flight_controller": "cube_orange_plus",
     "companion_computer": false,
-    "payload_model": "custom"
+    "payload_model": "NextVision Raptor",
+    "payload_sensor_type": "unstated"
   },
   "layout": [
     {
@@ -646,6 +672,7 @@
       "title": "Payload",
       "keys": [
         "payload_model",
+        "payload_sensor_type",
         "payload_mass_kg",
         "payload_power_w"
       ]

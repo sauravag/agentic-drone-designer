@@ -9,7 +9,7 @@ from typing import Callable, Optional
 import pytest
 
 from src.schemas.fabrication import DEFAULT_FABRICATION
-from src.tools.fabrication.bolt_stock import M3, M4, M5, BoltPlan
+from src.tools.fabrication.bolt_stock import M2_5, M3, M4, M5, BoltPlan
 from src.tools.fabrication.pin_station import (
     BOLT_STATION_STEP,
     PIN_FORWARD_LIMIT,
@@ -291,7 +291,7 @@ def test_bolt_stations_start_at_the_r36_station_and_step_forward_then_aft():
 def test_bolt_candidates_run_smallest_size_first_through_every_station():
     candidates = bolt_candidates()
     assert [c.size for c in candidates[:len(bolt_stations())]] == [M3] * len(bolt_stations())
-    assert candidates[0] == BoltPlan(M3, 0.475) and candidates[-1] == BoltPlan(M5, 0.50)
+    assert candidates[0] == BoltPlan(M3, 0.475) and candidates[-1] == BoltPlan(M2_5, 0.50)  # Task 11c fallback last
 
 
 def _pin(fraction: float) -> PinPlan:
@@ -331,9 +331,9 @@ def test_no_bolt_and_pin_passing_refuses_naming_the_part_its_best_e_over_d_and_s
     outcome = search_bolt_and_pin(bolts, bolt_check, pin_search)
     assert outcome.passed is None and outcome.best == (BoltPlan(M3, 0.40), _pin(0.55))
     assert str(outcome.refusal) == (  # Task 7 (K-47): flattened to "WR-01: <bolt reason>; pin: <pin reason>"
-        "WR-01: the best wing bolt, M3 at 40 % chord (M3 to M5 at 27.5 to 50 % searched), passes; pin: no station "
-        "from 70 % to 20 % chord passes, the best, 55 % chord, gives e/d 2.10 (anti-rotation pin hole edge distance "
-        "5.0 mm)")
+        "WR-01: the best wing bolt, M3 at 40 % chord (M3 to M5, then M2.5 at 27.5 to 50 % searched), passes; pin: no "
+        "station from 70 % to 20 % chord passes, the best, 55 % chord, gives e/d 2.10 (anti-rotation pin hole edge "
+        "distance 5.0 mm)")
 
 
 def test_no_bolt_passing_refuses_with_the_best_bolt_reason_and_no_pin_searched():
@@ -347,8 +347,8 @@ def test_no_bolt_passing_refuses_with_the_best_bolt_reason_and_no_pin_searched()
     outcome = search_bolt_and_pin([BoltPlan(M3, 0.45), BoltPlan(M4, 0.40)], bolt_check, pin_search)
     assert outcome.passed is None and outcome.best is None
     assert str(outcome.refusal) == (
-        "WR-01: no wing bolt (M3 to M5 at 27.5 to 50 % chord) passes, the best, M4 at 40 %, gives e/d 2.40 (wing bolt "
-        "hole edge distance 8.2 mm); pin: not searched, no wing bolt passed")
+        "WR-01: no wing bolt (M3 to M5, then M2.5 at 27.5 to 50 % chord) passes, the best, M4 at 40 %, gives e/d 2.40 "
+        "(wing bolt hole edge distance 8.2 mm); pin: not searched, no wing bolt passed")
 
 
 def test_the_lever_runs_to_the_chosen_bolt():

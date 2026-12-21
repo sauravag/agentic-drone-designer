@@ -47,10 +47,10 @@ test("booleans and text reject the wrong type", () => {
 test("sheetErrors lists each bad field, including a missing value and a field the client never knew", () => {
   const schema = withExtraChoiceField(SCHEMA);
   const { endurance_hours: _dropped, ...rest } = schema.defaults;
-  const errors = sheetErrors(buildSheetModel(schema), { ...rest, payload_sensor_type: "radar", payload_mass_kg: 0 });
+  const errors = sheetErrors(buildSheetModel(schema), { ...rest, a_future_choice: "radar", payload_mass_kg: 0 });
   expect(Object.fromEntries(errors)).toEqual({
     endurance_hours: "Enter a number.",
-    payload_sensor_type: "Pick one of the options.",
+    a_future_choice: "Pick one of the options.",
     payload_mass_kg: "Enter a value from 0.01 to 200.",
   });
 });

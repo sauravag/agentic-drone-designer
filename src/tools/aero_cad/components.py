@@ -1,11 +1,12 @@
 """Discrete parts as placed solids: construction from the BOM, collision and skin-containment checks.
 
 Arrangement (pod-and-boom): cruise motor at its propeller station (nose bulkhead for a tractor, tail-boom end for
-a boom-end pusher), EO/IR gimbal in the chin bay
-just aft (external turret, deliberately protruding), fuel tank centred on the neutral point,
-generator directly aft of the tank, battery and avionics bay solved by the packer (the named avionics:
-`src.tools.electrical.placement`). Lift motors sit
-on the VTOL booms. Booms are zero-mass obstacles (their mass is in the airframe shell).
+a boom-end pusher); an internal payload on the axis, centred in the constant section (`placed.payload`: moved off
+centre only to clear the fixed internal parts and keep one run free for the sliders), an external one in the chin
+bay just aft of the nose (EO/IR turret, deliberately protruding); fuel tank centred on the neutral point, generator
+directly aft of the tank, battery and avionics bay solved by the packer (the named avionics:
+`src.tools.electrical.placement`). Lift motors sit on the VTOL booms. Booms are zero-mass obstacles (their mass is
+in the airframe shell).
 """
 
 import math
@@ -21,6 +22,10 @@ from src.tools.aero_cad.placed import (  # noqa: F401  (re-exported: callers imp
     NOSE_BAY_START_FRACTION,
     Kind,
     PlacedComponent,
+    chin_payload,
+    internal_payload_box,
+    internal_payload_stations,
+    internal_payload_x_m,
     overlap_volume_m3,
     payload,
 )
@@ -126,14 +131,24 @@ def boom_obstacles(layout: AircraftLayout) -> list[PlacedComponent]:
     ]
 
 
-def required_fuselage_diameter_m(sizing: SizingOutput, bom: SelectedBOM) -> float:
-    """Smallest pod diameter whose constant section houses the internal COTS parts (the conformal
-    tank scales with the pod, so it never sets the diameter)."""
+def slider_run_m(sizing: SizingOutput, bom: SelectedBOM) -> float:
+    """Axial room the sliders need in one run: the battery group and the avionics bay end to end, with a gap before,
+    between and after them."""
+    battery, bay = sliders(sizing, bom)
+    return battery.size_m[0] + bay.size_m[0] + 3 * COMPONENT_GAP_M
+
+
+def required_fuselage_diameter_m(sizing: SizingOutput, bom: SelectedBOM, include_payload: bool = True) -> float:
+    """Smallest pod diameter whose constant section houses the internal COTS parts, an internal payload included
+    unless `include_payload` is False (the conformal tank scales with the pod, so it never sets the diameter)."""
     internal: list[PlacedComponent] = list(sliders(sizing, bom))
     gen = bom.ice_generator
     if gen is not None:
         internal.append(PlacedComponent("generator", "box", gen.mass_kg,
                                         (gen.length_m, gen.width_m, gen.height_m), (0.0, 0.0, 0.0)))
+    payload_box = internal_payload_box(bom) if include_payload else None
+    if payload_box is not None:
+        internal.append(payload_box)
     return 2 * max(c.radial_extent_m for c in internal) / RADIAL_FIT_MARGIN
 
 
@@ -142,9 +157,18 @@ def _tank_length_m(sizing: SizingOutput, fuselage_diameter_m: float) -> float:
     return sizing.fuel_mass_kg / FUEL_DENSITY_KG_M3 * TANK_ULLAGE_FACTOR / (math.pi * diameter**2 / 4)
 
 
-def required_fuselage_length_m(sizing: SizingOutput, bom: SelectedBOM, fuselage_diameter_m: float) -> float:
-    """Pod length whose constant section can hold the internal parts end to end."""
+def required_fuselage_length_m(sizing: SizingOutput, bom: SelectedBOM, fuselage_diameter_m: float,
+                               include_payload: bool = True) -> float:
+    """Pod length whose constant section can hold the internal parts end to end with a gap before, between and after
+    them, an internal payload included unless `include_payload` is False. The payload counts one gap more: it stands
+    between the sliders' run (`slider_run_m`, its own end gaps) and the section end with a gap each side, as
+    `internal_payload_x_m` keeps it, so the sliders have room to slide for balance rather than one exact abutment."""
     lengths: list[float] = [c.size_m[0] for c in sliders(sizing, bom)]
     if bom.ice_generator is not None and sizing.fuel_mass_kg > 0:
         lengths += [bom.ice_generator.length_m, _tank_length_m(sizing, fuselage_diameter_m)]
-    return (sum(lengths) + (len(lengths) + 1) * COMPONENT_GAP_M) / CONSTANT_SECTION_FRACTION
+    gaps: int = len(lengths) + 1
+    payload_box = internal_payload_box(bom) if include_payload else None
+    if payload_box is not None:
+        lengths.append(payload_box.size_m[0])
+        gaps += 2
+    return (sum(lengths) + gaps * COMPONENT_GAP_M) / CONSTANT_SECTION_FRACTION

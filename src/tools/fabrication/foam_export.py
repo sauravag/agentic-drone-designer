@@ -8,7 +8,9 @@ line (leading to trailing edge of the section it was cut from, x = 0 at the lead
 own frame, `FoamPart`) on CHORD_REF. A kit with no foam writes none of this.
 
 The build sheet gets three extra sections after the plywood ones: the foam-parts table, the assembly steps and the
-flagged assumptions (`foam_assumptions`).
+flagged assumptions (`foam_assumptions`). A part in several pieces (a belly pad a belly window splits) has no single
+span in the table: a note under it gives each piece's x range and length, and the assembly step names the pieces and
+the windows between them.
 """
 
 from pathlib import Path
@@ -21,7 +23,8 @@ from ezdxf import colors
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.kit_files import FOAM_SUBDIR
 from src.tools.fabrication.foam_assumptions import epp_estimates
-from src.tools.fabrication.foam_parts import HINGE_BEVEL_DEG
+from src.tools.fabrication.foam_parts import BELLY_LABEL, HINGE_BEVEL_DEG
+from src.tools.fabrication.belly_window import BellyWindow
 from src.tools.fabrication.kit import FoamPart, Kit, KitUnavailable
 from src.tools.fabrication.kit_dxf import LAYER_CUT_INNER, LAYER_CUT_OUTER, add_wire, new_cut_document
 from src.units import MM_PER_M
@@ -49,11 +52,12 @@ ASSEMBLY_STEPS: Final[tuple[str, ...]] = (
     "Hinge each control surface (`FC-...`) to its panel on top with tape along the hinge line; the lower edges are "
     "bevelled {bevel:g}° so the surface can move.",
     "Fit each aileron servo in its pocket in the wing half.",
-    "Glue the belly pad `FB-BELLY` and the nose block `FB-NOSE` to the fuselage pod, at the positions shown in the "
-    "3D viewer.",
+    "Glue the belly pad `FB-BELLY`{pad_pieces} and the nose block `FB-NOSE` to the fuselage pod, at the positions "
+    "shown in the 3D viewer.",
 )
 SERVO_STEP_INDEX: Final[int] = 4  # the servo step in ASSEMBLY_STEPS, left out when no wing half has a servo pocket
 AILERON_LABEL_PREFIX: Final[str] = "FC-W"  # a wing control surface: its half carries the servo pocket
+GAP_TOL_M: Final[float] = 1e-4  # a window lies between two pieces to this tolerance (the cut faces are the window's)
 
 
 def foam_dir(out_dir: Path) -> Path:
@@ -126,24 +130,60 @@ def _mm_text(m: float) -> str:
     return f"{m * MM_PER_M:.1f}"
 
 
-def _foam_table(foam: Sequence[FoamPart]) -> list[str]:
+def _pieces(part: FoamPart) -> list[bd.Solid]:
+    """The part's solids fore to aft (one for every part but a belly pad a window splits)."""
+    return sorted(part.solid.solids(), key=lambda piece: piece.bounding_box().min.X)
+
+
+def _windows_between(pieces: Sequence[bd.Solid], windows: Sequence[BellyWindow]) -> list[str]:
+    """Labels of the windows in the gaps between consecutive pieces."""
+    gaps = [(a.bounding_box().max.X, b.bounding_box().min.X) for a, b in zip(pieces, pieces[1:])]
+    return [w.label for w in windows
+            if any(w.x0_m >= lo - GAP_TOL_M and w.x1_m <= hi + GAP_TOL_M for lo, hi in gaps)]
+
+
+def _pieces_note(part: FoamPart, windows: Sequence[BellyWindow]) -> str:
+    pieces = _pieces(part)
+    where = "; ".join(f"piece {k}: x = {_mm_text(b.min.X)}-{_mm_text(b.max.X)} mm, {_mm_text(b.size.X)} mm long"
+                      for k, b in enumerate((p.bounding_box() for p in pieces), start=1))
+    between = ", ".join(_windows_between(pieces, windows)) or "its cuts"
+    return f"`{part.label}` is {len(pieces)} separate pieces, fore and aft of {between} (cut each on its own): {where}."
+
+
+def _span_text(part: FoamPart) -> str:
+    count = len(_pieces(part))
+    return _mm_text(part.span_m) if count == 1 else f"{count} pieces"
+
+
+def _foam_table(foam: Sequence[FoamPart], windows: Sequence[BellyWindow]) -> list[str]:
     header = ("Label", "Density (kg/m³)", "Volume (cm³)", "Mass (g)", "Span (mm)", "Root chord (mm)",
               "Tip chord (mm)", "Channel (mm)")
     rows = [(p.label, f"{p.density_kg_m3:g}", f"{p.volume_m3 * CM3_PER_M3:.1f}", f"{p.mass_kg * G_PER_KG:.1f}",
-             _mm_text(p.span_m), _mm_text(p.root_chord_m), _mm_text(p.tip_chord_m),
+             _span_text(p), _mm_text(p.root_chord_m), _mm_text(p.tip_chord_m),
              _mm_text(p.channel_od_m) if p.channel_od_m > 0.0 else "-") for p in foam]
     lines = [f"| {' | '.join(header)} |", f"|{'|'.join('---' for _ in header)}|"]
     lines += [f"| {' | '.join(row)} |" for row in rows]
+    notes = [_pieces_note(p, windows) for p in foam if len(_pieces(p)) > 1]
     total = sum(p.mass_kg for p in foam) * G_PER_KG
     return ["Blocks list their length as the span and their width as the chord; a channel of `-` means none.", "",
-            *lines, "", f"Foam mass: **{total:.1f} g**."]
+            *lines, "", *(f"- {note}" for note in notes), *([""] if notes else []), f"Foam mass: **{total:.1f} g**."]
 
 
-def _assembly(foam: Sequence[FoamPart]) -> list[str]:
+def _pad_pieces_text(foam: Sequence[FoamPart], windows: Sequence[BellyWindow]) -> str:
+    pad = next((p for p in foam if p.label == BELLY_LABEL), None)
+    pieces = _pieces(pad) if pad is not None else []
+    if len(pieces) < 2:
+        return ""
+    between = ", ".join(_windows_between(pieces, windows)) or "its cuts"
+    return f" ({len(pieces)} pieces, fore and aft of {between})"
+
+
+def _assembly(foam: Sequence[FoamPart], windows: Sequence[BellyWindow]) -> list[str]:
     """The numbered steps; the servo step only when the wing has ailerons (the servo pocket goes with them)."""
     has_servo = any(p.label.startswith(AILERON_LABEL_PREFIX) for p in foam)
     steps = [s for i, s in enumerate(ASSEMBLY_STEPS) if has_servo or i != SERVO_STEP_INDEX]
-    return [f"{n}. {step.format(bevel=HINGE_BEVEL_DEG)}" for n, step in enumerate(steps, 1)]
+    pad = _pad_pieces_text(foam, windows)
+    return [f"{n}. {step.format(bevel=HINGE_BEVEL_DEG, pad_pieces=pad)}" for n, step in enumerate(steps, 1)]
 
 
 def _density(foam: Sequence[FoamPart], kinds: Sequence[str]) -> Optional[float]:
@@ -160,5 +200,5 @@ def foam_sections(kit: Kit, settings: FabricationSettings) -> list[tuple[str, li
     """The extra build-sheet sections of an EPP kit, (heading, body lines) in FOAM_SECTIONS order; none otherwise."""
     if not kit.foam:
         return []
-    bodies = (_foam_table(kit.foam), _assembly(kit.foam), _assumptions(kit.foam, settings))
+    bodies = (_foam_table(kit.foam, kit.windows), _assembly(kit.foam, kit.windows), _assumptions(kit.foam, settings))
     return list(zip(FOAM_SECTIONS, bodies, strict=True))

@@ -25,6 +25,7 @@ from src.tools.fabrication.kit_pod import (
 from src.tools.fabrication.rib_outline import rect_face
 from src.tools.fabrication.wing_box_bosses import BOSS_LABELS
 from src.tools.fabrication.tubes import MIN_WEB_M, NO_PLATE_LOADS, PinPlan, plate_loads, size_overwrap
+from tests.reference_designs import saved_kit_design
 
 SETTINGS = DEFAULT_FABRICATION
 COVER_M = SETTINGS.fuselage_cover_thickness_m
@@ -80,8 +81,14 @@ def test_battery_clears_the_wing_box_at_every_station_the_balance_may_pick(case,
 
 
 # The hand-launched G1's pod before pod sizing checked the overwrap: wide enough for the battery under the wing box,
-# but its wing-box plates stand 83 mm apart and the 22 mm socket's overwrap is 88 mm long (2 laps of 2 OD).
+# but its wing-box plates stand 83 mm apart and the 22 mm socket's overwrap is 88 mm long (2 laps of 2 OD). Saved
+# g1_hand's 2026-11-25 record (1.0 kg Custom payload, g1_hand_custom): since Task 11c saved g1_hand carries the
+# lighter Raptor, whose 20 mm socket's overwrap fits its plates, so the rule no longer governs its pod.
 HAND_POD_BEFORE_OVERWRAP_RULE_M = 0.172
+
+
+def _old_hand(kit_designs: dict) -> dict:
+    return {**kit_designs, "g1_hand": saved_kit_design("g1_hand_custom")[1:]}
 
 
 def _plan_and_loads(kit_designs, case: str, diameter_m: float, station: float = DEFAULT_WING_STATION):
@@ -90,11 +97,15 @@ def _plan_and_loads(kit_designs, case: str, diameter_m: float, station: float = 
     return layout, kit_spar_plan(sizing, layout, load_airfoil(layout.airfoil), SETTINGS), plate_loads(sizing, SETTINGS)
 
 
-@pytest.mark.parametrize("case", ["g1", "g1_hand"])
+
+@pytest.mark.parametrize("case", ["g1_custom", "g1_hand"])
 @pytest.mark.parametrize("bossed", [True, False])
 def test_plate_gap_matches_the_built_plates(case, bossed, kit_designs):
     """The overwrap's plate gap is the clear width between the built plates, or their socket bosses when the plate
-    loads need them (both reference designs do; unloaded plates have none)."""
+    loads need them (both reference designs do; unloaded plates have none). Task 11c: saved g1 on the Raptor builds its
+    wing box only at its balanced station and pod (the fallback pin), not on this test's default-station pod, so its
+    2026-11-25 record, g1_custom, keeps the g1 case."""
+    kit_designs = {**kit_designs, "g1_custom": saved_kit_design("g1_custom")[1:]}
     d = kit_fuselage_diameter_m(*kit_designs[case], SETTINGS)
     layout, plan, design_loads = _plan_and_loads(kit_designs, case, d)
     loads = design_loads if bossed else NO_PLATE_LOADS
@@ -106,14 +117,15 @@ def test_plate_gap_matches_the_built_plates(case, bossed, kit_designs):
 
 def test_wing_box_floor_refuses_an_overwrap_longer_than_the_plate_gap(kit_designs):
     with pytest.raises(KitUnavailable, match="centreline overwrap .* does not fit between the wing-box plates"):
-        _floor(kit_designs, "g1_hand", HAND_POD_BEFORE_OVERWRAP_RULE_M)
+        _floor(_old_hand(kit_designs), "g1_hand", HAND_POD_BEFORE_OVERWRAP_RULE_M)
 
 
 def test_kit_pod_widens_until_the_overwrap_fits_between_the_plates(kit_designs):
-    sizing, bom = kit_designs["g1_hand"]
+    designs = _old_hand(kit_designs)
+    sizing, bom = designs["g1_hand"]
     d = kit_fuselage_diameter_m(sizing, bom, SETTINGS)
     assert d > HAND_POD_BEFORE_OVERWRAP_RULE_M and pod_fits_kit(sizing, bom, d, SETTINGS)
-    layout, plan, loads = _plan_and_loads(kit_designs, "g1_hand", d)
+    layout, plan, loads = _plan_and_loads(designs, "g1_hand", d)
     size_overwrap(plan.centre_moment_nm, plan.socket, wing_box_plate_gap_m(layout, plan, SETTINGS, loads), SETTINGS)
 
 

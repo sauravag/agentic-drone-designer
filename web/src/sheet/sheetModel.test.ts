@@ -17,13 +17,20 @@ test("follows the schema's layout and gives each field its kind", () => {
 test("an extra choice field the layout does not place appears in More with its options", () => {
   const more = buildSheetModel(withExtraChoiceField(SCHEMA)).sections.at(-1)!;
   expect(more.title).toBe("More");
-  expect(more.fields).toEqual([{ kind: "choice", key: "payload_sensor_type", label: "Sensor type (Custom payload)",
+  expect(more.fields).toEqual([{ kind: "choice", key: "a_future_choice", label: "A future choice",
     options: [{ value: "unstated", label: "Not stated" }, { value: "eo", label: "EO camera" }] }]);
 });
 
 test("an extra choice field the layout places appears where the layout says", () => {
   const payload = buildSheetModel(withExtraChoiceField(SCHEMA, "Payload")).sections[1]!;
+  expect(payload.fields.map((f) => f.key).slice(0, 2)).toEqual(["payload_model", "a_future_choice"]);
+});
+
+test("the real schema places the sensor type right after the payload model", () => {
+  const payload = buildSheetModel(SCHEMA).sections[1]!;
+  expect(payload.title).toBe("Payload");
   expect(payload.fields.map((f) => f.key).slice(0, 2)).toEqual(["payload_model", "payload_sensor_type"]);
+  expect(payload.fields[1]).toMatchObject({ kind: "choice" });
 });
 
 test("a layout key the schema does not describe is skipped", () => {

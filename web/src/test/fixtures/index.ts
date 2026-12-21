@@ -87,7 +87,7 @@ export const RUN_PAGE: RunPage = {
   has_more: false,
 };
 
-const EXTRA_CHOICE_KEY = "payload_sensor_type";
+const EXTRA_CHOICE_KEY = "a_future_choice";
 
 /**
  * The schema plus a choice field the client has never heard of (as a newer server might send), to prove the sheet
@@ -104,7 +104,7 @@ export function withExtraChoiceField(schema: Schema, placeIn?: string): Schema {
         { value: "eo", label: "EO camera" },
       ],
     },
-    labels: { ...schema.labels, [EXTRA_CHOICE_KEY]: "Sensor type (Custom payload)" },
+    labels: { ...schema.labels, [EXTRA_CHOICE_KEY]: "A future choice" },
     defaults: { ...schema.defaults, [EXTRA_CHOICE_KEY]: "unstated" },
     layout: schema.layout.map((section) =>
       section.title === placeIn
