@@ -22,8 +22,8 @@ export interface ThreadProps {
 export const WELCOME_TEXT =
   "Three ways to start: describe the mission below, pick a reference design, or fill in the mission sheet on the right. They stay in sync, so mix them freely.";
 
-/** An agent message: the avatar, then its content. */
-function AgentLine({ children }: { children: ReactNode }) {
+/** An agent message: the avatar, then its content. The run's design chat shows its answers the same way. */
+export function AgentLine({ children }: { children: ReactNode }) {
   return (
     <div className="thread-agent">
       <span className="thread-avatar" aria-hidden="true" />

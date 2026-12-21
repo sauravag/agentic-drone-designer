@@ -3,10 +3,11 @@
  * fill without touching the sheet. With no LLM the box is disabled and says why (spec decision 6).
  */
 import { useId, useState } from "react";
-import type { FormEvent, KeyboardEvent } from "react";
+import type { FormEvent } from "react";
 
 import type { Meta, ParseResponse } from "../api/types";
 import { charCount, clipToChars } from "../format/text";
+import { enterToSend } from "./enterToSend";
 import type { ParsePreview } from "./useMissionChat";
 import "./Composer.css";
 
@@ -48,12 +49,6 @@ export function Composer(props: ComposerProps) {
     void submit();
   }
 
-  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-    event.preventDefault();
-    void submit();
-  }
-
   return (
     <form className="composer" onSubmit={handleSubmit}>
       <label className="visually-hidden" htmlFor={boxId}>
@@ -69,7 +64,7 @@ export function Composer(props: ComposerProps) {
         aria-describedby={note === null ? undefined : noteId}
         // The cap is enforced here in code points; a `maxLength` attribute would count UTF-16 units instead.
         onChange={(event) => setText(clipToChars(event.target.value, maxChars))}
-        onKeyDown={handleKeyDown}
+        onKeyDown={(event) => enterToSend(event, () => void submit())}
       />
       <div className="composer-bar">
         <span className="composer-count mono">{`${charCount(text)} / ${maxChars}`}</span>
