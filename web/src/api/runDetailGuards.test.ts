@@ -32,7 +32,7 @@ describe("asRunDetail", () => {
   test("drops the keys the Results screen never reads", () => {
     const raw = rawRunDetail();
     const read = asRunDetail(raw) as unknown as Record<string, unknown>;
-    for (const key of ["record", "origin", "chat", "depth", "viewer_url"]) expect(read).not.toHaveProperty(key);
+    for (const key of ["record", "origin", "depth", "viewer_url"]) expect(read).not.toHaveProperty(key);
     expect(read.charts).not.toHaveProperty("sitl_attempts");
     expect(read.charts).not.toHaveProperty("mtow_kg");
     expect(RUN_DETAIL.charts.cost_by_group![0]).not.toHaveProperty("lines");
@@ -182,5 +182,22 @@ describe("asRunDetail", () => {
     expect(second.texts).not.toBe(first.texts);
     expect(EMPTY_TEXTS.warnings).toEqual([]);
     expect(NO_CHARTS.mass_budget).toBeNull();
+  });
+
+  test("reads the fixture's chat, opening and lineage", () => {
+    expect(RUN_DETAIL.chat.map((m) => m.role)).toEqual(["designer", "agent"]);
+    expect(RUN_DETAIL.chat[1]!.what_ifs!.columns).toEqual(["What-if", "Change", "Closes", "MTOW (kg)", "Group", "Note"]);
+    expect(RUN_DETAIL.chat[1]!.proposal!.text).toBe("Proposed: Endurance (h) 2 → 3");
+    expect(RUN_DETAIL.chat_info.opening!.gates).toHaveLength(2);
+    expect(RUN_DETAIL.lineage!.parent_run_id).toBe("20261218T080000Z-ridge");
+  });
+
+  test("a record from before Phase 5 reads with an empty chat and no lineage", () => {
+    const raw = rawRunDetail();
+    for (const key of ["chat", "chat_info", "lineage"]) delete raw[key];
+    const read = asRunDetail(raw);
+    expect(read.chat).toEqual([]);
+    expect(read.chat_info).toEqual({ opening: null, closed_reason: null });
+    expect(read.lineage).toBeNull();
   });
 });

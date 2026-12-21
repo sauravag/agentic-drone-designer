@@ -6,6 +6,7 @@
  */
 import { ApiRequestError, BAD_RESPONSE_MESSAGE } from "./client";
 import { stageCardOrNull } from "./jobEventGuards";
+import { chatEntries, chatInfo, lineageText } from "./chatGuards";
 import type {
   CostGroupBar, DataTable, GateLine, KpiTile, MassItem, RunCharts, RunDetail, RunFileLink, RunSummary, RunTexts,
   RunVerdict, StageCard, TraceSample,
@@ -88,7 +89,7 @@ function dataTable(raw: unknown): DataTable {
   return { columns, rows };
 }
 
-function tableOrNull(raw: unknown): DataTable | null {
+export function tableOrNull(raw: unknown): DataTable | null {
   try {
     return dataTable(raw);
   } catch {
@@ -195,7 +196,8 @@ export function asRunDetail(raw: unknown): RunDetail {
       tables: tables(o.tables), texts: texts(o.texts), report_markdown: textOrNull(o.report_markdown),
       files: keepGood(o.files, fileLink), viewer_download_url: textOrNull(o.viewer_download_url),
       scene_url: textOrNull(o.scene_url), archive_url: textOrNull(o.archive_url), charts: charts(o.charts),
-      stages: stageCards(o.stages) };
+      stages: stageCards(o.stages), chat: chatEntries(o.chat), chat_info: chatInfo(o.chat_info),
+      lineage: lineageText(o.lineage) };
   } catch (error) {
     if (!(error instanceof Malformed)) throw error;
     throw new ApiRequestError(0, "bad_response", BAD_RESPONSE_MESSAGE);

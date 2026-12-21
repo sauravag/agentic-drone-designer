@@ -48,7 +48,7 @@ export const META_DOCKER: Meta = {
 export const RUN_PAGE: RunPage = {
   items: [
     {
-      run_id: "20261218T090000Z_coast",
+      run_id: "20261218T090000Z-coast",
       mission_name: "Coast watch",
       created_utc: "2026-12-18T09:00:00Z",
       status: "converged",
@@ -57,9 +57,10 @@ export const RUN_PAGE: RunPage = {
       iterations: 3,
       parent_run_id: null,
       change_label: null,
+      change_text: null,
     },
     {
-      run_id: "20261218T080000Z_ridge",
+      run_id: "20261218T080000Z-ridge",
       mission_name: "Ridge survey",
       created_utc: "2026-12-18T08:00:00Z",
       status: "error",
@@ -68,22 +69,46 @@ export const RUN_PAGE: RunPage = {
       iterations: null,
       parent_run_id: null,
       change_label: null,
+      change_text: "from description",
     },
     {
-      run_id: "20261218T070000Z_odd",
+      run_id: "20261218T070000Z-odd",
       mission_name: "Odd one",
       created_utc: null,
       status: "mystery",
       status_label: "Mystery",
       depth: null,
       iterations: null,
-      parent_run_id: "20261218T080000Z_ridge",
+      parent_run_id: "20261218T080000Z-ridge",
       change_label: "Longer endurance",
+      change_text: "Longer endurance (from run 20261218T080000Z-ridge, edited)",
     },
   ],
   page: 1,
   page_size: 50,
   total: 3,
+  has_more: false,
+};
+
+/** Page 2 of the history: one older run, so a "Show more" fetch has something to append. */
+export const RUN_PAGE_2: RunPage = {
+  items: [
+    {
+      run_id: "20261217T090000Z-older",
+      mission_name: "Older mission",
+      created_utc: "2026-12-17T09:00:00Z",
+      status: "converged",
+      status_label: "Works",
+      depth: "full",
+      iterations: 2,
+      parent_run_id: null,
+      change_label: null,
+      change_text: null,
+    },
+  ],
+  page: 2,
+  page_size: 50,
+  total: 4,
   has_more: false,
 };
 

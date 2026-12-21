@@ -71,7 +71,7 @@ export interface Schema {
   defaults: Record<string, FieldValue>;
   assumptions: { groups: AssumptionGroup[]; json_schema: { properties: Record<string, JsonSchemaNumber> } };
   fabrication: { defaults: Record<string, unknown> };
-  limits: { description_max_chars: number; mission_name_max_chars: number | null };
+  limits: { description_max_chars: number; mission_name_max_chars: number | null; chat_max_chars: number | null };
 }
 
 export interface DepthOption {
@@ -135,6 +135,46 @@ export interface RunListItem {
   iterations: number | null;
   parent_run_id: string | null;
   change_label: string | null;
+  /** The server-formatted change line ("from description", "Longer endurance (from run ..., edited)"), or null. */
+  change_text: string | null;
+}
+
+export interface ChatProposal {
+  label: string;
+  text: string;
+  source: string;
+  /** Opaque: carried for the "try it" action and never read here. */
+  change: Record<string, unknown>;
+}
+
+export interface ChatEntry {
+  role: string;
+  text: string;
+  what_ifs: DataTable | null;
+  stray_text: string | null;
+  rounds_text: string | null;
+  proposal: ChatProposal | null;
+}
+
+export interface ChatOpening {
+  heading: string;
+  gates: { name: string; detail: string }[];
+  knobs: string;
+}
+
+export interface ChatInfo {
+  opening: ChatOpening | null;
+  closed_reason: string | null;
+}
+
+export interface RunLineageText {
+  text: string;
+  parent_run_id: string | null;
+}
+
+export interface ChatResponse {
+  chat: ChatEntry[];
+  warning: string | null;
 }
 
 export interface RunPage {
@@ -335,4 +375,7 @@ export interface RunDetail {
   archive_url: string | null;
   charts: RunCharts;
   stages: StageCard[];
+  chat: ChatEntry[];
+  chat_info: ChatInfo;
+  lineage: RunLineageText | null;
 }

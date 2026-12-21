@@ -21,6 +21,7 @@ const INTERRUPTED: RunListItem = {
   iterations: null,
   parent_run_id: null,
   change_label: null,
+  change_text: null,
 };
 
 interface RailOptions {
