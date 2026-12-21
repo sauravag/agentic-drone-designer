@@ -102,13 +102,15 @@ def _item(run_dir: Path, active_run_id: Optional[str]) -> Optional[RunListItem]:
     lineage = lineage if isinstance(lineage, dict) else {}
     change_set = lineage.get("change_set")
     iterations = summary.get("iterations")
-    origin = read_origin(run_dir)
+    lineage_parent = _text(lineage.get("parent_run_id"))
+    # one source for the parent and the wording: the summary's lineage when it names a parent, else origin.json
+    origin = None if lineage_parent else read_origin(run_dir)
     return RunListItem(
         run_id=run_id, mission_name=name, created_utc=_created_utc(run_id), status=status,
         status_label=STATUS_LABELS[status],
         depth=depth_of_stages(run_stages_of(summary)),
         iterations=iterations if isinstance(iterations, int) and not isinstance(iterations, bool) else None,
-        parent_run_id=_text(lineage.get("parent_run_id")) or (origin.parent_run_id if origin else None),
+        parent_run_id=lineage_parent or (origin.parent_run_id if origin else None),
         change_label=_text(change_set.get("label")) if isinstance(change_set, dict) else None,
         change_text=listing_change_text(lineage or None, origin))
 

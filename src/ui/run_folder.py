@@ -116,6 +116,7 @@ def is_regular_file(path: Path) -> bool:
         return False
 
 
+ORIGIN_MAX_BYTES: Final[int] = 4096  # origin.json holds a kind and a run id; anything bigger is not ours
 _warned: set[tuple[str, int, str]] = set()  # (path, mtime_ns, kind) of the files already warned about
 _warned_lock = threading.Lock()
 
@@ -134,15 +135,18 @@ def warn_once(path: Path, message: str, *args: object, exc_info: bool = False, k
     logger.warning(message, *args, exc_info=exc_info)
 
 
-def read_json(path: Path) -> Optional[Any]:
-    """The parsed file, or None when it is absent. A symlink, FIFO or unreadable file is logged (once) and also
-    reads as None; nothing but a regular file is opened."""
+def read_json(path: Path, max_bytes: Optional[int] = None) -> Optional[Any]:
+    """The parsed file, or None when it is absent. A symlink, FIFO, unreadable file or one over `max_bytes` (when
+    given; checked before reading) is logged (once) and also reads as None; nothing but a regular file is opened."""
     if not os.path.lexists(path):
         return None
     if not is_regular_file(path):
         warn_once(path, "%s is not a regular file; ignoring it", path)
         return None
     try:
+        if max_bytes is not None and path.stat().st_size > max_bytes:
+            warn_once(path, "%s is over %d bytes; ignoring it", path, max_bytes, kind="size")
+            return None
         return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
@@ -330,7 +334,7 @@ def read_chat(run_dir: Path) -> tuple[dict[str, Any], ...]:
 
 
 def read_origin(run_dir: Path) -> Optional[OriginRecord]:
-    data = read_json(run_dir / ORIGIN_FILE)
+    data = read_json(run_dir / ORIGIN_FILE, ORIGIN_MAX_BYTES)
     if data is None:
         return None
     try:

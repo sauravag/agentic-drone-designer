@@ -205,3 +205,22 @@ def test_a_bad_origin_file_is_skipped_and_warned_once(tmp_path, caplog):
         first, second = list_runs(tmp_path).items[0], list_runs(tmp_path).items[0]
     assert first.change_text is None and second.change_text is None
     assert len([r for r in caplog.records if "origin.json" in r.getMessage()]) == 1
+
+
+def test_a_lineage_without_a_label_does_not_name_a_second_parent(tmp_path):
+    origin_parent = "20261212T000000Z-z"
+    run_dir = _write_run(tmp_path, "20261214T115305Z-b", summary={"status": "converged", "lineage": {
+        "parent_run_id": "20261213T035849Z-a", "change_source": "chat", "change_set": {}}})
+    (run_dir / "origin.json").write_text(json.dumps({"kind": "form", "parent_run_id": origin_parent}))
+    item = list_runs(tmp_path).items[0]
+    assert item.parent_run_id == "20261213T035849Z-a"
+    assert origin_parent not in (item.change_text or "")
+
+
+def test_an_oversized_origin_file_is_ignored_and_warned_once(tmp_path, caplog):
+    run_dir = _write_run(tmp_path, "20261214T115305Z-b")
+    (run_dir / "origin.json").write_text(json.dumps({"kind": "description"}) + " " * 100_000)
+    with caplog.at_level(logging.WARNING):
+        first, second = list_runs(tmp_path).items[0], list_runs(tmp_path).items[0]
+    assert first.change_text is None and second.change_text is None
+    assert len([r for r in caplog.records if "origin.json" in r.getMessage()]) == 1

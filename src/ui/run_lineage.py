@@ -95,6 +95,7 @@ def parent_run_id_of(view: AgentRunView, origin: Optional[OriginRecord]) -> Opti
 
 
 def _origin_text(origin: Optional[OriginRecord]) -> Optional[str]:
+    """How a run was started, from origin.json; None when there is no origin, or a form or re-run names no parent."""
     if origin is None:
         return None
     if origin.kind == "description":
