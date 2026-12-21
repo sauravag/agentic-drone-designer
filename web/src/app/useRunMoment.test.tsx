@@ -121,3 +121,25 @@ test("openRun ignores a running row", () => {
   expect(result.current.moment).toEqual({ kind: "setup" });
   expect(result.current.sheetCollapsed).toBe(false);
 });
+
+test("openRun while a design is streaming ends the moment and aborts the stream, so a late end can't bring it back", () => {
+  const scope = stubScope();
+  const { result } = renderHook(() => useRunMoment(stubInput(scope)));
+  act(() => result.current.onWatch(job("j1", "running")));
+  const { moment: designing } = result.current;
+  expect(designing.kind).toBe("designing");
+  if (designing.kind !== "designing") return;
+  expect(designing.signal.aborted).toBe(false);
+
+  act(() => result.current.openRun(RUN_PAGE.items[0]!));
+
+  expect(designing.signal.aborted).toBe(true);
+  expect(result.current.moment.kind).toBe("ended");
+
+  // The old stream's end arrives late: the opened run stays.
+  act(() => result.current.onEnded(ENDED_RUN));
+  const { moment } = result.current;
+  expect(moment.kind).toBe("ended");
+  if (moment.kind !== "ended") return;
+  expect(moment.ended.outcome).toMatchObject({ jobId: null, runId: RUN_PAGE.items[0]!.run_id });
+});

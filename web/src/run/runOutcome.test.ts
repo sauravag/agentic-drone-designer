@@ -138,6 +138,13 @@ describe("outcomeOfListedRun", () => {
     expect(outcomeOfListedRun({ ...coast!, status: "running" })).toBeNull();
   });
 
+  test("a clarification row reads as a question with the fallback words and the row's run", () => {
+    const coast = RUN_PAGE.items[0]!;
+    expect(outcomeOfListedRun({ ...coast, status: "clarification" })).toEqual({
+      kind: "question", jobId: null, runId: coast.run_id, message: QUESTION_FALLBACK,
+    });
+  });
+
   test("an interrupted run reads Design interrupted with the server-stopped sentence", () => {
     const coast = RUN_PAGE.items[0]!;
     const outcome = outcomeOfListedRun({ ...coast, status: "interrupted", status_label: "Interrupted" });

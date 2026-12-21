@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { NETWORK_ERROR_MESSAGE } from "../api/client";
 import { RAW_JOB_EVENTS, sseBody } from "../test/fixtures";
 import { fakeFetch, type FakeCall, type FakeRoute, type FakeRoutes } from "../test/fakeFetch";
+import { endedHeading } from "../run/runOutcome";
 import { ControlledSse } from "../test/fakeStream";
 import { CONNECTING_TEXT } from "./DesigningView";
 import { jobEventsPath, MAX_RECONNECT_ATTEMPTS, RECONNECT_DELAYS_MS } from "./jobStream";
@@ -143,6 +144,24 @@ describe("useJobProgress", () => {
       statusLabel: "Does not close",
       runId: RUN_ID,
     });
+  });
+
+  test("a dropped stream whose run reads interrupted on the server ends as Design interrupted", async () => {
+    const first = new ControlledSse();
+    fakeFetch({
+      [EVENTS_ROUTE]: inOrder(() => controlled(first), () => GONE_404),
+      [RUN_ROUTE]: { status: 200, json: { ...NOT_CONVERGED_RUN, status: "interrupted", message: null } },
+    });
+    const { result } = watch();
+    await settle();
+    first.push(sseBody(events(0, 6)));
+    await settle();
+    first.fail();
+    await settle();
+    await advance(RECONNECT_DELAYS_MS[0]);
+    const { outcome } = result.current.progress;
+    expect(outcome).toMatchObject({ kind: "failed", code: "interrupted", runId: RUN_ID });
+    expect(endedHeading(outcome!)).toBe("Design interrupted");
   });
 
   test("a forgotten job without a run is lost with the server's words", async () => {
