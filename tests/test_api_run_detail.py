@@ -10,6 +10,8 @@ from typing import Final
 
 import pytest
 
+from src.agent.design_chat import ChatMessage, WhatIfResult
+from src.agent.evaluator import Evaluation
 from src.api import routes_runs, run_detail
 from src.api.tables import cell_text, pairs, table
 from src.schemas.kit_files import BUILD_SHEET_FILE, KIT_SUBDIR
@@ -20,7 +22,10 @@ from src.ui.examples import G1_ELECTRIC_FW
 from src.ui.presenters import bom_rows, form_defaults, sizing_summary
 from src.ui.results_summary import VERDICT_LABELS, verdict, weight_text
 from src.ui.run_files import downloadable_files, open_run_file, resolve_download
-from src.ui.run_folder import STATUS_LABELS, load_run_view
+from src.schemas.changes import ChangeSet
+from src.ui.chat_store import write_chat
+from src.ui.chat_text import WHAT_IF_COLUMNS
+from src.ui.run_folder import STATUS_LABELS, OriginRecord, load_run_view, write_origin
 from tests.api_helpers import api_client, api_settings, copy_run, edit_summary
 
 HANG_LIMIT_S: Final[float] = 5.0  # a blocked open on a FIFO would never return
@@ -258,12 +263,12 @@ def test_user_text_in_the_run_json_comes_back_verbatim(quick_run):
     copy = copy_run(run_dir, "20261214T000002Z-hostile")
     edit_summary(copy, warnings=["[x](http://evil)\nnext"], assumption_notes=["<b>bold</b>"],
                   non_convergence="did not close \\ *x*")
-    (copy / "design_chat.json").write_text(json.dumps({"messages": [{"role": "user", "text": "![](http://e)"}]}))
+    (copy / "design_chat.json").write_text(json.dumps({"messages": [{"role": "designer", "text": "![](http://e)"}]}))
     body = client.get("/api/runs/20261214T000002Z-hostile").json()
     assert body["texts"]["warnings"] == ["[x](http://evil)\nnext"]
     assert body["texts"]["assumptions"] == ["<b>bold</b>"]
     assert body["texts"]["non_convergence"] == "did not close \\ *x*"
-    assert body["chat"] == [{"role": "user", "text": "![](http://e)"}]
+    assert body["chat"][0]["text"] == "![](http://e)"
 
 
 def test_verdict_fixes_and_bullets_come_back_verbatim(quick_run):
@@ -413,8 +418,26 @@ def _first(items: list, what: str) -> dict:
     return items[0]
 
 
+def _real_chat_run(client, run_dir: Path) -> dict:
+    """The JSON of a quick-run copy given an airframe summary, a saved two-message chat and an origin."""
+    copy = copy_run(run_dir, "20261214T000009Z-parity")
+    edit_summary(copy, explorer_mode="airframe")
+    log = json.loads((copy / "critic_log.json").read_text()) if (copy / "critic_log.json").exists() else [{}]
+    log[-1] = {**log[-1], "gates": [{"name": "reserve", "detail": "20 % short", "passed": False}]}
+    (copy / "critic_log.json").write_text(json.dumps(log))
+    hours = load_run_view(copy).requirements.endurance_hours
+    change = ChangeSet.model_validate({"label": "More", "requirements": {"endurance_hours": hours + 1},
+                                       "assumptions": {}, "knobs": {}})
+    result = WhatIfResult(change, Evaluation(True, 4.2, 2, "electric", 0.8, 3.4, ""), None)
+    write_chat(copy, copy.name, (ChatMessage(role="designer", text="more?"),
+                                 ChatMessage(role="agent", text="yes", what_ifs=(result,), proposal=change, rounds=1)))
+    write_origin(copy, OriginRecord(kind="form", parent_run_id="20261214T000008Z-parent"))
+    return client.get(f"/api/runs/{copy.name}").json()
+
+
 def test_the_web_fixture_has_the_servers_keys(quick_run):
-    client, run_id, _ = quick_run
+    client, run_id, run_dir = quick_run
+    real_chat = _real_chat_run(client, run_dir)
     real, fixture = client.get(f"/api/runs/{run_id}").json(), json.loads(WEB_FIXTURE.read_text(encoding="utf-8"))
     assert set(fixture) == set(real)
     for section in ("summary", "texts", "charts", "tables"):
@@ -435,10 +458,26 @@ def test_the_web_fixture_has_the_servers_keys(quick_run):
         if real_table is not None:
             assert set(fixture["tables"][name]) == set(real_table), name
     assert set(fixture["summary"]["asked_got"]) == set(_first([real["summary"]["asked_got"]], "asked_got"))
+    assert set(fixture["origin"]) == set(real_chat["origin"]) == {"kind", "parent_run_id"}
+    assert {m["role"] for m in fixture["chat"]} == {"designer", "agent"}
+    assert _key_sets(fixture["chat"]) == {frozenset(_first(real_chat["chat"], "chat messages"))}
+    agent = next(m for m in fixture["chat"] if m["role"] == "agent")
+    real_agent = next(m for m in real_chat["chat"] if m["role"] == "agent")
+    assert agent["what_ifs"]["columns"] == list(WHAT_IF_COLUMNS) == real_agent["what_ifs"]["columns"]
+    assert set(agent["what_ifs"]) == set(real_agent["what_ifs"])
+    assert {len(row) for row in agent["what_ifs"]["rows"]} == {len(row) for row in real_agent["what_ifs"]["rows"]}
+    assert set(agent["proposal"]) == set(real_agent["proposal"])
+    assert set(agent["proposal"]["change"]) == set(real_agent["proposal"]["change"])
+    assert set(fixture["chat_info"]) == set(real["chat_info"])
+    fixture_opening, real_opening = fixture["chat_info"]["opening"], real_chat["chat_info"]["opening"]
+    assert set(fixture_opening) == set(real_opening) == {"heading", "gates", "knobs"}
+    assert _key_sets(fixture_opening["gates"]) == {frozenset(_first(real_opening["gates"], "opening gates"))}
+    assert set(fixture["lineage"]) == set(_first([real_chat["lineage"]], "lineage"))
 
 
 def test_the_web_fixture_has_what_the_client_tests_need():
-    fixture, events = (json.loads(p.read_text(encoding="utf-8")) for p in (WEB_FIXTURE, WEB_FIXTURES / "job_events.json"))
+    paths = (WEB_FIXTURE, WEB_FIXTURES / "job_events.json")
+    fixture, events = (json.loads(p.read_text(encoding="utf-8")) for p in paths)
     assert fixture["run_id"] == events[-1]["data"]["run_id"]
     assert any("<img src=x onerror=alert(1)>" in cell for row in fixture["tables"]["bom"]["rows"] for cell in row)
     assert "&lt;img" in fixture["report_markdown"] and "|---" in fixture["report_markdown"]

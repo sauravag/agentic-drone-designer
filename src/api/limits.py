@@ -5,6 +5,7 @@ from collections import deque
 from typing import Callable, Deque, Final
 
 PARSE_CALLS_PER_MINUTE: Final[int] = 20
+CHAT_CALLS_PER_MINUTE: Final[int] = 20
 MINUTE_S: Final[float] = 60.0
 
 

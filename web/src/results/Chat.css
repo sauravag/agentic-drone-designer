@@ -1,0 +1,162 @@
+/* The run's design chat in the results dock. Tokens only, so it follows the light and dark themes. */
+.chat {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 0;
+}
+
+.chat p {
+  margin: 0;
+}
+
+.chat-heading {
+  margin: 0;
+  font-size: 15px;
+}
+
+.chat-opening {
+  padding: 10px 12px;
+  border: 1px solid var(--line2);
+  border-radius: 12px;
+  background: var(--card);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-opening ul {
+  margin: 6px 0;
+  padding-left: 18px;
+}
+
+.chat-log > ol {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-log li {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.chat-designer {
+  align-self: flex-end;
+  max-width: 90%;
+  padding: 8px 12px;
+  border: 1px solid var(--line2);
+  border-radius: 16px 16px 4px 16px;
+  background: var(--card2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-agent-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* An answer's parts stack under its text; the what-if table scrolls in its own region. */
+.chat-log .thread-agent-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* The shared cells break anywhere, which in the narrow dock shrinks each column to one letter. Here a cell breaks
+   only between words, so the table keeps its width and the region around it scrolls sideways. */
+.chat-log .data-table th,
+.chat-log .data-table td {
+  overflow-wrap: normal;
+}
+
+.chat-warning {
+  color: var(--amber);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.chat-meta,
+.chat-note,
+.chat-sending,
+.chat-count {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.chat-proposal {
+  padding: 8px 10px;
+  border-left: 3px solid var(--accent);
+  background: var(--card2);
+  overflow-wrap: anywhere;
+}
+
+.chat-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-box {
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  background: var(--card);
+  resize: vertical;
+  overflow-wrap: anywhere;
+}
+
+.chat-box::placeholder {
+  color: var(--dim);
+}
+
+.chat-box:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.chat-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-count {
+  margin-right: auto;
+}
+
+.chat-send {
+  padding: 5px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chat-send:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* The composer's one status line: a failed send (red), the cap, or a warning about the last answer. */
+.chat-status {
+  color: var(--amber);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.chat-error {
+  color: var(--red);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

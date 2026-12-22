@@ -13,6 +13,8 @@ export function showAllLabel(count: number): string {
 interface DataTableViewProps {
   table: DataTable;
   caption: string;
+  /** The scroll region's name when the caption alone would repeat on the page; the caption by default. */
+  regionLabel?: string;
   /** Key-value tables: the first cell of each row names the row. */
   rowHeaders?: boolean;
 }
@@ -20,7 +22,7 @@ interface DataTableViewProps {
 /** A table of text cells (rows already fitted to the columns by the guard). Only the first TABLE_PAGE_ROWS rows are in the DOM until "Show all" is pressed. */
 // Rows are keyed by index: the lists are static and only grow when "Show all" is pressed, never reordered.
 // "Show all" has no second limit: results tables are hundreds of rows, and traces are charts, not tables.
-export function DataTableView({ table, caption, rowHeaders = false }: DataTableViewProps) {
+export function DataTableView({ table, caption, regionLabel = caption, rowHeaders = false }: DataTableViewProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const regionRef = useRef<HTMLDivElement>(null);
   const total = table.rows.length;
@@ -35,7 +37,7 @@ export function DataTableView({ table, caption, rowHeaders = false }: DataTableV
 
   return (
     <div className="table-block">
-      <div ref={regionRef} role="region" aria-label={caption} tabIndex={0} className="table-scroll">
+      <div ref={regionRef} role="region" aria-label={regionLabel} tabIndex={0} className="table-scroll">
         {total === 0 ? (
           <p className="table-empty">{EMPTY_TABLE_TEXT}</p>
         ) : (

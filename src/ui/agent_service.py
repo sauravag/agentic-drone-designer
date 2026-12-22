@@ -33,6 +33,11 @@ STATUS_CONVERGED: Final[str] = "converged"
 STATUS_CLARIFY: Final[str] = "clarification"
 STATUS_ERROR: Final[str] = "error"
 CHAT_KNOBS_MODE: Final[str] = "airframe"  # knob changes are allowed only after an airframe failure (spec 6.1)
+# The design chat's request limits. The SDK defaults (a 600 s timeout, 2 retries) let a hung provider hold the run's
+# chat gate and a side-pool worker (shared with /parse) for about 30 minutes; a chat round is far shorter. Design runs
+# and /parse keep the defaults. A timeout is an LLMError, which the chat shows in LLM_FAILURE's words (a 502 on the web).
+CHAT_TIMEOUT_S: Final[float] = 120.0
+CHAT_MAX_RETRIES: Final[int] = 1
 NO_LLM_TEMPLATE: Final[str] = ("Designing from a description needs an LLM: {problem} (in .env for Docker Compose, "
                                "or in your shell on the host), or fill in the mission fields by hand instead.")
 
@@ -218,11 +223,23 @@ def _host_closed_mtow_kg(view: AgentRunView, req: OperationalRequirements, sizin
     return evaluate_as_run(req, view.design_assumptions, view.sizing_overrides, view.fabrication, db_path).mtow_kg
 
 
+def _texts(value: object) -> list[str]:
+    """The strings in a list read from critic_log.json; anything else in a damaged file is left out."""
+    return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
+
+
 def _critic_line(entry: dict[str, Any]) -> str:
     """One critic pass for the chat briefing: iteration, failed gates, knob changes."""
-    failed = ", ".join(entry.get("failed", [])) or "none"
-    changes = "; ".join(entry.get("changes", [])) or "none"
+    failed = ", ".join(_texts(entry.get("failed"))) or "none"
+    changes = "; ".join(_texts(entry.get("changes"))) or "none"
     return f"iteration {iteration_label(entry)}: failed {failed}; changes {changes}"
+
+
+def failed_gates(gates: Sequence[Mapping[str, Any]]) -> list[tuple[str, str]]:
+    """(name, detail) of each gate the run failed; a gate with no recorded result, or without a string name (a
+    malformed critic_log.json), is not listed; a missing detail reads as empty."""
+    return [(g["name"], str(g.get("detail", ""))) for g in gates
+            if g.get("passed") is False and isinstance(g.get("name"), str)]
 
 
 def chat(view: AgentRunView, history: tuple[ChatMessage, ...], message: str, db_path: Path) -> ChatMessage:
@@ -235,7 +252,8 @@ def chat(view: AgentRunView, history: tuple[ChatMessage, ...], message: str, db_
     llm: Optional[StructuredLLM] = make_llm()
     if llm is None:
         raise ValueError(f"the design chat needs an LLM: {providers.config_problem()}")
-    failed = tuple(f"{g['name']}: {g['detail']}" for g in view.gates if g.get("passed") is False)
+    llm = providers.with_call_limits(llm, CHAT_TIMEOUT_S, CHAT_MAX_RETRIES)
+    failed = tuple(f"{name}: {detail}" for name, detail in failed_gates(view.gates))
     ctx = ChatContext(requirements=view.requirements, assumptions=view.design_assumptions, failed_gates=failed,
                       options=view.options, allow_knobs=view.explorer_mode == CHAT_KNOBS_MODE, db_path=db_path,
                       critic_summary=tuple(_critic_line(entry) for entry in view.critic_log))

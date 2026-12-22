@@ -15,7 +15,7 @@ import {
 } from "../test/shellHarness";
 import type { SceneEngine } from "../viewer3d/sceneEngine";
 import { ALREADY_STARTING_MESSAGE } from "../run/useStartRun";
-import { ENDED_COMPOSER_REASON, Shell } from "./Shell";
+import { Shell } from "./Shell";
 
 const RANGE = "Range: radius from base (km)";
 const FIX_ONE = "Fix 1 field on the sheet first.";
@@ -256,12 +256,12 @@ test("the top bar shows the mission name verbatim, the Draft pill and the theme 
 });
 
 test("the rail shows the draft and earlier runs, and says when history has more", async () => {
-  fakeFetch({ "GET /api/runs?page=1": { status: 200, json: { ...RUN_PAGE, has_more: true } } });
+  fakeFetch({ "GET /api/runs?page=1": { status: 200, json: { ...RUN_PAGE, total: 4, has_more: true } } });
   render(<Shell meta={META_HOST} schema={SCHEMA} references={REFERENCES} />);
   const rail = screen.getByRole("navigation");
 
   expect(await within(rail).findByText("Coast watch")).toBeInTheDocument();
-  expect(within(rail).getByText(`Showing the latest ${RUN_PAGE.items.length}.`)).toBeInTheDocument();
+  expect(within(rail).getByText("Showing 3 of 4.")).toBeInTheDocument();
   expect(within(rail).getByText(SCHEMA.defaults.mission_name as string)).toBeInTheDocument();
 });
 
@@ -303,7 +303,9 @@ test("New design during a parse cancels it, and its late answer fills nothing", 
   expect(screen.getByLabelText(ENDURANCE)).toHaveValue("2.0");
   expect(sheet().querySelector(".sheet-row[data-origin='chat']")).toBeNull();
   expect(screen.queryByText(/^Understood/)).not.toBeInTheDocument();
-  // The cancelled parse no longer holds the composer: its text is still there to send again.
+  // New design empties the box with the rest of the draft, and the cancelled parse no longer holds it: new text sends.
+  expect(screen.getByLabelText("Describe the mission")).toHaveValue("");
+  await user.type(screen.getByLabelText("Describe the mission"), "Two hours");
   await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled());
 });
 
@@ -404,11 +406,13 @@ test("a finished run lands on its results with the heading focused", async () =>
   expect(await screen.findByRole("heading", { name: "Design finished: Works" })).toHaveFocus();
   expect(await screen.findByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
   expect(screen.getByText("Take-off mass")).toBeInTheDocument();
-  expect(screen.getByRole("textbox", { name: /describe/i })).toBeDisabled();
-  // The dock's thread drops the welcome and its gallery.
-  const dock = screen.getByRole("complementary", { name: "Design thread" });
-  expect(within(dock).getByRole("log", { name: "Conversation" })).toBeInTheDocument();
-  expect(within(dock).queryByRole("button", { name: REFERENCES[0]!.name })).toBeNull();
+  // The describe box is gone while the results show: the dock's chat box is the only one.
+  expect(screen.queryByRole("textbox", { name: /describe/i })).toBeNull();
+  const dock = screen.getByRole("complementary", { name: "This run" });
+  expect(within(dock).getByRole("textbox", { name: "Ask about this design" })).toBeInTheDocument();
+  // The dock holds the run's own chat, never the draft's thread or its gallery.
+  expect(within(dock).queryByRole("log", { name: "Conversation" })).toBeNull();
+  expect(screen.queryByRole("button", { name: REFERENCES[0]!.name })).toBeNull();
 });
 
 test("a failed results load offers Try again and keeps Back", async () => {
@@ -466,16 +470,14 @@ test("a run that fails mid-way still lands on Design failed", async () => {
   expect(calls.some((c) => c.path === RUN_PATH)).toBe(false);
 });
 
-test("the docked thread cannot undo an edit while the results are shown", async () => {
+test("the draft's thread is not on screen while the results show, and is back after Back", async () => {
   const { user } = renderShell(META_HOST, STARTED);
   await setField(user, ENDURANCE, "9");
   await user.click(sheetDesign());
   await finishedHeading();
 
-  const dock = screen.getByRole("complementary", { name: "Design thread" });
-  expect(within(dock).getByRole("button", { name: `Undo: put back ${ENDURANCE}` })).toBeDisabled();
-  expect(within(dock).getByRole("button", { name: `Undo: put back ${ENDURANCE}` }))
-    .toHaveAccessibleDescription(ENDED_COMPOSER_REASON);
+  expect(screen.queryByRole("button", { name: `Undo: put back ${ENDURANCE}` })).toBeNull();
+  expect(screen.queryByRole("log", { name: "Conversation" })).toBeNull();
   await user.click(screen.getByRole("button", { name: BACK_TO_SHEET }));
   expect(screen.getByRole("button", { name: `Undo: put back ${ENDURANCE}` })).toBeEnabled();
   expect(screen.getByLabelText(ENDURANCE)).toHaveValue("9.0");

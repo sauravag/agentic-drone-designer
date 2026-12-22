@@ -19,7 +19,9 @@ STREAMLIT_FREE += ["src.api.stage_cards"]
 STREAMLIT_FREE += ["src.agent.parse_note_fields"]
 STREAMLIT_FREE += ["src.api.results_rows"]
 STREAMLIT_FREE += ["src.api.scene_payload", "src.api.run_text"]
+STREAMLIT_FREE += ["src.ui.chat_store", "src.ui.chat_text", "src.ui.run_lineage"]
 STREAMLIT_FREE += ["src.ui.fcs_rows", "src.ui.results_notes"]
+STREAMLIT_FREE += ["src.api.chat_payload", "src.api.chat_service", "src.api.routes_chat"]
 STREAMLIT_FREE += ["src.ui.payload_form"]
 
 
@@ -32,11 +34,16 @@ def test_module_never_imports_streamlit(module: str) -> None:
 def test_streamlit_modules_reuse_the_moved_names() -> None:
     from src.ui import (assumption_fields, assumptions_panel, depth_rules, form_choices, history, plain_labels,
                         requirements_form, requirements_text, review_widgets, run_depth)
+    from src.ui import chat_panel, chat_text
     assert requirements_form.LAYOUTS is form_choices.LAYOUTS and requirements_form.GROUPS is form_choices.GROUPS
     assert review_widgets.choice_label is plain_labels.choice_label
     assert run_depth.stage_flags is depth_rules.stage_flags and run_depth.run_depth_of is depth_rules.run_depth_of
     assert history.requirements_diff is requirements_text.requirements_diff
+    from src.ui import run_lineage
+    assert history.RunOrigin is run_lineage.RunOrigin and history.FIRST_RUN is run_lineage.FIRST_RUN
     assert assumptions_panel.GROUPS is assumption_fields.ASSUMPTION_GROUPS
+    assert chat_panel.PLACEHOLDER is chat_text.PLACEHOLDER and chat_panel.SAVE_FAILURE is chat_text.SAVE_FAILURE
+    assert chat_panel.NO_LLM_CAPTION == "The design chat needs an LLM (see Describe it in words)"
 
 
 def test_depth_options_follow_the_toolchain() -> None:

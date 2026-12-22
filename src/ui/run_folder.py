@@ -117,17 +117,18 @@ def is_regular_file(path: Path) -> bool:
         return False
 
 
-_warned: set[tuple[str, int]] = set()  # (path, mtime_ns) of the files already warned about
+ORIGIN_MAX_BYTES: Final[int] = 4096  # origin.json holds a kind and a run id; anything bigger is not ours
+_warned: set[tuple[str, int, str]] = set()  # (path, mtime_ns, kind) of the files already warned about
 _warned_lock = threading.Lock()
 
 
-def warn_once(path: Path, message: str, *args: object, exc_info: bool = False) -> None:
-    """Log a warning about `path`, once per file version: a listing re-reads every folder on each request, and a
-    corrupt folder must not fill the log."""
+def warn_once(path: Path, message: str, *args: object, exc_info: bool = False, kind: str = "") -> None:
+    """Log a warning about `path`, once per file version and `kind` (so one warning cannot hide another about the
+    same file): a listing re-reads every folder on each request, and a corrupt folder must not fill the log."""
     try:
-        key = (str(path), path.lstat().st_mtime_ns)
+        key = (str(path), path.lstat().st_mtime_ns, kind)
     except OSError:
-        key = (str(path), 0)
+        key = (str(path), 0, kind)
     with _warned_lock:
         if key in _warned:
             return
@@ -135,15 +136,18 @@ def warn_once(path: Path, message: str, *args: object, exc_info: bool = False) -
     logger.warning(message, *args, exc_info=exc_info)
 
 
-def read_json(path: Path) -> Optional[Any]:
-    """The parsed file, or None when it is absent. A symlink, FIFO or unreadable file is logged (once) and also
-    reads as None; nothing but a regular file is opened."""
+def read_json(path: Path, max_bytes: Optional[int] = None) -> Optional[Any]:
+    """The parsed file, or None when it is absent. A symlink, FIFO, unreadable file or one over `max_bytes` (when
+    given; checked before reading) is logged (once) and also reads as None; nothing but a regular file is opened."""
     if not os.path.lexists(path):
         return None
     if not is_regular_file(path):
         warn_once(path, "%s is not a regular file; ignoring it", path)
         return None
     try:
+        if max_bytes is not None and path.stat().st_size > max_bytes:
+            warn_once(path, "%s is over %d bytes; ignoring it", path, max_bytes, kind="size")
+            return None
         return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
@@ -287,6 +291,12 @@ def summary_status(summary: Optional[Mapping[str, Any]]) -> str:
     return STATUS_ERROR if status == SUMMARY_FAILED else status
 
 
+def stored_run_message(status: str) -> Optional[str]:
+    """The message a run read back from its folder carries: the fixed failure sentence for an error, else None
+    (the run JSON and the history row say the same)."""
+    return FAILED_RUN_MESSAGE if status == STATUS_ERROR else None
+
+
 def load_run_view(run_dir: Path) -> AgentRunView:
     """The view the live run produced, rebuilt from the folder. Raises UnsupportedRunError for a folder without
     readable operational requirements. No run_summary.json means the run never finished (STATUS_INTERRUPTED)."""
@@ -300,7 +310,7 @@ def load_run_view(run_dir: Path) -> AgentRunView:
     fabrication = load_stage(run_dir, "fabrication.json", FabricationSettings)
     report_name = _optional_text(facts.get("report"))
     return AgentRunView(
-        status=status, message=FAILED_RUN_MESSAGE if status == STATUS_ERROR else None,
+        status=status, message=stored_run_message(status),
         run_id=run_dir.name, out_dir=run_dir, requirements=requirements,
         sizing=load_stage(run_dir, "sizing.json", SizingOutput),
         bom=load_stage(run_dir, "bom.json", SelectedBOM),
@@ -325,20 +335,15 @@ def load_run_view(run_dir: Path) -> AgentRunView:
 
 
 # ------------------------------------------------------------- origin and chat files ---
-def read_chat(run_dir: Path) -> tuple[dict[str, Any], ...]:
-    """The saved design chat's messages (the format chat_panel._save writes); () when absent or unreadable."""
-    data = read_json(run_dir / CHAT_FILE)
-    return _dicts(data.get("messages")) if isinstance(data, dict) else ()
-
-
 def read_origin(run_dir: Path) -> Optional[OriginRecord]:
-    data = read_json(run_dir / ORIGIN_FILE)
+    data = read_json(run_dir / ORIGIN_FILE, ORIGIN_MAX_BYTES)
     if data is None:
         return None
     try:
         return OriginRecord.model_validate(data)
     except ValidationError:
-        logger.warning("%s in %s does not validate; ignoring it", ORIGIN_FILE, run_dir, exc_info=True)
+        warn_once(run_dir / ORIGIN_FILE, "%s in %s does not validate; ignoring it", ORIGIN_FILE, run_dir,
+                  exc_info=True, kind="origin")
         return None
 
 

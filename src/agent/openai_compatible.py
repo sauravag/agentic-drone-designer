@@ -7,7 +7,7 @@ holds the key and what to call the service in error messages.
 
 import logging
 import re
-from typing import Any, ClassVar, Final
+from typing import Any, ClassVar, Final, Self
 
 import openai
 from pydantic import ValidationError
@@ -48,6 +48,11 @@ class OpenAICompatibleLLM:
     def __init__(self, model: str, client: openai.OpenAI) -> None:
         self.model: str = model
         self._client: openai.OpenAI = client
+
+    def with_limits(self, timeout_s: float, max_retries: int) -> Self:
+        """A copy whose requests time out after `timeout_s` and retry at most `max_retries` times (the SDK's own
+        `with_options`); this adapter is unchanged. A timeout surfaces as LLMError ("cannot reach ...")."""
+        return type(self)(self.model, self._client.with_options(timeout=timeout_s, max_retries=max_retries))
 
     @property
     def label(self) -> str:

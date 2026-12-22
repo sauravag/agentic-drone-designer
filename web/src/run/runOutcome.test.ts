@@ -1,11 +1,14 @@
 import { describe, expect, test } from "vitest";
 
 import type { RunStatusBody, TerminalEvent } from "../api/types";
+import { FAILED_ROW_MESSAGE, RUN_PAGE } from "../test/fixtures";
 import {
   DESIGN_FAILED_MESSAGE,
   endedHeading,
+  INTERRUPTED_CODE,
   INTERRUPTED_MESSAGE,
   outcomeFromRunStatus,
+  outcomeOfListedRun,
   outcomeFromTerminal,
   QUESTION_FALLBACK,
   type RunOutcome,
@@ -82,10 +85,12 @@ describe("outcomeFromRunStatus", () => {
     expect(outcomeFromRunStatus(JOB, runStatus({ status: "running" }))).toBeNull();
   });
 
-  test("an interrupted run is lost, in the server's-gone words", () => {
-    expect(outcomeFromRunStatus(JOB, runStatus({ status: "interrupted" }))).toEqual({
-      kind: "lost", jobId: JOB, runId: RUN, message: INTERRUPTED_MESSAGE,
+  test("an interrupted run reads Design interrupted, in the server's-gone words (as from history)", () => {
+    const outcome = outcomeFromRunStatus(JOB, runStatus({ status: "interrupted" }));
+    expect(outcome).toEqual({
+      kind: "failed", jobId: JOB, runId: RUN, code: INTERRUPTED_CODE, message: INTERRUPTED_MESSAGE, elapsedS: null,
     });
+    expect(endedHeading(outcome!)).toBe("Design interrupted");
   });
 
   test("an error run is design_failed with the stored message or the fallback", () => {
@@ -120,6 +125,41 @@ describe("outcomeFromRunStatus", () => {
   });
 });
 
+describe("outcomeOfListedRun", () => {
+  test("an earlier run reads as its outcome, with no job", () => {
+    const [coast, ridge, odd] = RUN_PAGE.items;
+    expect(outcomeOfListedRun(coast!)).toEqual({ kind: "finished", jobId: null, runId: coast!.run_id, status: "converged",
+      statusLabel: "Works", message: null, elapsedS: null });
+    expect(endedHeading(outcomeOfListedRun(ridge!)!)).toBe("Design failed");
+    expect(outcomeOfListedRun(ridge!)).toEqual({
+      kind: "failed", jobId: null, runId: ridge!.run_id, code: "design_failed", message: FAILED_ROW_MESSAGE, elapsedS: null,
+    });
+    expect(outcomeOfListedRun({ ...ridge!, message: null })).toMatchObject({ message: DESIGN_FAILED_MESSAGE });
+    expect(outcomeOfListedRun(odd!)).toMatchObject({ kind: "lost", message: "The server reported status mystery." });
+    expect(outcomeOfListedRun({ ...coast!, status: "running" })).toBeNull();
+  });
+
+  test("a clarification row reads as a question with the fallback words and the row's run", () => {
+    const coast = RUN_PAGE.items[0]!;
+    expect(outcomeOfListedRun({ ...coast, status: "clarification" })).toEqual({
+      kind: "question", jobId: null, runId: coast.run_id, message: QUESTION_FALLBACK,
+    });
+    expect(outcomeOfListedRun({ ...coast, status: "clarification", message: "What payload?" })).toMatchObject({
+      kind: "question", message: "What payload?",
+    });
+  });
+
+  test("an interrupted run reads Design interrupted with the server-stopped sentence", () => {
+    const coast = RUN_PAGE.items[0]!;
+    const outcome = outcomeOfListedRun({ ...coast, status: "interrupted", status_label: "Interrupted" });
+    expect(INTERRUPTED_CODE).toBe("interrupted");
+    expect(outcome).toEqual({
+      kind: "failed", jobId: null, runId: coast.run_id, code: INTERRUPTED_CODE, message: INTERRUPTED_MESSAGE, elapsedS: null,
+    });
+    expect(endedHeading(outcome!)).toBe("Design interrupted");
+  });
+});
+
 describe("endedHeading", () => {
   const base = { jobId: JOB, runId: null };
   const cases: [string, RunOutcome, string][] = [
@@ -127,6 +167,7 @@ describe("endedHeading", () => {
     ["question", { ...base, kind: "question", message: "?" }, "The design needs more information"],
     ["failed", { ...base, kind: "failed", code: "internal", message: "x", elapsedS: null }, "Design failed"],
     ["not_started", { ...base, kind: "failed", code: "not_started", message: "x", elapsedS: null }, "Design not started"],
+    ["interrupted", { ...base, kind: "failed", code: "interrupted", message: "x", elapsedS: null }, "Design interrupted"],
     ["lost", { ...base, kind: "lost", message: "x" }, "Lost track of this run"],
   ];
   test.each(cases)("%s", (_name, outcome, heading) => {

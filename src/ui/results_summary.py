@@ -345,7 +345,7 @@ def _not_run_count(view: AgentRunView) -> int:
     """Checks that are absent: every gate but the pipeline stage, only when no CAD was built for a sized design."""
     if view.cad is not None or view.sizing is None:
         return 0
-    present = {g.get("name") for g in view.gates}
+    present = {g["name"] for g in view.gates if isinstance(g.get("name"), str)}
     return sum(1 for name in get_args(GateName)
                if name != SKIPPABLE_EXCLUDED and name not in FLIGHT_CHECKS and name not in present)
 

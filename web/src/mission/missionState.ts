@@ -44,10 +44,13 @@ export interface MissionState {
   assumptionDefaults: Record<string, number>;
   /** Numbers both thread entries and parses, so every id is unique. */
   nextId: number;
+  /** What is typed in the describe box and not sent yet: it outlives the results screen, and New design clears it. */
+  describeText: string;
 }
 
 export type MissionAction =
   | { type: "newDesign" }
+  | { type: "setDescribeText"; text: string }
   | { type: "applyDefaults" }
   | { type: "applyReference"; reference: Reference }
   | { type: "userMessage"; text: string }
@@ -81,6 +84,7 @@ export function initMission(schema: Schema): MissionState {
     assumptions: { ...assumptionDefaults },
     assumptionDefaults,
     nextId: FIRST_ID,
+    describeText: "",
   };
 }
 
@@ -129,6 +133,7 @@ function newDesign(state: MissionState): MissionState {
     thread: [],
     parseNotes: [],
     assumptions: { ...state.assumptionDefaults },
+    describeText: "",
   };
 }
 
@@ -216,6 +221,8 @@ export function missionReducer(state: MissionState, action: MissionAction): Miss
   switch (action.type) {
     case "newDesign":
       return newDesign(state);
+    case "setDescribeText":
+      return { ...state, describeText: action.text };
     case "applyDefaults":
       return applyDefaults(state);
     case "applyReference":

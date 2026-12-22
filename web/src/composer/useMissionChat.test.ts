@@ -18,11 +18,11 @@ afterEach(() => {
 function renderChat() {
   const dispatch = vi.fn<(action: MissionAction) => void>();
   let scope: MissionScope | undefined;
-  const { result, unmount } = renderHook(() => {
+  const { result, unmount, rerender } = renderHook(() => {
     scope = useMissionScope();
     return useMissionChat(dispatch, KNOWN_KEYS, scope);
   });
-  return { dispatch, result, unmount, renew: () => scope!.renew() };
+  return { dispatch, result, unmount, rerender, renew: () => scope!.renew() };
 }
 
 function actionTypes(dispatch: ReturnType<typeof vi.fn>): string[] {
@@ -131,9 +131,22 @@ test("a failed preview sets previewError and posts nothing", async () => {
     await result.current.runPreview("x");
   });
 
-  expect(result.current.previewError).toBe(NETWORK_ERROR_MESSAGE);
+  expect(result.current.previewError).toEqual({ text: "x", message: NETWORK_ERROR_MESSAGE });
   expect(result.current.preview).toBeNull();
   expect(dispatch).not.toHaveBeenCalled();
+});
+
+test("a failed preview is dropped once its mission moves on (a run starts, a run opens, New design)", async () => {
+  fakeFetch({});
+  const { result, rerender, renew } = renderChat();
+  await act(async () => {
+    await result.current.runPreview("x");
+  });
+
+  renew();
+  rerender();
+
+  expect(result.current.previewError).toBeNull();
 });
 
 /** Holds every fetch until `release()`, so a call stays in flight. */

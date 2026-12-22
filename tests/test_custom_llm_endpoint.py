@@ -239,3 +239,12 @@ def test_a_dummy_key_does_not_garble_error_text() -> None:
     llm._client.api_key = "a"
     with pytest.raises(LLMError, match="model not available"):
         llm.parse("s", "p", CriticDecision)
+
+
+def test_the_chats_shorter_time_limit_applies_to_the_custom_endpoint(custom_env: pytest.MonkeyPatch) -> None:
+    llm = providers.make_llm()
+    limited = providers.with_call_limits(llm, timeout_s=120.0, max_retries=1)
+    assert isinstance(limited, CustomEndpointLLM) and limited is not llm and limited.model == MODEL
+    assert limited._client.timeout == 120.0 and limited._client.max_retries == 1
+    assert str(limited._client.base_url) == f"{BASE_URL}/" and limited._client.api_key == KEY
+    assert llm._client.timeout != 120.0  # design runs keep the SDK's own limits

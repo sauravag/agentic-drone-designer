@@ -151,3 +151,10 @@ def make_llm(name: Optional[str] = None, model: Optional[str] = None) -> Structu
         raise LLMConfigError(problem)
     provider = resolve_provider(name)
     return provider.build(resolve_model(provider, model))
+
+
+def with_call_limits(llm: StructuredLLM, timeout_s: float, max_retries: int) -> StructuredLLM:
+    """`llm` with a shorter request timeout and fewer retries, for one use (the design chat); an LLM without
+    `with_limits` (a test double) is returned as it is. The provider and model still come only from the environment."""
+    limit = getattr(llm, "with_limits", None)
+    return llm if limit is None else limit(timeout_s=timeout_s, max_retries=max_retries)

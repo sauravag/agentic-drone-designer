@@ -1603,6 +1603,7 @@
   },
   "limits": {
     "description_max_chars": 2000,
-    "mission_name_max_chars": 200
+    "mission_name_max_chars": 200,
+    "chat_max_chars": 2000
   }
 }

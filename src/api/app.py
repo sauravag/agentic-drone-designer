@@ -11,10 +11,11 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import Receive, Scope, Send
 
 from src import pipeline
-from src.api import routes_meta, routes_parse, routes_runs
+from src.api import routes_chat, routes_meta, routes_parse, routes_runs
 from src.api.errors import HTTP_BAD_REQUEST, install_handlers, respond
+from src.api.chat_service import ChatGate
 from src.api.jobs import JobManager, RunHooks
-from src.api.limits import MINUTE_S, PARSE_CALLS_PER_MINUTE, RateLimiter
+from src.api.limits import CHAT_CALLS_PER_MINUTE, MINUTE_S, PARSE_CALLS_PER_MINUTE, RateLimiter
 from src.api.run_service import RunSpec, run_design
 from src.api.request_guard import CrossSiteGuardMiddleware, host_allowed, split_authority
 from src.api.settings import ApiSettings
@@ -62,10 +63,13 @@ def create_app(settings: Optional[ApiSettings] = None, runner: Optional[DesignRu
     application.add_middleware(EnvelopeTrustedHostMiddleware, allowed_hosts=list(resolved.allowed_hosts))
     install_handlers(application)
     application.state.parse_limiter = RateLimiter(PARSE_CALLS_PER_MINUTE, MINUTE_S)
+    application.state.chat_limiter = RateLimiter(CHAT_CALLS_PER_MINUTE, MINUTE_S)
+    application.state.chat_gate = ChatGate()
     application.state.runner = runner if runner is not None else run_design
     application.include_router(routes_meta.router)
     application.include_router(routes_parse.router)
     application.include_router(routes_runs.router)
+    application.include_router(routes_chat.router)
     return application
 
 

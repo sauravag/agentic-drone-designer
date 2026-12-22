@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { META_DOCKER, META_HOST, parseResponse, REFERENCES, RUN_PAGE, SCHEMA, withExtraChoiceField } from "../test/fixtures";
+import { FAILED_ROW_MESSAGE, META_DOCKER, META_HOST, parseResponse, REFERENCES, RUN_PAGE, RUN_PAGE_2, SCHEMA, withExtraChoiceField } from "../test/fixtures";
 import { BAD_RESPONSE_MESSAGE } from "./client";
 import { initMission, missionReducer } from "../mission/missionState";
 import { buildRunRequest } from "../mission/selectors";
@@ -26,7 +26,8 @@ describe("asSchema", () => {
 
   test("asSchema fills mission_name_max_chars with null when an older server omits it", () => {
     const limits = { description_max_chars: 2000 };
-    expect(asSchema({ ...SCHEMA, limits }).limits).toEqual({ description_max_chars: 2000, mission_name_max_chars: null });
+    expect(asSchema({ ...SCHEMA, limits }).limits).toEqual({ description_max_chars: 2000, mission_name_max_chars: null,
+      chat_max_chars: null });
   });
 
   test("asSchema keeps numeric choice values as numbers", () => {
@@ -188,5 +189,41 @@ describe("a list value in a reference", () => {
     expect(buildRunRequest(state, "quick").requirements.payload_mass_kg).toEqual([1, 2]);
     const field = buildSheetModel(SCHEMA).byKey.get("payload_mass_kg")!;
     expect(fieldError(field, [1, 2])).toBe("Enter a number.");
+  });
+});
+
+describe("Phase 5 list and schema keys", () => {
+  const RUN_ID = /^[0-9]{8}T[0-9]{6}Z-[a-z0-9]+(?:-[a-z0-9]+)*$/; // src/ui/run_folder.py RUN_ID_PATTERN
+
+  test("every fixture run id and parent id is a real run id", () => {
+    for (const item of [...RUN_PAGE.items, ...RUN_PAGE_2.items]) {
+      expect(item.run_id).toMatch(RUN_ID);
+      if (item.parent_run_id !== null) expect(item.parent_run_id).toMatch(RUN_ID);
+    }
+    expect(RUN_PAGE_2).toMatchObject({ page: 2, total: 4, has_more: false });
+    expect(RUN_PAGE_2.items[0]).toMatchObject({ run_id: "20261217T090000Z-older", mission_name: "Older mission",
+      status: "converged" });
+  });
+
+  test("list items read change_text, null when missing", () => {
+    const read = asRunPage(RUN_PAGE);
+    expect(read.items.map((i) => i.change_text)).toEqual([null, "from description",
+      "Longer endurance (from run 20261218T080000Z-ridge, edited)"]);
+    const { change_text, ...bare } = RUN_PAGE.items[1]!;
+    expect(asRunPage({ ...RUN_PAGE, items: [bare] }).items[0]!.change_text).toBeNull();
+  });
+
+  test("list items read the stored message, null when missing", () => {
+    const read = asRunPage(RUN_PAGE);
+    expect(read.items.map((i) => i.message)).toEqual([null, FAILED_ROW_MESSAGE, null]);
+    const { message, ...bare } = RUN_PAGE.items[1]!;
+    expect(asRunPage({ ...RUN_PAGE, items: [bare] }).items[0]!.message).toBeNull();
+    expect(() => asRunPage({ ...RUN_PAGE, items: [{ ...bare, message: 3 }] })).toThrow(BAD_RESPONSE_MESSAGE);
+  });
+
+  test("schema limits read chat_max_chars, null when missing", () => {
+    expect(typeof SCHEMA.limits.chat_max_chars).toBe("number");
+    const limits = { description_max_chars: 2000 };
+    expect(asSchema({ ...SCHEMA, limits }).limits.chat_max_chars).toBeNull();
   });
 });
