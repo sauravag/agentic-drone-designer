@@ -5,8 +5,8 @@ critic loop, then inspect the design, the critic's decisions and the report, and
     Sizing + parts list only (host):     streamlit run src/ui/app.py
 
 Environment: ISR_FORGE_OUTPUTS (run folders, default ./outputs), ISR_FORGE_DB (COTS catalog path),
-OPENROUTER_API_KEY or ANTHROPIC_API_KEY (optional: enables designing from a description, the LLM critic and the
-report narrative), ISR_FORGE_LLM_PROVIDER and ISR_FORGE_MODEL (see src/agent/providers.py).
+OPENROUTER_API_KEY, ANTHROPIC_API_KEY or your own router (optional: enables designing from a description,
+the LLM critic and the report narrative), ISR_FORGE_LLM_PROVIDER and ISR_FORGE_MODEL (see src/agent/providers.py).
 """
 
 import logging
