@@ -31,6 +31,7 @@ from src.schemas.retired_payloads import LIDAR_REMOVED_NOTE, bom_names_retired, 
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, RunLineage, SizingOutput
 from src.ui.agent_service import STATUS_ERROR, AgentRunView
 from src.ui.option_guard import OPTIONS_MAX_BYTES, usable_options
+from src.ui.option_text import CLOSURE_MODE
 from src.ui.results_summary import VERDICT_LABELS
 
 logger = logging.getLogger(__name__)
@@ -219,6 +220,16 @@ def _closure_options(run_dir: Path) -> tuple[dict[str, Any], ...]:
     return readable_options(run_dir / OPTIONS_FILE, raw) if isinstance(raw, list) else ()
 
 
+def _explorer_mode(facts: Mapping[str, Any], status: str, options: tuple[dict[str, Any], ...]) -> str:
+    """The mode the summary recorded ("none" included, which always wins). A summary written before the field existed
+    has no such key; options.json was only ever written by the closure explorer (git history: no other mode saved it),
+    so a run that did not converge and has usable options in it is "closure". Without that, a reopened run would hide
+    the closing options its report lists."""
+    if "explorer_mode" not in facts and status == "not_converged" and options:
+        return CLOSURE_MODE
+    return _optional_text(facts.get("explorer_mode")) or "none"
+
+
 def _requirements(run_dir: Path) -> OperationalRequirements:
     data = read_json(run_dir / REQUIREMENTS_FILE)
     if not isinstance(data, dict):
@@ -325,6 +336,7 @@ def load_run_view(run_dir: Path) -> AgentRunView:
     fcs = load_stage(run_dir, "fcs.json", FCSArtifacts, FCS_PATH_FIELDS)
     fabrication = load_stage(run_dir, "fabrication.json", FabricationSettings)
     report_name = _optional_text(facts.get("report"))
+    options = _closure_options(run_dir)
     return AgentRunView(
         status=status, message=stored_run_message(status),
         run_id=run_dir.name, out_dir=run_dir, requirements=requirements,
@@ -340,8 +352,8 @@ def load_run_view(run_dir: Path) -> AgentRunView:
         design_assumptions=(load_stage(run_dir, "assumptions.json", DesignAssumptions)
                             or DEFAULT_ASSUMPTIONS),
         fabrication=fabrication or DEFAULT_FABRICATION, fabrication_recorded=fabrication is not None,
-        explorer_mode=_optional_text(facts.get("explorer_mode")) or "none",
-        options=_closure_options(run_dir),
+        explorer_mode=_explorer_mode(facts, status, options),
+        options=options,
         options_explanation=_optional_text(facts.get("options_explanation")),
         explorer_note=_optional_text(facts.get("explorer_note")), lineage=_lineage(facts),
         cost=load_stage(run_dir, "cost.json", CostEstimate), sizing_overrides=_overrides(facts),

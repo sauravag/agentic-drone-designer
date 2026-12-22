@@ -152,7 +152,8 @@ def _flight_trace(out_dir: Path) -> Optional[list[dict[str, float]]]:
     if not is_regular_file(out_dir / SITL_REPORT_FILE):
         return None
     try:
-        return load_trace(out_dir, read_text=run_text_reader(out_dir, MAX_TRACE_BYTES))[0]  # never through a link or a FIFO
+        # never through a link or a FIFO
+        return load_trace(out_dir, read_text=run_text_reader(out_dir, MAX_TRACE_BYTES))[0]
     except (RunFileTooLarge, *UNREADABLE):
         logger.warning("run %s: the flight trace cannot be read", out_dir.name, exc_info=True)
         return None

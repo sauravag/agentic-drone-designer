@@ -536,3 +536,20 @@ def test_the_active_run_has_no_chips(tmp_path, catalog):
     assert run_detail.running_placeholder("20261214T000030Z-live")["suggestions"] == []
     body = _running(tmp_path, catalog, "20261214T000031Z-live", write_requirements=True)
     assert body["suggestions"] == []
+
+
+def test_an_old_run_without_an_explorer_mode_shows_its_closing_options_and_review_chips(quick_run):
+    client, _run_id, run_dir = quick_run
+    copy = copy_run(run_dir, "20261214T000040Z-oldshape")
+    (copy / "sizing.json").unlink()
+    summary = json.loads((copy / "run_summary.json").read_text())
+    summary.pop("explorer_mode", None)
+    (copy / "run_summary.json").write_text(json.dumps({**summary, "status": "not_converged"}))
+    change = {"label": "Longer", "requirements": {"endurance_hours": 1.5}, "assumptions": {}, "knobs": {}}
+    (copy / "options.json").write_text(json.dumps([{"closes": True, "result": {"mtow_kg": 2.5, "dod_group": 1},
+                                                    "change": change, "group_drop": 0, "lever": "endurance",
+                                                    "mtow_saved_kg": 0.5, "relative_change": 0.2}]))
+    body = client.get(f"/api/runs/{copy.name}").json()
+    assert body["options"]["closure"] is not None and len(body["options"]["closure"]["cards"]) == 1
+    reviews = [chip for chip in body["suggestions"] if chip["kind"] == "review"]
+    assert len(reviews) == 1 and reviews[0]["text"].startswith("Review: Endurance (h) ")

@@ -225,3 +225,52 @@ def test_an_unknown_pinned_powertrain_reads_as_unpinned(tmp_path: Path) -> None:
         assert load_run_view(run).propulsion_pinned is None
     pinned = _folder(tmp_path / RUN_ID, summary={"status": "converged", "propulsion_pinned": "series_hybrid"})
     assert load_run_view(pinned).propulsion_pinned == "series_hybrid"
+
+
+def _legacy_option(hours: float = 1.5) -> dict[str, Any]:
+    """The seven keys an options.json had before the explorer grew more (as in the saved 2026-11 runs)."""
+    change = {"label": "Endurance", "requirements": {"endurance_hours": hours}, "assumptions": {}, "knobs": {}}
+    return {"closes": True, "result": {"mtow_kg": 2.5, "dod_group": 1}, "change": change, "group_drop": 0,
+            "lever": "endurance", "mtow_saved_kg": 0.5, "relative_change": 0.2}
+
+
+def _old_folder(path: Path, status: str, summary_extra: Optional[dict[str, Any]] = None,
+                options: Any = None) -> Path:
+    """A run folder whose run_summary.json predates the explorer_mode key."""
+    folder = _folder(path, summary={"run_id": path.name, "status": status, **(summary_extra or {})})
+    if options is not None:
+        (folder / "options.json").write_text(json.dumps(options))
+    return folder
+
+
+def test_an_old_run_that_did_not_converge_with_options_reads_as_closure(tmp_path: Path) -> None:
+    folder = _old_folder(tmp_path / RUN_ID, "not_converged", options=[_legacy_option()])
+    view = load_run_view(folder)
+    assert view.explorer_mode == "closure" and len(view.options) == 1  # non-empty, so the check proves something
+
+
+def test_a_recorded_none_stays_none(tmp_path: Path) -> None:
+    folder = _old_folder(tmp_path / RUN_ID, "not_converged", {"explorer_mode": "none"}, [_legacy_option()])
+    view = load_run_view(folder)
+    assert view.options and view.explorer_mode == "none"
+
+
+@pytest.mark.parametrize("recorded", ["airframe", "improvement", "closure"])
+def test_a_recorded_mode_is_kept(tmp_path: Path, recorded: str) -> None:
+    folder = _old_folder(tmp_path / RUN_ID, "not_converged", {"explorer_mode": recorded}, [_legacy_option()])
+    assert load_run_view(folder).explorer_mode == recorded
+
+
+def test_an_old_converged_run_or_one_without_options_is_unchanged(tmp_path: Path) -> None:
+    converged = load_run_view(_old_folder(tmp_path / "20261214T115305Z-a", "converged", options=[_legacy_option()]))
+    bare = load_run_view(_old_folder(tmp_path / "20261214T115305Z-b", "not_converged"))
+    empty = load_run_view(_old_folder(tmp_path / "20261214T115305Z-c", "not_converged", options=[]))
+    assert converged.explorer_mode == bare.explorer_mode == empty.explorer_mode == "none"
+
+
+def test_damaged_options_do_not_make_an_old_run_closure(tmp_path: Path) -> None:
+    folder = _old_folder(tmp_path / RUN_ID, "not_converged", options=[{"closes": True}, "junk"])
+    assert load_run_view(folder).explorer_mode == "none"
+    unreadable = _old_folder(tmp_path / "20261214T115305Z-d", "not_converged")
+    (unreadable / "options.json").write_text("{not json")
+    assert load_run_view(unreadable).explorer_mode == "none"
