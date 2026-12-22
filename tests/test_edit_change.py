@@ -12,6 +12,7 @@ from src.schemas.payload_catalog import payload_booking_note, payload_spec
 from src.schemas.requirements import (ARK_JETSON_PAB, CUBE_ORANGE_PLUS, HAND_LAUNCH_DEFAULTS, OperationalRequirements)
 from src.ui import edit_change, edit_panel
 from src.ui.agent_service import AgentRunView
+from src.ui.change_format import change_rows
 from src.ui.edit_change import (EDITABLE_FIELDS, LOCKED_FIELDS, NO_EDIT_LABEL, edited_label, inheritance_text,
                                 locked_errors, reviewed_change, same_effect, sheet_change, sheet_values)
 from src.ui.presenters import HAND_LIMIT_FORM_TOLERANCE, form_defaults
@@ -186,7 +187,7 @@ def test_an_edited_proposal_is_labelled_edited(run_view: AgentRunView) -> None:
     edited = reviewed_change(run_view, "option", original, change, [])
     assert edited.label == "Longer (edited)" and _stated(edited) == {"endurance_hours": 4.0}
     same = sheet_change(run_view, _sheet(run_view, endurance_hours=3.0), ASSUMED, {})
-    assert reviewed_change(run_view, "option", original, same, KIT).label == "Longer (edited)"
+    assert reviewed_change(run_view, "option", original, same, KIT).label == "Longer (edited); kit settings changed"
 
 
 def test_labels_for_manual_and_kit_changes(run_view: AgentRunView) -> None:
@@ -196,6 +197,48 @@ def test_labels_for_manual_and_kit_changes(run_view: AgentRunView) -> None:
     assert reviewed_change(run_view, "manual", None, longer, []).label == "Endurance (h) 2 → 8"
     assert reviewed_change(run_view, "manual", None, empty, KIT).label == "Kit settings: Bed width (mm) 600 → 500"
     assert reviewed_change(run_view, "manual", None, longer, KIT).label == "Endurance (h) 2 → 8; kit settings changed"
+
+
+def test_a_proposal_set_back_with_a_kit_edit_is_labelled_by_the_kit(run_view: AgentRunView) -> None:
+    original = _proposal("Longer", endurance_hours=3.0)
+    set_back = sheet_change(run_view, _sheet(run_view), ASSUMED, {})
+    assert reviewed_change(run_view, "option", original, set_back, KIT).label == "Kit settings: Bed width (mm) 600 → 500"
+    assert reviewed_change(run_view, "option", original, set_back, []).label == "Longer (edited)"
+
+
+def test_a_knob_set_back_with_a_kit_edit_is_labelled_by_the_kit(run_view: AgentRunView) -> None:
+    original = _proposal("Wider wing", knobs={"aspect_ratio": 14.0})
+    stated = ChangeSet.model_validate({"label": NO_EDIT_LABEL, "requirements": {}, "assumptions": {},
+                                       "knobs": {"aspect_ratio": 12.0}})  # not empty, yet it moves nothing
+    assert not stated.is_empty() and not change_rows(stated, run_view)
+    assert reviewed_change(run_view, "chat", original, stated, KIT).label == "Kit settings: Bed width (mm) 600 → 500"
+    set_back = sheet_change(run_view, _sheet(run_view), ASSUMED, {"aspect_ratio": 12.0})
+    assert reviewed_change(run_view, "chat", original, set_back, KIT).label == "Kit settings: Bed width (mm) 600 → 500"
+
+
+def test_a_long_label_keeps_both_suffixes(run_view: AgentRunView) -> None:
+    original = _proposal("x" * LABEL_MAX_LEN, endurance_hours=3.0)
+    change = sheet_change(run_view, _sheet(run_view, endurance_hours=4.0), ASSUMED, {})
+    label = reviewed_change(run_view, "option", original, change, KIT).label
+    assert len(label) == LABEL_MAX_LEN and label.endswith(" (edited); kit settings changed")
+    assert label.startswith("x" * 50)
+
+
+def test_a_knob_set_back_to_its_default_is_not_stated(run_view: AgentRunView) -> None:
+    assert sheet_change(run_view, _sheet(run_view), ASSUMED, {"aspect_ratio": 12.0, "tail_volume_h": 0.5}).is_empty()
+    change = sheet_change(run_view, _sheet(run_view), ASSUMED, {"aspect_ratio": 12.0, "tail_volume_h": 0.6})
+    assert change.knobs.model_dump(exclude_none=True) == {"tail_volume_h": 0.6}
+    # the engine runs the same either way: a knob left out is at its default
+    assert apply_changes(run_view.requirements, run_view.design_assumptions, change)[2] == {"tail_volume_h": 0.6}
+    stating = ChangeSet.model_validate({"label": "x", "requirements": {}, "assumptions": {}, "knobs": {"aspect_ratio": 12.0}})
+    assert same_effect(run_view, stating, sheet_change(run_view, _sheet(run_view), ASSUMED, {}))
+
+
+def test_a_blank_reads_as_unchanged(run_view: AgentRunView) -> None:
+    blanks = {name: None for name in ("endurance_hours", "payload_mass_kg", "combat_radius_km")}
+    change = sheet_change(run_view, _sheet(run_view, **blanks), {**ASSUMED, "battery_reserve_fraction": None},
+                          {"aspect_ratio": None})
+    assert change.is_empty()
 
 
 def test_long_labels_are_cut_and_keep_their_suffix(run_view: AgentRunView) -> None:

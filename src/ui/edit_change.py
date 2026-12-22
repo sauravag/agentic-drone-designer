@@ -11,6 +11,7 @@ from typing import Any, Final, Literal, Mapping, Optional, Sequence
 
 from src.schemas.changes import (LABEL_MAX_LEN, AssumptionChanges, ChangeSet, KnobChanges, RequirementChanges,
                                  merged_requirement_values)
+from src.schemas.knobs import OVERRIDE_DEFAULTS
 from src.schemas.requirements import ARK_JETSON_PAB, HAND_LAUNCH_DEFAULTS
 from src.ui.agent_service import AgentRunView
 from src.ui.assumption_fields import ASSUMPTION_GROUPS, EPP_ASSUMPTION_GROUP
@@ -119,6 +120,12 @@ def _statable(sheet: Mapping[str, Any]) -> dict[str, Any]:
     return {name: sheet[name] for name in EDITABLE_FIELDS if name in sheet and name not in skipped}
 
 
+def _off_default(knobs: Mapping[str, Optional[float]]) -> dict[str, float]:
+    """The knobs that are set and differ from the solver's default (a knob not stated runs at its default)."""
+    return {name: value for name, value in knobs.items()
+            if value is not None and value != OVERRIDE_DEFAULTS.get(name)}
+
+
 def _differing(values: Mapping[str, Any], base: Mapping[str, Any]) -> dict[str, Any]:
     return {name: value for name, value in values.items() if _is_edited(name, base[name], value)}
 
@@ -131,6 +138,8 @@ def sheet_change(view: AgentRunView, requirements: Mapping[str, Any], assumption
 
     The new requirements hold what the sheet shows, but sizing always books a named payload at its datasheet mass
     and power (`payload_booking_note` says so). A blank (None) counts as unchanged, so callers refuse blanks first.
+    A knob set to its default is left out: a re-run starts every knob at its default, so stating it changes nothing the
+    engine runs (`same_effect` reads it the same way).
     Raises pydantic ValidationError for wrong types."""
     run_assumptions = view.design_assumptions.model_dump()
     edited_assumptions = {name: assumptions[name] for name in AssumptionChanges.model_fields
@@ -138,7 +147,7 @@ def sheet_change(view: AgentRunView, requirements: Mapping[str, Any], assumption
 
     def stating(fields: Mapping[str, Any]) -> ChangeSet:
         return ChangeSet.model_validate({"label": NO_EDIT_LABEL, "requirements": dict(fields),
-                                         "assumptions": edited_assumptions, "knobs": dict(knobs)})
+                                         "assumptions": edited_assumptions, "knobs": _off_default(knobs)})
 
     values = _statable(requirements)
     edited = _differing(values, _run_sheet(view))
@@ -163,7 +172,7 @@ def same_effect(view: AgentRunView, a: ChangeSet, b: ChangeSet) -> bool:
         return {**view.design_assumptions.model_dump(), **change.assumptions.model_dump(exclude_none=True)}
 
     return not _differing(sheet_values(view, a), sheet_values(view, b)) and assumed(a) == assumed(b) \
-        and a.knobs == b.knobs
+        and _off_default(a.knobs.model_dump()) == _off_default(b.knobs.model_dump())
 
 
 def _with_suffix(text: str, suffix: str) -> str:
@@ -186,12 +195,17 @@ def _manual_label(view: AgentRunView, change: ChangeSet, kit_words: Sequence[str
 def reviewed_change(view: AgentRunView, source: Source, original: Optional[ChangeSet], change: ChangeSet,
                     kit_words: Sequence[str]) -> ChangeSet:
     """The change a review runs, with its label. The user's own edits are labelled by what they change; an unedited
-    proposal stays exactly as it was proposed; an edited one keeps its label, marked "(edited)"."""
+    proposal stays exactly as it was proposed; an edited one keeps its label, marked "(edited)" (and "; kit settings
+    changed" when the kit was edited too). When the edits undid the proposal and only the kit is left, the label is
+    the kit's."""
     if source == "manual" or original is None:
         return change.model_copy(update={"label": _manual_label(view, change, kit_words)})
     if not kit_words and same_effect(view, original, change):
         return original
-    return change.model_copy(update={"label": edited_label(original.label)})
+    if kit_words and not change_rows(change, view):  # a knob set back to its default is still in the change
+        return change.model_copy(update={"label": _manual_label(view, change, kit_words)})
+    return change.model_copy(update={"label": _with_suffix(original.label,
+                                                           EDITED_SUFFIX + (KIT_SUFFIX if kit_words else ""))})
 
 
 # ---------------------------------------------------------------------------------------------------------- copy ---

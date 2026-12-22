@@ -156,7 +156,9 @@ Append `"src.ui.option_text"` to `STREAMLIT_FREE`, and assert `design_loop.check
   - `reviewed_change(view, source, original: Optional[ChangeSet], change: ChangeSet, kit_words: Sequence[str]) -> ChangeSet`:
     - no `original`: the label is the change text; with kit words as well, plus `"; kit settings changed"`; with only kit words, `"Kit settings: " + "; ".join(kit_words)`. Cut to `LABEL_MAX_LEN`, keeping the kit suffix. An empty change with no kit words keeps `NO_EDIT_LABEL`;
     - an `original` with the same effect and no kit words: `original` itself;
-    - otherwise `change` with `edited_label(original.label)`.
+    - kit words and `not change_rows(change, view)` (the edits undid the proposal; a knob set back to its default still counts): the kit label, as above;
+    - otherwise `change` labelled `original.label` + `" (edited)"` + `"; kit settings changed"` when there are kit words, cut to `LABEL_MAX_LEN` keeping both suffixes.
+  - `sheet_change` leaves out a knob set to its default (a re-run starts every knob at its default); `same_effect` reads knobs the same way.
 - Produces in `run_lineage`: `KIT_CHANGED = "kit settings changed"`, used by `other_input_changes`. `lineage_text` with a loaded parent appends `"; kit settings changed"` when `lineage.fabrication_changes` is set and the change itself moves a field.
 
 - [ ] **Step 1: Write the failing tests** (`run_view` as in `test_edit_panel.py`)
