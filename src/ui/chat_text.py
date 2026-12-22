@@ -11,7 +11,7 @@ from src.agent.design_chat import ChatMessage, WhatIfResult
 from src.agent.evaluator import fact_text
 from src.schemas.changes import KnobChanges
 from src.schemas.knobs import OVERRIDE_BOUNDS
-from src.ui.agent_service import AgentRunView
+from src.ui.agent_service import AgentRunView, failed_gates
 from src.ui.change_format import change_text
 from src.ui.plain_labels import CHANGE_LABELS
 
@@ -92,10 +92,8 @@ def proposal_text(message: ChatMessage, view: AgentRunView) -> Optional[str]:
 
 
 def failed_gate_details(view: AgentRunView) -> list[tuple[str, str]]:
-    """(name, detail) of each gate the run failed; a gate with no recorded result, or without a string name (a
-    malformed critic_log.json), is not listed."""
-    return [(g["name"], str(g.get("detail", ""))) for g in view.gates
-            if g.get("passed") is False and isinstance(g.get("name"), str)]
+    """(name, detail) of each gate the run failed (agent_service.failed_gates: malformed gates are skipped)."""
+    return failed_gates(view.gates)
 
 
 def knobs_text() -> str:

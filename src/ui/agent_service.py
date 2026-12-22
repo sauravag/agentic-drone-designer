@@ -226,6 +226,13 @@ def _critic_line(entry: dict[str, Any]) -> str:
     return f"iteration {entry.get('iteration', '?')}: failed {failed}; changes {changes}"
 
 
+def failed_gates(gates: Sequence[Mapping[str, Any]]) -> list[tuple[str, str]]:
+    """(name, detail) of each gate the run failed; a gate with no recorded result, or without a string name (a
+    malformed critic_log.json), is not listed; a missing detail reads as empty."""
+    return [(g["name"], str(g.get("detail", ""))) for g in gates
+            if g.get("passed") is False and isinstance(g.get("name"), str)]
+
+
 def chat(view: AgentRunView, history: tuple[ChatMessage, ...], message: str, db_path: Path) -> ChatMessage:
     """The design assistant's answer to `message`, with its what-ifs checked by the solver.
 
@@ -237,7 +244,7 @@ def chat(view: AgentRunView, history: tuple[ChatMessage, ...], message: str, db_
     if llm is None:
         raise ValueError(f"the design chat needs an LLM: {providers.config_problem()}")
     llm = providers.with_call_limits(llm, CHAT_TIMEOUT_S, CHAT_MAX_RETRIES)
-    failed = tuple(f"{g['name']}: {g['detail']}" for g in view.gates if g.get("passed") is False)
+    failed = tuple(f"{name}: {detail}" for name, detail in failed_gates(view.gates))
     ctx = ChatContext(requirements=view.requirements, assumptions=view.design_assumptions, failed_gates=failed,
                       options=view.options, allow_knobs=view.explorer_mode == CHAT_KNOBS_MODE, db_path=db_path,
                       critic_summary=tuple(_critic_line(entry) for entry in view.critic_log))

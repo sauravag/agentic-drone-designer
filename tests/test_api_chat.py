@@ -207,3 +207,17 @@ def test_an_oversized_chat_is_409_in_plain_words_and_the_file_is_left_alone(chat
     assert response.json()["message"] == CHAT_TOO_LONG == "This run's chat is too long to continue here."
     assert path.read_bytes() == before
     assert llm.calls == []  # refused before the LLM is asked
+
+
+def test_a_malformed_failed_gate_does_not_break_a_question(chat_client):
+    """A failed gate without a string name (or without a detail) in critic_log.json is skipped in the briefing."""
+    client, copy, llm = chat_client
+    path = copy / "critic_log.json"
+    log = json.loads(path.read_text()) if path.exists() else [{}]
+    log[-1] = {**log[-1], "gates": [{"detail": "no name", "passed": False}, {"name": 7, "passed": False},
+                                    {"name": "reserve", "passed": False}]}
+    path.write_text(json.dumps(log))
+    response = _ask(client, copy)
+    assert response.status_code == 200
+    briefing = json.loads(llm.calls[0][1])
+    assert briefing["failed_gates"] == ["reserve: "]
