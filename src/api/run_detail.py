@@ -85,6 +85,7 @@ def _summary(view: AgentRunView) -> Optional[dict[str, Any]]:
 def _tables(view: AgentRunView) -> dict[str, Optional[dict[str, Any]]]:
     sizing, cost = view.sizing, view.cost
     match = sizing.propulsion_match if sizing is not None else None
+    structure = presenters.kit_structure_rows(view.cad, view.fabrication, sizing, view.fabrication_recorded)
     return {
         "sizing": pairs(presenters.sizing_summary(
             sizing, presenters.correction_area_m2(view.sizing_overrides))) if sizing else None,
@@ -95,6 +96,9 @@ def _tables(view: AgentRunView) -> dict[str, Optional[dict[str, Any]]]:
         "cad": pairs(presenters.cad_rows(view.cad, view.fabrication)) if view.cad else None,
         "gates": table(presenters.gate_rows(view.gates)),
         "fcs": table(presenters.fcs_rows(view.fcs)) if view.fcs else None,
+        # gust-flutter Task 16 (additive): the kit's gust loads and flutter estimates, and the SITL gust cases
+        "structure": table(structure) if structure is not None else None,
+        "gust_flight": table(presenters.gust_case_rows(view.fcs)) if view.fcs and view.fcs.gust_cases else None,
         "cost_summary": table(cost_summary_rows(cost)) if cost else None,
         "cost_detail": table(cost_detail_rows(cost)) if cost else None,
         "critic_iterations": (table(critic_iteration_rows(view.critic_log)) if view.critic_log
@@ -105,6 +109,7 @@ def _tables(view: AgentRunView) -> dict[str, Optional[dict[str, Any]]]:
 
 def _texts(view: AgentRunView) -> dict[str, Any]:
     req = view.requirements
+    rating = view.sizing.gust_rating_ms if view.sizing else None
     return {
         "experimental_banner": presenters.experimental_banner(view.sizing) if view.sizing else None,
         "kit_summary": presenters.kit_summary(view.cad, view.fabrication) if view.cad else None,
@@ -112,6 +117,11 @@ def _texts(view: AgentRunView) -> dict[str, Any]:
         "payload_summary": presenters.payload_summary(req) if req else None,
         "avionics_summary": presenters.avionics_summary(req, view.design_assumptions) if req else None,
         "non_convergence": view.non_convergence or None,
+        # gust-flutter Task 16 (additive): the notes under the structure and gust-flight tables, null without them
+        "structure_estimates": (list(presenters.structure_estimates(rating))
+                                if view.cad and view.cad.structure_checks else None),
+        # says when a gust-rated design flew its own rating (ruling 2026-12-20); the fcs table's gust row says so too
+        "gust_characterisation": presenters.gust_flight_note(view.fcs) if view.fcs and view.fcs.gust_cases else None,
         "warnings": list(view.warnings),
         "assumptions": list(view.assumptions),
         "avionics_notes": avionics_notes(view),

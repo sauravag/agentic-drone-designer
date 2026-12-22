@@ -8,8 +8,9 @@ import build123d as bd
 
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
+from src.schemas.knobs import GUST_RATING_KEY
 from src.schemas.state import AeroStabilityOutput, SizingOutput
-from src.tools.aero_cad import components
+from src.tools.aero_cad import build, cad_packer, components, stability
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
@@ -19,6 +20,27 @@ from src.tools.fabrication.kit_gate import clear_payload
 from src.tools.fabrication.fuselage_parts import socket_axis_m
 from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
 from src.tools.fabrication.tubes import PIN_CHORD_FRACTION  # the pin's aftmost station: clear of any chosen one
+from tests.reference_designs import RAPTOR_EPP_LIGHT_PUSHER_RATING_MS, RAPTOR_EPP_PUSHER_RATING_MS  # noqa: F401
+
+
+# Task 17 group (d), coordinator ruling 2026-12-20 (option 2): a D-BOX STAND-IN, not a design figure. `stiffen_spar`
+# adds the balsa D-box (R45) only when the bare spar fails aileron reversal; under the V_C wing gust (Task 6) every
+# reference wing root is stiff enough bare (saved g1: inserts, no D-box; saved g1_hand: 28x24 root, no D-box; g1_hand
+# at its lever end: 24x20 root, no D-box; task17-logs/d/live-1.log, d/dbox-standin-probe.log; notes Task 9 table). The
+# D-box path is still live product behaviour for wings that fail reversal, so the D-box tests run on saved g1_hand with
+# the carbon tube shear modulus scaled to 0.6 of the default: its bare spar then fails reversal and the ladder's 2.5 mm
+# sheet cures it, and the kit builds (x0.4 and below: too flexible even with the 3 mm sheet). A stock-list cut cannot
+# do it: without the 28x24 (or the 25x23 / 24x20) tubes no stock sleeve carries the 207 N·m socket moment
+# (d/dbox-standin-probe.log). Test-scoped: the product's settings and stock are unchanged.
+DBOX_STAND_IN_SHEAR_MODULUS_FACTOR: float = 0.6
+DBOX_STAND_IN_SETTINGS: FabricationSettings = DEFAULT_FABRICATION.model_copy(update={
+    "carbon_shear_modulus_pa": DEFAULT_FABRICATION.carbon_shear_modulus_pa * DBOX_STAND_IN_SHEAR_MODULUS_FACTOR})
+# The same stand-in for the ladder's top rung (K-32's 3 mm sheet, whose inset ribs once failed the kerf): measured on
+# saved g1_hand, 0.59 still takes the 2.5 mm sheet, 0.58 / 0.57 / 0.56 take the 3 mm sheet and nest and export
+# (task17-logs/fix1/k32_probe.log; lower factors were not probed). Test-scoped: the product's settings are unchanged.
+DBOX_3MM_STAND_IN_SHEAR_MODULUS_FACTOR: float = 0.58
+DBOX_3MM_STAND_IN_SETTINGS: FabricationSettings = DEFAULT_FABRICATION.model_copy(update={
+    "carbon_shear_modulus_pa": DEFAULT_FABRICATION.carbon_shear_modulus_pa * DBOX_3MM_STAND_IN_SHEAR_MODULUS_FACTOR})
 
 
 def _synthetic_aero(layout: AircraftLayout, np_offset_mac: float = 0.25) -> AeroStabilityOutput:
@@ -140,9 +162,11 @@ def epp_requirements(layout_name: str, **overrides: Any) -> Any:
                                                    **overrides})
 
 
-def epp_case(catalog: Path, layout_name: str, settings: FabricationSettings, **overrides: Any) -> EppCase:
-    """The EPP example on `layout_name` (with requirement `overrides`): sized, its BOM, the pod as built, the payload,
-    motor and a test battery placed, and its kit (or the kit's refusal)."""
+def epp_case(catalog: Path, layout_name: str, settings: FabricationSettings, *,
+             gust_rating_ms: Optional[float] = None, **overrides: Any) -> EppCase:
+    """The EPP example on `layout_name` (with requirement `overrides`), sized at `gust_rating_ms` (None: the full
+    standard gust): its BOM, the pod as built, the payload, motor and a test battery placed, and its kit (or the
+    kit's refusal)."""
     from src.tools.aero_cad.airfoil_geometry import load_airfoil  # noqa: PLC0415
     from src.tools.database.matcher import select_bom  # noqa: PLC0415
     from src.tools.fabrication.build_kit import build_kit  # noqa: PLC0415
@@ -150,7 +174,7 @@ def epp_case(catalog: Path, layout_name: str, settings: FabricationSettings, **o
     from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: PLC0415
 
     req = epp_requirements(layout_name, **overrides)
-    sizing = size_aircraft(req)
+    sizing = size_aircraft(req, None if gust_rating_ms is None else {GUST_RATING_KEY: gust_rating_ms})
     bom = select_bom(catalog, component_needs(sizing, req))
     layout = _fitted_layout(sizing, bom, with_propeller=True)  # the pod as built (widened for the components)
     placed = _placed_with_battery(sizing, bom, layout, settings)
@@ -168,3 +192,71 @@ def build_matched_kit(designs: dict, case: str) -> Kit:
     layout = fitted_layout(sizing, bom, with_propeller=sizing.airframe_layout != "pod_boom_tractor")
     placed = (*real_components(designs, case, layout), *components.vtol_motors(bom, layout))
     return build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, DEFAULT_FABRICATION)
+
+
+# ---- moved from tests/test_aero_cad.py when it was split (Task 17 review; shared by its three parts) ---
+def _coeffs(alpha: float, beta: float = 0.0, d_cmx: float = 0.0, d_cmy: float = 0.0, d_cmz: float = 0.0,
+            d_cl: float = 0.0) -> stability.AeroCoefficients:
+    cl: float = 0.4 + 0.09 * alpha + d_cl
+    return stability.AeroCoefficients(
+        alpha_deg=alpha, beta_deg=beta, cl=cl, cdi=0.04 * cl**2,
+        cmx=0.001 + d_cmx, cmy=0.05 - 0.02 * alpha + d_cmy, cmz=0.0 + d_cmz,
+    )
+
+
+def _cases(**overrides: stability.AeroCoefficients) -> stability.VspaeroCases:
+    base = dict(
+        sweep=tuple(_coeffs(a) for a in (-4.0, 0.0, 4.0, 8.0, 12.0)),
+        beta=_coeffs(0.0, beta=5.0, d_cmx=0.005, d_cmz=-0.01),
+        aileron=_coeffs(0.0, d_cmx=0.04),
+        elevator=_coeffs(0.0, d_cmy=-0.06, d_cl=0.01),
+        rudder=_coeffs(0.0, d_cmz=-0.02),
+        deflection_deg=10.0,
+    )
+    return stability.VspaeroCases(**{**base, **overrides})
+
+
+
+def _synthetic_analyser(tmp_path: Path, np_offset_mac: float = 0.25):
+    def analyse(layout: AircraftLayout) -> build.OmlAnalysis:
+        step = _synthetic_oml(layout, tmp_path / f"oml_{layout.wing_station:.4f}.step")
+        return build.OmlAnalysis(_synthetic_aero(layout, np_offset_mac), tmp_path / "oml.vsp3", step)
+    return analyse
+
+
+
+# Task 7 (K-40..K-42): the packer's warnings wrap the kit's own refusals (tests/test_fabrication_kit.py).
+# Fix round 2 (K-45): the wing bolt is searched with the pin; no pair passes in g2's or the g2 V-tail's root doubler.
+# Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
+G2_BALANCED_REFUSAL = "No laser kit: " + (
+    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5, then M2.5 at 27.5 to 50 % searched), passes; pin: no "
+    "station from 70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.49 (anti-rotation pin hole edge "
+    "distance 9.7 mm < 16.3 mm (e/d 1.49 < 2.5, ANC-18 2.9050)); the 2 mm fallback pin rod was tried too")
+# Task 6 (Task 17 re-pin): e/d 1.50 -> 1.49, the R31 pin takes the gust; master merge: Task 11c's wording (the M2.5
+# fallback bolt searched, the 2 mm fallback pin rod tried) with the gust's e/d
+# Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
+# Task 6 (Task 17 re-pin): under the V_C gust saved g2_vtail is refused at its socket before WR-01's
+# pin
+# The kit's own socket refusal (tests/test_fabrication_kit_vtail.py); the packer wraps it. Task 18 (pod rule): the pod
+# search now settles where the socket check starts, where only the 28x24 root is tried; was the 24x20 lead with the
+# "other roots tried" wrapper, read on the near-cap pod
+G2_VTAIL_SOCKET_REFUSAL = (
+    "no stock tube can sleeve the 28 mm spar tube as a fuselage socket and carry the 445 N·m centreline moment (the "
+    "28 mm root carries bonded inserts)")
+G2_VTAIL_PACK_REFUSAL = "No laser kit: " + G2_VTAIL_SOCKET_REFUSAL
+
+
+def _pack(designs: dict, case: str, out_dir: Path) -> cad_packer.PackingResult:
+    sizing, bom = designs[case]
+    lay = _fitted_layout(sizing, bom)
+    return cad_packer.pack_layout(sizing, bom, _synthetic_aero(lay), lay, _synthetic_oml(lay, out_dir / "oml.step"))
+
+
+# ---- moved from tests/test_fabrication_kit.py when it was split (Task 17 review; shared by its parts and others) ---
+def _placed(kit_designs, case: str, layout):
+    return (*real_components(kit_designs, case, layout), *components.vtol_motors(kit_designs[case][1], layout))
+
+
+def _build(kit_designs, inputs, case: str):
+    layout, airfoil = inputs[0], inputs[1]
+    return build_kit(kit_designs[case][0], layout, airfoil, _placed(kit_designs, case, layout), DEFAULT_FABRICATION)

@@ -86,29 +86,47 @@ def default_station_layout(sizing: SizingOutput, bom: SelectedBOM, diameter_m: f
 
 
 def default_station_kit(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float,
-                        settings: FabricationSettings) -> Kit:
+                        settings: FabricationSettings, *, fit_overwrap: bool = True) -> Kit:
     """The kit built on a pod of `diameter_m` at DEFAULT_WING_STATION around the fixed parts; raises `KitUnavailable`
-    or `PusherBoomClearanceError` when it cannot be built."""
+    or `PusherBoomClearanceError` when it cannot be built (`fit_overwrap` as `build_kit`)."""
     layout = default_station_layout(sizing, bom, diameter_m)
     return build_kit(sizing, layout, load_airfoil(layout.airfoil), _fixed_parts(sizing, bom, layout, settings),
-                     settings)
+                     settings, fit_overwrap=fit_overwrap)
 
 
 @functools.lru_cache(maxsize=GATE_CACHE_SIZE)
-def _refusal(sizing_json: str, bom_json: str, diameter_m: float, settings_json: str) -> Optional[str]:
-    """The kit's refusal on a pod of `diameter_m` (a pure function of hashable inputs, so it can be cached)."""
+def _refusal(sizing_json: str, bom_json: str, diameter_m: float, settings_json: str,
+             fit_overwrap: bool) -> Optional[tuple[str, Optional[str]]]:
+    """The kit's refusal on a pod of `diameter_m` and its cause (a refusal's `cause` attribute, e.g. `overwrap_gap`;
+    None for a plain one), or None when it builds (a pure function of hashable inputs, so it can be cached)."""
     sizing = SizingOutput.model_validate_json(sizing_json)
     bom = SelectedBOM.model_validate_json(bom_json)
     settings = FabricationSettings.model_validate_json(settings_json)
     try:
-        default_station_kit(sizing, bom, diameter_m, settings)
+        default_station_kit(sizing, bom, diameter_m, settings, fit_overwrap=fit_overwrap)
     except (KitUnavailable, PusherBoomClearanceError) as exc:
-        return str(exc)
+        return str(exc), getattr(exc, "cause", None)
     return None
 
 
+def _cached_refusal(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float, settings: FabricationSettings,
+                    fit_overwrap: bool = True) -> Optional[tuple[str, Optional[str]]]:
+    return _refusal(_json(sizing), _json(bom), round(diameter_m, DIAMETER_KEY_DECIMALS), _json(settings),
+                    fit_overwrap)
+
+
 def kit_refusal(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float,
-                settings: FabricationSettings) -> Optional[str]:
+                settings: FabricationSettings, *, fit_overwrap: bool = True) -> Optional[str]:
     """None when the kit builds on a pod of `diameter_m` at DEFAULT_WING_STATION around the fixed parts, else why
-    not (the kit's own readable refusal). Cached (the pod search asks the same pods over and over)."""
-    return _refusal(_json(sizing), _json(bom), round(diameter_m, DIAMETER_KEY_DECIMALS), _json(settings))
+    not (the kit's own readable refusal). Cached (the pod search asks the same pods over and over). `fit_overwrap`
+    False: the overwrap's fit between the wing-box plates unchecked (`build_kit`)."""
+    refused = _cached_refusal(sizing, bom, diameter_m, settings, fit_overwrap)
+    return None if refused is None else refused[0]
+
+
+def kit_refusal_cause(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float,
+                      settings: FabricationSettings) -> Optional[str]:
+    """The cause of `kit_refusal` (`overwrap.OVERWRAP_GAP_CAUSE` when the overwrap does not fit between the plates);
+    None when the kit builds or its refusal names no cause."""
+    refused = _cached_refusal(sizing, bom, diameter_m, settings)
+    return None if refused is None else refused[1]

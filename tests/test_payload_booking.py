@@ -12,11 +12,14 @@ from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.sizing.payload_booking import booked_payload, sizing_requirements
 from src.ui.examples import EPP_PAYLOAD_KG, G1_EPP_HAND
-from tests.reference_designs import G1_CUSTOM_PAYLOAD, RAPTOR_EPP_HAND
+from tests.reference_designs import G1_CUSTOM_PAYLOAD, RAPTOR_EPP_HAND, RAPTOR_EPP_PUSHER_RATING_MS, rated
 
 
 RAPTOR_KG = 0.640
 RAPTOR_W = 7.0
+# Gust-flutter Task 17: under the full V_C wing gust (Task 6) the Raptor EPP mission does not size; it sizes at its
+# gust rating (decision A; reference_designs.RAPTOR_EPP_PUSHER_RATING_MS)
+RAPTOR_RATED = rated(RAPTOR_EPP_PUSHER_RATING_MS)
 # the lightest internal-mount class at or above a 1.0 kg untyped Custom (Task 11c ruling): the Comms relay radio
 CUSTOM_CLASS_KG = 1.5
 OVER_HAND_LAUNCH_PAYLOAD_KG = 3.0
@@ -28,7 +31,7 @@ def db(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 def test_named_payload_part_books_datasheet_mass_and_power(db: Path) -> None:
-    part = payload_part(db, component_needs(size_aircraft(RAPTOR_EPP_HAND), RAPTOR_EPP_HAND))
+    part = payload_part(db, component_needs(size_aircraft(RAPTOR_EPP_HAND, RAPTOR_RATED), RAPTOR_EPP_HAND))
     assert part.mass_kg == pytest.approx(RAPTOR_KG) and part.power_w == pytest.approx(RAPTOR_W)
     assert part.name == "NextVision Raptor"  # no "(edited)" suffix
 
@@ -45,7 +48,7 @@ def test_custom_payload_books_the_stated_mass_and_power(db: Path) -> None:
 
 
 def test_sizing_books_the_selected_payload() -> None:
-    sizing = size_aircraft(RAPTOR_EPP_HAND)
+    sizing = size_aircraft(RAPTOR_EPP_HAND, RAPTOR_RATED)
     assert sizing.payload_mass_kg == pytest.approx(RAPTOR_KG)
     assert sizing.payload_name == "NextVision Raptor"
     assert RAPTOR_EPP_HAND.payload_mass_kg == RAPTOR_KG  # the reference mission is unchanged (final review M1)
@@ -101,7 +104,7 @@ UNEDITED_RAPTOR = RAPTOR_EPP_HAND.model_copy(update={"payload_mass_kg": RAPTOR_K
 
 
 def test_edited_named_payload_sizes_and_powers_at_datasheet() -> None:
-    edited, plain = size_aircraft(EDITED_RAPTOR), size_aircraft(UNEDITED_RAPTOR)
+    edited, plain = size_aircraft(EDITED_RAPTOR, RAPTOR_RATED), size_aircraft(UNEDITED_RAPTOR, RAPTOR_RATED)
     assert edited.payload_mass_kg == pytest.approx(RAPTOR_KG)
     assert edited.mtow_kg == pytest.approx(plain.mtow_kg, rel=1e-9)
     assert edited.avionics_set == plain.avionics_set  # the bus and hotel current read the booked 7 W, not 60 W
@@ -118,14 +121,14 @@ def test_edited_named_payload_reports_the_datasheet_values_and_message() -> None
     assert note in payload_summary(EDITED_RAPTOR) and "(0.64 kg, 7 W)" in payload_summary(EDITED_RAPTOR)
     rows = dict(requirement_rows(EDITED_RAPTOR))
     assert note in rows["Payload"] and rows["Payload mass (kg)"] == "0.64" and rows["Payload power (W)"] == "7.0"
-    sizing = size_aircraft(EDITED_RAPTOR)
+    sizing = size_aircraft(EDITED_RAPTOR, RAPTOR_RATED)
     budget = electrical_presenters.power_budget_rows(sizing.avionics_set, booked_payload_power_w(EDITED_RAPTOR),
                                                      sizing.avionics_power_w)
     assert next(r for r in budget if r["Part"] == "Payload")["Max (W)"] == "7.0 W"
 
 
 def test_payload_warning_for_an_edited_named_payload_and_not_for_the_datasheet(db: Path) -> None:
-    sizing = size_aircraft(EDITED_RAPTOR)
+    sizing = size_aircraft(EDITED_RAPTOR, RAPTOR_RATED)
     bom = select_bom(db, component_needs(sizing, EDITED_RAPTOR))
     (warning,) = payload_warnings(EDITED_RAPTOR, bom)
     requested = f"(requested {EDITED_RAPTOR.payload_mass_kg:.2f} kg / {EDITED_RAPTOR.payload_power_w:.0f} W)"

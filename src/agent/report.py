@@ -23,6 +23,7 @@ from src.schemas.cost import CostEstimate
 from src.schemas.payload_catalog import booked_mass_power
 from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, RunLineage, SizingOutput
+from src.schemas.structure import StructureChecks
 from src.tools.as_built.agreement import KIT_BUILT_SOURCES
 from src.tools.as_built.closure import CAD_CAP_FLAG, CYCLE_SKIP_FLAG, margin_note
 from src.tools.aero_cad.payload_fit import (PAYLOAD_POD_PREFIX, flown_pod_name, growth_text, no_growth_text,
@@ -52,13 +53,15 @@ SECTION_POLAR: Final[str] = "Linearised cruise polar"
 SECTION_COST: Final[str] = "Cost estimate"
 SECTION_SITL: Final[str] = "Flight control and SITL robustness check"
 SECTION_AS_BUILT: Final[str] = "As built: sized vs built"
+SECTION_STRUCTURE: Final[str] = "Gust loads and flutter"
 
-# Kit-fix spec 5.5: tail gust stated as out of scope, with the reason. Quoted from its basis (ruling K6, recorded in
-# load_case_basis.GUST_METHOD_BASIS without the ID, final review M3) so the two cannot drift (review M4): the scope sentence and the "Not added now
-# because ..." sentence.
+# Gust-flutter plan Task 7: what the tail gust check is, and that the balancing load is not included. Quoted from
+# load_case_basis.GUST_METHOD_BASIS's own sentences so the two cannot drift (kit-fix review M4).
 GUST_BASIS_SENTENCES: Final[tuple[str, ...]] = tuple(GUST_METHOD_BASIS.split(". "))
-TAIL_GUST_SCOPE_NOTE: Final[str] = "Tail gust: " + ". ".join(
-    [GUST_BASIS_SENTENCES[0], next(s for s in GUST_BASIS_SENTENCES if s.startswith("Not added now because"))]) + "."
+TAIL_GUST_NOTE_OPENINGS: Final[tuple[str, ...]] = (
+    "Each tail panel takes", "The yaw radius of gyration K is an estimate", "CS-VLA 425 adds the increment")
+TAIL_GUST_NOTE: Final[str] = "Tail gust: " + ". ".join(
+    next(s for s in GUST_BASIS_SENTENCES if s.startswith(opening)) for opening in TAIL_GUST_NOTE_OPENINGS) + "."
 # Kit-fix spec 5.5: "Fatigue/vibration of ply bearing at the lift-boom joints is not modelled; the report says so."
 FATIGUE_NOT_MODELLED_NOTE: Final[str] = (
     "Fatigue and vibration of the ply bearing at the lift-boom joints are not modelled.")
@@ -112,6 +115,8 @@ class ReportInputs:
     # the closed design's warning notes (cycle resolution, CAD re-run; `ClosedDesign.warning_notes`)
     closure_notes: Sequence[str] = ()
     sizing_overrides: Mapping[str, float] = field(default_factory=dict)  # the critic knobs the design was sized with
+    # the run's fabrication.json, read once per report (`load_run_fabrication`); None: read when the report needs it
+    fabrication: Optional["RunFabrication"] = None
 
 
 def cell(value: Any) -> str:
@@ -239,15 +244,44 @@ def cost_section(inputs: ReportInputs) -> list[str]:
             inline(cost_presenters.cost_footnote(cost)) + "\n"]
 
 
-def run_fabrication_settings(out_dir: Path) -> FabricationSettings:
-    """The fabrication settings the run used (`fabrication.json` in its folder); the defaults, logged, when the file is
-    missing or unreadable."""
+@dataclass(frozen=True)
+class RunFabrication:
+    """The fabrication settings a report shows, and whether the run recorded them (False: the defaults stand in)."""
+    settings: FabricationSettings
+    recorded: bool
+
+
+def load_run_fabrication(out_dir: Path) -> RunFabrication:
+    """The fabrication settings the run used (`fabrication.json` in its folder); the defaults, logged and marked not
+    recorded, when the file is missing or unreadable."""
     path = out_dir / FABRICATION_FILE
     try:
-        return FabricationSettings.model_validate_json(path.read_text(encoding="utf-8"))
+        return RunFabrication(FabricationSettings.model_validate_json(path.read_text(encoding="utf-8")), True)
     except (OSError, ValueError) as exc:  # ValueError covers a pydantic ValidationError
         logger.warning("no usable %s (%s); the report shows the default fabrication settings", path, exc)
-        return DEFAULT_FABRICATION
+        return RunFabrication(DEFAULT_FABRICATION, False)
+
+
+def run_fabrication_settings(out_dir: Path) -> FabricationSettings:
+    """`load_run_fabrication`'s settings alone."""
+    return load_run_fabrication(out_dir).settings
+
+
+def _needs_fabrication(inputs: "ReportInputs") -> bool:
+    """Whether a section reads the settings: the EPP estimates (any sized design) or the structure table's n_limit."""
+    return inputs.sizing is not None or (inputs.cad is not None and inputs.cad.structure_checks is not None)
+
+
+def with_fabrication(inputs: "ReportInputs") -> "ReportInputs":
+    """The inputs with the run's fabrication settings read once, when a section needs them (kept when already read),
+    so a missing file is logged once per report (Task 16 review minor 4)."""
+    if inputs.fabrication is not None or not _needs_fabrication(inputs):
+        return inputs
+    return replace(inputs, fabrication=load_run_fabrication(inputs.out_dir))
+
+
+def _run_fabrication(inputs: "ReportInputs") -> RunFabrication:
+    return inputs.fabrication or load_run_fabrication(inputs.out_dir)
 
 
 def epp_section(sizing: SizingOutput, settings: FabricationSettings) -> list[str]:
@@ -305,11 +339,11 @@ def _pack_line(sizing: SizingOutput, bom: Optional[SelectedBOM]) -> str:
 
 
 def _scope_notes(sizing: SizingOutput) -> list[str]:
-    """The kit's unchecked load cases (K-54), tail gust's scope and, with lift booms, the fatigue note (spec 5.5)."""
+    """The kit's unchecked load cases (K-54), the tail gust check and, with lift booms, the fatigue note (spec 5.5)."""
     if sizing.structure_source not in KIT_BUILT_SOURCES:
         return []
     fatigue: list[str] = [FATIGUE_NOT_MODELLED_NOTE] if sizing.airframe_topology == "quadplane_vtol" else []
-    return [UNCHECKED_LOAD_CASES_NOTE, TAIL_GUST_SCOPE_NOTE, *fatigue]
+    return [UNCHECKED_LOAD_CASES_NOTE, TAIL_GUST_NOTE, *fatigue]
 
 
 def _pod_growth_lines(inputs: ReportInputs) -> list[str]:
@@ -351,6 +385,32 @@ def as_built_section(inputs: ReportInputs) -> list[str]:
     return [f"## {SECTION_AS_BUILT}\n", "\n".join(f"- {inline(line)}" for line in lines) + "\n"]
 
 
+def _structure_rows(inputs: ReportInputs, checks: StructureChecks) -> list[dict[str, str]]:
+    """The structure table with the run's n_limit (its fabrication settings) and the design's gust rating."""
+    rating = inputs.sizing.gust_rating_ms if inputs.sizing else None
+    run = _run_fabrication(inputs)
+    return presenters.structure_rows(checks, run.settings.n_limit, rating, run.recorded)
+
+
+def structure_section(inputs: ReportInputs) -> list[str]:
+    """The kit's wing gust cases, tail gust loads and flutter estimates with their flagged estimates (gust-flutter
+    Task 16); empty without them (no kit, or a record saved before them). n_limit is the run's fabrication setting."""
+    checks = inputs.cad.structure_checks if inputs.cad else None
+    if checks is None:
+        return []
+    rating = inputs.sizing.gust_rating_ms if inputs.sizing else None
+    return [f"## {SECTION_STRUCTURE}\n", table(_structure_rows(inputs, checks)), "### Gust and flutter estimates\n",
+            "\n".join(f"- {estimate}" for estimate in presenters.structure_estimates(rating)) + "\n"]
+
+
+def gust_flight_section(fcs: FCSArtifacts) -> list[str]:
+    """The SITL gust cases, one row per plant x case, with the characterisation note; empty without them."""
+    if not fcs.gust_cases:
+        return []
+    return ["### Gust and crosswind cases (AUTO leg)\n", table(presenters.gust_case_rows(fcs)),
+            presenters.gust_flight_note(fcs) + "\n"]
+
+
 def cost_facts(cost: CostEstimate) -> dict[str, Any]:
     """The cost totals as the narrative must quote them (ruling F-2): the shared total text, never a bare range."""
     totals = cost.totals
@@ -367,6 +427,7 @@ def _sizing_rows(inputs: ReportInputs, sizing: SizingOutput) -> list[tuple[str, 
 
 def facts(inputs: ReportInputs) -> str:
     """Compact JSON of the computed results, given to the LLM as the only source of numbers."""
+    inputs = with_fabrication(inputs)
     data: dict[str, Any] = {"requirements": inputs.requirements.to_context_json(),
                             "avionics": presenters.avionics_summary(inputs.requirements, inputs.design_assumptions),
                             "converged": inputs.converged, "iterations": inputs.iterations,
@@ -387,6 +448,10 @@ def facts(inputs: ReportInputs) -> str:
     if inputs.fcs:
         data["sitl"] = {r["Check"]: f"{r['Result']} ({'pass' if r['Pass'] == 'yes' else 'fail'})"
                         for r in presenters.fcs_rows(inputs.fcs)}
+        if inputs.fcs.gust_cases:
+            data["sitl_gust_cases"] = presenters.gust_case_rows(inputs.fcs)
+    if inputs.cad and inputs.cad.structure_checks:
+        data["gust_loads_and_flutter"] = _structure_rows(inputs, inputs.cad.structure_checks)
     return json.dumps(data, indent=1)
 
 
@@ -444,13 +509,12 @@ def _sections(inputs: ReportInputs) -> list[str]:
     s += ["### Assumptions\n", "\n".join(f"- {inline(a)}" for a in inputs.assumptions) or "_none_", "\n"]
     s += design_assumptions_section(inputs.design_assumptions)
     s += ["## Design compliance (critic gates)\n", table(presenters.gate_rows(inputs.final_gates))]
-    s += ["### Critic iterations\n", table([{"Iteration": c["iteration"], "Failed gates": ", ".join(c["failed"]) or "-",
-                                             "Changes": "; ".join(c["changes"]) or "-"} for c in inputs.critic_log])]
+    s += ["### Critic iterations\n", table(presenters.critic_rows(inputs.critic_log))]
     if inputs.sizing:
         s += [f"## {SECTION_SIZING}\n", pairs(_sizing_rows(inputs, inputs.sizing))]
         s += [f"## {SECTION_ENERGY}\n", table(presenters.phase_rows(inputs.sizing))]
         s += propulsion_section(inputs.sizing)
-        s += epp_section(inputs.sizing, run_fabrication_settings(inputs.out_dir))
+        s += epp_section(inputs.sizing, _run_fabrication(inputs).settings)
     s += hand_launch_section(inputs.requirements)
     if inputs.bom:
         s += ["## Bill of materials\n", table(presenters.bom_rows(inputs.bom, inputs.cost))]
@@ -464,12 +528,14 @@ def _sections(inputs: ReportInputs) -> list[str]:
         s += [f"Files: `{Path(inputs.cad.oml_step_path).name}`, `{Path(inputs.cad.assembly_step_path).name}`, "
               f"`{Path(inputs.cad.oml_vsp3_path).name}`"
               + (f", `{VIEWER_FILE}` (3D viewer)" if (inputs.out_dir / VIEWER_FILE).is_file() else "") + "\n"]
+        s += structure_section(inputs)
     s += as_built_section(inputs)
     if inputs.fcs:
         s += [f"## {SECTION_SITL}\n", table(presenters.fcs_rows(inputs.fcs))]
         s += [f"Parameters: `{Path(inputs.fcs.param_path).name}`; telemetry: `{Path(inputs.fcs.sitl_report_path).name}`"
                + (f"; RC-loss script: `{Path(inputs.fcs.rc_loss_script_path).name}` (copy to APM/scripts on the SD card)"
                   if inputs.fcs.rc_loss_script_path else "") + "\n"]
+        s += gust_flight_section(inputs.fcs)
     return s
 
 
@@ -487,6 +553,7 @@ def _experimental_lines(inputs: ReportInputs) -> list[str]:
 
 
 def render(inputs: ReportInputs, narrative: ReportNarrative) -> str:
+    inputs = with_fabrication(inputs)
     status: str = "CONVERGED" if inputs.converged else "NOT CONVERGED"
     stamp: str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     head: list[str] = [f"# Design report: {inline(inputs.requirements.mission_name)}\n",
@@ -501,6 +568,7 @@ def render(inputs: ReportInputs, narrative: ReportNarrative) -> str:
 
 
 def write_report(inputs: ReportInputs, narrative: ReportNarrative) -> Path:
+    inputs = with_fabrication(inputs)
     stray: list[str] = unsupported_numbers(narrative, facts(inputs))
     if stray:
         inputs = replace(inputs, warnings=(*inputs.warnings, "The LLM narrative mentions figures not in the computed "

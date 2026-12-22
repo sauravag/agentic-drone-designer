@@ -12,6 +12,7 @@ from src.agent import report
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.cost import CostEstimate, CostLine
 from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.schemas.knobs import ROOT_THICKNESS_SCALE_KEY
 from src.tools.as_built.closure import size_as_built
 from src.tools.cost.estimate import PACK_BOARD_LABEL, estimate_cost
 from src.tools.cost.kit_pricing import kit_lines
@@ -19,12 +20,15 @@ from src.tools.cost.price_list import default_price_list
 from src.ui import cost_presenters
 from src.tools.database.matcher import select_bom
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
-from tests.reference_designs import CASES, G1_CUSTOM_PAYLOAD
+from tests.reference_designs import CASES, DESIGN_KNOBS, G1_CUSTOM_PAYLOAD, LEVER_END_KNOBS
 from tests.test_cost_estimate import load_cost
 
 WORKED_EXAMPLE = Path(__file__).parents[1] / "docs" / "research" / "2026-12-02-g1-cost-worked-example.md"
 CENT_USD = 0.01  # the worked example is rounded to cents
 KIT_CASES = ("g1", "g1_vtail", "g1_epp_hand")  # the reference kits whose airframe the estimate prices
+# Task 18 (coordinator ruling): under the V_C gust g1 builds its kit only at its capacity levers' end (root x1.06) and
+# the EPP sizes only at its 9.0 m/s gust rating, so their pipeline runs take those knobs (the agent's own walk).
+PIPELINE_KNOBS: dict[str, dict[str, float]] = {"g1": LEVER_END_KNOBS["g1"], "g1_epp_hand": DESIGN_KNOBS["g1_epp_hand"]}
 NO_ESTIMATE_CELL = "no estimate"
 NO_ESTIMATE_FLAG = "no estimate"
 LINE_CELLS = 7  # group, line, qty, rule, sources, low, high
@@ -95,8 +99,11 @@ def _figures(ln: CostLine) -> tuple[Optional[float], Optional[float]]:
 def test_g1_worked_example_matches_the_estimate(kit_closure_db, prices):
     """Ruling L-5: the worked example prices the final g1, closed on its kit (`size_as_built`: the design every G1 run
     reaches), without its kit's airframe, as the example states. Task 11c: re-checked by hand for the G1 reference on
-    the NextVision Raptor (3.2408 kg, 21700 3S5P)."""
-    closed = size_as_built(CASES["g1"], None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, kit_closure_db)
+    the NextVision Raptor. Master merge: re-checked by hand at its levers' end on the Raptor (3.1812 kg, 18650 3S8P)."""
+    # Gust-flutter Task 17: under the V_C wing gust (Task 6) g1 builds no kit at the default knobs; every G1 run's
+    # critic now reaches root x1.06, its lever end (task6-logs/lever-walk-g1.log), where it closes on its kit
+    closed = size_as_built(CASES["g1"], {ROOT_THICKNESS_SCALE_KEY: 1.06}, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION,
+                           kit_closure_db)
     est = estimate_cost(CASES["g1"], closed.sizing, closed.bom, None, prices)
     text = WORKED_EXAMPLE.read_text(encoding="utf-8")
     doc = _doc_lines()
@@ -173,7 +180,7 @@ def _assert_airframe_accounted(lines: list[CostLine]) -> None:
 
 def test_g1_kit_airframe_is_accounted(kit_designs, g1_kit_inputs, prices):
     pytest.importorskip("build123d")
-    from tests.test_fabrication_kit import _build
+    from tests.cad_helpers import _build
     from src.tools.fabrication.kit_quantities import kit_quantities
     from src.tools.fabrication.nesting import nest
 
@@ -183,10 +190,20 @@ def test_g1_kit_airframe_is_accounted(kit_designs, g1_kit_inputs, prices):
     _assert_airframe_accounted(list(lines))
 
 
+def _run_with_knobs(monkeypatch: pytest.MonkeyPatch, knobs: Optional[dict[str, float]]) -> None:
+    """Test seam: `pipeline.run_design` sizes and re-sizes with no knobs; pass `knobs` to both (None: unchanged)."""
+    if knobs is None:
+        return
+    real_size, real_resize = pipeline.size_as_built, pipeline.cad_resize
+    monkeypatch.setattr(pipeline, "size_as_built", lambda req, _overrides, *rest: real_size(req, knobs, *rest))
+    monkeypatch.setattr(pipeline, "cad_resize", lambda req, _overrides, *rest: real_resize(req, knobs, *rest))
+
+
 @pytest.mark.docker
 @pytest.mark.parametrize("case", KIT_CASES)
-def test_g1_kits_price_their_airframe(tmp_path, case):
+def test_g1_kits_price_their_airframe(tmp_path, case, monkeypatch):
     pytest.importorskip("openvsp")
+    _run_with_knobs(monkeypatch, PIPELINE_KNOBS.get(case))
     run = pipeline.run_design(CASES[case], outputs_root=tmp_path / "o", db_path=tmp_path / "c.db", with_aero_cad=True,
                               with_sitl=False)
 

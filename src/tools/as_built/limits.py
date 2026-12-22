@@ -29,6 +29,11 @@ FIXED_SPEED_PHASES: Final[frozenset[str]] = frozenset({"Ingress", "Egress"})
 FIXED_CL_POWER_EXPONENT: Final[float] = 1.5
 # Without the cruise CL (records that predate it) a fixed-speed leg is bounded by its all-induced case, m^2
 ALL_INDUCED_POWER_EXPONENT: Final[float] = 2.0
+# What a user can change when the as-built aircraft stalls above the hand-launch cap (Task 18, user ruling: no new
+# lever). The gust rating is rule-only (knobs.py), so no user path sets it and it is not offered here.
+HAND_STALL_FIXES: Final[str] = "to throw it, give it a bigger wing or a lighter payload (re-run with the change)"
+STALL_FIXES: Final[str] = ("to meet it, give it a bigger wing or a lighter payload, or allow a higher stall speed (re-run "
+                           "with the change)")
 
 
 def _fixed_speed_factor(sizing: SizingOutput, ratio: float) -> float:
@@ -64,9 +69,15 @@ def _stall(req: OperationalRequirements, sizing: SizingOutput, as_built_kg: floa
     if stall <= cap:
         return None
     is_hand_cap = resolved_launch_method(req) == "hand" and cap < req.max_stall_speed_ms  # N7: the lower one binds
-    name: str = "hand-launch stall cap" if is_hand_cap else "stall-speed limit"
-    return (f"the wing stalls at {stall:.2f} m/s at the as-built {as_built_kg:.3f} kg (sized {sized_stall:.2f} m/s at "
-            f"{sizing.mtow_kg:.3f} kg), above the {cap:.2f} m/s {name}")
+    figures: str = (f"at {stall:.2f} m/s at the as-built {as_built_kg:.3f} kg (sized {sized_stall:.2f} m/s at "
+                    f"{sizing.mtow_kg:.3f} kg)")
+    if not is_hand_cap:  # user ruling 2026-12-21 (g1): the cause and what the user can change, as for a hand launch
+        return (f"the as-built aircraft is heavier than sized: the wing stalls {figures}, above the {cap:.2f} m/s "
+                f"stall-speed limit; {STALL_FIXES}")
+    # Task 18 (user ruling): say plainly why (the as-built structure is sized for the gust cases; other ledger items
+    # can add to the excess too) and what the user can change
+    return (f"the as-built structure (sized for the gust cases) makes it heavier than sized: it stalls {figures}, "
+            f"above the {cap:.2f} m/s hand-launch stall cap; {HAND_STALL_FIXES}")
 
 
 def _launch_mass(req: OperationalRequirements, as_built_kg: float) -> Optional[str]:

@@ -46,7 +46,7 @@ function emptyDetail(): RunDetail {
     raw.scene_url = null;
     raw.viewer_download_url = null;
     raw.texts = { ...raw.texts, kit_summary: null, cost_footnote: null, rc_loss: null, critic_note: null,
-      cost_warnings: [], avionics_notes: null };
+      cost_warnings: [], avionics_notes: null, structure_estimates: null, gust_characterisation: null };
   });
 }
 
@@ -136,8 +136,19 @@ test("the gust keys render by name when present and are absent otherwise", () =>
 });
 
 test("without the gust keys there is no gust heading", () => {
-  show(AeroCadPanel);
+  const detail = bare((raw) => {
+    delete raw.tables.structure;
+    delete raw.tables.gust_flight;
+    raw.texts.structure_estimates = null;
+    raw.texts.gust_characterisation = null;
+  });
+  show(AeroCadPanel, detail);
   expect(screen.queryByRole("heading", { name: "Gust loads and flutter" })).toBeNull();
+});
+
+test("the fixture run's gust tables show on the aero tab (the server's own rows, gust-flutter merge)", () => {
+  show(AeroCadPanel);
+  expect(screen.getByRole("heading", { name: "Gust loads and flutter" })).toBeInTheDocument();
 });
 
 test("the aero tab renders aero alone when there is no CAD", () => {

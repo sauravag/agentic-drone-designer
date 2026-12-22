@@ -19,16 +19,15 @@ from src.tools.database.seed_data import seed_database
 from src.tools.fabrication import boom_parts, kit_pod, spar_choice
 from src.tools.fabrication.build_kit import stiffened_spar_plan
 from src.tools.fabrication.spar_choice import clear_spar_choice_cache, wing_spar_choice
-from src.tools.fabrication.tubes import KitUnavailable
+from src.tools.fabrication.tubes import InsertionRefusal, KitUnavailable
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from tests.cad_helpers import _fitted_layout
-from tests.reference_designs import KIT_VARIANTS, saved_kit_design
+from tests.reference_designs import (G1_CUSTOM_PAYLOAD, KIT_VARIANT_KNOBS, KIT_VARIANTS, LEVER_END_KNOBS,
+                                     saved_kit_design)
 from tests.test_lightest_stock import MARGINAL_CRUISE_MS, NARROW_HEAVY_STOCK
 
 S = DEFAULT_FABRICATION
 POD_STATIONS = (0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.55)  # the review's P1 range around the default 0.30
-NARROW_ROOT_OD_M = 0.013  # NARROW_HEAVY_STOCK's 13 x 10.8 mm root (needs a D-box at MARGINAL_CRUISE_MS)
-WIDE_ROOT_OD_M = 0.014
 
 
 @pytest.fixture(autouse=True)
@@ -40,9 +39,11 @@ def _fresh_choice_cache():
 
 @pytest.fixture(scope="module")
 def g1_kit() -> tuple[Any, Any, float]:
-    """The g1_kit variant (the WR-01 case K-36 targets): sizing, BOM and the kit pod's diameter."""
+    """The g1_kit variant (the WR-01 case K-36 targets): sizing, BOM and the kit pod's diameter. Master merge: at its
+    building root step (`KIT_VARIANT_KNOBS`, x1.09), as the golden builds it: on the Raptor under the V_C gust no
+    station builds its wing at x1.00 (merge-logs/g1-kit-variant-probe.log)."""
     req = KIT_VARIANTS["g1_kit"]
-    sizing = size_aircraft(req)
+    sizing = size_aircraft(req, KIT_VARIANT_KNOBS["g1_kit"])
     with tempfile.TemporaryDirectory() as tmp:
         bom = select_bom(seed_database(Path(tmp) / "cots_catalog.db"), component_needs(sizing, req))
     return sizing, bom, kit_pod.kit_fuselage_diameter_m(sizing, bom, S)
@@ -82,6 +83,21 @@ def _marginal_g1(kit_designs: dict) -> tuple[Any, Any, Any]:
     return sizing, layout, load_airfoil(layout.airfoil)
 
 
+@pytest.fixture(scope="module")
+def lever_end_g1() -> tuple[Any, Any, Any]:
+    """Task 17 group (d): under the V_C gust saved g1 builds no root on NARROW_HEAVY_STOCK (the 13 mm tube needs
+    x1.10-1.13 at y = 0.104 m), so the root-choice mechanics that need one buildable choice, or every root tried,
+    run on g1 at its capacity levers' end (root x1.06, `LEVER_END_KNOBS`): it builds the 16x14 root, and on that
+    stock tries 15x13 first (refused at its socket) (task17-logs/d/root-choice-probe.log). Master merge: that g1 flew
+    the 1.0 kg Custom payload; on the Raptor (payload placement Task 11c) g1 at x1.06 builds no root on that stock
+    ("no stock tube fits the wing at y = 0.544 m"), so it is the Custom G1 mission (`G1_CUSTOM_PAYLOAD`) at x1.06."""
+    sizing = size_aircraft(G1_CUSTOM_PAYLOAD, LEVER_END_KNOBS["g1"])
+    with tempfile.TemporaryDirectory() as tmp:
+        bom = select_bom(seed_database(Path(tmp) / "cots_catalog.db"), component_needs(sizing, G1_CUSTOM_PAYLOAD))
+    layout = _fitted_layout(sizing, bom)
+    return sizing, layout, load_airfoil(layout.airfoil)
+
+
 def _refusing_for(od_m: float, real: Any, message: str) -> Any:
     def check(layout: Any, spar: Any, *args: Any, **kwargs: Any) -> Any:
         if abs(spar.segments[0].tube.od_m - od_m) < 1e-9:
@@ -90,26 +106,52 @@ def _refusing_for(od_m: float, real: Any, message: str) -> Any:
     return check
 
 
-def test_a_root_whose_wing_box_plates_refuse_gives_way_to_the_next(kit_designs: dict,
+# Injected-refusal stand-ins (Task 17 group (d), coordinator ruling): under the V_C gust no design builds two roots
+# with the first refused on the plates or the doubler. Saved g1 builds no root on NARROW_HEAVY_STOCK (the 13 mm tube
+# needs x1.10-1.13 at y = 0.104 m); g1 at its levers' end builds only 16x14, on that stock and the default one, and
+# custom narrow-heavy tubes fail outboard or at the socket; g1_hand's next root is refused on the overwrap gap
+# (task17-logs/d/root-choice-probe*.log, root-choice-custom-probe.log). On a pod 4 mm wider than its kit pod (238 mm,
+# not 234 mm) saved g1_hand builds the kit on its 24x20 root and, with that refused, the spar choice selects its
+# 28x24 root (d/two-roots-probe.log; the kit build of 28x24 at 238 mm was not probed), so the fallback is tested
+# there: the refusal is injected on the first root only.
+TWO_ROOT_POD_EXTRA_M = 0.004
+FIRST_ROOT_OD_M, NEXT_ROOT_OD_M = 0.024, 0.028
+
+
+@pytest.fixture(scope="module")
+def two_root_g1_hand() -> tuple[Any, Any, Any]:
+    # master merge: the old saved g1_hand record (g1_hand_custom since payload placement Task 11c), the stand-in's
+    sizing, bom = saved_kit_design("g1_hand_custom")[1:]
+    diameter = kit_pod.kit_fuselage_diameter_m(sizing, bom, S) + TWO_ROOT_POD_EXTRA_M
+    layout = layout_from_sizing(sizing, 0.30, diameter, components.required_fuselage_length_m(sizing, bom, diameter))
+    return sizing, layout, load_airfoil(layout.airfoil)
+
+
+def test_a_root_whose_wing_box_plates_refuse_gives_way_to_the_next(two_root_g1_hand: tuple,
                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
-    sizing, layout, airfoil = _marginal_g1(kit_designs)
-    assert _root_od(stiffened_spar_plan(sizing, layout, airfoil, NARROW_HEAVY_STOCK)) == WIDE_ROOT_OD_M
+    """Injected-refusal stand-in (see TWO_ROOT_POD_EXTRA_M): the plates refuse only the first root."""
+    sizing, layout, airfoil = two_root_g1_hand
+    assert _root_od(stiffened_spar_plan(sizing, layout, airfoil, S)) == FIRST_ROOT_OD_M
     clear_spar_choice_cache()
     monkeypatch.setattr(spar_choice, "fuselage_parts",
-                        _refusing_for(WIDE_ROOT_OD_M, spar_choice.fuselage_parts, "WM-R: no room (test)"))
-    assert _root_od(stiffened_spar_plan(sizing, layout, airfoil, NARROW_HEAVY_STOCK)) == NARROW_ROOT_OD_M
+                        _refusing_for(FIRST_ROOT_OD_M, spar_choice.fuselage_parts, "WM-R: no room (test)"))
+    assert _root_od(stiffened_spar_plan(sizing, layout, airfoil, S)) == NEXT_ROOT_OD_M
 
 
-def test_a_root_whose_root_doubler_refuses_gives_way_to_the_next(kit_designs: dict,
+def test_a_root_whose_root_doubler_refuses_gives_way_to_the_next(two_root_g1_hand: tuple,
                                                                  monkeypatch: pytest.MonkeyPatch) -> None:
-    sizing, layout, airfoil = _marginal_g1(kit_designs)
+    """Injected-refusal stand-in (see TWO_ROOT_POD_EXTRA_M): the root doubler refuses only the first root."""
+    sizing, layout, airfoil = two_root_g1_hand
+    clear_spar_choice_cache()
+    assert _root_od(stiffened_spar_plan(sizing, layout, airfoil, S)) == FIRST_ROOT_OD_M  # chosen before the refusal
+    clear_spar_choice_cache()  # the choice is memoised: drop it so the injected refusal is seen
     monkeypatch.setattr(spar_choice, "root_doubler",
-                        _refusing_for(WIDE_ROOT_OD_M, spar_choice.root_doubler, "WR-01: a hole breaks out (test)"))
-    assert _root_od(stiffened_spar_plan(sizing, layout, airfoil, NARROW_HEAVY_STOCK)) == NARROW_ROOT_OD_M
+                        _refusing_for(FIRST_ROOT_OD_M, spar_choice.root_doubler, "WR-01: a hole breaks out (test)"))
+    assert _root_od(stiffened_spar_plan(sizing, layout, airfoil, S)) == NEXT_ROOT_OD_M
 
 
-def test_when_every_root_refuses_the_refusal_names_each(kit_designs: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    sizing, layout, airfoil = _marginal_g1(kit_designs)
+def test_when_every_root_refuses_the_refusal_names_each(lever_end_g1: tuple, monkeypatch: pytest.MonkeyPatch) -> None:
+    sizing, layout, airfoil = lever_end_g1
 
     def refuse(layout: Any, spar: Any, *args: Any, **kwargs: Any) -> Any:
         raise KitUnavailable(f"WM-R: no room for the {_root_od(spar) * 1e3:.0f} mm socket (test)")
@@ -117,8 +159,10 @@ def test_when_every_root_refuses_the_refusal_names_each(kit_designs: dict, monke
     with pytest.raises(KitUnavailable) as caught:
         stiffened_spar_plan(sizing, layout, airfoil, NARROW_HEAVY_STOCK)
     message = str(caught.value)
-    assert message.startswith("WM-R: no room for the 13 mm socket (test)")  # the OD-first root's, as before
-    assert "14x12 mm: WM-R: no room for the 14 mm socket (test)" in message
+    # Task 17 (lever-end g1): the OD-first 15x13 root is refused at its socket before the plates, the 16x14 at the
+    # plates; was "WM-R: no room for the 13 mm socket" / "14x12 mm: …" on saved g1
+    assert message.startswith("no stock tube can sleeve the 15 mm spar tube as a fuselage socket")
+    assert "16x14 mm: WM-R: no room for the 16 mm socket (test)" in message
 
 
 # ------------------------------------------------------------------------------------------ M2 ---
@@ -130,8 +174,8 @@ def test_a_design_without_a_cruise_speed_keeps_the_strength_plan_floor(kit_desig
 
 
 # ------------------------------------------------------------------------------------------ M3 ---
-def test_the_wing_spar_choice_is_memoised(kit_designs: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    sizing, layout, airfoil = _marginal_g1(kit_designs)
+def test_the_wing_spar_choice_is_memoised(lever_end_g1: tuple, monkeypatch: pytest.MonkeyPatch) -> None:
+    sizing, layout, airfoil = lever_end_g1
     first = wing_spar_choice(sizing, layout, airfoil, NARROW_HEAVY_STOCK)
 
     def no_rebuild(*_: Any, **__: Any) -> Any:
@@ -186,8 +230,26 @@ def test_a_cached_refusal_does_not_grow_its_traceback(kit_designs: dict, monkeyp
     assert depths[1] == depths[2]  # each cache hit raises with a fresh traceback, not an ever-longer one
 
 
-def test_a_lenient_ask_caches_its_strict_choice(kit_designs: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_cached_refusal_is_raised_as_a_fresh_copy(kit_designs: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Final review minor: the memoised refusal is never raised itself, so its traceback and context are not shared
+    between callers; each caller gets an equal copy (same type, args and keyword-only attributes)."""
     sizing, layout, airfoil = _marginal_g1(kit_designs)
+
+    def refuse(*_: Any, **__: Any) -> Any:
+        raise InsertionRefusal("WM-R: no room (test)", needed_m=0.1, available_m=0.08)
+    monkeypatch.setattr(spar_choice, "fuselage_parts", refuse)
+    caught: list[KitUnavailable] = []
+    for _ in range(3):
+        with pytest.raises(KitUnavailable) as raised:
+            wing_spar_choice(sizing, layout, airfoil, NARROW_HEAVY_STOCK)
+        caught.append(raised.value)
+    assert len({id(c) for c in caught}) == 3  # one instance per raise, including the first (never the cached one)
+    assert all(type(c) is type(caught[0]) and c.args == caught[0].args for c in caught)
+    assert all(vars(c) == vars(caught[0]) for c in caught)  # keyword-only attributes ride along
+
+
+def test_a_lenient_ask_caches_its_strict_choice(lever_end_g1: tuple, monkeypatch: pytest.MonkeyPatch) -> None:
+    sizing, layout, airfoil = lever_end_g1
     lenient = wing_spar_choice(sizing, layout, airfoil, NARROW_HEAVY_STOCK, strict_pin=False)
 
     def no_rebuild(*_: Any, **__: Any) -> Any:

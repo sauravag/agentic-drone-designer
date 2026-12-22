@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Final, Literal, Optional
 import build123d as bd
 
 from src.schemas.fabrication import UNCHECKED_KIT_LOAD_CASES_TEXT, FabricationSettings, PartFamily, TubeStock
+from src.schemas.structure import StructureChecks
 from src.tools.fabrication.tubes import KitUnavailable, Overwrap, SparPlan
 from src.tools.fabrication.wing_retention import WingBolt
 
@@ -43,7 +44,10 @@ __all__ = ["BOOM_MOTOR_WIRING_NOTE", "Box2", "CoverSurface", "FOLDING_PROP_NOTE"
 
 Vec3 = tuple[float, float, float]
 Box2 = tuple[float, float, float, float]  # (x0, y0, x1, y1) in a part's local XY
-TubeRole = Literal["spar", "socket", "tail_boom", "tail_spar", "lift_boom", "pin", "overwrap"]
+# "spar_insert": a bonded flush insert inside a wing spar member; "spar_sleeve": the EPP root bonded over the next
+# member, which runs through it from the centreline (Task 6d).
+TubeRole = Literal["spar", "spar_insert", "spar_sleeve", "socket", "tail_boom", "tail_spar", "lift_boom", "pin",
+                   "overwrap"]
 OVERWRAP_LABEL: Final[str] = "OW-1"
 LinearKind = Literal["stringer", "le", "te"]
 CoverKind = Literal["film", "fuselage", "dbox"]
@@ -160,6 +164,12 @@ class Kit:
     wing_bolt: WingBolt  # R36 wing retention: each side's bolt, for the build sheet
     notes: tuple[str, ...] = ()  # build-sheet notes (boom-end motor wiring, folding propeller)
     foam: tuple[FoamPart, ...] = ()  # EPP foam panels, control surfaces and blocks (none on a built-up airframe)
+    # The spar insert lines among `notes` (`spar_inserts.insert_notes`; empty without an insert or sleeve): the CAD
+    # record joins them (`CADArtifacts.spar_insert_note`).
+    spar_insert_notes: tuple[str, ...] = ()
+    # The built airframe's wing gust cases, tail gust loads and flutter estimates (`structure_checks.structure_checks`,
+    # Task 10): the CAD record copies it (`CADArtifacts.structure_checks`).
+    structure: Optional[StructureChecks] = None
     windows: tuple["BellyWindow", ...] = ()  # belly windows under payloads that look out of the pod
 
     def overwrap_halves(self) -> tuple[TubePart, ...]:

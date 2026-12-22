@@ -10,6 +10,7 @@ from typing import Any, Final, Mapping, Optional, Sequence
 
 from pydantic import ValidationError
 
+from src.agent.critic_text import gates_with_flight_gust, iteration_label  # noqa: F401 (the gate row: re-exported)
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W
 from src.schemas.components import SelectedBOM
@@ -20,15 +21,18 @@ from src.schemas.knobs import CD0_CORRECTION_KEY, cd0_buildup
 from src.schemas.payload_catalog import (booked_mass_power, custom_envelope_name, payload_booking_note,
                                          payload_display_name)
 from src.schemas.propulsion import OperatingPoint, PropulsionMatch
-from src.schemas.requirements import (ARK_JETSON_PAB, CUSTOM_PAYLOAD, GROUND_ANTENNA_MAX_M, GROUND_ANTENNA_MIN_M,
+from src.schemas.requirements import (ARK_JETSON_PAB, GROUND_ANTENNA_MAX_M, GROUND_ANTENNA_MIN_M,
                                       HAND_LAUNCH_DEFAULTS, HAND_LAUNCH_MTOW_CEILING_KG, LAYOUT_LABELS,
                                       MAX_HAND_LAUNCH_STALL_CAP_MS, OperationalRequirements)
-from src.schemas.retired_payloads import retired_payload_note
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, SizingOutput
 from src.tools.sizing.topology import EXPERIMENTAL_GROUP_NOTE, is_experimental_group
+from src.tools.structures.gust_loads import rating_warning
 from src.ui.fcs_rows import fcs_rows, format_measure  # noqa: F401 (re-exported: the SITL rows)
-from src.ui.form_choices import UNSTATED
 from src.ui.cost_presenters import COST_COLUMN, cost_cell, cost_total_cell
+from src.ui.form_choices import UNSTATED
+from src.ui.payload_form import SENSOR_DROPPED_NOTE, dropped_sensor_note, is_custom_sheet  # noqa: F401 (re-exported)
+from src.ui.gust_presenters import (gust_case_rows, gust_flight_note, gust_summary_row,  # noqa: F401 (re-exported)
+                                    kit_structure_rows, rated_flight_text, structure_estimates, structure_rows)
 from src.ui.plain_labels import FIELD_LABELS, FLIGHT_CONTROLLER_NAMES  # noqa: F401 (re-exported: the form's labels)
 from src.ui.run_files import downloadable_files, read_report  # noqa: F401 (re-exported: the run folder's files)
 from src.units import WH_TO_J
@@ -72,24 +76,6 @@ def estimate_power_text(role: str) -> str:
 
 
 FC_POWER_ESTIMATE_TEXT: Final[str] = estimate_power_text("flight_controller")
-PAYLOAD_CAPTION: Final[str] = ("Masses and powers are datasheet values (typical power). NextVision masses are "
-                                "probably the bare camera, so add your mount if it's separate.")
-
-
-SENSOR_DROPPED_NOTE: Final[str] = ("The sensor type was ignored: a named payload brings its own sensor and mount. "
-                                   "Choose Custom payload to set the sensor type yourself.")
-
-
-def _is_custom_sheet(values: Mapping[str, Any]) -> bool:
-    """A sheet that omits the payload model gets the schema default (Custom)."""
-    return values.get("payload_model", CUSTOM_PAYLOAD) == CUSTOM_PAYLOAD
-
-
-def dropped_sensor_note(values: Mapping[str, Any]) -> Optional[str]:
-    """The plain-language note when a stated sensor type is dropped because a named payload model is chosen."""
-    stated: Any = values.get("payload_sensor_type")
-    dropped = None if stated in (None, UNSTATED) or _is_custom_sheet(values) else SENSOR_DROPPED_NOTE
-    return retired_payload_note(values) or dropped  # the removed LiDAR: read as an unstated Custom payload
 
 
 def parse_form(values: dict[str, Any]) -> tuple[Optional[OperationalRequirements], list[str]]:
@@ -97,7 +83,7 @@ def parse_form(values: dict[str, Any]) -> tuple[Optional[OperationalRequirements
     cleaned: dict[str, Any] = dict(values)
     if cleaned.get("group_constraint") == AUTO:
         cleaned["group_constraint"] = None
-    if cleaned.get("payload_sensor_type") == UNSTATED or not _is_custom_sheet(cleaned):
+    if cleaned.get("payload_sensor_type") == UNSTATED or not is_custom_sheet(cleaned):
         cleaned["payload_sensor_type"] = None  # a named model's sensor is its catalogue row's, never the sheet's
     for name, default in HAND_LAUNCH_DEFAULTS.items():  # unedited limits stay None, so other designs are unchanged
         value = cleaned.get(name)
@@ -210,6 +196,7 @@ def sizing_summary(s: SizingOutput, correction_area_m2: float = 0.0) -> list[tup
         ("Fuel mass", f"{s.fuel_mass_kg:.2f} kg"),
         ("Cruise power", f"{s.cruise_power_w:.0f} W"),
         ("Peak hover power", f"{s.hover_power_w:.0f} W"),
+        *([("Gust rating", rating_warning(s.gust_rating_ms))] if s.gust_rating_ms is not None else []),
     ]
 
 
@@ -344,6 +331,17 @@ def cad_rows(cad: CADArtifacts, settings: Optional[FabricationSettings] = None) 
         ("Ixx / Iyy / Izz", f"{cad.ixx_kgm2:.3g} / {cad.iyy_kgm2:.3g} / {cad.izz_kgm2:.3g} kg·m²"),
         ("Ixz", f"{cad.ixz_kgm2:.3g} kg·m²"),
     ]
+
+
+def critic_rows(log: Sequence[Mapping[str, Any]], with_summary: bool = False) -> list[dict[str, Any]]:
+    """The critic-iterations table (report and Critic tab): one row per pass, the pass SITL sent back labelled
+    "<n> (after the simulated flight)" (`critic.iteration_label`) so no iteration number repeats unexplained."""
+    rows: list[dict[str, Any]] = []
+    for entry in log:
+        row = {"Iteration": iteration_label(dict(entry)), "Failed gates": ", ".join(entry.get("failed", [])) or "-",
+               "Changes": "; ".join(entry.get("changes", [])) or "-"}
+        rows.append(row | ({"Summary": entry.get("summary", "")} if with_summary else {}))
+    return rows
 
 
 def gate_rows(gates: Sequence[dict[str, Any]]) -> list[dict[str, str]]:

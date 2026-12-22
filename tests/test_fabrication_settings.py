@@ -71,7 +71,7 @@ def test_structural_check_defaults_match_the_spec() -> None:
     assert s.overwrap_allow_pa == 250e6
     assert s.overwrap_density_kg_m3 == 1500.0
     assert s.overwrap_max_layers == 12  # R29
-    assert s.epoxy_lap_shear_pa == 15e6
+    assert s.epoxy_lap_shear_pa == pytest.approx(6.894757e6)  # DP460 FRP row, 1000 psi (user decision 2026-12-17)
     assert s.crutch_rail_min_m == 0.008
     assert s.ply_shear_allow_pa == 7e6  # R33
 

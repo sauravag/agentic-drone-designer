@@ -24,7 +24,8 @@ from src.tools.fabrication.kit_pod import (
 )
 from src.tools.fabrication.rib_outline import rect_face
 from src.tools.fabrication.wing_box_bosses import BOSS_LABELS
-from src.tools.fabrication.tubes import MIN_WEB_M, NO_PLATE_LOADS, PinPlan, plate_loads, size_overwrap
+from src.tools.fabrication.overwrap import size_overwrap
+from src.tools.fabrication.tubes import MIN_WEB_M, NO_PLATE_LOADS, PinPlan, plate_loads
 from tests.reference_designs import saved_kit_design
 
 SETTINGS = DEFAULT_FABRICATION
@@ -125,7 +126,13 @@ def test_kit_pod_widens_until_the_overwrap_fits_between_the_plates(kit_designs):
     sizing, bom = designs["g1_hand"]
     d = kit_fuselage_diameter_m(sizing, bom, SETTINGS)
     assert d > HAND_POD_BEFORE_OVERWRAP_RULE_M and pod_fits_kit(sizing, bom, d, SETTINGS)
-    layout, plan, loads = _plan_and_loads(designs, "g1_hand", d)
+    layout, _, loads = _plan_and_loads(designs, "g1_hand", d)
+    # Task 17 group (d): the overwrap is checked on the root the kit builds (`stiffened_spar_plan`, as build_kit).
+    # Under the V_C gust (Task 6) that is no longer the strength-lightest root: saved g1_hand's 24x20 overwrap (135 mm)
+    # does not fit its 133 mm plate gap at this pod, so the kit takes 28x24 (task17-logs/d/two-roots-probe.log). Master
+    # merge: the old g1_hand is the saved g1_hand_custom record (`_old_hand`, payload placement Task 11c)
+    from src.tools.fabrication.build_kit import stiffened_spar_plan  # noqa: PLC0415
+    plan = stiffened_spar_plan(designs["g1_hand"][0], layout, load_airfoil(layout.airfoil), SETTINGS)
     size_overwrap(plan.centre_moment_nm, plan.socket, wing_box_plate_gap_m(layout, plan, SETTINGS, loads), SETTINGS)
 
 

@@ -24,7 +24,8 @@ from src.tools.fabrication.kit import KitUnavailable
 from src.tools.sizing.epp_mass import epp_block_sizes, sizing_pad_end_m
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.structures import foam_impact
-from tests.cad_helpers import _fitted_layout, epp_case, epp_requirements
+from tests.cad_helpers import RAPTOR_EPP_PUSHER_RATING_MS, _fitted_layout, epp_case, epp_requirements
+from tests.reference_designs import RAPTOR_EPP_TRACTOR_RATING_MS
 
 SETTINGS = DEFAULT_FABRICATION
 OD_M = 0.010
@@ -216,7 +217,7 @@ def test_epp_kits_run_the_foam_checks(catalog: Path) -> None:
     """The kit path sizes the blocks and runs every check: the pusher example passes them all and builds; the tractor
     example's chin bumper, stepped up to the room under its motor mount, still does not absorb a nose-in at the
     stall speed (an honest no-kit naming the block, the check and the cap; reported in Task 5)."""
-    pusher = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS)
+    pusher = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS, gust_rating_ms=RAPTOR_EPP_PUSHER_RATING_MS)
     assert pusher.kit is not None, pusher.refusal
     sizing = pusher.sizing
     thickness = foam_checks.pad_thickness_m(sizing, pusher.layout, pusher.placed, SETTINGS)
@@ -238,7 +239,10 @@ def test_epp_kits_run_the_foam_checks(catalog: Path) -> None:
     # K-26 sourced belly sink: booked 17.5 / 45 -> 22.5 / 40 mm, built 17.5 / 40 -> 20 / 40 mm
     assert (booked.pad_thickness_m, booked.nose_length_m) == pytest.approx((0.0225, 0.040))
     assert (report.pad_thickness_m, report.nose_length_m) == pytest.approx((0.020, 0.040))
-    tractor = epp_case(catalog, "pod_boom_tractor", SETTINGS)
+    # Task 17: under the full V_C gust (and down to 9.2 m/s) the tractor is refused first on the centreline overwrap
+    # (97 mm vs plates 52 mm); at its rating, the largest grid value that reaches the nose block (`search_gust_rating`,
+    # task17-logs/b3/tractor.log), the chin bumper still refuses as Task 5 reported.
+    tractor = epp_case(catalog, "pod_boom_tractor", SETTINGS, gust_rating_ms=RAPTOR_EPP_TRACTOR_RATING_MS)
     assert tractor.kit is None
     assert re.fullmatch(r"EPP nose block FB-NOSE: nose-in crush at the stall speed exceeds 0\.3 MPa \(0\.\d+ MPa over "
                         r"a [\d.]+ mm stroke, \d+ cm³ crushed\); no nose block up to the \d+ mm cap holds \(built "

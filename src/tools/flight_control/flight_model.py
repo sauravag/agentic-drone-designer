@@ -37,7 +37,8 @@ from src.tools.flight_control.control_channels import (AILERON_MAX_RAD, ELEVATOR
 from src.tools.flight_control.propulsion_plant import plant_propulsor
 from src.tools.gear import GearGeometry, PropellerDisc
 from src.tools.propulsion.propulsor import Propulsor
-from src.tools.sizing.aero_model import VNE_TO_CRUISE, air_properties, induced_drag_factor, speed_of_sound_ms
+from src.tools.sizing.aero_model import VNE_TO_CRUISE, air_properties, helmbold_lift_slope, induced_drag_factor, speed_of_sound_ms
+from src.tools.structures.gust_loads import FIN_END_PLATE_FACTOR
 from src.tools.sizing.topology import HAND_LAUNCH_SPEED_MS
 from src.tools.sizing.layouts import layout_spec
 from src.tools.sizing.mass_model import as_built_gear
@@ -45,7 +46,7 @@ from src.units import G0
 
 SITL_ALTITUDE_M: Final[float] = 0.0  # SITL flies near sea level; gains are scheduled with airspeed
 HTAIL_ASPECT_RATIO: Final[float] = 4.0  # matches the M3 layout
-VTAIL_EFFECTIVE_ASPECT: Final[float] = 1.55 * 1.5  # Raymer end-plate factor x fin AR
+VTAIL_EFFECTIVE_ASPECT: Final[float] = FIN_END_PLATE_FACTOR * 1.5  # Raymer end-plate factor x fin AR
 TAIL_EFFICIENCY: Final[float] = 0.9  # dynamic-pressure ratio at the tail
 FUSELAGE_DAMPING_FACTOR: Final[float] = 1.1  # fuselage/wing contribution to Cmq (Nelson)
 ROLL_YAW_CL_FACTOR_CLR: Final[float] = 0.25  # Clr ~ CL/4 (strip theory)
@@ -214,11 +215,6 @@ class FlightModel:
         return (self.cruise_lift_coefficient(speed_ms) - self.aero.cl0) / self.aero.cl_alpha
 
 
-def _helmbold_lift_slope(aspect: float) -> float:
-    """Finite-wing lift-curve slope per rad (Helmbold, low sweep)."""
-    return 2 * math.pi * aspect / (2 + math.sqrt(aspect**2 + 4))
-
-
 def tail_areas_m2(sizing: SizingOutput) -> tuple[float, float]:
     """(horizontal, vertical) projected tail areas from the tail surfaces; a record that predates them carries the
     same effective areas in its legacy fields."""
@@ -230,8 +226,8 @@ def tail_areas_m2(sizing: SizingOutput) -> tuple[float, float]:
 def _damping(sizing: SizingOutput, aero: AeroStabilityOutput, cl_cruise: float) -> dict[str, float]:
     """Strip-theory and tail-volume damping derivatives (Nelson / DATCOM approximations)."""
     s, b, c, arm = sizing.wing_area_m2, sizing.wingspan_m, sizing.mean_chord_m, sizing.tail_arm_m
-    a_h: float = _helmbold_lift_slope(HTAIL_ASPECT_RATIO)
-    a_v: float = _helmbold_lift_slope(VTAIL_EFFECTIVE_ASPECT)
+    a_h: float = helmbold_lift_slope(HTAIL_ASPECT_RATIO)
+    a_v: float = helmbold_lift_slope(VTAIL_EFFECTIVE_ASPECT)
     s_h, s_v = tail_areas_m2(sizing)
     v_h: float = s_h * arm / (s * c)
     v_v: float = s_v * arm / (s * b)

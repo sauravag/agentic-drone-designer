@@ -7,7 +7,8 @@ result is "E h + R % reserve" (spec B1), and only when the reserve R was compute
 from dataclasses import dataclass
 from typing import Callable, Final, Literal, Optional, Sequence, get_args
 
-from src.agent.critic import GROUP_UPPER_KG, GateName
+from src.agent.critic import GROUP_UPPER_KG
+from src.agent.critic_text import GateName
 from src.agent.report import inline
 from src.schemas.changes import ChangeSet
 from src.schemas.payload_catalog import booked_mass_power, payload_spec
@@ -24,6 +25,7 @@ from src.ui.cost_presenters import NOT_PRICED_TEXT, total_text
 from src.ui.gate_text import (SITL_ABORTED, SITL_FAILED_STATUS, failure_sentence, gate_sentence,
                               run_failure_kind, sitl_sentence)
 from src.ui.plain_labels import AIRFRAME_WORDS, LAUNCH_WORDS, PROPULSION_ASKED
+from src.ui.gust_presenters import flight_gust_suffix
 from src.ui.presenters import payload_display
 from src.ui.results_notes import (ASSUMPTIONS_DEFAULT_TEXT, CRITIC_NOTE_LLM, CRITIC_NOTE_RULES,  # noqa: F401
                                   assumptions_used_text, critic_note, gate_status, technical_line_texts)
@@ -55,6 +57,8 @@ SITL_FAILED_PREFIX: Final[str] = "⚠️ Sizes and passes the checks, but the si
 CHECK_STATUS_WORDS: Final[tuple[tuple[str, str], ...]] = (("pass", "passed"), ("fail", "failed"),
                                                           ("not gated", "not applicable"))
 SKIPPABLE_EXCLUDED: Final[str] = "pipeline"  # a failed stage, not one of the checks a quick run skips
+# the SITL gust gate (gust-flutter Task 15) exists only once SITL has flown: the "simulated flight" part reports it
+FLIGHT_CHECKS: Final[frozenset[str]] = frozenset({"flight_gust"})
 
 
 @dataclass(frozen=True)
@@ -331,7 +335,7 @@ def _not_run_reason(view: AgentRunView, stage: str) -> str:
 
 def _sitl_part(view: AgentRunView) -> str:
     if view.fcs is not None:
-        return "passed" if view.fcs.passed else "failed"
+        return ("passed" if view.fcs.passed else "failed") + flight_gust_suffix(view.fcs)
     if view.status == SITL_FAILED_STATUS:
         return "could not complete"
     return f"not run{_not_run_reason(view, 'sitl')}"
@@ -342,7 +346,8 @@ def _not_run_count(view: AgentRunView) -> int:
     if view.cad is not None or view.sizing is None:
         return 0
     present = {g.get("name") for g in view.gates}
-    return sum(1 for name in get_args(GateName) if name != SKIPPABLE_EXCLUDED and name not in present)
+    return sum(1 for name in get_args(GateName)
+               if name != SKIPPABLE_EXCLUDED and name not in FLIGHT_CHECKS and name not in present)
 
 
 def _counts_text(view: AgentRunView) -> str:

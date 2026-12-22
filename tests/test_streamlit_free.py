@@ -22,6 +22,7 @@ STREAMLIT_FREE += ["src.api.scene_payload", "src.api.run_text"]
 STREAMLIT_FREE += ["src.ui.chat_store", "src.ui.chat_text", "src.ui.run_lineage"]
 STREAMLIT_FREE += ["src.ui.fcs_rows", "src.ui.results_notes"]
 STREAMLIT_FREE += ["src.api.chat_payload", "src.api.chat_service", "src.api.routes_chat"]
+STREAMLIT_FREE += ["src.ui.payload_form"]
 
 
 @pytest.mark.parametrize("module", STREAMLIT_FREE)

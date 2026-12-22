@@ -27,7 +27,9 @@ Sources read on 2026-12-03:
 import math
 from typing import Final, Optional, Union
 
+from src.schemas.fabrication import PSI_TO_PA
 from src.tools.sizing.aero_model import VNE_TO_CRUISE
+from src.tools.structures import gust_basis
 from src.units import G0
 
 __all__ = [
@@ -46,7 +48,6 @@ __all__ = [
 ]
 
 FT_TO_M: Final[float] = 0.3048  # international foot
-PSI_TO_PA: Final[float] = 6894.757
 PA_PER_PSF: Final[float] = 47.880259  # pascals per pound-force per square foot
 N_PER_DAN: Final[float] = 10.0
 
@@ -158,29 +159,39 @@ ENVELOPE_SPEED_BASIS: Final[str] = (
     "(ruling K-54), so no check uses it now, and the build sheet and report list it as not checked."
 )
 
-# ----------------------------------------------------------------------------------------------- tail gust ---
-GUST_DERIVED_VELOCITY_MS: Final[float] = 50.0 * FT_TO_M  # 15.24 m/s
+# ------------------------------------------------------------------------------------------------- gusts ---
+GUST_DERIVED_VELOCITY_MS: Final[float] = gust_basis.GUST_UDE_AT_VC_MS  # 15.2 m/s, AEP-83 Ed A
 GUST_DERIVED_VELOCITY_MS_BASIS: Final[str] = (
-    "14 CFR 23.333(c)(1)(i), 1-1-11 edition (historical; superseded by Amdt 23-64), retrieved 2026-12-03 from "
-    "https://www.govinfo.gov/content/pkg/CFR-2011-title14-vol1/pdf/CFR-2011-title14-vol1-sec23-333.pdf: 'Positive "
-    "(up) and negative (down) gusts of 50 f.p.s. at VC must be considered at altitudes between sea level and 20,000 "
-    "feet.' 50 ft/s = 15.24 m/s. NATO AEP-83 UL5.3 gives the same for UA: 'positive (up) and negative (down) gusts of "
-    "15.2 m/s (50 fps at VC'. Recorded for a later tail-gust case; no check uses it now (GUST_METHOD is out of scope)."
+    "gust_basis.GUST_UDE_AT_VC_MS (sources verified 2026-12-16, docs/research/2026-12-16-gust-flutter-sources.md): "
+    "NATO AEP-83 (STANAG 4703) Ed A v1, Ratification Draft 1 (2014), UL5.3: gusts of 15.2 m/s (50 fps) at V_C, "
+    "vertical and lateral, from sea level to 6096 m. These are Ed A's values (Ed B 2016 and Ed 3 2023 are not "
+    "public). 14 CFR 23.333(c)(1)(i), 1-1-11 edition (historical), retrieved 2026-12-03 from "
+    "https://www.govinfo.gov/content/pkg/CFR-2011-title14-vol1/pdf/CFR-2011-title14-vol1-sec23-333.pdf, gives "
+    "'50 f.p.s. at VC' (15.24 m/s) and CS-VLA 333(c) 15.24 m/s; AEP-83's 15.2 m/s is used. The wing and tail gust "
+    "cases read it through gust_basis; a gust-rated design uses its rating instead (gust_loads.gust_velocities_ms)."
 )
 
-GUST_METHOD: Final[Optional[str]] = None
+GUST_METHOD: Final[str] = "CS-VLA 341 (Pratt), 425, 443"
 GUST_METHOD_BASIS: Final[str] = (
-    "Out of scope by a scope decision (dated 2026-12-03), not a missing source: the method is sourced. "
-    "14 CFR 23.425(d), 1-1-11 edition (historical), https://www.govinfo.gov/content/pkg/CFR-2011-title14-vol1/pdf/"
-    "CFR-2011-title14-vol1-sec23-425.pdf: 'the incremental load due to the gust must be computed as follows only on "
-    "airplane configurations with aft-mounted, horizontal surfaces, unless its use elsewhere is shown to be "
-    "conservative: dL_ht = K_g U_de V a_ht S_ht (1 - de/da) / 498', K_g = 0.88 mu_g / (5.3 + mu_g) (23.341(c)), U_de "
-    "= GUST_DERIVED_VELOCITY_MS at V_C, and 23.425(c): 'The incremental load resulting from the gusts must be added "
-    "to the initial balancing load'. Not added now because it is a different load model from R35 (q_max S CL_max, a "
-    "stall-limited ceiling at V_A): it needs the trim balancing load, the tail lift-curve slope and the wing mass "
-    "ratio, which the tail model does not carry (the downwash factor may be taken as 1, conservatively), and it "
-    "covers aft horizontal surfaces only (V-tails and fins need 23.443, not retrieved). The report and build sheet "
-    "state tail gust as out of scope."
+    "Checked since 2026-12-18 (gust-flutter plan, Tasks 6 and 7). "
+    "AEP-83 Ed A UL5.3 gives the gust speeds but no load formula (loads are found 'in a rational or conservative "
+    "manner') and lists CS-VLA among its source documents, so the loads follow EASA CS-VLA Amdt 1 (Nov 2018; "
+    "sources verified 2026-12-16, docs/research/2026-12-16-gust-flutter-sources.md). "
+    "The wing spar, socket, pin and wing-box plates take the CS-VLA 341 (Pratt) gust load factor at V_C and V_Cmax. "
+    "Each tail panel takes the larger of its R35 load and its gust increment at V_C and V_Cmax: CS-VLA 425 on "
+    "the vertical gust with the wing's K_g and a downwash factor of 1 (conservative), CS-VLA 443 on the lateral gust "
+    "with K_gt = 0.88 mu_gt/(5.3 + mu_gt), mu_gt = 2M/(rho c_t a_vt S_vt)(K/l_t)^2, a V-tail panel on the "
+    "panel-normal components of both (|cos G| and |sin G|), whichever is larger. "
+    "The yaw radius of gyration K is an estimate from the masses sizing booked, placed on the layout (wing and tails "
+    "as uniform strips across their spans, booms as uniform rods, the propulsion at the propeller and everything "
+    "else along the fuselage), because the CAD inertia exists only after the kit is planned; with no booked mass "
+    "breakdown, and for the EPP tail spars that sizing books before its breakdown exists, K_gt takes its upper bound "
+    "0.88 (conservative). "
+    "The tail boom and the tail spars, built-up and EPP, carry that panel load. "
+    "CS-VLA 425 adds the increment to the balancing tail load; no trim balancing load is available when the kit is "
+    "planned, so the balancing load is not included and the gust increment stands alone. "
+    "A gust-rated design uses its rated gust for the wing and the tails alike. "
+    "Not checked: CS-VLA 425's flap-extended gust at V_F and wing loads from a lateral gust (sideslip)."
 )
 
 # --------------------------------------------------------------------------------------- pin and plate holes ---
@@ -265,7 +276,8 @@ BATTERY_STRAPS_PER_PACK_BASIS: Final[str] = (
 
 
 def figures() -> tuple[tuple[str, FigureValue, str], ...]:
-    """Every figure the Step 2 load cases use: (name, value or None, basis)."""
+    """Every figure the Step 2 load cases and the gust cases use (`gust_basis.figures()` last): (name, value or None,
+    basis)."""
     return (
         ("LANDING_SINK_RATE_FLOOR_MS", LANDING_SINK_RATE_FLOOR_MS, LANDING_SINK_RATE_FLOOR_MS_BASIS),
         ("LANDING_WING_LIFT_FRACTION", LANDING_WING_LIFT_FRACTION, LANDING_WING_LIFT_FRACTION_BASIS),
@@ -281,4 +293,5 @@ def figures() -> tuple[tuple[str, FigureValue, str], ...]:
         ("NYLON_BOLT_SHEAR_ALLOW_PA", NYLON_BOLT_SHEAR_ALLOW_PA, NYLON_BOLT_SHEAR_ALLOW_PA_BASIS),
         ("BATTERY_STRAP_ALLOW_N", BATTERY_STRAP_ALLOW_N, BATTERY_STRAP_ALLOW_N_BASIS),
         ("BATTERY_STRAPS_PER_PACK", BATTERY_STRAPS_PER_PACK, BATTERY_STRAPS_PER_PACK_BASIS),
+        *gust_basis.figures(),
     )

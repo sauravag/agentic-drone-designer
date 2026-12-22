@@ -173,9 +173,12 @@ def test_gates_on_a_balanced_design_pass() -> None:
     # the matched G1 V-tail: balanced, kit built (the matched G2 fixture has no kit and is over Group 2)
     req, sizing, bom, aero, cad = load_design("g1_vtail")
     gates = critic.evaluate_gates(req, sizing, bom, aero, cad)
-    # Task 16: the as-built agreement gate is the fifth gate (the saved record predates the closure: model estimate)
+    # Task 16: the as-built agreement gate is the fifth gate (the saved record predates the closure: model estimate);
+    # Task 6g adds the wing-capacity gate (not gated: the kit is built and the record has no overwrap growth); gust-flutter
+    # Task 11 the flutter gate (not gated: the saved record predates `structure_checks`)
     assert [g.name for g in gates] == ["static_margin", "lift_to_drag", "collisions_and_group", "reserve",
-                                       "as_built_agreement"]
+                                       "as_built_agreement", "wing_capacity", "flutter"]
+    assert critic.gate_status(gates[-1]) == "not gated"
     assert all(g.passed for g in gates), gates
 
 

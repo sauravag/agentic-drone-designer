@@ -151,11 +151,17 @@ def _no_whole_piece_search(*_args: object, **_kwargs: object) -> None:
     raise AssertionError("the K-50 whole-piece joint search ran for a reference crutch the equal-pitch window splits")
 
 
-def test_g1_crutch_is_split_to_the_bed(kit_designs, g1_kit_inputs):
-    """Task 8 (K-51) had g1's 586.8 mm crutch whole on the bed. Payload placement Phase A: the pod now also houses
-    g1's LiDAR end to end with the sliders, so the crutch outgrows the bed and is split into pieces that fit it."""
-    layout, _, spar, settings = g1_kit_inputs
-    parts = fuselage_parts(layout, spar, real_components(kit_designs, "g1", layout), settings, loads=NO_PLATE_LOADS)
+# Task 8: K-51 -- was 0.6010 m before its nose rail slivers were trimmed (split in two). Task 17 group (d): on saved g1
+# the V_C gust's 6-layer overwrap widens the kit pod 165.9 -> 180.9 mm and the crutch (596.3 mm) splits again, so the
+# whole-piece premise moves to g1 at its levers' end (root x1.06, pod 165.5 mm): 0.5868 -> 0.5863 m
+# (task17-logs/d/crutch-probe.log, d/saved-g1-kit-probe.log)
+G1_CRUTCH_LENGTH_M = 0.5863
+
+
+def test_g1_crutch_fits_the_bed_whole(lever_end_designs, g1_lever_end_kit_inputs):
+    layout, _, spar, settings = g1_lever_end_kit_inputs
+    parts = fuselage_parts(layout, spar, real_components(lever_end_designs, "g1", layout), settings,
+                           loads=NO_PLATE_LOADS)
     crutch = ribs_by_label(parts)["C-1"]
     assert not _fits_bed(crutch.outline)
     pieces = _pieces(split_to_bed(crutch, settings))

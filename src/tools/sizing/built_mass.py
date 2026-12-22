@@ -4,7 +4,9 @@ and the built pod whose diameter and length set the fuselage drag (not sizing's 
 import math
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Final, Mapping
+from typing import Final, Mapping, Optional
+
+from src.schemas.propulsion import SetKey
 
 # The empty-mass breakdown keys the as-built ledger can replace (`as_built.ledger.sizing_key`); "glue_hardware" is the
 # kit's adhesive (K9), a key sizing's model breakdown does not have.
@@ -26,6 +28,9 @@ class BuiltMass:
     pod_diameter_m: float
     pod_length_m: float
     pod_anchor_m: float
+    # The propulsion set a routed `wiring` item was routed for (a CAD ledger's): sizing books it only for that set, as
+    # the wiring is gauged on that set's currents (gust-flutter diagnosis 2026-12-21). None: not tied to a set.
+    wiring_set: Optional[SetKey] = None
 
     def __post_init__(self) -> None:
         unknown = sorted(set(self.items) - set(BUILT_KEYS))
@@ -39,4 +44,5 @@ class BuiltMass:
         object.__setattr__(self, "items", MappingProxyType({k: float(v) for k, v in self.items.items()}))
 
     def __hash__(self) -> int:
-        return hash((tuple(sorted(self.items.items())), self.pod_diameter_m, self.pod_length_m, self.pod_anchor_m))
+        return hash((tuple(sorted(self.items.items())), self.pod_diameter_m, self.pod_length_m, self.pod_anchor_m,
+                     self.wiring_set))

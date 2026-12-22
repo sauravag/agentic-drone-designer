@@ -10,13 +10,17 @@ the sizing snapshots for kit-fix Step 3 (Task 17, 2026-12-06: sized through the 
 same notes, section "Step 3"), and for payload placement Phase A (2026-12-15: internal payloads inside the pod, the pod
 sized for them, the kit's belly window; docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md), and
 for Task 11c (2026-12-17: the G1 references carry the NextVision Raptor, and a shallow wing root takes the WR-01
-fallback bolt and pin; same notes, section "Task 11c").
+fallback bolt and pin; same notes, section "Task 11c"), then gust-flutter Task 17 (2026-12-20: the V_C wing gust and
+its bonded root inserts; every sizing snapshot gains `root_thickness_scale` and `service_ceiling_m`;
+docs/superpowers/plans/2026-12-16-gust-flutter-notes.md, "Re-baseline record (Task 17)", group (d)), and the
+gust-flutter branch's merge of master (2026-12-21: both together; same notes, "Master merge").
 
 `snapshot(case)` returns one canonical text per output key; `tests/test_layout_golden.py` compares each with the file
 stored under `tests/data/golden/propulsion_matching/<case>/<key>.json`. A changed snapshot means the code is wrong.
 A reference design whose laser-cut kit is refused stores the readable reason as its `kit` snapshot. Since the kit-fix
 Task 12 re-baseline (2026-12-05) the g1 reference keeps the tractor kit geometry under the gate, and `g1_kit` (a
-lighter G1) stores its refusal.
+lighter G1) stores its refusal; since gust-flutter Task 17 g1's snapshot is its refusal and g1_kit carries the tractor
+geometry, sized since the master merge at its building root step (`reference_designs.KIT_VARIANT_KNOBS`).
 """
 
 import dataclasses
@@ -42,7 +46,7 @@ from src.tools.flight_control.param_generator import generate_params
 from src.tools.fpv.bom import select_fpv_bom
 from src.tools.fpv.sizing import size_fpv
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
-from tests.reference_designs import CASES, FPV_CASES, KIT_DESIGN_DIR, KIT_VARIANTS
+from tests.reference_designs import CASES, FPV_CASES, KIT_DESIGN_DIR, KIT_VARIANT_KNOBS, KIT_VARIANTS
 
 GOLDEN_DIR: Final[Path] = Path(__file__).parent / "data" / "golden" / "propulsion_matching"
 FIXED_WING_GOLDEN_ROOTS: Final[tuple[Path, ...]] = (GOLDEN_DIR, KIT_DESIGN_DIR)
@@ -198,7 +202,7 @@ def _kit_text(case: str) -> str:
     from src.tools.aero_cad.airfoil_geometry import load_airfoil
 
     req = {**CASES, **KIT_VARIANTS}[case]
-    sizing = size_aircraft(req)
+    sizing = size_aircraft(req, KIT_VARIANT_KNOBS.get(case))  # g1_kit at its building root step (master merge)
     with tempfile.TemporaryDirectory() as tmp:
         bom = select_bom(seed_database(Path(tmp) / "cots_catalog.db"), component_needs(sizing, req))
     layout = _fitted_layout(sizing, bom)

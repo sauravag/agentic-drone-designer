@@ -27,8 +27,13 @@ OTHER_CELL = "Li-ion 18650 power 3.0Ah"
 STALE_ENDURANCE_H = 0.75
 STALE_MTOW_KG = 2.9744
 # K-38 matched at own mass: measured MTOWs of the 0.75 h light pusher per tail order (rebaseline notes, "K-38").
-LIGHTEST_FIRST_MTOW_KG = 3.2712
-OD_FIRST_MTOW_KG = 3.2938
+# Task 17 group (e) stand-in: since Task 10 a gated EPP tail panel takes the first spar in candidate order that closes
+# its flutter requirement, and on this light pusher both tail orders reach the same tube (3.540172 kg each, at the full
+# gust and at 11.3 / 9.6 / 8.0 m/s ratings; task17-logs/e/tail-order-probe.log), so K-35's lightest-first strength pick
+# is tested with the tail flutter gating switched off (`_light_pusher`): 3.2712 / 3.2938 kg before the gust cases,
+# now 3.32874 / 3.61967 kg (Task 7's gust-sized tail spars; task17-logs/e/tail-order-unflagged-probe.log)
+LIGHTEST_FIRST_MTOW_KG = 3.3287
+OD_FIRST_MTOW_KG = 3.6197
 MTOW_ABS_KG = 1e-4
 # K-39: g3's matched passes (a climb through four sets, then its record settling at its own mass), measured.
 # Later-queue Task 11 (bec8198, L-10): the genset booked from the catalogue rows adds one pass (8 -> 9); L-17 keeps 9.
@@ -178,15 +183,19 @@ def _light_pusher(od_first: bool) -> SizingOutput:
     from src.tools.structures import spar_tube  # noqa: PLC0415
 
     req = epp_requirements("single_boom_vtail_pusher", endurance_hours=STALE_ENDURANCE_H)
-    if not od_first:
-        return size_aircraft(req)
 
     def od_first_order(settings):  # the tail order before K-35: by OD, then lighter
         rods = tuple(spar_tube.TubeStock(od_m=r, id_m=0.0) for r in settings.rods_m)
         return sorted((*settings.tubes, *rods), key=lambda t: (t.od_m, t.area_m2))
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(spar_tube, "_tail_stock", od_first_order)
+        # stand-in (Task 17, see LIGHTEST_FIRST_MTOW_KG): the tail spar choice only (not the wing's) runs with its
+        # flutter requirement off, so the strength pick decides
+        real_tail_spar = spar_tube.epp_tail_spar
+        patch.setattr(spar_tube, "epp_tail_spar",
+                      lambda panel, settings, **kw: real_tail_spar(panel, settings, **{**kw, "require_flutter": False}))
+        if od_first:
+            patch.setattr(spar_tube, "_tail_stock", od_first_order)
         return size_aircraft(req)
 
 
@@ -208,4 +217,6 @@ def test_the_od_first_variant_no_longer_reports_the_stale_design(
     od = light_pusher_by_tail_order["od_first"]
 
     assert od.mtow_kg != pytest.approx(STALE_MTOW_KG, abs=MTOW_ABS_KG)
-    assert od.battery_parallel == 4  # matched at 2.97 kg the 4S3P pack no longer holds the energy
+    # matched at 2.97 kg the 4S3P pack no longer held the energy (4P); Task 7 (Task 17 re-pin): at 3.62 kg with the
+    # gust-sized tail spars it is matched as 3P (notes, Task 7 table)
+    assert od.battery_parallel == 3

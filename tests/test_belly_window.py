@@ -173,7 +173,10 @@ def test_window_note_names_the_cut_and_the_split_stringers() -> None:
 
 @pytest.mark.parametrize("model", [MINI_SAR, ZT30])
 def test_no_window_for_rf_or_external_payloads(kit_designs: dict, model: str) -> None:
-    kit = _built(_with_payload(kit_designs["g1"], model))[0]
+    # Master merge: under the V_C wing gust (gust-flutter Task 6) saved g1 (the 3.06 kg Raptor record) builds no wing
+    # with these payloads ("no stock tube fits the wing at y = 0.510 m"), so the premise moves to saved g1_hand, the
+    # design the windowed tests build (merge-logs/full1/shard_ae.log)
+    kit = _built(_with_payload(kit_designs["g1_hand"], model))[0]
     assert kit.windows == ()
     if model == MINI_SAR:
         assert _part(kit, "P-payload").outline.inner_wires() == []

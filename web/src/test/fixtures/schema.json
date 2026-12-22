@@ -1108,7 +1108,7 @@
       "overwrap_allow_pa": 250000000.0,
       "overwrap_density_kg_m3": 1500.0,
       "overwrap_max_layers": 12,
-      "epoxy_lap_shear_pa": 15000000.0,
+      "epoxy_lap_shear_pa": 6894757.0,
       "crutch_rail_min_m": 0.008,
       "epp_max_panel_length_m": 1.0,
       "epp_belly_pad_thickness_m": 0.015,
@@ -1541,8 +1541,8 @@
           "type": "integer"
         },
         "epoxy_lap_shear_pa": {
-          "default": 15000000.0,
-          "description": "Epoxy lap-shear strength (Pa); sizes the wrap lap.",
+          "default": 6894757.0,
+          "description": "Epoxy lap-shear strength (Pa); sizes the overwrap lap (the insert and sleeve bonds keep the default).",
           "exclusiveMinimum": 0.0,
           "title": "Epoxy Lap Shear Pa",
           "type": "number"

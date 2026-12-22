@@ -6,6 +6,7 @@ from typing import Callable, Optional
 import pytest
 
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
+from src.tools.fabrication.build_kit import build_kit
 from src.tools.fabrication.kit_export import build_sheet_text, export_kit
 from src.tools.fabrication.kit_mass import areal_density_kg_m2
 from src.tools.fabrication.tubes import KitUnavailable, SparPlan
@@ -117,19 +118,52 @@ def test_dbox_areal_density_uses_the_chosen_sheet():
 
 
 # ------------------------------------------------------------------------------- matched designs ---
-def test_g1_hand_builds_with_a_ladder_dbox(designs):
-    kit = build_matched_kit(designs, "g1_hand")
-    assert kit.spar.dbox_thickness_m in DEFAULT_FABRICATION.dbox_sheet_thickness_m
+def test_g1_hand_needs_no_dbox_at_its_lever_end_under_the_gust(lever_end_designs):
+    """Task 17 group (d) (was "g1_hand builds with a ladder D-box"): under the V_C wing gust (Task 6) g1_hand at its
+    capacity levers' end takes a 24x20 root that passes aileron reversal bare, so `stiffen_spar` adds no D-box."""
+    kit = build_matched_kit(lever_end_designs, "g1_hand")
+    assert kit.spar.dbox_thickness_m is None and kit.spar.stiffness.passes
 
 
-def test_build_sheet_names_the_dbox_thickness(designs):
-    kit = build_matched_kit(designs, "g1_hand")
+def test_a_wing_failing_reversal_bare_builds_with_a_ladder_dbox(dbox_stand_in_kit_inputs, dbox_stand_in_designs):
+    """D-box stand-in (Task 17, coordinator ruling; `cad_helpers.DBOX_STAND_IN_SETTINGS`): saved g1_hand (the g1_hand_custom record since the master merge) with a softer
+    tube shear modulus fails reversal bare, and the ladder's sheet cures it (2.5 mm, d/dbox-standin-probe.log)."""
+    from tests.cad_helpers import _placed  # noqa: PLC0415
+
+    layout, airfoil, _, settings = dbox_stand_in_kit_inputs
+    design = dbox_stand_in_designs
+    kit = build_kit(design["g1_hand"][0], layout, airfoil, _placed(design, "g1_hand", layout), settings)
+    assert kit.spar.dbox_thickness_m == 0.0025 and kit.spar.dbox_thickness_m in settings.dbox_sheet_thickness_m
+
+
+def test_build_sheet_names_the_dbox_thickness(dbox_stand_in_kit_inputs, dbox_stand_in_designs):
+    """D-box stand-in (Task 17, coordinator ruling): see `test_a_wing_failing_reversal_bare_builds_with_a_ladder_dbox`."""
+    from tests.cad_helpers import _placed  # noqa: PLC0415
+
+    layout, airfoil, _, settings = dbox_stand_in_kit_inputs
+    design = dbox_stand_in_designs
+    kit = build_kit(design["g1_hand"][0], layout, airfoil, _placed(design, "g1_hand", layout), settings)
     sheet = build_sheet_text(kit, DEFAULT_FABRICATION, {})
     assert f"D-box sheet: {kit.spar.dbox_thickness_m * 1e3:g} mm balsa" in sheet
 
 
-def test_g1_hand_ladder_kit_nests_and_exports(designs, tmp_path):
-    """K-32: a kit that builds must also cut. g1_hand takes the 3 mm sheet, whose inset ribs once failed the kerf."""
-    kit = build_matched_kit(designs, "g1_hand")
+def test_g1_hand_ladder_kit_nests_and_exports(lever_end_designs, tmp_path):
+    """K-32 (no D-box): a kit that builds must also cut. Under the V_C gust g1_hand at its levers' end takes a bare
+    24x20 root, so no real kit takes the 3 mm sheet any more; the 3 mm kerf case is the stand-in row below."""
+    kit = build_matched_kit(lever_end_designs, "g1_hand")
+    assert kit.spar.dbox_thickness_m is None
     files = export_kit(kit, DEFAULT_FABRICATION, tmp_path)
+    assert files.sheets and "WR-03" in files.parts_csv.read_text()
+
+
+def test_g1_hand_3mm_dbox_kit_nests_and_exports(dbox_3mm_stand_in_kit_inputs, dbox_stand_in_designs, tmp_path):
+    """K-32 stand-in (Task 17; `cad_helpers.DBOX_3MM_STAND_IN_SETTINGS`): saved g1_hand with the carbon shear modulus
+    scaled until the ladder reaches its 3 mm sheet, whose inset ribs once failed the kerf; the kit must also cut."""
+    from tests.cad_helpers import _placed  # noqa: PLC0415
+
+    layout, airfoil, _, settings = dbox_3mm_stand_in_kit_inputs
+    design = dbox_stand_in_designs
+    kit = build_kit(design["g1_hand"][0], layout, airfoil, _placed(design, "g1_hand", layout), settings)
+    assert kit.spar.dbox_thickness_m == 0.003
+    files = export_kit(kit, settings, tmp_path)
     assert files.sheets and "WR-03" in files.parts_csv.read_text()

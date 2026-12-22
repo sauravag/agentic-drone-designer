@@ -58,6 +58,7 @@ from src.tools.aero_cad.layout import (
     SurfacePlanform,
     fuselage_radius_at,
 )
+from src.tools.aero_cad.root_blend import ROOT_FADE_END_ETA, ROOT_HOLD_ETA
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.belly_window import VIEW_COLUMN_SUFFIX, BellyWindow, belly_windows
 from src.tools.fabrication.fittings import CRUISE_MOTOR_NAME
@@ -93,7 +94,8 @@ CUT_MARGIN_M: Final[float] = 0.010  # cutting solids reach this far past the fac
 SPLIT_EPS: Final[float] = 1e-9  # a half exactly n x the panel limit splits into n segments, not n + 1
 PIECE_EPS_M3: Final[float] = 1e-9  # a boolean sliver below this volume is not a second piece of foam
 PLANE_TOL_M: Final[float] = 1e-7  # an end face lies on its section plane to this tolerance
-CHANNEL_ROLES: Final[frozenset[str]] = frozenset({"spar", "pin", "tail_spar"})  # tubes that run through the foam
+# Tubes that run through the foam: an EPP root sleeve is the widest tube there (its inserts sit inside a host).
+CHANNEL_ROLES: Final[frozenset[str]] = frozenset({"spar", "spar_sleeve", "pin", "tail_spar"})
 ROOT_FITTING_LABELS: Final[frozenset[str]] = frozenset({ROOT_PIN_BOSS_LABEL, "WL-PD", *NUT_PLATE_LABELS.values()})
 PAYLOAD_NAME: Final[str] = "payload"
 NOSE_LABEL: Final[str] = "FB-NOSE"
@@ -136,6 +138,13 @@ class _Panel:
     hinge_fraction: float
     control_eta: tuple[float, float]
     has_servo: bool = False
+    # The section at a panel station (the wing's blended root, `AircraftLayout.wing_section_at`; None: `airfoil`
+    # everywhere) and the stations where the blend law kinks, at which the core is lofted through an extra section.
+    section_of: Optional[Callable[[float], AirfoilShape]] = None
+    section_breaks: tuple[float, ...] = ()
+
+    def section_at(self, s_m: float) -> AirfoilShape:
+        return self.airfoil if self.section_of is None else self.section_of(s_m)
 
 
 @dataclass(frozen=True)
@@ -173,15 +182,31 @@ def _polygon(points: Sequence[tuple[float, float]]) -> bd.Wire:
     return bd.Wire.make_polygon([(x, y, 0.0) for x, y in points], close=True)
 
 
+def ruled_loft(wires: Sequence[bd.Wire]) -> bd.Solid:
+    """The ruled solid through `wires`: `Solid.loft` (build123d 0.14, where `Solid.make_loft` is deprecated and
+    delegates to it), or `Solid.make_loft` where `loft` does not exist yet (0.13); the same OCC loft either way."""
+    loft = getattr(bd.Solid, "loft", None)
+    if loft is None:
+        return bd.Solid.make_loft(wires, ruled=True)
+    return loft(wires, ruled=True)
+
+
 def _prism(panel: _Panel, span: tuple[float, float], outline: Outline) -> bd.Solid:
     """Ruled solid between the outline's polygons on the sections at the span's two stations."""
-    return bd.Solid.make_loft([_polygon(outline(s)).moved(panel.section(s)) for s in span], ruled=True)
+    return ruled_loft([_polygon(outline(s)).moved(panel.section(s)) for s in span])
 
 
 def _core(panel: _Panel, s0: float, s1: float) -> bd.Solid:
-    wires = [airfoil_face(panel.airfoil, panel.plan.chord_at(s)).outer_wire().moved(panel.section(s))
-             for s in (s0, s1)]
-    return bd.Solid.make_loft(wires, ruled=True)
+    """The segment's foam core: its sections ruled from `s0` to `s1`, through the blend law's kinks between them.
+
+    Across the fade (eta 0.10 to 0.40) the local thickness is chord x scale, both linear in span, so quadratic; the
+    ruled loft is linear between the fade's end sections, which overstates it by about dc x ds / 4 at mid-fade (dc,
+    ds: the relative chord and scale changes across the fade): about 0.25 % at x1.06 and 0.6 % at the x1.15 cap on a
+    taper-0.5 wing. The foam is thicker than the law there, so the channel keeps at least its wall (conservative)."""
+    inside = tuple(b for b in panel.section_breaks if s0 + FIT_EPS_M < b < s1 - FIT_EPS_M)
+    wires = [airfoil_face(panel.section_at(s), panel.plan.chord_at(s)).outer_wire().moved(panel.section(s))
+             for s in (s0, *inside, s1)]
+    return ruled_loft(wires)
 
 
 def _reach(ends: tuple[float, float], lo: float, hi: float) -> tuple[float, float]:
@@ -368,8 +393,14 @@ def _wing_panel(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan,
 
     def member_od(y_m: float) -> float:
         return spar_member_at(spar, y_m).od_m
+
+    def section_of(y_m: float) -> AirfoilShape:
+        return layout.wing_section_at(airfoil, y_m)
+    blended = layout.root_thickness_scale != 1.0
+    breaks = tuple(eta * layout.wing.semi_span_m for eta in (ROOT_HOLD_ETA, ROOT_FADE_END_ETA)) if blended else ()
     return _Panel(WING_PANEL_NAME, WING_MIRROR_NAME, layout.wing, airfoil, root_face, _flat_section(layout.wing),
-                  member_od, AILERON_HINGE_FRACTION, AILERON_ETA, has_servo=True)
+                  member_od, AILERON_HINGE_FRACTION, AILERON_ETA, has_servo=True,
+                  section_of=section_of if blended else None, section_breaks=breaks)
 
 
 def wing_panel_start_m(spar: SparPlan, settings: FabricationSettings) -> float:

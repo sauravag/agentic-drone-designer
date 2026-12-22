@@ -21,15 +21,22 @@ from src.tools.aero_cad.airfoil_geometry import load_airfoil  # noqa: E402
 from src.tools.as_built.closure import size_as_built  # noqa: E402
 from src.tools.fabrication.bolt_stock import BOLT_SIZES  # noqa: E402
 from src.tools.fabrication.pin_station import bolt_candidates, bolt_stations  # noqa: E402
-from tests.reference_designs import CASES  # noqa: E402
+from src.tools.as_built.agreement import KIT_BUILT_SOURCES  # noqa: E402
+from tests.reference_designs import CASES, LEVER_END_KNOBS  # noqa: E402
 
 RAPTOR_G1_CASES: tuple[str, ...] = ("g1", "g1_vtail")  # refused at WR-01 before the fallback ("model estimate")
+# Master merge: under the V_C wing gust (gust-flutter Task 6) the Raptor g1 builds no kit at the default knobs (its wing
+# spar is refused first); at its levers' end (root x1.06) it closes on its kit, cycle-resolved, with the M2.5 fallback
+# bolt (merge-logs/probe-refs.log, g1-kits-probe.log). g1_vtail settles on its kit at the defaults.
+RAPTOR_G1_KNOBS: dict[str, dict[str, float]] = {"g1": LEVER_END_KNOBS["g1"]}
 
 
 @pytest.mark.parametrize("case", RAPTOR_G1_CASES)
 def test_the_raptor_g1_references_close_on_their_kit(kit_closure_db: Path, case: str) -> None:
-    closed = size_as_built(CASES[case], None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, kit_closure_db)
-    assert closed.sizing.structure_source == "kit", closed.sizing.structure_source
+    closed = size_as_built(CASES[case], RAPTOR_G1_KNOBS.get(case), DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION,
+                           kit_closure_db)
+    assert closed.built is not None and closed.sizing.structure_source in KIT_BUILT_SOURCES, \
+        closed.sizing.structure_source
 
 
 def test_smaller_bolts_are_tried_only_after_every_m3_to_m5_candidate() -> None:
@@ -43,13 +50,16 @@ def test_smaller_bolts_are_tried_only_after_every_m3_to_m5_candidate() -> None:
 
 def test_a_refusal_after_the_fallback_pin_rod_says_it_was_tried() -> None:
     """Saved g1 on the Raptor at the tests' fitted pod: no bolt and pin pass, the 2 mm fallback rod included (its kit
-    builds only at its balanced station); the refusal says the fallback rod was tried too."""
+    builds only at its balanced station); the refusal says the fallback rod was tried too. Master merge: under the V_C
+    gust saved g1's wing spar is refused there before WR-01 ("no stock tube fits the wing at y = 0.510 m"), so the
+    WR-01 refusal is read on saved g2, refused at its root doubler with the fallback rod tried
+    (test_fabrication_kit.G2_PIN_REFUSAL)."""
     from src.tools.fabrication.spar_choice import kit_spar_plan  # noqa: PLC0415
     from src.tools.fabrication.tubes import FALLBACK_PIN_RODS_M, KitUnavailable  # noqa: PLC0415
     from tests.cad_helpers import _fitted_layout  # noqa: PLC0415
     from tests.reference_designs import saved_kit_design  # noqa: PLC0415
 
-    _, sizing, bom = saved_kit_design("g1")
+    _, sizing, bom = saved_kit_design("g2")
     layout = _fitted_layout(sizing, bom)
     with pytest.raises(KitUnavailable) as caught:
         kit_spar_plan(sizing, layout, load_airfoil(layout.airfoil), DEFAULT_FABRICATION)

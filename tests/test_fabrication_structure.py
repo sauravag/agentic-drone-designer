@@ -29,6 +29,8 @@ from src.tools.fabrication.wing_box_bosses import (
 from src.tools.fabrication.kit import KitUnavailable
 from src.tools.fabrication.kit_mass import kit_mass_items, kit_mass_kg
 from src.tools.fabrication.kit_pod import crutch_rails_fit
+from src.tools.fabrication.overwrap import size_overwrap
+from src.tools.fabrication.tail_boom import BoomTipMass, tail_boom_check, tail_boom_loads, tail_boom_ratio
 from src.tools.fabrication.tubes import (
     MIN_WEB_M,
     NO_PLATE_LOADS,
@@ -43,12 +45,7 @@ from src.tools.fabrication.tubes import (
     manoeuvre_dynamic_pressure_pa,
     plan_spar,
     plate_loads,
-    size_overwrap,
     size_pin,
-    BoomTipMass,
-    tail_boom_check,
-    tail_boom_loads,
-    tail_boom_ratio,
     torsion_stress_pa,
     tube_ratio,
 )
@@ -58,7 +55,7 @@ from src.tools.fabrication.pin_holes import pin_boss_width_m
 from src.tools.fabrication.wing_parts import wing_ribs
 from tests.cad_helpers import _fitted_layout, _synthetic_oml
 from tests.test_aero_cad import _synthetic_aero
-from tests.test_fabrication_kit import _build
+from tests.cad_helpers import _build
 
 SETTINGS = DEFAULT_FABRICATION
 POD_D_TOL_M = 0.001  # regression tolerance on the kit-aware pod diameter
@@ -144,10 +141,25 @@ def test_overwrap_layers_grow_with_moment():
         assert w.mass_kg == pytest.approx(expected)
 
 
-def test_overwrap_lap_grows_with_epoxy_shear_demand():
-    weak_glue = SETTINGS.model_copy(update={"epoxy_lap_shear_pa": 1e6})
+def test_overwrap_lap_is_sized_on_the_1000_psi_composite_row():
+    # Hand case (g2-like, 291.7 N·m on the 32x28 socket): 9 layers of 0.25 mm; wrap bending stress
+    # sigma = M (D/2) / I_wrap = 149.3155 MPa; lap = sigma n t FS / tau = 149.3155e6 x 9 x 0.25e-3 x 1.5 / 6.894757e6
+    # = 73.09 mm (> 2 OD = 64 mm), where the 15 MPa aluminium round-down gave 33.6 mm and left the 64 mm floor.
+    wrap = size_overwrap(G2_LIKE_MOMENT_NM, SOCKET_32, WIDE_GAP_M, SETTINGS)
+    assert wrap.layers == 9
+    assert wrap.lap_m == pytest.approx(0.073090, rel=1e-4)
+    assert wrap.lap_m == pytest.approx(149.3155e6 * 9 * 0.25e-3 * 1.5 / (1000.0 * 6894.757), rel=1e-5)
+    assert SETTINGS.epoxy_lap_shear_pa == pytest.approx(1000.0 * 6894.757)
+
+
+def test_a_user_epoxy_lap_shear_override_reaches_the_overwrap():
+    # Hand case: the g2-like wrap (9 layers, sigma 149.3155 MPa) at a user 3 MPa instead of the 6.894757 MPa default:
+    # lap = 149.3155e6 x 9 x 0.25e-3 x 1.5 / 3e6 = 167.97 mm, longer than the default's 73.09 mm by 6.894757 / 3.
+    weak_glue = SETTINGS.model_copy(update={"epoxy_lap_shear_pa": 3e6})
+    default = size_overwrap(G2_LIKE_MOMENT_NM, SOCKET_32, 10.0, SETTINGS)
     wrap = size_overwrap(G2_LIKE_MOMENT_NM, SOCKET_32, 10.0, weak_glue)
-    assert wrap.lap_m > 2 * SOCKET_32.od_m
+    assert wrap.lap_m == pytest.approx(149.3155e6 * 9 * 0.25e-3 * 1.5 / 3e6, rel=1e-5)
+    assert wrap.lap_m / default.lap_m == pytest.approx(6.894757e6 / 3e6, rel=1e-6)
 
 
 def test_overwrap_too_long_for_plate_gap_falls_back():
@@ -162,7 +174,10 @@ def test_overwrap_beyond_the_layer_cap_falls_back():
 
 def test_kit_has_an_overwrap_and_its_mass_counts(g1_kit):
     wrap = g1_kit.overwrap
-    assert wrap is not None and wrap.layers == 4  # Task 7: g1's kit (g2's refuses at WR-01; it took 9 layers)
+    # Task 7: g1's kit (g2's refuses at WR-01; it took 9 layers). Task 6 (Task 17 re-pin): 4 -> 6 layers, the socket
+    # and its overwrap carry the V_C gust's centreline moment. Master merge: saved g1 on the Raptor at root x1.06
+    # (conftest `kit_designs`): 5 layers (merge-logs/g1-kits-probe.log)
+    assert wrap is not None and wrap.layers == 5
     items = {i.name: i for i in kit_mass_items(g1_kit, SETTINGS)}
     assert items["OW-1"].mass_kg == pytest.approx(wrap.mass_kg)
     assert items["OW-1"].cg_m[1] == pytest.approx(0.0, abs=1e-9)
@@ -332,8 +347,13 @@ def test_g1_g2_still_build_kits_with_positive_margin(case, kit_designs, tmp_path
     assert result.kit is not None, result.kit_warning
     assert result.band.minimum <= result.static_margin <= result.band.maximum and result.static_margin > 0.0
     assert result.interference_count == 0
-    assert result.kit.overwrap.layers == {"g1": 4, "g2": 9}[case]  # g1 was 5 before the 2026-11-23 boom re-baseline
-    assert layout.fuselage_diameter_m == pytest.approx({"g1": 0.1658, "g2": 0.2701}[case], abs=POD_D_TOL_M)
+    # g1 was 5 before the 2026-11-23 boom re-baseline, 4 until Task 6's V_C gust moment on the socket (Task 17 re-pin)
+    # master merge: 5 on saved g1 on the Raptor at root x1.06 (merge-logs/g1-kits-probe.log)
+    assert result.kit.overwrap.layers == {"g1": 5, "g2": 9}[case]
+    # Task 6 (Task 17 re-pin): saved g1's kit pod widens 0.1658 -> 0.1809 m for its 6-layer gust overwrap
+    # (task17-logs/d/saved-g1-kit-probe.log). Master merge: saved g1 on the Raptor at root x1.06: 0.1650 m
+    # (merge-logs/rerun2)
+    assert layout.fuselage_diameter_m == pytest.approx({"g1": 0.1650, "g2": 0.2701}[case], abs=POD_D_TOL_M)
     assert kit_mass_kg(result.kit, SETTINGS) > 0.0
 
 
@@ -374,7 +394,10 @@ def test_kit_spar_plan_sizes_the_pin_for_the_root_torque(kit_designs, g1_hand_ki
     sizing, (layout, airfoil) = kit_designs["g1_hand"][0], g1_hand_kit_inputs[:2]
     spar = kit_spar_plan(sizing, layout, airfoil, SETTINGS)
     torsion = kit_spar_torsion(sizing, layout, SETTINGS)
-    torque = max(torsion.hover_torque_nm, torsion.flight_torque_at(spar.joint_y_m))
+    # Master merge: the gust-flutter branch's R31 pin also takes the V_C / V_Cmax gust torques (Task 6, `spar_gusts`),
+    # which govern on saved g1_hand (the design master moved this test to)
+    joint = spar.joint_y_m
+    torque = max(torsion.hover_torque_nm, torsion.flight_torque_at(joint), *(g.torque_at(joint) for g in torsion.gusts))
     station = spar.pin.chord_fraction  # g1_hand: 70 % (the first station), its lever to the M3 bolt at 47.5 %
     arm = abs(station - spar.bolt.chord_fraction) * layout.wing.chord_at(spar.joint_y_m)
     assert (station, spar.bolt.chord_fraction, spar.bolt.size.name) == (pytest.approx(0.70), pytest.approx(0.475), "M3")
@@ -527,7 +550,13 @@ def test_plate_loads_are_the_wing_shear_and_the_limit_lift(kit_designs):
     sizing = kit_designs["g2"][0]
     loads = plate_loads(sizing, SETTINGS)
     assert loads.down_n == pytest.approx(SETTINGS.n_limit * sizing.mtow_kg * 9.80665 / 2)
-    assert loads.shear_n == pytest.approx(max(loads.down_n, 2 * sizing.vtol_thrust_per_motor_n))
+    # Task 6: R27's shear takes the wing's up load factor, n_limit or the V_C/V_Cmax up-gust n, whichever is larger;
+    # on saved g2 the V_C gust governs (389.898 -> 511.499 N, task17-logs/full2/shard_ak.log), the down load does not
+    from src.tools.fabrication.tubes import design_gust_cases  # noqa: PLC0415
+    up_n = max(case.load_factor for case in design_gust_cases(sizing))
+    assert up_n > SETTINGS.n_limit
+    assert loads.shear_n == pytest.approx(max(up_n * sizing.mtow_kg * 9.80665 / 2, 2 * sizing.vtol_thrust_per_motor_n))
+    assert loads.shear_n == pytest.approx(511.4992265, rel=1e-8)
 
 
 def test_flight_dynamic_pressure_never_below_the_loiter_speed(kit_designs):
@@ -579,8 +608,10 @@ def test_vtail_boom_check_includes_motor_mass(vtail_g1):
 # Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
 G2_PACK_REFUSAL = "No laser kit: " + (  # fix round 2 (K-45): no wing bolt and pin pair passes
     "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5, then M2.5 at 27.5 to 50 % searched), passes; pin: no "
-    "station from 70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.50 (anti-rotation pin hole edge "
-    "distance 9.8 mm < 16.3 mm (e/d 1.50 < 2.5, ANC-18 2.9050)); the 2 mm fallback pin rod was tried too")
+    "station from 70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.49 (anti-rotation pin hole edge "
+    "distance 9.7 mm < 16.3 mm (e/d 1.49 < 2.5, ANC-18 2.9050)); the 2 mm fallback pin rod was tried too")
+# Task 6 (Task 17 re-pin): e/d 1.50 -> 1.49, the R31 pin takes the gust; master merge: Task 11c's wording (the M2.5
+# fallback bolt searched, the 2 mm fallback pin rod tried) with the gust's e/d
 
 
 def test_g2_packs_no_kit_and_says_why(kit_designs, tmp_path):

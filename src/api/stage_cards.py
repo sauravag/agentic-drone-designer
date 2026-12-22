@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Final, Literal, Mapping, Optional
 
+from src.agent.critic_text import AFTER_FLIGHT_KEY, AFTER_FLIGHT_LABEL
 from src.api.tables import cell_text
 from src.schemas.components import SelectedBOM
 from src.schemas.cost import CostEstimate
@@ -123,13 +124,20 @@ def _check_card(entry: Mapping[str, Any], title: str) -> StageCard:
     return StageCard("check", title, "fail" if failed else "ok", headline, lines, notes)
 
 
+def _check_title(entry: Mapping[str, Any], number: int) -> str:
+    """"Design check <n>", and for the pass SITL sent back "(after the simulated flight)" (Phase 4 carry M2): it shares
+    its iteration number with the pass before the flight (`critic_text.iteration_label`)."""
+    return f"Design check {number}" + (f" ({AFTER_FLIGHT_LABEL})" if entry.get(AFTER_FLIGHT_KEY) else "")
+
+
 def _critic_card(run_dir: Path) -> Optional[StageCard]:
-    """The live card: the last pass, or None when the log's last entry is missing or not an object."""
+    """The live card: the last pass, numbered by its position in the log as the history numbers it (a later pass can
+    share an iteration number); None when the log's last entry is missing or not an object."""
     log = read_json(run_dir / "critic_log.json")
     if not isinstance(log, list) or not log or not isinstance(log[-1], dict):
         logger.warning("critic_log.json in %s has no entries; no card", run_dir)
         return None
-    return _check_card(log[-1], f"Design check {int(log[-1].get('iteration', 0)) + 1}")
+    return _check_card(log[-1], _check_title(log[-1], len(log)))  # numbered as `critic_pass_cards` numbers it
 
 
 def critic_pass_cards(run_dir: Path) -> list[StageCard]:
@@ -145,7 +153,7 @@ def critic_pass_cards(run_dir: Path) -> list[StageCard]:
             logger.warning("critic_log.json in %s: entry %d is not an object; skipped", run_dir, position)
             continue
         try:
-            cards.append(_check_card(entry, f"Design check {position}"))
+            cards.append(_check_card(entry, _check_title(entry, position)))
         except Exception:  # one malformed entry costs its own card only
             logger.warning("critic_log.json in %s: entry %d is malformed; skipped", run_dir, position, exc_info=True)
     return cards
@@ -173,8 +181,26 @@ def _misses(attempt: Mapping[str, Any], limits: Mapping[str, float]) -> list[str
                         limits["max_steady_state_error"], "%")]
     checks.append(("transition altitude loss", attempt.get("transition_alt_loss_m"),
                    limits["max_transition_alt_loss_m"], "m"))
-    return [f"{name} {format_measure(value, unit)} (limit < {format_measure(limit, unit)})"
-            for name, value, limit, unit in checks if value is not None and value >= limit]
+    steps = [f"{name} {format_measure(value, unit)} (limit < {format_measure(limit, unit)})"
+             for name, value, limit, unit in checks if value is not None and value >= limit]
+    return steps + _gust_misses(attempt)
+
+
+def _gust_misses(attempt: Mapping[str, Any]) -> list[str]:
+    """The gust cases an attempt failed (gust-flutter: `AttemptResult.gust`, gated on safety only), with the reason the
+    score records; a case that held is not a miss, and an attempt flown without the gust leg has none."""
+    misses: list[str] = []
+    for score in attempt.get("gust") or []:
+        if not isinstance(score, Mapping) or score.get("passed"):
+            continue
+        name = f"gust case {score.get('case', '?')}"
+        if score.get("error"):
+            misses.append(f"{name}: not flown ({score['error']})")
+            continue
+        reasons = ((["bank or pitch outside the flown limits"] if score.get("attitude_limit_exceeded") else [])
+                   + (["stalled at the end of its window"] if score.get("stalled") else []))
+        misses.append(f"{name}: {' and '.join(reasons) or 'failed'}")
+    return misses
 
 
 def _attempt_text(attempt: Mapping[str, Any], limits: Mapping[str, float]) -> str:

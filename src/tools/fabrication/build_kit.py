@@ -4,6 +4,13 @@ Tubes (`TubePart.start_m` + `length_m` along the unit `axis`):
 - `SP-R1…`, `SP-L1…` spar members, one per `SparPlan` segment. The root member `SP-x1` runs from the centreline
   (inside its socket) to the first step; each inner member reaches min_insertion_diameters x its own OD inboard
   of its outer member's actual end (R18 bonded overlap; that end may be trimmed inboard of the step, see below).
+- `SP-x<k>-I<j>` bonded flush inserts (wing root capacity addendum, Task 6d), role `spar_insert`, on member k's line
+  from that member's own cut root end (the centreline for the root, through the socket; an outer member's R18 overlap
+  start past the rib-trimmed inner end) to the insert's planned outboard end. An insert that would reach the next
+  member's (trimmed) overlap is refused, never cut into a shared bore.
+- An EPP root sleeve (`SparSegment.sleeved`, user decision 2026-12-17): `SP-x1` is the sleeve (role `spar_sleeve`),
+  centreline to its end; `SP-x2` is the continuous next member, one piece from the centreline to its own end with no
+  R18 overlap (it is the sleeve's first insert, so it is not cut again as one).
 - `SK-R`, `SK-L` socket tubes on each wing's spar axis from the centreline to the skin joint (R14). They, and the
   spar roots inside them, meet the other side's pair in a mitre at the centreline (`MITRE_LABELS`).
 - R36 wing retention (`Kit.wing_bolt`): one M5 bolt per side from the wing-box plate's inner face into the nut
@@ -14,8 +21,9 @@ Tubes (`TubePart.start_m` + `length_m` along the unit `axis`):
 - One spar per tail panel, in the panel's own frame (`wing_parts.panel_point`): `TS-HR`, `TS-HL` horizontal-tail
   spars from the tail root (boom or fuselage skin, R20), `TS-V` fin spar from the fin start (top of `TM-1`, or the
   skin), `TS-VR`, `TS-VL` V-tail spars butting the root block `VR-1`'s faces, along each panel's dihedral; each the
-  surface's strength-sized stock (R35, `tail_spar_tubes`), out to the tip or to where the tail's depth stops admitting
-  it, short of the first rib too thin for its hole (the tail ribs' own rule). A tube's end faces are square to its
+  surface's strength-sized stock, stiffer where its gated flutter needs it (R35, `tail_spar_tubes`), out to the tip
+  or to where the tail's depth stops admitting it, short of the first rib too thin for its hole (the tail ribs' own
+  rule). A tube's end faces are square to its
   axis, which leans (taper), so a tail spar starts just far enough off its root surface for its rim to clear it.
 Linear stock (balsa, `stringer_density_kg_m3`): `ST-1…` stringers in the former notches from the first former
 after the firewall to the aft face of the last former; `LE-…` / `TE-…` strips per wing panel and tail panel.
@@ -31,11 +39,14 @@ Structural checks (R24-R35): the spar is sized against bending and torsion (`kit
 root torque, the tail boom is checked and the tail spars sized for each panel's load (R35), the plates get socket
 bosses when bearing or the downward web load needs them (and pin bosses when the pin needs them), and the centreline
 mitre gets its overwrap (`Kit.overwrap`), which must fit between the plates' (or bosses') inner faces. Part and tube
-labels are unique.
+labels are unique. The kit records the built airframe's gust and flutter checks (`Kit.structure`, Task 10): a flutter
+shortfall is reported there for the critic, never a refusal.
 """
 
 import dataclasses
+import functools
 import math
+import re
 from collections import Counter
 from dataclasses import dataclass
 from typing import Callable, Final, Mapping, Optional, Sequence
@@ -45,6 +56,7 @@ import build123d as bd
 from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.schemas.requirements import LAYOUT_LABELS
 from src.schemas.state import SizingOutput
+from src.schemas.structure import StructureChecks
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape, load_airfoil
 from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import (
@@ -98,28 +110,30 @@ from src.tools.fabrication.kit import (
     part_solid,
     tube_solid,
 )
-from src.tools.fabrication.rib_outline import camber_point, keeps_web, notched_profile
+from src.tools.fabrication.spar_inserts import (CutLengths, insert_host_label, insert_label, insert_notes,
+                                                spar_member_label)
+from src.tools.fabrication.rib_outline import camber_point
+from src.tools.fabrication.structure_checks import flutter_altitude_m, structure_checks, tail_members_from_tubes
+from src.tools.fabrication.tail_boom import BoomTipMass, tail_boom_check
+from src.tools.fabrication.tail_spars import tail_flutter_tried, tail_spar_tubes
 from src.tools.fabrication.tubes import (
     FIT_EPS_M,
-    BoomTipMass,
+    ROOT_SPAN_M,
     SparPlan,
     SparSegment,
     boom_tube,
-    depth_limit_m,
     plate_loads,
-    tail_boom_check,
 )
 from src.tools.fabrication.wing_parts import (
     has_root_block,
     panel_planform,
     panel_point,
     panel_start_m,
-    spar_depth_at,
     tail_panels,
     tail_ribs,
     TailSpars,
-    tail_spar_hole,
-    tail_spar_tubes,
+    first_rib_without_hole,
+    tail_spar_depth_end_m,
     clear_rib_stations,
     fin_mounts,
     panel_rib_stations,
@@ -141,6 +155,7 @@ from src.tools.fabrication.spar_choice import (
 )
 from src.tools.sizing.layouts import layout_spec
 from src.tools.structures.foam_impact import belly_pad_cap_m
+from src.units import MM_PER_M
 
 MAX_DOD_GROUP: Final[int] = 2
 KIT_GROUPS_REFUSAL: Final[str] = "laser-cut construction covers Group 1–2 designs only"
@@ -151,6 +166,9 @@ BOOM_END_PROPELLER: Final[str] = "pusher_boom_end"  # LayoutSpec.propeller of a 
 CLASH_VOLUME_M3: Final[float] = 1e-12  # solids sharing more than this volume intersect
 PIN_REACH_M: Final[float] = 0.020  # R18: pin end this far outboard of the root doubler
 MITRE_LABELS: Final[tuple[str, ...]] = ("SK-R", "SK-L", "SP-R1", "SP-L1")
+# Tubes that may start on the centreline: each wing's spar root, its inserts, a sleeve's continuous tube and the socket.
+CENTRELINE_ROLES: Final[frozenset[str]] = frozenset({"spar", "spar_insert", "spar_sleeve", "socket"})
+INSERT_LABEL: Final[re.Pattern[str]] = re.compile(r"^SP-([LR])(\d+)-I(\d+)$")  # `spar_inserts.insert_label`
 SIDES: Final[tuple[tuple[float, str], ...]] = ((1.0, "R"), (-1.0, "L"))
 LE_FRACTION: Final[float] = 0.0
 TE_FRACTION: Final[float] = 1.0
@@ -205,17 +223,92 @@ def _member_end(line: Line, spar: SparPlan, k: int, settings: FabricationSetting
     return min(seg.y_end_m, face - rim)
 
 
+def _member_tube(name: str, k: int, spar: SparPlan, line: Line, ends: Sequence[float],
+                 settings: FabricationSettings) -> TubePart:
+    """Member k as cut: the root from the centreline (a sleeve's as `spar_sleeve`); the continuous member through a
+    sleeve from the centreline too, with no overlap; any other member with its R18 overlap past the inner member's
+    actual (possibly trimmed) end."""
+    seg, label = spar.segments[k], spar_member_label(name, k)
+    if k == 0:
+        return _tube_on(label, "spar_sleeve" if seg.sleeved else "spar", seg.tube, line, ROOT_SPAN_M, ends[0])
+    inboard = spar.segments[k - 1]
+    if inboard.sleeved:  # it is the sleeve's first insert: one piece from where that insert starts
+        return _tube_on(label, "spar", seg.tube, line, inboard.inserts[0].y_start_m, ends[k])
+    overlap = settings.min_insertion_diameters * seg.tube.od_m
+    return _tube_on(label, "spar", seg.tube, line, ends[k - 1], ends[k], overlap)
+
+
+def _along_m(tube: TubePart, point: Vec3) -> float:
+    """Distance along `tube`'s axis from its start to `point`'s projection."""
+    return sum((p - s0) * a for p, s0, a in zip(point, tube.start_m, tube.axis))
+
+
+def _insert_tube(name: str, k: int, j: int, spar: SparPlan, line: Line, members: Sequence[TubePart]) -> TubePart:
+    """Insert j of member k from its host member's cut root end to its planned outboard end; refused when that end
+    reaches the next member's cut overlap (the rib trim can move it inboard of the plan's rule 7 limit)."""
+    host, insert = members[k], spar.segments[k].inserts[j]
+    label = insert_label(name, k, j)
+    tube = TubePart(label, "spar_insert", insert.tube, _along_m(host, line(insert.y_end_m)), host.start_m, host.axis)
+    nxt = members[k + 1] if k + 1 < len(members) and not spar.segments[k].sleeved else None
+    if nxt is not None and tube.length_m > _along_m(host, nxt.start_m) + FIT_EPS_M:
+        reach_mm = (tube.length_m - _along_m(host, nxt.start_m)) * MM_PER_M
+        raise KitUnavailable(f"spar insert {label} reaches into {nxt.label}'s overlap by {reach_mm:.1f} mm "
+                             f"(the rib at the step trims {host.label})")
+    return tube
+
+
+def _insert_tubes(name: str, spar: SparPlan, line: Line, members: Sequence[TubePart]) -> list[TubePart]:
+    """Every bonded insert (`_insert_tube`); a sleeve's first insert is the continuous member, cut as that member
+    (`_member_tube`)."""
+    return [_insert_tube(name, k, j, spar, line, members)
+            for k, seg in enumerate(spar.segments) for j in range(len(seg.inserts)) if not (seg.sleeved and j == 0)]
+
+
 def spar_tubes(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings) -> list[TubePart]:
+    """Each side's spar members, then their bonded inserts (module docstring)."""
     tubes: list[TubePart] = []
     for side, name in SIDES:
         line = _wing_line(layout, side, SPAR_CHORD_STATION)
         ends = [_member_end(line, spar, k, settings) for k in range(len(spar.segments))]
-        for k, seg in enumerate(spar.segments):
-            # R18: an inner member reaches its overlap past the outer member's actual (possibly trimmed) end
-            inboard = 0.0 if k == 0 else ends[k - 1]
-            overlap = 0.0 if k == 0 else settings.min_insertion_diameters * seg.tube.od_m
-            tubes.append(_tube_on(f"SP-{name}{k + 1}", "spar", seg.tube, line, inboard, ends[k], overlap))
+        members = [_member_tube(name, k, spar, line, ends, settings) for k in range(len(spar.segments))]
+        tubes += [*members, *_insert_tubes(name, spar, line, members)]
     return tubes
+
+
+def insert_cut_lengths(spar: SparPlan, tubes: Sequence[TubePart]) -> CutLengths:
+    """Each insert's cut length by (member, insert) index (the right side's; the left is its mirror); a sleeve's
+    first is the sleeve itself. The build sheet quotes these (`spar_inserts.insert_notes`)."""
+    by_label = {t.label: t for t in tubes}
+    name = SIDES[0][1]
+
+    def label(k: int, j: int) -> str:
+        return spar_member_label(name, k) if spar.segments[k].sleeved and j == 0 else insert_label(name, k, j)
+
+    return {(k, j): by_label[label(k, j)].length_m for k, seg in enumerate(spar.segments)
+            for j in range(len(seg.inserts))}
+
+
+def _meet_in_mitre(a: TubePart, b: TubePart) -> bool:
+    """Two wing tubes from opposite sides that both start on the centreline (R14)."""
+    on_line = all(t.role in CENTRELINE_ROLES and abs(t.start_m[1]) <= FIT_EPS_M for t in (a, b))
+    return on_line and a.axis[1] * b.axis[1] < 0.0
+
+
+def _insert_host(label: str, spar: SparPlan) -> Optional[str]:
+    """The kit part an insert label sits in (`spar_inserts.insert_host_label`); None for any other label."""
+    match = INSERT_LABEL.match(label)
+    if match is None:
+        return None
+    side, k, j = match.group(1), int(match.group(2)) - 1, int(match.group(3)) - 1
+    return insert_host_label(side, k, j, spar.segments[k].sleeved)
+
+
+def clash_exempt(a: TubePart, b: TubePart, spar: SparPlan) -> bool:
+    """Tube pairs that share volume by design, which a clash check skips: the two sides' centreline tubes meeting in
+    the R14 mitre (sockets, spar roots, root inserts, continuous tubes), and an insert against the part it sits in.
+    Same-side pairs (socket over root, sleeve over its continuous tube) are flush and never exempt, so an oversize
+    is a clash."""
+    return _meet_in_mitre(a, b) or _insert_host(a.label, spar) == b.label or _insert_host(b.label, spar) == a.label
 
 
 def socket_end_m(layout: AircraftLayout, spar: SparPlan) -> float:
@@ -240,25 +333,13 @@ def _socket_and_pins(layout: AircraftLayout, spar: SparPlan, fuselage: Sequence[
     return sockets + pins
 
 
-def _first_rib_without_hole(surface: SurfacePlanform, start_m: float, airfoil: AirfoilShape, tube: TubeStock,
-                            settings: FabricationSettings) -> Optional[float]:
-    """Station of the first rib too thin to carry the spar hole with the minimum web (the rule `tail_ribs`
-    drills by), or None when every rib carries it."""
-    for index, s in enumerate(panel_rib_stations(start_m, surface.semi_span_m)):
-        hole = tail_spar_hole(surface, airfoil, tube, index, s, settings)
-        if not keeps_web(notched_profile(airfoil, surface.chord_at(s), settings), hole, []):
-            return s
-    return None
-
-
 def _tail_spar(label: str, surface: SurfacePlanform, line: Line, root: float, below_m: float, tube: TubeStock,
                airfoil: AirfoilShape, settings: FabricationSettings) -> TubePart:
     """From just off the root surface (rim clear) out to the tip or where the depth stops admitting the tube, and
     short of the first rib without a hole (rim clear of its inner face, `below_m` inboard of its station)."""
-    depth = spar_depth_at(surface, airfoil, settings, root_doubler_m=None)
-    tip, radius = surface.semi_span_m, tube.od_m / 2.0
-    end = tip if depth(tip) >= tube.od_m - FIT_EPS_M else depth_limit_m(depth, tube.od_m, root, tip)
-    blocked = _first_rib_without_hole(surface, root, airfoil, tube, settings)
+    radius = tube.od_m / 2.0
+    end = tail_spar_depth_end_m(surface, root, tube, airfoil, settings)
+    blocked = first_rib_without_hole(surface, root, airfoil, tube, settings)
     if blocked is not None:
         end = min(end, blocked - below_m - _rim_clearance(line, root, end, radius))
     return _tube_on(label, "tail_spar", tube, line, root + _rim_clearance(line, root, end, radius), end)
@@ -403,7 +484,8 @@ def _dbox(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, setting
     chord = wing.chord_at(root)
     web_fraction = dbox_web_x_m(chord, spar_member_at(spar, root).od_m, settings) / chord
     faces = bd.Compound([_planform_face(wing, side, root, LE_FRACTION, web_fraction) for side in (1.0, -1.0)])
-    area_m2 = dbox_material_m2(spar, airfoil, wing.semi_span_m, wing.chord_at, settings)
+    area_m2 = dbox_material_m2(spar, airfoil, wing.semi_span_m, wing.chord_at, settings,
+                               section_of=functools.partial(layout.wing_section_at, airfoil))
     return CoverSurface("dbox_wing", "dbox", faces, area_m2)
 
 
@@ -470,12 +552,14 @@ def kit_surfaces(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilS
 
 # -------------------------------------------------------------------------------------------- API ---
 def stiffened_spar_plan(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
-                        settings: FabricationSettings, *, strict_pin: bool = True) -> SparPlan:
+                        settings: FabricationSettings, *, strict_pin: bool = True,
+                        fit_overwrap: bool = True) -> SparPlan:
     """The spar as `build_kit` plans it: `wing_spar_choice` (the lightest root that passes the whole chain, with
     the wing stiffness checks R43-R45), with the rib stations moved clear of the lift-boom clamps. Refused when the
     design has no cruise speed. `kit_spar_plan` stays strength-only. `strict_pin` as `kit_spar_plan` (False: a pin
-    no station takes sits at its best station; the kit build itself stays strict)."""
-    spar = wing_spar_choice(sizing, layout, airfoil, settings, strict_pin=strict_pin)
+    no station takes sits at its best station; the kit build itself stays strict); `fit_overwrap` as
+    `wing_spar_choice`."""
+    spar = wing_spar_choice(sizing, layout, airfoil, settings, strict_pin=strict_pin, fit_overwrap=fit_overwrap)
     if epp_kit.is_epp(sizing):
         return spar
     keep_out = lift_boom_keep_out(layout, settings, sizing.vtol_thrust_per_motor_n if layout.vtol_booms else None,
@@ -581,8 +665,11 @@ def kit_eligible(sizing: SizingOutput) -> bool:
 
 
 def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
-              components: Sequence[PlacedComponent], settings: FabricationSettings) -> Kit:
-    """The whole kit for a Group 1-2 design; raises `KitUnavailable` when any part cannot be made from stock."""
+              components: Sequence[PlacedComponent], settings: FabricationSettings, *,
+              fit_overwrap: bool = True) -> Kit:
+    """The whole kit for a Group 1-2 design; raises `KitUnavailable` when any part cannot be made from stock.
+    `fit_overwrap` False leaves the overwrap's fit between the wing-box plates unchecked: only the pod search's
+    overwrap-free counterfactual asks for that (`kit_pod.overwrap_free_pod_m`), never a kit that is exported."""
     if not kit_eligible(sizing):
         raise KitUnavailable(KIT_GROUPS_REFUSAL)
     spec = layout_spec(sizing.airframe_layout)
@@ -595,14 +682,14 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     kit_components = (*components, *columns)
     windows = belly_windows(components)
     boom_end = spec.propeller == BOOM_END_PROPELLER
-    spar = stiffened_spar_plan(sizing, layout, airfoil, settings)
+    spar = stiffened_spar_plan(sizing, layout, airfoil, settings, fit_overwrap=fit_overwrap)
     _check_tail_boom(sizing, layout, kit_components, boom_end, settings)
     tail = load_airfoil(TAIL_AIRFOIL_NAME)
     surfaces = kit_surfaces(sizing, layout, airfoil, tail, spar, settings)
     ribs = surfaces.parts
     loads = plate_loads(sizing, settings)
     fuselage = fuselage_parts(layout, spar, kit_components, settings, loads=loads)
-    overwrap = wing_box_overwrap(layout, spar, loads, settings)
+    overwrap = wing_box_overwrap(layout, spar, loads, settings, fit=fit_overwrap)
     trays = component_plates(kit_components, layout, settings, spar=spar)
     booms, boom_tubes = boom_parts(layout, spar, settings, components=kit_components,
                                    lift_thrust_n=sizing.vtol_thrust_per_motor_n)
@@ -627,8 +714,26 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
         foam, foam_notes = epp_kit.epp_foam(sizing, layout, (airfoil, tail), spar, surfaces.tail_members, parts,
                                             tubes, kit_components, settings)
         notes = (*notes, *foam_notes)
+        bonding = epp_kit.insert_notes(spar, settings, insert_cut_lengths(spar, tubes))
     else:
-        foam = ()
+        foam, bonding = (), insert_notes(spar, cut_lengths=insert_cut_lengths(spar, tubes))
     return Kit(parts=parts, tubes=tubes, linear=linear, covering=cover_with_windows(surfaces.covering, windows),
                spar=spar, joins=join_notes(parts), overwrap=overwrap,
-               wing_bolt=_wing_bolt(layout, spar, fuselage, settings), notes=notes, foam=foam, windows=windows)
+               wing_bolt=_wing_bolt(layout, spar, fuselage, settings), notes=(*notes, *bonding), foam=foam,
+               spar_insert_notes=bonding, windows=windows,
+               structure=_structure(sizing, layout, airfoil, tail, spar, surfaces, settings))
+
+
+def _structure(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, tail: AirfoilShape,
+               spar: SparPlan, surfaces: KitSurfaces, settings: FabricationSettings) -> StructureChecks:
+    """Task 10: the gust and flutter checks of what the kit built: its spar and tail members (sizing's EPP members,
+    else each surface's stock tube as the kit runs it, `tail_members_from_tubes`), at the flutter altitude; a gated
+    tail left short asks the spar choice that picked its members what it tried (Task 11 fix round 1)."""
+    if surfaces.tail_members:
+        members = surfaces.tail_members
+        tried = functools.partial(epp_kit.epp_tail_flutter_tried, sizing, settings, members)
+    else:
+        members = tail_members_from_tubes(layout, surfaces.tail_roots, tail, settings)
+        tried = functools.partial(tail_flutter_tried, sizing, layout, tail, settings)
+    return structure_checks(sizing, layout, airfoil, spar, members, settings, flutter_altitude_m(sizing),
+                            tail_fix_tried=tried)

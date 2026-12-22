@@ -8,15 +8,22 @@ from typing import Any, Callable, Final, Mapping, Optional
 
 from src.agent.explorer import AERO_CAD_STAGE
 from src.agent.critic import GROUP_UPPER_KG, FailureKind
+from src.agent.critic_text import gust_failures
+from src.agent.wing_levers import CapacityReading, levers_end_text
 from src.schemas.payload_catalog import booked_mass_power
 from src.schemas.state import CADArtifacts, SizingOutput
+from src.schemas.structure import FlutterRecord
 from src.tools.as_built.agreement import AGREEMENT_TOLERANCE
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE
 from src.tools.sizing import layouts
 from src.tools.sizing.reserve import RESERVE_MIN, installed_reserve
 from src.tools.sizing.topology import GROUP3_UPPER_KG, select_airframe
+from src.tools.structures.flutter import WING_SURFACE as WING
+from src.tools.structures.gust_basis import FLUTTER_MARGIN_ON_VD
+from src.tools.structures.gust_loads import GUST_RATING_CAVEAT
 from src.units import PERCENT
 from src.ui.agent_service import AgentRunView
+from src.ui.gust_presenters import rated_flight_text
 from src.ui.plain_labels import AIRFRAME_WORDS
 
 TECHNICAL_LABEL: Final[str] = "(technical)"
@@ -33,6 +40,7 @@ FAILURE_SENTENCES: Final[dict[str, str]] = {
     "neither_powertrain": "Neither battery-electric nor hybrid closes this mission.",
     "no_propulsion_match": "No motor and propeller in the catalogue match this aircraft; no sizing change can fix that.",
     "avionics_wiring": "The avionics cannot be wired or powered as specified (wiring, datalink or power module).",
+    "wing_capacity": "The wing spar cannot carry the gust at the root even with bonded inserts.",
     "other": "Sizing did not close.",
 }
 MASS_SPIRAL_TEMPLATE: Final[str] = ("ISR-Forge found no {propulsion} {airframe} that does {E:g} h with {P:g} kg: "
@@ -49,6 +57,8 @@ LD_BAND: Final[str] = f"±{LD_DEVIATION_TOLERANCE:.0%}"
 
 def failure_sentence(kind: str, view: AgentRunView) -> str:
     """The plain sentence for a failure kind; an unrecognised kind reads as "other"."""
+    if kind == "wing_capacity":
+        return _capacity_failure_sentence(view)
     if kind != "mass_spiral":
         return FAILURE_SENTENCES.get(kind, FAILURE_SENTENCES[DEFAULT_KIND])
     req = view.requirements
@@ -168,6 +178,121 @@ def _as_built_agreement(gate: Mapping[str, Any], view: AgentRunView) -> str:
     return "The laser-cut kit's built weight matches the sizing."
 
 
+WING_CAPACITY_LEAD: Final[str] = "The wing spar cannot carry the gust at the root even with bonded inserts: "
+# What each wing spar refusal cause means (`spar_insert_plan.CAPACITY_CAUSES`); a geometric cause quotes no multiplier.
+CAPACITY_CAUSE_WORDS: Final[dict[str, str]] = {
+    "strength": "it is too weak in bending", "torsion": "it fails in torsion", "no_tube_fits": "no stock tube fits",
+    "bond_length": "a bonded insert or sleeve has too little bond length",
+    "overlap_reach": "a bonded insert cannot reach far enough along its tube",
+    "sleeve_reach": "the bonded sleeve cannot reach far enough into the foam",
+    "socket": "no fuselage socket carries the centreline moment",
+    "insertion": "the spar does not reach far enough into its fuselage socket",
+    "overwrap_gap": "the centreline overwrap does not fit between the wing-box plates",
+}
+
+
+def _capacity_records(view: AgentRunView) -> list[Mapping[str, Any]]:
+    return [entry["wing_capacity"] for entry in view.critic_log if isinstance(entry.get("wing_capacity"), Mapping)]
+
+
+def _capacity_failure_sentence(view: AgentRunView) -> str:
+    """A stage refused on the wing spar (review minor 3): the lead sentence, then, from the last pass's lever record
+    in the critic log, the refusal's cause and, once no lever moves, where the levers ended."""
+    lead = FAILURE_SENTENCES["wing_capacity"]
+    records = _capacity_records(view)
+    if not records or "reading" not in records[-1]:
+        return lead
+    record = records[-1]
+    reading = CapacityReading(**record["reading"])
+    parts = [CAPACITY_CAUSE_WORDS[reading.cause]] if reading.cause in CAPACITY_CAUSE_WORDS else []
+    if not record.get("lever") and reading.refused:
+        parts.append(levers_end_text(reading))
+    return f"{lead.removesuffix('.')}: {'; '.join(parts)}." if parts else lead
+
+
+def _root_tried(view: AgentRunView) -> bool:
+    """Whether the run ever stepped the root (a "root" lever in the critic log)."""
+    return any("root" in str(record.get("lever", "")).split("+") for record in _capacity_records(view))
+
+
+def _wing_capacity(gate: Mapping[str, Any], view: AgentRunView) -> str:
+    """The kit's wing spar refusal (its multiplier or cause, from the CAD record), or the pod the overwrap grew."""
+    cad, sizing = view.cad, view.sizing
+    growth = None if sizing is None else sizing.overwrap_pod_growth
+    if gate.get("gated") is False or gate.get("status") == "not gated":
+        return "The wing spar carries the loads at the root."
+    if cad is not None and cad.wing_capacity_multiplier is not None:
+        return f"{WING_CAPACITY_LEAD}it needs ×{cad.wing_capacity_multiplier:.2f} its bending capacity."
+    if cad is not None and cad.wing_capacity_cause is not None:
+        return f"{WING_CAPACITY_LEAD}{CAPACITY_CAUSE_WORDS.get(cad.wing_capacity_cause, 'it is refused')}."
+    size = "" if growth is None else f" {growth.growth_m * 1e3:.1f} mm"
+    grew = f"The pod grew{size} for the centreline overwrap"
+    if gate.get("passed"):  # "would not": the forecast kept the root where it was (review minor 4)
+        return f"{grew}; a thicker wing root {'did' if _root_tried(view) else 'would'} not reduce it."
+    return f"{grew}; a thicker wing root is tried first."
+
+
+def _named(gate: Mapping[str, Any]) -> str:
+    """The gate's failed surfaces or cases (`GateResult.failed_cases`), e.g. "htail, vtail"."""
+    return ", ".join(str(case) for case in gate.get("failed_cases") or ()) or "see the technical detail"
+
+
+def _flutter(gate: Mapping[str, Any], view: AgentRunView) -> str:
+    """A gated surface short of the AEP-83 UL.8 margin on V_D (named with its figures), or an advisory estimate below
+    it (a warning)."""
+    margin = f"{FLUTTER_MARGIN_ON_VD:g} × the design dive speed"
+    if gate.get("gated") is False or gate.get("status") == "not gated":
+        if view.cad is None or view.cad.structure_checks is None:
+            return "Flutter: not assessed (no laser-cut kit)."
+        below = f"; an advisory estimate is below {margin} (a warning)" if gate.get("warned") else ""
+        return f"Flutter: every surface is outside NACA TN 4197's calibrated range (advisory estimates only){below}."
+    if not gate.get("passed"):
+        return _flutter_failure(gate, view, margin)
+    if gate.get("warned"):
+        return (f"Every gated surface clears {margin}; an advisory flutter estimate is below it (a warning, not a "
+                "failure).")
+    return f"Every surface clears {margin} for flutter (NACA TN 4197, estimate)."
+
+
+def _flutter_failure(gate: Mapping[str, Any], view: AgentRunView, margin: str) -> str:
+    """The short gated surfaces, each with its estimate against its requirement from the CAD record (the gate's names
+    alone when the record is not on the view)."""
+    names = tuple(str(case) for case in gate.get("failed_cases") or ())
+    subject = "The wing" if names == (WING,) else "A surface" if WING in names else "A tail surface"
+    checks = None if view.cad is None else view.cad.structure_checks
+    records = {} if checks is None else {r.surface: r for r in checks.flutter}
+    parts = [_flutter_figure(name, records.get(name)) for name in names]
+    return f"{subject} may flutter below {margin}: {', '.join(parts) or _named(gate)}."
+
+
+def _flutter_figure(name: str, record: Optional[FlutterRecord]) -> str:
+    if record is None:
+        return name
+    if record.note is not None:
+        return f"{name} (not assessed)"
+    return f"{name} ({record.flutter_speed_ms:.1f} m/s against {record.required_ms:.1f} m/s)"
+
+
+def _flight_gust(gate: Mapping[str, Any], view: AgentRunView) -> str:
+    """The SITL gust gate: held, breached (the case names), or not flown or not scored (never worded as a breach)."""
+    if gate.get("gated") is False or gate.get("status") == "not gated":
+        return "Gust and crosswind flight: not run."
+    rated = rated_flight_text(view.fcs)  # a gust-rated design flew its own rating (ruling 2026-12-20)
+    flown = "" if rated is None else f" ({rated}; {GUST_RATING_CAVEAT})"
+    if gate.get("passed"):
+        return f"The aircraft held the AUTO leg through the gust and crosswind cases{flown}."
+    breached, unflown = gust_failures(view.fcs)
+    if not breached and not unflown:  # no record with the gate (it was not kept): the gate's names, neutrally
+        return f"The gust and crosswind flight failed: {_named(gate)}."
+    count = len(unflown)
+    plural = "s" if count != 1 else ""
+    names = ", ".join(dict.fromkeys(c.case for c in unflown))
+    if not breached:  # never worded as a breach: nothing went past a limit (review, Task 15)
+        return f"{count} gust case{plural} could not be flown or scored ({names})."
+    held = f"The aircraft did not hold the AUTO leg through the gust or crosswind{flown}: {', '.join(breached)}"
+    return f"{held}; {count} more gust case{plural} could not be flown or scored ({names})." if count else f"{held}."
+
+
 def _pipeline(gate: Mapping[str, Any], view: AgentRunView) -> str:
     if gate.get("stage") == AERO_CAD_STAGE:
         return AERO_CAD_SENTENCE
@@ -176,8 +301,17 @@ def _pipeline(gate: Mapping[str, Any], view: AgentRunView) -> str:
 
 GATE_WRITERS: Final[dict[str, Callable[[Mapping[str, Any], AgentRunView], str]]] = {
     "static_margin": _static_margin, "lift_to_drag": _lift_to_drag, "collisions_and_group": _collisions_and_group,
-    "reserve": _reserve, "as_built_agreement": _as_built_agreement, "pipeline": _pipeline,
+    "reserve": _reserve, "as_built_agreement": _as_built_agreement, "wing_capacity": _wing_capacity,
+    "flutter": _flutter, "flight_gust": _flight_gust, "pipeline": _pipeline,
 }
+
+
+STRUCTURE_GATES: Final[tuple[str, ...]] = ("flutter", "flight_gust")  # their sentences show in the Critic tab
+
+
+def structure_gate_sentences(view: AgentRunView) -> list[str]:
+    """The flutter and flight-gust gates' sentences, in gate order; none for a record saved before them."""
+    return [gate_sentence(g, view) for g in view.gates if g.get("name") in STRUCTURE_GATES]
 
 
 def gate_sentence(gate: Mapping[str, Any], view: AgentRunView) -> str:

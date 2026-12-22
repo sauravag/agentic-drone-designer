@@ -523,6 +523,90 @@
           "not packed"
         ]
       ]
+    },
+    "structure": {
+      "columns": [
+        "Check",
+        "Result",
+        "Limit",
+        "Status"
+      ],
+      "rows": [
+        [
+          "Wing gust load factor at V_C (U 15.2 m/s, AEP-83 Ed. A v1, Ratification Draft 1 (2014) UL5.3)",
+          "n 8.61 at 18.0 m/s EAS (K_g 0.42, CS-VLA 341)",
+          "n_limit 4",
+          "sizes the spar"
+        ],
+        [
+          "Wing gust load factor at V_Cmax (U 7.6 m/s, AEP-83 Ed. A v1, Ratification Draft 1 (2014) UL5.3)",
+          "n 5.79 at 22.7 m/s EAS (K_g 0.42, CS-VLA 341)",
+          "n_limit 4",
+          "sizes the spar"
+        ],
+        [
+          "htail gust panel load vs R35 (governing)",
+          "gust 37.6 N (no balancing load)",
+          "R35 23.7 N",
+          "gust governs"
+        ]
+      ]
+    },
+    "gust_flight": {
+      "columns": [
+        "Plant",
+        "Case",
+        "Peak bank",
+        "Pitch range",
+        "Stall at window end",
+        "Pass",
+        "In-pulse max alpha (characterised)",
+        "After the pulse (characterised)",
+        "Track recovery (characterised; 3 s reference, not gated)",
+        "Altitude recovery (characterised; 3 s reference, not gated)",
+        "Note"
+      ],
+      "rows": [
+        [
+          "nominal",
+          "vertical_gust",
+          "0.2° (limit ±45°)",
+          "-2.3° to 10.5° (limits -20° to 20°)",
+          "no (stall alpha 8.84°)",
+          "yes",
+          "32.8°",
+          "alpha peak 6.9°, 0.00 s above stall",
+          "not settled in 6.0 s (residual 0.06 m)",
+          "5.79 s",
+          ""
+        ],
+        [
+          "nominal",
+          "lateral_gust",
+          "6.4° (limit ±45°)",
+          "1.5° to 7.8° (limits -20° to 20°)",
+          "no (stall alpha 8.84°)",
+          "yes",
+          "4.1°",
+          "alpha peak 5.8°, 0.00 s above stall",
+          "not settled in 6.0 s (residual 0.15 m)",
+          "1.59 s",
+          ""
+        ],
+        [
+          "nominal",
+          "crosswind",
+          "3.5° (limit ±45°)",
+          "3.6° to 4.4° (limits -20° to 20°)",
+          "no (stall alpha 8.84°)",
+          "yes",
+          "3.6°",
+          "alpha peak 3.8°, 0.00 s above stall",
+          "not settled in 6.0 s (residual 0.33 m)",
+          "5.08 s",
+          ""
+        ]
+      ]
     }
   },
   "texts": {
@@ -545,7 +629,15 @@
     "cost_warnings": [
       "4 lines are not priced"
     ],
-    "critic_note": "Critic: bounded rule-table steps are applied."
+    "critic_note": "Critic: bounded rule-table steps are applied.",
+    "structure_estimates": [
+      "Flutter speeds are NACA TN 4197 (Martin, 1958) Eq. 18 estimates, a 'crude' bending-torsion criterion. Its Fig. 4 is calibrated on missile-fin panels of aspect ratio 0.5–3 and t/c 1–10 %; UAV wing panels usually lie above that range (the underlying Theodorsen-Garrick formula is for high-AR wings, but the empirical calibration is not). A surface outside the range is an advisory estimate and never fails the flutter gate.",
+      "The flutter requirement is AEP-83 Ed. A v1, Ratification Draft 1 (2014) UL.8's margin of 1.22 V_D, compared as true airspeed at the checked altitude.",
+      "The vertical tail's gust alleviation K_gt (CS-VLA 443) falls back to its upper bound 0.88 when no yaw radius of gyration can be estimated (conservative).",
+      "The horizontal tail's gust increment uses a downwash factor of 1 (1 - dε/dα): no downwash model exists (conservative).",
+      "Gust velocities are AEP-83 Ed. A v1, Ratification Draft 1 (2014) UL5.3 values, ±15.2 m/s at V_C and ±7.6 m/s at V_Cmax (later editions are not public)."
+    ],
+    "gust_characterisation": "Characterisation, not limits (AEP-83 Ed. A v1, Ratification Draft 1 (2014) UL47.4: 'characterise' the gust response): the in-pulse alpha, the alpha peak after the pulse with its time above the stall alpha, and the track and altitude recovery times are reported only. A case fails only on bank or pitch outside the flown limits, or a stall still present at the end of the window. The recovery reference is the SRS 4.4 settling time, 3 s. The vertical and lateral gusts are AEP-83 Ed. A v1, Ratification Draft 1 (2014) UL5.3's 15.2 m/s 1-cosine gusts at V_C with a 12.5-chord gradient (CS-VLA 333(c)); the 10 kt crosswind is borrowed from CS-VLA 233(a) (no small-UAS value exists) and is not scaled by a gust rating."
   },
   "report_markdown": "# Design report: G1 demo\n\nRun `20261219T101500Z-g1-demo` · converged\n\n## Executive summary\n\nA short narrative with **bold** text.\n\n| Item | Value |\n|---|---|\n| MTOW | 4.55 kg |\n| Span | 2.20 m |\n\n- First point\n- Second point\n\n> A quoted note\n\n&lt;img src=x onerror=alert(1)&gt;\n\n\\[x\\](javascript:alert(1))\n",
   "files": [

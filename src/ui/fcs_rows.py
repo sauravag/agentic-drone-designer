@@ -5,6 +5,7 @@ from typing import Final, Optional
 from src.schemas.state import FCSArtifacts, PlantCaseResult
 from src.tools.flight_control.runtime import (MAX_OVERSHOOT, MAX_SETTLING_S, MAX_STEADY_STATE_ERROR,
                                               MAX_TRANSITION_ALT_LOSS_M)
+from src.ui.gust_presenters import gust_summary_row
 
 WORST_PLANT_LABEL: Final[str] = ", worst plant"  # suffix for step rows that hold the worst over the plants
 # BOM row label -> the avionics role whose named estimate (ruling R3) a part without a published draw counts at.
@@ -33,7 +34,8 @@ def fcs_rows(fcs: FCSArtifacts) -> list[dict[str, str]]:
         rows.append({"Check": f"Worst case (of {names})", "Result": fcs.governing_case, "Limit": "",
                      "Pass": "yes" if fcs.passed else "no"})
         rows += [_plant_row(c) for c in fcs.perturbation_cases]
-    return rows
+    gust = gust_summary_row(fcs)  # a record flown without the gust cases has none (gust-flutter Task 16)
+    return rows if gust is None else [*rows, gust]
 
 
 def _plant_row(case: PlantCaseResult) -> dict[str, str]:

@@ -36,7 +36,11 @@ PARSING_NOTE_CASES = [
      {"Payload SIYI ZT6: unstated": ("payload_model", "payload_mass_kg", "payload_power_w"),
       "Payload sensor 'sar' ignored": ("payload_model",)}),
     ({"payload_model": "Acme X9"}, {"Payload 'Acme X9' is not in the catalogue": ("payload_model",)}),
-    ({"payload_sensor": "no_such_sensor"}, {"Payload power not stated and no catalog match": ("payload_power_w",)}),
+    # master merge: since payload placement a stated sensor type is validated (an unknown one is a clarification,
+    # `test_an_unknown_sensor_type_is_a_clarification_not_a_crash`), so no catalogue match is a payload heavier than the
+    # heaviest class (45 kg)
+    ({"payload_mass": _units()["payload_mass"].model_copy(update={"value": 46.0})},
+     {"Payload power not stated and no catalog match": ("payload_power_w",)}),
     ({}, {"Payload power not stated: ": ("payload_power_w",)}),
     ({"cruise_speed": None}, {"Cruise speed not stated": ("cruise_speed_ms",)}),
     ({"launch_method": "hand", "vtol_required": True}, {"Both a hand launch and VTOL": ("launch_method",)}),
@@ -61,3 +65,11 @@ def test_every_note_parsing_can_write_maps_to_its_fields(catalog):
         assert {s for s in expected if any(n.startswith(s) for n in outcome.assumptions)} == set(expected), (
             changes, outcome.assumptions)
     assert exercised == {start for _, expected in PARSING_NOTE_CASES for start in expected}
+
+
+def test_an_unknown_sensor_type_is_a_clarification_not_a_crash(catalog):
+    """Master merge: a sensor type the catalogue does not know reached `payload_mount.custom_mount` through the payload
+    matcher and raised a KeyError before the requirement's own validation could ask; it now matches no class and the
+    parse returns the clarification that names the field."""
+    outcome = parsing.to_requirements(SRS_DRAFT.model_copy(update={"payload_sensor": "no_such_sensor"}), catalog)
+    assert outcome.clarification is not None and "payload_sensor_type" in outcome.clarification

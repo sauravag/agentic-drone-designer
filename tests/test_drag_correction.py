@@ -350,3 +350,21 @@ def test_the_closure_explorers_powertrain_flip_drops_the_correction(monkeypatch:
     kept = [knobs for propulsion, knobs in seen if propulsion == "electric"]
     assert len(flipped) == 1 and CD0_CORRECTION_KEY not in flipped[0]
     assert len(kept) > 1 and all(knobs.get(CD0_CORRECTION_KEY) == 0.006 for knobs in kept)
+
+
+# Task 18 (coordinator ruling): the correction is measured on the design the iteration built, so the reason names the
+# pod it was packed on (g1's full run measured it on a 197.8 mm kit-less pod; task18-logs/runs/g1_podfix).
+G1_ITERATION_1_POD_M = 0.19777197148326867
+
+
+def test_the_reason_names_the_pod_the_drag_was_measured_on() -> None:
+    sizing, aero, overrides = _scenario(0.0266)
+    measured = measure_drag_correction(_ld_gate_for(sizing, aero), sizing, aero, overrides, pod_m=G1_ITERATION_1_POD_M)
+    assert measured is not None and measured.reason == "VSPAERO CD0 0.0266 vs sizing 0.0165 on the 197.8 mm pod as packed"
+
+
+def test_the_critic_reads_the_pod_as_packed() -> None:
+    from src.agent import critic_node  # noqa: PLC0415
+    cad = typing.cast(typing.Any, dataclasses.make_dataclass("Cad", ["fuselage_diameter_m"])(G1_ITERATION_1_POD_M))
+    assert critic_node.packed_pod_m({"cad_artifacts": cad}) == G1_ITERATION_1_POD_M
+    assert critic_node.packed_pod_m({}) is None

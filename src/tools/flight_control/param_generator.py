@@ -342,6 +342,7 @@ def sitl_overrides() -> ParamSet:
         "GCS_PID_MASK": 3,  # stream roll+pitch PID_TUNING for the report
         "STAB_PITCH_DOWN": 0,  # FBWA stick maps exactly onto the pitch demand during the doublets
         "FLTMODE_CH": 16,  # park the RC mode switch on an unused channel; the GCS commands modes
+        "STICK_MIXING": 0,  # the AUTO gust leg ignores the (centred) sticks: the response is the autopilot's alone
     }
 
 

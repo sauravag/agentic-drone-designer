@@ -34,13 +34,16 @@ FORCE_NEEDING_6MM_PLAIN = 0.95 * PIN_ALLOW * 0.006 * THINNEST_PIN_SHEET_M
 # Task 7 (K-40..K-45): matched g1's 4 mm pin on master 1b5fc51 sat at 70 % chord, where its root doubler gives
 # e/d 1.22. Its wing bolt is now an M3 at 37.5 % chord (the M5 at 47.5 % broke the sourced e/d) and its pin passes at
 # 45 % on the 3 mm rod, the load being the root torque (11.2525 N x 45 % chord) over the 7.5 % chord lever to the bolt.
-# Payload placement Phase A Task 5 (4197bd1): the internal payload's feed runs from the constant section, so g1's wiring
-# and MTOW drop 0.26 % (4.2779 -> 4.2670 kg) and the root torque with them (11.2525 -> 11.2246 N).
-# Task 11c: G1 carries the NextVision Raptor (3.18 kg); its root is too shallow for the M3's and the 3 mm rod's holes
-# at e/d 2.5, so it takes the fallbacks: an M2.5 at 42.5 % and a 2 mm pin at 55 %, 29.946 N over the 12.5 % chord lever.
-G1_BOLT = BoltPlan(M2_5, 0.425)
-G1_PIN = PinPlan(rod_m=0.002, load_n=pytest.approx(29.945991503, rel=1e-6), plate_boss=False, root_boss=False,
-                 chord_fraction=0.55)
+# Task 17 group (d): g1 at its capacity levers' end (root x1.06, LEVER_END_KNOBS; at the default knobs the V_C gust
+# refuses its kit). Was M3 at 37.5 % and a 3 mm pin at 45 % carrying 11.252450677 x 0.45 / 0.075 N (67.51 N) on the
+# default-knob g1; measured on the lever-end g1, task17-logs/d/g1-pin-probe.log (M3 at 47.5 %, 3 mm pin at 40 %,
+# 67.45394108207121 N). Master's payload placement: Task 5 (wiring from the constant section) and Task 11c (G1 on the
+# NextVision Raptor: on the default-knob g1 the WR-01 fallbacks, an M2.5 at 42.5 % and a 2 mm pin at 55 %, 29.946 N).
+# Master merge: the Raptor g1 at its lever end (3.1812 kg) takes the M2.5 fallback bolt at 47.5 % and the stock 3 mm
+# pin at 40 % (merge-logs/g1-kits-probe.log)
+G1_BOLT = BoltPlan(M2_5, 0.475)
+G1_PIN = PinPlan(rod_m=0.003, load_n=pytest.approx(49.6111543374734, rel=1e-6), plate_boss=False,
+                 root_boss=False, chord_fraction=0.4)
 
 
 def square_face(side_m: float) -> bd.Face:
@@ -53,10 +56,10 @@ def test_pin_ladder_reaches_new_rods_plain_first():
     assert plan.rod_m == 0.006 and not (plan.plate_boss or plan.root_boss)
 
 
-def test_g1_pin_passes_at_its_chosen_station(designs):
+def test_g1_pin_passes_at_its_chosen_station(lever_end_designs):
     """Task 7 (K-40 rewrites "g1's pin unchanged"): g1's pin passes edge distance, net section and bearing at its
     chosen station."""
-    kit = build_matched_kit(designs, "g1")
+    kit = build_matched_kit(lever_end_designs, "g1")
     assert (kit.spar.bolt, kit.spar.pin) == (G1_BOLT, G1_PIN)
     _assert_built_pin_holes_meet_the_edge_distance(kit)  # fix round 1 (I1): measured on the built parts
 
@@ -70,7 +73,10 @@ def test_a_pin_passes_at_its_chosen_station(designs):
     pin = kit.spar.pin
     assert kit.spar.bolt == BoltPlan(M3, 0.475)  # Task 7 (K-45): the smallest stock bolt at R36's station
     assert pin.chord_fraction == pytest.approx(0.55) and pin.rod_m == pytest.approx(0.003)
-    assert pin.load_n == pytest.approx(37.730686, rel=1e-6)
+    # Task 17: g1_epp_hand at its gust rating (conftest `designs`) and the pin loaded by the rated V_C gust torque too
+    # (Task 6): 37.730686 -> 72.870584 N at 9.1 m/s (task17-logs/b3/dep1.log) -> 72.895334 N at 9.0 m/s (density at its
+    # fixed point; task17-logs/density/), at the same 55 % station
+    assert pin.load_n == pytest.approx(72.89533412114123, rel=1e-6)
     assert not (pin.plate_boss or pin.root_boss)
     _assert_built_pin_holes_meet_the_edge_distance(kit)  # fix round 1 (I1/C1): was e/d 1.08 by a lightening hole
 
