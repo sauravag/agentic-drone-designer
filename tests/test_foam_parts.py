@@ -37,6 +37,7 @@ from src.tools.fabrication.rib_outline import camber_point
 from src.tools.sizing.errors import SparTubeError
 from src.tools.fabrication.wing_parts import (AILERON_HINGE_FRACTION, SERVO_CHORD_FRACTION, TAIL_HINGE_FRACTION,
                                               panel_planform, panel_start_m, spar_member_at)
+from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.cad_helpers import (RAPTOR_EPP_LIGHT_PUSHER_RATING_MS, RAPTOR_EPP_PUSHER_RATING_MS, EppCase, _synthetic_aero,
                                _synthetic_oml, epp_case)
 
@@ -559,7 +560,7 @@ LONG_POD_M = 1.1  # the gimbal bay (4 % of the length aft of the tip) then start
 def test_nose_block_covers_the_nose_tip_of_a_long_pod(tractor: EppCase, pusher: EppCase) -> None:
     for case in (tractor, pusher):
         sizing = case.sizing
-        long = layout_from_sizing(sizing, 0.30, case.layout.fuselage_diameter_m, LONG_POD_M,
+        long = layout_from_sizing(sizing, 0.30, PodShape.round_pod(case.layout.fuselage_diameter_m, LONG_POD_M),
                                   propeller_diameter_m=case.bom.cruise_propeller.diameter_m)
         gimbal = components.payload(case.bom, long)
         assert gimbal.x_min > SETTINGS.epp_nose_block_length_m  # the bay starts aft of a block-length from the tip

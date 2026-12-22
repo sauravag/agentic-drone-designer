@@ -24,6 +24,7 @@ from src.tools.fabrication.fittings import VOLUME_EPS_M3  # noqa: E402
 from src.tools.fabrication.fuselage_parts import STRINGER_COUNT  # noqa: E402
 from src.tools.fabrication.kit import Kit, KitPart, LinearStock, part_solid  # noqa: E402
 from src.tools.fabrication.kit_export import build_sheet_text  # noqa: E402
+from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.cad_helpers import _fitted_layout, real_components  # noqa: E402
 from src.tools.aero_cad.belly_landing import pad_crushed_volume_m3  # noqa: E402
 from src.tools.fabrication.belly_window import belly_windows  # noqa: E402
@@ -222,7 +223,7 @@ def test_a_window_off_the_axis_splits_the_stringers_under_it() -> None:
 def test_the_view_column_reaches_past_the_thickest_belly_pad(windowed: Built) -> None:
     """M2: the column runs below the skin plus the pad cap, also on a pod thinner than twice the cap."""
     _, layout, placed = windowed
-    thin = dataclasses.replace(layout, fuselage_diameter_m=0.06)  # radius 30 mm < the 40 mm pad cap
+    thin = dataclasses.replace(layout, pod=PodShape.round_pod(0.06, layout.fuselage_length_m))  # radius 30 mm < the 40 mm pad cap
     for pod in (layout, thin):
         column = view_columns(placed, pod)[0]
         bottom = column.center_m[2] - column.size_m[2] / 2.0

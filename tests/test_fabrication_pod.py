@@ -26,6 +26,7 @@ from src.tools.fabrication.rib_outline import rect_face
 from src.tools.fabrication.wing_box_bosses import BOSS_LABELS
 from src.tools.fabrication.overwrap import size_overwrap
 from src.tools.fabrication.tubes import MIN_WEB_M, NO_PLATE_LOADS, PinPlan, plate_loads
+from src.tools.sizing.pod_shape import PodShape
 from tests.reference_designs import saved_kit_design
 
 SETTINGS = DEFAULT_FABRICATION
@@ -38,7 +39,7 @@ AREA_TOL_M2 = 1e-9
 def _layout(kit_designs, case: str, diameter_m: float, station: float = DEFAULT_WING_STATION):
     sizing, bom = kit_designs[case]
     length = components.required_fuselage_length_m(sizing, bom, diameter_m)
-    return layout_from_sizing(sizing, station, diameter_m, length)
+    return layout_from_sizing(sizing, station, PodShape.round_pod(diameter_m, length))
 
 
 def _floor(kit_designs, case: str, diameter_m: float, station: float = DEFAULT_WING_STATION) -> float:

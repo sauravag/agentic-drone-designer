@@ -21,6 +21,7 @@ from src.tools.fabrication.build_kit import stiffened_spar_plan
 from src.tools.fabrication.spar_choice import clear_spar_choice_cache, wing_spar_choice
 from src.tools.fabrication.tubes import InsertionRefusal, KitUnavailable
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from src.tools.sizing.pod_shape import PodShape
 from tests.cad_helpers import _fitted_layout
 from tests.reference_designs import (G1_CUSTOM_PAYLOAD, KIT_VARIANT_KNOBS, KIT_VARIANTS, LEVER_END_KNOBS,
                                      saved_kit_design)
@@ -60,8 +61,9 @@ def test_the_pod_search_and_the_kit_pick_the_same_root_for_g1_kit(g1_kit: tuple)
     sizing, bom, diameter = g1_kit
     built: list[float] = []
     for station in POD_STATIONS:
-        layout = layout_from_sizing(sizing, station, diameter,
-                                    components.required_fuselage_length_m(sizing, bom, diameter))
+        layout = layout_from_sizing(sizing, station,
+                                    PodShape.round_pod(diameter,
+                                                       components.required_fuselage_length_m(sizing, bom, diameter)))
         airfoil = load_airfoil(layout.airfoil)
         try:
             kit = wing_spar_choice(sizing, layout, airfoil, S)  # strict, as build_kit
@@ -123,7 +125,9 @@ def two_root_g1_hand() -> tuple[Any, Any, Any]:
     # master merge: the old saved g1_hand record (g1_hand_custom since payload placement Task 11c), the stand-in's
     sizing, bom = saved_kit_design("g1_hand_custom")[1:]
     diameter = kit_pod.kit_fuselage_diameter_m(sizing, bom, S) + TWO_ROOT_POD_EXTRA_M
-    layout = layout_from_sizing(sizing, 0.30, diameter, components.required_fuselage_length_m(sizing, bom, diameter))
+    layout = layout_from_sizing(sizing, 0.30,
+                                PodShape.round_pod(diameter,
+                                                   components.required_fuselage_length_m(sizing, bom, diameter)))
     return sizing, layout, load_airfoil(layout.airfoil)
 
 

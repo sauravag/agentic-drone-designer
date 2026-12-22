@@ -32,6 +32,7 @@ from src.tools.electrical.placement import AvionicsPlacementError
 from src.tools.fabrication.build_kit import kit_eligible
 from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
 from src.tools.sizing.layouts import PusherBoomClearanceError
+from src.tools.sizing.pod_shape import PodShape
 
 logger = logging.getLogger(__name__)
 
@@ -145,7 +146,7 @@ class _Search:
         self.reasons[type(exc).__name__] = str(exc)
 
     def _layout(self, station: float) -> AircraftLayout:
-        return layout_from_sizing(self.sizing, station, self.min_diameter, self.min_length,
+        return layout_from_sizing(self.sizing, station, PodShape.round_pod(self.min_diameter, self.min_length),
                                   propeller_diameter_m=self.bom.cruise_propeller.diameter_m)
 
     def _clear_station_near(self, station: float) -> Optional[float]:

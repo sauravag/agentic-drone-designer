@@ -10,8 +10,6 @@ import math
 from dataclasses import dataclass
 from typing import Final, Optional
 
-import numpy as np
-
 from src.schemas.state import SizingOutput, TailSurface
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape
 from src.tools.aero_cad.root_blend import section_at
@@ -39,6 +37,8 @@ from src.tools.sizing.layouts import (  # noqa: F401  (re-exported for the kit)
     trapezoid_mac_m,
     trapezoid_root_chord_m,
 )
+from src.tools.sizing.pod_record import sized_pod
+from src.tools.sizing.pod_shape import POD_PROFILE, PodShape
 
 WING_DIHEDRAL_DEG: Final[float] = 3.0
 WING_STATION_BOUNDS: Final[tuple[float, float]] = (0.10, 0.70)
@@ -48,9 +48,8 @@ WING_STATION_SCAN: Final[tuple[float, ...]] = (0.15, 0.20, 0.25, 0.35, 0.40, 0.4
 VERTICAL_DIHEDRAL_DEG: Final[float] = 90.0  # a tail surface at this dihedral is a fin
 
 
-# Pod profile (x/L, d/D) between the nose and tail points: long constant section for internal bays.
 NOSE_BAY_START_FRACTION: Final[float] = 0.04  # the payload (gimbal) bay starts this far aft of the nose
-FUSELAGE_PROFILE: Final[tuple[tuple[float, float], ...]] = ((0.15, 0.90), (0.25, 1.00), (0.80, 1.00), (0.95, 0.50))
+FUSELAGE_PROFILE: Final[tuple[tuple[float, float], ...]] = POD_PROFILE  # (x/L, share of the full section)
 CONSTANT_SECTION_FRACTION: Final[float] = 0.55  # full-diameter part of the pod (0.25 L - 0.80 L)
 # Where the full-diameter section starts and ends, as fractions of the pod length (from FUSELAGE_PROFILE).
 FUSELAGE_CONSTANT_SECTION: Final[tuple[float, float]] = (FUSELAGE_PROFILE[1][0], FUSELAGE_PROFILE[2][0])
@@ -150,8 +149,7 @@ class PropellerStation:
 
 @dataclass(frozen=True)
 class AircraftLayout:
-    fuselage_length_m: float
-    fuselage_diameter_m: float
+    pod: PodShape
     wing: SurfacePlanform
     tail_surfaces: tuple[PlacedTailSurface, ...]
     tail_booms: tuple[Boom, ...]
@@ -163,6 +161,15 @@ class AircraftLayout:
     wing_station: float
     # The blended wing root (`root_blend`): the wing section's thickness scale at the root, faded to 1 along the span.
     root_thickness_scale: float = 1.0
+
+    @property
+    def fuselage_length_m(self) -> float:
+        return self.pod.length_m
+
+    @property
+    def fuselage_diameter_m(self) -> float:
+        """The pod's equivalent diameter (a round pod's own diameter)."""
+        return self.pod.equivalent_diameter_m
 
     def wing_section_at(self, airfoil: AirfoilShape, y_m: float) -> AirfoilShape:
         """The wing's section at span station `y_m`: `airfoil` (the base section) blended by the root thickness
@@ -192,13 +199,10 @@ class AircraftLayout:
 
 
 def fuselage_radius_at(layout: AircraftLayout, x_m: float) -> float:
-    """Skin radius at station x (piecewise-linear through FUSELAGE_PROFILE; 0 at nose and tail)."""
-    stations = (0.0, *(f for f, _ in FUSELAGE_PROFILE), 1.0)
-    ratios = (0.0, *(d for _, d in FUSELAGE_PROFILE), 0.0)
-    frac: float = x_m / layout.fuselage_length_m
-    if not 0.0 <= frac <= 1.0:
-        return 0.0
-    return 0.5 * layout.fuselage_diameter_m * float(np.interp(frac, stations, ratios))
+    """Skin radius of a round pod at station x (0 at the nose and tail); a flat pod has none (`PodShape.section_at`)."""
+    if not layout.pod.is_round:
+        raise ValueError(f"a flat-sided pod ({layout.pod}) has no skin radius: read its section instead")
+    return layout.pod.section_at(x_m).half_width_m
 
 
 def _main_wing(sizing: SizingOutput, wing_station: float, length: float, diameter: float) -> SurfacePlanform:
@@ -301,17 +305,17 @@ def _vtol_arrangement(sizing: SizingOutput, wing: SurfacePlanform,
 
 
 def layout_from_sizing(sizing: SizingOutput, wing_station: float = DEFAULT_WING_STATION,
-                       min_fuselage_diameter_m: float = 0.0, min_fuselage_length_m: float = 0.0,
-                       propeller_diameter_m: float = 0.0) -> AircraftLayout:
+                       min_pod: Optional[PodShape] = None, propeller_diameter_m: float = 0.0) -> AircraftLayout:
     """General arrangement for `sizing`. `wing_station` slides the wing+tail group along the
-    fuselage; the `min_fuselage_*` floors grow the pod so the internal COTS parts fit (SRS 4.3: the
+    fuselage; `min_pod` grows the pod in each dimension it exceeds, so the internal COTS parts fit (SRS 4.3: the
     pod is sized to house payload, tank and avionics). Tail arm stays the sized absolute value.
     `propeller_diameter_m` (the BOM's cruise propeller) sets a boom-end pusher's tail gap and motor mount."""
     lo, hi = WING_STATION_BOUNDS
     if not lo <= wing_station <= hi:
         raise ValueError(f"wing_station {wing_station:.3f} must be within [{lo}, {hi}] of fuselage length")
-    length: float = max(sizing.fuselage_length_m, min_fuselage_length_m)
-    diameter: float = max(sizing.fuselage_diameter_m, min_fuselage_diameter_m)
+    sized: PodShape = sized_pod(sizing)
+    pod: PodShape = sized if min_pod is None else sized.grown_to(min_pod)
+    length, diameter = pod.length_m, pod.equivalent_diameter_m
     wing: SurfacePlanform = _main_wing(sizing, wing_station, length, diameter)
     tail = _place_tail(sizing, wing)
     spec: LayoutSpec = layout_spec(sizing.airframe_layout)
@@ -319,8 +323,7 @@ def layout_from_sizing(sizing: SizingOutput, wing_station: float = DEFAULT_WING_
     is_quad: bool = sizing.airframe_topology == "quadplane_vtol"
     booms, rotors = _vtol_arrangement(sizing, wing, diameter) if is_quad else ((), ())
     return AircraftLayout(
-        fuselage_length_m=length, fuselage_diameter_m=diameter,
-        wing=wing, tail_surfaces=tail, tail_booms=tail_booms,
+        pod=pod, wing=wing, tail_surfaces=tail, tail_booms=tail_booms,
         propeller=_propeller_station(spec, tail_booms, propeller_diameter_m),
         vtol_booms=booms, rotor_positions=rotors, rotor_diameter_m=sizing.rotor_diameter_m if is_quad else 0.0,
         airfoil=sizing.airfoil, wing_station=wing_station, root_thickness_scale=sizing.root_thickness_scale,

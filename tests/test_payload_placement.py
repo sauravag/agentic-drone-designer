@@ -19,6 +19,7 @@ from src.tools.aero_cad.layout import (CONSTANT_SECTION_FRACTION, FUSELAGE_CONST
                                        AircraftLayout, layout_from_sizing)
 from src.tools.electrical import placement  # noqa: E402
 from src.tools.fabrication import kit_gate  # noqa: E402
+from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.cad_helpers import _fitted_layout, _synthetic_aero, _synthetic_oml  # noqa: E402
 
 Design = tuple[SizingOutput, SelectedBOM]
@@ -37,7 +38,7 @@ def _with_payload(design: Design, model: str) -> Design:
 def _fitted(sizing: SizingOutput, bom: SelectedBOM) -> AircraftLayout:
     diameter: float = components.required_fuselage_diameter_m(sizing, bom)
     length: float = components.required_fuselage_length_m(sizing, bom, diameter)
-    return layout_from_sizing(sizing, 0.30, diameter, length)
+    return layout_from_sizing(sizing, 0.30, PodShape.round_pod(diameter, length))
 
 
 def _section(layout: AircraftLayout) -> tuple[float, float]:
@@ -135,7 +136,7 @@ def test_crowded_section_moves_the_payload_off_centre(designs: dict) -> None:
     sizing, bom = _with_payload(designs["g1"], INTERNAL_WINDOW_MODEL)
     fitted = _fitted(sizing, bom)
     stretched: float = CROWDED_POD_STRETCH * fitted.fuselage_length_m
-    layout = layout_from_sizing(sizing, 0.30, fitted.fuselage_diameter_m, stretched)
+    layout = layout_from_sizing(sizing, 0.30, PodShape.round_pod(fitted.fuselage_diameter_m, stretched))
     x0, x1 = _section(layout)
     third: float = (x1 - x0) / 3
     blocker = _blocker(x0 + third, x1 - third)
@@ -160,7 +161,7 @@ def test_clear_station_without_room_falls_back_to_the_clear_one_nearest_the_cent
     sizing, bom = _with_payload(designs["g1"], INTERNAL_WINDOW_MODEL)
     fitted = _fitted(sizing, bom)
     stretched: float = CROWDED_POD_STRETCH * fitted.fuselage_length_m
-    layout = layout_from_sizing(sizing, 0.30, fitted.fuselage_diameter_m, stretched)
+    layout = layout_from_sizing(sizing, 0.30, PodShape.round_pod(fitted.fuselage_diameter_m, stretched))
     x0, x1 = _section(layout)
     third: float = (x1 - x0) / 3
     blocker = _blocker(x0 + third, x1 - third)
@@ -224,7 +225,7 @@ def test_packer_refuses_when_no_payload_station_leaves_the_sliders_a_slot(kit_de
     roomy = _fitted_layout(sizing, bom)
     bare: float = components.required_fuselage_length_m(sizing, bom, roomy.fuselage_diameter_m, include_payload=False)
     short = layout_from_sizing(sizing.model_copy(update={"fuselage_length_m": bare}), 0.30,
-                               roomy.fuselage_diameter_m, bare)  # room for the sliders only
+                               PodShape.round_pod(roomy.fuselage_diameter_m, bare))  # room for the sliders only
     with pytest.raises(cad_packer.PackingSlotError):
         cad_packer.pack_layout(sizing, bom, _synthetic_aero(short), short, _synthetic_oml(short, tmp_path / "s.step"))
 

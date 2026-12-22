@@ -26,6 +26,7 @@ from src.tools.structures.spar_tube import (SparTubeError, TailPanelInputs, Wing
                                             epp_wing_spar, foam_depth_at, spar_station_thickness_ratio,
                                             tail_flutter_panel)
 from src.ui.examples import G1_ELECTRIC_FW, G1_HAND_LAUNCH
+from src.tools.sizing.pod_shape import PodShape
 from tests.cad_helpers import fitted_layout
 
 SETTINGS = DEFAULT_FABRICATION
@@ -256,7 +257,8 @@ def test_sizing_spar_chord_is_the_layout_wing_chord(epp_sizing: Any, epp_layout:
 def test_kit_epp_spar_runs_at_the_widened_pods_joint(epp_sizing: Any) -> None:
     """The kit widens the pod past sizing's diameter when the components need it: the spar is the same selection at
     the pod's own joint (where the spar meets its skin), not a refusal."""
-    wide = layout_from_sizing(epp_sizing, 0.30, 1.4 * epp_sizing.fuselage_diameter_m)
+    wide = layout_from_sizing(epp_sizing, 0.30, PodShape.round_pod(1.4 * epp_sizing.fuselage_diameter_m,
+                                                                epp_sizing.fuselage_length_m))
     plan = _kit_plan(epp_sizing, wide)
     joint = epp_kit.layout_joint_y_m(wide)
     assert joint > epp_kit.kit_wing_spar_inputs(epp_sizing, SETTINGS).joint_y_m

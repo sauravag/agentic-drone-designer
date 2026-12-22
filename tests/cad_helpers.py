@@ -20,6 +20,7 @@ from src.tools.fabrication.kit_gate import clear_payload
 from src.tools.fabrication.fuselage_parts import socket_axis_m
 from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
 from src.tools.fabrication.tubes import PIN_CHORD_FRACTION  # the pin's aftmost station: clear of any chosen one
+from src.tools.sizing.pod_shape import PodShape
 from tests.reference_designs import RAPTOR_EPP_LIGHT_PUSHER_RATING_MS, RAPTOR_EPP_PUSHER_RATING_MS  # noqa: F401
 
 
@@ -57,7 +58,9 @@ def _fitted_layout(sizing: SizingOutput, bom: SelectedBOM, station: float = 0.30
     """The pod as build.py sizes it; `with_propeller` places the BOM's propeller (a boom-end pusher needs it)."""
     diameter: float = max(sizing.fuselage_diameter_m, kit_fuselage_diameter_m(sizing, bom))  # as build.py sizes it
     propeller: float = bom.cruise_propeller.diameter_m if with_propeller else 0.0
-    return layout_from_sizing(sizing, station, diameter, components.required_fuselage_length_m(sizing, bom, diameter),
+    return layout_from_sizing(sizing, station,
+                              PodShape.round_pod(diameter,
+                                                 components.required_fuselage_length_m(sizing, bom, diameter)),
                               propeller_diameter_m=propeller)
 
 

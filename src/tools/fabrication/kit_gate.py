@@ -27,6 +27,7 @@ from src.tools.fabrication.build_kit import build_kit, kit_eligible  # kit_eligi
 from src.tools.fabrication.kit import Kit, KitUnavailable
 from src.tools.fabrication.kit_structure import Box3, clear_payload_stations, structure_boxes
 from src.tools.sizing.layouts import PusherBoomClearanceError
+from src.tools.sizing.pod_shape import PodShape
 
 GATE_CACHE_SIZE: Final[int] = 512
 DIAMETER_KEY_DECIMALS: Final[int] = 7  # 0.1 micrometre: well inside the pod bisection tolerance
@@ -81,7 +82,7 @@ def default_station_layout(sizing: SizingOutput, bom: SelectedBOM, diameter_m: f
     """The layout the kit gate builds on: a pod of `diameter_m` (never below sizing's own, `layout_from_sizing`) and
     the length its parts need, with the wing at DEFAULT_WING_STATION."""
     length: float = components.required_fuselage_length_m(sizing, bom, diameter_m)
-    return layout_from_sizing(sizing, DEFAULT_WING_STATION, diameter_m, length,
+    return layout_from_sizing(sizing, DEFAULT_WING_STATION, PodShape.round_pod(diameter_m, length),
                               propeller_diameter_m=bom.cruise_propeller.diameter_m)
 
 

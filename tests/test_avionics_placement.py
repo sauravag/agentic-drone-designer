@@ -22,6 +22,7 @@ from src.tools.electrical.wiring import WIRING_ITEM_PREFIX  # noqa: E402
 from src.tools.fabrication.kit import KitUnavailable  # noqa: E402
 from src.tools.sizing.mass_model import booked_systems_kg  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
+from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.cad_helpers import (RAPTOR_EPP_PUSHER_RATING_MS, _fitted_layout, _synthetic_aero,  # noqa: E402
                                _synthetic_oml)
 from tests.reference_designs import CASES, LEVER_END_KNOBS, saved_kit_design  # noqa: E402
@@ -273,7 +274,8 @@ def test_gps_refused_readably_when_the_constant_section_is_shorter_than_the_puck
     import re
 
     sizing, bom = placed_designs[TRACTOR]
-    stub = dataclasses.replace(_layout(placed_designs[TRACTOR]), fuselage_length_m=0.1)  # 55 mm constant section
+    layout = _layout(placed_designs[TRACTOR])
+    stub = dataclasses.replace(layout, pod=PodShape.round_pod(layout.fuselage_diameter_m, 0.1))  # 55 mm constant section
     with pytest.raises(placement.AvionicsPlacementError) as refused:
         placement.gps_parts(bom, stub)
     match = re.search(r"constant section \(([\d.]+) m\) is shorter than the ([\d.]+) m GPS footprint",

@@ -41,6 +41,7 @@ from src.tools.fabrication.kit_structure import STRUCTURE_CLEARANCE_M
 from src.tools.fabrication.tubes import (FIT_EPS_M, MIN_WEB_M, OTHER_ROOTS_REFUSED, KitUnavailable, SparPlan,
                                         plate_loads)
 from src.tools.sizing.layouts import PusherBoomClearanceError
+from src.tools.sizing.pod_shape import PodShape
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +128,7 @@ def _wing_box_floor_m(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float,
     floors: list[float] = []
     for station in SIZING_STATIONS:
         try:
-            layout = layout_from_sizing(sizing, station, diameter_m, length)
+            layout = layout_from_sizing(sizing, station, PodShape.round_pod(diameter_m, length))
             spar = _floor_spar(sizing, layout, settings, fit_overwrap)
             floors.append(wing_box_floor_m(layout, spar, settings, plate_loads(sizing, settings),
                                            fit_overwrap=fit_overwrap))
@@ -145,7 +146,7 @@ def pod_fits_kit(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float, sett
     balancing books infeasible)."""
     length = components.required_fuselage_length_m(sizing, bom, diameter_m)
     try:
-        layout = layout_from_sizing(sizing, DEFAULT_WING_STATION, diameter_m, length)
+        layout = layout_from_sizing(sizing, DEFAULT_WING_STATION, PodShape.round_pod(diameter_m, length))
     except PusherBoomClearanceError:
         return False
     seated = [seat_low(s, diameter_m, settings) for s in components.sliders(sizing, bom)]

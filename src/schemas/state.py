@@ -12,6 +12,7 @@ from src.schemas.changes import ChangeSet
 from src.schemas.components import SelectedBOM
 from src.schemas.cost import CostEstimate
 from src.schemas.fabrication import FabricationSettings
+from src.schemas.pod import PodRecord
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import AirframeLayout, OperationalRequirements
 from src.schemas.structure import StructureChecks
@@ -232,6 +233,10 @@ class SizingOutput(_Frozen):
     # The V_C gust (m/s EAS) the design is rated to when it cannot carry AEP-83's 15.2 m/s within its limits (Task 6
     # fix round 1, user decision A; `knobs.GUST_RATING_KEY`). None, and left out of the record, for the full standard.
     gust_rating_ms: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
+    # The pod's shape as sized, and as built (the pod the closure flew). None, and left out of the record, in designs
+    # sized before it existed: their pod is round, of the diameters and lengths above (`tools/sizing/pod_record.py`).
+    pod: Optional[PodRecord] = Field(None, exclude_if=lambda value: value is None)
+    built_pod: Optional[PodRecord] = Field(None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def _mass_closure(self) -> "SizingOutput":
@@ -322,6 +327,8 @@ class CADArtifacts(_Frozen):
     # kit; both None in older records.
     as_built_ledger: Optional[dict[str, NonNegative]] = None
     built_pod_m: Optional[tuple[Positive, Positive]] = None
+    # The packed pod's shape. None, and left out of the record, in records saved before it: round, of the sizes above.
+    pod: Optional[PodRecord] = Field(None, exclude_if=lambda value: value is None)
     # sizing -> BOM -> CAD re-runs ATTEMPTED for this CAD (closure.MAX_CAD_RERUNS at most); one that was not kept (its
     # first CAD kept) still counts, and `cad_rerun_flag` then says why
     cad_reruns: int = Field(0, ge=0)

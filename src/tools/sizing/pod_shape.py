@@ -1,0 +1,182 @@
+"""The one description of the pod's shape: its width, height, rounded corners and length (SI, x aft from the nose,
+y right, z up from the pod's axis). Every subsystem that needs the pod's size reads it from here.
+
+A round pod is the case of equal sides whose corner radius is half the side. Its results take exact branches, so a
+design saved with a round pod keeps every figure to the last bit. That is also why the profile is read with
+`np.interp`: the same formula written out in Python differs from it in the last bit on some machines.
+"""
+
+import math
+from dataclasses import dataclass
+from typing import Final
+
+import numpy as np
+
+# Pod profile (x / length, share of the full section) between the nose and tail points: a long constant section for
+# the internal bays. The width, the height and the corner radius all scale with it.
+POD_PROFILE: Final[tuple[tuple[float, float], ...]] = ((0.15, 0.90), (0.25, 1.00), (0.80, 1.00), (0.95, 0.50))
+_PROFILE_STATIONS: Final[tuple[float, ...]] = (0.0, *(f for f, _ in POD_PROFILE), 1.0)
+_PROFILE_SCALES: Final[tuple[float, ...]] = (0.0, *(s for _, s in POD_PROFILE), 0.0)
+
+POD_WETTED_FACTOR: Final[float] = 0.75
+POD_WETTED_FACTOR_BASIS: Final[str] = (
+    "stand-in: the wetted area of the tapered pod over that of a straight tube of its full section, the factor sizing "
+    "has used for the round pod; a flat pod tapers with the same profile, so it keeps the factor")
+POD_CORNER_RADIUS_FRACTION: Final[float] = 0.125
+POD_CORNER_RADIUS_BASIS: Final[str] = "stand-in: a design choice (a flat pod's corner radius over its smaller side)"
+
+
+def _half_extent_at(offset_m: float, half_along_m: float, half_across_m: float, corner_m: float) -> float:
+    """Half the section's extent along one axis, `offset_m` from the centre along the other; 0.0 outside it."""
+    offset: float = abs(offset_m)
+    if offset > half_across_m:
+        return 0.0
+    into_corner: float = offset - (half_across_m - corner_m)
+    if into_corner <= 0.0:
+        return half_along_m
+    return half_along_m - corner_m + math.sqrt(max(corner_m**2 - into_corner**2, 0.0))
+
+
+@dataclass(frozen=True)
+class PodSection:
+    """A cross-section of the pod, centred on its axis: a rectangle with rounded corners, or a circle when both half
+    sides equal the corner radius. All zero at the nose and tail points and outside the pod."""
+
+    half_width_m: float
+    half_height_m: float
+    corner_radius_m: float
+
+    @property
+    def is_round(self) -> bool:
+        return self.half_width_m == self.half_height_m == self.corner_radius_m
+
+    @property
+    def perimeter_m(self) -> float:
+        if self.is_round:
+            return math.pi * (2.0 * self.half_width_m)
+        straight: float = 4.0 * (self.half_width_m + self.half_height_m - 2.0 * self.corner_radius_m)
+        return straight + 2.0 * math.pi * self.corner_radius_m
+
+    @property
+    def area_m2(self) -> float:
+        if self.is_round:
+            return math.pi * self.half_width_m**2
+        return 4.0 * self.half_width_m * self.half_height_m - (4.0 - math.pi) * self.corner_radius_m**2
+
+    def half_width_at(self, z_m: float) -> float:
+        """Half the width at height `z_m`; 0.0 above or below the section."""
+        return _half_extent_at(z_m, self.half_width_m, self.half_height_m, self.corner_radius_m)
+
+    def half_height_at(self, y_m: float) -> float:
+        """Half the height at `y_m` from the centreline; 0.0 beside the section."""
+        return _half_extent_at(y_m, self.half_height_m, self.half_width_m, self.corner_radius_m)
+
+    def inset(self, d_m: float) -> "PodSection":
+        """The section `d_m` inside this one (a skin's thickness, a web); empty when nothing is left."""
+        half_width, half_height = self.half_width_m - d_m, self.half_height_m - d_m
+        if min(half_width, half_height) <= 0.0:
+            return EMPTY_SECTION
+        return PodSection(half_width, half_height, max(self.corner_radius_m - d_m, 0.0))
+
+    def holds_box(self, y_m: float, z_m: float, half_y_m: float, half_z_m: float, eps_m: float = 0.0) -> bool:
+        """A box centred at (`y_m`, `z_m`) lies inside the section, to within `eps_m`: its outermost corner is inside
+        the straight sides and, in a rounded corner, within the radius of that corner's centre."""
+        y, z = abs(y_m) + half_y_m, abs(z_m) + half_z_m
+        if y > self.half_width_m + eps_m or z > self.half_height_m + eps_m:
+            return False
+        past_y: float = y - (self.half_width_m - self.corner_radius_m)
+        past_z: float = z - (self.half_height_m - self.corner_radius_m)
+        if past_y <= 0.0 or past_z <= 0.0:
+            return True
+        return math.hypot(past_y, past_z) <= self.corner_radius_m + eps_m
+
+
+EMPTY_SECTION: Final[PodSection] = PodSection(0.0, 0.0, 0.0)
+
+
+@dataclass(frozen=True)
+class PodShape:
+    """The pod: its full section's width, height and corner radius, and its length."""
+
+    width_m: float
+    height_m: float
+    corner_radius_m: float
+    length_m: float
+
+    def __post_init__(self) -> None:
+        sizes = (self.width_m, self.height_m, self.corner_radius_m, self.length_m)
+        if not all(math.isfinite(s) and s > 0.0 for s in sizes):
+            raise ValueError("a pod's width, height, corner radius and length must be positive and finite, "
+                             f"got {sizes}")
+        if self.corner_radius_m > 0.5 * min(self.width_m, self.height_m):
+            raise ValueError(f"the pod's corner radius {self.corner_radius_m} m is more than half its smaller side "
+                             f"({self.width_m} x {self.height_m} m)")
+
+    @classmethod
+    def round_pod(cls, diameter_m: float, length_m: float) -> "PodShape":
+        return cls(diameter_m, diameter_m, 0.5 * diameter_m, length_m)
+
+    @classmethod
+    def flat(cls, width_m: float, height_m: float, length_m: float) -> "PodShape":
+        """A flat-sided pod with the standard corners (`POD_CORNER_RADIUS_FRACTION` of the smaller side)."""
+        return cls(width_m, height_m, POD_CORNER_RADIUS_FRACTION * min(width_m, height_m), length_m)
+
+    @property
+    def is_round(self) -> bool:
+        return self._full_section.is_round
+
+    @property
+    def _full_section(self) -> PodSection:
+        return PodSection(0.5 * self.width_m, 0.5 * self.height_m, self.corner_radius_m)
+
+    @property
+    def constant_section_m(self) -> tuple[float, float]:
+        """Where the full section starts and ends, from the nose."""
+        return POD_PROFILE[1][0] * self.length_m, POD_PROFILE[2][0] * self.length_m
+
+    @property
+    def equivalent_diameter_m(self) -> float:
+        """The diameter of the circle of the full section's area."""
+        if self.is_round:
+            return self.width_m
+        return math.sqrt(4.0 * self._full_section.area_m2 / math.pi)
+
+    @property
+    def wetted_area_m2(self) -> float:
+        return self._full_section.perimeter_m * self.length_m * POD_WETTED_FACTOR
+
+    def section_at(self, x_m: float) -> PodSection:
+        """The section `x_m` aft of the nose: the full one scaled by `POD_PROFILE`; empty outside the pod."""
+        fraction: float = x_m / self.length_m
+        if not 0.0 <= fraction <= 1.0:
+            return EMPTY_SECTION
+        scale: float = float(np.interp(fraction, _PROFILE_STATIONS, _PROFILE_SCALES))
+        full: PodSection = self._full_section
+        return PodSection(full.half_width_m * scale, full.half_height_m * scale, full.corner_radius_m * scale)
+
+    def corners_between(self, x0_m: float, x1_m: float) -> list[float]:
+        """The profile's break stations strictly inside (x0, x1): the section changes linearly between them."""
+        return [f * self.length_m for f, _ in POD_PROFILE if x0_m < f * self.length_m < x1_m]
+
+    def _sections(self, x0_m: float, x1_m: float) -> list[PodSection]:
+        """The sections that bound every other one over [x0, x1]: at its ends and at the breaks between them."""
+        return [self.section_at(x) for x in (x0_m, x1_m, *self.corners_between(x0_m, x1_m))]
+
+    def min_section(self, x0_m: float, x1_m: float) -> PodSection:
+        """The smallest section over [x0, x1] (one scale sets all three dimensions, so the width orders them)."""
+        return min(self._sections(x0_m, x1_m), key=lambda s: s.half_width_m)
+
+    def max_section(self, x0_m: float, x1_m: float) -> PodSection:
+        """The largest section over [x0, x1]."""
+        return max(self._sections(x0_m, x1_m), key=lambda s: s.half_width_m)
+
+    def grown_to(self, other: "PodShape") -> "PodShape":
+        """The pod with the larger of each dimension of the two. Both must be round, or both flat (which then has the
+        standard corners): a mix has no one shape to grow into."""
+        if self.is_round != other.is_round:
+            raise ValueError("a round pod cannot grow into a flat-sided one, nor a flat-sided pod into a round one")
+        length: float = max(self.length_m, other.length_m)
+        width: float = max(self.width_m, other.width_m)
+        if self.is_round:
+            return PodShape.round_pod(width, length)
+        return PodShape.flat(width, max(self.height_m, other.height_m), length)

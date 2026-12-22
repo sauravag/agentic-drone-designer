@@ -48,6 +48,7 @@ from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.structures import spar_tube
 from src.tools.structures.spar_tube import epp_wing_spar, wing_spar_mass_kg
 from src.ui.examples import G1_EPP_HAND
+from src.tools.sizing.pod_shape import PodShape
 from tests.as_built_fixtures import cad, kit_sizing
 from tests.reference_designs import G1_EPP_HAND_GUST_RATING_MS, rated
 from tests.cad_helpers import _fitted_layout, _test_battery, real_components
@@ -76,8 +77,9 @@ def _widened(sizing, bom, factor: float, with_propeller: bool) -> AircraftLayout
     fitted = _fitted_layout(sizing, bom, with_propeller=with_propeller)
     diameter = fitted.fuselage_diameter_m * factor
     propeller = bom.cruise_propeller.diameter_m if with_propeller else 0.0
-    return layout_from_sizing(sizing, STATION_LAYOUT, diameter,
-                              components.required_fuselage_length_m(sizing, bom, diameter),
+    return layout_from_sizing(sizing, STATION_LAYOUT,
+                              PodShape.round_pod(diameter,
+                                                 components.required_fuselage_length_m(sizing, bom, diameter)),
                               propeller_diameter_m=propeller)
 
 
@@ -89,8 +91,9 @@ def _g1_layout(n_limit: float) -> AircraftLayout:
     _, sizing, bom = saved_kit_design("g1_custom")
     diameter = max(sizing.fuselage_diameter_m,
                    kit_fuselage_diameter_m(sizing, bom, S.model_copy(update={"n_limit": n_limit})))
-    return layout_from_sizing(sizing, STATION_LAYOUT, diameter,
-                              components.required_fuselage_length_m(sizing, bom, diameter))
+    return layout_from_sizing(sizing, STATION_LAYOUT,
+                              PodShape.round_pod(diameter,
+                                                 components.required_fuselage_length_m(sizing, bom, diameter)))
 
 
 def _g1_kit(settings: FabricationSettings) -> Kit:

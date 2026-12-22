@@ -21,6 +21,7 @@ from src.tools.fabrication.tubes import (
     usable_depth_m,
 )
 from src.tools.sizing.mission_solver import size_aircraft
+from src.tools.sizing.pod_shape import PodShape
 from tests.reference_designs import CASES
 
 
@@ -180,7 +181,7 @@ def test_a_rod_can_be_the_tip_member():
 
 def _wing_depth(case: str):
     sizing = size_aircraft(CASES[case])
-    layout = layout_from_sizing(sizing, 0.30, sizing.fuselage_diameter_m, sizing.fuselage_length_m)
+    layout = layout_from_sizing(sizing, 0.30, PodShape.round_pod(sizing.fuselage_diameter_m, sizing.fuselage_length_m))
     foil = load_airfoil(layout.airfoil).to_asb()
     ratio = float(foil.local_thickness(0.25))
     diameter = layout.fuselage_diameter_m

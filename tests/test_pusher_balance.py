@@ -13,6 +13,7 @@ from src.tools.aero_cad import build  # noqa: E402
 from src.tools.aero_cad.cad_packer import CADPackingError  # noqa: E402
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
 from src.tools.sizing.layouts import PusherBoomClearanceError  # noqa: E402
+from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.cad_helpers import _synthetic_aero, _synthetic_oml  # noqa: E402
 
 FLOORED_POD_FACTOR: float = 1.5  # pod floored 50 % over its sized length: the stations up to 0.30 cannot hold the boom
@@ -34,7 +35,9 @@ def _floor_pod(monkeypatch: pytest.MonkeyPatch, sizing: SizingOutput, factor: fl
 def test_boom_ending_ahead_of_its_root_is_a_clearance_error(vtail_g1: tuple[SizingOutput, SelectedBOM]) -> None:
     sizing, bom = vtail_g1
     with pytest.raises(PusherBoomClearanceError, match="ahead of its root"):
-        layout_from_sizing(sizing, INFEASIBLE_STATION, 0.0, FLOORED_POD_FACTOR * sizing.fuselage_length_m,
+        layout_from_sizing(sizing, INFEASIBLE_STATION,
+                           PodShape.round_pod(sizing.fuselage_diameter_m,
+                                              FLOORED_POD_FACTOR * sizing.fuselage_length_m),
                            propeller_diameter_m=bom.cruise_propeller.diameter_m)
 
 

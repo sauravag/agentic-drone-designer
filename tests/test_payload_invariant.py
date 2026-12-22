@@ -24,6 +24,7 @@ from src.tools.fabrication.build_kit import kit_eligible  # noqa: E402
 from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
 from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m, pod_fits_kit  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
+from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.reference_designs import CASES  # noqa: E402
 
 Design = tuple[SizingOutput, SelectedBOM]
@@ -61,7 +62,7 @@ def _sized_layout(sizing: SizingOutput, bom: SelectedBOM) -> AircraftLayout:
     """The pod the design sizes with this payload: its required diameter and length, wing at the default station."""
     diameter: float = components.required_fuselage_diameter_m(sizing, bom)
     length: float = components.required_fuselage_length_m(sizing, bom, diameter)
-    return layout_from_sizing(sizing, DEFAULT_WING_STATION, diameter, length,
+    return layout_from_sizing(sizing, DEFAULT_WING_STATION, PodShape.round_pod(diameter, length),
                               propeller_diameter_m=bom.cruise_propeller.diameter_m)
 
 

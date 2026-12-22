@@ -33,6 +33,7 @@ from src.tools.sizing.built_mass import BuiltMass  # noqa: E402
 from src.tools.sizing.errors import SizingDivergenceError  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
 from src.tools.sizing.topology import GROUP2_UPPER_KG  # noqa: E402
+from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.cad_helpers import _synthetic_aero, _synthetic_oml  # noqa: E402
 from tests.reference_designs import G1_ELECTRIC_FW, G1_VTAIL_PUSHER_FW  # noqa: E402
 
@@ -147,7 +148,8 @@ def test_the_cad_pod_matches_the_closure_pod(closed_g1: ClosedDesign) -> None:
 def packed_g1(closed_g1: ClosedDesign, tmp_path_factory: pytest.TempPathFactory) -> cad_packer.PackingResult:
     sizing, bom = closed_g1.sizing, closed_g1.bom
     search = _search(closed_g1)
-    layout = build.layout_from_sizing(sizing, build.DEFAULT_WING_STATION, search.min_diameter, search.min_length,
+    layout = build.layout_from_sizing(sizing, build.DEFAULT_WING_STATION,
+                                      PodShape.round_pod(search.min_diameter, search.min_length),
                                       propeller_diameter_m=bom.cruise_propeller.diameter_m)
     oml = _synthetic_oml(layout, tmp_path_factory.mktemp("oml") / "oml.step")
     return cad_packer.pack_layout(sizing, bom, _synthetic_aero(layout), layout, oml)
@@ -179,7 +181,8 @@ def test_a_shell_model_packing_has_no_ledger(closed_g1: ClosedDesign, tmp_path: 
     monkeypatch.setattr(cad_packer, "build_kit", unavailable)
     sizing, bom, built = closed_g1.sizing, closed_g1.bom, closed_g1.built
     assert built is not None
-    layout = build.layout_from_sizing(sizing, build.DEFAULT_WING_STATION, built.pod_diameter_m, built.pod_length_m,
+    layout = build.layout_from_sizing(sizing, build.DEFAULT_WING_STATION,
+                                      PodShape.round_pod(built.pod_diameter_m, built.pod_length_m),
                                       propeller_diameter_m=bom.cruise_propeller.diameter_m)
     packed = cad_packer.pack_layout(sizing, bom, _synthetic_aero(layout), layout,
                                     _synthetic_oml(layout, tmp_path / "oml.step"))
