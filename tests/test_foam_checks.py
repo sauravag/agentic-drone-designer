@@ -23,6 +23,7 @@ from src.tools.fabrication.foam_parts import channel_diameter_m
 from src.tools.fabrication.kit import KitUnavailable
 from src.tools.sizing.epp_mass import epp_block_sizes, sizing_pad_end_m
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from src.tools.sizing.pod_record import sized_pod
 from src.tools.structures import foam_impact
 from tests.cad_helpers import RAPTOR_EPP_PUSHER_RATING_MS, _fitted_layout, epp_case, epp_requirements
 from tests.reference_designs import RAPTOR_EPP_TRACTOR_RATING_MS
@@ -173,7 +174,7 @@ def test_pad_thickness_steps_up_until_the_crushed_pad_touches_first(tractor: Des
     thinner = foam_checks.pad_result(case.sizing, case.layout, case.placed, thickness - step, SETTINGS)
     assert thinner.failure is not None
     sizing = case.sizing  # sizing books the same pad (R-D)
-    booked = epp_block_sizes(sizing.mtow_kg, sizing.fuselage_length_m, sizing.fuselage_diameter_m,
+    booked = epp_block_sizes(sizing.mtow_kg, sized_pod(sizing),
                              sizing_pad_end_m(sizing.fuselage_length_m, sizing.wing_area_m2, sizing.wingspan_m),
                              epp_kit.kit_epp_foam(sizing))
     # K-26 sourced belly sink: sizing's estimated pad now steps to 22.5 mm on the energy rule, while the kit's real
@@ -188,7 +189,7 @@ def test_pad_thickness_steps_up_until_the_crushed_pad_touches_first(tractor: Des
 def test_sizing_books_the_blocks_with_the_same_rules(tractor: Design) -> None:
     sizing = tractor.sizing
     foam = epp_kit.kit_epp_foam(sizing)
-    sizes = epp_block_sizes(sizing.mtow_kg, sizing.fuselage_length_m, sizing.fuselage_diameter_m,
+    sizes = epp_block_sizes(sizing.mtow_kg, sized_pod(sizing),
                             sizing_pad_end_m(sizing.fuselage_length_m, sizing.wing_area_m2, sizing.wingspan_m), foam)
     assert sizes.pad_thickness_m > SETTINGS.epp_belly_pad_thickness_m  # stepped up, as the kit's
     area = foam_impact.nose_frontal_area_m2(sizing.fuselage_diameter_m, sizes.pad_thickness_m, is_pusher=False)
@@ -227,7 +228,7 @@ def test_epp_kits_run_the_foam_checks(catalog: Path) -> None:
     assert all(c.passes for c in report.checks) and report.belly.pad_touches_first
     assert report.pad_thickness_m >= SETTINGS.epp_belly_pad_thickness_m
     assert report.nose_length_m >= SETTINGS.epp_nose_block_length_m
-    booked = epp_block_sizes(sizing.mtow_kg, sizing.fuselage_length_m, sizing.fuselage_diameter_m,
+    booked = epp_block_sizes(sizing.mtow_kg, sized_pod(sizing),
                              sizing_pad_end_m(sizing.fuselage_length_m, sizing.wing_area_m2, sizing.wingspan_m),
                              epp_kit.kit_epp_foam(sizing))
     # Step 1 re-baseline (kit-fix spec §5.1; the example flew the Raptor until later-queue Task 13): booked and built

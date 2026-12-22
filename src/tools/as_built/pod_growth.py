@@ -24,7 +24,8 @@ from src.tools.aero_cad import components
 from src.tools.sizing.aero_model import MISC_DRAG_FACTOR, air_properties, fuselage_drag_ratio, reynolds_number
 from src.tools.sizing.built_mass import BuiltMass
 from src.tools.sizing.kit_structure import KIT_POD_AREAL_DENSITY_KG_M2
-from src.tools.sizing.pod_shape import POD_WETTED_FACTOR
+from src.tools.sizing.pod_record import sized_pod
+from src.tools.sizing.pod_shape import POD_WETTED_FACTOR, PodShape
 
 OVERWRAP_GROWTH_LABEL: Final[str] = "Pod growth for the overwrap"
 OVERWRAP_GROWTH_WARNING: Final[str] = "Pod widened for the centreline overwrap"
@@ -35,10 +36,10 @@ PERCENT: Final[float] = 100.0
 
 def _fuselage_cd0(sizing: SizingOutput, bom: SelectedBOM, req: OperationalRequirements, diameter_m: float) -> float:
     """Sizing's fuselage drag term (misc factor included) for a pod of `diameter_m` at its required length."""
-    length = components.required_fuselage_length_m(sizing, bom, diameter_m)
+    pod = PodShape.round_pod(diameter_m, components.required_fuselage_length_m(sizing, bom, diameter_m))
     rho, mu = air_properties(req.service_ceiling_m, req.isa_temperature_offset_c)
-    reynolds = reynolds_number(rho, req.cruise_speed_ms, length, mu)
-    return MISC_DRAG_FACTOR * fuselage_drag_ratio(length, diameter_m, reynolds, sizing.wing_area_m2)
+    reynolds = reynolds_number(rho, req.cruise_speed_ms, pod.length_m, mu)
+    return MISC_DRAG_FACTOR * fuselage_drag_ratio(pod, reynolds, sizing.wing_area_m2)
 
 
 def _wetted_dl(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float) -> float:
@@ -51,10 +52,12 @@ def overwrap_pod_growth(sizing: SizingOutput, bom: SelectedBOM, req: Operational
     overwrap did not widen the pod."""
     from src.tools.fabrication.kit_pod import overwrap_free_pod_m  # noqa: PLC0415 (lazy: the texts need no CAD stack)
 
-    pod_m = built.pod_diameter_m
-    without_m = max(overwrap_free_pod_m(sizing, bom, settings, pod_m, built.pod_anchor_m), sizing.fuselage_diameter_m)
+    pod_m = built.pod.width_m
+    without_m = max(overwrap_free_pod_m(sizing, bom, settings, pod_m, built.pod_anchor_m),
+                    sized_pod(sizing).width_m)
     if without_m >= pod_m:
         return None
+    # one product over the difference: subtracting two wetted areas instead would move the last bit of saved records
     added_m2 = math.pi * POD_WETTED_FACTOR * (_wetted_dl(sizing, bom, pod_m) - _wetted_dl(sizing, bom, without_m))
     cd0 = _fuselage_cd0(sizing, bom, req, pod_m) - _fuselage_cd0(sizing, bom, req, without_m)
     return OverwrapPodGrowth(pod_without_m=without_m, pod_m=pod_m, mass_kg=KIT_POD_AREAL_DENSITY_KG_M2 * added_m2,
@@ -118,7 +121,7 @@ def _search_growth_m(sizing: SizingOutput, bom: SelectedBOM, settings: Fabricati
 
     anchor_m = _search_anchor_m(sizing, bom)
     pod_m = kit_fuselage_diameter_m(sizing, bom, settings, anchor_m=anchor_m)
-    without_m = max(overwrap_free_pod_m(sizing, bom, settings, pod_m, anchor_m), sizing.fuselage_diameter_m)
+    without_m = max(overwrap_free_pod_m(sizing, bom, settings, pod_m, anchor_m), sized_pod(sizing).width_m)
     return max(pod_m - without_m, 0.0)
 
 

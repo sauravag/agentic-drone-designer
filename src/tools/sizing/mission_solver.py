@@ -45,7 +45,7 @@ from src.tools.gear import GearGeometry
 from src.tools.propulsion.match_types import (MatchContext, NeitherPowertrainMatchError,
                                               PropulsionMatchError)
 from src.tools.sizing.built_mass import BuiltMass
-from src.tools.sizing.kit_structure import KitStructure, kit_pod_diameter_m
+from src.tools.sizing.kit_structure import KitStructure, kit_pod
 from src.tools.sizing.epp_mass import EppFoam, SparTubeError, airfoil_thickness_ratio
 from src.tools.sizing.errors import BeyondGroup3Error, MassSpiralError, NeitherPowertrainError
 from src.tools.sizing.errors import SizingDivergenceError  # re-exported: callers import it from here
@@ -56,12 +56,14 @@ from src.tools.sizing.mass_model import (
     MatchedHardware,
     PropulsionLoads,
     empty_mass_breakdown,
+    propeller_reference_m,
     required_wing_area_m2,
     size_geometry,
     sizing_booms,
     sizing_gear,
 )
 from src.tools.sizing.pack_loop import PackSizing, pack_output_fields, size_with_pack
+from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.payload_booking import booked_payload, sizing_requirements
 from src.tools.sizing.mission_profile import (
     GENERATOR_MARGIN,
@@ -215,20 +217,19 @@ def _lift_disk_area_m2(mtow: float, design: _Design) -> float:
 
 
 def _propeller_diameter_m(design: _Design) -> Optional[float]:
-    """The matched cruise propeller's diameter (None on pass 0: sizing's fuselage-ratio estimate)."""
+    """The matched cruise propeller's diameter (None on pass 0: sizing's weight-based estimate)."""
     return design.hardware.cruise_propeller_diameter_m if design.hardware else None
 
 
-def _drag_pod_m(geom: Geometry, built: Optional[BuiltMass],
-                kit: Optional[KitStructure] = None) -> tuple[float, float]:
-    """(length, diameter) of the pod the fuselage drag sees: the built pod when there is one (kit-fix 5.2: mass and
-    drag only; `geom.fuselage_diameter_m` stays the sized one, so the cruise-prop limit and the gear do not move),
-    else the kit-structure model's pod (sized length, the kit's floor diameter) when sized on it."""
+def _drag_pod(geom: Geometry, built: Optional[BuiltMass], kit: Optional[KitStructure] = None) -> PodShape:
+    """The pod the fuselage drag sees: the built pod when there is one (kit-fix 5.2: mass and drag only; `geom.pod`
+    stays the sized one, so the gear does not move), else the kit-structure model's pod (the sized pod at the kit's
+    floor width) when sized on it."""
     if built is not None:
-        return built.pod_length_m, built.pod_diameter_m
+        return built.pod
     if kit is not None:
-        return geom.fuselage_length_m, kit_pod_diameter_m(geom.fuselage_diameter_m, kit)
-    return geom.fuselage_length_m, geom.fuselage_diameter_m
+        return kit_pod(geom.pod, kit)
+    return geom.pod
 
 
 def _with_built(breakdown: dict[str, float], built: Optional[BuiltMass],
@@ -250,9 +251,8 @@ def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[B
     rho_to, _ = air_properties(req.takeoff_altitude_m, req.isa_temperature_offset_c)
     rho_c, mu_c = air_properties(req.service_ceiling_m, req.isa_temperature_offset_c)
     geom = size_geometry(mtow, _wing_area_m2(mtow, design, rho_to, rho_c), p["aspect_ratio"],
-                         p["tail_volume_h"], p["tail_volume_v"], p["fuselage_length_factor"], spec)
-    if p[MIN_POD_DIAMETER_KEY] > geom.fuselage_diameter_m:  # the rule-only minimum pod width (Task 6f2)
-        geom = replace(geom, fuselage_diameter_m=p[MIN_POD_DIAMETER_KEY])
+                         p["tail_volume_h"], p["tail_volume_v"], p["fuselage_length_factor"], spec,
+                         min_pod_width_m=p[MIN_POD_DIAMETER_KEY])  # the rule-only minimum pod width (Task 6f2)
     is_quad: bool = design.airframe == "quadplane_vtol"
     disk: float = _lift_disk_area_m2(mtow, design)
     rotor_d: float = _rotor_diameter_m(disk)
@@ -265,10 +265,10 @@ def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[B
     # the blended root's profile drag (wing only; CL_max and the tails keep the base polar)
     root_delta: float = finish * wing_profile_drag_delta(design.cruise_polar.name, design.cruise_polar.reynolds,
                                                          laminar, p[ROOT_THICKNESS_SCALE_KEY], WING_TAPER_RATIO)
-    pod_length, pod_diameter = _drag_pod_m(geom, design.built, design.kit_structure)
+    pod: PodShape = _drag_pod(geom, design.built, design.kit_structure)
     cd0: float = parasite_drag_coefficient(
-        geom.wing_area_m2, geom.tail_area_m2, profile_cd, pod_length,
-        pod_diameter, reynolds_number(rho_c, req.cruise_speed_ms, pod_length, mu_c),
+        geom.wing_area_m2, geom.tail_area_m2, profile_cd, pod,
+        reynolds_number(rho_c, req.cruise_speed_ms, pod.length_m, mu_c),
         booms, VTOL_ROTOR_COUNT if is_quad else 0, rotor_d, wing_profile_delta=root_delta,
     )
     cd0 += p[CD0_CORRECTION_KEY] / geom.wing_area_m2  # measured drag-area gap (0 unless VSPAERO booked one)
@@ -529,7 +529,8 @@ def _match_context(ev: _Evaluation) -> MatchContext:
     return match_context(
         points, is_hybrid=design.propulsion == "series_hybrid", lift_rotor_count=rotors,
         rotor_diameter_m=_disk_loading_rotor_diameter_m(ev.mtow_out) if is_quad else 0.0,
-        fuselage_diameter_m=ev.aero.geom.fuselage_diameter_m, is_hand_launch=resolved_launch_method(req) == "hand",
+        prop_reference_m=propeller_reference_m(ev.aero.geom),
+        is_hand_launch=resolved_launch_method(req) == "hand",
         spec=layout_spec(req.airframe_layout), hotel_w=hotel_power_w(req, design.avionics.energy_power_w),
         assumptions=design.assumptions, generator_w=ev.generator_power_w or None,
         energy_reserve=reserve_fraction(design.params, design.propulsion, design.assumptions),
@@ -640,7 +641,7 @@ def _built_fields(built: Optional[BuiltMass]) -> dict[str, object]:
     sets the passes and "model estimate")."""
     if built is None:
         return {}
-    return {"built_pod_diameter_m": built.pod_diameter_m, "built_pod_length_m": built.pod_length_m,
+    return {"built_pod_diameter_m": built.pod.equivalent_diameter_m, "built_pod_length_m": built.pod.length_m,
             "kit_pod_anchor_m": built.pod_anchor_m, "structure_source": "kit"}
 
 

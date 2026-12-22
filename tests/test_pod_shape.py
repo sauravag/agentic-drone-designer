@@ -7,9 +7,20 @@ import math
 import numpy as np
 import pytest
 
+from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.aero_cad.layout import (FUSELAGE_CONSTANT_SECTION, FUSELAGE_PROFILE, fuselage_radius_at,
                                        layout_from_sizing)
-from src.tools.sizing import aero_model, pod_shape
+from src.tools.aero_cad.stability import ReferenceGeometry, fuselage_cm_alpha_per_rad, fuselage_cn_beta_per_rad
+from src.tools.electrical.wiring_estimate import wiring_geometry
+from src.tools.sizing import aero_model, mission_solver, pod_shape
+from src.tools.sizing.aero_model import (body_form_factor, corner_drag_factor, fuselage_drag_area_m2,
+                                         parasite_drag_coefficient, turbulent_skin_friction)
+from src.tools.sizing.built_mass import BuiltMass
+from src.tools.sizing.kit_structure import KitStructure
+from src.tools.sizing.layouts import ROTOR_CLEARANCE_FRACTION, BoomSet, layout_spec
+from src.tools.sizing.mass_model import (FUSELAGE_FINENESS, Geometry, pod_shell_kg, prop_reference_diameter_m,
+                                         size_geometry)
+from src.tools.sizing.pod_record import record_of
 from src.tools.sizing.pod_shape import POD_PROFILE, PodSection, PodShape
 from tests.reference_designs import saved_kit_design
 
@@ -162,6 +173,12 @@ def test_growing_a_flat_pod_gives_it_the_standard_corners() -> None:
     assert PodShape.flat(0.100, 0.090, 0.60).grown_to(square) == PodShape.flat(0.116, 0.097, 0.68)
 
 
+def test_widening_raises_the_width_only() -> None:
+    assert ROUND.widened_to(0.150) is ROUND and FLAT.widened_to(0.116) is FLAT  # already as wide: the same pod
+    assert ROUND.widened_to(0.180) == PodShape.round_pod(0.180, 0.809)
+    assert FLAT.widened_to(0.130) == PodShape.flat(0.130, 0.097, 0.68)
+
+
 def test_a_round_and_a_flat_pod_do_not_grow_into_each_other() -> None:
     with pytest.raises(ValueError, match="round pod .* flat"):
         ROUND.grown_to(FLAT)
@@ -219,3 +236,116 @@ def test_the_skin_radius_is_for_round_pods_only() -> None:
     assert flat.fuselage_diameter_m == FLAT.equivalent_diameter_m and flat.fuselage_length_m == 0.68
     with pytest.raises(ValueError, match="flat"):
         fuselage_radius_at(flat, 0.34)
+
+
+# ------------------------------------------------------------------------------------- what the readers take ---
+REYNOLDS: float = 9.0e5
+MTOW_KG: float = 5.0
+DEEP = PodShape.flat(0.100, 0.150, 0.80)  # deeper than wide, so a reader that swaps the two is seen
+
+
+def _geometry(pod: PodShape) -> Geometry:
+    return Geometry(wing_area_m2=0.6, aspect_ratio=10.0, wingspan_m=2.45, mean_chord_m=0.245, pod=pod,
+                    horizontal_tail_area_m2=0.08, vertical_tail_area_m2=0.04, tail_arm_m=0.7)
+
+
+def test_corner_drag_is_one_for_a_round_pod_and_gottens_ratio_for_a_flat_one() -> None:
+    assert corner_drag_factor(PodShape.round_pod(0.12, 0.68)) == 1.0
+    assert corner_drag_factor(PodShape.flat(0.116, 0.097, 0.68)) == pytest.approx(1.04, abs=0.01)
+
+    def form_factor(fineness: float, corner_over_width: float) -> float:
+        """Goetten et al. 2021 as aerosandbox 4.2.10 has it, written out so a changed library is seen here."""
+        r = 2.0 * corner_over_width
+        return ((-0.825885 * r**0.411795 + 4.0001) * fineness**(-0.340977 * r**7.54327 - 2.27920)
+                - 0.013846 * r**1.34253 + 1.11029)
+
+    fineness = DEEP.length_m / DEEP.equivalent_diameter_m
+    assert corner_drag_factor(DEEP) == pytest.approx(
+        form_factor(fineness, DEEP.corner_radius_m / 0.100) / form_factor(fineness, 0.5), rel=1e-12)
+    assert "10.2514/1.C036032" in aero_model.CORNER_DRAG_BASIS and "squares" in aero_model.CORNER_DRAG_BASIS
+
+
+def test_flat_pod_drag_uses_its_own_wetted_area() -> None:
+    """By hand for 116 x 97 x 680 mm: corner 12.125 mm, perimeter 2 (116 + 97) - 8 x 12.125 + 2 pi 12.125 = 405.2 mm,
+    area 116 x 97 - (4 - pi) x 12.125^2 = 11126 mm2, so an equivalent diameter of 119.0 mm."""
+    round_pod = PodShape.round_pod(0.1190, 0.68)
+    perimeter = 0.4051836
+    assert FLAT.wetted_area_m2 == pytest.approx(perimeter * 0.68 * 0.75, rel=1e-5)
+    assert FLAT.equivalent_diameter_m == pytest.approx(0.1190, abs=5e-5)
+    ratio = fuselage_drag_area_m2(FLAT, REYNOLDS) / fuselage_drag_area_m2(round_pod, REYNOLDS)
+    form = body_form_factor(0.68 / FLAT.equivalent_diameter_m) / body_form_factor(0.68 / 0.1190)
+    assert ratio == pytest.approx(perimeter / (math.pi * 0.1190) * form * corner_drag_factor(FLAT), rel=1e-5)
+    assert ratio == pytest.approx(1.084 * 1.041, abs=0.003)
+
+
+@pytest.mark.parametrize("diameter_m, length_m", [(0.162, 0.809), (0.1163, 0.8141), (0.716, 4.370)])
+def test_round_pod_drag_and_shell_are_todays_to_the_last_bit(diameter_m: float, length_m: float) -> None:
+    pod = PodShape.round_pod(diameter_m, length_m)
+    wetted = math.pi * diameter_m * length_m * 0.75
+    form = 1.0 + 60.0 / (length_m / diameter_m)**3 + length_m / diameter_m / 400.0
+    assert fuselage_drag_area_m2(pod, REYNOLDS) == turbulent_skin_friction(REYNOLDS) * form * wetted
+    assert pod_shell_kg(MTOW_KG, pod, kit_built=False) == (1.0 + 0.002 * MTOW_KG) * wetted
+
+
+def test_cd0_carries_the_pods_drag_area() -> None:
+    cd0 = parasite_drag_coefficient(0.6, 0.0, 0.0, FLAT, REYNOLDS, (), 0, 0.0)
+    assert cd0 == pytest.approx(aero_model.MISC_DRAG_FACTOR * fuselage_drag_area_m2(FLAT, REYNOLDS) / 0.6)
+
+
+def test_a_flat_pods_shell_mass_follows_its_skin() -> None:
+    ratio = pod_shell_kg(MTOW_KG, FLAT, kit_built=True) / pod_shell_kg(MTOW_KG, ROUND, kit_built=True)
+    assert ratio == pytest.approx(FLAT.wetted_area_m2 / ROUND.wetted_area_m2)
+
+
+def test_fuselage_cn_beta_uses_depth_over_width_and_cm_alpha_uses_width() -> None:
+    layout = layout_from_sizing(saved_kit_design("g1")[1])
+    ref = ReferenceGeometry(sref_m2=0.8, cref_m=0.3, bref_m=2.0, x_ref_m=0.6)
+    shallow = PodShape.flat(0.125, 0.100, 0.9)
+    same_volume = PodShape.round_pod(shallow.equivalent_diameter_m, 0.9)
+    flat, equal = (dataclasses.replace(layout, pod=pod) for pod in (shallow, same_volume))
+    assert fuselage_cn_beta_per_rad(flat, ref) == pytest.approx(0.8 * fuselage_cn_beta_per_rad(equal, ref))
+    # -1.3 x volume / (S b), the volume 0.6 of the full section's prism (FUSELAGE_VOLUME_FACTOR)
+    area = 0.125 * 0.100 - (4.0 - math.pi) * 0.0125**2
+    assert fuselage_cn_beta_per_rad(flat, ref) == pytest.approx(-1.3 * 0.6 * area * 0.9 / (0.8 * 2.0) * 0.8)
+    as_wide = dataclasses.replace(layout, pod=PodShape.round_pod(0.125, 0.9))
+    assert fuselage_cm_alpha_per_rad(flat, ref) == pytest.approx(fuselage_cm_alpha_per_rad(as_wide, ref))
+
+
+def test_the_geometry_still_answers_by_its_old_names() -> None:
+    geom = _geometry(FLAT)
+    assert (geom.fuselage_length_m, geom.fuselage_diameter_m) == (0.68, FLAT.equivalent_diameter_m)
+
+
+def test_the_weight_based_reference_is_the_sized_round_pods_diameter() -> None:
+    spec = layout_spec("pod_boom_tractor")
+    for mtow, factor in ((0.8, 1.0), (4.2, 1.15), (60.0, 0.9)):
+        geom = size_geometry(mtow, 0.6, 10.0, 0.5, 0.04, factor, spec)
+        length = max(0.6, 0.55 * mtow**(1 / 3)) * factor
+        assert prop_reference_diameter_m(mtow, factor, 0.0) == length / FUSELAGE_FINENESS
+        assert geom.pod == PodShape.round_pod(length / FUSELAGE_FINENESS, length)
+        assert geom.prop_reference_m == geom.pod.width_m
+    wide = size_geometry(4.2, 0.6, 10.0, 0.5, 0.04, 1.0, spec, min_pod_width_m=0.2)
+    assert wide.pod.width_m == wide.prop_reference_m == prop_reference_diameter_m(4.2, 1.0, 0.2) == 0.2
+
+
+def test_a_lift_run_goes_out_past_half_the_width() -> None:
+    boom, rotor_d = BoomSet(2, 0.9, 0.02, "lift_booms"), 0.4
+    run = wiring_geometry(_geometry(DEEP), (boom,), layout_spec("pod_boom_tractor"), 4, rotor_d, 0.3).lift_run_m
+    assert run == pytest.approx(0.050 + rotor_d * (0.5 + ROTOR_CLEARANCE_FRACTION) + 0.45)
+
+
+def test_the_drag_sees_the_built_pod_then_the_kits_then_the_sized_one() -> None:
+    geom, kit = _geometry(FLAT), KitStructure(DEFAULT_FABRICATION, 0.150)
+    built = BuiltMass({"wing": 1.0}, DEEP, 0.1)
+    assert mission_solver._drag_pod(geom, built, kit) is DEEP
+    assert mission_solver._drag_pod(geom, None, kit) == PodShape.flat(0.150, 0.097, 0.68)  # the kit's floor is a width
+    assert mission_solver._drag_pod(geom, None) is FLAT
+
+
+def test_lift_booms_stand_off_half_the_width() -> None:
+    sizing = saved_kit_design("g2")[1]
+    flat = PodShape.flat(0.24, 0.30, sizing.fuselage_length_m)  # deeper than wide
+    layout = layout_from_sizing(sizing.model_copy(update={"pod": record_of(flat)}))
+    y = 0.12 + layout.rotor_diameter_m * (0.5 + ROTOR_CLEARANCE_FRACTION)
+    assert [abs(r[1]) for r in layout.rotor_positions] == [pytest.approx(y)] * 4
+    assert [abs(b.y_m) for b in layout.vtol_booms] == [pytest.approx(y)] * 2

@@ -80,8 +80,7 @@ def _lightened(closed: ClosedDesign) -> ClosedDesign:
     assert built is not None
     shift = FORCED_TRIGGER_FRACTION * closed.sizing.mtow_kg
     items = {**built.items, TRIGGER_KEY: built.items[TRIGGER_KEY] - shift}
-    return dataclasses.replace(closed, built=BuiltMass(items, built.pod_diameter_m, built.pod_length_m,
-                                                       built.pod_anchor_m))
+    return dataclasses.replace(closed, built=BuiltMass(items, built.pod, built.pod_anchor_m))
 
 
 def _as_plain_kit(closed: ClosedDesign) -> ClosedDesign:

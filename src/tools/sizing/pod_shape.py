@@ -171,6 +171,15 @@ class PodShape:
         """The largest section over [x0, x1]."""
         return max(self._sections(x0_m, x1_m), key=lambda s: s.half_width_m)
 
+    def widened_to(self, width_m: float) -> "PodShape":
+        """The pod at least `width_m` wide: itself when it is, else a round pod of that diameter, or a flat one of the
+        same height with the standard corners."""
+        if width_m <= self.width_m:
+            return self
+        if self.is_round:
+            return PodShape.round_pod(width_m, self.length_m)
+        return PodShape.flat(width_m, self.height_m, self.length_m)
+
     def grown_to(self, other: "PodShape") -> "PodShape":
         """The pod with the larger of each dimension of the two. Both must be round, or both flat: a mix has no one
         shape to grow into. A grown flat pod always has the standard corners (`flat`), whatever corners the two had."""

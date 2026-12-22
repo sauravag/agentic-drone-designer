@@ -27,6 +27,7 @@ from src.tools.aero_cad.root_blend import blend_volume_weight, check_root_scale
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import (DEFAULT_WING_STATION, TAIL_AIRFOIL_NAME, WING_TAPER_RATIO, WING_Z_FRACTION,
                                       trapezoid_root_chord_m)
+from src.tools.sizing.pod_shape import PodShape
 from src.tools.structures.foam_impact import (BELLY_PAD_LENGTH_FRACTION, BLOCK_WIDTH_FRACTION, nose_frontal_area_m2,
                                               nose_speed_ms, sizing_nose_length_m, sizing_pad_thickness_m)
 from src.tools.structures.gust_basis import default_service_ceiling_m
@@ -106,24 +107,25 @@ def sizing_pad_end_m(fuselage_length_m: float, wing_area_m2: float, wingspan_m: 
                                                                              WING_TAPER_RATIO)
 
 
-def epp_block_sizes(mtow_kg: float, fuselage_length_m: float, fuselage_diameter_m: float, pad_end_m: float,
-                    foam: EppFoam) -> BlockSizes:
-    """Belly pad thickness, then nose block length (it reaches down to the pad line), by the kit's impact rules."""
-    thickness = sizing_pad_thickness_m(mtow_kg, fuselage_length_m, fuselage_diameter_m, pad_end_m,
+def epp_block_sizes(mtow_kg: float, pod: PodShape, pad_end_m: float, foam: EppFoam) -> BlockSizes:
+    """Belly pad thickness, then nose block length (it reaches down to the pad line), by the kit's impact rules. Those
+    rules know round pods only: a flat one enters them at its equivalent diameter."""
+    diameter = pod.equivalent_diameter_m
+    thickness = sizing_pad_thickness_m(mtow_kg, pod.length_m, diameter, pad_end_m,
                                        BELLY_PAD_MIN_THICKNESS_M, BLOCK_CRUSH_ALLOW_PA)
     speed = nose_speed_ms(foam.v_stall_takeoff_ms, foam.v_stall_ms)
-    nose = sizing_nose_length_m(mtow_kg, speed, fuselage_diameter_m, thickness, foam.is_pusher,
+    nose = sizing_nose_length_m(mtow_kg, speed, diameter, thickness, foam.is_pusher,
                                 NOSE_BLOCK_MIN_LENGTH_M, BLOCK_CRUSH_ALLOW_PA)
     return BlockSizes(thickness, nose)
 
 
-def epp_block_mass_kg(mtow_kg: float, fuselage_length_m: float, fuselage_diameter_m: float, pad_end_m: float,
-                      foam: EppFoam) -> float:
+def epp_block_mass_kg(mtow_kg: float, pod: PodShape, pad_end_m: float, foam: EppFoam) -> float:
     """Belly pad plus nose block mass [kg] on a pod of this size, the blocks sized by `epp_block_sizes`."""
-    sizes = epp_block_sizes(mtow_kg, fuselage_length_m, fuselage_diameter_m, pad_end_m, foam)
-    pad: float = (BELLY_PAD_LENGTH_FRACTION * fuselage_length_m * BLOCK_WIDTH_FRACTION * fuselage_diameter_m
+    sizes = epp_block_sizes(mtow_kg, pod, pad_end_m, foam)
+    diameter = pod.equivalent_diameter_m
+    pad: float = (BELLY_PAD_LENGTH_FRACTION * pod.length_m * BLOCK_WIDTH_FRACTION * diameter
                   * sizes.pad_thickness_m)
-    nose: float = (nose_frontal_area_m2(fuselage_diameter_m, sizes.pad_thickness_m, foam.is_pusher)
+    nose: float = (nose_frontal_area_m2(diameter, sizes.pad_thickness_m, foam.is_pusher)
                    * sizes.nose_length_m)
     return (pad + nose) * foam.block_density_kg_m3
 

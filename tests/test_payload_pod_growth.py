@@ -25,6 +25,8 @@ from src.tools.fabrication.kit_pod import MAX_POD_GROWTH  # noqa: E402
 from src.tools.sizing.aero_model import (MISC_DRAG_FACTOR, air_properties, fuselage_drag_area_m2,  # noqa: E402
                                          parasite_drag_coefficient, reynolds_number)
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
+from src.tools.sizing.pod_record import sized_pod  # noqa: E402
+from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.reference_designs import G1_CUSTOM_PAYLOAD, G1_EPP_HAND, G3_HYBRID_VTOL  # noqa: E402
 
 Design = tuple[SizingOutput, SelectedBOM]
@@ -45,11 +47,12 @@ def _hyperspectral(designs: dict) -> tuple[OperationalRequirements, Design]:
 
 
 def test_fuselage_drag_area_matches_the_cd0_buildup() -> None:
-    length, diameter, wing_area = 1.2, 0.14, 0.5
+    length, wing_area = 1.2, 0.5
+    pod = PodShape.round_pod(0.14, length)
     rho, mu = air_properties(500.0)
     reynolds = reynolds_number(rho, 18.0, length, mu)
-    cd0 = parasite_drag_coefficient(wing_area, 0.0, 0.0, length, diameter, reynolds, (), 0, 0.0)
-    assert cd0 * wing_area / MISC_DRAG_FACTOR == pytest.approx(fuselage_drag_area_m2(length, diameter, reynolds),
+    cd0 = parasite_drag_coefficient(wing_area, 0.0, 0.0, pod, reynolds, (), 0, 0.0)
+    assert cd0 * wing_area / MISC_DRAG_FACTOR == pytest.approx(fuselage_drag_area_m2(pod, reynolds),
                                                                rel=1e-12)
 
 
@@ -102,15 +105,15 @@ def test_growth_carries_the_pod_shell_mass_cost(designs: dict) -> None:
     req, (sizing, bom) = _hyperspectral(designs)
     growth = payload_pod_growth(sizing, bom, req)
     assert growth is not None
-    base = pod_shell_kg(sizing.mtow_kg, *growth.base_m, kit_built=False)
-    grown = pod_shell_kg(sizing.mtow_kg, *growth.with_payload_m, kit_built=False)
+    base = pod_shell_kg(sizing.mtow_kg, PodShape.round_pod(*growth.base_m), kit_built=False)
+    grown = pod_shell_kg(sizing.mtow_kg, PodShape.round_pod(*growth.with_payload_m), kit_built=False)
     assert growth.mass_delta_kg == pytest.approx(grown - base) and growth.mass_delta_kg > 0
     assert f"pod shell mass +{growth.mass_delta_kg * 1000:.0f} g" in pod_growth_text(growth, False)
 
 
 def test_pod_shell_mass_is_the_models_fuselage_item(designs: dict) -> None:
     sizing = designs["g1"][0]
-    shell = pod_shell_kg(sizing.mtow_kg, sizing.fuselage_diameter_m, sizing.fuselage_length_m, kit_built=False)
+    shell = pod_shell_kg(sizing.mtow_kg, sized_pod(sizing), kit_built=False)
     assert shell == pytest.approx(sizing.empty_mass_breakdown["fuselage"], rel=0.05)
 
 

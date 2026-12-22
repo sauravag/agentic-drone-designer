@@ -42,6 +42,8 @@ from src.tools.structures.gust_loads import FIN_END_PLATE_FACTOR
 from src.tools.sizing.topology import HAND_LAUNCH_SPEED_MS
 from src.tools.sizing.layouts import layout_spec
 from src.tools.sizing.mass_model import as_built_gear
+from src.tools.sizing.pod_record import sized_pod
+from src.tools.sizing.pod_shape import PodShape
 from src.units import G0
 
 SITL_ALTITUDE_M: Final[float] = 0.0  # SITL flies near sea level; gains are scheduled with airspeed
@@ -122,8 +124,7 @@ class FlightModel:
     wing_area_m2: float
     wingspan_m: float
     mean_chord_m: float
-    fuselage_length_m: float
-    fuselage_diameter_m: float
+    pod: PodShape
     tail_arm_m: float
     aero: AeroCoefficients
     v_stall_ms: float
@@ -340,8 +341,7 @@ def build_flight_model(req: OperationalRequirements, sizing: SizingOutput, bom: 
         mass_kg=cad.as_built_mass_kg, ixx_kgm2=cad.ixx_kgm2, iyy_kgm2=cad.iyy_kgm2, izz_kgm2=cad.izz_kgm2,
         ixz_kgm2=cad.ixz_kgm2, x_cg_m=cad.x_cg_m, static_margin=cad.static_margin,
         wing_area_m2=sizing.wing_area_m2, wingspan_m=sizing.wingspan_m,
-        mean_chord_m=sizing.mean_chord_m, fuselage_length_m=sizing.fuselage_length_m,
-        fuselage_diameter_m=sizing.fuselage_diameter_m, tail_arm_m=sizing.tail_arm_m,
+        mean_chord_m=sizing.mean_chord_m, pod=sized_pod(sizing), tail_arm_m=sizing.tail_arm_m,
         aero=_coefficients(sizing, aero, cad, cl_cruise),
         v_stall_ms=sizing.v_stall_ms, v_cruise_ms=req.cruise_speed_ms, v_ne_ms=VNE_TO_CRUISE * req.cruise_speed_ms,
         rho_kgm3=rho, mu_pa_s=mu, speed_of_sound_ms=sound, cruise_propulsor=cruise,

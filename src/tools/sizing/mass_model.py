@@ -21,7 +21,7 @@ from src.tools.sizing.epp_mass import (
     wing_spar_inputs,
 )
 from src.tools.sizing.genset_mass import genset_mass_kg, in_window_genset
-from src.tools.sizing.kit_structure import (KIT_POD_AREAL_DENSITY_KG_M2, KitStructure, kit_pod_diameter_m,
+from src.tools.sizing.kit_structure import (KIT_POD_AREAL_DENSITY_KG_M2, KitStructure, kit_pod,
                                             kit_structure_items)
 from src.tools.sizing.layouts import (
     DEFAULT_WING_STATION,
@@ -44,7 +44,8 @@ from src.tools.sizing.layouts import (
     trapezoid_mac_m,
     trapezoid_root_chord_m,
 )
-from src.tools.sizing.pod_shape import POD_WETTED_FACTOR
+from src.tools.sizing.pod_record import sized_pod
+from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.topology import Airframe, LaunchMethod
 from src.tools.structures.gust_loads import WingGustBasis
 from src.units import G0
@@ -83,8 +84,9 @@ FUEL_SYSTEM_FRACTION: Final[float] = 0.15  # tank + lines + pump, of fuel mass
 # Boom tube wall mass per area: 1 mm carbon at 1600 kg/m^3 (= aero_cad.structure.COMPOSITE_DENSITY_KG_M3).
 CF_TUBE_WALL_KG_M2: Final[float] = 1.6
 LIFT_BOOM_COUNT: Final[int] = 2  # two longitudinal booms, two lift rotors each
-# Sizing's cruise-propeller diameter estimate (the propeller is not chosen until the BOM), as a multiple of the sized
-# fuselage diameter: the mean of real BOM propeller / sized fuselage diameter over the reference designs (fresh
+# Sizing's cruise-propeller diameter estimate (the propeller is not chosen until the BOM), as a multiple of the
+# weight-based reference diameter (`prop_reference_diameter_m`, the round pod's sized diameter): the mean of
+# real BOM propeller / sized fuselage diameter over the reference designs (fresh
 # size_aircraft + select_bom on the seed catalog). Recalibrated 2026-12-17 (Task 11c, G1 on the NextVision Raptor):
 # G1 0.2032/0.1156 = 1.759, G2 0.4572/0.2300 = 1.988, G3 1.2700/0.5201 = 2.442; mean 2.063, rounded to 2.06. (Was
 # 2.04, 2026-11-23: G1 2.211, G2 1.909, G3 2.009.) No reference's sizing moved: it seeds pass 0 only.
@@ -98,12 +100,22 @@ class Geometry:
     aspect_ratio: float
     wingspan_m: float
     mean_chord_m: float
-    fuselage_length_m: float
-    fuselage_diameter_m: float
+    pod: PodShape
     horizontal_tail_area_m2: float
     vertical_tail_area_m2: float
     tail_arm_m: float
     tail_surfaces: tuple[TailSurface, ...] = ()
+    # what the propeller rules scale with (`prop_reference_diameter_m`); None for a geometry read back from a record
+    prop_reference_m: Optional[float] = None
+
+    @property
+    def fuselage_length_m(self) -> float:
+        return self.pod.length_m
+
+    @property
+    def fuselage_diameter_m(self) -> float:
+        """The pod's diameter; a flat-sided pod's equivalent one."""
+        return self.pod.equivalent_diameter_m
 
     @property
     def tail_area_m2(self) -> float:
@@ -144,6 +156,26 @@ def required_wing_area_m2(mtow_kg: float, rho: float, speed_ms: float, cl_limit:
     return 2.0 * mtow_kg * G0 / (rho * speed_ms**2 * cl_limit)
 
 
+def _weight_based_length_m(mtow_kg: float, length_factor: float) -> float:
+    return max(FUSELAGE_MIN_LENGTH_M, FUSELAGE_LENGTH_COEFF * mtow_kg ** (1 / 3)) * length_factor
+
+
+def prop_reference_diameter_m(mtow_kg: float, length_factor: float, min_width_m: float) -> float:
+    """The diameter the propeller rules scale with (`PROP_TO_FUSELAGE_DIAMETER_RATIO`,
+    `propulsion_loop.PROP_MAX_TO_FUSELAGE_DIAMETER_RATIO`): the weight-based pod length over FUSELAGE_FINENESS, at
+    least the design's minimum pod width. It follows the weight, not the pod, so a slimmer pod does not shrink the
+    allowed propeller (pod shape plan, decision 4)."""
+    return max(_weight_based_length_m(mtow_kg, length_factor) / FUSELAGE_FINENESS, min_width_m)
+
+
+def propeller_reference_m(geom: Geometry) -> float:
+    """The geometry's `prop_reference_diameter_m`; refused for one read back from a record, which has none."""
+    if geom.prop_reference_m is None:
+        raise ValueError("a geometry read back from a record has no weight-based reference diameter for the propeller "
+                         "rules: give the matched propeller's diameter")
+    return geom.prop_reference_m
+
+
 def size_geometry(
     mtow_kg: float,
     wing_area: float,
@@ -152,19 +184,22 @@ def size_geometry(
     tail_volume_v: float,
     fuselage_length_factor: float,
     spec: LayoutSpec,
+    min_pod_width_m: float = 0.0,
 ) -> Geometry:
-    """Planform from wing area + AR; fuselage from MTOW scaling; tail from volume coefficients."""
+    """Planform from wing area + AR; fuselage from MTOW scaling, at least `min_pod_width_m` wide; tail from volume
+    coefficients."""
     span: float = math.sqrt(wing_area * aspect_ratio)
     chord: float = wing_area / span
-    fus_length: float = max(FUSELAGE_MIN_LENGTH_M, FUSELAGE_LENGTH_COEFF * mtow_kg ** (1 / 3)) * fuselage_length_factor
+    fus_length: float = _weight_based_length_m(mtow_kg, fuselage_length_factor)
+    pod: PodShape = PodShape.round_pod(fus_length / FUSELAGE_FINENESS, fus_length).widened_to(min_pod_width_m)
     tail_arm: float = tail_arm_m(spec, fus_length)
     h_area: float = tail_volume_h * wing_area * chord / tail_arm
     v_area: float = tail_volume_v * wing_area * span / tail_arm
     return Geometry(
-        wing_area_m2=wing_area, aspect_ratio=aspect_ratio, wingspan_m=span, mean_chord_m=chord,
-        fuselage_length_m=fus_length, fuselage_diameter_m=fus_length / FUSELAGE_FINENESS,
+        wing_area_m2=wing_area, aspect_ratio=aspect_ratio, wingspan_m=span, mean_chord_m=chord, pod=pod,
         horizontal_tail_area_m2=h_area, vertical_tail_area_m2=v_area, tail_arm_m=tail_arm,
         tail_surfaces=_tail_surfaces(spec, h_area, v_area, tail_arm),
+        prop_reference_m=prop_reference_diameter_m(mtow_kg, fuselage_length_factor, min_pod_width_m),
     )
 
 
@@ -225,8 +260,8 @@ def boom_mass_kg(boom: BoomSet) -> float:
 
 def _sizing_propeller_diameter_m(geom: Geometry, matched_m: Optional[float] = None) -> float:
     """The matched cruise propeller's diameter; before a set is matched (pass 0), PROP_TO_FUSELAGE_DIAMETER_RATIO x
-    the fuselage diameter (the CAD stage recomputes the gear and clearances from the BOM propeller)."""
-    return PROP_TO_FUSELAGE_DIAMETER_RATIO * geom.fuselage_diameter_m if matched_m is None else matched_m
+    the weight-based reference diameter (the CAD stage recomputes the gear and clearances from the BOM propeller)."""
+    return PROP_TO_FUSELAGE_DIAMETER_RATIO * propeller_reference_m(geom) if matched_m is None else matched_m
 
 
 def _tail_boom_end_m(geom: Geometry, spec: LayoutSpec, propeller_diameter_m: Optional[float] = None) -> float:
@@ -292,15 +327,14 @@ def sizing_gear(geom: Geometry, spec: LayoutSpec, launch: LaunchMethod,
     one is given)."""
     propeller: PropellerDisc = _sizing_propeller(geom, spec, propeller_diameter_m)
     x_cg: float = sizing_cg_x_m(geom, spec)
-    return landing_gear(GearInputs(launch, geom.fuselage_length_m, geom.fuselage_diameter_m, geom.mean_chord_m,
-                                   geom.wingspan_m, x_cg, propeller))
+    return landing_gear(GearInputs(launch, geom.pod, geom.mean_chord_m, geom.wingspan_m, x_cg, propeller))
 
 
 def as_built_gear(sizing: SizingOutput, x_cg_m: float, propeller: PropellerDisc) -> GearGeometry:
     """The gear of a packed design: the sized airframe with the as-built CG and the real propeller disc. The CAD
     packer (residual mass, propeller clearance) and the flight model (JSBSim contacts) both build it here."""
-    return landing_gear(GearInputs(sizing.launch_method, sizing.fuselage_length_m, sizing.fuselage_diameter_m,
-                                   sizing.mean_chord_m, sizing.wingspan_m, x_cg_m, propeller))
+    return landing_gear(GearInputs(sizing.launch_method, sized_pod(sizing), sizing.mean_chord_m, sizing.wingspan_m,
+                                   x_cg_m, propeller))
 
 
 @dataclass(frozen=True)
@@ -319,10 +353,10 @@ def _epp_structure_mass(mtow_kg: float, geom: Geometry, epp: EppFoam,
     and tail. With `kit`, the wing spar is selected as the kit selects it: at the kit pod's joint, with the R14
     insertion checked there, and with the run's fabrication settings."""
     tails: Sequence[TailSurface] = geom.tail_surfaces
-    pod_m: float = geom.fuselage_diameter_m if kit is None else kit_pod_diameter_m(geom.fuselage_diameter_m, kit)
+    pod: PodShape = geom.pod if kit is None else kit_pod(geom.pod, kit)
     settings: FabricationSettings = DEFAULT_FABRICATION if kit is None else kit.settings
     wing_spar: float = epp_wing_spar_mass_kg(wing_spar_inputs(
-        mtow_kg, geom.wing_area_m2, geom.wingspan_m, geom.aspect_ratio, pod_m, epp.v_cruise_ms,
+        mtow_kg, geom.wing_area_m2, geom.wingspan_m, geom.aspect_ratio, pod.width_m, epp.v_cruise_ms,
         epp.wing_airfoil, v_stall_ms=epp.v_stall_ms, v_loiter_ms=epp.v_loiter_ms, settings=settings,
         root_thickness_scale=epp.root_thickness_scale, gust_rating_ms=epp.gust_rating_ms,
         altitude_m=epp.service_ceiling_m),
@@ -339,8 +373,7 @@ def _epp_structure_mass(mtow_kg: float, geom: Geometry, epp: EppFoam,
         "wing": wing_foam + wing_spar,
         "tail": tail_foam + tail_spar,
         "foam_blocks": epp_block_mass_kg(
-            mtow_kg, geom.fuselage_length_m, geom.fuselage_diameter_m,
-            sizing_pad_end_m(geom.fuselage_length_m, geom.wing_area_m2, geom.wingspan_m), epp),
+            mtow_kg, geom.pod, sizing_pad_end_m(geom.fuselage_length_m, geom.wing_area_m2, geom.wingspan_m), epp),
     }
     return EppStructure(items, wing_spar, tail_spar)
 
@@ -356,13 +389,12 @@ def _kit_items(geom: Geometry, booms: Sequence[BoomSet], epp: Optional[EppStruct
                                epp.tail_spar_kg, kit)
 
 
-def pod_shell_kg(mtow_kg: float, diameter_m: float, length_m: float, kit_built: bool) -> float:
+def pod_shell_kg(mtow_kg: float, pod: PodShape, kit_built: bool) -> float:
     """The pod shell's mass: the generic model's `fuselage` item, or the kit's pod areal density for a kit-built pod
-    (`kit_structure_items`, before its pod-diameter adjustment)."""
-    wetted: float = math.pi * diameter_m * length_m * POD_WETTED_FACTOR
+    (`kit_structure_items`, before its pod-width adjustment)."""
     areal: float = (KIT_POD_AREAL_DENSITY_KG_M2 if kit_built
                     else FUSELAGE_AREAL_DENSITY_BASE + FUSELAGE_AREAL_DENSITY_PER_KG * mtow_kg)
-    return areal * wetted
+    return areal * pod.wetted_area_m2
 
 
 def _structure_mass(mtow_kg: float, geom: Geometry, booms: Sequence[BoomSet],
@@ -376,7 +408,7 @@ def _structure_mass(mtow_kg: float, geom: Geometry, booms: Sequence[BoomSet],
     built_up: dict[str, float] = {
         "wing": sigma_wing * geom.wing_area_m2,
         "tail": TAIL_DENSITY_FACTOR * sigma_wing * geom.tail_area_m2,
-        "fuselage": pod_shell_kg(mtow_kg, geom.fuselage_diameter_m, geom.fuselage_length_m, kit_built=False),
+        "fuselage": pod_shell_kg(mtow_kg, geom.pod, kit_built=False),
         **{boom.name: boom_mass_kg(boom) for boom in booms},
     }
     foam: Optional[EppStructure] = None if epp is None else _epp_structure_mass(mtow_kg, geom, epp, kit)

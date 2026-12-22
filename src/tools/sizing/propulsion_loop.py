@@ -41,8 +41,9 @@ logger: logging.Logger = logging.getLogger(__name__)
 # (a climb through four sets, then the record settling at its own mass), g2_vtail and g1_hand in 4, the others 1-2
 # (tests/test_matched_at_own_mass.py pins g3's count, so headroom erosion is caught).
 MAX_PROPULSION_PASSES: Final[int] = 12
-# Largest cruise propeller the layout's clearance allows, as a multiple of the sized fuselage diameter (controller's
-# call D3; tunable per spec 6.8). The matched diameter then drives the gear, pusher gap and clearance checks.
+# Largest cruise propeller the layout's clearance allows, as a multiple of the weight-based reference diameter
+# (`mass_model.prop_reference_diameter_m`; controller's call D3; tunable per spec 6.8). The matched
+# diameter then drives the gear, pusher gap and clearance checks.
 PROP_MAX_TO_FUSELAGE_DIAMETER_RATIO: Final[float] = 3.0
 # Ruling K-38/K-39: a re-match is the record a design was sized with when every operating-point float agrees within
 # this relative tolerance. Basis: measured dMTOW/MTOW ~ 1.6e-3 x the relative change in the points (K-38 review,
@@ -107,16 +108,17 @@ def flight_points(plan: Sequence[PhaseSpec], phases: Sequence[PhaseResult], effi
 
 
 def match_context(points: tuple[FlightPoint, ...], *, is_hybrid: bool, lift_rotor_count: int,
-                  rotor_diameter_m: float, fuselage_diameter_m: float, is_hand_launch: bool, spec: LayoutSpec,
+                  rotor_diameter_m: float, prop_reference_m: float, is_hand_launch: bool, spec: LayoutSpec,
                   hotel_w: float, assumptions: DesignAssumptions,
                   generator_w: Optional[float] = None, energy_reserve: Optional[float] = None) -> MatchContext:
     """The matching inputs (controller's rulings D3): cruise D up to PROP_MAX_TO_FUSELAGE_DIAMETER_RATIO x the
-    fuselage; folding propellers for a hand launch; lift rotors at least the disk-loading diameter; the pusher
-    installation factor for any pusher layout; LiPo for a hybrid buffer, else the search picks the chemistry."""
+    weight-based reference diameter; folding propellers for a hand launch; lift rotors at least the disk-loading
+    diameter; the pusher installation factor for any pusher layout; LiPo for a hybrid buffer, else the
+    search picks the chemistry."""
     return MatchContext(
         points=points, chemistry=HYBRID_BUFFER_CHEMISTRY if is_hybrid else None, is_hybrid=is_hybrid,
         lift_rotor_count=lift_rotor_count, min_lift_rotor_diameter_m=rotor_diameter_m,
-        max_cruise_prop_diameter_m=PROP_MAX_TO_FUSELAGE_DIAMETER_RATIO * fuselage_diameter_m,
+        max_cruise_prop_diameter_m=PROP_MAX_TO_FUSELAGE_DIAMETER_RATIO * prop_reference_m,
         require_folding_prop=is_hand_launch,
         pusher_factor=1.0 if spec.propeller == "tractor_nose" else assumptions.pusher_efficiency_factor,
         hotel_w=hotel_w, assumptions=assumptions, generator_w=generator_w if is_hybrid else None,

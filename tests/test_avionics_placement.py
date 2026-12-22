@@ -299,3 +299,13 @@ def test_internal_payload_does_not_block_the_gps_mast(kit_designs: dict) -> None
     assert "payload" not in {what for what, _, _ in placement._blocked_bands(bom, layout, base_z)}
     _, turret = _with_payload((sizing, bom), "SIYI ZT30")
     assert "payload" in {what for what, _, _ in placement._blocked_bands(turret, layout, base_z)}
+
+
+def test_the_gps_mast_stands_on_the_top_of_a_flat_pod(placed_designs: dict[str, Design]) -> None:
+    """The mast's foot is half the pod's height up, whatever its width."""
+    _, bom = placed_designs[TRACTOR]
+    layout = _layout(placed_designs[TRACTOR])
+    width = layout.pod.width_m
+    flat = dataclasses.replace(layout, pod=PodShape.flat(width, 0.8 * width, layout.pod.length_m))
+    mast, _ = placement.gps_parts(bom, flat)
+    assert mast.center_m[2] - mast.size_m[2] / 2 == pytest.approx(0.4 * width + placement.GPS_MAST_FOOT_M)

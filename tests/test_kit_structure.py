@@ -10,11 +10,11 @@ import pytest
 
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.fabrication.tubes import boom_tube
-from src.tools.sizing.kit_structure import (KIT_POD_AREAL_DENSITY_KG_M2, KitStructure, kit_pod_diameter_m,
+from src.tools.sizing.kit_structure import (KIT_POD_AREAL_DENSITY_KG_M2, KitStructure, kit_pod,
                                             kit_structure_items)
 from src.tools.sizing.layouts import BoomSet
 from src.tools.sizing.mass_model import Geometry, _structure_mass
-from src.tools.sizing.pod_shape import POD_WETTED_FACTOR
+from src.tools.sizing.pod_shape import POD_WETTED_FACTOR, PodShape
 
 S = DEFAULT_FABRICATION
 SIZED_POD_M = 0.120  # findings A: g1_epp_hand's sized pod
@@ -26,9 +26,13 @@ GLUED_WING_KG, GLUED_TAIL_KG = 0.20, 0.05
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "derive_kit_pod_density.py"
 
 
+def _pod(pod_m: float) -> PodShape:
+    return PodShape.round_pod(pod_m, POD_LENGTH_M)
+
+
 def _geometry(pod_m: float = SIZED_POD_M) -> Geometry:
     return Geometry(wing_area_m2=0.45, aspect_ratio=12.0, wingspan_m=2.32, mean_chord_m=0.194,
-                    fuselage_length_m=POD_LENGTH_M, fuselage_diameter_m=pod_m, horizontal_tail_area_m2=0.06,
+                    pod=_pod(pod_m), horizontal_tail_area_m2=0.06,
                     vertical_tail_area_m2=0.03, tail_arm_m=0.8)
 
 
@@ -47,14 +51,14 @@ def _wetted_m2(pod_m: float) -> float:
 
 def test_pod_is_booked_at_the_kit_floor_when_it_is_wider() -> None:
     kit = KitStructure(S, KIT_POD_M)
-    assert kit_pod_diameter_m(SIZED_POD_M, kit) == KIT_POD_M
+    assert kit_pod(_pod(SIZED_POD_M), kit) == _pod(KIT_POD_M)
     items = _items(kit, _geometry())
     assert items["fuselage"] == pytest.approx(KIT_POD_AREAL_DENSITY_KG_M2 * _wetted_m2(KIT_POD_M), rel=1e-12)
 
 
 def test_pod_keeps_the_sized_diameter_when_the_floor_is_narrower() -> None:
     kit = KitStructure(S, 0.10)
-    assert kit_pod_diameter_m(SIZED_POD_M, kit) == SIZED_POD_M
+    assert kit_pod(_pod(SIZED_POD_M), kit) == _pod(SIZED_POD_M)
     items = _items(kit, _geometry())
     assert items["fuselage"] == pytest.approx(KIT_POD_AREAL_DENSITY_KG_M2 * _wetted_m2(SIZED_POD_M), rel=1e-12)
 

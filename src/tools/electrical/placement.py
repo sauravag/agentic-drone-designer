@@ -319,8 +319,8 @@ def gps_prop_clearance_m(propeller_diameter_m: float) -> float:
 def _gps_x(bom: SelectedBOM, layout: AircraftLayout, half_m: float, base_z_m: float,
            payload_item: Optional[PlacedComponent] = None) -> float:
     """Mast centre x in the constant section clear of every blocked band, nearest the wing trailing edge."""
-    length = layout.fuselage_length_m
-    lo, hi = CONSTANT_SECTION_M[0] * length + half_m, CONSTANT_SECTION_M[1] * length - half_m
+    start, end = layout.pod.constant_section_m
+    lo, hi = start + half_m, end - half_m
     if hi < lo:
         raise AvionicsPlacementError(
             f"no room on the pod top for the GPS mast: the constant section ({hi - lo + 2 * half_m:.3f} m) is shorter "
@@ -347,7 +347,7 @@ def gps_parts(bom: SelectedBOM, layout: AircraftLayout,
     if gps is None:
         raise ValueError("the BOM has no GPS to place")
     size = _dims(gps, "gps")
-    base_z: float = layout.fuselage_diameter_m / 2.0 + GPS_MAST_FOOT_M  # the constant section's top
+    base_z: float = layout.pod.height_m / 2.0 + GPS_MAST_FOOT_M  # the constant section's top
     x: float = _gps_x(bom, layout, max(size[0], GPS_MAST_SIDE_M) / 2.0, base_z, payload_item)
     mast = PlacedComponent("gps_mast", "box", 0.0, (GPS_MAST_SIDE_M, GPS_MAST_SIDE_M, GPS_MAST_HEIGHT_M),
                            (x, 0.0, base_z + GPS_MAST_HEIGHT_M / 2.0), False)

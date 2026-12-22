@@ -286,11 +286,11 @@ def _propeller_station(spec: LayoutSpec, tail_booms: tuple[Boom, ...], diameter_
 
 
 def _vtol_arrangement(sizing: SizingOutput, wing: SurfacePlanform,
-                      diameter_fus: float) -> tuple[tuple[Boom, ...], tuple]:
+                      pod_width_m: float) -> tuple[tuple[Boom, ...], tuple]:
     """Two longitudinal booms carrying four lift rotors, centred on the wing AC so the hover thrust
     centroid sits near the CG, with every disc clear of the wing and fuselage."""
     rotor_d: float = sizing.rotor_diameter_m
-    y_boom: float = diameter_fus / 2 + rotor_d / 2 + ROTOR_CLEARANCE_FRACTION * rotor_d
+    y_boom: float = pod_width_m / 2 + rotor_d / 2 + ROTOR_CLEARANCE_FRACTION * rotor_d
     x_mid: float = wing.x_ac_m
     half: float = lift_rotor_half_spacing_m(rotor_d, wing.root_chord_m, wing.x_le_root_m, x_mid)
     boom_length, boom_d = lift_boom_geometry(rotor_d, wing.root_chord_m, wing.x_le_root_m, x_mid)
@@ -321,7 +321,7 @@ def layout_from_sizing(sizing: SizingOutput, wing_station: float = DEFAULT_WING_
     spec: LayoutSpec = layout_spec(sizing.airframe_layout)
     tail_booms = _tail_booms(spec, length, diameter, tail, propeller_diameter_m)
     is_quad: bool = sizing.airframe_topology == "quadplane_vtol"
-    booms, rotors = _vtol_arrangement(sizing, wing, diameter) if is_quad else ((), ())
+    booms, rotors = _vtol_arrangement(sizing, wing, pod.width_m) if is_quad else ((), ())
     return AircraftLayout(
         pod=pod, wing=wing, tail_surfaces=tail, tail_booms=tail_booms,
         propeller=_propeller_station(spec, tail_booms, propeller_diameter_m),

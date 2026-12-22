@@ -15,6 +15,8 @@ from src.tools.aero_cad.placed import internal_payload_box
 from src.tools.fabrication.kit_pod import MAX_POD_GROWTH, POD_DIAMETER_TOLERANCE_M
 from src.tools.sizing.mass_model import pod_shell_kg
 from src.tools.sizing.aero_model import air_properties, fuselage_drag_area_m2, reynolds_number
+from src.tools.sizing.pod_record import built_pod, sized_pod
+from src.tools.sizing.pod_shape import PodShape
 from src.units import MM_PER_M
 
 PodSize = tuple[float, float]  # (diameter m, length m)
@@ -78,8 +80,9 @@ class PodGrowth:
 
 def _pod_m(sizing: SizingOutput, bom: SelectedBOM, include_payload: bool) -> PodSize:
     """The pod the parts need, never smaller than the sized pod."""
-    diameter: float = max(required_fuselage_diameter_m(sizing, bom, include_payload), sizing.fuselage_diameter_m)
-    length: float = max(required_fuselage_length_m(sizing, bom, diameter, include_payload), sizing.fuselage_length_m)
+    sized_diameter, sized_length = sized_pod_m(sizing)
+    diameter: float = max(required_fuselage_diameter_m(sizing, bom, include_payload), sized_diameter)
+    length: float = max(required_fuselage_length_m(sizing, bom, diameter, include_payload), sized_length)
     return diameter, length
 
 
@@ -94,19 +97,23 @@ def _differs(pod: PodSize, other: PodSize) -> bool:
 
 def sized_pod_m(sizing: SizingOutput) -> PodSize:
     """Sizing's own pod (its geometry; a flown or built pod is carried separately)."""
-    return sizing.fuselage_diameter_m, sizing.fuselage_length_m
+    return _size_of(sized_pod(sizing))
+
+
+def _size_of(pod: PodShape) -> PodSize:
+    return pod.equivalent_diameter_m, pod.length_m
 
 
 def _drag_area_m2(pod: PodSize, req: OperationalRequirements) -> float:
     """The pod's drag area at sizing's own cruise condition (`mission_solver._aero_state`)."""
     rho, mu = air_properties(req.service_ceiling_m, req.isa_temperature_offset_c)
-    diameter, length = pod
-    return fuselage_drag_area_m2(length, diameter, reynolds_number(rho, req.cruise_speed_ms, length, mu))
+    shape = PodShape.round_pod(*pod)
+    return fuselage_drag_area_m2(shape, reynolds_number(rho, req.cruise_speed_ms, shape.length_m, mu))
 
 
 def is_flown(sizing: SizingOutput) -> bool:
     """True when the closure flew a built or needed pod (both flown dimensions are set)."""
-    return sizing.built_pod_diameter_m is not None and sizing.built_pod_length_m is not None
+    return built_pod(sizing) is not None
 
 
 def parts_pod_m(sizing: SizingOutput, bom: SelectedBOM) -> PodSize:
@@ -138,7 +145,8 @@ def is_cad_flown(sizing: SizingOutput) -> bool:
 
 
 def _flown_m(sizing: SizingOutput) -> Optional[PodSize]:
-    return (sizing.built_pod_diameter_m, sizing.built_pod_length_m) if is_flown(sizing) else None
+    flown = built_pod(sizing)
+    return None if flown is None else _size_of(flown)
 
 
 def payload_fits_without_growth(sizing: SizingOutput, bom: SelectedBOM, req: OperationalRequirements) -> bool:
@@ -196,7 +204,7 @@ def _overwrap_split(sizing: SizingOutput, bom: SelectedBOM, grown: PodSize) -> t
     if growth is None or not is_flown_by_kit(sizing):
         return grown, None
     diameter: float = growth.pod_without_m
-    length: float = max(required_fuselage_length_m(sizing, bom, diameter), sizing.fuselage_length_m)
+    length: float = max(required_fuselage_length_m(sizing, bom, diameter), sized_pod(sizing).length_m)
     return (diameter, length), growth.pod_m
 
 
@@ -221,8 +229,8 @@ def payload_pod_growth(sizing: SizingOutput, bom: SelectedBOM, req: OperationalR
     return PodGrowth(payload_name=payload_display_name(req.payload_model), base_m=base, with_payload_m=grown,
                      drag_area_ratio=_drag_area_m2(grown, req) / _drag_area_m2(base, req),
                      wetted_area_ratio=grown[0] * grown[1] / (base[0] * base[1]),
-                     base_shell_kg=pod_shell_kg(sizing.mtow_kg, *base, kit_built=kit_flown),
-                     with_shell_kg=pod_shell_kg(sizing.mtow_kg, *grown, kit_built=kit_flown),
+                     base_shell_kg=pod_shell_kg(sizing.mtow_kg, PodShape.round_pod(*base), kit_built=kit_flown),
+                     with_shell_kg=pod_shell_kg(sizing.mtow_kg, PodShape.round_pod(*grown), kit_built=kit_flown),
                      base_by_parts=_exceeds(base, sized_pod_m(sizing)), larger_flown_m=larger,
                      overwrap_pod_m=overwrap_pod_m)
 

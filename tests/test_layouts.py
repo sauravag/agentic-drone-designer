@@ -22,6 +22,8 @@ from src.tools.flight_control.param_generator import generate_params
 from src.tools.sizing.layouts import (StaticMarginBand, layout_spec, lift_boom_geometry, tail_arm_m,
                                      tail_boom_diameter_m)
 from src.tools.sizing.mission_solver import size_aircraft
+from src.tools.sizing.pod_record import sized_pod
+from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.topology import resolved_launch_method, select_airframe
 from src.ui import presenters
 from tests.reference_designs import G1_ELECTRIC_FW, G2_ELECTRIC_VTOL
@@ -217,7 +219,7 @@ def test_gear_is_one_description(tmp_path: Path) -> None:
 
     inputs = load_design("g1")
     sizing, model = inputs[1], build_flight_model(*inputs)
-    gear = landing_gear(GearInputs("runway", model.fuselage_length_m, model.fuselage_diameter_m, model.mean_chord_m,
+    gear = landing_gear(GearInputs("runway", model.pod, model.mean_chord_m,
                                    model.wingspan_m, model.x_cg_m,
                                    PropellerDisc(0.0, 0.0, model.cruise_prop_diameter_m)))
     jsb = export_jsbsim(model, tmp_path)
@@ -441,7 +443,8 @@ def test_sizing_gear_puts_the_pusher_disc_at_the_boom_end() -> None:
     diameter = mm.PROP_TO_FUSELAGE_DIAMETER_RATIO * g.fuselage_diameter_m
     _, _, x_ac = mm._default_station_wing_m(g)
     x_cg = x_ac - spec.static_margin.target * g.mean_chord_m
-    expected = landing_gear(GearInputs("runway", g.fuselage_length_m, diameter, g.mean_chord_m, g.wingspan_m, x_cg,
+    expected = landing_gear(GearInputs("runway", PodShape.round_pod(diameter, g.fuselage_length_m), g.mean_chord_m,
+                                       g.wingspan_m, x_cg,
                                        PropellerDisc(boom_end + PUSHER_MOTOR_MOUNT_FRACTION * diameter, 0.0, diameter)))
     gear = mm.sizing_gear(g, spec, "runway")
     assert gear == expected
@@ -503,8 +506,7 @@ def test_flight_model_gear_uses_the_cad_propeller_station() -> None:
     x_hub = 1.3
     pusher = build_flight_model(req, sizing.model_copy(update={"airframe_layout": VTAIL}), bom, aero,
                                 cad.model_copy(update={"propeller_x_m": x_hub, "propeller_z_m": 0.0}))
-    expected = landing_gear(GearInputs("runway", sizing.fuselage_length_m, sizing.fuselage_diameter_m,
-                                       sizing.mean_chord_m, sizing.wingspan_m, cad.x_cg_m,
+    expected = landing_gear(GearInputs("runway", sized_pod(sizing), sizing.mean_chord_m, sizing.wingspan_m, cad.x_cg_m,
                                        PropellerDisc(x_hub, 0.0, bom.cruise_propeller.diameter_m)))
     assert pusher.gear == expected
     assert pusher.gear.leg_height_m > tractor.gear.leg_height_m

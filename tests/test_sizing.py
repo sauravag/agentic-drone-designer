@@ -21,6 +21,8 @@ from src.tools.sizing import aero_model, mass_model
 from src.tools.sizing.aero_model import (air_properties, airfoil_polar, parasite_drag_coefficient, reynolds_number,
                                         select_airfoil)
 from src.tools.sizing.layouts import layout_spec
+from src.tools.sizing.pod_record import sized_pod
+from src.tools.sizing.pod_shape import PodShape
 from src.units import G0
 from src.tools.sizing.mission_solver import (
     SizingDivergenceError,
@@ -519,9 +521,9 @@ def _geometry_of(s: SizingOutput) -> "mass_model.Geometry":
     """The sizing geometry, rebuilt from the output fields."""
     return mass_model.Geometry(
         wing_area_m2=s.wing_area_m2, aspect_ratio=s.aspect_ratio, wingspan_m=s.wingspan_m,
-        mean_chord_m=s.mean_chord_m, fuselage_length_m=s.fuselage_length_m, fuselage_diameter_m=s.fuselage_diameter_m,
+        mean_chord_m=s.mean_chord_m, pod=sized_pod(s),
         horizontal_tail_area_m2=s.horizontal_tail_area_m2, vertical_tail_area_m2=s.vertical_tail_area_m2,
-        tail_arm_m=s.tail_arm_m, tail_surfaces=s.tail_surfaces,
+        tail_arm_m=s.tail_arm_m, tail_surfaces=s.tail_surfaces, prop_reference_m=s.fuselage_diameter_m,
     )
 
 
@@ -532,7 +534,7 @@ def quadplane_drag_increment(s: SizingOutput, req: OperationalRequirements = G2_
     tail_only = mass_model.sizing_booms(_geometry_of(s), layout_spec(s.airframe_layout), 0.0)
     rho, mu = air_properties(req.service_ceiling_m, req.isa_temperature_offset_c)
     common = dict(wing_area_m2=s.wing_area_m2, tail_area_m2=s.horizontal_tail_area_m2 + s.vertical_tail_area_m2,
-                  profile_cd=0.01, fuselage_length_m=s.fuselage_length_m, fuselage_diameter_m=s.fuselage_diameter_m,
+                  profile_cd=0.01, pod=sized_pod(s),
                   fuselage_reynolds=reynolds_number(rho, req.cruise_speed_ms, s.fuselage_length_m, mu))
     with_rotors = parasite_drag_coefficient(**common, booms=booms, rotor_count=mission_solver.VTOL_ROTOR_COUNT,
                                             rotor_diameter_m=s.rotor_diameter_m)
@@ -573,8 +575,8 @@ def test_stopped_rotor_term_calibrated_on_g2(g2: SizingOutput) -> None:
 
 def test_boom_drag_raises_cd0_by_the_tube_wetted_area() -> None:
     boom = mass_model.BoomSet(count=2, length_m=1.0, diameter_m=0.03, name="lift_booms")
-    common = dict(wing_area_m2=1.0, tail_area_m2=0.2, profile_cd=0.01, fuselage_length_m=1.5,
-                  fuselage_diameter_m=0.2, fuselage_reynolds=2e6)
+    common = dict(wing_area_m2=1.0, tail_area_m2=0.2, profile_cd=0.01, pod=PodShape.round_pod(0.2, 1.5),
+                  fuselage_reynolds=2e6)
     bare = parasite_drag_coefficient(**common, booms=(), rotor_count=0, rotor_diameter_m=0.0)
     with_boom = parasite_drag_coefficient(**common, booms=(boom,), rotor_count=0, rotor_diameter_m=0.0)
     form = aero_model.body_form_factor(boom.length_m / boom.diameter_m)  # pinned by test_body_form_factor_is_raymers
@@ -671,3 +673,39 @@ def test_runway_and_vertical_designs_keep_free_transition_profile_drag(case: str
 
     monkeypatch.setattr(mission_solver, "profile_drag_cd", tripped)
     assert mission_solver.size_aircraft(CASES[case]).launch_method != "hand"
+
+
+# ------------------------------------------------- the propeller limits stay with the weight, not the pod ---
+def test_the_propeller_limit_does_not_follow_the_pod(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The same design with a pod half as wide keeps its propeller limit; the minimum pod width still raises it."""
+    seen: list = []
+    real = mission_solver._match_context
+
+    def spy(ev):  # noqa: ANN001, ANN202
+        seen.append(ev)
+        return real(ev)
+
+    monkeypatch.setattr(mission_solver, "_match_context", spy)
+    size_aircraft(G1_ELECTRIC_FW)
+    ev, geom = seen[0], seen[0].aero.geom
+    limit = real(ev).max_cruise_prop_diameter_m
+    assert limit == 3.0 * mass_model.prop_reference_diameter_m(ev.mtow_in, 1.0, 0.0)
+    slim = dataclasses.replace(geom, pod=PodShape.flat(0.5 * geom.pod.width_m, 0.08, geom.pod.length_m))
+    slim_ev = dataclasses.replace(ev, aero=dataclasses.replace(ev.aero, geom=slim))
+    assert real(slim_ev).max_cruise_prop_diameter_m == limit
+    seen.clear()
+    size_aircraft(G1_ELECTRIC_FW, {"min_pod_diameter_m": 0.2})
+    assert {real(e).max_cruise_prop_diameter_m for e in seen} == {3.0 * 0.2}
+
+
+def test_the_first_passs_propeller_estimate_does_not_follow_the_pod() -> None:
+    spec = layout_spec("pod_boom_tractor")
+    geom = mass_model.size_geometry(4.0, 0.5, 10.0, 0.5, 0.04, 1.0, spec)
+    slim = dataclasses.replace(geom, pod=PodShape.flat(0.5 * geom.pod.width_m, 0.08, geom.pod.length_m))
+    gear = mass_model.sizing_gear(slim, spec, "runway")
+    diameter = mass_model.PROP_TO_FUSELAGE_DIAMETER_RATIO * mass_model.prop_reference_diameter_m(4.0, 1.0, 0.0)
+    assert gear.base_leg_height_m == pytest.approx(1.25 * diameter / 2)
+    unknown = dataclasses.replace(geom, prop_reference_m=None)
+    with pytest.raises(ValueError, match="propeller"):
+        mass_model.sizing_gear(unknown, spec, "runway")
+    assert mass_model.sizing_gear(unknown, spec, "runway", 0.3).kind == "tricycle"  # a matched one needs no estimate

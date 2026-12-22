@@ -30,7 +30,7 @@ from src.tools.sizing.built_mass import BuiltMass  # noqa: E402
 from src.tools.sizing.kit_structure import KIT_POD_AREAL_DENSITY_KG_M2  # noqa: E402
 from src.tools.sizing.aero_model import (MISC_DRAG_FACTOR, air_properties,  # noqa: E402
                                          fuselage_drag_ratio, reynolds_number)
-from src.tools.sizing.pod_shape import POD_WETTED_FACTOR  # noqa: E402
+from src.tools.sizing.pod_shape import POD_WETTED_FACTOR, PodShape  # noqa: E402
 from src.ui.electrical_presenters import pod_rows  # noqa: E402
 from tests.reference_designs import CASES, LEVER_END_KNOBS, saved_kit_design  # noqa: E402
 
@@ -69,7 +69,7 @@ def _built(sizing: SizingOutput, bom) -> BuiltMass:
     diameter = kit_fuselage_diameter_m(sizing, bom, S, anchor_m=anchor)
     layout = default_station_layout(sizing, bom, diameter)
     ledger = kit_ledger(default_station_kit(sizing, bom, diameter, S), 0.0, 0.0, S)
-    return BuiltMass(ledger, layout.fuselage_diameter_m, layout.fuselage_length_m, anchor)
+    return BuiltMass(ledger, layout.pod, anchor)
 
 
 @pytest.fixture(scope="module")
@@ -132,7 +132,7 @@ def test_the_growth_is_costed_in_pod_mass_and_cd0(g1_hand: tuple, g1_hand_built)
     req = CASES["g1_hand"]
     growth = overwrap_pod_growth(sizing, bom, req, S, g1_hand_built)
     assert growth is not None
-    built_d, free_d = g1_hand_built.pod_diameter_m, overwrap_free_pod_m(sizing, bom, S, g1_hand_built.pod_diameter_m)
+    built_d, free_d = g1_hand_built.pod.width_m, overwrap_free_pod_m(sizing, bom, S, g1_hand_built.pod.width_m)
     assert (growth.pod_m, growth.pod_without_m) == (built_d, free_d)
     assert growth.growth_m == pytest.approx(built_d - free_d)
     lengths = [components.required_fuselage_length_m(sizing, bom, d) for d in (built_d, free_d)]
@@ -148,7 +148,7 @@ def test_the_growth_is_costed_in_pod_mass_and_cd0(g1_hand: tuple, g1_hand_built)
 
     def fuselage(d: float, length: float) -> float:
         reynolds = reynolds_number(rho, req.cruise_speed_ms, length, mu)
-        return fuselage_drag_ratio(length, d, reynolds, sizing.wing_area_m2)
+        return fuselage_drag_ratio(PodShape.round_pod(d, length), reynolds, sizing.wing_area_m2)
 
     expected = MISC_DRAG_FACTOR * (fuselage(built_d, lengths[0]) - fuselage(free_d, lengths[1]))
     assert growth.cd0_delta == pytest.approx(expected)
@@ -163,7 +163,7 @@ def test_g1_at_n_6_3_prices_its_growth_on_the_kit_pod_density() -> None:
     anchor = closure._anchor_m(sizing, bom)
     diameter = kit_fuselage_diameter_m(sizing, bom, OVER, anchor_m=anchor)
     layout = default_station_layout(sizing, bom, diameter)
-    built = BuiltMass({}, layout.fuselage_diameter_m, layout.fuselage_length_m, anchor)  # the cost reads no item
+    built = BuiltMass({}, layout.pod, anchor)  # the cost reads no item
     growth = overwrap_pod_growth(sizing, bom, CASES["g1"], OVER, built)
     assert growth is not None
     assert (growth.pod_without_m, growth.pod_m) == (pytest.approx(G1_POD_M, abs=PROBE_MM),
@@ -176,12 +176,12 @@ def test_sizings_own_pod_is_never_overwrap_growth(monkeypatch: pytest.MonkeyPatc
                                                    g1_hand_built) -> None:
     """The pod without the overwrap is at least sizing's own pod: what sizing gave is not the overwrap's growth."""
     sizing, bom = g1_hand
-    sized = g1_hand_built.pod_diameter_m - 0.005
+    sized = g1_hand_built.pod.width_m - 0.005
     narrow = sizing.model_copy(update={"fuselage_diameter_m": sized})
     monkeypatch.setattr(kit_pod, "overwrap_free_pod_m", lambda *_, **__: 0.10)  # below sizing's pod
     growth = overwrap_pod_growth(narrow, bom, CASES["g1_hand"], S, g1_hand_built)
     assert growth is not None and growth.pod_without_m == sized
-    wide = sizing.model_copy(update={"fuselage_diameter_m": g1_hand_built.pod_diameter_m})
+    wide = sizing.model_copy(update={"fuselage_diameter_m": g1_hand_built.pod.width_m})
     assert overwrap_pod_growth(wide, bom, CASES["g1_hand"], S, g1_hand_built) is None
 
 
@@ -226,14 +226,14 @@ def test_the_closure_books_the_growth_once_on_the_closed_design(monkeypatch: pyt
     calls: list[float] = []
 
     def measured(_sizing: object, _bom: object, _req: object, _settings: object, built: BuiltMass) -> OverwrapPodGrowth:
-        calls.append(built.pod_diameter_m)
+        calls.append(built.pod.width_m)
         return GROWTH
 
     monkeypatch.setattr(closure, "overwrap_pod_growth", measured)
     inputs = closure._Inputs(CASES["g1_hand"], {}, DEFAULT_ASSUMPTIONS, S, Path("unused.db"))
     closed = closure.ClosedDesign(sizing, bom, g1_hand_built, 3, ("structure", "margins"))
     assert closure._with_overwrap_growth(closed, inputs).sizing.overwrap_pod_growth == GROWTH
-    assert calls == [g1_hand_built.pod_diameter_m]
+    assert calls == [g1_hand_built.pod.width_m]
     no_kit = closure.ClosedDesign(sizing, bom, None, 3, ("structure", "margins"))
     assert closure._with_overwrap_growth(no_kit, inputs) is no_kit and len(calls) == 1
 

@@ -1,11 +1,13 @@
 """One landing-gear description shared by sizing (mass), the fabrication kit (residual mass) and the JSBSim model
-(contact points). Depends on nothing else in the repo."""
+(contact points). Depends on the pod's shape only."""
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Final, Literal, Mapping
+
+from src.tools.sizing.pod_shape import PodShape
 
 GEAR_CLEARANCE_FRACTION: Final[float] = 0.25  # extra ground clearance, fraction of the larger radius
 NOSE_GEAR_STATION: Final[float] = 0.12  # fraction of fuselage length
@@ -48,8 +50,7 @@ class PropellerDisc:
 @dataclass(frozen=True)
 class GearInputs:
     launch: Literal["runway", "hand", "vertical"]
-    fuselage_length_m: float
-    fuselage_diameter_m: float
+    pod: PodShape
     mean_chord_m: float
     wingspan_m: float
     x_cg_m: float
@@ -76,11 +77,11 @@ def _rotation_leg_height_m(inputs: GearInputs, x_main_min_m: float) -> float:
 def landing_gear(inputs: GearInputs) -> GearGeometry:
     """The one landing-gear rule, in structural axes (x aft of nose, y right, z up; fuselage axis at z = 0).
     hand launch: no gear. Otherwise a tricycle whose leg is the tallest of: the ground clearance of the larger of
-    fuselage and propeller (`base`), the level propeller clearance (vertical), or the clearance at the rotation
-    angle (runway)."""
+    the pod's height and the propeller (`base`), the level propeller clearance (vertical), or the clearance at
+    the rotation angle (runway)."""
     if inputs.launch == "hand":
         return GearGeometry("none", (), 0.0)
-    radius: float = max(inputs.fuselage_diameter_m, inputs.propeller.diameter_m) / 2
+    radius: float = max(inputs.pod.height_m, inputs.propeller.diameter_m) / 2
     base: float = radius * (1 + GEAR_CLEARANCE_FRACTION)
     x_main_min: float = inputs.x_cg_m + MAIN_GEAR_AFT_OF_CG_CHORDS * inputs.mean_chord_m
     prop = inputs.propeller
@@ -94,7 +95,7 @@ def landing_gear(inputs: GearInputs) -> GearGeometry:
     x_main: float = inputs.x_cg_m + aft
     track: float = MAIN_GEAR_TRACK_FRACTION * inputs.wingspan_m
     z: float = -height
-    return GearGeometry("tricycle", (GearContact("NOSE", NOSE_GEAR_STATION * inputs.fuselage_length_m, 0.0, z, True),
+    return GearGeometry("tricycle", (GearContact("NOSE", NOSE_GEAR_STATION * inputs.pod.length_m, 0.0, z, True),
                                      GearContact("LEFT_MAIN", x_main, -track, z, False),
                                      GearContact("RIGHT_MAIN", x_main, track, z, False)), height, base)
 

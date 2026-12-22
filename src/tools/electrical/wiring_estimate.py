@@ -81,15 +81,15 @@ def _cruise_run_m(geom: Geometry, booms: Iterable[BoomSet], spec: LayoutSpec,
 def wiring_geometry(geom: Geometry, booms: Iterable[BoomSet], spec: LayoutSpec, rotor_count: int,
                     rotor_diameter_m: float, propeller_diameter_m: Optional[float] = None,
                     pack_length_m: float = 0.0, payload_internal: bool = False) -> WiringGeometry:
-    """Run lengths of a sized airframe; a lift run goes out to its boom (fuselage radius + rotor clearance, as the
-    layout places it) and along half the boom. The battery sits at sizing's CG station, the node at the forward face
+    """Run lengths of a sized airframe; a lift run goes out to its boom (half the pod's width + rotor clearance, as
+    the layout places it) and along half the boom. The battery sits at sizing's CG station, the node at the forward face
     of the booked pack (`pack_length_m`); an internal payload (`payload_internal`) sits at the constant section's
     centre, else at the nose bay."""
     boom_list: list[BoomSet] = list(booms)
     lift = next((b for b in boom_list if b.name == "lift_booms"), None)
     lift_run: float = 0.0
     if lift is not None and rotor_count > 0:
-        lateral: float = geom.fuselage_diameter_m / 2 + rotor_diameter_m * (0.5 + ROTOR_CLEARANCE_FRACTION)
+        lateral: float = geom.pod.width_m / 2 + rotor_diameter_m * (0.5 + ROTOR_CLEARANCE_FRACTION)
         lift_run = lateral + lift.length_m / 2
     tails = tuple(n for t in geom.tail_surfaces for n in servo_names(t.name, t.control, t.is_symmetric))
     return WiringGeometry(geom.fuselage_length_m, geom.wingspan_m / 2, geom.tail_arm_m,

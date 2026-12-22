@@ -26,6 +26,8 @@ from src.tools.fabrication.kit_pod import MAX_POD_GROWTH  # noqa: E402
 from src.tools.sizing.built_mass import BuiltMass  # noqa: E402
 from src.tools.sizing.errors import SizingDivergenceError, SparTubeError  # noqa: E402
 from src.tools.sizing.mission_solver import EPP_STRUCTURE_KEYS, component_needs, size_aircraft  # noqa: E402
+from src.tools.sizing.pod_record import sized_pod  # noqa: E402
+from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from src.tools.sizing.topology import GROUP2_UPPER_KG  # noqa: E402
 from tests.reference_designs import (G1_ELECTRIC_FW, G1_EPP_HAND, G1_EPP_HAND_GUST_RATING_MS,  # noqa: E402
                                      G1_KIT_REFUSED, G1_VTAIL_PUSHER_FW, G3_HYBRID_VTOL, RAPTOR_EPP_HAND,
@@ -86,7 +88,7 @@ def test_pod_cap_anchored_on_first_pass(vtail_closed: ClosedDesign, db: Path) ->
     # Task 14 fix round (M1): the effective cap is max(this pass's COTS-fit base, anchor) x MAX_POD_GROWTH
     base = components.required_fuselage_diameter_m(vtail_closed.sizing, vtail_closed.bom)
     assert vtail_closed.pod_cap_m == pytest.approx(max(base, anchor) * MAX_POD_GROWTH, rel=1e-12)
-    assert vtail_closed.built.pod_diameter_m <= vtail_closed.pod_cap_m + 1e-9
+    assert vtail_closed.built.pod.width_m <= vtail_closed.pod_cap_m + 1e-9
     assert f"= {vtail_closed.pod_cap_m * 1e3:.1f} mm" in vtail_closed.notes[0]
     assert vtail_closed.sizing.kit_pod_anchor_m == anchor
     sizing, bom = _model(db, G1_VTAIL_PUSHER_FW)  # pass 1 is the model sizing: its sized / COTS-fit pod is the anchor
@@ -106,7 +108,7 @@ def test_closed_design_books_the_reported_ledger(vtail_closed: ClosedDesign) -> 
     assert vtail_closed.built is not None
     breakdown = vtail_closed.sizing.empty_mass_breakdown
     assert all(breakdown[key] == pytest.approx(mass, rel=1e-12) for key, mass in vtail_closed.built.items.items())
-    assert vtail_closed.sizing.built_pod_diameter_m == vtail_closed.built.pod_diameter_m
+    assert vtail_closed.sizing.built_pod_diameter_m == vtail_closed.built.pod.width_m
 
 
 def test_closed_design_is_a_fixed_point(vtail_closed: ClosedDesign) -> None:
@@ -137,7 +139,7 @@ def test_g1_settles_on_its_kit(g1_closed: ClosedDesign) -> None:
     assert g1_closed.built is not None and g1_closed.sizing.structure_source == CYCLE_RESOLVED_KIT_SOURCE
     assert g1_closed.passes == 4
     assert g1_closed.sizing.mtow_kg == pytest.approx(3.18116, abs=5e-6)
-    assert g1_closed.built.pod_diameter_m == pytest.approx(0.1624, abs=5e-5)
+    assert g1_closed.built.pod.width_m == pytest.approx(0.1624, abs=5e-5)
     assert any("cycle resolved" in note for note in g1_closed.notes)
 
 
@@ -153,7 +155,7 @@ def test_epp_hand_resolves_to_its_kit_at_its_gust_rating(epp_closed: ClosedDesig
     assert epp_closed.passes == 3 <= MAX_BUILT_PASSES
     assert epp_closed.sizing.gust_rating_ms == G1_EPP_HAND_GUST_RATING_MS
     assert epp_closed.sizing.mtow_kg == pytest.approx(3.79623, abs=5e-6)
-    assert epp_closed.built.pod_diameter_m == pytest.approx(0.1778, abs=5e-5)
+    assert epp_closed.built.pod.width_m == pytest.approx(0.1778, abs=5e-5)
 
 
 def as_built_kg_of(closed: ClosedDesign) -> float:
@@ -194,7 +196,7 @@ def test_built_epp_structure_skips_sizing_own_spar_check(monkeypatch: pytest.Mon
     raptor = rated(RAPTOR_EPP_PUSHER_RATING_MS)  # Task 17: the Raptor EPP sizes at its gust rating only
     model = size_aircraft(RAPTOR_EPP_HAND, raptor)
     built = BuiltMass({key: model.empty_mass_breakdown[key] for key in EPP_STRUCTURE_KEYS},
-                      model.fuselage_diameter_m, model.fuselage_length_m, model.fuselage_diameter_m)
+                      sized_pod(model), model.fuselage_diameter_m)
     monkeypatch.setattr("src.tools.sizing.mass_model.epp_wing_spar_mass_kg", _refuse_spar)
     with pytest.raises(SizingDivergenceError, match="no stock spar"):
         size_aircraft(RAPTOR_EPP_HAND, raptor)
@@ -204,8 +206,7 @@ def test_built_epp_structure_skips_sizing_own_spar_check(monkeypatch: pytest.Mon
 
 def test_a_partial_built_mass_still_runs_the_spar_check(monkeypatch: pytest.MonkeyPatch) -> None:
     model = size_aircraft(G1_EPP_HAND)
-    built = BuiltMass({"wing": model.empty_mass_breakdown["wing"]}, model.fuselage_diameter_m,
-                      model.fuselage_length_m, model.fuselage_diameter_m)
+    built = BuiltMass({"wing": model.empty_mass_breakdown["wing"]}, sized_pod(model), model.fuselage_diameter_m)
     monkeypatch.setattr("src.tools.sizing.mass_model.epp_wing_spar_mass_kg", _refuse_spar)
     with pytest.raises(SizingDivergenceError, match="no stock spar"):
         size_aircraft(G1_EPP_HAND, None, A, built)
@@ -215,7 +216,7 @@ def test_a_partial_built_mass_still_runs_the_spar_check(monkeypatch: pytest.Monk
 def _state(base: SizingOutput, bom: SelectedBOM, mtow_kg: float, sized_on: Optional[BuiltMass],
            builds: bool, pod_m: float = 0.16) -> ClosureState:
     sizing = base.model_copy(update={"mtow_kg": mtow_kg, "dod_group": 2 if mtow_kg < GROUP2_UPPER_KG else 3})
-    built = BuiltMass({"wing": 1.0}, pod_m, 0.9, 0.13) if builds else None
+    built = BuiltMass({"wing": 1.0}, PodShape.round_pod(pod_m, 0.9), 0.13) if builds else None
     return ClosureState(sizing, bom, sized_on, built, 0.13, None if builds else "refused")
 
 
@@ -230,7 +231,7 @@ def fake_states(g1_model: tuple[SizingOutput, SelectedBOM]) -> list[ClosureState
 @pytest.fixture()
 def fake_states_all_over(g1_model: tuple[SizingOutput, SelectedBOM]) -> list[ClosureState]:
     sizing, bom = g1_model
-    kit = BuiltMass({"wing": 1.0}, 0.16, 0.9, 0.13)
+    kit = BuiltMass({"wing": 1.0}, PodShape.round_pod(0.16, 0.9), 0.13)
     return [_state(sizing, bom, OVER_CAP_KG, None, builds=False),
             _state(sizing, bom, OVER_CAP_KG + 0.1, kit, builds=False)]
 
@@ -247,7 +248,8 @@ def _building_state(base: SizingOutput, bom: SelectedBOM, mtow_kg: float, built_
     fractions, so the as-built gaps compare exactly)."""
     breakdown = {**base.empty_mass_breakdown, "wing": 1.0}
     sizing = base.model_copy(update={"mtow_kg": mtow_kg, "dod_group": 2, "empty_mass_breakdown": breakdown})
-    return ClosureState(sizing, bom, None, BuiltMass({"wing": built_wing_kg}, 0.16, 0.9, 0.13), 0.13, None)
+    built = BuiltMass({"wing": built_wing_kg}, PodShape.round_pod(0.16, 0.9), 0.13)
+    return ClosureState(sizing, bom, None, built, 0.13, None)
 
 
 def test_a_cycle_resolves_to_the_building_state_closest_to_its_as_built_mass(
@@ -359,7 +361,7 @@ def test_a_kit_only_cycle_stops_early_and_resolves(monkeypatch: pytest.MonkeyPat
                                                    g1_model: tuple[SizingOutput, SelectedBOM]) -> None:
     """M5: a pod (or pack) alternation among kit-yes states repeats a state; the loop stops there (K-57)."""
     sizing, bom = g1_model
-    kit = BuiltMass({"wing": 1.0}, 0.15, 0.9, 0.13)
+    kit = BuiltMass({"wing": 1.0}, PodShape.round_pod(0.15, 0.9), 0.13)
     a = _state(sizing, bom, 4.0, kit, builds=True, pod_m=0.16)
     b = _state(sizing, bom, 4.2, a.next_built, builds=True, pod_m=0.15)
     calls = _scripted(monkeypatch, [a, b, a, b, a, b, a, b])

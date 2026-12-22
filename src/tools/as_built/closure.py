@@ -62,6 +62,8 @@ from src.tools.sizing.layouts import PusherBoomClearanceError
 from src.tools.sizing.mass_model import pod_shell_kg
 from src.tools.sizing.mission_solver import WIRING_KEY, component_needs, size_aircraft
 from src.tools.sizing.pack_loop import SIZING_BUDGET
+from src.tools.sizing.pod_record import sized_pod
+from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.topology import GROUP2_UPPER_KG
 from src.units import MM_PER_M
 
@@ -160,7 +162,7 @@ class ClosureState:
     @property
     def key(self) -> StateKey:
         """(kit yes/no, pack, pod rounded to DIAMETER_KEY_DECIMALS)."""
-        pod = None if self.next_built is None else round(self.next_built.pod_diameter_m, DIAMETER_KEY_DECIMALS)
+        pod = None if self.next_built is None else round(self.next_built.pod.width_m, DIAMETER_KEY_DECIMALS)
         return self.next_built is not None, self.sizing.battery_pack_name, pod
 
 
@@ -183,7 +185,7 @@ class _Keyed(Generic[T]):
 
 def _without(built: BuiltMass, keys: Sequence[str]) -> BuiltMass:
     items = {key: mass for key, mass in built.items.items() if key not in keys}
-    return BuiltMass(items, built.pod_diameter_m, built.pod_length_m, built.pod_anchor_m, built.wiring_set)
+    return BuiltMass(items, built.pod, built.pod_anchor_m, built.wiring_set)
 
 
 def _sizing_input(built: Optional[BuiltMass]) -> Optional[BuiltMass]:
@@ -194,12 +196,12 @@ def _sizing_input(built: Optional[BuiltMass]) -> Optional[BuiltMass]:
 def _with_model_keys(built: BuiltMass, sizing: SizingOutput) -> BuiltMass:
     """The reported ledger: the kit items, with the gear and wiring of `sizing` (K7)."""
     model = {"landing_gear": sizing.empty_mass_breakdown["landing_gear"], "wiring": sizing.estimated_wiring_kg}
-    return BuiltMass({**built.items, **model}, built.pod_diameter_m, built.pod_length_m, built.pod_anchor_m)
+    return BuiltMass({**built.items, **model}, built.pod, built.pod_anchor_m)
 
 
 def _anchor_m(sizing: SizingOutput, bom: SelectedBOM) -> float:
     """The first pass's sized / COTS-fit pod: what the pod growth cap is anchored on (spec 5.2)."""
-    return max(components.required_fuselage_diameter_m(sizing, bom), sizing.fuselage_diameter_m)
+    return max(components.required_fuselage_diameter_m(sizing, bom), sized_pod(sizing).width_m)
 
 
 def _kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float,
@@ -212,7 +214,7 @@ def _kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float,
         return None, str(exc)
     layout = default_station_layout(sizing, bom, diameter)
     ledger = kit_ledger(kit, sizing.empty_mass_breakdown["landing_gear"], sizing.estimated_wiring_kg, settings)
-    return BuiltMass(ledger, layout.fuselage_diameter_m, layout.fuselage_length_m, anchor_m), None
+    return BuiltMass(ledger, layout.pod, anchor_m), None
 
 
 def _sized(inputs: _Inputs, sized_on: Optional[BuiltMass],
@@ -254,7 +256,7 @@ def _pass(inputs: _Inputs, sized_on: Optional[BuiltMass], anchor_m: Optional[flo
 
 def _pod_text(state: ClosureState) -> str:
     built = state.next_built
-    return "-" if built is None else f"{built.pod_diameter_m * MM_PER_M:.1f} mm"
+    return "-" if built is None else f"{built.pod.width_m * MM_PER_M:.1f} mm"
 
 
 def _kit_text(state: ClosureState) -> str:
@@ -305,7 +307,7 @@ def _structure_note(state: ClosureState, built: Optional[BuiltMass], passes: int
     if built is None or state.pod_cap_m is None:
         return f"structure: {MODEL_ESTIMATE} (no kit: {state.refusal}); {passes} closure pass(es); {budget}"
     return (f"structure: kit built at the default wing station; pod {built.pod_anchor_m * MM_PER_M:.1f} mm sized/COTS "
-            f"-> {built.pod_diameter_m * MM_PER_M:.1f} mm built (cap {MAX_POD_GROWTH:g}x max(COTS-fit, anchor) = "
+            f"-> {built.pod.width_m * MM_PER_M:.1f} mm built (cap {MAX_POD_GROWTH:g}x max(COTS-fit, anchor) = "
             f"{state.pod_cap_m * MM_PER_M:.1f} mm); {passes} closure pass(es); {budget}")
 
 
@@ -316,7 +318,8 @@ def _result(state: ClosureState, built: Optional[BuiltMass], passes: int, extra:
     update: dict[str, object] = {"structure_source": MODEL_ESTIMATE if reported is None else source,
                                  "built_mass_passes": passes}
     if reported is not None:
-        update |= {"built_pod_diameter_m": reported.pod_diameter_m, "built_pod_length_m": reported.pod_length_m,
+        update |= {"built_pod_diameter_m": reported.pod.equivalent_diameter_m,
+                   "built_pod_length_m": reported.pod.length_m,
                    "kit_pod_anchor_m": reported.pod_anchor_m}
     notes = (_structure_note(state, reported, passes), margin_note(state.sizing.mtow_kg), *extra)
     cap = None if reported is None else state.pod_cap_m
@@ -400,8 +403,8 @@ def _with_overwrap_growth(closed: ClosedDesign, inputs: _Inputs) -> ClosedDesign
 def _pod_built(sizing: SizingOutput, pod_m: tuple[float, float]) -> BuiltMass:
     """A no-kit design's needed pod as a built mass: the model's pod shell at that size (the one item a no-kit
     design's built mass carries) and the pod's diameter and length, which set the fuselage drag."""
-    shell = pod_shell_kg(sizing.mtow_kg, *pod_m, kit_built=False)
-    return BuiltMass({"fuselage": shell}, pod_m[0], pod_m[1], pod_m[0])
+    pod = PodShape.round_pod(*pod_m)
+    return BuiltMass({"fuselage": pod_shell_kg(sizing.mtow_kg, pod, kit_built=False)}, pod, pod.width_m)
 
 
 def _fly_needed_pod(inputs: _Inputs, closed: ClosedDesign, refusal: Optional[str]) -> ClosedDesign:
@@ -547,7 +550,7 @@ def needs_rerun(host: BuiltMass, ledger: Mapping[str, float], pod_m: tuple[float
         return math.fsum(mass for key, mass in items.items() if key not in CAD_UNCOMPARED_KEYS)
 
     mass_moved = abs(total(ledger) - total(host.items)) > CAD_RERUN_TOL * mtow_kg
-    host_pod = (host.pod_diameter_m, host.pod_length_m)
+    host_pod = (host.pod.equivalent_diameter_m, host.pod.length_m)
     return mass_moved or any(abs(cad - built) > CAD_POD_RERUN_TOL_M for cad, built in zip(pod_m, host_pod))
 
 
@@ -572,10 +575,10 @@ def _cad_result(host: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM, cad:
     # the booked wiring stands for the set sizing matched (the routed set when it held), so it carries that set
     match = sizing.propulsion_match
     wiring_set = cad.wiring_set if match is None else match.set_key
-    reported = BuiltMass({**cad.items, **booked}, cad.pod_diameter_m, cad.pod_length_m, cad.pod_anchor_m, wiring_set)
+    reported = BuiltMass({**cad.items, **booked}, cad.pod, cad.pod_anchor_m, wiring_set)
     passes = host.passes + 1
     update = {"structure_source": host.sizing.structure_source, "built_mass_passes": passes,
-              "built_pod_diameter_m": cad.pod_diameter_m, "built_pod_length_m": cad.pod_length_m,
+              "built_pod_diameter_m": cad.pod.equivalent_diameter_m, "built_pod_length_m": cad.pod.length_m,
               "kit_pod_anchor_m": cad.pod_anchor_m}
     if host.sizing.overwrap_pod_growth is not None:  # the host's kit pod search drove it (Task 6f2)
         update["overwrap_pod_growth"] = host.sizing.overwrap_pod_growth
@@ -585,7 +588,7 @@ def _cad_result(host: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM, cad:
         wiring = (f"wiring estimate for its {match.series}S set (the routed wiring was gauged for the first CAD's "
                   f"{cad.wiring_set[0]}S set)")
     note = (f"CAD re-run: sized on the CAD ledger at the balanced wing station (its kit, {wiring} and pod "
-            f"{cad.pod_diameter_m * MM_PER_M:.1f} x {cad.pod_length_m * MM_PER_M:.1f} mm): MTOW "
+            f"{cad.pod.width_m * MM_PER_M:.1f} x {cad.pod.length_m * MM_PER_M:.1f} mm): MTOW "
             f"{host.sizing.mtow_kg:.3f} -> {sizing.mtow_kg:.3f} kg")
     return ClosedDesign(sizing.model_copy(update=update), bom, reported, passes, (*host.notes, note), host.pod_cap_m)
 
@@ -617,7 +620,7 @@ def size_from_cad(req: OperationalRequirements, overrides: Optional[Mapping[str,
     if host.built is None:
         raise ValueError(f"CAD re-run: the host closure built no kit ({host.notes[0]})")
     routed_for = host.sizing.propulsion_match.set_key if host.sizing.propulsion_match is not None else None
-    cad = BuiltMass(cad_ledger, pod_m[0], pod_m[1], host.built.pod_anchor_m, routed_for)  # routed for the host's set
+    cad = BuiltMass(cad_ledger, PodShape.round_pod(*pod_m), host.built.pod_anchor_m, routed_for)  # the host's set
     sizing = size_aircraft(req, dict(overrides or {}), assumptions, _without(cad, CAD_UNCOMPARED_KEYS))
     bom = select_bom(db_path, component_needs(sizing, req), assumptions)
     if not kit_eligible(sizing):

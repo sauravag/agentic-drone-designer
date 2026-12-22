@@ -18,6 +18,7 @@ from src.tools.fabrication.kit import BOOM_MOTOR_WIRING_NOTE, FOLDING_PROP_NOTE,
 from src.tools.fabrication.kit_mass import GEAR_NAME  # noqa: E402
 from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m  # noqa: E402
 from src.tools.sizing.topology import surface_laminar_fraction  # noqa: E402
+from src.tools.sizing.pod_record import sized_pod  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.cad_helpers import _fitted_layout, _synthetic_aero, _synthetic_oml  # noqa: E402
 from tests.reference_designs import CASES  # noqa: E402
@@ -46,7 +47,7 @@ def _pusher_layout(sizing, bom, station: float = 0.30) -> AircraftLayout:
 def _layout_gear(sizing, layout: AircraftLayout, launch: str, x_cg: float) -> GearGeometry:
     """The gear the packer builds: the sized airframe (as the flight model reads it) with the layout's propeller."""
     p = layout.propeller
-    return landing_gear(GearInputs(launch, sizing.fuselage_length_m, sizing.fuselage_diameter_m, sizing.mean_chord_m,
+    return landing_gear(GearInputs(launch, sized_pod(sizing), sizing.mean_chord_m,
                                    sizing.wingspan_m, x_cg, PropellerDisc(p.x_m, p.z_m, p.diameter_m)))
 
 

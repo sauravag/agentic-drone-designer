@@ -26,6 +26,7 @@ from src.tools.electrical.wiring_estimate import estimated_runs, wiring_geometry
 from src.tools.sizing.layouts import layout_spec
 from src.tools.sizing.mass_model import Geometry, sizing_booms
 from src.tools.sizing.mission_solver import VTOL_ROTOR_COUNT
+from src.tools.sizing.pod_record import sized_pod
 from src.tools.sizing.propulsion_loop import matched_hardware
 
 QUADPLANE_TOPOLOGY: Final[str] = "quadplane_vtol"
@@ -58,7 +59,7 @@ def _row(run: WireRun) -> RunRow:
 
 def _geometry(sizing: SizingOutput) -> Geometry:
     return Geometry(sizing.wing_area_m2, sizing.aspect_ratio, sizing.wingspan_m, sizing.mean_chord_m,
-                    sizing.fuselage_length_m, sizing.fuselage_diameter_m, sizing.horizontal_tail_area_m2,
+                    sized_pod(sizing), sizing.horizontal_tail_area_m2,
                     sizing.vertical_tail_area_m2, sizing.tail_arm_m, sizing.tail_surfaces)
 
 

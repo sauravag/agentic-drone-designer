@@ -11,6 +11,7 @@ from src.tools.fabrication.kit_mass import kit_mass_items, kit_mass_kg
 from src.tools.sizing.built_mass import BUILT_KEYS, BuiltMass
 from src.tools.sizing.mass_model import FUSELAGE_FINENESS, SYSTEMS_FRACTION_BASIS
 from src.tools.sizing.mission_solver import size_aircraft
+from src.tools.sizing.pod_shape import PodShape
 from tests.cad_helpers import build_matched_kit
 from tests.reference_designs import G1_CUSTOM_PAYLOAD, saved_kit_design
 
@@ -23,8 +24,8 @@ WIRING_KG = 0.2
 
 def built_like(base: SizingOutput, pod_scale: float = 1.0, **items: float) -> BuiltMass:
     """A built mass on `base`'s pod (its diameter scaled by `pod_scale`), anchored on the sized pod."""
-    return BuiltMass(items=items, pod_diameter_m=base.fuselage_diameter_m * pod_scale,
-                     pod_length_m=base.fuselage_length_m, pod_anchor_m=base.fuselage_diameter_m)
+    pod = PodShape.round_pod(base.fuselage_diameter_m * pod_scale, base.fuselage_length_m)
+    return BuiltMass(items=items, pod=pod, pod_anchor_m=base.fuselage_diameter_m)
 
 
 # The built-ledger tests' synthetic items (a 1.0 kg wing, a 0.6 kg wing) were set against the G1 mission's 4.27 kg
@@ -132,14 +133,14 @@ def test_glue_and_systems_bases_do_not_overlap():
 ])
 def test_built_mass_rejects_bad_inputs(items, diameter, length, anchor):
     with pytest.raises(ValueError):
-        BuiltMass(items=items, pod_diameter_m=diameter, pod_length_m=length, pod_anchor_m=anchor)
+        BuiltMass(items=items, pod=PodShape.round_pod(diameter, length), pod_anchor_m=anchor)
 
 
 def test_built_mass_is_frozen():
-    built = BuiltMass(items={"wing": 0.5}, pod_diameter_m=0.1, pod_length_m=0.8, pod_anchor_m=0.1)
+    built = BuiltMass(items={"wing": 0.5}, pod=PodShape.round_pod(0.1, 0.8), pod_anchor_m=0.1)
     with pytest.raises(TypeError):
         built.items["wing"] = 1.0  # type: ignore[index]
-    assert hash(built) == hash(BuiltMass(items={"wing": 0.5}, pod_diameter_m=0.1, pod_length_m=0.8,
+    assert hash(built) == hash(BuiltMass(items={"wing": 0.5}, pod=PodShape.round_pod(0.1, 0.8),
                                          pod_anchor_m=0.1))
 
 

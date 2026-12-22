@@ -46,6 +46,7 @@ from src.tools.sizing.epp_mass import (BlockSizes, EppFoam, airfoil_thickness_ra
                                       tail_panel_inputs, wing_spar_inputs)
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import TRACTOR_PROPELLER, layout_spec
+from src.tools.sizing.pod_record import sized_pod
 from src.tools.structures.gust_loads import wing_gust_basis
 from src.tools.structures.spar_tube import (WingSparInputs, epp_tail_search_text, epp_tail_spar, epp_wing_spar,
                                             spar_insert_notes, wing_spar_mass_kg)
@@ -155,7 +156,7 @@ def spar_note(sizing: SizingOutput, spar: SparPlan, settings: FabricationSetting
 def booked_block_sizes(sizing: SizingOutput) -> BlockSizes:
     """The belly pad and nose block sizing booked (its analytic pod, the default block settings)."""
     pad_end = sizing_pad_end_m(sizing.fuselage_length_m, sizing.wing_area_m2, sizing.wingspan_m)
-    return epp_block_sizes(sizing.mtow_kg, sizing.fuselage_length_m, sizing.fuselage_diameter_m, pad_end,
+    return epp_block_sizes(sizing.mtow_kg, sized_pod(sizing), pad_end,
                            kit_epp_foam(sizing))
 
 

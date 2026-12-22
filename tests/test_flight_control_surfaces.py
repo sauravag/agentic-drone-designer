@@ -22,6 +22,7 @@ from src.tools.flight_control.jsbsim_exporter import export_jsbsim
 from src.tools.flight_control.perturbation import SLUGGISH, perturbed_model
 from src.tools.gear import GearInputs, PropellerDisc, landing_gear
 from src.tools.sizing.layouts import TAILED_BAND
+from src.tools.sizing.pod_record import sized_pod
 from src.tools.sizing.topology import HAND_LAUNCH_HEIGHT_M, HAND_LAUNCH_PITCH_DEG, HAND_LAUNCH_SPEED_MS
 from tests.test_flight_control import (KNOWN_PARAMS, DesignInputs, g2, load_design,  # noqa: F401 (g2 is a fixture)
                                        load_vtail_design)
@@ -182,7 +183,7 @@ def test_flight_model_gear_comes_from_the_launch_method_and_the_real_propeller()
     _, sizing, bom, _, _ = load_design("g1")
     runway = build_flight_model(*load_design("g1"))
     expected = landing_gear(GearInputs(
-        "runway", sizing.fuselage_length_m, sizing.fuselage_diameter_m, sizing.mean_chord_m, sizing.wingspan_m,
+        "runway", sized_pod(sizing), sizing.mean_chord_m, sizing.wingspan_m,
         runway.x_cg_m, PropellerDisc(0.0, 0.0, bom.cruise_propeller.diameter_m)))
     assert runway.launch == "runway" and runway.gear == expected and runway.gear.kind == "tricycle"
     hand = build_flight_model(*_hand_design())
@@ -199,9 +200,9 @@ def test_export_without_gear_writes_belly_contacts(tmp_path: Path) -> None:
         loc = contacts[name].find("location")
         return tuple(float(loc.find(axis).text) for axis in "xyz")  # type: ignore[union-attr,return-value]
 
-    belly_z = -model.fuselage_diameter_m / 2
+    belly_z = -model.pod.height_m / 2
     assert at("BELLY_CG") == pytest.approx((model.x_cg_m, 0.0, belly_z), rel=XML_REL)
-    assert at("BELLY_AFT") == pytest.approx((0.8 * model.fuselage_length_m, 0.0, belly_z), rel=XML_REL)
+    assert at("BELLY_AFT") == pytest.approx((0.8 * model.pod.length_m, 0.0, belly_z), rel=XML_REL)
     for name, side in (("LEFT_WINGTIP", -1), ("RIGHT_WINGTIP", 1)):  # the tips keep it from rolling inverted
         assert at(name) == pytest.approx((model.x_cg_m, side * model.wingspan_m / 2, model.wing_tip_z_m),
                                          rel=XML_REL)
@@ -233,7 +234,7 @@ def test_gearless_aircraft_is_caught_by_the_ground_model_in_jsbsim(tmp_path: Pat
     jsbsim = pytest.importorskip("jsbsim")
     model = build_flight_model(*_hand_design())
     jsb = export_jsbsim(model, tmp_path)
-    assert jsb.rest_height_m == pytest.approx(model.fuselage_diameter_m / 2) and jsb.launch == "hand"
+    assert jsb.rest_height_m == pytest.approx(model.pod.height_m / 2) and jsb.launch == "hand"
     fdm = jsbsim.FGFDMExec(str(tmp_path), None)
     fdm.set_debug_level(0)
     assert fdm.load_model(jsb.name)

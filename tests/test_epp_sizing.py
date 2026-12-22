@@ -21,6 +21,7 @@ from src.tools.sizing.epp_mass import (FOAM_VOLUME_FACTOR, EppFoam, airfoil_thic
 from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME
 from src.tools.sizing.mission_solver import size_aircraft
+from src.tools.sizing.pod_shape import PodShape
 from src.tools.structures.gust_loads import wing_gust_basis, wing_gust_cases
 from src.tools.structures.gust_basis import default_service_ceiling_m
 from src.tools.structures.spar_tube import (SparTubeError, TailPanelInputs, epp_tail_spar, epp_wing_spar,
@@ -56,11 +57,12 @@ def test_epp_block_mass_is_pad_plus_nose_block() -> None:
     """The blocks are sized by the kit's impact rules (`foam_impact`) and massed at the block density; a heavier
     aircraft needs at least as much foam."""
     foam = EppFoam(45.0, 60.0, 0.09, 0.10, 18.0, 8.3, 12.0, wing_airfoil="sd7037", v_stall_takeoff_ms=8.3)
-    mass = epp_block_mass_kg(2.0, 0.8, 0.114, 0.55, foam)
+    mass = epp_block_mass_kg(2.0, PodShape.round_pod(0.114, 0.8), 0.55, foam)
     assert 0.0 < mass < 0.3
-    assert epp_block_mass_kg(2.0, 0.8, 0.114, 0.55, replace(foam, block_density_kg_m3=120.0)) == pytest.approx(
+    denser = replace(foam, block_density_kg_m3=120.0)
+    assert epp_block_mass_kg(2.0, PodShape.round_pod(0.114, 0.8), 0.55, denser) == pytest.approx(
         2.0 * mass)
-    assert epp_block_mass_kg(4.0, 0.8, 0.114, 0.55, foam) >= mass
+    assert epp_block_mass_kg(4.0, PodShape.round_pod(0.114, 0.8), 0.55, foam) >= mass
 
 
 def _wing_inputs(mtow: float = 7.1, span: float = 4.25, area: float = 1.5, v_cruise: float = 18.0,
@@ -212,8 +214,9 @@ def test_sizing_cd0_delta_is_the_factor_on_the_lifting_surface_profile_term() ->
     """cd0 = MISC x (profile_cd x (S + S_tail) / S + fuselage + booms + rotors): the 1.15 changes only the first
     term, by 0.15 x profile_cd x (S + S_tail) / S x MISC, and leaves the pod and booms alone."""
     profile, wing, tail = 0.0085, 1.5, 0.5
-    base = parasite_drag_coefficient(wing, tail, profile, 0.9, 0.114, 1.0e6, [], 0, 0.0)
-    foam = parasite_drag_coefficient(wing, tail, profile * surface_drag_factor(EPP_WING), 0.9, 0.114, 1.0e6, [], 0, 0.0)
+    pod = PodShape.round_pod(0.114, 0.9)
+    base = parasite_drag_coefficient(wing, tail, profile, pod, 1.0e6, [], 0, 0.0)
+    foam = parasite_drag_coefficient(wing, tail, profile * surface_drag_factor(EPP_WING), pod, 1.0e6, [], 0, 0.0)
     assert foam - base == pytest.approx(MISC_DRAG_FACTOR * 0.15 * profile * (wing + tail) / wing)
 
 

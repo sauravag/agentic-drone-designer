@@ -28,6 +28,7 @@ from src.tools.fabrication.tubes import depth_limit_m, foam_channel_depth_m
 from src.tools.sizing.aero_model import (parasite_drag_coefficient, profile_drag_cd, section_cd_min,
                                          wing_profile_drag_delta)
 from src.tools.sizing.mission_solver import size_aircraft
+from src.tools.sizing.pod_shape import PodShape
 from src.tools.structures.spar_tube import WingSparInputs, foam_depth_at, wing_foam_depth_at
 from src.ui.examples import G1_EPP_HAND
 from tests.reference_designs import G1_EPP_HAND_GUST_RATING_MS, rated
@@ -171,7 +172,7 @@ def test_the_thicker_section_drags_more_as_the_spec_probe_found() -> None:
 
 
 def test_parasite_drag_adds_the_wing_delta_inside_the_misc_factor() -> None:
-    args = (1.0, 0.2, 0.009, 1.2, 0.12, 2e6, (), 0, 0.0)
+    args = (1.0, 0.2, 0.009, PodShape.round_pod(0.12, 1.2), 2e6, (), 0, 0.0)
     plain = parasite_drag_coefficient(*args)
     assert parasite_drag_coefficient(*args, wing_profile_delta=0.0) == plain
     assert parasite_drag_coefficient(*args, wing_profile_delta=1e-4) == pytest.approx(plain + 1.15e-4, rel=1e-9)

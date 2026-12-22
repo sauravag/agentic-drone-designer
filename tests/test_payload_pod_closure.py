@@ -21,6 +21,7 @@ from src.tools.database.seed_data import seed_database  # noqa: E402
 from src.tools.fabrication.kit_pod import POD_DIAMETER_TOLERANCE_M  # noqa: E402
 from src.tools.sizing.mass_model import pod_shell_kg  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
+from src.tools.sizing.pod_record import built_pod  # noqa: E402
 from tests.reference_designs import G1_ELECTRIC_FW, G1_VTAIL_PUSHER_FW, G2_ELECTRIC_VTOL, G3_HYBRID_VTOL  # noqa: E402
 
 A = DEFAULT_ASSUMPTIONS
@@ -51,7 +52,7 @@ def test_g3_flies_the_pod_its_payload_needs(g3_closed) -> None:
 def test_g3_sizing_books_the_pod_drag_and_shell_mass(g3_closed) -> None:
     sizing = g3_closed.sizing
     model = size_aircraft(G3_HYBRID_VTOL)
-    shell = pod_shell_kg(sizing.mtow_kg, sizing.built_pod_diameter_m, sizing.built_pod_length_m, kit_built=False)
+    shell = pod_shell_kg(sizing.mtow_kg, built_pod(sizing), kit_built=False)
     assert sizing.empty_mass_breakdown["fuselage"] == pytest.approx(shell, rel=BUILT_LOOP_TOL)  # booked at the last pass's MTOW
     assert sizing.empty_mass_breakdown["fuselage"] > model.empty_mass_breakdown["fuselage"]
     assert sizing.mtow_kg > model.mtow_kg  # more shell mass and more pod drag

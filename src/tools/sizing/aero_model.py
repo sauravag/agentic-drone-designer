@@ -9,12 +9,14 @@ from typing import Final, Optional
 
 import aerosandbox as asb
 import numpy as np
+from aerosandbox.aerodynamics.aero_3D.aero_buildup_submodels.fuselage_aerodynamics_utilities import (
+    fuselage_form_factor)
 
 from src.schemas.requirements import EPP_WING
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.root_blend import blend_span_weight, check_root_scale, scaled_section
 from src.tools.sizing.layouts import BoomSet
-from src.tools.sizing.pod_shape import POD_WETTED_FACTOR
+from src.tools.sizing.pod_shape import PodShape
 
 RE_LOW_MAX: Final[float] = 3e5  # below: SD7037
 RE_MID_MAX: Final[float] = 1e6  # up to (inclusive): MH 32; above: NACA 4415
@@ -39,6 +41,13 @@ VNE_TO_CRUISE: Final[float] = 1.4
 # area of 0.0017 m^2, about a 0.6 m two-blade propeller edge-on.
 STOPPED_ROTOR_DRAG_COEFF: Final[float] = 0.00481
 MISC_DRAG_FACTOR: Final[float] = 1.15  # gimbal, antennas, cooling, interference
+ROUND_CORNER_TO_WIDTH: Final[float] = 0.5  # a round section's corner radius over its width (Goetten's circle)
+CORNER_DRAG_BASIS: Final[str] = (
+    "form factor of a fuselage with rounded corners over that of a round one at the same fineness: Götten, Havermann, "
+    "Braun, Marino and Bil, \"Improved Form Factor for Drag Estimation of Fuselages with Various Cross Sections\", "
+    "Journal of Aircraft, 2021, DOI 10.2514/1.C036032, read through aerosandbox 4.2.10 (fuselage_form_factor), not in "
+    "the paper itself. Fitted to rounded squares, so a pod with unequal sides is an approximation, and to well-shaped "
+    "fuselages, so it is optimistic for a blunt one. docs/research/2026-12-22-pod-saddle-sources.md")
 # Bare EPP foam is rougher than film-covered built-up skin: it multiplies the wing and tail profile drag, on top of
 # the hand-launch laminar-fraction assumption, in sizing AND the VSPAERO parasite build-up (so the L/D gate compares
 # like with like). An unverified estimate (spec 6.4), listed in the report's assumptions.
@@ -206,25 +215,36 @@ def boom_drag_area_ratio(boom: BoomSet, reynolds_per_m: float, wing_area_m2: flo
     return boom.count * skin * body_form_factor(boom.length_m / boom.diameter_m) * wetted / wing_area_m2
 
 
-def fuselage_drag_area_m2(length_m: float, diameter_m: float, fuselage_reynolds: float) -> float:
-    """Skin-friction drag area of the pod (before the misc factor): Cf(Re) x FF(L/D) x tapered wetted area."""
-    form_factor: float = body_form_factor(length_m / diameter_m)
-    wetted: float = math.pi * diameter_m * length_m * POD_WETTED_FACTOR
-    return turbulent_skin_friction(fuselage_reynolds) * form_factor * wetted
+def _pod_fineness(pod: PodShape) -> float:
+    return pod.length_m / pod.equivalent_diameter_m
 
 
-def fuselage_drag_ratio(length_m: float, diameter_m: float, reynolds: float, wing_area_m2: float) -> float:
-    """The pod's drag area over the wing area (before the misc factor): Cf(Re on its length) x FF(fineness) x its
-    wetted area (a tapered pod, POD_WETTED_FACTOR of the cylinder) / S_wing."""
-    return fuselage_drag_area_m2(length_m, diameter_m, reynolds) / wing_area_m2
+def corner_drag_factor(pod: PodShape) -> float:
+    """What the pod's corners do to its form factor (CORNER_DRAG_BASIS); exactly 1.0 for a round pod."""
+    if pod.is_round:
+        return 1.0
+    fineness: float = _pod_fineness(pod)
+    return float(fuselage_form_factor(fineness, pod.corner_radius_m / pod.width_m)
+                 / fuselage_form_factor(fineness, ROUND_CORNER_TO_WIDTH))
+
+
+def fuselage_drag_area_m2(pod: PodShape, reynolds: float) -> float:
+    """Skin-friction drag area of the pod (before the misc factor): Cf(Re on its length) x Raymer's FF at the fineness
+    of its equivalent diameter x the corner factor x its wetted area."""
+    form_factor: float = body_form_factor(_pod_fineness(pod)) * corner_drag_factor(pod)
+    return turbulent_skin_friction(reynolds) * form_factor * pod.wetted_area_m2
+
+
+def fuselage_drag_ratio(pod: PodShape, reynolds: float, wing_area_m2: float) -> float:
+    """The pod's drag area (`fuselage_drag_area_m2`) over the wing area, before the misc factor."""
+    return fuselage_drag_area_m2(pod, reynolds) / wing_area_m2
 
 
 def parasite_drag_coefficient(
     wing_area_m2: float,
     tail_area_m2: float,
     profile_cd: float,
-    fuselage_length_m: float,
-    fuselage_diameter_m: float,
+    pod: PodShape,
     fuselage_reynolds: float,
     booms: Sequence[BoomSet],
     rotor_count: int,
@@ -236,8 +256,8 @@ def parasite_drag_coefficient(
     `wing_profile_delta` is the blended root's addition to the wing's profile drag (`wing_profile_drag_delta`,
     referenced to the wing area; the tails keep the base polar)."""
     lifting: float = profile_cd * (wing_area_m2 + tail_area_m2) / wing_area_m2 + wing_profile_delta
-    fuselage: float = fuselage_drag_ratio(fuselage_length_m, fuselage_diameter_m, fuselage_reynolds, wing_area_m2)
-    reynolds_per_m: float = fuselage_reynolds / fuselage_length_m
+    fuselage: float = fuselage_drag_ratio(pod, fuselage_reynolds, wing_area_m2)
+    reynolds_per_m: float = fuselage_reynolds / pod.length_m
     boom_drag: float = sum(boom_drag_area_ratio(b, reynolds_per_m, wing_area_m2) for b in booms)
     rotors: float = rotor_count * STOPPED_ROTOR_DRAG_COEFF * rotor_diameter_m**2 / wing_area_m2
     return MISC_DRAG_FACTOR * (lifting + fuselage + boom_drag + rotors)

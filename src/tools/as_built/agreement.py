@@ -20,6 +20,7 @@ from src.tools.as_built.closure import (CAD_POD_RERUN_TOL_M, CYCLE_RESOLVED_KIT_
                                         MAX_CAD_RERUNS, MODEL_ESTIMATE)
 from src.tools.as_built.limits import as_built_limit_failures
 from src.tools.database.matcher import MTOW_TOLERANCE, check_mtow_convergence
+from src.tools.sizing.pod_record import built_pod, cad_pod
 from src.units import MM_PER_M, PERCENT
 
 # Kit-fix spec 5.2: MTOW_TOLERANCE (3 %), reused, not a new constant
@@ -99,12 +100,14 @@ def as_built_agreement(sizing: SizingOutput, cad: CADArtifacts, req: Optional[Op
 def _pod_growth_text(sizing: SizingOutput, cad: CADArtifacts) -> str:
     """User ruling 2026-12-21 (g1_vtail): when the CAD built a wider pod than the one sizing flew, say so with both
     widths, and, once the CAD re-run (K-61, at most MAX_CAD_RERUNS) was used, that nothing re-sizes on it."""
-    flown, built = sizing.built_pod_diameter_m, cad.built_pod_m
-    if flown is None or built is None or built[0] - flown <= CAD_POD_RERUN_TOL_M:
+    has_built = cad.pod is not None or cad.built_pod_m is not None  # not an old record's plain diameter and length
+    flown, built = built_pod(sizing), cad_pod(cad) if has_built else None
+    if flown is None or built is None or built.width_m - flown.width_m <= CAD_POD_RERUN_TOL_M:
         return ""
     used = f"; {_reruns_used_text()}, so nothing re-sizes on that pod" if cad.cad_reruns >= MAX_CAD_RERUNS else ""
-    return (f"; the CAD built a {built[0] * MM_PER_M:.1f} mm pod, wider than the {flown * MM_PER_M:.1f} mm pod sizing "
-            f"flew (the kit pod search widens with the design's mass){used}")
+    return (f"; the CAD built a {built.width_m * MM_PER_M:.1f} mm pod, wider than the "
+            f"{flown.width_m * MM_PER_M:.1f} mm pod sizing flew (the kit pod search widens with the design's "
+            f"mass){used}")
 
 
 def _reruns_used_text() -> str:
