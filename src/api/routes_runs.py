@@ -18,6 +18,7 @@ from src import pipeline
 from src.api.errors import (HTTP_CONFLICT, HTTP_INTERNAL, HTTP_NOT_FOUND, HTTP_PAYLOAD_TOO_LARGE, INTERNAL_MESSAGE,
                             ApiError)
 from src.api.jobs import JobManager, JobQueueFull
+from src.api.chat_payload import CHAT_RUN_ACTIVE
 from src.api.run_detail import running_placeholder, run_detail
 from src.api.run_service import ClarificationNeeded, RunRequest, RunSpec, build_spec
 from src.api.scene_payload import SceneUnavailable, scene_payload
@@ -28,8 +29,10 @@ from src.ui.agent_service import AgentRunView
 from src.ui.design_archive import ZIP_MIME, write_zip, zip_name
 from src.ui.progress import plan_steps
 from src.ui.run_files import RunFile, open_run_file, resolve_download
-from src.ui.run_folder import (STATUS_RUNNING, UnsupportedRunError, load_run_view, read_chat, read_origin,
+from src.ui.run_folder import (STATUS_RUNNING, OriginRecord, UnsupportedRunError, load_run_view, read_origin,
                                run_dir_for, write_origin)
+from src.ui.chat_store import read_chat_history
+from src.ui.run_lineage import parent_run_id_of
 from src.ui.run_index import RUNS_PAGE_SIZE, list_runs
 from src.viewer.build import VIEWER_FILE
 
@@ -128,7 +131,7 @@ async def get_job_events(job_id: str, request: Request) -> StreamingResponse:
                              headers=SSE_HEADERS)
 
 
-def _run_dir(request: Request, run_id: str, message: str = UNKNOWN_RUN_MESSAGE) -> Path:
+def run_dir_or_404(request: Request, run_id: str, message: str = UNKNOWN_RUN_MESSAGE) -> Path:
     """The run's folder (only a well-formed id naming a real folder directly under the outputs root), else 404."""
     settings: ApiSettings = request.app.state.settings
     run_dir = run_dir_for(settings.outputs_root, run_id)
@@ -137,15 +140,30 @@ def _run_dir(request: Request, run_id: str, message: str = UNKNOWN_RUN_MESSAGE) 
     return run_dir
 
 
+def _parent_view(outputs_root: Path, view: AgentRunView, origin: Optional[OriginRecord]) -> Optional[AgentRunView]:
+    """The run this one was derived from, when its folder is still there and opens; else None."""
+    parent_id = parent_run_id_of(view, origin)
+    parent_dir = None if parent_id is None else run_dir_for(outputs_root, parent_id)
+    if parent_dir is None:
+        return None
+    try:
+        return load_run_view(parent_dir)
+    except ValueError:  # not an operational run (UnsupportedRunError) or a record that does not validate
+        logger.warning("parent run %s of %s cannot be opened", parent_id, view.run_id, exc_info=True)
+        return None
+
+
 @router.get("/api/runs/{run_id}")
 def get_run(run_id: str, request: Request) -> dict:
     """The run JSON; the active job's folder reads "running" whatever its files say so far (before its
     requirements.json exists, a minimal running body)."""
-    run_dir = _run_dir(request, run_id)
+    run_dir = run_dir_or_404(request, run_id)
     jobs: JobManager = request.app.state.jobs
     is_active = jobs.active_run_id() == run_id
     try:
-        body = run_detail(load_run_view(run_dir), read_origin(run_dir), read_chat(run_dir))
+        view, origin = load_run_view(run_dir), read_origin(run_dir)
+        settings: ApiSettings = request.app.state.settings
+        body = run_detail(view, origin, read_chat_history(run_dir), _parent_view(settings.outputs_root, view, origin))
     except UnsupportedRunError as exc:
         if is_active:
             return running_placeholder(run_id)
@@ -160,7 +178,8 @@ def get_run(run_id: str, request: Request) -> dict:
     if not is_active:
         return body
     # never offer a link that would answer 409 while the run is still writing its files
-    return {**body, "status": STATUS_RUNNING, "archive_url": None, "viewer_download_url": None, "scene_url": None}
+    return {**body, "status": STATUS_RUNNING, "archive_url": None, "viewer_download_url": None, "scene_url": None,
+            "chat_info": {**body["chat_info"], "closed_reason": CHAT_RUN_ACTIVE}}
 
 
 def close_fd(fd: int) -> None:
@@ -207,7 +226,7 @@ def _stream(opened: RunFile, media_type: str, headers: dict[str, str]) -> Stream
 def get_run_file(run_id: str, path: str, request: Request) -> StreamingResponse:
     """A listed download only (whitelist by equality), streamed from the descriptor that was checked (no link, a
     regular file), as an attachment that is never sniffed into HTML."""
-    run_dir = _run_dir(request, run_id, UNKNOWN_FILE_MESSAGE)
+    run_dir = run_dir_or_404(request, run_id, UNKNOWN_FILE_MESSAGE)
     listed = resolve_download(run_dir, path)
     opened = open_run_file(run_dir, path) if listed is not None else None
     if listed is None or opened is None:
@@ -220,7 +239,7 @@ def get_run_file(run_id: str, path: str, request: Request) -> StreamingResponse:
 def get_run_viewer(run_id: str, request: Request, download: bool = False) -> StreamingResponse:
     """viewer.html (a regular file, never through a link, never a FIFO) in a sandbox with an opaque origin;
     `?download=true` adds an attachment disposition (a fixed filename) so the browser saves it."""
-    opened = open_run_file(_run_dir(request, run_id, NO_VIEWER_MESSAGE), VIEWER_FILE)
+    opened = open_run_file(run_dir_or_404(request, run_id, NO_VIEWER_MESSAGE), VIEWER_FILE)
     if opened is None:
         raise ApiError(HTTP_NOT_FOUND, "not_found", NO_VIEWER_MESSAGE)
     headers = {**VIEWER_HEADERS, "Content-Disposition": VIEWER_DOWNLOAD_DISPOSITION} if download else VIEWER_HEADERS
@@ -246,7 +265,7 @@ def get_run_archive(run_id: str, request: Request) -> FileResponse:
     """The run as one zip, the one Streamlit offers (design.json plus every regular file in the run folder; links
     and files outside the folder are skipped by `build_zip`). The active run is 409; a run that cannot be zipped
     (unsupported, folder gone, a file that cannot be read) is 404 in words; a record that does not validate is 500."""
-    run_dir = _run_dir(request, run_id)
+    run_dir = run_dir_or_404(request, run_id)
     jobs: JobManager = request.app.state.jobs
     if jobs.active_run_id() == run_id:
         raise ApiError(HTTP_CONFLICT, "busy", RUN_STILL_WRITING_MESSAGE)
@@ -301,7 +320,7 @@ def get_run_scene(run_id: str, request: Request) -> JSONResponse:
     """The aircraft mesh and flight replay as drawable JSON (every file read through `open_run_file`). The active run
     is 409 `busy`; no model, a linked or unreadable one is 404 in words; a mesh over the triangle cap is 409
     `too_large`; a replay that cannot be read is dropped (`replay: null`) and the mesh is still served."""
-    run_dir = _run_dir(request, run_id)
+    run_dir = run_dir_or_404(request, run_id)
     jobs: JobManager = request.app.state.jobs
     if jobs.active_run_id() == run_id:
         raise ApiError(HTTP_CONFLICT, "busy", RUN_STILL_WRITING_MESSAGE)

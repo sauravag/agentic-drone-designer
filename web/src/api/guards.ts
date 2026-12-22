@@ -164,7 +164,8 @@ function assumptions(raw: unknown): Schema["assumptions"] {
 function limits(raw: unknown): Schema["limits"] {
   const o = obj(raw);
   return { description_max_chars: num(o.description_max_chars),
-    mission_name_max_chars: o.mission_name_max_chars === undefined ? null : nullable(num)(o.mission_name_max_chars) };
+    mission_name_max_chars: o.mission_name_max_chars === undefined ? null : nullable(num)(o.mission_name_max_chars),
+    chat_max_chars: o.chat_max_chars === undefined ? null : nullable(num)(o.chat_max_chars) };
 }
 
 export function asSchema(raw: unknown): Schema {
@@ -264,6 +265,8 @@ function runListItem(raw: unknown): RunListItem {
     iterations: nullable(num)(o.iterations),
     parent_run_id: nullable(str)(o.parent_run_id),
     change_label: nullable(str)(o.change_label),
+    change_text: o.change_text === undefined ? null : nullable(str)(o.change_text),
+    message: o.message === undefined ? null : nullable(str)(o.message),
   };
 }
 

@@ -6,7 +6,8 @@ import { initProgress, progressReducer, type ProgressState } from "../progress/p
 import { BACK_TO_SHEET } from "../progress/RunEnded";
 import type { EndedRun } from "../progress/RunScreen";
 import { fakeFetch, type FakeRoute } from "../test/fakeFetch";
-import { JOB_EVENTS, RAW_RUN_DETAIL, RUN_DETAIL } from "../test/fixtures";
+import { JOB_EVENTS, META_DOCKER, RAW_RUN_DETAIL, RUN_DETAIL } from "../test/fixtures";
+import { CHAT_BOX_LABEL } from "./chatCopy";
 import { ARCHIVE_LABEL } from "./download";
 import {
   designedInText, RESULTS_FAILED_PREFIX, RESULTS_LOADING_TEXT, RESULTS_STILL_WRITING_TEXT, TRY_AGAIN,
@@ -16,6 +17,8 @@ import { ResultsScreen } from "./ResultsScreen";
 const RUN_ID = "20261219T101500Z-g1-demo";
 const ROUTE = `GET /api/runs/${RUN_ID}`;
 const HEADING = "Design finished: Works";
+const CHAT_MAX_CHARS = 2000;
+const DOCK = { name: "This run" } as const;
 
 vi.mock("./LazyAircraftView", () => ({
   LazyAircraftView: ({ onOpenFiles }: { onOpenFiles: () => void }) => (
@@ -41,7 +44,7 @@ function show(route: FakeRoute = { status: 200, json: RAW_RUN_DETAIL }, run = en
   const { calls } = fakeFetch({ [ROUTE]: route });
   const onBackToSheet = vi.fn();
   const user = userEvent.setup();
-  render(<ResultsScreen ended={run} missionName="Demo" thread={<p>The thread</p>} onBackToSheet={onBackToSheet} />);
+  render(<ResultsScreen run={run} missionName="Demo" llm={META_DOCKER.llm} chatMaxChars={CHAT_MAX_CHARS} onBackToSheet={onBackToSheet} />);
   return { calls, onBackToSheet, user };
 }
 
@@ -134,10 +137,15 @@ test("the Report and Files tabs mount their panels", async () => {
   expect(within(screen.getByRole("tabpanel")).getByRole("heading", { name: "Run folder" })).toBeInTheDocument();
 });
 
-test("the dock shows the thread, Designed in 12:34 and the steps folded away", async () => {
+test("the dock shows the run's chat, Designed in 12:34 and the steps folded away", async () => {
   show();
-  const dock = screen.getByRole("complementary", { name: "Design thread" });
-  expect(within(dock).getByText("The thread")).toBeInTheDocument();
+  const dock = screen.getByRole("complementary", DOCK);
+  // The dock is not named as the chat inside it: one "Design chat" region, no landmark of the same name.
+  expect(screen.queryByRole("complementary", { name: "Design chat" })).toBeNull();
+  // No chat until the run has loaded; then its saved messages and the box that asks about it.
+  expect(within(dock).queryByRole("textbox")).toBeNull();
+  expect(await within(dock).findByText("A 2 h patrol drone")).toBeInTheDocument();
+  expect(within(dock).getByRole("textbox", { name: CHAT_BOX_LABEL })).toBeEnabled();
   expect(within(dock).getByText("Designed in 12:34")).toBeInTheDocument();
   const details = within(dock).getByText("Steps and stage cards").closest("details") as HTMLDetailsElement;
   expect(details.open).toBe(false);
@@ -184,7 +192,7 @@ test("a zip started on the Files tab still arrives after switching tabs, and the
   const held = holdArchive();
   const { saved } = spyOnSaves();
   const user = userEvent.setup();
-  render(<ResultsScreen ended={ended()} missionName="Demo" thread={<p>The thread</p>} onBackToSheet={vi.fn()} />);
+  render(<ResultsScreen run={ended()} missionName="Demo" llm={META_DOCKER.llm} chatMaxChars={CHAT_MAX_CHARS} onBackToSheet={vi.fn()} />);
   await user.click(await screen.findByRole("tab", { name: "Files" }));
   await user.click(within(screen.getByRole("tabpanel")).getByRole("button", { name: ARCHIVE_LABEL }));
   const header = screen.getByRole("heading", { level: 2 }).closest("header") as HTMLElement;
@@ -200,7 +208,7 @@ test("a zip that fails after a tab switch is said once in the screen's one downl
   const held = holdArchive();
   spyOnSaves();
   const user = userEvent.setup();
-  render(<ResultsScreen ended={ended()} missionName="Demo" thread={<p>The thread</p>} onBackToSheet={vi.fn()} />);
+  render(<ResultsScreen run={ended()} missionName="Demo" llm={META_DOCKER.llm} chatMaxChars={CHAT_MAX_CHARS} onBackToSheet={vi.fn()} />);
   const header = (await screen.findByRole("heading", { level: 2 })).closest("header") as HTMLElement;
   await screen.findByRole("tab", { name: "Overview" });
   await user.click(within(header).getByRole("button", { name: ARCHIVE_LABEL }));
@@ -218,7 +226,7 @@ test("leaving the results aborts a download in flight", async () => {
   spyOnSaves();
   const user = userEvent.setup();
   const { unmount } = render(
-    <ResultsScreen ended={ended()} missionName="Demo" thread={<p>The thread</p>} onBackToSheet={vi.fn()} />);
+    <ResultsScreen run={ended()} missionName="Demo" llm={META_DOCKER.llm} chatMaxChars={CHAT_MAX_CHARS} onBackToSheet={vi.fn()} />);
   await screen.findByRole("tab", { name: "Overview" });
   const header = screen.getByRole("heading", { level: 2 }).closest("header") as HTMLElement;
   await user.click(within(header).getByRole("button", { name: ARCHIVE_LABEL }));
@@ -226,10 +234,32 @@ test("leaving the results aborts a download in flight", async () => {
   expect(held.signal()?.aborted).toBe(true);
 });
 
-test("the results come before the docked thread in the document, so the outcome heading is the first heading", async () => {
+test("the results come before the docked chat in the document, so the outcome heading is the first heading", async () => {
   show();
   await screen.findByRole("tab", { name: "Overview" });
   const heading = screen.getByRole("heading", { level: 2, name: HEADING });
-  const dock = screen.getByRole("complementary", { name: "Design thread" });
+  const dock = screen.getByRole("complementary", DOCK);
   expect(heading.compareDocumentPosition(dock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("the lineage line sits under the heading once the run has loaded", async () => {
+  show();
+  const line = await screen.findByText(RUN_DETAIL.lineage!.text);
+  expect(line.tagName).toBe("P");
+  expect(line).toHaveClass("results-lineage");
+  const heading = screen.getByRole("heading", { level: 2, name: HEADING });
+  expect(heading.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("a run with no lineage shows no lineage line", async () => {
+  show({ status: 200, json: { ...RAW_RUN_DETAIL, lineage: null } });
+  await screen.findByRole("tab", { name: "Overview" });
+  expect(document.querySelector(".results-lineage")).toBeNull();
+});
+
+test("the chat's cap is the one the screen is given", async () => {
+  const { user } = show();
+  const box = await screen.findByRole("textbox", { name: CHAT_BOX_LABEL });
+  await user.type(box, "a");
+  expect(within(screen.getByRole("complementary", DOCK)).getByText(`1 / ${CHAT_MAX_CHARS}`)).toBeInTheDocument();
 });

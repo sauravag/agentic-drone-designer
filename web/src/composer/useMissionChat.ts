@@ -18,6 +18,17 @@ export interface ParsePreview {
   response: ParseResponse;
 }
 
+/** Why the preview of `text` failed: shown only while the box still holds that text, as a preview is. */
+export interface PreviewFailure {
+  text: string;
+  message: string;
+}
+
+/** A failure and the mission it belongs to: once that mission moves on (a run starts or opens, New design), it is dropped. */
+interface ScopedFailure extends PreviewFailure {
+  signal: AbortSignal;
+}
+
 /** Which call a parse in flight serves: Send fills the sheet, Preview only shows chips. */
 export type ParseKind = "send" | "preview";
 
@@ -26,7 +37,8 @@ export interface MissionChat {
   /** The parse in flight, or null; `busy` is `pending !== null`. */
   pending: ParseKind | null;
   preview: ParsePreview | null;
-  previewError: string | null;
+  /** The last failed preview, while the mission it was made in is still current; null otherwise. */
+  previewError: PreviewFailure | null;
   runPreview: (text: string) => Promise<void>;
   send: (text: string) => Promise<boolean>;
 }
@@ -46,7 +58,7 @@ export function useMissionChat(
 ): MissionChat {
   const [pending, setPending] = useState<ParseKind | null>(null);
   const [preview, setPreview] = useState<ParsePreview | null>(null);
-  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<ScopedFailure | null>(null);
   // The signal of the parse in flight. The state flag drives the UI; the ref closes the gap before React re-renders,
   // so a double click is ignored. A cancelled parse no longer counts, so the fresh mission can parse at once.
   const inFlight = useRef<AbortSignal | null>(null);
@@ -71,14 +83,14 @@ export function useMissionChat(
     async (text: string): Promise<void> => {
       const signal = begin("preview");
       if (signal === null) return;
-      setPreviewError(null);
+      setFailure(null);
       try {
         const response = await parse(text, signal);
         if (!signal.aborted) setPreview({ text, response });
       } catch (error: unknown) {
         if (signal.aborted) return;
         setPreview(null);
-        setPreviewError(readableFailure(error).message);
+        setFailure({ text, message: readableFailure(error).message, signal });
       } finally {
         end(signal);
       }
@@ -97,7 +109,7 @@ export function useMissionChat(
         if (signal.aborted) return false;
         dispatch({ type: "applyParse", response, knownKeys });
         setPreview(null);
-        setPreviewError(null);
+        setFailure(null);
         return true;
       } catch (error: unknown) {
         if (signal.aborted) return false;
@@ -111,5 +123,7 @@ export function useMissionChat(
     [begin, end, dispatch, knownKeys, preview],
   );
 
+  // A run that starts or opens renews the scope, so a failure from before it is not said again after Back.
+  const previewError = failure === null || failure.signal.aborted ? null : { text: failure.text, message: failure.message };
   return { busy: pending !== null, pending, preview, previewError, runPreview, send };
 }

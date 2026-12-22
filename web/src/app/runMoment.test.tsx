@@ -33,7 +33,7 @@ test("while designing, the composer says why it is off and the sheet is read-onl
 
   const box = screen.getByLabelText("Describe the mission");
   expect(box).toBeDisabled();
-  expect(box).toHaveAccessibleDescription(DESIGNING_COMPOSER_REASON);
+  expect(box).toHaveAccessibleDescription(expect.stringContaining(DESIGNING_COMPOSER_REASON));
   expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
   await user.type(box, "{Enter}");
   expect(calls.some((c) => c.path === "/api/parse")).toBe(false);
@@ -78,9 +78,9 @@ test("design streams its steps and lands on Design finished", async () => {
   expect(await finishedHeading()).toHaveFocus();
   expect(callsTo(calls, HISTORY_PATH)).toHaveLength(2); // mount, outcome
   expect(callsTo(calls, JOBS_PATH)).toHaveLength(3); // mount, start, outcome
-  const box = screen.getByLabelText("Describe the mission");
-  expect(box).toBeDisabled();
-  expect(box).toHaveAccessibleDescription(ENDED_COMPOSER_REASON);
+  // On the results the describe box is not rendered; the dock's chat box is the only composer.
+  expect(screen.queryByLabelText("Describe the mission")).toBeNull();
+  expect(screen.getByRole("textbox", { name: "Ask about this design" })).toBeInTheDocument();
 });
 
 test("a run that fails mid-way lands on Design failed with Back to the mission sheet", async () => {
@@ -92,6 +92,9 @@ test("a run that fails mid-way lands on Design failed with Back to the mission s
 
   expect(await screen.findByRole("heading", { name: "Design failed" })).toBeInTheDocument();
   expect(screen.getByText(FAILED_MESSAGE)).toBeInTheDocument();
+  // Only the results screen drops the describe box; an ended panel keeps it, off, saying why.
+  expect(screen.getByLabelText("Describe the mission")).toHaveAccessibleDescription(
+    expect.stringContaining(ENDED_COMPOSER_REASON));
   await user.click(screen.getByRole("button", { name: BACK_TO_SHEET }));
 
   expect(sheetToggle()).toHaveAttribute("aria-expanded", "true");
@@ -101,12 +104,12 @@ test("a run that fails mid-way lands on Design failed with Back to the mission s
   expect(screen.getByText("Draft")).toBeInTheDocument();
 });
 
-test("composer and sheet stay locked until Back to the mission sheet", async () => {
+test("the describe box is gone and the sheet locked until Back to the mission sheet", async () => {
   const { user } = renderShell(META_DOCKER, STARTED);
   await user.click(sheetDesign());
   await finishedHeading();
 
-  expect(screen.getByLabelText("Describe the mission")).toHaveAccessibleDescription(ENDED_COMPOSER_REASON);
+  expect(screen.queryByLabelText("Describe the mission")).toBeNull();
   await user.click(sheetToggle());
   expect(within(sheet()).getByText(ENDED_SHEET_REASON)).toBeInTheDocument();
   expect(screen.getByLabelText(ENDURANCE)).toBeDisabled();

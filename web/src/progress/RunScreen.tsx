@@ -5,12 +5,20 @@ import { DesigningView } from "./DesigningView";
 import type { ProgressState } from "./progressState";
 import { useJobProgress } from "./useJobProgress";
 
-/** How a run ended, with its final progress: what the ended panel (and Phase 4's results) start from. */
-export interface EndedRun {
+/**
+ * A run shown by its outcome: what the ended panel and the results start from. `progress` is null for a run opened
+ * from history, which was never streamed on this page.
+ */
+export interface ShownRun {
   outcome: RunOutcome;
-  progress: ProgressState;
+  progress: ProgressState | null;
   /** True when focus was on `<body>` or inside the run view, so the ended panel may take it. */
   shouldTakeFocus: boolean;
+}
+
+/** How a streamed run ended, with its final progress. */
+export interface EndedRun extends ShownRun {
+  progress: ProgressState;
 }
 
 interface RunScreenProps {

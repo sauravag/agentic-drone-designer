@@ -108,6 +108,69 @@
   color: var(--text);
 }
 
+/* An earlier run is a button that fills its row. The dot, name and status sit on one line; where the run came from
+   wraps beneath them on a narrow rail. */
+.rail-open {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  width: 100%;
+  min-width: 0;
+  margin: -7px -8px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rail-open:hover {
+  background: var(--card2);
+}
+
+.rail-open:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+
+.rail-change {
+  flex-basis: 100%;
+  padding-left: 17px;
+  color: var(--muted);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.rail-more {
+  align-self: flex-start;
+  margin: 2px 8px;
+  padding: 4px 10px;
+  border: 1px solid var(--line2);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.rail-more:hover {
+  background: var(--card2);
+}
+
+.rail-more:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.rail-more[aria-busy="true"] {
+  opacity: 0.6;
+  cursor: progress;
+}
+
 .rail-name {
   flex: 1;
   min-width: 0;

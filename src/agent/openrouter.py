@@ -56,6 +56,11 @@ class OpenRouterLLM:
             base_url=OPENROUTER_BASE_URL, api_key=os.environ.get(OPENROUTER_KEY_ENV, "").strip(),
             default_headers={"X-Title": APP_TITLE})
 
+    def with_limits(self, timeout_s: float, max_retries: int) -> "OpenRouterLLM":
+        """A copy whose requests time out after `timeout_s` and retry at most `max_retries` times (the SDK's own
+        `with_options`); this adapter is unchanged. A timeout surfaces as LLMError ("cannot reach OpenRouter")."""
+        return OpenRouterLLM(self.model, self._client.with_options(timeout=timeout_s, max_retries=max_retries))
+
     def parse(self, system: str, prompt: str, schema: type[SchemaT], effort: Effort = "medium") -> SchemaT:
         completion = self._request(system, prompt, schema)
         if not completion.choices:

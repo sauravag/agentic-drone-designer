@@ -220,3 +220,48 @@ def test_the_designer_turn_schema_claude_receives_has_at_most_two_unions() -> No
     schema = to_json_output_format(DesignerTurn)["schema"]
     assert _nullable_or_union(schema) <= 2
     assert "ChangeSet" not in json.dumps(schema)  # the nested all-optional ChangeSet is never sent to an LLM
+
+
+# ------------------------------------------------- per-use call limits (chat) ---
+class _RecordingClaudeClient:
+    """Stands in for anthropic.Anthropic: `with_options` records what it was given and returns a new client."""
+
+    def __init__(self, options: dict[str, Any] | None = None) -> None:
+        self.options: dict[str, Any] = options or {}
+        self.derived: list["_RecordingClaudeClient"] = []
+
+    def with_options(self, **options: Any) -> "_RecordingClaudeClient":
+        child = _RecordingClaudeClient(options)
+        self.derived.append(child)
+        return child
+
+
+def test_claude_with_limits_is_a_copy_on_a_client_with_that_timeout_and_retries() -> None:
+    client = _RecordingClaudeClient()
+    llm = ClaudeLLM("claude-opus-5-5", client)  # type: ignore[arg-type]
+    limited = llm.with_limits(timeout_s=120.0, max_retries=1)
+    assert isinstance(limited, ClaudeLLM) and limited is not llm and limited.model == llm.model
+    assert client.derived[0].options == {"timeout": 120.0, "max_retries": 1}
+    assert limited._client is client.derived[0] and llm._client is client  # the original is untouched
+
+
+def test_openrouter_with_limits_is_a_copy_on_a_client_with_that_timeout_and_retries() -> None:
+    llm = _llm(_reply(_completion('{"adjustments": [], "summary": "s"}')))
+    limited = llm.with_limits(timeout_s=120.0, max_retries=1)
+    assert isinstance(limited, OpenRouterLLM) and limited is not llm and limited.model == llm.model
+    assert limited._client.timeout == 120.0 and limited._client.max_retries == 1
+    assert llm._client.max_retries == 0  # the original is untouched
+    assert limited.parse("s", "p", CriticDecision).summary == "s"
+
+
+def test_an_openrouter_timeout_is_an_llm_error_in_words() -> None:
+    def hung(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("read timed out", request=request)
+
+    with pytest.raises(LLMError, match="cannot reach OpenRouter: Request timed out"):
+        _llm(hung).parse("s", "p", CriticDecision)
+
+
+def test_with_call_limits_leaves_an_llm_without_limits_as_it_is() -> None:
+    plain = object()
+    assert providers.with_call_limits(plain, 120.0, 1) is plain  # type: ignore[arg-type]

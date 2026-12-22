@@ -265,3 +265,13 @@ test("inherited names like constructor are not schema keys for edit, reference o
   expect(Object.hasOwn(s.values, "constructor")).toBe(false);
   expect(Object.hasOwn(s.origins, "toString")).toBe(false);
 });
+
+test("the describe box's unsent text is part of the draft: kept by other moves, cleared by New design", () => {
+  expect(initMission(SCHEMA).describeText).toBe("");
+
+  const typed = run({ type: "setDescribeText", text: "six hours" });
+  expect(typed.describeText).toBe("six hours");
+  expect(missionReducer(typed, { type: "edit", changes: { endurance_hours: 6 } }).describeText).toBe("six hours");
+
+  expect(missionReducer(deepFreeze(typed), { type: "newDesign" }).describeText).toBe("");
+});

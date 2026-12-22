@@ -19,6 +19,15 @@ export const HISTORY_PATH = "/api/runs?page=1";
 export const RESULTS: FakeRoutes = {
   "GET /api/runs/20261219T101500Z-g1-demo": { status: 200, json: RAW_RUN_DETAIL },
 };
+/** The first history row, "Coast watch" (converged, "Works"): the run the reopen tests open from the rail. */
+export const COAST_ID = "20261218T090000Z-coast";
+/**
+ * Coast watch's results: the fixture run's JSON under the coast run's own id, so its chat keys on, and would post to,
+ * the run that was opened.
+ */
+export const COAST_RESULTS: FakeRoutes = {
+  [`GET /api/runs/${COAST_ID}`]: { status: 200, json: { ...RAW_RUN_DETAIL, run_id: COAST_ID } },
+};
 export const HISTORY: FakeRoutes = {
   [`GET ${HISTORY_PATH}`]: { status: 200, json: RUN_PAGE },
   [`GET ${JOBS_PATH}`]: { status: 200, json: { jobs: [] } },

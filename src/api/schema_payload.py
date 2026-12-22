@@ -8,6 +8,7 @@ from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec
 from src.schemas.requirements import LAYOUT_LABELS, MISSION_NAME_MAX_CHARS, WING_MATERIAL_LABELS
 from src.ui import form_choices, presenters
+from src.ui.chat_text import MAX_MESSAGE_CHARS
 from src.ui.assumption_fields import ASSUMPTION_GROUP_HELP, ASSUMPTION_GROUPS, EPP_ASSUMPTION_GROUP
 from src.ui.examples import EXAMPLE_MISSIONS
 from src.ui.plain_labels import FIELD_LABELS, FLIGHT_CONTROLLER_NAMES, choice_label
@@ -120,7 +121,8 @@ def build_schema() -> dict[str, Any]:
         "assumptions": {"groups": _assumption_groups(), "json_schema": DesignAssumptions.model_json_schema()},
         "fabrication": {"defaults": DEFAULT_FABRICATION.model_dump(mode="json"),
                         "json_schema": FabricationSettings.model_json_schema()},
-        "limits": {"description_max_chars": PARSE_MAX_CHARS, "mission_name_max_chars": MISSION_NAME_MAX_CHARS},
+        "limits": {"description_max_chars": PARSE_MAX_CHARS, "mission_name_max_chars": MISSION_NAME_MAX_CHARS,
+                   "chat_max_chars": MAX_MESSAGE_CHARS},
     }
 
 

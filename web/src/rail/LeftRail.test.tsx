@@ -6,8 +6,8 @@ import { afterEach, expect, test, vi } from "vitest";
 import { NETWORK_ERROR_MESSAGE } from "../api/client";
 import type { ActiveJob, Meta, RunListItem } from "../api/types";
 import { fakeFetch } from "../test/fakeFetch";
-import { META_DOCKER, META_HOST, RUN_PAGE } from "../test/fixtures";
-import { LeftRail, STATUS_TONES } from "./LeftRail";
+import { META_DOCKER, META_HOST, RUN_PAGE, RUN_PAGE_2 } from "../test/fixtures";
+import { LeftRail, LOAD_MORE_FAILED_PREFIX, SHOW_MORE, showingText, STATUS_TONES } from "./LeftRail";
 import railCss from "./LeftRail.css?raw";
 import { useRunHistory } from "./useRunHistory";
 
@@ -21,6 +21,8 @@ const INTERRUPTED: RunListItem = {
   iterations: null,
   parent_run_id: null,
   change_label: null,
+  change_text: null,
+  message: null,
 };
 
 interface RailOptions {
@@ -33,7 +35,17 @@ interface RailOptions {
   activeJobsError?: string | null;
   watchingJobId?: string | null;
   onWatch?: (job: ActiveJob) => void;
+  openRunId?: string | null;
+  onOpenRun?: (run: RunListItem) => void;
+  historyTotal?: number | null;
+  isLoadingMore?: boolean;
+  loadMoreError?: string | null;
+  onLoadMore?: () => void;
 }
+
+/** The props a rail needs for opening runs and paging, none of which a test of something else cares about. */
+const NO_PAGING = { openRunId: null, onOpenRun: () => undefined, historyTotal: null, isLoadingMore: false,
+  loadMoreError: null, onLoadMore: () => undefined } as const;
 
 function renderRail(options: RailOptions = {}): void {
   render(
@@ -49,13 +61,30 @@ function renderRail(options: RailOptions = {}): void {
       watchingJobId={options.watchingJobId ?? null}
       isDraftCurrent={(options.watchingJobId ?? null) === null}
       onWatch={options.onWatch ?? (() => undefined)}
+      openRunId={options.openRunId ?? null}
+      onOpenRun={options.onOpenRun ?? (() => undefined)}
+      historyTotal={options.historyTotal ?? null}
+      isLoadingMore={options.isLoadingMore ?? false}
+      loadMoreError={options.loadMoreError ?? null}
+      onLoadMore={options.onLoadMore ?? (() => undefined)}
     />,
   );
+}
+
+/** The rail with every prop defaulted, for tests that rerender or wrap it. */
+function RailWith(props: Partial<React.ComponentProps<typeof LeftRail>>): JSX.Element {
+  return <LeftRail draftName="New mission" history={RUN_PAGE.items} historyError={null} historyHasMore={false}
+    meta={META_HOST} onNewDesign={() => undefined} activeJobs={[]} activeJobsError={null} watchingJobId={null}
+    isDraftCurrent onWatch={() => undefined} {...NO_PAGING} {...props} />;
 }
 
 function earlierRow(name: string): HTMLElement {
   const earlier = screen.getByRole("list", { name: "Earlier" });
   return within(earlier).getByText(name).closest("li")!;
+}
+
+function openButton(name: string): HTMLElement {
+  return within(earlierRow(name)).getByRole("button");
 }
 
 function toneOf(row: HTMLElement): string | null {
@@ -83,9 +112,7 @@ test("lists earlier runs with their status words, the error status included", ()
   expect(toneOf(error)).toBe("bad");
   expect(error.querySelector("[data-tone]")).toHaveAttribute("aria-hidden", "true");
 
-  // Not interactive in Phase 2: no buttons or links among the earlier runs.
   const earlier = screen.getByRole("list", { name: "Earlier" });
-  expect(within(earlier).queryAllByRole("button")).toHaveLength(0);
   expect(within(earlier).queryAllByRole("link")).toHaveLength(0);
 });
 
@@ -189,14 +216,17 @@ test("useRunHistory aborts on unmount and ignores the late answer", async () => 
   expect(result.current).toMatchObject({ items: [], error: null, hasMore: false, refresh: expect.any(Function) });
 });
 
-test("more runs than shown says so instead of cutting the list off silently", () => {
-  renderRail({ historyHasMore: true });
-  expect(screen.getByText("Showing the latest 3.")).toBeInTheDocument();
+test("more runs than shown says how many, instead of cutting the list off silently", () => {
+  renderRail({ historyHasMore: true, historyTotal: 4 });
+  expect(screen.getByText("Showing 3 of 4.")).toBeInTheDocument();
+  expect(showingText(3, 4)).toBe("Showing 3 of 4.");
+  expect(screen.getByRole("button", { name: "Show more designs" })).toBeInTheDocument();
 });
 
-test("a complete history has no 'latest' note", () => {
+test("a complete history has no count note and no Show more", () => {
   renderRail();
-  expect(screen.queryByText(/Showing the latest/)).toBeNull();
+  expect(screen.queryByText(/^Showing /)).toBeNull();
+  expect(screen.queryByRole("button", { name: SHOW_MORE })).toBeNull();
 });
 
 test("useRunHistory passes on that the server has more runs", async () => {
@@ -279,7 +309,7 @@ test("only one item is current: watching a job takes it from the draft", () => {
 test("nothing is current while a run's outcome is shown and its row is gone: never the draft", () => {
   render(<LeftRail draftName="New mission" history={[]} historyError={null} historyHasMore={false} meta={META_HOST}
     onNewDesign={() => undefined} activeJobs={[]} activeJobsError={null} watchingJobId={null} isDraftCurrent={false}
-    onWatch={() => undefined} />);
+    onWatch={() => undefined} {...NO_PAGING} />);
   expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(0);
 });
 
@@ -292,7 +322,7 @@ test("choosing Watch moves focus to the watched row, as its button unmounts", as
   const user = userEvent.setup();
   const jobs = [RUNNING_JOB, QUEUED_JOB];
   const props = { draftName: "New mission", history: [], historyError: null, historyHasMore: false, meta: META_HOST,
-    onNewDesign: () => undefined, activeJobs: jobs, activeJobsError: null };
+    onNewDesign: () => undefined, activeJobs: jobs, activeJobsError: null, ...NO_PAGING };
   function Harness(): JSX.Element {
     const [watching, setWatching] = useState<string | null>(null);
     return <LeftRail {...props} watchingJobId={watching} isDraftCurrent={watching === null}
@@ -307,7 +337,7 @@ test("choosing Watch moves focus to the watched row, as its button unmounts", as
 
 test("a watched job chosen elsewhere (auto-resume) leaves focus where it was", () => {
   const props = { draftName: "New mission", history: [], historyError: null, historyHasMore: false, meta: META_HOST,
-    onNewDesign: () => undefined, activeJobs: [RUNNING_JOB, QUEUED_JOB], activeJobsError: null, onWatch: () => undefined };
+    onNewDesign: () => undefined, activeJobs: [RUNNING_JOB, QUEUED_JOB], activeJobsError: null, onWatch: () => undefined, ...NO_PAGING };
   const { rerender } = render(<LeftRail {...props} watchingJobId={null} isDraftCurrent />);
   const newDesign = screen.getByRole("button", { name: "New design" });
   newDesign.focus();
@@ -337,4 +367,250 @@ test("a load then a failed refresh keeps the history shown and sets the error", 
   act(() => result.current.refresh());
   await waitFor(() => expect(result.current.error).not.toBeNull());
   expect(result.current.items).toHaveLength(RUN_PAGE.items.length);
+});
+
+test("an earlier run is a button that opens it", async () => {
+  const onOpenRun = vi.fn();
+  const user = userEvent.setup();
+  renderRail({ onOpenRun });
+
+  await user.click(screen.getByRole("button", { name: /Coast watch/ }));
+
+  expect(onOpenRun).toHaveBeenCalledTimes(1);
+  expect(onOpenRun).toHaveBeenCalledWith(RUN_PAGE.items[0]);
+});
+
+test("an earlier run opens from the keyboard", async () => {
+  const onOpenRun = vi.fn();
+  const user = userEvent.setup();
+  renderRail({ onOpenRun });
+
+  await user.tab(); // New design
+  screen.getByRole("button", { name: /Coast watch/ }).focus();
+  await user.keyboard("{Enter}");
+
+  expect(onOpenRun).toHaveBeenCalledWith(RUN_PAGE.items[0]);
+});
+
+test("the open run's row is current, and no other earlier row is", () => {
+  renderRail({ openRunId: RUN_PAGE.items[0]!.run_id });
+  // The button is what a screen reader lands on, so it carries "current"; the row carries the styling.
+  expect(openButton("Coast watch")).toHaveAttribute("aria-current", "true");
+  expect(earlierRow("Coast watch")).not.toHaveAttribute("aria-current");
+  expect(earlierRow("Coast watch")).toHaveClass("is-current");
+  for (const name of ["Ridge survey", "Odd one"]) {
+    expect(openButton(name)).not.toHaveAttribute("aria-current");
+    expect(earlierRow(name)).not.toHaveClass("is-current");
+  }
+});
+
+test("each row shows where it came from", () => {
+  renderRail();
+  expect(within(earlierRow("Ridge survey")).getByText("from description")).toBeInTheDocument();
+  expect(within(earlierRow("Odd one")).getByText("Longer endurance (from run 20261218T080000Z-ridge, edited)"))
+    .toBeInTheDocument();
+  expect(earlierRow("Coast watch").querySelector(".rail-change")).toBeNull();
+});
+
+test("a hostile change text renders as text", () => {
+  renderRail({ history: [{ ...INTERRUPTED, change_text: "<img src=x onerror=alert(1)>" }] });
+  expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
+  expect(document.querySelector("img")).toBeNull();
+});
+
+test("a running row is not a button", async () => {
+  const onOpenRun = vi.fn();
+  const user = userEvent.setup();
+  const running: RunListItem = { ...INTERRUPTED, status: "running", status_label: "Running", mission_name: "Still going" };
+  renderRail({ history: [running], onOpenRun });
+
+  const row = earlierRow("Still going");
+  expect(within(row).queryByRole("button")).toBeNull();
+  await user.click(within(row).getByText("Still going"));
+  expect(onOpenRun).not.toHaveBeenCalled();
+});
+
+test("show more says how many are shown, asks for more, and marks itself busy while it loads", async () => {
+  const onLoadMore = vi.fn();
+  const user = userEvent.setup();
+  const { rerender } = render(<RailWith historyHasMore historyTotal={4} onLoadMore={onLoadMore} />);
+
+  await user.click(screen.getByRole("button", { name: SHOW_MORE }));
+  expect(onLoadMore).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: SHOW_MORE })).not.toHaveAttribute("aria-busy", "true");
+
+  rerender(<RailWith historyHasMore historyTotal={4} isLoadingMore onLoadMore={onLoadMore} />);
+  expect(screen.getByRole("button", { name: SHOW_MORE })).toHaveAttribute("aria-busy", "true");
+});
+
+test("after show more, focus moves to the first new row's button", async () => {
+  const user = userEvent.setup();
+  function Harness(): JSX.Element {
+    const [history, setHistory] = useState<RunListItem[]>(RUN_PAGE.items);
+    const [isLoading, setIsLoading] = useState(false);
+    const onLoadMore = (): void => {
+      setIsLoading(true);
+      setTimeout(() => {
+        setHistory([...RUN_PAGE.items, ...RUN_PAGE_2.items]);
+        setIsLoading(false);
+      }, 0);
+    };
+    return <RailWith history={history} historyHasMore={history.length < 4} historyTotal={4} isLoadingMore={isLoading}
+      onLoadMore={onLoadMore} />;
+  }
+  render(<Harness />);
+  expect(screen.getByText("Showing 3 of 4.")).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: SHOW_MORE }));
+
+  await waitFor(() => expect(screen.getByRole("button", { name: /Older mission/ })).toHaveFocus());
+  expect(screen.queryByRole("button", { name: SHOW_MORE })).toBeNull();
+});
+
+test("a failed show more says so and keeps the rows and the button", () => {
+  renderRail({ historyHasMore: true, historyTotal: 4, loadMoreError: NETWORK_ERROR_MESSAGE });
+  const note = screen.getByText(`${LOAD_MORE_FAILED_PREFIX} ${NETWORK_ERROR_MESSAGE}`);
+  // Announced once, politely, and the button is described by it; the rail has no other status region.
+  expect(note).toHaveAttribute("role", "status");
+  expect(screen.getByRole("button", { name: SHOW_MORE })).toHaveAccessibleDescription(note.textContent!);
+  expect(screen.getAllByRole("status")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: SHOW_MORE })).toBeInTheDocument();
+  expect(earlierRow("Coast watch")).toBeInTheDocument();
+});
+
+test("the copy is the plan's", () => {
+  expect(SHOW_MORE).toBe("Show more designs");
+  expect(LOAD_MORE_FAILED_PREFIX).toBe("Couldn't load more designs:");
+});
+
+test("the open row is a full-width button with a focus ring", () => {
+  expect(railCss).toMatch(/\.rail-open\s*{[^}]*width:\s*100%/);
+  expect(railCss).toMatch(/\.rail-open:focus-visible\s*{[^}]*2px solid var\(--focus\)/);
+  expect(railCss).toMatch(/\.rail-change\s*{[^}]*color:\s*var\(--muted\)/);
+});
+
+/** A rail whose Show more adds `added` rows, with the new rows' fate chosen by the test. */
+function pagingHarness(added: RunListItem[], total: number): () => JSX.Element {
+  return function Harness(): JSX.Element {
+    const [history, setHistory] = useState<RunListItem[]>(RUN_PAGE.items);
+    const [isLoading, setIsLoading] = useState(false);
+    const onLoadMore = (): void => {
+      setIsLoading(true);
+      setTimeout(() => {
+        setHistory([...RUN_PAGE.items, ...added]);
+        setIsLoading(false);
+      }, 0);
+    };
+    return <RailWith history={history} historyHasMore={history.length < total} historyTotal={total}
+      isLoadingMore={isLoading} onLoadMore={onLoadMore} />;
+  };
+}
+
+test("when the last page loads and Show more unmounts, focus lands on the new row, not the page", async () => {
+  const user = userEvent.setup();
+  const Harness = pagingHarness(RUN_PAGE_2.items, 4);
+  render(<Harness />);
+  await user.click(screen.getByRole("button", { name: SHOW_MORE }));
+  await waitFor(() => expect(screen.getByRole("button", { name: /Older mission/ })).toHaveFocus());
+});
+
+test("when the first new row is a running row, focus falls back to the Earlier list", async () => {
+  const user = userEvent.setup();
+  const running: RunListItem = { ...INTERRUPTED, run_id: "still-going", status: "running", status_label: "Running",
+    mission_name: "Still going" };
+  const Harness = pagingHarness([running], 4);
+  render(<Harness />);
+  await user.click(screen.getByRole("button", { name: SHOW_MORE }));
+  await waitFor(() => expect(screen.getByRole("list", { name: "Earlier" })).toHaveFocus());
+  expect(document.body).not.toHaveFocus();
+});
+
+test("focus follows the first appended run, not a row index, when a refresh put a new run first", async () => {
+  const user = userEvent.setup();
+  const fresh: RunListItem = { ...INTERRUPTED, run_id: "fresh", mission_name: "Fresh run" };
+  function Harness(): JSX.Element {
+    const [history, setHistory] = useState<RunListItem[]>(RUN_PAGE.items);
+    const [isLoading, setIsLoading] = useState(false);
+    const onLoadMore = (): void => {
+      setIsLoading(true);
+      // A refresh lands first (a new run on top), then the page: the first appended row is no longer at index 3.
+      setTimeout(() => {
+        setHistory([fresh, ...RUN_PAGE.items, ...RUN_PAGE_2.items]);
+        setIsLoading(false);
+      }, 0);
+    };
+    return <RailWith history={history} historyHasMore={history.length < 5} historyTotal={5} isLoadingMore={isLoading}
+      onLoadMore={onLoadMore} />;
+  }
+  render(<Harness />);
+  await user.click(screen.getByRole("button", { name: SHOW_MORE }));
+  await waitFor(() => expect(screen.getByRole("button", { name: /Older mission/ })).toHaveFocus());
+});
+
+/** A rail whose Show more answers with `after` and no more pages: the server had caught up, so Show more unmounts. */
+function caughtUpHarness(after: RunListItem[]): () => JSX.Element {
+  return function Harness(): JSX.Element {
+    const [history, setHistory] = useState<RunListItem[]>(RUN_PAGE.items);
+    const [hasMore, setHasMore] = useState(true);
+    const [isLoading, setIsLoading] = useState(false);
+    const onLoadMore = (): void => {
+      setIsLoading(true);
+      setTimeout(() => {
+        setHistory(after);
+        setHasMore(false);
+        setIsLoading(false);
+      }, 0);
+    };
+    return <RailWith history={history} historyHasMore={hasMore} historyTotal={after.length} isLoadingMore={isLoading}
+      onLoadMore={onLoadMore} />;
+  };
+}
+
+test("a show more that adds nothing and unmounts the button moves focus to the Earlier list, not the page", async () => {
+  const user = userEvent.setup();
+  const Harness = caughtUpHarness(RUN_PAGE.items);
+  render(<Harness />);
+  await user.click(screen.getByRole("button", { name: SHOW_MORE }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: SHOW_MORE })).toBeNull());
+  await waitFor(() => expect(screen.getByRole("list", { name: "Earlier" })).toHaveFocus());
+  expect(document.body).not.toHaveFocus();
+});
+
+test("a refresh that only prepends rows, with Show more gone, moves focus to the Earlier list", async () => {
+  const user = userEvent.setup();
+  const fresh: RunListItem = { ...INTERRUPTED, run_id: "fresh", mission_name: "Fresh run" };
+  const Harness = caughtUpHarness([fresh, ...RUN_PAGE.items]);
+  render(<Harness />);
+  await user.click(screen.getByRole("button", { name: SHOW_MORE }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: SHOW_MORE })).toBeNull());
+  await waitFor(() => expect(screen.getByRole("list", { name: "Earlier" })).toHaveFocus());
+  expect(document.body).not.toHaveFocus();
+});
+
+test("a watched job's current mark is on its focusable name, not on the row", () => {
+  renderRail({ activeJobs: [RUNNING_JOB], watchingJobId: "j1" });
+  const name = screen.getByText("Coastal patrol · Running");
+  expect(name).toHaveAttribute("aria-current", "true");
+  expect(name).toHaveAttribute("tabindex", "-1");
+  expect(name.closest("li")).not.toHaveAttribute("aria-current");
+  expect(name.closest("li")).toHaveClass("is-current");
+});
+
+test("once the open run is listed under Earlier, its finished job's row yields: one current item, on Earlier", () => {
+  // The run ended and history already lists it, but the jobs list has not caught up yet.
+  renderRail({ activeJobs: [RUNNING_JOB], watchingJobId: "j1", openRunId: RUN_PAGE.items[0]!.run_id });
+
+  expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(1);
+  expect(openButton("Coast watch")).toHaveAttribute("aria-current", "true");
+  const name = screen.getByText("Coastal patrol · Running");
+  expect(name).not.toHaveAttribute("aria-current");
+  expect(name.closest("li")).not.toHaveClass("is-current");
+  // Its Watch stays off: the run on screen is still this job's.
+  expect(screen.queryByRole("button", { name: "Watch Coastal patrol (running)" })).toBeNull();
+});
+
+test("an open run not yet listed under Earlier leaves the watched job's row current", () => {
+  renderRail({ activeJobs: [RUNNING_JOB], watchingJobId: "j1", openRunId: "not-listed-yet" });
+  expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(1);
+  expect(screen.getByText("Coastal patrol · Running")).toHaveAttribute("aria-current", "true");
 });

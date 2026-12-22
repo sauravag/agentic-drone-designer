@@ -1,6 +1,7 @@
 /**
- * The app's one screen: left rail | top bar, the moment's view (thread, run progress or outcome) and composer |
- * mission sheet. The shell owns the mission store and wires every Setup piece to it; the pieces stay plain props components.
+ * The app's one screen: left rail | top bar, the moment's view (thread, run progress, outcome or results) and the
+ * describe composer, which the results replace with their own chat | mission sheet. The shell owns the mission store
+ * and wires every Setup piece to it; the pieces stay plain props components.
  */
 import { useMemo, useReducer, useState } from "react";
 
@@ -51,29 +52,40 @@ function fieldsSetText(state: MissionState): string {
   return `${countOf(count, "field")} set`;
 }
 
+/** True while the results screen shows: a finished run, whether it ended here or was opened from the rail. */
+function isResultsMoment(moment: Moment): boolean {
+  return moment.kind === "ended" && moment.ended.outcome.kind === "finished";
+}
+
 interface MomentViewProps {
   moment: Moment;
   onEnded: (ended: EndedRun) => void;
   onBackToSheet: () => void;
   sheetCollapsed: boolean;
-  /** The conversation; `showWelcome` is false where it is docked beside a run's results. */
-  renderThread: (showWelcome: boolean) => JSX.Element;
+  /** The draft's conversation, shown in setup only: the results dock holds the run's own chat instead. */
+  thread: JSX.Element;
+  llm: Meta["llm"];
+  chatMaxChars: number;
 }
 
 /**
- * The run on screen: its progress while designing, its results (thread docked) once finished, its outcome panel
+ * The run on screen: its progress while designing, its results (its own chat docked) once finished, its outcome panel
  * once ended any other way. The thread shows in setup. Leaving the moment unmounts the results and their 3D view.
  */
-function MomentView({ moment, onEnded, onBackToSheet, sheetCollapsed, renderThread }: MomentViewProps): JSX.Element {
+function MomentView(props: MomentViewProps): JSX.Element {
+  const { moment, onEnded, onBackToSheet, sheetCollapsed, thread, llm, chatMaxChars } = props;
   if (moment.kind === "ended") {
     const { outcome } = moment.ended;
-    if (outcome.kind !== "finished") return <RunEnded ended={moment.ended} onBackToSheet={onBackToSheet} />;
-    return (
-      <ResultsScreen key={outcome.runId} ended={moment.ended} missionName={moment.missionName}
-        thread={renderThread(false)} onBackToSheet={onBackToSheet} />
-    );
+    if (isResultsMoment(moment)) {
+      return (
+        <ResultsScreen key={outcome.runId} run={moment.ended} missionName={moment.missionName} llm={llm}
+          chatMaxChars={chatMaxChars} onBackToSheet={onBackToSheet} />
+      );
+    }
+    // Keyed by run, so a second interrupted or failed run opened right after another mounts afresh and is said.
+    return <RunEnded key={outcome.runId ?? outcome.jobId} ended={moment.ended} onBackToSheet={onBackToSheet} />;
   }
-  if (moment.kind === "setup") return renderThread(true);
+  if (moment.kind === "setup") return thread;
   return (
     <>
       {/* The sheet says this itself while open; collapsed, it is said here beside the run it explains. */}
@@ -102,12 +114,16 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
 
   const { moment } = design;
   const isSetup = moment.kind === "setup";
+  // A server that does not send the chat's cap gets the description's: the same kind of free text.
+  const chatMaxChars = schema.limits.chat_max_chars ?? schema.limits.description_max_chars;
   const draftName = missionNameOf(state.values);
   // The run's own name while one is on screen (a resumed run's may differ from the draft's), else the draft's.
   const shownName = moment.kind === "setup" ? draftName : moment.missionName;
   // The run on screen: designing, or its outcome (its row is current while the jobs list still has it).
   const watchingJobId = moment.kind === "designing" ? moment.jobId
     : moment.kind === "ended" ? moment.ended.outcome.jobId : null;
+  // The run whose outcome is on screen: its Earlier row reads as current, however it was reached.
+  const openRunId = moment.kind === "ended" ? moment.ended.outcome.runId : null;
   const designButton = (
     // While a parse is in flight there is no problem to show: the reason says to wait.
     <DesignButton blocker={gate.blocker} busy={design.busy} onStart={() => void design.onStart()}
@@ -123,26 +139,30 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
       <LeftRail draftName={draftName} history={history.items} historyError={history.error}
         historyHasMore={history.hasMore} meta={meta} onNewDesign={design.newDesign}
         activeJobs={activeJobs.jobs} activeJobsError={activeJobs.error} watchingJobId={watchingJobId} isDraftCurrent={isSetup}
-        onWatch={design.onWatch} />
+        onWatch={design.onWatch} historyTotal={history.total} openRunId={openRunId} onOpenRun={design.openRun}
+        isLoadingMore={history.isLoadingMore} loadMoreError={history.loadMoreError} onLoadMore={history.loadMore} />
       <div className="shell-center">
         <TopBar missionName={shownName} draft={isSetup} design={isSetup ? designButton : null} />
         <main className="shell-main">
           <div className="shell-scroll">
             <MomentView moment={moment} onEnded={design.onEnded} onBackToSheet={design.backToSheet}
-              sheetCollapsed={design.sheetCollapsed}
-              renderThread={(showWelcome) => (
-                // Undo edits the draft, which stays locked while a run is on screen (as the sheet does).
-                <Thread entries={state.thread} model={model} canUndo={(id) => isSetup && canUndo(state, id)}
-                  onUndo={(entryId) => { if (isSetup) dispatch({ type: "undo", entryId }); }} showWelcome={showWelcome}
-                  blockedReason={composerLockedReason(moment)}
+              sheetCollapsed={design.sheetCollapsed} llm={meta.llm} chatMaxChars={chatMaxChars}
+              thread={(
+                // Shown in setup only, where the draft can be edited, so Undo is never locked here.
+                <Thread entries={state.thread} model={model} canUndo={(id) => canUndo(state, id)}
+                  onUndo={(entryId) => dispatch({ type: "undo", entryId })}
                   welcome={<ReferenceGallery references={references}
                     onPick={(reference) => dispatch({ type: "applyReference", reference })}
                     onStartBlank={() => dispatch({ type: "applyDefaults" })} />} />
               )} />
           </div>
-          <Composer maxChars={schema.limits.description_max_chars} llm={meta.llm} busy={chat.busy || design.busy}
-            preview={chat.preview} previewError={chat.previewError} onPreview={(text) => void chat.runPreview(text)}
-            onSend={chat.send} lockedReason={composerLockedReason(moment)} />
+          {/* The results bring the run's own chat box; two composers never compete. */}
+          {!isResultsMoment(moment) && (
+            <Composer text={state.describeText} onTextChange={(text) => dispatch({ type: "setDescribeText", text })}
+              maxChars={schema.limits.description_max_chars} llm={meta.llm} busy={chat.busy || design.busy}
+              preview={chat.preview} previewError={chat.previewError} onPreview={(text) => void chat.runPreview(text)}
+              onSend={chat.send} lockedReason={composerLockedReason(moment)} />
+          )}
         </main>
       </div>
       <MissionSheet model={model} values={state.values} origins={state.origins} errors={sheetErrors} onEdit={onEdit}

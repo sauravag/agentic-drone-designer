@@ -136,3 +136,11 @@ test("the frame and the copy pull nothing else from viewer3d into the main bundl
     for (const imported of local) expect(MAIN_BUNDLE_VIEWER3D.has(imported), `${name} imports ./${imported}`).toBe(true);
   }
 });
+
+test("chatGuards does not import runDetailGuards, which imports it (shared parts live in guardPrimitives)", () => {
+  const chat = sources["../api/chatGuards.ts"]!;
+  const detail = sources["../api/runDetailGuards.ts"]!;
+  expect(chat).not.toMatch(/from\s*["']\.\/runDetailGuards["']/);
+  expect(detail).toMatch(/from\s*["']\.\/chatGuards["']/);
+  expect(sources["../api/guardPrimitives.ts"]).toBeDefined();
+});

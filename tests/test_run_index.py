@@ -13,6 +13,7 @@ from src.ui.agent_service import AgentRunView
 from src.ui.examples import FPV7_SCOUT, G1_ELECTRIC_FW
 from src.ui.presenters import form_defaults
 from src.ui.run_index import list_runs
+from src.ui.run_lineage import FORM_FROM_RUN
 from tests.api_helpers import api_client, api_settings
 
 
@@ -168,3 +169,68 @@ def test_summaries_written_by_the_pipeline_read_in_the_run_vocabulary(tmp_path, 
 def test_a_pipeline_summary_gives_its_depth_from_the_flat_stage_flags(tmp_path, stages, depth):
     _write_run(tmp_path, "20261214T115305Z-b", summary=pipeline._summary("20261214T115305Z-b", stages, "ok"))
     assert list_runs(tmp_path).items[0].depth == depth
+
+
+def test_each_row_carries_its_change_text(tmp_path):
+    _write_run(tmp_path, "20261214T115305Z-b", summary={"status": "converged", "lineage": {
+        "parent_run_id": "20261213T035849Z-a", "change_source": "chat", "change_set": {"label": "Longer <b>wing</b>"}}})
+    assert list_runs(tmp_path).items[0].change_text == "Longer <b>wing</b> (from run 20261213T035849Z-a, chat)"
+    assert list_runs(tmp_path).items[0].to_json()["change_text"] == "Longer <b>wing</b> (from run 20261213T035849Z-a, chat)"
+
+
+def test_a_described_run_reads_from_description(tmp_path):
+    run_dir = _write_run(tmp_path, "20261214T115305Z-b")
+    (run_dir / "origin.json").write_text(json.dumps({"kind": "description"}))
+    item = list_runs(tmp_path).items[0]
+    assert (item.change_text, item.parent_run_id) == ("from description", None)
+
+
+def test_a_form_run_with_a_parent_lists_the_parent(tmp_path):
+    parent = "20261213T035849Z-a"
+    run_dir = _write_run(tmp_path, "20261214T115305Z-b")
+    (run_dir / "origin.json").write_text(json.dumps({"kind": "form", "parent_run_id": parent}))
+    item = list_runs(tmp_path).items[0]
+    assert item.parent_run_id == parent and item.change_text == FORM_FROM_RUN.format(run_id=parent)
+
+
+def test_a_run_without_origin_or_lineage_has_no_change_text(tmp_path):
+    _write_run(tmp_path, "20261214T115305Z-b")
+    assert list_runs(tmp_path).items[0].change_text is None
+
+
+def test_a_bad_origin_file_is_skipped_and_warned_once(tmp_path, caplog):
+    run_dir = _write_run(tmp_path, "20261214T115305Z-b")
+    (run_dir / "origin.json").write_text(json.dumps({"kind": "bogus"}))
+    with caplog.at_level(logging.WARNING):
+        first, second = list_runs(tmp_path).items[0], list_runs(tmp_path).items[0]
+    assert first.change_text is None and second.change_text is None
+    assert len([r for r in caplog.records if "origin.json" in r.getMessage()]) == 1
+
+
+def test_a_lineage_without_a_label_does_not_name_a_second_parent(tmp_path):
+    origin_parent = "20261212T000000Z-z"
+    run_dir = _write_run(tmp_path, "20261214T115305Z-b", summary={"status": "converged", "lineage": {
+        "parent_run_id": "20261213T035849Z-a", "change_source": "chat", "change_set": {}}})
+    (run_dir / "origin.json").write_text(json.dumps({"kind": "form", "parent_run_id": origin_parent}))
+    item = list_runs(tmp_path).items[0]
+    assert item.parent_run_id == "20261213T035849Z-a"
+    assert origin_parent not in (item.change_text or "")
+
+
+def test_an_oversized_origin_file_is_ignored_and_warned_once(tmp_path, caplog):
+    run_dir = _write_run(tmp_path, "20261214T115305Z-b")
+    (run_dir / "origin.json").write_text(json.dumps({"kind": "description"}) + " " * 100_000)
+    with caplog.at_level(logging.WARNING):
+        first, second = list_runs(tmp_path).items[0], list_runs(tmp_path).items[0]
+    assert first.change_text is None and second.change_text is None
+    assert len([r for r in caplog.records if "origin.json" in r.getMessage()]) == 1
+
+
+def test_a_failed_row_carries_the_message_its_run_json_gives(tmp_path):
+    from src.ui.run_folder import FAILED_RUN_MESSAGE, load_run_view
+    _write_run(tmp_path, "20261214T115305Z-b", summary={"status": "failed"})
+    _write_run(tmp_path, "20261213T035849Z-a")
+    _write_run(tmp_path, "20261212T035849Z-c", summary=None)
+    failed, done, stopped = list_runs(tmp_path).items
+    assert failed.to_json()["message"] == FAILED_RUN_MESSAGE == load_run_view(tmp_path / failed.run_id).message
+    assert done.to_json()["message"] is None and stopped.to_json()["message"] is None

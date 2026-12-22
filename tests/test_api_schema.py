@@ -116,7 +116,8 @@ def test_an_unplaced_field_lands_in_the_fallback_section():
 
 def test_limits_carry_the_mission_name_cap(client):
     assert client.get("/api/schema").json()["limits"] == {"description_max_chars": 2000,
-                                                          "mission_name_max_chars": 200}
+                                                          "mission_name_max_chars": 200,
+                                                          "chat_max_chars": 2000}
 
 
 def test_every_placement_key_is_a_real_sheet_field():

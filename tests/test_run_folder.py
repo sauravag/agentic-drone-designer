@@ -7,11 +7,13 @@ from typing import Any, Optional
 
 import pytest
 
+from src.agent.design_chat import ChatMessage
 from src.schemas.state import CADArtifacts, FCSArtifacts
 from src.ui import agent_service
 from src.ui.agent_service import STATUS_ERROR, AgentRunView
+from src.ui.chat_store import read_chat_history
 from src.ui.run_folder import (CAD_PATH_FIELDS, CHAT_FILE, FAILED_RUN_MESSAGE, FCS_PATH_FIELDS, RUN_ID_PATTERN,
-                               STATUS_INTERRUPTED, OriginRecord, UnsupportedRunError, load_run_view, read_chat,
+                               STATUS_INTERRUPTED, OriginRecord, UnsupportedRunError, load_run_view,
                                read_origin, rebase_artifact_path, run_dir_for, write_origin)
 from tests.reference_designs import FPV7_SCOUT, G1_ELECTRIC_FW
 
@@ -94,14 +96,14 @@ def test_origin_and_chat_round_trip(tmp_path: Path) -> None:
     write_origin(tmp_path, OriginRecord(kind="form", parent_run_id=RUN_ID))
     assert read_origin(tmp_path) == OriginRecord(kind="form", parent_run_id=RUN_ID)
     (tmp_path / CHAT_FILE).write_text(json.dumps({"run_id": "r", "messages": [{"role": "designer", "text": "hi"}]}))
-    assert read_chat(tmp_path) == ({"role": "designer", "text": "hi"},)
-    assert read_origin(tmp_path / "missing") is None and read_chat(tmp_path / "missing") == ()
+    assert read_chat_history(tmp_path) == (ChatMessage(role="designer", text="hi"),)
+    assert read_origin(tmp_path / "missing") is None and read_chat_history(tmp_path / "missing") == ()
 
 
 def test_unreadable_origin_and_chat_are_absent(tmp_path: Path) -> None:
     (tmp_path / "origin.json").write_text("{nope")
     (tmp_path / CHAT_FILE).write_text(json.dumps({"messages": "not a list"}))
-    assert read_origin(tmp_path) is None and read_chat(tmp_path) == ()
+    assert read_origin(tmp_path) is None and read_chat_history(tmp_path) == ()
 
 
 def test_path_field_lists_cover_every_path_field_of_the_schemas() -> None:

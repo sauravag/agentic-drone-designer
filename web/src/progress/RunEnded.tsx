@@ -1,15 +1,15 @@
 import { useId } from "react";
 
-import { endedHeading, type RunOutcome } from "../run/runOutcome";
+import { endedHeading } from "../run/runOutcome";
 import { useOutcomeFocusOrAnnouncement } from "./outcomeFocus";
 import { ProgressDetails } from "./ProgressDetails";
-import type { EndedRun } from "./RunScreen";
+import type { ShownRun } from "./RunScreen";
 import "./Progress.css";
 
 export const BACK_TO_SHEET = "Back to the mission sheet";
 
 interface RunEndedProps {
-  ended: EndedRun;
+  ended: ShownRun;
   onBackToSheet: () => void;
 }
 
@@ -20,18 +20,6 @@ function RunIdLine({ runId }: { runId: string | null }) {
       Run <code className="mono">{runId}</code>
     </p>
   );
-}
-
-/** What the outcome adds below its message. The Shell shows a finished run's results instead of this panel. */
-function OutcomeBody({ outcome }: { outcome: RunOutcome }) {
-  switch (outcome.kind) {
-    case "finished":
-    case "failed":
-    case "lost":
-      return <RunIdLine runId={outcome.runId} />;
-    case "question":
-      return null;
-  }
 }
 
 export function RunEnded({ ended, onBackToSheet }: RunEndedProps) {
@@ -46,11 +34,11 @@ export function RunEnded({ ended, onBackToSheet }: RunEndedProps) {
         {heading}
       </h2>
       {outcome.message !== null && <p>{outcome.message}</p>}
-      <OutcomeBody outcome={outcome} />
+      <RunIdLine runId={outcome.runId} />
       <button type="button" onClick={onBackToSheet}>
         {BACK_TO_SHEET}
       </button>
-      <ProgressDetails progress={progress} />
+      {progress !== null && <ProgressDetails progress={progress} />}
       <p className="visually-hidden" role="status">
         {spoken}
       </p>
