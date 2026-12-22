@@ -19,6 +19,7 @@ from src.api.limits import CHAT_CALLS_PER_MINUTE, MINUTE_S, PARSE_CALLS_PER_MINU
 from src.api.run_service import RunSpec, run_design
 from src.api.request_guard import CrossSiteGuardMiddleware, host_allowed, split_authority
 from src.api.settings import ApiSettings
+from src.api.web_page import add_web_page
 from src.ui.agent_service import AgentRunView
 
 DesignRunner = Callable[[RunSpec, ApiSettings, RunHooks], AgentRunView]  # tests swap in a fake engine
@@ -70,6 +71,8 @@ def create_app(settings: Optional[ApiSettings] = None, runner: Optional[DesignRu
     application.include_router(routes_parse.router)
     application.include_router(routes_runs.router)
     application.include_router(routes_chat.router)
+    if resolved.web_dir is not None:
+        add_web_page(application, resolved.web_dir)
     return application
 
 

@@ -16,7 +16,26 @@ services:
     #   docker compose run --rm isr-forge pytest -q tests/test_aero_cad.py
     command: ["pytest", "-q", "-p", "no:cacheprovider"]
 
-  # Local web form with the full pipeline (OpenVSP aero + CAD): docker compose up ui
+  # The new web UI with the full pipeline: docker compose up web, then open http://localhost:8090. One process serves
+  # the page and the API; it is bound to 127.0.0.1 so it is not reachable from the network.
+  web:
+    build:
+      context: .
+      target: runtime
+    image: isr-forge:latest
+    env_file:
+      - path: .env
+        required: false
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # a service on this machine (e.g. an LLM router), on Linux too
+    volumes:
+      - ./outputs:/app/outputs
+      - ./data:/app/data
+    ports:
+      - "127.0.0.1:8090:8090"
+    command: ["python", "-m", "src.api.server", "--host", "0.0.0.0", "--port", "8090"]
+
+  # The classic Streamlit form, also with the full pipeline (OpenVSP aero + CAD): docker compose up ui
   # then open http://localhost:8501. Bound to 127.0.0.1 so it is not reachable from the network.
   # Propeller tables: the image bakes them at /opt/prop_tables (PROP_TABLE_CACHE_DIR, set in the Dockerfile) for
   # the image's own source, which is what this service runs, so they are never stale here and nothing is mounted

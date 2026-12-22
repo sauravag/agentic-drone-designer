@@ -58,14 +58,18 @@ simulation), so the first build is slow.
 ```bash
 cp .env.example .env            # optional: add OPENROUTER_API_KEY or ANTHROPIC_API_KEY
 docker compose build
-docker compose up ui            # then open http://localhost:8501
+docker compose up web           # the new web UI: http://localhost:8090
+docker compose up ui            # the classic Streamlit form: http://localhost:8501
 ```
 
-The web form is bound to 127.0.0.1, so it is not reachable from your network. Without an LLM key you can still
-design from the **Fill in the requirements** tab: the critic then uses its rule table, and the report uses a
-template narrative.
+Start either one or both: they run the same engine on the same `outputs/` folder. The new UI does not yet have explore
+alternatives, edit-and-rerun or the kit settings editor (Phase 5b); use the classic form for those. After pulling new
+code, add `--build` so the image is rebuilt.
 
-To run your first design:
+Both are bound to 127.0.0.1, so they are not reachable from your network. Without an LLM key you can still design by
+filling in the requirements: the critic then uses its rule table, and the report uses a template narrative.
+
+To run your first design in the classic form:
 
 1. Under **Start from an example**, pick **G1 V-tail pusher fixed-wing (reference)**.
 2. Leave **Avionics** as it is. Loading an example sets every input, avionics included: the reference designs
@@ -73,7 +77,8 @@ To run your first design:
 3. Leave **How thorough?** on **Full design with simulated flight (minutes)**, the default in Docker, and press
    **Design aircraft**. The run takes about three minutes.
 
-You should get the result in the picture above: 4.86 kg, Group 1, a laser-cut kit, and every check passed.
+The picture above predates the gust loads. With them, this example ends "not converged": as built it comes out about 3 %
+heavier than it was sized, and the result says why and what you could change.
 
 ![The start page with the G1 V-tail pusher example loaded](docs/images/ui-mission-form.png)
 
@@ -82,8 +87,7 @@ You should get the result in the picture above: 4.86 kg, Group 1, a laser-cut ki
 flight** in minutes), then the collapsed **Advanced** section (design assumptions, laser kit settings and run
 options), then **Design aircraft**. Every number field has a tooltip. The Group 3 example is labelled experimental.*
 
-This Streamlit app is the UI today. A new web UI is being built on a FastAPI back end; its API is merged and can be
-run on its own, but its screens are not built yet (see "Web API (new UI, in progress)").
+This is the classic form. The new web UI is described under "Web API (new UI, in progress)".
 
 The **Run options** tab under **Advanced** holds two switches: **skip the simulated flight** (a full design without
 the ArduPilot test) and **show technical log** (the agent's raw tool-call lines in the progress box). Outside Docker
@@ -306,7 +310,7 @@ structured outputs works.
 
 Defaults: `anthropic/claude-opus-5.5` on OpenRouter, `claude-opus-5-5` on Anthropic. These are set **only** in
 `.env` (or the shell on the host). The CLI and the web form show the active provider and model but cannot change
-them, so a form user cannot pick a model billed to your key. Restart `docker compose up ui` after editing `.env`.
+them, so a form user cannot pick a model billed to your key. Restart `docker compose up web` (or `ui`) after editing `.env`.
 OpenRouter requests set `provider.require_parameters`, so they only reach hosts that enforce the JSON schema; a model
 with no such host fails with a clear error instead of returning free text.
 
@@ -540,16 +544,21 @@ is refused with a message saying FPV is not in the CLI yet.
 A new web UI is being built to replace the Streamlit form: a React front end over a thin FastAPI back end that calls
 the same engine. The design is in
 [docs/superpowers/specs/2026-12-15-web-ui-design.md](docs/superpowers/specs/2026-12-15-web-ui-design.md). Phase 1, the
-API, is merged; the screens (setup, designing, results) are in progress, so the Streamlit app remains the UI for now.
+API, and the setup, designing, results, history and design chat screens are merged. The Streamlit app stays until the new
+UI does everything it does.
+
+`docker compose up web` serves the page and the API together on http://localhost:8090, with full depth and the simulated
+flight. To run the API on the host:
 
 ```bash
 .venv/bin/pip install -e '.[physics,agent,ui,report,api]'
 .venv/bin/python -m src.api.server            # http://127.0.0.1:8090 (--host, --port to change)
 ```
 
-The `api` extra adds FastAPI and uvicorn. The Docker image does not install it yet and docker-compose has no web
-service; both are a later phase. On the host the API runs quick checks only, like the Streamlit form;
-`GET /api/meta` says whether full depth (OpenVSP) and SITL are available.
+The `api` extra adds FastAPI and uvicorn. On the host the API runs quick checks only, like the Streamlit form;
+`GET /api/meta` says whether full depth (OpenVSP) and SITL are available. To serve the page from the same process on the
+host, build it (`cd web && npm ci && npm run build`) and set `ISR_FORGE_WEB_DIR=web/dist`; the Docker image sets it to
+its own copy. The page is sent with a content security policy that allows only this server's own files.
 
 | Endpoint | What it does |
 |---|---|
@@ -587,7 +596,7 @@ open from the left rail (every run on disk, 50 at a time, each with where it cam
 behave like the live run. The results dock holds the run's design chat: ask a follow-up and the assistant checks
 what-ifs with sizing + catalog before it answers; the chat is saved to the run folder in the same `design_chat.json`
 the Streamlit app writes (each UI adds its turns to what is already saved, so neither erases the other's; only two questions saved in the same instant can lose one, the last writer's). Explore,
-edit-and-rerun and the kit settings editor come in Phase 5b; packaging in Phase 6. `cd web && npm test` runs the
+edit-and-rerun and the kit settings editor come in Phase 5b. `cd web && npm test` runs the
 front-end tests.
 
 Known behaviour: Watch keeps the draft. After watching a run from "Running now", the sheet stays read-only with your
