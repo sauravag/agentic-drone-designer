@@ -195,3 +195,57 @@ def test_stock_names_with_control_characters_or_a_leading_equals_are_refused(nam
 def test_other_leading_signs_stay_allowed(name: str) -> None:
     settings, errors = settings_from_form(_sheets_with(kit_form(DEFAULT_FABRICATION), name=name), DEFAULT_FABRICATION)
     assert errors == [] and settings is not None and settings.sheets[0].name == name
+
+
+# ------------------------------------------------------------------------------------------ fix round 2 ---
+THIRD = 0.0254 / 3  # 8.46666666667 mm in the panel, but more digits than it shows
+LONG_PARENT = DEFAULT_FABRICATION.model_copy(update={
+    "rods_m": (THIRD, 0.004), "dbox_sheet_thickness_m": (0.002, THIRD),  # sorted, as the model keeps it
+    "sheets": (DEFAULT_FABRICATION.sheets[0].model_copy(update={"thickness_m": THIRD}),
+               *DEFAULT_FABRICATION.sheets[1:]),
+    "tubes": (DEFAULT_FABRICATION.tubes[0].model_copy(update={"od_m": THIRD, "id_m": THIRD / 2}),)})
+
+
+def _differs_exactly_with_the_diff(edited: FabricationSettings) -> None:
+    assert (edited != LONG_PARENT) == bool(kit_diff(LONG_PARENT, edited))
+
+
+@pytest.mark.parametrize("other", ["5", "5, 6", "", "7, 8"])
+@pytest.mark.parametrize("long_first", [True, False])
+@pytest.mark.parametrize("field", ["rods", "dbox"])
+def test_a_long_entry_keeps_its_exact_value_when_the_list_is_edited(field: str, long_first: bool, other: str) -> None:
+    """Entries edited, added, removed or reordered around the long one."""
+    long = "8.46666666667"
+    text = ", ".join(part for part in ((long, other) if long_first else (other, long)) if part)
+    edited, errors = settings_from_form(kit_form(LONG_PARENT).model_copy(update={field: text}), LONG_PARENT)
+    assert errors == [] and edited is not None
+    values = edited.rods_m if field == "rods" else edited.dbox_sheet_thickness_m
+    assert THIRD in values and len(values) == 1 + len([x for x in other.split(",") if x])
+    _differs_exactly_with_the_diff(edited)
+
+
+def test_a_repeated_long_entry_is_still_a_duplicate() -> None:
+    edited, errors = settings_from_form(kit_form(LONG_PARENT).model_copy(update={"rods": "8.46666666667, 8.46666666667"}),
+                                        LONG_PARENT)
+    assert edited is None and errors
+
+
+def test_editing_one_rod_changes_only_that_entry() -> None:
+    form = kit_form(LONG_PARENT)
+    edited, _ = settings_from_form(form.model_copy(update={"rods": "8.46666666667, 5"}), LONG_PARENT)
+    assert edited is not None and edited.rods_m == (THIRD, 0.005)
+    assert kit_diff(LONG_PARENT, edited) == [("Rods", "2 entries", "2 entries: added 5 mm; removed 4 mm")]
+
+
+def test_a_long_table_cell_keeps_its_exact_value_when_another_cell_is_edited() -> None:
+    form = kit_form(LONG_PARENT)
+    edited, errors = settings_from_form(_sheets_with(form, density=700.0), LONG_PARENT)
+    assert errors == [] and edited is not None and edited.sheets[0].thickness_m == THIRD
+    assert [row[0] for row in kit_diff(LONG_PARENT, edited)] == ["Sheets"]
+    tube = form.tubes[0].model_copy(update={"id": 1.0})
+    again, errors = settings_from_form(form.model_copy(update={"tubes": [tube]}), LONG_PARENT)
+    assert errors == [] and again is not None and again.tubes[0].od_m == THIRD and again.tubes[0].id_m == 0.001
+    for result in (edited, again):
+        _differs_exactly_with_the_diff(result)
+    other, _ = settings_from_form(_sheets_with(form, name="Renamed"), LONG_PARENT)
+    assert other is not None and other.sheets[0].thickness_m == THIRD

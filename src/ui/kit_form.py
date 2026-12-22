@@ -8,7 +8,7 @@ editing this file. `KitForm` is what a browser sends: the same values, tables an
 
 import math
 import re
-from typing import Annotated, Any, Final, Mapping, Optional
+from typing import Annotated, Any, Callable, Final, Iterable, Mapping, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -332,19 +332,34 @@ def _fractions(values: Mapping[str, Number]) -> list[str]:
             if is_whole(name) and values.get(name) is not None and values[name] != int(values[name])]  # type: ignore
 
 
-def _as_base_shows(form: KitForm, base: FabricationSettings) -> dict[str, Any]:
-    """`base`'s own value of every field the form shows exactly as the panel shows `base`'s."""
+def _scalars_as_base_shows(form: KitForm, base: FabricationSettings) -> dict[str, Any]:
+    """`base`'s own value of every scalar the form shows exactly as the panel shows `base`'s."""
     shown = display_values(base)
-    kept: dict[str, Any] = {name: getattr(base, name) for name in SCALAR_FIELDS
-                            if form.values.get(name) == shown[name]}
-    for name, rows, base_rows in (("sheets", form.sheets, sheet_rows(base)), ("tubes", form.tubes, tube_rows(base))):
-        if _row_dicts(rows) == base_rows:
-            kept[name] = getattr(base, name)
-    for name, text, base_text in (("rods_m", form.rods, rods_text(base)),
-                                  ("dbox_sheet_thickness_m", form.dbox, dbox_text(base))):
-        if text == base_text:
-            kept[name] = getattr(base, name)
-    return kept
+    return {name: getattr(base, name) for name in SCALAR_FIELDS if form.values.get(name) == shown[name]}
+
+
+def _shown_mm(value_m: float) -> str:
+    return f"{_round(value_m / MM):.{SIGNIFICANT_DIGITS}g}"
+
+
+def _exact(base_values: Iterable[float]) -> Callable[[float], float]:
+    """Maps a length to the base entry that the panel shows the same, if any: the panel shows 12 digits, a base value
+    may have more, and an entry the user did not touch must keep them."""
+    by_shown: dict[str, float] = {}
+    for value in base_values:
+        by_shown.setdefault(_shown_mm(value), value)
+    return lambda value_m: by_shown.get(_shown_mm(value_m), value_m)
+
+
+def _stock_as_base_shows(built: FabricationSettings, base: FabricationSettings) -> dict[str, Any]:
+    """The built stock lengths, each swapped for the base entry it looks the same as (whatever else was edited)."""
+    thickness = _exact(s.thickness_m for s in base.sheets)
+    outer, inner = _exact(t.od_m for t in base.tubes), _exact(t.id_m for t in base.tubes)
+    rods, ladder = _exact(base.rods_m), _exact(base.dbox_sheet_thickness_m)
+    return {"sheets": tuple(s.model_copy(update={"thickness_m": thickness(s.thickness_m)}) for s in built.sheets),
+            "tubes": tuple(t.model_copy(update={"od_m": outer(t.od_m), "id_m": inner(t.id_m)}) for t in built.tubes),
+            "rods_m": tuple(rods(v) for v in built.rods_m),
+            "dbox_sheet_thickness_m": tuple(ladder(v) for v in built.dbox_sheet_thickness_m)}
 
 
 def settings_from_form(form: KitForm, base: FabricationSettings) -> tuple[Optional[FabricationSettings], list[str]]:
@@ -354,4 +369,4 @@ def settings_from_form(form: KitForm, base: FabricationSettings) -> tuple[Option
     errors = [*_fractions(form.values), *errors]
     if built is None or errors:
         return None, errors
-    return built.model_copy(update=_as_base_shows(form, base)), []
+    return built.model_copy(update={**_scalars_as_base_shows(form, base), **_stock_as_base_shows(built, base)}), []
