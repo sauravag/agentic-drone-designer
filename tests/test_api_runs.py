@@ -4,15 +4,19 @@ import json
 import threading
 from typing import Any, Final
 
+import pytest
+
 from src import pipeline
 from src.agent.parse_preview import FPV_CLARIFICATION
 from src.api.jobs import MAX_QUEUED_JOBS, Job, RunHooks
-from src.api.run_service import PARSE_NOTE_MAX_CHARS, PARSE_NOTES_MAX, RunSpec
+from src.api.run_service import INVALID_SHEET_MESSAGE, PARSE_NOTE_MAX_CHARS, PARSE_NOTES_MAX, RunSpec
 from src.api.settings import ApiSettings
 from src.ui import agent_service
 from src.ui.agent_service import AgentRunView
 from src.ui.depth_rules import DOCKER_HINT, NO_SITL_HINT
+from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.ui.examples import G1_ELECTRIC_FW
+from src.ui.kit_form import kit_form
 from src.ui.plain_labels import FIELD_LABELS
 from src.ui.presenters import form_defaults
 from tests.agent_fakes import SRS_DRAFT, SRS_PROMPT, ScriptedLLM
@@ -283,3 +287,55 @@ def test_a_sheet_asking_for_the_removed_lidar_runs_unstated_with_a_note(tmp_path
     spec = _spec_of((tmp_path, catalog), sheet)
     assert (spec.requirements.payload_model, spec.requirements.payload_sensor_type) == ("custom", None)
     assert spec.parse_notes == (LIDAR_REMOVED_NOTE,)
+
+
+def _kit(**values: Any) -> dict[str, Any]:
+    form = kit_form(DEFAULT_FABRICATION)
+    return json.loads(form.model_copy(update={"values": {**form.values, **values}}).model_dump_json(by_alias=True))
+
+
+def test_kit_settings_reach_the_run(tmp_path, catalog):
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        job_id = _start(client, kit=_kit(bed_width_m=500.0))
+        run_id = job_events(client, job_id)[-1][1]["run_id"]
+    recorded = json.loads((tmp_path / "outputs" / run_id / "fabrication.json").read_text())
+    assert recorded["bed_width_m"] == 0.5 and recorded["bed_height_m"] == DEFAULT_FABRICATION.bed_height_m
+
+
+def test_an_untouched_kit_is_the_default_kit(tmp_path, catalog):
+    seen: list[RunSpec] = []
+    def runner(spec: RunSpec, settings: ApiSettings, hooks: RunHooks) -> AgentRunView:
+        seen.append(spec)
+        return AgentRunView("converged", run_id=None)
+    with api_client(api_settings(tmp_path, catalog), runner) as client:
+        job_events(client, _start(client, kit=_kit()))
+    assert seen[0].fabrication == DEFAULT_FABRICATION
+
+
+def test_kit_errors_are_422_in_the_panels_words(tmp_path, catalog):
+    kit = _kit()
+    kit["sheets"] = [{**row, "Families": row["Families"].replace("rib", "").strip(", ")} for row in kit["sheets"]]
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        response = client.post("/api/runs", json={"requirements": _sheet(endurance_hours=99.0), "depth": "quick",
+                                                  "kit": kit})
+    body = response.json()
+    assert response.status_code == 422 and body["message"] == INVALID_SHEET_MESSAGE
+    assert body["field_errors"][0].startswith(FIELD_LABELS["endurance_hours"])
+    assert "Laser kit: part family 'rib' must be on exactly one sheet, found 0" in body["field_errors"]
+
+
+def test_a_kit_and_a_fabrication_together_are_422(tmp_path, catalog):
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        response = client.post("/api/runs", json={"requirements": _sheet(), "depth": "quick", "kit": _kit(),
+                                                  "fabrication": DEFAULT_FABRICATION.model_dump(mode="json")})
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("bad", ["1e999", '"abc"'])
+def test_a_non_finite_or_text_kit_number_is_422(tmp_path, catalog, bad):
+    raw = json.dumps({"requirements": _sheet(), "depth": "quick", "kit": _kit(bed_width_m=0.0)}).replace(
+        '"bed_width_m": 0.0', f'"bed_width_m": {bad}')
+    assert f'"bed_width_m": {bad}' in raw
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        response = client.post("/api/runs", content=raw, headers={"content-type": "application/json"})
+    assert response.status_code == 422

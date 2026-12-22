@@ -7,7 +7,7 @@ from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec
 from src.schemas.requirements import LAYOUT_LABELS, MISSION_NAME_MAX_CHARS, WING_MATERIAL_LABELS
-from src.ui import form_choices, presenters
+from src.ui import form_choices, kit_form, presenters
 from src.ui.chat_text import MAX_MESSAGE_CHARS
 from src.ui.assumption_fields import ASSUMPTION_GROUP_HELP, ASSUMPTION_GROUPS, EPP_ASSUMPTION_GROUP
 from src.ui.examples import EXAMPLE_MISSIONS
@@ -92,6 +92,36 @@ def _assumption_groups() -> list[dict[str, Any]]:
             for title, fields in groups]
 
 
+def _kit_fields(names: Sequence[str]) -> list[dict[str, Any]]:
+    """The kit's number inputs: label, help and bounds (display units) for each setting."""
+    return [{"key": name, "label": kit_form.field_label(name), "help": kit_form.field_help(name),
+             "min": kit_form.bounds(name)[0], "max": kit_form.bounds(name)[1],
+             "min_exclusive": kit_form.has_strict_minimum(name), "whole": kit_form.is_whole(name)}
+            for name in names]
+
+
+def _kit_columns(columns: Sequence[tuple[str, str]]) -> list[dict[str, str]]:
+    return [{"name": name, "kind": kind} for name, kind in columns]
+
+
+def _kit_form() -> dict[str, Any]:
+    """The laser kit's form, in the panel's words; `defaults` is the default settings as a `KitForm`."""
+    return {
+        "caption": f"{kit_form.KIT_CAPTION}.",
+        "advanced_title": kit_form.ADVANCED_TITLE,
+        "advanced_caption": kit_form.ADVANCED_CAPTION,
+        "core": _kit_fields(tuple(kit_form.CORE_LABELS)),
+        "advanced": _kit_fields([n for n in kit_form.SCALAR_FIELDS if n not in kit_form.CORE_LABELS]),
+        "tables": [{"key": "sheets", "title": kit_form.SHEETS_TITLE, "help": kit_form.SHEET_HELP,
+                    "columns": _kit_columns(kit_form.SHEET_COLUMNS)},
+                   {"key": "tubes", "title": kit_form.TUBES_TITLE, "help": kit_form.TUBE_HELP,
+                    "columns": _kit_columns(kit_form.TUBE_COLUMNS)}],
+        "lists": [{"key": "rods", "label": kit_form.RODS_LABEL, "help": kit_form.RODS_HELP},
+                  {"key": "dbox", "label": kit_form.DBOX_LABEL, "help": kit_form.DBOX_HELP}],
+        "defaults": kit_form.kit_form(DEFAULT_FABRICATION).model_dump(mode="json", by_alias=True),
+    }
+
+
 def sheet_layout(field_keys: Sequence[str]) -> list[dict[str, Any]]:
     """Sections of the sheet over the given keys; keys no section places go last under FALLBACK_SECTION."""
     present: set[str] = set(field_keys)
@@ -120,7 +150,7 @@ def build_schema() -> dict[str, Any]:
         "layout": sheet_layout(list(defaults)),
         "assumptions": {"groups": _assumption_groups(), "json_schema": DesignAssumptions.model_json_schema()},
         "fabrication": {"defaults": DEFAULT_FABRICATION.model_dump(mode="json"),
-                        "json_schema": FabricationSettings.model_json_schema()},
+                        "json_schema": FabricationSettings.model_json_schema(), "form": _kit_form()},
         "limits": {"description_max_chars": PARSE_MAX_CHARS, "mission_name_max_chars": MISSION_NAME_MAX_CHARS,
                    "chat_max_chars": MAX_MESSAGE_CHARS},
     }

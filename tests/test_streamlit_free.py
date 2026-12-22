@@ -25,6 +25,7 @@ STREAMLIT_FREE += ["src.api.chat_payload", "src.api.chat_service", "src.api.rout
 STREAMLIT_FREE += ["src.ui.payload_form"]
 STREAMLIT_FREE += ["src.ui.option_text"]
 STREAMLIT_FREE += ["src.ui.edit_change"]
+STREAMLIT_FREE += ["src.ui.kit_form"]
 
 
 @pytest.mark.parametrize("module", STREAMLIT_FREE)

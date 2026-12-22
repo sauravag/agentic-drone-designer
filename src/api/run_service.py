@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from numbers import Real
 from typing import Annotated, Any, Final, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from src import pipeline
 from src.agent.parse_preview import FPV_CLARIFICATION
@@ -12,12 +12,13 @@ from src.api.errors import HTTP_UNPROCESSABLE, ApiError
 from src.api.jobs import RunHooks
 from src.api.settings import ApiSettings
 from src.schemas.assumptions import DesignAssumptions
-from src.schemas.fabrication import FabricationSettings
+from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.fpv_requirements import FPV_QUAD
 from src.schemas.requirements import HAND_LAUNCH_DEFAULTS, OperationalRequirements
 from src.ui import agent_service
 from src.ui.agent_service import AgentRunView
 from src.ui.depth_rules import DOCKER_HINT, NO_SITL_HINT, RunDepth, depth_flags
+from src.ui.kit_form import KitForm, settings_from_form
 from src.ui.plain_labels import FIELD_LABELS
 from src.ui.presenters import dropped_sensor_note, parse_form
 from src.ui.run_folder import RUN_ID_PATTERN, OriginRecord
@@ -35,10 +36,17 @@ class RunRequest(BaseModel):
     depth: RunDepth
     design_assumptions: Optional[DesignAssumptions] = None
     fabrication: Optional[FabricationSettings] = None
+    kit: Optional[KitForm] = None  # the kit settings as the form states them (display units), over the defaults
     parse_notes: list[Annotated[str, StringConstraints(max_length=PARSE_NOTE_MAX_CHARS)]] = Field(
         default_factory=list, max_length=PARSE_NOTES_MAX)
     source: Literal["form", "description"] = "form"
     parent_run_id: Optional[str] = Field(default=None, pattern=RUN_ID_PATTERN.pattern)
+
+    @model_validator(mode="after")
+    def _one_kit(self) -> "RunRequest":
+        if self.kit is not None and self.fabrication is not None:
+            raise ValueError("send the kit settings as `kit` or as `fabrication`, not both")
+        return self
 
 
 @dataclass(frozen=True)
@@ -75,6 +83,13 @@ def _check_toolchain(with_aero_cad: bool, with_sitl: bool, aero_available: bool,
         raise pipeline.PipelineError(NO_SITL_HINT)
 
 
+def _kit_settings(request: RunRequest) -> tuple[Optional[FabricationSettings], list[str]]:
+    """The run's kit settings: `fabrication` as sent, or `kit` validated over the defaults, in the panel's words."""
+    if request.kit is None:
+        return request.fabrication, []
+    return settings_from_form(request.kit, DEFAULT_FABRICATION)
+
+
 def build_spec(request: RunRequest, aero_available: bool, sitl_available: bool) -> RunSpec:
     """Raises ClarificationNeeded (FPV), ApiError 422 (invalid sheet) or PipelineError (missing toolchain: 409)."""
     if request.requirements.get("airframe_topology") == FPV_QUAD:
@@ -83,14 +98,15 @@ def build_spec(request: RunRequest, aero_available: bool, sitl_available: bool) 
     requirements: Optional[OperationalRequirements] = None
     if not errors:
         requirements, errors = parse_form(request.requirements)
-    if requirements is None:
-        raise ApiError(HTTP_UNPROCESSABLE, "invalid", INVALID_SHEET_MESSAGE, errors)
+    fabrication, kit_errors = _kit_settings(request)
+    if requirements is None or kit_errors:
+        raise ApiError(HTTP_UNPROCESSABLE, "invalid", INVALID_SHEET_MESSAGE, [*errors, *kit_errors])
     with_aero_cad, with_sitl = depth_flags(request.depth)
     dropped: Optional[str] = dropped_sensor_note(request.requirements)
     notes: tuple[str, ...] = (*request.parse_notes, *(() if dropped is None else (dropped,)))
     _check_toolchain(with_aero_cad, with_sitl, aero_available, sitl_available)
     return RunSpec(requirements=requirements, with_aero_cad=with_aero_cad, with_sitl=with_sitl,
-                   design_assumptions=request.design_assumptions, fabrication=request.fabrication,
+                   design_assumptions=request.design_assumptions, fabrication=fabrication,
                    parse_notes=notes,
                    origin=OriginRecord(kind=request.source, parent_run_id=request.parent_run_id))
 
