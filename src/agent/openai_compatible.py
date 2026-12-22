@@ -6,6 +6,7 @@ holds the key and what to call the service in error messages.
 """
 
 import logging
+import re
 from typing import Any, ClassVar, Final
 
 import openai
@@ -16,6 +17,9 @@ from src.agent.llm import MAX_TOKENS, Effort, LLMError, SchemaT
 logger = logging.getLogger(__name__)
 
 MAX_UPSTREAM_TEXT: Final[int] = 200  # upstream error text is shown to the user: keep it short
+KEY_SHAPED: Final[re.Pattern[str]] = re.compile(r"\bsk-[\w-]+|\bBearer\s+\S+", re.IGNORECASE)
+KEY_HIDDEN: Final[str] = "[key hidden]"
+CREDENTIAL_CODES: Final[frozenset[str]] = frozenset({"401", "403"})
 
 
 def _clip(text: object) -> str:
@@ -65,9 +69,25 @@ class OpenAICompatibleLLM:
     def _raise_body_error(self, body: Any) -> None:
         """A router can answer HTTP 200 with {"error": {...}} and no choices (an upstream failure mid-route)."""
         error = body.get("error") if isinstance(body, dict) else None
-        if error:
-            detail = error if not isinstance(error, dict) else f"{error.get('code', '?')}: {error.get('message', '')}"
-            raise LLMError(f"{self.label} upstream error {_clip(detail)}")
+        if not error:
+            return
+        if not isinstance(error, dict):
+            raise LLMError(f"{self.label} upstream error {self._safe(error)}")
+        code: str = str(error.get("code", "?"))
+        if code in CREDENTIAL_CODES:
+            raise self._credentials_error(code, error.get("message", ""))
+        raise LLMError(f"{self.label} upstream error {self._safe(f'{code}: {error.get("message", "")}')}")
+
+    def _safe(self, text: object) -> str:
+        """Upstream text fit to show: any key it echoes is hidden (before clipping, which could split one)."""
+        own: str = self._client.api_key
+        shown: str = str(text).replace(own, KEY_HIDDEN) if own else str(text)
+        return _clip(KEY_SHAPED.sub(KEY_HIDDEN, shown))
+
+    def _credentials_error(self, code: int | str, detail: object) -> LLMError:
+        """A fixed message: the reply can echo key details, so they go to the server log only, keys hidden."""
+        logger.error("%s rejected the credentials (%s): %s", self.label, code, self._safe(detail))
+        return LLMError(f"{self.label} rejected the credentials (HTTP {code}); check {self.key_env}")
 
     def _request(self, system: str, prompt: str, schema: type[SchemaT]) -> Any:
         try:
@@ -77,16 +97,13 @@ class OpenAICompatibleLLM:
             self._raise_body_error(raw.http_response.json())  # before parse(), which would fail on choices=None
             return raw.parse()
         except openai.APIConnectionError as exc:
-            raise LLMError(f"cannot reach {self.label}: {exc}") from exc
+            raise LLMError(f"cannot reach {self.label}: {self._safe(exc)}") from exc
         except (openai.AuthenticationError, openai.PermissionDeniedError) as exc:
-            # the response body can echo key details: keep it in the server log, show a fixed message
-            logger.error("%s rejected the credentials (%s): %s", self.label, exc.status_code, exc.message)
-            raise LLMError(f"{self.label} rejected the credentials (HTTP {exc.status_code}); check "
-                           f"{self.key_env}") from exc
+            raise self._credentials_error(exc.status_code, exc.message) from exc
         except openai.NotFoundError as exc:
             raise LLMError(self._not_found_message()) from exc
         except openai.APIStatusError as exc:  # 402 no credits, 429 after SDK retries, 5xx
-            raise LLMError(f"{self.label} error {exc.status_code}: {_clip(exc.message)}") from exc
+            raise LLMError(f"{self.label} error {exc.status_code}: {self._safe(exc.message)}") from exc
         except openai.LengthFinishReasonError as exc:
             raise LLMError(f"no {schema.__name__} in the response (finish_reason=length)") from exc
         except openai.ContentFilterFinishReasonError as exc:
@@ -95,4 +112,4 @@ class OpenAICompatibleLLM:
             raise LLMError(f"{self.label} call failed: the reply did not match {schema.__name__} "
                            f"({_validation_summary(exc)})") from exc
         except (openai.OpenAIError, TypeError, ValueError) as exc:  # malformed payloads, non-JSON bodies
-            raise LLMError(f"{self.label} call failed ({type(exc).__name__}): {_clip(exc)}") from exc
+            raise LLMError(f"{self.label} call failed ({type(exc).__name__}): {self._safe(exc)}") from exc

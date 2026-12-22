@@ -147,3 +147,21 @@ def test_an_unreachable_endpoint_is_an_llm_error() -> None:
 
     with pytest.raises(LLMError, match="cannot reach .*bifrost.example.com"):
         _llm(offline).parse("s", "p", CriticDecision)
+
+
+@pytest.mark.parametrize("code", [401, "401", 403])
+def test_rejected_credentials_inside_a_200_reply_get_the_same_fixed_message(code: int | str) -> None:
+    with pytest.raises(LLMError, match="rejected the credentials.*ISR_FORGE_LLM_API_KEY") as info:
+        _llm(_reply({"error": {"code": code, "message": "SECRET detail"}})).parse("s", "p", CriticDecision)
+    assert "SECRET" not in str(info.value)
+
+
+@pytest.mark.parametrize("handler", [
+    _reply({"error": {"message": f"key {KEY} is over budget; upstream said sk-proj-OTHER_1 Bearer abc.OTHER"}}, 400),
+    _reply({"error": {"code": 502, "message": f"route for {KEY} failed; sk-proj-OTHER_1 Bearer abc.OTHER"}}),
+    _reply({"error": f"route for {KEY} failed; sk-proj-OTHER_1 Bearer abc.OTHER"}),
+])
+def test_keys_echoed_in_upstream_text_are_hidden(handler: Handler) -> None:
+    with pytest.raises(LLMError, match=r"\[key hidden\]") as info:
+        _llm(handler).parse("s", "p", CriticDecision)
+    assert KEY not in str(info.value) and "OTHER" not in str(info.value)
