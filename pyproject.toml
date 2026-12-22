@@ -20,7 +20,9 @@ physics = [
     "aerosandbox>=4.2.10",
     "neuralfoil",
     "casadi",
-    "build123d",
+    # Below 0.15: src/ also imports OCP directly (the CAD kernel's bindings), which 0.15 no longer installs. On 0.15
+    # everything installs, then the app stops with "No module named 'OCP'".
+    "build123d>=0.13,<0.15",
     "ezdxf>=1.1",  # laser-cut kit DXF sheets (also a build123d dependency; imported directly)
     "jsbsim",
     "pymavlink",
