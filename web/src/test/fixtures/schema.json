@@ -1536,6 +1536,7 @@
         "overwrap_max_layers": {
           "default": 12,
           "description": "Most cloth layers a centreline overwrap may have.",
+          "maximum": 1000,
           "minimum": 1,
           "title": "Overwrap Max Layers",
           "type": "integer"
@@ -1873,7 +1874,7 @@
           "label": "Most cloth layers a centreline overwrap may have",
           "help": "Most cloth layers a centreline overwrap may have.",
           "min": 1,
-          "max": null,
+          "max": 1000,
           "min_exclusive": false,
           "whole": true
         },

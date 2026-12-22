@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from numbers import Real
 from typing import Annotated, Any, Final, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from src import pipeline
 from src.agent.parse_preview import FPV_CLARIFICATION
@@ -27,6 +27,7 @@ PARSE_NOTES_MAX: Final[int] = 20
 PARSE_NOTE_MAX_CHARS: Final[int] = 500
 INVALID_SHEET_MESSAGE: Final[str] = "The mission sheet has invalid values."
 NOT_A_NUMBER: Final[str] = "Input should be a number"
+KIT_AND_FABRICATION: Final[str] = "Send the kit settings as kit or as fabrication, not both."
 
 
 class RunRequest(BaseModel):
@@ -41,12 +42,6 @@ class RunRequest(BaseModel):
         default_factory=list, max_length=PARSE_NOTES_MAX)
     source: Literal["form", "description"] = "form"
     parent_run_id: Optional[str] = Field(default=None, pattern=RUN_ID_PATTERN.pattern)
-
-    @model_validator(mode="after")
-    def _one_kit(self) -> "RunRequest":
-        if self.kit is not None and self.fabrication is not None:
-            raise ValueError("send the kit settings as `kit` or as `fabrication`, not both")
-        return self
 
 
 @dataclass(frozen=True)
@@ -94,6 +89,8 @@ def build_spec(request: RunRequest, aero_available: bool, sitl_available: bool) 
     """Raises ClarificationNeeded (FPV), ApiError 422 (invalid sheet) or PipelineError (missing toolchain: 409)."""
     if request.requirements.get("airframe_topology") == FPV_QUAD:
         raise ClarificationNeeded(FPV_CLARIFICATION)
+    if request.kit is not None and request.fabrication is not None:
+        raise ApiError(HTTP_UNPROCESSABLE, "invalid", KIT_AND_FABRICATION, [])
     errors = _hand_limit_errors(request.requirements)
     requirements: Optional[OperationalRequirements] = None
     if not errors:

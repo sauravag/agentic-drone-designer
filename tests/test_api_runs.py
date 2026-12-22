@@ -329,6 +329,8 @@ def test_a_kit_and_a_fabrication_together_are_422(tmp_path, catalog):
         response = client.post("/api/runs", json={"requirements": _sheet(), "depth": "quick", "kit": _kit(),
                                                   "fabrication": DEFAULT_FABRICATION.model_dump(mode="json")})
     assert response.status_code == 422
+    assert response.json()["message"] == "Send the kit settings as kit or as fabrication, not both."
+    assert response.json()["field_errors"] == []
 
 
 @pytest.mark.parametrize("bad", ["1e999", '"abc"'])
@@ -339,3 +341,11 @@ def test_a_non_finite_or_text_kit_number_is_422(tmp_path, catalog, bad):
     with api_client(api_settings(tmp_path, catalog)) as client:
         response = client.post("/api/runs", content=raw, headers={"content-type": "application/json"})
     assert response.status_code == 422
+
+
+def test_an_overflowing_kit_value_is_422(tmp_path, catalog):
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        response = client.post("/api/runs", json={"requirements": _sheet(), "depth": "quick",
+                                                  "kit": _kit(sigma_allow_pa=1e305)})
+    assert response.status_code == 422 and response.json()["message"] == INVALID_SHEET_MESSAGE
+    assert response.json()["field_errors"][0].endswith(": number is too large")

@@ -8,10 +8,9 @@ editing this file. `KitForm` is what a browser sends: the same values, tables an
 
 import math
 import re
-from collections import Counter
-from typing import Any, Final, Mapping, Optional
+from typing import Annotated, Any, Final, Mapping, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from src.schemas.fabrication import ALL_FAMILIES, DEFAULT_FABRICATION, FabricationSettings
 
@@ -123,7 +122,7 @@ def tube_rows(settings: FabricationSettings) -> list[dict[str, Any]]:
 
 
 def _mm_list_text(values_m: tuple[float, ...]) -> str:
-    return ", ".join(f"{_round(v / MM):g}" for v in values_m)
+    return ", ".join(f"{_round(v / MM):.{SIGNIFICANT_DIGITS}g}" for v in values_m)
 
 
 def rods_text(settings: FabricationSettings) -> str:
@@ -144,7 +143,7 @@ def _cell(row: dict[str, Any], column: str, where: str) -> float:
         number = float(row.get(column))  # type: ignore[arg-type]  # None and text raise below
     except (TypeError, ValueError):
         raise _CellError(f"{where}: {column} must be a number") from None
-    if math.isnan(number):
+    if not math.isfinite(number):
         raise _CellError(f"{where}: {column} must be a number")
     return number
 
@@ -157,6 +156,10 @@ def _sheet(row: dict[str, Any], where: str) -> dict[str, Any]:
     name = str(row.get(NAME_COLUMN) or "").strip()
     if not name:
         raise _CellError(f"{where}: Name is required")
+    if not name.isprintable():  # the name goes into the parts list (CSV)
+        raise _CellError(f"{where}: Name must not contain control characters")
+    if name.startswith("="):
+        raise _CellError(f"{where}: Name must not start with '='")
     families = tuple(f for f in re.split(FAMILY_SEPARATORS, str(row.get(FAMILIES_COLUMN) or "")) if f)
     unknown = [f for f in families if f not in ALL_FAMILIES]
     if unknown:
@@ -171,9 +174,12 @@ def _tube(row: dict[str, Any], where: str) -> dict[str, float]:
 
 def _mm_list(text: str, what: str) -> list[float]:
     try:
-        return [_round(float(part) * MM) for part in re.split(FAMILY_SEPARATORS, text.strip()) if part]
+        values = [_round(float(part) * MM) for part in re.split(FAMILY_SEPARATORS, text.strip()) if part]
     except ValueError:
         raise _CellError(f"{what}: use numbers in mm separated by commas") from None
+    if not all(math.isfinite(v) for v in values):
+        raise _CellError(f"{what}: use numbers in mm separated by commas")
+    return values
 
 
 def _table_data(sheets: list[dict[str, Any]], tubes: list[dict[str, Any]],
@@ -228,7 +234,12 @@ def build_settings(values: Mapping[str, Optional[float]], sheets: list[dict[str,
               *errors]
     if errors:
         return None, errors
-    data = {name: _to_model(name, values[name]) for name in SCALAR_FIELDS} | tables
+    scalars = {name: _to_model(name, values[name]) for name in SCALAR_FIELDS}
+    too_large = [f"{ERROR_PREFIX}{_label(n)}: number is too large" for n, v in scalars.items()
+                 if not math.isfinite(v)]  # a finite MPa figure can overflow in Pa
+    if too_large:
+        return None, too_large
+    data = scalars | tables
     try:
         return FabricationSettings.model_validate(data), []
     except ValidationError as exc:
@@ -265,12 +276,13 @@ def bounds(name: str) -> tuple[Optional[float], Optional[float]]:
 
 
 # ---------------------------------------------------------------------------------------------- the wire form ---
-Number = Optional[FiniteFloat]  # None is a blank cell, worded by `build_settings`
+# A real JSON number (an integer is fine, `true` and "500" are not); None is a blank cell, worded by `build_settings`
+Number = Optional[Annotated[float, Field(strict=True, allow_inf_nan=False)]]
 Text = Optional[str]
 
 
 class _Row(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
 
 class SheetRow(_Row):
@@ -343,52 +355,3 @@ def settings_from_form(form: KitForm, base: FabricationSettings) -> tuple[Option
     if built is None or errors:
         return None, errors
     return built.model_copy(update=_as_base_shows(form, base)), []
-
-
-# ------------------------------------------------------------------------------------------------------ diff ---
-def _sheet_entry(sheet: Any) -> str:
-    return (f"{sheet.name} ({_round(sheet.thickness_m / MM):g} mm, {sheet.density_kg_m3:g} kg/m3: "
-            f"{', '.join(sheet.families)})")
-
-
-def _tube_entry(tube: Any) -> str:
-    return f"{_round(tube.od_m / MM):g} × {_round(tube.id_m / MM):g} mm"
-
-
-def _mm_entries(values_m: tuple[float, ...]) -> list[str]:
-    return [f"{_round(v / MM):g} mm" for v in values_m]
-
-
-def _entries(settings: FabricationSettings, name: str) -> list[str]:
-    value = getattr(settings, name)
-    if name == "sheets":
-        return [_sheet_entry(s) for s in value]
-    return [_tube_entry(t) for t in value] if name == "tubes" else _mm_entries(value)
-
-
-def _count(entries: list[str]) -> str:
-    return f"{len(entries)} {'entry' if len(entries) == 1 else 'entries'}"
-
-
-def _table_diff(label: str, old: list[str], new: list[str]) -> tuple[str, str, str]:
-    added = list((Counter(new) - Counter(old)).elements())
-    removed = list((Counter(old) - Counter(new)).elements())
-    parts = [text for text in (f"added {', '.join(added)}" if added else "",
-                               f"removed {', '.join(removed)}" if removed else "") if text]
-    return label, _count(old), f"{_count(new)}: {'; '.join(parts) or 'reordered'}"
-
-
-def kit_diff(old: FabricationSettings, new: FabricationSettings) -> list[tuple[str, str, str]]:
-    """(label, old, new) for each setting that differs as the panel shows it, in field order; a table or list says
-    which entries were added or removed."""
-    before, after = display_values(old), display_values(new)
-    rows: list[tuple[str, str, str]] = []
-    for name in FabricationSettings.model_fields:
-        if name in TABLE_FIELDS:
-            old_entries, new_entries = _entries(old, name), _entries(new, name)
-            if old_entries != new_entries:
-                rows.append(_table_diff(field_label(name), old_entries, new_entries))
-        elif before[name] != after[name]:
-            rows.append((field_label(name), f"{before[name]:.{SIGNIFICANT_DIGITS}g}",
-                         f"{after[name]:.{SIGNIFICANT_DIGITS}g}"))
-    return rows

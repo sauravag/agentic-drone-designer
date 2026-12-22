@@ -8,8 +8,9 @@ from pydantic import ValidationError
 from src.api.schema_payload import build_schema
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings, changed_fields
 from src.ui import fabrication_panel, kit_form as kit
-from src.ui.kit_form import (ADVANCED_CAPTION, KIT_CAPTION, SCALAR_FIELDS, KitForm, build_settings, kit_diff,
-                             kit_form, settings_from_form)
+from src.ui.kit_diff import kit_diff
+from src.ui.kit_form import (ADVANCED_CAPTION, KIT_CAPTION, SCALAR_FIELDS, KitForm, build_settings, kit_form,
+                             settings_from_form)
 
 
 def _edit(settings: FabricationSettings, **values: Any) -> KitForm:
@@ -113,3 +114,84 @@ def test_the_streamlit_panel_reuses_the_moved_names() -> None:
     assert fabrication_panel._as_shown is kit.as_shown
     assert (fabrication_panel._bounds, fabrication_panel._step) == (kit.bounds, kit.step)
     assert build_settings is kit.build_settings
+
+
+def _sheets_with(form: KitForm, **cells: Any) -> KitForm:
+    return form.model_copy(update={"sheets": [form.sheets[0].model_copy(update=cells), *form.sheets[1:]]})
+
+
+# ------------------------------------------------------------------------------------------ fix round 1 ---
+def test_a_value_that_overflows_on_conversion_is_refused_and_accepted_ones_survive_json() -> None:
+    name = "sigma_allow_pa"
+    settings, errors = settings_from_form(_edit(DEFAULT_FABRICATION, **{name: 1e305}), DEFAULT_FABRICATION)
+    assert settings is None and errors == [f"Laser kit: {kit.field_label(name)}: number is too large"]
+    for values in ({name: 1e290}, {"bed_width_m": 500.0, "kerf_m": 0.2}):
+        accepted, errors = settings_from_form(_edit(DEFAULT_FABRICATION, **values), DEFAULT_FABRICATION)
+        assert errors == [] and accepted is not None
+        assert FabricationSettings.model_validate_json(accepted.model_dump_json()) == accepted
+
+
+def test_a_table_cell_that_is_not_finite_is_refused() -> None:
+    rows = kit.sheet_rows(DEFAULT_FABRICATION)
+    rows[0][kit.DENSITY_COLUMN] = float("inf")
+    settings, errors = build_settings(kit.display_values(DEFAULT_FABRICATION), rows,
+                                      kit.tube_rows(DEFAULT_FABRICATION), "3", "1")
+    assert settings is None and errors == ["Laser kit: Sheet row 1: Density (kg/m3) must be a number"]
+
+
+def test_form_numbers_must_be_json_numbers() -> None:
+    good = json.loads(kit_form(DEFAULT_FABRICATION).model_dump_json(by_alias=True))
+    assert KitForm.model_validate_json(json.dumps({**good, "values": {**good["values"], "bed_width_m": 500}}))
+    for bad in (True, "500"):
+        for form in ({**good, "values": {**good["values"], "bed_width_m": bad}},
+                     {**good, "sheets": [{**good["sheets"][0], "Density (kg/m3)": bad}]},
+                     {**good, "tubes": [{**good["tubes"][0], "OD (mm)": bad}]}):
+            with pytest.raises(ValidationError):
+                KitForm.model_validate_json(json.dumps(form))
+
+
+def test_settings_differ_exactly_when_the_diff_has_rows() -> None:
+    sheet = DEFAULT_FABRICATION.sheets[0]
+    edits = [{"kerf_m": 0.00021}, {"sheets": (sheet.model_copy(update={"density_kg_m3": 680.0001}),
+                                              *DEFAULT_FABRICATION.sheets[1:])},
+             {"rods_m": (0.003, 0.004, 0.005, 0.006, 0.0080001)}, {"dbox_sheet_thickness_m": (0.0010000001,)},
+             {"tubes": (DEFAULT_FABRICATION.tubes[0].model_copy(update={"od_m": 0.0200001}),
+                        *DEFAULT_FABRICATION.tubes[1:])}, {}]
+    for edit in edits:
+        new = DEFAULT_FABRICATION.model_copy(update=edit)
+        assert (new != DEFAULT_FABRICATION) == bool(kit_diff(DEFAULT_FABRICATION, new)), edit
+
+
+def test_editing_one_rod_keeps_the_others_exact() -> None:
+    parent = DEFAULT_FABRICATION.model_copy(update={"rods_m": (0.003123456789, 0.004),
+                                                    "dbox_sheet_thickness_m": (0.0010000001, 0.002)})
+    form = kit_form(parent)
+    assert form.rods == "3.123456789, 4" and form.dbox == "1.0000001, 2"
+    edited, errors = settings_from_form(form.model_copy(update={"rods": "3.123456789, 5", "dbox": "1.0000001, 3"}),
+                                        parent)
+    assert errors == [] and edited is not None
+    assert edited.rods_m == (0.003123456789, 0.005) and edited.dbox_sheet_thickness_m == (0.0010000001, 0.003)
+    assert kit_diff(parent, edited) == [("Rods", "2 entries", "2 entries: added 5 mm; removed 4 mm"),
+                                        ("D-box sheets", "2 entries", "2 entries: added 3 mm; removed 2 mm")]
+
+
+def test_rows_are_accepted_only_by_their_column_names() -> None:
+    good = json.loads(kit_form(DEFAULT_FABRICATION).model_dump_json(by_alias=True))
+    named = {"name": "x", "thickness": 3.0, "density": 680.0, "families": "rib"}
+    with pytest.raises(ValidationError):
+        KitForm.model_validate({**good, "sheets": [named]})
+    with pytest.raises(ValidationError):
+        KitForm.model_validate({**good, "tubes": [{"od": 1.0, "id": 0.5}]})
+
+
+@pytest.mark.parametrize("name", ["a\nb", "=cmd", "  =1+1", "tab\tname", "nul\x00", "bell\x07"])
+def test_stock_names_with_control_characters_or_a_leading_equals_are_refused(name: str) -> None:
+    form = _sheets_with(kit_form(DEFAULT_FABRICATION), name=name)
+    settings, errors = settings_from_form(form, DEFAULT_FABRICATION)
+    assert settings is None and len(errors) == 1 and errors[0].startswith("Laser kit: Sheet row 1: Name must not")
+
+
+@pytest.mark.parametrize("name", ["+/-45 cloth", "-x", "Birch ply 3 mm"])
+def test_other_leading_signs_stay_allowed(name: str) -> None:
+    settings, errors = settings_from_form(_sheets_with(kit_form(DEFAULT_FABRICATION), name=name), DEFAULT_FABRICATION)
+    assert errors == [] and settings is not None and settings.sheets[0].name == name

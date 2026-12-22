@@ -134,6 +134,8 @@ DEFAULT_OVERWRAP_CLOTH_G_M2: Final[float] = 200.0
 DEFAULT_OVERWRAP_ALLOW_PA: Final[float] = 250e6
 DEFAULT_OVERWRAP_DENSITY_KG_M3: Final[float] = 1500.0
 DEFAULT_OVERWRAP_MAX_LAYERS: Final[int] = 12
+# A sanity limit on input (the layer search is a loop over this count), not an engineering figure.
+OVERWRAP_MAX_LAYERS_LIMIT: Final[int] = 1000
 # Pascals per pound-force per square inch (defined here so the schema stays free of the tools package;
 # `load_case_basis` re-exports it).
 PSI_TO_PA: Final[float] = 6894.757
@@ -267,7 +269,7 @@ class FabricationSettings(BaseModel):
         description="Cured overwrap density (kg/m^3).",
     )
     overwrap_max_layers: int = Field(
-        DEFAULT_OVERWRAP_MAX_LAYERS, ge=1,
+        DEFAULT_OVERWRAP_MAX_LAYERS, ge=1, le=OVERWRAP_MAX_LAYERS_LIMIT,
         description="Most cloth layers a centreline overwrap may have.",
     )
     epoxy_lap_shear_pa: float = Field(
