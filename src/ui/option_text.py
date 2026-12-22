@@ -2,7 +2,8 @@
 through the same functions. `escape` is the text escape of the surface that shows the line (identity by default;
 Streamlit passes `inline`). Every number shown comes from the explorer / solver, never from an LLM."""
 
-from typing import Any, Callable, Final, Optional
+import json
+from typing import Any, Callable, Final, Mapping, Optional
 
 from src.agent.evaluator import fact_text, floor_note
 from src.agent.explorer import TIME_BUDGET_REASON
@@ -38,6 +39,16 @@ NO_ALTERNATIVES: Final[str] = "No alternative within the explored ranges makes t
 OTHERS_HEADING: Final[str] = "Other options (checked and not closing, or not checked):"
 SELECT_LABEL: Final[str] = "Select"
 GROUP_DROP_TEXT: Final[str] = ", drops a DoD group"
+
+
+def readable_change(option: Mapping[str, Any]) -> Optional[ChangeSet]:
+    """The option's change, or None when it does not validate or holds a NaN or infinity (a damaged options file)."""
+    try:
+        change = ChangeSet.model_validate(option.get("change"))
+        json.dumps(change.model_dump(), allow_nan=False)
+    except ValueError:  # pydantic's ValidationError is a ValueError
+        return None
+    return change
 
 
 def _as_number(text: str) -> Optional[float]:

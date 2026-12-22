@@ -9,9 +9,9 @@ from src.agent.agent_schemas import DesignerTurn
 from src.agent.design_chat import ChatMessage
 from src.api import chat_service
 from src.api.chat_payload import CHAT_NEEDS_DESIGN, CHAT_RUN_ACTIVE
-from src.api.chat_service import ChatGate
 from src.api.limits import CHAT_CALLS_PER_MINUTE, RateLimiter
 from src.api.routes_chat import BLANK_QUESTION, CHAT_BUSY_MESSAGE
+from src.api.run_gate import RunGate as ChatGate
 from src.ui import agent_service
 from src.ui.chat_store import CHAT_MAX_BYTES, append_chat, read_chat_history
 from src.ui.chat_text import CHAT_FAILURE, LLM_FAILURE, MAX_MESSAGE_CHARS, SAVE_FAILURE

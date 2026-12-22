@@ -38,6 +38,7 @@ CHAT_FILE: Final[str] = "design_chat.json"
 ORIGIN_FILE: Final[str] = "origin.json"
 SUMMARY_FILE: Final[str] = "run_summary.json"
 REQUIREMENTS_FILE: Final[str] = "requirements.json"
+OPTIONS_FILE: Final[str] = "options.json"
 # `pipeline.new_run_id` plus `create_run_dir`'s `-n`; never a `.first-cad` / `.discarded-cad` sibling.
 RUN_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[a-z0-9]+(?:-[a-z0-9]+)*$")
 STATUS_INTERRUPTED: Final[str] = "interrupted"
@@ -151,7 +152,7 @@ def read_json(path: Path, max_bytes: Optional[int] = None) -> Optional[Any]:
         return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):  # RecursionError: brackets nested thousands deep
         warn_once(path, "could not read %s", path, exc_info=True)
         return None
 
@@ -325,7 +326,7 @@ def load_run_view(run_dir: Path) -> AgentRunView:
                             or DEFAULT_ASSUMPTIONS),
         fabrication=fabrication or DEFAULT_FABRICATION, fabrication_recorded=fabrication is not None,
         explorer_mode=_optional_text(facts.get("explorer_mode")) or "none",
-        options=_dicts(read_json(run_dir / "options.json")),
+        options=_dicts(read_json(run_dir / OPTIONS_FILE)),
         options_explanation=_optional_text(facts.get("options_explanation")),
         explorer_note=_optional_text(facts.get("explorer_note")), lineage=_lineage(facts),
         cost=load_stage(run_dir, "cost.json", CostEstimate), sizing_overrides=_overrides(facts),

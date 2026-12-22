@@ -179,7 +179,8 @@ def get_run(run_id: str, request: Request) -> dict:
         return body
     # never offer a link that would answer 409 while the run is still writing its files
     return {**body, "status": STATUS_RUNNING, "archive_url": None, "viewer_download_url": None, "scene_url": None,
-            "chat_info": {**body["chat_info"], "closed_reason": CHAT_RUN_ACTIVE}}
+            "chat_info": {**body["chat_info"], "closed_reason": CHAT_RUN_ACTIVE},
+            "options": {**body["options"], "can_explore": False}}
 
 
 def close_fd(fd: int) -> None:

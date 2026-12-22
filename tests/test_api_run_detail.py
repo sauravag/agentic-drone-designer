@@ -25,6 +25,7 @@ from src.ui.run_files import downloadable_files, open_run_file, resolve_download
 from src.schemas.changes import ChangeSet
 from src.ui.chat_store import write_chat
 from src.ui.chat_text import WHAT_IF_COLUMNS
+from src.ui.explore_store import write_explored
 from src.ui.run_folder import STATUS_LABELS, OriginRecord, load_run_view, write_origin
 from tests.api_helpers import api_client, api_settings, copy_run, edit_summary
 
@@ -341,6 +342,7 @@ def test_the_active_run_before_its_requirements_reads_running(tmp_path, catalog)
     body = _running(tmp_path, catalog, "20261214T000021Z-early", write_requirements=False)
     assert (body["run_id"], body["status"], body["record"], body["files"]) == \
         ("20261214T000021Z-early", "running", None, [])
+    assert body["options"] is None
 
 
 def _invalid_record(_view):
@@ -433,6 +435,28 @@ def _real_chat_run(client, run_dir: Path) -> dict:
                                  ChatMessage(role="agent", text="yes", what_ifs=(result,), proposal=change, rounds=1)))
     write_origin(copy, OriginRecord(kind="form", parent_run_id="20261214T000008Z-parent"))
     return client.get(f"/api/runs/{copy.name}").json()
+
+
+def _real_explored_run(client, run_dir: Path) -> dict:
+    """The JSON of a quick-run copy with one closing and one failing alternative in its explore.json."""
+    copy = copy_run(run_dir, "20261214T000011Z-explored")
+    change = {"label": "x", "requirements": {"endurance_hours": 1.0}, "assumptions": {}, "knobs": {}}
+    write_explored(copy, copy.name, [
+        {"closes": True, "change": change, "result": {"mtow_kg": 2.5, "dod_group": 1}, "mtow_saved_kg": 0.6},
+        {"closes": False, "change": change, "result": {"reason": "too heavy"}}])
+    return client.get(f"/api/runs/{copy.name}").json()
+
+
+def test_the_web_fixture_has_the_servers_option_keys(quick_run):
+    client, _run_id, run_dir = quick_run
+    real = _real_explored_run(client, run_dir)["options"]
+    fixture = json.loads(WEB_FIXTURE.read_text(encoding="utf-8"))["options"]
+    assert set(fixture) == set(real) and fixture["closure"] is None and fixture["can_explore"] is True
+    panel, real_panel = fixture["alternatives"], real["alternatives"]
+    assert set(panel) == set(real_panel)
+    assert _key_sets(panel["cards"]) == {frozenset(_first(real_panel["cards"], "option cards"))}
+    assert set(panel["cards"][0]["change"]) == set(real_panel["cards"][0]["change"])
+    assert panel["others"] and {type(line) for line in panel["others"]} == {type(line) for line in real_panel["others"]}
 
 
 def test_the_web_fixture_has_the_servers_keys(quick_run):

@@ -15,6 +15,7 @@ from urllib.parse import quote
 
 from src.agent.design_chat import ChatMessage
 from src.api.chat_payload import CHAT_RUN_ACTIVE, chat_info, chat_json
+from src.api.options_payload import options_json
 from src.api.results_rows import (CRITIC_COLUMNS, avionics_notes, critic_iteration_rows, electrical_tables,
                                   file_size_text, gate_lines, kpi_tiles, mass_item_label, mass_text)
 from src.api.run_text import UNREADABLE, RunFileTooLarge, run_text_reader
@@ -27,6 +28,7 @@ from src.ui.cost_presenters import (COST_COLUMN, GROUP_LABELS, SUMMARY_ITEM, cos
                                     cost_summary_rows, group_priced_range)
 from src.ui.depth_rules import run_depth_of
 from src.ui.design_archive import OutsideRunFolderError, design_record
+from src.ui.explore_store import read_explored
 from src.ui.results_summary import (VERDICT_LABELS, asked_got_rows, assumptions_used_text, checks_line,
                                     closing_fix_texts, critic_note, fixes_note, parts_cost_text, technical_line_texts,
                                     time_on_station_text, verdict, weight_text)
@@ -220,6 +222,7 @@ def run_detail(view: AgentRunView, origin: Optional[OriginRecord], chat: tuple[C
         "run_id": run_id, "status": view.status, "message": view.message or None,
         "depth": run_depth_of(view), "origin": origin.model_dump(mode="json") if origin else None,
         "chat": chat_json(chat, view), "chat_info": chat_info(view),
+        "options": options_json(view, read_explored(out_dir)),
         "lineage": _lineage(view, origin, parent), "record": _record(view), "summary": _summary(view),
         "tables": _tables(view), "texts": _texts(view),
         "report_markdown": read_report(out_dir, view.report_path), "files": _files(run_id, out_dir),
@@ -232,7 +235,7 @@ def run_detail(view: AgentRunView, origin: Optional[OriginRecord], chat: tuple[C
 def running_placeholder(run_id: str) -> dict[str, Any]:
     """The run JSON of the active run before its requirements.json exists: every key, nothing loaded yet."""
     return {"run_id": run_id, "status": STATUS_RUNNING, "message": None, "depth": None, "origin": None, "chat": [],
-            "chat_info": {"opening": None, "closed_reason": CHAT_RUN_ACTIVE}, "lineage": None, "record": None,
-            "summary": None, "tables": None, "texts": None, "report_markdown": None, "files": [],
+            "chat_info": {"opening": None, "closed_reason": CHAT_RUN_ACTIVE}, "options": None, "lineage": None,
+            "record": None, "summary": None, "tables": None, "texts": None, "report_markdown": None, "files": [],
             "viewer_url": None, "viewer_download_url": None, "archive_url": None, "scene_url": None, "charts": None,
             "stages": []}
