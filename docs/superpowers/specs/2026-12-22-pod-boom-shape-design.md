@@ -1,6 +1,6 @@
 # A slimmer pod and a longer boom: short design
 
-Status: draft for approval (2026-12-22). No code until it is approved.
+Status: approved by the user on 2026-12-22, with approach C (the flat-sided pod with rounded corners).
 
 ![Today's shape and the proposed one, to the same scale](../../images/pod-boom-proposal.png)
 
