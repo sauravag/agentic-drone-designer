@@ -4,9 +4,9 @@
                         6-hour endurance, and 80 km datalink radius"
     python -m src.main --spec requirements.json --no-sitl
 
-Natural-language input needs an LLM configured in .env: OPENROUTER_API_KEY (any OpenRouter model) or
-ANTHROPIC_API_KEY, with ISR_FORGE_LLM_PROVIDER/ISR_FORGE_MODEL; --spec runs without an LLM (rule-based
-critic, template narrative). Aero/CAD and SITL run when their toolchains are installed
+Natural-language input needs an LLM configured in .env: OPENROUTER_API_KEY (any OpenRouter model),
+ANTHROPIC_API_KEY or your own router (ISR_FORGE_LLM_BASE_URL), with ISR_FORGE_LLM_PROVIDER/ISR_FORGE_MODEL;
+--spec runs without an LLM (rule-based critic, template narrative). Aero/CAD and SITL run when their toolchains are installed
 (the Docker image). Exit codes: 0 converged (and SITL passed if run), 1 not converged or SITL failed,
 2 clarification needed, 3 error.
 """

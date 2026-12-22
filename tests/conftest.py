@@ -29,7 +29,7 @@ if TYPE_CHECKING:  # the kit fixtures need build123d; sizing-only tests must col
     from src.tools.fabrication.tubes import SparPlan
 
 LLM_ENV_VARS: Final[tuple[str, ...]] = ("OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "ISR_FORGE_LLM_PROVIDER",
-                                        "ISR_FORGE_MODEL")
+                                        "ISR_FORGE_MODEL", "ISR_FORGE_LLM_BASE_URL", "ISR_FORGE_LLM_API_KEY")
 LIVE_LLM_ENV: Final[dict[str, str]] = {k: os.environ[k] for k in LLM_ENV_VARS if os.environ.get(k)}
 
 

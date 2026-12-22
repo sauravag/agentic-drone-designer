@@ -300,7 +300,8 @@ structured outputs works.
 |---|---|
 | `OPENROUTER_API_KEY` | use [OpenRouter](https://openrouter.ai/models): any model it lists with structured outputs |
 | `ANTHROPIC_API_KEY` | use Claude directly through the Anthropic SDK |
-| `ISR_FORGE_LLM_PROVIDER` | `openrouter` or `anthropic`; unset picks whichever key is set (OpenRouter first) |
+| `ISR_FORGE_LLM_BASE_URL`, `ISR_FORGE_LLM_API_KEY` | use your own OpenAI-compatible router (see below) |
+| `ISR_FORGE_LLM_PROVIDER` | `openrouter`, `anthropic` or `custom`; unset picks `custom` if `ISR_FORGE_LLM_BASE_URL` is set, else whichever key is set (OpenRouter first) |
 | `ISR_FORGE_MODEL` | model id in the provider's naming, e.g. `openai/gpt-5.6-sol`, `google/gemini-3.8-flash` |
 
 Defaults: `anthropic/claude-opus-5.5` on OpenRouter, `claude-opus-5-5` on Anthropic. These are set **only** in
@@ -308,6 +309,21 @@ Defaults: `anthropic/claude-opus-5.5` on OpenRouter, `claude-opus-5-5` on Anthro
 them, so a form user cannot pick a model billed to your key. Restart `docker compose up ui` after editing `.env`.
 OpenRouter requests set `provider.require_parameters`, so they only reach hosts that enforce the JSON schema; a model
 with no such host fails with a clear error instead of returning free text.
+
+**Your own router** (Bifrost, LiteLLM, vLLM or anything else that speaks the OpenAI Chat Completions format):
+
+```
+ISR_FORGE_LLM_PROVIDER=custom
+ISR_FORGE_LLM_BASE_URL=https://your-router.example.com/v1
+ISR_FORGE_LLM_API_KEY=...
+ISR_FORGE_MODEL=openai/gpt-5.6-sol      # the name your router uses; there is no default
+```
+
+- The router and the model must support strict JSON-schema output (`response_format`): every call relies on it.
+- From Docker, a router on your own machine is `http://host.docker.internal:PORT/v1`, not `localhost`.
+- Plain `http` to another machine works but logs a warning, since the key and prompts travel unencrypted.
+- For a private certificate authority, point `SSL_CERT_FILE` at its CA bundle (in Docker, mount the file too).
+- Mission text and design data go to this router, which may log them.
 
 ## Configurations
 
