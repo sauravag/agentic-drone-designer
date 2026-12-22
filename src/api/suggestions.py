@@ -17,7 +17,6 @@ GATE_QUESTION: Final[str] = "What would close {title}?"
 PIPELINE_QUESTION: Final[str] = "What would close this design?"
 EXPLORE_TEXT: Final[str] = "Explore lighter alternatives"
 REVIEW_TEXT: Final[str] = "Review: {change}"
-OPTION_SOURCE: Final[str] = "option"
 
 
 def _gate_chips(view: AgentRunView) -> list[dict[str, Any]]:
@@ -40,9 +39,10 @@ def _review_chips(panel: Any, view: AgentRunView) -> list[dict[str, Any]]:
         return []
     chips = []
     for card in panel["cards"]:
-        change = ChangeSet.model_validate(card["change"])  # the card was made from a validated ChangeSet
-        chips.append({"kind": "review", "text": REVIEW_TEXT.format(change=change_text(change, view, plain=True)),
-                      "source": OPTION_SOURCE, "change": change.model_dump(mode="json")})
+        # the words alone: an alternative's title carries its savings too
+        words = change_text(ChangeSet.model_validate(card["change"]), view, plain=True)
+        chips.append({"kind": "review", "text": REVIEW_TEXT.format(change=words), "source": card["source"],
+                      "change": card["change"]})
     return chips
 
 

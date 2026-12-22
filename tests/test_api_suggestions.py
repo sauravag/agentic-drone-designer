@@ -50,6 +50,7 @@ def test_the_pipeline_gate_reads_as_the_design(quick_view):
 
 def test_a_passing_gate_gets_no_question(quick_view):
     assert _chips(_failed(quick_view, _gate("reserve", True), _gate("stall", None))) == []
+    assert len(_chips(_failed(quick_view, _gate("reserve"), _gate("stall", None)))) == 1  # the same gate, failed
 
 
 def test_at_most_three_gate_questions_and_malformed_gates_are_skipped(quick_view):
@@ -80,6 +81,7 @@ def test_an_all_damaged_saved_result_still_offers_explore(quick_view):
 
 
 def test_a_run_that_cannot_be_explored_offers_no_explore(quick_view):
+    assert EXPLORE_CHIP in _chips(quick_view)
     assert EXPLORE_CHIP not in _chips(replace(quick_view, sizing=None))
     assert EXPLORE_CHIP not in _chips(replace(quick_view, status="not_converged"))
 
@@ -121,12 +123,15 @@ def test_an_unfinished_run_has_none(quick_view):
         view = replace(quick_view, status=status, gates=(_gate("reserve"),), options=(_option(1.5),),
                        explorer_mode=CLOSURE_MODE)
         assert _chips(view, (_option(1.0),)) == [], status
+        finished = _chips(replace(view, status="not_converged"), (_option(1.0),))
+        assert [c["kind"] for c in finished] == ["chat", "review", "review"]  # only the status hides them
 
 
-def test_an_old_run_with_little_saved_has_none():
+def test_an_old_run_with_little_saved_has_none(quick_view):
     bare = AgentRunView("not_converged")  # no gates, no sizing, no options
     assert _chips(bare) == []
     assert _chips(AgentRunView("converged")) == []  # no sizing: nothing to explore
+    assert _chips(AgentRunView("converged", sizing=quick_view.sizing)) == [EXPLORE_CHIP]
 
 
 def test_a_chip_survives_a_json_round_trip(quick_view):

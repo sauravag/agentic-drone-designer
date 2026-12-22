@@ -532,7 +532,9 @@ def test_the_run_json_carries_chips_for_a_failed_gate_and_the_explore_offer(quic
                      {"kind": "explore", "text": "Explore lighter alternatives"}]
 
 
-def test_the_active_run_has_no_chips(tmp_path, catalog):
+def test_the_active_run_has_no_chips(tmp_path, catalog, quick_run):
+    client, run_id, _run_dir = quick_run
+    assert client.get(f"/api/runs/{run_id}").json()["suggestions"]  # the same design, finished, has some
     assert run_detail.running_placeholder("20261214T000030Z-live")["suggestions"] == []
     body = _running(tmp_path, catalog, "20261214T000031Z-live", write_requirements=True)
     assert body["suggestions"] == []
