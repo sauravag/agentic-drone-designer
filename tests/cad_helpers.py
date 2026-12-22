@@ -90,9 +90,13 @@ def real_components(designs: dict, case: str, layout: AircraftLayout,
 
 
 def _synthetic_oml(layout: AircraftLayout, path: Path) -> Path:
-    """Fuselage cylinder + wing slab exported in metres, like OpenVSP's trimmed STEP."""
-    fus = bd.Pos(layout.fuselage_length_m / 2, 0, 0) * bd.Rot(0, 90, 0) * bd.Cylinder(
-        layout.fuselage_diameter_m / 2, layout.fuselage_length_m)
+    """A straight pod of the full section + wing slab exported in metres, like OpenVSP's trimmed STEP."""
+    pod = layout.pod
+    if pod.is_round:
+        fus = bd.Pos(pod.length_m / 2, 0, 0) * bd.Rot(0, 90, 0) * bd.Cylinder(pod.width_m / 2, pod.length_m)
+    else:
+        box = bd.Pos(pod.length_m / 2, 0, 0) * bd.Box(pod.length_m, pod.width_m, pod.height_m)
+        fus = bd.fillet(box.edges().filter_by(bd.Axis.X), pod.corner_radius_m)
     w = layout.wing
     wing = bd.Pos(w.x_le_root_m + w.root_chord_m / 2, 0, w.z_root_m) * bd.Box(
         w.root_chord_m, 2 * w.semi_span_m, 0.1 * w.root_chord_m)

@@ -9,11 +9,17 @@ from typing import Final
 import build123d as bd
 import pytest
 
-from src.tools.aero_cad.cad_packer import STEP_IMPORT_TO_M, _load_oml
+from src.schemas.state import SizingOutput
+from src.tools.aero_cad import cad_packer
+from src.tools.aero_cad.airfoil_geometry import load_airfoil
+from src.tools.aero_cad.cad_packer import OmlNotWatertightError
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
+from src.tools.aero_cad.oml import STEP_IMPORT_TO_M, load_oml
 from src.tools.aero_cad.placed import overlap_volume_m3
+from src.tools.fabrication.rib_outline import camber_point
 from src.tools.sizing.pod_record import record_of
 from src.tools.sizing.pod_shape import POD_PROFILE, PodShape
+from tests.cad_helpers import _synthetic_aero
 from tests.reference_designs import saved_kit_design
 
 pytest.importorskip("openvsp")
@@ -30,13 +36,25 @@ END_CAP_NORMAL_X: Final[float] = 0.5  # a cut's end cap faces along x, the pod's
 FULL_SECTIONS: Final[tuple[float, ...]] = (*(fraction for fraction, _ in POD_PROFILE), 0.50)
 
 
+def _with_pod(sizing: SizingOutput, pod: PodShape) -> SizingOutput:
+    return sizing.model_copy(update={"pod": record_of(pod), "fuselage_diameter_m": pod.equivalent_diameter_m,
+                                     "fuselage_length_m": pod.length_m})
+
+
+def _wing_above_top(layout: AircraftLayout, above_m: float) -> AircraftLayout:
+    raised = dataclasses.replace(layout.wing, z_root_m=0.5 * layout.pod.height_m + above_m)
+    return dataclasses.replace(layout, wing=raised)
+
+
 def _raised_wing_layout(station: float, pod: PodShape = FLAT) -> AircraftLayout:
     """Saved g1 on `pod`, its wing's chord line WING_ABOVE_TOP_M above the pod's top."""
-    sizing = saved_kit_design("g1")[1].model_copy(update={
-        "pod": record_of(pod), "fuselage_diameter_m": pod.equivalent_diameter_m, "fuselage_length_m": pod.length_m})
-    layout = layout_from_sizing(sizing, station)
-    raised = dataclasses.replace(layout.wing, z_root_m=0.5 * pod.height_m + WING_ABOVE_TOP_M)
-    return dataclasses.replace(layout, wing=raised)
+    return _wing_above_top(layout_from_sizing(_with_pod(saved_kit_design("g1")[1], pod), station), WING_ABOVE_TOP_M)
+
+
+def _inside_wing(layout: AircraftLayout) -> bd.Location:
+    """On the wing's camber line at 35 % chord, on the centreline."""
+    x, z = camber_point(load_airfoil(layout.airfoil), layout.wing.root_chord_m, 0.35)
+    return bd.Pos(layout.wing.x_le_root_m + x, 0.0, layout.wing.z_root_m + z)
 
 
 def _pod_alone(pod: PodShape, out_dir: Path) -> bd.Shape:
@@ -44,7 +62,7 @@ def _pod_alone(pod: PodShape, out_dir: Path) -> bd.Shape:
     ob.vsp.VSPRenew()
     fuselage = ob._add_fuselage(_raised_wing_layout(0.30, pod))
     ob.vsp.SetSetFlag(fuselage, ob.OML_SET, True)
-    return _load_oml(ob.export_oml(out_dir)[1])
+    return load_oml(ob.export_oml(out_dir)[1])
 
 
 def _constant_skin_m2(solid: bd.Shape, pod: PodShape) -> float:
@@ -90,7 +108,7 @@ def test_a_flat_pod_with_a_raised_wing_trims_to_valid_solids(station: float, tmp
     ob.build_model(layout, tmp_path)
     step = ob.export_oml(tmp_path)[1]
     written = bd.import_step(str(step)).solids()
-    oml = _load_oml(step)
+    oml = load_oml(step)
     solids = oml.solids()
     assert 1 <= len(solids) <= 2 and all(s.is_valid and s.volume > 0.0 for s in solids)
     assert oml.volume == pytest.approx(sum(s.volume for s in written) * STEP_IMPORT_TO_M**3, rel=1e-6)
@@ -99,4 +117,41 @@ def test_a_flat_pod_with_a_raised_wing_trims_to_valid_solids(station: float, tmp
     gap_z = 0.5 * FLAT.height_m + 0.0035  # between the pod's top and the wing's underside
     x_mid = layout.wing.x_le_root_m + 0.5 * layout.wing.root_chord_m
     assert overlap_volume_m3(bd.Pos(x_mid, 0.0, 0.0) * probe, oml) == pytest.approx(probe.volume, rel=1e-6)
+    assert overlap_volume_m3(_inside_wing(layout) * probe, oml) == pytest.approx(probe.volume, rel=1e-6)
     assert overlap_volume_m3(bd.Pos(x_mid, 0.0, gap_z) * probe, oml) == pytest.approx(0.0, abs=1e-12)
+
+
+@pytest.mark.parametrize("station", [0.30, 0.40])
+def test_an_oml_that_lost_the_pod_and_the_wing_is_refused(station: float, tmp_path: Path) -> None:
+    """Saved g2 with the wing's chord line exactly at the pod's top: OpenVSP's trim drops the main body and writes the
+    two lift booms only, both valid solids."""
+    _, sizing, bom = saved_kit_design("g2")
+    flat = _with_pod(sizing, PodShape.flat(0.233, 0.190, 1.400))
+    layout = _wing_above_top(layout_from_sizing(flat, station, propeller_diameter_m=bom.cruise_propeller.diameter_m), 0.0)
+    ob.build_model(layout, tmp_path)
+    step = ob.export_oml(tmp_path)[1]
+    written = bd.import_step(str(step)).solids()
+    assert len(written) == 2 and all(abs(s.center().Y) > 0.5 * FLAT.width_m for s in written)
+    with pytest.raises(OmlNotWatertightError, match="lacks the pod, the right wing, the left wing"):
+        cad_packer.pack_layout(flat, bom, _synthetic_aero(layout), layout, step)
+
+
+def test_a_solid_that_touches_only_the_wing_leaves_the_pod_as_written(tmp_path: Path) -> None:
+    """The raised-wing OML with a body overlapping the wing only: those two are fused, the pod is not touched."""
+    layout = _raised_wing_layout(0.30)
+    ob.build_model(layout, tmp_path)
+    written = bd.import_step(str(ob.export_oml(tmp_path)[1])).solids()
+    pod = min(written, key=lambda s: s.bounding_box().size.Y)
+    wing = layout.wing
+    block = bd.Pos(1e3 * (wing.x_le_root_m + 0.4 * wing.root_chord_m), 0.0, 1e3 * wing.z_root_m + 20.0) * bd.Box(30, 30, 40)
+    assert overlap_volume_m3(block, pod) == 0.0
+    step = tmp_path / "with_block.step"
+    bd.export_step(bd.Compound([*written, *block.solids()]), str(step))
+    in_file = bd.import_step(str(step)).solids()
+    assert len(in_file) == 3
+    solids = load_oml(step).solids()
+    assert len(solids) == 2 and all(s.is_valid for s in solids)
+    pod = max(in_file, key=lambda s: s.bounding_box().size.X)
+    loaded_pod = max(solids, key=lambda s: s.bounding_box().size.X)
+    assert loaded_pod.volume == pytest.approx(pod.volume * STEP_IMPORT_TO_M**3, rel=1e-6)
+    assert loaded_pod.area == pytest.approx(pod.area * STEP_IMPORT_TO_M**2, rel=1e-6)

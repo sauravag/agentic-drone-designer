@@ -15,7 +15,7 @@ from src.schemas.components import SelectedBOM  # noqa: E402
 from src.schemas.payload_catalog import payload_spec  # noqa: E402
 from src.schemas.state import SizingOutput  # noqa: E402
 from src.tools.aero_cad import components  # noqa: E402
-from src.tools.aero_cad.cad_packer import _load_oml  # noqa: E402
+from src.tools.aero_cad.oml import load_oml  # noqa: E402
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent, slider_run_m  # noqa: E402
 from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, FUSELAGE_CONSTANT_SECTION, AircraftLayout,  # noqa: E402
                                        layout_from_sizing)
@@ -75,7 +75,7 @@ def test_built_skins_contain_the_internal_payload(built_designs: dict, tmp_path:
     assert item.is_internal
     build_model(layout, tmp_path)
     _, step = export_oml(tmp_path)
-    oml = _load_oml(step)
+    oml = load_oml(step)
     parts = [item, *_seated_sliders(sizing, bom, layout, item)]
     assert components.count_collisions(parts) == 0
     assert components.containment_violations(parts, oml) == 0

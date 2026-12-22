@@ -3,8 +3,11 @@ no face" trim failure: no solid in the trimmed STEP) is an infeasible station, l
 balance search books it and moves on; only when every station fails does the build fail, naming the cause. Found on
 the hand-launched g1 at pod 182.1 mm, station 0.250 (task18-logs/oml-station-probe.log)."""
 
+import dataclasses
+import math
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Sequence
 
 import pytest
 
@@ -12,8 +15,13 @@ pytest.importorskip("build123d")
 
 import build123d as bd  # noqa: E402
 
-from src.tools.aero_cad import build, cad_packer  # noqa: E402
+from src.tools.aero_cad import build  # noqa: E402
 from src.tools.aero_cad.cad_packer import CADPackingError, OmlNotWatertightError  # noqa: E402
+from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
+from src.tools.aero_cad.oml import load_aircraft_oml, load_oml  # noqa: E402
+from src.tools.sizing.pod_shape import PodShape  # noqa: E402
+from tests.cad_helpers import _synthetic_oml  # noqa: E402
+from tests.reference_designs import saved_kit_design  # noqa: E402
 from tests.test_balance_kit_search import BAND, FIRST_STATION, KIT_GROUP, _packing  # noqa: E402
 
 
@@ -60,7 +68,7 @@ def test_two_separate_oml_solids_load_as_one_shape(tmp_path: Path) -> None:
     pod = bd.Box(0.68, 0.117, 0.097)
     wing = bd.Pos(0.0, 0.0, 0.5 * (0.097 + 0.020) + 0.010) * bd.Box(0.19, 1.9, 0.020)  # 10 mm above the pod
     bd.export_step(bd.Compound([*pod.solids(), *wing.solids()]), str(step), unit=bd.Unit.M)
-    loaded = cad_packer._load_oml(step)
+    loaded = load_oml(step)
     assert len(loaded.solids()) == 2
     assert loaded.volume == pytest.approx(pod.volume + wing.volume, rel=1e-9)
     assert loaded.area == pytest.approx(pod.area + wing.area, rel=1e-9)
@@ -70,4 +78,67 @@ def test_a_step_without_a_solid_raises_the_watertight_error(tmp_path: Path) -> N
     step = tmp_path / "oml.step"
     bd.export_step(bd.Face.make_rect(1.0, 1.0), str(step))  # a surface, no solid: what a failed trim leaves
     with pytest.raises(OmlNotWatertightError, match="not watertight"):
-        cad_packer._load_oml(step)
+        load_oml(step)
+
+
+def _written(path: Path, solids: Sequence[bd.Shape]) -> Path:
+    bd.export_step(bd.Compound([s for shape in solids for s in shape.solids()]), str(path), unit=bd.Unit.M)
+    return path
+
+
+def _g1_layout() -> AircraftLayout:
+    return layout_from_sizing(saved_kit_design("g1")[1])
+
+
+def _halves(layout: AircraftLayout) -> dict[str, bd.Shape]:
+    """A pod, and each wing half as a slab outboard of it."""
+    wing, half_width = layout.wing, layout.pod.width_m / 2
+    pod = bd.Pos(layout.pod.length_m / 2, 0.0, 0.0) * bd.Box(layout.pod.length_m, 2 * half_width, 2 * half_width)
+    span = wing.semi_span_m - half_width
+    slabs = {name: bd.Pos(wing.x_le_root_m + wing.root_chord_m / 2, side * (half_width + span / 2), wing.z_root_m)
+             * bd.Box(wing.root_chord_m, span, 0.1 * wing.root_chord_m)
+             for name, side in (("right wing", 1.0), ("left wing", -1.0))}
+    return {"pod": pod, **slabs}
+
+
+@pytest.mark.parametrize("lost", [("pod",), ("right wing",), ("left wing",), ("right wing", "left wing")])
+def test_an_oml_without_the_pod_or_the_wing_is_refused_by_name(tmp_path: Path, lost: tuple[str, ...]) -> None:
+    layout = _g1_layout()
+    step = _written(tmp_path / "oml.step", [s for name, s in _halves(layout).items() if name not in lost])
+    with pytest.raises(OmlNotWatertightError, match=f"lacks the {', the '.join(lost)}: "):
+        load_aircraft_oml(step, layout)
+
+
+def test_an_oml_with_the_pod_and_the_whole_wing_is_accepted(tmp_path: Path) -> None:
+    layout = _g1_layout()
+    oml = load_aircraft_oml(_written(tmp_path / "oml.step", list(_halves(layout).values())), layout)
+    assert oml.volume == pytest.approx(sum(s.volume for s in _halves(layout).values()), rel=1e-9)
+
+
+def _box(x_m: float, side_m: float = 0.1) -> bd.Shape:
+    return bd.Pos(x_m, 0.0, 0.0) * bd.Box(side_m, side_m, side_m)
+
+
+def test_only_solids_that_hang_together_are_fused(tmp_path: Path) -> None:
+    """Three boxes in a chain (the last two are met before the link between them) and one apart."""
+    step = _written(tmp_path / "oml.step", [_box(0.0), _box(0.16), _box(0.5), _box(0.08)])
+    solids = sorted(load_oml(step).solids(), key=lambda s: s.center().X)
+    assert [s.volume for s in solids] == pytest.approx([0.26 * 0.01, 0.001], rel=1e-9)
+
+
+def test_solids_that_all_overlap_are_fused_in_one_go(tmp_path: Path) -> None:
+    step = _written(tmp_path / "oml.step", [_box(0.0), _box(0.16), _box(0.08)])
+    solids = bd.import_step(str(step)).scale(1e-3).solids()
+    expected, loaded = solids[0].fuse(*solids[1:]).clean(), load_oml(step)
+    assert type(loaded) is type(expected) and (loaded.volume, loaded.area) == (expected.volume, expected.area)
+
+
+def test_the_synthetic_oml_has_the_pods_own_section(tmp_path: Path) -> None:
+    """The packing tests' stand-in OML: a flat pod is a rounded rectangle, not the circle of the same area."""
+    pod = PodShape.flat(0.116, 0.097, 0.682)
+    layout = dataclasses.replace(_g1_layout(), pod=pod)
+    oml = load_oml(_synthetic_oml(layout, tmp_path / "o.step"))
+    cut = bd.Compound(oml.intersect(bd.Plane((0.05, 0.0, 0.0), z_dir=(1, 0, 0))).faces())
+    size, corner = cut.bounding_box().size, 0.125 * 0.097
+    assert (size.Y, size.Z) == (pytest.approx(0.116, abs=1e-9), pytest.approx(0.097, abs=1e-9))
+    assert cut.faces()[0].area == pytest.approx(0.116 * 0.097 - (4.0 - math.pi) * corner**2, rel=1e-9)

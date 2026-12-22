@@ -24,7 +24,6 @@ MTOW-convergence check.
 import logging
 import math
 from dataclasses import dataclass, replace
-from itertools import combinations
 from pathlib import Path
 from typing import Final, Mapping, Optional, Sequence
 
@@ -48,6 +47,12 @@ from src.tools.aero_cad.components import (  # noqa: F401  (re-exported for call
 from src.tools.aero_cad.clearance import PropClearance, prop_clearance
 from src.tools.aero_cad.layout import AircraftLayout, PropellerStation
 from src.tools.aero_cad.mesh_export import export_viewer_model
+from src.tools.aero_cad.oml import load_aircraft_oml
+from src.tools.aero_cad.packing_errors import (  # noqa: F401  (re-exported for callers)
+    CADPackingError,
+    OmlNotWatertightError,
+    PackingSlotError,
+)
 from src.tools.electrical import placement
 from src.tools.electrical.rc_loss_script import BUILD_SHEET_NOTES
 from src.tools.electrical.wiring import (WIRING_ITEM_PREFIX, WireRun, electrical_section, routed_wiring,
@@ -77,23 +82,10 @@ SLIDER_SCAN_POINTS: Final[int] = 400
 WIRING_RESOLVE_MAX_PASSES: Final[int] = 3  # re-solves with the routed wiring held fixed (fixed-point iteration)
 WIRING_RESOLVE_TOL_M: Final[float] = 1e-3  # converged when no slider moves more than this between solves
 TRAY_SCAN_POINTS: Final[int] = 80
-STEP_IMPORT_TO_M: Final[float] = 1e-3  # OCC's STEP reader always returns millimetres
 KIT_FILES_PREFIX: Final[str] = "kit files could not be written: "
 KIT_SOLIDS_PREFIX: Final[str] = "kit solids could not be built: "
 KIT_CLEANUP_PREFIX: Final[str] = "stale kit files could not be removed: "
 WARNING_SEPARATOR: Final[str] = "; "
-
-class CADPackingError(RuntimeError):
-    """The aircraft cannot be packaged (e.g. no airframe mass left, or no collision-free slot)."""
-
-
-class PackingSlotError(CADPackingError):
-    """No collision-free, skin-contained fuselage slot for the battery or avionics bay."""
-
-
-class OmlNotWatertightError(CADPackingError):
-    """The OpenVSP OML's trimmed STEP holds no solid (OpenVSP's "STEP cutout lies in no face" trim failure) at this
-    layout: the wing station decides it, so the balance search books the station infeasible (Task 18)."""
 
 
 @dataclass(frozen=True)
@@ -237,23 +229,6 @@ def _solve_battery_and_tray(battery: PlacedComponent, tray: PlacedComponent, obs
 
 
 # ---------------------------------------------------------------------------------------- shell ---
-def _load_oml(oml_step: Path) -> bd.Shape:
-    if not oml_step.is_file():
-        raise FileNotFoundError(f"OML STEP not found: {oml_step}")
-    imported: bd.Shape = bd.import_step(str(oml_step)).scale(STEP_IMPORT_TO_M)
-    solids = imported.solids()
-    if not solids:
-        raise OmlNotWatertightError(f"OML STEP {oml_step} has no solid: the surface is not watertight")
-    # Solids only: OpenVSP's trimmed STEP also carries wire-edge compounds, and a boolean against the whole compound
-    # returns the probe itself (every part would look inside the OML: interference and containment checks break).
-    # Overlapping solids (an unfused wing root in the pod) are fused, so the overlap is counted once, never summed.
-    # Separate ones (a wing standing clear of the pod) are kept as written: OCC's fuse damaged such a pod's skin.
-    if len(solids) == 1:
-        return solids[0]
-    overlapping: bool = any(overlap_volume_m3(a, b) > parts.COLLISION_VOLUME_TOL_M3 for a, b in combinations(solids, 2))
-    return solids[0].fuse(*solids[1:]).clean() if overlapping else bd.Compound(solids)
-
-
 def sized_airframe_mass_kg(sizing: SizingOutput) -> float:
     """Structure, booms and landing gear from the sizing build-up (no propulsion/avionics/systems/wiring). The propulsion
     taken out is what sizing booked: the matched set's parts, or the power-scaled estimate in a pre-matching record."""
@@ -632,7 +607,7 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
     band: StaticMarginBand = layouts.static_margin_band(sizing.airframe_layout)
     layout = _with_bom_propeller(layout, bom)
     _check_motor_mount(layout, bom)
-    oml: bd.Shape = _load_oml(oml_step)
+    oml: bd.Shape = load_aircraft_oml(oml_step, layout)
     airfoil: AirfoilShape = load_airfoil(layout.airfoil)
     target_gear: GearGeometry = as_built_gear(sizing, aero.x_np_m - band.target * layout.wing.mac_m,
                                               _propeller_disc(layout))

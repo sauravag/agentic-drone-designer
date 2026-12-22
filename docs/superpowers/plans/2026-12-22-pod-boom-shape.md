@@ -66,8 +66,8 @@ From a host closure of each reference on this branch (g1 at root ×1.03, g1_hand
 - **OpenVSP 3.56 spike** (117×95×650 mm rounded-rectangle pod, 194 mm root sd7037 wing, tail boom). Wing chord line 0 to
   12 mm below the pod's top: one valid solid. 4, 8 and 12 mm above it: two valid solids. A separate fairing body between
   them gave no solid at one of four heights. So the wing stands clear of the pod with no fairing body.
-- build123d fuses two separate solids into one shape whose volume and area are right, so `_load_oml`
-  (`cad_packer.py:241-251`) accepts them.
+- build123d fuses two separate plain boxes correctly, but not two of OpenVSP's surfaces: the fuse left an invalid face on
+  the pod and lost about 0.7 % of its volume (Task 3). The OML loader (`aero_cad/oml.py`) fuses only solids that overlap.
 - Section parameters in OpenVSP: `RoundedRect_Width`, `RoundedRect_Height`, `RoundRectXSec_Radius`.
 
 ## Decisions this plan makes
