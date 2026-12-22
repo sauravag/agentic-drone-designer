@@ -23,10 +23,11 @@ from src.ui import (agent_service, edit_panel, fabrication_panel, finish_line, f
 from src.ui.agent_service import AgentRunView, NoChangeError
 from src.ui.change_format import change_rows, change_text
 from src.ui.history import ORIGINS_KEY, RunOrigin
-from src.ui.option_text import (ALTERNATIVES_HEADING, CHECKED_NOTE, CLOSURE_MODE, EXPLORE_BUSY_TEXT, EXPLORE_FAILURE,  # noqa: F401
-                                EXPLORE_HELP, EXPLORE_LABEL, KIT_CLOSED_MARK, NO_ALTERNATIVES, NOT_CHECKED_TEXT,
-                                OTHERS_HEADING, SELECT_LABEL, basis_suffix, card_detail, card_title, checked_text,
-                                options_heading, other_line, saving_text, savings_text, tried_text)
+from src.ui.option_text import (ALTERNATIVES_HEADING, CLOSURE_MODE, EXPLORE_BUSY_TEXT, EXPLORE_FAILURE, EXPLORE_HELP,
+                                EXPLORE_LABEL, NO_ALTERNATIVES, OTHERS_HEADING, SELECT_LABEL, card_detail,
+                                options_heading, other_line, savings_suffix)
+from src.ui.option_text import (CHECKED_NOTE, KIT_CLOSED_MARK, NOT_CHECKED_TEXT, basis_suffix,  # noqa: F401 (for tests)
+                                checked_text, saving_text, savings_text)
 from src.ui.option_text import outcome_text as _outcome_text  # noqa: F401  (the name the tests import)
 from src.ui.plain_labels import CHANGE_LABELS
 from src.ui.review_widgets import SECTIONS, clear_review_state, edit_widget, review_key
@@ -85,15 +86,11 @@ def _cancel() -> None:
 
 
 # ------------------------------------------------------------- options ---
-def _tried_text(change: ChangeSet, view: AgentRunView) -> str:
-    return tried_text(change, view, inline)
-
-
 def _closing_card(index: int, option: dict[str, Any], view: AgentRunView, saving: bool) -> None:
     change = ChangeSet.model_validate(option["change"])
     with st.container(border=True):
         # only the change is bold; the savings follow it after the colon
-        st.markdown(f"**{change_text(change, view)}**{card_title(option, '', saving)}")
+        st.markdown(f"**{change_text(change, view)}**{savings_suffix(option, saving)}")
         st.caption(card_detail(option))
         st.button(SELECT_LABEL, key=f"select_option_{index}", on_click=select_change, args=(change, "option"))
 

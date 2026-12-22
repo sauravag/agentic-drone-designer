@@ -112,12 +112,17 @@ def savings_text(option: dict[str, Any]) -> str:
     return "; ".join(parts)
 
 
-def card_title(option: dict[str, Any], change_words: str, saving: bool) -> str:
-    """The change in words, then ': <savings>' (and the DoD-group drop) for an improvement card."""
+def savings_suffix(option: dict[str, Any], saving: bool) -> str:
+    """': <savings>' (and the DoD-group drop) for an improvement card, else ''."""
     if not saving or option.get("mtow_saved_kg") is None:
-        return change_words
+        return ""
     drop = GROUP_DROP_TEXT if option.get("group_drop") else ""
-    return f"{change_words}: {savings_text(option)}{drop}"
+    return f": {savings_text(option)}{drop}"
+
+
+def card_title(option: dict[str, Any], change_words: str, saving: bool) -> str:
+    """The change in words, then its savings for an improvement card."""
+    return f"{change_words}{savings_suffix(option, saving)}"
 
 
 def card_detail(option: dict[str, Any]) -> str:

@@ -1,12 +1,13 @@
 """The option and explore copy lives outside Streamlit so the web UI words options the same way."""
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
 from src.agent.report import inline
 from src.ui import design_loop, option_text
 from src.ui.agent_service import AgentRunView
-from src.ui.option_text import card_detail, card_title, other_line, tried_text
+from src.ui.option_text import card_detail, card_title, other_line, savings_suffix, tried_text
 from tests.reference_designs import G1_ELECTRIC_FW
 
 
@@ -30,11 +31,25 @@ def test_card_title_has_no_savings_when_the_option_carries_none() -> None:
     assert card_title({}, "Endurance (h) 2 → 1.5", saving=True) == "Endurance (h) 2 → 1.5"
 
 
+def test_savings_suffix_is_empty_without_a_saving_to_show() -> None:
+    assert savings_suffix({"mtow_saved_kg": 0.61}, saving=True) == ": model estimate: MTOW − 0.6 kg"
+    assert savings_suffix({"mtow_saved_kg": 0.61}, saving=False) == ""
+    assert savings_suffix({}, saving=True) == ""
+
+
+def test_only_the_change_is_bold_on_a_streamlit_card(run_view: AgentRunView, monkeypatch: pytest.MonkeyPatch) -> None:
+    page = MagicMock()
+    monkeypatch.setattr(design_loop, "st", page)
+    option = {"change": _change(endurance_hours=1.5), "mtow_saved_kg": 0.61, "group_drop": True,
+              "result": {"mtow_kg": 2.5, "dod_group": 1}}
+    design_loop._closing_card(0, option, run_view, saving=True)
+    page.markdown.assert_called_once_with(
+        "**Endurance (h) 2 → 1.5**: model estimate: MTOW − 0.6 kg, drops a DoD group")
+
+
 def test_card_detail_joins_the_outcome_and_how_it_was_checked() -> None:
     option = {"result": {"mtow_kg": 16.6, "dod_group": 2}, "basis": "model estimate"}
-    assert card_detail(option) == (f"{option_text.outcome_text(option['result'])} — "
-                                   f"{option_text.checked_text(option)}")
-    assert card_detail(option).endswith("checked with sizing + catalog only (model estimate)")
+    assert card_detail(option) == "MTOW 16.6 kg · Group 2 — checked with sizing + catalog only (model estimate)"
 
 
 def test_other_line_is_plain_by_default_and_escaped_for_streamlit(run_view: AgentRunView) -> None:
