@@ -10,6 +10,7 @@ import pytest
 from src import pipeline
 from src.agent.graph import initial_state
 from src.agent.providers import LLMConfigError
+from src.agent.report import inline
 from src.schemas.state import DesignState, RunLineage
 from src.tools.sizing.mission_solver import size_aircraft
 from src.ui import agent_service
@@ -249,6 +250,34 @@ def test_rerun_with_the_parents_settings_records_no_change(tmp_path: Path, no_ke
     second = agent_service.rerun(first, change, "manual", tmp_path / "o", tmp_path / "c.db", False, False,
                                  lambda _: None, fabrication=CUSTOM_FABRICATION)
     assert second.lineage.fabrication_changes == ()
+
+
+def test_rerun_reports_each_artifact(tmp_path: Path, no_key: None) -> None:
+    first = _run(tmp_path, requirements=G1_ELECTRIC_FW)
+    change = ChangeSet(label="shorter", requirements=RequirementChanges(endurance_hours=1.5),
+                       assumptions=AssumptionChanges(), knobs=KnobChanges())
+    seen: list[tuple[str, str]] = []
+    second = agent_service.rerun(first, change, "manual", tmp_path / "o", tmp_path / "c.db", False, False,
+                                 lambda _: None, on_artifact=lambda run_id, name: seen.append((run_id, name)))
+    names = [name for _, name in seen]
+    assert {run_id for run_id, _ in seen} == {second.run_id} and second.run_id != first.run_id
+    assert names[0] == "requirements.json" and 0 < names.index("sizing.json")
+
+
+def test_a_kit_only_rerun_runs_and_no_change_at_all_is_refused(tmp_path: Path, no_key: None) -> None:
+    first = _run(tmp_path, requirements=G1_ELECTRIC_FW)
+    empty = ChangeSet(label="*No* edits", requirements=RequirementChanges(), assumptions=AssumptionChanges(),
+                      knobs=KnobChanges())
+    second = agent_service.rerun(first, empty, "manual", tmp_path / "o", tmp_path / "c.db", False, False,
+                                 lambda _: None, fabrication=CUSTOM_FABRICATION)
+    assert second.requirements == first.requirements and second.fabrication == CUSTOM_FABRICATION
+    assert second.lineage.fabrication_changes == ("bed_width_m", "bed_height_m")
+    for settings in (None, first.fabrication):
+        with pytest.raises(agent_service.NoChangeError) as refused:
+            agent_service.rerun(first, empty, "manual", tmp_path / "o", tmp_path / "c.db", False, False,
+                                lambda _: None, fabrication=settings)
+        assert str(refused.value) == agent_service.NO_CHANGE.format(label=inline("*No* edits"))
+    assert agent_service.NO_CHANGE == "'{label}' does not change anything in this design"
 
 
 def test_old_lineage_records_load_without_fabrication_changes() -> None:

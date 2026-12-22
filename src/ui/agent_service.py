@@ -132,8 +132,11 @@ def to_view(state: DesignState, used_llm: bool) -> AgentRunView:
     )
 
 
+NO_CHANGE: Final[str] = "'{label}' does not change anything in this design"
+
+
 class NoChangeError(ValueError):
-    """A re-run was requested with a change that alters nothing."""
+    """A re-run was requested that alters nothing: neither the change nor the kit settings differ from the run."""
 
 
 def _run_agent(ctx_args: dict[str, Any], prompt: str, requirements: Optional[OperationalRequirements],
@@ -182,23 +185,26 @@ def run(outputs_root: Path, db_path: Path, with_aero_cad: Optional[bool], with_s
 def rerun(view: AgentRunView, change: ChangeSet, source: Literal["option", "chat", "manual"], outputs_root: Path,
           db_path: Path, with_aero_cad: Optional[bool], with_sitl: Optional[bool],
           progress: Callable[[str], None], max_iterations: int = MAX_ITERATIONS,
-          fabrication: Optional[FabricationSettings] = None) -> AgentRunView:
+          fabrication: Optional[FabricationSettings] = None,
+          on_artifact: Optional[ArtifactCallback] = None) -> AgentRunView:
     """Apply `change` to the view's design and run the structured path again, linked to the parent run.
 
-    The run uses `fabrication` (the parent's when omitted; the UI always passes the parent's), and the lineage
-    records which kit settings differ from the parent's. The critic starts from default knobs (the
-    change's knobs, if any, are the only overrides). Raises
-    NoChangeError when nothing would differ, ValueError for a view without requirements, pydantic
-    ValidationError / ValueError for out-of-bounds values, and pipeline.PipelineError for a missing toolchain."""
+    The run uses `fabrication` (the parent's when omitted; Streamlit always passes the parent's), and the lineage
+    records which kit settings differ from the parent's. The critic starts from default knobs (the change's knobs, if
+    any, are the only overrides). `on_artifact` hears of each file the new run writes, as `run`'s does. Raises
+    NoChangeError when neither the inputs nor the kit settings would differ, ValueError for a view without
+    requirements, pydantic ValidationError / ValueError for out-of-bounds values, and pipeline.PipelineError for a
+    missing toolchain."""
     if view.requirements is None or view.run_id is None:
         raise ValueError("this run has no requirements to change")
-    if change.is_empty() or not change.describe(view.requirements, view.design_assumptions):
-        raise NoChangeError(f"'{inline(change.label)}' does not change anything in this design")
-    req, assumptions, knobs = apply_changes(view.requirements, view.design_assumptions, change)
-    args = _context_args(outputs_root, db_path, with_aero_cad, with_sitl, progress, max_iterations)
     settings = view.fabrication if fabrication is None else fabrication
+    kit_changes = changed_fields(view.fabrication, settings)
+    if not kit_changes and not change.describe(view.requirements, view.design_assumptions):
+        raise NoChangeError(NO_CHANGE.format(label=inline(change.label)))
+    req, assumptions, knobs = apply_changes(view.requirements, view.design_assumptions, change)
+    args = _context_args(outputs_root, db_path, with_aero_cad, with_sitl, progress, max_iterations, on_artifact)
     lineage = RunLineage(parent_run_id=view.run_id, change_set=change, change_source=source,
-                         fabrication_changes=changed_fields(view.fabrication, settings))
+                         fabrication_changes=kit_changes)
     return _run_agent(args, "", req, knobs, assumptions, lineage, make_llm(), settings)
 
 

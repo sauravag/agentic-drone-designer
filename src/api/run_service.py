@@ -12,12 +12,14 @@ from src.api.errors import HTTP_UNPROCESSABLE, ApiError
 from src.api.jobs import RunHooks
 from src.api.settings import ApiSettings
 from src.schemas.assumptions import DesignAssumptions
+from src.schemas.changes import ChangeSet
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.fpv_requirements import FPV_QUAD
 from src.schemas.requirements import HAND_LAUNCH_DEFAULTS, OperationalRequirements
 from src.ui import agent_service
 from src.ui.agent_service import AgentRunView
 from src.ui.depth_rules import DOCKER_HINT, NO_SITL_HINT, RunDepth, depth_flags
+from src.ui.edit_change import Source
 from src.ui.kit_form import KitForm, settings_from_form
 from src.ui.plain_labels import FIELD_LABELS
 from src.ui.presenters import dropped_sensor_note, parse_form
@@ -45,7 +47,16 @@ class RunRequest(BaseModel):
 
 
 @dataclass(frozen=True)
+class RerunPlan:
+    """What a re-run changes: `change`, reviewed against the finished run `view`."""
+    view: AgentRunView
+    change: ChangeSet
+    source: Source
+
+
+@dataclass(frozen=True)
 class RunSpec:
+    """One design to run. A re-run's requirements and assumptions are its parent's with the change applied."""
     requirements: OperationalRequirements
     with_aero_cad: bool
     with_sitl: bool
@@ -53,6 +64,7 @@ class RunSpec:
     fabrication: Optional[FabricationSettings]
     parse_notes: tuple[str, ...]
     origin: OriginRecord
+    rerun: Optional[RerunPlan] = None
 
 
 class ClarificationNeeded(Exception):
@@ -70,7 +82,7 @@ def _hand_limit_errors(values: dict[str, Any]) -> list[str]:
             and (isinstance(values[name], bool) or not isinstance(values[name], Real))]
 
 
-def _check_toolchain(with_aero_cad: bool, with_sitl: bool, aero_available: bool, sitl_available: bool) -> None:
+def check_toolchain(with_aero_cad: bool, with_sitl: bool, aero_available: bool, sitl_available: bool) -> None:
     """A 409 before anything is queued or written, rather than a job that fails at once."""
     if with_aero_cad and not aero_available:
         raise pipeline.PipelineError(DOCKER_HINT)
@@ -101,7 +113,7 @@ def build_spec(request: RunRequest, aero_available: bool, sitl_available: bool) 
     with_aero_cad, with_sitl = depth_flags(request.depth)
     dropped: Optional[str] = dropped_sensor_note(request.requirements)
     notes: tuple[str, ...] = (*request.parse_notes, *(() if dropped is None else (dropped,)))
-    _check_toolchain(with_aero_cad, with_sitl, aero_available, sitl_available)
+    check_toolchain(with_aero_cad, with_sitl, aero_available, sitl_available)
     return RunSpec(requirements=requirements, with_aero_cad=with_aero_cad, with_sitl=with_sitl,
                    design_assumptions=request.design_assumptions, fabrication=fabrication,
                    parse_notes=notes,
@@ -109,7 +121,12 @@ def build_spec(request: RunRequest, aero_available: bool, sitl_available: bool) 
 
 
 def run_design(spec: RunSpec, settings: ApiSettings, hooks: RunHooks) -> AgentRunView:
-    """The default design runner: the same engine call the Streamlit form makes."""
+    """The default design runner: the same engine calls Streamlit's form and its re-run make."""
+    if spec.rerun is not None:
+        plan = spec.rerun
+        return agent_service.rerun(plan.view, plan.change, plan.source, settings.outputs_root, settings.db_path,
+                                   spec.with_aero_cad, spec.with_sitl, hooks.progress, fabrication=spec.fabrication,
+                                   on_artifact=hooks.on_artifact)
     return agent_service.run(settings.outputs_root, settings.db_path, spec.with_aero_cad, spec.with_sitl,
                              hooks.progress, requirements=spec.requirements,
                              design_assumptions=spec.design_assumptions, fabrication=spec.fabrication,

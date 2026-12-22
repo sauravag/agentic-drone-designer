@@ -10,10 +10,15 @@ import pytest
 
 from scripts import dev_runners
 from src.api.jobs import RunHooks
+from src.api.run_service import RerunPlan, RunSpec
+from src.api.settings import ApiSettings
+from src.schemas.changes import ChangeSet
+from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.ui import agent_service
 from src.ui.agent_service import AgentRunView
 from src.ui.examples import G1_ELECTRIC_FW
 from src.ui.progress import step_of
-from src.ui.run_folder import RUN_ID_PATTERN
+from src.ui.run_folder import RUN_ID_PATTERN, OriginRecord
 
 # Four step-changing lines with one plain line between the first two (prefixes from src.ui.progress.STEP_PREFIXES).
 STEP_LINES: List[str] = ["run_sizing: sizing", "loading the propeller table", "match_cots: picking parts",
@@ -47,6 +52,34 @@ def test_slow_run_delays_every_progress_line(monkeypatch: pytest.MonkeyPatch) ->
 
     assert result is view
     assert events == ["sleep 0.5", "a", "sleep 0.5", "b", "sleep 0.5", "c"]
+
+
+def test_slow_run_paces_a_rerun(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    view = AgentRunView("converged", run_id="parent", requirements=G1_ELECTRIC_FW)
+    change = ChangeSet.model_validate({"label": "x", "requirements": {"endurance_hours": 3.0}, "assumptions": {},
+                                       "knobs": {}})
+    spec = RunSpec(G1_ELECTRIC_FW, False, False, None, DEFAULT_FABRICATION, (), OriginRecord(kind="rerun"),
+                   RerunPlan(view, change, "chat"))
+    events: List[str] = []
+    calls: List[tuple[Any, ...]] = []
+    child = AgentRunView("converged", run_id="child")
+
+    def rerun(*args: Any, fabrication: Any, on_artifact: Any) -> AgentRunView:
+        calls.append((*args[:7], fabrication))
+        args[7]("line")
+        on_artifact("child", "sizing.json")
+        return child
+
+    monkeypatch.setattr(agent_service, "rerun", rerun)
+    monkeypatch.setattr(agent_service, "run", lambda *a, **k: pytest.fail("a re-run must not start a fresh run"))
+    monkeypatch.setattr(dev_runners.time, "sleep", lambda seconds: events.append(f"sleep {seconds}"))
+    monkeypatch.setenv(dev_runners.SLOW_RUN_DELAY_S_ENV, "0.5")
+    settings = ApiSettings(outputs_root=tmp_path, db_path=tmp_path / "c.db", allowed_hosts=())
+    hooks = RunHooks(progress=events.append, on_artifact=lambda run_id, name: events.append(f"{run_id} {name}"))
+
+    assert dev_runners.slow_run(spec, settings, hooks) is child
+    assert events == ["sleep 0.5", "line", "child sizing.json"]
+    assert calls == [(view, change, "chat", tmp_path, tmp_path / "c.db", False, False, DEFAULT_FABRICATION)]
 
 
 def test_slow_run_defaults_to_twenty_seconds(monkeypatch: pytest.MonkeyPatch) -> None:
