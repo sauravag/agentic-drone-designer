@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Final
 
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[1]
-RUNTIME_DATA_DIRS: Final[tuple[str, ...]] = ("data/airfoils", "data/prices")
+RUNTIME_DATA_DIRS: Final[tuple[str, ...]] = ("data/airfoils", "data/prices", "docs/images/references")
 
 
 def test_dockerfile_copies_every_runtime_data_dir() -> None:
