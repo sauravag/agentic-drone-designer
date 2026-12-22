@@ -206,10 +206,13 @@ def test_an_address_only_the_sdk_refuses_is_a_configuration_error_without_the_ad
     assert "SECRET" not in str(info.value) and info.value.__cause__ is None and info.value.__suppress_context__
 
 
-def test_openai_account_settings_in_the_environment_never_reach_the_router(custom_env: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("copied", [False, True])  # the SDK re-reads the environment whenever a client is copied
+def test_openai_account_settings_in_the_environment_never_reach_the_router(
+        custom_env: pytest.MonkeyPatch, copied: bool) -> None:
     custom_env.setenv("OPENAI_ORG_ID", "org-private")
     custom_env.setenv("OPENAI_PROJECT_ID", "proj-private")
-    custom_env.setenv("OPENAI_CUSTOM_HEADERS", "Authorization: Bearer other-key")
+    custom_env.setenv("OPENAI_CUSTOM_HEADERS", "Authorization: Bearer private-key\nauthorization: Bearer private-2\n"
+                      "X-Api-Key: private-3\n openai-organization : org-private")
     seen: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -217,9 +220,11 @@ def test_openai_account_settings_in_the_environment_never_reach_the_router(custo
         return httpx.Response(200, json=_completion(DECISION.model_dump_json()))
 
     llm = CustomEndpointLLM(MODEL)
+    if copied:
+        llm._client = llm._client.with_options(timeout=5.0)
     llm._client = llm._client.with_options(http_client=httpx.Client(transport=httpx.MockTransport(handler)))
     llm.parse("s", "p", CriticDecision)
-    assert seen[0].headers["authorization"] == f"Bearer {KEY}"
+    assert seen[0].headers.get_list("authorization") == [f"Bearer {KEY}"]
     assert not [value for value in seen[0].headers.values() if "private" in value]
 
 

@@ -18,16 +18,23 @@ logger = logging.getLogger(__name__)
 THIS_MACHINE: Final[frozenset[str]] = frozenset({"localhost", "127.0.0.1", "::1", "host.docker.internal"})
 
 
+def _ambient_headers_off() -> dict[str, openai.Omit]:
+    """The SDK adds OPENAI_ORG_ID, OPENAI_PROJECT_ID and every OPENAI_CUSTOM_HEADERS line to its requests. They belong
+    to an OpenAI account, not to this router, so each is cancelled under the exact name the SDK would send.
+    Not Authorization: ours replaces theirs, and cancelling another spelling of it would cancel ours too."""
+    lines: list[str] = os.environ.get("OPENAI_CUSTOM_HEADERS", "").split("\n")
+    names: list[str] = [line.partition(":")[0].strip() for line in lines if ":" in line]
+    return {name: openai.Omit() for name in ("OpenAI-Organization", "OpenAI-Project", *names)
+            if name.lower() != "authorization"}
+
+
 def _client() -> openai.OpenAI:
     parts = urlsplit(base_url())
     if parts.scheme == "http" and parts.hostname not in THIS_MACHINE:
         logger.warning("the LLM key and every prompt go to %s unencrypted (http); use https if the router has it",
                        parts.hostname)
     key: str = os.environ.get(CUSTOM_KEY_ENV, "").strip()
-    # The SDK also reads OPENAI_ORG_ID, OPENAI_PROJECT_ID and OPENAI_CUSTOM_HEADERS: an OpenAI account's details must
-    # not go to the router, nor another key replace the router's.
-    headers = {"Authorization": f"Bearer {key}", "OpenAI-Organization": openai.Omit(),
-               "OpenAI-Project": openai.Omit()}
+    headers = {**_ambient_headers_off(), "Authorization": f"Bearer {key}"}
     try:
         return openai.OpenAI(base_url=base_url(), api_key=key, default_headers=headers)
     except Exception:  # an address the SDK's own parser refuses; its message can hold the address, so drop it
