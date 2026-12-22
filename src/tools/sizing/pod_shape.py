@@ -20,8 +20,9 @@ _PROFILE_SCALES: Final[tuple[float, ...]] = (0.0, *(s for _, s in POD_PROFILE), 
 
 POD_WETTED_FACTOR: Final[float] = 0.75
 POD_WETTED_FACTOR_BASIS: Final[str] = (
-    "stand-in: the wetted area of the tapered pod over that of a straight tube of its full section, the factor sizing "
-    "has used for the round pod; a flat pod tapers with the same profile, so it keeps the factor")
+    "stand-in: sizing's existing factor for the round pod's drag and mass (its wetted area over that of a straight "
+    "tube of the full section), kept for a flat pod; it is not derived from POD_PROFILE, whose own average scale "
+    "along the length is 0.8375")
 POD_CORNER_RADIUS_FRACTION: Final[float] = 0.125
 POD_CORNER_RADIUS_BASIS: Final[str] = "stand-in: a design choice (a flat pod's corner radius over its smaller side)"
 
@@ -82,7 +83,7 @@ class PodSection:
         """A box centred at (`y_m`, `z_m`) lies inside the section, to within `eps_m`: its outermost corner is inside
         the straight sides and, in a rounded corner, within the radius of that corner's centre."""
         y, z = abs(y_m) + half_y_m, abs(z_m) + half_z_m
-        if y > self.half_width_m + eps_m or z > self.half_height_m + eps_m:
+        if not (y <= self.half_width_m + eps_m and z <= self.half_height_m + eps_m):  # so a NaN is outside too
             return False
         past_y: float = y - (self.half_width_m - self.corner_radius_m)
         past_z: float = z - (self.half_height_m - self.corner_radius_m)
@@ -171,8 +172,8 @@ class PodShape:
         return max(self._sections(x0_m, x1_m), key=lambda s: s.half_width_m)
 
     def grown_to(self, other: "PodShape") -> "PodShape":
-        """The pod with the larger of each dimension of the two. Both must be round, or both flat (which then has the
-        standard corners): a mix has no one shape to grow into."""
+        """The pod with the larger of each dimension of the two. Both must be round, or both flat: a mix has no one
+        shape to grow into. A grown flat pod always has the standard corners (`flat`), whatever corners the two had."""
         if self.is_round != other.is_round:
             raise ValueError("a round pod cannot grow into a flat-sided one, nor a flat-sided pod into a round one")
         length: float = max(self.length_m, other.length_m)

@@ -275,7 +275,8 @@ def test_gps_refused_readably_when_the_constant_section_is_shorter_than_the_puck
 
     sizing, bom = placed_designs[TRACTOR]
     layout = _layout(placed_designs[TRACTOR])
-    stub = dataclasses.replace(layout, pod=PodShape.round_pod(layout.fuselage_diameter_m, 0.1))  # 55 mm constant section
+    # 55 mm constant section
+    stub = dataclasses.replace(layout, pod=PodShape.round_pod(layout.fuselage_diameter_m, 0.1))
     with pytest.raises(placement.AvionicsPlacementError) as refused:
         placement.gps_parts(bom, stub)
     match = re.search(r"constant section \(([\d.]+) m\) is shorter than the ([\d.]+) m GPS footprint",

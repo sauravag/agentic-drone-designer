@@ -15,7 +15,6 @@ from src.schemas.assumptions import Chemistry
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.state import SizingOutput, TailSurface
 from src.tools.gear import GearGeometry, GearInputs, PropellerDisc, gear_mass_kg, landing_gear
-from src.tools.sizing.aero_model import FUSELAGE_WETTED_FACTOR
 from src.tools.sizing.epp_mass import (
     EppFoam, epp_block_mass_kg, epp_surface_mass_kg, epp_tail_spar_mass_kg, epp_wing_foam_mass_kg,
     epp_wing_spar_mass_kg, sizing_pad_end_m,
@@ -45,6 +44,7 @@ from src.tools.sizing.layouts import (
     trapezoid_mac_m,
     trapezoid_root_chord_m,
 )
+from src.tools.sizing.pod_shape import POD_WETTED_FACTOR
 from src.tools.sizing.topology import Airframe, LaunchMethod
 from src.tools.structures.gust_loads import WingGustBasis
 from src.units import G0
@@ -359,7 +359,7 @@ def _kit_items(geom: Geometry, booms: Sequence[BoomSet], epp: Optional[EppStruct
 def pod_shell_kg(mtow_kg: float, diameter_m: float, length_m: float, kit_built: bool) -> float:
     """The pod shell's mass: the generic model's `fuselage` item, or the kit's pod areal density for a kit-built pod
     (`kit_structure_items`, before its pod-diameter adjustment)."""
-    wetted: float = math.pi * diameter_m * length_m * FUSELAGE_WETTED_FACTOR
+    wetted: float = math.pi * diameter_m * length_m * POD_WETTED_FACTOR
     areal: float = (KIT_POD_AREAL_DENSITY_KG_M2 if kit_built
                     else FUSELAGE_AREAL_DENSITY_BASE + FUSELAGE_AREAL_DENSITY_PER_KG * mtow_kg)
     return areal * wetted

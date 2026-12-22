@@ -22,13 +22,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from src.schemas.fabrication import FabricationSettings
-from src.tools.sizing.aero_model import FUSELAGE_WETTED_FACTOR
 from src.tools.sizing.layouts import BoomSet, tail_boom_diameter_m
+from src.tools.sizing.pod_shape import POD_WETTED_FACTOR
 
 if TYPE_CHECKING:  # mass_model imports this module
     from src.tools.sizing.mass_model import Geometry
 
-# The EPP kit pod's ledger `fuselage` / (pi D L FUSELAGE_WETTED_FACTOR) at its closed state: 3 mm birch formers, crutch,
+# The EPP kit pod's ledger `fuselage` / (pi D L POD_WETTED_FACTOR) at its closed state: 3 mm birch formers, crutch,
 # plates and bulkheads at BIRCH_DENSITY_KG_M3, balsa stringers and the 1.5 mm balsa sheet cover (0.24 kg/m2).
 # Ruling L-16 (Tasks 12-13 review M1): derived from the EPP pod(s) the model books (ruling L-13: EPP only), i.e.
 # g1_epp_hand, by scripts/derive_kit_pod_density.py: 1.5042 kg/m2 at 1.45, and 1.5042 again at 1.50 (self-consistent).
@@ -83,7 +83,7 @@ def kit_structure_items(geom: "Geometry", booms: Sequence[BoomSet], wing_kg: flo
     _check_glued("tail", glued_tail_kg, tail_kg)
     settings = kit.settings
     pod_m = kit_pod_diameter_m(geom.fuselage_diameter_m, kit)
-    wetted_m2 = math.pi * pod_m * geom.fuselage_length_m * FUSELAGE_WETTED_FACTOR
+    wetted_m2 = math.pi * pod_m * geom.fuselage_length_m * POD_WETTED_FACTOR
     boom = _tail_boom_kg(booms, pod_m, settings)
     glued = ((KIT_POD_AREAL_DENSITY_KG_M2 - settings.fuselage_cover_kg_m2) * wetted_m2 + sum(boom.values())
              + glued_wing_kg + glued_tail_kg)

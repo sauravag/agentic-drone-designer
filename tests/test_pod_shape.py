@@ -9,8 +9,7 @@ import pytest
 
 from src.tools.aero_cad.layout import (FUSELAGE_CONSTANT_SECTION, FUSELAGE_PROFILE, fuselage_radius_at,
                                        layout_from_sizing)
-from src.tools.sizing import pod_shape
-from src.tools.sizing.aero_model import FUSELAGE_WETTED_FACTOR
+from src.tools.sizing import aero_model, pod_shape
 from src.tools.sizing.pod_shape import POD_PROFILE, PodSection, PodShape
 from tests.reference_designs import saved_kit_design
 
@@ -86,7 +85,8 @@ def test_a_flat_sections_area_and_perimeter_match_its_outline() -> None:
     s = FLAT.section_at(0.34)
     z = np.linspace(-s.half_height_m, s.half_height_m, INTEGRATION_STEPS)
     y = np.array([s.half_width_at(float(v)) for v in z])
-    assert s.area_m2 == pytest.approx(2.0 * float(np.trapezoid(y, z)), rel=1e-5)
+    trapezoids = 0.5 * (y[1:] + y[:-1]) * np.diff(z)  # written out: numpy 1.26 has no `np.trapezoid`, 2.x no `trapz`
+    assert s.area_m2 == pytest.approx(2.0 * float(trapezoids.sum()), rel=1e-5)
     sides = 2.0 * float(np.hypot(np.diff(y), np.diff(z)).sum())
     assert s.perimeter_m == pytest.approx(sides + 4.0 * float(y[0]), rel=1e-4)  # both sides, the flat top and bottom
 
@@ -112,6 +112,14 @@ def test_holds_box_uses_the_rounded_corner_of_a_flat_section() -> None:
     assert not s.holds_box(0.0, 0.0, 0.0472, 0.0372)  # 7.2 and 7.2 mm: 10.2 mm
     assert not s.holds_box(0.0, 0.0, 0.0501, 0.010) and not s.holds_box(0.0, 0.0, 0.010, 0.0401)
     assert s.holds_box(0.020, -0.010, 0.030, 0.020) and not s.holds_box(0.021, -0.010, 0.030, 0.020)
+
+
+@pytest.mark.parametrize("section", [PodSection(0.050, 0.040, 0.010), ROUND.section_at(0.4)])
+@pytest.mark.parametrize("position", range(5))
+def test_holds_box_refuses_a_nan(section: PodSection, position: int) -> None:
+    box = [0.0, 0.0, 0.001, 0.001, 0.0]
+    assert section.holds_box(*box)
+    assert not section.holds_box(*(math.nan if i == position else v for i, v in enumerate(box)))
 
 
 def test_inset_shrinks_every_side_and_the_corner() -> None:
@@ -148,6 +156,12 @@ def test_growing_takes_the_larger_of_each_dimension() -> None:
     assert FLAT.grown_to(PodShape.flat(0.100, 0.120, 0.70)) == PodShape.flat(0.116, 0.120, 0.70)
 
 
+def test_growing_a_flat_pod_gives_it_the_standard_corners() -> None:
+    square = PodShape(0.116, 0.097, 0.002, 0.68)  # nearly sharp corners
+    assert square.grown_to(PodShape.flat(0.100, 0.090, 0.60)) == PodShape.flat(0.116, 0.097, 0.68)
+    assert PodShape.flat(0.100, 0.090, 0.60).grown_to(square) == PodShape.flat(0.116, 0.097, 0.68)
+
+
 def test_a_round_and_a_flat_pod_do_not_grow_into_each_other() -> None:
     with pytest.raises(ValueError, match="round pod .* flat"):
         ROUND.grown_to(FLAT)
@@ -171,7 +185,19 @@ def test_a_corner_cannot_be_larger_than_half_the_smaller_side() -> None:
 def test_the_stand_in_constants_say_where_they_come_from() -> None:
     assert "stand-in: a design choice" in pod_shape.POD_CORNER_RADIUS_BASIS
     assert "stand-in" in pod_shape.POD_WETTED_FACTOR_BASIS
-    assert pod_shape.POD_WETTED_FACTOR == FUSELAGE_WETTED_FACTOR  # sizing's drag and mass use the same factor
+
+
+def test_the_wetted_factor_is_sizings_own_not_the_profiles_average() -> None:
+    stations, scales = zip((0.0, 0.0), *POD_PROFILE, (1.0, 0.0))
+    average = sum(0.5 * (s0 + s1) * (x1 - x0)
+                  for x0, x1, s0, s1 in zip(stations, stations[1:], scales, scales[1:]))
+    assert average == pytest.approx(0.8375)
+    assert pod_shape.POD_WETTED_FACTOR == 0.75
+    assert "0.8375" in pod_shape.POD_WETTED_FACTOR_BASIS and "not derived" in pod_shape.POD_WETTED_FACTOR_BASIS
+
+
+def test_the_wetted_factor_has_one_definition() -> None:
+    assert not hasattr(aero_model, "FUSELAGE_WETTED_FACTOR")
 
 
 # --------------------------------------------------------------------------------------------- the layout ---

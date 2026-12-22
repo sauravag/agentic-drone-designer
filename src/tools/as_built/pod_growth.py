@@ -5,7 +5,7 @@ wing-box plates (R24), as it always has. This makes that growth visible: the gro
 same search gives with the overwrap's fit unchecked (`kit_pod.overwrap_free_pod_m`), never below sizing's own pod
 (what sizing gave is not the overwrap's growth); both pods are the default-station kit's (`kit_gate`). Its cost is
 - pod mass: the kit pod model's areal density (`kit_structure.KIT_POD_AREAL_DENSITY_KG_M2`, 1.54 kg/m2, derived by
-  scripts/derive_kit_pod_density.py) over the wetted area the growth adds, pi FUSELAGE_WETTED_FACTOR D(D L), each pod
+  scripts/derive_kit_pod_density.py) over the wetted area the growth adds, pi POD_WETTED_FACTOR D(D L), each pod
   at its own required length (review I-1);
 - drag: sizing's own fuselage term (`aero_model.fuselage_drag_ratio`, times MISC_DRAG_FACTOR) at the built pod less at
   the pod without the overwrap, at the cruise speed and the service ceiling sizing uses.
@@ -21,10 +21,10 @@ from src.schemas.fabrication import FabricationSettings
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import OverwrapPodGrowth, SizingOutput
 from src.tools.aero_cad import components
-from src.tools.sizing.aero_model import (FUSELAGE_WETTED_FACTOR, MISC_DRAG_FACTOR, air_properties, fuselage_drag_ratio,
-                                         reynolds_number)
+from src.tools.sizing.aero_model import MISC_DRAG_FACTOR, air_properties, fuselage_drag_ratio, reynolds_number
 from src.tools.sizing.built_mass import BuiltMass
 from src.tools.sizing.kit_structure import KIT_POD_AREAL_DENSITY_KG_M2
+from src.tools.sizing.pod_shape import POD_WETTED_FACTOR
 
 OVERWRAP_GROWTH_LABEL: Final[str] = "Pod growth for the overwrap"
 OVERWRAP_GROWTH_WARNING: Final[str] = "Pod widened for the centreline overwrap"
@@ -55,7 +55,7 @@ def overwrap_pod_growth(sizing: SizingOutput, bom: SelectedBOM, req: Operational
     without_m = max(overwrap_free_pod_m(sizing, bom, settings, pod_m, built.pod_anchor_m), sizing.fuselage_diameter_m)
     if without_m >= pod_m:
         return None
-    added_m2 = math.pi * FUSELAGE_WETTED_FACTOR * (_wetted_dl(sizing, bom, pod_m) - _wetted_dl(sizing, bom, without_m))
+    added_m2 = math.pi * POD_WETTED_FACTOR * (_wetted_dl(sizing, bom, pod_m) - _wetted_dl(sizing, bom, without_m))
     cd0 = _fuselage_cd0(sizing, bom, req, pod_m) - _fuselage_cd0(sizing, bom, req, without_m)
     return OverwrapPodGrowth(pod_without_m=without_m, pod_m=pod_m, mass_kg=KIT_POD_AREAL_DENSITY_KG_M2 * added_m2,
                              cd0_delta=cd0)

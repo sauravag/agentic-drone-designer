@@ -28,8 +28,9 @@ from src.tools.fabrication.kit_pod import (POD_DIAMETER_TOLERANCE_M, kit_fuselag
                                            overwrap_free_pod_m, pod_fits_kit)
 from src.tools.sizing.built_mass import BuiltMass  # noqa: E402
 from src.tools.sizing.kit_structure import KIT_POD_AREAL_DENSITY_KG_M2  # noqa: E402
-from src.tools.sizing.aero_model import (FUSELAGE_WETTED_FACTOR, MISC_DRAG_FACTOR, air_properties,  # noqa: E402
+from src.tools.sizing.aero_model import (MISC_DRAG_FACTOR, air_properties,  # noqa: E402
                                          fuselage_drag_ratio, reynolds_number)
+from src.tools.sizing.pod_shape import POD_WETTED_FACTOR  # noqa: E402
 from src.ui.electrical_presenters import pod_rows  # noqa: E402
 from tests.reference_designs import CASES, LEVER_END_KNOBS, saved_kit_design  # noqa: E402
 
@@ -124,7 +125,7 @@ def test_g1_at_n_6_3_grows_its_pod_for_the_overwrap() -> None:
 
 def test_the_growth_is_costed_in_pod_mass_and_cd0(g1_hand: tuple, g1_hand_built) -> None:
     """Mass: the kit pod model's areal density (`kit_structure.KIT_POD_AREAL_DENSITY_KG_M2`, 1.54 kg/m2 from
-    scripts/derive_kit_pod_density.py) over the wetted area the growth adds, pi FUSELAGE_WETTED_FACTOR D(D L) (review
+    scripts/derive_kit_pod_density.py) over the wetted area the growth adds, pi POD_WETTED_FACTOR D(D L) (review
     I-1). Drag: sizing's own fuselage term (Cf(Re_L) FF(L/D) S_wet / S_ref,
     times the misc factor) at the built pod less at the pod without the overwrap, each at its own required length."""
     sizing, bom = g1_hand
@@ -135,7 +136,7 @@ def test_the_growth_is_costed_in_pod_mass_and_cd0(g1_hand: tuple, g1_hand_built)
     assert (growth.pod_m, growth.pod_without_m) == (built_d, free_d)
     assert growth.growth_m == pytest.approx(built_d - free_d)
     lengths = [components.required_fuselage_length_m(sizing, bom, d) for d in (built_d, free_d)]
-    added_m2 = math.pi * FUSELAGE_WETTED_FACTOR * (built_d * lengths[0] - free_d * lengths[1])
+    added_m2 = math.pi * POD_WETTED_FACTOR * (built_d * lengths[0] - free_d * lengths[1])
     assert growth.mass_kg == pytest.approx(KIT_POD_AREAL_DENSITY_KG_M2 * added_m2)
     # by hand: 1.54 kg/m2 x pi x 0.75 x (234.0 - 203.0) mm x 1056.9 mm (the length does not move) = 119 g (Task 17:
     # 162 g on 234.0 - 174.3 mm x 747.8 mm, 45 g at the 191.0 mm pod before the V_C gust; master merge: payload

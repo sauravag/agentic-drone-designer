@@ -14,6 +14,7 @@ from src.schemas.requirements import EPP_WING
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.root_blend import blend_span_weight, check_root_scale, scaled_section
 from src.tools.sizing.layouts import BoomSet
+from src.tools.sizing.pod_shape import POD_WETTED_FACTOR
 
 RE_LOW_MAX: Final[float] = 3e5  # below: SD7037
 RE_MID_MAX: Final[float] = 1e6  # up to (inclusive): MH 32; above: NACA 4415
@@ -38,7 +39,6 @@ VNE_TO_CRUISE: Final[float] = 1.4
 # area of 0.0017 m^2, about a 0.6 m two-blade propeller edge-on.
 STOPPED_ROTOR_DRAG_COEFF: Final[float] = 0.00481
 MISC_DRAG_FACTOR: Final[float] = 1.15  # gimbal, antennas, cooling, interference
-FUSELAGE_WETTED_FACTOR: Final[float] = 0.75  # tapered pod vs. full cylinder
 # Bare EPP foam is rougher than film-covered built-up skin: it multiplies the wing and tail profile drag, on top of
 # the hand-launch laminar-fraction assumption, in sizing AND the VSPAERO parasite build-up (so the L/D gate compares
 # like with like). An unverified estimate (spec 6.4), listed in the report's assumptions.
@@ -209,13 +209,13 @@ def boom_drag_area_ratio(boom: BoomSet, reynolds_per_m: float, wing_area_m2: flo
 def fuselage_drag_area_m2(length_m: float, diameter_m: float, fuselage_reynolds: float) -> float:
     """Skin-friction drag area of the pod (before the misc factor): Cf(Re) x FF(L/D) x tapered wetted area."""
     form_factor: float = body_form_factor(length_m / diameter_m)
-    wetted: float = math.pi * diameter_m * length_m * FUSELAGE_WETTED_FACTOR
+    wetted: float = math.pi * diameter_m * length_m * POD_WETTED_FACTOR
     return turbulent_skin_friction(fuselage_reynolds) * form_factor * wetted
 
 
 def fuselage_drag_ratio(length_m: float, diameter_m: float, reynolds: float, wing_area_m2: float) -> float:
     """The pod's drag area over the wing area (before the misc factor): Cf(Re on its length) x FF(fineness) x its
-    wetted area (a tapered pod, FUSELAGE_WETTED_FACTOR of the cylinder) / S_wing."""
+    wetted area (a tapered pod, POD_WETTED_FACTOR of the cylinder) / S_wing."""
     return fuselage_drag_area_m2(length_m, diameter_m, reynolds) / wing_area_m2
 
 

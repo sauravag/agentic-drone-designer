@@ -223,7 +223,8 @@ def test_a_window_off_the_axis_splits_the_stringers_under_it() -> None:
 def test_the_view_column_reaches_past_the_thickest_belly_pad(windowed: Built) -> None:
     """M2: the column runs below the skin plus the pad cap, also on a pod thinner than twice the cap."""
     _, layout, placed = windowed
-    thin = dataclasses.replace(layout, pod=PodShape.round_pod(0.06, layout.fuselage_length_m))  # radius 30 mm < the 40 mm pad cap
+    # radius 30 mm < the 40 mm pad cap
+    thin = dataclasses.replace(layout, pod=PodShape.round_pod(0.06, layout.fuselage_length_m))
     for pod in (layout, thin):
         column = view_columns(placed, pod)[0]
         bottom = column.center_m[2] - column.size_m[2] / 2.0
