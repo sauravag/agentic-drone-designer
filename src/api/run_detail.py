@@ -21,6 +21,7 @@ from src.api.results_rows import (CRITIC_COLUMNS, avionics_notes, critic_iterati
 from src.api.run_text import UNREADABLE, RunFileTooLarge, run_text_reader
 from src.api.scene_payload import MAX_TRACE_BYTES
 from src.api.stage_cards import results_stage_cards
+from src.api.suggestions import suggestions
 from src.api.tables import pairs, table
 from src.ui import electrical_presenters, presenters
 from src.ui.agent_service import AgentRunView
@@ -218,11 +219,12 @@ def run_detail(view: AgentRunView, origin: Optional[OriginRecord], chat: tuple[C
     out_dir, run_id = Path(view.out_dir), view.run_id
     viewer_url = f"{run_url(run_id)}/viewer" if is_regular_file(out_dir / VIEWER_FILE) else None
     scene_url = f"{run_url(run_id)}/scene" if is_regular_file(out_dir / VIEWER_MODEL_FILE) else None
+    options = options_json(view, read_explored(out_dir))
     return {
         "run_id": run_id, "status": view.status, "message": view.message or None,
         "depth": run_depth_of(view), "origin": origin.model_dump(mode="json") if origin else None,
         "chat": chat_json(chat, view), "chat_info": chat_info(view),
-        "options": options_json(view, read_explored(out_dir)),
+        "options": options, "suggestions": suggestions(view, options),
         "lineage": _lineage(view, origin, parent), "record": _record(view), "summary": _summary(view),
         "tables": _tables(view), "texts": _texts(view),
         "report_markdown": read_report(out_dir, view.report_path), "files": _files(run_id, out_dir),
@@ -235,7 +237,8 @@ def run_detail(view: AgentRunView, origin: Optional[OriginRecord], chat: tuple[C
 def running_placeholder(run_id: str) -> dict[str, Any]:
     """The run JSON of the active run before its requirements.json exists: every key, nothing loaded yet."""
     return {"run_id": run_id, "status": STATUS_RUNNING, "message": None, "depth": None, "origin": None, "chat": [],
-            "chat_info": {"opening": None, "closed_reason": CHAT_RUN_ACTIVE}, "options": None, "lineage": None,
+            "chat_info": {"opening": None, "closed_reason": CHAT_RUN_ACTIVE}, "options": None, "suggestions": [],
+            "lineage": None,
             "record": None, "summary": None, "tables": None, "texts": None, "report_markdown": None, "files": [],
             "viewer_url": None, "viewer_download_url": None, "archive_url": None, "scene_url": None, "charts": None,
             "stages": []}

@@ -450,7 +450,8 @@ def _real_explored_run(client, run_dir: Path) -> dict:
 
 def test_the_web_fixture_has_the_servers_option_keys(quick_run):
     client, _run_id, run_dir = quick_run
-    real = _real_explored_run(client, run_dir)["options"]
+    real_run = _real_explored_run(client, run_dir)
+    real = real_run["options"]
     fixture = json.loads(WEB_FIXTURE.read_text(encoding="utf-8"))["options"]
     assert set(fixture) == set(real) and fixture["closure"] is None and fixture["can_explore"] is True
     panel, real_panel = fixture["alternatives"], real["alternatives"]
@@ -458,6 +459,10 @@ def test_the_web_fixture_has_the_servers_option_keys(quick_run):
     assert _key_sets(panel["cards"]) == {frozenset(_first(real_panel["cards"], "option cards"))}
     assert set(panel["cards"][0]["change"]) == set(real_panel["cards"][0]["change"])
     assert panel["others"] and {type(line) for line in panel["others"]} == {type(line) for line in real_panel["others"]}
+    fixture_chips = json.loads(WEB_FIXTURE.read_text(encoding="utf-8"))["suggestions"]
+    review = next(chip for chip in fixture_chips if chip["kind"] == "review")
+    real_review = _first([c for c in real_run["suggestions"] if c["kind"] == "review"], "review chips")
+    assert set(review) == set(real_review) and set(review["change"]) == set(real_review["change"])
 
 
 def test_the_web_fixture_has_the_servers_keys(quick_run):
@@ -498,6 +503,12 @@ def test_the_web_fixture_has_the_servers_keys(quick_run):
     assert set(fixture_opening) == set(real_opening) == {"heading", "gates", "knobs"}
     assert _key_sets(fixture_opening["gates"]) == {frozenset(_first(real_opening["gates"], "opening gates"))}
     assert set(fixture["lineage"]) == set(_first([real_chat["lineage"]], "lineage"))
+    real_chips = {chip["kind"]: chip for chip in real_chat["suggestions"]}
+    assert set(real_chips) == {"chat", "explore"}, "the quick run did not give a gate chip and an explore chip"
+    for chip in fixture["suggestions"]:
+        if chip["kind"] != "review":
+            assert set(chip) == set(real_chips[chip["kind"]]), chip["kind"]
+    assert {chip["kind"] for chip in fixture["suggestions"]} == {"chat", "explore", "review"}
 
 
 def test_the_web_fixture_has_what_the_client_tests_need():
@@ -507,3 +518,21 @@ def test_the_web_fixture_has_what_the_client_tests_need():
     assert any("<img src=x onerror=alert(1)>" in cell for row in fixture["tables"]["bom"]["rows"] for cell in row)
     assert "&lt;img" in fixture["report_markdown"] and "|---" in fixture["report_markdown"]
     assert [c["tone"] for c in fixture["stages"] if c["stage"] == "check"] == ["fail", "ok"]
+
+
+def test_the_run_json_carries_chips_for_a_failed_gate_and_the_explore_offer(quick_run):
+    client, _run_id, run_dir = quick_run
+    copy = copy_run(run_dir, "20261214T000012Z-chips")
+    log = json.loads((copy / "critic_log.json").read_text()) if (copy / "critic_log.json").exists() else [{}]
+    log[-1] = {**log[-1], "gates": [{"name": "reserve", "detail": "20 % short", "passed": False}]}
+    (copy / "critic_log.json").write_text(json.dumps(log))
+    chips = client.get(f"/api/runs/{copy.name}").json()["suggestions"]
+    assert chips == [{"kind": "chat", "text": "What would close Energy reserve?",
+                      "message": "What would close Energy reserve?"},
+                     {"kind": "explore", "text": "Explore lighter alternatives"}]
+
+
+def test_the_active_run_has_no_chips(tmp_path, catalog):
+    assert run_detail.running_placeholder("20261214T000030Z-live")["suggestions"] == []
+    body = _running(tmp_path, catalog, "20261214T000031Z-live", write_requirements=True)
+    assert body["suggestions"] == []

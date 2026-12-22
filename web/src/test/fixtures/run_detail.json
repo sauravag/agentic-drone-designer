@@ -111,6 +111,30 @@
     },
     "can_explore": true
   },
+  "suggestions": [
+    {
+      "kind": "chat",
+      "text": "What would close Energy reserve?",
+      "message": "What would close Energy reserve?"
+    },
+    {
+      "kind": "explore",
+      "text": "Explore lighter alternatives"
+    },
+    {
+      "kind": "review",
+      "text": "Review: Endurance (h) 2 → 1.5",
+      "source": "option",
+      "change": {
+        "label": "Endurance (h) → 1.5",
+        "requirements": {
+          "endurance_hours": 1.5
+        },
+        "assumptions": {},
+        "knobs": {}
+      }
+    }
+  ],
   "lineage": {
     "text": "Endurance (h) 2 → 8 (from run 20261218T080000Z-ridge, edited)",
     "parent_run_id": "20261218T080000Z-ridge"

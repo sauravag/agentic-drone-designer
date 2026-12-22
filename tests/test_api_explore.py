@@ -97,7 +97,7 @@ def test_explore_answers_saves_and_shows_in_the_run_json(explore_client):
     response = _explore(client, copy)
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == {"options", "warning", "spoken"} and body["warning"] is None
+    assert set(body) == {"options", "warning", "spoken", "suggestions"} and body["warning"] is None
     assert body["spoken"] == "Alternatives checked: 2 that close, 1 that does not."
     panel = body["options"]["alternatives"]
     assert panel["heading"] == ALTERNATIVES_HEADING and panel["empty"] is None
@@ -113,6 +113,38 @@ def test_explore_answers_saves_and_shows_in_the_run_json(explore_client):
     saved = json.loads((copy / EXPLORE_FILE).read_text())
     assert saved == {"run_id": copy.name, "options": [option.to_json() for option in FOUND]}
     assert _options(client, copy) == body["options"]
+
+
+def test_explore_answers_with_a_review_chip_for_each_closing_alternative_and_no_explore_chip(explore_client):
+    client, copy = explore_client
+    assert [c["kind"] for c in client.get(f"/api/runs/{copy.name}").json()["suggestions"]] == ["explore"]
+    chips = _explore(client, copy).json()["suggestions"]
+    assert [c["kind"] for c in chips] == ["review", "review"]  # the two closing options; the explore chip is gone
+    assert [c["text"] for c in chips] == [
+        "Review: Endurance (h) 2 → 1.5", "Review: Endurance (h) 2 → 1"]
+    assert [c["change"] for c in chips] == [FOUND[0].change.model_dump(mode="json"),
+                                            FOUND[2].change.model_dump(mode="json")]
+
+
+def test_a_reopened_run_shows_the_same_chips_as_the_live_result(explore_client):
+    client, copy = explore_client
+    live = _explore(client, copy).json()["suggestions"]
+    assert live  # an empty list on both sides would prove nothing
+    assert client.get(f"/api/runs/{copy.name}").json()["suggestions"] == live
+
+
+def test_an_explored_run_with_nothing_found_hides_the_explore_chip(explore_client, monkeypatch):
+    client, copy = explore_client
+    monkeypatch.setattr(agent_service, "explore", lambda _view, _db: ())
+    assert _explore(client, copy).json()["suggestions"] == []
+    assert client.get(f"/api/runs/{copy.name}").json()["suggestions"] == []
+
+
+def test_a_saved_result_that_is_all_damaged_still_offers_explore(explore_client):
+    client, copy = explore_client
+    (copy / EXPLORE_FILE).write_text(json.dumps({"run_id": copy.name, "options": [{"closes": True}]}))
+    chips = client.get(f"/api/runs/{copy.name}").json()["suggestions"]
+    assert [c["kind"] for c in chips] == ["explore"]
 
 
 def test_it_runs_on_the_side_pool(explore_client, monkeypatch):

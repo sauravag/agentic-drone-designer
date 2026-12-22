@@ -29,6 +29,7 @@ STREAMLIT_FREE += ["src.ui.kit_form", "src.ui.kit_diff"]
 STREAMLIT_FREE += ["src.ui.option_guard"]
 STREAMLIT_FREE += ["src.ui.explore_store", "src.api.run_gate", "src.api.finished_run", "src.api.options_payload",
                    "src.api.routes_explore"]
+STREAMLIT_FREE += ["src.api.suggestions"]
 
 
 @pytest.mark.parametrize("module", STREAMLIT_FREE)

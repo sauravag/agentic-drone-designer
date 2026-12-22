@@ -19,6 +19,7 @@ from src.api.errors import HTTP_CONFLICT, HTTP_INTERNAL, ApiError
 from src.api.finished_run import load_finished_run
 from src.api.options_payload import can_explore, options_json
 from src.api.run_gate import RunGate, submit_gated
+from src.api.suggestions import suggestions
 from src.ui import agent_service
 from src.ui.agent_service import AgentRunView
 from src.ui.explore_store import write_explored
@@ -91,4 +92,4 @@ async def post_explore(run_id: str, request: Request) -> dict[str, Any]:
         raise ApiError(HTTP_INTERNAL, "internal", EXPLORE_FAILURE) from None
     options = options_json(view, explored.options)
     return {"options": options, "warning": None if explored.saved else SAVE_FAILED,
-            "spoken": _spoken(explored, options["alternatives"])}
+            "spoken": _spoken(explored, options["alternatives"]), "suggestions": suggestions(view, options)}
