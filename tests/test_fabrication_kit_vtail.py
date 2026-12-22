@@ -322,7 +322,7 @@ def test_tail_root_clashing_with_a_fuselage_part_refuses_the_kit(label, vtail_ki
     """No relief exists for the V-tail root in a former: a clash of its block, a panel rib or a panel spar makes the
     kit unavailable, naming both parts (constructed former F-9 through the item's middle)."""
     from src.tools.fabrication.build_kit import _check_tail_root_clear
-    from src.tools.fabrication.fuselage_parts import station_location
+    from src.tools.fabrication.formers import station_location
     from src.tools.fabrication.rib_outline import rect_face
 
     kit = vtail_kits["g1"].kit

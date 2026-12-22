@@ -13,7 +13,8 @@ from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import FUSELAGE_PROFILE, TAIL_AIRFOIL_NAME, fuselage_radius_at
 from src.tools.fabrication.build_kit import MITRE_LABELS, _covering, build_kit, socket_end_m, spar_tubes
 from src.tools.fabrication.fittings import join_notes
-from src.tools.fabrication.fuselage_parts import STRINGER_COUNT, former_stations, socket_axis_m
+from src.tools.fabrication.formers import STRINGER_COUNT
+from src.tools.fabrication.fuselage_parts import former_stations, socket_axis_m
 from src.tools.fabrication.kit import Kit, KitUnavailable, TubePart
 from src.tools.fabrication.kit_export import FORMER_TAB_GLUE_NOTE, build_sheet_text
 from src.tools.fabrication.kit_mass import kit_mass_items, kit_mass_kg, residual_gear_item, tube_item

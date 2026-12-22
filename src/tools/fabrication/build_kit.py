@@ -86,14 +86,8 @@ from src.tools.fabrication.fittings import (
     join_notes,
     split_to_bed,
 )
-from src.tools.fabrication.fuselage_parts import (
-    FULL_TURN_DEG,
-    STRINGER_COUNT,
-    STRINGER_START_DEG,
-    former_stations,
-    fuselage_parts,
-    socket_axis_m,
-)
+from src.tools.fabrication.formers import FULL_TURN_DEG, STRINGER_COUNT, STRINGER_START_DEG
+from src.tools.fabrication.fuselage_parts import former_stations, fuselage_parts, socket_axis_m
 from src.tools.fabrication.kit import (
     BOOM_MOTOR_WIRING_NOTE,
     TAIL_CONE_SLOT_NOTE,

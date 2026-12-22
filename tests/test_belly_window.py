@@ -21,7 +21,7 @@ from src.tools.fabrication.belly_window import (WINDOW_LEDGE_M, BellyWindow, cro
                                                  split_stringers, view_columns, window_note)
 from src.tools.fabrication.build_kit import build_kit  # noqa: E402
 from src.tools.fabrication.fittings import VOLUME_EPS_M3  # noqa: E402
-from src.tools.fabrication.fuselage_parts import STRINGER_COUNT  # noqa: E402
+from src.tools.fabrication.formers import STRINGER_COUNT  # noqa: E402
 from src.tools.fabrication.kit import Kit, KitPart, LinearStock, part_solid  # noqa: E402
 from src.tools.fabrication.kit_export import build_sheet_text  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402

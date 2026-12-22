@@ -37,7 +37,8 @@ from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME, AircraftLayout, Boom, PlacedTailSurface
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
-from src.tools.fabrication.fuselage_parts import socket_axis_m, station_location
+from src.tools.fabrication.formers import station_location
+from src.tools.fabrication.fuselage_parts import socket_axis_m
 from src.tools.fabrication.kit import KitPart, TubePart, TubeRole
 from src.tools.fabrication.rib_outline import Hole, camber_point, circle_face, drill, keeps_web, largest_face, rect_face
 from src.tools.fabrication.tubes import (

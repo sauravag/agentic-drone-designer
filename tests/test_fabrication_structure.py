@@ -15,7 +15,7 @@ from src.tools.aero_cad.layout import fuselage_radius_at
 from src.tools.fabrication.build_kit import stiffened_spar_plan
 from src.tools.fabrication.spar_choice import kit_spar_plan, kit_spar_torsion
 from src.tools.aero_cad import build, cad_packer
-from src.tools.fabrication import fuselage_parts as fuselage_parts_module
+from src.tools.fabrication import crutch as crutch_module
 from src.tools.fabrication.fuselage_parts import former_stations, fuselage_parts, socket_axis_m, wing_box_floor_m
 from src.tools.fabrication.wing_box_bosses import (
     PIN_BOSS_LABELS,
@@ -311,12 +311,12 @@ def test_a_crutch_slot_with_no_tab_counts_against_the_rail(g1_kit_inputs, monkey
     layout, _, spar, settings = g1_kit_inputs
     probe = _with_rail(_between_formers(layout, spar, settings), layout, settings, settings.crutch_rail_min_m + 0.004)
     slot = _stray_slot(probe)
-    real_slots = fuselage_parts_module._crutch_slots
-    monkeypatch.setattr(fuselage_parts_module, "_crutch_slots", lambda frame: [*real_slots(frame), slot])
+    real_slots = crutch_module._crutch_slots
+    monkeypatch.setattr(crutch_module, "_crutch_slots", lambda frame: [*real_slots(frame), slot])
     with pytest.raises(KitUnavailable, match=r"side rail beside the battery is 3\.0 mm wide"):
         fuselage_parts(layout, spar, (probe,), settings, loads=NO_PLATE_LOADS)
-    real_tabs = fuselage_parts_module._tab_footprints
-    monkeypatch.setattr(fuselage_parts_module, "_tab_footprints", lambda frame: [*real_tabs(frame), slot[1]])
+    real_tabs = crutch_module._tab_footprints
+    monkeypatch.setattr(crutch_module, "_tab_footprints", lambda frame: [*real_tabs(frame), slot[1]])
     assert any(p.label == "C-1" for p in fuselage_parts(layout, spar, (probe,), settings, loads=NO_PLATE_LOADS))
 
 
