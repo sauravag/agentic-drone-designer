@@ -26,6 +26,7 @@ from src.tools.structures.spar_tube import (SparTubeError, TailPanelInputs, Wing
                                             epp_wing_spar, foam_depth_at, spar_station_thickness_ratio,
                                             tail_flutter_panel)
 from src.ui.examples import G1_ELECTRIC_FW, G1_HAND_LAUNCH
+from src.tools.sizing.pod_record import record_of
 from src.tools.sizing.pod_shape import PodShape
 from tests.cad_helpers import fitted_layout
 
@@ -266,6 +267,17 @@ def test_kit_epp_spar_runs_at_the_widened_pods_joint(epp_sizing: Any) -> None:
                              SETTINGS)
     assert plan.joint_y_m == pytest.approx(joint) and plan.segments == expected.plan.segments
     assert plan.socket == expected.plan.socket
+
+
+def test_a_flat_pods_spar_joint_is_at_its_width_as_sizing_books_it(epp_sizing: Any) -> None:
+    """Sizing selects the spar at the pod's width (`mass_model`). The kit's inputs must too: at a flat pod's equivalent
+    diameter the joint is millimetres off, and the build sheet would say the pod was widened when it was not."""
+    pod = PodShape.flat(0.150, 0.100, epp_sizing.fuselage_length_m)  # wide enough for the spar insertion
+    flat = epp_sizing.model_copy(update={"pod": record_of(pod), "fuselage_diameter_m": pod.equivalent_diameter_m})
+    as_wide = epp_sizing.model_copy(update={"fuselage_diameter_m": pod.width_m})  # a round pod of the same width
+    booked = epp_kit.kit_wing_spar_inputs(as_wide, SETTINGS)
+    assert epp_kit.kit_wing_spar_inputs(flat, SETTINGS).joint_y_m == booked.joint_y_m
+    assert epp_kit.spar_note(flat, epp_wing_spar(booked, SETTINGS, insertion=True).plan, SETTINGS) == ()
 
 
 def test_kit_epp_spar_is_what_sizing_booked(epp_sizing: Any, epp_layout: Any) -> None:

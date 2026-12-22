@@ -47,7 +47,8 @@ CORNER_DRAG_BASIS: Final[str] = (
     "Braun, Marino and Bil, \"Improved Form Factor for Drag Estimation of Fuselages with Various Cross Sections\", "
     "Journal of Aircraft, 2021, DOI 10.2514/1.C036032, read through aerosandbox 4.2.10 (fuselage_form_factor), not in "
     "the paper itself. Fitted to rounded squares, so a pod with unequal sides is an approximation, and to well-shaped "
-    "fuselages, so it is optimistic for a blunt one. docs/research/2026-12-22-pod-saddle-sources.md")
+    "fuselages, so it is optimistic for a blunt one. The fineness range of the fit is unknown: "
+    "the library does not state it. docs/research/2026-12-22-pod-saddle-sources.md")
 # Bare EPP foam is rougher than film-covered built-up skin: it multiplies the wing and tail profile drag, on top of
 # the hand-launch laminar-fraction assumption, in sizing AND the VSPAERO parasite build-up (so the L/D gate compares
 # like with like). An unverified estimate (spec 6.4), listed in the report's assumptions.

@@ -36,3 +36,5 @@ The G1's 115.5 × 96.5 × 682 mm pod (fineness 5.76, corner 0.104 of the width) 
 2. The library's docstring says the fit is on fairly well-shaped fuselages and is over-optimistic for unoptimised ones,
    that it assumes fully turbulent flow, and that it leaves out base separation (other than minor separation at the aft
    closure).
+3. The range of fineness the equation was fitted over is unknown here: the paper was not read, only aerosandbox's
+   implementation, which states no range. Whether the pods above lie inside it has not been checked.
