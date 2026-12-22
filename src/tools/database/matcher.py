@@ -37,7 +37,7 @@ from src.schemas.components import (
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.avionics_catalog import PRICE_NOT_FOUND
 from src.schemas.payload_catalog import payload_spec
-from src.schemas.payload_mount import custom_mount, is_internal_mount, mount_of
+from src.schemas.payload_mount import SENSOR_MOUNTS, custom_mount, is_internal_mount, mount_of
 from src.schemas.requirements import ARK_JETSON_PAB, CUBE_ORANGE_PLUS
 from src.tools.cost.price_list import bundle_reference_text, catalogue_price_list
 from src.tools.database.catalog_prices import priced_rows
@@ -205,7 +205,11 @@ def _class_tiers(rows: Sequence[Payload], stated: Optional[SensorType],
                  internal_first: bool) -> list[Sequence[Payload]]:
     """The class pools a Custom payload is matched against, in order. A stated sensor type (final review I2): its own
     type's classes, then the classes of its mount, then every class. An untyped Custom (`internal_first`, Decision 2:
-    an internal nadir box): the internal-mount classes, then every class. Otherwise every class."""
+    an internal nadir box): the internal-mount classes, then every class. Otherwise every class. A stated type the
+    catalogue does not know (the parser's free text, not validated upstream) matches no class: ComponentNotFoundError,
+    which the parser reports as "no catalog match" (master merge: it raised a KeyError in `custom_mount`)."""
+    if stated is not None and stated not in SENSOR_MOUNTS:
+        raise ComponentNotFoundError(f"no catalogue payload class has the sensor type {stated!r}")
     if stated is not None:
         mount = custom_mount(stated)
         return [[p for p in rows if p.sensor_type == stated], [p for p in rows if mount_of(p) == mount], rows]

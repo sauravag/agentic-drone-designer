@@ -200,7 +200,7 @@ Weak spot in the brief: the user's mapping of Group 1 to moulded EPP/EPO is supp
 | Sheets (fabrication.py) | Birch ply 680 kg/m³, 3 mm and 1.5 mm; birch bearing allowable 15 MPa, shear 7 MPa |
 | Wood | stringer density 160 (balsa), 3 mm stringer, LE 6 mm, TE 5x15 mm; balsa shear modulus 130 MPa; D-box sheet 1.5 mm |
 | Carbon tube/rod | density 1600 kg/m³, E 70 GPa, G 5 GPa, allowable 500 MPa, shear allowable 60 MPa |
-| Overwrap | 200 g/m² cloth, 0.25 mm layer, 1500 kg/m³, allowable 250 MPa, up to 12 layers, epoxy lap shear 15 MPa |
+| Overwrap | 200 g/m² cloth, 0.25 mm layer, 1500 kg/m³, allowable 250 MPa, up to 12 layers, epoxy lap shear 15 MPa (superseded 2026-12-17: now 1000 psi / 6.89 MPa, `DEFAULT_EPOXY_LAP_SHEAR_PA`, DP460 composite row) |
 | Covering | film 0.09 kg/m²; fuselage cover 0.24 kg/m² (1.5 mm balsa); glue fraction 0.10 |
 | Loads | safety factor 1.5; n_limit 4 |
 | Mass model (mass_model.py) | wing areal density = (0.9 + 0.006 x wing loading[N/m²]) x (AR/10)^0.6 kg/m²; tail 0.6 x that; fuselage (1.0 + 0.002 x MTOW) kg/m² of wetted area; gear 4% (fixed wing) or 1.5% (quadplane) of MTOW; systems 5% of MTOW |

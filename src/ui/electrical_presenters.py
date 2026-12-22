@@ -14,6 +14,7 @@ from src.schemas.cost import CostEstimate
 from src.schemas.electrical_files import CONNECTIONS_FILE, ELECTRICAL_SUBDIR
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import CADArtifacts, SizingOutput
+from src.tools.as_built.pod_growth import OVERWRAP_GROWTH_LABEL, overwrap_growth_text
 from src.tools.cost.builder_supplied import CURRENT_SENSOR_LABEL, DC_DC_LABEL
 from src.tools.electrical.links import LINK_RANGE_MARGIN, RC_LOCAL_RANGE_KM, radio_horizon_km
 from src.ui.cost_presenters import NOT_PRICED_TEXT, cost_text
@@ -156,14 +157,17 @@ def pod_rows(sizing: SizingOutput, cad: Optional[CADArtifacts]) -> list[tuple[st
     and the laser-cut kit; the as-built mass and the OML aerodynamics book the built pod."""
     sized: str = f"{sizing.fuselage_diameter_m * M_TO_MM:.0f} mm x {sizing.fuselage_length_m:.3f} m"
     rows: list[tuple[str, str]] = [("Pod, sized (D x L)", sized)]
+    growth = sizing.overwrap_pod_growth  # Task 6f2: the pod search widened the pod for the centreline overwrap
+    grown: list[tuple[str, str]] = [] if growth is None else [(OVERWRAP_GROWTH_LABEL,
+                                                               overwrap_growth_text(growth, sizing.cd0))]
     if cad is None or cad.fuselage_diameter_m is None or cad.fuselage_length_m is None:
-        return rows
+        return [*rows, *grown]
     delta_d: float = (cad.fuselage_diameter_m - sizing.fuselage_diameter_m) * M_TO_MM
     delta_l: float = (cad.fuselage_length_m - sizing.fuselage_length_m) * M_TO_MM
     built: str = (f"{cad.fuselage_diameter_m * M_TO_MM:.0f} mm x {cad.fuselage_length_m:.3f} m "
                   f"({delta_d:+.0f} mm diameter, {delta_l:+.0f} mm length); the as-built mass and the aerodynamics "
                   "book this pod")
-    return [*rows, ("Pod, as built (D x L)", built)]
+    return [*rows, ("Pod, as built (D x L)", built), *grown]
 
 
 def rc_loss_text(script_path: Optional[str]) -> Optional[str]:

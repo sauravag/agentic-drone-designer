@@ -203,7 +203,8 @@ class _Search:
         analysis = self.analyse(layout)
         try:
             packing = pack_layout(self.sizing, self.bom, analysis.aero, layout, analysis.step_path, self.settings)
-        except (PackingSlotError, AvionicsPlacementError, WiringError) as exc:  # the wing station decides each
+        except (PackingSlotError, AvionicsPlacementError, WiringError,
+                OmlNotWatertightError) as exc:  # the wing station decides each (an OML trim failure: Task 18)
             return self._infeasible(n, station, exc)
         logger.info("[Tool] build_aero_cad evaluation %d: wing station %.3f -> SM %.3f, %d interferences",
                     n, station, packing.static_margin, packing.interference_count)
@@ -304,6 +305,8 @@ def _infeasibility(search: _Search) -> str:
         causes.append(f"avionics placement ({search.reasons[AvionicsPlacementError.__name__]})")
     if WiringError.__name__ in search.reasons:  # routing at the packed positions (final review M11)
         causes.append(f"wiring ({search.reasons[WiringError.__name__]})")
+    if OmlNotWatertightError.__name__ in search.reasons:  # OpenVSP's trimmed STEP held no solid (Task 18)
+        causes.append(f"the OpenVSP OML is not watertight ({search.reasons[OmlNotWatertightError.__name__]})")
     if PusherBoomClearanceError.__name__ in search.reasons:
         causes.append(f"pusher boom clearance ({search.reasons[PusherBoomClearanceError.__name__]})")
     if OmlNotWatertightError.__name__ in search.reasons:

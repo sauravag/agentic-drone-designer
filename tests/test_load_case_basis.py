@@ -19,6 +19,7 @@ from src.tools.fabrication.load_case_basis import (
     landing_sink_rate_ms,
 )
 from src.tools.sizing.aero_model import VNE_TO_CRUISE
+from src.tools.structures import gust_basis
 
 DATE_PATTERN = r"\d{4}-\d{2}-\d{2}"
 MIN_BASIS_LENGTH = 40
@@ -27,7 +28,7 @@ REQUIRED_FIGURES = frozenset({
     "LANDING_LOAD_FACTOR", "LANDING_LOAD_FACTOR_FLOOR", "VNE_TO_CRUISE", "GUST_DERIVED_VELOCITY_MS", "GUST_METHOD",
     "PIN_EDGE_DISTANCE_RATIO", "PLY_TENSILE_ALLOW_PA", "BATTERY_STRAP_ALLOW_N", "BATTERY_STRAPS_PER_PACK",
     "NYLON_BOLT_SHEAR_ALLOW_PA",
-})
+}) | {name for name, _, _ in gust_basis.figures()}  # the gust cases' figures, appended (gust-flutter Task 7)
 SEVEN_FPS_IN_MS = 2.1336  # 7 ft/s x 0.3048 m/ft, worked by hand
 TEN_FPS_IN_MS = 3.048
 PA_PER_PSF = 47.880259
@@ -35,7 +36,10 @@ ROUNDING_TOLERANCE = 0.01  # the allowable is the eq. 2:53 minimum rounded down 
 
 
 def test_every_new_figure_has_a_dated_source_or_says_why_not():
-    for name, value, basis in figures():
+    # the appended gust_basis rows carry their clause and edition, checked in test_gust_basis
+    own = figures()[:-len(gust_basis.figures())]
+    assert figures()[len(own):] == gust_basis.figures()
+    for name, value, basis in own:
         assert re.search(DATE_PATTERN, basis) and len(basis) > MIN_BASIS_LENGTH, name
         assert value is not None or "not sourced" in basis or "Out of scope" in basis, name
 

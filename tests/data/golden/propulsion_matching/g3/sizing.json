@@ -363,7 +363,9 @@
  "regulated_rails": [
   "payload: builder-supplied regulator (BEC/DC-DC), price not found, 160 g (estimate, in the wiring mass); regulated rail: the part's input range not found - the builder sets the output to its rated input (12 V is the wiring estimate)"
  ],
+ "root_thickness_scale": 1.0,
  "rotor_diameter_m": 1.8288,
+ "service_ceiling_m": 4000.0,
  "sizing_notes": [
   "battery pack LiPo pouch 2.2Ah 25C 48S22P (55.458 kg, 8596 Wh) settled after 2 pack pass(es); pass budget 12 propulsion passes x (1 + 12) = 156 sizings",
   "booked cell LiPo pouch 2.2Ah 25C differs from the matched cell LiPo pouch 1.3Ah 50C (same voltage class and series: the matched bus voltages, sag check, currents and ratings are unchanged)"

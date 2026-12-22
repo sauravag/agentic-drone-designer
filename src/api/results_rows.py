@@ -5,6 +5,7 @@ than Phase 4. Kept free of Streamlit."""
 import logging
 from typing import Any, Final, Mapping, Optional, Sequence
 
+from src.agent.critic_text import iteration_label
 from src.api.tables import pairs, table
 from src.ui.agent_service import AgentRunView
 from src.ui.electrical_presenters import (avionics_note_lines, link_budget_rows, pod_rows, power_budget_rows,
@@ -89,9 +90,12 @@ def _string_items(entry: Mapping[str, Any], key: str) -> list[str]:
 
 
 def critic_iteration_rows(log: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
-    """One row per critic pass, as the Streamlit critic tab prints them; never raises on a malformed entry."""
+    """One row per critic pass, as the Streamlit critic tab prints them (`presenters.critic_rows(log,
+    with_summary=True)`: the pass SITL sent back is "<n> (after the simulated flight)", `iteration_label`); never raises
+    on a malformed entry."""
     return [dict(zip(CRITIC_COLUMNS, (
-        str(entry.get("iteration", "")), ", ".join(_string_items(entry, "failed")) or "-",
+        str(iteration_label({**entry, "iteration": entry.get("iteration", "")})),  # a missing one stays blank
+        ", ".join(_string_items(entry, "failed")) or "-",
         "; ".join(_string_items(entry, "changes")) or "-", str(entry.get("summary", ""))))) for entry in log]
 
 

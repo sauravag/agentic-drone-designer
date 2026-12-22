@@ -16,9 +16,10 @@ MM: Final[float] = 1e-3
 BIRCH_DENSITY_KG_M3: Final[float] = 680.0
 G_PER_KG: Final[float] = 1000.0
 # Ruling K-54 (user decision 2026-12-05: kit-fix Tasks 9-11 skipped): load cases no kit is checked for. The build
-# sheet and the design report both name them as "not checked".
+# sheet and the design report both name them as "not checked". Tail gust is checked since the gust-flutter plan's
+# Task 7 (load_case_basis.GUST_METHOD); the V_D torsion stays unchecked (the gust cases are at V_C and V_Cmax).
 UNCHECKED_KIT_LOAD_CASES: Final[tuple[str, ...]] = (
-    "cruise-speed torsion", "tail gust", "landing loads (gear attachment, battery retention)")
+    "cruise-speed torsion", "landing loads (gear attachment, battery retention)")
 UNCHECKED_KIT_LOAD_CASES_TEXT: Final[str] = (
     f"not checked: {', '.join(UNCHECKED_KIT_LOAD_CASES[:-1])} and {UNCHECKED_KIT_LOAD_CASES[-1]}")
 
@@ -113,6 +114,10 @@ FABRICATION_GLUE_DESCRIPTION: Final[str] = "Adhesive mass as a fraction of struc
 DEFAULT_CARBON_DENSITY_KG_M3: Final[float] = 1600.0
 DEFAULT_CARBON_MODULUS_PA: Final[float] = 70e9
 DEFAULT_CARBON_SHEAR_MODULUS_PA: Final[float] = 5e9
+DEFAULT_CARBON_SHEAR_MODULUS_PA_BASIS: Final[str] = (
+    "Conservative round-down of Rock West's classical-lamination estimate GXY = 800,000 psi (about 5.52 GPa) for a "
+    "pultruded unidirectional carbon tube: a vendor estimate, not tested; no tested hobby-tube G was found "
+    "(docs/research/2026-12-16-carbon-tube-shear-modulus-sources.md).")
 DEFAULT_BALSA_SHEAR_MODULUS_PA: Final[float] = 0.13e9
 # The D-box sheet ladder (R45): the stiffness check tries each, thinnest first, and fits the first that passes.
 DEFAULT_DBOX_SHEET_THICKNESSES_M: Final[tuple[float, ...]] = (0.0015, 0.002, 0.0025, 0.003)
@@ -129,7 +134,24 @@ DEFAULT_OVERWRAP_CLOTH_G_M2: Final[float] = 200.0
 DEFAULT_OVERWRAP_ALLOW_PA: Final[float] = 250e6
 DEFAULT_OVERWRAP_DENSITY_KG_M3: Final[float] = 1500.0
 DEFAULT_OVERWRAP_MAX_LAYERS: Final[int] = 12
-DEFAULT_EPOXY_LAP_SHEAR_PA: Final[float] = 15e6
+# Pascals per pound-force per square inch (defined here so the schema stays free of the tools package;
+# `load_case_basis` re-exports it).
+PSI_TO_PA: Final[float] = 6894.757
+
+# One bond allowable for every carbon-to-carbon epoxy joint: the overwrap joiner lap, and the spar insert and sleeve
+# bonds (`spar_inserts`). It is the composite row of the DP460 sheet, not the aluminium row (user decision 2026-12-17).
+DEFAULT_EPOXY_LAP_SHEAR_PSI: Final[float] = 1000.0
+DEFAULT_EPOXY_LAP_SHEAR_PA: Final[float] = DEFAULT_EPOXY_LAP_SHEAR_PSI * PSI_TO_PA  # 6.89 MPa
+EPOXY_LAP_SHEAR_SOURCED: Final[bool] = True
+EPOXY_LAP_SHEAR_BASIS: Final[str] = (
+    "3M Scotch-Weld DP460 Off-White Technical Data Sheet, English-US, last revision June 2024 (read 2026-12-17; "
+    "docs/research/2026-12-16-epoxy-lap-shear-sources.md), 'Overlap Shear Strength', ASTM D1002 / ISO 4587, "
+    "7 d dwell at 22 °C, row 'Fiber-Reinforced Plastic, IPA Wipe/Abrade/IPA Wipe: 1000 lb/in² (SF)': 6.89 MPa, "
+    "substrate failure. The overwrap, insert and sleeve bonds join carbon to carbon, so the composite row governs, "
+    "not the 3,500 lb/in² aluminium row (24.1 MPa; its 15 MPa round-down was used until user decision 2026-12-17): "
+    "the value is substrate-limited (the laminate failed before the epoxy). It is the June 2024 sheet's only FRP "
+    "row, and lower than the March 2004 sheet's DP460 NS FRP value (1379 lb/in²). A typical value at 22 °C, not a "
+    "specification minimum; no temperature knock-down is applied because none is sourced.")
 DEFAULT_CRUTCH_RAIL_MIN_M: Final[float] = 0.008
 # EPP foam wing (research estimates, flagged: spec 6.3; the foam densities live in DesignAssumptions, ruling P1)
 DEFAULT_EPP_MAX_PANEL_LENGTH_M: Final[float] = 1.0
@@ -250,7 +272,7 @@ class FabricationSettings(BaseModel):
     )
     epoxy_lap_shear_pa: float = Field(
         DEFAULT_EPOXY_LAP_SHEAR_PA, gt=0.0,
-        description="Epoxy lap-shear strength (Pa); sizes the wrap lap.",
+        description="Epoxy lap-shear strength (Pa); sizes the overwrap lap (the insert and sleeve bonds keep the default).",
     )
     crutch_rail_min_m: float = Field(
         DEFAULT_CRUTCH_RAIL_MIN_M, gt=0.0, description="Minimum crutch side-rail width beside a component opening (m)."

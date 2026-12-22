@@ -1,7 +1,8 @@
 """The EPP (foam wing) kit path (spec 6.5). `build_kit` dispatches here with one branch (ruling E2), so the built-up
 path stays untouched.
 
-Wing spar: exactly the spar sizing booked. Both build the selection's inputs with `epp_mass.wing_spar_inputs` from
+Wing spar: exactly the spar sizing booked (its bonded inserts or root sleeve too: `build_kit.spar_tubes` cuts them,
+`insert_notes` gives the build sheet's lines). Both build the selection's inputs with `epp_mass.wing_spar_inputs` from
 the same numbers (the kit from the `SizingOutput`) and call the shared `structures.spar_tube.epp_wing_spar`: strength
 with the aerodynamic torque (R24/R25, R30), the foam depth bound (telescoping down where a uniform tube does not fit
 the outer panel) and the tube-alone stiffness checks (R43/R44). There is never a D-box on EPP; when no stock spar
@@ -10,10 +11,16 @@ for a built-up wing: the plywood root rib stays at the joint and carries the pin
 The selection runs at the kit pod's own joint (where the spar meets the skin of the pod as built, which the kit may
 widen past sizing's diameter to fit the components): the same rule, the pod's real geometry.
 
-Tail spars: exactly what sizing booked, `structures.spar_tube.epp_tail_spar` per panel from the `SizingOutput` (R35
-strength with the foam depth bound, telescoping), not the rib-based tail spar sizing.
+Tail spars: exactly what sizing booked, `structures.spar_tube.epp_tail_spar` per panel from the `SizingOutput` (the
+larger of R35 and the CS-VLA 425/443 tail gust, with the foam depth bound, telescoping), not the rib-based tail spar
+sizing.
 
 Foam checks (`foam_checks`, spec 6.6) run on the finished foam parts in `epp_foam`; a failure refuses the kit.
+
+The blended root (`aero_cad.root_blend`, the user's 2026-12-17 lever order): the spar is selected on the blended foam
+envelope (`kit_wing_spar_inputs` carries the scale), and the layout carries it to the geometry, so the foam panels are
+lofted on the section of each station (`foam_parts`), the root rib is cut at the joint's section (`wing_parts`), and
+sizing books the foam they hold (`epp_mass.epp_wing_foam_mass_kg`).
 
 Foam surfaces (`foam_parts`): no ribs (bar the root rib), LE/TE stock, film or D-box; the wing's only ply parts are
 the root rib, its pin boss and nut plates (the servo sits in a foam pocket, not on a plate), the tails' the fin
@@ -28,17 +35,20 @@ from src.schemas.state import SizingOutput
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape, load_airfoil
 from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME, WING_Z_FRACTION, AircraftLayout, fuselage_radius_at
-from src.tools.fabrication import foam_checks
+from src.tools.fabrication import foam_checks, spar_inserts
 from src.tools.fabrication.foam_parts import foam_blocks, foam_panels
 from src.tools.fabrication.kit import FoamPart, KitPart, TubePart
 from src.tools.fabrication.pin_station import place_pin
+from src.tools.fabrication.structure_checks import flutter_altitude_m
 from src.tools.fabrication.tubes import KitUnavailable, SparPlan, SparSegment, joint_y_m
 from src.tools.fabrication.wing_parts import SERVO_PLATE_LABELS, socket_axis_m
 from src.tools.sizing.epp_mass import (BlockSizes, EppFoam, airfoil_thickness_ratio, epp_block_sizes, sizing_pad_end_m,
                                       tail_panel_inputs, wing_spar_inputs)
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import TRACTOR_PROPELLER, layout_spec
-from src.tools.structures.spar_tube import WingSparInputs, epp_tail_spar, epp_wing_spar, wing_spar_mass_kg
+from src.tools.structures.gust_loads import wing_gust_basis
+from src.tools.structures.spar_tube import (WingSparInputs, epp_tail_search_text, epp_tail_spar, epp_wing_spar,
+                                            spar_insert_notes, wing_spar_mass_kg)
 from src.units import MM_PER_M
 
 TailSparMembers = dict[str, tuple[SparSegment, ...]]  # each tail surface's panel spar members, by surface name
@@ -58,7 +68,9 @@ def kit_wing_spar_inputs(sizing: SizingOutput, settings: FabricationSettings) ->
         raise KitUnavailable(f"the design has no cruise speed (it predates the wing stiffness checks); {RERUN_HINT}")
     return wing_spar_inputs(sizing.mtow_kg, sizing.wing_area_m2, sizing.wingspan_m, sizing.aspect_ratio,
                             sizing.fuselage_diameter_m, sizing.v_cruise_ms, sizing.airfoil,
-                            v_stall_ms=sizing.v_stall_ms, v_loiter_ms=sizing.v_loiter_ms, settings=settings)
+                            v_stall_ms=sizing.v_stall_ms, v_loiter_ms=sizing.v_loiter_ms, settings=settings,
+                            root_thickness_scale=sizing.root_thickness_scale, gust_rating_ms=sizing.gust_rating_ms,
+                            altitude_m=flutter_altitude_m(sizing))
 
 
 def layout_joint_y_m(layout: AircraftLayout) -> float:
@@ -67,14 +79,16 @@ def layout_joint_y_m(layout: AircraftLayout) -> float:
     return joint_y_m(radius, WING_Z_FRACTION * layout.fuselage_diameter_m)
 
 
-def epp_spar_plan(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> SparPlan:
+def epp_spar_plan(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings, *,
+                  require_flutter: bool = True) -> SparPlan:
     """The EPP wing spar plan at the layout's joint: the shared selection's members and socket with the tube-alone
     stiffness report (no D-box), chosen among the roots that also pass the R14 insertion there (K-36), the R31 pin at
     the first chord station the root rib takes (K-40), and the plywood root rib as the only rib station. Refused
-    readably (`KitUnavailable`, naming the check) when no stock spar passes."""
+    readably (`KitUnavailable`, naming the check) when no stock spar passes. `require_flutter`: as
+    `structures.spar_tube.epp_wing_spar` (a gated flutter shortfall takes a stiffer root, else is reported)."""
     wing = dataclasses.replace(kit_wing_spar_inputs(sizing, settings), joint_y_m=layout_joint_y_m(layout))
     try:
-        spar = epp_wing_spar(wing, settings, insertion=True)
+        spar = epp_wing_spar(wing, settings, insertion=True, require_flutter=require_flutter)
     except SparTubeError as exc:
         raise KitUnavailable(f"EPP wing: {exc}") from exc
     plan = dataclasses.replace(spar.plan, rib_stations_m=(wing.joint_y_m,))
@@ -85,6 +99,14 @@ def spar_mass_kg(spar: SparPlan, settings: FabricationSettings) -> float:
     """Carbon mass of the kit's EPP wing spar plan as cut (both panels' members and sockets). It equals what sizing
     booked when the kit's pod joint is sizing's; a widened pod moves the joint (`spar_note`)."""
     return wing_spar_mass_kg(spar, settings)
+
+
+def insert_notes(spar: SparPlan, settings: FabricationSettings,
+                 cut_lengths: Optional[spar_inserts.CutLengths] = None) -> tuple[str, ...]:
+    """The EPP spar's build-sheet insert lines: the bonding lines (`spar_inserts.insert_notes`, at the kit's
+    `cut_lengths`), then the spar's own notes (`spar_tube.spar_insert_notes`: the root's insertion, "(tight)" when it
+    is, and each outer member's inserts). Empty without an insert or sleeve."""
+    return spar_inserts.insert_notes(spar, cut_lengths=cut_lengths, spar_notes=spar_insert_notes(spar, settings))
 
 
 def _stock_of(plan: SparPlan) -> tuple[object, ...]:
@@ -157,7 +179,8 @@ def block_note(sizing: SizingOutput, pad_m: float, nose_m: float, settings: Fabr
 
 
 def kit_epp_foam(sizing: SizingOutput) -> EppFoam:
-    """The foam inputs sizing used, from its output (the densities it carries, the airfoils' t/c and its speeds)."""
+    """The foam inputs sizing used, from its output (the densities it carries, the airfoils' t/c, its speeds, the
+    root thickness scale of the wing spar's foam envelope and the flutter altitude, `flutter_altitude_m`)."""
     panel, block = sizing.epp_panel_density_kg_m3, sizing.epp_block_density_kg_m3
     if panel is None or block is None or sizing.v_cruise_ms is None:
         raise KitUnavailable(f"the EPP design does not carry the foam densities and speeds it was sized with; "
@@ -165,20 +188,31 @@ def kit_epp_foam(sizing: SizingOutput) -> EppFoam:
     return EppFoam(panel, block, airfoil_thickness_ratio(sizing.airfoil), airfoil_thickness_ratio(TAIL_AIRFOIL_NAME),
                    v_cruise_ms=sizing.v_cruise_ms, v_stall_ms=sizing.v_stall_ms, v_loiter_ms=sizing.v_loiter_ms,
                    wing_airfoil=sizing.airfoil, v_stall_takeoff_ms=sizing.v_stall_takeoff_ms,
-                   is_pusher=layout_spec(sizing.airframe_layout).propeller != TRACTOR_PROPELLER)
+                   is_pusher=layout_spec(sizing.airframe_layout).propeller != TRACTOR_PROPELLER,
+                   root_thickness_scale=sizing.root_thickness_scale, service_ceiling_m=flutter_altitude_m(sizing))
 
 
 def epp_tail_spars(sizing: SizingOutput, settings: FabricationSettings) -> TailSparMembers:
     """Each tail surface's panel spar members (stations from its root line), as sizing booked them; a readable
     no-kit naming the surface when no stock spar fits its foam."""
-    foam = kit_epp_foam(sizing)
+    foam = kit_epp_foam(sizing)  # refuses a record without a cruise speed, which the gust basis needs
+    wing = wing_gust_basis(sizing)
     spars: TailSparMembers = {}
     for surface in sizing.tail_surfaces:
         try:
-            spars[surface.name] = epp_tail_spar(tail_panel_inputs(surface, foam, settings), settings)
+            spars[surface.name] = epp_tail_spar(tail_panel_inputs(surface, foam, wing, settings), settings)
         except SparTubeError as exc:
             raise KitUnavailable(f"EPP tail ({surface.name}): {exc}") from exc
     return spars
+
+
+def epp_tail_flutter_tried(sizing: SizingOutput, settings: FabricationSettings,
+                           members: Mapping[str, Sequence[SparSegment]], surface_name: str) -> str:
+    """What `epp_tail_spars`' flutter search did for `surface_name` (`spar_tube.epp_tail_search_text`), on the panel
+    inputs sizing chose its spar from."""
+    surface = next(s for s in sizing.tail_surfaces if s.name == surface_name)
+    inputs = tail_panel_inputs(surface, kit_epp_foam(sizing), wing_gust_basis(sizing), settings)
+    return epp_tail_search_text(members[surface_name], inputs, settings)
 
 
 def root_rib_parts(wing_parts: Sequence[KitPart]) -> tuple[KitPart, ...]:

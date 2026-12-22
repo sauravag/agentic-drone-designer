@@ -8,6 +8,7 @@ CAD re-run the improvement explorer's kit-closed saving is measured against the 
 option is closed on.
 """
 
+import dataclasses
 import math
 from pathlib import Path
 from typing import Any, Final
@@ -24,7 +25,9 @@ from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import CADArtifacts
 from src.tools.as_built.closure import size_as_built
+from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.mission_solver import size_aircraft
+from src.tools.sizing.topology import hand_launch_limits
 from src.ui import agent_service
 from src.ui.examples import G1_HAND_LAUNCH
 from tests.agent_fakes import ScriptedLLM
@@ -35,15 +38,26 @@ S = DEFAULT_FABRICATION
 # Measured on the host (final fix wave): g1_hand sizes to 6.932 kg on the model estimate and closes on its kit at
 # 7.001 kg, so a 6.96 kg hand-launch ceiling (between the two) closes on the model estimate and fails as built (its kit
 # pass sizes past the ceiling). Electric pinned: with "auto" propulsion the failing kit pass falls back to the hybrid and
-# the closure ends on the no-kit model estimate, which closes. Task 11c: the G1 hand-launched reference carries the
-# NextVision Raptor, whose kit closes lighter (4.595 kg) than its model estimate (5.080 kg), so no ceiling fails it only
-# as built; the case keeps the mission's 1.0 kg Custom payload, and the ceiling is computed: midway between that
-# mission's model-estimate and kit-closed MTOW (`as_built_only`), so it does not hang on a measured number.
+# the closure ends on the no-kit model estimate, which closes. Task 11c (master): the G1 hand-launched reference carries
+# the NextVision Raptor, whose kit closes lighter than its model estimate, so the case keeps the mission's 1.0 kg Custom
+# payload, and the ceiling is computed: midway between that mission's model-estimate and kit-closed MTOW
+# (`as_built_only`), so it does not hang on a measured number. Master merge: the kit-closed MTOW there is the
+# stand-in's (the real kit closure plus STAND_IN_KIT_EXTRA_KG, below), as the K-72 rows see it.
 CEILING_FRACTION: Final[float] = 0.5  # where between the model-estimate and the kit-closed MTOW the ceiling sits
 # A budget far shorter than the reference's kit-confirm (one cold kit closure, tens of seconds): levers are evaluated
 # only if the deadline starts after the confirm.
 SHORTER_THAN_THE_CONFIRM_S: Final[float] = 1.0
 CUSTOM_SETTINGS: Final[FabricationSettings] = FabricationSettings(bed_width_m=0.5, bed_height_m=0.3)
+# Task 17 group (e), coordinator ruling: a STAND-IN FIGURE, not a product value. Under the V_C wing gust (Task 6) no
+# reference closes on the model estimate but fails as built: g1_hand's kit is refused at the default knobs, so its
+# kit closure ends on the model estimate (6.932 kg, closes under 6.96 kg; task17-logs/full2/shard_*.log); at its lever
+# end (AR 9.073724) kit-closed and model differ by 0.8 g (5.98317 / 5.98239 kg, task17-logs/e/pod-growth-probe.log,
+# d/kit-records-probe.log), and g1's kit closes lighter than its model (4.0919 / 4.2779 kg). The K-72 rows therefore
+# book this extra mass on the real kit closure (`evaluator.size_as_built`), the measured pre-gust gap (7.001 - 6.932
+# kg), so the kit-closed MTOW sits above the ceiling while the model estimate stays below it; the explorer's lever
+# search and its bisection against kit-closed feasibility run unchanged. The ceiling is applied as sizing applies it
+# (`topology.hand_launch_limits`; over it sizing raises `SizingDivergenceError`), since sizing, not a gate, enforces it.
+STAND_IN_KIT_EXTRA_KG: Final[float] = 0.069
 
 
 @pytest.fixture(scope="module")
@@ -61,7 +75,7 @@ def as_built_only(db: Path) -> OperationalRequirements:
                                                       "payload_model": "custom", "payload_mass_kg": 1.0,
                                                       "payload_power_w": 15.0})
     model_kg = size_aircraft(mission).mtow_kg
-    kit_kg = size_as_built(mission, None, A, S, db).sizing.mtow_kg
+    kit_kg = size_as_built(mission, None, A, S, db).sizing.mtow_kg + STAND_IN_KIT_EXTRA_KG  # as the stand-in books it
     assert model_kg < kit_kg, (model_kg, kit_kg)  # the premise: the kit closes heavier than the model estimate
     ceiling = model_kg + CEILING_FRACTION * (kit_kg - model_kg)
     return mission.model_copy(update={"hand_launch_max_mtow_kg": ceiling})
@@ -107,16 +121,34 @@ def test_chat_what_ifs_run_on_the_model_estimate_and_say_so(db: Path, monkeypatc
 
 
 # ------------------------------------------------------------------------------------------------ K-72 ---
-def test_the_case_closes_on_the_model_estimate_and_fails_as_built(db: Path,
-                                                                  as_built_only: OperationalRequirements) -> None:
+@pytest.fixture()
+def kit_heavier_than_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stand-in (see STAND_IN_KIT_EXTRA_KG): the real kit closure, with the stand-in mass booked on its MTOW."""
+    real = evaluator.size_as_built
+
+    def heavier(req: Any, knobs: Any, assumptions: Any, settings: FabricationSettings, db_path: Path) -> Any:
+        closed = real(req, knobs, assumptions, settings, db_path)
+        mtow = closed.sizing.mtow_kg + STAND_IN_KIT_EXTRA_KG
+        ceiling = hand_launch_limits(req).max_mtow_kg
+        if mtow > ceiling:
+            raise SizingDivergenceError(f"hand launch needs MTOW <= {ceiling:g} kg; this design sizes to {mtow:.3f} kg "
+                                        "(stand-in kit mass, test_explorer_kit_basis)")
+        return dataclasses.replace(closed, sizing=closed.sizing.model_copy(update={"mtow_kg": mtow}))
+    monkeypatch.setattr(evaluator, "size_as_built", heavier)
+
+
+def test_the_case_closes_on_the_model_estimate_and_fails_as_built(db: Path, as_built_only: OperationalRequirements,
+                                                                  kit_heavier_than_model: None) -> None:
+    """Stand-in (Task 17; see STAND_IN_KIT_EXTRA_KG)."""
     assert evaluate(as_built_only, A, {}, db).closes
     assert not evaluate(as_built_only, A, {}, db, S).closes
 
 
 def test_a_reference_failing_only_as_built_searches_its_levers_on_the_kit(
-        db: Path, as_built_only: OperationalRequirements) -> None:
-    """The real kit closure: the confirm runs before the deadline starts, so a budget shorter than the confirm still
-    evaluates levers; every evaluated option is kit-closed and labelled so; the cut ones say "time budget"."""
+        db: Path, as_built_only: OperationalRequirements, kit_heavier_than_model: None) -> None:
+    """Stand-in (Task 17; see STAND_IN_KIT_EXTRA_KG): the real kit closure plus the stand-in mass: the confirm
+    runs before the deadline starts, so a budget shorter than the confirm still evaluates levers; every evaluated
+    option is kit-closed and labelled so; the cut ones say "time budget"."""
     options = explore_closure(as_built_only, A, db, S, time_budget_s=SHORTER_THAN_THE_CONFIRM_S)
     evaluated = [o for o in options if o.result.reason != TIME_BUDGET_REASON]
     assert evaluated, "the confirm ate the lever budget"
@@ -127,9 +159,11 @@ def test_a_reference_failing_only_as_built_searches_its_levers_on_the_kit(
         assert option.closes == evaluate(req, assumptions, knobs, db, S).closes
 
 
-def test_a_lever_bisects_against_kit_closed_feasibility(db: Path, as_built_only: OperationalRequirements) -> None:
-    """Endurance, bisected on the kit closure: the value it returns closes as built and one step nearer the request
-    does not (on the model estimate the request itself closes, so a model-estimate bisect would end one step away)."""
+def test_a_lever_bisects_against_kit_closed_feasibility(db: Path, as_built_only: OperationalRequirements,
+                                                        kit_heavier_than_model: None) -> None:
+    """Stand-in (Task 17; see STAND_IN_KIT_EXTRA_KG). Endurance, bisected on the kit closure: the value it returns
+    closes as built and one step nearer the request does not (on the model estimate the request itself closes,
+    so a model-estimate bisect would end one step away)."""
     search = explorer._Search(as_built_only, A, db, math.inf, S, kit_closure=True)
     lever = LEVERS["endurance"]
     option = explorer._search_monotone(search, "endurance", lever)

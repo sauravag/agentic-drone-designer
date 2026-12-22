@@ -1,18 +1,18 @@
 {
  "battery": {
-  "capacity_wh": 226.5,
-  "cell_name": "Li-ion 21700 power 4.2Ah",
+  "capacity_wh": 216.0,
+  "cell_name": "Li-ion 18650 high-drain 2.5Ah",
   "chemistry": "li_ion",
-  "height_m": 0.0586,
+  "height_m": 0.0577,
   "id": null,
-  "length_m": 0.1758,
-  "mass_kg": 1.133,
+  "length_m": 0.1731,
+  "mass_kg": 1.081,
   "max_c_rate": 3.0,
-  "name": "Li-ion 21700 power 4.2Ah 3S5P",
-  "parallel": 5,
+  "name": "Li-ion 18650 high-drain 2.5Ah 3S8P",
+  "parallel": 8,
   "series": 3,
   "voltage_v": 10.8,
-  "width_m": 0.0879
+  "width_m": 0.0865
  },
  "cruise_esc": {
   "burst_current_a": 45.0,

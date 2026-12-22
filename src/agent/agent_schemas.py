@@ -120,7 +120,9 @@ class RequirementsDraft(BaseModel):
         return {**data, "payload_sensor": None, "payload_model": data.get("payload_model") or data["payload_sensor"]}
 
 
-Knob = Literal["aspect_ratio", "tail_volume_h", "tail_volume_v", "fuselage_length_factor", "reserve_fraction"]
+# root_thickness_scale is rule-only: the critic drops an LLM adjustment on it (Task 6g), and it is not a user setting.
+Knob = Literal["aspect_ratio", "tail_volume_h", "tail_volume_v", "fuselage_length_factor", "reserve_fraction",
+               "root_thickness_scale"]
 
 
 class Adjustment(BaseModel):

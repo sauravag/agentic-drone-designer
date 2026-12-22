@@ -16,18 +16,22 @@ from src import pipeline  # noqa: E402
 from src.agent import evaluator, explorer, nodes  # noqa: E402
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS  # noqa: E402
 from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
-from src.schemas.state import CADArtifacts  # noqa: E402
+from src.schemas.knobs import ROOT_THICKNESS_SCALE_KEY  # noqa: E402
+from src.schemas.state import CADArtifacts, SizingOutput  # noqa: E402
 from src.tools.aero_cad import build, cad_packer  # noqa: E402
 from src.tools.as_built import closure  # noqa: E402
 from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_FAILED_FLAG, CAD_KEPT_FLAG, CAD_POD_RERUN_TOL_M, CAD_RERUN_TOL,  # noqa: E402
                                         CYCLE_SKIP_FLAG, MAX_CAD_RERUNS, AS_BUILT_LEDGER_SOURCE, ClosedDesign,
                                         needs_rerun, size_as_built, size_from_cad)
+from src.tools.cost.wiring_runs import estimate_wire_runs  # noqa: E402
+from src.tools.database.matcher import select_bom  # noqa: E402
 from src.tools.database.seed_data import seed_database  # noqa: E402
 from src.tools.electrical.placement import WIRING_ITEM  # noqa: E402
 from src.tools.electrical.wiring import WIRING_ITEM_PREFIX  # noqa: E402
 from src.tools.fabrication.kit_mass import GEAR_NAME  # noqa: E402
 from src.tools.sizing.built_mass import BuiltMass  # noqa: E402
 from src.tools.sizing.errors import SizingDivergenceError  # noqa: E402
+from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
 from src.tools.sizing.topology import GROUP2_UPPER_KG  # noqa: E402
 from tests.cad_helpers import _synthetic_aero, _synthetic_oml  # noqa: E402
 from tests.reference_designs import G1_ELECTRIC_FW, G1_VTAIL_PUSHER_FW  # noqa: E402
@@ -38,7 +42,16 @@ MTOW_KG = 5.0
 HOST = BuiltMass({"wing": 0.52, "tail": 0.11, "fuselage": 0.31, "glue_hardware": 0.04, "landing_gear": 0.09,
                   "wiring": 0.21}, 0.16, 0.89, 0.137)
 HOST_POD = (HOST.pod_diameter_m, HOST.pod_length_m)
+# Gust-flutter Task 17 re-base (notes, Re-baseline record): under the V_C wing gust (Task 6) g1 builds no kit at the
+# default knobs (the closure keeps the model estimate) and g1_vtail resolves a kit/no-kit cycle (K-60 skips its CAD
+# re-run). Both close plainly on their kit at root x1.06, g1's lever end (task6-logs/lever-walk-g1.log), so the
+# closure, CAD and re-run paths stay under test there.
+ROOT_AT_THE_LEVERS_END: dict[str, float] = {ROOT_THICKNESS_SCALE_KEY: 1.06}
 WIRING_STEP_KG = 0.1  # a routed wiring heavier than the estimate, for the re-sizing tests
+# A routed wiring step small enough that g1_vtail at root x1.06 keeps its 4S set when re-sized on it: from +0.05 kg it
+# switches to the 2S set (diag-logs/set-hold-probe.log), whose own wiring is booked instead (diagnosis 2026-12-21).
+# The routed-wiring (K7) rows need the set held; at WIRING_STEP_KG the set changed and they read the bug.
+HELD_SET_WIRING_STEP_KG = 0.02
 RESIZED_STEP_KG = 0.2  # the stub re-sizing's MTOW step
 
 
@@ -49,12 +62,12 @@ def db(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="module")
 def closed_g1(db: Path) -> ClosedDesign:
-    return size_as_built(G1_ELECTRIC_FW, None, A, S, db)
+    return size_as_built(G1_ELECTRIC_FW, ROOT_AT_THE_LEVERS_END, A, S, db)
 
 
 @pytest.fixture(scope="module")
 def vtail_closed(db: Path) -> ClosedDesign:
-    return size_as_built(G1_VTAIL_PUSHER_FW, None, A, S, db)
+    return size_as_built(G1_VTAIL_PUSHER_FW, ROOT_AT_THE_LEVERS_END, A, S, db)
 
 
 # ------------------------------------------------------------------------------------- the trigger ---
@@ -174,17 +187,20 @@ def test_a_shell_model_packing_has_no_ledger(closed_g1: ClosedDesign, tmp_path: 
 
 
 # ------------------------------------------------------------------------------------- re-sizing ---
-def _moved_ledger(closed: ClosedDesign) -> dict[str, float]:
+def _moved_ledger(closed: ClosedDesign, step_kg: float = WIRING_STEP_KG) -> dict[str, float]:
     assert closed.built is not None
-    return {**closed.built.items, "wiring": closed.built.items["wiring"] + WIRING_STEP_KG}
+    return {**closed.built.items, "wiring": closed.built.items["wiring"] + step_kg}
 
 
 def test_size_from_cad_sizes_on_the_cad_ledger_with_routed_wiring(vtail_closed: ClosedDesign, db: Path) -> None:
     host = vtail_closed.built
     assert host is not None
-    ledger, pod = _moved_ledger(vtail_closed), (host.pod_diameter_m + 0.004, host.pod_length_m + 0.01)
-    rerun = size_from_cad(G1_VTAIL_PUSHER_FW, None, A, S, db, ledger, pod)
-    assert rerun.built is not None
+    ledger = _moved_ledger(vtail_closed, HELD_SET_WIRING_STEP_KG)
+    pod = (host.pod_diameter_m + 0.004, host.pod_length_m + 0.01)
+    rerun = size_from_cad(G1_VTAIL_PUSHER_FW, ROOT_AT_THE_LEVERS_END, A, S, db, ledger, pod)
+    assert rerun.built is not None and rerun.sizing.propulsion_match is not None
+    assert vtail_closed.sizing.propulsion_match is not None  # the set the wiring was routed for holds
+    assert rerun.sizing.propulsion_match.set_key == vtail_closed.sizing.propulsion_match.set_key
     assert rerun.sizing.estimated_wiring_kg == pytest.approx(ledger["wiring"])  # K7: the routed wiring is booked
     assert rerun.built.items["wiring"] == pytest.approx(ledger["wiring"])
     assert rerun.built.items[GEAR_NAME] == rerun.sizing.empty_mass_breakdown[GEAR_NAME]  # sizing's own gear (K7)
@@ -196,6 +212,62 @@ def test_size_from_cad_sizes_on_the_cad_ledger_with_routed_wiring(vtail_closed: 
     assert rerun.sizing.structure_source == vtail_closed.sizing.structure_source
     assert rerun.passes == vtail_closed.passes + 1 and rerun.sizing.built_mass_passes == rerun.passes
     assert "CAD re-run" in rerun.notes[-1] and rerun.pod_cap_m == vtail_closed.pod_cap_m
+    assert rerun.built.wiring_set == rerun.sizing.propulsion_match.set_key  # review minor 4: the set is carried
+
+
+# Gust-flutter diagnosis (2026-12-21, `.superpowers/.../diag-logs/g1_vtail-resize-probe.log`): the merged-tree
+# acceptance run's g1_vtail re-sized on its first CAD's ledger and switched sets (4S -> 2S), yet kept the 4S routed
+# wiring (0.2366 kg) where its own 2S set needs 0.318 kg (an 8 AWG motor feed at 41 A). The ledger below is that run's
+# (merge-logs/runs/g1_vtail, cad.json `as_built_ledger` at wing station 0.400) with the first CAD's routed wiring, the
+# item the re-size booked; the pod is the one its re-run note names (165.1 x 856.1 mm).
+G1_VTAIL_FIRST_CAD_LEDGER: dict[str, float] = {
+    "wing": 0.23580145866703306, "tail": 0.048655281358208236, "fuselage": 0.4863398924704859,
+    "tail_boom": 0.12231712575781804, "landing_gear": 0.2901332665468668, "glue_hardware": 0.07210299724466329,
+    "wiring": 0.23661866108785032}
+G1_VTAIL_FIRST_CAD_POD: tuple[float, float] = (0.16512392025611705, 0.8561062495543311)
+NO_SUCH_SET = (2, "a motor no catalogue lists", "a propeller no catalogue lists", None, None)
+
+
+def _own_wiring_kg(sizing: SizingOutput, db: Path) -> float:
+    """Sizing's wiring estimate for the set `sizing` matched, rebuilt from the record (the cost estimate's rebuild)."""
+    bom = select_bom(db, component_needs(sizing, G1_VTAIL_PUSHER_FW), A)
+    return math.fsum(run.mass_kg for run in estimate_wire_runs(sizing, G1_VTAIL_PUSHER_FW, bom.battery))
+
+
+def test_a_resize_that_changes_the_set_books_that_sets_own_wiring(db: Path) -> None:
+    host = size_as_built(G1_VTAIL_PUSHER_FW, {}, A, S, db)
+    assert host.sizing.propulsion_match is not None
+    rerun = size_from_cad(G1_VTAIL_PUSHER_FW, {}, A, S, db, G1_VTAIL_FIRST_CAD_LEDGER, G1_VTAIL_FIRST_CAD_POD)
+    match = rerun.sizing.propulsion_match
+    assert match is not None
+    if match.set_key == host.sizing.propulsion_match.set_key:  # the set it was routed for: the routed wiring (K7)
+        assert rerun.sizing.estimated_wiring_kg == pytest.approx(G1_VTAIL_FIRST_CAD_LEDGER["wiring"])
+    else:  # another set: its own estimate, never the other set's routed wiring
+        assert rerun.sizing.estimated_wiring_kg == pytest.approx(_own_wiring_kg(rerun.sizing, db))
+    assert rerun.built is not None
+    assert rerun.built.items["wiring"] == pytest.approx(rerun.sizing.estimated_wiring_kg)
+    assert rerun.built.wiring_set == match.set_key  # review minor 4: the booked wiring stands for this set
+
+
+def _routed_for(closed: ClosedDesign, wiring_set: Any) -> BuiltMass:
+    """`closed`'s kit ledger (no gear), its routed wiring HELD_SET_WIRING_STEP_KG over the estimate (`wiring_set`'s)."""
+    assert closed.built is not None
+    items = {key: mass for key, mass in closed.built.items.items() if key != GEAR_NAME}
+    return BuiltMass({**items, "wiring": items["wiring"] + HELD_SET_WIRING_STEP_KG}, closed.built.pod_diameter_m,
+                     closed.built.pod_length_m, closed.built.pod_anchor_m, wiring_set=wiring_set)
+
+
+def test_sizing_books_a_routed_wiring_only_for_the_set_it_was_routed_for(vtail_closed: ClosedDesign,
+                                                                         db: Path) -> None:
+    match = vtail_closed.sizing.propulsion_match
+    assert match is not None
+    own = _routed_for(vtail_closed, match.set_key)
+    same = size_aircraft(G1_VTAIL_PUSHER_FW, ROOT_AT_THE_LEVERS_END, A, own)
+    assert same.propulsion_match is not None and same.propulsion_match.set_key == match.set_key
+    assert same.estimated_wiring_kg == pytest.approx(own.items["wiring"])
+    other = size_aircraft(G1_VTAIL_PUSHER_FW, ROOT_AT_THE_LEVERS_END, A, _routed_for(vtail_closed, NO_SUCH_SET))
+    assert other.estimated_wiring_kg == pytest.approx(_own_wiring_kg(other, db))
+    assert other.estimated_wiring_kg != pytest.approx(own.items["wiring"])
 
 
 def _cycle_resolved(closed: ClosedDesign) -> ClosedDesign:
@@ -213,7 +285,8 @@ def test_size_from_cad_keeps_a_cycle_resolved_label(closed_g1: ClosedDesign, db:
     monkeypatch.setattr(closure, "_closed", lambda *args: _cycle_resolved(real_closed(*args)))
     built = closed_g1.built
     assert built is not None
-    rerun = size_from_cad(G1_ELECTRIC_FW, None, A, S, db, dict(built.items), (built.pod_diameter_m, built.pod_length_m))
+    rerun = size_from_cad(G1_ELECTRIC_FW, ROOT_AT_THE_LEVERS_END, A, S, db, dict(built.items),
+                          (built.pod_diameter_m, built.pod_length_m))
     assert rerun.sizing.structure_source == closure.CYCLE_RESOLVED_KIT_SOURCE
 
 
@@ -231,7 +304,8 @@ def test_size_from_cad_reports_the_resized_design_without_a_kit_past_the_group_2
     over = vtail_closed.sizing.model_copy(update={"mtow_kg": GROUP2_UPPER_KG + 0.25, "dod_group": 3})
     monkeypatch.setattr(closure, "size_aircraft", lambda *_: over)
     assert vtail_closed.built is not None
-    resized = size_from_cad(G1_VTAIL_PUSHER_FW, None, A, S, db, _moved_ledger(vtail_closed), _host_pod(vtail_closed))
+    resized = size_from_cad(G1_VTAIL_PUSHER_FW, ROOT_AT_THE_LEVERS_END, A, S, db, _moved_ledger(vtail_closed),
+                            _host_pod(vtail_closed))
     assert resized.sizing.mtow_kg == over.mtow_kg and resized.sizing.dod_group == 3
     assert resized.built is None and resized.sizing.structure_source == AS_BUILT_LEDGER_SOURCE  # re-review N1
     assert resized.sizing.built_pod_diameter_m is None and resized.sizing.kit_pod_anchor_m is None
@@ -498,7 +572,8 @@ def test_the_agent_node_keeps_the_first_design_when_the_rerun_loses_the_kit(vtai
     _scripted_cad(monkeypatch, [first, _cad(None, _host_pod(vtail_closed), "no kit: overwrap")], with_aero=False)
     monkeypatch.setattr(pipeline, "size_from_cad", lambda *_: _resized(vtail_closed))
     state: dict[str, Any] = {"requirements": G1_VTAIL_PUSHER_FW, "sizing_results": vtail_closed.sizing,
-                             "selected_bom": vtail_closed.bom, "out_dir": str(tmp_path), "sizing_overrides": {}}
+                             "selected_bom": vtail_closed.bom, "out_dir": str(tmp_path),
+                             "sizing_overrides": dict(ROOT_AT_THE_LEVERS_END)}
     update = nodes.build_aero_cad(state, nodes.AgentContext(llm=None, outputs_root=tmp_path, db_path=db))  # type: ignore[arg-type]
     assert update["sizing_results"] == vtail_closed.sizing and update["cad_artifacts"].as_built_ledger == first.as_built_ledger
     flag = update["cad_artifacts"].cad_rerun_flag
@@ -518,6 +593,7 @@ def test_execute_writes_the_resized_design_and_ignores_the_first_cads_leftovers(
     resized = _resized(vtail_closed)
     resized = replace(resized, notes=(*resized.notes, "CAD re-run: sized on the CAD ledger (test)"))
     monkeypatch.setattr(pipeline, "size_from_cad", lambda *_: resized)
+    monkeypatch.setattr(pipeline, "size_as_built", lambda *_: vtail_closed)  # run_design sizes at the defaults
     monkeypatch.setattr(pipeline, "aero_cad_available", lambda: True)
     monkeypatch.setattr(pipeline, "price_run", lambda *_: (None, None))
     run = pipeline.run_design(G1_VTAIL_PUSHER_FW, outputs_root=tmp_path / "o", db_path=db, with_aero_cad=True,
@@ -544,7 +620,8 @@ def test_the_agent_cad_node_reruns_and_hands_on_the_resized_design(vtail_closed:
     _scripted_cad(monkeypatch, [moved, agrees])
     monkeypatch.setattr(pipeline, "size_from_cad", lambda *_: _resized(vtail_closed))
     state: dict[str, Any] = {"requirements": G1_VTAIL_PUSHER_FW, "sizing_results": vtail_closed.sizing,
-                             "selected_bom": vtail_closed.bom, "out_dir": str(tmp_path), "sizing_overrides": {}}
+                             "selected_bom": vtail_closed.bom, "out_dir": str(tmp_path),
+                             "sizing_overrides": dict(ROOT_AT_THE_LEVERS_END)}
     ctx = nodes.AgentContext(llm=None, outputs_root=tmp_path, db_path=db, with_aero_cad=True)
     update = nodes.build_aero_cad(state, ctx)  # type: ignore[arg-type]
     assert update["sizing_results"].mtow_kg == vtail_closed.sizing.mtow_kg + RESIZED_STEP_KG

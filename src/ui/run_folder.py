@@ -19,6 +19,7 @@ from typing import Any, Final, Literal, Mapping, Optional, TypeVar
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from src.agent.critic_text import gates_with_flight_gust
 from src.fs_atomic import write_text_atomic
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM
@@ -295,6 +296,8 @@ def load_run_view(run_dir: Path) -> AgentRunView:
     status = summary_status(summary)
     facts: Mapping[str, Any] = summary or {}
     log, gates = _last_gates(run_dir)
+    fcs = load_stage(run_dir, "fcs.json", FCSArtifacts, FCS_PATH_FIELDS)
+    fabrication = load_stage(run_dir, "fabrication.json", FabricationSettings)
     report_name = _optional_text(facts.get("report"))
     return AgentRunView(
         status=status, message=FAILED_RUN_MESSAGE if status == STATUS_ERROR else None,
@@ -303,15 +306,14 @@ def load_run_view(run_dir: Path) -> AgentRunView:
         bom=load_stage(run_dir, "bom.json", SelectedBOM),
         aero=load_stage(run_dir, "aero.json", AeroStabilityOutput),
         cad=load_stage(run_dir, "cad.json", CADArtifacts, CAD_PATH_FIELDS),
-        fcs=load_stage(run_dir, "fcs.json", FCSArtifacts, FCS_PATH_FIELDS),
+        fcs=fcs,
         iterations=_count(facts.get("iterations")), warnings=_strings(facts.get("warnings")),
-        assumptions=(*_retired_payload_notes(run_dir), *_strings(facts.get("assumption_notes"))), gates=gates,
-        critic_log=log,
+        assumptions=(*_retired_payload_notes(run_dir), *_strings(facts.get("assumption_notes"))),
+        gates=gates_with_flight_gust(gates, fcs), critic_log=log,  # a passing gust run's row too (Task 16)
         report_path=run_dir / report_name if report_name else None, used_llm=bool(facts.get("used_llm", False)),
         design_assumptions=(load_stage(run_dir, "assumptions.json", DesignAssumptions)
                             or DEFAULT_ASSUMPTIONS),
-        fabrication=(load_stage(run_dir, "fabrication.json", FabricationSettings)
-                     or DEFAULT_FABRICATION),
+        fabrication=fabrication or DEFAULT_FABRICATION, fabrication_recorded=fabrication is not None,
         explorer_mode=_optional_text(facts.get("explorer_mode")) or "none",
         options=_dicts(read_json(run_dir / "options.json")),
         options_explanation=_optional_text(facts.get("options_explanation")),

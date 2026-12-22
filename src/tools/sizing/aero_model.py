@@ -11,6 +11,8 @@ import aerosandbox as asb
 import numpy as np
 
 from src.schemas.requirements import EPP_WING
+from src.tools.aero_cad.airfoil_geometry import load_airfoil
+from src.tools.aero_cad.root_blend import blend_span_weight, check_root_scale, scaled_section
 from src.tools.sizing.layouts import BoomSet
 
 RE_LOW_MAX: Final[float] = 3e5  # below: SD7037
@@ -109,6 +111,59 @@ def profile_drag_cd(name: str, reynolds: float, laminar_fraction: Optional[float
     return float(np.min(aero["CD"]))
 
 
+def _neuralfoil_cd_min(foil: asb.Airfoil, reynolds: float, laminar_fraction: Optional[float]) -> float:
+    """`profile_drag_cd`'s sweep on any airfoil: free transition when `laminar_fraction` is None, else forced at it."""
+    tripped: dict[str, float] = ({} if laminar_fraction is None
+                                 else {"xtr_upper": laminar_fraction, "xtr_lower": laminar_fraction})
+    aero: dict = foil.get_aero_from_neuralfoil(alpha=ALPHA_SWEEP_DEG, Re=reynolds, mach=POLAR_MACH, **tripped)
+    return float(np.min(aero["CD"]))
+
+
+@lru_cache(maxsize=64)
+def _scaled_cd_min(name: str, reynolds: float, laminar_fraction: Optional[float], thickness_scale: float) -> float:
+    """Minimum profile drag of the repanelled section `name` with its thickness scaled (`root_blend.scaled_section`;
+    the repanelled base itself at 1.0)."""
+    return _neuralfoil_cd_min(scaled_section(load_airfoil(name), thickness_scale).to_asb(), reynolds,
+                              laminar_fraction)
+
+
+def section_cd_min(name: str, reynolds: float, laminar_fraction: Optional[float],
+                   thickness_scale: float = 1.0) -> float:
+    """Minimum 2D profile drag of `name` with its thickness scaled by `thickness_scale` about its camber line: exactly
+    `profile_drag_cd` at 1.0, else the same NeuralFoil sweep on `root_blend.scaled_section` of the repanelled section.
+    Memoised (both paths)."""
+    if thickness_scale == 1.0:
+        return profile_drag_cd(name, reynolds, laminar_fraction)
+    return _scaled_cd_min(name, reynolds, laminar_fraction, thickness_scale)
+
+
+def wing_profile_drag_delta(name: str, reynolds: float, laminar_fraction: Optional[float], root_scale: float,
+                            taper_ratio: float) -> float:
+    """The blended root's addition to the wing's profile drag coefficient (spec addendum, "The blended root section";
+    a flagged call: cd is linear in the scale between the two NeuralFoil polars, and the root polar holds over the
+    blend's chord-weighted span fraction): (cd_min(s_root) - cd_min(1)) x `blend_span_weight(taper_ratio)`. Both
+    polars are taken on the repanelled section, so the difference carries no repanelling offset against the base
+    polar (up to 9e-6 on mh32 at Re 1.97e5, probed in Task 6e). 0.0 exactly at a scale of 1."""
+    check_root_scale(root_scale)
+    if root_scale == 1.0:
+        return 0.0
+    rise: float = (_scaled_cd_min(name, reynolds, laminar_fraction, root_scale)
+                   - _scaled_cd_min(name, reynolds, laminar_fraction, 1.0))
+    return rise * blend_span_weight(taper_ratio)
+
+
+HELMBOLD_DENOMINATOR_OFFSET: Final[float] = 2.0  # a = 2 pi AR / (2 + sqrt(AR^2 + 4))
+HELMBOLD_SQUARE_OFFSET: Final[float] = 4.0
+
+
+def helmbold_lift_slope(aspect_ratio: float) -> float:
+    """Finite-wing lift-curve slope per rad (Helmbold, low sweep); the aspect ratio must be finite and positive."""
+    if not (math.isfinite(aspect_ratio) and aspect_ratio > 0.0):
+        raise ValueError(f"The aspect ratio must be a finite positive number, got {aspect_ratio!r}.")
+    root = math.sqrt(aspect_ratio**2 + HELMBOLD_SQUARE_OFFSET)
+    return 2.0 * math.pi * aspect_ratio / (HELMBOLD_DENOMINATOR_OFFSET + root)
+
+
 def air_properties(altitude_m: float, temperature_offset_c: float = 0.0) -> tuple[float, float]:
     """(density kg/m^3, dynamic viscosity Pa*s) at altitude in an ISA atmosphere shifted by temperature_offset_c
     (an ISA+20 day is 20 degC warmer at every altitude, at the same pressure)."""
@@ -158,6 +213,12 @@ def fuselage_drag_area_m2(length_m: float, diameter_m: float, fuselage_reynolds:
     return turbulent_skin_friction(fuselage_reynolds) * form_factor * wetted
 
 
+def fuselage_drag_ratio(length_m: float, diameter_m: float, reynolds: float, wing_area_m2: float) -> float:
+    """The pod's drag area over the wing area (before the misc factor): Cf(Re on its length) x FF(fineness) x its
+    wetted area (a tapered pod, FUSELAGE_WETTED_FACTOR of the cylinder) / S_wing."""
+    return fuselage_drag_area_m2(length_m, diameter_m, reynolds) / wing_area_m2
+
+
 def parasite_drag_coefficient(
     wing_area_m2: float,
     tail_area_m2: float,
@@ -168,11 +229,14 @@ def parasite_drag_coefficient(
     booms: Sequence[BoomSet],
     rotor_count: int,
     rotor_diameter_m: float,
+    wing_profile_delta: float = 0.0,
 ) -> float:
     """CD0 referenced to wing area: lifting surfaces + fuselage + boom tubes + stopped lift rotors, times misc
-    factor. The booms see the fuselage's Reynolds number per metre, applied to their own length."""
-    lifting: float = profile_cd * (wing_area_m2 + tail_area_m2) / wing_area_m2
-    fuselage: float = fuselage_drag_area_m2(fuselage_length_m, fuselage_diameter_m, fuselage_reynolds) / wing_area_m2
+    factor. The booms see the fuselage's Reynolds number per metre, applied to their own length.
+    `wing_profile_delta` is the blended root's addition to the wing's profile drag (`wing_profile_drag_delta`,
+    referenced to the wing area; the tails keep the base polar)."""
+    lifting: float = profile_cd * (wing_area_m2 + tail_area_m2) / wing_area_m2 + wing_profile_delta
+    fuselage: float = fuselage_drag_ratio(fuselage_length_m, fuselage_diameter_m, fuselage_reynolds, wing_area_m2)
     reynolds_per_m: float = fuselage_reynolds / fuselage_length_m
     boom_drag: float = sum(boom_drag_area_ratio(b, reynolds_per_m, wing_area_m2) for b in booms)
     rotors: float = rotor_count * STOPPED_ROTOR_DRAG_COEFF * rotor_diameter_m**2 / wing_area_m2

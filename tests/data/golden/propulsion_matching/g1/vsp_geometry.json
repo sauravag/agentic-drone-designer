@@ -10,46 +10,46 @@
  {
   "name": "Wing",
   "parms": {
-   "XForm.X_Rel_Location": 0.244176128,
-   "XForm.Z_Rel_Location": 0.0290685867,
+   "XForm.X_Rel_Location": 0.243356667,
+   "XForm.Z_Rel_Location": 0.0289710318,
    "XSec_1.Dihedral": 3.0,
-   "XSec_1.Root_Chord": 0.196409021,
-   "XSec_1.Span": 0.883840593,
+   "XSec_1.Root_Chord": 0.19542112,
+   "XSec_1.Span": 0.879395042,
    "XSec_1.Sweep": 0.0,
-   "XSec_1.Tip_Chord": 0.0982045103
+   "XSec_1.Tip_Chord": 0.0977105602
   },
   "type": "Wing"
  },
  {
   "name": "HTail",
   "parms": {
-   "XForm.X_Rel_Location": 0.745431409,
+   "XForm.X_Rel_Location": 0.742929262,
    "XForm.Z_Rel_Location": 0.0,
    "XSec_1.Dihedral": 0.0,
-   "XSec_1.Root_Chord": 0.123857721,
-   "XSec_1.Span": 0.198172353,
+   "XSec_1.Root_Chord": 0.123131215,
+   "XSec_1.Span": 0.197009943,
    "XSec_1.Sweep": 0.0,
-   "XSec_1.Tip_Chord": 0.0743146324
+   "XSec_1.Tip_Chord": 0.0738787288
   },
   "type": "Wing"
  },
  {
   "name": "VTail",
   "parms": {
-   "XForm.X_Rel_Location": 0.730258838,
+   "XForm.X_Rel_Location": 0.727845689,
    "XForm.Z_Rel_Location": 0.0,
    "XSec_1.Dihedral": 0.0,
-   "XSec_1.Root_Chord": 0.198172353,
-   "XSec_1.Span": 0.237806824,
+   "XSec_1.Root_Chord": 0.197009943,
+   "XSec_1.Span": 0.236411932,
    "XSec_1.Sweep": 0.0,
-   "XSec_1.Tip_Chord": 0.118903412
+   "XSec_1.Tip_Chord": 0.118205966
   },
   "type": "Wing"
  },
  {
   "name": "TailBoom",
   "parms": {
-   "XForm.X_Rel_Location": 0.732528384,
+   "XForm.X_Rel_Location": 0.730070001,
    "XForm.Z_Rel_Location": 0.0
   },
   "type": "Pod"

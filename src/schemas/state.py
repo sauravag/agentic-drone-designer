@@ -2,7 +2,7 @@
 
 import math
 from collections.abc import Sequence
-from typing import Annotated, Final, Literal, Optional, TypedDict
+from typing import Annotated, Final, Literal, NotRequired, Optional, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -14,6 +14,7 @@ from src.schemas.cost import CostEstimate
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import AirframeLayout, OperationalRequirements
+from src.schemas.structure import StructureChecks
 
 Positive = Annotated[float, Field(gt=0)]
 NonNegative = Annotated[float, Field(ge=0)]
@@ -21,14 +22,29 @@ Finite = Annotated[float, Field(allow_inf_nan=False)]
 
 
 FailureKind = Literal["mass_spiral", "beyond_group3", "neither_powertrain", "no_propulsion_match", "avionics_wiring",
-                      "other"]  # why a stage failed, from the exception's type (never its message)
+                      "wing_capacity", "other"]  # why a stage failed, from the exception's type (never its message)
+
+
+class WingCapacityFailure(TypedDict):
+    """A stage failed because the wing spar is refused at the root (Task 6g): the refusal's cause, the bending
+    multiplier of a strength refusal, the needed / available ratio of a geometric one, the pod the spar was selected at
+    (from its joint) and the mass it was selected for (None where the refusal names none), and whether the sizing's
+    mass iteration diverged on it."""
+    cause: Optional[str]
+    multiplier: Optional[float]
+    shortfall: Optional[float]
+    pod_m: Optional[float]
+    refused_at_kg: NotRequired[Optional[float]]
+    diverged: NotRequired[bool]
 
 
 class StageError(TypedDict):
-    """A tool node that failed this iteration: the stage, the user-facing message and the kind of failure."""
+    """A tool node that failed this iteration: the stage, the user-facing message and the kind of failure (with the
+    wing spar refusal's record when the kind is "wing_capacity")."""
     stage: str
     message: str
     failure_kind: FailureKind
+    wing_capacity: NotRequired[WingCapacityFailure]
 
 
 NO_KIT_PREFIX: Final[str] = "No laser kit: "  # CADArtifacts.kit_warning when the packer could not build a kit
@@ -94,6 +110,23 @@ def effective_tail_areas(surfaces: Sequence[TailSurface]) -> tuple[float, float]
     return horizontal, vertical
 
 
+class OverwrapPodGrowth(_Frozen):
+    """The pod growth the centreline overwrap drives (Task 6f2): the kit pod search's pod with the overwrap's fit
+    between the wing-box plates checked (`pod_m`, the built pod) and unchecked (`pod_without_m`), and what the growth
+    costs: pod mass (the kit pod model's areal density over the wetted area the growth adds) and CD0 (sizing's
+    fuselage drag term). Both pods are the default-station kit's (`as_built.pod_growth`)."""
+
+    pod_without_m: Positive
+    pod_m: Positive
+    mass_kg: float = Field(ge=0.0)
+    cd0_delta: float = Field(ge=0.0)
+
+    @property
+    def growth_m(self) -> float:
+        """How much wider the overwrap made the pod (what 6g's critic reads)."""
+        return self.pod_m - self.pod_without_m
+
+
 class SizingOutput(_Frozen):
     # --- SRS §4.1 fields ---
     mtow_kg: Positive
@@ -117,6 +150,9 @@ class SizingOutput(_Frozen):
     v_stall_takeoff_ms: Optional[Positive] = None
     v_loiter_ms: Positive
     v_cruise_ms: Optional[Positive] = None  # requested cruise speed; None in records that predate it
+    # The requirement's service ceiling (m above sea level): the altitude of the TN 4197 flutter estimate (Task 9,
+    # `structure_checks.flutter_altitude_m`). None in records that predate it (the requirement default applies).
+    service_ceiling_m: Optional[Positive] = None
     # lift coefficients the sizing L/D assumed at cruise and loiter (the L/D gate evaluates VSPAERO at the same CLs)
     cl_cruise: Optional[Positive] = None  # None in records that predate the same-CL L/D gate
     cl_loiter: Optional[Positive] = None
@@ -187,6 +223,15 @@ class SizingOutput(_Frozen):
     built_mass_passes: Optional[int] = Field(None, ge=1)
     structure_source: Optional[Literal["kit", "kit (cycle-resolved; model breakdown)", "model estimate",
                                        "re-sized on the as-built ledger; no kit"]] = None
+    # The wing root's thickness scale the design was sized with (`knobs.ROOT_THICKNESS_SCALE_KEY`; the blend law in
+    # `aero_cad.root_blend`). 1.0, the base section everywhere, in records that predate it.
+    root_thickness_scale: float = Field(1.0, ge=1.0)
+    # The pod growth the centreline overwrap drove in the kit pod search, with its cost (Task 6f2; the closure sets it).
+    # None, and left out of the record, when the overwrap did not widen the pod, so records without it are unchanged.
+    overwrap_pod_growth: Optional[OverwrapPodGrowth] = Field(None, exclude_if=lambda value: value is None)
+    # The V_C gust (m/s EAS) the design is rated to when it cannot carry AEP-83's 15.2 m/s within its limits (Task 6
+    # fix round 1, user decision A; `knobs.GUST_RATING_KEY`). None, and left out of the record, for the full standard.
+    gust_rating_ms: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def _mass_closure(self) -> "SizingOutput":
@@ -289,6 +334,19 @@ class CADArtifacts(_Frozen):
     # records saved before it existed. needs_folding_prop: shown with or without a kit (False in older records).
     prop_strike: Optional[str] = None
     needs_folding_prop: bool = False
+    # The kit's spar insert lines joined with "; " (`cad_packer.spar_insert_note`: bonding lines, an unverified-bond
+    # warning, an EPP spar's insertion); None without a kit, without an insert or sleeve, and in older records.
+    spar_insert_note: Optional[str] = None
+    # The wing spar refusal that left the design without a kit (Task 6g's gate, `spar_insert_plan.refusal_capacity`):
+    # the bending capacity the deepest fitting tube with its bonded inserts still needs (a strength refusal), the
+    # refusal's cause, and the needed / available ratio of a geometric refusal. None (left out of the record) with a
+    # kit, for any other refusal and in older records.
+    wing_capacity_multiplier: Optional[float] = Field(None, exclude_if=lambda value: value is None)
+    wing_capacity_cause: Optional[str] = Field(None, exclude_if=lambda value: value is None)
+    wing_capacity_shortfall: Optional[float] = Field(None, exclude_if=lambda value: value is None)
+    # The kit's wing gust cases, tail gust loads and flutter estimates (`Kit.structure`, Task 10). None (left out of
+    # the record) without a kit and in records saved before it.
+    structure_checks: Optional[StructureChecks] = Field(None, exclude_if=lambda value: value is None)
 
 
 class PlantCaseResult(_Frozen):
@@ -303,6 +361,44 @@ class PlantCaseResult(_Frozen):
     roll_steady_state_error: Optional[NonNegative] = None
     pitch_steady_state_error: Optional[NonNegative] = None
     error: Optional[str] = None  # set when the flight crashed; the metrics are then 0
+
+
+# The error text of a gust case the flight never reached (`gust_flight`); the critic's gate text reads it.
+NOT_FLOWN: Final[str] = "not flown"
+
+
+class GustCaseResult(_Frozen):
+    """One SITL gust case on one plant (gust_flight.GustCaseScore). It fails only on safety (user ruling
+    2026-12-19): bank or pitch outside the flown limits, or a stall still there at the end of the window; the alpha
+    peak and the recovery times are reported, never gated."""
+
+    plant: str  # nominal, hot or sluggish
+    case: str  # vertical_gust, lateral_gust or crosswind
+    peak_bank_deg: float
+    peak_pitch_deg: float
+    min_pitch_deg: float
+    max_alpha_deg: float  # in-pulse peak (reported)
+    stalled: bool  # true alpha still above the stall alpha at the end of the window
+    track_recovery_s: float  # reported
+    altitude_recovery_s: float  # reported
+    passed: bool
+    error: Optional[str] = None  # not flown or not scoreable: the case fails and the metrics are 0
+    detail: Optional[str] = Field(None, exclude_if=lambda value: value is None)  # a limit failure on a cut window
+    # The limits this case was judged against (the plant's flown ROLL_LIMIT_DEG, PTCH_LIM_MAX/MIN_DEG and its lift
+    # table's CL_max alpha); None on a record saved before they were kept.
+    roll_limit_deg: Optional[float] = Field(None, exclude_if=lambda value: value is None)
+    pitch_max_deg: Optional[float] = Field(None, exclude_if=lambda value: value is None)
+    pitch_min_deg: Optional[float] = Field(None, exclude_if=lambda value: value is None)
+    stall_alpha_deg: Optional[float] = Field(None, exclude_if=lambda value: value is None)
+    # The characterisation gust_flight reports and never gates (AEP-83 UL47.4 "characterise"; GustCaseScore): the
+    # alpha peak after the pulse and its time above the stall alpha, and whether the track and altitude settled within
+    # the window with their residual excursions. None on a record saved before they were kept.
+    post_pulse_peak_alpha_deg: Optional[float] = Field(None, exclude_if=lambda value: value is None)
+    time_above_stall_s: Optional[float] = Field(None, exclude_if=lambda value: value is None)
+    track_settled: Optional[bool] = Field(None, exclude_if=lambda value: value is None)
+    track_residual_m: Optional[float] = Field(None, exclude_if=lambda value: value is None)
+    altitude_settled: Optional[bool] = Field(None, exclude_if=lambda value: value is None)
+    altitude_residual_m: Optional[float] = Field(None, exclude_if=lambda value: value is None)
 
 
 class FCSArtifacts(_Frozen):
@@ -323,6 +419,13 @@ class FCSArtifacts(_Frozen):
     # worst over the plants that completed a flight; a crashed plant governs and is listed with its error
     governing_case: str = "nominal"
     perturbation_cases: tuple[PlantCaseResult, ...] = ()
+    # The shipped attempt's gust cases, every plant x case; empty and None when the gusts were not flown (a record
+    # saved before them, or a run with them off). Left out of the record then, so older outputs are unchanged.
+    gust_cases: tuple[GustCaseResult, ...] = Field((), exclude_if=lambda value: not value)
+    gust_passed: Optional[bool] = Field(None, exclude_if=lambda value: value is None)
+    # The V_C gust a gust-rated design flew instead of AEP-83 UL5.3's (its `SizingOutput.gust_rating_ms`, user ruling
+    # 2026-12-20). None, and left out of the record, for the standard's gust and in records saved before it.
+    gust_rating_flown_ms: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
 
 
 class RunLineage(_Frozen):

@@ -201,12 +201,15 @@ def test_hand_limit_boxes_show_the_defaults_and_form_keeps_them_unedited(tmp_pat
     assert edited is not None and edited.hand_launch_max_stall_speed_ms == 7.0
 
 
-# The G1 V-tail example as the quick run sizes it (size_as_built, no Jetson, no CAD). Payload placement Phase A moved
-# it 4.857 -> 4.844 kg (its 1 kg Custom payload went inside the pod). Task 11c: the example carries the NextVision
-# Raptor (0.64 kg, an external chin gimbal; user decision 2026-12-17), and it closes on its kit since the WR-01
-# fallbacks for a shallow root: 3.6769 kg. A full run's CAD re-run sizes on the built kit on top of this figure, so the
-# README's reference table can show a different MTOW for the same example.
-G1_VTAIL_REFERENCE_MTOW_KG: Final[float] = 3.6769
+# The G1 V-tail example as sized by size_as_built (no Jetson). Task 6c2: 4.857 -> 4.868, the overwrap lap grew
+# 32.0 -> 43.6 mm: overwrap joiner lap sized on the DP460 composite row, 6.89 MPa, not the aluminium round-down
+# 15 MPa (user decision 2026-12-17). Gust-flutter Task 17: 4.868 -> 5.1286, the V_C wing gust (Task 6) gives the
+# 16x14 root a 14x12 insert and the 14x12 member a 12x10 insert (it closes cycle-resolved on its kit). Payload placement
+# (master) moved it 4.857 -> 4.844 kg (its 1 kg Custom payload inside the pod), then Task 11c to the NextVision Raptor
+# (0.64 kg, an external chin gimbal), 3.6769 kg on its kit. Master merge: the Raptor V-tail under the V_C gust settles
+# on its kit at 3.7713 kg (merge-logs/probe-refs.log). A full run's CAD re-run sizes on the built kit on top of this
+# figure, so the README's reference table can show a different MTOW for the same example.
+G1_VTAIL_REFERENCE_MTOW_KG: Final[float] = 3.7713
 
 
 def test_vtail_example_from_the_picker_sizes_to_its_reference_mtow(tmp_path: Path,

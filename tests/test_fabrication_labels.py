@@ -20,7 +20,7 @@ from src.tools.fabrication.kit_labels import (
 )
 from src.tools.fabrication.nesting import MM_PER_M, nest
 from src.tools.fabrication.stroke_font import GLYPHS, text_strokes, text_width
-from tests.test_fabrication_kit import _build
+from tests.cad_helpers import _build
 
 S = DEFAULT_FABRICATION
 EXTENT_TOL_MM = 1e-6

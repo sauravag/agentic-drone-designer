@@ -14,7 +14,7 @@ mission (`tests.reference_designs.RAPTOR_EPP_HAND`), unchanged.
 """
 
 import time
-from typing import Final
+from typing import Final, Optional
 
 import pytest
 
@@ -26,7 +26,7 @@ from src.tools.sizing import epp_mass
 from src.tools.sizing.mission_solver import size_aircraft
 from src.tools.structures import foam_impact, spar_tube
 from src.ui.examples import G1_HAND_LAUNCH
-from tests.reference_designs import RAPTOR_EPP_HAND
+from tests.reference_designs import RAPTOR_EPP_HAND, RAPTOR_EPP_PUSHER_RATING_MS, rated
 
 FLOAT_NOISE_REL: Final[float] = 1e-9
 # Step 1 re-baseline (kit-fix spec §5.1): every value below moved with the heavier design (module docstring).
@@ -36,25 +36,29 @@ FLOAT_NOISE_REL: Final[float] = 1e-9
 # rest below (docs/superpowers/plans/2026-12-02-kit-fix-rebaseline-notes.md, "Step 2 interim").
 # Task 6 fix round 2 (ruling K-35): pickers take the lightest passing stock, so the new 6 and 8 mm rods no longer
 # displace the 8x6 mm tail tube (round 1 had MTOW 3.5872 kg on a 6 mm rod); every value is back to K-26's.
-BASELINE_MTOW_KG: Final[float] = 3.5631727408905123  # K-35 lightest stock
-BASELINE_BREAKDOWN_KG: Final[dict[str, float]] = {  # K-35 lightest stock
-    "wing": 0.71260128459932, "tail": 0.324862735104883, "foam_blocks": 0.08534745395191462,
-    "fuselage": 0.23922892220778855, "tail_boom": 0.0560664101874448,
+# Gust-flutter Task 17 re-baseline (notes, Re-baseline record, group (b)): under the full V_C wing gust (Task 6) the
+# Raptor EPP pusher does not size; it is sized at its 10.1 m/s gust rating (decision A), and the values below are that
+# design's (task17-logs/b-epp-performance-probe.log): the rated V_C gust loads the spar (root torque at the gust q) and
+# Task 7's gust-sized tail spars grow the tail (K-35 values before: MTOW 3.5632 kg, root torque 1.389 N·m).
+BASELINE_MTOW_KG: Final[float] = 3.611461174291412  # rated 10.1 m/s
+BASELINE_BREAKDOWN_KG: Final[dict[str, float]] = {  # rated 10.1 m/s
+    "wing": 0.7247212489405457, "tail": 0.3551018745119292, "foam_blocks": 0.08599043728971459,
+    "fuselage": 0.24140858458221554, "tail_boom": 0.05672149804566519,
 }
 # (OD, ID, y_start, y_end) of each wing spar member, the socket (OD, ID), and the spar's root torque, mass,
-# tip deflection and reversal speed (K-35 lightest stock)
+# tip deflection and reversal speed (rated 10.1 m/s)
 BASELINE_SEGMENTS: Final[tuple[tuple[float, float, float, float], ...]] = (
-    (0.018, 0.016, 0.05196499757844322, 0.7091744685134801),
-    (0.016, 0.014, 0.7091744685134801, 0.9056361267371297),
-    (0.014, 0.012, 0.9056361267371297, 1.1020977849607791),
-    (0.012, 0.010, 1.1020977849607791, 1.2985594431844287),
-    (0.010, 0.008, 1.2985594431844287, 1.4449493882825815),
+    (0.018, 0.016, 0.05219868981935193, 0.728690652336907),
+    (0.016, 0.014, 0.728690652336907, 0.9251523105605568),
+    (0.014, 0.012, 0.9251523105605568, 1.1216139687842064),
+    (0.012, 0.010, 1.1216139687842064, 1.3180756270078562),
+    (0.010, 0.008, 1.3180756270078562, 1.4547074801942952),
 )
 BASELINE_SOCKET: Final[tuple[float, float]] = (0.020, 0.018)
-BASELINE_ROOT_TORQUE_NM: Final[float] = 1.3890788229337336  # K-35 lightest stock
-BASELINE_SPAR_MASS_KG: Final[float] = 0.24082006758904254  # K-35 lightest stock
-BASELINE_TIP_DEFLECTION_M: Final[float] = 0.03334569080573104  # K-35 lightest stock
-BASELINE_REVERSAL_MS: Final[float] = 30.15279370686009  # K-35 lightest stock
+BASELINE_ROOT_TORQUE_NM: Final[float] = 2.6251020604300637  # rated 10.1 m/s: the gust's q and lift
+BASELINE_SPAR_MASS_KG: Final[float] = 0.2433171808603702  # rated 10.1 m/s
+BASELINE_TIP_DEFLECTION_M: Final[float] = 0.03437178240415053  # rated 10.1 m/s
+BASELINE_REVERSAL_MS: Final[float] = 29.928393084961908  # rated 10.1 m/s
 BASELINE_PAD_M: Final[float] = 0.0225  # K-26 sourced belly sink
 BASELINE_NOSE_M: Final[float] = 0.040  # K-26 sourced belly sink
 # Timing guard: EPP sizing within this multiple of the built-up equivalent, plus a constant for machine jitter
@@ -64,12 +68,14 @@ EPP_TIME_SLACK_S: Final[float] = 1.0
 
 @pytest.fixture(scope="module")
 def epp_sized() -> SizingOutput:
-    return size_aircraft(RAPTOR_EPP_HAND)
+    # Gust-flutter Task 17: the Raptor EPP pusher sizes at its gust rating only (Task 6 decision A; reference_designs)
+    return size_aircraft(RAPTOR_EPP_HAND, rated(RAPTOR_EPP_PUSHER_RATING_MS))
 
 
 def _wing_spar(s: SizingOutput) -> spar_tube.WingSpar:
     wing = epp_mass.wing_spar_inputs(s.mtow_kg, s.wing_area_m2, s.wingspan_m, s.aspect_ratio, s.fuselage_diameter_m,
-                                     s.v_cruise_ms, s.airfoil, v_stall_ms=s.v_stall_ms, v_loiter_ms=s.v_loiter_ms)
+                                     s.v_cruise_ms, s.airfoil, v_stall_ms=s.v_stall_ms, v_loiter_ms=s.v_loiter_ms,
+                                     gust_rating_ms=s.gust_rating_ms)  # Task 17: the rated design's spar
     return spar_tube.epp_wing_spar(wing, DEFAULT_FABRICATION)
 
 
@@ -109,15 +115,16 @@ def _clear_epp_caches() -> None:
     wing_stiffness.strip_moments_nm.cache_clear()
 
 
-def _timed_sizing(req: OperationalRequirements) -> float:
-    start = time.perf_counter()
-    size_aircraft(req)
-    return time.perf_counter() - start
+def _timed_sizing(req: OperationalRequirements, knobs: Optional[dict[str, float]] = None) -> float:
+    """CPU seconds, not wall-clock: a loaded host stretches wall time unevenly between the two runs."""
+    start = time.process_time()
+    size_aircraft(req, knobs)
+    return time.process_time() - start
 
 
 def test_epp_sizing_is_within_a_small_multiple_of_built_up_sizing() -> None:
     size_aircraft(G1_HAND_LAUNCH)  # warm the shared tables and airfoil caches first
     built_up_s = _timed_sizing(G1_HAND_LAUNCH)
     _clear_epp_caches()  # time the EPP selections cold, not from a previous test's memo
-    epp_s = _timed_sizing(RAPTOR_EPP_HAND)
+    epp_s = _timed_sizing(RAPTOR_EPP_HAND, rated(RAPTOR_EPP_PUSHER_RATING_MS))
     assert epp_s < EPP_TIME_RATIO_MAX * built_up_s + EPP_TIME_SLACK_S, (epp_s, built_up_s)

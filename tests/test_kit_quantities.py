@@ -15,8 +15,8 @@ from src.tools.cost import CostEstimateError
 from src.tools.fabrication.kit_export import export_kit, remove_kit_files
 from src.tools.fabrication.kit_quantities import OVERWRAP_LAP_SIDES, kit_quantities
 from src.tools.fabrication.nesting import nest
-from tests.cad_helpers import epp_case
-from tests.test_fabrication_kit import _build
+from tests.cad_helpers import RAPTOR_EPP_PUSHER_RATING_MS, epp_case
+from tests.cad_helpers import _build
 
 S = DEFAULT_FABRICATION
 
@@ -68,17 +68,18 @@ def test_g1_kit_lines_with_the_default_price_list(kit):
     assert [ln.label for ln in lines.values() if not ln.is_priced] == ["Carbon rod 2 mm"]
     assert all(ln.group == "airframe" and ln.cost_basis in (None, "kit") for ln in lines.values())
     # Task 7: g1's anti-rotation pins moved to the 3 mm rod (K-42), so the 4 mm rod line shrank to its other uses
-    # Payload placement Phase A (Tasks 3-4): with the pod 0.884 -> 1.040 m long for the internal LiDAR, the tail boom
-    # TB-1 shortens 0.2254 -> 0.1318 m and the fin spar TS-V 0.2189 -> 0.1941 m (the 4 mm rod's other uses unchanged).
-    # Task 11c: saved g1 on the Raptor: the 4 mm rod is its outboard spar step SP-R5/SP-L5 (2 x 0.1644 m); the tail
-    # spars are 3 mm
-    assert lines["Carbon rod 4 mm"].cost_low_usd == pytest.approx(0.32880481060116334 * 4.31)
+    # Task 17 re-pin: 0.264260 m x 4.31 USD/m -> 0.392588 m (1.13896 -> 1.69205 USD). Task 10's tail flutter moves
+    # saved g1's htail spar from the 3 mm to the 4 mm rod and its fin from the 4 mm rod to a 6x4 tube (Task 6 moved
+    # it 1.1390 -> 1.1169 first); measured, task17-logs/full2/shard_ar.log. Master merge: saved g1 on the Raptor (Task
+    # 11c: the 4 mm rod its outboard spar step, 0.3288 m x 4.31 on master) at root x1.06 under the gust and the flutter
+    # tails: 0.503541 m x 4.31 USD/m (measured, merge-logs/batch2.log)
+    assert lines["Carbon rod 4 mm"].cost_low_usd == pytest.approx(2.170261876709538)
     assert lines["Carbon rod 3 mm"].is_priced
     assert lines["Glue allowance"].cost_low_usd == pytest.approx(27.78)
 
 
 def test_epp_foam_is_grouped_by_kind(catalog):
-    case = epp_case(catalog, "single_boom_vtail_pusher", S)
+    case = epp_case(catalog, "single_boom_vtail_pusher", S, gust_rating_ms=RAPTOR_EPP_PUSHER_RATING_MS)
     assert case.kit is not None, case.refusal
     q = kit_quantities(case.kit, S, nest(case.kit.parts, S))
     for use in q.foam:

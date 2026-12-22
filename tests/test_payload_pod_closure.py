@@ -21,7 +21,7 @@ from src.tools.database.seed_data import seed_database  # noqa: E402
 from src.tools.fabrication.kit_pod import POD_DIAMETER_TOLERANCE_M  # noqa: E402
 from src.tools.sizing.mass_model import pod_shell_kg  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
-from tests.reference_designs import G1_ELECTRIC_FW, G2_ELECTRIC_VTOL, G3_HYBRID_VTOL  # noqa: E402
+from tests.reference_designs import G1_ELECTRIC_FW, G1_VTAIL_PUSHER_FW, G2_ELECTRIC_VTOL, G3_HYBRID_VTOL  # noqa: E402
 
 A = DEFAULT_ASSUMPTIONS
 S = DEFAULT_FABRICATION
@@ -70,8 +70,10 @@ def test_closure_stays_inside_its_pass_budget(g3_closed) -> None:
 
 
 def test_a_kit_design_is_untouched(db: Path) -> None:
-    closed = size_as_built(G1_ELECTRIC_FW, None, A, S, db)
-    assert closed.sizing.structure_source == "kit"  # g1 builds a kit: the kit closure flies its pod, as before
+    # master merge: under the V_C wing gust (gust-flutter Task 6) the Raptor g1 builds no kit at the default knobs, so
+    # the kit design here is the Raptor g1_vtail, which settles on its kit there (merge-logs/probe-refs.log)
+    closed = size_as_built(G1_VTAIL_PUSHER_FW, None, A, S, db)
+    assert closed.sizing.structure_source == "kit"  # g1_vtail builds a kit: the kit closure flies its pod, as before
     assert closed.sizing.kit_pod_anchor_m is not None and "pod-flight" not in closed.notes[0]
 
 
@@ -168,6 +170,20 @@ from src.tools.sizing.errors import SizingDivergenceError  # noqa: E402
 @pytest.fixture(scope="module")
 def g1_closed(db: Path):
     return size_as_built(G1_ELECTRIC_FW, None, A, S, db)
+
+
+def test_a_kit_refused_lever_iteration_reports_no_kit_and_its_flown_pod(g1_closed, tmp_path: Path) -> None:
+    """Master merge (checklist 4): under the V_C wing gust (gust-flutter Task 6) the Raptor g1 at the default knobs is
+    the state the critic's capacity levers start from: its kit is refused at the wing spar, and with no kit the
+    closure flies the pod its other parts need (`_fly_needed_pod`). Its report says no kit, names the flown pod as the
+    parts' (the Raptor is external), never a built kit pod, and the structure note keeps the kit's refusal."""
+    assert g1_closed.built is None and g1_closed.sizing.kit_pod_anchor_m is None
+    assert g1_closed.notes[0].startswith("structure: model estimate (no kit: no stock tube fits the wing")
+    inputs = report.ReportInputs(run_id="r", out_dir=tmp_path, requirements=G1_ELECTRIC_FW, sizing=g1_closed.sizing,
+                                 bom=g1_closed.bom, aero=None, cad=None, fcs=None, converged=False, iterations=1)
+    lines = report.as_built_section(inputs)[1]
+    assert "built pod: none (no kit); flown pod (D × L): " in lines and "(the pod the other parts need)" in lines
+    assert "(sizing closure)" not in lines and "payload pod:" not in lines  # an external payload grows no pod
 
 
 def _fake_needs(monkeypatch: pytest.MonkeyPatch, first, pods: list) -> list:

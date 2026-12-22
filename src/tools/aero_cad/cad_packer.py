@@ -55,6 +55,7 @@ from src.schemas.electrical_files import CONNECTIONS_FILE, ELECTRICAL_SUBDIR
 from src.tools.aero_cad.structure import COMPOSITE_DENSITY_KG_M3, WingStructure, build_wing_structure
 from src.tools.fabrication.build_kit import build_kit, kit_eligible
 from src.tools.fabrication.kit import Kit, KitUnavailable, with_clearance_notes
+from src.tools.fabrication.spar_insert_plan import CapacityRecord, refusal_capacity
 from src.tools.fabrication.kit_export import KitFiles, KitSolids, export_kit, kit_solid_sets, remove_kit_files
 from src.tools.as_built.ledger import ledger_from_entries
 from src.tools.fabrication.kit_mass import GEAR_NAME, KitMassEntry, kit_mass_entries, residual_gear_item
@@ -91,6 +92,11 @@ class PackingSlotError(CADPackingError):
     """No collision-free, skin-contained fuselage slot for the battery or avionics bay."""
 
 
+class OmlNotWatertightError(CADPackingError):
+    """The OpenVSP OML's trimmed STEP holds no solid (OpenVSP's "STEP cutout lies in no face" trim failure) at this
+    layout: the wing station decides it, so the balance search books the station infeasible (Task 18)."""
+
+
 @dataclass(frozen=True)
 class PackingResult:
     components: tuple[PlacedComponent, ...]
@@ -113,6 +119,7 @@ class PackingResult:
     wiring: tuple[WireRun, ...] = ()  # the routed runs booked in `mass_items` (none: the estimate stays booked)
     pod_m: Optional[tuple[float, float]] = None  # the packed layout's pod (diameter, length): what is built
     as_built_ledger: Optional[Mapping[str, float]] = None  # `mass_items` under sizing's keys (None: shell model)
+    capacity: Optional[CapacityRecord] = None  # the wing spar refusal that left it without a kit (Task 6g's gate)
 
     @property
     def interference_count(self) -> int:
@@ -291,6 +298,7 @@ class _Airframe:
     shell_areal_density_kg_m2: float = 0.0
     kit_items: tuple[mp.MassItem, ...] = ()  # the kit's own items (in `items`, without the residual gear)
     kit_entries: tuple[KitMassEntry, ...] = ()  # `kit_items` with what each was cut from (the ledger maps them)
+    capacity: Optional[CapacityRecord] = None  # the wing spar refusal behind the shell fallback (Task 6g's gate)
 
 
 def _shell_airframe(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, oml: bd.Shape,
@@ -328,6 +336,7 @@ def _airframe(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
         warning = f"{NO_KIT_PREFIX}{exc}"
         expected: bool = not kit_eligible(sizing)
         logger.log(logging.INFO if expected else logging.WARNING, "%s - using the shell mass model", warning)
+        return replace(_shell_airframe(sizing, layout, airfoil, oml, warning), capacity=refusal_capacity(exc))
     except Exception as exc:  # noqa: BLE001 - geometry-kernel errors must not fail the run either
         warning = f"{NO_KIT_PREFIX}unexpected error building the kit ({type(exc).__name__}: {exc})"
         logger.exception("%s - using the shell mass model", warning)
@@ -637,7 +646,7 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
         propeller=layout.propeller, gear=gear, clearance=clearance,
         kit=_noted_kit(final.kit, clearance), kit_warning=final.kit_warning, mass_items=mass_items, settings=settings,
         kit_items=final.kit_items, wiring=runs, pod_m=(layout.fuselage_diameter_m, layout.fuselage_length_m),
-        as_built_ledger=_as_built_ledger(final, mass_items),
+        as_built_ledger=_as_built_ledger(final, mass_items), capacity=final.capacity,
     )
     if not result.is_balanced:
         logger.warning("packing unbalanced: SM %.3f (band %.2f-%.2f), %d collisions, %d skin interferences",
@@ -701,6 +710,14 @@ def _export_connections(result: PackingResult, out_dir: Path) -> Optional[Path]:
     return write_connections_csv(result.wiring, path)
 
 
+def spar_insert_note(kit: Optional[Kit]) -> Optional[str]:
+    """The kit's spar insert lines (`Kit.spar_insert_notes`) joined for the CAD record; None without a kit or
+    without an insert or sleeve."""
+    if kit is None or not kit.spar_insert_notes:
+        return None
+    return WARNING_SEPARATOR.join(kit.spar_insert_notes)
+
+
 def _kit_warning(*warnings: Optional[str]) -> Optional[str]:
     present = [w for w in warnings if w]
     return WARNING_SEPARATOR.join(present) if present else None
@@ -727,14 +744,24 @@ def export_artifacts(result: PackingResult, oml_vsp3: Path, oml_step: Path, out_
         kit_warning=_kit_warning(result.kit_warning, files_warning, solids_warning),
         propeller_x_m=result.propeller.x_m, propeller_z_m=result.propeller.z_m,
         prop_strike=result.clearance.strike_description, needs_folding_prop=result.clearance.needs_folding_prop,
+        spar_insert_note=spar_insert_note(result.kit),
         connections_path=str(connections) if connections else None,
         routed_wiring_kg=sum(r.mass_kg for r in result.wiring) if result.wiring else None,
         routed_regulator_kg=sum(r.device_kg for r in result.wiring) if result.wiring else None,
         fuselage_diameter_m=result.pod_m[0] if result.pod_m else None,
         fuselage_length_m=result.pod_m[1] if result.pod_m else None,
         as_built_ledger=None if result.as_built_ledger is None else dict(result.as_built_ledger),
-        built_pod_m=result.pod_m,
+        built_pod_m=result.pod_m, structure_checks=result.kit.structure if result.kit is not None else None,
+        **_capacity_fields(result.capacity),
     )
+
+
+def _capacity_fields(capacity: Optional[CapacityRecord]) -> dict[str, object]:
+    """The CAD record's wing-capacity fields (Task 6g's gate); none without a wing spar refusal."""
+    if capacity is None:
+        return {}
+    return {"wing_capacity_multiplier": capacity.multiplier, "wing_capacity_cause": capacity.cause,
+            "wing_capacity_shortfall": capacity.shortfall}
 
 
 def pack_aircraft(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutput, layout: AircraftLayout,

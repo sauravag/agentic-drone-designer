@@ -10,7 +10,7 @@ states in tests/test_as_built_closure.py.
 """
 
 from pathlib import Path
-from typing import Final
+from typing import Final, Optional
 
 import pytest
 
@@ -18,6 +18,7 @@ pytest.importorskip("build123d")
 
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS  # noqa: E402
 from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
+from src.schemas.knobs import ROOT_THICKNESS_SCALE_KEY  # noqa: E402
 from src.tools.as_built.closure import (BUILT_LOOP_TOL, KIT_SOURCE, MODEL_KEYS, ClosedDesign,  # noqa: E402
                                         size_as_built)
 from src.tools.as_built.ledger import kit_ledger  # noqa: E402
@@ -29,7 +30,18 @@ from tests.reference_designs import CASES  # noqa: E402
 # Later-queue Tasks 12-13 (rulings L-13, L-14): g1_epp_hand, on the NightHawk2-UZ and sized first on the kit-structure
 # model, settles on its own kit (11 passes); it was cycle-resolved on the Raptor.
 # Task 7 (K-36, rulings L-2/L-8): g1 settles on its kit in 4 passes (was cycle-resolved), so it joins the settled cases.
-SETTLED_KIT_CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail", "g1_hand", "g1_epp_hand")
+# Gust-flutter Task 17: g1_hand (at its AR 9.07 lever end, notes Task 7/10) and g1_epp_hand (at its 9.0 m/s gust
+# rating) close cycle-resolved under the gust cases, so neither is a settled reference any more (their closures are
+# pinned by test_tail_gust_cases.test_g1_hand_resolves_its_kit_cycle_to_pass_one and
+# test_as_built_closure.test_epp_hand_resolves_to_its_kit_at_its_gust_rating).
+# Master merge: g1 on the NextVision Raptor (payload placement Task 11c) closes cycle-resolved at its x1.06 lever end
+# (no kit at the default knobs), so it is not a settled reference either (its closure is pinned by
+# test_as_built_closure.test_g1_settles_on_its_kit; merge-logs/probe-refs.log).
+SETTLED_KIT_CASES: Final[tuple[str, ...]] = ("g1_vtail",)
+# Gust-flutter Task 17: under the V_C wing gust (Task 6) g1 builds no kit at the default knobs and g1_vtail resolves
+# a kit/no-kit cycle; each settles on its own kit at root x1.06, g1's lever end (task6-logs/lever-walk-g1.log).
+SETTLED_KNOBS: Final[dict[str, dict[str, float]]] = {
+    "g1": {ROOT_THICKNESS_SCALE_KEY: 1.06}, "g1_vtail": {ROOT_THICKNESS_SCALE_KEY: 1.06}}
 
 
 @pytest.fixture(scope="module")
@@ -39,7 +51,8 @@ def db(kit_closure_db: Path) -> Path:
 
 
 def _closed(case: str, db: Path) -> ClosedDesign:
-    return size_as_built(CASES[case], None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, db)
+    knobs: Optional[dict[str, float]] = SETTLED_KNOBS.get(case)
+    return size_as_built(CASES[case], knobs, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, db)
 
 
 def _rebuilt_ledger(closed: ClosedDesign) -> dict[str, float]:

@@ -21,8 +21,10 @@ from src.tools.sizing.epp_mass import airfoil_thickness_ratio, epp_surface_mass_
 from src.tools.sizing import mass_model
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.structures import spar_tube
+from src.tools.structures.gust_basis import default_service_ceiling_m
 from src.tools.structures.spar_tube import (SparTubeError, TailPanelInputs, WingSparInputs, epp_tail_spar,
-                                            epp_wing_spar, foam_depth_at, spar_station_thickness_ratio)
+                                            epp_wing_spar, foam_depth_at, spar_station_thickness_ratio,
+                                            tail_flutter_panel)
 from src.ui.examples import G1_ELECTRIC_FW, G1_HAND_LAUNCH
 from tests.cad_helpers import fitted_layout
 
@@ -67,7 +69,9 @@ def test_epp_wing_spar_steps_down_where_a_uniform_tube_does_not_fit_the_foam() -
         assert outer.y_start_m == pytest.approx(inner.y_end_m)
     report = wing_stiffness(spar.plan, None, None, wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.aspect_ratio,
                             wing.v_cruise_ms, SETTINGS)  # the stepped spar, tube alone
-    assert report.passes and spar.stiffness == report and not spar.plan.dbox
+    assert report.passes and not spar.plan.dbox
+    assert dataclasses.replace(spar.stiffness, flutter=None) == report  # plus its TN 4197 estimate (Task 9)
+    assert spar.stiffness.flutter is not None and not spar.stiffness.flutter.gated  # panel AR > 3: advisory
 
 
 def test_epp_wing_spar_root_carries_bending_and_torsion() -> None:
@@ -150,7 +154,9 @@ def test_epp_spar_skips_a_root_too_long_for_the_insertion(fresh_spar_cache: None
 def test_epp_spar_returns_the_lightest_passing_spar(fresh_spar_cache: None) -> None:
     wing = dataclasses.replace(_g1_class_wing(), joint_y_m=BETWEEN_INSERTIONS_JOINT_M)
     spar = epp_wing_spar(wing, WIDE_LIGHT_STOCK)
-    assert (spar.plan.segments[0].tube.od_m, spar.plan.segments[0].tube.id_m) == (0.027, 0.024)
+    # Task 6 (Task 17 re-pin; notes Task 6 table: "EPP lightest spar moves 27 -> 28 mm under the gust"): with the
+    # V_C gust cases loaded the lightest passing spar's root is 28x24, not the custom 27x24
+    assert (spar.plan.segments[0].tube.od_m, spar.plan.segments[0].tube.id_m) == (0.028, 0.024)
 
 
 def test_epp_spar_reports_the_insertion_when_only_it_fails(fresh_spar_cache: None) -> None:
@@ -167,7 +173,9 @@ def test_epp_wing_spar_refuses_when_the_foam_is_too_thin_for_any_tube() -> None:
 
 def _tail(load_n: float, semi: float = 0.36, root: float = 0.21) -> TailPanelInputs:
     return TailPanelInputs(load_n=load_n, semi_span_m=semi, root_chord_m=root, taper_ratio=0.6,
-                           spar_thickness_ratio=spar_station_thickness_ratio("naca0010"))
+                           spar_thickness_ratio=spar_station_thickness_ratio("naca0010"), surface="htail",
+                           panel=tail_flutter_panel(semi, root, 0.6, "naca0010"),
+                           v_cruise_ms=G1_ELECTRIC_FW.cruise_speed_ms, altitude_m=default_service_ceiling_m())
 
 
 def test_epp_tail_spar_fits_the_thin_tail_tip() -> None:
@@ -229,7 +237,11 @@ def test_kit_builds_the_spar_inputs_sizing_built(monkeypatch: pytest.MonkeyPatch
     kit = epp_kit.kit_wing_spar_inputs(sizing, SETTINGS)
     # sizing evaluates at its converged MTOW input, the output carries the MTOW out: equal to the solver's 1e-9
     for name in WingSparInputs.__dataclass_fields__:
-        assert getattr(kit, name) == pytest.approx(getattr(final, name), rel=1e-6), name
+        expected = getattr(final, name)
+        if isinstance(expected, float):
+            assert getattr(kit, name) == pytest.approx(expected, rel=1e-6), name
+        else:  # the gust rating (None) and the airfoil name: approx takes numbers only
+            assert getattr(kit, name) == expected, name
     ours, theirs = epp_wing_spar(kit, SETTINGS).plan, epp_wing_spar(final, SETTINGS).plan
     assert (ours.segments, ours.socket) == (theirs.segments, theirs.socket)  # the same tubes, stepped at the same y
 

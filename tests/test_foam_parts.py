@@ -37,7 +37,8 @@ from src.tools.fabrication.rib_outline import camber_point
 from src.tools.sizing.errors import SparTubeError
 from src.tools.fabrication.wing_parts import (AILERON_HINGE_FRACTION, SERVO_CHORD_FRACTION, TAIL_HINGE_FRACTION,
                                               panel_planform, panel_start_m, spar_member_at)
-from tests.cad_helpers import EppCase, _synthetic_aero, _synthetic_oml, epp_case
+from tests.cad_helpers import (RAPTOR_EPP_LIGHT_PUSHER_RATING_MS, RAPTOR_EPP_PUSHER_RATING_MS, EppCase, _synthetic_aero,
+                               _synthetic_oml, epp_case)
 
 SETTINGS = DEFAULT_FABRICATION
 VOLUME_REL = 1e-6
@@ -53,7 +54,7 @@ def tractor(catalog: Path) -> EppCase:
 
 @pytest.fixture(scope="module")
 def pusher(catalog: Path) -> EppCase:
-    case = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS)
+    case = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS, gust_rating_ms=RAPTOR_EPP_PUSHER_RATING_MS)
     assert case.kit is not None, case.refusal
     return case
 
@@ -68,12 +69,15 @@ def pusher(catalog: Path) -> EppCase:
 # that its pod cannot seat (51 < 54 mm). The 2.9744 kg 4S3P design the OD-first tail order once gave was stale (sized
 # with operating points matched at 2.65 kg); matched at its own mass that order sizes 3.2938 kg (kit-fix rebaseline
 # notes, "K-38"). The variant flies 0.6 h: 2.965 kg, 16 mm root that seats, no block note.
+# Task 17 (gust cases): built at RAPTOR_EPP_LIGHT_PUSHER_RATING_MS (9.6 m/s), where its spar seats at sizing's pod
+# (3.0184 kg); it now carries the reference's block note (see the block-note test).
 LIGHT_EPP_ENDURANCE_H = 0.6
 
 
 @pytest.fixture(scope="module")
 def light_pusher(catalog: Path) -> EppCase:
-    case = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS, endurance_hours=LIGHT_EPP_ENDURANCE_H)
+    case = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS, endurance_hours=LIGHT_EPP_ENDURANCE_H,
+                    gust_rating_ms=RAPTOR_EPP_LIGHT_PUSHER_RATING_MS)
     assert case.kit is not None, case.refusal
     return case
 
@@ -538,7 +542,11 @@ def test_block_note_when_the_built_blocks_differ_from_what_sizing_booked(light_p
     thick = SETTINGS.model_copy(update={"epp_belly_pad_thickness_m": 0.030})
     (note,) = epp_kit.block_note(light_pusher.sizing, 0.030, booked.nose_length_m, thick)
     assert "kit's block settings" in note and "30.0 mm" in note and "sizing booked" in note
-    assert not [n for n in light_pusher.kit.notes if n.startswith("EPP foam blocks")]
+    # Task 17: the lighter example no longer builds the blocks sizing booked. At every rating probed (7.6-9.6 m/s,
+    # task17-logs/b3/light-spar-only.log) it sizes 3.0184 kg (was 2.965 kg before the gust cases) and books the
+    # reference's 22.5 mm pad, against the 20 mm its kit pod builds, so its build sheet carries the same note.
+    (light,) = [n for n in light_pusher.kit.notes if n.startswith("EPP foam blocks")]
+    assert "belly pad 20.0 mm, nose block 40 mm as built, against 22.5 mm and 40 mm" in light, light
     (reference,) = [n for n in pusher.kit.notes if n.startswith("EPP foam blocks")]
     # K-26 sourced belly sink: sizing now books a 22.5 mm pad and a 40 mm nose (was 17.5 / 45 mm); the kit pod builds
     # a 20 mm pad and a 40 mm nose
@@ -577,8 +585,12 @@ def test_servo_pocket_keeps_a_web_to_the_spar_channel(pusher: EppCase) -> None:
 # -> _placed_with_battery -> foam_parts.foam_blocks(layout, placed, (), (), 60.0, DEFAULT_FABRICATION,
 # epp_belly_pad_thickness_m, lambda n: None) and print each block's solid.volume. The bbox anchors asserted with them
 # say whether a drift is the anchoring (this task) or the sizing.
-G1_EPP_NOSE_M3 = 0.0008222348270955964
-G1_EPP_PAD_M3 = 0.00039758034241940243
+# Master merge: the gust-flutter branch's V_C gust cases move G1_EPP_HAND's sizing (Task 6: spar and mass), an
+# unrelated reason, so the volumes are re-taken; 058a746 lacks the gust code, so they are measured by the same recipe on
+# the merged tree (merge-logs/probe_epp_blocks.py, epp-blocks-probe.log): nose 0.000822 -> 0.000712 m3, pad 0.000398 ->
+# 0.000376 m3. The gimbal-anchored bbox assertions above them still hold the anchoring itself.
+G1_EPP_NOSE_M3 = 0.0007119026360631321
+G1_EPP_PAD_M3 = 0.0003761718851242944
 # The window payload these tests place: the Multispectral 5-band camera (internal_window, 0.09 m long) stands in for the
 # LiDAR, removed from the catalogue 2026-12-17. No catalogue window payload is as wide as the LiDAR was (0.10 m): the
 # camera is 0.06 m, narrower than g1_epp's pad (half the fitted 132.5 mm pod), the Hyperspectral imager 0.15 m, wider

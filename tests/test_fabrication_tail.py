@@ -1,5 +1,6 @@
 """R35: tail-surface loads q_A S CL_max (no n_limit factor) on the tail boom and on strength-sized tail spars."""
 
+import dataclasses
 import math
 
 import pytest
@@ -8,21 +9,17 @@ from src.schemas.fabrication import DEFAULT_FABRICATION, TubeStock
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME
 from src.tools.fabrication.kit import KitUnavailable
+from src.tools.fabrication.tail_boom import TAIL_CL_MAX, tail_boom_loads, tail_surface_load_n
 from src.tools.fabrication.tubes import (
-    TAIL_CL_MAX,
-    elliptic_moment_nm,
-    elliptic_root_moment_nm,
-    flight_dynamic_pressure_pa,
-    tail_boom_loads,
-    tail_surface_load_n,
-    tube_ratio,
+    elliptic_moment_nm, elliptic_root_moment_nm, flight_dynamic_pressure_pa, smallest_passing, tube_ratio,
 )
+from src.tools.fabrication import structure_checks
+from src.tools.fabrication.structure_checks import tail_flutter_accept
+from src.tools.fabrication.tail_spars import tail_spar_loads, tail_spar_tubes
 from src.tools.fabrication.wing_parts import (
     fin_start_m,
     spar_depth_at,
     tail_root_radius_m,
-    tail_spar_loads,
-    tail_spar_tubes,
 )
 from src.units import G0
 
@@ -70,20 +67,38 @@ def test_each_tail_spar_passes_its_surface_load(case, kit_designs, request):
         assert 0.0 < tube_ratio(tube, ((moment, 0.0),), SETTINGS) <= 1.0
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
-def test_each_tail_spar_is_the_lightest_stock_that_passes_and_fits(case, kit_designs, request):
-    """K-35 lightest stock: every lighter stock member (ties: smaller OD) that fits the root depth fails the load."""
+@pytest.mark.parametrize("case, out_of_reach", [("g1", False), ("g2", False), ("g1", True)])
+def test_each_tail_spar_is_the_lightest_stock_that_passes_and_fits(case, out_of_reach, kit_designs, request,
+                                                                   monkeypatch):
+    """K-35 lightest stock: every lighter stock member (ties: smaller OD) that fits the root depth fails the load or,
+    where the panel is gated, the flutter requirement (Task 10, `tail_flutter_accept`). `out_of_reach`: every
+    estimate's requirement twice its flutter speed, so no tube closes it and the strength tube is kept."""
+    if out_of_reach:
+        real = structure_checks.tail_flutter
+
+        def unreachable(*args, **kwargs):
+            estimate = real(*args, **kwargs)
+            return dataclasses.replace(estimate, required_ms=2.0 * estimate.flutter_speed_ms)
+        monkeypatch.setattr(structure_checks, "tail_flutter", unreachable)
     sizing, layout = kit_designs[case][0], request.getfixturevalue(f"{case}_kit_inputs")[0]
     spars = tail_spar_tubes(sizing, layout, TAIL, SETTINGS)
     loads = tail_spar_loads(sizing, layout, SETTINGS)
-    roots = ((layout.htail, tail_root_radius_m(layout), spars["htail"], loads["htail"]),
-             (layout.vtail, fin_start_m(layout, SETTINGS), spars["vtail"], loads["vtail"]))
-    for surface, root, tube, moment in roots:
+    roots = (("htail", layout.htail, tail_root_radius_m(layout)),
+             ("vtail", layout.vtail, fin_start_m(layout, SETTINGS)))
+    placed = {t.name: t for t in layout.tail_surfaces}
+    for name, surface, root in roots:
+        tube, moment = spars[name], loads[name]
         depth = spar_depth_at(surface, TAIL, SETTINGS, root_doubler_m=None)(root)
         assert tube.od_m <= depth + 1e-9
+        flutter_ok = tail_flutter_accept(sizing, layout, placed[name], TAIL, SETTINGS)
+        strong = [t for t in _candidates()
+                  if t.od_m <= depth + 1e-9 and tube_ratio(t, ((moment, 0.0),), SETTINGS) <= 1.0]
+        if not flutter_ok(tube):  # no tube closes the flutter requirement: the strength tube is kept
+            assert not any(flutter_ok(t) for t in strong)
+            assert tube == smallest_passing(((moment, 0.0),), depth, SETTINGS)
         lighter = [t for t in _candidates()
                    if (t.area_m2, t.od_m) < (tube.area_m2, tube.od_m) and t.od_m <= depth + 1e-9]
-        assert all(tube_ratio(t, ((moment, 0.0),), SETTINGS) > 1.0 for t in lighter)
+        assert all(tube_ratio(t, ((moment, 0.0),), SETTINGS) > 1.0 or not flutter_ok(t) for t in lighter)
 
 
 def test_tail_spar_moment_is_the_elliptic_root_moment(kit_designs, g2_kit_inputs):
@@ -100,7 +115,10 @@ def test_tail_spar_moment_is_the_elliptic_root_moment(kit_designs, g2_kit_inputs
 def test_weak_stock_makes_the_tail_spar_unavailable_naming_surface_and_station(kit_designs, g2_kit_inputs):
     sizing, layout = kit_designs["g2"][0], g2_kit_inputs[0]
     weak = SETTINGS.model_copy(update={"tubes": (TubeStock(od_m=0.006, id_m=0.004),), "rods_m": (0.003,)})
-    with pytest.raises(KitUnavailable, match=r"tail spar: .*horizontal tail.* at y = \d+\.\d{3} m"):
+    # Master merge: saved g2's pod is longer on the merged tree (1.490 -> 1.615 m: payload placement houses its payload in
+    # the pod), its tail roots sit further aft over the tail cone and start further out and the 6x4 tube carries the horizontal tail (5.01 N·m, was 6.05), so the fin (12.6 N·m)
+    # is the surface refused, named with its station (merge-logs/tail-weak-probe.log, tail-weak-probe-sides.log)
+    with pytest.raises(KitUnavailable, match=r"tail spar: .*fin.* at height = \d+\.\d{3} m"):
         tail_spar_tubes(sizing, layout, TAIL, weak)
 
 

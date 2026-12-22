@@ -34,11 +34,13 @@ from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, S
 from src.tools.aero_cad.cad_packer import CADPackingError
 from src.tools.aero_cad.payload_fit import growth_text, payload_pod_growth
 from src.tools.as_built.agreement import as_built_agreement
+from src.tools.as_built.pod_growth import overwrap_growth_warning
 from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_FAILED_FLAG, CAD_KEPT_FLAG, CYCLE_SKIP_FLAG, MAX_CAD_RERUNS,
                                        ClosedDesign, cad_moved, cap_reason, rerun_skipped, size_as_built,
                                        size_from_cad)
 from src.tools.cost.snapshot import price_run
 from src.tools.fabrication.kit import FOLDING_PROP_NOTE
+from src.tools.fabrication.spar_inserts import TIGHT_INSERTION_MARK, UNVERIFIED_BOND_WARNING
 from src.tools.sizing import layouts
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, AeroAnalysisError, ld_deviations
 from src.tools.database.errors import GensetBookingMismatchError
@@ -55,6 +57,8 @@ from src.tools.fpv.bom import select_fpv_bom
 from src.tools.fpv.sizing import size_fpv
 from src.tools.sizing.mission_solver import SizingDivergenceError
 from src.tools.sizing.topology import GroupClassificationError
+from src.tools.structures.gust_basis import AEP83_EDITION
+from src.tools.structures.gust_loads import rating_warning
 from src.viewer.build import viewer_warning
 
 logger = logging.getLogger(__name__)
@@ -66,6 +70,7 @@ MASS_CONVERGENCE_TOLERANCE: Final[float] = 0.03  # SRS 4.2: as-built vs sized MT
 FOLDING_PROP_WARNING: Final[str] = (f"{FOLDING_PROP_NOTE}: the propeller tip would touch down on a belly landing, so "
                                     "fit a folding propeller.")
 PAYLOAD_TOLERANCE: Final[float] = 0.05  # catalog sensor vs the mass/power the sizing budgeted
+SPAR_INSERT_WARNING_PREFIX: Final[str] = "Wing spar inserts: "
 # FPV step 1 stops after the parts list: the first warning of every FPV run, and the refusal of aero/CAD or SITL.
 FPV_LATER_STEPS_NOTE: Final[str] = ("FPV quad: step 1 only (requirements, catalogue, sizing, parts list). Step 1 "
                                     "sizes 7-inch props only; 3-6 in have no calibrated propeller (declared gaps, "
@@ -184,6 +189,12 @@ def _ld_notes(sizing: SizingOutput, aero: AeroStabilityOutput) -> list[str]:
             if abs(p.deviation) > LD_DEVIATION_TOLERANCE]
 
 
+def _spar_insert_warns(note: Optional[str]) -> bool:
+    """The kit's spar insert note is a run warning when it carries the unverified-bond warning or a tight insertion
+    (spec addendum: "relies on a bonded insert (unverified bond)" everywhere the insert is; decision 4)."""
+    return note is not None and (UNVERIFIED_BOND_WARNING in note or TIGHT_INSERTION_MARK in note)
+
+
 def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
                     cad: Optional[CADArtifacts], fcs: Optional[FCSArtifacts] = None,
                     closure_notes: Sequence[str] = (), *, req: Optional[OperationalRequirements] = None,
@@ -217,6 +228,8 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
                          f"enlarged pod differ from the sizing estimate).")
         if cad.kit_warning:
             notes.append(f"Laser-cut kit: {cad.kit_warning}")
+        if _spar_insert_warns(cad.spar_insert_note):
+            notes.append(f"{SPAR_INSERT_WARNING_PREFIX}{cad.spar_insert_note}")
         if cad.cad_rerun_flag:
             notes.append(f"CAD re-run: {cad.cad_rerun_flag}")
         band = layouts.static_margin_band(sizing.airframe_layout)
@@ -235,6 +248,13 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
     if genset is not None and is_estimate_genset(genset.name):
         notes.append(f"Genset {genset.name} ({genset.mass_kg:.2f} kg) is a catalogue estimate, not a sourced part: it "
                      "is the lightest genset in the catalogue for this power and bus window.")
+    overwrap = overwrap_growth_warning(sizing)  # Task 6f2: the pod the overwrap widened, with its cost
+    if overwrap is not None:
+        notes.append(overwrap)
+    if sizing.gust_rating_ms is not None:  # Task 6 decision A: built for a gust below the standard's
+        notes.append(f"Wing {rating_warning(sizing.gust_rating_ms)}. {AEP83_EDITION} UL5.3 at V_C: the levers "
+                     "stopped at a hard limit, so the design is built for a gust below the standard's that closes "
+                     "within it.")
     return tuple(notes)
 
 
@@ -418,11 +438,13 @@ def cad_resize(req: OperationalRequirements, overrides: Optional[Mapping[str, fl
 
 def run_sitl(req: OperationalRequirements, sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutput,
           cad: CADArtifacts, out_dir: Path, progress: Progress, assumptions: DesignAssumptions) -> FCSArtifacts:
-    """Fly SITL with the run's `assumptions` (the ones sizing used)."""
-    from src.tools.flight_control.sitl_validator import generate_and_verify_fcs  # pymavlink + JSBSim
+    """Fly SITL with the run's `assumptions` (the ones sizing used), the gust and crosswind cases on every plant of
+    every attempt (spec 2026-12-16 gust-flutter); a gust-rated design flies its own rating (ruling 2026-12-20)."""
+    from src.tools.flight_control.sitl_validator import SitlConfig, generate_and_verify_fcs  # pymavlink + JSBSim
 
     progress(SITL_MESSAGE)
-    return generate_and_verify_fcs(req, sizing, bom, aero, cad, out_dir, assumptions)
+    return generate_and_verify_fcs(req, sizing, bom, aero, cad, out_dir, assumptions,
+                                   config=SitlConfig(gust_cases=True, gust_rating_ms=sizing.gust_rating_ms))
 
 
 def _summary(run_id: str, stages: dict[str, bool], status: str, **extra: object) -> dict[str, object]:

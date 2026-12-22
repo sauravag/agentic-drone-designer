@@ -34,7 +34,10 @@ if TYPE_CHECKING:  # mass_model imports this module
 # g1_epp_hand, by scripts/derive_kit_pod_density.py: 1.5042 kg/m2 at 1.45, and 1.5042 again at 1.50 (self-consistent).
 # Before L-16 it was 1.45, the mean over g1 1.3218, g1_vtail 1.4715, g1_hand 1.4913 and g1_epp_hand 1.5073 (master
 # 7cea206), three of them built-up pods this model no longer books.
-KIT_POD_AREAL_DENSITY_KG_M2: Final[float] = 1.50
+# Gust-flutter Task 17 (coordinator ruling, the script's fixed-point rule): g1_epp_hand closes at its gust rating
+# (decision A). At 1.50 its rating is 9.1 m/s and the derivation 1.5458 (1.55); at 1.55 the rating is 9.0 m/s and the
+# derivation 1.5427 (1.54); at 1.54 the rating is 9.0 m/s and the derivation 1.5433 (1.54): the fixed point.
+KIT_POD_AREAL_DENSITY_KG_M2: Final[float] = 1.54
 TAIL_BOOM_KEY: Final[str] = "tail_boom"
 
 

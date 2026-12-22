@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Callable, Final, Literal, Mapping, Optional, Sequence
 
 from src import pipeline
+from src.agent.critic_text import gates_with_flight_gust, iteration_label
 from src.agent.graph import run_agent
 from src.agent import providers
 from src.agent.design_chat import ChatContext, ChatMessage, answer
@@ -57,6 +58,8 @@ class AgentRunView:
     used_llm: bool = False
     design_assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS
     fabrication: FabricationSettings = DEFAULT_FABRICATION
+    # False when a reopened run has no readable fabrication.json, so `fabrication` is the default, not what it recorded
+    fabrication_recorded: bool = True
     explorer_mode: str = "none"
     options: tuple[dict[str, Any], ...] = ()
     options_explanation: Optional[str] = None
@@ -112,7 +115,8 @@ def to_view(state: DesignState, used_llm: bool) -> AgentRunView:
         aero=state.get("aero_stability"), cad=state.get("cad_artifacts"), fcs=state.get("fcs_artifacts"),
         iterations=state.get("iteration_count", 0), warnings=tuple(run_warnings(state, include_non_convergence=False)),
         non_convergence=non_convergence_note(state), validation_errors=tuple(state.get("validation_errors", [])),
-        assumptions=tuple(state.get("assumptions", [])), gates=tuple(state.get("gate_results", [])),
+        assumptions=tuple(state.get("assumptions", [])),
+        gates=gates_with_flight_gust(state.get("gate_results", []), state.get("fcs_artifacts")),
         critic_log=tuple(state.get("critic_log", [])), report_path=_optional_path(state.get("final_report_path")),
         used_llm=used_llm, design_assumptions=state.get("design_assumptions") or DEFAULT_ASSUMPTIONS,
         explorer_mode=state.get("explorer_mode", "none"), options=tuple(state.get("explore_options", [])),
@@ -218,7 +222,7 @@ def _critic_line(entry: dict[str, Any]) -> str:
     """One critic pass for the chat briefing: iteration, failed gates, knob changes."""
     failed = ", ".join(entry.get("failed", [])) or "none"
     changes = "; ".join(entry.get("changes", [])) or "none"
-    return f"iteration {entry.get('iteration', '?')}: failed {failed}; changes {changes}"
+    return f"iteration {iteration_label(entry)}: failed {failed}; changes {changes}"
 
 
 def chat(view: AgentRunView, history: tuple[ChatMessage, ...], message: str, db_path: Path) -> ChatMessage:

@@ -292,13 +292,14 @@ def test_cad_rows_list_the_kit_next_to_the_as_built_mass(tmp_path: Path) -> None
 
 
 def test_cad_rows_say_which_kit_load_cases_are_not_checked(tmp_path: Path) -> None:
-    """Ruling K-54: the report's kit lines say cruise torsion, tail gust and landing loads were not checked."""
+    """Ruling K-54: the report's kit lines say cruise torsion and landing loads were not checked (tail gust is
+    checked since the gust-flutter plan's Task 7)."""
     # Arrange
     kit = _kit(tmp_path, {"birch-ply-3-mm": 1})
     # Act
     rows = dict(presenters.cad_rows(_cad(kit, kit_mass_kg=0.5), DEFAULT_FABRICATION))
     # Assert: the row a built kit's report shows names every unchecked case; a run without a kit has no row
-    assert rows[presenters.KIT_LOAD_CASES_LABEL] == ("not checked: cruise-speed torsion, tail gust and landing loads "
+    assert rows[presenters.KIT_LOAD_CASES_LABEL] == ("not checked: cruise-speed torsion and landing loads "
                                                      "(gear attachment, battery retention)")
     assert presenters.KIT_LOAD_CASES_LABEL not in dict(presenters.cad_rows(_cad(None)))
 
@@ -454,3 +455,19 @@ def test_invalid_panel_settings_do_not_block_a_rerun(tmp_path: Path, monkeypatch
     at.run()
     assert not at.exception
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("module", ["src.ui.presenters", "src.ui.gust_presenters", "src.agent.critic_text"])
+def test_the_ui_rows_and_the_critic_texts_load_without_the_cad_kernel(module: str) -> None:
+    """Gust-flutter Task 17 (regression from d30e30d): the UI's presenters read the critic's gate rows and texts from
+    the light `critic_text`, never through `critic` (its capacity levers reach the kit builder and build123d).
+
+    Ruling (final whole-branch review): `gate_text` and `results_summary` are knowingly heavy (they import `critic`,
+    `wing_levers` and `payload_fit`; pre-existing at the base, and every runtime has build123d), so the guard stays
+    on these three modules only."""
+    import subprocess
+    import sys
+
+    code = (f"import sys; sys.modules['build123d'] = None; import {module}; "
+            "bad = [m for m in sys.modules if m.startswith('src.tools.fabrication')]; assert not bad, bad")
+    subprocess.run([sys.executable, "-c", code], check=True, cwd=Path(__file__).resolve().parents[1])

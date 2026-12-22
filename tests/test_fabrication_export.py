@@ -14,7 +14,7 @@ import pytest
 from ezdxf import bbox as dxf_bbox
 
 from src.schemas.fabrication import DEFAULT_FABRICATION
-from src.tools.fabrication.build_kit import assert_unique_labels
+from src.tools.fabrication.build_kit import assert_unique_labels, build_kit
 from src.tools.fabrication.kit import KitPart, KitUnavailable
 from src.tools.fabrication import nesting
 from src.tools.fabrication.kit_export import (
@@ -32,7 +32,7 @@ from tests.cad_helpers import hole_diameters
 from src.tools.fabrication.fuselage_parts import fuselage_parts
 from src.tools.fabrication.tubes import PlateLoads
 from src.tools.fabrication.wing_parts import wing_ribs
-from tests.test_fabrication_kit import _build
+from tests.cad_helpers import _build, _placed
 
 S = DEFAULT_FABRICATION
 KERF_M = 0.00015
@@ -89,9 +89,13 @@ SOCKET_BOSS_SHEAR_FACTOR = 1.5  # x the plain plate's socket bearing capacity: t
 
 
 @pytest.fixture(scope="module")
-def bossed_kit(kit_designs, g1_hand_kit_inputs):
-    layout, airfoil, spar, settings = g1_hand_kit_inputs
-    kit = _build(kit_designs, g1_hand_kit_inputs, "g1_hand")
+def bossed_kit(dbox_stand_in_designs, dbox_stand_in_kit_inputs):
+    # D-box stand-in (Task 17, coordinator ruling): under the V_C gust saved g1_hand's own wing needs no D-box (28x24
+    # root), so this D-box kit is saved g1_hand built with cad_helpers.DBOX_STAND_IN_SETTINGS
+    layout, airfoil, spar, settings = dbox_stand_in_kit_inputs
+    design = dbox_stand_in_designs
+    kit = build_kit(design["g1_hand"][0], layout, airfoil, _placed(design, "g1_hand", layout), settings)
+    assert kit.spar.dbox
     bossed = dataclasses.replace(spar, pin=dataclasses.replace(spar.pin, plate_boss=True, root_boss=True))
     plain_bearing_n = settings.ply_bearing_allow_pa / settings.safety_factor * spar.socket.od_m * \
         settings.sheet_for("plate").thickness_m
@@ -347,7 +351,7 @@ def test_build_sheet_summary_says_which_load_cases_are_not_checked(kit_files):
     # Arrange / Act
     summary = _section(kit_files.build_sheet.read_text(), "Summary")
     # Assert: the built g1 kit's sheet carries the line, naming every unchecked case
-    assert ("**Note:** Load cases not checked: cruise-speed torsion, tail gust and landing loads (gear attachment, "
+    assert ("**Note:** Load cases not checked: cruise-speed torsion and landing loads (gear attachment, "
             "battery retention).") in summary
 
 

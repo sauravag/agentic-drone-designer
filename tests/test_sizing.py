@@ -638,9 +638,9 @@ def _profile_cd_used(case: str, monkeypatch: pytest.MonkeyPatch) -> tuple[Sizing
     seen: list[float] = []
     real = mission_solver.parasite_drag_coefficient
 
-    def spy(*args):  # (wing area, tail area, profile cd, ...)
+    def spy(*args, **kwargs):  # (wing area, tail area, profile cd, ...; wing_profile_delta since Task 6e)
         seen.append(args[2])
-        return real(*args)
+        return real(*args, **kwargs)
 
     monkeypatch.setattr(mission_solver, "parasite_drag_coefficient", spy)
     return mission_solver.size_aircraft(CASES[case]), seen[-1]

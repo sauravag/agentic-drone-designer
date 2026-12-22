@@ -29,7 +29,7 @@ from src.tools.fabrication.wing_retention import (
     nut_plate_outline,
 )
 from tests.cad_helpers import hole_centre, part_solid, ribs_by_label, tube_solid
-from tests.test_fabrication_kit import _build
+from tests.cad_helpers import _build
 
 S = DEFAULT_FABRICATION
 WEB_TOL_M = 1e-7

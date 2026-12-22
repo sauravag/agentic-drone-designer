@@ -12,8 +12,10 @@ from src.tools.fabrication.tubes import (
     BOOM_DEFLECTION_FRACTION, KitUnavailable, cantilever_deflection_m, lift_boom_candidates, lift_boom_tube,
     lightest_buildable, lightest_first, pick_socket, smallest_passing,
 )
+from src.tools.structures.gust_basis import default_service_ceiling_m
+from src.ui.examples import G1_ELECTRIC_FW
 from src.tools.structures.spar_tube import (
-    TailPanelInputs, epp_tail_spar, spar_station_thickness_ratio, tail_spar_mass_kg,
+    TailPanelInputs, epp_tail_spar, spar_station_thickness_ratio, tail_flutter_panel, tail_spar_mass_kg,
 )
 from tests.reference_designs import saved_kit_design
 
@@ -23,6 +25,9 @@ PANEL_SEMI_SPAN_M = 0.573  # the G1_EPP_HAND tail panel the Task 6 review probed
 PANEL_ROOT_CHORD_M = 0.25
 PANEL_TAPER = 0.6
 G1_EPP_TAIL_LOAD_N = 27.94
+# The tail flutter estimate's cruise speed: the G1 example's (`src/ui/examples.py`, 18 m/s), the class this G1_EPP
+# tail panel was probed in; the altitude is the requirement default ceiling (`default_service_ceiling_m`).
+FLUTTER_V_CRUISE_MS = G1_ELECTRIC_FW.cruise_speed_ms
 TAIL_LOADS_N = (5.0, 15.0, G1_EPP_TAIL_LOAD_N, 40.0)
 ROOT_MOMENTS_NM = (0.5, 2.0, 5.0, 10.0)
 TAIL_DEPTH_M = 0.02
@@ -31,7 +36,10 @@ HEAVIER_ROD_M = 0.010
 
 def _panel(load_n: float) -> TailPanelInputs:
     return TailPanelInputs(load_n, PANEL_SEMI_SPAN_M, PANEL_ROOT_CHORD_M, PANEL_TAPER,
-                           spar_station_thickness_ratio(TAIL_AIRFOIL_NAME))
+                           spar_station_thickness_ratio(TAIL_AIRFOIL_NAME), surface="htail",
+                           panel=tail_flutter_panel(PANEL_SEMI_SPAN_M, PANEL_ROOT_CHORD_M, PANEL_TAPER,
+                                                    TAIL_AIRFOIL_NAME),
+                           v_cruise_ms=FLUTTER_V_CRUISE_MS, altitude_m=default_service_ceiling_m())
 
 
 def _tail_mass_kg(load_n: float, settings: FabricationSettings) -> float:
@@ -56,7 +64,9 @@ def test_new_rods_never_make_the_epp_tail_spar_heavier(load_n: float):
 
 
 def test_the_g1_epp_tail_panel_keeps_the_8x6_tube():
-    root = epp_tail_spar(_panel(G1_EPP_TAIL_LOAD_N), S)[0]
+    """The strength pick (K-35). Task 10: where the panel is gated a stiffer tube may close its flutter requirement
+    (tests/test_flutter_choice.py); the strength pick itself is unchanged."""
+    root = epp_tail_spar(_panel(G1_EPP_TAIL_LOAD_N), S, require_flutter=False)[0]
     assert (root.tube.od_m, root.tube.id_m) == (0.008, 0.006)
 
 
@@ -73,11 +83,14 @@ def test_a_heavier_passing_rod_never_makes_the_built_up_tail_spar_heavier(moment
 # before K-36's selector (stiffened_spar_plan as build_kit plans it): the OD-first pick is already the lightest
 # buildable root for these, so the selector must not move them.
 REFERENCE_ROOTS: dict[str, tuple[tuple[float, float], tuple[float, float]]] = {
-    # Task 11c: the G1 references carry the NextVision Raptor (lighter), so each root steps down one tube
-    # (g1 / g1_vtail 14x12 -> 12x10, socket 16x14 -> 14x12; g1_hand 20x16 -> 18x16, socket 22x20 -> 20x18)
+    # Task 6 (Task 17 re-pin): under the V_C gust g1_vtail's root steps 14x12 -> 16x14 (with bonded inserts; socket
+    # 16x14 -> 18x16) and saved g1_hand's 20x16 -> 28x24 (socket 22x20 -> 32x28; its 24x20 overwrap does not fit the
+    # plates, task17-logs/d/two-roots-probe.log); measured, task17-logs/full2/shard_ar.log. Master's Task 11c: the G1
+    # references carry the NextVision Raptor (lighter), each root one tube down. Master merge, both together (measured,
+    # merge-logs/rerun1): g1 (saved, at root x1.06) 12x10 / 14x12; g1_vtail 14x12 / 16x14; saved g1_hand 24x20 / 28x24
     "g1": ((0.012, 0.010), (0.014, 0.012)),
-    "g1_vtail": ((0.012, 0.010), (0.014, 0.012)),
-    "g1_hand": ((0.018, 0.016), (0.020, 0.018)),
+    "g1_vtail": ((0.014, 0.012), (0.016, 0.014)),
+    "g1_hand": ((0.024, 0.020), (0.028, 0.024)),
 }
 NARROW_ROOT = TubeStock(od_m=0.010, id_m=0.008)
 WIDE_ROOT = TubeStock(od_m=0.012, id_m=0.010)
@@ -189,20 +202,19 @@ MARGINAL_CRUISE_MS = 18.5
 
 
 def test_custom_stock_where_od_order_is_not_mass_order_builds_the_lighter_root():
-    from src.tools.fabrication.build_kit import stiffened_spar_plan  # CAD stack (M5)
-    from src.tools.fabrication.spar_choice import kit_spar_plan
-    from tests.cad_helpers import _fitted_layout
-
-    # the saved g1 record of 2026-11-25 (1.0 kg Custom payload, 4.16 kg) the margin was probed on; saved g1 carries
-    # the Raptor since Task 11c (tests/data/kit_designs/README.txt)
-    sizing, bom = saved_kit_design("g1_custom")[1:]
-    sizing = sizing.model_copy(update={"v_cruise_ms": MARGINAL_CRUISE_MS})
-    layout = _fitted_layout(sizing, bom)
-    airfoil = load_airfoil(layout.airfoil)
-    od_first = kit_spar_plan(sizing, layout, airfoil, NARROW_HEAVY_STOCK).segments[0].tube
-    spar = stiffened_spar_plan(sizing, layout, airfoil, NARROW_HEAVY_STOCK)
-    assert (od_first.od_m, od_first.id_m) == (0.013, 0.0108)
-    assert (spar.segments[0].tube.od_m, spar.segments[0].tube.id_m, spar.dbox) == (0.014, 0.012, False)
+    """Constructed-stock logic test (Task 17 group (d), coordinator ruling; was a build-chain test on saved g1 at
+    MARGINAL_CRUISE_MS). Under the V_C gust no design builds a narrower-but-heavier root: saved g1 builds no root on
+    NARROW_HEAVY_STOCK (the 13 mm tube needs x1.13 at y = 0.104 m), g1 at its levers' end only 16x14, and custom
+    narrow-heavy tubes fail outboard or at the socket (task17-logs/d/root-choice-probe*.log,
+    d/root-choice-custom-probe.log). So the ordering itself is tested on the selector: of NARROW_HEAVY_STOCK's 13 x 10.8
+    mm root (first in OD order, 52.4 mm^2) and the stock 14 x 12 mm (52.0 mm^2), both buildable, the lighter wins."""
+    narrow_heavy, wide_light = TubeStock(od_m=0.013, id_m=0.0108), TubeStock(od_m=0.014, id_m=0.012)
+    assert narrow_heavy in NARROW_HEAVY_STOCK.tubes and wide_light in NARROW_HEAVY_STOCK.tubes
+    assert narrow_heavy.area_m2 > wide_light.area_m2  # OD order is not mass order
+    od_first = tuple(sorted((wide_light, narrow_heavy), key=lambda t: t.od_m))
+    assert od_first[0] == narrow_heavy
+    chosen = lightest_buildable(od_first, lambda root: root, lambda root: root.area_m2, none_fits=NO_ROOT)
+    assert chosen == wide_light
 
 
 # ------------------------------------------------------------------------ K-36: the lift boom (ruling L-3) ---

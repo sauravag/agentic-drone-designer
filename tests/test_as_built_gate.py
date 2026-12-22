@@ -182,17 +182,17 @@ def test_the_tail_gust_note_is_taken_from_its_basis() -> None:
     # review M4: the note quotes the basis's own sentences, so it cannot drift from it
     from src.tools.fabrication.load_case_basis import GUST_METHOD_BASIS
 
-    body = report.TAIL_GUST_SCOPE_NOTE.removeprefix("Tail gust: ")
-    assert body != report.TAIL_GUST_SCOPE_NOTE
+    body = report.TAIL_GUST_NOTE.removeprefix("Tail gust: ")
+    assert body != report.TAIL_GUST_NOTE
     for sentence in body.split(". "):
         assert sentence.rstrip(".") in GUST_METHOD_BASIS
-    assert "Out of scope by a scope decision" in body and "does not carry" in body and "K6" not in body
+    assert "CS-VLA 425" in body and "balancing load is not included" in body and "K6" not in body
 
 
-def test_the_section_states_the_unchecked_load_cases_and_tail_gust_scope(tmp_path: Path) -> None:
+def test_the_section_states_the_unchecked_load_cases_and_the_tail_gust_check(tmp_path: Path) -> None:
     section = _section(render_report(_inputs(tmp_path, kit_sizing(4.278), cad(4.144))))
     assert UNCHECKED_KIT_LOAD_CASES_TEXT in section
-    assert report.TAIL_GUST_SCOPE_NOTE in section
+    assert report.TAIL_GUST_NOTE in section
     assert report.FATIGUE_NOT_MODELLED_NOTE not in section  # no lift booms on a fixed wing
 
 
@@ -343,8 +343,12 @@ def _gearless_requirements(case: str) -> OperationalRequirements:
 def _gearless(case: str, sized: float) -> SizingOutput:
     """The reference's own (gearless, hand-launched) sizing, labelled as its closure labels it, at its closed MTOW."""
     from src.tools.sizing.mission_solver import size_aircraft
+    from tests.reference_designs import RAPTOR_EPP_PUSHER_RATING_MS, rated
 
-    sizing = size_aircraft(_gearless_requirements(case))
+    # Task 17 group (e): under the full V_C gust the Raptor EPP hand launch does not size (no socket carries the 40 mm
+    # root's ~660 N·m), so it is sized at its gust rating (Task 6 decision A; `RAPTOR_EPP_PUSHER_RATING_MS`, group (b))
+    knobs = rated(RAPTOR_EPP_PUSHER_RATING_MS) if case == "raptor_epp_hand" else None
+    sizing = size_aircraft(_gearless_requirements(case), knobs)
     assert sizing.gear_kind == "none" and sizing.empty_mass_breakdown.get("landing_gear", 0.0) == 0.0
     source = CYCLE_RESOLVED_KIT_SOURCE if case == "raptor_epp_hand" else KIT_SOURCE
     return sizing.model_copy(update={"mtow_kg": sized, "structure_source": source})

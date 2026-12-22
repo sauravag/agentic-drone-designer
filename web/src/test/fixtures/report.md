@@ -244,7 +244,7 @@ not priced — re-run to price
 | Interferences | 0 |
 | As-built mass | 3.20 kg |
 | Laser kit | 0.79 kg, 0 sheets |
-| Kit load cases | not checked: cruise-speed torsion, tail gust and landing loads (gear attachment, battery retention) |
+| Kit load cases | not checked: cruise-speed torsion and landing loads (gear attachment, battery retention) |
 | Ixx / Iyy / Izz | 0.0577 / 0.135 / 0.181 kg·m² |
 | Ixz | 0.00205 kg·m² |
 

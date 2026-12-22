@@ -6,17 +6,17 @@ FS * sqrt((sigma / sigma_allow)^2 + (tau / tau_allow)^2) <= 1 (R25), which with 
 - flight: the exact elliptic moment (R4) with the wing's aerodynamic torque (Cm0 plus the lift's offset from the
   spar, integrated from the tip inboard, at the manoeuvre dynamic pressure, R30);
 - hover (quadplane): the boom reaction moment with the pitch-control torque of one rotor at full thrust and its
-  fore/aft partner at zero, carried inboard of the boom clamp.
-Also here: the centreline overwrap that carries the socket mitre (R24/R29), the tail-surface load (R35) that the
-tail-boom check (R26) and the tail spars use, the loads each wing-box plate bears (R27/R32) and the anti-rotation pin
-that reacts the spar's root torque (R31). All values SI. Must not import from the schemas' consumers.
+  fore/aft partner at zero, carried inboard of the boom clamp;
+- wing gusts (CS-VLA 341 at V_C and V_Cmax with the AEP-83 Ed A UL5.3 gust velocities, `gust_loads.wing_gust_cases`):
+  the elliptic moment of n_gust W / 2 with the wing torque at the gust's own q and the n_gust lift (`GustTorque`,
+  carried by `SparTorsion.gusts`).
+Also here: the centreline overwrap's record (R24/R29; it is sized in `overwrap`), the loads each wing-box plate
+bears (R27/R32) and the anti-rotation pin that reacts the spar's root torque (R31); the tail-surface load (R35) and
+the tail-boom check (R26) are in `tail_boom`. All values SI. Must not import from the schemas' consumers.
 
 Limitations:
-- R30: flight loads use q at max(V_A, the loiter speed). SizingOutput now carries v_cruise_ms, but the strength
-  torsion and tail loads still use that max, so a design cruising faster than V_A = V_stall sqrt(n_limit) has them
-  under-estimated.
-- R35: a tail surface's load is q_A S CL_max with no extra n_limit factor (CL_max at V_A is already the ceiling of
-  tail lift). High-speed gust cases on the tails are not modelled and could exceed it.
+- R30: flight loads use q at max(V_A, the loiter speed). The wing's high-speed torsion is covered by the gust cases
+  (at V_C and V_Cmax); the tail loads (`tail_boom`) still use that max.
 """
 
 import math
@@ -27,11 +27,13 @@ import numpy as np
 
 from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.schemas.state import SizingOutput
-from src.tools.aero_cad.layout import MIN_BOOM_DIAMETER_M, QUARTER_CHORD, AircraftLayout, PlacedTailSurface
+from src.tools.aero_cad.layout import MIN_BOOM_DIAMETER_M, QUARTER_CHORD
 from src.tools.aero_cad.structure import RIB_PITCH_M, SPAR_CHORD_STATION
 from src.tools.fabrication.bolt_stock import DEFAULT_BOLT, BoltPlan
 from src.tools.fabrication.limit_text import limit_texts
+from src.tools.fabrication.spar_inserts import SparInsert, tube_size_label
 from src.tools.sizing.aero_model import air_properties
+from src.tools.structures.gust_loads import WingGustCase, wing_gust_basis, wing_gust_cases
 from src.units import G0
 
 if TYPE_CHECKING:  # wing_stiffness imports this module
@@ -60,8 +62,6 @@ SEA_LEVEL_DENSITY_KG_M3: Final[float] = air_properties(0.0)[0]  # SizingOutput.v
 AIRFOIL_CM0_DEFAULT: Final[float] = -0.10  # no airfoil Cm0 in SizingOutput: conservative for cambered UAV sections
 AC_CHORD_FRACTION: Final[float] = QUARTER_CHORD  # aerodynamic centre of the section
 TORQUE_INTEGRATION_STEPS: Final[int] = 400  # midpoint rule, tip to station
-SIDE_LOAD_EPS: Final[float] = 1e-9  # |sin G| below this: a flat tail panel, no side load
-TAIL_CL_MAX: Final[float] = 1.0  # tail surface (NACA 0010, low Re, finite span) maximum lift coefficient
 WRAP_LAP_DIAMETERS: Final[float] = 2.0  # the overwrap laps at least 2 socket OD onto each side
 WRAP_SIDES: Final[int] = 2  # the wrap laps both socket tubes
 NOMINAL_PIN_ROD_M: Final[float] = 0.004  # geometry-only callers' pin (no torsion: NOMINAL_PIN); not the ladder's start
@@ -71,6 +71,49 @@ BOSS_THICKNESS_FACTOR: Final[float] = 2.0  # a boss doubler doubles the bearing 
 
 class KitUnavailable(Exception):
     """The airframe cannot be built from stock; the message is user-facing."""
+
+
+def rollup_state(refusal: KitUnavailable) -> Optional[dict[str, tuple]]:
+    """The state `all_refused` adds to a refusal (each other root's cause, `root_causes`), for the custom
+    `__reduce__` of a refusal with keyword-only attributes: pickle and copy restore it (Task 6g ruling); None
+    without."""
+    causes = getattr(refusal, "root_causes", None)
+    return None if causes is None else {"root_causes": causes}
+
+
+class InsertionRefusal(KitUnavailable):
+    """R14: the spar root does not reach far enough into its socket (`check_insertion`). `cause` "insertion" and the
+    needed vs available insertion (skin to centreline) let Task 6g's critic read it as a wing spar refusal at the root,
+    which a wider pod relieves."""
+
+    cause: Final[str] = "insertion"
+
+    def __init__(self, message: str, *, needed_m: float, available_m: float) -> None:
+        super().__init__(message)
+        self.needed_m, self.available_m = needed_m, available_m
+
+    @property
+    def shortfall(self) -> float:
+        return self.needed_m / self.available_m if self.available_m > 0.0 else math.inf
+
+    def with_message(self, message: str) -> "InsertionRefusal":
+        """The same refusal with a longer text (`all_refused`)."""
+        return InsertionRefusal(message, needed_m=self.needed_m, available_m=self.available_m)
+
+    def __reduce__(self) -> tuple:  # copy and pickle: the keyword-only attributes are not in `args`
+        return _rebuilt_insertion, (str(self), self.needed_m, self.available_m), rollup_state(self)
+
+
+def _rebuilt_insertion(message: str, needed_m: float, available_m: float) -> InsertionRefusal:
+    return InsertionRefusal(message, needed_m=needed_m, available_m=available_m)
+
+
+class SocketRefusal(KitUnavailable):
+    """No stock tube sleeves the spar root as a fuselage socket and carries the centreline moment (`pick_socket`).
+    Cause "socket" with no multiplier (Task 6g ruling on concern 3: under overload it is a wing capacity refusal); it
+    ranks as a plain refusal in `all_refused` (an insert root's is `spar_insert_plan.socket_refusal`, rank 1)."""
+
+    cause: Final[str] = "socket"
 
 
 class StationRefusal(KitUnavailable):
@@ -83,9 +126,16 @@ class PinOverload(KitUnavailable):
 
 @dataclass(frozen=True)
 class SparSegment:
+    """One telescoping member from y_start_m to y_end_m, with its bonded flush inserts (none unless the plain tube
+    fails at its inboard station: `attach_inserts`). `sleeved` (the EPP root only, `spar_insert_plan.sleeved_members`):
+    this member is a bonded sleeve over the next member, which runs through it from the centreline as `inserts[0]`,
+    one piece with no R18 overlap; beyond the credit the next member carries alone."""
+
     tube: TubeStock
     y_start_m: float
     y_end_m: float
+    inserts: tuple[SparInsert, ...] = ()
+    sleeved: bool = False
 
 
 @dataclass(frozen=True)
@@ -109,9 +159,18 @@ class SparPlan:
         return self.dbox_thickness_m is not None
 
 
+def member_at(segments: Sequence[SparSegment], s_m: float) -> TubeStock:
+    """The member at station s (the inboard one on a step); ValueError when no segment holds it."""
+    for segment in segments:
+        if segment.y_start_m - FIT_EPS_M <= s_m <= segment.y_end_m + FIT_EPS_M:
+            return segment.tube
+    raise ValueError(f"no spar member at s = {s_m:.4f} m")
+
+
 def spar_member_at(spar: SparPlan, y_m: float) -> TubeStock:
-    """The spar member at y (the inboard one on a step); the socket stays inside the fuselage."""
-    return next(s for s in spar.segments if s.y_start_m - FIT_EPS_M <= y_m <= s.y_end_m + FIT_EPS_M).tube
+    """The spar member at y (the inboard one on a step); the socket stays inside the fuselage. The plain tube: the
+    stiffness and flutter paths do not credit inserts (spec addendum)."""
+    return member_at(spar.segments, y_m)
 
 
 @dataclass(frozen=True)
@@ -141,13 +200,24 @@ NOMINAL_PIN: Final[PinPlan] = PinPlan(rod_m=NOMINAL_PIN_ROD_M, load_n=0.0, plate
 
 
 @dataclass(frozen=True)
+class GustTorque:
+    """A wing gust case (CS-VLA 341) and the wing torque about the spar it gives at a span station (at the case's
+    q with its load factor's lift, `aero_torque_nm`)."""
+
+    case: WingGustCase
+    torque_at: Callable[[float], float]
+
+
+@dataclass(frozen=True)
 class SparTorsion:
-    """Spar torque sources (R25): the flight torque at a span station, and the hover pitch-control torque carried
-    inboard of the boom clamp with the single full-thrust rotor that causes it."""
+    """Spar torque sources (R25): the flight torque at a span station, the hover pitch-control torque carried
+    inboard of the boom clamp with the single full-thrust rotor that causes it, and the wing gust cases (none for a
+    record without a cruise speed)."""
 
     flight_torque_at: Callable[[float], float]
     hover_torque_nm: float
     hover_thrust_n: float
+    gusts: tuple[GustTorque, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -195,6 +265,11 @@ def bending_stress_pa(tube: TubeStock, moment_nm: float) -> float:
     return moment_nm * (tube.od_m / 2.0) / tube.second_moment_m4
 
 
+def tube_torsional_stiffness_nm2(tube: TubeStock, settings: FabricationSettings) -> float:
+    """GJ of a carbon tube or rod: the stock's shear modulus times the section's polar moment."""
+    return settings.carbon_shear_modulus_pa * tube.polar_moment_m4
+
+
 def torsion_stress_pa(tube: TubeStock, torque_nm: float) -> float:
     """Outer-fibre shear stress of a tube under a torque: tau = T (OD / 2) / J."""
     return abs(torque_nm) * (tube.od_m / 2.0) / tube.polar_moment_m4
@@ -238,14 +313,17 @@ ChordsAt = Callable[[np.ndarray], np.ndarray]  # a planform's chord at an array 
 
 def aero_torque_nm(mtow_kg: float, semi_span_m: float, chord_at: Callable[[float], float], q_pa: float, y_m: float,
                    settings: FabricationSettings, cm0: float = AIRFOIL_CM0_DEFAULT,
-                   spar_fraction: float = SPAR_CHORD_STATION, chords_at: Optional[ChordsAt] = None) -> float:
+                   spar_fraction: float = SPAR_CHORD_STATION, chords_at: Optional[ChordsAt] = None,
+                   load_factor: Optional[float] = None) -> float:
     """Wing torque about the spar at station y, integrated from the tip inboard: q c^2 |Cm0| per unit span plus the
-    limit lift's offset from the spar, n L'(s) |x_spar - x_ac| c (elliptic L'). The two are added as magnitudes
-    (conservative: their signs depend on the section and the spar station). `chords_at`, when given, is `chord_at`
-    over an array of stations (the same values, evaluated at once: sizing calls this inside its MTOW loop)."""
+    lift's offset from the spar, n L'(s) |x_spar - x_ac| c (elliptic L'), n the `load_factor` (None: the limit load
+    factor, settings.n_limit). The two are added as magnitudes (conservative: their signs depend on the section and
+    the spar station). `chords_at`, when given, is `chord_at` over an array of stations (the same values, evaluated
+    at once: sizing calls this inside its MTOW loop)."""
     if y_m >= semi_span_m:
         return 0.0
-    half_lift = settings.n_limit * mtow_kg * G0 * HALF_WING_FRACTION
+    n = settings.n_limit if load_factor is None else load_factor
+    half_lift = n * mtow_kg * G0 * HALF_WING_FRACTION
     offset, step = abs(spar_fraction - AC_CHORD_FRACTION), (semi_span_m - y_m) / TORQUE_INTEGRATION_STEPS
     s = y_m + (np.arange(TORQUE_INTEGRATION_STEPS) + 0.5) * step  # midpoint strips, station to tip
     c = chords_at(s) if chords_at is not None else np.fromiter(map(chord_at, s.tolist()), float, s.size)
@@ -253,20 +331,53 @@ def aero_torque_nm(mtow_kg: float, semi_span_m: float, chord_at: Callable[[float
     return float(np.sum((q_pa * c * c * abs(cm0) + lift * offset * c) * step))
 
 
+def wing_gust_torques(cases: Iterable[WingGustCase], mtow_kg: float, semi_span_m: float,
+                      chord_at: Callable[[float], float], settings: FabricationSettings,
+                      chords_at: Optional[ChordsAt] = None) -> tuple[GustTorque, ...]:
+    """Each gust case with its wing torque: `aero_torque_nm` at the case's q with its load factor's lift."""
+    def gust_torque(case: WingGustCase) -> GustTorque:
+        def torque_at(y_m: float) -> float:
+            return aero_torque_nm(mtow_kg, semi_span_m, chord_at, case.q_pa, y_m, settings, chords_at=chords_at,
+                                  load_factor=case.load_factor)
+        return GustTorque(case, torque_at)
+    return tuple(gust_torque(case) for case in cases)
+
+
+def design_gust_cases(sizing: SizingOutput) -> tuple[WingGustCase, ...]:
+    """The design's wing gust cases (V_C, V_Cmax; `wing_gust_cases`), or none for a record without a cruise speed
+    (the kit refuses one, `spar_choice.require_cruise_speed`)."""
+    if sizing.v_cruise_ms is None:
+        return ()
+    return wing_gust_cases(wing_gust_basis(sizing))
+
+
+def gust_load_case(mtow_kg: float, semi_span_m: float, y_m: float, gust: GustTorque) -> LoadCase:
+    """(moment, torque) at station y under a wing gust: the elliptic moment of n_gust W / 2 and the gust's torque.
+    The up gust governs the bending magnitude: n > |2 - n| for every n > 1."""
+    return elliptic_moment_nm(mtow_kg, gust.case.load_factor, semi_span_m, y_m), gust.torque_at(y_m)
+
+
+def spar_gusts(torsion: Optional[SparTorsion]) -> tuple[GustTorque, ...]:
+    """The gust cases a spar's torsion carries (none without torsion)."""
+    return () if torsion is None else torsion.gusts
+
+
 def load_cases(mtow_kg: float, semi_span_m: float, y_m: float, boom_y_m: Optional[float],
-               torsion: Optional[SparTorsion], settings: FabricationSettings) -> tuple[LoadCase, ...]:
-    """(moment, torque) cases at station y: flight, then hover when there are lift booms. In hover the moment is the
-    larger of the balanced reaction (two rotors at MTOW g / 4) and the single full-thrust rotor; the pitch torque
-    acts inboard of the boom clamp."""
+               torsion: Optional[SparTorsion], settings: FabricationSettings,
+               gusts: Sequence[GustTorque] = ()) -> tuple[LoadCase, ...]:
+    """(moment, torque) cases at station y: flight, then hover when there are lift booms, then one per wing gust in
+    `gusts` (`gust_load_case`). In hover the moment is the larger of the balanced reaction (two rotors at MTOW g / 4)
+    and the single full-thrust rotor; the pitch torque acts inboard of the boom clamp."""
     flight_torque = 0.0 if torsion is None else torsion.flight_torque_at(y_m)
     flight = (elliptic_moment_nm(mtow_kg, settings.n_limit, semi_span_m, y_m), flight_torque)
+    gust_cases = tuple(gust_load_case(mtow_kg, semi_span_m, y_m, gust) for gust in gusts)
     if boom_y_m is None:
-        return (flight,)
+        return (flight, *gust_cases)
     arm = boom_y_m - y_m
     thrust = 0.0 if torsion is None else torsion.hover_thrust_n
     moment = max(hover_moment_nm(mtow_kg, arm), thrust * max(arm, 0.0))
     inboard = torsion is not None and y_m <= boom_y_m + FIT_EPS_M
-    return flight, (moment, torsion.hover_torque_nm if inboard else 0.0)
+    return (flight, (moment, torsion.hover_torque_nm if inboard else 0.0), *gust_cases)
 
 
 # ---------------------------------------------------------------------------------------- booms ---
@@ -345,115 +456,49 @@ def _lift_boom_failure(fits: Sequence[TubeStock], thrust_n: float, arm_m: float,
             f"(limit {limit_m * 1e3:.1f} mm)")
 
 
-def tube_size_label(tube: TubeStock) -> str:
-    """'OD x ID mm' label of a stock tube."""
-    return f"{tube.od_m * 1e3:.0f}x{tube.id_m * 1e3:.0f} mm"
-
-
-def tail_surface_load_n(sizing: SizingOutput, area_m2: float, settings: FabricationSettings) -> float:
-    """R35: the most a tail surface of `area_m2` can lift, q_max S CL_max (q_max at V_A, R30), with no n_limit
-    factor; the safety factor applies through the allowable. High-speed gusts are not modelled (module docstring)."""
-    return flight_dynamic_pressure_pa(sizing, settings) * area_m2 * TAIL_CL_MAX
-
-
 def lightest_first(stock: Iterable[TubeStock]) -> list[TubeStock]:
     """K-35: stock ranked by mass per length (section area), lightest first, ties to the smaller diameter. Pickers
     take the first passing member in this order, so a heavier stock option that passes never changes the choice."""
     return sorted(stock, key=lambda t: (t.area_m2, t.od_m))
 
 
-def smallest_passing(cases: tuple[LoadCase, ...], depth_m: float,
-                     settings: FabricationSettings) -> Optional[TubeStock]:
+def smallest_passing(cases: tuple[LoadCase, ...], depth_m: float, settings: FabricationSettings,
+                     accept: Callable[[TubeStock], bool] = lambda _t: True) -> Optional[TubeStock]:
     """The lightest stock tube or rod (K-35; ties to the smaller OD) no wider than `depth_m` that carries the load
-    cases."""
+    cases and that `accept` takes (Task 10: a gated tail's flutter requirement)."""
+    return next((t for t in passing_stock(cases, depth_m, settings) if accept(t)), None)
+
+
+def passing_stock(cases: tuple[LoadCase, ...], depth_m: float,
+                  settings: FabricationSettings) -> tuple[TubeStock, ...]:
+    """Every stock tube or rod no wider than `depth_m` that carries the load cases, lightest first (K-35)."""
     rods = tuple(TubeStock(od_m=r, id_m=0.0) for r in settings.rods_m)
-    stock = lightest_first((*settings.tubes, *rods))
-    return next((t for t in stock if t.od_m <= depth_m + FIT_EPS_M and _passes(t, cases, settings)), None)
-
-
-@dataclass(frozen=True)
-class BoomTipMass:
-    """A mass carried at the tail boom's end (a boom-end pusher's motor and propeller): kg, and its CG station x."""
-
-    mass_kg: float
-    x_m: float
-
-
-def tail_panel_count(surface: PlacedTailSurface) -> int:
-    """Panels of a tail surface: two for a mirrored one (H-tail, V-tail), one for a fin."""
-    return 2 if surface.planform.is_symmetric else 1
-
-
-def tail_panel_load_n(sizing: SizingOutput, surface: PlacedTailSurface, settings: FabricationSettings) -> float:
-    """R35 load of one panel, normal to its plane: q_max S_panel CL_max."""
-    return tail_surface_load_n(sizing, surface.planform.area_m2 / tail_panel_count(surface), settings)
-
-
-def _side_lever_m(surface: PlacedTailSurface, boom_z_m: float) -> float:
-    """Distance from the boom axis to the line of a panel's lift (normal to the panel, through its MAC station): the
-    panel rises from (0, z_root) along its dihedral; a fin's lever is its MAC height above the axis."""
-    plan, gamma = surface.planform, math.radians(surface.dihedral_deg)
-    return abs(plan.y_mac_m + (plan.z_root_m - boom_z_m) * math.sin(gamma))
-
-
-def tail_boom_loads(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
-                    tip_mass: Optional[BoomTipMass] = None) -> LoadCase:
-    """(moment, torque) on the tail boom (R26, loads per R35): each tail panel lifts L = q_max S_panel CL_max normal
-    to its plane. Its components L |cos G| (pitch) and L |sin G| (side) are summed over the panels, and their
-    resultant bends the boom over the arm from its root (where the cone first holds it, conservative) to the tails'
-    aerodynamic centre; a boom-end `tip_mass` adds its weight at n_limit g over its own arm. Every panel that takes
-    a side load (sin G != 0: a fin, a V-tail panel) twists the boom by its full lift at its lift line's distance from
-    the boom axis, the antisymmetric (yaw) case, conservatively at full L (`_side_lever_m`; a fin: L times its MAC
-    height); a flat horizontal tail loads symmetrically and does not twist it. (0, 0) when the tail sits on the
-    fuselage."""
-    boom = layout.tail_boom
-    if boom is None:
-        return 0.0, 0.0
-    pitch = side = torque = 0.0
-    for surface in layout.tail_surfaces:
-        load = tail_panel_count(surface) * tail_panel_load_n(sizing, surface, settings)
-        gamma = math.radians(surface.dihedral_deg)
-        pitch += load * abs(math.cos(gamma))
-        side += load * abs(math.sin(gamma))
-        if not math.isclose(math.sin(gamma), 0.0, abs_tol=SIDE_LOAD_EPS):
-            torque += load * _side_lever_m(surface, boom.z_m)
-    arm = max(t.planform.x_ac_m for t in layout.tail_surfaces) - boom.x_start_m
-    moment = math.hypot(pitch, side) * max(arm, 0.0)
-    if tip_mass is not None:
-        moment += tip_mass.mass_kg * G0 * settings.n_limit * max(tip_mass.x_m - boom.x_start_m, 0.0)
-    return moment, torque
-
-
-def tail_boom_ratio(tube: TubeStock, sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
-                    tip_mass: Optional[BoomTipMass] = None) -> float:
-    return tube_ratio(tube, (tail_boom_loads(sizing, layout, settings, tip_mass),), settings)
-
-
-def tail_boom_check(tube: TubeStock, sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
-                    tip_mass: Optional[BoomTipMass] = None) -> None:
-    """Raises KitUnavailable when the stock tail boom (R13: the largest tube within the layout diameter) fails the
-    tail loads' (and any boom-end motor's) bending + torsion interaction."""
-    ratio = tail_boom_ratio(tube, sizing, layout, settings, tip_mass)
-    if ratio > 1.0 + RATIO_EPS:
-        moment, torque = tail_boom_loads(sizing, layout, settings, tip_mass)
-        motor = "" if tip_mass is None else f" and the {tip_mass.mass_kg * 1e3:.0f} g boom-end motor"
-        raise KitUnavailable(
-            f"tail boom {tube.od_m * 1e3:.0f}x{tube.id_m * 1e3:.0f} mm is too weak for the tail loads{motor} "
-            f"({moment:.0f} N·m bending, {torque:.0f} N·m torsion; interaction {ratio:.2f} > 1)"
-        )
+    return tuple(t for t in lightest_first((*settings.tubes, *rods))
+                 if t.od_m <= depth_m + FIT_EPS_M and _passes(t, cases, settings))
 
 
 # --------------------------------------------------------------------------------------- wing box ---
+def wing_design_load_factor(sizing: SizingOutput, settings: FabricationSettings) -> float:
+    """The wing's largest up load factor: n_limit or any up-gust n (`design_gust_cases`), whichever is larger."""
+    return max((settings.n_limit, *(case.load_factor for case in design_gust_cases(sizing))))
+
+
+def wing_down_load_factor(sizing: SizingOutput, settings: FabricationSettings) -> float:
+    """The wing's largest down load factor magnitude: n_limit or any down-gust |2 - n|, whichever is larger."""
+    return max((settings.n_limit, *(abs(case.negative_load_factor) for case in design_gust_cases(sizing))))
+
+
 def wing_shear_n(sizing: SizingOutput, settings: FabricationSettings) -> float:
-    """Shear each wing-box plate bears (R27): the wing's limit lift n MTOW g / 2, or in hover its two lift rotors
-    at full thrust, whichever is larger."""
-    flight = settings.n_limit * sizing.mtow_kg * G0 * HALF_WING_FRACTION
+    """Shear each wing-box plate bears (R27): the wing's lift n MTOW g / 2 at its design load factor
+    (`wing_design_load_factor`), or in hover its two lift rotors at full thrust, whichever is larger."""
+    flight = wing_design_load_factor(sizing, settings) * sizing.mtow_kg * G0 * HALF_WING_FRACTION
     return max(flight, HOVER_ARMS * sizing.vtol_thrust_per_motor_n)
 
 
 def plate_loads(sizing: SizingOutput, settings: FabricationSettings) -> PlateLoads:
-    """R27 shear, and the R32 downward load (hard landing or negative g) of magnitude n MTOW g / 2."""
-    down = settings.n_limit * sizing.mtow_kg * G0 * HALF_WING_FRACTION
+    """R27 shear, and the R32 downward load (hard landing, negative g or a down gust) of magnitude n MTOW g / 2, n the
+    `wing_down_load_factor`."""
+    down = wing_down_load_factor(sizing, settings) * sizing.mtow_kg * G0 * HALF_WING_FRACTION
     return PlateLoads(shear_n=wing_shear_n(sizing, settings), down_n=down)
 
 
@@ -494,42 +539,6 @@ def pin_for_load(force: float, settings: FabricationSettings,
         f"anti-rotation pin: {force:.0f} N from the spar's root torque overloads even a {rods[-1] * 1e3:.0f} mm rod "
         f"with boss doublers"
     )
-
-
-def overwrap_stress_pa(moment_nm: float, socket_od_m: float, layers: int, layer_thickness_m: float) -> float:
-    """Bending stress of the wrap alone, a thin tube of `layers` x thickness on the socket OD: M c / I_wrap."""
-    outer = socket_od_m + 2.0 * layers * layer_thickness_m
-    second = math.pi / 64.0 * (outer**4 - socket_od_m**4)
-    return moment_nm * (outer / 2.0) / second
-
-
-def overwrap_layers(moment_nm: float, socket: TubeStock, settings: FabricationSettings) -> int:
-    """Fewest cloth layers (<= overwrap_max_layers) whose wrap carries the centreline moment within
-    overwrap_allow_pa / safety_factor."""
-    allow, t = settings.overwrap_allow_pa / settings.safety_factor, settings.overwrap_layer_thickness_m
-    for n in range(1, settings.overwrap_max_layers + 1):
-        if overwrap_stress_pa(moment_nm, socket.od_m, n, t) <= allow * (1.0 + RATIO_EPS):
-            return n
-    raise KitUnavailable(
-        f"the centreline overwrap needs more than {settings.overwrap_max_layers} layers of {t * 1e3:.2f} mm cloth "
-        f"to carry {moment_nm:.0f} N·m on the {socket.od_m * 1e3:.0f} mm socket"
-    )
-
-
-def size_overwrap(moment_nm: float, socket: TubeStock, plate_gap_m: float,
-                  settings: FabricationSettings) -> Overwrap:
-    """The centreline overwrap (R24): fewest layers by bending, lap per side max(2 OD, sigma n t FS / tau_epoxy),
-    the whole wrap (2 laps) between the wing-box plates' inner faces; mass pi (OD + n t) n t 2L rho."""
-    n, t, od = overwrap_layers(moment_nm, socket, settings), settings.overwrap_layer_thickness_m, socket.od_m
-    sigma = overwrap_stress_pa(moment_nm, od, n, t)
-    lap = max(WRAP_LAP_DIAMETERS * od, sigma * n * t * settings.safety_factor / settings.epoxy_lap_shear_pa)
-    if WRAP_SIDES * lap > plate_gap_m + FIT_EPS_M:
-        raise KitUnavailable(
-            f"the centreline overwrap ({WRAP_SIDES * lap * 1e3:.0f} mm long) does not fit between the wing-box "
-            f"plates ({plate_gap_m * 1e3:.0f} mm apart)"
-        )
-    mass = math.pi * (od + n * t) * n * t * WRAP_SIDES * lap * settings.overwrap_density_kg_m3
-    return Overwrap(layers=n, layer_thickness_m=t, lap_m=lap, od_m=od + 2.0 * n * t, mass_kg=mass)
 
 
 # ------------------------------------------------------------------------------------------ spar ---
@@ -592,13 +601,33 @@ def lightest_buildable(roots: Sequence[TubeStock], build: Callable[[TubeStock], 
     raise all_refused([(roots[k], refusals[k]) for k in sorted(refusals)])
 
 
+# The wording that joins the lead refusal to the other roots' in `all_refused`; `kit_pod.refusal_kind` cuts the
+# message here so the wrapper never makes the same refusing check look like another (Task 18, pod rule).
+OTHER_ROOTS_REFUSED: Final[str] = "; the other roots tried were refused too: "
+
+
+def refusal_rank(refusal: KitUnavailable) -> int:
+    """How much a refusal says about the wing's capacity (`spar_insert_plan.CAUSE_RANK`); 0 for a plain one."""
+    return getattr(refusal, "rank", 0)
+
+
 def all_refused(refusals: Sequence[tuple[TubeStock, KitUnavailable]]) -> KitUnavailable:
-    """Review M1: the first root's refusal (its type kept), followed by each other root's, named by its size."""
-    (root, first), *others = refusals
+    """Review M1: the lead refusal (its type kept), followed by each other root's, named by its size. The lead is
+    the first of the strongest (`refusal_rank`): a capacity refusal over a socket one; with only plain refusals,
+    the first root's."""
+    lead = max(range(len(refusals)), key=lambda k: refusal_rank(refusals[k][1]))
+    root, first = refusals[lead]
+    others = [refusal for k, refusal in enumerate(refusals) if k != lead]
     if not others:
         return first
     tried = "; ".join(f"{tube_size_label(other)}: {exc}" for other, exc in others)
-    return type(first)(f"{first} (the {tube_size_label(root)} root; the other roots tried were refused too: {tried})")
+    text = f"{first} (the {tube_size_label(root)} root{OTHER_ROOTS_REFUSED}{tried})"
+    rebuild = getattr(first, "with_message", None)  # a `WingCapacityRefusal` keeps its cause and multiplier
+    combined = rebuild(text) if rebuild is not None else type(first)(text)
+    # each other root's cause (review M-4, 6f2): an overwrap gap behind a plain lead still reaches Task 6g's critic
+    # (`spar_insert_plan.refusal_capacity`); read in process, right after the kit is refused
+    combined.root_causes = tuple(getattr(exc, "cause", None) for _, exc in others)
+    return combined
 
 
 def _stations(joint_m: float, semi_span_m: float) -> list[float]:
@@ -608,16 +637,24 @@ def _stations(joint_m: float, semi_span_m: float) -> list[float]:
     return [joint_m] + [y for y in inner if y < semi_span_m - FIT_EPS_M] + [semi_span_m]
 
 
+def _nested_fits(stock: Sequence[TubeStock], current: TubeStock, depth_m: float,
+                 settings: FabricationSettings) -> list[TubeStock]:
+    """The stock that slides inside `current` and fits the depth, largest first."""
+    def nests(tube: TubeStock) -> bool:
+        return (tube.od_m <= current.id_m + FIT_EPS_M
+                and current.id_m - tube.od_m <= settings.fit_clearance_m + FIT_EPS_M)
+
+    return [t for t in sorted(stock, key=lambda t: (t.od_m, t.id_m), reverse=True)
+            if nests(t) and t.od_m <= depth_m + FIT_EPS_M]
+
+
 def _step_down(
     current: TubeStock, depth_m: float, cases: tuple[LoadCase, ...], settings: FabricationSettings
 ) -> Optional[TubeStock]:
     """Largest stock tube or rod that slides inside `current`, fits the depth and carries the load cases."""
     rods = tuple(TubeStock(od_m=r, id_m=0.0) for r in settings.rods_m)
-    for tube in sorted(settings.tubes + rods, key=lambda t: (t.od_m, t.id_m), reverse=True):
-        nests = tube.od_m <= current.id_m + FIT_EPS_M and current.id_m - tube.od_m <= settings.fit_clearance_m + FIT_EPS_M
-        if nests and tube.od_m <= depth_m + FIT_EPS_M and _passes(tube, cases, settings):
-            return tube
-    return None
+    return next((t for t in _nested_fits(settings.tubes + rods, current, depth_m, settings)
+                 if _passes(t, cases, settings)), None)
 
 
 def pick_socket(root: TubeStock, moment_nm: float, settings: FabricationSettings) -> TubeStock:
@@ -626,7 +663,7 @@ def pick_socket(root: TubeStock, moment_nm: float, settings: FabricationSettings
         sleeves = tube.id_m >= root.od_m - FIT_EPS_M and tube.id_m - root.od_m <= settings.fit_clearance_m + FIT_EPS_M
         if sleeves and _passes(tube, ((moment_nm, 0.0),), settings):
             return tube
-    raise KitUnavailable(
+    raise SocketRefusal(
         f"no stock tube can sleeve the {root.od_m * 1e3:.0f} mm spar tube as a fuselage socket and carry the "
         f"{moment_nm:.0f} N·m centreline moment"
     )
@@ -637,10 +674,9 @@ def check_insertion(insertion_m: float, root: TubeStock, settings: FabricationSe
     needed = settings.min_insertion_diameters * root.od_m
     if insertion_m < needed - FIT_EPS_M:
         shown, limit = limit_texts(insertion_m * 1e3, needed * 1e3, 0, 0)
-        raise KitUnavailable(
+        raise InsertionRefusal(
             f"spar insertion {shown} mm (fuselage skin to centreline) is shorter than the "
-            f"{limit} mm needed for the {root.od_m * 1e3:.0f} mm spar tube"
-        )
+            f"{limit} mm needed for the {root.od_m * 1e3:.0f} mm spar tube", needed_m=needed, available_m=insertion_m)
 
 
 def depth_limit_m(depth_at: Callable[[float], float], od_m: float, inboard_m: float, outboard_m: float) -> float:
@@ -657,9 +693,13 @@ def depth_limit_m(depth_at: Callable[[float], float], od_m: float, inboard_m: fl
 
 def telescoping_members(root: TubeStock, joint_m: float, semi_span_m: float, depth_at: Callable[[float], float],
                         cases: Callable[[float], tuple[LoadCase, ...]],
-                        settings: FabricationSettings) -> tuple[SparSegment, ...]:
+                        settings: FabricationSettings, *, with_inserts: bool = False) -> tuple[SparSegment, ...]:
     """Telescoping members from the joint to the tip: step down wherever the depth stops admitting the current tube,
-    to the tube that passes the load cases at the step."""
+    to the tube that passes the load cases at the step. With `with_inserts` (the kit's `plan_spar`, which then runs
+    `attach_inserts`), a step no plain tube carries takes the deepest nested tube that carries it with flush inserts,
+    else refuses with `capacity_refusal`. Off (the EPP spar until it attaches inserts too), today's rule."""
+    from src.tools.fabrication.spar_insert_plan import step_down_with_inserts, step_refusal  # it imports this
+
     segments: list[SparSegment] = []
     current, start = root, joint_m
     for y in _stations(joint_m, semi_span_m)[1:]:
@@ -667,7 +707,12 @@ def telescoping_members(root: TubeStock, joint_m: float, semi_span_m: float, dep
             y_step = depth_limit_m(depth_at, current.od_m, start, y)
             if y_step <= start + FIT_EPS_M:
                 raise unavailable_at(y)
-            smaller = _step_down(current, depth_at(y_step), cases(y_step), settings)
+            depth, step_cases = depth_at(y_step), cases(y_step)
+            smaller = _step_down(current, depth, step_cases, settings)
+            if smaller is None and with_inserts:
+                smaller = step_down_with_inserts(current, depth, step_cases, settings)
+                if smaller is None:
+                    raise step_refusal(y_step, current, depth, step_cases, settings)
             if smaller is None:
                 raise unavailable_at(y)
             segments.append(SparSegment(current, start, y_step))
@@ -678,8 +723,10 @@ def telescoping_members(root: TubeStock, joint_m: float, semi_span_m: float, dep
 
 def root_torque_nm(mtow_kg: float, semi_span_m: float, joint_m: float, boom_y_m: Optional[float],
                    torsion: Optional[SparTorsion], settings: FabricationSettings) -> float:
-    """R31: the spar's worst-case torque at the fuselage joint (`load_cases`), which the anti-rotation pin reacts."""
-    return max(t for _, t in load_cases(mtow_kg, semi_span_m, joint_m, boom_y_m, torsion, settings))
+    """R31: the spar's worst-case torque at the fuselage joint (`load_cases`, its gusts included), which the
+    anti-rotation pin reacts."""
+    cases = load_cases(mtow_kg, semi_span_m, joint_m, boom_y_m, torsion, settings, gusts=spar_gusts(torsion))
+    return max(t for _, t in cases)
 
 
 def plan_spar(
@@ -698,7 +745,11 @@ def plan_spar(
     where moment and torque are greatest; that also covers the boom clamp. The pin carries the root torque at
     `pin_arm_m` (R31), which `torsion` requires; with no torsion there is no torque and the pin is NOMINAL_PIN.
     A forced `root` (K-36: `lightest_buildable` trying each of `root_candidates`) replaces the first passing root
-    tube; the rest is unchanged."""
+    tube; the rest is unchanged. Inserts are a fallback only (`spar_insert_plan`): with no plain root the insert
+    roots are built in turn, one-insert ones first, until one builds (else the strongest refusal, or
+    `capacity_refusal` with none); a step no plain tube carries takes a nested one that carries it with inserts, and
+    `attach_inserts` bonds them in. The socket, insertion and pin size on the host tube; an insert root's socket
+    refusal is a `socket` capacity refusal."""
     if boom_y_m is not None and boom_y_m < 0.0:
         raise ValueError(f"boom_y_m must be a distance from the centreline, got {boom_y_m}")
     if semi_span_m <= joint_m + FIT_EPS_M:  # D8: no exposed span, so no spar member would have any length
@@ -707,21 +758,38 @@ def plan_spar(
     if torsion is not None and pin_arm_m is None:
         raise ValueError("pin_arm_m is required with torsion: the anti-rotation pin reacts the root torque")
 
+    from src.tools.fabrication import spar_insert_plan as inserts  # it imports this module
+
+    gusts = spar_gusts(torsion)
+
     def cases(y: float) -> tuple[LoadCase, ...]:
-        return load_cases(mtow_kg, semi_span_m, y, boom_y_m, torsion, settings)
+        return load_cases(mtow_kg, semi_span_m, y, boom_y_m, torsion, settings, gusts=gusts)
 
     root_depth, root_cases = depth_at(joint_m), cases(joint_m)
     # No torsion, no torque: the nominal rod, whose stock is checked where its holes are cut (`pin_hole_m`).
     pin = NOMINAL_PIN if pin_arm_m is None else pin_for_load(max(t for _, t in root_cases) / pin_arm_m, settings)
     if root is None:
         root = next(iter(root_candidates(root_depth, root_cases, settings)), None)
-    if root is None:
-        raise unavailable_at(joint_m)
+    if root is None:  # the insert roots, one-insert ones first, until one builds (review M3)
+        groups = inserts.insert_root_groups(root_depth, root_cases, settings)
+        return inserts.first_that_builds(
+            [tube for group in groups for tube in group],
+            lambda tube: plan_spar(mtow_kg, semi_span_m, joint_m, depth_at, boom_y_m, settings, torsion, pin_arm_m,
+                                   tube),
+            none_fits=inserts.capacity_refusal(joint_m, root_depth, root_cases, settings))
 
-    segments = telescoping_members(root, joint_m, semi_span_m, depth_at, cases, settings)
-    # The socket carries the bending moment "as above" (flight vs the balanced hover reaction) at the centreline.
-    centre_moment = max(m for m, _ in load_cases(mtow_kg, semi_span_m, ROOT_SPAN_M, boom_y_m, None, settings))
-    socket = pick_socket(root, centre_moment, settings)
+    members = telescoping_members(root, joint_m, semi_span_m, depth_at, cases, settings, with_inserts=True)
+    segments = inserts.attach_inserts(members, joint_m, cases, settings)
+    # The socket carries the bending moment "as above" (flight, the balanced hover reaction and the gusts) at the
+    # centreline; without torsion the hover moment is the balanced reaction's, as before the gust cases.
+    centre_moment = max(m for m, _ in load_cases(mtow_kg, semi_span_m, ROOT_SPAN_M, boom_y_m, None, settings,
+                                                 gusts=gusts))
+    try:
+        socket = pick_socket(root, centre_moment, settings)
+    except KitUnavailable as exc:
+        if not segments[0].inserts:
+            raise
+        raise inserts.socket_refusal(exc, joint_m, root) from exc
     check_insertion(joint_m, root, settings)
     # The socket spans the fuselage only; each spar root plugs in from the skin to the centreline.
     return SparPlan(segments, socket, joint_m, joint_m, centre_moment, pin)

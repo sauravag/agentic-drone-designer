@@ -18,7 +18,7 @@ from src.tools.fabrication.kit_mass import kit_mass_items
 from src.tools.fabrication.kit_export import build_sheet_text, export_kit, kit_solid_sets, remove_kit_files
 from src.tools.fabrication.nesting import MM_PER_M, nest
 from src.tools.fabrication.tubes import FOAM_CHANNEL_WALL_M
-from tests.cad_helpers import EppCase, epp_case
+from tests.cad_helpers import RAPTOR_EPP_PUSHER_RATING_MS, EppCase, epp_case
 
 SETTINGS = DEFAULT_FABRICATION
 DIM_TOL_MM = 0.5
@@ -26,7 +26,7 @@ DIM_TOL_MM = 0.5
 
 @pytest.fixture(scope="module")
 def pusher(catalog: Path) -> EppCase:
-    case = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS)
+    case = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS, gust_rating_ms=RAPTOR_EPP_PUSHER_RATING_MS)
     assert case.kit is not None, case.refusal
     return case
 

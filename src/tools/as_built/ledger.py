@@ -9,8 +9,8 @@ The table (by kind, then part family / tube role / stock, cover or foam kind, th
   the wing servo plates (`WR-`/`WL-`) -> wing, the fin mount `TM-1` -> tail, the lift-motor plates `MP-<n>` ->
   lift_booms, the boom-end motor plate `MP-B` -> tail_boom; clamp -> lift_booms (`BC-`), except the V-tail root block
   `VR-1` -> tail and the boom-end motor clamp `MC-B` -> tail_boom (with its plate).
-- tubes: spar, socket, pin and the overwrap -> wing; tail_spar -> tail; tail_boom -> tail_boom; lift_boom ->
-  lift_booms.
+- tubes: spar (with its bonded inserts and an EPP root sleeve), socket, pin and the overwrap -> wing; tail_spar ->
+  tail; tail_boom -> tail_boom; lift_boom -> lift_booms.
 - linear stock: stringer -> fuselage; le and te -> wing or tail by the panel in the label (`LE-WR`, `TE-HL`).
 - covers: dbox -> wing; film -> wing (`film_wing`) or tail (`film_<name>` for the tail surfaces sizing names,
   `mass_model.TAIL_SURFACE_NAMES`: htail, vtail, vtail_pair; any other film raises); fuselage -> fuselage.
@@ -44,7 +44,8 @@ TAIL_BOOM_FITTINGS: Final[frozenset[str]] = frozenset({BOOM_MOTOR_PLATE_LABEL, B
 FUSELAGE_FAMILIES: Final[frozenset[str]] = frozenset({"former", "crutch", "bulkhead"})
 WING_FILM_LABEL: Final[str] = "film_wing"  # `build_kit`: "film_wing", then "film_<tail surface name>" per tail
 TAIL_FILM_LABELS: Final[frozenset[str]] = frozenset(f"film_{name}" for name in TAIL_SURFACE_NAMES)
-TUBE_KEYS: Final[dict[str, str]] = {"spar": "wing", "socket": "wing", "pin": "wing", "overwrap": "wing",
+TUBE_KEYS: Final[dict[str, str]] = {"spar": "wing", "spar_insert": "wing", "spar_sleeve": "wing", "socket": "wing",
+                                    "pin": "wing", "overwrap": "wing",
                                     "tail_spar": "tail", "tail_boom": "tail_boom", "lift_boom": "lift_booms"}
 STOCK_PREFIXES: Final[dict[str, str]] = {"le": "LE-", "te": "TE-"}
 FOAM_SURFACE_PREFIXES: Final[dict[str, str]] = {"panel": "FP-", "control_surface": "FC-"}

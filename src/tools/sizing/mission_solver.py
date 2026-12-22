@@ -15,12 +15,13 @@ from scipy.optimize import brentq
 
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, Chemistry, DesignAssumptions
 from src.schemas.avionics_set import AvionicsSet
-from src.schemas.components import Battery, ComponentNeeds, Payload
-from src.schemas.knobs import CD0_CORRECTION_KEY, OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS
+from src.schemas.components import Battery, Payload
+from src.schemas.knobs import (CD0_CORRECTION_KEY, GUST_RATING_KEY, MIN_POD_DIAMETER_KEY, OVERRIDE_BOUNDS,
+                               OVERRIDE_DEFAULTS, ROOT_THICKNESS_SCALE_KEY)
 from src.schemas.payload_catalog import payload_spec
 from src.schemas.payload_mount import is_internal_mount, requirement_mount
 from src.schemas.propulsion import PropulsionMatch
-from src.schemas.requirements import CUSTOM_PAYLOAD, EPP_WING, OperationalRequirements
+from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import ChoiceReason, PropulsionChoice, SizingOutput, TrippedLimit
 from src.tools.sizing.aero_model import (
     AirfoilPolar,
@@ -34,6 +35,7 @@ from src.tools.sizing.aero_model import (
     reynolds_number,
     select_airfoil,
     surface_drag_factor,
+    wing_profile_drag_delta,
 )
 from src.tools.electrical.avionics_set import avionics_for_pass, generator_share_w
 from src.tools.electrical.supply_rails import rail_summary, supply_of
@@ -47,7 +49,8 @@ from src.tools.sizing.kit_structure import KitStructure, kit_pod_diameter_m
 from src.tools.sizing.epp_mass import EppFoam, SparTubeError, airfoil_thickness_ratio
 from src.tools.sizing.errors import BeyondGroup3Error, MassSpiralError, NeitherPowertrainError
 from src.tools.sizing.errors import SizingDivergenceError  # re-exported: callers import it from here
-from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME, TRACTOR_PROPELLER, BoomSet, layout_spec
+from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME, TRACTOR_PROPELLER, WING_TAPER_RATIO, BoomSet, layout_spec
+from src.tools.sizing.matcher_needs import component_needs  # noqa: F401 (re-exported: callers import it here)
 from src.tools.sizing.mass_model import (
     Geometry,
     MatchedHardware,
@@ -83,6 +86,7 @@ from src.tools.sizing.mission_profile import (
 from src.tools.sizing.propulsion_loop import MatchedSizing, flight_points, match_context, matched_hardware, \
     size_with_matching
 from src.tools.sizing import topology
+from src.tools.sizing.topology import VTOL_ROTOR_COUNT  # re-exported: cad_packer and wiring_runs import it here
 from src.tools.sizing.topology import (Airframe, HandLaunchLimits,
                                        GroupClassificationError, LaunchMethod, Propulsion, classify_group,
                                        effective_max_stall_speed_ms,
@@ -93,6 +97,7 @@ from src.units import G0, KWH_TO_J
 logger = logging.getLogger(__name__)
 
 RHO_SEA_LEVEL: Final[float] = air_properties(0.0)[0]  # SizingOutput.v_stall_ms is an equivalent (sea-level) speed
+WIRING_KEY: Final[str] = "wiring"  # the empty-mass breakdown's wiring item (a routed one is tied to its set)
 MTOW_REL_TOL: Final[float] = 1e-9
 ROOT_ABS_TOL_KG: Final[float] = 1e-12  # brentq absolute tolerance on MTOW
 MAX_ITERATIONS: Final[int] = 1_000
@@ -106,7 +111,6 @@ DIVERGENCE_MTOW_KG: Final[float] = 3 * 599.0
 MAX_AIRFOIL_PASSES: Final[int] = 5
 RE_REFRESH_TOL: Final[float] = 0.10
 INITIAL_AIRFOIL: Final[tuple[str, float]] = ("sd7037", 2e5)
-VTOL_ROTOR_COUNT: Final[int] = 4
 SEED_FIXED_MASS_FACTOR: Final[float] = 4.0  # fixed mass is about a quarter of MTOW at the first guess
 SEED_OFFSET_KG: Final[float] = 1.0
 EXCESS_DECIMALS: Final[int] = 2  # a mass over a ceiling, in kg (K-74)
@@ -169,6 +173,12 @@ def _validate_overrides(overrides: dict[str, float]) -> dict[str, float]:
     return {**OVERRIDE_DEFAULTS, **{k: float(v) for k, v in overrides.items()}}
 
 
+def gust_rating_ms(params: dict[str, float]) -> Optional[float]:
+    """The design's gust rating (`knobs.GUST_RATING_KEY`; Task 6 decision A), or None for the full standard gust."""
+    rating = params.get(GUST_RATING_KEY, 0.0)
+    return rating if rating > 0.0 else None
+
+
 def _wing_area_m2(mtow: float, design: _Design, rho_to: float, rho_c: float) -> float:
     """Binding of two constraints: stall at max_stall_speed at the take-off site, and cruise at altitude flown
     no slower than SPEED_MARGIN_OVER_STALL x local stall (CL <= CLmax / margin^2)."""
@@ -221,9 +231,15 @@ def _drag_pod_m(geom: Geometry, built: Optional[BuiltMass],
     return geom.fuselage_length_m, geom.fuselage_diameter_m
 
 
-def _with_built(breakdown: dict[str, float], built: Optional[BuiltMass]) -> dict[str, float]:
-    """The model breakdown with the built items in place of those keys ("glue_hardware" is added by them)."""
-    return breakdown if built is None else {**breakdown, **built.items}
+def _with_built(breakdown: dict[str, float], built: Optional[BuiltMass],
+                match: Optional[PropulsionMatch]) -> dict[str, float]:
+    """The model breakdown with the built items in place of those keys ("glue_hardware" is added by them). A routed
+    wiring item stands only for the set it was routed for (`BuiltMass.wiring_set`); a design matched to another set
+    keeps its own wiring estimate (gust-flutter diagnosis 2026-12-21)."""
+    if built is None:
+        return breakdown
+    other_set = built.wiring_set is not None and match is not None and match.set_key != built.wiring_set
+    return {**breakdown, **{key: mass for key, mass in built.items.items() if not (other_set and key == WIRING_KEY)}}
 
 
 def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[BoomSet, ...]]:
@@ -235,6 +251,8 @@ def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[B
     rho_c, mu_c = air_properties(req.service_ceiling_m, req.isa_temperature_offset_c)
     geom = size_geometry(mtow, _wing_area_m2(mtow, design, rho_to, rho_c), p["aspect_ratio"],
                          p["tail_volume_h"], p["tail_volume_v"], p["fuselage_length_factor"], spec)
+    if p[MIN_POD_DIAMETER_KEY] > geom.fuselage_diameter_m:  # the rule-only minimum pod width (Task 6f2)
+        geom = replace(geom, fuselage_diameter_m=p[MIN_POD_DIAMETER_KEY])
     is_quad: bool = design.airframe == "quadplane_vtol"
     disk: float = _lift_disk_area_m2(mtow, design)
     rotor_d: float = _rotor_diameter_m(disk)
@@ -242,12 +260,16 @@ def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[B
     laminar = surface_laminar_fraction(resolved_launch_method(req))
     profile_cd: float = (design.cruise_polar.cd_min if laminar is None
                          else profile_drag_cd(design.cruise_polar.name, design.cruise_polar.reynolds, laminar))
-    profile_cd *= surface_drag_factor(req.wing_material)  # bare foam (EPP) vs film-covered built-up
+    finish: float = surface_drag_factor(req.wing_material)  # bare foam (EPP) vs film-covered built-up
+    profile_cd *= finish
+    # the blended root's profile drag (wing only; CL_max and the tails keep the base polar)
+    root_delta: float = finish * wing_profile_drag_delta(design.cruise_polar.name, design.cruise_polar.reynolds,
+                                                         laminar, p[ROOT_THICKNESS_SCALE_KEY], WING_TAPER_RATIO)
     pod_length, pod_diameter = _drag_pod_m(geom, design.built, design.kit_structure)
     cd0: float = parasite_drag_coefficient(
         geom.wing_area_m2, geom.tail_area_m2, profile_cd, pod_length,
         pod_diameter, reynolds_number(rho_c, req.cruise_speed_ms, pod_length, mu_c),
-        booms, VTOL_ROTOR_COUNT if is_quad else 0, rotor_d,
+        booms, VTOL_ROTOR_COUNT if is_quad else 0, rotor_d, wing_profile_delta=root_delta,
     )
     cd0 += p[CD0_CORRECTION_KEY] / geom.wing_area_m2  # measured drag-area gap (0 unless VSPAERO booked one)
     return AeroState(geom, cd0, induced_drag_factor(p["aspect_ratio"]), rho_to, rho_c, disk), mu_c, booms
@@ -263,11 +285,13 @@ def _epp_foam(design: _Design, mtow: float, aero: AeroState) -> Optional[EppFoam
     return EppFoam(
         design.assumptions.epp_panel_density_kg_m3, design.assumptions.epp_block_density_kg_m3,
         airfoil_thickness_ratio(design.cruise_polar.name), airfoil_thickness_ratio(TAIL_AIRFOIL_NAME),
-        v_cruise_ms=design.req.cruise_speed_ms, v_stall_ms=v_stall,
+        v_cruise_ms=design.req.cruise_speed_ms, service_ceiling_m=design.req.service_ceiling_m, v_stall_ms=v_stall,
         v_loiter_ms=loiter_speed(weight, aero, design.cruise_polar.cl_max_3d), wing_airfoil=design.cruise_polar.name,
         v_stall_takeoff_ms=math.sqrt(2.0 * weight / (aero.rho_takeoff * aero.geom.wing_area_m2
                                                      * design.stall_polar.cl_max_3d)),
-        is_pusher=layout_spec(design.req.airframe_layout).propeller != TRACTOR_PROPELLER)
+        is_pusher=layout_spec(design.req.airframe_layout).propeller != TRACTOR_PROPELLER,
+        root_thickness_scale=design.params[ROOT_THICKNESS_SCALE_KEY],
+        gust_rating_ms=gust_rating_ms(design.params))
 
 
 def _model_epp_foam(design: _Design, mtow: float, aero: AeroState) -> Optional[EppFoam]:
@@ -351,7 +375,7 @@ def _evaluate(mtow: float, design: _Design) -> _Evaluation:
             mtow, aero.geom, design.airframe, loads, design.avionics.mass_kg, booms, gear,
             _model_epp_foam(design, mtow, aero), wiring_kg=_wiring_kg(design, wiring, strict=False),
             kit=design.kit_structure)
-        breakdown = _with_built(breakdown, design.built)
+        breakdown = _with_built(breakdown, design.built, design.match)
     except SparTubeError as exc:  # no stock tube gives a passing foam-wing spar: the design cannot be built
         raise _epp_spar_failure(req, mtow, exc) from exc
     empty: float = sum(breakdown.values())
@@ -586,7 +610,8 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
         cruise_power_w=ev.cruise_total_w, hover_power_w=ev.trace.peak_hover_w,
         v_stall_ms=math.sqrt(2.0 * weight / (RHO_SEA_LEVEL * geom.wing_area_m2 * cl_max)),
         v_stall_takeoff_ms=math.sqrt(2.0 * weight / (aero.rho_takeoff * geom.wing_area_m2 * cl_max)),
-        v_cruise_ms=req.cruise_speed_ms, cl_cruise=cl_cruise, cl_loiter=cl_loiter,
+        v_cruise_ms=req.cruise_speed_ms, service_ceiling_m=req.service_ceiling_m, cl_cruise=cl_cruise,
+        cl_loiter=cl_loiter,
         v_loiter_ms=v_loiter,
         assumed_ld_cruise=lift_to_drag(cl_cruise, aero.cd0, aero.k),
         dod_group=group, propulsion_type=design.propulsion, airframe_topology=design.airframe,
@@ -596,6 +621,8 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
         vtol_thrust_per_motor_n=VTOL_THRUST_TO_WEIGHT * weight / VTOL_ROTOR_COUNT if is_quad else 0.0,
         rotor_diameter_m=_rotor_diameter_m(aero.disk_area_m2),
         energy_reserve_fraction=reserve_fraction(design.params, design.propulsion, design.assumptions),
+        root_thickness_scale=design.params[ROOT_THICKNESS_SCALE_KEY],
+        gust_rating_ms=gust_rating_ms(design.params),
         phases=ev.trace.phases,
         avionics_mass_kg=design.avionics.mass_kg, avionics_power_w=design.avionics.energy_power_w,
         avionics_set=design.avionics, estimated_wiring_kg=ev.empty_breakdown["wiring"],
@@ -725,58 +752,3 @@ def _neither_closes(electric: Optional[SizingDivergenceError],
     reasons: str = f"electric: {electric}; series hybrid: {hybrid}" if electric is not None else str(hybrid)
     kind = NeitherPowertrainMatchError if isinstance(hybrid, PropulsionMatchError) else NeitherPowertrainError
     return kind(f"Neither powertrain closes the mission: {reasons}")
-
-
-def component_needs(sizing: SizingOutput, req: OperationalRequirements) -> ComponentNeeds:
-    """Translate a converged design into SI hardware requirements for the COTS matcher."""
-    is_quad: bool = sizing.airframe_topology == "quadplane_vtol"
-    is_hybrid: bool = sizing.propulsion_type == "series_hybrid"
-    match: Optional[PropulsionMatch] = sizing.propulsion_match
-    return ComponentNeeds(
-        cruise_power_w=sizing.cruise_motor_power_w,
-        battery_energy_j=sizing.battery_energy_j,
-        battery_peak_power_w=sizing.battery_peak_power_w,
-        battery_chemistry="lipo" if is_hybrid else None,  # hybrid buffer needs 25C discharge
-        payload_mass_kg=sizing.payload_mass_kg,  # the booked mass, so a Custom re-match is idempotent
-        vtol_thrust_per_motor_n=sizing.vtol_thrust_per_motor_n if is_quad else None,
-        vtol_motor_count=VTOL_ROTOR_COUNT,
-        generator_power_w=sizing.generator_power_w if is_hybrid else None,
-        generator_booked_kg=sizing.empty_mass_breakdown.get("generator") if is_hybrid else None,
-        flight_controller=req.flight_controller,
-        companion_computer=req.companion_computer,
-        payload_model=req.payload_model,
-        # A named model carries the designer's power; Custom keeps matching by mass alone, as before.
-        payload_power_w=None if req.payload_model == CUSTOM_PAYLOAD else req.payload_power_w,
-        payload_booked_power_w=req.payload_power_w if req.payload_model == CUSTOM_PAYLOAD else None,
-        payload_stated_sensor_type=req.payload_sensor_type if req.payload_model == CUSTOM_PAYLOAD else None,
-        **{**_matched_names(match, is_quad), **_pack_names(sizing)},  # the booked pack's cell wins
-        **_avionics_names(sizing.avionics_set),
-    )
-
-
-def _pack_names(sizing: SizingOutput) -> dict[str, object]:
-    """The cell and series of the pack sizing booked (kit-fix 5.1); a record sized before the pack loop keeps the
-    match's (from `_matched_names`)."""
-    if sizing.battery_cell_name is None or sizing.battery_series is None:
-        return {}
-    return {"cell_name": sizing.battery_cell_name, "battery_series": sizing.battery_series}
-
-
-def _avionics_names(avionics: Optional[AvionicsSet]) -> dict[str, object]:
-    """The ComponentNeeds names of the named avionics sizing chose (none for a record sized before them)."""
-    if avionics is None:
-        return {}
-    return {"gps_name": avionics.gps.name, "airspeed_sensor_name": avionics.airspeed.name if avionics.airspeed else None,
-            "power_module_name": avionics.power_module.name, "rc_receiver_name": avionics.receiver.name,
-            "telemetry_link_name": avionics.telemetry.name, "avionics_notes": avionics.budget_notes}
-
-
-def _matched_names(match: Optional[PropulsionMatch], is_quad: bool) -> dict[str, object]:
-    """The ComponentNeeds part names of the matched set (none for a record sized before matching)."""
-    if match is None:
-        return {}
-    lift: dict[str, object] = ({"vtol_motor_name": match.lift_motor, "vtol_propeller_name": match.lift_rotor,
-                                "vtol_esc_name": match.lift_esc} if is_quad else {})
-    return {"cruise_motor_name": match.cruise_motor, "cruise_propeller_name": match.cruise_propeller,
-            "cruise_esc_name": match.cruise_esc, "cell_name": match.cell_name, "battery_series": match.series,
-            **lift}
