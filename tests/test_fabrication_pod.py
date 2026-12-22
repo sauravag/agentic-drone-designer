@@ -50,7 +50,7 @@ def _floor(kit_designs, case: str, diameter_m: float, station: float = DEFAULT_W
 
 
 def _battery_top(kit_designs, case: str, diameter_m: float) -> float:
-    battery = seat_low(components.sliders(*kit_designs[case])[0], diameter_m, SETTINGS)
+    battery = seat_low(components.sliders(*kit_designs[case])[0], PodShape.round_pod(diameter_m, 1.0), SETTINGS)
     return battery.center_m[2] + battery.size_m[2] / 2
 
 
@@ -148,7 +148,7 @@ def test_sliders_seat_as_low_as_the_former_openings_allow(case, kit_designs):
     d = kit_fuselage_diameter_m(sizing, bom, SETTINGS)
     layout = _layout(kit_designs, case, d)
     for item in components.sliders(sizing, bom):
-        low = seat_low(item, d, SETTINGS)
+        low = seat_low(item, PodShape.round_pod(d, 1.0), SETTINGS)
         assert low.center_m[2] <= 0.0 and low.center_m[:2] == item.center_m[:2]  # the pod-sizing slider sits at 0
         hy, hz = (low.size_m[1] + COMPONENT_GAP_M) / 2, (low.size_m[2] + COMPONENT_GAP_M) / 2
         corner = math.hypot(hy, abs(low.center_m[2]) + hz)
@@ -160,7 +160,7 @@ def test_sliders_seat_as_low_as_the_former_openings_allow(case, kit_designs):
 
 def test_seat_low_never_raises_a_part_that_cannot_drop():
     big = PlacedComponent("b", "box", 1.0, (0.1, 0.2, 0.1), (0.3, 0.0, 0.0))
-    assert seat_low(big, 0.2, SETTINGS).center_m[2] == 0.0
+    assert seat_low(big, PodShape.round_pod(0.2, 1.0), SETTINGS).center_m[2] == 0.0
 
 
 # ---------------------------------------------------------------------------------- crutch slots ---

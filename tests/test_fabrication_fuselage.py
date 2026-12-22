@@ -22,8 +22,9 @@ from src.tools.fabrication.fuselage_parts import (
     socket_axis_m,
 )
 from src.tools.fabrication.rib_outline import rect_face
-from src.tools.fabrication.skin import min_skin_radius_m, profile_corners
+from src.tools.fabrication.skin import section_face
 from src.tools.fabrication.tubes import MIN_WEB_M, NO_PLATE_LOADS, boom_tube
+from src.tools.sizing.pod_shape import PodSection
 from tests.cad_helpers import _test_battery, hole_centre, hole_diameters, part_solid, real_components, ribs_by_label
 
 TOL_M = 1e-6
@@ -202,11 +203,11 @@ def test_wing_mount_plates_stay_inside_the_covering(inputs, request):
     layout, settings = kit_inputs[0], kit_inputs[3]
     for label in ("WM-L", "WM-R"):
         box = part_solid(ribs_by_label(_fuselage(kit_inputs))[label], settings).bounding_box()
-        xs = (box.min.X, box.max.X, *profile_corners(layout, box.min.X, box.max.X))
+        xs = (box.min.X, box.max.X, *layout.pod.corners_between(box.min.X, box.max.X))
         corner = math.hypot(max(abs(box.min.Y), abs(box.max.Y)), box.max.Z)
         for x in xs:
             assert corner <= fuselage_radius_at(layout, x) - COVER_M, (label, x)
-        assert corner <= min_skin_radius_m(layout, box.min.X, box.max.X) - COVER_M
+        assert corner <= layout.pod.min_section(box.min.X, box.max.X).half_width_m - COVER_M
 
 
 def test_wing_box_plates_hang_between_two_formers_above_the_axis(g1_kit_inputs, fuselage):
@@ -513,8 +514,9 @@ def test_a_notch_running_along_the_rim_is_a_sliver():
     radius = 0.08
     along_rim = (-0.04, 0.008, 0.95 * radius, 0.1)  # right side 4 mm inside the rim, top through it
     across_rim = (-0.01, 0.03, 0.01, 0.1)  # sides meet the rim nearly square
-    assert notch_sliver_m(radius, along_rim) > MIN_WEB_M
-    assert notch_sliver_m(radius, across_rim) < MIN_WEB_M
+    section = PodSection(radius, radius, radius)
+    assert notch_sliver_m(section, along_rim) > MIN_WEB_M
+    assert notch_sliver_m(section, across_rim) < MIN_WEB_M
 
 
 def test_a_component_notching_a_former_into_a_sliver_is_unavailable(g1_kit_inputs):
@@ -560,10 +562,10 @@ def test_an_opening_clearly_inside_keeps_its_web_rule():
 @pytest.mark.parametrize("label, part", [("F-01U", "former"), ("WM-L", "plate")])
 def test_a_former_or_plate_opening_1_5_mm_from_its_rim_is_still_refused(label, part):
     """Only the crutch turns a near-rim opening into a notch: a former's would skip the D15 sliver check."""
-    from src.tools.fabrication.formers import cut_openings, disc_face  # noqa: PLC0415
+    from src.tools.fabrication.formers import cut_openings  # noqa: PLC0415
 
     radius = 0.07
-    rim = disc_face(radius)
+    rim = section_face(PodSection(radius, radius, radius))
     cut = rect_face(0.01, 0.0, 0.04, math.sqrt(radius**2 - 0.04**2) - 0.0015)  # corner 1.5 mm inside the rim
     with pytest.raises(KitUnavailable, match=f"{label}: the opening for the cam leaves less than 2 mm of the {part}"):
         cut_openings(rim, rim, [("cam", cut)], None, (), label, part)

@@ -1,10 +1,10 @@
 """Half-formers for the laser-cut kit, and what every fuselage part shares: the frame its parts are built on and the
 rules for openings (frame convention: see `kit.py`).
 
-Half-formers `F-nnU` / `F-nnL`: semi-discs of r(x) - cover above and below the crutch, with two tabs that drop
-into crutch slots (U and L tabs meet at z = 0), stringer notches and lightening holes. A former lies in the yz
-plane and extrudes aft (local X -> y, local Y -> z, local Z -> +x), so its location X is the station and its
-outline radius is r(station) - cover. A component cutting a half-former in two gives pieces `F-nnLa`, `F-nnLb`,
+Half-formers `F-nnU` / `F-nnL`: the halves of the pod's section inside its cover, above and below the crutch, with two
+tabs that drop into crutch slots (U and L tabs meet at z = 0), stringer notches and lightening holes. A former lies in
+the yz plane and extrudes aft (local X -> y, local Y -> z, local Z -> +x), so its location X is the station and its
+outline is the section there less the cover. A component cutting a half-former in two gives pieces `F-nnLa`, `F-nnLb`,
 each held by its own tab.
 
 Every component whose box crosses a former, the crutch or a plate gets an opening (or a notch where it breaks
@@ -15,17 +15,16 @@ DXF export.
 
 import math
 from dataclasses import dataclass
-from typing import Final, NamedTuple, Optional, Sequence
+from typing import Callable, Final, NamedTuple, Optional, Sequence
 
 import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
-from src.tools.aero_cad.layout import AircraftLayout, fuselage_radius_at
+from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.fabrication.kit import KitPart, Vec3
 from src.tools.fabrication.rib_outline import (
     Hole,
-    circle_face,
     common,
     drill,
     lightening_holes,
@@ -33,16 +32,18 @@ from src.tools.fabrication.rib_outline import (
     shape_area,
     single_face,
 )
+from src.tools.fabrication.skin import FULL_TURN_DEG, section_face
 from src.tools.fabrication.tubes import AREA_EPS_M2, MIN_WEB_M, KitUnavailable
+from src.tools.sizing.pod_shape import PodSection
 
 STRINGER_COUNT: Final[int] = 8
-FULL_TURN_DEG: Final[float] = 360.0
 STRINGER_START_DEG: Final[float] = FULL_TURN_DEG / STRINGER_COUNT / 2.0  # none on the crutch plane
 FORMER_TAB_WIDTH_M: Final[float] = 0.006
 FORMER_TAB_INSET_M: Final[float] = 0.003  # tab outer edge inboard of the former rim / crutch edge
 CRUTCH_TAIL_MARGIN_M: Final[float] = 0.010  # crutch runs this far past the last former's aft face
-LIGHTENING_POLAR: Final[tuple[tuple[float, float], ...]] = ((0.50, 90.0), (0.62, 35.0), (0.62, 145.0))  # (r/R, deg)
-REACH_FACTOR: Final[float] = 2.0  # half-plane cutters extend this many radii
+# (r/R, deg); on a flat pod the share of the half width and height
+LIGHTENING_POLAR: Final[tuple[tuple[float, float], ...]] = ((0.50, 90.0), (0.62, 35.0), (0.62, 145.0))
+REACH_FACTOR: Final[float] = 2.0  # half-plane cutters extend this many half sides
 UP: Final[int] = 1
 DOWN: Final[int] = -1
 WEB_TEXT: Final[str] = f"{MIN_WEB_M * 1e3:.0f} mm"
@@ -88,18 +89,20 @@ class Frame:
     former_t_m: float
     bulkhead_t_m: float
 
-    def inner_radius(self, x_m: float) -> float:
-        return fuselage_radius_at(self.layout, x_m) - self.settings.fuselage_cover_thickness_m
+    def inner_section(self, x_m: float) -> PodSection:
+        """The pod's section inside its covering."""
+        return self.layout.pod.section_at(x_m).inset(self.settings.fuselage_cover_thickness_m)
 
-    def former_radius(self, x_m: float) -> float:
-        """D12: a half-former's outline radius, at the smaller of its two faces (the aft face on the tail cone), so
-        neither face reaches into the covering."""
-        return min(self.inner_radius(x_m), self.inner_radius(x_m + self.former_t_m))
+    def former_section(self, x_m: float) -> PodSection:
+        """D12: a half-former's outline, at the smaller of its two faces (the aft face on the tail cone), so neither
+        face reaches into the covering."""
+        faces = (self.inner_section(x_m), self.inner_section(x_m + self.former_t_m))
+        return min(faces, key=lambda s: s.half_width_m)
 
-    def tab_radius(self, x_m: float) -> float:
-        """Radius the tabs and crutch slots of the former at station x are inset from: the smaller of the former's
+    def tab_half_width(self, x_m: float) -> float:
+        """Half-width the tabs and crutch slots of the former at station x are inset from: the smaller of the former's
         front face and a web beyond its aft face, so a slot keeps MIN_WEB_M to the crutch edge on a steep cone."""
-        return min(self.inner_radius(x_m), self.inner_radius(x_m + self.former_t_m + MIN_WEB_M))
+        return min(self.inner_section(x).half_width_m for x in (x_m, x_m + self.former_t_m + MIN_WEB_M))
 
     @property
     def former_stations(self) -> tuple[float, ...]:
@@ -113,15 +116,10 @@ class Frame:
 
 
 # ------------------------------------------------------------------------------------- geometry ---
-def disc_face(radius_m: float, y_m: float = 0.0, z_m: float = 0.0) -> bd.Face:
-    return circle_face(Hole(y_m, z_m, 2.0 * radius_m))
-
-
-def _square_at(side_m: float, radius_m: float, angle_deg: float) -> bd.Face:
-    """Square of `side_m` centred at `radius_m` along `angle_deg`, edges aligned with that radius."""
-    half, rad = side_m / 2.0, math.radians(angle_deg)
-    centre = (radius_m * math.cos(rad), radius_m * math.sin(rad), 0.0)
-    return rect_face(-half, -half, half, half).moved(bd.Location(centre, (0.0, 0.0, angle_deg)))
+def _square_at(side_m: float, y_m: float, z_m: float, angle_deg: float) -> bd.Face:
+    """Square of `side_m` centred at (`y_m`, `z_m`), turned by `angle_deg`."""
+    half = side_m / 2.0
+    return rect_face(-half, -half, half, half).moved(bd.Location((y_m, z_m, 0.0), (0.0, 0.0, angle_deg)))
 
 
 def assert_web(result: bd.Shape, cut: bd.Face, voids: Sequence[bd.Face], region: Optional[bd.Face],
@@ -182,27 +180,41 @@ def yz_opening(c: PlacedComponent) -> bd.Face:
 
 
 # ---------------------------------------------------------------------------------- half-formers ---
-def tab_span(radius_m: float) -> tuple[float, float]:
+def tab_span(half_width_m: float) -> tuple[float, float]:
     """y range (right side) of a former tab and its crutch slot."""
-    outer = radius_m - FORMER_TAB_INSET_M
+    outer = half_width_m - FORMER_TAB_INSET_M
     return outer - FORMER_TAB_WIDTH_M, outer
 
 
-def _half_plane(radius_m: float, sign: int, half_t_m: float) -> bd.Face:
-    reach = REACH_FACTOR * radius_m
+def _half_plane(section: PodSection, sign: int, half_t_m: float) -> bd.Face:
+    reach = REACH_FACTOR * max(section.half_width_m, section.half_height_m)
     return rect_face(-reach, half_t_m, reach, reach) if sign == UP else rect_face(-reach, -reach, reach, -half_t_m)
 
 
-def former_tabs(radius_m: float, sign: int, half_t_m: float) -> list[bd.Face]:
-    y0, y1 = tab_span(radius_m)
+def former_tabs(half_width_m: float, sign: int, half_t_m: float) -> list[bd.Face]:
+    y0, y1 = tab_span(half_width_m)
     z0, z1 = sorted((0.0, sign * half_t_m))
     return [rect_face(y0, z0, y1, z1), rect_face(-y1, z0, -y0, z1)]
 
 
-def _stringer_notches(radius_m: float, sign: int, side_m: float) -> list[bd.Face]:
-    pitch = FULL_TURN_DEG / STRINGER_COUNT
-    angles = [STRINGER_START_DEG + k * pitch for k in range(STRINGER_COUNT // 2)]
-    return [_square_at(side_m, radius_m - side_m / 2.0, sign * a) for a in angles]
+def stringer_points(section: PodSection, side_m: float) -> tuple[tuple[float, float, float], ...]:
+    """(y, z, angle) of the eight stringers of `side_m` inside `section`, their outer faces on it: the four above the
+    crutch from the +y side round to the -y side, then the four below it on round. Evenly round a circle; two on each
+    side of a flat section, a quarter of its width or height either side of the middle."""
+    if section.is_round:
+        radius, pitch = section.half_width_m - side_m / 2.0, FULL_TURN_DEG / STRINGER_COUNT
+        angles = [STRINGER_START_DEG + k * pitch for k in range(STRINGER_COUNT)]
+        return tuple((radius * math.cos(math.radians(a)), radius * math.sin(math.radians(a)), a) for a in angles)
+    side_y, top_z = section.half_width_m - side_m / 2.0, section.half_height_m - side_m / 2.0
+    top_y, side_z = section.half_width_m / 2.0, section.half_height_m / 2.0
+    above = ((side_y, side_z, 0.0), (top_y, top_z, 90.0), (-top_y, top_z, 90.0), (-side_y, side_z, 0.0))
+    return (*above, *((-y, -z, angle) for y, z, angle in above))
+
+
+def _stringer_notches(section: PodSection, sign: int, side_m: float) -> list[bd.Face]:
+    """The upper half's notches, mirrored for the lower half."""
+    above = stringer_points(section, side_m)[:STRINGER_COUNT // 2]
+    return [_square_at(side_m, y, sign * z, sign * angle) for y, z, angle in above]
 
 
 def _former_cuts(frame: Frame, x_m: float, sign: int) -> list[Cut]:
@@ -222,63 +234,67 @@ def _plate_cuts(frame: Frame, x_m: float, sign: int) -> list[Cut]:
     return [("wing-box plate", rect_face(y0, z0, y1, z1)) for y0, y1 in sides]
 
 
-def _lightening_centres(radius_m: float, sign: int, half_t_m: float) -> list[tuple[float, float]]:
-    return [(f * radius_m * math.cos(math.radians(a)), sign * (half_t_m + f * radius_m * math.sin(math.radians(a))))
-            for f, a in LIGHTENING_POLAR]
+def _lightening_centres(section: PodSection, sign: int, half_t_m: float) -> list[tuple[float, float]]:
+    return [(f * section.half_width_m * math.cos(math.radians(a)),
+             sign * (half_t_m + f * section.half_height_m * math.sin(math.radians(a)))) for f, a in LIGHTENING_POLAR]
 
 
 def _held_by_a_tab(piece: bd.Face, tabs: Sequence[bd.Face]) -> bool:
     return any(abs(shape_area(common(piece, tab)) - tab.area) <= AREA_EPS_M2 for tab in tabs)
 
 
-def _thin_run_m(offset_m: float, lo_m: float, hi_m: float, radius_m: float) -> float:
+def _thin_run_m(offset_m: float, lo_m: float, hi_m: float, reach_m: float,
+                extent_at: Callable[[float], float]) -> float:
     """Along an opening's side at `offset_m` from the axis (material beyond it, away from the opening) spanning
-    [lo, hi]: how far the material between the side and a rim of `radius_m` is present but under MIN_WEB_M wide."""
+    [lo, hi]: how far the material between the side and the section's rim is present but under MIN_WEB_M wide. The
+    section reaches `reach_m` on that side, and `extent_at(offset)` either way along it."""
     wide = offset_m + MIN_WEB_M
-    if offset_m >= radius_m or wide <= 0.0:
+    if offset_m >= reach_m or wide <= 0.0:
         return 0.0  # no material beyond the side, or at least a web of it everywhere
-    present = radius_m if offset_m <= 0.0 else math.sqrt(radius_m**2 - offset_m**2)
-    thin_from = 0.0 if wide >= radius_m else math.sqrt(radius_m**2 - wide**2)
+    present, thin_from = extent_at(max(offset_m, 0.0)), extent_at(wide)  # 0 where the section does not reach
     runs = ((thin_from, present), (-present, -thin_from))
     return sum(max(0.0, min(hi_m, b) - max(lo_m, a)) for a, b in runs)
 
 
-def notch_sliver_m(radius_m: float, box: tuple[float, float, float, float]) -> float:
+def notch_sliver_m(section: PodSection, box: tuple[float, float, float, float]) -> float:
     """D15: the longest run along a side of the rectangular opening `box` (x0, y0, x1, y1, local) over which the
-    former between that side and its rim of `radius_m` is thinner than MIN_WEB_M (sides mirrored onto +offset)."""
+    former between that side and its rim (`section`) is thinner than MIN_WEB_M (sides mirrored onto +offset)."""
     x0, y0, x1, y1 = box
-    sides = ((x1, y0, y1), (-x0, y0, y1), (y1, x0, x1), (-y0, x0, x1))
-    return max(_thin_run_m(offset, lo, hi, radius_m) for offset, lo, hi in sides)
+    width, height = section.half_width_m, section.half_height_m
+    return max(_thin_run_m(x1, y0, y1, width, section.half_height_at),
+               _thin_run_m(-x0, y0, y1, width, section.half_height_at),
+               _thin_run_m(y1, x0, x1, height, section.half_width_at),
+               _thin_run_m(-y0, x0, x1, height, section.half_width_at))
 
 
-def _check_slivers(radius_m: float, rim: bd.Face, cuts: Sequence[Cut], label: str) -> None:
+def _check_slivers(section: PodSection, rim: bd.Face, cuts: Sequence[Cut], label: str) -> None:
     """A notch (an opening through the rim) must not leave a sliver thinner than MIN_WEB_M along the rim for more
     than SLIVER_MAX_RUN_M; closed holes keep their web by `cut_openings`."""
     for name, cut in cuts:
         if shape_area(cut.cut(rim)) <= AREA_EPS_M2:
             continue
         b = cut.bounding_box()
-        if notch_sliver_m(radius_m, (b.min.X, b.min.Y, b.max.X, b.max.Y)) > SLIVER_MAX_RUN_M:
+        if notch_sliver_m(section, (b.min.X, b.min.Y, b.max.X, b.max.Y)) > SLIVER_MAX_RUN_M:
             raise KitUnavailable(f"{label}: the opening for the {name} leaves a sliver of former thinner than "
                                  f"{WEB_TEXT} along the rim")
 
 
 def _half_former(frame: Frame, index: int, x_m: float, sign: int) -> list[KitPart]:
     label = f"F-{index:02d}{'U' if sign == UP else 'L'}"
-    radius, half_t = frame.former_radius(x_m), frame.crutch_t_m / 2.0
-    half_plane, tabs = _half_plane(radius, sign, half_t), former_tabs(frame.tab_radius(x_m), sign, half_t)
-    rim = disc_face(radius)
+    section, half_t = frame.former_section(x_m), frame.crutch_t_m / 2.0
+    half_plane, tabs = _half_plane(section, sign, half_t), former_tabs(frame.tab_half_width(x_m), sign, half_t)
+    rim = section_face(section)
     base = single_face(single_face(common(rim, half_plane), label).fuse(*tabs).clean(), label)
-    base = single_face(base.cut(*_stringer_notches(radius, sign, frame.settings.stringer_side_m)), label)
+    base = single_face(base.cut(*_stringer_notches(section, sign, frame.settings.stringer_side_m)), label)
     cuts = _former_cuts(frame, x_m, sign)
-    _check_slivers(radius, rim, cuts, label)
+    _check_slivers(section, rim, cuts, label)
     pieces = cut_openings(base, rim, cuts, half_plane.fuse(*tabs), tabs, label, "former")
     if not all(_held_by_a_tab(p, tabs) for p in pieces):
         names = ", ".join(sorted({name for name, _ in cuts}))
         raise KitUnavailable(f"{label}: the opening for the {names} cuts off a piece of the former with no tab")
     pieces.sort(key=lambda p: p.center().X)
     names = [label] if len(pieces) == 1 else [f"{label}{chr(ord('a') + i)}" for i in range(len(pieces))]
-    centres = _lightening_centres(radius, sign, half_t)
+    centres = _lightening_centres(section, sign, half_t)
     return [KitPart(name, "former", drill(piece, lightening_holes(piece, (), centres), name), station_location(x_m))
             for name, piece in zip(names, pieces)]
 

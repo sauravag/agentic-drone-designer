@@ -1,9 +1,10 @@
 """Fuselage parts for the laser-cut kit: former stations, firewall, wing-box side plates and tail-boom mounts, and the
 whole set (`fuselage_parts`; frame convention: see `kit.py`).
 
-- Firewall `FW-1a`, `FW-1b`: two solid discs laminated face to face. The cruise motor is a tractor ahead of the
-  nose, so the firewall takes the first station (FIRST_FORMER_FRACTION of the length), moved forward when a
-  component in the pod starts earlier (a chin payload): it then ends COMPONENT_GAP_M ahead of that component.
+- Firewall `FW-1a`, `FW-1b`: two solid plates of the pod's section, laminated face to face. The cruise motor is a
+  tractor ahead of the nose, so the firewall takes the first station (FIRST_FORMER_FRACTION of the length), moved
+  forward when a component in the pod starts earlier (a chin payload): it then ends COMPONENT_GAP_M ahead of that
+  component.
 - Wing-box side plates `WM-L`, `WM-R`: vertical plates (xz plane) in the upper fuselage, from the forward socket
   former to a former just aft of the root pin, tabbed into both; formers in between get the plate's section cut
   out. Each carries its wing's socket tube (coaxial with that wing's spar, so following the dihedral; the two
@@ -30,7 +31,7 @@ import build123d as bd
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
-from src.tools.aero_cad.layout import TAIL_BOOM_START_FRACTION, AircraftLayout, fuselage_radius_at
+from src.tools.aero_cad.layout import TAIL_BOOM_START_FRACTION, AircraftLayout
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION, STATION_EPS
 from src.tools.fabrication.crutch import crutch_part
 from src.tools.fabrication.formers import (
@@ -41,7 +42,6 @@ from src.tools.fabrication.formers import (
     PlateHoles,
     crossing,
     cut_openings,
-    disc_face,
     half_formers,
     overlaps,
     plane_location,
@@ -59,7 +59,7 @@ from src.tools.fabrication.rib_outline import (
     shape_area,
     single_face,
 )
-from src.tools.fabrication.skin import max_skin_radius_m, min_skin_radius_m
+from src.tools.fabrication.skin import section_face
 from src.tools.fabrication.tubes import (
     AREA_EPS_M2,
     BISECTION_ITERATIONS,
@@ -92,6 +92,7 @@ from src.tools.fabrication.wing_retention import (
     check_clear_of_outlines,
     check_head_clear,
 )
+from src.tools.sizing.pod_shape import EMPTY_SECTION, PodSection
 
 FORMER_PITCH_M: Final[float] = 0.12
 FIRST_FORMER_FRACTION: Final[float] = 0.10  # of fuselage length
@@ -123,14 +124,13 @@ def mount_stations(layout: AircraftLayout, spar: SparPlan) -> tuple[float, float
 
 def _in_pod(layout: AircraftLayout, c: PlacedComponent) -> bool:
     """The component's box reaches inside the fuselage skin: within the pod's length, and its yz box overlaps the
-    largest skin section over its x range (r is piecewise linear, so ends and profile corners bound it)."""
+    largest section of the pod over its x range."""
     x0, x1 = max(c.x_min, 0.0), min(c.x_max, layout.fuselage_length_m)
     if x0 >= x1:
         return False
-    radius = max_skin_radius_m(layout, x0, x1)
     _, ly, lz = c.size_m
     box = rect_face(c.center_m[1] - ly / 2.0, c.center_m[2] - lz / 2.0, c.center_m[1] + ly / 2.0, c.center_m[2] + lz / 2.0)
-    return shape_area(common(box, disc_face(radius))) > AREA_EPS_M2
+    return shape_area(common(box, section_face(layout.pod.max_section(x0, x1)))) > AREA_EPS_M2
 
 
 def firewall_station(layout: AircraftLayout, settings: FabricationSettings,
@@ -142,7 +142,7 @@ def firewall_station(layout: AircraftLayout, settings: FabricationSettings,
     in_pod = [c.x_min for c in components if _in_pod(layout, c)]
     if in_pod:
         station = min(station, min(in_pod) - COMPONENT_GAP_M - 2.0 * settings.sheet_for("bulkhead").thickness_m)
-    if fuselage_radius_at(layout, station) <= settings.fuselage_cover_thickness_m:
+    if layout.pod.section_at(station).inset(settings.fuselage_cover_thickness_m) == EMPTY_SECTION:
         raise KitUnavailable(f"no room for a firewall ahead of the components (x = {station:.3f} m)")
     return station
 
@@ -219,7 +219,8 @@ def _boom_mount_stations(layout: AircraftLayout, settings: FabricationSettings) 
     hole = boom_tube(boom.diameter_m, settings).od_m + settings.fit_clearance_m
 
     def has_rim(x: float) -> bool:
-        return fuselage_radius_at(layout, x + t) - cover - hole / 2.0 - abs(boom.z_m) - abs(boom.y_m) >= MIN_WEB_M
+        inner = layout.pod.section_at(x + t).inset(cover)
+        return min(inner.half_width_m, inner.half_height_m) - hole / 2.0 - abs(boom.z_m) - abs(boom.y_m) >= MIN_WEB_M
 
     first = boom.x_start_m + t
     if not has_rim(first):
@@ -256,20 +257,21 @@ def _plate_holes(layout: AircraftLayout, spar: SparPlan, settings: FabricationSe
                       Hole(*socket_axis_m(layout, y_m, spar.bolt.chord_fraction), bolt_d))
 
 
-def _plate_outer_y(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings, rim_m: float) -> float:
+def _plate_outer_y(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings, rim: PodSection) -> float:
     """Outer face y: as far out as possible (never past the skin joint) while both holes keep MIN_WEB_M below the
-    rim line sqrt(rim^2 - y^2), which keeps a MIN_WEB_M web on every former the plate passes through."""
+    `rim`'s top at that y, which keeps a MIN_WEB_M web on every former the plate passes through."""
     t = settings.sheet_for("plate").thickness_m
 
     def fits(y: float) -> bool:
         top = max(h.y_m + h.diameter_m / 2.0 for h in _plate_holes(layout, spar, settings, y - t / 2.0)) + MIN_WEB_M
-        return y < rim_m and math.sqrt(rim_m**2 - y**2) >= top
+        return y < rim.half_width_m and rim.half_height_at(y) >= top
 
     lo, hi = t, spar.joint_y_m
     if fits(hi):
         return hi
     if not fits(lo):
-        raise KitUnavailable(f"the wing-box plates do not fit under the skin at the socket ({rim_m * 1e3:.0f} mm rim)")
+        raise KitUnavailable("the wing-box plates do not fit under the skin at the socket "
+                             f"({rim.half_height_m * 1e3:.0f} mm rim)")
     for _ in range(BISECTION_ITERATIONS):
         lo, hi = ((lo + hi) / 2.0, hi) if fits((lo + hi) / 2.0) else (lo, (lo + hi) / 2.0)
     return lo
@@ -281,12 +283,11 @@ def _mount(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings
     fore, _, pin_station = mount_stations(layout, spar)
     t_former, t_plate = settings.sheet_for("former").thickness_m, settings.sheet_for("plate").thickness_m
     x_max = pin_station + t_former
-    skin = min_skin_radius_m(layout, fore, x_max)
-    rim = skin - settings.fuselage_cover_thickness_m - MIN_WEB_M
+    rim = layout.pod.min_section(fore, x_max).inset(settings.fuselage_cover_thickness_m).inset(MIN_WEB_M)
     y_outer = _plate_outer_y(layout, spar, settings, rim)
     holes = _plate_holes(layout, spar, settings, y_outer - t_plate / 2.0)
     z_bottom = holes.socket.y_m - holes.socket.diameter_m / 2.0 - MIN_WEB_M
-    z_top = math.sqrt(rim**2 - y_outer**2)
+    z_top = rim.half_height_at(y_outer)
     if z_bottom <= settings.sheet_for("crutch").thickness_m / 2.0:
         raise StationRefusal("the wing-box plates would reach down to the crutch")
     tab_z = (z_bottom + MOUNT_TAB_INSET_M, z_top - MOUNT_TAB_INSET_M)
@@ -416,11 +417,11 @@ def _check_bolt_seats(frame: Frame, spar: SparPlan, bosses: Sequence[KitPart]) -
 # ------------------------------------------------------------------------------- solid bulkheads ---
 def _firewall(frame: Frame) -> tuple[KitPart, KitPart]:
     x, t = frame.stations[0], frame.bulkhead_t_m
-    disc = disc_face(frame.inner_radius(x))  # the nose widens aft, so the front face bounds the pair
+    plate = section_face(frame.inner_section(x))  # the nose widens aft, so the front face bounds the pair
     for k in range(2):
-        _assert_clear(frame, "FW-1", x + k * t, disc)
-    return (KitPart("FW-1a", "bulkhead", disc, station_location(x)),
-            KitPart("FW-1b", "bulkhead", disc, station_location(x + t)))
+        _assert_clear(frame, "FW-1", x + k * t, plate)
+    return (KitPart("FW-1a", "bulkhead", plate, station_location(x)),
+            KitPart("FW-1b", "bulkhead", plate, station_location(x + t)))
 
 
 def _boom_mount_parts(frame: Frame) -> list[KitPart]:
@@ -431,10 +432,10 @@ def _boom_mount_parts(frame: Frame) -> list[KitPart]:
     parts = []
     for k, x in enumerate(frame.boom_mounts, start=1):
         label = f"BM-{k}"
-        # the tail cone narrows aft: the aft face bounds the disc
-        disc = disc_face(frame.inner_radius(x + frame.bulkhead_t_m))
-        _assert_clear(frame, label, x, disc)
-        parts.append(KitPart(label, "bulkhead", drill(disc, (hole,), label), station_location(x)))
+        # the tail cone narrows aft: the aft face bounds the plate
+        plate = section_face(frame.inner_section(x + frame.bulkhead_t_m))
+        _assert_clear(frame, label, x, plate)
+        parts.append(KitPart(label, "bulkhead", drill(plate, (hole,), label), station_location(x)))
     return parts
 
 

@@ -81,9 +81,9 @@ def belly_windows(components: Sequence[PlacedComponent]) -> tuple[BellyWindow, .
 def view_columns(components: Sequence[PlacedComponent], layout: AircraftLayout,
                  pad_cap_m: float = PAD_MAX_THICKNESS_M) -> tuple[PlacedComponent, ...]:
     """A zero-mass box `<name>_view` under each windowed part: the aperture's x and y, from the part's bottom face
-    down to VIEW_COLUMN_REACH_M below the skin (radius D/2) plus `pad_cap_m`, the thickest belly pad the kit makes."""
+    down to VIEW_COLUMN_REACH_M below the pod's underside plus `pad_cap_m`, the thickest belly pad the kit makes."""
     columns = []
-    bottom = -(layout.fuselage_diameter_m / 2.0 + pad_cap_m + VIEW_COLUMN_REACH_M)
+    bottom = -(layout.pod.height_m / 2.0 + pad_cap_m + VIEW_COLUMN_REACH_M)
     for c in components:
         if not c.has_window:
             continue

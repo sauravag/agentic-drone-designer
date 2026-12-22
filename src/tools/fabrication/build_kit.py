@@ -60,12 +60,10 @@ from src.schemas.structure import StructureChecks
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape, load_airfoil
 from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import (
-    FUSELAGE_PROFILE,
     TAIL_AIRFOIL_NAME,
     AircraftLayout,
     PlacedTailSurface,
     SurfacePlanform,
-    fuselage_radius_at,
 )
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication import epp_kit
@@ -86,7 +84,7 @@ from src.tools.fabrication.fittings import (
     join_notes,
     split_to_bed,
 )
-from src.tools.fabrication.formers import FULL_TURN_DEG, STRINGER_COUNT, STRINGER_START_DEG
+from src.tools.fabrication.formers import STRINGER_COUNT, stringer_points
 from src.tools.fabrication.fuselage_parts import former_stations, fuselage_parts, socket_axis_m
 from src.tools.fabrication.kit import (
     BOOM_MOTOR_WIRING_NOTE,
@@ -107,6 +105,7 @@ from src.tools.fabrication.kit import (
 from src.tools.fabrication.spar_inserts import (CutLengths, insert_host_label, insert_label, insert_notes,
                                                 spar_member_label)
 from src.tools.fabrication.rib_outline import camber_point
+from src.tools.fabrication.skin import pod_skin
 from src.tools.fabrication.structure_checks import flutter_altitude_m, structure_checks, tail_members_from_tubes
 from src.tools.fabrication.tail_boom import BoomTipMass, tail_boom_check
 from src.tools.fabrication.tail_spars import tail_flutter_tried, tail_spar_tubes
@@ -393,23 +392,20 @@ def _strip(label: str, kind: LinearKind, section_m2: float, line: Line, s0: floa
     return LinearStock(label, kind, section_m2, settings.stringer_density_kg_m3, math.dist(a, b), a, b)
 
 
-def _stringer_line(layout: AircraftLayout, settings: FabricationSettings, angle_deg: float) -> Line:
-    """Centre of the stringer notch at `angle_deg` (r_in - side/2 from the axis), by station x."""
-    angle = math.radians(angle_deg)
-
+def _stringer_line(layout: AircraftLayout, settings: FabricationSettings, index: int) -> Line:
+    """Centre of the notch of stringer `index` (`stringer_points` inside the cover), by station x."""
     def point(x: float) -> Vec3:
-        r = fuselage_radius_at(layout, x) - settings.fuselage_cover_thickness_m - settings.stringer_side_m / 2.0
-        return x, r * math.cos(angle), r * math.sin(angle)
+        inner = layout.pod.section_at(x).inset(settings.fuselage_cover_thickness_m)
+        y, z, _ = stringer_points(inner, settings.stringer_side_m)[index]
+        return x, y, z
     return point
 
 
 def _stringers(layout: AircraftLayout, stations: Sequence[float], settings: FabricationSettings) -> list[LinearStock]:
     """In the former notches, from the first former after the firewall to the last former's aft face."""
     x0, x1 = stations[1], stations[-1] + settings.sheet_for("former").thickness_m
-    pitch = FULL_TURN_DEG / STRINGER_COUNT
-    return [_strip(f"ST-{k + 1}", "stringer", settings.stringer_side_m**2,
-                   _stringer_line(layout, settings, STRINGER_START_DEG + k * pitch), x0, x1, settings)
-            for k in range(STRINGER_COUNT)]
+    return [_strip(f"ST-{k + 1}", "stringer", settings.stringer_side_m**2, _stringer_line(layout, settings, k), x0, x1,
+                   settings) for k in range(STRINGER_COUNT)]
 
 
 def _edge_strips(layout: AircraftLayout, spar: SparPlan, airfoil: AirfoilShape, tail: AirfoilShape,
@@ -463,11 +459,8 @@ def _tail_film(layout: AircraftLayout, surface: PlacedTailSurface, settings: Fab
 
 
 def _fuselage_cover(layout: AircraftLayout) -> CoverSurface:
-    """The pod's skin: the piecewise-linear radius profile revolved about the x axis (lateral area only)."""
-    length = layout.fuselage_length_m
-    xs = [0.0, *(f * length for f, _ in FUSELAGE_PROFILE), length]
-    profile = bd.Wire.make_polygon([(x, 0.0, fuselage_radius_at(layout, x)) for x in xs], close=False)
-    shell = bd.Shell.revolve(profile, FULL_TURN_DEG, bd.Axis.X)
+    """The pod's skin (`skin.pod_skin`, lateral area only)."""
+    shell = pod_skin(layout.pod)
     return CoverSurface("fuselage_cover", "fuselage", shell, shell.area)
 
 

@@ -64,6 +64,7 @@ from src.tools.fabrication.belly_window import VIEW_COLUMN_SUFFIX, BellyWindow, 
 from src.tools.fabrication.fittings import CRUISE_MOTOR_NAME
 from src.tools.fabrication.kit import FoamKind, FoamPart, KitPart, KitUnavailable, TubePart, part_solid, tube_solid
 from src.tools.fabrication.rib_outline import airfoil_face
+from src.tools.fabrication.skin import pod_solid, revolved
 from src.tools.fabrication.tubes import FIT_EPS_M, FOAM_CHANNEL_WALL_M, SparPlan, SparSegment, spar_member_at
 from src.tools.fabrication.wing_parts import (
     AILERON_HINGE_FRACTION,
@@ -102,7 +103,6 @@ NOSE_LABEL: Final[str] = "FB-NOSE"
 WING_PANEL_NAME: Final[str] = "WR"  # the right wing panel (its mirror is "WL")
 WING_MIRROR_NAME: Final[str] = "WL"
 BELLY_LABEL: Final[str] = "FB-BELLY"
-FULL_TURN_DEG: Final[float] = 360.0
 
 SectionAt = Callable[[float], bd.Location]  # section plane at a panel station: local x aft, local y thickness
 Outline = Callable[[float], Sequence[tuple[float, float]]]  # a closed polygon in a section's local XY
@@ -451,17 +451,6 @@ def profile_stations(layout: AircraftLayout, x0: float, x1: float) -> list[float
     return [x0, *(f * length for f, _ in FUSELAGE_PROFILE if x0 < f * length < x1), x1]
 
 
-def _revolved(points: Sequence[tuple[float, float]]) -> bd.Solid:
-    """The closed (x, r) polygon, drawn in the XZ plane, revolved a full turn about the x axis."""
-    face = bd.Face(bd.Wire.make_polygon([(x, 0.0, r) for x, r in points], close=True))
-    return bd.Solid.revolve(face, FULL_TURN_DEG, bd.Axis.X)
-
-
-def _pod_solid(layout: AircraftLayout) -> bd.Solid:
-    xs = profile_stations(layout, 0.0, layout.fuselage_length_m)
-    return _revolved([(xs[0], 0.0), *((x, fuselage_radius_at(layout, x)) for x in xs[1:-1]), (xs[-1], 0.0)])
-
-
 def _payload_of(components: Sequence[PlacedComponent]) -> PlacedComponent:
     payload = next((c for c in components if c.name == PAYLOAD_NAME), None)
     if payload is None:
@@ -631,7 +620,7 @@ def _belly_pad(layout: AircraftLayout, site: _BlockSite, pad_thickness_m: float,
     x0, x1 = belly_pad_span_m(layout, site.bay_m, site.windows)
     xs, t = profile_stations(layout, x0, x1), pad_thickness_m
     skin = [(x, fuselage_radius_at(layout, x)) for x in xs]
-    ring = _revolved([*skin, *((x, r + t) for x, r in reversed(skin))])
+    ring = revolved([*skin, *((x, r + t) for x, r in reversed(skin))])
     half, low = _pad_half_width_m(layout), layout.fuselage_diameter_m / 2.0 + t
     keep = _box((x0 - CUT_MARGIN_M, -half, -low - CUT_MARGIN_M), (x1 + CUT_MARGIN_M, half, 0.0))
     pad = _one_solid(ring.intersect(keep), BELLY_LABEL)
@@ -669,6 +658,6 @@ def foam_blocks(layout: AircraftLayout, components: Sequence[PlacedComponent], p
     shortest whose `nose_failure` check holds."""
     windows = belly_windows(components)
     site = _BlockSite(nose_bay_m(components, layout), windows, _obstacles(components, parts, tubes, settings),
-                      _views(components, windows), _pod_solid(layout))
+                      _views(components, windows), pod_solid(layout.pod))
     return (_sized_nose_block(layout, components, site, pad_thickness_m, density_kg_m3, nose_failure, settings),
             _belly_pad(layout, site, pad_thickness_m, density_kg_m3))

@@ -16,7 +16,6 @@ widening beyond that start (Decision 4).
 
 import dataclasses
 import logging
-import math
 import re
 from typing import Callable, Final, Optional
 
@@ -30,7 +29,6 @@ from src.tools.aero_cad.layout import (
     DEFAULT_WING_STATION,
     WING_STATION_SCAN,
     AircraftLayout,
-    fuselage_radius_at,
     layout_from_sizing,
 )
 from src.tools.fabrication.build_kit import kit_eligible
@@ -41,7 +39,7 @@ from src.tools.fabrication.kit_structure import STRUCTURE_CLEARANCE_M
 from src.tools.fabrication.tubes import (FIT_EPS_M, MIN_WEB_M, OTHER_ROOTS_REFUSED, KitUnavailable, SparPlan,
                                         plate_loads)
 from src.tools.sizing.layouts import PusherBoomClearanceError
-from src.tools.sizing.pod_shape import PodShape
+from src.tools.sizing.pod_shape import PodSection, PodShape
 
 logger = logging.getLogger(__name__)
 
@@ -62,42 +60,46 @@ def _half_opening(item: PlacedComponent) -> tuple[float, float]:
     return (item.size_m[1] + COMPONENT_GAP_M) / 2.0, (item.size_m[2] + COMPONENT_GAP_M) / 2.0
 
 
-def _opening_radius_m(radius_m: float, settings: FabricationSettings) -> float:
-    """Largest radius an opening corner may reach in a former of skin radius `radius_m`."""
-    return radius_m - settings.fuselage_cover_thickness_m - MIN_WEB_M - settings.stringer_side_m
+def _opening_section(skin: PodSection, settings: FabricationSettings) -> PodSection:
+    """What an opening may take up in a former of a pod whose section there is `skin`: inside its cover, a web and the
+    stringers."""
+    return skin.inset(settings.fuselage_cover_thickness_m).inset(MIN_WEB_M).inset(settings.stringer_side_m)
 
 
-def seated_z_m(item: PlacedComponent, diameter_m: float, settings: FabricationSettings) -> float:
-    """Centre z that puts the opening's lower corners on the opening circle of the constant section (never above
-    the axis; 0 when the opening is too wide to drop at all)."""
+def seated_z_m(item: PlacedComponent, pod: PodShape, settings: FabricationSettings) -> float:
+    """Centre z that puts the opening's lower corners on the edge of what an opening may take up in the constant
+    section (never above the axis; 0 when the opening is too wide to drop at all)."""
     hy, hz = _half_opening(item)
-    reach = _opening_radius_m(diameter_m / 2.0, settings)
-    if hy >= reach:
+    room = _opening_section(pod.full_section, settings)
+    if hy >= room.half_width_m:
         return 0.0
-    return min(0.0, hz - math.sqrt(reach**2 - hy**2))
+    return min(0.0, hz - room.half_height_at(hy))
 
 
-def seat_low(item: PlacedComponent, diameter_m: float, settings: FabricationSettings) -> PlacedComponent:
+def seat_low(item: PlacedComponent, pod: PodShape, settings: FabricationSettings) -> PlacedComponent:
     x, y, _ = item.center_m
-    return dataclasses.replace(item, center_m=(x, y, seated_z_m(item, diameter_m, settings)))
+    return dataclasses.replace(item, center_m=(x, y, seated_z_m(item, pod, settings)))
+
+
+def _smaller_end(item: PlacedComponent, pod: PodShape) -> PodSection:
+    """The smaller of the pod's sections at the two ends of the item's opening."""
+    gap = COMPONENT_GAP_M / 2.0
+    ends = (pod.section_at(item.x_min - gap), pod.section_at(item.x_max + gap))
+    return min(ends, key=lambda s: s.half_width_m)
 
 
 def fits_kit_formers(item: PlacedComponent, layout: AircraftLayout, settings: FabricationSettings) -> bool:
     """The item's former openings keep their web and stringer room at both ends of the opening (the pod profile is
     unimodal, so the ends bound every former in between)."""
     hy, hz = _half_opening(item)
-    gap = COMPONENT_GAP_M / 2.0
-    radius = min(fuselage_radius_at(layout, item.x_min - gap), fuselage_radius_at(layout, item.x_max + gap))
-    corner = math.hypot(abs(item.center_m[1]) + hy, abs(item.center_m[2]) + hz)
-    return corner <= _opening_radius_m(radius, settings) + FIT_EPS_M
+    room = _opening_section(_smaller_end(item, layout.pod), settings)
+    return room.holds_box(item.center_m[1], item.center_m[2], hy, hz, FIT_EPS_M)
 
 
 def crutch_rails_fit(item: PlacedComponent, layout: AircraftLayout, settings: FabricationSettings) -> bool:
     """The crutch opening of an internal item (its footprint + half the component gap each side) leaves side rails
     of at least crutch_rail_min_m to the crutch edge (the skin less the cover) at both ends of the opening (R28)."""
-    gap = COMPONENT_GAP_M / 2.0
-    edge = min(fuselage_radius_at(layout, item.x_min - gap), fuselage_radius_at(layout, item.x_max + gap))
-    edge -= settings.fuselage_cover_thickness_m
+    edge = _smaller_end(item, layout.pod).inset(settings.fuselage_cover_thickness_m).half_width_m
     half_width = (item.size_m[1] + COMPONENT_GAP_M) / 2.0
     return edge - abs(item.center_m[1]) - half_width >= settings.crutch_rail_min_m - FIT_EPS_M
 
@@ -144,12 +146,12 @@ def pod_fits_kit(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float, sett
     the balance search may choose (`fit_overwrap` False: the overwrap's fit between the plates unchecked). A pod on
     which a boom-end pusher's boom would end ahead of its root even at DEFAULT_WING_STATION does not fit (a station
     balancing books infeasible)."""
-    length = components.required_fuselage_length_m(sizing, bom, diameter_m)
+    pod = PodShape.round_pod(diameter_m, components.required_fuselage_length_m(sizing, bom, diameter_m))
     try:
-        layout = layout_from_sizing(sizing, DEFAULT_WING_STATION, PodShape.round_pod(diameter_m, length))
+        layout = layout_from_sizing(sizing, DEFAULT_WING_STATION, pod)
     except PusherBoomClearanceError:
         return False
-    seated = [seat_low(s, diameter_m, settings) for s in components.sliders(sizing, bom)]
+    seated = [seat_low(s, pod, settings) for s in components.sliders(sizing, bom)]
     middle = 0.5 * layout.fuselage_length_m
     if not all(fits_kit(s.at_x(middle), layout, settings) for s in seated):
         return False

@@ -13,7 +13,6 @@ from src.tools.aero_cad.layout import AILERON_ETA, TAIL_AIRFOIL_NAME, TAIL_CONTR
 from src.tools.aero_cad.structure import RIB_PITCH_M
 from src.tools.fabrication.kit import KitPart, KitUnavailable
 from src.tools.fabrication.rib_outline import notched_profile
-from src.tools.fabrication.skin import max_skin_radius_m
 from src.tools.fabrication.surface_holes import line_lean
 from src.tools.fabrication.tubes import MIN_WEB_M, SparPlan, SparSegment, plan_spar, spar_member_at
 from src.tools.fabrication.tail_spars import tail_spar_tubes
@@ -300,16 +299,21 @@ def test_fin_sits_on_a_mount_saddle_on_the_boom_where_the_boom_is_the_limit(g1_k
     assert part_solid(by["V-01"], settings).bounding_box().min.Z == pytest.approx(r_boom + t_plate, abs=1e-9)
 
 
+def _skin_radius_m(layout, surface) -> float:
+    """The pod's largest radius over a tail surface's root chord."""
+    return layout.pod.max_section(surface.x_le_root_m, surface.x_le_root_m + surface.root_chord_m).half_width_m
+
+
 def test_tail_roots_start_outside_the_fuselage_skin(g1_kit_inputs, tails):
     """R20: on g1 the tail roots lie over the tail cone, so HR-01/HL-01 and V-01 start on the skin; no TM-1."""
     layout, _, _, settings = g1_kit_inputs
     by = ribs_by_label(tails)
     ht, vt, boom = layout.htail, layout.vtail, layout.tail_boom
-    root_y = max(boom.diameter_m / 2, max_skin_radius_m(layout, ht.x_le_root_m, ht.x_le_root_m + ht.root_chord_m))
+    root_y = max(boom.diameter_m / 2, _skin_radius_m(layout, ht))
     assert root_y > boom.diameter_m / 2  # the skin is the limit on g1
     assert part_solid(by["HR-01"], settings).bounding_box().min.Y == pytest.approx(root_y, abs=1e-9)
     assert part_solid(by["HL-01"], settings).bounding_box().max.Y == pytest.approx(-root_y, abs=1e-9)
-    skin = max_skin_radius_m(layout, vt.x_le_root_m, vt.x_le_root_m + vt.root_chord_m)
+    skin = _skin_radius_m(layout, vt)
     fin_z = max(boom.z_m + boom.diameter_m / 2, skin)
     assert part_solid(by["V-01"], settings).bounding_box().min.Z == pytest.approx(fin_z, abs=1e-9)
     assert "TM-1" not in by

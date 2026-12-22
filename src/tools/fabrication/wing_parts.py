@@ -59,7 +59,6 @@ from src.tools.fabrication.rib_outline import (
     rect_face,
     split_at,
 )
-from src.tools.fabrication.skin import max_skin_radius_m
 from src.tools.fabrication.surface_holes import (
     checked_hole,
     line_lean,
@@ -515,7 +514,15 @@ def wing_ribs(
 
 
 def _over_root_chord(layout: AircraftLayout, surface: SurfacePlanform) -> float:
-    return max_skin_radius_m(layout, surface.x_le_root_m, surface.x_le_root_m + surface.root_chord_m)
+    """How far the pod's skin reaches from its axis along the panel, where that is most over the root chord: up for a
+    fin, out for a flat tail, along its slope for a V-tail panel (past a flat pod's corner as if it were square)."""
+    section = layout.pod.max_section(surface.x_le_root_m, surface.x_le_root_m + surface.root_chord_m)
+    if not surface.is_symmetric:
+        return section.half_height_m
+    if section.is_round or not surface.dihedral_deg:
+        return section.half_width_m
+    slope = math.radians(abs(surface.dihedral_deg))
+    return min(section.half_width_m / math.cos(slope), section.half_height_m / math.sin(slope))
 
 
 # ---------------------------------------------------------------------------------------- tail panels ---

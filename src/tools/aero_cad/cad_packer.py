@@ -329,8 +329,7 @@ def _sliders(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout,
     battery, tray = parts.sliders(sizing, bom)
     if kit is None:
         return battery, tray
-    d = layout.fuselage_diameter_m
-    return seat_low(battery, d, kit.settings), seat_low(tray, d, kit.settings)
+    return seat_low(battery, layout.pod, kit.settings), seat_low(tray, layout.pod, kit.settings)
 
 
 def _reaches_into_pod(item: PlacedComponent, layout: AircraftLayout) -> bool:

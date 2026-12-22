@@ -1,7 +1,7 @@
 """The laser-cut kit's crutch (frame convention: see `kit.py`; openings and frame: `formers`).
 
-Crutch `C-1`: a horizontal 3 mm plate centred on z = 0 (it spans z = +-t/2), as wide as the fuselage inside
-the covering, from the firewall's aft face to just aft of the last former (never into the boom mounts). Its
+Crutch `C-1`: a horizontal 3 mm plate centred on z = 0 (it spans z = +-t/2), as wide as the pod inside
+its covering, from the firewall's aft face to just aft of the last former (never into the boom mounts). Its
 outline is in aircraft x, y, shifted by the plate origin x.
 Every crutch side rail beside a component opening keeps at least `crutch_rail_min_m`
 (R28: the rails carry fuselage bending; `crutch_rails`).
@@ -18,7 +18,6 @@ from src.tools.fabrication.formers import (UP, WEB_TEXT, Cut, Frame, assert_web,
                                            tab_span)
 from src.tools.fabrication.kit import Box2, KitPart
 from src.tools.fabrication.rib_outline import rect_face, single_face, through_rim
-from src.tools.fabrication.skin import profile_corners
 from src.tools.fabrication.tubes import KitUnavailable
 
 
@@ -32,7 +31,8 @@ def _cut_crutch_openings(outline: bd.Face, cuts: Sequence[Cut]) -> list[bd.Face]
 def _crutch_edge(frame: Frame) -> list[tuple[float, float]]:
     """(x, half-width) vertices of the crutch's upper edge, fore to aft (the skin less the covering)."""
     x0, x1 = frame.crutch_x
-    return [(x, frame.inner_radius(x)) for x in sorted({x0, x1, *profile_corners(frame.layout, x0, x1)})]
+    stations = sorted({x0, x1, *frame.layout.pod.corners_between(x0, x1)})
+    return [(x, frame.inner_section(x).half_width_m) for x in stations]
 
 
 def _crutch_outline(frame: Frame) -> bd.Face:
@@ -56,7 +56,7 @@ def _crutch_slots(frame: Frame) -> list[Cut]:
     """Slots for the former tabs, each as wide as the former sheet (the wing-box plates sit in the formers)."""
     slots = []
     for i, x in enumerate(frame.former_stations, start=1):
-        y0, y1 = tab_span(frame.tab_radius(x))
+        y0, y1 = tab_span(frame.tab_half_width(x))
         slots += [(f"F-{i:02d}", rect_face(x, a, x + frame.former_t_m, b)) for a, b in ((y0, y1), (-y1, -y0))]
     return slots
 
@@ -66,7 +66,7 @@ def _tab_footprints(frame: Frame) -> list[bd.Face]:
     thickness at its station."""
     feet = []
     for x in frame.former_stations:
-        for tab in former_tabs(frame.tab_radius(x), UP, frame.crutch_t_m / 2.0):
+        for tab in former_tabs(frame.tab_half_width(x), UP, frame.crutch_t_m / 2.0):
             box = tab.bounding_box()  # former local: X is aircraft y
             feet.append(rect_face(x, box.min.X, x + frame.former_t_m, box.max.X))
     return feet

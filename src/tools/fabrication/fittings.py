@@ -41,7 +41,7 @@ import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent, boom_obstacles, overlap_volume_m3
-from src.tools.aero_cad.layout import AircraftLayout, fuselage_radius_at
+from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.fabrication.belly_window import window_aperture
 from src.tools.fabrication.boom_parts import CLAMP_CHEEK_M, boom_parts, motor_plate_diameter_m, motor_plate_outline
 from src.tools.fabrication.crutch_rails import material_spans
@@ -49,7 +49,6 @@ from src.tools.fabrication.formers import station_location
 from src.tools.fabrication.fuselage_parts import firewall_station
 from src.tools.fabrication.kit import Box2, KitPart
 from src.tools.fabrication.rib_outline import Hole, circle_face, drill, rect_face
-from src.tools.fabrication.skin import profile_corners
 from src.tools.fabrication.tubes import AREA_EPS_M2, FIT_EPS_M, MIN_WEB_M, KitUnavailable, SparPlan, boom_tube
 from src.tools.fabrication.wing_parts import socket_axis_m
 
@@ -98,9 +97,9 @@ def _rod(start: bd.Vector, end: bd.Vector, diameter_m: float) -> bd.Solid:
 def _skin_section(layout: AircraftLayout, settings: FabricationSettings, x0: float, x1: float, z_m: float,
                   label: str) -> bd.Face:
     """Plan-view region inside the covering at height z (chords between profile corners stay inside the skin)."""
-    xs = sorted({x0, x1, *profile_corners(layout, x0, x1)})
+    xs = sorted({x0, x1, *layout.pod.corners_between(x0, x1)})
     cover = settings.fuselage_cover_thickness_m
-    half = [math.sqrt(max((fuselage_radius_at(layout, x) - cover) ** 2 - z_m**2, 0.0)) for x in xs]
+    half = [layout.pod.section_at(x).inset(cover).half_width_at(z_m) for x in xs]
     if min(half) <= 0.0:
         raise KitUnavailable(f"{label}: the tray reaches outside the fuselage")
     upper = [(x, h, 0.0) for x, h in zip(xs, half)]
