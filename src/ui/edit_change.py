@@ -15,7 +15,7 @@ from src.schemas.knobs import OVERRIDE_DEFAULTS
 from src.schemas.requirements import ARK_JETSON_PAB, HAND_LAUNCH_DEFAULTS
 from src.ui.agent_service import AgentRunView
 from src.ui.assumption_fields import ASSUMPTION_GROUPS, EPP_ASSUMPTION_GROUP
-from src.ui.change_format import change_rows, change_text
+from src.ui.change_format import approved_knobs, change_rows, change_text
 from src.ui.depth_rules import RESULT_DEPTH_LABELS, run_depth_of
 from src.ui.plain_labels import AUTO, CHANGE_LABELS, FIELD_LABELS
 from src.ui.presenters import HAND_LIMIT_FORM_TOLERANCE, form_defaults
@@ -120,10 +120,17 @@ def _statable(sheet: Mapping[str, Any]) -> dict[str, Any]:
     return {name: sheet[name] for name in EDITABLE_FIELDS if name in sheet and name not in skipped}
 
 
-def _off_default(knobs: Mapping[str, Optional[float]]) -> dict[str, float]:
-    """The knobs that are set and differ from the solver's default (a knob not stated runs at its default)."""
+def _stated_knobs(view: AgentRunView, knobs: Mapping[str, Optional[float]]) -> dict[str, float]:
+    """The knobs worth stating: off the solver's default (one not stated runs at it), or approved on the run, where
+    even the default says something."""
+    approved = approved_knobs(view)
     return {name: value for name, value in knobs.items()
-            if value is not None and value != OVERRIDE_DEFAULTS.get(name)}
+            if value is not None and (value != OVERRIDE_DEFAULTS.get(name) or name in approved)}
+
+
+def _run_with(change: ChangeSet) -> dict[str, float]:
+    """The knobs a run of `change` starts with."""
+    return {**OVERRIDE_DEFAULTS, **change.knobs.model_dump(exclude_none=True)}
 
 
 def _differing(values: Mapping[str, Any], base: Mapping[str, Any]) -> dict[str, Any]:
@@ -138,8 +145,8 @@ def sheet_change(view: AgentRunView, requirements: Mapping[str, Any], assumption
 
     The new requirements hold what the sheet shows, but sizing always books a named payload at its datasheet mass
     and power (`payload_booking_note` says so). A blank (None) counts as unchanged, so callers refuse blanks first.
-    A knob set to its default is left out: a re-run starts every knob at its default, so stating it changes nothing the
-    engine runs (`same_effect` reads it the same way).
+    A knob set to its default is left out, as it changes nothing the engine runs (`same_effect` reads it the same way),
+    unless the user approved another value on the run: then going back to the default is a change and is stated.
     Raises pydantic ValidationError for wrong types."""
     run_assumptions = view.design_assumptions.model_dump()
     edited_assumptions = {name: assumptions[name] for name in AssumptionChanges.model_fields
@@ -147,7 +154,7 @@ def sheet_change(view: AgentRunView, requirements: Mapping[str, Any], assumption
 
     def stating(fields: Mapping[str, Any]) -> ChangeSet:
         return ChangeSet.model_validate({"label": NO_EDIT_LABEL, "requirements": dict(fields),
-                                         "assumptions": edited_assumptions, "knobs": _off_default(knobs)})
+                                         "assumptions": edited_assumptions, "knobs": _stated_knobs(view, knobs)})
 
     values = _statable(requirements)
     edited = _differing(values, _run_sheet(view))
@@ -172,7 +179,7 @@ def same_effect(view: AgentRunView, a: ChangeSet, b: ChangeSet) -> bool:
         return {**view.design_assumptions.model_dump(), **change.assumptions.model_dump(exclude_none=True)}
 
     return not _differing(sheet_values(view, a), sheet_values(view, b)) and assumed(a) == assumed(b) \
-        and _off_default(a.knobs.model_dump()) == _off_default(b.knobs.model_dump())
+        and _run_with(a) == _run_with(b)
 
 
 def _with_suffix(text: str, suffix: str) -> str:
@@ -186,9 +193,11 @@ def edited_label(label: str) -> str:
 
 
 def _manual_label(view: AgentRunView, change: ChangeSet, kit_words: Sequence[str]) -> str:
-    """The user's own edits in words: the fields moved, and that the kit changed; the kit rows for a kit-only edit."""
-    if change_rows(change, view):
-        return _with_suffix(change_text(change, view, plain=True), KIT_SUFFIX if kit_words else "")
+    """The user's own edits in words: the fields moved, and that the kit changed; the kit rows for a kit-only edit. A
+    knob kept from the run is not one of them."""
+    knobs = approved_knobs(view)
+    if change_rows(change, view, knobs):
+        return _with_suffix(change_text(change, view, plain=True, knobs=knobs), KIT_SUFFIX if kit_words else "")
     return (KIT_LABEL_PREFIX + "; ".join(kit_words))[:LABEL_MAX_LEN] if kit_words else NO_EDIT_LABEL
 
 
@@ -202,7 +211,7 @@ def reviewed_change(view: AgentRunView, source: Source, original: Optional[Chang
         return change.model_copy(update={"label": _manual_label(view, change, kit_words)})
     if not kit_words and same_effect(view, original, change):
         return original
-    if kit_words and not change_rows(change, view):  # a knob set back to its default is still in the change
+    if kit_words and not change_rows(change, view, approved_knobs(view)):  # a kept knob is still in the change
         return change.model_copy(update={"label": _manual_label(view, change, kit_words)})
     return change.model_copy(update={"label": _with_suffix(original.label,
                                                            EDITED_SUFFIX + (KIT_SUFFIX if kit_words else ""))})

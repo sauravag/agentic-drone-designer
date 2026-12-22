@@ -64,7 +64,8 @@ def test_slow_run_paces_a_rerun(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     calls: List[tuple[Any, ...]] = []
     child = AgentRunView("converged", run_id="child")
 
-    def rerun(*args: Any, fabrication: Any, on_artifact: Any) -> AgentRunView:
+    def rerun(*args: Any, fabrication: Any, on_artifact: Any, parent_knobs: Any) -> AgentRunView:
+        assert parent_knobs == {}
         calls.append((*args[:7], fabrication))
         args[7]("line")
         on_artifact("child", "sizing.json")

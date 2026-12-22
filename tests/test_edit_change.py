@@ -1,5 +1,6 @@
 """An edited mission sheet becomes a change set, and the review's words and labels (Streamlit-free)."""
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,7 @@ from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.changes import LABEL_MAX_LEN, AssumptionChanges, ChangeSet, apply_changes
 from src.schemas.payload_catalog import payload_booking_note, payload_spec
 from src.schemas.requirements import (ARK_JETSON_PAB, CUBE_ORANGE_PLUS, HAND_LAUNCH_DEFAULTS, OperationalRequirements)
+from src.schemas.state import RunLineage
 from src.ui import edit_change, edit_panel
 from src.ui.agent_service import AgentRunView
 from src.ui.change_format import change_rows
@@ -232,6 +234,24 @@ def test_a_knob_set_back_to_its_default_is_not_stated(run_view: AgentRunView) ->
     assert apply_changes(run_view.requirements, run_view.design_assumptions, change)[2] == {"tail_volume_h": 0.6}
     stating = ChangeSet.model_validate({"label": "x", "requirements": {}, "assumptions": {}, "knobs": {"aspect_ratio": 12.0}})
     assert same_effect(run_view, stating, sheet_change(run_view, _sheet(run_view), ASSUMED, {}))
+
+
+def _approved(view: AgentRunView, **knobs: float) -> AgentRunView:
+    """`view` as a re-run whose reviewed change set `knobs`."""
+    return replace(view, lineage=RunLineage(parent_run_id="r0", change_source="chat",
+                                            change_set=_proposal("Earlier", knobs=knobs)))
+
+
+def test_a_default_on_an_approved_knob_is_stated_and_is_a_change(run_view: AgentRunView) -> None:
+    parent = _approved(run_view, aspect_ratio=14.0)
+    back = sheet_change(parent, _sheet(parent), ASSUMED, {"aspect_ratio": 12.0, "tail_volume_h": 0.5})
+    assert back.knobs.model_dump(exclude_none=True) == {"aspect_ratio": 12.0}
+    assert reviewed_change(parent, "manual", None, back, []).label == "Aspect ratio 14 → 12"
+    kept = sheet_change(parent, _sheet(parent), ASSUMED, {"aspect_ratio": 14.0})
+    assert kept.knobs.aspect_ratio == 14.0
+    assert reviewed_change(parent, "manual", None, kept, []).label == NO_EDIT_LABEL
+    assert reviewed_change(parent, "manual", None, kept, KIT).label == "Kit settings: Bed width (mm) 600 → 500"
+    assert not same_effect(parent, back, kept)
 
 
 def test_a_blank_reads_as_unchanged(run_view: AgentRunView) -> None:

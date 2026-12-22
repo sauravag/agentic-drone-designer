@@ -1,4 +1,5 @@
 """Lineage and change copy shared by Streamlit's history and the web run list (no Streamlit)."""
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -69,6 +70,20 @@ def test_lineage_text_words_the_change_against_the_parent(run_view: AgentRunView
     lineage = RunLineage(parent_run_id=PARENT, change_set=ENDURANCE, change_source="manual")
     assert lineage_text(lineage, run_view, "#1") == f"{change_text(ENDURANCE, run_view, plain=True)} (from #1, edited)"
     assert lineage_text(lineage, None, "#1") == lineage_label_text(ENDURANCE.label, PARENT, "manual")
+
+
+def test_a_knob_kept_from_the_parent_is_not_worded_as_a_change(run_view: AgentRunView) -> None:
+    def rerun(label: str, knobs: dict, **requirements: float) -> RunLineage:
+        return RunLineage(parent_run_id=PARENT, change_source="manual", change_set=ChangeSet.model_validate(
+            {"label": label, "requirements": requirements, "assumptions": {}, "knobs": knobs}))
+
+    parent = replace(run_view, lineage=rerun("Slimmer", {"aspect_ratio": 14.0}))
+    kept = rerun("x", {"aspect_ratio": 14.0}, endurance_hours=8.0)
+    assert lineage_text(kept, parent, "#1") == "Endurance (h) 2 → 8 (from #1, edited)"
+    assert lineage_text(rerun("x", {"aspect_ratio": 12.0}), parent, "#1") == "Aspect ratio 14 → 12 (from #1, edited)"
+    kit_only = rerun("Kit settings: bed", {"aspect_ratio": 14.0}).model_copy(
+        update={"fabrication_changes": ("bed_width_m",)})
+    assert lineage_text(kit_only, parent, "#1") == "Kit settings: bed (from #1, edited)"
 
 
 def test_lineage_says_the_kit_changed(run_view: AgentRunView) -> None:

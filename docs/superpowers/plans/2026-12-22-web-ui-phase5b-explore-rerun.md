@@ -34,8 +34,12 @@ Only `LOCKED_FIELDS` and its tests (Tasks 2 and 6) depend on the answer.
 2. **What the sheet shows is what runs.** `ChangeSet` applies implied values: a new payload model brings its datasheet mass, and leaving the ARK stack keeps a Jetson. Where the sheet disagrees with an implied value, the change states the sheet's value explicitly. One exception, as on a new run: sizing always books a named payload at its datasheet mass and power, so the review adds the engine's own note (`payload_booking_note`) when the sheet states others.
 3. **A kit-only re-run is allowed.** `agent_service.rerun` refuses only when neither the change nor the kit settings differ. Streamlit always sends the parent's kit, so it behaves as before.
 4. **A re-run keeps its parent's depth**, as in Streamlit. The sheet's depth picker is replaced by the depth in words. A run that does not record its depth shows the live picker and Streamlit's caption. If this machine cannot run the parent's depth, the review says why and Re-run is off.
-5. **Proposed knobs** (aspect ratio, tail volumes, fuselage length) are not sheet fields. They appear as number boxes in the main area, only when the proposal has them.
-6. **Kit values travel in the panel's units** (mm, MPa) both ways. The server converts and validates them with the code Streamlit uses.
+5. **Solver knobs** (aspect ratio, tail volumes, fuselage length) are not sheet fields. They appear as number boxes in the main area, only when the proposal sets them or the user approved them on the parent.
+   - **Kept:** the knobs in the parent's own change set, for a manual or kit-only edit and for the alternative that explore closed on its kit with the run's knobs. The new change set states them, so a chain of re-runs keeps them. They are not listed as changes.
+   - **Back to the default, and listed as a change:** the same knobs for a closure option, a chat proposal or a model-estimate alternative, because those were checked at the default knobs. The user can set the approved value again.
+   - **Always start again:** what the critic moved by itself. The review's caption names all three.
+   - Streamlit's own re-run is unchanged.
+6. **Kit values travel in the panel's units** (mm, MPa) both ways, and a re-run always sends the kit its review returned; a missing one is refused. The server converts and validates them with the code Streamlit uses.
 7. **One explore at a time for the whole server.** It can hold a side worker for minutes (up to about 7 for an EPP design), and the pool has two that chat and parsing also need.
 8. **Explore keeps going if the page leaves**, and still saves. Exploring again replaces the saved result.
 9. **`explore.json` is the web's.** Streamlit's session-only alternatives stay as they are.
@@ -158,7 +162,7 @@ Append `"src.ui.option_text"` to `STREAMLIT_FREE`, and assert `design_loop.check
     - an `original` with the same effect and no kit words: `original` itself;
     - kit words and `not change_rows(change, view)` (the edits undid the proposal; a knob set back to its default still counts): the kit label, as above;
     - otherwise `change` labelled `original.label` + `" (edited)"` + `"; kit settings changed"` when there are kit words, cut to `LABEL_MAX_LEN` keeping both suffixes.
-  - `sheet_change` leaves out a knob set to its default (a re-run starts every knob at its default); `same_effect` reads knobs the same way.
+  - `sheet_change` leaves out a knob set to its default (a re-run starts every knob at its default), unless another value was approved on the parent; `same_effect` compares the knobs a run would start with.
 - Produces in `run_lineage`: `KIT_CHANGED = "kit settings changed"`, used by `other_input_changes`. `lineage_text` with a loaded parent appends `"; kit settings changed"` when `lineage.fabrication_changes` is set and the change itself moves a field.
 
 - [ ] **Step 1: Write the failing tests** (`run_view` as in `test_edit_panel.py`)
@@ -357,16 +361,16 @@ def test_an_unfinished_run_has_none(quick_view): ...
   - `Source = Literal["option", "chat", "manual"]`.
   - `DraftRequest {source, change: Optional[ChangeSet]}`: a change is required for `option` and `chat`, and refused for `manual`.
   - `ReviewRequest {source, original: Optional[ChangeSet], requirements: dict, design_assumptions: dict, knobs: dict[str, Optional[FiniteFloat]], kit: KitForm}`.
-  - `RerunRequest {source, change: ChangeSet, kit: Optional[KitForm], depth: Optional[RunDepth]}`.
+  - `RerunRequest {source, change: ChangeSet, kit: KitForm, depth: Optional[RunDepth]}`. A missing `kit` is 422 "The kit settings are missing: send the ones the review returned." A change that leaves out a knob approved on the parent is 422 too.
   - `draft_json(view, request) -> dict`:
     - `run_id`, `source`, `change`;
     - `run` and `sheet`, each `{"requirements", "design_assumptions", "kit"}`: the run's own values, and the same with the change applied. Requirements are `form_defaults` with `merged_requirement_values` on top, so an out-of-range proposal still fills the sheet;
-    - `knobs`: `[{"key", "label", "min", "max", "run_value", "value"}]` for the knobs the change sets, with bounds from `OVERRIDE_BOUNDS` and run values from `OVERRIDE_DEFAULTS`;
+    - `knobs`: `[{"key", "label", "min", "max", "run_value", "value"}]` for the knobs the change sets and those approved on the parent (manual drafts too), with bounds from `OVERRIDE_BOUNDS`. `run_value` is the approved value, else the default. `change` states every approved knob (decision 5);
     - `locked`: `{field: LOCKED_REASON}`;
     - `kit_note`: `"This run does not record its kit settings, so the defaults are shown."` when `fabrication_recorded` is false, else `None`;
     - `depth`: `{"recorded": RunDepth|None, "text": str, "problem": str|None}`. `text` is `RESULT_DEPTH_LABELS[...]` or `UNKNOWN_DEPTH_CAPTION`; `problem` is `DOCKER_HINT` or `NO_SITL_HINT` when the depth cannot run here;
     - `review`: the review for a change that validates, else `None`; `problems`: its field errors.
-  - `review(view, request) -> dict`: `{"rows": table with columns ("Input", "This run", "New run"), "caption", "change"}`. Rows are `change_rows` then `kit_diff`. The caption is `inheritance_text(view, run_ref(id), kit_edited)`, plus `" Source: {source}."` for option and chat. Errors are `ApiError` 422 with every problem at once: locked fields, types and bounds in form labels, a blank knob (`"{label}: enter a number"`), a knob outside its range, kit errors. A change of nothing is 422 with `NO_CHANGE`, the plain label and no field errors.
+  - `review(view, request) -> dict`: `{"rows": table with columns ("Input", "This run", "New run"), "caption", "change", "kit"}`; `kit` is the reviewed form, to send back. Rows are `change_rows` then `kit_diff`. The caption is `inheritance_text(view, run_ref(id), kit_edited)`, plus `" Source: {source}."` for option and chat. Errors are `ApiError` 422 with every problem at once: locked fields, types and bounds in form labels, a blank knob (`"{label}: enter a number"`), a knob outside its range, kit errors. A change of nothing is 422 with `NO_CHANGE`, the plain label and no field errors.
   - `rerun_spec(view, request, aero_available, sitl_available) -> RunSpec`: validates again, and uses the recorded depth. A missing depth on a run that records none is 422 `"Choose how thorough the re-run should be."`. A missing toolchain is `PipelineError` (409). The origin is `OriginRecord(kind="rerun", parent_run_id=view.run_id)`.
 - Routes: `POST /api/runs/{run_id}/rerun/draft`, `/rerun/review`, and `/rerun` → 202 `{"job_id", "clarification": null}`, the shape `asRunStart` already reads. All use `load_finished_run` with `RERUN_RUN_ACTIVE = "This run is still being designed; edit it once it finishes."` and `RERUN_NEEDS_DESIGN = "Only a finished design can be edited and re-run."`
 
@@ -391,7 +395,7 @@ def test_a_run_without_kit_settings_says_so(rerun_client): ...              # Re
 def test_the_reviewed_change_runs_with_live_stages(rerun_client): ...
     # 202 → queued, started, step, stage (cards), done; origin.json == {"kind": "rerun", "parent_run_id": parent};
     # the summary's lineage has the change, the source and fabrication_changes; the new run's GET has the lineage line
-def test_the_parents_kit_settings_are_inherited(rerun_client): ...          # kit omitted → the parent's fabrication.json
+def test_the_parents_kit_settings_are_inherited(rerun_client): ...          # the untouched kit → the parent's fabrication.json, every digit
 def test_a_depth_this_machine_lacks_blocks_the_rerun(rerun_client): ...     # Review Focus 5: draft problem; POST 409; no job
 def test_an_unknown_depth_must_be_chosen(rerun_client): ...
 @pytest.mark.parametrize("case", ["unknown", "active", "interrupted", "queue_full", "bad_source", "extra_key"])
@@ -447,7 +451,7 @@ def test_a_rerun_of_a_reopened_run_matches_the_live_run(tmp_path, catalog, case)
 - `KitFormSchema`, on `Schema.fabrication.form: KitFormSchema | null`; null for an older server, whose sheet then has no kit section.
 - `OptionCard`, `OptionCards`, `RunOptions`; `Suggestion = {kind: "chat", text, message} | {kind: "explore", text} | {kind: "review", text, source, change}`.
 - `RunDetail` gains `options: RunOptions` and `suggestions: Suggestion[]`. `ExploreResponse {options, suggestions, warning, spoken}`.
-- `ChangeJson = Record<string, unknown>` and `RerunSource`. `RerunDraft`, `RerunReview {rows: DataTable; caption: string; change: ChangeJson}` and `KnobField` mirror Task 6. `ReviewBody` and `RerunBody` are the request types.
+- `ChangeJson = Record<string, unknown>` and `RerunSource`. `RerunDraft`, `RerunReview {rows: DataTable; caption: string; change: ChangeJson; kit: KitForm}` and `KnobField` mirror Task 6. `ReviewBody` and `RerunBody` are the request types.
 - `RunRequestBody` gains `kit?: KitForm`.
 - `options`, `suggestions` and unknown chip kinds are tolerant: a bad part drops only itself, and a missing block reads as nothing to show. `asRerunDraft` and `asRerunReview` are strict (`bad_response`), because a half-read draft must never be run. `change` is opaque and carried untouched.
 
@@ -561,7 +565,7 @@ test("Edit and re-run opens a manual draft; a refusal is shown and spoken once",
 - `rerunState.ts`: `RerunState {draft: RerunDraft; values; assumptions; kit; knobs: Record<string, number | null>; depth: RunDepth | null; review: RerunReview | null}`.
   - `initRerun(draft, defaultDepth): RerunState` starts from `draft.sheet` and `draft.review`. `depth` is `null` when the run records its own.
   - `rerunReducer` actions: `edit {changes}`, `setAssumption`, `resetAssumptions`, `setKit`, `resetKit`, `setKnob`, `setDepth`, `reviewed {review}`, `editValues`. Every edit clears `review`, so a stale review can never be run. Locked keys are ignored.
-  - `reviewBody(state): ReviewBody` and `rerunBody(state): RerunBody`. `rerunBody` throws without a review, and sends `kit` only when it differs from `draft.run.kit`.
+  - `reviewBody(state): ReviewBody` and `rerunBody(state): RerunBody`. `rerunBody` throws without a review, and always sends the review's `kit` untouched.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -569,7 +573,7 @@ test("Edit and re-run opens a manual draft; a refusal is shown and spoken once",
 test("a proposal starts on its review with the sheet already changed", ...);
 test("any edit clears the review", ...);
 test("the body to run is the reviewed change, untouched", ...);          // toBe, not toEqual
-test("an untouched kit is left out of the run", ...);
+test("the kit to run is the review's, untouched", ...);
 test("a locked field cannot be edited", ...);
 ```
 ```tsx

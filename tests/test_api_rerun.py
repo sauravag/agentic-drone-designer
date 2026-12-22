@@ -23,6 +23,7 @@ from src.ui.agent_service import AgentRunView
 from src.ui.depth_rules import DOCKER_HINT, NO_SITL_HINT, UNKNOWN_DEPTH_CAPTION
 from src.ui.edit_change import LOCKED_FIELDS, LOCKED_REASON
 from src.ui.examples import G1_ELECTRIC_FW
+from src.ui.kit_form import kit_form
 from src.ui.presenters import HAND_LIMIT_FORM_TOLERANCE
 from src.ui.run_folder import load_run_view
 from tests.api_helpers import copy_run, edit_summary, job_events
@@ -78,6 +79,10 @@ def _review(client, run_id, source="manual", change=None, **edits):
 
 
 def _start(client, run_id, change, source="manual", **extra):
+    """Run a change with the parent's own kit, unless another is given."""
+    if "kit" not in extra:
+        extra = {**extra, "kit": kit_form(load_run_view(_folder(client, run_id)).fabrication).model_dump(
+            mode="json", by_alias=True)}
     return _post(client, run_id, "rerun", {"source": source, "change": change, **extra})
 
 
@@ -210,7 +215,7 @@ def test_review_lists_requirements_assumptions_knobs_and_kit(rerun_client):
 def test_a_manual_edit_is_labelled_by_what_it_changes(rerun_client):
     client, run_id = rerun_client
     body = _review(client, run_id, requirements={"endurance_hours": 3}).json()
-    assert set(body) == {"rows", "caption", "change"} and body["change"]["label"] == "Endurance (h) 2 → 3"
+    assert set(body) == {"rows", "caption", "change", "kit"} and body["change"]["label"] == "Endurance (h) 2 → 3"
     assert "Source" not in body["caption"]
     kit = _review(client, run_id, kit={"bed_width_m": 500}).json()
     assert kit["change"]["label"] == "Kit settings: Bed width (mm) 600 → 500"
@@ -295,8 +300,8 @@ def test_a_rule_between_fields_is_said_only_when_the_fields_are_whole(rerun_clie
     client, run_id = rerun_client
     windy = {"design_wind_ms": 20}
     _refused(_review(client, run_id, requirements=windy),
-             "design wind 20.0 m/s must be below the cruise speed 18.0 m/s: the aircraft could not make headway on "
-             "ingress")
+             "Design headwind (m/s): must be below the cruise speed (18 m/s), or the aircraft could not make headway "
+             "on the way out")
     # the run's cruise speed is not on this sheet, so it must not be quoted
     _refused(_review(client, run_id, requirements={**windy, "cruise_speed_ms": None}),
              "Cruise speed (m/s): enter a number")
@@ -354,8 +359,8 @@ def test_the_sheet_wins_over_implied_values(rerun_client):  # Review Focus 1
 def test_the_reviewed_change_runs_with_live_stages(rerun_client):
     client, run_id = rerun_client
     review = _review(client, run_id, "chat", _change("Fly shorter", endurance_hours=1.5), kit={"bed_width_m": 500})
-    change, kit = review.json()["change"], _draft(client, run_id)["run"]["kit"]
-    kit = {**kit, "values": {**kit["values"], "bed_width_m": 500}}
+    change, kit = review.json()["change"], review.json()["kit"]
+    assert kit["values"]["bed_width_m"] == 500
     response = _start(client, run_id, change, "chat", kit=kit)
     assert response.status_code == 202 and set(response.json()) == {"job_id", "clarification"}
     assert response.json()["clarification"] is None
@@ -398,9 +403,20 @@ def test_the_parents_kit_settings_are_inherited(rerun_client):
     change = _review(client, run_id, requirements={"endurance_hours": 3}).json()["change"]
     untouched = _draft(client, run_id)["sheet"]["kit"]
     assert untouched["values"]["bed_width_m"] == 500
-    for extra in ({}, {"kit": untouched}):
-        job_events(client, _start(client, run_id, change, **extra).json()["job_id"])
-    assert [spec.fabrication for spec in seen] == [exact, exact]
+    job_events(client, _start(client, run_id, change, kit=untouched).json()["job_id"])
+    assert [spec.fabrication for spec in seen] == [exact]
+
+
+@pytest.mark.parametrize("extra", [{}, {"kit": None}])
+def test_a_rerun_without_its_kit_is_refused_in_words(rerun_client, extra):
+    """The review's label may say the kit changed, so running the parent's instead would break the promise."""
+    client, run_id = rerun_client
+    seen = _recorder(client)
+    review = _review(client, run_id, requirements={"endurance_hours": 3}, kit={"bed_width_m": 500}).json()
+    assert review["change"]["label"].endswith("; kit settings changed")
+    _refused(_post(client, run_id, "rerun", {"source": "manual", "change": review["change"], **extra}),
+             message="The kit settings are missing: send the ones the review returned.")
+    assert _jobs(client) == [] and seen == []
 
 
 def test_the_spec_is_the_reviewed_change_applied(rerun_client):
@@ -424,8 +440,8 @@ def test_the_spec_is_the_reviewed_change_applied(rerun_client):
       "Payload: unknown payload model 'nope': choose a catalogue payload or 'custom'",
       "Battery reserve (fraction): Input should be less than or equal to 0.4",
       "Aspect ratio: 99 is outside the allowed range 4-25"]),
-    (_change("x", design_wind_ms=30), ["design wind 30.0 m/s must be below the cruise speed 18.0 m/s: the aircraft "
-                                       "could not make headway on ingress"]),
+    (_change("x", design_wind_ms=30), ["Design headwind (m/s): must be below the cruise speed (18 m/s), or the "
+                                       "aircraft could not make headway on the way out"]),
 ])
 def test_a_hand_written_change_is_checked_before_the_queue(rerun_client, change, errors):  # M3
     client, run_id = rerun_client
@@ -451,9 +467,8 @@ def test_a_hand_written_change_of_nothing_or_a_bad_kit_is_422(rerun_client):
     client, run_id = rerun_client
     seen = _recorder(client)
     kit = _draft(client, run_id)["run"]["kit"]
-    for extra in ({}, {"kit": kit}):
-        _refused(_start(client, run_id, _change(HOSTILE, endurance_hours=2.0), **extra),
-                 message=f"'{HOSTILE}' does not change anything in this design")
+    _refused(_start(client, run_id, _change(HOSTILE, endurance_hours=2.0), kit=kit),
+             message=f"'{HOSTILE}' does not change anything in this design")
     bad = {**kit, "values": {**kit["values"], "bed_width_m": None}}
     _refused(_start(client, run_id, _change("x", endurance_hours=99), kit=bad),
              "Endurance (h): Input should be less than or equal to 48", "Laser kit: Bed width (mm): enter a number")
@@ -531,7 +546,7 @@ def test_refusals(rerun_client, monkeypatch, case):
     change = _review(client, run_id, requirements={"endurance_hours": 3}).json()["change"]
     draft = _draft(client, run_id)
     bodies = {"rerun/draft": {"source": "manual"}, "rerun/review": _review_body(draft, {"endurance_hours": 3}),
-              "rerun": {"source": "manual", "change": change}}
+              "rerun": {"source": "manual", "change": change, "kit": draft["run"]["kit"]}}
     expected = (422, "invalid", "The request is not valid.")
     release = None
     if case == "unknown":
@@ -619,7 +634,8 @@ def test_the_run_is_not_loaded_on_the_event_loop(rerun_client, monkeypatch, path
     _recorder(client)
     bodies = {"rerun/draft": {"source": "manual"},
               "rerun/review": _review_body(_draft(client, run_id), {"endurance_hours": 3}),
-              "rerun": {"source": "chat", "change": _change(endurance_hours=3)}}
+              "rerun": {"source": "chat", "change": _change(endurance_hours=3),
+                        "kit": _draft(client, run_id)["run"]["kit"]}}
     on_loop, real = [], routes_rerun.load_finished_run
 
     def watched(*args):

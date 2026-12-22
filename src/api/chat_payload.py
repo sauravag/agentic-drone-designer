@@ -10,6 +10,7 @@ from typing import Any, Final, Optional, Sequence
 from src.agent.design_chat import ChatMessage
 from src.api.tables import table
 from src.ui.agent_service import AgentRunView
+from src.ui.change_format import approved_knobs
 from src.ui.chat_store import CHAT_TOO_LONG, chat_too_long
 from src.ui.chat_text import (AIRFRAME_MODE, OPENING_GATES, failed_gate_details, has_effect, knobs_text,
                               proposal_text, rounds_text, stray_numbers_text, what_if_rows)
@@ -31,15 +32,17 @@ def chat_closed_reason(view: AgentRunView) -> Optional[str]:
 
 
 def _proposal(message: ChatMessage, view: AgentRunView) -> Optional[dict[str, Any]]:
-    """The proposal as text plus its `ChangeSet` data, only when it changes the shown design."""
-    if message.proposal is None or not has_effect(message, view):
+    """The proposal as text plus its `ChangeSet` data, only when it changes the shown design. A knob is compared with
+    the value approved on the run, as in the review."""
+    knobs = approved_knobs(view)
+    if message.proposal is None or not has_effect(message, view, knobs):
         return None
-    return {"label": message.proposal.label, "text": proposal_text(message, view), "source": PROPOSAL_SOURCE,
+    return {"label": message.proposal.label, "text": proposal_text(message, view, knobs), "source": PROPOSAL_SOURCE,
             "change": message.proposal.model_dump(mode="json")}
 
 
 def chat_entry(message: ChatMessage, view: AgentRunView) -> dict[str, Any]:
-    rows = what_if_rows(message, view)
+    rows = what_if_rows(message, view, approved_knobs(view))
     return {"role": message.role, "text": message.text, "what_ifs": table(rows) if rows else None,
             "stray_text": stray_numbers_text(message.stray_numbers),
             "rounds_text": rounds_text(message.rounds) if message.role == "agent" else None,

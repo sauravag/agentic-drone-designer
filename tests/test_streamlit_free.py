@@ -30,7 +30,7 @@ STREAMLIT_FREE += ["src.ui.option_guard"]
 STREAMLIT_FREE += ["src.ui.explore_store", "src.api.run_gate", "src.api.finished_run", "src.api.options_payload",
                    "src.api.routes_explore"]
 STREAMLIT_FREE += ["src.api.suggestions"]
-STREAMLIT_FREE += ["src.api.rerun_service", "src.api.routes_rerun"]
+STREAMLIT_FREE += ["src.api.rerun_service", "src.api.routes_rerun", "src.api.rerun_knobs", "src.api.rule_words"]
 
 
 @pytest.mark.parametrize("module", STREAMLIT_FREE)

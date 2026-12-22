@@ -8,7 +8,7 @@ from typing import Any, Final, Literal, Mapping, Optional
 
 from src.schemas.state import RunLineage
 from src.ui.agent_service import AgentRunView
-from src.ui.change_format import change_rows, change_text
+from src.ui.change_format import approved_knobs, change_rows, change_text
 from src.ui.depth_rules import run_depth_of
 from src.ui.requirements_text import requirements_diff
 from src.ui.run_folder import OriginRecord
@@ -48,12 +48,14 @@ def lineage_label_text(label: str, parent_run_id: str, change_source: Optional[s
 
 def lineage_text(lineage: RunLineage, parent: Optional[AgentRunView], parent_ref: str) -> str:
     """The change worded against the parent run (and that the kit settings changed with it: a kit-only change's label
-    already says so); its stored label when the parent is not at hand."""
+    already says so); its stored label when the parent is not at hand. A knob is compared with the value approved on the
+    parent, so one that was kept is not worded as a change."""
     if parent is None:
         return lineage_label_text(lineage.change_set.label, lineage.parent_run_id, lineage.change_source)
     source = SOURCE_WORDS[lineage.change_source]
-    kit = f"; {KIT_CHANGED}" if lineage.fabrication_changes and change_rows(lineage.change_set, parent) else ""
-    return f"{change_text(lineage.change_set, parent, plain=True)}{kit} (from {parent_ref}, {source})"
+    knobs = approved_knobs(parent)
+    kit = f"; {KIT_CHANGED}" if lineage.fabrication_changes and change_rows(lineage.change_set, parent, knobs) else ""
+    return f"{change_text(lineage.change_set, parent, plain=True, knobs=knobs)}{kit} (from {parent_ref}, {source})"
 
 
 def other_input_changes(old: AgentRunView, new: AgentRunView) -> tuple[str, ...]:

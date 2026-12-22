@@ -10,6 +10,7 @@ from src import pipeline
 from src.agent.parse_preview import FPV_CLARIFICATION
 from src.api.errors import HTTP_UNPROCESSABLE, ApiError
 from src.api.jobs import RunHooks
+from src.api.rule_words import worded_form_errors
 from src.api.settings import ApiSettings
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.changes import ChangeSet
@@ -18,6 +19,7 @@ from src.schemas.fpv_requirements import FPV_QUAD
 from src.schemas.requirements import HAND_LAUNCH_DEFAULTS, OperationalRequirements
 from src.ui import agent_service
 from src.ui.agent_service import AgentRunView
+from src.ui.change_format import approved_knobs
 from src.ui.depth_rules import DOCKER_HINT, NO_SITL_HINT, RunDepth, depth_flags
 from src.ui.edit_change import Source
 from src.ui.kit_form import KitForm, settings_from_form
@@ -107,6 +109,7 @@ def build_spec(request: RunRequest, aero_available: bool, sitl_available: bool) 
     requirements: Optional[OperationalRequirements] = None
     if not errors:
         requirements, errors = parse_form(request.requirements)
+        errors = worded_form_errors(errors, request.requirements)
     fabrication, kit_errors = _kit_settings(request)
     if requirements is None or kit_errors:
         raise ApiError(HTTP_UNPROCESSABLE, "invalid", INVALID_SHEET_MESSAGE, [*errors, *kit_errors])
@@ -126,7 +129,7 @@ def run_design(spec: RunSpec, settings: ApiSettings, hooks: RunHooks) -> AgentRu
         plan = spec.rerun
         return agent_service.rerun(plan.view, plan.change, plan.source, settings.outputs_root, settings.db_path,
                                    spec.with_aero_cad, spec.with_sitl, hooks.progress, fabrication=spec.fabrication,
-                                   on_artifact=hooks.on_artifact)
+                                   on_artifact=hooks.on_artifact, parent_knobs=approved_knobs(plan.view))
     return agent_service.run(settings.outputs_root, settings.db_path, spec.with_aero_cad, spec.with_sitl,
                              hooks.progress, requirements=spec.requirements,
                              design_assumptions=spec.design_assumptions, fabrication=spec.fabrication,

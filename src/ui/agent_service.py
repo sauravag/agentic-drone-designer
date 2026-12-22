@@ -186,20 +186,22 @@ def rerun(view: AgentRunView, change: ChangeSet, source: Literal["option", "chat
           db_path: Path, with_aero_cad: Optional[bool], with_sitl: Optional[bool],
           progress: Callable[[str], None], max_iterations: int = MAX_ITERATIONS,
           fabrication: Optional[FabricationSettings] = None,
-          on_artifact: Optional[ArtifactCallback] = None) -> AgentRunView:
+          on_artifact: Optional[ArtifactCallback] = None,
+          parent_knobs: Optional[Mapping[str, float]] = None) -> AgentRunView:
     """Apply `change` to the view's design and run the structured path again, linked to the parent run.
 
     The run uses `fabrication` (the parent's when omitted; Streamlit always passes the parent's), and the lineage
     records which kit settings differ from the parent's. The critic starts from default knobs (the change's knobs, if
     any, are the only overrides). `on_artifact` hears of each file the new run writes, as `run`'s does. Raises
-    NoChangeError when neither the inputs nor the kit settings would differ, ValueError for a view without
+    NoChangeError when neither the inputs nor the kit settings would differ (a knob is compared with `parent_knobs`,
+    else with its default; nothing is taken from them), ValueError for a view without
     requirements, pydantic ValidationError / ValueError for out-of-bounds values, and pipeline.PipelineError for a
     missing toolchain."""
     if view.requirements is None or view.run_id is None:
         raise ValueError("this run has no requirements to change")
     settings = view.fabrication if fabrication is None else fabrication
     kit_changes = changed_fields(view.fabrication, settings)
-    if not kit_changes and not change.describe(view.requirements, view.design_assumptions):
+    if not kit_changes and not change.describe(view.requirements, view.design_assumptions, parent_knobs):
         raise NoChangeError(NO_CHANGE.format(label=inline(change.label)))
     req, assumptions, knobs = apply_changes(view.requirements, view.design_assumptions, change)
     args = _context_args(outputs_root, db_path, with_aero_cad, with_sitl, progress, max_iterations, on_artifact)
