@@ -82,6 +82,15 @@ RUN cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_PYTHON_MODULE=OFF -DBUILD_DOCS=OFF 
  && make -j"$(nproc)" JSBSim
 
 # --------------------------------------------------------------- runtime ---
+# The new web UI's static files. Built on the machine's own architecture (the output is the same on any), and only the
+# result is copied: the runtime image has no Node.
+FROM --platform=$BUILDPLATFORM node:22.24.0-bookworm-slim AS web-build
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web ./
+RUN npm run build
+
 FROM base AS runtime
 ARG DEBIAN_FRONTEND=noninteractive
 # Runtime (non -dev) counterparts of the libraries OpenVSP was compiled against.
@@ -108,7 +117,7 @@ COPY pyproject.toml ./
 # invalidates this layer, and changing pyproject reuses already-downloaded wheels.
 RUN --mount=type=cache,target=/root/.cache/pip \
     mkdir -p src && touch src/__init__.py \
- && pip install ".[physics,agent,dev,ui,report]" \
+ && pip install ".[physics,agent,dev,ui,report,api]" \
  && pip uninstall -y isr-forge && rm -rf src build ./*.egg-info
 COPY src ./src
 RUN pip install --no-cache-dir --no-deps . && rm -rf build ./*.egg-info
@@ -133,6 +142,12 @@ RUN for bin in /opt/openvsp/vspaero /usr/local/bin/arduplane /usr/local/bin/JSBS
 # container only).
 ENV PROP_TABLE_CACHE_DIR=/opt/prop_tables
 RUN python -m src.tools.propulsion.prop_tables --warm
+
+# The new web UI's reference pictures (src/api/schema_payload.py).
+COPY docs/images/references ./docs/images/references
+# Outside /app, so mounting a checkout over /app does not hide it. src.api.server serves it at /.
+COPY --from=web-build /web/dist /opt/isr-forge-web
+ENV ISR_FORGE_WEB_DIR=/opt/isr-forge-web
 
 RUN useradd --create-home --uid 1000 forge && chown -R forge:forge /app "$PROP_TABLE_CACHE_DIR"
 USER forge
