@@ -221,7 +221,8 @@ def _depth_json(view: AgentRunView, aero_available: bool, sitl_available: bool) 
 
 def draft_json(view: AgentRunView, request: DraftRequest, aero_available: bool, sitl_available: bool) -> dict[str, Any]:
     """The sheet for an edit of the run: the run's own values, the same with a proposal applied, and the proposal's
-    review when it can run as it stands (else its problems)."""
+    review when it can run as it stands (else its problems). `change` is the proposal as it was sent, to post back as
+    the review's `original`; the review's own `change` is the one that also states every approved knob."""
     assert view.requirements is not None
     proposed = request.change
     change = None if proposed is None else proposal_with_knobs(view, request.source, proposed)
@@ -231,12 +232,12 @@ def draft_json(view: AgentRunView, request: DraftRequest, aero_available: bool, 
     sheet = run if change is None else {"requirements": sheet_values(view, change),
                                         "design_assumptions": _assumption_values(view, change), "kit": kit}
     problems: list[str] = [] if change is None else change_problems(view, change)
-    if proposed is not None and not problems and not change_rows(proposed, view, approved_knobs(view)):
-        problems = [_no_change_text(proposed)]
+    if change is not None and not problems and not change_rows(change, view, approved_knobs(view)):
+        problems = [_no_change_text(change)]
     reviewed = None if change is None or problems else \
-        _review_json(view, request.source, change, view.fabrication, kit)
+        _review_json(view, request.source, proposed, change, view.fabrication, kit)
     return {"run_id": view.run_id, "source": request.source,
-            "change": None if change is None else change.model_dump(mode="json"), "run": run, "sheet": sheet,
+            "change": None if proposed is None else proposed.model_dump(mode="json"), "run": run, "sheet": sheet,
             "knobs": _knob_rows(view, change), "locked": {name: LOCKED_REASON for name in LOCKED_FIELDS},
             "kit_note": None if view.fabrication_recorded else KIT_NOT_RECORDED,
             "depth": _depth_json(view, aero_available, sitl_available), "review": reviewed, "problems": problems}
@@ -311,16 +312,17 @@ def _booking_note(view: AgentRunView, change: ChangeSet) -> Optional[str]:
     return payload_booking_note(merged["payload_model"], merged["payload_mass_kg"], merged["payload_power_w"])
 
 
-def _review_json(view: AgentRunView, source: Source, change: ChangeSet, settings: FabricationSettings,
-                 kit: dict[str, Any]) -> dict[str, Any]:
+def _review_json(view: AgentRunView, source: Source, proposal: Optional[ChangeSet], change: ChangeSet,
+                 settings: FabricationSettings, kit: dict[str, Any]) -> dict[str, Any]:
     """The review of a change that `change_problems` accepts: its rows, what the new run inherits, and the change and
-    the kit form to send back."""
+    the kit form to send back. `proposal` is what `change` came from, None for the user's own edit."""
     assert view.run_id is not None
     kit_rows = kit_diff(view.fabrication, settings)
     note = _booking_note(view, change)
     caption = "".join((inheritance_text(view, run_ref(view.run_id), bool(kit_rows)),
                        "" if source == MANUAL else SOURCE_NOTE.format(source=source),
-                       "" if note is None else PAYLOAD_NOTE.format(note=note), knob_notes(view, source, change)))
+                       "" if note is None else PAYLOAD_NOTE.format(note=note),
+                       knob_notes(view, source, proposal, change)))
     rows = [{INPUT_COLUMN: label, RUN_COLUMN: old, NEW_COLUMN: new}
             for label, old, new in (*_input_rows(view, change), *kit_rows)]
     return {"rows": table(rows), "caption": caption, "change": change.model_dump(mode="json"), "kit": kit}
@@ -341,7 +343,8 @@ def review(view: AgentRunView, request: ReviewRequest) -> dict[str, Any]:
     remaining = change_problems(view, reviewed)  # an unedited proposal runs as proposed, not as the sheet restates it
     if remaining:
         raise _invalid(remaining)
-    return _review_json(view, request.source, reviewed, settings, request.kit.model_dump(mode="json", by_alias=True))
+    return _review_json(view, request.source, request.original, reviewed, settings,
+                        request.kit.model_dump(mode="json", by_alias=True))
 
 
 # -------------------------------------------------------------------------------------------------- the re-run ---

@@ -56,6 +56,27 @@ def test_each_rule_names_a_field_and_its_choices(edits, words):
     assert _new_run(**edits) == [words] and _rerun(**edits) == [words]
 
 
+CEILING_WORDS = "Take-off altitude (m): must be below the service ceiling ({} m); both are above mean sea level"
+WIND_WORDS = "Design headwind (m/s): must be below the cruise speed (18 m/s), or the aircraft could not make headway " \
+             "on the way out"
+
+
+def test_a_value_left_out_is_worded_as_the_default_the_rule_used():
+    """A hand-written POST may leave out a field that has a default."""
+    sheet = {name: value for name, value in SHEET.items() if name != "service_ceiling_m"}
+    with pytest.raises(ApiError) as refused:
+        build_spec(RunRequest(requirements={**sheet, "takeoff_altitude_m": 3500}, depth="quick"), False, False)
+    assert list(refused.value.field_errors) == [CEILING_WORDS.format(3000)]
+
+
+@pytest.mark.parametrize("edits, words", [
+    ({"cruise_speed_ms": "18", "design_wind_ms": "20"}, WIND_WORDS),
+    ({"service_ceiling_m": "500", "takeoff_altitude_m": "600"}, CEILING_WORDS.format(500)),
+])
+def test_a_number_sent_as_text_is_worded_as_the_number(edits, words):
+    assert _new_run(**edits) == [words]
+
+
 def test_no_choice_on_the_sheet_shows_an_internal_name():
     """Every combination of the choices the rules read, so a new or reworded rule cannot slip through."""
     layouts = ("pod_boom_tractor", "single_boom_vtail_pusher", "twin_boom_htail_pusher", "flying_wing")

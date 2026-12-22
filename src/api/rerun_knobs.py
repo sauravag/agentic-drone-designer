@@ -17,10 +17,12 @@ from src.ui.plain_labels import CHANGE_LABELS
 OPTION: Final[str] = "option"
 MANUAL: Final[str] = "manual"
 KEPT_NOTE: Final[str] = " Kept from this run: {knobs}."
-RESET_NOTE: Final[str] = " Back to the default: {knobs}, because this proposal was checked without {them}."
+RESET_NOTE: Final[str] = " Back to the default: {knobs}{reason}."
+RESET_REASON: Final[str] = ", because this proposal was checked without {them}"
 RESET_KNOB: Final[str] = "{label} {default} (approved as {approved} in this run)"
 RESTART_NOTE: Final[str] = " Automatic adjustments start again: {knobs}."
 RESTART_KNOB: Final[str] = "{label} from {start} (this run ended at {ended})"
+RESTART_KNOB_SAME: Final[str] = "{label} from {start}"  # the new run starts where this one ended
 MOVED_BASELINE: Final[str] = "{start} ({kind}; this run ended at {ended})"
 UNSTATED: Final[str] = "this run has the approved value {value}; the change must say whether it stays"
 # Adjustments only the engine's rules make: (label, where they start). They are not in a change set.
@@ -59,18 +61,23 @@ def _closed_on_the_runs_knobs(view: AgentRunView, change: ChangeSet) -> bool:
                for option in read_explored(Path(view.out_dir)) or ())
 
 
-def proposal_with_knobs(view: AgentRunView, source: str, change: ChangeSet) -> ChangeSet:
-    """The proposal with every approved knob stated, so that a re-run gives what the proposal promised. The closure
-    options, the design chat's what-ifs and explore's ranking are checked at the default knobs, so there an approved
-    knob goes back to its default; explore's kit-closed alternative was checked with the run's knobs and keeps them. A
-    knob the proposal sets wins."""
-    approved = approved_knobs(view)
-    missing = [name for name in approved if name not in set_knobs(change)]
-    if not missing:
-        return change
-    keeps = source == OPTION and _closed_on_the_runs_knobs(view, change)
-    stated = {name: approved[name] if keeps else OVERRIDE_DEFAULTS[name] for name in missing}
-    return change.model_copy(update={"knobs": change.knobs.model_copy(update=stated)})
+def _checked_without(view: AgentRunView, source: str, proposal: ChangeSet) -> frozenset[str]:
+    """The approved knobs `proposal` was checked without. The closure options, the design chat's what-ifs and explore's
+    ranking are checked at the default knobs; explore's kit-closed alternative was checked with the run's knobs. A knob
+    the proposal sets itself is part of what was checked."""
+    missing = frozenset(name for name in approved_knobs(view) if name not in set_knobs(proposal))
+    if missing and source == OPTION and _closed_on_the_runs_knobs(view, proposal):
+        return frozenset()
+    return missing
+
+
+def proposal_with_knobs(view: AgentRunView, source: str, proposal: ChangeSet) -> ChangeSet:
+    """The proposal with every approved knob stated, so that a re-run gives what the proposal promised: one it was
+    checked without goes back to its default, the others are kept. A knob the proposal sets wins."""
+    without = _checked_without(view, source, proposal)
+    stated = {name: OVERRIDE_DEFAULTS[name] if name in without else value
+              for name, value in approved_knobs(view).items() if name not in set_knobs(proposal)}
+    return proposal.model_copy(update={"knobs": proposal.knobs.model_copy(update=stated)}) if stated else proposal
 
 
 def unstated_knobs(view: AgentRunView, change: ChangeSet) -> list[str]:
@@ -94,7 +101,8 @@ def moved_baselines(view: AgentRunView) -> dict[str, str]:
 
 
 def _restarts(view: AgentRunView, new_starts: Mapping[str, float]) -> list[str]:
-    knobs = [RESTART_KNOB.format(label=CHANGE_LABELS[name], start=exact(new_starts[name]), ended=_rounded(ended))
+    knobs = [(RESTART_KNOB_SAME if _rounded(new_starts[name]) == _rounded(ended) else RESTART_KNOB).format(
+                 label=CHANGE_LABELS[name], start=exact(new_starts[name]), ended=_rounded(ended))
              for name, ended in _critic_moved(view, starting_knobs(view)).items()]
     rules = [RESTART_KNOB.format(label=label, start=start, ended=_rounded(view.sizing_overrides[name]))
              for name, (label, start) in RULE_KNOBS.items() if name in view.sizing_overrides
@@ -102,17 +110,28 @@ def _restarts(view: AgentRunView, new_starts: Mapping[str, float]) -> list[str]:
     return [*knobs, *rules]
 
 
-def knob_notes(view: AgentRunView, source: str, change: ChangeSet) -> str:
-    """The caption's sentences about knobs, each only when it applies: the approved values kept, those a proposal puts
-    back to the default, and the critic's adjustments that start again."""
-    approved = approved_knobs(view)
+def _reset_notes(view: AgentRunView, proposal: ChangeSet, source: str, new_starts: Mapping[str, float]) -> list[str]:
+    """A sentence for the approved knobs that go back to the default: one without a reason for those the proposal or
+    the user set there, one with it for those the proposal was checked without."""
+    without = _checked_without(view, source, proposal)
+    reset = {name: RESET_KNOB.format(label=CHANGE_LABELS[name], default=exact(OVERRIDE_DEFAULTS[name]),
+                                     approved=exact(value))
+             for name, value in approved_knobs(view).items() if new_starts[name] == OVERRIDE_DEFAULTS[name]}
+    chosen = [text for name, text in reset.items() if name not in without]
+    unchecked = [text for name, text in reset.items() if name in without]
+    reason = RESET_REASON.format(them="it" if len(unchecked) == 1 else "them")
+    return [RESET_NOTE.format(knobs=", ".join(knobs), reason=words)
+            for knobs, words in ((chosen, ""), (unchecked, reason)) if knobs]
+
+
+def knob_notes(view: AgentRunView, source: str, proposal: Optional[ChangeSet], change: ChangeSet) -> str:
+    """The caption's sentences about knobs, each only when it applies: the approved values kept, those that go back to
+    the default in the review of a `proposal` (None for the user's own edit, whose rows say it), and the critic's
+    adjustments that start again."""
     new_starts = {**starting_knobs(view), **set_knobs(change)}  # the change states every approved knob
-    kept = [f"{CHANGE_LABELS[name]} {exact(value)}" for name, value in approved.items() if new_starts[name] == value]
-    reset = [RESET_KNOB.format(label=CHANGE_LABELS[name], default=exact(OVERRIDE_DEFAULTS[name]), approved=exact(value))
-             for name, value in approved.items()
-             if source != MANUAL and new_starts[name] == OVERRIDE_DEFAULTS[name]]
+    kept = [f"{CHANGE_LABELS[name]} {exact(value)}" for name, value in approved_knobs(view).items()
+            if new_starts[name] == value]
+    resets = [] if proposal is None else _reset_notes(view, proposal, source, new_starts)
     restarts = _restarts(view, new_starts)
-    them = "it" if len(reset) == 1 else "them"
-    return "".join((KEPT_NOTE.format(knobs=", ".join(kept)) if kept else "",
-                    RESET_NOTE.format(knobs=", ".join(reset), them=them) if reset else "",
+    return "".join((KEPT_NOTE.format(knobs=", ".join(kept)) if kept else "", *resets,
                     RESTART_NOTE.format(knobs=", ".join(restarts)) if restarts else ""))
