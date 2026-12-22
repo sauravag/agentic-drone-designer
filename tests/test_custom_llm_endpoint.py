@@ -88,7 +88,10 @@ def test_a_base_url_alone_selects_the_custom_endpoint_over_another_providers_key
 @pytest.mark.parametrize("url", ["bifrost.example.com/v1", "ftp://bifrost.example.com", "https://",
                                  "https://user:SECRET@bifrost.example.com/v1",
                                  "https://bifrost.example.com/v1?key=SECRET",
-                                 "https://bifrost.example.com:SECRET/v1", "https://bifrost.example.com/a SECRET"])
+                                 "https://bifrost.example.com:SECRET/v1", "https://bifrost.example.com/a SECRET",
+                                 "https://\u200bSECRET.example.com/v1", "https://SECRET.example.com/\x01v1",
+                                 "https://[v1.SECRET]/v1", "https://SECRET.example.com/v1?",
+                                 "https://SECRET.example.com/v1#", "https://SECRET-\u2603.example.com/v1"])
 def test_a_bad_base_url_is_refused_without_echoing_it(custom_env: pytest.MonkeyPatch, url: str) -> None:
     custom_env.setenv("ISR_FORGE_LLM_BASE_URL", url)
     problem = providers.config_problem() or ""
@@ -149,7 +152,8 @@ def test_an_unreachable_endpoint_is_an_llm_error() -> None:
         _llm(offline).parse("s", "p", CriticDecision)
 
 
-@pytest.mark.parametrize("code", [401, "401", 403])
+@pytest.mark.parametrize("code", [401, "401", 403, "invalid_api_key", "authentication_error",
+                                  "PERMISSION_DENIED"])
 def test_rejected_credentials_inside_a_200_reply_get_the_same_fixed_message(code: int | str) -> None:
     with pytest.raises(LLMError, match="rejected the credentials.*ISR_FORGE_LLM_API_KEY") as info:
         _llm(_reply({"error": {"code": code, "message": "SECRET detail"}})).parse("s", "p", CriticDecision)
@@ -165,3 +169,68 @@ def test_keys_echoed_in_upstream_text_are_hidden(handler: Handler) -> None:
     with pytest.raises(LLMError, match=r"\[key hidden\]") as info:
         _llm(handler).parse("s", "p", CriticDecision)
     assert KEY not in str(info.value) and "OTHER" not in str(info.value)
+
+
+@pytest.mark.parametrize("secret", ["sk-ab***wxyz", "sk-proj-a.b_c", "AIzaSyOTHER-1", "gsk_OTHER1", "xai-OTHER1",
+                                    'api_key="OTHER1"', "api-key: OTHER1", "Authorization: Basic OTHER1",
+                                    "token=OTHER1"])
+def test_other_providers_key_formats_are_hidden_and_the_rest_of_the_text_stays(secret: str) -> None:
+    text = f"model rejected {secret} because max_tokens: 5 is low"
+    with pytest.raises(LLMError, match=r"model rejected .*\[key hidden\].* because max_tokens: 5 is low") as info:
+        _llm(_reply({"error": {"message": text}}, 400)).parse("s", "p", CriticDecision)
+    assert "OTHER" not in str(info.value) and "wxyz" not in str(info.value) and "b_c" not in str(info.value)
+
+
+def test_a_credential_error_sent_as_http_400_gets_the_fixed_message() -> None:
+    body = {"error": {"code": "invalid_api_key", "message": "SECRET detail"}}
+    with pytest.raises(LLMError, match="rejected the credentials.*ISR_FORGE_LLM_API_KEY") as info:
+        _llm(_reply(body, 400)).parse("s", "p", CriticDecision)
+    assert "SECRET" not in str(info.value)
+
+
+@pytest.mark.parametrize("url", ["http://[::1]:8080/v1", "http://10.0.0.5:8080/v1/",
+                                 "https://ROUTER.example.com/team/v1"])
+def test_unusual_but_valid_addresses_work(custom_env: pytest.MonkeyPatch, url: str) -> None:
+    custom_env.setenv("ISR_FORGE_LLM_BASE_URL", url)
+    assert providers.config_problem() is None and providers.make_llm() is not None
+
+
+def test_an_address_only_the_sdk_refuses_is_a_configuration_error_without_the_address(
+        custom_env: pytest.MonkeyPatch) -> None:
+    def refuse(**_: Any) -> None:
+        raise RuntimeError("Invalid URL https://SECRET")
+
+    custom_env.setattr(openai, "OpenAI", refuse)
+    with pytest.raises(LLMConfigError, match="ISR_FORGE_LLM_BASE_URL") as info:
+        providers.make_llm()
+    assert "SECRET" not in str(info.value) and info.value.__cause__ is None and info.value.__suppress_context__
+
+
+def test_openai_account_settings_in_the_environment_never_reach_the_router(custom_env: pytest.MonkeyPatch) -> None:
+    custom_env.setenv("OPENAI_ORG_ID", "org-private")
+    custom_env.setenv("OPENAI_PROJECT_ID", "proj-private")
+    custom_env.setenv("OPENAI_CUSTOM_HEADERS", "Authorization: Bearer other-key")
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=_completion(DECISION.model_dump_json()))
+
+    llm = CustomEndpointLLM(MODEL)
+    llm._client = llm._client.with_options(http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+    llm.parse("s", "p", CriticDecision)
+    assert seen[0].headers["authorization"] == f"Bearer {KEY}"
+    assert not [value for value in seen[0].headers.values() if "private" in value]
+
+
+@pytest.mark.parametrize("body", [[], [1], {"choices": [{"index": 0, "finish_reason": "stop", "message": None}]}])
+def test_a_reply_in_the_wrong_shape_is_an_llm_error(body: Any) -> None:
+    with pytest.raises(LLMError):
+        _llm(_reply(body)).parse("s", "p", CriticDecision)
+
+
+def test_a_dummy_key_does_not_garble_error_text() -> None:
+    llm = _llm(_reply({"error": {"message": "model not available"}}, 400))
+    llm._client.api_key = "a"
+    with pytest.raises(LLMError, match="model not available"):
+        llm.parse("s", "p", CriticDecision)

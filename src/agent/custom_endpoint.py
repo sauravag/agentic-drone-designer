@@ -11,7 +11,7 @@ import openai
 
 from src.agent.llm import MAX_TOKENS, MODEL_ENV
 from src.agent.openai_compatible import OpenAICompatibleLLM
-from src.agent.providers import BASE_URL_ENV, CUSTOM_KEY_ENV, base_url
+from src.agent.providers import BASE_URL_ENV, CUSTOM_KEY_ENV, LLMConfigError, base_url
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +23,15 @@ def _client() -> openai.OpenAI:
     if parts.scheme == "http" and parts.hostname not in THIS_MACHINE:
         logger.warning("the LLM key and every prompt go to %s unencrypted (http); use https if the router has it",
                        parts.hostname)
-    return openai.OpenAI(base_url=base_url(), api_key=os.environ.get(CUSTOM_KEY_ENV, "").strip())
+    key: str = os.environ.get(CUSTOM_KEY_ENV, "").strip()
+    # The SDK also reads OPENAI_ORG_ID, OPENAI_PROJECT_ID and OPENAI_CUSTOM_HEADERS: an OpenAI account's details must
+    # not go to the router, nor another key replace the router's.
+    headers = {"Authorization": f"Bearer {key}", "OpenAI-Organization": openai.Omit(),
+               "OpenAI-Project": openai.Omit()}
+    try:
+        return openai.OpenAI(base_url=base_url(), api_key=key, default_headers=headers)
+    except Exception:  # an address the SDK's own parser refuses; its message can hold the address, so drop it
+        raise LLMConfigError(f"the LLM client refused the address in {BASE_URL_ENV}; check it") from None
 
 
 class CustomEndpointLLM(OpenAICompatibleLLM):

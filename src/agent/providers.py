@@ -14,6 +14,7 @@ override them, so whoever uses the form cannot pick a model billed to the operat
 import os
 import re
 from dataclasses import dataclass
+from ipaddress import ip_address
 from typing import Callable, Final, Optional
 from urllib.parse import urlsplit
 
@@ -49,10 +50,12 @@ def base_url_problem() -> Optional[str]:
     try:
         parts = urlsplit(url)
         parts.port  # raises ValueError on a port that is not a number
+        if "[" in parts.netloc:
+            ip_address(parts.hostname or "")  # raises ValueError on a bracketed host that is not IPv6
     except ValueError:
         return problem
     is_plain: bool = (parts.scheme in ("http", "https") and bool(parts.hostname) and "@" not in parts.netloc
-                      and not parts.query and not parts.fragment and not any(c.isspace() for c in url))
+                      and not set(url) & set("?# ") and url.isascii() and url.isprintable())
     return None if is_plain else problem
 
 
