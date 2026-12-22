@@ -278,8 +278,9 @@ def test_verdict_fixes_and_bullets_come_back_verbatim(quick_run):
     (copy / "sizing.json").unlink()  # a refusal: the verdict lists the closing options
     edit_summary(copy, status="not_converged")
     label = "Try <b>[x](http://e)</b> \\ *y*"
-    (copy / "options.json").write_text(json.dumps([{"closes": True, "result": {"mtow_kg": 2.5, "dod_group": 1}, "change": {
-        "label": label, "requirements": {}, "assumptions": {}, "knobs": {}}}]))
+    change = {"label": label, "requirements": {}, "assumptions": {}, "knobs": {}}
+    (copy / "options.json").write_text(json.dumps([{"closes": True, "result": {"mtow_kg": 2.5, "dod_group": 1},
+                                                    "change": change}]))
     body = client.get("/api/runs/20261214T000004Z-fixes").json()
     assert body["summary"]["verdict"]["fixes"] == [label]
 
