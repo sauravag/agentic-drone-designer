@@ -24,6 +24,7 @@ MTOW-convergence check.
 import logging
 import math
 from dataclasses import dataclass, replace
+from itertools import combinations
 from pathlib import Path
 from typing import Final, Mapping, Optional, Sequence
 
@@ -66,6 +67,8 @@ from src.tools.sizing.layouts import StaticMarginBand
 from src.tools.gear import GearGeometry, PropellerDisc
 from src.tools.sizing.mass_model import PropulsionLoads, airframe_mass_kg, as_built_gear, booked_systems_kg
 from src.tools.sizing.mission_solver import VTOL_ROTOR_COUNT
+from src.tools.sizing.pod_record import record_of
+from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.propulsion_loop import matched_hardware
 
 logger = logging.getLogger(__name__)
@@ -82,10 +85,6 @@ WARNING_SEPARATOR: Final[str] = "; "
 
 class CADPackingError(RuntimeError):
     """The aircraft cannot be packaged (e.g. no airframe mass left, or no collision-free slot)."""
-
-
-class OmlNotWatertightError(CADPackingError):
-    """OpenVSP's trimmed OML STEP holds no solid (it could not trim the surfaces into a closed shell)."""
 
 
 class PackingSlotError(CADPackingError):
@@ -111,13 +110,13 @@ class PackingResult:
     propeller: PropellerStation  # the packed propeller station, with the BOM's diameter
     gear: GearGeometry  # the real gear: as-built CG and the layout's propeller
     clearance: PropClearance  # a tail or ground strike is counted in `collision_count`
+    pod: PodShape  # the packed layout's pod: what is built
     kit: Optional[Kit] = None
     kit_warning: Optional[str] = None  # why there is no kit, when there is none
     mass_items: tuple[mp.MassItem, ...] = ()  # the items combined into `mass`
     kit_items: tuple[mp.MassItem, ...] = ()  # the kit's own mass items (empty without a kit); exports reuse them
     settings: FabricationSettings = DEFAULT_FABRICATION  # what the kit was built with (its export uses them too)
     wiring: tuple[WireRun, ...] = ()  # the routed runs booked in `mass_items` (none: the estimate stays booked)
-    pod_m: Optional[tuple[float, float]] = None  # the packed layout's pod (diameter, length): what is built
     as_built_ledger: Optional[Mapping[str, float]] = None  # `mass_items` under sizing's keys (None: shell model)
     capacity: Optional[CapacityRecord] = None  # the wing spar refusal that left it without a kit (Task 6g's gate)
 
@@ -162,7 +161,7 @@ def _is_clear(item: PlacedComponent, obstacles: Sequence[PlacedComponent], layou
     gap = COMPONENT_GAP_M
     clear_x: bool = all(item.x_max + gap <= o.x_min or item.x_min >= o.x_max + gap for o in obstacles)
     if kit is None:
-        return clear_x and parts.fits_radially(item, layout)
+        return clear_x and parts.fits_section(item, layout)
     return clear_x and clear_of_structure(item, kit.boxes) and fits_kit(item, layout, kit.settings)
 
 
@@ -247,8 +246,12 @@ def _load_oml(oml_step: Path) -> bd.Shape:
         raise OmlNotWatertightError(f"OML STEP {oml_step} has no solid: the surface is not watertight")
     # Solids only: OpenVSP's trimmed STEP also carries wire-edge compounds, and a boolean against the whole compound
     # returns the probe itself (every part would look inside the OML: interference and containment checks break).
-    # Several solids are fused, so an overlap (an unfused wing root in the pod) is counted once, never summed.
-    return solids[0] if len(solids) == 1 else solids[0].fuse(*solids[1:]).clean()
+    # Overlapping solids (an unfused wing root in the pod) are fused, so the overlap is counted once, never summed.
+    # Separate ones (a wing standing clear of the pod) are kept as written: OCC's fuse damaged such a pod's skin.
+    if len(solids) == 1:
+        return solids[0]
+    overlapping: bool = any(overlap_volume_m3(a, b) > parts.COLLISION_VOLUME_TOL_M3 for a, b in combinations(solids, 2))
+    return solids[0].fuse(*solids[1:]).clean() if overlapping else bd.Compound(solids)
 
 
 def sized_airframe_mass_kg(sizing: SizingOutput) -> float:
@@ -355,6 +358,12 @@ def _sliders(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout,
     return seat_low(battery, d, kit.settings), seat_low(tray, d, kit.settings)
 
 
+def _reaches_into_pod(item: PlacedComponent, layout: AircraftLayout) -> bool:
+    """`item` stands within the pod's width and starts below its top (a GPS on its mast above the skin does not)."""
+    _, y, z = item.center_m
+    return abs(y) < layout.pod.width_m / 2 and z - item.size_m[2] / 2 < layout.pod.height_m / 2
+
+
 def _place_sliders(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutput, layout: AircraftLayout,
                    fixed: Sequence[PlacedComponent], airframe: _Airframe, settings: FabricationSettings,
                    band: StaticMarginBand,
@@ -366,8 +375,7 @@ def _place_sliders(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOu
     balance = _Balance(sum(i.mass_kg for i in static_items), sum(i.mass_kg * i.cg_m[0] for i in static_items),
                        aero.x_np_m, layout.wing.mac_m, band.target)
     booms = parts.boom_obstacles(layout)
-    half: float = layout.fuselage_diameter_m / 2
-    on_axis = [c for c in (*fixed, *booms) if abs(c.center_m[1]) < half and c.center_m[2] - c.size_m[2] / 2 < half]
+    on_axis = [c for c in (*fixed, *booms) if _reaches_into_pod(c, layout)]
     rules = None if airframe.kit is None else _KitRules(airframe.boxes, settings)
     bay = placement.avionics_bay(sizing, bom)
     battery, tray = _sliders(sizing, bom, layout, rules)
@@ -645,7 +653,7 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
         shell_areal_density_kg_m2=final.shell_areal_density_kg_m2, oml=oml, structure=final.structure,
         propeller=layout.propeller, gear=gear, clearance=clearance,
         kit=_noted_kit(final.kit, clearance), kit_warning=final.kit_warning, mass_items=mass_items, settings=settings,
-        kit_items=final.kit_items, wiring=runs, pod_m=(layout.fuselage_diameter_m, layout.fuselage_length_m),
+        kit_items=final.kit_items, wiring=runs, pod=layout.pod,
         as_built_ledger=_as_built_ledger(final, mass_items), capacity=final.capacity,
     )
     if not result.is_balanced:
@@ -748,12 +756,19 @@ def export_artifacts(result: PackingResult, oml_vsp3: Path, oml_step: Path, out_
         connections_path=str(connections) if connections else None,
         routed_wiring_kg=sum(r.mass_kg for r in result.wiring) if result.wiring else None,
         routed_regulator_kg=sum(r.device_kg for r in result.wiring) if result.wiring else None,
-        fuselage_diameter_m=result.pod_m[0] if result.pod_m else None,
-        fuselage_length_m=result.pod_m[1] if result.pod_m else None,
+        **_pod_fields(result.pod),
         as_built_ledger=None if result.as_built_ledger is None else dict(result.as_built_ledger),
-        built_pod_m=result.pod_m, structure_checks=result.kit.structure if result.kit is not None else None,
+        structure_checks=result.kit.structure if result.kit is not None else None,
         **_capacity_fields(result.capacity),
     )
+
+
+def _pod_fields(pod: PodShape) -> dict[str, object]:
+    """The CAD record's pod: its diameter (a flat pod's equivalent one) and length, and a flat pod's own shape, which
+    those two cannot hold. A round pod's record keeps its old form."""
+    diameter, length = pod.equivalent_diameter_m, pod.length_m
+    fields = {"fuselage_diameter_m": diameter, "fuselage_length_m": length, "built_pod_m": (diameter, length)}
+    return fields if pod.is_round else {**fields, "pod": record_of(pod)}
 
 
 def _capacity_fields(capacity: Optional[CapacityRecord]) -> dict[str, object]:

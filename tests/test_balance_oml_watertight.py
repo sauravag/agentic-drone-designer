@@ -48,6 +48,24 @@ def test_every_station_leaking_fails_the_build_naming_the_cause(monkeypatch: pyt
         _balance(monkeypatch, None)
 
 
+def test_the_watertight_cause_is_named_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(CADPackingError) as failure:
+        _balance(monkeypatch, None)
+    assert str(failure.value).count("has no solid") == 1
+
+
+def test_two_separate_oml_solids_load_as_one_shape(tmp_path: Path) -> None:
+    """A wing that stands clear of the pod leaves two solids: the shape loaded holds both."""
+    step = tmp_path / "oml.step"
+    pod = bd.Box(0.68, 0.117, 0.097)
+    wing = bd.Pos(0.0, 0.0, 0.5 * (0.097 + 0.020) + 0.010) * bd.Box(0.19, 1.9, 0.020)  # 10 mm above the pod
+    bd.export_step(bd.Compound([*pod.solids(), *wing.solids()]), str(step), unit=bd.Unit.M)
+    loaded = cad_packer._load_oml(step)
+    assert len(loaded.solids()) == 2
+    assert loaded.volume == pytest.approx(pod.volume + wing.volume, rel=1e-9)
+    assert loaded.area == pytest.approx(pod.area + wing.area, rel=1e-9)
+
+
 def test_a_step_without_a_solid_raises_the_watertight_error(tmp_path: Path) -> None:
     step = tmp_path / "oml.step"
     bd.export_step(bd.Face.make_rect(1.0, 1.0), str(step))  # a surface, no solid: what a failed trim leaves

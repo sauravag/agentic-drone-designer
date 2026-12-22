@@ -16,7 +16,7 @@ import build123d as bd
 
 from src.schemas.components import SelectedBOM
 from src.schemas.state import SizingOutput
-from src.tools.aero_cad.layout import CONSTANT_SECTION_FRACTION, AircraftLayout, fuselage_radius_at
+from src.tools.aero_cad.layout import CONSTANT_SECTION_FRACTION, AircraftLayout
 from src.tools.aero_cad.placed import (  # noqa: F401  (re-exported: callers import these from here)
     COMPONENT_GAP_M,
     NOSE_BAY_START_FRACTION,
@@ -31,11 +31,12 @@ from src.tools.aero_cad.placed import (  # noqa: F401  (re-exported: callers imp
 )
 from src.tools.electrical.placement import avionics_bay, battery_group
 from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION, lift_unit_mass_kg
+from src.tools.sizing.pod_shape import PodSection
 
 FUEL_DENSITY_KG_M3: Final[float] = 720.0  # gasoline / avgas
 TANK_ULLAGE_FACTOR: Final[float] = 1.10
-TANK_DIAMETER_FRACTION: Final[float] = 0.80  # conformal tank, of fuselage diameter
-RADIAL_FIT_MARGIN: Final[float] = 0.90  # usable fraction of the local skin radius (frames, skin, wiring)
+TANK_DIAMETER_FRACTION: Final[float] = 0.80  # conformal tank, of the pod's diameter (a flat pod's width and height)
+RADIAL_FIT_MARGIN: Final[float] = 0.90  # usable fraction of the local section (frames, skin, wiring)
 COLLISION_VOLUME_TOL_M3: Final[float] = 1e-12
 CONTAINMENT_TOL_FRACTION: Final[float] = 0.01  # of part volume allowed outside the OML (boolean noise)
 
@@ -66,10 +67,12 @@ def containment_violations(components: Sequence[PlacedComponent], oml: bd.Shape)
 RADIAL_FIT_EPS_M: Final[float] = 1e-9
 
 
-def fits_radially(item: PlacedComponent, layout: AircraftLayout) -> bool:
-    """Cross-section fits the skin at both ends (the pod profile is unimodal, so the ends bound it)."""
-    skin: float = min(fuselage_radius_at(layout, item.x_min), fuselage_radius_at(layout, item.x_max))
-    return item.radial_extent_m <= RADIAL_FIT_MARGIN * skin + RADIAL_FIT_EPS_M
+def fits_section(item: PlacedComponent, layout: AircraftLayout) -> bool:
+    """The box sits in the pod's section scaled by RADIAL_FIT_MARGIN at both its ends (the pod profile is unimodal, so
+    the smaller end section bounds it). A cylinder counts as the box around it."""
+    _, width, height = item.size_m
+    usable: PodSection = layout.pod.min_section(item.x_min, item.x_max).scaled(RADIAL_FIT_MARGIN)
+    return usable.holds_box(item.center_m[1], item.center_m[2], width / 2, height / 2, RADIAL_FIT_EPS_M)
 
 
 # --------------------------------------------------------------------------------------- parts ---
@@ -87,13 +90,14 @@ def cruise_motor(bom: SelectedBOM, layout: AircraftLayout) -> PlacedComponent:
 
 
 def hybrid_parts(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout, x_np: float) -> list[PlacedComponent]:
-    """Conformal fuel tank centred on the neutral point and the generator directly aft of it."""
+    """Conformal fuel tank centred on the neutral point (a cylinder in a round pod, a box in a flat one) and the
+    generator directly aft of it."""
     if bom.ice_generator is None or sizing.fuel_mass_kg <= 0:
         return []
-    diameter: float = TANK_DIAMETER_FRACTION * layout.fuselage_diameter_m
-    length: float = _tank_length_m(sizing, layout.fuselage_diameter_m)
+    section: PodSection = layout.pod.full_section
+    size = (_tank_length_m(sizing, section), *_tank_width_height_m(section))
     tank_mass: float = sizing.fuel_mass_kg * (1 + FUEL_SYSTEM_FRACTION)
-    tank = PlacedComponent("fuel_tank", "cylinder", tank_mass, (length, diameter, diameter), (x_np, 0.0, 0.0))
+    tank = PlacedComponent("fuel_tank", "cylinder" if section.is_round else "box", tank_mass, size, (x_np, 0.0, 0.0))
     g = bom.ice_generator
     x_gen: float = tank.x_max + COMPONENT_GAP_M + g.length_m / 2
     gen = PlacedComponent("generator", "box", g.mass_kg, (g.length_m, g.width_m, g.height_m), (x_gen, 0.0, 0.0))
@@ -139,7 +143,7 @@ def slider_run_m(sizing: SizingOutput, bom: SelectedBOM) -> float:
 
 
 def required_fuselage_diameter_m(sizing: SizingOutput, bom: SelectedBOM, include_payload: bool = True) -> float:
-    """Smallest pod diameter whose constant section houses the internal COTS parts, an internal payload included
+    """Smallest round pod's diameter whose constant section houses the internal COTS parts, an internal payload included
     unless `include_payload` is False (the conformal tank scales with the pod, so it never sets the diameter)."""
     internal: list[PlacedComponent] = list(sliders(sizing, bom))
     gen = bom.ice_generator
@@ -152,20 +156,28 @@ def required_fuselage_diameter_m(sizing: SizingOutput, bom: SelectedBOM, include
     return 2 * max(c.radial_extent_m for c in internal) / RADIAL_FIT_MARGIN
 
 
-def _tank_length_m(sizing: SizingOutput, fuselage_diameter_m: float) -> float:
-    diameter: float = TANK_DIAMETER_FRACTION * fuselage_diameter_m
-    return sizing.fuel_mass_kg / FUEL_DENSITY_KG_M3 * TANK_ULLAGE_FACTOR / (math.pi * diameter**2 / 4)
+def _tank_width_height_m(section: PodSection) -> tuple[float, float]:
+    """The conformal tank's width and height in a pod of constant section `section`."""
+    return TANK_DIAMETER_FRACTION * (2 * section.half_width_m), TANK_DIAMETER_FRACTION * (2 * section.half_height_m)
+
+
+def _tank_length_m(sizing: SizingOutput, section: PodSection) -> float:
+    width, height = _tank_width_height_m(section)
+    area: float = math.pi * width**2 / 4 if section.is_round else width * height
+    return sizing.fuel_mass_kg / FUEL_DENSITY_KG_M3 * TANK_ULLAGE_FACTOR / area
 
 
 def required_fuselage_length_m(sizing: SizingOutput, bom: SelectedBOM, fuselage_diameter_m: float,
                                include_payload: bool = True) -> float:
-    """Pod length whose constant section can hold the internal parts end to end with a gap before, between and after
-    them, an internal payload included unless `include_payload` is False. The payload counts one gap more: it stands
-    between the sliders' run (`slider_run_m`, its own end gaps) and the section end with a gap each side, as
-    `internal_payload_x_m` keeps it, so the sliders have room to slide for balance rather than one exact abutment."""
+    """Length of a round pod of `fuselage_diameter_m` whose constant section can hold the internal parts end to end with
+    a gap before, between and after them, an internal payload included unless `include_payload` is False. The payload
+    counts one gap more: it stands between the sliders' run (`slider_run_m`, its own end gaps) and the section end with
+    a gap each side, as `internal_payload_x_m` keeps it, so the sliders have room to slide for balance rather than one
+    exact abutment."""
     lengths: list[float] = [c.size_m[0] for c in sliders(sizing, bom)]
     if bom.ice_generator is not None and sizing.fuel_mass_kg > 0:
-        lengths += [bom.ice_generator.length_m, _tank_length_m(sizing, fuselage_diameter_m)]
+        radius: float = fuselage_diameter_m / 2
+        lengths += [bom.ice_generator.length_m, _tank_length_m(sizing, PodSection(radius, radius, radius))]
     gaps: int = len(lengths) + 1
     payload_box = internal_payload_box(bom) if include_payload else None
     if payload_box is not None:

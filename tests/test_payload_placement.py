@@ -77,7 +77,7 @@ def test_internal_payload_sits_on_the_axis_in_the_constant_section(designs: dict
     assert item.center_m[1:] == (0.0, 0.0)
     assert x0 <= item.x_min and item.x_max <= x1
     assert item.center_m[0] == pytest.approx((x0 + x1) / 2)
-    assert components.fits_radially(item, layout)
+    assert components.fits_section(item, layout)
 
 
 def test_rf_payload_has_no_window(designs: dict) -> None:

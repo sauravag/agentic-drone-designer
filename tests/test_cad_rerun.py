@@ -33,6 +33,7 @@ from src.tools.sizing.built_mass import BuiltMass  # noqa: E402
 from src.tools.sizing.errors import SizingDivergenceError  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
 from src.tools.sizing.topology import GROUP2_UPPER_KG  # noqa: E402
+from src.tools.sizing.pod_record import cad_pod  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.cad_helpers import _synthetic_aero, _synthetic_oml  # noqa: E402
 from tests.reference_designs import G1_ELECTRIC_FW, G1_VTAIL_PUSHER_FW  # noqa: E402
@@ -141,15 +142,14 @@ def test_cad_uses_the_closure_pod_anchor(closed_g1: ClosedDesign, monkeypatch: p
 
 def test_the_cad_pod_matches_the_closure_pod(closed_g1: ClosedDesign) -> None:
     assert closed_g1.built is not None
-    assert _search(closed_g1).min_diameter == pytest.approx(closed_g1.built.pod.width_m, abs=CAD_POD_RERUN_TOL_M)
+    assert _search(closed_g1).min_pod.width_m == pytest.approx(closed_g1.built.pod.width_m, abs=CAD_POD_RERUN_TOL_M)
 
 
 @pytest.fixture(scope="module")
 def packed_g1(closed_g1: ClosedDesign, tmp_path_factory: pytest.TempPathFactory) -> cad_packer.PackingResult:
     sizing, bom = closed_g1.sizing, closed_g1.bom
     search = _search(closed_g1)
-    layout = build.layout_from_sizing(sizing, build.DEFAULT_WING_STATION,
-                                      PodShape.round_pod(search.min_diameter, search.min_length),
+    layout = build.layout_from_sizing(sizing, build.DEFAULT_WING_STATION, search.min_pod,
                                       propeller_diameter_m=bom.cruise_propeller.diameter_m)
     oml = _synthetic_oml(layout, tmp_path_factory.mktemp("oml") / "oml.step")
     return cad_packer.pack_layout(sizing, bom, _synthetic_aero(layout), layout, oml)
@@ -170,7 +170,20 @@ def test_the_cad_ledger_books_the_final_mass_items(packed_g1: cad_packer.Packing
 def test_the_cad_artifacts_carry_the_ledger_and_pod(packed_g1: cad_packer.PackingResult, tmp_path: Path) -> None:
     art = cad_packer.export_artifacts(packed_g1, tmp_path / "oml.vsp3", tmp_path / "oml.step", tmp_path)
     assert art.as_built_ledger == pytest.approx(dict(packed_g1.as_built_ledger))  # type: ignore[arg-type]
-    assert art.built_pod_m == packed_g1.pod_m and art.cad_reruns == 0
+    pod = packed_g1.pod
+    assert art.built_pod_m == (pod.equivalent_diameter_m, pod.length_m)
+    assert art.built_pod_m == (art.fuselage_diameter_m, art.fuselage_length_m)
+    assert art.cad_reruns == 0
+    assert "pod" not in art.model_dump(mode="json")  # a round pod's record keeps its old form
+
+
+def test_the_cad_artifacts_carry_a_flat_pods_shape(packed_g1: cad_packer.PackingResult, tmp_path: Path) -> None:
+    """The old fields hold one diameter, which would read back as a round pod."""
+    flat = PodShape.flat(0.150, 0.110, packed_g1.pod.length_m)
+    result = replace(packed_g1, pod=flat)
+    art = cad_packer.export_artifacts(result, tmp_path / "oml.vsp3", tmp_path / "oml.step", tmp_path)
+    assert cad_pod(art) == flat
+    assert art.fuselage_diameter_m == flat.equivalent_diameter_m
 
 
 def test_a_shell_model_packing_has_no_ledger(closed_g1: ClosedDesign, tmp_path: Path,

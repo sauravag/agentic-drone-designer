@@ -150,7 +150,7 @@ def test_boxes_inside_pod_no_collisions(placed_designs: dict[str, Design], tmp_p
         parts = _by_name(result.components)
         assert set(NAMED_PARTS) <= set(parts) and "avionics_tray" not in parts
         for role in BAY_ROLES:
-            assert parts[role].is_internal and components.fits_radially(parts[role], layout), role
+            assert parts[role].is_internal and components.fits_section(parts[role], layout), role
         assert result.collision_count == 0 and result.containment_violations == 0
 
 

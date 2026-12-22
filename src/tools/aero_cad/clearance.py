@@ -85,8 +85,8 @@ def _belly_m(layout: AircraftLayout) -> float:
     """Disc tip above the lowest point of the belly line (pod profile and tail-boom bottoms; the profile is
     piecewise linear, so its lowest point is a vertex) at BELLY_LANDING_PITCH_DEG nose-up."""
     pitch: float = math.radians(BELLY_LANDING_PITCH_DEG)
-    length, radius = layout.fuselage_length_m, layout.fuselage_diameter_m / 2
-    hull: list[tuple[float, float]] = [(0.0, 0.0), *((f * length, -d * radius) for f, d in FUSELAGE_PROFILE),
+    length, depth = layout.pod.length_m, layout.pod.height_m / 2
+    hull: list[tuple[float, float]] = [(0.0, 0.0), *((f * length, -s * depth) for f, s in FUSELAGE_PROFILE),
                                        (length, 0.0)]
     for boom in layout.tail_booms:
         bottom: float = boom.z_m - boom.diameter_m / 2

@@ -157,10 +157,13 @@ def kit_mass_kg(kit: Kit, settings: FabricationSettings) -> float:
 
 
 def residual_gear_item(sizing: SizingOutput, layout: AircraftLayout, gear: GearGeometry) -> mp.MassItem | None:
-    """Landing gear the kit does not cut: the shared gear mass spread over the pod as a solid cylinder (none for a
-    gearless design)."""
+    """Landing gear the kit does not cut: the shared gear mass spread over the pod as a solid cylinder (a flat pod: a
+    solid box); none for a gearless design."""
     if gear.kind == "none":
         return None
-    length, diameter = layout.fuselage_length_m, layout.fuselage_diameter_m
+    pod = layout.pod
     mass = gear_mass_kg(gear, sizing.airframe_topology, sizing.mtow_kg)
-    return mp.cylinder_item(GEAR_NAME, mass, (length / 2.0, 0.0, 0.0), length, diameter)
+    centre = (pod.length_m / 2.0, 0.0, 0.0)
+    if pod.is_round:
+        return mp.cylinder_item(GEAR_NAME, mass, centre, pod.length_m, pod.width_m)
+    return mp.box_item(GEAR_NAME, mass, centre, (pod.length_m, pod.width_m, pod.height_m))

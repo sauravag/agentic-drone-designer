@@ -102,12 +102,12 @@ def surface_drag_factor(wing_material: str) -> float:
     return EPP_SURFACE_DRAG_FACTOR if wing_material == EPP_WING else 1.0
 
 
-def with_surface_drag_factor(total_cd0: float, component_cd0: Mapping[str, float], surfaces: Sequence[str],
+def with_surface_drag_factor(total_cd0: float, component_cd0: Mapping[str, float], names: Sequence[str],
                              factor: float) -> float:
-    """A parasite build-up's total CD0 with the named lifting-surface components' CD0 multiplied by `factor` (the
-    VSPAERO counterpart of the factor on sizing's profile drag: wing and tail only, never the pod or booms)."""
-    surface_cd0: float = sum(component_cd0[name] for name in surfaces)
-    return total_cd0 + (factor - 1.0) * surface_cd0
+    """A parasite build-up's total CD0 with the named components' CD0 multiplied by `factor`: the VSPAERO counterpart
+    of sizing's bare-foam factor (wing and tail) and of its `corner_drag_factor` (the pod)."""
+    named_cd0: float = sum(component_cd0[name] for name in names)
+    return total_cd0 + (factor - 1.0) * named_cd0
 
 
 @lru_cache(maxsize=64)

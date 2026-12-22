@@ -19,7 +19,7 @@ stability._check_control_conventions):
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, Optional
+from typing import Final, Optional, Sequence
 
 import aerosandbox as asb
 import openvsp as vsp
@@ -45,7 +45,8 @@ from src.tools.aero_cad.stability import (
     VspaeroCases,
     derive_stability,
 )
-from src.tools.sizing.aero_model import surface_drag_factor, with_surface_drag_factor
+from src.tools.sizing.aero_model import corner_drag_factor, surface_drag_factor, with_surface_drag_factor
+from src.tools.sizing.pod_shape import PodSection
 from src.tools.sizing.topology import surface_laminar_fraction
 
 logger = logging.getLogger(__name__)
@@ -84,6 +85,7 @@ class VspModel:
     wing: str
     tail_controls: tuple[tuple[str, str], ...]  # (control kind, OpenVSP component name) of each tail surface
     tail_ids: tuple[str, ...] = ()  # OpenVSP geom ID of each tail surface (ParasiteDrag rows are keyed by ID)
+    fuselage: str = ""  # OpenVSP geom ID of the pod
 
     def tail_named(self, control: str) -> str:
         """The OpenVSP component carrying `control`."""
@@ -180,6 +182,21 @@ def _add_surface(name: str, p: SurfacePlanform, airfoil_dat: Optional[Path], ver
     return gid
 
 
+def _shape_section(surf: str, index: int, section: PodSection) -> None:
+    """Fuselage section `index` as the pod's `section`: a circle for a round pod, else a rectangle with rounded
+    corners."""
+    if section.is_round:
+        shape, parms = vsp.XS_CIRCLE, (("Circle_Diameter", 2.0 * section.half_width_m),)
+    else:
+        shape, parms = vsp.XS_ROUNDED_RECTANGLE, (("RoundedRect_Width", 2.0 * section.half_width_m),
+                                                  ("RoundedRect_Height", 2.0 * section.half_height_m),
+                                                  ("RoundRectXSec_Radius", section.corner_radius_m))
+    vsp.ChangeXSecShape(surf, index, shape)
+    xsec = vsp.GetXSec(surf, index)
+    for name, value in parms:
+        vsp.SetParmVal(vsp.GetXSecParm(xsec, name), value)
+
+
 def _add_fuselage(layout: AircraftLayout) -> str:
     fid: str = vsp.AddGeom("FUSELAGE")
     vsp.SetGeomName(fid, "Fuselage")
@@ -189,11 +206,9 @@ def _add_fuselage(layout: AircraftLayout) -> str:
         vsp.InsertXSec(fid, 1, vsp.XS_CIRCLE)
     if vsp.GetNumXSec(surf) - 2 != len(FUSELAGE_PROFILE):
         raise AeroAnalysisError(f"fuselage has {vsp.GetNumXSec(surf) - 2} interior sections, profile needs {len(FUSELAGE_PROFILE)}")
-    for i, (x_frac, d_frac) in enumerate(FUSELAGE_PROFILE, start=1):
-        vsp.ChangeXSecShape(surf, i, vsp.XS_CIRCLE)
-        xsec = vsp.GetXSec(surf, i)
-        vsp.SetParmVal(vsp.GetXSecParm(xsec, "Circle_Diameter"), d_frac * layout.fuselage_diameter_m)
-        vsp.SetParmVal(vsp.GetXSecParm(xsec, "XLocPercent"), x_frac)
+    for i, (x_frac, scale) in enumerate(FUSELAGE_PROFILE, start=1):
+        _shape_section(surf, i, layout.pod.full_section.scaled(scale))
+        vsp.SetParmVal(vsp.GetXSecParm(vsp.GetXSec(surf, i), "XLocPercent"), x_frac)
     vsp.Update()
     return fid
 
@@ -263,7 +278,8 @@ def build_model(layout: AircraftLayout, out_dir: Path, laminar_fraction: Optiona
     vsp.Update()
     vsp.AutoGroupVSPAEROControlSurfaces()
     return VspModel(wing=wing, tail_controls=tuple((t.control, VSP_TAIL_NAMES.get(t.name, t.name))
-                                                   for t in layout.tail_surfaces), tail_ids=tuple(tail.values()))
+                                                   for t in layout.tail_surfaces), tail_ids=tuple(tail.values()),
+                    fuselage=fuselage)
 
 
 def export_oml(out_dir: Path) -> tuple[Path, Path]:
@@ -400,8 +416,8 @@ def run_vspaero(model: VspModel, cond: FlightCondition, work_dir: Path) -> tuple
     return cases, ref
 
 
-def _surface_component_cd0(rid: str, model: VspModel, total_cd0: float) -> dict[str, float]:
-    """CD0 of the wing and each tail surface from a ParasiteDrag result, by OpenVSP geom ID. The result has one row
+def _component_cd0(rid: str, wanted: Sequence[str], total_cd0: float) -> dict[str, float]:
+    """CD0 of the `wanted` components of a ParasiteDrag result, by OpenVSP geom ID. The result has one row
     per OML component (`Comp_ID`, `Comp_CD`: verified in Docker on the G1 model: Fuselage, Wing, HTail, VTail,
     TailBoom), whose CD0 sum to `Total_CD_Total` (checked, so a different row layout is refused, not mis-summed)."""
     ids: list[str] = list(vsp.GetStringResults(rid, "Comp_ID"))
@@ -409,17 +425,18 @@ def _surface_component_cd0(rid: str, model: VspModel, total_cd0: float) -> dict[
     if len(ids) != len(cds) or abs(sum(cds) - total_cd0) > COMPONENT_SUM_TOLERANCE * total_cd0:
         raise AeroAnalysisError(f"OpenVSP ParasiteDrag component CD0 ({sum(cds):.5f} over {len(ids)} rows) does not "
                                 f"add up to its total ({total_cd0:.5f})")
-    wanted: list[str] = [model.wing, *model.tail_ids]
     missing: list[str] = [g for g in wanted if g not in ids]
     if missing:
-        raise AeroAnalysisError(f"OpenVSP ParasiteDrag has no CD0 row for the lifting surface(s) {missing}")
+        raise AeroAnalysisError(f"OpenVSP ParasiteDrag has no CD0 row for the component(s) {missing}")
     return {g: cds[ids.index(g)] for g in wanted}
 
 
-def parasite_cd0(model: VspModel, cond: FlightCondition, wing_material: str = BUILT_UP_WING) -> float:
+def parasite_cd0(model: VspModel, cond: FlightCondition, wing_material: str = BUILT_UP_WING,
+                 pod_factor: float = 1.0) -> float:
     """Component build-up zero-lift drag of the OML set, referenced to the wing area (with the laminar fraction the
     model was built with). The wing and tail components carry the bare-foam factor of `wing_material` (EPP), the
-    sizing's `EPP_SURFACE_DRAG_FACTOR`: ParasiteDrag has no profile-drag multiplier, so it is applied here."""
+    sizing's `EPP_SURFACE_DRAG_FACTOR`, and the fuselage carries `pod_factor`, sizing's `corner_drag_factor` of a flat
+    pod: ParasiteDrag has no profile-drag multiplier, so both are applied here."""
     pd = "ParasiteDrag"
     vsp.SetAnalysisInputDefaults(pd)
     for key, value in (("GeomSet", OML_SET), ("RefFlag", vsp.COMPONENT_REF), ("LengthUnit", vsp.LEN_M),
@@ -435,11 +452,12 @@ def parasite_cd0(model: VspModel, cond: FlightCondition, wing_material: str = BU
     cd0: float = float(vsp.GetDoubleResults(rid, "Total_CD_Total")[0])
     if not 0.0 < cd0 < MAX_PLAUSIBLE_CD0:
         raise AeroAnalysisError(f"OpenVSP ParasiteDrag returned non-physical CD0 = {cd0:.4g}")
-    factor: float = surface_drag_factor(wing_material)
-    if factor == 1.0:
-        return cd0
-    components: dict[str, float] = _surface_component_cd0(rid, model, cd0)
-    return with_surface_drag_factor(cd0, components, list(components), factor)
+    factored: float = cd0
+    for geoms, factor in (((model.wing, *model.tail_ids), surface_drag_factor(wing_material)),
+                          ((model.fuselage,), pod_factor)):
+        if factor != 1.0:
+            factored = with_surface_drag_factor(factored, _component_cd0(rid, geoms, cd0), geoms, factor)
+    return factored
 
 
 def analyse_layout(layout: AircraftLayout, sizing: SizingOutput, cruise_altitude_m: float,
@@ -451,7 +469,7 @@ def analyse_layout(layout: AircraftLayout, sizing: SizingOutput, cruise_altitude
     vsp3, step = export_oml(out_dir)
     cond: FlightCondition = flight_condition(layout, sizing, cruise_altitude_m, temperature_offset_c)
     cases, ref = run_vspaero(model, cond, out_dir / "vspaero")
-    cd0: float = parasite_cd0(model, cond, sizing.wing_material)
+    cd0: float = parasite_cd0(model, cond, sizing.wing_material, pod_factor=corner_drag_factor(layout.pod))
     if sizing.cl_cruise is None:
         raise AeroAnalysisError("the sizing record predates the same-CL L/D check; re-run the sizing")
     return derive_stability(cases, ref, layout, cd0, sizing.cl_cruise), vsp3, step  # L/D at the sizing CL

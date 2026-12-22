@@ -72,6 +72,10 @@ class PodSection:
         """Half the height at `y_m` from the centreline; 0.0 beside the section."""
         return _half_extent_at(y_m, self.half_height_m, self.half_width_m, self.corner_radius_m)
 
+    def scaled(self, factor: float) -> "PodSection":
+        """The section with its width, height and corner radius multiplied by `factor`."""
+        return PodSection(self.half_width_m * factor, self.half_height_m * factor, self.corner_radius_m * factor)
+
     def inset(self, d_m: float) -> "PodSection":
         """The section `d_m` inside this one (a skin's thickness, a web); empty when nothing is left."""
         half_width, half_height = self.half_width_m - d_m, self.half_height_m - d_m
@@ -124,10 +128,11 @@ class PodShape:
 
     @property
     def is_round(self) -> bool:
-        return self._full_section.is_round
+        return self.full_section.is_round
 
     @property
-    def _full_section(self) -> PodSection:
+    def full_section(self) -> PodSection:
+        """The constant section's cross-section."""
         return PodSection(0.5 * self.width_m, 0.5 * self.height_m, self.corner_radius_m)
 
     @property
@@ -140,11 +145,11 @@ class PodShape:
         """The diameter of the circle of the full section's area."""
         if self.is_round:
             return self.width_m
-        return math.sqrt(4.0 * self._full_section.area_m2 / math.pi)
+        return math.sqrt(4.0 * self.full_section.area_m2 / math.pi)
 
     @property
     def wetted_area_m2(self) -> float:
-        return self._full_section.perimeter_m * self.length_m * POD_WETTED_FACTOR
+        return self.full_section.perimeter_m * self.length_m * POD_WETTED_FACTOR
 
     def section_at(self, x_m: float) -> PodSection:
         """The section `x_m` aft of the nose: the full one scaled by `POD_PROFILE`; empty outside the pod."""
@@ -152,8 +157,7 @@ class PodShape:
         if not 0.0 <= fraction <= 1.0:
             return EMPTY_SECTION
         scale: float = float(np.interp(fraction, _PROFILE_STATIONS, _PROFILE_SCALES))
-        full: PodSection = self._full_section
-        return PodSection(full.half_width_m * scale, full.half_height_m * scale, full.corner_radius_m * scale)
+        return self.full_section.scaled(scale)
 
     def corners_between(self, x0_m: float, x1_m: float) -> list[float]:
         """The profile's break stations strictly inside (x0, x1): the section changes linearly between them."""

@@ -13,7 +13,6 @@ from src.schemas.components import SelectedBOM
 from src.schemas.payload_mount import is_internal_mount, mount_has_window, mount_of
 from src.tools.aero_cad import mass_properties as mp
 from src.tools.aero_cad.layout import (  # noqa: F401  (NOSE_BAY_START_FRACTION re-exported)
-    FUSELAGE_CONSTANT_SECTION,
     NOSE_BAY_START_FRACTION,
     AircraftLayout,
 )
@@ -83,7 +82,7 @@ def chin_payload(bom: SelectedBOM, layout: AircraftLayout) -> PlacedComponent:
     # PHASE B SEAM: the external turret placement replaces this
     p = bom.built_payload
     x: float = NOSE_BAY_START_FRACTION * layout.fuselage_length_m + p.length_m / 2
-    z: float = -layout.fuselage_diameter_m / 2 + p.height_m / 2  # chin turret: flush with the belly
+    z: float = -layout.pod.height_m / 2 + p.height_m / 2  # chin turret: flush with the belly
     return PlacedComponent("payload", "box", p.mass_kg, (p.length_m, p.width_m, p.height_m), (x, 0.0, z), False)
 
 
@@ -106,9 +105,9 @@ def _longest_free_run_m(blocked: Sequence[Band], x0: float, x1: float) -> float:
 def internal_payload_stations(length_m: float, layout: AircraftLayout) -> list[float]:
     """Candidate centre x of an internal payload `length_m` long, nearest the constant section's centre first: the
     centre and PAYLOAD_SCAN_POINTS stations spread over the section with COMPONENT_GAP_M kept at its ends. Only the
-    centre when the payload is longer than the section (fits_radially / containment report it)."""
+    centre when the payload is longer than the section (fits_section / containment report it)."""
     gap: float = COMPONENT_GAP_M
-    x0, x1 = (f * layout.fuselage_length_m for f in FUSELAGE_CONSTANT_SECTION)
+    x0, x1 = layout.pod.constant_section_m
     centre, half = (x0 + x1) / 2, length_m / 2
     lo, hi = x0 + gap + half, x1 - gap - half
     if hi < lo:
@@ -125,7 +124,7 @@ def internal_payload_x_m(length_m: float, layout: AircraftLayout, keep_clear: Se
     a gap and leaves a free run of at least `reserve_m` (the sliders' run), else the first clear one, else the first
     station (it does not fit: the collision count reports it)."""
     gap: float = COMPONENT_GAP_M
-    x0, x1 = (f * layout.fuselage_length_m for f in FUSELAGE_CONSTANT_SECTION)
+    x0, x1 = layout.pod.constant_section_m
     half: float = length_m / 2
     candidates = internal_payload_stations(length_m, layout) if stations is None else list(stations)
     bands: list[Band] = [(o.x_min - gap, o.x_max + gap) for o in keep_clear if o.is_internal]

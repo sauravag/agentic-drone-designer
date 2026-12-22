@@ -107,8 +107,9 @@ class _Search:
                  settings: FabricationSettings = DEFAULT_FABRICATION) -> None:
         self.sizing, self.bom, self.analyse, self.settings = sizing, bom, analyse, settings
         # R23: one pod for aero and kit; its growth cap anchored where the host kit/mass closure froze it (Task 15)
-        self.min_diameter: float = kit_fuselage_diameter_m(sizing, bom, settings, anchor_m=sizing.kit_pod_anchor_m)
-        self.min_length: float = required_fuselage_length_m(sizing, bom, max(self.min_diameter, sizing.fuselage_diameter_m))
+        diameter: float = kit_fuselage_diameter_m(sizing, bom, settings, anchor_m=sizing.kit_pod_anchor_m)
+        self.min_pod: PodShape = PodShape.round_pod(
+            diameter, required_fuselage_length_m(sizing, bom, max(diameter, sizing.fuselage_diameter_m)))
         self.evaluated: dict[float, BalancedDesign | None] = {}
         self.retried: dict[float, BalancedDesign | None] = {}  # a section-break station's answer: its retry design
         self.best: BalancedDesign | None = None
@@ -146,7 +147,7 @@ class _Search:
         self.reasons[type(exc).__name__] = str(exc)
 
     def _layout(self, station: float) -> AircraftLayout:
-        return layout_from_sizing(self.sizing, station, PodShape.round_pod(self.min_diameter, self.min_length),
+        return layout_from_sizing(self.sizing, station, self.min_pod,
                                   propeller_diameter_m=self.bom.cruise_propeller.diameter_m)
 
     def _clear_station_near(self, station: float) -> Optional[float]:
@@ -310,8 +311,6 @@ def _infeasibility(search: _Search) -> str:
         causes.append(f"the OpenVSP OML is not watertight ({search.reasons[OmlNotWatertightError.__name__]})")
     if PusherBoomClearanceError.__name__ in search.reasons:
         causes.append(f"pusher boom clearance ({search.reasons[PusherBoomClearanceError.__name__]})")
-    if OmlNotWatertightError.__name__ in search.reasons:
-        causes.append(f"OML not trimmed ({search.reasons[OmlNotWatertightError.__name__]})")
     return "; ".join(causes) or "no station evaluated"
 
 

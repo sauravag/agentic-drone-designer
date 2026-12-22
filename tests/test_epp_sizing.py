@@ -4,6 +4,8 @@ import importlib.util
 import math
 import sys
 from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -13,8 +15,8 @@ from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.tools.fabrication.tubes import load_cases, tube_ratio, wing_gust_torques
 from src.tools.fabrication.wing_stiffness import wing_stiffness
 from src.tools.sizing import aero_model
-from src.tools.sizing.aero_model import (EPP_SURFACE_DRAG_FACTOR, MISC_DRAG_FACTOR, parasite_drag_coefficient,
-                                         surface_drag_factor, with_surface_drag_factor)
+from src.tools.sizing.aero_model import (EPP_SURFACE_DRAG_FACTOR, MISC_DRAG_FACTOR, corner_drag_factor,
+                                         parasite_drag_coefficient, surface_drag_factor, with_surface_drag_factor)
 from src.tools.sizing.epp_mass import (FOAM_VOLUME_FACTOR, EppFoam, airfoil_thickness_ratio, epp_block_mass_kg,
                                        epp_surface_mass_kg, epp_tail_spar_mass_kg, epp_wing_spar_mass_kg,
                                        tail_panel_inputs, wing_spar_inputs)
@@ -267,7 +269,7 @@ def _builder(monkeypatch: pytest.MonkeyPatch, fake: _FakeVsp):
 
     monkeypatch.setattr(builder, "vsp", fake)
     model = builder.VspModel(wing="W1", tail_controls=(("elevator", "HTail"), ("rudder", "VTail")),
-                             tail_ids=("H1", "V1"))
+                             tail_ids=("H1", "V1"), fuselage="F1")
     return builder, model, builder.FlightCondition(0.0, 20.0, 1.2, 0.06, 5e5, 0.0, 0.0)
 
 
@@ -278,6 +280,39 @@ def test_drag_factor_applied_in_vspaero_parasite_build_up(monkeypatch: pytest.Mo
     assert base == pytest.approx(0.0206)
     # the wing and both tails get the same 1.15 (rows matched by geom ID); the pod and boom are untouched
     assert foam - base == pytest.approx(0.15 * (0.0121 + 0.0020 + 0.0018))
+
+
+def test_parasite_drag_carries_the_corner_factor_on_the_fuselage_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    builder, model, cond = _builder(monkeypatch, _FakeVsp())
+    base = builder.parasite_cd0(model, cond)
+    assert builder.parasite_cd0(model, cond, pod_factor=1.0) == base  # a round pod: to the last bit
+    assert builder.parasite_cd0(model, cond, pod_factor=1.04) - base == pytest.approx(0.04 * 0.0042)
+    both = builder.parasite_cd0(model, cond, EPP_WING, pod_factor=1.04)
+    assert both - base == pytest.approx(0.15 * (0.0121 + 0.0020 + 0.0018) + 0.04 * 0.0042)
+
+
+def test_a_corner_factor_without_a_fuselage_row_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    builder, model, cond = _builder(monkeypatch, _FakeVsp())
+    with pytest.raises(builder.AeroAnalysisError, match="no CD0 row"):
+        builder.parasite_cd0(replace(model, fuselage="F9"), cond, pod_factor=1.04)
+
+
+@pytest.mark.parametrize("pod", [PodShape.round_pod(0.12, 0.68), PodShape.flat(0.116, 0.097, 0.68)])
+def test_the_analysis_gives_the_openvsp_drag_the_pods_own_corner_factor(
+        pod: PodShape, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The factor sizing uses (`corner_drag_factor`), so the L/D gate compares like with like."""
+    builder, model, cond = _builder(monkeypatch, _FakeVsp())
+    given: list[float] = []
+    monkeypatch.setattr(builder, "build_model", lambda *_: model)
+    monkeypatch.setattr(builder, "export_oml", lambda *_: (Path("oml.vsp3"), Path("oml.step")))
+    monkeypatch.setattr(builder, "flight_condition", lambda *_: cond)
+    monkeypatch.setattr(builder, "run_vspaero", lambda *_: (None, None))
+    monkeypatch.setattr(builder, "derive_stability", lambda *_: None)
+    monkeypatch.setattr(builder, "parasite_cd0", lambda *_, pod_factor: given.append(pod_factor) or 0.02)
+    layout = SimpleNamespace(pod=pod, wing_station=0.3)
+    sizing = SimpleNamespace(launch_method="runway", wing_material=EPP_WING, cl_cruise=0.5)
+    builder.analyse_layout(layout, sizing, 0.0, tmp_path)
+    assert given == [corner_drag_factor(pod)]
 
 
 def test_vspaero_parasite_refuses_a_result_without_the_wing_row(monkeypatch: pytest.MonkeyPatch) -> None:

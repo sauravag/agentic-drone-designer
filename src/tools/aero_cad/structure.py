@@ -37,7 +37,7 @@ class WingStructure:
 
 def rib_stations(layout: AircraftLayout) -> tuple[float, ...]:
     """Spanwise rib positions from the fuselage side wall to the tip, every RIB_PITCH_M."""
-    root: float = layout.fuselage_diameter_m / 2
+    root: float = layout.pod.width_m / 2
     span: float = layout.wing.semi_span_m - root
     if span <= 0:
         raise ValueError(f"wing semi-span {layout.wing.semi_span_m:.3f} m does not clear the fuselage")

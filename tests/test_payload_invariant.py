@@ -115,7 +115,7 @@ def test_every_internal_catalogue_payload_fits(invariant_designs: dict, case: st
     item, hybrid = _placed(sizing, bom, layout)
     x0, x1 = _section(layout)
     assert item.is_internal and item.name == "payload"
-    assert components.fits_radially(item, layout), "radial"
+    assert components.fits_section(item, layout), "radial"
     assert x0 <= item.x_min and item.x_max <= x1, f"axial: [{item.x_min:.4f}, {item.x_max:.4f}] in [{x0:.4f}, {x1:.4f}]"
     assert all(_x_clear(item, part) for part in hybrid), "x-clear of the hybrid stack"
     room: float = _longest_room_m([item, *hybrid], x0, x1)

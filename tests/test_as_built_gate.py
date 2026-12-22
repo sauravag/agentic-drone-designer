@@ -295,10 +295,11 @@ def test_the_cad_gear_follows_the_cads_own_gear_geometry_not_sizings() -> None:
 
     from src.tools.fabrication.kit_mass import residual_gear_item
     from src.tools.gear import GearGeometry, gear_mass_kg
+    from src.tools.sizing.pod_shape import PodShape
 
     sizing = matched_g1()[0]
     taller = GearGeometry(kind="tricycle", contacts=(), leg_height_m=0.12, base_leg_height_m=0.10)
-    layout = SimpleNamespace(fuselage_length_m=0.9, fuselage_diameter_m=0.15)
+    layout = SimpleNamespace(pod=PodShape.round_pod(0.15, 0.9))
     item = residual_gear_item(sizing, layout, taller)  # type: ignore[arg-type]
     assert item is not None
     assert item.mass_kg == pytest.approx(gear_mass_kg(taller, sizing.airframe_topology, sizing.mtow_kg))
