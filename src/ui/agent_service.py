@@ -223,10 +223,15 @@ def _host_closed_mtow_kg(view: AgentRunView, req: OperationalRequirements, sizin
     return evaluate_as_run(req, view.design_assumptions, view.sizing_overrides, view.fabrication, db_path).mtow_kg
 
 
+def _texts(value: object) -> list[str]:
+    """The strings in a list read from critic_log.json; anything else in a damaged file is left out."""
+    return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
+
+
 def _critic_line(entry: dict[str, Any]) -> str:
     """One critic pass for the chat briefing: iteration, failed gates, knob changes."""
-    failed = ", ".join(entry.get("failed", [])) or "none"
-    changes = "; ".join(entry.get("changes", [])) or "none"
+    failed = ", ".join(_texts(entry.get("failed"))) or "none"
+    changes = "; ".join(_texts(entry.get("changes"))) or "none"
     return f"iteration {iteration_label(entry)}: failed {failed}; changes {changes}"
 
 

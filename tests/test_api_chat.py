@@ -6,12 +6,14 @@ import threading
 import pytest
 
 from src.agent.agent_schemas import DesignerTurn
+from src.agent.design_chat import ChatMessage
 from src.api import chat_service
 from src.api.chat_payload import CHAT_NEEDS_DESIGN, CHAT_RUN_ACTIVE
 from src.api.chat_service import ChatGate
 from src.api.limits import CHAT_CALLS_PER_MINUTE, RateLimiter
 from src.api.routes_chat import BLANK_QUESTION, CHAT_BUSY_MESSAGE
 from src.ui import agent_service
+from src.ui.chat_store import CHAT_MAX_BYTES, append_chat, read_chat_history
 from src.ui.chat_text import CHAT_FAILURE, LLM_FAILURE, MAX_MESSAGE_CHARS, SAVE_FAILURE
 from tests.agent_fakes import ScriptedLLM
 from tests.api_helpers import copy_run
@@ -176,10 +178,52 @@ def test_a_save_failure_still_answers_with_a_warning(chat_client, monkeypatch):
     def full_disk(*_args, **_kwargs):
         raise OSError("disk full")
 
-    monkeypatch.setattr(chat_service, "write_chat", full_disk)
+    monkeypatch.setattr(chat_service, "append_chat", full_disk)
     response = _ask(client, copy)
     assert response.status_code == 200 and response.json()["warning"] == SAVE_FAILURE
     assert [entry["role"] for entry in response.json()["chat"]] == ["designer", "agent"]
+
+
+def _saving_during_the_answer(monkeypatch, save):
+    real = agent_service.chat
+
+    def answer_while_streamlit_saves(*args):
+        reply = real(*args)
+        save()
+        return reply
+
+    monkeypatch.setattr(agent_service, "chat", answer_while_streamlit_saves)
+
+
+def test_a_turn_saved_by_streamlit_while_the_answer_is_written_is_kept(chat_client, monkeypatch):
+    client, copy, _llm = chat_client
+    streamlit = (ChatMessage(role="designer", text="streamlit q"), ChatMessage(role="agent", text="streamlit a"))
+    _saving_during_the_answer(monkeypatch, lambda: append_chat(copy, copy.name, streamlit))
+    body = _ask(client, copy, "web q").json()
+    saved = [m.text for m in read_chat_history(copy)]
+    assert saved[:3] == ["streamlit q", "streamlit a", "web q"] and len(saved) == 4
+    assert saved[3].startswith(TURN.message)  # the engine adds its what-if notes
+    assert [entry["text"] for entry in body["chat"]] == saved and body["warning"] is None
+
+
+def test_a_chat_that_outgrows_its_cap_during_the_answer_is_answered_and_left_alone(chat_client, monkeypatch):
+    client, copy, _llm = chat_client
+    path = copy / "design_chat.json"
+    _saving_during_the_answer(monkeypatch, lambda: path.write_text(" " * (CHAT_MAX_BYTES + 1)))
+    response = _ask(client, copy)
+    assert response.status_code == 200 and response.json()["warning"] == SAVE_FAILURE
+    assert path.stat().st_size == CHAT_MAX_BYTES + 1
+
+
+@pytest.mark.parametrize("damage", [{"failed": [None, 7, "reserve"], "changes": None}, {"failed": 3, "changes": [{}]},
+                                    {"gates": [{"name": ["a"], "passed": False}, {"name": {}, "passed": True}]}])
+def test_a_damaged_critic_log_breaks_neither_the_run_nor_a_question(chat_client, damage):
+    client, copy, _llm = chat_client
+    path = copy / "critic_log.json"
+    log = json.loads(path.read_text()) if path.exists() else [{}]
+    path.write_text(json.dumps([{**log[-1], **damage}]))
+    assert client.get(f"/api/runs/{copy.name}").status_code == 200
+    assert _ask(client, copy).status_code == 200
 
 
 def test_hostile_text_comes_back_verbatim(chat_client, monkeypatch):
