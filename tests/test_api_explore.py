@@ -20,6 +20,7 @@ from src.ui import agent_service
 from src.ui.agent_service import AgentRunView
 from src.ui.examples import G1_ELECTRIC_FW
 from src.ui.explore_store import EXPLORE_FILE, EXPLORE_MAX_BYTES
+from src.ui.option_guard import MAX_OPTIONS
 from src.ui.option_text import (ALTERNATIVES_HEADING, CLOSING_HEADING, EXPLORE_FAILURE, NO_ALTERNATIVES,
                                 NONE_CLOSE_HEADING, OTHERS_HEADING)
 from src.ui.presenters import form_defaults
@@ -97,7 +98,7 @@ def test_explore_answers_saves_and_shows_in_the_run_json(explore_client):
     assert response.status_code == 200
     body = response.json()
     assert set(body) == {"options", "warning", "spoken"} and body["warning"] is None
-    assert body["spoken"] == "Alternatives checked: 2 that close, 1 that do not."
+    assert body["spoken"] == "Alternatives checked: 2 that close, 1 that does not."
     panel = body["options"]["alternatives"]
     assert panel["heading"] == ALTERNATIVES_HEADING and panel["empty"] is None
     assert [card["title"] for card in panel["cards"]] == [
@@ -331,12 +332,33 @@ def test_a_save_failure_still_answers_with_a_warning(explore_client, monkeypatch
     assert len(response.json()["options"]["alternatives"]["cards"]) == 2 and "disk full" in caplog.text
 
 
-def test_an_option_with_nan_is_left_out_of_the_answer_and_the_file(explore_client, monkeypatch):
+def test_an_option_with_nan_is_left_out_of_the_answer_and_the_file(explore_client, monkeypatch, caplog):
     client, copy = explore_client
     monkeypatch.setattr(agent_service, "explore", lambda *_args: (_closing(saved=math.nan), _failing()))
     body = _explore(client, copy).json()
     assert body["options"]["alternatives"]["cards"] == [] and body["warning"] == SAVE_FAILED
     assert not (copy / EXPLORE_FILE).exists()
+    (skipped,) = _skip_warnings(caplog)
+    assert EXPLORE_FILE not in skipped.getMessage() and "explorer" in skipped.getMessage()  # no file was damaged
+
+
+def test_found_but_damaged_alternatives_are_not_counted_as_zero(explore_client, monkeypatch):
+    client, copy = explore_client
+    monkeypatch.setattr(agent_service, "explore", lambda *_args: (_closing(saved=math.nan),))
+    body = _explore(client, copy).json()
+    assert body["options"]["alternatives"] is None
+    assert body["spoken"] == "Alternatives were found but cannot be shown; details are in the server log."
+
+
+@pytest.mark.parametrize("found, spoken", [
+    ((_failing(TIME_BUDGET_REASON),), "0 that close, 0 that do not, 1 not checked."),
+    ((_closing(), _failing()), "1 that closes, 1 that does not."),
+    ((_closing(), _closing(1.0), _failing(), _failing(), _failing(TIME_BUDGET_REASON), _failing(TIME_BUDGET_REASON)),
+     "2 that close, 2 that do not, 2 not checked.")])
+def test_an_unchecked_option_is_not_spoken_as_failing(explore_client, monkeypatch, found, spoken):
+    client, copy = explore_client
+    monkeypatch.setattr(agent_service, "explore", lambda *_args: found)
+    assert _explore(client, copy).json()["spoken"] == f"Alternatives checked: {spoken}"
 
 
 GOOD = _closing().to_json()
@@ -367,7 +389,7 @@ def _write_closure(copy, options):
 
 
 def _skip_warnings(caplog):
-    return [record for record in caplog.records if "cannot be shown" in record.getMessage()]
+    return [record for record in caplog.records if "cannot be used" in record.getMessage()]
 
 
 @pytest.mark.parametrize("damage", DAMAGE.values(), ids=DAMAGE.keys())
@@ -381,13 +403,7 @@ def test_a_damaged_option_is_skipped_and_the_run_opens(explore_client, caplog, d
     assert len(warnings) == 1 and EXPLORE_FILE in warnings[0].getMessage() and " 1 (" in warnings[0].getMessage()
 
 
-# Not damage to a closure card: run_folder drops non-objects and the card shows no savings. A lone surrogate already
-# breaks the run's record, as NaN in options.json does (preflight M4: out of scope).
-CLOSURE_DAMAGE = {name: option for name, option in DAMAGE.items()
-                  if name not in ("not_an_object", "text_saving", "huge_saving", "lone_surrogate")}
-
-
-@pytest.mark.parametrize("damage", CLOSURE_DAMAGE.values(), ids=CLOSURE_DAMAGE.keys())
+@pytest.mark.parametrize("damage", DAMAGE.values(), ids=DAMAGE.keys())
 def test_a_damaged_closure_option_is_skipped_and_the_run_opens(explore_client, caplog, damage):
     client, copy = explore_client
     _write_closure(copy, [damage, GOOD])
@@ -396,7 +412,7 @@ def test_a_damaged_closure_option_is_skipped_and_the_run_opens(explore_client, c
     assert len(panel["cards"]) == 1 and panel["heading"] == CLOSING_HEADING and panel["others"] == []
     assert len(_skip_warnings(caplog)) == 1
     fixes = client.get(f"/api/runs/{copy.name}").json()["summary"]["verdict"]["fixes"]
-    assert "Endurance (h) 2 → 1.5" in fixes and not any("NaN" in fix or "Infinity" in fix for fix in fixes)
+    assert fixes == ["Endurance (h) 2 → 1.5"]  # the same usable options as the cards
 
 
 def test_nan_in_explore_json_is_skipped(explore_client):
@@ -407,6 +423,72 @@ def test_nan_in_explore_json_is_skipped(explore_client):
     assert text.count("NaN") == 2
     (copy / EXPLORE_FILE).write_text(text)
     assert len(_options(client, copy)["alternatives"]["cards"]) == 1
+
+
+def _nested(depth):
+    value = 1
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+GOOD_TEXT = json.dumps(GOOD)
+# Valid JSON text (as Python reads it) that a response cannot carry, or could not on another FastAPI version.
+UNSENDABLE = {"nan": GOOD_TEXT.replace('"relative_change": 0.25', '"relative_change": NaN'),
+              "nan_mass": GOOD_TEXT.replace('"mtow_kg": 2.5', '"mtow_kg": NaN'),
+              "overflow": GOOD_TEXT.replace('"relative_change": 0.25', '"relative_change": 1e999'),
+              "surrogate": json.dumps({**GOOD, "lever": "\ud800"}),
+              "surrogate_key": json.dumps({**GOOD, "\ud800": 1}),
+              **{f"nested_{depth}": json.dumps({**GOOD, "lever": _nested(depth)}) for depth in (245, 250, 253, 300)}}
+
+
+@pytest.mark.parametrize("name", ["options.json", EXPLORE_FILE])
+@pytest.mark.parametrize("text", UNSENDABLE.values(), ids=UNSENDABLE.keys())
+def test_an_option_that_cannot_be_sent_is_dropped_everywhere(explore_client, caplog, monkeypatch, name, text):
+    """The run opens, its record and zip hold only the good option, and the log says so once."""
+    client, copy = explore_client
+    assert text != GOOD_TEXT
+    options = f"[{GOOD_TEXT}, {text}]"
+    if name == EXPLORE_FILE:
+        (copy / name).write_text(f'{{"options": {options}}}')
+        panel = _options(client, copy)["alternatives"]
+    else:
+        _write_closure(copy, [])
+        (copy / name).write_text(options)
+        body = client.get(f"/api/runs/{copy.name}")
+        assert body.status_code == 200, body.text
+        panel = body.json()["options"]["closure"]
+        assert body.json()["record"]["options"] == [GOOD]
+        assert client.get(f"/api/runs/{copy.name}/archive").status_code == 200
+    assert len(panel["cards"]) == 1
+    (warning,) = _skip_warnings(caplog)
+    assert name in warning.getMessage() and " 1 (" in warning.getMessage()
+
+
+@pytest.mark.parametrize("name", ["options.json", EXPLORE_FILE])
+def test_a_file_with_a_flood_of_entries_costs_one_short_log_line(explore_client, caplog, name):
+    client, copy = explore_client
+    entries = [GOOD, *[7] * 300_000]
+    _write_closure(copy, entries) if name == "options.json" else _write_alternatives(copy, entries)
+    text = json.dumps(entries, separators=(",", ":"))
+    (copy / name).write_text(text if name == "options.json" else f'{{"options":{text}}}')
+    options = _options(client, copy)
+    assert len(options["closure" if name == "options.json" else "alternatives"]["cards"]) == 1
+    (warning,) = _skip_warnings(caplog)
+    assert "300001" in warning.getMessage() and len(warning.getMessage()) < 600
+
+
+def test_no_more_than_the_cap_is_shown_from_a_file(explore_client):
+    client, copy = explore_client
+    _write_alternatives(copy, [GOOD] * (MAX_OPTIONS + 50))
+    assert len(_options(client, copy)["alternatives"]["cards"]) == MAX_OPTIONS == 100
+
+
+def test_an_oversized_options_json_is_ignored_and_the_run_opens(explore_client):
+    client, copy = explore_client
+    _write_closure(copy, [GOOD])
+    (copy / "options.json").write_text(json.dumps([GOOD]) + " " * EXPLORE_MAX_BYTES)
+    assert _options(client, copy)["closure"] is None
 
 
 def test_a_file_of_only_damaged_options_does_not_claim_nothing_was_found(explore_client):

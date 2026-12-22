@@ -30,6 +30,7 @@ from src.schemas.requirements import OperationalRequirements
 from src.schemas.retired_payloads import LIDAR_REMOVED_NOTE, bom_names_retired, requirements_name_retired
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, RunLineage, SizingOutput
 from src.ui.agent_service import STATUS_ERROR, AgentRunView
+from src.ui.option_guard import OPTIONS_MAX_BYTES, usable_options
 from src.ui.results_summary import VERDICT_LABELS
 
 logger = logging.getLogger(__name__)
@@ -203,7 +204,21 @@ def load_stage(run_dir: Path, name: str, model: type[_Model], path_fields: tuple
         return None
 
 
+def readable_options(path: Path, raw: list[Any]) -> tuple[dict[str, Any], ...]:
+    """The usable options of the list read from `path`; what is left out is logged once per file version."""
+    options, problem = usable_options(raw)
+    if problem:
+        warn_once(path, "%s holds options that cannot be used; skipping %s", path, problem, kind="options")
+    return options
+
+
 # ------------------------------------------------------------- the run view ---
+def _closure_options(run_dir: Path) -> tuple[dict[str, Any], ...]:
+    """The options the explorer saved with the run, so its record, zip, chat, verdict and cards all use the same."""
+    raw = read_json(run_dir / OPTIONS_FILE, OPTIONS_MAX_BYTES)
+    return readable_options(run_dir / OPTIONS_FILE, raw) if isinstance(raw, list) else ()
+
+
 def _requirements(run_dir: Path) -> OperationalRequirements:
     data = read_json(run_dir / REQUIREMENTS_FILE)
     if not isinstance(data, dict):
@@ -326,7 +341,7 @@ def load_run_view(run_dir: Path) -> AgentRunView:
                             or DEFAULT_ASSUMPTIONS),
         fabrication=fabrication or DEFAULT_FABRICATION, fabrication_recorded=fabrication is not None,
         explorer_mode=_optional_text(facts.get("explorer_mode")) or "none",
-        options=_dicts(read_json(run_dir / OPTIONS_FILE)),
+        options=_closure_options(run_dir),
         options_explanation=_optional_text(facts.get("options_explanation")),
         explorer_note=_optional_text(facts.get("explorer_note")), lineage=_lineage(facts),
         cost=load_stage(run_dir, "cost.json", CostEstimate), sizing_overrides=_overrides(facts),

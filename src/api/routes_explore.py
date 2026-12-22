@@ -22,7 +22,8 @@ from src.api.run_gate import RunGate, submit_gated
 from src.ui import agent_service
 from src.ui.agent_service import AgentRunView
 from src.ui.explore_store import write_explored
-from src.ui.option_text import EXPLORE_FAILURE, NO_ALTERNATIVES
+from src.ui.option_guard import is_usable
+from src.ui.option_text import EXPLORE_FAILURE, NO_ALTERNATIVES, unevaluated
 
 logger: Final[logging.Logger] = logging.getLogger(__name__)
 router = APIRouter()
@@ -31,7 +32,8 @@ EXPLORE_RUN_ACTIVE: Final[str] = "This run is still being designed; explore it o
 EXPLORE_BUSY: Final[str] = "Alternatives are already being checked. Try again when that finishes."
 EXPLORE_NEEDS_CONVERGED: Final[str] = "Alternatives need a design that works."
 SAVE_FAILED: Final[str] = "The alternatives could not be saved to the run folder; details are in the server log."
-SPOKEN: Final[str] = "Alternatives checked: {closing} that close, {failing} that do not."
+SPOKEN: Final[str] = "Alternatives checked: {counts}."
+SPOKEN_DAMAGED: Final[str] = "Alternatives were found but cannot be shown; details are in the server log."
 
 
 @dataclass(frozen=True)
@@ -58,11 +60,17 @@ def explore_and_save(run_dir: Path, view: AgentRunView, db_path: Path) -> Explor
 
 
 def _spoken(explored: Explored, panel: Optional[dict[str, Any]]) -> str:
-    """The result in one sentence, for the page's status region."""
+    """The result in one sentence, for the page's status region. An option the time budget cut was never checked, so
+    it is not counted as failing."""
     if not explored.options:
         return NO_ALTERNATIVES
-    shown = panel or {"cards": [], "others": []}
-    return SPOKEN.format(closing=len(shown["cards"]), failing=len(shown["others"]))
+    if panel is None:
+        return SPOKEN_DAMAGED
+    unchecked = sum(unevaluated(option) for option in explored.options if is_usable(option))
+    closing, failing = len(panel["cards"]), len(panel["others"]) - unchecked
+    counts = [f"{closing} that {'closes' if closing == 1 else 'close'}",
+              f"{failing} that {'does' if failing == 1 else 'do'} not"]
+    return SPOKEN.format(counts=", ".join([*counts, f"{unchecked} not checked"] if unchecked else counts))
 
 
 @router.post("/api/runs/{run_id}/explore")

@@ -8,10 +8,11 @@ from pathlib import Path
 from typing import Any, Final, Mapping, Optional, Sequence
 
 from src.fs_atomic import write_text_atomic
-from src.ui.run_folder import read_json, warn_once
+from src.ui.option_guard import OPTIONS_MAX_BYTES
+from src.ui.run_folder import read_json, readable_options, warn_once
 
 EXPLORE_FILE: Final[str] = "explore.json"
-EXPLORE_MAX_BYTES: Final[int] = 1024 * 1024  # about ten options of 2 KB each: anything near this is not one of ours
+EXPLORE_MAX_BYTES: Final[int] = OPTIONS_MAX_BYTES
 
 
 def write_explored(run_dir: Path, run_id: str, options: Sequence[Mapping[str, Any]]) -> None:
@@ -21,16 +22,15 @@ def write_explored(run_dir: Path, run_id: str, options: Sequence[Mapping[str, An
 
 
 def read_explored(run_dir: Path) -> Optional[tuple[dict[str, Any], ...]]:
-    """The saved options: None when the run was never explored or the file cannot be read, () when nothing was found.
-
-    An entry that is not an object reads as {}: the option builder skips it by position, and a file holding only
-    damaged entries is never mistaken for "nothing found"."""
+    """The saved options that can be used: () when nothing was found, None when the run was never explored, the file
+    cannot be read or every option in it is damaged (which must not read as "nothing found")."""
     path = run_dir / EXPLORE_FILE
     data = read_json(path, EXPLORE_MAX_BYTES)
     if data is None:
         return None
-    options = data.get("options") if isinstance(data, dict) else None
-    if not isinstance(options, list):
+    raw = data.get("options") if isinstance(data, dict) else None
+    if not isinstance(raw, list):
         warn_once(path, "%s in %s has no options list; ignoring it", EXPLORE_FILE, run_dir, kind="no-options")
         return None
-    return tuple(option if isinstance(option, dict) else {} for option in options)
+    options = readable_options(path, raw)
+    return options if options or not raw else None

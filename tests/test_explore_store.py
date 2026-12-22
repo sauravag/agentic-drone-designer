@@ -9,7 +9,9 @@ from src.ui import explore_store
 from src.ui.explore_store import EXPLORE_FILE, EXPLORE_MAX_BYTES, read_explored, write_explored
 
 RUN_ID = "20261222T000001Z-store"
-OPTIONS = [{"lever": "endurance", "closes": True}, {"lever": "propulsion", "closes": False}]
+CHANGE = {"label": "x", "requirements": {"endurance_hours": 1.0}, "assumptions": {}, "knobs": {}}
+OPTIONS = [{"closes": True, "change": CHANGE, "result": {"mtow_kg": 2.5, "dod_group": 1}},
+           {"closes": False, "change": CHANGE, "result": {"reason": "too heavy"}}]
 
 
 def test_what_is_written_is_read_back_in_order(tmp_path):
@@ -61,10 +63,15 @@ def test_a_link_or_a_fifo_is_never_opened(tmp_path):
     assert read_explored(tmp_path) is None
 
 
-def test_an_entry_that_is_not_an_object_keeps_its_position(tmp_path):
-    """Dropped, a file of nothing but damaged entries would read as "nothing found", which nobody checked."""
-    (tmp_path / EXPLORE_FILE).write_text(json.dumps({"options": [7, OPTIONS[0], None]}))
-    assert read_explored(tmp_path) == ({}, OPTIONS[0], {})
+def test_only_usable_options_are_read(tmp_path):
+    (tmp_path / EXPLORE_FILE).write_text(json.dumps({"options": [7, OPTIONS[0], None, {}]}))
+    assert read_explored(tmp_path) == (OPTIONS[0],)
+
+
+def test_a_file_of_only_damaged_options_reads_as_never_explored(tmp_path):
+    """Not as "nothing found", which nobody checked."""
+    (tmp_path / EXPLORE_FILE).write_text(json.dumps({"options": [7, {}]}))
+    assert read_explored(tmp_path) is None
 
 
 def test_a_file_without_an_options_list_is_warned_about_once(tmp_path, caplog):
