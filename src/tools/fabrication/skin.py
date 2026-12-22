@@ -42,6 +42,16 @@ def revolved(points: Sequence[tuple[float, float]]) -> bd.Solid:
     return bd.Solid.revolve(face, FULL_TURN_DEG, bd.Axis.X)
 
 
+def ruled_loft(sections: Sequence[bd.Vertex | bd.Wire]) -> bd.Solid:
+    """The ruled solid through `sections` (wires; a point may close either end): `Solid.loft` (build123d 0.14, where
+    `Solid.make_loft` is deprecated and delegates to it), or `Solid.make_loft` where `loft` does not exist yet (0.13);
+    the same OCC loft either way."""
+    loft = getattr(bd.Solid, "loft", None)
+    if loft is None:
+        return bd.Solid.make_loft(sections, ruled=True)
+    return loft(sections, ruled=True)
+
+
 def _wire_at(pod: PodShape, x_m: float) -> bd.Wire:
     """The pod's outline standing across the pod at station x."""
     across = bd.Plane(origin=(x_m, 0.0, 0.0), x_dir=(0.0, 1.0, 0.0), z_dir=(1.0, 0.0, 0.0))
@@ -64,7 +74,7 @@ def pod_solid(pod: PodShape) -> bd.Solid:
         return revolved(_radii(pod))
     nose, *breaks, tail = _profile_stations(pod)
     wires = [_wire_at(pod, x) for x in breaks]
-    return bd.Solid.make_loft([bd.Vertex(nose, 0.0, 0.0), *wires, bd.Vertex(tail, 0.0, 0.0)], ruled=True)
+    return ruled_loft([bd.Vertex(nose, 0.0, 0.0), *wires, bd.Vertex(tail, 0.0, 0.0)])
 
 
 def pod_skin(pod: PodShape) -> bd.Shell:

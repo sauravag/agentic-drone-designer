@@ -64,7 +64,7 @@ from src.tools.fabrication.belly_window import VIEW_COLUMN_SUFFIX, BellyWindow, 
 from src.tools.fabrication.fittings import CRUISE_MOTOR_NAME
 from src.tools.fabrication.kit import FoamKind, FoamPart, KitPart, KitUnavailable, TubePart, part_solid, tube_solid
 from src.tools.fabrication.rib_outline import airfoil_face
-from src.tools.fabrication.skin import pod_solid, revolved
+from src.tools.fabrication.skin import pod_solid, revolved, ruled_loft
 from src.tools.fabrication.tubes import FIT_EPS_M, FOAM_CHANNEL_WALL_M, SparPlan, SparSegment, spar_member_at
 from src.tools.fabrication.wing_parts import (
     AILERON_HINGE_FRACTION,
@@ -180,15 +180,6 @@ def _tail_section(surface: PlacedTailSurface) -> SectionAt:
 
 def _polygon(points: Sequence[tuple[float, float]]) -> bd.Wire:
     return bd.Wire.make_polygon([(x, y, 0.0) for x, y in points], close=True)
-
-
-def ruled_loft(wires: Sequence[bd.Wire]) -> bd.Solid:
-    """The ruled solid through `wires`: `Solid.loft` (build123d 0.14, where `Solid.make_loft` is deprecated and
-    delegates to it), or `Solid.make_loft` where `loft` does not exist yet (0.13); the same OCC loft either way."""
-    loft = getattr(bd.Solid, "loft", None)
-    if loft is None:
-        return bd.Solid.make_loft(wires, ruled=True)
-    return loft(wires, ruled=True)
 
 
 def _prism(panel: _Panel, span: tuple[float, float], outline: Outline) -> bd.Solid:
