@@ -23,6 +23,7 @@ STREAMLIT_FREE += ["src.ui.chat_store", "src.ui.chat_text", "src.ui.run_lineage"
 STREAMLIT_FREE += ["src.ui.fcs_rows", "src.ui.results_notes"]
 STREAMLIT_FREE += ["src.api.chat_payload", "src.api.chat_service", "src.api.routes_chat"]
 STREAMLIT_FREE += ["src.ui.payload_form"]
+STREAMLIT_FREE += ["src.ui.option_text"]
 
 
 @pytest.mark.parametrize("module", STREAMLIT_FREE)
@@ -43,6 +44,8 @@ def test_streamlit_modules_reuse_the_moved_names() -> None:
     assert history.RunOrigin is run_lineage.RunOrigin and history.FIRST_RUN is run_lineage.FIRST_RUN
     assert assumptions_panel.GROUPS is assumption_fields.ASSUMPTION_GROUPS
     assert chat_panel.PLACEHOLDER is chat_text.PLACEHOLDER and chat_panel.SAVE_FAILURE is chat_text.SAVE_FAILURE
+    from src.ui import design_loop, option_text
+    assert design_loop.checked_text is option_text.checked_text
     assert chat_panel.NO_LLM_CAPTION == "The design chat needs an LLM (see Describe it in words)"
 
 
