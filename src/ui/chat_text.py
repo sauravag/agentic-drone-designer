@@ -22,6 +22,7 @@ PLACEHOLDER: Final[str] = "Ask about this design, e.g. what would close it while
 CHAT_HEADING: Final[str] = "Design chat"
 SPINNER_TEXT: Final[str] = "Checking what-ifs with sizing + catalog…"
 STRAY_PREFIX: Final[str] = "Warning: numbers in this answer that no solver result backs: "
+REVIEW_CHANGE: Final[str] = "Review this change"  # under a proposal: opens the review, runs nothing
 NO_LLM_SHORT: Final[str] = "The design chat needs an LLM"
 LLM_FAILURE: Final[str] = "The design assistant could not answer: {error}"
 CHAT_FAILURE: Final[str] = "The design chat failed unexpectedly; details are in the server log."

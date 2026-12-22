@@ -24,6 +24,7 @@ STREAMLIT_FREE += ["src.ui.fcs_rows", "src.ui.results_notes"]
 STREAMLIT_FREE += ["src.api.chat_payload", "src.api.chat_service", "src.api.routes_chat"]
 STREAMLIT_FREE += ["src.ui.payload_form"]
 STREAMLIT_FREE += ["src.ui.option_text"]
+STREAMLIT_FREE += ["src.ui.edit_change"]
 
 
 @pytest.mark.parametrize("module", STREAMLIT_FREE)
@@ -46,6 +47,10 @@ def test_streamlit_modules_reuse_the_moved_names() -> None:
     assert chat_panel.PLACEHOLDER is chat_text.PLACEHOLDER and chat_panel.SAVE_FAILURE is chat_text.SAVE_FAILURE
     from src.ui import design_loop, option_text
     assert design_loop.checked_text is option_text.checked_text
+    from src.ui import edit_change, edit_panel, results_panel
+    assert edit_panel.manual_change is edit_change.manual_change and edit_panel._old_text is edit_change.old_text
+    assert design_loop.RERUN_FAILURE is edit_change.RERUN_FAILURE and results_panel.EDIT_LABEL is edit_change.EDIT_LABEL
+    assert chat_panel.REVIEW_CHANGE is chat_text.REVIEW_CHANGE and chat_text.REVIEW_CHANGE == "Review this change"
     assert chat_panel.NO_LLM_CAPTION == "The design chat needs an LLM (see Describe it in words)"
 
 

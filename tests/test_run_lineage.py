@@ -8,9 +8,9 @@ from src.schemas.state import RunLineage
 from src.ui.agent_service import AgentRunView
 from src.ui.change_format import change_text
 from src.ui.run_folder import OriginRecord
-from src.ui.run_lineage import (FORM_FROM_RUN, FROM_EXAMPLE, INPUTS_NOT_RECORDED, RERUN_FROM_RUN, detail_change_text,
-                                form_diff, form_text, lineage_label_text, lineage_text, listing_change_text,
-                                parent_run_id_of, run_ref)
+from src.ui.run_lineage import (FORM_FROM_RUN, FROM_EXAMPLE, INPUTS_NOT_RECORDED, KIT_CHANGED, RERUN_FROM_RUN,
+                                detail_change_text, form_diff, form_text, lineage_label_text, lineage_text,
+                                listing_change_text, parent_run_id_of, run_ref)
 from tests.reference_designs import G1_ELECTRIC_FW
 
 PARENT = "20261213T035849Z-a"
@@ -69,6 +69,21 @@ def test_lineage_text_words_the_change_against_the_parent(run_view: AgentRunView
     lineage = RunLineage(parent_run_id=PARENT, change_set=ENDURANCE, change_source="manual")
     assert lineage_text(lineage, run_view, "#1") == f"{change_text(ENDURANCE, run_view, plain=True)} (from #1, edited)"
     assert lineage_text(lineage, None, "#1") == lineage_label_text(ENDURANCE.label, PARENT, "manual")
+
+
+def test_lineage_says_the_kit_changed(run_view: AgentRunView) -> None:
+    both = RunLineage(parent_run_id=PARENT, change_set=ENDURANCE, change_source="manual",
+                      fabrication_changes=("bed_width_m",))
+    assert KIT_CHANGED == "kit settings changed"
+    assert lineage_text(both, run_view, "#1") == "Endurance (h) 2 → 8; kit settings changed (from #1, edited)"
+
+
+def test_a_kit_only_change_is_said_once(run_view: AgentRunView) -> None:
+    kit_only = ChangeSet.model_validate({"label": "Kit settings: Bed width (mm) 600 → 500", "requirements": {},
+                                         "assumptions": {}, "knobs": {}})
+    lineage = RunLineage(parent_run_id=PARENT, change_set=kit_only, change_source="manual",
+                         fabrication_changes=("bed_width_m",))
+    assert lineage_text(lineage, run_view, "#1") == "Kit settings: Bed width (mm) 600 → 500 (from #1, edited)"
 
 
 def test_form_text_words_each_case(run_view: AgentRunView) -> None:

@@ -31,7 +31,7 @@ Only `LOCKED_FIELDS` and its tests (Tasks 2 and 6) depend on the answer.
 ## Decisions made in this plan (check these)
 
 1. **The server words the review; the browser never converts or composes a change.** The sheet's values go to `review`, which returns the rows and the `ChangeSet`. The client sends that `ChangeSet` back unchanged to run it, as the spec's "`rerun` (ChangeSet + source)" says.
-2. **What the sheet shows is what runs.** `ChangeSet` applies implied values: a new payload model brings its datasheet mass, and leaving the ARK stack keeps a Jetson. Where the sheet disagrees with an implied value, the change states the sheet's value explicitly.
+2. **What the sheet shows is what runs.** `ChangeSet` applies implied values: a new payload model brings its datasheet mass, and leaving the ARK stack keeps a Jetson. Where the sheet disagrees with an implied value, the change states the sheet's value explicitly. One exception, as on a new run: sizing always books a named payload at its datasheet mass and power, so the review adds the engine's own note (`payload_booking_note`) when the sheet states others.
 3. **A kit-only re-run is allowed.** `agent_service.rerun` refuses only when neither the change nor the kit settings differ. Streamlit always sends the parent's kit, so it behaves as before.
 4. **A re-run keeps its parent's depth**, as in Streamlit. The sheet's depth picker is replaced by the depth in words. A run that does not record its depth shows the live picker and Streamlit's caption. If this machine cannot run the parent's depth, the review says why and Re-run is off.
 5. **Proposed knobs** (aspect ratio, tail volumes, fuselage length) are not sheet fields. They appear as number boxes in the main area, only when the proposal has them.
@@ -66,7 +66,7 @@ Only `LOCKED_FIELDS` and its tests (Tasks 2 and 6) depend on the answer.
 
 ## Review Focus
 
-1. **The run differs from the sheet because of an implied value.** Pick a new payload model and type the old mass back, or leave the ARK stack without a Jetson. Expected: the review and the run use what the sheet shows. Task 2, `test_the_sheet_wins_over_implied_values`.
+1. **The run differs from the sheet because of an implied value.** Pick a new payload model and type the old mass back, or leave the ARK stack without a Jetson. Expected: the review and the new run's requirements hold what the sheet shows (sizing still books a named payload at its datasheet, and the review says so). Task 2, `test_the_sheet_wins_over_implied_values`.
 2. **A phantom kit change.** The parent's settings have more digits than the panel shows, or an old run has no `fabrication.json`. Expected: an untouched kit section is never a change, and a run without a record says it uses the defaults. Task 3, `test_untouched_settings_are_the_parents_exactly`; Task 6, `test_a_run_without_kit_settings_says_so`.
 3. **Leaving, reloading or pressing twice during a long explore.** Expected: one check runs, a second press is refused in words, and the result is there when the run is reopened. Task 4, `test_a_second_explore_is_409_while_one_runs` and `test_a_dropped_request_still_saves`; Task 10, `a second press sends nothing`.
 4. **A damaged `explore.json` or `options.json`.** Expected: the run still opens, and each bad option is skipped with one warning. Task 4, `test_a_damaged_option_is_skipped_and_the_run_opens`.
@@ -150,8 +150,9 @@ Append `"src.ui.option_text"` to `STREAMLIT_FREE`, and assert `design_loop.check
   - Literals named, same strings: `EDIT_LABEL = "Edit and re-run"`, `REVIEW_HEADING = "Review the change"`, `RERUN_LABEL = "Re-run"`, `CANCEL_LABEL = "Cancel"`, `RERUN_NOT_STARTED = "Re-run not started"`, `RERUN_FAILURE`.
   - `LOCKED_FIELDS: Final[tuple[str, ...]]`: `mission_name`, `payload_sensor_type`, `epp_panel_density_kg_m3`, `epp_block_density_kg_m3`. `LOCKED_REASON = "Can be changed only in a new design."`
   - `locked_errors(view, requirements, assumptions) -> list[str]`: `"{label}: {LOCKED_REASON}"` for each locked field that differs from the run, and for size class `"auto"` on a run with a fixed one. Labels come from `FIELD_LABELS` and the assumption groups.
-  - `sheet_change(view, requirements: Mapping, assumptions: Mapping, knobs: Mapping[str, float]) -> ChangeSet`, labelled `NO_EDIT_LABEL`. It takes the edited fields (as `manual_change` does) and the assumptions that differ. It then adds every requirement whose value in `merged_requirement_values(...)` still differs from the sheet's (decision 2). Raises pydantic `ValidationError` for wrong types.
-  - `same_effect(view, a: ChangeSet, b: ChangeSet) -> bool`: equal merged requirements, equal merged assumptions, equal knobs.
+  - `sheet_change(view, requirements: Mapping, assumptions: Mapping, knobs: Mapping[str, float]) -> ChangeSet`, labelled `NO_EDIT_LABEL`. It takes the edited fields (as `manual_change` does) and the assumptions that differ. It then adds every requirement whose value in `sheet_values(view, change)` still differs from the sheet's (decision 2), with the hand-limit tolerance. It never states size class `"auto"`, nor the companion computer when the sheet's controller is ARK. Raises pydantic `ValidationError` for wrong types.
+  - `sheet_values(view, change: ChangeSet) -> dict`: the run's `form_defaults` with only the fields the change moves laid on top.
+  - `same_effect(view, a: ChangeSet, b: ChangeSet) -> bool`: equal `sheet_values`, equal merged assumptions, equal knobs.
   - `reviewed_change(view, source, original: Optional[ChangeSet], change: ChangeSet, kit_words: Sequence[str]) -> ChangeSet`:
     - no `original`: the label is the change text; with kit words as well, plus `"; kit settings changed"`; with only kit words, `"Kit settings: " + "; ".join(kit_words)`. Cut to `LABEL_MAX_LEN`, keeping the kit suffix. An empty change with no kit words keeps `NO_EDIT_LABEL`;
     - an `original` with the same effect and no kit words: `original` itself;

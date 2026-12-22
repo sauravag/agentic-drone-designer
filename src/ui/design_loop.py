@@ -9,7 +9,7 @@ table in history.
 
 import logging
 from pathlib import Path
-from typing import Any, Final, Literal, Optional
+from typing import Any, Final, Optional
 
 import streamlit as st
 from pydantic import BaseModel
@@ -17,11 +17,13 @@ from pydantic import BaseModel
 from src import pipeline
 from src.agent.providers import LLMConfigError
 from src.agent.report import defang, inline
-from src.schemas.changes import LABEL_MAX_LEN, ChangeSet
+from src.schemas.changes import ChangeSet
 from src.ui import (agent_service, edit_panel, fabrication_panel, finish_line, form_sync, progress, results_summary,
                     run_depth)
 from src.ui.agent_service import AgentRunView, NoChangeError
 from src.ui.change_format import change_rows, change_text
+from src.ui.edit_change import (CANCEL_LABEL, RERUN_FAILURE, RERUN_LABEL, RERUN_NOT_STARTED, REVIEW_HEADING, Source,
+                                edited_label)
 from src.ui.history import ORIGINS_KEY, RunOrigin
 from src.ui.option_text import (ALTERNATIVES_HEADING, CLOSURE_MODE, EXPLORE_BUSY_TEXT, EXPLORE_FAILURE, EXPLORE_HELP,
                                 EXPLORE_LABEL, NO_ALTERNATIVES, OTHERS_HEADING, SELECT_LABEL, card_detail,
@@ -37,9 +39,6 @@ from src.ui.session_keys import LAST_RUN_KEY, PENDING_KEY, RERUN_KEY, RUNS_KEY
 logger = logging.getLogger(__name__)
 
 EXPLORED_KEY: Final[str] = "explored_options"
-EDITED_SUFFIX: Final[str] = " (edited)"
-RERUN_FAILURE: Final[str] = "The re-run failed unexpectedly; details are in the server log."
-Source = Literal["option", "chat", "manual"]
 
 
 # ------------------------------------------------------------- session ---
@@ -165,10 +164,7 @@ def _edited_change(change: ChangeSet) -> ChangeSet:
     sections = {section: {field: st.session_state[review_key(section, field)]
                           for field in _set_fields(getattr(change, section))} for section in SECTIONS}
     edited = ChangeSet.model_validate({**_empty_change(change.label), **sections})
-    if edited == change:
-        return change
-    label = change.label[:LABEL_MAX_LEN - len(EDITED_SUFFIX)] + EDITED_SUFFIX
-    return edited.model_copy(update={"label": label})
+    return change if edited == change else edited.model_copy(update={"label": edited_label(change.label)})
 
 
 def _change_to_run(view: AgentRunView, change: ChangeSet, source: Source) -> ChangeSet:
@@ -190,7 +186,7 @@ def _rerun(view: AgentRunView, change: ChangeSet, source: Source, outputs_root: 
                                            fabrication=view.fabrication)
         except (NoChangeError, ValueError, pipeline.PipelineError, LLMConfigError) as exc:
             # ValueError also covers pydantic's out-of-bounds ValidationError
-            status.update(label="Re-run not started", state="error")
+            status.update(label=RERUN_NOT_STARTED, state="error")
             st.error(defang(str(exc)))
         except Exception:  # a bug or I/O failure: log the traceback, keep the current run on screen
             logger.exception("re-run failed")
@@ -219,7 +215,7 @@ def render_review_panel(view: AgentRunView, outputs_root: Path, db_path: Path) -
         if source == "manual":
             edit_panel.render_edit_rows(view)
         else:
-            st.subheader("Review the change")
+            st.subheader(REVIEW_HEADING)
             number = results_summary.run_number(st.session_state.get(RUNS_KEY, []), view.run_id)
             st.caption(f"{edit_panel.inheritance_text(view, number)} Source: {source}. Edit the new values if "
                        "needed.")
@@ -227,8 +223,8 @@ def render_review_panel(view: AgentRunView, outputs_root: Path, db_path: Path) -
                 st.caption(UNKNOWN_DEPTH_CAPTION)
             _review_rows(change, view)
         run_col, cancel_col = st.columns(2)
-        pressed: bool = run_col.button("Re-run", key=RERUN_KEY, type="primary")
-        cancel_col.button("Cancel", key="cancel_change", on_click=_cancel)
+        pressed: bool = run_col.button(RERUN_LABEL, key=RERUN_KEY, type="primary")
+        cancel_col.button(CANCEL_LABEL, key="cancel_change", on_click=_cancel)
     if pressed:
         _rerun(view, change, source, outputs_root, db_path)
 
