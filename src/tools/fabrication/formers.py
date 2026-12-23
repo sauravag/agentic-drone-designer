@@ -69,7 +69,7 @@ class PlateHoles(NamedTuple):
 class Mount:
     """Wing-box side plate (right side; the left is its mirror). x runs from the forward socket former's front face (its
     foremost sheet's) to the pin former's aft face: the plate body spans the gap between the two, its tabs fill their
-    slots. The last four fields are a flat pod's (`flat_box`); a round pod's plate keeps their defaults."""
+    slots. The last five fields are a flat pod's (`flat_box`); a round pod's plate keeps their defaults."""
 
     x_min_m: float
     x_max_m: float
@@ -82,6 +82,7 @@ class Mount:
     fore_tab_z_m: Optional[tuple[float, float]] = None  # None: as `tab_z_m`
     tab_sheets: int = 1  # in the fore tab, the second on the plate's inner face
     former_sheets: int = 1  # in the forward socket former, the extra ones on its front face
+    has_cover_sheet: bool = False  # a doubler of the cover ahead of the fore former (`cover_doublers`)
     keel_m: Optional[tuple[float, float]] = None  # (x, z): back to x the plate's lower edge is at z, below `z_m`'s
 
     @property

@@ -48,6 +48,7 @@ COVER_STRIP_M: Final[float] = CLEAT_LENGTH_M
 COVER_STRIP_BASIS: Final[str] = (
     "stand-in, 2026-12-23: the plywood strips beside the two tabbed formers that lead their load into the cover are as "
     "wide as the plates' corner strips; the checks measure them as cut (`cover_doublers`)")
+COVER_SHEET_M: Final[float] = 0.030  # the longer doubler ahead of the fore former (`cover_joint.SPOT_BASIS`)
 SHORT_STEP_MM: Final[float] = 0.1  # a refusal rounds the height that is missing up to this
 CREASE_M: Final[float] = 1e-5  # stringer pieces shorter than this are not cut
 
@@ -58,6 +59,7 @@ class WingBox:
     that place the holes before any load is known."""
 
     former_sheets: int = 1  # in the forward socket former
+    has_cover_sheet: bool = False  # ahead of the forward socket former (`cover_doublers`)
     wood_under_m: float = MIN_WEB_M + SOCKET_BOSS_WIDTH_M  # under the sleeve's hole, the plate's and the boss's added
 
 
@@ -135,7 +137,7 @@ def flat_mount(mount: Mount, boss_hole: Hole, box: WingBox, pod: PodShape, setti
     return dataclasses.replace(
         mount, x_min_m=x_min, z_m=(bottom, mount.z_m[1]), tab_z_m=(bottom + inset, mount.tab_z_m[1]),
         fore_tab_z_m=(_hole_bottom_m(socket), mount.tab_z_m[1]), tab_sheets=FORE_TAB_SHEETS,
-        former_sheets=box.former_sheets,
+        former_sheets=box.former_sheets, has_cover_sheet=box.has_cover_sheet,
         keel_m=(socket.x_m + 0.5 * socket.diameter_m + SOCKET_BOSS_WIDTH_M, keel) if keel < bottom else None)
 
 
@@ -258,10 +260,13 @@ def _between(strip: LinearStock, x0_m: float, x1_m: float, label: str) -> Option
 def stopped_at_the_box(strips: Sequence[LinearStock], mount: Mount, next_former_m: float) -> list[LinearStock]:
     """The stringers with those in the pod's sides cut out where the wing box is, `<label>f` ahead of it and `<label>r`
     behind it: the upper two between the outer faces of the box and its cover strips, the lower two from the back of the
-    fore former to the front of the next former, `next_former_m`."""
-    upper = (mount.x_min_m - COVER_STRIP_M, mount.x_max_m + COVER_STRIP_M)
+    fore former to the front of the next former, `next_former_m`; all four from the front of the cover's sheet ahead of
+    the fore former, where there is one."""
+    ahead = mount.x_min_m - (COVER_SHEET_M if mount.has_cover_sheet else COVER_STRIP_M)
+    upper = (ahead, mount.x_max_m + COVER_STRIP_M)
+    lower = (ahead if mount.has_cover_sheet else mount.body_x_m[0], next_former_m)
     gaps = {**{f"ST-{k + 1}": upper for k in SIDE_STRINGERS},
-            **{f"ST-{k + 1 + STRINGER_COUNT // 2}": (mount.body_x_m[0], next_former_m) for k in SIDE_STRINGERS}}
+            **{f"ST-{k + 1 + STRINGER_COUNT // 2}": lower for k in SIDE_STRINGERS}}
     out: list[LinearStock] = []
     for strip in strips:
         gap = gaps.get(strip.label.split(".")[0])

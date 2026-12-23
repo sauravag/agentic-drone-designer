@@ -105,8 +105,8 @@ def _at_the_cover(parts: Sequence[KitPart]) -> list[Move]:
     """The cover's doublers go on from outside, over the ends of the sleeve."""
     found = {side: tuple(p.label for p in parts if p.label.startswith(prefix)) for side, prefix in
              COVER_PREFIXES.items()}
-    return [Move(f"glue {_and(labels)} against the formers from outside, {labels[1]} over the end of the sleeve and "
-                 "into the notch in the crutch's edge", labels, (0.0, side * 2.0 * CLEAR_M, 0.0))
+    return [Move(f"glue {_and(labels)} against the formers from outside, {labels[1]} over the end of the sleeve; the "
+                 "sheets go into the notches in the crutch's edge", labels, (0.0, side * 2.0 * CLEAR_M, 0.0))
             for side, labels in found.items() if len(labels) > 1]
 
 

@@ -301,8 +301,9 @@ def test_the_upper_side_stringers_stop_at_the_box(case: str) -> None:
         pieces = [s for s in built.kit.linear if s.label.startswith(name)]
         ahead, behind = (max(s.end_m[0] for s in pieces if s.end_m[0] < middle),
                          min(s.start_m[0] for s in pieces if s.start_m[0] > middle))
-        strip = 0.006  # the cover's, against the box's outer faces
-        assert box.min.X - strip - 0.001 < ahead <= box.min.X - strip + 1e-9
+        strip = 0.006  # the cover's, against the box's outer faces; g1_hand has a longer sheet in front
+        front = box.min.X - (0.030 if case == "g1_hand" else strip)
+        assert front - 0.001 < ahead <= front + 1e-9
         assert box.max.X + strip - 1e-9 <= behind < box.max.X + strip + 0.001
 
 
@@ -335,8 +336,9 @@ def test_every_link_of_the_load_path_has_a_check_or_a_line() -> None:
     assert {"fore tab's glue in its slot, along the pod", "fore former bent along the pod", "fore cleat's glue",
             "pin cleat's glue", "fore tab's shoulders, along the pod", "pin tab's glue in its slot, along the pod",
             "plate bent sideways at the wing bolt", "plate beside the sleeve, along the pod",
-            "plate ahead of the sleeve", "plate across the pin's hole", "cover beside the fore former",
+            "plate ahead of the sleeve", "plate across the pin's hole",
             "fore former's glue to the cover"} <= set(ratios)
+    assert sum(name.startswith("cover beside the fore former") for name in ratios) == 2
     said = " | ".join(flat_wing_box.NOT_CHECKED)
     for link in ("ribs where they bear on the spar", "glue of the sleeves", "formers the plates only pass through",
                  "bending of the formers", "between a former's own sheets", "the formers' glue to the crutch",
@@ -651,7 +653,7 @@ def test_the_build_sheet_says_how_to_make_it_and_what_is_unproven(case: str, tmp
     files = export_kit(built.kit, S, tmp_path)
     text = next(tmp_path.rglob("build_sheet.md")).read_text(encoding="utf-8")
     assert files is not None and NOT_READY_BANNER not in text
-    limit_kg = {"g1": 20.2, "g1_hand": 38.0}[case]
+    limit_kg = {"g1": 19.7, "g1_hand": 37.0}[case]  # the bags; the wings weigh the rest
     for words in ("glue WM-RT on the inner face of WM-R",
                   "every check made here passes, the tightest at", "Order of assembly",
                   "this wing has one tube and a pin, and the pod's side of it is unproven",

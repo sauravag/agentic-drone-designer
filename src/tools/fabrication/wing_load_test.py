@@ -1,31 +1,61 @@
 """The sandbag test of a flat-sided kit's wing joint, for its build sheet (SI).
 
-The wing's lift is spread elliptically along the half-span b, as the kit's own spar moments are (`tubes`). The bags put
-it on in LOAD_PLACES equal lumps, each at the middle of its own share of the lift. The bending moment under them is
-nowhere above the lift's: at the pod's middle and at every border between two shares it is the same, and in between,
-where the lift's moment curves and the bags' runs straight, it is less.
+**Where the bags go.** The wing's lift is spread elliptically along the half-span b, as the kit's own spar moments are
+(`tubes`). The bags put it on at LOAD_PLACES places a wing, each the middle of its own share of the lift. The bending
+moment under them is nowhere above the lift's: at the pod's middle and at every border between two shares it is the same,
+and in between, where the lift's moment curves and the bags' runs straight, it is less. The wing's own weight hangs the
+same way, so the bags are lighter by what it bends the joint.
 
-The first loading has both wings at the limit, the second one wing at the limit and UNSYMMETRICAL_WING_LOAD_FRACTION on
-the other: the design's own unsymmetrical case (`wing_joint_loads`) without its torque, so no part gets more than its
-limit load.
+**Every state counts,** not only the full load. One bag far out on one wing pushes much harder on its side plate than the
+same bag on both wings, because the plates are only a pod's width apart. `states` lists every state one person passes
+through, a bag at a time, on and off, in both loadings; `load_test` takes the fewest bags a place with which none
+- pushes a side plate harder than the design's own unsymmetrical case (`wing_joint_loads`), without its torque, or
+- rolls the pod by more than its stand holds, with STAND_FACTOR to spare.
+Loading 1 is the full load on both wings; loading 2 has one bag less at every place of one wing.
+
+**The stand** (`Stand`). Where a whole former clear of every hatch stands ahead of the wing and another behind it, the pod
+lies in two boards cut to its outline. Where the wing's root covers them, there is no room for such boards. The pod then
+rests with its flat top on a block under the fore former, which is always whole, and only its weight keeps it from rolling
+off: ballast on the belly helps, and loading 2 stays smaller.
 """
 
 import math
+import re
 from dataclasses import dataclass
-from typing import Final, Sequence
+from typing import Final, Optional, Sequence
 
+from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.layout import AircraftLayout
-from src.tools.fabrication.load_case_basis import UNSYMMETRICAL_WING_LOAD_FRACTION
+from src.tools.fabrication.formers import Mount
+from src.tools.fabrication.hatch import Hatch
+from src.tools.fabrication.kit import KitPart
 from src.tools.fabrication.side_plate_tabs import TabGeometry
-from src.tools.fabrication.tubes import BISECTION_ITERATIONS, PlateLoads, SparPlan
+from src.tools.fabrication.tubes import BISECTION_ITERATIONS, FIT_EPS_M, KitUnavailable, PlateLoads, SparPlan
 from src.tools.fabrication.wing_joint_loads import WINGS, JointCase
+from src.tools.fabrication.wing_stiffness import TIP_DEFLECTION_FRACTION
 from src.units import G0, MM_PER_M, PERCENT
 
 LOAD_PLACES: Final[int] = 3
+BAGS_A_PLACE: Final[tuple[int, ...]] = (4, 8, 12, 16, 20, 24)
 MID_CHORD_ARM: Final[float] = 0.25  # of the chord, from the spar to the middle
-CASE: Final[str] = "sandbags"
+WHOLE_UPPER: Final[re.Pattern[str]] = re.compile(r"^F-\d+U$")
+STAND_BASIS: Final[str] = (
+    "stand-ins, 2026-12-23: the boards' and the base's sizes, the ballast, 5 mm between a board and the wing, and the "
+    "factor of 1.5 against rolling, which is the kit's own safety factor")
+STAND_FACTOR: Final[float] = 1.5
+BOARD_M: Final[float] = 0.018
+BASE_WIDTH_M: Final[float] = 0.6  # holds the first bag, on the inner mark, by that bag's own weight
+BESIDE_WING_M: Final[float] = 0.005
+BALLAST_KG: Final[float] = 15.0
+HANGS_FREE_M: Final[float] = 0.1
+HEIGHT_STEP_M: Final[float] = 0.05
+BAG_STEP_KG: Final[float] = 0.01  # bags and places are rounded down to what a reader can weigh and mark
+PLACE_STEP_M: Final[float] = 0.001
+Bags = tuple[int, ...]  # at each place of one wing, inner first
+State = tuple[Bags, Bags]  # on the wing loaded first, on the other
 
 
+# ----------------------------------------------------------------------------------------------- the bags ---
 def _lift_inside(share_of_span: float) -> float:
     """The part of an elliptical half-wing's lift that acts inside this share of its span."""
     x = share_of_span
@@ -40,65 +70,246 @@ def _border(lift_share: float) -> float:
     return 0.5 * (low + high)
 
 
+def _down_to(value: float, step: float) -> float:
+    return math.floor(value / step + FIT_EPS_M) * step
+
+
 def bag_places(semi_span_m: float) -> tuple[float, ...]:
-    """Where the equal bags go on one wing, from the pod's middle: the middle of each equal share of the lift."""
+    """Where the bags go on one wing, from the pod's middle: the middle of each equal share of the lift, in whole mm."""
     borders = [0.0, *(_border(k / LOAD_PLACES) for k in range(1, LOAD_PLACES)), 1.0]
 
     def moment(x: float) -> float:  # of the lift outside x, about the middle, over the whole lift and the half-span
         return 4.0 / (3.0 * math.pi) * (1.0 - x**2) ** 1.5
-    return tuple(LOAD_PLACES * (moment(a) - moment(b)) * semi_span_m for a, b in zip(borders, borders[1:]))
+    return tuple(_down_to(LOAD_PLACES * (moment(a) - moment(b)) * semi_span_m, PLACE_STEP_M)
+                 for a, b in zip(borders, borders[1:]))
 
 
+def _with(bags: Bags, place: int, change: int) -> Bags:
+    return tuple(n + (change if k == place else 0) for k, n in enumerate(bags))
+
+
+def states(a_place: int) -> tuple[State, ...]:
+    """Every state in the order of the note: loading 1 a bag at a time, one wing then the other, from the inner place
+    out; loading 2, a bag off every place of the other wing, from the inner place out. The way back passes through the
+    same ones, and the other wing's turn mirrors them."""
+    first = second = (0,) * LOAD_PLACES
+    found: list[State] = [(first, second)]
+    for place in range(LOAD_PLACES):
+        for _ in range(a_place):
+            first = _with(first, place, 1)
+            found.append((first, second))
+            second = _with(second, place, 1)
+            found.append((first, second))
+    for place in range(LOAD_PLACES):
+        second = _with(second, place, -1)
+        found.append((first, second))
+    return tuple(found)
+
+
+# ---------------------------------------------------------------------------------------------- the stand ---
+@dataclass(frozen=True)
+class Stand:
+    """What holds the pod, upside down. `block_m`: how wide the flat block under its top is; None when it lies in two
+    boards cut to its outline."""
+
+    fore: str
+    aft: str
+    lids_off: tuple[str, ...]
+    lids_on: tuple[str, ...]
+    block_m: Optional[float]
+    clear_m: float  # how much has to be free under the pod
+    tips_bend_m: float
+
+    @property
+    def ballast_kg(self) -> float:
+        return 0.0 if self.block_m is None else BALLAST_KG
+
+    def holds_nm(self, bags_kg: float) -> float:
+        """The roll it may get: its lever is half the block, or half the boards' base."""
+        lever = 0.5 * (BASE_WIDTH_M if self.block_m is None else self.block_m)
+        return (bags_kg + self.ballast_kg) * G0 * lever / STAND_FACTOR
+
+
+def _hangs_m(spar: SparPlan, layout: AircraftLayout, wing_n: float, weight_n: float) -> tuple[float, float]:
+    """(what hangs lowest under the pod's top, how far the wing tips bend), upside down under the full load."""
+    wing, top = layout.wing, 0.5 * layout.pod.height_m
+    at_1g = (TIP_DEFLECTION_FRACTION * wing.semi_span_m if spar.stiffness is None else spar.stiffness.tip_deflection_m)
+    bend = at_1g * WINGS * wing_n / weight_n
+    tails = [t.planform.z_root_m + t.planform.semi_span_m * math.sin(math.radians(t.dihedral_deg)) - top
+             for t in layout.tail_surfaces]
+    return max(wing.z_at(wing.semi_span_m) - top + bend, *tails), bend
+
+
+def stand(parts: Sequence[KitPart], hatches: Sequence[Hatch], spar: SparPlan, layout: AircraftLayout, mount: Mount,
+          wing_n: float, weight_n: float, settings: FabricationSettings) -> Stand:
+    """Boards at the nearest whole formers, clear of every lid and of the wing's root, ahead of the wing box and behind
+    it; without such a pair a block from the fore former to the next one."""
+    t, wing = settings.sheet_for("former").thickness_m, layout.wing
+    at = {p.label[:-1]: p.location.position.X for p in sorted(parts, key=lambda p: p.location.position.X)
+          if WHOLE_UPPER.match(p.label)}
+
+    def is_clear(x: float) -> bool:
+        return all(x + t <= h.lid_m[0] + FIT_EPS_M or x >= h.lid_m[1] - FIT_EPS_M for h in hatches)
+    reach = 0.5 * (BOARD_M - t) + BESIDE_WING_M
+    ahead = [n for n, x in at.items() if x < mount.x_min_m - FIT_EPS_M and is_clear(x)
+             and x + t + reach <= wing.x_le_root_m]
+    behind = [n for n, x in at.items() if x > mount.x_max_m - FIT_EPS_M and is_clear(x)]
+    boards = [n for n in behind if at[n] - reach >= wing.x_le_root_m + wing.root_chord_m]
+    hangs, bend = _hangs_m(spar, layout, wing_n, weight_n)
+    clear = math.ceil((hangs + HANGS_FREE_M) / HEIGHT_STEP_M) * HEIGHT_STEP_M
+    lids = tuple(h.label for h in hatches)
+    if ahead and boards:
+        return Stand(f"former {ahead[-1]}", f"former {boards[0]}", (), lids, None, clear, bend)
+    fore = next((n for n, x in at.items() if abs(x + t - mount.body_x_m[0]) <= FIT_EPS_M), None)
+    aft = f"former {behind[0]}" if behind else "bulkhead BM-1" if layout.tail_boom is not None else None
+    if fore is None or aft is None:
+        raise KitUnavailable("the load test has no whole former to rest the pod on")
+    off = tuple(h.label for h in hatches if h.lid_m[0] < mount.body_x_m[0] and h.lid_m[1] > mount.x_min_m)
+    section = layout.pod.section_at(mount.x_min_m)
+    return Stand(f"former {fore}", aft, off, tuple(label for label in lids if label not in off),
+                 _down_to(2.0 * (section.half_width_m - section.corner_radius_m), PLACE_STEP_M), clear, bend)
+
+
+# ----------------------------------------------------------------------------------------------- the test ---
 @dataclass(frozen=True)
 class LoadTest:
-    wing_n: float  # on one wing, at the limit
+    stand: Stand
     places_m: tuple[float, ...]
-    even_tab_share: float  # of the fore tab's greatest load, by both wings at the limit
-    one_sided_tab_share: float
+    bag_kg: float
+    a_place: int
+    own_kg: float  # one wing's own weight
+    even_share: float  # the fore tab's load over its greatest in the design's cases: both wings full
+    most_share: float  # in the hardest state, loading 2
+    wrong_share: float  # with every outer bag of one wing on before the other's
     even_spread_factor: float  # what the same weight spread evenly along the wing does to the centre moment
     mid_chord_factor: float  # the torque of bags at mid-chord over the design's root torque
 
 
-def load_test(loads: PlateLoads, spar: SparPlan, layout: AircraftLayout, geometry: TabGeometry,
-              cases: Sequence[JointCase]) -> LoadTest:
-    wing, wing_n, span = layout.wing, loads.shear_n, geometry.plate_span_m
+@dataclass(frozen=True)
+class _Joint:
+    """What a state does to the wing box."""
 
-    def fore_tab_n(lift_n: float, roll_nm: float, torque_nm: float = 0.0) -> float:
-        side_n = abs(lift_n) / WINGS + abs(roll_nm) / span
-        return (side_n * (geometry.gap_m - geometry.socket_m) + abs(torque_nm) / WINGS) / geometry.gap_m
-    worst_n = max(fore_tab_n(case.lift_n, case.roll_nm, case.torque_nm) for case in cases)
-    other = UNSYMMETRICAL_WING_LOAD_FRACTION
-    places = bag_places(wing.semi_span_m)
-    moment_nm = wing_n * sum(places) / len(places)
+    geometry: TabGeometry
+    places_m: tuple[float, ...]
+    bag_n: float
+    own_n: float
+
+    def side_n(self, state: State) -> float:
+        """What the harder pushed side plate gets."""
+        total = sum(map(sum, state)) * self.bag_n + WINGS * self.own_n
+        return total / WINGS + self.roll_nm(state) / self.geometry.plate_span_m
+
+    def roll_nm(self, state: State) -> float:
+        return abs(sum((a - b) * y for a, b, y in zip(*state, self.places_m))) * self.bag_n
+
+
+def _own_moment_nm(own_n: float, layout: AircraftLayout) -> float:
+    """One wing's own weight about the pod's middle, spread as its area is."""
+    root, tip = layout.wing.root_chord_m, layout.wing.chord_at(layout.wing.semi_span_m)
+    return own_n * layout.wing.semi_span_m / 3.0 * (root + 2.0 * tip) / (root + tip)
+
+
+def load_test(loads: PlateLoads, spar: SparPlan, layout: AircraftLayout, geometry: TabGeometry,
+              cases: Sequence[JointCase], held: Stand, wings_kg: float) -> LoadTest:
+    """`wings_kg`: both wings' own weight."""
+    wing, own_n, places = layout.wing, wings_kg * G0 / WINGS, bag_places(layout.wing.semi_span_m)
+    mean = sum(places) / len(places)
+    wing_n = min((spar.centre_moment_nm - _own_moment_nm(own_n, layout)) / mean, loads.shear_n - own_n)
+
+    def side_of(case: JointCase) -> float:
+        return abs(case.lift_n) / WINGS + abs(case.roll_nm) / geometry.plate_span_m
+    lever = geometry.gap_m - geometry.socket_m
+    worst_side = max(map(side_of, cases))
+    worst_tab = max(side_of(c) * lever + abs(c.torque_nm) / WINGS for c in cases)
+
+    def built(a_place: int) -> tuple[_Joint, tuple[State, ...]]:
+        bag_kg = _down_to(wing_n / G0 / (LOAD_PLACES * a_place), BAG_STEP_KG)
+        return _Joint(geometry, places, bag_kg * G0, own_n), states(a_place)
+
+    def is_safe(a_place: int) -> bool:
+        joint, passed = built(a_place)
+        return all(joint.side_n(s) <= worst_side
+                   and joint.roll_nm(s) <= held.holds_nm(sum(map(sum, s)) * joint.bag_n / G0) + FIT_EPS_M
+                   for s in passed)
+    a_place = next((n for n in BAGS_A_PLACE if is_safe(n)), None)
+    if a_place is None:
+        raise KitUnavailable("no way was found to load the wings with sandbags without tipping the pod")
+    joint, passed = built(a_place)
+    full, none_out = (a_place,) * LOAD_PLACES, (*(a_place,) * (LOAD_PLACES - 1), 0)
+
+    def share(state: State) -> float:
+        return joint.side_n(state) * lever / worst_tab
     root, tip = wing.root_chord_m, wing.chord_at(wing.semi_span_m)
     mean_chord = 2.0 / 3.0 * (root + tip - root * tip / (root + tip))
     torque_nm = max(abs(case.torque_nm) for case in cases) / WINGS
-    return LoadTest(wing_n, places, fore_tab_n(WINGS * wing_n, 0.0) / worst_n,
-                    fore_tab_n((1.0 + other) * wing_n, (1.0 - other) * moment_nm) / worst_n,
-                    0.5 * (spar.joint_y_m + wing.semi_span_m) * wing_n / moment_nm,
-                    math.inf if torque_nm == 0.0 else wing_n * MID_CHORD_ARM * mean_chord / torque_nm)
+    return LoadTest(held, places, joint.bag_n / G0, a_place, own_n / G0, share((full, full)), max(map(share, passed)),
+                    share((full, none_out)), 0.5 * (spar.joint_y_m + wing.semi_span_m) / mean,
+                    math.inf if torque_nm == 0.0 else loads.shear_n * MID_CHORD_ARM * mean_chord / torque_nm)
 
 
-def load_test_note(test: LoadTest, held_at: str) -> str:
-    """`held_at`: the formers the pod is held at."""
-    bag_kg = test.wing_n / G0 / len(test.places_m)
+# ---------------------------------------------------------------------------------------- the build sheet ---
+def _and(words: Sequence[str]) -> str:
+    return " and ".join(filter(None, (", ".join(words[:-1]), words[-1])))
+
+
+def _stand_note(held: Stand) -> str:
+    lids = "".join((f", take off {_and(held.lids_off)}" if held.lids_off else "",
+                    f", bolt {_and(held.lids_on)} on" if held.lids_on else ""))
+    high, tips = (f"{value * MM_PER_M:.0f}" for value in (held.clear_m, held.tips_bend_m))
+    if held.block_m is None:
+        hold = (f"Stand it in two upright boards, {BOARD_M * MM_PER_M:.0f} mm thick, one at the {held.fore} and "
+                f"one at the {held.aft}: both are whole, and clear of the hatch and of the wings. Cut each "
+                "board to the pod's outline there, as deep as half the pod, and line the cut with 3 mm of rubber, so "
+                "that the pod cannot turn in it. Strap the pod into both. Screw the boards to one base at least "
+                f"{BASE_WIDTH_M * MM_PER_M:.0f} mm wide across the pod and clamp that down. The pod has to lie at "
+                f"least {high} mm above the base")
+    else:
+        hold = (f"Rest the flat top on a hardwood block {held.block_m * MM_PER_M:.0f} mm wide, lined with 3 mm of "
+                f"rubber, that starts under the front of the {held.fore} and ends behind the next former: these "
+                f"are whole. Put nothing under a hatch. Pack the {held.aft} up so that the pod lies level. "
+                f"Clamp the block on a stand no wider than the pod and at least {high} mm high. Lay "
+                f"{held.ballast_kg:.0f} kg of ballast on the belly, right over the block, before the first bag, and "
+                "leave it there until the last one is off: only weight keeps the pod from rolling off the block. Tie "
+                "the nose and the tail boom loosely to the stand, so that it cannot fall")
+    return ("Load test, the stand. The makers of comparable aircraft use two tubes; this wing has one tube and a pin, "
+            "and the pod's side of it is unproven. Test it with sandbags before the first flight. They give the limit "
+            "load, the most the wing should see in flight, without the safety factor: a pass shows no reserve. Take "
+            f"the battery out{lids}, and turn the aircraft upside down. {hold}. "
+            f"That height is for the tail, and for the wing tips: they bend down by about {tips} mm under the full "
+            "load")
+
+
+def _both_note(test: LoadTest) -> str:
     places = [f"{y * MM_PER_M:.0f}" for y in test.places_m]
-    count, off = len(places), 1.0 - UNSYMMETRICAL_WING_LOAD_FRACTION
-    return (
-        "The makers of comparable aircraft use two tubes; this wing has one tube and a pin, and the pod's side of it "
-        "is unproven. Test it with sandbags before the first flight. They give the limit load, the most the wing "
-        "should see in flight, without the safety factor: a pass shows no reserve. Hold the aircraft upside down by "
-        f"its pod, resting on padding at {held_at}, on the pod's corners and not on a lid, so that it cannot roll or "
-        "pitch and nothing presses on the wings. Lay every bag right over the spar, a quarter of the chord behind the "
-        f"leading edge. Never lay one at mid-chord: that twists the wing {test.mid_chord_factor:.0f} times as hard as "
-        f"its limit. (1) Both wings: {test.wing_n / G0:.1f} kg on each, {WINGS * test.wing_n / G0:.1f} kg in all, as "
-        f"{count} bags of {bag_kg:.2f} kg on each wing, their middles {', '.join(places[:-1])} and {places[-1]} mm "
-        "from the middle of the pod. Do not spread the weight evenly along the wing instead: that bends the joint in "
-        f"the middle {test.even_spread_factor:.2f} times as hard as its limit. Put the bags on in pairs, one on each "
-        "wing, the innermost pair first, and take them off the other way round. This loads the fore tabs of WM-R and "
-        f"WM-L to only {test.even_tab_share * PERCENT:.0f} % of their limit, so it does not prove the case with one "
-        f"wing loaded more. (2) One wing loaded more: from loading (1) take {off * PERCENT:.0f} % off every bag of one "
-        f"wing, so that {(1.0 - off) * bag_kg:.2f} kg is left at each place. Then fill them up again and do the same "
-        f"on the other wing. The fore tab under the full wing then has {test.one_sided_tab_share * PERCENT:.0f} % of "
-        "its limit, and no part has more than its limit. Look at every glued joint of the wing box after each loading. "
-        "Neither loading shows the wing's own twist, its download, a load along the pod or a hard landing")
+    bags = test.a_place * len(places)
+    return (f"Load test, loading 1: both wings. Fill {WINGS * bags} bags with {test.bag_kg:.2f} kg each. Mark "
+            f"{len(places)} places on each wing, {_and(places)} mm from the middle of the pod, right over the spar, a "
+            "quarter of the chord behind the leading edge. Never lay a bag at mid-chord: that twists the wing "
+            f"{test.mid_chord_factor:.0f} times as hard as its limit. {test.a_place} bags go on each mark: "
+            f"{bags * test.bag_kg:.1f} kg on each wing, {WINGS * bags * test.bag_kg:.1f} kg in all, which with the "
+            f"wings' own weight ({test.own_kg:.2f} kg each) is the limit load. Do not spread the weight evenly along "
+            f"the wing instead: that bends the joint in the middle {test.even_spread_factor:.2f} times as hard as its "
+            "limit. Lay one bag at a time and tie it on: one on the right wing, then one on the left at the same "
+            "mark, until both inner marks are full, then the middle marks, then the outer ones. In this loading "
+            f"never let one wing have more than one bag more than the other: all {test.a_place} outer bags on one wing "
+            f"first would load its fore tab to {test.wrong_share:.1f} times the limit. Take them off in exactly the "
+            f"reverse order. The full load puts only {test.even_share * PERCENT:.0f} % of their limit on the fore tabs "
+            "of WM-R and WM-L, so it does not prove the case with one wing loaded more")
+
+
+def _one_sided_note(test: LoadTest) -> str:
+    share = f"{test.most_share * PERCENT:.0f} %"
+    shown = ("" if test.stand.block_m is None else
+             " The block holds no greater difference between the wings, so on this pod the fore tab is not shown to "
+             "its limit, and the balsa cover beside the former is not loaded, because the block stands right under it.")
+    return ("Load test, loading 2: one wing loaded more. From the full loading 1 take one bag off each mark of the "
+            f"left wing, the inner one first. The right fore tab then has {share} of its limit. That is the most in "
+            "any step of this test, and no part of the wing box gets more than its limit. Put the three bags back, "
+            f"the outer one first, and do the same on the right wing.{shown} Look at every glued joint of the wing box "
+            "after each loading. Neither loading shows the wing's own twist, its download, a load along the pod or a "
+            "hard landing")
+
+
+def load_test_notes(test: LoadTest) -> tuple[str, str, str]:
+    """The stand, the loading of both wings, and the loading with one wing loaded more."""
+    return _stand_note(test.stand), _both_note(test), _one_sided_note(test)

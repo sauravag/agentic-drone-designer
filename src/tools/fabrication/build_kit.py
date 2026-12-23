@@ -749,7 +749,7 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     side_plates = None if flat_box else check_side_plates(sizing, layout, spar, settings, fuselage)
     notes = (*((report_note(side_plates),) if side_plates else ()), *((BOOM_MOTOR_WIRING_NOTE,) if boom_end else ()),
              *((TAIL_CONE_SLOT_NOTE,) if in_pod else ()),
-             *hatch_notes(top, parts, layout.pod, settings),
+             *hatch_notes(top, parts, layout.pod, settings, layout.propeller.is_pusher),
              *(window_note(w, crossing_stringers(stringers, w, settings.stringer_side_m)) for w in windows))
     if epp_kit.is_epp(sizing):  # the foam needs the final parts and tubes; a moved spar joint gets a note
         notes = (*notes, *epp_kit.spar_note(sizing, spar, settings))

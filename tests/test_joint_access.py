@@ -1,6 +1,6 @@
 """Task 8b's review, on real flat kits of the four Group 1 references: a closed pod holds its battery and hides its wing
 bolts, so its kit is not ready; every fuselage part has its place in the order of assembly; no sheet is stepped over;
-the checks count the former's wood; and the sandbag note cannot overload the wing."""
+and the checks count the former's wood. (The sandbag note: `test_wing_load_test`.)"""
 
 import dataclasses
 import math
@@ -145,7 +145,7 @@ def test_a_crashed_check_keeps_the_flat_pods_wrap_order(monkeypatch: pytest.Monk
     """The sleeve of a flat pod is wrapped before the plates go on, whether the check ran or not."""
     def crash(*_: object) -> None:
         raise RuntimeError("no")
-    monkeypatch.setattr(flat_wing_box, "flat_checks", crash)
+    monkeypatch.setattr(flat_wing_box, "access_faults", crash)
     kit = _reported(flat_kit("g1"))
     export_kit(kit, S, tmp_path)
     text = next(tmp_path.rglob("build_sheet.md")).read_text(encoding="utf-8")
@@ -157,52 +157,3 @@ def test_the_note_claims_no_more_than_was_checked() -> None:
     said = flat_kit("g1").kit.notes[0]
     assert "carries the wing" not in said
     assert "every check made here passes, the tightest at 0.91" in said
-
-
-# --------------------------------------------------------------------------------------------- the sandbags ---
-def _bags(note: str) -> tuple[float, list[float]]:
-    """(kg a bag, their places in m) as a reader takes them from the note."""
-    found = re.search(r"3 bags of ([\d.]+) kg on each wing, their middles (\d+), (\d+) and (\d+) mm", note)
-    assert found is not None, note
-    return float(found[1]), [float(mm) / 1e3 for mm in found.groups()[1:]]
-
-
-@pytest.mark.parametrize("case", CASES)
-def test_the_sandbags_give_the_limit_and_no_more(case: str) -> None:
-    """The bags as the note places them, against the kit's own lift: the same shear, the same moment in the middle of
-    the pod, and at 300 random stations never a greater moment."""
-    built = flat_kit(case)
-    kg, places = _bags(_note(built.kit, "sandbags"))
-    span, lift = built.layout.wing.semi_span_m, plate_loads(built.sizing, S).shear_n
-    assert 3 * kg * 9.80665 == pytest.approx(lift, rel=2e-3)
-
-    def bags_nm(y: float) -> float:
-        return sum(kg * 9.80665 * max(0.0, place - y) for place in places)
-
-    def lift_nm(y: float) -> float:
-        x = y / span
-        return 2 * lift * span / (3 * math.pi) * ((2 + x * x) * math.sqrt(1 - x * x) - 3 * x * math.acos(x))
-    assert bags_nm(0.0) == pytest.approx(built.kit.spar.centre_moment_nm, rel=5e-3)
-    rnd = random.Random(SEED)
-    for y in (rnd.uniform(0.0, span) for _ in range(RANDOM_CASES)):
-        assert bags_nm(y) <= lift_nm(y) + 3e-3 * lift_nm(0.0)  # the note rounds to whole mm and 10 g
-
-
-# The unsymmetrical case (N m, N, mm), read off the drawn parts: `test_flat_wing_box.HAND`.
-@pytest.mark.parametrize(("case", "gap", "sleeve", "span", "limit_n"),
-                         [("g1", 96.7, 15.6, 104.0, 154.2), ("g1_hand", 230.2, 23.7, 112.8, 395.8)])
-def test_the_note_says_what_each_loading_leaves_out(case: str, gap: float, sleeve: float, span: float,
-                                                    limit_n: float) -> None:
-    built = flat_kit(case)
-    note, lift = _note(built.kit, "sandbags"), plate_loads(built.sizing, S).shear_n
-    moment = built.kit.spar.centre_moment_nm
-    even = lift * (gap - sleeve) / gap / limit_n
-    one_sided = (1.75 * lift / 2 + 0.25 * moment * 1e3 / span) * (gap - sleeve) / gap / limit_n
-    assert f"to only {even * 100:.0f} % of their limit" in note and even < 0.6
-    assert f"has {one_sided * 100:.0f} % of its limit" in note and 0.9 < one_sided <= 1.0
-    mean = 0.5 * (built.kit.spar.joint_y_m + built.layout.wing.semi_span_m)
-    assert f"{lift * mean / moment:.2f} times as hard as its limit" in note and 1.2 < lift * mean / moment < 1.3
-    for words in ("without the safety factor", "right over the spar, a quarter of the chord behind the leading edge",
-                  "Never lay one at mid-chord", "does not prove the case with one wing loaded more",
-                  "take 25 % off every bag of one wing"):
-        assert words in note, words

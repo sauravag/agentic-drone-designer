@@ -20,6 +20,11 @@ from tests.pod_fixtures import FLAT_CASES, FlatKit, S, common_m3, flat_kit, soli
 
 CASES: Final[list[str]] = list(FLAT_CASES)
 LABELS: Final[set[str]] = {f"CD-{side}{n}" for side in "RL" for n in (1, 2, 3)}
+LONGER: Final[set[str]] = {"CD-R4", "CD-L4"}  # on g1_hand only
+SPLIT: Final[str] = "its load split evenly fore and aft"  # said on the check itself: it is an assumption
+FORE: Final[str] = f"cover beside the fore former, {SPLIT}"
+SPOT: Final[str] = f"cover beside the fore former at its worst spot, {SPLIT}"
+PIN: Final[str] = f"cover beside the pin former, {SPLIT}"
 STEP_M: Final[float] = 1e-4
 
 
@@ -50,12 +55,13 @@ def test_every_side_has_its_three_doublers_against_the_formers(case: str) -> Non
     fore former to the next one, and past the crutch in one piece."""
     built, half = flat_kit(case), FLAT_CASES[case].pod.width_m / 2 - 0.0015
     shapes = solids(built, ("CD-", "F-", "C-1"))
-    assert LABELS <= set(shapes)
+    longer = case == "g1_hand"
+    assert {label for label in shapes if label.startswith("CD-")} == LABELS | (LONGER if longer else set())
     formers = [shape for label, shape in shapes.items() if label.startswith("F-")]
     for label in LABELS:
         box, which = shapes[label].bounding_box(), label[4]
         outer = box.max.Y if label[3] == "R" else -box.min.Y
-        assert outer == pytest.approx(half, abs=1e-9)
+        assert outer == pytest.approx(half - (0.0015 if longer and which == "1" else 0.0), abs=1e-9)
         assert box.size.Y == pytest.approx({"1": 0.003, "2": 0.0015, "3": 0.003}[which], abs=1e-9)
         ways = {"1": (1.0,), "2": (1.0, -1.0), "3": (-1.0,)}[which]
         for way in ways:
@@ -72,11 +78,11 @@ def test_the_cover_and_the_glue_carry_the_lift(case: str) -> None:
     built = flat_kit(case)
     checks = _checks(built)
     new = [name for name in checks if "cover" in name]
-    assert len(new) == 7 and max(checks[name].ratio for name in new) <= 1.0
+    assert len(new) == 8 and max(checks[name].ratio for name in new) <= 1.0
     pod, tabs = built.layout.pod, built.kit.tabs
     assert tabs is not None
     edge = 3.0 * tabs.former_sheets * ((pod.height_m / 2 - pod.corner_radius_m) * 1e3 - 1.5)
-    assert checks["cover beside the fore former"].load_n / edge * 1.5 / (0.18 * 2.1) > 1.3
+    assert checks[FORE].load_n / edge * 1.5 / (0.18 * 2.1) > 1.3
 
 
 # The fore and the pin tab's loads and the flat height of the side, off the drawn parts; the sheet's length from former
@@ -90,18 +96,41 @@ HAND: Final[dict[str, dict[str, float]]] = {
 def test_the_ratios_by_hand(case: str) -> None:
     h, ratios = HAND[case], {name: check.ratio for name, check in _checks(flat_kit(case)).items()}
     up = h["flat"] - 1.5
-    assert ratios["cover beside the fore former"] == pytest.approx(
+    assert ratios[FORE] == pytest.approx(
         1.17 * h["fore"] / 2 / (h["height"] * 1.5) * 1.5 / 2.1, rel=0.01)
-    lap = (3 * h["sheets"] + 6) * up + h["long"] * 2 * h["flat"] - math.pi / 4 * h["hole"] ** 2
+    is_longer = case == "g1_hand"
+    ahead = 30 * 2 * h["flat"] if is_longer else 6 * up  # on the cover: the longer sheet, or the strip
+    lap = 3 * h["sheets"] * up + ahead + h["long"] * 2 * h["flat"] - math.pi / 4 * h["hole"] ** 2
+    spot = (1.16 if is_longer else 1.5) * h["fore"] / 2 / (h["height"] * 1.5) * 1.5 / 2.1
+    assert ratios[SPOT] == pytest.approx(spot, rel=0.01) and spot < 1.0
     assert ratios["fore former's glue to the cover"] == pytest.approx(h["fore"] / lap * 1.5 / 0.378, rel=0.02)
-    butt = 3 * up + 1.5 * up  # the strip's end and the sheet's
+    butt = (4.5 + (1.5 if is_longer else 0.0)) * up  # the strip's end and the sheets'
     assert ratios["fore former's glue to its cover doublers"] == pytest.approx(h["fore"] / butt * 1.5 / 3.723, rel=0.02)
     assert ratios["pin former's glue to the cover"] == pytest.approx(h["pin"] / (9 * up) * 1.5 / 0.378, rel=0.02)
-    assert ratios["cover beside the pin former"] == pytest.approx(
+    assert ratios[PIN] == pytest.approx(
         2.0 * h["pin"] / 2 / (h["height"] * 1.5) * 1.5 / 2.1, rel=0.02)
 
 
-@pytest.mark.parametrize("gone", ["CD-R1", "CD-L2", "CD-R3"])
+def test_the_longer_sheet_takes_the_worst_spot_under_the_limit() -> None:
+    """On g1_hand: 30 mm ahead of the fore former, as high as the flat side, past the crutch, the strip on it. Without
+    it the check fails, and it comes only where it is needed and fits."""
+    built = flat_kit("g1_hand")
+    parts, checks = _parts(built), _checks(built)
+    fore = part_solid(parts["F-03U3"], S).bounding_box()
+    sheet, strip = (part_solid(parts[label], S).bounding_box() for label in ("CD-R4", "CD-R1"))
+    assert (sheet.min.X, sheet.max.X) == pytest.approx((fore.min.X - 0.030, fore.min.X), abs=1e-9)
+    assert sheet.min.Z == pytest.approx(-sheet.max.Z) and strip.max.Y == pytest.approx(sheet.min.Y, abs=1e-9)
+    assert checks[SPOT].ratio < 1.0
+    assert 1.5 / 1.16 * checks[SPOT].ratio > 1.0  # with the strip alone
+    for case in ("g1", "g1_vtail", "g1_epp_hand"):
+        assert not LONGER & set(_parts(flat_kit(case)))
+        assert _checks(flat_kit(case))[SPOT].ratio < 1.0
+    for name in ("ST-1", "ST-4", "ST-5", "ST-8"):
+        assert not any(s.start_m[0] < fore.min.X - 0.001 < s.end_m[0] for s in built.kit.linear
+                       if s.label.startswith(name))
+
+
+@pytest.mark.parametrize("gone", ["CD-R1", "CD-L2", "CD-R3", "CD-L4"])
 def test_a_missing_doubler_is_noticed(gone: str) -> None:
     """The checks measure the kit's own parts."""
     built = flat_kit("g1_hand")
@@ -113,9 +142,13 @@ def test_a_missing_doubler_is_noticed(gone: str) -> None:
     again = with_box_report(bare, built.layout, chosen, (), loads, S)
     report, place = again.side_plates, "pin" if gone[-1] == "3" else "fore"
     laps = [getattr(kit.tabs.flat.cover, place).lap_m2 for kit in (built.kit, again)]
-    assert laps[0] - laps[1] == pytest.approx(_parts(built)[gone].outline.area, rel=1e-6)
+    area = {p.label: p.outline.area for p in built.kit.parts}
+    # the strip lies on the longer sheet here, and on the cover only when that is gone
+    lost = {"CD-R1": 0.0, "CD-L4": area["CD-L4"] - area["CD-L1"]}.get(gone, area[gone])
+    assert laps[0] - laps[1] == pytest.approx(lost, rel=1e-6, abs=1e-12)
     assert report is not None and "Do not build or fly this kit" in (report.fault or "")
-    assert f"{place} former's glue to" in (report.fault or "")
+    said = {"CD-L4": "at its worst spot", "CD-L2": "cover doubler past the crutch"}
+    assert said.get(gone, f"{place} former's glue to") in (report.fault or "")
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -138,11 +171,12 @@ def test_the_crutch_keeps_its_rails_beside_the_notches(case: str) -> None:
 def test_the_lower_side_stringers_stop_at_the_sheet(case: str) -> None:
     built = flat_kit(case)
     sheet = part_solid(_parts(built)["CD-R2"], S).bounding_box()
+    front = part_solid(_parts(built)["CD-R4"], S).bounding_box().min.X if case == "g1_hand" else sheet.min.X
     for name in ("ST-5", "ST-8"):
         strips = [s for s in built.kit.linear if s.label.startswith(name)]
-        ahead = max(s.end_m[0] for s in strips if s.start_m[0] < sheet.min.X)
+        ahead = max(s.end_m[0] for s in strips if s.start_m[0] < front)
         behind = min(s.start_m[0] for s in strips if s.end_m[0] > sheet.max.X)
-        assert sheet.min.X - 0.001 < ahead <= sheet.min.X + 1e-9 and sheet.max.X - 1e-9 <= behind < sheet.max.X + 0.001
+        assert front - 0.001 < ahead <= front + 1e-9 and sheet.max.X - 1e-9 <= behind < sheet.max.X + 0.001
 
 
 def test_the_doublers_are_booked_as_fuselage_mass() -> None:
@@ -159,3 +193,5 @@ def test_the_build_sheet_says_how_the_cover_goes_on() -> None:
     for words in ("CD-R1 to CD-R3 and CD-L1 to CD-L3", "Lay the cover's grain along the pod", "at least 160 kg/m3",
                   "glue CD-R1, CD-R2 and CD-R3 against the formers from outside"):
         assert words in said, words
+    said = " ".join(flat_kit("g1_hand").kit.notes)
+    assert "CD-R1 to CD-R4 and CD-L1 to CD-L4" in said and "glue CD-R1 on CD-R4 and CD-L1 on CD-L4" in said

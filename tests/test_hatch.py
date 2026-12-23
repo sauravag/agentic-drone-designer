@@ -5,6 +5,7 @@ stay whole. The moves are followed here step by step on the kit's solids, apart 
 import dataclasses
 import math
 import random
+import re
 from pathlib import Path
 from typing import Final, Optional, Sequence
 from unittest import mock
@@ -413,6 +414,8 @@ def test_the_build_sheet_says_how_the_lid_is_held_and_what_a_hard_landing_breaks
                   f"Reach the wing bolts with an L-shaped key through {to_bolts}{battery_out}.",
                   "The lids' bolts, and the pod's stiffness with its top open, are not checked.",
                   "The lid does not hold the battery down",
+                  f"Before every flight check the 4 bolts and the tape of {' and '.join(lids.split(', '))}. A lid that "
+                  "comes off in flight can hit the tail",
                   f"After a hard landing take off {lids} and the wings. The nylon wing bolts may have snapped: replace "
                   "them. Look for cracks in WM-L and WM-R round the sleeve and the pin, in the fore former's tab "
                   "slots, at the wrap's ends and in the formers' glue to the cover. Nothing in this joint is made to "
@@ -420,6 +423,7 @@ def test_the_build_sheet_says_how_the_lid_is_held_and_what_a_hard_landing_breaks
                   "Wet the 1.5 mm balsa cover to bend it round the pod's corners",
                   f"To take the wings off, take off {lids}, take the battery out, undo the two bolts and pull"):
         assert words in text, words
+    assert ("can hit the tail or the propeller behind it" in text) == (case in ("g1_vtail", "g1_epp_hand"))  # pushers
     count = 4 * len(built.kit.hatches)
     assert f"- {count} nylon bolts M3 × 10 mm and {count} M3 nuts for LID-1" in text.split("## Hardware")[1]
     for former in OPEN_FORMERS[case]:
@@ -450,10 +454,12 @@ def test_something_in_the_way_is_named() -> None:
     hatch, x = built.kit.hatches[0], built.kit.wing_bolt.plate_x_m
     small = dataclasses.replace(hatch, x0_m=x - 0.02, x1_m=x + 0.03)
     assert "the opening LID-1, 50 x 80 mm, is too small for a hand (100 x 55 mm)" in _fault(built, hatches=(small,))
-    edge = dataclasses.replace(hatch, x0_m=x - 0.004)
-    said = _fault(built, hatches=(edge,))
-    assert "no opening in the pod's top is over all of it" in said
-    assert "an L-shaped key can turn by" not in said or "degrees only" in said
+    edge = dataclasses.replace(hatch, x0_m=x - 0.004)  # 4 mm ahead of the bolts, and a box just above the pod behind
+    above = PlacedComponent("gps", "box", 0.01, (0.012, 0.100, 0.05), (x + 0.018, 0.0, 0.083), False)
+    said = _fault(built, above, hatches=(edge,))
+    assert "the battery cannot be taken out or put in: no opening in the pod's top is over all of it" in said
+    turns = [int(deg) for deg in re.findall(r"an L-shaped key can turn by (\d+) degrees only", said)]
+    assert len(turns) == 2 and max(turns) < 60
 
 
 def test_a_key_needs_a_sixth_of_a_turn(monkeypatch: pytest.MonkeyPatch) -> None:

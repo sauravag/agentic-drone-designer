@@ -55,7 +55,7 @@ FLAT_CASES: Final[dict[str, FlatCase]] = {
                          False),
     "g1_epp_hand": FlatCase(PodShape.flat(0.1101, 0.1023, 0.643), (0.17, 0.30, 0.44), 0.41, (0.1496, 0.0751, 0.0791),
                             True),
-    "g1_hand": FlatCase(PodShape.flat(0.1228, 0.1157, 0.780), (0.16, 0.30, 0.44), 0.38, (0.1737, 0.0869, 0.0913), True)}
+    "g1_hand": FlatCase(PodShape.flat(0.1228, 0.1157, 0.780), (0.20, 0.30, 0.44), 0.38, (0.1737, 0.0869, 0.0913), True)}
 
 
 def closed_design(case: str) -> tuple[SizingOutput, SelectedBOM]:

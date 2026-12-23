@@ -17,12 +17,14 @@ from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.fabrication import joint_assembly
 from src.tools.fabrication import side_plate_tabs as tabs
-from src.tools.fabrication.flat_box import FORE_SHEET_LABELS, WingBox
+from src.tools.fabrication.cover_doublers import PREFIXES as COVER_PREFIXES
+from src.tools.fabrication.cover_joint import FORE_SPOT
+from src.tools.fabrication.flat_box import COVER_SHEET_M, FORE_SHEET_LABELS, WingBox
 from src.tools.fabrication.flat_box_checks import (DOWN, FORMER_OPTIONS, UP, SleevePlaces, flat_checks,
                                                    flat_tab_checks, least_wood_m)
 from src.tools.fabrication.flat_box_geometry import flat_geometry
 from src.tools.fabrication.formers import Mount
-from src.tools.fabrication.fuselage_parts import fuselage_parts, wing_box_mount
+from src.tools.fabrication.fuselage_parts import former_stations, fuselage_parts, wing_box_mount
 from src.tools.fabrication.hatch import LID_PREFIX
 from src.tools.fabrication.joint_access import access_faults
 from src.tools.fabrication.joint_scene import Scene
@@ -30,12 +32,13 @@ from src.tools.fabrication.kit import Kit, KitPart
 from src.tools.fabrication.side_plate_tabs import TabGeometry, TabReport
 from src.tools.fabrication.tubes import FIT_EPS_M, KitUnavailable, PlateLoads, SparPlan
 from src.tools.fabrication.wing_joint_loads import JointCase, joint_cases
-from src.tools.fabrication.wing_load_test import load_test, load_test_note
-from src.units import MM_PER_M
+from src.tools.fabrication.wing_load_test import load_test, load_test_notes, stand
+from src.units import G0, MM_PER_M
 
 logger = logging.getLogger(__name__)
 EXTRA_SHEET: Final[re.Pattern[str]] = re.compile(r"^F-\d+U\d")  # `formers.half_formers`: F-nnU2, F-nnU3
-LOWER_FORMER: Final[re.Pattern[str]] = re.compile(r"^F-\d+L$")
+WING_KEY: Final[str] = "wing"  # sizing's breakdown (`built_mass.BUILT_KEYS`)
+COVER_DOUBLERS: Final[int] = 3  # on each side; a fourth is the longer sheet ahead of the fore former
 # Wood that is just enough puts its check at exactly 1, on one side or the other by the last digit.
 WOOD_MARGIN_M: Final[float] = 1e-5
 NOT_CHECKED: Final[tuple[str, ...]] = (
@@ -63,6 +66,16 @@ class ChosenBox:
     box: WingBox
     geometry: TabGeometry
     cases: tuple[JointCase, ...]
+    weight_n: float  # the aircraft's
+    wings_kg: float  # both wings, the spars in them
+
+
+def _has_room_for_the_sheet(layout: AircraftLayout, spar: SparPlan, components: Sequence[PlacedComponent],
+                            settings: FabricationSettings, box: WingBox) -> bool:
+    """The cover's longer doubler fits between the fore former and the former ahead of it, on the full section."""
+    front, t = wing_box_mount(layout, spar, settings, box).x_min_m, settings.sheet_for("former").thickness_m
+    ahead = [x + t for x in former_stations(layout, spar, settings, components, box) if x < front - FIT_EPS_M]
+    return front - COVER_SHEET_M >= max(layout.pod.constant_section_m[0], *ahead) - FIT_EPS_M
 
 
 def least_sleeve_wood_m(cases: Sequence[JointCase], mount: Mount, way: int, settings: FabricationSettings) -> float:
@@ -91,7 +104,13 @@ def choose_box(sizing: SizingOutput, layout: AircraftLayout, spar: SparPlan, com
         parts = fuselage_parts(layout, spar, components, settings, loads=loads, box=box, box_only=True)
         return flat_geometry(layout, spar, settings, parts, box)
     geometry = tabs.choose_tabs(geometry_of, cases, settings, FORMER_OPTIONS, flat_tab_checks)
-    return ChosenBox(WingBox(former_sheets=geometry.former_sheets, wood_under_m=under), geometry, cases)
+    box = WingBox(former_sheets=geometry.former_sheets, wood_under_m=under)
+    spot = next(check for check in flat_checks(geometry, cases, settings) if check.name == FORE_SPOT)
+    if not tabs.passes((spot,)) and _has_room_for_the_sheet(layout, spar, components, settings, box):
+        box = dataclasses.replace(box, has_cover_sheet=True)
+        parts = fuselage_parts(layout, spar, components, settings, loads=loads, box=box, box_only=True)
+        geometry = flat_geometry(layout, spar, settings, parts, box)
+    return ChosenBox(box, geometry, cases, sizing.mtow_kg * G0, sizing.empty_mass_breakdown.get(WING_KEY, 0.0))
 
 
 def _too_weak(failing: Sequence[tabs.TabCheck], settings: FabricationSettings) -> str:
@@ -111,10 +130,12 @@ def _sheets_note(geometry: TabGeometry, parts: Sequence[KitPart], settings: Fabr
     extra = sorted(p.label for p in parts if EXTRA_SHEET.match(p.label))
     if extra:
         text += f". Glue {' and '.join(extra)} to the front face of {geometry.fore_former}, the slots in line"
+    last = sum(part.label.startswith(COVER_PREFIXES[1]) for part in parts)
+    on_sheet = "glue CD-R1 on CD-R4 and CD-L1 on CD-L4 at their aft ends, " if last > COVER_DOUBLERS else ""
     return (f"{text}. The strips WM-RC and WM-LC go in the corners between the plates and the formers, on the plates' "
-            "inner side. CD-R1 to CD-R3 and CD-L1 to CD-L3 lead the wing's lift from the formers into the balsa cover: "
-            "glue them to the formers' faces, flush with the formers' edges, and glue the cover to all of them. Lay "
-            "the cover's grain along the pod and use balsa of at least 160 kg/m3")
+            f"inner side. CD-R1 to CD-R{last} and CD-L1 to CD-L{last} lead the wing's lift from the formers into the "
+            f"balsa cover: {on_sheet}glue them to the formers' faces, flush with the formers' edges, and glue the "
+            "cover to all of them. Lay the cover's grain along the pod and use balsa of at least 160 kg/m3")
 
 
 def _result_note(report: TabReport) -> str:
@@ -125,18 +146,14 @@ def _result_note(report: TabReport) -> str:
     return f"{result}. Not checked where the wing joins the pod: {'; '.join(NOT_CHECKED)}"
 
 
-def _load_test_note(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, geometry: TabGeometry, mount: Mount,
-                    loads: PlateLoads) -> str:
-    """Held at the nearest formers clear of the wing box, ahead of it and behind it."""
-    lowers = sorted((p for p in kit.parts if LOWER_FORMER.match(p.label)), key=lambda p: p.location.position.X)
-    ahead = [p.label[:-1] for p in lowers if p.location.position.X < mount.x_min_m - FIT_EPS_M]
-    behind = [p.label[:-1] for p in lowers if p.location.position.X > mount.x_max_m]
-    held_at = f"the former {ahead[-1] if ahead else 'FW-1'} and the former {behind[0] if behind else 'BM-1'}"
-    return load_test_note(load_test(loads, kit.spar, layout, geometry, chosen.cases), held_at)
+def _load_test_notes(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, geometry: TabGeometry, mount: Mount,
+                     loads: PlateLoads, settings: FabricationSettings) -> tuple[str, ...]:
+    held = stand(kit.parts, kit.hatches, kit.spar, layout, mount, loads.shear_n, chosen.weight_n, settings)
+    return load_test_notes(load_test(loads, kit.spar, layout, geometry, chosen.cases, held, chosen.wings_kg))
 
 
 def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Sequence[PlacedComponent],
-             loads: PlateLoads, settings: FabricationSettings) -> tuple[TabReport, TabGeometry, tuple[str, str]]:
+             loads: PlateLoads, settings: FabricationSettings) -> tuple[TabReport, TabGeometry, tuple[str, ...]]:
     """Every check once more, on the kit's own parts, whether they can be put together, and whether the finished pod
     lets the battery out and a hand in: (report, measures, the notes on the order of assembly and the load test)."""
     geometry = flat_geometry(layout, kit.spar, settings, kit.parts, chosen.box)
@@ -155,7 +172,7 @@ def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Se
               *([f"Do not build this kit as drawn: {'; '.join(stuck)}"] if stuck else [])]
     report = TabReport(tabs.worst_check(checks), ". ".join(faults) or None)
     return report, geometry, (joint_assembly.order_note(moves),
-                              _load_test_note(kit, layout, chosen, geometry, mount, loads))
+                              *_load_test_notes(kit, layout, chosen, geometry, mount, loads, settings))
 
 
 def with_box_report(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Sequence[PlacedComponent],

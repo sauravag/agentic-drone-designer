@@ -307,9 +307,10 @@ def lid_hardware(found: Sequence[Hatch]) -> tuple[str, ...]:
             f"{_listed([h.label for h in found])}",)
 
 
-def hatch_notes(found: Sequence[Hatch], parts: Sequence[KitPart], pod: PodShape,
-                settings: FabricationSettings) -> tuple[str, ...]:
-    """Every hatch, what is not checked about them, what a hard landing breaks and how the cover goes on."""
+def hatch_notes(found: Sequence[Hatch], parts: Sequence[KitPart], pod: PodShape, settings: FabricationSettings,
+                is_pusher: bool = False) -> tuple[str, ...]:
+    """Every hatch, what a lost lid does, what is not checked about them, what a hard landing breaks and how the cover
+    goes on."""
     if not found:
         return ()
     t = settings.sheet_for("former").thickness_m
@@ -322,6 +323,9 @@ def hatch_notes(found: Sequence[Hatch], parts: Sequence[KitPart], pod: PodShape,
     corner = pod.corner_radius_m * MM_PER_M
     return (
         *(hatch_note(n, h, cut(h), pod) for n, h in enumerate(found, start=1)),
+        f"Before every flight check the {LID_BOLTS} bolts and the tape of {_listed(lids)}. A lid that comes off in "
+        f"flight can hit the tail{' or the propeller behind it' if is_pusher else ''}, and the aircraft may then be "
+        "lost",
         f"Reach the wing bolts with an L-shaped key through {to_bolts.label}"
         f"{', the battery out' if BATTERY in to_bolts.over else ''}. The lids' bolts, and "
         "the pod's stiffness with its top open, are not checked. The lid does not hold the battery down",

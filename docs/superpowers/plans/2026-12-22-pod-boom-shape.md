@@ -763,6 +763,9 @@ def test_the_build_sheet_says_how_the_lid_is_held_and_what_a_hard_landing_breaks
   `wing_load_test.py` (the sandbags), `cover_doublers.py` and `cover_joint.py` (plywood beside the two tabbed formers,
   and the checks on the balsa cover there), `wood_basis.py`; `tests/test_joint_access.py`, `test_cover_doublers.py`.
 - The wing box needs 6 mm more of the full section at each end, for those doublers (`WingBoxOffSection`).
+- Fix round 1: where the cover's worst spot is over its limit (g1_hand) a 30 mm sheet `CD-R4` goes ahead of the fore
+  former, if it fits on the full section (`Mount.has_cover_sheet`); g1_hand's front station is then 0.20, not 0.16. The
+  sandbag test lists every state a bag at a time and picks its stand from the kit's whole formers (`wing_load_test`).
 
 ### Task 9: The kit pod search in width and height
 

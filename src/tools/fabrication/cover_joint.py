@@ -11,11 +11,13 @@ import build123d as bd
 from src.schemas.fabrication import FabricationSettings
 from src.tools.fabrication import side_plate_tabs as tabs
 from src.tools.fabrication.cover_doublers import PREFIXES, flat_top_m, inner_face_m
+from src.tools.fabrication.flat_box import COVER_SHEET_M
 from src.tools.fabrication.kit import KitPart
 from src.tools.fabrication.load_case_basis import PLY_TENSILE_ALLOW_PA
 from src.tools.fabrication.rib_outline import common, rect_face, shape_area
 from src.tools.fabrication.side_plate_geometry import EDGE_STEP_M
 from src.tools.fabrication.side_plate_tabs import TabCheck
+from src.tools.fabrication.tubes import FIT_EPS_M
 from src.tools.fabrication.wing_joint_loads import JointCase
 from src.tools.fabrication.wood_basis import BALSA_ROLLING_SHEAR_PA, BALSA_SHEAR_PA
 from src.tools.sizing.pod_shape import PodShape
@@ -29,8 +31,22 @@ COVER_SPREAD_BASIS: Final[str] = (
     "crutch and the stringers left out. The greatest shear, averaged over 50 mm of a cross-section as in the 2 x 2 "
     "inch block of the standard shear test (ASTM D143) that the strength comes from, was 1.65 to 1.96 times the "
     "cross-section's average without doublers and 1.10 to 1.16 times with them, the same on 1.5, 1.0 and 0.75 mm "
-    "meshes. On a spot of 4.5 mm at the crutch it was 3.1 to 3.7 and 1.45 to 1.49 times")
+    "meshes.")
+SPOT_STRIP: Final[float] = 1.5
+SPOT_SHEET: Final[float] = 1.16
+SPOT_BASIS: Final[str] = (
+    "the same model, the greatest shear averaged over a square of 3 mm, on 1.5 and 0.75 mm meshes: 1.43 to 1.50 times "
+    "the cross-section's average with the strip ahead of the fore former, at the crutch (g1_epp_hand, g1_hand); 1.15 "
+    "times on g1_hand with a sheet of 30 mm there as well, past the crutch. A sheet of 80 mm did less good (1.25 over "
+    "4.5 mm): its own end then draws the load")
 WAYS: Final[int] = 2  # the former's load goes into the cover ahead of it and behind it
+WAYS_BASIS: Final[str] = (
+    "an assumption: half goes each way. How it divides depends on where the weight sits in the pod, and nothing here "
+    "works that out")
+SPLIT: Final[str] = "its load split evenly fore and aft"
+FORE_COVER: Final[str] = f"cover beside the fore former, {SPLIT}"
+FORE_SPOT: Final[str] = f"cover beside the fore former at its worst spot, {SPLIT}"
+PIN_COVER: Final[str] = f"cover beside the pin former, {SPLIT}"
 HALVES: Final[int] = 2  # at most half of it goes past the crutch into the lower half of the pod
 
 
@@ -50,6 +66,7 @@ class CoverJoint:
     cover_m: float
     fore: Seat
     pin: Seat
+    sheet_ahead_m: float = 0.0  # how long the sheet ahead of the fore former is
 
 
 # ---------------------------------------------------------------------------------------------- the measures ---
@@ -88,17 +105,20 @@ def joint(pod: PodShape, by_label: Mapping[str, KitPart], fore: Sequence[Sequenc
         return crossed(former, side * (face_y - 0.5 * t), (levels.min.Y, levels.max.Y)) * t
     found: dict[int, tuple[Seat, Seat]] = {}
     for side, prefix in PREFIXES.items():
-        ahead, behind, aft = (by_label.get(f"{prefix}{n}") for n in (1, 2, 3))
+        ahead, behind, aft, sheet = (by_label.get(f"{prefix}{n}") for n in (1, 2, 3, 4))
         neck = 0.0 if behind is None else _neck_m(behind.outline) * settings.sheet_for(behind.family).thickness_m
-        found[side] = (Seat(edge_m2(fore, side), lap_m2(ahead) + lap_m2(behind),
-                            butt_m2(ahead, fore[-1], side, 1) + butt_m2(behind, fore[0], side, -1), neck),
+        found[side] = (Seat(edge_m2(fore, side), (lap_m2(ahead) if sheet is None else lap_m2(sheet)) + lap_m2(behind),
+                            butt_m2(ahead, fore[-1], side, 1) + butt_m2(sheet, fore[-1], side, 1)
+                            + butt_m2(behind, fore[0], side, -1), neck),
                        Seat(edge_m2([pin], side), lap_m2(aft), butt_m2(aft, pin, side, -1)))
 
     def least(place: int) -> Seat:
         return Seat(*(min(getattr(found[side][place], field.name) for side in found)
                       for field in dataclasses.fields(Seat)))
     cover_t = settings.fuselage_cover_thickness_m
-    return CoverJoint(2.0 * (pod.full_section.half_height_m - cover_t), cover_t, least(0), least(1))
+    longer = [0.0 if (sheet := by_label.get(f"{prefix}4")) is None else sheet.outline.bounding_box().size.X
+              for prefix in PREFIXES.values()]
+    return CoverJoint(2.0 * (pod.full_section.half_height_m - cover_t), cover_t, least(0), least(1), min(longer))
 
 
 # ------------------------------------------------------------------------------------------------ the checks ---
@@ -113,8 +133,10 @@ def checks(cover: CoverJoint, fore_n: Load, pin_n: Load, cases: Sequence[JointCa
         return tabs.worst_case(name, cases, load, lambda n: tabs.ratio(factor * n, area_m2, allowable_pa, settings))
     section = cover.height_m * cover.cover_m
     glue = tabs.ply_glue_pa(settings)
-    rows = [row("cover beside the fore former", fore_n, COVER_SPREAD / WAYS, section, BALSA_SHEAR_PA),
-            row("cover beside the pin former", pin_n, COVER_SPREAD_BARE / WAYS, section, BALSA_SHEAR_PA),
+    spot = SPOT_SHEET if cover.sheet_ahead_m >= COVER_SHEET_M - FIT_EPS_M else SPOT_STRIP
+    rows = [row(FORE_COVER, fore_n, COVER_SPREAD / WAYS, section, BALSA_SHEAR_PA),
+            row(FORE_SPOT, fore_n, spot / WAYS, section, BALSA_SHEAR_PA),
+            row(PIN_COVER, pin_n, COVER_SPREAD_BARE / WAYS, section, BALSA_SHEAR_PA),
             row("cover doubler past the crutch", fore_n, 1.0 / HALVES, cover.fore.neck_m2, PLY_TENSILE_ALLOW_PA)]
     for place, load, seat in (("fore", fore_n, cover.fore), ("pin", pin_n, cover.pin)):
         rows += [row(f"{place} former's glue to the cover", load, 1.0, seat.edge_m2 + seat.lap_m2,
